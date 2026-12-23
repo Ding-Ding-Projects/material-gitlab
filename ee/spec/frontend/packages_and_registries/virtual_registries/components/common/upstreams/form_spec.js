@@ -84,17 +84,24 @@ describe('UpstreamForm', () => {
         expect(findCacheValidityHoursInput().props('value')).toBe(24);
       });
 
-      it('renders Metadata cache validity hours input when isMavenUpstream is true', () => {
-        expect(findMetadataCacheValidityHoursInput().props('value')).toBe(24);
+      describe('when isMavenUpstream is true', () => {
+        it('renders Metadata cache validity hours input', () => {
+          expect(findMetadataCacheValidityHoursInput().props('value')).toBe(24);
+        });
       });
 
-      it('does not render Metadata cache validity hours input when isMavenUpstream is false', () => {
-        createComponent({
-          provide: {
-            isMavenUpstream: false,
-          },
+      describe('when isMavenUpstream is false', () => {
+        beforeEach(() => {
+          createComponent({
+            provide: {
+              isMavenUpstream: false,
+            },
+          });
         });
-        expect(findMetadataCacheValidityHoursInput().exists()).toBe(false);
+
+        it('does not render Metadata cache validity hours input', () => {
+          expect(findMetadataCacheValidityHoursInput().exists()).toBe(false);
+        });
       });
 
       describe('when URL field is set to maven central', () => {
@@ -157,148 +164,189 @@ describe('UpstreamForm', () => {
         expect(findCancelButton().props('to')).toEqual({});
       });
 
-      it('renders `Save changes` button when upstream exists', () => {
-        createComponent({ props: { upstream } });
-        expect(findSubmitButton().text()).toBe('Save changes');
-      });
-
-      it('when upstream exists and routes are injected, sets route to Cancel button', () => {
-        createComponent({
-          props: { upstream },
-          provide: {
-            routes: ContainerRoutes,
-          },
+      describe('when upstream exists', () => {
+        beforeEach(() => {
+          createComponent({ props: { upstream } });
         });
-        expect(findCancelButton().props('to')).toEqual({
-          name: ContainerRoutes.showUpstreamRouteName,
-          params: { id: upstream.id },
+
+        it('renders `Save changes` button', () => {
+          expect(findSubmitButton().text()).toBe('Save changes');
         });
       });
 
-      it('sets upstreamPath to Cancel button href attribute when present', () => {
-        createComponent({
-          provide: {
-            upstreamPath: 'upstream_path',
-          },
+      describe('when upstream exists and routes are injected', () => {
+        beforeEach(() => {
+          createComponent({
+            props: { upstream },
+            provide: {
+              routes: ContainerRoutes,
+            },
+          });
         });
-        expect(findCancelButton().props('href')).toBe('upstream_path');
+
+        it('sets route to Cancel button', () => {
+          expect(findCancelButton().props('to')).toEqual({
+            name: ContainerRoutes.showUpstreamRouteName,
+            params: { id: upstream.id },
+          });
+        });
+      });
+
+      describe('when `upstreamPath` is provided', () => {
+        beforeEach(() => {
+          createComponent({
+            provide: {
+              upstreamPath: 'upstream_path',
+            },
+          });
+        });
+
+        it('sets upstreamPath to Cancel button href attribute', () => {
+          expect(findCancelButton().props('href')).toBe('upstream_path');
+        });
       });
     });
 
     describe('Upstream URL field description', () => {
-      it('shows default description when creating new upstream', () => {
-        createComponent({
-          stubs: {
-            GlFormGroup,
-          },
+      describe('when creating new upstream', () => {
+        beforeEach(() => {
+          createComponent({
+            stubs: {
+              GlFormGroup,
+            },
+          });
         });
-        expect(findUpstreamUrlDescription().text()).toContain(
-          'You can add GitLab-hosted repositories as upstreams',
-        );
-        expect(findUpstreamUrlDescription().text()).not.toContain(
-          'Changing the URL will clear the username',
-        );
+
+        it('shows default description', () => {
+          expect(findUpstreamUrlDescription().text()).toContain(
+            'You can add GitLab-hosted repositories as upstreams',
+          );
+          expect(findUpstreamUrlDescription().text()).not.toContain(
+            'Changing the URL will clear the username',
+          );
+        });
       });
 
-      it('shows warning description when editing existing upstream', () => {
-        createComponent({
-          props: { upstream },
-          stubs: {
-            GlFormGroup,
-          },
+      describe('when editing existing upstream', () => {
+        beforeEach(() => {
+          createComponent({
+            props: { upstream },
+            stubs: {
+              GlFormGroup,
+            },
+          });
         });
-        expect(findUpstreamUrlDescription().text()).toContain(
-          'You can add GitLab-hosted repositories as upstreams',
-        );
-        expect(findUpstreamUrlDescription().text()).toContain(
-          'Changing the URL will clear the username and password',
-        );
+
+        it('shows warning description', () => {
+          expect(findUpstreamUrlDescription().text()).toContain(
+            'You can add GitLab-hosted repositories as upstreams',
+          );
+          expect(findUpstreamUrlDescription().text()).toContain(
+            'Changing the URL will clear the username and password',
+          );
+        });
       });
     });
   });
 
   describe('emits events', () => {
-    it('emits submit event when form is submitted and form is valid', () => {
-      createComponent({ props: { upstream } });
-
-      findForm().vm.$emit('submit', { preventDefault: () => {} });
-
-      const submittedEvent = wrapper.emitted('submit');
-      const [eventParams] = submittedEvent[0];
-
-      expect(Boolean(submittedEvent)).toBe(true);
-      expect(eventParams).toEqual(
-        expect.objectContaining({
-          name: 'foo',
-          url: 'https://example.com',
-          description: 'bar',
-          username: 'bax',
-          cacheValidityHours: 48,
-          metadataCacheValidityHours: 48,
-        }),
-      );
-    });
-
-    it('emits submit event without metadataCacheValidityHours when isMavenUpstream is false', () => {
-      createComponent({
-        props: { upstream },
-        provide: {
-          isMavenUpstream: false,
-        },
+    describe('with a valid upstream', () => {
+      beforeEach(() => {
+        createComponent({ props: { upstream } });
       });
 
-      findForm().vm.$emit('submit', { preventDefault: () => {} });
+      it('emits submit event on form submission', () => {
+        findForm().vm.$emit('submit', { preventDefault: () => {} });
 
-      const submittedEvent = wrapper.emitted('submit');
-      const [eventParams] = submittedEvent[0];
+        const submittedEvent = wrapper.emitted('submit');
+        const [eventParams] = submittedEvent[0];
 
-      expect(Boolean(submittedEvent)).toBe(true);
-      expect(eventParams).toEqual(
-        expect.objectContaining({
-          name: 'foo',
-          url: 'https://example.com',
-          description: 'bar',
-          username: 'bax',
-          cacheValidityHours: 48,
-        }),
-      );
-      expect(eventParams.metadataCacheValidityHours).toBeUndefined();
+        expect(Boolean(submittedEvent)).toBe(true);
+        expect(eventParams).toEqual(
+          expect.objectContaining({
+            name: 'foo',
+            url: 'https://example.com',
+            description: 'bar',
+            username: 'bax',
+            cacheValidityHours: 48,
+            metadataCacheValidityHours: 48,
+          }),
+        );
+      });
     });
 
-    it('emits submit event with cacheValidityHours set to 0 when URL is maven central', () => {
-      createComponent({ props: { upstream } });
+    describe('when isMavenUpstream is false', () => {
+      beforeEach(() => {
+        createComponent({
+          props: { upstream },
+          provide: {
+            isMavenUpstream: false,
+          },
+        });
+      });
 
-      findUpstreamUrlInput().vm.$emit('input', defaultProvide.mavenCentralUrl);
+      it('emits submit event without metadataCacheValidityHours', () => {
+        findForm().vm.$emit('submit', { preventDefault: () => {} });
 
-      findForm().vm.$emit('submit', { preventDefault: () => {} });
+        const submittedEvent = wrapper.emitted('submit');
+        const [eventParams] = submittedEvent[0];
 
-      const submittedEvent = wrapper.emitted('submit');
-      const [eventParams] = submittedEvent[0];
-
-      expect(Boolean(submittedEvent)).toBe(true);
-      expect(eventParams).toEqual(
-        expect.objectContaining({
-          name: 'foo',
-          url: defaultProvide.mavenCentralUrl,
-          description: 'bar',
-          username: '',
-          cacheValidityHours: 0,
-          metadataCacheValidityHours: 48,
-        }),
-      );
+        expect(Boolean(submittedEvent)).toBe(true);
+        expect(eventParams).toEqual(
+          expect.objectContaining({
+            name: 'foo',
+            url: 'https://example.com',
+            description: 'bar',
+            username: 'bax',
+            cacheValidityHours: 48,
+          }),
+        );
+        expect(eventParams.metadataCacheValidityHours).toBeUndefined();
+      });
     });
 
-    it('does not emit a submit event when the form is not valid', () => {
-      createComponent({ props: { upstream: { ...upstream, url: 'ftp://hello' } } });
+    describe('when URL is maven central', () => {
+      beforeEach(() => {
+        createComponent({ props: { upstream } });
 
-      findForm().vm.$emit('submit', { preventDefault: () => {} });
+        findUpstreamUrlInput().vm.$emit('input', defaultProvide.mavenCentralUrl);
+      });
 
-      const submittedEvent = wrapper.emitted('submit');
+      it('emits submit event with cacheValidityHours set to 0', () => {
+        findForm().vm.$emit('submit', { preventDefault: () => {} });
 
-      expect(Boolean(submittedEvent)).toBe(false);
+        const submittedEvent = wrapper.emitted('submit');
+        const [eventParams] = submittedEvent[0];
+
+        expect(Boolean(submittedEvent)).toBe(true);
+        expect(eventParams).toEqual(
+          expect.objectContaining({
+            name: 'foo',
+            url: defaultProvide.mavenCentralUrl,
+            description: 'bar',
+            username: '',
+            cacheValidityHours: 0,
+            metadataCacheValidityHours: 48,
+          }),
+        );
+      });
     });
 
-    it('emits cancel event when Cancel button is clicked', () => {
+    describe('when the form is not valid', () => {
+      beforeEach(() => {
+        createComponent({ props: { upstream: { ...upstream, url: 'ftp://hello' } } });
+      });
+
+      it('does not emit a submit event', () => {
+        findForm().vm.$emit('submit', { preventDefault: () => {} });
+
+        const submittedEvent = wrapper.emitted('submit');
+
+        expect(Boolean(submittedEvent)).toBe(false);
+      });
+    });
+
+    it('emits cancel event on Cancel button click', () => {
       findCancelButton().vm.$emit('click');
       expect(Boolean(wrapper.emitted('cancel'))).toBe(true);
       expect(wrapper.emitted('cancel')[0]).toEqual([]);
@@ -351,12 +399,16 @@ describe('UpstreamForm', () => {
       });
     });
 
-    it('disables test upstream button component when the form is not valid', () => {
-      createComponent({
-        props: { upstream: { ...upstream, url: 'ftp://hello' } },
+    describe('when the form is not valid', () => {
+      beforeEach(() => {
+        createComponent({
+          props: { upstream: { ...upstream, url: 'ftp://hello' } },
+        });
       });
 
-      expect(findTestUpstreamButton().props('disabled')).toBe(true);
+      it('disables test upstream button component', () => {
+        expect(findTestUpstreamButton().props('disabled')).toBe(true);
+      });
     });
   });
 
@@ -367,7 +419,7 @@ describe('UpstreamForm', () => {
       });
     });
 
-    it('clears username and password when URL is changed', async () => {
+    it('clears username and password on URL change', async () => {
       expect(findUsernameInput().props('value')).toBe('bax');
       expect(findPasswordInput().props('placeholder')).toBe('*****');
 
@@ -378,7 +430,7 @@ describe('UpstreamForm', () => {
       expect(findPasswordInput().props('placeholder')).toBe('');
     });
 
-    it('restores username and password placeholder when URL is changed back to original', async () => {
+    it('restores username and password placeholder on URL change back to original', async () => {
       await findUpstreamUrlInput().vm.$emit('input', 'https://different-url.com');
 
       expect(findUsernameInput().props('value')).toBe('');
@@ -390,7 +442,7 @@ describe('UpstreamForm', () => {
       expect(findPasswordInput().props('placeholder')).toBe('*****');
     });
 
-    it('does not restore credentials when URL is changed to a different URL', async () => {
+    it('does not restore credentials on URL change to a different URL', async () => {
       await findUpstreamUrlInput().vm.$emit('input', 'https://different-url.com');
 
       expect(findUsernameInput().props('value')).toBe('');
@@ -401,16 +453,20 @@ describe('UpstreamForm', () => {
       expect(findPasswordInput().props('placeholder')).toBe('');
     });
 
-    it('does not show password placeholder when upstream has no username', async () => {
-      createComponent({
-        props: { upstream: { ...upstream, username: '' } },
+    describe('when upstream has no username', () => {
+      beforeEach(() => {
+        createComponent({
+          props: { upstream: { ...upstream, username: '' } },
+        });
       });
 
-      expect(findPasswordInput().props('placeholder')).toBe('');
+      it('does not show password placeholder', async () => {
+        expect(findPasswordInput().props('placeholder')).toBe('');
 
-      await findUpstreamUrlInput().vm.$emit('input', 'https://different-url.com');
+        await findUpstreamUrlInput().vm.$emit('input', 'https://different-url.com');
 
-      expect(findPasswordInput().props('placeholder')).toBe('');
+        expect(findPasswordInput().props('placeholder')).toBe('');
+      });
     });
   });
 
@@ -419,7 +475,7 @@ describe('UpstreamForm', () => {
       createComponent();
     });
 
-    it('does not clear username when URL is changed on new upstream', async () => {
+    it('does not clear username on URL change of a new upstream', async () => {
       await findUsernameInput().vm.$emit('input', 'testuser');
       await findUpstreamUrlInput().vm.$emit('input', 'https://example.com');
 

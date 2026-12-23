@@ -25,7 +25,7 @@ module Cells
       return unless enabled?(model, attribute)
 
       create_metadata = build_create_metadata(model, attribute, payload)
-      destroy_metadata = build_destroy_metadata(payload)
+      destroy_metadata = build_destroy_metadata(model, payload)
       return if create_metadata.empty? && destroy_metadata.empty?
 
       result = Cells::Claims::BulkClaimService.new(
@@ -63,21 +63,22 @@ module Cells
       return [] if ids.blank?
 
       # rubocop:disable CodeReuse/ActiveRecord -- Worker loads records by ID to build claim metadata
-      model.where(model.primary_key => ids)
+      # cells_claims_scope preloads the association a Proc organization_key reads.
+      model.cells_claims_scope.where(model.primary_key => ids)
         .filter_map { |record| record.cells_claims_metadata_for_attribute(attribute) }
       # rubocop:enable CodeReuse/ActiveRecord
     end
 
-    def build_destroy_metadata(payload)
+    def build_destroy_metadata(model, payload)
       entries = payload['destroy_metadata']
       return [] if entries.blank?
 
+      # Destroys carry no organization_id. Jobs queued before that change may still include it; it is ignored.
       entries.map do |entry|
         {
-          bucket: {
-            type: entry['bucket_type'],
-            value: entry['bucket_value']
-          },
+          # 'bucket_type'/'bucket_value' are opaque payload keys kept for in-flight-job
+          # compatibility; entry['bucket_type'] is a ClaimType int feeding Claim construction.
+          claim: model.cells_claims_claim_hash(entry['bucket_type'], entry['bucket_value']),
           subject: {
             type: entry['subject_type'],
             id: entry['subject_id']

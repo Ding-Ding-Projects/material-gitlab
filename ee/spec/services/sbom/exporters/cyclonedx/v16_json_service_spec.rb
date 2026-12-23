@@ -7,6 +7,7 @@ RSpec.describe ::Sbom::Exporters::Cyclonedx::V16JsonService, feature_category: :
   let_it_be(:export, freeze: false) { create(:dependency_list_export, project: project) }
   let_it_be(:sbom_occurrences, freeze: false) { project.sbom_occurrences }
   let_it_be(:record_with_purl_type) { create(:sbom_occurrence, :bundler, project: project) }
+  let_it_be(:record_without_version) { create(:sbom_occurrence, component_version: nil, project: project) }
   let_it_be(:record_with_mit_license) { create(:sbom_occurrence, :mit, project: project) }
   let_it_be(:record_without_spdx_id) { create(:sbom_occurrence, :license_without_spdx_id, project: project) }
   let_it_be(:record_with_unknown_license) { create(:sbom_occurrence, :unknown, project: project) }
@@ -47,6 +48,16 @@ RSpec.describe ::Sbom::Exporters::Cyclonedx::V16JsonService, feature_category: :
       expect(output['version']).to eq(1)
     end
 
+    it 'includes components without a version and omits their version property' do
+      expect(find_component(record_without_version)).to eq({
+        'name' => record_without_version.name,
+        'type' => 'library',
+        'bom-ref' => record_without_version.purl.to_s,
+        'licenses' => [],
+        'purl' => record_without_version.purl.to_s
+      })
+    end
+
     it 'has correct metadata' do
       expect(output['metadata']).to match({
         "timestamp" => match(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z/),
@@ -85,6 +96,47 @@ RSpec.describe ::Sbom::Exporters::Cyclonedx::V16JsonService, feature_category: :
 
     it 'removes unknown licenses' do
       expect(find_component(record_with_unknown_license)['licenses']).to be_empty
+    end
+
+    context 'with a namespaced component' do
+      let_it_be(:namespaced_occurrence) do
+        component = create(:sbom_component, purl_type: :maven, name: 'androidx.activity/activity-compose')
+        create(:sbom_occurrence, component: component, project: project)
+      end
+
+      def namespaced_component
+        output['components'].find { |c| c['purl'] == namespaced_occurrence.purl.to_s }
+      end
+
+      context 'when the export opts in' do
+        let(:export) do
+          create(:dependency_list_export, project: project, separate_component_group_and_name: true)
+        end
+
+        it 'exports group and name as separate fields' do
+          expect(namespaced_component['group']).to eq('androidx.activity')
+          expect(namespaced_component['name']).to eq('activity-compose')
+        end
+
+        context 'with a purl type that does not use namespaced names' do
+          let_it_be(:namespaced_occurrence) do
+            component = create(:sbom_component, purl_type: :deb, name: 'debian/curl')
+            create(:sbom_occurrence, component: component, project: project)
+          end
+
+          it 'keeps the combined name and omits group' do
+            expect(namespaced_component).not_to have_key('group')
+            expect(namespaced_component['name']).to eq('debian/curl')
+          end
+        end
+      end
+
+      context 'when the export does not opt in' do
+        it 'keeps the combined name and omits group' do
+          expect(namespaced_component).not_to have_key('group')
+          expect(namespaced_component['name']).to eq('androidx.activity/activity-compose')
+        end
+      end
     end
 
     context 'when license overrides are active' do

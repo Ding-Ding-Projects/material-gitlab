@@ -8,7 +8,7 @@ import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 
 import { createAlert } from '~/alert';
-import IssuableCreate from '~/vue_shared/issuable/create/components/issuable_create_root.vue';
+import IssuableCreate from '~/issuable/create/components/issuable_create_root.vue';
 import { visitUrl } from '~/lib/utils/url_utility';
 
 jest.mock('~/alert');
@@ -132,34 +132,44 @@ describe('TestCaseCreateRoot', () => {
     });
   });
 
-  it('shows an error when mutation has unrecoverable error', async () => {
-    const mockError = new Error();
-    createComponent({
-      title: 'Test title',
-      handler: jest.fn().mockRejectedValue(mockError),
-    });
-    findSubmitButton().vm.$emit('click');
-    await waitForPromises();
+  describe('when mutation has unrecoverable error', () => {
+    let mockError;
 
-    expect(createAlert).toHaveBeenCalledWith({
-      captureError: true,
-      error: mockError,
-      message: 'Something went wrong while creating a test case.',
+    beforeEach(async () => {
+      mockError = new Error();
+      createComponent({
+        title: 'Test title',
+        handler: jest.fn().mockRejectedValue(mockError),
+      });
+      findSubmitButton().vm.$emit('click');
+      await waitForPromises();
+    });
+
+    it('shows an error', () => {
+      expect(createAlert).toHaveBeenCalledWith({
+        captureError: true,
+        error: mockError,
+        message: 'Something went wrong while creating a test case.',
+      });
     });
   });
 
-  it('shows a warning when mutation has recoverable error', async () => {
-    createComponent({
-      title: 'Test title',
-      handler: jest.fn().mockResolvedValue(mutationResponseError),
+  describe('when mutation has recoverable error', () => {
+    beforeEach(async () => {
+      createComponent({
+        title: 'Test title',
+        handler: jest.fn().mockResolvedValue(mutationResponseError),
+      });
+      findSubmitButton().vm.$emit('click');
+      await waitForPromises();
     });
-    findSubmitButton().vm.$emit('click');
-    await waitForPromises();
 
-    expect(createAlert).toHaveBeenCalledWith({
-      captureError: true,
-      error: titleError,
-      message: titleError,
+    it('shows a warning', () => {
+      expect(createAlert).toHaveBeenCalledWith({
+        captureError: true,
+        error: titleError,
+        message: titleError,
+      });
     });
   });
 });

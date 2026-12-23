@@ -17,7 +17,7 @@ module Security
         return
       end
 
-      return unless merge_request.project.licensed_feature_available?(:security_orchestration_policies)
+      return unless ::Security::PolicyAvailability.any_available?(merge_request.project)
 
       approval_rules = merge_request.approval_rules.report_approver
       return if approval_rules.blank?

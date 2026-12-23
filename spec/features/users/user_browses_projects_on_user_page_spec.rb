@@ -28,17 +28,13 @@ RSpec.describe 'Users > User browses projects on user page', :js, feature_catego
     end
   end
 
-  before do
-    stub_feature_flags(vue_profile_activity_calendar: false)
-  end
-
   it 'hides loading spinner after load', :js do
     visit user_path(user)
     click_nav_link('Personal projects')
 
     wait_for_requests
 
-    expect(page).not_to have_selector('.loading-status .loading', visible: :visible)
+    expect(page).to have_no_css('.loading-status .loading', visible: :visible)
   end
 
   it 'paginates projects', :js do
@@ -69,7 +65,7 @@ RSpec.describe 'Users > User browses projects on user page', :js, feature_catego
     wait_for_requests
 
     expect(page).to have_content(project.name)
-    expect(page).not_to have_content("_('Updated')")
+    expect(page).to have_no_content("_('Updated')")
   end
 
   context 'when not signed in' do
@@ -78,11 +74,11 @@ RSpec.describe 'Users > User browses projects on user page', :js, feature_catego
       click_nav_link('Personal projects')
 
       expect(page).to have_css('.user-profile-content #js-legacy-tabs-container')
-      expect(title).to start_with(user.name)
+      expect(page).to have_title("#{s_('UserProfile|Personal projects')} · #{user.name}")
 
       expect(page).to have_content(public_project.name)
-      expect(page).not_to have_content(private_project.name)
-      expect(page).not_to have_content(internal_project.name)
+      expect(page).to have_no_content(private_project.name)
+      expect(page).to have_no_content(internal_project.name)
     end
   end
 
@@ -97,9 +93,9 @@ RSpec.describe 'Users > User browses projects on user page', :js, feature_catego
       visit user_path(user)
       click_nav_link('Personal projects')
 
-      expect(title).to start_with(user.name)
+      expect(page).to have_title("#{s_('UserProfile|Personal projects')} · #{user.name}")
 
-      expect(page).not_to have_content(private_project.name)
+      expect(page).to have_no_content(private_project.name)
       expect(page).to have_content(public_project.name)
       expect(page).to have_content(internal_project.name)
     end
@@ -115,7 +111,7 @@ RSpec.describe 'Users > User browses projects on user page', :js, feature_catego
         visit user_path(user)
         click_nav_link('Personal projects')
 
-        expect(title).to start_with(user.name)
+        expect(page).to have_title("#{s_('UserProfile|Personal projects')} · #{user.name}")
         expect(page).to have_content(private_project.name)
         expect(page).to have_content(public_project.name)
         expect(page).to have_content(internal_project.name)
@@ -138,7 +134,7 @@ RSpec.describe 'Users > User browses projects on user page', :js, feature_catego
           visit user_path(user)
 
           expect(title).to start_with(user.name)
-          expect(page).to have_css('.js-contrib-calendar')
+          expect(page).to have_css('[data-testid="contrib-calendar"]')
 
           click_nav_link('Contributed projects')
 

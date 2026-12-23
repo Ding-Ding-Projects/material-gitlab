@@ -8,6 +8,8 @@ RSpec.describe ServiceDesk::CustomEmailVerification, feature_category: :service_
 
   let(:generate_token_pattern) { /\A\p{Alnum}{12}\z/ }
 
+  subject(:custom_email_verification) { described_class.new }
+
   describe '.generate_token' do
     it 'matches expected output' do
       expect(described_class.generate_token).to match(generate_token_pattern)
@@ -15,21 +17,21 @@ RSpec.describe ServiceDesk::CustomEmailVerification, feature_category: :service_
   end
 
   describe 'validations' do
-    subject { build(:service_desk_custom_email_verification, project: project) }
+    subject(:custom_email_verification) { build(:service_desk_custom_email_verification, project: project) }
 
     it { is_expected.to validate_presence_of(:project) }
     it { is_expected.to validate_presence_of(:state) }
 
     context 'when status is :started' do
       before do
-        subject.mark_as_started!(user)
+        custom_email_verification.mark_as_started!(user)
       end
 
       it { is_expected.to validate_presence_of(:token) }
       it { is_expected.to validate_length_of(:token).is_equal_to(12) }
 
       it 'matches .generate_token pattern' do
-        expect(subject.token).to match(generate_token_pattern)
+        expect(custom_email_verification.token).to match(generate_token_pattern)
       end
 
       it { is_expected.to validate_presence_of(:triggerer) }
@@ -39,8 +41,8 @@ RSpec.describe ServiceDesk::CustomEmailVerification, feature_category: :service_
 
     context 'when status is :finished' do
       before do
-        subject.mark_as_started!(user)
-        subject.mark_as_finished!
+        custom_email_verification.mark_as_started!(user)
+        custom_email_verification.mark_as_finished!
       end
 
       it { is_expected.to validate_absence_of(:token) }
@@ -49,8 +51,8 @@ RSpec.describe ServiceDesk::CustomEmailVerification, feature_category: :service_
 
     context 'when status is :failed' do
       before do
-        subject.mark_as_started!(user)
-        subject.mark_as_failed!(:smtp_host_issue)
+        custom_email_verification.mark_as_started!(user)
+        custom_email_verification.mark_as_failed!(:smtp_host_issue)
       end
 
       it { is_expected.to validate_presence_of(:error) }
@@ -59,26 +61,26 @@ RSpec.describe ServiceDesk::CustomEmailVerification, feature_category: :service_
   end
 
   describe 'status state machine' do
-    subject { build(:service_desk_custom_email_verification, project: project) }
+    subject(:custom_email_verification) { build(:service_desk_custom_email_verification, project: project) }
 
     describe 'transitioning to started' do
       it 'records the started at time and generates token' do
-        subject.mark_as_started!(user)
+        custom_email_verification.mark_as_started!(user)
 
         is_expected.to be_started
-        expect(subject.token).to be_present
-        expect(subject.triggered_at).to be_present
-        expect(subject.triggerer).to eq(user)
+        expect(custom_email_verification.token).to be_present
+        expect(custom_email_verification.triggered_at).to be_present
+        expect(custom_email_verification.triggerer).to eq(user)
       end
     end
 
     describe 'transitioning to finished' do
       it 'removes the generated token' do
-        subject.mark_as_started!(user)
-        subject.mark_as_finished!
+        custom_email_verification.mark_as_started!(user)
+        custom_email_verification.mark_as_finished!
 
         is_expected.to be_finished
-        expect(subject.token).not_to be_present
+        expect(custom_email_verification.token).not_to be_present
       end
     end
 
@@ -86,12 +88,12 @@ RSpec.describe ServiceDesk::CustomEmailVerification, feature_category: :service_
       let(:error) { :smtp_host_issue }
 
       it 'removes the generated token' do
-        subject.mark_as_started!(user)
-        subject.mark_as_failed!(error)
+        custom_email_verification.mark_as_started!(user)
+        custom_email_verification.mark_as_failed!(error)
 
         is_expected.to be_failed
-        expect(subject.token).not_to be_present
-        expect(subject.error).to eq(error.to_s)
+        expect(custom_email_verification.token).not_to be_present
+        expect(custom_email_verification.error).to eq(error.to_s)
       end
     end
   end
@@ -112,25 +114,26 @@ RSpec.describe ServiceDesk::CustomEmailVerification, feature_category: :service_
 
   describe '#accepted_until' do
     it 'returns nil' do
-      expect(subject.accepted_until).to be_nil
+      expect(custom_email_verification.accepted_until).to be_nil
     end
 
     context 'when state is :started and successfully transitioned' do
       let(:triggered_at) { 2.minutes.ago }
 
       before do
-        subject.project = project
-        subject.mark_as_started!(user)
+        custom_email_verification.project = project
+        custom_email_verification.mark_as_started!(user)
       end
 
       it 'returns correct timeframe end time' do
-        expect(subject.accepted_until).to eq(described_class::TIMEFRAME.since(subject.triggered_at))
+        expect(custom_email_verification.accepted_until)
+          .to eq(described_class::TIMEFRAME.since(custom_email_verification.triggered_at))
       end
 
       context 'when triggered_at is not set' do
         it 'returns nil' do
-          subject.triggered_at = nil
-          expect(subject.accepted_until).to be_nil
+          custom_email_verification.triggered_at = nil
+          expect(custom_email_verification.accepted_until).to be_nil
         end
       end
     end
@@ -141,15 +144,15 @@ RSpec.describe ServiceDesk::CustomEmailVerification, feature_category: :service_
 
     context 'when state is :started and successfully transitioned' do
       before do
-        subject.project = project
-        subject.mark_as_started!(user)
+        custom_email_verification.project = project
+        custom_email_verification.mark_as_started!(user)
       end
 
       it { is_expected.to be_in_timeframe }
 
       context 'and timeframe was missed' do
         before do
-          subject.triggered_at = (described_class::TIMEFRAME + 1).ago
+          custom_email_verification.triggered_at = (described_class::TIMEFRAME + 1).ago
         end
 
         it { is_expected.not_to be_in_timeframe }
@@ -160,13 +163,13 @@ RSpec.describe ServiceDesk::CustomEmailVerification, feature_category: :service_
   describe 'encrypted #token' do
     let(:token) { 'XXXXXXXXXXXX' }
 
-    subject { build_stubbed(:service_desk_custom_email_verification, token: token) }
+    subject(:custom_email_verification) { build_stubbed(:service_desk_custom_email_verification, token: token) }
 
     it 'saves and retrieves the encrypted token and iv correctly' do
-      expect(subject.encrypted_token).not_to be_nil
-      expect(subject.encrypted_token_iv).not_to be_nil
+      expect(custom_email_verification.encrypted_token).not_to be_nil
+      expect(custom_email_verification.encrypted_token_iv).not_to be_nil
 
-      expect(subject.token).to eq(token)
+      expect(custom_email_verification.token).to eq(token)
     end
   end
 
@@ -175,10 +178,10 @@ RSpec.describe ServiceDesk::CustomEmailVerification, feature_category: :service_
     it { is_expected.to belong_to(:triggerer) }
 
     it 'can access service desk setting from project' do
-      subject.project = project
-      setting = build_stubbed(:service_desk_setting, project: subject.project)
+      custom_email_verification.project = project
+      setting = build_stubbed(:service_desk_setting, project: custom_email_verification.project)
 
-      expect(subject.service_desk_setting).to eq(setting)
+      expect(custom_email_verification.service_desk_setting).to eq(setting)
     end
   end
 end

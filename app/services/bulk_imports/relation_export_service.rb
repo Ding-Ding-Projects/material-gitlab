@@ -60,16 +60,20 @@ module BulkImports
         error: nil
       )
 
-      export.batches.destroy_all if export.batches.any? # rubocop:disable Cop/DestroyAll
+      export.remove_existing_batches!
     end
 
     def finish_export!
-      export.update!(
-        status_event: 'finish',
+      export.assign_attributes(
         batched: false,
         error: nil,
         total_objects_count: export_service.exported_objects_count
       )
+
+      # Written before the transition so the offline export cannot finish without the metadata.
+      Import::Offline::Exports::WriteRelationMetadataService.new(export).execute
+
+      export.update!(status_event: 'finish')
     end
 
     # Create empty file on disk

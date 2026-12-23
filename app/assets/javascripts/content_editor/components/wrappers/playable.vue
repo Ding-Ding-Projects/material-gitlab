@@ -42,6 +42,7 @@ export default {
       :draggable="true"
       data-drag-handle=""
       :data-title="node.attrs.title || node.attrs.alt"
+      :controlslist="node.attrs.controlsList"
     />
   </node-view-wrapper>
 </template>

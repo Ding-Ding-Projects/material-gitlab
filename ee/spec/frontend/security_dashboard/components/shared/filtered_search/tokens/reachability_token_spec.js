@@ -72,7 +72,20 @@ describe('ReachabilityToken', () => {
       const findDropdownOptions = () =>
         wrapper.findAllComponents(SearchSuggestion).wrappers.map((c) => c.text());
 
-      expect(findDropdownOptions()).toEqual(['Yes', 'Not found', 'Not available']);
+      expect(findDropdownOptions()).toEqual(['Yes', 'Not found', 'Unknown']);
+    });
+  });
+
+  describe('selected value', () => {
+    it.each`
+      value          | label
+      ${'IN_USE'}    | ${'Yes'}
+      ${'NOT_FOUND'} | ${'Not found'}
+      ${'UNKNOWN'}   | ${'Unknown'}
+    `('shows "$label" for $value', ({ value, label }) => {
+      createWrapper({ value: { data: [value], operator: '&&' } });
+
+      expect(wrapper.findByTestId('reachability-token-placeholder').text()).toBe(label);
     });
   });
 
@@ -88,6 +101,24 @@ describe('ReachabilityToken', () => {
       expect(isOptionChecked('IN_USE')).toBe(false);
       expect(isOptionChecked('UNKNOWN')).toBe(false);
       expect(isOptionChecked('NOT_FOUND')).toBe(true);
+    });
+  });
+
+  describe('transformFilters', () => {
+    describe('when given an array', () => {
+      it('takes the first entry', () => {
+        expect(ReachabilityToken.transformFilters(['IN_USE', 'NOT_FOUND'])).toEqual({
+          reachability: 'IN_USE',
+        });
+      });
+    });
+
+    it('passes a single value straight through', () => {
+      expect(ReachabilityToken.transformFilters('IN_USE')).toEqual({ reachability: 'IN_USE' });
+    });
+
+    it('returns undefined for an empty array', () => {
+      expect(ReachabilityToken.transformFilters([])).toEqual({ reachability: undefined });
     });
   });
 });

@@ -1,24 +1,21 @@
-import MockAdapter from 'axios-mock-adapter';
 import Api from '~/api';
-import { getProjects, getGroupMembers } from '~/rest_api';
+import { getProjects } from '~/rest_api';
 import { ACCESS_LEVEL_REPORTER_INTEGER } from '~/access_level/constants';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
-import axios from '~/lib/utils/axios_utils';
+import { getGroups } from 'ee_else_ce/projects/settings/api/access_dropdown_api';
 import {
   fetchProjectGroups,
   fetchAllGroups,
   fetchGroupsWithProjectAccess,
-  fetchGroupMembers,
   fetchProjects,
   fetchUsers,
   fetchAvailableDeployKeys,
 } from '~/vue_shared/components/list_selector/api';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 
 jest.mock('~/api');
 jest.mock('~/rest_api');
 jest.mock('~/graphql_shared/utils');
-let axiosMock;
+jest.mock('ee_else_ce/projects/settings/api/access_dropdown_api');
 
 const mockProjectPath = 'group/project';
 const mockGroupSearch = 'group';
@@ -109,28 +106,22 @@ describe('List Selector Utils', () => {
 
   describe('fetchGroupsWithProjectAccess', () => {
     const mockProjectId = 7;
-    const mockUrl = '/-/autocomplete/project_groups.json';
 
     beforeEach(() => {
-      const mockAxiosResponse = [
-        { id: 1, avatar_url: null, name: 'group1' },
-        { id: 2, avatar_url: null, name: 'group2' },
-      ];
-      axiosMock = new MockAdapter(axios);
-      axiosMock.onGet(mockUrl).replyOnce(HTTP_STATUS_OK, mockAxiosResponse);
+      getGroups.mockResolvedValue({
+        data: [
+          { id: 1, avatar_url: null, name: 'group1' },
+          { id: 2, avatar_url: null, name: 'group2' },
+        ],
+      });
     });
 
-    afterEach(() => {
-      axiosMock.restore();
-    });
-
-    it('calls axios.get with correct parameters', async () => {
+    it('calls getGroups with correct parameters', async () => {
       await fetchGroupsWithProjectAccess(mockProjectId, mockGroupSearch);
 
-      expect(axiosMock.history.get).toHaveLength(1);
-      expect(axiosMock.history.get[0].params).toStrictEqual({
-        project_id: mockProjectId,
-        with_project_access: true,
+      expect(getGroups).toHaveBeenCalledWith({
+        withProjectAccess: true,
+        projectId: mockProjectId,
         search: mockGroupSearch,
       });
     });
@@ -189,78 +180,30 @@ describe('List Selector Utils', () => {
       );
     });
 
-    it('returns mapped user objects when Api.projectUsers returns data', async () => {
-      const mockUsers = [
-        { id: 1, name: 'John Doe', username: 'john_doe' },
-        { id: 2, name: 'Jane Smith', username: 'jane_smith' },
-      ];
-      Api.projectUsers.mockResolvedValue(mockUsers);
+    describe('when Api.projectUsers returns data', () => {
+      let result;
 
-      const result = await fetchUsers(mockProjectPath, mockSearch, mockUsersQueryOptions);
+      beforeEach(async () => {
+        const mockUsers = [
+          { id: 1, name: 'John Doe', username: 'john_doe' },
+          { id: 2, name: 'Jane Smith', username: 'jane_smith' },
+        ];
+        Api.projectUsers.mockResolvedValue(mockUsers);
 
-      expect(result).toEqual([
-        { id: 1, name: 'John Doe', username: 'john_doe', text: 'John Doe', value: 'john_doe' },
-        {
-          id: 2,
-          name: 'Jane Smith',
-          username: 'jane_smith',
-          text: 'Jane Smith',
-          value: 'jane_smith',
-        },
-      ]);
-    });
-  });
-
-  describe('fetchGroupMembers', () => {
-    const mockGroupId = 'group-path';
-    const mockSearch = 'john';
-    const mockInherited = false;
-
-    beforeEach(() => {
-      jest.clearAllMocks();
-    });
-
-    it('calls getGroupMembers with correct parameters', async () => {
-      await fetchGroupMembers(mockGroupId, mockInherited, mockSearch);
-      expect(getGroupMembers).toHaveBeenCalledWith(mockGroupId, mockInherited, {
-        query: mockSearch,
+        result = await fetchUsers(mockProjectPath, mockSearch, mockUsersQueryOptions);
       });
-    });
 
-    it('returns mapped member objects when getGroupMembers returns data', async () => {
-      const mockMembers = [
-        { id: 1, name: 'John Doe', username: 'john_doe' },
-        { id: 2, name: 'Jane Smith', username: 'jane_smith' },
-      ];
-      getGroupMembers.mockResolvedValue({ data: mockMembers });
-
-      const result = await fetchGroupMembers(mockGroupId, mockInherited, mockSearch);
-
-      expect(result).toEqual([
-        { id: 1, name: 'John Doe', username: 'john_doe', text: 'John Doe', value: 'john_doe' },
-        {
-          id: 2,
-          name: 'Jane Smith',
-          username: 'jane_smith',
-          text: 'Jane Smith',
-          value: 'jane_smith',
-        },
-      ]);
-    });
-
-    it('returns empty array when getGroupMembers returns no data', async () => {
-      getGroupMembers.mockResolvedValue(null);
-
-      const result = await fetchGroupMembers(mockGroupId, mockInherited, mockSearch);
-
-      expect(result).toEqual([]);
-    });
-
-    it('handles inherited members parameter', async () => {
-      const inheritedTrue = true;
-      await fetchGroupMembers(mockGroupId, inheritedTrue, mockSearch);
-      expect(getGroupMembers).toHaveBeenCalledWith(mockGroupId, inheritedTrue, {
-        query: mockSearch,
+      it('returns mapped user objects', () => {
+        expect(result).toEqual([
+          { id: 1, name: 'John Doe', username: 'john_doe', text: 'John Doe', value: 'john_doe' },
+          {
+            id: 2,
+            name: 'Jane Smith',
+            username: 'jane_smith',
+            text: 'Jane Smith',
+            value: 'jane_smith',
+          },
+        ]);
       });
     });
   });

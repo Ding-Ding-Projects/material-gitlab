@@ -37,7 +37,7 @@ module MergeRequests
       attr_reader :current_user, :params
 
       def persist(saved_view)
-        current_user.with_lock { saved_view.save }
+        current_user.with_lock('FOR NO KEY UPDATE') { saved_view.save }
       end
 
       def normalized_filters

@@ -24,15 +24,15 @@ RSpec.describe Organizations::Transfer::CiRunnersService, :aggregate_failures, f
   end
 
   let_it_be_with_refind(:group_runner_manager) do
-    create(:ci_runner_machine, runner: group_runner)
+    create(:ci_runner_manager, runner: group_runner)
   end
 
   let_it_be_with_refind(:subgroup_runner_manager) do
-    create(:ci_runner_machine, runner: subgroup_runner)
+    create(:ci_runner_manager, runner: subgroup_runner)
   end
 
   let_it_be_with_refind(:project_runner_manager) do
-    create(:ci_runner_machine, runner: project_runner)
+    create(:ci_runner_manager, runner: project_runner)
   end
 
   let_it_be_with_refind(:group_runner_tagging) do
@@ -56,6 +56,30 @@ RSpec.describe Organizations::Transfer::CiRunnersService, :aggregate_failures, f
   end
 
   describe '#execute' do
+    it_behaves_like 'an organization transfer service handling missing records'
+
+    context 'when the source organization is current' do
+      let(:new_organization) { old_organization }
+
+      it 'returns success without querying the database' do
+        recorder = ActiveRecord::QueryRecorder.new(skip_cached: false) { expect(execute).to be_success }
+
+        expect(recorder.count).to eq(0)
+      end
+
+      context 'when the group is missing' do
+        let(:group) { nil }
+
+        it 'returns a not found error' do
+          result = execute
+
+          expect(result).to be_error
+          expect(result.message).to eq('Group not found.')
+          expect(result.reason).to eq(:not_found)
+        end
+      end
+    end
+
     it 'updates organization_id for group runners' do
       execute
 
@@ -92,7 +116,7 @@ RSpec.describe Organizations::Transfer::CiRunnersService, :aggregate_failures, f
       end
 
       let_it_be_with_refind(:other_runner_manager) do
-        create(:ci_runner_machine, runner: other_group_runner)
+        create(:ci_runner_manager, runner: other_group_runner)
       end
 
       let_it_be_with_refind(:other_runner_tagging) do
@@ -123,26 +147,32 @@ RSpec.describe Organizations::Transfer::CiRunnersService, :aggregate_failures, f
     end
 
     context 'when batching updates' do
-      it 'processes records in batches' do
-        stub_const(
-          "Organizations::Transfer::Concerns::OrganizationUpdater::ORGANIZATION_ID_UPDATE_BATCH_SIZE", 1
-        )
+      include_context 'with transfer batch size of 1'
 
-        runner_batch_count = 0
-        allow(Ci::Runner).to receive(:each_batch).and_wrap_original do |method, **kwargs, &block|
-          method.call(**kwargs) do |batch|
-            runner_batch_count += 1
-            block.call(batch)
-          end
-        end
+      let(:execute_service) { execute }
+      let(:expected_batch_queries) do
+        {
+          'ci_runners' => 3,
+          'ci_runner_machines' => 3,
+          'ci_runner_taggings' => 3
+        }
+      end
 
+      it 'processes all records across multiple batches' do
         execute
 
-        expect(runner_batch_count).to be >= 2
         expect(group_runner.reload.organization_id).to eq(new_organization.id)
         expect(subgroup_runner.reload.organization_id).to eq(new_organization.id)
         expect(project_runner.reload.organization_id).to eq(new_organization.id)
+        expect(group_runner_manager.reload.organization_id).to eq(new_organization.id)
+        expect(subgroup_runner_manager.reload.organization_id).to eq(new_organization.id)
+        expect(project_runner_manager.reload.organization_id).to eq(new_organization.id)
+        expect(group_runner_tagging.reload.organization_id).to eq(new_organization.id)
+        expect(subgroup_runner_tagging.reload.organization_id).to eq(new_organization.id)
+        expect(project_runner_tagging.reload.organization_id).to eq(new_organization.id)
       end
+
+      it_behaves_like 'generates batched transfer queries'
     end
   end
 end

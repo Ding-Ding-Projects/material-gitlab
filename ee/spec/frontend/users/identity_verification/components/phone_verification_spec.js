@@ -230,10 +230,14 @@ describe('Phone Verification component', () => {
       expect(findPhoneExemptionLink().exists()).toBe(true);
     });
 
-    it('emits an `exemption-requested` event when clicking the link', () => {
-      findPhoneExemptionLink().vm.$emit('click');
+    describe('when clicking the link', () => {
+      beforeEach(() => {
+        findPhoneExemptionLink().vm.$emit('click');
+      });
 
-      expect(wrapper.emitted('exemption-requested')).toHaveLength(1);
+      it('emits an `exemption-requested` event', () => {
+        expect(wrapper.emitted('exemption-requested')).toHaveLength(1);
+      });
     });
   });
 

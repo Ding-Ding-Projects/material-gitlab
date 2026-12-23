@@ -5,6 +5,10 @@ module BranchRules
     class DestroyService < BaseService
       private
 
+      def access_denied_message
+        s_('BranchRules|Failed to delete external status check.')
+      end
+
       def execute_on_branch_rule
         ::ExternalStatusChecks::DestroyService.new(
           container: project,

@@ -38,7 +38,10 @@ module Ai
           return unless review_merge_request_logging_enabled?
 
           Gitlab::AppLogger.info(
-            attributes.reverse_merge(unit_primitive: UNIT_PRIMITIVE)
+            attributes.reverse_merge(
+              unit_primitive: UNIT_PRIMITIVE,
+              Labkit::Fields::GL_ORGANIZATION_ID => merge_request.project.organization_id
+            )
           )
         end
 

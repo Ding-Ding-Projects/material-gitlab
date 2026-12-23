@@ -12,7 +12,7 @@ module Repositories
     include Gitlab::Experiment::Dsl
     include ::Gitlab::ExclusiveLeaseHelpers
 
-    feature_category :source_code_management
+    feature_category :repository_services
     urgency :high
     worker_resource_boundary :cpu
     weight 5
@@ -20,6 +20,7 @@ module Repositories
 
     def perform(gl_repository, identifier, changes, push_options = {}, params = {})
       gitaly_context = params['gitaly_context'] || {}
+      @pipeline_creation_requests = params['pipeline_creation_requests'] || {}
       container, project, repo_type = Gitlab::GlRepository.parse(gl_repository)
       @project = project
       @gl_repository = gl_repository
@@ -66,11 +67,19 @@ module Repositories
       changes = post_received.changes
       gitaly_context = post_received.gitaly_context
 
+      # Only branch and tag refs survive GitPostReceive#parse_changes, so this is
+      # not the total ref count the pre-receive checks see.
+      log_extra_metadata_on_done(:branch_tag_ref_count, changes.count)
+
       # We only need to expire certain caches once per push
       expire_caches(post_received, project.repository)
       enqueue_project_cache_update(post_received, project)
 
-      process_ref_changes(project, user, push_options: push_options, changes: changes, gitaly_context: gitaly_context)
+      process_ref_changes(project, user,
+        push_options: push_options,
+        changes: changes,
+        gitaly_context: gitaly_context,
+        pipeline_creation_requests: @pipeline_creation_requests)
       update_remote_mirrors(post_received, project)
       after_project_changes_hooks(project, user, changes.refs, changes.repository_data)
     end
@@ -105,7 +114,10 @@ module Repositories
     end
 
     def expire_branch_cache(repository)
-      return if repository.repo_type.project? && Feature.enabled?(:ref_cache_with_rebuild_queue, @project)
+      if repository.repo_type.project? && Feature.enabled?(:ref_cache_with_rebuild_queue, @project)
+        repository.expire_inactive_redis_set_caches(:branch_names)
+        return
+      end
 
       unless Feature.enabled?(:post_receive_sync_refresh_cache, @project)
         repository.expire_branches_cache
@@ -133,7 +145,10 @@ module Repositories
     end
 
     def expire_tag_cache(repository)
-      return if repository.repo_type.project? && Feature.enabled?(:ref_cache_with_rebuild_queue, @project)
+      if repository.repo_type.project? && Feature.enabled?(:ref_cache_with_rebuild_queue, @project)
+        repository.expire_inactive_redis_set_caches(:tag_names)
+        return
+      end
 
       unless Feature.enabled?(:post_receive_sync_refresh_cache, @project)
         repository.expire_caches_for_tags
@@ -187,7 +202,9 @@ module Repositories
 
     def after_project_changes_hooks(project, user, refs, changes)
       repository_update_hook_data = Gitlab::DataBuilder::Repository.update(project, user, changes, refs)
-      SystemHooksService.new.execute_hooks(repository_update_hook_data, :repository_update_hooks)
+      SystemHooksService.new.execute_hooks(
+        repository_update_hook_data, :repository_update_hooks, organization: project.organization
+      )
       Gitlab::InternalEvents.track_event('source_code_pushed', project: project, user: user)
     end
 

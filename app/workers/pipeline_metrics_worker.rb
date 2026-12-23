@@ -32,6 +32,6 @@ class PipelineMetricsWorker # rubocop:disable Scalability/IdempotentWorker
   end
 
   def merge_requests(pipeline)
-    pipeline.merge_requests_as_head_pipeline.map(&:id)
+    pipeline.merge_requests_as_head_pipeline.select(:id)
   end
 end

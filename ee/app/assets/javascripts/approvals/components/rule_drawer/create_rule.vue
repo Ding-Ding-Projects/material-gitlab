@@ -88,7 +88,7 @@ export default {
     v-on="glListeners()"
   >
     <template #title>
-      <h2 class="gl-mt-0 gl-text-size-h2">{{ title }}</h2>
+      <h2 class="gl-heading-scale-500 gl-my-0">{{ title }}</h2>
     </template>
 
     <div>

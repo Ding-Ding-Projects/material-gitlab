@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Authoring
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: GitLab CI/CD ‘스크립트’ 섹션을 작성하고 특수 구문 또는 구성으로 작업 로그를 개선하는 방법을 알아봅니다.
 title: 스크립트 및 작업 로그
 ---

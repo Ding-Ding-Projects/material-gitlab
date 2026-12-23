@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Geo
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "Utilisez Geo pour un basculement planifié afin de migrer GitLab avec un temps d'arrêt minimal en suivant les vérifications préalables et les étapes de synchronisation pour promouvoir un site secondaire sans perte de données."
 title: Reprise après sinistre pour un basculement planifié
 ---

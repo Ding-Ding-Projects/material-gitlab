@@ -33,7 +33,7 @@ RSpec.describe Gitlab::Checks::LfsIntegrity, feature_category: :source_code_mana
 
   let(:newrevs) { [newrev] }
 
-  subject { described_class.new(project, newrevs, time_left) }
+  subject(:lfs_integrity) { described_class.new(project, newrevs, time_left) }
 
   describe '#objects_missing?' do
     let(:blob_object) { repository.blob_at_branch('lfs', 'files/lfs/lfs_object.iso') }
@@ -44,9 +44,11 @@ RSpec.describe Gitlab::Checks::LfsIntegrity, feature_category: :source_code_mana
       end
 
       it 'skips integrity check' do
-        expect_any_instance_of(Gitlab::Git::LfsChanges).not_to receive(:new_pointers)
+        allow_next_instance_of(Gitlab::Git::LfsChanges) do |instance|
+          expect(instance).not_to receive(:new_pointers)
+        end
 
-        subject.objects_missing?
+        lfs_integrity.objects_missing?
       end
     end
 
@@ -55,45 +57,51 @@ RSpec.describe Gitlab::Checks::LfsIntegrity, feature_category: :source_code_mana
         allow(project).to receive(:lfs_enabled?).and_return(true)
       end
 
-      context 'nil rev' do
+      context 'with a nil rev' do
         let(:newrevs) { [nil] }
 
         it 'skips integrity check' do
-          expect_any_instance_of(Gitlab::Git::LfsChanges).not_to receive(:new_pointers)
+          allow_next_instance_of(Gitlab::Git::LfsChanges) do |instance|
+            expect(instance).not_to receive(:new_pointers)
+          end
 
-          expect(subject.objects_missing?).to be_falsey
+          expect(lfs_integrity.objects_missing?).to be_falsey
         end
       end
 
-      context 'deletion' do
+      context 'when the change is a deletion' do
         let(:newrevs) { [Gitlab::Git::SHA1_BLANK_SHA] }
 
         it 'skips integrity check' do
-          expect_any_instance_of(Gitlab::Git::LfsChanges).not_to receive(:new_pointers)
+          allow_next_instance_of(Gitlab::Git::LfsChanges) do |instance|
+            expect(instance).not_to receive(:new_pointers)
+          end
 
-          expect(subject.objects_missing?).to be_falsey
+          expect(lfs_integrity.objects_missing?).to be_falsey
         end
       end
 
-      context 'no changes' do
+      context 'with no changes' do
         let(:newrevs) { [] }
 
         it 'skips integrity check' do
-          expect_any_instance_of(Gitlab::Git::LfsChanges).not_to receive(:new_pointers)
+          allow_next_instance_of(Gitlab::Git::LfsChanges) do |instance|
+            expect(instance).not_to receive(:new_pointers)
+          end
 
-          expect(subject.objects_missing?).to be_falsey
+          expect(lfs_integrity.objects_missing?).to be_falsey
         end
       end
 
       it 'is true if any LFS blobs are missing' do
-        expect(subject.objects_missing?).to be_truthy
+        expect(lfs_integrity.objects_missing?).to be_truthy
       end
 
       it 'is false if LFS objects have already been uploaded' do
         lfs_object = create(:lfs_object, oid: blob_object.lfs_oid)
         create(:lfs_objects_project, project: project, lfs_object: lfs_object)
 
-        expect(subject.objects_missing?).to be_falsey
+        expect(lfs_integrity.objects_missing?).to be_falsey
       end
     end
   end

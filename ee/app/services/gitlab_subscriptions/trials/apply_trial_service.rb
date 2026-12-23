@@ -2,10 +2,30 @@
 
 module GitlabSubscriptions
   module Trials
-    class ApplyTrialService < BaseApplyTrialService
-      extend ::Gitlab::Utils::Override
+    class ApplyTrialService
+      include ::Gitlab::Utils::StrongMemoize
+      include ::Gitlab::Experiment::Dsl
 
-      override :generate_trial
+      GENERIC_TRIAL_ERROR = :generic_trial_error
+
+      def self.execute(args = {})
+        instance = new(**args)
+        instance.execute
+      end
+
+      def initialize(uid:, trial_user_information:)
+        @uid = uid
+        @trial_user_information = trial_user_information
+      end
+
+      def execute
+        if valid_to_generate_trial?
+          generate_trial
+        else
+          ServiceResponse.error(message: 'Not valid to generate a trial with current information')
+        end
+      end
+
       def generate_trial
         response = execute_trial_request
 
@@ -19,7 +39,11 @@ module GitlabSubscriptions
 
           ServiceResponse.success
         else
-          ServiceResponse.error(message: response.dig(:data, :errors), reason: GENERIC_TRIAL_ERROR)
+          ServiceResponse.error(
+            message: response.dig(:data, :errors),
+            reason: GENERIC_TRIAL_ERROR,
+            payload: { cdot_status: response[:status], cdot_unavailable: response[:unavailable].present? }
+          )
         end
       end
 
@@ -29,30 +53,43 @@ module GitlabSubscriptions
 
       private
 
+      attr_reader :uid, :trial_user_information
+
+      def client
+        Gitlab::SubscriptionPortal::Client
+      end
+
+      def namespace
+        Namespace.find_by_id(trial_user_information[:namespace_id])
+      end
+      strong_memoize_attr :namespace
+
       def execute_trial_request
         trial_user_information.merge!(add_on_name: 'duo_enterprise', trial_type: trial_type)
+        params = { uid: uid, trial_user: trial_user_information }
 
-        client.generate_trial(uid: uid, trial_user: trial_user_information)
+        TrialParams.report_violations(params)
+
+        client.generate_trial(params)
       end
 
       def trial_type
         GitlabSubscriptions::Trials.trial_type_for_namespace(namespace)
       end
 
-      def add_on_purchase_finder
-        GitlabSubscriptions::Trials::DuoEnterprise
-      end
-
       def after_success_hook
-        ::Onboarding::ProgressService.new(namespace).execute(action: :trial_started)
-
         clear_dap_access_cache
+        track_group_page_retrial_card_started
       end
 
       def clear_dap_access_cache
         # Clear DAP access caches for the user who started the trial.
         # Other namespace members will get access when their cache expires.
-        User.clear_group_with_ai_available_cache(uid)
+        ::Ai::UserAuthorizer.clear_group_with_ai_available_cache(uid)
+      end
+
+      def track_group_page_retrial_card_started
+        experiment(:group_page_retrial_card, namespace: namespace, only_assigned: true).track(:retrial_started)
       end
     end
   end

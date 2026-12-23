@@ -12,7 +12,7 @@ RSpec.describe Gitlab::BitbucketServerImport::Importers::PullRequestNotes::Merge
     )
   end
 
-  let_it_be(:merge_request, freeze: false) { create(:merge_request, source_project: project) }
+  let_it_be(:merge_request, freeze: false) { create(:merge_request, :skip_diff_creation, source_project: project) }
   let_it_be(:now) { Time.now.utc.change(usec: 0) }
   let_it_be(:merge_event) do
     {
@@ -93,7 +93,8 @@ RSpec.describe Gitlab::BitbucketServerImport::Importers::PullRequestNotes::Merge
       end
 
       before do
-        project.build_or_assign_import_data(data: { user_contribution_mapping_enabled: false }).save!
+        project.build_or_assign_import_data(data: {}).save!
+        allow(project.import_data).to receive(:user_mapping_enabled?).and_return(false)
       end
 
       it 'imports the merge event' do

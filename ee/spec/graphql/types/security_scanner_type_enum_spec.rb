@@ -7,6 +7,7 @@ RSpec.describe GitlabSchema.types['SecurityScannerType'], feature_category: :vul
     expect(described_class.values.keys).to match_array(
       %w[
         API_FUZZING
+        BUSINESS_LOGIC
         CLUSTER_IMAGE_SCANNING
         CONTAINER_SCANNING
         COVERAGE_FUZZING
@@ -16,7 +17,12 @@ RSpec.describe GitlabSchema.types['SecurityScannerType'], feature_category: :vul
         SAST_ADVANCED
         SAST_IAC
         SECRET_DETECTION
+        SKILL_ANALYZER
       ]
     )
+  end
+
+  it 'maps SKILL_ANALYZER to the upcased skillguard scanner name' do
+    expect(described_class.values['SKILL_ANALYZER'].value).to eq('SKILLGUARD')
   end
 end

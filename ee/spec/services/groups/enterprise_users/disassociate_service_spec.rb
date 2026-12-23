@@ -26,7 +26,7 @@ RSpec.describe Groups::EnterpriseUsers::DisassociateService, :saas, feature_cate
       it 'returns a successful response', :aggregate_failures do
         response = service.execute
 
-        expect(response.success?).to eq(true)
+        expect(response.success?).to be(true)
         expect(response.payload[:group]).to eq(group)
         expect(response.payload[:user]).to eq(user)
       end
@@ -38,17 +38,17 @@ RSpec.describe Groups::EnterpriseUsers::DisassociateService, :saas, feature_cate
 
         user.reload
 
-        expect(user.user_detail.enterprise_group_id).to eq(nil)
+        expect(user.user_detail.enterprise_group_id).to be_nil
       end
 
       it 'sets user.user_detail.enterprise_group_associated_at to nil' do
-        expect(user.user_detail.enterprise_group_associated_at).not_to eq(nil)
+        expect(user.user_detail.enterprise_group_associated_at).not_to be_nil
 
         service.execute
 
         user.reload
 
-        expect(user.user_detail.enterprise_group_associated_at).to eq(nil)
+        expect(user.user_detail.enterprise_group_associated_at).to be_nil
       end
 
       it 'sets group_id for user.personal_access_tokens to nil', :aggregate_failures do
@@ -100,7 +100,7 @@ RSpec.describe Groups::EnterpriseUsers::DisassociateService, :saas, feature_cate
       it 'returns a failed response', :aggregate_failures do
         response = service.execute
 
-        expect(response.error?).to eq(true)
+        expect(response.error?).to be(true)
         expect(response.message).to eq(error_message)
         expect(response.reason).to eq(reason)
         expect(response.payload[:group]).to eq(group)

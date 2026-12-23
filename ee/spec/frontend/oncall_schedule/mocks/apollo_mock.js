@@ -38,8 +38,6 @@ export const participants = [
   },
 ];
 
-export const errorMsg = 'Something went wrong';
-
 const oncallScheduleInput = {
   __typename: 'IncidentManagementOncallSchedule',
   iid: '37',

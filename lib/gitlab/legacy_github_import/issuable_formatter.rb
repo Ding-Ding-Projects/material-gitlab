@@ -45,8 +45,13 @@ module Gitlab
         raw_data[:state] == 'closed' ? 'closed' : 'opened'
       end
 
+      # Gitea returns both fields; the singular one is a fallback for responses without `assignees`.
+      def raw_assignee
+        raw_data[:assignees]&.first || raw_data[:assignee]
+      end
+
       def assigned?
-        raw_data[:assignee].present?
+        raw_assignee.present?
       end
 
       def author
@@ -58,9 +63,7 @@ module Gitlab
       end
 
       def assignee
-        if assigned?
-          @assignee ||= UserFormatter.new(client, raw_data[:assignee], project, source_user_mapper)
-        end
+        @assignee ||= UserFormatter.new(client, raw_assignee, project, source_user_mapper) if assigned?
       end
 
       def assignee_id

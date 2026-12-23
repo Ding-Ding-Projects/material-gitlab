@@ -3,10 +3,10 @@ import setWindowLocation from 'helpers/set_window_location_helper';
 import { TEST_HOST } from 'helpers/test_constants';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import CommitNavigation from '~/rapid_diffs/app/compare_versions/commit_navigation.vue';
-import { shouldDisableShortcuts } from '~/behaviors/shortcuts/shortcuts_toggle';
+import { keyboardShortcutsDisabled } from '~/behaviors/shortcuts/shortcuts_disabled';
 import { createMockDirective, getBinding } from 'helpers/vue_mock_directive';
 
-jest.mock('~/behaviors/shortcuts/shortcuts_toggle');
+jest.mock('~/behaviors/shortcuts/shortcuts_disabled');
 
 describe('CommitNavigation', () => {
   let wrapper;
@@ -30,11 +30,9 @@ describe('CommitNavigation', () => {
   const findNavButtons = () => wrapper.findByTestId('commit-nav-buttons');
   const findPrevButton = () => wrapper.findByTestId('prev-commit-button');
   const findNextButton = () => wrapper.findByTestId('next-commit-button');
-  const findPrevDisabledTooltip = () => wrapper.findByTestId('prev-commit-disabled-tooltip');
-  const findNextDisabledTooltip = () => wrapper.findByTestId('next-commit-disabled-tooltip');
 
   beforeEach(() => {
-    shouldDisableShortcuts.mockReturnValue(false);
+    keyboardShortcutsDisabled.mockReturnValue(false);
     setWindowLocation(`${TEST_HOST}/?commit_id=abc123full`);
   });
 
@@ -88,27 +86,39 @@ describe('CommitNavigation', () => {
       expect(findNextButton().attributes('href')).toBe(`${TEST_HOST}/?commit_id=next456`);
     });
 
-    it('enables both buttons when both neighbors exist', () => {
-      createComponent({ commit: commitWithNeighbors });
-
-      expect(findPrevButton().attributes('disabled')).toBeUndefined();
-      expect(findNextButton().attributes('disabled')).toBeUndefined();
-    });
-
-    it('shows button group when only prev_commit_id exists', () => {
-      createComponent({
-        commit: { ...baseCommit, prev_commit_id: 'prev123', next_commit_id: null },
+    describe('when both neighbors exist', () => {
+      beforeEach(() => {
+        createComponent({ commit: commitWithNeighbors });
       });
 
-      expect(findNavButtons().exists()).toBe(true);
+      it('enables both buttons', () => {
+        expect(findPrevButton().attributes('disabled')).toBeUndefined();
+        expect(findNextButton().attributes('disabled')).toBeUndefined();
+      });
     });
 
-    it('shows button group when only next_commit_id exists', () => {
-      createComponent({
-        commit: { ...baseCommit, prev_commit_id: null, next_commit_id: 'next456' },
+    describe('when only prev_commit_id exists', () => {
+      beforeEach(() => {
+        createComponent({
+          commit: { ...baseCommit, prev_commit_id: 'prev123', next_commit_id: null },
+        });
       });
 
-      expect(findNavButtons().exists()).toBe(true);
+      it('shows button group', () => {
+        expect(findNavButtons().exists()).toBe(true);
+      });
+    });
+
+    describe('when only next_commit_id exists', () => {
+      beforeEach(() => {
+        createComponent({
+          commit: { ...baseCommit, prev_commit_id: null, next_commit_id: 'next456' },
+        });
+      });
+
+      it('shows button group', () => {
+        expect(findNavButtons().exists()).toBe(true);
+      });
     });
   });
 
@@ -163,36 +173,6 @@ describe('CommitNavigation', () => {
       expect(findNextButton().attributes('aria-label')).toBe("You're at the last commit");
     });
   });
-  describe('disabled-button tooltip overlay', () => {
-    it('renders a tooltip overlay on the disabled previous button at the first commit', () => {
-      createComponent({
-        commit: { ...baseCommit, prev_commit_id: null, next_commit_id: 'next456' },
-      });
-
-      expect(findPrevDisabledTooltip().exists()).toBe(true);
-      expect(findPrevDisabledTooltip().attributes('title')).toBe("You're at the first commit");
-      expect(findNextDisabledTooltip().exists()).toBe(false);
-    });
-
-    it('renders a tooltip overlay on the disabled next button at the last commit', () => {
-      createComponent({
-        commit: { ...baseCommit, prev_commit_id: 'prev123', next_commit_id: null },
-      });
-
-      expect(findNextDisabledTooltip().exists()).toBe(true);
-      expect(findNextDisabledTooltip().attributes('title')).toBe("You're at the last commit");
-      expect(findPrevDisabledTooltip().exists()).toBe(false);
-    });
-
-    it('renders no tooltip overlay when both buttons are enabled', () => {
-      createComponent({
-        commit: { ...baseCommit, prev_commit_id: 'prev123', next_commit_id: 'next456' },
-      });
-
-      expect(findPrevDisabledTooltip().exists()).toBe(false);
-      expect(findNextDisabledTooltip().exists()).toBe(false);
-    });
-  });
 
   describe('aria-keyshortcuts', () => {
     const commitWithNeighbors = {
@@ -217,12 +197,16 @@ describe('CommitNavigation', () => {
       expect(findNextButton().attributes('aria-keyshortcuts')).toBe('c');
     });
 
-    it('omits aria-keyshortcuts when shortcuts are disabled', () => {
-      shouldDisableShortcuts.mockReturnValue(true);
-      createComponent({ commit: commitWithNeighbors });
+    describe('when shortcuts are disabled', () => {
+      beforeEach(() => {
+        keyboardShortcutsDisabled.mockReturnValue(true);
+        createComponent({ commit: commitWithNeighbors });
+      });
 
-      expect(findPrevButton().attributes('aria-keyshortcuts')).toBeUndefined();
-      expect(findNextButton().attributes('aria-keyshortcuts')).toBeUndefined();
+      it('omits aria-keyshortcuts', () => {
+        expect(findPrevButton().attributes('aria-keyshortcuts')).toBeUndefined();
+        expect(findNextButton().attributes('aria-keyshortcuts')).toBeUndefined();
+      });
     });
   });
 
@@ -254,12 +238,16 @@ describe('CommitNavigation', () => {
       expect(tooltipValue(findPrevButton())).toBe("You're at the first commit");
     });
 
-    it('renders plain-text tooltips when shortcuts are disabled', () => {
-      shouldDisableShortcuts.mockReturnValue(true);
-      createComponent({ commit: commitWithNeighbors });
+    describe('when shortcuts are disabled', () => {
+      beforeEach(() => {
+        keyboardShortcutsDisabled.mockReturnValue(true);
+        createComponent({ commit: commitWithNeighbors });
+      });
 
-      expect(tooltipValue(findPrevButton())).toBe('Previous commit');
-      expect(tooltipValue(findNextButton())).toBe('Next commit');
+      it('renders plain-text tooltips', () => {
+        expect(tooltipValue(findPrevButton())).toBe('Previous commit');
+        expect(tooltipValue(findNextButton())).toBe('Next commit');
+      });
     });
   });
 });

@@ -3,7 +3,7 @@
 class IssuableMetricImage < ApplicationRecord
   include MetricImageUploading
 
-  belongs_to :issue, class_name: 'Issue', foreign_key: 'issue_id', inverse_of: :metric_images
+  belongs_to :issue, class_name: 'Issue', inverse_of: :metric_images
 
   def self.available_for?(project)
     project&.feature_available?(:incident_metric_upload)

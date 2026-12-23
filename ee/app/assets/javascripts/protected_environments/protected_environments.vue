@@ -9,6 +9,7 @@ import { DEPLOYER_RULE_KEY, APPROVER_RULE_KEY } from './constants';
 import CreateProtectedEnvironment from './create_protected_environment.vue';
 
 export default {
+  name: 'ProtectedEnvironments',
   components: {
     GlBadge,
     GlButton,
@@ -29,8 +30,6 @@ export default {
   },
   emits: ['unprotect'],
   i18n: {
-    title: s__('ProtectedEnvironments|Protected environments'),
-    newProtectedEnvironment: s__('ProtectedEnvironments|Protect an environment'),
     emptyMessage: {
       projects: s__('ProtectedEnvironment|No environments in this project are protected.'),
       groups: s__('ProtectedEnvironment|No environments in this group are protected.'),
@@ -142,10 +141,10 @@ export default {
   <div class="gl-mb-5">
     <crud-component
       ref="crud"
-      :title="$options.i18n.title"
+      :title="s__('ProtectedEnvironments|Protected environments')"
       icon="environment"
       :count="protectedEnvironmentsCount"
-      :toggle-text="$options.i18n.newProtectedEnvironment"
+      :toggle-text="s__('ProtectedEnvironments|Protect an environment')"
       data-testid="new-protected-environment"
     >
       <template #form>
@@ -197,7 +196,7 @@ export default {
             :visible="isExpanded(environment)"
             class="gl-flex gl-flex-col gl-rounded-b-base gl-bg-default gl-pb-5"
           >
-            <slot :environment="environment"></slot>
+            <slot :environment="environment" />
             <gl-button
               category="secondary"
               variant="danger"

@@ -76,11 +76,15 @@ describe('RepositoryHealthDetailsHeader', () => {
       createComponent();
     });
 
-    it('emits regenerate-report event when button is clicked', async () => {
-      findRegenerateButton().vm.$emit('click');
-      await nextTick();
+    describe('when button is clicked', () => {
+      beforeEach(async () => {
+        findRegenerateButton().vm.$emit('click');
+        await nextTick();
+      });
 
-      expect(wrapper.emitted('regenerate-report')).toHaveLength(1);
+      it('emits regenerate-report event', () => {
+        expect(wrapper.emitted('regenerate-report')).toHaveLength(1);
+      });
     });
   });
 });

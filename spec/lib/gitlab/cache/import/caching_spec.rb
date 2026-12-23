@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe Gitlab::Cache::Import::Caching, :clean_gitlab_redis_shared_state, feature_category: :importers do
   shared_examples 'validated redis value' do
-    let(:value) { double('value', to_s: Object.new) }
+    let(:value) { Object.new.tap { |object| allow(object).to receive(:to_s).and_return(Object.new) } }
 
     it 'raise error if value.to_s does not return a String' do
       value_as_string = value.to_s
@@ -28,7 +28,7 @@ RSpec.describe Gitlab::Cache::Import::Caching, :clean_gitlab_redis_shared_state,
     it 'refreshes the cache key if a value is present' do
       described_class.write('foo', 'bar')
 
-      redis = double(:redis)
+      redis = instance_double(Redis)
 
       expect(redis).to receive(:get).with(/foo/).and_return('bar')
       expect(redis).to receive(:expire).with(/foo/, described_class::TIMEOUT)
@@ -40,7 +40,7 @@ RSpec.describe Gitlab::Cache::Import::Caching, :clean_gitlab_redis_shared_state,
     it 'does not refresh the cache key if a value is empty' do
       described_class.write('foo', nil)
 
-      redis = double(:redis)
+      redis = instance_double(Redis)
 
       expect(redis).to receive(:get).with(/foo/).and_return('')
       expect(redis).not_to receive(:expire)
@@ -52,7 +52,7 @@ RSpec.describe Gitlab::Cache::Import::Caching, :clean_gitlab_redis_shared_state,
     it 'does not refresh the cache key when refresh is false' do
       described_class.write('foo', 'bar')
 
-      redis = double(:redis)
+      redis = instance_double(Redis)
 
       expect(redis).to receive(:get).with(/foo/).and_return('bar')
       expect(redis).not_to receive(:expire)
@@ -76,7 +76,7 @@ RSpec.describe Gitlab::Cache::Import::Caching, :clean_gitlab_redis_shared_state,
     it 'does not refresh the cache key when refresh is false' do
       described_class.write('foo', '10')
 
-      redis = double(:redis)
+      redis = instance_double(Redis)
 
       expect(redis).to receive(:get).with(/foo/).and_return('10')
       expect(redis).not_to receive(:expire)
@@ -131,19 +131,19 @@ RSpec.describe Gitlab::Cache::Import::Caching, :clean_gitlab_redis_shared_state,
 
   describe '.set_includes?' do
     it 'returns false when the key does not exist' do
-      expect(described_class.set_includes?('foo', 10)).to eq(false)
+      expect(described_class.set_includes?('foo', 10)).to be(false)
     end
 
     it 'returns false when the value is not present in the set' do
       described_class.set_add('foo', 10)
 
-      expect(described_class.set_includes?('foo', 20)).to eq(false)
+      expect(described_class.set_includes?('foo', 20)).to be(false)
     end
 
     it 'returns true when the set includes the given value' do
       described_class.set_add('foo', 10)
 
-      expect(described_class.set_includes?('foo', 10)).to eq(true)
+      expect(described_class.set_includes?('foo', 10)).to be(true)
     end
 
     it_behaves_like 'validated redis value' do
@@ -260,7 +260,7 @@ RSpec.describe Gitlab::Cache::Import::Caching, :clean_gitlab_redis_shared_state,
 
   describe '.value_from_hash' do
     it 'returns nil when field was not set' do
-      expect(described_class.value_from_hash('foo', 'bar')).to eq(nil)
+      expect(described_class.value_from_hash('foo', 'bar')).to be_nil
     end
 
     it 'returns the value of the field' do
@@ -272,7 +272,7 @@ RSpec.describe Gitlab::Cache::Import::Caching, :clean_gitlab_redis_shared_state,
     it 'refreshes the cache key if a value is present' do
       described_class.hash_add('foo', 'bar', 1)
 
-      redis = double(:redis)
+      redis = instance_double(Redis)
 
       expect(redis).to receive(:hget).with(/foo/, 'bar').and_return('1')
       expect(redis).to receive(:expire).with(/foo/, described_class::TIMEOUT)
@@ -297,7 +297,7 @@ RSpec.describe Gitlab::Cache::Import::Caching, :clean_gitlab_redis_shared_state,
       it 'returns' do
         described_class.hash_increment('another-foo', 'another-field', 'not-an-integer')
 
-        key = described_class.cache_key_for('foo')
+        key = described_class.cache_key_for('another-foo')
         values = Gitlab::Redis::SharedState.with { |r| r.hgetall(key) }
 
         expect(values).to eq({})
@@ -308,7 +308,7 @@ RSpec.describe Gitlab::Cache::Import::Caching, :clean_gitlab_redis_shared_state,
       it 'returns' do
         described_class.hash_increment('another-foo', 'another-field', -5)
 
-        key = described_class.cache_key_for('foo')
+        key = described_class.cache_key_for('another-foo')
         values = Gitlab::Redis::SharedState.with { |r| r.hgetall(key) }
 
         expect(values).to eq({})

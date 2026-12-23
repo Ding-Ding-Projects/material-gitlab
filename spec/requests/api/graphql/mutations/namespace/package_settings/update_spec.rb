@@ -26,6 +26,8 @@ RSpec.describe 'Updating the package settings', feature_category: :package_regis
       rubygems_package_requests_forwarding: true,
       lock_rubygems_package_requests_forwarding: true,
       nuget_symbol_server_enabled: true,
+      rubygems_duplicates_allowed: true,
+      rubygems_duplicate_exception_regex: 'foo-.*',
       terraform_module_duplicates_allowed: true,
       terraform_module_duplicate_exception_regex: 'foo-.*'
     }
@@ -50,6 +52,8 @@ RSpec.describe 'Updating the package settings', feature_category: :package_regis
           rubygemsPackageRequestsForwarding
           lockRubygemsPackageRequestsForwarding
           nugetSymbolServerEnabled
+          rubygemsDuplicatesAllowed
+          rubygemsDuplicateExceptionRegex
           terraformModuleDuplicatesAllowed
           terraformModuleDuplicateExceptionRegex
         }
@@ -71,20 +75,33 @@ RSpec.describe 'Updating the package settings', feature_category: :package_regis
       expect(package_settings_response['mavenDuplicatesAllowed']).to eq(params[:maven_duplicates_allowed])
       expect(package_settings_response['mavenDuplicateExceptionRegex']).to eq(params[:maven_duplicate_exception_regex])
       expect(package_settings_response['genericDuplicatesAllowed']).to eq(params[:generic_duplicates_allowed])
-      expect(package_settings_response['genericDuplicateExceptionRegex']).to eq(params[:generic_duplicate_exception_regex])
+      expect(package_settings_response['genericDuplicateExceptionRegex'])
+        .to eq(params[:generic_duplicate_exception_regex])
       expect(package_settings_response['nugetDuplicatesAllowed']).to eq(params[:nuget_duplicates_allowed])
       expect(package_settings_response['nugetDuplicateExceptionRegex']).to eq(params[:nuget_duplicate_exception_regex])
-      expect(package_settings_response['mavenPackageRequestsForwarding']).to eq(params[:maven_package_requests_forwarding])
-      expect(package_settings_response['lockMavenPackageRequestsForwarding']).to eq(params[:lock_maven_package_requests_forwarding])
-      expect(package_settings_response['pypiPackageRequestsForwarding']).to eq(params[:pypi_package_requests_forwarding])
-      expect(package_settings_response['lockPypiPackageRequestsForwarding']).to eq(params[:lock_pypi_package_requests_forwarding])
+      expect(package_settings_response['mavenPackageRequestsForwarding'])
+        .to eq(params[:maven_package_requests_forwarding])
+      expect(package_settings_response['lockMavenPackageRequestsForwarding'])
+        .to eq(params[:lock_maven_package_requests_forwarding])
+      expect(package_settings_response['pypiPackageRequestsForwarding'])
+        .to eq(params[:pypi_package_requests_forwarding])
+      expect(package_settings_response['lockPypiPackageRequestsForwarding'])
+        .to eq(params[:lock_pypi_package_requests_forwarding])
       expect(package_settings_response['npmPackageRequestsForwarding']).to eq(params[:npm_package_requests_forwarding])
-      expect(package_settings_response['lockNpmPackageRequestsForwarding']).to eq(params[:lock_npm_package_requests_forwarding])
-      expect(package_settings_response['rubygemsPackageRequestsForwarding']).to eq(params[:rubygems_package_requests_forwarding])
-      expect(package_settings_response['lockRubygemsPackageRequestsForwarding']).to eq(params[:lock_rubygems_package_requests_forwarding])
+      expect(package_settings_response['lockNpmPackageRequestsForwarding'])
+        .to eq(params[:lock_npm_package_requests_forwarding])
+      expect(package_settings_response['rubygemsPackageRequestsForwarding'])
+        .to eq(params[:rubygems_package_requests_forwarding])
+      expect(package_settings_response['lockRubygemsPackageRequestsForwarding'])
+        .to eq(params[:lock_rubygems_package_requests_forwarding])
       expect(package_settings_response['nugetSymbolServerEnabled']).to eq(params[:nuget_symbol_server_enabled])
-      expect(package_settings_response['terraformModuleDuplicatesAllowed']).to eq(params[:terraform_module_duplicates_allowed])
-      expect(package_settings_response['terraformModuleDuplicateExceptionRegex']).to eq(params[:terraform_module_duplicate_exception_regex])
+      expect(package_settings_response['rubygemsDuplicatesAllowed']).to eq(params[:rubygems_duplicates_allowed])
+      expect(package_settings_response['rubygemsDuplicateExceptionRegex'])
+        .to eq(params[:rubygems_duplicate_exception_regex])
+      expect(package_settings_response['terraformModuleDuplicatesAllowed'])
+        .to eq(params[:terraform_module_duplicates_allowed])
+      expect(package_settings_response['terraformModuleDuplicateExceptionRegex'])
+        .to eq(params[:terraform_module_duplicate_exception_regex])
     end
   end
 
@@ -130,6 +147,8 @@ RSpec.describe 'Updating the package settings', feature_category: :package_regis
         rubygems_package_requests_forwarding: nil,
         lock_rubygems_package_requests_forwarding: false,
         nuget_symbol_server_enabled: false,
+        rubygems_duplicates_allowed: false,
+        rubygems_duplicate_exception_regex: 'foo',
         terraform_module_duplicates_allowed: false,
         terraform_module_duplicate_exception_regex: 'foo'
       }, to: {
@@ -148,6 +167,8 @@ RSpec.describe 'Updating the package settings', feature_category: :package_regis
         rubygems_package_requests_forwarding: true,
         lock_rubygems_package_requests_forwarding: true,
         nuget_symbol_server_enabled: true,
+        rubygems_duplicates_allowed: true,
+        rubygems_duplicate_exception_regex: 'foo-.*',
         terraform_module_duplicates_allowed: true,
         terraform_module_duplicate_exception_regex: 'foo-.*'
       }
@@ -170,6 +191,70 @@ RSpec.describe 'Updating the package settings', feature_category: :package_regis
       subject
 
       expect(mutation_response).to be_nil
+    end
+  end
+
+  context 'when authorizing granular token permissions' do
+    let_it_be(:namespace) { create(:group) }
+
+    before_all do
+      namespace.add_owner(user)
+    end
+
+    shared_examples 'returning the settings to a fine-grained token that holds only update_package_setting' do
+      let(:assignable) { ::Authz::PermissionGroups::Assignable.preferred_for_permission(:update_package_setting) }
+
+      let(:pat) do
+        create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(boundary_object),
+          permissions: [assignable.name])
+      end
+
+      it 'returns the updated settings', :aggregate_failures do
+        post_graphql_mutation(mutation, token: { personal_access_token: pat })
+
+        expect_graphql_errors_to_be_empty
+        expect(package_settings_response['mavenDuplicateExceptionRegex']).to eq('foo-.*')
+      end
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :update_package_setting do
+      let(:boundary_object) { namespace }
+      let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+    end
+
+    it_behaves_like 'returning the settings to a fine-grained token that holds only update_package_setting' do
+      let(:boundary_object) { namespace }
+    end
+
+    context 'when the namespace is a project namespace' do
+      let_it_be(:project) { create(:project, group: namespace) }
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL', :update_package_setting do
+        let(:namespace) { project.project_namespace }
+        let(:boundary_object) { project }
+        let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+      end
+
+      it_behaves_like 'returning the settings to a fine-grained token that holds only update_package_setting' do
+        let(:namespace) { project.project_namespace }
+        let(:boundary_object) { project }
+      end
+    end
+
+    context 'when the namespace is a personal namespace' do
+      it_behaves_like 'authorizing granular token permissions for GraphQL', :update_package_setting do
+        # The default user factory does not create a personal namespace.
+        let(:user) { create(:user, :with_namespace) }
+        let(:namespace) { user.namespace }
+        let(:boundary_object) { :user }
+        let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+      end
+
+      it_behaves_like 'returning the settings to a fine-grained token that holds only update_package_setting' do
+        let(:user) { create(:user, :with_namespace) }
+        let(:namespace) { user.namespace }
+        let(:boundary_object) { :user }
+      end
     end
   end
 

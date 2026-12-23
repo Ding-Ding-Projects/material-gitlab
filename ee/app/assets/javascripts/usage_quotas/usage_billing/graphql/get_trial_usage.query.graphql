@@ -1,6 +1,6 @@
 # @feature_category: subscription_management
-query getTrialUsage($namespacePath: ID) {
-  trialUsage(namespacePath: $namespacePath) {
+query getTrialUsage($namespacePath: ID, $organizationId: OrganizationsOrganizationID) {
+  trialUsage(namespacePath: $namespacePath, organizationId: $organizationId) {
     activeTrial {
       startDate
       endDate

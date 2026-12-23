@@ -8,6 +8,7 @@ module Types
         description 'Terraform module metadata'
 
         authorize :read_package
+        authorize_granular_token parent_authorizes: :read_package
 
         field :created_at, Types::TimeType, null: false, description: 'Timestamp of when the metadata was created.'
         field :fields, Types::Packages::TerraformModule::Metadatum::FieldsType, null: false,

@@ -68,7 +68,7 @@ RSpec.describe 'GFM autocomplete', :js, feature_category: :team_planning do
 
   def expect_autocomplete_entry(entry)
     page.within('.atwho-container') do
-      expect(page).to have_content(entry)
+      expect(page).to have_text(entry)
     end
   end
 end

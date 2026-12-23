@@ -1,6 +1,5 @@
 <script>
 import { GlAlert, GlSkeletonLoader } from '@gitlab/ui';
-import { s__ } from '~/locale';
 import ArtifactsEmptyState from './artifacts_empty_state.vue';
 import ArtifactsTable from './artifacts_table.vue';
 
@@ -21,6 +20,10 @@ export default {
       type: String,
       required: true,
     },
+    kind: {
+      type: String,
+      required: true,
+    },
     artifacts: {
       type: Array,
       required: false,
@@ -36,15 +39,26 @@ export default {
       required: false,
       default: false,
     },
+    permissions: {
+      type: Object,
+      required: false,
+      default: null,
+    },
   },
-  i18n: {
-    unavailable: s__('ArtifactRegistry|The Artifact Registry service is unavailable.'),
+  emits: ['delete-accepted'],
+  computed: {
+    isFirstRead() {
+      return this.loading && !this.artifacts.length;
+    },
+    hasEmptyState() {
+      return !this.artifacts.length;
+    },
   },
 };
 </script>
 
 <template>
-  <gl-skeleton-loader v-if="loading" :lines="3" data-testid="artifacts-skeleton" />
+  <gl-skeleton-loader v-if="isFirstRead" :lines="3" />
 
   <gl-alert
     v-else-if="hasError"
@@ -52,10 +66,19 @@ export default {
     :dismissible="false"
     data-testid="artifacts-error"
   >
-    {{ $options.i18n.unavailable }}
+    {{ s__('ArtifactRegistry|Failed to load artifacts.') }}
   </gl-alert>
 
-  <artifacts-empty-state v-else-if="!artifacts.length" :name="name" :format="format" />
+  <artifacts-empty-state v-else-if="hasEmptyState" :name="name" :format="format" :kind="kind" />
 
-  <artifacts-table v-else :artifacts="artifacts" :format="format" :name="name" />
+  <artifacts-table
+    v-else
+    :artifacts="artifacts"
+    :format="format"
+    :kind="kind"
+    :name="name"
+    :permissions="permissions"
+    :is-loading="loading"
+    @delete-accepted="$emit('delete-accepted')"
+  />
 </template>

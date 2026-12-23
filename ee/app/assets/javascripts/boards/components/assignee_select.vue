@@ -62,7 +62,10 @@ export default {
       },
       debounce: DEFAULT_DEBOUNCE_AND_THROTTLE_MS,
       error(error) {
-        setError({ error, message: this.$options.i18n.errorSearchingUsers });
+        setError({
+          error,
+          message: s__('BoardScope|An error occurred while searching for users, please try again.'),
+        });
       },
     },
   },
@@ -119,22 +122,13 @@ export default {
       this.search = search;
     },
   },
-  i18n: {
-    label: s__('BoardScope|Assignee'),
-    anyAssignee: s__('BoardScope|Any assignee'),
-    selectAssignee: s__('BoardScope|Select assignee'),
-    errorSearchingUsers: s__(
-      'BoardScope|An error occurred while searching for users, please try again.',
-    ),
-    edit: s__('BoardScope|Edit'),
-  },
 };
 </script>
 
 <template>
   <div class="block assignee">
     <div class="title gl-mb-3">
-      {{ $options.i18n.label }}
+      {{ s__('BoardScope|Assignee') }}
       <gl-button
         v-if="canEdit"
         category="tertiary"
@@ -142,7 +136,7 @@ export default {
         class="edit-link gl-float-right"
         @click="toggleEdit"
       >
-        {{ $options.i18n.edit }}
+        {{ s__('BoardScope|Edit') }}
       </gl-button>
     </div>
     <div v-if="!isEditing" data-testid="selected-assignee">
@@ -153,13 +147,13 @@ export default {
           <div>@{{ selected.username }}</div>
         </div>
       </div>
-      <div v-else class="gl-text-subtle">{{ $options.i18n.anyAssignee }}</div>
+      <div v-else class="gl-text-subtle">{{ s__('BoardScope|Any assignee') }}</div>
     </div>
 
     <dropdown-widget
       v-show="isEditing"
       ref="editDropdown"
-      :select-text="$options.i18n.selectAssignee"
+      :select-text="s__('BoardScope|Select assignee')"
       :preset-options="$options.AssigneesPreset"
       :options="users"
       :is-loading="isLoading"

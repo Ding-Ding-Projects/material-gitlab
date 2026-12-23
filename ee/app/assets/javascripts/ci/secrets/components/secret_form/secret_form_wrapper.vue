@@ -8,15 +8,16 @@ import {
   mapEnvironmentNames,
 } from '~/ci/common/private/ci_environments_dropdown';
 import { InternalEvents } from '~/tracking';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import { formatGraphQLError } from 'ee/ci/secrets/utils';
 import {
   ACCEPTED_CONTEXTS,
+  DETAILS_ROUTE_NAME,
   ENTITY_PROJECT,
   ENTITLEMENT_STATE_TRIAL_ELIGIBLE,
   INDEX_ROUTE_NAME,
   PAGE_VISIT_EDIT,
   PAGE_VISIT_NEW,
+  SECRET_STALE_STATUSES,
 } from 'ee/ci/secrets/constants';
 import { glListenersMixin } from '~/lib/utils/vue3compat/gl_listeners_mixin';
 import SecretForm from './secret_form.vue';
@@ -37,8 +38,8 @@ export default {
     GlLoadingIcon,
     SecretForm,
   },
-  mixins: [glFeatureFlagsMixin(), InternalEvents.mixin(), glListenersMixin],
-  inject: ['contextConfig', 'entitlement', 'fullPath'],
+  mixins: [InternalEvents.mixin(), glListenersMixin],
+  inject: ['contextConfig', 'entitlement', 'fullPath', 'hasNoReadAccess', 'isBetaUser'],
   props: {
     isEditing: {
       type: Boolean,
@@ -86,7 +87,7 @@ export default {
     },
     secretData: {
       skip() {
-        return !this.isEditing;
+        return !this.isEditing || this.hasNoReadAccess;
       },
       query() {
         return this.contextConfig.getSecretDetails.query;
@@ -99,6 +100,15 @@ export default {
       },
       update(data) {
         return data.secret || null;
+      },
+      result() {
+        // The backend rejects updates to stale secrets, so send the user to details to delete it.
+        if (this.isStale) {
+          this.$router.replace({
+            name: DETAILS_ROUTE_NAME,
+            params: { secretName: this.secretName },
+          });
+        }
       },
       error(e) {
         createAlert({
@@ -113,8 +123,16 @@ export default {
     areEnvironmentsLoading() {
       return this.$apollo.queries.environments.loading;
     },
+    // Beta-cohort users keep write access while trial_eligible until the
+    // beta program ends, so they may use the form without starting a trial.
+    isBetaWindowActive() {
+      return this.isBetaUser && !this.entitlement?.betaProgramEnded;
+    },
     contextType() {
       return this.contextConfig.type;
+    },
+    isStale() {
+      return SECRET_STALE_STATUSES.includes(this.secretData?.status);
     },
     isSecretLoading() {
       return this.isEditing && this.$apollo.queries.secretData.loading;
@@ -136,10 +154,10 @@ export default {
   },
   mounted() {
     if (
-      this.glFeatures.secretsManagerPaidExperience &&
-      this.entitlement?.state === ENTITLEMENT_STATE_TRIAL_ELIGIBLE
+      (this.entitlement?.state === ENTITLEMENT_STATE_TRIAL_ELIGIBLE && !this.isBetaWindowActive) ||
+      (this.isEditing && this.hasNoReadAccess)
     ) {
-      this.$router.push({ name: INDEX_ROUTE_NAME });
+      this.$router.replace({ name: INDEX_ROUTE_NAME });
       return;
     }
 
@@ -160,7 +178,7 @@ export default {
     <h1 class="page-title gl-text-size-h-display">{{ pageTitle }}</h1>
     <p v-if="!isEditing">{{ pageDescription }}</p>
     <gl-loading-icon
-      v-if="isSecretLoading"
+      v-if="isSecretLoading || isStale"
       data-testid="secret-loading-icon"
       size="lg"
       class="gl-mt-6"

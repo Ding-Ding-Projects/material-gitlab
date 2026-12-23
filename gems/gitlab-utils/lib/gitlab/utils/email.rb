@@ -8,6 +8,8 @@ module Gitlab
       EMAIL_REGEXP = %r{(?>[a-zA-Z0-9]+|[-._!#$%&'*+/=?^{|}~]+){1,255}@[\w\-.]{1,253}\.{1}[a-zA-Z]{2,63}}
       EMAIL_REGEXP_WITH_CAPTURING_GROUP = /(#{EMAIL_REGEXP})/
       DEFAULT_EMAIL_VALIDATION_REGEXP = /\A[^@\s]+@[^@\s]+\z/
+      ENCODED_WORD_REGEXP = /=[?].*[?]=/
+      GMAIL_DOMAINS = %w[gmail.com googlemail.com].freeze
 
       class << self
         attr_writer :email_validation_regexp
@@ -35,6 +37,10 @@ module Gitlab
         end
       end
 
+      def valid_email?(email)
+        Email.email_validation_regexp.match?(email) && !ENCODED_WORD_REGEXP.match?(email)
+      end
+
       def normalize_email(email)
         return email unless email.is_a?(String)
         return email unless Email.email_validation_regexp.match?(email.strip)
@@ -47,7 +53,7 @@ module Gitlab
 
         # Gmail addresses strip the "." from their emails.
         # For example, user.name@gmail.com is the same as username@gmail.com
-        mailbox_root = mailbox_root.tr('.', '') if domain == 'gmail.com'
+        mailbox_root = mailbox_root.tr('.', '') if GMAIL_DOMAINS.include?(domain)
 
         [mailbox_root, domain].join('@')
       end

@@ -123,7 +123,7 @@ describe('Service Level Agreement', () => {
       expect(wrapper.text()).toBe('Missed SLA');
     });
 
-    it('cleans up a countdown timer when countdown is complete', async () => {
+    it('stops the countdown timer once the countdown is complete', async () => {
       calculateRemainingMilliseconds.mockImplementationOnce(() => MINUTES.FIVE);
 
       mountComponent({ props: { slaDueAt: mockDateString } });
@@ -141,12 +141,16 @@ describe('Service Level Agreement', () => {
   });
 
   describe('SLA text', () => {
-    it('displays the correct time when displaying an SLA', () => {
-      formatTime.mockImplementationOnce(() => '12:34:56');
+    describe('when displaying an SLA', () => {
+      beforeEach(() => {
+        formatTime.mockImplementationOnce(() => '12:34:56');
 
-      mountComponent({ props: { slaDueAt: mockDateString } });
+        mountComponent({ props: { slaDueAt: mockDateString } });
+      });
 
-      expect(wrapper.text()).toBe('12:34');
+      it('displays the correct time', () => {
+        expect(wrapper.text()).toBe('12:34');
+      });
     });
 
     describe('text when remaining time is 0', () => {
@@ -154,24 +158,32 @@ describe('Service Level Agreement', () => {
         calculateRemainingMilliseconds.mockImplementationOnce(() => 0);
       });
 
-      it('shows the correct text when the SLA has been missed', async () => {
-        const issueState = 'open';
-        const mockApollo = createMockApolloProvider(issueState);
-        mountComponent({ props: { slaDueAt: mockDateString }, mockApollo });
+      describe('when the SLA has been missed', () => {
+        beforeEach(async () => {
+          const issueState = 'open';
+          const mockApollo = createMockApolloProvider(issueState);
+          mountComponent({ props: { slaDueAt: mockDateString }, mockApollo });
 
-        await waitForPromises();
+          await waitForPromises();
+        });
 
-        expect(wrapper.text()).toBe('Missed SLA');
+        it('shows Missed SLA', () => {
+          expect(wrapper.text()).toBe('Missed SLA');
+        });
       });
 
-      it('shows the correct text when the SLA has been achieved', async () => {
-        const issueState = 'closed';
-        const mockApollo = createMockApolloProvider(issueState);
-        mountComponent({ props: { slaDueAt: mockDateString }, mockApollo });
+      describe('when the SLA has been achieved', () => {
+        beforeEach(async () => {
+          const issueState = 'closed';
+          const mockApollo = createMockApolloProvider(issueState);
+          mountComponent({ props: { slaDueAt: mockDateString }, mockApollo });
 
-        await waitForPromises();
+          await waitForPromises();
+        });
 
-        expect(wrapper.text()).toBe('Achieved SLA');
+        it('shows Achieved SLA', () => {
+          expect(wrapper.text()).toBe('Achieved SLA');
+        });
       });
     });
   });

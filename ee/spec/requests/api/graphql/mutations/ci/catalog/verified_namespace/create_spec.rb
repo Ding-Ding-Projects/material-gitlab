@@ -5,12 +5,7 @@ require 'spec_helper'
 RSpec.describe 'VerifiedNamespaceCreate', feature_category: :pipeline_composition do
   include GraphqlHelpers
 
-  # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-  # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-  # subject, or an in-memory mutation that survives reload/refind). Do not
-  # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-  # (see gitlab-org/gitlab#602925).
-  let_it_be(:current_user, freeze: false) { create(:admin) }
+  let_it_be(:current_user) { create(:admin) }
   let_it_be(:root_namespace) { create(:group) }
   let_it_be(:project) { create(:project, group: root_namespace) }
   let_it_be(:group_project_resource) { create(:ci_catalog_resource, :published, project: project) }
@@ -48,7 +43,7 @@ RSpec.describe 'VerifiedNamespaceCreate', feature_category: :pipeline_compositio
       end
 
       context 'when unauthorized' do
-        let_it_be(:current_user, freeze: false) { build(:user) }
+        let(:current_user) { build(:user) }
 
         it_behaves_like 'a mutation that returns a top-level access error'
       end
@@ -147,7 +142,7 @@ RSpec.describe 'VerifiedNamespaceCreate', feature_category: :pipeline_compositio
         let(:verification_level) { 'VERIFIED_CREATOR_SELF_MANAGED' }
 
         context 'when unauthorized' do
-          let_it_be(:current_user, freeze: false) { build(:user) }
+          let(:current_user) { build(:user) }
 
           it_behaves_like 'a mutation that returns a top-level access error'
         end
@@ -180,7 +175,7 @@ RSpec.describe 'VerifiedNamespaceCreate', feature_category: :pipeline_compositio
         let(:verification_level) { 'UNVERIFIED' }
 
         context 'when unauthorized' do
-          let_it_be(:current_user, freeze: false) { build(:user) }
+          let(:current_user) { build(:user) }
 
           it_behaves_like 'a mutation that returns a top-level access error'
         end

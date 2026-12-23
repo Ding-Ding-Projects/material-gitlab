@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe Gitlab::ImportExport::Project::Sample::DateCalculator do
+RSpec.describe Gitlab::ImportExport::Project::Sample::DateCalculator, feature_category: :importers do
   describe '#closest date to average' do
     subject { described_class.new(dates).closest_date_to_average }
 

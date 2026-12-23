@@ -9,7 +9,7 @@ FactoryBot.define do
   end
 
   trait :group_owner do
-    after(:create) do |identity, evaluator|
+    after(:create) do |identity, _evaluator|
       identity.saml_provider.group.add_owner(identity.user)
     end
   end

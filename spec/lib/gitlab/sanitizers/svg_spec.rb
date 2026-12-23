@@ -1,16 +1,17 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require 'loofah'
 
 RSpec.describe Gitlab::Sanitizers::SVG do
   let(:scrubber) { Gitlab::Sanitizers::SVG::Scrubber.new }
-  let(:namespace) { double(Nokogiri::XML::Namespace, prefix: 'xlink', href: 'http://www.w3.org/1999/xlink') }
-  let(:namespaced_attr) { double(Nokogiri::XML::Attr, name: 'href', namespace: namespace, value: '#awesome_id') }
+  let(:namespace) { instance_double(Nokogiri::XML::Namespace, prefix: 'xlink', href: 'http://www.w3.org/1999/xlink') }
+  let(:namespaced_attr) { instance_double(Nokogiri::XML::Attr, name: 'href', namespace: namespace, value: '#awesome_id') }
 
   describe '.clean' do
-    let(:input_svg_path) { File.join(Rails.root, 'spec', 'fixtures', 'unsanitized.svg') }
+    let(:input_svg_path) { Rails.root.join("spec/fixtures/unsanitized.svg").to_s }
     let(:data) { File.read(input_svg_path) }
-    let(:sanitized_svg_path) { File.join(Rails.root, 'spec', 'fixtures', 'sanitized.svg') }
+    let(:sanitized_svg_path) { Rails.root.join("spec/fixtures/sanitized.svg").to_s }
     let(:sanitized) { File.read(sanitized_svg_path) }
 
     it 'delegates sanitization to scrubber' do
@@ -27,9 +28,9 @@ RSpec.describe Gitlab::Sanitizers::SVG do
 
   context 'scrubber' do
     describe '#scrub' do
-      let(:invalid_element) { double(Nokogiri::XML::Node, name: 'invalid', value: 'invalid') }
-      let(:invalid_attribute) { double(Nokogiri::XML::Attr, name: 'invalid', namespace: nil) }
-      let(:valid_element) { double(Nokogiri::XML::Node, name: 'use') }
+      let(:invalid_element) { instance_double(Nokogiri::XML::Node, name: 'invalid') }
+      let(:invalid_attribute) { instance_double(Nokogiri::XML::Attr, name: 'invalid', namespace: nil) }
+      let(:valid_element) { instance_double(Nokogiri::XML::Node, name: 'use') }
 
       it 'removes an invalid element' do
         expect(invalid_element).to receive(:unlink)
@@ -66,7 +67,10 @@ RSpec.describe Gitlab::Sanitizers::SVG do
     end
 
     describe '#unsafe_href?' do
-      let(:unsafe_attr) { double(Nokogiri::XML::Attr, name: 'href', namespace: namespace, value: 'http://evilsite.example.com/random.svg') }
+      let(:unsafe_attr) do
+        instance_double(Nokogiri::XML::Attr, name: 'href', namespace: namespace,
+          value: 'http://evilsite.example.com/random.svg')
+      end
 
       it 'returns true if href attribute is an external url' do
         expect(scrubber.unsafe_href?(unsafe_attr)).to be_truthy
@@ -78,9 +82,9 @@ RSpec.describe Gitlab::Sanitizers::SVG do
     end
 
     describe '#data_attribute?' do
-      let(:data_attr) { double(Nokogiri::XML::Attr, name: 'data-gitlab', namespace: nil, value: 'gitlab is awesome') }
-      let(:namespaced_attr) { double(Nokogiri::XML::Attr, name: 'data-gitlab', namespace: namespace, value: 'gitlab is awesome') }
-      let(:other_attr) { double(Nokogiri::XML::Attr, name: 'something', namespace: nil, value: 'content') }
+      let(:data_attr) { instance_double(Nokogiri::XML::Attr, name: 'data-gitlab', namespace: nil, value: 'gitlab is awesome') }
+      let(:namespaced_attr) { instance_double(Nokogiri::XML::Attr, name: 'data-gitlab', namespace: namespace, value: 'gitlab is awesome') }
+      let(:other_attr) { instance_double(Nokogiri::XML::Attr, name: 'something', namespace: nil, value: 'content') }
 
       it 'returns true if is a valid data attribute' do
         expect(scrubber.data_attribute?(data_attr)).to be_truthy

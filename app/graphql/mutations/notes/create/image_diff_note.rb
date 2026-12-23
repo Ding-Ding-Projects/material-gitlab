@@ -6,6 +6,11 @@ module Mutations
       class ImageDiffNote < Base
         graphql_name 'CreateImageDiffNote'
 
+        argument :internal,
+          GraphQL::Types::Boolean,
+          required: false,
+          description: DIFF_NOTE_INTERNAL_DESCRIPTION
+
         argument :position,
           Types::Notes::DiffImagePositionInputType,
           required: true,
@@ -20,7 +25,7 @@ module Mutations
           })
         end
 
-        def position(noteable, args)
+        def position(_noteable, args)
           position = args[:position].to_h
           position[:position_type] = 'image'
           position.merge!(position[:paths].to_h)

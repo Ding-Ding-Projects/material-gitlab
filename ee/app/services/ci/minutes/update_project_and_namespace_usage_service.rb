@@ -55,15 +55,14 @@ module Ci
 
       def namespace_usage
         strong_memoize(:namespace_usage) do
-          ::Ci::Minutes::NamespaceMonthlyUsage.find_or_create_current(namespace_id: @namespace_id)
+          ::Ci::Minutes::NamespaceMonthlyUsage.find_or_create_current_shard(
+            namespace_id: @namespace_id, build_id: @build_id)
         end
       end
 
       def project_usage
         strong_memoize(:project_usage) do
-          if @project.present?
-            ::Ci::Minutes::ProjectMonthlyUsage.find_or_create_current(project_id: @project_id)
-          end
+          ::Ci::Minutes::ProjectMonthlyUsage.find_or_create_current(project_id: @project_id) if @project.present?
         end
       end
 

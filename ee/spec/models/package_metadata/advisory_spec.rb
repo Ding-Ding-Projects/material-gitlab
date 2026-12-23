@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe PackageMetadata::Advisory, type: :model, feature_category: :software_composition_analysis do
+RSpec.describe PackageMetadata::Advisory, feature_category: :software_composition_analysis do
   using RSpec::Parameterized::TableSyntax
 
   subject(:advisory) { build(:pm_advisory) }
@@ -192,6 +192,95 @@ RSpec.describe PackageMetadata::Advisory, type: :model, feature_category: :softw
       it 'returns empty array' do
         result = described_class.by_identifiers([])
         expect(result).to be_empty
+      end
+    end
+  end
+
+  describe '.by_advisory_and_source_xids' do
+    let_it_be(:glad_advisory) { create(:pm_advisory, source_xid: 'glad') }
+    let_it_be(:trivy_advisory) { create(:pm_advisory, source_xid: 'trivy-db') }
+    let_it_be(:other_advisory) { create(:pm_advisory, source_xid: 'glad') }
+
+    it 'returns advisories matching both the advisory and the source ids' do
+      result = described_class.by_advisory_and_source_xids(
+        [glad_advisory.advisory_xid, trivy_advisory.advisory_xid], %w[glad])
+
+      expect(result).to contain_exactly(glad_advisory)
+    end
+  end
+
+  describe '.mark_scan_queued!', :freeze_time do
+    let_it_be(:advisory) { create(:pm_advisory) }
+    let_it_be(:other_advisory) { create(:pm_advisory) }
+
+    it 'marks only the given advisories' do
+      described_class.mark_scan_queued!([advisory.id])
+
+      expect(advisory.reload.scan_queued_at).to eq(Time.current)
+      expect(other_advisory.reload.scan_queued_at).to be_nil
+    end
+  end
+
+  describe '#clear_scan_queued!' do
+    let_it_be(:advisory) { create(:pm_advisory, scan_queued_at: 1.hour.ago) }
+
+    it 'clears the marker it loaded' do
+      advisory.clear_scan_queued!
+
+      expect(advisory.reload.scan_queued_at).to be_nil
+    end
+
+    it 'clears only its own advisory when another one carries the same marker' do
+      loaded = described_class.find(advisory.id)
+      other = create(:pm_advisory, scan_queued_at: loaded.scan_queued_at)
+
+      loaded.clear_scan_queued!
+
+      expect(advisory.reload.scan_queued_at).to be_nil
+      expect(other.reload.scan_queued_at).to be_present
+    end
+
+    it 'keeps a marker set after it was loaded' do
+      loaded = described_class.find(advisory.id)
+      described_class.mark_scan_queued!([advisory.id])
+
+      loaded.clear_scan_queued!
+
+      expect(advisory.reload.scan_queued_at).to be_present
+    end
+  end
+
+  describe 'recorded scans', :clean_gitlab_redis_shared_state, :freeze_time do
+    let_it_be(:advisory) { create(:pm_advisory) }
+
+    let(:key) { "#{described_class::SCAN_STATE_KEY_PREFIX}:#{advisory.id}" }
+
+    it 'reads back the recorded scan start, kept for the TTL' do
+      advisory.record_scan_started!(1.hour.ago)
+
+      expect(advisory.last_scan_started_at).to eq(1.hour.ago)
+      expect(Gitlab::Redis::SharedState.with { |redis| redis.ttl(key) }).to eq(described_class::SCAN_STATE_TTL.to_i)
+    end
+
+    it 'forgets the recorded scan start' do
+      advisory.record_scan_started!(1.hour.ago)
+      advisory.forget_scan_started!
+
+      expect(advisory.last_scan_started_at).to be_nil
+    end
+
+    context 'when Redis fails' do
+      let(:error) { RedisClient::CannotConnectError.new }
+
+      before do
+        allow(Gitlab::Redis::SharedState).to receive(:with).and_raise(error)
+        allow(Gitlab::ErrorTracking).to receive(:track_exception)
+      end
+
+      it 'reports the error and drops the write' do
+        expect { advisory.record_scan_started!(Time.current) }.not_to raise_error
+
+        expect(Gitlab::ErrorTracking).to have_received(:track_exception).with(error, advisory_id: advisory.id)
       end
     end
   end

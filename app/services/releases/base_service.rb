@@ -109,6 +109,40 @@ module Releases
       release.execute_hooks(action)
     end
 
+    # Every write counts toward both limits, so we check both before refusing it
+    def release_writes_throttled?
+      project_throttled = ::Gitlab::ApplicationRateLimiter.throttled?(
+        :release_writes_per_project, scope: { project: project }
+      )
+      user_throttled = ::Gitlab::ApplicationRateLimiter.throttled?(
+        :release_writes_per_user, scope: { user: current_user }
+      )
+
+      project_throttled || user_throttled
+    end
+
+    def release_writes_throttled_error
+      error(::Gitlab::ApplicationRateLimiter.throttled_error_message, 429)
+    end
+
+    # The save callbacks render the description inside the save transaction, holding its database
+    # connection, so we render it first and skip their check. Every Markdown input must be final here.
+    def render_description_before_save(release)
+      if render_description_before_save?(release)
+        release.refresh_markdown_cache
+        release.skip_markdown_cache_validation = true
+      end
+
+      yield
+    ensure
+      release.skip_markdown_cache_validation = false
+    end
+
+    # The save renders only a valid release, so we don't render one it would refuse
+    def render_description_before_save?(release)
+      release.invalidated_markdown_cache? && release.valid?
+    end
+
     # overridden in EE
     def project_group_id; end
 

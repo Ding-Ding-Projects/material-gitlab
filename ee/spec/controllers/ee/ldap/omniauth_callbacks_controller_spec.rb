@@ -60,7 +60,7 @@ RSpec.describe Ldap::OmniauthCallbacksController, feature_category: :system_acce
     end
   end
 
-  context 'multiple ldap providers configured' do
+  context 'when multiple ldap providers are configured' do
     let(:ldap_server_config) do
       {
         main: ldap_config_defaults(:main),
@@ -70,7 +70,7 @@ RSpec.describe Ldap::OmniauthCallbacksController, feature_category: :system_acce
 
     let(:other_provider) { 'ldapsecondary' }
 
-    context 'multiple ldap servers licensed feature available' do
+    context 'when multiple ldap servers licensed feature is available' do
       let(:multiple_ldap_servers_license_available) { true }
 
       it 'allows sign in to first provider' do
@@ -86,7 +86,7 @@ RSpec.describe Ldap::OmniauthCallbacksController, feature_category: :system_acce
       end
     end
 
-    context 'multiple ldap servers licensed feature not available' do
+    context 'when multiple ldap servers licensed feature is not available' do
       let(:multiple_ldap_servers_license_available) { false }
 
       it 'allows sign in' do
@@ -103,7 +103,7 @@ RSpec.describe Ldap::OmniauthCallbacksController, feature_category: :system_acce
     end
   end
 
-  context 'access denied' do
+  context 'when access is denied' do
     let(:valid_login?) { false }
 
     it 'logs a failure event' do

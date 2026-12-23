@@ -107,6 +107,114 @@ RSpec.describe ::Ai::ModelSelection::UpsertInstanceFeatureSettingService, featur
         end
       end
 
+      context 'when a fetched catalog is given' do
+        let(:catalog) do
+          ::Ai::ModelSelection::ModelDefinitions.new(ServiceResponse.success(payload: model_definitions))
+        end
+
+        subject(:response) { described_class.new(user, feature, offered_model_ref, catalog: catalog).execute }
+
+        it 'uses the given catalog instead of fetching the model definitions', :aggregate_failures do
+          expect(::Ai::ModelSelection::ModelDefinitions).not_to receive(:fetch)
+
+          expect(response).to be_success
+          expect(response.payload.offered_model_ref).to eq(offered_model_ref)
+        end
+      end
+
+      context 'when the selected model is unchanged' do
+        let!(:existing_setting) do
+          create(:instance_model_selection_feature_setting, feature: feature, offered_model_ref: offered_model_ref)
+        end
+
+        let!(:feature_setting) { create(:ai_feature_setting, feature: feature, provider: :vendored) }
+
+        it 'returns the feature setting and does not fetch model definitions', :aggregate_failures do
+          expect(::Ai::ModelSelection::ModelDefinitions).not_to receive(:fetch)
+
+          expect(response).to be_success
+          expect(response.payload).to eq(existing_setting)
+        end
+
+        it 'does not update the feature setting' do
+          expect { response }.not_to change { existing_setting.reload.updated_at }
+        end
+
+        it 'does not audit or track an event', :aggregate_failures do
+          expect(Gitlab::Audit::Auditor).not_to receive(:audit)
+
+          expect { response }.not_to trigger_internal_events('update_model_selection_feature')
+        end
+
+        context 'when both the stored and the requested model ref are blank' do
+          let(:offered_model_ref) { '' }
+          let!(:existing_setting) do
+            create(:instance_model_selection_feature_setting, feature: feature, offered_model_ref: nil,
+              offered_model_name: nil)
+          end
+
+          it 'treats nil and empty string as the same selection', :aggregate_failures do
+            expect(Gitlab::Audit::Auditor).not_to receive(:audit)
+
+            expect(response).to be_success
+            expect(existing_setting.reload.offered_model_ref).to be_nil
+          end
+        end
+
+        context 'when the feature is currently self-hosted' do
+          let!(:feature_setting) { create(:ai_feature_setting, feature: feature, provider: :self_hosted) }
+
+          it 'updates the model selection', :aggregate_failures do
+            expect(::Ai::ModelSelection::ModelDefinitions).to receive(:fetch).and_call_original
+
+            expect { response }.to change { existing_setting.reload.updated_at }
+
+            expect(response).to be_success
+            expect(existing_setting.offered_model_ref).to eq(offered_model_ref)
+          end
+
+          it 'audits and tracks the model that became active', :aggregate_failures do
+            expect(Gitlab::Audit::Auditor).to receive(:audit)
+              .with(hash_including(message: "Feature #{feature} changed to vendored #{offered_model_ref}"))
+              .and_call_original
+
+            expect { response }.to trigger_internal_events('update_model_selection_feature').with(
+              user: user,
+              category: described_class.name,
+              additional_properties: { label: offered_model_ref, property: feature.to_s, selection_scope_gid: nil }
+            )
+          end
+        end
+
+        context 'when there is no Ai::FeatureSetting for the feature' do
+          let(:feature_setting) { nil }
+
+          it 'does not skip the update', :aggregate_failures do
+            expect(Gitlab::Audit::Auditor).to receive(:audit).and_call_original
+
+            expect { response }.to change { existing_setting.reload.updated_at }
+            expect(response).to be_success
+          end
+        end
+      end
+
+      context 'when the selected model requires purchased credits' do
+        before do
+          allow_next_instance_of(::Ai::ModelSelection::CreditGate) do |gate|
+            allow(gate).to receive(:applies?).and_return(true)
+          end
+          allow_next_instance_of(::Gitlab::Ai::ModelSelection::ModelDefinitionResponseParser) do |parser|
+            allow(parser).to receive(:model_requires_paid_credits?).and_return(true)
+          end
+        end
+
+        it 'returns an error response with the model_requires_credits reason', :aggregate_failures do
+          expect(response).to be_error
+          expect(response.reason).to eq(:model_requires_credits)
+          expect(response.message).to include("requires purchased GitLab Credits")
+        end
+      end
+
       context 'when feature setting update fails' do
         let(:offered_model_ref) { 'bad_ref' }
         let(:error_message) { "Offered model ref Selected model '#{offered_model_ref}' is not compatible" }
@@ -114,6 +222,10 @@ RSpec.describe ::Ai::ModelSelection::UpsertInstanceFeatureSettingService, featur
         it 'returns an error response with the feature setting and error message' do
           expect(response).to be_error
           expect(response.message).to include(error_message)
+        end
+
+        it 'does not set a reason' do
+          expect(response.reason).to be_nil
         end
 
         context 'with recorded events' do
@@ -126,6 +238,109 @@ RSpec.describe ::Ai::ModelSelection::UpsertInstanceFeatureSettingService, featur
           it 'does not track the event internally' do
             expect { response }.not_to trigger_internal_events('update_model_selection_feature')
           end
+        end
+      end
+    end
+
+    context 'with a restricted Mythos model' do
+      let(:feature) { :bl_security }
+      let(:offered_model_ref) { 'claude_mythos_5_1' }
+      let(:saas) { false }
+      let(:dedicated) { false }
+      let(:model_definitions) do
+        {
+          'models' => [
+            { 'name' => 'Claude Sonnet 5.5', 'identifier' => 'claude_sonnet_5_5' },
+            { 'name' => 'Claude Mythos 5.1', 'identifier' => 'claude_mythos_5_1' },
+            { 'name' => 'Claude Mythos 5.2', 'identifier' => 'claude_mythos_5_2' }
+          ],
+          'unit_primitives' => [
+            {
+              'feature_setting' => 'bl_security',
+              'default_model' => 'claude_sonnet_5_5',
+              'selectable_models' => %w[claude_sonnet_5_5 claude_mythos_5_1 claude_mythos_5_2],
+              'beta_models' => []
+            }
+          ]
+        }
+      end
+
+      before do
+        stub_saas_features(gitlab_com_subscriptions: saas)
+        allow(::Gitlab::Dedicated).to receive(:feature_available?).and_call_original
+        allow(::Gitlab::Dedicated).to receive(:feature_available?)
+          .with(:restricted_flow_proof_tokens).and_return(dedicated)
+
+        stub_request(:get, fetch_service_endpoint_url)
+          .to_return(
+            status: 200,
+            body: model_definitions_response,
+            headers: { 'Content-Type' => 'application/json' }
+          )
+      end
+
+      context 'on Self-Managed' do
+        it 'returns an error without fetching definitions or creating a record', :aggregate_failures do
+          expect(::Ai::ModelSelection::ModelDefinitions).not_to receive(:fetch)
+
+          expect { response }.not_to change { ::Ai::ModelSelection::InstanceModelSelectionFeatureSetting.count }
+
+          expect(response).to be_error
+          expect(response.message).to eq(_('This model is not available for this instance.'))
+        end
+
+        it 'does not audit or track an event', :aggregate_failures do
+          expect(Gitlab::Audit::Auditor).not_to receive(:audit)
+
+          expect { response }.not_to trigger_internal_events('update_model_selection_feature')
+        end
+
+        context 'when the feature is not bl_security' do
+          let(:feature) { :code_generations }
+
+          it 'returns an error without fetching definitions or creating a record', :aggregate_failures do
+            expect(::Ai::ModelSelection::ModelDefinitions).not_to receive(:fetch)
+
+            expect { response }.not_to change { ::Ai::ModelSelection::InstanceModelSelectionFeatureSetting.count }
+
+            expect(response).to be_error
+            expect(response.message).to eq(_('This model is not available for this instance.'))
+          end
+        end
+
+        context 'when the selected model is unchanged' do
+          let!(:existing_setting) do
+            create(:instance_model_selection_feature_setting, feature: feature,
+              offered_model_ref: offered_model_ref, offered_model_name: 'Claude Mythos 5.1',
+              model_definitions: model_definitions)
+          end
+
+          let!(:feature_setting) { create(:ai_feature_setting, feature: feature, provider: :vendored) }
+
+          it 'still succeeds without fetching definitions', :aggregate_failures do
+            expect(::Ai::ModelSelection::ModelDefinitions).not_to receive(:fetch)
+
+            expect(response).to be_success
+            expect(response.payload).to eq(existing_setting)
+          end
+        end
+      end
+
+      context 'on SaaS' do
+        let(:saas) { true }
+
+        it 'saves the model', :aggregate_failures do
+          expect(response).to be_success
+          expect(response.payload.offered_model_ref).to eq(offered_model_ref)
+        end
+      end
+
+      context 'on Dedicated' do
+        let(:dedicated) { true }
+
+        it 'saves the model', :aggregate_failures do
+          expect(response).to be_success
+          expect(response.payload.offered_model_ref).to eq(offered_model_ref)
         end
       end
     end

@@ -22,4 +22,5 @@ FactoryBot.define do
   sequence(:job_name) { |n| "job #{n}" }
   sequence(:short_text) { |n| "someText#{n}" }
   sequence(:token) { SecureRandom.hex(10) }
+  sequence(:unused_record_id) { |n| NonExistingRecordsHelpers::ACTIVE_MODEL_INTEGER_MAX - n }
 end

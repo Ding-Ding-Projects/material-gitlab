@@ -42,28 +42,36 @@ describe('repositoryPath mixin', () => {
       expect(wrapper.vm.computedPath).toBe('src/app/components');
     });
 
-    it('returns "/" when route path param is undefined', () => {
-      createComponent({
-        routeData: {
-          name: 'treePath',
-          params: { path: undefined },
-          path: '/-/tree/master/',
-        },
+    describe('when route path param is undefined', () => {
+      beforeEach(() => {
+        createComponent({
+          routeData: {
+            name: 'treePath',
+            params: { path: undefined },
+            path: '/-/tree/master/',
+          },
+        });
       });
 
-      expect(wrapper.vm.computedPath).toBe('/');
+      it('returns "/"', () => {
+        expect(wrapper.vm.computedPath).toBe('/');
+      });
     });
 
-    it('returns "/" when route path param is empty string', () => {
-      createComponent({
-        routeData: {
-          name: 'treePath',
-          params: { path: '' },
-          path: '/-/tree/master/',
-        },
+    describe('when route path param is empty string', () => {
+      beforeEach(() => {
+        createComponent({
+          routeData: {
+            name: 'treePath',
+            params: { path: '' },
+            path: '/-/tree/master/',
+          },
+        });
       });
 
-      expect(wrapper.vm.computedPath).toBe('/');
+      it('returns "/"', () => {
+        expect(wrapper.vm.computedPath).toBe('/');
+      });
     });
 
     it('handles array path params from Vue Router 4', () => {
@@ -105,23 +113,31 @@ describe('repositoryPath mixin', () => {
   });
 
   describe('when route is not available', () => {
-    it('returns "/" when route is undefined', () => {
-      createComponent({
-        routeData: undefined,
+    describe('when route is undefined', () => {
+      beforeEach(() => {
+        createComponent({
+          routeData: undefined,
+        });
       });
 
-      expect(wrapper.vm.computedPath).toBe('/');
+      it('returns "/"', () => {
+        expect(wrapper.vm.computedPath).toBe('/');
+      });
     });
 
-    it('returns "/" when route params are undefined', () => {
-      createComponent({
-        routeData: {
-          name: 'treePath',
-          params: {},
-        },
+    describe('when route params are undefined', () => {
+      beforeEach(() => {
+        createComponent({
+          routeData: {
+            name: 'treePath',
+            params: {},
+          },
+        });
       });
 
-      expect(wrapper.vm.computedPath).toBe('/');
+      it('returns "/"', () => {
+        expect(wrapper.vm.computedPath).toBe('/');
+      });
     });
   });
 

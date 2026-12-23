@@ -5,6 +5,8 @@ module Types
   class DiffType < BaseObject
     graphql_name 'Diff'
 
+    authorize_granular_token skip_reason: :parent_authorizes
+
     field :a_mode, GraphQL::Types::String, null: true,
       description: 'Old file mode of the file.'
     field :b_mode, GraphQL::Types::String, null: true,

@@ -1,7 +1,7 @@
 ---
 key_path: count_distinct_user_id_from_click_orbit_turn_off_indexing_7d
 description: Weekly count of unique users that clicked Turn off indexing on the Orbit configuration page
-product_group: knowledge_graph
+product_group: context_systems
 product_categories:
 - knowledge_graph
 performance_indicator_type: []

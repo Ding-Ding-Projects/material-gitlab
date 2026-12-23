@@ -41,6 +41,31 @@ RSpec.describe 'AiAction for chat', :saas, :with_current_organization, feature_c
     post_graphql_mutation(mutation, current_user: current_user)
   end
 
+  it 'checks the AI users per IP limit with the client request' do
+    expect(Ai::UsersPerIpLimit).to receive(:new)
+      .with(user: current_user, request: an_instance_of(ActionDispatch::Request)).and_call_original
+
+    post_graphql_mutation(mutation, current_user: current_user)
+  end
+
+  context 'when the AI users per IP limit is exceeded' do
+    before do
+      allow_next_instance_of(Ai::UsersPerIpLimit) do |limit|
+        allow(limit).to receive(:throttled?).and_return(true)
+      end
+    end
+
+    it 'returns an error without performing the request' do
+      expect(Llm::CompletionWorker).not_to receive(:perform_for)
+
+      post_graphql_mutation(mutation, current_user: current_user)
+
+      expect(graphql_errors).to include(
+        a_hash_including('message' => Gitlab::ApplicationRateLimiter.throttled_error_message)
+      )
+    end
+  end
+
   context 'when expanded_ai_logging feature flag is disabled' do
     before do
       stub_feature_flags(expanded_ai_logging: false)

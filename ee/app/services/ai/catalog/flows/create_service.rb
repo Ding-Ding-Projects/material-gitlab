@@ -7,6 +7,7 @@ module Ai
         extend Gitlab::Utils::Override
         include Concerns::YamlDefinitionParser
         include Concerns::DwsFlowConfigValidator
+        include Concerns::AgentReferences
 
         private
 
@@ -27,7 +28,10 @@ module Ai
 
         override :validate_before_save
         def validate_before_save
-          return yaml_syntax_error unless valid_yaml_definition?
+          return yaml_definition_error if yaml_definition_error
+
+          references_error = agent_references_error
+          return references_error if references_error
 
           dws_result = validate_flow_config_with_dws(definition_parsed)
           return error(dws_result.message) if dws_result.error?
@@ -38,12 +42,17 @@ module Ai
         override :save_item
         def save_item(item)
           set_dws_validated_on_version(item.latest_version)
-          super
+
+          save_with_agent_references(item) { super }
         end
 
         override :definition
         def definition
           definition_parsed
+        end
+
+        def flow_visibility
+          params.fetch(:visibility) { Ai::Catalog::Item.column_defaults['visibility'] }
         end
       end
     end

@@ -182,6 +182,14 @@ RSpec.describe GitlabSubscriptions::MemberManagement::BlockSeatOverages, feature
               context 'with minimal access level' do
                 let(:access_level) { Gitlab::Access::MINIMAL_ACCESS }
 
+                it 'returns true' do
+                  expect(seats_available?).to be true
+                end
+              end
+
+              context 'with guest access level' do
+                let(:access_level) { Gitlab::Access::GUEST }
+
                 it 'returns false' do
                   expect(seats_available?).to be false
                 end
@@ -197,8 +205,77 @@ RSpec.describe GitlabSubscriptions::MemberManagement::BlockSeatOverages, feature
                 expect(seats_available?).to be false
               end
             end
+
+            context 'with an inactive user' do
+              let(:total_license_seats) { 1 }
+              let(:inactive_user) { create(:user, :deactivated) }
+              let(:invites) { [inactive_user.id] }
+
+              it 'returns true' do
+                expect(seats_available?).to be true
+              end
+
+              context 'with an active user in the same list' do
+                let(:invites) { [inactive_user.id, user2.id] }
+
+                it 'returns false' do
+                  expect(seats_available?).to be false
+                end
+
+                context 'with enough seats for the active user' do
+                  let(:total_license_seats) { 2 }
+
+                  it 'returns true' do
+                    expect(seats_available?).to be true
+                  end
+                end
+              end
+
+              context 'with an unregistered email' do
+                let(:invites) { [inactive_user.id, non_existing_email] }
+
+                it 'returns false' do
+                  expect(seats_available?).to be false
+                end
+              end
+            end
           end
         end
+      end
+    end
+  end
+
+  describe '.non_billable_member?' do
+    using RSpec::Parameterized::TableSyntax
+
+    context 'when on GitLab.com', :saas do
+      let_it_be(:premium_group) { create(:group_with_plan, plan: :premium_plan) }
+      let_it_be(:ultimate_group) { create(:group_with_plan, plan: :ultimate_plan) }
+
+      where(:plan_group, :access_level, :non_billable) do
+        :premium_group  | ::Gitlab::Access::MINIMAL_ACCESS | true
+        :premium_group  | ::Gitlab::Access::GUEST          | false
+        :ultimate_group | ::Gitlab::Access::GUEST          | true
+        :ultimate_group | ::Gitlab::Access::DEVELOPER      | false
+      end
+
+      with_them do
+        it 'uses the root group plan' do
+          source = create(:group, parent: public_send(plan_group))
+
+          expect(described_class.non_billable_member?(source, access_level, nil)).to be(non_billable)
+        end
+      end
+    end
+
+    context 'when on self-managed' do
+      before do
+        allow(License).to receive(:current).and_return(create(:license, plan: License::ULTIMATE_PLAN))
+      end
+
+      it 'uses the license rules' do
+        expect(described_class.non_billable_member?(subgroup, ::Gitlab::Access::GUEST, nil)).to be(true)
+        expect(described_class.non_billable_member?(subgroup, ::Gitlab::Access::DEVELOPER, nil)).to be(false)
       end
     end
   end

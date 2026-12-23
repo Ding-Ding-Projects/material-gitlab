@@ -12,9 +12,27 @@ project_ability: true
 enabled_for_project_access_levels: [40, 50]
 requirements: []
 project_permissions:
-  - admin_web_hook
-  - read_web_hook
+  - create_webhook
+  - delete_webhook
+  - delete_webhook_custom_header
+  - delete_webhook_url_variable
+  - read_webhook
+  - read_webhook_event
+  - resend_webhook_event
+  - test_webhook
+  - update_webhook
+  - update_webhook_custom_header
+  - update_webhook_url_variable
 group_permissions:
-  - admin_web_hook
-  - read_web_hook
+  - create_webhook
+  - delete_webhook
+  - delete_webhook_custom_header
+  - delete_webhook_url_variable
+  - read_webhook
+  - read_webhook_event
+  - resend_webhook_event
+  - test_webhook
+  - update_webhook
+  - update_webhook_custom_header
+  - update_webhook_url_variable
 

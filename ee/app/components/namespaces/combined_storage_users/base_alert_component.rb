@@ -47,7 +47,7 @@ module Namespaces
 
       def alert_title
         safe_format(_("Free top-level groups will soon be limited to %{free_users_limit} users " \
-                      "and %{free_storage_limit} of data"), alert_title_params)
+          "and %{free_storage_limit} of data"), alert_title_params)
       end
 
       def alert_options_data

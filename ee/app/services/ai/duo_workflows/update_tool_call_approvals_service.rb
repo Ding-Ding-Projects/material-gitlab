@@ -17,12 +17,16 @@ module Ai
           return error_response("Exactly one of tool_call_args or pattern must be provided")
         end
 
-        unless @current_user.can?(:update_duo_workflow, @workflow)
+        unless Ability.allowed?(@current_user, :update_duo_workflow, @workflow)
           return error_response("Can not update workflow", :unauthorized)
         end
 
         unless tool_approval_for_session_enabled?
           return error_response("Tool approval for session is not enabled for this namespace", :forbidden)
+        end
+
+        if ::Ai::DuoWorkflows::ToolsRequiringAdminApprovalService.new(workflow: @workflow).execute.include?(@tool_name)
+          return error_response("An administrator rule does not allow approving this tool for the session", :forbidden)
         end
 
         update_tool_call_approvals
@@ -82,7 +86,7 @@ module Ai
           target: @workflow,
           target_details: "#{@workflow.workflow_definition} session #{@workflow.id}",
           message: message,
-          additional_details: { approval_source: @approval_source }.compact
+          additional_details: { approval_source: @approval_source, approval_scope: 'session' }.compact
         }
 
         ::Gitlab::Audit::Auditor.audit(audit_context)

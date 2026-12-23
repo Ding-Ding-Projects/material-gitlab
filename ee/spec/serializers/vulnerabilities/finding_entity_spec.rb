@@ -3,8 +3,11 @@
 require 'spec_helper'
 
 RSpec.describe Vulnerabilities::FindingEntity, feature_category: :vulnerability_management do
+  include Security::PolicyAvailabilityHelpers
+
   let_it_be(:user, freeze: false) { build(:user) }
-  let_it_be_with_refind(:project) { create(:project) }
+  let_it_be_with_reload(:root_group) { create(:group) }
+  let_it_be_with_refind(:project) { create(:project, group: root_group) }
 
   let(:scanner) { build(:vulnerabilities_scanner, project: project) }
 
@@ -72,13 +75,6 @@ RSpec.describe Vulnerabilities::FindingEntity, feature_category: :vulnerability_
         )
       end
 
-      let(:dismiss_feedback) do
-        build(
-          :vulnerability_feedback, :sast, :dismissal,
-          project: project, uuid: occurrence.uuid
-        )
-      end
-
       let(:issue_feedback) do
         build(
           :vulnerability_feedback, :sast, :issue,
@@ -138,6 +134,12 @@ RSpec.describe Vulnerabilities::FindingEntity, feature_category: :vulnerability_
           expect(subject[:matches_auto_dismiss_policy]).to be true
         end
 
+        it 'contains matches_auto_dismiss_policy when only the dependency firewall is enforced' do
+          stub_dependency_firewall_enforced(root_group)
+
+          expect(subject[:matches_auto_dismiss_policy]).to be true
+        end
+
         it 'does not contain matches_auto_dismiss_policy by default' do
           expect(subject[:matches_auto_dismiss_policy]).to be_nil
         end
@@ -155,9 +157,15 @@ RSpec.describe Vulnerabilities::FindingEntity, feature_category: :vulnerability_
         end
 
         it 'does not contain auto_severity_override when license is not available' do
-          stub_licensed_features(security_orchestration_policies: false)
+          stub_dependency_firewall_unavailable
 
           expect(subject[:auto_severity_override]).to be_nil
+        end
+
+        it 'contains auto_severity_override when only the dependency firewall is enforced' do
+          stub_dependency_firewall_enforced(root_group)
+
+          expect(subject[:auto_severity_override]).to eq('critical')
         end
 
         it 'does not contain auto_severity_override by default' do
@@ -166,7 +174,7 @@ RSpec.describe Vulnerabilities::FindingEntity, feature_category: :vulnerability_
       end
 
       context 'when not allowed to admin vulnerability feedback' do
-        before do
+        before_all do
           project.add_guest(user)
         end
 
@@ -179,7 +187,7 @@ RSpec.describe Vulnerabilities::FindingEntity, feature_category: :vulnerability_
       end
 
       context 'when allowed to admin vulnerability feedback' do
-        before do
+        before_all do
           project.add_developer(user)
         end
 
@@ -259,7 +267,7 @@ RSpec.describe Vulnerabilities::FindingEntity, feature_category: :vulnerability_
               }
             end
 
-            let(:new_entity) { instance_double('Vulnerabilities::ExternalIssueLinkEntity') }
+            let(:new_entity) { instance_double(Vulnerabilities::ExternalIssueLinkEntity) }
 
             before do
               occurrence.vulnerability = vulnerability
@@ -386,6 +394,29 @@ RSpec.describe Vulnerabilities::FindingEntity, feature_category: :vulnerability_
         expect(serialized[:merge_request_links]).to be_empty
       end
     end
+
+    context 'when an issue link has an orphaned issue' do
+      let_it_be(:vulnerability, freeze: false) { create(:vulnerability, project: project) }
+      let_it_be(:finding, freeze: false) { create(:vulnerabilities_finding, vulnerability: vulnerability, project: project) }
+
+      let!(:issue) { create(:issue, project: project) }
+      let!(:valid_issue) { create(:issue, project: project) }
+      let!(:orphaned_link) { create(:vulnerabilities_issue_link, vulnerability: vulnerability, issue: issue) }
+      let!(:valid_link) { create(:vulnerabilities_issue_link, vulnerability: vulnerability, issue: valid_issue) }
+
+      before do
+        allow(request).to receive(:current_user).and_return(user)
+      end
+
+      it 'excludes the orphaned link from issue_links and keeps valid ones' do
+        issue.destroy!
+        finding.reload
+
+        serialized = described_class.represent(finding, request: request).as_json
+
+        expect(serialized[:issue_links].pluck(:issue_iid)).to contain_exactly(valid_issue.iid)
+      end
+    end
   end
 
   describe '#as_json when the secret is redacted' do
@@ -429,6 +460,30 @@ RSpec.describe Vulnerabilities::FindingEntity, feature_category: :vulnerability_
         expect(serialized[:description]).to eq('Secret found in commit deadbeefcafe.')
         expect(serialized[:location]).to have_key('commit')
       end
+    end
+  end
+
+  describe 'identifiers' do
+    let_it_be(:secondary) { create(:vulnerabilities_identifier, project: project, external_type: 'gitleaks_rule_id') }
+    let_it_be(:primary) do
+      create(:vulnerabilities_identifier, project: project, external_type: 'gitlab_secret_scanner_rule_id')
+    end
+
+    let_it_be(:finding) { create(:vulnerabilities_finding, project: project, primary_identifier: primary) }
+
+    before_all do
+      create(:vulnerabilities_finding_identifier, finding: finding, identifier: secondary)
+      create(:vulnerabilities_finding_identifier, finding: finding, identifier: primary)
+    end
+
+    before do
+      allow(request).to receive(:current_user).and_return(user)
+    end
+
+    it 'exposes the primary identifier first' do
+      identifiers = described_class.represent(finding, request: request).as_json[:identifiers]
+
+      expect(identifiers.pluck(:external_type)).to eq(%w[gitlab_secret_scanner_rule_id gitleaks_rule_id])
     end
   end
 end

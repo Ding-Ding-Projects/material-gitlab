@@ -29,7 +29,6 @@ module Gitlab
       #  for given implementation no higher value was reported (https://gitlab.com/gitlab-org/gitlab/-/merge_requests/45673#accuracy-estimation) than 5.3%
       #  for the most of a cases this value is lower. However, if the exact value is necessary other tools has to be used.
       class BatchDistinctCounter
-        ERROR_RATE = 4.9 # max encountered empirical error rate, used in tests
         MIN_REQUIRED_BATCH_SIZE = 750
         SLEEP_TIME_IN_SECONDS = 0.01 # 10 msec sleep
         MAX_DATA_VOLUME = 4_000_000_000
@@ -39,8 +38,8 @@ module Gitlab
 
         ZERO_OFFSET = 1
         BUCKET_ID_MASK = (Buckets::TOTAL_BUCKETS - ZERO_OFFSET).to_s(2)
-        BIT_31_MASK = "B'0#{'1' * 31}'"
-        BIT_32_NORMALIZED_BUCKET_ID_MASK = "B'#{'0' * (32 - BUCKET_ID_MASK.size)}#{BUCKET_ID_MASK}'"
+        BIT_31_MASK = "B'0#{'1' * 31}'".freeze
+        BIT_32_NORMALIZED_BUCKET_ID_MASK = "B'#{'0' * (32 - BUCKET_ID_MASK.size)}#{BUCKET_ID_MASK}'".freeze
 
         WRONG_CONFIGURATION_ERROR = Class.new(ActiveRecord::StatementInvalid)
 
@@ -92,7 +91,7 @@ module Gitlab
         def hll_buckets_for_batch(start, finish)
           @relation
             .connection
-            .execute(bucketed_data_sql % { source_query: source_query(start, finish) })
+            .execute(format(bucketed_data_sql, source_query: source_query(start, finish)))
             .map(&:values)
             .to_h
         end

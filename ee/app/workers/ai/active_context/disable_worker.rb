@@ -7,10 +7,11 @@ module Ai
       prepend ::Geo::SkipSecondary
 
       idempotent!
+      deduplicate :until_executing, including_scheduled: true
       worker_resource_boundary :cpu
       urgency :low
       data_consistency :sticky
-      feature_category :global_search
+      feature_category :semantic_code_search
       defer_on_database_health_signal :gitlab_main, [:ai_active_context_connections], 10.minutes
 
       def perform

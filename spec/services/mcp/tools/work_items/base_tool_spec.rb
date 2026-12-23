@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe Mcp::Tools::WorkItems::BaseTool, feature_category: :mcp_server do
+  let(:not_found_error) { ::Mcp::Tools::Concerns::ResourceFinder::ResourceNotFoundError }
+
   let_it_be(:user) { create(:user) }
   let_it_be(:project) { create(:project, :public) }
   let_it_be(:group) { create(:group) }
@@ -27,8 +29,16 @@ RSpec.describe Mcp::Tools::WorkItems::BaseTool, feature_category: :mcp_server do
         resolve_parent
       end
 
+      def test_ensure_single_parent_identifier!
+        ensure_single_parent_identifier!
+      end
+
       def test_resolve_work_item_id
         resolve_work_item_id
+      end
+
+      def test_resolve_work_item
+        resolve_work_item
       end
 
       def test_validate_no_quick_actions!(text, field_name: 'text')
@@ -37,7 +47,7 @@ RSpec.describe Mcp::Tools::WorkItems::BaseTool, feature_category: :mcp_server do
     end
   end
 
-  let(:tool) { test_tool_class.new(current_user: user, params: params) }
+  let(:tool) { test_tool_class.new(current_user: user, params: params, access_token: nil) }
 
   before_all do
     project.add_developer(user)
@@ -49,8 +59,8 @@ RSpec.describe Mcp::Tools::WorkItems::BaseTool, feature_category: :mcp_server do
       expect(described_class.superclass).to eq(Mcp::Tools::Base::GraphqlTool)
     end
 
-    it 'includes Constants concern' do
-      expect(described_class.included_modules).to include(Mcp::Tools::Concerns::Constants)
+    it 'resolves VERSIONS through Versionable' do
+      expect(described_class::VERSIONS).to be(Mcp::Tools::Concerns::Versionable::VERSIONS)
     end
 
     it 'includes ResourceFinder concern' do
@@ -59,6 +69,32 @@ RSpec.describe Mcp::Tools::WorkItems::BaseTool, feature_category: :mcp_server do
 
     it 'includes UrlParser concern' do
       expect(described_class.included_modules).to include(Mcp::Tools::Concerns::UrlParser)
+    end
+  end
+
+  describe '#ensure_single_parent_identifier!' do
+    context 'when one of url, project_id, and group_id is given' do
+      let(:params) { { project_id: project.id.to_s } }
+
+      it 'does not raise' do
+        expect { tool.test_ensure_single_parent_identifier! }.not_to raise_error
+      end
+    end
+
+    context 'when none of them is given' do
+      it 'does not raise' do
+        expect { tool.test_ensure_single_parent_identifier! }.not_to raise_error
+      end
+    end
+
+    context 'when more than one is given' do
+      let(:params) { { url: 'https://gitlab.example.com/groups/a', project_id: project.id.to_s, group_id: '' } }
+
+      it 'raises an error naming the given identifiers' do
+        expect { tool.test_ensure_single_parent_identifier! }.to raise_error(
+          ArgumentError, 'Provide exactly one of url, project_id, or group_id (got url, project_id)'
+        )
+      end
     end
   end
 
@@ -128,9 +164,9 @@ RSpec.describe Mcp::Tools::WorkItems::BaseTool, feature_category: :mcp_server do
       let_it_be(:private_project) { create(:project, :private) }
       let(:params) { { project_id: private_project.id.to_s, work_item_iid: 1 } }
 
-      it 'raises ArgumentError from authorization check' do
+      it 'raises a uniform not-found error indistinguishable from a missing project' do
         expect { tool.test_resolve_parent }
-          .to raise_error(ArgumentError, /Access denied/)
+          .to raise_error(StandardError, /not found or inaccessible/)
       end
     end
 
@@ -186,8 +222,18 @@ RSpec.describe Mcp::Tools::WorkItems::BaseTool, feature_category: :mcp_server do
 
       it 'raises ArgumentError' do
         expect { tool.test_resolve_work_item_id }
-          .to raise_error(ArgumentError, 'Work item #99999 not found')
+          .to raise_error(not_found_error, 'Work item #99999 not found or inaccessible')
       end
+    end
+  end
+
+  describe '#resolve_work_item' do
+    let(:params) { { project_id: project.full_path, work_item_iid: work_item.iid } }
+
+    it 'returns the resolved work item record' do
+      expect(::WorkItem).not_to receive(:find_by_id)
+
+      expect(tool.test_resolve_work_item).to eq(work_item)
     end
   end
 
@@ -277,37 +323,9 @@ RSpec.describe Mcp::Tools::WorkItems::BaseTool, feature_category: :mcp_server do
         let_it_be(:private_project) { create(:project, :private) }
         let(:params) { { project_id: private_project.id.to_s } }
 
-        it 'raises ArgumentError' do
+        it 'raises a uniform not-found error indistinguishable from a missing project' do
           expect { tool.send(:resolve_parent_from_id) }
-            .to raise_error(ArgumentError, /Access denied to project/)
-        end
-      end
-    end
-
-    describe '#resolve_work_item_from_params' do
-      let(:params) { { project_id: project.id.to_s, work_item_iid: work_item.iid } }
-
-      it 'finds work item and returns global ID' do
-        result = tool.send(:resolve_work_item_from_params)
-
-        expect(result).to eq(work_item.to_global_id.to_s)
-      end
-
-      context 'when work_item_iid is missing' do
-        let(:params) { { project_id: project.id.to_s } }
-
-        it 'raises ArgumentError' do
-          expect { tool.send(:resolve_work_item_from_params) }
-            .to raise_error(ArgumentError, 'Must provide work_item_iid')
-        end
-      end
-
-      context 'when work item does not exist' do
-        let(:params) { { project_id: project.id.to_s, work_item_iid: 99999 } }
-
-        it 'raises ArgumentError' do
-          expect { tool.send(:resolve_work_item_from_params) }
-            .to raise_error(ArgumentError, 'Work item #99999 not found')
+            .to raise_error(StandardError, /not found or inaccessible/)
         end
       end
     end

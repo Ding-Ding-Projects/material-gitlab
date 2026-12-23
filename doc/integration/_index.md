@@ -1,7 +1,7 @@
 ---
 stage: none
 group: unassigned
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Projects, issues, authentication, security providers.
 title: Integrate with GitLab
 ---
@@ -44,7 +44,7 @@ You can also integrate GitLab with the following security partners:
 - [StackHawk](https://docs.stackhawk.com/continuous-integration/gitlab/)
 - [Tenable](https://docs.tenable.com/vulnerability-management/Content/vulnerability-management/VulnerabilityManagementOverview.htm)
 - [Venafi](https://marketplace.venafi.com/xchange/620d2d6ed419fb06a5c5bd36/solution/6292c2ef7550f2ee553cf223)
-- [Veracode](https://docs.veracode.com/r/c_integration_buildservs#gitlab)
+- [Veracode](https://docs.veracode.com/r/GitLab_Workflow_Integration)
 
 <!-- vale gitlab_base.Spelling = YES -->
 

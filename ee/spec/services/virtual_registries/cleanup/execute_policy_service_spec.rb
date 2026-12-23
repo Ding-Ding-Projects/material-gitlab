@@ -97,7 +97,7 @@ RSpec.describe VirtualRegistries::Cleanup::ExecutePolicyService, feature_categor
           )
         end
 
-        let_it_be_with_reload(:old_container_entry1) do
+        let!(:old_container_entry1) do
           create(
             :virtual_registries_container_cache_remote_entry,
             group: group,
@@ -106,7 +106,7 @@ RSpec.describe VirtualRegistries::Cleanup::ExecutePolicyService, feature_categor
           )
         end
 
-        let_it_be_with_reload(:old_container_entry2) do
+        let!(:old_container_entry2) do
           create(
             :virtual_registries_container_cache_remote_entry,
             group: group,

@@ -101,7 +101,7 @@ module Sidebars
         end
 
         def contributors_menu_item
-          return false unless context.project.analytics_enabled?
+          return false unless can?(context.current_user, :read_repository_graphs, context.project)
 
           link = project_graph_path(context.project, context.current_ref, ref_type: ref_type_from_context(context))
 
@@ -111,7 +111,7 @@ module Sidebars
             super_sidebar_parent: ::Sidebars::Projects::SuperSidebarMenus::AnalyzeMenu,
             active_routes: { path: 'graphs#show' },
             item_id: :contributors,
-            description: _('Track and view member contributions and activity'),
+            description: _('View member contributions and activity'),
             library_icon: 'contributor-analytics'
           )
         end
@@ -126,7 +126,7 @@ module Sidebars
             active_routes: { controller: :network },
             container_html_options: { class: 'shortcuts-network' },
             item_id: :graphs,
-            description: _('Visualize repository commit history and branches'),
+            description: _('Visualize commit history and branches'),
             library_icon: 'repository-graph'
           )
         end

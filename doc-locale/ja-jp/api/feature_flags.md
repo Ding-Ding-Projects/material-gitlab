@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: 機能フラグAPI
 ---
 
@@ -25,7 +25,7 @@ title: 機能フラグAPI
 
 - デベロッパー、メンテナー、またはオーナーロールが必要です。
 
-## プロジェクトの機能フラグを一覧表示 {#list-feature-flags-for-a-project}
+## プロジェクトの機能フラグのリストを取得する {#list-feature-flags-for-a-project}
 
 リクエストされたプロジェクトのすべての機能フラグを取得します。
 

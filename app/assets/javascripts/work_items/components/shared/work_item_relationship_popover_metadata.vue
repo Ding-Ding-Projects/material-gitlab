@@ -59,13 +59,13 @@ export default {
     class="shrink-0 gl-mt-1 gl-flex gl-w-fit gl-flex-wrap gl-items-center gl-gap-x-3 gl-gap-y-2 gl-text-sm gl-text-subtle"
   >
     <span v-gl-tooltip :title="fullReference">{{ directNamespaceReference }}</span>
-    <slot name="weight-metadata"></slot>
+    <slot name="weight-metadata" />
     <item-milestone
       v-if="workItemMilestone"
       :milestone="workItemMilestone"
       class="gl-flex gl-max-w-15 !gl-cursor-help gl-items-center gl-gap-2 gl-leading-normal !gl-no-underline"
     />
-    <slot name="additional-metadata"></slot>
+    <slot name="additional-metadata" />
     <gl-avatars-inline
       v-if="workItemAssignees.length"
       collapsed

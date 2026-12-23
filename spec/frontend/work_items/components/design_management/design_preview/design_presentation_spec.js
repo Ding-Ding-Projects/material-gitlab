@@ -65,27 +65,37 @@ describe('DesignPresentation', () => {
       .mockReturnValue((childDimensions.height - viewportDimensions.height) * scrollTopPerc);
   }
 
-  it('renders image and overlay when image provided', async () => {
-    createComponent({
-      image: 'test.jpg',
-      imageName: 'test',
+  describe('when image provided', () => {
+    beforeEach(async () => {
+      createComponent({
+        image: 'test.jpg',
+        imageName: 'test',
+      });
+
+      await nextTick();
     });
 
-    await nextTick();
-    expect(wrapper.element).toMatchSnapshot();
+    it('renders image and overlay', () => {
+      expect(wrapper.element).toMatchSnapshot();
+    });
   });
 
-  it('renders empty state when no image provided', async () => {
-    createComponent(
-      {
-        image: '',
-        imageName: '',
-      },
-      null,
-    );
+  describe('when no image provided', () => {
+    beforeEach(async () => {
+      createComponent(
+        {
+          image: '',
+          imageName: '',
+        },
+        null,
+      );
 
-    await nextTick();
-    expect(wrapper.element).toMatchSnapshot();
+      await nextTick();
+    });
+
+    it('renders empty state', () => {
+      expect(wrapper.element).toMatchSnapshot();
+    });
   });
 
   describe('design overlay events', () => {
@@ -202,53 +212,63 @@ describe('DesignPresentation', () => {
   });
 
   describe('scaleZoomFocalPoint', () => {
-    it('scales focal point correctly when zooming in', () => {
-      createComponent({
-        image: 'test.jpg',
-        imageName: 'test',
+    describe('when zooming in', () => {
+      beforeEach(() => {
+        createComponent({
+          image: 'test.jpg',
+          imageName: 'test',
+        });
       });
 
-      // setData usage is discouraged. See https://gitlab.com/groups/gitlab-org/-/epics/7330 for details
-      // eslint-disable-next-line no-restricted-syntax
-      wrapper.setData({
-        zoomFocalPoint: {
-          x: 5,
-          y: 5,
-          width: 50,
-          height: 50,
-        },
-      });
-      wrapper.vm.scaleZoomFocalPoint();
-      expect(wrapper.vm.zoomFocalPoint).toEqual({
-        x: 10,
-        y: 10,
-        width: 100,
-        height: 100,
+      it('scales focal point correctly', () => {
+        // setData usage is discouraged. See https://gitlab.com/groups/gitlab-org/-/epics/7330 for details
+        // eslint-disable-next-line no-restricted-syntax
+        wrapper.setData({
+          zoomFocalPoint: {
+            x: 5,
+            y: 5,
+            width: 50,
+            height: 50,
+          },
+        });
+        wrapper.vm.scaleZoomFocalPoint();
+
+        expect(wrapper.vm.zoomFocalPoint).toEqual({
+          x: 10,
+          y: 10,
+          width: 100,
+          height: 100,
+        });
       });
     });
 
-    it('scales focal point correctly when zooming out', () => {
-      createComponent({
-        image: 'test.jpg',
-        imageName: 'test',
+    describe('when zooming out', () => {
+      beforeEach(() => {
+        createComponent({
+          image: 'test.jpg',
+          imageName: 'test',
+        });
       });
 
-      // setData usage is discouraged. See https://gitlab.com/groups/gitlab-org/-/epics/7330 for details
-      // eslint-disable-next-line no-restricted-syntax
-      wrapper.setData({
-        zoomFocalPoint: {
-          x: 10,
-          y: 10,
-          width: 200,
-          height: 200,
-        },
-      });
-      wrapper.vm.scaleZoomFocalPoint();
-      expect(wrapper.vm.zoomFocalPoint).toEqual({
-        x: 5,
-        y: 5,
-        width: 100,
-        height: 100,
+      it('scales focal point correctly', () => {
+        // setData usage is discouraged. See https://gitlab.com/groups/gitlab-org/-/epics/7330 for details
+        // eslint-disable-next-line no-restricted-syntax
+        wrapper.setData({
+          zoomFocalPoint: {
+            x: 10,
+            y: 10,
+            width: 200,
+            height: 200,
+          },
+        });
+        wrapper.vm.scaleZoomFocalPoint();
+
+        expect(wrapper.vm.zoomFocalPoint).toEqual({
+          x: 5,
+          y: 5,
+          width: 100,
+          height: 100,
+        });
       });
     });
   });
@@ -289,42 +309,57 @@ describe('DesignPresentation', () => {
       });
     });
 
-    it('sets overlay position correctly when overlay is smaller than viewport', async () => {
-      Object.defineProperty(findPresentationViewport(), 'offsetWidth', { value: 200 });
-      Object.defineProperty(findPresentationViewport(), 'offsetHeight', { value: 200 });
+    describe('when overlay is smaller than viewport', () => {
+      beforeEach(async () => {
+        Object.defineProperty(findPresentationViewport(), 'offsetWidth', { value: 200 });
+        Object.defineProperty(findPresentationViewport(), 'offsetHeight', { value: 200 });
 
-      findDesignImage().vm.$emit('resize', { width: 100, height: 100 });
+        findDesignImage().vm.$emit('resize', { width: 100, height: 100 });
 
-      await nextTick();
-      expect(findDesignOverlay().props('position')).toEqual({
-        left: `calc(50% - ${mockOverlayDimensions.width / 2}px)`,
-        top: `calc(50% - ${mockOverlayDimensions.height / 2}px)`,
+        await nextTick();
+      });
+
+      it('sets overlay position correctly', () => {
+        expect(findDesignOverlay().props('position')).toEqual({
+          left: `calc(50% - ${mockOverlayDimensions.width / 2}px)`,
+          top: `calc(50% - ${mockOverlayDimensions.height / 2}px)`,
+        });
       });
     });
 
-    it('sets overlay position correctly when overlay width is larger than viewports', async () => {
-      Object.defineProperty(findPresentationViewport(), 'offsetWidth', { value: 50 });
-      Object.defineProperty(findPresentationViewport(), 'offsetHeight', { value: 200 });
+    describe('when overlay width is larger than viewports', () => {
+      beforeEach(async () => {
+        Object.defineProperty(findPresentationViewport(), 'offsetWidth', { value: 50 });
+        Object.defineProperty(findPresentationViewport(), 'offsetHeight', { value: 200 });
 
-      findDesignImage().vm.$emit('resize', { width: 100, height: 100 });
+        findDesignImage().vm.$emit('resize', { width: 100, height: 100 });
 
-      await nextTick();
-      expect(findDesignOverlay().props('position')).toEqual({
-        left: `0`,
-        top: `calc(50% - ${mockOverlayDimensions.height / 2}px)`,
+        await nextTick();
+      });
+
+      it('sets overlay position correctly', () => {
+        expect(findDesignOverlay().props('position')).toEqual({
+          left: `0`,
+          top: `calc(50% - ${mockOverlayDimensions.height / 2}px)`,
+        });
       });
     });
 
-    it('sets overlay position correctly when overlay height is larger than viewports', async () => {
-      Object.defineProperty(findPresentationViewport(), 'offsetWidth', { value: 200 });
-      Object.defineProperty(findPresentationViewport(), 'offsetHeight', { value: 50 });
+    describe('when overlay height is larger than viewports', () => {
+      beforeEach(async () => {
+        Object.defineProperty(findPresentationViewport(), 'offsetWidth', { value: 200 });
+        Object.defineProperty(findPresentationViewport(), 'offsetHeight', { value: 50 });
 
-      findDesignImage().vm.$emit('resize', { width: 100, height: 100 });
+        findDesignImage().vm.$emit('resize', { width: 100, height: 100 });
 
-      await nextTick();
-      expect(findDesignOverlay().props('position')).toEqual({
-        left: `calc(50% - ${mockOverlayDimensions.width / 2}px)`,
-        top: '0',
+        await nextTick();
+      });
+
+      it('sets overlay position correctly', () => {
+        expect(findDesignOverlay().props('position')).toEqual({
+          left: `calc(50% - ${mockOverlayDimensions.width / 2}px)`,
+          top: '0',
+        });
       });
     });
   });

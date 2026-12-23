@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Projects::IncidentsHelper do
+RSpec.describe Projects::IncidentsHelper, feature_category: :incident_management do
   include Gitlab::Routing.url_helpers
 
   let(:project) { build_stubbed(:project) }
@@ -20,9 +20,7 @@ RSpec.describe Projects::IncidentsHelper do
 
   before do
     allow(helper).to receive(:current_user).and_return(user)
-    allow(helper).to receive(:can?)
-      .with(user, :create_incident, project)
-      .and_return(true)
+    stub_ability(user, project, create_incident: true)
   end
 
   describe '#incidents_data' do
@@ -43,10 +41,10 @@ RSpec.describe Projects::IncidentsHelper do
       }
     end
 
-    subject { helper.incidents_data(project, params) }
+    subject(:incidents_data) { helper.incidents_data(project, params) }
 
     it 'returns the correct set of data' do
-      expect(subject).to match(expected_incidents_data)
+      expect(incidents_data).to match(expected_incidents_data)
     end
 
     context 'when status page feature is available' do
@@ -55,7 +53,7 @@ RSpec.describe Projects::IncidentsHelper do
       end
 
       it 'returns the feature as enabled' do
-        expect(subject['published-available']).to eq('true')
+        expect(incidents_data['published-available']).to eq('true')
       end
     end
 
@@ -65,7 +63,7 @@ RSpec.describe Projects::IncidentsHelper do
       end
 
       it 'returns the feature as disabled' do
-        expect(subject['published-available']).to eq('false')
+        expect(incidents_data['published-available']).to eq('false')
       end
     end
 
@@ -75,7 +73,7 @@ RSpec.describe Projects::IncidentsHelper do
       end
 
       it 'returns the feature as enabled' do
-        expect(subject['sla-feature-available']).to eq('true')
+        expect(incidents_data['sla-feature-available']).to eq('true')
       end
     end
 
@@ -85,7 +83,7 @@ RSpec.describe Projects::IncidentsHelper do
       end
 
       it 'returns the feature as disabled' do
-        expect(subject['sla-feature-available']).to eq('false')
+        expect(incidents_data['sla-feature-available']).to eq('false')
       end
     end
   end

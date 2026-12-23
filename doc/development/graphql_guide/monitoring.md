@@ -43,11 +43,19 @@ Some relevant Kibana fields include:
 | `json.graphql_errors.extensions.argumentName` | Name of argument that caused a [top-level error](../api_graphql_styleguide.md#failure-irrelevant-to-the-user). |
 | `json.query_string` | The query string itself. |
 | `json.is_mutation` | `true` when a mutation, `false` when not. |
+| `json.graphql_connection_nodes` | The number of connection nodes the query loaded. For most queries, this equals the nodes returned. The count is taken after authorization removes nodes the user can't see. Nested connections add up. It's `0` when the query loads no connection nodes. |
 | `json.query_analysis.used_fields` | List of GraphQL fields selected by the query. |
 | `json.query_analysis.used_deprecated_fields` | List of deprecated GraphQL fields selected by the query. |
 | `json.query_analysis.used_deprecated_arguments` | List of deprecated GraphQL arguments selected by the query. |
 | `json.query_analysis.duration_s` | Duration of query execution in seconds. |
-| `json.query_analysis.complexity` | The [complexity](../api_graphql_styleguide.md#max-complexity) score of the query. |
+| `json.query_analysis.complexity` | The [complexity](../api_graphql_styleguide.md#max-complexity) score of the query, rounded down to an integer. |
+| `json.query_analysis.graphql_complexity_raw` | The exact, unrounded complexity score of the query, as a decimal. |
+| `json.query_analysis.graphql_complexity_shadow` | A second complexity score, calculated under candidate rules and only logged. It doesn't change `complexity`, the limit, or which queries are rejected. A decimal, rounded to six places. Absent when the shadow score couldn't be calculated. |
+| `json.query_analysis.graphql_complexity_shadow_version` | The rules behind the shadow score, as `<rule set>.v<version>`. For example, `connections_flatter.v1`. Compare each version with `json.query_analysis.complexity` over the same traffic. Absent when `complexity` couldn't be calculated or the shadow score raised an error. |
+| `json.query_analysis.graphql_complexity_shadow_exceeds_limit` | `true` when the query would be over its own complexity limit under the shadow rules. It's scored the way the limit checks a query, which in rare queries can give more than the logged shadow score. So it can be `true` while the shadow score is under the limit. A multiplexed request's combined limit isn't considered. Absent when the query has no limit or the shadow score couldn't be calculated. |
+| `json.query_analysis.graphql_complexity_shadow_duration_s` | How long the shadow score took to calculate, in seconds. Absent when `complexity` couldn't be calculated or the shadow score raised an error. |
+| `json.query_analysis.graphql_root_field_feature_categories` | The [feature categories](../feature_categorization/_index.md#graphql-types-and-fields) of the root fields the query selects, sorted and comma-separated. For example, `team_planning,user_profile`. Empty when no root field has a category. Unlike `json.meta.feature_category`, this field doesn't change how the request is attributed. |
+| `json.user_agent` | The user agent of the client that made the request. |
 
 ### Useful filters
 
@@ -116,3 +124,6 @@ Some differences from the [query logs](#logs-of-each-graphql-query) described ab
 
 - Some of the [Kibana fields mentioned above](#logs-of-each-graphql-query) are not available in the full request logs.
 - The names of filters differ. For example, instead of `json.query_analysis.used_fields` you select `json.graphql.used_fields`.
+- `json.graphql_connection_nodes` is available as `json.graphql.graphql_connection_nodes`. This log also holds the database counters, such as `json.db_main_replica_count`.
+- `json.query_analysis.graphql_root_field_feature_categories` is available as `json.graphql.graphql_root_field_feature_categories`.
+- The shadow complexity fields are available as `json.graphql.graphql_complexity_shadow`, `json.graphql.graphql_complexity_shadow_version`, `json.graphql.graphql_complexity_shadow_exceeds_limit`, and `json.graphql.graphql_complexity_shadow_duration_s`.

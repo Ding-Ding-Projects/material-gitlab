@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/assert"
@@ -25,6 +28,28 @@ func TestWsManager_ReadClientEvent(t *testing.T) {
 		require.NotNil(t, event)
 		require.NotNil(t, event.GetStartRequest())
 		assert.Equal(t, "wf-1", event.GetStartRequest().WorkflowID)
+	})
+
+	t.Run("keeps fetch_flow_config on the start request", func(t *testing.T) {
+		msg := []byte(`{"startRequest": {"workflowID": "wf-1", "fetch_flow_config": true}}`)
+		ws := newWsManager(&mockWebSocketConn{readMessages: [][]byte{msg}})
+
+		event, err := ws.ReadClientEvent()
+
+		require.NoError(t, err)
+		require.NotNil(t, event.GetStartRequest().FetchFlowConfig)
+		assert.True(t, event.GetStartRequest().GetFetchFlowConfig())
+	})
+
+	t.Run("keeps agent_mode on the start request", func(t *testing.T) {
+		msg := []byte(`{"startRequest": {"workflowID": "wf-1", "agent_mode": "AGENT_MODE_AUTO"}}`)
+		ws := newWsManager(&mockWebSocketConn{readMessages: [][]byte{msg}})
+
+		event, err := ws.ReadClientEvent()
+
+		require.NoError(t, err)
+		require.NotNil(t, event.GetStartRequest().AgentMode)
+		assert.Equal(t, pb.AgentMode_AGENT_MODE_AUTO, event.GetStartRequest().GetAgentMode())
 	})
 
 	t.Run("returns error and marks closed on read failure", func(t *testing.T) {
@@ -69,13 +94,17 @@ func TestWsManager_WriteAction(t *testing.T) {
 	})
 
 	t.Run("no-op when connection is already closed", func(t *testing.T) {
+		hook := newLogHook(t)
+
 		mockConn := &mockWebSocketConn{}
 		ws := newWsManager(mockConn)
 		ws.closed.Store(true)
 
 		require.NoError(t, ws.WriteAction(context.Background(), sampleAction()))
+		require.NoError(t, ws.WriteAction(context.Background(), sampleAction()))
 
 		assert.Empty(t, mockConn.writeMessages, "no message should be written to a closed connection")
+		assert.Len(t, entriesWithPrefix(hook, "WriteAction: websocket already closed"), 1, "dropped actions should be logged once")
 	})
 
 	t.Run("ErrCloseSent is swallowed silently", func(t *testing.T) {
@@ -151,6 +180,182 @@ func TestWsManager_WriteAction_AgentContextUsage(t *testing.T) {
 	assert.Equal(t, 200000, payload.NewCheckpoint.AgentContextUsage["chat"].MaxTokens)
 }
 
+func largeTestAction(size int) *pb.Action {
+	return &pb.Action{
+		RequestID: "req-large",
+		Action: &pb.Action_RunCommand{
+			RunCommand: &pb.RunCommandAction{Program: strings.Repeat("x", size)},
+		},
+	}
+}
+
+// TestWsManager_MarshalBufferPooling guards the memory footprint of the action
+// marshaling buffer. It was first allocated at the full 4MB message ceiling
+// for every connection, then grown on demand but still held per connection.
+// Both pinned memory for the whole multi-hour connection lifetime, which at
+// gprd's near-thousand concurrent connections reached the container limit.
+// Buffers now come from a shared pool, so retention follows concurrent writes
+// rather than open connections.
+func TestWsManager_MarshalBufferPooling(t *testing.T) {
+	t.Run("connection holds no marshaling buffer of its own", func(t *testing.T) {
+		conn := &mockWebSocketConn{}
+		var sink *wsManager
+
+		allocs := testing.AllocsPerRun(100, func() {
+			sink = newWsManager(conn)
+		})
+		runtime.KeepAlive(sink)
+
+		// 3: the wsManager struct, its clientTraffic and that one's windows.
+		assert.LessOrEqual(t, allocs, 3.0,
+			"a new connection must allocate only the wsManager struct and its clientTraffic, not a marshaling buffer")
+	})
+
+	t.Run("never hands out a buffer holding a previous payload", func(t *testing.T) {
+		// Capacity is deliberately not asserted: a pooled buffer may have been
+		// grown by an earlier write, and sync.Pool gives no guarantee about
+		// which entry Get returns. Zero length is the actual invariant.
+		for i := 0; i < 8; i++ {
+			bufp := marshalBufPool.Get().(*[]byte)
+			assert.Empty(t, *bufp, "a pooled buffer must be reset before reuse")
+			releaseMarshalBuf(bufp)
+		}
+	})
+
+	t.Run("clears the payload before returning a buffer to the pool", func(t *testing.T) {
+		buf := []byte(`{"requestID":"secret-prompt-text"}`)
+		releaseMarshalBuf(&buf)
+
+		assert.Empty(t, buf, "the previous action's payload must not stay reachable")
+	})
+
+	t.Run("grows on demand to write an action larger than the initial buffer", func(t *testing.T) {
+		const size = 300 << 10
+		mockConn := &mockWebSocketConn{}
+		ws := newWsManager(mockConn)
+
+		require.NoError(t, ws.WriteAction(context.Background(), largeTestAction(size)))
+
+		require.Len(t, mockConn.writeMessages, 1)
+		assert.Greater(t, len(mockConn.writeMessages[0]), size,
+			"the full action must be written even though the buffer started small")
+	})
+
+	t.Run("keeps buffers up to the cap and drops larger ones", func(t *testing.T) {
+		// The cap must stay clear of the sizes real actions reach. Dropping a
+		// buffer costs a full regrow on the next write, so a cap set near the
+		// message size would thrash on the largest actions instead of
+		// protecting against outliers.
+		assert.True(t, shouldPoolMarshalBuf(initialMarshalBufSize),
+			"a fresh buffer must be poolable")
+		assert.True(t, shouldPoolMarshalBuf(gprdActionSize),
+			"a buffer grown to a production action size must be poolable")
+		assert.True(t, shouldPoolMarshalBuf(maxPooledMarshalBufSize),
+			"the cap itself must be poolable")
+		assert.False(t, shouldPoolMarshalBuf(maxPooledMarshalBufSize+1),
+			"a buffer past the cap must be dropped")
+	})
+}
+
+// Force heap escape so the benchmark measures per-connection allocations.
+var wsManagerSink *wsManager
+
+// discardConn drops writes so a benchmark measures only wsManager allocation,
+// not the mock's retained write log.
+type discardConn struct{}
+
+func (discardConn) ReadMessage() (int, []byte, error)         { return 0, nil, nil }
+func (discardConn) WriteMessage(int, []byte) error            { return nil }
+func (discardConn) WriteControl(int, []byte, time.Time) error { return nil }
+func (discardConn) SetReadDeadline(time.Time) error           { return nil }
+func (discardConn) SetWriteDeadline(time.Time) error          { return nil }
+func (discardConn) SetPongHandler(func(string) error)         {}
+func (discardConn) Close() error                              { return nil }
+
+func BenchmarkNewWsManager(b *testing.B) {
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		wsManagerSink = newWsManager(&mockWebSocketConn{})
+	}
+}
+
+// gprdActionSize mirrors the 1.42MB actions seen in gprd.
+const gprdActionSize = 1420 << 10
+
+// BenchmarkWriteActionLarge guards the steady-state cost of a connection that
+// repeatedly writes large actions, which is the gprd pattern. B/op must stay
+// small: if it approaches the payload size the buffer is being reallocated on
+// every action instead of reused from the pool.
+func BenchmarkWriteActionLarge(b *testing.B) {
+	ws := newWsManager(discardConn{})
+	action := largeTestAction(gprdActionSize)
+	ctx := context.Background()
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if err := ws.WriteAction(ctx, action); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+// BenchmarkConnectionsRetainedBytes measures the heap pinned by a fleet of idle
+// connections that have each written one large action, which is the gprd shape:
+// connections live for hours and spend nearly all of it waiting on model and
+// tool latency.
+//
+// This is the regression guard for the per-connection buffer. When each
+// connection owned its buffer this reported roughly the action size per
+// connection, so a thousand concurrent connections pinned well over a
+// gigabyte. Pooling must keep it near the size of a wsManager struct.
+//
+// Two collections run before the measurement because sync.Pool entries survive
+// one cycle in the victim cache; the second frees them, leaving only memory the
+// live connections actually pin.
+func BenchmarkConnectionsRetainedBytes(b *testing.B) {
+	const connections = 500
+
+	action := largeTestAction(gprdActionSize)
+	ctx := context.Background()
+
+	var retainedPerConn float64
+
+	for i := 0; i < b.N; i++ {
+		conns := make([]*wsManager, 0, connections)
+
+		runtime.GC()
+		runtime.GC()
+		var before runtime.MemStats
+		runtime.ReadMemStats(&before)
+
+		for j := 0; j < connections; j++ {
+			ws := newWsManager(discardConn{})
+			if err := ws.WriteAction(ctx, action); err != nil {
+				b.Fatal(err)
+			}
+			conns = append(conns, ws)
+		}
+
+		runtime.GC()
+		runtime.GC()
+		var after runtime.MemStats
+		runtime.ReadMemStats(&after)
+		runtime.KeepAlive(conns)
+
+		// Guard the unsigned subtraction: a collection that frees more than
+		// the loop allocated would otherwise report a nonsense huge number
+		// instead of a small one.
+		if after.HeapAlloc < before.HeapAlloc {
+			retainedPerConn = 0
+			continue
+		}
+		retainedPerConn = float64(after.HeapAlloc-before.HeapAlloc) / connections
+	}
+
+	b.ReportMetric(retainedPerConn, "B-retained/conn")
+}
+
 func TestWsManager_ReadError(t *testing.T) {
 	ws := newWsManager(&mockWebSocketConn{})
 
@@ -170,6 +375,12 @@ func TestWsManager_ReadError(t *testing.T) {
 			name:           "CloseGoingAway",
 			err:            &websocket.CloseError{Code: websocket.CloseGoingAway},
 			expectedReason: "WORKHORSE_WEBSOCKET_CLOSE_1001",
+			expectedOk:     true,
+		},
+		{
+			name:           "CloseNoStatusReceived",
+			err:            &websocket.CloseError{Code: websocket.CloseNoStatusReceived},
+			expectedReason: "WORKHORSE_WEBSOCKET_CLOSE_1005",
 			expectedOk:     true,
 		},
 		{
@@ -200,7 +411,40 @@ func TestWsManager_ReadError(t *testing.T) {
 	}
 }
 
-func TestWsManager_Ping(t *testing.T) {
+func TestWsManager_Start(t *testing.T) {
+	t.Run("arms the initial read deadline", func(t *testing.T) {
+		mockConn := &mockWebSocketConn{}
+		ws := newWsManager(mockConn)
+
+		require.NoError(t, ws.Start())
+
+		deadlines := mockConn.getReadDeadlines()
+		require.Len(t, deadlines, 1)
+		assert.True(t, deadlines[0].After(time.Now()), "read deadline should be in the future")
+	})
+
+	t.Run("registers a pong handler that extends the read deadline", func(t *testing.T) {
+		mockConn := &mockWebSocketConn{}
+		ws := newWsManager(mockConn)
+
+		require.NoError(t, ws.Start())
+
+		before := len(mockConn.getReadDeadlines())
+		require.NoError(t, mockConn.getPongHandler()("test"))
+
+		deadlines := mockConn.getReadDeadlines()
+		require.Greater(t, len(deadlines), before, "pong handler should have extended the read deadline")
+		assert.True(t, deadlines[len(deadlines)-1].After(time.Now()), "read deadline should be in the future")
+	})
+
+	t.Run("returns the error when the read deadline cannot be set", func(t *testing.T) {
+		ws := newWsManager(&mockWebSocketConn{setDeadlineError: errors.New("conn gone")})
+
+		require.ErrorContains(t, ws.Start(), "conn gone")
+	})
+}
+
+func TestWsManager_Keepalive(t *testing.T) {
 	tests := []struct {
 		name         string
 		writeCtrlErr error
@@ -223,7 +467,7 @@ func TestWsManager_Ping(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			ws := newWsManager(&mockWebSocketConn{writeControlError: tt.writeCtrlErr})
 
-			err := ws.Ping()
+			err := ws.Keepalive()
 
 			assert.Equal(t, tt.expectErr, err != nil)
 			assert.Equal(t, tt.expectClosed, ws.closed.Load())
@@ -254,12 +498,34 @@ func TestWsManager_SendGoingAway(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			ws := newWsManager(&mockWebSocketConn{writeControlError: tt.writeCtrlErr})
 
-			err := ws.SendGoingAway()
+			err := ws.SendGoingAway(closeReasonWorkhorseShutdown)
 
 			assert.Equal(t, tt.expectErr, err != nil)
 			assert.Equal(t, tt.expectClosed, ws.closed.Load())
 		})
 	}
+}
+
+func TestWsManager_SendClose(t *testing.T) {
+	controlMessages := []struct {
+		msgType int
+		data    []byte
+	}{}
+	conn := &shutdownTrackingConn{
+		mockWebSocketConn: &mockWebSocketConn{},
+		controlMessages:   &controlMessages,
+	}
+	ws := newWsManager(conn)
+
+	require.NoError(t, ws.SendClose(websocket.CloseTryAgainLater, "Failed to acquire lock on workflow"))
+	require.True(t, ws.closed.Load())
+
+	// Close must not send a second close frame after SendClose.
+	require.NoError(t, ws.Close())
+	require.Len(t, controlMessages, 1)
+	require.Equal(t, websocket.CloseMessage, controlMessages[0].msgType)
+	require.Equal(t, websocket.FormatCloseMessage(websocket.CloseTryAgainLater, "Failed to acquire lock on workflow"), controlMessages[0].data)
+	require.Equal(t, 1, conn.closeCalls)
 }
 
 func TestTruncateCloseReason(t *testing.T) {
@@ -339,11 +605,20 @@ func TestWsManager_SendInvalidRequest(t *testing.T) {
 }
 
 func TestWsManager_Close(t *testing.T) {
-	t.Run("no-op when already closed", func(t *testing.T) {
-		ws := newWsManager(&mockWebSocketConn{writeControlError: errors.New("should not be called")})
+	t.Run("closes the transport without a close frame when already marked closed", func(t *testing.T) {
+		mockConn := &mockWebSocketConn{writeControlError: errors.New("should not be called")}
+		ws := newWsManager(mockConn)
 		ws.closed.Store(true)
 
 		require.NoError(t, ws.Close())
+		assert.Equal(t, 1, mockConn.closeCalls, "underlying connection must be closed even when a close frame was already sent")
+	})
+
+	t.Run("returns the close error when already marked closed", func(t *testing.T) {
+		ws := newWsManager(&mockWebSocketConn{closeError: errors.New("close failed")})
+		ws.closed.Store(true)
+
+		require.EqualError(t, ws.Close(), "failed to close connection: close failed")
 	})
 
 	tests := []struct {
@@ -407,3 +682,73 @@ func TestWsManager_Close(t *testing.T) {
 // timeoutError is defined in runner_test.go; it is accessible here because
 // both files share the same test package (package duoworkflow).
 var _ net.Error = &timeoutError{}
+
+func TestWsManager_clientTraffic(t *testing.T) {
+	startMsg := []byte(`{"startRequest": {"workflowID": "wf-1", "goal": "test"}}`)
+	heartbeatMsg := []byte(`{"heartbeat": {}}`)
+	invalidMsg := []byte("invalid json")
+
+	sizeLabels := func(eventType string) map[string]string {
+		return map[string]string{"transport": testTrafficTransport, "event_type": eventType}
+	}
+	sizeBefore := func(eventType string) (uint64, float64) {
+		return histogramStats(t, "gitlab_workhorse_duo_workflow_client_message_size_bytes", sizeLabels(eventType))
+	}
+
+	startCount, startSum := sizeBefore("startRequest")
+	heartbeatCount, heartbeatSum := sizeBefore("heartbeat")
+	invalidCount, invalidSum := sizeBefore(eventTypeInvalid)
+	peaksBefore := snapshotPeaks(t, testTrafficTransport)
+
+	conn := &mockWebSocketConn{readMessages: [][]byte{startMsg, heartbeatMsg, invalidMsg, heartbeatMsg}}
+	ws := newWsManager(conn)
+	// A fixed clock keeps the three messages in one window of every length.
+	now := time.Unix(1_000_000, 0)
+	ws.traffic = newClientTrafficWithClock(testTrafficTransport, func() time.Time { return now })
+
+	_, err := ws.ReadClientEvent()
+	require.NoError(t, err)
+	_, err = ws.ReadClientEvent()
+	require.NoError(t, err)
+	_, err = ws.ReadClientEvent()
+	require.Error(t, err, "the invalid message fails to decode")
+	_, err = ws.ReadClientEvent()
+	require.NoError(t, err)
+
+	requireClientMessageSize(t, sizeLabels("startRequest"), startCount, startSum, 1, len(startMsg))
+	requireClientMessageSize(t, sizeLabels("heartbeat"), heartbeatCount, heartbeatSum, 2, 2*len(heartbeatMsg))
+	requireClientMessageSize(t, sizeLabels(eventTypeInvalid), invalidCount, invalidSum, 1, len(invalidMsg))
+	requirePeaksUnchanged(t, testTrafficTransport, peaksBefore)
+
+	// A read error is not a client message.
+	_, err = ws.ReadClientEvent()
+	require.ErrorIs(t, err, io.EOF)
+	requireClientMessageSize(t, sizeLabels("heartbeat"), heartbeatCount, heartbeatSum, 2, 2*len(heartbeatMsg))
+
+	require.NoError(t, ws.Close())
+	require.NoError(t, ws.Close())
+
+	total := len(startMsg) + 2*len(heartbeatMsg) + len(invalidMsg)
+	requirePeaksObserved(t, testTrafficTransport, peaksBefore,
+		map[string]int{"1s": 4, "10s": 4, "60s": 4},
+		map[string]int{"1s": total, "10s": total, "60s": total},
+	)
+}
+
+func TestWsManager_WriteActionIsNotClientTraffic(t *testing.T) {
+	before := snapshotPeaks(t, testTrafficTransport)
+	conn := &mockWebSocketConn{}
+	ws := newWsManager(conn)
+	ws.traffic = newClientTraffic(testTrafficTransport)
+
+	require.NoError(t, ws.WriteAction(context.Background(), &pb.Action{
+		RequestID: "req-1",
+		Action:    &pb.Action_RunCommand{RunCommand: &pb.RunCommandAction{Program: "ls"}},
+	}))
+	require.NoError(t, ws.Close())
+
+	requirePeaksObserved(t, testTrafficTransport, before,
+		map[string]int{"1s": 0, "10s": 0, "60s": 0},
+		map[string]int{"1s": 0, "10s": 0, "60s": 0},
+	)
+}

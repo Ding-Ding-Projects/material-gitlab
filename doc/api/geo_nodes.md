@@ -1,7 +1,7 @@
 ---
-stage: Tenant Scale
+stage: GitLab Dedicated
 group: Geo
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Geo Nodes API (deprecated)
 ---
 
@@ -55,7 +55,6 @@ curl --request POST \
 | `selective_sync_shards`     | array   | no       | The repository storage for the projects synced if `selective_sync_type` == `shards`. |
 | `selective_sync_namespace_ids` | array | no      | The IDs of groups that should be synced, if `selective_sync_type` == `namespaces`. |
 | `minimum_reverification_interval` | integer | no | The interval (in days) in which the repository verification is valid. Once expired, it is reverified. This has no effect when set on a secondary node. |
-| `blob_download_timeout`           | integer | no       | The timeout (in seconds) for blob replication. Defaults to 28800. Maximum is 86400. |
 
 Example response:
 
@@ -98,7 +97,7 @@ GET /geo_nodes
 ```
 
 ```shell
-curl \
+curl --request GET \
   --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://primary.example.com/api/v4/geo_nodes"
 ```
@@ -167,7 +166,7 @@ Example response:
 Retrieves a specified Geo node.
 
 ```shell
-curl \
+curl --request GET \
   --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://primary.example.com/api/v4/geo_nodes/1"
 ```
@@ -226,7 +225,6 @@ PUT /geo_nodes/:id
 | `selective_sync_shards`     | array   | no      | The repository storage for the projects synced if `selective_sync_type` == `shards`. |
 | `selective_sync_namespace_ids` | array | no      | The IDs of groups that should be synced, if `selective_sync_type` == `namespaces`. |
 | `minimum_reverification_interval` | integer | no      | The interval (in days) in which the repository verification is valid. Once expired, it is reverified. This has no effect when set on a secondary node. |
-| `blob_download_timeout`           | integer | no      | The timeout (in seconds) for blob replication. Defaults to 28800. Maximum is 86400. |
 
 Example response:
 
@@ -310,14 +308,22 @@ Example response:
 
 ## List all Geo node statuses
 
+{{< history >}}
+
+- `namespaces` [deprecated](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/4286) in GitLab 10.5.
+
+{{< /history >}}
+
 Lists all Geo node statuses.
+
+The `namespaces` attribute in the response is [deprecated](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/4286) in GitLab 10.5. Use `selective_sync_type` instead.
 
 ```plaintext
 GET /geo_nodes/status
 ```
 
 ```shell
-curl \
+curl --request GET \
   --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://primary.example.com/api/v4/geo_nodes/status"
 ```
@@ -345,10 +351,6 @@ Example response:
     "lfs_objects_verification_failed_count": null,
     "lfs_objects_synced_in_percentage": "0.00%",
     "lfs_objects_verified_in_percentage": "0.00%",
-    "job_artifacts_count": 2,
-    "job_artifacts_synced_count": null,
-    "job_artifacts_failed_count": null,
-    "job_artifacts_synced_in_percentage": "0.00%",
     "projects_count": 41,
     "repositories_count": 41,
     "replication_slots_count": 1,
@@ -382,10 +384,10 @@ Example response:
     "bulk_import_export_upload_uploads_verification_failed_count": null,
     "bulk_import_export_upload_uploads_synced_in_percentage": "0.00%",
     "bulk_import_export_upload_uploads_verified_in_percentage": "0.00%",
-    "ai_vectorizable_file_uploads_count": 0,
-    "ai_vectorizable_file_uploads_checksum_total_count": 0,
-    "ai_vectorizable_file_uploads_checksummed_count": 0,
-    "ai_vectorizable_file_uploads_checksum_failed_count": 0,
+    "ai_vectorizable_file_uploads_count": null,
+    "ai_vectorizable_file_uploads_checksum_total_count": null,
+    "ai_vectorizable_file_uploads_checksummed_count": null,
+    "ai_vectorizable_file_uploads_checksum_failed_count": null,
     "ai_vectorizable_file_uploads_synced_count": null,
     "ai_vectorizable_file_uploads_failed_count": null,
     "ai_vectorizable_file_uploads_registry_count": null,
@@ -877,10 +879,6 @@ Example response:
     "lfs_objects_verification_failed_count": null,
     "lfs_objects_synced_in_percentage": "0.00%",
     "lfs_objects_verified_in_percentage": "0.00%",
-    "job_artifacts_count": 2,
-    "job_artifacts_synced_count": 1,
-    "job_artifacts_failed_count": 1,
-    "job_artifacts_synced_in_percentage": "50.00%",
     "design_management_repositories_count": 5,
     "design_management_repositories_synced_count": 5,
     "design_management_repositories_failed_count": 5,
@@ -923,10 +921,10 @@ Example response:
     "bulk_import_export_upload_uploads_verification_failed_count": null,
     "bulk_import_export_upload_uploads_synced_in_percentage": "0.00%",
     "bulk_import_export_upload_uploads_verified_in_percentage": "0.00%",
-    "ai_vectorizable_file_uploads_count": 0,
-    "ai_vectorizable_file_uploads_checksum_total_count": 0,
-    "ai_vectorizable_file_uploads_checksummed_count": 0,
-    "ai_vectorizable_file_uploads_checksum_failed_count": 0,
+    "ai_vectorizable_file_uploads_count": null,
+    "ai_vectorizable_file_uploads_checksum_total_count": null,
+    "ai_vectorizable_file_uploads_checksummed_count": null,
+    "ai_vectorizable_file_uploads_checksum_failed_count": null,
     "ai_vectorizable_file_uploads_synced_count": null,
     "ai_vectorizable_file_uploads_failed_count": null,
     "ai_vectorizable_file_uploads_registry_count": null,
@@ -1420,10 +1418,18 @@ Example response:
 
 ## Retrieve a Geo node status
 
+{{< history >}}
+
+- `namespaces` [deprecated](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/4286) in GitLab 10.5.
+
+{{< /history >}}
+
 Retrieves a specified Geo node status.
 
+The `namespaces` attribute in the response is [deprecated](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/4286) in GitLab 10.5. Use `selective_sync_type` instead.
+
 ```shell
-curl \
+curl --request GET \
   --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://primary.example.com/api/v4/geo_nodes/2/status"
 ```
@@ -1450,10 +1456,6 @@ Example response:
   "lfs_objects_verification_failed_count": null,
   "lfs_objects_synced_in_percentage": "0.00%",
   "lfs_objects_verified_in_percentage": "0.00%",
-  "job_artifacts_count": 2,
-  "job_artifacts_synced_count": 1,
-  "job_artifacts_failed_count": 1,
-  "job_artifacts_synced_in_percentage": "50.00%",
   "projects_count": 41,
   "repositories_count": 41,
   "replication_slots_count": null,
@@ -1659,10 +1661,10 @@ Example response:
   "bulk_import_export_upload_uploads_verification_failed_count": null,
   "bulk_import_export_upload_uploads_synced_in_percentage": "0.00%",
   "bulk_import_export_upload_uploads_verified_in_percentage": "0.00%",
-  "ai_vectorizable_file_uploads_count": 0,
-  "ai_vectorizable_file_uploads_checksum_total_count": 0,
-  "ai_vectorizable_file_uploads_checksummed_count": 0,
-  "ai_vectorizable_file_uploads_checksum_failed_count": 0,
+  "ai_vectorizable_file_uploads_count": null,
+  "ai_vectorizable_file_uploads_checksum_total_count": null,
+  "ai_vectorizable_file_uploads_checksummed_count": null,
+  "ai_vectorizable_file_uploads_checksum_failed_count": null,
   "ai_vectorizable_file_uploads_synced_count": null,
   "ai_vectorizable_file_uploads_failed_count": null,
   "ai_vectorizable_file_uploads_registry_count": null,

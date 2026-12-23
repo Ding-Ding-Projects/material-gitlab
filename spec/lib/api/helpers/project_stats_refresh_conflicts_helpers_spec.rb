@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe API::Helpers::ProjectStatsRefreshConflictsHelpers do
+RSpec.describe API::Helpers::ProjectStatsRefreshConflictsHelpers, feature_category: :job_artifacts do
   let_it_be(:project) { create(:project) }
 
   let(:api_class) do

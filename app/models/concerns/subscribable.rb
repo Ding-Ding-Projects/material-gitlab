@@ -20,7 +20,8 @@ module Subscribable
   def subscribed?(user, project = nil, cache_enforced: true)
     return false unless user
 
-    if (subscription = lazy_subscription(user, project, cache_enforced: cache_enforced)&.itself)
+    subscription = lazy_subscription(user, project, cache_enforced: cache_enforced)&.itself
+    if subscription
       subscription.subscribed
     else
       subscribed_without_subscriptions?(user, project)
@@ -52,7 +53,7 @@ module Subscribable
 
   # Override this method to define custom logic to consider a subscribable as
   # subscribed without an explicit subscription record.
-  def subscribed_without_subscriptions?(user, project)
+  def subscribed_without_subscriptions?(_user, _project)
     false
   end
 

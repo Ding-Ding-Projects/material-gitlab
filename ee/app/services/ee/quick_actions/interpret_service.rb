@@ -4,6 +4,8 @@ module EE
   module QuickActions
     module InterpretService
       extend ActiveSupport::Concern
+      extend ::Gitlab::Utils::Override
+
       # We use "prepended" here instead of including Gitlab::QuickActions::Dsl,
       # as doing so would clear any existing command definitions.
       prepended do
@@ -38,35 +40,22 @@ module EE
         draft ready
       ].freeze
 
-      def execute(content, quick_action_target, only: nil)
-        result = super
-
-        check_quick_actions_availability(result.last)
-        result
-      end
-
       private
 
-      def check_quick_actions_availability(commands)
-        return if quick_actions_check_not_needed?(commands)
-        return if params[:scope_validator].permit_quick_actions?
+      override :allowed_ai_quick_action?
+      def allowed_ai_quick_action?(name)
+        definition = self.class.definition_by_name(name)
+        return super unless definition
 
-        blocked = blocked_ai_quick_actions(commands)
-        return if blocked.empty?
-
-        message = "Quick actions #{blocked.join(', ')} cannot be used with AI workflows."
-        raise ::QuickActions::InterpretService::QuickActionsNotAllowedError, message
+        ALLOWED_AI_QUICK_ACTIONS.include?(definition.name)
       end
 
-      def blocked_ai_quick_actions(commands)
-        commands.reject do |name|
-          definition = self.class.definition_by_name(name)
-          definition && ALLOWED_AI_QUICK_ACTIONS.include?(definition.name)
-        end
-      end
-
-      def quick_actions_check_not_needed?(commands)
-        commands.blank? || params[:scope_validator].blank?
+      # AI service accounts also write notes outside an API request (for example a flow's
+      # final reply), where no scope validator is passed, so the allowlist applies to them
+      # by author.
+      override :skip_quick_actions_check?
+      def skip_quick_actions_check?(commands)
+        super && !current_user.composite_ai_service_account?
       end
     end
   end

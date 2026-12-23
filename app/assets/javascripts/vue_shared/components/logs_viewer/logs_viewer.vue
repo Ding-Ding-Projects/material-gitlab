@@ -41,7 +41,7 @@ export default {
   mounted() {
     document.addEventListener('fullscreenchange', this.onFullScreenChange);
   },
-  beforeDestroy() {
+  beforeUnmount() {
     document.removeEventListener('fullscreenchange', this.onFullScreenChange);
   },
   methods: {
@@ -116,8 +116,8 @@ export default {
       @scroll-to-top="onScrollToTop"
       @scroll-to-bottom="onScrollToBottom"
       ><template v-if="glSlots()['header-details']" #default
-        ><slot name="header-details"></slot
-      ></template>
+        ><slot name="header-details"
+      /></template>
     </logs-top-bar>
     <code class="gl-block gl-bg-black gl-pt-3 gl-text-base">
       <log-line

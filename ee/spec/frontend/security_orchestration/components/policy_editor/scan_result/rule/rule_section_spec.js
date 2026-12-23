@@ -46,7 +46,7 @@ describe('RuleSection', () => {
     ...anyMergeRequestBuildRule(),
   };
 
-  const factory = ({ propsData = {}, provide = {} } = {}) => {
+  const factory = ({ propsData = {} } = {}) => {
     wrapper = shallowMountExtended(RuleSection, {
       propsData: {
         initRule: emptyBuildRule(),
@@ -55,7 +55,6 @@ describe('RuleSection', () => {
       provide: {
         namespaceId: '1',
         namespaceType: NAMESPACE_TYPES.PROJECT,
-        ...provide,
       },
       stubs: {
         GlSprintf,
@@ -132,20 +131,17 @@ describe('RuleSection', () => {
   });
 
   describe('removing a rule', () => {
-    it.each`
-      ruleType               | rule                      | findComponent
-      ${'unselected'}        | ${emptyBuildRule()}       | ${findEmptyScanRuleBuilder}
-      ${'security scan'}     | ${SECURITY_SCAN_RULE}     | ${findSecurityScanRule}
-      ${'license scan'}      | ${LICENSE_SCANNING_RULE}  | ${findLicenseScanRule}
-      ${'any merge request'} | ${ANY_MERGE_REQUEST_RULE} | ${findAnyMergeRequestRule}
-    `(
-      'emits the remove event when removing the $ruleType rule',
-      async ({ findComponent, rule }) => {
-        factory({ propsData: { initRule: rule } });
-        await findComponent().vm.$emit('remove');
-        expect(wrapper.emitted().remove).toHaveLength(1);
-      },
-    );
+    describe('when the remove button is clicked', () => {
+      beforeEach(() => {
+        factory({ propsData: { initRule: SECURITY_SCAN_RULE } });
+      });
+
+      it('emits the remove event', () => {
+        wrapper.findComponentByTestId('remove-rule').vm.$emit('click');
+
+        expect(wrapper.emitted('remove')).toHaveLength(1);
+      });
+    });
   });
 
   describe('error handling', () => {
@@ -173,13 +169,17 @@ describe('RuleSection', () => {
   });
 
   describe('rule separator', () => {
-    it('should display RULE_OR_LABEL when not the first rule', () => {
-      factory({
-        propsData: { initRule: licenseScanBuildRule(), index: 1 },
+    describe('when not the first rule', () => {
+      beforeEach(() => {
+        factory({
+          propsData: { initRule: licenseScanBuildRule(), index: 1 },
+        });
       });
 
-      expect(findRuleSeparator().exists()).toBe(true);
-      expect(findRuleSeparator().text()).toBe(wrapper.vm.$options.RULE_OR_LABEL);
+      it('should display RULE_OR_LABEL', () => {
+        expect(findRuleSeparator().exists()).toBe(true);
+        expect(findRuleSeparator().text()).toBe(wrapper.vm.$options.RULE_OR_LABEL);
+      });
     });
 
     it('should not display RULE_OR_LABEL for the first rule', () => {

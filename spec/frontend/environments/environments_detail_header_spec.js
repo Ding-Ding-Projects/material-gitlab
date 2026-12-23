@@ -23,6 +23,7 @@ describe('Environments detail header component', () => {
   const findExternalUrlButton = () => wrapper.findComponentByTestId('external-url-button');
   const findEditButton = () => wrapper.findByTestId('edit-button');
   const findStopButton = () => wrapper.findByTestId('stop-button');
+  const findForceStopButton = () => wrapper.findByTestId('force-stop-button');
   const findDestroyButton = () => wrapper.findByTestId('destroy-button');
   const findStopEnvironmentModal = () => wrapper.findComponent(StopEnvironmentModal);
   const findDeleteEnvironmentModal = () => wrapper.findComponent(DeleteEnvironmentModal);
@@ -48,7 +49,7 @@ describe('Environments detail header component', () => {
         GlTooltip: createMockDirective('gl-tooltip'),
       },
       propsData: {
-        canAdminEnvironment: false,
+        canCreateEnvironmentTerminal: false,
         canUpdateEnvironment: false,
         canStopEnvironment: false,
         canDestroyEnvironment: false,
@@ -96,7 +97,7 @@ describe('Environments detail header component', () => {
       });
     });
 
-    it('displays a text that describes when the environment is going to be stopped', () => {
+    it('displays the time until the environment is stopped', () => {
       expect(findAutoStopsAt().text()).toBe('Auto stops in 1 day');
     });
 
@@ -131,7 +132,7 @@ describe('Environments detail header component', () => {
       });
     });
 
-    it('does not display a text that describes when the environment is going to be stopped', () => {
+    it('does not display the time until the environment is stopped', () => {
       expect(findAutoStopsAt().exists()).toBe(false);
     });
 
@@ -145,7 +146,7 @@ describe('Environments detail header component', () => {
       createWrapper({
         props: {
           environment: createEnvironment({ hasTerminals: true }),
-          canAdminEnvironment: true,
+          canCreateEnvironmentTerminal: true,
           terminalPath,
         },
       });
@@ -178,7 +179,7 @@ describe('Environments detail header component', () => {
       createWrapper({
         props: {
           environment: createEnvironment(),
-          canAdminEnvironment: true,
+          canCreateEnvironmentTerminal: true,
           canStopEnvironment: true,
           canUpdateEnvironment: true,
           updatePath,
@@ -197,6 +198,51 @@ describe('Environments detail header component', () => {
 
     it('displays stop environment modal', () => {
       expect(findStopEnvironmentModal().exists()).toBe(true);
+    });
+
+    it('does not display the force stop button', () => {
+      expect(findForceStopButton().exists()).toBe(false);
+    });
+  });
+
+  describe('when the environment is stopping and user can stop it', () => {
+    beforeEach(() => {
+      createWrapper({
+        props: {
+          environment: createEnvironment({ isAvailable: false, state: 'stopping' }),
+          canStopEnvironment: true,
+        },
+      });
+    });
+
+    it('does not display the stop button', () => {
+      expect(findStopButton().exists()).toBe(false);
+    });
+
+    it('displays the force stop button', () => {
+      expect(findForceStopButton().text()).toBe('Force stop');
+      expect(findForceStopButton().attributes('icon')).toBe('stop');
+      expect(findForceStopButton().attributes('variant')).toBe('danger');
+    });
+
+    it('displays stop environment modal', () => {
+      expect(findStopEnvironmentModal().exists()).toBe(true);
+    });
+  });
+
+  describe('when the environment is stopping and user cannot stop it', () => {
+    beforeEach(() => {
+      createWrapper({
+        props: {
+          environment: createEnvironment({ isAvailable: false, state: 'stopping' }),
+          canStopEnvironment: false,
+        },
+      });
+    });
+
+    it('does not display the force stop button or the modal', () => {
+      expect(findForceStopButton().exists()).toBe(false);
+      expect(findStopEnvironmentModal().exists()).toBe(false);
     });
   });
 
@@ -229,19 +275,23 @@ describe('Environments detail header component', () => {
   });
 
   describe('environment description', () => {
-    it.each`
-      condition           | descriptionHtml          | renderDescription
-      ${"doesn't render"} | ${''}                    | ${false}
-      ${'renders'}        | ${'this is description'} | ${true}
+    describe.each`
+      condition            | descriptionHtml          | renderDescription
+      ${'does not render'} | ${''}                    | ${false}
+      ${'renders'}         | ${'this is description'} | ${true}
     `(
-      '$condition when `descriptionHtml` is "$descriptionHtml"',
-      ({ descriptionHtml, renderDescription }) => {
-        const environment = createEnvironment({ descriptionHtml });
-        createWrapper({
-          props: { environment },
+      'when `descriptionHtml` is "$descriptionHtml"',
+      ({ condition, descriptionHtml, renderDescription }) => {
+        beforeEach(() => {
+          const environment = createEnvironment({ descriptionHtml });
+          createWrapper({
+            props: { environment },
+          });
         });
 
-        expect(findDescription().exists()).toBe(renderDescription);
+        it(`${condition} the description`, () => {
+          expect(findDescription().exists()).toBe(renderDescription);
+        });
       },
     );
   });

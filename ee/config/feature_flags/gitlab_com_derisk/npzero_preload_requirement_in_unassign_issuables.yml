@@ -1,0 +1,10 @@
+---
+name: npzero_preload_requirement_in_unassign_issuables
+description: Preload issue requirements in batches when unassigning removed members.
+feature_issue_url: https://gitlab.com/gitlab-org/gitlab/-/work_items/650219
+introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/284888
+rollout_issue_url: https://gitlab.com/gitlab-org/gitlab/-/work_items/650221
+milestone: '19.8'
+group: group::work items
+type: gitlab_com_derisk
+default_enabled: false

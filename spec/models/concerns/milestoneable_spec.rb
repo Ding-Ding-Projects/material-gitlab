@@ -58,7 +58,7 @@ RSpec.describe Milestoneable do
         expect(build_milestoneable(milestone.id).milestone_available?).to be(true)
       end
 
-      it 'returns true with a milestone from the the parent of the issue project group' do
+      it 'returns true with a milestone from the parent of the issue project group' do
         parent = create(:group)
         group.update!(parent: parent)
         parent_milestone = create(:milestone, group: parent)
@@ -136,11 +136,16 @@ RSpec.describe Milestoneable do
 
     describe '#any_milestone' do
       context 'when milestone filter is present and related closing issues are joined' do
-        let_it_be(:merge_request_1, freeze: false) { create(:merge_request, source_project: project, source_branch: 'feature-1') }
-        let_it_be(:merge_request_2, freeze: false) { create(:merge_request, source_project: project, source_branch: 'feature-2') }
+        let_it_be(:merge_request_1, freeze: false) do
+          create(:merge_request, :skip_diff_creation, source_project: project, source_branch: 'feature-1')
+        end
 
-        let_it_be(:mrc_issue_1, freeze: false) { create(:merge_requests_closing_issues, issue: issue_1, merge_request: merge_request_1) }
-        let_it_be(:mrc_issue_2, freeze: false) { create(:merge_requests_closing_issues, issue: issue_2, merge_request: merge_request_2) }
+        let_it_be(:merge_request_2, freeze: false) do
+          create(:merge_request, :skip_diff_creation, source_project: project, source_branch: 'feature-2')
+        end
+
+        let_it_be(:mrc_issue_1, freeze: false) { create(:merge_request_issue, issue: issue_1, merge_request: merge_request_1) }
+        let_it_be(:mrc_issue_2, freeze: false) { create(:merge_request_issue, issue: issue_2, merge_request: merge_request_2) }
 
         it 'returns merge request closing issues of any milestone' do
           relation = items.joins(merge_request_closing_issues: :issue).any_milestone
@@ -163,7 +168,7 @@ RSpec.describe Milestoneable do
     end
 
     describe '#with_release' do
-      it 'returns the issues tied a specfic release' do
+      it 'returns the issues tied a specific release' do
         expect(items.with_release('v1.0', project.id)).to contain_exactly(issue_1, issue_2, issue_3)
       end
 

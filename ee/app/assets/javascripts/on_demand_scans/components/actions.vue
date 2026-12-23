@@ -2,8 +2,9 @@
 import { GlButton } from '@gitlab/ui';
 import pipelineCancelMutation from '~/ci/pipeline_details/graphql/mutations/cancel_pipeline.mutation.graphql';
 import pipelineRetryMutation from '~/ci/pipeline_details/graphql/mutations/retry_pipeline.mutation.graphql';
-import { __, s__ } from '~/locale';
-import { getSecurityTabPath } from 'ee/vue_shared/security_reports/utils';
+import { s__ } from '~/locale';
+import { getIdFromGraphQLId } from '~/graphql_shared/utils';
+import { securityProjectPipelinePath } from 'ee/lib/utils/path_helpers/pipelines';
 import {
   PIPELINES_GROUP_RUNNING,
   PIPELINES_GROUP_PENDING,
@@ -25,6 +26,7 @@ export default {
     GlButton,
     ActionButton,
   },
+  inject: ['projectPath'],
   props: {
     scan: {
       type: Object,
@@ -56,7 +58,9 @@ export default {
       return this.isRetryable || this.scan?.detailedStatus?.group === PIPELINES_GROUP_SUCCESS;
     },
     viewResultsPath() {
-      return this.hasResults ? getSecurityTabPath(this.scan.path) : '';
+      return this.hasResults
+        ? securityProjectPipelinePath(this.projectPath, getIdFromGraphQLId(this.scan.id))
+        : '';
     },
   },
   watch: {
@@ -112,12 +116,8 @@ export default {
     },
   },
   i18n: {
-    cancel: __('Cancel'),
     cancelError,
-    retry: __('Retry'),
     retryError,
-    edit: __('Edit'),
-    viewResults: s__('OnDemandScans|View results'),
   },
 };
 </script>
@@ -130,13 +130,13 @@ export default {
       size="small"
       :href="viewResultsPath"
     >
-      {{ $options.i18n.viewResults }}
+      {{ s__('OnDemandScans|View results') }}
     </gl-button>
     <action-button
       v-if="isCancellable"
       data-testid="cancel-scan-button"
       action-type="cancel"
-      :label="$options.i18n.cancel"
+      :label="__('Cancel')"
       :is-loading="isCancelling"
       @click="cancelPipeline"
     />
@@ -145,7 +145,7 @@ export default {
       class="gl-ml-3"
       data-testid="retry-scan-button"
       action-type="retry"
-      :label="$options.i18n.retry"
+      :label="__('Retry')"
       :is-loading="isRetrying"
       @click="retryPipeline"
     />
@@ -153,7 +153,7 @@ export default {
       v-if="isEditable"
       data-testid="edit-scan-button"
       action-type="pencil"
-      :label="$options.i18n.edit"
+      :label="__('Edit')"
       :href="scan.editPath"
     />
   </div>

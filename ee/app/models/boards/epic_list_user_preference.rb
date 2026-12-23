@@ -3,7 +3,7 @@
 module Boards
   class EpicListUserPreference < ApplicationRecord
     belongs_to :user
-    belongs_to :epic_list, foreign_key: :epic_list_id, inverse_of: :epic_list_user_preferences
+    belongs_to :epic_list, inverse_of: :epic_list_user_preferences
     belongs_to :group
 
     validates :user, presence: true

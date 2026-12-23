@@ -26,6 +26,7 @@ export default {
   emits: ['hide', 'refetch-secrets', 'show-secrets-toast'],
   data() {
     return {
+      isDeleting: false,
       typedSecretName: '',
     };
   },
@@ -40,12 +41,14 @@ export default {
           text: s__('SecretsManager|Delete secret'),
           attributes: {
             disabled: !this.canDeleteSecret,
+            loading: this.isDeleting,
             variant: 'danger',
           },
         },
         actionSecondary: {
           text: __('Cancel'),
           attributes: {
+            disabled: this.isDeleting,
             variant: 'default',
           },
         },
@@ -73,6 +76,8 @@ export default {
       this.$emit('show-secrets-toast', toastMessage);
     },
     async deleteSecret() {
+      this.isDeleting = true;
+
       try {
         const { data } = await this.$apollo.mutate({
           mutation: this.contextConfig.deleteSecret.mutation,
@@ -98,6 +103,8 @@ export default {
         }
       } catch (e) {
         this.handleDeleteError(formatGraphQLError(e.message));
+      } finally {
+        this.isDeleting = false;
       }
     },
   },
@@ -110,6 +117,8 @@ export default {
     :title="s__('SecretsManager|Delete secret')"
     :action-primary="modalOptions.actionPrimary"
     :action-secondary="modalOptions.actionSecondary"
+    :no-close-on-backdrop="isDeleting"
+    :no-close-on-esc="isDeleting"
     modal-id="delete-secret-modal"
     @primary.prevent="deleteSecret"
     @secondary="hideModal"

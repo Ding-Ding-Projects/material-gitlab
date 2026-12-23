@@ -51,7 +51,7 @@ export default {
       required: true,
     },
   },
-  emits: ['on-validate-project-fields'],
+  emits: ['on-validate-project-fields', 'on-project-fields-loading'],
   data() {
     const form = initForm({
       fields: {
@@ -75,8 +75,8 @@ export default {
     this.setVisibilityLevelsOptions();
   },
   methods: {
-    updateSlug() {
-      this.form.fields['project[path]'].value = kebabCase(this.form.fields['project[name]'].value);
+    updateSlug(projectName) {
+      this.form.fields['project[path]'].value = kebabCase(projectName);
     },
     onSelectNamespace(newNamespace) {
       this.selectedNamespace = newNamespace;
@@ -197,10 +197,11 @@ export default {
       :project-path="form.fields['project[path]'].value"
       :project-name="form.fields['project[name]'].value"
       @on-validation="updateProjectNameValidationStatus"
+      @on-loading="$emit('on-project-fields-loading', $event)"
     />
 
     <gl-form-group
-      :label="s__('Deployment Target|Project deployment target (optional)')"
+      :label="s__('DeploymentTarget|Project deployment target (optional)')"
       label-for="deployment-target-select"
       data-testid="deployment-target-form-group"
     >
@@ -213,7 +214,7 @@ export default {
       >
         <template #first>
           <option :value="null" disabled>
-            {{ s__('Deployment Target|Select the deployment target') }}
+            {{ s__('DeploymentTarget|Select the deployment target') }}
           </option>
         </template>
       </gl-form-select>
@@ -222,7 +223,7 @@ export default {
         <gl-sprintf
           :message="
             s__(
-              'Deployment Target|%{linkStart}How to provision or deploy to Kubernetes clusters from GitLab?%{linkEnd}',
+              'DeploymentTarget|%{linkStart}How to provision or deploy to Kubernetes clusters from GitLab?%{linkEnd}',
             )
           "
         >

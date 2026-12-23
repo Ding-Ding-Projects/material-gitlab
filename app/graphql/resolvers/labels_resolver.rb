@@ -6,6 +6,10 @@ module Resolvers
 
     authorize :read_label
 
+    def self.authorization_scopes
+      super + [:ai_workflows]
+    end
+
     type Types::LabelType.connection_type, null: true
 
     argument :title, GraphQL::Types::String,
@@ -15,7 +19,16 @@ module Resolvers
 
     argument :search_term, GraphQL::Types::String,
       required: false,
-      description: 'Search term to find labels with.'
+      description: 'Search term to find labels with. ' \
+        'Returns labels with an exact, case-insensitive title match first.'
+
+    argument :fuzzy_search, GraphQL::Types::Boolean,
+      required: false,
+      default_value: false,
+      description: 'Match `searchTerm` fuzzily: labels match when they contain the searched ' \
+        'characters in order, but not necessarily contiguously ' \
+        '(for example, `bugu` matches `bug::ux`). Ignored if using `title`, or if the ' \
+        '`fuzzy_label_search` feature flag is disabled.'
 
     argument :search_in, [Types::Issuables::Labels::SearchFieldListEnum],
       default_value: [:title, :description],
@@ -47,6 +60,8 @@ module Resolvers
 
       # If `title` is used, remove `search_in`
       args.delete(:search_in) if args[:title]
+
+      args[:fuzzy_search] = false unless Feature.enabled?(:fuzzy_label_search, parent.root_ancestor)
 
       # Optimization:
       # Rely on the LabelsPreloader rather than the default parent record preloading in the

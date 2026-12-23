@@ -2,7 +2,6 @@
 
 module Gitlab
   module InternalEvents
-    SNOWPLOW_EMITTER_BUFFER_SIZE = 100
     DEFAULT_BUFFER_SIZE = 1
     KEY_EXPIRY_LENGTH = Gitlab::UsageDataCounters::HLLRedisCounter::KEY_EXPIRY_LENGTH
 
@@ -45,7 +44,7 @@ module Gitlab
         if Gitlab.com? || Gitlab.dev_or_test_env? # rubocop:disable Gitlab/AvoidGitlabInstanceChecks -- not a feature, need to process errors on SM instances differently
           Gitlab::ErrorTracking.track_and_raise_for_dev_exception(e, **error_payload)
         else
-          Gitlab::AppLogger.warn(e, **error_payload)
+          Gitlab::ErrorTracking.log_exception(e, **error_payload)
         end
 
         nil
@@ -128,8 +127,8 @@ module Gitlab
           return
         end
 
-        # Use id for ActiveRecord objects, else normalize size of stored value
-        unique_value = properties[identifier_name].try(:id) || properties[identifier_name].hash
+        value = properties[identifier_name]
+        unique_value = value.try(:id) || Digest::SHA256.hexdigest(value.to_s)
 
         # Overrides for legacy keys of unique counters are handled in `event_selection_rule.redis_key_for_date`
         Gitlab::Redis::HLL.add(

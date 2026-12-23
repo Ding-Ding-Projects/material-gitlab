@@ -1,10 +1,24 @@
 import { sanitize } from '~/lib/dompurify';
 import { getSelectedFragment, insertText } from '~/lib/utils/common_utils';
 
+const removeIgnored = (documentFragment) => {
+  [...documentFragment.querySelectorAll('[data-gfm-ignore]')].forEach((el) => el.remove());
+};
+
 const delegatedTarget = (event, selector) => {
   const el =
     event.target.nodeType === Node.ELEMENT_NODE ? event.target : event.target.parentElement;
   return el?.closest(selector);
+};
+
+const isSelectionWithin = (el) => {
+  const selection = window.getSelection();
+  if (!selection?.rangeCount) return false;
+
+  for (let i = 0; i < selection.rangeCount; i += 1) {
+    if (!el.contains(selection.getRangeAt(i).commonAncestorContainer)) return false;
+  }
+  return true;
 };
 
 export class CopyAsGFM {
@@ -17,18 +31,25 @@ export class CopyAsGFM {
     if (isIOS) return;
 
     document.addEventListener('copy', (e) => {
-      const mdTarget = delegatedTarget(e, '.md, .duo-chat-message');
-      if (mdTarget) {
-        CopyAsGFM.copyAsGFM(e, mdTarget, CopyAsGFM.transformGFMSelection);
-        return;
-      }
-
       const codeTarget = delegatedTarget(
         e,
         'pre.code.highlight, table.code td.line_content, .code pre, [data-gfm-source]',
       );
-      if (codeTarget) {
+      const mdTarget = delegatedTarget(e, '.md, .duo-chat-message');
+
+      // For code blocks inside rendered Markdown, only treat the copy as code when the
+      // selection stays inside the block, so content selected after it is not dropped.
+      // A suggestion diff matches a single cell, so check against its whole table.
+      const codeContainer = codeTarget?.matches('td.line_content')
+        ? codeTarget.closest('table.code')
+        : codeTarget;
+      if (codeTarget && (!mdTarget || isSelectionWithin(codeContainer))) {
         CopyAsGFM.copyAsGFM(e, codeTarget, CopyAsGFM.transformCodeSelection);
+        return;
+      }
+
+      if (mdTarget) {
+        CopyAsGFM.copyAsGFM(e, mdTarget, CopyAsGFM.transformGFMSelection);
       }
     });
 
@@ -121,6 +142,8 @@ export class CopyAsGFM {
   }
 
   static transformGFMSelection(documentFragment) {
+    removeIgnored(documentFragment);
+
     const gfmElements = documentFragment.querySelectorAll('.md');
     switch (gfmElements.length) {
       case 0: {
@@ -146,7 +169,7 @@ export class CopyAsGFM {
   static transformCodeSelection(documentFragment, target) {
     // Strip ignored presentational overlays (coverage and code quality indicators,
     // or the blob viewer's inert syntax-highlight overlay) before extracting lines.
-    [...documentFragment.querySelectorAll('[data-gfm-ignore]')].forEach((el) => el.remove());
+    removeIgnored(documentFragment);
 
     let lineSelector = '.line';
 

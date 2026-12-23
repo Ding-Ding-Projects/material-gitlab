@@ -89,8 +89,10 @@ describe('SelectionOperations component', () => {
 
         beforeEach(() => select(findFrameworkSelectionDropdown(), [SELECTED_FRAMEWORK]));
 
-        it('enables apply button when framework is selected', () => {
-          expect(findRemoveButton().props('disabled')).toBe(false);
+        describe('when framework is selected', () => {
+          it('enables apply button', () => {
+            expect(findRemoveButton().props('disabled')).toBe(false);
+          });
         });
 
         it('clicking remove button emits change event', async () => {
@@ -133,8 +135,10 @@ describe('SelectionOperations component', () => {
 
         beforeEach(() => select(findFrameworkSelectionDropdown(), [SELECTED_FRAMEWORK]));
 
-        it('enables apply button when framework is selected', () => {
-          expect(findApplyButton().props('disabled')).toBe(false);
+        describe('when framework is selected', () => {
+          it('enables apply button', () => {
+            expect(findApplyButton().props('disabled')).toBe(false);
+          });
         });
 
         it('clicking cancel button resets state', async () => {
@@ -190,16 +194,19 @@ describe('SelectionOperations component', () => {
       expect(wrapper.emitted('create')).toHaveLength(1);
     });
 
-    it('correctly updates selected framework when defaultFramework prop is updated', async () => {
+    describe('when defaultFramework prop is updated', () => {
       const NEW_FRAMEWORK_ID = 'new-framework-id';
 
-      select(findOperationDropdown(), SelectionOperations.operations.APPLY_OPERATION);
-      await nextTick();
+      beforeEach(async () => {
+        select(findOperationDropdown(), SelectionOperations.operations.APPLY_OPERATION);
+        await nextTick();
+        await wrapper.setProps({ defaultFramework: { id: NEW_FRAMEWORK_ID } });
+        await nextTick();
+      });
 
-      await wrapper.setProps({ defaultFramework: { id: NEW_FRAMEWORK_ID } });
-      await nextTick();
-
-      expect(findFrameworkSelectionDropdown().props('selected')).toEqual([NEW_FRAMEWORK_ID]);
+      it('correctly updates selected framework', () => {
+        expect(findFrameworkSelectionDropdown().props('selected')).toEqual([NEW_FRAMEWORK_ID]);
+      });
     });
   });
 });

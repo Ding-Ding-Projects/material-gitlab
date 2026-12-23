@@ -252,7 +252,7 @@ RSpec.describe Gitlab::Ci::YamlProcessor, feature_category: :pipeline_compositio
         rspec = result.builds.last
         expect(rspec.dig(:options, :cross_dependencies)).to eq(
           [
-            { pipeline: '$UPSTREAM_PIPELINE_ID', job: 'test', artifacts: true },
+            { pipeline: '$UPSTREAM_PIPELINE_ID', job: 'test', artifacts: true, optional: false },
             { project: 'org/the-project', ref: 'master', job: 'build', artifacts: true }
           ])
       end
@@ -416,8 +416,8 @@ RSpec.describe Gitlab::Ci::YamlProcessor, feature_category: :pipeline_compositio
       let(:google_cloud_support) { false }
 
       it 'returns error' do
-        expect(result.errors).to include(a_string_including(
-          s_("GoogleCloud|The google_cloud_support feature is not available")))
+        expect(result.errors).to include(
+          format(s_('GoogleCloud|%{name} job: The google_cloud_support feature is not available'), name: 'build'))
       end
     end
 
@@ -427,9 +427,9 @@ RSpec.describe Gitlab::Ci::YamlProcessor, feature_category: :pipeline_compositio
       end
 
       it 'returns error' do
-        expect(result.errors).to include(a_string_including(
-          s_('GoogleCloud|The Google Cloud Identity and Access Management integration is not ' \
-             'configured for this project')))
+        expect(result.errors).to include(
+          format(s_('GoogleCloud|%{name} job: The Google Cloud Identity and Access Management ' \
+                    'integration is not configured for this project'), name: 'build'))
       end
     end
 
@@ -439,9 +439,9 @@ RSpec.describe Gitlab::Ci::YamlProcessor, feature_category: :pipeline_compositio
       end
 
       it 'returns error' do
-        expect(result.errors).to include(a_string_including(
-          s_('GoogleCloud|The Google Cloud Identity and Access Management integration is not enabled ' \
-             'for this project')))
+        expect(result.errors).to include(
+          format(s_('GoogleCloud|%{name} job: The Google Cloud Identity and Access Management ' \
+                    'integration is not enabled for this project'), name: 'build'))
       end
     end
   end

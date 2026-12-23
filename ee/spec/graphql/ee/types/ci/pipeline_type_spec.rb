@@ -14,6 +14,7 @@ RSpec.describe GitlabSchema.types['Pipeline'], feature_category: :vulnerability_
       code_quality_reports
       dast_profile
       duo_workflows
+      duo_workflow_links
     ]
 
     expect(described_class).to include_graphql_fields(*expected_fields)
@@ -120,7 +121,9 @@ RSpec.describe GitlabSchema.types['Pipeline'], feature_category: :vulnerability_
         end
 
         before do
-          allow(user).to receive(:allowed_to_use?).and_return(true)
+          allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+            allow(authorizer).to receive(:allowed_to_use?).and_return(true)
+          end
         end
 
         it 'returns the linked workflows' do
@@ -140,7 +143,9 @@ RSpec.describe GitlabSchema.types['Pipeline'], feature_category: :vulnerability_
         end
 
         before do
-          allow(user).to receive(:allowed_to_use?).and_return(true)
+          allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+            allow(authorizer).to receive(:allowed_to_use?).and_return(true)
+          end
         end
 
         it 'includes pipeline-originated workflows from other users' do
@@ -190,15 +195,17 @@ RSpec.describe GitlabSchema.types['Pipeline'], feature_category: :vulnerability_
 
     it 'does not introduce N+1 queries for merge train pipelines' do
       create_merge_train_pipeline
-      control = ActiveRecord::QueryRecorder.new do
-        GitlabSchema.execute(query, context: { current_user: user })
-      end
+      control = ActiveRecord::QueryRecorder.new { execute_in_request(user) }
 
       create_merge_train_pipeline
 
-      expect do
-        GitlabSchema.execute(query, context: { current_user: second_user })
-      end.not_to exceed_query_limit(control)
+      expect { execute_in_request(second_user) }.not_to exceed_query_limit(control)
+    end
+
+    def execute_in_request(current_user)
+      ::Gitlab::SafeRequestStore.ensure_request_store do
+        GitlabSchema.execute(query, context: { current_user: current_user })
+      end
     end
   end
 
@@ -230,13 +237,13 @@ RSpec.describe GitlabSchema.types['Pipeline'], feature_category: :vulnerability_
       stub_licensed_features(sast: true, security_dashboard: true)
     end
 
-    subject { GitlabSchema.execute(query, context: { current_user: user }).as_json }
+    subject(:query_result) { GitlabSchema.execute(query, context: { current_user: user }).as_json }
 
     context 'when no security findings exist for the pipeline' do
       let(:uuid) { "any-uuid" }
 
       it 'returns null' do
-        security_finding = subject.dig('data', 'project', 'pipeline', 'securityReportFinding')
+        security_finding = query_result.dig('data', 'project', 'pipeline', 'securityReportFinding')
 
         expect(pipeline.security_findings.count).to be_zero
         expect(security_finding).to be_nil
@@ -267,7 +274,7 @@ RSpec.describe GitlabSchema.types['Pipeline'], feature_category: :vulnerability_
         let(:uuid) { "bad-uuid" }
 
         it 'returns null' do
-          security_finding = subject.dig('data', 'project', 'pipeline', 'securityReportFinding')
+          security_finding = query_result.dig('data', 'project', 'pipeline', 'securityReportFinding')
 
           expect(pipeline.security_findings).not_to be_empty
           expect(security_finding).to be_nil
@@ -282,7 +289,7 @@ RSpec.describe GitlabSchema.types['Pipeline'], feature_category: :vulnerability_
         end
 
         it 'returns the security finding' do
-          security_finding = subject.dig('data', 'project', 'pipeline', 'securityReportFinding')
+          security_finding = query_result.dig('data', 'project', 'pipeline', 'securityReportFinding')
 
           expect(security_finding["title"]).to eq(expected_report_finding.name)
           expect(security_finding["reportType"]).to eq(expected_report_finding.report_type.upcase)

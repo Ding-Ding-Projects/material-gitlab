@@ -15,7 +15,7 @@ RSpec.describe Mutations::Boards::Lists::UpdateLimitMetrics, feature_category: :
   let(:mutation) { described_class.new(object: nil, context: query_context, field: nil) }
   let(:list_update_params) { { limit_metric: :all_metrics, max_issue_count: 10, max_issue_weight: 50 } }
 
-  subject { mutation.resolve(list_id: list.to_global_id, **list_update_params) }
+  subject(:mutation_response) { mutation.resolve(list_id: list.to_global_id, **list_update_params) }
 
   describe '#ready?' do
     it 'raises an error if required arguments are missing' do
@@ -27,7 +27,7 @@ RSpec.describe Mutations::Boards::Lists::UpdateLimitMetrics, feature_category: :
   describe '#resolve' do
     context 'with admin rights' do
       it 'updates the list as expected' do
-        subject
+        mutation_response
 
         reloaded_list = list.reload
 
@@ -37,7 +37,7 @@ RSpec.describe Mutations::Boards::Lists::UpdateLimitMetrics, feature_category: :
       end
 
       it 'returns the correct response' do
-        expect(subject.keys).to match_array([:list, :errors])
+        expect(mutation_response.keys).to match_array([:list, :errors])
       end
     end
 
@@ -45,7 +45,7 @@ RSpec.describe Mutations::Boards::Lists::UpdateLimitMetrics, feature_category: :
       let(:current_user) { guest }
 
       it 'fails' do
-        expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+        expect { mutation_response }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
       end
     end
   end

@@ -1,4 +1,7 @@
-import { REPORT_TYPE_DAST } from '~/vue_shared/security_reports/constants';
+import {
+  REPORT_TYPE_BUSINESS_LOGIC,
+  REPORT_TYPE_DAST,
+} from '~/vue_shared/security_reports/constants';
 import {
   DEFAULT_SCAN_EXECUTION_POLICY,
   DEFAULT_SCAN_EXECUTION_POLICY_WITH_SCOPE,
@@ -25,30 +28,37 @@ describe('getPolicyYaml', () => {
 });
 
 describe('getConfiguration', () => {
-  it('returns "default" when all conditions are met', () => {
+  describe('when all conditions are met', () => {
     const policy = {
       actions: [{ scan: 'sast', template: 'latest' }],
       rules: STRATEGIES_RULE_MAP[DEFAULT_CONDITION_STRATEGY],
     };
-    expect(getConfiguration(policy)).toBe(SELECTION_CONFIG_DEFAULT);
+
+    it('returns "default"', () => {
+      expect(getConfiguration(policy)).toBe(SELECTION_CONFIG_DEFAULT);
+    });
   });
 
-  it('returns "custom" when hasOptimizedRules is false', () => {
+  describe('when hasOptimizedRules is false', () => {
     const policy = { actions: [{ scan: 'sast', template: 'latest' }], rules: [{}] };
 
-    expect(getConfiguration(policy)).toBe(SELECTION_CONFIG_CUSTOM);
+    it('returns "custom"', () => {
+      expect(getConfiguration(policy)).toBe(SELECTION_CONFIG_CUSTOM);
+    });
   });
 
-  it('returns "custom" when hasOnlyAllowedScans is false', () => {
+  describe('when hasOnlyAllowedScans is false', () => {
     const policy = {
       actions: [{ scan: REPORT_TYPE_DAST, template: 'latest' }],
       rules: STRATEGIES_RULE_MAP[DEFAULT_CONDITION_STRATEGY],
     };
 
-    expect(getConfiguration(policy)).toBe(SELECTION_CONFIG_CUSTOM);
+    it('returns "custom"', () => {
+      expect(getConfiguration(policy)).toBe(SELECTION_CONFIG_CUSTOM);
+    });
   });
 
-  it('returns "custom" when hasUniqueScans is false', () => {
+  describe('when hasUniqueScans is false', () => {
     const policy = {
       actions: [
         { scan: 'sast', template: 'latest' },
@@ -57,16 +67,50 @@ describe('getConfiguration', () => {
       rules: STRATEGIES_RULE_MAP[DEFAULT_CONDITION_STRATEGY],
     };
 
-    expect(getConfiguration(policy)).toBe(SELECTION_CONFIG_CUSTOM);
+    it('returns "custom"', () => {
+      expect(getConfiguration(policy)).toBe(SELECTION_CONFIG_CUSTOM);
+    });
   });
 
-  it('returns "custom" when hasSimpleScans is false', () => {
+  describe('when hasSimpleScans is false', () => {
     const policy = {
       actions: [{ scan: REPORT_TYPE_DAST, template: 'latest' }],
       rules: STRATEGIES_RULE_MAP[DEFAULT_CONDITION_STRATEGY],
     };
 
+    it('returns "custom"', () => {
+      expect(getConfiguration(policy)).toBe(SELECTION_CONFIG_CUSTOM);
+    });
+  });
+
+  it('returns "custom" with every action a business logic scan', () => {
+    const policy = {
+      actions: [{ scan: REPORT_TYPE_BUSINESS_LOGIC, template: 'latest' }],
+      rules: STRATEGIES_RULE_MAP[DEFAULT_CONDITION_STRATEGY],
+    };
+
     expect(getConfiguration(policy)).toBe(SELECTION_CONFIG_CUSTOM);
+  });
+
+  it('returns "custom" with business logic mixed with a CI scan', () => {
+    const policy = {
+      actions: [
+        { scan: REPORT_TYPE_BUSINESS_LOGIC, template: 'latest' },
+        { scan: 'sast', template: 'latest' },
+      ],
+      rules: STRATEGIES_RULE_MAP[DEFAULT_CONDITION_STRATEGY],
+    };
+
+    expect(getConfiguration(policy)).toBe(SELECTION_CONFIG_CUSTOM);
+  });
+
+  it('returns "default" with no actions yet', () => {
+    const policy = {
+      actions: [],
+      rules: STRATEGIES_RULE_MAP[DEFAULT_CONDITION_STRATEGY],
+    };
+
+    expect(getConfiguration(policy)).toBe(SELECTION_CONFIG_DEFAULT);
   });
 
   it('handles policy with no actions and no rules', () => {

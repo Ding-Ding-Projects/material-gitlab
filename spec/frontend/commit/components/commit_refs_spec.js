@@ -61,11 +61,33 @@ describe('Commit references component', () => {
     expect(branchesList().props()).toEqual(refsListPropsMock);
   });
 
-  it('shows alert when response fails', async () => {
-    await createComponent(failedQueryHandler);
-    expect(createAlert).toHaveBeenCalledWith({
-      message: FETCH_COMMIT_REFERENCES_ERROR,
-      captureError: true,
+  describe('when response fails', () => {
+    beforeEach(async () => {
+      await createComponent(failedQueryHandler);
+    });
+
+    it('shows alert', () => {
+      expect(createAlert).toHaveBeenCalledWith({
+        message: FETCH_COMMIT_REFERENCES_ERROR,
+        captureError: true,
+      });
+    });
+  });
+
+  describe('when the commit is not found in the repository', () => {
+    const nullCommitReferencesData = {
+      project: { id: 'gid://gitlab/Project/1', commitReferences: null, __typename: 'Project' },
+    };
+
+    it('renders the empty state without raising an alert', async () => {
+      await createComponent(successQueryHandler({ data: nullCommitReferencesData }));
+
+      expect(branchesList().props()).toMatchObject({
+        hasContainingRefs: false,
+        tippingRefs: [],
+        isLoading: false,
+      });
+      expect(createAlert).not.toHaveBeenCalled();
     });
   });
 

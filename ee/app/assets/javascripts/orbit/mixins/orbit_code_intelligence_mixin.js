@@ -2,10 +2,16 @@ import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import { createAlert } from '~/alert';
 import { s__, sprintf } from '~/locale';
 import { joinPaths } from '~/lib/utils/url_utility';
-import { executeOrbitQuery } from '../api/orbit_api';
+import { executeOrbitNamedQuery } from '../api/orbit_api';
+import {
+  NAMED_QUERY_FILE_DEFINITIONS,
+  NAMED_QUERY_FILE_DEFINITION_CALLERS,
+  NAMED_QUERY_DEFINITION_REFERENCES,
+  NAMED_QUERY_DEFINITION_CALLEES,
+} from '../constants';
 
 export const DEFINITION_TYPE_ICONS = {
-  Class: 'cube',
+  Class: 'container-image',
   Module: 'package',
   Method: 'code',
   SingletonMethod: 'code',
@@ -38,62 +44,12 @@ export const DEFINITION_TYPE_ORDER = Object.freeze([
   'Struct',
 ]);
 
-const ENTITY_FILE = 'File';
-const ENTITY_DEFINITION = 'Definition';
-const REL_DEFINES = 'DEFINES';
-const REL_CALLS = 'CALLS';
-const QUERY_TYPE = 'traversal';
-const DEF_COLUMNS = Object.freeze(['start_line', 'file_path', 'name', 'fqn', 'definition_type']);
 const SOURCE_TYPE = 'code_intelligence';
 /* eslint-enable @gitlab/require-i18n-strings */
 
-const ERROR_MSG = s__('Orbit|Failed to load code navigation data.');
-const REFS_ERROR_MSG = s__('Orbit|Failed to load references.');
+const ERROR_MSG = s__('Orbit|Could not load code navigation data. Try again.');
+const REFS_ERROR_MSG = s__('Orbit|Could not load references. Try again.');
 const LINE_LABEL_TEMPLATE = s__('Orbit|L%{line}');
-
-export const buildDefinesQuery = (projectId, filePath) => ({
-  query_type: QUERY_TYPE,
-  nodes: [
-    { id: 'file', entity: ENTITY_FILE, filters: { project_id: projectId, path: filePath } },
-    { id: 'def', entity: ENTITY_DEFINITION, columns: DEF_COLUMNS },
-  ],
-  relationships: [{ type: REL_DEFINES, from: 'file', to: 'def' }],
-  limit: 100,
-});
-
-export const buildCallersQuery = (projectId, filePath) => ({
-  query_type: QUERY_TYPE,
-  nodes: [
-    { id: 'caller', entity: ENTITY_DEFINITION },
-    {
-      id: 'def',
-      entity: ENTITY_DEFINITION,
-      filters: { project_id: projectId, file_path: filePath },
-    },
-  ],
-  relationships: [{ type: REL_CALLS, from: 'caller', to: 'def' }],
-  limit: 500,
-});
-
-export const buildReferencesQuery = (nodeId) => ({
-  query_type: QUERY_TYPE,
-  nodes: [
-    { id: 'caller', entity: ENTITY_DEFINITION, columns: DEF_COLUMNS },
-    { id: 'def', entity: ENTITY_DEFINITION, node_ids: [nodeId] },
-  ],
-  relationships: [{ type: REL_CALLS, from: 'caller', to: 'def' }],
-  limit: 100,
-});
-
-export const buildCalleesQuery = (nodeId) => ({
-  query_type: QUERY_TYPE,
-  nodes: [
-    { id: 'caller', entity: ENTITY_DEFINITION, node_ids: [nodeId] },
-    { id: 'callee', entity: ENTITY_DEFINITION, columns: DEF_COLUMNS },
-  ],
-  relationships: [{ type: REL_CALLS, from: 'caller', to: 'callee' }],
-  limit: 100,
-});
 
 const groupByFile = (items) => {
   const byFile = {};
@@ -142,7 +98,8 @@ export default {
   computed: {
     callerCountById() {
       const counts = {};
-      this.callerEdges.forEach(({ to_id: toId }) => {
+      this.callerEdges.forEach(({ from_id: fromId, to_id: toId }) => {
+        if (fromId === toId) return;
         counts[toId] = (counts[toId] || 0) + 1;
       });
       return counts;
@@ -215,11 +172,14 @@ export default {
       this.callerEdges = [];
 
       try {
+        const parameters = { project_id: projectId, file_path: this.filePath };
         const [defResult, callersResult] = await Promise.all([
-          executeOrbitQuery(buildDefinesQuery(projectId, this.filePath), {
+          executeOrbitNamedQuery(NAMED_QUERY_FILE_DEFINITIONS, {
+            parameters,
             sourceType: SOURCE_TYPE,
           }),
-          executeOrbitQuery(buildCallersQuery(projectId, this.filePath), {
+          executeOrbitNamedQuery(NAMED_QUERY_FILE_DEFINITION_CALLERS, {
+            parameters,
             sourceType: SOURCE_TYPE,
           }),
         ]);
@@ -244,9 +204,18 @@ export default {
       this.loadingCallees = true;
 
       try {
+        // Definition ids are 64-bit hashes above Number.MAX_SAFE_INTEGER, so
+        // they stay strings end to end; named query parameters accept string IDs.
+        const parameters = { node_id: String(def.id) };
         const [refsResult, calleesResult] = await Promise.all([
-          executeOrbitQuery(buildReferencesQuery(def.id), { sourceType: SOURCE_TYPE }),
-          executeOrbitQuery(buildCalleesQuery(def.id), { sourceType: SOURCE_TYPE }),
+          executeOrbitNamedQuery(NAMED_QUERY_DEFINITION_REFERENCES, {
+            parameters,
+            sourceType: SOURCE_TYPE,
+          }),
+          executeOrbitNamedQuery(NAMED_QUERY_DEFINITION_CALLEES, {
+            parameters,
+            sourceType: SOURCE_TYPE,
+          }),
         ]);
 
         const refNodes = refsResult.data?.result?.nodes || [];

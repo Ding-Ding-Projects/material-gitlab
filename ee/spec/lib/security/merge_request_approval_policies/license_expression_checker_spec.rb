@@ -5,8 +5,8 @@ require 'spec_helper'
 RSpec.describe Security::MergeRequestApprovalPolicies::LicenseExpressionChecker,
   feature_category: :security_policy_management do
   let_it_be(:project) { create(:project) }
-  let_it_be(:target_branch_report) { create(:ci_reports_license_scanning_report) }
-  let_it_be(:pipeline_report) { create(:ci_reports_license_scanning_report) }
+  let_it_be(:target_branch_report) { build(:ci_reports_license_scanning_report) }
+  let_it_be(:pipeline_report) { build(:ci_reports_license_scanning_report) }
 
   let(:approval_policy_rule) { nil }
 
@@ -25,26 +25,42 @@ RSpec.describe Security::MergeRequestApprovalPolicies::LicenseExpressionChecker,
 
   subject(:denied_licenses_with_dependencies) { service.denied_licenses_with_dependencies }
 
-  shared_examples_for 'tracks enforce_approval_policies_with_package_exceptions_in_project event' do
-    # rubocop:disable Layout/LineLength -- easier to read in single line
-    it 'tracks internal metrics with the right parameters', :clean_gitlab_redis_shared_state do
-      expect do
-        denied_licenses_with_dependencies
-      end
-        .to trigger_internal_events('enforce_approval_policies_with_package_exceptions_in_project')
-          .with(project: project,
-            additional_properties: { label: policy_state.to_sym == :denied ? 'denylist' : 'allowlist' })
-          .and increment_usage_metrics(
-            'redis_hll_counters.count_distinct_namespace_id_from_enforce_approval_policies_with_package_exceptions_in_project_monthly',
-            'redis_hll_counters.count_distinct_namespace_id_from_enforce_approval_policies_with_package_exceptions_in_project_weekly',
-            'redis_hll_counters.count_distinct_project_id_from_enforce_approval_policies_with_package_exceptions_in_project_monthly',
-            'redis_hll_counters.count_distinct_project_id_from_enforce_approval_policies_with_package_exceptions_in_project_weekly',
-            'counts.count_total_enforce_approval_policies_with_package_exceptions_in_project_monthly',
-            'counts.count_total_enforce_approval_policies_with_package_exceptions_in_project_weekly',
-            'counts.count_total_enforce_approval_policies_with_package_exceptions_in_project'
-          )
+  describe 'package-exception event tracking' do
+    using RSpec::Parameterized::TableSyntax
+
+    let(:scan_result_policy_read) do
+      build(:scan_result_policy_read,
+        project: project,
+        license_states: ['detected'],
+        licenses: { policy_state => [{ name: 'MIT License' }] }
+      )
     end
-    # rubocop:enable Layout/LineLength
+
+    where(:policy_state, :label) do
+      :denied  | 'denylist'
+      :allowed | 'allowlist'
+    end
+
+    with_them do
+      # rubocop:disable Layout/LineLength -- easier to read in single line
+      it 'tracks internal metrics with the right parameters', :clean_gitlab_redis_shared_state do
+        expect do
+          denied_licenses_with_dependencies
+        end
+          .to trigger_internal_events('enforce_approval_policies_with_package_exceptions_in_project')
+            .with(project: project, additional_properties: { label: label })
+            .and increment_usage_metrics(
+              'redis_hll_counters.count_distinct_namespace_id_from_enforce_approval_policies_with_package_exceptions_in_project_monthly',
+              'redis_hll_counters.count_distinct_namespace_id_from_enforce_approval_policies_with_package_exceptions_in_project_weekly',
+              'redis_hll_counters.count_distinct_project_id_from_enforce_approval_policies_with_package_exceptions_in_project_monthly',
+              'redis_hll_counters.count_distinct_project_id_from_enforce_approval_policies_with_package_exceptions_in_project_weekly',
+              'counts.count_total_enforce_approval_policies_with_package_exceptions_in_project_monthly',
+              'counts.count_total_enforce_approval_policies_with_package_exceptions_in_project_weekly',
+              'counts.count_total_enforce_approval_policies_with_package_exceptions_in_project'
+            )
+      end
+      # rubocop:enable Layout/LineLength
+    end
   end
 
   context 'without package exceptions' do
@@ -58,7 +74,7 @@ RSpec.describe Security::MergeRequestApprovalPolicies::LicenseExpressionChecker,
       let(:licenses) { { policy_state.to_sym => [{ name: policy_license }] } }
 
       let(:scan_result_policy_read) do
-        create(:scan_result_policy_read,
+        build(:scan_result_policy_read,
           project: project,
           license_states: license_states,
           licenses: licenses
@@ -78,8 +94,6 @@ RSpec.describe Security::MergeRequestApprovalPolicies::LicenseExpressionChecker,
       it 'returns denied_licenses_with_dependencies' do
         is_expected.to eq(violated_licenses)
       end
-
-      it_behaves_like 'tracks enforce_approval_policies_with_package_exceptions_in_project event'
     end
   end
 
@@ -98,7 +112,7 @@ RSpec.describe Security::MergeRequestApprovalPolicies::LicenseExpressionChecker,
       end
 
       let(:scan_result_policy_read) do
-        create(:scan_result_policy_read,
+        build(:scan_result_policy_read,
           project: project,
           license_states: license_states,
           licenses: licenses
@@ -138,7 +152,7 @@ RSpec.describe Security::MergeRequestApprovalPolicies::LicenseExpressionChecker,
       end
 
       let(:scan_result_policy_read) do
-        create(:scan_result_policy_read,
+        build(:scan_result_policy_read,
           project: project,
           license_states: license_states,
           licenses: licenses
@@ -160,8 +174,6 @@ RSpec.describe Security::MergeRequestApprovalPolicies::LicenseExpressionChecker,
       it 'returns denied_licenses_with_dependencies' do
         is_expected.to eq(violated_licenses)
       end
-
-      it_behaves_like 'tracks enforce_approval_policies_with_package_exceptions_in_project event'
     end
   end
 
@@ -243,7 +255,7 @@ RSpec.describe Security::MergeRequestApprovalPolicies::LicenseExpressionChecker,
       end
 
       let(:scan_result_policy_read) do
-        create(:scan_result_policy_read,
+        build(:scan_result_policy_read,
           project: project,
           license_states: license_states,
           licenses: licenses
@@ -265,8 +277,6 @@ RSpec.describe Security::MergeRequestApprovalPolicies::LicenseExpressionChecker,
       it 'returns denied_licenses_with_dependencies' do
         is_expected.to eq(violated_licenses)
       end
-
-      it_behaves_like 'tracks enforce_approval_policies_with_package_exceptions_in_project event'
     end
   end
 
@@ -275,7 +285,7 @@ RSpec.describe Security::MergeRequestApprovalPolicies::LicenseExpressionChecker,
     let(:target_branch_report) { build(:ci_reports_license_scanning_report) }
 
     let(:scan_result_policy_read) do
-      create(:scan_result_policy_read,
+      build(:scan_result_policy_read,
         project: project,
         license_states: ['detected'],
         licenses: policy_licenses
@@ -353,11 +363,11 @@ RSpec.describe Security::MergeRequestApprovalPolicies::LicenseExpressionChecker,
   end
 
   context 'when the SPDX catalogue maps IDs to display names' do
-    let(:pipeline_report) { create(:ci_reports_license_scanning_report) }
-    let(:target_branch_report) { create(:ci_reports_license_scanning_report) }
+    let(:pipeline_report) { build(:ci_reports_license_scanning_report) }
+    let(:target_branch_report) { build(:ci_reports_license_scanning_report) }
 
     let(:scan_result_policy_read) do
-      create(:scan_result_policy_read,
+      build(:scan_result_policy_read,
         project: project,
         license_states: ['newly_detected'],
         licenses: { denied: [{ name: 'MIT License' }] }
@@ -395,11 +405,11 @@ RSpec.describe Security::MergeRequestApprovalPolicies::LicenseExpressionChecker,
     end
 
     context 'when the policy name matches the raw SPDX ID but not the resolved display name' do
-      let(:pipeline_report) { create(:ci_reports_license_scanning_report) }
-      let(:target_branch_report) { create(:ci_reports_license_scanning_report) }
+      let(:pipeline_report) { build(:ci_reports_license_scanning_report) }
+      let(:target_branch_report) { build(:ci_reports_license_scanning_report) }
 
       let(:scan_result_policy_read) do
-        create(:scan_result_policy_read,
+        build(:scan_result_policy_read,
           project: project,
           license_states: ['newly_detected'],
           licenses: { denied: [{ name: 'MIT' }] }
@@ -428,7 +438,7 @@ RSpec.describe Security::MergeRequestApprovalPolicies::LicenseExpressionChecker,
 
   context 'when the policy has no denied licenses' do
     let(:scan_result_policy_read) do
-      create(:scan_result_policy_read,
+      build(:scan_result_policy_read,
         project: project,
         license_states: ['detected'],
         licenses: {}
@@ -445,7 +455,7 @@ RSpec.describe Security::MergeRequestApprovalPolicies::LicenseExpressionChecker,
     let(:pipeline_report) { build(:ci_reports_license_scanning_report) }
 
     let(:scan_result_policy_read) do
-      create(:scan_result_policy_read,
+      build(:scan_result_policy_read,
         project: project,
         license_states: license_states,
         licenses: licenses
@@ -461,7 +471,7 @@ RSpec.describe Security::MergeRequestApprovalPolicies::LicenseExpressionChecker,
       }
       rule_content[:license_overrides] = license_overrides if license_overrides.present?
 
-      create(:approval_policy_rule, :license_finding_with_allowed_licenses, content: rule_content)
+      build(:approval_policy_rule, :license_finding_with_allowed_licenses, content: rule_content)
     end
 
     let(:license_states) { %w[newly_detected] }
@@ -650,7 +660,7 @@ RSpec.describe Security::MergeRequestApprovalPolicies::LicenseExpressionChecker,
       end
 
       let(:approval_policy_rule) do
-        create(:approval_policy_rule, :license_finding_with_denied_licenses,
+        build(:approval_policy_rule, :license_finding_with_denied_licenses,
           content: {
             type: 'license_finding',
             branches: [],
@@ -677,7 +687,7 @@ RSpec.describe Security::MergeRequestApprovalPolicies::LicenseExpressionChecker,
       end
 
       let(:approval_policy_rule) do
-        create(:approval_policy_rule, :license_finding_with_denied_licenses,
+        build(:approval_policy_rule, :license_finding_with_denied_licenses,
           content: {
             type: 'license_finding',
             branches: [],
@@ -717,7 +727,7 @@ RSpec.describe Security::MergeRequestApprovalPolicies::LicenseExpressionChecker,
     # which only does plain-name matching).
     context 'when the override value is a compound SPDX expression' do
       let(:approval_policy_rule) do
-        create(:approval_policy_rule, :license_finding_with_denied_licenses,
+        build(:approval_policy_rule, :license_finding_with_denied_licenses,
           content: {
             type: 'license_finding',
             branches: [],

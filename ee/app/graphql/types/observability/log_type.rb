@@ -9,6 +9,7 @@ module Types
 
       connection_type_class Types::CountableConnectionType
       authorize :read_observability
+      authorize_granular_token permissions: :read_observability, boundary: :project, boundary_type: :project
 
       field :timestamp,
         GraphQL::Types::ISO8601DateTime,

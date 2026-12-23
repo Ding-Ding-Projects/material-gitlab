@@ -14,7 +14,7 @@ export function initUsageBillingUserDashboard(el) {
   }
 
   // NOTE: namespacePath is only provided on SaaS for group usage billing dashboard page
-  const { username, namespacePath } = el.dataset;
+  const { username, namespacePath, subscriptionStartDate } = el.dataset;
 
   Vue.use(VueApollo);
   const apolloProvider = new VueApollo({
@@ -25,7 +25,7 @@ export function initUsageBillingUserDashboard(el) {
     el,
     name: 'UsageBillingUserDashboardRoot',
     apolloProvider,
-    provide: { username, namespacePath },
+    provide: { username, namespacePath, subscriptionStartDate: subscriptionStartDate || null },
     component: UsageBillingUserDashboardApp,
   });
 }

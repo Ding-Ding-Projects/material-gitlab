@@ -4,7 +4,6 @@ import IssueDueDate from 'ee/external_issues_show/components/sidebar/issue_due_d
 import IssueField from 'ee/external_issues_show/components/sidebar/issue_field.vue';
 import { labelsFilterParam } from 'ee/external_issues_show/constants';
 
-import { __ } from '~/locale';
 import CopyableField from '~/sidebar/components/copy/copyable_field.vue';
 import LabelsSelect from '~/sidebar/components/labels/labels_select_vue/labels_select_root.vue';
 
@@ -43,11 +42,6 @@ export default {
     },
   },
   labelsFilterParam,
-  i18n: {
-    statusTitle: __('Status'),
-    referenceName: __('Reference'),
-    avatarSubLabel: __('Jira user'),
-  },
   methods: {
     expandSidebar() {
       // Expand the sidebar if not already expanded.
@@ -61,11 +55,11 @@ export default {
 
 <template>
   <div>
-    <assignee class="block" :assignee="assignee" :avatar-sub-label="$options.i18n.avatarSubLabel" />
+    <assignee class="block" :assignee="assignee" :avatar-sub-label="__('Jira user')" />
     <issue-due-date :due-date="issue.dueDate" />
     <issue-field
       icon="progress"
-      :title="$options.i18n.statusTitle"
+      :title="__('Status')"
       :value="issue.status"
       @expand-sidebar="expandSidebar"
     />
@@ -76,15 +70,10 @@ export default {
       :labels-filter-param="$options.labelsFilterParam"
       variant="sidebar"
       class="block labels js-labels-block"
-      @toggleCollapse="expandSidebar"
+      @toggle-collapse="expandSidebar"
     >
       {{ __('None') }}
     </labels-select>
-    <copyable-field
-      v-if="reference"
-      class="block"
-      :name="$options.i18n.referenceName"
-      :value="reference"
-    />
+    <copyable-field v-if="reference" class="block" :name="__('Reference')" :value="reference" />
   </div>
 </template>

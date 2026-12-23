@@ -11,6 +11,13 @@ module Mutations
           required: true,
           description: "Global IDs of the items to unlink. Maximum number of IDs you can provide: #{MAX_WORK_ITEMS}."
 
+        authorize :delete_work_item_link
+        authorize_granular_token permissions: :delete_work_item_link,
+          boundaries: [
+            { boundary_argument: :id, boundary: :resource_parent, boundary_type: :project },
+            { boundary_argument: :id, boundary: :resource_parent, boundary_type: :group }
+          ]
+
         private
 
         def update_links(work_item, params)

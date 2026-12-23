@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'AI Catalog Flow Delete', :js, feature_category: :workflow_catalog do
+RSpec.describe 'AI Catalog Flow Delete', :js, feature_category: :ai_catalog_curation do
   include Ai::Catalog::TestHelpers
 
   let_it_be(:project) { create(:project, :public, :in_group) }
@@ -33,12 +33,12 @@ RSpec.describe 'AI Catalog Flow Delete', :js, feature_category: :workflow_catalo
 
         click_link(flow_to_delete.name)
         wait_for_requests
-        expect(page).to have_content('Will be deleted')
+        expect(page).to have_text('Will be deleted')
 
         click_more_actions_button 'Hide'
 
-        expect(page).to have_content('Hide flow')
-        expect(page).to have_content('Are you sure you want to hide flow Flow to Delete?')
+        expect(page).to have_text('Hide flow')
+        expect(page).to have_text('Are you sure you want to hide flow Flow to Delete?')
 
         within('.gl-modal') do
           click_button 'Confirm'
@@ -56,8 +56,8 @@ RSpec.describe 'AI Catalog Flow Delete', :js, feature_category: :workflow_catalo
         # Verify the deleted flow is removed, but flow1 remains
         flows = page.all('[data-testid="ai-catalog-item"]')
         expect(flows.length).to be(1)
-        expect(page).to have_content('Flow 1')
-        expect(page).not_to have_content('Flow to Delete')
+        expect(page).to have_text('Flow 1')
+        expect(page).to have_no_text('Flow to Delete')
       end
     end
 
@@ -76,8 +76,8 @@ RSpec.describe 'AI Catalog Flow Delete', :js, feature_category: :workflow_catalo
 
         click_more_actions_button 'Delete'
 
-        expect(page).to have_content('Delete flow')
-        expect(page).to have_content('Deletion method')
+        expect(page).to have_text('Delete flow')
+        expect(page).to have_text('Deletion method')
 
         within('.gl-modal') do
           # Select soft delete option
@@ -104,7 +104,7 @@ RSpec.describe 'AI Catalog Flow Delete', :js, feature_category: :workflow_catalo
 
         click_more_actions_button 'Delete'
 
-        expect(page).to have_content('Delete flow')
+        expect(page).to have_text('Delete flow')
 
         within('.gl-modal') do
           # Select hard delete option (default)
@@ -123,7 +123,7 @@ RSpec.describe 'AI Catalog Flow Delete', :js, feature_category: :workflow_catalo
 
         flows = page.all('[data-testid="ai-catalog-item"]')
         expect(flows.length).to be(1)
-        expect(page).not_to have_content('Flow to Delete')
+        expect(page).to have_no_text('Flow to Delete')
       end
     end
 
@@ -144,7 +144,7 @@ RSpec.describe 'AI Catalog Flow Delete', :js, feature_category: :workflow_catalo
         wait_for_requests
 
         click_more_actions_dropdown
-        expect(page).not_to have_css('[data-testid="delete-button"]')
+        expect(page).to have_no_css('[data-testid="delete-button"]')
       end
     end
   end

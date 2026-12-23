@@ -24,7 +24,7 @@ RSpec.describe "Topic Feed", :with_current_organization, feature_category: :grou
     end
 
     it "renders topic atom feed" do
-      expect(body).to have_selector('feed title')
+      expect(body).to have_css('feed title')
     end
 
     it "has project entries" do
@@ -39,11 +39,11 @@ RSpec.describe "Topic Feed", :with_current_organization, feature_category: :grou
     end
 
     it "renders topic atom feed" do
-      expect(body).to have_selector('feed title')
+      expect(body).to have_css('feed title')
     end
 
     it "has no project entry" do
-      expect(body).to have_no_selector('entry')
+      expect(body).to have_no_css('entry')
     end
   end
 end

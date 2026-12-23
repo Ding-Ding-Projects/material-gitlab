@@ -21,6 +21,8 @@ module EE
 
       def resolve(ref: nil, path: nil)
         requested_ref = ref.presence || repository.root_ref
+        return if requested_ref.blank?
+
         requested_path = fetch_code_owners_path(requested_ref, path)
 
         return unless requested_path

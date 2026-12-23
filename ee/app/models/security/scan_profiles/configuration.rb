@@ -5,18 +5,50 @@ module Security
     class Configuration < ::SecApplicationRecord
       self.table_name = 'security_scan_profile_configurations'
 
-      DEFAULTS_BY_TYPE = {
-        dependency_scanning_post_processing:
-          Defaults::DependencyScanningPostProcessing::VALUES
+      DEFAULTS = {
+        business_logic: { post_review_threads: false }.freeze,
+        dependency_scanning_post_processing: Defaults::DependencyScanningPostProcessing::VALUES,
+        triage_and_remediation: Defaults::TriageAndRemediation::STANDARD
       }.freeze
 
-      # Anything not listed here is validated against EMPTY_CONFIGURATION_SCHEMA (no keys allowed).
-      SCHEMA_BY_SCAN_TYPE = {
+      SCHEMAS = {
+        business_logic: 'security_profile_business_logic_configuration',
+        dependency_scanning: 'security_profile_dependency_scanning_configuration',
         dependency_scanning_post_processing: 'security_profile_dependency_scanning_post_processing_configuration',
-        secret_detection: 'security_profile_secret_detection_configuration'
+        secret_detection: 'security_profile_secret_detection_configuration',
+        triage_and_remediation: {
+          sbom_ingested: 'security_profile_dependency_scanning_post_processing_configuration',
+          sast_false_positive: 'security_profile_sast_false_positive_configuration',
+          sast_vulnerability_resolution: 'security_profile_sast_vulnerability_resolution_configuration',
+          secret_detection_false_positive: 'security_profile_secret_detection_false_positive_configuration',
+          vulnerability_enrichment: 'security_profile_vulnerability_enrichment_configuration'
+        },
+        sast: 'security_profile_sast_configuration'
       }.freeze
 
       EMPTY_CONFIGURATION_SCHEMA = 'security_profile_scan_configuration'
+
+      ERROR_MESSAGES = {
+        'pattern' => {
+          '/analyzer_image_version' => N_(
+            'ScanProfiles|Analyzer image version "%{value}" can contain only letters, digits, underscores, periods, ' \
+              'and hyphens, and cannot start with a period or hyphen'
+          ),
+          '/gss_analyzer_version' => N_(
+            'ScanProfiles|GitLab Secret Scanning analyzer version "%{value}" can contain only letters, digits, ' \
+              'underscores, periods, and hyphens, and cannot start with a period or hyphen'
+          )
+        },
+        'maxLength' => {
+          '/**/runner_tags/*' => ->(limit) do
+            ns_('ScanProfiles|A runner tag can have at most %{limit} character',
+              'ScanProfiles|A runner tag can have at most %{limit} characters', limit)
+          end
+        },
+        'uniqueItems' => {
+          '/**/runner_tags' => N_('ScanProfiles|Runner tags must be unique')
+        }
+      }.freeze
 
       belongs_to :scan_profile, class_name: 'Security::ScanProfile',
         foreign_key: :security_scan_profile_id, inverse_of: :configurations, optional: false
@@ -25,18 +57,28 @@ module Security
         foreign_key: :security_scan_profile_configuration_id, inverse_of: :configuration
 
       delegate :scan_type, to: :scan_profile, allow_nil: true
+      attr_accessor :trigger_type # Not persisted, the trigger owns it. Used only for trigger-scoped scan types.
 
-      validates :configuration, json_schema: {
-        filename: EMPTY_CONFIGURATION_SCHEMA,
-        size_limit: 64.kilobytes,
-        detail_errors: true
-      }, unless: :type_specific_schema?
-      validate :validate_type_specific_configuration, if: :type_specific_schema?
+      validates :trigger_type, presence: true, if: :trigger_scoped?
 
-      def self.defaults_for(scan_type)
-        return {} if scan_type.blank?
+      SCHEMAS.values.flat_map { |schema| schema.is_a?(Hash) ? schema.values : schema }
+        .push(EMPTY_CONFIGURATION_SCHEMA).uniq.each do |filename|
+          validates :configuration, json_schema: {
+            filename: filename, size_limit: 64.kilobytes, detail_errors: true, error_messages: ERROR_MESSAGES
+          }, if: -> { schema_filename == filename }
+        end
 
-        DEFAULTS_BY_TYPE.fetch(scan_type.to_sym, {})
+      validate :runner_tags_supported
+
+      def self.trigger_scoped?(scan_type)
+        SCHEMAS[scan_type&.to_sym].is_a?(Hash)
+      end
+
+      def self.defaults_for(scan_type, trigger_type = nil)
+        defaults = DEFAULTS[scan_type&.to_sym]
+        defaults = defaults&.dig(trigger_type&.to_sym) if trigger_scoped?(scan_type)
+
+        defaults || {}
       end
 
       def self.strip_defaults(values, defaults)
@@ -52,13 +94,16 @@ module Security
         end
       end
 
+      def self.with_defaults(values, scan_type, trigger_type = nil)
+        defaults_for(scan_type, trigger_type).deep_merge(values.to_h.deep_symbolize_keys)
+      end
+
       def self.effective_for(profile, trigger, project: nil)
         return {} unless profile
 
-        config = defaults_for(profile.scan_type)
-                   .deep_merge((trigger&.configuration&.configuration || {}).deep_symbolize_keys)
+        config = with_defaults(trigger&.configuration&.configuration, profile.scan_type, trigger&.trigger_type)
 
-        config = apply_duo_overrides(config, project) if profile.post_processing? && project
+        config = apply_duo_overrides(config, project) if project && trigger&.sbom_ingested?
 
         config
       end
@@ -80,17 +125,28 @@ module Security
 
       private
 
-      def type_specific_schema?
-        SCHEMA_BY_SCAN_TYPE.key?(scan_type&.to_sym)
+      def runner_tags_supported
+        return if errors[:configuration].any?
+
+        config = configuration.deep_symbolize_keys
+        tags = config[:runner_tags] || config.dig(:auto_remediation, :runner_tags) || []
+
+        tags.reject { |tag| CiTags.safe_tag?(tag) }.uniq.each do |tag|
+          next if tag.length > CiTags::MAX_LENGTH # The schema already reports the length.
+
+          errors.add(:base, format(s_(CiTags::UNSUPPORTED_MESSAGE), value: tag.truncate(50)))
+        end
       end
 
-      def validate_type_specific_configuration
-        JsonSchemaValidator.new(
-          attributes: :configuration,
-          filename: SCHEMA_BY_SCAN_TYPE.fetch(scan_type.to_sym),
-          size_limit: 64.kilobytes,
-          detail_errors: true
-        ).validate(self)
+      def trigger_scoped?
+        self.class.trigger_scoped?(scan_type)
+      end
+
+      def schema_filename
+        schema = SCHEMAS[scan_type&.to_sym]
+        schema = schema[trigger_type&.to_sym] if trigger_scoped?
+
+        schema || EMPTY_CONFIGURATION_SCHEMA
       end
     end
   end

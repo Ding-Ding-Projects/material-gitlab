@@ -50,7 +50,7 @@ describe('ListItemDescription', () => {
       expect(findDescriptionHtml().exists()).toBe(false);
     });
 
-    it('does not render plain text description when archived', () => {
+    it('does not render plain text description', () => {
       createComponent({
         props: {
           resource: {
@@ -154,6 +154,31 @@ describe('ListItemDescription', () => {
 
       expect(findGlIcon().props('name')).toBe('calendar');
       expect(wrapper.text()).toMatchInterpolatedText('Scheduled for deletion on Dec 31, 2024');
+    });
+  });
+
+  describe('when resource deletion is in progress', () => {
+    beforeEach(() => {
+      createComponent({
+        props: {
+          resource: {
+            ...project,
+            markedForDeletion: true,
+            isSelfDeletionInProgress: true,
+            permanentDeletionDate: '2024-12-31',
+            description,
+          },
+        },
+      });
+    });
+
+    it('does not render scheduled for deletion information', () => {
+      expect(findGlIcon().exists()).toBe(false);
+      expect(wrapper.text()).not.toContain('Scheduled for deletion');
+    });
+
+    it('renders the description', () => {
+      expect(findDescription().text()).toBe(description);
     });
   });
 

@@ -3,17 +3,19 @@
 require 'fast_spec_helper'
 
 RSpec.describe Gitlab::Ci::Reports::TerraformReports do
+  subject(:report) { described_class.new }
+
   it 'initializes plans with and empty hash' do
-    expect(subject.plans).to eq({})
+    expect(report.plans).to eq({})
   end
 
   describe '#add_plan' do
     context 'when providing two unique plans' do
       it 'returns two plans' do
-        subject.add_plan('123', { 'create' => 1, 'update' => 2, 'delete' => 3 })
-        subject.add_plan('456', { 'create' => 4, 'update' => 5, 'delete' => 6 })
+        report.add_plan('123', { 'create' => 1, 'update' => 2, 'delete' => 3 })
+        report.add_plan('456', { 'create' => 4, 'update' => 5, 'delete' => 6 })
 
-        expect(subject.plans).to eq({
+        expect(report.plans).to eq({
           '123' => { 'create' => 1, 'update' => 2, 'delete' => 3 },
           '456' => { 'create' => 4, 'update' => 5, 'delete' => 6 }
         })
@@ -22,10 +24,10 @@ RSpec.describe Gitlab::Ci::Reports::TerraformReports do
 
     context 'when providing the same plan twice' do
       it 'returns the last added plan' do
-        subject.add_plan('123', { 'create' => 0, 'update' => 0, 'delete' => 0 })
-        subject.add_plan('123', { 'create' => 1, 'update' => 2, 'delete' => 3 })
+        report.add_plan('123', { 'create' => 0, 'update' => 0, 'delete' => 0 })
+        report.add_plan('123', { 'create' => 1, 'update' => 2, 'delete' => 3 })
 
-        expect(subject.plans).to eq({
+        expect(report.plans).to eq({
           '123' => { 'create' => 1, 'update' => 2, 'delete' => 3 }
         })
       end

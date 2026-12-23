@@ -22,22 +22,26 @@ describe('vueErrorHandler', () => {
     });
   });
 
-  it('uses "unknown" when no component context is available', () => {
-    let vueErrorHandler;
-    jest.isolateModules(() => {
-      // eslint-disable-next-line global-require
-      ({ vueErrorHandler } = require('~/sentry/vue_error_handler'));
-    });
-
+  describe('when no component context is available', () => {
     const err = new Error('boom');
 
-    vueErrorHandler(err, null, 'lifecycle hook');
+    beforeEach(() => {
+      let vueErrorHandler;
+      jest.isolateModules(() => {
+        // eslint-disable-next-line global-require
+        ({ vueErrorHandler } = require('~/sentry/vue_error_handler'));
+      });
 
-    expect(Sentry.captureException).toHaveBeenCalledWith(
-      err,
-      expect.objectContaining({
-        extra: { vue_component: 'unknown' },
-      }),
-    );
+      vueErrorHandler(err, null, 'lifecycle hook');
+    });
+
+    it('reports "unknown" as the component name', () => {
+      expect(Sentry.captureException).toHaveBeenCalledWith(
+        err,
+        expect.objectContaining({
+          extra: { vue_component: 'unknown' },
+        }),
+      );
+    });
   });
 });

@@ -7,7 +7,7 @@ RSpec.describe Gitlab::Auth::GroupSaml::ResponseCheck do
     let(:name_id) { '123-456-789' }
     let(:name_id_format) { 'urn:oasis:names:tc:SAML:2.0:nameid-format:persistent' }
     let(:xml_validation_errors) { [] }
-    let(:xml_response) { double(:xml_response, name_id: name_id, name_id_format: name_id_format, valid?: xml_validation_errors.blank?, errors: xml_validation_errors) }
+    let(:xml_response) { instance_double(Gitlab::Auth::GroupSaml::XmlResponse, name_id: name_id, name_id_format: name_id_format, valid?: xml_validation_errors.blank?, errors: xml_validation_errors) }
 
     subject(:check) { described_class.new(xml_response: xml_response) }
 
@@ -24,7 +24,7 @@ RSpec.describe Gitlab::Auth::GroupSaml::ResponseCheck do
     end
 
     context "when NameID doesn't match the stored value" do
-      let(:identity) { double(:identity, extern_uid: '987') }
+      let(:identity) { instance_double(Identity, extern_uid: '987') }
 
       subject(:check) { described_class.new(identity: identity, xml_response: xml_response) }
 
@@ -52,7 +52,7 @@ RSpec.describe Gitlab::Auth::GroupSaml::ResponseCheck do
       end
 
       context 'with a stored NameID' do
-        let(:identity) { double(:identity, extern_uid: 'user@example.com') }
+        let(:identity) { instance_double(Identity, extern_uid: 'user@example.com') }
 
         subject(:check) { described_class.new(identity: identity, xml_response: xml_response) }
 

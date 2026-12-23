@@ -15,15 +15,50 @@ unless @organization_scoped_routes
   ) do
     member do
       scope(path: '-') do
-        resources :artifact_registry, only: [:index], as: :artifact_registry_organization
+        get :access, to: 'access#index', as: :access, format: false
+        get 'access/artifact-central', to: 'access#artifact_registry', as: :artifact_registry_access, format: false
 
-        get 'artifact_registry/:slug/repositories(/*vueroute)',
+        resources :artifact_registry, path: 'artifact_central', only: [:index], as: :artifact_registry_organization
+
+        get 'artifact_central/:slug/repositories(/*vueroute)',
           to: 'artifact_registry_repositories#index',
           as: :artifact_registry_repositories,
           format: false
 
+        get 'artifact_central/:slug/trash',
+          to: 'artifact_registry_repositories#trash',
+          as: :artifact_registry_trash,
+          format: false
+
+        get :billing, to: 'billing#show', format: false
+
+        get :gitlab_credits_dashboard, to: 'gitlab_credits_dashboard#show', format: false
+        get 'gitlab_credits_dashboard/credit_caps',
+          to: 'gitlab_credits_dashboard/credit_caps#show',
+          as: :gitlab_credits_dashboard_credit_caps,
+          format: false
+
         resource :settings, only: [], as: :settings_organization do
-          get :artifact_registry, to: 'settings/artifact_registry#show', format: false
+          get :artifact_registry, path: 'artifact_central', to: 'settings/artifact_registry#show', format: false
+        end
+
+        # Pre-rename Artifact Registry paths. The renamed routes are GET-only, so the redirects are too.
+        # Rewriting the full path keeps the relative URL root, the Vue route tail, and the query string.
+        {
+          'access/artifact-registry' => 'access/artifact-central',
+          'artifact_registry' => 'artifact_central',
+          'settings/artifact_registry' => 'settings/artifact_central'
+        }.each do |old_path, new_path|
+          new_path_redirect = redirect do |_params, request|
+            location = request.fullpath.sub("/-/#{old_path}", "/-/#{new_path}")
+            # `redirect` parses the location; a malformed one must 404, as in Gitlab::Routing::LegacyRedirector.
+            URI.parse(location)
+            location
+          rescue URI::InvalidURIError => e
+            raise ActionController::RoutingError, e.message
+          end
+
+          get "#{old_path}(/*rest)", to: new_path_redirect, format: false
         end
 
         # `namespace :security` would steal the `security_dashboard` route name from the instance
@@ -34,6 +69,8 @@ unless @organization_scoped_routes
           format: false
         get 'security/policy_store/new', to: 'security/policy_store#new', as: :new_security_policy_store,
           format: false
+        get 'security/policy_store/:id', to: 'security/policy_store#show',
+          as: :security_policy_store_policy, format: false, constraints: { id: /\d+/ }
         get 'security/policy_store/:id/edit', to: 'security/policy_store#edit',
           as: :edit_security_policy_store, format: false, constraints: { id: /\d+/ }
 

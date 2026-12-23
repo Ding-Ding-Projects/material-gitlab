@@ -4,6 +4,7 @@ import simplePoll from '~/lib/utils/simple_poll';
 import MrWidgetMerging from '~/vue_merge_request_widget/components/states/mr_widget_merging.vue';
 import BoldText from '~/vue_merge_request_widget/components/bold_text.vue';
 import { STATUS_MERGED } from '~/issues/constants';
+import eventHub from '~/vue_merge_request_widget/event_hub';
 import { fetchUserCounts } from '~/super_sidebar/user_counts_fetch';
 
 jest.mock('~/super_sidebar/user_counts_fetch');
@@ -15,8 +16,6 @@ describe('MRWidgetMerging', () => {
   let wrapper;
 
   const pollMock = jest.fn().mockResolvedValue();
-
-  const GlEmoji = { template: '<img />' };
   const createComponent = () => {
     wrapper = shallowMount(MrWidgetMerging, {
       propsData: {
@@ -28,9 +27,6 @@ describe('MRWidgetMerging', () => {
         service: {
           poll: pollMock,
         },
-      },
-      stubs: {
-        GlEmoji,
       },
     });
   };
@@ -55,13 +51,38 @@ describe('MRWidgetMerging', () => {
   });
 
   describe('on successful merge', () => {
-    it('should re-fetch user counts', async () => {
-      pollMock.mockResolvedValueOnce({ data: { state: STATUS_MERGED } });
+    const checkStatusCalls = () =>
+      eventHub.$emit.mock.calls.filter(([event]) => event === 'mr-widget-check-status').length;
+
+    beforeEach(async () => {
+      jest.spyOn(eventHub, '$emit');
+      pollMock.mockResolvedValue({ data: { state: STATUS_MERGED } });
       createComponent();
 
       await waitForPromises();
+    });
 
-      expect(fetchUserCounts).toHaveBeenCalled();
+    it('requests the merge status and re-fetches user counts once', async () => {
+      expect(checkStatusCalls()).toBe(1);
+
+      jest.advanceTimersByTime(2000);
+      await waitForPromises();
+
+      expect(checkStatusCalls()).toBe(2);
+      expect(fetchUserCounts).toHaveBeenCalledTimes(1);
+    });
+
+    describe('when the component is destroyed', () => {
+      beforeEach(async () => {
+        wrapper.destroy();
+
+        jest.advanceTimersByTime(2000);
+        await waitForPromises();
+      });
+
+      it('stops polling', () => {
+        expect(pollMock).toHaveBeenCalledTimes(1);
+      });
     });
   });
 });

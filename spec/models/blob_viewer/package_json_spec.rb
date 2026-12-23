@@ -17,17 +17,17 @@ RSpec.describe BlobViewer::PackageJson, feature_category: :source_code_managemen
 
   let(:blob) { fake_blob(path: 'package.json', data: data) }
 
-  subject { described_class.new(blob) }
+  subject(:viewer) { described_class.new(blob) }
 
   describe '#package_name' do
     it 'returns the package name' do
-      expect(subject).to receive(:prepare!)
+      expect(viewer).to receive(:prepare!)
 
-      expect(subject.package_name).to eq('module-name')
+      expect(viewer.package_name).to eq('module-name')
     end
   end
 
-  context 'yarn' do
+  context 'with yarn' do
     let(:data) do
       <<-SPEC.strip_heredoc
         {
@@ -42,21 +42,21 @@ RSpec.describe BlobViewer::PackageJson, feature_category: :source_code_managemen
 
     let(:blob) { fake_blob(path: 'package.json', data: data) }
 
-    subject { described_class.new(blob) }
+    subject(:viewer) { described_class.new(blob) }
 
     describe '#package_url' do
       it 'returns the package URL', :aggregate_failures do
-        expect(subject).to receive(:prepare!)
+        expect(viewer).to receive(:prepare!)
 
-        expect(subject.package_url).to eq("https://yarnpkg.com/package/#{subject.package_name}")
+        expect(viewer.package_url).to eq("https://yarnpkg.com/package/#{viewer.package_name}")
       end
     end
 
     describe '#manager_url' do
       it 'returns the manager URL', :aggregate_failures do
-        expect(subject).to receive(:prepare!)
+        expect(viewer).to receive(:prepare!)
 
-        expect(subject.manager_url).to eq("https://yarnpkg.com/")
+        expect(viewer.manager_url).to eq("https://yarnpkg.com/")
       end
     end
 
@@ -64,37 +64,37 @@ RSpec.describe BlobViewer::PackageJson, feature_category: :source_code_managemen
       let(:data) { '[]' }
 
       it 'does not raise an error', :aggregate_failures do
-        expect(subject).to receive(:prepare!)
+        expect(viewer).to receive(:prepare!)
 
-        expect { subject.yarn? }.not_to raise_error
-        expect(subject.yarn?).to be_falsey
+        expect { viewer.yarn? }.not_to raise_error
+        expect(viewer.yarn?).to be_falsey
       end
     end
   end
 
-  context 'npm' do
+  context 'with npm' do
     describe '#package_url' do
       it 'returns the package URL', :aggregate_failures do
-        expect(subject).to receive(:prepare!)
+        expect(viewer).to receive(:prepare!)
 
-        expect(subject.package_url).to eq("https://www.npmjs.com/package/#{subject.package_name}")
+        expect(viewer.package_url).to eq("https://www.npmjs.com/package/#{viewer.package_name}")
       end
     end
 
     describe '#manager_url' do
       it 'returns the manager URL', :aggregate_failures do
-        expect(subject).to receive(:prepare!)
+        expect(viewer).to receive(:prepare!)
 
-        expect(subject.manager_url).to eq("https://www.npmjs.com/")
+        expect(viewer.manager_url).to eq("https://www.npmjs.com/")
       end
     end
   end
 
   describe '#package_type' do
     it 'returns "package"' do
-      expect(subject).to receive(:prepare!)
+      expect(viewer).to receive(:prepare!)
 
-      expect(subject.package_type).to eq('package')
+      expect(viewer.package_type).to eq('package')
     end
   end
 
@@ -113,14 +113,14 @@ RSpec.describe BlobViewer::PackageJson, feature_category: :source_code_managemen
 
     let(:blob) { fake_blob(path: 'package.json', data: data) }
 
-    subject { described_class.new(blob) }
+    subject(:viewer) { described_class.new(blob) }
 
     describe '#package_url' do
       context 'when the homepage has a valid URL' do
         it 'returns homepage URL' do
-          expect(subject).to receive(:prepare!)
+          expect(viewer).to receive(:prepare!)
 
-          expect(subject.package_url).to eq(homepage)
+          expect(viewer.package_url).to eq(homepage)
         end
       end
 
@@ -128,18 +128,18 @@ RSpec.describe BlobViewer::PackageJson, feature_category: :source_code_managemen
         let(:homepage) { 'javascript:alert()' }
 
         it 'returns nil' do
-          expect(subject).to receive(:prepare!)
+          expect(viewer).to receive(:prepare!)
 
-          expect(subject.package_url).to be_nil
+          expect(viewer.package_url).to be_nil
         end
       end
     end
 
     describe '#package_type' do
       it 'returns "private package"' do
-        expect(subject).to receive(:prepare!)
+        expect(viewer).to receive(:prepare!)
 
-        expect(subject.package_type).to eq('private package')
+        expect(viewer.package_type).to eq('private package')
       end
     end
   end

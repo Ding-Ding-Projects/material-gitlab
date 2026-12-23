@@ -10,17 +10,111 @@ RSpec.describe Route do
     subject_type: Cells::Claimable::CLAIMS_SUBJECT_TYPE::NAMESPACE,
     subject_key: :namespace_id,
     source_type: Cells::Claimable::CLAIMS_SOURCE_TYPE::RAILS_TABLE_ROUTES,
-    claiming_attributes: [:path]
+    claiming_attributes: [:path],
+    organization_key: Proc
 
   describe '.cells_claims_scope' do
     let_it_be(:top_level_route) { create(:group, path: 'top-level').route }
     let_it_be(:sub_route) { create(:group, parent: create(:group), path: 'child').route }
+    let_it_be(:prefixed_top_level_route) { create(:group, path: 'prefixed-top-level').route }
+    let_it_be(:prefixed_sub_route) { create(:group, parent: create(:group), path: 'prefixed-child').route }
 
-    it 'returns only top-level routes without a slash in the path' do
+    before_all do
+      # The organization prefix is written by Group, so set the stored path directly rather
+      # than enabling the flag, which would make this spec depend on that rollout.
+      described_class.where(id: prefixed_top_level_route).update_all(path: 'o/my-org/prefixed-top-level')
+      described_class.where(id: prefixed_sub_route).update_all(path: 'o/my-org/parent/prefixed-child')
+    end
+
+    it 'returns root routes, with or without an organization prefix' do
+      scope = described_class.cells_claims_scope
+
+      expect(scope).to include(top_level_route, prefixed_top_level_route)
+      expect(scope).not_to include(sub_route, prefixed_sub_route)
+    end
+
+    it 'uses the predicate of the partial index, so that the index can serve the scope' do
+      index = described_class.connection.indexes(:routes).find { |i| i.name == 'index_routes_on_id_for_root_paths' }
+      # PostgreSQL stores the predicate with added casts and parentheses.
+      predicate = index.where.gsub('::text', '').sub('(path)', 'path').delete_prefix('(').delete_suffix(')')
+
+      expect(described_class.cells_claims_scope.to_sql).to include("WHERE (#{predicate})")
+    end
+
+    it 'preloads the namespace association to avoid N+1s when resolving organization_id' do
       scope = described_class.cells_claims_scope
 
       expect(scope).to include(top_level_route)
-      expect(scope).not_to include(sub_route)
+
+      route = scope.first
+      expect { route.send(:cells_claims_organization_id) }.not_to exceed_query_limit(0)
+    end
+
+    context 'when the cells_claims_organization_id_in_begin_update feature flag is disabled' do
+      before do
+        stub_feature_flags(cells_claims_organization_id_in_begin_update: false)
+      end
+
+      it 'does not preload the namespace association and narrows the SELECT' do
+        scope = described_class.cells_claims_scope
+
+        expect(scope.includes_values).to be_empty
+        expect(scope.select_values.map(&:to_s)).to contain_exactly('id', 'updated_at', 'path', 'namespace_id')
+      end
+    end
+  end
+
+  describe 'claimed path' do
+    let(:config) { described_class.cells_claims_attributes[:path] }
+
+    describe 'value:' do
+      using RSpec::Parameterized::TableSyntax
+
+      where(:path, :claimed) do
+        'my-group'                     | 'my-group'
+        'o/my-org/my-group'            | 'my-group'
+        'my-group/my-project'          | 'my-group/my-project'
+        'o/my-org/my-group/my-project' | 'my-group/my-project'
+      end
+
+      with_them do
+        it 'claims the path without its organization prefix' do
+          expect(config[:value].call(path)).to eq(claimed)
+        end
+      end
+    end
+
+    describe 'if:' do
+      using RSpec::Parameterized::TableSyntax
+
+      where(:path, :claimable) do
+        'my-group'                     | true
+        'o/my-org/my-group'            | true
+        'my-group/my-project'          | false
+        'o/my-org/my-group/my-project' | false
+      end
+
+      with_them do
+        it 'claims root paths only' do
+          expect(config[:if].call(described_class.new(path: path))).to eq(claimable)
+        end
+      end
+    end
+  end
+
+  describe '#cells_claims_organization_id' do
+    it 'returns the namespace organization_id' do
+      expect(route.send(:cells_claims_organization_id)).to eq(group.organization_id)
+    end
+
+    it 'reports an error and returns nil when the namespace is missing' do
+      expect(Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception)
+        .with(
+          an_instance_of(Cells::Claimable::MissingOrganizationError),
+          model: described_class.name, record_id: nil, feature_category: :cell
+        )
+
+      expect(described_class.new.send(:cells_claims_organization_id)).to be_nil
     end
   end
 
@@ -74,6 +168,32 @@ RSpec.describe Route do
     end
   end
 
+  describe '.each_batch_inside_path', feature_category: :groups_and_projects do
+    let_it_be(:parent) { create(:group, path: 'parent') }
+    let_it_be(:children) do
+      %w[Zeta ab-c ab_c ab.c ab].map { |path| create(:group, path: path, parent: parent) }
+    end
+
+    let_it_be(:grandchild) { create(:group, path: 'cd', parent: children.last) }
+    let_it_be(:sibling_child) { create(:group, path: 'child', parent: create(:group, path: 'parent-other')) }
+
+    it 'yields every route under the path in batches of the given size', :aggregate_failures do
+      batches = []
+      described_class.each_batch_inside_path('parent', of: 2) { |routes| batches << routes }
+
+      expected_routes = [*children, grandchild].map(&:route)
+
+      expect(batches.flatten).to match_array(expected_routes)
+      expect(batches.map(&:size)).to eq([2, 2, 2])
+    end
+
+    context 'when no route is under the path' do
+      it 'yields nothing' do
+        expect { |b| described_class.each_batch_inside_path('parent/ab/cd', of: 2, &b) }.not_to yield_control
+      end
+    end
+  end
+
   describe '.for_routable_type' do
     let_it_be(:group) { create(:group, path: 'git_lab', name: 'git_lab') }
     let_it_be(:nested_group) { create(:group, path: 'foo', name: 'foo', parent: group) }
@@ -105,6 +225,68 @@ RSpec.describe Route do
       it 'returns no routes' do
         expect(described_class.by_paths(%w[foo git_lab/other-project])).to match_array([project.route])
       end
+    end
+  end
+
+  describe '.existing_project_paths', feature_category: :groups_and_projects do
+    let_it_be(:group) { create(:group, path: 'Git_Lab_Case', name: 'Git_Lab_Case') }
+    let_it_be(:nested_group) { create(:group, path: 'foo', name: 'foo', parent: group) }
+    let_it_be(:project) { create(:project, path: 'Other-Project', namespace: group) }
+
+    it 'returns matching downcased project route paths case-insensitively' do
+      expect(
+        described_class.existing_project_paths(
+          ['git_lab_case/other-project', 'GIT_LAB_CASE/OTHER-PROJECT', 'Git_Lab_Case/foo', 'git_lab_case/missing']
+        )
+      ).to contain_exactly('git_lab_case/other-project')
+    end
+
+    it 'returns an empty array when given no paths' do
+      expect(described_class.existing_project_paths([])).to eq([])
+    end
+  end
+
+  describe '.root_namespace_id_by_path', feature_category: :groups_and_projects do
+    let_it_be(:root_group) { create(:group, path: 'git_lab', name: 'git_lab') }
+    let_it_be(:nested_group) { create(:group, path: 'foo', name: 'foo', parent: root_group) }
+    let_it_be(:project) { create(:project, path: 'other-project', namespace: nested_group) }
+
+    it 'folds a group, a subgroup and a project route onto the root namespace', :aggregate_failures do
+      expect(described_class.root_namespace_id_by_path('git_lab')).to eq(root_group.id)
+      expect(described_class.root_namespace_id_by_path('git_lab/foo')).to eq(root_group.id)
+      expect(described_class.root_namespace_id_by_path('git_lab/foo/other-project')).to eq(root_group.id)
+    end
+
+    it 'matches a path whose case differs from the stored route' do
+      expect(described_class.root_namespace_id_by_path('GIT_LAB/FOO')).to eq(root_group.id)
+    end
+
+    it 'returns nothing for a path with no route' do
+      expect(described_class.root_namespace_id_by_path('no/such/route')).to be_nil
+    end
+  end
+
+  describe '.namespace_ids_matching', feature_category: :knowledge_graph do
+    let_it_be(:root_group) { create(:group, path: 'git_lab', name: 'Git Lab') }
+    let_it_be(:nested_group) { create(:group, path: 'foo', name: 'Foo', parent: root_group) }
+    let_it_be(:other_group) { create(:group, path: 'git_lab_other', name: 'Git Lab other') }
+    let_it_be(:project) { create(:project, path: 'git_lab_project', namespace: root_group) }
+
+    def matching_ids(query, within:)
+      Namespace.id_in(described_class.namespace_ids_matching(query, within: within)).pluck(:id)
+    end
+
+    it 'matches the full path and full name, so a subgroup matches by its parent', :aggregate_failures do
+      expect(matching_ids('git_lab', within: [nested_group.id])).to contain_exactly(nested_group.id)
+      expect(matching_ids('Git Lab', within: [nested_group.id])).to contain_exactly(nested_group.id)
+    end
+
+    it 'matches only the given namespaces' do
+      expect(matching_ids('git_lab', within: [root_group.id])).to contain_exactly(root_group.id)
+    end
+
+    it 'leaves out project routes' do
+      expect(matching_ids('git_lab_project', within: [project.id])).to be_empty
     end
   end
 
@@ -270,6 +452,9 @@ RSpec.describe Route do
     context 'when cells claims are enabled for RedirectRoute' do
       before do
         stub_config_cell(enabled: true)
+        # Only the bulk claims path is under test here, so keep the save-time
+        # claim callbacks from reaching Topology Service.
+        allow(Cells::TransactionRecord).to receive(:current_transaction).and_return(nil)
       end
 
       it 'collects destroy metadata from conflicting redirects' do

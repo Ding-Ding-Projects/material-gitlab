@@ -23,10 +23,6 @@ RSpec.describe Namespaces::FreeUserCap::UsageQuotaAlertComponent, :saas, :aggreg
 
   subject(:component) { described_class.new(namespace: namespace, user: user, content_class: content_class) }
 
-  before_all do
-    namespace.add_owner(user)
-  end
-
   before do
     stub_ee_application_setting(dashboard_limit_enabled: true)
     stub_ee_application_setting(dashboard_limit: 5)
@@ -37,11 +33,11 @@ RSpec.describe Namespaces::FreeUserCap::UsageQuotaAlertComponent, :saas, :aggreg
     it 'has content for the alert' do
       render_inline(component)
 
-      expect(page).to have_selector(".#{content_class}")
-      expect(page).to have_content(title)
-      expect(page).to have_content(body)
+      expect(page).to have_css(".#{content_class}")
+      expect(page).to have_text(title)
+      expect(page).to have_text(body)
       expect(page).to have_link('upgrade', href: group_billings_path(namespace))
-      expect(page).not_to have_css('.gl-alert-actions')
+      expect(page).to have_no_css('.gl-alert-actions')
 
       expect(page)
         .to have_css('.js-user-over-limit-free-plan-alert' \
@@ -64,7 +60,7 @@ RSpec.describe Namespaces::FreeUserCap::UsageQuotaAlertComponent, :saas, :aggreg
     it 'does not have the title' do
       render_inline(component)
 
-      expect(page).not_to have_content(title)
+      expect(page).to have_no_text(title)
     end
   end
 
@@ -93,11 +89,13 @@ RSpec.describe Namespaces::FreeUserCap::UsageQuotaAlertComponent, :saas, :aggreg
 
     context 'when free subscription' do
       context 'when subscription is expired' do
+        let_it_be(:gitlab_subscription) { create(:gitlab_subscription, :expired, :free, namespace: namespace) }
+
         it_behaves_like 'renders the alert'
       end
 
       context 'when trial is expired' do
-        let!(:gitlab_subscription) { create(:gitlab_subscription, :expired_trial, :free, namespace: namespace) }
+        let_it_be(:gitlab_subscription) { create(:gitlab_subscription, :expired_trial, :free, namespace: namespace) }
 
         it_behaves_like 'renders the alert'
       end

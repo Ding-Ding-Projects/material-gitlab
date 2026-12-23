@@ -1,25 +1,31 @@
 <script>
 import {
+  GlBadge,
   GlButton,
   GlDisclosureDropdown,
+  GlDisclosureDropdownGroup,
   GlDisclosureDropdownItem,
-  GlIcon,
   GlModalDirective,
   GlTooltipDirective,
   GlSprintf,
   GlTooltip,
 } from '@gitlab/ui';
+import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import { __, s__, sprintf } from '~/locale';
 import { isLoggedIn } from '~/lib/utils/common_utils';
+import { joinPaths } from '~/lib/utils/url_utility';
 import { InternalEvents } from '~/tracking';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import glAbilitiesMixin from '~/vue_shared/mixins/gl_abilities_mixin';
 import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import ConfirmActionModal from '~/vue_shared/components/confirm_action_modal.vue';
+import PanelActionsPortal from '~/vue_shared/components/panel_actions_portal.vue';
 import {
-  AI_CATALOG_ITEM_LABELS,
   AI_CATALOG_TYPE_AGENT,
+  AI_CATALOG_TYPE_FLOW,
+  AI_CATALOG_TYPE_FOUNDATIONAL_AGENT,
   DUO_LICENSED_FEATURE,
+  VISIBILITY_LEVEL_PRIVATE,
   TRACK_EVENT_ENABLE_AI_CATALOG_ITEM,
   TRACK_EVENT_DISABLE_AI_CATALOG_ITEM,
   TRACK_EVENT_DELETE_AI_CATALOG_ITEM,
@@ -39,33 +45,39 @@ import {
   isItemTypeEnabledInDuoSettings,
 } from '../permissions';
 import {
+  canDisableAiCatalogItem,
   getAiCatalogItemOwningProjectName,
   isAiCatalogItemEnabled,
+  isAiCatalogItemInheritedInGroup,
   isAiCatalogItemOutsideOwningProject,
-  isAiCatalogItemRestricted,
   showEnableFromGlobalAction,
 } from '../capabilities';
 import { getRegistryItem } from '../item_type_registry';
 import { buildAiCatalogEventProperties } from '../event_properties';
 import aiCatalogProjectsMaintainerQuery from '../graphql/queries/ai_catalog_projects_maintainer.query.graphql';
+import aiCatalogProjectConsumerQuery from '../graphql/queries/ai_catalog_project_consumer.query.graphql';
 import AiCatalogItemConsumerModal from './ai_catalog_item_consumer_modal.vue';
 import AiCatalogItemDeleteModal from './ai_catalog_item_delete_modal.vue';
 import AiCatalogItemReportModal from './ai_catalog_item_report_modal.vue';
+import ProjectRedirectModal from './project_redirect_modal.vue';
 import StarButton from './star_button.vue';
 
 export default {
   name: 'AiCatalogItemActions',
   components: {
+    GlBadge,
     GlButton,
     GlDisclosureDropdown,
+    GlDisclosureDropdownGroup,
     GlDisclosureDropdownItem,
-    GlIcon,
     GlSprintf,
     GlTooltip,
     ConfirmActionModal,
+    PanelActionsPortal,
     AiCatalogItemConsumerModal,
     AiCatalogItemDeleteModal,
     AiCatalogItemReportModal,
+    ProjectRedirectModal,
     StarButton,
   },
   directives: {
@@ -84,9 +96,6 @@ export default {
       default: null,
     },
     projectPath: {
-      default: null,
-    },
-    groupPath: {
       default: null,
     },
   },
@@ -124,7 +133,9 @@ export default {
     return {
       showDeleteModal: false,
       showDisableModal: false,
+      showProjectRedirectModal: false,
       projectsIsUserMaintainer: [],
+      consumerForItem: null,
     };
   },
   apollo: {
@@ -141,6 +152,23 @@ export default {
         Sentry.captureException(error);
       },
     },
+    consumerForItem: {
+      query: aiCatalogProjectConsumerQuery,
+      skip() {
+        return (
+          !this.glFeatures.aiCatalogGroupInheritedConsumers ||
+          !this.isProjectNamespace ||
+          this.isFoundationalAgent
+        );
+      },
+      variables() {
+        return { itemId: this.item.id, fullPath: this.projectPath };
+      },
+      update: (data) => data.project?.aiCatalogItemConsumerForItem || null,
+      error(error) {
+        Sentry.captureException(error);
+      },
+    },
   },
   computed: {
     itemRegistry() {
@@ -152,11 +180,29 @@ export default {
     canAdminConsumer() {
       return Boolean(this.glAbilities.adminAiCatalogItemConsumer);
     },
+    canAdminGroupConsumer() {
+      return this.consumerForItem?.userPermissions?.adminAiCatalogItemConsumer;
+    },
     canReport() {
       return canReportAiCatalogItem({ glAbilities: this.glAbilities, item: this.item });
     },
     canHardDelete() {
       return canDeleteAiCatalogItem({ glAbilities: this.glAbilities });
+    },
+    deleteItem() {
+      return this.canHardDelete
+        ? { text: __('Delete'), icon: 'remove' }
+        : { text: __('Hide'), icon: 'eye-slash' };
+    },
+    editItem() {
+      return {
+        text: __('Edit'),
+        icon: 'pencil',
+        to: { name: this.itemRoutes.edit, params: { id: this.$route.params.id } },
+      };
+    },
+    showEditDuplicateGroup() {
+      return this.canAdmin || this.showDuplicate;
     },
     canUse() {
       return isLoggedIn();
@@ -165,9 +211,22 @@ export default {
       return canEnableAiCatalogItem({
         projectsIsUserMaintainer: this.projectsIsUserMaintainer,
         canAdminConsumer: this.canAdminConsumer,
+        canAdminOwningProjectConsumer: Boolean(
+          this.item.project?.userPermissions?.createAiCatalogItemConsumer,
+        ),
         isGlobalNamespace: this.isGlobalNamespace,
         isOutsideOwningProject: this.isOutsideOwningProject,
+        isPrivateNonRestrictedItem: this.isPrivate,
       });
+    },
+    maintainerQueryLoading() {
+      return this.$apollo.queries.projectsIsUserMaintainer.loading;
+    },
+    cannotEnableFromGlobal() {
+      return this.isGlobalNamespace && !this.maintainerQueryLoading && !this.canEnable;
+    },
+    isPrivate() {
+      return this.item.visibility === VISIBILITY_LEVEL_PRIVATE;
     },
     isItemTypeEnabled() {
       if (this.isGlobalNamespace) return true;
@@ -180,38 +239,54 @@ export default {
       return isAiCatalogItemOutsideOwningProject(this.item, {
         isProjectNamespace: this.isProjectNamespace,
         projectId: this.projectId,
-        glFeatures: this.glFeatures,
       });
     },
     isEnabled() {
       return isAiCatalogItemEnabled(this.item, {
         isProjectNamespace: this.isProjectNamespace,
-        glFeatures: this.glFeatures,
       });
     },
-    showDisableDropdownItem() {
-      if (this.isFoundationalAgent) {
-        return false;
-      }
-      return this.canAdminConsumer && this.isGroupNamespace && this.isEnabled;
-    },
     showDisableButton() {
-      if (this.isFoundationalAgent) {
+      if (!canDisableAiCatalogItem(this.item, { isGroupNamespace: this.isGroupNamespace })) {
         return false;
       }
-      return this.isProjectNamespace && this.isEnabled;
+      return (
+        (this.isProjectNamespace && this.isEnabled) ||
+        (this.isGroupNamespace && this.isInheritedInGroup)
+      );
     },
     isFoundationalAgent() {
-      return this.item.foundational && this.item.itemType === AI_CATALOG_TYPE_AGENT;
+      return (
+        this.item.itemType === AI_CATALOG_TYPE_FOUNDATIONAL_AGENT ||
+        (this.item.foundational && this.item.itemType === AI_CATALOG_TYPE_AGENT)
+      );
+    },
+    isFoundationalFlow() {
+      return this.item.foundational && this.item.itemType === AI_CATALOG_TYPE_FLOW;
+    },
+    canEnableInGroup() {
+      return this.isGroupNamespace && Boolean(this.glFeatures.aiCatalogGroupInheritedConsumers);
+    },
+    isConsumerForItemLoading() {
+      return this.$apollo.queries.consumerForItem.loading;
+    },
+    isInheritedInGroup() {
+      return isAiCatalogItemInheritedInGroup(
+        this.isProjectNamespace ? this.consumerForItem : this.item.configurationForGroup,
+      );
     },
     showEnable() {
       if (this.isFoundationalAgent) {
         return false;
       }
-      if (!this.isProjectNamespace) {
-        return false;
+      if (this.isProjectNamespace) {
+        return !this.isConsumerForItemLoading && !this.isEnabled && !this.isInheritedInGroup;
       }
-      return !this.isEnabled;
+      // Foundational flows cannot be inherited by projects.
+      if (this.canEnableInGroup) {
+        return !this.isFoundationalFlow && !this.isInheritedInGroup;
+      }
+      return false;
     },
     showDuplicate() {
       if (!this.isItemTypeEnabled) {
@@ -227,7 +302,7 @@ export default {
     },
     showDropdown() {
       return (
-        (this.showDisableDropdownItem || this.showDuplicate || this.canAdmin || this.canReport) &&
+        (this.showDuplicate || this.canAdmin || this.canReport) &&
         (!this.isGlobalNamespace || this.glAbilities.readAiCatalog || this.canAdmin)
       );
     },
@@ -240,16 +315,25 @@ export default {
       return this.showEnableFromGlobal || this.showEnable;
     },
     enableButtonLabel() {
+      if (this.isGroupNamespace) {
+        return __('Enable for all projects');
+      }
       return this.isAlreadyEnabledPrivateItem ? __('Enabled') : __('Enable');
+    },
+    disableButtonLabel() {
+      return this.isGroupNamespace ? __('Disable for all projects') : __('Disable');
     },
     enableButtonDisabled() {
       if (!isLoggedIn()) {
         return true;
       }
-      if (this.isProjectNamespace && !this.canAdminConsumer) {
+      if (!this.isGlobalNamespace && !this.canAdminConsumer) {
         return true;
       }
       if (!this.isItemTypeEnabled) {
+        return true;
+      }
+      if (this.cannotEnableFromGlobal) {
         return true;
       }
 
@@ -259,7 +343,6 @@ export default {
         isEnabled: this.isEnabled,
         readAiCatalog: Boolean(this.glAbilities.readAiCatalog),
         projectId: this.projectId,
-        glFeatures: this.glFeatures,
       });
     },
     disableButtonDisabled() {
@@ -272,7 +355,7 @@ export default {
       if (!isLoggedIn()) {
         return s__('AICatalog|Log in to enable');
       }
-      if (this.isProjectNamespace && !this.canAdminConsumer) {
+      if (!this.isGlobalNamespace && !this.canAdminConsumer) {
         return s__('AICatalog|Contact maintainer to enable');
       }
       if (!this.glAbilities.readAiCatalog && this.isGlobalNamespace) {
@@ -292,23 +375,27 @@ export default {
           },
         );
       }
+      if (this.isAlreadyEnabledPrivateItem && this.isGlobalNamespace) {
+        return sprintf(s__('AICatalog|This private %{itemType} is enabled in %{projectName}.'), {
+          itemType: this.itemTypeLabel ?? '',
+          projectName: getAiCatalogItemOwningProjectName(this.item) ?? '',
+        });
+      }
       if (this.isAlreadyEnabledPrivateItem) {
         return sprintf(s__('AICatalog|This %{itemType} is already enabled.'), {
           itemType: this.itemTypeLabel ?? '',
         });
       }
+      if (this.cannotEnableFromGlobal) {
+        return s__('AICatalog|Contact maintainer to enable');
+      }
       return null;
     },
     isAlreadyEnabledPrivateItem() {
-      return Boolean(
-        this.item &&
-        this.item.public === false &&
-        !isAiCatalogItemRestricted(this.item, this.glFeatures) &&
-        this.isEnabled,
-      );
+      return this.isPrivate && this.isEnabled;
     },
     itemTypeLabel() {
-      return AI_CATALOG_ITEM_LABELS[this.item.itemType];
+      return this.itemRegistry.label;
     },
     disableConfirmTitle() {
       return sprintf(s__('AICatalog|Disable %{itemType}'), {
@@ -328,6 +415,35 @@ export default {
         ...buildAiCatalogEventProperties(this.item, { version: this.version }),
       };
     },
+    showEnabledFromGroupBadge() {
+      return this.isProjectNamespace && this.isInheritedInGroup;
+    },
+    groupName() {
+      return this.consumerForItem?.group?.fullName;
+    },
+    enabledFromGroupBadgeText() {
+      return sprintf(s__('AICatalog|Enabled by %{groupName}'), {
+        groupName: this.groupName,
+      });
+    },
+    enabledFromGroupBadgeTooltip() {
+      return this.canAdminGroupConsumer
+        ? sprintf(s__('AICatalog|Go to %{groupName} to disable'), {
+            groupName: this.groupName,
+          })
+        : sprintf(s__('AICatalog|Contact a maintainer of %{groupName} to disable'), {
+            groupName: this.groupName,
+          });
+    },
+    enabledFromGroupBadgeLink() {
+      return this.canAdminGroupConsumer
+        ? joinPaths(
+            this.consumerForItem?.group?.webPath,
+            this.itemRegistry.namespacePath,
+            getIdFromGraphQLId(this.item.id).toString(),
+          )
+        : null;
+    },
   },
   methods: {
     onClickDelete() {
@@ -343,137 +459,129 @@ export default {
     },
     onClickDuplicate() {
       this.trackEvent(TRACK_EVENT_DUPLICATE_AI_CATALOG_ITEM, this.itemEventProperties);
-      this.$router.push({
-        name: this.itemRoutes.duplicate,
-        params: { id: this.$route.params.id },
-      });
+      if (this.isGlobalNamespace) {
+        this.showProjectRedirectModal = true;
+      } else {
+        this.$router.push({
+          name: this.itemRoutes.duplicate,
+          params: { id: this.$route.params.id },
+        });
+      }
     },
   },
   toggleId: 'more-actions-dropdown',
+  duplicateItem: { text: s__('AICatalog|Duplicate'), icon: 'duplicate' },
+  reportItem: { text: s__('AICatalog|Report to admin'), icon: 'flag' },
 };
 </script>
 
 <template>
-  <div class="gl-flex gl-gap-3">
-    <star-button v-if="item.starCount !== undefined" :item="item" :disabled="!canUse" />
-    <gl-button
-      v-if="canAdmin"
-      :to="{ name: itemRoutes.edit, params: { id: $route.params.id } }"
-      category="secondary"
-      icon="pencil"
-      data-testid="edit-button"
-    >
-      {{ __('Edit') }}
-    </gl-button>
-    <span
-      v-if="showEnableButton"
-      v-gl-tooltip
-      :title="enableButtonTooltip"
-      class="gl-inline-block"
-      data-testid="enable-button-wrapper"
-    >
-      <gl-button
-        v-gl-modal="enableButtonDisabled ? '' : 'enable-item-modal'"
-        variant="confirm"
-        category="primary"
-        :disabled="enableButtonDisabled"
-        data-testid="enable-button"
-        @click="onClickEnable"
+  <div>
+    <panel-actions-portal>
+      <span
+        v-if="showEnableButton"
+        v-gl-tooltip
+        :title="enableButtonTooltip"
+        class="gl-inline-block"
+        data-testid="enable-button-wrapper"
       >
-        {{ enableButtonLabel }}
-      </gl-button>
-    </span>
-    <span
-      v-if="showDisableButton"
-      v-gl-tooltip
-      :title="disableButtonTooltip"
-      class="gl-inline-block"
-      data-testid="disable-button-wrapper"
-    >
-      <gl-button
-        v-gl-modal="disableButtonDisabled ? '' : 'disable-item-modal'"
-        variant="default"
-        category="secondary"
-        :disabled="disableButtonDisabled"
-        data-testid="disable-button"
-        @click="onClickDisable"
+        <gl-button
+          v-gl-modal="enableButtonDisabled ? '' : 'enable-item-modal'"
+          variant="confirm"
+          category="primary"
+          size="small"
+          :disabled="enableButtonDisabled"
+          data-testid="enable-button"
+          @click="onClickEnable"
+        >
+          {{ enableButtonLabel }}
+        </gl-button>
+      </span>
+      <span
+        v-if="showDisableButton"
+        v-gl-tooltip
+        :title="disableButtonTooltip"
+        class="gl-inline-block"
+        data-testid="disable-button-wrapper"
       >
-        {{ __('Disable') }}
-      </gl-button>
-    </span>
-    <gl-disclosure-dropdown
-      v-if="showDropdown"
-      :toggle-id="$options.toggleId"
-      :toggle-text="__('More actions')"
-      category="tertiary"
-      icon="ellipsis_v"
-      no-caret
-      text-sr-only
-      data-testid="more-actions-dropdown"
-    >
-      <gl-disclosure-dropdown-item
-        v-if="showDuplicate"
-        data-testid="duplicate-button"
-        @action="onClickDuplicate"
+        <gl-button
+          v-gl-modal="disableButtonDisabled ? '' : 'disable-item-modal'"
+          variant="default"
+          category="secondary"
+          size="small"
+          :disabled="disableButtonDisabled"
+          data-testid="disable-button"
+          @click="onClickDisable"
+        >
+          {{ disableButtonLabel }}
+        </gl-button>
+      </span>
+      <span
+        v-if="showEnabledFromGroupBadge"
+        v-gl-tooltip
+        :title="enabledFromGroupBadgeTooltip"
+        class="gl-flex"
       >
-        <template #list-item>
-          <span class="gl-flex gl-gap-2">
-            <gl-icon name="duplicate" variant="current" aria-hidden="true" />
-            {{ s__('AICatalog|Duplicate') }}
-          </span>
-        </template>
-      </gl-disclosure-dropdown-item>
-      <gl-disclosure-dropdown-item
-        v-if="showDisableDropdownItem"
-        data-testid="disable-dropdown-item"
-        @action="onClickDisable"
+        <gl-badge
+          variant="success"
+          icon="group"
+          :href="enabledFromGroupBadgeLink"
+          :aria-label="enabledFromGroupBadgeText"
+        >
+          {{ enabledFromGroupBadgeText }}
+        </gl-badge>
+      </span>
+      <star-button v-if="item.starCount !== undefined" :item="item" :disabled="!canUse" />
+      <gl-disclosure-dropdown
+        v-if="showDropdown"
+        :toggle-id="$options.toggleId"
+        :toggle-text="__('More actions')"
+        category="tertiary"
+        icon="ellipsis_h"
+        size="small"
+        placement="bottom-end"
+        no-caret
+        text-sr-only
+        data-testid="more-actions-dropdown"
       >
-        <template #list-item>
-          <span class="gl-flex gl-gap-2">
-            <gl-icon name="cancel" variant="current" aria-hidden="true" />
-            {{ __('Disable') }}
-          </span>
-        </template>
-      </gl-disclosure-dropdown-item>
-      <gl-disclosure-dropdown-item
-        v-if="canReport"
-        v-gl-modal="'ai-catalog-item-report-modal'"
-        variant="danger"
-        data-testid="report-button"
+        <gl-disclosure-dropdown-group v-if="showEditDuplicateGroup">
+          <gl-disclosure-dropdown-item v-if="canAdmin" :item="editItem" data-testid="edit-button" />
+          <gl-disclosure-dropdown-item
+            v-if="showDuplicate"
+            :item="$options.duplicateItem"
+            data-testid="duplicate-button"
+            @action="onClickDuplicate"
+          />
+        </gl-disclosure-dropdown-group>
+        <gl-disclosure-dropdown-group
+          v-if="canReport || canAdmin"
+          :bordered="showEditDuplicateGroup"
+          data-testid="danger-actions-group"
+        >
+          <gl-disclosure-dropdown-item
+            v-if="canReport"
+            v-gl-modal="'ai-catalog-item-report-modal'"
+            :item="$options.reportItem"
+            variant="danger"
+            data-testid="report-button"
+          />
+          <gl-disclosure-dropdown-item
+            v-if="canAdmin"
+            :item="deleteItem"
+            variant="danger"
+            data-testid="delete-button"
+            @action="onClickDelete"
+          />
+        </gl-disclosure-dropdown-group>
+      </gl-disclosure-dropdown>
+      <gl-tooltip
+        v-if="showDropdown"
+        :target="$options.toggleId"
+        placement="top"
+        triggers="hover"
+        >{{ __('More actions') }}</gl-tooltip
       >
-        <template #list-item>
-          <span class="gl-flex gl-gap-2">
-            <gl-icon name="flag" variant="current" aria-hidden="true" />
-            {{ s__('AICatalog|Report to admin') }}
-          </span>
-        </template>
-      </gl-disclosure-dropdown-item>
-      <gl-disclosure-dropdown-item
-        v-if="canAdmin"
-        variant="danger"
-        data-testid="delete-button"
-        @action="onClickDelete"
-      >
-        <template #list-item>
-          <span class="gl-flex gl-gap-2">
-            <gl-icon
-              :name="canHardDelete ? 'remove' : 'eye-slash'"
-              variant="current"
-              aria-hidden="true"
-            />
-            {{ canHardDelete ? __('Delete') : __('Hide') }}
-          </span>
-        </template>
-      </gl-disclosure-dropdown-item>
-    </gl-disclosure-dropdown>
-    <gl-tooltip
-      v-if="showDropdown"
-      :target="$options.toggleId"
-      boundary="viewport"
-      placement="top"
-      triggers="hover"
-      >{{ __('More actions') }}</gl-tooltip
-    >
+    </panel-actions-portal>
 
     <ai-catalog-item-delete-modal
       v-if="canAdmin && showDeleteModal"
@@ -507,6 +615,12 @@ export default {
       v-if="canReport"
       :item="item"
       @submit="$emit('report-item', $event)"
+    />
+    <project-redirect-modal
+      v-if="showProjectRedirectModal"
+      :item="item"
+      open
+      @hide="showProjectRedirectModal = false"
     />
   </div>
 </template>

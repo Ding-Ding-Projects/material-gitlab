@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: クラスターアプリケーションを管理する
 ---
 
@@ -25,7 +25,7 @@ GitLabは、プロジェクト作成に使用するクラスター管理プロ�
 1. [クラスター管理プロジェクトテンプレートからプロジェクトを作成](#create-a-project-based-on-the-cluster-management-project-template)します。
 1. [エージェント用にプロジェクトを構成](agent/install/_index.md)します。
 1. プロジェクトの設定で、[環境変数](../../ci/variables/_index.md#for-a-project)という名前の`$KUBE_CONTEXT`を作成し、値を`path/to/agent-configuration-project:your-agent-name`に設定します。
-1. 必要に応じて[ファイルを構成](#configure-the-project)します。
+1. 必要に応じて[ファイルを設定します](#configure-the-project)。
 
 ## エージェントとマニフェストに個別のプロジェクトを使用する {#use-separate-projects-for-the-agent-and-your-manifests}
 

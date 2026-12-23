@@ -3,7 +3,7 @@
 require 'fast_spec_helper'
 
 RSpec.describe Gitlab::Popen::Runner do
-  subject { described_class.new }
+  subject(:runner) { described_class.new }
 
   describe '#run' do
     it 'runs the command and returns the result' do
@@ -13,23 +13,34 @@ RSpec.describe Gitlab::Popen::Runner do
     end
   end
 
+  describe '#record' do
+    it 'adds a result that the checks then include' do
+      failed = Gitlab::Popen::Result.new(%w[command], '', '', double(success?: false), 0.1)
+
+      runner.record(failed)
+
+      expect(runner.failed_results).to contain_exactly(failed)
+      expect(runner).not_to be_all_success
+    end
+  end
+
   describe '#all_success_and_clean?' do
     it 'returns true when exit status is 0 and stderr is empty' do
       run_command
 
-      expect(subject).to be_all_success_and_clean
+      expect(runner).to be_all_success_and_clean
     end
 
     it 'returns false when exit status is not 0' do
       run_command(exitstatus: 1)
 
-      expect(subject).not_to be_all_success_and_clean
+      expect(runner).not_to be_all_success_and_clean
     end
 
     it 'returns false when exit stderr has something' do
       run_command(stderr: 'stderr')
 
-      expect(subject).not_to be_all_success_and_clean
+      expect(runner).not_to be_all_success_and_clean
     end
   end
 
@@ -37,19 +48,19 @@ RSpec.describe Gitlab::Popen::Runner do
     it 'returns true when exit status is 0' do
       run_command
 
-      expect(subject).to be_all_success
+      expect(runner).to be_all_success
     end
 
     it 'returns false when exit status is not 0' do
       run_command(exitstatus: 1)
 
-      expect(subject).not_to be_all_success
+      expect(runner).not_to be_all_success
     end
 
     it 'returns true' do
       run_command(stderr: 'stderr')
 
-      expect(subject).to be_all_success
+      expect(runner).to be_all_success
     end
   end
 
@@ -57,19 +68,19 @@ RSpec.describe Gitlab::Popen::Runner do
     it 'returns true when stderr is empty' do
       run_command
 
-      expect(subject).to be_all_stderr_empty
+      expect(runner).to be_all_stderr_empty
     end
 
     it 'returns true when exit status is not 0' do
       run_command(exitstatus: 1)
 
-      expect(subject).to be_all_stderr_empty
+      expect(runner).to be_all_stderr_empty
     end
 
     it 'returns false when exit stderr has something' do
       run_command(stderr: 'stderr')
 
-      expect(subject).not_to be_all_stderr_empty
+      expect(runner).not_to be_all_stderr_empty
     end
   end
 
@@ -77,19 +88,19 @@ RSpec.describe Gitlab::Popen::Runner do
     it 'returns [] when everything is passed' do
       run_command
 
-      expect(subject.failed_results).to be_empty
+      expect(runner.failed_results).to be_empty
     end
 
     it 'returns the result when exit status is not 0' do
       result = run_command(exitstatus: 1)
 
-      expect(subject.failed_results).to contain_exactly(result)
+      expect(runner.failed_results).to contain_exactly(result)
     end
 
     it 'returns [] when exit stderr has something' do
       run_command(stderr: 'stderr')
 
-      expect(subject.failed_results).to be_empty
+      expect(runner.failed_results).to be_empty
     end
   end
 
@@ -97,19 +108,19 @@ RSpec.describe Gitlab::Popen::Runner do
     it 'returns [] when everything is passed' do
       run_command
 
-      expect(subject.warned_results).to be_empty
+      expect(runner.warned_results).to be_empty
     end
 
     it 'returns [] when exit status is not 0' do
       run_command(exitstatus: 1)
 
-      expect(subject.warned_results).to be_empty
+      expect(runner.warned_results).to be_empty
     end
 
     it 'returns the result when exit stderr has something' do
       result = run_command(stderr: 'stderr')
 
-      expect(subject.warned_results).to contain_exactly(result)
+      expect(runner.warned_results).to contain_exactly(result)
     end
   end
 
@@ -128,7 +139,7 @@ RSpec.describe Gitlab::Popen::Runner do
       .to receive(:popen_with_detail)
       .and_return(result)
 
-    subject.run([command]) do |cmd, &run|
+    runner.run([command]) do |cmd, &run|
       expect(cmd).to eq(command)
 
       cmd_result = run.call
@@ -136,6 +147,6 @@ RSpec.describe Gitlab::Popen::Runner do
       expect(cmd_result).to eq(result)
     end
 
-    subject.results.first
+    runner.results.first
   end
 end

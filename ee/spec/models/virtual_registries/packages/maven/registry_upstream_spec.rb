@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe VirtualRegistries::Packages::Maven::RegistryUpstream, type: :model, feature_category: :virtual_registry do
+RSpec.describe VirtualRegistries::Packages::Maven::RegistryUpstream, feature_category: :virtual_registry do
   using RSpec::Parameterized::TableSyntax
 
   subject(:registry_upstream) { build(:virtual_registries_packages_maven_registry_upstream) }

@@ -10,6 +10,7 @@ module Groups
 
       participants =
         noteable_owner +
+        assignees_and_reviewers +
         participants_in_noteable +
         group_hierarchy_users +
         mentioned_users(group_members_relation)
@@ -40,3 +41,5 @@ module Groups
     strong_memoize_attr :group_hierarchy_users
   end
 end
+
+Groups::ParticipantsService.prepend_mod_with('Groups::ParticipantsService')

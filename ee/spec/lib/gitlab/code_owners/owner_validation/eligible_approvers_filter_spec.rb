@@ -3,10 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::CodeOwners::OwnerValidation::EligibleApproversFilter, feature_category: :source_code_management do
-  # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-  # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-  # subject, or an in-memory mutation that survives reload/refind). Do not
-  # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
+  # Some `let_it_be` subjects here cannot be frozen, so keep the `freeze: false`
+  # opt-outs and don't switch to `let_it_be_with_reload`/`refind`
   # (see gitlab-org/gitlab#602925).
   let_it_be(:project, freeze: false) { create(:project, :in_group) }
   let_it_be(:invalid_username) { 'not_a_user' }

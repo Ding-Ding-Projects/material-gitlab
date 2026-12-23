@@ -23,6 +23,10 @@ module SecretsManagement
         ProjectSecretsManager.find_by_project_id(maintenance_task.project_id)
       end
 
+      def delete_rotation_infos
+        ProjectSecretRotationInfo.for_parent(maintenance_task.project_id).delete_all
+      end
+
       def payload_key
         :project_secrets_manager_maintenance_task
       end

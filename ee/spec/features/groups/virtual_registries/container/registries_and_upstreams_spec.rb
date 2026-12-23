@@ -23,33 +23,29 @@ RSpec.describe 'Container virtual registries and upstreams', :aggregate_failures
   shared_examples 'page is rendered', :js do
     it 'passes accessibility tests' do
       visit url
-      wait_for_requests
+
+      expect(page).to have_link(registry.name)
       expect(page).to be_axe_clean
     end
 
     it 'redirects to registries' do
       visit url
 
-      wait_for_requests
-
       expect(page).to have_title('Container registries')
-      expect(page).to have_selector('h1', text: 'Container virtual registries')
+      expect(page).to have_css('h1', text: 'Container virtual registries')
       expect(page).to have_current_path(/#{group_virtual_registries_container_registries_path(group)}/)
     end
 
     it 'directly visiting registries route renders registries' do
       visit group_virtual_registries_container_registries_path(group)
 
-      wait_for_requests
-
       expect(page).to have_title('Container registries')
+      expect(page).to have_link(registry.name)
     end
 
     context 'when visiting upstreams page' do
       before do
         visit group_virtual_registries_container_upstreams_path(group)
-
-        wait_for_requests
       end
 
       it 'renders upstreams' do
@@ -58,6 +54,7 @@ RSpec.describe 'Container virtual registries and upstreams', :aggregate_failures
       end
 
       it 'passes axe automated accessibility testing' do
+        expect(page).to have_testid('upstream-name', text: upstream.name)
         expect(page).to be_axe_clean
       end
     end
@@ -65,8 +62,6 @@ RSpec.describe 'Container virtual registries and upstreams', :aggregate_failures
     context 'when visiting upstreams detail page' do
       before do
         visit group_virtual_registries_container_upstream_path(group, upstream.id)
-
-        wait_for_requests
       end
 
       it 'renders upstreams' do
@@ -74,13 +69,13 @@ RSpec.describe 'Container virtual registries and upstreams', :aggregate_failures
       end
 
       it 'passes axe automated accessibility testing' do
+        expect(page).to have_testid('page-heading', text: upstream.name)
         expect(page).to be_axe_clean
       end
     end
 
     it 'sidebar menu is open' do
       visit url
-      wait_for_requests
 
       within_testid 'super-sidebar' do
         expect(page).to have_link('Virtual registry', href: group_virtual_registries_path(group))
@@ -112,24 +107,21 @@ RSpec.describe 'Container virtual registries and upstreams', :aggregate_failures
         it 'renders container virtual registries tab without actions to create/edit' do
           visit url
 
-          wait_for_requests
-
-          expect(page).to have_selector('h1', text: 'Container virtual registries')
-
-          expect(page).not_to have_link('Create registry',
-            href: new_group_virtual_registries_container_registry_path(group))
-
-          expect(page).not_to have_link('Edit', href:
-            edit_group_virtual_registries_container_registry_path(group, registry))
+          expect(page).to have_css('h1', text: 'Container virtual registries')
           expect(page).to have_link(registry.name, href:
             /#{group_virtual_registries_container_registry_path(group, registry)}/)
+
+          expect(page).to have_no_link('Create registry',
+            href: new_group_virtual_registries_container_registry_path(group))
+
+          expect(page).to have_no_link('Edit', href:
+            edit_group_virtual_registries_container_registry_path(group, registry))
         end
 
         it 'does not allow editing registry', :js do
           visit edit_group_virtual_registries_container_registry_path(group, registry)
 
-          wait_for_requests
-
+          expect(page).to have_link(registry.name)
           expect(page).to have_current_path(/#{group_virtual_registries_container_registries_path(group)}/)
         end
       end
@@ -148,9 +140,7 @@ RSpec.describe 'Container virtual registries and upstreams', :aggregate_failures
         it 'renders container virtual registries tab without actions to create/edit' do
           visit url
 
-          wait_for_requests
-
-          expect(page).to have_selector('h1', text: 'Container virtual registries')
+          expect(page).to have_css('h1', text: 'Container virtual registries')
 
           expect(page).to have_link('Create registry',
             href: new_group_virtual_registries_container_registry_path(group))
@@ -163,14 +153,14 @@ RSpec.describe 'Container virtual registries and upstreams', :aggregate_failures
         it 'edits registry' do
           visit edit_group_virtual_registries_container_registry_path(group, registry)
 
-          wait_for_requests
+          expect(page).to have_field('Name', with: registry.name)
 
           fill_in _('Name'), with: 'New Name'
           fill_in _('Description (optional)'), with: 'New description'
 
           click_button 'Save registry'
 
-          expect(page).to have_content('Registry New Name was successfully updated.')
+          expect(page).to have_text('Registry New Name was successfully updated.')
           expected_path = group_virtual_registries_container_registry_path(
             group, ::VirtualRegistries::Container::Registry.last
           )
@@ -180,7 +170,7 @@ RSpec.describe 'Container virtual registries and upstreams', :aggregate_failures
         it 'deletes virtual registy' do
           visit edit_group_virtual_registries_container_registry_path(group, registry)
 
-          wait_for_requests
+          expect(page).to have_field('Name', with: registry.name)
 
           click_button 'Delete registry'
 
@@ -188,14 +178,14 @@ RSpec.describe 'Container virtual registries and upstreams', :aggregate_failures
             click_button 'Delete'
           end
 
-          expect(page).not_to have_text(registry.name)
+          expect(page).to have_no_text(registry.name)
           expect(page).to have_current_path(/#{group_virtual_registries_container_registries_path(group)}/)
         end
 
         it 'clicking remove upstream button removes upstream from registry' do
           visit group_virtual_registries_container_registry_path(group, registry)
 
-          wait_for_requests
+          expect(page).to have_link(upstream.name)
 
           click_button 'Remove upstream'
 
@@ -209,30 +199,25 @@ RSpec.describe 'Container virtual registries and upstreams', :aggregate_failures
 
           before do
             visit group_virtual_registries_container_registry_path(group, registry)
-
-            wait_for_requests
-
-            click_button 'Add upstream'
           end
 
           it 'links upstream' do
+            expect(page).to have_link(upstream.name)
+
+            click_button 'Add upstream'
             click_button 'Link existing upstream'
 
             select_from_listbox link_upstream.name, from: 'Select an upstream'
 
             click_button 'Add upstream'
 
-            wait_for_requests
-
-            expect(page).to have_text(link_upstream.name)
+            expect(page).to have_link(link_upstream.name)
           end
         end
 
         context 'when visiting upstreams page' do
           before do
             visit group_virtual_registries_container_upstreams_path(group)
-
-            wait_for_requests
           end
 
           it 'renders link to edit upstream' do
@@ -244,8 +229,6 @@ RSpec.describe 'Container virtual registries and upstreams', :aggregate_failures
         context 'when visiting upstreams detail page' do
           before do
             visit group_virtual_registries_container_upstream_path(group, upstream.id)
-
-            wait_for_requests
           end
 
           it 'renders link to edit upstream' do
@@ -254,11 +237,11 @@ RSpec.describe 'Container virtual registries and upstreams', :aggregate_failures
           end
 
           it 'renders all cache entries with their details' do
-            expect(all_by_testid('cache-entry-row').count).to eq(cache_entries.size)
+            expect(page).to have_testid('cache-entry-row', count: cache_entries.size)
 
             cache_entries.each do |entry|
-              expect(page).to have_content(entry.relative_path)
-              expect(page).to have_content(
+              expect(page).to have_text(entry.relative_path)
+              expect(page).to have_text(
                 ActiveSupport::NumberHelper.number_to_human_size(
                   entry.size,
                   precision: 2,
@@ -266,12 +249,12 @@ RSpec.describe 'Container virtual registries and upstreams', :aggregate_failures
                   strip_insignificant_zeros: false
                 )
               )
-              expect(page).to have_content(entry.content_type)
+              expect(page).to have_text(entry.content_type)
             end
           end
 
           it 'allows deletion of cache entries' do
-            expect(all_by_testid('cache-entry-row').count).to eq(cache_entries.size)
+            expect(page).to have_testid('cache-entry-row', count: cache_entries.size)
 
             all_by_testid('delete-cache-entry-btn').first.click
 
@@ -279,9 +262,7 @@ RSpec.describe 'Container virtual registries and upstreams', :aggregate_failures
               click_button 'Delete'
             end
 
-            wait_for_requests
-
-            expect(all_by_testid('cache-entry-row').count).to eq(1)
+            expect(page).to have_testid('relative-path', count: 1)
           end
         end
       end
@@ -289,14 +270,14 @@ RSpec.describe 'Container virtual registries and upstreams', :aggregate_failures
       it 'creates new registry', :js do
         visit new_group_virtual_registries_container_registry_path(group)
 
-        wait_for_requests
+        expect(page).to have_field('Name')
 
         fill_in _('Name'), with: 'New Name'
         fill_in _('Description (optional)'), with: 'New description'
 
         click_button 'Create registry'
 
-        expect(page).to have_content('Registry New Name was successfully created.')
+        expect(page).to have_text('Registry New Name was successfully created.')
         expected_path = group_virtual_registries_container_registry_path(
           group, ::VirtualRegistries::Container::Registry.last
         )
@@ -306,8 +287,6 @@ RSpec.describe 'Container virtual registries and upstreams', :aggregate_failures
       context 'with existing virtual registry upstream', :js do
         before do
           visit group_virtual_registries_container_upstreams_path(group)
-
-          wait_for_requests
         end
 
         it 'deletes upstream' do
@@ -322,7 +301,7 @@ RSpec.describe 'Container virtual registries and upstreams', :aggregate_failures
           end
 
           expect(page).to have_text('Upstream has been deleted.')
-          expect(page).not_to have_text(upstream.name)
+          expect(page).to have_no_text(upstream.name)
         end
       end
     end

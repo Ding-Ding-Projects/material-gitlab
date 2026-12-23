@@ -8,9 +8,9 @@ RSpec.describe 'Container registry (JavaScript fixtures)', feature_category: :co
   include JavaScriptFixturesHelpers
 
   describe GraphQL::Query, type: :request do
-    let_it_be(:group, freeze: false) { create(:group, path: 'container-registry-group') }
-    let_it_be(:project, freeze: false) { create(:project, group: group, path: 'container-registry-project') }
-    let_it_be(:user, freeze: false) { create(:user) }
+    let_it_be(:group) { create(:group, path: 'container-registry-group') }
+    let_it_be(:project) { create(:project, group: group, path: 'container-registry-project') }
+    let_it_be(:user) { create(:user) }
 
     describe 'Protected container image tags' do
       base_path = 'packages_and_registries/settings/project/graphql'

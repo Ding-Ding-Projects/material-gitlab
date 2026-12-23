@@ -34,7 +34,11 @@ module Search
 
         resource_pool = ::Search::Zoekt::SelectionService.execute(max_batch_size: batch_size)
         return Result.new('No enabled namespaces found', {}, false) if resource_pool.enabled_namespaces.empty?
-        return Result.new('No available nodes found', {}, false) if resource_pool.nodes.empty?
+
+        if resource_pool.nodes.empty?
+          ::Gitlab::Metrics::ZoektRolloutSlis.increment_no_available_nodes unless dry_run
+          return Result.new('No available nodes found', {}, false)
+        end
 
         plan = ::Search::Zoekt::PlanningService.plan(
           enabled_namespaces: resource_pool.enabled_namespaces,
@@ -44,11 +48,23 @@ module Search
         logger.info(build_structured_payload(**{ zoekt_rollout_plan: ::Gitlab::Json.safe_parse(plan.to_json) }))
         return Result.new('Skipping execution of changes because of dry run', {}, false) if dry_run
 
+        record_planning_failures(plan[:failures])
         changes = ::Search::Zoekt::ProvisioningService.execute(plan)
         result(changes)
       end
 
       private
+
+      # Planning logs one error per project that does not fit, so count each namespace once.
+      def record_planning_failures(failures)
+        capacity_error_types = ::Search::Zoekt::PlanningService::Plan::CAPACITY_ERROR_TYPES
+
+        failures.each do |failure|
+          next unless failure[:errors].any? { |error| capacity_error_types.include?(error[:type]) }
+
+          ::Gitlab::Metrics::ZoektRolloutSlis.increment_planning_failure
+        end
+      end
 
       def cleanup_replicas_without_indices
         deleted_total = 0

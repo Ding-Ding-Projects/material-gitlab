@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe MergeRequests::ReviewerAssignment::PendingInitialAssignment,
   :clean_gitlab_redis_shared_state,
   feature_category: :code_review_workflow do
-  let_it_be(:merge_request) { create(:merge_request) }
+  let_it_be(:merge_request) { create(:merge_request, :skip_diff_creation) }
 
   describe '.mark / .consume' do
     it 'returns true on first consume and false thereafter' do
@@ -30,7 +30,7 @@ RSpec.describe MergeRequests::ReviewerAssignment::PendingInitialAssignment,
     end
 
     it 'scopes the key per merge request' do
-      other_mr = create(:merge_request)
+      other_mr = create(:merge_request, :skip_diff_creation)
       described_class.mark(merge_request)
 
       expect(described_class.consume(other_mr)).to be(false)

@@ -41,20 +41,8 @@ class List < ApplicationRecord
   end
 
   def as_json(options = {})
-    super(options).tap do |json|
+    super.tap do |json|
       json[:collapsed] = false
-
-      if options.key?(:collapsed)
-        json[:collapsed] = collapsed?(options[:current_user])
-      end
-
-      if options.key?(:label)
-        json[:label] = label.as_json(
-          project: board.project,
-          only: [:id, :title, :description, :color],
-          methods: [:text_color]
-        )
-      end
     end
   end
 

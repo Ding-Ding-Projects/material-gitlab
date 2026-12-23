@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Connecting a Kubernetes cluster with GitLab
 description: Kubernetes integration, GitOps, CI/CD, agent deployment, and cluster management.
 ---
@@ -46,9 +46,9 @@ GitLab in a Kubernetes cluster, you might need a different version of Kubernetes
 You can upgrade your
 Kubernetes version to a supported version at any time:
 
+- 1.37 (support ends when GitLab version 20.6 is released or when 1.40 becomes supported)
 - 1.36 (support ends when GitLab version 20.2 is released or when 1.39 becomes supported)
 - 1.35 (support ends when GitLab version 19.10 is released or when 1.38 becomes supported)
-- 1.34 (support ends when GitLab version 19.7 is released or when 1.37 becomes supported)
 
 GitLab aims to support a new minor Kubernetes version three months after its initial release. GitLab supports at least three production-ready Kubernetes minor
 versions at any given time.
@@ -57,7 +57,7 @@ When a new version of Kubernetes is released:
 
 - This page updates with the results of early smoke tests within approximately
   four weeks.
-- If the release of a new version support is delayed, this page updates
+- If support for a new Kubernetes version is delayed, this page updates
   with the expected GitLab support version within approximately eight weeks.
 
 When installing the agent, use a Helm version compatible with your Kubernetes version. Other versions of Helm might not work. For a list of compatible versions, see the [Helm version support policy](https://helm.sh/docs/topics/version_skew/).
@@ -79,15 +79,13 @@ GitLab recommends using [Flux for GitOps](gitops.md). To get started, see [Tutor
 
 In a [**CI/CD** workflow](ci_cd_workflow.md), you configure GitLab CI/CD to use the Kubernetes API to query and update your cluster.
 
-This workflow is considered **push-based**, because GitLab pushes requests
+This workflow is considered push-based, because GitLab pushes requests
 from GitLab CI/CD to your cluster.
 
 Use this workflow:
 
 - When you have pipeline-driven processes.
 - When you need to migrate to the agent, but the GitOps workflow doesn't support your use case.
-
-This workflow has a weaker security model. You should not use a CI/CD workflow for production deployments.
 
 ## Agent connection technical details
 

@@ -2,7 +2,8 @@
 
 require 'spec_helper'
 
-RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, feature_category: :groups_and_projects do
+RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, :clean_gitlab_redis_rate_limiting,
+  feature_category: :groups_and_projects do
   include GroupAPIHelpers
 
   let_it_be_with_reload(:ssh_certificate_1) { create(:group_ssh_certificate) }
@@ -16,8 +17,6 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
 
   before do
     group.add_owner(user)
-    group.ldap_group_links.create! cn: 'ldap-group', group_access: Gitlab::Access::MAINTAINER, provider: 'ldap'
-    group.saml_group_links.create! saml_group_name: 'saml-group', access_level: Gitlab::Access::GUEST
   end
 
   shared_examples 'inaccessable by reporter role and lower' do
@@ -62,39 +61,64 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
 
   describe "GET /groups" do
     context "when authenticated as user" do
-      it "returns ldap details" do
-        get api("/groups", user)
+      it 'does not query per group in permission checks on groups the user is a member of' do
+        permission_queries = -> do
+          payload = {}
+          allow(Gitlab::Instrumentation::Authz).to receive(:payload).and_wrap_original { |m| payload = m.call }
+          get api("/groups", user)
+          payload[:authz_db_count]
+        end
 
-        expect(json_response).to(
-          satisfy_one { |group_json| group_json['ldap_cn'] == group.ldap_cn })
-        expect(json_response).to(
-          satisfy_one do |group_json|
-            group_json['ldap_access'] == group.ldap_access
-          end
-        )
+        create(:group, developers: user)
+        control = permission_queries.call
+        # Group permission checks in the entity are EE-only, so make sure some were measured.
+        expect(control).to be_present
 
-        expect(json_response).to(
-          satisfy_one do |group_json|
-            ldap_group_link = group_json['ldap_group_links'].first
+        create_list(:group, 2, developers: user)
 
-            ldap_group_link['cn'] == group.ldap_cn &&
-              ldap_group_link['group_access'] == group.ldap_access &&
-              ldap_group_link['provider'] == 'ldap'
-          end
-        )
+        expect(permission_queries.call).to eq(control)
       end
 
-      it "returns saml group links" do
-        get api("/groups", user)
+      context 'with ldap and saml group links' do
+        before_all do
+          group.ldap_group_links.create! cn: 'ldap-group', group_access: Gitlab::Access::MAINTAINER, provider: 'ldap'
+          group.saml_group_links.create! saml_group_name: 'saml-group', access_level: Gitlab::Access::GUEST
+        end
 
-        expect(json_response).to(
-          satisfy_one do |group_json|
-            saml_group_link = group_json['saml_group_links'].first
+        it "returns ldap details" do
+          get api("/groups", user)
 
-            saml_group_link['name'] == 'saml-group' &&
-            saml_group_link['access_level'] == ::Gitlab::Access::GUEST
-          end
-        )
+          expect(json_response).to(
+            satisfy_one { |group_json| group_json['ldap_cn'] == group.ldap_cn })
+          expect(json_response).to(
+            satisfy_one do |group_json|
+              group_json['ldap_access'] == group.ldap_access
+            end
+          )
+
+          expect(json_response).to(
+            satisfy_one do |group_json|
+              ldap_group_link = group_json['ldap_group_links'].first
+
+              ldap_group_link['cn'] == group.ldap_cn &&
+                ldap_group_link['group_access'] == group.ldap_access &&
+                ldap_group_link['provider'] == 'ldap'
+            end
+          )
+        end
+
+        it "returns saml group links" do
+          get api("/groups", user)
+
+          expect(json_response).to(
+            satisfy_one do |group_json|
+              saml_group_link = group_json['saml_group_links'].first
+
+              saml_group_link['name'] == 'saml-group' &&
+              saml_group_link['access_level'] == ::Gitlab::Access::GUEST
+            end
+          )
+        end
       end
 
       context 'when repository storage name is specified' do
@@ -132,7 +156,7 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
         end
 
         context 'for a user' do
-          before do
+          before_all do
             group_with_wiki.add_developer(user)
             group_without_wiki.add_developer(user)
           end
@@ -151,7 +175,7 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
 
   describe 'GET /groups/:id' do
     context 'group_ip_restriction' do
-      before do
+      before_all do
         create(:ip_restriction, group: private_group)
         private_group.add_maintainer(user)
       end
@@ -192,7 +216,7 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
 
       before do
         stub_licensed_features(custom_file_templates_for_namespace: true)
-        group.update_attribute(:file_template_project_id, private_project.id)
+        create(:namespace_template_setting, namespace: group, file_template_project_id: private_project.id)
       end
 
       context 'user has permission to private project' do
@@ -239,14 +263,69 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
             'ai_catalog_restricted_to_group_hierarchy',
             'ai_usage_data_collection_enabled',
             'prompt_injection_protection_level',
+            'web_search_enabled',
+            'external_agent_audit_event_content_enabled',
             'minimum_access_level_execute',
             'minimum_access_level_execute_async',
             'minimum_access_level_manage',
             'minimum_access_level_enable_on_projects',
             'include_recommended_allowed',
             'allow_all_unix_sockets',
-            'allow_project_extension'
+            'allow_project_extension',
+            'require_sandbox'
           )
+        end
+
+        context 'when on GitLab.com' do
+          before do
+            stub_saas_features(gitlab_com_subscriptions: true)
+          end
+
+          it 'returns duo_project_memory_enabled' do
+            get api("/groups/#{group.id}", user)
+
+            expect(json_response['ai_settings']).to include('duo_project_memory_enabled' => false)
+          end
+
+          it 'does not return duo_project_memory_enabled for a subgroup' do
+            subgroup = create(:group, parent: group)
+
+            get api("/groups/#{subgroup.id}", user)
+
+            expect(json_response['ai_settings']).not_to have_key('duo_project_memory_enabled')
+          end
+
+          it 'returns duo_workflow_file_attachments_enabled' do
+            get api("/groups/#{group.id}", user)
+
+            expect(json_response['ai_settings']).to include('duo_workflow_file_attachments_enabled' => true)
+          end
+
+          it 'does not return duo_workflow_file_attachments_enabled for a subgroup' do
+            subgroup = create(:group, parent: group)
+
+            get api("/groups/#{subgroup.id}", user)
+
+            expect(json_response['ai_settings']).not_to have_key('duo_workflow_file_attachments_enabled')
+          end
+        end
+
+        context 'when not on GitLab.com' do
+          before do
+            stub_saas_features(gitlab_com_subscriptions: false)
+          end
+
+          it 'does not return duo_project_memory_enabled' do
+            get api("/groups/#{group.id}", user)
+
+            expect(json_response['ai_settings']).not_to have_key('duo_project_memory_enabled')
+          end
+
+          it 'does not return duo_workflow_file_attachments_enabled' do
+            get api("/groups/#{group.id}", user)
+
+            expect(json_response['ai_settings']).not_to have_key('duo_workflow_file_attachments_enabled')
+          end
         end
 
         context 'when the user is not authenticated' do
@@ -268,6 +347,140 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
 
           expect(json_response).not_to have_key('ai_settings')
         end
+      end
+    end
+
+    context 'with AI Governance settings' do
+      include_context 'with AI features licensed'
+
+      let(:umbrella_keys) { %w[ai_governance_enabled lock_ai_governance_enabled] }
+      let(:sub_setting_keys) { Ai::Governance::SubSettings::SETTINGS_WITH_LOCKS.map(&:to_s) }
+      let(:all_keys) { umbrella_keys + sub_setting_keys }
+
+      before do
+        stub_feature_flags(ai_governance_settings_page: true)
+      end
+
+      context 'when the user is an Owner on a paid plan' do
+        before do
+          group.namespace_settings.update!(
+            ai_governance_enabled: true, ai_governance_dap_dashboard_enabled: true,
+            lock_ai_governance_mcp_auditing_enabled: true
+          )
+        end
+
+        it 'returns the settings and their locks' do
+          get api("/groups/#{group.id}", user)
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response).to include(
+            'ai_governance_enabled' => true, 'lock_ai_governance_enabled' => false,
+            'ai_governance_dap_dashboard_enabled' => true, 'lock_ai_governance_dap_dashboard_enabled' => false,
+            'ai_governance_external_agents_dashboard_enabled' => false,
+            'lock_ai_governance_external_agents_dashboard_enabled' => false,
+            'ai_governance_mcp_auditing_enabled' => false, 'lock_ai_governance_mcp_auditing_enabled' => true
+          )
+        end
+      end
+
+      context 'when the user is an instance administrator' do
+        it 'returns the settings and their locks' do
+          get api("/groups/#{group.id}", admin, admin_mode: true)
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response.keys).to include(*all_keys)
+        end
+      end
+
+      context 'when the user can only read the group' do
+        it 'does not return the settings' do
+          developer = create(:user, developer_of: group)
+
+          get api("/groups/#{group.id}", developer)
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response.keys).not_to include(*all_keys)
+        end
+      end
+
+      context 'when the user is not authenticated' do
+        it 'does not return the settings' do
+          public_group = create(:group, :public)
+
+          get api("/groups/#{public_group.id}")
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response.keys).not_to include(*all_keys)
+        end
+      end
+
+      context 'when AI features are not licensed' do
+        before do
+          stub_licensed_features(ai_features: false, ai_chat: false)
+          allow(::GitlabSubscriptions::Features).to receive(:features).and_call_original
+        end
+
+        it 'does not return the settings' do
+          get api("/groups/#{group.id}", user)
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response.keys).not_to include(*all_keys)
+        end
+      end
+
+      context 'when the ai_governance_settings_page feature flag is disabled' do
+        before do
+          stub_feature_flags(ai_governance_settings_page: false)
+        end
+
+        it 'returns only the AI Governance setting and its lock' do
+          get api("/groups/#{group.id}", user)
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response.keys).to include(*umbrella_keys)
+          expect(json_response.keys).not_to include(*sub_setting_keys)
+        end
+      end
+
+      context 'when an ancestor group locks the settings' do
+        let_it_be(:subgroup) { create(:group, parent: group) }
+
+        before do
+          group.namespace_settings.update!(
+            ai_governance_enabled: true, lock_ai_governance_enabled: true,
+            ai_governance_mcp_auditing_enabled: true, lock_ai_governance_mcp_auditing_enabled: true
+          )
+        end
+
+        it 'returns the effective lock for the subgroup' do
+          get api("/groups/#{subgroup.id}", user)
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response).to include(
+            'ai_governance_enabled' => true, 'lock_ai_governance_enabled' => true,
+            'ai_governance_mcp_auditing_enabled' => true, 'lock_ai_governance_mcp_auditing_enabled' => true,
+            'lock_ai_governance_dap_dashboard_enabled' => false
+          )
+        end
+      end
+    end
+
+    context 'when a project in the group has a group link that does not resolve to a group' do
+      let_it_be(:shared_with_group) { create(:group, :public) }
+
+      before_all do
+        create(:project_group_link, project: project, group: shared_with_group)
+        create(:project_group_link, project: project).update_column(:group_id, create(:namespace).id)
+      end
+
+      it 'returns the group and omits the unresolved link from shared_with_groups' do
+        get api("/groups/#{group.id}", user)
+
+        expect(response).to have_gitlab_http_status(:ok)
+
+        project_json = json_response['projects'].find { |project_data| project_data['id'] == project.id }
+
+        expect(project_json['shared_with_groups'].pluck('group_id')).to contain_exactly(shared_with_group.id)
       end
     end
   end
@@ -349,7 +562,7 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
       it 'does not update file_template_project_id if unlicensed' do
         stub_licensed_features(custom_file_templates_for_namespace: false)
 
-        expect { subject }.not_to change { group.reload.file_template_project_id }
+        expect { subject }.not_to change { group.reload.namespace_template_setting&.file_template_project_id }
         expect(response).to have_gitlab_http_status(:ok)
         expect(json_response).not_to have_key('file_template_project_id')
       end
@@ -357,7 +570,7 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
       it 'updates file_template_project_id if licensed' do
         stub_licensed_features(custom_file_templates_for_namespace: true)
 
-        expect { subject }.to change { group.reload.file_template_project_id }.to(project.id)
+        expect { subject }.to change { group.reload.namespace_template_setting&.file_template_project_id }.to(project.id)
         expect(response).to have_gitlab_http_status(:ok)
         expect(json_response['file_template_project_id']).to eq(project.id)
       end
@@ -380,6 +593,7 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
 
       context 'when authenticated as the admin' do
         let(:user) { create(:admin) }
+        let(:admin_mode) { true }
 
         it 'updates the group for shared_runners_minutes_limit' do
           expect { subject }.to(
@@ -458,16 +672,38 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
         with_them do
           let(:params) { { service_access_tokens_expiration_enforced: service_access_tokens_expiration_enforced } }
 
-          before do
-            group.add_owner(user)
-          end
-
           it 'updates the attribute as expected' do
             subject
 
             expect(response).to have_gitlab_http_status(:ok)
             expect(json_response['service_access_tokens_expiration_enforced']).to eq(result)
           end
+        end
+      end
+
+      context 'when the user cannot admin service accounts' do
+        let(:params) { { service_access_tokens_expiration_enforced: false } }
+
+        before do
+          stub_ability(user, group, admin_service_accounts: false)
+        end
+
+        it 'does not update the attribute' do
+          subject
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response['service_access_tokens_expiration_enforced']).to be(true)
+        end
+      end
+
+      context 'when the group is a subgroup' do
+        let_it_be(:subgroup) { create(:group, parent: group) }
+
+        it 'does not update the attribute' do
+          put api("/groups/#{subgroup.id}", user), params: { service_access_tokens_expiration_enforced: false }
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(subgroup.reload.namespace_settings.service_access_tokens_expiration_enforced).to be(true)
         end
       end
     end
@@ -487,8 +723,6 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
           let(:params) { { prevent_forking_outside_group: prevent_forking_outside_group } }
 
           before do
-            group.add_owner(user)
-
             stub_licensed_features(group_forking_protection: feature_enabled)
           end
 
@@ -620,10 +854,10 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
         end
 
         context 'when authenticated as maintainer' do
-          let(:maintainer) { create(:user) }
+          let_it_be_with_reload(:maintainer) { create(:user) }
           let(:params) { merge_request_params }
 
-          before do
+          before_all do
             group.add_maintainer(maintainer)
           end
 
@@ -741,8 +975,8 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
 
     describe 'unique_project_download* attributes', feature_category: :insider_threat do
       context 'when authenticated as group owner' do
-        let(:allowed_username) { create(:user).username }
-        let(:alerted_user_id) { create(:user).id }
+        let_it_be(:allowed_username) { create(:user).username }
+        let_it_be(:alerted_user_id) { create(:user).id }
         let(:params) do
           {
             unique_project_download_limit: 1,
@@ -755,7 +989,6 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
 
         before do
           stub_licensed_features(unique_project_download_limit: feature_available)
-          group.add_owner(user)
           subject
         end
 
@@ -803,7 +1036,9 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
     end
 
     context 'duo_availability' do
-      %w[default_on default_off never_on always_on].each do |availability|
+      include_context 'with AI features licensed'
+
+      %w[always_on default_on default_off never_on].each do |availability|
         it "updates the attribute to '#{availability}'" do
           put api("/groups/#{group.id}", user), params: { duo_availability: availability }
 
@@ -823,7 +1058,7 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
       let(:params) { { duo_core_features_enabled: true } }
 
       before do
-        stub_licensed_features(code_suggestions: true)
+        stub_licensed_features(code_suggestions: true, ai_chat: true)
       end
 
       context 'authenticated as group owner' do
@@ -840,7 +1075,7 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
           let(:params) { { duo_core_features_enabled: param_value } }
 
           before do
-            stub_licensed_features(code_suggestions: code_suggestions_enabled)
+            stub_licensed_features(code_suggestions: code_suggestions_enabled, ai_chat: code_suggestions_enabled)
           end
 
           it 'updates the attribute and exposes the field as expected' do
@@ -897,8 +1132,8 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
 
       context 'authenticated as group owner' do
         where(:feature_enabled, :param, :value, :result) do
-          false | 'duo_features_enabled' | false | nil
-          false | 'lock_duo_features_enabled' | true | nil
+          false | 'duo_features_enabled' | false | true
+          false | 'lock_duo_features_enabled' | true | false
           true | 'duo_features_enabled' | false | false
           true | 'lock_duo_features_enabled' | true | true
         end
@@ -907,22 +1142,218 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
           let(:params) { { param => value } }
 
           before do
-            group.add_owner(user)
-
-            stub_licensed_features(ai_features: feature_enabled)
+            group.namespace_settings.update!(duo_features_enabled: true, lock_duo_features_enabled: false)
+            stub_licensed_features(ai_features: feature_enabled, ai_chat: feature_enabled)
           end
 
-          it 'updates the attribute as expected' do
+          it 'stores the attribute only when AI features are licensed' do
             subject
 
             expect(response).to have_gitlab_http_status(:ok)
-            expect(json_response[param]).to eq(result)
+            expect(group.reload.public_send(param)).to eq(result)
           end
         end
       end
     end
 
+    context 'when updates that cascade settings are rate limited' do
+      let(:params) { { duo_features_enabled: false } }
+
+      before do
+        stub_licensed_features(ai_features: true)
+
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:group_cascading_settings_update, scope: { group: group }).and_return(true)
+      end
+
+      it 'returns 429 with a Retry-After header and does not update the group' do
+        expect { update_group_request }.not_to change { group.namespace_settings.reload.duo_features_enabled }
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(response.headers['Retry-After']).to eq(10.minutes.to_i)
+        expect(json_response['message']).to eq('error' => 'Too many changes to inherited settings. Try again later.')
+      end
+    end
+
+    context 'Duo settings on GitLab.com', :saas do
+      using RSpec::Parameterized::TableSyntax
+
+      include_context 'with AI features licensed'
+
+      let_it_be_with_reload(:free_group) { create(:group_with_plan, plan: :free_plan) }
+      let_it_be_with_reload(:ultimate_group) { create(:group_with_plan, plan: :ultimate_plan) }
+      let_it_be(:fix_pipeline) { create(:ai_catalog_foundational_flow, :fix_pipeline, :with_item) }
+
+      let(:stored_duo_settings) do
+        ->(target) {
+          target.reload.namespace_settings.slice(
+            :duo_features_enabled, :lock_duo_features_enabled, :duo_core_features_enabled,
+            :duo_foundational_flows_enabled, :lock_duo_foundational_flows_enabled,
+            :ai_audit_events_storage_enabled, :lock_ai_audit_events_storage_enabled, :model_prompt_cache_enabled,
+            :ai_governance_enabled, :lock_ai_governance_enabled,
+            :ai_governance_dap_dashboard_enabled, :lock_ai_governance_dap_dashboard_enabled,
+            :ai_governance_external_agents_dashboard_enabled, :lock_ai_governance_external_agents_dashboard_enabled,
+            :ai_governance_mcp_auditing_enabled, :lock_ai_governance_mcp_auditing_enabled
+          )
+        }
+      end
+
+      before_all do
+        free_group.add_owner(user)
+        ultimate_group.add_owner(user)
+      end
+
+      before do
+        stub_ee_application_setting(should_check_namespace_plan: true)
+
+        [free_group, ultimate_group].each do |target|
+          target.namespace_settings.update!(
+            duo_features_enabled: true, lock_duo_features_enabled: false, duo_core_features_enabled: false,
+            duo_foundational_flows_enabled: true, lock_duo_foundational_flows_enabled: false,
+            ai_audit_events_storage_enabled: false, lock_ai_audit_events_storage_enabled: false,
+            model_prompt_cache_enabled: true, ai_governance_enabled: false, lock_ai_governance_enabled: false,
+            ai_governance_dap_dashboard_enabled: false, lock_ai_governance_dap_dashboard_enabled: false,
+            ai_governance_external_agents_dashboard_enabled: false, lock_ai_governance_external_agents_dashboard_enabled: false,
+            ai_governance_mcp_auditing_enabled: false, lock_ai_governance_mcp_auditing_enabled: false
+          )
+        end
+      end
+
+      context 'when the group is on the free plan' do
+        where(:param, :value) do
+          :duo_features_enabled                 | false
+          :lock_duo_features_enabled            | true
+          :duo_availability                     | 'never_on'
+          :duo_foundational_flows_availability  | false
+          :duo_core_features_enabled            | true
+          :enabled_foundational_flows           | ['fix_pipeline/v1']
+          :ai_audit_events_storage_enabled      | true
+          :lock_ai_audit_events_storage_enabled | true
+          :model_prompt_cache_enabled           | false
+          :ai_governance_enabled                | true
+          :lock_ai_governance_enabled           | true
+          :ai_governance_dap_dashboard_enabled      | true
+          :lock_ai_governance_dap_dashboard_enabled | true
+          :ai_governance_external_agents_dashboard_enabled      | true
+          :lock_ai_governance_external_agents_dashboard_enabled | true
+          :ai_governance_mcp_auditing_enabled       | true
+          :lock_ai_governance_mcp_auditing_enabled  | true
+        end
+
+        with_them do
+          it 'returns success without storing or cascading the setting' do
+            expect(::Namespaces::CascadeDuoSettingsWorker).not_to receive(:perform_async)
+
+            expect { put api("/groups/#{free_group.id}", user), params: { param => value } }
+              .not_to change { stored_duo_settings.call(free_group) }
+
+            expect(response).to have_gitlab_http_status(:ok)
+          end
+        end
+
+        it 'does not return the AI Governance settings in the response' do
+          stub_feature_flags(ai_governance_settings_page: true)
+
+          put api("/groups/#{free_group.id}", user), params: { ai_governance_enabled: true }
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response.keys).not_to include(
+            'ai_governance_enabled', 'lock_ai_governance_enabled',
+            *Ai::Governance::SubSettings::SETTINGS_WITH_LOCKS.map(&:to_s)
+          )
+        end
+
+        it 'ignores every AI setting, including ones the web form does not permit' do
+          ai_settings = %w[ai_usage_data_collection_enabled web_search_enabled duo_workflow_mcp_enabled]
+
+          expect do
+            put api("/groups/#{free_group.id}", user), params: {
+              ai_settings_attributes: ai_settings.index_with(true)
+            }
+          end.not_to change { free_group.reload.ai_settings.attributes.slice(*ai_settings) }
+
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+
+        it 'ignores the Duo Code Review template project' do
+          project = create(:project, group: free_group)
+
+          expect { put api("/groups/#{free_group.id}", user), params: { duo_template_project_id: project.id } }
+            .not_to change { free_group.reload.namespace_template_setting&.duo_template_project_id }
+
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+
+        context 'with foundational agents' do
+          include_context 'with mocked Foundational Chat Agents'
+
+          it 'ignores the foundational agent statuses' do
+            statuses = [{ 'reference' => foundational_chat_agent_1_ref, 'enabled' => false }]
+
+            expect { put api("/groups/#{free_group.id}", user), params: { foundational_agents_statuses: statuses } }
+              .not_to change { free_group.reload.foundational_agents_statuses }
+
+            expect(response).to have_gitlab_http_status(:ok)
+          end
+        end
+      end
+
+      context 'when the group is on the Ultimate plan' do
+        it 'syncs AI Governance when only ai_audit_events_storage_enabled changes' do
+          put api("/groups/#{ultimate_group.id}", user), params: { ai_audit_events_storage_enabled: true }
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(stored_duo_settings.call(ultimate_group)).to include(
+            'ai_audit_events_storage_enabled' => true,
+            'ai_governance_enabled' => true,
+            'ai_governance_dap_dashboard_enabled' => true,
+            'ai_governance_external_agents_dashboard_enabled' => true,
+            'ai_governance_mcp_auditing_enabled' => true,
+            'lock_ai_governance_enabled' => false,
+            'lock_ai_governance_mcp_auditing_enabled' => false
+          )
+        end
+
+        it 'stores and cascades the settings' do
+          expect(::Namespaces::CascadeDuoSettingsWorker).to receive(:perform_async)
+
+          put api("/groups/#{ultimate_group.id}", user), params: {
+            duo_availability: 'never_on',
+            duo_core_features_enabled: true,
+            duo_foundational_flows_availability: false,
+            enabled_foundational_flows: [fix_pipeline.foundational_flow_reference],
+            ai_audit_events_storage_enabled: true,
+            lock_ai_audit_events_storage_enabled: true,
+            model_prompt_cache_enabled: false,
+            ai_governance_enabled: true,
+            lock_ai_governance_enabled: true,
+            ai_governance_dap_dashboard_enabled: true,
+            lock_ai_governance_dap_dashboard_enabled: true,
+            ai_governance_external_agents_dashboard_enabled: true,
+            lock_ai_governance_external_agents_dashboard_enabled: true,
+            ai_governance_mcp_auditing_enabled: true,
+            lock_ai_governance_mcp_auditing_enabled: true
+          }
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(stored_duo_settings.call(ultimate_group)).to eq(
+            'duo_features_enabled' => false, 'lock_duo_features_enabled' => true,
+            'duo_core_features_enabled' => true, 'duo_foundational_flows_enabled' => false,
+            'lock_duo_foundational_flows_enabled' => true, 'ai_audit_events_storage_enabled' => true,
+            'lock_ai_audit_events_storage_enabled' => true, 'model_prompt_cache_enabled' => false,
+            'ai_governance_enabled' => true, 'lock_ai_governance_enabled' => true,
+            'ai_governance_dap_dashboard_enabled' => true, 'lock_ai_governance_dap_dashboard_enabled' => true,
+            'ai_governance_external_agents_dashboard_enabled' => true, 'lock_ai_governance_external_agents_dashboard_enabled' => true,
+            'ai_governance_mcp_auditing_enabled' => true, 'lock_ai_governance_mcp_auditing_enabled' => true
+          )
+        end
+      end
+    end
+
     context 'duo_remote_flows_availability' do
+      include_context 'with AI features licensed'
+
       it 'updates duo_remote_flows_enabled field of namespace settings' do
         expect do
           put api("/groups/#{group.id}", user), params: { duo_remote_flows_availability: false }
@@ -931,9 +1362,63 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
 
         expect(response).to have_gitlab_http_status(:ok)
       end
+
+      context 'when ai_workflows feature is available' do
+        before do
+          stub_licensed_features(ai_workflows: true)
+        end
+
+        it 'returns the disabled and locked settings in the response' do
+          put api("/groups/#{group.id}", user), params: { duo_remote_flows_availability: false }
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response).to include('duo_remote_flows_enabled' => false, 'lock_duo_remote_flows_enabled' => true)
+        end
+
+        it 'returns the enabled and unlocked settings in the response' do
+          group.namespace_settings.update!(duo_remote_flows_availability: false)
+
+          put api("/groups/#{group.id}", user), params: { duo_remote_flows_availability: true }
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response).to include('duo_remote_flows_enabled' => true, 'lock_duo_remote_flows_enabled' => false)
+        end
+      end
+    end
+
+    context 'duo_scheduled_automations_availability' do
+      include_context 'with AI features licensed'
+
+      it 'updates duo_scheduled_triggers_enabled field of namespace settings' do
+        expect do
+          put api("/groups/#{group.id}", user), params: { duo_scheduled_automations_availability: false }
+        end.to change { group.reload.duo_scheduled_triggers_enabled }.from(true).to(false)
+          .and change { group.reload.lock_duo_scheduled_triggers_enabled }.from(false).to(true)
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+    end
+
+    context 'duo_code_suggestions_availability' do
+      before do
+        stub_licensed_features(ai_features: true)
+      end
+
+      it 'updates duo_code_suggestions_enabled field of namespace settings' do
+        expect do
+          put api("/groups/#{group.id}", user), params: { duo_code_suggestions_availability: false }
+        end.to change { group.reload.duo_code_suggestions_enabled }.from(true).to(false)
+          .and change { group.reload.lock_duo_code_suggestions_enabled }.from(false).to(true)
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response['duo_code_suggestions_enabled']).to be(false)
+        expect(json_response['lock_duo_code_suggestions_enabled']).to be(true)
+      end
     end
 
     context 'ai_audit_events_storage_enabled' do
+      include_context 'with AI features licensed'
+
       it_behaves_like 'updates a group setting correctly' do
         let(:params) { { ai_audit_events_storage_enabled: true } }
         let(:from) { false }
@@ -943,11 +1428,104 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
     end
 
     context 'lock_ai_audit_events_storage_enabled' do
+      include_context 'with AI features licensed'
+
       it_behaves_like 'updates a group setting correctly' do
         let(:params) { { lock_ai_audit_events_storage_enabled: true } }
         let(:from) { false }
         let(:to) { true }
         let(:changed_property) { :lock_ai_audit_events_storage_enabled }
+      end
+    end
+
+    context 'ai_governance_enabled' do
+      include_context 'with AI features licensed'
+
+      it_behaves_like 'updates a group setting correctly' do
+        let(:params) { { ai_governance_enabled: true } }
+        let(:from) { false }
+        let(:to) { true }
+        let(:changed_property) { :ai_governance_enabled }
+      end
+    end
+
+    context 'lock_ai_governance_enabled' do
+      include_context 'with AI features licensed'
+
+      it_behaves_like 'updates a group setting correctly' do
+        let(:params) { { lock_ai_governance_enabled: true } }
+        let(:from) { false }
+        let(:to) { true }
+        let(:changed_property) { :lock_ai_governance_enabled }
+      end
+    end
+
+    %i[
+      ai_governance_dap_dashboard_enabled lock_ai_governance_dap_dashboard_enabled
+      ai_governance_external_agents_dashboard_enabled lock_ai_governance_external_agents_dashboard_enabled
+      ai_governance_mcp_auditing_enabled lock_ai_governance_mcp_auditing_enabled
+    ].each do |setting|
+      context setting.to_s do
+        include_context 'with AI features licensed'
+
+        it_behaves_like 'updates a group setting correctly' do
+          let(:params) { { setting => true } }
+          let(:from) { false }
+          let(:to) { true }
+          let(:changed_property) { setting }
+        end
+      end
+    end
+
+    context 'when the ai_governance_settings_page feature flag is disabled' do
+      include_context 'with AI features licensed'
+
+      let(:sub_settings) { Ai::Governance::SubSettings::SETTINGS_WITH_LOCKS.index_with(true) }
+
+      before do
+        stub_feature_flags(ai_governance_settings_page: false)
+      end
+
+      it 'ignores the AI Governance sub-settings' do
+        expect { put api("/groups/#{group.id}", user), params: sub_settings }
+          .not_to change { group.reload.namespace_settings.attributes.slice(*sub_settings.keys.map(&:to_s)) }
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+
+      it 'does not return the sub-settings but returns the AI Governance setting' do
+        put api("/groups/#{group.id}", user), params: sub_settings.merge(ai_governance_enabled: true)
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response).to include('ai_governance_enabled' => true, 'lock_ai_governance_enabled' => false)
+        expect(json_response.keys).not_to include(*sub_settings.keys.map(&:to_s))
+      end
+    end
+
+    context 'when returning the AI Governance settings' do
+      include_context 'with AI features licensed'
+
+      let(:sub_settings) { Ai::Governance::SubSettings::SETTINGS_WITH_LOCKS.index_with(true) }
+      let(:all_keys) { %w[ai_governance_enabled lock_ai_governance_enabled] + sub_settings.keys.map(&:to_s) }
+
+      before do
+        stub_feature_flags(ai_governance_settings_page: true)
+      end
+
+      it 'returns the values that were just written to an Owner' do
+        put api("/groups/#{group.id}", user),
+          params: sub_settings.merge(ai_governance_enabled: true, lock_ai_governance_enabled: true)
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response).to include(all_keys.index_with(true))
+      end
+
+      it 'returns the settings to an instance administrator' do
+        put api("/groups/#{group.id}", admin, admin_mode: true), params: { ai_governance_enabled: true }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response.keys).to include(*all_keys)
+        expect(json_response['ai_governance_enabled']).to be(true)
       end
     end
 
@@ -958,6 +1536,8 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
     # whenever an ancestor group had a Duo availability attribute locked and the
     # child group's settings form was saved, even for an unrelated Duo setting.
     context 'when an ancestor group locks a Duo availability attribute' do
+      include_context 'with AI features licensed'
+
       using RSpec::Parameterized::TableSyntax
 
       let_it_be_with_reload(:parent_group) { create(:group) }
@@ -1009,6 +1589,8 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
     # settings, the `_availability=` setter must be a no-op so that
     # PUT /api/v4/groups/:id returns 200 instead of 400.
     context 'when an instance-level application setting locks a Duo availability attribute' do
+      include_context 'with AI features licensed'
+
       using RSpec::Parameterized::TableSyntax
 
       let_it_be_with_reload(:root_group) { create(:group) }
@@ -1056,7 +1638,6 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
       end
 
       before do
-        group.add_owner(user)
         stub_licensed_features(built_in_project_templates_enabled: true)
       end
 
@@ -1091,7 +1672,7 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
       context 'when the user is not a group owner' do
         let_it_be(:non_owner) { create(:user) }
 
-        before do
+        before_all do
           group.add_maintainer(non_owner)
         end
 
@@ -1114,6 +1695,8 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
     end
 
     context 'duo_template_project_id' do
+      include_context 'with AI features licensed'
+
       let_it_be(:project_in_group) { create(:project, group: group) }
 
       it 'sets the duo_template_project_id on the namespace_template_setting' do
@@ -1150,15 +1733,117 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
       end
     end
 
+    context 'with Duo code review decision settings', :saas do
+      before do
+        stub_ee_application_setting(should_check_namespace_plan: true)
+        group.namespace_settings.update!(
+          duo_features_enabled: true,
+          duo_foundational_flows_enabled: true,
+          experiment_features_enabled: true
+        )
+      end
+
+      it 'persists the settings' do
+        put api("/groups/#{group.id}", user), params: { duo_code_review_decisions_enabled: true }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(group.namespace_settings.reload).to have_attributes(duo_code_review_decisions_enabled: true)
+      end
+
+      context 'when Duo code review decisions are not available' do
+        before do
+          group.namespace_settings.update!(duo_features_enabled: false)
+        end
+
+        it 'ignores the settings' do
+          put api("/groups/#{group.id}", user), params: { duo_code_review_decisions_enabled: true }
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(group.namespace_settings.reload.attributes).to include('duo_code_review_decisions_enabled' => nil)
+        end
+      end
+    end
+
+    context 'with Duo Code Review level settings' do
+      let(:params) { { duo_code_review_level_allowed: true, duo_code_review_default_level: 'standard' } }
+
+      before do
+        allow(::Gitlab::Duo::CodeReview).to receive(:level_settings_available?).and_return(available)
+      end
+
+      context 'when the settings are available' do
+        let(:available) { true }
+
+        it 'updates and exposes the settings', :aggregate_failures do
+          put api("/groups/#{group.id}", user), params: params
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response).to include(
+            'duo_code_review_level_allowed' => true,
+            'duo_code_review_default_level' => 'standard'
+          )
+          expect(json_response).not_to include('lock_duo_code_review_default_depth')
+          expect(group.reload.namespace_settings.duo_code_review_default_depth).to eq('standard')
+        end
+
+        context 'when standard reviews are not allowed' do
+          let(:params) { { duo_code_review_level_allowed: false, duo_code_review_default_level: 'standard' } }
+
+          it 'saves the default level as lite', :aggregate_failures do
+            put api("/groups/#{group.id}", user), params: params
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(json_response).to include(
+              'duo_code_review_level_allowed' => false,
+              'duo_code_review_default_level' => 'lite'
+            )
+          end
+        end
+
+        it 'rejects an unknown level' do
+          put api("/groups/#{group.id}", user), params: { duo_code_review_default_level: 'extreme' }
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+        end
+
+        where(:param) { %i[duo_code_review_level_allowed duo_code_review_default_level] }
+
+        with_them do
+          before do
+            group.namespace_settings.update!(duo_code_review_depth_allowed: true, duo_code_review_default_depth: 'standard')
+          end
+
+          it 'rejects null', :aggregate_failures do
+            expect(::Namespaces::CascadeDuoSettingsWorker).not_to receive(:perform_async)
+
+            put api("/groups/#{group.id}", user), params: { param => nil }, as: :json
+
+            expect(response).to have_gitlab_http_status(:bad_request)
+          end
+        end
+      end
+
+      context 'when the settings are not available' do
+        let(:available) { false }
+
+        it 'ignores the settings', :aggregate_failures do
+          put api("/groups/#{group.id}", user), params: params
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response).not_to include('duo_code_review_default_level')
+          expect(group.reload.namespace_settings.read_attribute(:duo_code_review_default_depth)).to be_nil
+        end
+      end
+    end
+
     context 'auto_duo_code_review_enabled', :saas do
       using RSpec::Parameterized::TableSyntax
 
-      let!(:duo_enterprise_add_on) { create(:gitlab_subscription_add_on, :duo_enterprise) }
+      let_it_be(:duo_enterprise_add_on) { create(:gitlab_subscription_add_on, :duo_enterprise) }
       let_it_be(:code_review_foundational_flow) { create(:ai_catalog_item, :with_foundational_flow_reference) }
 
       before do
         stub_ee_application_setting(should_check_namespace_plan: true)
-        group.add_owner(user)
       end
 
       context 'authenticated as group owner' do
@@ -1195,10 +1880,13 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
 
         context 'with DAP flow' do
           before do
-            allow(::Ai::Catalog::FoundationalFlow).to receive(:[])
-              .with('code_review/v1')
+            allow(::Ai::Catalog::FoundationalFlow).to receive(:code_review_v1)
               .and_return(
-                instance_double(::Ai::Catalog::FoundationalFlow, catalog_item: code_review_foundational_flow)
+                instance_double(
+                  ::Ai::Catalog::FoundationalFlow,
+                  catalog_item: code_review_foundational_flow,
+                  foundational_flow_reference: 'code_review/v1'
+                )
               )
           end
 
@@ -1313,13 +2001,12 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
     end
 
     context 'prevent_sharing_groups_outside_hierarchy' do
-      context 'when block seat overages is enabled for the group', :saas do
+      context 'when block seat overages is enabled for the group', :saas, :saas_gitlab_com_subscriptions do
         before_all do
           create(:gitlab_subscription, :premium, namespace: group)
         end
 
         before do
-          stub_saas_features(gitlab_com_subscriptions: true)
           group.namespace_settings.update!(seat_control: :block_overages)
         end
 
@@ -1346,9 +2033,37 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
 
         expect(response).to have_gitlab_http_status(:ok)
       end
+
+      context 'when the group Duo availability is admin-locked' do
+        let_it_be(:locked_group) do
+          create(:group, owners: user).tap do |locked_group|
+            locked_group.namespace_settings.update!(
+              duo_features_enabled: false, lock_duo_features_enabled: true, admin_locked_duo_features_enabled: true
+            )
+          end
+        end
+
+        let_it_be(:locked_integration) { create(:amazon_q_integration, instance: false, group: locked_group) }
+
+        before do
+          allow(::Ai::AmazonQ).to receive(:connected?).and_return(true)
+        end
+
+        it 'does not let an owner enable Amazon Q auto review' do
+          expect do
+            put api("/groups/#{locked_group.id}", user), params: { amazon_q_auto_review_enabled: true }
+          end.not_to change { locked_integration.reload.auto_review_enabled }.from(false)
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(json_response['message']['amazon_q_auto_review_enabled'])
+            .to include('is locked by an instance administrator and can only be changed by an instance administrator.')
+        end
+      end
     end
 
     context 'duo_workflow_mcp_enabled' do
+      include_context 'with AI features licensed'
+
       it_behaves_like 'updates a group setting correctly' do
         let(:params) { { ai_settings_attributes: { duo_workflow_mcp_enabled: true } } }
         let(:from) { false }
@@ -1358,15 +2073,34 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
     end
 
     context 'foundational_agents_default_enabled' do
+      include_context 'with AI features licensed'
+
       it_behaves_like 'updates a group setting correctly' do
         let(:params) { { ai_settings_attributes: { foundational_agents_default_enabled: false } } }
         let(:from) { true }
         let(:to) { false }
         let(:changed_property) { :foundational_agents_default_enabled }
       end
+
+      it 'emits an audit event' do
+        stub_licensed_features(extended_audit_events: true)
+
+        expect do
+          put api("/groups/#{group.id}", user),
+            params: { ai_settings_attributes: { foundational_agents_default_enabled: false } }
+        end.to change { AuditEventReader.count }.by(1)
+
+        audit_event = AuditEventReader.last
+        expect(audit_event.details[:event_name]).to eq('foundational_agents_default_enabled_updated')
+        expect(audit_event.details[:from]).to be(true)
+        expect(audit_event.details[:to]).to be(false)
+        expect(audit_event.details[:target_details]).to eq(group.full_path)
+      end
     end
 
     context 'duo_agent_platform_enabled' do
+      include_context 'with AI features licensed'
+
       it_behaves_like 'updates a group setting correctly' do
         let(:params) { { ai_settings_attributes: { duo_agent_platform_enabled: false } } }
         let(:from) { true }
@@ -1376,6 +2110,8 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
     end
 
     context 'ai_usage_data_collection_enabled' do
+      include_context 'with AI features licensed'
+
       it_behaves_like 'updates a group setting correctly' do
         let(:params) { { ai_settings_attributes: { ai_usage_data_collection_enabled: true } } }
         let(:from) { false }
@@ -1385,6 +2121,8 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
     end
 
     context 'include_recommended_allowed' do
+      include_context 'with AI features licensed'
+
       it 'updates the setting' do
         expect do
           put api("/groups/#{group.id}", user),
@@ -1396,6 +2134,8 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
     end
 
     context 'allow_all_unix_sockets' do
+      include_context 'with AI features licensed'
+
       it 'updates the setting' do
         expect do
           put api("/groups/#{group.id}", user),
@@ -1407,6 +2147,8 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
     end
 
     context 'allow_project_extension' do
+      include_context 'with AI features licensed'
+
       it 'updates the setting' do
         expect do
           put api("/groups/#{group.id}", user),
@@ -1417,7 +2159,56 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
       end
     end
 
+    context 'require_sandbox' do
+      include_context 'with AI features licensed'
+
+      it 'updates the setting' do
+        expect do
+          put api("/groups/#{group.id}", user),
+            params: { ai_settings_attributes: { require_sandbox: true } }
+        end.to change { group.reload.ai_settings.require_sandbox }.from(false).to(true)
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+    end
+
+    context 'auto_model_routing_enabled' do
+      include_context 'with AI features licensed'
+
+      before do
+        stub_saas_features(gitlab_com_subscriptions: true)
+      end
+
+      it 'updates the setting' do
+        expect do
+          put api("/groups/#{group.id}", user),
+            params: { ai_settings_attributes: { auto_model_routing_enabled: false } }
+        end.to change { group.reload.ai_settings.auto_model_routing_enabled }.from(nil).to(false)
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+    end
+
+    context 'auto_mode_classifier_enabled' do
+      include_context 'with AI features licensed'
+
+      before do
+        stub_saas_features(gitlab_com_subscriptions: true)
+      end
+
+      it 'updates the setting' do
+        expect do
+          put api("/groups/#{group.id}", user),
+            params: { ai_settings_attributes: { auto_mode_classifier_enabled: false } }
+        end.to change { group.reload.ai_settings.auto_mode_classifier_enabled }.from(nil).to(false)
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+    end
+
     context 'ai_catalog_restricted_to_group_hierarchy' do
+      include_context 'with AI features licensed'
+
       it_behaves_like 'updates a group setting correctly' do
         let(:params) { { ai_settings_attributes: { ai_catalog_restricted_to_group_hierarchy: true } } }
         let(:from) { false }
@@ -1465,7 +2256,221 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
       end
     end
 
+    context 'external_agent_audit_event_content_enabled' do
+      include_context 'with AI features licensed'
+
+      it 'is reported for a top-level group' do
+        group.ai_settings.update!(external_agent_audit_event_content_enabled: false)
+
+        get api("/groups/#{group.id}", user)
+
+        expect(json_response['ai_settings']['external_agent_audit_event_content_enabled']).to be(false)
+      end
+
+      it 'is not reported for a subgroup, where the top-level group decides' do
+        subgroup = create(:group, parent: group)
+        group.ai_settings.update!(external_agent_audit_event_content_enabled: false)
+
+        get api("/groups/#{subgroup.id}", user)
+
+        expect(json_response['ai_settings']).not_to have_key('external_agent_audit_event_content_enabled')
+      end
+
+      it_behaves_like 'updates a group setting correctly' do
+        let(:params) { { ai_settings_attributes: { external_agent_audit_event_content_enabled: false } } }
+        let(:from) { true }
+        let(:to) { false }
+        let(:changed_property) { :external_agent_audit_event_content_enabled }
+      end
+
+      it 'emits an audit event' do
+        stub_licensed_features(extended_audit_events: true)
+
+        expect do
+          put api("/groups/#{group.id}", user),
+            params: { ai_settings_attributes: { external_agent_audit_event_content_enabled: false } }
+        end.to change { AuditEventReader.count }.by(1)
+
+        expect(AuditEventReader.last.details).to include(
+          event_name: 'external_agent_audit_event_content_enabled_updated', from: true, to: false)
+      end
+
+      context 'when called on a sub-group' do
+        let_it_be(:subgroup) { create(:group, parent: group) }
+        let_it_be(:subgroup_owner) { create(:user, owner_of: subgroup) }
+
+        it 'rejects the update with a validation error' do
+          put api("/groups/#{subgroup.id}", subgroup_owner),
+            params: { ai_settings_attributes: { external_agent_audit_event_content_enabled: false } }
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(json_response['message']['ai_settings.external_agent_audit_event_content_enabled'])
+            .to include('can only be set for top-level groups')
+        end
+      end
+    end
+
+    context 'web_search_enabled' do
+      include_context 'with AI features licensed'
+
+      it_behaves_like 'updates a group setting correctly' do
+        let(:params) { { ai_settings_attributes: { web_search_enabled: true } } }
+        let(:from) { false }
+        let(:to) { true }
+        let(:changed_property) { :web_search_enabled }
+      end
+
+      it 'emits an audit event' do
+        stub_licensed_features(extended_audit_events: true)
+
+        expect do
+          put api("/groups/#{group.id}", user),
+            params: { ai_settings_attributes: { web_search_enabled: true } }
+        end.to change { AuditEventReader.count }.by(1)
+
+        audit_event = AuditEventReader.last
+        expect(audit_event.details[:event_name]).to eq('web_search_enabled_updated')
+        expect(audit_event.details[:from]).to be(false)
+        expect(audit_event.details[:to]).to be(true)
+        expect(audit_event.details[:target_details]).to eq(group.full_path)
+      end
+
+      context 'when called on a sub-group' do
+        let_it_be(:subgroup) { create(:group, parent: group) }
+        let_it_be(:subgroup_owner) { create(:user, owner_of: subgroup) }
+
+        it 'rejects the update with a validation error' do
+          put api("/groups/#{subgroup.id}", subgroup_owner),
+            params: { ai_settings_attributes: { web_search_enabled: true } }
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(json_response['message']).to have_key('ai_settings.web_search_enabled')
+          expect(json_response['message']['ai_settings.web_search_enabled'])
+            .to include('can only be set for top-level groups')
+        end
+      end
+    end
+
+    context 'duo_project_memory_enabled' do
+      include_context 'with AI features licensed'
+
+      it 'saves the setting on a root group' do
+        put api("/groups/#{group.id}", user),
+          params: { ai_settings_attributes: { duo_project_memory_enabled: true } }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(group.ai_settings.reload.duo_project_memory_enabled).to be(true)
+      end
+
+      it 'emits an audit event' do
+        stub_licensed_features(extended_audit_events: true)
+
+        expect do
+          put api("/groups/#{group.id}", user),
+            params: { ai_settings_attributes: { duo_project_memory_enabled: true } }
+        end.to change { AuditEventReader.count }.by(1)
+
+        audit_event = AuditEventReader.last
+        expect(audit_event.details[:event_name]).to eq('duo_project_memory_enabled_updated')
+        expect(audit_event.details[:from]).to be(false)
+        expect(audit_event.details[:to]).to be(true)
+      end
+
+      context 'when called on a sub-group' do
+        let_it_be(:subgroup) { create(:group, parent: group) }
+        let_it_be(:subgroup_owner) { create(:user, owner_of: subgroup) }
+
+        it 'rejects the update with a validation error' do
+          put api("/groups/#{subgroup.id}", subgroup_owner),
+            params: { ai_settings_attributes: { duo_project_memory_enabled: true } }
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(json_response['message']).to have_key('ai_settings.duo_project_memory_enabled')
+          expect(json_response['message']['ai_settings.duo_project_memory_enabled'])
+            .to include('can only be set for top-level groups')
+        end
+      end
+    end
+
+    context 'duo_workflow_file_attachments_enabled' do
+      include_context 'with AI features licensed'
+
+      let(:params) { { ai_settings_attributes: { duo_workflow_file_attachments_enabled: false } } }
+
+      context 'on GitLab.com' do
+        before do
+          stub_saas_features(gitlab_com_subscriptions: true)
+        end
+
+        it_behaves_like 'updates a group setting correctly' do
+          let(:params) { { ai_settings_attributes: { duo_workflow_file_attachments_enabled: false } } }
+          let(:from) { true }
+          let(:to) { false }
+          let(:changed_property) { :duo_workflow_file_attachments_enabled }
+        end
+
+        it 'emits an audit event' do
+          stub_licensed_features(extended_audit_events: true)
+
+          expect do
+            put api("/groups/#{group.id}", user), params: params
+          end.to change { AuditEventReader.count }.by(1)
+
+          audit_event = AuditEventReader.last
+          expect(audit_event.details[:event_name]).to eq('duo_workflow_file_attachments_enabled_updated')
+          expect(audit_event.details[:from]).to be(true)
+          expect(audit_event.details[:to]).to be(false)
+          expect(audit_event.details[:target_details]).to eq(group.full_path)
+        end
+
+        context 'when called on a sub-group' do
+          let_it_be(:subgroup) { create(:group, parent: group) }
+          let_it_be(:subgroup_owner) { create(:user, owner_of: subgroup) }
+
+          it 'rejects the update with a validation error' do
+            put api("/groups/#{subgroup.id}", subgroup_owner), params: params
+
+            expect(response).to have_gitlab_http_status(:bad_request)
+            expect(json_response['message']['ai_settings.duo_workflow_file_attachments_enabled'])
+              .to include('can only be set for top-level groups')
+          end
+
+          it 'does not emit an audit event' do
+            stub_licensed_features(extended_audit_events: true)
+
+            expect do
+              put api("/groups/#{subgroup.id}", subgroup_owner), params: params
+            end.not_to change { AuditEventReader.count }
+          end
+        end
+      end
+
+      context 'on self-managed' do
+        before do
+          stub_saas_features(gitlab_com_subscriptions: false)
+        end
+
+        it 'ignores the setting, because the instance setting applies instead' do
+          put api("/groups/#{group.id}", user),
+            params: { ai_settings_attributes: { duo_workflow_file_attachments_enabled: false } }
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(group.reload.duo_workflow_file_attachments_enabled).to be(true)
+        end
+
+        it 'does not emit an audit event' do
+          stub_licensed_features(extended_audit_events: true)
+
+          expect do
+            put api("/groups/#{group.id}", user), params: params
+          end.not_to change { AuditEventReader.count }
+        end
+      end
+    end
+
     context 'foundational_agents_statuses' do
+      include_context 'with AI features licensed'
+
       include_context 'with mocked Foundational Chat Agents'
 
       let(:foundational_agents_statuses) { nil }
@@ -1526,9 +2531,21 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
           expect(response).to have_gitlab_http_status(:bad_request)
         end
       end
+
+      context 'when the list has an element that is not an object' do
+        let(:foundational_agents_statuses) { [''] }
+
+        it 'is bad request' do
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(json_response['message']['foundational_agents_statuses'])
+            .to contain_exactly('must be an array of objects')
+        end
+      end
     end
 
     context 'minimum_access_level_execute' do
+      include_context 'with AI features licensed'
+
       it 'updates minimum_access_level_execute field of namespace AI settings' do
         put api("/groups/#{group.id}", user), params: { ai_settings_attributes: { minimum_access_level_execute: ::Gitlab::Access::DEVELOPER } }
 
@@ -1555,6 +2572,8 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
     end
 
     context 'minimum_access_level_execute_async' do
+      include_context 'with AI features licensed'
+
       it 'updates minimum_access_level_execute_async field of namespace AI settings' do
         put api("/groups/#{group.id}", user), params: { ai_settings_attributes: { minimum_access_level_execute_async: ::Gitlab::Access::DEVELOPER } }
 
@@ -1581,6 +2600,8 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
     end
 
     context 'minimum_access_level_manage' do
+      include_context 'with AI features licensed'
+
       it 'updates minimum_access_level_manage field of namespace AI settings' do
         put api("/groups/#{group.id}", user), params: { ai_settings_attributes: { minimum_access_level_manage: ::Gitlab::Access::MAINTAINER } }
 
@@ -1607,6 +2628,8 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
     end
 
     context 'minimum_access_level_enable_on_projects' do
+      include_context 'with AI features licensed'
+
       it 'updates minimum_access_level_enable_on_projects field of namespace AI settings' do
         put api("/groups/#{group.id}", user), params: { ai_settings_attributes: { minimum_access_level_enable_on_projects: ::Gitlab::Access::MAINTAINER } }
 
@@ -1644,8 +2667,6 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
           let(:params) { { web_based_commit_signing_enabled: true } }
 
           before do
-            group.add_owner(user)
-
             stub_saas_features(repositories_web_based_commit_signing: feature_available)
           end
 
@@ -1673,8 +2694,6 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
           let(:params) { { allow_personal_snippets: value } }
 
           before do
-            group.add_owner(user)
-
             stub_licensed_features(domain_verification: true, allow_personal_snippets: true)
             stub_saas_features(allow_personal_snippets: feature_available)
           end
@@ -1690,6 +2709,8 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
     end
 
     context 'duo_namespace_access_rules', :saas do
+      include_context 'with AI features licensed'
+
       let_it_be(:sub_group_a) { create(:group, parent: group) }
       let_it_be(:sub_group_b) { create(:group, parent: group) }
       let(:ai_feature_rules) do
@@ -1702,9 +2723,8 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
       let(:params) { { duo_namespace_access_rules: ai_feature_rules } }
 
       before do
-        group.add_owner(user)
         # Reset state that may leak from other tests via let_it_be(:group).
-        # When duo_foundational_flows_enabled is true, duo_code_review_dap_available?
+        # When duo_foundational_flows_enabled is true, Gitlab::Duo::CodeReview.dap_available?
         # triggers an extra catalog_item query that pushes the count over the
         # QueryLimiting threshold of 107 set in lib/api/groups.rb#check_query_limit.
         group.namespace_settings.update_column(:duo_foundational_flows_enabled, false)
@@ -1738,6 +2758,28 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
         )
       end
 
+      context 'when the rules are already stored' do
+        before do
+          put api("/groups/#{group.id}", user), params: params
+        end
+
+        it 'keeps the rows, returns them, and writes no audit event' do
+          expect(group.ai_feature_rules.count).to eq(3)
+          expect(::Ai::FeatureAccessRuleAuditor).not_to receive(:new)
+
+          expect { put api("/groups/#{group.id}", user), params: params }
+            .not_to change { group.ai_feature_rules.pluck(:id).sort }
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response['duo_namespace_access_rules']).to contain_exactly(
+            hash_including('through_namespace' => hash_including('id' => sub_group_a.id),
+              'features' => contain_exactly('duo_classic', 'duo_agent_platform')),
+            hash_including('through_namespace' => hash_including('id' => sub_group_b.id),
+              'features' => ['duo_agent_platform'])
+          )
+        end
+      end
+
       context 'with an invalid entity' do
         let(:ai_feature_rules) do
           [
@@ -1753,6 +2795,24 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
             'Accessible entity is not included in the list'
           )
         end
+
+        it 'keeps the existing rules', :aggregate_failures do
+          create(:ai_namespace_feature_access_rules, :duo_agent_platform,
+            through_namespace: sub_group_b, root_namespace: group)
+
+          put api("/groups/#{group.id}", user), params: params
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+
+          get api("/groups/#{group.id}", user)
+
+          expect(json_response['duo_namespace_access_rules']).to contain_exactly(
+            hash_including(
+              'through_namespace' => hash_including('id' => sub_group_b.id),
+              'features' => ['duo_agent_platform']
+            )
+          )
+        end
       end
 
       context 'when the user lacks admin_namespace on a through_namespace' do
@@ -1766,6 +2826,16 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
 
           expect(response).to have_gitlab_http_status(:forbidden)
           expect(group.reload.ai_feature_rules.count).to eq(0)
+        end
+
+        it 'keeps the existing rules' do
+          existing_rule = create(:ai_namespace_feature_access_rules, :duo_agent_platform,
+            through_namespace: sub_group_b, root_namespace: group)
+
+          put api("/groups/#{group.id}", user), params: params
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+          expect(group.reload.ai_feature_rules).to contain_exactly(existing_rule)
         end
       end
     end
@@ -1834,6 +2904,29 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
         group_attributes = attributes_for_group_api ldap_cn: 'ldap-group', ldap_access: Gitlab::Access::DEVELOPER
 
         expect { post api("/groups", admin), params: group_attributes }.to change { LdapGroupLink.count }.by(1)
+      end
+
+      it "audits the ldap_group_link created via the legacy ldap_cn/ldap_access params" do
+        group_attributes = attributes_for_group_api ldap_cn: 'ldap-group', ldap_access: Gitlab::Access::DEVELOPER
+
+        post api("/groups", admin), params: group_attributes
+
+        expect(AuditEventReader.where(event_name: 'ldap_group_link_created')).to be_one
+      end
+
+      it "creates an ldap_group_link for a non-admin group owner, matching pre-existing legacy behavior" do
+        group_attributes = attributes_for_group_api ldap_cn: 'ldap-group', ldap_access: Gitlab::Access::DEVELOPER
+
+        expect { post api("/groups", user), params: group_attributes }.to change { LdapGroupLink.count }.by(1)
+        expect(response).to have_gitlab_http_status(:created)
+      end
+
+      it "audits the ldap_group_link created via the legacy params for a non-admin group owner" do
+        group_attributes = attributes_for_group_api ldap_cn: 'ldap-group', ldap_access: Gitlab::Access::DEVELOPER
+
+        post api("/groups", user), params: group_attributes
+
+        expect(AuditEventReader.where(event_name: 'ldap_group_link_created')).to be_one
       end
 
       context 'when shared_runners_minutes_limit is given' do
@@ -1965,8 +3058,9 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
       end
 
       before do
-        # Loading user_detail.provisioned_by_group adds extra SQL queries.
-        allow(Gitlab::QueryLimiting::Transaction).to receive(:threshold).and_return(113)
+        # Loading user_detail.provisioned_by_group adds extra SQL queries. +2 for the member-creation lock
+        # (lock_member_creation), until the unique index replaces it: https://gitlab.com/gitlab-org/gitlab/-/work_items/565352
+        allow(Gitlab::QueryLimiting::Transaction).to receive(:threshold).and_return(115)
       end
 
       it 'forbids creating a top-level group' do
@@ -2265,6 +3359,24 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
           stub_licensed_features(audit_events: true)
         end
 
+        it_behaves_like 'rate limited endpoint', rate_limit_key: :group_audit_events_api do
+          let_it_be(:second_user) { create(:user) }
+
+          let(:current_user) { user }
+
+          before_all do
+            group.add_owner(second_user)
+          end
+
+          def request
+            get api(path, user)
+          end
+
+          def request_with_second_scope
+            get api(path, second_user)
+          end
+        end
+
         let_it_be(:group_audit_event_1) { create(:audit_events_group_audit_event, created_at: Date.new(2000, 1, 10), group_id: group.id) }
         let_it_be(:group_audit_event_2) { create(:audit_events_group_audit_event, created_at: Date.new(2000, 1, 15), group_id: group.id) }
         let_it_be(:group_audit_event_3) { create(:audit_events_group_audit_event, created_at: Date.new(2000, 1, 20), group_id: group.id) }
@@ -2301,6 +3413,20 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
             let(:first_record) { group_audit_event_3 }
             let(:second_record) { group_audit_event_2 }
             let(:api_call) { api(path, admin, admin_mode: true) }
+          end
+
+          context 'with keyset pagination and per_page above the maximum' do
+            include PaginationHelpers
+
+            it 'caps the page size at the maximum' do
+              allow(Kaminari.config).to receive(:max_per_page).and_return(2)
+
+              get api(path, user), params: { pagination: 'keyset', per_page: 3 }
+
+              expect(response).to have_gitlab_http_status(:ok)
+              expect(json_response.size).to eq(2)
+              expect(pagination_params_from_next_url(response)['per_page']).to eq('2')
+            end
           end
 
           context 'created_before parameter' do
@@ -2360,18 +3486,39 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
 
     context 'when authenticated, as a member' do
       let_it_be(:developer) { create(:user) }
-      let(:audit_event) { create(:audit_events_group_audit_event, group_id: group.id, author_id: developer.id) }
+      let_it_be(:audit_event) { create(:audit_events_group_audit_event, group_id: group.id, author_id: developer.id) }
       let(:path) { "/groups/#{group.id}/audit_events/#{audit_event.id}" }
+
+      before_all do
+        group.add_developer(developer)
+      end
 
       before do
         stub_licensed_features(audit_events: true)
-        group.add_developer(developer)
       end
 
       it_behaves_like 'authorizing granular token permissions', :read_audit_event do
         let(:boundary_object) { group }
         let(:request) do
           get api(path, personal_access_token: pat)
+        end
+      end
+
+      it_behaves_like 'rate limited endpoint', rate_limit_key: :group_audit_events_api do
+        let_it_be(:second_user) { create(:user) }
+
+        let(:current_user) { developer }
+
+        before_all do
+          group.add_developer(second_user)
+        end
+
+        def request
+          get api(path, developer)
+        end
+
+        def request_with_second_scope
+          get api(path, second_user)
         end
       end
 
@@ -2983,7 +4130,7 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
       end
 
       context 'when no ssh certificates are found' do
-        before do
+        before_all do
           private_group.add_owner(user)
         end
 
@@ -3004,6 +4151,7 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
         expect(json_response.length).to eq 2
         expect(json_response.first['title']).to include('My title')
         expect(json_response.first['key']).to include('ssh-rsa ')
+        expect(json_response.first['fingerprint']).to include('SHA256:')
       end
 
       it_behaves_like 'authorizing granular token permissions', :read_ssh_certificate do
@@ -3081,7 +4229,8 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
         request
         expect(response).to have_gitlab_http_status(:created)
         expect(json_response['title']).to eq('ssh cert from post request')
-        expect(json_response['key']).to include('ssh-rsa ')
+        expect(json_response['key']).to eq(key)
+        expect(json_response['fingerprint']).to eq(Gitlab::SSHPublicKey.new(key).fingerprint_sha256)
       end
 
       it_behaves_like 'authorizing granular token permissions', :create_ssh_certificate do
@@ -3098,13 +4247,12 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
 
     subject(:share) { post api("/groups/#{group.id}/share", user), params: params }
 
-    context 'when block seat overages is enabled', :saas do
+    context 'when block seat overages is enabled', :saas, :saas_gitlab_com_subscriptions do
       before_all do
         create(:gitlab_subscription, :premium, namespace: group)
       end
 
       before do
-        stub_saas_features(gitlab_com_subscriptions: true)
         group.namespace_settings.update!(seat_control: :block_overages)
       end
 
@@ -3132,6 +4280,24 @@ RSpec.describe API::Groups, :with_current_organization, :aggregate_failures, fea
           expect(response).to have_gitlab_http_status(:created)
           expect(group.reload.shared_with_groups).to eq([other_subgroup])
         end
+      end
+    end
+
+    context 'when sharing with a minimal access-based custom role' do
+      let_it_be(:member_role) { create(:member_role, :instance, :minimal_access) }
+
+      let(:params) { { group_id: invited_group.id, group_access: Gitlab::Access::MINIMAL_ACCESS, member_role_id: member_role.id } }
+
+      before do
+        stub_licensed_features(custom_roles: true, minimal_access_role: true)
+      end
+
+      it 'creates the group link with minimal access level', :aggregate_failures do
+        share
+
+        expect(response).to have_gitlab_http_status(:created)
+        expect(json_response['shared_with_groups'][0]['group_access_level']).to eq(Gitlab::Access::MINIMAL_ACCESS)
+        expect(json_response['shared_with_groups'][0]['member_role_id']).to eq(member_role.id)
       end
     end
 

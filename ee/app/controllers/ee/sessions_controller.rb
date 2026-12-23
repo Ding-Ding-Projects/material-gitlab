@@ -47,8 +47,13 @@ module EE
       return if user.present?
 
       redirect_params = { login: login }
-      redirect_params[:login_challenge] = session[:login_challenge] if session[:login_challenge].present?
-      new_user_session_path(redirect_params)
+
+      if session[:login_challenge].present?
+        redirect_params[:login_challenge] = session[:login_challenge]
+        redirect_params[:client_id] = session[:login_challenge_client_id]
+      end
+
+      new_user_session_path(redirect_params.compact)
     end
 
     def set_two_step_sign_in_params
@@ -132,6 +137,7 @@ module EE
     override :should_redirect_to_sm_onboarding?
     def should_redirect_to_sm_onboarding?(resource)
       return false if ::Gitlab::Saas.feature_available?(:subscriptions_trials)
+      return false if ::Gitlab::Dedicated.feature_available?(:skip_self_managed_onboarding)
 
       super
     end

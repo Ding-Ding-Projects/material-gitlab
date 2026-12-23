@@ -35,15 +35,19 @@ module Types
       calls_gitaly: true
 
     field :ci_config_path_or_default, GraphQL::Types::String,
+      feature_category: :pipeline_composition,
       null: false,
-      description: 'Path of the CI configuration file.'
+      description: 'Path of the CI configuration file. Returns an empty string ' \
+        'if the user does not have permission to read the repository.'
 
     field :ci_config_variables, [Types::Ci::ConfigVariableType],
+      feature_category: :pipeline_composition,
       null: true,
       calls_gitaly: true,
       authorize: :create_pipeline,
       experiment: { milestone: '15.3' },
-      description: 'CI/CD config variable.' do
+      description: 'CI/CD config variable. ' \
+        'This field can only be resolved for one project in any single request.' do
       argument :fail_on_cache_miss, GraphQL::Types::Boolean,
         required: false,
         default_value: false,
@@ -51,10 +55,16 @@ module Types
       argument :ref, GraphQL::Types::String,
         required: true,
         description: 'Ref.'
+
+      extension ::Gitlab::Graphql::Limit::FieldCallCount, limit: 1
     end
 
     field :ci_pipeline_creation_request, Types::Ci::PipelineCreation::RequestType,
+      feature_category: :pipeline_composition,
       authorize: :create_pipeline,
+      directives: granular_scope_directive(
+        permissions: [:create_pipeline, :read_pipeline], boundary: :itself, boundary_type: :project
+      ),
       description: 'Get information about an asynchronous pipeline creation request.',
       experiment: { milestone: '17.9' } do
       argument :request_id, GraphQL::Types::String,
@@ -63,11 +73,16 @@ module Types
     end
 
     field :ci_pipeline_creation_inputs, [Types::Ci::Inputs::SpecType],
+      feature_category: :pipeline_composition,
       authorize: :create_pipeline,
+      directives: granular_scope_directive(
+        permissions: [:create_pipeline, :read_repository_blob], boundary: :itself, boundary_type: :project
+      ),
       null: true,
       calls_gitaly: true,
       experiment: { milestone: '17.10' },
-      description: 'Inputs to create a pipeline.' do
+      description: 'Inputs to create a pipeline. ' \
+        'This field can only be resolved for one project in any single request.' do
       argument :fail_on_cache_miss, GraphQL::Types::Boolean,
         required: false,
         default_value: false,
@@ -75,6 +90,8 @@ module Types
       argument :ref, GraphQL::Types::String,
         required: true,
         description: 'Ref where to create the pipeline.'
+
+      extension ::Gitlab::Graphql::Limit::FieldCallCount, limit: 1
     end
 
     field :full_path, GraphQL::Types::ID,
@@ -86,19 +103,17 @@ module Types
       null: false,
       description: 'Path of the project.'
 
-    field :organization_edit_path, GraphQL::Types::String,
-      null: true,
-      description: 'Path for editing project at the organization level.',
-      experiment: { milestone: '16.11' }
-
     field :incident_management_timeline_event_tags, [Types::IncidentManagement::TimelineEventTagType],
       null: true,
-      description: 'Timeline event tags for the project.'
+      description: 'Timeline event tags for the project.',
+      scopes: [:api, :read_api, :ai_workflows]
 
     field :sast_ci_configuration, Types::CiConfiguration::Sast::Type,
       null: true,
       calls_gitaly: true,
-      description: 'SAST CI configuration for the project.'
+      description: 'SAST CI configuration for the project.',
+      directives: granular_scope_directive(
+        permissions: :read_security_configuration, boundary: :itself, boundary_type: :project)
 
     field :name, GraphQL::Types::String,
       null: false,
@@ -118,12 +133,13 @@ module Types
       null: true,
       deprecated: { reason: 'Use `topics`', milestone: '13.12' },
       description: 'List of project topics (not Git tags).',
-      method: :topic_list
+      resolver_method: :topic_list
 
     field :topics, [GraphQL::Types::String],
       null: true,
-      description: 'List of project topics.',
-      method: :topic_list
+      description: 'List of project topics. Empty for unauthenticated users when the ' \
+        '`project_topics_require_authentication` application setting is enabled.',
+      resolver_method: :topic_list
 
     field :http_url_to_repo, GraphQL::Types::String,
       null: true,
@@ -217,8 +233,9 @@ module Types
 
     field :marked_for_deletion, GraphQL::Types::Boolean,
       null: true,
-      description: 'Indicates if the project or any ancestor is scheduled for deletion.',
-      method: :scheduled_for_deletion_in_hierarchy_chain?,
+      description: 'Indicates if the project or any ancestor is scheduled for deletion, ' \
+        'or if project deletion is in progress.',
+      method: :deletion_in_progress_or_scheduled_in_hierarchy_chain?,
       experiment: { milestone: '18.1' }
 
     field :marked_for_deletion_on, ::Types::TimeType,
@@ -250,6 +267,17 @@ module Types
       description: 'Indicates if no merge commits should be created and all merges should instead be ' \
         'fast-forwarded, which means that merging is only allowed if the branch could be fast-forwarded.'
 
+    field :merge_requests_default_target_self, GraphQL::Types::Boolean,
+      null: true,
+      description: 'Indicates if merge requests of a forked project target the fork itself by default ' \
+        'instead of the upstream project.'
+
+    field :default_merge_request_target, Types::ProjectType,
+      null: true,
+      description: 'Default target project of merge requests created from the project. ' \
+        'For a fork, this is the upstream project when the fork can target it, and the fork itself otherwise. ' \
+        'Returns `null` when the target project is not visible to the current user.'
+
     field :shared_runners_enabled, GraphQL::Types::Boolean,
       null: true,
       description: 'Indicates if shared runners are enabled for the project.'
@@ -272,16 +300,18 @@ module Types
       description: 'Indicates if CI/CD pipeline jobs are enabled for the current user.'
 
     field :is_catalog_resource, GraphQL::Types::Boolean,
-      experiment: { milestone: '15.11' },
+      feature_category: :pipeline_composition,
       null: true,
       description: 'Indicates if a project is a catalog resource.'
 
     field :explore_catalog_path, GraphQL::Types::String,
+      feature_category: :pipeline_composition,
       experiment: { milestone: '17.6' },
       null: true,
       description: 'Path to the project catalog resource.'
 
     field :is_published, GraphQL::Types::Boolean,
+      feature_category: :pipeline_composition,
       experiment: { milestone: '18.6' },
       null: true,
       description: 'Indicates if a project\'s catalog resource is published.'
@@ -394,6 +424,13 @@ module Types
       description: 'A single merge request of the project.',
       resolver: Resolvers::MergeRequestsResolver.single
 
+    field :sourced_merge_requests,
+      Types::MergeRequestType.connection_type,
+      null: true,
+      description: 'Merge requests that have this project as their source, ' \
+        'including merge requests targeting other projects. Ordered by ID in descending order.',
+      resolver: Resolvers::Projects::SourcedMergeRequestsResolver
+
     field :issues,
       Types::IssueType.connection_type,
       null: true,
@@ -433,6 +470,7 @@ module Types
 
     field :environments,
       Types::EnvironmentType.connection_type,
+      feature_category: :environment_management,
       null: true,
       description: 'Environments of the project. ' \
         'This field can only be resolved for one project in any single request.',
@@ -442,12 +480,14 @@ module Types
 
     field :environment,
       Types::EnvironmentType,
+      feature_category: :environment_management,
       null: true,
       description: 'A single environment of the project.',
       resolver: Resolvers::EnvironmentsResolver.single
 
     field :nested_environments,
       Types::NestedEnvironmentType.connection_type,
+      feature_category: :environment_management,
       null: true,
       calls_gitaly: true,
       description: 'Environments for this project with nested folders, ' \
@@ -458,6 +498,7 @@ module Types
 
     field :deployment,
       Types::DeploymentType,
+      feature_category: :continuous_delivery,
       null: true,
       description: 'Details of the deployment of the project.',
       resolver: Resolvers::DeploymentResolver.single
@@ -475,7 +516,9 @@ module Types
     field :packages_cleanup_policy,
       Types::Packages::Cleanup::PolicyType,
       null: true,
-      description: 'Packages cleanup policy for the project.'
+      description: 'Packages cleanup policy for the project.',
+      directives: granular_scope_directive(
+        permissions: :read_package_cleanup_policy, boundary: :itself, boundary_type: :project)
 
     field :packages_protection_rules,
       Types::Packages::Protection::RuleType.connection_type,
@@ -486,6 +529,7 @@ module Types
 
     field :jobs,
       type: Types::Ci::JobType.connection_type,
+      feature_category: :continuous_integration,
       null: true,
       authorize: :read_build,
       description: 'Jobs of a project. This field can only be resolved for one project in any single request.',
@@ -514,6 +558,17 @@ module Types
       extras: [:lookahead],
       scopes: [:api, :read_api, :ai_workflows],
       resolver: Resolvers::Ci::ProjectPipelinesResolver
+
+    field :new_merge_request_pipelines,
+      null: true,
+      calls_gitaly: true,
+      experiment: { milestone: '19.6' },
+      description: 'Pipelines of a merge request that is not created yet, from this source project. ' \
+        'Returns branch pipelines of the source branch, for every commit in the compare. ' \
+        'Returns at most 101 pipelines. This field can only be resolved for one project in any single request.',
+      resolver: Resolvers::Ci::NewMergeRequestPipelinesResolver do
+      extension ::Gitlab::Graphql::Limit::FieldCallCount, limit: 1
+    end
 
     field :pipeline_schedules,
       type: Types::Ci::PipelineScheduleType.connection_type,
@@ -545,7 +600,8 @@ module Types
       null: true,
       description: "List of the project's CI/CD variables.",
       authorize: :admin_cicd_variables,
-      resolver: Resolvers::Ci::VariablesResolver
+      resolver: Resolvers::Ci::VariablesResolver,
+      directives: granular_scope_directive(permissions: :read_variable, boundary: :itself, boundary_type: :project)
 
     field :inherited_ci_variables, Types::Ci::InheritedCiVariableType.connection_type,
       null: true,
@@ -559,7 +615,7 @@ module Types
 
     field :sentry_detailed_error, Types::ErrorTracking::SentryDetailedErrorType,
       null: true,
-      description: 'Detailed version of a Sentry error on the project.',
+      description: "Detailed version of a Sentry error on the project. #{SentryFieldCallLimit.description(1)}",
       resolver: Resolvers::ErrorTracking::SentryDetailedErrorResolver
 
     field :grafana_integration, Types::GrafanaIntegrationType,
@@ -584,17 +640,20 @@ module Types
       null: true,
       description: 'Boards of the project.',
       max_page_size: 2000,
-      resolver: Resolvers::BoardsResolver
+      resolver: Resolvers::BoardsResolver,
+      feature_category: :planning_views
 
     field :recent_issue_boards, Types::BoardType.connection_type,
       null: true,
       description: 'List of recently visited boards of the project. Maximum size is 4.',
-      resolver: Resolvers::RecentBoardsResolver
+      resolver: Resolvers::RecentBoardsResolver,
+      feature_category: :planning_views
 
     field :board, Types::BoardType,
       null: true,
       description: 'A single board of the project.',
-      resolver: Resolvers::BoardResolver
+      resolver: Resolvers::BoardResolver,
+      feature_category: :planning_views
 
     field :jira_imports, Types::JiraImportType.connection_type,
       null: true,
@@ -636,19 +695,23 @@ module Types
       null: true,
       description: 'Incident Management Timeline events associated with the incident.',
       extras: [:lookahead],
+      scopes: [:api, :read_api, :ai_workflows],
       resolver: Resolvers::IncidentManagement::TimelineEventsResolver
 
     field :incident_management_timeline_event, Types::IncidentManagement::TimelineEventType,
       null: true,
       description: 'Incident Management Timeline event associated with the incident.',
+      scopes: [:api, :read_api, :ai_workflows],
       resolver: Resolvers::IncidentManagement::TimelineEventsResolver.single
 
     field :releases, Types::ReleaseType.connection_type,
+      feature_category: :release_orchestration,
       null: true,
       description: 'Releases of the project.',
       resolver: Resolvers::ReleasesResolver
 
     field :release, Types::ReleaseType,
+      feature_category: :release_orchestration,
       null: true,
       description: 'A single release of the project.',
       resolver: Resolvers::ReleasesResolver.single,
@@ -716,6 +779,7 @@ module Types
       resolver: Resolvers::Ci::PipelineAnalyticsResolver
 
     field :ci_template, Types::Ci::TemplateType,
+      feature_category: :pipeline_composition,
       null: true,
       description: 'Find a single CI/CD template by name.',
       resolver: Resolvers::Ci::TemplateResolver
@@ -746,28 +810,33 @@ module Types
       resolver: ::Resolvers::TimelogResolver
 
     field :agent_configurations,
+      feature_category: :deployment_management,
       null: true,
       description: 'Agent configurations defined by the project',
       resolver: ::Resolvers::Kas::AgentConfigurationsResolver
 
     field :cluster_agent, ::Types::Clusters::AgentType,
+      feature_category: :deployment_management,
       null: true,
       description: 'Find a single cluster agent by name.',
       resolver: ::Resolvers::Clusters::AgentsResolver.single
 
     field :cluster_agents, ::Types::Clusters::AgentType.connection_type,
+      feature_category: :deployment_management,
       extras: [:lookahead],
       null: true,
       description: 'Cluster agents associated with the project.',
       resolver: ::Resolvers::Clusters::AgentsResolver
 
     field :ci_access_authorized_agents, ::Types::Clusters::Agents::Authorizations::CiAccessType.connection_type,
+      feature_category: :deployment_management,
       null: true,
       description: 'Authorized cluster agents for the project through ci_access keyword.',
       resolver: ::Resolvers::Clusters::Agents::Authorizations::CiAccessResolver,
       authorize: :read_cluster_agent
 
     field :user_access_authorized_agents, ::Types::Clusters::Agents::Authorizations::UserAccessType.connection_type,
+      feature_category: :deployment_management,
       null: true,
       description: 'Authorized cluster agents for the project through user_access keyword.',
       resolver: ::Resolvers::Clusters::Agents::Authorizations::UserAccessResolver,
@@ -784,11 +853,14 @@ module Types
     field :labels, Types::LabelType.connection_type,
       null: true,
       description: 'Labels available on this project.',
+      scopes: [:api, :read_api, :ai_workflows],
       resolver: Resolvers::LabelsResolver
 
     field :work_item_types, Types::WorkItems::TypeType.connection_type,
       resolver: Resolvers::WorkItems::TypesResolver,
-      description: 'Work item types available to the project.'
+      description: 'Work item types available to the project.',
+      directives: granular_scope_directive(
+        permissions: :read_work_item_type, boundary: :itself, boundary_type: :project)
 
     field :timelog_categories, Types::TimeTracking::TimelogCategoryType.connection_type,
       null: true,
@@ -906,13 +978,27 @@ module Types
       description: 'Project is forked.',
       null: false
 
+    field :unprotected_branches,
+      GraphQL::Types::String.connection_type,
+      null: true,
+      resolver: Resolvers::Projects::UnprotectedBranchesResolver,
+      description: 'Paginated list of unprotected branches, ignoring any wildcard branch rules. ' \
+        'Supports forward-only pagination with `first` and `after`. ' \
+        'This field can only be resolved for one project in any single request.',
+      experiment: { milestone: '19.4' },
+      connection_extension: Gitlab::Graphql::Extensions::ForwardOnlyExternallyPaginatedArrayExtension,
+      max_page_size: 100,
+      authorize: :read_protectable_branch do
+      extension ::Gitlab::Graphql::Limit::FieldCallCount, limit: 1
+    end
+
     field :protectable_branches,
       [GraphQL::Types::String],
       description: 'List of unprotected branches, ignoring any wildcard branch rules.',
       null: true,
       calls_gitaly: true,
       experiment: { milestone: '16.9' },
-      authorize: :read_code
+      authorize: :read_protectable_branch
 
     field :project_plan_limits, Types::ProjectPlanLimitsType,
       resolver: Resolvers::Projects::PlanLimitsResolver,
@@ -925,7 +1011,7 @@ module Types
       description: 'List of available deploy keys',
       extras: [:lookahead],
       null: true,
-      authorize: :admin_project do
+      authorize: :read_deploy_key do
         argument :title_query, GraphQL::Types::String,
           required: false,
           description: 'Term by which to search deploy key titles.'
@@ -963,14 +1049,28 @@ module Types
     end
 
     def pages_use_unique_domain
-      lazy_project_settings = BatchLoader::GraphQL.for(object.id).batch do |project_ids, loader|
-        ::ProjectSetting.for_projects(project_ids).each do |project_setting|
-          loader.call(project_setting.project_id, project_setting)
-        end
-      end
-
       Gitlab::Graphql::Lazy.with_value(lazy_project_settings) do |settings|
         (settings || object.project_setting).pages_unique_domain_enabled?
+      end
+    end
+
+    def merge_requests_default_target_self
+      Gitlab::Graphql::Lazy.with_value(lazy_project_settings) do |settings|
+        (settings || object.project_setting).mr_default_target_self
+      end
+    end
+
+    # Batched by hand: the model method touches project_setting, the fork
+    # relation, and the upstream's project_feature per project. Preloading
+    # those keeps the rule in the model without N+1 on project lists.
+    def default_merge_request_target
+      BatchLoader::GraphQL.for(unpresented).batch(key: :default_merge_request_target) do |projects, loader|
+        ActiveRecord::Associations::Preloader.new(
+          records: projects,
+          associations: [:project_setting, { forked_from_project: :project_feature }]
+        ).call
+
+        projects.each { |project| loader.call(project, project.default_merge_request_target) }
       end
     end
 
@@ -1041,7 +1141,13 @@ module Types
     end
 
     def forks_count
-      BatchLoader::GraphQL.wrap(object.forks_count)
+      BatchLoader::GraphQL.wrap(::Projects::Forks::Counter.new(object).count)
+    end
+
+    def topic_list
+      return [] unless Ability.allowed?(current_user, :read_topic)
+
+      object.topic_list
     end
 
     def is_catalog_resource # rubocop:disable Naming/PredicatePrefix
@@ -1065,11 +1171,20 @@ module Types
     end
 
     def statistics
-      Gitlab::Graphql::Loaders::BatchProjectStatisticsLoader.new(object.id).find
+      lazy_statistics = Gitlab::Graphql::Loaders::BatchProjectStatisticsLoader.new(object.id).find
+
+      Gitlab::Graphql::Lazy.with_value(lazy_statistics) do |statistics|
+        # The statistics policy and granular token boundary read `project`; hand them the one we have.
+        statistics&.tap { |record| record.association(:project).target = object }
+      end
     end
 
     def container_repositories_count
-      project.container_repositories.size
+      BatchLoader::GraphQL.for(project.id).batch(default_value: 0) do |project_ids, loader|
+        ::ContainerRepository.for_project_id(project_ids).counts_by_project_id.each do |project_id, count|
+          loader.call(project_id, count)
+        end
+      end
     end
 
     def ci_pipeline_creation_inputs(ref:, fail_on_cache_miss: false)
@@ -1103,7 +1218,14 @@ module Types
     def ci_config_variables(ref:, fail_on_cache_miss: false)
       return unless ref.present? && ref_belongs_to_project?(ref)
 
-      result = ::Ci::ListConfigVariablesService.new(object, context[:current_user]).execute(ref)
+      result = begin
+        ::Ci::ListConfigVariablesService.new(object, context[:current_user]).execute(ref)
+      rescue ::RateLimitedService::RateLimitedError
+        raise ::Gitlab::Graphql::Errors::RateLimitedError.new(
+          ::Gitlab::ApplicationRateLimiter.throttled_error_message,
+          limit: :ci_config_cache_entries_per_user
+        )
+      end
 
       if result.nil? && fail_on_cache_miss
         raise_resource_not_available_error! "Failed to retrieve CI/CD variables from cache."
@@ -1130,14 +1252,22 @@ module Types
     rescue ActiveRecord::RecordNotFound
     end
 
+    def ci_config_path_or_default
+      return '' unless Ability.allowed?(current_user, :read_code, object)
+
+      object.ci_config_path_or_default
+    end
+
     def sast_ci_configuration
+      return unless Ability.allowed?(current_user, :read_security_configuration, object)
       return unless Ability.allowed?(current_user, :read_code, object)
 
       if project.repository.empty?
         raise Gitlab::Graphql::Errors::MutationError,
           ApplicationController.helpers.safe_format(
-            _('You must %{docs_link} before using Security features.'),
-            docs_link: add_file_docs_link)
+            s_('SecurityConfiguration|You must %{link_start}add at least one file to the repository%{link_end} ' \
+              'before using Security features.'),
+            ApplicationController.helpers.tag_pair(add_file_docs_link, :link_start, :link_end))
       end
 
       ::Security::CiConfiguration::SastParserService.new(object).configuration
@@ -1168,10 +1298,8 @@ module Types
     end
 
     def statistics_details_paths
-      root_ref = project.repository.root_ref || project.default_branch_or_main
-
       {
-        repository: Gitlab::Routing.url_helpers.project_tree_url(project, root_ref),
+        repository: statistics_repository_path,
         wiki: Gitlab::Routing.url_helpers.project_wikis_pages_url(project),
         build_artifacts: Gitlab::Routing.url_helpers.project_artifacts_url(project),
         packages: Gitlab::Routing.url_helpers.project_packages_url(project),
@@ -1188,16 +1316,6 @@ module Types
           loader.call(project_id, max_access_level)
         end
       end
-    end
-
-    def organization_edit_path
-      return if project.organization.nil?
-
-      ::Gitlab::Routing.url_helpers.edit_namespace_projects_organization_path(
-        project.organization,
-        id: project.to_param,
-        namespace_id: project.namespace.to_param
-      )
     end
 
     # marked_for_deletion_at is deprecated in our v5 REST API in favor of marked_for_deletion_on
@@ -1248,12 +1366,28 @@ module Types
 
     private
 
+    def statistics_repository_path
+      return Gitlab::Routing.url_helpers.project_url(project) unless Ability.allowed?(current_user, :read_code, project)
+
+      root_ref = project.repository.root_ref || project.default_branch_or_main
+
+      Gitlab::Routing.url_helpers.project_tree_url(project, root_ref)
+    end
+
     def project
       @project ||= object.respond_to?(:sync) ? object.sync : object
     end
 
+    def lazy_project_settings
+      BatchLoader::GraphQL.for(object.id).batch do |project_ids, loader|
+        ::ProjectSetting.for_projects(project_ids).each do |project_setting|
+          loader.call(project_setting.project_id, project_setting)
+        end
+      end
+    end
+
     def add_file_docs_link
-      ActionController::Base.helpers.link_to _('add at least one file to the repository'),
+      ActionController::Base.helpers.link_to '',
         Rails.application.routes.url_helpers.help_page_url(
           'user/project/repository/_index.md',
           anchor: 'add-files-to-a-repository'),

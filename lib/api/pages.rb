@@ -10,11 +10,11 @@ module API
 
     params do
       requires :id, types: [String, Integer],
-        desc: 'The ID or URL-encoded path of the project owned by the authenticated user'
+        desc: 'ID or URL-encoded path of the project.'
     end
     resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
       desc 'Unpublish Pages' do
-        detail 'Unpublishes Pages from a specified project. You must have the Maintainer or Owner ' \
+        detail 'Unpublishes and removes Pages from a specified project. You must have the Maintainer or Owner ' \
           'role for the project.'
         success code: 204
         failure [
@@ -35,7 +35,7 @@ module API
       desc 'Update Pages settings for a project' do
         detail 'Updates Pages settings for a specified project. You must have the Maintainer or ' \
           'Owner role for the project.'
-        success code: 200
+        success code: 200, model: Entities::Pages::ProjectSettings
         failure [
           { code: 401, message: 'Unauthorized' },
           { code: 404, message: 'Not Found' }
@@ -43,9 +43,12 @@ module API
         tags %w[gitlab_pages]
       end
       params do
-        optional :pages_unique_domain_enabled, type: Boolean, desc: 'Whether to use unique domain'
-        optional :pages_https_only, type: Boolean, desc: 'Whether to force HTTPS'
-        optional :pages_primary_domain, type: String, desc: 'Set pages primary domain'
+        optional :pages_unique_domain_enabled, type: Boolean, desc: 'If `true`, uses a unique domain.'
+        optional :pages_https_only, type: Boolean, desc: 'If `true`, forces HTTPS.'
+        optional :pages_primary_domain, type: String,
+          desc: 'Primary domain, from the existing assigned domains, to redirect all Pages ' \
+            'requests to. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/481334) ' \
+            'in GitLab 17.8.'
       end
       route_setting :authorization, permissions: :update_page, boundary_type: :project
       patch ':id/pages' do
@@ -64,15 +67,17 @@ module API
 
         if response.success?
           present ::Pages::ProjectSettings.new(response.payload[:project]), with: Entities::Pages::ProjectSettings
-        else
+        elsif response.reason == :forbidden
           forbidden!(response.message)
+        else
+          unprocessable_entity!(response.message)
         end
       end
 
       desc 'Retrieve Pages settings for a project' do
         detail 'Retrieves Pages settings for a specified project. You must have the Maintainer or ' \
           'Owner role for the project.'
-        success code: 200
+        success code: 200, model: Entities::Pages::ProjectSettings
         failure [
           { code: 401, message: 'Unauthorized' },
           { code: 404, message: 'Not Found' }

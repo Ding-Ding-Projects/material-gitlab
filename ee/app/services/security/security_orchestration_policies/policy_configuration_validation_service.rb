@@ -14,7 +14,9 @@ module Security
         return error_response(_('type parameter is missing and is required'), :parameter) unless @type
         return error_response(_('Invalid policy type'), :parameter) unless valid_type?
 
-        return error_response(_('Project does not have a policy configuration'), :policy_configuration) if policy_configuration.nil?
+        if policy_configuration.nil?
+          return error_response(_('Project does not have a policy configuration'), :policy_configuration)
+        end
 
         unless policy_configuration.policy_configuration_exists?
           return error_response(

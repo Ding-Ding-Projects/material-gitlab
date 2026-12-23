@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Sbom::SyncArchivedStatusWorker, feature_category: :dependency_management, type: :worker do
+RSpec.describe Sbom::SyncArchivedStatusWorker, feature_category: :dependency_management do
   let_it_be_with_reload(:project) { create(:project) }
   let_it_be(:sbom_occurrence) { create(:sbom_occurrence, project: project) }
   let_it_be(:sbom_occurrence_outside_project) { create(:sbom_occurrence) }

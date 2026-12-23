@@ -31,18 +31,19 @@ module API
         # Unique ID should be used because epics from other groups can be assigned as child.
         requires :child_epic_id,
           type: Integer,
-          desc: "The global ID of the child epic. Internal ID can't be used because they can conflict with epics from other groups.",
+          desc: "Global ID of the child epic. The internal ID can't be used because internal IDs can conflict with epics from other groups.",
           documentation: { example: 1 }
       end
     end
 
     params do
-      requires :id, type: String, desc: 'The ID of a group', documentation: { example: '1' }
-      requires :epic_iid, type: Integer, desc: 'The internal ID of an epic', documentation: { example: 1 }
+      requires :id, type: String, desc: 'ID or URL-encoded path of the group.', documentation: { example: '1' }
+      requires :epic_iid, type: Integer, desc: 'Internal ID of the epic.', documentation: { example: 1 }
     end
 
     resource :groups, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
       desc 'Get related epics' do
+        detail 'Lists all child epics of an epic.'
         success ::API::Entities::Epic
         is_array true
         failure [
@@ -52,6 +53,7 @@ module API
         ]
         tags ['epics']
       end
+      route_setting :tier, :ultimate
       route_setting :authorization, permissions: :read_epic_link, boundary_type: :group
       get ':id/(-/)epics/:epic_iid/epics' do
         authorize_epics_feature!
@@ -61,6 +63,7 @@ module API
       end
 
       desc 'Relate epics' do
+        detail 'Creates an association between two epics, designating one as the parent epic and the other as the child epic.'
         success ::API::Entities::Epic
         failure [
           { code: 401, message: 'Unauthorized' },
@@ -73,6 +76,7 @@ module API
       params do
         use :child_epic_id
       end
+      route_setting :tier, :ultimate
       route_setting :authorization, permissions: :create_epic_link, boundary_type: :group
       post ':id/(-/)epics/:epic_iid/epics/:child_epic_id' do
         authorize_create_epic_tree_relation!
@@ -91,7 +95,8 @@ module API
       end
 
       desc 'Create and relate epic to a parent' do
-        success ::API::Entities::Epic
+        detail 'Creates a new epic and associates it with the provided parent epic.'
+        success ::API::Entities::LinkedEpic
         failure [
           { code: 401, message: 'Unauthorized' },
           { code: 403, message: 'Forbidden' },
@@ -101,12 +106,13 @@ module API
         tags ['epics']
       end
       params do
-        requires :title, type: String, desc: 'The title of a child epic', documentation: { example: "Epic title" }
+        requires :title, type: String, desc: 'Title of the child epic.', documentation: { example: "Epic title" }
         optional :confidential,
           type: Boolean,
-          desc: "Whether the epic should be confidential. Parameter is ignored if `confidential_epics`` feature flag is disabled. Defaults to the confidentiality state of the parent epic.",
+          desc: 'If `true`, marks the epic as confidential. Ignored if the `confidential_epics` feature flag is disabled. Defaults to the confidentiality state of the parent epic.',
           documentation: { example: true }
       end
+      route_setting :tier, :ultimate
       route_setting :authorization, permissions: :create_epic_link, boundary_type: :group
       post ':id/(-/)epics/:epic_iid/epics' do
         authorize_can_create!
@@ -115,7 +121,8 @@ module API
         confidential = params[:confidential].nil? ? epic.confidential : params[:confidential]
         create_params = { parent_id: epic.id, title: params[:title], confidential: confidential }
 
-        child_epic = ::WorkItems::LegacyEpics::CreateService.new(group: user_group, current_user: current_user, params: create_params).execute
+        child_epic = ::WorkItems::LegacyEpics::CreateService.new(group: user_group, current_user: current_user,
+          params: create_params).execute
 
         if child_epic.errors.empty? && child_epic.valid?
           present child_epic, with: ::API::Entities::LinkedEpic, user: current_user
@@ -125,6 +132,7 @@ module API
       end
 
       desc 'Remove epics relation' do
+        detail 'Unassigns a child epic from a parent epic.'
         success ::API::Entities::Epic
         failure [
           { code: 401, message: 'Unauthorized' },
@@ -135,6 +143,7 @@ module API
       params do
         use :child_epic_id
       end
+      route_setting :tier, :ultimate
       route_setting :authorization, permissions: :delete_epic_link, boundary_type: :group
       delete ':id/(-/)epics/:epic_iid/epics/:child_epic_id' do
         authorize!(:read_epic_relation, epic)
@@ -149,7 +158,9 @@ module API
       end
 
       desc 'Reorder child epics' do
+        detail 'Reorders a child epic.'
         success ::API::Entities::Epic
+        is_array true
         failure [
           { code: 401, message: 'Unauthorized' },
           { code: 404, message: 'Not found' }
@@ -160,16 +171,17 @@ module API
         use :child_epic_id
         optional :move_before_id,
           type: Integer,
-          desc: 'The ID of the epic that should be positioned before the child epic',
+          desc: 'ID of the epic to position before the child epic.',
           documentation: { example: 1 }
         optional :move_after_id,
           type: Integer,
-          desc: 'The ID of the epic that should be positioned after the child epic',
+          desc: 'ID of the epic to position after the child epic.',
           documentation: { example: 1 }
       end
+      route_setting :tier, :ultimate
       route_setting :authorization, permissions: :update_epic_link, boundary_type: :group
       put ':id/(-/)epics/:epic_iid/epics/:child_epic_id' do
-        authorize_admin_epic_tree_relation!
+        authorize_update_epic_link!
 
         update_params = params.slice(:move_before_id, :move_after_id)
 

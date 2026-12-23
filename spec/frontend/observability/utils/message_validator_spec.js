@@ -45,12 +45,16 @@ describe('MessageValidator', () => {
       expect(validator.timestampTolerance).toBe(5000);
     });
 
-    it('applies sensible defaults when options are omitted', () => {
-      const defaultValidator = new MessageValidator(
-        config.allowedOrigin,
-        config.allowedMessageType,
-      );
-      expect(defaultValidator.maxMessageAge).toBe(TIMEOUTS.MAX_MESSAGE_AGE);
+    describe('when options are omitted', () => {
+      let defaultValidator;
+
+      beforeEach(() => {
+        defaultValidator = new MessageValidator(config.allowedOrigin, config.allowedMessageType);
+      });
+
+      it('applies sensible defaults', () => {
+        expect(defaultValidator.maxMessageAge).toBe(TIMEOUTS.MAX_MESSAGE_AGE);
+      });
     });
 
     it('accepts custom configuration options', () => {
@@ -109,11 +113,18 @@ describe('MessageValidator', () => {
       ];
 
       invalidCases.forEach(({ name, event, modifier, nonce = 'valid-nonce', counter = 1 }) => {
-        it(`when ${name}`, () => {
-          const testEvent = event();
-          const modifiedEvent = modifier(testEvent) || testEvent;
-          const result = validator.validateMessage(modifiedEvent, nonce, counter);
-          expect(result).toEqual({ valid: false, error: 'Message validation failed' });
+        describe(`when ${name}`, () => {
+          let result;
+
+          beforeEach(() => {
+            const testEvent = event();
+            const modifiedEvent = modifier(testEvent) || testEvent;
+            result = validator.validateMessage(modifiedEvent, nonce, counter);
+          });
+
+          it('rejects the message', () => {
+            expect(result).toEqual({ valid: false, error: 'Message validation failed' });
+          });
         });
       });
     });
@@ -160,17 +171,21 @@ describe('MessageValidator', () => {
       ];
 
       invalidCases.forEach(({ input, reason }) => {
-        it(`when data has ${reason}`, () => {
-          expect(validator.validateStructure(input)).toBe(false);
+        describe(`when data has ${reason}`, () => {
+          it('rejects the data', () => {
+            expect(validator.validateStructure(input)).toBe(false);
+          });
         });
       });
 
-      it('when required fields are missing', () => {
-        const requiredFields = ['type', 'timestamp', 'nonce', 'counter'];
-        requiredFields.forEach((field) => {
-          const incompleteData = { ...validStructure };
-          delete incompleteData[field];
-          expect(validator.validateStructure(incompleteData)).toBe(false);
+      describe('when required fields are missing', () => {
+        it('rejects the data', () => {
+          const requiredFields = ['type', 'timestamp', 'nonce', 'counter'];
+          requiredFields.forEach((field) => {
+            const incompleteData = { ...validStructure };
+            delete incompleteData[field];
+            expect(validator.validateStructure(incompleteData)).toBe(false);
+          });
         });
       });
     });
@@ -299,16 +314,30 @@ describe('MessageValidator', () => {
         });
       });
 
-      it('updates last timestamp when receiving newer messages within tolerance', () => {
-        const newerTimestamp = baseTimestamp + 3000;
-        expect(validator.validateTimestamp(newerTimestamp)).toBe(true);
-        expect(validator.lastMessageTimestamp).toBe(newerTimestamp);
+      describe('when receiving newer messages within tolerance', () => {
+        let newerTimestamp;
+
+        beforeEach(() => {
+          newerTimestamp = baseTimestamp + 3000;
+        });
+
+        it('updates last timestamp', () => {
+          expect(validator.validateTimestamp(newerTimestamp)).toBe(true);
+          expect(validator.lastMessageTimestamp).toBe(newerTimestamp);
+        });
       });
 
-      it('preserves last timestamp when receiving older messages within tolerance', () => {
-        const olderTimestamp = baseTimestamp - 3000;
-        expect(validator.validateTimestamp(olderTimestamp)).toBe(true);
-        expect(validator.lastMessageTimestamp).toBe(baseTimestamp);
+      describe('when receiving older messages within tolerance', () => {
+        let olderTimestamp;
+
+        beforeEach(() => {
+          olderTimestamp = baseTimestamp - 3000;
+        });
+
+        it('preserves last timestamp', () => {
+          expect(validator.validateTimestamp(olderTimestamp)).toBe(true);
+          expect(validator.lastMessageTimestamp).toBe(baseTimestamp);
+        });
       });
     });
 
@@ -330,16 +359,20 @@ describe('MessageValidator', () => {
   });
 
   describe('validator state management', () => {
-    it('properly resets all state when reset() is called', () => {
-      validator.validateTimestamp(mockNow - 1000);
-      validator.trackNonce('test-nonce');
+    describe('with a tracked timestamp and nonce', () => {
+      beforeEach(() => {
+        validator.validateTimestamp(mockNow - 1000);
+        validator.trackNonce('test-nonce');
+      });
 
-      expect(validator.lastMessageTimestamp).not.toBe(0);
-      expect(validator.recentTimestamps.size).toBeGreaterThan(0);
+      it('properly resets all state after reset() is called', () => {
+        expect(validator.lastMessageTimestamp).not.toBe(0);
+        expect(validator.recentTimestamps.size).toBeGreaterThan(0);
 
-      validator.reset();
-      expect(validator.lastMessageTimestamp).toBe(0);
-      expect(validator.recentTimestamps.size).toBe(0);
+        validator.reset();
+        expect(validator.lastMessageTimestamp).toBe(0);
+        expect(validator.recentTimestamps.size).toBe(0);
+      });
     });
 
     it('allows reprocessing previously seen timestamps after reset', () => {
@@ -389,37 +422,53 @@ describe('MessageValidator', () => {
       });
     });
 
-    it('removes oldest nonces when exceeding maxNonceHistory', () => {
-      const nonces = ['nonce-1', 'nonce-2', 'nonce-3', 'nonce-4', 'nonce-5', 'nonce-6', 'nonce-7'];
+    describe('when exceeding maxNonceHistory', () => {
+      beforeEach(() => {
+        const nonces = [
+          'nonce-1',
+          'nonce-2',
+          'nonce-3',
+          'nonce-4',
+          'nonce-5',
+          'nonce-6',
+          'nonce-7',
+        ];
 
-      nonces.forEach((nonce) => {
-        validator.trackNonce(nonce);
+        nonces.forEach((nonce) => {
+          validator.trackNonce(nonce);
+        });
       });
 
-      expect(validator.processedNonces.size).toBe(5);
+      it('removes oldest nonces', () => {
+        expect(validator.processedNonces.size).toBe(5);
 
-      expect(validator.processedNonces.has('nonce-1')).toBe(false);
-      expect(validator.processedNonces.has('nonce-2')).toBe(false);
+        expect(validator.processedNonces.has('nonce-1')).toBe(false);
+        expect(validator.processedNonces.has('nonce-2')).toBe(false);
 
-      expect(validator.processedNonces.has('nonce-3')).toBe(true);
-      expect(validator.processedNonces.has('nonce-4')).toBe(true);
-      expect(validator.processedNonces.has('nonce-5')).toBe(true);
-      expect(validator.processedNonces.has('nonce-6')).toBe(true);
-      expect(validator.processedNonces.has('nonce-7')).toBe(true);
+        expect(validator.processedNonces.has('nonce-3')).toBe(true);
+        expect(validator.processedNonces.has('nonce-4')).toBe(true);
+        expect(validator.processedNonces.has('nonce-5')).toBe(true);
+        expect(validator.processedNonces.has('nonce-6')).toBe(true);
+        expect(validator.processedNonces.has('nonce-7')).toBe(true);
+      });
     });
 
-    it('maintains exact maxNonceHistory size when adding many nonces', () => {
-      const manyNonces = Array.from({ length: 20 }, (_, i) => `nonce-${i + 1}`);
+    describe('when adding many nonces', () => {
+      beforeEach(() => {
+        const manyNonces = Array.from({ length: 20 }, (_, i) => `nonce-${i + 1}`);
 
-      manyNonces.forEach((nonce) => {
-        validator.trackNonce(nonce);
+        manyNonces.forEach((nonce) => {
+          validator.trackNonce(nonce);
+        });
       });
 
-      expect(validator.processedNonces.size).toBe(5); // maxNonceHistory
+      it('maintains exact maxNonceHistory size', () => {
+        expect(validator.processedNonces.size).toBe(5); // maxNonceHistory
 
-      const expectedNonces = ['nonce-16', 'nonce-17', 'nonce-18', 'nonce-19', 'nonce-20'];
-      expectedNonces.forEach((nonce) => {
-        expect(validator.processedNonces.has(nonce)).toBe(true);
+        const expectedNonces = ['nonce-16', 'nonce-17', 'nonce-18', 'nonce-19', 'nonce-20'];
+        expectedNonces.forEach((nonce) => {
+          expect(validator.processedNonces.has(nonce)).toBe(true);
+        });
       });
     });
 
@@ -451,20 +500,24 @@ describe('MessageValidator', () => {
       expect(validator.processedNonces.size).toBe(1);
     });
 
-    it('works with default maxNonceHistory when not specified', () => {
-      const defaultValidator = new MessageValidator(
-        config.allowedOrigin,
-        config.allowedMessageType,
-        { maxMessageAge: config.maxMessageAge },
-      );
+    describe('when maxNonceHistory is not specified', () => {
+      let defaultValidator;
 
-      const manyNonces = Array.from({ length: 1005 }, (_, i) => `nonce-${i + 1}`);
+      beforeEach(() => {
+        defaultValidator = new MessageValidator(config.allowedOrigin, config.allowedMessageType, {
+          maxMessageAge: config.maxMessageAge,
+        });
 
-      manyNonces.forEach((nonce) => {
-        defaultValidator.trackNonce(nonce);
+        const manyNonces = Array.from({ length: 1005 }, (_, i) => `nonce-${i + 1}`);
+
+        manyNonces.forEach((nonce) => {
+          defaultValidator.trackNonce(nonce);
+        });
       });
 
-      expect(defaultValidator.processedNonces.size).toBe(1000); // Default maxNonceHistory
+      it('works with default maxNonceHistory', () => {
+        expect(defaultValidator.processedNonces.size).toBe(1000); // Default maxNonceHistory
+      });
     });
   });
 

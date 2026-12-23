@@ -118,6 +118,7 @@ module API
             requires :file_name, type: String, desc: 'The package file name'
             use :path_and_file_name
           end
+          route_setting :tier, :premium
           route_setting :authorization, permissions: :download_maven_package_file, boundary_type: :project
           get ':id/dependency_proxy/packages/maven/*path/:file_name',
             requirements: { file_name: ::API::NO_SLASH_URL_PART_REGEX } do

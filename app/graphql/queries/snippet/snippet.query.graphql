@@ -48,7 +48,7 @@ query GetSnippetQuery($ids: [SnippetID!], $projectId: ProjectID) {
       }
       userPermissions {
         __typename
-        adminSnippet
+        deleteSnippet @gl_introduced(version: "19.6.0")
         updateSnippet
       }
       project {
@@ -64,7 +64,7 @@ query GetSnippetQuery($ids: [SnippetID!], $projectId: ProjectID) {
         avatarUrl
         name
         username
-        webUrl
+        webPath
         status {
           __typename
           emoji

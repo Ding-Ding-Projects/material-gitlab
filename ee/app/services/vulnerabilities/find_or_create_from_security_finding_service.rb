@@ -3,21 +3,35 @@
 module Vulnerabilities
   class FindOrCreateFromSecurityFindingService < ::BaseProjectService
     def initialize(
-      project:, current_user:, params:, state:, present_on_default_branch:, skip_permission_check: false)
+      project:, current_user:, params:, state:, present_on_default_branch:, skip_permission_check: false,
+      defer_existing_state_update: false)
       super(project: project, current_user: current_user, params: params)
       @state = state
       @present_on_default_branch = present_on_default_branch
       @skip_permission_check = skip_permission_check
+      @defer_existing_state_update = defer_existing_state_update
     end
 
     def execute
-      if !@skip_permission_check && !can?(@current_user, :read_security_resource, @project)
+      if !@skip_permission_check && !Ability.allowed?(@current_user, :read_security_resource, @project)
         raise Gitlab::Access::AccessDeniedError
       end
 
-      with_findings do |vulnerability_finding, security_finding|
-        vulnerability = find_or_create_vulnerability(vulnerability_finding, security_finding)
-        ServiceResponse.success(payload: { vulnerability: })
+      with_findings do |vulnerability_finding, security_finding, merge_target_findings|
+        vulnerability, created = find_or_create_vulnerability(vulnerability_finding, security_finding)
+        link_merge_target_findings(merge_target_findings, vulnerability)
+
+        ServiceResponse.success(payload: { vulnerability:, created: })
+      end
+    end
+
+    # Callers that defer the existing state update call this once their own writes succeed,
+    # so a failed request leaves a pre-existing vulnerability unchanged.
+    def update_existing_state(vulnerability)
+      if vulnerability.state != @state.to_s
+        update_state_for(vulnerability)
+      elsif vulnerability.dismissed? # We only update when vulnerability is in dismissed state
+        update_existing_state_transition(vulnerability)
       end
     end
 
@@ -25,7 +39,7 @@ module Vulnerabilities
 
     def find_or_create_vulnerability(vulnerability_finding, security_finding)
       if vulnerability_finding.vulnerability_id.nil?
-        Vulnerabilities::CreateService.new(
+        vulnerability = Vulnerabilities::CreateService.new(
           @project,
           @current_user,
           finding_id: vulnerability_finding.id,
@@ -36,16 +50,26 @@ module Vulnerabilities
           dismissal_reason: params[:dismissal_reason],
           skip_permission_check: @skip_permission_check
         ).execute
+
+        [vulnerability, vulnerability.persisted?]
       else
         vulnerability = Vulnerability.find(vulnerability_finding.vulnerability_id)
+        update_existing_state(vulnerability) unless @defer_existing_state_update
 
-        if vulnerability.state != @state.to_s
-          update_state_for(vulnerability)
-        elsif vulnerability.dismissed? # We only update when vulnerability is in dismissed state
-          update_existing_state_transition(vulnerability)
-        end
+        [vulnerability, false]
+      end
+    end
 
-        vulnerability
+    # The target branch mirrors are written before the vulnerability exists, so link them
+    # once it does. Ingestion reads `vulnerability_id` straight off the finding it matches
+    # by UUID, and without it the merge would still open a duplicate.
+    def link_merge_target_findings(findings, vulnerability)
+      return unless vulnerability&.persisted?
+
+      Array(findings).each do |finding|
+        next if finding.vulnerability_id == vulnerability.id
+
+        finding.update!(vulnerability_id: vulnerability.id)
       end
     end
 
@@ -105,7 +129,8 @@ module Vulnerabilities
       if Feature.enabled?(:turn_off_vulnerability_read_create_db_trigger_function, @project)
         if @present_on_default_branch
           Vulnerabilities::Reads::UpsertService.new(vulnerability,
-            params, projects: @project).execute
+            params, projects: @project,
+            findings: Array(vulnerability.finding)).execute
         end
       else
         # When the trigger is active, it handles state updates but not dismissal_reason
@@ -122,7 +147,7 @@ module Vulnerabilities
 
       return response if response && response.error?
 
-      yield(*response.payload.values_at(:vulnerability_finding, :security_finding))
+      yield(*response.payload.values_at(:vulnerability_finding, :security_finding, :merge_target_findings))
     end
   end
 end

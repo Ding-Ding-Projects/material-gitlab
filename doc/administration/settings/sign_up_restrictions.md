@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 gitlab_dedicated: yes
 title: New user account restrictions
 ---
@@ -91,7 +91,6 @@ The following settings are available:
 Prerequisites:
 
 - You must be an administrator.
-- The group or one of its subgroups or projects must not be shared externally.
 
 To turn on restricted access:
 
@@ -175,7 +174,7 @@ domains list.
 
 ### Denylist email domains
 
-You can block users from signing up when using an email addresses of specific domains. This can
+You can block users from signing up when using email addresses of specific domains. This can
 reduce the risk of malicious users creating spam accounts with disposable email addresses.
 
 ### Create email domain allowlist or denylist

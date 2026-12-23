@@ -1,4 +1,5 @@
-- return unless group.disable_personal_access_tokens_available? || (group.root? && ::Gitlab::Saas.enabled?)
+- show_pat_settings = group.disable_personal_access_tokens_available? || (group.root? && ::Gitlab::Saas.enabled?)
+- return unless show_pat_settings
 
 %h5= s_('AccessTokens|Personal access tokens')
 

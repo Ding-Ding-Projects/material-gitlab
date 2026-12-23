@@ -15,43 +15,57 @@ RSpec.describe ::API::Entities::MergeRequestChanges, feature_category: :code_rev
   end
 
   context "when #expose_raw_diffs? returns false" do
+    let(:file_collection) { merge_request.diffs }
+
     before do
-      expect(entity).to receive(:expose_raw_diffs?).twice.and_return(false)
-      expect_any_instance_of(Gitlab::Git::DiffCollection).to receive(:overflow?)
+      allow(entity).to receive(:expose_raw_diffs?).and_return(false)
+      allow(merge_request).to receive(:diffs).and_return(file_collection)
+      allow(file_collection.diffs).to receive(:overflow?)
     end
 
     it "does not access merge_request.raw_diffs" do
       expect(merge_request).not_to receive(:raw_diffs)
 
       basic_entity
+
+      expect(entity).to have_received(:expose_raw_diffs?).twice
+      expect(file_collection.diffs).to have_received(:overflow?).once
     end
   end
 
   context "when #expose_raw_diffs? returns true" do
+    let(:raw_diffs) { merge_request.raw_diffs(limits: false) }
+
     before do
-      expect(entity).to receive(:expose_raw_diffs?).twice.and_return(true)
-      expect_any_instance_of(Gitlab::Git::DiffCollection).not_to receive(:overflow?)
+      allow(entity).to receive(:expose_raw_diffs?).and_return(true)
+      allow(raw_diffs).to receive(:overflow?).and_call_original
     end
 
-    it "does not access merge_request.raw_diffs" do
-      expect(merge_request).to receive(:raw_diffs)
+    it "reads merge_request.raw_diffs without checking overflow" do
+      expect(merge_request).to receive(:raw_diffs).and_return(raw_diffs)
 
       basic_entity
+
+      expect(entity).to have_received(:expose_raw_diffs?).twice
+      expect(raw_diffs).not_to have_received(:overflow?)
     end
   end
 
   describe ":overflow field" do
     context "when :access_raw_diffs is true" do
-      let_it_be(:entity_with_raw_diffs) do
+      let(:raw_diffs) { merge_request.raw_diffs(limits: false) }
+      let(:entity_with_raw_diffs) do
         described_class.new(merge_request, current_user: user, access_raw_diffs: true).as_json
       end
 
       before do
-        expect_any_instance_of(Gitlab::Git::DiffCollection).not_to receive(:overflow?)
+        allow(merge_request).to receive(:raw_diffs).and_return(raw_diffs)
+        allow(raw_diffs).to receive(:overflow?).and_call_original
       end
 
       it "reports false" do
         expect(entity_with_raw_diffs[:overflow]).to be_falsy
+        expect(raw_diffs).not_to have_received(:overflow?)
       end
     end
   end

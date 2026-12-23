@@ -16,8 +16,19 @@ export default {
   extends: BoardFormFoss,
   inject: ['isIssueBoard', 'isEpicBoard'],
   computed: {
-    currentEpicBoardMutation() {
+    // eslint-disable-next-line vue/no-unused-properties -- This component inherits from `BoardFormFoss` which uses `currentMutation` internally
+    currentMutation() {
+      if (!this.isEpicBoard) {
+        return BoardFormFoss.computed.currentMutation.call(this);
+      }
+
       return this.board.id ? updateEpicBoardMutation : createEpicBoardMutation;
+    },
+    // eslint-disable-next-line vue/no-unused-properties -- This component inherits from `BoardFormFoss` which uses `deleteMutation` internally
+    deleteMutation() {
+      return this.isEpicBoard
+        ? destroyEpicBoardMutation
+        : BoardFormFoss.computed.deleteMutation.call(this);
     },
     issueBoardScopeMutationVariables() {
       return {
@@ -32,10 +43,11 @@ export default {
     },
     boardScopeMutationVariables() {
       return {
-        labelIds: this.board.labels.map(fullLabelId),
+        labelIds: this.board.labels.map((label) => fullLabelId(label)),
         ...(this.isIssueBoard && this.issueBoardScopeMutationVariables),
       };
     },
+    // eslint-disable-next-line vue/no-unused-properties -- This component inherits from `BoardFormFoss` which uses `mutationVariables` internally
     mutationVariables() {
       return {
         ...this.baseMutationVariables,
@@ -43,34 +55,6 @@ export default {
           ? this.boardScopeMutationVariables
           : {}),
       };
-    },
-  },
-  methods: {
-    // eslint-disable-next-line vue/no-unused-properties -- This component inherits from `BoardNewIssueFoss` which calls `createOrUpdateBoard()` internally
-    async createOrUpdateBoard() {
-      const response = await this.$apollo.mutate({
-        mutation: this.isEpicBoard ? this.currentEpicBoardMutation : this.currentMutation,
-        variables: { input: this.mutationVariables },
-      });
-
-      if (!this.board.id) {
-        return this.isEpicBoard
-          ? response.data.epicBoardCreate.epicBoard
-          : response.data.createBoard.board;
-      }
-
-      return this.isEpicBoard
-        ? response.data.epicBoardUpdate.epicBoard
-        : response.data.updateBoard.board;
-    },
-    // eslint-disable-next-line vue/no-unused-properties -- This component inherits from `BoardNewIssueFoss` which calls `deleteBoard()` internally
-    async deleteBoard() {
-      await this.$apollo.mutate({
-        mutation: this.isEpicBoard ? destroyEpicBoardMutation : this.deleteMutation,
-        variables: {
-          id: this.board.id,
-        },
-      });
     },
   },
 };

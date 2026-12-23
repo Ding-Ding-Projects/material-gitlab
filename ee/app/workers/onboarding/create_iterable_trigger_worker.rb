@@ -6,15 +6,33 @@ module Onboarding
 
     CreateIterableTriggerError = Class.new(StandardError)
 
+    MAX_RETRIES = 10
+    CONCURRENCY_LIMIT = 10
+
     deduplicate :until_executed
     data_consistency :delayed
 
     idempotent!
-    # this worker calls `Onboarding::CreateIterableTriggerService`, which in turn makes
-    # a HTTP POST request to ::Gitlab::SubscriptionPortal::SUBSCRIPTIONS_URL
-    worker_has_external_dependencies!
 
     feature_category :onboarding
+
+    concurrency_limit -> { CONCURRENCY_LIMIT }
+
+    sidekiq_retry_in do |count, _exception|
+      :kill if count >= MAX_RETRIES
+    end
+
+    sidekiq_retries_exhausted do |job, _exception|
+      iterable_params = job['args'].first
+
+      Gitlab::AppLogger.error(
+        class: name,
+        message: 'Iterable trigger dropped after retries were exhausted',
+        jid: job['jid'],
+        Labkit::Fields::GL_USER_ID => iterable_params['uid'],
+        Labkit::Fields::GL_NAMESPACE_ID => iterable_params['namespace_id']
+      )
+    end
 
     def perform(iterable_params)
       result = ::Onboarding::CreateIterableTriggerService.new.execute(iterable_params)
@@ -22,12 +40,23 @@ module Onboarding
 
       logger.error(
         structured_payload(
-          params: { iterable_params: iterable_params },
-          message: result.errors
+          Labkit::Fields::GL_USER_ID => iterable_params['uid'],
+          Labkit::Fields::GL_NAMESPACE_ID => iterable_params['namespace_id'],
+          message: result.errors,
+          cdot_status: result.payload[:cdot_status],
+          cdot_unavailable: result.payload[:cdot_unavailable]
         )
       )
 
+      return if terminal_failure?(result)
+
       raise CreateIterableTriggerError
+    end
+
+    private
+
+    def terminal_failure?(result)
+      ::Gitlab::SubscriptionPortal::CdotResponseError.rejected_status?(result.payload[:cdot_status])
     end
   end
 end

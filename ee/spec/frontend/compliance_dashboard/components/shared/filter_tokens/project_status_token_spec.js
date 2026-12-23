@@ -43,52 +43,47 @@ describe('ProjectStatusToken', () => {
   it('displays the correct number of suggestions', () => {
     createComponent();
 
-    expect(findAllFilteredSearchSuggestions()).toHaveLength(3);
-    expect(findAllFilteredSearchSuggestions().at(0).text()).toBe('All');
-    expect(findAllFilteredSearchSuggestions().at(1).text()).toBe('Archived');
-    expect(findAllFilteredSearchSuggestions().at(2).text()).toBe('Non-archived');
+    expect(findAllFilteredSearchSuggestions()).toHaveLength(2);
+    expect(findAllFilteredSearchSuggestions().at(0).text()).toBe('Archived');
+    expect(findAllFilteredSearchSuggestions().at(1).text()).toBe('Non-archived');
   });
 
   it('displays the correct values for suggestions', () => {
     createComponent();
 
     const suggestions = findAllFilteredSearchSuggestions();
-    expect(suggestions.at(0).props('value')).toBe('all');
-    expect(suggestions.at(1).props('value')).toBe('archived');
-    expect(suggestions.at(2).props('value')).toBe('non-archived');
+    expect(suggestions.at(0).props('value')).toBe('archived');
+    expect(suggestions.at(1).props('value')).toBe('non-archived');
   });
 
-  it('computes the correct check when archived value is provided', () => {
-    createComponent({ value: { data: 'archived', operator: '=' } });
+  describe('when archived value is provided', () => {
+    beforeEach(() => {
+      createComponent({ value: { data: 'archived', operator: '=' } });
+    });
 
-    const expectedCheck = {
-      text: 'Archived',
-      value: 'archived',
-    };
+    it('computes the correct check', () => {
+      const expectedCheck = {
+        text: 'Archived',
+        value: 'archived',
+      };
 
-    expect(wrapper.vm.findActiveCheck).toEqual(expectedCheck);
+      expect(wrapper.vm.findActiveCheck).toEqual(expectedCheck);
+    });
   });
 
-  it('computes the correct check when non-archived value is provided', () => {
-    createComponent({ value: { data: 'non-archived', operator: '=' } });
+  describe('when non-archived value is provided', () => {
+    beforeEach(() => {
+      createComponent({ value: { data: 'non-archived', operator: '=' } });
+    });
 
-    const expectedCheck = {
-      text: 'Non-archived',
-      value: 'non-archived',
-    };
+    it('computes the correct check', () => {
+      const expectedCheck = {
+        text: 'Non-archived',
+        value: 'non-archived',
+      };
 
-    expect(wrapper.vm.findActiveCheck).toEqual(expectedCheck);
-  });
-
-  it('computes the correct check when all value is provided', () => {
-    createComponent({ value: { data: 'all', operator: '=' } });
-
-    const expectedCheck = {
-      text: 'All',
-      value: 'all',
-    };
-
-    expect(wrapper.vm.findActiveCheck).toEqual(expectedCheck);
+      expect(wrapper.vm.findActiveCheck).toEqual(expectedCheck);
+    });
   });
 
   it('passes props and listeners to the gl-filtered-search-token component', () => {

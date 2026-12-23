@@ -243,6 +243,28 @@ RSpec.describe 'Query.[group](fullPath).doraPerformanceScoreCounts', :freeze_tim
         change_failure_rate: 'low')
     end
 
+    it_behaves_like 'authorizing granular token permissions for GraphQL', [:read_dora_metric, :read_group] do
+      let(:user) { reporter }
+      let(:boundary_object) { group }
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      [:read_dora_metric, :read_group] do
+      let(:user) { reporter }
+      let(:boundary_object) { group }
+      let(:skipped_data_path) { %i[group dora_performance_score_counts nodes metric_name] }
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+    end
+
+    it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_group do
+      let(:user) { reporter }
+      let(:boundary_object) { group }
+      let(:parent_data_path) { %i[group] }
+      let(:field_data_path) { %i[group dora_performance_score_counts] }
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+    end
+
     describe 'working query' do
       before do
         post_query

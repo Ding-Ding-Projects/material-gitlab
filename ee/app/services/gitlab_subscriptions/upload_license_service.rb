@@ -66,9 +66,13 @@ module GitlabSubscriptions
     end
 
     def update_add_on_purchases
-      return unless license.offline_cloud_license?
+      provision_service = if license.offline_cloud_license?
+                            ::GitlabSubscriptions::AddOnPurchases::SelfManaged::ProvisionServices::AddOns
+                          else
+                            ::GitlabSubscriptions::AddOnPurchases::SelfManaged::ProvisionServices::OrbitPromo
+                          end
 
-      ::GitlabSubscriptions::AddOnPurchases::SelfManaged::ProvisionServices::AddOns.new.execute
+      provision_service.new.execute
     end
   end
 end

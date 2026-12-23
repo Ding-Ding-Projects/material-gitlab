@@ -18,6 +18,11 @@ RSpec.describe Security::Orchestration::CreateBotService, feature_category: :sec
     described_class.new(project, current_user, skip_authorization: skip_authorization).execute
   end
 
+  before do
+    # Adding the bot as a member logs its project_authorizations refresh too.
+    allow(Gitlab::AppJsonLogger).to receive(:info).and_call_original
+  end
+
   context 'when current_user is missing' do
     let(:current_user) { nil }
 
@@ -207,6 +212,16 @@ RSpec.describe Security::Orchestration::CreateBotService, feature_category: :sec
       project.add_owner(current_user)
     end
 
+    context 'when create_project_member is denied' do
+      before do
+        stub_ability(current_user, project, create_project_member: false)
+      end
+
+      it 'raises an error' do
+        expect { execute_service }.to raise_error(Gitlab::Access::AccessDeniedError)
+      end
+    end
+
     it 'creates and assigns a bot user', :aggregate_failures do
       expect { execute_service }.to change { User.count }.by(1)
       expect(project.security_policy_bot).to be_present
@@ -221,9 +236,9 @@ RSpec.describe Security::Orchestration::CreateBotService, feature_category: :sec
       expect(bot_user.username).to start_with("gitlab_security_policy_project_#{project.id}_bot")
       expect(bot_user.email).to start_with("gitlab_security_policy_project_#{project.id}_bot")
       expect(bot_user.user_type).to eq('security_policy_bot')
-      expect(bot_user.external).to eq(true)
+      expect(bot_user.external).to be(true)
       expect(bot_user.avatar).to be_instance_of AvatarUploader
-      expect(bot_user.private_profile).to eq(true)
+      expect(bot_user.private_profile).to be(true)
       expect(bot_user.confirmed_at).to be_present
       expect(bot_user.namespace.organization).to eq(project.organization)
     end
@@ -264,7 +279,7 @@ RSpec.describe Security::Orchestration::CreateBotService, feature_category: :sec
     context 'when a bot user is already assigned' do
       let_it_be(:bot_user) { create(:user, :security_policy_bot, organization: project.organization) }
 
-      before do
+      before_all do
         project.add_guest(bot_user)
       end
 

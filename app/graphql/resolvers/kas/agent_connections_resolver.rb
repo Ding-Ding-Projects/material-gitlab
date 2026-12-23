@@ -24,7 +24,7 @@ module Resolvers
       private
 
       def can_read_connected_agents?
-        current_user.can?(:admin_cluster, project)
+        Ability.allowed?(current_user, :admin_cluster, project)
       end
 
       def get_connected_agents(agent_ids)

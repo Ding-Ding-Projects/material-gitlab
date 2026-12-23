@@ -4,7 +4,7 @@ require 'spec_helper'
 require 'stackprof'
 
 RSpec.describe Gitlab::Middleware::Speedscope, feature_category: :shared do
-  let(:app) { proc { |env| [200, { 'Content-Type' => 'text/plain' }, ['Hello world!']] } }
+  let(:app) { proc { |_env| [200, { 'Content-Type' => 'text/plain' }, ['Hello world!']] } }
   let(:middleware) { described_class.new(app) }
 
   describe '#call' do
@@ -35,7 +35,7 @@ RSpec.describe Gitlab::Middleware::Speedscope, feature_category: :shared do
 
       context 'when user is not allowed' do
         before do
-          allow(env).to receive(:[]).with('warden').and_return(double('Warden', user: create(:user)))
+          allow(env).to receive(:[]).with('warden').and_return(instance_double(Warden::Proxy, user: create(:user)))
         end
 
         it_behaves_like 'returns original response'
@@ -43,7 +43,7 @@ RSpec.describe Gitlab::Middleware::Speedscope, feature_category: :shared do
 
       context 'when user is allowed' do
         before do
-          allow(env).to receive(:[]).with('warden').and_return(double('Warden', user: create(:admin)))
+          allow(env).to receive(:[]).with('warden').and_return(instance_double(Warden::Proxy, user: create(:admin)))
         end
 
         it 'returns a flamegraph' do

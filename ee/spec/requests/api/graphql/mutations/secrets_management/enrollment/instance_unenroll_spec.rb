@@ -43,20 +43,6 @@ RSpec.describe 'Unenroll the instance from secrets manager', feature_category: :
       end
     end
 
-    context 'when enrollment feature flag is disabled' do
-      let_it_be(:current_user) { create(:admin) }
-
-      before do
-        stub_feature_flags(secrets_manager_instance_enrollment: false)
-      end
-
-      it 'returns a resource not available error' do
-        post_mutation
-
-        expect_graphql_errors_to_include("you don't have permission")
-      end
-    end
-
     context 'when current user is not an admin' do
       it 'returns a resource not available error' do
         post_mutation
@@ -70,6 +56,13 @@ RSpec.describe 'Unenroll the instance from secrets manager', feature_category: :
 
       before do
         Gitlab::CurrentSettings.update!(secrets_manager_instance_enrolled: true)
+      end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL',
+        :delete_secrets_manager_enrollment do
+        let(:user) { current_user }
+        let(:boundary_object) { :instance }
+        let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
       end
 
       it 'disables instance enrollment', :aggregate_failures do

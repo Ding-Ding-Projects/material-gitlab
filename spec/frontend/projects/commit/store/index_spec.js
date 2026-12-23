@@ -1,9 +1,9 @@
 import MockAdapter from 'axios-mock-adapter';
 import { createTestingPinia } from '@pinia/testing';
+import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import waitForPromises from 'helpers/wait_for_promises';
 import { createAlert } from '~/alert';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import { PROJECT_BRANCHES_ERROR } from '~/projects/commit/constants';
 import { useCherryPickCommit } from '~/projects/commit/store/cherry_pick_commit';
 import { useProjectCommit } from '~/projects/commit/store/project_commit';

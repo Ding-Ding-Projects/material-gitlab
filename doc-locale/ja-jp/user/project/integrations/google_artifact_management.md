@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Container Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: Google Artifact Management
 description: GoogleアーティファクトレジストリをGitLabプロジェクトに接続して、プッシュ、プル、およびDockerとOCIイメージを表示します。
 ---
@@ -26,7 +26,7 @@ Googleアーティファクトレジストリをプロジェクトに接続す�
 
 ## GitLabプロジェクトでGoogleアーティファクトレジストリをセットアップする {#set-up-the-google-artifact-registry-in-a-gitlab-project}
 
-前提要件: 
+前提条件: 
 
 - 少なくともGitLabプロジェクトのメンテナーロールを持っている必要があります。
 - アーティファクトレジストリリポジトリを使用して、Google Cloudプロジェクトへのアクセスを管理するには、[必要な権限](https://cloud.google.com/iam/docs/granting-changing-revoking-access#required-permissions)が必要です。
@@ -52,7 +52,7 @@ GoogleアーティファクトレジストリリポジトリをGitLabプロジ�
 
 ## Googleアーティファクトレジストリに保存されているイメージを表示する {#view-images-stored-in-the-google-artifact-registry}
 
-前提要件: 
+前提条件: 
 
 - Googleアーティファクトレジストリがプロジェクトで[設定](google_artifact_management.md#set-up-the-google-artifact-registry-in-a-gitlab-project)されている必要があります。
 

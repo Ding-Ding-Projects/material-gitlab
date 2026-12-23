@@ -615,6 +615,68 @@ RSpec.describe '(Project|Group).value_streams', feature_category: :value_stream_
       it_behaves_like 'value streams query'
     end
 
+    describe 'granular token authorization' do
+      let_it_be(:granular_value_stream) { create(:cycle_analytics_value_stream, namespace: resource) }
+      let_it_be(:granular_stage) do
+        create(:cycle_analytics_stage, namespace: resource, value_stream: granular_value_stream)
+      end
+
+      let_it_be(:granular_merge_request) do
+        create(:merge_request, :unique_branches, source_project: project, created_at: 2.days.ago).tap do |mr|
+          mr.metrics.update!(merged_at: 2.days.ago + 2.hours)
+        end
+      end
+
+      let(:user) { current_user }
+      let(:boundary_object) { resource }
+      let(:request) { post_graphql(granular_query, token: { personal_access_token: pat }) }
+      let(:granular_query) do
+        <<~QUERY
+          query {
+            group(fullPath: "#{resource.full_path}") {
+              valueStreams(id: "#{granular_value_stream.to_global_id}") {
+                nodes {
+                  stages {
+                    name
+                    metrics(timeframe: { start: "#{1.month.ago.to_date}", end: "#{Date.current}" }) {
+                      count { value }
+                      series { averageDurations { date value } }
+                      items { nodes { duration } }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        QUERY
+      end
+
+      before do
+        stub_licensed_features(cycle_analytics_for_groups: true)
+
+        Analytics::CycleAnalytics::DataLoaderService.new(namespace: resource, model: MergeRequest).execute
+      end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL', [:read_cycle_analytics, :read_group]
+
+      it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_group do
+        let(:parent_data_path) { %i[group] }
+        let(:field_data_path) { %i[group value_streams] }
+      end
+
+      [
+        %i[stages name],
+        %i[stages metrics count value],
+        %i[stages metrics series average_durations date],
+        %i[stages metrics items nodes duration]
+      ].each do |path|
+        it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+          [:read_cycle_analytics, :read_group] do
+          let(:skipped_data_path) { [:group, :value_streams, :nodes, *path] }
+        end
+      end
+    end
+
     context 'when filtering for project ids' do
       include_context 'for value stream metrics query'
 

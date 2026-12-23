@@ -1,0 +1,21 @@
+---
+description: To-do item created for one comment on an issue, merge request, epic or design
+internal_events: true
+status: active
+action: create_todo_for_comment
+identifiers:
+- project
+- namespace
+- user
+additional_properties:
+  label:
+    description: Work item type of the to-do target (issue, task, epic and others), or merge_request or design_management/design for other targets
+product_group: work_items
+product_categories:
+- notifications
+milestone: '19.8'
+introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/278879
+tiers:
+- free
+- premium
+- ultimate

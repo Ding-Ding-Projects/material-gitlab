@@ -12,6 +12,27 @@ RSpec.describe ComplianceManagement::Standards::RefreshWorker, feature_category:
     { 'group_id' => group_id, 'user_id' => user_id }
   end
 
+  it 'deduplicates jobs until executed, including scheduled jobs', :aggregate_failures do
+    expect(described_class.get_deduplicate_strategy).to eq(:until_executed)
+    expect(described_class.get_deduplication_options).to include(including_scheduled: true)
+  end
+
+  describe '.idempotency_arguments' do
+    it 'deduplicates refreshes of the same group by different users' do
+      expect(described_class.idempotency_arguments([{ 'group_id' => 1, 'user_id' => 2 }]))
+        .to eq(described_class.idempotency_arguments([{ 'group_id' => 1, 'user_id' => 3 }]))
+    end
+
+    it 'does not deduplicate refreshes of different groups' do
+      expect(described_class.idempotency_arguments([{ 'group_id' => 1, 'user_id' => 2 }]))
+        .not_to eq(described_class.idempotency_arguments([{ 'group_id' => 4, 'user_id' => 2 }]))
+    end
+
+    it 'returns non-hash arguments unchanged' do
+      expect(described_class.idempotency_arguments([1])).to eq([1])
+    end
+  end
+
   describe '#perform' do
     context 'for non existent group' do
       let(:group_id) { non_existing_record_id }
@@ -72,6 +93,59 @@ RSpec.describe ComplianceManagement::Standards::RefreshWorker, feature_category:
             { 'group_id' => group_id, 'user_id' => user_id, 'track_progress' => true })
 
         worker.perform(job_args)
+      end
+    end
+
+    context 'when refreshing a subgroup', :clean_gitlab_redis_shared_state do
+      let_it_be(:subgroup) { create(:group, parent: group) }
+      let_it_be(:sibling_subgroup) { create(:group, parent: group) }
+
+      let(:group_id) { subgroup.id }
+      let(:user_id) { user.id }
+
+      def track_refresh(tracked_group)
+        ComplianceManagement::StandardsAdherenceChecksTracker.new(tracked_group.id).track_progress(total_checks)
+      end
+
+      context 'when an ancestor refresh ran less than 24 hours ago' do
+        before do
+          track_refresh(group)
+        end
+
+        it 'does not enqueue standards adherence check workers' do
+          ComplianceManagement::Standards::RefreshWorker::STANDARDS_ADHERENCE_CHECK_WORKERS.each do |worker|
+            expect(worker).not_to receive(:perform_async)
+          end
+
+          worker.perform(job_args)
+        end
+
+        context 'when compliance_standards_refresh_ancestor_gate is disabled' do
+          before do
+            stub_feature_flags(compliance_standards_refresh_ancestor_gate: false)
+          end
+
+          it 'enqueues standards adherence check workers' do
+            expect(ComplianceManagement::Standards::RefreshWorker::STANDARDS_ADHERENCE_CHECK_WORKERS)
+              .to all receive(:perform_async)
+
+            worker.perform(job_args)
+          end
+        end
+      end
+
+      context 'when a sibling subgroup refresh ran less than 24 hours ago' do
+        before do
+          track_refresh(sibling_subgroup)
+        end
+
+        it 'enqueues standards adherence check workers' do
+          expect(ComplianceManagement::Standards::RefreshWorker::STANDARDS_ADHERENCE_CHECK_WORKERS)
+            .to all receive(:perform_async)
+            .with({ 'group_id' => subgroup.id, 'user_id' => user_id, 'track_progress' => true })
+
+          worker.perform(job_args)
+        end
       end
     end
 

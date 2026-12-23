@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Connect GKE clusters through cluster certificates (deprecated)
 ---
 
@@ -39,7 +39,7 @@ Prerequisites:
   set up with access.
 - Kubernetes Engine API and related services enabled. It should work immediately but may
   take up to 10 minutes after you create a project. For more information see the
-  ["Before you begin" section of the Kubernetes Engine docs](https://cloud.google.com/kubernetes-engine/docs/deploy-app-cluster#before-you-begin).
+  ["Before you begin" section of the Kubernetes Engine docs](https://docs.cloud.google.com/kubernetes-engine/docs/deploy-app-cluster#before-you-begin).
 
 Note the following:
 
@@ -56,7 +56,7 @@ Note the following:
   explicitly requests GKE to create clusters with basic authentication enabled and a client
   certificate.
 
-To create new Kubernetes clusters to your project, group, or instance, through
+To create new Kubernetes clusters for your project, group, or instance, through
 cluster certificates:
 
 1. Go to your:
@@ -73,7 +73,7 @@ cluster certificates:
    - **Environment scope** - The [associated environment](multiple_kubernetes_clusters.md#setting-the-environment-scope) to this cluster.
    - **Google Cloud Platform project** - Choose the project you created in your GCP
      console to host the Kubernetes cluster. For more information, see
-     [Creating and managing projects](https://cloud.google.com/resource-manager/docs/creating-managing-projects).
+     [Creating and managing projects](https://docs.cloud.google.com/resource-manager/docs/creating-managing-projects).
    - **Zone** - Choose the [region zone](https://docs.cloud.google.com/compute/docs/regions-zones)
      under which to create the cluster.
    - **Number of nodes** - Enter the number of nodes you wish the cluster to have.

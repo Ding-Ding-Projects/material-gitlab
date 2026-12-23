@@ -7,16 +7,23 @@ module Integrations
 
     DEFAULT_DOMAIN = 'datadoghq.com'
     URL_TEMPLATE = 'https://webhook-intake.%{datadog_domain}/api/v2/webhook'
-    URL_API_KEYS_DOCS = "https://docs.#{DEFAULT_DOMAIN}/account_management/api-app-keys/"
-    CI_LOGS_DOCS = "https://docs.#{DEFAULT_DOMAIN}/continuous_integration/pipelines/gitlab/?tab=gitlabcom#collect-job-logs"
-    CI_VISIBILITY_PRICING = "https://www.#{DEFAULT_DOMAIN}/pricing/?product=ci-pipeline-visibility#products"
-    SITES_DOCS = "https://docs.#{DEFAULT_DOMAIN}/getting_started/site/"
+    URL_API_KEYS_DOCS = "https://docs.#{DEFAULT_DOMAIN}/account_management/api-app-keys/".freeze
+    CI_LOGS_DOCS = "https://docs.#{DEFAULT_DOMAIN}/continuous_integration/pipelines/gitlab/?tab=gitlabcom#collect-job-logs".freeze
+    CI_VISIBILITY_PRICING = "https://www.#{DEFAULT_DOMAIN}/pricing/?product=ci-pipeline-visibility#products".freeze
+    SITES_DOCS = "https://docs.#{DEFAULT_DOMAIN}/getting_started/site/".freeze
 
     SUPPORTED_EVENTS = %w[
       pipeline build archive_trace push merge_request note tag_push subgroup project
     ].freeze
 
     TAG_KEY_VALUE_RE = %r{\A [\w-]+ : .*\S.* \z}x
+
+    # Datadog receives every pipeline and job event, so it has its own budget
+    # and cannot exhaust the shared one.
+    override :execution_budget_key
+    def execution_budget_key
+      :integration_executions_datadog
+    end
 
     # The config is divided in two sections:
     # - General account configuration, which allows setting up a Datadog site and API key
@@ -79,7 +86,7 @@ module Integrations
         docs_link = ActionController::Base.helpers.link_to('', CI_VISIBILITY_PRICING, target: '_blank', rel: 'noopener noreferrer')
         tag_pair_docs_link = tag_pair(docs_link, :link_start, :link_end)
 
-        safe_format(s_('DatadogIntegration|When enabled, pipelines and jobs are collected, and Datadog will display pipeline execution traces. Note that CI Visibility is priced per committers, see our %{link_start}pricing page%{link_end}.'), tag_pair_docs_link)
+        safe_format(s_('DatadogIntegration|When enabled, pipelines and jobs are collected, and Datadog will display pipeline execution traces. Enabling CI Visibility also turns on Pipeline Job logs collection, which you can adjust once the integration is saved. Note that CI Visibility is priced per committers, see our %{link_start}pricing page%{link_end}.'), tag_pair_docs_link)
       end
 
     field :archive_trace_events,
@@ -92,8 +99,16 @@ module Integrations
         docs_link = ActionController::Base.helpers.link_to('', CI_LOGS_DOCS, target: '_blank', rel: 'noopener noreferrer')
         tag_pair_docs_link = tag_pair(docs_link, :link_start, :link_end)
 
-        safe_format(s_('DatadogIntegration|When enabled, pipeline job logs are collected by Datadog and displayed along with pipeline execution traces. This requires CI Visibility to be enabled. Note that pipeline job logs are priced like regular Datadog logs. Learn more %{link_start}here%{link_end}.'), tag_pair_docs_link)
+        safe_format(s_('DatadogIntegration|When enabled, pipeline job logs are collected by Datadog and displayed along with pipeline execution traces. This requires CI Visibility to be enabled. Collecting and analyzing logs is free; storing logs long-term is an optional paid feature in Datadog. Learn more %{link_start}here%{link_end}.'), tag_pair_docs_link)
       end
+
+    field :datadog_exclude_pipeline_variables,
+      type: :checkbox,
+      section: SECTION_TYPE_CONFIGURATION,
+      title: -> { s_('DatadogIntegration|Pipeline variables') },
+      checkbox_label: -> { s_('DatadogIntegration|Exclude pipeline variables') },
+      description: -> { _('Exclude pipeline variables from the pipeline data sent to Datadog.') },
+      help: -> { s_('DatadogIntegration|When enabled, pipeline variables are not sent to Datadog. Pipeline variables include variables passed to downstream pipelines, which can contain the values of masked variables.') }
 
     field :datadog_service,
       title: -> { s_('DatadogIntegration|Service') },
@@ -135,6 +150,7 @@ module Integrations
       end
 
     before_validation :strip_properties
+    before_validation :set_initial_log_pulling_defaults, if: :initial_log_pulling_setup?
 
     with_options if: :activated? do
       validates :api_key, presence: true, format: { with: /\A\w+\z/ }
@@ -151,25 +167,32 @@ module Integrations
       super
 
       self.datadog_site ||= DEFAULT_DOMAIN
+      set_initial_log_pulling_defaults if initial_log_pulling_setup?
 
       # Previous versions of the integration don't have the datadog_ci_visibility boolean stored in the configuration.
       # Since the previous default was for this to be enabled, we want this attribute to be initialized to true
       # if the integration was previously active. Otherwise, it should default to false.
-      if datadog_ci_visibility.nil?
-        self.datadog_ci_visibility = active
-      end
+      self.datadog_ci_visibility = active if datadog_ci_visibility.nil?
     end
 
+    override :form_fields
+    def form_fields
+      return super unless new_record?
+
+      super.reject { |field| field[:name] == 'archive_trace_events' }
+    end
+
+    attribute :archive_trace_events, default: true
     attribute :pipeline_events, default: false
     attribute :job_events, default: false
     before_save :update_pipeline_events
 
     def update_pipeline_events
       # pipeline and job events are opt-in, controlled by a single datadog_ci_visibility checkbox
-      unless datadog_ci_visibility.nil?
-        self.job_events = datadog_ci_visibility
-        self.pipeline_events = datadog_ci_visibility
-      end
+      return if datadog_ci_visibility.nil?
+
+      self.job_events = datadog_ci_visibility
+      self.pipeline_events = datadog_ci_visibility
     end
 
     def self.supported_events
@@ -249,12 +272,25 @@ module Integrations
       datadog_site.delete_prefix("app.")
     end
 
-    def hook_data(data, object_kind)
-      if object_kind == 'pipeline' && data.respond_to?(:with_retried_builds)
-        return data.with_retried_builds
-      end
+    def set_initial_log_pulling_defaults
+      self.datadog_ci_visibility = true if datadog_ci_visibility.nil?
+      self.archive_trace_events = false unless datadog_ci_visibility
+    end
 
-      data
+    def initial_log_pulling_setup?
+      # archive_trace_events is hidden from the form for new records, so it can't
+      # be set by the user yet - keep it in sync with datadog_ci_visibility right
+      # up until the integration is first saved, regardless of activation state.
+      new_record?
+    end
+
+    def hook_data(data, object_kind)
+      return data unless object_kind == 'pipeline'
+
+      data = data.with_retried_builds if data.respond_to?(:with_retried_builds)
+      return data unless datadog_exclude_pipeline_variables
+
+      data.merge(object_attributes: data[:object_attributes].merge(variables: []))
     end
 
     def strip_properties
@@ -266,9 +302,9 @@ module Integrations
     def datadog_tags_are_valid
       return unless datadog_tags
 
-      unless datadog_tags.split("\n").select(&:present?).all? { _1 =~ TAG_KEY_VALUE_RE }
-        errors.add(:datadog_tags, s_("DatadogIntegration|have an invalid format"))
-      end
+      return if datadog_tags.split("\n").select(&:present?).all? { |tag| tag =~ TAG_KEY_VALUE_RE }
+
+      errors.add(:datadog_tags, s_("DatadogIntegration|have an invalid format"))
     end
 
     def datadog_tags_query_param
@@ -288,9 +324,9 @@ module Integrations
     end
 
     def logs_requires_ci_vis
-      if archive_trace_events && !datadog_ci_visibility
-        errors.add(:archive_trace_events, s_("DatadogIntegration|requires CI Visibility to be enabled"))
-      end
+      return unless archive_trace_events && !datadog_ci_visibility
+
+      errors.add(:archive_trace_events, s_("DatadogIntegration|requires CI Visibility to be enabled"))
     end
   end
 end

@@ -2,16 +2,10 @@
 import { GlLink, GlIcon } from '@gitlab/ui';
 // eslint-disable-next-line no-restricted-imports
 import { mapGetters } from 'vuex';
-import { __, s__ } from '~/locale';
+import { __ } from '~/locale';
 
 export default {
   name: 'GeoSiteCoreDetails',
-  i18n: {
-    url: s__('Geo|External URL'),
-    internalUrl: s__('Geo|Internal URL'),
-    gitlabVersion: __('GitLab version'),
-    unknown: __('Unknown'),
-  },
   components: {
     GlLink,
     GlIcon,
@@ -26,7 +20,7 @@ export default {
     ...mapGetters(['siteHasVersionMismatch']),
     siteVersion() {
       if (!this.site.version || !this.site.revision) {
-        return this.$options.i18n.unknown;
+        return __('Unknown');
       }
       return `${this.site.version} (${this.site.revision})`;
     },
@@ -40,7 +34,7 @@ export default {
 <template>
   <div class="geo-site-core-details-grid-columns gl-grid @lg/panel:!gl-block">
     <div class="gl-flex gl-flex-col @lg/panel:gl-mb-5">
-      <span>{{ $options.i18n.url }}</span>
+      <span>{{ s__('Geo|External URL') }}</span>
       <gl-link
         class="gl-font-bold gl-text-default gl-underline"
         :href="site.url"
@@ -52,11 +46,11 @@ export default {
       </gl-link>
     </div>
     <div class="gl-flex gl-flex-col @lg/panel:gl-my-5">
-      <span>{{ $options.i18n.internalUrl }}</span>
+      <span>{{ s__('Geo|Internal URL') }}</span>
       <span class="gl-font-bold" data-testid="site-internal-url">{{ site.internalUrl }}</span>
     </div>
     <div class="gl-flex gl-flex-col @lg/panel:gl-mt-5">
-      <span>{{ $options.i18n.gitlabVersion }}</span>
+      <span>{{ __('GitLab version') }}</span>
       <span
         :class="{ 'gl-text-danger': hasMismatchVersion }"
         class="gl-font-bold"

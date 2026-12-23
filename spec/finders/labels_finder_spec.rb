@@ -229,7 +229,82 @@ RSpec.describe LabelsFinder, feature_category: :team_planning do
       end
     end
 
-    context 'filtering by project_id' do
+    context 'when including labels from descendants of a public group' do
+      let_it_be(:public_root) { create(:group, :public) }
+      let_it_be(:public_subgroup) { create(:group, :public, parent: public_root) }
+      let_it_be(:internal_subgroup) { create(:group, :internal, parent: public_root) }
+      let_it_be(:private_subgroup) { create(:group, :private, parent: public_root) }
+      let_it_be(:public_root_label) { create(:group_label, group: public_root) }
+      let_it_be(:public_subgroup_label) { create(:group_label, group: public_subgroup) }
+      let_it_be(:internal_subgroup_label) { create(:group_label, group: internal_subgroup) }
+      let_it_be(:private_subgroup_label) { create(:group_label, group: private_subgroup) }
+
+      def find_labels
+        described_class.new(nil, group: public_root, only_group_labels: true, include_descendant_groups: true)
+          .execute.to_a
+      end
+
+      it 'returns labels from public groups only' do
+        expect(find_labels).to contain_exactly(public_root_label, public_subgroup_label)
+      end
+
+      it 'does not run a permission query per non-public descendant group' do
+        find_labels # warm up
+
+        control = ActiveRecord::QueryRecorder.new { find_labels }
+
+        create_list(:group, 3, :private, parent: public_root)
+        create_list(:group, 2, :internal, parent: public_root)
+
+        expect { find_labels }.not_to exceed_query_limit(control)
+      end
+
+      it 'returns labels from all descendant groups when authorization is skipped' do
+        labels = described_class.new(nil, group: public_root, only_group_labels: true, include_descendant_groups: true)
+          .execute(skip_authorization: true)
+
+        expect(labels).to contain_exactly(
+          public_root_label, public_subgroup_label, internal_subgroup_label, private_subgroup_label
+        )
+      end
+
+      it 'returns non-public subgroup labels to a signed-in member of that subgroup' do
+        member = create(:user, guest_of: private_subgroup)
+
+        labels = described_class.new(member, group: public_root, only_group_labels: true,
+          include_descendant_groups: true).execute
+
+        expect(labels).to contain_exactly(
+          public_root_label, public_subgroup_label, internal_subgroup_label, private_subgroup_label
+        )
+      end
+
+      it 'returns public and internal group labels to a signed-in user who is not a member' do
+        labels = described_class.new(create(:user), group: public_root, only_group_labels: true,
+          include_descendant_groups: true).execute
+
+        expect(labels).to contain_exactly(public_root_label, public_subgroup_label, internal_subgroup_label)
+      end
+
+      context 'when a non-public subgroup directly holds a public project' do
+        let_it_be(:legacy_parent) { create(:group, :private, parent: public_root) }
+        let_it_be(:legacy_group) { create(:group, :private, parent: legacy_parent) }
+        let_it_be(:legacy_parent_label) { create(:group_label, group: legacy_parent) }
+        let_it_be(:legacy_group_label) { create(:group_label, group: legacy_group) }
+        # Legacy data that breaks the visibility rule; validations prevent creating it directly.
+        let_it_be(:public_project) do
+          create(:project, :private, namespace: legacy_group).tap do |project|
+            project.update_column(:visibility_level, Gitlab::VisibilityLevel::PUBLIC)
+          end
+        end
+
+        it 'returns the labels of the group holding the project, but not of its non-public ancestors' do
+          expect(find_labels).to contain_exactly(public_root_label, public_subgroup_label, legacy_group_label)
+        end
+      end
+    end
+
+    context 'when filtering by project_id' do
       context 'when include_ancestor_groups is true' do
         let_it_be(:sub_project) { create(:project, namespace: private_subgroup_1) }
         let_it_be(:project_label) { create(:label, project: sub_project, title: 'Label 5') }
@@ -241,6 +316,23 @@ RSpec.describe LabelsFinder, feature_category: :team_planning do
 
         it 'returns all ancestor labels' do
           expect(finder.execute).to match_array([private_subgroup_label_1, private_group_label_1, project_label])
+        end
+
+        context 'when an anonymous user reads a public project in a non-public group' do
+          let_it_be(:non_public_group) { create(:group, :private) }
+          let_it_be(:non_public_group_label) { create(:group_label, group: non_public_group) }
+          # Legacy data that breaks the visibility rule; validations prevent creating it directly.
+          let_it_be(:public_project) do
+            create(:project, :private, namespace: non_public_group).tap do |project|
+              project.update_column(:visibility_level, Gitlab::VisibilityLevel::PUBLIC)
+            end
+          end
+
+          it 'returns the group labels' do
+            finder = described_class.new(nil, project_id: public_project.id, include_ancestor_groups: true)
+
+            expect(finder.execute).to contain_exactly(non_public_group_label)
+          end
         end
       end
 
@@ -266,7 +358,7 @@ RSpec.describe LabelsFinder, feature_category: :team_planning do
       end
     end
 
-    context 'filtering by title' do
+    context 'when filtering by title' do
       it 'returns label with that title' do
         finder = described_class.new(user, title: 'Group Label 2')
 
@@ -298,7 +390,7 @@ RSpec.describe LabelsFinder, feature_category: :team_planning do
       end
     end
 
-    context 'search by title and description' do
+    context 'when searching by title and description' do
       it 'returns labels with a partially matching title' do
         finder = described_class.new(user, search: '(group)')
 
@@ -340,7 +432,67 @@ RSpec.describe LabelsFinder, feature_category: :team_planning do
       end
     end
 
-    context 'filter by subscription' do
+    context 'when searching fuzzily' do
+      let_it_be(:zebra_car) { create(:label, project: project_1, title: 'Zebra car') }
+      let_it_be(:cellar) { create(:label, project: project_1, title: 'Cellar') }
+
+      let(:params) { { project_id: project_1.id, search: 'car', search_in: [:title], fuzzy_search: true } }
+
+      it 'returns labels containing the searched characters in order' do
+        finder = described_class.new(user, params)
+
+        expect(finder.execute).to include(zebra_car, cellar)
+      end
+
+      it 'orders contiguous matches before subsequence-only matches' do
+        finder = described_class.new(user, params)
+
+        expect(finder.execute.first).to eq(zebra_car)
+      end
+
+      it 'keeps a contiguous match that sorts late alphabetically when results are truncated' do
+        finder = described_class.new(user, params)
+
+        expect(finder.execute.limit(1)).to contain_exactly(zebra_car)
+      end
+
+      it 'still sorts alphabetically when an explicit sort is given' do
+        finder = described_class.new(user, params.merge(sort: 'name_asc'))
+
+        expect(finder.execute.first).to eq(cellar)
+      end
+
+      it 'does not match a subsequence when fuzzy search is not requested' do
+        finder = described_class.new(user, params.except(:fuzzy_search))
+
+        expect(finder.execute).to contain_exactly(zebra_car)
+      end
+    end
+
+    context 'when an exact title match sorts late alphabetically' do
+      let_it_be(:prefixed) { create(:label, project: project_1, title: 'S_TOAST_1') }
+      let_it_be(:toast) { create(:label, project: project_1, title: 'Toast') }
+
+      let(:params) { { project_id: project_1.id, search: 'toast', search_in: [:title] } }
+
+      it 'orders the exact match first, ignoring case' do
+        expect(described_class.new(user, params).execute).to eq([toast, prefixed])
+      end
+
+      it 'orders the exact match first when searching fuzzily' do
+        expect(described_class.new(user, params.merge(fuzzy_search: true)).execute.first).to eq(toast)
+      end
+
+      it 'keeps the exact match when results are truncated' do
+        expect(described_class.new(user, params).execute.limit(1)).to contain_exactly(toast)
+      end
+
+      it 'still sorts alphabetically when an explicit sort is given' do
+        expect(described_class.new(user, params.merge(sort: 'name_asc')).execute.first).to eq(prefixed)
+      end
+    end
+
+    context 'when filtering by subscription' do
       it 'returns labels user subscribed to' do
         project_label_1.subscribe(user)
 
@@ -350,7 +502,7 @@ RSpec.describe LabelsFinder, feature_category: :team_planning do
       end
     end
 
-    context 'filter by locked labels' do
+    context 'when filtering by locked labels' do
       it 'returns labels that are locked' do
         finder = described_class.new(user, locked_labels: true)
 
@@ -358,15 +510,16 @@ RSpec.describe LabelsFinder, feature_category: :team_planning do
       end
     end
 
-    context 'external authorization' do
+    context 'with external authorization' do
       it_behaves_like 'a finder with external authorization service' do
-        let!(:subject) { create(:label, project: project) }
+        subject! { create(:label, project: project) }
+
         let(:execute) { described_class.new(user).execute }
         let(:project_execute) { described_class.new(user, project_id: project.id).execute }
       end
     end
 
-    context 'filter by archived' do
+    context 'when filtering by archived' do
       let_it_be(:archived_label) { create(:label, :archived, project: project_1, title: 'Archived Label') }
 
       it 'returns labels that are archived' do

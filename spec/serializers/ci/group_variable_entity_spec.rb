@@ -2,15 +2,15 @@
 
 require 'spec_helper'
 
-RSpec.describe Ci::GroupVariableEntity do
+RSpec.describe Ci::GroupVariableEntity, feature_category: :pipeline_composition do
   let(:variable) { build(:ci_group_variable) }
   let(:entity) { described_class.new(variable) }
 
   describe '#as_json' do
-    subject { entity.as_json }
+    subject(:json) { entity.as_json }
 
     it 'contains required fields' do
-      expect(subject.keys).to contain_exactly(
+      expect(json.keys).to contain_exactly(
         :id, :key, :description, :value, :protected, :variable_type, :environment_scope, :raw, :masked, :hidden
       )
     end

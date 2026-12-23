@@ -8,6 +8,7 @@ import {
   GlButtonGroup,
   GlTooltipDirective as GlTooltip,
 } from '@gitlab/ui';
+import { copyToClipboard } from '~/lib/utils/copy_to_clipboard';
 import { getParentByTagName } from '~/lib/utils/dom_utils';
 import codeBlockLanguageLoader from '../../services/code_block_language_loader';
 import CodeBlockHighlight from '../../extensions/code_block_highlight';
@@ -107,8 +108,7 @@ export default {
     },
 
     copyCodeBlockText() {
-      // eslint-disable-next-line no-restricted-properties
-      navigator.clipboard.writeText(this.getCodeBlockText());
+      copyToClipboard(this.getCodeBlockText());
     },
 
     togglePreview() {

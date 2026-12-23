@@ -1,4 +1,5 @@
 - show_trusted_row = local_assigns.fetch(:show_trusted_row, false)
+- show_granular_scopes_row = local_assigns.fetch(:show_granular_scopes_row, false)
 
 .table-holder
   %table.table
@@ -45,6 +46,13 @@
           = @application.device_code_enabled? ? _('Yes') : _('No')
 
     = render "shared/tokens/scopes_list", token: @application
+
+    - if show_granular_scopes_row && @application.granular?
+      %tr
+        %td
+          = s_('OAuthApplication|Fine-grained permissions')
+        %td
+          = render 'shared/doorkeeper/applications/granular_scopes', scopes: @application.granular_scopes
 
 .gl-flex.gl-gap-3
   = render 'shared/doorkeeper/applications/delete_form', path: delete_path

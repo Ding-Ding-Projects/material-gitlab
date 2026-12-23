@@ -16,6 +16,7 @@ import { glListenersMixin } from '~/lib/utils/vue3compat/gl_listeners_mixin';
 const MIN_CHARS = 2;
 
 export default {
+  name: 'ComponentToken',
   components: {
     GlIcon,
     GlFilteredSearchToken,
@@ -160,10 +161,6 @@ export default {
       }
     },
   },
-  i18n: {
-    placeholder: s__('Dependencies|Enter at least 2 characters to view available components.'),
-    noResult: s__('Dependencies|No components found.'),
-  },
 };
 </script>
 
@@ -208,10 +205,10 @@ export default {
           </div>
         </gl-filtered-search-suggestion>
         <div v-if="shouldShowPlaceholder" class="gl-p-2 gl-text-subtle">
-          {{ $options.i18n.placeholder }}
+          {{ s__('Dependencies|Enter at least 2 characters to view available components.') }}
         </div>
         <div v-else-if="!components.length" class="gl-p-2 gl-text-subtle">
-          {{ $options.i18n.noResult }}
+          {{ s__('Dependencies|No components found.') }}
         </div>
       </template>
     </template>

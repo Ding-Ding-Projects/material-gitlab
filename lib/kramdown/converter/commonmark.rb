@@ -41,12 +41,11 @@ module Kramdown
       def convert_li(el, opts)
         res = super
 
-        if el.children.first && el.children.first.type == :p && !el.children.first.options[:transparent]
-          if el.children.size == 1 && @stack.last.children.last == el &&
-              (@stack.last.children.any? { |c| c.children.first.type != :p } || @stack.last.children.size == 1)
-            # replace the end of block character
-            res.sub!(/\^\n\z/m, "#{END_OF_BLOCK}\n")
-          end
+        if el.children.first && el.children.first.type == :p && !el.children.first.options[:transparent] &&
+            el.children.size == 1 && @stack.last.children.last == el &&
+            (@stack.last.children.any? { |c| c.children.first.type != :p } || @stack.last.children.size == 1)
+          # replace the end of block character
+          res.sub!(/\^\n\z/m, "#{END_OF_BLOCK}\n")
         end
 
         res

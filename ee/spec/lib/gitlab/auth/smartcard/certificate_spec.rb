@@ -39,7 +39,7 @@ RSpec.describe Gitlab::Auth::Smartcard::Certificate, :with_current_organization 
   describe '#find_or_create_user' do
     subject(:find_or_create_user) { described_class.new(certificate_header, current_organization).find_or_create_user }
 
-    context 'user and smartcard identity already exist' do
+    context 'when user and smartcard identity already exist' do
       let(:user) { create(:user) }
 
       before do
@@ -49,7 +49,7 @@ RSpec.describe Gitlab::Auth::Smartcard::Certificate, :with_current_organization 
       it_behaves_like 'an existing user'
     end
 
-    context 'user exists but smartcard identity does not' do
+    context 'when user exists but smartcard identity does not' do
       let!(:user) { create(:user, email: 'gitlab-user@random-corp.org') }
 
       it_behaves_like 'an existing user'
@@ -63,7 +63,7 @@ RSpec.describe Gitlab::Auth::Smartcard::Certificate, :with_current_organization 
       end
     end
 
-    context 'user exists but it is using a new smartcard' do
+    context 'when user exists but it is using a new smartcard' do
       let_it_be(:user) { create(:user, email: 'gitlab-user@random-corp.org') }
       let_it_be(:old_identity) do
         create(:smartcard_identity,
@@ -85,7 +85,7 @@ RSpec.describe Gitlab::Auth::Smartcard::Certificate, :with_current_organization 
       end
     end
 
-    context 'user and smartcard identity do not exist' do
+    context 'when user and smartcard identity do not exist' do
       let(:user) { create(:user) }
 
       before do
@@ -93,7 +93,7 @@ RSpec.describe Gitlab::Auth::Smartcard::Certificate, :with_current_organization 
       end
 
       shared_examples_for 'creates user' do
-        it do
+        it 'creates a user from the certificate subject in the current organization' do
           expect { find_or_create_user }.to change { User.count }.from(0).to(1)
           expect(User.first.username).to eql('gitlab-user')
           expect(User.first.email).to eql('gitlab-user@random-corp.org')
@@ -131,8 +131,8 @@ RSpec.describe Gitlab::Auth::Smartcard::Certificate, :with_current_organization 
         find_or_create_user
       end
 
-      context 'username generation' do
-        context 'uses CN from certificate' do
+      context 'for username generation' do
+        context 'when the certificate subject has a CN' do
           let(:subject_dn) { '/CN=Gitlab User/emailAddress=gitlab-user@random-corp.org' }
 
           it 'creates user with correct username' do
@@ -142,7 +142,7 @@ RSpec.describe Gitlab::Auth::Smartcard::Certificate, :with_current_organization 
           end
         end
 
-        context 'avoids conflicting namespaces' do
+        context 'when a user with the same username already exists' do
           let(:subject_dn) { '/CN=Gitlab User/emailAddress=gitlab-user@random-corp.org' }
           let!(:existing_user) { create(:user, username: 'GitlabUser') }
 
@@ -153,7 +153,7 @@ RSpec.describe Gitlab::Auth::Smartcard::Certificate, :with_current_organization 
         end
       end
 
-      context 'email extraction' do
+      context 'for email extraction' do
         context 'when emailAddress contains embedded emailAddress= substring' do
           let(:forged_email) { 'malformemailaddress=ed@example.com' }
           let(:subject_dn) { "/CN=GitLabUser/emailAddress=#{forged_email}" }
@@ -176,7 +176,7 @@ RSpec.describe Gitlab::Auth::Smartcard::Certificate, :with_current_organization 
           end
         end
 
-        context 'san email defined' do
+        context 'when san email is defined' do
           let(:san_defined_email) { 'san@domain.email' }
 
           before do

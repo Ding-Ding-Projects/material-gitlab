@@ -1,3 +1,4 @@
+# @feature_category: container_registry
 #import "../fragments/container_tags_expiration_policy.fragment.graphql"
 
 mutation updateContainerTagsExpirationPolicy($input: UpdateContainerExpirationPolicyInput!) {

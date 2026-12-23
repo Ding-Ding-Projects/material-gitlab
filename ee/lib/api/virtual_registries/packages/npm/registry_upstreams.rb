@@ -86,6 +86,7 @@ module API
                   requires :position, type: Integer, values: 1..20,
                     desc: 'The priority order of an upstream within a npm virtual registry'
                 end
+                route_setting :lifecycle, :experiment
                 route_setting :authorization, permissions: :update_npm_virtual_registry_upstream,
                   boundary: -> { upstream.group }, boundary_type: :group
                 patch do
@@ -94,6 +95,8 @@ module API
                   registry_upstream.update_position(params[:position])
 
                   status :ok
+                  # Clients may read this body; see https://gitlab.com/gitlab-org/gitlab/-/work_items/648435
+                  body 200
                 end
 
                 desc 'Disassociates an upstream from a registry' do
@@ -109,10 +112,11 @@ module API
                   tags %w[virtual_registries]
                   hidden true
                 end
+                route_setting :lifecycle, :experiment
                 route_setting :authorization, permissions: :disassociate_npm_virtual_registry_upstream,
                   boundary: -> { registry_upstream.group }, boundary_type: :group
                 delete do
-                  authorize! :destroy_virtual_registry, upstream
+                  authorize! :delete_virtual_registry, upstream
 
                   destroy_conditionally!(registry_upstream) do
                     registry_upstream.transaction do

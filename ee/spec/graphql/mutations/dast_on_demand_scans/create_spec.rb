@@ -6,7 +6,7 @@ RSpec.describe Mutations::DastOnDemandScans::Create, feature_category: :dynamic_
   include GraphqlHelpers
   let(:group) { create(:group) }
   let(:current_user) { create(:user) }
-  let(:project) { create(:project, :repository, group: group) }
+  let(:project) { create(:project, :small_repo, group: group) }
   let(:full_path) { project.full_path }
   let(:dast_site_profile) { create(:dast_site_profile, project: project) }
   let(:dast_site_profile_id) { dast_site_profile.to_global_id }
@@ -20,7 +20,7 @@ RSpec.describe Mutations::DastOnDemandScans::Create, feature_category: :dynamic_
   specify { expect(described_class).to require_graphql_authorizations(:create_on_demand_dast_scan) }
 
   describe '#resolve' do
-    subject do
+    subject(:resolve_mutation) do
       mutation.resolve(
         full_path: full_path,
         dast_site_profile_id: dast_site_profile_id
@@ -32,7 +32,7 @@ RSpec.describe Mutations::DastOnDemandScans::Create, feature_category: :dynamic_
         let(:full_path) { SecureRandom.hex }
 
         it 'raises an exception' do
-          expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+          expect { resolve_mutation }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
         end
       end
 
@@ -42,7 +42,7 @@ RSpec.describe Mutations::DastOnDemandScans::Create, feature_category: :dynamic_
         end
 
         it 'returns a pipeline_url containing the correct path' do
-          actual_url = subject[:pipeline_url]
+          actual_url = resolve_mutation[:pipeline_url]
           pipeline = Ci::Pipeline.last
           expected_url = Rails.application.routes.url_helpers.project_pipeline_url(
             project,
@@ -55,7 +55,7 @@ RSpec.describe Mutations::DastOnDemandScans::Create, feature_category: :dynamic_
           it 'raises an exception' do
             dast_site_profile.destroy!
 
-            expect { subject }.to raise_error(ActiveRecord::RecordNotFound)
+            expect { resolve_mutation }.to raise_error(ActiveRecord::RecordNotFound)
           end
         end
 
@@ -63,7 +63,7 @@ RSpec.describe Mutations::DastOnDemandScans::Create, feature_category: :dynamic_
           let(:dast_scanner_profile) { create(:dast_scanner_profile, project: project, target_timeout: 200, spider_timeout: 5000, use_ajax_spider: true, show_debug_messages: true, scan_type: 'passive') }
           let(:dast_scanner_profile_id) { dast_scanner_profile.to_global_id }
 
-          subject do
+          subject(:resolve_mutation) do
             mutation.resolve(
               full_path: full_path,
               dast_site_profile_id: dast_site_profile_id,
@@ -74,7 +74,7 @@ RSpec.describe Mutations::DastOnDemandScans::Create, feature_category: :dynamic_
           it 'has no errors' do
             group.add_owner(current_user)
 
-            expect(subject[:errors]).to be_empty
+            expect(resolve_mutation[:errors]).to be_empty
           end
 
           it 'passes additional arguments to the underlying service object' do
@@ -84,9 +84,11 @@ RSpec.describe Mutations::DastOnDemandScans::Create, feature_category: :dynamic_
               ci_configuration: kind_of(String)
             )
 
-            expect_any_instance_of(::AppSec::Dast::Scans::RunService).to receive(:execute).with(args).and_call_original
+            expect_next_instance_of(::AppSec::Dast::Scans::RunService) do |instance|
+              expect(instance).to receive(:execute).with(args).and_call_original
+            end
 
-            subject
+            resolve_mutation
           end
 
           context 'when scan_type=active' do
@@ -94,7 +96,7 @@ RSpec.describe Mutations::DastOnDemandScans::Create, feature_category: :dynamic_
 
             context 'when target is not validated' do
               it 'communicates failure' do
-                expect(subject[:errors]).to include('Cannot run active scan against unvalidated target')
+                expect(resolve_mutation[:errors]).to include('Cannot run active scan against unvalidated target')
               end
             end
 
@@ -102,7 +104,7 @@ RSpec.describe Mutations::DastOnDemandScans::Create, feature_category: :dynamic_
               it 'has no errors' do
                 create(:dast_site_validation, state: :passed, dast_site_token: create(:dast_site_token, project: project, url: dast_site_profile.dast_site.url))
 
-                expect(subject[:errors]).to be_empty
+                expect(resolve_mutation[:errors]).to be_empty
               end
             end
           end

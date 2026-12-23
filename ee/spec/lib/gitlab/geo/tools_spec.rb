@@ -26,27 +26,11 @@ RSpec.describe Gitlab::Geo::Tools, :geo, feature_category: :geo_replication do
       end
 
       it 'checks only the given error when one is passed' do
-        known_error = Geo::Tools::KnownErrors.find('duplicate_registries')
+        known_error = Geo::Tools::KnownErrors.find('orphaned_uploads')
 
         expect { described_class.cleanup_check(known_error) }.to output(
-          a_string_including("Scanning for 'duplicate_registries'")
+          a_string_including("Scanning for 'orphaned_uploads'")
             .and(a_string_including('No known issues detected.'))
-        ).to_stdout
-      end
-    end
-
-    context 'when a detected error has no match_pattern (structural check)' do
-      before do
-        package_file = create(:package_file)
-        create(:geo_package_file_registry, :synced, package_file: package_file)
-        create(:geo_package_file_registry, :failed, package_file: package_file)
-      end
-
-      it 'describes the count as a structural check rather than a blank pattern match' do
-        expect { described_class.cleanup_check }.to output(
-          a_string_including('Duplicate registries (warning)')
-            .and(a_string_including('1 records affected (structural check)'))
-            .and(a_string_including('geo:tools:resolve[duplicate_registries]'))
         ).to_stdout
       end
     end
@@ -85,6 +69,52 @@ RSpec.describe Gitlab::Geo::Tools, :geo, feature_category: :geo_replication do
         ).to_stdout
       end
     end
+
+    # Field-level coverage of the JSON document lives in the CleanupCheckReport and
+    # KnownError specs; these only verify that the JSON report reaches stdout unmixed.
+    context 'with json format' do
+      def json_output
+        original_stdout = $stdout
+        $stdout = StringIO.new
+        yield
+        Gitlab::Json::SafeParser.parse($stdout.string)
+      ensure
+        $stdout = original_stdout
+      end
+
+      before do
+        create(:geo_package_file_registry, :failed, last_sync_failure: 'URL is blocked: Host cannot be resolved')
+      end
+
+      it 'prints only valid JSON describing the detection pass' do
+        json = json_output { described_class.cleanup_check(output_format: :json) }
+
+        expect(json['scanned_on']).to eq('secondary')
+        expect(json['detected_errors'].map { |entry| entry['name'] }).to include('url_blocked')
+      end
+
+      it 'reports only the given error when one is passed' do
+        known_error = Geo::Tools::KnownErrors.find('orphaned_uploads')
+
+        json = json_output { described_class.cleanup_check(known_error, output_format: :json) }
+
+        expect(json['detected_errors']).to be_empty
+      end
+    end
+
+    context 'with an unsupported format' do
+      it 'raises an UnsupportedFormatError before scanning the catalog' do
+        expect(Geo::Tools::KnownErrors).not_to receive(:catalog)
+
+        expect { described_class.cleanup_check(output_format: :xml) }
+          .to raise_error(Gitlab::Geo::Tools::UnsupportedFormatError).with_message('Unsupported format: xml')
+      end
+
+      it 'prints nothing to stdout' do
+        expect { described_class.cleanup_check(output_format: :xml) }
+          .to raise_error(Gitlab::Geo::Tools::UnsupportedFormatError).and output('').to_stdout
+      end
+    end
   end
 
   describe '.resolve' do
@@ -109,6 +139,42 @@ RSpec.describe Gitlab::Geo::Tools, :geo, feature_category: :geo_replication do
 
       it 'returns the service response' do
         expect(described_class.resolve(known_error)).to be_success
+      end
+
+      it 'caps the sample limit at the affected count' do
+        expect(known_error).to receive(:sample).with(limit: 1).and_call_original
+
+        expect { described_class.resolve(known_error) }.to output(
+          a_string_including('Sample of affected records (up to 1)')
+        ).to_stdout
+      end
+
+      context 'when there are no affected records' do
+        before do
+          registry.update!(last_sync_failure: 'Something else')
+        end
+
+        it 'does not take a sample' do
+          expect(known_error).not_to receive(:sample)
+
+          expect { described_class.resolve(known_error) }.to output(
+            a_string_including('No affected records found.').and(not_include('Sample of affected records'))
+          ).to_stdout
+        end
+      end
+
+      context 'when the error is not runnable on the current site' do
+        before do
+          allow(known_error).to receive(:runnable_on_current_site?).and_return(false)
+        end
+
+        it 'does not take a sample' do
+          expect(known_error).not_to receive(:sample)
+
+          expect { described_class.resolve(known_error) }.to output(
+            a_string_including('Not resolvable on this site').and(not_include('Sample of affected records'))
+          ).to_stdout
+        end
       end
     end
 

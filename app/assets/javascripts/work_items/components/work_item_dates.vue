@@ -1,17 +1,11 @@
 <script>
 import { GlDatepicker, GlFormGroup } from '@gitlab/ui';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
-import { findStartAndDueDateWidget, newWorkItemId } from '~/work_items/utils';
+import { newWorkItemId } from '~/work_items/utils';
 import { s__, sprintf } from '~/locale';
 import Tracking from '~/tracking';
 import { localeDateFormat, newDate, toISODateFormat } from '~/lib/utils/datetime_utility';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
-import {
-  I18N_WORK_ITEM_ERROR_UPDATING,
-  TRACKING_CATEGORY_SHOW,
-  VIEW_CONTEXT,
-  WIDGET_TYPE_START_AND_DUE_DATE,
-} from '../constants';
+import { I18N_WORK_ITEM_ERROR_UPDATING, TRACKING_CATEGORY_SHOW, VIEW_CONTEXT } from '../constants';
 import updateWorkItemMutation from '../graphql/update_work_item.mutation.graphql';
 import WorkItemSidebarWidget from './shared/work_item_sidebar_widget.vue';
 
@@ -29,7 +23,7 @@ export default {
     GlFormGroup,
     WorkItemSidebarWidget,
   },
-  mixins: [glFeatureFlagsMixin(), Tracking.mixin()],
+  mixins: [Tracking.mixin()],
   inject: {
     viewContext: { default: VIEW_CONTEXT.fullScreen },
   },
@@ -114,7 +108,6 @@ export default {
         : s__('WorkItem|None');
     },
     optimisticResponse() {
-      const workItemDatesWidget = findStartAndDueDateWidget(this.workItem);
       const updatedDates = {
         dueDate: this.localDueDate ? toISODateFormat(this.localDueDate) : null,
         startDate: this.localStartDate ? toISODateFormat(this.localStartDate) : null,
@@ -137,15 +130,6 @@ export default {
           errors: [],
           workItem: {
             ...this.workItem,
-            widgets: [
-              ...this.workItem.widgets.filter(
-                (widget) => widget.type !== WIDGET_TYPE_START_AND_DUE_DATE,
-              ),
-              {
-                ...workItemDatesWidget,
-                ...updatedDates,
-              },
-            ],
             ...editedFeatures,
           },
         },
@@ -219,7 +203,6 @@ export default {
                 startDate: this.localStartDate ? toISODateFormat(this.localStartDate) : null,
               },
             },
-            useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
           },
           optimisticResponse: this.optimisticResponse,
         })
@@ -248,7 +231,7 @@ export default {
     :can-update="canUpdate"
     :is-updating="isUpdating"
     data-testid="work-item-due-dates"
-    @stopEditing="updateDates"
+    @stop-editing="updateDates"
   >
     <template #title>
       {{ s__('WorkItem|Dates') }}

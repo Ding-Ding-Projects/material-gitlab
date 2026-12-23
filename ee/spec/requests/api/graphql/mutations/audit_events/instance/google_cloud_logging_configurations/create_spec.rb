@@ -146,10 +146,8 @@ RSpec.describe 'Create Instance level Google Cloud logging configuration', featu
       context 'when there is error while saving' do
         before do
           allow_next_instance_of(AuditEvents::Instance::GoogleCloudLoggingConfiguration) do |instance|
-            allow(instance).to receive(:save).and_return(false)
-
             errors = ActiveModel::Errors.new(instance).tap { |e| e.add(:log_id_name, 'error message') }
-            allow(instance).to receive(:errors).and_return(errors)
+            allow(instance).to receive_messages(save: false, errors: errors)
           end
         end
 

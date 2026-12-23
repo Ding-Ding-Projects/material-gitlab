@@ -64,8 +64,48 @@ RSpec.describe SecretsManagement::GraphqlErrorHandling, feature_category: :secre
 
     it 'raises BaseError with default message and reports to Sentry' do
       expect(Gitlab::ErrorTracking).to receive(:track_exception)
-              .with(instance_of(SecretsManagement::SecretsManagerClient::ApiError),
-                hash_including(feature_category: :secrets_management))
+              .with(instance_of(SecretsManagement::SecretsManagerClient::ApiError))
+
+      expect { dummy.resolve }
+        .to raise_error(Gitlab::Graphql::Errors::BaseError,
+          SecretsManagement::ErrorMapping::DEFAULT_ERROR_MESSAGE)
+    end
+  end
+
+  describe 'not found errors' do
+    let(:error_message) { SecretsManagement::ErrorMapping::NOT_FOUND_ERROR_MESSAGE }
+
+    it 'raises ResourceNotAvailable and does not report to Sentry' do
+      expect(Gitlab::ErrorTracking).not_to receive(:track_exception)
+
+      msg = Gitlab::Graphql::Authorize::AuthorizeResource::RESOURCE_ACCESS_ERROR
+      expect { dummy.resolve }
+        .to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable, msg)
+    end
+  end
+
+  describe 'a namespace-not-found error' do
+    let(:error_message) { 'namespace not found' }
+
+    it 'still reports to Sentry, because only the bare message is an absent resource' do
+      expect(Gitlab::ErrorTracking).to receive(:track_exception)
+              .with(instance_of(SecretsManagement::SecretsManagerClient::ApiError))
+
+      expect { dummy.resolve }
+        .to raise_error(Gitlab::Graphql::Errors::BaseError,
+          SecretsManagement::ErrorMapping::DEFAULT_ERROR_MESSAGE)
+    end
+  end
+
+  describe 'an error whose message quotes the OpenBao path' do
+    let(:error_message) { 'no handler for route "secrets/kv/data/explicit/MY_DB_PASSWORD". route entry not found.' }
+
+    it 'reports it with the path redacted and the diagnostic text kept', :aggregate_failures do
+      expect(Gitlab::ErrorTracking).to receive(:track_exception) do |reported|
+        expect(reported).to be_a(SecretsManagement::SecretsManagerClient::ApiError)
+        expect(reported.message).not_to include('MY_DB_PASSWORD')
+        expect(reported.message).to include('route entry not found')
+      end
 
       expect { dummy.resolve }
         .to raise_error(Gitlab::Graphql::Errors::BaseError,

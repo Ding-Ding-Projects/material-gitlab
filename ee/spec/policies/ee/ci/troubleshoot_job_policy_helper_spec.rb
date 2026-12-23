@@ -34,7 +34,9 @@ RSpec.describe EE::Ci::TroubleshootJobPolicyHelper, feature_category: :continuou
 
       with_them do
         before do
-          allow(user).to receive(:allowed_to_use?).with(:troubleshoot_job).and_return(authorizer_allowed)
+          allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+            allow(authorizer).to receive(:allowed_to_use?).with(:troubleshoot_job).and_return(authorizer_allowed)
+          end
         end
 
         it 'returns the expected result' do

@@ -6,7 +6,7 @@ require_relative '../../../../spec/support/shared_examples/events/event_with_sch
 
 RSpec.describe Security::PolicyCreatedEvent, feature_category: :security_policy_management do
   it_behaves_like 'an event with schema',
-    valid_data: { security_policy_id: 1 },
+    valid_data: { security_policy_id: 1, triggered_by_assign: true },
     missing_required: %i[security_policy_id],
-    invalid_types: { security_policy_id: 'not_an_integer' }
+    invalid_types: { security_policy_id: 'not_an_integer', triggered_by_assign: 'not_a_boolean' }
 end

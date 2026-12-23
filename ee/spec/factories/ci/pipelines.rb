@@ -9,8 +9,8 @@ FactoryBot.define do
         status { :success }
 
         after(:build) do |pipeline, evaluator|
-          pipeline.builds << build(:ee_ci_build, report_type, :success, pipeline: pipeline, project: pipeline.project)
-          create(:vulnerability_statistic, project: pipeline.project, pipeline: pipeline)
+          pipeline.builds << evaluator.association(:ee_ci_build, report_type, :success, pipeline: pipeline, project: pipeline.project, strategy: :build)
+          evaluator.association(:vulnerability_statistic, project: pipeline.project, pipeline: pipeline, strategy: :create)
         end
       end
     end
@@ -19,7 +19,7 @@ FactoryBot.define do
       status { :success }
 
       after(:build) do |pipeline, evaluator|
-        pipeline.builds << build(:ee_ci_build, :container_scanning_feature_branch, pipeline: pipeline, project: pipeline.project)
+        pipeline.builds << evaluator.association(:ee_ci_build, :container_scanning_feature_branch, pipeline: pipeline, project: pipeline.project, strategy: :build)
       end
     end
 
@@ -27,7 +27,7 @@ FactoryBot.define do
       status { :success }
 
       after(:build) do |pipeline, evaluator|
-        pipeline.builds << build(:ee_ci_build, :corrupted_container_scanning_report, pipeline: pipeline, project: pipeline.project)
+        pipeline.builds << evaluator.association(:ee_ci_build, :corrupted_container_scanning_report, pipeline: pipeline, project: pipeline.project, strategy: :build)
       end
     end
 
@@ -35,7 +35,7 @@ FactoryBot.define do
       status { :success }
 
       after(:build) do |pipeline, evaluator|
-        pipeline.builds << build(:ee_ci_build, :cluster_image_scanning_feature_branch, pipeline: pipeline, project: pipeline.project)
+        pipeline.builds << evaluator.association(:ee_ci_build, :cluster_image_scanning_feature_branch, pipeline: pipeline, project: pipeline.project, strategy: :build)
       end
     end
 
@@ -43,7 +43,7 @@ FactoryBot.define do
       status { :success }
 
       after(:build) do |pipeline, evaluator|
-        pipeline.builds << build(:ee_ci_build, :corrupted_cluster_image_scanning_report, pipeline: pipeline, project: pipeline.project)
+        pipeline.builds << evaluator.association(:ee_ci_build, :corrupted_cluster_image_scanning_report, pipeline: pipeline, project: pipeline.project, strategy: :build)
       end
     end
 
@@ -51,7 +51,7 @@ FactoryBot.define do
       status { :success }
 
       after(:build) do |pipeline, evaluator|
-        pipeline.builds << build(:ee_ci_build, :dependency_scanning_feature_branch, pipeline: pipeline, project: pipeline.project)
+        pipeline.builds << evaluator.association(:ee_ci_build, :dependency_scanning_feature_branch, pipeline: pipeline, project: pipeline.project, strategy: :build)
       end
     end
 
@@ -59,7 +59,7 @@ FactoryBot.define do
       status { :success }
 
       after(:build) do |pipeline, evaluator|
-        pipeline.builds << build(:ee_ci_build, :corrupted_dependency_scanning_report, pipeline: pipeline, project: pipeline.project)
+        pipeline.builds << evaluator.association(:ee_ci_build, :corrupted_dependency_scanning_report, pipeline: pipeline, project: pipeline.project, strategy: :build)
       end
     end
 
@@ -67,7 +67,7 @@ FactoryBot.define do
       status { :success }
 
       after(:build) do |pipeline, evaluator|
-        pipeline.builds << build(:ee_ci_build, :sast_feature_branch, pipeline: pipeline, project: pipeline.project)
+        pipeline.builds << evaluator.association(:ee_ci_build, :sast_feature_branch, pipeline: pipeline, project: pipeline.project, strategy: :build)
       end
     end
 
@@ -75,7 +75,7 @@ FactoryBot.define do
       status { :success }
 
       after(:build) do |pipeline, evaluator|
-        pipeline.builds << build(:ee_ci_build, :advanced_sast, pipeline: pipeline, project: pipeline.project)
+        pipeline.builds << evaluator.association(:ee_ci_build, :advanced_sast, pipeline: pipeline, project: pipeline.project, strategy: :build)
       end
     end
 
@@ -83,7 +83,7 @@ FactoryBot.define do
       status { :success }
 
       after(:build) do |pipeline, evaluator|
-        pipeline.builds << build(:ee_ci_build, :sast_differential_scan, pipeline: pipeline, project: pipeline.project)
+        pipeline.builds << evaluator.association(:ee_ci_build, :sast_differential_scan, pipeline: pipeline, project: pipeline.project, strategy: :build)
       end
     end
 
@@ -91,7 +91,7 @@ FactoryBot.define do
       status { :success }
 
       after(:build) do |pipeline, evaluator|
-        pipeline.builds << build(:ee_ci_build, :secret_detection_feature_branch, pipeline: pipeline, project: pipeline.project)
+        pipeline.builds << evaluator.association(:ee_ci_build, :secret_detection_feature_branch, pipeline: pipeline, project: pipeline.project, strategy: :build)
       end
     end
 
@@ -99,7 +99,7 @@ FactoryBot.define do
       status { :success }
 
       after(:build) do |pipeline, evaluator|
-        pipeline.builds << build(:ee_ci_build, :dast_feature_branch, pipeline: pipeline, project: pipeline.project)
+        pipeline.builds << evaluator.association(:ee_ci_build, :dast_feature_branch, pipeline: pipeline, project: pipeline.project, strategy: :build)
       end
     end
 
@@ -107,7 +107,7 @@ FactoryBot.define do
       status { :success }
 
       after(:build) do |pipeline, evaluator|
-        pipeline.builds << build(:ee_ci_build, :license_scanning_feature_branch, pipeline: pipeline, project: pipeline.project)
+        pipeline.builds << evaluator.association(:ee_ci_build, :license_scanning_feature_branch, pipeline: pipeline, project: pipeline.project, strategy: :build)
       end
     end
 
@@ -115,7 +115,7 @@ FactoryBot.define do
       status { :success }
 
       after(:build) do |pipeline, evaluator|
-        pipeline.builds << build(:ee_ci_build, :corrupted_license_scanning_report, pipeline: pipeline, project: pipeline.project)
+        pipeline.builds << evaluator.association(:ee_ci_build, :corrupted_license_scanning_report, pipeline: pipeline, project: pipeline.project, strategy: :build)
       end
     end
 
@@ -123,7 +123,7 @@ FactoryBot.define do
       status { :success }
 
       after(:build) do |pipeline, evaluator|
-        pipeline.builds << build(:ee_ci_build, :metrics, pipeline: pipeline, project: pipeline.project)
+        pipeline.builds << evaluator.association(:ee_ci_build, :metrics, pipeline: pipeline, project: pipeline.project, strategy: :build)
       end
     end
 
@@ -131,7 +131,7 @@ FactoryBot.define do
       status { :success }
 
       after(:build) do |pipeline, evaluator|
-        pipeline.builds << build(:ee_ci_build, :metrics_alternate, pipeline: pipeline, project: pipeline.project)
+        pipeline.builds << evaluator.association(:ee_ci_build, :metrics_alternate, pipeline: pipeline, project: pipeline.project, strategy: :build)
       end
     end
 
@@ -139,7 +139,7 @@ FactoryBot.define do
       status { :success }
 
       after(:build) do |pipeline, evaluator|
-        pipeline.builds << build(:ee_ci_build, :cyclonedx, pipeline: pipeline, project: pipeline.project)
+        pipeline.builds << evaluator.association(:ee_ci_build, :cyclonedx, pipeline: pipeline, project: pipeline.project, strategy: :build)
       end
     end
 
@@ -147,7 +147,7 @@ FactoryBot.define do
       status { :success }
 
       after(:build) do |pipeline, evaluator|
-        pipeline.builds << build(:ee_ci_build, :cyclonedx_with_license, pipeline: pipeline, project: pipeline.project)
+        pipeline.builds << evaluator.association(:ee_ci_build, :cyclonedx_with_license, pipeline: pipeline, project: pipeline.project, strategy: :build)
       end
     end
 
@@ -155,7 +155,7 @@ FactoryBot.define do
       status { :success }
 
       after(:build) do |pipeline, evaluator|
-        pipeline.builds << build(:ee_ci_build, :cyclonedx_pypi_only, pipeline: pipeline, project: pipeline.project)
+        pipeline.builds << evaluator.association(:ee_ci_build, :cyclonedx_pypi_only, pipeline: pipeline, project: pipeline.project, strategy: :build)
       end
     end
 
@@ -163,7 +163,7 @@ FactoryBot.define do
       status { :success }
 
       after(:build) do |pipeline, evaluator|
-        pipeline.builds << build(:ee_ci_build, :corrupted_cyclonedx, pipeline: pipeline, project: pipeline.project)
+        pipeline.builds << evaluator.association(:ee_ci_build, :corrupted_cyclonedx, pipeline: pipeline, project: pipeline.project, strategy: :build)
       end
     end
 
@@ -171,7 +171,7 @@ FactoryBot.define do
       status { :success }
 
       after(:build) do |pipeline, evaluator|
-        pipeline.builds << build(:ee_ci_build, :with_invalid_cyclonedx_report, pipeline: pipeline, project: pipeline.project)
+        pipeline.builds << evaluator.association(:ee_ci_build, :with_invalid_cyclonedx_report, pipeline: pipeline, project: pipeline.project, strategy: :build)
       end
     end
 
@@ -179,7 +179,27 @@ FactoryBot.define do
       status { :success }
 
       after(:build) do |pipeline, evaluator|
-        pipeline.builds << build(:ee_ci_build, :cyclonedx_container_scanning, pipeline: pipeline, project: pipeline.project)
+        pipeline.builds << evaluator.association(:ee_ci_build, :cyclonedx_container_scanning, pipeline: pipeline, project: pipeline.project, strategy: :build)
+      end
+    end
+
+    # A duo_workflow workload pipeline linked to the workflow that started it, which by
+    # default ran the business logic security flow.
+    trait :duo_workflow_workload do
+      transient do
+        workflow_definition { Ai::Catalog::FoundationalFlow::BL_SECURITY_FLOW_REFERENCE }
+        trigger_event_type { nil }
+      end
+
+      source { :duo_workflow }
+
+      after(:create) do |pipeline, evaluator|
+        evaluator.association(:duo_workflows_workload,
+          workload: evaluator.association(:ci_workload, pipeline: pipeline, strategy: :create),
+          workflow: evaluator.association(:duo_workflows_workflow, project: pipeline.project,
+            workflow_definition: evaluator.workflow_definition, trigger_event_type: evaluator.trigger_event_type,
+            strategy: :create),
+          strategy: :create)
       end
     end
   end

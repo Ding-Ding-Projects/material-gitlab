@@ -4,7 +4,7 @@ module Resolvers
   class InstanceSecurityDashboardResolver < BaseResolver
     type ::Types::InstanceSecurityDashboardType, null: true
 
-    def resolve(**args)
+    def resolve(**_args)
       ::InstanceSecurityDashboard.new(current_user)
     end
   end

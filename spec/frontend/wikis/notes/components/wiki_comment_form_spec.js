@@ -39,6 +39,7 @@ const createNoteResponse = {
           __typename: 'Discussion',
           id: '2',
           resolvable: true,
+          userPermissions: { __typename: 'DiscussionPermissions', resolveNote: true },
           notes: { __typename: 'NoteConnection', nodes: [wikiPageNote] },
         },
       },
@@ -143,44 +144,74 @@ describe('WikiCommentForm', () => {
         expect(findWikiNoteCommentForm().exists()).toBe(true);
       });
 
-      it('should not autofocus on themarkdown editor when isReply and isEdit are false', () => {
+      it('should not autofocus on the markdown editor if isReply and isEdit are false', () => {
         expect(wrapper.vm.$refs.markdownEditor.autofocus).toBe(false);
       });
 
-      it('should autofocus on the markdown editor when isReply is true', () => {
-        createComponent({ props: { isReply: true } });
-        expect(wrapper.vm.$refs.markdownEditor.autofocus).toBe(true);
-      });
-
-      it('should autofocus on the markdown editor when isEdit is true', () => {
-        createComponent({ props: { isEdit: true } });
-        expect(wrapper.vm.$refs.markdownEditor.autofocus).toBe(true);
-      });
-
-      it('should display resolve checkbox when isReply is true', () => {
-        createComponent({ props: { isReply: true, canResolve: true } });
-        expect(findResolveCheckbox().exists()).toBe(true);
-        expect(findUnresolveCheckbox().exists()).toBe(false);
-      });
-
-      it('should not display resolve checkbox when canResolve is false, even when isReply is true', () => {
-        createComponent({ props: { isReply: true, canResolve: false } });
-        expect(findResolveCheckbox().exists()).toBe(false);
-        expect(findUnresolveCheckbox().exists()).toBe(false);
-      });
-
-      it('should display unresolve checkbox when isReply is true and discussionResolved is true', () => {
-        createComponent({
-          props: { isReply: true, discussionResolved: true, canResolve: true },
+      describe('when isReply is true', () => {
+        beforeEach(() => {
+          createComponent({ props: { isReply: true } });
         });
-        expect(findResolveCheckbox().exists()).toBe(false);
-        expect(findUnresolveCheckbox().exists()).toBe(true);
+
+        it('should autofocus on the markdown editor', () => {
+          expect(wrapper.vm.$refs.markdownEditor.autofocus).toBe(true);
+        });
       });
 
-      it('should not display any resolve checkbox when isReply is false', () => {
-        createComponent({ props: { isReply: false } });
-        expect(findResolveCheckbox().exists()).toBe(false);
-        expect(findUnresolveCheckbox().exists()).toBe(false);
+      describe('when isEdit is true', () => {
+        beforeEach(() => {
+          createComponent({ props: { isEdit: true } });
+        });
+
+        it('should autofocus on the markdown editor', () => {
+          expect(wrapper.vm.$refs.markdownEditor.autofocus).toBe(true);
+        });
+      });
+
+      describe('when isReply is true and canResolve is true', () => {
+        beforeEach(() => {
+          createComponent({ props: { isReply: true, canResolve: true } });
+        });
+
+        it('should display resolve checkbox', () => {
+          expect(findResolveCheckbox().exists()).toBe(true);
+          expect(findUnresolveCheckbox().exists()).toBe(false);
+        });
+      });
+
+      describe('when isReply is true and canResolve is false', () => {
+        beforeEach(() => {
+          createComponent({ props: { isReply: true, canResolve: false } });
+        });
+
+        it('should not display resolve checkbox', () => {
+          expect(findResolveCheckbox().exists()).toBe(false);
+          expect(findUnresolveCheckbox().exists()).toBe(false);
+        });
+      });
+
+      describe('when isReply is true and discussionResolved is true', () => {
+        beforeEach(() => {
+          createComponent({
+            props: { isReply: true, discussionResolved: true, canResolve: true },
+          });
+        });
+
+        it('should display unresolve checkbox', () => {
+          expect(findResolveCheckbox().exists()).toBe(false);
+          expect(findUnresolveCheckbox().exists()).toBe(true);
+        });
+      });
+
+      describe('when isReply is false', () => {
+        beforeEach(() => {
+          createComponent({ props: { isReply: false } });
+        });
+
+        it('should not display any resolve checkbox', () => {
+          expect(findResolveCheckbox().exists()).toBe(false);
+          expect(findUnresolveCheckbox().exists()).toBe(false);
+        });
       });
 
       describe('handle errors', () => {
@@ -189,10 +220,15 @@ describe('WikiCommentForm', () => {
           await nextTick();
         });
 
-        it('should not display error box when there are no errors', async () => {
-          wrapper.vm.setError([]);
-          await nextTick();
-          expect(wrapper.findComponent(GlAlert).exists()).toBe(false);
+        describe('when there are no errors', () => {
+          beforeEach(async () => {
+            wrapper.vm.setError([]);
+            await nextTick();
+          });
+
+          it('should not display error box', () => {
+            expect(wrapper.findComponent(GlAlert).exists()).toBe(false);
+          });
         });
 
         it('should display error correctly', async () => {
@@ -206,7 +242,6 @@ describe('WikiCommentForm', () => {
             props: {
               discussionId: '1',
               noteableId: '1',
-              internal: false,
               ...props,
             },
           });
@@ -232,10 +267,15 @@ describe('WikiCommentForm', () => {
           expect(detectAndConfirmSensitiveTokens).toHaveBeenCalledWith({ content: 'Test comment' });
         });
 
-        it('should not emit the creating-note-start event when note is empty', async () => {
-          createComponent();
-          await wrapper.vm.handleSave();
-          expect(Boolean(wrapper.emitted('creating-note-start'))).toBe(false);
+        describe('when note is empty', () => {
+          beforeEach(async () => {
+            createComponent();
+            await wrapper.vm.handleSave();
+          });
+
+          it('should not emit the creating-note-start event', () => {
+            expect(Boolean(wrapper.emitted('creating-note-start'))).toBe(false);
+          });
         });
 
         it('should clear the editor content', () => {
@@ -245,116 +285,146 @@ describe('WikiCommentForm', () => {
           expect(content).toBe('');
         });
 
-        it('should emit the creating-note-start event with the correct data when isEdit is true', async () => {
-          createWrapperWithNote({ isEdit: true });
-          wrapper.vm.handleSave();
-          await nextTick();
+        describe('when isEdit is true', () => {
+          beforeEach(async () => {
+            createWrapperWithNote({ isEdit: true });
+            wrapper.vm.handleSave();
+            await nextTick();
+          });
 
-          expect(wrapper.emitted('creating-note-start')).toMatchObject([
-            [
-              {
-                body: 'Test comment',
-                id: 'gid://gitlab/Note/12',
-              },
-            ],
-          ]);
+          it('should emit the creating-note-start event with the correct data', () => {
+            expect(wrapper.emitted('creating-note-start')).toMatchObject([
+              [
+                {
+                  body: 'Test comment',
+                  id: 'gid://gitlab/Note/12',
+                },
+              ],
+            ]);
+          });
         });
 
-        it('should emit the creating-note-start event with the correct data when isReply is true', async () => {
-          createWrapperWithNote({ isReply: true });
-          wrapper.vm.handleSave();
-          await nextTick();
-          expect(wrapper.emitted('creating-note-start')).toMatchObject([
-            [
-              {
-                body: 'Test comment',
-                discussionId: '1',
-                individualNote: false,
-                internal: false,
-                noteableId: '1',
-              },
-            ],
-          ]);
+        describe('when isReply is true', () => {
+          beforeEach(async () => {
+            createWrapperWithNote({ isReply: true });
+            wrapper.vm.handleSave();
+            await nextTick();
+          });
+
+          it('should emit the creating-note-start event with the correct data', () => {
+            expect(wrapper.emitted('creating-note-start')).toMatchObject([
+              [
+                {
+                  body: 'Test comment',
+                  discussionId: '1',
+                  individualNote: false,
+                  internal: false,
+                  noteableId: '1',
+                },
+              ],
+            ]);
+          });
         });
 
-        it('should emit the creating-note-start event with the correct data when isReply and isEdit are false', async () => {
-          wrapper.vm.handleSave();
-          await nextTick();
-          expect(wrapper.emitted('creating-note-start')).toMatchObject([
-            [
-              {
-                body: 'Test comment',
-                discussionId: null,
-                individualNote: false,
-                internal: false,
-                noteableId: '1',
-              },
-            ],
-          ]);
+        describe('when isReply and isEdit are false', () => {
+          beforeEach(async () => {
+            wrapper.vm.handleSave();
+            await nextTick();
+          });
+
+          it('should emit the creating-note-start event with the correct data', () => {
+            expect(wrapper.emitted('creating-note-start')).toMatchObject([
+              [
+                {
+                  body: 'Test comment',
+                  discussionId: null,
+                  individualNote: false,
+                  internal: false,
+                  noteableId: '1',
+                },
+              ],
+            ]);
+          });
         });
 
         describe('submitting a note', () => {
-          it('should call the update note mutation with the correct data when isEdit is true', async () => {
-            createWrapperWithNote({ isEdit: true });
-            await wrapper.vm.handleSave();
+          describe('when isEdit is true', () => {
+            beforeEach(async () => {
+              createWrapperWithNote({ isEdit: true });
+              await wrapper.vm.handleSave();
+            });
 
-            expect(updateNoteHandler).toHaveBeenCalledWith({
-              input: {
-                body: 'Test comment',
-                id: 'gid://gitlab/Note/12',
-              },
+            it('should call the update note mutation with the correct data', () => {
+              expect(updateNoteHandler).toHaveBeenCalledWith({
+                input: {
+                  body: 'Test comment',
+                  id: 'gid://gitlab/Note/12',
+                },
+              });
             });
           });
 
-          it('should call the create note mutation with the correct data when isReply is true', async () => {
-            createWrapperWithNote({ isReply: true });
-            await wrapper.vm.handleSave();
+          describe('when isReply is true', () => {
+            beforeEach(async () => {
+              createWrapperWithNote({ isReply: true });
+              await wrapper.vm.handleSave();
+            });
 
-            expect(createNoteHandler).toHaveBeenCalledWith(
-              expect.objectContaining({
+            it('should call the create note mutation with the correct data', () => {
+              expect(createNoteHandler).toHaveBeenCalledWith(
+                expect.objectContaining({
+                  createNoteInput: {
+                    body: 'Test comment',
+                    noteableId: '1',
+                    discussionId: '1',
+                    internal: false,
+                  },
+                }),
+              );
+            });
+          });
+
+          describe('when isReply and isEdit are false', () => {
+            beforeEach(async () => {
+              await wrapper.vm.handleSave();
+            });
+
+            it('should call the create note mutation with the correct data', () => {
+              expect(createNoteHandler).toHaveBeenCalledWith(
+                expect.objectContaining({
+                  createNoteInput: {
+                    body: 'Test comment',
+                    noteableId: '1',
+                    discussionId: null,
+                    internal: false,
+                  },
+                }),
+              );
+            });
+          });
+
+          describe('when resolve is selected', () => {
+            beforeEach(async () => {
+              createWrapperWithNote({ canResolve: true, isReply: true, discussionId: '1' });
+              await findResolveCheckbox().vm.$emit('input', true);
+              await wrapper.vm.handleSave();
+            });
+
+            it('should call the create note mutation with the correct data', () => {
+              expect(createNoteHandler).toHaveBeenCalledWith({
+                shouldChangeResolvedState: true,
+                shouldCreateNote: true,
                 createNoteInput: {
                   body: 'Test comment',
                   noteableId: '1',
                   discussionId: '1',
                   internal: false,
                 },
-              }),
-            );
-          });
-
-          it('should call the create note mutation with the correct data when isReply and isEdit are false', async () => {
-            await wrapper.vm.handleSave();
-
-            expect(createNoteHandler).toHaveBeenCalledWith(
-              expect.objectContaining({
-                createNoteInput: {
-                  body: 'Test comment',
-                  noteableId: '1',
-                  discussionId: null,
-                  internal: false,
+                discussionToggleResolveInput: {
+                  id: '1',
+                  resolve: true,
                 },
-              }),
-            );
-          });
-
-          it('should call the create note mutation with the correct data when resolve is selected', async () => {
-            createWrapperWithNote({ canResolve: true, isReply: true, discussionId: '1' });
-            await findResolveCheckbox().vm.$emit('input', true);
-            await wrapper.vm.handleSave();
-
-            expect(createNoteHandler).toHaveBeenCalledWith({
-              shouldChangeResolvedState: true,
-              shouldCreateNote: true,
-              createNoteInput: {
-                body: 'Test comment',
-                noteableId: '1',
-                discussionId: '1',
-                internal: false,
-              },
-              discussionToggleResolveInput: {
-                id: '1',
-                resolve: true,
-              },
+              });
             });
           });
 
@@ -383,18 +453,26 @@ describe('WikiCommentForm', () => {
             wrapper.vm.onInput('comment');
           });
 
-          it('should emit the creating-note-success event with the correct data when isEdit is true', async () => {
-            createWrapperWithNote({ isEdit: true });
-            await wrapper.vm.handleSave();
+          describe('when isEdit is true', () => {
+            beforeEach(async () => {
+              createWrapperWithNote({ isEdit: true });
+              await wrapper.vm.handleSave();
+            });
 
-            expect(wrapper.emitted('creating-note-success')).toMatchObject([[{ id: '1' }]]);
+            it('should emit the creating-note-success event with the correct data', () => {
+              expect(wrapper.emitted('creating-note-success')).toMatchObject([[{ id: '1' }]]);
+            });
           });
 
-          it('should emit the creating-note-success event with the correct data when isEdit is false', async () => {
-            createWrapperWithNote({ isEdit: false });
-            await wrapper.vm.handleSave();
+          describe('when isEdit is false', () => {
+            beforeEach(async () => {
+              createWrapperWithNote({ isEdit: false });
+              await wrapper.vm.handleSave();
+            });
 
-            expect(wrapper.emitted('creating-note-success')).toMatchObject([[{ id: '2' }]]);
+            it('should emit the creating-note-success event with the correct data', () => {
+              expect(wrapper.emitted('creating-note-success')).toMatchObject([[{ id: '2' }]]);
+            });
           });
 
           it('should set note to empty string', async () => {
@@ -432,7 +510,7 @@ describe('WikiCommentForm', () => {
             const glAlert = wrapper.findComponent(GlAlert);
 
             expect(await glAlert.text()).toBe(
-              'Comment could not be submitted: An unexpected error occurred trying to submit your comment. Please try again..',
+              'An unexpected error occurred trying to submit your comment. Please try again.',
             );
           });
         });
@@ -451,32 +529,52 @@ describe('WikiCommentForm', () => {
           expect(internalNoteCheckbox().exists()).toBe(true);
         });
 
-        it('should render neither when isReply is true', () => {
-          createComponent({ props: { isReply: true } });
-          expect(submitButton().exists()).toBe(false);
-          expect(internalNoteCheckbox().exists()).toBe(false);
+        describe('when isReply is true', () => {
+          beforeEach(() => {
+            createComponent({ props: { isReply: true } });
+          });
+
+          it('should render neither', () => {
+            expect(submitButton().exists()).toBe(false);
+            expect(internalNoteCheckbox().exists()).toBe(false);
+          });
         });
 
-        it('should render neither when isEdit is true', () => {
-          createComponent({ props: { isEdit: true } });
-          expect(submitButton().exists()).toBe(false);
-          expect(internalNoteCheckbox().exists()).toBe(false);
+        describe('when isEdit is true', () => {
+          beforeEach(() => {
+            createComponent({ props: { isEdit: true } });
+          });
+
+          it('should render neither', () => {
+            expect(submitButton().exists()).toBe(false);
+            expect(internalNoteCheckbox().exists()).toBe(false);
+          });
         });
 
-        it('should disable submit button when editor it is empty', () => {
+        it('should disable submit button if the editor is empty', () => {
           expect(submitButton().props('disabled')).toBe(true);
         });
 
-        it('should not disable submit button editor when empty', async () => {
-          wrapper.vm.onInput('comment');
+        describe('when the editor has content', () => {
+          beforeEach(async () => {
+            wrapper.vm.onInput('comment');
+            await nextTick();
+          });
 
-          await nextTick();
-          expect(submitButton().props('disabled')).toBe(false);
+          it('should enable the submit button', () => {
+            expect(submitButton().props('disabled')).toBe(false);
+          });
         });
 
-        it('should disable editor when submitting', () => {
-          wrapper.vm.handleSave(); // not waiting for it to finish
-          expect(submitButton().props('disabled')).toBe(true);
+        describe('when submitting', () => {
+          beforeEach(() => {
+            // not waiting for it to finish
+            wrapper.vm.handleSave();
+          });
+
+          it('should disable editor', () => {
+            expect(submitButton().props('disabled')).toBe(true);
+          });
         });
       });
 
@@ -488,36 +586,56 @@ describe('WikiCommentForm', () => {
           createComponent({ props: { isEdit: true } });
         });
 
-        it('should render both save and cancel with correct text buttons when isEdit is true', async () => {
+        it('should render both save and cancel with correct text buttons if isEdit is true', async () => {
           expect(await saveButton().text()).toBe('Save comment');
           expect(await cancelButton().text()).toBe('Cancel');
         });
 
-        it('should render both save and cancel with correct text buttons when isReply is true', async () => {
-          createComponent({ props: { isReply: true, isEdit: false } });
-          expect(await saveButton().text()).toBe('Reply');
-          expect(await cancelButton().text()).toBe('Cancel');
+        describe('when isReply is true', () => {
+          beforeEach(() => {
+            createComponent({ props: { isReply: true, isEdit: false } });
+          });
+
+          it('should render both save and cancel with correct text buttons', async () => {
+            expect(await saveButton().text()).toBe('Reply');
+            expect(await cancelButton().text()).toBe('Cancel');
+          });
         });
 
-        it('should not render either button when isEdit and isReply are false', () => {
-          createComponent({ props: { isReply: false, isEdit: false } });
-          expect(saveButton().exists()).toBe(false);
-          expect(cancelButton().exists()).toBe(false);
+        describe('when isEdit and isReply are false', () => {
+          beforeEach(() => {
+            createComponent({ props: { isReply: false, isEdit: false } });
+          });
+
+          it('should not render either button', () => {
+            expect(saveButton().exists()).toBe(false);
+            expect(cancelButton().exists()).toBe(false);
+          });
         });
 
-        it('should be disabled when editor it is empty', () => {
+        it('should be disabled if the editor is empty', () => {
           expect(saveButton().props('disabled')).toBe(true);
         });
 
-        it('should not be disabled editor when empty', async () => {
-          wrapper.vm.onInput('comment');
-          await nextTick();
-          expect(saveButton().props('disabled')).toBe(false);
+        describe('when the editor has content', () => {
+          beforeEach(async () => {
+            wrapper.vm.onInput('comment');
+            await nextTick();
+          });
+
+          it('should enable the save button', () => {
+            expect(saveButton().props('disabled')).toBe(false);
+          });
         });
 
-        it('should disable editor when submitting', () => {
-          wrapper.vm.handleSave();
-          expect(saveButton().props('disabled')).toBe(true);
+        describe('when submitting', () => {
+          beforeEach(() => {
+            wrapper.vm.handleSave();
+          });
+
+          it('should disable editor', () => {
+            expect(saveButton().props('disabled')).toBe(true);
+          });
         });
       });
 
@@ -526,9 +644,14 @@ describe('WikiCommentForm', () => {
           jest.clearAllMocks();
         });
 
-        it('should emit cancel event when note is empty', async () => {
-          await wrapper.vm.handleCancel();
-          expect(Boolean(wrapper.emitted('cancel'))).toBe(true);
+        describe('when note is empty', () => {
+          beforeEach(async () => {
+            await wrapper.vm.handleCancel();
+          });
+
+          it('should emit cancel event', () => {
+            expect(Boolean(wrapper.emitted('cancel'))).toBe(true);
+          });
         });
 
         describe('when note is not empty', () => {
@@ -544,39 +667,48 @@ describe('WikiCommentForm', () => {
             createWrapperWithNote();
           });
 
-          it('should confirm if the user wants to cancel with the correct text, when isEdit is true', async () => {
-            createWrapperWithNote({ isEdit: true });
+          describe('when isEdit is true', () => {
+            let confirmActionSpy;
 
-            const confirmActionSpy = jest
-              .spyOn(confirmViaGLModal, 'confirmAction')
-              .mockImplementation(() => false);
+            beforeEach(async () => {
+              createWrapperWithNote({ isEdit: true });
+              confirmActionSpy = jest
+                .spyOn(confirmViaGLModal, 'confirmAction')
+                .mockImplementation(() => false);
+              await wrapper.vm.handleCancel();
+            });
 
-            await wrapper.vm.handleCancel();
-            expect(confirmActionSpy).toHaveBeenCalledWith(
-              'Are you sure you want to cancel editing this comment?',
-              {
-                primaryBtnText: 'Discard changes',
-                cancelBtnText: 'Continue editing',
-              },
-            );
+            it('should confirm if the user wants to cancel with the correct text', () => {
+              expect(confirmActionSpy).toHaveBeenCalledWith(
+                'Are you sure you want to cancel editing this comment?',
+                {
+                  primaryBtnText: 'Discard changes',
+                  cancelBtnText: 'Continue editing',
+                },
+              );
+            });
           });
 
-          it('should confirm if the user wants to cancel with the correct text, when isReply is true', async () => {
-            createWrapperWithNote({ isReply: true });
+          describe('when isReply is true', () => {
+            let confirmActionSpy;
 
-            const confirmActionSpy = jest
-              .spyOn(confirmViaGLModal, 'confirmAction')
-              .mockImplementation(() => false);
+            beforeEach(async () => {
+              createWrapperWithNote({ isReply: true });
+              confirmActionSpy = jest
+                .spyOn(confirmViaGLModal, 'confirmAction')
+                .mockImplementation(() => false);
+              await wrapper.vm.handleCancel();
+            });
 
-            await wrapper.vm.handleCancel();
-
-            expect(confirmActionSpy).toHaveBeenCalledWith(
-              'Are you sure you want to cancel creating this comment?',
-              {
-                primaryBtnText: 'Discard changes',
-                cancelBtnText: 'Continue creating',
-              },
-            );
+            it('should confirm if the user wants to cancel with the correct text', () => {
+              expect(confirmActionSpy).toHaveBeenCalledWith(
+                'Are you sure you want to cancel creating this comment?',
+                {
+                  primaryBtnText: 'Discard changes',
+                  cancelBtnText: 'Continue creating',
+                },
+              );
+            });
           });
 
           it('should emit cancel if user confirms to cancel', async () => {

@@ -1,0 +1,12 @@
+- title = _('Policy details')
+- page_title title
+- add_to_breadcrumbs _('Policy store'), group_security_policy_store_index_path(group)
+- breadcrumb_title title
+- @content_wrapper_class = 'js-security-policies-container-wrapper'
+
+#js-policy-store-detail{ data: { mount_props: policy_store_mount_props(group,
+  { organizationId: group.organization_id,
+    policyId: policy_id,
+    canUpdatePolicy: can?(current_user, :update_govern_policy, group),
+    canDeletePolicy: can?(current_user, :delete_govern_policy, group),
+    editPath: edit_group_security_policy_store_path(group, policy_id) }) } }

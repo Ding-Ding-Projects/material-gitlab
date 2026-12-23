@@ -7,7 +7,11 @@ import axios from '~/lib/utils/axios_utils';
 import Widget from '~/vue_merge_request_widget/components/widget/widget.vue';
 
 import licenseComplianceExtension from 'ee/vue_merge_request_widget/widgets/license_compliance/index.vue';
-import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '~/lib/utils/http_status';
+import {
+  HTTP_STATUS_INTERNAL_SERVER_ERROR,
+  HTTP_STATUS_NO_CONTENT,
+  HTTP_STATUS_OK,
+} from '~/lib/utils/http_status';
 import { licenseComplianceNewLicenses } from './mock_data';
 
 describe('License Compliance extension', () => {
@@ -30,7 +34,7 @@ describe('License Compliance extension', () => {
   const findWidget = () => wrapper.findComponent(Widget);
   const findSummary = () => wrapper.findByTestId('widget-extension-top-level-summary');
 
-  const createComponent = ({ licenseComplianceProps = {}, provide } = {}) => {
+  const createComponent = ({ provide } = {}) => {
     wrapper = mountExtended(licenseComplianceExtension, {
       provide,
       propsData: {
@@ -44,7 +48,6 @@ describe('License Compliance extension', () => {
               settings_path: settingsPath,
               full_report_path: fullReportPath,
             },
-            ...licenseComplianceProps,
           },
         },
       },
@@ -68,6 +71,17 @@ describe('License Compliance extension', () => {
     await waitForPromises();
 
     expect(wrapper.emitted('loaded')[0]).toContain(4);
+  });
+
+  it('does not emit loaded while the report is parsing', async () => {
+    mock
+      .onGet(licenseComparisonPathCollapsed)
+      .reply(HTTP_STATUS_NO_CONTENT, '', { 'poll-interval': 3000 });
+    createComponent();
+
+    await waitForPromises();
+
+    expect(wrapper.emitted('loaded')).toBeUndefined();
   });
 
   describe('summary', () => {
@@ -97,7 +111,7 @@ describe('License Compliance extension', () => {
         content: {
           learnMorePath:
             '/help/user/compliance/license_approval_policies#criteria-to-compare-licenses-detected-in-the-merge-request-branch-to-licenses-in-the-default-branch',
-          text: 'Detects known vulnerabilities in your software dependencies.',
+          text: 'Compares the licenses of your dependencies in this merge request with the target branch.',
         },
         options: {
           title: 'License scan results',

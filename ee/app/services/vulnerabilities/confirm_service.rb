@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require_dependency 'vulnerabilities/base_state_transition_service'
-
 module Vulnerabilities
   class ConfirmService < BaseStateTransitionService
     CONFIRM_PARAMS = { resolved_by: nil, resolved_at: nil, dismissed_by: nil,
@@ -22,6 +20,10 @@ module Vulnerabilities
 
     def can_transition?
       !@vulnerability.confirmed?
+    end
+
+    def required_permission
+      :confirm_vulnerability
     end
   end
 end

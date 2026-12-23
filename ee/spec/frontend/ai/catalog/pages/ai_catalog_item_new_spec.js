@@ -102,17 +102,25 @@ describe('AiCatalogItemNew', () => {
     });
 
     describe('permission check', () => {
-      it('redirects to agents list when user cannot create items', () => {
-        createComponent({ provide: { glAbilities: { adminAiCatalogItem: false } } });
+      describe('when user cannot create items', () => {
+        beforeEach(() => {
+          createComponent({ provide: { glAbilities: { adminAiCatalogItem: false } } });
+        });
 
-        expect(mockRouter.push).toHaveBeenCalledWith({ name: AI_CATALOG_AGENTS_ROUTE });
+        it('redirects to agents list', () => {
+          expect(mockRouter.push).toHaveBeenCalledWith({ name: AI_CATALOG_AGENTS_ROUTE });
+        });
       });
 
-      it('does not redirect when user is in global namespace', () => {
-        mockRouter.push.mockClear();
-        createComponent({ provide: { isGlobalNamespace: true, glAbilities: {} } });
+      describe('when user is in global namespace', () => {
+        beforeEach(() => {
+          mockRouter.push.mockClear();
+          createComponent({ provide: { isGlobalNamespace: true, glAbilities: {} } });
+        });
 
-        expect(mockRouter.push).not.toHaveBeenCalled();
+        it('does not redirect', () => {
+          expect(mockRouter.push).not.toHaveBeenCalled();
+        });
       });
     });
 
@@ -241,7 +249,7 @@ describe('AiCatalogItemNew', () => {
         });
       });
 
-      describe('when aiCatalogInternalVisibility is true', () => {
+      describe('when the user selects restricted visibility', () => {
         const inputWithVisibility = {
           name,
           description,
@@ -255,7 +263,7 @@ describe('AiCatalogItemNew', () => {
           findAgentForm().vm.$emit('submit', { itemType: 'AGENT', ...inputWithVisibility });
 
         beforeEach(() => {
-          createComponent({ provide: { glFeatures: { aiCatalogInternalVisibility: true } } });
+          createComponent();
         });
 
         it('forwards the visibility level to the create request', () => {
@@ -287,13 +295,17 @@ describe('AiCatalogItemNew', () => {
     });
 
     describe('permission check', () => {
-      it('redirects to flows list when user cannot create items', () => {
-        createComponent({
-          props: { itemType: AI_CATALOG_TYPE_FLOW },
-          provide: { glAbilities: { adminAiCatalogItem: false } },
+      describe('when user cannot create items', () => {
+        beforeEach(() => {
+          createComponent({
+            props: { itemType: AI_CATALOG_TYPE_FLOW },
+            provide: { glAbilities: { adminAiCatalogItem: false } },
+          });
         });
 
-        expect(mockRouter.push).toHaveBeenCalledWith({ name: AI_CATALOG_FLOWS_ROUTE });
+        it('redirects to flows list', () => {
+          expect(mockRouter.push).toHaveBeenCalledWith({ name: AI_CATALOG_FLOWS_ROUTE });
+        });
       });
     });
 
@@ -397,7 +409,7 @@ describe('AiCatalogItemNew', () => {
         });
       });
 
-      describe('when aiCatalogInternalVisibility is true', () => {
+      describe('when the form selects restricted visibility', () => {
         const formValuesWithVisibility = {
           name,
           description,
@@ -410,10 +422,7 @@ describe('AiCatalogItemNew', () => {
           findFlowForm().vm.$emit('submit', formValuesWithVisibility);
 
         beforeEach(() => {
-          createComponent({
-            props: { itemType: AI_CATALOG_TYPE_FLOW },
-            provide: { glFeatures: { aiCatalogInternalVisibility: true } },
-          });
+          createComponent({ props: { itemType: AI_CATALOG_TYPE_FLOW } });
         });
 
         it('forwards the visibility level to the create request', () => {

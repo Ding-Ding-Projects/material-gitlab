@@ -4,6 +4,8 @@ require 'spec_helper'
 require 'rspec-parameterized'
 
 RSpec.describe Import::ValidateRemoteGitEndpointService, feature_category: :importers do
+  include StubRequests
+
   let(:url) { 'https://demo.host/repo' }
 
   describe '#execute' do
@@ -14,7 +16,7 @@ RSpec.describe Import::ValidateRemoteGitEndpointService, feature_category: :impo
     before do
       allow(Gitlab::GitalyClient::RemoteService)
         .to receive(:exists?)
-        .with(url)
+        .with(url, resolved_address: '')
         .and_return(repository_exists)
     end
 
@@ -101,7 +103,8 @@ RSpec.describe Import::ValidateRemoteGitEndpointService, feature_category: :impo
 
       context 'when credentials are provided via params' do
         it 'sets basic auth from these credentials' do
-          expect(Gitlab::GitalyClient::RemoteService).to receive(:exists?).with('https://foo:bar@demo.host/repo')
+          expect(Gitlab::GitalyClient::RemoteService).to receive(:exists?).with('https://foo:bar@demo.host/repo',
+            resolved_address: '')
 
           described_class.new(url: url, user: user, password: password).execute
         end
@@ -111,7 +114,8 @@ RSpec.describe Import::ValidateRemoteGitEndpointService, feature_category: :impo
         let(:url) { "https://#{user}:#{password}@demo.host/repo" }
 
         it 'passes basic auth from uri credentials' do
-          expect(Gitlab::GitalyClient::RemoteService).to receive(:exists?).with('https://foo:bar@demo.host/repo')
+          expect(Gitlab::GitalyClient::RemoteService).to receive(:exists?).with('https://foo:bar@demo.host/repo',
+            resolved_address: '')
 
           described_class.new(url: url).execute
         end
@@ -121,7 +125,8 @@ RSpec.describe Import::ValidateRemoteGitEndpointService, feature_category: :impo
         let(:url) { "https://uri_user:url_password@demo.host/repo" }
 
         it 'prefers credentials via params' do
-          expect(Gitlab::GitalyClient::RemoteService).to receive(:exists?).with('https://foo:bar@demo.host/repo')
+          expect(Gitlab::GitalyClient::RemoteService).to receive(:exists?).with('https://foo:bar@demo.host/repo',
+            resolved_address: '')
 
           described_class.new(url: url, user: user, password: password).execute
         end
@@ -157,7 +162,7 @@ RSpec.describe Import::ValidateRemoteGitEndpointService, feature_category: :impo
           it 'correctly parses the URL and percent-encodes the password' do
             expect(Gitlab::GitalyClient::RemoteService)
               .to receive(:exists?)
-              .with("https://myuser:#{encoded_password}@demo.host/repo")
+              .with("https://myuser:#{encoded_password}@demo.host/repo", resolved_address: '')
               .and_return(true)
 
             result = described_class.new(url: url).execute
@@ -175,7 +180,7 @@ RSpec.describe Import::ValidateRemoteGitEndpointService, feature_category: :impo
         it 'correctly percent-encodes the password' do
           expect(Gitlab::GitalyClient::RemoteService)
             .to receive(:exists?)
-            .with('https://myuser:pass%23word@demo.host/repo')
+            .with('https://myuser:pass%23word@demo.host/repo', resolved_address: '')
             .and_return(true)
 
           result = described_class.new(url: url, user: user, password: password).execute
@@ -312,6 +317,34 @@ RSpec.describe Import::ValidateRemoteGitEndpointService, feature_category: :impo
         end
       end
 
+      context 'when DNS rebind protection resolves an address' do
+        it 'passes the resolved address to the remote service' do
+          stub_dns(url, ip_address: '8.8.8.9')
+
+          expect(Gitlab::GitalyClient::RemoteService)
+            .to receive(:exists?)
+            .with(url, resolved_address: '8.8.8.9')
+            .and_return(true)
+
+          expect(described_class.new(url: url).execute.success?).to be(true)
+        end
+
+        context 'when uri is using git:// protocol' do
+          let(:url) { 'git://demo.host/repo' }
+
+          it 'passes the resolved address to the remote service' do
+            stub_dns(url, ip_address: '8.8.8.9')
+
+            expect(Gitlab::GitalyClient::RemoteService)
+              .to receive(:exists?)
+              .with(url, resolved_address: '8.8.8.9')
+              .and_return(true)
+
+            expect(described_class.new(url: url).execute.success?).to be(true)
+          end
+        end
+      end
+
       context 'when credentials contain SSRF-like patterns' do
         it 'percent-encodes credentials so the original host is preserved', :aggregate_failures do
           encoded_url = 'https://127.0.0.1:6666%2Fmypath%23@legitimate.host/repo.git'
@@ -323,7 +356,7 @@ RSpec.describe Import::ValidateRemoteGitEndpointService, feature_category: :impo
 
           expect(Gitlab::GitalyClient::RemoteService)
             .to receive(:exists?)
-            .with(encoded_url)
+            .with(encoded_url, resolved_address: '')
             .and_return(true)
 
           result = described_class.new(
@@ -344,7 +377,7 @@ RSpec.describe Import::ValidateRemoteGitEndpointService, feature_category: :impo
 
           expect(Gitlab::GitalyClient::RemoteService)
             .to receive(:exists?)
-            .with('https://10.0.0.1:8080%2F%23@legitimate.host/repo.git')
+            .with('https://10.0.0.1:8080%2F%23@legitimate.host/repo.git', resolved_address: '')
             .and_return(true)
 
           result = described_class.new(
@@ -365,7 +398,7 @@ RSpec.describe Import::ValidateRemoteGitEndpointService, feature_category: :impo
 
           allow(Gitlab::GitalyClient::RemoteService)
             .to receive(:exists?)
-            .with('https://validuser:validpass@demo.host/repo')
+            .with('https://validuser:validpass@demo.host/repo', resolved_address: '')
             .and_return(true)
 
           result = described_class.new(

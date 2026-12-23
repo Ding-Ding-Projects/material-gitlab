@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require 'prometheus/client'
 
 RSpec.describe Gitlab::Metrics::KnowledgeGraph::TraversalIds, feature_category: :knowledge_graph do
   let(:histogram) { instance_double(Prometheus::Client::Histogram) }

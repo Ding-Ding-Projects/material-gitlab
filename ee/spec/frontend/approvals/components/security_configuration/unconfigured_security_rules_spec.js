@@ -60,10 +60,14 @@ describe('UnconfiguredSecurityRules component', () => {
     });
   });
 
-  it('opens the drawer when a rule is Enabled', () => {
-    createWrapper();
-    wrapper.findComponent(UnconfiguredSecurityRule).vm.$emit('enable');
+  describe('when a rule is Enabled', () => {
+    beforeEach(() => {
+      createWrapper();
+      wrapper.findComponent(UnconfiguredSecurityRule).vm.$emit('enable');
+    });
 
-    expect(store.modules.approvals.actions.openCreateDrawer).toHaveBeenCalled();
+    it('opens the drawer', () => {
+      expect(store.modules.approvals.actions.openCreateDrawer).toHaveBeenCalled();
+    });
   });
 });

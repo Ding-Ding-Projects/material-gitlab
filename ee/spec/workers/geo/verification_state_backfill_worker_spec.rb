@@ -19,7 +19,7 @@ RSpec.describe Geo::VerificationStateBackfillWorker, :geo, feature_category: :ge
   end
 
   it 'uses a geo queue' do
-    expect(subject.sidekiq_options_hash).to include(
+    expect(job.sidekiq_options_hash).to include(
       'queue_namespace' => :geo
     )
   end
@@ -43,13 +43,13 @@ RSpec.describe Geo::VerificationStateBackfillWorker, :geo, feature_category: :ge
         end
 
         it 'returns true' do
-          expect(subject.perform(job_args)).to be_truthy
+          expect(job.perform(job_args)).to be_truthy
         end
 
         it 'worker gets reenqueued' do
           expect(described_class).to receive(:perform_async)
 
-          subject.perform(job_args)
+          job.perform(job_args)
         end
       end
 
@@ -59,13 +59,13 @@ RSpec.describe Geo::VerificationStateBackfillWorker, :geo, feature_category: :ge
         end
 
         it 'returns true' do
-          expect(subject.perform(job_args)).to be_truthy
+          expect(job.perform(job_args)).to be_truthy
         end
 
         it 'worker gets reenqueued' do
           expect(described_class).to receive(:perform_async)
 
-          subject.perform(job_args)
+          job.perform(job_args)
         end
       end
     end
@@ -85,13 +85,13 @@ RSpec.describe Geo::VerificationStateBackfillWorker, :geo, feature_category: :ge
         end
 
         it 'returns true' do
-          expect(subject.perform(job_args)).to be_truthy
+          expect(job.perform(job_args)).to be_truthy
         end
 
         it 'worker gets reenqueued' do
           expect(described_class).to receive(:perform_async)
 
-          subject.perform(job_args)
+          job.perform(job_args)
         end
       end
 
@@ -103,13 +103,13 @@ RSpec.describe Geo::VerificationStateBackfillWorker, :geo, feature_category: :ge
         end
 
         it 'returns false' do
-          expect(subject.perform(job_args)).to be_falsey
+          expect(job.perform(job_args)).to be_falsey
         end
 
         it 'worker does not get reenqueued (we will wait until next cronjob)' do
           expect(described_class).not_to receive(:perform_async)
 
-          subject.perform(job_args)
+          job.perform(job_args)
         end
       end
     end
@@ -125,13 +125,13 @@ RSpec.describe Geo::VerificationStateBackfillWorker, :geo, feature_category: :ge
         let(:execute_return) { true }
 
         it 'returns true' do
-          expect(subject.perform(job_args)).to be_truthy
+          expect(job.perform(job_args)).to be_truthy
         end
 
         it 'worker gets reenqueued' do
           expect(described_class).to receive(:perform_async)
 
-          subject.perform(job_args)
+          job.perform(job_args)
         end
       end
 
@@ -139,13 +139,13 @@ RSpec.describe Geo::VerificationStateBackfillWorker, :geo, feature_category: :ge
         let(:execute_return) { false }
 
         it 'returns false' do
-          expect(subject.perform(job_args)).to be_falsey
+          expect(job.perform(job_args)).to be_falsey
         end
 
         it 'worker does not get reenqueued (we will wait until next cronjob)' do
           expect(described_class).not_to receive(:perform_async)
 
-          subject.perform(job_args)
+          job.perform(job_args)
         end
       end
     end

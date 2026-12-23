@@ -26,8 +26,8 @@ module EE
 
       override :handle_request_acceptance
       def handle_request_acceptance(access_requester)
-        if membership_locked?(access_requester.source)
-          raise MembershipLockedError, _('Membership is locked for this group')
+        if membership_locked?(access_requester.source, service_account: access_requester.user.service_account?)
+          raise MembershipLockedError, _('Members cannot be added because membership is locked')
         end
 
         raise NoSeatError, _('No seat available') unless seat_available_for?(access_requester)

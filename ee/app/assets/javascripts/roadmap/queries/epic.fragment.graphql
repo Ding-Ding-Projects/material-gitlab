@@ -4,7 +4,7 @@ fragment BaseEpic on Epic {
   title
   description
   state
-  webUrl
+  webPath
   startDate
   dueDate
   hasChildren

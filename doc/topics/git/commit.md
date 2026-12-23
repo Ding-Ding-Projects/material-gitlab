@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Common commands and workflows.
 title: Stage, commit, and push changes
 ---
@@ -24,9 +24,18 @@ commit, stage them with `git add`.
 
 To stage and commit your changes:
 
-1. From your repository, for each file or directory you want to add, run `git add <file name or path>`.
+1. From your repository, for each file or directory you want to add, run:
 
-   To stage all files in the current working directory, run `git add .`.
+   ```shell
+   git add <file name or path>
+   ```
+
+   To stage all files in the current working directory, run:
+
+   ```shell
+   git add .
+   ```
+
 1. Confirm that the files have been added to staging:
 
    ```shell
@@ -155,7 +164,7 @@ Git push options can perform actions for merge requests while pushing changes:
 | `merge_request.merge_when_pipeline_succeeds` | [Deprecated](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/185368) in GitLab 17.11 favor of the `auto_merge` option. |
 | `merge_request.auto_merge` | Set the merge request to [auto merge](../../user/project/merge_requests/auto_merge.md). |
 | `merge_request.remove_source_branch`         | Set the merge request to remove the source branch when it's merged. |
-| `merge_request.squash`                       | Set the merge request to squash all commits into a single commit on merge. Introduced in [GitLab 17.2](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/158778). |
+| `merge_request.squash`                       | Set the merge request to squash all commits into a single commit on merge. Introduced in [GitLab 17.2](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/158778). If omitted, new merge requests use the [project squash setting](../../user/project/merge_requests/squash_and_merge.md#configure-squash-options-for-a-project). To turn squash off, use `merge_request.squash=false`. |
 | `merge_request.title="<title>"`              | Set the title of the merge request. For example: `git push -o merge_request.title="The title I want"`. |
 | `merge_request.description="<description>"`  | Set the description of the merge request. For example: `git push -o merge_request.description="The description I want"`. |
 | `merge_request.draft`                        | Mark the merge request as a draft. For example: `git push -o merge_request.draft`. |
@@ -164,6 +173,7 @@ Git push options can perform actions for merge requests while pushing changes:
 | `merge_request.unlabel="<label>"`            | Remove labels from the merge request. For example, for two labels: `git push -o merge_request.unlabel="label1" -o merge_request.unlabel="label2"`. |
 | `merge_request.assign="<user>"`              | Assign users to the merge request. Accepts username or user ID. For example, for two users: `git push -o merge_request.assign="user1" -o merge_request.assign="user2"`. |
 | `merge_request.unassign="<user>"`            | Remove assigned users from the merge request. Accepts username or user ID. For example, for two users: `git push -o merge_request.unassign="user1" -o merge_request.unassign="user2"`. |
+{.sortable}
 
 ### Push options for secret push protection
 

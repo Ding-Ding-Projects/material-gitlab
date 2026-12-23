@@ -43,7 +43,7 @@ RSpec.describe Milestone, feature_category: :team_planning, factory_default: :ke
     let_it_be(:sub_sub_group_milestone) { create(:milestone, group: sub_sub_group) }
     let_it_be(:sub_sub_project_milestone) { create(:milestone, project: sub_sub_project) }
 
-    context "per project" do
+    context "for each project" do
       it "does not accept the same title in a project twice" do
         milestone = described_class.new(project: sub_sub_project, title: sub_sub_project_milestone.title)
 
@@ -58,7 +58,7 @@ RSpec.describe Milestone, feature_category: :team_planning, factory_default: :ke
       end
     end
 
-    context "per group" do
+    context "for each group" do
       it "does not accept the same title in a group twice" do
         milestone = described_class.new(group: sub_sub_group, title: sub_sub_group_milestone.title)
 
@@ -98,12 +98,14 @@ RSpec.describe Milestone, feature_category: :team_planning, factory_default: :ke
   end
 
   describe "Validation" do
+    subject(:milestone_record) { described_class.new }
+
     before do
-      allow(subject).to receive(:set_iid).and_return(false)
+      allow(milestone_record).to receive(:set_iid).and_return(false)
     end
 
     describe 'title' do
-      subject { build(:milestone, project: project, title: input_title) }
+      subject(:milestone_record) { build(:milestone, project: project, title: input_title) }
 
       context 'when input contains HTML entities and HTML tags' do
         let(:input_title) { '&lt;hello&gt;<img src=x onerror=prompt(1)>' }
@@ -113,7 +115,7 @@ RSpec.describe Milestone, feature_category: :team_planning, factory_default: :ke
           # and is always escaped when inserted into HTML directly.
           # If an XSS occurs in future which would lead you to wanting to "fix" this spec, please
           # instead fix it at the point of display, not by corrupting user input!
-          expect(subject.title).to eq(input_title)
+          expect(milestone_record.title).to eq(input_title)
         end
       end
     end
@@ -188,6 +190,19 @@ RSpec.describe Milestone, feature_category: :team_planning, factory_default: :ke
     end
   end
 
+  describe '.order_by_group_and_id' do
+    it 'sorts by group, then id' do
+      group1 = create(:group)
+      group2 = create(:group)
+      milestone1 = create(:milestone, group: group2)
+      milestone2 = create(:milestone, group: group1)
+      milestone3 = create(:milestone, group: group1)
+
+      expect(described_class.of_groups([group1, group2]).order_by_group_and_id)
+        .to eq([milestone2, milestone3, milestone1])
+    end
+  end
+
   it_behaves_like 'within_timeframe scope' do
     let_it_be(:now) { Time.current }
     let_it_be(:project) { create(:project, :empty_repo) }
@@ -217,8 +232,8 @@ RSpec.describe Milestone, feature_category: :team_planning, factory_default: :ke
   end
 
   describe '#expired? and #expired' do
-    context "expired" do
-      let(:milestone) { build(:milestone, project: project, due_date: Date.today.prev_year) }
+    context "when expired" do
+      let(:milestone) { build(:milestone, project: project, due_date: Date.current.prev_year) }
 
       it 'returns true when due_date is in the past', :aggregate_failures do
         expect(milestone.expired?).to be_truthy
@@ -226,8 +241,8 @@ RSpec.describe Milestone, feature_category: :team_planning, factory_default: :ke
       end
     end
 
-    context "not expired" do
-      let(:milestone) { build(:milestone, project: project, due_date: Date.today.next_year) }
+    context "when not expired" do
+      let(:milestone) { build(:milestone, project: project, due_date: Date.current.next_year) }
 
       it 'returns false when due_date is in the future', :aggregate_failures do
         expect(milestone.expired?).to be_falsey
@@ -243,7 +258,7 @@ RSpec.describe Milestone, feature_category: :team_planning, factory_default: :ke
     end
 
     it 'returns false when start_date is in the past' do
-      milestone = build(:milestone, start_date: Date.today.prev_year)
+      milestone = build(:milestone, start_date: Date.current.prev_year)
       expect(milestone.upcoming?).to be_falsey
     end
   end
@@ -348,21 +363,34 @@ RSpec.describe Milestone, feature_category: :team_planning, factory_default: :ke
         end
       end
 
-      context 'ids as params' do
+      context 'with ids as params' do
         let(:projects) { [project.id] }
         let(:groups) { [group.id] }
 
         it_behaves_like 'filters by projects and groups'
       end
 
-      context 'relations as params' do
+      context 'with relations as params' do
         let(:projects) { Project.where(id: project.id).select(:id) }
         let(:groups) { Group.where(id: group.id).select(:id) }
 
         it_behaves_like 'filters by projects and groups'
       end
 
-      context 'objects as params' do
+      context 'with an array of relations as projects' do
+        let(:projects) { [Project.where(id: project.id).select(:id), Project.where(id: -1).select(:id)] }
+        let(:groups) { [group] }
+
+        it_behaves_like 'filters by projects and groups'
+
+        it 'queries each relation in its own branch' do
+          sql = described_class.for_projects_and_groups(projects, groups).to_sql
+
+          expect(sql.scan('"milestones"."project_id" IN').size).to eq(2)
+        end
+      end
+
+      context 'with objects as params' do
         let(:projects) { [project] }
         let(:groups) { [group] }
 
@@ -613,7 +641,7 @@ RSpec.describe Milestone, feature_category: :team_planning, factory_default: :ke
     let_it_be(:milestone_5) { create(:milestone, title: 'Expired 2',  due_date: Date.current - 1.day) }
     let_it_be(:milestone_6) { create(:milestone, title: 'Without due date2') }
 
-    context 'ordering by due_date ascending' do
+    context 'when ordering by due_date ascending' do
       it 'sorts by due date in ascending order (ties broken by id in desc order)', :aggregate_failures do
         expect(milestone_3.id).to be < milestone_6.id
         expect(described_class.sort_with_expired_last(:expired_last_due_date_asc))
@@ -621,7 +649,7 @@ RSpec.describe Milestone, feature_category: :team_planning, factory_default: :ke
       end
     end
 
-    context 'ordering by due_date descending' do
+    context 'when ordering by due_date descending' do
       it 'sorts by due date in descending order (ties broken by id in desc order)', :aggregate_failures do
         expect(milestone_3.id).to be < milestone_6.id
         expect(described_class.sort_with_expired_last(:expired_last_due_date_desc))
@@ -635,14 +663,14 @@ RSpec.describe Milestone, feature_category: :team_planning, factory_default: :ke
     let_it_be(:milestone_2) { create(:milestone, title: 'Bar') }
     let_it_be(:milestone_3) { create(:milestone, title: 'Zoo') }
 
-    context 'ordering by name ascending' do
+    context 'when ordering by name ascending' do
       it 'sorts by title ascending' do
         expect(described_class.sort_by_attribute('name_asc'))
           .to eq([milestone_2, milestone_1, milestone_3])
       end
     end
 
-    context 'ordering by name descending' do
+    context 'when ordering by name descending' do
       it 'sorts by title descending' do
         expect(described_class.sort_by_attribute('name_desc'))
           .to eq([milestone_3, milestone_1, milestone_2])
@@ -704,7 +732,7 @@ RSpec.describe Milestone, feature_category: :team_planning, factory_default: :ke
   end
 
   describe '#merge_requests_enabled?' do
-    context "per project" do
+    context "for each project" do
       it "is true for projects with MRs enabled" do
         project = create(:project, :merge_requests_enabled)
         milestone = build(:milestone, project: project)
@@ -727,7 +755,7 @@ RSpec.describe Milestone, feature_category: :team_planning, factory_default: :ke
       end
     end
 
-    context "per group" do
+    context "for each group" do
       let(:milestone) { build(:milestone, group: group) }
 
       it "is always true for groups, for performance reasons" do
@@ -773,7 +801,7 @@ RSpec.describe Milestone, feature_category: :team_planning, factory_default: :ke
   end
 
   describe '#subgroup_milestone' do
-    context 'parent is subgroup' do
+    context 'when parent is subgroup' do
       it 'returns true' do
         group = create(:group)
         subgroup = create(:group, :private, parent: group)
@@ -782,7 +810,7 @@ RSpec.describe Milestone, feature_category: :team_planning, factory_default: :ke
       end
     end
 
-    context 'parent is not subgroup' do
+    context 'when parent is not subgroup' do
       it 'returns false' do
         group = create(:group)
 
@@ -888,7 +916,7 @@ RSpec.describe Milestone, feature_category: :team_planning, factory_default: :ke
     before do
       # Milestones below should not be returned
       create(:milestone, title: 'Bar')
-      create(:milestone, id: 10)
+      create(:milestone)
     end
 
     it 'returns milestones with matching id or title' do

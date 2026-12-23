@@ -22,7 +22,7 @@ RSpec.describe ProtectedBranchPolicy, feature_category: :source_code_management 
         protected_branch.unprotect_access_levels.create!(group: allowed_group)
       end
 
-      context 'but unprotection restriction feature is unlicensed' do
+      context 'and unprotection restriction feature is unlicensed' do
         it_behaves_like 'allows protected branch crud'
       end
 

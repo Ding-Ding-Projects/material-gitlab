@@ -53,11 +53,6 @@ module WorkItems
         # Rename issue_types back to types for consistency with GraphQL input
         sanitized_filters[:types] = sanitized_filters.delete(:issue_types) if sanitized_filters.key?(:issue_types)
 
-        # Rename label_wildcard_id back to label_name for consistency with GraphQL input
-        if sanitized_filters.key?(:label_wildcard_id)
-          sanitized_filters[:label_name] = sanitized_filters.delete(:label_wildcard_id)
-        end
-
         # Handle static negated filters
         return unless filters[:not]
 
@@ -140,26 +135,74 @@ module WorkItems
       def validate_labels
         validate_id_to_attribute(id_key: :label_ids, model: Label, attribute: :title, output_key: :label_name,
           warning_label: 'label(s)', unique: true)
+
+        wildcards = applicable_label_wildcards(filters, :label_name)
+        return if wildcards.empty?
+
+        merge_label_wildcards(wildcards, sanitized_filters, :label_name)
       end
 
       def validate_not_labels
         validate_negated_id_to_attribute(id_key: :label_ids, model: Label, attribute: :title, output_key: :label_name,
           warning_label: 'label(s)', unique: true)
+
+        return if filters[:not].blank?
+
+        wildcards = applicable_label_wildcards(filters[:not], :not_label_name)
+        return if wildcards.empty?
+
+        sanitized_filters[:not] ||= {}
+        merge_label_wildcards(wildcards, sanitized_filters[:not], :label_name)
       end
 
       def validate_or_labels
-        return unless filters.dig(:or, :label_ids)
+        or_filters = filters[:or]
+        return if or_filters.blank?
 
-        found_records = Label.id_in(filters[:or][:label_ids])
+        resolve_or_label_ids(or_filters)
+
+        wildcards = applicable_label_wildcards(or_filters, :or_label_names)
+        return if wildcards.empty?
+
+        sanitized_filters[:or] ||= {}
+        merge_label_wildcards(wildcards, sanitized_filters[:or], :label_names)
+      end
+
+      def resolve_or_label_ids(or_filters)
+        return unless or_filters[:label_ids]
+
+        found_records = Label.id_in(or_filters[:label_ids])
         found_titles = found_records.map(&:title).uniq
 
-        missing_count = filters[:or][:label_ids].size - found_records.size
+        missing_count = or_filters[:label_ids].size - found_records.size
         add_warning(:or_label_names, "#{missing_count} label(s) not found") if missing_count > 0
 
         return unless found_titles.any?
 
         sanitized_filters[:or] ||= {}
         sanitized_filters[:or][:label_names] = found_titles
+      end
+
+      # Views saved before multi-wildcard support stored a single wildcard as a string
+      def label_wildcards(context)
+        Array.wrap(context[:label_wildcard_ids]) + Array.wrap(context[:label_wildcard_id])
+      end
+
+      # A stored wildcard can become unreadable, so warn rather than filter by something we cannot apply
+      def applicable_label_wildcards(context, warning_key)
+        wildcards = label_wildcards(context)
+        return wildcards if wildcards.empty?
+
+        reject_unreadable_label_wildcards(wildcards, warning_key)
+      end
+
+      # Overridden in EE, where scoped label wildcards need a licence to be read back
+      def reject_unreadable_label_wildcards(wildcards, _warning_key)
+        wildcards
+      end
+
+      def merge_label_wildcards(wildcards, target, output_key)
+        target[output_key] = wildcards + Array.wrap(target[output_key])
       end
 
       def validate_hierarchy
@@ -211,7 +254,7 @@ module WorkItems
       def validate_crm_contact_id
         return unless filters[:crm_contact_id]
 
-        if CustomerRelations::IssueContact.exists?(contact_id: filters[:crm_contact_id]) # rubocop:disable CodeReuse/ActiveRecord -- TODO: Model scope?
+        if CustomerRelations::Contact.id_in(filters[:crm_contact_id]).exists?
           sanitized_filters[:crm_contact_id] = filters[:crm_contact_id]
         else
           add_warning(:crm_contact_id, "CRM contact not found")
@@ -221,7 +264,7 @@ module WorkItems
       def validate_crm_organization_id
         return unless filters[:crm_organization_id]
 
-        if CustomerRelations::Contact.exists?(organization_id: filters[:crm_organization_id]) # rubocop:disable CodeReuse/ActiveRecord -- TODO: Model scope?
+        if CustomerRelations::Organization.id_in(filters[:crm_organization_id]).exists?
           sanitized_filters[:crm_organization_id] = filters[:crm_organization_id]
         else
           add_warning(:crm_organization_id, "CRM organization not found")

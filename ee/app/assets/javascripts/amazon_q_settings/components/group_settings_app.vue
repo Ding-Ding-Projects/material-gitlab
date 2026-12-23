@@ -51,10 +51,6 @@ export default {
       default: () => ({}),
     },
   },
-  i18n: {
-    successMessage: __('Group was successfully updated.'),
-    errorMessage: __('An error occurred while updating your settings.'),
-  },
   data() {
     return {
       availability: this.initAvailability,
@@ -74,10 +70,10 @@ export default {
 
         this.availability = availability;
         this.autoReviewEnabled = autoReviewEnabled;
-        showToast(this.$options.i18n.successMessage, { variant: 'success' });
+        showToast(__('Group was successfully updated.'), { variant: 'success' });
       } catch (error) {
         createAlert({
-          message: this.$options.i18n.errorMessage,
+          message: __('An error occurred while updating your settings.'),
           captureError: true,
           error,
         });

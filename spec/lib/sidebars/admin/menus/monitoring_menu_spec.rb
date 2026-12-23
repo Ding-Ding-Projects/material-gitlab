@@ -17,6 +17,18 @@ RSpec.describe Sidebars::Admin::Menus::MonitoringMenu, feature_category: :naviga
   describe 'Menu items', :enable_admin_mode do
     subject { described_class.new(context).renderable_items.index { |e| e.item_id == item_id } }
 
+    describe 'Database pre-upgrade checks' do
+      let(:item_id) { :database_pre_upgrade_checks }
+
+      it { is_expected.not_to be_nil }
+
+      context 'when the user is not an admin' do
+        let(:user) { build_stubbed(:user) }
+
+        it { is_expected.to be_nil }
+      end
+    end
+
     describe 'Metrics Dashboard' do
       let(:item_id) { :metrics_dashboard }
 

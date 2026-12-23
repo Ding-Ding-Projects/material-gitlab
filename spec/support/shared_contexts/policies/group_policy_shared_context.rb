@@ -24,7 +24,7 @@ RSpec.shared_context 'GroupPolicy context' do
   let_it_be(:subgroup_guest, freeze: false) { create(:user, guest_of: subgroup) }
   let_it_be(:subgroup_maintainer, freeze: false) { create(:user, maintainer_of: subgroup) }
 
-  let_it_be(:organization_owner, freeze: false) { create(:organization_user, :owner, organization: organization).user }
+  let_it_be_with_reload(:organization_owner) { create(:organization_user, :owner, organization: organization).user }
 
   let(:public_anonymous_permissions) do
     %i[
@@ -61,14 +61,21 @@ RSpec.shared_context 'GroupPolicy context' do
         admin_issue_board
         admin_issue_board_list
         admin_label
-        admin_milestone
         admin_work_item
-        destroy_issue
+        create_label
+        create_milestone
+        delete_label
+        delete_milestone
+        delete_issue
+        promote_label
+        promote_milestone
         read_confidential_issues
         read_crm_contact
         read_crm_organization
         read_internal_note
         update_issue
+        update_label
+        update_milestone
       ]
     ).uniq
   end
@@ -80,8 +87,13 @@ RSpec.shared_context 'GroupPolicy context' do
         admin_issue_board
         admin_issue_board_list
         admin_label
-        admin_milestone
         admin_work_item
+        create_label
+        create_milestone
+        delete_label
+        delete_milestone
+        promote_label
+        promote_milestone
         read_ci_cd_analytics
         read_confidential_issues
         read_container_image
@@ -91,6 +103,8 @@ RSpec.shared_context 'GroupPolicy context' do
         read_internal_note
         read_prometheus
         update_issue
+        update_label
+        update_milestone
       ]
     ).uniq
   end
@@ -108,10 +122,8 @@ RSpec.shared_context 'GroupPolicy context' do
         create_custom_emoji
         create_observability_access_request
         create_package
-        delete_o11y_settings
         read_cluster
         read_observability_portal
-        update_o11y_settings
       ]
     ).uniq
   end
@@ -120,17 +132,20 @@ RSpec.shared_context 'GroupPolicy context' do
     (
       developer_permissions + %i[
         add_cluster
-        admin_achievement
         admin_cluster
-        admin_push_rules
         admin_upload
         award_achievement
+        create_achievement
         create_cluster
         create_projects
-        destroy_package
-        destroy_upload
+        create_timelog_category
+        delete_achievement
+        delete_package
+        delete_upload
         read_group_all_available_runners
         read_runners
+        revoke_achievement
+        update_achievement
         update_cluster
       ]
     ).uniq
@@ -143,19 +158,21 @@ RSpec.shared_context 'GroupPolicy context' do
         admin_cicd_variables
         admin_group
         admin_group_member
-        admin_integrations
         admin_member_access_request
         admin_namespace
         admin_package
-        admin_runners
         archive_group
+        _archive_subgroup
         change_visibility_level
+        create_group_member
         create_subgroup
-        destroy_issue
-        delete_subgroup
+        delete_issue
+        _delete_subgroup
         edit_billing
-        manage_merge_request_settings
-        read_billing
+        update_merge_request_setting
+        read_gitlab_subscription
+        read_group_member_invite
+        read_integration
         read_statistics
         register_group_runners
         remove_group
@@ -164,6 +181,9 @@ RSpec.shared_context 'GroupPolicy context' do
         set_note_created_at
         update_default_branch_protection
         update_git_access_protocol
+        update_group
+        update_group_member
+        update_integration
         view_edit_page
       ]
     ).uniq

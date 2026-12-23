@@ -1,0 +1,10 @@
+---
+name: ci_job_token_skip_long_expired_lookup
+description: Skip build lookups for CI job JWTs expired for over 30 minutes
+feature_issue_url: https://gitlab.com/gitlab-org/gitlab/-/work_items/647094
+introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/284407
+rollout_issue_url: https://gitlab.com/gitlab-org/gitlab/-/work_items/649909
+milestone: '19.8'
+group: group::ci platform
+type: gitlab_com_derisk
+default_enabled: false

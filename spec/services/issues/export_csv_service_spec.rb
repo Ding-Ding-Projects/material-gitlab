@@ -9,15 +9,15 @@ RSpec.describe Issues::ExportCsvService, :with_license, feature_category: :team_
   let_it_be_with_reload(:issue) { create(:issue, project: project, author: user) }
   let_it_be(:bad_issue) { create(:issue, project: project, author: user) }
 
-  subject { described_class.new(Issue.all, project) }
+  subject(:export_service) { described_class.new(Issue.all, project) }
 
   it 'renders csv to string' do
-    expect(subject.csv_data).to be_a String
+    expect(export_service.csv_data).to be_a String
   end
 
   describe '#email' do
     it 'emails csv' do
-      expect { subject.email(user) }.to change { ActionMailer::Base.deliveries.count }
+      expect { export_service.email(user) }.to change { ActionMailer::Base.deliveries.count }
     end
 
     it 'renders with a target filesize' do
@@ -25,15 +25,15 @@ RSpec.describe Issues::ExportCsvService, :with_license, feature_category: :team_
         expect(csv_builder).to receive(:render).with(described_class::TARGET_FILESIZE).once
       end
 
-      subject.email(user)
+      export_service.email(user)
     end
   end
 
   def csv
-    CSV.parse(subject.csv_data, headers: true)
+    CSV.parse(export_service.csv_data, headers: true)
   end
 
-  context 'includes' do
+  context 'with included data' do
     let_it_be(:milestone) { create(:milestone, title: 'v1.0', project: project) }
     let_it_be(:idea_label) { create(:label, project: project, title: 'Idea') }
     let_it_be(:feature_label) { create(:label, project: project, title: 'Feature') }
@@ -158,7 +158,7 @@ RSpec.describe Issues::ExportCsvService, :with_license, feature_category: :team_
       end
 
       context 'with issues filtered by labels and project' do
-        subject do
+        subject(:export_service) do
           described_class.new(
             IssuesFinder.new(user, project_id: project.id, label_name: %w[Idea Feature]).execute,
             project
@@ -193,22 +193,35 @@ RSpec.describe Issues::ExportCsvService, :with_license, feature_category: :team_
       end
     end
 
-    context 'with export_csv_preload_in_batches feature flag disabled' do
-      before do
-        stub_feature_flags(export_csv_preload_in_batches: false)
-      end
-
-      it_behaves_like 'exports CSVs for issues'
-    end
-
-    context 'with export_csv_preload_in_batches feature flag enabled' do
-      it_behaves_like 'exports CSVs for issues'
-    end
+    it_behaves_like 'exports CSVs for issues'
   end
 
   context 'with minimal details' do
     it 'renders labels as nil' do
       expect(csv[0]['Labels']).to be_nil
+    end
+  end
+
+  describe 'milestone authorization #security' do
+    let_it_be(:private_group) { create(:group, :private) }
+    let_it_be(:private_milestone) { create(:milestone, group: private_group, title: 'Private milestone') }
+    let_it_be(:private_group_member) { create(:user, guest_of: private_group) }
+
+    before do
+      issue.update_column(:milestone_id, private_milestone.id)
+    end
+
+    def exported_milestone(exporting_user)
+      csv = CSV.parse(described_class.new(Issue.id_in(issue.id), project, exporting_user).csv_data, headers: true)
+      csv[0]['Milestone']
+    end
+
+    it 'omits a milestone the exporting user cannot read' do
+      expect(exported_milestone(user)).to be_nil
+    end
+
+    it 'includes the milestone for a member of its group' do
+      expect(exported_milestone(private_group_member)).to eq('Private milestone')
     end
   end
 end

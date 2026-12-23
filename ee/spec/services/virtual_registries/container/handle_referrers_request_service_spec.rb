@@ -203,5 +203,13 @@ RSpec.describe VirtualRegistries::Container::HandleReferrersRequestService, :agg
         is_expected.to be_error.and have_attributes(reason: :unauthorized)
       end
     end
+
+    context 'when user cannot read the registry' do
+      let(:user) { create(:user) }
+
+      it 'returns error with :unauthorized reason' do
+        is_expected.to be_error.and have_attributes(reason: :unauthorized)
+      end
+    end
   end
 end

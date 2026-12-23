@@ -21,7 +21,7 @@ RSpec.describe Projects::HashedStorage::BaseAttachmentService, feature_category:
 
   describe '#target_path_discardable?' do
     it 'returns false' do
-      expect(subject.target_path_discardable?('something/something')).to be_falsey
+      expect(service.target_path_discardable?('something/something')).to be_falsey
     end
   end
 
@@ -32,7 +32,7 @@ RSpec.describe Projects::HashedStorage::BaseAttachmentService, feature_category:
 
       freeze_time do
         suffix = Time.current.utc.to_i
-        subject.send(:discard_path!, target_path)
+        service.send(:discard_path!, target_path)
 
         expected_renamed_path = "#{target_path}-#{suffix}"
 
@@ -48,7 +48,7 @@ RSpec.describe Projects::HashedStorage::BaseAttachmentService, feature_category:
         Tempfile.create do |old_path|
           new_path = "#{old_path}-new"
 
-          expect(subject.send(:move_folder!, old_path, new_path)).to be_truthy
+          expect(service.send(:move_folder!, old_path, new_path)).to be_truthy
         end
       end
     end

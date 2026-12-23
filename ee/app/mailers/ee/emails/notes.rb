@@ -4,7 +4,8 @@ module EE
   module Emails
     module Notes
       def note_epic_email(recipient_id, note_id, reason = nil)
-        setup_note_mail(note_id, recipient_id)
+        return unless setup_note_mail(note_id, recipient_id)
+
         add_group_headers
 
         @epic = @note.noteable

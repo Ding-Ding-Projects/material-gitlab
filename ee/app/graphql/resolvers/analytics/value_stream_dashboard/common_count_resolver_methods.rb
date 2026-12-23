@@ -6,6 +6,9 @@ module Resolvers
       module CommonCountResolverMethods
         extend ActiveSupport::Concern
 
+        CACHE_TTL = 15.minutes
+        MAX_TIMEFRAME_DAYS = 400
+
         included do
           include Gitlab::Graphql::Authorize::AuthorizeResource
           type ::Types::Analytics::ValueStreamDashboard::CountType, null: true
@@ -14,20 +17,32 @@ module Resolvers
           argument :timeframe, Types::TimeframeInputType,
             required: true,
             description: 'Counts recorded during this time frame, usually from beginning of ' \
-              'the month until the end of the month (the system runs monthly aggregations).'
+              'the month until the end of the month (the system runs monthly aggregations). ' \
+              "Maximum range is #{MAX_TIMEFRAME_DAYS} days."
+
+          def ready?(**args)
+            timeframe = args[:timeframe]
+            if (timeframe[:end] - timeframe[:start]) > MAX_TIMEFRAME_DAYS
+              raise Gitlab::Graphql::Errors::ArgumentError, "maximum timeframe is #{MAX_TIMEFRAME_DAYS} days"
+            end
+
+            super
+          end
 
           def resolve(identifier:, timeframe:)
-            count, last_recorded_at = if queries_contributors?(identifier)
-                                        contributor_count_data(timeframe)
-                                      else
-                                        ::Analytics::ValueStreamDashboard::Count
-                                          .aggregate_for_period(
-                                            namespace,
-                                            identifier.to_sym,
-                                            timeframe[:start],
-                                            timeframe[:end]
-                                          )
-                                      end
+            count, last_recorded_at = with_cache(identifier, timeframe) do
+              if queries_contributors?(identifier)
+                contributor_count_data(timeframe)
+              else
+                ::Analytics::ValueStreamDashboard::Count
+                  .aggregate_for_period(
+                    namespace,
+                    identifier.to_sym,
+                    timeframe[:start],
+                    timeframe[:end]
+                  )
+              end
+            end
 
             return unless last_recorded_at
 
@@ -41,6 +56,15 @@ module Resolvers
           private
 
           alias_method :namespace, :object
+
+          def with_cache(identifier, timeframe, &block)
+            return yield unless Feature.enabled?(:cache_value_stream_dashboard_counts, namespace)
+
+            # Limited CH selects can return partial counts, so they must not share entries with unlimited ones.
+            cache_key = ['value_stream_dashboard_counts', namespace.id, identifier, timeframe[:start].to_s,
+              timeframe[:end].to_s, ::ClickHouse::QueryLimiting.rule.type]
+            Rails.cache.fetch(cache_key, expires_in: CACHE_TTL, &block)
+          end
 
           def queries_contributors?(identifier)
             identifier == Types::Analytics::ValueStreamDashboard::MetricEnum::CONTRIBUTOR_METRIC

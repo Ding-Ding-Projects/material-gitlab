@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe Gitlab::GithubImport::Importer::LabelsImporter, :clean_gitlab_redis_shared_state, feature_category: :importers do
   let(:project) { create(:project, import_source: 'foo/bar') }
-  let(:client) { double(:client) }
+  let(:client) { instance_double(Gitlab::GithubImport::Client) }
   let(:importer) { described_class.new(project, client) }
 
   describe '#execute' do
@@ -54,8 +54,8 @@ RSpec.describe Gitlab::GithubImport::Importer::LabelsImporter, :clean_gitlab_red
           project_id: project.id,
           Labkit::Fields::GL_ORGANIZATION_ID => project.organization_id,
           importer: described_class.name,
-          message: ['Title is invalid'],
-          external_identifiers: { title: 'bug,bug', object_type: :label }
+          message: ['title: invalid'],
+          external_identifiers: { object_type: :label }
         )
 
       rows, errors = importer.build_labels

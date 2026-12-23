@@ -174,8 +174,10 @@ RSpec.describe ResourceAccessTokens::CreateService, feature_category: :system_ac
 
               before do
                 allow_next_instance_of(ResourceAccessTokens::CreateService) do |service|
-                  allow(service).to receive(:create_user).and_return(ServiceResponse.success(payload: { user: user }))
-                  allow(service).to receive(:create_membership).and_return(unpersisted_member)
+                  allow(service).to receive_messages(
+                    create_user: ServiceResponse.success(payload: { user: user }),
+                    create_membership: unpersisted_member
+                  )
                 end
 
                 allow(unpersisted_member).to receive_message_chain(:errors, :full_messages, :to_sentence)

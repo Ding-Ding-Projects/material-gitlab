@@ -23,6 +23,14 @@ module Integrations
       Gitlab::Metrics.measure(:integrations_group_mention_execution) { process }
     end
 
+    # Skips the visibility check of `referenced_groups`, which is slow for authors with many
+    # authorizations. The worker still applies it.
+    def mentioned_groups_with_integrations?
+      Group.id_in(mentionable.referenced_group_ids).with_integrations
+        .merge(Integration.public_send(hooks_type)) # rubocop:disable GitlabSecurity/PublicSend -- not user input
+        .exists?
+    end
+
     private
 
     attr_reader :mentionable, :hook_data, :is_confidential
@@ -30,8 +38,6 @@ module Integrations
     def process
       return ServiceResponse.success if mentionable.nil?
       return mentionable_without_to_ability_name_service_error unless mentionable.respond_to?(:to_ability_name)
-
-      hook_scope = confidential? ? :group_confidential_mention_hooks : :group_mention_hooks
 
       groups.each do |group|
         next unless execute_integrations_for?(group)
@@ -46,7 +52,7 @@ module Integrations
           )
         end
 
-        group.execute_integrations(group_hook_data, hook_scope)
+        group.execute_integrations(group_hook_data, hooks_type)
       end
 
       ServiceResponse.success
@@ -79,13 +85,20 @@ module Integrations
       users = UsersFinder.new(nil, group_member_source_ids: [group.id]).execute
       ability = :"read_#{mentionable.to_ability_name}".to_sym
 
-      users.all? { |user| user.can?(ability, mentionable) }
+      users.all? { |user| Ability.allowed?(user, ability, mentionable) }
     end
 
     def groups
-      hooks_type = confidential? ? :group_confidential_mention_hooks : :group_mention_hooks
+      mentioned_groups_with_integrations.first(GROUP_MENTION_LIMIT)
+    end
+
+    def hooks_type
+      confidential? ? :group_confidential_mention_hooks : :group_mention_hooks
+    end
+
+    def mentioned_groups_with_integrations
       mentionable.referenced_groups(mentionable.author).with_integrations
-        .merge(Integration.public_send(hooks_type)).first(GROUP_MENTION_LIMIT) # rubocop:disable GitlabSecurity/PublicSend -- not user input
+        .merge(Integration.public_send(hooks_type)) # rubocop:disable GitlabSecurity/PublicSend -- not user input
     end
 
     def mentionable_without_to_ability_name_service_error

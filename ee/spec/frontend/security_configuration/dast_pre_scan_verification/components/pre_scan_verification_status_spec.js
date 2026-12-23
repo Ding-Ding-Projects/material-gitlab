@@ -49,7 +49,7 @@ describe('PreScanVerificationStatus', () => {
       createComponent();
       findStatusButton().vm.$emit('click');
 
-      expect(wrapper.emitted()['select-results']).toHaveLength(1);
+      expect(wrapper.emitted('select-results')).toHaveLength(1);
     });
   });
 });

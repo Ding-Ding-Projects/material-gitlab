@@ -41,7 +41,7 @@ describe('Incident Tabs component', () => {
     wrapper = shallowMount(
       IncidentTabs,
       merge({
-        pinia: createTestingPinia(),
+        global: { plugins: [createTestingPinia()] },
         propsData: {
           ...descriptionProps,
         },
@@ -68,16 +68,24 @@ describe('Incident Tabs component', () => {
   const findMetricsTab = () => wrapper.find('[data-testid="metrics-tab"]');
 
   describe('upload metrics feature available', () => {
-    it('shows the metric tab when metrics are available', () => {
-      mountComponent({ uploadMetricsFeatureAvailable: true });
+    describe('when metrics are available', () => {
+      beforeEach(() => {
+        mountComponent({ uploadMetricsFeatureAvailable: true });
+      });
 
-      expect(findMetricsTab().exists()).toBe(true);
+      it('shows the metric tab', () => {
+        expect(findMetricsTab().exists()).toBe(true);
+      });
     });
 
-    it('hides the tab when metrics are not available', () => {
-      mountComponent({ uploadMetricsFeatureAvailable: false });
+    describe('when metrics are not available', () => {
+      beforeEach(() => {
+        mountComponent({ uploadMetricsFeatureAvailable: false });
+      });
 
-      expect(findMetricsTab().exists()).toBe(false);
+      it('hides the tab', () => {
+        expect(findMetricsTab().exists()).toBe(false);
+      });
     });
   });
 });

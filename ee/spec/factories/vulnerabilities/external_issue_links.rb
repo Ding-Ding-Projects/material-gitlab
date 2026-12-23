@@ -17,9 +17,7 @@ FactoryBot.define do
     end
 
     after(:build) do |link, evaluator|
-      if evaluator.project
-        link.vulnerability = create(:vulnerability, project: evaluator.project)
-      end
+      link.vulnerability = evaluator.association(:vulnerability, project: evaluator.project) if evaluator.project
     end
   end
 end

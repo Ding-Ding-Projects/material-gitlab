@@ -95,55 +95,67 @@ describe('BranchRuleSection', () => {
       createComponent();
     });
 
-    it('emits changed event when BranchSelection emits changed', () => {
-      const payload = { branches: ['main'] };
+    describe('when BranchSelection emits changed', () => {
+      it('emits changed event', () => {
+        const payload = { branches: ['main'] };
 
-      findBranchSelection().vm.$emit('changed', payload);
+        findBranchSelection().vm.$emit('changed', payload);
 
-      expect(wrapper.emitted('changed')).toHaveLength(1);
-      expect(wrapper.emitted('changed')[0][0]).toEqual(payload);
+        expect(wrapper.emitted('changed')).toHaveLength(1);
+        expect(wrapper.emitted('changed')[0][0]).toEqual(payload);
+      });
     });
 
-    it('emits set-branch-type event when BranchSelection emits set-branch-type', () => {
-      const payload = { branch_type: 'protected' };
+    describe('when BranchSelection emits set-branch-type', () => {
+      it('emits set-branch-type event', () => {
+        const payload = { branch_type: 'protected' };
 
-      findBranchSelection().vm.$emit('set-branch-type', payload);
+        findBranchSelection().vm.$emit('set-branch-type', payload);
 
-      expect(wrapper.emitted('set-branch-type')).toHaveLength(1);
-      expect(wrapper.emitted('set-branch-type')[0][0]).toEqual(payload);
+        expect(wrapper.emitted('set-branch-type')).toHaveLength(1);
+        expect(wrapper.emitted('set-branch-type')[0][0]).toEqual(payload);
+      });
     });
 
-    it('emits remove-exceptions event when BranchExceptionSelector emits remove', () => {
-      findBranchExceptionSelector().vm.$emit('remove');
+    describe('when BranchExceptionSelector emits remove', () => {
+      it('emits remove-exceptions event', () => {
+        findBranchExceptionSelector().vm.$emit('remove');
 
-      expect(wrapper.emitted('remove-exceptions')).toHaveLength(1);
+        expect(wrapper.emitted('remove-exceptions')).toHaveLength(1);
+      });
     });
 
-    it('emits changed event when BranchExceptionSelector emits select', () => {
-      const payload = { branch_exceptions: ['main'] };
+    describe('when BranchExceptionSelector emits select', () => {
+      it('emits changed event', () => {
+        const payload = { branch_exceptions: ['main'] };
 
-      findBranchExceptionSelector().vm.$emit('select', payload);
+        findBranchExceptionSelector().vm.$emit('select', payload);
 
-      expect(wrapper.emitted('changed')).toHaveLength(1);
-      expect(wrapper.emitted('changed')[0][0]).toEqual(payload);
+        expect(wrapper.emitted('changed')).toHaveLength(1);
+        expect(wrapper.emitted('changed')[0][0]).toEqual(payload);
+      });
     });
 
-    it('emits operator-change event when NumberRangeSelect emits operator-change', () => {
-      const operator = 'greater_than';
+    describe('when NumberRangeSelect emits operator-change', () => {
+      it('emits operator-change event', () => {
+        const operator = 'greater_than';
 
-      findNumberRangeSelect().vm.$emit('operator-change', operator);
+        findNumberRangeSelect().vm.$emit('operator-change', operator);
 
-      expect(wrapper.emitted('operator-change')).toHaveLength(1);
-      expect(wrapper.emitted('operator-change')[0][0]).toBe(operator);
+        expect(wrapper.emitted('operator-change')).toHaveLength(1);
+        expect(wrapper.emitted('operator-change')[0][0]).toBe(operator);
+      });
     });
 
-    it('emits range-input event when NumberRangeSelect emits input', () => {
-      const value = 10;
+    describe('when NumberRangeSelect emits input', () => {
+      it('emits range-input event', () => {
+        const value = 10;
 
-      findNumberRangeSelect().vm.$emit('input', value);
+        findNumberRangeSelect().vm.$emit('input', value);
 
-      expect(wrapper.emitted('range-input')).toHaveLength(1);
-      expect(wrapper.emitted('range-input')[0][0]).toBe(value);
+        expect(wrapper.emitted('range-input')).toHaveLength(1);
+        expect(wrapper.emitted('range-input')[0][0]).toBe(value);
+      });
     });
   });
 });

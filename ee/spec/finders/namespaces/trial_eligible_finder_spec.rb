@@ -28,17 +28,21 @@ RSpec.describe Namespaces::TrialEligibleFinder, feature_category: :subscription_
         }
       end
 
-      before do
-        allow(Rails.cache).to receive(:exist?).with(cache_key_free_namespace).once.and_call_original
-      end
-
       context 'when cache exists for all namespaces' do
         before do
-          Rails.cache.write_multi(cache_write)
-          allow(Rails.cache).to receive(:exist?).with(cache_key_premium_namespace).once.and_call_original
+          Gitlab::Instrumentation::RedisClusterValidator.allow_cross_slot_commands do
+            Rails.cache.write_multi(cache_write)
+          end
         end
 
         it { is_expected.to eq([premium_namespace, free_namespace]) }
+
+        it 'reads the cache once', :use_clean_rails_redis_caching do
+          expect(Rails.cache).to receive(:read_multi).once.and_call_original
+          expect(Rails.cache).not_to receive(:exist?)
+
+          execute
+        end
 
         context 'when requested trial is not eligible' do
           let(:namespaces_response) do
@@ -63,41 +67,138 @@ RSpec.describe Namespaces::TrialEligibleFinder, feature_category: :subscription_
       end
 
       context 'when cache is not complete' do
+        let(:cache_key_failed_premium_namespace) { "namespaces:eligible_trials:failed:#{premium_namespace.id}" }
+        let(:healthy_response) { { success: true, data: { namespaces: namespaces_response } } }
+
         before do
           Rails.cache.write(cache_key_free_namespace, namespaces_response[free_namespace.id.to_s])
-
-          allow(Rails.cache).to receive(:exist?).with(cache_key_premium_namespace).once.and_call_original
-          allow(Gitlab::SubscriptionPortal::Client)
-            .to receive(:namespace_eligible_trials)
-                  .with(namespace_ids: containing_exactly(free_namespace.id, premium_namespace.id))
-                  .and_return(response)
         end
 
-        context 'with a successful CustomersDot query', :aggregate_failures do
-          let(:response) { { success: true, data: { namespaces: namespaces_response } } }
+        context 'with fail_fast' do
+          let(:params) { super().merge(fail_fast: true) }
 
-          it 'caches the query response' do
-            expect(Rails.cache).to receive(:write_multi).with(
-              {
-                cache_key_free_namespace => namespaces_response[free_namespace.id.to_s],
-                cache_key_premium_namespace => namespaces_response[premium_namespace.id.to_s]
-              },
-              expires_in: 8.hours
-            ).and_call_original
+          before do
+            allow(Gitlab::SubscriptionPortal::Client)
+              .to receive(:namespace_eligible_trials)
+                    .with(
+                      namespace_ids: containing_exactly(free_namespace.id, premium_namespace.id),
+                      timeout: 1.second,
+                      max_retries: 0
+                    )
+                    .and_return(response)
+          end
 
-            expect(execute).to eq([premium_namespace, free_namespace])
+          context 'with a successful CustomersDot query', :aggregate_failures do
+            let(:response) { healthy_response }
+
+            it 'caches the query response' do
+              expect(Rails.cache).to receive(:write_multi).with(
+                {
+                  cache_key_free_namespace => namespaces_response[free_namespace.id.to_s],
+                  cache_key_premium_namespace => namespaces_response[premium_namespace.id.to_s]
+                },
+                expires_in: 8.hours
+              ).and_call_original
+
+              expect(execute).to eq([premium_namespace, free_namespace])
+            end
+          end
+
+          context 'with an unsuccessful CustomersDot query' do
+            let(:response) { { success: false } }
+
+            it { is_expected.to be_empty }
+
+            it 'records the failure under a separate key for a short time' do
+              expect(Rails.cache).to receive(:write_multi).with(
+                {
+                  "namespaces:eligible_trials:failed:#{free_namespace.id}" => true,
+                  cache_key_failed_premium_namespace => true
+                },
+                expires_in: 5.minutes
+              ).and_call_original
+
+              execute
+            end
+
+            it 'keeps the cached eligibility of every namespace' do
+              execute
+
+              expect(Rails.cache.read(cache_key_free_namespace)).to eq(namespaces_response[free_namespace.id.to_s])
+              expect(Rails.cache.read(cache_key_premium_namespace)).to be_nil
+            end
+
+            it 'does not call CustomersDot again from fail-fast callers while the failure is recorded' do
+              execute
+
+              expect(Gitlab::SubscriptionPortal::Client).not_to receive(:namespace_eligible_trials)
+
+              expect(described_class.new(params).execute).to eq([free_namespace])
+            end
+
+            it 'reads the eligibility and failure keys in one cache read', :use_clean_rails_redis_caching do
+              Rails.cache.write(cache_key_failed_premium_namespace, true)
+
+              expect(Rails.cache).to receive(:read_multi).once.and_call_original
+              expect(Rails.cache).not_to receive(:exist?)
+              expect(Gitlab::SubscriptionPortal::Client).not_to receive(:namespace_eligible_trials)
+
+              execute
+            end
+
+            it 'lets a later check without fail_fast call CustomersDot and find the namespaces eligible' do
+              execute
+
+              expect(Gitlab::SubscriptionPortal::Client)
+                .to receive(:namespace_eligible_trials)
+                      .with(namespace_ids: containing_exactly(free_namespace.id, premium_namespace.id))
+                      .and_return(healthy_response)
+
+              expect(described_class.new(params.except(:fail_fast)).execute).to eq([premium_namespace, free_namespace])
+            end
           end
         end
 
-        context 'with an unsuccessful CustomersDot query' do
-          let(:response) { { success: false } }
+        context 'without fail_fast' do
+          before do
+            allow(Gitlab::SubscriptionPortal::Client)
+              .to receive(:namespace_eligible_trials)
+                    .with(namespace_ids: containing_exactly(free_namespace.id, premium_namespace.id))
+                    .and_return(response)
+          end
 
-          it { is_expected.to be_empty }
+          context 'with a successful CustomersDot query' do
+            let(:response) { healthy_response }
 
-          it 'does not cache the query response' do
-            expect(Rails.cache).not_to receive(:write_multi)
+            it { is_expected.to eq([premium_namespace, free_namespace]) }
 
-            execute
+            it 'uses the cache written by an earlier execute on the same finder' do
+              finder = described_class.new(params)
+              finder.execute
+              finder.execute
+
+              expect(Gitlab::SubscriptionPortal::Client).to have_received(:namespace_eligible_trials).once
+            end
+          end
+
+          context 'with an unsuccessful CustomersDot query' do
+            let(:response) { { success: false } }
+
+            it { is_expected.to be_empty }
+
+            it 'does not cache the failure' do
+              expect(Rails.cache).not_to receive(:write_multi)
+
+              execute
+            end
+
+            it 'ignores a failure recorded by a fail-fast caller' do
+              Rails.cache.write(cache_key_failed_premium_namespace, true)
+
+              expect(Gitlab::SubscriptionPortal::Client).to receive(:namespace_eligible_trials)
+
+              execute
+            end
           end
         end
       end

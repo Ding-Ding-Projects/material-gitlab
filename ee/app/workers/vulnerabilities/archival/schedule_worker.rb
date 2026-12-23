@@ -5,7 +5,6 @@ module Vulnerabilities
     class ScheduleWorker
       include ApplicationWorker
       include CronjobQueue
-      include Gitlab::Utils::StrongMemoize
 
       REDIS_CURSOR_KEY = 'vulnerability_archival/last_scheduling_information'
 
@@ -27,7 +26,7 @@ module Vulnerabilities
 
           ::Namespaces::Preloaders::NamespaceRootAncestorPreloader.new(namespaces).execute
 
-          projects = projects.select(&:vulnerability_archival_enabled?)
+          projects = projects.select { |project| ::Vulnerabilities::Archival.enabled_for?(project) }
 
           next store_state(index, last_project) unless projects.present?
 

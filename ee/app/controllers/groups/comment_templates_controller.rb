@@ -5,7 +5,7 @@ module Groups
     feature_category :code_review_workflow
 
     before_action do
-      render_404 unless Ability.allowed?(current_user, :read_saved_replies, @group)
+      render_404 unless Ability.allowed?(current_user, :read_saved_reply, @group)
     end
   end
 end

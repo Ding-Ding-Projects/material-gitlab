@@ -2,8 +2,8 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe Gitlab::LanguageData do
-  describe '#extensions' do
+RSpec.describe Gitlab::LanguageData, feature_category: :source_code_management do
+  describe '.extensions' do
     before do
       described_class.clear_extensions!
     end

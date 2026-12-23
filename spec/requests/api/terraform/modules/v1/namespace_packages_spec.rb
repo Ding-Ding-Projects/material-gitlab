@@ -14,7 +14,8 @@ RSpec.describe API::Terraform::Modules::V1::NamespacePackages, feature_category:
 
     context 'with a conflicting package name' do
       let!(:conflicting_package) do
-        create(:terraform_module_package, project: project, name: "conflict-#{package.name}", version: '2.0.0')
+        create(:terraform_module_package, project: project, name: "conflict-#{package.name}", version: '2.0.0',
+          without_package_files: true)
       end
 
       before do
@@ -30,6 +31,7 @@ RSpec.describe API::Terraform::Modules::V1::NamespacePackages, feature_category:
     end
 
     context 'with valid namespace' do
+      # rubocop:disable Layout/LineLength -- keep table aligned
       where(:visibility, :user_role, :member, :token_type, :shared_examples_name, :expected_status) do
         :public  | :developer  | true  | :personal_access_token | 'returns terraform module packages'        | :success
         :public  | :guest      | true  | :personal_access_token | 'returns terraform module packages'        | :success
@@ -65,6 +67,7 @@ RSpec.describe API::Terraform::Modules::V1::NamespacePackages, feature_category:
         :private | :developer  | false | :invalid | 'rejects terraform module packages access' | :unauthorized
         :private | :guest      | false | :invalid | 'rejects terraform module packages access' | :unauthorized
       end
+      # rubocop:enable Layout/LineLength
 
       with_them do
         let(:headers) { user_role == :anonymous ? {} : { 'Authorization' => "Bearer #{token}" } }
@@ -116,9 +119,11 @@ RSpec.describe API::Terraform::Modules::V1::NamespacePackages, feature_category:
       let(:headers) { {} }
 
       before_all do
-        create(:terraform_module_package, project: project, name: package.name, version: '1.0.1')
+        create(:terraform_module_package, project: project, name: package.name, version: '1.0.1',
+          without_package_files: true)
       end
 
+      # rubocop:disable Layout/LineLength -- keep table aligned
       where(:visibility, :user_role, :member, :token_type, :shared_examples_name, :expected_status) do
         :public  | :developer  | true  | :personal_access_token | 'redirects to version download'         | :found
         :public  | :guest      | true  | :personal_access_token | 'redirects to version download'         | :found
@@ -154,6 +159,7 @@ RSpec.describe API::Terraform::Modules::V1::NamespacePackages, feature_category:
         :private | :developer  | false | :invalid | 'rejects terraform module packages access' | :unauthorized
         :private | :guest      | false | :invalid | 'rejects terraform module packages access' | :unauthorized
       end
+      # rubocop:enable Layout/LineLength
 
       with_them do
         let(:headers) { user_role == :anonymous ? {} : build_token_auth_header(token) }
@@ -174,7 +180,8 @@ RSpec.describe API::Terraform::Modules::V1::NamespacePackages, feature_category:
     it_behaves_like 'accessing a public/internal project with another project\'s job token', :found
     it_behaves_like 'allowing anyone to pull public terraform modules', :found
 
-    it_behaves_like 'authorizing granular token permissions', :download_terraform_module, expected_success_status: :redirect do
+    it_behaves_like 'authorizing granular token permissions', :download_terraform_module,
+      expected_success_status: :redirect do
       before_all do
         group.add_developer(user)
       end
@@ -189,8 +196,10 @@ RSpec.describe API::Terraform::Modules::V1::NamespacePackages, feature_category:
 
       before_all do
         group.add_developer(user)
-        create(:terraform_module_package, :with_metadatum, project: project, name: package.name, version: '1.0.10')
-        create(:terraform_module_package, :with_metadatum, project: project, name: package.name, version: '1.0.9')
+        create(:terraform_module_package, :with_metadatum, project: project, name: package.name, version: '1.0.10',
+          without_package_files: true)
+        create(:terraform_module_package, :with_metadatum, project: project, name: package.name, version: '1.0.9',
+          without_package_files: true)
       end
 
       it 'sorts semver versions correctly', :aggregate_failures do
@@ -220,6 +229,7 @@ RSpec.describe API::Terraform::Modules::V1::NamespacePackages, feature_category:
     end
 
     context 'with valid namespace' do
+      # rubocop:disable Layout/LineLength -- keep table aligned
       where(:visibility, :user_role, :member, :token_type, :shared_examples_name, :expected_status) do
         :public  | :developer  | true  | :personal_access_token | 'returns terraform module version'         | :success
         :public  | :guest      | true  | :personal_access_token | 'returns terraform module version'         | :success
@@ -255,6 +265,7 @@ RSpec.describe API::Terraform::Modules::V1::NamespacePackages, feature_category:
         :private | :developer  | false | :invalid | 'rejects terraform module packages access' | :unauthorized
         :private | :guest      | false | :invalid | 'rejects terraform module packages access' | :unauthorized
       end
+      # rubocop:enable Layout/LineLength
 
       with_them do
         let(:headers) { user_role == :anonymous ? {} : build_token_auth_header(token) }
@@ -290,8 +301,10 @@ RSpec.describe API::Terraform::Modules::V1::NamespacePackages, feature_category:
 
       before_all do
         group.add_developer(user)
-        create(:terraform_module_package, :with_metadatum, project: project, name: package.name, version: '1.0.10')
-        create(:terraform_module_package, :with_metadatum, project: project, name: package.name, version: '1.0.9')
+        create(:terraform_module_package, :with_metadatum, project: project, name: package.name, version: '1.0.10',
+          without_package_files: true)
+        create(:terraform_module_package, :with_metadatum, project: project, name: package.name, version: '1.0.9',
+          without_package_files: true)
       end
 
       it 'sorts semver versions correctly', :aggregate_failures do
@@ -323,6 +336,7 @@ RSpec.describe API::Terraform::Modules::V1::NamespacePackages, feature_category:
     end
 
     context 'with valid namespace' do
+      # rubocop:disable Layout/LineLength -- keep table aligned
       where(:visibility, :user_role, :member, :token_type, :shared_examples_name, :expected_status) do
         :public  | :developer  | true  | :personal_access_token | 'returns terraform module version'         | :success
         :public  | :guest      | true  | :personal_access_token | 'returns terraform module version'         | :success
@@ -358,6 +372,7 @@ RSpec.describe API::Terraform::Modules::V1::NamespacePackages, feature_category:
         :private | :developer  | false | :invalid | 'rejects terraform module packages access' | :unauthorized
         :private | :guest      | false | :invalid | 'rejects terraform module packages access' | :unauthorized
       end
+      # rubocop:enable Layout/LineLength
 
       with_them do
         let(:headers) { user_role == :anonymous ? {} : { 'Authorization' => "Bearer #{token}" } }
@@ -389,13 +404,15 @@ RSpec.describe API::Terraform::Modules::V1::NamespacePackages, feature_category:
     end
   end
 
-  describe 'GET /api/v4/packages/terraform/modules/v1/:module_namespace/:module_name/:module_system/:module_version/download' do
+  describe 'GET /api/v4/packages/terraform/modules/v1/:module_namespace/:module_name/:module_system/' \
+    ':module_version/download' do
     let(:url) { api("/packages/terraform/modules/v1/#{group.path}/#{package.name}/#{package.version}/download") }
     let(:headers) { {} }
 
     subject { get(url, headers: headers) }
 
     context 'with valid namespace' do
+      # rubocop:disable Layout/LineLength -- keep table aligned
       where(:visibility, :user_role, :member, :token_type, :shared_examples_name, :expected_status) do
         :public  | :developer  | true  | :personal_access_token | 'grants terraform module download'         | :success
         :public  | :guest      | true  | :personal_access_token | 'grants terraform module download'         | :success
@@ -431,6 +448,7 @@ RSpec.describe API::Terraform::Modules::V1::NamespacePackages, feature_category:
         :private | :developer  | false | :invalid | 'rejects terraform module packages access' | :unauthorized
         :private | :guest      | false | :invalid | 'rejects terraform module packages access' | :unauthorized
       end
+      # rubocop:enable Layout/LineLength
 
       with_them do
         let(:headers) { user_role == :anonymous ? {} : { 'Authorization' => "Bearer #{token}" } }
@@ -462,7 +480,8 @@ RSpec.describe API::Terraform::Modules::V1::NamespacePackages, feature_category:
     end
   end
 
-  describe 'GET /api/v4/packages/terraform/modules/v1/:module_namespace/:module_name/:module_system/:module_version/file' do
+  describe 'GET /api/v4/packages/terraform/modules/v1/:module_namespace/:module_name/:module_system/' \
+    ':module_version/file' do
     let(:url) do
       api("/packages/terraform/modules/v1/#{group.path}/#{package.name}/#{package.version}/file?token=#{token}")
     end
@@ -478,6 +497,7 @@ RSpec.describe API::Terraform::Modules::V1::NamespacePackages, feature_category:
     subject(:get_file) { get(url, headers: headers) }
 
     context 'with valid namespace' do
+      # rubocop:disable Layout/LineLength -- keep table aligned
       where(:visibility, :user_role, :member, :token_type, :shared_examples_name, :expected_status) do
         :public  | :developer  | true  | :personal_access_token | 'grants terraform module package file access' | :success
         :public  | :guest      | true  | :personal_access_token | 'grants terraform module package file access' | :success
@@ -513,6 +533,7 @@ RSpec.describe API::Terraform::Modules::V1::NamespacePackages, feature_category:
         :private | :developer  | false | :invalid | 'rejects terraform module packages access'    | :unauthorized
         :private | :guest      | false | :invalid | 'rejects terraform module packages access'    | :unauthorized
       end
+      # rubocop:enable Layout/LineLength
 
       with_them do
         let(:snowplow_gitlab_standard_context) do

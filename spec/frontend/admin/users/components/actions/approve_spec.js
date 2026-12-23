@@ -31,44 +31,52 @@ describe('Approve component', () => {
       jest.spyOn(eventHub, '$emit');
     });
 
-    it('emits EVENT_OPEN_CONFIRM_MODAL with correct props when not at users limit', () => {
-      createComponent();
-      wrapper.vm.onClick();
+    describe('when not at users limit', () => {
+      beforeEach(() => {
+        createComponent();
+        wrapper.vm.onClick();
+      });
 
-      expect(eventHub.$emit).toHaveBeenCalledWith(
-        EVENT_OPEN_CONFIRM_MODAL,
-        expect.objectContaining({
-          path: '/admin/users/test_user/approve',
-          modalAttributes: expect.objectContaining({
-            errorAlertMessage: null,
-            actionPrimary: expect.objectContaining({
-              attributes: expect.objectContaining({
-                disabled: false,
+      it('emits EVENT_OPEN_CONFIRM_MODAL with correct props', () => {
+        expect(eventHub.$emit).toHaveBeenCalledWith(
+          EVENT_OPEN_CONFIRM_MODAL,
+          expect.objectContaining({
+            path: '/admin/users/test_user/approve',
+            modalAttributes: expect.objectContaining({
+              errorAlertMessage: null,
+              actionPrimary: expect.objectContaining({
+                attributes: expect.objectContaining({
+                  disabled: false,
+                }),
               }),
             }),
           }),
-        }),
-      );
+        );
+      });
     });
 
-    it('emits EVENT_OPEN_CONFIRM_MODAL with disabled button when at users limit', () => {
-      createComponent({}, true);
-      wrapper.vm.onClick();
+    describe('when at users limit', () => {
+      beforeEach(() => {
+        createComponent({}, true);
+        wrapper.vm.onClick();
+      });
 
-      expect(eventHub.$emit).toHaveBeenCalledWith(
-        EVENT_OPEN_CONFIRM_MODAL,
-        expect.objectContaining({
-          modalAttributes: expect.objectContaining({
-            errorAlertMessage:
-              'There are no more seats left in your subscription. New users cannot be approved for this instance.',
-            actionPrimary: expect.objectContaining({
-              attributes: expect.objectContaining({
-                disabled: true,
+      it('emits EVENT_OPEN_CONFIRM_MODAL with disabled button', () => {
+        expect(eventHub.$emit).toHaveBeenCalledWith(
+          EVENT_OPEN_CONFIRM_MODAL,
+          expect.objectContaining({
+            modalAttributes: expect.objectContaining({
+              errorAlertMessage:
+                'There are no more seats left in your subscription. New users cannot be approved for this instance.',
+              actionPrimary: expect.objectContaining({
+                attributes: expect.objectContaining({
+                  disabled: true,
+                }),
               }),
             }),
           }),
-        }),
-      );
+        );
+      });
     });
   });
 });

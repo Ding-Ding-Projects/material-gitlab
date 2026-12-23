@@ -186,38 +186,6 @@ RSpec.describe API::ProviderIdentity, :api, feature_category: :system_access do
               expect(json_response['extern_uid']).to eq('updated_uid')
             end
 
-            it "marks the SAML identity as untrusted" do
-              next unless provider_type == 'saml'
-
-              patch_identities
-
-              identity = Identity.find_by(extern_uid: 'updated_uid')
-              expect(identity.trusted_extern_uid).to be false
-            end
-
-            it "sends an email notification for SAML identity changes" do
-              next unless provider_type == 'saml'
-
-              expect { patch_identities }
-                .to have_enqueued_mail(Notify, :saml_extern_uid_changed_email)
-            end
-
-            context "when extern_uid is unchanged (no-op PATCH)" do
-              let(:extern_uid) { provider_extern_uid_1 }
-
-              it "does not silently revoke SAML trust and does not send an email", :aggregate_failures do
-                next unless provider_type == 'saml'
-
-                identity = Identity.find_by(extern_uid: provider_extern_uid_1)
-                expect(identity.trusted_extern_uid).to be true
-
-                expect { patch_identities }
-                  .not_to have_enqueued_mail(Notify, :saml_extern_uid_changed_email)
-                expect(response).to have_gitlab_http_status(:ok)
-                expect(identity.reload.trusted_extern_uid).to be true
-              end
-            end
-
             context "when extern uid contains period" do
               let(:uid) { provider_extern_uid_with_dot }
               let(:extern_uid) { 'updated_test@gmail.com' }

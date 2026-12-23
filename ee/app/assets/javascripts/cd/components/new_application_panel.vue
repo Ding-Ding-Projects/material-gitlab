@@ -1,12 +1,13 @@
 <script>
 import { GlAlert, GlButton, GlFormInput } from '@gitlab/ui';
+import { cloneDeep } from 'lodash-es';
 import { MountingPortal } from 'portal-vue';
-import { __, s__ } from '~/locale';
+import { __, createListFormat, n__, s__ } from '~/locale';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import DynamicPanel from '~/vue_shared/components/dynamic_panel.vue';
-import cdApplicationCreateMutation from '../graphql/cd_application_create.mutation.graphql';
+import { ARTIFACT_SOURCE_TYPE } from '../constants';
+import cdApplicationCreateMutation from '../graphql/applications/cd_application_create.mutation.graphql';
 import PanelFormField from './shared/panel_form_field.vue';
-import PanelFormGroup from './shared/panel_form_group.vue';
 
 export default {
   name: 'NewApplicationPanel',
@@ -17,7 +18,6 @@ export default {
     GlFormInput,
     MountingPortal,
     PanelFormField,
-    PanelFormGroup,
   },
   props: {
     open: {
@@ -43,22 +43,15 @@ export default {
       description: '',
       // service form data
       serviceName: '',
-      serviceDescription: '',
-      // artifact form data
-      artifactName: '',
-      artifactUrl: '',
+      artifacts: [this.buildArtifactSource()],
       // validation errors
       showValidationErrors: false,
       showServiceValidationErrors: false,
       showEmptyServicesError: false,
+      showEmptyArtifactsError: false,
     };
   },
   computed: {
-    serviceFormHeading() {
-      return this.serviceIndex == null
-        ? s__('ContinuousDeployment|Add service')
-        : s__('ContinuousDeployment|Edit service');
-    },
     serviceFormButton() {
       return this.serviceIndex == null
         ? s__('ContinuousDeployment|Add service')
@@ -76,20 +69,16 @@ export default {
     serviceNameState() {
       return this.showServiceValidationErrors && !this.isServiceNameValid ? false : null;
     },
-    isArtifactNameValid() {
-      return this.artifactName.trim().length > 0;
-    },
-    artifactNameState() {
-      return this.showServiceValidationErrors && !this.isArtifactNameValid ? false : null;
-    },
-    isArtifactUrlValid() {
-      return this.artifactUrl.trim().length > 0;
-    },
-    artifactUrlState() {
-      return this.showServiceValidationErrors && !this.isArtifactUrlValid ? false : null;
-    },
   },
   methods: {
+    getArtifactsCountText(service) {
+      return n__('%d artifact', '%d artifacts', service.artifactSources.length);
+    },
+    getArtifactsListText(service) {
+      return createListFormat({ style: 'narrow' }).format(
+        service.artifactSources.map((artifact) => artifact.name),
+      );
+    },
     cancelService() {
       if (this.serviceIndex != null) {
         // If user cancels a new form, we let the user resume with their data.
@@ -103,7 +92,11 @@ export default {
     addService() {
       this.showServiceValidationErrors = true;
 
-      if (!this.isServiceNameValid || !this.isArtifactNameValid || !this.isArtifactUrlValid) {
+      this.showEmptyArtifactsError = this.artifacts.some(
+        (artifact) => !artifact.name.trim() || !artifact.sourceRef.trim(),
+      );
+
+      if (!this.isServiceNameValid || this.showEmptyArtifactsError) {
         return;
       }
 
@@ -111,16 +104,12 @@ export default {
         // Add new service
         this.services.push({
           name: this.serviceName,
-          description: this.serviceDescription,
-          artifactSources: [{ name: this.artifactName, sourceRef: this.artifactUrl }],
+          artifactSources: [...this.artifacts],
         });
       } else {
         // Edit existing service
         this.services[this.serviceIndex].name = this.serviceName;
-        this.services[this.serviceIndex].description = this.serviceDescription;
-        this.services[this.serviceIndex].artifactSources = [
-          { name: this.artifactName, sourceRef: this.artifactUrl },
-        ];
+        this.services[this.serviceIndex].artifactSources = [...this.artifacts];
       }
       this.clearServiceInputData();
       this.showServiceForm = false;
@@ -129,13 +118,23 @@ export default {
     editService(index) {
       this.serviceIndex = index;
       this.serviceName = this.services[index].name;
-      this.serviceDescription = this.services[index].description;
-      this.artifactName = this.services[index].artifactSources[0].name;
-      this.artifactUrl = this.services[index].artifactSources[0].sourceRef;
+      this.artifacts = cloneDeep(this.services[index].artifactSources);
       this.startEditingServiceForm();
     },
     removeService(index) {
       this.services.splice(index, 1);
+    },
+    addArtifact() {
+      this.artifacts.push(this.buildArtifactSource());
+    },
+    removeArtifact(index) {
+      this.artifacts.splice(index, 1);
+    },
+    buildArtifactSource() {
+      return { name: '', sourceRef: '' };
+    },
+    getInputState(value) {
+      return this.showEmptyArtifactsError && !value.trim() ? false : null;
     },
     async startEditingServiceForm() {
       this.showServiceForm = true;
@@ -147,11 +146,10 @@ export default {
     },
     clearServiceInputData() {
       this.serviceName = '';
-      this.serviceDescription = '';
-      this.artifactName = '';
-      this.artifactUrl = '';
+      this.artifacts = [this.buildArtifactSource()];
       this.showServiceValidationErrors = false;
       this.showEmptyServicesError = false;
+      this.showEmptyArtifactsError = false;
     },
     clearForm() {
       this.name = '';
@@ -184,7 +182,15 @@ export default {
               name: this.name,
               description: this.description,
               organizationId: this.organizationId,
-              services: this.services,
+              services: this.services.map((service) => ({
+                ...service,
+                artifactSources: service.artifactSources.map((artifactSource) => ({
+                  ...artifactSource,
+                  // sourceConfig is required for rollouts to start; ARTIFACT_SOURCE_TYPE is the only
+                  // driver type supported today, so it's set here rather than exposed as a field.
+                  sourceConfig: { name: artifactSource.name, type: ARTIFACT_SOURCE_TYPE },
+                })),
+              })),
             },
           },
         });
@@ -218,16 +224,16 @@ export default {
           >
             {{ s__('ContinuousDeployment|Add application') }}
           </p>
-          <h3 class="gl-my-0 gl-text-base">
+          <h2 class="gl-my-0 gl-text-base">
             {{ s__('ContinuousDeployment|Register application') }}
-          </h3>
+          </h2>
         </div>
       </template>
 
       <p class="gl-my-5 gl-text-subtle">
         {{
           s__(
-            'ContinuousDeployment|Declare the topology of your application — services, environments, integrations — and Deploy will orchestrate rollouts for it.',
+            "ContinuousDeployment|Declare your application's topology — its services and their artifacts. Where each service deploys is configured later, per environment.",
           )
         }}
       </p>
@@ -240,197 +246,193 @@ export default {
         </ul>
       </gl-alert>
 
-      <panel-form-group
-        :description="s__('ContinuousDeployment|A short name and description.')"
-        step="1"
-        :title="s__('ContinuousDeployment|Application identity')"
-      >
-        <div class="gl-flex gl-gap-3">
-          <panel-form-field
-            class="gl-grow"
-            :label="s__('ContinuousDeployment|Application name')"
-            :state="nameState"
-            :invalid-feedback="s__('ContinuousDeployment|Application name is required.')"
-          >
-            <gl-form-input
-              id="application-name"
-              v-model="name"
-              autofocus
-              :state="nameState"
-              :placeholder="s__('ContinuousDeployment|e.g. acme-platform')"
-            />
-          </panel-form-field>
-          <panel-form-field class="gl-grow" :label="s__('ContinuousDeployment|Description')">
-            <gl-form-input
-              id="application-description"
-              v-model="description"
-              :placeholder="s__('ContinuousDeployment|Brief description')"
-            />
-          </panel-form-field>
-        </div>
-      </panel-form-group>
+      <h3 class="gl-mt-7 gl-text-base">{{ s__('ContinuousDeployment|Application identity') }}</h3>
 
-      <panel-form-group
-        class="gl-mt-4"
-        :description="
-          s__(
-            'ContinuousDeployment|The deployable units. Each service has its own deployment strategy.',
-          )
-        "
-        step="2"
-        :title="s__('ContinuousDeployment|Services')"
-      >
-        <template #actions>
-          <gl-button
-            class="gl-shrink-0"
-            category="secondary"
-            :disabled="showServiceForm"
-            variant="confirm"
-            data-testid="add-service-header"
-            @click="startEditingServiceForm"
-          >
-            {{ s__('ContinuousDeployment|+ Add service') }}
-          </gl-button>
-        </template>
-        <template v-if="services.length">
-          <ul class="gl-m-0 gl-list-none gl-p-0" data-testid="services-list">
-            <li
-              v-for="(service, index) in services"
-              :key="index"
-              class="gl-border gl-mb-4 gl-flex gl-items-center gl-rounded-lg gl-px-4 gl-py-3"
-            >
-              <!-- eslint-disable tailwindcss/no-arbitrary-value -->
-              <span
-                class="gl-mr-4 gl-h-3 gl-w-3 gl-rounded-lg gl-bg-gray-200 gl-shadow-[0_0_0_3px_var(--gray-50)]"
-              ></span>
-              <!-- eslint-enable tailwindcss/no-arbitrary-value -->
-              <div class="gl-mr-auto">
-                <div class="gl-font-bold">{{ service.name }}</div>
-                <div class="gl-font-monospace">
-                  {{ service.artifactSources[0].name }}
-                  &middot;
-                  {{ service.artifactSources[0].sourceRef }}
-                </div>
-              </div>
-              <gl-button
-                category="tertiary"
-                size="small"
-                data-testid="edit-service"
-                @click="editService(index)"
-              >
-                {{ s__('ContinuousDeployment|Edit') }}
-              </gl-button>
-              <gl-button
-                category="tertiary"
-                size="small"
-                variant="danger"
-                data-testid="remove-service"
-                @click="removeService(index)"
-              >
-                {{ s__('ContinuousDeployment|Remove') }}
-              </gl-button>
-            </li>
-          </ul>
-        </template>
-        <div
-          v-else-if="!showServiceForm"
-          class="gl-border gl-mb-4 gl-rounded-lg gl-border-dashed gl-bg-subtle gl-px-4 gl-py-3 gl-text-sm gl-text-subtle"
-          data-testid="service-empty-state"
+      <div class="gl-border-b gl-mb-5 gl-flex gl-gap-3 gl-pb-6">
+        <panel-form-field
+          class="gl-grow"
+          :label="s__('ContinuousDeployment|Application name')"
+          :state="nameState"
+          :invalid-feedback="s__('ContinuousDeployment|Application name is required.')"
         >
-          {{
-            s__(
-              'ContinuousDeployment|No services yet. Add at least one — a service is the deployable unit (Git repo with K8s manifests, or a container image).',
-            )
-          }}
-        </div>
-        <div
-          v-if="showServiceForm"
-          class="gl-border gl-rounded-lg gl-border-purple-100 gl-bg-purple-50 gl-px-4 gl-py-3"
-          data-testid="service-form"
-        >
-          <span class="gl-text-sm gl-font-bold gl-uppercase gl-tracking-wide gl-text-purple-500">
-            {{ serviceFormHeading }}
-          </span>
-          <div class="gl-mt-3 gl-flex gl-gap-3">
-            <panel-form-field
-              class="gl-grow"
-              :label="s__('ContinuousDeployment|Service name')"
-              :state="serviceNameState"
-              :invalid-feedback="s__('ContinuousDeployment|Service name is required.')"
-            >
-              <gl-form-input
-                id="service-name"
-                ref="serviceName"
-                v-model="serviceName"
-                :state="serviceNameState"
-                :placeholder="s__('ContinuousDeployment|e.g. api-gateway')"
-              />
-            </panel-form-field>
-            <panel-form-field class="gl-grow" :label="s__('ContinuousDeployment|Description')">
-              <gl-form-input
-                id="service-description"
-                v-model="serviceDescription"
-                :placeholder="s__('ContinuousDeployment|Brief description')"
-              />
-            </panel-form-field>
-          </div>
-          <div class="gl-mt-3 gl-flex gl-gap-3">
-            <panel-form-field
-              class="gl-grow"
-              :label="s__('ContinuousDeployment|Artifact name')"
-              :state="artifactNameState"
-              :invalid-feedback="s__('ContinuousDeployment|Artifact name is required.')"
-            >
-              <gl-form-input
-                id="artifact-name"
-                v-model="artifactName"
-                :state="artifactNameState"
-                :placeholder="s__('ContinuousDeployment|e.g. api-gateway')"
-              />
-            </panel-form-field>
-            <panel-form-field
-              class="gl-grow"
-              :label="s__('ContinuousDeployment|Artifact URL')"
-              :state="artifactUrlState"
-              :invalid-feedback="s__('ContinuousDeployment|Artifact URL is required.')"
-            >
-              <gl-form-input
-                id="artifact-url"
-                v-model="artifactUrl"
-                :state="artifactUrlState"
-                :placeholder="
-                  s__('ContinuousDeployment|e.g. registry.example.com/acme/api-gateway')
-                "
-              />
-            </panel-form-field>
-          </div>
-          <div class="gl-flex gl-justify-end">
-            <gl-button category="tertiary" data-testid="cancel-service" @click="cancelService">
-              {{ s__('ContinuousDeployment|Cancel') }}
-            </gl-button>
-            <gl-button variant="confirm" data-testid="add-service" @click="addService">
-              {{ serviceFormButton }}
-            </gl-button>
-          </div>
-        </div>
-        <button
-          v-else
-          class="gl-border gl-w-full gl-rounded-lg gl-border-dashed gl-border-neutral-800 gl-bg-transparent gl-py-3 gl-text-sm"
-          data-testid="add-another-service"
+          <gl-form-input
+            id="application-name"
+            v-model="name"
+            autofocus
+            :state="nameState"
+            :placeholder="s__('ContinuousDeployment|e.g. acme-platform')"
+          />
+        </panel-form-field>
+        <panel-form-field class="gl-grow" :label="s__('ContinuousDeployment|Description')">
+          <gl-form-input
+            id="application-description"
+            v-model="description"
+            :placeholder="s__('ContinuousDeployment|Brief description')"
+          />
+        </panel-form-field>
+      </div>
+
+      <div class="gl-mb-3 gl-flex gl-items-center gl-justify-between">
+        <h3 class="gl-m-0 gl-text-base">{{ s__('ContinuousDeployment|Services') }}</h3>
+        <gl-button
+          class="gl-shrink-0"
+          category="secondary"
+          :disabled="showServiceForm"
+          size="small"
+          variant="confirm"
+          data-testid="add-service-header"
           @click="startEditingServiceForm"
         >
-          {{ s__('ContinuousDeployment|+ Add another service') }}
-        </button>
+          {{ s__('ContinuousDeployment|+ Add service') }}
+        </gl-button>
+      </div>
+
+      <p class="gl-mb-3 gl-text-sm gl-text-subtle">
+        {{
+          s__(
+            'ContinuousDeployment|The deployable units. A service produces one or more artifacts (container images).',
+          )
+        }}
+      </p>
+
+      <ul v-if="services.length" class="gl-m-0 gl-list-none gl-p-0" data-testid="services-list">
+        <li
+          v-for="(service, index) in services"
+          :key="index"
+          class="gl-border gl-mb-4 gl-flex gl-items-center gl-rounded-lg gl-px-4 gl-py-3"
+        >
+          <div class="gl-mr-auto">
+            <div class="gl-font-bold">{{ service.name }}</div>
+            <div class="gl-font-monospace gl-text-sm gl-text-subtle">
+              {{ getArtifactsCountText(service) }}
+              &middot;
+              {{ getArtifactsListText(service) }}
+            </div>
+          </div>
+          <gl-button
+            category="tertiary"
+            icon="pencil"
+            size="small"
+            data-testid="edit-service"
+            @click="editService(index)"
+          >
+            {{ s__('ContinuousDeployment|Edit') }}
+          </gl-button>
+          <gl-button
+            category="tertiary"
+            icon="remove"
+            size="small"
+            variant="danger"
+            data-testid="remove-service"
+            @click="removeService(index)"
+          >
+            {{ s__('ContinuousDeployment|Remove') }}
+          </gl-button>
+        </li>
+      </ul>
+      <p
+        v-else-if="!showServiceForm"
+        class="gl-text-sm gl-text-subtle"
+        data-testid="service-empty-state"
+      >
+        {{ s__('ContinuousDeployment|No services yet — add at least one.') }}
+      </p>
+
+      <div
+        v-if="showServiceForm"
+        class="gl-border gl-rounded-lg gl-border-subtle gl-bg-subtle gl-px-4 gl-py-3"
+        data-testid="service-form"
+      >
+        <div class="gl-mt-3 gl-flex gl-gap-3">
+          <panel-form-field
+            class="gl-grow"
+            :label="s__('ContinuousDeployment|Service name')"
+            :state="serviceNameState"
+            :invalid-feedback="s__('ContinuousDeployment|Service name is required.')"
+          >
+            <gl-form-input
+              id="service-name"
+              ref="serviceName"
+              v-model="serviceName"
+              :state="serviceNameState"
+              :placeholder="s__('ContinuousDeployment|e.g. api-gateway')"
+            />
+          </panel-form-field>
+        </div>
+        <div class="gl-mb-3 gl-flex gl-items-center gl-justify-between">
+          <span class="gl-text-sm">
+            {{ s__('ContinuousDeployment|Artifacts') }}
+          </span>
+          <gl-button
+            category="tertiary"
+            size="small"
+            data-testid="add-artifact"
+            @click="addArtifact"
+          >
+            {{ s__('ContinuousDeployment|+ Add artifact') }}
+          </gl-button>
+        </div>
+        <ul v-if="artifacts.length" class="gl-m-0 gl-list-none gl-p-0" data-testid="artifacts-list">
+          <li v-for="(artifact, index) in artifacts" :key="index" class="gl-mb-2 gl-flex">
+            <gl-form-input
+              v-model="artifact.name"
+              class="gl-mr-3"
+              :placeholder="s__('ContinuousDeployment|Name (e.g. api-gateway)')"
+              :state="getInputState(artifact.name)"
+              :aria-label="s__('ContinuousDeployment|Artifact name')"
+            />
+            <gl-form-input
+              v-model="artifact.sourceRef"
+              class="gl-mr-2"
+              :placeholder="
+                s__('ContinuousDeployment|URL (e.g. registry.example.com/acme/api-gateway)')
+              "
+              :state="getInputState(artifact.sourceRef)"
+              :aria-label="s__('ContinuousDeployment|Artifact URL')"
+            />
+            <gl-button
+              category="tertiary"
+              :disabled="artifacts.length === 1"
+              icon="remove"
+              variant="danger"
+              :aria-label="s__('ContinuousDeployment|Remove')"
+              data-testid="remove-artifact"
+              @click="removeArtifact(index)"
+            />
+          </li>
+        </ul>
         <div role="status">
           <div
-            v-if="showEmptyServicesError"
+            v-if="showEmptyArtifactsError"
             class="gl-mt-2 gl-text-danger"
-            data-testid="empty-services-error"
+            data-testid="empty-artifacts-error"
           >
-            {{ s__('ContinuousDeployment|Add at least one service.') }}
+            {{ s__('ContinuousDeployment|Artifact details must not be empty.') }}
           </div>
         </div>
-      </panel-form-group>
+        <div class="gl-mb-2 gl-mt-4 gl-flex gl-justify-end">
+          <gl-button
+            category="tertiary"
+            size="small"
+            data-testid="cancel-service"
+            @click="cancelService"
+          >
+            {{ s__('ContinuousDeployment|Cancel') }}
+          </gl-button>
+          <gl-button variant="confirm" size="small" data-testid="add-service" @click="addService">
+            {{ serviceFormButton }}
+          </gl-button>
+        </div>
+      </div>
+      <div role="status">
+        <div
+          v-if="showEmptyServicesError"
+          class="gl-mt-2 gl-text-danger"
+          data-testid="empty-services-error"
+        >
+          {{ s__('ContinuousDeployment|Add at least one service.') }}
+        </div>
+      </div>
 
       <template #footer>
         <div class="gl-flex gl-justify-end gl-gap-3">

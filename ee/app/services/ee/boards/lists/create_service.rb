@@ -6,8 +6,6 @@ module EE
       module CreateService
         extend ::Gitlab::Utils::Override
 
-        include MaxLimits
-
         override :execute
         def execute(board)
           return license_validation_error unless valid_license?(board.resource_parent)
@@ -71,25 +69,15 @@ module EE
 
         override :create_list_attributes
         def create_list_attributes(type, target, position)
-          attributes = if type == :status
-                         status_key = if target.is_a?(::WorkItems::Statuses::SystemDefined::Status)
-                                        :system_defined_status
-                                      else
-                                        :custom_status
-                                      end
+          return super unless type == :status
 
-                         { status_key => target, list_type: type, position: position }
+          status_key = if target.is_a?(::WorkItems::Statuses::SystemDefined::Status)
+                         :system_defined_status
                        else
-                         super
+                         :custom_status
                        end
 
-          return attributes unless wip_limits_available?
-
-          attributes.merge(
-            max_issue_count: max_issue_count_by_params,
-            max_issue_weight: max_issue_weight_by_params,
-            limit_metric: limit_metric_by_params
-          )
+          { status_key => target, list_type: type, position: position }
         end
 
         def find_milestone(board)
@@ -109,14 +97,6 @@ module EE
 
         def milestone_finder(board)
           @milestone_finder ||= ::Boards::MilestonesFinder.new(board, current_user)
-        end
-
-        def wip_limits_available?
-          parent.feature_available?(:wip_limits)
-        end
-
-        def limit_metric_by_params
-          params[:limit_metric]
         end
       end
     end

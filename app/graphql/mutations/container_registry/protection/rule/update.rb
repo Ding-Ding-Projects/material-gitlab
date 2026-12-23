@@ -9,7 +9,7 @@ module Mutations
           description 'Updates a container repository protection rule that controls ' \
             'who can modify container images based on user roles.'
 
-          authorize :admin_container_image
+          authorize :update_container_repository_protection_rule
           authorize_granular_token permissions: :update_container_repository_protection_rule,
             boundary_argument: :id, boundary: :project, boundary_type: :project
 

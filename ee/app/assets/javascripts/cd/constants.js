@@ -6,12 +6,13 @@ const SUCCESS_BG_CLASS = 'gl-bg-green-500';
 const DANGER_BG_CLASS = 'gl-bg-red-500';
 const MUTED_BG_CLASS = 'gl-bg-gray-200';
 export const NEUTRAL_BG_CLASS = 'gl-bg-gray-400';
+export const STATUS_PULSE_CLASS = 'flow-stage-status-pulse';
 
 export const STATUS_ALL = 'ALL';
-export const STATUS_AWAITING_APPROVAL = 'AWAITING_APPROVAL';
-export const STATUS_DEGRADED = 'DEGRADED';
-export const STATUS_DEPLOYING = 'DEPLOYING';
-export const STATUS_HEALTHY = 'HEALTHY';
+
+export const VIEW_GRID = 'grid-view';
+export const VIEW_LIST = 'list-view';
+export const VIEW_MODE_KEY = 'cd-view-mode';
 
 export const DEPLOYMENT_STATUS_FILTERS = [
   { id: STATUS_ALL, text: s__('ContinuousDeployment|All') },
@@ -43,34 +44,6 @@ export const TIERS = [
   { key: 'PRODUCTION', label: s__('ContinuousDeployment|Production') },
 ];
 
-export const statusDescriptionMap = {
-  [STATUS_AWAITING_APPROVAL]: s__('ContinuousDeployment|Waiting for your approval'),
-  [STATUS_DEGRADED]: s__('ContinuousDeployment|Degradation detected'),
-  [STATUS_DEPLOYING]: s__('ContinuousDeployment|Deployment in progress'),
-  [STATUS_HEALTHY]: s__('ContinuousDeployment|All systems healthy'),
-};
-
-export const statusSortOrderMap = {
-  [STATUS_AWAITING_APPROVAL]: 0,
-  [STATUS_DEGRADED]: 1,
-  [STATUS_DEPLOYING]: 2,
-  [STATUS_HEALTHY]: 3,
-};
-
-export const statusTextMap = {
-  [STATUS_AWAITING_APPROVAL]: s__('ContinuousDeployment|Approval needed'),
-  [STATUS_DEGRADED]: s__('ContinuousDeployment|Degraded'),
-  [STATUS_DEPLOYING]: s__('ContinuousDeployment|Deploying'),
-  [STATUS_HEALTHY]: s__('ContinuousDeployment|Healthy'),
-};
-
-export const statusVariantMap = {
-  [STATUS_AWAITING_APPROVAL]: 'warning',
-  [STATUS_DEGRADED]: 'warning',
-  [STATUS_DEPLOYING]: 'info',
-  [STATUS_HEALTHY]: 'success',
-};
-
 // Constraints
 export const MAX_NAME_LENGTH = 255;
 export const MAX_DESCRIPTION_LENGTH = 255;
@@ -84,13 +57,19 @@ export const ENVIRONMENTS_PAGE_SIZE = 50;
 
 export const ENVIRONMENT_DRIVER_REF = 'argo-rollouts';
 
+export const ARTIFACT_SOURCE_TYPE = 'oci_image';
+
 export const LINK_TYPES = [
   { value: 'RUNBOOK', icon: 'book', label: s__('ContinuousDeployment|Runbook') },
   { value: 'DASHBOARD', icon: 'chart', label: s__('ContinuousDeployment|Dashboard') },
   { value: 'DOCS', icon: 'documents', label: s__('ContinuousDeployment|Docs') },
   { value: 'REPOSITORY', icon: 'code', label: s__('ContinuousDeployment|Repository') },
   { value: 'CHAT', icon: 'comments', label: s__('ContinuousDeployment|Chat / Slack') },
-  { value: 'ISSUE_TRACKER', icon: 'issues', label: s__('ContinuousDeployment|Issue tracker') },
+  {
+    value: 'ISSUE_TRACKER',
+    icon: 'work-item-issue',
+    label: s__('ContinuousDeployment|Issue tracker'),
+  },
   { value: 'ON_CALL', icon: 'notifications', label: s__('ContinuousDeployment|On-call rotation') },
   {
     value: 'CHANGE_REQUEST',
@@ -105,75 +84,29 @@ export const DEFAULT_LINK_TYPE = 'RUNBOOK';
 export const linkTypeIcon = (value) =>
   LINK_TYPES.find((type) => type.value === value)?.icon ?? 'link';
 
-export const APPLICATION_FILTERS = [
-  {
-    id: 'ALL',
-    text: s__('ContinuousDeployment|All'),
-  },
-  {
-    id: 'RUNNING',
-    text: s__('ContinuousDeployment|Running'),
-  },
-  {
-    id: 'DEGRADED',
-    text: s__('ContinuousDeployment|Degraded'),
-  },
-];
-
-export const SYNC_VARIANTS = {
-  synced: 'success',
-  'out-of-sync': 'warning',
-};
-
-export const SYNC_LABELS = {
-  synced: s__('ContinuousDeployment|Synced'),
-  'out-of-sync': s__('ContinuousDeployment|Out of sync'),
-};
-
-// Section-level sync presentation for the service side panel
-// (ServiceSourceStatus). Each entry bundles the icon, variant, and label so a
-// new sync value cannot render with a missing/mismatched property. The compact
-// header badge uses SYNC_LABELS ("Synced"/"Out of sync") instead; the divergent
-// wording is intentional. See gitlab-org/gitlab#600804.
-export const SYNC_STATUS = {
-  synced: {
-    icon: 'check-circle',
-    variant: 'success',
-    label: s__('ContinuousDeployment|In sync'),
-  },
-  'out-of-sync': {
-    icon: 'warning',
-    variant: 'warning',
-    label: s__('ContinuousDeployment|Drift detected'),
-  },
-};
-
-export const SERVICE_HEALTH_VARIANTS = {
-  HEALTHY: 'success',
-  DEGRADED: 'warning',
-  FAILED: 'danger',
-  UNKNOWN: 'neutral',
-};
-
 export const UNKNOWN_LABEL = s__('ContinuousDeployment|Unknown');
 
-export const SERVICE_HEALTH_LABELS = {
-  HEALTHY: s__('ContinuousDeployment|Healthy'),
-  DEGRADED: s__('ContinuousDeployment|Degraded'),
-  FAILED: s__('ContinuousDeployment|Failed'),
-  UNKNOWN: UNKNOWN_LABEL,
-};
-
-export const SERVICE_HEALTH_SEVERITY_ORDER = ['FAILED', 'DEGRADED', 'HEALTHY', 'UNKNOWN'];
-
-export const SERVICE_HEALTH_DOT_CLASSES = {
-  HEALTHY: SUCCESS_BG_CLASS,
-  DEGRADED: WARNING_BG_CLASS,
-  FAILED: DANGER_BG_CLASS,
-  UNKNOWN: NEUTRAL_BG_CLASS,
-};
-
 export const EMPTY_PLACEHOLDER = '—';
+
+export const RELEASE_STATUS_LABELS = {
+  DEPLOYING: s__('ContinuousDeployment|Deploying'),
+  SUPERSEDED: s__('ContinuousDeployment|Superseded'),
+  ROLLED_BACK: s__('ContinuousDeployment|Rolled back'),
+  AVAILABLE: s__('ContinuousDeployment|Available'),
+  PENDING: s__('ContinuousDeployment|Pending'),
+};
+
+export const RELEASE_STATUS_PENDING = 'PENDING';
+export const RELEASE_STATUS_AVAILABLE = 'AVAILABLE';
+export const ROLLOUT_STATE_COMPLETED = 'COMPLETED';
+
+export const RELEASE_STATUS_VARIANTS = {
+  DEPLOYING: 'info',
+  SUPERSEDED: 'neutral',
+  ROLLED_BACK: 'neutral',
+  AVAILABLE: 'success',
+  PENDING: 'warning',
+};
 
 export const ROLLOUT_STATE_VARIANTS = {
   PENDING: 'warning',
@@ -195,7 +128,7 @@ export const ROLLOUT_STATE_LABELS = {
 
 export const ROLLOUT_STATE_DOT_CLASSES = {
   PENDING: WARNING_BG_CLASS,
-  IN_PROGRESS: INFO_BG_CLASS,
+  IN_PROGRESS: `${INFO_BG_CLASS} ${STATUS_PULSE_CLASS}`,
   PAUSED: NEUTRAL_BG_CLASS,
   COMPLETED: SUCCESS_BG_CLASS,
   FAILED: DANGER_BG_CLASS,
@@ -212,7 +145,7 @@ export const ROW_RECENT_CLASS = 'gl-bg-purple-50';
 export const FLOW_ITEM_STEP = 'step';
 export const FLOW_ITEM_STAGE = 'stage';
 
-const STEP_CATEGORIES = {
+export const STEP_CATEGORIES = {
   TRIGGER: 'trigger',
   DEPLOY: 'deploy',
   APPROVE: 'approve',
@@ -229,6 +162,7 @@ export const STEP_STATES = {
   FAILED: 'FAILED',
   SKIPPED: 'SKIPPED',
   CANCELLED: 'CANCELLED',
+  INACTIVE: 'INACTIVE',
 };
 
 export const STEP_CATEGORY_ICONS = {
@@ -241,6 +175,48 @@ export const STEP_CATEGORY_ICONS = {
 export const STEP_UNKNOWN_ICON = 'status_notfound';
 
 export const ROLLOUT_STAGE_STEP_TYPE = 'com.gitlab.cd.steps.stage';
+
+export const GATE_STATE = {
+  PENDING: 'PENDING',
+  APPROVED: 'APPROVED',
+  REJECTED: 'REJECTED',
+};
+
+export const DANGER_STATUS_ICON = {
+  name: 'status-failed',
+  halo: 'gl-bg-status-danger',
+  fill: 'gl-fill-status-danger',
+};
+
+export const GATE_ICONS = {
+  [GATE_STATE.PENDING]: {
+    name: 'status-running',
+    halo: 'gl-bg-status-info',
+    fill: 'gl-fill-status-info',
+  },
+  [GATE_STATE.APPROVED]: {
+    name: 'status-success',
+    halo: 'gl-bg-status-success',
+    fill: 'gl-fill-status-success',
+  },
+  [GATE_STATE.REJECTED]: DANGER_STATUS_ICON,
+  UNKNOWN: {
+    name: 'status-neutral',
+    halo: 'gl-bg-status-neutral',
+    fill: 'gl-fill-status-neutral',
+  },
+};
+
+export const GATE_LABELS = {
+  [GATE_STATE.PENDING]: s__('ContinuousDeployment|Awaiting approval'),
+  [GATE_STATE.APPROVED]: s__('ContinuousDeployment|Approved'),
+  [GATE_STATE.REJECTED]: s__('ContinuousDeployment|Rejected'),
+};
+
+export const RESOLVED_GATE_TITLES = {
+  [GATE_STATE.APPROVED]: s__('ContinuousDeployment|Approved %{step}'),
+  [GATE_STATE.REJECTED]: s__('ContinuousDeployment|Rejected %{step}'),
+};
 
 export const STEP_ACTION_CATEGORIES = {
   deploy: STEP_CATEGORIES.DEPLOY,
@@ -261,7 +237,7 @@ export const FLOW_TRIGGER = {
 const PENDING_STEP_CLASSES = 'gl-border-default gl-bg-subtle gl-text-disabled';
 const RUNNING_STEP_CLASSES = 'gl-border-feedback-info gl-bg-feedback-info gl-text-status-info';
 const AWAITING_STEP_CLASSES =
-  'gl-border-feedback-warning gl-bg-status-warning gl-text-status-warning';
+  'gl-border-feedback-warning gl-bg-feedback-warning gl-text-status-warning';
 const SUCCESS_STEP_CLASSES = 'gl-border-feedback-success gl-bg-default gl-text-status-success';
 const DANGER_STEP_CLASSES = 'gl-border-feedback-danger gl-bg-default gl-text-status-danger';
 const SETTLED_STEP_CLASSES = 'gl-border-subtle gl-bg-subtle gl-text-disabled';
@@ -279,6 +255,28 @@ export const STEP_STATE_CLASSES = {
   [STEP_STATES.FAILED]: DANGER_STEP_CLASSES,
   [STEP_STATES.SKIPPED]: SETTLED_STEP_CLASSES,
   [STEP_STATES.CANCELLED]: SETTLED_STEP_CLASSES,
+  [STEP_STATES.INACTIVE]: PENDING_STEP_CLASSES,
+};
+
+export const STEP_STATE_VARIANTS = {
+  [STEP_STATES.PENDING]: 'neutral',
+  [STEP_STATES.RUNNING]: 'info',
+  [STEP_STATES.AWAITING_APPROVAL]: 'warning',
+  [STEP_STATES.APPROVED]: 'success',
+  [STEP_STATES.REJECTED]: 'danger',
+  [STEP_STATES.SUCCESS]: 'success',
+  [STEP_STATES.FAILED]: 'danger',
+  [STEP_STATES.SKIPPED]: 'neutral',
+  [STEP_STATES.CANCELLED]: 'neutral',
+};
+
+export const STEP_CATEGORY_LABEL_FALLBACK = s__('ContinuousDeployment|Step');
+
+export const STEP_CATEGORY_LABELS = {
+  [STEP_CATEGORIES.TRIGGER]: s__('ContinuousDeployment|Trigger'),
+  [STEP_CATEGORIES.DEPLOY]: s__('ContinuousDeployment|Deploy step'),
+  [STEP_CATEGORIES.APPROVE]: s__('ContinuousDeployment|Approval step'),
+  [STEP_CATEGORIES.WAIT]: s__('ContinuousDeployment|Wait step'),
 };
 
 export const STEP_STATE_LABELS = {
@@ -291,6 +289,7 @@ export const STEP_STATE_LABELS = {
   [STEP_STATES.FAILED]: s__('ContinuousDeployment|Failed'),
   [STEP_STATES.SKIPPED]: s__('ContinuousDeployment|Skipped'),
   [STEP_STATES.CANCELLED]: s__('ContinuousDeployment|Cancelled'),
+  [STEP_STATES.INACTIVE]: '',
 };
 
 export const STEP_STATE_DOT_CLASSES = {
@@ -303,8 +302,23 @@ export const STEP_STATE_DOT_CLASSES = {
   [STEP_STATES.FAILED]: DANGER_BG_CLASS,
   [STEP_STATES.SKIPPED]: MUTED_BG_CLASS,
   [STEP_STATES.CANCELLED]: MUTED_BG_CLASS,
+  [STEP_STATES.INACTIVE]: NEUTRAL_BG_CLASS,
 };
 
-export const STEP_MUTED_STATES = [STEP_STATES.PENDING, STEP_STATES.SKIPPED, STEP_STATES.CANCELLED];
+export const STEP_MUTED_STATES = [
+  STEP_STATES.PENDING,
+  STEP_STATES.SKIPPED,
+  STEP_STATES.CANCELLED,
+  STEP_STATES.INACTIVE,
+];
+
+export const STEP_FINISHED_STATES = [
+  STEP_STATES.APPROVED,
+  STEP_STATES.REJECTED,
+  STEP_STATES.SUCCESS,
+  STEP_STATES.FAILED,
+  STEP_STATES.SKIPPED,
+  STEP_STATES.CANCELLED,
+];
 
 export const STAGE_RUNNING_STATE = STEP_STATES.RUNNING;

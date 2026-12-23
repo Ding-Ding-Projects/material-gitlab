@@ -24,7 +24,7 @@ RSpec.describe 'Billing plan pages', :with_trial_types, :feature, :saas, :js, fe
 
   shared_examples 'does not display the billing plans' do
     it 'does not display the plans' do
-      expect(page).not_to have_selector("[data-testid='billing-plans']")
+      expect(page).to have_no_css("[data-testid='billing-plans']")
     end
   end
 
@@ -46,9 +46,9 @@ RSpec.describe 'Billing plan pages', :with_trial_types, :feature, :saas, :js, fe
     end
 
     it 'displays subscription table' do
-      expect(page).not_to have_link('Manage')
-      expect(page).not_to have_link('Add seats')
-      expect(page).not_to have_link('Renew')
+      expect(page).to have_no_link('Manage')
+      expect(page).to have_no_link('Add seats')
+      expect(page).to have_no_link('Renew')
     end
   end
 
@@ -58,11 +58,11 @@ RSpec.describe 'Billing plan pages', :with_trial_types, :feature, :saas, :js, fe
     end
 
     it 'displays subscription table' do
-      expect(page).to have_selector('.js-subscription-table')
+      expect(page).to have_css('.js-subscription-table')
     end
   end
 
-  context 'users profile billing page' do
+  context 'on users profile billing page' do
     let(:page_path) { profile_billings_path }
 
     context 'with no owned groups' do
@@ -78,11 +78,11 @@ RSpec.describe 'Billing plan pages', :with_trial_types, :feature, :saas, :js, fe
       end
 
       it 'displays empty state when user has no owned groups' do
-        expect(page).to have_content('Billing')
-        expect(page).to have_content('View subscription details and manage billing for your groups')
-        expect(page).to have_selector('[data-testid="group-select"]')
-        expect(page).to have_selector('[data-testid="empty-state"]')
-        expect(page).to have_content('To view subscription details and manage billing, select a group')
+        expect(page).to have_text('Billing')
+        expect(page).to have_text('View subscription details and manage billing for your groups')
+        expect(page).to have_css('[data-testid="group-select"]')
+        expect(page).to have_css('[data-testid="empty-state"]')
+        expect(page).to have_text('To view subscription details and manage billing, select a group')
         expect(page).to have_link('group', href: dashboard_groups_path)
       end
 
@@ -101,12 +101,12 @@ RSpec.describe 'Billing plan pages', :with_trial_types, :feature, :saas, :js, fe
       it 'renders an error page' do
         visit page_path
 
-        expect(page).to have_content("Subscription service outage")
+        expect(page).to have_text("Subscription service outage")
       end
     end
   end
 
-  context 'group billing page' do
+  context 'on group billing page' do
     let(:namespace) { create(:group) }
     let!(:project) { create(:project, group: namespace) }
 
@@ -133,7 +133,7 @@ RSpec.describe 'Billing plan pages', :with_trial_types, :feature, :saas, :js, fe
           visit page_path
 
           within('.billing-plan-header') do
-            expect(page).to have_content("#{namespace.name} is currently using the Ultimate Plan")
+            expect(page).to have_text("#{namespace.name} is currently using the Ultimate Plan")
 
             expect(page).to have_css('.billing-plan-logo .gl-avatar-identicon')
           end
@@ -155,14 +155,14 @@ RSpec.describe 'Billing plan pages', :with_trial_types, :feature, :saas, :js, fe
 
         it 'displays plan header' do
           within('.billing-plan-header') do
-            expect(page).to have_content("#{namespace.name} is currently using the Bronze Plan")
+            expect(page).to have_text("#{namespace.name} is currently using the Bronze Plan")
 
             expect(page).to have_css('.billing-plan-logo .gl-avatar-identicon')
           end
         end
 
         it 'does display the billing plans table' do
-          expect(page).to have_selector("[data-testid='billing-plans']")
+          expect(page).to have_css("[data-testid='billing-plans']")
         end
 
         context 'when submitting hand raise lead' do
@@ -228,11 +228,11 @@ RSpec.describe 'Billing plan pages', :with_trial_types, :feature, :saas, :js, fe
         expect(page).to have_text('is currently using the')
         expect(page).to have_text('This group uses the plan associated with its parent group')
         expect(page).to have_link('Manage plan')
-        expect(page).not_to have_selector("[data-testid='billing-plans']")
+        expect(page).to have_no_css("[data-testid='billing-plans']")
       end
     end
 
-    context 'seat refresh button' do
+    context 'with seat refresh button' do
       let_it_be(:developer) { create(:user) }
       let_it_be(:guest) { create(:user) }
 

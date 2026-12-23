@@ -15,21 +15,13 @@ class GroupChildSerializer < BaseSerializer
   end
 
   # Represents the resource with optional hierarchy expansion.
-  #
-  # @param resource [ActiveRecord::Relation, Array<GroupDescendant>] The resource(s) to serialize
-  # @param opts [Hash] Serialization options
-  # @option opts [ActiveRecord::Relation] :pagination_resource Resource for pagination metadata
-  #   when different from serialized resource
-  # @option opts [Boolean] :upto_preloaded_ancestors_only Limit to preloaded ancestors only
-  # @param entity_class [Class, nil] Entity class override
-  #
-  # @return [Hash, Array<Hash>] Serialized representation of the resource(s)
-  def represent(resource, opts = {}, entity_class = nil)
+  def represent(resource, opts = {}, _entity_class = nil)
     if should_expand_hierarchy
       # `pagination_resource` allows overriding the object that is used to derive the API pagination headers
       pagination_resource = opts[:pagination_resource] || resource
       paginator.paginate(pagination_resource) if paginated?
 
+      preload_resource(resource)
       represent_hierarchies(resource, opts)
     else
       super(resource, opts)
@@ -37,6 +29,13 @@ class GroupChildSerializer < BaseSerializer
   end
 
   protected
+
+  def preload_resource(resource)
+    return if resource.is_a?(GroupDescendant)
+
+    groups = resource.select { |child| child.is_a?(Group) }
+    Ability.preload_for_batch_checks(params[:current_user], groups)
+  end
 
   def represent_hierarchies(children, opts)
     if children.is_a?(GroupDescendant)

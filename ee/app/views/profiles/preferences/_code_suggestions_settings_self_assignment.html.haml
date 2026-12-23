@@ -4,9 +4,7 @@
 - link_end = '</a>'.html_safe
 - br_tag = '<br/>'.html_safe
 
-= render ::Layouts::SettingsSectionComponent.new(s_('Preferences|Code Suggestions'),
-  id: 'code-suggestions',
-  options: { class: 'js-preferences-form' }) do |c|
+= render preferences_section(s_('Preferences|Code Suggestions'), id: 'code-suggestions') do |c|
   - c.with_description do
     = s_('Preferences|Enable %{link_start}Code Suggestions%{link_end} for the following groups.%{br_tag}Only groups that have purchased the Code Suggestion add-on and have available seats are listed here.%{br_tag} If you were expecting to see a group and it is missing from the list, please contact the group owner.').html_safe % { link_start: link_start, link_end: link_end, br_tag: br_tag }
   - c.with_body do

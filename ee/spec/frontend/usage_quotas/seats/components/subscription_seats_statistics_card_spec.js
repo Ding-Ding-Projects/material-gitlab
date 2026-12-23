@@ -8,15 +8,18 @@ import { getSubscriptionPermissionsData } from 'ee/fulfillment/shared_queries/su
 import { createMockClient } from 'helpers/mock_apollo_helper';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import waitForPromises from 'helpers/wait_for_promises';
+import * as Sentry from '~/sentry/sentry_browser_wrapper';
 
 Vue.use(VueApollo);
+
+jest.mock('~/sentry/sentry_browser_wrapper');
 
 describe('SubscriptionSeatsStatisticsCard', () => {
   /** @type {import('helpers/vue_test_utils_helper').ExtendedWrapper} */
   let wrapper;
 
-  const createMockApolloProvider = (initialApolloData) => {
-    const subscriptionPermissionsQueryHandlerMock = jest.fn().mockResolvedValue({
+  const createMockApolloProvider = (initialApolloData, subscriptionPermissionsQueryHandler) => {
+    const defaultQueryHandler = jest.fn().mockResolvedValue({
       data: {
         subscription: {
           canAddSeats: true,
@@ -27,13 +30,23 @@ describe('SubscriptionSeatsStatisticsCard', () => {
         userActionAccess: { limitedAccessReason: 'INVALID_REASON' },
       },
     });
-    const handlers = [[getSubscriptionPermissionsData, subscriptionPermissionsQueryHandlerMock]];
+    const handlers = [
+      [getSubscriptionPermissionsData, subscriptionPermissionsQueryHandler ?? defaultQueryHandler],
+    ];
     const mockCustomersDotClient = createMockClient(handlers);
     return new VueApollo({ clients: { customersDotClient: mockCustomersDotClient } });
   };
 
-  const createWrapper = ({ initialApolloData = {}, props = {}, provide = {} } = {}) => {
-    const apolloProvider = createMockApolloProvider(initialApolloData);
+  const createWrapper = ({
+    initialApolloData = {},
+    props = {},
+    provide = {},
+    subscriptionPermissionsQueryHandler,
+  } = {}) => {
+    const apolloProvider = createMockApolloProvider(
+      initialApolloData,
+      subscriptionPermissionsQueryHandler,
+    );
     wrapper = shallowMountExtended(SubscriptionSeatsStatisticsCard, {
       apolloProvider,
       propsData: {
@@ -64,6 +77,25 @@ describe('SubscriptionSeatsStatisticsCard', () => {
       createWrapper();
 
       expect(findSkeletonLoader().exists()).toBe(true);
+    });
+  });
+
+  // The CustomersDot proxy can answer with a JSON body that has no `errors`
+  // array, such as `{ message: '500 Internal Server Error' }`.
+  describe('when the query fails with a response body that has no errors array', () => {
+    const errorWithoutGraphqlErrors = new Error('A network error');
+
+    beforeEach(() => {
+      errorWithoutGraphqlErrors.result = { message: '500 Internal Server Error' };
+      createWrapper({
+        subscriptionPermissionsQueryHandler: jest.fn().mockRejectedValue(errorWithoutGraphqlErrors),
+      });
+
+      return waitForPromises();
+    });
+
+    it('captures the exception', () => {
+      expect(Sentry.captureException).toHaveBeenCalledWith(errorWithoutGraphqlErrors);
     });
   });
 

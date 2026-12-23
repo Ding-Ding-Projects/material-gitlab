@@ -75,6 +75,32 @@ RSpec.describe 'admin/application_settings/_account_and_limit.html.haml', :with_
     end
   end
 
+  describe ':can_create_organization' do
+    context 'when can_create_org_instance_admin_setting release flag is enabled' do
+      before do
+        stub_organization_release(can_create_org_instance_admin_setting: true)
+      end
+
+      it 'renders the can_create_organization checkbox' do
+        render
+
+        expect(rendered).to have_field('Allow users to create organizations', type: 'checkbox')
+      end
+    end
+
+    context 'when can_create_org_instance_admin_setting release flag is disabled' do
+      before do
+        stub_organization_release(can_create_org_instance_admin_setting: false)
+      end
+
+      it 'does not render the can_create_organization checkbox' do
+        render
+
+        expect(rendered).to have_no_field('Allow users to create organizations')
+      end
+    end
+  end
+
   describe ':oauth_access_token_expires_in' do
     it 'renders the oauth_access_token_expires_in attributes and text' do
       render
@@ -82,8 +108,8 @@ RSpec.describe 'admin/application_settings/_account_and_limit.html.haml', :with_
       expect(rendered).to have_field(
         'application_setting[oauth_access_token_expires_in]', type: 'number', placeholder: '7200'
       )
-      expect(rendered).to have_selector('input[name="application_setting[oauth_access_token_expires_in]"][min="300"]')
-      expect(rendered).to have_selector(
+      expect(rendered).to have_css('input[name="application_setting[oauth_access_token_expires_in]"][min="300"]')
+      expect(rendered).to have_css(
         'input[name="application_setting[oauth_access_token_expires_in]"][max="7200"]'
       )
       expect(rendered).to have_text('Maximum allowable lifetime for OAuth access tokens')

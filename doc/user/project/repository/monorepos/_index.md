@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Gitaly
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Improving monorepo performance
 ---
 
@@ -16,7 +16,7 @@ application. Monorepos are common, but they can present performance risks. Some 
 - Network bandwidth limits.
 - Disk bandwidth limits.
 
-GitLab is itself based in Git. Its Git storage service, [Gitaly](https://gitlab.com/gitlab-org/gitaly),
+GitLab is itself based on Git. Its Git storage service, [Gitaly](https://gitlab.com/gitlab-org/gitaly),
 experiences the performance constraints associated with monorepos. What we've learned can help
 you manage your own monorepo better.
 
@@ -187,11 +187,14 @@ GitLab and GitLab Runner perform a
 by default.
 
 The clone depth can be configured in the GitLab CI/CD pipeline configuration
-with `GIT_DEPTH`, for example:
+with `GIT_DEPTH`.
+Monorepos often have many merge commits, and each step of depth after a merge commit
+also fetches commits from the merged branch.
+For jobs that use only the files of the pipeline commit, set the depth to `1`:
 
 ```yaml
 variables:
-  GIT_DEPTH: 10
+  GIT_DEPTH: "1"
 
 test:
   script:
@@ -208,6 +211,9 @@ maximum size of blobs to 1MB, add:
 variables:
   GIT_CLONE_EXTRA_FLAGS: --filter=blob:limit=1m
 ```
+
+`GIT_CLONE_EXTRA_FLAGS` applies only to the native `git clone` of GitLab Runner, not to the default `fetch` Git strategy.
+For the requirements, see [Git clone extra flags](../../../../ci/runners/configure_runners.md#git-clone-extra-flags).
 
 ### Filter out paths and object types
 
@@ -388,7 +394,7 @@ cause problems for both server and client:
   Git can't compress binary data further, which leads to large packfiles. Large packfiles
   require more CPU, memory, and bandwidth to create and send.
 - For the client: Git stores blob content in both packfiles (usually in `.git/objects/pack/`) and
-  regular files (in [worktrees](https://git-scm.com/docs/git-worktree)), binary files require far more
+  regular files (in [worktrees](https://git-scm.com/docs/git-worktree)). Binary files require far more
   space than text-based source code.
 
 Git LFS stores objects externally, such as in object storage. Your Git repository contains a pointer

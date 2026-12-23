@@ -42,11 +42,6 @@ module Geo
       inverse_of: :alert_management_metric_image_upload,
       class_name: 'Geo::AlertManagementMetricImageUploadState'
 
-    scope :with_verification_state, ->(state) {
-      joins(:alert_management_metric_image_upload_state)
-        .where(alert_management_metric_image_upload_states: { verification_state: verification_state_value(state) })
-    }
-
     scope :project_id_in, ->(ids) { where(project_id: ids) }
 
     def verification_state_object

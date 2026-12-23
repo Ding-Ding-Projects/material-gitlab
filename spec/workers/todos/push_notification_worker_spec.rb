@@ -2,13 +2,17 @@
 
 require 'spec_helper'
 
-RSpec.describe Todos::PushNotificationWorker, feature_category: :notifications do
+RSpec.describe Todos::PushNotificationWorker, feature_category: :mobile do
   let_it_be(:todo) { create(:todo) }
 
   subject(:worker) { described_class.new }
 
   it_behaves_like 'an idempotent worker' do
     let(:job_args) { [[todo.id]] }
+  end
+
+  it 'is not deferred on database health signals' do
+    expect(described_class.defer_on_database_health_signal?).to be(false)
   end
 
   describe '#perform' do

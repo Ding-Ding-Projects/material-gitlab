@@ -63,15 +63,24 @@ export const REPLICATION_STATUS_UI = {
     color: 'gl-text-danger',
     text: __('Disabled'),
   },
+  unknown: {
+    color: 'gl-text-subtle',
+    text: __('Unknown'),
+  },
 };
 
 export const DB_CONNECTION_TYPE_UI = {
-  direct: {
-    text: __('Direct'),
+  streaming: {
+    text: s__('Geo|Streaming replication'),
   },
-  replicating: {
-    text: s__('Geo|Replicating'),
+  logical: {
+    text: s__('Geo|Logical replication'),
   },
+};
+
+// Keyed by the `replicableGroup` value emitted by EE::GeoHelper#replicable_class_data
+export const REPLICABLE_GROUP_TITLES = {
+  uploads: s__('Geo|Uploads'),
 };
 
 export const STATUS_DELAY_THRESHOLD_MS = 600000;

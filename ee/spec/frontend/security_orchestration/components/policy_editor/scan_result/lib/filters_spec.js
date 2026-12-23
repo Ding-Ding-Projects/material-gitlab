@@ -17,12 +17,14 @@ import { LESS_THAN_OPERATOR } from 'ee/security_orchestration/components/policy_
 
 describe('buildFiltersFromRule', () => {
   describe('age filter', () => {
-    it('is true when vulnerability_age is provided', () => {
-      const filters = buildFiltersFromRule({
-        vulnerability_age: { interval: AGE_DAY, value: 1, operator: LESS_THAN_OPERATOR },
-      });
+    describe('when vulnerability_age is provided', () => {
+      it('is true', () => {
+        const filters = buildFiltersFromRule({
+          vulnerability_age: { interval: AGE_DAY, value: 1, operator: LESS_THAN_OPERATOR },
+        });
 
-      expect(filters[AGE]).toBe(true);
+        expect(filters[AGE]).toBe(true);
+      });
     });
 
     it('is false otherwise', () => {
@@ -34,42 +36,54 @@ describe('buildFiltersFromRule', () => {
 
   describe('status filter', () => {
     describe('NEWLY_DETECTED', () => {
-      it('is true when vulnerability_states are not provided', () => {
-        const filters = buildFiltersFromRule({});
+      describe('when vulnerability_states are not provided', () => {
+        it('is true', () => {
+          const filters = buildFiltersFromRule({});
 
-        expect(filters[NEWLY_DETECTED]).toBe(true);
+          expect(filters[NEWLY_DETECTED]).toBe(true);
+        });
       });
 
-      it('is true when vulnerability_states include states belonging to newly_detected group', () => {
-        const filters = buildFiltersFromRule({ vulnerability_states: ['new_needs_triage'] });
+      describe('when vulnerability_states include states belonging to newly_detected group', () => {
+        it('is true', () => {
+          const filters = buildFiltersFromRule({ vulnerability_states: ['new_needs_triage'] });
 
-        expect(filters[NEWLY_DETECTED]).toBe(true);
+          expect(filters[NEWLY_DETECTED]).toBe(true);
+        });
       });
 
-      it('is false when vulnerability_states only include states belonging to previously_existing group', () => {
-        const filters = buildFiltersFromRule({ vulnerability_states: ['detected'] });
+      describe('when vulnerability_states only include states belonging to previously_existing group', () => {
+        it('is false', () => {
+          const filters = buildFiltersFromRule({ vulnerability_states: ['detected'] });
 
-        expect(filters[NEWLY_DETECTED]).toBe(false);
+          expect(filters[NEWLY_DETECTED]).toBe(false);
+        });
       });
     });
 
     describe('PREVIOUSLY_EXISTING', () => {
-      it('is false when vulnerability_states are not provided', () => {
-        const filters = buildFiltersFromRule({});
+      describe('when vulnerability_states are not provided', () => {
+        it('is false', () => {
+          const filters = buildFiltersFromRule({});
 
-        expect(filters[PREVIOUSLY_EXISTING]).toBe(false);
+          expect(filters[PREVIOUSLY_EXISTING]).toBe(false);
+        });
       });
 
-      it('is true when vulnerability_states include states belonging to previously_existing group', () => {
-        const filters = buildFiltersFromRule({ vulnerability_states: ['detected'] });
+      describe('when vulnerability_states include states belonging to previously_existing group', () => {
+        it('is true', () => {
+          const filters = buildFiltersFromRule({ vulnerability_states: ['detected'] });
 
-        expect(filters[PREVIOUSLY_EXISTING]).toBe(true);
+          expect(filters[PREVIOUSLY_EXISTING]).toBe(true);
+        });
       });
 
-      it('is false when vulnerability_states only include states belonging to newly_detected group', () => {
-        const filters = buildFiltersFromRule({ vulnerability_states: ['newly_detected'] });
+      describe('when vulnerability_states only include states belonging to newly_detected group', () => {
+        it('is false', () => {
+          const filters = buildFiltersFromRule({ vulnerability_states: ['newly_detected'] });
 
-        expect(filters[PREVIOUSLY_EXISTING]).toBe(false);
+          expect(filters[PREVIOUSLY_EXISTING]).toBe(false);
+        });
       });
     });
 
@@ -81,7 +95,7 @@ describe('buildFiltersFromRule', () => {
         ${['detected']}                   | ${false}
         ${['newly_detected', 'detected']} | ${true}
       `(
-        'sets STATUS filter as true when states from both groups are provided',
+        'sets STATUS filter as true only if states from both groups are provided',
         ({ states, expectedResult }) => {
           const filters = buildFiltersFromRule({
             vulnerability_states: states,
@@ -104,7 +118,7 @@ describe('buildFiltersFromRule', () => {
       ${true}       | ${false}     | ${true}
       ${true}       | ${true}      | ${true}
     `(
-      'sets ATTRIBUTE filter as true when both FALSE_POSITIVE and FIX_AVAILABLE are provided',
+      'sets ATTRIBUTE filter as true if both FALSE_POSITIVE and FIX_AVAILABLE are provided',
       ({ falsePositive, fixAvailable, expectedAttributeFilter }) => {
         const filters = buildFiltersFromRule({
           vulnerability_attributes: {
@@ -123,7 +137,7 @@ describe('buildFiltersFromRule', () => {
       ${true}      | ${true}
       ${false}     | ${true}
     `(
-      'sets FALSE_POSITIVE and FIX_AVAILABLE filters as true when provided',
+      'sets FALSE_POSITIVE and FIX_AVAILABLE filters as true if provided',
       ({ ruleValue, expectedResult }) => {
         const filters = buildFiltersFromRule({
           vulnerability_attributes: { [FALSE_POSITIVE]: ruleValue, [FIX_AVAILABLE]: ruleValue },
@@ -148,7 +162,7 @@ describe('buildFiltersFromRule', () => {
       ${{ vulnerability_states: undefined }}     | ${false}
       ${{ vulnerability_states: null }}          | ${false}
       ${{ vulnerability_states: [] }}            | ${false}
-    `('sets FALSE_POSITIVE when value or rule is undefined', ({ rule, expectedResult }) => {
+    `('sets FALSE_POSITIVE for an undefined value or rule', ({ rule, expectedResult }) => {
       const filters = buildFiltersFromRule(rule);
 
       expect(filters[FALSE_POSITIVE]).toBe(expectedResult);

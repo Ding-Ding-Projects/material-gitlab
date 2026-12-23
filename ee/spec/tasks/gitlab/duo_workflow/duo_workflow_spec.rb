@@ -8,10 +8,17 @@ RSpec.describe 'gitlab:duo_workflow rake tasks', :silence_stdout, feature_catego
   end
 
   describe 'gitlab:duo_workflow:populate' do
-    let!(:user) { create(:user) }
-    let!(:project) { create(:project) }
-    let!(:gitlab_test_project) do
+    # rubocop:disable RSpec/AvoidTestProf -- not a migration spec, the examples run inside a transaction
+    let_it_be(:user) { create(:user) }
+    let_it_be(:project) { create(:project) }
+    # Refound per example: one context destroys it, and the rollback restores the row but not the object.
+    let_it_be_with_refind(:gitlab_test_project) do
       create(:project, path: 'test', namespace: create(:group, path: 'gitlab-duo'))
+    end
+    # rubocop:enable RSpec/AvoidTestProf
+
+    def channel_values(workflow, header = workflow.latest_checkpoint_header)
+      workflow.reconstructed_channel_values(header)
     end
 
     it 'creates the specified number of workflows' do
@@ -84,7 +91,7 @@ RSpec.describe 'gitlab:duo_workflow rake tasks', :silence_stdout, feature_catego
 
     it 'creates checkpoints for each workflow' do
       expect { run_rake_task('gitlab:duo_workflow:populate', '5', '2') }
-        .to change { Ai::DuoWorkflows::Checkpoint.count }.by_at_least(5)
+        .to change { Ai::DuoWorkflows::CheckpointHeader.count }.by_at_least(5)
     end
 
     it 'creates pipelines and workloads for each workflow' do
@@ -122,7 +129,7 @@ RSpec.describe 'gitlab:duo_workflow rake tasks', :silence_stdout, feature_catego
     it 'creates checkpoints with valid attributes' do
       run_rake_task('gitlab:duo_workflow:populate', '3', '1')
 
-      checkpoint = Ai::DuoWorkflows::Checkpoint.last
+      checkpoint = Ai::DuoWorkflows::CheckpointHeader.last
       expect(checkpoint).to have_attributes(
         workflow: be_present,
         project: be_present,
@@ -132,14 +139,10 @@ RSpec.describe 'gitlab:duo_workflow rake tasks', :silence_stdout, feature_catego
       )
 
       # Verify checkpoint JSONB structure
-      expect(checkpoint.checkpoint).to include(
-        'v' => be_present,
-        'id' => be_present,
-        'ts' => be_present,
-        'channel_values' => include(
-          'status' => be_present,
-          'ui_chat_log' => be_present
-        )
+      expect(checkpoint.checkpoint).to include('v' => be_present, 'id' => be_present, 'ts' => be_present)
+      expect(channel_values(checkpoint.workflow, checkpoint)).to include(
+        'status' => be_present,
+        'ui_chat_log' => be_present
       )
 
       # Verify metadata JSONB structure
@@ -156,33 +159,17 @@ RSpec.describe 'gitlab:duo_workflow rake tasks', :silence_stdout, feature_catego
 
         workflows = Ai::DuoWorkflows::Workflow.all
         workflows.each do |workflow|
-          checkpoints = workflow.checkpoints.order(:thread_ts)
+          statuses = workflow.checkpoint_headers.in_checkpoint_order.map do |header|
+            channel_values(workflow, header)['status']
+          end
 
           case workflow.status
           when 0, 1 # created, running
-            expect(checkpoints.count).to eq(1)
-            expect(checkpoints.first.checkpoint).to include(
-              'channel_values' => include('status' => 'STARTED')
-            )
+            expect(statuses).to eq(%w[STARTED])
           when 2, 3, 4 # paused, finished, failed
-            expect(checkpoints.count).to eq(2)
-            expect(checkpoints.first.checkpoint).to include(
-              'channel_values' => include('status' => 'STARTED')
-            )
-            expect(checkpoints.second.checkpoint).to include(
-              'channel_values' => include('status' => 'IN_PROGRESS')
-            )
+            expect(statuses).to eq(%w[STARTED IN_PROGRESS])
           when 5, 6, 7, 8 # stopped, input_required, plan_approval_required, tool_call_approval_required
-            expect(checkpoints.count).to eq(3)
-            expect(checkpoints.first.checkpoint).to include(
-              'channel_values' => include('status' => 'STARTED')
-            )
-            expect(checkpoints.second.checkpoint).to include(
-              'channel_values' => include('status' => 'IN_PROGRESS')
-            )
-            expect(checkpoints.third.checkpoint).to include(
-              'channel_values' => include('status' => 'FINISHED')
-            )
+            expect(statuses).to eq(%w[STARTED IN_PROGRESS FINISHED])
           end
         end
       end
@@ -190,8 +177,7 @@ RSpec.describe 'gitlab:duo_workflow rake tasks', :silence_stdout, feature_catego
       it 'creates checkpoints with valid UI chat log entries' do
         run_rake_task('gitlab:duo_workflow:populate', '2', '1')
 
-        checkpoint = Ai::DuoWorkflows::Checkpoint.last
-        ui_chat_log = checkpoint.checkpoint['channel_values']['ui_chat_log']
+        ui_chat_log = channel_values(Ai::DuoWorkflows::Workflow.last)['ui_chat_log']
 
         expect(ui_chat_log).to be_an(Array)
         expect(ui_chat_log.length).to eq(8)
@@ -231,8 +217,7 @@ RSpec.describe 'gitlab:duo_workflow rake tasks', :silence_stdout, feature_catego
         run_rake_task('gitlab:duo_workflow:populate', '1', '1')
 
         workflow = Ai::DuoWorkflows::Workflow.last
-        checkpoint = workflow.checkpoints.first
-        ui_chat_log = checkpoint.checkpoint['channel_values']['ui_chat_log']
+        ui_chat_log = channel_values(workflow, workflow.earliest_checkpoint_header)['ui_chat_log']
 
         first_message = ui_chat_log.first['content']
         expect(first_message).to include('Starting workflow with goal:')
@@ -242,8 +227,7 @@ RSpec.describe 'gitlab:duo_workflow rake tasks', :silence_stdout, feature_catego
       it 'creates checkpoints with properly structured tool_info data' do
         run_rake_task('gitlab:duo_workflow:populate', '1', '1')
 
-        checkpoint = Ai::DuoWorkflows::Checkpoint.last
-        ui_chat_log = checkpoint.checkpoint['channel_values']['ui_chat_log']
+        ui_chat_log = channel_values(Ai::DuoWorkflows::Workflow.last)['ui_chat_log']
 
         # Find the read_file tool message
         read_file_message = ui_chat_log.find { |msg| msg['tool_info']&.dig('name') == 'read_file' }
@@ -269,10 +253,61 @@ RSpec.describe 'gitlab:duo_workflow rake tasks', :silence_stdout, feature_catego
       end
     end
 
+    describe 'incremental checkpoints' do
+      it 'enables incremental checkpoints on every workflow' do
+        run_rake_task('gitlab:duo_workflow:populate', '3', '1')
+
+        expect(Ai::DuoWorkflows::Workflow.all).to all(be_incremental_checkpoints_enabled)
+      end
+
+      it 'creates a slim header and channel blobs for each checkpoint' do
+        run_rake_task('gitlab:duo_workflow:populate', '3', '1')
+
+        workflow = Ai::DuoWorkflows::Workflow.last
+        header = workflow.latest_checkpoint_header
+        expect(header.checkpoint).not_to have_key('channel_values')
+        expect(header.channel_keys).to include('status', 'ui_chat_log')
+
+        blobs = workflow.checkpoint_blobs.where(thread_ts: header.thread_ts)
+        expect(blobs.map(&:channel)).to match_array(header.channel_keys)
+        expect(blobs.map(&:write_type).uniq).to eq(['json'])
+      end
+
+      it 'writes blobs the read path can reconstruct' do
+        run_rake_task('gitlab:duo_workflow:populate', '1', '1')
+
+        workflow = Ai::DuoWorkflows::Workflow.last
+        header = workflow.latest_checkpoint_header
+
+        expect(workflow.reconstructed_channel_values(header)).to include(
+          'status' => be_present,
+          'ui_chat_log' => be_an(Array)
+        )
+      end
+
+      it 'parents each checkpoint to the previous one' do
+        run_rake_task('gitlab:duo_workflow:populate', '10', '5')
+
+        Ai::DuoWorkflows::Workflow.find_each do |workflow|
+          headers = workflow.checkpoint_headers.in_checkpoint_order.to_a
+
+          expect(headers.first.parent_ts).to be_nil
+          expect(headers.each_cons(2).map { |parent, child| child.parent_ts == parent.thread_ts }).to all(be true)
+        end
+      end
+
+      it 'creates headers and blobs, and no full checkpoint row' do
+        expect { run_rake_task('gitlab:duo_workflow:populate', '3', '1') }
+          .to change { Ai::DuoWorkflows::CheckpointHeader.count }.by_at_least(3)
+          .and change { Ai::DuoWorkflows::CheckpointBlob.count }.by_at_least(3)
+          .and not_change { Ai::DuoWorkflows::Checkpoint.count }
+      end
+    end
+
     it 'uses default values when no arguments provided' do
       expect { run_rake_task('gitlab:duo_workflow:populate') }
         .to change { Ai::DuoWorkflows::Workflow.count }.by(50)
-        .and change { Ai::DuoWorkflows::Checkpoint.count }.by_at_least(50)
+        .and change { Ai::DuoWorkflows::CheckpointHeader.count }.by_at_least(50)
         .and change { Ci::Pipeline.count }.by(50)
         .and change { Ci::Workloads::Workload.count }.by(50)
 

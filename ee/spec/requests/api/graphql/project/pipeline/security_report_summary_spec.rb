@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe 'Query.project(fullPath).pipeline(iid).securityReportSummary', feature_category: :continuous_integration do
   include GraphqlHelpers
 
-  let_it_be_with_reload(:project) { create(:project, :repository) }
+  let_it_be_with_reload(:project) { create(:project) }
   let_it_be_with_reload(:pipeline) { create(:ci_pipeline, :success, project: project) }
 
   let_it_be_with_reload(:build_sast) { create(:ci_build, :success, name: 'sast', pipeline: pipeline) }
@@ -58,7 +58,7 @@ RSpec.describe 'Query.project(fullPath).pipeline(iid).securityReportSummary', fe
     { artifact_dast => report_dast, artifact_sast => report_sast }.each do |artifact, report|
       scan = create(:security_scan, scan_type: artifact.job.name, build: artifact.job)
 
-      report.findings.each_with_index do |finding, index|
+      report.findings.each do |finding|
         create(
           :security_finding,
           severity: finding.severity,
@@ -99,6 +99,35 @@ RSpec.describe 'Query.project(fullPath).pipeline(iid).securityReportSummary', fe
 
       it 'returns nil for the scannedResourcesCsvPath' do
         expect(security_report_summary.dig('dast', 'scannedResourcesCsvPath')).to be_nil
+      end
+
+      context 'when the DAST artifacts exceed the scanned resources limits' do
+        before do
+          stub_application_setting(scanned_resources_artifacts_size_limit_megabytes: 1)
+
+          Ci::JobArtifact.dast.update_all(size: 2.megabytes)
+        end
+
+        it 'returns null for the scanned resources fields with an error, and the other fields', :aggregate_failures do
+          expect(security_report_summary.dig('dast', 'scannedResourcesCount')).to be_nil
+          expect(security_report_summary.dig('dast', 'scannedResources')).to be_nil
+          expect(security_report_summary.dig('dast', 'vulnerabilitiesCount')).to eq(20)
+          expect(security_report_summary.dig('sast', 'vulnerabilitiesCount')).to eq(5)
+          expect(graphql_errors).to include(
+            a_hash_including('message' => 'Scanned resources are too large to load for this pipeline.')
+          )
+        end
+
+        it 'returns an error for each scanned resources field, with its own path' do
+          post_graphql(query, current_user: user)
+
+          paths = graphql_errors.pluck('path')
+
+          expect(paths).to contain_exactly(
+            %w[project pipeline securityReportSummary dast scannedResourcesCount],
+            %w[project pipeline securityReportSummary dast scannedResources]
+          )
+        end
       end
     end
 

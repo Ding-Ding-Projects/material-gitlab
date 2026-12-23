@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: GitLab CI/CDでGitサブモジュールを使用する
 ---
 
@@ -78,7 +78,7 @@ Gitサブモジュールを使用する場合、プロジェクトには`.gitmod
 
 ## CI/CDジョブでGitサブモジュールを使用する {#use-git-submodules-in-cicd-jobs}
 
-前提要件:
+前提条件:
 
 - パイプラインジョブで[`CI_JOB_TOKEN`](../jobs/ci_job_token.md)を使用してサブモジュールのクローンを作成する場合、コードをプルするには、サブモジュールリポジトリに対しレポーター以上のロールが必要です。
 - [CI/CDジョブトークンアクセス](../jobs/ci_job_token.md#control-job-token-access-to-your-project)は、アップストリームのサブモジュールプロジェクトで適切に設定する必要があります。

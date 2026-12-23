@@ -39,6 +39,25 @@ RSpec.describe Security::Configuration::SetCvsForScannerTypeService, feature_cat
         end
       end
 
+      context 'when the project has no security setting' do
+        let_it_be_with_reload(:project) do
+          create(:project).tap do |project|
+            project.security_setting.delete
+            project.reload
+          end
+        end
+
+        it 'creates the security setting with the requested value' do
+          expect { described_class.execute(project: project, enable: true, scanner_type: scanner_type) }
+            .to change { ProjectSecuritySetting.for_projects(project.id).count }.from(0).to(1)
+
+          expect(project.reload.security_setting).to have_attributes(
+            attribute => true,
+            license_configuration_source: 'sbom'
+          )
+        end
+      end
+
       context 'when an unexpected error occurs' do
         it 'propagates the error' do
           allow(project.security_setting).to receive(:"set_cvs_for_#{scanner_type}!")

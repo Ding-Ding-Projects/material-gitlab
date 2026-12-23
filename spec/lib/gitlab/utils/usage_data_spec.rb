@@ -100,7 +100,6 @@ RSpec.describe Gitlab::Utils::UsageData do
   end
 
   describe '#estimate_batch_distinct_count' do
-    let(:error_rate) { Gitlab::Database::PostgresHll::BatchDistinctCounter::ERROR_RATE } # HyperLogLog is a probabilistic algorithm, which provides estimated data, with given error margin
     let(:relation) { double(:relation, connection: double(:connection)) }
 
     before do
@@ -204,7 +203,6 @@ RSpec.describe Gitlab::Utils::UsageData do
     describe 'error handling' do
       before do
         stub_const("Gitlab::Utils::UsageData::FALLBACK", 3)
-        stub_const("Gitlab::Utils::UsageData::DISTRIBUTED_HLL_FALLBACK", 4)
       end
 
       context 'when counter raises WRONG_CONFIGURATION_ERROR' do
@@ -527,7 +525,7 @@ RSpec.describe Gitlab::Utils::UsageData do
 
     it 'returns fallback with for an exception in yield block' do
       allow(described_class).to receive(:prometheus_client).and_return(Gitlab::PrometheusClient.new('http://localhost:9090'))
-      result = described_class.with_prometheus_client(fallback: -42) { |client| raise StandardError }
+      result = described_class.with_prometheus_client(fallback: -42) { |_client| raise StandardError }
 
       expect(result).to be(-42)
     end
@@ -664,15 +662,13 @@ RSpec.describe Gitlab::Utils::UsageData do
     let(:model) { double(:relation) }
 
     it 'returns min from the model' do
-      allow(model).to receive(:minimum).and_return(2)
-      allow(model).to receive(:name).and_return('sample_min_model')
+      allow(model).to receive_messages(minimum: 2, name: 'sample_min_model')
 
       expect(described_class.minimum_id(model)).to eq(2)
     end
 
     it 'returns max from the model' do
-      allow(model).to receive(:maximum).and_return(100)
-      allow(model).to receive(:name).and_return('sample_max_model')
+      allow(model).to receive_messages(maximum: 100, name: 'sample_max_model')
 
       expect(described_class.maximum_id(model)).to eq(100)
     end

@@ -215,15 +215,39 @@ RSpec.describe Tooling::PredictiveTests::DuoTestSelector, feature_category: :too
       end
     end
 
-    context 'when the diff is large enough to exceed OS per-argument size limits' do
-      it 'passes the diff as a context item via env var, not embedded in --goal' do
+    context 'when calling the Duo CLI' do
+      it 'embeds the diff in the goal passed via the DUO_WORKFLOW_GOAL env var, not as an argument' do
         expect(Open3).to receive(:capture2e) do |env, *cmd|
-          context_items = Gitlab::Json.safe_parse(env['DUO_WORKFLOW_ADDITIONAL_CONTEXT_CONTENT'])
-          expect(context_items.first['content']).to eq(git_diff)
+          expect(env['DUO_WORKFLOW_GOAL']).to include("<git_diff>\n#{git_diff}\n</git_diff>")
+          expect(env).not_to have_key('DUO_WORKFLOW_ADDITIONAL_CONTEXT_CONTENT')
 
-          goal_index = cmd.index('--goal')
-          expect(goal_index).not_to be_nil, "expected --goal to be present in cmd: #{cmd.inspect}"
-          expect(cmd[goal_index + 1]).not_to include(git_diff)
+          expect(cmd).to eq(%w[duo run --log-level info])
+
+          ['output', instance_double(Process::Status, success?: false, exitstatus: 1)]
+        end
+
+        selector.select_tests
+      end
+
+      it 'keeps the goal of a MAX_DIFF_BYTES diff under MAX_ARG_STRLEN (128 KiB)' do
+        line = "+#{'x' * 78}\n"
+        large_diff = line * (described_class::MAX_DIFF_BYTES / line.bytesize)
+        selector = described_class.new(git_diff: large_diff, changed_files: changed_files, logger: logger)
+
+        expect(Open3).to receive(:capture2e) do |env, *_cmd|
+          expect(env['DUO_WORKFLOW_GOAL'].bytesize).to be < (128 * 1024)
+
+          ['output', instance_double(Process::Status, success?: false, exitstatus: 1)]
+        end
+
+        selector.select_tests
+      end
+
+      it 'removes NUL bytes from the diff, which Open3 refuses in env values' do
+        selector = described_class.new(git_diff: "+a\0b\n", changed_files: changed_files, logger: logger)
+
+        expect(Open3).to receive(:capture2e) do |env, *_cmd|
+          expect(env['DUO_WORKFLOW_GOAL']).to include("<git_diff>\n+ab\n\n</git_diff>")
 
           ['output', instance_double(Process::Status, success?: false, exitstatus: 1)]
         end
@@ -366,6 +390,30 @@ RSpec.describe Tooling::PredictiveTests::DuoTestSelector, feature_category: :too
 
       it 'filters out non-feature specs' do
         expect(expand_to_specs).to be_empty
+      end
+    end
+
+    context 'when directories are in a domain' do
+      let(:directories) { ['domains/example/spec', 'domains/example/ee/spec/features'] }
+
+      before do
+        allow(Dir).to receive(:exist?).with('domains/example/spec').and_return(true)
+        allow(Dir).to receive(:exist?).with('domains/example/ee/spec/features').and_return(true)
+        allow(Dir).to receive(:glob).with('domains/example/spec/**/*_spec.rb').and_return(
+          ['domains/example/spec/features/foo_spec.rb', 'domains/example/spec/models/baz_spec.rb']
+        )
+        allow(Dir).to receive(:glob).with('domains/example/spec*_spec.rb').and_return([])
+        allow(Dir).to receive(:glob).with('domains/example/ee/spec/features/**/*_spec.rb').and_return(
+          ['domains/example/ee/spec/features/bar_spec.rb']
+        )
+        allow(Dir).to receive(:glob).with('domains/example/ee/spec/features*_spec.rb').and_return([])
+      end
+
+      it 'keeps domain feature specs and filters out other domain specs' do
+        expect(expand_to_specs).to contain_exactly(
+          'domains/example/spec/features/foo_spec.rb',
+          'domains/example/ee/spec/features/bar_spec.rb'
+        )
       end
     end
 

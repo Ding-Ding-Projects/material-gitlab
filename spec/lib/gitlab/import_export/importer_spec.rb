@@ -114,7 +114,7 @@ RSpec.describe Gitlab::ImportExport::Importer, feature_category: :importers do
         importer.execute
 
         expect(FileUtils).to have_received(:rm_rf).with(shared.base_path)
-        expect(Dir.exist?(shared.base_path)).to eq(false)
+        expect(Dir.exist?(shared.base_path)).to be(false)
       end
 
       it 'sets the correct visibility_level when visibility level is a string' do
@@ -130,10 +130,12 @@ RSpec.describe Gitlab::ImportExport::Importer, feature_category: :importers do
 
     describe 'IID pre-allocation' do
       before do
-        allow(subject).to receive(:import_file).and_return(true)
-        allow(subject).to receive(:check_version!).and_return(true)
-        allow(subject).to receive(:restorers).and_return(double(all?: true))
-        allow(subject).to receive(:overwrite_project).and_return(true)
+        allow(importer).to receive_messages(
+          import_file: true,
+          check_version!: true,
+          restorers: double(all?: true),
+          overwrite_project: true
+        )
       end
 
       it 'calls IidPreallocator.from_file with the project and max_iids.json path' do
@@ -142,7 +144,7 @@ RSpec.describe Gitlab::ImportExport::Importer, feature_category: :importers do
           File.join(shared.export_path, 'max_iids.json')
         )
 
-        subject.execute
+        importer.execute
       end
     end
 
@@ -197,9 +199,7 @@ RSpec.describe Gitlab::ImportExport::Importer, feature_category: :importers do
         before do
           restorers = double(:restorers, all?: true)
 
-          allow(subject).to receive(:import_file).and_return(true)
-          allow(subject).to receive(:check_version!).and_return(true)
-          allow(subject).to receive(:restorers).and_return(restorers)
+          allow(importer).to receive_messages(import_file: true, check_version!: true, restorers: restorers)
           allow(project).to receive(:import_data).and_return(double(data: { 'original_path' => existing_project.path }))
         end
 
@@ -210,7 +210,7 @@ RSpec.describe Gitlab::ImportExport::Importer, feature_category: :importers do
                 expect(service).to receive(:execute).with(existing_project)
               end
 
-              subject.execute
+              importer.execute
             end
           end
 
@@ -222,7 +222,7 @@ RSpec.describe Gitlab::ImportExport::Importer, feature_category: :importers do
             it 'does not call the overwrite service' do
               expect(::Projects::OverwriteProjectService).not_to receive(:new)
 
-              subject.execute
+              importer.execute
             end
           end
         end
@@ -236,9 +236,7 @@ RSpec.describe Gitlab::ImportExport::Importer, feature_category: :importers do
         before do
           restorers = double(:restorers, all?: true)
 
-          allow(subject).to receive(:import_file).and_return(true)
-          allow(subject).to receive(:check_version!).and_return(true)
-          allow(subject).to receive(:restorers).and_return(restorers)
+          allow(importer).to receive_messages(import_file: true, check_version!: true, restorers: restorers)
           allow(project).to receive(:import_data).and_return(double(data: { 'original_path' => existing_project.path }))
         end
 
@@ -250,13 +248,13 @@ RSpec.describe Gitlab::ImportExport::Importer, feature_category: :importers do
               expect(service).to receive(:execute).with(existing_project)
             end
 
-            subject.execute
+            importer.execute
           end
 
           it 'does not allow user to overwrite existing project' do
             expect(::Projects::OverwriteProjectService).not_to receive(:new)
 
-            expect { subject.execute }.to raise_error(Projects::ImportService::Error,
+            expect { importer.execute }.to raise_error(Projects::ImportService::Error,
               "User #{user.username} (#{user.id}) cannot overwrite a project in #{group.path}")
           end
         end

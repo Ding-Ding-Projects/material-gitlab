@@ -1,48 +1,78 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require 'gitlab/safe_request_store'
+require 'gitlab/rspec/all'
 
-RSpec.describe Gitlab::Metrics::GlqlSlis, :prometheus, feature_category: :markdown do
+RSpec.describe Gitlab::Metrics::GlqlSlis, feature_category: :glql do
+  def glql_labels(endpoint_id, error_type, client)
+    {
+      endpoint_id: endpoint_id,
+      feature_category: 'glql',
+      query_urgency: :low,
+      error_type: error_type,
+      client: client
+    }
+  end
+
   describe '.initialize_slis!' do
-    let(:endpoint_id) { 'Glql::BaseController#execute' }
-    let(:possible_glql_labels) do
+    include StubENV
+
+    where(:fleet, :endpoint_clients) do
+      ui_other = ['Glql::BaseController#execute', 'other']
+      api_other = ['POST /api/:version/glql', 'other']
+      api_duo_agent = ['POST /api/:version/glql', 'duo_agent']
+
       [
-        { endpoint_id: endpoint_id, error_type: :query_aborted, feature_category: :code_review_workflow,
-          query_urgency: :low },
-        { endpoint_id: endpoint_id, error_type: :query_aborted, feature_category: :not_owned, query_urgency: :low },
-        { endpoint_id: endpoint_id, error_type: :query_aborted, feature_category: :portfolio_management,
-          query_urgency: :low },
-        { endpoint_id: endpoint_id, error_type: :query_aborted, feature_category: :team_planning, query_urgency: :low },
-        { endpoint_id: endpoint_id, error_type: :query_aborted, feature_category: :wiki, query_urgency: :low },
-        { endpoint_id: endpoint_id, error_type: :other, feature_category: :code_review_workflow, query_urgency: :low },
-        { endpoint_id: endpoint_id, error_type: :other, feature_category: :not_owned, query_urgency: :low },
-        { endpoint_id: endpoint_id, error_type: :other, feature_category: :portfolio_management, query_urgency: :low },
-        { endpoint_id: endpoint_id, error_type: :other, feature_category: :team_planning, query_urgency: :low },
-        { endpoint_id: endpoint_id, error_type: :other, feature_category: :wiki, query_urgency: :low },
-        { endpoint_id: endpoint_id, error_type: nil, feature_category: :code_review_workflow, query_urgency: :low },
-        { endpoint_id: endpoint_id, error_type: nil, feature_category: :not_owned, query_urgency: :low },
-        { endpoint_id: endpoint_id, error_type: nil, feature_category: :portfolio_management, query_urgency: :low },
-        { endpoint_id: endpoint_id, error_type: nil, feature_category: :team_planning, query_urgency: :low },
-        { endpoint_id: endpoint_id, error_type: nil, feature_category: :wiki, query_urgency: :low }
+        ['api', [ui_other, api_other]],
+        ['ai-assisted', [api_duo_agent]],
+        ['web', []],
+        [nil, [ui_other, api_other, api_duo_agent]]
       ]
     end
 
-    it 'initializes Apdex SLIs for glql' do
-      expect(Gitlab::Metrics::Sli::Apdex).to receive(:initialize_sli).with(
-        :glql,
-        array_including(possible_glql_labels)
-      )
+    with_them do
+      before do
+        allow(Gitlab::Metrics::Sli::Apdex).to receive(:initialize_sli)
+        allow(Gitlab::Metrics::Sli::ErrorRate).to receive(:initialize_sli)
+        stub_env('GITLAB_METRICS_INITIALIZE', fleet)
 
-      described_class.initialize_slis!
+        described_class.initialize_slis!
+      end
+
+      it 'initializes Apdex SLIs with the labels of queries that did not fail' do
+        expect(Gitlab::Metrics::Sli::Apdex).to have_received(:initialize_sli).with(
+          :glql,
+          match_array(endpoint_clients.map { |endpoint_id, client| glql_labels(endpoint_id, nil, client) })
+        )
+      end
+
+      it 'initializes ErrorRate SLIs with every error type' do
+        expected_labels = endpoint_clients.product([:query_aborted, :other, nil]).map do |(endpoint_id, client), type|
+          glql_labels(endpoint_id, type, client)
+        end
+
+        expect(Gitlab::Metrics::Sli::ErrorRate).to have_received(:initialize_sli).with(
+          :glql,
+          match_array(expected_labels)
+        )
+      end
+    end
+  end
+
+  describe '.labels' do
+    using RSpec::Parameterized::TableSyntax
+
+    where(:duo_agent, :client) do
+      true  | 'duo_agent'
+      false | 'other'
     end
 
-    it 'initializes ErrorRate SLIs for glql' do
-      expect(Gitlab::Metrics::Sli::ErrorRate).to receive(:initialize_sli).with(
-        :glql,
-        array_including(possible_glql_labels)
-      )
-
-      described_class.initialize_slis!
+    with_them do
+      it 'returns the labels the SLIs are initialized with' do
+        expect(described_class.labels(endpoint_id: 'POST /api/:version/glql', error_type: :other, duo_agent: duo_agent))
+          .to eq(glql_labels('POST /api/:version/glql', :other, client))
+      end
     end
   end
 

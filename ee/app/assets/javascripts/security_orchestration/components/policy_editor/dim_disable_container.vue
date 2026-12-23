@@ -1,5 +1,6 @@
 <script>
 export default {
+  name: 'DimDisableContainer',
   props: {
     disabled: {
       type: Boolean,
@@ -12,10 +13,10 @@ export default {
 
 <template>
   <div class="gl-relative gl-mt-7">
-    <slot name="title"></slot>
+    <slot name="title" />
 
-    <slot v-if="disabled" name="disabled"></slot>
-    <slot v-else></slot>
+    <slot v-if="disabled" name="disabled" />
+    <slot v-else />
 
     <div
       v-if="disabled"

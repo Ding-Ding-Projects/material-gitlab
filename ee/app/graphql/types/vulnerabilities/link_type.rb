@@ -2,7 +2,7 @@
 
 module Types
   module Vulnerabilities
-    class LinkType < BaseObject # rubocop:disable Graphql/AuthorizeTypes(This can be only accessible through vulnerability type)
+    class LinkType < BaseObject # rubocop:disable Graphql/AuthorizeTypes -- This can be only accessible through vulnerability type
       graphql_name 'VulnerabilityLink'
       description 'Represents a link related to a vulnerability'
 

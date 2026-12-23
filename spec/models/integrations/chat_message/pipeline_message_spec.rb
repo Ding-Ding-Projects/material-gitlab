@@ -42,19 +42,20 @@ RSpec.describe Integrations::ChatMessage::PipelineMessage do
   let(:has_yaml_errors) { false }
 
   before do
-    test_commit = double("A test commit", committer: args[:user], title: "A test commit message")
+    test_commit = instance_double(Commit, committer: args[:user], title: "A test commit message")
     test_project = build(:project, name: args[:project][:name])
 
-    allow(test_project).to receive(:commit_by).and_return(test_commit)
-    allow(test_project).to receive(:web_url).and_return(args[:project][:web_url])
+    allow(test_project).to receive_messages(commit_by: test_commit, web_url: args[:project][:web_url])
     allow(test_project).to receive(:avatar_url).with(no_args).and_return("/avatar")
     allow(test_project).to receive(:avatar_url).with(only_path: false).and_return(args[:project][:avatar_url])
     allow(Project).to receive(:find) { test_project }
 
-    test_pipeline = build(:ci_empty_pipeline, name: 'Build pipeline')
+    test_pipeline = build(:ci_pipeline, name: 'Build pipeline')
 
-    allow(test_pipeline).to receive(:has_yaml_errors?).and_return(has_yaml_errors)
-    allow(test_pipeline).to receive(:error_messages).and_return("yaml error description here")
+    allow(test_pipeline).to receive_messages(
+      has_yaml_errors?: has_yaml_errors,
+      error_messages: "yaml error description here"
+    )
     allow(Ci::Pipeline).to receive(:find) { test_pipeline }
 
     allow(Gitlab::UrlBuilder).to receive(:build).with(test_commit).and_return("http://example.com/commit")
@@ -62,6 +63,29 @@ RSpec.describe Integrations::ChatMessage::PipelineMessage do
   end
 
   it_behaves_like Integrations::ChatMessage
+
+  context 'with HTML formatting', feature_category: :integrations do
+    subject(:message) { described_class.new(args) }
+
+    let(:args) do
+      super().deep_merge(
+        html: true,
+        project: { name: 'Project_<example> & tools' },
+        user: { name: 'Example_<reviewer> & "name"', username: 'example_bot' },
+        object_attributes: { ref: 'topic_<example>&tools' }
+      )
+    end
+
+    it 'escapes external text while preserving generated links' do
+      expect(message.summary).to eq(
+        '<a href="http://example.gitlab.com">Project_&lt;example&gt; &amp; tools</a>: ' \
+          'Pipeline <a href="http://example.gitlab.com/-/pipelines/123">#123</a> ' \
+          'of branch <a href="http://example.gitlab.com/-/commits/topic_&lt;example&gt;&amp;tools">' \
+          'topic_&lt;example&gt;&amp;tools</a> by ' \
+          'Example_&lt;reviewer&gt; &amp; &quot;name&quot; (example_bot) has passed in 02:00:10'
+      )
+    end
+  end
 
   it 'returns an empty pretext' do
     expect(subject.pretext).to be_empty
@@ -158,7 +182,7 @@ RSpec.describe Integrations::ChatMessage::PipelineMessage do
     expect(subject.attachments.first[:color]).to eq('good')
   end
 
-  context "when the pipeline failed" do
+  context "when the pipeline failed, for the attachment" do
     before do
       args[:object_attributes][:status] = 'failed'
     end
@@ -168,7 +192,7 @@ RSpec.describe Integrations::ChatMessage::PipelineMessage do
     end
   end
 
-  context "when the pipeline passed with warnings" do
+  context "when the pipeline passed with warnings, for the attachment" do
     before do
       args[:object_attributes][:detailed_status] = 'passed with warnings'
     end
@@ -190,7 +214,7 @@ RSpec.describe Integrations::ChatMessage::PipelineMessage do
     expect(subject.attachments.first[:author_link]).to eq('http://example.gitlab.com/hacker')
   end
 
-  context 'when no user is provided because the pipeline was triggered by the API' do
+  context 'when no user is provided because the pipeline was triggered by the API, for the attachment' do
     before do
       args[:user] = nil
     end

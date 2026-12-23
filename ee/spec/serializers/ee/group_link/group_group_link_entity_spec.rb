@@ -34,10 +34,12 @@ RSpec.describe GroupLink::GroupGroupLinkEntity, feature_category: :system_access
 
       it 'exposes `custom_roles`' do
         expect(as_json[:custom_roles]).to eq([
-          member_role_id: member_role.id,
-          name: member_role.name,
-          description: member_role.description,
-          base_access_level: member_role.base_access_level
+          {
+            member_role_id: member_role.id,
+            name: member_role.name,
+            description: member_role.description,
+            base_access_level: member_role.base_access_level
+          }
         ])
       end
 

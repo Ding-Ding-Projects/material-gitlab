@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Gitaly
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 gitlab_dedicated: no
 title: リポジトリのストレージ
 description: GitLabがリポジトリデータを保存する方法。
@@ -141,7 +141,7 @@ Railsコンソールを使用してプロジェクトのフルパスを調べる
 ```
 
 > [!warning]
-> `@pools`ディレクトリに保存されているオブジェクトプールリポジトリで、`git prune`または`git gc`を実行しないでください。これらの操作を行うと、オブジェクトプールに依存している通常のリポジトリでデータが失われる可能性があります。
+> `@pools`ディレクトリに保存されているオブジェクトプールリポジトリでは、`git prune`または`git gc`を実行しないでください。これらの操作を行うと、オブジェクトプールに依存している通常のリポジトリでデータが失われる可能性があります。
 
 ### ハッシュ化されたオブジェクトプールストレージパスを変換する {#translate-hashed-object-pool-storage-paths}
 

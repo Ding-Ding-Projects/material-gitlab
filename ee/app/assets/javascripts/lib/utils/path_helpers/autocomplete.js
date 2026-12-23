@@ -3,7 +3,7 @@
 // To regenerate, run: bin/rake gitlab:js:routes
 
 import { __jsr } from '~/lib/utils/path_helpers/core';
-import { hasOrganizationScopedPaths } from '~/lib/utils/path_helpers/utils';
+import { resolveOrganizationScope } from '~/lib/utils/path_helpers/utils';
 
 
 /**
@@ -15,17 +15,20 @@ import { hasOrganizationScopedPaths } from '~/lib/utils/path_helpers/utils';
  * - controller#action: `autocomplete#project_groups`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const autocompleteProjectGroupsPath = /*#__PURE__*/ (...args) => {
   const _organizationAutocompleteProjectGroupsPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"autocomplete"],[2,[7,"/"],[2,[6,"project_groups"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
   const _autocompleteProjectGroupsPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"autocomplete"],[2,[7,"/"],[2,[6,"project_groups"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _organizationAutocompleteProjectGroupsPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _organizationAutocompleteProjectGroupsPath(organizationPath, ...routeArgs);
   }
 
-  return _autocompleteProjectGroupsPath(...args);
+  return _autocompleteProjectGroupsPath(...routeArgs);
 };
 
 /**
@@ -37,17 +40,20 @@ export const autocompleteProjectGroupsPath = /*#__PURE__*/ (...args) => {
  * - controller#action: `autocomplete#project_routes`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const autocompleteProjectRoutesPath = /*#__PURE__*/ (...args) => {
   const _organizationAutocompleteProjectRoutesPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"autocomplete"],[2,[7,"/"],[2,[6,"project_routes"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
   const _autocompleteProjectRoutesPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"autocomplete"],[2,[7,"/"],[2,[6,"project_routes"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _organizationAutocompleteProjectRoutesPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _organizationAutocompleteProjectRoutesPath(organizationPath, ...routeArgs);
   }
 
-  return _autocompleteProjectRoutesPath(...args);
+  return _autocompleteProjectRoutesPath(...routeArgs);
 };
 
 /**
@@ -59,17 +65,20 @@ export const autocompleteProjectRoutesPath = /*#__PURE__*/ (...args) => {
  * - controller#action: `autocomplete#namespace_routes`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const autocompleteNamespaceRoutesPath = /*#__PURE__*/ (...args) => {
   const _organizationAutocompleteNamespaceRoutesPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"autocomplete"],[2,[7,"/"],[2,[6,"namespace_routes"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
   const _autocompleteNamespaceRoutesPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"autocomplete"],[2,[7,"/"],[2,[6,"namespace_routes"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _organizationAutocompleteNamespaceRoutesPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _organizationAutocompleteNamespaceRoutesPath(organizationPath, ...routeArgs);
   }
 
-  return _autocompleteNamespaceRoutesPath(...args);
+  return _autocompleteNamespaceRoutesPath(...routeArgs);
 };
 
 /**
@@ -81,16 +90,19 @@ export const autocompleteNamespaceRoutesPath = /*#__PURE__*/ (...args) => {
  * - controller#action: `autocomplete#group_subgroups`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const autocompleteGroupSubgroupsPath = /*#__PURE__*/ (...args) => {
   const _organizationAutocompleteGroupSubgroupsPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"autocomplete"],[2,[7,"/"],[2,[6,"group_subgroups"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
   const _autocompleteGroupSubgroupsPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"autocomplete"],[2,[7,"/"],[2,[6,"group_subgroups"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _organizationAutocompleteGroupSubgroupsPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _organizationAutocompleteGroupSubgroupsPath(organizationPath, ...routeArgs);
   }
 
-  return _autocompleteGroupSubgroupsPath(...args);
+  return _autocompleteGroupSubgroupsPath(...routeArgs);
 };
 

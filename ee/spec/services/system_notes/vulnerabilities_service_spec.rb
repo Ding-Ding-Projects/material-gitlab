@@ -6,22 +6,23 @@ RSpec.describe SystemNotes::VulnerabilitiesService, feature_category: :vulnerabi
   let_it_be(:project) { create(:project) }
   let_it_be(:author) { create(:user) }
 
-  let(:vulnerability) { create(:vulnerability, project: project) }
   let(:noteable) { vulnerability }
   let(:service) { described_class.new(noteable: vulnerability, container: project, author: author) }
 
   describe '#change_vulnerability_state' do
-    subject { service.change_vulnerability_state }
+    let_it_be_with_refind(:vulnerability) { create(:vulnerability, project: project, author: author) }
+
+    subject(:system_note) { service.change_vulnerability_state }
 
     context 'when no state transition is present' do
-      subject { service.change_vulnerability_state }
+      subject(:system_note) { service.change_vulnerability_state }
 
       it_behaves_like 'a system note', exclude_project: true do
         let(:action) { "vulnerability_detected" }
       end
 
       it 'creates the note text correctly' do
-        expect(subject.note).to eq("changed vulnerability status to Detected")
+        expect(system_note.note).to eq("changed vulnerability status to Detected")
       end
     end
 
@@ -31,7 +32,7 @@ RSpec.describe SystemNotes::VulnerabilitiesService, feature_category: :vulnerabi
       'confirmed' => 'dismissed'
     }.each do |from_state, to_state|
       context "state changed from #{from_state} to #{to_state}" do
-        let!(:state_transition) do
+        let_it_be(:state_transition) do
           create(:vulnerability_state_transition, vulnerability: vulnerability,
             from_state: from_state, to_state: to_state, comment: nil)
         end
@@ -41,15 +42,16 @@ RSpec.describe SystemNotes::VulnerabilitiesService, feature_category: :vulnerabi
         end
 
         it 'creates the note text correctly' do
-          expect(subject.note).to eq("changed vulnerability status from #{from_state.titleize} to #{to_state.titleize}")
+          expect(system_note.note)
+            .to eq("changed vulnerability status from #{from_state.titleize} to #{to_state.titleize}")
         end
       end
     end
 
     context 'when dismissal reason is present and state is dismissed' do
-      subject { service.change_vulnerability_state }
+      subject(:system_note) { service.change_vulnerability_state }
 
-      let!(:state_transition) do
+      let_it_be(:state_transition) do
         create(:vulnerability_state_transition, vulnerability: vulnerability, to_state: 'dismissed',
           dismissal_reason: :false_positive, comment: nil)
       end
@@ -59,14 +61,14 @@ RSpec.describe SystemNotes::VulnerabilitiesService, feature_category: :vulnerabi
       end
 
       it 'creates the note text correctly' do
-        expect(subject.note).to eq("changed vulnerability status from Detected to Dismissed: False Positive")
+        expect(system_note.note).to eq("changed vulnerability status from Detected to Dismissed: False Positive")
       end
     end
 
     context 'when dismissal reason is present and state is not dismissed' do
-      subject { service.change_vulnerability_state }
+      subject(:system_note) { service.change_vulnerability_state }
 
-      let!(:state_transition) do
+      let_it_be(:state_transition) do
         create(:vulnerability_state_transition, vulnerability: vulnerability, from_state: 'resolved',
           to_state: 'detected', dismissal_reason: :false_positive, comment: nil)
       end
@@ -76,27 +78,27 @@ RSpec.describe SystemNotes::VulnerabilitiesService, feature_category: :vulnerabi
       end
 
       it 'creates the note text correctly' do
-        expect(subject.note).to eq("reverted vulnerability status from Resolved to Detected")
+        expect(system_note.note).to eq("reverted vulnerability status from Resolved to Detected")
       end
     end
 
     context 'when the state transition comment exists' do
-      let!(:state_transition) do
+      let_it_be(:state_transition) do
         create(:vulnerability_state_transition, vulnerability: vulnerability, from_state: 'resolved',
           to_state: 'detected', comment: 'test')
       end
 
       it 'creates the note text correctly' do
-        expect(subject.note).to eq(
+        expect(system_note.note).to eq(
           'reverted vulnerability status from Resolved to Detected with the following comment: "test"'
         )
       end
     end
 
     context 'when body provided' do
-      subject { service.change_vulnerability_state(comment) }
+      subject(:system_note) { service.change_vulnerability_state(comment) }
 
-      let!(:state_transition) do
+      let_it_be(:state_transition) do
         create(:vulnerability_state_transition, vulnerability: vulnerability, from_state: 'resolved',
           to_state: 'detected')
       end
@@ -108,7 +110,7 @@ RSpec.describe SystemNotes::VulnerabilitiesService, feature_category: :vulnerabi
       end
 
       it 'creates the note text correctly' do
-        expect(subject.note).to eq(comment)
+        expect(system_note.note).to eq(comment)
       end
     end
   end

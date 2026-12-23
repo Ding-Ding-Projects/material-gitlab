@@ -48,7 +48,7 @@ RSpec.describe 'Password and authentication', feature_category: :system_access d
       end
 
       expect(page).to have_current_path profile_two_factor_auth_path, ignore_query: true
-      expect(page).not_to have_content(unlink_label)
+      expect(page).to have_no_content(unlink_label)
     end
 
     before do

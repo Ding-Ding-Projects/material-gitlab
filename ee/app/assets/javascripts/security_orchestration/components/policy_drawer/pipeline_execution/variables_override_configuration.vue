@@ -5,22 +5,6 @@ import ToggleList from 'ee/security_orchestration/components/scope/toggle_list.v
 import { s__ } from '~/locale';
 
 export default {
-  i18n: {
-    allowListHeader: s__('SecurityOrchestration|Allowlist details'),
-    denyListHeader: s__('SecurityOrchestration|Denylist details'),
-    deniedMessageNoExceptions: s__(
-      'SecurityOrchestration|Settings from outside of the policy cannot override variables when the policy runs.',
-    ),
-    deniedMessage: s__(
-      'SecurityOrchestration|Settings from outside of the policy cannot override variables when the policy runs, except for the variables defined in the allowlist.',
-    ),
-    allowMessageNoExceptions: s__(
-      'SecurityOrchestration|Settings from outside of the policy can override variables when the policy runs.',
-    ),
-    allowMessage: s__(
-      'SecurityOrchestration|Settings from outside of the policy can override variables when the policy runs, except the variables defined in the denylist.',
-    ),
-  },
   name: 'VariablesOverrideList',
   components: {
     GlAccordion,
@@ -46,16 +30,24 @@ export default {
     },
     accordionTitle() {
       return this.isVariablesOverrideAllowed
-        ? this.$options.i18n.denyListHeader
-        : this.$options.i18n.allowListHeader;
+        ? s__('SecurityOrchestration|Denylist details')
+        : s__('SecurityOrchestration|Allowlist details');
     },
     header() {
       const allowMessage = this.hasExceptions
-        ? this.$options.i18n.allowMessage
-        : this.$options.i18n.allowMessageNoExceptions;
+        ? s__(
+            'SecurityOrchestration|Settings from outside of the policy can override variables when the policy runs, except the variables defined in the denylist.',
+          )
+        : s__(
+            'SecurityOrchestration|Settings from outside of the policy can override variables when the policy runs.',
+          );
       const deniedMessage = this.hasExceptions
-        ? this.$options.i18n.deniedMessage
-        : this.$options.i18n.deniedMessageNoExceptions;
+        ? s__(
+            'SecurityOrchestration|Settings from outside of the policy cannot override variables when the policy runs, except for the variables defined in the allowlist.',
+          )
+        : s__(
+            'SecurityOrchestration|Settings from outside of the policy cannot override variables when the policy runs.',
+          );
 
       return this.isVariablesOverrideAllowed ? allowMessage : deniedMessage;
     },

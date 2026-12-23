@@ -17,12 +17,11 @@ RSpec.shared_examples 'generates metadata response "on-the-fly"' do
           'version' => package.version
         }
       }
-    }
-  end
+    }.tap do |metadata|
+      next unless Feature.enabled?(:npm_metadata_time, project.root_ancestor)
 
-  before do
-    Grape::Endpoint.before_each do |endpoint|
-      expect(endpoint).not_to receive(:present_carrierwave_file!) # rubocop:disable RSpec/ExpectInHook
+      published_at = Packages::Package.find(package.id).created_at.utc.iso8601(3)
+      metadata['time'] = { 'created' => published_at, 'modified' => published_at, package.version => published_at }
     end
   end
 
@@ -31,6 +30,10 @@ RSpec.shared_examples 'generates metadata response "on-the-fly"' do
   end
 
   it 'generates metadata response "on-the-fly"', :aggregate_failures do
+    Grape::Endpoint.before_each do |endpoint|
+      expect(endpoint).not_to receive(:present_carrierwave_file!)
+    end
+
     expect(Packages::Npm::GenerateMetadataService).to receive(:new).and_call_original
 
     subject

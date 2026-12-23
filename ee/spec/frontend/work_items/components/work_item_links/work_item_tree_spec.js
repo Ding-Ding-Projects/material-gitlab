@@ -10,7 +10,7 @@ import getWorkItemTreeQuery from '~/work_items/graphql/work_item_tree.query.grap
 import namespaceWorkItemTypesQuery from '~/work_items/graphql/namespace_work_item_types.query.graphql';
 import {
   namespaceWorkItemTypesQueryResponse,
-  workItemHierarchyTreeResponse,
+  workItemHierarchyTreeFeaturesResponse,
 } from 'ee_else_ce_jest/work_items/mock_data';
 
 Vue.use(VueApollo);
@@ -20,7 +20,7 @@ describe('WorkItemTree EE', () => {
 
   const workItemHierarchyTreeResponseHandler = jest
     .fn()
-    .mockResolvedValue(workItemHierarchyTreeResponse);
+    .mockResolvedValue(workItemHierarchyTreeFeaturesResponse);
   const namespaceWorkItemTypesQueryHandler = jest
     .fn()
     .mockResolvedValue(namespaceWorkItemTypesQueryResponse);

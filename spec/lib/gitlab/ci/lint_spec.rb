@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'spec_helper'
+require 'labkit/rspec/matchers'
 
 RSpec.describe Gitlab::Ci::Lint, feature_category: :pipeline_composition do
   let_it_be_with_refind(:project) { create(:project, :repository) }
@@ -14,11 +15,57 @@ RSpec.describe Gitlab::Ci::Lint, feature_category: :pipeline_composition do
       project: project,
       current_user: user,
       sha: sha,
-      verify_project_sha: verify_project_sha
+      verify_project_sha: verify_project_sha,
+      surface: :rest_post
     }.compact
   end
 
   let(:lint) { described_class.new(project: project, **kwargs) }
+
+  shared_examples 'returns jobs ordered by stage' do
+    let(:content) do
+      <<~YAML
+      stages: [build, test, deploy]
+      deploy:
+        stage: deploy
+        script: deploy
+      rspec:
+        stage: test
+        script: rspec
+      compile:
+        stage: build
+        script: compile
+      jest:
+        stage: test
+        script: jest
+      YAML
+    end
+
+    it 'orders jobs by stage, then by definition order' do
+      expect(subject.jobs.pluck(:name)).to eq(%w[compile rspec jest deploy])
+    end
+
+    it 'computes the builds only once' do
+      expect_next_instance_of(Gitlab::Ci::YamlProcessor::Result) do |result|
+        expect(result).to receive(:builds).once.and_call_original
+      end
+
+      subject
+    end
+  end
+
+  describe '#initialize' do
+    described_class::SURFACES.each do |surface|
+      it "accepts the #{surface} surface" do
+        expect { described_class.new(project: project, current_user: user, surface: surface) }.not_to raise_error
+      end
+    end
+
+    it 'raises for an unknown surface' do
+      expect { described_class.new(project: project, current_user: user, surface: :bogus) }
+        .to raise_error(ArgumentError, 'unknown lint surface: bogus')
+    end
+  end
 
   describe '#legacy_validate' do
     subject { lint.legacy_validate(content, dry_run: dry_run, ref: ref) }
@@ -58,7 +105,7 @@ RSpec.describe Gitlab::Ci::Lint, feature_category: :pipeline_composition do
         expect(build_job[:tag_list]).to eq([])
         expect(build_job[:environment]).to eq('staging')
         expect(build_job[:when]).to eq('manual')
-        expect(build_job[:allow_failure]).to eq(true)
+        expect(build_job[:allow_failure]).to be(true)
 
         rspec_job = subject.jobs.last
         expect(rspec_job[:name]).to eq('rspec')
@@ -69,7 +116,7 @@ RSpec.describe Gitlab::Ci::Lint, feature_category: :pipeline_composition do
         expect(rspec_job[:tag_list]).to eq(['docker'])
         expect(rspec_job.fetch(:environment)).to be_nil
         expect(rspec_job[:when]).to eq('on_success')
-        expect(rspec_job[:allow_failure]).to eq(false)
+        expect(rspec_job[:allow_failure]).to be(false)
       end
     end
 
@@ -250,9 +297,11 @@ RSpec.describe Gitlab::Ci::Lint, feature_category: :pipeline_composition do
         YAML
       end
 
-      before do
+      before_all do
         project.add_developer(user)
+      end
 
+      before do
         project.repository.create_file(
           project.creator,
           '.gitlab-ci-include.yml',
@@ -279,7 +328,7 @@ RSpec.describe Gitlab::Ci::Lint, feature_category: :pipeline_composition do
 
         expect(subject.includes).to contain_exactly(
           {
-            type: :file,
+            type: :project,
             location: '.gitlab-ci-include.yml',
             blob: "http://localhost/#{project.full_path}/-/blob/#{project.commit.sha}/.gitlab-ci-include.yml",
             raw: "http://localhost/#{project.full_path}/-/raw/#{project.commit.sha}/.gitlab-ci-include.yml",
@@ -308,7 +357,7 @@ RSpec.describe Gitlab::Ci::Lint, feature_category: :pipeline_composition do
 
           expect(subject.includes).to contain_exactly(
             {
-              type: :file,
+              type: :project,
               location: '.gitlab-ci-include.yml',
               blob: "http://localhost/#{project.full_path}/-/blob/#{project.commit.sha}/.gitlab-ci-include.yml",
               raw: "http://localhost/#{project.full_path}/-/raw/#{project.commit.sha}/.gitlab-ci-include.yml",
@@ -322,7 +371,7 @@ RSpec.describe Gitlab::Ci::Lint, feature_category: :pipeline_composition do
     end
 
     context 'when user has permissions to write the ref' do
-      before do
+      before_all do
         project.add_developer(user)
       end
 
@@ -341,6 +390,8 @@ RSpec.describe Gitlab::Ci::Lint, feature_category: :pipeline_composition do
         end
 
         it_behaves_like 'sets config metadata'
+
+        it_behaves_like 'returns jobs ordered by stage'
 
         include_context 'advanced validations' do
           it 'does not catch advanced logical errors' do
@@ -382,10 +433,12 @@ RSpec.describe Gitlab::Ci::Lint, feature_category: :pipeline_composition do
             HEREDOC
           end
 
+          before_all do
+            project.add_maintainer(user)
+          end
+
           before do
             create(:ci_variable, key: 'SECRET_TOKEN', value: 'secret!!!!!', project: project, protected: true)
-
-            project.add_maintainer(user)
 
             stub_request(:get, "https://test.example.com/secret!!!!!.yml")
           end
@@ -556,7 +609,7 @@ RSpec.describe Gitlab::Ci::Lint, feature_category: :pipeline_composition do
         HEREDOC
       end
 
-      before do
+      before_all do
         project.add_reporter(user)
       end
 
@@ -692,7 +745,7 @@ RSpec.describe Gitlab::Ci::Lint, feature_category: :pipeline_composition do
         expect(build_job[:tag_list]).to eq([])
         expect(build_job[:environment]).to eq('staging')
         expect(build_job[:when]).to eq('manual')
-        expect(build_job[:allow_failure]).to eq(true)
+        expect(build_job[:allow_failure]).to be(true)
 
         rspec_job = subject.jobs.last
         expect(rspec_job[:name]).to eq('rspec')
@@ -703,7 +756,7 @@ RSpec.describe Gitlab::Ci::Lint, feature_category: :pipeline_composition do
         expect(rspec_job[:tag_list]).to eq(['docker'])
         expect(rspec_job.fetch(:environment)).to be_nil
         expect(rspec_job[:when]).to eq('on_success')
-        expect(rspec_job[:allow_failure]).to eq(false)
+        expect(rspec_job[:allow_failure]).to be(false)
       end
     end
 
@@ -884,9 +937,11 @@ RSpec.describe Gitlab::Ci::Lint, feature_category: :pipeline_composition do
         YAML
       end
 
-      before do
+      before_all do
         project.add_developer(user)
+      end
 
+      before do
         project.repository.create_file(
           project.creator,
           '.gitlab-ci-include.yml',
@@ -908,7 +963,7 @@ RSpec.describe Gitlab::Ci::Lint, feature_category: :pipeline_composition do
       it 'expands the ref' do
         expect(subject.includes).to contain_exactly(
           {
-            type: :file,
+            type: :project,
             location: '.gitlab-ci-include.yml',
             blob: "http://localhost/#{project.full_path}/-/blob/#{project.commit.sha}/.gitlab-ci-include.yml",
             raw: "http://localhost/#{project.full_path}/-/raw/#{project.commit.sha}/.gitlab-ci-include.yml",
@@ -923,6 +978,10 @@ RSpec.describe Gitlab::Ci::Lint, feature_category: :pipeline_composition do
         let_it_be(:project) { create(:project, :repository) }
         let(:ref) { 'test' }
 
+        before_all do
+          project.add_developer(user)
+        end
+
         before do
           project.repository.add_tag(project.creator, 'test', project.commit.id)
         end
@@ -934,7 +993,7 @@ RSpec.describe Gitlab::Ci::Lint, feature_category: :pipeline_composition do
         it 'expands the ref' do
           expect(subject.includes).to contain_exactly(
             {
-              type: :file,
+              type: :project,
               location: '.gitlab-ci-include.yml',
               blob: "http://localhost/#{project.full_path}/-/blob/#{project.commit.sha}/.gitlab-ci-include.yml",
               raw: "http://localhost/#{project.full_path}/-/raw/#{project.commit.sha}/.gitlab-ci-include.yml",
@@ -948,7 +1007,7 @@ RSpec.describe Gitlab::Ci::Lint, feature_category: :pipeline_composition do
     end
 
     context 'when user has permissions to write the ref' do
-      before do
+      before_all do
         project.add_developer(user)
       end
 
@@ -970,6 +1029,8 @@ RSpec.describe Gitlab::Ci::Lint, feature_category: :pipeline_composition do
 
         it_behaves_like 'sets merged_yaml when the pipeline would be skipped'
 
+        it_behaves_like 'returns jobs ordered by stage'
+
         include_context 'advanced validations' do
           it 'does not catch advanced logical errors' do
             expect(subject).to be_valid
@@ -989,10 +1050,12 @@ RSpec.describe Gitlab::Ci::Lint, feature_category: :pipeline_composition do
             HEREDOC
           end
 
+          before_all do
+            project.add_maintainer(user)
+          end
+
           before do
             create(:ci_variable, key: 'SECRET_TOKEN', value: 'secret!!!!!', project: project, protected: true)
-
-            project.add_maintainer(user)
 
             stub_request(:get, "https://test.example.com/secret!!!!!.yml")
           end
@@ -1112,7 +1175,7 @@ RSpec.describe Gitlab::Ci::Lint, feature_category: :pipeline_composition do
         YAML
       end
 
-      before do
+      before_all do
         project.add_reporter(user)
       end
 
@@ -1171,8 +1234,8 @@ RSpec.describe Gitlab::Ci::Lint, feature_category: :pipeline_composition do
 
     subject(:validate) { lint.legacy_validate(content, dry_run: false) }
 
-    before do
-      project&.add_developer(user)
+    before_all do
+      project.add_developer(user)
     end
 
     context 'when the duration is under the threshold' do
@@ -1185,8 +1248,10 @@ RSpec.describe Gitlab::Ci::Lint, feature_category: :pipeline_composition do
 
     context 'when the durations exceeds the threshold' do
       let(:timer) do
+        elapsed = 0
+
         proc do
-          @timer = @timer.to_i + 30
+          elapsed += 30
         end
       end
 
@@ -1237,12 +1302,12 @@ RSpec.describe Gitlab::Ci::Lint, feature_category: :pipeline_composition do
       YAML
     end
 
-    before do
-      project&.add_developer(user)
+    before_all do
+      project.add_developer(user)
     end
 
     it 'does not break when the limiter is scoped to a nil user' do
-      expect { Gitlab::ApplicationRateLimiter.throttled?(:ci_lint, scope: [nil]) }
+      expect { Gitlab::ApplicationRateLimiter.throttled?(:ci_lint, scope: { user: nil }) }
         .not_to raise_error
     end
 
@@ -1251,53 +1316,27 @@ RSpec.describe Gitlab::Ci::Lint, feature_category: :pipeline_composition do
         before do
           allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
           allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
-            .with(:ci_lint, scope: [user]).and_return(true)
+            .with(:ci_lint, scope: { user: user }).and_return(true)
         end
 
-        context 'when ci_enforce_ci_lint_rate_limit is enabled' do
-          it 'raises a rate limit error without validating', :aggregate_failures do
-            expect(Gitlab::Ci::YamlProcessor).not_to receive(:new)
+        it 'raises a rate limit error without validating', :aggregate_failures do
+          expect(Gitlab::Ci::YamlProcessor).not_to receive(:new)
 
-            expect { subject }.to raise_error(described_class::RateLimitError)
-          end
-
-          it 'logs the throttled request' do
-            expect(Gitlab::AppJsonLogger).to receive(:info).with(
-              a_hash_including(
-                Labkit::Fields::CLASS_NAME => described_class.name,
-                Labkit::Fields::GL_PROJECT_ID => project&.id,
-                Labkit::Fields::GL_USER_ID => user.id,
-                throttled: true,
-                message: 'CI Lint rate limit exceeded'
-              )
-            )
-
-            expect { subject }.to raise_error(described_class::RateLimitError)
-          end
+          expect { subject }.to raise_error(described_class::RateLimitError)
         end
 
-        context 'when ci_enforce_ci_lint_rate_limit is disabled (log-only mode)' do
-          before do
-            stub_feature_flags(ci_enforce_ci_lint_rate_limit: false)
-          end
-
-          it 'validates normally and does not raise' do
-            expect { subject }.not_to raise_error
-          end
-
-          it 'logs the throttled request as not enforced' do
-            # Validation proceeds in log-only mode and may emit its own log entries.
-            allow(Gitlab::AppJsonLogger).to receive(:info)
-            expect(Gitlab::AppJsonLogger).to receive(:info).with(
-              a_hash_including(
-                Labkit::Fields::GL_USER_ID => user.id,
-                throttled: false,
-                message: 'CI Lint rate limit exceeded'
-              )
+        it 'logs the throttled request' do
+          expect(Gitlab::AppJsonLogger).to receive(:info).with(
+            a_hash_including(
+              Labkit::Fields::CLASS_NAME => described_class.name,
+              Labkit::Fields::GL_PROJECT_ID => project&.id,
+              Labkit::Fields::GL_USER_ID => user.id,
+              throttled: true,
+              message: 'CI Lint rate limit exceeded'
             )
+          )
 
-            subject
-          end
+          expect { subject }.to raise_error(described_class::RateLimitError)
         end
       end
 
@@ -1314,11 +1353,11 @@ RSpec.describe Gitlab::Ci::Lint, feature_category: :pipeline_composition do
       it_behaves_like 'rate-limited lint entry point'
 
       context 'when there is no current user' do
-        let(:lint) { described_class.new(project: project, current_user: nil) }
+        let(:lint) { described_class.new(project: project, current_user: nil, surface: :rest_post) }
 
         it 'checks the rate limit scoped to a nil user and does not raise', :aggregate_failures do
           expect(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
-            .with(:ci_lint, scope: [nil]).and_call_original
+            .with(:ci_lint, scope: { user: nil }).and_call_original
 
           expect { subject }.not_to raise_error
         end
@@ -1327,7 +1366,7 @@ RSpec.describe Gitlab::Ci::Lint, feature_category: :pipeline_composition do
           before do
             allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
             allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
-              .with(:ci_lint, scope: [nil]).and_return(true)
+              .with(:ci_lint, scope: { user: nil }).and_return(true)
           end
 
           it 'logs a nil user id and raises without a NoMethodError', :aggregate_failures do
@@ -1349,6 +1388,200 @@ RSpec.describe Gitlab::Ci::Lint, feature_category: :pipeline_composition do
       subject { lint.validate(content, dry_run: false, ref: ref) }
 
       it_behaves_like 'rate-limited lint entry point'
+
+      context 'when the pipeline creation limit is exceeded' do
+        let(:throttle_message) { 'Too many pipelines created in the last minute. Try again later.' }
+
+        before do
+          stub_application_setting(pipeline_limit_per_user: 1)
+          stub_feature_flags(ci_enforce_throttle_pipelines_creation_override: false)
+        end
+
+        it 'excludes static lint requests from the limit' do
+          lint.validate(content, dry_run: false, ref: ref)
+
+          expect(subject.errors).not_to include(throttle_message)
+        end
+
+        context 'when simulating a pipeline' do
+          subject { lint.validate(content, dry_run: true, ref: ref) }
+
+          it 'applies the limit' do
+            lint.validate(content, dry_run: true, ref: ref)
+
+            expect(subject.errors).to include(throttle_message)
+          end
+        end
+      end
+    end
+  end
+
+  describe 'lint_ci_config UX SLI', :freeze_time do
+    let(:lint) { described_class.new(project: project, current_user: user, surface: :rest_post) }
+    let(:sli_logger) { Labkit::UserExperienceSli.configuration.logger }
+    let(:dry_run) { false }
+    let(:content) { valid_content }
+
+    let(:valid_content) do
+      <<~YAML
+      build:
+        script: echo
+      YAML
+    end
+
+    before_all do
+      project.add_developer(user)
+    end
+
+    before do
+      allow(sli_logger).to receive(:info).and_call_original
+    end
+
+    shared_examples 'measured lint entry point' do
+      it 'observes the experience and logs a valid result', :aggregate_failures do
+        expect { lint_call }.to observed_user_experience(:lint_ci_config)
+
+        expect(sli_logger).to have_received(:info).with(
+          hash_including(
+            checkpoint: 'end', lint_result: :valid, lint_surface: :rest_post,
+            Labkit::Fields::GL_PROJECT_ID => project.id
+          )
+        )
+      end
+
+      context 'when the content is invalid' do
+        let(:content) do
+          <<~YAML
+          build:
+            invalid: syntax
+          YAML
+        end
+
+        it 'observes without an SLI error and logs an invalid result', :aggregate_failures do
+          expect { lint_call }.to observed_user_experience(:lint_ci_config, error: false)
+
+          expect(sli_logger).to have_received(:info).with(hash_including(checkpoint: 'end', lint_result: :invalid))
+        end
+      end
+
+      context 'when resolving includes times out' do
+        let(:content) do
+          <<~YAML
+          include: other.yml
+          build:
+            script: echo
+          YAML
+        end
+
+        before do
+          allow_next_instance_of(Gitlab::Ci::Config::External::Context) do |instance|
+            allow(instance).to receive(:execution_expired?).and_return(true)
+          end
+        end
+
+        it 'observes an SLI error and still returns the invalid lint result', :aggregate_failures do
+          result = nil
+
+          expect { result = lint_call }.to observed_user_experience(:lint_ci_config, error: true)
+
+          expect(result.status).to eq(:invalid)
+          expect(result.errors).to include(Gitlab::Ci::Config::TIMEOUT_MESSAGE)
+          expect(sli_logger).to have_received(:info)
+            .with(hash_including(checkpoint: 'end', lint_result: :timeout, error: true))
+        end
+      end
+
+      context 'when validation raises' do
+        before do
+          allow_next_instance_of(collaborator_class) do |instance|
+            allow(instance).to receive(:execute).and_raise(StandardError, 'boom')
+          end
+        end
+
+        it 'observes an SLI error, logs the outcome, and re-raises', :aggregate_failures do
+          expect do
+            expect { lint_call }.to raise_error(StandardError, 'boom')
+          end.to observed_user_experience(:lint_ci_config, error: true)
+
+          expect(sli_logger).to have_received(:info)
+            .with(hash_including(checkpoint: 'end', lint_result: :error, error: true))
+        end
+      end
+
+      context 'when the SLI emission raises' do
+        before do
+          allow(Labkit::UserExperienceSli).to receive(:observed).and_raise(StandardError, 'labkit down')
+        end
+
+        it 'tracks the exception and still returns the lint result', :aggregate_failures do
+          expect(Gitlab::ErrorTracking).to receive(:track_exception).with(
+            an_instance_of(StandardError), lint_surface: :rest_post, Labkit::Fields::GL_PROJECT_ID.to_sym => project.id
+          )
+
+          expect(lint_call.status).to eq(:valid)
+        end
+      end
+
+      context 'when dry_run is set' do
+        let(:dry_run) { true }
+
+        it 'does not start the experience' do
+          expect { lint_call }.not_to start_user_experience(:lint_ci_config)
+        end
+      end
+
+      context 'when called from the Rails console' do
+        let(:lint) { described_class.new(project: project, current_user: user, surface: :rails_console) }
+
+        it 'returns the lint result without starting the experience', :aggregate_failures do
+          result = nil
+
+          expect { result = lint_call }.not_to start_user_experience(:lint_ci_config)
+
+          expect(result.status).to eq(:valid)
+        end
+      end
+
+      context 'when the request is rate limited' do
+        before do
+          allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+          allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+            .with(:ci_lint, scope: { user: user }).and_return(true)
+        end
+
+        it 'raises before starting the experience' do
+          expect do
+            expect { lint_call }.to raise_error(described_class::RateLimitError)
+          end.not_to start_user_experience(:lint_ci_config)
+        end
+      end
+    end
+
+    describe '#legacy_validate' do
+      subject(:lint_call) { lint.legacy_validate(content, dry_run: dry_run) }
+
+      let(:collaborator_class) { Gitlab::Ci::YamlProcessor }
+
+      it_behaves_like 'measured lint entry point'
+
+      context 'when there is no project' do
+        let(:lint) { described_class.new(project: nil, current_user: user, surface: :rest_post) }
+
+        it 'observes the experience without a project id', :aggregate_failures do
+          expect { lint_call }.to observed_user_experience(:lint_ci_config)
+
+          expect(sli_logger).to have_received(:info)
+            .with(hash_including(checkpoint: 'end', lint_result: :valid, lint_surface: :rest_post))
+        end
+      end
+    end
+
+    describe '#validate' do
+      subject(:lint_call) { lint.validate(content, dry_run: dry_run, ref: ref) }
+
+      let(:collaborator_class) { ::Ci::CreatePipelineService }
+
+      it_behaves_like 'measured lint entry point'
     end
   end
 end

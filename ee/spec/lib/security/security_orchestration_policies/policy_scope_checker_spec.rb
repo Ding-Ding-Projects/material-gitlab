@@ -31,7 +31,6 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PolicyScopeChecker, feat
 
   shared_examples 'scoped security attribute checker' do |scope_key:, template_type:, category_name:, attribute_1_name:,
     attribute_2_name:|
-
     let_it_be(:category) do
       create(:security_category, namespace: root_group, template_type: template_type, name: category_name)
     end
@@ -110,18 +109,6 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PolicyScopeChecker, feat
       let(:policy_scope) { { scope_key => {} } }
 
       it 'treats empty scope as no scope restriction and returns true' do
-        is_expected.to be true
-      end
-    end
-
-    context 'when security_attributes_policy_scope feature flag is disabled' do
-      before do
-        stub_feature_flags(security_attributes_policy_scope: false)
-      end
-
-      let(:policy_scope) { { scope_key => { including: [{ id: attribute_1.id }] } } }
-
-      it 'ignores the scope and returns true' do
         is_expected.to be true
       end
     end
@@ -907,16 +894,6 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PolicyScopeChecker, feat
 
         it 'enforces the security attribute scope and returns false' do
           is_expected.to be false
-        end
-
-        context 'when the feature flag is disabled' do
-          before do
-            stub_feature_flags(security_attributes_policy_scope: false)
-          end
-
-          it 'ignores the security attribute scope and returns true' do
-            is_expected.to be true
-          end
         end
       end
     end

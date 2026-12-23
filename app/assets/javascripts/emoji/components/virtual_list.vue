@@ -21,6 +21,21 @@ export default {
       required: false,
       default: 0,
     },
+    activeCategory: {
+      type: String,
+      required: false,
+      default: '',
+    },
+    activeEmoji: {
+      type: String,
+      required: false,
+      default: '',
+    },
+    idPrefix: {
+      type: String,
+      required: false,
+      default: '',
+    },
   },
   emits: ['select-emoji', 'scroll'],
   computed: {
@@ -59,6 +74,12 @@ export default {
       }
     },
   },
+  mounted() {
+    // The picker re-creates this list when the skin tone changes; start where the previous list was.
+    if (this.scrollTop) {
+      this.$refs.container.scrollTop = this.scrollTop;
+    }
+  },
   methods: {
     handleScroll(e) {
       this.$emit('scroll', { offset: e.target.scrollTop });
@@ -87,6 +108,8 @@ export default {
         v-show="visibleItems.some((v) => v.key === item.key)"
         :category="item.key"
         :emojis="item.emojis"
+        :active-emoji="activeCategory === item.key ? activeEmoji : ''"
+        :id-prefix="idPrefix"
         @click="$emit('select-emoji', $event)"
       />
     </div>

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe AppConfig::CascadeDuoFeaturesEnabledWorker, type: :worker, feature_category: :ai_abstraction_layer do
+RSpec.describe AppConfig::CascadeDuoFeaturesEnabledWorker, feature_category: :ai_abstraction_layer do
   let(:duo_features_enabled) { true }
 
   subject(:worker) { described_class.new }

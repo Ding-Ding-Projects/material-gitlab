@@ -18,13 +18,34 @@ RSpec.describe API::NpmInstancePackages, feature_category: :package_registry do
     it_behaves_like 'handling get metadata requests', scope: :instance
     it_behaves_like 'rejects invalid package names'
     it_behaves_like 'handling get metadata requests for packages in multiple projects'
+    it_behaves_like 'handling get metadata requests from the project metadata cache'
 
-    context 'when metadata cache exists' do
-      let_it_be(:npm_metadata_cache) { create(:npm_metadata_cache, package_name: package.name, project_id: project.id) }
+    context 'with an unscoped package name and request forwarding disabled' do
+      include_context 'dependency proxy helpers context'
 
-      subject { get(url) }
+      let(:package_name) { 'unscoped-package' }
 
-      it_behaves_like 'generates metadata response "on-the-fly"'
+      before do
+        set_npm_package_requests_forwarding(false, :instance)
+      end
+
+      it 'returns not found' do
+        get(url)
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+
+      context 'when npm_allow_packages_in_multiple_projects is disabled' do
+        before do
+          stub_feature_flags(npm_allow_packages_in_multiple_projects: false)
+        end
+
+        it 'returns not found' do
+          get(url)
+
+          expect(response).to have_gitlab_http_status(:not_found)
+        end
+      end
     end
   end
 

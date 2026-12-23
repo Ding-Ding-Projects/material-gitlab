@@ -61,7 +61,7 @@ export default {
     </template>
     <subscription-details-table :details="details" :subscription-type="subscription.type" />
     <template v-if="hasFooterContent" #footer>
-      <slot name="footer"></slot>
+      <slot name="footer" />
     </template>
   </gl-card>
 </template>

@@ -22,10 +22,11 @@ RSpec.describe API::CodeSuggestions, feature_category: :code_suggestions do
     }
   end
 
+  let_it_be(:project_creator) { create(:user) }
   let_it_be(:top_level_namespace) { create(:group) }
   let_it_be(:token) { 'generated-jwt' }
-  let_it_be(:test_project) { create(:project, :in_group) }
-  let_it_be(:organization) { create(:organization) }
+  let_it_be(:test_project) { create(:project, :in_group, creator: project_creator) }
+  let_it_be(:organization) { create(:common_organization) }
 
   let(:enabled_by_namespace_ids) { [] }
   let(:current_user) { nil }
@@ -55,22 +56,27 @@ RSpec.describe API::CodeSuggestions, feature_category: :code_suggestions do
 
   before do
     allow(Gitlab).to receive(:com?).and_return(is_saas)
+    stub_saas_features(gitlab_com_subscriptions: is_saas)
     allow(Ability).to receive(:allowed?).and_call_original
-    allow(Ability).to receive(:allowed?).with(authorized_user, :access_code_suggestions, :global)
-                                        .and_return(access_code_suggestions)
-    allow(Ability).to receive(:allowed?).with(unauthorized_user, :access_code_suggestions, :global)
-                                        .and_return(false)
+    [[], [:global]].each do |subject_args|
+      allow(Ability).to receive(:allowed?).with(authorized_user, :access_code_suggestions, *subject_args)
+                                          .and_return(access_code_suggestions)
+      allow(Ability).to receive(:allowed?).with(unauthorized_user, :access_code_suggestions, *subject_args)
+                                          .and_return(false)
+    end
 
     allow(::Ai::SelfHostedDapBilling).to receive(:self_hosted_dap_billing_enabled?).and_return(false)
 
-    allow(Gitlab::GlobalAnonymousId).to receive(:user_id).and_return(global_user_id)
-    allow(Gitlab::GlobalAnonymousId).to receive(:instance_id).and_return(global_instance_id)
+    allow(Gitlab::GlobalAnonymousId).to receive_messages(user_id: global_user_id, instance_id: global_instance_id)
 
     # rubocop:disable RSpec/AnyInstanceOf -- Spec creates multiple users in shared examples
     allow_any_instance_of(EE::User).to receive(:belongs_to_paid_namespace?).with(exclude_trials: true)
                                                                            .and_return(
                                                                              user_belongs_to_paid_non_trial_namespace
                                                                            )
+    allow_any_instance_of(EE::User).to receive(:belongs_to_paid_namespace?)
+      .with(hash_including(exclude_trials: true, include_all_memberships: true))
+      .and_return(user_belongs_to_paid_non_trial_namespace)
     # rubocop:enable RSpec/AnyInstanceOf
 
     allow(::CloudConnector::Tokens).to receive(:get)
@@ -78,7 +84,11 @@ RSpec.describe API::CodeSuggestions, feature_category: :code_suggestions do
         unit_primitive: unit_primitive_name,
         feature_setting: nil,
         resource: authorized_user,
-        extra_claims: hash_including(skip_usage_cutoff: false, gitlab_root_namespace_id: anything)
+        subject: authorized_user,
+        extra_claims: hash_including(
+          gitlab_team_member: false,
+          skip_usage_cutoff: false,
+          gitlab_root_namespace_id: anything)
       )
       .and_return(token)
 
@@ -94,8 +104,76 @@ RSpec.describe API::CodeSuggestions, feature_category: :code_suggestions do
 
     default_namespace_example_state
 
-    stub_feature_flags(incident_fail_over_completion_provider: false)
+    stub_feature_flags(incident_fail_over_completion_provider: false, internal_ai_usage: false)
     stub_current_organization(organization)
+  end
+
+  def api(path, user = nil, **kwargs)
+    shared_pat = case user
+                 when authorized_user then tokens[:api]
+                 when unauthorized_user then tokens[:unauthorized_user]
+                 end
+
+    return super(path, personal_access_token: shared_pat) if shared_pat && kwargs.empty?
+
+    super
+  end
+
+  shared_examples 'internal AI usage flag propagation' do
+    using RSpec::Parameterized::TableSyntax
+
+    where(:pilot_namespace, :expected_flags) do
+      ref(:billing_namespace)   | %w[expanded_ai_logging ai_model_release ai_model_catalog internal_ai_usage]
+      ref(:top_level_namespace) | %w[expanded_ai_logging ai_model_release ai_model_catalog]
+      false                     | %w[expanded_ai_logging ai_model_release ai_model_catalog]
+    end
+
+    with_them do
+      before do
+        stub_saas_features(gitlab_com_subscriptions: true)
+        stub_feature_flags(internal_ai_usage: pilot_namespace)
+      end
+
+      it 'forwards the pilot flag for the resolved billing namespace', :aggregate_failures do
+        expect(::CloudConnector::Tokens).to receive(:get).with(
+          hash_including(extra_claims: hash_including(gitlab_root_namespace_id: billing_namespace.id))
+        ).and_return(token)
+
+        post_api
+
+        expect(response).to have_gitlab_http_status(success_status)
+        expect(forwarded_headers['x-gitlab-root-namespace-id']).to eq(billing_namespace.id.to_s)
+        expect(forwarded_headers['x-gitlab-enabled-feature-flags'].split(',')).to match_array(expected_flags)
+      end
+    end
+  end
+
+  shared_examples 'billed namespace organization header' do
+    let_it_be(:user_organization) { create(:organization) }
+
+    before do
+      stub_current_organization(user_organization)
+      stub_feature_flags(code_suggestions_billed_namespace_organization: billing_namespace)
+    end
+
+    it 'sends the organization of the billed namespace', :aggregate_failures do
+      post_api
+
+      expect(response).to have_gitlab_http_status(success_status)
+      expect(forwarded_headers['x-gitlab-organization-id']).to eq(billing_namespace.organization_id.to_s)
+    end
+
+    context 'when code_suggestions_billed_namespace_organization is disabled' do
+      before do
+        stub_feature_flags(code_suggestions_billed_namespace_organization: false)
+      end
+
+      it 'sends the current organization' do
+        post_api
+
+        expect(forwarded_headers['x-gitlab-organization-id']).to eq(user_organization.id.to_s)
+      end
+    end
   end
 
   shared_examples 'a response' do |case_name|
@@ -298,11 +376,9 @@ RSpec.describe API::CodeSuggestions, feature_category: :code_suggestions do
     end
 
     shared_examples 'code completions endpoint' do
-      let(:gitlab_enabled_feature_flags) { ["ai_gateway_multi_default_models"] }
-      # When ai_gateway_multi_default_models is disabled, expanded_ai_logging is only pushed on SaaS.
-      # On self-managed, expanded_ai_logging is blocked by expanded_ai_logging_on_self_managed?,
-      # so the header is empty. Override this in self-managed contexts.
-      let(:gitlab_enabled_feature_flags_without_multi_default_models) { ["expanded_ai_logging"] }
+      let(:gitlab_enabled_feature_flags) do
+        ["ai_model_release,ai_model_catalog"]
+      end
 
       context 'when feature is disabled' do
         include_examples 'code suggestions feature disabled'
@@ -349,9 +425,26 @@ RSpec.describe API::CodeSuggestions, feature_category: :code_suggestions do
           end
         end
 
-        it 'delegates downstream service call to Workhorse with correct auth token' do
-          stub_feature_flags(code_completion_v4_endpoint: false)
+        it_behaves_like 'an endpoint with the AI users per IP limit' do
+          let(:user) { authorized_user }
+        end
 
+        context 'when the AI users per IP limit is exceeded' do
+          before do
+            allow_next_instance_of(Ai::UsersPerIpLimit) do |limit|
+              allow(limit).to receive(:throttled?).and_return(true)
+            end
+          end
+
+          it 'marks the error as coming from GitLab' do
+            post_api
+
+            expect(response).to have_gitlab_http_status(:too_many_requests)
+            expect(response.headers['X-GitLab-Error-Origin']).to eq('monolith')
+          end
+        end
+
+        it 'delegates downstream service call to Workhorse with correct auth token' do
           post_api
 
           expect(response).to have_gitlab_http_status(:ok)
@@ -359,9 +452,22 @@ RSpec.describe API::CodeSuggestions, feature_category: :code_suggestions do
           command, params = workhorse_send_data
           expect(command).to eq('send-url')
           expect(params).to include(
-            'URL' => "#{::Gitlab::AiGateway.url}/v2/code/completions",
+            'URL' => "#{::Gitlab::AiGateway.url}/v4/code/suggestions",
             'AllowRedirects' => false,
-            'Body' => body.merge(prompt_version: 1).to_json,
+            'Body' => {
+              prompt_components: [
+                {
+                  type: 'code_editor_completion',
+                  payload: {
+                    file_name: file_name,
+                    content_above_cursor: content_above_cursor,
+                    content_below_cursor: '',
+                    language_identifier: 'Python',
+                    stream: false
+                  }
+                }
+              ]
+            }.to_json,
             'Method' => 'POST',
             'ResponseHeaderTimeout' => '55s'
           )
@@ -381,34 +487,20 @@ RSpec.describe API::CodeSuggestions, feature_category: :code_suggestions do
           )
         end
 
-        it 'delegates the v4 code/suggestions request to Workhorse when code_completion_v4_endpoint is enabled' do
-          stub_feature_flags(code_completion_v4_endpoint: true)
+        context 'when context items are sent to the AI Gateway' do
+          let(:additional_params) do
+            { context: [{ type: 'file', name: 'main.go', content: 'package main' }] }
+          end
 
-          post_api
+          it 'sends each context item as a code_context prompt component' do
+            post_api
 
-          expect(response).to have_gitlab_http_status(:ok)
-          command, params = workhorse_send_data
-          expect(command).to eq('send-url')
-          expect(params).to include(
-            'URL' => "#{::Gitlab::AiGateway.url}/v4/code/suggestions",
-            'AllowRedirects' => false,
-            'Body' => body.merge(
-              prompt_components: [
-                {
-                  type: 'code_editor_completion',
-                  payload: {
-                    file_name: file_name,
-                    content_above_cursor: content_above_cursor,
-                    content_below_cursor: '',
-                    language_identifier: 'Python',
-                    stream: false
-                  }
-                }
-              ]
-            ).to_json,
-            'Method' => 'POST',
-            'ResponseHeaderTimeout' => '55s'
-          )
+            _, params = workhorse_send_data
+            expect(Gitlab::Json::SafeParser.parse(params['Body'])['prompt_components']).to include(
+              'type' => 'code_context',
+              'payload' => { 'type' => 'file', 'name' => 'main.go', 'content' => 'package main' }
+            )
+          end
         end
 
         context 'when expanded_ai_logging is disabled' do
@@ -419,114 +511,14 @@ RSpec.describe API::CodeSuggestions, feature_category: :code_suggestions do
             stub_feature_flags(expanded_ai_logging: [unauthorized_user])
           end
 
-          it 'delegates downstream service call to Workhorse with correct auth token' do
-            post_api
-            expect(response).to have_gitlab_http_status(:ok)
-            expect(response.body).to eq("".to_json)
-            _, params = workhorse_send_data
-            expect(params['Header']).to include("x-gitlab-enabled-feature-flags" => ["ai_gateway_multi_default_models"])
-          end
-        end
-
-        context 'when ai_gateway_multi_default_models is disabled' do
-          before do
-            # this will set Feature.enabled?(:ai_gateway_multi_default_models, unauthorized_user) to true
-            # and Feature.enabled?(:ai_gateway_multi_default_models, authorized_user) to false
-            # post_api is calling the api with authorized_user
-            stub_feature_flags(ai_gateway_multi_default_models: [unauthorized_user])
-          end
-
-          it 'delegates downstream service call to Workhorse without ai_gateway_multi_default_models flag' do
+          it 'delegates downstream service call to Workhorse with correct feature flags header' do
             post_api
             expect(response).to have_gitlab_http_status(:ok)
             expect(response.body).to eq("".to_json)
             _, params = workhorse_send_data
             expect(params['Header']).to include(
-              "x-gitlab-enabled-feature-flags" => gitlab_enabled_feature_flags_without_multi_default_models
+              "x-gitlab-enabled-feature-flags" => ["ai_model_release,ai_model_catalog"]
             )
-          end
-        end
-
-        context 'when incident_fail_over_completion_provider is enabled' do
-          before do
-            stub_feature_flags(
-              incident_fail_over_completion_provider: true,
-              code_completion_v4_endpoint: false
-            )
-          end
-
-          let(:current_user) { authorized_user }
-
-          it 'delegates downstream service call to Workhorse with correct auth token' do
-            post_api
-            expected_body = body.merge(
-              'model_provider' => 'anthropic',
-              'model_name' => 'claude-sonnet-4-20250514',
-              'prompt_version' => 3,
-              'prompt' => [
-                {
-                  "role" => "system",
-                  "content" => "You are a code completion tool that performs Fill-in-the-middle. Your task is to " \
-                    "complete the Python code between the given prefix and suffix inside the file 'test.py'.\n" \
-                    "Your task is to provide valid code without any additional explanations, comments, or feedback." \
-                    "\n\nImportant:\n- You MUST NOT output any additional human text or explanation.\n- You MUST " \
-                    "output code exclusively.\n- The suggested code MUST work by simply concatenating to the " \
-                    "provided code.\n- You MUST not include any sort of markdown markup.\n- You MUST NOT repeat or " \
-                    "modify any part of the prefix or suffix.\n- You MUST only provide the missing code that fits " \
-                    "between them.\n\nIf you are not able to complete code based on the given instructions, " \
-                    "return an empty result."
-                },
-                {
-                  "role" => "user",
-                  "content" => "<SUFFIX>\ndef add(x, y):\n  return x + y\n\ndef sub(x, y):\n  return x - " \
-                    "y\n\ndef multiple(x, y):\n  return x * y\n\ndef divide(x, y):\n  return x / y\n\n" \
-                    "def is_even(n: int) ->\n\n</SUFFIX>\n<PREFIX>\n\n</PREFIX>"
-                }
-              ]
-            )
-
-            expect(response).to have_gitlab_http_status(:ok)
-            expect(response.body).to eq("".to_json)
-            command, params = workhorse_send_data
-            expect(command).to eq('send-url')
-            expect(params).to include(
-              'URL' => "#{::Gitlab::AiGateway.url}/v2/code/completions",
-              'AllowRedirects' => false,
-              'Body' => expected_body.to_json,
-              'Method' => 'POST',
-              'ResponseHeaderTimeout' => '55s'
-            )
-            expect(params['Header']).to include(
-              'X-Gitlab-Authentication-Type' => ['oidc'],
-              'x-gitlab-instance-id' => [global_instance_id],
-              'x-gitlab-global-user-id' => [global_user_id],
-              'x-gitlab-user-id' => [current_user.id.to_s],
-              'x-gitlab-host-name' => [Gitlab.config.gitlab.host],
-              'x-gitlab-realm' => [gitlab_realm],
-              'x-gitlab-deployment-type' => [gitlab_deployment_type],
-              'Authorization' => ["Bearer #{token}"],
-              'Content-Type' => ['application/json'],
-              'User-Agent' => ['Super Awesome Browser 43.144.12'],
-              "x-gitlab-enabled-feature-flags" => gitlab_enabled_feature_flags,
-              "x-gitlab-project-id" => [test_project.id.to_s]
-            )
-          end
-        end
-
-        context 'when using Fireworks/Codestral' do
-          let(:fireworks_codestral_model_details) do
-            {
-              'model_provider' => 'fireworks_ai',
-              'model_name' => 'codestral-2508'
-            }
-          end
-
-          it 'sends a code completion request with the fireworks/codestral model details' do
-            post_api
-
-            _command, params = workhorse_send_data
-            code_completion_params = Gitlab::Json.parse(params['Body'])
-            expect(code_completion_params).to include(**fireworks_codestral_model_details)
           end
         end
 
@@ -879,7 +871,7 @@ RSpec.describe API::CodeSuggestions, feature_category: :code_suggestions do
       end
 
       context 'when user belongs to a namespace with an active code suggestions purchase' do
-        let(:add_on_purchase) { create(:gitlab_subscription_add_on_purchase, namespace: test_project.namespace) }
+        let_it_be(:add_on_purchase) { create(:gitlab_subscription_add_on_purchase, namespace: test_project.namespace) }
         let_it_be(:duo_core_add_on_purchase) { create(:gitlab_subscription_add_on_purchase, :duo_core) }
         let_it_be(:duo_enterprise_add_on_purchase) { create(:gitlab_subscription_add_on_purchase, :duo_enterprise) }
 
@@ -978,7 +970,7 @@ RSpec.describe API::CodeSuggestions, feature_category: :code_suggestions do
 
             context 'with no model pinned' do
               it 'sends requests to the code generation v4 endpoint without model_metadata' do
-                expected_body = body.merge(v3_saas_code_generation_prompt_components)
+                expected_body = v3_saas_code_generation_prompt_components
 
                 expect(Gitlab::Workhorse)
                   .to receive(:send_url)
@@ -1009,7 +1001,7 @@ RSpec.describe API::CodeSuggestions, feature_category: :code_suggestions do
                   }
                 }
 
-                expected_body = body.merge(v3_saas_code_generation_prompt_components, model_selection_body)
+                expected_body = v3_saas_code_generation_prompt_components.merge(model_selection_body)
                 expect(Gitlab::Workhorse)
                   .to receive(:send_url)
                   .with(
@@ -1101,9 +1093,6 @@ RSpec.describe API::CodeSuggestions, feature_category: :code_suggestions do
                   add_on_purchase: duo_core_add_on_purchase
                 )
 
-                # Ensure namespace settings pathway is empty
-                allow(authorized_user).to receive(:duo_core_ids_via_namespace_settings).and_return([])
-
                 post_api
 
                 _, params = workhorse_send_data
@@ -1133,9 +1122,6 @@ RSpec.describe API::CodeSuggestions, feature_category: :code_suggestions do
                 # Duo Core access via namespace settings (no add-on purchase required)
                 namespace_settings_group.namespace_settings.update!(duo_core_features_enabled: true)
 
-                allow(authorized_user).to receive(:duo_core_ids_via_namespace_settings)
-                  .and_return([namespace_settings_group.id])
-
                 post_api
 
                 _, params = workhorse_send_data
@@ -1157,7 +1143,7 @@ RSpec.describe API::CodeSuggestions, feature_category: :code_suggestions do
 
             context 'when body is too big' do
               before do
-                stub_const("#{described_class}::MAX_BODY_SIZE", 10)
+                stub_const("#{described_class.name}::MAX_BODY_SIZE", 10)
               end
 
               it 'returns an error' do
@@ -1178,11 +1164,219 @@ RSpec.describe API::CodeSuggestions, feature_category: :code_suggestions do
             end
           end
 
+          it_behaves_like 'internal AI usage flag propagation' do
+            let(:billing_namespace) { test_project.root_namespace }
+            let(:success_status) { :ok }
+            let(:forwarded_headers) { workhorse_send_data.last.fetch('Header').transform_values(&:first) }
+          end
+
+          it_behaves_like 'billed namespace organization header' do
+            let(:billing_namespace) { test_project.root_namespace }
+            let(:success_status) { :ok }
+            let(:forwarded_headers) { workhorse_send_data.last.fetch('Header').transform_values(&:first) }
+          end
+
           it_behaves_like 'code completions endpoint' do
-            let(:gitlab_enabled_feature_flags) { ["expanded_ai_logging,ai_gateway_multi_default_models"] }
+            let(:gitlab_enabled_feature_flags) do
+              ["expanded_ai_logging,ai_model_release,ai_model_catalog"]
+            end
           end
 
           it_behaves_like 'an endpoint authenticated with token', :ok
+
+          # The handler checks the seat for the task, and then the project policy
+          # checks it again. Both must share one add-on lookup per request.
+          context 'when the seat is checked more than once in one request', :saas do
+            it 'looks up the add-on seats once' do
+              expect(GitlabSubscriptions::AddOnPurchase).to receive(:for_active_add_ons).once.and_call_original
+
+              post_api
+
+              expect(response).to have_gitlab_http_status(:ok)
+            end
+          end
+
+          context 'when Code Suggestions is turned off for the instance' do
+            before do
+              ::Gitlab::CurrentSettings.current_application_settings.update!(duo_code_suggestions_availability: false)
+            end
+
+            it 'returns forbidden with the code_suggestions_disabled error' do
+              post_api
+
+              expect(response).to have_gitlab_http_status(:forbidden)
+              expect(response.headers['X-GitLab-Error-Origin']).to eq('monolith')
+              expect(json_response['error']).to eq('code_suggestions_disabled')
+            end
+          end
+
+          context 'when the request is for a project outside the namespace that is billed', :saas do
+            let_it_be(:personal_project) { create(:project, namespace: create(:namespace, owner: authorized_user)) }
+            let_it_be(:other_group_project) { create(:project, :in_group, :public, creator: project_creator) }
+
+            let(:additional_params) { { project_path: personal_project.full_path } }
+
+            it 'allows the request' do
+              post_api
+
+              expect(response).to have_gitlab_http_status(:ok)
+            end
+
+            context 'when the namespace that is billed has Code Suggestions turned off' do
+              before do
+                NamespaceSetting.find_by(namespace_id: add_on_purchase.namespace_id)
+                  .update!(duo_code_suggestions_availability: false)
+              end
+
+              it 'returns forbidden with the code_suggestions_disabled error' do
+                post_api
+
+                expect(response).to have_gitlab_http_status(:forbidden)
+                expect(json_response['error']).to eq('code_suggestions_disabled')
+              end
+
+              context 'when the request is for a public project in another group' do
+                let(:additional_params) { { project_path: other_group_project.full_path } }
+
+                it 'returns forbidden with the code_suggestions_disabled error' do
+                  post_api
+
+                  expect(response).to have_gitlab_http_status(:forbidden)
+                  expect(json_response['error']).to eq('code_suggestions_disabled')
+                end
+              end
+            end
+          end
+
+          context 'when GitLab Duo is turned off for the namespace', :saas do
+            # Mirrors what Ai::CascadeDuoSettingsService writes to descendants. Goes
+            # through the model because Project#project_setting builds an unsaved
+            # record when the project has no row yet.
+            def turn_duo_off_for(project)
+              Project.find(project.id).project_setting.update!(duo_features_enabled: false)
+            end
+
+            context 'when the request is for a project with GitLab Duo turned off' do
+              before do
+                turn_duo_off_for(test_project)
+              end
+
+              it 'returns unauthorized' do
+                post_api
+
+                expect(response).to have_gitlab_http_status(:unauthorized)
+                expect(response.headers['X-GitLab-Error-Origin']).to eq('monolith')
+              end
+            end
+
+            context 'when the request is for a project with Code Suggestions turned off' do
+              before do
+                Project.find(test_project.id).project_setting.update!(duo_code_suggestions_enabled: false)
+              end
+
+              it 'returns forbidden with the code_suggestions_disabled error' do
+                post_api
+
+                expect(response).to have_gitlab_http_status(:forbidden)
+                expect(response.headers['X-GitLab-Error-Origin']).to eq('monolith')
+                expect(json_response['error']).to eq('code_suggestions_disabled')
+              end
+
+              it 'still names the setting when GitLab Duo is also turned off' do
+                turn_duo_off_for(test_project)
+
+                post_api
+
+                expect(response).to have_gitlab_http_status(:forbidden)
+                expect(json_response['error']).to eq('code_suggestions_disabled')
+              end
+            end
+
+            context 'when no project_path is given' do
+              let(:additional_params) { { project_path: nil } }
+
+              context 'and the governing namespace has GitLab Duo turned off' do
+                before do
+                  allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+                    allow(authorizer).to receive(:governing_namespace).and_return(duo_disabled_group)
+                  end
+                end
+
+                let(:duo_disabled_group) do
+                  create(:group).tap do |group|
+                    group.namespace_settings.update!(duo_availability: 'never_on')
+                  end
+                end
+
+                it 'returns unauthorized' do
+                  post_api
+
+                  expect(response).to have_gitlab_http_status(:unauthorized)
+                end
+              end
+            end
+
+            context 'when project_path points at a project the user cannot read' do
+              let(:additional_params) { { project_path: foreign_project.full_path } }
+
+              let_it_be(:foreign_project) do
+                create(:project, :in_group, creator: project_creator).tap do |project|
+                  project.project_setting.update!(duo_features_enabled: false)
+                end
+              end
+
+              it 'returns ok, because we fall back to the governing namespace' do
+                expect(Project.find(foreign_project.id).duo_features_enabled).to be(false)
+
+                post_api
+
+                expect(response).to have_gitlab_http_status(:ok)
+              end
+            end
+
+            # The user can read this project but is not a member of its group, and has
+            # no default Duo namespace. Before the policy move, governing_namespace
+            # was nil here and the request was allowed. Now the project setting
+            # wins: the project Owner turned Duo off, so we block.
+            context 'when project_path points at a public project in a group the user is not a member of' do
+              let(:additional_params) { { project_path: public_project.full_path } }
+
+              let_it_be(:public_project) do
+                create(:project, :public, :in_group, creator: project_creator).tap do |project|
+                  project.project_setting.update!(duo_features_enabled: false)
+                end
+              end
+
+              before do
+                allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+                  allow(authorizer).to receive(:governing_namespace).and_return(nil)
+                end
+              end
+
+              it 'returns unauthorized, because the project setting wins' do
+                expect(Project.find(public_project.id).duo_features_enabled).to be(false)
+
+                post_api
+
+                expect(response).to have_gitlab_http_status(:unauthorized)
+              end
+            end
+
+            context 'when the root group is "Off by default" and the project opted back in' do
+              before do
+                Group.find(test_project.root_ancestor.id).namespace_settings
+                     .update!(duo_availability: 'default_off')
+                Project.find(test_project.id).project_setting
+                       .update!(duo_features_enabled: true)
+              end
+
+              it 'returns ok, because an unlocked parent can be overridden' do
+                post_api
+
+                expect(response).to have_gitlab_http_status(:ok)
+              end
+            end
+          end
         end
       end
     end
@@ -1211,7 +1405,8 @@ RSpec.describe API::CodeSuggestions, feature_category: :code_suggestions do
             unit_primitive: unit_primitive_name,
             feature_setting: nil,
             resource: authorized_user,
-            extra_claims: { skip_usage_cutoff: false }
+            subject: authorized_user,
+            extra_claims: hash_including(gitlab_team_member: false, skip_usage_cutoff: false)
           )
           .and_return(token)
       end
@@ -1267,16 +1462,12 @@ RSpec.describe API::CodeSuggestions, feature_category: :code_suggestions do
         end
       end
 
-      it_behaves_like 'code completions endpoint' do
-        # On self-managed, expanded_ai_logging is blocked by expanded_ai_logging_on_self_managed?,
-        # so when ai_gateway_multi_default_models is also disabled, the feature flags header is empty.
-        let(:gitlab_enabled_feature_flags_without_multi_default_models) { [""] }
-      end
+      it_behaves_like 'code completions endpoint'
 
       it_behaves_like 'an endpoint authenticated with token', :ok
 
       context 'when there is no active code suggestions token' do
-        before do
+        before_all do
           create(:service_access_token, :expired, token: token)
         end
 
@@ -1317,9 +1508,12 @@ RSpec.describe API::CodeSuggestions, feature_category: :code_suggestions do
           'X-Gitlab-Authentication-Type' => 'oidc',
           'x-gitlab-feature-enabled-by-namespace-ids' => enabled_by_namespace_ids.join(','),
           'x-gitlab-subject-type' => 'human',
+          'x-gitlab-billing-subject-id' => current_user.id.to_s,
+          'x-gitlab-billing-subject-global-user-id' => global_user_id,
           "x-gitlab-feature-enablement-type" => 'duo_pro',
           'x-gitlab-unit-primitive' => 'complete_code',
-          'x-gitlab-enabled-feature-flags' => 'expanded_ai_logging,ai_gateway_multi_default_models',
+          'x-gitlab-enabled-feature-flags' =>
+            'expanded_ai_logging,ai_model_release,ai_model_catalog',
           "x-gitlab-enabled-instance-verbose-ai-logs" => 'false',
           "X-Gitlab-Model-Prompt-Cache-Enabled" => "true",
           'X-Gitlab-Is-Team-Member' => 'false',
@@ -1351,6 +1545,48 @@ RSpec.describe API::CodeSuggestions, feature_category: :code_suggestions do
             "403 Forbidden - Code suggestions tokens can only be generated for users belonging to paid, non-trial namespaces"
           )
           # rubocop:enable Layout/LineLength
+        end
+
+        describe 'the paid-namespace check cache', :use_clean_rails_memory_store_caching do
+          let(:checks) { [] }
+
+          before do
+            # rubocop:disable RSpec/AnyInstanceOf -- the API loads its own User instance per request
+            allow_any_instance_of(EE::User).to receive(:belongs_to_paid_namespace?).with(exclude_trials: true) do
+              checks << 1
+              false
+            end
+            # rubocop:enable RSpec/AnyInstanceOf
+          end
+
+          it 'runs the check once for repeated refused requests', :aggregate_failures do
+            2.times { post api('/code_suggestions/direct_access', current_user), params: params }
+
+            expect(response).to have_gitlab_http_status(:forbidden)
+            expect(checks.size).to eq(1)
+          end
+
+          context 'when the user belongs to a paid namespace' do
+            before do
+              # rubocop:disable RSpec/AnyInstanceOf -- the API loads its own User instance per request
+              allow_any_instance_of(EE::User).to receive(:belongs_to_paid_namespace?).with(exclude_trials: true) do
+                checks << 1
+                true
+              end
+              # rubocop:enable RSpec/AnyInstanceOf
+              allow_next_instance_of(Gitlab::Llm::AiGateway::CodeSuggestionsClient) do |client|
+                allow(client).to receive(:direct_access_token)
+                  .and_return({ status: :success, token: 'token', expires_at: 1.hour.from_now.to_i })
+              end
+            end
+
+            it 'does not cache the paid answer', :aggregate_failures do
+              2.times { post api('/code_suggestions/direct_access', current_user), params: params }
+
+              expect(response).not_to have_gitlab_http_status(:forbidden)
+              expect(checks.size).to eq(2)
+            end
+          end
         end
       end
 
@@ -1415,12 +1651,16 @@ RSpec.describe API::CodeSuggestions, feature_category: :code_suggestions do
               stub_saas_features(gitlab_com_subscriptions: false)
             end
 
-            it 'does not include the model metadata in the direct access details' do
+            it 'returns forbidden without requesting a token' do
               create(:ai_feature_setting, provider: :self_hosted, feature: :code_completions)
+
+              expect(Gitlab::Llm::AiGateway::CodeSuggestionsClient).not_to receive(:new)
 
               post_api
 
-              expect(json_response['model_details']).to be_nil
+              expect(response).to have_gitlab_http_status(:forbidden)
+              expect(json_response['message'])
+                .to eq('403 Forbidden - Direct connections are not available with self-hosted models')
             end
 
             context 'when code completions is disabled' do
@@ -1443,18 +1683,22 @@ RSpec.describe API::CodeSuggestions, feature_category: :code_suggestions do
 
               let(:base_url) { ::Gitlab::AiGateway.cloud_connector_url }
 
-              before do
-                allow(Gitlab).to receive(:com?).and_return(false)
-
+              before_all do
                 create(:ai_feature_setting, provider: :vendored, feature: :code_completions)
               end
 
+              before do
+                allow(Gitlab).to receive(:com?).and_return(false)
+                stub_saas_features(gitlab_com_subscriptions: false)
+              end
+
               context 'and set to gitlab default' do
-                it 'returns access details' do
+                it 'returns access details without model metadata' do
                   post_api
 
                   expect(response).to have_gitlab_http_status(:created)
                   expect(json_response['model_details']).to match(model_details)
+                  expect(json_response).not_to have_key('model_metadata')
                 end
               end
 
@@ -1474,6 +1718,11 @@ RSpec.describe API::CodeSuggestions, feature_category: :code_suggestions do
 
                   expect(response).to have_gitlab_http_status(:created)
                   expect(json_response['model_details']).to match(model_details)
+                  expect(json_response['model_metadata']).to eq({
+                    'provider' => 'gitlab',
+                    'feature_setting' => 'code_completions',
+                    'identifier' => 'claude_sonnet_3_5'
+                  })
                 end
               end
             end
@@ -1619,7 +1868,7 @@ RSpec.describe API::CodeSuggestions, feature_category: :code_suggestions do
         end
 
         context 'when the token request goes to the AI Gateway' do
-          let_it_be(:project) { create(:project, group: add_on_purchase.namespace) }
+          let_it_be(:project) { create(:project, group: add_on_purchase.namespace, creator: project_creator) }
 
           let(:params) { { project_path: project.full_path } }
 
@@ -1630,6 +1879,18 @@ RSpec.describe API::CodeSuggestions, feature_category: :code_suggestions do
                 body: { token: token, expires_at: expected_expiration }.to_json,
                 headers: { 'Content-Type' => 'application/json' }
               )
+          end
+
+          it_behaves_like 'internal AI usage flag propagation' do
+            let(:billing_namespace) { add_on_purchase.namespace }
+            let(:success_status) { :created }
+            let(:forwarded_headers) { json_response.fetch('headers') }
+          end
+
+          it_behaves_like 'billed namespace organization header' do
+            let(:billing_namespace) { add_on_purchase.namespace }
+            let(:success_status) { :created }
+            let(:forwarded_headers) { json_response.fetch('headers') }
           end
 
           it 'sends the root namespace to the AI Gateway', :aggregate_failures do
@@ -1649,22 +1910,136 @@ RSpec.describe API::CodeSuggestions, feature_category: :code_suggestions do
             ).to have_been_made
           end
 
-          context 'when the code_suggestions_direct_access_cloud_connected feature flag is disabled' do
+          it 'mints the token once for repeated requests', :use_clean_rails_memory_store_caching,
+            :aggregate_failures do
+            2.times { post api('/code_suggestions/direct_access', current_user), params: params }
+
+            expect(response).to have_gitlab_http_status(:created)
+            expect(json_response['token']).to eq(token)
+            expect(a_request(:post, %r{/v1/code/user_access_token})).to have_been_made.once
+          end
+
+          it 'does not return the cached token once access is revoked', :use_clean_rails_memory_store_caching do
+            post api('/code_suggestions/direct_access', current_user), params: params
+
+            allow(Ability).to receive(:allowed?).and_call_original
+            allow(Ability).to receive(:allowed?)
+              .with(current_user, :access_code_suggestions, any_args).and_return(false)
+
+            post api('/code_suggestions/direct_access', current_user), params: params
+
+            expect(response).to have_gitlab_http_status(:unauthorized)
+            expect(a_request(:post, %r{/v1/code/user_access_token})).to have_been_made.once
+          end
+
+          context 'when the AI Gateway keeps failing', :clean_gitlab_redis_rate_limiting do
             before do
-              stub_feature_flags(code_suggestions_direct_access_cloud_connected: false)
+              stub_request(:post, %r{/v1/code/user_access_token}).to_return(status: 503)
             end
 
-            it 'returns 400 and does not contact the AI Gateway', :aggregate_failures do
+            it 'answers 503 without a token request after 10 failures', :aggregate_failures do
+              11.times { post api('/code_suggestions/direct_access', current_user), params: params }
+
+              expect(response).to have_gitlab_http_status(:service_unavailable)
+              expect(json_response['message']).to eq('Token requests are paused')
+              expect(a_request(:post, %r{/v1/code/user_access_token})).to have_been_made.times(10)
+            end
+          end
+        end
+
+        context 'when Code Suggestions is turned off for the instance' do
+          before do
+            ::Gitlab::CurrentSettings.current_application_settings.update!(duo_code_suggestions_availability: false)
+          end
+
+          it 'returns forbidden with the code_suggestions_disabled error' do
+            post_api
+
+            expect(response).to have_gitlab_http_status(:forbidden)
+            expect(json_response['error']).to eq('code_suggestions_disabled')
+          end
+
+          it 'does not ask the AI Gateway to mint a direct access token' do
+            expect(Gitlab::Llm::AiGateway::CodeSuggestionsClient).not_to receive(:new)
+
+            post_api
+          end
+        end
+
+        context 'when GitLab Duo is turned off for the governing namespace', :saas do
+          let_it_be(:duo_disabled_group) do
+            create(:group).tap do |group|
+              group.namespace_settings.update!(duo_availability: 'never_on')
+            end
+          end
+
+          before do
+            allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+              allow(authorizer).to receive(:governing_namespace).and_return(duo_disabled_group)
+            end
+          end
+
+          it 'returns unauthorized' do
+            post_api
+
+            expect(response).to have_gitlab_http_status(:unauthorized)
+          end
+
+          it 'does not ask the AI Gateway to mint a direct access token' do
+            expect(Gitlab::Llm::AiGateway::CodeSuggestionsClient).not_to receive(:new)
+
+            post_api
+          end
+        end
+
+        context 'when Code Suggestions is turned off for the governing namespace', :saas do
+          let_it_be(:code_suggestions_disabled_group) do
+            create(:group).tap do |group|
+              group.namespace_settings.update!(duo_code_suggestions_availability: false)
+            end
+          end
+
+          before do
+            allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+              allow(authorizer).to receive(:governing_namespace).and_return(code_suggestions_disabled_group)
+            end
+          end
+
+          it 'returns forbidden with the code_suggestions_disabled error' do
+            post_api
+
+            expect(response).to have_gitlab_http_status(:forbidden)
+            expect(json_response['error']).to eq('code_suggestions_disabled')
+          end
+
+          it 'does not ask the AI Gateway to mint a direct access token' do
+            expect(Gitlab::Llm::AiGateway::CodeSuggestionsClient).not_to receive(:new)
+
+            post_api
+          end
+
+          context 'when the request is for a project outside that namespace' do
+            let_it_be(:outside_project) { create(:project, :public) }
+
+            let(:params) { { project_path: outside_project.full_path } }
+
+            it 'returns forbidden with the code_suggestions_disabled error' do
               post_api
 
-              expect(response).to have_gitlab_http_status(:bad_request)
-              expect(a_request(:post, %r{/v1/code/user_access_token})).not_to have_been_made
+              expect(response).to have_gitlab_http_status(:forbidden)
+              expect(json_response['error']).to eq('code_suggestions_disabled')
+            end
+
+            it 'does not ask the AI Gateway to mint a direct access token' do
+              expect(Gitlab::Llm::AiGateway::CodeSuggestionsClient).not_to receive(:new)
+
+              post_api
             end
           end
         end
 
         it 'includes project and namespace headers for SaaS' do
-          project = create(:project, :in_group)
+          project = create(:project, :in_group, creator: project_creator)
           project.add_developer(authorized_user)
 
           allow_next_instance_of(Gitlab::Llm::AiGateway::CodeSuggestionsClient) do |client|
@@ -1692,33 +2067,14 @@ RSpec.describe API::CodeSuggestions, feature_category: :code_suggestions do
 
           expect(response).to have_gitlab_http_status(:created)
           expect(json_response['headers']).to include(
-            'x-gitlab-enabled-feature-flags' => 'expanded_ai_logging,ai_gateway_multi_default_models'
+            'x-gitlab-enabled-feature-flags' =>
+              'expanded_ai_logging,ai_model_release,ai_model_catalog'
           )
-        end
-
-        context 'when ai_gateway_multi_default_models is disabled' do
-          before do
-            stub_feature_flags(ai_gateway_multi_default_models: false)
-
-            allow_next_instance_of(Gitlab::Llm::AiGateway::CodeSuggestionsClient) do |client|
-              allow(client).to receive(:direct_access_token)
-                .and_return({ status: :success, token: token, expires_at: expected_expiration })
-            end
-          end
-
-          it 'does not include ai_gateway_multi_default_models in x-gitlab-enabled-feature-flags header' do
-            post_api
-
-            expect(response).to have_gitlab_http_status(:created)
-            expect(json_response['headers']).to include(
-              'x-gitlab-enabled-feature-flags' => 'expanded_ai_logging'
-            )
-          end
         end
 
         context 'when user has a namespace with a pinned model' do
           before do
-            group = Group.by_id(current_user.duo_available_namespace_ids).first
+            group = Group.by_id(::Ai::UserAuthorizer.for(current_user).duo_available_namespace_ids).first
 
             create(:ai_namespace_feature_setting, feature: :code_completions, namespace: group)
 
@@ -1750,9 +2106,8 @@ RSpec.describe API::CodeSuggestions, feature_category: :code_suggestions do
           # by default: enabled_application_setting.model_prompt_cache_enabled==true
           let_it_be(:enabled_application_setting) { create(:application_setting) }
           let_it_be(:current_user) { authorized_user }
-          let(:top_level_namespace) { create(:group) }
           let(:group) { create(:group, parent: top_level_namespace) }
-          let(:project) { create(:project, group: group) }
+          let(:project) { create(:project, group: group, creator: project_creator) }
           let(:params) { { 'project_path' => project.full_path } }
 
           before do
@@ -1764,8 +2119,11 @@ RSpec.describe API::CodeSuggestions, feature_category: :code_suggestions do
           end
 
           context 'when model_prompt_cache_enabled is disabled on project setting' do
-            let(:project_setting) { create(:project_setting, model_prompt_cache_enabled: false) }
-            let(:project) { create(:project, group: group, project_setting: project_setting) }
+            let(:project) do
+              create(:project, group: group, creator: project_creator).tap do |project|
+                project.project_setting.update!(model_prompt_cache_enabled: false)
+              end
+            end
 
             include_examples 'model prompt cache enabled setting', 'project setting', "false"
           end
@@ -1777,8 +2135,6 @@ RSpec.describe API::CodeSuggestions, feature_category: :code_suggestions do
           end
 
           context 'when model_prompt_cache_enabled is enabled on application setting' do
-            let(:top_level_namespace) { create(:group) }
-
             include_examples 'model prompt cache enabled setting', 'application setting', "true"
           end
         end
@@ -1793,7 +2149,8 @@ RSpec.describe API::CodeSuggestions, feature_category: :code_suggestions do
 
         let(:headers) do
           {
-            'x-gitlab-enabled-feature-flags' => 'ai_gateway_multi_default_models'
+            'x-gitlab-enabled-feature-flags' =>
+              'ai_model_release,ai_model_catalog'
           }
         end
 
@@ -1881,7 +2238,7 @@ RSpec.describe API::CodeSuggestions, feature_category: :code_suggestions do
 
         context 'when project_path is provided' do
           let_it_be(:project_namespace) { create(:group) }
-          let_it_be(:project_with_duo) { create(:project, group: project_namespace) }
+          let_it_be(:project_with_duo) { create(:project, group: project_namespace, creator: project_creator) }
 
           let(:params) { { project_path: project_with_duo.full_path } }
 
@@ -1919,10 +2276,28 @@ RSpec.describe API::CodeSuggestions, feature_category: :code_suggestions do
     context 'when checking if project has duo features enabled' do
       let_it_be(:enabled_project_group) { create(:group) }
       let_it_be(:enabled_project) do
-        create(:project, :private, :with_duo_features_enabled, group: enabled_project_group)
+        create(:project, :private, :with_duo_features_enabled, group: enabled_project_group,
+          creator: project_creator)
       end
 
-      let_it_be(:disabled_project) { create(:project, :in_group, :with_duo_features_disabled) }
+      let_it_be(:disabled_project) do
+        create(:project, :in_group, :with_duo_features_disabled, creator: project_creator)
+      end
+
+      let_it_be(:code_suggestions_disabled_project) do
+        create(:project, :private, :with_duo_features_enabled, group: enabled_project_group,
+          creator: project_creator).tap do |project|
+          project.project_setting.update!(duo_code_suggestions_enabled: false)
+        end
+      end
+
+      let_it_be(:locked_group) do
+        create(:group).tap { |group| group.namespace_settings.update!(duo_code_suggestions_availability: false) }
+      end
+
+      let_it_be(:project_under_locked_group) do
+        create(:project, :private, :with_duo_features_enabled, group: locked_group, creator: project_creator)
+      end
 
       let(:current_user) { authorized_user }
 
@@ -1932,6 +2307,8 @@ RSpec.describe API::CodeSuggestions, feature_category: :code_suggestions do
         before_all do
           enabled_project.add_maintainer(authorized_user)
           disabled_project.add_maintainer(authorized_user)
+          code_suggestions_disabled_project.add_maintainer(authorized_user)
+          project_under_locked_group.add_maintainer(authorized_user)
         end
 
         it_behaves_like 'authorizing granular token permissions', :read_code_suggestion_enabled do
@@ -1953,6 +2330,43 @@ RSpec.describe API::CodeSuggestions, feature_category: :code_suggestions do
           let(:project_path) { disabled_project.full_path }
 
           it { is_expected.to eq(403) }
+        end
+
+        context 'when Code Suggestions is turned off' do
+          let(:project_path) { code_suggestions_disabled_project.full_path }
+
+          it 'returns forbidden with the code_suggestions_disabled error' do
+            is_expected.to eq(403)
+
+            expect(json_response['error']).to eq('code_suggestions_disabled')
+          end
+        end
+
+        context 'when the group lock is set but the project row was not cascaded yet' do
+          let(:project_path) { project_under_locked_group.full_path }
+
+          it 'reads the locked value through the cascade' do
+            stored_value = Project.find(project_under_locked_group.id).project_setting
+                                  .read_attribute(:duo_code_suggestions_enabled)
+            expect(stored_value).to be(true)
+
+            is_expected.to eq(403)
+            expect(json_response['error']).to eq('code_suggestions_disabled')
+          end
+        end
+
+        context 'when Code Suggestions is turned off for the instance' do
+          let(:project_path) { enabled_project.full_path }
+
+          before do
+            ::Gitlab::CurrentSettings.current_application_settings.update!(duo_code_suggestions_availability: false)
+          end
+
+          it 'returns forbidden with the code_suggestions_disabled error' do
+            is_expected.to eq(403)
+
+            expect(json_response['error']).to eq('code_suggestions_disabled')
+          end
         end
       end
 
@@ -2013,6 +2427,19 @@ RSpec.describe API::CodeSuggestions, feature_category: :code_suggestions do
       end
 
       let(:current_user) { authorized_user }
+
+      context 'when Code Suggestions is turned off for the instance' do
+        before do
+          ::Gitlab::CurrentSettings.current_application_settings.update!(duo_code_suggestions_availability: false)
+        end
+
+        it 'returns forbidden with the code_suggestions_disabled error' do
+          post_api
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+          expect(json_response['error']).to eq('code_suggestions_disabled')
+        end
+      end
 
       it_behaves_like 'authorizing granular token permissions', :read_code_suggestion_connection_detail do
         let(:boundary_object) { :user }

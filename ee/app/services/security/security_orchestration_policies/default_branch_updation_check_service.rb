@@ -4,7 +4,7 @@ module Security
   module SecurityOrchestrationPolicies
     class DefaultBranchUpdationCheckService < BaseProjectService
       def execute
-        return false unless project.licensed_feature_available?(:security_orchestration_policies)
+        return false unless ::Security::PolicyAvailability.any_available?(project)
 
         applicable_branches = PolicyBranchesService.new(project: project).scan_result_branches(rules)
 

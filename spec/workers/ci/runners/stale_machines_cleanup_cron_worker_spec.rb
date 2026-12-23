@@ -9,11 +9,11 @@ RSpec.describe Ci::Runners::StaleMachinesCleanupCronWorker, feature_category: :f
     subject(:perform) { worker.perform }
 
     let!(:runner_manager1) do
-      create(:ci_runner_machine, created_at: 7.days.ago, contacted_at: 7.days.ago)
+      create(:ci_runner_manager, created_at: 7.days.ago, contacted_at: 7.days.ago)
     end
 
-    let!(:runner_manager2) { create(:ci_runner_machine) }
-    let!(:runner_manager3) { create(:ci_runner_machine, created_at: 6.days.ago) }
+    let!(:runner_manager2) { create(:ci_runner_manager) }
+    let!(:runner_manager3) { create(:ci_runner_manager, created_at: 6.days.ago) }
 
     it_behaves_like 'an idempotent worker' do
       it 'delegates to Ci::Runners::StaleMachinesCleanupService' do
@@ -27,7 +27,10 @@ RSpec.describe Ci::Runners::StaleMachinesCleanupCronWorker, feature_category: :f
         expect(worker.logging_extras).to eq({
           "extra.ci_runners_stale_machines_cleanup_cron_worker.status" => :success,
           "extra.ci_runners_stale_machines_cleanup_cron_worker.total_deleted" => 1,
-          "extra.ci_runners_stale_machines_cleanup_cron_worker.batch_counts" => [1, 0]
+          "extra.ci_runners_stale_machines_cleanup_cron_worker.deleted_by_runner_type" => {
+            'instance_type' => 1, 'group_type' => 0, 'project_type' => 0
+          },
+          "extra.ci_runners_stale_machines_cleanup_cron_worker.lfk_pending_records" => 0
         })
       end
 

@@ -109,12 +109,57 @@ RSpec.describe Ai::Catalog::McpServerBlock, feature_category: :workflow_catalog 
       expect(block).to have_attributes(organization_id: organization.id, created_by_id: user.id)
     end
 
-    it 'is idempotent and does not duplicate when already blocked (race-safe)' do
-      # Uses safe_find_or_create_by! so a concurrent insert is recovered rather than raising.
+    it 'is idempotent and does not duplicate when already blocked' do
       described_class.block!(namespace: group, mcp_server: server, created_by: user)
 
       expect { described_class.block!(namespace: group, mcp_server: server, created_by: user) }
         .not_to change { described_class.count }
+    end
+
+    context 'when a competing request wins the uniqueness validation race' do
+      before do
+        allow(described_class).to receive(:find_or_create_by!)
+          .and_raise(record_invalid_for(:namespace_id, :taken))
+      end
+
+      it 'returns the existing block instead of raising' do
+        existing = create(:ai_catalog_mcp_server_block, namespace: group, mcp_server: server,
+          organization: organization)
+
+        expect(described_class.block!(namespace: group, mcp_server: server, created_by: user)).to eq(existing)
+      end
+    end
+
+    context 'when a competing insert wins the unique index race' do
+      before do
+        allow(described_class).to receive(:find_or_create_by!).and_raise(ActiveRecord::RecordNotUnique)
+      end
+
+      it 'returns the existing block instead of raising' do
+        existing = create(:ai_catalog_mcp_server_block, namespace: group, mcp_server: server,
+          organization: organization)
+
+        expect(described_class.block!(namespace: group, mcp_server: server, created_by: user)).to eq(existing)
+      end
+    end
+
+    context 'when validation fails for a reason other than the uniqueness race' do
+      before do
+        allow(described_class).to receive(:find_or_create_by!)
+          .and_raise(record_invalid_for(:organization_id, :blank))
+      end
+
+      it 'raises so the genuine validation failure still surfaces' do
+        expect { described_class.block!(namespace: group, mcp_server: server, created_by: user) }
+          .to raise_error(ActiveRecord::RecordInvalid)
+      end
+    end
+
+    def record_invalid_for(attribute, error)
+      record = described_class.new
+      record.errors.add(attribute, error)
+
+      ActiveRecord::RecordInvalid.new(record)
     end
   end
 
@@ -133,23 +178,6 @@ RSpec.describe Ai::Catalog::McpServerBlock, feature_category: :workflow_catalog 
     it 'is a no-op when no block exists' do
       expect { described_class.unblock!(namespace: group, mcp_server: server) }
         .not_to change { described_class.count }
-    end
-  end
-
-  describe '.blocked_namespace_server_pairs' do
-    let_it_be(:organization) { create(:organization) }
-    let_it_be(:group) { create(:group, organization: organization) }
-    let_it_be(:server) { create(:ai_catalog_mcp_server, organization: organization) }
-    let_it_be(:other_server) { create(:ai_catalog_mcp_server, organization: organization) }
-
-    before do
-      create(:ai_catalog_mcp_server_block, namespace: group, mcp_server: server, organization: organization)
-    end
-
-    it 'returns [namespace_id, server_id] pairs for blocked servers only' do
-      pairs = described_class.blocked_namespace_server_pairs([group.id], [server.id, other_server.id])
-
-      expect(pairs).to contain_exactly([group.id, server.id])
     end
   end
 end

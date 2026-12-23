@@ -59,11 +59,11 @@ RSpec.describe 'GitLab Markdown Benchmark', :aggregate_failures, feature_categor
     Banzai::Filter::AssetProxyFilter.initialize_settings
   end
 
-  context 'pipelines' do
+  context 'with pipelines' do
     it 'benchmarks several pipelines' do
       name = 'example.jpg'
       path = "images/#{name}"
-      blob = instance_double('Gitlab::Git::Blob', name: name, path: path, mime_type: 'image/jpeg', data: nil)
+      blob = instance_double(Gitlab::Git::Blob, name: name, path: path, mime_type: 'image/jpeg', data: nil)
       allow(wiki).to receive(:find_file).with(path, load_content: false).and_return(Gitlab::Git::WikiFile.new(blob))
       allow(wiki).to receive(:wiki_base_path).and_return('/namespace1/gitlabhq/wikis')
 
@@ -81,7 +81,7 @@ RSpec.describe 'GitLab Markdown Benchmark', :aggregate_failures, feature_categor
     end
   end
 
-  context 'markdown engines' do
+  context 'with markdown engines' do
     it 'benchmarks full pipeline using different markdown engines' do
       puts "\n--> Benchmarking FullPipeline with Glfm engine\n"
 
@@ -128,7 +128,7 @@ RSpec.describe 'GitLab Markdown Benchmark', :aggregate_failures, feature_categor
     end
   end
 
-  context 'filters' do
+  context 'with filters' do
     it 'benchmarks all filters in the FullPipeline' do
       benchmark_pipeline_filters(:full)
     end
@@ -201,3 +201,4 @@ RSpec.describe 'GitLab Markdown Benchmark', :aggregate_failures, feature_categor
     feature.user
   end
 end
+# rubocop: enable RSpec/TopLevelDescribePath

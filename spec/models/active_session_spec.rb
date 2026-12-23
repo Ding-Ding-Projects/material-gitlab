@@ -14,7 +14,7 @@ RSpec.describe ActiveSession, :clean_gitlab_redis_sessions, feature_category: :s
   let(:session) { instance_double(ActionDispatch::Request::Session, id: rack_session, '[]': {}, dig: {}) }
 
   let(:request) do
-    double(:request, {
+    instance_double(ActionDispatch::Request, {
       user_agent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 8_1_3 like Mac OS X) AppleWebKit/600.1.4 ' \
         '(KHTML, like Gecko) Mobile/12B466 [FBDV/iPhone7,2]',
       remote_ip: '127.0.0.1',
@@ -37,7 +37,7 @@ RSpec.describe ActiveSession, :clean_gitlab_redis_sessions, feature_category: :s
 
     it 'returns false if the session id is nil' do
       active_session = described_class.new(session_id: nil)
-      session = double(:session, id: nil)
+      session = instance_double(ActionDispatch::Request::Session, id: nil)
 
       expect(active_session.current?(session)).to be false
     end
@@ -222,7 +222,7 @@ RSpec.describe ActiveSession, :clean_gitlab_redis_sessions, feature_category: :s
     it 'uses redis lookup in batches' do
       stub_const('ActiveSession::SESSION_BATCH_SIZE', 1)
 
-      redis = double(:redis)
+      redis = instance_double(Redis)
       expect(Gitlab::Redis::Sessions).to receive(:with).and_yield(redis)
 
       sessions = %w[session-a session-b]
@@ -524,7 +524,7 @@ RSpec.describe ActiveSession, :clean_gitlab_redis_sessions, feature_category: :s
         it 'removes obsolete active sessions entries' do
           described_class.cleanup(user)
 
-          Gitlab::Redis::Sessions.with do |redis|
+          Gitlab::Redis::Sessions.with do |_redis|
             sessions = described_class.list(user)
 
             expect(sessions.count).to eq(ActiveSession::ALLOWED_NUMBER_OF_ACTIVE_SESSIONS)
@@ -613,7 +613,7 @@ RSpec.describe ActiveSession, :clean_gitlab_redis_sessions, feature_category: :s
         it 'removes obsolete active sessions entries' do
           described_class.cleanup(user)
 
-          Gitlab::Redis::Sessions.with do |redis|
+          Gitlab::Redis::Sessions.with do |_redis|
             sessions = described_class.list(user)
 
             expect(sessions.count).to eq(described_class::ALLOWED_NUMBER_OF_ACTIVE_SESSIONS)

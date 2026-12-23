@@ -6,7 +6,7 @@ RSpec.describe Ci::BuildTraceChunks::Database do
   let(:data_store) { described_class.new }
 
   describe '#data' do
-    subject { data_store.data(model) }
+    subject(:data) { data_store.data(model) }
 
     context 'when data exists' do
       let(:model) { create(:ci_build_trace_chunk, :database_with_data, initial_data: 'sample data in database') }
@@ -26,7 +26,7 @@ RSpec.describe Ci::BuildTraceChunks::Database do
   end
 
   describe '#set_data' do
-    subject { data_store.set_data(model, data) }
+    subject(:set_data) { data_store.set_data(model, data) }
 
     let(:data) { 'abc123' }
 
@@ -36,7 +36,7 @@ RSpec.describe Ci::BuildTraceChunks::Database do
       it 'overwrites data' do
         expect(data_store.data(model)).to eq('sample data in database')
 
-        subject
+        set_data
 
         expect(data_store.data(model)).to eq('abc123')
       end
@@ -48,7 +48,7 @@ RSpec.describe Ci::BuildTraceChunks::Database do
       it 'sets new data' do
         expect(data_store.data(model)).to be_nil
 
-        subject
+        set_data
 
         expect(data_store.data(model)).to eq('abc123')
       end
@@ -56,7 +56,7 @@ RSpec.describe Ci::BuildTraceChunks::Database do
   end
 
   describe '#delete_data' do
-    subject { data_store.delete_data(model) }
+    subject(:delete_data) { data_store.delete_data(model) }
 
     context 'when data exists' do
       let(:model) { create(:ci_build_trace_chunk, :database_with_data, initial_data: 'sample data in database') }
@@ -64,7 +64,7 @@ RSpec.describe Ci::BuildTraceChunks::Database do
       it 'deletes data' do
         expect(data_store.data(model)).to eq('sample data in database')
 
-        subject
+        delete_data
 
         expect(data_store.data(model)).to be_nil
       end
@@ -76,7 +76,7 @@ RSpec.describe Ci::BuildTraceChunks::Database do
       it 'does nothing' do
         expect(data_store.data(model)).to be_nil
 
-        subject
+        delete_data
 
         expect(data_store.data(model)).to be_nil
       end
@@ -102,7 +102,7 @@ RSpec.describe Ci::BuildTraceChunks::Database do
   end
 
   describe '#keys' do
-    subject { data_store.keys(relation) }
+    subject(:keys) { data_store.keys(relation) }
 
     let(:build) { create(:ci_build) }
     let(:relation) { build.trace_chunks }

@@ -82,6 +82,43 @@ RSpec.describe WorkItems::LegacyEpics::RelatedLinksFinder, feature_category: :te
       end
     end
 
+    context 'when user is an admin', :enable_admin_mode do
+      let_it_be(:user) { create(:admin) }
+
+      it 'includes links from private sub-groups' do
+        expect(ids).to include(private_subgroup_link.related_work_item_link.id)
+      end
+    end
+
+    context 'when user has guest access to the root group' do
+      let_it_be(:user) { create(:user, guest_of: group) }
+
+      it 'includes links from private sub-groups' do
+        expect(ids).to include(private_subgroup_link.related_work_item_link.id)
+      end
+    end
+
+    context 'when user has minimal access to the root group' do
+      let_it_be(:user) { create(:user) }
+      let_it_be(:private_subgroup_epic2) { create(:epic, group: private_subgroup) }
+      let_it_be(:private_only_link) do
+        create(:related_epic_link, source: private_subgroup_epic, target: private_subgroup_epic2)
+      end
+
+      before do
+        stub_licensed_features(minimal_access_role: true, epics: true, related_epics: true)
+        group.add_member(user, ::Gitlab::Access::MINIMAL_ACCESS)
+      end
+
+      it 'includes links from the root group' do
+        expect(ids).to include(related_epic_link1.related_work_item_link.id)
+      end
+
+      it 'excludes links from private sub-groups' do
+        expect(ids).not_to include(private_only_link.related_work_item_link.id)
+      end
+    end
+
     context 'when user is not signed in' do
       let(:ids_for_guest) do
         described_class.new(group, current_user: nil).execute.map(&:id)

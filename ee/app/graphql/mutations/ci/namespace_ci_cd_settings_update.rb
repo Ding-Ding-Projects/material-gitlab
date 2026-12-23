@@ -7,7 +7,9 @@ module Mutations
 
       include ResolvesNamespace
 
-      authorize :admin_runners
+      authorize :update_runners_setting
+      authorize_granular_token permissions: :update_ci_namespace_settings,
+        boundary_argument: :full_path, boundary_type: :group
 
       argument :allow_stale_runner_pruning, GraphQL::Types::Boolean,
         required: false,

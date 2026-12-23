@@ -32,7 +32,7 @@ RSpec.describe 'Group Issues Calendar Feed', feature_category: :planning_views d
           sign_in user
           visit issues_group_path(group, :ics)
 
-          expect(response_headers['Content-Type']).to have_content('text/calendar')
+          expect(response_headers['Content-Type']).to have_text('text/calendar')
           expect(body).to have_text('BEGIN:VCALENDAR')
         end
       end
@@ -43,7 +43,7 @@ RSpec.describe 'Group Issues Calendar Feed', feature_category: :planning_views d
           page.driver.header('Referer', issues_group_url(group, host: Settings.gitlab.base_url))
           visit issues_group_path(group, :ics)
 
-          expect(response_headers['Content-Type']).to have_content('text/plain')
+          expect(response_headers['Content-Type']).to have_text('text/plain')
           expect(body).to have_text('BEGIN:VCALENDAR')
         end
       end
@@ -55,7 +55,7 @@ RSpec.describe 'Group Issues Calendar Feed', feature_category: :planning_views d
 
         visit issues_group_path(group, :ics, private_token: personal_access_token.token)
 
-        expect(response_headers['Content-Type']).to have_content('text/calendar')
+        expect(response_headers['Content-Type']).to have_text('text/calendar')
         expect(body).to have_text('BEGIN:VCALENDAR')
       end
     end
@@ -64,12 +64,12 @@ RSpec.describe 'Group Issues Calendar Feed', feature_category: :planning_views d
       it 'renders calendar feed' do
         visit issues_group_path(group, :ics, feed_token: user.feed_token)
 
-        expect(response_headers['Content-Type']).to have_content('text/calendar')
+        expect(response_headers['Content-Type']).to have_text('text/calendar')
         expect(body).to have_text('BEGIN:VCALENDAR')
       end
     end
 
-    context 'issue with due date' do
+    context 'with issue with due date' do
       let!(:issue) do
         create(
           :issue,

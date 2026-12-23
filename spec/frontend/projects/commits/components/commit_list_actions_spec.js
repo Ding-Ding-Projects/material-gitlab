@@ -9,7 +9,7 @@ const browseFilesPath = '/gitlab-org/gitlab/-/tree/main';
 describe('CommitListActions', () => {
   let wrapper;
 
-  const createComponent = ({ filePath = 'README.md' } = {}) => {
+  const createComponent = ({ filePath = 'README.md', mergeRequestAction = null } = {}) => {
     wrapper = shallowMountExtended(CommitListActions, {
       provide: {
         projectFullPath: 'gitlab-org/gitlab',
@@ -19,6 +19,7 @@ describe('CommitListActions', () => {
       },
       propsData: {
         filePath,
+        mergeRequestAction,
       },
     });
   };
@@ -71,6 +72,39 @@ describe('CommitListActions', () => {
     });
   });
 
+  describe('merge request dropdown item', () => {
+    const mergeRequestAction = {
+      text: 'Create merge request',
+      href: '/gitlab-org/gitlab/-/merge_requests/new',
+      testid: 'create-merge-request-link',
+    };
+    const findMergeRequestItem = () => wrapper.findComponentByTestId(mergeRequestAction.testid);
+
+    describe('when no action is passed', () => {
+      it('does not render the item', () => {
+        expect(findMergeRequestItem().exists()).toBe(false);
+      });
+    });
+
+    describe('when an action is passed', () => {
+      let item;
+
+      beforeEach(() => {
+        createComponent({ mergeRequestAction });
+        item = findMergeRequestItem();
+      });
+
+      it('renders the item hidden on wider viewports', () => {
+        expect(item.props('item')).toMatchObject({
+          text: 'Create merge request',
+          icon: 'merge-request',
+          href: '/gitlab-org/gitlab/-/merge_requests/new',
+        });
+        expect(item.classes()).toContain('@md/panel:gl-hidden');
+      });
+    });
+  });
+
   describe('open mr badge', () => {
     it('renders OpenMrBadge with correct props', () => {
       expect(findOpenMrBadge().exists()).toBe(true);
@@ -81,9 +115,14 @@ describe('CommitListActions', () => {
       });
     });
 
-    it('does not render OpenMrBadge when there is no file path', () => {
-      createComponent({ filePath: '' });
-      expect(findOpenMrBadge().exists()).toBe(false);
+    describe('when there is no file path', () => {
+      beforeEach(() => {
+        createComponent({ filePath: '' });
+      });
+
+      it('does not render OpenMrBadge', () => {
+        expect(findOpenMrBadge().exists()).toBe(false);
+      });
     });
   });
 });

@@ -28,7 +28,6 @@ describe('SecurityConfigurationProvider', () => {
     autoDevopsHelpPagePath: '/help/autodevops',
     autoDevopsPath: '/autodevops',
     canEnableAutoDevops: true,
-    containerScanningForRegistryEnabled: false,
     licenseScanningForCyclonedxEnabled: true,
     features: [],
     gitlabCiHistoryPath: '/ci/history',
@@ -46,7 +45,6 @@ describe('SecurityConfigurationProvider', () => {
     validityChecksEnabled: false,
     vulnerabilityArchiveExportPath: '/export',
     vulnerabilityTrainingDocsPath: '/training',
-    upgradePath: '/upgrade',
     groupFullPath: 'test',
     canApplyProfiles: true,
     canReadAttributes: true,
@@ -159,7 +157,7 @@ describe('SecurityConfigurationProvider', () => {
       await waitForPromises();
     });
 
-    it('does not render app when no data', () => {
+    it('does not render app', () => {
       expect(findLoadingIcon().exists()).toBe(false);
       expect(findApp().exists()).toBe(false);
       expect(findAlert().exists()).toBe(false);

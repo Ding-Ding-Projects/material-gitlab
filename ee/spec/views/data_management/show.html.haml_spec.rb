@@ -28,6 +28,6 @@ RSpec.describe 'admin/data_management/show.html.haml', :enable_admin_mode, featu
   end
 
   it 'renders #js-admin-data-management-item' do
-    expect(rendered).to have_selector('#js-admin-data-management-item')
+    expect(rendered).to have_css('#js-admin-data-management-item')
   end
 end

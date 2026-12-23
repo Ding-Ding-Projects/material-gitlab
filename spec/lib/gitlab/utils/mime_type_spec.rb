@@ -5,13 +5,13 @@ require 'rspec/parameterized'
 
 RSpec.describe Gitlab::Utils::MimeType, feature_category: :shared do
   describe '.from_io' do
-    subject { described_class.from_io(io) }
+    subject(:result) { described_class.from_io(io) }
 
     context 'input is not an IO' do
       let(:io) { 'test' }
 
       it 'returns nil' do
-        expect(subject).to be_nil
+        expect(result).to be_nil
       end
     end
 

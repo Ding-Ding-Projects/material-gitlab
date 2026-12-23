@@ -58,7 +58,7 @@ RSpec.describe ComplianceManagement::Frameworks::CreateService, feature_category
       let(:response) { subject.execute }
 
       it 'responds with an error service response' do
-        expect(response.success?).to eq false
+        expect(response.success?).to be false
         expect(response.payload.messages[:name]).to contain_exactly "can't be blank"
       end
     end
@@ -88,6 +88,71 @@ RSpec.describe ComplianceManagement::Frameworks::CreateService, feature_category
       let(:response) { subject.execute }
 
       it 'returns an error', :aggregate_failures do
+        expect(response.success?).to be false
+        expect(response.message).to eq 'Pipeline configuration full path feature is not available'
+      end
+    end
+
+    context 'when a security manager sets pipeline_configuration_full_path' do
+      let_it_be(:security_manager) { create(:user) }
+      let(:response) { subject.execute }
+
+      subject { described_class.new(namespace: namespace, params: params, current_user: security_manager) }
+
+      before_all do
+        namespace.add_member(security_manager, Gitlab::Access::SECURITY_MANAGER)
+      end
+
+      before do
+        params[:pipeline_configuration_full_path] = '.compliance-gitlab-ci.yml@attacker/public-project'
+        stub_licensed_features(custom_compliance_frameworks: true, evaluate_group_level_compliance_pipeline: true)
+      end
+
+      it 'does not create the framework', :aggregate_failures do
+        expect { response }.not_to change { ComplianceManagement::Framework.count }
+        expect(response.success?).to be false
+        expect(response.message).to eq 'Pipeline configuration full path feature is not available'
+      end
+
+      context 'when the path is blank' do
+        where(path: [nil, ''])
+
+        with_them do
+          before do
+            params[:pipeline_configuration_full_path] = path
+          end
+
+          it 'creates the framework without a path', :aggregate_failures do
+            expect { response }.to change { ComplianceManagement::Framework.count }.by(1)
+            expect(response.success?).to be true
+            expect(response.payload[:framework].reload.pipeline_configuration_full_path).to be_nil
+          end
+        end
+      end
+    end
+
+    context 'when a custom role with admin_compliance_framework sets pipeline_configuration_full_path' do
+      let_it_be(:custom_role_user) { create(:user) }
+      let_it_be(:member_role) { create(:member_role, :guest, :admin_compliance_framework, namespace: namespace) }
+      let(:response) { subject.execute }
+
+      subject { described_class.new(namespace: namespace, params: params, current_user: custom_role_user) }
+
+      before_all do
+        create(:group_member, :guest, group: namespace, user: custom_role_user, member_role: member_role)
+      end
+
+      before do
+        params[:pipeline_configuration_full_path] = '.compliance-gitlab-ci.yml@attacker/public-project'
+        stub_licensed_features(
+          custom_compliance_frameworks: true,
+          custom_roles: true,
+          evaluate_group_level_compliance_pipeline: true
+        )
+      end
+
+      it 'does not create the framework', :aggregate_failures do
+        expect { response }.not_to change { ComplianceManagement::Framework.count }
         expect(response.success?).to be false
         expect(response.message).to eq 'Pipeline configuration full path feature is not available'
       end

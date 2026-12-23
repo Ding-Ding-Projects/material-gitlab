@@ -19,8 +19,9 @@ module Banzai
       def replace_placeholders(node)
         if node.text? && !node.content.empty?
           node.content = replace_content(node.content)
-        elsif href = link_href(node)
-          href.value = replace_content(href.value, url_safe_encoding: true)
+        else
+          href = link_href(node)
+          href.value = replace_content(href.value, url_safe_encoding: true) if href
         end
 
         node

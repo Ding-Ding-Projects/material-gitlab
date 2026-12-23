@@ -56,13 +56,13 @@ RSpec.describe 'EE-specific admin routing' do
     end
   end
 
-  describe Admin::GitlabCreditsDashboardController, 'routing', feature_category: :consumables_cost_management do
+  describe Admin::GitlabCreditsDashboardController, 'routing', feature_category: :usage_visibility do
     it 'routes / to #index' do
       expect(get('/admin/gitlab_credits_dashboard')).to route_to('admin/gitlab_credits_dashboard#index')
     end
   end
 
-  describe Admin::GitlabCreditsDashboard::UsersController, 'routing', feature_category: :consumables_cost_management do
+  describe Admin::GitlabCreditsDashboard::UsersController, 'routing', feature_category: :usage_visibility do
     it 'routes / to #show' do
       expect(get('/admin/gitlab_credits_dashboard/users/john_doe')).to route_to(
         'admin/gitlab_credits_dashboard/users#show', username: 'john_doe')
@@ -144,37 +144,6 @@ RSpec.describe 'EE-specific admin routing' do
     it 'routes to the vue route' do
       expect(get('/admin/application_settings/service_accounts/access_tokens'))
         .to route_to('admin/application_settings/service_accounts#index', vueroute: 'access_tokens')
-    end
-  end
-
-  describe Admin::TargetedMessagesController, 'routing' do
-    let(:targeted_message) { create(:targeted_message) }
-
-    it 'routes to #index' do
-      expect(get('/admin/targeted_messages')).to route_to('admin/targeted_messages#index')
-    end
-
-    it 'routes to #new' do
-      expect(get('/admin/targeted_messages/new')).to route_to('admin/targeted_messages#new')
-    end
-
-    it 'routes to #create' do
-      expect(post('/admin/targeted_messages')).to route_to('admin/targeted_messages#create')
-    end
-
-    it 'routes to #edit' do
-      expect(get("/admin/targeted_messages/#{targeted_message.id}/edit")).to route_to('admin/targeted_messages#edit',
-        id: targeted_message.to_param)
-    end
-
-    it 'routes patch /:id to #update' do
-      expect(patch("/admin/targeted_messages/#{targeted_message.id}")).to route_to('admin/targeted_messages#update',
-        id: targeted_message.to_param)
-    end
-
-    it 'routes delete /:id to #destroy' do
-      expect(delete("/admin/targeted_messages/#{targeted_message.id}")).to route_to('admin/targeted_messages#destroy',
-        id: targeted_message.to_param)
     end
   end
 

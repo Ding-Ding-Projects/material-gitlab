@@ -5,6 +5,10 @@ require 'spec_helper'
 RSpec.describe Gitlab::Ci::Config::Entry::Artifacts, feature_category: :continuous_integration do
   let(:entry) { described_class.new(config) }
 
+  around do |example|
+    Gitlab::Ci::Config::FeatureFlags.with_actor(nil) { example.run }
+  end
+
   before do
     entry.compose!
   end

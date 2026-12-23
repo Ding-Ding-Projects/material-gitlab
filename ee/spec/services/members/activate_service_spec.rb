@@ -19,9 +19,9 @@ RSpec.describe Members::ActivateService, feature_category: :groups_and_projects 
       end
     end
 
-    it 'calls UserProjectAccessChangedService' do
+    it 'refreshes authorized projects as a grant' do
       expect_next_instance_of(UserProjectAccessChangedService, match_array(members.map(&:user_id).uniq)) do |service|
-        expect(service).to receive(:execute)
+        expect(service).to receive(:execute).with(priority: UserProjectAccessChangedService::GRANT_PRIORITY)
       end
 
       execute
@@ -114,7 +114,7 @@ RSpec.describe Members::ActivateService, feature_category: :groups_and_projects 
   end
 
   shared_examples 'returns an error' do |error_message|
-    it do
+    it 'returns an error status with the expected message' do
       result = execute
 
       expect(result[:status]).to eq :error

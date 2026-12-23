@@ -1,7 +1,7 @@
 ---
 stage: Runtime
 group: Organizations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: バッジ
 description: パイプラインの状態、グループ、プロジェクト、カスタムバッジ。
 ---
@@ -236,7 +236,7 @@ https://gitlab.com/gitlab-org/gitlab/badges/main/coverage.svg?job=karma&key_text
 
 デフォルト以外のバッジを使用する場合は、プロジェクトまたはグループでカスタムバッジ画像を使用します。
 
-前提要件:
+前提条件:
 
 - バッジに必要な画像に直接ポイントする有効なURL。画像がGitLabリポジトリにある場合は、画像へのrawリンクを使用します。
 

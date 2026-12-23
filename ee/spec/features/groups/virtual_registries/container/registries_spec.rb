@@ -18,7 +18,8 @@ RSpec.describe 'Container virtual registries', feature_category: :virtual_regist
   shared_examples 'page is accessible' do
     it 'passes accessibility tests' do
       visit url
-      wait_for_requests
+
+      expect(page).to have_css('h1', text: registry.name)
       expect(page).to be_axe_clean
     end
   end
@@ -49,11 +50,11 @@ RSpec.describe 'Container virtual registries', feature_category: :virtual_regist
         it 'renders page without actions to create/update' do
           visit url
 
-          expect(page).to have_selector('h1', text: registry.name)
+          expect(page).to have_css('h1', text: registry.name)
           expect(page).to have_text('No upstreams yet')
-          expect(page).not_to have_button('Add upstream')
+          expect(page).to have_no_button('Add upstream')
 
-          expect(page).not_to have_link('Edit', href:
+          expect(page).to have_no_link('Edit', href:
             edit_group_virtual_registries_container_registry_path(group, registry))
         end
       end
@@ -66,15 +67,15 @@ RSpec.describe 'Container virtual registries', feature_category: :virtual_regist
         it 'renders page without actions to create/update' do
           visit url
 
-          expect(page).not_to have_text('No upstreams yet')
+          expect(page).to have_no_text('No upstreams yet')
 
           expect(page).to have_link(upstream.name,
             href: /#{group_virtual_registries_container_upstream_path(group, upstream)}/)
-          expect(page).not_to have_button('Add upstream')
-          expect(page).not_to have_button('Clear all caches')
-          expect(page).not_to have_button('Clear cache')
-          expect(page).not_to have_button('Remove upstream')
-          expect(page).not_to have_link('Edit upstream', href:
+          expect(page).to have_no_button('Add upstream')
+          expect(page).to have_no_button('Clear all caches')
+          expect(page).to have_no_button('Clear cache')
+          expect(page).to have_no_button('Remove upstream')
+          expect(page).to have_no_link('Edit upstream', href:
             edit_group_virtual_registries_container_upstream_path(group, upstream))
         end
       end

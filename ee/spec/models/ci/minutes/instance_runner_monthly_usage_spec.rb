@@ -10,9 +10,9 @@ RSpec.describe Ci::Minutes::InstanceRunnerMonthlyUsage, feature_category: :hoste
   let(:usage) do
     build(
       :ci_instance_runner_monthly_usage,
-      runner_id: runner.id,
-      root_namespace_id: root_namespace.id,
-      project_id: project.id
+      runner: runner,
+      root_namespace: root_namespace,
+      project: project
     )
   end
 
@@ -37,9 +37,9 @@ RSpec.describe Ci::Minutes::InstanceRunnerMonthlyUsage, feature_category: :hoste
       let(:usage) do
         build(
           :ci_instance_runner_monthly_usage,
-          runner_id: runner.id,
-          root_namespace_id: root_namespace.id,
-          project_id: project.id
+          runner: runner,
+          root_namespace: root_namespace,
+          project: project
         )
       end
 
@@ -78,9 +78,9 @@ RSpec.describe Ci::Minutes::InstanceRunnerMonthlyUsage, feature_category: :hoste
         let_it_be(:model) do
           create(
             :ci_instance_runner_monthly_usage,
-            runner_id: runner.id,
-            root_namespace_id: root_namespace.id,
-            project_id: project.id
+            runner: runner,
+            root_namespace: root_namespace,
+            project: project
           )
         end
 

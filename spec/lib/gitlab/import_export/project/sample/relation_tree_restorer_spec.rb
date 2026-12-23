@@ -30,7 +30,7 @@ RSpec.describe Gitlab::ImportExport::Project::Sample::RelationTreeRestorer, :cle
     )
   end
 
-  subject { sample_data_relation_tree_restorer.restore }
+  subject(:restore) { sample_data_relation_tree_restorer.restore }
 
   include_context 'relation tree restorer shared context' do
     let(:importable_name) { 'project' }
@@ -38,14 +38,16 @@ RSpec.describe Gitlab::ImportExport::Project::Sample::RelationTreeRestorer, :cle
 
   shared_examples 'import project successfully' do
     it 'restores project tree' do
-      expect(subject).to eq(true)
+      expect(restore).to be(true)
     end
 
     describe 'imported project' do
       let(:project) { Project.find_by_path('project') }
+      # RelationFactory uses String#to_time (system zone), so the restored dates are system-local, not Time.zone.
+      let(:today) { Date.today } # rubocop:disable Rails/Date -- see comment above
 
       before do
-        subject
+        restore
       end
 
       it 'has the project attributes and relations', :aggregate_failures do
@@ -60,13 +62,13 @@ RSpec.describe Gitlab::ImportExport::Project::Sample::RelationTreeRestorer, :cle
       it 'has issues with correctly updated due dates' do
         due_dates = due_dates(project.issues)
 
-        expect(due_dates).to match_array([Date.today - 7.days, Date.today, Date.today + 7.days])
+        expect(due_dates).to match_array([today - 7.days, today, today + 7.days])
       end
 
       it 'has milestones with correctly updated due dates' do
         due_dates = due_dates(project.milestones)
 
-        expect(due_dates).to match_array([Date.today - 7.days, Date.today, Date.today + 7.days])
+        expect(due_dates).to match_array([today - 7.days, today, today + 7.days])
       end
 
       def due_dates(relations)
@@ -80,7 +82,7 @@ RSpec.describe Gitlab::ImportExport::Project::Sample::RelationTreeRestorer, :cle
   it 'initializes relation_factory with date_calculator as parameter' do
     expect(Gitlab::ImportExport::Project::Sample::RelationFactory).to receive(:create).with(hash_including(:date_calculator)).at_least(:once).times
 
-    subject
+    restore
   end
 
   context 'when relation tree restorer is initialized' do

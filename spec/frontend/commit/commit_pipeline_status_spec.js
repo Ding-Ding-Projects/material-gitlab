@@ -75,7 +75,7 @@ describe('Commit pipeline status component', () => {
         ${false}   | ${'restart'}
         ${true}    | ${'stop'}
       `(
-        '$action polling when component visibility becomes $visibility',
+        '$action polling after component visibility becomes $visibility',
         ({ visibility, action }) => {
           Visibility.hidden.mockReturnValue(!visibility);
           createComponent();
@@ -90,11 +90,18 @@ describe('Commit pipeline status component', () => {
     });
   });
 
-  it('stops polling when component is destroyed', () => {
-    createComponent();
-    wrapper.destroy();
-    const [pollInstance] = Poll.mock.instances;
-    expect(pollInstance.stop).toHaveBeenCalled();
+  describe('when component is destroyed', () => {
+    let pollInstance;
+
+    beforeEach(() => {
+      createComponent();
+      wrapper.destroy();
+      [pollInstance] = Poll.mock.instances;
+    });
+
+    it('stops polling', () => {
+      expect(pollInstance.stop).toHaveBeenCalled();
+    });
   });
 
   describe('when polling', () => {

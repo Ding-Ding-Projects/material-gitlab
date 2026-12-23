@@ -45,5 +45,23 @@ RSpec.describe CreateGithubWebhookWorker, feature_category: :continuous_integrat
 
       subject.perform(project.id)
     end
+
+    context 'with a linked user credential' do
+      let(:credential) { create(:import_user_credential, user: project.creator, access_token: 'gh_linked') }
+
+      before do
+        project.update!(import_url: 'https://github.com/foo/bar.git')
+        project.import_data.merge_data('user_credential_id' => credential.id)
+        project.import_data.save!
+      end
+
+      it 'creates the webhook with the credential token' do
+        client = Gitlab::LegacyGithubImport::Client.new('gh_linked')
+        allow(Gitlab::LegacyGithubImport::Client).to receive(:new).with('gh_linked').and_return(client)
+        expect(client).to receive(:create_hook)
+
+        subject.perform(project.id)
+      end
+    end
   end
 end

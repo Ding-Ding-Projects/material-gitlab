@@ -4,19 +4,14 @@ require 'spec_helper'
 
 RSpec.describe ::API::Entities::MergeRequestBasic, feature_category: :code_review_workflow do
   let_it_be(:user) { create(:user) }
-  # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-  # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-  # subject, or an in-memory mutation that survives reload/refind). Do not
-  # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-  # (see gitlab-org/gitlab#602925).
-  let_it_be(:merge_request, freeze: false) { create(:merge_request) }
+  let_it_be_with_refind(:merge_request) { create(:merge_request) }
   let_it_be(:labels) { create_list(:label, 3, project: merge_request.target_project) }
   let_it_be(:merge_requests) do
     create_list(:labeled_merge_request, 10, :unique_branches,
       labels: labels, source_project: merge_request.target_project)
   end
 
-  let_it_be(:entity) { described_class.new(merge_request) }
+  let(:entity) { described_class.new(merge_request) }
 
   # This mimics the behavior of the `Grape::Entity` serializer
   def present(obj)
@@ -38,6 +33,22 @@ RSpec.describe ::API::Entities::MergeRequestBasic, feature_category: :code_revie
     is_expected.to include(*expected_fields)
   end
 
+  describe 'detailed_merge_status' do
+    it 'does not let the checks read batched branch heads by default' do
+      expect(MergeRequests::Mergeability::DetailedMergeStatusService).to receive(:new)
+        .with(merge_request: merge_request, batched_branch_heads: nil).and_call_original
+
+      json
+    end
+
+    it 'passes the batched_branch_heads option to the checks' do
+      expect(MergeRequests::Mergeability::DetailedMergeStatusService).to receive(:new)
+        .with(merge_request: merge_request, batched_branch_heads: true).and_call_original
+
+      described_class.new(merge_request, batched_branch_heads: true).as_json
+    end
+  end
+
   context "with :with_api_entity_associations scope" do
     let(:scope) { MergeRequest.with_api_entity_associations }
 
@@ -51,7 +62,9 @@ RSpec.describe ::API::Entities::MergeRequestBasic, feature_category: :code_revie
       # stub the `head_commit_sha` as it will trigger a
       # backward compatibility query that is out-of-scope
       # for this test whenever it is `nil`
-      allow_any_instance_of(MergeRequestDiff).to receive(:head_commit_sha).and_return(Gitlab::Git::SHA1_BLANK_SHA)
+      allow_next_found_instance_of(MergeRequestDiff) do |diff|
+        allow(diff).to receive(:head_commit_sha).and_return(Gitlab::Git::SHA1_BLANK_SHA)
+      end
 
       query = scope.all
       batch = ActiveRecord::QueryRecorder.new do
@@ -70,7 +83,7 @@ RSpec.describe ::API::Entities::MergeRequestBasic, feature_category: :code_revie
     end
 
     it 'includes assigned reviewers' do
-      result = Gitlab::Json.parse(present(merge_request).to_json)
+      result = Gitlab::Json::SafeParser.parse(present(merge_request).to_json)
 
       expect(result['reviewers'][0]['username']).to eq user.username
     end
@@ -84,7 +97,7 @@ RSpec.describe ::API::Entities::MergeRequestBasic, feature_category: :code_revie
       merge_request.update!(squash: true)
     end
 
-    it { is_expected.to eq(true) }
+    it { is_expected.to be(true) }
   end
 
   describe 'squash_on_merge' do
@@ -95,6 +108,45 @@ RSpec.describe ::API::Entities::MergeRequestBasic, feature_category: :code_revie
       merge_request.update!(squash: true)
     end
 
-    it { is_expected.to eq(false) }
+    it { is_expected.to be(false) }
+  end
+
+  describe 'milestone' do
+    let(:represent) { ->(merge_request, user) { described_class.new(merge_request, current_user: user).as_json } }
+
+    it_behaves_like 'exposes the issuable milestone only when readable #security', :merge_request, :source_project
+  end
+
+  describe 'merged_at' do
+    let!(:merged_merge_request) do
+      create(:merge_request, :merged,
+        source_project: merge_request.target_project,
+        target_project: merge_request.target_project,
+        author: user)
+    end
+
+    let!(:merged_event) do
+      create(:event, :merged, created_at: 2.days.ago,
+        project: merged_merge_request.target_project,
+        target: merged_merge_request, author: user)
+    end
+
+    before do
+      MergeRequest::Metrics.where(merge_request_id: merged_merge_request.id).delete_all
+    end
+
+    it 'is null by default' do
+      expect(described_class.new(merged_merge_request).as_json[:merged_at]).to be_nil
+    end
+
+    context 'when the fallback is enabled' do
+      subject(:merged_at) do
+        described_class.new(merged_merge_request, include_merged_at_fallback: true).as_json[:merged_at]
+      end
+
+      it 'returns the merge event time' do
+        expect(merged_at).to be_like_time(merged_event.created_at)
+      end
+    end
   end
 end

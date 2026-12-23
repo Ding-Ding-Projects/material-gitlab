@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe GitlabSubscriptions::TrialsUsage::Base, feature_category: :consumables_cost_management do
+RSpec.describe GitlabSubscriptions::TrialsUsage::Base, feature_category: :usage_visibility do
   let_it_be(:group) { create(:group) }
 
   let(:subscription_usage_client) { instance_double(Gitlab::SubscriptionPortal::SubscriptionUsageClient) }
@@ -15,6 +15,38 @@ RSpec.describe GitlabSubscriptions::TrialsUsage::Base, feature_category: :consum
       subscription_usage_client: subscription_usage_client,
       namespace: namespace
     )
+  end
+
+  describe '#declarative_policy_subject' do
+    it 'returns the namespace' do
+      expect(trial_usage.declarative_policy_subject).to eq(group)
+    end
+
+    context 'with an organization' do
+      let(:organization) { build_stubbed(:organization) }
+
+      subject(:trial_usage) do
+        described_class.new(
+          subscription_target: subscription_target,
+          subscription_usage_client: subscription_usage_client,
+          namespace: namespace,
+          organization: organization
+        )
+      end
+
+      it 'returns the organization' do
+        expect(trial_usage.declarative_policy_subject).to eq(organization)
+      end
+    end
+
+    context 'without a namespace or organization' do
+      let(:subscription_target) { :instance }
+      let(:namespace) { nil }
+
+      it 'returns :global' do
+        expect(trial_usage.declarative_policy_subject).to eq(:global)
+      end
+    end
   end
 
   describe '#active_trial' do

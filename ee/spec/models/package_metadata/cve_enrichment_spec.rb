@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe PackageMetadata::CveEnrichment, type: :model, feature_category: :software_composition_analysis do
+RSpec.describe PackageMetadata::CveEnrichment, feature_category: :software_composition_analysis do
   using RSpec::Parameterized::TableSyntax
 
   subject(:cve_enrichment) { build(:pm_cve_enrichment) }

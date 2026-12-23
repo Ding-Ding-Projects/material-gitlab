@@ -17,13 +17,14 @@ module Ai
         class Base
           EXPECTED_VERSION_TYPES = [String, Integer, Float, NilClass].freeze
 
-          VALID_NAME_REGEX = %r{\A[a-zA-Z0-9][\w\/\-.]*[a-zA-Z0-9]\z} # Must start and end with alphanumeric
+          VALID_NAME_REGEX = %r{\A[a-zA-Z0-9][\w/\-.]*[a-zA-Z0-9]\z} # Must start and end with alphanumeric
           VALID_VERSION_REGEX = /\A[0-9 .<>=+^*!|,]+\z/
           MAX_NAME_LENGTH = 60
           MAX_VERSION_LENGTH = 30
+          MAX_MATCHING_FILES = 10
 
           VERSION_PREFIX_REGEX = /\bv(?=\d)/
-          VERSION_QUALIFIER_REGEX = /(?<=\d)([-|+][0-9A-Za-z.\-\+]+)/ # Pre-release and/or build metadata
+          VERSION_QUALIFIER_REGEX = /(?<=\d)([-|+][0-9A-Za-z.\-+]+)/ # Pre-release and/or build metadata
           VERSION_ALPHABETIC_POSTFIX_REGEX = /(?<=\d)([a-zA-Z]+)/
 
           StringValidationError = Class.new(StandardError)
@@ -31,11 +32,11 @@ module Ai
           Lib = Struct.new(:name, :version, keyword_init: true)
 
           def self.file_name_glob
-            raise NotImplementedError
+            raise ::Gitlab::AbstractMethodError
           end
 
           def self.lang_name
-            raise NotImplementedError
+            raise ::Gitlab::AbstractMethodError
           end
 
           def self.lang
@@ -52,7 +53,10 @@ module Ai
           end
 
           def self.matching_paths(paths)
-            supports_multiple_files? ? paths.select { |p| matches?(p) } : Array.wrap(paths.find { |p| matches?(p) })
+            return Array.wrap(paths.find { |p| matches?(p) }) unless supports_multiple_files?
+
+            # Every matching file is loaded at once, so keep only the ones nearest the repository root
+            paths.select { |p| matches?(p) }.sort_by { |p| [p.count('/'), p] }.first(MAX_MATCHING_FILES)
           end
 
           def initialize(blob, project)
@@ -65,8 +69,10 @@ module Ai
           def parse!
             raise ParsingErrors::FileEmptyError if content.blank?
 
-            @libs = process_libs(extract_libs)
+            # Capped before validation: a report keeps at most MAX_LIBS, so validating more only burns CPU.
+            @libs = process_libs(Array.wrap(extract_libs).first(::Projects::XrayReport::MAX_LIBS))
 
+            raise ParsingErrors::DependenciesNotPresentError if libs.blank? && !lists_dependencies?
             raise ParsingErrors::UnexpectedFormatOrDependenciesNotPresentError if libs.blank?
           rescue ParsingErrors::BaseError, StringValidationError => e
             @error = e
@@ -92,12 +98,32 @@ module Ai
             "Error while parsing file `#{path}`: #{error.message}"
           end
 
+          # Blank, or listing nothing, as opposed to listing dependencies that could not be read
+          def no_dependencies?
+            error.is_a?(ParsingErrors::FileEmptyError) || error.is_a?(ParsingErrors::DependenciesNotPresentError)
+          end
+
           private
 
           attr_reader :blob, :content, :path, :libs, :error, :project
 
           def extract_libs
-            raise NotImplementedError
+            raise ::Gitlab::AbstractMethodError
+          end
+
+          # A file that yields no library may still list dependencies the parser can't read, such as packages
+          # from a private registry, so only parsers that can tell the file lists nothing override this.
+          def lists_dependencies?
+            true
+          end
+
+          # For line-based parsers: stops reading once `libs` holds as many libraries as a report keeps
+          def each_line_until_capped(libs)
+            content.each_line do |line|
+              break if libs.size >= ::Projects::XrayReport::MAX_LIBS
+
+              yield line
+            end
           end
 
           def process_libs(libs)

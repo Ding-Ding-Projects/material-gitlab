@@ -1,40 +1,30 @@
 <script>
 import { GlBadge, GlButton } from '@gitlab/ui';
 import { createAlert } from '~/alert';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import ProtectedBadge from '~/vue_shared/components/badges/protected_badge.vue';
 import { s__, sprintf, n__ } from '~/locale';
 import squashOptionQuery from '~/projects/settings/branch_rules/queries/squash_option.query.graphql';
 import GroupInheritancePopover from '~/vue_shared/components/settings/group_inheritance_popover.vue';
+import DisabledByPolicyPopover from '~/projects/settings/branch_rules/components/disabled_by_policy_popover.vue';
 import {
   getAccessLevels,
   getAccessLevelsRolesText,
   getAccessLevelsDeployKeysText,
 } from '../../../utils';
 import GroupBadge from './group_badge.vue';
+import PolicyBadge from './policy_badge.vue';
 
 export default {
   name: 'BranchRule',
-  i18n: {
-    defaultLabel: s__('BranchRules|default'),
-    detailsButtonLabel: s__('BranchRules|View details'),
-    allowForcePush: s__('BranchRules|Allowed to force push'),
-    codeOwnerApprovalRequired: s__('BranchRules|Requires CODEOWNERS approval'),
-    statusChecks: s__('BranchRules|%{total} status %{subject}'),
-    approvalRules: s__('BranchRules|%{total} approval %{subject}'),
-    matchingBranches: s__('BranchRules|%{total} matching %{subject}'),
-    pushAccessLevels: s__('BranchRules|Allowed to push and merge'),
-    mergeAccessLevels: s__('BranchRules|Allowed to merge'),
-    squashSetting: s__('BranchRules|Squash commits: %{setting}'),
-  },
   components: {
     GlBadge,
     GlButton,
     ProtectedBadge,
     GroupInheritancePopover,
     GroupBadge,
+    PolicyBadge,
+    DisabledByPolicyPopover,
   },
-  mixins: [glFeatureFlagsMixin()],
   apollo: {
     squashOption: {
       query: squashOptionQuery,
@@ -45,7 +35,7 @@ export default {
       },
       update({ project }) {
         const squashOptions = project?.branchRules?.nodes || [];
-        return squashOptions.find((option) => option.name === this.name)?.squashOption;
+        return squashOptions.find((option) => option.id === this.ruleId)?.squashOption;
       },
       error(error) {
         createAlert({ message: error });
@@ -63,6 +53,10 @@ export default {
     groupSettingsRepositoryPath: { default: '' },
   },
   props: {
+    ruleId: {
+      type: String,
+      required: true,
+    },
     name: {
       type: String,
       required: true,
@@ -131,25 +125,25 @@ export default {
       return `${this.branchRulesPath}?branch=${encodeURIComponent(this.name)}`;
     },
     statusChecksText() {
-      return sprintf(this.$options.i18n.statusChecks, {
+      return sprintf(s__('BranchRules|%{total} status %{subject}'), {
         total: this.statusChecksTotal,
         subject: n__('check', 'checks', this.statusChecksTotal),
       });
     },
     approvalRulesText() {
-      return sprintf(this.$options.i18n.approvalRules, {
+      return sprintf(s__('BranchRules|%{total} approval %{subject}'), {
         total: this.approvalRulesTotal,
         subject: n__('rule', 'rules', this.approvalRulesTotal),
       });
     },
     matchingBranchesText() {
-      return sprintf(this.$options.i18n.matchingBranches, {
+      return sprintf(s__('BranchRules|%{total} matching %{subject}'), {
         total: this.matchingBranchesCount,
         subject: n__('branch', 'branches', this.matchingBranchesCount),
       });
     },
     squashSettingText() {
-      return sprintf(this.$options.i18n.squashSetting, {
+      return sprintf(s__('BranchRules|Squash commits: %{setting}'), {
         setting: this.squashOption?.option,
       });
     },
@@ -162,10 +156,13 @@ export default {
       return this.getAccessLevels(pushAccessLevels);
     },
     pushAccessLevelsText() {
-      return this.getAccessLevelsText(this.$options.i18n.pushAccessLevels, this.pushAccessLevels);
+      return this.getAccessLevelsText(
+        s__('BranchRules|Allowed to push and merge'),
+        this.pushAccessLevels,
+      );
     },
     mergeAccessLevelsText() {
-      return this.getAccessLevelsText(this.$options.i18n.mergeAccessLevels, this.mergeAccessLevels);
+      return this.getAccessLevelsText(s__('BranchRules|Allowed to merge'), this.mergeAccessLevels);
     },
     approvalDetails() {
       const approvalDetails = [];
@@ -173,10 +170,10 @@ export default {
         approvalDetails.push(this.matchingBranchesText);
       }
       if (this.branchProtection?.allowForcePush) {
-        approvalDetails.push(this.$options.i18n.allowForcePush);
+        approvalDetails.push(s__('BranchRules|Allowed to force push'));
       }
       if (this.showCodeOwners && this.branchProtection?.codeOwnerApprovalRequired) {
-        approvalDetails.push(this.$options.i18n.codeOwnerApprovalRequired);
+        approvalDetails.push(s__('BranchRules|Requires CODEOWNERS approval'));
       }
       if (this.showStatusChecks && this.statusChecksTotal) {
         approvalDetails.push(this.statusChecksText);
@@ -236,13 +233,12 @@ export default {
       <div class="gl-flex gl-flex-wrap gl-gap-2 @sm/panel:gl-flex-nowrap">
         <strong class="gl-w-full gl-font-monospace">{{ name }}</strong>
 
-        <gl-badge v-if="isDefault" variant="info">{{ $options.i18n.defaultLabel }}</gl-badge>
+        <gl-badge v-if="isDefault" variant="info">{{ s__('BranchRules|default') }}</gl-badge>
 
         <protected-badge v-if="isProtected" />
 
         <group-badge v-if="isGroupLevel" />
 
-        <!-- eslint-disable-next-line vue/no-undef-components -- PolicyBadge is registered in EE via extends -->
         <policy-badge v-if="showPolicyBadge" :is-protected-by-policy="isEnforcedByAnyPolicy" />
       </div>
 
@@ -260,7 +256,7 @@ export default {
           :href="detailsPath"
           :disabled="isGroupLevel"
         >
-          {{ $options.i18n.detailsButtonLabel }}</gl-button
+          {{ s__('BranchRules|View details') }}</gl-button
         >
       </div>
     </div>
@@ -268,7 +264,6 @@ export default {
       <li v-for="(detail, index) in approvalDetails" :key="index">
         <div class="gl-flex gl-items-center">
           <span :class="{ 'gl-text-disabled': disabledText(detail) }">{{ detail }}</span>
-          <!-- eslint-disable-next-line vue/no-undef-components -- DisabledByPolicyPopover is registered in EE via extends -->
           <disabled-by-policy-popover
             v-if="isAffectedByPolicy(detail)"
             :is-protected-by-policy="isEnforcedForRow(detail)"

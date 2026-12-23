@@ -24,7 +24,7 @@ RSpec.describe EE::Projects::Settings::BranchRulesHelper, feature_category: :sou
     before do
       stub_licensed_features(group_protected_branches: group_protected_branches_licensed)
       allow(project).to receive(:root_ancestor).and_return(root_ancestor)
-      allow(user).to receive(:can?).with(:admin_group, group).and_return(can_admin_group)
+      stub_ability(user, group, admin_group: can_admin_group)
     end
 
     it { is_expected.to be(true) }
@@ -72,6 +72,18 @@ RSpec.describe EE::Projects::Settings::BranchRulesHelper, feature_category: :sou
   describe '#branch_rules_data' do
     subject(:data) { helper.branch_rules_data(project) }
 
+    def stub_branch_rule_permissions(project, allowed)
+      project_permissions = %i[
+        read_external_status_check update_merge_request_setting modify_approvers_rules update_protected_branch
+        read_protected_branch read_squash_option update_squash_option
+      ]
+      rule = ::Projects::AllProtectedBranchesRule.new(project)
+      allow(::Projects::AllProtectedBranchesRule).to receive(:new).with(project).and_return(rule)
+
+      stub_ability(user, project, **project_permissions.index_with(allowed))
+      stub_ability(user, rule, delete_branch_rule: allowed)
+    end
+
     context 'when features are licensed' do
       before do
         stub_licensed_features(
@@ -85,7 +97,7 @@ RSpec.describe EE::Projects::Settings::BranchRulesHelper, feature_category: :sou
 
       context 'when user has permission to view the features' do
         before do
-          allow(helper).to receive(:can?).and_return(true)
+          stub_branch_rule_permissions(project, true)
         end
 
         it 'returns branch rules data with all features shown' do
@@ -93,22 +105,20 @@ RSpec.describe EE::Projects::Settings::BranchRulesHelper, feature_category: :sou
             project_path: project.full_path,
             protected_branches_path: project_settings_repository_path(project,
               anchor: 'js-protected-branches-settings'),
-            approval_rules_path: project_settings_merge_requests_path(project,
-              anchor: 'js-merge-request-approval-settings'),
             branch_rules_path: project_settings_repository_path(project, anchor: 'branch-rules'),
-            status_checks_path: project_settings_merge_requests_path(project,
-              anchor: 'js-merge-request-settings'),
             branches_path: project_branches_path(project),
             show_status_checks: 'true',
             show_approvers: 'true',
             show_code_owners: 'true',
             show_enterprise_access_levels: 'true',
-            custom_roles_for_protected_branches_enabled: 'true',
+            custom_roles_licensed: 'true',
             allow_multi_rule: 'false',
             can_edit: 'true',
             project_id: project.id,
             rules_path: expose_path(api_v4_projects_approval_rules_path(id: project.id)),
-            can_admin_protected_branches: 'true',
+            can_update_protected_branches: 'true',
+            can_delete_custom_branch_rule: 'true',
+            can_read_protected_branches: 'true',
             can_read_squash_option: 'true',
             can_update_squash_option: 'true',
             can_admin_group_protected_branches: 'false',
@@ -120,7 +130,7 @@ RSpec.describe EE::Projects::Settings::BranchRulesHelper, feature_category: :sou
 
       context 'when user does not have permission to view the features' do
         before do
-          allow(helper).to receive(:can?).and_return(false)
+          stub_branch_rule_permissions(project, false)
         end
 
         it 'returns branch rules data with all gated features hidden' do
@@ -128,22 +138,20 @@ RSpec.describe EE::Projects::Settings::BranchRulesHelper, feature_category: :sou
             project_path: project.full_path,
             protected_branches_path: project_settings_repository_path(project,
               anchor: 'js-protected-branches-settings'),
-            approval_rules_path: project_settings_merge_requests_path(project,
-              anchor: 'js-merge-request-approval-settings'),
             branch_rules_path: project_settings_repository_path(project, anchor: 'branch-rules'),
-            status_checks_path: project_settings_merge_requests_path(project,
-              anchor: 'js-merge-request-settings'),
             branches_path: project_branches_path(project),
             show_status_checks: 'false',
             show_approvers: 'false',
             show_code_owners: 'true',
             show_enterprise_access_levels: 'true',
-            custom_roles_for_protected_branches_enabled: 'true',
+            custom_roles_licensed: 'true',
             allow_multi_rule: 'false',
             can_edit: 'false',
             project_id: project.id,
             rules_path: expose_path(api_v4_projects_approval_rules_path(id: project.id)),
-            can_admin_protected_branches: 'false',
+            can_update_protected_branches: 'false',
+            can_delete_custom_branch_rule: 'false',
+            can_read_protected_branches: 'false',
             can_read_squash_option: 'false',
             can_update_squash_option: 'false',
             can_admin_group_protected_branches: 'false',
@@ -153,22 +161,22 @@ RSpec.describe EE::Projects::Settings::BranchRulesHelper, feature_category: :sou
         end
       end
 
-      context 'when the custom_roles_for_protected_branches feature flag is disabled' do
-        before do
-          stub_feature_flags(custom_roles_for_protected_branches: false)
-          allow(helper).to receive(:can?).and_return(true)
-        end
-
-        it { is_expected.to include(custom_roles_for_protected_branches_enabled: 'false') }
-      end
-
       context 'when custom_roles is not licensed' do
         before do
           stub_licensed_features(custom_roles: false)
-          allow(helper).to receive(:can?).and_return(true)
+          stub_branch_rule_permissions(project, true)
         end
 
-        it { is_expected.to include(custom_roles_for_protected_branches_enabled: 'false') }
+        it { is_expected.to include(custom_roles_licensed: 'false') }
+      end
+
+      context 'when project has no root ancestor' do
+        before do
+          allow(project).to receive(:root_ancestor).and_return(nil)
+          stub_branch_rule_permissions(project, true)
+        end
+
+        it { is_expected.to include(custom_roles_licensed: '') }
       end
 
       describe 'show_status_checks' do
@@ -189,6 +197,25 @@ RSpec.describe EE::Projects::Settings::BranchRulesHelper, feature_category: :sou
 
           it { is_expected.to include(show_status_checks: 'true') }
         end
+
+        context 'when user is a guest with manage_merge_request_settings custom role' do
+          # rubocop:disable RSpec/FactoryBot/AvoidCreate -- build_stubbed cannot be used with real policy checks that require DB-persisted membership
+          let_it_be(:custom_role_group, freeze: false) { create(:group) }
+          let_it_be(:custom_role_project, freeze: false) { create(:project, group: custom_role_group) }
+          let_it_be(:custom_role_project_member, freeze: false) do
+            create(:project_member, :guest, user: user, project: custom_role_project)
+          end
+          # rubocop:enable RSpec/FactoryBot/AvoidCreate
+
+          subject(:data) { helper.branch_rules_data(custom_role_project) }
+
+          before do
+            create(:member_role, :guest, :manage_merge_request_settings, namespace: custom_role_group, # rubocop:disable RSpec/FactoryBot/AvoidCreate -- build_stubbed cannot be used with real policy checks that require DB-persisted membership
+              members: [custom_role_project_member])
+          end
+
+          it { is_expected.to include(show_status_checks: 'true') }
+        end
       end
 
       describe 'show_approvers' do
@@ -202,13 +229,131 @@ RSpec.describe EE::Projects::Settings::BranchRulesHelper, feature_category: :sou
           it { is_expected.to include(show_approvers: 'false') }
         end
 
-        context 'when user is a guest' do
+        context 'when user is a developer' do
           before_all do
-            project.add_guest(user)
+            project.add_developer(user)
+          end
+
+          it { is_expected.to include(show_approvers: 'false') }
+        end
+
+        context 'when user is a maintainer' do
+          before_all do
+            project.add_maintainer(user)
           end
 
           it { is_expected.to include(show_approvers: 'true') }
         end
+
+        context 'when user is a guest with manage_merge_request_settings custom role' do
+          # rubocop:disable RSpec/FactoryBot/AvoidCreate -- build_stubbed cannot be used with real policy checks that require DB-persisted membership
+          let_it_be(:custom_role_group, freeze: false) { create(:group) }
+          let_it_be(:custom_role_project, freeze: false) { create(:project, group: custom_role_group) }
+          let_it_be(:custom_role_project_member, freeze: false) do
+            create(:project_member, :guest, user: user, project: custom_role_project)
+          end
+          # rubocop:enable RSpec/FactoryBot/AvoidCreate
+
+          subject(:data) { helper.branch_rules_data(custom_role_project) }
+
+          before do
+            create(:member_role, :guest, :manage_merge_request_settings, namespace: custom_role_group, # rubocop:disable RSpec/FactoryBot/AvoidCreate -- build_stubbed cannot be used with real policy checks that require DB-persisted membership
+              members: [custom_role_project_member])
+          end
+
+          it { is_expected.to include(show_approvers: 'true') }
+        end
+
+        context 'when merge_request_approvers is not licensed but user has manage_merge_request_settings' do
+          before_all do
+            project.add_maintainer(user)
+          end
+
+          before do
+            stub_licensed_features(
+              external_status_checks: true,
+              merge_request_approvers: false,
+              code_owner_approval_required: true,
+              protected_refs_for_users: true,
+              custom_roles: true
+            )
+          end
+
+          it { is_expected.to include(show_approvers: 'false') }
+        end
+      end
+    end
+
+    describe 'can_read_protected_branches' do
+      context 'when user is a developer' do
+        before_all do
+          project.add_developer(user)
+        end
+
+        it { is_expected.to include(can_read_protected_branches: 'false') }
+      end
+
+      context 'when user is a maintainer' do
+        before_all do
+          project.add_maintainer(user)
+        end
+
+        it { is_expected.to include(can_read_protected_branches: 'true') }
+      end
+
+      context 'when user is a guest with manage_merge_request_settings custom role' do
+        # rubocop:disable RSpec/FactoryBot/AvoidCreate -- build_stubbed cannot be used with real policy checks that require DB-persisted membership
+        let_it_be(:custom_role_group, freeze: false) { create(:group) }
+        let_it_be(:custom_role_project, freeze: false) { create(:project, group: custom_role_group) }
+        let_it_be(:custom_role_project_member, freeze: false) do
+          create(:project_member, :guest, user: user, project: custom_role_project)
+        end
+        # rubocop:enable RSpec/FactoryBot/AvoidCreate
+
+        subject(:data) { helper.branch_rules_data(custom_role_project) }
+
+        before do
+          stub_licensed_features(custom_roles: true, merge_request_approvers: true)
+          create(:member_role, :guest, :manage_merge_request_settings, namespace: custom_role_group, # rubocop:disable RSpec/FactoryBot/AvoidCreate -- build_stubbed cannot be used with real policy checks that require DB-persisted membership
+            members: [custom_role_project_member])
+        end
+
+        it { is_expected.to include(show_approvers: 'true', can_read_protected_branches: 'false') }
+      end
+    end
+
+    describe 'can_delete_custom_branch_rule' do
+      # rubocop:disable RSpec/FactoryBot/AvoidCreate -- build_stubbed cannot be used with real policy checks that require DB-persisted membership
+      let_it_be(:custom_role_group, freeze: false) { create(:group) }
+      let_it_be(:custom_role_project, freeze: false) { create(:project, group: custom_role_group) }
+      let_it_be(:custom_role_user, freeze: false) { create(:user) }
+      let_it_be(:custom_role_project_member, freeze: false) do
+        create(:project_member, :guest, user: custom_role_user, project: custom_role_project)
+      end
+      # rubocop:enable RSpec/FactoryBot/AvoidCreate
+
+      subject(:data) { helper.branch_rules_data(custom_role_project) }
+
+      before do
+        stub_licensed_features(custom_roles: true, external_status_checks: true, merge_request_approvers: true)
+        allow(helper).to receive(:current_user).and_return(custom_role_user)
+      end
+
+      context 'when user is a maintainer' do
+        before_all do
+          custom_role_project.add_maintainer(custom_role_user)
+        end
+
+        it { is_expected.to include(can_delete_custom_branch_rule: 'true') }
+      end
+
+      context 'when user is a guest with admin_protected_branch custom role' do
+        before do
+          create(:member_role, :guest, admin_protected_branch: true, namespace: custom_role_group, # rubocop:disable RSpec/FactoryBot/AvoidCreate -- build_stubbed cannot be used with real policy checks that require DB-persisted membership
+            members: [custom_role_project_member])
+        end
+
+        it { is_expected.to include(can_delete_custom_branch_rule: 'false') }
       end
     end
 
@@ -225,7 +370,7 @@ RSpec.describe EE::Projects::Settings::BranchRulesHelper, feature_category: :sou
 
       context 'when user has permission to view the features' do
         before do
-          allow(helper).to receive(:can?).and_return(true)
+          stub_branch_rule_permissions(project, true)
         end
 
         it 'returns branch rules data with all gated features hidden' do
@@ -233,22 +378,20 @@ RSpec.describe EE::Projects::Settings::BranchRulesHelper, feature_category: :sou
             project_path: project.full_path,
             protected_branches_path: project_settings_repository_path(project,
               anchor: 'js-protected-branches-settings'),
-            approval_rules_path: project_settings_merge_requests_path(project,
-              anchor: 'js-merge-request-approval-settings'),
             branch_rules_path: project_settings_repository_path(project, anchor: 'branch-rules'),
-            status_checks_path: project_settings_merge_requests_path(project,
-              anchor: 'js-merge-request-settings'),
             branches_path: project_branches_path(project),
             show_status_checks: 'false',
             show_approvers: 'false',
             show_code_owners: 'false',
             show_enterprise_access_levels: 'false',
-            custom_roles_for_protected_branches_enabled: 'true',
+            custom_roles_licensed: 'true',
             allow_multi_rule: 'false',
             can_edit: 'true',
             project_id: project.id,
             rules_path: expose_path(api_v4_projects_approval_rules_path(id: project.id)),
-            can_admin_protected_branches: 'true',
+            can_update_protected_branches: 'true',
+            can_delete_custom_branch_rule: 'true',
+            can_read_protected_branches: 'true',
             can_read_squash_option: 'true',
             can_update_squash_option: 'true',
             can_admin_group_protected_branches: 'false',
@@ -260,7 +403,7 @@ RSpec.describe EE::Projects::Settings::BranchRulesHelper, feature_category: :sou
 
       context 'when user does not have permission to view the features' do
         before do
-          allow(helper).to receive(:can?).and_return(false)
+          stub_branch_rule_permissions(project, false)
         end
 
         it 'returns branch rules data with all gated features hidden' do
@@ -268,22 +411,20 @@ RSpec.describe EE::Projects::Settings::BranchRulesHelper, feature_category: :sou
             project_path: project.full_path,
             protected_branches_path: project_settings_repository_path(project,
               anchor: 'js-protected-branches-settings'),
-            approval_rules_path: project_settings_merge_requests_path(project,
-              anchor: 'js-merge-request-approval-settings'),
             branch_rules_path: project_settings_repository_path(project, anchor: 'branch-rules'),
-            status_checks_path: project_settings_merge_requests_path(project,
-              anchor: 'js-merge-request-settings'),
             branches_path: project_branches_path(project),
             show_status_checks: 'false',
             show_approvers: 'false',
             show_code_owners: 'false',
             show_enterprise_access_levels: 'false',
-            custom_roles_for_protected_branches_enabled: 'true',
+            custom_roles_licensed: 'true',
             allow_multi_rule: 'false',
             can_edit: 'false',
             project_id: project.id,
             rules_path: expose_path(api_v4_projects_approval_rules_path(id: project.id)),
-            can_admin_protected_branches: 'false',
+            can_update_protected_branches: 'false',
+            can_delete_custom_branch_rule: 'false',
+            can_read_protected_branches: 'false',
             can_read_squash_option: 'false',
             can_update_squash_option: 'false',
             can_admin_group_protected_branches: 'false',
@@ -301,7 +442,7 @@ RSpec.describe EE::Projects::Settings::BranchRulesHelper, feature_category: :sou
       subject(:data) { helper.branch_rules_data(project_with_group) }
 
       before do
-        allow(helper).to receive(:can?).and_return(false)
+        stub_branch_rule_permissions(project_with_group, false)
       end
 
       it 'includes group settings repository path' do

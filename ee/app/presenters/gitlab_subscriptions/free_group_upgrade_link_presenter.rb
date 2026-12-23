@@ -54,13 +54,11 @@ module GitlabSubscriptions
         return false unless group.persisted?
         return false if group.self_deletion_scheduled?
 
-        user.can?(:edit_billing, group) && group.has_free_or_no_subscription?
+        Ability.allowed?(user, :edit_billing, group) && group.has_free_or_no_subscription?
       end
     end
 
     class GlobalMediator
-      include Gitlab::Utils::StrongMemoize
-
       def initialize(user)
         @user = user
       end
@@ -80,7 +78,7 @@ module GitlabSubscriptions
       end
 
       def compute_upgrade_link
-        plan_name = ::Plan.free.name
+        plan_name = ::GitlabSubscriptions::SystemDefined::Plan.free.name
 
         return {} if GitlabSubscriptions.user_has_non_free_groups?(user)
 
@@ -117,7 +115,7 @@ module GitlabSubscriptions
         return {} unless eligible_for_upgrade?
 
         url = ::Gitlab::Routing.url_helpers.promo_pricing_url(
-          query: { deployment: 'self-managed-deployment' }
+          query: { deployment: 'self-managed' }
         )
         { free_group_upgrade_link: url }
       end

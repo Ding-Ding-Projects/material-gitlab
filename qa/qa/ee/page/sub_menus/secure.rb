@@ -11,6 +11,15 @@ module QA
 
           def go_to_vulnerability_report
             open_secure_submenu('Vulnerability report')
+
+            # wait_for_requests guards against reading current_url before the report page has loaded.
+            wait_for_requests
+
+            # Force the report onto PostgreSQL by clearing the tracked-ref filter (trackedRefIds=ALL).
+            # Elasticsearch, used when a ref is filtered, is slow in some environments.
+            # Done through the URL because the token isn't rendered until the default branch context loads.
+            # TODO: Remove this workaround once https://gitlab.com/gitlab-org/gitlab/-/merge_requests/251159 gets merged
+            visit("#{page.current_url.split('?').first}?trackedRefIds=ALL")
           end
 
           def go_to_dependency_list

@@ -23,7 +23,7 @@ module ErrorTracking
     }x
 
     self.reactive_cache_key = ->(setting) { [setting.class.model_name.singular, setting.project_id] }
-    self.reactive_cache_work_type = :external_dependency
+    self.reactive_cache_work_type = :error_tracking
     self.reactive_cache_hard_limit = ErrorTracking::SentryClient::RESPONSE_MEMORY_SIZE_LIMIT
 
     self.table_name = 'project_error_tracking_settings'
@@ -121,6 +121,12 @@ module ErrorTracking
       end
     end
 
+    # Mirrors the check `with_reactive_cache` makes before enqueuing a refresh,
+    # so callers can tell a free cache read from a new entry and job.
+    def sentry_cache_alive?(request, opts = {})
+      within_reactive_cache_lifetime?(request, opts.stringify_keys)
+    end
+
     def list_sentry_projects
       handle_exceptions do
         { projects: sentry_client.projects }
@@ -187,13 +193,13 @@ module ErrorTracking
     private
 
     def reset_token
-      if api_url_changed? && !encrypted_token_changed?
-        self.token = nil
-      end
+      self.token = nil if api_url_changed? && !encrypted_token_changed?
     end
 
     def ensure_issue_belongs_to_project!(project_id_from_api)
-      raise 'The Sentry issue appers to be outside of the configured Sentry project' if Integer(project_id_from_api) != ensure_sentry_project_id!
+      if Integer(project_id_from_api) != ensure_sentry_project_id!
+        raise 'The Sentry issue appears to be outside of the configured Sentry project'
+      end
     end
 
     def ensure_sentry_project_id!
@@ -277,13 +283,9 @@ module ErrorTracking
     def validate_api_url_path
       return if api_url.blank?
 
-      unless api_url_slug(:prefix)
-        return errors.add(:api_url, 'is invalid')
-      end
+      return errors.add(:api_url, 'is invalid') unless api_url_slug(:prefix)
 
-      unless api_url_slug(:organization)
-        errors.add(:project, 'is a required field')
-      end
+      errors.add(:project, 'is a required field') unless api_url_slug(:organization)
     end
 
     def client_key
@@ -295,9 +297,7 @@ module ErrorTracking
     end
 
     def create_client_key!
-      if enabled? && integrated_client? && !client_key
-        project.error_tracking_client_keys.create!
-      end
+      project.error_tracking_client_keys.create! if enabled? && integrated_client? && !client_key
     end
   end
 end

@@ -14,7 +14,7 @@ RSpec.describe Notes::DestroyService, feature_category: :team_planning do
 
   describe '#execute' do
     describe 'refresh analytics comment data' do
-      let(:analytics_mock) { instance_double('Analytics::RefreshCommentsData') }
+      let(:analytics_mock) { instance_double(Analytics::RefreshCommentsData) }
 
       it 'invokes forced Analytics::RefreshCommentsData' do
         allow(Analytics::RefreshCommentsData).to receive(:for_note).with(note).and_return(analytics_mock)
@@ -22,6 +22,28 @@ RSpec.describe Notes::DestroyService, feature_category: :team_planning do
         expect(analytics_mock).to receive(:execute).with(force: true)
 
         service.execute(note)
+      end
+
+      context 'when the first comment on an MR now belongs to the ghost user' do
+        let(:merge_request) { create(:merge_request, source_project: project) }
+        let(:ghost_note) do
+          create(:note, noteable: merge_request, project: project, author: create(:user, :ghost),
+            created_at: 2.days.ago)
+        end
+
+        let!(:later_note) do
+          create(:note, noteable: merge_request, project: project, author: create(:user), created_at: 1.day.ago)
+        end
+
+        before do
+          merge_request.metrics.update!(first_comment_at: ghost_note.created_at)
+        end
+
+        it 'recomputes first_comment_at from the remaining human notes' do
+          expect { service.execute(ghost_note) }
+            .to change { merge_request.metrics.reload.first_comment_at }
+            .to(be_like_time(later_note.created_at))
+        end
       end
     end
 
@@ -74,8 +96,7 @@ RSpec.describe Notes::DestroyService, feature_category: :team_planning do
             target: note,
             additional_details: {
               body: note.note
-            },
-            stream_only: true
+            }
           )
         ).and_call_original
 

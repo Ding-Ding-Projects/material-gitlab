@@ -244,7 +244,7 @@ RSpec.shared_examples 'grouped evaluator concern' do
   describe '#group_key_mapping' do
     let(:params) { { **empty_config_extra_params } }
 
-    it 'raises NotImplementedError when not overridden' do
+    it 'raises Gitlab::AbstractMethodError when not overridden' do
       concern_class = Class.new do
         include Security::ScanResultPolicies::GroupedEvaluatorConcern
 
@@ -257,7 +257,7 @@ RSpec.shared_examples 'grouped evaluator concern' do
       instance = concern_class.new(evaluator.project, params)
       expect do
         instance.send(:group_key_mapping)
-      end.to raise_error(NotImplementedError, /must implement #group_key_mapping/)
+      end.to raise_error(Gitlab::AbstractMethodError, /must implement #group_key_mapping/)
     end
   end
 end

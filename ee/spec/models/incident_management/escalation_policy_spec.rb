@@ -15,7 +15,6 @@ RSpec.describe IncidentManagement::EscalationPolicy, feature_category: :incident
     describe '.active_rules' do
       let(:policy) { create(:incident_management_escalation_policy) }
       let(:rule) { policy.rules.first }
-      let(:removed_rule) { create(:incident_management_escalation_rule, :removed, policy: policy) }
 
       subject { policy.reload.active_rules }
 
@@ -42,18 +41,18 @@ RSpec.describe IncidentManagement::EscalationPolicy, feature_category: :incident
 
     describe '.by_exact_name' do
       context 'with a valid name' do
-        subject { described_class.by_exact_name('oTheR polIcY') }
+        subject(:policies) { described_class.by_exact_name('oTheR polIcY') }
 
         it 'returns the policy' do
-          expect(subject).to contain_exactly(other_policy)
+          expect(policies).to contain_exactly(other_policy)
         end
       end
 
       context 'with name as nil' do
-        subject { described_class.by_exact_name(nil) }
+        subject(:policies) { described_class.by_exact_name(nil) }
 
         it 'returns empty collection' do
-          expect(subject).to be_empty
+          expect(policies).to be_empty
         end
       end
     end
@@ -65,10 +64,10 @@ RSpec.describe IncidentManagement::EscalationPolicy, feature_category: :incident
     end
 
     describe '.search_by_name' do
-      subject { described_class.search_by_name('other') }
+      subject(:policies) { described_class.search_by_name('other') }
 
       it 'does a case-insenstive search' do
-        expect(subject).to contain_exactly(other_policy)
+        expect(policies).to contain_exactly(other_policy)
       end
     end
   end

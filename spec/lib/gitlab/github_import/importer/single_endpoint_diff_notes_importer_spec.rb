@@ -6,15 +6,15 @@ RSpec.describe Gitlab::GithubImport::Importer::SingleEndpointDiffNotesImporter, 
   let(:client) { double }
   let(:project) { create(:project, import_source: 'github/repo') }
 
-  subject { described_class.new(project, client) }
+  subject(:importer) { described_class.new(project, client) }
 
   it { is_expected.to include_module(Gitlab::GithubImport::ParallelScheduling) }
   it { is_expected.to include_module(Gitlab::GithubImport::SingleEndpointNotesImporting) }
-  it { expect(subject.representation_class).to eq(Gitlab::GithubImport::Representation::DiffNote) }
-  it { expect(subject.importer_class).to eq(Gitlab::GithubImport::Importer::DiffNoteImporter) }
-  it { expect(subject.collection_method).to eq(:pull_request_comments) }
-  it { expect(subject.object_type).to eq(:diff_note) }
-  it { expect(subject.id_for_already_imported_cache({ id: 1 })).to eq(1) }
+  it { expect(importer.representation_class).to eq(Gitlab::GithubImport::Representation::DiffNote) }
+  it { expect(importer.importer_class).to eq(Gitlab::GithubImport::Importer::DiffNoteImporter) }
+  it { expect(importer.collection_method).to eq(:pull_request_comments) }
+  it { expect(importer.object_type).to eq(:diff_note) }
+  it { expect(importer.id_for_already_imported_cache({ id: 1 })).to eq(1) }
 
   describe '#each_object_to_import', :clean_gitlab_redis_shared_state do
     let(:merge_request) do
@@ -37,16 +37,16 @@ RSpec.describe Gitlab::GithubImport::Importer::SingleEndpointDiffNotesImporter, 
         .with(:pull_request_comments, nil, 'github/repo', merge_request.iid, {})
         .and_yield(page)
 
-      expect { |b| subject.each_object_to_import(&b) }.to yield_with_args(note)
+      expect { |b| importer.each_object_to_import(&b) }.to yield_with_args(note)
 
-      subject.each_object_to_import { nil }
+      importer.each_object_to_import { nil }
 
       expect(
         Gitlab::Cache::Import::Caching.set_includes?(
           "github-importer/merge_request/diff_notes/already-imported/#{project.id}",
           merge_request.iid
         )
-      ).to eq(true)
+      ).to be(true)
     end
 
     it 'resumes from the last processed URL' do
@@ -61,7 +61,7 @@ RSpec.describe Gitlab::GithubImport::Importer::SingleEndpointDiffNotesImporter, 
         .exactly(:once) # ensure to be cached on the second call
         .with(:pull_request_comments, resume_url, 'github/repo', merge_request.iid, {})
 
-      subject.each_object_to_import { nil }
+      importer.each_object_to_import { nil }
     end
 
     it 'skips cached merge requests' do
@@ -72,7 +72,7 @@ RSpec.describe Gitlab::GithubImport::Importer::SingleEndpointDiffNotesImporter, 
 
       expect(client).not_to receive(:each_page)
 
-      subject.each_object_to_import { nil }
+      importer.each_object_to_import { nil }
     end
 
     context 'when the project has merge requests not imported from GitHub' do
@@ -88,7 +88,7 @@ RSpec.describe Gitlab::GithubImport::Importer::SingleEndpointDiffNotesImporter, 
           .with(:pull_request_comments, nil, 'github/repo', merge_request.iid, {})
           .and_yield(page)
 
-        expect { |b| subject.each_object_to_import(&b) }.to yield_with_args(note)
+        expect { |b| importer.each_object_to_import(&b) }.to yield_with_args(note)
       end
     end
   end

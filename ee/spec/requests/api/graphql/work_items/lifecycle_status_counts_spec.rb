@@ -47,6 +47,8 @@ RSpec.describe 'Query lifecycle status counts', feature_category: :team_planning
 
   before do
     stub_licensed_features(work_item_status: true)
+    # Every count here comes from items without a status row.
+    stub_feature_flags(work_item_status_single_column_filter: false)
   end
 
   shared_examples 'a work item status counter with overflow handling' do

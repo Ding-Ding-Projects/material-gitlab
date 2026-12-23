@@ -7,6 +7,7 @@ module Groups
 
       before_action :check_feature_availability
       before_action :authorize_admin_group!
+      before_action :set_hide_search_settings
 
       feature_category :insider_threat
       urgency :low
@@ -14,6 +15,10 @@ module Groups
       def show; end
 
       private
+
+      def set_hide_search_settings
+        @hide_search_settings = true
+      end
 
       def check_feature_availability
         render_404 unless group.unique_project_download_limit_enabled?

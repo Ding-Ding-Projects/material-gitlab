@@ -30,9 +30,11 @@ module CloudConnector
 
         if ::Gitlab::Utils.to_boolean(ENV['CLOUD_CONNECTOR_SELF_SIGN_TOKENS'])
           probe_registry.development_probes
-        # We consider the instance to be using self-hosted Duo
-        # if they register a self-hosted AIGW URL.
-        elsif ::Gitlab::AiGateway.self_hosted_url.present?
+        # We consider the instance to be using self-hosted Duo if they register a
+        # self-hosted AIGW URL, or if an offline cloud license gives them no cloud
+        # connector access token.
+        elsif ::Gitlab::AiGateway.self_hosted_url.present? ||
+            ::Gitlab::AiGateway.no_cloud_connector_token?(nil)
           probe_registry.self_hosted_probes
         elsif ::Ai::AmazonQ.connected?
           probe_registry.default_probes + probe_registry.amazon_q_probes

@@ -16,38 +16,20 @@ RSpec.describe Organizations::Sharding, feature_category: :organization do
       let_it_be_with_reload(:issue) { create(:issue) }
       let_it_be(:other_issue) { create(:issue) }
 
-      context "when the feature flag 'isolation_status_check' is disabled" do
-        before do
-          stub_feature_flags(isolation_status_check: false)
-        end
+      it 'schedules a organization isolation status check when belongs_to relation is updated' do
+        expect(Organizations::CheckOrganizationIsolationStatusWorker)
+          .to receive(:perform_async)
+          .with(issue.class.name, issue.id, { 'duplicated_to_id' => [nil, other_issue.id] })
 
+        issue.update!(duplicated_to: other_issue)
+      end
+
+      context 'when the update happens inside a skip_isolation_check block' do
         it 'does not schedule a organization isolation status check' do
           expect(Organizations::CheckOrganizationIsolationStatusWorker).not_to receive(:perform_async)
 
-          issue.update!(duplicated_to: other_issue)
-        end
-      end
-
-      context "when the feature flag 'isolation_status_check' is enabled" do
-        before do
-          stub_feature_flags(isolation_status_check: true)
-        end
-
-        it 'schedules a organization isolation status check when belongs_to relation is updated' do
-          expect(Organizations::CheckOrganizationIsolationStatusWorker)
-            .to receive(:perform_async)
-            .with(issue.class.name, issue.id, { 'duplicated_to_id' => [nil, other_issue.id] })
-
-          issue.update!(duplicated_to: other_issue)
-        end
-
-        context 'when the update happens inside a skip_isolation_check block' do
-          it 'does not schedule a organization isolation status check' do
-            expect(Organizations::CheckOrganizationIsolationStatusWorker).not_to receive(:perform_async)
-
-            described_class.skip_isolation_check do
-              issue.update!(duplicated_to: other_issue)
-            end
+          described_class.skip_isolation_check do
+            issue.update!(duplicated_to: other_issue)
           end
         end
       end
@@ -170,6 +152,15 @@ RSpec.describe Organizations::Sharding, feature_category: :organization do
 
     subject(:sharded_organization) { test_object.organization }
 
+    it 'can join every sharding root from organizations', :aggregate_failures do
+      roots = Gitlab::Database.all_gitlab_schemas.values.select(&:require_sharding_key)
+        .flat_map(&:sharding_root_tables).uniq - ['organizations']
+
+      roots.each do |root|
+        expect { Organizations::Organization.joins(root.to_sym).to_sql }.not_to raise_error, root
+      end
+    end
+
     context 'when the model is using organizations as sharding key' do
       let(:sharding_keys) do
         { 'organization_id' => 'organizations' }
@@ -208,6 +199,18 @@ RSpec.describe Organizations::Sharding, feature_category: :organization do
       let(:test_object) { test_model_class.create!(user: user) }
 
       it { is_expected.to eq(user.organization) }
+    end
+
+    context 'when the model is using abuse_reports as sharding key' do
+      let_it_be(:abuse_report) { create(:abuse_report, organization: create(:organization)) }
+
+      let(:sharding_keys) do
+        { 'abuse_report_id' => 'abuse_reports' }
+      end
+
+      let(:test_object) { test_model_class.create!(abuse_report: abuse_report) }
+
+      it { is_expected.to eq(abuse_report.organization) }
     end
 
     context 'when the sharding key attribute is nil' do

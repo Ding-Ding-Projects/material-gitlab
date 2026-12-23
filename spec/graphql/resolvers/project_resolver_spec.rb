@@ -9,6 +9,25 @@ RSpec.describe Resolvers::ProjectResolver do
     let_it_be(:entity1) { create(:project) }
     let_it_be(:entity2) { create(:project) }
     let_it_be(:resolve_method) { :resolve_project }
+
+    let(:max_resolve_queries) { 12 }
+  end
+
+  it 'preloads the policy data of all projects in one batch' do
+    projects = create_list(:project, 2)
+
+    expect(Preloaders::ProjectPolicyPreloader).to receive(:new)
+      .once.with(match_array(projects), anything).and_call_original
+
+    batch_sync { projects.map { |project| resolve_project(project.full_path) } }
+  end
+
+  it 'skips the policy preload for a single project' do
+    project = create(:project)
+
+    expect(Preloaders::ProjectPolicyPreloader).not_to receive(:new)
+
+    batch_sync { resolve_project(project.full_path) }
   end
 
   it 'does not increase complexity depending on number of load limits' do

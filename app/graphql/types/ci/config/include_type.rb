@@ -6,6 +6,9 @@ module Types
     module Config
       class IncludeType < BaseObject
         graphql_name 'CiConfigInclude'
+        feature_category :pipeline_composition
+
+        authorize_granular_token parent_authorizes: :validate_ci_config
 
         field :type,
           Types::Ci::Config::IncludeTypeEnum,
@@ -49,5 +52,6 @@ module Types
           description: 'Current sha scope.'
       end
     end
+    # rubocop: enable Graphql/AuthorizeTypes
   end
 end

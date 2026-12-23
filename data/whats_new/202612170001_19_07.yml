@@ -1,0 +1,135 @@
+- name: GitLab Secret Scanning now generally available
+  description: |
+    GitLab Secret Scanning, an alternative analyzer for pipeline secret detection, is now generally available.
+    It replaces the default analyzer and adds:
+
+    - Generic secret detection for passwords and other credentials that have no known format.
+    - Detection of secrets hidden in Base64 values.
+    - False positive reduction that drops placeholders, test data, and example values.
+    - Confidence levels: `high` (the default) for the fewest false positives,
+      `low` for the widest coverage, or `medium` for a balance.
+    - Validity checks for 87 token types from 49 vendors, up from 21 types from 4 vendors.
+
+    GitLab Secret Scanning is opt-in.
+    To get started, see [turn on the analyzer](https://docs.gitlab.com/user/application_security/secret_detection/gitlab_secret_scanner/#turn-on-the-analyzer).
+    Findings that both analyzers detect carry over.
+
+    Before you switch, review your ruleset customizations and merge request approval policies,
+    because new generic findings can block merge requests.
+
+    Share your feedback in [issue 647128](https://gitlab.com/gitlab-org/gitlab/-/work_items/647128).
+  stage: application_security_testing
+  self-managed: true
+  gitlab-com: true
+  available_in: [Ultimate]
+  documentation_link: https://docs.gitlab.com/user/application_security/secret_detection/gitlab_secret_scanner/
+  published_at: 2026-12-17
+  release: "19.7"
+
+- name: GitLab Duo in Slack is now generally available
+  description: |
+    GitLab Duo in Slack is now generally available on GitLab.com, GitLab Self-Managed, and GitLab Dedicated.
+    Mention `@GitLab` in a channel or thread where the app is present, and GitLab Duo answers in the context of the conversation.
+    You can turn a conversation into an issue, summarize a discussion, search for issues and merge requests, or ask questions about your projects.
+
+    This release also adds web search.
+    When web search is allowed for your group or instance, GitLab Duo can [search the web](https://docs.gitlab.com/user/project/integrations/gitlab_slack_application/#search-the-web) for public information, such as release notes or security advisories, directly from Slack.
+  stage: agent_foundations
+  self-managed: true
+  gitlab-com: true
+  available_in: [Premium, Ultimate]
+  documentation_link: https://docs.gitlab.com/user/project/integrations/gitlab_slack_application/#gitlab-duo
+  published_at: 2026-12-17
+  release: "19.7"
+
+- name: Customize automated triage and remediation profiles
+  description: |
+    In previous versions of GitLab, you could turn on automated triage and remediation for a group with one of three presets.
+    If Standard opened too many merge requests, or you wanted SAST resolution on demand only, you had to change it with the API.
+
+    Now you can create and edit custom
+    [automated triage and remediation profiles](https://docs.gitlab.com/user/application_security/configuration/security_configuration_profiles/#automated-triage-and-remediation-profile)
+    in the UI.
+    Start from any profile, then change each flow's settings, like severity, run mode, and CWE classes.
+    For dependency scanning auto-remediation, you can also set the upgrade policy, cooldown, open merge request limit, and where it runs.
+    Changes apply to every project that uses the profile.
+  stage: security_risk_management
+  self-managed: true
+  gitlab-com: true
+  available_in: [Ultimate]
+  documentation_link: https://docs.gitlab.com/user/application_security/configuration/security_configuration_profiles/#automated-triage-and-remediation-profile
+  published_at: 2026-12-17
+  release: "19.7"
+
+- name: Auto model routing for GitLab Duo Developer (experiment)
+  description: |
+    With auto model routing, GitLab selects a model for each GitLab Duo Developer session
+    based on the complexity of the task.
+    Less complex tasks can run on smaller models, and more complex tasks can run on more capable models.
+
+    When auto model routing is turned on, **Auto** replaces the GitLab default model for GitLab Duo Developer.
+    If you select a specific model, GitLab uses only that model and does not route.
+
+    Each request is billed at the credit multiplier of the model that handles it.
+  stage: ai-powered
+  self-managed: true
+  gitlab-com: true
+  available_in: [Premium, Ultimate]
+  documentation_link: https://docs.gitlab.com/user/duo_agent_platform/model_selection#auto-model-routing-for-gitlab-duo-developer
+  published_at: 2026-12-17
+  release: "19.7"
+
+- name: Find risky AI agent skills with Skill Analyzer (beta)
+  description: |
+    Previously, you could not check whether AI agent skills were safe.
+    With this release, you can now use Skill Analyzer to find malicious and risky skills
+    in your groups and projects.
+
+    Skill Analyzer scans skill files after each successful default branch pipeline.
+    Scans do not consume GitLab Credits during the limited beta.
+    On the AI Governance dashboard, by **Most vulnerable skills**, you have the following:
+
+    - A count of open findings by severity
+    - A list of the highest-severity skills with their verdict
+    - A side panel with confidence scores and risk flags
+    - An option to open a merge request that deletes the skill
+      by selecting **Request removal**
+
+    To join the limited beta, [request access](https://about.gitlab.com/early-access-preview/#form) or contact your GitLab account team.
+    Share your feedback in [issue 646671](https://gitlab.com/gitlab-org/gitlab/-/work_items/646671).
+  stage: software_supply_chain_security
+  self-managed: false
+  gitlab-com: true
+  available_in: [Ultimate]
+  documentation_link: https://docs.gitlab.com/user/ai-governance/governance-dashboard/#most-vulnerable-skills
+  published_at: 2026-12-17
+  release: "19.7"
+
+- name: Speed up CI/CD clones with Packhorse Edge (beta)
+  description: |
+    In previous versions of GitLab, every CI/CD job independently cloned your repository.
+    When a pipeline started hundreds of jobs at once, each job repeated the same clone,
+    so large pipelines were slow to start.
+
+    Now you can run Packhorse Edge, a caching proxy for Git fetches, in your Kubernetes cluster
+    in front of your runners.
+    Packhorse Edge fetches each commit from your GitLab instance once and serves fresh clones of
+    allowlisted repositories from local disk.
+    In Packhorse Edge tests:
+
+    - Cached clones took about 97% less time: about two seconds instead of 72.
+    - Up to 1,024 jobs cloned the same new commit at once, with no failures.
+    - Clone and fetch traffic dropped by up to 95% for our design partners.
+
+    Results vary with how your pipelines access your repositories and with your infrastructure.
+    Packhorse Edge caches shallow clones over HTTP(S), which GitLab CI/CD uses by default.
+    Fetches over SSH bypass the cache.
+
+    Share feedback in [issue 277](https://gitlab.com/gitlab-org/packhorse/-/work_items/277).
+  stage: tenant_scale
+  self-managed: true
+  gitlab-com: true
+  available_in: [Premium, Ultimate]
+  documentation_link: https://docs.gitlab.com/packhorse/
+  published_at: 2026-12-17
+  release: "19.7"

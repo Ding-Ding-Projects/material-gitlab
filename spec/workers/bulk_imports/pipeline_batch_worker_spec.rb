@@ -302,7 +302,7 @@ RSpec.describe BulkImports::PipelineBatchWorker, feature_category: :importers do
   end
 
   context 'with stop signal from database health check' do
-    let(:setter) { instance_double('Sidekiq::Job::Setter') }
+    let(:setter) { instance_double(Sidekiq::Job::Setter) }
 
     around do |example|
       with_sidekiq_server_middleware do |chain|
@@ -314,7 +314,7 @@ RSpec.describe BulkImports::PipelineBatchWorker, feature_category: :importers do
     before do
       stub_feature_flags("drop_sidekiq_jobs_#{described_class.name}": false)
 
-      stop_signal = instance_double("Gitlab::Database::HealthStatus::Signals::Stop", stop?: true)
+      stop_signal = instance_double(Gitlab::Database::HealthStatus::Signals::Stop, stop?: true)
       allow(Gitlab::Database::HealthStatus).to receive(:evaluate).and_return([stop_signal])
     end
 

@@ -1,3 +1,4 @@
+import { escapeRegExp } from 'lodash-es';
 import { joinPaths } from '~/lib/utils/url_utility';
 import { encodeRepositoryPath } from './url_utility';
 
@@ -20,7 +21,7 @@ import { encodeRepositoryPath } from './url_utility';
  *
  */
 const getNamespaceTargetRegex = (ref) => {
-  const encodedRef = encodeRepositoryPath(ref);
+  const encodedRef = escapeRegExp(encodeRepositoryPath(ref));
   return new RegExp(`(/-/(blob|tree|commits)|/blob)/${encodedRef}/?(.*)`);
 };
 
@@ -59,8 +60,8 @@ export function generateRouterParams(selectedRef, currentRoute) {
 export function generateRefDestinationPath(projectRootPath, ref, selectedRef) {
   const url = new URL(window.location.href);
   const currentPath = url.pathname;
-  const encodedHash = '%23';
   let refType = null;
+  // eslint-disable-next-line @gitlab/no-hardcoded-urls -- Fallback segment when the current path has no namespace to preserve
   let namespace = '/-/tree';
   let target;
   let actualRef = selectedRef;
@@ -80,12 +81,7 @@ export function generateRefDestinationPath(projectRootPath, ref, selectedRef) {
   if (match) {
     [, namespace, , target] = match;
   }
-  url.pathname = joinPaths(
-    projectRootPath,
-    namespace,
-    encodeURI(actualRef).replace(/#/g, encodedHash),
-    target,
-  );
+  url.pathname = joinPaths(projectRootPath, namespace, encodeRepositoryPath(actualRef), target);
 
   return url.toString();
 }

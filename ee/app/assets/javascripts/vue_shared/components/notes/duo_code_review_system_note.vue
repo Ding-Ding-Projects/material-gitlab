@@ -1,10 +1,12 @@
 <script>
 import { GlAnimatedLoaderIcon, GlAvatar, GlAvatarLink } from '@gitlab/ui';
 import { mapState } from 'pinia';
+import { noteAgentSession } from '~/ai/agents_utils';
 import SafeHtml from '~/vue_shared/directives/safe_html';
 import TimelineEntryItem from '~/vue_shared/components/notes/timeline_entry_item.vue';
 import NoteHeader from '~/notes/components/note_header.vue';
 import { useNotes } from '~/notes/store/legacy_notes';
+import AgentActorLine from 'ee/ai/shared/widgets/agent_actor_line.vue';
 
 export default {
   name: 'DuoCodeReviewSystemNote',
@@ -17,6 +19,7 @@ export default {
     GlAvatarLink,
     TimelineEntryItem,
     NoteHeader,
+    AgentActorLine,
   },
   props: {
     note: {
@@ -25,6 +28,13 @@ export default {
     },
   },
   computed: {
+    agentSession() {
+      return noteAgentSession({
+        presence: this.note.agent_presence,
+        action: this.note.agent_session_action,
+        failureReason: this.note.agent_session_failure_reason,
+      });
+    },
     ...mapState(useNotes, ['targetNoteHash']),
     noteAnchorId() {
       return `note_${this.note.id}`;
@@ -69,8 +79,8 @@ export default {
         />
       </gl-avatar-link>
     </div>
-    <div class="gl-ml-7 gl-h-7">
-      <div class="gl-flex gl-h-full gl-items-center">
+    <div class="gl-ml-7" :class="{ 'gl-h-7': !agentSession }">
+      <div class="gl-flex gl-items-center" :class="agentSession ? 'gl-min-h-7' : 'gl-h-full'">
         <gl-animated-loader-icon
           v-if="isInProgress"
           is-on
@@ -84,8 +94,15 @@ export default {
           :is-imported="note.imported"
           :show-spinner="false"
           class="duo-code-review-system-note"
+          :class="{ 'gl-min-w-0': agentSession }"
         >
           <span ref="gfm-content" v-safe-html="note.note_html"></span>
+          <agent-actor-line
+            v-if="agentSession"
+            v-bind="agentSession.actorLineProps"
+            :with-agent-name="false"
+            class="gl-ml-1"
+          />
         </note-header>
       </div>
     </div>

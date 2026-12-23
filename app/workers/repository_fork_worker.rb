@@ -15,9 +15,7 @@ class RepositoryForkWorker # rubocop:disable Scalability/IdempotentWorker
   def perform(*args)
     @target_project_id = args.shift
 
-    unless source_project
-      return target_project.import_state.mark_as_failed(_('Source project cannot be found.'))
-    end
+    return target_project.import_state.mark_as_failed(_('Source project cannot be found.')) unless source_project
 
     fork_repository(target_project, source_project)
   end
@@ -36,7 +34,7 @@ class RepositoryForkWorker # rubocop:disable Scalability/IdempotentWorker
   def branch
     return unless target_project.import_data&.data
 
-    target_project.import_data.data['fork_branch']
+    target_project.import_data.data[ProjectImportData::FORK_BRANCH_KEY]
   end
 
   def fork_repository(target_project, source_project)

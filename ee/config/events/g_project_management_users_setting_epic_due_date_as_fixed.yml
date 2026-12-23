@@ -6,7 +6,7 @@ extra_properties:
 identifiers:
 - user
 - namespace
-product_group: product_planning
+product_group: portfolio_planning
 product_categories:
 - portfolio_management
 milestone: "16.5"

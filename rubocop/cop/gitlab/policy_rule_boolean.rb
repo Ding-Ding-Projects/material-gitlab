@@ -3,7 +3,7 @@
 module RuboCop
   module Cop
     module Gitlab
-      # This cop checks for usage of boolean operators in rule blocks, which
+      # Checks for usage of boolean operators in rule blocks, which
       # does not work because conditions are objects, not booleans.
       #
       # @example
@@ -49,12 +49,11 @@ module RuboCop
             add_offense(node, message: '|| is not allowed within a rule block. Did you mean to use `|`?')
           end
 
-          if has_if?(node)
-            add_offense(node, message: 'if and ternary operators are not allowed within a rule block.')
-          end
+          add_offense(node, message: 'if and ternary operators are not allowed within a rule block.') if has_if?(node)
         end
 
         alias_method :on_numblock, :on_block
+        alias_method :on_itblock, :on_block
       end
     end
   end

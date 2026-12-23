@@ -120,6 +120,25 @@ RSpec.describe ::Authn::ServiceAccounts, feature_category: :system_access do
       end
     end
 
+    context 'when Organization billing applies to the namespace' do
+      let_it_be(:billed_organization) { create(:organization) }
+      let_it_be_with_refind(:nominated_group) { create(:group, organization: billed_organization) }
+      let_it_be_with_refind(:billed_group) { create(:group, organization: billed_organization) }
+
+      before do
+        stub_feature_flags(organization_billing: billed_organization)
+        create(:organization_gitlab_subscription, organization: billed_organization,
+          gitlab_subscription: create(:gitlab_subscription, :premium, namespace: nominated_group))
+      end
+
+      it 'returns true at the free tier limit because the Organization subscription is paid' do
+        stub_const('Authn::ServiceAccounts::LIMIT_FOR_FREE', 2)
+        create_list(:user, 2, :service_account, provisioned_by_group_id: billed_group.id)
+
+        expect(described_class.creation_allowed_for_saas?(billed_group)).to be(true)
+      end
+    end
+
     context 'when namespace has free plan' do
       let_it_be(:group) { create(:group) }
 
@@ -221,6 +240,30 @@ RSpec.describe ::Authn::ServiceAccounts, feature_category: :system_access do
       end
 
       it { expect(described_class.free_tier_namespace?(group)).to be(true) }
+    end
+
+    context 'when Organization billing applies to the root namespace' do
+      let_it_be(:billed_organization) { create(:organization) }
+      let_it_be_with_refind(:nominated_group) { create(:group, organization: billed_organization) }
+      let_it_be_with_refind(:billed_group) { create(:group, organization: billed_organization) }
+      let_it_be(:billed_subgroup) { create(:group, parent: billed_group) }
+
+      before do
+        stub_feature_flags(organization_billing: billed_organization)
+        create(:organization_gitlab_subscription, organization: billed_organization,
+          gitlab_subscription: create(:gitlab_subscription, :premium, namespace: nominated_group))
+      end
+
+      it { expect(described_class.free_tier_namespace?(billed_subgroup)).to be(false) }
+      it { expect(described_class.free_tier_namespace?(billed_group)).to be(false) }
+
+      context 'when organization_billing is disabled' do
+        before do
+          stub_feature_flags(organization_billing: false)
+        end
+
+        it { expect(described_class.free_tier_namespace?(billed_group)).to be(true) }
+      end
     end
   end
 

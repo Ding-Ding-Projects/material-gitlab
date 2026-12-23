@@ -6,14 +6,14 @@ RSpec.describe JsonSchemaValidator, feature_category: :shared do
   describe '#validates_each' do
     let(:build_report_result) { build(:ci_build_report_result, :with_junit_success) }
 
-    subject { validator.validate(build_report_result) }
+    subject(:validate_report_result) { validator.validate(build_report_result) }
 
     context 'when filename is set' do
       let(:validator) { described_class.new(attributes: [:data], filename: "build_report_result_data") }
 
       context 'when data is valid' do
         it 'returns no errors' do
-          subject
+          validate_report_result
 
           expect(build_report_result.errors).to be_empty
         end
@@ -48,7 +48,7 @@ RSpec.describe JsonSchemaValidator, feature_category: :shared do
       let(:validator) { described_class.new(attributes: [:data]) }
 
       it 'raises an ArgumentError' do
-        expect { subject }.to raise_error(ArgumentError)
+        expect { validate_report_result }.to raise_error(ArgumentError)
       end
     end
 
@@ -56,7 +56,7 @@ RSpec.describe JsonSchemaValidator, feature_category: :shared do
       let(:validator) { described_class.new(attributes: [:data], filename: "invalid$filename") }
 
       it 'raises a FilenameError' do
-        expect { subject }.to raise_error(described_class::FilenameError)
+        expect { validate_report_result }.to raise_error(described_class::FilenameError)
       end
     end
 
@@ -65,7 +65,7 @@ RSpec.describe JsonSchemaValidator, feature_category: :shared do
         let(:validator) { described_class.new(attributes: [:data], filename: "build_report_result_data", hash_conversion: true) }
 
         it 'returns no errors' do
-          subject
+          validate_report_result
 
           expect(build_report_result.errors).to be_empty
         end
@@ -77,7 +77,7 @@ RSpec.describe JsonSchemaValidator, feature_category: :shared do
 
       context 'when data is valid' do
         it 'returns no errors' do
-          subject
+          validate_report_result
 
           expect(build_report_result.errors).to be_empty
         end
@@ -87,12 +87,20 @@ RSpec.describe JsonSchemaValidator, feature_category: :shared do
         it 'returns json schema is invalid' do
           build_report_result.data = { invalid: 'data' }
 
-          subject
+          validate_report_result
 
           expect(build_report_result.errors.size).to eq(1)
           expect(build_report_result.errors.full_messages).to match_array(
             ["Data object property at `/invalid` is a disallowed additional property"]
           )
+        end
+
+        it 'reports every error when max_detail_errors is not specified' do
+          build_report_result.data = { a: 1, b: 2, c: 3, d: 4 }
+
+          validate_report_result
+
+          expect(build_report_result.errors[:data].size).to eq(4)
         end
       end
     end
@@ -130,7 +138,7 @@ RSpec.describe JsonSchemaValidator, feature_category: :shared do
         allow(job).to receive(:errors).and_return(errors)
       end
 
-      subject { validator.validate(job) }
+      subject(:validate_job) { validator.validate(job) }
 
       context 'when the value is a valid array of hashes' do
         before do
@@ -138,7 +146,7 @@ RSpec.describe JsonSchemaValidator, feature_category: :shared do
         end
 
         it 'returns no errors' do
-          subject
+          validate_job
 
           expect(job.errors).to be_empty
         end
@@ -151,7 +159,7 @@ RSpec.describe JsonSchemaValidator, feature_category: :shared do
         end
 
         it 'returns an error message' do
-          subject
+          validate_job
 
           expect(job.errors).not_to be_empty
           expect("#{job.errors.first.attribute} #{job.errors.first.type}").to eq("run object at `/0` is missing required properties: step")
@@ -165,7 +173,7 @@ RSpec.describe JsonSchemaValidator, feature_category: :shared do
         end
 
         it 'returns an error message' do
-          subject
+          validate_job
 
           expect(job.errors).not_to be_empty
           expect("#{job.errors.first.attribute} #{job.errors.first.type}").to match(
@@ -181,7 +189,7 @@ RSpec.describe JsonSchemaValidator, feature_category: :shared do
         end
 
         it 'returns an error message' do
-          subject
+          validate_job
 
           expect(job.errors).not_to be_empty
           expect("#{job.errors.first.attribute} #{job.errors.first.type}").to eq("run value at root is not an array")
@@ -220,11 +228,138 @@ RSpec.describe JsonSchemaValidator, feature_category: :shared do
         end
 
         it 'returns an error message for oneOf violation without data pointer' do
-          subject
+          validate_job
 
           expect(job.errors).not_to be_empty
           expect("#{job.errors.first.attribute} #{job.errors.first.type}").to eq("run should use only one of: step, script")
         end
+      end
+    end
+
+    context 'when max_detail_errors is specified' do
+      let(:validator) do
+        described_class.new(
+          attributes: [:data],
+          filename: "build_report_result_data",
+          detail_errors: true,
+          max_detail_errors: 2
+        )
+      end
+
+      it 'caps the number of errors reported', :aggregate_failures do
+        build_report_result.data = { a: 1, b: 2, c: 3, d: 4 }
+
+        validate_report_result
+
+        expect(build_report_result.errors.size).to eq(2)
+        expect(build_report_result.errors[:data].size).to eq(2)
+      end
+
+      it 'reports all errors when fewer than the cap' do
+        build_report_result.data = { invalid: 'data' }
+
+        validate_report_result
+
+        expect(build_report_result.errors.size).to eq(1)
+      end
+
+      it 'reports no errors when data is valid' do
+        validate_report_result
+
+        expect(build_report_result.errors).to be_empty
+      end
+    end
+
+    context 'when error_messages is set' do
+      let(:schema) do
+        {
+          'type' => 'object',
+          'properties' => {
+            'tags' => { 'type' => 'array', 'items' => { 'type' => 'string', 'pattern' => '\A[a-z]+\z' } },
+            'name' => { 'type' => 'string', 'pattern' => '\A[a-z]+\z' },
+            'code' => { 'type' => 'string', 'maxLength' => 3 }
+          }
+        }
+      end
+
+      let(:validator) do
+        described_class.new(
+          attributes: [:data],
+          filename: 'test_schema',
+          detail_errors: true,
+          error_messages: {
+            'pattern' => { '/tags/*' => N_('Tag "%{value}" must be lowercase letters') },
+            'maxLength' => { '/code' => ->(limit) { "Code can have at most %{limit} characters, got #{limit}" } }
+          }
+        )
+      end
+
+      before do
+        allow(JSONSchemer).to receive(:schema).and_return(JSONSchemer.schema(schema))
+        allow(File).to receive(:exist?).with(anything).and_return(true)
+      end
+
+      it 'replaces the message of an error matching the rule and path' do
+        build_report_result.data = { tags: %w[ok BAD] }
+
+        validate_report_result
+
+        expect(build_report_result.errors.full_messages).to eq(['Tag "BAD" must be lowercase letters'])
+      end
+
+      it 'truncates a long value in the replaced message' do
+        build_report_result.data = { tags: %w[UPPERCASE_TAG_THAT_RUNS_WELL_PAST_THE_FIFTY_CHARACTER_LIMIT] }
+
+        validate_report_result
+
+        expect(build_report_result.errors.full_messages).to eq(
+          ['Tag "UPPERCASE_TAG_THAT_RUNS_WELL_PAST_THE_FIFTY_CHA..." must be lowercase letters']
+        )
+      end
+
+      it 'calls a callable message with the limit of the rule' do
+        build_report_result.data = { code: 'TOOLONG' }
+
+        validate_report_result
+
+        expect(build_report_result.errors.full_messages).to eq(['Code can have at most 3 characters, got 3'])
+      end
+
+      it 'keeps the message of another rule at a matching path' do
+        build_report_result.data = { tags: [1] }
+
+        validate_report_result
+
+        expect(build_report_result.errors.full_messages).to eq(['Data value at `/tags/0` is not a string'])
+      end
+
+      it 'keeps the message of an error at another path' do
+        build_report_result.data = { name: 'BAD' }
+
+        validate_report_result
+
+        expect(build_report_result.errors.full_messages).to eq(
+          ['Data string at `/name` does not match pattern: \A[a-z]+\z']
+        )
+      end
+
+      it 'replaces the message of every error matching the rule and path, in order' do
+        build_report_result.data = { tags: %w[BAD WORSE] }
+
+        validate_report_result
+
+        expect(build_report_result.errors[:base]).to eq(
+          ['Tag "BAD" must be lowercase letters', 'Tag "WORSE" must be lowercase letters']
+        )
+      end
+
+      it 'puts a replaced message on base and keeps an unmapped message on the attribute', :aggregate_failures do
+        build_report_result.data = { tags: %w[BAD], name: 'BAD' }
+
+        validate_report_result
+
+        expect(build_report_result.errors[:base]).to eq(['Tag "BAD" must be lowercase letters'])
+        expect(build_report_result.errors[:data]).to eq(['string at `/name` does not match pattern: \A[a-z]+\z'])
       end
     end
 
@@ -235,7 +370,7 @@ RSpec.describe JsonSchemaValidator, feature_category: :shared do
         it 'returns size error message' do
           build_report_result.data = { large_field: 'x' * 15000 }
 
-          subject
+          validate_report_result
 
           expect(build_report_result.errors.size).to eq(1)
           expect(build_report_result.errors.full_messages.first).to include("is too large")
@@ -245,7 +380,7 @@ RSpec.describe JsonSchemaValidator, feature_category: :shared do
 
       context 'when data is within size limit' do
         it 'validates schema normally' do
-          subject
+          validate_report_result
 
           expect(build_report_result.errors).to be_empty
         end
@@ -261,7 +396,7 @@ RSpec.describe JsonSchemaValidator, feature_category: :shared do
       it 'resolves the limit at validation time' do
         build_report_result.data = { large_field: 'x' * 15000 }
 
-        subject
+        validate_report_result
 
         expect(build_report_result.errors.size).to eq(1)
         expect(build_report_result.errors.full_messages.first).to include("is too large")
@@ -272,7 +407,7 @@ RSpec.describe JsonSchemaValidator, feature_category: :shared do
         let(:size_limit) { 1.megabyte }
 
         it 'validates schema normally' do
-          subject
+          validate_report_result
 
           expect(build_report_result.errors).to be_empty
         end

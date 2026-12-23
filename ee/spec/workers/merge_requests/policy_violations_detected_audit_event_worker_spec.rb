@@ -7,7 +7,7 @@ RSpec.describe MergeRequests::PolicyViolationsDetectedAuditEventWorker, feature_
     let(:worker) { described_class.new }
 
     include_examples 'an idempotent worker' do
-      let_it_be(:merge_request) { create(:merge_request) }
+      let_it_be(:merge_request) { create(:merge_request, :skip_diff_creation) }
 
       let(:job_args) { merge_request.id }
     end
@@ -24,7 +24,7 @@ RSpec.describe MergeRequests::PolicyViolationsDetectedAuditEventWorker, feature_
     end
 
     context 'when a merge request is found' do
-      let_it_be(:merge_request) { create(:merge_request) }
+      let_it_be(:merge_request) { create(:merge_request, :skip_diff_creation) }
 
       it 'calls PolicyViolationsDetectedAuditEventService' do
         expect_next_instance_of(MergeRequests::PolicyViolationsDetectedAuditEventService, merge_request) do |service|

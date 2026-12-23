@@ -6,14 +6,10 @@ RSpec.describe Namespaces::FreeUserCap::UsageQuotaTrialAlertComponent, :saas, :a
   feature_category: :seat_cost_management do
   let_it_be_with_refind(:user) { create(:user) }
   let_it_be_with_refind(:namespace) { create(:group, :private, owners: user) }
-  let(:content_class) { '_content_class_' }
-  let(:trial_ends_on) { Date.parse('2022-06-01') }
-  let(:trial_starts_on) { Date.parse('2022-05-31') }
-  let!(:gitlab_subscription) do
-    create(:gitlab_subscription, :active_trial, namespace:, trial_ends_on:,
-      trial_starts_on:)
-  end
+  let_it_be(:trial_ends_on) { Date.parse('2022-06-01') }
+  let_it_be(:trial_starts_on) { Date.parse('2022-05-31') }
 
+  let(:content_class) { '_content_class_' }
   let(:title) do
     "On #{I18n.l(trial_ends_on, format: :long)}, your trial will end and #{namespace.name} " \
       "will be limited to #{::Namespaces::FreeUserCap.dashboard_limit} users"
@@ -29,10 +25,6 @@ RSpec.describe Namespaces::FreeUserCap::UsageQuotaTrialAlertComponent, :saas, :a
     described_class.new(namespace: namespace, user: user, content_class: content_class)
   end
 
-  before_all do
-    namespace.add_owner(user)
-  end
-
   before do
     stub_ee_application_setting(dashboard_limit_enabled: true)
     stub_ee_application_setting(dashboard_limit: 5)
@@ -43,13 +35,18 @@ RSpec.describe Namespaces::FreeUserCap::UsageQuotaTrialAlertComponent, :saas, :a
     it 'does not have banner content' do
       render_inline(component)
 
-      expect(page).not_to have_selector(".#{content_class}")
-      expect(page).not_to have_content(title)
-      expect(page).not_to have_content(body)
+      expect(page).to have_no_css(".#{content_class}")
+      expect(page).to have_no_text(title)
+      expect(page).to have_no_text(body)
     end
   end
 
   context 'when on trial' do
+    let_it_be(:gitlab_subscription) do
+      create(:gitlab_subscription, :active_trial, namespace:, trial_ends_on:,
+        trial_starts_on:)
+    end
+
     it 'is not using a free subscription' do
       # Regression test to ensure that the namespace used for these tests
       # is using a valid trial subscription and not a free subscription
@@ -59,13 +56,13 @@ RSpec.describe Namespaces::FreeUserCap::UsageQuotaTrialAlertComponent, :saas, :a
     it 'renders the banner' do
       render_inline(component)
 
-      expect(page).to have_selector(".#{content_class}")
-      expect(page).to have_content(title)
-      expect(page).to have_content(body)
+      expect(page).to have_css(".#{content_class}")
+      expect(page).to have_text(title)
+      expect(page).to have_text(body)
       expect(page).to have_link('read-only',
         href: help_page_path('user/read_only_namespaces.md', anchor: 'read-only-namespaces'))
       expect(page).to have_link('upgrade to a paid tier', href: group_billings_path(namespace))
-      expect(page).not_to have_css('.gl-alert-actions')
+      expect(page).to have_no_css('.gl-alert-actions')
 
       expect(page).to have_css('.js-user-over-limit-free-plan-alert' \
                                "[data-dismiss-endpoint='#{group_callouts_path}']" \
@@ -83,7 +80,7 @@ RSpec.describe Namespaces::FreeUserCap::UsageQuotaTrialAlertComponent, :saas, :a
   end
 
   context 'when not on trial' do
-    let!(:gitlab_subscription) { create(:gitlab_subscription, :free, namespace: namespace) }
+    let_it_be(:gitlab_subscription) { create(:gitlab_subscription, :free, namespace: namespace) }
 
     include_examples 'does not render the banner'
   end

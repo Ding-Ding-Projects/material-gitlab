@@ -100,14 +100,14 @@ RSpec.describe Ci::CreatePipelineService, feature_category: :dynamic_application
       end
 
       context 'when the site profile does not exist' do
-        let(:dast_site_profile) { double(DastSiteProfile, name: SecureRandom.hex) }
+        let(:dast_site_profile) { instance_double(DastSiteProfile, name: SecureRandom.hex) }
         let(:profile) { dast_site_profile }
 
         it_behaves_like 'a missing profile'
       end
 
       context 'when the scanner profile does not exist' do
-        let(:dast_scanner_profile) { double(DastScannerProfile, name: SecureRandom.hex) }
+        let(:dast_scanner_profile) { instance_double(DastScannerProfile, name: SecureRandom.hex) }
         let(:profile) { dast_scanner_profile }
 
         it_behaves_like 'a missing profile'

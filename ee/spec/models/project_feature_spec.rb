@@ -96,6 +96,17 @@ RSpec.describe ProjectFeature, feature_category: :groups_and_projects do
     end
 
     context 'for associations in the database' do
+      let(:snippet_migration_finished) { true }
+      let(:maintaining_elasticsearch) { true }
+
+      before do
+        allow(project).to receive_messages(maintaining_elasticsearch?: maintaining_elasticsearch,
+          maintaining_indexed_associations?: maintaining_indexed_associations)
+        allow(::Elastic::DataMigrationService).to receive(:migration_has_finished?).and_call_original
+        allow(::Elastic::DataMigrationService).to receive(:migration_has_finished?)
+          .with(:add_project_visibility_level_to_snippets).and_return(snippet_migration_finished)
+      end
+
       where(:project_feature, :maintaining_elasticsearch, :maintaining_indexed_associations, :worker_expected,
         :associations) do
         'issues'                  | true  | true  | true  | %w[issues notes milestones]
@@ -114,9 +125,9 @@ RSpec.describe ProjectFeature, feature_category: :groups_and_projects do
         'repository'              | false | true  | false | nil
         'repository'              | true  | false | false | nil
         'repository'              | false | false | false | nil
-        'snippets'                | true  | true  | true  | %w[notes]
+        'snippets'                | true  | true  | true  | %w[notes snippets]
         'snippets'                | false | true  | false | nil
-        'snippets'                | true  | false | false | nil
+        'snippets'                | true  | false | true  | %w[snippets]
         'snippets'                | false | false | false | nil
         'operations'              | true  | true  | false | nil
         'operations'              | false | true  | false | nil
@@ -133,11 +144,6 @@ RSpec.describe ProjectFeature, feature_category: :groups_and_projects do
       end
 
       with_them do
-        before do
-          allow(project).to receive_messages(maintaining_elasticsearch?: maintaining_elasticsearch,
-            maintaining_indexed_associations?: maintaining_indexed_associations)
-        end
-
         it 're-indexes project and project associations on update' do
           if maintaining_elasticsearch
             expect(project).to receive(:maintain_elasticsearch_update)
@@ -152,6 +158,30 @@ RSpec.describe ProjectFeature, feature_category: :groups_and_projects do
           end
 
           project.project_feature.update_attribute(:"#{project_feature}_access_level", ProjectFeature::DISABLED)
+        end
+      end
+
+      context 'when the snippet mapping migration has not finished' do
+        let(:snippet_migration_finished) { false }
+
+        context 'when the project is indexed' do
+          let(:maintaining_indexed_associations) { true }
+
+          it 'reindexes notes but not snippets' do
+            expect(ElasticAssociationIndexerWorker).to receive(:perform_async).with('Project', project.id, %w[notes])
+
+            project.project_feature.update_attribute(:snippets_access_level, ProjectFeature::DISABLED)
+          end
+        end
+
+        context 'when the project is not indexed' do
+          let(:maintaining_indexed_associations) { false }
+
+          it 'does not reindex snippets' do
+            expect(ElasticAssociationIndexerWorker).not_to receive(:perform_async)
+
+            project.project_feature.update_attribute(:snippets_access_level, ProjectFeature::DISABLED)
+          end
         end
       end
     end

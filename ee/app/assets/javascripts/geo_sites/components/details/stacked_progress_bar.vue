@@ -117,7 +117,6 @@ export default {
       :title="successTooltip"
       :style="successBarStyle"
       class="status-green"
-      data-placement="bottom"
     >
       {{ successPercent }}%
     </span>
@@ -127,7 +126,6 @@ export default {
       :title="neutralTooltip"
       :style="neutralBarStyle"
       class="status-neutral"
-      data-placement="bottom"
     >
       {{ neutralPercent }}%
     </span>
@@ -137,7 +135,6 @@ export default {
       :title="failureTooltip"
       :style="failureBarStyle"
       class="status-red"
-      data-placement="bottom"
     >
       {{ failurePercent }}%
     </span>

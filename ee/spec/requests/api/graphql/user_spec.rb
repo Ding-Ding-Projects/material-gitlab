@@ -67,6 +67,15 @@ RSpec.describe 'user', feature_category: :user_profile do
           'disabledReason' => 'Unavailable - no credits'
         )
       end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type', :read_user do
+        let(:service_account) { create(:user, :service_account, composite_identity_enforced: true) }
+        let(:user) { current_user }
+        let(:boundary_object) { :user }
+        let(:query) { graphql_query_for('user', { username: service_account.username }, 'duoStatus { disabled }') }
+        let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+        let(:skipped_data_path) { %i[user duo_status] }
+      end
     end
   end
 end

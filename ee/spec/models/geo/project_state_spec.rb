@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Geo::ProjectState, :geo, type: :model, feature_category: :geo_replication do
+RSpec.describe Geo::ProjectState, :geo, feature_category: :geo_replication do
   describe 'associations' do
     it { is_expected.to belong_to(:project).inverse_of(:project_state) }
   end
@@ -18,4 +18,6 @@ RSpec.describe Geo::ProjectState, :geo, type: :model, feature_category: :geo_rep
       let_it_be(:model, freeze: true) { create(:geo_project_state, project: parent) }
     end
   end
+
+  it_behaves_like 'a replica comparison state', :geo_project_state
 end

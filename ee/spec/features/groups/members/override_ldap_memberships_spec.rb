@@ -6,7 +6,6 @@ RSpec.describe 'Groups > Members > Maintainer/Owner can override LDAP access lev
   include ListboxHelpers
   include WaitForRequests
   include Features::MembersHelpers
-  include Spec::Support::Helpers::ModalHelpers
 
   let(:johndoe)  { create(:user, name: 'John Doe') }
   let(:maryjane) { create(:user, name: 'Mary Jane') }
@@ -19,24 +18,25 @@ RSpec.describe 'Groups > Members > Maintainer/Owner can override LDAP access lev
   let!(:ldap_member)    { create(:group_member, :guest, group: group, user: johndoe, ldap: true) }
   let!(:regular_member) { create(:group_member, :guest, group: group, user: maryjane, ldap: false) }
 
+  let(:ldap_sync_role) { 'Use LDAP sync role' }
+
   before do
     # We need to actually activate the LDAP config otherwise `Group#ldap_synced?` will always be false!
     allow(Gitlab.config.ldap).to receive_messages(enabled: true)
 
-    stub_feature_flags(show_role_details_in_drawer: false)
     sign_in(owner)
   end
 
   it 'does not allow override on project members page', :js do
     visit namespace_project_project_members_path(group, project)
 
-    expect(page).not_to have_button 'Edit permissions'
+    expect_read_only_role_in_drawer(find_member_row(johndoe), 'Guest')
   end
 
   it 'does not allow override of inherited group members', :js do
     visit group_group_members_path(subgroup)
 
-    expect(page).not_to have_button 'Edit permissions'
+    expect_read_only_role_in_drawer(find_member_row(johndoe), 'Guest')
   end
 
   it 'owner cannot override LDAP access level', :js do
@@ -45,59 +45,66 @@ RSpec.describe 'Groups > Members > Maintainer/Owner can override LDAP access lev
     visit group_group_members_path(group)
 
     within first_row do
-      expect(page).not_to have_content 'LDAP'
-      expect(page).not_to have_button 'Guest'
-      expect(page).not_to have_button 'Edit permissions'
+      expect(page).to have_no_text 'LDAP'
     end
+
+    expect_read_only_role_in_drawer(first_row, 'Guest')
   end
 
   it 'owner can override LDAP access level', :js do
-    ldap_override_message = 'John Doe is currently an LDAP user. Editing their permissions will override the settings from the LDAP group sync.'
+    ldap_override_message = 'This member is an LDAP user. Changing their role will override the settings from the LDAP group sync.'
 
     visit group_group_members_path(group)
 
     within first_row do
-      expect(page).to have_content 'LDAP'
-      expect(page).to have_button 'Guest', disabled: true
-      show_actions
-      expect(page).to have_button s_('Members|Edit permissions')
-      click_button s_('Members|Edit permissions')
+      expect(page).to have_text 'LDAP'
+      expect(page).to have_no_selector user_action_dropdown
     end
 
-    within_modal do
-      expect(page).to have_content ldap_override_message
-      click_button s_('Members|Edit permissions')
+    open_role_details_drawer(first_row, 'Guest')
+
+    page.within(role_details_drawer) do
+      select_from_listbox('Reporter', from: ldap_sync_role)
+
+      expect(page).to have_text ldap_override_message
+
+      click_button 'Update role'
+
+      expect(page).to have_text 'Role was successfully updated.'
     end
 
-    expect(page).not_to have_content ldap_override_message
+    expect(ldap_member.reload).to have_attributes(override: true, access_level: Gitlab::Access::REPORTER)
+
+    refresh # the override should still be there after a refresh
 
     within first_row do
-      expect(page).not_to have_selector user_action_dropdown
-      expect(page).to have_button 'Guest', disabled: false
+      expect(page).to have_text 'Overridden'
     end
 
-    refresh # controls should still be enabled after a refresh
+    open_role_details_drawer(first_row, 'Reporter')
 
-    within first_row do
-      expect(page).not_to have_selector user_action_dropdown
-      expect(page).to have_button 'Guest', disabled: false
+    page.within(role_details_drawer) do
+      select_from_listbox(ldap_sync_role, from: 'Reporter')
+      click_button 'Update role'
 
-      click_button 'Guest'
-      click_button 'Revert to LDAP synced settings'
-
-      expect(page).to have_button 'Guest', disabled: true
-      show_actions
-      expect(page).to have_button s_('Members|Edit permissions')
+      expect(page).to have_text 'Reverted to LDAP group sync settings.'
     end
+
+    expect(ldap_member.reload.override).to be(false)
+
+    refresh
 
     within second_row do
-      expect(page).not_to have_content 'LDAP'
-      expect(page).not_to have_selector user_action_dropdown
-      expect(page).to have_button 'Guest', disabled: false
+      expect(page).to have_no_text 'LDAP'
+      expect(page).to have_no_selector user_action_dropdown
+    end
 
-      click_button 'Guest'
+    open_role_details_drawer(second_row, 'Guest')
 
-      expect(page).not_to have_content 'Revert to LDAP synced settings'
+    page.within(role_details_drawer) do
+      toggle_listbox('Guest')
+
+      expect_no_listbox_item(ldap_sync_role)
     end
   end
 end

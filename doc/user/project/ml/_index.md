@@ -1,7 +1,7 @@
 ---
 stage: ModelOps
 group: MLOps
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: MLOps
 ---
 
@@ -12,7 +12,7 @@ title: MLOps
 
 {{< /details >}}
 
-GitLab Machine Learning Operations (MLOps) is set of tools designed to help with
+GitLab Machine Learning Operations (MLOps) is a set of tools designed to help with
 your machine learning workflows.
 
 GitLab MLOps features include:

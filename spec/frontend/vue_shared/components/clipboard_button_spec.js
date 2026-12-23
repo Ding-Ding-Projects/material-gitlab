@@ -1,8 +1,8 @@
 import { GlButton } from '@gitlab/ui';
-import { mount, createWrapper as makeWrapper } from '@vue/test-utils';
+import { mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
+import { createMockDirective, getBinding } from 'helpers/vue_mock_directive';
 
-import { BV_HIDE_TOOLTIP, BV_SHOW_TOOLTIP } from '~/lib/utils/constants';
 import initCopyToClipboard, {
   CLIPBOARD_SUCCESS_EVENT,
   CLIPBOARD_ERROR_EVENT,
@@ -10,75 +10,60 @@ import initCopyToClipboard, {
 } from '~/behaviors/copy_to_clipboard';
 import ClipboardButton from '~/vue_shared/components/clipboard_button.vue';
 
-jest.mock('lodash-es', () => ({
-  ...jest.requireActual('lodash-es'),
-  uniqueId: (prefix) => (prefix ? `${prefix}1` : 1),
-}));
-
 describe('clipboard button', () => {
   let wrapper;
 
-  const createWrapper = (propsData, options = {}) => {
+  const title = 'Copy this value';
+
+  const createWrapper = (propsData = {}, options = {}) => {
     wrapper = mount(ClipboardButton, {
-      propsData,
+      propsData: {
+        text: 'copy me',
+        title,
+        ...propsData,
+      },
+      directives: {
+        GlTooltip: createMockDirective('gl-tooltip'),
+      },
       ...options,
     });
   };
 
   const findButton = () => wrapper.findComponent(GlButton);
 
-  const expectConfirmationTooltip = async ({ event, message }) => {
-    const title = 'Copy this value';
+  const copy = (event = CLIPBOARD_SUCCESS_EVENT) => findButton().trigger(event);
 
-    createWrapper({
-      text: 'copy me',
-      title,
-    });
-
-    const rootWrapper = makeWrapper(wrapper.vm.$root);
-
-    const button = findButton();
-
-    expect(button.attributes()).toMatchObject({
-      title,
-      'aria-label': title,
-    });
-
-    await button.trigger(event);
-
-    expect(rootWrapper.emitted(BV_SHOW_TOOLTIP)[0]).toContain('clipboard-button-1');
-
-    expect(button.attributes()).toMatchObject({
-      title: message,
-      'aria-label': message,
-    });
-
-    jest.runAllTimers();
+  const endFeedback = async () => {
+    jest.advanceTimersByTime(ClipboardButton.FEEDBACK_DURATION_MS);
     await nextTick();
-
-    expect(button.attributes()).toMatchObject({
-      title,
-      'aria-label': title,
-    });
-    expect(rootWrapper.emitted(BV_HIDE_TOOLTIP)[0]).toContain('clipboard-button-1');
   };
 
   describe('without gfm', () => {
     beforeEach(() => {
-      createWrapper({
-        text: 'copy me',
-        title: 'Copy this value',
-        cssClass: 'btn-danger',
-      });
+      createWrapper({ cssClass: 'btn-danger' });
     });
 
-    it('renders a button for clipboard', () => {
+    it('renders a GlButton as the root element', () => {
       expect(findButton().exists()).toBe(true);
+      expect(wrapper.element).toBe(findButton().element);
       expect(wrapper.attributes('data-clipboard-text')).toBe('copy me');
     });
 
-    it('should have a tooltip with default values', () => {
-      expect(wrapper.attributes('title')).toBe('Copy this value');
+    it('uses the title for the tooltip and the accessible name', () => {
+      expect(findButton().attributes()).toMatchObject({
+        title,
+        'aria-label': title,
+      });
+    });
+
+    it('shows the tooltip on hover and focus, but not on click', () => {
+      const { modifiers } = getBinding(findButton().element, 'gl-tooltip');
+
+      expect(modifiers).toEqual({ hover: true, focus: true, html: true });
+    });
+
+    it('lets the Vue component handle the copy feedback instead of the legacy handler', () => {
+      expect(findButton().attributes('data-clipboard-handle-tooltip')).toBe('false');
     });
 
     it('should render provided classname', () => {
@@ -88,12 +73,7 @@ describe('clipboard button', () => {
 
   describe('with gfm', () => {
     it('sets data-clipboard-text with gfm', () => {
-      createWrapper({
-        text: 'copy me',
-        gfm: '`path/to/file`',
-        title: 'Copy this value',
-        cssClass: 'btn-danger',
-      });
+      createWrapper({ gfm: '`path/to/file`' });
 
       expect(wrapper.attributes('data-clipboard-text')).toBe(
         '{"text":"copy me","gfm":"`path/to/file`"}',
@@ -102,30 +82,14 @@ describe('clipboard button', () => {
   });
 
   it('renders default slot as button text', () => {
-    createWrapper(
-      {
-        text: 'copy me',
-        title: 'Copy this value',
-      },
-      {
-        slots: {
-          default: 'Foo bar',
-        },
-      },
-    );
+    createWrapper({}, { slots: { default: 'Foo bar' } });
 
     expect(findButton().text()).toBe('Foo bar');
   });
 
   it('re-emits button events', () => {
     const onClick = jest.fn();
-    createWrapper(
-      {
-        text: 'copy me',
-        title: 'Copy this value',
-      },
-      { listeners: { click: onClick } },
-    );
+    createWrapper({}, { listeners: { click: onClick } });
 
     findButton().trigger('click');
 
@@ -142,29 +106,77 @@ describe('clipboard button', () => {
     expect(findButton().props('variant')).toBe(variant);
   });
 
-  describe('confirmation tooltip', () => {
-    it('adds `id` and `data-clipboard-handle-tooltip` attributes to button', () => {
-      createWrapper({
-        text: 'copy me',
-        title: 'Copy this value',
-      });
+  describe('copy feedback', () => {
+    it.each`
+      event                      | icon       | message
+      ${CLIPBOARD_SUCCESS_EVENT} | ${'check'} | ${'Copied to clipboard.'}
+      ${CLIPBOARD_ERROR_EVENT}   | ${'error'} | ${I18N_ERROR_MESSAGE}
+    `(
+      'on $event, shows the $icon icon for 2 seconds and announces the result',
+      async ({ event, icon, message }) => {
+        createWrapper();
+        expect(findButton().props('icon')).toBe('copy-to-clipboard');
+
+        await copy(event);
+
+        expect(findButton().props('icon')).toBe(icon);
+        expect(findButton().element.ariaNotify).toHaveBeenCalledTimes(1);
+        expect(findButton().element.ariaNotify).toHaveBeenCalledWith(message);
+
+        await endFeedback();
+
+        expect(findButton().props('icon')).toBe('copy-to-clipboard');
+      },
+    );
+
+    it('does not change the tooltip title and the accessible name', async () => {
+      createWrapper();
+
+      await copy();
 
       expect(findButton().attributes()).toMatchObject({
-        id: 'clipboard-button-1',
-        'data-clipboard-handle-tooltip': 'false',
-        'aria-live': 'polite',
+        title,
+        'aria-label': title,
       });
     });
 
-    it('shows success tooltip after successful copy', () => {
-      expectConfirmationTooltip({
-        event: CLIPBOARD_SUCCESS_EVENT,
-        message: ClipboardButton.i18n.copied,
+    it('goes back to a custom icon afterwards', async () => {
+      createWrapper({ icon: 'link' });
+
+      await copy();
+      expect(findButton().props('icon')).toBe('check');
+
+      await endFeedback();
+
+      expect(findButton().props('icon')).toBe('link');
+    });
+
+    describe('when the content is copied', () => {
+      beforeEach(async () => {
+        createWrapper();
+
+        await copy();
+      });
+
+      it('restarts the 2 seconds on a second copy', async () => {
+        jest.advanceTimersByTime(1500);
+        await copy();
+        jest.advanceTimersByTime(1500);
+        await nextTick();
+
+        expect(findButton().props('icon')).toBe('check');
+
+        jest.advanceTimersByTime(500);
+        await nextTick();
+
+        expect(findButton().props('icon')).toBe('copy-to-clipboard');
       });
     });
 
-    it('shows error tooltip after failed copy', () => {
-      expectConfirmationTooltip({ event: CLIPBOARD_ERROR_EVENT, message: I18N_ERROR_MESSAGE });
+    it('does not set aria-live on the button', () => {
+      createWrapper();
+
+      expect(findButton().attributes('aria-live')).toBeUndefined();
     });
   });
 
@@ -175,13 +187,7 @@ describe('clipboard button', () => {
       document.execCommand = () => {};
       jest.spyOn(document, 'execCommand').mockImplementation(() => true);
 
-      createWrapper(
-        {
-          text: 'copy me',
-          title: 'Copy this value',
-        },
-        { attachTo: document.body },
-      );
+      createWrapper({}, { attachTo: document.body });
 
       findButton().trigger('click');
 

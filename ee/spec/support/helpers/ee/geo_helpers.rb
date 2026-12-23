@@ -4,11 +4,10 @@ module EE
   module GeoHelpers
     def stub_current_geo_node(node)
       allow(::Gitlab::Geo).to receive(:current_node).and_return(node)
-      allow(GeoNode).to receive(:current_node).and_return(node)
 
       # GeoNode.current? returns true only when the node is passed
       # otherwise it returns false
-      allow(GeoNode).to receive(:current?).and_return(false)
+      allow(GeoNode).to receive_messages(current_node: node, current?: false)
       allow(GeoNode).to receive(:current?).with(node).and_return(true)
     end
 
@@ -17,16 +16,20 @@ module EE
     end
 
     def stub_primary_site
-      allow(::Gitlab::Geo).to receive(:primary?).and_return(true)
-      allow(::Gitlab::Geo).to receive(:secondary?).and_return(false)
-      allow(::Gitlab::Geo).to receive(:secondary_or_org_migration_target?).and_return(false)
+      allow(::Gitlab::Geo).to receive_messages(
+        primary?: true,
+        secondary?: false,
+        secondary_or_org_migration_target?: false
+      )
     end
     alias_method :stub_primary_node, :stub_primary_site
 
     def stub_secondary_site
-      allow(::Gitlab::Geo).to receive(:primary?).and_return(false)
-      allow(::Gitlab::Geo).to receive(:secondary?).and_return(true)
-      allow(::Gitlab::Geo).to receive(:secondary_or_org_migration_target?).and_return(true)
+      allow(::Gitlab::Geo).to receive_messages(
+        primary?: false,
+        secondary?: true,
+        secondary_or_org_migration_target?: true
+      )
     end
     alias_method :stub_secondary_node, :stub_secondary_site
 
@@ -37,10 +40,7 @@ module EE
     end
 
     def stub_geo_nodes_exist_but_none_match_current_node
-      allow(::Gitlab::Geo).to receive(:enabled?).and_return(true)
-      allow(::Gitlab::Geo).to receive(:primary?).and_return(false)
-      allow(::Gitlab::Geo).to receive(:secondary?).and_return(false)
-      allow(::Gitlab::Geo).to receive(:current_node).and_return(nil)
+      allow(::Gitlab::Geo).to receive_messages(enabled?: true, primary?: false, secondary?: false, current_node: nil)
     end
 
     def stub_proxied_request
@@ -81,7 +81,8 @@ module EE
         'Projects::WikiRepository' => :project_wiki_repository,
         'Packages::Debian::ProjectComponentFile' => :debian_project_component_file,
         'Packages::Nuget::Symbol' => :nuget_symbol,
-        'Packages::Helm::MetadataCache' => :helm_metadata_cache
+        'Packages::Helm::MetadataCache' => :helm_metadata_cache,
+        'Ai::DuoWorkflows::SessionFile' => :duo_workflows_session_file
       }
 
       custom_mapping.fetch(klass_name, default_factory_name)
@@ -93,6 +94,20 @@ module EE
 
     def registry_factory_name(registry_class)
       factory_name(registry_class)
+    end
+
+    # Registries only store the replicated record's ID, so this creates them with an unused ID
+    # instead of creating the record, which can be expensive to build.
+    # Registries that validate the record's presence get a real record.
+    def create_registry_without_model_record(*traits, registry_class: described_class, **attributes)
+      factory = registry_factory_name(registry_class)
+      registry = registry_class.new(
+        registry_class.model_foreign_key => generate(:unused_record_id),
+        **attributes_for(factory, *traits, **attributes)
+      )
+      return create(factory, *traits, **attributes) unless registry.valid?
+
+      registry.tap(&:save!)
     end
 
     def unstub_geo_database_configured
@@ -136,7 +151,7 @@ module EE
           true
         end
 
-        def geo_handle_after_destroy
+        def geo_handle_after_destroy(_params = nil)
           true
         end
 
@@ -153,8 +168,6 @@ module EE
 
       DummyModel.class_eval do
         include ::Geo::ReplicableModel
-        include ::Geo::VerifiableModel
-        include ::Geo::VerificationStateDefinition
 
         with_replicator Geo::DummyReplicator
 
@@ -190,6 +203,8 @@ module EE
       allow(replicator).to receive(:verification_enabled?).and_return(enabled)
     end
 
+    # Replication-only dummy. For verification, use `create_dummy_verifiable_model_tables`.
+    #
     # Example:
     #
     # before(:all) do
@@ -201,15 +216,7 @@ module EE
     # end
     def create_dummy_model_table
       ActiveRecord::Schema.define do
-        create_table :_test_dummy_models, force: true do |t|
-          t.binary :verification_checksum
-          t.integer :verification_state
-          t.datetime_with_timezone :verification_started_at
-          t.datetime_with_timezone :verified_at
-          t.datetime_with_timezone :verification_retry_at
-          t.integer :verification_retry_count
-          t.text :verification_failure
-        end
+        create_table :_test_dummy_models, force: true
       end
     end
 
@@ -222,25 +229,25 @@ module EE
     # Example:
     #
     # before(:all) do
-    #   create_dummy_model_with_separate_state_table
+    #   create_dummy_verifiable_model_tables
     # end
 
     # after(:all) do
-    #   drop_dummy_model_with_separate_state_table
+    #   drop_dummy_verifiable_model_tables
     # end
 
     # before do
-    #   stub_dummy_model_with_separate_state_class
+    #   stub_dummy_verifiable_model_class
     # end
 
-    def create_dummy_model_with_separate_state_table
+    def create_dummy_verifiable_model_tables
       ActiveRecord::Schema.define do
-        create_table :_test_dummy_model_with_separate_states, force: true
+        create_table :_test_dummy_verifiable_models, force: true
       end
 
       ActiveRecord::Schema.define do
-        create_table :_test_dummy_model_states, id: false, force: true do |t|
-          t.bigint :_test_dummy_model_with_separate_state_id
+        create_table :_test_dummy_verifiable_model_states, id: false, force: true do |t|
+          t.bigint :dummy_verifiable_model_id
           t.binary :verification_checksum
           t.integer :verification_state
           t.datetime_with_timezone :verification_started_at
@@ -252,41 +259,35 @@ module EE
       end
     end
 
-    def drop_dummy_model_with_separate_state_table
+    def drop_dummy_verifiable_model_tables
       ActiveRecord::Schema.define do
-        drop_table :_test_dummy_model_with_separate_states, force: true
+        drop_table :_test_dummy_verifiable_models, force: true
       end
 
       ActiveRecord::Schema.define do
-        drop_table :_test_dummy_model_states, force: true
+        drop_table :_test_dummy_verifiable_model_states, force: true
       end
     end
 
-    def stub_dummy_model_with_separate_state_class
-      stub_const('TestDummyModelWithSeparateState', Class.new(ApplicationRecord))
+    def stub_dummy_verifiable_model_class
+      stub_const('DummyVerifiableModel', Class.new(ApplicationRecord))
 
-      TestDummyModelWithSeparateState.class_eval do
-        self.table_name = '_test_dummy_model_with_separate_states'
+      DummyVerifiableModel.class_eval do
+        self.table_name = '_test_dummy_verifiable_models'
 
         include ::Geo::ReplicableModel
         include ::Geo::VerifiableModel
 
-        delegate(*::Geo::VerificationState::VERIFICATION_METHODS, to: :_test_dummy_model_state)
+        delegate(*::Geo::VerificationState::VERIFICATION_METHODS, to: :dummy_verifiable_model_state)
 
         with_replicator Geo::DummyReplicator
 
-        has_one :_test_dummy_model_state,
+        has_one :dummy_verifiable_model_state,
           autosave: false,
-          inverse_of: :_test_dummy_model_with_separate_state,
-          foreign_key: :_test_dummy_model_with_separate_state_id
-
-        scope :with_verification_state, ->(state) {
-          available_verifiables
-            .where(_test_dummy_model_states: { verification_state: verification_state_value(state) })
-        }
+          inverse_of: :dummy_verifiable_model
 
         def verification_state_object
-          _test_dummy_model_state
+          dummy_verifiable_model_state
         end
 
         def self.selective_sync_scope(node, **_params)
@@ -306,30 +307,30 @@ module EE
         end
 
         def self.verification_state_table_class
-          TestDummyModelState
+          DummyVerifiableModelState
         end
 
         private
 
-        def _test_dummy_model_state
-          super || build__test_dummy_model_state
+        def dummy_verifiable_model_state
+          super || build_dummy_verifiable_model_state
         end
       end
 
-      TestDummyModelWithSeparateState.reset_column_information
+      DummyVerifiableModel.reset_column_information
 
-      stub_const('TestDummyModelState', Class.new(ApplicationRecord))
+      stub_const('DummyVerifiableModelState', Class.new(ApplicationRecord))
 
-      TestDummyModelState.class_eval do
+      DummyVerifiableModelState.class_eval do
         include ::Geo::VerificationStateDefinition
 
-        self.table_name = '_test_dummy_model_states'
-        self.primary_key = '_test_dummy_model_with_separate_state_id'
+        self.table_name = '_test_dummy_verifiable_model_states'
+        self.primary_key = 'dummy_verifiable_model_id'
 
-        belongs_to :_test_dummy_model_with_separate_state, inverse_of: :_test_dummy_model_state
+        belongs_to :dummy_verifiable_model, inverse_of: :dummy_verifiable_model_state
       end
 
-      TestDummyModelState.reset_column_information
+      DummyVerifiableModelState.reset_column_information
     end
 
     def skip_if_verification_is_enabled

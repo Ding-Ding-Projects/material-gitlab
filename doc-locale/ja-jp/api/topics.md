@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Organizations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: トピックAPI
 ---
 
@@ -23,7 +23,7 @@ GitLabインスタンス内のプロジェクトトピックのリストを、�
 GET /topics
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性          | 型    | 必須               | 説明 |
 | ------------------ | ------- | ---------------------- | ----------- |
@@ -81,7 +81,7 @@ IDでプロジェクトトピックを取得します。
 GET /topics/:id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型    | 必須               | 説明         |
 | --------- | ------- | ---------------------- | ------------------- |
@@ -124,7 +124,7 @@ GET /projects?topic=<topic_name>
 POST /topics
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性         | 型    | 必須 | 説明                                                                                                                                                                                    |
 |-------------------|---------|----------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -165,7 +165,7 @@ curl --request POST \
 PUT /topics/:id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性     | 型    | 必須 | 説明         |
 |---------------|---------|----------|---------------------|
@@ -230,7 +230,7 @@ curl --request PUT \
 DELETE /topics/:id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型    | 必須 | 説明         |
 |-----------|---------|----------|---------------------|
@@ -252,7 +252,7 @@ curl --request DELETE \
 POST /topics/merge
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性         | 型    | 必須 | 説明                |
 |-------------------|---------|----------|----------------------------|

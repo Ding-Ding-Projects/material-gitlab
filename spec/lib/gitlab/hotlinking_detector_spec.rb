@@ -2,7 +2,7 @@
 
 require "spec_helper"
 
-RSpec.describe Gitlab::HotlinkingDetector do
+RSpec.describe Gitlab::HotlinkingDetector, feature_category: :source_code_management do
   describe ".intercept_hotlinking?" do
     using RSpec::Parameterized::TableSyntax
 
@@ -11,7 +11,7 @@ RSpec.describe Gitlab::HotlinkingDetector do
     let(:request) { double("request", headers: headers) }
     let(:headers) { {} }
 
-    context "hotlinked as media" do
+    context "when hotlinked as media" do
       where(:return_value, :accept_header) do
         # These are default formats in modern browsers, and IE
         false | "*/*"
@@ -53,7 +53,7 @@ RSpec.describe Gitlab::HotlinkingDetector do
       end
     end
 
-    context "hotlinked as a script" do
+    context "when hotlinked as a script" do
       where(:return_value, :fetch_mode) do
         # Standard navigation fetch modes
         false | "navigate"

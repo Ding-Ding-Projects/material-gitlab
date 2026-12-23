@@ -7,14 +7,11 @@ import PromoPageLink from '~/vue_shared/components/promo_page_link/promo_page_li
 describe('AiModelsForm', () => {
   let wrapper;
 
-  const createComponent = ({ props = {}, injectedProps = {} } = {}) => {
+  const createComponent = ({ injectedProps = {} } = {}) => {
     wrapper = extendedWrapper(
       shallowMount(AiModelsForm, {
         provide: {
           ...injectedProps,
-        },
-        propsData: {
-          ...props,
         },
         stubs: {
           GlFormCheckbox,

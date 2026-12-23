@@ -1,14 +1,14 @@
 ---
-stage: AI-powered
-group: Agent Foundations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
-description: GitLab Duo Agent Platformへのアクセスを設定します。
-title: GitLab Duo Agent Platformへのアクセスを設定
+stage: Security Governance
+group: AI Control Plane
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
+description: GitLab Duoへのアクセスを設定します。
+title: GitLab Duoへのアクセスを設定する
 ---
 
 {{< details >}}
 
-- プラン: [Free](../../../subscriptions/gitlab_credits.md#for-the-free-tier-on-gitlabcom)、Premium、Ultimate
+- プラン: [Free](../../../subscriptions/gitlab_credits.md#for-the-free-tier)、Premium、Ultimate
 - 提供形態: GitLab.com、GitLab Self-Managed、GitLab Dedicated
 
 {{< /details >}}
@@ -19,73 +19,77 @@ title: GitLab Duo Agent Platformへのアクセスを設定
 
 {{< /history >}}
 
-GitLab Duoをグループで[オンまたはオフに](../../../user/duo_agent_platform/turn_on_off.md#turn-gitlab-duo-on-or-off)したり、GitLab DuoとエージェントPlatformへのアクセスを特定のグループにのみ制限したりできます。
+グループに対して[GitLab Duoをオンまたはオフ](../../../user/duo_agent_platform/turn_on_off.md#turn-gitlab-duo-on-or-off)にしたり、1つ以上のグループに対してGitLab Duoへのアクセスを制限したりできます。
 
-## エージェントプラットフォーム機能へのアクセスを付与する {#give-access-to-agent-platform-features}
+## GitLab Duoへのアクセスを制限する {#restrict-access-to-gitlab-duo}
 
 {{< history >}}
 
-- デフォルトの**グループなし**ルールは[GitLab 18.10で導入されました](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/225728)。
-- **Member access**セクションと**No group**ルールは、GitLab 18.11で[名称変更](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/229785)されました。
+- GitLab 18.10でデフォルトの**グループなし**ルールが[導入](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/225728)されました。
+- **メンバーアクセス**セクションと**グループなし**ルールは、GitLab 18.11で[名称変更](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/229785)されました。
+- GitLab 19.5のGitLab Self-ManagedとGitLab Dedicatedで、サブグループを選択する機能が`duo_admin_access_rules_subgroups`[機能フラグ](../../feature_flags/_index.md)とともに[導入](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/255453)されました。デフォルトでは有効になっています。
 
 {{< /history >}}
 
+> [!flag]
+> この機能の利用可否は、機能フラグによって制御されます。詳細については、履歴を参照してください。
+
 {{< tabs >}}
 
-{{< tab title="On GitLab.com" >}}
+{{< tab title="GitLab.com" >}}
 
 前提条件: 
 
 - トップレベルグループのオーナーロール。
 
-トップレベルグループの特定のエージェントプラットフォーム機能へのアクセスを付与するには:
+トップレベルグループに対してGitLab Duoへのアクセスを制限するには:
 
 1. 上部のバーで、**検索または移動先**を選択して、グループを見つけます。
-1. 左サイドバーで、**設定** > **GitLab Duo**を選択します。
+1. 左側のサイドバーで、**設定** > **GitLab Duo**を選択します。
 1. **設定の変更**を選択します。
-1. **Limit access based on group membership**の下で、**グループの追加**を選択します。
-1. ドロップダウンリストから、既存のサブグループを選択します。
+1. **グループメンバーシップに基づいてアクセス権を制限する**で、**グループを追加**を選択します。
+1. ドロップダウンリストからグループを選択します。
 
-   最初のグループを追加すると、デフォルトの**All eligible users**ルールも追加されます。このルールを使用して、他のすべてのユーザーのアクセスを設定できます。このルールは、GitLab Duoまたはエージェントプラットフォームへのアクセスがなく、既存のすべてのグループが削除されると自動的に削除されます。
+   最初のグループを選択すると、デフォルトの**すべての対象ユーザー**ルールも追加されます。このルールを使用して、他のすべてのユーザーのアクセスを設定できます。このルールは、グループがGitLab Duo Non-AgenticまたはGitLab Duo Agent Platformのどちらにもアクセスできなくなり、既存のグループがすべて削除されると、自動的に削除されます。
 
-1. 直接のグループメンバーがアクセスできる機能を選択します。
+1. グループの直接メンバーがGitLab Duo Non-AgenticとGitLab Duo Agent Platformにアクセスできるかどうかを選択します。
 1. **変更を保存**を選択します。
 
 これらの設定は、次のユーザーに適用されます:
 
-- **Limit access based on group membership**の下で設定されたグループのいずれかの直接メンバーであり、このトップレベルグループ内のプロジェクトまたはグループでAIアクションを実行しているユーザー。
-- トップレベルグループを[デフォルトのGitLab Duoネームスペース](../../../user/profile/preferences.md#set-a-default-gitlab-duo-namespace)として持ち、AIアクションが行われるトップレベルグループのメンバーではないユーザー。
+- **グループメンバーシップに基づいてアクセス権を制限する**で設定されたグループのいずれかの直接のメンバーであり、トップレベルグループ内のプロジェクトまたはサブグループでAIアクションを実行するユーザー。
+- トップレベルグループを[デフォルトのGitLab Duoネームスペース](../../../user/profile/preferences.md#set-a-default-gitlab-duo-namespace)として設定しており、AIアクションが実行されるトップレベルグループのメンバーではないユーザー。
 
-グループベースのアクセス制御を設定する場合、トップレベルグループの直接のサブグループであるグループのみを選択できます。アクセス制御ルールでは、ネストされたサブグループを使用できません。
+アクセス制御を設定する際には、トップレベルグループの直接のサブグループのみを選択できます。アクセス制御ルールでは、ネストされたサブグループを使用することはできません。
 
-> [!note]
-> グループが設定されている場合、GitLab DuoおよびエージェントPlatform機能にアクセスするには、ユーザーはいずれかのグループの直接メンバーである必要があります。または、**All eligible users**設定を使用できます。アクセスは、他のアクセス方法によっても決定されます。{{< /tab >}}
+{{< /tab >}}
 
-{{< tab title="GitLab Self-Managedの場合" >}}
+{{< tab title="GitLab Self-ManagedおよびGitLab Dedicatedの場合" >}}
 
 前提条件: 
 
-- 管理者アクセス権が必要です。
+- 管理者アクセス権があること。
 
-インスタンスの特定のエージェントプラットフォーム機能へのアクセスを付与するには:
+インスタンスに対してGitLab Duoへのアクセスを制限するには:
 
 1. 右上隅で、**管理者**を選択します。
 1. 左側のサイドバーで、**GitLab Duo**を選択します。
 1. **設定の変更**を選択します。
-1. **Limit access based on group membership**の下で、**グループの追加**を選択します。
-1. ドロップダウンリストから既存のグループを選択します。
+1. **グループメンバーシップに基づいてアクセス権を制限する**で、次の操作を行います:
+   - 既存のグループを追加するには、**グループを追加**を選択します。
+   - 新しいグループを作成するには、**グループを作成**を選択します。
+1. ドロップダウンリストからグループを選択します。
 
-   最初のグループを追加すると、デフォルトの**All eligible users**ルールも追加されます。このルールを使用して、他のすべてのユーザーのアクセスを設定できます。このルールは、GitLab Duoまたはエージェントプラットフォームへのアクセスがなく、既存のすべてのグループが削除されると自動的に削除されます。
+   最初のグループを選択すると、デフォルトの**すべての対象ユーザー**ルールも追加されます。このルールを使用して、他のすべてのユーザーのアクセスを設定できます。このルールは、グループがGitLab Duo Non-AgenticまたはGitLab Duo Agent Platformのどちらにもアクセスできなくなり、既存のグループがすべて削除されると、自動的に削除されます。
 
-1. 直接のグループメンバーがアクセスできる機能を選択します。
+1. グループの直接メンバーがGitLab Duo Non-AgenticとGitLab Duo Agent Platformにアクセスできるかどうかを選択します。
 1. **変更を保存**を選択します。
 
-これらの設定は、**Limit access based on group membership**の下で設定されたグループのいずれかの直接メンバーであるユーザーに適用されます。ユーザーは、これらの機能がオンになっているときに、それらにアクセスできるようになります。
+これらの設定は、**グループメンバーシップに基づいてアクセス権を制限する**で設定されたグループのいずれかの直接メンバーであるユーザーに適用されます。
 
-グループベースのアクセス制御を設定する場合、トップレベルグループのみを選択できます。サブグループはアクセス制御ルールで使用できません。
+アクセス制御を設定する際には、任意のトップレベルグループまたはサブグループを選択できます。アクセスの可否に関する判定結果はユーザーごとにキャッシュされるため、アクセスルールの変更が反映されるまでに最大5分かかる場合があります。
 
-> [!note]
-> グループが設定されている場合、GitLab DuoおよびエージェントPlatform機能にアクセスするには、ユーザーはいずれかのグループの直接メンバーである必要があります。または、**All eligible users**設定を使用できます。アクセスは、他のアクセス方法によっても決定されます。{{< /tab >}}
+{{< /tab >}}
 
 {{< /tabs >}}
 
@@ -93,29 +97,24 @@ GitLab Duoをグループで[オンまたはオフに](../../../user/duo_agent_p
 
 ### グループメンバーシップ {#group-membership}
 
-ユーザーが複数のグループに割り当てられている場合、割り当てられたすべてのグループの機能にアクセスします。例: 
+ユーザーが複数のグループに割り当てられている場合、そのユーザーは割り当てられたすべてのグループで許可されている機能にアクセスできます。たとえば、ユーザーがグループAでGitLab Duo Non-Agenticに、グループBでGitLab Duo Agent Platformにアクセスできる場合、両方の機能セットにアクセスできます。
 
-- グループAでは、ユーザーはGitLab Duo機能のみにアクセスできます。
-- グループBでは、ユーザーはエージェントPlatformにのみアクセスできます。
+**すべての対象ユーザー**ルールが設定されている場合、次のユーザーはGitLab Duo Non-AgenticとGitLab Duo Agent Platformの両方にアクセスできます:
 
-この例では、ユーザーはGitLab Duo機能とエージェントPlatformの両方にアクセスできます。
+- GitLab.com: トップレベルグループのすべてのメンバー。
+- GitLab Self-Managed: すべてのユーザー。
 
-A**All eligible users**が設定されている場合:
-
-- GitLab.com: トップレベルグループのすべてのメンバーは、GitLab DuoおよびエージェントPlatform機能にアクセスできます。
-- GitLab Self-Managed: すべてのユーザーは、GitLab DuoおよびエージェントPlatform機能にアクセスできます。
-
-追加の制御（トップレベルグループまたはインスタンスの機能を無効にするなど）は引き続き適用されます。
+追加の制御（トップレベルグループまたはインスタンスで機能を無効にする設定など）は引き続き適用されます。
 
 #### グループメンバーシップを同期する {#synchronize-group-membership}
 
 認証にLDAPまたはSAMLを使用する場合は、グループメンバーシップを自動的に同期できます:
 
-1. LDAPまたはSAMLプロバイダーを設定して、エージェントプラットフォームユーザーを表すグループを含めます。
-1. GitLabで、グループがLDAPまたはSAMLプロバイダーにリンクされていることを確認します。
+1. GitLab Duo Agent Platformユーザーを表すグループを含むように、LDAPまたはSAMLプロバイダーを設定します。
+1. GitLabで、そのグループがLDAPまたはSAMLプロバイダーにリンクされていることを確認します。
 1. プロバイダー側のグループでユーザーが追加または削除されると、グループメンバーシップが自動的に更新されます。
 
-詳細については、以下を参照してください: 
+詳細については、以下を参照してください:
 
 - [LDAPグループ同期](../../auth/ldap/_index.md)
 - [GitLab Self-ManagedのSAML](../../../integration/saml.md)
@@ -127,41 +126,41 @@ A**All eligible users**が設定されている場合:
 
 ### 段階的なロールアウト {#phased-rollouts}
 
-GitLab DuoまたはエージェントPlatformの段階的なロールアウトを実装するには:
+GitLab Duoの段階的なロールアウトを実施するには:
 
-1. パイロットユーザーのグループを作成します（例: `pilot-users`）。
+1. パイロットユーザーのグループを作成します（例: `engineering/duo-pilot`）。
 1. 一部のユーザーをこのグループに追加します。
-1. 機能を検証し、ユーザーをトレーニングしながら、徐々にグループにユーザーを追加します。
-1. 本格的なロールアウトの準備ができたら、すべてのユーザーをグループに追加します。
+1. 機能の検証やユーザーのトレーニングを進めながら、グループにユーザーを徐々に追加します。
+1. 全面的なロールアウトの準備ができたら、すべてのユーザーをこのグループに追加します。
 
 ### テストと検証 {#testing-and-validation}
 
-管理された環境でGitLab DuoまたはエージェントPlatformの機能をテストするには:
+制御された環境でGitLab Duoの機能をテストするには:
 
 1. テスト専用のグループを作成します（例: `agent-testers`）。
-1. テストグループまたはプロジェクトを作成します。
+1. テスト用のグループまたはプロジェクトを作成します。
 1. `agent-testers`グループにテストユーザーを追加します。
-1. 幅広いロールアウトの前に、機能を検証し、ユーザーをトレーニングします。
+1. 広範なロールアウトの前に、機能を検証し、ユーザーをトレーニングします。
 
 ## トラブルシューティング {#troubleshooting}
 
-### ユーザーがGitLab DuoまたはエージェントPlatform機能にアクセスできません {#user-cannot-access-gitlab-duo-or-agent-platform-features}
+### ユーザーがGitLab Duo機能にアクセスできない {#user-cannot-access-gitlab-duo-features}
 
-ユーザーがGitLab DuoまたはエージェントPlatform機能にアクセスできない場合、GitLab DuoまたはエージェントPlatformが次のいずれかの状態である可能性があります:
+以下の場合、ユーザーはGitLab Duo機能にアクセスできません:
 
-- ユーザーが直接メンバーであるグループに対して設定されていない。
-- 設定されているが、次のいずれかである:
+- グループに対してGitLab Duo Non-AgenticまたはGitLab Duo Agent Platformへのアクセスが設定されていない。
+- グループに対してGitLab Duo Non-AgenticまたはGitLab Duo Agent Platformへのアクセスが設定されているが、次のいずれかに該当する:
   - ユーザーがグループの直接メンバーではない。
-  - **All eligible users**ルールが適切に設定されていない。
+  - **すべての対象ユーザー**ルールが設定されていない。
 
-このイシューを解決するには、次のいずれかの操作を行います:
+この問題を解決するには、次のいずれかを実行します:
 
-- ユーザーを設定されたグループに追加: ユーザーを設定されたグループのいずれかに直接メンバーとして追加します。
-- グループのメンバーではないユーザーが機能にアクセスできるように、**All eligible users**ルールに対してGitLab DuoまたはエージェントPlatformをアクティブ化します。
-- すべてのグループメンバーシップアクセスルールを削除します。
+- 設定済みのグループのいずれかに、ユーザーを直接メンバーとして追加します。
+- **すべての対象ユーザー**にGitLab Duo Non-AgenticまたはGitLab Duo Agent Platformへのアクセス権を付与します。
+- グループメンバーシップに基づくアクセスルールをすべて削除します。
 
-### 特定のグループでGitLab Duoサイドバーが表示されない {#gitlab-duo-sidebar-does-not-display-for-certain-groups}
+### 特定のグループでGitLab Duoのサイドバーが表示されない {#gitlab-duo-sidebar-does-not-display-for-certain-groups}
 
-GitLab 18.8以前では、グループにエージェントプラットフォームへのアクセスを付与しても、GitLab Duoへのアクセスを付与しない場合、そのグループのメンバーにはGitLab Duoサイドバーが表示されません。回避策として、グループがGitLab Duo機能とエージェントプラットフォーム機能の両方にアクセスできることを確認してください。
+GitLab 18.8以前のバージョンでは、グループにGitLab Duo Agent Platformへのアクセス権を付与しても、GitLab Duo Non-Agenticへのアクセス権を付与しない場合、そのグループのメンバーにはGitLab Duoのサイドバーが表示されません。回避策として、グループがGitLab Duo Non-AgenticとGitLab Duo Agent Platformの両方にアクセスできるようにしてください。
 
-このイシューを解決するには、GitLab 18.9以降にアップグレードしてください。
+この問題を解決するには、GitLab 18.9以降にアップグレードしてください。

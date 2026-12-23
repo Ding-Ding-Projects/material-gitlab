@@ -3,8 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::IssuableMetadata do
-  let(:user)     { create(:user) }
-  let!(:project) { create(:project, :public, :repository, creator: user, namespace: user.namespace) }
+  let_it_be_with_reload(:user) { create(:user) }
+  let_it_be_with_reload(:project) { create(:project, :public, creator: user, namespace: user.namespace) }
 
   it 'returns an empty Hash if an empty collection is provided' do
     expect(described_class.new(user, Issue.none).data).to eq({})
@@ -17,10 +17,16 @@ RSpec.describe Gitlab::IssuableMetadata do
   context 'issues' do
     let!(:issue) { create(:issue, author: user, project: project) }
     let!(:closed_issue) { create(:issue, state: :closed, author: user, project: project) }
-    let!(:downvote) { create(:award_emoji, :downvote, awardable: closed_issue) }
-    let!(:upvote) { create(:award_emoji, :upvote, awardable: issue) }
-    let!(:merge_request) { create(:merge_request, :simple, author: user, assignees: [user], source_project: project, target_project: project, title: "Test") }
-    let!(:closing_issues) { create(:merge_requests_closing_issues, issue: issue, merge_request: merge_request) }
+    let!(:downvote) { create(:award_emoji, :downvote, user: user, awardable: closed_issue) }
+    let!(:upvote) { create(:award_emoji, :upvote, user: user, awardable: issue) }
+    let!(:merge_request) do
+      create(
+        :merge_request, :skip_diff_creation, :simple, author: user, assignees: [user],
+        source_project: project, target_project: project, title: "Test"
+      )
+    end
+
+    let!(:closing_issues) { create(:merge_request_issue, issue: issue, merge_request: merge_request) }
 
     it 'aggregates stats on issues' do
       data = described_class.new(user, Issue.all.limit(10)).data
@@ -36,13 +42,37 @@ RSpec.describe Gitlab::IssuableMetadata do
       expect(data[closed_issue.id].user_notes_count).to eq(0)
       expect(data[closed_issue.id].merge_requests_count).to eq(0)
     end
+
+    context 'with skin tone thumbs' do
+      let!(:toned_upvote) { create(:award_emoji, name: 'thumbsup_tone3', awardable: issue) }
+      let!(:toned_downvote) { create(:award_emoji, name: 'thumbsdown_tone1', awardable: issue) }
+
+      it 'counts every skin tone as a vote' do
+        data = described_class.new(user, Issue.all.limit(10)).data
+
+        expect(data[issue.id].upvotes).to eq(2)
+        expect(data[issue.id].downvotes).to eq(1)
+      end
+    end
   end
 
   context 'merge requests' do
-    let!(:merge_request) { create(:merge_request, :simple, author: user, assignees: [user], source_project: project, target_project: project, title: "Test") }
-    let!(:merge_request_closed) { create(:merge_request, state: "closed", source_project: project, target_project: project, title: "Closed Test") }
-    let!(:downvote) { create(:award_emoji, :downvote, awardable: merge_request) }
-    let!(:upvote) { create(:award_emoji, :upvote, awardable: merge_request) }
+    let!(:merge_request) do
+      create(
+        :merge_request, :skip_diff_creation, :simple, author: user, assignees: [user],
+        source_project: project, target_project: project, title: "Test"
+      )
+    end
+
+    let!(:merge_request_closed) do
+      create(
+        :merge_request, :skip_diff_creation, state: "closed",
+        source_project: project, target_project: project, title: "Closed Test"
+      )
+    end
+
+    let!(:downvote) { create(:award_emoji, :downvote, user: user, awardable: merge_request) }
+    let!(:upvote) { create(:award_emoji, :upvote, user: user, awardable: merge_request) }
     let!(:note) { create(:note_on_merge_request, author: user, project: project, noteable: merge_request, note: "a comment on a MR") }
 
     it 'aggregates stats on merge requests' do

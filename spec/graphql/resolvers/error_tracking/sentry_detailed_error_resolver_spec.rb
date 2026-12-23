@@ -8,7 +8,7 @@ RSpec.describe Resolvers::ErrorTracking::SentryDetailedErrorResolver do
   let_it_be(:project) { create(:project) }
   let_it_be(:current_user) { create(:user, developer_of: project) }
 
-  let(:issue_details_service) { instance_double('ErrorTracking::IssueDetailsService') }
+  let(:issue_details_service) { instance_double(ErrorTracking::IssueDetailsService) }
   let(:service_response) { {} }
 
   before do
@@ -42,6 +42,16 @@ RSpec.describe Resolvers::ErrorTracking::SentryDetailedErrorResolver do
 
       it 'assigns the gitlab project' do
         expect(resolve_error(args).gitlab_project).to eq project
+      end
+    end
+
+    context 'when the Sentry cache entry limit is reached' do
+      let(:service_response) { { status: :error, message: 'Too many', http_status: :too_many_requests } }
+
+      it 'raises a resource not available error' do
+        expect_graphql_error_to_be_created(Gitlab::Graphql::Errors::ResourceNotAvailable, 'Too many') do
+          resolve_error(args)
+        end
       end
     end
 

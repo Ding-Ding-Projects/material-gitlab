@@ -2,12 +2,10 @@
 
 require 'spec_helper'
 
-RSpec.describe "UserSettings", type: :request, feature_category: :system_access do
+RSpec.describe "UserSettings", feature_category: :system_access do
   let(:user) { create(:user) }
 
   describe 'GET authentication_log' do
-    let(:auth_event) { create(:authentication_event, user: user) }
-
     it 'tracks search event', :snowplow do
       sign_in(user)
 

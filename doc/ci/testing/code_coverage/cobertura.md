@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Display line-by-line test coverage annotations in merge request diffs using Cobertura XML reports.
 title: Cobertura coverage visualization
 ---
@@ -132,7 +132,7 @@ coverage-jdk11:
 
 ### Python example
 
-The following `.gitlab-ci.yml` example uses [pytest-cov](https://pytest-cov.readthedocs.io/)
+The following `.gitlab-ci.yml` example uses [pytest-cov](https://pytest-cov.readthedocs.io/en/latest/)
 to collect test coverage data:
 
 ```yaml

@@ -1,18 +1,16 @@
 import { GlTable, GlButton, GlPagination } from '@gitlab/ui';
 import Vue from 'vue';
-// eslint-disable-next-line no-restricted-imports
-import Vuex from 'vuex';
+import { createTestingPinia } from '@pinia/testing';
+import { PiniaVuePlugin } from 'pinia';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
 import { GROUP_BADGE, PROJECT_BADGE } from '~/badges/constants';
-import createState from '~/badges/store/state';
-import mutations from '~/badges/store/mutations';
-import actions from '~/badges/store/actions';
+import { useBadgeSettings } from '~/badges/store';
 import BadgeList from '~/badges/components/badge_list.vue';
 import Badge from '~/badges/components/badge.vue';
 import { createDummyBadge } from '../dummy_badge';
 import { MOCK_PAGINATION } from '../mock_data';
 
-Vue.use(Vuex);
+Vue.use(PiniaVuePlugin);
 
 const numberOfDummyBadges = 3;
 const badges = Array.from({ length: numberOfDummyBadges }).map((_, idx) => ({
@@ -22,7 +20,8 @@ const badges = Array.from({ length: numberOfDummyBadges }).map((_, idx) => ({
 
 describe('BadgeList component', () => {
   let wrapper;
-  let mockedActions;
+  let pinia;
+  let store;
 
   const findTable = () => wrapper.findComponent(GlTable);
   const findTableRow = (pos) => findTable().find('tbody').findAll('tr').at(pos);
@@ -33,20 +32,13 @@ describe('BadgeList component', () => {
   const findPagination = () => wrapper.findComponent(GlPagination);
 
   const createComponent = (customState) => {
-    mockedActions = Object.fromEntries(Object.keys(actions).map((name) => [name, jest.fn()]));
-
-    const store = new Vuex.Store({
-      state: {
-        ...createState(),
-        isLoading: false,
-        ...customState,
-      },
-      mutations,
-      actions: mockedActions,
-    });
+    pinia = createTestingPinia();
+    // store is created before the component is rendered
+    store = useBadgeSettings();
+    store.$patch({ isLoading: false, ...customState });
 
     wrapper = mountExtended(BadgeList, {
-      store,
+      global: { plugins: [pinia] },
       stubs: {
         GlTable,
         GlButton,
@@ -75,12 +67,16 @@ describe('BadgeList component', () => {
       expect(wrapper.text()).toMatch('This project has no badges');
     });
 
-    it('shows a loading icon when loading', () => {
-      createComponent({ isLoading: true });
+    describe('when loading', () => {
+      beforeEach(() => {
+        createComponent({ isLoading: true });
+      });
 
-      const loadingIcon = wrapper.find('.gl-spinner');
+      it('shows a loading icon', () => {
+        const loadingIcon = wrapper.find('.gl-spinner');
 
-      expect(loadingIcon.isVisible()).toBe(true);
+        expect(loadingIcon.isVisible()).toBe(true);
+      });
     });
   });
 
@@ -146,16 +142,24 @@ describe('BadgeList component', () => {
       expect(deleteButton.element).toHaveSpriteIcon('remove');
     });
 
-    it('calls editBadge when clicking then edit button', () => {
-      findEditButton().trigger('click');
+    describe('when clicking the edit button', () => {
+      beforeEach(() => {
+        findEditButton().trigger('click');
+      });
 
-      expect(mockedActions.editBadge).toHaveBeenCalled();
+      it('calls editBadge', () => {
+        expect(store.editBadge).toHaveBeenCalledWith(badges[0]);
+      });
     });
 
-    it('calls updateBadgeInModal and shows modal when clicking then delete button', () => {
-      findDeleteButton().trigger('click');
+    describe('when clicking the delete button', () => {
+      beforeEach(() => {
+        findDeleteButton().trigger('click');
+      });
 
-      expect(mockedActions.updateBadgeInModal).toHaveBeenCalled();
+      it('calls updateBadgeInModal and shows modal', () => {
+        expect(store.updateBadgeInModal).toHaveBeenCalledWith(badges[0]);
+      });
     });
   });
 
@@ -168,22 +172,25 @@ describe('BadgeList component', () => {
       ${false}  | ${2}     | ${null}      | ${true}
       ${false}  | ${null}  | ${1}         | ${true}
       ${false}  | ${null}  | ${null}      | ${false}
-    `('template', ({ isLoading, nextPage, previousPage, expected }) => {
-      beforeEach(() => {
-        createComponent({
-          isLoading,
-          pagination: {
-            ...MOCK_PAGINATION,
-            nextPage,
-            previousPage,
-          },
+    `(
+      'when isLoading is $isLoading, nextPage is $nextPage, and previousPage is $previousPage',
+      ({ isLoading, nextPage, previousPage, expected }) => {
+        beforeEach(() => {
+          createComponent({
+            isLoading,
+            pagination: {
+              ...MOCK_PAGINATION,
+              nextPage,
+              previousPage,
+            },
+          });
         });
-      });
 
-      it(`does${expected ? '' : ' not'} render pagination when isLoading is ${isLoading}, nextPage is ${nextPage}, and previousPage is ${previousPage}`, () => {
-        expect(findPagination().exists()).toBe(expected);
-      });
-    });
+        it(`does${expected ? '' : ' not'} render pagination`, () => {
+          expect(findPagination().exists()).toBe(expected);
+        });
+      },
+    );
 
     describe('events', () => {
       beforeEach(() => {
@@ -192,24 +199,36 @@ describe('BadgeList component', () => {
         });
       });
 
-      it('calls actions.loadBadges with the correct page when @input is emitted with valid page', () => {
-        findPagination().vm.$emit('input', MOCK_PAGINATION.nextPage);
+      describe('when @input is emitted with valid page', () => {
+        beforeEach(() => {
+          findPagination().vm.$emit('input', MOCK_PAGINATION.nextPage);
+        });
 
-        expect(mockedActions.loadBadges).toHaveBeenCalledWith(expect.any(Object), {
-          page: MOCK_PAGINATION.nextPage,
+        it('calls actions.loadBadges with the correct page', () => {
+          expect(store.loadBadges).toHaveBeenCalledWith({
+            page: MOCK_PAGINATION.nextPage,
+          });
         });
       });
 
-      it('does not call actions.loadBadges when user tries to navigate before page 1', () => {
-        findPagination().vm.$emit('input', 0);
+      describe('when user tries to navigate before page 1', () => {
+        beforeEach(() => {
+          findPagination().vm.$emit('input', 0);
+        });
 
-        expect(mockedActions.loadBadges).not.toHaveBeenCalled();
+        it('does not call actions.loadBadges', () => {
+          expect(store.loadBadges).not.toHaveBeenCalled();
+        });
       });
 
-      it('does not call actions.loadBadges when user tries to navigate past the last page', () => {
-        findPagination().vm.$emit('input', MOCK_PAGINATION.totalPages + 1);
+      describe('when user tries to navigate past the last page', () => {
+        beforeEach(() => {
+          findPagination().vm.$emit('input', MOCK_PAGINATION.totalPages + 1);
+        });
 
-        expect(mockedActions.loadBadges).not.toHaveBeenCalled();
+        it('does not call actions.loadBadges', () => {
+          expect(store.loadBadges).not.toHaveBeenCalled();
+        });
       });
     });
   });

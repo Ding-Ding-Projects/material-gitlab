@@ -13,7 +13,7 @@ module Types
       argument :url, GraphQL::Types::String,
         required: false,
         description: 'The URL of the page containing the sign-in HTML ' \
-                     'form on the target website.'
+          'form on the target website.'
 
       argument :username_field, GraphQL::Types::String,
         required: false,

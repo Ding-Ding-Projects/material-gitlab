@@ -7,8 +7,7 @@ RSpec.describe Gitlab::Ci::Build::Rules, feature_category: :pipeline_composition
   let_it_be(:ci_build) { build(:ci_build, pipeline: pipeline) }
 
   let(:seed) do
-    double('build seed',
-      to_resource: ci_build,
+    instance_double(Gitlab::Ci::Build::Context::Build,
       variables_hash: ci_build.scoped_variables.to_hash
     )
   end
@@ -75,7 +74,7 @@ RSpec.describe Gitlab::Ci::Build::Rules, feature_category: :pipeline_composition
   end
 
   describe '#evaluate' do
-    subject { rules.evaluate(pipeline, seed) }
+    subject(:evaluate) { rules.evaluate(pipeline, seed) }
 
     context 'with nil rules' do
       let(:rule_list) { nil }
@@ -122,7 +121,7 @@ RSpec.describe Gitlab::Ci::Build::Rules, feature_category: :pipeline_composition
       end
 
       it 'returns the value of the first matched rule in the list' do
-        expect(subject).to eq(described_class::Result.new(when: 'delayed', start_in: '1 day'))
+        expect(evaluate).to eq(described_class::Result.new(when: 'delayed', start_in: '1 day'))
       end
     end
 
@@ -162,7 +161,7 @@ RSpec.describe Gitlab::Ci::Build::Rules, feature_category: :pipeline_composition
         let(:rules) { described_class.new(rule_list, default_when: 'manual') }
 
         it 'does not return the default when:' do
-          expect(subject).to eq(described_class::Result.new(when: 'never'))
+          expect(evaluate).to eq(described_class::Result.new(when: 'never'))
         end
       end
     end
@@ -187,7 +186,7 @@ RSpec.describe Gitlab::Ci::Build::Rules, feature_category: :pipeline_composition
           [{ if: '$VAR == null', needs: [{ name: 'test', artifacts: true, optional: false }] }]
         end
 
-        it do
+        it 'returns an on_success result with the single need' do
           is_expected.to eq(described_class::Result.new(
             when: 'on_success',
             needs: [{ name: 'test',
@@ -204,7 +203,7 @@ RSpec.describe Gitlab::Ci::Build::Rules, feature_category: :pipeline_composition
                { name: 'rspec', artifacts: true, optional: false }] }]
         end
 
-        it do
+        it 'returns an on_success result with both needs' do
           is_expected.to eq(described_class::Result.new(
             when: 'on_success',
             needs: [{ name: 'test',
@@ -219,7 +218,7 @@ RSpec.describe Gitlab::Ci::Build::Rules, feature_category: :pipeline_composition
       context 'when there are no needs specified' do
         let(:rule_list) { [{ if: '$VAR == null' }] }
 
-        it do
+        it 'returns an on_success result without needs' do
           is_expected.to eq(described_class::Result.new(when: 'on_success'))
         end
       end
@@ -234,7 +233,7 @@ RSpec.describe Gitlab::Ci::Build::Rules, feature_category: :pipeline_composition
           }] }]
         end
 
-        it do
+        it 'returns an on_success result with the need and its additional attributes' do
           is_expected.to eq(
             described_class::Result.new(
               when: 'on_success',
@@ -258,7 +257,7 @@ RSpec.describe Gitlab::Ci::Build::Rules, feature_category: :pipeline_composition
       context 'with matching rule' do
         let(:rule_list) { [{ if: '$VAR == null', auto_cancel: { on_new_commit: 'interruptible' } }] }
 
-        it do
+        it 'returns an on_success result with the auto_cancel setting' do
           is_expected.to eq(
             described_class::Result.new(when: 'on_success', auto_cancel: { on_new_commit: 'interruptible' })
           )
@@ -323,11 +322,11 @@ RSpec.describe Gitlab::Ci::Build::Rules, feature_category: :pipeline_composition
             end
 
             it 'saves needs' do
-              expect(subject[:needs_attributes]).to eq([{ name: "test" }])
+              expect(build_attributes[:needs_attributes]).to eq([{ name: "test" }])
             end
 
             it 'adds schedule type to the build_attributes' do
-              expect(subject[:scheduling_type]).to eq(:dag)
+              expect(build_attributes[:scheduling_type]).to eq(:dag)
             end
           end
 
@@ -337,19 +336,19 @@ RSpec.describe Gitlab::Ci::Build::Rules, feature_category: :pipeline_composition
             end
 
             it 'saves needs' do
-              expect(subject[:needs_attributes]).to match_array([{ name: "test" },
+              expect(build_attributes[:needs_attributes]).to match_array([{ name: "test" },
                 { name: 'test_2', artifacts: true, optional: false }])
             end
 
             it 'adds schedule type to the build_attributes' do
-              expect(subject[:scheduling_type]).to eq(:dag)
+              expect(build_attributes[:scheduling_type]).to eq(:dag)
             end
           end
         end
 
         context 'when rules do not have needs' do
           it 'does not add schedule type to the build_attributes' do
-            expect(subject.key?(:scheduling_type)).to be_falsy
+            expect(build_attributes.key?(:scheduling_type)).to be_falsy
           end
         end
       end
@@ -360,7 +359,7 @@ RSpec.describe Gitlab::Ci::Build::Rules, feature_category: :pipeline_composition
         let!(:when_value) { 'never' }
 
         it 'returns false' do
-          expect(result.pass?).to eq(false)
+          expect(result.pass?).to be(false)
         end
       end
 
@@ -368,7 +367,7 @@ RSpec.describe Gitlab::Ci::Build::Rules, feature_category: :pipeline_composition
         let!(:when_value) { 'on_success' }
 
         it 'returns true' do
-          expect(result.pass?).to eq(true)
+          expect(result.pass?).to be(true)
         end
       end
     end

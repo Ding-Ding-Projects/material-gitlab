@@ -6,6 +6,8 @@ module Types
       graphql_name 'MergeRequestMergeabilityCheck'
       description 'Mergeability check of the merge request.'
 
+      authorize_granular_token parent_authorizes: :read_merge_request
+
       field :identifier,
         ::Types::MergeRequests::MergeabilityCheckIdentifierEnum,
         null: false,

@@ -13,7 +13,10 @@
 #      - takes a proc returning vulnerability IDs
 #      - asserts `track!` was called with objects matching those IDs
 #
-# Both include `with ES stubs` to share the same setup.
+# For services that call `track!` several times for the same record, use
+# `it syncs the vulnerability with ES at least once`, which checks that `vulnerability` was synced.
+#
+# All include `with ES stubs` to share the same setup.
 #
 # TODO: Migrate all specs to `it syncs vulnerabilities with ES`
 # and remove `sync vulnerabilities changes to ES` once no longer used.
@@ -76,5 +79,23 @@ RSpec.shared_examples 'does not sync with ES when no vulnerabilities' do |subjec
     end
 
     expect(vulnerability_syncs).to be_empty
+  end
+end
+
+# Unlike `it syncs vulnerabilities with ES`, this allows several `track!` calls for the same record.
+RSpec.shared_examples 'it syncs the vulnerability with ES at least once' do |subject_name = :subject|
+  # Must stay above `include_context`: creates the record before `track!` is stubbed,
+  # so the factory's own sync can't satisfy the expectation below.
+  before do
+    vulnerability
+  end
+
+  include_context 'with ES stubs'
+
+  it 'syncs the vulnerability with ES' do
+    public_send(subject_name)
+
+    # The tracked record is the Vulnerability or its Vulnerabilities::Read, depending on ES migration state.
+    expect(received_vulnerabilities).to include(vulnerability.es_tracking_target)
   end
 end

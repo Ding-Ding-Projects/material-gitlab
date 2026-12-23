@@ -240,7 +240,7 @@ RSpec.shared_examples 'process terraform module upload' do |user_type, status, a
 
     context 'with object storage enabled' do
       let(:tmp_object) do
-        fog_connection.directories.new(key: 'packages').files.create( # rubocop:disable Rails/SaveBang
+        fog_connection.directories.new(key: 'packages').files.create( # rubocop:disable Rails/SaveBang -- Fog's `files.create` is not an ActiveRecord method
           key: "tmp/uploads/#{file_name}",
           body: 'content'
         )
@@ -487,4 +487,25 @@ RSpec.shared_examples 'allowing anyone to pull public terraform modules' do |sta
   end
 
   it_behaves_like 'returning response status', status
+
+  context 'with a job token from a project outside the allowlist' do
+    let_it_be(:job_project, freeze: false) { create(:project, namespace: group) }
+    let(:headers) { { 'Authorization' => "Bearer #{job.token}" } }
+    let(:token) { tokens[:job_token] }
+
+    before do
+      job.update!(project: job_project)
+      project.update!(ci_inbound_job_token_scope_enabled: true)
+    end
+
+    it_behaves_like 'returning response status', status
+
+    context 'when the package registry is only open to project members' do
+      before do
+        project.project_feature.update!(package_registry_access_level: ProjectFeature::ENABLED)
+      end
+
+      it_behaves_like 'returning response status', :forbidden
+    end
+  end
 end

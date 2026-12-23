@@ -260,6 +260,52 @@ RSpec.describe ::Search::Zoekt::Node, feature_category: :global_search do
             expect(described_class.searchable_for_project(project)).not_to be_empty
           end
 
+          context 'when root_namespace_id is given' do
+            let_it_be(:other_namespace_index) { create(:zoekt_index) }
+
+            subject(:nodes) do
+              described_class.searchable_for_project(project, root_namespace_id: zoekt_index.namespace_id)
+            end
+
+            before do
+              create(:zoekt_repository, project: project, zoekt_index: other_namespace_index, state: :ready)
+            end
+
+            it 'returns only the nodes with an index in that namespace' do
+              expect(nodes).to contain_exactly(zoekt_index.node)
+            end
+
+            context 'when an index in that namespace is no longer linked to an enabled namespace' do
+              let_it_be(:unlinked_index) do
+                create(:zoekt_index, zoekt_enabled_namespace: zoekt_index.zoekt_enabled_namespace, state: :ready)
+                  .tap { |index| index.update!(zoekt_enabled_namespace: nil) }
+              end
+
+              before do
+                create(:zoekt_repository, project: project, zoekt_index: unlinked_index, state: :ready)
+              end
+
+              it 'leaves out its node' do
+                expect(nodes).to contain_exactly(zoekt_index.node)
+              end
+            end
+
+            context 'when that namespace has indices in different states' do
+              let_it_be(:ready_index) do
+                create(:zoekt_index, zoekt_enabled_namespace: zoekt_index.zoekt_enabled_namespace, state: :ready)
+              end
+
+              before do
+                create(:zoekt_repository, project: project, zoekt_index: ready_index, state: :ready)
+              end
+
+              it 'returns the node with a ready index first', :aggregate_failures do
+                expect(nodes.first).to eq(ready_index.node)
+                expect(nodes).to contain_exactly(zoekt_index.node, ready_index.node)
+              end
+            end
+          end
+
           context 'when there is no online nodes' do
             before do
               described_class.update_all(last_seen_at: described_class::ONLINE_DURATION_THRESHOLD.ago - 1.hour)
@@ -391,6 +437,49 @@ RSpec.describe ::Search::Zoekt::Node, feature_category: :global_search do
 
       it "returns nodes which contain the service in the list of services" do
         expect(described_class.with_service(:zoekt).to_a).to match_array([node, node1])
+      end
+    end
+
+    describe '.with_watermark_exceeded_high' do
+      let_it_be(:at_high) { create(:zoekt_node, total_bytes: 100, used_bytes: 75) }
+      let_it_be(:below_high) { create(:zoekt_node, total_bytes: 100, used_bytes: 74) }
+      let_it_be(:no_total) { create(:zoekt_node, total_bytes: 0, used_bytes: 10) }
+
+      it 'returns nodes at or over the high watermark that report a total' do
+        nodes = described_class.id_in([at_high, below_high, no_total]).with_watermark_exceeded_high
+
+        expect(nodes).to contain_exactly(at_high)
+      end
+    end
+
+    describe '.without_overfull_nodes_being_moved_off' do
+      let_it_be(:overfull_moving) { create(:zoekt_node, total_bytes: 100, used_bytes: 80) }
+      let_it_be(:with_room_moving) { create(:zoekt_node, total_bytes: 100, used_bytes: 50) }
+      let_it_be(:overfull_without_index) { create(:zoekt_node, total_bytes: 100, used_bytes: 80) }
+      let_it_be(:overfull_not_retiring) { create(:zoekt_node, total_bytes: 100, used_bytes: 80) }
+      let_it_be(:nodes) { [overfull_moving, with_room_moving, overfull_without_index, overfull_not_retiring] }
+
+      before_all do
+        retiring = create(:zoekt_replica, retiring_at: Time.current)
+        staying = create(:zoekt_replica)
+
+        [overfull_moving, with_room_moving].each do |node|
+          create(:zoekt_index, node: node, replica: retiring, zoekt_enabled_namespace: retiring.zoekt_enabled_namespace,
+            reserved_storage_bytes: 0)
+        end
+
+        create(:zoekt_index, node: overfull_not_retiring, replica: staying,
+          zoekt_enabled_namespace: staying.zoekt_enabled_namespace, reserved_storage_bytes: 0)
+      end
+
+      it 'leaves out only nodes over the high watermark that hold an index of a retiring replica' do
+        expect(described_class.id_in(nodes).without_overfull_nodes_being_moved_off)
+          .to contain_exactly(with_room_moving, overfull_without_index, overfull_not_retiring)
+      end
+
+      it 'works after available_for_search_indexing, which selects its own columns' do
+        expect(described_class.id_in(nodes).available_for_search_indexing.without_overfull_nodes_being_moved_off.to_a)
+          .to contain_exactly(with_room_moving, overfull_without_index, overfull_not_retiring)
       end
     end
 
@@ -694,17 +783,19 @@ RSpec.describe ::Search::Zoekt::Node, feature_category: :global_search do
     let_it_be(:node6) { create(:zoekt_node, schema_version: 9955) }
     let_it_be(:index_offline_node) { create(:zoekt_index, node: node) }
     let_it_be(:_index_without_repos) { create(:zoekt_index, node: node2) }
-    let_it_be(:index_without_indexable_repo) { create(:zoekt_index, node: node3) }
+    let_it_be(:index_without_ready_repo) { create(:zoekt_index, node: node3) }
     let_it_be(:index_with_repos_low_schema_version) { create(:zoekt_index, node: node4) }
     let_it_be(:index_with_repos_low_schema_version2) { create(:zoekt_index, node: node5) }
     let_it_be(:index_with_repos_high_schema_version) { create(:zoekt_index, node: node6) }
 
     before_all do
-      create(:zoekt_repository, zoekt_index: index_offline_node)
-      create(:zoekt_repository, :orphaned, zoekt_index: index_without_indexable_repo)
-      create(:zoekt_repository, zoekt_index: index_with_repos_low_schema_version)
-      create(:zoekt_repository, zoekt_index: index_with_repos_low_schema_version2)
-      create(:zoekt_repository, zoekt_index: index_with_repos_high_schema_version, schema_version: 9956)
+      create(:zoekt_repository, :ready, zoekt_index: index_offline_node)
+      create(:zoekt_repository, :orphaned, zoekt_index: index_without_ready_repo)
+      create(:zoekt_repository, zoekt_index: index_without_ready_repo)
+      create(:zoekt_repository, :initializing, zoekt_index: index_without_ready_repo)
+      create(:zoekt_repository, :ready, zoekt_index: index_with_repos_low_schema_version)
+      create(:zoekt_repository, :ready, zoekt_index: index_with_repos_low_schema_version2)
+      create(:zoekt_repository, :ready, zoekt_index: index_with_repos_high_schema_version, schema_version: 9956)
     end
 
     context 'when limit is not nil' do
@@ -1091,6 +1182,16 @@ RSpec.describe ::Search::Zoekt::Node, feature_category: :global_search do
       expect(node).to be_watermark_exceeded_low
       expect(node).to be_watermark_exceeded_high
       expect(node).to be_watermark_exceeded_critical
+    end
+  end
+
+  describe '#delete_first_on_eviction?' do
+    it 'is true only from WATERMARK_LIMIT_DELETE_FIRST' do
+      node.used_bytes = (node.total_bytes * described_class::WATERMARK_LIMIT_DELETE_FIRST) - 1
+      expect(node).not_to be_delete_first_on_eviction
+
+      node.used_bytes = node.total_bytes * described_class::WATERMARK_LIMIT_DELETE_FIRST
+      expect(node).to be_delete_first_on_eviction
     end
   end
 

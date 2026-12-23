@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe ErrorTracking::ListProjectsService, feature_category: :observability do
+RSpec.describe ErrorTracking::ListProjectsService, feature_category: :incident_management do
   let_it_be(:user) { create(:user) }
   let_it_be_with_reload(:project) { create(:project, maintainers: user) }
 
@@ -124,7 +124,7 @@ RSpec.describe ErrorTracking::ListProjectsService, feature_category: :observabil
     end
 
     context 'with unauthorized user' do
-      before do
+      before_all do
         project.add_guest(user)
       end
 
@@ -133,8 +133,19 @@ RSpec.describe ErrorTracking::ListProjectsService, feature_category: :observabil
       end
     end
 
-    context 'with user with insufficient permissions' do
+    context 'without update_error_tracking_setting' do
       before do
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(user, :update_error_tracking_setting, project).and_return(false)
+      end
+
+      it 'returns error' do
+        expect(result).to include(status: :error, message: 'Access denied', http_status: :unauthorized)
+      end
+    end
+
+    context 'with user with insufficient permissions' do
+      before_all do
         project.add_developer(user)
       end
 

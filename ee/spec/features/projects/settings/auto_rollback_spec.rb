@@ -24,7 +24,7 @@ RSpec.describe 'Automatic Deployment Rollbacks', feature_category: :release_orch
       visit project_settings_ci_cd_path(project)
 
       expect(page).to have_gitlab_http_status(:ok)
-      expect(page).not_to have_selector('#auto-rollback-settings')
+      expect(page).to have_no_css('#auto-rollback-settings')
     end
   end
 

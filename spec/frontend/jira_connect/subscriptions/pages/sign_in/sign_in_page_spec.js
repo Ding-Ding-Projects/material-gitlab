@@ -15,30 +15,45 @@ describe('SignInPage', () => {
   const findSignInGitlabCom = () => wrapper.findComponent(SignInGitlabCom);
   const findSignInGitabMultiversion = () => wrapper.findComponent(SignInGitlabMultiversion);
 
-  const createComponent = ({ props = {}, publicKeyStorageEnabled } = {}) => {
+  const createComponent = ({ publicKeyStorageEnabled, hasContextJwt = false } = {}) => {
     const pinia = createTestingPinia();
 
     wrapper = shallowMount(SignInPage, {
-      pinia,
+      global: { plugins: [pinia] },
+      provide: { hasContextJwt },
       propsData: {
         hasSubscriptions: false,
         publicKeyStorageEnabled,
-        ...props,
       },
     });
   };
 
-  it.each`
+  describe.each`
     publicKeyStorageEnabled | shouldRenderDotCom | shouldRenderMultiversion
     ${true}                 | ${false}           | ${true}
     ${false}                | ${true}            | ${false}
   `(
-    'renders correct component when publicKeyStorageEnabled is $publicKeyStorageEnabled',
+    'when publicKeyStorageEnabled is $publicKeyStorageEnabled',
     ({ publicKeyStorageEnabled, shouldRenderDotCom, shouldRenderMultiversion }) => {
-      createComponent({ publicKeyStorageEnabled });
+      beforeEach(() => {
+        createComponent({ publicKeyStorageEnabled });
+      });
 
-      expect(findSignInGitlabCom().exists()).toBe(shouldRenderDotCom);
-      expect(findSignInGitabMultiversion().exists()).toBe(shouldRenderMultiversion);
+      it(`${shouldRenderMultiversion ? 'renders the multiversion' : 'renders the GitLab.com'} sign in component`, () => {
+        expect(findSignInGitlabCom().exists()).toBe(shouldRenderDotCom);
+        expect(findSignInGitabMultiversion().exists()).toBe(shouldRenderMultiversion);
+      });
     },
   );
+
+  describe('when the page has a GitLab-minted token', () => {
+    beforeEach(() => {
+      createComponent({ publicKeyStorageEnabled: true, hasContextJwt: true });
+    });
+
+    it('hides the GitLab version form', () => {
+      expect(findSignInGitlabCom().exists()).toBe(true);
+      expect(findSignInGitabMultiversion().exists()).toBe(false);
+    });
+  });
 });

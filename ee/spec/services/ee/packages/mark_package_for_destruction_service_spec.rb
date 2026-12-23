@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe Packages::MarkPackageForDestructionService, :aggregate_failures, feature_category: :package_registry do
   let_it_be_with_reload(:project) { create(:project) }
   let_it_be_with_reload(:user) { create(:user, maintainer_of: project) }
-  let_it_be_with_reload(:package) { create(:npm_package, project: project) }
+  let_it_be_with_reload(:package) { create(:npm_package, project: project, without_package_files: true) }
 
   let(:service) { described_class.new(container: package, current_user: user) }
 

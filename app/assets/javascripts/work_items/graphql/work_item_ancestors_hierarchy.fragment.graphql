@@ -34,18 +34,9 @@ fragment WorkItemAncestorsHierarchy on WorkItemWidgetHierarchy {
       reference(full: true)
       createdAt
       closedAt
-      webUrl
-      widgets @skip(if: $useWorkItemFeatures) {
-        type
-        ... on WorkItemWidgetHierarchy {
-          type
-          hasParent
-          parent {
-            id
-          }
-        }
-      }
-      features @include(if: $useWorkItemFeatures) {
+      webPath
+
+      features {
         hierarchy {
           type
           hasParent

@@ -1,8 +1,9 @@
 ---
 stage: Plan
-group: Knowledge
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Planner Intelligence
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Troubleshooting GitLab Pages administration
+description: Diagnose and fix common errors that occur when you administer GitLab Pages.
 ---
 
 {{< details >}}
@@ -14,7 +15,7 @@ title: Troubleshooting GitLab Pages administration
 
 When administering GitLab Pages, you might encounter the following issues.
 
-## How to see GitLab Pages logs
+## View GitLab Pages logs
 
 You can see Pages daemon logs by running:
 
@@ -220,7 +221,7 @@ gitlab_pages['listen_proxy'] = '127.0.0.1:8090'
 ## Intermittent 502 errors or after a few days
 
 If you run Pages on a system that uses `systemd` and
-[`tmpfiles.d`](https://www.freedesktop.org/software/systemd/man/tmpfiles.d.html),
+[`tmpfiles.d`](https://www.freedesktop.org/software/systemd/man/latest/tmpfiles.d.html),
 you may encounter intermittent 502 errors trying to serve Pages with an error similar to:
 
 ```plaintext
@@ -237,7 +238,7 @@ To stop `systemd` from cleaning the Pages related content:
 1. Tell `tmpfiles.d` to not remove the Pages `/tmp` directory:
 
    ```shell
-   echo 'x /tmp/gitlab-pages-*' >> /etc/tmpfiles.d/gitlab-pages-jail.conf
+   echo 'x /tmp/gitlab-pages-*' | sudo tee -a /etc/tmpfiles.d/gitlab-pages-jail.conf
    ```
 
 1. Restart GitLab Pages:
@@ -268,7 +269,19 @@ and your Pages log shows one of these errors:
   `external_url`, but receives a plain HTTP response.
 
 To resolve, set `internal_gitlab_server` to communicate directly with the
-local GitLab Rails instance, bypassing the external URL:
+local GitLab Rails instance, bypassing the external URL.
+Domain lookups work when sent directly to Puma at `localhost:8080`,
+but artifact requests must go through GitLab Workhorse:
+
+```mermaid
+flowchart LR
+  accTitle: Requests from GitLab Pages to GitLab
+  accDescr: Domain lookups can go directly to Puma. Artifact requests must go through NGINX and GitLab Workhorse.
+  Pages[GitLab Pages] -->|internal_gitlab_server: domain lookups| Puma
+  Pages -->|artifacts_server_url: artifact requests| NGINX
+  NGINX --> Workhorse[GitLab Workhorse]
+  Workhorse --> Puma
+```
 
 1. Add the following to `/etc/gitlab/gitlab.rb`:
 
@@ -276,10 +289,41 @@ local GitLab Rails instance, bypassing the external URL:
    gitlab_pages['internal_gitlab_server'] = 'http://localhost:8080'
    ```
 
-1. Restart GitLab Pages:
+1. If `artifacts_server` is on (default), also set `artifacts_server_url`.
+
+   If left unset, Pages sends artifact requests to an address that does not work in this setup.
+   Depending on your GitLab version, the requests either go directly to Puma
+   and fail with a `403 Forbidden` error, or go to the external URL and fail with a `502 Bad Gateway` error.
+   To fix this, set `artifacts_server_url` to an address that goes through Workhorse.
+   For example, if NGINX on the same server listens on port `80`:
+
+   ```ruby
+   gitlab_pages['artifacts_server_url'] = 'http://127.0.0.1/api/v4'
+   ```
+
+   If NGINX listens on a different port, replace `<port>` with that port:
+
+   ```ruby
+   gitlab_pages['artifacts_server_url'] = 'http://127.0.0.1:<port>/api/v4'
+   ```
+
+   NGINX listens on the port in `gitlab_rails['nginx']['listen_port']`,
+   or on the `external_url` port if `listen_port` is not set.
+
+   The local NGINX address works only if NGINX accepts plain HTTP on `127.0.0.1`.
+   It does not work if NGINX:
+
+   - Serves HTTPS (`gitlab_rails['nginx']['listen_https'] = true`, or `listen_https` is not set and `external_url` uses `https`)
+   - Expects the PROXY protocol (`gitlab_rails['nginx']['proxy_protocol'] = true`)
+   - Does not listen on `127.0.0.1` (`gitlab_rails['nginx']['listen_addresses']`)
+   - Runs on another server, or is turned off (`nginx['enable'] = false`)
+
+   In these cases, use another address that goes through Workhorse.
+
+1. Reconfigure GitLab:
 
    ```shell
-   sudo gitlab-ctl restart gitlab-pages
+   sudo gitlab-ctl reconfigure
    ```
 
 ## GitLab Pages requests redirect to the sign-in page instead of loading Pages content
@@ -344,7 +388,7 @@ in all of your GitLab Pages instances.
 
 ## Intermittent 502 errors when using an AWS Network Load Balancer and GitLab Pages
 
-Connections time out when using a Network Load Balancer with client IP preservation enabled and [the request is looped back to the source server](https://docs.aws.amazon.com/elasticloadbalancing/latest/network/load-balancer-troubleshooting.html#loopback-timeout).
+Connections time out when using a Network Load Balancer with client IP preservation turned on and [the request is looped back to the source server](https://docs.aws.amazon.com/elasticloadbalancing/latest/network/load-balancer-troubleshooting.html#loopback-timeout).
 This can happen to GitLab instances with multiple servers
 running both the core GitLab application and GitLab Pages. This can also happen when a single
 container is running both the core GitLab application and GitLab Pages.
@@ -367,8 +411,8 @@ Upgrading to an [officially supported operating system](../../install/package/_i
 
 This problem comes from the permissions of the GitLab Pages OAuth application. To fix it:
 
-1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Applications** > **GitLab Pages**.
+1. In the upper-right corner, select {{< ui text="Navigation|Admin" >}}.
+1. In the left sidebar, select {{< ui text="Admin|Applications" >}} > **GitLab Pages**.
 1. Edit the application.
 1. Under **Scopes**, ensure that the `api` scope is selected.
 1. Save your changes.
@@ -378,11 +422,11 @@ this setting needs to be configured on the main GitLab server.
 
 ## Workaround in case no wildcard DNS entry can be set
 
-If the wildcard DNS [prerequisite](_index.md#prerequisites) can't be met, you can still use GitLab Pages in a limited fashion:
+If the wildcard DNS [prerequisite](_index.md#configure-wildcard-domains) can't be met, you can still use GitLab Pages in a limited fashion:
 
 1. [Move](../../user/project/working_with_projects.md#transfer-a-project)
    all projects you need to use Pages with into a single group namespace, for example `pages`.
-1. Configure a [DNS entry](_index.md#dns-configuration) without the `*.`-wildcard, for example `pages.example.io`.
+1. Configure a [DNS entry](_index.md#dns-configuration-for-wildcard-domains) without the `*.`-wildcard, for example `pages.example.io`.
 1. Configure `pages_external_url http://example.io/` in your `gitlab.rb` file.
    Omit the group namespace here, because it automatically is prepended by GitLab.
 
@@ -410,8 +454,8 @@ You may see this error if `pages_external_url` was updated at some point of time
 
 1. Check the [system OAuth application](../../integration/oauth_provider.md#create-an-instance-wide-application):
 
-   1. In the upper-right corner, select **Admin**.
-   1. Select **Applications** and then **Add new application**.
+   1. In the upper-right corner, select {{< ui text="Navigation|Admin" >}}.
+   1. Select {{< ui text="Admin|Applications" >}} and then {{< ui text="Add new application" >}}.
    1. Ensure the **Callback URL/Redirect URI** is using the protocol (HTTP or HTTPS) that
       `pages_external_url` is configured to use.
 1. The domain and path components of `Redirect URI` are valid: they should look like `projects.<pages_external_url>/auth`.
@@ -424,12 +468,12 @@ If you get a 500 response from Pages and encounter an error similar to:
 ERRO[0145] cannot serve from disk                        error="gitlab: disk access is disabled via enable-disk=false" project_id=27 source_path="file:///shared/pages/@hashed/67/06/670671cd97404156226e507973f2ab8330d3022ca96e0c93bdbdb320c41adcaf/pages_deployments/14/artifacts.zip" source_type=zip
 ```
 
-It means that GitLab Rails is telling GitLab Pages to serve content from a location on disk,
-however, GitLab Pages was configured to disable disk access.
+It means that GitLab Rails is telling GitLab Pages to serve content from a location on disk.
+However, GitLab Pages was configured to turn off disk access.
 
-To enable disk access:
+To turn on disk access:
 
-1. Enable disk access for GitLab Pages in `/etc/gitlab/gitlab.rb`:
+1. Turn on disk access for GitLab Pages in `/etc/gitlab/gitlab.rb`:
 
    ```ruby
    gitlab_pages['enable_disk'] = true
@@ -445,11 +489,11 @@ If you see an error similar to:
 {"error":"httprange: new resource 403: \"403 Forbidden\"","host":"root.pages.example.com","level":"error","msg":"vfs.Root","path":"/pages1/","time":"2021-06-10T08:45:19Z"}
 ```
 
-And you run pages on the separate server syncing files via NFS, it may mean that
+And you run pages on the separate server syncing files through NFS, it may mean that
 the shared pages directory is mounted on a different path on the main GitLab server and the
 GitLab Pages server.
 
-In that case, it's highly recommended you to configure
+In that case, it's highly recommended that you configure
 [object storage and migrate any existing pages data to it](_index.md#object-storage-settings).
 
 Alternatively, you can mount the GitLab Pages shared directory to the same path on
@@ -465,7 +509,7 @@ The error message `is not a recognized provider` could be coming from the `fog` 
 
 To fix that:
 
-1. Check your `gitlab.rb` file. If you have `gitlab_rails['pages_object_store_enabled']` enabled, but no bucket details have been configured, either:
+1. Check your `gitlab.rb` file. If you have `gitlab_rails['pages_object_store_enabled']` turned on, but no bucket details have been configured, either:
 
    - Configure object storage for your Pages deployments, following the [S3-compatible connection settings](_index.md#s3-compatible-connection-settings) guide.
    - Store your deployments locally, by commenting out that line.
@@ -481,12 +525,12 @@ If you get a `404 Page Not Found` response from GitLab Pages:
 
 Without the `pages:deploy` job, the updates to your GitLab Pages site are never published.
 
-If you're using a separate Pages server with `namespace_in_path` enabled, see
+If you're using a separate Pages server with `namespace_in_path` turned on, see
 [404 error when UI shows incorrect URL](#404-error-page-not-found-when-pages-ui-shows-incorrect-url).
 
 ## 404 error: Page not found when Pages UI shows incorrect URL
 
-If you configured and enabled `namespace_in_path` on a [separate GitLab Pages server](_index.md#running-gitlab-pages-on-a-separate-server)
+If you configured and turned on `namespace_in_path` on a [separate GitLab Pages server](_index.md#running-gitlab-pages-on-a-separate-server)
 you might get a `404 Page not found` error.
 
 This error occurs when the `namespace_in_path` setting is misconfigured or missing on the GitLab Pages
@@ -515,9 +559,26 @@ To resolve this error:
 1. [Reconfigure GitLab](../restart_gitlab.md) on both servers for the
    changes to take effect.
 
+## 404 error when viewing job artifacts
+
+Your Pages site might load correctly and authentication might succeed, but links to
+[job artifacts](../cicd/job_artifacts.md) return a `404` error.
+
+The Pages daemon proxies artifact requests to the GitLab API at
+[`artifacts_server_url`](_index.md#global-settings). Those requests use the
+[URL-encoded path of the project](../../api/rest/_index.md#namespaced-paths), so the
+project path contains an encoded slash (`%2F`). If a reverse proxy in front of GitLab
+decodes that character, the URL no longer matches an API route. The API then returns `404`.
+
+The Pages log records only the `404` response, not the URL the API received. To confirm
+the cause, check your reverse proxy logs for the request.
+
+For a complete configuration example, see
+[`404 Not Found` when using a reverse proxy](../../api/rest/troubleshooting.md#error-404-not-found-when-using-a-reverse-proxy).
+
 ## 503 error `Client authentication failed due to unknown client`
 
-If Pages is a registered OAuth application and [access control is enabled](../../user/project/pages/pages_access_control.md), this error indicates that the authentication token stored in `/etc/gitlab/gitlab-secrets.json` has become invalid:
+If Pages is a registered OAuth application and [access control is turned on](../../user/project/pages/pages_access_control.md), this error indicates that the authentication token stored in `/etc/gitlab/gitlab-secrets.json` has become invalid:
 
 ```plaintext
 Client authentication failed due to unknown client, no client authentication included,

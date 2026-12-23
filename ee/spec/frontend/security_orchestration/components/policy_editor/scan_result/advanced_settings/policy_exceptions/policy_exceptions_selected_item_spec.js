@@ -52,16 +52,24 @@ describe('PolicyExceptionsSelectedItem', () => {
   });
 
   describe('interactions', () => {
-    it('emits select-item event when select button is clicked', async () => {
-      await findSelectButton().vm.$emit('click');
+    describe('when select button is clicked', () => {
+      beforeEach(async () => {
+        await findSelectButton().vm.$emit('click');
+      });
 
-      expect(wrapper.emitted('select-item')).toEqual([['roles']]);
+      it('emits select-item event', () => {
+        expect(wrapper.emitted('select-item')).toEqual([['roles']]);
+      });
     });
 
-    it('emits remove event when remove button is clicked', async () => {
-      await findRemoveButton().vm.$emit('click');
+    describe('when remove button is clicked', () => {
+      beforeEach(async () => {
+        await findRemoveButton().vm.$emit('click');
+      });
 
-      expect(wrapper.emitted('remove')).toEqual([['roles']]);
+      it('emits remove event', () => {
+        expect(wrapper.emitted('remove')).toEqual([['roles']]);
+      });
     });
 
     it('emits correct exception key', async () => {

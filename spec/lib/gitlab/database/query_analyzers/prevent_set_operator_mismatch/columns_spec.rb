@@ -20,14 +20,14 @@ RSpec.describe Gitlab::Database::QueryAnalyzers::PreventSetOperatorMismatch::Col
     context 'when static column' do
       let(:sql) { 'SELECT id FROM namespaces' }
 
-      it do
+      it 'returns static type' do
         expect(subject).to contain_exactly(Type::STATIC)
       end
 
       context 'with dynamic reference' do
         let(:sql) { 'SELECT id FROM (SELECT * FROM namespaces) AS xyz' }
 
-        it do
+        it 'returns static type' do
           expect(subject).to contain_exactly(Type::STATIC)
         end
       end
@@ -36,14 +36,14 @@ RSpec.describe Gitlab::Database::QueryAnalyzers::PreventSetOperatorMismatch::Col
     context 'when dynamic column' do
       let(:sql) { 'SELECT * FROM namespaces' }
 
-      it do
+      it 'returns dynamic type' do
         expect(subject).to contain_exactly(Type::DYNAMIC)
       end
 
       context 'with static reference' do
         let(:sql) { 'SELECT * FROM (SELECT 1) AS xyz' }
 
-        it do
+        it 'returns static type' do
           expect(subject).to contain_exactly(Type::STATIC)
         end
       end
@@ -61,7 +61,7 @@ RSpec.describe Gitlab::Database::QueryAnalyzers::PreventSetOperatorMismatch::Col
     context 'when static and dynamic columns' do
       let(:sql) { 'SELECT *, users.id FROM namespaces, users' }
 
-      it do
+      it 'returns dynamic and static types' do
         expect(subject).to contain_exactly(Type::DYNAMIC, Type::STATIC)
       end
     end
@@ -70,7 +70,7 @@ RSpec.describe Gitlab::Database::QueryAnalyzers::PreventSetOperatorMismatch::Col
       let(:error_column) { "SELECT #{namespace_columns} FROM namespaces UNION SELECT * FROM namespaces" }
       let(:sql) { "SELECT id, (#{error_column}) FROM namespaces" }
 
-      it do
+      it 'returns static and invalid types' do
         expect(subject).to contain_exactly(Type::STATIC, Type::INVALID)
       end
     end
@@ -79,7 +79,7 @@ RSpec.describe Gitlab::Database::QueryAnalyzers::PreventSetOperatorMismatch::Col
       let(:error_column) { "SELECT #{namespace_columns} FROM namespaces UNION SELECT * FROM namespaces" }
       let(:sql) { "SELECT *, (#{error_column}) FROM namespaces" }
 
-      it do
+      it 'returns dynamic, static and invalid types' do
         # The sub-select is treated as a Type::STATIC column for now. This could do with some refinement.
         expect(subject).to contain_exactly(Type::DYNAMIC, Type::STATIC, Type::INVALID)
       end

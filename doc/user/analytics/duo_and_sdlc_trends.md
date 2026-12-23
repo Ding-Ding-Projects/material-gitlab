@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Optimize
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLab Duo and SDLC trends
 ---
 
@@ -169,17 +169,13 @@ Hover over a bar to view for each language:
 {{< history >}}
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/550064) in GitLab 18.7.
+- Chart tooltip [changed](https://gitlab.com/gitlab-org/gitlab/-/work_items/636194) to show only suggestions accepted in GitLab 19.7.
 
 {{< /history >}}
 
 The **GitLab Duo Code Suggestions acceptance by IDE** chart displays the number of Code Suggestions accepted by IDE for the last 30 days.
 
-Hover over a bar to view for each IDE:
-
-- **Suggestions accepted**: Number of suggestions accepted by users.
-- **Suggestions shown**: Number of suggestions shown to users.
-- **Acceptance rate**: Percentage of suggestions accepted.
-  Calculated as the number of accepted code suggestions divided by the total number of code suggestions shown.
+Hover over a bar to view the number of suggestions accepted for that IDE.
 
 ## Code generation volume trends
 
@@ -270,9 +266,13 @@ Prerequisites:
 - The group must be a top-level group.
 - GitLab Duo Code Suggestions must be enabled.
 - For GitLab Self-Managed, [ClickHouse for contribution analytics](../group/contribution_analytics/_index.md#contribution-analytics-with-clickhouse) must be configured.
+- For GitLab Self-Managed, to view the {{< ui text="AiImpactAnalytics|Pipelines using GitLab Duo features" >}} metric and the
+  **Pipelines using GitLab Duo Agent Platform over time** chart,
+  [Siphon data replication](https://docs.gitlab.com/orbit/self-managed/data-replication/) must be set up.
+  Without Siphon, these two panels don't show data. The other panels work as usual.
 
-1. In the top bar, select **Search or go to** and find your project or group.
-1. In the left sidebar, select **Analyze** > **Analytics dashboards**.
+1. In the top bar, select **Search or go to** > **Explore**.
+1. In the left sidebar, select **GitLab Intelligence**.
 1. Select **GitLab Duo and SDLC trends**.
 
 To retrieve GitLab Duo and SDLC metrics, you can also use the `AiMetrics`, `AiUserMetrics`, and `AiUsageData` [GraphQL APIs](../../api/graphql/duo_and_sdlc_trends.md).

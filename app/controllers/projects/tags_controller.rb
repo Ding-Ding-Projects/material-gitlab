@@ -9,7 +9,10 @@ class Projects::TagsController < Projects::ApplicationController
   # Authorize
   before_action :require_non_empty_project
   before_action :authorize_read_code!
-  before_action :authorize_admin_tag!, only: [:new, :create, :destroy]
+  before_action :authorize_create_repository_tag!, only: [:new, :create]
+  before_action :authorize_delete_repository_tag!, only: [:destroy]
+  before_action -> { check_rate_limit!(:tags_create, scope: { project: project }, redirect_back: true) },
+    only: [:create]
 
   feature_category :source_code_management
   urgency :low, [:new, :show, :index]
@@ -46,7 +49,7 @@ class Projects::TagsController < Projects::ApplicationController
 
   # rubocop: disable CodeReuse/ActiveRecord
   def show
-    @tag = @repository.find_tag(params[:id])
+    @tag = @repository.find_tag(id_param)
 
     return render_404 unless @tag
 
@@ -60,47 +63,31 @@ class Projects::TagsController < Projects::ApplicationController
   # rubocop: enable CodeReuse/ActiveRecord
 
   def create
-    # TODO: remove this with the release creation moved to it's own form https://gitlab.com/gitlab-org/gitlab/-/issues/214245
-    evidence_pipeline = find_evidence_pipeline
+    tag_params = tag_create_params
 
     result = ::Tags::CreateService.new(@project, current_user)
-      .execute(params[:tag_name], params[:ref], params[:message])
+      .execute(tag_params[:tag_name], tag_params[:ref], tag_params[:message])
 
     if result[:status] == :success
-      # TODO: remove this with the release creation moved to it's own form https://gitlab.com/gitlab-org/gitlab/-/issues/214245
-      if params[:release_description].present?
-        release_params = {
-          tag: params[:tag_name],
-          name: params[:tag_name],
-          description: params[:release_description],
-          evidence_pipeline: evidence_pipeline
-        }
-
-        Releases::CreateService
-          .new(@project, current_user, release_params)
-          .execute
-      end
-
       @tag = result[:tag]
 
       redirect_to project_tag_path(@project, @tag.name)
     else
       @error = result[:message]
-      @message = params[:message]
-      @release_description = params[:release_description]
+      @message = tag_params[:message]
       render action: 'new'
     end
   end
 
   def destroy
-    result = ::Tags::DestroyService.new(project, current_user).execute(params[:id])
+    result = ::Tags::DestroyService.new(project, current_user).execute(id_param)
 
     flash_type = result[:status] == :error ? :alert : :notice
     flash[flash_type] = result[:message]
 
     # When deleting from an individual tag's show page, redirect to index to avoid 404
     # otherwise, redirect to pre-sorted list or the default tags list
-    if request.referer&.include?(project_tag_path(@project, params[:id]))
+    if request.referer&.include?(project_tag_path(@project, id_param))
       redirect_to project_tags_path(@project), status: :see_other
     else
       redirect_back_or_default(default: project_tags_path(@project), options: { status: :see_other })
@@ -109,11 +96,11 @@ class Projects::TagsController < Projects::ApplicationController
 
   private
 
-  # TODO: remove this with the release creation moved to it's own form https://gitlab.com/gitlab-org/gitlab/-/issues/214245
-  def find_evidence_pipeline
-    evidence_pipeline_sha = @project.repository.commit(params[:ref])&.sha
-    return unless evidence_pipeline_sha
+  def id_param
+    params.permit(:id)[:id]
+  end
 
-    @project.ci_pipelines.for_sha(evidence_pipeline_sha).last
+  def tag_create_params
+    params.permit(:tag_name, :ref, :message)
   end
 end

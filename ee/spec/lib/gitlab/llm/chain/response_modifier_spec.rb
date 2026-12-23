@@ -2,8 +2,8 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Llm::Chain::ResponseModifier, feature_category: :duo_chat do
-  subject { described_class.new(answer) }
+RSpec.describe Gitlab::Llm::Chain::ResponseModifier, feature_category: :chat_engine do
+  subject(:response_modifier) { described_class.new(answer) }
 
   let(:content) { "This is the summary" }
   let(:extras) { [{ foo: 'bar' }] }
@@ -19,8 +19,8 @@ RSpec.describe Gitlab::Llm::Chain::ResponseModifier, feature_category: :duo_chat
 
   context 'on success' do
     it 'has proper response_body and extras' do
-      expect(subject.response_body).to eq(content)
-      expect(subject.extras).to eq(extras)
+      expect(response_modifier.response_body).to eq(content)
+      expect(response_modifier.extras).to eq(extras)
     end
   end
 
@@ -28,7 +28,7 @@ RSpec.describe Gitlab::Llm::Chain::ResponseModifier, feature_category: :duo_chat
     let(:status) { :error }
 
     it 'fills errors' do
-      expect(subject.errors).to eq([content])
+      expect(response_modifier.errors).to eq([content])
     end
 
     context 'when answer has error code' do
@@ -37,8 +37,9 @@ RSpec.describe Gitlab::Llm::Chain::ResponseModifier, feature_category: :duo_chat
       it 'appends the error code link to the message' do
         expected_url =
           "#{Gitlab.doc_url}/ee/user/gitlab_duo_chat/troubleshooting.html#error-#{error_code.downcase}"
-        expected_message = "#{content} #{_('Error code')}: [#{error_code}](#{expected_url})"
-        expect(subject.errors).to eq([expected_message])
+        error_code_text = format(_('Error code: [%{error_code}](%{url})'), error_code: error_code, url: expected_url)
+        expected_message = "#{content} #{error_code_text}"
+        expect(response_modifier.errors).to eq([expected_message])
       end
     end
   end

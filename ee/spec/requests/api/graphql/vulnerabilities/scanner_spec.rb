@@ -60,7 +60,7 @@ RSpec.describe 'Query.vulnerabilities.scanner', feature_category: :vulnerability
   end
 
   it_behaves_like 'authorizing granular token permissions for GraphQL',
-    [:read_project, :read_vulnerability_scanner] do
+    [:read_project, :read_vulnerability] do
     let(:boundary_object) { project }
     let(:query) do
       graphql_query_for(
@@ -74,7 +74,7 @@ RSpec.describe 'Query.vulnerabilities.scanner', feature_category: :vulnerability
   end
 
   it_behaves_like 'authorizing granular token permissions for GraphQL',
-    [:read_group, :read_vulnerability_scanner] do
+    [:read_group, :read_vulnerability] do
     let_it_be(:group) { create(:group) }
     let_it_be(:group_project) { create(:project, group: group) }
     let_it_be(:group_scanner) { create(:vulnerabilities_scanner, project: group_project) }

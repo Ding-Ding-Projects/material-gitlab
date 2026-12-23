@@ -4,6 +4,7 @@ import axios from '~/lib/utils/axios_utils';
 import { captureException } from '~/sentry/sentry_browser_wrapper';
 import { s__ } from '~/locale';
 import { I18N_ROLE_SAVE_SUCCESS, I18N_ROLE_SAVE_ERROR } from '~/members/constants';
+import { getRateLimitedErrorMessage } from '~/graphql_shared/utils';
 import { MEMBERS_TAB_TYPES } from 'ee/members/constants';
 import { glSlotsMixin } from '~/lib/utils/vue3compat/gl_slots_mixin';
 import { callRoleUpdateApi, setMemberRole, ldapRole } from './utils';
@@ -130,6 +131,15 @@ export default {
         );
       }
     },
+    handleOverageCheckError(error) {
+      // The seat overage could not be checked, so the role is not saved without the confirmation.
+      captureException(error);
+      this.emitAlert({
+        message: getRateLimitedErrorMessage(error) || I18N_ROLE_SAVE_ERROR,
+        variant: 'danger',
+        dismissible: false,
+      });
+    },
     emitAlert(alert) {
       this.$emit('alert', alert);
     },
@@ -150,10 +160,11 @@ export default {
     :role="role"
     @busy="emitBusy"
     @confirm="saveRole"
+    @error="handleOverageCheckError"
     @cancel="emitReset"
   >
     <template v-if="glSlots().default" #default="{ checkOverage }">
-      <slot :save-role="checkOverage"></slot>
+      <slot :save-role="checkOverage" />
     </template>
   </guest-overage-confirmation>
 </template>

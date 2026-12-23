@@ -8,7 +8,16 @@ RSpec.describe Mutations::Security::Finding::Dismiss, feature_category: :vulnera
   let(:mutation) { described_class.new(object: nil, context: query_context, field: nil) }
 
   describe '#resolve' do
-    let_it_be(:security_finding) { create(:security_finding) }
+    include_context 'with dependency scanning security report findings'
+
+    let_it_be(:scan) do
+      create(:security_scan, :latest_successful, scan_type: :dependency_scanning, pipeline: pipeline, build: build)
+    end
+
+    let_it_be(:security_finding) do
+      create(:security_finding, severity: report_finding.severity, uuid: report_finding.uuid, scan: scan)
+    end
+
     let_it_be(:current_user) { create(:user) }
     let_it_be(:finding_uuid) { security_finding.uuid }
 

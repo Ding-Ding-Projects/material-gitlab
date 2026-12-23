@@ -10,7 +10,7 @@ RSpec.describe Gitlab::Backup::Cli do
   end
 
   it "has a version number" do
-    expect(Gitlab::Backup::Cli::VERSION).not_to be nil
+    expect(Gitlab::Backup::Cli::VERSION).not_to be_nil
   end
 
   describe '.start' do

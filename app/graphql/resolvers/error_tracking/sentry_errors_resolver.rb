@@ -3,7 +3,11 @@
 module Resolvers
   module ErrorTracking
     class SentryErrorsResolver < BaseResolver
+      include SentryFieldCallLimit
+
       type Types::ErrorTracking::SentryErrorType.connection_type, null: true
+
+      limit_sentry_field_calls 2
 
       argument :search_term, ::GraphQL::Types::String,
         description: 'Search query for the Sentry error details.',
@@ -20,6 +24,8 @@ module Resolvers
         args[:cursor] = args.delete(:after)
 
         result = ::ErrorTracking::ListIssuesService.new(project, current_user, args).execute
+
+        raise_resource_not_available_error!(result[:message]) if result[:http_status] == :too_many_requests
 
         next_cursor = result.dig(:pagination, 'next', 'cursor')
         previous_cursor = result.dig(:pagination, 'previous', 'cursor')

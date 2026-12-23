@@ -104,7 +104,7 @@ RSpec.describe 'List of configurable AI feature with metadata.', feature_categor
   end
 
   describe 'authorization' do
-    where(:manage_instance_model_selection, :manage_self_hosted_models_settings, :authorized) do
+    where(:read_model_selection, :read_ai_self_hosted_model, :authorized) do
       [
         [false, false, false],
         [true,  false, true],
@@ -117,11 +117,11 @@ RSpec.describe 'List of configurable AI feature with metadata.', feature_categor
       before do
         allow(Ability).to receive(:allowed?).and_call_original
         allow(Ability).to receive(:allowed?)
-          .with(current_user, :manage_instance_model_selection)
-          .and_return(manage_instance_model_selection)
+          .with(current_user, :read_model_selection)
+          .and_return(read_model_selection)
         allow(Ability).to receive(:allowed?)
-          .with(current_user, :manage_self_hosted_models_settings)
-          .and_return(manage_self_hosted_models_settings)
+          .with(current_user, :read_ai_self_hosted_model)
+          .and_return(read_ai_self_hosted_model)
       end
 
       it 'returns the correct result based on authorization' do
@@ -143,7 +143,7 @@ RSpec.describe 'List of configurable AI feature with metadata.', feature_categor
     end
 
     context 'with self-hosted models permissions' do
-      where(:manage_self_hosted_models_settings, :read_dap_self_hosted_model) do
+      where(:read_ai_self_hosted_model, :read_dap_self_hosted_model) do
         [
           [true, true],
           [true, false],
@@ -156,15 +156,15 @@ RSpec.describe 'List of configurable AI feature with metadata.', feature_categor
         before do
           allow(Ability).to receive(:allowed?).and_call_original
           allow(Ability).to receive(:allowed?)
-            .with(current_user, :manage_self_hosted_models_settings)
-            .and_return(manage_self_hosted_models_settings)
+            .with(current_user, :read_ai_self_hosted_model)
+            .and_return(read_ai_self_hosted_model)
           allow(Ability).to receive(:allowed?)
             .with(current_user, :read_dap_self_hosted_model)
             .and_return(read_dap_self_hosted_model)
         end
 
         it "decorates DAP features with_self_hosted_models: #{params[:read_dap_self_hosted_model]}" \
-          "and classic features with_self_hosted_models: #{params[:manage_self_hosted_models_settings]}" do
+          "and classic features with_self_hosted_models: #{params[:read_ai_self_hosted_model]}" do
           post_graphql(query, current_user: current_user)
 
           expect(::Gitlab::Graphql::Representation::AiFeatureSetting)
@@ -180,18 +180,18 @@ RSpec.describe 'List of configurable AI feature with metadata.', feature_categor
             .to have_received(:decorate)
             .with(
               anything,
-              hash_including(with_self_hosted_models: manage_self_hosted_models_settings)
+              hash_including(with_self_hosted_models: read_ai_self_hosted_model)
             ).ordered
             .at_least(:once)
         end
       end
     end
 
-    context 'with instance-level model selection permissions' do
+    context 'when the user can read model selection' do
       before do
         allow(Ability).to receive(:allowed?).and_call_original
         allow(Ability).to receive(:allowed?)
-          .with(current_user, :manage_instance_model_selection)
+          .with(current_user, :read_model_selection)
           .and_return(true)
       end
 
@@ -229,6 +229,50 @@ RSpec.describe 'List of configurable AI feature with metadata.', feature_categor
     end
   end
 
+  context 'with a granular token' do
+    let(:user) { current_user }
+    let(:boundary_object) { :instance }
+    let(:request) { post_graphql(token_query, token: { personal_access_token: pat }) }
+    let(:token_query) do
+      %(
+        query {
+          aiFeatureSettings {
+            nodes {
+              feature
+              selfHostedModel { id }
+            }
+          }
+        }
+      )
+    end
+
+    let(:code_completions_node) do
+      graphql_data_at(:aiFeatureSettings, :nodes).find { |node| node['feature'] == 'code_completions' }
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :read_ai_feature_setting
+
+    it 'returns the settings without the self-hosted model to a token that cannot read models', :aggregate_failures do
+      pat = create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(:instance),
+        permissions: :read_duo_setting)
+
+      post_graphql(token_query, token: { personal_access_token: pat })
+
+      expect_graphql_errors_to_be_empty
+      expect(code_completions_node).to eq('feature' => 'code_completions', 'selfHostedModel' => nil)
+    end
+
+    it 'returns the self-hosted model to a token that can also read self-hosted models', :aggregate_failures do
+      pat = create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(:instance),
+        permissions: %i[read_duo_setting read_ai_self_hosted_model])
+
+      post_graphql(token_query, token: { personal_access_token: pat })
+
+      expect_graphql_errors_to_be_empty
+      expect(code_completions_node.dig('selfHostedModel', 'id')).to eq(self_hosted_model.to_global_id.to_s)
+    end
+  end
+
   context 'when validModels is not requested in the query' do
     let(:query_without_valid_models) do
       %(
@@ -244,12 +288,12 @@ RSpec.describe 'List of configurable AI feature with metadata.', feature_categor
       )
     end
 
-    it 'checks instance model selection permissions' do
+    it 'checks read_model_selection' do
       allow(Ability).to receive(:allowed?).and_call_original
 
       post_graphql(query_without_valid_models, current_user: current_user)
 
-      expect(Ability).to have_received(:allowed?).with(current_user, :manage_instance_model_selection)
+      expect(Ability).to have_received(:allowed?).with(current_user, :read_model_selection)
     end
 
     it 'does not check self-hosted models permissions' do
@@ -258,7 +302,7 @@ RSpec.describe 'List of configurable AI feature with metadata.', feature_categor
       post_graphql(query_without_valid_models, current_user: current_user)
 
       expect(Ability).not_to have_received(:allowed?).with(current_user, :read_dap_self_hosted_model)
-      expect(Ability).not_to have_received(:allowed?).with(current_user, :manage_self_hosted_models_settings)
+      expect(Ability).not_to have_received(:allowed?).with(current_user, :read_ai_self_hosted_model)
     end
 
     it 'decorates with_self_hosted_models as false for both DAP and classic features' do
@@ -497,7 +541,7 @@ RSpec.describe 'List of configurable AI feature with metadata.', feature_categor
       )
       allow(Ability).to receive(:allowed?).and_call_original
       allow(Ability).to receive(:allowed?)
-        .with(current_user, :manage_instance_model_selection)
+        .with(current_user, :read_model_selection)
         .and_return(true)
     end
 

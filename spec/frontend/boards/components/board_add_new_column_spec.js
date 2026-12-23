@@ -36,7 +36,6 @@ describe('BoardAddNewColumn', () => {
 
   const mountComponent = ({
     selectedId,
-    provide = {},
     lists = {},
     labelsHandler = labelsQueryHandler,
     createHandler = createBoardListQueryHandler,
@@ -70,7 +69,6 @@ describe('BoardAddNewColumn', () => {
         issuableType: 'issue',
         fullPath: 'gitlab-org/gitlab',
         boardType: 'project',
-        ...provide,
       },
       stubs: {
         GlCollapsibleListbox,
@@ -210,13 +208,16 @@ describe('BoardAddNewColumn', () => {
       expect(findDropdownButton().classes()).not.toContain('!gl-shadow-inner-1-red-400');
     });
 
-    it('adds proper error styling to dropdown button when field is invalid', async () => {
-      selectLabel('');
-      findAddNewColumnForm().vm.$emit('add-list');
+    describe('when field is invalid', () => {
+      beforeEach(async () => {
+        selectLabel('');
+        findAddNewColumnForm().vm.$emit('add-list');
+        await nextTick();
+      });
 
-      await nextTick();
-
-      expect(findDropdownButton().classes()).toContain('!gl-shadow-inner-1-red-400');
+      it('adds proper error styling to dropdown button', () => {
+        expect(findDropdownButton().classes()).toContain('!gl-shadow-inner-1-red-400');
+      });
     });
   });
 });

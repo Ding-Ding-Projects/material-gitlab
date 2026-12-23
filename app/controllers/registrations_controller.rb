@@ -23,7 +23,7 @@ class RegistrationsController < Devise::RegistrationsController
   before_action :init_preferred_language, only: :new
   before_action :load_recaptcha, only: :new
   before_action only: [:create] do
-    check_rate_limit!(:user_sign_up, scope: request.ip)
+    check_rate_limit!(:user_sign_up, scope: { ip: request.ip })
     invite_email # set for failure path so we still remember we are invite in form
   end
   before_action :ensure_signup_enabled, only: [:new, :create]
@@ -204,11 +204,12 @@ class RegistrationsController < Devise::RegistrationsController
   strong_memoize_attr :onboarding_status_presenter
 
   # rubocop:disable Gitlab/NoCodeCoverageComment -- Fully tested in EE and tested in Foss through feature specs in spec/features/invites_spec.rb
-  # :nocov:
+  # simplecov:disable
   def onboarding_status_params
     # Onboarding::StatusPresenter does not use any params in CE, we'll override in EE
     {}
   end
+  # simplecov:enable
   # rubocop:enable Gitlab/NoCodeCoverageComment
 
   def allow_flash_content?(user)

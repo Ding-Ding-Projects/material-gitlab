@@ -46,6 +46,8 @@ RSpec.describe Vulnerabilities::ResolveService, feature_category: :vulnerability
 
       it_behaves_like 'creating state transition record', :resolved
 
+      it_behaves_like 'it syncs the vulnerability with ES at least once'
+
       it 'resolves a vulnerability' do
         freeze_time do
           resolve_vulnerability
@@ -58,6 +60,7 @@ RSpec.describe Vulnerabilities::ResolveService, feature_category: :vulnerability
       it_behaves_like 'internal event tracking' do
         let(:event) { 'resolve_vulnerability' }
         let(:category) { described_class.name }
+
         subject(:service_action) { resolve_vulnerability }
       end
 
@@ -151,6 +154,10 @@ RSpec.describe Vulnerabilities::ResolveService, feature_category: :vulnerability
   end
 
   describe 'permissions' do
+    it_behaves_like 'requires the granular vulnerability permission', :resolve_vulnerability do
+      let(:action) { resolve_vulnerability }
+    end
+
     context 'when admin mode is enabled', :enable_admin_mode do
       it { expect { resolve_vulnerability }.to be_allowed_for(:admin) }
     end

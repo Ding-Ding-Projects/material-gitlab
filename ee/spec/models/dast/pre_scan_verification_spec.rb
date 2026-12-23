@@ -7,7 +7,7 @@ RSpec.describe Dast::PreScanVerification, :dynamic_analysis,
   let_it_be(:project) { create(:project) }
   let_it_be_with_reload(:dast_profile) { create(:dast_profile, project: project) }
 
-  subject { create(:dast_pre_scan_verification, dast_profile: dast_profile) }
+  subject(:pre_scan_verification) { create(:dast_pre_scan_verification, dast_profile: dast_profile) }
 
   describe 'validations' do
     it { is_expected.to be_valid }
@@ -28,8 +28,8 @@ RSpec.describe Dast::PreScanVerification, :dynamic_analysis,
     describe '#verification_valid?' do
       context 'when the associated dast_site_profile was updated before the pre_scan_verification creation' do
         before do
-          subject.created_at = subject.created_at + 1.day
-          subject.save!
+          pre_scan_verification.created_at = pre_scan_verification.created_at + 1.day
+          pre_scan_verification.save!
         end
 
         it { is_expected.to be_verification_valid }
@@ -37,8 +37,8 @@ RSpec.describe Dast::PreScanVerification, :dynamic_analysis,
 
       context 'when the associated dast_site_profile was updated after the pre_scan_verification creation' do
         before do
-          subject.created_at = subject.created_at - 1.day
-          subject.save!
+          pre_scan_verification.created_at = pre_scan_verification.created_at - 1.day
+          pre_scan_verification.save!
         end
 
         it { is_expected.not_to be_verification_valid }

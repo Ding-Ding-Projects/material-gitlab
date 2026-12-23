@@ -8,10 +8,7 @@ module Gitlab
           include Gitlab::Utils::UsageData
           include Gitlab::Usage::TimeFrame
 
-          attr_reader :metric_definition
-          attr_reader :time_frame
-          attr_reader :options
-          attr_reader :events
+          attr_reader :metric_definition, :time_frame, :options, :events
 
           class << self
             def available?(&block)

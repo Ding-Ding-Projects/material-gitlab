@@ -17,7 +17,7 @@ module Packages
       def valid_pypi_package_type
         return if package_file&.package&.pypi?
 
-        errors.add(:package_file, _('Package type must be PyPI'))
+        errors.add(:package_file, format(_('Package type must be %{package_type}'), package_type: 'PyPI'))
       end
     end
   end

@@ -5,8 +5,9 @@ import AiCatalogListItem from 'ee/ai/catalog/components/ai_catalog_list_item.vue
 import AiCatalogListSkeleton from 'ee/ai/catalog/components/ai_catalog_list_skeleton.vue';
 import { AI_CATALOG_TYPE_AGENT } from 'ee/ai/catalog/constants';
 import ResourceListsEmptyState from '~/vue_shared/components/resource_lists/empty_state.vue';
+import EmptyResult from '~/vue_shared/components/empty_result.vue';
 import ConfirmActionModal from '~/vue_shared/components/confirm_action_modal.vue';
-import { mockAgents, mockPageInfo, mockItemTypeConfig } from '../mock_data';
+import { mockAgents, mockPageInfo } from '../mock_data';
 
 describe('AiCatalogList', () => {
   let wrapper;
@@ -27,14 +28,10 @@ describe('AiCatalogList', () => {
       propsData: {
         items: mockItems,
         itemTypes: [AI_CATALOG_TYPE_AGENT],
-        itemTypeConfig: mockItemTypeConfig,
         isLoading: false,
         pageInfo: mockPageInfo,
-        disableConfirmTitle: mockDisableTitle,
-        disableConfirmMessage: mockDisableMessage,
         disableFn: mockDisableFn,
-        emptyStateTitle: 'Custom Title',
-        emptyStateDescription: 'Custom Description',
+        emptyState: { title: 'Custom Title', description: 'Custom Description' },
         ...props,
       },
       slots,
@@ -46,6 +43,7 @@ describe('AiCatalogList', () => {
 
   const findLoadingStateList = () => wrapper.findComponent(AiCatalogListSkeleton);
   const findEmptyState = () => wrapper.findComponent(ResourceListsEmptyState);
+  const findEmptyResult = () => wrapper.findComponent(EmptyResult);
   const findListItems = () => wrapper.findAllComponents(AiCatalogListItem);
   const findConfirmModal = () => wrapper.findComponent(ConfirmActionModal);
   const findPaginator = () => wrapper.findComponent(GlKeysetPagination);
@@ -87,6 +85,12 @@ describe('AiCatalogList', () => {
       it('does not display disabled item type banner', () => {
         expect(findDisabledItemTypeAlert().exists()).toBe(false);
       });
+
+      it('sets its own typography so it renders the same inside and outside GlTabs', () => {
+        expect(wrapper.classes()).toEqual(
+          expect.arrayContaining(['gl-text-base', 'gl-leading-normal', 'gl-text-default']),
+        );
+      });
     });
 
     describe('when loading data', () => {
@@ -121,7 +125,7 @@ describe('AiCatalogList', () => {
         createComponent({
           props: {
             isLoading: true,
-            itemTypeConfig: { ...mockItemTypeConfig, disableActionItem: () => [] },
+            itemTypeConfig: { disableActionItem: () => [] },
           },
         });
         const loadingStateList = findLoadingStateList();
@@ -170,6 +174,58 @@ describe('AiCatalogList', () => {
         });
       });
 
+      it('passes the search scope hint to the empty state', () => {
+        createComponent({
+          props: { items: [], search: 'test search' },
+        });
+
+        expect(findEmptyState().props('searchHint')).toBe(
+          'Search matches names and descriptions only. Project, visibility and item type are not searched.',
+        );
+      });
+
+      describe('when filters are active', () => {
+        beforeEach(() => {
+          createComponent({
+            props: { items: [], hasFilters: true },
+          });
+        });
+
+        it('renders the filtered empty result instead of the onboarding empty state', () => {
+          expect(findEmptyState().exists()).toBe(false);
+          expect(findEmptyResult().props()).toMatchObject({
+            type: 'filter',
+            search: '',
+            searchHint:
+              'Search matches names and descriptions only. Project, visibility and item type are not searched.',
+          });
+        });
+      });
+
+      describe('when both filters and a search are active', () => {
+        beforeEach(() => {
+          createComponent({
+            props: { items: [], hasFilters: true, search: 'test search' },
+          });
+        });
+
+        it('renders the filtered empty result', () => {
+          expect(findEmptyState().exists()).toBe(false);
+          expect(findEmptyResult().props()).toMatchObject({
+            type: 'filter',
+            search: 'test search',
+          });
+        });
+      });
+
+      it('does not render the filtered empty result without filters', () => {
+        createComponent({
+          props: { items: [] },
+        });
+
+        expect(findEmptyResult().exists()).toBe(false);
+      });
+
       it('renders custom empty state slot', () => {
         createComponent({
           props: { items: [] },
@@ -182,34 +238,89 @@ describe('AiCatalogList', () => {
         expect(findEmptyState().exists()).toBe(false);
       });
 
-      it('renders empty state with button when emptyStateButtonHref is provided', () => {
-        createComponent({
-          props: {
-            items: [],
-            emptyStateTitle: 'No items',
-            emptyStateDescription: 'Get started',
-            emptyStateButtonHref: '/explore',
-            emptyStateButtonText: 'Explore',
-          },
+      describe('when buttonHref is provided', () => {
+        let button;
+
+        beforeEach(() => {
+          createComponent({
+            props: {
+              items: [],
+              emptyState: {
+                title: 'No items',
+                description: 'Get started',
+                buttonHref: '/explore',
+                buttonText: 'Explore',
+              },
+            },
+          });
+          button = findEmptyStateButton();
         });
 
-        const button = findEmptyStateButton();
-        expect(button.exists()).toBe(true);
-        expect(button.props('variant')).toBe('confirm');
-        expect(button.attributes('href')).toBe('/explore');
-        expect(button.text()).toBe('Explore');
+        it('renders empty state with button', () => {
+          expect(button.exists()).toBe(true);
+          expect(button.props('variant')).toBe('confirm');
+          expect(button.attributes('href')).toBe('/explore');
+          expect(button.text()).toBe('Explore');
+        });
       });
 
-      it('does not render button when emptyStateButtonHref is not provided', () => {
-        createComponent({
-          props: {
-            items: [],
-            emptyStateTitle: 'No items',
-            emptyStateDescription: 'Get started',
-          },
+      describe('when buttonHref is not provided', () => {
+        beforeEach(() => {
+          createComponent({
+            props: {
+              items: [],
+              emptyState: { title: 'No items', description: 'Get started' },
+            },
+          });
         });
 
-        expect(findEmptyStateButton().exists()).toBe(false);
+        it('does not render button', () => {
+          expect(findEmptyStateButton().exists()).toBe(false);
+        });
+      });
+
+      describe('with a primary CTA (free-tier credits empty state)', () => {
+        const findPrimaryAction = () => wrapper.findComponentByTestId('empty-state-primary-action');
+        const findSecondaryAction = () => wrapper.findComponentByTestId('empty-state-action');
+
+        beforeEach(() => {
+          createComponent({
+            props: {
+              items: [],
+              emptyState: {
+                title: 'Custom Title',
+                buttonHref: '/explore',
+                buttonText: 'Explore',
+                buttonTrackingLabel: 'explore_ai_catalog',
+                primaryButtonText: 'Buy credits',
+                primaryButtonHref: '/buy',
+                primaryButtonTrackingLabel: 'buy_credits',
+                trackingEvent: 'click_ai_agents_empty_state_cta',
+              },
+            },
+          });
+        });
+
+        it('renders the primary button as confirm with its href and tracking', () => {
+          const primary = findPrimaryAction();
+
+          expect(primary.props('variant')).toBe('confirm');
+          expect(primary.attributes('href')).toBe('/buy');
+          expect(primary.attributes('data-event-tracking')).toBe('click_ai_agents_empty_state_cta');
+          expect(primary.attributes('data-event-label')).toBe('buy_credits');
+          expect(primary.text()).toBe('Buy credits');
+        });
+
+        it('demotes the explore button to the default variant with tracking', () => {
+          const secondary = findSecondaryAction();
+
+          expect(secondary.props('variant')).toBe('default');
+          expect(secondary.attributes('href')).toBe('/explore');
+          expect(secondary.attributes('data-event-tracking')).toBe(
+            'click_ai_agents_empty_state_cta',
+          );
+          expect(secondary.attributes('data-event-label')).toBe('explore_ai_catalog');
+        });
       });
     });
   });
@@ -217,7 +328,16 @@ describe('AiCatalogList', () => {
   describe('disabling an item', () => {
     describe('default', () => {
       beforeEach(() => {
-        createComponent();
+        createComponent({
+          props: {
+            itemTypeConfig: {
+              disableActionItem: {
+                confirmTitle: mockDisableTitle,
+                confirmMessage: mockDisableMessage,
+              },
+            },
+          },
+        });
         const secondItem = findListItems().at(1);
 
         secondItem.vm.$emit('disable');
@@ -245,9 +365,10 @@ describe('AiCatalogList', () => {
         createComponent({
           props: {
             itemTypeConfig: {
-              ...mockItemTypeConfig,
               disableActionItem: {
                 text: 'Disable',
+                confirmTitle: mockDisableTitle,
+                confirmMessage: mockDisableMessage,
               },
             },
           },
@@ -276,14 +397,24 @@ describe('AiCatalogList', () => {
       });
     });
 
-    it('emits prev-page when prev emitted by pagination component', () => {
-      findPaginator().vm.$emit('prev');
-      expect(wrapper.emitted('prev-page')).toHaveLength(1);
+    describe('when prev emitted by pagination component', () => {
+      beforeEach(() => {
+        findPaginator().vm.$emit('prev');
+      });
+
+      it('emits prev-page', () => {
+        expect(wrapper.emitted('prev-page')).toHaveLength(1);
+      });
     });
 
-    it('emits next-page when next emitted by pagination component', () => {
-      findPaginator().vm.$emit('next');
-      expect(wrapper.emitted('next-page')).toHaveLength(1);
+    describe('when next emitted by pagination component', () => {
+      beforeEach(() => {
+        findPaginator().vm.$emit('next');
+      });
+
+      it('emits next-page', () => {
+        expect(wrapper.emitted('next-page')).toHaveLength(1);
+      });
     });
   });
 

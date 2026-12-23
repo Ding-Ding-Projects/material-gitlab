@@ -8,7 +8,6 @@ query groupWorkItems(
   $iid: String = null
   $searchByIid: Boolean = false
   $searchByText: Boolean = true
-  $useWorkItemFeatures: Boolean = false
   $workItemTypeIds: [WorkItemsTypeID!]
 ) {
   namespace: group(fullPath: $fullPath) {
@@ -26,8 +25,9 @@ query groupWorkItems(
         iid
         title
         titleHtml
+        state
         confidential
-        webUrl
+        webPath
         namespace {
           id
           fullPath
@@ -37,9 +37,9 @@ query groupWorkItems(
           name
           iconName
         }
-        widgets {
-          type
-          ... on WorkItemWidgetMilestone {
+
+        features {
+          milestone {
             milestone {
               id
               dueDate
@@ -48,15 +48,11 @@ query groupWorkItems(
               webPath
             }
           }
-        }
-        features @include(if: $useWorkItemFeatures) {
-          milestone {
-            milestone {
+          hierarchy {
+            parent {
               id
-              dueDate
-              startDate
               title
-              webPath
+              titleHtml
             }
           }
         }
@@ -73,8 +69,9 @@ query groupWorkItems(
         iid
         title
         titleHtml
+        state
         confidential
-        webUrl
+        webPath
         namespace {
           id
           fullPath

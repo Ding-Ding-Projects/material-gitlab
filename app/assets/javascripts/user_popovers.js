@@ -1,6 +1,7 @@
 import Vue, { ref } from 'vue';
 import { debounce } from 'lodash-es';
 import UsersCache from './lib/utils/users_cache';
+import { formatLocalTime } from './lib/utils/datetime/local_time';
 import UserPopover from './vue_shared/components/user_popover/user_popover.vue';
 import { USER_POPOVER_DELAY } from './vue_shared/components/user_popover/constants';
 
@@ -47,7 +48,7 @@ const populateUserInfo = (userRef) => {
           workInformation: userData.work_information,
           websiteUrl: userData.website_url,
           pronouns: userData.pronouns,
-          localTime: userData.local_time,
+          localTime: formatLocalTime(userData.local_time_iso8601, userData.local_time),
           isFollowed: userData.is_followed,
           state: userData.state,
           loaded: true,

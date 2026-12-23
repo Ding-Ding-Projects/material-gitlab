@@ -25,6 +25,7 @@ This page includes an exhaustive list of settings related to and maintained by t
 | `throttle_authenticated_packages_api_period_in_seconds` | `application_settings` | Period in seconds to measure authenticated package API requests. |
 | `throttle_unauthenticated_packages_api_enabled` | `application_settings` | |
 | `throttle_authenticated_packages_api_enabled` | `application_settings` | Enables or disables request limits/throttling for the package API. |
+| `cargo_max_file_size` | `plan_limits` | Maximum file size for a Cargo package file. |
 | `conan_max_file_size` | `plan_limits` | Maximum file size for a Conan package file. |
 | `maven_max_file_size` | `plan_limits` | Maximum file size for a Maven package file. |
 | `npm_max_file_size` | `plan_limits` | Maximum file size for an npm package file. |
@@ -34,6 +35,7 @@ This page includes an exhaustive list of settings related to and maintained by t
 | `golang_max_file_size` | `plan_limits` | Maximum file size for a GoProxy package file. |
 | `debian_max_file_size` | `plan_limits` | Maximum file size for a Debian package file. |
 | `rubygems_max_file_size` | `plan_limits` | Maximum file size for a RubyGems package file. |
+| `swift_max_file_size` | `plan_limits` | Maximum file size for a Swift package file. |
 | `terraform_module_max_file_size` | `plan_limits` | Maximum file size for a Terraform package file. |
 | `helm_max_file_size` | `plan_limits` | Maximum file size for a Helm package file. |
 | `helm_max_packages_count` | `application_settings` | Maximum number of Helm packages that can be listed per channel. Must be at least 1. Default is 1000. |
@@ -49,16 +51,16 @@ This page includes an exhaustive list of settings related to and maintained by t
 | `container_registry_features` | `application_settings` | Features supported by the connected container registry. For example, tag deletion. |
 | `container_registry_delete_tags_service_timeout` | `application_settings` | The maximum time (in seconds) that the cleanup process can take to delete a batch of tags. |
 | `container_registry_expiration_policies_worker_capacity` | `application_settings` | Number of concurrent container image cleanup policy workers allowed. |
-| `container_registry_cleanup_tags_service_max_list_size` | `application_settings` | The maximum number of tags that can be deleted in a cleanup policy single execution. Additional tags must be deleted in another execution. |
+| `container_registry_cleanup_tags_service_max_list_size` | `application_settings` | The maximum number of tags that can be deleted in a single cleanup policy execution. Additional tags must be deleted in another execution. |
 | `container_registry_expiration_policies_caching` | `application_settings` | Enable or disable tag creation timestamp caching during execution of cleanup policies. |
-| `container_registry_import_max_tags_count` | `application_settings` | Deprecated in 17.0. The migration for GitLab.com is now complete so we are starting to cleanup this field. This field returns 0 until it gets removed. |
-| `container_registry_import_max_retries` | `application_settings` | Deprecated in 17.0. The migration for GitLab.com is now complete so we are starting to cleanup this field. This field returns 0 until it gets removed. |
-| `container_registry_import_start_max_retries` | `application_settings` | Deprecated in 17.0. The migration for GitLab.com is now complete so we are starting to cleanup this field. This field returns 0 until it gets removed. |
-| `container_registry_import_max_step_duration` | `application_settings` | Deprecated in 17.0. The migration for GitLab.com is now complete so we are starting to cleanup this field. This field returns 0 until it gets removed. |
-| `container_registry_import_target_plan` | `application_settings` | Deprecated in 17.0. The migration for GitLab.com is now complete so we are starting to cleanup this field. This field returns an empty string ('') until it gets removed. |
-| `container_registry_import_created_before` | `application_settings` | Deprecated in 17.0. The migration for GitLab.com is now complete so we are starting to cleanup this field. This field returns an empty string ('') until it gets removed. |
-| `container_registry_pre_import_timeout` | `application_settings` | Deprecated in 17.0. The migration for GitLab.com is now complete so we are starting to cleanup this field. This field returns an empty string ('') until it gets removed. |
-| `container_registry_import_timeout` | `application_settings` | Deprecated in 17.0. The migration for GitLab.com is now complete so we are starting to cleanup this field. This field returns an empty string ('') until it gets removed. |
+| `container_registry_import_max_tags_count` | `application_settings` | Deprecated in 17.0. The migration for GitLab.com is now complete so we are starting to clean up this field. This field returns 0 until it gets removed. |
+| `container_registry_import_max_retries` | `application_settings` | Deprecated in 17.0. The migration for GitLab.com is now complete so we are starting to clean up this field. This field returns 0 until it gets removed. |
+| `container_registry_import_start_max_retries` | `application_settings` | Deprecated in 17.0. The migration for GitLab.com is now complete so we are starting to clean up this field. This field returns 0 until it gets removed. |
+| `container_registry_import_max_step_duration` | `application_settings` | Deprecated in 17.0. The migration for GitLab.com is now complete so we are starting to clean up this field. This field returns 0 until it gets removed. |
+| `container_registry_import_target_plan` | `application_settings` | Deprecated in 17.0. The migration for GitLab.com is now complete so we are starting to clean up this field. This field returns an empty string ('') until it gets removed. |
+| `container_registry_import_created_before` | `application_settings` | Deprecated in 17.0. The migration for GitLab.com is now complete so we are starting to clean up this field. This field returns an empty string ('') until it gets removed. |
+| `container_registry_pre_import_timeout` | `application_settings` | Deprecated in 17.0. The migration for GitLab.com is now complete so we are starting to clean up this field. This field returns an empty string ('') until it gets removed. |
+| `container_registry_import_timeout` | `application_settings` | Deprecated in 17.0. The migration for GitLab.com is now complete so we are starting to clean up this field. This field returns an empty string ('') until it gets removed. |
 | `dependency_proxy_ttl_group_policy_worker_capacity` | `application_settings` | Number of concurrent dependency proxy cleanup policy workers allowed. |
 
 ## Namespace/Group Settings
@@ -72,6 +74,8 @@ This page includes an exhaustive list of settings related to and maintained by t
 | `nuget_duplicates_allowed` | `namespace_package_settings` | Allow or prevent duplicate NuGet packages. |
 | `nuget_duplicate_exception_regex` | `namespace_package_settings` | Regex defining NuGet packages that are allowed to be duplicate when duplicates are not allowed. |
 | `nuget_symbol_server_enabled` | `namespace_package_settings` | Enable or disable the NuGet symbol server. |
+| `rubygems_duplicates_allowed` | `namespace_package_settings` | Allow or prevent duplicate RubyGems packages. |
+| `rubygems_duplicate_exception_regex` | `namespace_package_settings` | Regex defining RubyGems packages that are allowed to be duplicate when duplicates are not allowed. This matches the name and version of the package. |
 | `terraform_module_duplicates_allowed` | `namespace_package_settings` | Allow or prevent duplicate Terraform module packages. |
 | `terraform_module_duplicate_exception_regex` | `namespace_package_settings` | Regex defining Terraform module packages that are allowed to be duplicate when duplicates are not allowed. |
 | Dependency Proxy Cleanup Policies - `ttl` | `dependency_proxy_image_ttl_group_policies` | Number of days to retain an unused Dependency Proxy file before it is removed. |

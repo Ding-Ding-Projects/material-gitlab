@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-class MemberRole < Authz::BaseRole # rubocop:disable Gitlab/NamespacedClass
+class MemberRole < ApplicationRecord # rubocop:disable Gitlab/NamespacedClass
   include GitlabSubscriptions::SubscriptionHelper
 
   MAX_COUNT_PER_GROUP_HIERARCHY = 10
@@ -32,6 +32,7 @@ class MemberRole < Authz::BaseRole # rubocop:disable Gitlab/NamespacedClass
   belongs_to :namespace
   belongs_to :organization, class_name: 'Organizations::Organization'
 
+  validate :validate_permissions
   validates :name, presence: true
   validates :name, uniqueness: { scope: :namespace_id }
   validates :base_access_level, presence: true, inclusion: { in: LEVELS }, unless: :admin_related_role?
@@ -47,6 +48,7 @@ class MemberRole < Authz::BaseRole # rubocop:disable Gitlab/NamespacedClass
   validate :sharding_key_is_a_single_column
 
   before_save :set_occupies_seat
+  before_destroy :prevent_delete_if_admin_role_assigned, if: :admin_related_role?
   before_destroy :prevent_delete_if_member_associated
 
   after_commit on: [:create, :destroy] do
@@ -70,6 +72,7 @@ class MemberRole < Authz::BaseRole # rubocop:disable Gitlab/NamespacedClass
 
   scope :by_namespace, ->(group_ids) { where(namespace_id: group_ids) }
   scope :for_instance, -> { where(namespace_id: nil) }
+  scope :in_organization, ->(organization) { where(organization: organization) }
   scope :non_admin, -> { where.not(base_access_level: nil) }
   scope :admin, -> { where(base_access_level: nil) }
 
@@ -97,7 +100,7 @@ class MemberRole < Authz::BaseRole # rubocop:disable Gitlab/NamespacedClass
 
   def self.levels_sentence
     ::Gitlab::Access
-      .options_with_owner
+      .options_for_custom_roles
       .map { |name, value| "#{value} (#{name})" }
       .to_sentence
   end
@@ -169,16 +172,62 @@ class MemberRole < Authz::BaseRole # rubocop:disable Gitlab/NamespacedClass
     enabled_admin_permissions.present? && base_access_level.nil?
   end
 
+  def enabled_permissions
+    self.class.all_customizable_permissions.filter do |permission, _|
+      attributes[permission.to_s]
+    end
+  end
+
+  def enabled_admin_permissions
+    Gitlab::CustomRoles::Definition.admin.filter do |permission, _|
+      attributes[permission.to_s]
+    end
+  end
+
   def namespace_required?
     return false unless gitlab_com_subscription?
 
     !admin_related_role?
   end
 
+  # @note Compares namespaces only and returns true for admin roles, so callers must reject those separately.
+  def namespace_scope_matches?(root_namespace)
+    return !namespace_required? if namespace_id.nil?
+
+    namespace_id == root_namespace&.id
+  end
+
   private
 
+  def validate_permissions
+    self.permissions = permissions.select { |_, enabled| enabled }
+
+    if permissions.empty?
+      errors.add(:base, s_('MemberRole|Cannot create a member role with no enabled permissions'))
+      return
+    end
+
+    allowed_permissions = available_permissions
+    permissions.each_key do |permission|
+      next if allowed_permissions.include?(permission.to_sym)
+
+      message = format(s_('MemberRole|Unknown permission: %{permission}'), permission: permission)
+      errors.add(:base, message)
+    end
+  end
+
+  def available_permissions
+    if admin_related_role?
+      Gitlab::CustomRoles::Definition.admin
+    else
+      self.class.all_customizable_standard_permissions
+    end
+  end
+
   def security_policies_disabled?
-    return !namespace&.licensed_feature_available?(:security_orchestration_policies) if gitlab_com_subscription?
+    if gitlab_com_subscription?
+      return !::Security::PolicyAvailability.available?(namespace, :security_orchestration_policies)
+    end
 
     !License.feature_available?(:security_orchestration_policies)
   end
@@ -252,6 +301,29 @@ class MemberRole < Authz::BaseRole # rubocop:disable Gitlab/NamespacedClass
       :base_access_level,
       s_('MemberRole|cannot be changed. Please create a new Member Role instead.')
     )
+  end
+
+  def prevent_delete_if_admin_role_assigned
+    if admin_role_assigned_to_users?
+      errors.add(:base,
+        s_("MemberRole|Admin role is assigned to one or more users. " \
+          "Remove role from all users, then delete role."))
+
+      throw :abort # rubocop:disable Cop/BanCatchThrow -- Stops the destroy. Adding an error alone would not.
+    elsif ldap_admin_role_links.exists?
+      errors.add(:base,
+        s_("MemberRole|Admin role is used by one or more LDAP synchronizations. " \
+          "Remove LDAP syncs, then delete role."))
+
+      throw :abort # rubocop:disable Cop/BanCatchThrow -- Stops the destroy. Adding an error alone would not.
+    end
+  end
+
+  # @note Assignments made with extract_admin_roles_from_member_roles on are only in user_admin_roles,
+  #   and the sync trigger would cascade-delete them with the admin_roles copy.
+  # @return [Boolean]
+  def admin_role_assigned_to_users?
+    user_member_roles.exists? || ::Authz::UserAdminRole.exists?(admin_role_id: id)
   end
 
   def prevent_delete_if_member_associated

@@ -10,7 +10,7 @@ module Analytics
 
     class_methods do
       def exposed_events(feature = nil)
-        ::Gitlab::Tracking::AiTracking.registered_events(feature).keys
+        ::Gitlab::Tracking::AiTracking.registered_user_action_events(feature).keys
       end
 
       def count_field_name(event_name)

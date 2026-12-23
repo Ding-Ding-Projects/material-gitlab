@@ -209,7 +209,10 @@ export default class Diff {
 
     const diff = this;
 
-    return $elements.toArray().map(diff.formatElementToObject).reduce(merge);
+    return $elements
+      .toArray()
+      .map((element) => diff.formatElementToObject(element))
+      .reduce((acc, element) => merge(acc, element));
   };
 
   // eslint-disable-next-line class-methods-use-this

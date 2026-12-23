@@ -21,9 +21,11 @@ RSpec.describe 'Self-managed trial signup', :js, feature_category: :acquisition 
 
   before do
     sign_in(user)
+
+    allow(GitlabSubscriptions::SelfManaged::TrialAvailabilityService).to receive(:execute).and_return(true)
   end
 
-  context 'when feature flag is enabled' do
+  context 'when CustomersDot self-service trials are available' do
     context 'when trial submission succeeds' do
       it 'fills out form, submits and redirects to admin subscription page' do
         visit new_self_managed_trials_path
@@ -46,8 +48,8 @@ RSpec.describe 'Self-managed trial signup', :js, feature_category: :acquisition 
         stub_trial_api_duplicate_email_error
         click_button s_('Trial|Get started')
 
-        expect(page).to have_content(s_('Trial|Start your free Ultimate trial!'))
-        expect(page).to have_content('email address was already registered')
+        expect(page).to have_text(s_('Trial|Start your free Ultimate trial!'))
+        expect(page).to have_text('email address was already registered')
       end
     end
 
@@ -60,8 +62,8 @@ RSpec.describe 'Self-managed trial signup', :js, feature_category: :acquisition 
         stub_trial_api_general_activation_error
         click_button s_('Trial|Get started')
 
-        expect(page).to have_content(_('Trial registration unsuccessful'))
-        expect(page).to have_content('GitLab Support')
+        expect(page).to have_text(_('Trial registration unsuccessful'))
+        expect(page).to have_text('GitLab Support')
         expect(page).to have_button('Resubmit request')
       end
     end
@@ -86,7 +88,9 @@ RSpec.describe 'Self-managed trial signup', :js, feature_category: :acquisition 
         company: form_data[:company_name],
         country: form_data.dig(:country, :id),
         state: form_data.dig(:state, :id),
-        consent_to_marketing: form_data[:consent_to_marketing]
+        consent_to_marketing: form_data[:consent_to_marketing],
+        gitlab_version: Gitlab::VERSION,
+        instance_id: Gitlab::GlobalAnonymousId.instance_id
       }
     }
   end

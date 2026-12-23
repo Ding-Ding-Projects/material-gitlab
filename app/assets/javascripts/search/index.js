@@ -1,13 +1,12 @@
+import { parseBoolean } from '@gitlab/frontend-utils';
 import setHighlightClass from 'ee_else_ce/search/highlight_blob_search_result';
 import { queryToObject } from '~/lib/utils/url_utility';
-import { parseBoolean } from '~/lib/utils/common_utils';
 import syntaxHighlight from '~/syntax_highlight';
 import { initSidebar } from './sidebar';
 import { initSearchSort } from './sort';
 import createStore from './store';
 import { initTopbar } from './topbar';
 import { initBlobRefSwitcher } from './under_topbar';
-import { SEARCH_TYPE_ZOEKT, SCOPE_BLOB } from './sidebar/constants/index';
 import { initZoektBlobResult } from './results/index';
 
 const sidebarInitState = () => {
@@ -20,7 +19,6 @@ const sidebarInitState = () => {
     searchLevel,
     advancedSearchAvailable,
     zoektAvailable,
-    zoektLanguageAggregationsEnabled,
     groupInitialJson,
     projectInitialJson,
     workItemTypesJson,
@@ -38,7 +36,6 @@ const sidebarInitState = () => {
     searchLevel,
     advancedSearchAvailable: parseBoolean(advancedSearchAvailable),
     zoektAvailable: parseBoolean(zoektAvailable),
-    zoektLanguageAggregationsEnabled: parseBoolean(zoektLanguageAggregationsEnabled),
     groupInitialJsonParsed,
     projectInitialJsonParsed,
     workItemTypesParsed,
@@ -66,7 +63,6 @@ export const initSearchApp = () => {
     searchLevel,
     advancedSearchAvailable,
     zoektAvailable,
-    zoektLanguageAggregationsEnabled,
     groupInitialJsonParsed: groupInitialJson,
     projectInitialJsonParsed: projectInitialJson,
     workItemTypesParsed: workItemTypes,
@@ -82,7 +78,6 @@ export const initSearchApp = () => {
     searchLevel,
     advancedSearchAvailable,
     zoektAvailable,
-    zoektLanguageAggregationsEnabled,
     groupInitialJson,
     projectInitialJson,
     workItemTypes,
@@ -97,7 +92,7 @@ export const initSearchApp = () => {
   setHighlightClass(query.search); // Code Highlighting
   initBlobRefSwitcher(); // Code Search Branch Picker
 
-  if (searchType === SEARCH_TYPE_ZOEKT && store.getters.currentScope === SCOPE_BLOB) {
+  if (store.getters.isZoektCodeSearch) {
     initZoektBlobResult(store);
   }
 };

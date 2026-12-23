@@ -4,7 +4,6 @@ module Packages
   class CleanupPackageFileWorker
     include ApplicationWorker
     include ::Packages::CleanupArtifactWorker
-    include Gitlab::Utils::StrongMemoize
 
     data_consistency :sticky
     queue_namespace :package_cleanup
@@ -16,11 +15,28 @@ module Packages
     delegate :package, :conan_file_metadatum, to: :artifact, private: true
     delegate :recipe_revision, :package_reference, :package_revision, to: :conan_file_metadatum, private: true
 
+    def perform_work
+      batched = Feature.enabled?(:packages_cleanup_package_files_in_batches, Feature.current_request)
+      log_extra_metadata_on_done(:packages_cleanup_package_files_in_batches, batched)
+      return super unless batched
+
+      cleanup_package_files_batch
+    end
+
     def max_running_jobs
       ::Gitlab::CurrentSettings.packages_cleanup_package_file_worker_capacity
     end
 
     private
+
+    # @note A batch error raises, so the job is not re-enqueued and the cron run is the backoff.
+    def cleanup_package_files_batch
+      result = ::Packages::CleanupPackageFilesService.new.execute
+
+      log_extra_metadata_on_done(:destroyed_package_files_count, result.payload[:destroyed_ids].size)
+      log_extra_metadata_on_done(:destroyed_package_file_ids, result.payload[:destroyed_ids])
+      log_extra_metadata_on_done(:error_package_files_count, result.payload[:error_count])
+    end
 
     def before_destroy
       # Load the metadatum into the memory for subsequent operations, since the metadatum is deleted
@@ -31,13 +47,17 @@ module Packages
     def after_destroy
       # Ml::ModelVersion need the package to be able to upload files later
       # Issue https://gitlab.com/gitlab-org/gitlab/-/issues/461322
-      return if package.ml_model?
+      return destroy_orphaned_ml_model_package if package.ml_model?
 
       cleanup_conan_objects if package.conan?
 
       package.transaction do
         package.destroy if model.for_package_ids(package.id).empty?
       end
+    end
+
+    def destroy_orphaned_ml_model_package
+      ::Packages::MlModel::DestroyOrphanedPackagesService.new([package.id]).execute
     end
 
     def model

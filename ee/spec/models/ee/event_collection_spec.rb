@@ -14,14 +14,15 @@ RSpec.describe EventCollection do
 
   describe '#to_a' do
     context 'with group exclusive event types' do
-      let(:subject) { described_class.new(projects, groups: groups, filter: EventFilter.new(EventFilter::EPIC)) }
+      subject(:collection) { described_class.new(projects, groups: groups, filter: EventFilter.new(EventFilter::EPIC)) }
+
       let!(:event) { create(:event, :epic_create_event, group: group) }
 
       it 'queries only group events for epic filter' do
-        expect(subject).to receive(:group_events).with(no_args).and_call_original
-        expect(subject).not_to receive(:project_events)
+        expect(collection).to receive(:group_events).with(no_args).and_call_original
+        expect(collection).not_to receive(:project_events)
 
-        expect(subject.to_a).to match_array(event)
+        expect(collection.to_a).to match_array(event)
       end
     end
   end

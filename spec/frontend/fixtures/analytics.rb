@@ -39,7 +39,7 @@ RSpec.describe 'Analytics (JavaScript fixtures)', :sidekiq_inline, feature_categ
       sign_in(user)
     end
 
-    Gitlab::Analytics::CycleAnalytics::DefaultStages.all.each do |stage|
+    Gitlab::Analytics::CycleAnalytics::DefaultStages.all.to_a.each do |stage|
       it "projects/analytics/value_stream_analytics/events/#{stage[:name]}.json" do
         get(stage[:name], params: params, format: :json)
 

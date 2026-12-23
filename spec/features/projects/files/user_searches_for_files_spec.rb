@@ -21,7 +21,7 @@ RSpec.describe 'Projects > Files > User searches for files', :js, feature_catego
       it 'does not show any result', :js do
         submit_search('coffee')
 
-        expect(page).to have_content("We couldn't find any")
+        expect(page).to have_text("We couldn't find any")
       end
     end
 
@@ -46,8 +46,8 @@ RSpec.describe 'Projects > Files > User searches for files', :js, feature_catego
 
       submit_search('coffee')
 
-      expect(page).to have_content('coffee')
-      expect(page).to have_content('CONTRIBUTING.md')
+      expect(page).to have_text('coffee')
+      expect(page).to have_text('CONTRIBUTING.md')
     end
   end
 end

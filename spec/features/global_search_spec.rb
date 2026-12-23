@@ -4,12 +4,8 @@ require 'spec_helper'
 
 RSpec.describe 'Global search', :js, :with_current_organization, feature_category: :global_search do
   let_it_be(:user) { create(:user, organization: current_organization) }
-  let_it_be(:project) { create(:project, :public, namespace: user.namespace) }
+  let_it_be(:project) { create(:project, :public, namespace: user.namespace, maintainers: user) }
   let_it_be(:search_selector) { 'input[type="search"]:focus' }
-
-  before do
-    project.add_maintainer(user)
-  end
 
   after do
     expect_page_to_have_no_console_errors
@@ -17,11 +13,11 @@ RSpec.describe 'Global search', :js, :with_current_organization, feature_categor
 
   shared_examples 'header search' do
     it 'renders search button' do
-      expect(page).to have_selector('[data-testid="super-topbar-search-button"]')
+      expect(page).to have_css('[data-testid="super-topbar-search-button"]')
     end
 
     it 'opens search modal when shortcut "s" is pressed' do
-      expect(page).not_to have_selector(search_selector)
+      expect(page).to have_no_selector(search_selector)
 
       find('body').native.send_key('s')
 

@@ -7,6 +7,8 @@ module Types
       graphql_name 'LdapProvider'
       description 'Represents a LDAP provider.'
 
+      authorize_granular_token parent_authorizes: :read_ldap_admin_role_link
+
       include Gitlab::Utils::StrongMemoize
 
       field :label, GraphQL::Types::String,

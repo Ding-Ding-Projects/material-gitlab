@@ -1,7 +1,7 @@
 ---
 stage: Plan
-group: Product Planning
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Portfolio Planning
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Epics API (deprecated)
 description: Review the official GitLab API documentation for Epics. Discover how to programmatically list, create, update, and delete epics within your groups effectively.
 ---
@@ -84,6 +84,7 @@ GET /groups/:id/epics?state=opened
 | `include_descendant_groups` | boolean  | no         | Include epics from the requested group's descendants. Default is `true`                                                     |
 | `my_reaction_emoji` | string           | no         | Return epics reacted by the authenticated user by the given emoji. `None` returns epics not given a reaction. `Any` returns epics given at least one reaction. |
 | `not` | Hash | no | Return epics that do not match the parameters supplied. Accepts: `author_id`, `author_username` and `labels`. |
+{.sortable}
 
 ```shell
 curl --request GET \
@@ -305,6 +306,7 @@ POST /groups/:id/epics
 | `due_date_is_fixed` | boolean          | no         | Whether due date should be sourced from `due_date_fixed` or from milestones |
 | `due_date_fixed`    | string           | no         | The fixed due date of an epic |
 | `parent_id`         | integer or string   | no         | The ID of a parent epic |
+{.sortable}
 
 ```shell
 curl --request POST \
@@ -372,7 +374,22 @@ Example response:
 
 ## Update an epic
 
+{{< history >}}
+
+- Rate limit [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/268180) in GitLab 19.6 [with a feature flag](../administration/feature_flags/_index.md) named `work_item_update_rate_limit`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of the rate limit is controlled by a feature flag. For more information, see the history.
+
 Updates a specified epic for a group.
+
+By default, this endpoint is rate limited to 1,200 requests every minute for each user.
+The limit is shared with other issue, epic, and work item updates in the UI, the REST API, and GraphQL.
+Administrators can change the limit with the `work_item_update_limit` [application setting](settings.md#available-settings).
+After you reach the limit, you receive
+[`429 Too Many Requests`](rest/troubleshooting.md#status-codes).
 
 ```plaintext
 PUT /groups/:id/epics/:epic_iid
@@ -396,6 +413,7 @@ PUT /groups/:id/epics/:epic_iid
 | `title`             | string           | no         | The title of an epic |
 | `updated_at`        | string           | no         | When the epic was updated. Date time string, ISO 8601 formatted, for example `2016-03-11T03:45:40Z` . Requires administrator or project/group owner privileges |
 | `color`             | string           | no         | The color of the epic. Behind a feature flag named `epic_highlight_color` (disabled by default) |
+{.sortable}
 
 ```shell
 curl --request PUT \

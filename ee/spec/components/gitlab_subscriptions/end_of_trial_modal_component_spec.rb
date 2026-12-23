@@ -17,7 +17,7 @@ RSpec.describe GitlabSubscriptions::EndOfTrialModalComponent, :aggregate_failure
   let(:monthly_commitment_total_credits) { 0 }
 
   before do
-    allow(Ability).to receive(:allowed?).with(user, :read_billing, group).and_return(can_read_billing)
+    allow(Ability).to receive(:allowed?).with(user, :read_gitlab_subscription, group).and_return(can_read_billing)
     allow(::GitlabSubscriptions::Trials).to receive(:recently_expired?).with(group).and_return(recently_expired)
 
     allow_next_instance_of(GitlabSubscriptions::FetchSubscriptionPlansService) do |instance|
@@ -33,14 +33,14 @@ RSpec.describe GitlabSubscriptions::EndOfTrialModalComponent, :aggregate_failure
 
   subject(:component) { render_inline(described_class.new(user: user, namespace: group)) && page }
 
-  it { is_expected.not_to have_css('#js-end-of-trial-modal') }
+  it { is_expected.to have_no_css('#js-end-of-trial-modal') }
 
   context 'when saas_gitlab_com_subscriptions feature is available', :saas_gitlab_com_subscriptions do
     context 'when owner' do
       context 'when recently expired group' do
         context 'when not dismissed' do
           context 'when CDot returns plans data' do
-            let(:data_attributes) do
+            def data_attributes(credits_generalization_ui: true, has_monthly_credit_commitment: false)
               ::Gitlab::Json.generate({
                 featureName: feature_name,
                 groupId: group.id,
@@ -52,8 +52,8 @@ RSpec.describe GitlabSubscriptions::EndOfTrialModalComponent, :aggregate_failure
                 ).build,
                 purchaseCreditsUrl: ::Gitlab::Routing.url_helpers
                   .subscription_portal_gitlab_com_purchase_credits_url(group.id),
-                hasMonthlyCreditCommitment: false,
-                creditsGeneralizationUi: true
+                hasMonthlyCreditCommitment: has_monthly_credit_commitment,
+                creditsGeneralizationUi: credits_generalization_ui
               })
             end
 
@@ -66,54 +66,20 @@ RSpec.describe GitlabSubscriptions::EndOfTrialModalComponent, :aggregate_failure
                 stub_feature_flags(credits_generalization_ui: false)
               end
 
-              let(:data_attributes_flag_off) do
-                ::Gitlab::Json.generate({
-                  featureName: feature_name,
-                  groupId: group.id,
-                  groupName: group.name,
-                  explorePlansPath: group_billings_path(group),
-                  upgradeUrl: GitlabSubscriptions::PurchaseUrlBuilder.new(
-                    plan_id: plans_data.first.id,
-                    namespace: group
-                  ).build,
-                  purchaseCreditsUrl: ::Gitlab::Routing.url_helpers
-                    .subscription_portal_gitlab_com_purchase_credits_url(group.id),
-                  hasMonthlyCreditCommitment: false,
-                  creditsGeneralizationUi: false
-                })
-              end
-
               it 'has creditsGeneralizationUi set to false' do
-                is_expected.to have_css(
-                  "#js-end-of-trial-modal[data-view-model='#{data_attributes_flag_off}']"
-                )
+                view_model = data_attributes(credits_generalization_ui: false)
+
+                is_expected.to have_css("#js-end-of-trial-modal[data-view-model='#{view_model}']")
               end
             end
 
             context 'when namespace has a monthly credit commitment' do
               let(:monthly_commitment_total_credits) { 100 }
 
-              let(:data_attributes_with_commitment) do
-                ::Gitlab::Json.generate({
-                  featureName: feature_name,
-                  groupId: group.id,
-                  groupName: group.name,
-                  explorePlansPath: group_billings_path(group),
-                  upgradeUrl: GitlabSubscriptions::PurchaseUrlBuilder.new(
-                    plan_id: plans_data.first.id,
-                    namespace: group
-                  ).build,
-                  purchaseCreditsUrl: ::Gitlab::Routing.url_helpers
-                    .subscription_portal_gitlab_com_purchase_credits_url(group.id),
-                  hasMonthlyCreditCommitment: true,
-                  creditsGeneralizationUi: true
-                })
-              end
-
               it 'has hasMonthlyCreditCommitment set to true' do
-                is_expected.to have_css(
-                  "#js-end-of-trial-modal[data-view-model='#{data_attributes_with_commitment}']"
-                )
+                view_model = data_attributes(has_monthly_credit_commitment: true)
+
+                is_expected.to have_css("#js-end-of-trial-modal[data-view-model='#{view_model}']")
               end
             end
 
@@ -134,7 +100,7 @@ RSpec.describe GitlabSubscriptions::EndOfTrialModalComponent, :aggregate_failure
           context 'when CDot does not return plans data' do
             let(:plans_data) { [] }
 
-            it { is_expected.not_to have_css('#js-end-of-trial-modal') }
+            it { is_expected.to have_no_css('#js-end-of-trial-modal') }
           end
         end
 
@@ -146,21 +112,21 @@ RSpec.describe GitlabSubscriptions::EndOfTrialModalComponent, :aggregate_failure
               .and_return(true)
           end
 
-          it { is_expected.not_to have_css('#js-end-of-trial-modal') }
+          it { is_expected.to have_no_css('#js-end-of-trial-modal') }
         end
       end
 
       context 'when is not recently expired group' do
         let(:recently_expired) { false }
 
-        it { is_expected.not_to have_css('#js-end-of-trial-modal') }
+        it { is_expected.to have_no_css('#js-end-of-trial-modal') }
       end
     end
 
     context 'when not owner' do
       let(:can_read_billing) { false }
 
-      it { is_expected.not_to have_css('#js-end-of-trial-modal') }
+      it { is_expected.to have_no_css('#js-end-of-trial-modal') }
     end
   end
 end

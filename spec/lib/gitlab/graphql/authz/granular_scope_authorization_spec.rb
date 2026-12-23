@@ -35,6 +35,16 @@ RSpec.describe Gitlab::Graphql::Authz::GranularScopeAuthorization, feature_categ
       end
     end
 
+    context 'with a legacy OAuth token' do
+      let(:access_token) { create(:oauth_access_token, resource_owner: user) }
+
+      it 'does not call the authorization service' do
+        expect(::Authz::Tokens::AuthorizeGranularScopesService).not_to receive(:new)
+
+        expect(ok).to be(true)
+      end
+    end
+
     context 'with a granular token' do
       let(:access_token) do
         create(:granular_pat, user: user, boundary: Authz::Boundary.for(project), permissions: [:read_wiki])
@@ -83,6 +93,22 @@ RSpec.describe Gitlab::Graphql::Authz::GranularScopeAuthorization, feature_categ
               [false, 'Access denied: This operation requires a fine-grained personal access token ' \
                 'with the following project permissions: [Wiki: Read].'] }
           )
+        end
+      end
+
+      context 'when permissions replace the permissions of the directives' do
+        let(:authorization) { described_class.new(directives, permissions: [:create_work_item]) }
+
+        context 'when the token has the given permissions on the boundary of the directives' do
+          let(:access_token) do
+            create(:granular_pat, user: user, boundary: Authz::Boundary.for(project), permissions: [:create_work_item])
+          end
+
+          it { is_expected.to be(true) }
+        end
+
+        context "when the token only has the directives' permissions" do
+          it { is_expected.to be(false) }
         end
       end
 
@@ -218,11 +244,46 @@ RSpec.describe Gitlab::Graphql::Authz::GranularScopeAuthorization, feature_categ
         it { is_expected.to be(true) }
       end
 
+      context 'when only the public access rule admits the token' do
+        let_it_be(:public_project) { create(:project, :public, :wiki_enabled, maintainers: user) }
+        let(:object) { public_project }
+        let(:access_token) { create(:granular_pat, user: user) }
+        let(:query) { GraphQL::Query.new(GitlabSchema, '{ __typename }') }
+        let(:context) do
+          GraphQL::Query::Context.new(query: query, values: { access_token: access_token, current_user: user })
+        end
+
+        it 'authorizes and scopes the current user to anonymous' do
+          expect(ok).to be(true)
+          expect(context[:current_user]).to be_nil
+          expect(context[described_class::TOKEN_USER_KEY]).to eq(user)
+        end
+
+        context 'when a later check needs a permission the token holds' do
+          let(:access_token) do
+            create(:granular_pat, user: user, boundary: Authz::Boundary.for(public_project),
+              permissions: [:create_work_item])
+          end
+
+          let(:held_directives) do
+            [create_directive(boundary: 'itself', permissions: ['create_work_item'], boundary_type: 'project')]
+          end
+
+          it 'restores the token user' do
+            expect(ok).to be(true)
+            expect(context[:current_user]).to be_nil
+
+            expect(described_class.new(held_directives).ok?(public_project, context)).to be(true)
+            expect(context[:current_user]).to eq(user)
+          end
+        end
+      end
+
       context 'with caching' do
         it 'caches the authorized result and reuses it without re-running the service' do
           expect { ok }.to change { context[:granular_tokens_authz_cache] }
             .from(nil)
-            .to({ [['read_wiki'], [['Project', project.id]]] => [true, nil] })
+            .to({ [['read_wiki'], [['Project', project.id]]] => [true, nil, false] })
 
           expect(::Authz::Tokens::AuthorizeGranularScopesService).not_to receive(:new)
 
@@ -238,7 +299,8 @@ RSpec.describe Gitlab::Graphql::Authz::GranularScopeAuthorization, feature_categ
           it 'caches the boundary as its type symbol' do
             ok
 
-            expect(context[:granular_tokens_authz_cache]).to eq({ [['read_runner'], [:instance]] => [true, nil] })
+            expect(context[:granular_tokens_authz_cache]).to eq({ [['read_runner'],
+              [:instance]] => [true, nil, false] })
           end
         end
 
@@ -259,7 +321,7 @@ RSpec.describe Gitlab::Graphql::Authz::GranularScopeAuthorization, feature_categ
             ok
 
             expect(context[:granular_tokens_authz_cache]).to eq(
-              { [%w[create_work_item read_wiki], [['Group', group.id], ['Project', project.id]]] => [true, nil] }
+              { [%w[create_work_item read_wiki], [['Group', group.id], ['Project', project.id]]] => [true, nil, false] }
             )
           end
         end
@@ -277,6 +339,31 @@ RSpec.describe Gitlab::Graphql::Authz::GranularScopeAuthorization, feature_categ
     context 'when authorization succeeds' do
       it 'does not raise' do
         expect { authorize }.not_to raise_error
+      end
+
+      context 'when a loaded argument scoped the current user to anonymous' do
+        let(:query) { GraphQL::Query.new(GitlabSchema, '{ __typename }') }
+        let(:context) do
+          GraphQL::Query::Context.new(query: query, values: { access_token: access_token, current_user: user })
+        end
+
+        it 'restores the token user' do
+          context[described_class::TOKEN_USER_KEY] = user
+          context.scoped_set!(:current_user, nil)
+
+          authorize
+
+          expect(context[:current_user]).to eq(user)
+        end
+      end
+    end
+
+    context 'when only the public access rule admits the token' do
+      let_it_be(:public_project) { create(:project, :public, :wiki_enabled) }
+      let(:object) { public_project }
+
+      it 'raises an ArgumentError' do
+        expect { authorize }.to raise_error(Gitlab::Graphql::Errors::ArgumentError, /Wiki: Read/)
       end
     end
 
@@ -328,6 +415,69 @@ RSpec.describe Gitlab::Graphql::Authz::GranularScopeAuthorization, feature_categ
 
         it 'raises an ArgumentError with a not found message' do
           expect { authorize }.to raise_error(Gitlab::Graphql::Errors::ArgumentError, '404 Not Found')
+        end
+      end
+    end
+  end
+
+  context 'with per-target directives' do
+    let_it_be(:other_project) { create(:project, developers: user) }
+
+    let(:directives) { [create_directive(permissions: ['read_wiki'], boundary_type: 'project', per_target: true)] }
+    let(:access_token) do
+      create(:granular_pat, user: user, boundary: Authz::Boundary.for(project), permissions: [:read_wiki])
+    end
+
+    it { is_expected.to be_per_target }
+
+    it 'leaves the check to the targets before the mutation resolves' do
+      expect { authorization.authorize!(nil, context, arguments: {}) }.not_to raise_error
+    end
+
+    describe '#target_ok?' do
+      it 'allows a target in a boundary the token covers' do
+        expect(authorization.target_ok?(project, context)).to be(true)
+      end
+
+      it 'denies a target in another boundary' do
+        expect(authorization.target_ok?(other_project, context)).to be(false)
+      end
+
+      it 'denies a target of a boundary type the directives do not declare' do
+        expect(authorization.target_ok?(group, context)).to be(false)
+      end
+
+      it 'raises from #authorize_target! with the missing permissions' do
+        expect { authorization.authorize_target!(other_project, context) }
+          .to raise_error(Gitlab::Graphql::Errors::ArgumentError, /project permissions: \[Wiki: Read\]/)
+      end
+
+      context 'without a token' do
+        let(:access_token) { nil }
+
+        it 'allows the target' do
+          expect(authorization.target_ok?(other_project, context)).to be(true)
+        end
+      end
+
+      context 'with a legacy token' do
+        let(:access_token) { create(:personal_access_token, user: user) }
+
+        it 'allows the target' do
+          expect(authorization.target_ok?(project, context)).to be(true)
+        end
+
+        context 'when the root namespace of the target enforces fine-grained tokens' do
+          before do
+            ::NamespaceSetting.find_by!(namespace_id: group.id).update!(
+              enforce_granular_tokens: true,
+              granular_tokens_enforced_after: Date.current
+            )
+          end
+
+          it 'denies the target' do
+            expect(authorization.target_ok?(project, context)).to be(false)
+          end
         end
       end
     end

@@ -5,9 +5,10 @@ module WorkItems
     class IssuePromoteService < ::WorkItems::DataSync::BaseService
       PromoteError = Class.new(StandardError)
 
-      def initialize(container:, current_user:, params: {}) # rubocop:disable Lint/UnusedMethodArgument -- only here to keep compatability with the old class signature
+      def initialize(container:, current_user:, params: {})
         @container = container
         @current_user = current_user
+        @params = params
       end
 
       def execute(issue, epic_group = nil)
@@ -16,7 +17,7 @@ module WorkItems
 
         result = super()
 
-        raise PromoteError, result.message if result.error?
+        raise PromoteError, Array.wrap(result.message).to_sentence if result.error?
 
         result.payload[:work_item].sync_object
       end
@@ -63,13 +64,12 @@ module WorkItems
       end
 
       def can_promote?
-        current_user.can?(:admin_work_item, work_item) && current_user.can?(:create_epic, target_namespace)
+        Ability.allowed?(current_user, :admin_work_item, work_item) &&
+          Ability.allowed?(current_user, :create_epic, target_namespace)
       end
 
-      # IssuePromoteService doesn't accept user params and hard-codes the target
-      # type to :epic in `data_sync_action`, so the BaseService verification step
-      # would be a no-op and would fail on the params.delete call (this subclass
-      # doesn't pass params to super).
+      # The target type is hard-coded to :epic in `data_sync_action`, so the
+      # BaseService verification step has nothing to resolve.
       def skip_target_work_item_type_resolution?
         true
       end

@@ -51,4 +51,15 @@ RSpec.describe Ai::NamespaceFoundationalAgentStatus, feature_category: :ai_abstr
       end
     end
   end
+
+  describe '.enabled' do
+    include_context 'with mocked Foundational Chat Agents'
+
+    it 'returns the records with enabled true' do
+      enabled = create(:namespace_foundational_agent_statuses, reference: foundational_chat_agent_1_ref, enabled: true)
+      create(:namespace_foundational_agent_statuses, reference: foundational_chat_agent_1_ref, enabled: false)
+
+      expect(described_class.enabled).to contain_exactly(enabled)
+    end
+  end
 end

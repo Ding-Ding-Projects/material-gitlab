@@ -10,6 +10,7 @@ FactoryBot.define do
     pass_count { 1 }
     fail_count { 2 }
     pending_count { 1 }
+    not_applicable_count { 0 }
 
     # rubocop:disable RSpec/FactoryBot/StrategyInCallback -- this is not a direct association of the factory created here
     trait :with_control_status do

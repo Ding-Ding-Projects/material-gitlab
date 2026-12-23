@@ -22,16 +22,23 @@ module CodeSuggestions
       # Returns model details for using direct connection in the IDE.
       # When a customer has "pinned" a model via model selection, the pinned model
       # details are returned via params_from_feature_setting.
-      # Customers that use "GitLab Default" as the model for code selection continue
-      # to have the default model decided by the Rails monolith basis the function
-      # below and not as defined in the AI Gateway's `unit_primitives.yml` file.
+      # For customers on "GitLab Default", the Rails monolith decides the default
+      # model here, not the AI Gateway's `unit_primitives.yml` file.
       def current_model
         # if self-hosted, the model details are provided by the client
         return {} if self_hosted?
 
-        return params_from_feature_setting(feature_setting) if feature_setting&.pinned_model?
+        return params_from_feature_setting(feature_setting) if feature_setting&.try(:pinned_model?)
 
         fireworks_codestral_model_details
+      end
+
+      def pinned_model_metadata
+        return if self_hosted?
+        return unless feature_setting&.try(:pinned_model?)
+
+        metadata = ::Gitlab::Llm::AiGateway::ModelMetadata.new(feature_setting: feature_setting).to_params
+        remap_model_metadata(metadata)
       end
 
       def remap_model(params)
@@ -42,18 +49,19 @@ module CodeSuggestions
         params
       end
 
-      def saas_primary_model_class
-        return if self_hosted?
+      def remap_model_metadata(metadata)
+        return metadata unless metadata[:provider].to_s == 'gitlab'
+        return metadata unless MODELS_REMAPPING.key?(metadata[:identifier])
 
-        CodeSuggestions::Prompts::CodeCompletion::FireworksCodestral
+        metadata.merge(identifier: MODELS_REMAPPING[metadata[:identifier]])
       end
 
       private
 
       def fireworks_codestral_model_details
         {
-          model_provider: CodeSuggestions::Prompts::CodeCompletion::FireworksCodestral::MODEL_PROVIDER,
-          model_name: CodeSuggestions::Prompts::CodeCompletion::FireworksCodestral::MODEL_NAME
+          model_provider: 'fireworks_ai',
+          model_name: 'codestral-2508'
         }
       end
 

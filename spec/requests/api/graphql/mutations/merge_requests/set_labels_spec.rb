@@ -6,7 +6,7 @@ RSpec.describe 'Setting labels of a merge request' do
   include GraphqlHelpers
 
   let(:current_user) { create(:user) }
-  let(:merge_request) { create(:merge_request) }
+  let(:merge_request) { create(:merge_request, :skip_diff_creation) }
   let(:project) { merge_request.project }
   let(:label) { create(:label, title: "a", project: project) }
   let(:label2) { create(:label, title: "b", project: project) }
@@ -119,6 +119,23 @@ RSpec.describe 'Setting labels of a merge request' do
       expect(response).to have_gitlab_http_status(:success)
       expect(mutation_label_nodes.count).to eq(1)
       expect(mutation_label_nodes[0]['id']).to eq(label2.to_global_id.to_s)
+    end
+  end
+
+  context 'when adding labels past the merge request labels limit' do
+    let(:input) { { operation_mode: Types::MutationOperationModeEnum.enum[:append], label_ids: [GitlabSchema.id_from_object(label).to_s] } }
+
+    before do
+      stub_const('Issuable::MAX_NUMBER_OF_LABELS', 1)
+      merge_request.update!(labels: [label2])
+    end
+
+    it 'returns the error in the mutation errors without adding the label', :aggregate_failures do
+      post_graphql_mutation(mutation, current_user: current_user)
+
+      expect(response).to have_gitlab_http_status(:success)
+      expect(mutation_response['errors']).to eq(['Cannot add more than 1 labels to a merge request.'])
+      expect(merge_request.reload.labels).to contain_exactly(label2)
     end
   end
 end

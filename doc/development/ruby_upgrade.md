@@ -198,12 +198,6 @@ If there are no known version compatibility issues left, and the grace
 period has passed, all affected repositories and developer tools should be updated to make the new Ruby
 default.
 
-At this point, update the [GitLab Compose Kit (GCK)](https://gitlab.com/gitlab-org/gitlab-compose-kit).
-This is an alternative development environment for users that prefer to run GitLab in `docker-compose`.
-This project relies on the same Docker images as our runners, so it should maintain parity with changes
-in that repository. This change is only necessary when the minor or major version changes
-([example](https://gitlab.com/gitlab-org/gitlab-compose-kit/-/merge_requests/176).)
-
 As mentioned above, if the impact of the Ruby upgrade on SaaS availability is uncertain, it is
 prudent to skip this step until you have verified that it runs smoothly in production via a staged
 rollout. In this case, go to the next step first, and then, after the verification period has passed, promote
@@ -232,7 +226,7 @@ in the rollout plan.
 ### Create patch releases and backports for security patches
 
 If the upgrade was a patch release and contains important security fixes, it should be released as a
-GitLab patch release to self-managed customers. Consult our [release managers](https://about.gitlab.com/community/release-managers/)
+GitLab patch release to GitLab Self-Managed customers. Consult our [release managers](https://about.gitlab.com/community/release-managers/)
 for how to proceed.
 
 ## Ruby upgrade tooling
@@ -252,17 +246,17 @@ For GitLab.com, GitLab team members can inspect these log events in Kibana
 
 During the upgrade process, consider the following recommendations:
 
-- **Front-load as many changes as possible.** Especially for minor and major releases, it is likely that application
+- Front-load as many changes as possible. Especially for minor and major releases, it is likely that application
   code will break or change. Any changes that are backward compatible should be merged into the main branch and
   released independently ahead of the Ruby version upgrade. This ensures that we move in small increments and
   get feedback from production environments early.
-- **Create an experimental branch for larger updates.** We generally try to avoid long-running topic branches,
+- Create an experimental branch for larger updates. We generally try to avoid long-running topic branches,
   but for purposes of feedback and experimentation, it can be useful to have such a branch to get regular
   feedback from CI/CD when running a newer Ruby. This can be helpful when first assessing what problems
   we might run into, as [this MR](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/50640) demonstrates.
   These experimental branches are not intended to be merged; they can be closed once all required changes have been broken out
   and merged back independently.
-- **Give yourself enough time to fix problems ahead of a milestone release.** GitLab moves fast.
+- Give yourself enough time to fix problems ahead of a milestone release. GitLab moves fast.
   As a Ruby upgrade requires many MRs to be sent and reviewed, make sure all changes are merged at least a week
   before release day. This gives us extra time to act if something breaks. If in doubt, it is better to
   postpone the upgrade to the following month, as we [prioritize availability over velocity](https://handbook.gitlab.com/handbook/engineering/development/principles/#prioritizing-technical-decisions).

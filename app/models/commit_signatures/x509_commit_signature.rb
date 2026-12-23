@@ -5,7 +5,7 @@ module CommitSignatures
     include CommitSignature
     include SignatureType
 
-    belongs_to :x509_certificate, class_name: 'X509Certificate', foreign_key: 'x509_certificate_id', optional: false
+    belongs_to :x509_certificate, class_name: 'X509Certificate', optional: false
 
     validates :x509_certificate_id, presence: true
 

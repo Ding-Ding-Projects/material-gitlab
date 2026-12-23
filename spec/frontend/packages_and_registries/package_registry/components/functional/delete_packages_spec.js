@@ -1,4 +1,4 @@
-import Vue from 'vue';
+import Vue, { h } from 'vue';
 import VueApollo from 'vue-apollo';
 import waitForPromises from 'helpers/wait_for_promises';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
@@ -41,14 +41,10 @@ describe('DeletePackages', () => {
       apolloProvider,
       scopedSlots: {
         default(props) {
-          return this.$createElement('button', {
-            attrs: {
-              'data-testid': 'trigger-button',
-            },
-            on: {
-              click: (payload) => {
-                return props.deletePackages(payload[0]);
-              },
+          return h('button', {
+            'data-testid': 'trigger-button',
+            onClick: (payload) => {
+              return props.deletePackages(payload[0]);
             },
           });
         },
@@ -131,26 +127,32 @@ describe('DeletePackages', () => {
       expect(createAlert).not.toHaveBeenCalled();
     });
 
-    it('calls createAlert with the success message when showSuccessAlert is true', async () => {
-      createComponent({ showSuccessAlert: true });
+    describe('when showSuccessAlert is true', () => {
+      beforeEach(async () => {
+        createComponent({ showSuccessAlert: true });
+        await clickOnButtonAndWait(eventPayload);
+      });
 
-      await clickOnButtonAndWait(eventPayload);
-
-      expect(createAlert).toHaveBeenCalledWith({
-        message: DeletePackages.i18n.successMessage,
-        variant: VARIANT_SUCCESS,
+      it('calls createAlert with the success message', () => {
+        expect(createAlert).toHaveBeenCalledWith({
+          message: DeletePackages.i18n.successMessage,
+          variant: VARIANT_SUCCESS,
+        });
       });
     });
 
     describe('when payload contains multiple packages', () => {
-      it('calls createAlert with success message when showSuccessAlert is true', async () => {
-        createComponent({ showSuccessAlert: true });
+      describe('when showSuccessAlert is true', () => {
+        beforeEach(async () => {
+          createComponent({ showSuccessAlert: true });
+          await clickOnButtonAndWait(eventPayloadMultiple);
+        });
 
-        await clickOnButtonAndWait(eventPayloadMultiple);
-
-        expect(createAlert).toHaveBeenCalledWith({
-          message: DeletePackages.i18n.successMessageMultiple,
-          variant: VARIANT_SUCCESS,
+        it('calls createAlert with success message', () => {
+          expect(createAlert).toHaveBeenCalledWith({
+            message: DeletePackages.i18n.successMessageMultiple,
+            variant: VARIANT_SUCCESS,
+          });
         });
       });
     });

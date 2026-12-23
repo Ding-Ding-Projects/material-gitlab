@@ -66,7 +66,7 @@ RSpec.describe Cd::Rollout, feature_category: :continuous_delivery do
     it { is_expected.to have_many(:rollout_transitions) }
 
     it 'orders rollout_environments by position ascending' do
-      rollout = create(:cd_rollout)
+      rollout = create(:cd_rollout, version_set: version_set)
       # Created out of position order so the assertion proves the association reorders them.
       second = create(:cd_rollout_environment, rollout: rollout, position: 2)
       first = create(:cd_rollout_environment, rollout: rollout, position: 1)
@@ -75,7 +75,7 @@ RSpec.describe Cd::Rollout, feature_category: :continuous_delivery do
     end
 
     it 'orders rollout_transitions by created_at ascending' do
-      rollout = create(:cd_rollout)
+      rollout = create(:cd_rollout, version_set: version_set)
       newer = create(:cd_rollout_transition, rollout: rollout, created_at: 1.day.ago)
       older = create(:cd_rollout_transition, rollout: rollout, created_at: 2.days.ago)
 
@@ -162,8 +162,8 @@ RSpec.describe Cd::Rollout, feature_category: :continuous_delivery do
   describe '.for_statuses' do
     # Each non-terminal (pending/in_progress/paused) rollout needs its own
     # application to satisfy the one-active-rollout-per-application partial
-    # unique index, so every fixture here gets a fresh application.
-    let_it_be(:pending_rollout) { create(:cd_rollout, version_set: create(:cd_version_set), state: :pending) }
+    # unique index.
+    let_it_be(:pending_rollout) { create(:cd_rollout, version_set: version_set, state: :pending) }
     let_it_be(:in_progress_rollout) do
       create(:cd_rollout, version_set: create(:cd_version_set), state: :in_progress, workflow_ref: 'wk:1/abc')
     end
@@ -173,15 +173,15 @@ RSpec.describe Cd::Rollout, feature_category: :continuous_delivery do
     end
 
     let_it_be(:completed_rollout) do
-      create(:cd_rollout, version_set: create(:cd_version_set), state: :completed, workflow_ref: 'wk:1/abc')
+      create(:cd_rollout, version_set: version_set, state: :completed, workflow_ref: 'wk:1/abc')
     end
 
     let_it_be(:failed_rollout) do
-      create(:cd_rollout, version_set: create(:cd_version_set), state: :failed, workflow_ref: 'wk:1/abc')
+      create(:cd_rollout, version_set: version_set, state: :failed, workflow_ref: 'wk:1/abc')
     end
 
     let_it_be(:cancelled_rollout) do
-      create(:cd_rollout, version_set: create(:cd_version_set), state: :cancelled, workflow_ref: 'wk:1/abc')
+      create(:cd_rollout, version_set: version_set, state: :cancelled, workflow_ref: 'wk:1/abc')
     end
 
     it 'returns pending, in_progress, and paused rollouts for the active status' do
@@ -217,6 +217,68 @@ RSpec.describe Cd::Rollout, feature_category: :continuous_delivery do
     end
   end
 
+  describe '#sync_state_from_steps!' do
+    let_it_be_with_reload(:rollout) do
+      create(:cd_rollout, version_set: version_set, state: :in_progress, workflow_ref: 'wk:1/abc')
+    end
+
+    it 'does nothing when the rollout is not in_progress' do
+      rollout.update_column(:state, described_class.states['paused'])
+      create(:cd_rollout_step, rollout: rollout, path: '0', state: :failed)
+
+      expect { rollout.sync_state_from_steps! }.not_to change { rollout.reload.state }
+    end
+
+    it 'does nothing while any top-level step is still unfinished' do
+      create(:cd_rollout_step, rollout: rollout, path: '0', state: :success)
+      create(:cd_rollout_step, rollout: rollout, path: '1', state: :running)
+
+      expect { rollout.sync_state_from_steps! }.not_to change { rollout.reload.state }
+    end
+
+    it 'does nothing when the rollout has no steps yet' do
+      expect { rollout.sync_state_from_steps! }.not_to change { rollout.reload.state }
+    end
+
+    it 'does not complete the rollout once every top-level step has succeeded or been skipped' do
+      create(:cd_rollout_step, rollout: rollout, path: '0', state: :success)
+      create(:cd_rollout_step, rollout: rollout, path: '1', state: :skipped)
+
+      expect { rollout.sync_state_from_steps! }.not_to change { rollout.reload.state }
+    end
+
+    it 'fails the rollout as soon as any top-level step fails, even with steps still pending' do
+      create(:cd_rollout_step, rollout: rollout, path: '0', state: :failed)
+      create(:cd_rollout_step, rollout: rollout, path: '1', state: :pending)
+
+      expect { rollout.sync_state_from_steps! }
+        .to change { rollout.reload.state }.from('in_progress').to('failed')
+    end
+
+    it 'fails the rollout when a nested step fails, even if its stage step never started' do
+      create(:cd_rollout_step, rollout: rollout, path: '0', state: :pending)
+      create(:cd_rollout_step, rollout: rollout, path: '0.0', parent_path: '0', state: :failed)
+
+      expect { rollout.sync_state_from_steps! }
+        .to change { rollout.reload.state }.from('in_progress').to('failed')
+    end
+
+    it 'treats a rejected approval step the same as a failure' do
+      create(:cd_rollout_step, rollout: rollout, path: '0', state: :rejected)
+
+      expect { rollout.sync_state_from_steps! }
+        .to change { rollout.reload.state }.from('in_progress').to('failed')
+    end
+
+    it 'does not complete a rollout with a cancelled step, even when the rest succeeded' do
+      create(:cd_rollout_step, rollout: rollout, path: '0', state: :success)
+      create(:cd_rollout_step, rollout: rollout, path: '1', state: :cancelled)
+
+      expect { rollout.sync_state_from_steps! }
+        .to change { rollout.reload.state }.from('in_progress').to('failed')
+    end
+  end
+
   describe 'defaults' do
     it 'defaults state to pending' do
       record = described_class.new
@@ -228,7 +290,9 @@ RSpec.describe Cd::Rollout, feature_category: :continuous_delivery do
   describe 'state machine' do
     # A rollout being transitioned has already been kicked off, so it carries a
     # workflow_ref (required in every non-pending state).
-    subject(:rollout) { create(:cd_rollout, version_set: version_set, workflow_ref: 'wk:1/abc') }
+    let_it_be_with_reload(:rollout) { create(:cd_rollout, version_set: version_set, workflow_ref: 'wk:1/abc') }
+
+    subject { rollout }
 
     it 'has an initial state of pending' do
       expect(rollout).to be_pending
@@ -274,10 +338,10 @@ RSpec.describe Cd::Rollout, feature_category: :continuous_delivery do
 
     describe 'cancelling a rollout that was never started' do
       it 'succeeds without a workflow_ref' do
-        pending_rollout = create(:cd_rollout, version_set: version_set, workflow_ref: nil)
+        rollout.update_column(:workflow_ref, nil)
 
-        expect { pending_rollout.cancel! }.not_to raise_error
-        expect(pending_rollout).to be_cancelled
+        expect { rollout.cancel! }.not_to raise_error
+        expect(rollout).to be_cancelled
       end
     end
 
@@ -413,6 +477,193 @@ RSpec.describe Cd::Rollout, feature_category: :continuous_delivery do
           end
         end
       end
+
+      describe 'triggering cd_version_set_updated' do
+        it 'announces the release as deploying when starting' do
+          expect(GraphqlTriggers).to receive(:cd_version_set_updated).with(version_set)
+
+          rollout.start!
+        end
+
+        context 'when reaching a terminal state' do
+          before do
+            rollout.update_column(:state, described_class.states['in_progress'])
+          end
+
+          it 'fires on completion' do
+            expect(GraphqlTriggers).to receive(:cd_version_set_updated).with(version_set)
+
+            rollout.complete!
+          end
+
+          it 'fires on failure' do
+            expect(GraphqlTriggers).to receive(:cd_version_set_updated).with(version_set)
+
+            rollout.fail_rollout!
+          end
+
+          it 'fires on cancellation' do
+            expect(GraphqlTriggers).to receive(:cd_version_set_updated).with(version_set)
+
+            rollout.cancel!
+          end
+        end
+
+        context 'when completing over a previous release in an environment' do
+          let_it_be(:previous_version_set) { create(:cd_version_set, application: version_set.application) }
+
+          before do
+            rollout.update_column(:state, described_class.states['in_progress'])
+            create(:cd_rollout_environment, rollout: rollout, previous_version_set: previous_version_set)
+          end
+
+          it 'also fires for the superseded version set on completion' do
+            expect(GraphqlTriggers).to receive(:cd_version_set_updated).with(version_set)
+            expect(GraphqlTriggers).to receive(:cd_version_set_updated).with(previous_version_set)
+
+            rollout.complete!
+          end
+
+          it 'does not fan out to the superseded set on a non-completing terminal transition' do
+            expect(GraphqlTriggers).to receive(:cd_version_set_updated).with(version_set)
+            expect(GraphqlTriggers).not_to receive(:cd_version_set_updated).with(previous_version_set)
+
+            rollout.fail_rollout!
+          end
+        end
+
+        context 'when the transaction is rolled back' do
+          it 'does not fire' do
+            expect(GraphqlTriggers).not_to receive(:cd_version_set_updated)
+
+            described_class.transaction do
+              rollout.start!
+              raise ActiveRecord::Rollback
+            end
+          end
+        end
+
+        context 'on a transition that does not change the release status' do
+          it 'does not fire' do
+            expect(GraphqlTriggers).not_to receive(:cd_version_set_updated)
+
+            rollout.update_column(:state, described_class.states['in_progress'])
+            rollout.pause!
+          end
+        end
+      end
+    end
+  end
+
+  describe '#affected_release_version_sets' do
+    let_it_be(:application) { create(:cd_application) }
+    let_it_be(:target) { create(:cd_version_set, application: application) }
+
+    subject(:rollout) { create(:cd_rollout, version_set: target, workflow_ref: 'wk:1/abc') }
+
+    it 'returns only the target version set when not completed' do
+      rollout.update_column(:state, described_class.states['in_progress'])
+      create(:cd_rollout_environment, rollout: rollout, previous_version_set: create(:cd_version_set))
+
+      expect(rollout.affected_release_version_sets).to contain_exactly(target)
+    end
+
+    it 'includes the superseded previous version sets once completed' do
+      rollout.update_column(:state, described_class.states['completed'])
+      previous = create(:cd_version_set, application: application)
+      create(:cd_rollout_environment, rollout: rollout, previous_version_set: previous)
+
+      expect(rollout.affected_release_version_sets).to contain_exactly(target, previous)
+    end
+
+    it 'deduplicates and skips environments with no previous version set' do
+      rollout.update_column(:state, described_class.states['completed'])
+      previous = create(:cd_version_set, application: application)
+      create(:cd_rollout_environment, rollout: rollout, previous_version_set: previous)
+      create(:cd_rollout_environment, rollout: rollout, previous_version_set: previous)
+      create(:cd_rollout_environment, rollout: rollout, previous_version_set: nil)
+
+      expect(rollout.affected_release_version_sets).to contain_exactly(target, previous)
+    end
+  end
+
+  describe '#open_approval_gate?' do
+    let_it_be(:rollout) { create(:cd_rollout, version_set: version_set) }
+
+    it 'is false when there are no transitions' do
+      expect(rollout.open_approval_gate?).to be(false)
+    end
+
+    it 'is true when the latest gate event is an unresolved request_approval' do
+      create(:cd_rollout_transition, rollout: rollout, event: 'request_approval')
+
+      expect(rollout.open_approval_gate?).to be(true)
+    end
+
+    it 'is false once the gate has been resolved' do
+      create(:cd_rollout_transition, rollout: rollout, event: 'request_approval', created_at: 1.hour.ago)
+      create(:cd_rollout_transition, rollout: rollout, event: 'approve')
+
+      expect(rollout.open_approval_gate?).to be(false)
+    end
+
+    it 'breaks a created_at tie on id, deterministically preferring the later-inserted gate event' do
+      timestamp = Time.current
+      create(:cd_rollout_transition, rollout: rollout, event: 'request_approval', created_at: timestamp)
+      approve = create(:cd_rollout_transition, rollout: rollout, event: 'approve', created_at: timestamp)
+
+      expect(approve.id).to be > rollout.rollout_transitions.gate_events.find_by(event: 'request_approval').id
+      expect(rollout.open_approval_gate?).to be(false)
+    end
+  end
+
+  describe '#open_gate_transition' do
+    let_it_be(:rollout) { create(:cd_rollout, version_set: version_set) }
+
+    it 'is nil when there are no transitions' do
+      expect(rollout.open_gate_transition).to be_nil
+    end
+
+    it 'returns the request_approval transition when the gate is open' do
+      request = create(:cd_rollout_transition, rollout: rollout, event: 'request_approval')
+
+      expect(rollout.open_gate_transition).to eq(request)
+    end
+
+    it 'is nil once the gate has been resolved' do
+      create(:cd_rollout_transition, rollout: rollout, event: 'request_approval', created_at: 1.hour.ago)
+      create(:cd_rollout_transition, rollout: rollout, event: 'approve')
+
+      expect(rollout.open_gate_transition).to be_nil
+    end
+  end
+
+  describe '#current_gate_channel_token' do
+    let_it_be(:rollout) { create(:cd_rollout, version_set: version_set) }
+    let_it_be(:step) { create(:cd_rollout_step, rollout: rollout, path: '0.1') }
+
+    it 'is nil when the rollout has no channel tokens' do
+      expect(rollout.current_gate_channel_token(step)).to be_nil
+    end
+
+    it 'returns the channel token opened for the given step' do
+      matching = create(:cd_rollout_channel_token, rollout: rollout, channel_name: 'approval-1', rollout_step: step)
+      other_step = create(:cd_rollout_step, rollout: rollout, path: '0.2')
+      create(:cd_rollout_channel_token, rollout: rollout, channel_name: 'approval-2', rollout_step: other_step)
+
+      expect(rollout.current_gate_channel_token(step)).to eq(matching)
+    end
+
+    it 'is nil when no channel token was opened for the given step' do
+      create(:cd_rollout_channel_token, rollout: rollout, channel_name: 'approval-1', rollout_step: step)
+
+      expect(rollout.current_gate_channel_token(nil)).to be_nil
+    end
+
+    it 'matches a channel token with no step when given a nil step' do
+      matching = create(:cd_rollout_channel_token, rollout: rollout, channel_name: 'approval-1', rollout_step: nil)
+
+      expect(rollout.current_gate_channel_token(nil)).to eq(matching)
     end
   end
 end

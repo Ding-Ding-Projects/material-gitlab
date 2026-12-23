@@ -3,7 +3,7 @@ import { stageChartData } from './stories_constants';
 
 export default {
   component: StageChart,
-  title: 'ee/analytics/cycle_analytics/components/stage_chart',
+  title: 'ee/analytics/cycle_analytics/components/duration_charts/stage_chart',
 };
 
 const Template = (args, { argTypes }) => ({

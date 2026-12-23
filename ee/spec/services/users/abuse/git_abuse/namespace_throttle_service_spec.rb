@@ -28,8 +28,13 @@ RSpec.describe Users::Abuse::GitAbuse::NamespaceThrottleService, feature_categor
     let_it_be(:project) { create(:project, namespace: namespace) }
 
     let(:mail_instance) { instance_double(ActionMailer::MessageDelivery, deliver_later: true) }
+    let(:ip_address) { '192.0.2.1' }
 
     subject(:execute) { described_class.execute(user, project) }
+
+    before do
+      allow(Gitlab::IpAddressState).to receive(:current).and_return(ip_address)
+    end
 
     context 'when user is not rate-limited' do
       before do
@@ -46,7 +51,7 @@ RSpec.describe Users::Abuse::GitAbuse::NamespaceThrottleService, feature_categor
       it 'does not ban the user' do
         execute
 
-        expect(user.banned_from_namespace?(namespace)).to eq(false)
+        expect(user.banned_from_namespace?(namespace)).to be(false)
       end
     end
 
@@ -65,7 +70,7 @@ RSpec.describe Users::Abuse::GitAbuse::NamespaceThrottleService, feature_categor
       it 'bans the user' do
         execute
 
-        expect(user.banned_from_namespace?(namespace)).to eq(true)
+        expect(user.banned_from_namespace?(namespace)).to be(true)
       end
 
       it 'logs the event', :aggregate_failures do
@@ -101,12 +106,13 @@ RSpec.describe Users::Abuse::GitAbuse::NamespaceThrottleService, feature_categor
 
       describe 'sending notifications' do
         shared_examples 'sends an email' do
-          it do
+          it 'emails the recipient once and does not email the deactivated owner' do
             opts = {
               max_project_downloads: limit,
               within_seconds: time_period_in_seconds,
               auto_ban_enabled: true,
-              group: namespace
+              group: namespace,
+              ip_address: ip_address
             }
 
             expect(Notify).to receive(:user_auto_banned_email)
@@ -180,7 +186,7 @@ RSpec.describe Users::Abuse::GitAbuse::NamespaceThrottleService, feature_categor
       it 'does not ban the user' do
         execute
 
-        expect(user.banned_from_namespace?(namespace)).to eq(false)
+        expect(user.banned_from_namespace?(namespace)).to be(false)
       end
 
       it 'logs the notification event but not the ban event', :aggregate_failures do
@@ -211,7 +217,8 @@ RSpec.describe Users::Abuse::GitAbuse::NamespaceThrottleService, feature_categor
             max_project_downloads: limit,
             within_seconds: time_period_in_seconds,
             auto_ban_enabled: true,
-            group: namespace
+            group: namespace,
+            ip_address: ip_address
           )
           .once
           .and_return(mail_instance)
@@ -238,7 +245,7 @@ RSpec.describe Users::Abuse::GitAbuse::NamespaceThrottleService, feature_categor
       it 'user remains banned' do
         execute
 
-        expect(user.banned_from_namespace?(namespace)).to eq(true)
+        expect(user.banned_from_namespace?(namespace)).to be(true)
       end
 
       it 'logs a notification event and user already banned event', :aggregate_failures do
@@ -280,7 +287,7 @@ RSpec.describe Users::Abuse::GitAbuse::NamespaceThrottleService, feature_categor
       it 'does not ban the user' do
         execute
 
-        expect(user.banned_from_namespace?(namespace)).to eq(false)
+        expect(user.banned_from_namespace?(namespace)).to be(false)
       end
 
       it 'does not log any event' do
@@ -315,7 +322,7 @@ RSpec.describe Users::Abuse::GitAbuse::NamespaceThrottleService, feature_categor
       it 'does not ban the user' do
         execute
 
-        expect(user.banned_from_namespace?(namespace)).to eq(false)
+        expect(user.banned_from_namespace?(namespace)).to be(false)
       end
 
       it 'logs the notification event but not the ban event', :aggregate_failures do
@@ -346,7 +353,8 @@ RSpec.describe Users::Abuse::GitAbuse::NamespaceThrottleService, feature_categor
             max_project_downloads: limit,
             within_seconds: time_period_in_seconds,
             auto_ban_enabled: false,
-            group: namespace
+            group: namespace,
+            ip_address: ip_address
           )
           .once
           .and_return(mail_instance)
@@ -363,7 +371,7 @@ RSpec.describe Users::Abuse::GitAbuse::NamespaceThrottleService, feature_categor
   def mock_throttled_calls(resource, peek_result:, result:)
     key = :unique_project_downloads_for_namespace
     args = {
-      scope: [user, namespace],
+      scope: { user: user, namespace: namespace },
       resource: resource,
       threshold: limit,
       interval: time_period_in_seconds,

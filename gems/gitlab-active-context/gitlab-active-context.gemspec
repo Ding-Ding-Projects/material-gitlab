@@ -12,7 +12,7 @@ Gem::Specification.new do |spec|
   spec.description = "Abstraction for indexing and searching vectors"
   spec.homepage = "https://gitlab.com/gitlab-org/gitlab/-/tree/master/gems/gitlab-active-context"
   spec.license = "MIT"
-  spec.required_ruby_version = ">= 3.1.0"
+  spec.required_ruby_version = ">= 3.3"
 
   spec.metadata["homepage_uri"] = spec.homepage
 
@@ -22,6 +22,7 @@ Gem::Specification.new do |spec|
   spec.add_dependency 'activerecord'
   spec.add_dependency 'activesupport'
   spec.add_dependency 'aws-sdk-core'
+  spec.add_dependency 'benchmark'
   spec.add_dependency 'connection_pool'
   spec.add_dependency 'elasticsearch'
   spec.add_dependency 'faraday_middleware-aws-sigv4'

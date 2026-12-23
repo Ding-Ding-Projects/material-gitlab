@@ -1,18 +1,15 @@
 # @feature_category: artifact_registry
 
-# `organization { id }` stays a non-@client sibling selection: the graphql-verify
-# redactor drops @client fields outright, so a selection set holding nothing else
-# would redact to an empty one.
-#
 # `name` stays selected whatever else the page renders: graphql/cache_config.js keys
-# ArtifactRegistryRepository on it, so the cache cannot normalize the entity without it.
+# ArtifactCentralRepositoryDetails on it, so the cache cannot normalize the entity without it.
 query getArtifactRegistryRepositoryDetail(
   $organizationId: OrganizationsOrganizationID!
   $name: String!
 ) {
   organization(id: $organizationId) {
     id
-    artifactRegistryRepository(name: $name) @client {
+    artifactCentralRepository(name: $name) {
+      id
       name
       format
       kind
@@ -34,6 +31,43 @@ query getArtifactRegistryRepositoryDetail(
         name
         avatarUrl
         webPath
+      }
+      settings {
+        url
+        cacheValidityHours
+        metadataCacheValidityHours
+        lastHealthStatus
+        lastHealthCheckedAt
+      }
+      rpmSettings @gl_introduced(version: "19.7.0") {
+        signingKeyId
+        signingKeyFingerprint
+        signingKey @gl_introduced(version: "19.8.0") {
+          id
+          publicKey
+        }
+        secondarySigningKeyId
+        secondarySigningKeyFingerprint
+        secondarySigningKey @gl_introduced(version: "19.8.0") {
+          id
+          publicKey
+        }
+      }
+      debianSettings @gl_introduced(version: "19.7.0") {
+        signingKeyId
+        signingKeyFingerprint
+        secondarySigningKeyId
+        secondarySigningKeyFingerprint
+      }
+      userPermissions {
+        updateRepository
+        deleteRepository
+        deleteArtifact
+        deleteRepositoryUpstream
+        readRoleAssignment
+        createRoleAssignment
+        updateRoleAssignment
+        deleteRoleAssignment
       }
     }
   }

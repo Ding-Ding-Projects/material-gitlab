@@ -421,14 +421,14 @@ export default {
         return;
       }
 
-      if (addingExistingStatus) {
+      if (addingExistingStatus && !this.isEditing) {
         // adding an existing status from other lifecycle/namespace
         currentStatuses.push({
           id: addingExistingStatus.id,
           name: this.formData?.name?.trim(),
           color: this.formData?.color,
           description: this.formData?.description?.trim() || '',
-          category: addingExistingStatus.category.toUpperCase(),
+          category: this.addingToCategory,
         });
       } else if (this.isEditing) {
         // editing an already added status
@@ -515,7 +515,7 @@ export default {
           class="gl-border gl-mb-5 gl-rounded-lg gl-border-strong gl-bg-strong gl-p-4"
           data-testid="lifecycle-info"
         >
-          <div class="gl-font-[700]">{{ s__('WorkItem|Lifecycle:') }} {{ lifecycle.name }}</div>
+          <div class="gl-font-bold">{{ s__('WorkItem|Lifecycle:') }} {{ lifecycle.name }}</div>
           <div class="gl-text-sm">
             <span v-if="lifecycle.workItemTypes.length">
               {{ usageText }}
@@ -562,7 +562,6 @@ export default {
               <work-item-state-badge
                 v-if="showWorkItemStateBadge(category)"
                 :work-item-state="getCategoryWorkItemState(category)"
-                :show-icon="false"
               />
             </div>
 

@@ -44,7 +44,7 @@ RSpec.describe 'admin/health_check/show.html.haml', :enable_admin_mode, feature_
 
         expect(rendered).to have_content('Unhealthy')
         expect(rendered).to have_content('Database not responding')
-        expect(rendered).not_to have_content('No health problems detected')
+        expect(rendered).to have_no_content('No health problems detected')
       end
     end
   end
@@ -56,9 +56,9 @@ RSpec.describe 'admin/health_check/show.html.haml', :enable_admin_mode, feature_
     it 'does not render the access token or health check URLs', :aggregate_failures do
       render
 
-      expect(rendered).not_to have_field('health_check_access_token')
-      expect(rendered).not_to have_link('Reset token')
-      expect(rendered).not_to have_content('Health information can be retrieved')
+      expect(rendered).to have_no_field('health_check_access_token')
+      expect(rendered).to have_no_link('Reset token')
+      expect(rendered).to have_no_content('Health information can be retrieved')
     end
 
     it 'still renders the health status section' do

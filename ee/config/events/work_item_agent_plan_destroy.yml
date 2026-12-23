@@ -19,7 +19,16 @@ additional_properties:
       `glab`, Claude, OpenCode, Duo CLI or Gemini CLI), `api` (regular
       PAT/OAuth `api`-scope or session-backed UI), or `internal` (no token in
       the current request context, e.g. background jobs or system calls).
-product_group: project_management
+  work_item_id:
+    description: Id of the work item whose agent plan was affected.
+  workflow_id:
+    description: |
+      Id of the Duo workflow run that made the request, taken from the
+      `X-Gitlab-Duo-Workflow-Id` header. Omitted when the header is absent or
+      not a positive integer within the bigint range. The header is
+      client-supplied and is not authorized or looked up, so use it for
+      analytics joins only.
+product_group: work_items
 product_categories:
 - team_planning
 milestone: '19.2'

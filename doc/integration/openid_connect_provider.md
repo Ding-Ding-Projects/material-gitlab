@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLab as OpenID Connect identity provider
 ---
 
@@ -45,7 +45,7 @@ If your client can import OIDC settings from a discovery URL, GitLab provides en
 this information:
 
 - For GitLab.com, use `https://gitlab.com/.well-known/openid-configuration`.
-- For GitLab Self-Managed, use `https://<your-gitlab-instance>/.well-known/openid-configuration`
+- For GitLab Self-Managed and GitLab Dedicated, use `https://<your-gitlab-instance>/.well-known/openid-configuration`.
 
 ## Shared information
 

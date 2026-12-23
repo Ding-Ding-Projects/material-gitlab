@@ -1,12 +1,10 @@
 <script>
-import { defineAsyncComponent } from 'vue';
 import { GlButton, GlSprintf, GlLink, GlFormCheckbox } from '@gitlab/ui';
 import { mapState, mapActions } from 'pinia';
 import { mergeUrlParams } from '~/lib/utils/url_utility';
 import { getRawPath } from '~/diffs/utils/diff_file';
 import { diffLineToString } from '~/diffs/utils/diff_line';
 import { __ } from '~/locale';
-import glAbilitiesMixin from '~/vue_shared/mixins/gl_abilities_mixin';
 import MarkdownEditor from '~/vue_shared/components/markdown/markdown_editor.vue';
 import { trackSavedUsingEditor } from '~/vue_shared/components/markdown/tracking';
 import { useBatchComments } from '~/batch_comments/store';
@@ -15,7 +13,6 @@ import eventHub from '../event_hub';
 import issuableStateMixin from '../mixins/issuable_state';
 import resolvable from '../mixins/resolvable';
 import { COMMENT_FORM } from '../i18n';
-import { isSlashCommand } from '../utils';
 import CommentFieldLayout from './comment_field_layout.vue';
 
 export default {
@@ -28,14 +25,8 @@ export default {
     GlSprintf,
     GlLink,
     GlFormCheckbox,
-    CommentTemperature: defineAsyncComponent(
-      () =>
-        import(
-          /* webpackChunkName: 'comment_temperature' */ 'ee_component/ai/components/comment_temperature.vue'
-        ),
-    ),
   },
-  mixins: [issuableStateMixin, resolvable, glAbilitiesMixin()],
+  mixins: [issuableStateMixin, resolvable],
   props: {
     noteBody: {
       type: String,
@@ -56,6 +47,11 @@ export default {
       type: Object,
       required: false,
       default: () => ({}),
+    },
+    threadParticipants: {
+      type: Array,
+      required: false,
+      default: () => [],
     },
     lineCode: {
       type: String,
@@ -120,8 +116,8 @@ export default {
   },
   emits: [
     'cancel-form',
-    'handleFormUpdate',
-    'handleFormUpdateAddToReview',
+    'handle-form-update',
+    'handle-form-update-add-to-review',
     'handle-suggest-dismissed',
   ],
   data() {
@@ -129,10 +125,9 @@ export default {
       updatedNoteBody: this.noteBody,
       conflictWhileEditing: false,
       isSubmitting: false,
-      isMeasuringCommentTemperature: false,
       isResolving: this.resolveDiscussion,
       isUnresolving: !this.resolveDiscussion,
-      onSaveHandler: null,
+      // eslint-disable-next-line vue/no-unused-properties -- `resolveAsThread` is used by the `resolvable` mixin
       resolveAsThread: true,
       isSubmittingWithKeydown: false,
       formFieldProps: {
@@ -146,13 +141,16 @@ export default {
     };
   },
   computed: {
+    // Diff comments cannot be internal notes, so keep /internal_note out of the autocomplete.
+    excludedCommands() {
+      return this.diffParams ? 'internal_note' : null;
+    },
     ...mapState(useNotes, [
       'getDiscussionCurrentUserLastNote',
       'getNoteableData',
       'getNotesDataByProp',
-      'getUserDataByProp',
     ]),
-    ...mapState(useBatchComments, ['hasDrafts', 'withBatchComments', 'isMergeRequest']),
+    ...mapState(useBatchComments, ['hasDrafts', 'isMergeRequest']),
     autocompleteDataSources() {
       return gl.GfmAutoComplete?.dataSources;
     },
@@ -219,9 +217,6 @@ export default {
     markdownDocsPath() {
       return this.getNotesDataByProp('markdownDocsPath');
     },
-    currentUserId() {
-      return this.getUserDataByProp('id');
-    },
     isDisabled() {
       return !this.updatedNoteBody.length || this.isSubmitting;
     },
@@ -248,7 +243,7 @@ export default {
       const selectedLines = lines.length ? lines : [line].filter(Boolean);
       return {
         canSuggest: this.canSuggest,
-        lines: selectedLines.map(diffLineToString),
+        lines: selectedLines.map((selectedLine) => diffLineToString(selectedLine)),
         lineType: line?.type ?? '',
         showPopover: this.showSuggestPopover,
         blobRawPath: diffFile?.view_path ? getRawPath(diffFile) : null,
@@ -261,10 +256,7 @@ export default {
       };
     },
     shouldDisableField() {
-      return this.isSubmitting && !this.isMeasuringCommentTemperature;
-    },
-    shouldMeasureNoteTemperature() {
-      return !isSlashCommand(this.updatedNoteBody) && this.glAbilities.measureCommentTemperature;
+      return this.isSubmitting;
     },
   },
   watch: {
@@ -280,6 +272,7 @@ export default {
     this.updatePlaceholder();
   },
   methods: {
+    // eslint-disable-next-line vue/no-unused-properties -- toggleResolveNote() used by the `Resolvable` mixin
     ...mapActions(useNotes, ['toggleResolveNote']),
     shouldToggleResolved(beforeSubmitDiscussionState) {
       return (
@@ -297,7 +290,7 @@ export default {
         const lastNoteInDiscussion = this.getDiscussionCurrentUserLastNote(this.discussion);
 
         if (lastNoteInDiscussion) {
-          eventHub.$emit('enterEditMode', {
+          eventHub.$emit('enter-edit-mode', {
             noteId: lastNoteInDiscussion.id,
           });
         }
@@ -321,6 +314,7 @@ export default {
     onInput(value) {
       this.updatedNoteBody = value;
     },
+    // eslint-disable-next-line vue/no-unused-properties -- `append` is called via `$refs.noteForm.append()` in noteable_discussion.vue
     append(value) {
       this.$refs.markdownEditor.append(value);
     },
@@ -331,24 +325,11 @@ export default {
         this.isSubmittingWithKeydown = true;
         this.handleUpdate();
       }
-      if (!this.isMeasuringCommentTemperature) {
-        this.updatedNoteBody = '';
-      }
+      this.updatedNoteBody = '';
     },
-    runCommentTemperatureMeasurement(onSaveHandler) {
-      this.isMeasuringCommentTemperature = true;
-      this.$refs.commentTemperature.measureCommentTemperature();
-      this.onSaveHandler = this[onSaveHandler].bind(this, { shouldMeasureTemperature: false });
-    },
-    handleUpdate({ shouldMeasureTemperature = true } = {}) {
+    handleUpdate() {
       const beforeSubmitDiscussionState = this.discussionResolved;
       this.isSubmitting = true;
-      if (shouldMeasureTemperature && this.shouldMeasureNoteTemperature) {
-        this.runCommentTemperatureMeasurement('handleUpdate');
-        return;
-      }
-
-      this.isMeasuringCommentTemperature = false;
 
       trackSavedUsingEditor(
         this.$refs.markdownEditor.isContentEditorActive,
@@ -356,36 +337,30 @@ export default {
       );
 
       this.$emit(
-        'handleFormUpdate',
+        'handle-form-update',
         this.updatedNoteBody,
         this.$refs.editNoteForm,
-        () => {
+        (error, { resolvedStateSaved = false } = {}) => {
           this.isSubmitting = false;
 
-          if (this.shouldToggleResolved(beforeSubmitDiscussionState)) {
+          if (!resolvedStateSaved && this.shouldToggleResolved(beforeSubmitDiscussionState)) {
             this.resolveHandler(beforeSubmitDiscussionState);
           }
         },
         this.discussionResolved ? !this.isUnresolving : this.isResolving,
       );
     },
-    handleAddToReview({ shouldMeasureTemperature = true } = {}) {
-      const clickType = this.hasDrafts ? 'noteFormAddToReview' : 'noteFormStartReview';
+    handleAddToReview() {
+      const clickType = this.hasDrafts ? 'note-form-add-to-review' : 'note-form-start-review';
       // check if draft should resolve thread
       const shouldResolve =
         (this.discussionResolved && !this.isUnresolving) ||
         (!this.discussionResolved && this.isResolving);
       this.isSubmitting = true;
-      if (shouldMeasureTemperature && this.shouldMeasureNoteTemperature) {
-        this.runCommentTemperatureMeasurement('handleAddToReview');
-        return;
-      }
-
-      this.isMeasuringCommentTemperature = false;
 
       eventHub.$emit(clickType, { name: clickType });
       this.$emit(
-        'handleFormUpdateAddToReview',
+        'handle-form-update-add-to-review',
         this.updatedNoteBody,
         shouldResolve,
         this.$refs.editNoteForm,
@@ -393,9 +368,6 @@ export default {
           this.isSubmitting = false;
         },
       );
-    },
-    hasEmailParticipants() {
-      return this.getNoteableData.issue_email_participants?.length;
     },
   },
 };
@@ -420,6 +392,7 @@ export default {
         <markdown-editor
           ref="markdownEditor"
           :value="updatedNoteBody"
+          :data-exclude-commands="excludedCommands"
           :render-markdown-path="markdownPreviewPath"
           :markdown-docs-path="markdownDocsPath"
           :code-suggestions-config="codeSuggestionsConfig"
@@ -428,6 +401,7 @@ export default {
           :form-field-props="formFieldProps"
           :autosave-key="autosaveKey"
           :autocomplete-data-sources="autocompleteDataSources"
+          :thread-participants="threadParticipants"
           :disabled="shouldDisableField"
           supports-quick-actions
           :supports-table-of-contents="false"
@@ -443,15 +417,6 @@ export default {
           @handle-suggest-dismissed="() => $emit('handle-suggest-dismissed')"
         />
       </comment-field-layout>
-      <comment-temperature
-        v-if="glAbilities.measureCommentTemperature"
-        ref="commentTemperature"
-        v-model="updatedNoteBody"
-        :item-id="getNoteableData.id"
-        :item-type="getNoteableData.noteableType"
-        :user-id="currentUserId"
-        @save="onSaveHandler()"
-      />
       <div class="note-form-actions gl-font-size-0">
         <template v-if="showResolveDiscussionToggle">
           <label>

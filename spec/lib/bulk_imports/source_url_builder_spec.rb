@@ -12,10 +12,10 @@ RSpec.describe BulkImports::SourceUrlBuilder, feature_category: :importers do
   let(:entry) { Issue.new(iid: 1, title: 'hello world') }
 
   describe '#url' do
-    subject { described_class.new(context, entry) }
+    subject(:builder) { described_class.new(context, entry) }
 
     before do
-      allow(subject).to receive(:relation).and_return('issues')
+      allow(builder).to receive(:relation).and_return('issues')
     end
 
     context 'when relation is allowed' do
@@ -30,7 +30,7 @@ RSpec.describe BulkImports::SourceUrlBuilder, feature_category: :importers do
             '1'
           )
 
-          expect(subject.url).to eq(expected_url)
+          expect(builder.url).to eq(expected_url)
         end
       end
 
@@ -46,7 +46,7 @@ RSpec.describe BulkImports::SourceUrlBuilder, feature_category: :importers do
             '1'
           )
 
-          expect(subject.url).to eq(expected_url)
+          expect(builder.url).to eq(expected_url)
         end
       end
     end
@@ -55,15 +55,15 @@ RSpec.describe BulkImports::SourceUrlBuilder, feature_category: :importers do
       let(:entry) { 'not an ApplicationRecord' }
 
       it 'returns nil' do
-        expect(subject.url).to be_nil
+        expect(builder.url).to be_nil
       end
     end
 
     context 'when relation is not allowed' do
       it 'returns nil' do
-        allow(subject).to receive(:relation).and_return('not_allowed')
+        allow(builder).to receive(:relation).and_return('not_allowed')
 
-        expect(subject.url).to be_nil
+        expect(builder.url).to be_nil
       end
     end
 
@@ -71,7 +71,7 @@ RSpec.describe BulkImports::SourceUrlBuilder, feature_category: :importers do
       let(:entry) { Issue.new }
 
       it 'returns nil' do
-        expect(subject.url).to be_nil
+        expect(builder.url).to be_nil
       end
     end
   end

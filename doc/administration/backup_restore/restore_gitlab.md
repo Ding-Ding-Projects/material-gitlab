@@ -1,7 +1,7 @@
 ---
-stage: Tenant Scale
+stage: GitLab Dedicated
 group: Geo
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Restore GitLab
 ---
 
@@ -29,6 +29,18 @@ test the complete restore process before using it in production.
 
 ## Restore prerequisites
 
+### The backup directory must have enough free space
+
+Before a restore extracts the backup archive, GitLab checks the free space in the backup directory.
+The directory must have free space equal to at least three times the size of the archive.
+If there isn't enough space, or GitLab can't check, the restore stops before it extracts or
+restores any data.
+
+This check is an estimate. The restore can still run out of space if data expands beyond the
+estimate, or on other file systems.
+The check doesn't run when you [restore an untarred backup](#restore-untarred-backups).
+To skip it, see [Skip the disk space check](#skip-the-disk-space-check).
+
 ### The destination GitLab instance must already be working
 
 You need to have a working GitLab installation before you can perform a
@@ -44,7 +56,7 @@ The restore process handles existing data differently depending on the data type
 - Git repositories: If repositories with the same name already exist, the restore fails
   with a "repository already exists" error. For more information, see
   [issue 118459](https://gitlab.com/gitlab-org/gitlab/-/issues/118459).
-- File system data is attempted to be moved to a separate directory before restoration.
+- File system data is moved to a separate directory before restoration, if possible.
 - Object storage data is not automatically cleared. You must manually clear object storage
   buckets before restoring to avoid retaining orphaned data.
 
@@ -140,6 +152,10 @@ Certain configuration is coupled to data in PostgreSQL. For example:
 
 For more information, see [Data not included in backup](backup_gitlab.md#data-not-included-in-a-backup).
 
+Before you restore the backup, turn off any services in the target environment that were off when the backup was created.
+For example, if the container registry was off, the backup does not include container registry images.
+For more information, see [Container registry is not restored](troubleshooting_backup_gitlab.md#container-registry-is-not-restored).
+
 ### Restoring directories that are mount points
 
 If you're restoring into directories that are mount points, you must ensure these directories are
@@ -207,6 +223,8 @@ Install the correct GitLab version, and then try again.
 > The restore command requires [additional parameters](backup_gitlab.md#back-up-and-restore-for-installations-using-pgbouncer) when
 > your installation is using PgBouncer, for either performance reasons or when using it with a Patroni cluster.
 
+Before you reconfigure and start GitLab, [prepare the restored databases for queries](#prepare-the-restored-databases-for-queries).
+
 Run reconfigure on the PostgreSQL node:
 
 ```shell
@@ -236,17 +254,6 @@ sudo gitlab-rake gitlab:lfs:check
 sudo gitlab-rake gitlab:uploads:check
 ```
 
-After the restore is completed, it's recommended to generate database statistics to improve the database performance and avoid inconsistencies in the UI:
-
-1. Enter the [database console](https://docs.gitlab.com/omnibus/settings/database/#connecting-to-the-postgresql-database).
-1. Run the following:
-
-   ```sql
-   SET STATEMENT_TIMEOUT=0 ; ANALYZE VERBOSE;
-   ```
-
-There are ongoing discussions about integrating the command into the restore command, see [issue 276184](https://gitlab.com/gitlab-org/gitlab/-/issues/276184) for more details.
-
 Post-restore verification guides:
 
 - [Check GitLab configuration](../raketasks/maintenance.md#check-gitlab-configuration)
@@ -257,7 +264,7 @@ Post-restore verification guides:
 
 For GitLab installations using the Docker image or the GitLab Helm chart on a
 Kubernetes cluster, the restore task expects the restore directories to be
-empty. However, with Docker and Kubernetes volume mounts, some system level
+empty. However, with Docker and Kubernetes volume mounts, some system-level
 directories may be created at the volume roots, such as the `lost+found`
 directory found in Linux operating systems. These directories are usually owned
 by `root`, which can cause access permission errors because the restore Rake task
@@ -306,7 +313,11 @@ docker exec -it <name of container> gitlab-ctl status
 
 # Run the restore. NOTE: "_gitlab_backup.tar" is omitted from the name
 docker exec -it <name of container> gitlab-backup restore BACKUP=11493107454_2018_04_25_10.6.4-ce
+```
 
+Before you restart the container, [prepare the restored databases for queries](#prepare-the-restored-databases-for-queries).
+
+```shell
 # Restart the GitLab container
 docker restart <name of container>
 
@@ -369,11 +380,63 @@ docker exec -it <name of container> gitlab-rake gitlab:check SANITIZE=true
    ```
 
 1. Restore `/home/git/gitlab/.secret` if necessary.
+1. [Prepare the restored databases for queries](#prepare-the-restored-databases-for-queries).
 1. Restart GitLab:
 
    ```shell
    sudo service gitlab restart
    ```
+
+## Prepare the restored databases for queries
+
+After the database restore succeeds, gather optimizer statistics before you restart application
+processes or resume traffic.
+Until you analyze the restored tables, the query planner can choose inefficient plans and the UI can
+show inconsistent counts.
+Repeat this procedure for each distinct restored PostgreSQL database, including a separate CI database
+if your installation uses one.
+
+To prepare a database:
+
+1. Connect to the restored database with a PostgreSQL client.
+   Use a role that can analyze the restored tables.
+   To open a console, see [Start a database console](../troubleshooting/postgresql.md#start-a-database-console).
+1. Run these statements in the same interactive session:
+
+   ```sql
+   SET statement_timeout = 0;
+   ANALYZE VERBOSE;
+   ```
+
+1. Check the output for errors and skipped tables before you resume traffic.
+
+Database-wide `ANALYZE` includes partitioned parent tables.
+Autovacuum can analyze individual partitions, but does not analyze their parents.
+For more information, see [PostgreSQL statistics maintenance](https://www.postgresql.org/docs/current/routine-vacuuming.html#VACUUM-FOR-STATISTICS).
+
+### Prepare visibility maps (optional)
+
+`ANALYZE` gathers optimizer statistics but does not rebuild visibility maps.
+To prepare visibility maps before application traffic resumes, run `VACUUM (VERBOSE, ANALYZE)`:
+
+```sql
+SET statement_timeout = 0;
+VACUUM (VERBOSE, ANALYZE);
+```
+
+Run the statements separately in the same interactive session, outside a transaction block.
+
+> [!note]
+> `VACUUM` can take substantially longer than `ANALYZE` alone and can generate substantial I/O and
+> write-ahead log (WAL) data.
+
+If you defer the vacuum, index-only scans may require many heap reads.
+This can degrade query performance until the vacuum completes.
+Choose based on your restore window and workload requirements.
+Check the output for skipped tables.
+For more information, see [PostgreSQL visibility map maintenance](https://www.postgresql.org/docs/current/routine-vacuuming.html#VACUUM-FOR-VISIBILITY-MAP).
+
+Automatic post-restore analysis is proposed in [issue 276184](https://gitlab.com/gitlab-org/gitlab/-/issues/276184).
 
 ## Restoring only one or a few projects or groups from a backup
 
@@ -450,6 +513,32 @@ To disable these prompts, set the `GITLAB_ASSUME_YES` environment variable to `1
 
 The `force=yes` environment variable also disables these prompts.
 
+### Skip the disk space check
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/260096) in GitLab 19.5.
+
+{{< /history >}}
+
+Before a restore extracts the backup archive, GitLab
+[checks for enough free space](#the-backup-directory-must-have-enough-free-space).
+To skip this check, set the `BACKUP_SKIP_STORAGE_CHECK` environment variable to `true`.
+Skip the check only after you confirm your instance has enough storage.
+If storage fills up, the restore can fail or stop responding.
+
+- Linux package installations:
+
+  ```shell
+  sudo BACKUP_SKIP_STORAGE_CHECK=true gitlab-backup restore BACKUP=<backup-id>
+  ```
+
+- Self-compiled installations:
+
+  ```shell
+  sudo -u git -H BACKUP_SKIP_STORAGE_CHECK=true bundle exec rake gitlab:backup:restore BACKUP=<backup-id> RAILS_ENV=production
+  ```
+
 ### Excluding tasks on restore
 
 You can exclude specific tasks on restore by adding the environment variable `SKIP`, whose values are a comma-separated list of the following options:
@@ -508,6 +597,12 @@ For example:
 
 ### Restore specific repositories
 
+{{< history >}}
+
+- `SKIP_REPOSITORIES_PATHS` restore [changed](https://gitlab.com/gitlab-org/gitlab/-/issues/610910) in GitLab 19.4 to no longer remove repositories excluded from the backup.
+
+{{< /history >}}
+
 > [!warning]
 > GitLab 17.1 and earlier are [affected by a race condition](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/158412)
 > that can cause data loss. The problem affects repositories that have been forked and use GitLab
@@ -525,6 +620,15 @@ Both the groups and projects must exist in the specified backup or on the target
 > They do not apply to project or group database entries. If you created a repositories backup
 > with `SKIP=db`, by itself it cannot be used to restore specific repositories to a new instance.
 
+Setting either `REPOSITORIES_PATHS` or `SKIP_REPOSITORIES_PATHS` restores only specific
+repositories. During this kind of restore, repositories that already exist on the instance are not
+removed. You can therefore run several of these restores one after another, without a later restore
+removing the repositories that an earlier one restored.
+
+A full restore, where neither option is specified, instead removes any repository that is not part
+of the backup being restored. This clears stale repositories, for example repositories belonging to
+projects that were created after the backup was taken.
+
 For example, to restore all repositories for all projects in Group A (`group-a`), the repository for
 Project C in Group B (`group-b/project-c`), and skip the Project D in Group A (`group-a/project-d`):
 
@@ -538,6 +642,21 @@ Project C in Group B (`group-b/project-c`), and skip the Project D in Group A (`
 
   ```shell
   sudo -u git -H bundle exec rake gitlab:backup:restore BACKUP=<backup-id> REPOSITORIES_PATHS=group-a,group-b/project-c SKIP_REPOSITORIES_PATHS=group-a/project-d
+  ```
+
+To restore everything in the backup except the repositories for Project D in Group A
+(`group-a/project-d`):
+
+- Linux package installations:
+
+  ```shell
+  sudo gitlab-backup restore BACKUP=<backup-id> SKIP_REPOSITORIES_PATHS=group-a/project-d
+  ```
+
+- Self-compiled installations:
+
+  ```shell
+  sudo -u git -H bundle exec rake gitlab:backup:restore BACKUP=<backup-id> SKIP_REPOSITORIES_PATHS=group-a/project-d
   ```
 
 ### Restore untarred backups
@@ -572,7 +691,7 @@ When a server-side backup is collected, the restore process defaults to use the 
 node that hosts each repository is responsible for pulling the necessary backup data directly from object storage.
 
 1. [Configure a server-side backup destination in Gitaly](../gitaly/configure_gitaly.md#configure-server-side-backups).
-1. Start a server-side backup restore process and specifying the [ID of the backup](backup_archive_process.md#backup-id) you wish to restore:
+1. Start a server-side backup restore process, specifying the [ID of the backup](backup_archive_process.md#backup-id) you wish to restore:
 
 {{< tabs >}}
 

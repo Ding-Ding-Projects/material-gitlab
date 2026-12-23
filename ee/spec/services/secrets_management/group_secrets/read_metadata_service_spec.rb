@@ -79,6 +79,54 @@ RSpec.describe SecretsManagement::GroupSecrets::ReadMetadataService, :gitlab_sec
             expect(secret.protected).to be false
           end
         end
+
+        context 'when the user can create secrets but not read their metadata' do
+          let_it_be(:creator) { create(:user, reporter_of: group) }
+
+          let(:service) { described_class.new(group, creator) }
+
+          before do
+            update_group_secrets_permission(
+              user: user, group: group, actions: %w[create read_value], principal: { id: creator.id, type: 'User' }
+            )
+          end
+
+          it 'denies a plain read' do
+            expect { result }.to raise_error(SecretsManagement::SecretsManagerClient::ApiError, /permission denied/)
+          end
+
+          it 'reads as the application when the user holds the write capability' do
+            expect(service.execute(name, write_capability: 'create')).to be_success
+          end
+
+          it 'denies the read when the user lacks the write capability' do
+            expect { service.execute(name, write_capability: 'update') }
+              .to raise_error(SecretsManagement::SecretsManagerClient::ApiError, /permission denied/)
+          end
+
+          it 'keeps the permission error when the capability check fails' do
+            allow(service).to receive(:user_client).and_wrap_original do |original|
+              original.call.tap do |client|
+                allow(client).to receive(:capabilities_self)
+                  .and_raise(SecretsManagement::SecretsManagerClient::ApiError, 'unexpected response')
+              end
+            end
+
+            expect { service.execute(name, write_capability: 'create') }
+              .to raise_error(SecretsManagement::SecretsManagerClient::ApiError, /permission denied/)
+          end
+
+          it 'denies the read when the capability check returns no body' do
+            allow(service).to receive(:user_client).and_wrap_original do |original|
+              original.call.tap do |client|
+                allow(client).to receive(:capabilities_self).and_return(nil)
+              end
+            end
+
+            expect { service.execute(name, write_capability: 'create') }
+              .to raise_error(SecretsManagement::SecretsManagerClient::ApiError, /permission denied/)
+          end
+        end
       end
 
       context 'when the secret does not exist' do
@@ -96,6 +144,19 @@ RSpec.describe SecretsManagement::GroupSecrets::ReadMetadataService, :gitlab_sec
           expect(result).to be_error
           expect(result.message).to eq("Name can contain only letters, digits and '_'.")
         end
+      end
+    end
+
+    context 'when the active secrets manager stores an old root namespace' do
+      before do
+        provision_group_secrets_manager(secrets_manager, user)
+      end
+
+      include_context 'with an active secrets manager on an old root namespace'
+
+      it 'returns an error' do
+        expect(result).to be_error
+        expect(result.message).to eq('Secrets manager is not active')
       end
     end
 

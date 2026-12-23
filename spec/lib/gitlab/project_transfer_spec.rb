@@ -4,7 +4,7 @@ require 'fast_spec_helper'
 
 RSpec.describe Gitlab::ProjectTransfer, feature_category: :groups_and_projects do
   before do
-    @root_dir = File.join(Rails.root, "public", "uploads")
+    @root_dir = Rails.root.join("public/uploads").to_s
     @project_transfer = described_class.new
     allow(@project_transfer).to receive(:root_dir).and_return(@root_dir)
 

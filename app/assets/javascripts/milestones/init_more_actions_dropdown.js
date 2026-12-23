@@ -1,6 +1,7 @@
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
-import { parseBoolean } from '~/lib/utils/common_utils';
 import MoreActionsDropdown from '~/milestones/components/more_actions_dropdown.vue';
+import { ACTIONS_DROPDOWN_SIZES } from '~/milestones/constants';
 
 export default function InitMoreActionsDropdown() {
   const containers = document.querySelectorAll('.js-vue-milestone-actions');
@@ -44,7 +45,9 @@ export default function InitMoreActionsDropdown() {
         groupName,
         issueCount: Number(issueCount),
         mergeRequestCount: Number(mergeRequestCount),
-        size: size || 'medium',
+        size: Object.values(ACTIONS_DROPDOWN_SIZES).includes(size)
+          ? size
+          : ACTIONS_DROPDOWN_SIZES.medium,
       },
       component: MoreActionsDropdown,
     });

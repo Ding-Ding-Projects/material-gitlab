@@ -3,8 +3,33 @@
 // To regenerate, run: bin/rake gitlab:js:routes
 
 import { __jsr } from '~/lib/utils/path_helpers/core';
-import { hasOrganizationScopedPaths } from '~/lib/utils/path_helpers/utils';
+import { resolveOrganizationScope } from '~/lib/utils/path_helpers/utils';
 
+
+/**
+ * Generates the Rails route:
+ *
+ * - href: `/dashboard/duo_home(.:format)`
+ * - Path helper: `duo_home_dashboard_path`
+ * - URL helper: `duo_home_dashboard_url`
+ * - controller#action: `dashboard#duo_home`
+ *
+ * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
+ * @returns {string} route path
+ */
+export const duoHomeDashboardPath = /*#__PURE__*/ (...args) => {
+  const _duoHomeOrganizationDashboardPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"dashboard"],[2,[7,"/"],[2,[6,"duo_home"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]);
+  const _duoHomeDashboardPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"dashboard"],[2,[7,"/"],[2,[6,"duo_home"],[1,[2,[8,"."],[3,"format"]]]]]]]);
+
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _duoHomeOrganizationDashboardPath(organizationPath, ...routeArgs);
+  }
+
+  return _duoHomeDashboardPath(...routeArgs);
+};
 
 /**
  * Generates the Rails route:
@@ -14,17 +39,20 @@ import { hasOrganizationScopedPaths } from '~/lib/utils/path_helpers/utils';
  * - URL helper: `removed_dashboard_projects_url`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const removedDashboardProjectsPath = /*#__PURE__*/ (...args) => {
   const _removedOrganizationDashboardProjectsPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"dashboard"],[2,[7,"/"],[2,[6,"projects"],[2,[7,"/"],[2,[6,"removed"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
   const _removedDashboardProjectsPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"dashboard"],[2,[7,"/"],[2,[6,"projects"],[2,[7,"/"],[2,[6,"removed"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _removedOrganizationDashboardProjectsPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _removedOrganizationDashboardProjectsPath(organizationPath, ...routeArgs);
   }
 
-  return _removedDashboardProjectsPath(...args);
+  return _removedDashboardProjectsPath(...routeArgs);
 };
 
 /**
@@ -36,17 +64,20 @@ export const removedDashboardProjectsPath = /*#__PURE__*/ (...args) => {
  * - controller#action: `dashboard/orbit#show`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const vuerouteDashboardOrbitPath = /*#__PURE__*/ (...args) => {
   const _vuerouteOrganizationDashboardOrbitPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"vueroute":{},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"dashboard"],[2,[7,"/"],[2,[6,"orbit"],[2,[1,[2,[7,"/"],[5,[3,"vueroute"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]);
   const _vuerouteDashboardOrbitPath = /*#__PURE__*/ __jsr.r({"vueroute":{},"format":{}}, [2,[7,"/"],[2,[6,"dashboard"],[2,[7,"/"],[2,[6,"orbit"],[2,[1,[2,[7,"/"],[5,[3,"vueroute"]]]],[1,[2,[8,"."],[3,"format"]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _vuerouteOrganizationDashboardOrbitPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _vuerouteOrganizationDashboardOrbitPath(organizationPath, ...routeArgs);
   }
 
-  return _vuerouteDashboardOrbitPath(...args);
+  return _vuerouteDashboardOrbitPath(...routeArgs);
 };
 
 /**
@@ -58,16 +89,19 @@ export const vuerouteDashboardOrbitPath = /*#__PURE__*/ (...args) => {
  * - controller#action: `dashboard/orbit#show`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const dashboardOrbitPath = /*#__PURE__*/ (...args) => {
   const _organizationDashboardOrbitPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"dashboard"],[2,[7,"/"],[2,[6,"orbit"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]);
   const _dashboardOrbitPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"dashboard"],[2,[7,"/"],[2,[6,"orbit"],[1,[2,[8,"."],[3,"format"]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _organizationDashboardOrbitPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _organizationDashboardOrbitPath(organizationPath, ...routeArgs);
   }
 
-  return _dashboardOrbitPath(...args);
+  return _dashboardOrbitPath(...routeArgs);
 };
 

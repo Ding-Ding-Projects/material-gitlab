@@ -6,8 +6,12 @@
 <% within_text = @within_minutes > 0 ? within_minutes_text : within_seconds_text -%>
 <%=  _('We want to let you know %{username} has exceeded the Git rate limit due to them downloading more than %{max_project_downloads} project %{repositories_text} within %{within_text}.') % { username: sanitize_name(@user.name), max_project_downloads: @max_project_downloads, repositories_text: repositories_text, within_text: within_text } %>
 
-<% if @auto_ban_enabled -%>
-<%= _('Because you enabled auto-banning, we have also automatically banned this user from %{scope}. If this is a mistake, you can unban them: %{url}.') % { scope: @ban_scope, url: @banned_page_url } %>
+<% if @ip_address.present? -%>
+<%= _('The request that exceeded the rate limit came from IP address %{ip_address}.') % { ip_address: @ip_address } %>
 
 <% end -%>
-<%= _('You can adjust rules on auto-banning here: %{url}.') % { url: @settings_page_url } %>
+<% if @auto_ban_enabled -%>
+<%= _('Because you enabled auto-banning, we have also automatically banned this user from %{scope}. If this is a mistake, go to %{url} to unban them.') % { scope: @ban_scope, url: @banned_page_url } %>
+
+<% end -%>
+<%= _('Go to %{url} to adjust rules on auto-banning.') % { url: @settings_page_url } %>

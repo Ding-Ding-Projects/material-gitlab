@@ -19,13 +19,16 @@ module Projects
       DownloadLinksRequestEntityTooLargeError = Class.new(StandardError)
       DownloadLinksRequestTooManyRequestsError = Class.new(StandardError)
       DownloadLinksRequestUnauthorizedError = Class.new(DownloadLinksError)
+      UntrustedAuthorizationOriginError = Class.new(DownloadLinksError)
 
       attr_reader :remote_uri
 
-      def initialize(project, remote_uri: nil)
+      def initialize(project, remote_uri: nil, authorization_header: nil, authorization_origin: nil)
         super(project)
 
         @remote_uri = remote_uri
+        @authorization_header = authorization_header
+        @authorization_origin = authorization_origin
       end
 
       # - oids: hash of oids to query. The structure is { lfs_file_oid => lfs_file_size }
@@ -72,7 +75,9 @@ module Projects
       end
 
       def download_links_for(oids)
-        response = ::Import::Clients::HTTP.post(remote_uri, body: request_body(oids), headers: headers)
+        response = ::Import::Clients::HTTP.post(
+          remote_uri, body: request_body(oids), headers: headers, **redirect_options
+        )
 
         raise DownloadLinksRequestTooManyRequestsError if response.too_many_requests?
         raise DownloadLinksRequestEntityTooLargeError if response.request_entity_too_large?
@@ -126,10 +131,37 @@ module Projects
       end
 
       def headers
-        {
+        request_headers = {
           'Accept' => LfsRequest::CONTENT_TYPE,
           'Content-Type' => LfsRequest::CONTENT_TYPE
-        }.freeze
+        }
+
+        if authorization_header?
+          validate_authorization_origin!
+          request_headers['Authorization'] = @authorization_header
+        end
+
+        request_headers.freeze
+      end
+
+      def redirect_options
+        authorization_header? ? { follow_redirects: false } : {}
+      end
+
+      def authorization_header?
+        @authorization_header.present?
+      end
+
+      def validate_authorization_origin!
+        trusted = @authorization_origin && remote_uri.userinfo.nil? &&
+          origin(remote_uri) == origin(@authorization_origin)
+        return if trusted
+
+        raise UntrustedAuthorizationOriginError, 'LFS endpoint does not match the repository origin'
+      end
+
+      def origin(uri)
+        [uri.scheme&.downcase, uri.host&.downcase, uri.port]
       end
 
       def add_credentials(link)

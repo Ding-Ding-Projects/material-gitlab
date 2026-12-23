@@ -6,12 +6,6 @@ import { __, sprintf } from '~/locale';
 
 export default {
   name: 'RuleControls',
-  i18n: {
-    edit: __('Edit'),
-    remove: __('Delete'),
-    editItemLabel: __('Edit %{ruleName}'),
-    removeItemLabel: __('Delete %{ruleName}'),
-  },
   components: {
     GlButton,
   },
@@ -26,12 +20,12 @@ export default {
   },
   computed: {
     editAriaLabel() {
-      return sprintf(this.$options.i18n.editItemLabel, {
+      return sprintf(__('Edit %{ruleName}'), {
         ruleName: this.rule.name,
       });
     },
     deleteAriaLabel() {
-      return sprintf(this.$options.i18n.removeItemLabel, {
+      return sprintf(__('Delete %{ruleName}'), {
         ruleName: this.rule.name,
       });
     },
@@ -48,7 +42,7 @@ export default {
       v-gl-tooltip
       category="tertiary"
       icon="pencil"
-      :title="$options.i18n.edit"
+      :title="__('Edit')"
       :aria-label="editAriaLabel"
       data-testid="edit-rule-button"
       @click="requestEditRule(rule)"
@@ -58,7 +52,7 @@ export default {
       class="gl-ml-2"
       category="tertiary"
       icon="remove"
-      :title="$options.i18n.remove"
+      :title="__('Delete')"
       :aria-label="deleteAriaLabel"
       data-testid="delete-rule-button"
       @click="requestDeleteRule(rule)"

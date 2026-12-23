@@ -52,12 +52,16 @@ describe('Epic boards new epic form', () => {
     await nextTick();
   });
 
-  it('fetches board when creating epic and emits add-new-epic event', async () => {
-    await submitForm(wrapper);
-    await waitForPromises();
+  describe('when creating epic', () => {
+    beforeEach(async () => {
+      await submitForm(wrapper);
+      await waitForPromises();
+    });
 
-    expect(epicBoardQueryHandlerSuccess).toHaveBeenCalled();
-    expect(wrapper.emitted('add-new-epic')[0][0]).toMatchObject({ title: 'Foo' });
+    it('fetches board and emits add-new-epic event', () => {
+      expect(epicBoardQueryHandlerSuccess).toHaveBeenCalled();
+      expect(wrapper.emitted('add-new-epic')[0][0]).toMatchObject({ title: 'Foo' });
+    });
   });
 
   it('renders board-new-item component', () => {
@@ -77,10 +81,14 @@ describe('Epic boards new epic form', () => {
     expect(groupSelect.exists()).toBe(true);
   });
 
-  it('emits event `toggle-new-form` when `board-new-item` emits form-cancel event', async () => {
-    findBoardNewItem().vm.$emit('form-cancel');
+  describe('when `board-new-item` emits form-cancel event', () => {
+    beforeEach(async () => {
+      findBoardNewItem().vm.$emit('form-cancel');
+      await nextTick();
+    });
 
-    await nextTick();
-    expect(wrapper.emitted('toggle-new-form')).toHaveLength(1);
+    it('emits event `toggle-new-form`', () => {
+      expect(wrapper.emitted('toggle-new-form')).toHaveLength(1);
+    });
   });
 });

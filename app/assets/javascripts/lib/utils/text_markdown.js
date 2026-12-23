@@ -452,7 +452,6 @@ export function insertMarkdownText({
   selected = selectSurroundingTags(textArea, tag) ?? selected;
 
   let removedLastNewLine = false;
-  let removedFirstNewLine = false;
   let currentLineEmpty = false;
   const selectedLength = selected.length;
   const { selectionStart: textAreaSelectionStart, selectionEnd: textAreaSelectionEnd } =
@@ -479,12 +478,6 @@ export function insertMarkdownText({
     }
   }
 
-  // Remove the first newline
-  if (selected.indexOf('\n') === 0) {
-    removedFirstNewLine = true;
-    selected = selected.replace(/\n+/, '');
-  }
-
   // Remove the last newline
   if (textArea) {
     if (textArea.selectionEnd - textArea.selectionStart > selected.replace(/\n$/, '').length) {
@@ -497,6 +490,10 @@ export function insertMarkdownText({
       selected = selected.replace(/\n$/, '');
     }
   }
+
+  // Remove leading newlines
+  const [leadingNewLines] = selected.match(/^\n*/);
+  selected = selected.slice(leadingNewLines.length);
 
   const selectedSplit = selected.split('\n');
 
@@ -560,9 +557,7 @@ export function insertMarkdownText({
     textToUpdate = getSelectedWithTags();
   }
 
-  if (removedFirstNewLine) {
-    textToUpdate = `\n${textToUpdate}`;
-  }
+  textToUpdate = `${leadingNewLines}${textToUpdate}`;
 
   if (removedLastNewLine) {
     textToUpdate += '\n';

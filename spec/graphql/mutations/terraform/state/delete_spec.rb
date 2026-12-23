@@ -17,16 +17,16 @@ RSpec.describe Mutations::Terraform::State::Delete do
   end
 
   it { expect(described_class.graphql_name).to eq('TerraformStateDelete') }
-  it { expect(described_class).to require_graphql_authorizations(:admin_terraform_state) }
+  it { expect(described_class).to require_graphql_authorizations(:delete_terraform_state) }
 
   describe '#resolve' do
     let(:global_id) { state.to_global_id }
 
-    subject { mutation.resolve(id: global_id) }
+    subject(:result) { mutation.resolve(id: global_id) }
 
     context 'user does not have permission' do
       it 'raises an error', :aggregate_failures do
-        expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+        expect { result }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
         expect { state.reload }.not_to raise_error
       end
     end
@@ -42,7 +42,7 @@ RSpec.describe Mutations::Terraform::State::Delete do
           expect(service).to receive(:execute).once.and_return(ServiceResponse.success)
         end
 
-        subject
+        result
       end
     end
 
@@ -50,7 +50,7 @@ RSpec.describe Mutations::Terraform::State::Delete do
       let(:global_id) { current_user.to_global_id }
 
       it 'raises an error', :aggregate_failures do
-        expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+        expect { result }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
         expect { state.reload }.not_to raise_error
       end
     end

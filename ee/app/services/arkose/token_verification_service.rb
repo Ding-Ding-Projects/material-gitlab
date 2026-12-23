@@ -2,18 +2,33 @@
 
 module Arkose
   class TokenVerificationService
-    attr_reader :session_token, :user, :email, :response
+    attr_reader :session_token, :user, :email, :username, :user_agent, :response
 
     ARKOSE_LABS_DEFAULT_NAMESPACE = 'client'
     ARKOSE_LABS_DEFAULT_SUBDOMAIN = 'verify-api'
 
-    def initialize(session_token:, user: nil, email: nil)
+    def initialize(session_token:, user: nil, email: nil, username: nil, user_agent: nil)
       @session_token = session_token
       @user = user
       @email = email
+      @username = username
+      @user_agent = user_agent
     end
 
     def execute
+      return fallback('Arkose is unavailable') if settings.arkose_fallback_required?(user: user, user_agent: user_agent)
+      return ServiceResponse.success unless settings.arkose_challenge_required?(user: user, user_agent: user_agent)
+
+      result = verify_token
+      return result if result.success?
+      return result unless arkose_down?
+
+      skip_challenge
+    end
+
+    private
+
+    def verify_token
       parsed_response = Gitlab::HTTP.perform_request(
         Net::HTTP::Post,
         arkose_verify_url,
@@ -29,32 +44,35 @@ module Arkose
         return error
       end
 
-      RecordUserDataService.new(response: response, user: user).execute if user
       AntiAbuse::IdentityVerification::ArkoseFailOpen.track_token_verification_result(success: true)
 
       if response.allowlisted? || response.challenge_solved?
+        RecordUserDataService.new(response: response, user: user).execute if user
         logger.log_successful_token_verification
         return success
       end
 
       logger.log_unsolved_challenge
       error
-    rescue StandardError => error
-      Gitlab::ErrorTracking.track_exception(error)
+    rescue StandardError => e
+      Gitlab::ErrorTracking.track_exception(e)
       logger.log_failed_token_verification
       AntiAbuse::IdentityVerification::ArkoseFailOpen.track_token_verification_result(success: false)
 
-      # Allow user to proceed when we can't verify the token for some
-      # unexpected reason (e.g. ArkoseLabs is down)
-      user&.assume_low_risk!(reason: 'Unrecoverable Arkose error')
-      success
+      return fallback('Unrecoverable Arkose error') unless response
+      return error if response.invalid_token?
+      return success if response.allowlisted? || response.challenge_solved?
+
+      error
     end
 
-    private
+    def settings
+      ::AntiAbuse::IdentityVerification::Settings
+    end
 
     def body
       data = {
-        private_key: AntiAbuse::IdentityVerification::Settings.arkose_private_api_key,
+        private_key: settings.arkose_private_api_key,
         session_token: session_token
       }
 
@@ -72,7 +90,8 @@ module Arkose
       @logger ||= ::Arkose::Logger.new(
         session_token: session_token,
         user: user,
-        verify_response: response
+        verify_response: response,
+        username: username
       )
     end
 
@@ -88,9 +107,23 @@ module Arkose
     end
 
     def success
-      verify_response = response || ::Arkose::VerifyResponse.new({})
+      ServiceResponse.success(payload: { response: response })
+    end
 
-      ServiceResponse.success(payload: { response: verify_response })
+    def skip_challenge
+      logger.log_challenge_skipped
+      fallback('Arkose is down')
+    end
+
+    def arkose_down?
+      Arkose::StatusService.new.execute.error?
+    end
+
+    def fallback(reason)
+      fallback_response = AntiAbuse::IdentityVerification::ArkoseFallbackResponse.new(reason)
+      RecordUserDataService.new(response: fallback_response, user: user).execute if user
+
+      ServiceResponse.success(payload: { response: fallback_response })
     end
 
     def error

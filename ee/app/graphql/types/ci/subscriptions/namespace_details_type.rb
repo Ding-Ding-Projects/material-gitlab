@@ -8,6 +8,8 @@ module Types
 
         connection_type_class Types::CountableConnectionType
 
+        authorize_granular_token parent_authorizes: :read_pipeline_subscription
+
         field :id, GraphQL::Types::ID,
           null: false,
           description: 'ID of the project.'

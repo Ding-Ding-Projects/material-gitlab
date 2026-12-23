@@ -51,30 +51,32 @@ describe('SaasGroupRolesCrud component', () => {
     });
   });
 
-  it.each([true, false])(
-    'calls roles query with expected data when customRoles is $customRoles',
-    (customRoles) => {
+  describe.each([true, false])('when customRoles is %s', (customRoles) => {
+    beforeEach(() => {
       createComponent({ customRoles });
+    });
 
+    it('calls roles query with expected data', () => {
       expect(defaultRolesQueryHandler).toHaveBeenCalledWith({
         fullPath: 'group/path',
         includeCustomRoles: customRoles,
       });
-    },
-  );
+    });
+  });
 
-  it.each`
+  describe.each`
     newRolePath        | expectedOptions
     ${null}            | ${[]}
     ${'new/role/path'} | ${[newCustomRoleOption]}
-  `(
-    'passes expected new role options to roles crud when newRolePath is $newRolePath',
-    ({ newRolePath, expectedOptions }) => {
+  `('when newRolePath is $newRolePath', ({ newRolePath, expectedOptions }) => {
+    beforeEach(() => {
       createComponent({ newRolePath });
+    });
 
+    it('passes expected new role options to roles crud', () => {
       expect(findRolesCrud().props('newRoleOptions')).toEqual(expectedOptions);
-    },
-  );
+    });
+  });
 
   describe('when query is finished', () => {
     beforeEach(() => createComponent());
@@ -87,10 +89,14 @@ describe('SaasGroupRolesCrud component', () => {
       expect(findRolesCrud().props('loading')).toBe(false);
     });
 
-    it('refetches query when role is deleted', () => {
-      findRolesCrud().vm.$emit('deleted');
+    describe('when role is deleted', () => {
+      beforeEach(() => {
+        findRolesCrud().vm.$emit('deleted');
+      });
 
-      expect(defaultRolesQueryHandler).toHaveBeenCalledTimes(2);
+      it('refetches query', () => {
+        expect(defaultRolesQueryHandler).toHaveBeenCalledTimes(2);
+      });
     });
   });
 

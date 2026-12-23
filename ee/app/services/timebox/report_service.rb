@@ -5,10 +5,8 @@ module Timebox
   #
   # 1. `Timebox::EventAggregationService` fetches -
   #     resource events (e.g., ResourceStateEvent) for issues and tasks for a timebox.
-  # 2. `Gitlab::Timebox::SnapshotBuilder` reconstructs the ending states of issues and tasks for a timebox
-  #     for each date in the timebox using the fetched resource events.
-  #     A Snapshot contains the point-in-time states of issues and tasks for a date.
-  # 3. Each Snapshot can be turned into `Gitlab::Timebox::BurnchartDataPoint`, a data point for a burnchart.
+  # 2. `Gitlab::Timebox::BurnchartBuilder` replays the fetched resource events and builds
+  #     a burnchart data point for each date that has a change, from running totals.
   class ReportService
     NULL_STATS_DATA = {
       incomplete: { count: 0, weight: 0 },
@@ -33,8 +31,10 @@ module Timebox
       return agg_service_response unless agg_service_response.success?
 
       resource_events = agg_service_response.payload[:resource_events]
-      snapshots = Gitlab::Timebox::SnapshotBuilder.new(timebox, resource_events).build
-      chart_data = Gitlab::Timebox::BurnchartDataPoint.build_data(timebox, snapshots).map(&:to_h)
+      builder = Gitlab::Timebox::BurnchartBuilder.new(timebox, resource_events)
+      chart_data = builder.build
+
+      return error(:too_many_data_points) if builder.limit_exceeded?
 
       success(chart_data: chart_data)
     end
@@ -56,6 +56,8 @@ module Timebox
                   format(_('%{timebox_type} does not support burnup charts'), timebox_type: timebox_type)
                 when :missing_dates
                   format(_('%{timebox_type} must have a start and due date'), timebox_type: timebox_type)
+                when :too_many_data_points
+                  _('Burnup chart could not be generated due to too many data points')
                 end
 
       ServiceResponse.error(message: message, payload: { code: code })

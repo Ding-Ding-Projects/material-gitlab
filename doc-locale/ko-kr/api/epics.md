@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Product Planning
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: 에픽 API (지원 중단됨)
 description: "에픽의 공식 GitLab API 문서를 검토하세요. 그룹 내에서 에픽을 프로그래밍 방식으로 나열, 생성, 업데이트 및 삭제하는 방법을 알아보세요."
 ---

@@ -30,7 +30,7 @@ module WorkerContext
 
     private
 
-    BATCH_CONTEXT_KEY = "#{name}_batch_context"
+    BATCH_CONTEXT_KEY = "#{name}_batch_context".freeze
 
     def batch_context
       Thread.current[BATCH_CONTEXT_KEY]
@@ -60,6 +60,17 @@ module WorkerContext
   end
 
   def with_context(context, &block)
-    Gitlab::ApplicationContext.new(**context).use { yield(**context) }
+    application_context = Gitlab::ApplicationContext.new(**context)
+
+    application_context.use do
+      organization = application_context.organization
+
+      next yield(**context) unless organization
+
+      ::Current.with_organization(organization) do
+        # `with_organization` does not call `Current.data_context=`, which adds the data context for enqueued jobs.
+        Gitlab::ApplicationContext.with_context(data_context: ::Current.data_context) { yield(**context) }
+      end
+    end
   end
 end

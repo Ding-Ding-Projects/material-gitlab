@@ -14,7 +14,7 @@ RSpec.describe 'Merge request > User sees deployment widget', :js, feature_categ
     let(:ref) { merge_request.target_branch }
     let(:sha) { project.commit(ref).id }
     let(:pipeline) { create(:ci_pipeline, sha: sha, project: project, ref: ref) }
-    let!(:manual) {}
+    let!(:manual) { nil }
     let(:build) { create(:ci_build, :with_deployment, environment: environment.name, pipeline: pipeline) }
     let!(:deployment) { build.deployment }
 
@@ -52,9 +52,9 @@ RSpec.describe 'Merge request > User sees deployment widget', :js, feature_categ
           visit project_merge_request_path(project, merge_request)
           wait_for_requests
 
-          expect(page).to have_selector('.js-deployment-info', count: 1)
+          expect(page).to have_css('.js-deployment-info', count: 1)
           expect(find('.js-deploy-env-name')[:title]).to have_text(environment.name)
-          expect(find('.js-deploy-env-name')[:title]).not_to have_text(environment2.name)
+          expect(find('.js-deploy-env-name')[:title]).to have_no_text(environment2.name)
         end
       end
     end
@@ -69,7 +69,7 @@ RSpec.describe 'Merge request > User sees deployment widget', :js, feature_categ
         wait_for_requests
 
         assert_env_widget("Failed to deploy to", environment.name)
-        expect(page).not_to have_css('[data-testid="deployment-time"]')
+        expect(page).to have_no_css('[data-testid="deployment-time"]')
       end
     end
 
@@ -83,7 +83,7 @@ RSpec.describe 'Merge request > User sees deployment widget', :js, feature_categ
         wait_for_requests
 
         assert_env_widget("Deploying to", environment.name)
-        expect(page).not_to have_css('[data-testid="deployment-time"]')
+        expect(page).to have_no_css('[data-testid="deployment-time"]')
       end
     end
 
@@ -96,7 +96,7 @@ RSpec.describe 'Merge request > User sees deployment widget', :js, feature_categ
         wait_for_requests
 
         assert_env_widget("Will deploy to", environment.name)
-        expect(page).not_to have_css('[data-testid="deployment-time"]')
+        expect(page).to have_no_css('[data-testid="deployment-time"]')
       end
     end
 
@@ -110,7 +110,7 @@ RSpec.describe 'Merge request > User sees deployment widget', :js, feature_categ
         wait_for_requests
 
         assert_env_widget("Canceled deployment to", environment.name)
-        expect(page).not_to have_css('[data-testid="deployment-time"]')
+        expect(page).to have_no_css('[data-testid="deployment-time"]')
       end
     end
 
@@ -131,14 +131,14 @@ RSpec.describe 'Merge request > User sees deployment widget', :js, feature_categ
           find('.js-stop-env').click
         end
 
-        expect(page).to have_selector('.js-redeploy-action')
+        expect(page).to have_css('.js-redeploy-action')
       end
 
       context 'for reporter' do
         let(:role) { :reporter }
 
         it 'does not show stop button' do
-          expect(page).not_to have_selector('.js-stop-env')
+          expect(page).to have_no_css('.js-stop-env')
         end
       end
     end

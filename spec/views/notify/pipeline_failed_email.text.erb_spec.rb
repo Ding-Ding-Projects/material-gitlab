@@ -1,4 +1,5 @@
 # frozen_string_literal: true
+
 require 'spec_helper'
 
 RSpec.describe 'notify/pipeline_failed_email.text.erb', feature_category: :continuous_integration do

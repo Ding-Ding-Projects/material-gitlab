@@ -20,15 +20,19 @@ describe('ProjectDependenciesFilteredSearch', () => {
     name: 'main',
   };
 
-  const createComponent = ({ provide = {} } = {}) => {
+  const createComponent = ({ glFeatures = {}, glAbilities = {}, provide = {} } = {}) => {
     wrapper = shallowMount(ProjectDependenciesFilteredSearch, {
       provide: {
         projectFullPath: 'gitlab-org/my-project',
         defaultBranchContext,
         glFeatures: {
-          maliciousPackageDetection: true,
           vulnerabilitiesAcrossContexts: true,
           projectDependencyTrackedRef: true,
+          ...glFeatures,
+        },
+        glAbilities: {
+          readAdvancedDependencyManagement: true,
+          ...glAbilities,
         },
         ...provide,
       },
@@ -56,7 +60,7 @@ describe('ProjectDependenciesFilteredSearch', () => {
     ${'Component'}   | ${{ title: 'Component', type: 'component_names', multiSelect: true, token: ComponentToken, operators: OPERATORS_IS }}
     ${'Version'}     | ${{ title: 'Version', type: 'component_versions', multiSelect: true, token: VersionToken, operators: OPERATORS_IS_NOT }}
     ${'Activity'}    | ${{ title: 'Activity', type: 'component_activity', multiSelect: false, token: ActivityToken, operators: OPERATORS_IS }}
-    ${'Malware'}     | ${{ title: 'Malware', type: 'malware', multiSelect: false, token: MalwareToken, operators: OPERATORS_IS }}
+    ${'Malware'}     | ${{ title: 'Malware (default branch only)', type: 'malware', multiSelect: false, token: MalwareToken, operators: OPERATORS_IS }}
     ${'Tracked ref'} | ${{ title: 'Tracked ref', type: 'trackedRefIds', multiSelect: true, token: TrackedRefToken, operators: OPERATORS_OR }}
   `('contains a "$tokenTitle" search token', ({ tokenConfig }) => {
     expect(findDependenciesFilteredSearch().props('tokens')).toMatchObject(
@@ -84,58 +88,65 @@ describe('ProjectDependenciesFilteredSearch', () => {
       ]);
     });
 
-    it.each`
-      scenario                          | provide
-      ${'projectFullPath is missing'}   | ${{ projectFullPath: '' }}
-      ${'defaultBranchContext is null'} | ${{ defaultBranchContext: null }}
-    `('is not shown and pre-selects nothing when $scenario', ({ provide }) => {
-      createComponent({ provide });
+    describe.each`
+      scenario                           | provide
+      ${'projectFullPath is missing'}    | ${{ projectFullPath: '' }}
+      ${'defaultBranchContext is null'}  | ${{ defaultBranchContext: null }}
+      ${'the ES ability is not granted'} | ${{ glAbilities: { readAdvancedDependencyManagement: false } }}
+    `('when $scenario', ({ provide }) => {
+      beforeEach(() => {
+        createComponent({ provide });
+      });
 
-      expect(findTokenTypes()).not.toContain('trackedRefIds');
-      expect(findInitialValue()).toEqual([]);
+      it('is not shown and pre-selects nothing', () => {
+        expect(findTokenTypes()).not.toContain('trackedRefIds');
+        expect(findInitialValue()).toEqual([]);
+      });
     });
   });
 
-  it('does not include the malware token when maliciousPackageDetection feature flag is disabled', () => {
-    createComponent({
-      provide: {
-        glFeatures: {
-          maliciousPackageDetection: false,
-          vulnerabilitiesAcrossContexts: true,
-          projectDependencyTrackedRef: true,
-        },
-      },
+  describe('when `readAdvancedDependencyManagement` ability is disabled', () => {
+    beforeEach(() => {
+      createComponent({ glAbilities: { readAdvancedDependencyManagement: false } });
     });
 
-    const tokenTypes = findTokenTypes();
-
-    expect(tokenTypes).not.toContain('malware');
-    expect(tokenTypes).toMatchObject([
-      'component_names',
-      'component_versions',
-      'component_activity',
-      'trackedRefIds',
-    ]);
+    it('does not include the malware token', () => {
+      expect(findTokenTypes()).not.toContain('malware');
+    });
   });
 
-  it('does not include the tracked ref token when vulnerabilitiesAcrossContexts and projectDependencyTrackedRef feature flags are disabled', () => {
-    createComponent({
-      provide: {
-        projectFullPath: 'gitlab-org/my-project',
+  describe('when vulnerabilitiesAcrossContexts and projectDependencyTrackedRef feature flags are disabled', () => {
+    beforeEach(() => {
+      createComponent({
         glFeatures: {
           vulnerabilitiesAcrossContexts: false,
           projectDependencyTrackedRef: false,
         },
-      },
+      });
     });
 
-    const tokenTypes = findTokenTypes();
+    it('does not include the tracked ref token', () => {
+      const tokenTypes = findTokenTypes();
 
-    expect(tokenTypes).not.toContain('trackedRefIds');
-    expect(tokenTypes).toMatchObject([
-      'component_names',
-      'component_versions',
-      'component_activity',
-    ]);
+      expect(tokenTypes).not.toContain('trackedRefIds');
+      expect(tokenTypes).toMatchObject([
+        'component_names',
+        'component_versions',
+        'component_activity',
+        'malware',
+      ]);
+    });
+  });
+
+  describe('when there is no tracked ref token', () => {
+    beforeEach(() => {
+      createComponent({ provide: { defaultBranchContext: null } });
+    });
+
+    it('titles the malware token without the default branch caveat', () => {
+      expect(findDependenciesFilteredSearch().props('tokens')).toContainEqual(
+        expect.objectContaining({ type: 'malware', title: 'Malware' }),
+      );
+    });
   });
 });

@@ -4,11 +4,11 @@ require 'spec_helper'
 
 RSpec.describe UploadChecksumWorker, feature_category: :geo_replication do
   describe '#perform' do
-    subject { described_class.new }
+    subject(:worker) { described_class.new }
 
     context 'without a valid record' do
       it 'rescues ActiveRecord::RecordNotFound' do
-        expect { subject.perform(non_existing_record_id) }.not_to raise_error
+        expect { worker.perform(non_existing_record_id) }.not_to raise_error
       end
     end
 
@@ -22,12 +22,12 @@ RSpec.describe UploadChecksumWorker, feature_category: :geo_replication do
 
       it 'calls calculate_checksum!' do
         expect(upload).to receive(:calculate_checksum!)
-        subject.perform(upload.id)
+        worker.perform(upload.id)
       end
 
       it 'calls save!' do
         expect(upload).to receive(:save!)
-        subject.perform(upload.id)
+        worker.perform(upload.id)
       end
     end
   end

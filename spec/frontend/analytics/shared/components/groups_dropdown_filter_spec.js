@@ -35,11 +35,7 @@ describe('GroupsDropdownFilter component', () => {
   let wrapper;
   let mockHandler;
 
-  const createComponent = async ({
-    mountFn = shallowMountExtended,
-    props = {},
-    stubs = {},
-  } = {}) => {
+  const createComponent = async ({ mountFn = shallowMountExtended, props = {} } = {}) => {
     mockHandler = jest.fn().mockResolvedValue({
       data: { groups: { nodes: mockGroups } },
     });
@@ -54,7 +50,6 @@ describe('GroupsDropdownFilter component', () => {
       stubs: {
         GlButton,
         GlCollapsibleListbox,
-        ...stubs,
       },
     });
 
@@ -100,27 +95,53 @@ describe('GroupsDropdownFilter component', () => {
       });
     });
 
-    it('should apply the correct queryParams when making an API call', async () => {
+    describe('when making an API call', () => {
+      beforeEach(async () => {
+        findDropdown().vm.$emit('search', 'gitlab');
+
+        await waitForPromises();
+      });
+
+      it('should apply the correct queryParams', () => {
+        expect(mockHandler).toHaveBeenCalledWith(
+          expect.objectContaining({
+            search: 'gitlab',
+            ...mockQueryParams,
+          }),
+        );
+      });
+    });
+
+    it('should rank results by relevance while searching', async () => {
       findDropdown().vm.$emit('search', 'gitlab');
 
       await waitForPromises();
 
       expect(mockHandler).toHaveBeenCalledWith(
-        expect.objectContaining({
-          search: 'gitlab',
-          ...mockQueryParams,
-        }),
+        expect.objectContaining({ search: 'gitlab', sort: 'similarity' }),
       );
     });
 
-    it('should not make an API call when search query is below minimum search length', async () => {
-      mockHandler.mockClear();
+    describe('when there is no search term', () => {
+      it('should sort by name', () => {
+        expect(mockHandler).toHaveBeenCalledWith(
+          expect.objectContaining({ search: '', sort: 'name_asc' }),
+        );
+      });
+    });
 
-      findDropdown().vm.$emit('search', 'hi');
+    describe('when search query is below minimum search length', () => {
+      beforeEach(async () => {
+        mockHandler.mockClear();
 
-      await waitForPromises();
+        findDropdown().vm.$emit('search', 'hi');
 
-      expect(mockHandler).toHaveBeenCalledTimes(0);
+        await waitForPromises();
+      });
+
+      it('should not make an API call', () => {
+        expect(mockHandler).toHaveBeenCalledTimes(0);
+      });
     });
   });
 
@@ -160,15 +181,19 @@ describe('GroupsDropdownFilter component', () => {
         expect(findSelectedGroupsLabel().text()).toBe(mockGroups[0].name);
       });
 
-      it('clears all selected items when the clear all button is clicked', async () => {
-        await selectDropdownItemAtIndex([0, 1]);
+      describe('with two groups selected', () => {
+        beforeEach(async () => {
+          await selectDropdownItemAtIndex([0, 1]);
+        });
 
-        expect(findSelectedGroupsLabel().text()).toBe('2 groups selected');
+        it('clears all selected items on reset', async () => {
+          expect(findSelectedGroupsLabel().text()).toBe('2 groups selected');
 
-        await findDropdown().vm.$emit('reset');
+          await findDropdown().vm.$emit('reset');
 
-        expect(findSelectedGroupsLabel().text()).toBe('Select a group');
-        expect(wrapper.emitted('selected')).toEqual([[[]]]);
+          expect(findSelectedGroupsLabel().text()).toBe('Select a group');
+          expect(wrapper.emitted('selected')).toEqual([[[]]]);
+        });
       });
     });
   });
@@ -221,13 +246,17 @@ describe('GroupsDropdownFilter component', () => {
         expect(findDropdownItems()).toHaveLength(3);
       });
 
-      it('renders an avatar when the group has an avatarUrl', () => {
-        expect(findDropdownButtonAvatarAtIndex(0).props('src')).toBe(mockGroups[0].avatarUrl);
-        expect(findDropdownButtonIdentIconAtIndex(0).exists()).toBe(false);
+      describe('when the group has an avatarUrl', () => {
+        it('renders an avatar', () => {
+          expect(findDropdownButtonAvatarAtIndex(0).props('src')).toBe(mockGroups[0].avatarUrl);
+          expect(findDropdownButtonIdentIconAtIndex(0).exists()).toBe(false);
+        });
       });
 
-      it("does not render an avatar when the group doesn't have an avatarUrl", () => {
-        expect(findDropdownButtonAvatarAtIndex(1).props('src')).toEqual(null);
+      describe("when the group doesn't have an avatarUrl", () => {
+        it('does not render an avatar', () => {
+          expect(findDropdownButtonAvatarAtIndex(1).props('src')).toEqual(null);
+        });
       });
 
       it('renders the group name', () => {
@@ -244,29 +273,41 @@ describe('GroupsDropdownFilter component', () => {
     });
 
     describe('on group click', () => {
-      it('should add to selection when new group is clicked', async () => {
-        await selectDropdownItemAtIndex([0, 1]);
+      describe('when new group is clicked', () => {
+        beforeEach(async () => {
+          await selectDropdownItemAtIndex([0, 1]);
+        });
 
-        expect(findSelectedDropdownItems().at(0).text()).toContain(mockGroups[1].name);
-        expect(findSelectedDropdownItems().at(1).text()).toContain(mockGroups[0].name);
+        it('should add to selection', () => {
+          expect(findSelectedDropdownItems().at(0).text()).toContain(mockGroups[1].name);
+          expect(findSelectedDropdownItems().at(1).text()).toContain(mockGroups[0].name);
+        });
       });
 
-      it('should remove from selection when clicked again', async () => {
-        await selectDropdownItemAtIndex([0]);
+      describe('with one group selected', () => {
+        beforeEach(async () => {
+          await selectDropdownItemAtIndex([0]);
+        });
 
-        expect(findSelectedDropdownItems().at(0).text()).toContain(mockGroups[0].name);
+        it('removes it from the selection on second click', async () => {
+          expect(findSelectedDropdownItems().at(0).text()).toContain(mockGroups[0].name);
 
-        await selectDropdownItemAtIndex([]);
+          await selectDropdownItemAtIndex([]);
 
-        expect(findSelectedDropdownItems()).toHaveLength(0);
+          expect(findSelectedDropdownItems()).toHaveLength(0);
+        });
       });
 
-      it('renders the correct placeholder text when multiple groups are selected', async () => {
-        await createComponent({ props: { multiSelect: true }, mountFn: mountExtended });
+      describe('when multiple groups are selected', () => {
+        beforeEach(async () => {
+          await createComponent({ props: { multiSelect: true }, mountFn: mountExtended });
 
-        await selectDropdownItemAtIndex([0, 1]);
+          await selectDropdownItemAtIndex([0, 1]);
+        });
 
-        expect(findDropdownButton().text()).toBe('2 groups selected');
+        it('renders the correct placeholder text', () => {
+          expect(findDropdownButton().text()).toBe('2 groups selected');
+        });
       });
     });
 
@@ -283,13 +324,6 @@ describe('GroupsDropdownFilter component', () => {
 
       it('renders the highlighted items', () => {
         expect(findSelectedDropdownItems()).toHaveLength(1);
-      });
-
-      it('hides the unhighlighted items that do not match the string', () => {
-        expect(wrapper.find(`[name="Selected"]`).findAllComponents(GlListboxItem)).toHaveLength(1);
-        expect(wrapper.find(`[name="Unselected"]`).findAllComponents(GlListboxItem)).toHaveLength(
-          0,
-        );
       });
     });
 
@@ -308,11 +342,15 @@ describe('GroupsDropdownFilter component', () => {
         findDropdown().vm.$emit('search', searchQuery);
       });
 
-      it('should add search result to selected groups when selected', async () => {
-        await selectDropdownItemAtIndex([0, 1, 2]);
+      describe('when selected', () => {
+        beforeEach(async () => {
+          await selectDropdownItemAtIndex([0, 1, 2]);
+        });
 
-        expect(findSelectedDropdownItems()).toHaveLength(3);
-        expect(findDropdownButton().text()).toBe('3 groups selected');
+        it('should add search result to selected groups', () => {
+          expect(findSelectedDropdownItems()).toHaveLength(3);
+          expect(findDropdownButton().text()).toBe('3 groups selected');
+        });
       });
     });
   });

@@ -1,4 +1,10 @@
 import { shallowMount } from '@vue/test-utils';
+import Vue from 'vue';
+import VueApollo from 'vue-apollo';
+import createMockApollo from 'helpers/mock_apollo_helper';
+import setWindowLocation from 'helpers/set_window_location_helper';
+import waitForPromises from 'helpers/wait_for_promises';
+import { mockWorkItemTypesConfigurationResponse } from 'ee_else_ce_jest/work_items/mock_data';
 import BoardFilteredSearch from '~/boards/components/board_filtered_search.vue';
 import { updateHistory } from '~/lib/utils/url_utility';
 import {
@@ -17,6 +23,9 @@ import {
 import FilteredSearchBarRoot from '~/vue_shared/components/filtered_search_bar/filtered_search_bar_root.vue';
 import UserToken from '~/vue_shared/components/filtered_search_bar/tokens/user_token.vue';
 import LabelToken from '~/vue_shared/components/filtered_search_bar/tokens/label_token.vue';
+import workItemTypesConfigurationQuery from '~/work_items/graphql/work_item_types_configuration.query.graphql';
+
+Vue.use(VueApollo);
 
 jest.mock('~/lib/utils/url_utility', () => ({
   updateHistory: jest.fn(),
@@ -55,8 +64,14 @@ describe('BoardFilteredSearch', () => {
     },
   ];
 
-  const createComponent = ({ initialFilterParams = {}, props = {}, provide = {} } = {}) => {
+  const createComponent = ({
+    initialFilterParams = {},
+    props = {},
+    provide = {},
+    apolloProvider,
+  } = {}) => {
     wrapper = shallowMount(BoardFilteredSearch, {
+      apolloProvider,
       provide: {
         initialFilterParams,
         fullPath: '',
@@ -82,9 +97,13 @@ describe('BoardFilteredSearch', () => {
       expect(findFilteredSearch().props('tokens')).toEqual(tokens);
     });
 
-    describe('when onFilter is emitted', () => {
+    it('shows friendly operator text so the description is left and the symbol is right', () => {
+      expect(findFilteredSearch().props('showFriendlyText')).toBe(true);
+    });
+
+    describe('when on-filter is emitted', () => {
       it('calls historyPushState', () => {
-        findFilteredSearch().vm.$emit('onFilter', [{ value: { data: 'searchQuery' } }]);
+        findFilteredSearch().vm.$emit('on-filter', [{ value: { data: 'searchQuery' } }]);
 
         expect(updateHistory).toHaveBeenCalledWith({
           replace: true,
@@ -92,18 +111,19 @@ describe('BoardFilteredSearch', () => {
           url: 'http://test.host/',
         });
       });
-    });
 
-    it('emits set-filters and updates URL when onFilter is emitted', () => {
-      findFilteredSearch().vm.$emit('onFilter', [{ value: { data: '' } }]);
+      it('emits submit-filters and updates URL', () => {
+        findFilteredSearch().vm.$emit('on-filter', [{ value: { data: '' } }]);
 
-      expect(updateHistory).toHaveBeenCalledWith({
-        title: '',
-        replace: true,
-        url: 'http://test.host/',
+        expect(updateHistory).toHaveBeenCalledWith({
+          title: '',
+          replace: true,
+          url: 'http://test.host/',
+        });
+
+        expect(wrapper.emitted('submit-filters')).toHaveLength(1);
+        expect(wrapper.emitted('set-filters')).toBeUndefined();
       });
-
-      expect(wrapper.emitted('set-filters')).toHaveLength(1);
     });
   });
 
@@ -143,13 +163,65 @@ describe('BoardFilteredSearch', () => {
         { type: TOKEN_TYPE_HEALTH, value: { data: 'atRisk', operator: '!=' } },
       ];
 
-      findFilteredSearch().vm.$emit('onFilter', mockFilters);
+      findFilteredSearch().vm.$emit('on-filter', mockFilters);
 
       expect(updateHistory).toHaveBeenCalledWith({
         title: '',
         replace: true,
-        url: 'http://test.host/?not[health_status]=atRisk&author_username=root&label_name[]=label&label_name[]=label%262&assignee_username=root&milestone_title=New%20Milestone&iteration_id=Any&iteration_cadence_id=3&types=INCIDENT&weight=2&release_tag=v1.0.0&health_status=onTrack',
+        url: 'http://test.host/?not[health_status]=atRisk&type%5B%5D=INCIDENT&author_username=root&label_name[]=label&label_name[]=label%262&assignee_username=root&milestone_title=New%20Milestone&iteration_id=Any&iteration_cadence_id=3&weight=2&release_tag=v1.0.0&health_status=onTrack',
       });
+    });
+
+    it('sets the url params for multi-value NOT (is not one of) filters', () => {
+      const mockFilters = [
+        { type: TOKEN_TYPE_AUTHOR, value: { data: ['root', 'admin'], operator: '!=' } },
+        { type: TOKEN_TYPE_ASSIGNEE, value: { data: ['root', 'admin'], operator: '!=' } },
+        { type: TOKEN_TYPE_TYPE, value: { data: ['INCIDENT', 'ISSUE'], operator: '!=' } },
+      ];
+
+      findFilteredSearch().vm.$emit('on-filter', mockFilters);
+
+      expect(updateHistory).toHaveBeenCalledWith({
+        title: '',
+        replace: true,
+        url: 'http://test.host/?not[author_usernames][]=root&not[author_usernames][]=admin&not[assignee_username][]=root&not[assignee_username][]=admin&not[type][]=INCIDENT&not[type][]=ISSUE',
+      });
+
+      expect(wrapper.emitted('submit-filters')).toHaveLength(1);
+    });
+
+    it('sets the url params for OR (is one of) filters', () => {
+      const mockFilters = [
+        { type: TOKEN_TYPE_AUTHOR, value: { data: ['root', 'admin'], operator: '||' } },
+        { type: TOKEN_TYPE_ASSIGNEE, value: { data: ['root', 'admin'], operator: '||' } },
+        { type: TOKEN_TYPE_LABEL, value: { data: ['bug', 'feature'], operator: '||' } },
+      ];
+
+      findFilteredSearch().vm.$emit('on-filter', mockFilters);
+
+      expect(updateHistory).toHaveBeenCalledWith({
+        title: '',
+        replace: true,
+        url: 'http://test.host/?or%5Blabel_name%5D%5B%5D=bug&or%5Blabel_name%5D%5B%5D=feature&or%5Bauthor_username%5D%5B%5D=root&or%5Bauthor_username%5D%5B%5D=admin&or%5Bassignee_username%5D%5B%5D=root&or%5Bassignee_username%5D%5B%5D=admin',
+      });
+
+      expect(wrapper.emitted('submit-filters')).toHaveLength(1);
+    });
+
+    it('serializes a type "is one of" (OR) filter as an encoded array of type[]', () => {
+      const mockFilters = [
+        { type: TOKEN_TYPE_TYPE, value: { data: ['INCIDENT', 'ISSUE'], operator: '||' } },
+      ];
+
+      findFilteredSearch().vm.$emit('on-filter', mockFilters);
+
+      expect(updateHistory).toHaveBeenCalledWith({
+        title: '',
+        replace: true,
+        url: 'http://test.host/?type%5B%5D=INCIDENT&type%5B%5D=ISSUE',
+      });
+
+      expect(wrapper.emitted('submit-filters')).toHaveLength(1);
     });
 
     describe('when assignee is passed a wildcard value', () => {
@@ -164,7 +236,7 @@ describe('BoardFilteredSearch', () => {
           { type: TOKEN_TYPE_ASSIGNEE, value: { data: assigneeParam, operator: '=' } },
         ];
 
-        findFilteredSearch().vm.$emit('onFilter', mockFilters);
+        findFilteredSearch().vm.$emit('on-filter', mockFilters);
 
         expect(updateHistory).toHaveBeenCalledWith({
           title: '',
@@ -191,6 +263,135 @@ describe('BoardFilteredSearch', () => {
     });
   });
 
+  describe('when OR (is one of) url params are already set', () => {
+    beforeEach(() => {
+      createComponent({
+        initialFilterParams: {
+          'or[authorUsername]': ['root', 'admin'],
+          'or[assigneeUsername]': ['root', 'admin'],
+          'or[labelName]': ['bug', 'feature'],
+        },
+      });
+    });
+
+    it('passes the correct OR tokens to FilterSearchBar', () => {
+      expect(findFilteredSearch().props('initialFilterValue')).toEqual([
+        { type: TOKEN_TYPE_AUTHOR, value: { data: ['root', 'admin'], operator: '||' } },
+        { type: TOKEN_TYPE_ASSIGNEE, value: { data: ['root', 'admin'], operator: '||' } },
+        { type: TOKEN_TYPE_LABEL, value: { data: ['bug', 'feature'], operator: '||' } },
+      ]);
+    });
+  });
+
+  describe('when multi-value NOT (is not one of) url params are already set', () => {
+    beforeEach(() => {
+      createComponent({
+        initialFilterParams: {
+          'not[authorUsernames]': ['root', 'admin'],
+          'not[assigneeUsername]': ['root', 'admin'],
+        },
+      });
+    });
+
+    it('passes a single NOT token with an array of values to FilterSearchBar', () => {
+      expect(findFilteredSearch().props('initialFilterValue')).toEqual([
+        { type: TOKEN_TYPE_AUTHOR, value: { data: ['root', 'admin'], operator: '!=' } },
+        { type: TOKEN_TYPE_ASSIGNEE, value: { data: ['root', 'admin'], operator: '!=' } },
+      ]);
+    });
+  });
+
+  describe('when NOT label url params are already set', () => {
+    beforeEach(() => {
+      createComponent({
+        initialFilterParams: {
+          'not[labelName]': ['bug', 'feature'],
+        },
+      });
+    });
+
+    it('passes a single multi-value NOT label token to FilterSearchBar', () => {
+      expect(findFilteredSearch().props('initialFilterValue')).toEqual([
+        { type: TOKEN_TYPE_LABEL, value: { data: ['bug', 'feature'], operator: '!=' } },
+      ]);
+    });
+  });
+
+  describe('when a legacy scalar NOT param is already set', () => {
+    beforeEach(() => {
+      createComponent({
+        initialFilterParams: {
+          'not[authorUsername]': 'root',
+          'not[assigneeUsername]': 'root',
+          'not[labelName]': 'bug',
+        },
+      });
+    });
+
+    it('still hydrates old bookmarked NOT URLs into a single token', () => {
+      expect(findFilteredSearch().props('initialFilterValue')).toEqual([
+        { type: TOKEN_TYPE_AUTHOR, value: { data: 'root', operator: '!=' } },
+        { type: TOKEN_TYPE_ASSIGNEE, value: { data: 'root', operator: '!=' } },
+        { type: TOKEN_TYPE_LABEL, value: { data: 'bug', operator: '!=' } },
+      ]);
+    });
+  });
+
+  describe('when a multi-value type param is already set', () => {
+    beforeEach(() => {
+      createComponent({
+        initialFilterParams: { type: ['INCIDENT', 'ISSUE'] },
+      });
+    });
+
+    it('passes a single type "is one of" (OR) token to FilterSearchBar', () => {
+      expect(findFilteredSearch().props('initialFilterValue')).toEqual([
+        { type: TOKEN_TYPE_TYPE, value: { data: ['INCIDENT', 'ISSUE'], operator: '||' } },
+      ]);
+    });
+  });
+
+  describe('when a legacy `types` param is already set', () => {
+    beforeEach(() => {
+      createComponent({
+        initialFilterParams: { types: 'INCIDENT' },
+      });
+    });
+
+    it('falls back to the legacy param and passes an "is" token to FilterSearchBar', () => {
+      expect(findFilteredSearch().props('initialFilterValue')).toEqual([
+        { type: TOKEN_TYPE_TYPE, value: { data: 'INCIDENT', operator: '=' } },
+      ]);
+    });
+  });
+
+  describe('when the Type filter is resolved on load', () => {
+    describe.each`
+      urlType    | description
+      ${'1'}     | ${'an ID'}
+      ${'ISSUE'} | ${'a legacy enum'}
+    `('when type is $description', ({ urlType }) => {
+      beforeEach(async () => {
+        setWindowLocation(`?type[]=${urlType}`);
+        createComponent({
+          initialFilterParams: { type: [urlType] },
+          apolloProvider: createMockApollo([
+            [
+              workItemTypesConfigurationQuery,
+              jest.fn().mockResolvedValue(mockWorkItemTypesConfigurationResponse),
+            ],
+          ]),
+        });
+        await waitForPromises();
+      });
+
+      it('emits set-filters, not submit-filters', () => {
+        expect(wrapper.emitted('set-filters')).toHaveLength(1);
+        expect(wrapper.emitted('submit-filters')).toBeUndefined();
+      });
+    });
+  });
+
   describe('when iteration is passed a wildcard value with a cadence id', () => {
     const url = (arg) => `http://test.host/?iteration_id=${arg}&iteration_cadence_id=1349`;
 
@@ -211,7 +412,7 @@ describe('BoardFilteredSearch', () => {
         { type: TOKEN_TYPE_ITERATION, value: { data: iterationParam, operator: '=' } },
       ];
 
-      findFilteredSearch().vm.$emit('onFilter', mockFilters);
+      findFilteredSearch().vm.$emit('on-filter', mockFilters);
 
       expect(updateHistory).toHaveBeenCalledWith({
         title: '',
@@ -219,7 +420,7 @@ describe('BoardFilteredSearch', () => {
         url: expected,
       });
 
-      expect(wrapper.emitted('set-filters')).toStrictEqual([
+      expect(wrapper.emitted('submit-filters')).toStrictEqual([
         [
           {
             iterationCadenceId: '1349',
@@ -248,8 +449,8 @@ describe('BoardFilteredSearch', () => {
       ]);
     });
 
-    it('updates url params after onFilter event', () => {
-      findFilteredSearch().vm.$emit('onFilter', [
+    it('updates url params after on-filter event', () => {
+      findFilteredSearch().vm.$emit('on-filter', [
         { type: 'custom-field[1]', value: { data: '2', operator: '=' } },
       ]);
 
@@ -259,7 +460,7 @@ describe('BoardFilteredSearch', () => {
         url: 'http://test.host/?custom-field[1]=2',
       });
 
-      expect(wrapper.emitted('set-filters')).toHaveLength(1);
+      expect(wrapper.emitted('submit-filters')).toHaveLength(1);
     });
   });
 
@@ -279,8 +480,8 @@ describe('BoardFilteredSearch', () => {
       expect(findFilteredSearch().props('initialFilterValue')).toEqual([]);
     });
 
-    it('does not update url params after onFilter event', () => {
-      findFilteredSearch().vm.$emit('onFilter', [
+    it('does not update url params after on-filter event', () => {
+      findFilteredSearch().vm.$emit('on-filter', [
         { type: 'custom-field[1]', value: { data: '2', operator: '=' } },
       ]);
 
@@ -290,7 +491,7 @@ describe('BoardFilteredSearch', () => {
         url: 'http://test.host/',
       });
 
-      expect(wrapper.emitted('set-filters')).toHaveLength(1);
+      expect(wrapper.emitted('submit-filters')).toHaveLength(1);
     });
   });
 });

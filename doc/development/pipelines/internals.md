@@ -54,8 +54,8 @@ See the next section for how we can enable pipelines without using
 Essentially, we use different variables to enable different pipelines.
 An example doing this is `$START_AS_IF_FOSS`. When we want to trigger a
 cross project FOSS pipeline, we set `$START_AS_IF_FOSS`, along with a set of
-other variables like `$ENABLE_RSPEC_UNIT`, `$ENABLE_RSPEC_SYSTEM`, and so on
-so forth to enable each jobs we want to run in the as-if-foss cross project
+other variables like `$ENABLE_RSPEC_UNIT`, `$ENABLE_RSPEC_SYSTEM`, and so on,
+to enable each job we want to run in the as-if-foss cross project
 downstream pipeline.
 
 The advantage of this over `$FORCE_GITLAB_CI` is that we have full control
@@ -106,7 +106,8 @@ if these variables are not defined, those jobs are skipped entirely.
 
 #### `GLCI_MEDIUM_RUNNER_REQUIRED`
 
-This variable enables system (feature) test jobs that require runners with at least 4 cores and 16 GB of RAM.
+This variable enables jobs that require runners with at least 4 cores and 16 GB of RAM. These jobs are the
+system (feature) test jobs.
 Chrome version 133+ requires additional compute resources to run reliably. Otherwise, system test
 jobs become unpredictably unstable due to insufficient resources for the PostgreSQL database and
 Rails application.
@@ -114,10 +115,10 @@ Rails application.
 Define this variable in the CI/CD settings and set it to a runner tag that has at least 4 cores and 16 GB of RAM.
 For complete configuration details, see the [testing section](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/207000#testing) of the MR that introduced this variable.
 
-When not defined (default is empty string), system test jobs are not run.
+When not defined (default is empty string), the jobs that request this tag are not run.
 This prevents resource-intensive tests from running in environments without sufficient runner capacity, such as contributors' personal forks.
 
-Required for environments where system tests need to run, including:
+Required for environments where these jobs need to run, including:
 
 - The canonical `gitlab-org/gitlab` project
 - The GitLab Community fork
@@ -132,25 +133,33 @@ The current stages are:
 
 - `sync`: This stage is used to synchronize changes from [`gitlab-org/gitlab`](https://gitlab.com/gitlab-org/gitlab) to
   [`gitlab-org/gitlab-foss`](https://gitlab.com/gitlab-org/gitlab-foss).
+- `preflight`: This stage includes early checks, such as booting Rails in production mode
+  and verifying the test mapping configuration.
 - `prepare`: This stage includes jobs that prepare artifacts that are needed by
   jobs in subsequent stages.
 - `build-images`: This stage includes jobs that prepare Docker images
   that are needed by jobs in subsequent stages or downstream pipelines.
+- `release-environments`: This stage includes a job that triggers the release environments pipeline
+  for stable branches and release candidate (RC) tags in the security project.
 - `fixtures`: This stage includes jobs that prepare fixtures needed by frontend tests.
 - `lint`: This stage includes linting and static analysis jobs.
+- `test-frontend`: This stage includes Jest and Storybook jobs.
 - `test`: This stage includes most of the tests, and DB/migration jobs.
 - `post-test`: This stage includes jobs that build reports or gather data from
   the `test` stage's jobs (for example, coverage, Knapsack metadata, and so on).
-  It also includes Docs Review App jobs.
-- `qa`: This stage includes jobs that perform QA tasks against the Review App
-  that is deployed in stage `review`.
+- `review`: This stage includes jobs that deploy and stop the [documentation review app](../documentation/review_apps.md).
+- `qa`: This stage includes jobs that run end-to-end tests (for example, `e2e:test-on-cng`).
 - `post-qa`: This stage includes jobs that build reports or gather data from
-  the `qa` stage's jobs (for example, Review App performance report).
+  the `qa` stage's jobs (for example, test coverage exports).
+- `pre-merge`: This stage includes the `pre-merge-checks` job, which runs in merge train pipelines.
+  For more information, see [merge trains](_index.md#merge-trains).
 - `pages`: This stage includes a job that deploys the various reports as
-  GitLab Pages (for example, [`coverage-ruby`](https://gitlab-org.gitlab.io/gitlab/coverage-ruby/),
+  GitLab Pages (for example, the [Knapsack RSpec timing report](https://gitlab-org.gitlab.io/gitlab/knapsack/report-master.json)),
   and `webpack-report` (found at `https://gitlab-org.gitlab.io/gitlab/webpack-report/`, but there is
   [an issue with the deployment](https://gitlab.com/gitlab-org/gitlab/-/issues/233458)).
 - `notify`: This stage includes jobs that notify various failures to Slack.
+- `benchmark`: This stage includes benchmark jobs (for example, `benchmark-markdown`).
+- `ai-gateway`: This stage includes jobs related to the AI Gateway and to AI principles.
 
 ## Dependency Proxy
 
@@ -163,7 +172,7 @@ By default, this variable is set from the value of `${GITLAB_DEPENDENCY_PROXY}`.
 - `GITLAB_DEPENDENCY_PROXY` is a CI/CD variable in the [`gitlab-org`](https://gitlab.com/gitlab-org) and the [`gitlab-com`](https://gitlab.com/gitlab-com) groups. It is defined as `${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/`.
 - `GITLAB_DEPENDENCY_PROXY_ADDRESS` is defined in the `gitlab-org/gitlab` project. It defaults to `"${GITLAB_DEPENDENCY_PROXY}"`, but is overridden in some cases (see the workaround section below).
 
-In `gitlab-org/gitlab`, we'll use `GITLAB_DEPENDENCY_PROXY_ADDRESS` [due to a workaround](#work-around-for-when-a-pipeline-is-started-by-a-project-access-token-user). Everywhere else in the `gitlab-org` and `gitlab-com` groups, we should use `GITLAB_DEPENDENCY_PROXY` to use the Dependency Proxy. For any other project, you can rely on the `CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX` predefined CI/CD variable to enable the dependency proxy:
+In `gitlab-org/gitlab`, we'll use `GITLAB_DEPENDENCY_PROXY_ADDRESS` [due to a workaround](#workaround-for-when-a-pipeline-is-started-by-a-project-access-token-user). Everywhere else in the `gitlab-org` and `gitlab-com` groups, we should use `GITLAB_DEPENDENCY_PROXY` to use the Dependency Proxy. For any other project, you can rely on the `CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX` predefined CI/CD variable to enable the dependency proxy:
 
 ```yaml
 # In the gitlab-org/gitlab project
@@ -179,7 +188,7 @@ image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/alpine:edge
 Forks that reside on any other personal namespaces or groups fall back to
 Docker Hub unless `GITLAB_DEPENDENCY_PROXY` is also defined there.
 
-### Work around for when a pipeline is started by a Project access token user
+### Workaround for when a pipeline is started by a Project access token user
 
 When a pipeline is started by a Project access token user (for example, the `release-tools approver bot` user which
 automatically updates the Gitaly version used in the main project),
@@ -214,9 +223,9 @@ that are scoped to a single [configuration keyword](../../ci/yaml/_index.md#job-
 
 | Job definitions  | Description |
 |------------------|-------------|
-| `.default-retry` | Allows a job to [retry](../../ci/yaml/_index.md#retry) upon `unknown_failure`, `api_failure`, `runner_system_failure`, `job_execution_timeout`, or `stuck_or_timeout_failure`. |
+| `.default-retry` | Allows a job to [retry](../../ci/yaml/_index.md#retry) upon failures that its script did not cause, like `runner_system_failure` or `server_timeout_running`. Defined in [`.gitlab/ci/default-retry.yml`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/.gitlab/ci/default-retry.yml), which the gem child pipelines also include. |
 | `.default-before_script` | Allows a job to use a default `before_script` definition suitable for Ruby/Rails tasks that may need a database running (for example, tests). |
-| `.repo-from-artifacts` | Allows a job to fetch the repository from artifacts in `clone-gitlab-repo` instead of cloning. This should reduce GitLab.com Gitaly load and also slightly improve the speed because downloading from artifacts is faster than cloning. Note that this should be avoided to be used with jobs having `needs: []` because otherwise it'll start later and we usually want all jobs to start as soon as possible. Use this only on jobs which has other dependencies so that we don't wait longer than just cloning. Note that this behavior can be controlled via `CI_FETCH_REPO_GIT_STRATEGY`. See [Fetch repository via artifacts instead of cloning/fetching from Gitaly](performance.md#fetch-repository-via-artifacts-instead-of-cloningfetching-from-gitaly) for more details. |
+| `.repo-from-artifacts` | Allows a job to fetch the repository from artifacts in `clone-gitlab-repo` instead of cloning. This should reduce GitLab.com Gitaly load and also slightly improve the speed because downloading from artifacts is faster than cloning. Note that this should not be used with jobs having `needs: []` because otherwise it'll start later and we usually want all jobs to start as soon as possible. Use this only on jobs which have other dependencies so that we don't wait longer than just cloning. Note that this behavior can be controlled via `CI_FETCH_REPO_GIT_STRATEGY`. See [Fetch repository via artifacts instead of cloning/fetching from Gitaly](performance.md#fetch-repository-via-artifacts-instead-of-cloningfetching-from-gitaly) for more details. |
 | `.setup-test-env-cache` | Allows a job to use a default `cache` definition suitable for setting up test environment for subsequent Ruby/Rails tasks. |
 | `.ruby-cache` | Allows a job to use a default `cache` definition suitable for Ruby tasks. |
 | `.static-analysis-cache` | Allows a job to use a default `cache` definition suitable for static analysis tasks. |
@@ -224,11 +233,8 @@ that are scoped to a single [configuration keyword](../../ci/yaml/_index.md#job-
 | `.yarn-cache` | Allows a job to use a default `cache` definition suitable for frontend jobs that do a `yarn install`. |
 | `.assets-compile-cache` | Allows a job to use a default `cache` definition suitable for frontend jobs that compile assets. |
 | `.use-pg16` | Allows a job to use the `postgres` 16, `redis`, and `rediscluster` services (see [`.gitlab/ci/global.gitlab-ci.yml`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/.gitlab/ci/global.gitlab-ci.yml) for the specific versions of the services). |
-| `.use-pg16-ee` | Same as `.use-pg16` but also use an `elasticsearch` service (see [`.gitlab/ci/global.gitlab-ci.yml`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/.gitlab/ci/global.gitlab-ci.yml) for the specific version of the service). |
 | `.use-pg17` | Allows a job to use the `postgres` 17, `redis`, and `rediscluster` services (see [`.gitlab/ci/global.gitlab-ci.yml`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/.gitlab/ci/global.gitlab-ci.yml) for the specific versions of the services). |
-| `.use-pg17-ee` | Same as `.use-pg17` but also use an `elasticsearch` service (see [`.gitlab/ci/global.gitlab-ci.yml`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/.gitlab/ci/global.gitlab-ci.yml) for the specific version of the service). |
 | `.use-pg18` | Allows a job to use the `postgres` 18, `redis`, and `rediscluster` services (see [`.gitlab/ci/global.gitlab-ci.yml`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/.gitlab/ci/global.gitlab-ci.yml) for the specific versions of the services). |
-| `.use-pg18-ee` | Same as `.use-pg18` but also use an `elasticsearch` service (see [`.gitlab/ci/global.gitlab-ci.yml`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/.gitlab/ci/global.gitlab-ci.yml) for the specific version of the service). |
 | `.use-buildx` | Allows a job to use the `docker buildx` tool to build Docker images. |
 | `.as-if-foss` | Simulate the FOSS project by setting the `FOSS_ONLY='1'` CI/CD variable. |
 | `.use-docker-in-docker` | Allows a job to use Docker in Docker. For more details, see the [handbook about CI/CD configuration](https://handbook.gitlab.com/handbook/engineering/gitlab-repositories/#cicd-configuration). |
@@ -254,23 +260,22 @@ and included in `rules` definitions via [YAML anchors](../../ci/yaml/yaml_optimi
 | `if-not-ee`                                 | Matches if the project isn't EE (that is, project name isn't `gitlab` or `gitlab-ee`). | Use to create a job only in the FOSS project (by using `when: on_success` or `when: manual`), or not create a job if the project is EE (by using `when: never`). |
 | `if-not-foss`                               | Matches if the project isn't FOSS (that is, project name isn't `gitlab-foss`, `gitlab-ce`, or `gitlabhq`). | Use to create a job only in the EE project (by using `when: on_success` or `when: manual`), or not create a job if the project is FOSS (by using `when: never`). |
 | `if-default-refs`                           | Matches if the pipeline is for `master`, `main`, `/^[\d-]+-stable(-ee)?$/` (stable branches), `/^\d+-\d+-auto-deploy-\d+$/` (auto-deploy branches), `/^security\//` (security branches), merge requests, and tags. | Note that jobs aren't created for branches with this default configuration. |
-| `if-master-refs`                            | Matches if the current branch is `master` or `main`. | |
-| `if-master-push`                            | Matches if the current branch is `master` or `main` and pipeline source is `push`. | |
-| `if-master-schedule-maintenance`            | Matches if the current branch is `master` or `main` and pipeline runs on a 2-hourly schedule. | |
-| `if-master-schedule-nightly`                | Matches if the current branch is `master` or `main` and pipeline runs on a nightly schedule. | |
+| `if-default-branch-refs`                    | Matches if the pipeline is for the default branch and not for a merge request. Some scheduled pipelines are excluded. | |
+| `if-default-branch-push`                    | Matches if the current branch is the default branch and pipeline source is `push`. | |
+| `if-schedule-maintenance`                   | Matches if the pipeline runs on the maintenance schedule. | |
+| `if-default-branch-schedule-nightly`        | Matches if the current branch is the default branch and pipeline runs on a nightly schedule. | |
 | `if-auto-deploy-branches`                   | Matches if the current branch is an auto-deploy one. | |
-| `if-master-or-tag`                          | Matches if the pipeline is for the `master` or `main` branch or for a tag. | |
+| `if-default-branch-or-tag`                  | Matches if the pipeline is for the default branch (not a merge request) or for a tag. | |
 | `if-merge-request`                          | Matches if the pipeline is for a merge request. | |
-| `if-merge-request-title-as-if-foss`         | Matches if the pipeline is for a merge request and the MR has label `~"pipeline:run-as-if-foss"`. | |
-| `if-merge-request-title-update-caches`      | Matches if the pipeline is for a merge request and the MR has label `~"pipeline:update-cache"`. | |
+| `if-merge-request-labels-as-if-foss`        | Matches if the pipeline is for a merge request and the MR has label `~"pipeline:run-as-if-foss"`. | |
+| `if-merge-request-labels-update-caches`     | Matches if the pipeline is for a merge request and the MR has label `~"pipeline:update-cache"`. | |
 | `if-merge-request-labels-run-all-rspec`     | Matches if the pipeline is for a merge request and the MR has label `~"pipeline:run-all-rspec"`. | |
 | `if-security-merge-request`                 | Matches if the pipeline is for a security merge request. | |
 | `if-security-schedule`                      | Matches if the pipeline is for a security scheduled pipeline. | |
-| `if-nightly-master-schedule`                | Matches if the pipeline is for a `master` scheduled pipeline with `$NIGHTLY` set. | |
 | `if-dot-com-gitlab-org-schedule`            | Limits jobs creation to scheduled pipelines for the `gitlab-org` group on GitLab.com. | |
-| `if-dot-com-gitlab-org-master`              | Limits jobs creation to the `master` or `main` branch for the `gitlab-org` group on GitLab.com. | |
+| `if-dot-com-gitlab-org-default-branch`      | Limits jobs creation to the default branch for the `gitlab-org` group on GitLab.com, except for merge request pipelines. | |
 | `if-dot-com-gitlab-org-merge-request`       | Limits jobs creation to merge requests for the `gitlab-org` group on GitLab.com. | |
-| `if-dot-com-ee-schedule`                    | Limits jobs to scheduled pipelines for the `gitlab-org/gitlab` project on GitLab.com. | |
+| `if-dot-com-ee-schedule-default-branch-maintenance` | Limits jobs to maintenance scheduled pipelines on the default branch for the `gitlab-org/gitlab` project on GitLab.com. | |
 
 ### `changes:` patterns
 
@@ -278,15 +283,13 @@ and included in `rules` definitions via [YAML anchors](../../ci/yaml/yaml_optimi
 |------------------------------|--------------------------------------------------------------------------|
 | `ci-patterns`                | Only create job for CI configuration-related changes.                    |
 | `ci-build-images-patterns`   | Only create job for CI configuration-related changes related to the `build-images` stage. |
-| `ci-review-patterns`         | Only create job for CI configuration-related changes related to the `review` stage. |
 | `ci-qa-patterns`             | Only create job for CI configuration-related changes related to the `qa` stage. |
 | `yaml-lint-patterns`         | Only create job for YAML-related changes.                                |
 | `docs-patterns`              | Only create job for docs-related changes.                                |
 | `frontend-dependency-patterns` | Only create job when frontend dependencies are updated (for example, `package.json`, and `yarn.lock`) changes. |
-| `frontend-patterns-for-as-if-foss`  | Only create job for frontend-related changes that have impact on FOSS. |
 | `backend-patterns`           | Only create job for backend-related changes.                           |
 | `db-patterns`                | Only create job for DB-related changes. |
-| `backstage-patterns`         | Only create job for backstage-related changes (that is, Danger, fixtures, RuboCop, specs). |
+| `backstage-patterns`         | Only create job for backstage-related changes (that is, Danger, fixtures, RuboCop, and specs). |
 | `code-patterns`              | Only create job for code-related changes.                                |
 | `qa-patterns`                | Only create job for QA-related changes.                                  |
 | `code-backstage-patterns`    | Combination of `code-patterns` and `backstage-patterns`.                 |
@@ -296,13 +299,31 @@ and included in `rules` definitions via [YAML anchors](../../ci/yaml/yaml_optimi
 
 ## Custom exit codes
 
-The table below lists custom exit codes we use to auto-retry (see the retry rules in [GitLab global CI configuration](https://gitlab.com/gitlab-org/gitlab/-/blob/master/.gitlab/ci/global.gitlab-ci.yml) for its definition):
+The table below lists custom exit codes we use to auto-retry jobs, or to allow jobs to fail.
+The retry rules are defined in the [GitLab global CI configuration](https://gitlab.com/gitlab-org/gitlab/-/blob/master/.gitlab/ci/global.gitlab-ci.yml),
+and the allowed failures in `allow_failure:exit_codes` of the jobs that use them:
 
-| Exit code | Description |
-|-----------|-------------|
-| 201       | low disk space |
+| Exit code | Description | Configured in |
+|-----------|-------------|---------------|
+| 22        | curl received an HTTP status of 400 or higher while a job downloaded its scripts from the Repository Files API, after its own `--retry` attempts were exhausted. | [`.gitlab/ci/global.gitlab-ci.yml`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/.gitlab/ci/global.gitlab-ci.yml) (`.fast-no-clone-job`) |
+| 112       | known flaky test detected; retry the whole job | [`.gitlab/ci/default-retry.yml`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/.gitlab/ci/default-retry.yml) (`.default-retry`), restated in `.rspec-base` and `.fast-no-clone-job` |
+| 139       | `SIGSEGV` (`128 + 11`) from the Ruby VM, most often `parallel_rspec`. The process crashed, so no spec results were written and the in-job spec retry cannot run. Root cause tracked in [work item 753](https://gitlab.com/gitlab-org/quality/analytics/team/-/work_items/753). | [`.gitlab/ci/rails/shared.gitlab-ci.yml`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/.gitlab/ci/rails/shared.gitlab-ci.yml) (`.rspec-base`) |
+| 201       | low disk space | [`.gitlab/ci/default-retry.yml`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/.gitlab/ci/default-retry.yml) (`.default-retry`), restated in `.rspec-base` and `.fast-no-clone-job` |
+| 202       | Not retried, allowed to fail: the undercoverage check found changes without coverage in a merge request pipeline where it doesn't block the pipeline. | [`.gitlab/ci/rails.gitlab-ci.yml`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/.gitlab/ci/rails.gitlab-ci.yml) (`rspec:coverage`) |
+| 202       | Not retried, allowed to fail: memory used on boot is notably higher than on the default branch. | [`.gitlab/ci/memory.gitlab-ci.yml`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/.gitlab/ci/memory.gitlab-ci.yml) (`memory-on-boot`) |
 
-This list can be expanded as new failure patterns emerge. To avoid conflicts, please use exit codes in the range 201-255.
+This list can be expanded as new failure patterns emerge.
+To avoid conflicts, use exit codes in the range 201-255.
+
+This range applies only to exit codes we assign ourselves.
+Some retried exit codes come from the tools we run, so we can't choose them:
+
+- `22`: curl exits with this code when `--fail` is set and the server returns an HTTP error (status 400 or higher).
+- `139`: when a signal kills a child process, the shell reports `128 + signal`.
+  `139` is `128 + 11` (`SIGSEGV`).
+
+`.rspec-base` and `.fast-no-clone-job` set their own `exit_codes` lists, and `extends` replaces arrays.
+When you add a code to `.default-retry`, also add it to `.rspec-base` and `.fast-no-clone-job`.
 
 ## Best Practices
 
@@ -312,8 +333,8 @@ This list can be expanded as new failure patterns emerge. To avoid conflicts, pl
 
 #### Key takeaways
 
-- If you need to **extend a hash**, you should use `extends`
-- If you need to **extend an array**, you'll need to use `!reference`, or `YAML anchors` as last resort
+- If you need to extend a hash, you should use `extends`
+- If you need to extend an array, you'll need to use `!reference`, or `YAML anchors` as last resort
 - For more complex cases (for example, extend hash inside array, extend array inside hash, ...), you'll have to use `!reference` or `YAML anchors`
 
 #### What can `extends` and `YAML anchors` do?
@@ -454,6 +475,7 @@ After:
 
 - This pattern does not work if a script relies on `git` to access the repository, because we don't have the repository without cloning or fetching.
 - The job using this pattern needs to have `curl` available.
+- Do not list `scripts/utils.sh` in `FILES_TO_DOWNLOAD`: `.fast-no-clone-job` always downloads it in its `before_script`, so listing it again downloads the same file a second time.
 - If you need to run `bundle install` in the job (even using `BUNDLE_ONLY`), you need to:
   - Download the gems that are stored in the `gitlab-org/gitlab` project.
     - You can use the `download_local_gems` shell command for that purpose.
@@ -462,15 +484,14 @@ After:
 #### Where is this pattern used?
 
 - For now, we use this pattern for the following jobs, and those do not block private repositories:
-  - `rspec:coverage` for:
-    - `config/bundler_setup.rb`
-    - `Gemfile`
-    - `Gemfile.lock`
-    - `scripts/merge-simplecov`
-    - `spec/simplecov_env_core.rb`
-    - `spec/simplecov_env.rb`
+  - `set-pipeline-name` for:
+    - `scripts/pipeline/set_pipeline_name.rb`
+  - `pre-merge-checks` for:
+    - `scripts/pipeline/pre_merge_checks.rb`
   - `prepare-as-if-foss-env` for:
     - `scripts/setup/generate-as-if-foss-env.rb`
+  - `retrieve-tests-metadata` for:
+    - `scripts/setup/tests-metadata.rb`
 
 Additionally, `scripts/utils.sh` is always downloaded from the API when this pattern is used (this file contains the code for `.fast-no-clone-job`).
 

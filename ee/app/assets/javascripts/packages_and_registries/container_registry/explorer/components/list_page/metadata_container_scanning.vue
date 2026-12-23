@@ -18,8 +18,12 @@ export default {
     GlLink,
   },
   inject: ['config'],
+  data() {
+    return {
+      containerScanningData: undefined,
+    };
+  },
   apollo: {
-    // eslint-disable-next-line @gitlab/vue-no-undef-apollo-properties
     containerScanningData: {
       query: getProjectContainerScanning,
       variables() {

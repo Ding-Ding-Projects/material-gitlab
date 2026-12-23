@@ -3,13 +3,17 @@
 module Ci
   module PipelineSchedules
     class TakeOwnershipService
+      include Ci::PipelineScheduleRateLimitable
+
       def initialize(schedule, user)
         @schedule = schedule
         @user = user
       end
 
       def execute
+        throttled = rate_limited_response
         return forbidden unless allowed?
+        return throttled if throttled
 
         if schedule.update(owner: user)
           ServiceResponse.success(payload: schedule)
@@ -23,7 +27,7 @@ module Ci
       attr_reader :schedule, :user
 
       def allowed?
-        user.can?(:admin_pipeline_schedule, schedule)
+        Ability.allowed?(user, :admin_pipeline_schedule, schedule)
       end
 
       def forbidden

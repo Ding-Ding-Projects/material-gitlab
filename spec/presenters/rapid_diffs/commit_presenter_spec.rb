@@ -32,7 +32,7 @@ RSpec.describe ::RapidDiffs::CommitPresenter, feature_category: :source_code_man
     let(:offset) { presenter.send(:offset) }
     let(:diff_files) { instance_double(Gitlab::Git::DiffCollection) }
     let(:diff_collection) { instance_double(Gitlab::Diff::FileCollection::Base, diff_files: diff_files) }
-    let(:expected_diff_options) { diff_options.merge(include_stats: false) }
+    let(:expected_diff_options) { diff_options.merge(include_stats: false, collapse_deleted_files: true) }
 
     it 'calls first_diffs_slice on the commit with the correct arguments' do
       allow(diff_files).to receive(:decorate!).and_return(diff_files)
@@ -95,7 +95,10 @@ RSpec.describe ::RapidDiffs::CommitPresenter, feature_category: :source_code_man
       end
 
       context 'when linked file is present and page has more diffs to stream' do
-        let(:diff_file) { build(:diff_file, old_path: 'old.txt', new_path: 'new.txt') }
+        let(:diff_file) do
+          build(:diff_file, diff: Gitlab::Git::Diff.new({ old_path: 'old.txt', new_path: 'new.txt', diff: '' }))
+        end
+
         let(:diff_files) do
           raw = instance_double(Gitlab::Git::DiffCollection)
           allow(raw).to receive_messages(first: diff_file, decorate!: raw)
@@ -204,7 +207,7 @@ RSpec.describe ::RapidDiffs::CommitPresenter, feature_category: :source_code_man
     subject(:method) { presenter.user_permissions }
 
     before do
-      allow(presenter).to receive(:can?).with(current_user, :create_note, project).and_return(can_create_note)
+      stub_ability(current_user, project, create_note: can_create_note)
     end
 
     it { is_expected.to eq({ can_create_note: false }) }

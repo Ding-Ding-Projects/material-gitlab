@@ -24,13 +24,13 @@ RSpec.describe IssuableSla, feature_category: :incident_management do
 
       it { is_expected.to contain_exactly(issuable_sla) }
 
-      context 'marked as issuable closed' do
+      context 'when marked as issuable closed' do
         let!(:issuable_sla) { create(:issuable_sla, :issuable_closed, issue: issue, due_at: 1.hour.ago) }
 
         it { is_expected.to be_empty }
       end
 
-      context 'due_at has not passed' do
+      context 'when due_at has not passed' do
         before do
           issuable_sla.update!(due_at: 1.hour.from_now)
         end
@@ -38,7 +38,7 @@ RSpec.describe IssuableSla, feature_category: :incident_management do
         it { is_expected.to be_empty }
       end
 
-      context 'label applied' do
+      context 'when label is applied' do
         let!(:issuable_sla) { create(:issuable_sla, :label_applied, issue: issue, due_at: 1.hour.ago) }
 
         it { is_expected.to be_empty }

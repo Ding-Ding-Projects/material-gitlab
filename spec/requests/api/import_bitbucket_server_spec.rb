@@ -11,7 +11,7 @@ RSpec.describe API::ImportBitbucketServer, :with_current_organization, feature_c
   let(:repo_slug) { 'vim' }
   let(:timeout_strategy) { 'pessimistic' }
   let(:repo) do
-    double('repo',
+    instance_double(BitbucketServer::Representation::Repo,
       name: repo_slug,
       browse_url: "#{base_uri}/projects/#{project_key}/repos/#{repo_slug}/browse",
       clone_url: "#{base_uri}/scm/#{project_key}/#{repo_slug}.git",
@@ -47,7 +47,7 @@ RSpec.describe API::ImportBitbucketServer, :with_current_organization, feature_c
 
     it_behaves_like 'authorizing granular token permissions', :create_bitbucket_server_import do
       before do
-        allow(Gitlab::BitbucketServerImport::ProjectCreator).to receive(:new).and_return(double(execute: project))
+        allow(Gitlab::BitbucketServerImport::ProjectCreator).to receive(:new).and_return(instance_double(Gitlab::BitbucketServerImport::ProjectCreator, execute: project))
       end
 
       let(:boundary_object) { :instance }
@@ -68,13 +68,33 @@ RSpec.describe API::ImportBitbucketServer, :with_current_organization, feature_c
       it 'returns 201 response when the project is imported successfully' do
         allow(Gitlab::BitbucketServerImport::ProjectCreator)
           .to receive(:new).with(project_key, repo_slug, anything, repo_slug, user.namespace, user, anything, timeout_strategy)
-            .and_return(double(execute: project))
+            .and_return(instance_double(Gitlab::BitbucketServerImport::ProjectCreator, execute: project))
 
         post api("/import/bitbucket_server", user), params: params
 
         expect(response).to have_gitlab_http_status(:created)
         expect(json_response).to be_a Hash
         expect(json_response['name']).to eq(project.name)
+      end
+
+      describe 'request_channel' do
+        it 'defaults to :api' do
+          expect_next_instance_of(Import::BitbucketServerService) do |service|
+            expect(service).to receive(:request_channel=).with(:api)
+            allow(service).to receive(:execute).and_return(status: :success, project: project)
+          end
+
+          post api("/import/bitbucket_server", user), params: params
+        end
+
+        it 'is :congregate when the caller identifies as Congregate' do
+          expect_next_instance_of(Import::BitbucketServerService) do |service|
+            expect(service).to receive(:request_channel=).with(:congregate)
+            allow(service).to receive(:execute).and_return(status: :success, project: project)
+          end
+
+          post api("/import/bitbucket_server", user), params: params, headers: { 'User-Agent' => 'GitLabApiClient' }
+        end
       end
     end
 
@@ -84,7 +104,7 @@ RSpec.describe API::ImportBitbucketServer, :with_current_organization, feature_c
       it 'returns 201 response when the project is imported successfully with a new project name' do
         allow(Gitlab::BitbucketServerImport::ProjectCreator)
         .to receive(:new).with(project_key, repo_slug, anything, project.name, user.namespace, user, anything, 'pessimistic')
-        .and_return(double(execute: project))
+        .and_return(instance_double(Gitlab::BitbucketServerImport::ProjectCreator, execute: project))
 
         post api("/import/bitbucket_server", user), params: params.merge(
           new_name: 'new-name',
@@ -103,7 +123,7 @@ RSpec.describe API::ImportBitbucketServer, :with_current_organization, feature_c
       it 'returns 400 response due to a blocked URL' do
         allow(Gitlab::BitbucketServerImport::ProjectCreator)
         .to receive(:new).with(project_key, repo_slug, anything, project.name, user.namespace, user, anything, timeout_strategy)
-        .and_return(double(execute: project))
+        .and_return(instance_double(Gitlab::BitbucketServerImport::ProjectCreator, execute: project))
 
         allow(Gitlab::HTTP_V2::UrlBlocker)
         .to receive(:blocked_url?)
@@ -155,7 +175,7 @@ RSpec.describe API::ImportBitbucketServer, :with_current_organization, feature_c
       before do
         Grape::Endpoint.before_each do |endpoint|
           allow(endpoint).to receive(:client).and_return(client)
-          repo = double(name: repo_slug, full_path: "/other-namespace/#{repo_slug}")
+          repo = instance_double(BitbucketServer::Representation::Repo, name: repo_slug)
           allow(client).to receive(:repo).with(project_key, repo_slug).and_return(repo)
         end
       end
@@ -163,7 +183,7 @@ RSpec.describe API::ImportBitbucketServer, :with_current_organization, feature_c
       it 'returns 201 response when the project is imported successfully to a new namespace' do
         allow(Gitlab::BitbucketServerImport::ProjectCreator)
         .to receive(:new).with(project_key, repo_slug, anything, repo_slug, an_instance_of(Group), user, anything, timeout_strategy)
-        .and_return(double(execute: create(:project, name: repo_slug)))
+        .and_return(instance_double(Gitlab::BitbucketServerImport::ProjectCreator, execute: create(:project, name: repo_slug)))
 
         post api("/import/bitbucket_server", user), params: params.merge(
           new_namespace: 'new-namespace'
@@ -177,12 +197,12 @@ RSpec.describe API::ImportBitbucketServer, :with_current_organization, feature_c
 
     context 'with a private inaccessible namespace' do
       let(:project) { create(:project, import_type: 'bitbucket', creator_id: user.id, import_source: 'asd/vim', namespace: 'private-group/vim') }
-      let(:repo) { double(name: repo_slug, full_path: "/private-group/#{repo_slug}") }
+      let(:repo) { instance_double(BitbucketServer::Representation::Repo, name: repo_slug) }
 
       it 'returns 401 response when user can not create projects in the chosen namespace' do
         allow(Gitlab::BitbucketServerImport::ProjectCreator)
         .to receive(:new).with(project_key, repo_slug, anything, repo_slug, an_instance_of(Group), user, anything, timeout_strategy)
-        .and_return(double(execute: build(:project)))
+        .and_return(instance_double(Gitlab::BitbucketServerImport::ProjectCreator, execute: build(:project)))
 
         other_namespace = create(:group, :private, name: 'private-group')
 
@@ -191,6 +211,58 @@ RSpec.describe API::ImportBitbucketServer, :with_current_organization, feature_c
         )
 
         expect(response).to have_gitlab_http_status(:unauthorized)
+      end
+    end
+
+    context 'when unauthenticated' do
+      it 'returns 401 and does not build the import service' do
+        expect(Import::BitbucketServerService).not_to receive(:new)
+
+        post api("/import/bitbucket_server"), params: params
+
+        expect(response).to have_gitlab_http_status(:unauthorized)
+      end
+    end
+
+    context 'when the endpoint rate limit is reached', :clean_gitlab_redis_rate_limiting do
+      let(:other_user) { create(:user, organizations: [current_organization]) }
+
+      before do
+        allow(Import::BitbucketServerService).to receive(:new).and_return(
+          instance_double(Import::BitbucketServerService, :request_channel= => nil,
+            execute: { status: :success, project: project })
+        )
+      end
+
+      it_behaves_like 'rate limited endpoint', rate_limit_key: :project_import do
+        let(:current_user) { user }
+
+        def request
+          post api("/import/bitbucket_server", user), params: params
+        end
+
+        def request_with_second_scope
+          post api("/import/bitbucket_server", other_user), params: params
+        end
+      end
+
+      it 'does not call the import service' do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_return(true)
+
+        expect(Import::BitbucketServerService).not_to receive(:new)
+
+        post api("/import/bitbucket_server", user), params: params
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+      end
+
+      it 'returns 429 once the project import limit is reached', :freeze_time do
+        stub_application_setting(project_import_limit: 2)
+
+        2.times { post api("/import/bitbucket_server", user), params: params }
+        post api("/import/bitbucket_server", user), params: params
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
       end
     end
 

@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Platform Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: URLとZoom会議のクイックアクションの使用方法など、GitLabインシデントでリンクされたリソースを表示および更新します。
 title: インシデントでリンクされたリソース
 ---
@@ -45,7 +45,7 @@ title: インシデントでリンクされたリソース
 
 インシデントからリンクされたリソースを手動で追加します。
 
-前提要件:
+前提条件:
 
 - プロジェクトのレポーターロール以上が必要です。
 
@@ -102,7 +102,7 @@ title: インシデントでリンクされたリソース
 
 リンクされたリソースを削除することもできます。
 
-前提要件:
+前提条件:
 
 - プロジェクトのレポーターロール以上が必要です。
 

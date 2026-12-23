@@ -7,9 +7,7 @@ RSpec.describe Ci::Minutes::UsagePresenter, feature_category: :hosted_runners do
 
   using RSpec::Parameterized::TableSyntax
 
-  let_it_be_with_reload(:namespace) do
-    create(:group, namespace_statistics: create(:namespace_statistics))
-  end
+  let_it_be_with_reload(:namespace) { create(:group) }
 
   let(:usage) { Ci::Minutes::Usage.new(namespace) }
   let(:quota_enabled?) { true }
@@ -23,9 +21,10 @@ RSpec.describe Ci::Minutes::UsagePresenter, feature_category: :hosted_runners do
 
   before do
     allow(usage).to receive(:quota_enabled?).and_return(quota_enabled?)
-    allow(namespace).to receive(:root?).and_return(namespace_root?)
-    allow(namespace).to receive(:any_project_with_shared_runners_enabled?)
-      .and_return(any_project_with_shared_runners_enabled?)
+    allow(namespace).to receive_messages(
+      root?: namespace_root?,
+      any_project_with_shared_runners_enabled?: any_project_with_shared_runners_enabled?
+    )
     namespace.shared_runners_minutes_limit = shared_runners_minutes_limit
     namespace.extra_shared_runners_minutes_limit = extra_shared_runners_minutes_limit
     set_ci_minutes_used(namespace, minutes_used)

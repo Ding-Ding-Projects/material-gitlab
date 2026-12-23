@@ -3,7 +3,7 @@
 require 'spec_helper'
 require_relative 'shared_examples'
 
-RSpec.describe Ai::ActiveContext::Tasks::UpdateCollectionMetadata, feature_category: :code_suggestions do
+RSpec.describe Ai::ActiveContext::Tasks::UpdateCollectionMetadata, feature_category: :semantic_code_search do
   let(:default_params) do
     {
       'collection' => 'code',

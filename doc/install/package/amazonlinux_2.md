@@ -1,10 +1,12 @@
 ---
-stage: GitLab Delivery
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Install the Linux package on Amazon Linux 2
 title: Install the Linux package on Amazon Linux 2
 ---
+
+<!--- start_remove The following content will be removed on remove_date: '2027-03-16' -->
 
 {{< details >}}
 
@@ -13,7 +15,11 @@ title: Install the Linux package on Amazon Linux 2
 
 {{< /details >}}
 
-> [!note]
+> [!warning]
+> Amazon Linux 2 reached end of life in June 2026.
+> GitLab 19.2 is the last version with Linux packages for Amazon Linux 2, and support was
+> [removed](../../update/deprecations.md#linux-package-support-for-amazon-linux-2) in GitLab 19.3.
+> Install GitLab on [Amazon Linux 2023](amazonlinux_2023.md) instead.
 > See [supported platforms](_index.md#supported-platforms) for a full list of
 > supported distributions and architectures.
 
@@ -35,8 +41,8 @@ title: Install the Linux package on Amazon Linux 2
 - Linux packages and other related metadata files are stored and served from
   Google Cloud Storage. If using a firewall, you will need to allow access to
   the following URL prefixes:
-      - `https://packages.gitlab.com/*`
-      - `https://storage.googleapis.com/packages-ops/*`
+  - `https://packages.gitlab.com/*`
+  - `https://storage.googleapis.com/packages-ops/*`
 
 ## Enable SSH and open firewall ports
 
@@ -121,8 +127,10 @@ sudo EXTERNAL_URL="https://gitlab.example.com" yum install gitlab-ce
 {{< /tabs >}}
 
 GitLab generates a random password and email address for the root
-administrator account stored in `/etc/gitlab/initial_root_password` for 24 hours.
-After 24 hours, this file is automatically removed for security reasons.
+administrator account and stores the password in `/etc/gitlab/initial_root_password`.
+This file stays on the server until the first `gitlab-ctl reconfigure` run after 24 hours deletes the file.
+Because Linux package upgrades run `gitlab-ctl reconfigure` by default, the first upgrade
+after 24 hours also deletes the file.
 
 ## Initial sign-in
 
@@ -198,3 +206,5 @@ for our dedicated security newsletter.
 
 After completing your installation, consider the
 [recommended next steps, including authentication options and new user account restrictions](../next_steps.md).
+
+<!--- end_remove -->

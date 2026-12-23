@@ -125,6 +125,26 @@ RSpec.describe 'Create a Compliance Requirement', feature_category: :compliance_
           end
         end
 
+        context 'when an internal control is passed with only a name' do
+          let(:controls) { [{ name: 'default_branch_protected' }] }
+
+          it_behaves_like 'a mutation that creates a compliance requirement'
+
+          it 'creates the control with the predefined expression', :aggregate_failures do
+            expect { mutate }
+              .to change { ComplianceManagement::ComplianceFramework::ComplianceRequirementsControl.count }.by 1
+
+            requirement = GlobalID::Locator.locate(mutation_response['requirement']['id'])
+            control = requirement.compliance_requirements_controls.sole
+
+            expect(mutation_response['errors']).to be_empty
+            expect(control.name).to eq('default_branch_protected')
+            expect(control.control_type).to eq('internal')
+            expect(control.expression_as_hash(symbolize_names: true))
+              .to eq({ field: 'default_branch_protected', operator: '=', value: true })
+          end
+        end
+
         context 'when controls param is missing' do
           let_it_be(:controls) { nil }
 

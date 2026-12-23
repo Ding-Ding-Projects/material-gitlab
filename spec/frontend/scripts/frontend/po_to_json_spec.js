@@ -56,7 +56,7 @@ describe('PoToJson', () => {
 
       it('converts folder of po files to app.js files', async () => {
         expect((await stat(resultDir)).isDirectory()).toBe(true);
-        await main({ localeRoot: LOCALE_DIR, outputDir: resultDir });
+        await main({ localeRoot: LOCALE_DIR, outputDir: resultDir, messageIds: null });
 
         const resultFile = join(resultDir, LOCALE, 'app.js');
         expect((await stat(resultFile)).isFile()).toBe(true);
@@ -64,6 +64,14 @@ describe('PoToJson', () => {
         window.translations = null;
         await import(resultFile);
         expect(window.translations).toEqual(DE_CONVERTED);
+      });
+
+      it('keeps only the given message IDs', async () => {
+        await main({ localeRoot: LOCALE_DIR, outputDir: resultDir, messageIds: ['%d Alert:'] });
+
+        window.translations = null;
+        await import(join(resultDir, LOCALE, 'app.js'));
+        expect(Object.keys(window.translations.locale_data.app)).toEqual(['%d Alert:', '']);
       });
     });
 
@@ -78,6 +86,19 @@ describe('PoToJson', () => {
         await import(resultFile);
         expect(window.translations).toEqual(DE_CONVERTED);
       });
+
+      it('keeps only the given message IDs, passed as an array from a worker', async () => {
+        await convertPoFileForLocale({
+          locale: 'de',
+          localeFile: PO_FILE,
+          resultDir,
+          messageIds: ['%d Alert:'],
+        });
+
+        window.translations = null;
+        await import(join(resultDir, 'app.js'));
+        expect(Object.keys(window.translations.locale_data.app)).toEqual(['%d Alert:', '']);
+      });
     });
   });
 
@@ -86,6 +107,44 @@ describe('PoToJson', () => {
       const poContent = await readFile(PO_FILE, 'utf-8');
 
       expect(convertPoToJed(poContent, LOCALE).jed).toEqual(DE_CONVERTED);
+    });
+
+    it('drops untranslated messages, which Jed falls back to anyway', async () => {
+      const poContent = await readFile(PO_FILE, 'utf-8');
+
+      expect(convertPoToJed(poContent, LOCALE).jed.locale_data.app).not.toHaveProperty('Example');
+    });
+
+    it('keeps only the given message IDs', async () => {
+      const poContent = await readFile(PO_FILE, 'utf-8');
+      const { app } = convertPoToJed(poContent, LOCALE, {
+        messageIds: new Set(['%d Alert:']),
+      }).jed.locale_data;
+
+      expect(Object.keys(app)).toEqual(['%d Alert:', '']);
+    });
+
+    describe('when none of the given message IDs is translated', () => {
+      let app;
+
+      beforeEach(() => {
+        const poContent = `
+msgid ""
+msgstr ""
+"Plural-Forms: nplurals=2; plural=(n != 1);\\n"
+
+msgid "Backend only"
+msgstr "Nur im Backend"
+`;
+        ({ app } = convertPoToJed(poContent, LOCALE, {
+          messageIds: new Set(['Frontend']),
+        }).jed.locale_data);
+      });
+
+      it('keeps the header', () => {
+        expect(Object.keys(app)).toEqual(['']);
+        expect(app[''].plural_forms).toBe('nplurals=2; plural=(n != 1);');
+      });
     });
 
     it('returns null for empty string', () => {
@@ -168,7 +227,7 @@ msgstr ""
     });
 
     describe('escaping', () => {
-      it('escapes quotes in translation', () => {
+      it('preserves quotes in translation without adding backslashes', () => {
         const poContent = `
 # Escaped quotes in msgid and msgstr
 msgid "Changes the title to \\"%{title_param}\\"."
@@ -183,15 +242,27 @@ msgstr "Ändert den Titel in \\"%{title_param}\\"."
                 domain: 'app',
                 lang: LOCALE,
               },
-              'Changes the title to "%{title_param}".': [
-                'Ändert den Titel in \\"%{title_param}\\".',
-              ],
+              'Changes the title to "%{title_param}".': ['Ändert den Titel in "%{title_param}".'],
             },
           },
         });
       });
 
-      it('escapes backslashes in translation', () => {
+      it('does not add backslashes to quotes after JSON serialization', () => {
+        const poContent = `
+msgid "Todos|Henceforth, you shall be known as \\"To-Do Destroyer\\""
+msgstr "Відтепер ви будете відомі як \\"Руйнівник справ\\""
+`;
+
+        const { jed } = convertPoToJed(poContent, LOCALE);
+        const { app } = JSON.parse(JSON.stringify(jed)).locale_data;
+
+        expect(app['Todos|Henceforth, you shall be known as "To-Do Destroyer"']).toEqual([
+          'Відтепер ви будете відомі як "Руйнівник справ"',
+        ]);
+      });
+
+      it('preserves backslashes in translation', () => {
         const poContent = `
 # Escaped backslashes in msgid and msgstr
 msgid "Example: ssh\\\\:\\\\/\\\\/"
@@ -206,15 +277,13 @@ msgstr "Beispiel: ssh\\\\:\\\\/\\\\/"
                 domain: 'app',
                 lang: LOCALE,
               },
-              'Example: ssh\\:\\/\\/': ['Beispiel: ssh\\\\:\\\\/\\\\/'],
+              'Example: ssh\\:\\/\\/': ['Beispiel: ssh\\:\\/\\/'],
             },
           },
         });
       });
 
-      // This is potentially faulty behavior but demands further investigation
-      // See also the escapeMsgstr method
-      it('escapes \\n and \\t in translation', () => {
+      it('preserves real newline and tab characters in translation', () => {
         const poContent = `
 # Escaped \\n
 msgid "Outdent line"
@@ -233,12 +302,55 @@ msgstr "Cabeçalhos\\t"
                 domain: 'app',
                 lang: LOCALE,
               },
-              Headers: ['Cabeçalhos\\t'],
-              'Outdent line': ['Désindenter la ligne\\n'],
+              Headers: ['Cabeçalhos\t'],
+              'Outdent line': ['Désindenter la ligne\n'],
             },
           },
         });
       });
+    });
+  });
+
+  describe('#extractFrontendMessageIds', () => {
+    const extractWith = ({ isJh = false, extracted = {} } = {}) => {
+      const execFile = jest.fn((...args) =>
+        args.at(-1)(null, { stdout: JSON.stringify(extracted) }),
+      );
+      jest.doMock('../../../../config/helpers/is_jh_env', () => isJh);
+      jest.doMock('child_process', () => ({ ...jest.requireActual('child_process'), execFile }));
+      // eslint-disable-next-line global-require
+      const { extractFrontendMessageIds } = require('../../../../scripts/frontend/po_to_json');
+      return { execFile, extract: extractFrontendMessageIds };
+    };
+
+    beforeEach(() => {
+      jest.resetModules();
+    });
+
+    afterEach(() => {
+      jest.dontMock('../../../../config/helpers/is_jh_env');
+      jest.dontMock('child_process');
+    });
+
+    it('returns each message ID once, keying plurals by their singular', async () => {
+      const { extract } = extractWith({
+        extracted: {
+          'a.js': [
+            ['Frontend', 'a.js:1'],
+            ['%d day\u0000%d days', 'a.js:2'],
+          ],
+          'b.vue': [['Frontend', 'b.vue:1']],
+        },
+      });
+
+      expect(await extract()).toEqual(['Frontend', '%d day']);
+    });
+
+    it('keeps every message in JH, without running the extractor', async () => {
+      const { execFile, extract } = extractWith({ isJh: true });
+
+      expect(await extract()).toBeNull();
+      expect(execFile).not.toHaveBeenCalled();
     });
   });
 });

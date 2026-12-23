@@ -25,7 +25,7 @@ module Authz
       end
 
       def allowed?
-        can?(current_user, :create_admin_role)
+        Ability.allowed?(current_user, :create_admin_role)
       end
 
       def event_name

@@ -24,7 +24,7 @@ RSpec.describe Mutations::Boards::Lists::Create, feature_category: :planning_vie
     )
   end
 
-  subject { mutation.resolve(board_id: board.to_global_id, **list_create_params) }
+  subject(:resolve_mutation) { mutation.resolve(board_id: board.to_global_id, **list_create_params) }
 
   describe '#ready?' do
     it 'raises an error if required arguments are missing' do
@@ -49,14 +49,14 @@ RSpec.describe Mutations::Boards::Lists::Create, feature_category: :planning_vie
           it 'returns an error' do
             stub_licensed_features(board_milestone_lists: false)
 
-            expect(subject[:errors]).to include 'Milestone lists not available with your current license'
+            expect(resolve_mutation[:errors]).to include 'Milestone lists not available with your current license'
           end
         end
 
         it 'creates a new issue board list for milestones' do
-          expect { subject }.to change { board.lists.count }.by(1)
+          expect { resolve_mutation }.to change { board.lists.count }.by(1)
 
-          new_list = subject[:list]
+          new_list = resolve_mutation[:list]
 
           expect(new_list.title).to eq milestone.title
           expect(new_list.milestone_id).to eq milestone.id
@@ -67,7 +67,7 @@ RSpec.describe Mutations::Boards::Lists::Create, feature_category: :planning_vie
           let(:list_create_params) { { milestone_id: "gid://gitlab/Milestone/#{non_existing_record_id}" } }
 
           it 'returns an error' do
-            expect(subject[:errors]).to include 'Milestone not found'
+            expect(resolve_mutation[:errors]).to include 'Milestone not found'
           end
         end
       end
@@ -79,14 +79,14 @@ RSpec.describe Mutations::Boards::Lists::Create, feature_category: :planning_vie
           it 'returns an error' do
             stub_licensed_features(board_assignee_lists: false)
 
-            expect(subject[:errors]).to include 'Assignee lists not available with your current license'
+            expect(resolve_mutation[:errors]).to include 'Assignee lists not available with your current license'
           end
         end
 
         it 'creates a new issue board list for assignees' do
-          expect { subject }.to change { board.lists.count }.by(1)
+          expect { resolve_mutation }.to change { board.lists.count }.by(1)
 
-          new_list = subject[:list]
+          new_list = resolve_mutation[:list]
 
           expect(new_list.title).to eq "@#{guest.username}"
           expect(new_list.user_id).to eq guest.id
@@ -97,7 +97,7 @@ RSpec.describe Mutations::Boards::Lists::Create, feature_category: :planning_vie
           let(:list_create_params) { { assignee_id: "gid://gitlab/User/#{non_existing_record_id}" } }
 
           it 'returns an error' do
-            expect(subject[:errors]).to include 'Assignee not found'
+            expect(resolve_mutation[:errors]).to include 'Assignee not found'
           end
         end
       end
@@ -110,14 +110,14 @@ RSpec.describe Mutations::Boards::Lists::Create, feature_category: :planning_vie
           it 'returns an error' do
             stub_licensed_features(board_iteration_lists: false)
 
-            expect(subject[:errors]).to include 'Iteration lists not available with your current license'
+            expect(resolve_mutation[:errors]).to include 'Iteration lists not available with your current license'
           end
         end
 
         it 'creates a new issue board list for the iteration' do
-          expect { subject }.to change { board.lists.count }.by(1)
+          expect { resolve_mutation }.to change { board.lists.count }.by(1)
 
-          new_list = subject[:list]
+          new_list = resolve_mutation[:list]
 
           expect(new_list.title).to eq iteration.display_text
           expect(new_list.iteration_id).to eq iteration.id
@@ -128,7 +128,7 @@ RSpec.describe Mutations::Boards::Lists::Create, feature_category: :planning_vie
           let(:list_create_params) { { iteration_id: "gid://gitlab/Iteration/#{non_existing_record_id}" } }
 
           it 'returns an error' do
-            expect(subject[:errors]).to include 'Iteration not found'
+            expect(resolve_mutation[:errors]).to include 'Iteration not found'
           end
         end
       end
@@ -144,9 +144,9 @@ RSpec.describe Mutations::Boards::Lists::Create, feature_category: :planning_vie
 
         shared_examples 'creates a status list' do |status_id_field|
           it 'creates a new issue board list for the status' do
-            expect { subject }.to change { board.lists.count }.by(1)
+            expect { resolve_mutation }.to change { board.lists.count }.by(1)
 
-            new_list = subject[:list]
+            new_list = resolve_mutation[:list]
             field_accessor = if status_id_field == 'system_defined_status'
                                :system_defined_status_identifier
                              else
@@ -161,7 +161,7 @@ RSpec.describe Mutations::Boards::Lists::Create, feature_category: :planning_vie
 
         shared_examples 'returns error when status not found' do
           it 'returns an error' do
-            expect(subject[:errors]).to include('Status not found')
+            expect(resolve_mutation[:errors]).to include('Status not found')
           end
         end
 
@@ -169,7 +169,7 @@ RSpec.describe Mutations::Boards::Lists::Create, feature_category: :planning_vie
           it 'returns an error' do
             stub_licensed_features(board_status_lists: false)
 
-            expect(subject[:errors]).to include('Status lists not available with your current license')
+            expect(resolve_mutation[:errors]).to include('Status lists not available with your current license')
           end
         end
 
@@ -203,7 +203,7 @@ RSpec.describe Mutations::Boards::Lists::Create, feature_category: :planning_vie
       let(:current_user) { guest }
 
       it 'raises an error' do
-        expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+        expect { resolve_mutation }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
       end
     end
   end

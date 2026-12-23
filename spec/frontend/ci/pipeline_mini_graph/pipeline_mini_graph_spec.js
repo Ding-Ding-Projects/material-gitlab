@@ -2,6 +2,7 @@ import Vue from 'vue';
 import VueApollo from 'vue-apollo';
 
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import { createMockDirective, getBinding } from 'helpers/vue_mock_directive';
 
 import PipelineMiniGraph from '~/ci/pipeline_mini_graph/pipeline_mini_graph.vue';
 import CiIcon from '~/vue_shared/components/ci_icon/ci_icon.vue';
@@ -29,12 +30,17 @@ describe('PipelineMiniGraph', () => {
         ...defaultProps,
         ...props,
       },
+      directives: {
+        GlTooltip: createMockDirective('gl-tooltip'),
+      },
     });
   };
 
   const findUpstream = () => wrapper.findComponent(CiIcon);
   const findDownstream = () => wrapper.findComponent(DownstreamPipelines);
   const findStages = () => wrapper.findComponent(PipelineStages);
+  const findDownstreamArrow = () => wrapper.findComponentByTestId('downstream-arrow-icon');
+  const findUpstreamArrow = () => wrapper.findComponentByTestId('upstream-arrow-icon');
 
   describe('on render', () => {
     describe('stages', () => {
@@ -70,11 +76,20 @@ describe('PipelineMiniGraph', () => {
         expect(findUpstream().exists()).toBe(true);
       });
 
+      it('labels the upstream arrow with a tooltip', () => {
+        createComponent();
+
+        expect(findUpstreamArrow().attributes('title')).toBe('Upstream pipeline');
+        expect(findUpstreamArrow().props('ariaLabel')).toBe('Upstream pipeline');
+        expect(getBinding(findUpstreamArrow().element, 'gl-tooltip')).toBeDefined();
+      });
+
       it('does not render upstream if not available', () => {
         createComponent({
           props: { upstreamPipeline: {} },
         });
         expect(findUpstream().exists()).toBe(false);
+        expect(findUpstreamArrow().exists()).toBe(false);
       });
     });
 
@@ -92,11 +107,20 @@ describe('PipelineMiniGraph', () => {
         });
       });
 
+      it('labels the downstream arrow with a tooltip', () => {
+        createComponent();
+
+        expect(findDownstreamArrow().attributes('title')).toBe('Downstream pipelines');
+        expect(findDownstreamArrow().props('ariaLabel')).toBe('Downstream pipelines');
+        expect(getBinding(findDownstreamArrow().element, 'gl-tooltip')).toBeDefined();
+      });
+
       it('does not render downstream if not available', () => {
         createComponent({
           props: { downstreamPipelines: [] },
         });
         expect(findDownstream().exists()).toBe(false);
+        expect(findDownstreamArrow().exists()).toBe(false);
       });
 
       it('emits job-action-executed from downstream pipelines', () => {

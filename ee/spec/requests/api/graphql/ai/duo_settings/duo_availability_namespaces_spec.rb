@@ -51,5 +51,33 @@ RSpec.describe 'Querying admin Duo availability namespaces', feature_category: :
 
       expect { post_graphql(query, current_user: current_user) }.not_to exceed_query_limit(control)
     end
+
+    context 'with a granular token' do
+      let(:user) { admin }
+      let(:boundary_object) { :instance }
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL', :read_namespace_duo_availability
+
+      it 'returns the groups to a token that can read GitLab Duo availability', :aggregate_failures do
+        pat = create(:granular_pat, user: admin, boundary: ::Authz::Boundary.for(:instance),
+          permissions: :read_namespace_duo_availability)
+
+        post_graphql(query, token: { personal_access_token: pat })
+
+        expect_graphql_errors_to_be_empty
+        expect(nodes.pluck('id')).to include(parent.to_global_id.to_s, child.to_global_id.to_s)
+      end
+
+      it 'avoids N+1 queries with a granular token' do
+        pat = create(:granular_pat, user: admin, boundary: ::Authz::Boundary.for(:instance),
+          permissions: :read_namespace_duo_availability)
+        control = ActiveRecord::QueryRecorder.new { post_graphql(query, token: { personal_access_token: pat }) }
+
+        create(:group, name: 'extra', parent: parent)
+
+        expect { post_graphql(query, token: { personal_access_token: pat }) }.not_to exceed_query_limit(control)
+      end
+    end
   end
 end

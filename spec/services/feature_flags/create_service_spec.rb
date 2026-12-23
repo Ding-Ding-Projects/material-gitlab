@@ -10,31 +10,31 @@ RSpec.describe FeatureFlags::CreateService, feature_category: :feature_flags do
   let(:user) { developer }
 
   describe '#execute' do
-    subject do
+    subject(:execute) do
       described_class.new(project, user, params).execute
     end
 
-    let(:feature_flag) { subject[:feature_flag] }
+    let(:feature_flag) { execute[:feature_flag] }
 
     context 'when feature flag can not be created' do
       let(:params) { {} }
 
       it 'returns status error' do
-        expect(subject[:status]).to eq(:error)
+        expect(execute[:status]).to eq(:error)
       end
 
       it 'returns validation errors' do
-        expect(subject[:message]).to include("Name can't be blank")
+        expect(execute[:message]).to include("Name can't be blank")
       end
 
       it 'does not create audit log' do
-        expect { subject }.not_to change { AuditEventReader.count }
+        expect { execute }.not_to change { AuditEventReader.count }
       end
 
       it 'does not sync the feature flag to Jira' do
         expect(::JiraConnect::SyncFeatureFlagsWorker).not_to receive(:perform_async)
 
-        subject
+        execute
       end
 
       it_behaves_like 'does not update feature flag client'
@@ -54,11 +54,11 @@ RSpec.describe FeatureFlags::CreateService, feature_category: :feature_flags do
       end
 
       it 'returns status success' do
-        expect(subject[:status]).to eq(:success)
+        expect(execute[:status]).to eq(:success)
       end
 
       it 'creates feature flag' do
-        expect { subject }.to change { Operations::FeatureFlag.count }.by(1)
+        expect { execute }.to change { Operations::FeatureFlag.count }.by(1)
       end
 
       it_behaves_like 'update feature flag client'
@@ -67,7 +67,7 @@ RSpec.describe FeatureFlags::CreateService, feature_category: :feature_flags do
         it 'does not sync the feature flag to Jira' do
           expect(::JiraConnect::SyncFeatureFlagsWorker).not_to receive(:perform_async)
 
-          subject
+          execute
         end
       end
 
@@ -79,13 +79,12 @@ RSpec.describe FeatureFlags::CreateService, feature_category: :feature_flags do
         it 'syncs the feature flag to Jira' do
           expect(::JiraConnect::SyncFeatureFlagsWorker).to receive(:perform_async).with(Integer, Integer)
 
-          subject
+          execute
         end
       end
 
-      it 'creates audit event', :with_license,
-        quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/17039' do
-        expect { subject }.to change { AuditEventReader.count }.by(1)
+      it 'creates audit event', :with_license do
+        expect { execute }.to change { AuditEventReader.count }.by(1)
         expect(audit_event_message).to start_with('Created feature flag feature_flag with description "description".')
         expect(audit_event_message).to include('Created strategy "default" with scopes "*".')
         expect(audit_event_message).to include('Created strategy "default" with scopes "production".')
@@ -95,8 +94,8 @@ RSpec.describe FeatureFlags::CreateService, feature_category: :feature_flags do
         let(:user) { reporter }
 
         it 'returns error status' do
-          expect(subject[:status]).to eq(:error)
-          expect(subject[:message]).to eq('Access Denied')
+          expect(execute[:status]).to eq(:error)
+          expect(execute[:message]).to eq('Access Denied')
         end
       end
     end

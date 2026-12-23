@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Troubleshooting Docker Build
 ---
 
@@ -72,7 +72,7 @@ replaced with [`docker`](https://hub.docker.com/_/docker).
 
 As described in [runner issue 30944](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/30944#note_1514250909),
 this error can happen if your job previously relied on environment variables derived from the deprecated
-[Docker `--link` parameter](https://docs.docker.com/network/links/#environment-variables),
+[Docker `--link` parameter](https://docs.docker.com/engine/network/links/#environment-variables),
 such as `DOCKER_PORT_2375_TCP`. Your job fails with this error if:
 
 - Your CI/CD image relies on a legacy variable, such as `DOCKER_PORT_2375_TCP`.

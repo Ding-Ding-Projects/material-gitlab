@@ -23,6 +23,11 @@ export default {
       required: false,
       default: 1,
     },
+    isLoading: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
   },
   emits: ['click'],
   computed: {
@@ -38,6 +43,9 @@ export default {
       updateGlobalTodoCount(-this.todoCount);
     },
     onToggle(event) {
+      // The button stays enabled while loading, so skip the count update for ignored clicks.
+      if (this.isLoading) return;
+
       if (this.isTodo) {
         this.decrementGlobalTodoCount();
       } else {

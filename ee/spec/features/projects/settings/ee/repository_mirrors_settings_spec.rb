@@ -16,7 +16,7 @@ RSpec.describe 'Project settings > [EE] repository', feature_category: :source_c
     end
   end
 
-  context 'unlicensed' do
+  context 'when unlicensed' do
     before do
       stub_feature_flags(vue_mirror_table: false)
     end
@@ -28,17 +28,17 @@ RSpec.describe 'Project settings > [EE] repository', feature_category: :source_c
       click_button 'Add new'
 
       within_testid('mirroring-repositories-settings-content') do
-        expect(page).to have_selector('#url')
-        expect(page).to have_selector('#mirror_direction')
-        expect(page).to have_no_selector('#project_mirror', visible: :hidden)
-        expect(page).to have_no_selector('#project_mirror_user_name')
-        expect(page).to have_no_selector('#project_mirror_overwrites_diverged_branches')
-        expect(page).to have_no_selector('#project_mirror_trigger_builds')
+        expect(page).to have_css('#url')
+        expect(page).to have_css('#mirror_direction')
+        expect(page).to have_no_css('#project_mirror', visible: :hidden)
+        expect(page).to have_no_css('#project_mirror_user_name')
+        expect(page).to have_no_css('#project_mirror_overwrites_diverged_branches')
+        expect(page).to have_no_css('#project_mirror_trigger_builds')
       end
     end
   end
 
-  context 'licensed' do
+  context 'when licensed' do
     before do
       stub_feature_flags(vue_mirror_table: false)
       stub_licensed_features(repository_mirrors: true)
@@ -49,16 +49,16 @@ RSpec.describe 'Project settings > [EE] repository', feature_category: :source_c
       click_button 'Add new'
 
       within_testid('mirroring-repositories-settings-content') do
-        expect(page).to have_selector('#url')
-        expect(page).to have_selector('#mirror_direction')
-        expect(page).to have_selector('#project_mirror', visible: :hidden)
-        expect(page).to have_selector('#project_mirror_user_name')
-        expect(page).to have_selector('#project_mirror_overwrites_diverged_branches')
-        expect(page).to have_selector('#project_mirror_trigger_builds')
+        expect(page).to have_css('#url')
+        expect(page).to have_css('#mirror_direction')
+        expect(page).to have_css('#project_mirror', visible: :hidden)
+        expect(page).to have_css('#project_mirror_user_name')
+        expect(page).to have_css('#project_mirror_overwrites_diverged_branches')
+        expect(page).to have_css('#project_mirror_trigger_builds')
       end
     end
 
-    context 'mirrored external repo', :js do
+    context 'with a mirrored external repo', :js do
       let(:personal_access_token) { '461171575b95eeb61fba5face8ab838853d0121f' }
       let(:password) { 'my-secret-pass' }
       let(:external_project) do
@@ -120,7 +120,7 @@ RSpec.describe 'Project settings > [EE] repository', feature_category: :source_c
         visit project_settings_repository_path(external_project)
         click_button 'Add new'
 
-        expect(page).to have_selector('.js-delete-mirror', count: 0)
+        expect(page).to have_css('.js-delete-mirror', count: 0)
         expect(page).to have_select('Mirror direction', options: %w[Pull Push])
       end
     end
@@ -146,7 +146,7 @@ RSpec.describe 'Project settings > [EE] repository', feature_category: :source_c
         end
 
         # Ensure changes have been saved to the database before reloading
-        expect(page).to have_content('Mirroring settings were successfully updated')
+        expect(page).to have_text('Mirroring settings were successfully updated')
         wait_for_requests
         project.reload
 
@@ -167,7 +167,7 @@ RSpec.describe 'Project settings > [EE] repository', feature_category: :source_c
         end
 
         # Ensure changes have been saved to the database before reloading
-        expect(page).to have_content('Mirroring settings were successfully updated')
+        expect(page).to have_text('Mirroring settings were successfully updated')
         wait_for_requests
         project.reload
 
@@ -188,7 +188,7 @@ RSpec.describe 'Project settings > [EE] repository', feature_category: :source_c
         end
 
         # Ensure changes have been saved to the database before reloading
-        expect(page).to have_content('Mirroring settings were successfully updated')
+        expect(page).to have_text('Mirroring settings were successfully updated')
         wait_for_requests
         project.reload
 
@@ -218,7 +218,7 @@ RSpec.describe 'Project settings > [EE] repository', feature_category: :source_c
         end
 
         # Ensure changes have been saved to the database before reloading
-        expect(page).to have_content('Mirroring settings were successfully updated')
+        expect(page).to have_text('Mirroring settings were successfully updated')
         wait_for_requests
         project.reload
 
@@ -239,7 +239,7 @@ RSpec.describe 'Project settings > [EE] repository', feature_category: :source_c
         end
 
         # Ensure changes have been saved to the database before reloading
-        expect(page).to have_content('Mirroring settings were successfully updated')
+        expect(page).to have_text('Mirroring settings were successfully updated')
         wait_for_requests
         project.reload
 
@@ -260,7 +260,7 @@ RSpec.describe 'Project settings > [EE] repository', feature_category: :source_c
         end
 
         # Ensure changes have been saved to the database before reloading
-        expect(page).to have_content('Mirroring settings were successfully updated')
+        expect(page).to have_text('Mirroring settings were successfully updated')
         wait_for_requests
         project.reload
 
@@ -284,7 +284,7 @@ RSpec.describe 'Project settings > [EE] repository', feature_category: :source_c
           end
 
           # Ensure changes have been saved to the database before reloading
-          expect(page).to have_content('Mirroring settings were successfully updated')
+          expect(page).to have_text('Mirroring settings were successfully updated')
           wait_for_requests
           project.reload
 
@@ -309,7 +309,7 @@ RSpec.describe 'Project settings > [EE] repository', feature_category: :source_c
             click_button 'Mirror repository'
           end
 
-          expect(page).to have_content('Mirroring settings were successfully updated')
+          expect(page).to have_text('Mirroring settings were successfully updated')
           wait_for_requests
           project.reload
 
@@ -340,8 +340,8 @@ RSpec.describe 'Project settings > [EE] repository', feature_category: :source_c
     it 'renders a row for the pull mirror', :aggregate_failures do
       row = first('table tbody tr')
 
-      expect(row).to have_content(mirrored_project.safe_import_url)
-      expect(row).to have_content(_('Pull'))
+      expect(row).to have_text(mirrored_project.safe_import_url)
+      expect(row).to have_text(_('Pull'))
     end
 
     it 'deletes the pull mirror through the delete button' do

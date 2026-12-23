@@ -180,6 +180,9 @@ export default {
     selectId() {
       return `${this.modalId}_search`;
     },
+    introTextSuffixId() {
+      return `${this.modalId}_intro_text_suffix`;
+    },
     dropdownId() {
       return `${this.modalId}_dropdown`;
     },
@@ -225,6 +228,10 @@ export default {
     },
   },
   methods: {
+    selectDescribedById() {
+      // Screen readers announce the intro suffix (like the seat hint) with the search input.
+      return this.glSlots()['intro-text-suffix'] ? this.introTextSuffixId : '';
+    },
     onReset() {
       // This component isn't necessarily disposed, so we might need to reset its state.
       this.resetSelectedAccessLevel();
@@ -309,11 +316,12 @@ export default {
                 <strong>{{ content }}</strong>
               </template>
             </gl-sprintf>
+            <slot name="intro-text-suffix" v-bind="{ id: introTextSuffixId }" />
           </p>
         </div>
 
-        <slot name="alert"></slot>
-        <slot name="active-trial-alert"></slot>
+        <slot name="alert" />
+        <slot name="active-trial-alert" />
 
         <gl-form-group
           :label="labelSearchField"
@@ -326,11 +334,13 @@ export default {
             <span class="gl-text-subtle">{{ formGroupDescription }}</span>
           </template>
           <template v-if="glSlots().select" #default
-            ><slot name="select" v-bind="{ exceptionState, inputId: selectId }"></slot
-          ></template>
+            ><slot
+              name="select"
+              v-bind="{ exceptionState, inputId: selectId, describedById: selectDescribedById() }"
+          /></template>
         </gl-form-group>
 
-        <slot name="after-members-input"></slot>
+        <slot name="after-members-input" />
 
         <gl-form-group :label="roleSelectLabel" :label-for="dropdownId">
           <template #description>
@@ -353,7 +363,7 @@ export default {
           />
         </gl-form-group>
 
-        <slot name="membership-selector"></slot>
+        <slot name="membership-selector" />
 
         <div data-testid="temporary-access-section">
           <gl-button
@@ -401,7 +411,7 @@ export default {
       </template>
 
       <template v-for="{ key } in extraSlots" #[key]>
-        <slot :name="key"></slot>
+        <slot :name="key" />
       </template>
     </content-transition>
 

@@ -151,10 +151,14 @@ describe('ExclusionForm', () => {
     expect(findCancelButton().exists()).toBe(true);
   });
 
-  it('emits cancel event when cancel button is clicked', async () => {
-    await findCancelButton().vm.$emit('click');
+  describe('when cancel button is clicked', () => {
+    beforeEach(async () => {
+      await findCancelButton().vm.$emit('click');
+    });
 
-    expect(wrapper.emitted('cancel')).toHaveLength(1);
+    it('emits cancel event', () => {
+      expect(wrapper.emitted('cancel')).toHaveLength(1);
+    });
   });
 
   describe('form submission', () => {
@@ -190,59 +194,73 @@ describe('ExclusionForm', () => {
         });
       });
 
-      it('captures exception in Sentry when unexpected error occurs', async () => {
-        jest.spyOn(Sentry, 'captureException');
-        const mockErrorResolver = jest.fn().mockRejectedValue(new Error('Unexpected error'));
+      describe('when unexpected error occurs', () => {
+        beforeEach(async () => {
+          jest.spyOn(Sentry, 'captureException');
+          const mockErrorResolver = jest.fn().mockRejectedValue(new Error('Unexpected error'));
 
-        createComponent({ resolver: mockErrorResolver });
+          createComponent({ resolver: mockErrorResolver });
 
-        await findSubmitButton().vm.$emit('click', mockPreventDefault);
-        await waitForPromises();
-
-        expect(Sentry.captureException).toHaveBeenCalledWith(new Error('Unexpected error'));
-      });
-
-      it('displays an error message when submission fails', async () => {
-        const errorMessage = 'Failed to create exclusion';
-        const mockErrorResolver = jest.fn().mockResolvedValue({
-          data: {
-            projectSecurityExclusionCreate: {
-              errors: [errorMessage],
-              securityExclusion: null,
-            },
-          },
+          await findSubmitButton().vm.$emit('click', mockPreventDefault);
+          await waitForPromises();
         });
 
-        createComponent({ resolver: mockErrorResolver });
-
-        await findSubmitButton().vm.$emit('click', mockPreventDefault);
-        await waitForPromises();
-
-        expect(wrapper.findComponent(GlAlert).exists()).toBe(true);
-        expect(wrapper.findComponent(GlAlert).text()).toContain(errorMessage);
+        it('captures exception in Sentry', () => {
+          expect(Sentry.captureException).toHaveBeenCalledWith(new Error('Unexpected error'));
+        });
       });
 
-      it('clears error messages when form is resubmitted', async () => {
-        const errorMessage = 'Failed to create exclusion';
-        const mockErrorResolver = jest.fn().mockResolvedValue({
-          data: {
-            projectSecurityExclusionCreate: {
-              errors: [errorMessage],
-              securityExclusion: null,
+      describe('when submission fails', () => {
+        let errorMessage;
+
+        beforeEach(async () => {
+          errorMessage = 'Failed to create exclusion';
+          const mockErrorResolver = jest.fn().mockResolvedValue({
+            data: {
+              projectSecurityExclusionCreate: {
+                errors: [errorMessage],
+                securityExclusion: null,
+              },
             },
-          },
+          });
+
+          createComponent({ resolver: mockErrorResolver });
+
+          await findSubmitButton().vm.$emit('click', mockPreventDefault);
+          await waitForPromises();
         });
 
-        createComponent({ resolver: mockErrorResolver });
+        it('displays an error message', () => {
+          expect(wrapper.findComponent(GlAlert).exists()).toBe(true);
+          expect(wrapper.findComponent(GlAlert).text()).toContain(errorMessage);
+        });
+      });
 
-        await findSubmitButton().vm.$emit('click', mockPreventDefault);
-        await waitForPromises();
+      describe('after a failed submission', () => {
+        beforeEach(async () => {
+          const errorMessage = 'Failed to create exclusion';
+          const mockErrorResolver = jest.fn().mockResolvedValue({
+            data: {
+              projectSecurityExclusionCreate: {
+                errors: [errorMessage],
+                securityExclusion: null,
+              },
+            },
+          });
 
-        expect(wrapper.findComponent(GlAlert).exists()).toBe(true);
+          createComponent({ resolver: mockErrorResolver });
 
-        await findSubmitButton().vm.$emit('click', mockPreventDefault);
+          await findSubmitButton().vm.$emit('click', mockPreventDefault);
+          await waitForPromises();
+        });
 
-        expect(wrapper.findComponent(GlAlert).exists()).toBe(false);
+        it('clears error messages on resubmit', async () => {
+          expect(wrapper.findComponent(GlAlert).exists()).toBe(true);
+
+          await findSubmitButton().vm.$emit('click', mockPreventDefault);
+
+          expect(wrapper.findComponent(GlAlert).exists()).toBe(false);
+        });
       });
     });
   });

@@ -2,8 +2,6 @@
 
 module ComplianceManagement
   class PiplUser < ApplicationRecord
-    include EachBatch
-
     LEVEL_1_NOTIFICATION_TIME = 30.days
     LEVEL_2_NOTIFICATION_TIME = 53.days
     LEVEL_3_NOTIFICATION_TIME = 59.days

@@ -17,14 +17,14 @@ RSpec.describe Resolvers::Admin::Analytics::UsageTrends::MeasurementsResolver do
 
     let(:arguments) { { identifier: 'projects' } }
 
-    subject { resolve_measurements(arguments, { current_user: current_user }) }
+    subject(:resolved) { resolve_measurements(arguments, { current_user: current_user }) }
 
     context 'when requesting project count measurements' do
       context 'as an admin user' do
         let(:current_user) { admin_user }
 
         it 'returns the records, latest first' do
-          expect(subject.items).to eq([project_measurement_new, project_measurement_old])
+          expect(resolved.items).to eq([project_measurement_new, project_measurement_old])
         end
       end
 
@@ -33,7 +33,7 @@ RSpec.describe Resolvers::Admin::Analytics::UsageTrends::MeasurementsResolver do
 
         it 'generates a ResourceNotAvailable error' do
           expect_graphql_error_to_be_created(Gitlab::Graphql::Errors::ResourceNotAvailable) do
-            subject
+            resolved
           end
         end
       end
@@ -43,7 +43,7 @@ RSpec.describe Resolvers::Admin::Analytics::UsageTrends::MeasurementsResolver do
 
         it 'generates a ResourceNotAvailable error' do
           expect_graphql_error_to_be_created(Gitlab::Graphql::Errors::ResourceNotAvailable) do
-            subject
+            resolved
           end
         end
       end
@@ -54,7 +54,7 @@ RSpec.describe Resolvers::Admin::Analytics::UsageTrends::MeasurementsResolver do
           arguments[:recorded_before] = 1.day.ago
         end
 
-        it { expect(subject.items).to match_array([project_measurement_new]) }
+        it { expect(resolved.items).to match_array([project_measurement_new]) }
 
         context 'when "incorrect" values are passed' do
           before do
@@ -62,7 +62,7 @@ RSpec.describe Resolvers::Admin::Analytics::UsageTrends::MeasurementsResolver do
             arguments[:recorded_before] = 4.days.ago
           end
 
-          it { expect(subject.items).to be_empty }
+          it { expect(resolved.items).to be_empty }
         end
       end
     end
@@ -71,7 +71,7 @@ RSpec.describe Resolvers::Admin::Analytics::UsageTrends::MeasurementsResolver do
       let_it_be(:pipelines_succeeded_measurement) { create(:usage_trends_measurement, :pipelines_succeeded_count, recorded_at: 2.days.ago) }
       let_it_be(:pipelines_skipped_measurement) { create(:usage_trends_measurement, :pipelines_skipped_count, recorded_at: 2.days.ago) }
 
-      subject { resolve_measurements({ identifier: identifier }, { current_user: current_user }).items }
+      subject(:resolved) { resolve_measurements({ identifier: identifier }, { current_user: current_user }).items }
 
       context 'filter for pipelines_succeeded' do
         let(:identifier) { 'pipelines_succeeded' }

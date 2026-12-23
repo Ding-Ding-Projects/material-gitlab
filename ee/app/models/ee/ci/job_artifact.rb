@@ -20,11 +20,11 @@ module EE
       with_replicator ::Geo::JobArtifactReplicator
 
       has_one :job_artifact_state,
-        ->(artifact) { in_partition(artifact) },
         autosave: false,
         inverse_of: :job_artifact,
-        partition_foreign_key: :partition_id,
-        class_name: '::Geo::JobArtifactState'
+        class_name: '::Geo::JobArtifactState',
+        foreign_key: [:job_artifact_id, :partition_id],
+        primary_key: [:id, :partition_id]
 
       EE_REPORT_FILE_TYPES = EE::Enums::Ci::JobArtifact.ee_report_file_types
 
@@ -46,9 +46,11 @@ module EE
         security_reports.where(conditions)
       end
 
-      scope :with_verification_state, ->(state) { joins(:job_artifact_state).where(verification_arel_table[:verification_state].eq(verification_state_value(state))) }
-
       skip_callback :commit, :after, :geo_create_event!, if: :store_after_commit?
+
+      # Job artifacts create their verification state in file_stored_*_hooks, once the file is stored.
+      # The generic callback would run before a direct-upload trace is uploaded (#634502).
+      skip_callback :save, :after, :save_verification_details
     end
 
     class_methods do
@@ -69,7 +71,10 @@ module EE
       override :associated_file_types_for
       def associated_file_types_for(file_type)
         return file_types_for_report(:license_scanning) if file_types_for_report(:license_scanning).include?(file_type)
-        return file_types_for_report(:browser_performance) if file_types_for_report(:browser_performance).include?(file_type)
+
+        if file_types_for_report(:browser_performance).include?(file_type)
+          return file_types_for_report(:browser_performance)
+        end
 
         super
       end
@@ -148,6 +153,10 @@ module EE
 
     def build_security_reports(signatures_enabled:, validate:)
       if file_type == 'cyclonedx'
+        if ::Feature.enabled?(:third_party_sbom_support, project)
+          return ::Gitlab::VulnerabilityScanning::ThirdParty::ReportBuilder.for(self)
+        end
+
         sbom_reports = parse_sbom_reports
         report = ::Gitlab::VulnerabilityScanning::SecurityReportBuilder.new(
           sbom_reports: sbom_reports, project: project, pipeline: job.pipeline).execute
@@ -157,10 +166,10 @@ module EE
       parse_security_reports(signatures_enabled: signatures_enabled, validate: validate)
     end
 
-    def parse_sbom_reports
+    def parse_sbom_reports(third_party_sbom_support: false)
       ::Gitlab::Ci::Reports::Sbom::Reports.new.tap do |sbom_reports|
         each_blob do |blob|
-          ::Gitlab::Ci::Reports::Sbom::Report.new.tap do |report|
+          ::Gitlab::Ci::Reports::Sbom::Report.new(third_party_sbom_support: third_party_sbom_support).tap do |report|
             ::Gitlab::Ci::Parsers.fabricate!(file_type).parse!(blob, report)
             sbom_reports.add_report(report)
           end
@@ -176,6 +185,12 @@ module EE
         return [report]
       end
 
+      ::Security::ReportParseInstrumentation.instrument(self) do
+        parse_security_report_blobs(report, signatures_enabled: signatures_enabled, validate: validate)
+      end
+    end
+
+    def parse_security_report_blobs(report, signatures_enabled:, validate:)
       run_reports = []
       each_blob do |blob|
         result = ::Gitlab::Ci::Parsers.fabricate!(
@@ -186,9 +201,7 @@ module EE
         # parsed-data hash; the return value is intentionally discarded for those.
         # Multi-report parsers (e.g. SARIF with multiple runs) return an Array of
         # Security::Report objects representing one scan per tool run.
-        if result.is_a?(Array) && result.all?(::Gitlab::Ci::Reports::Security::Report)
-          run_reports.concat(result)
-        end
+        run_reports.concat(result) if result.is_a?(Array) && result.all?(::Gitlab::Ci::Reports::Security::Report)
       rescue StandardError
         report.add_error('ParsingError', 'Failed to parse security report')
       end
@@ -197,9 +210,20 @@ module EE
       # the primary output. Parse errors are captured on `report` (which has no
       # findings in this path), so propagate them onto each run report so every
       # resulting Security::Scan carries the error context.
+      #
+      # `report` is itself in run_reports on a validation failure, so appending
+      # its errors back onto it would grow the array being iterated forever. Two
+      # guards, either sufficient alone: dup snapshots the list, and excluding
+      # the base avoids the re-append. Kept both since the failure mode is an
+      # instance-crashing hang.
       if run_reports.any?
         if report.errored?
-          report.errors.each { |error| run_reports.each { |r| r.add_error(error[:type], error[:message]) } }
+          base_errors = report.errors.dup
+          base_errors.each do |error|
+            run_reports.excluding(report).each do |r|
+              r.add_error(error[:type], error[:message])
+            end
+          end
         end
 
         run_reports

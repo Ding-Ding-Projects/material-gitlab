@@ -2,8 +2,8 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::AiResource::Commit, feature_category: :duo_chat do
-  let_it_be(:project) { create(:project, :public, :repository) }
+RSpec.describe Ai::AiResource::Commit, feature_category: :chat_engine do
+  let_it_be(:project) { create(:project, :public, :small_repo) }
   let_it_be(:commit) { project.commit }
   let(:user) { build(:user) }
 

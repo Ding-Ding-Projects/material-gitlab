@@ -16,7 +16,7 @@ RSpec.describe 'Project', feature_category: :source_code_management do
       visit new_project_path
     end
 
-    shared_examples 'creates from template' do |template, sub_template_tab = nil|
+    shared_examples 'creates from template' do |template|
       let(:selected_template) { page.find('.project-fields-form .selected-template') }
 
       choose_template_selector = '.choose-template'
@@ -25,7 +25,6 @@ RSpec.describe 'Project', feature_category: :source_code_management do
 
       it "is created from template", :js do
         click_link 'Create from template'
-        find(".project-template #{sub_template_tab}").click if sub_template_tab
         find("label[for=#{template.name}]").click
 
         click_on 'Select a group or namespace'
@@ -37,7 +36,7 @@ RSpec.describe 'Project', feature_category: :source_code_management do
           click_button "Create project"
         end
 
-        expect(page).to have_content template.name
+        expect(page).to have_text template.name
       end
 
       it 'is created using keyboard navigation', :js do
@@ -74,15 +73,15 @@ RSpec.describe 'Project', feature_category: :source_code_management do
           click_button "Create project"
         end
 
-        expect(page).to have_content project_name
+        expect(page).to have_text project_name
       end
     end
 
-    context 'create with project template' do
+    context 'when creating with project template' do
       it_behaves_like 'creates from template', Gitlab::ProjectTemplate.find(:rails)
     end
 
-    context 'create with sample data template' do
+    context 'when creating with sample data template' do
       it_behaves_like 'creates from template', Gitlab::SampleDataTemplate.find(:sample)
     end
   end
@@ -98,14 +97,14 @@ RSpec.describe 'Project', feature_category: :source_code_management do
     it 'shows the command in a popover', :js do
       click_link 'Show command'
 
-      expect(page).to have_css('.popover #push-to-create-tip')
-      expect(page).to have_content 'Private projects can be created in your personal namespace with:'
+      expect(page).to have_css('.gl-popover #push-to-create-tip')
+      expect(page).to have_text 'Private projects can be created in your personal namespace with:'
     end
   end
 
   describe 'description' do
-    let(:project) { create(:project, :repository) }
-    let(:path)    { project_path(project) }
+    let_it_be_with_reload(:project) { create(:project, :repository) }
+    let(:path) { project_path(project) }
 
     before do
       sign_in(project.first_owner)
@@ -126,7 +125,7 @@ RSpec.describe 'Project', feature_category: :source_code_management do
     it 'sanitizes unwanted tags' do
       project.update_attribute(:description, "```\ncode\n```")
       visit path
-      expect(page).not_to have_css('.home-panel-description code')
+      expect(page).to have_no_css('.home-panel-description code')
     end
 
     it 'permits `rel` attribute on links' do
@@ -135,7 +134,7 @@ RSpec.describe 'Project', feature_category: :source_code_management do
       expect(page).to have_css('.home-panel-description a[rel]')
     end
 
-    context 'read more', :js do
+    context 'with read more', :js do
       it 'displays "read more" link', :js do
         project.update_attribute(:description, "This is **my** project\n\nA\n\nB\n\nC\n\nD\n\nE\n\nF\n\nG\n\nH\n\nI\n\nJ\nK\n\nL\n\nM\n\nN\n\nEnd test.")
         visit path
@@ -144,7 +143,7 @@ RSpec.describe 'Project', feature_category: :source_code_management do
       end
     end
 
-    context 'page description' do
+    context 'for page description' do
       before do
         project.update_attribute(:description, '**Lorem** _ipsum_ dolor sit [amet](https://example.com)')
         visit path
@@ -155,8 +154,8 @@ RSpec.describe 'Project', feature_category: :source_code_management do
   end
 
   describe 'project topics' do
-    let(:project) { create(:project, :repository) }
-    let(:path)    { project_path(project) }
+    let_it_be_with_reload(:project) { create(:project, :repository) }
+    let(:path) { project_path(project) }
 
     before do
       sign_in(project.first_owner)
@@ -167,7 +166,7 @@ RSpec.describe 'Project', feature_category: :source_code_management do
 
       visit path
 
-      expect(page).to have_selector('[data-testid="project_topic_list"]')
+      expect(page).to have_css('[data-testid="project_topic_list"]')
       expect(page).to have_link('topic1', href: topic_explore_projects_path(topic_name: 'topic1'))
     end
 
@@ -176,17 +175,17 @@ RSpec.describe 'Project', feature_category: :source_code_management do
 
       visit path
 
-      expect(page).to have_selector('[data-testid="project_topic_list"]')
+      expect(page).to have_css('[data-testid="project_topic_list"]')
       expect(page).to have_link('topic1', href: topic_explore_projects_path(topic_name: 'topic1'))
       expect(page).to have_link('topic2', href: topic_explore_projects_path(topic_name: 'topic2'))
       expect(page).to have_link('topic3', href: topic_explore_projects_path(topic_name: 'topic3'))
-      expect(page).to have_content('+ 1 more')
+      expect(page).to have_text('+ 1 more')
     end
   end
 
   describe 'copy clone URL to clipboard', :js do
-    let(:project) { create(:project, :repository) }
-    let(:path)    { project_path(project) }
+    let_it_be(:project) { create(:project, :repository) }
+    let(:path) { project_path(project) }
 
     before do
       sign_in(project.first_owner)
@@ -197,7 +196,8 @@ RSpec.describe 'Project', feature_category: :source_code_management do
       within_testid('code-dropdown') do
         click_button 'Code'
       end
-      expect(page).to have_button('Copy URL')
+      expect(page).to have_button('Copy SSH clone URL')
+      expect(page).to have_button('Copy HTTP clone URL')
     end
   end
 
@@ -214,7 +214,7 @@ RSpec.describe 'Project', feature_category: :source_code_management do
       visit project_path(forked_project)
       wait_for_requests
 
-      expect(page).to have_content('Forked from')
+      expect(page).to have_text('Forked from')
       expect(page).to have_link(base_project.full_name)
     end
 
@@ -224,8 +224,8 @@ RSpec.describe 'Project', feature_category: :source_code_management do
       visit project_path(base_project)
       wait_for_requests
 
-      expect(page).not_to have_content('In fork network of')
-      expect(page).not_to have_content('Forked from')
+      expect(page).to have_no_text('In fork network of')
+      expect(page).to have_no_text('Forked from')
     end
 
     it 'does not show the name of the deleted project when the source was deleted', :sidekiq_might_not_need_inline do
@@ -234,10 +234,10 @@ RSpec.describe 'Project', feature_category: :source_code_management do
 
       visit project_path(forked_project)
       wait_for_requests
-      expect(page).to have_content('Forked from an inaccessible project')
+      expect(page).to have_text('Forked from an inaccessible project')
     end
 
-    context 'a fork of a fork' do
+    context 'for a fork of a fork' do
       let(:fork_of_fork) { fork_project(forked_project, user, repository: true) }
 
       it 'links to the base project if the source project is removed', :sidekiq_might_not_need_inline do
@@ -246,7 +246,7 @@ RSpec.describe 'Project', feature_category: :source_code_management do
 
         visit project_path(fork_of_fork)
         wait_for_requests
-        expect(page).to have_content("Forked from")
+        expect(page).to have_text("Forked from")
         expect(page).to have_link(base_project.full_name)
       end
     end
@@ -265,7 +265,7 @@ RSpec.describe 'Project', feature_category: :source_code_management do
     it 'does not show an error' do
       wait_for_requests
 
-      expect(page).not_to have_selector('[data-testid="alert-danger"]')
+      expect(page).to have_no_css('[data-testid="alert-danger"]')
     end
   end
 
@@ -291,11 +291,11 @@ RSpec.describe 'Project', feature_category: :source_code_management do
       end
 
       it 'deletes project delayed and is restorable' do
-        expect(page).to have_content("This action will permanently delete this project, including all its resources, on #{permanent_deletion_date_formatted}. Scheduled pipelines will not run during deletion.")
+        expect(page).to have_text("This action will permanently delete this project, including all its resources, on #{permanent_deletion_date_formatted}. Scheduled pipelines will not run during deletion.")
 
         click_button 'Delete'
 
-        expect(page).to have_content("This action will place this project, including all its resources, in a pending deletion state for 7 days, and delete it permanently on #{permanent_deletion_date_formatted}.")
+        expect(page).to have_text("This action will place this project, including all its resources, in a pending deletion state for 7 days, and delete it permanently on #{permanent_deletion_date_formatted}.")
 
         remove_with_confirm(project_to_delete.path_with_namespace)
 
@@ -303,7 +303,7 @@ RSpec.describe 'Project', feature_category: :source_code_management do
 
         visit inactive_dashboard_projects_path
 
-        expect(page).to have_content(project_to_delete.name_with_namespace)
+        expect(page).to have_text(project_to_delete.name_with_namespace)
       end
     end
 
@@ -321,7 +321,7 @@ RSpec.describe 'Project', feature_category: :source_code_management do
 
           remove_with_confirm(project_aimed_for_deletion.path_with_namespace)
 
-          expect(page).to have_content "#{project_aimed_for_deletion.name} is being deleted."
+          expect(page).to have_text "#{project_aimed_for_deletion.name} is being deleted."
         end
       end
     end
@@ -341,14 +341,14 @@ RSpec.describe 'Project', feature_category: :source_code_management do
 
       click_link('PROCESS.md')
 
-      expect(page).to have_selector('.file-holder')
+      expect(page).to have_css('.file-holder')
     end
 
     it 'has working links to directories' do
       visit project_path(project)
       click_link('encoding')
 
-      expect(page).to have_selector('.breadcrumb-item', text: 'encoding')
+      expect(page).to have_css('.breadcrumb-item', text: 'encoding')
     end
 
     it 'has working links to submodules' do
@@ -367,8 +367,8 @@ RSpec.describe 'Project', feature_category: :source_code_management do
         visit project_path(project)
         wait_for_requests
 
-        expect(page).not_to have_selector '.js-loading-signature-badge'
-        expect(page).to have_selector '.gl-badge.badge-neutral'
+        expect(page).to have_no_css '.js-loading-signature-badge'
+        expect(page).to have_css '.gl-badge.badge-neutral'
       end
     end
 
@@ -381,8 +381,8 @@ RSpec.describe 'Project', feature_category: :source_code_management do
         visit project_path(project)
         wait_for_requests
 
-        expect(page).to have_selector('.tree-item')
-        expect(page).not_to have_selector('[data-testid="alert-danger"]')
+        expect(page).to have_css('.tree-item')
+        expect(page).to have_no_css('[data-testid="alert-danger"]')
       end
 
       context 'for signed commit' do
@@ -396,8 +396,8 @@ RSpec.describe 'Project', feature_category: :source_code_management do
           visit project_path(project)
           wait_for_requests
 
-          expect(page).not_to have_selector '.gl-badge.js-loading-signature-badge'
-          expect(page).to have_selector '.gl-badge.badge-neutral'
+          expect(page).to have_no_css '.gl-badge.js-loading-signature-badge'
+          expect(page).to have_css '.gl-badge.badge-neutral'
         end
       end
     end
@@ -405,22 +405,22 @@ RSpec.describe 'Project', feature_category: :source_code_management do
 
   describe 'activity view' do
     let(:user) { create(:user, project_view: 'activity') }
-    let(:project) { create(:project, :repository) }
+    let_it_be(:project) { create(:project, :repository) }
 
     before do
-      project.add_maintainer(user)
+      project.add_maintainer(user) # rubocop:disable RSpec/BeforeAllRoleAssignment -- user is a per-example let
       sign_in user
       visit project_path(project)
     end
 
     it 'loads activity', :js do
-      expect(page).to have_selector('.event-item')
+      expect(page).to have_css('.event-item')
     end
   end
 
-  context 'content is not cached after signing out', :js do
+  context 'when content is not cached after signing out', :js do
     let(:user) { create(:user, project_view: 'activity') }
-    let(:project) { create(:project, :repository) }
+    let_it_be(:project) { create(:project, :repository) }
 
     it 'does not load activity', :js do
       project.add_maintainer(user)
@@ -430,7 +430,7 @@ RSpec.describe 'Project', feature_category: :source_code_management do
 
       page.evaluate_script('window.history.back()')
 
-      expect(page).not_to have_selector('.event-item')
+      expect(page).to have_no_css('.event-item')
     end
   end
 
@@ -468,10 +468,10 @@ RSpec.describe 'Project', feature_category: :source_code_management do
     end
   end
 
-  context 'badges' do
+  context 'with badges' do
     shared_examples 'show badges' do
       it 'renders the all badges' do
-        expect(page).to have_selector('.project-badges a')
+        expect(page).to have_css('.project-badges a')
 
         badges.each do |badge|
           expect(page).to have_link(href: badge.rendered_link_url)
@@ -482,59 +482,59 @@ RSpec.describe 'Project', feature_category: :source_code_management do
     let(:user) { create(:user) }
     let(:badges) { project.badges }
 
-    context 'has no badges' do
-      let(:project) { create(:project, :repository) }
+    context 'without badges' do
+      let_it_be(:project) { create(:project, :repository) }
 
       before do
         sign_in(user)
-        project.add_maintainer(user)
+        project.add_maintainer(user) # rubocop:disable RSpec/BeforeAllRoleAssignment -- user is a per-example let
         visit project_path(project)
       end
 
       it 'does not render any badge' do
-        expect(page).not_to have_selector('.project-badges')
+        expect(page).to have_no_css('.project-badges')
       end
     end
 
-    context 'only has group badges' do
-      let(:group) { create(:group) }
-      let(:project) { create(:project, :repository, namespace: group) }
+    context 'with only group badges' do
+      let_it_be(:group) { create(:group) }
+      let_it_be(:project) { create(:project, :repository, namespace: group) }
 
       before do
         create(:group_badge, group: project.group)
 
         sign_in(user)
-        project.add_maintainer(user)
+        project.add_maintainer(user) # rubocop:disable RSpec/BeforeAllRoleAssignment -- user is a per-example let
         visit project_path(project)
       end
 
       it_behaves_like 'show badges'
     end
 
-    context 'only has project badges' do
-      let(:project) { create(:project, :repository) }
+    context 'with only project badges' do
+      let_it_be(:project) { create(:project, :repository) }
 
       before do
         create(:project_badge, project: project)
 
         sign_in(user)
-        project.add_maintainer(user)
+        project.add_maintainer(user) # rubocop:disable RSpec/BeforeAllRoleAssignment -- user is a per-example let
         visit project_path(project)
       end
 
       it_behaves_like 'show badges'
     end
 
-    context 'has both group and project badges' do
-      let(:group) { create(:group) }
-      let(:project) { create(:project, :repository, namespace: group) }
+    context 'with both group and project badges' do
+      let_it_be(:group) { create(:group) }
+      let_it_be(:project) { create(:project, :repository, namespace: group) }
 
       before do
         create(:project_badge, project: project)
         create(:group_badge, group: project.group)
 
         sign_in(user)
-        project.add_maintainer(user)
+        project.add_maintainer(user) # rubocop:disable RSpec/BeforeAllRoleAssignment -- user is a per-example let
         visit project_path(project)
       end
 

@@ -137,10 +137,6 @@ ci_runner_projects:
 ci_runners:
 - allowed_plan_ids
 - id
-ci_sources_pipelines:
-- id
-- project_id
-- source_project_id
 ci_triggers:
 - id
 - owner_id
@@ -195,18 +191,6 @@ deploy_keys_projects:
 - project_id
 deploy_tokens:
 - id
-deployment_clusters:
-- cluster_id
-- deployment_id
-deployment_merge_requests:
-- deployment_id
-- environment_id
-- merge_request_id
-deployments:
-- environment_id
-- id
-- project_id
-- user_id
 description_versions:
 - epic_id
 - issue_id
@@ -438,8 +422,6 @@ namespace_statistics:
 - id
 - namespace_id
 namespaces:
-- custom_project_templates_group_id
-- file_template_project_id
 - id
 - owner_id
 - parent_id

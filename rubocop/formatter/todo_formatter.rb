@@ -33,6 +33,15 @@ module RuboCop
 
       self.base_directory = DEFAULT_BASE_DIRECTORY
 
+      def self.with_base_directory(directory)
+        old = base_directory
+        self.base_directory = directory
+
+        yield
+      ensure
+        self.base_directory = old
+      end
+
       def initialize(output, _options = {})
         @directory = self.class.base_directory
         @todos = Hash.new { |hash, cop_name| hash[cop_name] = CopTodo.new(cop_name) }
@@ -60,15 +69,6 @@ module RuboCop
           path = @todo_dir.write(todo.cop_name, todo.to_yaml)
           output.puts "Written to #{relative_path(path)}\n"
         end
-      end
-
-      def self.with_base_directory(directory)
-        old = base_directory
-        self.base_directory = directory
-
-        yield
-      ensure
-        self.base_directory = old
       end
 
       private

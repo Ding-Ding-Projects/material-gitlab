@@ -3,12 +3,15 @@ import { mergeUrlParams } from '~/lib/utils/url_utility';
 import axios from '~/lib/utils/axios_utils';
 import { __ } from '~/locale';
 import { createAlert } from '~/alert';
+import { canCompareDescriptionVersion } from '~/work_items/utils';
+import descriptionVersionDetailsQuery from '../graphql/notes/description_version_details.query.graphql';
 
 export default {
   data() {
     return {
       isDescriptionVersionExpanded: false,
       noteDeleted: false,
+      descriptionVersionDetails: null,
     };
   },
   computed: {
@@ -16,10 +19,10 @@ export default {
       return this.note.systemNoteMetadata?.descriptionVersion;
     },
     descriptionVersionDiffPath() {
-      return this.systemNoteDescriptionVersion?.diffPath;
+      return this.descriptionVersionDetails?.diffPath;
     },
     descriptionVersionDeletePath() {
-      return this.systemNoteDescriptionVersion?.deletePath;
+      return this.descriptionVersionDetails?.deletePath;
     },
     descriptionVersionStartId() {
       return getIdFromGraphQLId(this.systemNoteDescriptionVersion?.startVersionId);
@@ -28,14 +31,10 @@ export default {
       return this.systemNoteDescriptionVersion?.deleted;
     },
     canDeleteDescriptionVersion() {
-      return this.systemNoteDescriptionVersion?.canDelete;
+      return this.descriptionVersionDetails?.canDelete;
     },
     canSeeDescriptionVersion() {
-      return Boolean(
-        this.descriptionVersionDiffPath &&
-        this.descriptionVersionId &&
-        !this.isDescriptionVersionDeleted,
-      );
+      return canCompareDescriptionVersion(this.note.systemNoteMetadata);
     },
     displayDeleteButton() {
       return (
@@ -102,13 +101,46 @@ export default {
           throw new Error(error);
         });
     },
-    toggleDescriptionVersion() {
+    async fetchDescriptionVersionDetails() {
+      const { data } = await this.$apollo.query({
+        query: descriptionVersionDetailsQuery,
+        variables: { noteId: this.note.id },
+      });
+
+      const descriptionVersion = data.note?.systemNoteMetadata?.descriptionVersion;
+
+      // The version can be deleted or lose its license after the page loads.
+      if (!descriptionVersion?.diffPath) {
+        throw new Error('Description version diffPath is missing');
+      }
+
+      this.descriptionVersionDetails = descriptionVersion;
+    },
+    async toggleDescriptionVersion() {
       this.isDescriptionVersionExpanded = !this.isDescriptionVersionExpanded;
 
       const versionId = this.descriptionVersionId;
 
       if (this.descriptionVersions?.[versionId]) {
         return false;
+      }
+
+      if (!this.descriptionVersionDetails) {
+        try {
+          this.isLoadingDescriptionVersion = true;
+          await this.fetchDescriptionVersionDetails();
+        } catch (error) {
+          this.isLoadingDescriptionVersion = false;
+          this.isDescriptionVersionExpanded = false;
+          createAlert({
+            message: __(
+              'Something went wrong while fetching description changes. Please try again.',
+            ),
+            captureError: true,
+            error,
+          });
+          return false;
+        }
       }
 
       const startingVersion = this.descriptionVersionStartId;

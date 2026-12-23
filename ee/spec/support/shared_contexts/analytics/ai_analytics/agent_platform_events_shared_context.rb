@@ -6,7 +6,7 @@ RSpec.shared_context 'with ai agent platform events' do
       # Session 1 - chat flow - created event
       {
         user_id: user1.id,
-        namespace_path: group.traversal_path(with_organization: false),
+        traversal_path: group.traversal_path(with_organization: true),
         event: 8, # created
         extras: {
           session_id: 1,
@@ -19,7 +19,7 @@ RSpec.shared_context 'with ai agent platform events' do
       # Session 1 - chat flow - started event
       {
         user_id: user1.id,
-        namespace_path: group.traversal_path(with_organization: false),
+        traversal_path: group.traversal_path(with_organization: true),
         event: 9, # started
         extras: {
           session_id: 1,
@@ -32,7 +32,7 @@ RSpec.shared_context 'with ai agent platform events' do
       # Session 1 - chat flow - finished event
       {
         user_id: user1.id,
-        namespace_path: group.traversal_path(with_organization: false),
+        traversal_path: group.traversal_path(with_organization: true),
         event: 19, # finished
         extras: {
           session_id: 1,
@@ -46,7 +46,7 @@ RSpec.shared_context 'with ai agent platform events' do
       # Session 2 - fix_pipeline flow - created event
       {
         user_id: user2.id,
-        namespace_path: project_namespace.traversal_path(with_organization: false),
+        traversal_path: project_namespace.traversal_path(with_organization: true),
         event: 8, # created
         extras: {
           session_id: 2,
@@ -59,7 +59,7 @@ RSpec.shared_context 'with ai agent platform events' do
       # Session 2 - fix_pipeline flow - started event
       {
         user_id: user2.id,
-        namespace_path: project_namespace.traversal_path(with_organization: false),
+        traversal_path: project_namespace.traversal_path(with_organization: true),
         event: 9, # started
         extras: {
           session_id: 2,
@@ -72,7 +72,7 @@ RSpec.shared_context 'with ai agent platform events' do
       # Session 2 - fix_pipeline flow - finished event
       {
         user_id: user2.id,
-        namespace_path: project_namespace.traversal_path(with_organization: false),
+        traversal_path: project_namespace.traversal_path(with_organization: true),
         event: 19, # finished
         extras: {
           session_id: 2,
@@ -86,7 +86,7 @@ RSpec.shared_context 'with ai agent platform events' do
       # Session 3 - fix_pipeline flow - created event
       {
         user_id: user1.id,
-        namespace_path: group.traversal_path(with_organization: false),
+        traversal_path: group.traversal_path(with_organization: true),
         event: 8, # created
         extras: {
           session_id: 3,
@@ -99,7 +99,7 @@ RSpec.shared_context 'with ai agent platform events' do
       # Session 3 - fix_pipeline flow - started event
       {
         user_id: user1.id,
-        namespace_path: group.traversal_path(with_organization: false),
+        traversal_path: group.traversal_path(with_organization: true),
         event: 9, # started
         extras: {
           session_id: 3,
@@ -112,7 +112,7 @@ RSpec.shared_context 'with ai agent platform events' do
       # Session 3 - fix_pipeline flow - dropped event (no finished)
       {
         user_id: user1.id,
-        namespace_path: group.traversal_path(with_organization: false),
+        traversal_path: group.traversal_path(with_organization: true),
         event: 20, # dropped
         extras: {
           session_id: 3,
@@ -126,7 +126,7 @@ RSpec.shared_context 'with ai agent platform events' do
       # Session 4 - code_review flow - created event
       {
         user_id: user2.id,
-        namespace_path: project_namespace.traversal_path(with_organization: false),
+        traversal_path: project_namespace.traversal_path(with_organization: true),
         event: 8, # created
         extras: {
           session_id: 4,
@@ -139,7 +139,7 @@ RSpec.shared_context 'with ai agent platform events' do
       # Session 4 - code_review flow - started event
       {
         user_id: user2.id,
-        namespace_path: project_namespace.traversal_path(with_organization: false),
+        traversal_path: project_namespace.traversal_path(with_organization: true),
         event: 9, # started
         extras: {
           session_id: 4,
@@ -152,7 +152,7 @@ RSpec.shared_context 'with ai agent platform events' do
       # Session 4 - code_review flow - finished event
       {
         user_id: user2.id,
-        namespace_path: project_namespace.traversal_path(with_organization: false),
+        traversal_path: project_namespace.traversal_path(with_organization: true),
         event: 19, # finished
         extras: {
           session_id: 4,
@@ -166,7 +166,7 @@ RSpec.shared_context 'with ai agent platform events' do
       # Session 5 - code_review flow - outside timeframe - created event
       {
         user_id: user2.id,
-        namespace_path: project_namespace.traversal_path(with_organization: false),
+        traversal_path: project_namespace.traversal_path(with_organization: true),
         event: 8, # created
         extras: {
           session_id: 5,
@@ -179,7 +179,7 @@ RSpec.shared_context 'with ai agent platform events' do
       # Session 5 - code_review flow - started event
       {
         user_id: user2.id,
-        namespace_path: project_namespace.traversal_path(with_organization: false),
+        traversal_path: project_namespace.traversal_path(with_organization: true),
         event: 9, # started
         extras: {
           session_id: 5,
@@ -192,7 +192,7 @@ RSpec.shared_context 'with ai agent platform events' do
       # Session 5 - code_review flow - finished event
       {
         user_id: user2.id,
-        namespace_path: project_namespace.traversal_path(with_organization: false),
+        traversal_path: project_namespace.traversal_path(with_organization: true),
         event: 19, # finished
         extras: {
           session_id: 5,
@@ -206,7 +206,7 @@ RSpec.shared_context 'with ai agent platform events' do
       # Session 6 - chat flow in subgroup - created event
       {
         user_id: user1.id,
-        namespace_path: subgroup.traversal_path(with_organization: false),
+        traversal_path: subgroup.traversal_path(with_organization: true),
         event: 8, # created
         extras: {
           session_id: 6,
@@ -219,7 +219,7 @@ RSpec.shared_context 'with ai agent platform events' do
       # Session 6 - chat flow in subgroup - started event
       {
         user_id: user1.id,
-        namespace_path: subgroup.traversal_path(with_organization: false),
+        traversal_path: subgroup.traversal_path(with_organization: true),
         event: 9, # started
         extras: {
           session_id: 6,
@@ -232,7 +232,7 @@ RSpec.shared_context 'with ai agent platform events' do
       # Session 6 - chat flow in subgroup - finished event
       {
         user_id: user1.id,
-        namespace_path: subgroup.traversal_path(with_organization: false),
+        traversal_path: subgroup.traversal_path(with_organization: true),
         event: 19, # finished
         extras: {
           session_id: 6,
@@ -245,7 +245,7 @@ RSpec.shared_context 'with ai agent platform events' do
       # Session 7 - chat flow in subgroup - created event
       {
         user_id: user1.id,
-        namespace_path: subgroup.traversal_path(with_organization: false),
+        traversal_path: subgroup.traversal_path(with_organization: true),
         event: 8, # created
         extras: {
           session_id: 7,
@@ -258,7 +258,7 @@ RSpec.shared_context 'with ai agent platform events' do
       # Session 7 - chat flow in subgroup - started event
       {
         user_id: user1.id,
-        namespace_path: subgroup.traversal_path(with_organization: false),
+        traversal_path: subgroup.traversal_path(with_organization: true),
         event: 9, # started
         extras: {
           session_id: 7,
@@ -271,7 +271,7 @@ RSpec.shared_context 'with ai agent platform events' do
       # Session 7 - chat flow in subgroup - finished event
       {
         user_id: user1.id,
-        namespace_path: subgroup.traversal_path(with_organization: false),
+        traversal_path: subgroup.traversal_path(with_organization: true),
         event: 19, # finished
         extras: {
           session_id: 7,

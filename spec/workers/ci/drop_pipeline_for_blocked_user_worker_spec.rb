@@ -12,6 +12,9 @@ RSpec.describe Ci::DropPipelineForBlockedUserWorker, feature_category: :continuo
     let(:job_args) { [pipeline.id, :user_blocked] }
   end
 
+  it_behaves_like 'a worker with a concurrency limit scope',
+    type: :user, max_percentage: 0.3, feature_flag: :ci_pipeline_execution_concurrency_limit_scope_wave_one
+
   describe '#perform' do
     it 'calls Ci::DropPipelineService with the pipeline and failure reason' do
       service = instance_double(Ci::DropPipelineService)

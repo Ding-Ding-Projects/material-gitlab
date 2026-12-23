@@ -9,12 +9,15 @@ module Gitlab
 
       attr_reader :request
 
-      def initialize(request)
+      # @param request [ActionDispatch::Request, Rack::Request]
+      # @param before_routing [Boolean] true for the rate limiters, which run before any endpoint
+      def initialize(request, before_routing: false)
         @request = request
+        @before_routing = before_routing
       end
 
       def find_authenticated_requester(request_formats)
-        deploy_token_from_request || user(request_formats)
+        deploy_token_from_request || dependency_proxy_deploy_token || user(request_formats)
       end
 
       def user(request_formats)
@@ -47,6 +50,15 @@ module Gitlab
         nil
       end
 
+      # @return [Ci::JobScopedRunnerToken, nil] nil unless the request has a valid, unexpired token
+      def job_scoped_runner_token
+        strong_memoize(:job_scoped_runner_token) do
+          token = current_request.env[::Ci::JobScopedRunnerToken::HEADER]
+
+          ::Ci::JobScopedRunnerToken.decode(token) if token.present?
+        end
+      end
+
       def find_sessionless_user(request_format)
         case request_format
         when :graphql_api
@@ -63,7 +75,7 @@ module Gitlab
           # header, because extract_personal_access_token prefers the query
           # parameter over the header.
           find_user_from_web_access_token(:design, scopes: [:api, :read_api]) unless token_in_query_string?
-        when :editor_extension
+        when :editor_extension, :oauth_token_check, :action_cable
           find_user_from_access_token
         else
           raise ArgumentError, "Unknown request format"
@@ -99,6 +111,13 @@ module Gitlab
 
       private
 
+      attr_reader :before_routing
+
+      def dependency_proxy_deploy_token
+        user_or_deploy_token = dependency_proxy_requester
+        user_or_deploy_token if user_or_deploy_token.is_a?(::DeployToken)
+      end
+
       # Use a minimal subset of find_user_from_any_authentication_method
       # so only token types allowed for GraphQL can authenticate users.
       # CI_JOB_TOKENs are not allowed for now, since their access is too broad.
@@ -116,6 +135,7 @@ module Gitlab
 
       def find_user_from_any_authentication_method(request_format)
         find_user_from_dependency_proxy_token ||
+          find_user_from_job_bearer_token ||
           find_user_from_web_access_token(request_format, scopes: [:api, :read_api]) ||
           find_user_from_feed_token(request_format) ||
           find_user_from_static_object_token(request_format) ||
@@ -139,9 +159,64 @@ module Gitlab
         end
       end
 
+      # The throttles also count info/refs without .git, which the router redirects to the repository.
+      def git_request?
+        super || git_http_request?
+      end
+
+      # Anchored, unlike git_request?, which also matches web paths such as /-/archive/main/x.git.zip.
+      def git_http_request?
+        Gitlab::PathRegex.repository_git_http_route_regex.match?(logical_path)
+      end
+
+      def logical_path
+        current_request.path.delete_prefix(Gitlab.config.gitlab.relative_url_root)
+      end
+
+      # Skip non-job-token passwords so a PAT sent as gitlab-ci-token:<PAT> is still rate limited as its user.
+      # Memoized so the formats #user tries share one lookup, also when the job isn't running and super raises.
+      def find_user_from_job_token_basic_auth
+        return unless has_basic_credentials?(current_request)
+
+        _, password = user_name_and_password(current_request)
+        return unless ::Authn::Tokens::CiJobToken.prefix_for_authentication?(password.to_s)
+
+        result = strong_memoize(:job_token_basic_auth_result) do
+          super
+        rescue Gitlab::Auth::AuthenticationError => e
+          e
+        end
+
+        raise result if result.is_a?(Gitlab::Auth::AuthenticationError)
+
+        result
+      end
+
+      # The base finder reads Bearer job tokens wherever job tokens are allowed, but Git paths take basic auth only.
+      def find_user_from_job_bearer_token
+        super if api_request?
+      end
+
+      def job_token_allowed
+        return %i[request basic_auth] if api_request?
+        return false unless git_http_request?
+        # Object transfers stay per IP until their per-user limit is sized: https://gitlab.com/gitlab-org/gitlab/-/work_items/634586
+        return false if lfs_object_request?
+        # repository_git_http_route_regex is shared with the throttles and also matches a bare /<repo>.git,
+        # which is the project or group page and signs in sessionless users before redirecting.
+        return false if current_request.path.end_with?('.git')
+
+        # The Git and LFS controllers read job tokens from basic auth only.
+        %i[basic_auth]
+      end
+
+      def lfs_object_request?
+        Gitlab::PathRegex.repository_git_lfs_object_route_regex.match?(logical_path)
+      end
+
       def route_authentication_setting
         @route_authentication_setting ||= {
-          job_token_allowed: api_request?,
+          job_token_allowed: job_token_allowed,
           basic_auth_personal_access_token: api_request? || git_request?,
           deploy_token_allowed: api_request? || git_request?
         }

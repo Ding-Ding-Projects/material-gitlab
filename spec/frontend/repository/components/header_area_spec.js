@@ -1,8 +1,9 @@
-import Vue from 'vue';
+import Vue, { nextTick, reactive } from 'vue';
 import { RouterLinkStub } from '@vue/test-utils';
 import { createTestingPinia } from '@pinia/testing';
 import { PiniaVuePlugin } from 'pinia';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import { stubComponent } from 'helpers/stub_component';
 import RefSelector from '~/vue_shared/components/ref/components/ref_selector.vue';
 import HeaderArea from '~/repository/components/header_area.vue';
 import Breadcrumbs from '~/repository/components/header_area/breadcrumbs.vue';
@@ -14,14 +15,16 @@ import Shortcuts from '~/behaviors/shortcuts/shortcuts';
 import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_helper';
 import { headerAppInjected } from 'ee_else_ce_jest/repository/mock_data';
 import CompactCodeDropdown from 'ee_else_ce/repository/components/code_dropdown/compact_code_dropdown.vue';
+import WebIdeLink from 'ee_else_ce/vue_shared/components/web_ide_link.vue';
 import { useFileTreeBrowserVisibility } from '~/repository/stores/file_tree_browser_visibility';
 import FileTreeBrowserToggle from '~/repository/file_tree_browser/components/file_tree_browser_toggle.vue';
-import { shouldDisableShortcuts } from '~/behaviors/shortcuts/shortcuts_toggle';
+import { keyboardShortcutsDisabled } from '~/behaviors/shortcuts/shortcuts_disabled';
 import { Mousetrap } from '~/lib/mousetrap';
 import { keysFor, TOGGLE_FILE_TREE_BROWSER_VISIBILITY } from '~/behaviors/shortcuts/keybindings';
 import { EVENT_EXPAND_FILE_TREE_BROWSER_ON_REPOSITORY_PAGE } from '~/repository/constants';
+import { queryToObject } from '~/lib/utils/url_utility';
 
-jest.mock('~/behaviors/shortcuts/shortcuts_toggle');
+jest.mock('~/behaviors/shortcuts/shortcuts_disabled');
 jest.mock('~/panel_breakpoint_instance');
 
 const defaultMockRoute = {
@@ -43,6 +46,7 @@ Vue.use(PiniaVuePlugin);
 
 describe('HeaderArea', () => {
   let wrapper;
+  let mockRoute;
   let pinia;
   let fileTreeBrowserStore;
 
@@ -51,8 +55,10 @@ describe('HeaderArea', () => {
   const findRefSelector = () => wrapper.findComponent(RefSelector);
   const findFindFileButton = () => wrapper.findComponentByTestId('tree-find-file-control');
   const findWebIdeButton = () => wrapper.findByTestId('js-tree-web-ide-link');
+  const findWebIdeLink = () => wrapper.findComponent(WebIdeLink);
   const findCompactCodeDropdown = () => wrapper.findComponent(CompactCodeDropdown);
   const findAddToTreeDropdown = () => wrapper.findComponent(AddToTree);
+  const findAllAddToTreeDropdowns = () => wrapper.findAllComponents(AddToTree).wrappers;
   const findPageHeading = () => wrapper.findByTestId('repository-heading');
   const findFileIcon = () => wrapper.findComponent(FileIcon);
   const findRepositoryOverflowMenu = () => wrapper.findComponent(RepositoryOverflowMenu);
@@ -72,6 +78,16 @@ describe('HeaderArea', () => {
     // previously created component doesn't leak into this one.
     Mousetrap.reset();
 
+    // Observable so specs can navigate by mutating it, like the real router does
+    mockRoute = reactive({
+      ...defaultMockRoute,
+      ...route,
+      params: {
+        ...defaultMockRoute.params,
+        ...(route.params || {}),
+      },
+    });
+
     return shallowMountExtended(HeaderArea, {
       provide: {
         ...headerAppInjected,
@@ -88,18 +104,13 @@ describe('HeaderArea', () => {
       stubs: {
         RouterLink: RouterLinkStub,
         CompactCodeDropdown,
+        WebIdeLink: stubComponent(WebIdeLink),
+        LockDirectoryButton: true,
       },
       mocks: {
-        $route: {
-          ...defaultMockRoute,
-          ...route,
-          params: {
-            ...defaultMockRoute.params,
-            ...(route.params || {}),
-          },
-        },
+        $route: mockRoute,
       },
-      pinia,
+      global: { plugins: [pinia] },
     });
   };
 
@@ -154,36 +165,49 @@ describe('HeaderArea', () => {
         });
 
         it('toggles visibility on shortcut trigger', () => {
-          shouldDisableShortcuts.mockReturnValue(false);
+          keyboardShortcutsDisabled.mockReturnValue(false);
           createComponent();
           Mousetrap.trigger(toggleHotkeys[0]);
           expect(useFileTreeBrowserVisibility().toggleFileTreeBrowserIsExpanded).toHaveBeenCalled();
         });
 
-        it('triggers a tracking event when the toggle button is clicked', () => {
-          const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
-          shouldDisableShortcuts.mockReturnValue(false);
-          fileTreeBrowserStore.setFileTreeBrowserIsExpanded(false);
+        describe('when the toggle shortcut is triggered', () => {
+          let trackEventSpy;
 
-          createComponent();
-          Mousetrap.trigger(toggleHotkeys[0]);
+          beforeEach(() => {
+            ({ trackEventSpy } = bindInternalEventDocument(wrapper.element));
+            keyboardShortcutsDisabled.mockReturnValue(false);
+            fileTreeBrowserStore.setFileTreeBrowserIsExpanded(false);
 
-          expect(trackEventSpy).toHaveBeenCalledWith(
-            EVENT_EXPAND_FILE_TREE_BROWSER_ON_REPOSITORY_PAGE,
-            { label: 'shortcut' },
-            undefined,
-          );
+            createComponent();
+            Mousetrap.trigger(toggleHotkeys[0]);
+          });
 
-          Mousetrap.trigger(toggleHotkeys[0]);
-          expect(trackEventSpy).toHaveBeenCalledWith(
-            'collapse_file_tree_browser_on_repository_page',
-            { label: 'shortcut' },
-            undefined,
-          );
+          it('tracks expanding the file tree browser', () => {
+            expect(trackEventSpy).toHaveBeenCalledWith(
+              EVENT_EXPAND_FILE_TREE_BROWSER_ON_REPOSITORY_PAGE,
+              { label: 'shortcut' },
+              undefined,
+            );
+          });
+
+          describe('when the toggle shortcut is triggered again', () => {
+            beforeEach(() => {
+              Mousetrap.trigger(toggleHotkeys[0]);
+            });
+
+            it('tracks collapsing the file tree browser', () => {
+              expect(trackEventSpy).toHaveBeenCalledWith(
+                'collapse_file_tree_browser_on_repository_page',
+                { label: 'shortcut' },
+                undefined,
+              );
+            });
+          });
         });
 
         it('does not toggle visibility on shortcut trigger after component is destroyed', () => {
-          shouldDisableShortcuts.mockReturnValue(false);
+          keyboardShortcutsDisabled.mockReturnValue(false);
           wrapper = createComponent();
           wrapper.destroy();
           Mousetrap.trigger(toggleHotkeys[0]);
@@ -195,7 +219,7 @@ describe('HeaderArea', () => {
 
       describe('toggle visibility when shortcuts are disabled', () => {
         it('does not toggle visibility on shortcut trigger', () => {
-          shouldDisableShortcuts.mockReturnValue(true);
+          keyboardShortcutsDisabled.mockReturnValue(true);
           wrapper = createComponent();
           Mousetrap.trigger(toggleHotkeys[0]);
           expect(
@@ -211,9 +235,14 @@ describe('HeaderArea', () => {
       expect(findRefSelector().props('defaultBranch')).toBe(mockRootRef);
     });
 
-    it('renders correctly when branch names ending with .json', () => {
-      createComponent({ props: { refSelectorValue: 'ends-with.json' } });
-      expect(findRefSelector().exists()).toBe(true);
+    describe('when branch names ending with .json', () => {
+      beforeEach(() => {
+        wrapper = createComponent({ props: { refSelectorValue: 'ends-with.json' } });
+      });
+
+      it('renders correctly', () => {
+        expect(findRefSelector().exists()).toBe(true);
+      });
     });
 
     it('has fluidWidth attribute enabled', () => {
@@ -221,11 +250,11 @@ describe('HeaderArea', () => {
     });
 
     it('applies responsive max-width classes', () => {
-      const refSelector = findRefSelector();
+      const wrapperClasses = findRefSelector().props('wrapperClass').split(' ');
 
-      expect(refSelector.classes()).toContain('gl-max-w-full');
-      expect(refSelector.classes()).toContain('@sm/panel:gl-max-w-4/10');
-      expect(refSelector.classes()).toContain('@md/panel:gl-max-w-xs');
+      expect(wrapperClasses).toContain('gl-max-w-full');
+      expect(wrapperClasses).toContain('@sm/panel:gl-max-w-4/10');
+      expect(wrapperClasses).toContain('@md/panel:gl-max-w-xs');
     });
   });
 
@@ -265,30 +294,42 @@ describe('HeaderArea', () => {
         expect(findFindFileButton().exists()).toBe(true);
       });
 
-      it('triggers a `focusSearchFile` shortcut when the findFile button is clicked', () => {
-        jest.spyOn(Shortcuts, 'focusSearchFile').mockResolvedValue();
-        findFindFileButton().vm.$emit('click');
+      describe('when the Find file button is clicked', () => {
+        let trackEventSpy;
 
-        expect(Shortcuts.focusSearchFile).toHaveBeenCalled();
-      });
+        beforeEach(() => {
+          ({ trackEventSpy } = bindInternalEventDocument(wrapper.element));
+          jest.spyOn(Shortcuts, 'focusSearchFile').mockResolvedValue();
 
-      it('emits a tracking event when the Find file button is clicked', () => {
-        const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
-        jest.spyOn(Shortcuts, 'focusSearchFile').mockResolvedValue();
+          findFindFileButton().vm.$emit('click');
+        });
 
-        findFindFileButton().vm.$emit('click');
+        it('triggers a `focusSearchFile` shortcut', () => {
+          expect(Shortcuts.focusSearchFile).toHaveBeenCalled();
+        });
 
-        expect(trackEventSpy).toHaveBeenCalledWith(
-          'click_find_file_button_on_repository_pages',
-          {},
-          undefined,
-        );
+        it('emits a tracking event', () => {
+          expect(trackEventSpy).toHaveBeenCalledWith(
+            'click_find_file_button_on_repository_pages',
+            {},
+            undefined,
+          );
+        });
       });
     });
 
     describe('Edit button', () => {
       it('renders WebIdeLink component', () => {
         expect(findWebIdeButton().exists()).toBe(true);
+      });
+
+      // Blob routes render BlobControls, so the tree controls never offer file edit actions
+      it('does not offer file edit actions', () => {
+        expect(findWebIdeLink().props()).toMatchObject({
+          isBlob: false,
+          showEditButton: false,
+          showPipelineEditorButton: false,
+        });
       });
     });
 
@@ -313,8 +354,8 @@ describe('HeaderArea', () => {
         httpUrl: headerAppInjected.httpUrl,
         kerberosUrl: headerAppInjected.kerberosUrl,
         xcodeUrl: headerAppInjected.xcodeUrl,
-        webIdeUrl: headerAppInjected.webIdeUrl,
-        gitpodUrl: headerAppInjected.gitpodUrl,
+        webIdeUrl: '/-/ide/project/test/project/edit/main/-/index.js/',
+        gitpodUrl: 'https://app.ona.com/#http://test.host/test/project/-/tree/main/index.js',
         showWebIdeButton: headerAppInjected.showWebIdeButton,
         isGitpodEnabledForInstance: headerAppInjected.isGitpodEnabledForInstance,
         isGitpodEnabledForUser: headerAppInjected.isGitpodEnabledForUser,
@@ -324,41 +365,232 @@ describe('HeaderArea', () => {
     });
 
     describe('RepositoryOverflowMenu', () => {
-      it('renders RepositoryOverflowMenu component with correct props when on default branch', () => {
-        wrapper = createComponent({
-          route: { name: 'treePathDecoded' },
+      describe('on a tree route', () => {
+        beforeEach(() => {
+          wrapper = createComponent({
+            route: { name: 'treePathDecoded' },
+          });
         });
-        expect(findRepositoryOverflowMenu().props()).toStrictEqual({
-          currentRef: 'main',
-          fullPath: 'test/project',
-          path: 'index.js',
+
+        it('renders RepositoryOverflowMenu component with correct props', () => {
+          expect(findRepositoryOverflowMenu().props()).toStrictEqual({
+            currentRef: 'main',
+            fullPath: 'test/project',
+            path: 'index.js',
+          });
+        });
+      });
+    });
+  });
+
+  describe('server-built URLs that depend on the route', () => {
+    const gitpodBaseUrl = 'https://gitpod.io/';
+    const newBlobPath = '/test/project/-/new/main';
+
+    // Shape of the URLs TreeHelper#breadcrumb_data_attributes and WebIdeButtonHelper#gitpod_url
+    // build for the page-load path
+    const serverUrls = ({ newBlobTo, fullPath, gitpodTarget }) => {
+      const forkPath = (to, notice) =>
+        `/test/project/-/forks?continue%5Bnotice%5D=${notice}&continue%5Bnotice_now%5D=Forking&continue%5Bto%5D=${encodeURIComponent(to)}&namespace_key=1`;
+
+      return {
+        newBlobPath,
+        forkNewBlobPath: forkPath(newBlobTo, 'Forked.'),
+        forkNewDirectoryPath: forkPath(fullPath, 'Forked.+Try+to+create+a+new+directory+again.'),
+        forkUploadBlobPath: forkPath(fullPath, 'Forked.+Try+to+upload+a+file+again.'),
+        gitpodUrl: `${gitpodBaseUrl}#http://test.host${gitpodTarget}`,
+      };
+    };
+
+    const continueToOf = (path) => queryToObject(path.split('?')[1])['continue[to]'];
+
+    const findForkContinueTos = () =>
+      findAllAddToTreeDropdowns().map((addToTree) => ({
+        newBlob: continueToOf(addToTree.props('forkNewBlobPath')),
+        newDirectory: continueToOf(addToTree.props('forkNewDirectoryPath')),
+        uploadBlob: continueToOf(addToTree.props('forkUploadBlobPath')),
+      }));
+
+    const findGitpodUrls = () => [
+      findWebIdeLink().props('gitpodUrl'),
+      findCompactCodeDropdown().props('gitpodUrl'),
+    ];
+
+    const navigateTo = async (route) => {
+      Object.assign(mockRoute, route);
+      await nextTick();
+    };
+
+    const expectRouteUrls = ({ newBlobTo, treePath }) => {
+      expect(findForkContinueTos()).toEqual([
+        { newBlob: newBlobTo, newDirectory: treePath, uploadBlob: treePath },
+        { newBlob: newBlobTo, newDirectory: treePath, uploadBlob: treePath },
+      ]);
+      expect(findGitpodUrls()).toEqual([
+        `${gitpodBaseUrl}#http://test.host${treePath.split('?')[0]}`,
+        `${gitpodBaseUrl}#http://test.host${treePath.split('?')[0]}`,
+      ]);
+    };
+
+    describe('on first load of a tree route', () => {
+      const injected = serverUrls({
+        newBlobTo: '/test/project/-/new/main/docs/old',
+        fullPath: '/test/project/-/tree/main/docs/old?ref_type=heads',
+        gitpodTarget: '/test/project/-/tree/main/docs/old',
+      });
+
+      beforeEach(() => {
+        wrapper = createComponent({
+          route: {
+            name: 'treePathDecoded',
+            params: { path: 'docs/old' },
+            query: { ref_type: 'heads' },
+          },
+          provided: { rootRef: mockRootRef, ...injected },
         });
       });
 
-      it('renders RepositoryOverflowMenu component with correct props when on non-default branch', () => {
+      it('matches the server values', () => {
+        expect(findForkContinueTos()[0]).toEqual({
+          newBlob: continueToOf(injected.forkNewBlobPath),
+          newDirectory: continueToOf(injected.forkNewDirectoryPath),
+          uploadBlob: continueToOf(injected.forkUploadBlobPath),
+        });
+        expect(findGitpodUrls()).toEqual([injected.gitpodUrl, injected.gitpodUrl]);
+      });
+
+      it('keeps the other fork params', () => {
+        const { 'continue[to]': _, ...otherParams } = queryToObject(
+          findAddToTreeDropdown().props('forkNewDirectoryPath').split('?')[1],
+        );
+
+        expect(otherParams).toEqual({
+          'continue[notice]': 'Forked. Try to create a new directory again.',
+          'continue[notice_now]': 'Forking',
+          namespace_key: '1',
+        });
+      });
+
+      describe('after navigating to another directory', () => {
+        beforeEach(async () => {
+          await navigateTo({ params: { path: 'docs/new dir#1' } });
+        });
+
+        it('points the fork links and Gitpod URL at the new directory', () => {
+          expectRouteUrls({
+            newBlobTo: '/test/project/-/new/main/docs/new%20dir%231',
+            treePath: '/test/project/-/tree/main/docs/new%20dir%231?ref_type=heads',
+          });
+        });
+      });
+    });
+
+    describe('after navigating from a blob route to a tree route', () => {
+      beforeEach(async () => {
         wrapper = createComponent({
-          route: { name: 'treePathDecoded' },
-          provided: { comparePath: 'test/project/compare' },
+          route: { name: 'blobPathDecoded', params: { path: 'docs/README.md' }, query: {} },
+          provided: {
+            rootRef: mockRootRef,
+            ...serverUrls({
+              newBlobTo: '/test/project/-/new/main/docs/README.md',
+              fullPath: '/test/project/-/blob/main/docs/README.md',
+              gitpodTarget: '/test/project/-/tree/main/docs/README.md',
+            }),
+          },
         });
-        expect(findRepositoryOverflowMenu().props()).toStrictEqual({
-          currentRef: 'main',
-          fullPath: 'test/project',
-          path: 'index.js',
+
+        await navigateTo({ name: 'treePathDecoded', params: { path: 'docs' } });
+      });
+
+      it('points the fork links and Gitpod URL at the directory', () => {
+        expectRouteUrls({
+          newBlobTo: '/test/project/-/new/main/docs',
+          treePath: '/test/project/-/tree/main/docs',
         });
+      });
+    });
+
+    describe('on first load of the project overview', () => {
+      const injected = serverUrls({
+        newBlobTo: '/test/project/-/new/main',
+        fullPath: '/test/project',
+        gitpodTarget: '/test/project/-/tree/main/',
+      });
+
+      beforeEach(() => {
+        wrapper = createComponent({
+          route: { name: 'projectRoot', params: { path: undefined }, query: {} },
+          provided: { rootRef: mockRootRef, ...injected },
+        });
+      });
+
+      it('returns the fork links to the project overview', () => {
+        expect(findForkContinueTos()[0]).toEqual({
+          newBlob: '/test/project/-/new/main',
+          newDirectory: continueToOf(injected.forkNewDirectoryPath),
+          uploadBlob: continueToOf(injected.forkUploadBlobPath),
+        });
+      });
+    });
+
+    describe('when Gitpod is unavailable and the user cannot fork', () => {
+      beforeEach(() => {
+        wrapper = createComponent({
+          route: { name: 'treePathDecoded', params: { path: 'docs' } },
+          provided: {
+            rootRef: mockRootRef,
+            forkNewBlobPath: undefined,
+            forkNewDirectoryPath: undefined,
+            forkUploadBlobPath: undefined,
+            gitpodUrl: '',
+          },
+        });
+      });
+
+      it('keeps the values empty', () => {
+        expect(findAddToTreeDropdown().props()).toMatchObject({
+          forkNewBlobPath: null,
+          forkNewDirectoryPath: null,
+          forkUploadBlobPath: null,
+        });
+        expect(findGitpodUrls()).toEqual(['', '']);
       });
     });
   });
 
   describe('when rendered for blob view', () => {
     describe('showBlobControls', () => {
-      it('should not render blob controls when filePath does not exist', () => {
-        wrapper = createComponent({ route: { name: 'blobPathDecoded', params: { path: null } } });
-        expect(findBlobControls().exists()).toBe(false);
+      describe('when filePath does not exist', () => {
+        beforeEach(() => {
+          wrapper = createComponent({ route: { name: 'blobPathDecoded', params: { path: null } } });
+        });
+
+        it('should not render blob controls', () => {
+          expect(findBlobControls().exists()).toBe(false);
+        });
       });
 
-      it('should not render blob controls when route name is not blobPathDecoded', () => {
+      describe.each`
+        routeName
+        ${'blobPath'}
+        ${'blobPathDecoded'}
+        ${'blobPathEncoded'}
+        ${'blobPathEncodedSlashes'}
+      `('when route name is $routeName', ({ routeName }) => {
+        beforeEach(() => {
+          wrapper = createComponent({
+            route: { name: routeName, params: { path: '/some/file.js' } },
+          });
+        });
+
+        it('should render blob controls', () => {
+          expect(findBlobControls().exists()).toBe(true);
+        });
+      });
+
+      it('should not render blob controls for non-blob routes', () => {
         wrapper = createComponent({
-          route: { name: 'blobPath', params: { path: '/some/file.js' } },
+          route: { name: 'treePathDecoded', params: { path: 'some/dir' } },
         });
         expect(findBlobControls().exists()).toBe(false);
       });
@@ -388,7 +620,7 @@ describe('HeaderArea', () => {
       pinia = createTestingPinia({ stubActions: false });
       fileTreeBrowserStore = useFileTreeBrowserVisibility();
       jest.spyOn(fileTreeBrowserStore, 'initializeFileTreeBrowser');
-      shouldDisableShortcuts.mockReturnValue(false);
+      keyboardShortcutsDisabled.mockReturnValue(false);
 
       wrapper = createComponent({
         route: { name: 'treePathDecoded' },
@@ -446,9 +678,12 @@ describe('HeaderArea', () => {
 
     it('renders refSelector, breadcrumbs and tree controls with correct layout', () => {
       expect(wrapper.find('section').classes()).toEqual([
+        'gl-flex',
+        'gl-flex-wrap',
         'gl-items-center',
         'gl-justify-between',
-        '@md/panel:gl-flex',
+        'gl-gap-3',
+        'gl-pt-3',
       ]);
     });
   });

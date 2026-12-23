@@ -1,5 +1,5 @@
 import createEventHub from '~/helpers/event_hub_factory';
-import { captureExceptionForDuoChat } from '../observability/sentry_utils';
+import { withCaptureErrors } from '../observability/with_capture_errors';
 import { BufferOverflowError } from './buffer_overflow_error';
 
 const MAX_BUFFER_SIZE = 1000;
@@ -46,13 +46,7 @@ export class BufferedEventHub {
   }
 
   subscribe(eventType, callback) {
-    const safeCallback = (payload) => {
-      try {
-        callback(payload);
-      } catch (e) {
-        captureExceptionForDuoChat(e);
-      }
-    };
+    const safeCallback = withCaptureErrors(callback, { rethrow: false });
 
     this.#eventHub.$on(eventType, safeCallback);
 

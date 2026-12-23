@@ -2,8 +2,6 @@
 
 module Ci
   class JobsFinder
-    include Gitlab::Allowable
-
     def initialize(current_user:, pipeline: nil, project: nil, runner: nil, params: {}, type: ::Ci::Build)
       @current_user = current_user
       @pipeline = pipeline
@@ -33,14 +31,14 @@ module Ci
     end
 
     def all_jobs
-      raise Gitlab::Access::AccessDeniedError unless can?(current_user, :read_admin_cicd)
+      raise Gitlab::Access::AccessDeniedError unless Ability.allowed?(current_user, :read_admin_cicd)
 
       type.all
     end
 
     def runner_jobs
       return unless runner
-      raise Gitlab::Access::AccessDeniedError unless can?(current_user, :read_builds, runner)
+      raise Gitlab::Access::AccessDeniedError unless Ability.allowed?(current_user, :read_runner_job, runner)
 
       return jobs_by_type(runner, type).relevant unless params[:match_compatible_runner_only]
 
@@ -58,14 +56,14 @@ module Ci
 
     def project_jobs
       return unless project
-      raise Gitlab::Access::AccessDeniedError unless can?(current_user, :read_build, project)
+      raise Gitlab::Access::AccessDeniedError unless Ability.allowed?(current_user, :read_build, project)
 
       jobs_by_type(project, type).relevant
     end
 
     def pipeline_jobs
       return unless pipeline
-      raise Gitlab::Access::AccessDeniedError unless can?(current_user, :read_build, pipeline)
+      raise Gitlab::Access::AccessDeniedError unless Ability.allowed?(current_user, :read_build, pipeline)
 
       jobs_scope = jobs_by_type(pipeline, type)
       params[:include_retried] ? jobs_scope : jobs_scope.latest
@@ -106,9 +104,9 @@ module Ci
     end
 
     def filter_by_with_artifacts(builds)
-      return builds.with_any_artifacts if params[:with_artifacts]
+      return builds unless params[:with_artifacts]
 
-      builds
+      builds.with_any_artifacts_lateral
     end
 
     def filter_by_statuses!(builds)

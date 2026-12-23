@@ -16,7 +16,7 @@ module ApprovalRules
       raise MISSING_METHOD_ERROR, "Please define an `action` method in #{self.class.name}"
     end
 
-    attr_reader :rule
+    attr_accessor :rule
 
     def authorized?
       raise MISSING_METHOD_ERROR, "Please define an `authorized?` method in #{self.class.name}"
@@ -27,11 +27,20 @@ module ApprovalRules
     end
 
     def success
+      trigger_merge_request_update_subscriptions if rule.is_a?(ApprovalMergeRequestRule)
+
       ServiceResponse.success(payload: { rule: rule })
     end
 
     def error
       ServiceResponse.error(message: rule.errors.messages, payload: { rule: rule })
+    end
+
+    def trigger_merge_request_update_subscriptions
+      merge_request = rule.merge_request
+      merge_request.reset_approval_cache!
+      GraphqlTriggers.merge_request_approval_state_updated(merge_request)
+      GraphqlTriggers.merge_request_merge_status_updated(merge_request)
     end
 
     def merge_request_activity_counter

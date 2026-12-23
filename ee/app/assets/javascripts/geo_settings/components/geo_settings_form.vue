@@ -1,38 +1,24 @@
 <script>
 import { GlFormGroup, GlFormInput, GlButton } from '@gitlab/ui';
-// eslint-disable-next-line no-restricted-imports
-import { mapState, mapActions, mapGetters } from 'vuex';
-import { s__, __ } from '~/locale';
+import { mapState, mapActions, mapWritableState } from 'pinia';
 import { visitUrl } from '~/lib/utils/url_utility';
-import { mapComputed } from '~/vuex_shared/bindings';
 import { FORM_VALIDATION_FIELDS } from '../constants';
 import { validateTimeout, validateAllowedIp } from '../validations';
+import { useGeoSettings } from '../store';
 
 export default {
   name: 'GeoSettingsForm',
-  i18n: {
-    timeoutFieldLabel: s__('Geo|Connection timeout'),
-    timeoutFieldDescription: s__('Geo|Time in seconds'),
-    allowedIpFieldLabel: s__('Geo|Allowed Geo IP'),
-    allowedIpFieldDescription: s__("Geo|Comma-separated, e.g. '1.1.1.1, 2.2.2.0/24'"),
-    saveChanges: __('Save changes'),
-    cancel: __('Cancel'),
-  },
   components: {
     GlFormGroup,
     GlFormInput,
     GlButton,
   },
   computed: {
-    ...mapState(['formErrors', 'sitesPath']),
-    ...mapGetters(['formHasError']),
-    ...mapComputed([
-      { key: 'timeout', updateFn: 'setTimeout' },
-      { key: 'allowedIp', updateFn: 'setAllowedIp' },
-    ]),
+    ...mapState(useGeoSettings, ['formErrors', 'sitesPath', 'formHasError']),
+    ...mapWritableState(useGeoSettings, ['timeout', 'allowedIp']),
   },
   methods: {
-    ...mapActions(['updateGeoSettings', 'setFormError']),
+    ...mapActions(useGeoSettings, ['updateGeoSettings', 'setFormError']),
     redirect() {
       visitUrl(this.sitesPath);
     },
@@ -55,9 +41,9 @@ export default {
 <template>
   <form>
     <gl-form-group
-      :label="$options.i18n.timeoutFieldLabel"
+      :label="s__('Geo|Connection timeout')"
       label-for="settings-timeout-field"
-      :description="$options.i18n.timeoutFieldDescription"
+      :description="s__('Geo|Time in seconds')"
       :state="Boolean(formErrors.timeout)"
       :invalid-feedback="formErrors.timeout"
     >
@@ -72,9 +58,9 @@ export default {
       />
     </gl-form-group>
     <gl-form-group
-      :label="$options.i18n.allowedIpFieldLabel"
+      :label="s__('Geo|Allowed Geo IP')"
       label-for="settings-allowed-ip-field"
-      :description="$options.i18n.allowedIpFieldDescription"
+      :description="s__(`Geo|Comma-separated, e.g. '1.1.1.1, 2.2.2.0/24'`)"
       :state="Boolean(formErrors.allowedIp)"
       :invalid-feedback="formErrors.allowedIp"
     >
@@ -94,11 +80,9 @@ export default {
         variant="confirm"
         :disabled="formHasError"
         @click="updateGeoSettings"
-        >{{ $options.i18n.saveChanges }}</gl-button
+        >{{ __('Save changes') }}</gl-button
       >
-      <gl-button data-testid="settingsCancelButton" @click="redirect">{{
-        $options.i18n.cancel
-      }}</gl-button>
+      <gl-button data-testid="settingsCancelButton" @click="redirect">{{ __('Cancel') }}</gl-button>
     </section>
   </form>
 </template>

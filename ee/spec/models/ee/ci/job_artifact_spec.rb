@@ -17,6 +17,8 @@ RSpec.describe Ci::JobArtifact, feature_category: :job_artifacts do
         is_expected
           .to have_one(:job_artifact_state)
           .class_name('Geo::JobArtifactState')
+          .with_query_constraints([:job_artifact_id, :partition_id])
+          .with_primary_key([:id, :partition_id])
           .inverse_of(:job_artifact)
           .autosave(false)
       end
@@ -31,6 +33,32 @@ RSpec.describe Ci::JobArtifact, feature_category: :job_artifacts do
 
       let(:unverifiable_model_record) do
         build(:ci_job_artifact, :remote_store, job: job, partition_id: job.partition_id)
+      end
+    end
+
+    describe '#save_verification_details' do
+      context 'when a trace is stored after commit' do
+        let_it_be(:primary) { create(:geo_node, :primary) }
+        let_it_be(:job) { create(:ci_build) }
+        let(:artifact) { build(:ci_job_artifact, :trace, job: job, partition_id: job.partition_id) }
+
+        before do
+          stub_current_geo_node(primary)
+          # The shared examples included above turn this flag off for the whole block
+          stub_feature_flags(geo_object_storage_verification: true)
+          stub_artifacts_object_storage(JobArtifactUploader, direct_upload: true)
+        end
+
+        it 'creates the verification state after the file is stored' do
+          state_exists_at_upload = nil
+          allow(artifact).to receive(:store_file_now!).and_wrap_original do |original|
+            state_exists_at_upload = Geo::JobArtifactState.exists?(job_artifact_id: artifact.id)
+            original.call
+          end
+
+          expect { artifact.save! }.to change { Geo::JobArtifactState.count }.by(1)
+          expect(state_exists_at_upload).to be(false)
+        end
       end
     end
 
@@ -57,8 +85,11 @@ RSpec.describe Ci::JobArtifact, feature_category: :job_artifacts do
       end
 
       # Job artifact for a subgroup and on object storage
-      let!(:third_replicable_on_object_storage_and_in_selective_sync) do
-        create(:ci_job_artifact, :remote_store, job: job_4)
+      let_it_be(:third_replicable_on_object_storage_and_in_selective_sync) do
+        RSpec::Mocks.with_temporary_scope do
+          stub_artifacts_object_storage
+          create(:ci_job_artifact, :remote_store, job: job_4)
+        end
       end
 
       # Job artifact for a group not in selective sync
@@ -399,7 +430,7 @@ RSpec.describe Ci::JobArtifact, feature_category: :job_artifacts do
         allow(::Gitlab::Ci::Parsers).to receive(:fabricate!).and_return(mock_parser)
       end
 
-      let(:mock_parser) { double(:parser, parse!: true) }
+      let(:mock_parser) { instance_double(::Gitlab::Ci::Parsers::Security::Sast, parse!: true) }
       let(:expected_parser_args) do
         ['sast', instance_of(String), instance_of(::Gitlab::Ci::Reports::Security::Report),
           { signatures_enabled: false, validate: validate }]
@@ -455,6 +486,268 @@ RSpec.describe Ci::JobArtifact, feature_category: :job_artifacts do
           .and_call_original
 
         security_report
+      end
+    end
+  end
+
+  describe '#security_reports' do
+    let_it_be(:job) { create(:ci_build) }
+
+    describe 'parse instrumentation' do
+      let(:job_artifact) { create(:ee_ci_job_artifact, :sast, job: job) }
+
+      before do
+        allow(::Gitlab::AppJsonLogger).to receive(:info).and_call_original
+      end
+
+      context 'when security_report_parse_instrumentation is enabled' do
+        before do
+          stub_feature_flags(security_report_parse_instrumentation: job.project)
+        end
+
+        it 'returns the parsed reports without logging a report below the log threshold', :aggregate_failures do
+          reports = job_artifact.security_reports
+
+          expect(reports.sum { |report| report.findings.size }).to eq(5)
+          expect(::Gitlab::AppJsonLogger).not_to have_received(:info)
+            .with(a_hash_including('message' => 'Security report parsed'))
+        end
+
+        context 'when the artifact is at the log threshold' do
+          before do
+            allow(job_artifact).to receive(:size)
+              .and_return(::Security::ReportParseInstrumentation::LOG_THRESHOLD_BYTES)
+          end
+
+          it 'logs the parse and returns the parsed reports', :aggregate_failures do
+            reports = job_artifact.security_reports
+
+            expect(reports.sum { |report| report.findings.size }).to eq(5)
+            expect(::Gitlab::AppJsonLogger).to have_received(:info).with(
+              a_hash_including(
+                'message' => 'Security report parsed',
+                'job_artifact_id' => job_artifact.id,
+                'file_type' => 'sast',
+                'artifact_size_bytes' => ::Security::ReportParseInstrumentation::LOG_THRESHOLD_BYTES,
+                'exceeds_candidate_limit' => false,
+                'errored' => false
+              )
+            ).once
+          end
+        end
+
+        context 'when the artifact is larger than the candidate limit' do
+          before do
+            allow(job_artifact).to receive(:size)
+              .and_return(::Security::ReportParseInstrumentation::CANDIDATE_LIMIT_BYTES + 1)
+          end
+
+          it 'parses the report anyway and logs it as over the limit', :aggregate_failures do
+            reports = job_artifact.security_reports
+
+            expect(reports.sum { |report| report.findings.size }).to eq(5)
+            expect(reports.flat_map(&:errors)).to be_empty
+            expect(::Gitlab::AppJsonLogger).to have_received(:info)
+              .with(a_hash_including('message' => 'Security report parsed', 'exceeds_candidate_limit' => true))
+          end
+        end
+
+        context 'when the artifact file is empty' do
+          let(:job_artifact) { create(:ee_ci_job_artifact, :empty_sast_report, job: job) }
+
+          it 'does not log a parse' do
+            job_artifact.security_reports
+
+            expect(::Gitlab::AppJsonLogger).not_to have_received(:info)
+              .with(a_hash_including('message' => 'Security report parsed'))
+          end
+        end
+      end
+
+      context 'when security_report_parse_instrumentation is disabled' do
+        before do
+          stub_feature_flags(security_report_parse_instrumentation: false)
+        end
+
+        it 'returns the parsed reports without logging the parse', :aggregate_failures do
+          reports = job_artifact.security_reports
+
+          expect(reports.sum { |report| report.findings.size }).to eq(5)
+          expect(::Gitlab::AppJsonLogger).not_to have_received(:info)
+            .with(a_hash_including('message' => 'Security report parsed'))
+        end
+      end
+    end
+
+    context 'when a SARIF report fails schema validation' do
+      let(:job_artifact) { create(:ee_ci_job_artifact, :sarif_invalid_rule_help, job: job) }
+      let(:base_report) { ::Gitlab::Ci::Reports::Security::Report.new('sarif', job.pipeline, nil) }
+
+      before do
+        allow(job_artifact).to receive(:base_security_report).and_return(base_report)
+      end
+
+      # A validation failure returns the base report, which then also appears in
+      # run_reports. Propagating its errors onto itself appended to the array
+      # being iterated and looped forever. Raising if the base's add_error is
+      # called a second time fails the regression fast rather than hanging.
+      it 'surfaces the schema error without re-appending it' do
+        original_add_error = base_report.method(:add_error)
+        calls = 0
+        allow(base_report).to receive(:add_error) do |*args|
+          calls += 1
+          raise 'base report add_error called more than once' if calls > 1
+
+          original_add_error.call(*args)
+        end
+
+        reports = job_artifact.security_reports(validate: true)
+
+        expect(base_report.errors).to contain_exactly(a_hash_including(type: 'Schema'))
+        expect(reports.flat_map(&:errors)).to contain_exactly(a_hash_including(type: 'Schema'))
+      end
+    end
+
+    # Exercises the propagate branch of the run_reports guard: the errored base
+    # report coexists with a distinct run report. Errors must land on the other
+    # report and not be re-appended to the base.
+    context 'when a multi-report parser returns the errored base alongside another report' do
+      let(:job_artifact) { create(:ee_ci_job_artifact, :sarif, job: job) }
+      let(:base_report) { ::Gitlab::Ci::Reports::Security::Report.new('sarif', job.pipeline, nil) }
+      let(:distinct_report) { ::Gitlab::Ci::Reports::Security::Report.new('sast', job.pipeline, nil) }
+
+      before do
+        allow(job_artifact).to receive(:base_security_report).and_return(base_report)
+
+        # Mimic a multi-run SARIF where one run fails schema validation: seed the
+        # base error directly (not via add_error, which we assert on) and return
+        # the base alongside a distinct run.
+        allow(::Gitlab::Ci::Parsers).to receive(:fabricate!) do |_type, _blob, report, **_opts|
+          report.errors << { type: 'Schema', message: 'boom' }
+          instance_double(::Gitlab::Security::Parsers::Sarif, parse!: [report, distinct_report])
+        end
+      end
+
+      # Propagation must skip the base report; the buggy code re-appends to it
+      # and loops. Raising if the base's add_error is called fails fast.
+      it 'propagates the base errors onto the other report only', :aggregate_failures do
+        allow(base_report).to receive(:add_error).and_raise('base report errors re-appended onto itself')
+
+        job_artifact.security_reports(validate: true)
+
+        expect(distinct_report.errors).to contain_exactly(a_hash_including(type: 'Schema', message: 'boom'))
+        expect(base_report.errors).to contain_exactly(a_hash_including(type: 'Schema', message: 'boom'))
+      end
+    end
+
+    context 'when a SARIF run failed and another run produced findings' do
+      let(:job_artifact) { create(:ee_ci_job_artifact, :sarif, job: job) }
+      let(:sarif) do
+        result = {
+          'ruleId' => 'rule-1', 'message' => { 'text' => 'Issue' },
+          'locations' => [{ 'physicalLocation' => {
+            'artifactLocation' => { 'uri' => 'app.rb' }, 'region' => { 'startLine' => 1 }
+          } }]
+        }
+
+        {
+          'version' => '2.1.0',
+          'runs' => [
+            { 'tool' => { 'driver' => { 'name' => 'FailedTool' } }, 'results' => [],
+              'invocations' => [{ 'executionSuccessful' => false }] },
+            { 'tool' => { 'driver' => { 'name' => 'OtherTool', 'rules' => [{ 'id' => 'rule-1' }] } },
+              'results' => [result] }
+          ]
+        }.to_json
+      end
+
+      before do
+        allow(job_artifact).to receive(:each_blob).and_yield(sarif)
+      end
+
+      it 'does not copy the failed-run error onto the report of the healthy tool', :aggregate_failures do
+        reports = job_artifact.security_reports(validate: false)
+
+        expect(reports.map(&:scanner_external_id)).to eq(['othertool'])
+        expect(reports.flat_map(&:errors)).to be_empty
+        expect(reports.flat_map(&:warnings)).to include(a_hash_including(message: /failedtool/))
+      end
+    end
+
+    context 'with a cyclonedx SBOM of a third-party tool' do
+      let(:job_artifact) do
+        create(:ee_ci_job_artifact, file_type: :cyclonedx, file_format: :gzip, job: job,
+          file: fixture_file_upload('ee/spec/fixtures/sbom/third_party/trivy_vulnerabilities.cdx.json.gz',
+            'application/x-gzip'))
+      end
+
+      subject(:reports) { job_artifact.security_reports }
+
+      context 'when third-party SBOM support is enabled for the project' do
+        before do
+          stub_feature_flags(third_party_sbom_support: job.project)
+        end
+
+        it 'returns the report of the findings of the SBOM' do
+          expect(reports.map { |report| report.scanner.external_id }).to eq(%w[cyclonedx-trivy])
+          expect(reports.first.findings.size).to eq(9)
+        end
+      end
+
+      context 'when third-party SBOM support is disabled for the project' do
+        before do
+          stub_feature_flags(third_party_sbom_support: false)
+        end
+
+        it { is_expected.to eq([]) }
+      end
+
+      context 'when third-party SBOM support is enabled only for another project' do
+        before do
+          stub_feature_flags(third_party_sbom_support: build_stubbed(:project))
+        end
+
+        it { is_expected.to eq([]) }
+      end
+    end
+  end
+
+  describe '#parse_sbom_reports' do
+    let_it_be(:job) { create(:ci_build) }
+
+    let(:job_artifact) do
+      create(:ee_ci_job_artifact, file_type: :cyclonedx, file_format: :gzip, job: job,
+        file: fixture_file_upload('ee/spec/fixtures/sbom/third_party/trivy_vulnerabilities.cdx.json.gz',
+          'application/x-gzip'))
+    end
+
+    subject(:sbom_reports) { job_artifact.parse_sbom_reports }
+
+    it 'builds a report of the components of each blob of the artifact' do
+      expect(sbom_reports).to be_a(::Gitlab::Ci::Reports::Sbom::Reports)
+      expect(sbom_reports.reports.size).to eq(1)
+      expect(sbom_reports.reports.first.components).not_to be_empty
+    end
+
+    it 'reads each blob with the parser of the cyclonedx file type' do
+      allow(::Gitlab::Ci::Parsers::Sbom::Cyclonedx).to receive(:new).and_call_original
+
+      sbom_reports
+
+      expect(::Gitlab::Ci::Parsers::Sbom::Cyclonedx).to have_received(:new).once
+    end
+
+    it 'builds the reports with third-party SBOM support off and reads no vulnerability entry' do
+      expect(sbom_reports.reports.map(&:third_party_sbom_support)).to all(be(false))
+      expect(sbom_reports.reports.map(&:vulnerabilities)).to all(be_nil)
+    end
+
+    context 'with the third-party SBOM support keyword set' do
+      subject(:sbom_reports) { job_artifact.parse_sbom_reports(third_party_sbom_support: true) }
+
+      it 'builds the reports with third-party SBOM support on and reads the vulnerability entries' do
+        expect(sbom_reports.reports.map(&:third_party_sbom_support)).to all(be(true))
+        expect(sbom_reports.reports.map { |report| report.vulnerabilities.size }).to eq([5])
       end
     end
   end

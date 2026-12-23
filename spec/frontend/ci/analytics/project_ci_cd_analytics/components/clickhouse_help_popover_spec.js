@@ -3,7 +3,7 @@ import { GlLink } from '@gitlab/ui';
 import ClickhouseHelpPopover from '~/ci/analytics/project_ci_cd_analytics/components/clickhouse_help_popover.vue';
 import HelpPopover from '~/vue_shared/components/help_popover.vue';
 
-describe('DashboardHeader', () => {
+describe('ClickhouseHelpPopover', () => {
   let wrapper;
 
   const createComponent = () => {
@@ -16,7 +16,7 @@ describe('DashboardHeader', () => {
 
   const findHelpPopover = () => wrapper.findComponent(HelpPopover);
 
-  it('when ci_improved_project_pipeline_analytics is enabled, it is rendered', () => {
+  it('renders the help popover with the ClickHouse text and link', () => {
     createComponent();
 
     expect(findHelpPopover().text()).toContain('Try ClickHouse for advanced analytics');

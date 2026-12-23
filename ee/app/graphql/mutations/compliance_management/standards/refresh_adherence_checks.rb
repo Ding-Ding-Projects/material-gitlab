@@ -23,6 +23,8 @@ module Mutations
         def resolve(group_path:)
           group = authorized_find!(group_path)
 
+          return { errors: [::Gitlab::ApplicationRateLimiter.throttled_error_message] } if refresh_throttled?(group)
+
           response = ::ComplianceManagement::Standards::RefreshService
                        .new(group: group, current_user: current_user).execute
 
@@ -40,6 +42,18 @@ module Mutations
         end
 
         private
+
+        def refresh_throttled?(group)
+          # While a refresh is tracked, the call only returns its progress and enqueues no checks.
+          return false if ::ComplianceManagement::StandardsAdherenceChecksTracker.refreshed_recently?(group)
+
+          # Group rule first, so a poll before the worker runs does not use up a user slot.
+          ::Gitlab::ApplicationRateLimiter.throttled?(
+            :compliance_standards_adherence_refresh_per_group, scope: { group: group }
+          ) || ::Gitlab::ApplicationRateLimiter.throttled?(
+            :compliance_standards_adherence_refresh_per_user, scope: { user: current_user }
+          )
+        end
 
         def find_object(group_path)
           resolve_group(full_path: group_path)

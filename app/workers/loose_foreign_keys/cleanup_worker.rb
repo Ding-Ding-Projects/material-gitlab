@@ -3,7 +3,6 @@
 module LooseForeignKeys
   class CleanupWorker
     include ApplicationWorker
-    include Gitlab::LooseForeignKeys::RecordStoreSelector
     include Gitlab::ExclusiveLeaseHelpers
     include CronjobQueue # rubocop: disable Scalability/CronWorkerContext
 
@@ -26,7 +25,7 @@ module LooseForeignKeys
           modification_tracker: modification_tracker,
           logger: Sidekiq.logger,
           worker_class: self.class,
-          record_store: record_store
+          record_store: ::Gitlab::LooseForeignKeys::DeletedRecordStore
         ).execute
         stats[:connection] = connection_name
         stats[:turbo_mode] = turbo_mode
@@ -54,8 +53,18 @@ module LooseForeignKeys
     end
 
     def turbo_mode?(connection_name)
-      %w[main ci sec].include?(connection_name) &&
-        Feature.enabled?(:"loose_foreign_keys_turbo_mode_#{connection_name}", :instance, type: :ops)
+      case connection_name
+      when 'main'
+        Feature.enabled?(:loose_foreign_keys_turbo_mode_main, :instance, type: :ops)
+      when 'ci'
+        Feature.enabled?(:loose_foreign_keys_turbo_mode_ci, :instance, type: :ops)
+      when 'sec'
+        Feature.enabled?(:loose_foreign_keys_turbo_mode_sec, :instance, type: :ops)
+      when 'pm'
+        Feature.enabled?(:loose_foreign_keys_turbo_mode_pm, :instance, type: :ops)
+      else
+        false
+      end
     end
   end
 end

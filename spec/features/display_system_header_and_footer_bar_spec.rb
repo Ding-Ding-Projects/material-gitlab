@@ -32,13 +32,13 @@ RSpec.describe 'Display system header and footer bar', feature_category: :shared
 
   shared_examples 'system header is not configured' do
     it 'does not show system header' do
-      expect(page).not_to have_css('.header-message')
+      expect(page).to have_no_css('.header-message')
     end
   end
 
   shared_examples 'system footer is not configured' do
     it 'does not show system footer' do
-      expect(page).not_to have_css('.footer-message')
+      expect(page).to have_no_css('.footer-message')
     end
   end
 

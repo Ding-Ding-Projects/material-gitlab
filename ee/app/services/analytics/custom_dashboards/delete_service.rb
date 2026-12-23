@@ -3,8 +3,6 @@
 module Analytics
   module CustomDashboards
     class DeleteService
-      include Gitlab::Allowable
-
       def initialize(current_user:, dashboard:)
         @current_user = current_user
         @dashboard = dashboard
@@ -24,7 +22,7 @@ module Analytics
       private
 
       def can_delete?
-        can?(@current_user, :delete_custom_dashboard, @dashboard)
+        Ability.allowed?(@current_user, :delete_custom_dashboard, @dashboard)
       end
 
       def success_response

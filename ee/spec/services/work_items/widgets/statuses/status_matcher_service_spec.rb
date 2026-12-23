@@ -7,7 +7,7 @@ RSpec.describe WorkItems::Widgets::Statuses::StatusMatcherService, feature_categ
 
   context "when old_status is nil" do
     let(:old_status) { nil }
-    let(:new_lifecycle) { create(:work_item_custom_lifecycle) }
+    let(:new_lifecycle) { build_stubbed(:work_item_custom_lifecycle) }
 
     it { is_expected.to be_nil }
   end
@@ -34,7 +34,7 @@ RSpec.describe WorkItems::Widgets::Statuses::StatusMatcherService, feature_categ
 
     context "when old_status is custom" do
       context "and matches by name and state" do
-        let(:old_status) { create(:work_item_custom_status, category: :done, name: "Done") }
+        let(:old_status) { build_stubbed(:work_item_custom_status, category: :done, name: "Done") }
 
         it "returns the equivalent system defined status" do
           expected_result = build_stubbed(:work_item_system_defined_status, :done)
@@ -43,7 +43,7 @@ RSpec.describe WorkItems::Widgets::Statuses::StatusMatcherService, feature_categ
       end
 
       context "and matches by name but not state" do
-        let(:old_status) { create(:work_item_custom_status, category: :done, name: "In progress") }
+        let(:old_status) { build_stubbed(:work_item_custom_status, category: :done, name: "In progress") }
 
         it "does not return the in progress status" do
           expected_result = build_stubbed(:work_item_system_defined_status, :in_progress)
@@ -52,7 +52,7 @@ RSpec.describe WorkItems::Widgets::Statuses::StatusMatcherService, feature_categ
       end
 
       context "and matches by category" do
-        let(:old_status) { create(:work_item_custom_status, category: :in_progress, name: "Custom in progress") }
+        let(:old_status) { build_stubbed(:work_item_custom_status, category: :in_progress, name: "Custom in progress") }
 
         it "returns the in progress status" do
           expected_result = build_stubbed(:work_item_system_defined_status, :in_progress)
@@ -61,7 +61,7 @@ RSpec.describe WorkItems::Widgets::Statuses::StatusMatcherService, feature_categ
       end
 
       context "when doesn't match by name and state or category" do
-        let(:old_status) { create(:work_item_custom_status, category: :triage, name: "Custom Triage") }
+        let(:old_status) { build_stubbed(:work_item_custom_status, category: :triage, name: "Custom Triage") }
 
         it "returns the default status for the old status state" do
           expected_result = build_stubbed(:work_item_system_defined_status, :to_do)
@@ -129,31 +129,31 @@ RSpec.describe WorkItems::Widgets::Statuses::StatusMatcherService, feature_categ
 
     context "when old_status is custom" do
       context "and matches by name and state" do
-        let(:old_status) { create(:work_item_custom_status, category: :to_do, name: "Custom To Do") }
+        let(:old_status) { build_stubbed(:work_item_custom_status, category: :to_do, name: "Custom To Do") }
 
         it { is_expected.to eq(to_do_status) }
       end
 
       context "and matches by name and state case insensitive" do
-        let(:old_status) { create(:work_item_custom_status, category: :to_do, name: "custom to do") }
+        let(:old_status) { build_stubbed(:work_item_custom_status, category: :to_do, name: "custom to do") }
 
         it { is_expected.to eq(to_do_status) }
       end
 
       context "and matches by name but not state" do
-        let(:old_status) { create(:work_item_custom_status, category: :done, name: "Custom To Do") }
+        let(:old_status) { build_stubbed(:work_item_custom_status, category: :done, name: "Custom To Do") }
 
         it { is_expected.not_to eq(to_do_status) }
       end
 
       context "when matches by category" do
-        let(:old_status) { create(:work_item_custom_status, category: :in_progress, name: "Progress") }
+        let(:old_status) { build_stubbed(:work_item_custom_status, category: :in_progress, name: "Progress") }
 
         it { is_expected.to eq(in_progress_status) }
       end
 
       context "when doesn't match by name and state or category" do
-        let(:old_status) { create(:work_item_custom_status, category: :in_progress, name: "Progress") }
+        let(:old_status) { build_stubbed(:work_item_custom_status, category: :in_progress, name: "Progress") }
 
         before do
           in_progress_status.destroy!

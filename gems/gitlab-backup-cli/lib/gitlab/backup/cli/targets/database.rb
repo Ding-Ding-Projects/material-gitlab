@@ -25,7 +25,7 @@ module Gitlab
           attr_reader :errors
 
           def initialize(context)
-            super(context)
+            super
 
             @errors = []
           end

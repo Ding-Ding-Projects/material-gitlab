@@ -1,7 +1,7 @@
 ---
-stage: Application Security Testing
+stage: Security Factory
 group: Composition Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Access the Dependencies API to retrieve project dependency information, including package details, versions, vulnerabilities, and licenses for supported package managers.
 title: Dependencies API
 ---
@@ -14,10 +14,18 @@ title: Dependencies API
 {{< /details >}}
 
 Every call to this endpoint requires authentication. To perform this call, the user must be authorized to read the repository.
-To see vulnerabilities in response, the user must be authorized to read
-[Project Security Dashboard](../user/application_security/security_dashboard/_index.md).
+To see vulnerabilities and malware status in the response, you must have access to the
+[project security dashboard](../user/application_security/security_dashboard/_index.md).
 
 ## List project dependencies
+
+{{< history >}}
+
+- `malware` response attribute [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/233323) in GitLab 19.1 with a [feature flag](../administration/feature_flags/_index.md) named `dependency_malware_field_project`. Disabled by default.
+- `malware` response attribute feature flag [changed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/251948) to `dependency_malware_detection` and [enabled by default](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/254356) in GitLab 19.4. Feature flag `dependency_malware_field_project` removed.
+- `malware` response attribute [generally available](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/258729) in GitLab 19.5. Feature flag `dependency_malware_detection` removed.
+
+{{< /history >}}
 
 Lists all dependencies for a specified project. This operation partially mirrors the [dependency list](../user/application_security/dependency_list/_index.md) feature, which is available only for [languages and package managers](../user/application_security/dependency_scanning/dependency_scanning_sbom/_index.md#supported-languages-and-files) supported by Gemnasium.
 
@@ -33,6 +41,27 @@ GET /projects/:id/dependencies?package_manager=yarn,bundler
 | ------------- | -------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `id`          | integer or string | yes      | The ID or [URL-encoded path of the project](rest/_index.md#namespaced-paths).                                                            |
 | `package_manager` | string array   | no       | Returns dependencies belonging to specified package manager. Valid values: `bundler`, `composer`, `conan`, `go`, `gradle`, `maven`, `npm`, `nuget`, `pip`, `pipenv`, `pnpm`, `yarn`, `sbt`, or `setuptools`. |
+
+If successful, returns [`200 OK`](rest/troubleshooting.md#status-codes) and the following response attributes:
+
+| Attribute | Type | Description |
+| --------- | ---- | ----------- |
+| `dependency_file_path` | string | Path to the dependency file. Can be `null`. |
+| `licenses` | object array | Licenses associated with the dependency. Included if you can view license information for the project. |
+| `licenses[].name` | string | License name. |
+| `licenses[].spdx_identifier` | string | Software Package Data Exchange (SPDX) identifier, if available. |
+| `licenses[].url` | string | URL for the license. Can be `null`. |
+| `malware` | boolean | `true` if the package version matches an active GitLab malware advisory, `false` otherwise. |
+| `name` | string | Package name. |
+| `package_manager` | string | Package manager for the dependency. |
+| `version` | string | Package version. |
+| `vulnerabilities` | object array | Vulnerabilities associated with the dependency. |
+| `vulnerabilities[].id` | integer | Vulnerability ID. |
+| `vulnerabilities[].name` | string | Vulnerability title. |
+| `vulnerabilities[].severity` | string | Vulnerability severity. |
+| `vulnerabilities[].url` | string | URL for the vulnerability. |
+
+Example request:
 
 ```shell
 curl --request GET \
@@ -62,7 +91,8 @@ Example response:
         "name": "MIT",
         "url": "https://opensource.org/licenses/MIT"
       }
-    ]
+    ],
+    "malware": false
   },
   {
     "name": "hanami",
@@ -75,7 +105,22 @@ Example response:
         "name": "MIT",
         "url": "https://opensource.org/licenses/MIT"
       }
-    ]
+    ],
+    "malware": false
+  },
+  {
+    "name": "pako",
+    "version": "2.2.0",
+    "package_manager": "yarn",
+    "dependency_file_path": "yarn.lock",
+    "vulnerabilities": [],
+    "licenses": [
+      {
+        "name": "MIT AND Zlib",
+        "url": null
+      }
+    ],
+    "malware": false
   }
 ]
 ```

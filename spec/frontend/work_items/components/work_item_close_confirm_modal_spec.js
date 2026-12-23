@@ -96,16 +96,24 @@ describe('WorkItemCloseConfirmModal', () => {
       createComponent();
     });
 
-    it('emits hide when modal is hidden', () => {
-      findModal().vm.$emit('hide');
+    describe('when modal is hidden', () => {
+      beforeEach(() => {
+        findModal().vm.$emit('hide');
+      });
 
-      expect(wrapper.emitted('hide')).toHaveLength(1);
+      it('emits hide', () => {
+        expect(wrapper.emitted('hide')).toHaveLength(1);
+      });
     });
 
-    it('emits proceed when primary action is clicked', () => {
-      findModal().vm.$emit('primary');
+    describe('when primary action is clicked', () => {
+      beforeEach(() => {
+        findModal().vm.$emit('primary');
+      });
 
-      expect(wrapper.emitted('proceed')).toHaveLength(1);
+      it('emits proceed', () => {
+        expect(wrapper.emitted('proceed')).toHaveLength(1);
+      });
     });
   });
 });

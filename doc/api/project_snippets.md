@@ -1,7 +1,7 @@
 ---
 stage: Create
-group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Agentic Preview
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Project snippets
 ---
 
@@ -44,14 +44,17 @@ following response attributes:
 | `created_at`        | string  | Date and time when the snippet was created in ISO 8601 format. |
 | `description`       | string  | Description of the snippet. |
 | `file_name`         | string  | Name of the snippet file. |
+| `http_url_to_repo`  | string  | HTTP URL to the snippet repository. Returned only if the snippet repository exists. |
 | `id`                | integer | ID of the snippet. |
 | `imported`          | boolean | If `true`, the snippet was imported. |
 | `imported_from`     | string  | Source of the import if the snippet was imported. |
 | `project_id`        | integer | ID of the project containing the snippet. |
 | `raw_url`           | string  | Direct URL to the raw snippet content. |
+| `ssh_url_to_repo`   | string  | SSH URL to the snippet repository. Returned only if the snippet repository exists. |
 | `title`             | string  | Title of the snippet. |
 | `updated_at`        | string  | Date and time when the snippet was last updated in ISO 8601 format. |
 | `web_url`           | string  | URL to view the snippet in the GitLab web interface. |
+{.sortable}
 
 Example request:
 
@@ -83,7 +86,9 @@ Example response:
     "imported_from": "none",
     "project_id": 1,
     "web_url": "http://example.com/example/example/snippets/1",
-    "raw_url": "http://example.com/example/example/snippets/1/raw"
+    "raw_url": "http://example.com/example/example/snippets/1/raw",
+    "ssh_url_to_repo": "ssh://git@example.com:example/example/snippets/1.git",
+    "http_url_to_repo": "http://example.com/example/example/snippets/1.git"
   },
   {
     "id": 3,
@@ -104,7 +109,9 @@ Example response:
     "imported_from": "none",
     "project_id": 1,
     "web_url": "http://example.com/example/example/snippets/3",
-    "raw_url": "http://example.com/example/example/snippets/3/raw"
+    "raw_url": "http://example.com/example/example/snippets/3/raw",
+    "ssh_url_to_repo": "ssh://git@example.com:example/example/snippets/3.git",
+    "http_url_to_repo": "http://example.com/example/example/snippets/3.git"
   }
 ]
 ```
@@ -138,14 +145,17 @@ following response attributes:
 | `created_at`        | string  | Date and time when the snippet was created in ISO 8601 format. |
 | `description`       | string  | Description of the snippet. |
 | `file_name`         | string  | Name of the snippet file. |
+| `http_url_to_repo`  | string  | HTTP URL to the snippet repository. Returned only if the snippet repository exists. |
 | `id`                | integer | ID of the snippet. |
 | `imported`          | boolean | If `true`, the snippet was imported. |
 | `imported_from`     | string  | Source of the import if the snippet was imported. |
 | `project_id`        | integer | ID of the project containing the snippet. |
 | `raw_url`           | string  | Direct URL to the raw snippet content. |
+| `ssh_url_to_repo`   | string  | SSH URL to the snippet repository. Returned only if the snippet repository exists. |
 | `title`             | string  | Title of the snippet. |
 | `updated_at`        | string  | Date and time when the snippet was last updated in ISO 8601 format. |
 | `web_url`           | string  | URL to view the snippet in the GitLab web interface. |
+{.sortable}
 
 Example request:
 
@@ -176,13 +186,20 @@ Example response:
   "imported_from": "none",
   "project_id": 1,
   "web_url": "http://example.com/example/example/snippets/2",
-  "raw_url": "http://example.com/example/example/snippets/2/raw"
+  "raw_url": "http://example.com/example/example/snippets/2/raw",
+  "ssh_url_to_repo": "ssh://git@example.com:example/example/snippets/2.git",
+  "http_url_to_repo": "http://example.com/example/example/snippets/2.git"
 }
 ```
 
 ## Create a snippet
 
 Creates a project snippet. The user must have permission to create snippets.
+
+Creating snippets is rate limited to 300 requests every hour for each authenticated user.
+The limit is shared between this endpoint, [creating a personal snippet](snippets.md#create-a-snippet),
+and the `createSnippet` GraphQL mutation, which is used by the GitLab UI.
+For more information, see [non-configurable rate limits](../rate_limits/non_configurable.md).
 
 ```plaintext
 POST /projects/:id/snippets
@@ -201,6 +218,7 @@ Supported attributes:
 | `description`     | string            | No       | Description of a snippet. |
 | `file_name`       | string            | No       | Deprecated: Use `files` instead. Name of a snippet file. |
 | `visibility`      | string            | No       | Visibility level for the snippet. Possible values: `public`, `private`, and `internal`. On GitLab.com, the `internal` value is not available. |
+{.sortable}
 
 If successful, returns [`201 Created`](rest/troubleshooting.md#status-codes) and the
 following response attributes:
@@ -216,14 +234,17 @@ following response attributes:
 | `created_at`        | string  | Date and time when the snippet was created in ISO 8601 format. |
 | `description`       | string  | Description of the snippet. |
 | `file_name`         | string  | Name of the snippet file. |
+| `http_url_to_repo`  | string  | HTTP URL to the snippet repository. Returned only if the snippet repository exists. |
 | `id`                | integer | ID of the snippet. |
 | `imported`          | boolean | If `true`, the snippet was imported. |
 | `imported_from`     | string  | Source of the import if the snippet was imported. |
 | `project_id`        | integer | ID of the project containing the snippet. |
 | `raw_url`           | string  | Direct URL to the raw snippet content. |
+| `ssh_url_to_repo`   | string  | SSH URL to the snippet repository. Returned only if the snippet repository exists. |
 | `title`             | string  | Title of the snippet. |
 | `updated_at`        | string  | Date and time when the snippet was last updated in ISO 8601 format. |
 | `web_url`           | string  | URL to view the snippet in the GitLab web interface. |
+{.sortable}
 
 Example request:
 
@@ -257,7 +278,9 @@ Example response:
   "imported_from": "none",
   "project_id": 1,
   "web_url": "http://example.com/example/example/snippets/1",
-  "raw_url": "http://example.com/example/example/snippets/1/raw"
+  "raw_url": "http://example.com/example/example/snippets/1/raw",
+  "ssh_url_to_repo": "ssh://git@example.com:example/example/snippets/1.git",
+  "http_url_to_repo": "http://example.com/example/example/snippets/1.git"
 }
 ```
 
@@ -287,6 +310,7 @@ Supported attributes:
 | `files:previous_path` | string            | No            | Previous path of the snippet file. |
 | `title`               | string            | No            | Title of a snippet. |
 | `visibility`      | string            | No       | Visibility level for the snippet. Possible values: `public`, `private`, and `internal`. On GitLab.com, the `internal` value is not available. |
+{.sortable}
 
 If successful, returns [`200 OK`](rest/troubleshooting.md#status-codes) and the
 following response attributes:
@@ -302,14 +326,17 @@ following response attributes:
 | `created_at`        | string  | Date and time when the snippet was created in ISO 8601 format. |
 | `description`       | string  | Description of the snippet. |
 | `file_name`         | string  | Name of the snippet file. |
+| `http_url_to_repo`  | string  | HTTP URL to the snippet repository. Returned only if the snippet repository exists. |
 | `id`                | integer | ID of the snippet. |
 | `imported`          | boolean | If `true`, the snippet was imported. |
 | `imported_from`     | string  | Source of the import if the snippet was imported. |
 | `project_id`        | integer | ID of the project containing the snippet. |
 | `raw_url`           | string  | Direct URL to the raw snippet content. |
+| `ssh_url_to_repo`   | string  | SSH URL to the snippet repository. Returned only if the snippet repository exists. |
 | `title`             | string  | Title of the snippet. |
 | `updated_at`        | string  | Date and time when the snippet was last updated in ISO 8601 format. |
 | `web_url`           | string  | URL to view the snippet in the GitLab web interface. |
+{.sortable}
 
 Example request:
 
@@ -343,7 +370,9 @@ Example response:
   "imported_from": "none",
   "project_id": 1,
   "web_url": "http://example.com/example/example/snippets/2",
-  "raw_url": "http://example.com/example/example/snippets/2/raw"
+  "raw_url": "http://example.com/example/example/snippets/2/raw",
+  "ssh_url_to_repo": "ssh://git@example.com:example/example/snippets/2.git",
+  "http_url_to_repo": "http://example.com/example/example/snippets/2.git"
 }
 ```
 

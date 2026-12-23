@@ -8,15 +8,10 @@ import { TYPENAME_MEMBER_ROLE, TYPENAME_USER } from '~/graphql_shared/constants'
 const THRESHOLD_FOR_APPROVERS = 3;
 
 export default {
+  name: 'PolicyApprovals',
   i18n: {
-    actionText: s__('SecurityOrchestration|Require %{approvals} %{plural} from %{approvers}'),
-    noActionText: s__('SecurityOrchestration|Requires no approvals if any of the following occur:'),
-    additional_approvers: s__('SecurityOrchestration|, and %{count} more'),
     and: __(' and '),
     comma: __(', '),
-    warnModeText: s__(
-      'SecurityOrchestration|Warn users with a bot comment and require users to either dismiss the policy or obtain %{approvals} %{plural} from %{approvers}',
-    ),
   },
   components: {
     GlSprintf,
@@ -61,10 +56,14 @@ export default {
     },
     message() {
       if (this.isWarnMode) {
-        return this.$options.i18n.warnModeText;
+        return s__(
+          'SecurityOrchestration|Warn users with a bot comment and require users to either dismiss the policy or obtain %{approvals} %{plural} from %{approvers}',
+        );
       }
 
-      return this.isEmptyAction ? this.$options.i18n.noActionText : this.$options.i18n.actionText;
+      return this.isEmptyAction
+        ? s__('SecurityOrchestration|Requires no approvals if any of the following occur:')
+        : s__('SecurityOrchestration|Require %{approvals} %{plural} from %{approvers}');
     },
   },
   methods: {
@@ -91,7 +90,7 @@ export default {
 
       if (displayAdditionalApprovers) {
         if (index === this.displayedApprovers.length - 1) {
-          return sprintf(this.$options.i18n.additional_approvers, {
+          return sprintf(s__('SecurityOrchestration|, and %{count} more'), {
             count: remainingApprovers,
           });
         }
@@ -132,7 +131,7 @@ export default {
           }}</span>
           <gl-link
             v-else
-            :href="approver.webUrl"
+            :href="approver.webPath"
             :data-user="attributeValue(approver)"
             :data-testid="approver.id"
             target="_blank"

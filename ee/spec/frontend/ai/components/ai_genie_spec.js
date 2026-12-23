@@ -4,7 +4,7 @@ import VueApollo from 'vue-apollo';
 import Vuex from 'vuex';
 import { GlButton } from '@gitlab/ui';
 import AiGenie from 'ee/ai/components/ai_genie.vue';
-import Chunk from '~/vue_shared/components/source_viewer/components/chunk.vue';
+import Chunk from '~/blob/components/source_viewer/components/chunk.vue';
 import { sendDuoChatCommand } from 'ee/ai/utils';
 import { i18n, GENIE_CHAT_EXPLAIN_MESSAGE } from 'ee/ai/constants';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
@@ -42,6 +42,7 @@ describe('AiGenie', () => {
   const filePath = 'some_file.js';
   const language = 'vue';
   const resourceId = 'gid://gitlab/Project/1';
+  const $router = { push: jest.fn() };
 
   const createComponent = ({ propsData = { containerSelector, filePath }, data = {} } = {}) => {
     wrapper = shallowMountExtended(AiGenie, {
@@ -52,6 +53,7 @@ describe('AiGenie', () => {
       provide: {
         resourceId,
       },
+      mocks: { $router },
     });
     // jsdom has no layout, so offsetParent is null; stub it so setPosition succeeds.
     Object.defineProperty(wrapper.element, 'offsetParent', {
@@ -151,6 +153,22 @@ describe('AiGenie', () => {
       expect(findButton().isVisible()).toBe(false);
     });
 
+    describe('when the container element is not in the DOM', () => {
+      beforeEach(async () => {
+        await simulateSelectText();
+      });
+
+      it('hides the button and does not throw', async () => {
+        expect(findButton().isVisible()).toBe(true);
+
+        document.querySelector(containerSelector).remove();
+        simulateSelectionEvent();
+        await waitForDebounce();
+
+        expect(findButton().isVisible()).toBe(false);
+      });
+    });
+
     describe('toggle position', () => {
       beforeEach(() => {
         Object.defineProperty(wrapper.element, 'offsetParent', {
@@ -236,7 +254,7 @@ describe('AiGenie', () => {
     });
 
     it('initiates LineHighlighter', () => {
-      expect(LineHighlighter).toHaveBeenCalled();
+      expect(LineHighlighter).toHaveBeenCalledWith({ router: $router });
     });
 
     it('calls highlightRange with expected range', async () => {
@@ -281,7 +299,6 @@ describe('AiGenie', () => {
         },
         provide: {
           blameActions: { activateInlineBlame: jest.fn() },
-          glFeatures: { inlineBlame: false },
         },
       });
 

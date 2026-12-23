@@ -101,7 +101,15 @@ module Namespaces
         transfer_initiated_at: namespace.state_metadata&.dig('transfer_initiated_at')
       )
 
-      namespace.cancel_transfer!
+      namespace.cancel_transfer!(transfer_error: stuck_transfer_error(namespace))
+    end
+
+    def stuck_transfer_error(namespace)
+      if namespace.is_a?(Group)
+        s_("TransferGroup|The transfer didn't finish and was canceled. Try again.")
+      else
+        s_("TransferProject|The transfer didn't finish and was canceled. Try again.")
+      end
     end
   end
 end

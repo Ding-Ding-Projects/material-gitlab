@@ -1,7 +1,7 @@
 ---
-stage: GitLab Delivery
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 gitlab_dedicated: no
 title: Object storage
 description: Configure an object storage service for data.
@@ -121,13 +121,14 @@ If you want to use local storage for specific object types, you can
 In the consolidated form, the `object_store` section defines a
 common set of parameters.
 
-| Setting           | Description                       |
-|-------------------|-----------------------------------|
-| `enabled`         | Enable or disable object storage. |
-| `proxy_download`  | Set to `true` to [enable proxying all files served](#proxy-download). Option allows to reduce egress traffic as this allows clients to download directly from remote storage instead of proxying all data. |
-| `connection`      | Various [connection options](#configure-the-connection-settings) described below. |
-| `storage_options` | Options to use when saving new objects, such as [server side encryption](#server-side-encryption-headers). |
-| `objects`         | [Object-specific configuration](#configure-the-parameters-of-each-object). |
+| Setting                    | Description                       |
+|----------------------------|------------------------------------|
+| `enabled`                  | Enable or disable object storage. |
+| `proxy_download`           | Set to `true` to [enable proxying all files served](#proxy-download). When set to `false`, clients download directly from remote storage, reducing egress traffic on the GitLab server. |
+| `allowed_download_modes`   | Transfer modes that API clients are allowed to request with the `download_mode` parameter on supported endpoints. Defaults to only the mode set by `proxy_download`. Set to `[proxy, direct]` to [let clients request direct downloads](#allow-client-override-for-proxy-download). |
+| `connection`               | Various [connection options](#configure-the-connection-settings) described below. |
+| `storage_options`          | Options to use when saving new objects, such as [server side encryption](#server-side-encryption-headers). |
+| `objects`                  | [Object-specific configuration](#configure-the-parameters-of-each-object). |
 
 For an example, see how to [use the consolidated form and Amazon S3](#full-example-using-the-consolidated-form-and-amazon-s3).
 
@@ -148,14 +149,17 @@ The following table lists the valid `objects` that can be used:
 | `terraform_state`  | [Terraform state files](terraform_state.md) |
 | `pages`            | [Pages](pages/_index.md) |
 | `ci_secure_files`  | [Secure files](cicd/secure_files.md) |
+| `ci_catalog_bundles` | [CI/CD component bundles](../ci/components/_index.md) |
+| `duo_session_capsules` | [GitLab Duo Agent Platform session capsules](../user/duo_agent_platform/sessions/_index.md) |
 
-Within each object type, three parameters can be defined:
+Within each object type, four parameters can be defined:
 
-| Setting          | Required?              | Description                         |
-|------------------|------------------------|-------------------------------------|
-| `bucket`         | {{< icon name="check-circle" >}} Yes\* | Bucket name for the object type. Not required if `enabled` is set to `false`. |
-| `enabled`        | {{< icon name="dotted-circle" >}} No | Overrides the [common parameter](#configure-the-common-parameters).     |
-| `proxy_download` | {{< icon name="dotted-circle" >}} No | Overrides the [common parameter](#configure-the-common-parameters).     |
+| Setting                  | Required?   | Description                                                         |
+|--------------------------|-------------|----------------------------------------------------------------------|
+| `bucket`                 | {{< yes >}} | Bucket name for the object type. Not required if `enabled` is set to `false`. |
+| `enabled`                | {{< no >}}  | Overrides the [common parameter](#configure-the-common-parameters). |
+| `proxy_download`         | {{< no >}}  | Overrides the [common parameter](#configure-the-common-parameters). |
+| `allowed_download_modes` | {{< no >}}  | Overrides the [common parameter](#configure-the-common-parameters). |
 
 For an example, see how to [use the consolidated form and Amazon S3](#full-example-using-the-consolidated-form-and-amazon-s3).
 
@@ -195,19 +199,19 @@ supported by the consolidated form, refer to the following guides:
 
 | Object storage type | Supported by consolidated form? |
 |---------------------|------------------------------------------|
-| [Backups](backup_restore/backup_gitlab.md#upload-backups-to-a-remote-cloud-storage) | {{< icon name="dotted-circle" >}} No |
-| [Container registry](packages/container_registry.md#use-object-storage) (optional feature) | {{< icon name="dotted-circle" >}} No |
-| [Mattermost](https://docs.mattermost.com/configure/file-storage-configuration-settings.html)| {{< icon name="dotted-circle" >}} No |
-| [Autoscale runner caching](https://docs.gitlab.com/runner/configuration/autoscale/#distributed-runners-caching) (optional for improved performance) | {{< icon name="dotted-circle" >}} No |
-| [Secure Files](cicd/secure_files.md#using-object-storage) | {{< icon name="check-circle" >}} Yes |
-| [Job artifacts](cicd/job_artifacts.md#using-object-storage) including archived job logs | {{< icon name="check-circle" >}} Yes |
-| [LFS objects](lfs/_index.md#storing-lfs-objects-in-remote-object-storage) | {{< icon name="check-circle" >}} Yes |
-| [Uploads](uploads.md#using-object-storage) | {{< icon name="check-circle" >}} Yes |
-| [Merge request diffs](merge_request_diffs.md#using-object-storage) | {{< icon name="check-circle" >}} Yes |
-| [Packages](packages/_index.md#migrate-packages-between-object-storage-and-local-storage) (optional feature) | {{< icon name="check-circle" >}} Yes |
-| [Dependency Proxy](packages/dependency_proxy.md#using-object-storage) (optional feature) | {{< icon name="check-circle" >}} Yes |
-| [Terraform state files](terraform_state.md#using-object-storage) | {{< icon name="check-circle" >}} Yes |
-| [Pages content](pages/_index.md#object-storage-settings) | {{< icon name="check-circle" >}} Yes |
+| [Backups](backup_restore/backup_gitlab.md#upload-backups-to-a-remote-cloud-storage) | {{< no >}} |
+| [Container registry](packages/container_registry.md#use-object-storage) (optional feature) | {{< no >}} |
+| [Mattermost](https://docs.mattermost.com/configure/file-storage-configuration-settings.html)| {{< no >}} |
+| [Autoscale runner caching](https://docs.gitlab.com/runner/configuration/autoscale/#distributed-runners-caching) (optional for improved performance) | {{< no >}} |
+| [Secure Files](cicd/secure_files.md#using-object-storage) | {{< yes >}} |
+| [Job artifacts](cicd/job_artifacts.md#using-object-storage) including archived job logs | {{< yes >}} |
+| [LFS objects](lfs/_index.md#storing-lfs-objects-in-remote-object-storage) | {{< yes >}} |
+| [Uploads](uploads.md#using-object-storage) | {{< yes >}} |
+| [Merge request diffs](merge_request_diffs.md#using-object-storage) | {{< yes >}} |
+| [Packages](packages/_index.md#migrate-packages-between-object-storage-and-local-storage) (optional feature) | {{< yes >}} |
+| [Dependency Proxy](packages/dependency_proxy.md#using-object-storage) (optional feature) | {{< yes >}} |
+| [Terraform state files](terraform_state.md#using-object-storage) | {{< yes >}} |
+| [Pages content](pages/_index.md#object-storage-settings) | {{< yes >}} |
 
 ## Configure the connection settings
 
@@ -220,7 +224,7 @@ These settings apply to Amazon S3 and any S3-compatible service using the `AWS` 
 When not using AWS directly, set `endpoint` to your provider's URL.
 
 S3-compatible services vary in how closely they implement the AWS S3 API. GitLab uses specific
-S3 behaviours, including pre-signed URLs, multipart uploads, and optionally chunked signature
+S3 behaviors, including pre-signed URLs, multipart uploads, and optionally chunked signature
 streaming, that not every S3-compatible implementation supports identically. If a provider works
 in other tools but not in GitLab, the settings that most likely need adjustment are:
 
@@ -241,8 +245,17 @@ The connection settings match those provided by [fog-aws](https://github.com/fog
 | `endpoint`                                  | Can be used when configuring an S3-compatible service, by entering a URL such as `http://127.0.0.1:9000`. This takes precedence over `host`. Always use `endpoint` for consolidated form. | (optional) |
 | `path_style`                                | Set to `true` to use `host/bucket_name/object` style paths instead of `bucket_name.host/object`. Set to `true` for S3-compatible services that require path-style addressing. Leave as `false` for AWS S3. | `false` |
 | `use_iam_profile`                           | Set to `true` to use IAM profile instead of access keys. | `false` |
-| `aws_credentials_refresh_threshold_seconds` | Sets the [automatic refresh threshold](https://github.com/fog/fog-aws#controlling-credential-refresh-time-with-iam-authentication) in seconds when using temporary credentials in IAM. | `15` |
+| `aws_credentials_refresh_threshold_seconds` | Sets the [automatic refresh threshold](https://github.com/fog/fog-aws#controlling-credential-refresh-time-with-iam-authentication) in seconds when using temporary credentials in IAM. Must be an integer. | `15`[^refresh-threshold] |
 | `disable_imds_v2`                           | Force the use of IMDS v1 by disabling access to the IMDS v2 endpoint that retrieves `X-aws-ec2-metadata-token`. | `false` |
+| `max_put_chunk_size`                        | Part size in bytes for multipart uploads that GitLab Rails and Sidekiq make, for example Geo secondary sync, imports and exports, and object storage migrations. Files of this size or larger are uploaded in parts of this size, and each part is held in memory. Must be at least `5242880` (5 MiB). S3 allows at most 10,000 parts, so with the default, files larger than about 976 GiB cannot be uploaded. GitLab 19.7 changed the default from `5368709120` (5 GiB) to `104857600` (100 MiB). To restore the previous behavior, set `5368709120`. Uploads through Workhorse are not affected. | `104857600` (100 MiB) |
+
+[^refresh-threshold]: GitLab Pages deployments default to `900` when `use_iam_profile` is `true`.
+    By default, GitLab Pages can serve a cached pre-signed URL for up to 11 minutes
+    (`gitlab_cache_expiry` plus `zip_cache_expiration`), and the URL is valid only while the
+    temporary credentials that signed it are valid. With an EC2 instance profile, this default
+    shortens the window but does not close it, because the instance metadata service returns the
+    same credentials until AWS rotates them. A value set in the consolidated connection also
+    applies to GitLab Pages and replaces this default.
 
 #### S3 compatibility and known failure modes
 
@@ -365,7 +378,7 @@ Here are the valid connection parameters for GCS:
 | `google_project`             | GCP project name. | `gcp-project-12345` |
 | `google_json_key_location`   | JSON key path.    | `/path/to/gcp-project-12345-abcde.json` |
 | `google_json_key_string`     | JSON key string.  | `{ "type": "service_account", "project_id": "example-project-382839", ... }` |
-| `google_application_default` | Set to `true` to use [Google Cloud Application Default Credentials](https://cloud.google.com/docs/authentication#adc) to locate service account credentials. | |
+| `google_application_default` | Set to `true` to use [Google Cloud Application Default Credentials](https://docs.cloud.google.com/docs/authentication#adc) to locate service account credentials. | |
 | `universe_domain`            | Universe domain to use for Google Cloud requests. Use this to connect to [Google Cloud Dedicated](https://cloud.google.com/sovereign-cloud) or other non-default universe domains. | `googleapis.com` |
 
 GitLab reads the value of `google_json_key_location`, then `google_json_key_string`, and finally, `google_application_default`.
@@ -377,7 +390,7 @@ see the [Cloud Storage authentication documentation](https://docs.cloud.google.c
 #### Google Cloud Application Default Credentials
 
 [Google Cloud Application Default Credentials (ADC)](https://docs.cloud.google.com/docs/authentication/application-default-credentials) are typically
-used with GitLab to use the default service account or [Workload Identity Federation](https://cloud.google.com/iam/docs/workload-identity-federation).
+used with GitLab to use the default service account or [Workload Identity Federation](https://docs.cloud.google.com/iam/docs/workload-identity-federation).
 Set `google_application_default` to `true` and omit `google_json_key_location` and `google_json_key_string`.
 
 If you use ADC, be sure that:
@@ -385,7 +398,7 @@ If you use ADC, be sure that:
 - The service account that you use has the
   [`iam.serviceAccounts.signBlob` permission](https://docs.cloud.google.com/iam/docs/reference/credentials/rest/v1/projects.serviceAccounts/signBlob).
   Typically this is done by granting the `Service Account Token Creator` role to the service account.
-- If you are using Google Compute virtual machines, ensure they have the [correct access scopes to access Google Cloud APIs](https://cloud.google.com/compute/docs/access/create-enable-service-accounts-for-instances#changeserviceaccountandscopes). If the machines do not have the right scope, the error logs may show:
+- If you are using Google Compute virtual machines, ensure they have the [correct access scopes to access Google Cloud APIs](https://docs.cloud.google.com/compute/docs/instances/change-service-account#changeserviceaccountandscopes). If the machines do not have the right scope, the error logs may show:
 
   ```shell
   Google::Apis::ClientError (insufficientPermissions: Request had insufficient authentication scopes.)
@@ -523,7 +536,6 @@ If you use ADC, be sure that:
 1. Edit `docker-compose.yml`:
 
    ```yaml
-   version: "3.6"
    services:
      gitlab:
        environment:
@@ -719,7 +731,6 @@ The following are the valid connection parameters for Azure. For more informatio
 1. Edit `docker-compose.yml`:
 
    ```yaml
-   version: "3.6"
    services:
      gitlab:
        environment:
@@ -959,11 +970,6 @@ The following example uses AWS S3 to enable object storage for all supported ser
      'aws_access_key_id' => '<AWS_ACCESS_KEY_ID>',
      'aws_secret_access_key' => '<AWS_SECRET_ACCESS_KEY>'
    }
-   # OPTIONAL: The following lines are only needed if server side encryption is required
-   gitlab_rails['object_store']['storage_options'] = {
-     'server_side_encryption' => '<AES256 or aws:kms>',
-     'server_side_encryption_kms_key_id' => '<arn:aws:kms:xxx>'
-   }
    gitlab_rails['object_store']['objects']['artifacts']['bucket'] = 'gitlab-artifacts'
    gitlab_rails['object_store']['objects']['external_diffs']['bucket'] = 'gitlab-mr-diffs'
    gitlab_rails['object_store']['objects']['lfs']['bucket'] = 'gitlab-lfs'
@@ -973,6 +979,11 @@ The following example uses AWS S3 to enable object storage for all supported ser
    gitlab_rails['object_store']['objects']['terraform_state']['bucket'] = 'gitlab-terraform-state'
    gitlab_rails['object_store']['objects']['ci_secure_files']['bucket'] = 'gitlab-ci-secure-files'
    gitlab_rails['object_store']['objects']['pages']['bucket'] = 'gitlab-pages'
+   # OPTIONAL: The following lines are only needed if server-side encryption is required
+   gitlab_rails['object_store']['storage_options'] = {
+     'server_side_encryption' => '<AES256 or aws:kms>',
+     'server_side_encryption_kms_key_id' => '<arn:aws:kms:xxx>'
+   }
    ```
 
    If you're using [AWS IAM profiles](#use-amazon-instance-profiles), omit
@@ -1072,7 +1083,6 @@ The following example uses AWS S3 to enable object storage for all supported ser
 1. Edit `docker-compose.yml`:
 
    ```yaml
-   version: "3.6"
    services:
      gitlab:
        environment:
@@ -1086,11 +1096,6 @@ The following example uses AWS S3 to enable object storage for all supported ser
              'aws_access_key_id' => '<AWS_ACCESS_KEY_ID>',
              'aws_secret_access_key' => '<AWS_SECRET_ACCESS_KEY>'
            }
-           # OPTIONAL: The following lines are only needed if server side encryption is required
-           gitlab_rails['object_store']['storage_options'] = {
-             'server_side_encryption' => '<AES256 or aws:kms>',
-             'server_side_encryption_kms_key_id' => '<arn:aws:kms:xxx>'
-           }
            gitlab_rails['object_store']['objects']['artifacts']['bucket'] = 'gitlab-artifacts'
            gitlab_rails['object_store']['objects']['external_diffs']['bucket'] = 'gitlab-mr-diffs'
            gitlab_rails['object_store']['objects']['lfs']['bucket'] = 'gitlab-lfs'
@@ -1100,6 +1105,11 @@ The following example uses AWS S3 to enable object storage for all supported ser
            gitlab_rails['object_store']['objects']['terraform_state']['bucket'] = 'gitlab-terraform-state'
            gitlab_rails['object_store']['objects']['ci_secure_files']['bucket'] = 'gitlab-ci-secure-files'
            gitlab_rails['object_store']['objects']['pages']['bucket'] = 'gitlab-pages'
+           # OPTIONAL: The following lines are only needed if server-side encryption is required
+           gitlab_rails['object_store']['storage_options'] = {
+             'server_side_encryption' => '<AES256 or aws:kms>',
+             'server_side_encryption_kms_key_id' => '<arn:aws:kms:xxx>'
+           }
    ```
 
    If you're using [AWS IAM profiles](#use-amazon-instance-profiles), omit
@@ -1135,9 +1145,6 @@ The following example uses AWS S3 to enable object storage for all supported ser
          aws_access_key_id: <AWS_ACCESS_KEY_ID>
          aws_secret_access_key: <AWS_SECRET_ACCESS_KEY>
          region: eu-central-1
-       storage_options:
-         server_side_encryption: <AES256 or aws:kms>
-         server_side_encryption_key_kms_id: <arn:aws:kms:xxx>
        objects:
          artifacts:
            bucket: gitlab-artifacts
@@ -1157,6 +1164,10 @@ The following example uses AWS S3 to enable object storage for all supported ser
            bucket: gitlab-ci-secure-files
          pages:
            bucket: gitlab-pages
+       # OPTIONAL: The following lines are only needed if server-side encryption is required
+       storage_options:
+         server_side_encryption: <AES256 or aws:kms>
+         server_side_encryption_kms_key_id: <arn:aws:kms:xxx>
    ```
 
    If you're using [AWS IAM profiles](#use-amazon-instance-profiles), omit
@@ -1180,12 +1191,13 @@ The following example uses AWS S3 to enable object storage for all supported ser
      aws_secret_access_key = "<AWS_SECRET_ACCESS_KEY>"
    ```
 
-   If you're using [AWS IAM profiles](#use-amazon-instance-profiles), omit
-   the AWS access key and secret access key/value pairs. For example:
+   If you're using [Amazon instance profiles](#use-amazon-instance-profiles), omit the
+   `[object_storage.s3]` section. Workhorse then uses the AWS default credential
+   chain, which includes the instance profile. For example:
 
-   ```yaml
-   [object_storage.s3]
-     use_iam_profile = true
+   ```toml
+   [object_storage]
+     provider = "AWS"
    ```
 
 1. Save the file and restart GitLab:
@@ -1207,7 +1219,7 @@ The following example uses AWS S3 to enable object storage for all supported ser
 To migrate existing local data to object storage see the following guides:
 
 - [Job artifacts](cicd/job_artifacts.md#migrating-to-object-storage) including archived job logs
-- [LFS objects](lfs/_index.md#migrating-to-object-storage)
+- [LFS objects](lfs/_index.md#migrate-to-object-storage)
 - [Uploads](raketasks/uploads/migrate.md#migrate-to-object-storage)
 - [Merge request diffs](merge_request_diffs.md#using-object-storage)
 - [Packages](packages/_index.md#migrate-packages-between-object-storage-and-local-storage) (optional feature)
@@ -1222,19 +1234,17 @@ In storage-specific configuration:
 
 - Object storage configuration for all types of objects such as CI/CD artifacts, LFS
   files, and upload attachments is configured independently.
-- Object store connection parameters such as passwords and endpoint URLs is duplicated for each type.
+- Object store connection parameters such as passwords and endpoint URLs are duplicated for each type.
 
 For example, a Linux package installation might have the following configuration:
 
 ```ruby
 # Original object storage configuration
 gitlab_rails['artifacts_object_store_enabled'] = true
-gitlab_rails['artifacts_object_store_direct_upload'] = true
 gitlab_rails['artifacts_object_store_proxy_download'] = false
 gitlab_rails['artifacts_object_store_remote_directory'] = 'artifacts'
 gitlab_rails['artifacts_object_store_connection'] = { 'provider' => 'AWS', 'aws_access_key_id' => 'access_key', 'aws_secret_access_key' => 'secret' }
 gitlab_rails['uploads_object_store_enabled'] = true
-gitlab_rails['uploads_object_store_direct_upload'] = true
 gitlab_rails['uploads_object_store_proxy_download'] = false
 gitlab_rails['uploads_object_store_remote_directory'] = 'uploads'
 gitlab_rails['uploads_object_store_connection'] = { 'provider' => 'AWS', 'aws_access_key_id' => 'access_key', 'aws_secret_access_key' => 'secret' }
@@ -1247,7 +1257,7 @@ Rails and Workhorse components need access to object storage, the
 consolidated form avoids excessive duplication of credentials.
 
 The consolidated form is used only if all lines from
-the original form is omitted. To move to the consolidated form, remove the
+the original form are omitted. To move to the consolidated form, remove the
 original configuration (for example, `artifacts_object_store_enabled`, or
 `uploads_object_store_connection`)
 
@@ -1330,7 +1340,7 @@ these are separate buckets. Use of bucket prefixes
 [may not work correctly with Helm backups](https://gitlab.com/gitlab-org/charts/gitlab/-/issues/3376).
 
 Helm-based installs require separate buckets to
-[handle backup restorations](https://docs.gitlab.com/charts/advanced/external-object-storage/#lfs-artifacts-uploads-packages-external-diffs-terraform-state-dependency-proxy-secure-files).
+[handle backup restorations](https://docs.gitlab.com/charts/advanced/external-object-storage/#configure-object-storage-for-gitlab-features).
 
 ### S3 API compatibility issues
 
@@ -1363,7 +1373,50 @@ Verify this in the documentation for each use case.
 Set `proxy_download` to `true` if you want GitLab to proxy the files.
 There can be a large performance hit to the GitLab server if `proxy_download` is set to `true`. The server deployments of GitLab have `proxy_download` set to `false`.
 
-When `proxy_download` to `false`, GitLab returns an
+#### Allow client override for proxy download
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/624081) in GitLab 19.4.
+- Support for Git LFS [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/276657) in GitLab 19.7.
+
+{{< /history >}}
+
+By default, all downloads use the transfer mode set by `proxy_download`, and API clients cannot override it.
+To let API clients choose a different transfer mode on supported endpoints, set `allowed_download_modes` to a list
+that includes both `proxy` and `direct`. For example:
+
+```yaml
+object_store:
+  proxy_download: true
+  allowed_download_modes: [proxy, direct]
+```
+
+When `allowed_download_modes` includes a mode, clients can request that mode with the `download_mode`
+query parameter:
+
+- `download_mode=direct`: Download directly from object storage instead of proxying the request
+  through GitLab. Requires `direct` in `allowed_download_modes`.
+- `download_mode=proxy`: Proxy the download through GitLab when `proxy_download` is `false`.
+  Requires `proxy` in `allowed_download_modes`.
+
+The `download_mode` parameter is supported on these endpoints:
+
+- Job artifacts
+- Generic packages
+- Package files
+- Git LFS
+
+GitLab uses the mode set by `proxy_download` when:
+
+- The client does not send the `download_mode` parameter.
+- The endpoint does not support the requested mode.
+
+`allowed_download_modes` must be an array containing only `proxy`, `direct`, or both. GitLab fails to start if
+this value is a plain string (for example `allowed_download_modes: proxy` instead of `allowed_download_modes: [proxy]`)
+or contains any other value.
+
+When `proxy_download` is `false`, GitLab returns an
 [HTTP 302 redirect with a pre-signed, time-limited object storage URL](https://gitlab.com/gitlab-org/gitlab/-/issues/32117#note_218532298).
 This can result in some of the following problems:
 
@@ -1583,10 +1636,10 @@ ENV['DEBUG'] = "1"
 
 Assume the following Geo scenario:
 
-- An environment consists of a Geo primary and secondary node.
-- You [migrated to object storage](#migrate-to-object-storage) on the primary.
-  - The secondary uses separate object storage buckets.
-  - The option "Allow this secondary site to replicate content on Object Storage" is activated.
+- An environment consists of Geo primary and secondary sites.
+- You [migrated to object storage](#migrate-to-object-storage) on the primary site.
+  - The secondary site uses separate object storage buckets.
+  - **Allow this secondary site to replicate content on Object Storage** is activated.
 
 Such migrations can cause objects to be marked as synced in the tracking database while being physically missing from object storage.
 In that case, [Reset your Geo secondary site replication](geo/replication/troubleshooting/synchronization_verification.md#resetting-geo-secondary-site-replication)
@@ -1634,7 +1687,7 @@ On the primary site:
 > [!warning]
 > Ensure you have a recent and working backup at hand before issuing any deletion commands.
 
-Based on the previous scenario, multiple **uploads** are causing
+Based on the previous scenario, multiple uploads are causing
 inconsistencies which are used as an example below.
 
 Proceed as follows to properly delete potential leftovers:

@@ -3,8 +3,8 @@
 module Ai
   module DuoWorkflows
     # Links a Duo Workflow run to a GitLab artifact (work item, merge request, pipeline,
-    # note) by creating the matching join record. This is the single entry point for
-    # creating those links.
+    # note, or another workflow) by creating the matching join record. This is the
+    # single entry point for creating those links.
     #
     # GitLab avoids DB-level polymorphism, so each artifact type has its own join model.
     # Register each one in JOIN_MODELS as its model is added; the service dispatches to
@@ -16,21 +16,29 @@ module Ai
         WorkflowWorkItem,
         WorkflowMergeRequest,
         WorkflowNote,
-        WorkflowPipeline
+        WorkflowPipeline,
+        WorkflowWorkflow,
+        WorkflowActivityEvent
       ].freeze
 
-      def initialize(workflow:, artifact:, link_type:)
+      def initialize(workflow:, artifact:, link_type:, extra_attributes: {})
         @workflow = workflow
         @artifact = artifact
         @link_type = link_type
+        @extra_attributes = extra_attributes
       end
 
       def execute
         join_model = join_model_for(@artifact)
         return error("Unsupported artifact type: #{@artifact.class}", :bad_request) unless join_model
 
-        errors = join_model.ensure_link(workflow: @workflow, artifact: @artifact, link_type: @link_type)
+        errors = join_model.ensure_link(
+          workflow: @workflow, artifact: @artifact, link_type: @link_type, extra_attributes: @extra_attributes)
         return error(errors.full_messages, :unprocessable_entity) if errors.any?
+
+        if @artifact.is_a?(::Note) && @link_type.in?(%i[created session_event])
+          @artifact.trigger_note_subscription_update
+        end
 
         success({})
       end

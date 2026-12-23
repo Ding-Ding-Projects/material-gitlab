@@ -7,22 +7,21 @@ RSpec.describe ProtectedEnvironments::DestroyService, '#execute', feature_catego
   let_it_be(:user) { create(:user) }
 
   let!(:protected_environment) { create(:protected_environment, project: project) }
-  let(:deploy_access_level) { protected_environment.deploy_access_levels.first }
 
-  subject { described_class.new(container: project, current_user: user).execute(protected_environment) }
+  subject(:destroyed) { described_class.new(container: project, current_user: user).execute(protected_environment) }
 
   context 'when the Protected Environment is deleted' do
     it { is_expected.to be_truthy }
 
     it 'deletes the requested ProtectedEnvironment' do
       expect do
-        subject
+        destroyed
       end.to change { ProtectedEnvironment.count }.from(1).to(0)
     end
 
     it 'deletes the related DeployAccessLevel' do
       expect do
-        subject
+        destroyed
       end.to change { ProtectedEnvironments::DeployAccessLevel.count }.from(1).to(0)
     end
 
@@ -37,7 +36,7 @@ RSpec.describe ProtectedEnvironments::DestroyService, '#execute', feature_catego
 
       expect(::Gitlab::Audit::Auditor).to receive(:audit).with(audit_context)
 
-      subject
+      destroyed
     end
   end
 
@@ -54,7 +53,7 @@ RSpec.describe ProtectedEnvironments::DestroyService, '#execute', feature_catego
     it 'does not store or log the audit event' do
       expect(::Gitlab::Audit::Auditor).not_to receive(:audit)
 
-      subject
+      destroyed
     end
   end
 end

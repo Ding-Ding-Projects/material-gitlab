@@ -22,7 +22,7 @@ module Gitlab
           found_secrets_post_message: "\n\nTo push your changes you must remove the identified secrets.",
           found_secrets_docs_link: "\nFor guidance, see %{path}",
           found_secrets_with_errors: 'Secret detection scan completed with one or more findings ' \
-            'but some errors occured during the scan.',
+            'but some errors occurred during the scan.',
           finding_message_occurrence_header: "\n\nSecret push protection " \
             "found the following secrets in commit: %{sha}",
           finding_message_occurrence_path: "\n-- %{path}:",
@@ -59,6 +59,7 @@ module Gitlab
             secret_detection_logger.info(build_structured_payload(message: LOG_MESSAGES[:secrets_not_found]))
           when ::Gitlab::SecretDetection::Core::Status::FOUND
             audit_logger.track_spp_push_blocked_secrets_found(response.results.size)
+            log_push_blocked_audit_event(results)
 
             # One or more secrets found, generate message with findings and fail check.
             message = build_secrets_found_message(results)
@@ -70,6 +71,7 @@ module Gitlab
             raise ::Gitlab::GitAccess::ForbiddenError, message
           when ::Gitlab::SecretDetection::Core::Status::FOUND_WITH_ERRORS
             audit_logger.track_spp_push_blocked_secrets_found_with_errors(response.results.size)
+            log_push_blocked_audit_event(results)
 
             # One or more secrets found, but with scan errors, so we
             # generate a message with findings and errors, and fail the check.
@@ -110,6 +112,28 @@ module Gitlab
         end
 
         private
+
+        def log_push_blocked_audit_event(results)
+          mapped = results[:commits].flat_map do |commit_id, paths|
+            paths.flat_map do |path, path_findings|
+              audited_findings(path_findings, commit_id: commit_id, file_path: path)
+            end
+          end
+
+          # A blob we could not map to a commit and a path still blocked the push, so it belongs
+          # in the audit trail even without those two fields.
+          unmapped = results[:blobs].values.compact.flat_map { |findings| audited_findings(findings) }
+
+          audit_logger.log_spp_push_blocked(mapped + unmapped)
+        end
+
+        def audited_findings(findings, commit_id: nil, file_path: nil)
+          findings.filter_map do |finding|
+            next unless finding.status == ::Gitlab::SecretDetection::Core::Status::FOUND
+
+            { commit_id: commit_id, file_path: file_path, secret_type: finding.type }
+          end
+        end
 
         def transform_findings(response, lookup_map)
           # Let's group the findings by the blob id.

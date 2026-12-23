@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::ActiveContext::Collections::Code, :aggregate_failures, feature_category: :code_suggestions do
+RSpec.describe Ai::ActiveContext::Collections::Code, :aggregate_failures, feature_category: :semantic_code_search do
   let_it_be(:connection) do
     create(:ai_active_context_connection, :elasticsearch)
   end
@@ -92,6 +92,24 @@ RSpec.describe Ai::ActiveContext::Collections::Code, :aggregate_failures, featur
     end
   end
 
+  describe '.shard_count_queue_classes' do
+    it 'returns the queues that have a settable shard count' do
+      expect(described_class.shard_count_queue_classes)
+        .to eq([Ai::ActiveContext::Queues::Code, Ai::ActiveContext::Queues::CodeRetry])
+    end
+  end
+
+  describe '.queue_class_for' do
+    it 'returns the queue class matching the queue name' do
+      expect(described_class.queue_class_for('code')).to eq(Ai::ActiveContext::Queues::Code)
+      expect(described_class.queue_class_for('code_retry')).to eq(Ai::ActiveContext::Queues::CodeRetry)
+    end
+
+    it 'returns nil for an unknown queue name' do
+      expect(described_class.queue_class_for('unknown')).to be_nil
+    end
+  end
+
   describe '.track_refs!' do
     it 'tracks all hashes with the routing in a single call' do
       routing = '123'
@@ -118,7 +136,13 @@ RSpec.describe Ai::ActiveContext::Collections::Code, :aggregate_failures, featur
 
       queued_items = ActiveContext::Queues.all_queued_items.values.flatten
       expect(queued_items.count).to eq(1)
-      expect(queued_items.first).to eq("Ai::ActiveContext::References::Code|#{collection.reload.id}|#{routing}|#{id}")
+      expect(queued_items.first).to eq(
+        Ai::ActiveContext::References::Code.serialize(
+          collection_id: collection.reload.id,
+          routing: routing,
+          data: { id: id }
+        )
+      )
     end
 
     context 'when collection record is not found' do

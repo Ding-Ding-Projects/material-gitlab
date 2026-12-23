@@ -17,11 +17,7 @@ class Groups::EpicsController < Groups::ApplicationController
   after_action :log_epic_show, only: :show
 
   before_action do
-    push_force_frontend_feature_flag(:glql_load_on_click, !!@group&.glql_load_on_click_feature_flag_enabled?)
-  end
-
-  before_action only: :show do
-    push_frontend_ability(ability: :measure_comment_temperature, resource: epic, user: current_user)
+    push_force_frontend_feature_flag(:glql_load_on_click, Banzai::FeatureFlags.glql_load_on_click_enabled?(@group))
   end
 
   feature_category :portfolio_management
@@ -39,6 +35,7 @@ class Groups::EpicsController < Groups::ApplicationController
   end
 
   def new
+    # rubocop:disable Rails/StrongParams -- forwards all remaining query params to the work item new page
     redirect_to group_work_item_new_url(
       group,
       params.except(
@@ -47,6 +44,7 @@ class Groups::EpicsController < Groups::ApplicationController
         :group_id
       ).permit!
     )
+    # rubocop:enable Rails/StrongParams
   end
 
   def index
@@ -57,8 +55,16 @@ class Groups::EpicsController < Groups::ApplicationController
   private
 
   # rubocop: disable CodeReuse/ActiveRecord
+  def epic_identifier_params
+    params.permit(:epic_id, :id)
+  end
+
+  def epic_iid_param
+    epic_identifier_params[:epic_id] || epic_identifier_params[:id]
+  end
+
   def epic
-    @issuable = @epic ||= @group.epics.find_by(iid: params[:epic_id] || params[:id])
+    @issuable = @epic ||= @group.epics.find_by(iid: epic_iid_param)
 
     return render_404 unless can?(current_user, :read_work_item, @epic&.work_item)
 

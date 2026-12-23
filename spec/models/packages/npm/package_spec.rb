@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Packages::Npm::Package, type: :model, feature_category: :package_registry do
+RSpec.describe Packages::Npm::Package, feature_category: :package_registry do
   describe 'relationships' do
     it { is_expected.to have_one(:npm_metadatum).inverse_of(:package) }
   end
@@ -27,9 +27,9 @@ RSpec.describe Packages::Npm::Package, type: :model, feature_category: :package_
   end
 
   describe '.with_npm_scope' do
-    let_it_be(:package1) { create(:npm_package, name: '@test/foobar') }
-    let_it_be(:package2) { create(:npm_package, name: '@test2/foobar') }
-    let_it_be(:package3) { create(:npm_package, name: 'foobar') }
+    let_it_be(:package1) { create(:npm_package, name: '@test/foobar', without_package_files: true) }
+    let_it_be(:package2) { create(:npm_package, name: '@test2/foobar', without_package_files: true) }
+    let_it_be(:package3) { create(:npm_package, name: 'foobar', without_package_files: true) }
 
     subject { described_class.with_npm_scope('test') }
 
@@ -49,7 +49,7 @@ RSpec.describe Packages::Npm::Package, type: :model, feature_category: :package_
 
   describe '#npm_package_already_taken' do
     context 'with maven package' do
-      let!(:package) { create(:maven_package) }
+      let!(:package) { create(:maven_package, without_package_files: true) }
 
       it 'allows a package of the same name' do
         new_package = build(:maven_package, name: package.name)

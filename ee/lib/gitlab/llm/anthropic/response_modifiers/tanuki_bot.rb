@@ -8,7 +8,6 @@ module Gitlab
           include Gitlab::Utils::StrongMemoize
 
           CONTENT_ID_FIELD = 'ATTRS'
-          CONTENT_ID_REGEX = /CNT-IDX-(?<id>\d+)/
           NO_ANSWER_REGEX = /i do.*n.+know/i
 
           def initialize(ai_response, current_user, search_documents:)

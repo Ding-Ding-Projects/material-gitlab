@@ -25,16 +25,7 @@ module Elastic
       private
 
       def generic_attributes
-        attributes = { 'type' => es_type }
-
-        if es_parent
-          attributes['join_field'] = {
-            'name' => es_type,
-            'parent' => es_parent
-          }
-        end
-
-        attributes
+        { 'type' => es_type }
       end
     end
   end

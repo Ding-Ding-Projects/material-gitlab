@@ -5,14 +5,14 @@ require 'spec_helper'
 RSpec.describe TestReportsComparerSerializer do
   include TestReportsHelper
 
-  let(:project) { double(:project) }
+  let(:project) { instance_double(Project) }
   let(:serializer) { described_class.new(project: project).represent(comparer) }
   let(:comparer) { Gitlab::Ci::Reports::TestReportsComparer.new(base_reports, head_reports) }
   let(:base_reports) { Gitlab::Ci::Reports::TestReport.new }
   let(:head_reports) { Gitlab::Ci::Reports::TestReport.new }
 
   describe '#to_json' do
-    subject { serializer.to_json }
+    subject(:comparer_json) { serializer.to_json }
 
     context 'when head and base reports include two test suites' do
       context 'when the status of head report is success' do
@@ -24,7 +24,7 @@ RSpec.describe TestReportsComparerSerializer do
         end
 
         it 'matches the schema' do
-          expect(subject).to match_schema('entities/test_reports_comparer')
+          expect(comparer_json).to match_schema('entities/test_reports_comparer')
         end
       end
 
@@ -37,7 +37,7 @@ RSpec.describe TestReportsComparerSerializer do
         end
 
         it 'matches the schema' do
-          expect(subject).to match_schema('entities/test_reports_comparer')
+          expect(comparer_json).to match_schema('entities/test_reports_comparer')
         end
       end
 
@@ -56,7 +56,7 @@ RSpec.describe TestReportsComparerSerializer do
         end
 
         it 'matches the schema' do
-          expect(subject).to match_schema('entities/test_reports_comparer')
+          expect(comparer_json).to match_schema('entities/test_reports_comparer')
         end
       end
     end

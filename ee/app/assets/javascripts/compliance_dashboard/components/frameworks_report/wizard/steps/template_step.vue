@@ -19,16 +19,6 @@ export default {
   name: 'TemplateStep',
   components: { GlAlert, GlBadge, GlButton, GlLoadingIcon, TemplateInfoDrawer },
   emits: ['template-selected'],
-  i18n: {
-    heading: s__('ComplianceFramework|Choose a template'),
-    description: s__(
-      'ComplianceFramework|Select a template to prefill basic information and requirements.',
-    ),
-    fetchError: s__('ComplianceFramework|Failed to load compliance framework templates.'),
-    empty: s__('ComplianceFramework|No compliance framework templates are available.'),
-    useTemplate: s__('ComplianceFramework|Use template'),
-    viewDetails: s__('ComplianceFramework|View details'),
-  },
   apollo: {
     templates: {
       query: complianceFrameworkTemplatesQuery,
@@ -36,7 +26,9 @@ export default {
         return data?.complianceFrameworkTemplates ?? [];
       },
       error(error) {
-        this.errorMessage = this.$options.i18n.fetchError;
+        this.errorMessage = s__(
+          'ComplianceFramework|Failed to load compliance framework templates.',
+        );
         Sentry.captureException(error);
       },
     },
@@ -103,8 +95,12 @@ export default {
 
 <template>
   <div>
-    <h3 class="gl-heading-3">{{ $options.i18n.heading }}</h3>
-    <p class="gl-text-subtle">{{ $options.i18n.description }}</p>
+    <h3 class="gl-heading-3">{{ s__('ComplianceFramework|Choose a template') }}</h3>
+    <p class="gl-text-subtle">
+      {{
+        s__('ComplianceFramework|Select a template to prefill basic information and requirements.')
+      }}
+    </p>
 
     <gl-loading-icon v-if="isLoading" size="lg" class="gl-py-6" />
 
@@ -117,7 +113,7 @@ export default {
     >
 
     <p v-else-if="isEmpty" data-testid="template-step-empty" class="gl-text-subtle">
-      {{ $options.i18n.empty }}
+      {{ s__('ComplianceFramework|No compliance framework templates are available.') }}
     </p>
 
     <section v-else class="gl-grid gl-gap-5 @md/panel:gl-grid-cols-2">
@@ -146,10 +142,10 @@ export default {
         <p class="gl-mb-0 gl-mt-3 gl-grow gl-text-default">{{ template.description }}</p>
         <div class="gl-mt-4 gl-flex gl-flex-wrap gl-gap-3">
           <gl-button variant="confirm" data-testid="use-template-btn" @click="onSelect(template)">{{
-            $options.i18n.useTemplate
+            s__('ComplianceFramework|Use template')
           }}</gl-button>
           <gl-button data-testid="view-details-btn" @click="onViewDetails(template)">{{
-            $options.i18n.viewDetails
+            s__('ComplianceFramework|View details')
           }}</gl-button>
         </div>
       </div>

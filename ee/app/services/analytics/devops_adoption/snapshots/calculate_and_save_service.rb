@@ -12,19 +12,27 @@ module Analytics
         end
 
         def execute
-          if snapshot
-            UpdateService.new(snapshot: snapshot, params: calculated_data).execute
-          else
-            CreateService.new(params: calculated_data).execute
-          end
+          save_snapshot
+        rescue ActiveRecord::RecordNotUnique
+          # A concurrent job inserted this month's row between the lookup and the save;
+          # keep the booleans it recorded and update it instead of rescanning the subtree.
+          @snapshot = nil
+          Snapshot::BOOLEAN_METRICS.each { |metric| calculated_data[metric] ||= snapshot[metric] }
+          save_snapshot
         end
 
         def snapshot
-          @snapshot ||= enabled_namespace.snapshots.for_month(range_end).first
+          @snapshot ||= enabled_namespace.snapshots.for_month(range_end).first_or_initialize
         end
 
         def calculated_data
           @calculated_data ||= SnapshotCalculator.new(enabled_namespace: enabled_namespace, range_end: range_end, snapshot: snapshot).calculate
+        end
+
+        private
+
+        def save_snapshot
+          UpdateService.new(snapshot: snapshot, params: calculated_data).execute
         end
       end
     end

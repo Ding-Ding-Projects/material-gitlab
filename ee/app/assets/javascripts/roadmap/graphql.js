@@ -27,48 +27,64 @@ const resolvers = {
   },
 };
 
-export const defaultClient = createDefaultClient(resolvers, {
-  typeDefs,
-  cacheConfig: {
-    typePolicies: {
-      Group: {
-        fields: {
-          epics: {
-            keyArgs: [
-              'search',
-              'sort',
-              'labelName',
-              'milestoneTitle',
-              'state',
-              'not',
-              'or',
-              'authorUsername',
-              'iid',
-              'myReactionEmoji',
-              'confidential',
-              'timeframe',
-              'includeDescendantGroups',
-            ],
+export const cacheConfig = {
+  typePolicies: {
+    Group: {
+      fields: {
+        epics: {
+          keyArgs: [
+            'search',
+            'sort',
+            'labelName',
+            'milestoneTitle',
+            'state',
+            'not',
+            'or',
+            'authorUsername',
+            'iid',
+            'myReactionEmoji',
+            'confidential',
+            'timeframe',
+            'includeDescendantGroups',
+          ],
+        },
+        milestones: {
+          keyArgs: ['state', 'includeDescendants', 'includeAncestors', 'timeframe', 'searchTitle'],
+        },
+      },
+    },
+    EpicConnection: {
+      fields: {
+        nodes: concatPagination(),
+      },
+    },
+    MilestoneConnection: {
+      fields: {
+        nodes: {
+          merge(existing = [], incoming = [], { readField }) {
+            const seen = new Set(existing.map((node) => readField('id', node)));
+            const newNodes = incoming.filter((node) => !seen.has(readField('id', node)));
+            return [...existing, ...newNodes];
           },
         },
       },
-      EpicConnection: {
-        fields: {
-          nodes: concatPagination(),
-        },
-      },
-      LocalRoadmapSettings: {
-        fields: {
-          filterParams: {
-            read(value) {
-              return JSON.parse(value);
-            },
-            merge(_, incoming) {
-              return JSON.stringify(incoming);
-            },
+    },
+    LocalRoadmapSettings: {
+      fields: {
+        filterParams: {
+          read(value) {
+            return JSON.parse(value);
+          },
+          merge(_, incoming) {
+            return JSON.stringify(incoming);
           },
         },
       },
     },
   },
+};
+
+export const defaultClient = createDefaultClient(resolvers, {
+  typeDefs,
+  cacheConfig,
 });

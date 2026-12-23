@@ -17,7 +17,7 @@ module Mutations
         description: 'ID of the project to change the compliance framework of.'
 
       argument :compliance_framework_id, Types::GlobalIDType[::ComplianceManagement::Framework],
-        required: false,
+        required: :nullable,
         description: 'ID of the compliance framework to assign to the project. Set to `null` to unset.'
 
       field :project,
@@ -25,7 +25,7 @@ module Mutations
         null: true,
         description: "Project after mutation."
 
-      def resolve(project_id:, compliance_framework_id:)
+      def resolve(project_id:, compliance_framework_id: nil)
         project = GitlabSchema.find_by_gid(project_id).sync
 
         authorize!(project)

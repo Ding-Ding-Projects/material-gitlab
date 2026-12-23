@@ -16,7 +16,7 @@ import waitForPromises from 'helpers/wait_for_promises';
 
 Vue.use(Vuex);
 
-describe('MemberList', () => {
+describe('MembersTable', () => {
   let wrapper;
 
   const createStore = (state = {}) => {
@@ -54,7 +54,6 @@ describe('MemberList', () => {
         group: {},
         canApproveAccessRequests: true,
         namespaceUserLimit: true,
-        glFeatures: { showRoleDetailsInDrawer: true },
       },
       stubs: {
         MemberAvatar: true,
@@ -62,12 +61,10 @@ describe('MemberList', () => {
         ExpiresAt: true,
         CreatedAt: true,
         MemberActionButtons: true,
-        MaxRole: true,
         DisableTwoFactorModal: true,
         RemoveGroupLinkModal: true,
         RemoveMemberModal: true,
         ExpirationDatepicker: true,
-        LdapOverrideConfirmationModal: true,
       },
     });
     // Need this to await components imported using import('ee_component/...').
@@ -150,14 +147,18 @@ describe('MemberList', () => {
   });
 
   describe('User limit reached alert', () => {
-    it.each`
-      phrase             | tabQueryParamValue                      | isShown
-      ${'shows'}         | ${TAB_QUERY_PARAM_VALUES.accessRequest} | ${true}
-      ${'does not show'} | ${TAB_QUERY_PARAM_VALUES.group}         | ${false}
-    `('$phrase alert when the tab is $tab', async ({ tabQueryParamValue, isShown }) => {
-      await createComponent({}, { tabQueryParamValue });
+    describe.each`
+      tabQueryParamValue                      | isShown
+      ${TAB_QUERY_PARAM_VALUES.accessRequest} | ${true}
+      ${TAB_QUERY_PARAM_VALUES.group}         | ${false}
+    `('when the tab is $tabQueryParamValue', ({ tabQueryParamValue, isShown }) => {
+      beforeEach(async () => {
+        await createComponent({}, { tabQueryParamValue });
+      });
 
-      expect(wrapper.findComponent(UserLimitReachedAlert).exists()).toBe(isShown);
+      it(`${isShown ? 'shows' : 'does not show'} alert`, () => {
+        expect(wrapper.findComponent(UserLimitReachedAlert).exists()).toBe(isShown);
+      });
     });
   });
 });

@@ -39,7 +39,7 @@ module Groups
           find_groups,
           groups_originating_from_group_shares_with_owner_access
         ]
-      )
+      ).in_organization(group_to_be_transferred.organization)
     end
 
     def groups_originating_from_group_shares_with_owner_access
@@ -51,13 +51,12 @@ module Groups
     end
 
     def exclude_groups
-      strong_memoize(:exclude_groups) do
-        exclude_groups = group_to_be_transferred.self_and_descendants.pluck_primary_key
-        exclude_groups << group_to_be_transferred.parent_id if group_to_be_transferred.parent_id
+      exclude_groups = group_to_be_transferred.self_and_descendants.pluck_primary_key
+      exclude_groups << group_to_be_transferred.parent_id if group_to_be_transferred.parent_id
 
-        exclude_groups
-      end
+      exclude_groups
     end
+    strong_memoize_attr :exclude_groups
 
     def can_transfer_group?
       Ability.allowed?(current_user, :admin_group, group_to_be_transferred)

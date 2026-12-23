@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe ResourceIterationEvent, :snowplow, feature_category: :team_planning, type: :model do
+RSpec.describe ResourceIterationEvent, :snowplow, feature_category: :team_planning do
   it_behaves_like 'a resource event'
   it_behaves_like 'a resource event for issues'
   it_behaves_like 'a resource event for merge requests'
@@ -51,6 +51,7 @@ RSpec.describe ResourceIterationEvent, :snowplow, feature_category: :team_planni
       let(:project) { issue.project }
       let(:user) { issue.author }
       let(:namespace) { project.namespace }
+
       subject(:service_action) { create(described_class.name.underscore.to_sym, issue: issue) }
     end
   end

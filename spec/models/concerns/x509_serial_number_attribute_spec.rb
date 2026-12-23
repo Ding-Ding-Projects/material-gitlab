@@ -7,8 +7,8 @@ RSpec.describe X509SerialNumberAttribute do
 
   before do
     columns = [
-      double(:column, name: 'name', type: :text),
-      double(:column, name: 'serial_number', type: :binary)
+      instance_double(ActiveRecord::ConnectionAdapters::PostgreSQL::Column, name: 'name', type: :text),
+      instance_double(ActiveRecord::ConnectionAdapters::PostgreSQL::Column, name: 'serial_number', type: :binary)
     ]
 
     allow(model).to receive(:columns).and_return(columns)

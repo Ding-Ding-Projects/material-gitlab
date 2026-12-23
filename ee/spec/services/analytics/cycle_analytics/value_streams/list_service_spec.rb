@@ -73,6 +73,19 @@ RSpec.describe Analytics::CycleAnalytics::ValueStreams::ListService, feature_cat
         expect(service_response).to be_success
         expect(service_response.payload[:value_streams]).to match([have_attributes(name: 'default')])
       end
+
+      # The EE check runs first with the same permission, so stub it to reach the CE check.
+      context 'when the user cannot read cycle analytics on the project' do
+        let(:user) { create(:user) }
+
+        before do
+          allow(::Gitlab::Analytics::CycleAnalytics).to receive(:allowed?).and_return(true)
+        end
+
+        it 'returns failed service response' do
+          expect(service_response).to be_error
+        end
+      end
     end
   end
 

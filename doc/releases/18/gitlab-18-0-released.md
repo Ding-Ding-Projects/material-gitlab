@@ -23,7 +23,7 @@ He topped the [April Hackathon](https://contributors.gitlab.com/hackathon?hackat
 “I truly appreciate that everyone can contribute to GitLab!” says Michael.
 “The team is great to work with, it’s a lot of fun, and everyone is super helpful, especially when we team up across open source initiatives like OpenBao and SLSA.”
 
-Michael is the CTO at [Adfinis](https://adfinis.com/en/), an international IT service provider specializing in planning, building, and running mission critical open source workloads.
+Michael is the CTO at [Adfinis](https://www.adfinis.com/en), an international IT service provider specializing in planning, building, and running mission critical open source workloads.
 He is passionate about fostering collaboration and promoting open source solutions across organizations.
 
 Recently, Adfinis participated in GitLab’s [Co-Create program](https://about.gitlab.com/community/co-create/), which pairs organizations with GitLab’s product and engineering teams
@@ -219,7 +219,7 @@ This new capability delivers immediate protection for critical vulnerabilities f
 {{< /details >}}
 
 - [Breaking change](../../update/deprecations.md#postgresql-14-and-15-no-longer-supported): Support for PostgreSQL 14 and 15 has been removed. Make sure you are running PostgreSQL 16 before upgrading.
-- [Breaking change](../../update/deprecations.md#major-update-of-the-prometheus-subchart): The bundled Prometheus chart was updated from 15.3 to 27.11. Along with the Prometheus chart upgrade, the Prometheus version was updated from 2.38 to 3.0. Manual steps are required to perform the upgrade. If you have Alertmanager, Node Exporter, or Pushgateway enabled, you must also update your Helm values. For more information, see the [migration guide](https://docs.gitlab.com/charts/releases/9_0.html#prometheus-upgrade).
+- [Breaking change](../../update/deprecations.md#major-update-of-the-prometheus-subchart): The bundled Prometheus chart was updated from 15.3 to 27.11. Along with the Prometheus chart upgrade, the Prometheus version was updated from 2.38 to 3.0. Manual steps are required to perform the upgrade. If you have Alertmanager, Node Exporter, or Pushgateway enabled, you must also update your Helm values. For more information, see the [migration guide](https://docs.gitlab.com/charts/releases/9_0/#prometheus-upgrade).
 - [Breaking change](../../update/deprecations.md#fallback-support-for-gitlab-nginx-chart-controller-image-v131): The default NGINX controller image was updated from version 1.3.1 to 1.11.2. If you’re using the GitLab NGINX chart, and you have set your own NGINX RBAC rules, new RBAC rules must exist. For more information, see the [upgrade guide](https://docs.gitlab.com/charts/releases/8_0/#upgrade-to-86x-851-843-836) for more information.
 
 ### Event data collection

@@ -1,11 +1,17 @@
 <script>
-import { GlButton, GlEmptyState, GlLoadingIcon, GlSprintf } from '@gitlab/ui';
+import { GlButton, GlButtonGroup, GlEmptyState, GlLoadingIcon, GlSprintf } from '@gitlab/ui';
 import { produce } from 'immer';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
-import { __, s__ } from '~/locale';
 import PageHeading from '~/vue_shared/components/page_heading.vue';
-import { ENVIRONMENT_FILTERS, ENVIRONMENTS_PAGE_SIZE, STATUS_ALL } from '../constants';
-import cdEnvironmentsQuery from '../graphql/cd_environments.query.graphql';
+import {
+  ENVIRONMENT_FILTERS,
+  ENVIRONMENTS_PAGE_SIZE,
+  STATUS_ALL,
+  VIEW_GRID,
+  VIEW_LIST,
+  VIEW_MODE_KEY,
+} from '../constants';
+import cdEnvironmentsQuery from '../graphql/environments/cd_environments.query.graphql';
 import EnvironmentList from './environment_list.vue';
 import NewEnvironmentPanel from './new_environment_panel.vue';
 import FilterBar from './shared/filter_bar.vue';
@@ -14,6 +20,7 @@ export default {
   name: 'EnvironmentsIndex',
   components: {
     GlButton,
+    GlButtonGroup,
     GlEmptyState,
     GlLoadingIcon,
     EnvironmentList,
@@ -22,25 +29,16 @@ export default {
     FilterBar,
     GlSprintf,
   },
-  i18n: {
-    title: s__('ContinuousDeployment|Environments'),
-    registerEnvironment: s__('ContinuousDeployment|Register environment'),
-    environmentsCountLabel: s__(
-      'ContinuousDeployment|%{environmentsCount} of %{totalEnvironmentsCount} environments',
-    ),
-    searchPlaceholder: s__('ContinuousDeployment|Filter environments...'),
-    filterEmptyStateTitle: s__('ContinuousDeployment|No environments match your filters'),
-    filterEmptyStateDescription: __('To widen your search, change or remove filters above.'),
-    clearFilters: s__('ContinuousDeployment|Clear filters'),
-  },
   data() {
     return {
       environmentsConnection: null,
+      totalEnvironmentsCount: 0,
       selectedFilterId: STATUS_ALL,
       searchTerm: '',
       isPanelOpen: false,
       isInitialLoad: true,
       isLoadingMore: false,
+      viewMode: localStorage.getItem(VIEW_MODE_KEY) ?? VIEW_GRID,
     };
   },
   apollo: {
@@ -52,25 +50,26 @@ export default {
       update(data) {
         return data?.organization?.cdEnvironments ?? null;
       },
-      // The initial page load owns the page-level loader. Every load after it
-      // comes from a tier filter or a search, which loads the list on its own.
-      watchLoading(isLoading) {
-        if (!isLoading) {
-          this.isInitialLoad = false;
+      result({ data }) {
+        if (this.isInitialLoad) {
+          this.totalEnvironmentsCount = data?.organization?.cdEnvironments?.count ?? 0;
         }
+        this.isInitialLoad = false;
       },
       error(error) {
+        this.isInitialLoad = false;
         Sentry.captureException(error);
       },
     },
   },
   computed: {
+    isGridView() {
+      return this.viewMode === VIEW_GRID;
+    },
     statusFilters() {
       return Object.entries(ENVIRONMENT_FILTERS).map(([id, text]) => ({ id, text }));
     },
     tierFilter() {
-      // CdEnvironmentTier has no "all" member, so showing all types means
-      // sending no tier at all.
       return this.selectedFilterId === STATUS_ALL ? null : this.selectedFilterId;
     },
     queryVariables() {
@@ -96,8 +95,6 @@ export default {
       return this.isInitialLoad;
     },
     isListLoading() {
-      // Loading another page keeps the already loaded environments on screen,
-      // so only the button it comes from shows a loading state.
       return !this.isInitialLoad && this.isLoading && !this.isLoadingMore;
     },
     hasFilters() {
@@ -107,10 +104,7 @@ export default {
       return !this.isListLoading && this.hasFilters && !this.environments.length;
     },
     environmentsCount() {
-      return '0';
-    },
-    totalEnvironmentsCount() {
-      return '0';
+      return this.environmentsConnection?.count ?? 0;
     },
   },
   methods: {
@@ -157,20 +151,50 @@ export default {
     closePanel() {
       this.isPanelOpen = false;
     },
+    setGridView() {
+      this.viewMode = VIEW_GRID;
+      localStorage.setItem(VIEW_MODE_KEY, VIEW_GRID);
+    },
+    setListView() {
+      this.viewMode = VIEW_LIST;
+      localStorage.setItem(VIEW_MODE_KEY, VIEW_LIST);
+    },
   },
 };
 </script>
 
 <template>
   <div>
-    <page-heading :heading="$options.i18n.title">
+    <page-heading :heading="s__('ContinuousDeployment|Environments')">
       <template #actions>
+        <gl-button-group>
+          <gl-button
+            icon="applications"
+            :selected="isGridView"
+            :aria-label="s__('ContinuousDeployment|Grid view')"
+            data-testid="grid-view-button"
+            @click="setGridView"
+          />
+          <gl-button
+            icon="list-bulleted"
+            :selected="!isGridView"
+            :aria-label="s__('ContinuousDeployment|List view')"
+            data-testid="list-view-button"
+            @click="setListView"
+          />
+        </gl-button-group>
         <gl-button variant="confirm" data-testid="register-environment-button" @click="openPanel">
-          {{ $options.i18n.registerEnvironment }}
+          {{ s__('ContinuousDeployment|Register environment') }}
         </gl-button>
       </template>
       <template #description>
-        <gl-sprintf :message="$options.i18n.environmentsCountLabel">
+        <gl-sprintf
+          :message="
+            s__(
+              'ContinuousDeployment|%{environmentsCount} of %{totalEnvironmentsCount} environments',
+            )
+          "
+        >
           <template #environmentsCount>
             {{ environmentsCount }}
           </template>
@@ -184,7 +208,7 @@ export default {
       :filters="statusFilters"
       :selected-filter-id="selectedFilterId"
       :search-term="searchTerm"
-      :search-placeholder="$options.i18n.searchPlaceholder"
+      :search-placeholder="s__('ContinuousDeployment|Filter environments...')"
       @filter-selected="onFilterSelected"
       @search="onSearch"
     />
@@ -192,12 +216,12 @@ export default {
     <gl-empty-state
       v-else-if="showFilterEmptyState"
       illustration-name="empty-search-md"
-      :title="$options.i18n.filterEmptyStateTitle"
-      :description="$options.i18n.filterEmptyStateDescription"
+      :title="s__('ContinuousDeployment|No environments match your filters')"
+      :description="__('To widen your search, change or remove filters above.')"
     >
       <template #actions>
         <gl-button variant="confirm" data-testid="clear-filters-button" @click="clearFilters">
-          {{ $options.i18n.clearFilters }}
+          {{ s__('ContinuousDeployment|Clear filters') }}
         </gl-button>
       </template>
     </gl-empty-state>
@@ -206,6 +230,7 @@ export default {
       :environments="environments"
       :loading="isListLoading"
       :has-next-page="hasNextPage"
+      :is-grid-view="isGridView"
       :loading-more="isLoadingMore"
       @register="openPanel"
       @load-more="loadMore"

@@ -34,7 +34,7 @@ export default {
     no-caret
   >
     <gl-disclosure-dropdown-item v-gl-modal="$options.modalId" :item="mlflowUsageModal" />
-    <slot></slot>
+    <slot />
 
     <mlflow-usage-modal />
   </gl-disclosure-dropdown>

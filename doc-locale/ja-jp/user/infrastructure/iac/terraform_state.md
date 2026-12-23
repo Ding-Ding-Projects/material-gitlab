@@ -1,7 +1,7 @@
 ---
 stage: Deploy
 group: Environments
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: GitLab管理のTerraform/OpenTofuステート
 ---
 
@@ -49,7 +49,7 @@ GitLab Self-Managedの場合、OpenTofuのステートファイルにGitLabを�
 
 ## GitLab CI/CDを使用してOpenTofuステートをバックエンドとして初期化する {#initialize-an-opentofu-state-as-a-backend-by-using-gitlab-cicd}
 
-前提要件:
+前提条件:
 
 - `tofu apply`を使用して、状態のロック、ロック解除、および書き込みを行うには、メンテナー以上のロールが必要です。
 - `tofu plan -lock=false`を使用して状態を読み取るには、デベロッパー以上のロールが必要です。
@@ -333,7 +333,7 @@ OpenTofuのステートファイルを表示するには:
 
 GitLab CLI（`glab`）またはAPIを使用して、個々のステートのバージョンを管理します。
 
-前提要件: 
+前提条件: 
 
 - シリアル番号を使用してステートのバージョンを取得するには、少なくともデベロッパーロールが必要です。
 - シリアル番号を使用してステートのバージョンを削除するには、少なくともメンテナーロールが必要です。
@@ -384,7 +384,7 @@ curl --request DELETE --header "Private-Token: <your_access_token>" \
 
 ### ステートファイルを削除する {#remove-a-state-file}
 
-前提要件: 
+前提条件: 
 
 - ステートファイルを削除するには、少なくともメンテナーロールが必要です。
 
@@ -429,7 +429,7 @@ UIを使用してステートファイルを削除するには、次のように
 
 ### ステートのロックとロック解除 {#lock-and-unlock-a-state}
 
-前提要件: 
+前提条件: 
 
 - ステートファイルをロックするには、少なくともメンテナーロールが必要です。
 
@@ -474,7 +474,7 @@ UIを使用してステートファイルをロックまたはロック解除す
 
 ### ステートファイルをダウンロード {#download-a-state-file}
 
-前提要件: 
+前提条件: 
 
 - ステートファイルをダウンロードするには、少なくともデベロッパーロールが必要です。
 

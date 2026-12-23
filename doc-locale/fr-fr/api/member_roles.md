@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authorization
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: API des rôles de membre
 description: "Utilisez l'API Member Roles pour gérer les rôles personnalisés pour les groupes GitLab.com ou les instances GitLab Self-Managed. Répertoriez, créez et supprimez des rôles de membre personnalisés par programmation."
 ---

@@ -5,11 +5,6 @@ import { SUFFIX_LIST_BOX_ITEMS, SUFFIX_ITEMS, SUFFIX_ON_CONFLICT } from './const
 
 export default {
   SUFFIX_LIST_BOX_ITEMS,
-  i18n: {
-    suffixLabel: s__('SecurityOrchestration|Add job name suffix %{suffixEditor} %{suffixIcon}'),
-    suffixPlaceholder: s__('SecurityOrchestration|Select suffix'),
-    suffixInfoText: s__('SecurityOrchestration|Add a numeric suffix to ensure unique job names.'),
-  },
   name: 'SuffixSelector',
   directives: { GlTooltip: GlTooltipDirective },
   components: {
@@ -27,7 +22,7 @@ export default {
   emits: ['update'],
   computed: {
     toggleText() {
-      return SUFFIX_ITEMS[this.suffix] || this.$options.i18n.suffixPlaceholder;
+      return SUFFIX_ITEMS[this.suffix] || s__('SecurityOrchestration|Select suffix');
     },
   },
   methods: {
@@ -40,7 +35,9 @@ export default {
 
 <template>
   <div class="security-policies-bg-subtle gl-flex gl-items-center gl-gap-3 gl-rounded-base">
-    <gl-sprintf :message="$options.i18n.suffixLabel">
+    <gl-sprintf
+      :message="s__('SecurityOrchestration|Add job name suffix %{suffixEditor} %{suffixIcon}')"
+    >
       <template #suffixEditor>
         <gl-collapsible-listbox
           :selected="suffix"
@@ -51,7 +48,11 @@ export default {
       </template>
 
       <template #suffixIcon>
-        <gl-icon v-gl-tooltip name="information-o" :title="$options.i18n.suffixInfoText" />
+        <gl-icon
+          v-gl-tooltip
+          name="information-o"
+          :title="s__('SecurityOrchestration|Add a numeric suffix to ensure unique job names.')"
+        />
       </template>
     </gl-sprintf>
   </div>

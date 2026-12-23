@@ -24,11 +24,13 @@ module SecretsManagement
   #   - OpenBao namespaces removed (entity -> root group -> org)
   #   - Secrets manager row destroyed
   #   - Maintenance task destroyed
+  #   - Rotation information rows deleted
   #
   # Subclasses (project / group versions) must implement:
   #   - lease_key_prefix     scope-specific lease key namespace
   #   - entity_path          the level-3 path (project_<id> or group_<id>)
   #   - find_secrets_manager best-effort lookup; may return nil
+  #   - delete_rotation_infos delete the rotation rows for the entity
   #   - payload_key          key for the ServiceResponse payload
   class BaseDeprovisionService
     include Gitlab::ExclusiveLeaseHelpers
@@ -75,6 +77,10 @@ module SecretsManagement
       raise NotImplementedError
     end
 
+    def delete_rotation_infos
+      raise NotImplementedError
+    end
+
     def payload_key
       raise NotImplementedError
     end
@@ -104,19 +110,22 @@ module SecretsManagement
       disable_org_namespace
 
       # The DB cleanup runs in a single transaction so "deprovision is
-      # complete" is an atomic fact at the row level. If either delete
-      # fails, both roll back and the next worker run (or the reaper)
+      # complete" is an atomic fact at the row level. If any delete
+      # fails, all roll back and the next worker run (or the reaper)
       # picks up the consistent state.
       #
-      # Order inside the transaction: task first, then secrets manager.
-      # The SM is typically already gone when this runs (CASCADE from
-      # parent destroy, or destroyed inline by `InitiateDeprovisionService`
-      # before this worker was enqueued), so `delete_secrets_manager`
-      # is usually a no-op. Tearing down the task explicitly keeps the
-      # flow correct in the edge case where the SM row survived.
+      # Order inside the transaction: task, then secrets manager, then
+      # rotation rows. The SM is typically already gone when this runs
+      # (CASCADE from parent destroy, or destroyed inline by
+      # `InitiateDeprovisionService` before this worker was enqueued), so
+      # `delete_secrets_manager` is usually a no-op. Tearing down the task
+      # explicitly keeps the flow correct in the edge case where the SM row
+      # survived. The rotation rows describe secrets that no longer exist
+      # once the entity namespace is gone.
       ApplicationRecord.transaction do
         delete_maintenance_task
         delete_secrets_manager
+        delete_rotation_infos
       end
 
       ServiceResponse.success(payload: { payload_key => maintenance_task })
@@ -127,7 +136,7 @@ module SecretsManagement
     # disabled when empty of children; the entity namespace has none.
     def disable_entity_namespace
       MAX_NAMESPACE_STATUS_POLL_ATTEMPTS.times do |n|
-        result = namespace_secrets_manager_client.disable_namespace(entity_path)
+        result = namespace_secrets_manager_client.disable_namespace(entity_path, allow_missing: true)
         if result.key?("data") && !result["data"].nil? &&
             result["data"].key?("status") && !result["data"]["status"].nil? &&
             result["data"]["status"] == "in-progress"
@@ -139,7 +148,7 @@ module SecretsManagement
       end
     rescue SecretsManagement::SecretsManagerClient::ApiError => e
       # Namespace was never created (e.g. legacy record); continue cleanup.
-      raise e unless e.message.include? 'route entry not found'
+      raise e unless e.message.include? SecretsManagerClient::NAMESPACE_NOT_FOUND_MESSAGE
     end
 
     # Lazily delete the root group (level 2) namespace. The level-2 and
@@ -165,7 +174,7 @@ module SecretsManagement
     # stuck on the retry path. The cron retry worker would just hit the
     # same outcome on every run, never letting the task drain.
     def disable_root_namespace
-      org_secrets_manager_client.disable_namespace(root_namespace_path)
+      org_secrets_manager_client.disable_namespace(root_namespace_path, allow_missing: true, allow_children: true)
     rescue SecretsManagement::SecretsManagerClient::ApiError => e
       raise e unless lazy_cleanup_expected_error?(e)
     end
@@ -173,14 +182,14 @@ module SecretsManagement
     # Lazily delete the organization (level 1) namespace. Same two
     # expected outcomes as `disable_root_namespace`.
     def disable_org_namespace
-      base_secrets_manager_client.disable_namespace(org_path)
+      base_secrets_manager_client.disable_namespace(org_path, allow_missing: true, allow_children: true)
     rescue SecretsManagement::SecretsManagerClient::ApiError => e
       raise e unless lazy_cleanup_expected_error?(e)
     end
 
     def lazy_cleanup_expected_error?(error)
-      error.message.include?('containing child namespaces') ||
-        error.message.include?('route entry not found')
+      error.message.include?(SecretsManagerClient::NAMESPACE_HAS_CHILDREN_MESSAGE) ||
+        error.message.include?(SecretsManagerClient::NAMESPACE_NOT_FOUND_MESSAGE)
     end
 
     # In the trigger-driven world (gitlab-org/gitlab#600290), the SM row

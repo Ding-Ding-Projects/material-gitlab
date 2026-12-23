@@ -6,9 +6,9 @@ RSpec.describe Gitlab::Checks::MatchingMergeRequest, feature_category: :source_c
   describe '#match?' do
     let_it_be(:newrev) { '012345678' }
     let_it_be(:target_branch) { 'feature' }
-    let_it_be(:project) { create(:project, :repository) }
+    let_it_be(:project) { create(:project) }
     let_it_be(:locked_merge_request) do
-      create(:merge_request,
+      create(:merge_request, :skip_diff_creation,
         :locked,
         source_project: project,
         target_project: project,
@@ -16,13 +16,13 @@ RSpec.describe Gitlab::Checks::MatchingMergeRequest, feature_category: :source_c
         in_progress_merge_commit_sha: newrev)
     end
 
-    let(:total_counter) { subject.send(:total_counter) }
-    let(:stale_counter) { subject.send(:stale_counter) }
+    let(:total_counter) { matching_merge_request.send(:total_counter) }
+    let(:stale_counter) { matching_merge_request.send(:stale_counter) }
 
-    subject { described_class.new(newrev, target_branch, project) }
+    subject(:matching_merge_request) { described_class.new(newrev, target_branch, project) }
 
     it 'matches a merge request' do
-      expect(subject.match?).to be true
+      expect(matching_merge_request.match?).to be true
     end
 
     it 'does not match any merge request' do
@@ -35,24 +35,21 @@ RSpec.describe Gitlab::Checks::MatchingMergeRequest, feature_category: :source_c
       let(:session) { ::Gitlab::Database::LoadBalancing::SessionMap.current(project.load_balancer) }
 
       before do
-        # Need to mock as though we actually have replicas
-        allow(::ApplicationRecord.load_balancer)
-          .to receive(:primary_only?)
-          .and_return(false)
+        # Need to mock as though we actually have replicas, and mock the load balancer result
+        # since we don't actually have real replicas to match against
+        allow(::ApplicationRecord.load_balancer).to receive_messages(
+          primary_only?: false,
+          select_up_to_date_host: load_balancer_result
+        )
 
         # Put some sticking position for the primary in Redis
         ::ApplicationRecord.sticking.stick(:project, project.id)
 
         Gitlab::Database::LoadBalancing::SessionMap.clear_session
 
-        # Mock the load balancer result since we don't actually have real replicas to match against
-        expect(::ApplicationRecord.load_balancer)
-          .to receive(:select_up_to_date_host)
-          .and_return(load_balancer_result)
-
-        # Expect sticking called with correct arguments but don't mock it so that we can also test the internal
+        # Don't mock sticking so that we can also test the internal
         # behaviour of updating the Session.use_primary?
-        expect(::ApplicationRecord.sticking)
+        allow(::ApplicationRecord.sticking)
           .to receive(:find_caught_up_replica)
           .with(:project, project.id, use_primary_on_empty_location: true)
           .and_call_original
@@ -62,18 +59,30 @@ RSpec.describe Gitlab::Checks::MatchingMergeRequest, feature_category: :source_c
         Gitlab::Database::LoadBalancing::SessionMap.clear_session
       end
 
+      def expect_replica_lookup
+        expect(::ApplicationRecord.load_balancer).to have_received(:select_up_to_date_host).once
+        expect(::ApplicationRecord.sticking)
+          .to have_received(:find_caught_up_replica)
+          .with(:project, project.id, use_primary_on_empty_location: true)
+          .once
+      end
+
       context 'when any secondary is caught up' do
         let(:load_balancer_result) { ::Gitlab::Database::LoadBalancing::LoadBalancer::ANY_CAUGHT_UP }
 
         it 'continues to use the secondary' do
           expect(session.use_primary?).to be false
-          expect(subject.match?).to be true
+          expect(matching_merge_request.match?).to be true
+
+          expect_replica_lookup
         end
 
         it 'only increments total counter' do
-          expect { subject.match? }
+          expect { matching_merge_request.match? }
             .to change { total_counter.get }.by(1)
             .and not_change { stale_counter.get }
+
+          expect_replica_lookup
         end
       end
 
@@ -81,14 +90,18 @@ RSpec.describe Gitlab::Checks::MatchingMergeRequest, feature_category: :source_c
         let(:load_balancer_result) { ::Gitlab::Database::LoadBalancing::LoadBalancer::NONE_CAUGHT_UP }
 
         it 'sticks to the primary' do
-          expect(subject.match?).to be true
+          expect(matching_merge_request.match?).to be true
           expect(session.use_primary?).to be true
+
+          expect_replica_lookup
         end
 
         it 'increments both total and stale counters' do
-          expect { subject.match? }
+          expect { matching_merge_request.match? }
             .to change { total_counter.get }.by(1)
             .and change { stale_counter.get }.by(1)
+
+          expect_replica_lookup
         end
       end
     end

@@ -1,5 +1,5 @@
 ---
-title: Resolve merge conflicts with GitLab Duo (Beta)
+title: Resolve merge conflicts with GitLab Duo (beta)
 stage: ai_coding
 level: secondary
 tier: [ Premium, Ultimate ]
@@ -22,5 +22,5 @@ can see what changed.
 GitLab Duo respects branch protection rules and does not force-push to
 protected branches.
 
-This feature is in beta and is gated behind the `mr_ai_resolve_conflicts` feature flag,
+This feature is gated behind the `mr_ai_resolve_conflicts` feature flag,
 enabled by default.

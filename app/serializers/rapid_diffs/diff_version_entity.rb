@@ -13,7 +13,10 @@ module RapidDiffs
     end
 
     expose :merge_head?, as: :is_merge_head
-    expose :latest?, as: :latest
+
+    expose :latest do |merge_request_diff|
+      latest?(merge_request_diff)
+    end
 
     expose :short_commit_sha do |merge_request_diff|
       next unless merge_request_diff.head_commit_sha
@@ -27,16 +30,17 @@ module RapidDiffs
     protected
 
     def diff_version_index(merge_request_diff)
-      return unless merge_request_diffs.include?(merge_request_diff)
-      return unless merge_request_diffs.size > 1
-
-      merge_request_diffs.size - merge_request_diffs.index(merge_request_diff)
+      options[:version_indexes][merge_request_diff.id]
     end
 
     def latest_or_merge_head?(merge_request_diff)
       strong_memoize_with(:latest_or_merge_head, merge_request_diff.id) do
-        merge_request_diff.latest? || merge_request_diff.merge_head?
+        latest?(merge_request_diff) || merge_request_diff.merge_head?
       end
+    end
+
+    def latest?(merge_request_diff)
+      merge_request_diff.id == merge_request.latest_merge_request_diff_id
     end
 
     def merge_request
@@ -48,12 +52,7 @@ module RapidDiffs
     end
 
     def current_merge_request_diff
-      return if options[:diff_id].blank?
-
-      ::Gitlab::MergeRequests::DiffResolver
-        .new(merge_request, diff_id: options[:diff_id])
-        .resolve
+      options[:current_merge_request_diff]
     end
-    strong_memoize_attr :current_merge_request_diff
   end
 end

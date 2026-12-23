@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe ServiceDeskSetting do
+RSpec.describe ServiceDeskSetting, feature_category: :service_desk do
   let_it_be_with_refind(:group) { create(:group) }
   let_it_be(:project) { create(:project, group: group) }
   let_it_be(:project_with_group_template) { create(:project, :custom_repo, files: { '.gitlab/issue_templates/inherited_group_template.md' => 'group template' }) }
@@ -19,7 +19,7 @@ RSpec.describe ServiceDeskSetting do
       context 'for group templates' do
         before do
           stub_licensed_features(custom_file_templates_for_namespace: true)
-          group.update!(file_template_project_id: project_with_group_template.id)
+          create(:namespace_template_setting, namespace: group, file_template_project_id: project_with_group_template.id)
         end
 
         it 'returns template content' do

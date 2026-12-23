@@ -118,7 +118,9 @@ RSpec.describe ApplicationSettingsAnalysis, feature_category: :tooling do
       before do
         stub_const(
           "#{described_class}::ApplicationSetting::AS_MODEL",
-          fake_application_setting_file + fake_ee_application_setting_file
+          described_class::ApplicationSetting::AS_MODEL +
+            fake_application_setting_file +
+            fake_ee_application_setting_file
         )
       end
 
@@ -234,6 +236,24 @@ RSpec.describe ApplicationSettingsAnalysis, feature_category: :tooling do
       it 'raises an error' do
         expect { analyzer.execute }.to raise_error("`default_branch_name`: Documented type `integer` " \
           "isn't compatible with actual DB type `text`!")
+      end
+    end
+
+    context 'when an encrypts jsonb attribute is documented as a string' do
+      let(:attribute) { 'default_branch_protection_defaults' } # an actual jsonb column
+
+      before do
+        stub_const(
+          "#{described_class}::ApplicationSetting::AS_MODEL",
+          described_class::ApplicationSetting::AS_MODEL + "encrypts :#{attribute}"
+        )
+        allow(analyzer).to receive(:documentation_api_settings).and_return(
+          [described_class::ApplicationSettingApiDoc.new(attr: attribute, api_type: 'string')]
+        )
+      end
+
+      it 'accepts the documented type' do
+        expect { analyzer.execute }.not_to raise_error
       end
     end
 

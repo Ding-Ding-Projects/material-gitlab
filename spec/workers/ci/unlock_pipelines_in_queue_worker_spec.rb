@@ -10,7 +10,7 @@ RSpec.describe Ci::UnlockPipelinesInQueueWorker, :unlock_pipelines, :clean_gitla
   end
 
   describe '#perform_work' do
-    let(:service) { instance_double('Ci::UnlockPipelineService') }
+    let(:service) { instance_double(Ci::UnlockPipelineService) }
 
     it 'pops the oldest pipeline ID from the queue and unlocks it' do
       pipeline_1 = create(:ci_pipeline, :artifacts_locked)

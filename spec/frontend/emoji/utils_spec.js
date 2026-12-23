@@ -64,13 +64,18 @@ describe('Utils', () => {
       expect(result).toBe('rgb(7, 8, 9)');
     });
 
-    it('returns fallback when reading pixels fails', () => {
-      stubCanvasReturning(new Error());
+    describe('when reading pixels fails', () => {
+      let result;
 
-      const result = extractEmojiColor({ emoji: '🔥', fallback: '#ccc' });
+      beforeEach(() => {
+        stubCanvasReturning(new Error());
+        result = extractEmojiColor({ emoji: '🔥', fallback: '#ccc' });
+      });
 
-      expect(result).toBe('#ccc');
-      expect(averageColorFromPixels).not.toHaveBeenCalled();
+      it('returns fallback', () => {
+        expect(result).toBe('#ccc');
+        expect(averageColorFromPixels).not.toHaveBeenCalled();
+      });
     });
   });
 });

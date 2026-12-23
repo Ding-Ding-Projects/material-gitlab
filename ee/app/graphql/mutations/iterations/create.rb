@@ -8,6 +8,11 @@ module Mutations
       include Mutations::ResolvesResourceParent
 
       authorize :create_iteration
+      # Iterations are group-only: `Iteration` belongs to a group and the
+      # create service does not support projects, so only a group boundary
+      # is declared even though a project_path argument exists.
+      authorize_granular_token permissions: :create_iteration, boundary_argument: :group_path,
+        boundary_type: :group
 
       field :iteration,
         Types::IterationType,
@@ -58,7 +63,7 @@ module Mutations
 
       private
 
-      def validate_arguments!(parent, args)
+      def validate_arguments!(_parent, args)
         if args.except(:group_path, :project_path).empty?
           raise Gitlab::Graphql::Errors::ArgumentError, 'The list of iteration attributes is empty'
         end

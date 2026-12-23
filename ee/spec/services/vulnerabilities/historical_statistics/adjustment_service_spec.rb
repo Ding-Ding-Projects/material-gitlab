@@ -66,7 +66,7 @@ RSpec.describe Vulnerabilities::HistoricalStatistics::AdjustmentService, feature
     end
 
     context 'when there is vulnerability_statistic record for project' do
-      let!(:vulnerability_statistic) { create(:vulnerability_statistic, project: project, total: 2, critical: 1, high: 1) }
+      let_it_be(:vulnerability_statistic) { create(:vulnerability_statistic, project: project, total: 2, critical: 1, high: 1) }
 
       context 'when there is no vulnerability_historical_statistic record for project' do
         it 'creates a new record' do
@@ -85,7 +85,7 @@ RSpec.describe Vulnerabilities::HistoricalStatistics::AdjustmentService, feature
       end
 
       context 'when there is already a vulnerability_historical_statistic record for project' do
-        let!(:vulnerability_historical_statistic) { create(:vulnerability_historical_statistic, project: project) }
+        let_it_be(:vulnerability_historical_statistic) { create(:vulnerability_historical_statistic, project: project) }
 
         it 'does not create a new record in database' do
           expect { adjust_statistics }.not_to change { Vulnerabilities::Statistic.count }
@@ -104,10 +104,106 @@ RSpec.describe Vulnerabilities::HistoricalStatistics::AdjustmentService, feature
     end
   end
 
+  describe 'security_project_tracked_context_id' do
+    let_it_be(:tracked_context) { create(:security_project_tracked_context, :default, project: project) }
+    let_it_be(:other_tracked_context) { create(:security_project_tracked_context, :tracked, project: project, context_name: 'release-1.0') }
+
+    let(:project_ids) { [project.id] }
+    let(:historical_statistic) { Vulnerabilities::HistoricalStatistic.find_by(project: project, date: Date.current) }
+
+    subject(:adjust_statistics) { described_class.new(project_ids).execute }
+
+    context 'when the vulnerability_statistic record has a tracked context' do
+      before do
+        create(:vulnerability_statistic, project: project, total: 1, critical: 1,
+          security_project_tracked_context_id: tracked_context.id)
+      end
+
+      context 'when there is no vulnerability_historical_statistic record for today' do
+        it 'copies the tracked context to the new record' do
+          adjust_statistics
+
+          expect(historical_statistic.security_project_tracked_context_id).to eq(tracked_context.id)
+        end
+      end
+
+      context 'when the vulnerability_historical_statistic record for today has no tracked context' do
+        before do
+          create(:vulnerability_historical_statistic, project: project, date: Date.current,
+            security_project_tracked_context_id: nil)
+        end
+
+        it 'sets the tracked context on the existing record', :aggregate_failures do
+          expect { adjust_statistics }.not_to change { Vulnerabilities::HistoricalStatistic.count }
+          expect(historical_statistic.security_project_tracked_context_id).to eq(tracked_context.id)
+        end
+      end
+
+      context 'when the vulnerability_historical_statistic record for today has a different tracked context' do
+        before do
+          create(:vulnerability_historical_statistic, project: project, date: Date.current,
+            security_project_tracked_context_id: other_tracked_context.id)
+        end
+
+        it 'replaces the tracked context on the existing record', :aggregate_failures do
+          expect { adjust_statistics }.not_to change { Vulnerabilities::HistoricalStatistic.count }
+          expect(historical_statistic.security_project_tracked_context_id).to eq(tracked_context.id)
+        end
+      end
+    end
+
+    context 'when the vulnerability_statistic record has no tracked context' do
+      before do
+        create(:vulnerability_statistic, project: project, total: 1, critical: 1,
+          security_project_tracked_context_id: nil)
+      end
+
+      it 'leaves the tracked context of the new record empty' do
+        adjust_statistics
+
+        expect(historical_statistic.security_project_tracked_context_id).to be_nil
+      end
+
+      context 'when the vulnerability_historical_statistic record for today already has a tracked context' do
+        before do
+          create(:vulnerability_historical_statistic, project: project, date: Date.current,
+            security_project_tracked_context_id: tracked_context.id)
+        end
+
+        it 'keeps the existing tracked context' do
+          adjust_statistics
+
+          expect(historical_statistic.security_project_tracked_context_id).to eq(tracked_context.id)
+        end
+      end
+    end
+
+    context 'with multiple projects' do
+      let_it_be(:other_project) { create(:project) }
+      let_it_be(:other_project_context) { create(:security_project_tracked_context, :default, project: other_project) }
+
+      let(:project_ids) { [project.id, other_project.id] }
+
+      before do
+        create(:vulnerability_statistic, project: project, security_project_tracked_context_id: tracked_context.id)
+        create(:vulnerability_statistic, project: other_project,
+          security_project_tracked_context_id: other_project_context.id)
+      end
+
+      it 'sets the tracked context of each project in a single query', :aggregate_failures do
+        expect { adjust_statistics }.not_to exceed_query_limit(1)
+
+        expect(Vulnerabilities::HistoricalStatistic.by_projects(project_ids)
+          .pluck(:project_id, :security_project_tracked_context_id))
+          .to contain_exactly([project.id, tracked_context.id], [other_project.id, other_project_context.id])
+      end
+    end
+  end
+
   describe 'filter_inserted_project_ids' do
-    let(:project_2) { create(:project) }
-    let!(:vulnerability_statistic_1) { create(:vulnerability_statistic, project: project, total: 2, critical: 1, high: 1) }
-    let!(:vulnerability_statistic_2) { create(:vulnerability_statistic, project: project_2, total: 2, critical: 1, high: 1) }
+    let_it_be(:project_2) { create(:project) }
+    let_it_be(:vulnerability_statistic_1) { create(:vulnerability_statistic, project: project, total: 2, critical: 1, high: 1) }
+    let_it_be(:vulnerability_statistic_2) { create(:vulnerability_statistic, project: project_2, total: 2, critical: 1, high: 1) }
     let(:project_ids) { [project.id, project_2.id] }
 
     subject(:adjust_statistics) { described_class.new(project_ids).execute }

@@ -20,7 +20,6 @@ RSpec.describe Mutations::Ci::JobTokenScope::RemoveGroup, feature_category: :con
     end
 
     let(:target_group_path) { target_group.full_path }
-    let(:links_relation) { Ci::JobToken::GroupScopeLink.with_source(project).with_target(target_group) }
 
     subject(:resolver) do
       mutation.resolve(project_path: project.full_path, target_group_path: target_group_path)
@@ -49,20 +48,20 @@ RSpec.describe Mutations::Ci::JobTokenScope::RemoveGroup, feature_category: :con
           target_group.add_guest(current_user)
         end
 
-        let(:service) { instance_double('Ci::JobTokenScope::RemoveGroupService') }
+        let(:service) { instance_double(Ci::JobTokenScope::RemoveGroupService) }
 
         it 'calls the RemoveGroupService to remove a group' do
           expect(::Ci::JobTokenScope::RemoveGroupService)
             .to receive(:new).with(project, current_user).and_return(service)
           expect(service).to receive(:execute).with(target_group)
-            .and_return(instance_double('ServiceResponse', success?: true, payload: link))
+            .and_return(instance_double(ServiceResponse, success?: true, payload: link))
 
           resolver
         end
       end
 
       context 'when the service returns an error' do
-        let(:service) { instance_double('Ci::JobTokenScope::RemoveGroupService') }
+        let(:service) { instance_double(Ci::JobTokenScope::RemoveGroupService) }
 
         before_all do
           project.add_maintainer(current_user)

@@ -43,11 +43,10 @@ RSpec.describe 'DAST profiles (GraphQL fixtures)', feature_category: :dynamic_ap
     end
 
     let_it_be(:current_user, freeze: false) { create(:user) }
-    let_it_be(:project, freeze: false) { create(:project, :repository, :public) }
+    let_it_be(:project, freeze: false) { create(:project, :repository, :public, developers: current_user) }
 
     before do
       stub_licensed_features(security_on_demand_scans: true)
-      project.add_developer(current_user)
     end
 
     describe 'dast_site_profiles' do
@@ -142,7 +141,7 @@ RSpec.describe 'DAST profiles (GraphQL fixtures)', feature_category: :dynamic_ap
         )
       end
 
-      context 'basic site profiles' do
+      context 'with basic site profiles' do
         # DAST site profiles
         let_it_be(:dast_site_profiles, freeze: false) do
           [
@@ -187,14 +186,14 @@ RSpec.describe 'DAST profiles (GraphQL fixtures)', feature_category: :dynamic_ap
         it_behaves_like 'dast_site_profiles.query.graphql', "basic"
       end
 
-      context 'dast site profile with secret variables' do
-        let(:response) { @site_profile.to_json }
+      context 'with secret variables' do
+        let(:response) { site_profile.to_json }
 
         let_it_be(:dast_site_profile, freeze: false) { create(:dast_site_profile, project: project) }
         let_it_be(:request_headers_variable, freeze: false) { create(:dast_site_profile_secret_variable, :request_headers, dast_site_profile: dast_site_profile) }
         let_it_be(:password_variable, freeze: false) { create(:dast_site_profile_secret_variable, :password, dast_site_profile: dast_site_profile) }
 
-        it "security_configuration/dast_profiles/dast_site_profile_with_secrets.json" do
+        let(:site_profile) do
           query = %(
             {
               project(fullPath: "#{project.full_path}") {
@@ -211,11 +210,15 @@ RSpec.describe 'DAST profiles (GraphQL fixtures)', feature_category: :dynamic_ap
               }
             }
           )
-          @site_profile = run_graphql!(
+          run_graphql!(
             query: query,
             context: { current_user: current_user },
             transform: ->(result) { result.dig('data', 'project', 'dastSiteProfile') }
           )
+        end
+
+        it "security_configuration/dast_profiles/dast_site_profile_with_secrets.json" do
+          site_profile
         end
       end
     end
@@ -297,11 +300,11 @@ RSpec.describe 'DAST profiles (GraphQL fixtures)', feature_category: :dynamic_ap
         create_file_in_repo(policies_project, 'master', 'master', Security::OrchestrationPolicyConfiguration::POLICY_PATH, policy_yaml)
       end
 
-      context "site profiles" do
+      context "with site profiles" do
         it_behaves_like 'dast_site_profiles.query.graphql', "from_policies"
       end
 
-      context "scanner profiles" do
+      context "with scanner profiles" do
         it_behaves_like 'dast_scanner_profiles.query.graphql', "from_policies"
       end
     end
@@ -329,7 +332,7 @@ RSpec.describe 'DAST profiles (GraphQL fixtures)', feature_category: :dynamic_ap
     end
 
     describe 'dast_site_validations' do
-      context 'failed site validations' do
+      context 'with failed site validations' do
         path = 'security_configuration/dast_profiles/graphql/dast_failed_site_validations.query.graphql'
 
         let_it_be(:dast_site_validation_https, freeze: false) do

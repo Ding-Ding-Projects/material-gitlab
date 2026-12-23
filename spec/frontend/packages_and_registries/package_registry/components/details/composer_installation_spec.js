@@ -99,11 +99,15 @@ describe('ComposerInstallation', () => {
       expect(findRootNode().exists()).toBe(true);
     });
 
-    it('is not rendered when the group does not exist', () => {
-      createComponent('');
+    describe('when the group does not exist', () => {
+      beforeEach(() => {
+        createComponent('');
+      });
 
-      expect(findRootNode().exists()).toBe(false);
-      expect(findErrorRootNode().exists()).toBe(true);
+      it('is not rendered', () => {
+        expect(findRootNode().exists()).toBe(false);
+        expect(findErrorRootNode().exists()).toBe(true);
+      });
     });
   });
 });

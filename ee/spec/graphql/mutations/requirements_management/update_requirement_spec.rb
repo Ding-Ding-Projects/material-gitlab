@@ -24,27 +24,30 @@ RSpec.describe Mutations::RequirementsManagement::UpdateRequirement, feature_cat
   describe '#resolve' do
     shared_examples 'requirements not available' do
       it 'raises a not accessible error' do
-        expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+        expect { mutation_result }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
       end
     end
 
-    subject do
+    subject(:mutation_result) do
       mutation.resolve(**mutation_params)
     end
 
     it_behaves_like 'requirements not available'
 
     context 'when user cannot update requirements' do
+      before_all do
+        project.add_guest(current_user)
+      end
+
       before do
         stub_licensed_features(requirements: true)
-        project.add_guest(current_user)
       end
 
       it_behaves_like 'requirements not available'
     end
 
     context 'when the user can update the requirement' do
-      before do
+      before_all do
         project.add_developer(current_user)
       end
 
@@ -54,13 +57,13 @@ RSpec.describe Mutations::RequirementsManagement::UpdateRequirement, feature_cat
         end
 
         it 'updates new requirement', :aggregate_failures do
-          expect(subject[:requirement]).to have_attributes(
+          expect(mutation_result[:requirement]).to have_attributes(
             title: 'foo',
             description: 'some desc',
             state: 'archived',
             last_test_report_state: 'passed'
           )
-          expect(subject[:errors]).to be_empty
+          expect(mutation_result[:errors]).to be_empty
         end
 
         context 'when test report is not created' do
@@ -74,8 +77,8 @@ RSpec.describe Mutations::RequirementsManagement::UpdateRequirement, feature_cat
           end
 
           it 'returns errors and does not update requirement', :aggregate_failures do
-            expect(subject[:errors]).to be_present
-            expect(subject[:requirement].title).to eq('old title')
+            expect(mutation_result[:errors]).to be_present
+            expect(mutation_result[:requirement].title).to eq('old title')
           end
         end
       end

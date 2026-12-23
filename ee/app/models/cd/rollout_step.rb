@@ -8,6 +8,9 @@ module Cd
 
     APPROVAL_STEP_TYPE = 'com.gitlab.cd.steps.approval'
 
+    TERMINAL_STATES = %w[success failed skipped cancelled rejected].freeze
+    FAILURE_STATES = %w[failed rejected cancelled].freeze
+
     belongs_to :rollout, class_name: 'Cd::Rollout', inverse_of: :rollout_steps, optional: false
     belongs_to :rollout_environment, class_name: 'Cd::RolloutEnvironment', inverse_of: :rollout_steps, optional: true
     belongs_to :organization, class_name: '::Organizations::Organization', optional: false
@@ -18,6 +21,7 @@ module Cd
     scope :top_level, -> { where(parent_path: nil) }
     scope :nested, -> { where.not(parent_path: nil) }
     scope :for_rollouts, ->(rollout_ids) { where(rollout_id: rollout_ids) }
+    scope :with_path, ->(path) { where(path: path) }
 
     validates :path, presence: true, length: { maximum: 255 }, uniqueness: { scope: :rollout_id }
     validates :parent_path, length: { maximum: 255 }
@@ -56,6 +60,15 @@ module Cd
       event :cancel do
         transition [:pending, :running] => :cancelled, unless: :approval_step?
         transition [:pending, :awaiting_approval] => :cancelled, if: :approval_step?
+      end
+
+      # BulkInsertSafe forbids after_commit/after_rollback (they don't fire per-record on
+      # bulk inserts), so this uses the standalone after_all_transactions_commit instead
+      # of the AfterCommitQueue pattern Cd::Rollout uses for the same kind of trigger.
+      after_transition any => any do |step|
+        ActiveRecord.after_all_transactions_commit do
+          GraphqlTriggers.cd_rollout_step_updated(step)
+        end
       end
     end
 

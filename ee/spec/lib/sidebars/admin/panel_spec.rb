@@ -11,6 +11,7 @@ RSpec.describe Sidebars::Admin::Panel, :enable_admin_mode, feature_category: :na
     stub_licensed_features(
       custom_roles: true,
       admin_audit_log: true,
+      credentials_inventory: true,
       custom_file_templates: true,
       elastic_search: true,
       license_scanning: true,
@@ -100,11 +101,7 @@ RSpec.describe Sidebars::Admin::Panel, :enable_admin_mode, feature_category: :na
       end
     end
 
-    context 'when instance is SaaS' do
-      before do
-        stub_saas_features(gitlab_com_subscriptions: true)
-      end
-
+    context 'when instance is SaaS', :saas_gitlab_com_subscriptions do
       context 'when instance has a paid license' do
         it_behaves_like 'hides duo settings menu'
 

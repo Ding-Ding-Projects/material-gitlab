@@ -9,7 +9,7 @@ module EE
       def validate_feature_flag_name
         super
 
-        return unless GitlabSubscriptions::Features::PLANS_BY_FEATURE[name.to_sym]
+        return unless ::GitlabSubscriptions::Features::PLANS_BY_FEATURE[name.to_sym]
 
         "The '#{name}' is a licensed feature name, " \
         "and thus it cannot be used as a feature flag name. " \

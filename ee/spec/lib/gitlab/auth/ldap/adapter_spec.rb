@@ -40,6 +40,62 @@ RSpec.describe Gitlab::Auth::Ldap::Adapter do
       expect(results.first.cn).to eq('group1')
       expect(results.first.member_dns).to match_array(%w[uid=john uid=mary])
     end
+
+    context 'when a group_filter is configured' do
+      before do
+        stub_ldap_config(
+          group_base: 'ou=groups,dc=example,dc=com',
+          group_filter: '(objectClass=group)',
+          active_directory: false
+        )
+      end
+
+      it 'joins the group_filter with the cn filter' do
+        expect(adapter).to receive(:ldap_search) do |arg|
+          expect(arg[:filter].to_s).to eq('(&(cn=*)(objectClass=group))')
+        end.and_return({})
+
+        adapter.groups
+      end
+    end
+  end
+
+  describe '#nested_groups' do
+    before do
+      stub_ldap_config(
+        group_base: 'ou=groups,dc=example,dc=com',
+        active_directory: false
+      )
+    end
+
+    it 'searches with the proper options' do
+      expect(adapter).to receive(:ldap_search) do |arg|
+        expect(arg[:filter].to_s).to eq('(&(objectClass=group)(memberOf=cn=parent,ou=groups,dc=example,dc=com))')
+        expect(arg[:base]).to eq('ou=groups,dc=example,dc=com')
+      end.and_return({})
+
+      adapter.nested_groups('cn=parent,ou=groups,dc=example,dc=com')
+    end
+
+    context 'when a group_filter is configured' do
+      before do
+        stub_ldap_config(
+          group_base: 'ou=groups,dc=example,dc=com',
+          group_filter: '(objectClass=group)',
+          active_directory: false
+        )
+      end
+
+      it 'joins the group_filter with the existing filter' do
+        expect(adapter).to receive(:ldap_search) do |arg|
+          expect(arg[:filter].to_s).to eq(
+            '(&(&(objectClass=group)(memberOf=cn=parent,ou=groups,dc=example,dc=com))(objectClass=group))'
+          )
+        end.and_return({})
+
+        adapter.nested_groups('cn=parent,ou=groups,dc=example,dc=com')
+      end
+    end
   end
 
   describe '#filter_search' do
@@ -69,7 +125,7 @@ RSpec.describe Gitlab::Auth::Ldap::Adapter do
 
     subject(:user_by_certificate_assertion) { adapter.user_by_certificate_assertion(certificate_assertion) }
 
-    context 'return value' do
+    context 'for return value' do
       let(:entry) { ldap_user_entry('john') }
 
       before do

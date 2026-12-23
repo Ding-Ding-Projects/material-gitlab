@@ -18,7 +18,7 @@ module Ci
         new_token = nil
 
         ::Ci::RunnerControllerToken.transaction do
-          unless token.revoke!
+          unless token.revoke
             response = ServiceResponse.error(message: 'Failed to revoke token', reason: :bad_request)
             raise ActiveRecord::Rollback
           end

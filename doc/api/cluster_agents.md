@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Kubernetes agent API
 ---
 
@@ -48,11 +48,12 @@ The response is a list of agents with the following fields:
 | `config_project.created_at`          | string   | ISO8601 datetime when the project was created        |
 | `created_at`                         | string   | ISO8601 datetime when the agent was created          |
 | `created_by_user_id`                 | integer  | ID of the user who created the agent                 |
+| `is_receptive`                       | boolean  | Whether the agent is a receptive agent               |
 
 Example request:
 
 ```shell
-curl \
+curl --request GET \
   --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/projects/20/cluster_agents"
 ```
@@ -74,7 +75,8 @@ Example response:
       "created_at": "2022-03-20T20:42:40.221Z"
     },
     "created_at": "2022-04-20T20:42:40.221Z",
-    "created_by_user_id": 42
+    "created_by_user_id": 42,
+    "is_receptive": false
   },
   {
     "id": 2,
@@ -89,7 +91,8 @@ Example response:
       "created_at": "2022-03-20T20:42:40.221Z"
     },
     "created_at": "2022-04-20T20:42:40.221Z",
-    "created_by_user_id": 42
+    "created_by_user_id": 42,
+    "is_receptive": false
   }
 ]
 ```
@@ -129,11 +132,12 @@ The response is a single agent with the following fields:
 | `config_project.created_at`          | string  | ISO8601 datetime when the project was created        |
 | `created_at`                         | string  | ISO8601 datetime when the agent was created          |
 | `created_by_user_id`                 | integer | ID of the user who created the agent                 |
+| `is_receptive`                       | boolean | Whether the agent is a receptive agent               |
 
 Example request:
 
 ```shell
-curl \
+curl --request GET \
   --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/projects/20/cluster_agents/1"
 ```
@@ -154,7 +158,8 @@ Example response:
     "created_at": "2022-03-20T20:42:40.221Z"
   },
   "created_at": "2022-04-20T20:42:40.221Z",
-  "created_by_user_id": 42
+  "created_by_user_id": 42,
+  "is_receptive": false
 }
 ```
 
@@ -193,6 +198,7 @@ The response is the new agent with the following fields:
 | `config_project.created_at`          | string  | ISO8601 datetime when the project was created        |
 | `created_at`                         | string  | ISO8601 datetime when the agent was created          |
 | `created_by_user_id`                 | integer | ID of the user who created the agent                 |
+| `is_receptive`                       | boolean | Whether the agent is a receptive agent               |
 
 Example request:
 
@@ -220,7 +226,8 @@ Example response:
     "created_at": "2022-03-20T20:42:40.221Z"
   },
   "created_at": "2022-04-20T20:42:40.221Z",
-  "created_by_user_id": 42
+  "created_by_user_id": 42,
+  "is_receptive": false
 }
 ```
 
@@ -283,7 +290,7 @@ The response is a list of tokens with the following fields:
 Example request:
 
 ```shell
-curl \
+curl --request GET \
   --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/projects/20/cluster_agents/5/tokens"
 ```
@@ -354,9 +361,9 @@ The response is a single token with the following fields:
 Example request:
 
 ```shell
-curl \
+curl --request GET \
   --header "PRIVATE-TOKEN: <your_access_token>" \
-  --url "https://gitlab.example.com/api/v4/projects/20/cluster_agents/5/token/1"
+  --url "https://gitlab.example.com/api/v4/projects/20/cluster_agents/5/tokens/1"
 ```
 
 Example response:
@@ -518,7 +525,7 @@ The response is a list of URL configurations with the following fields:
 Example request:
 
 ```shell
-curl \
+curl --request GET \
   --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/projects/20/cluster_agents/5/url_configurations"
 ```
@@ -574,7 +581,7 @@ The response is a single URL configuration with the following fields:
 Example request:
 
 ```shell
-curl \
+curl --request GET \
   --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/projects/20/cluster_agents/5/url_configurations/1"
 ```
@@ -611,7 +618,7 @@ Supported attributes:
 |---------------|-------------------|----------|-----------------------------------------------------------------------------------------------------------------------|
 | `id`          | integer or string | yes      | ID or [URL-encoded path of the project](rest/_index.md#namespaced-paths) maintained by the authenticated user. |
 | `agent_id`    | integer           | yes      | ID of the agent.                                                                                                      |
-| `url`         | string            | yes      | Agent URL for this URL configuration.                                                                                 |
+| `url`         | string            | yes      | Agent URL for this URL configuration. Must use the `grpc` or `grpcs` scheme and must not resolve to `localhost` or the local network. |
 | `client_cert` | string            | no       | Client certificate in PEM format if mTLS authentication should be used. Must be provided with `client_key`.           |
 | `client_key`  | string            | no       | Client key in PEM format if mTLS authentication should be used. Must be provided with `client_cert`.                  |
 | `ca_cert`     | string            | no       | CA certificate in PEM format to verify the agent endpoint.                                                            |
@@ -659,8 +666,8 @@ curl --request POST \
   --header "PRIVATE-TOKEN: <your_access_token>" \
   --header "Content-Type: application/json" \
   --url "https://gitlab.example.com/api/v4/projects/20/cluster_agents/5/url_configurations" \
-  --data '{"url":"grpcs://agent.example.com:4242", \
-           "client_cert":"'"$(awk -v ORS='\\n' '1' client.pem)"'", \
+  --data '{"url":"grpcs://agent.example.com:4242",
+           "client_cert":"'"$(awk -v ORS='\\n' '1' client.pem)"'",
            "client_key":"'"$(awk -v ORS='\\n' '1' client-key.pem)"'"}'
 ```
 
@@ -699,5 +706,7 @@ Supported attributes:
 Example request:
 
 ```shell
-curl --request DELETE --header "PRIVATE-TOKEN: <your_access_token>" "https://gitlab.example.com/api/v4/projects/20/cluster_agents/5/url_configurations/1
+curl --request DELETE \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
+  --url "https://gitlab.example.com/api/v4/projects/20/cluster_agents/5/url_configurations/1"
 ```

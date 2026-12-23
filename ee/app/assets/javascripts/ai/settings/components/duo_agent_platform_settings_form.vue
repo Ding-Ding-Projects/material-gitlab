@@ -12,12 +12,6 @@ export default {
     tooltip: GlTooltipDirective,
   },
   inject: ['showDuoAgentPlatformEnablementSetting'],
-  i18n: {
-    disabledTooltip: s__('AiPowered|This setting only applies when GitLab Duo is available.'),
-    childSettingsDisabledDueToDAP: s__(
-      'AiPowered|These settings are disabled because GitLab Duo Agent Platform is turned off.',
-    ),
-  },
   props: {
     enabled: {
       type: Boolean,
@@ -40,7 +34,11 @@ export default {
       return this.childSettingsDisabled && !this.disabledCheckbox;
     },
     childSettingsDisabledMessage() {
-      return !this.enabled ? this.$options.i18n.childSettingsDisabledDueToDAP : '';
+      return !this.enabled
+        ? s__(
+            'AiPowered|These settings are disabled because GitLab Duo Agent Platform is turned off.',
+          )
+        : '';
     },
   },
   methods: {
@@ -61,9 +59,14 @@ export default {
         :disabled="disabledCheckbox"
         @input="onDuoAgentPlatformEnabledChanged"
       >
-        <span v-tooltip="disabledCheckbox ? $options.i18n.disabledTooltip : ''">{{
-          s__('AiPowered|Turn on GitLab Duo Agentic Chat, agents, and flows')
-        }}</span>
+        <span
+          v-tooltip="
+            disabledCheckbox
+              ? s__('AiPowered|This setting only applies when GitLab Duo is available.')
+              : ''
+          "
+          >{{ s__('AiPowered|Turn on GitLab Duo Agentic Chat, agents, and flows') }}</span
+        >
       </gl-form-checkbox>
     </gl-form-group>
     <div

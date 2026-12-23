@@ -7,15 +7,17 @@ module Vulnerabilities
         enforce_authorization!
 
         @error_message = nil
+        @vulnerability_created = false
 
         vulnerability = find_or_create_vulnerability
         merge_request = create_merge_request(vulnerability)
         create_vulnerability_merge_request_link(merge_request, vulnerability)
+        update_existing_vulnerability_state(vulnerability) unless @vulnerability_created
 
         success_response(merge_request)
 
       rescue ActiveRecord::Rollback
-        vulnerability.destroy if vulnerability.present?
+        vulnerability.destroy if @vulnerability_created && vulnerability.present?
         merge_request.destroy if merge_request.present?
 
         error_response(@error_message)
@@ -24,7 +26,7 @@ module Vulnerabilities
       private
 
       def enforce_authorization!
-        return if can?(current_user, :read_security_resource, project)
+        return if Ability.allowed?(current_user, :read_security_resource, project)
 
         raise Gitlab::Access::AccessDeniedError
       end
@@ -45,12 +47,24 @@ module Vulnerabilities
       end
 
       def find_or_create_vulnerability
-        execute_service!(
-          Vulnerabilities::FindOrCreateFromSecurityFindingService
-            .new(project: project, current_user: current_user, params: {
-              security_finding_uuid: params[:security_finding].uuid
-            }, state: 'detected', present_on_default_branch: false)
-        ).payload[:vulnerability]
+        payload = execute_service!(find_or_create_service).payload
+        @vulnerability_created = payload[:created]
+
+        payload[:vulnerability]
+      end
+
+      def find_or_create_service
+        @find_or_create_service ||= Vulnerabilities::FindOrCreateFromSecurityFindingService
+          .new(project: project, current_user: current_user, params: {
+            security_finding_uuid: params[:security_finding].uuid
+          }, state: 'detected', present_on_default_branch: false, defer_existing_state_update: true)
+      end
+
+      def update_existing_vulnerability_state(vulnerability)
+        find_or_create_service.update_existing_state(vulnerability)
+      rescue StandardError => e
+        Gitlab::ErrorTracking.track_exception(
+          e, vulnerability_id: vulnerability.id, security_finding_uuid: params[:security_finding].uuid)
       end
 
       def create_vulnerability_merge_request_link(merge_request, vulnerability)

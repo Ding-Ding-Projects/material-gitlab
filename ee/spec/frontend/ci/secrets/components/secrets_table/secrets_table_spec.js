@@ -1,10 +1,4 @@
-import {
-  GlButton,
-  GlDisclosureDropdownItem,
-  GlLabel,
-  GlLoadingIcon,
-  GlTableLite,
-} from '@gitlab/ui';
+import { GlDisclosureDropdownItem, GlLabel, GlLoadingIcon, GlTableLite } from '@gitlab/ui';
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
 import { RouterLinkStub } from '@vue/test-utils';
@@ -20,6 +14,8 @@ import {
   ENTITLEMENT_STATE_TRIAL_ELIGIBLE,
 } from 'ee/ci/secrets/constants';
 import SecretsTable from 'ee/ci/secrets/components/secrets_table/secrets_table.vue';
+import CiVariablesMigrationBanner from 'ee/ci/secrets/components/ci_variables_migration/ci_variables_migration_banner.vue';
+import SecretsEmptyState from 'ee/ci/secrets/components/secrets_empty_state.vue';
 import SecretsTrialEmptyState from 'ee/ci/secrets/components/secrets_table/secrets_trial_empty_state.vue';
 import SecretActionsCell from 'ee/ci/secrets/components/secrets_table/secret_actions_cell.vue';
 import SecretDeleteModal from 'ee/ci/secrets/components/secret_delete_modal.vue';
@@ -44,9 +40,10 @@ describe('SecretsTable component', () => {
   let mockSecretsNeedingRotationResponse;
   let mockSecretManagerStatus;
 
+  const managePermissionsPath = '/path/to/entity/-/edit#js-shared-permissions';
+
   const findDeleteModal = () => wrapper.findComponent(SecretDeleteModal);
-  const findEmptyState = () => wrapper.findByTestId('secrets-list-empty-state');
-  const findEmptyStateButton = () => findEmptyState().findComponent(GlButton);
+  const findEmptyState = () => wrapper.findComponent(SecretsEmptyState);
   const findLoadingIcon = () => wrapper.findComponent(GlLoadingIcon);
   const findNewSecretButton = () => wrapper.findComponentByTestId('new-secret-button');
   const findSecretsTable = () => wrapper.findComponent(GlTableLite);
@@ -69,7 +66,8 @@ describe('SecretsTable component', () => {
       .findAllComponents(SecretActionsCell)
       .at(index)
       .findAllComponents(GlDisclosureDropdownItem)
-      .at(1)
+      .filter((item) => item.text() === 'Delete')
+      .at(0)
       .find('button');
 
   const findProtectedBadges = () => wrapper.findAllByTestId('secret-protected-badge');
@@ -80,6 +78,7 @@ describe('SecretsTable component', () => {
   const findDocumentationLink = () => wrapper.findByTestId('documentation-link');
   const findFeedbackLink = () => wrapper.findByTestId('feedback-link');
   const findTrialEmptyState = () => wrapper.findComponent(SecretsTrialEmptyState);
+  const findSettingsButton = () => wrapper.findComponentByTestId('secrets-manager-settings-button');
 
   const createComponent = async ({
     context = ENTITY_PROJECT,
@@ -88,6 +87,7 @@ describe('SecretsTable component', () => {
     isOpenbaoHealthy = true,
     entitlement = null,
     isSaas = false,
+    secretManagerStatus = 'ACTIVE',
   } = {}) => {
     const contextConfig = SECRETS_MANAGER_CONTEXT_CONFIG[context];
     const handlers = [
@@ -99,18 +99,30 @@ describe('SecretsTable component', () => {
 
     wrapper = mountExtended(SecretsTable, {
       provide: {
+        canCreateSecret: true,
+        canDeleteSecret: true,
+        canUpdateSecret: true,
         fullPath: `path/to/entity`,
         contextConfig,
         enrollmentSettingsPath: '/group/settings',
         entitlement,
+        hasNoReadAccess: false,
+        isBetaReadOnly: false,
+        isBetaUser: false,
+        isTrialOnboarding: false,
         isOpenbaoHealthy,
         isSaas,
+        isProvisioning: false,
         isReadOnly: false,
+        managePermissionsPath,
+        secretManagerStatus,
+        showSettingsEntryPoint: false,
         topLevelGroupFullPath: 'top-level-group',
         ...provide,
       },
       apolloProvider,
       stubs: {
+        CiVariablesMigrationBanner: true,
         RouterLink: RouterLinkStub,
       },
     });
@@ -198,8 +210,8 @@ describe('SecretsTable component', () => {
           expect(findLoadingIcon().exists()).toBe(false);
         });
 
-        it('renders link to secret form', () => {
-          expect(findEmptyStateButton().attributes('href')).toBe('new');
+        it('allows actions on the empty state', () => {
+          expect(findEmptyState().props('actionsAllowed')).toBe(true);
         });
       });
 
@@ -233,7 +245,7 @@ describe('SecretsTable component', () => {
           expect(findSecretBranches().exists()).toBe(contextData.showBranch);
         });
 
-        it('shows protected badges when enabled for group secrets', () => {
+        it('shows a protected badge for each protected secret', () => {
           const protectedCount = secretsList.filter((s) => s.node.protected === true).length;
           expect(findProtectedBadges()).toHaveLength(protectedCount);
         });
@@ -252,6 +264,8 @@ describe('SecretsTable component', () => {
 
         it('passes correct props to actions cell', () => {
           expect(findSecretActionsCell().props()).toMatchObject({
+            canDelete: true,
+            canUpdate: true,
             secretName: secret.name,
           });
         });
@@ -300,18 +314,22 @@ describe('SecretsTable component', () => {
             await nextTick();
           });
 
-          it('shows delete modal when clicking on "Delete" action', () => {
-            expect(findDeleteModal().props('showModal')).toBe(true);
+          describe('when clicking on "Delete" action', () => {
+            it('shows delete modal', () => {
+              expect(findDeleteModal().props('showModal')).toBe(true);
+            });
           });
 
-          it('refetches secrets and hides modal when secret is deleted', async () => {
-            expect(mockSecretsListResponse).toHaveBeenCalledTimes(1);
+          describe('when secret is deleted', () => {
+            it('refetches secrets and hides modal', async () => {
+              expect(mockSecretsListResponse).toHaveBeenCalledTimes(1);
 
-            findDeleteModal().vm.$emit('refetch-secrets');
-            await nextTick();
+              findDeleteModal().vm.$emit('refetch-secrets');
+              await nextTick();
 
-            expect(findDeleteModal().props('showModal')).toBe(false);
-            expect(mockSecretsListResponse).toHaveBeenCalledTimes(2);
+              expect(findDeleteModal().props('showModal')).toBe(false);
+              expect(mockSecretsListResponse).toHaveBeenCalledTimes(2);
+            });
           });
         });
 
@@ -346,13 +364,42 @@ describe('SecretsTable component', () => {
           index | text                 | variant      | tooltip
           ${0}  | ${'Healthy'}         | ${'success'} | ${'Secret created or updated successfully.'}
           ${1}  | ${'Needs attention'} | ${'danger'}  | ${'Secret creation failed. Delete the secret and try again.'}
-          ${2}  | ${'Needs attention'} | ${'danger'}  | ${'Secret update failed. Retry the update or delete the secret.'}
+          ${2}  | ${'Needs attention'} | ${'danger'}  | ${'Secret update failed. Delete the secret and try again.'}
           ${3}  | ${'Creating'}        | ${'neutral'} | ${'Secret is being created.'}
           ${4}  | ${'Updating'}        | ${'neutral'} | ${'Secret is being updated.'}
         `('renders $text status', ({ index, text, tooltip, variant }) => {
           expect(findSecretHealthStatus(index).text()).toBe(text);
           expect(findSecretHealthStatus(index).props('variant')).toBe(variant);
           expect(findSecretHealthStatus(index).attributes('title')).toBe(tooltip);
+        });
+      });
+
+      describe.each(['CREATE_STALE', 'UPDATE_STALE'])('%s secret', (status) => {
+        const staleIndex = 1;
+        const findActionsCellRow = (index) =>
+          wrapper.findAllComponents(SecretActionsCell).at(index);
+
+        beforeEach(async () => {
+          const edges = secretsList.map((edge, index) =>
+            index === staleIndex
+              ? { ...edge, node: { ...edge.node, status, branch: null, environment: null } }
+              : edge,
+          );
+          mockSecretsListResponse.mockResolvedValue(mockSecretsResponse(edges));
+          await createComponent({ context });
+        });
+
+        it('does not render an environment label', () => {
+          expect(findSecretEnvironmentsRow(staleIndex).exists()).toBe(false);
+          expect(findSecretEnvironmentsRow(0).exists()).toBe(true);
+        });
+
+        it('hides the edit action but keeps delete', () => {
+          expect(findActionsCellRow(staleIndex).props()).toMatchObject({
+            canDelete: true,
+            canUpdate: false,
+          });
+          expect(findActionsCellRow(0).props('canUpdate')).toBe(true);
         });
       });
 
@@ -378,26 +425,34 @@ describe('SecretsTable component', () => {
     ${ENTITY_GROUP}   | ${mockGroupSecretsData}   | ${mockGroupSecretsResponse}
   `('secrets rotation in $context context', ({ context, secretsList, mockSecretsResponse }) => {
     describe('rotation alert banner', () => {
-      it('renders when secrets need rotation', async () => {
-        mockSecretsListResponse.mockResolvedValue(mockSecretsResponse());
-        await createComponent({ context });
+      describe('when secrets need rotation', () => {
+        beforeEach(async () => {
+          mockSecretsListResponse.mockResolvedValue(mockSecretsResponse());
+          await createComponent({ context });
+        });
 
-        expect(findSecretsAlertBanner().exists()).toBe(true);
+        it('renders', () => {
+          expect(findSecretsAlertBanner().exists()).toBe(true);
+        });
       });
 
-      it('does not render when no secrets need rotation', async () => {
-        mockSecretsListResponse.mockResolvedValue(mockSecretsResponse());
-        mockSecretsNeedingRotationResponse.mockResolvedValue({
-          data: {
-            secretsNeedingRotation: {
-              nodes: [],
+      describe('when no secrets need rotation', () => {
+        beforeEach(async () => {
+          mockSecretsListResponse.mockResolvedValue(mockSecretsResponse());
+          mockSecretsNeedingRotationResponse.mockResolvedValue({
+            data: {
+              secretsNeedingRotation: {
+                nodes: [],
+              },
             },
-          },
+          });
+          await createComponent({ context });
+          await waitForPromises();
         });
-        await createComponent({ context });
-        await waitForPromises();
 
-        expect(findSecretsAlertBanner().exists()).toBe(false);
+        it('does not render', () => {
+          expect(findSecretsAlertBanner().exists()).toBe(false);
+        });
       });
     });
 
@@ -428,13 +483,17 @@ describe('SecretsTable component', () => {
         expect(overdueIcon.attributes('title')).toBe('Rotation overdue');
       });
 
-      it('does not show rotation icons when no rotation info', async () => {
-        const secretWithNoRotation = [secretsList[2]]; // third secret has no rotation status
-        mockSecretsListResponse.mockResolvedValue(mockSecretsResponse(secretWithNoRotation));
-        await createComponent({ context });
+      describe('when no rotation info', () => {
+        beforeEach(async () => {
+          const secretWithNoRotation = [secretsList[2]];
+          mockSecretsListResponse.mockResolvedValue(mockSecretsResponse(secretWithNoRotation));
+          await createComponent({ context });
+        });
 
-        expect(findRotationApproachingIcon().exists()).toBe(false);
-        expect(findRotationOverdueIcon().exists()).toBe(false);
+        it('does not show rotation icons', () => {
+          expect(findRotationApproachingIcon().exists()).toBe(false);
+          expect(findRotationOverdueIcon().exists()).toBe(false);
+        });
       });
     });
 
@@ -451,16 +510,21 @@ describe('SecretsTable component', () => {
         });
       });
 
-      it('handles errors when fetching secrets needing rotation', async () => {
-        const error = new Error('GraphQL error: API Error');
-        mockSecretsNeedingRotationResponse = jest.fn().mockRejectedValue(error);
+      describe('when fetching secrets needing rotation fails', () => {
+        let error;
 
-        await createComponent({ context });
+        beforeEach(async () => {
+          error = new Error('GraphQL error: API Error');
+          mockSecretsNeedingRotationResponse = jest.fn().mockRejectedValue(error);
+          await createComponent({ context });
+        });
 
-        expect(createAlert).toHaveBeenCalledWith({
-          message: 'API Error',
-          captureError: true,
-          error,
+        it('handles errors', () => {
+          expect(createAlert).toHaveBeenCalledWith({
+            message: 'API Error',
+            captureError: true,
+            error,
+          });
         });
       });
     });
@@ -480,8 +544,8 @@ describe('SecretsTable component', () => {
       expect(findEmptyState().exists()).toBe(true);
     });
 
-    it('does not show the new secret button in the empty state', () => {
-      expect(findEmptyStateButton().exists()).toBe(false);
+    it('does not allow actions on the empty state', () => {
+      expect(findEmptyState().props('actionsAllowed')).toBe(false);
     });
 
     it('does not show loading icon', () => {
@@ -489,9 +553,30 @@ describe('SecretsTable component', () => {
     });
   });
 
+  describe('when the user has no read access', () => {
+    beforeEach(async () => {
+      mockSecretsListResponse.mockResolvedValue(mockProjectSecretsResponse());
+      await createComponent({ context: ENTITY_PROJECT, provide: { hasNoReadAccess: true } });
+    });
+
+    it('does not fetch secrets or secrets needing rotation', () => {
+      expect(mockSecretsListResponse).not.toHaveBeenCalled();
+      expect(mockSecretsNeedingRotationResponse).not.toHaveBeenCalled();
+    });
+
+    it('shows the empty state', () => {
+      expect(findEmptyState().exists()).toBe(true);
+    });
+  });
+
   describe('when entitlement state is trial eligible', () => {
     beforeEach(async () => {
-      await createComponent({ entitlement: { state: ENTITLEMENT_STATE_TRIAL_ELIGIBLE } });
+      // when the entitlement is trial-eligible, `SecretsApp` skips the status
+      // query so status stays undefined in the child.
+      await createComponent({
+        entitlement: { state: ENTITLEMENT_STATE_TRIAL_ELIGIBLE },
+        provide: { secretManagerStatus: undefined },
+      });
     });
 
     it('renders the trial empty state', () => {
@@ -502,14 +587,200 @@ describe('SecretsTable component', () => {
       expect(findEmptyState().exists()).toBe(false);
     });
 
-    it('does not render the feedback and documentation links', () => {
-      expect(findFeedbackLink().exists()).toBe(false);
-      expect(findDocumentationLink().exists()).toBe(false);
+    it('renders the feedback and documentation links', () => {
+      expect(findFeedbackLink().exists()).toBe(true);
+      expect(findDocumentationLink().exists()).toBe(true);
     });
 
     it('does not fetch secrets list and secrets needing rotation', () => {
       expect(mockSecretsListResponse).not.toHaveBeenCalled();
       expect(mockSecretsNeedingRotationResponse).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('when a beta cohort user is trial_eligible', () => {
+    describe('when there are secrets', () => {
+      beforeEach(async () => {
+        mockSecretsListResponse.mockResolvedValue(mockGroupSecretsResponse());
+        await createComponent({
+          context: ENTITY_GROUP,
+          entitlement: { state: ENTITLEMENT_STATE_TRIAL_ELIGIBLE },
+          provide: { isBetaUser: true, isBetaReadOnly: true },
+        });
+      });
+
+      it('renders the secrets table', () => {
+        expect(findTrialEmptyState().exists()).toBe(false);
+        expect(findSecretsTable().exists()).toBe(true);
+      });
+    });
+
+    describe('when there are no secrets', () => {
+      beforeEach(async () => {
+        mockSecretsListResponse.mockResolvedValue(mockEmptySecrets);
+        await createComponent({
+          entitlement: { state: ENTITLEMENT_STATE_TRIAL_ELIGIBLE },
+          provide: { isBetaUser: true, isBetaReadOnly: true },
+        });
+      });
+
+      it('renders the standard empty state (not the trial empty state)', () => {
+        expect(findTrialEmptyState().exists()).toBe(false);
+        expect(findEmptyState().exists()).toBe(true);
+      });
+    });
+
+    it('does not fetch secrets needing rotation (writes are policy-denied)', async () => {
+      mockSecretsListResponse.mockResolvedValue(mockEmptySecrets);
+      await createComponent({
+        entitlement: { state: ENTITLEMENT_STATE_TRIAL_ELIGIBLE },
+        provide: { isBetaUser: true, isBetaReadOnly: true },
+      });
+
+      expect(mockSecretsNeedingRotationResponse).not.toHaveBeenCalled();
+    });
+
+    // The alert CTA runs the trial chain in place; the table must not be
+    // swapped for the trial empty state while it runs.
+    it('keeps the secrets table while the trial chain is onboarding', async () => {
+      mockSecretsListResponse.mockResolvedValue(mockGroupSecretsResponse());
+      await createComponent({
+        context: ENTITY_GROUP,
+        entitlement: { state: ENTITLEMENT_STATE_TRIAL_ELIGIBLE },
+        provide: { isBetaUser: true, isBetaReadOnly: true, isTrialOnboarding: true },
+      });
+
+      expect(findTrialEmptyState().exists()).toBe(false);
+      expect(findSecretsTable().exists()).toBe(true);
+    });
+  });
+
+  // Keep TLGs on the trial empty state while the onboarding chain is
+  // waiting for provisioning to poll to ACTIVE. Without this, the entitlement
+  // flips to TRIAL mid-chain and the user would see the empty state with a
+  // "New secret" button they can't yet use.
+  describe('when the TLG onboarding chain is in progress', () => {
+    it('renders the trial empty state while polling for provisioning', async () => {
+      await createComponent({
+        entitlement: { state: 'TRIAL' },
+        provide: { isTrialOnboarding: true, secretManagerStatus: 'PROVISIONING' },
+      });
+
+      expect(findTrialEmptyState().exists()).toBe(true);
+      expect(findEmptyState().exists()).toBe(false);
+    });
+  });
+
+  describe.each`
+    status
+    ${null}
+    ${'PROVISIONING'}
+    ${'DEPROVISIONING'}
+    ${'INACTIVE'}
+  `('when secrets manager status is $status', ({ status }) => {
+    beforeEach(async () => {
+      await createComponent({ secretManagerStatus: status });
+    });
+
+    it('does not fetch secrets list and secrets needing rotation', () => {
+      expect(mockSecretsListResponse).not.toHaveBeenCalled();
+      expect(mockSecretsNeedingRotationResponse).not.toHaveBeenCalled();
+    });
+
+    it('renders the empty state', () => {
+      expect(findEmptyState().exists()).toBe(true);
+    });
+  });
+
+  describe('settings entry point', () => {
+    describe('when showSettingsEntryPoint is false', () => {
+      beforeEach(async () => {
+        mockSecretsListResponse.mockResolvedValue(mockProjectSecretsResponse());
+        await createComponent();
+      });
+
+      it('does not render the settings button', () => {
+        expect(findSettingsButton().exists()).toBe(false);
+      });
+    });
+
+    describe('when showSettingsEntryPoint is true', () => {
+      beforeEach(async () => {
+        mockSecretsListResponse.mockResolvedValue(mockProjectSecretsResponse());
+        await createComponent({ provide: { showSettingsEntryPoint: true } });
+      });
+
+      it('renders an icon-only settings button linking to the settings page', () => {
+        expect(findSettingsButton().props()).toMatchObject({
+          icon: 'settings',
+          variant: 'default',
+        });
+        expect(findSettingsButton().text()).toBe('');
+        expect(findSettingsButton().attributes('href')).toBe(managePermissionsPath);
+      });
+    });
+
+    describe.each`
+      state                     | options
+      ${'empty state'}          | ${{ secrets: mockEmptySecrets }}
+      ${'trial empty state'}    | ${{ entitlement: { state: ENTITLEMENT_STATE_TRIAL_ELIGIBLE }, provide: { secretManagerStatus: undefined } }}
+      ${'read-only table'}      | ${{ provide: { isReadOnly: true } }}
+      ${'OpenBao is unhealthy'} | ${{ isOpenbaoHealthy: false }}
+    `('in the $state', ({ options }) => {
+      beforeEach(async () => {
+        const { secrets = mockProjectSecretsResponse(), provide = {}, ...rest } = options;
+        mockSecretsListResponse.mockResolvedValue(secrets);
+        await createComponent({ ...rest, provide: { showSettingsEntryPoint: true, ...provide } });
+      });
+
+      it('renders the settings button', () => {
+        expect(findSettingsButton().exists()).toBe(true);
+      });
+    });
+  });
+
+  describe('CI/CD variable migration banner', () => {
+    const findBanner = () => wrapper.findComponent(CiVariablesMigrationBanner);
+
+    it('is offered in projects only', async () => {
+      mockSecretsListResponse.mockResolvedValue(mockGroupSecretsResponse());
+      await createComponent({ context: ENTITY_GROUP });
+
+      expect(findBanner().exists()).toBe(false);
+    });
+
+    describe('when the banner reports new secrets', () => {
+      beforeEach(async () => {
+        mockSecretsListResponse.mockResolvedValue(mockProjectSecretsResponse());
+        await createComponent({ context: ENTITY_PROJECT });
+
+        findBanner().vm.$emit('secrets-created');
+        await nextTick();
+      });
+
+      it('refetches the secrets, keeping the list on screen', async () => {
+        expect(findLoadingIcon().exists()).toBe(false);
+        expect(findSecretsTable().exists()).toBe(true);
+
+        await waitForPromises();
+
+        expect(mockSecretsListResponse).toHaveBeenCalledTimes(2);
+      });
+    });
+
+    describe('when the banner reports new secrets before the list first loads', () => {
+      beforeEach(async () => {
+        mockSecretsListResponse.mockReturnValue(new Promise(() => {}));
+        await createComponent({ context: ENTITY_PROJECT, isLoading: true });
+
+        findBanner().vm.$emit('secrets-created');
+        await nextTick();
+      });
+
+      it('keeps the spinner', () => {
+        expect(findLoadingIcon().exists()).toBe(true);
+        expect(findEmptyState().exists()).toBe(false);
+      });
     });
   });
 
@@ -530,22 +801,55 @@ describe('SecretsTable component', () => {
     });
   });
 
-  describe.each`
-    context           | mockSecretsResponse
-    ${ENTITY_PROJECT} | ${mockProjectSecretsResponse}
-    ${ENTITY_GROUP}   | ${mockGroupSecretsResponse}
-  `('read only mode in $context context', ({ context, mockSecretsResponse }) => {
-    beforeEach(async () => {
-      mockSecretsListResponse.mockResolvedValue(mockSecretsResponse());
-      await createComponent({ context, provide: { isReadOnly: true } });
+  describe('user permissions', () => {
+    beforeEach(() => {
+      mockSecretsListResponse.mockResolvedValue(mockProjectSecretsResponse());
     });
 
-    it('hides create button', () => {
-      expect(findNewSecretButton().exists()).toBe(false);
+    describe('when the user cannot create secrets', () => {
+      beforeEach(async () => {
+        await createComponent({ provide: { canCreateSecret: false } });
+      });
+
+      it('hides create button', () => {
+        expect(findNewSecretButton().exists()).toBe(false);
+      });
     });
 
-    it('hides actions column', () => {
-      expect(findSecretActionsCell().exists()).toBe(false);
+    describe('when the user cannot update secrets', () => {
+      beforeEach(async () => {
+        await createComponent({ provide: { canUpdateSecret: false } });
+      });
+
+      it('shows the actions column with delete only', () => {
+        expect(findSecretActionsCell().props()).toMatchObject({
+          canDelete: true,
+          canUpdate: false,
+        });
+      });
+    });
+
+    describe('when the user can update but not delete secrets', () => {
+      beforeEach(async () => {
+        await createComponent({ provide: { canDeleteSecret: false } });
+      });
+
+      it('shows the actions column with edit only', () => {
+        expect(findSecretActionsCell().props()).toMatchObject({
+          canDelete: false,
+          canUpdate: true,
+        });
+      });
+    });
+
+    describe('when the user can neither update nor delete secrets', () => {
+      beforeEach(async () => {
+        await createComponent({ provide: { canUpdateSecret: false, canDeleteSecret: false } });
+      });
+
+      it('hides actions column', () => {
+        expect(findSecretActionsCell().exists()).toBe(false);
+      });
     });
   });
 });

@@ -5,7 +5,7 @@ action: code_suggestions_connection_details_rate_limit_exceeded
 classification: duo
 identifiers:
 - user
-product_group: dap_repository_flows
+product_group: dap_adoption
 product_categories:
 - code_suggestions
 milestone: '18.3'

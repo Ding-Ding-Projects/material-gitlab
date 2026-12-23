@@ -10,9 +10,9 @@ module API
     namespace :feature_flags do
       resource :unleash, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
         params do
-          requires :project_id, type: String, desc: 'The ID of a project'
-          optional :instance_id, type: String, desc: 'The instance ID of Unleash Client'
-          optional :app_name, type: String, desc: 'The application name of Unleash Client'
+          requires :project_id, type: String, desc: 'ID of the project.'
+          optional :instance_id, type: String, desc: 'Instance ID of Unleash Client.'
+          optional :app_name, type: String, desc: 'Application name of Unleash Client.'
         end
         route_param :project_id do
           before do
@@ -21,16 +21,20 @@ module API
 
           route_setting :authorization, skip_granular_token_authorization: :unleash_token_auth
           desc 'Get Unleash features' do
+            detail 'This endpoint is a no-op and always returns a 200 OK response.'
+            success code: 200
             tags unleash_tags
           end
           get do
             # not supported yet
             status :ok
+            # Clients may read this body; see https://gitlab.com/gitlab-org/gitlab/-/work_items/648435
+            body 200
           end
 
           desc 'Get a list of features (v2 client support)' do
             detail 'Deprecated in GitLab 15.6'
-            is_array true
+            success ::API::Entities::Unleash::ClientFeatureFlags
             tags unleash_tags
             deprecated true
           end
@@ -40,7 +44,8 @@ module API
           end
 
           desc 'Get a list of features' do
-            is_array true
+            detail 'Returns feature flags in the Unleash client features format used by GitLab feature flag clients.'
+            success ::API::Entities::Unleash::ClientFeatureFlags
             tags unleash_tags
           end
           route_setting :authorization, skip_granular_token_authorization: :unleash_token_auth
@@ -49,21 +54,29 @@ module API
           end
 
           desc 'Register Unleash client' do
+            detail 'This endpoint is a no-op and always returns a 200 OK response.'
+            success code: 200
             tags unleash_tags
           end
           route_setting :authorization, skip_granular_token_authorization: :unleash_token_auth
           post 'client/register' do
             # not supported yet
             status :ok
+            # Clients may read this body; see https://gitlab.com/gitlab-org/gitlab/-/work_items/648435
+            body 200
           end
 
           desc 'Report Unleash client metrics' do
+            detail 'This endpoint is a no-op and always returns a 200 OK response.'
+            success code: 200
             tags unleash_tags
           end
           route_setting :authorization, skip_granular_token_authorization: :unleash_token_auth
           post 'client/metrics', urgency: :low do
             # not supported yet
             status :ok
+            # Clients may read this body; see https://gitlab.com/gitlab-org/gitlab/-/work_items/648435
+            body 200
           end
         end
       end

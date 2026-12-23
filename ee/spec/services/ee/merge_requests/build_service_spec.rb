@@ -74,6 +74,40 @@ RSpec.describe MergeRequests::BuildService, feature_category: :code_review_workf
         end
       end
 
+      context 'when the merge request is built from a cherry-pick' do
+        let(:picked_merge_request) do
+          create(:merge_request, :merged, source_project: project,
+            description: 'Description of the picked merge request')
+        end
+
+        let(:service) do
+          described_class.new(
+            project: project,
+            current_user: user,
+            params: {
+              description: description,
+              source_branch: source_branch,
+              target_branch: target_branch,
+              source_project: source_project,
+              target_project: target_project,
+              cherry_picked_merge_request_id: picked_merge_request.id
+            }
+          )
+        end
+
+        it 'prefers the picked description to the project default template' do
+          expect(merge_request.description).to eq('Description of the picked merge request')
+        end
+
+        context 'when description is provided' do
+          let(:description) { 'Description' }
+
+          it "prefers the user's description to both" do
+            expect(merge_request.description).to eq(description)
+          end
+        end
+      end
+
       context 'a Default.md file exists in the repository' do
         let(:files) { { '.gitlab/merge_request_templates/Default.md' => 'Default template contents' } }
         let(:project) { create(:project, :repository, :custom_repo, merge_requests_template: template, files: files) }

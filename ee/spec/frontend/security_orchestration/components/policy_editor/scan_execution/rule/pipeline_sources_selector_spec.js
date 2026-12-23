@@ -39,28 +39,44 @@ describe('PipelineSourceSelector', () => {
       ]);
     });
 
-    it('renders when no sources are selected', () => {
-      createComponent({ pipelineSources: { including: null } });
-      expect(findListbox().props('value')).toEqual([]);
+    describe('when no sources are selected', () => {
+      beforeEach(() => {
+        createComponent({ pipelineSources: { including: null } });
+      });
+
+      it('renders', () => {
+        expect(findListbox().props('value')).toEqual([]);
+      });
     });
 
-    it('renders when some sources are selected', () => {
+    describe('when some sources are selected', () => {
       const selectedSources = ['web', 'api'];
-      createComponent({ pipelineSources: { including: selectedSources } });
-      expect(findListbox().props('value')).toEqual(selectedSources);
+
+      beforeEach(() => {
+        createComponent({ pipelineSources: { including: selectedSources } });
+      });
+
+      it('renders', () => {
+        expect(findListbox().props('value')).toEqual(selectedSources);
+      });
     });
   });
 
   describe('user interactions', () => {
-    it('emits update event with selected sources when user selects a source', () => {
-      createComponent();
-
+    describe('when user selects a source', () => {
       const selectedSources = ['web'];
-      findListbox().vm.$emit('input', selectedSources);
 
-      expect(wrapper.emitted('select')).toHaveLength(1);
-      expect(wrapper.emitted('select')[0][0]).toEqual({
-        pipeline_sources: { including: selectedSources },
+      beforeEach(() => {
+        createComponent();
+
+        findListbox().vm.$emit('input', selectedSources);
+      });
+
+      it('emits update event with selected sources', () => {
+        expect(wrapper.emitted('select')).toHaveLength(1);
+        expect(wrapper.emitted('select')[0][0]).toEqual({
+          pipeline_sources: { including: selectedSources },
+        });
       });
     });
 
@@ -76,37 +92,50 @@ describe('PipelineSourceSelector', () => {
       });
     });
 
-    it('emits update event with empty array when all sources are deselected', () => {
-      createComponent({ pipelineSources: { including: ['web', 'api'] } });
+    describe('when all sources are deselected', () => {
+      beforeEach(() => {
+        createComponent({ pipelineSources: { including: ['web', 'api'] } });
 
-      findListbox().vm.$emit('input', []);
+        findListbox().vm.$emit('input', []);
+      });
 
-      expect(wrapper.emitted('select')).toHaveLength(1);
-      expect(wrapper.emitted('select')[0][0]).toEqual({
-        pipeline_sources: { including: null },
+      it('emits update event with empty array', () => {
+        expect(wrapper.emitted('select')).toHaveLength(1);
+        expect(wrapper.emitted('select')[0][0]).toEqual({
+          pipeline_sources: { including: null },
+        });
       });
     });
 
-    it('emits remove event with all selected sources when user selects all sources', () => {
-      createComponent();
-      const allSources = Object.keys(PIPELINE_SOURCE_OPTIONS);
+    describe('when user selects all sources', () => {
+      beforeEach(() => {
+        createComponent();
+        const allSources = Object.keys(PIPELINE_SOURCE_OPTIONS);
 
-      findListbox().vm.$emit('input', allSources);
+        findListbox().vm.$emit('input', allSources);
+      });
 
-      expect(wrapper.emitted('select')).toBe(undefined);
-      expect(wrapper.emitted('remove')).toHaveLength(1);
+      it('emits remove event with all selected sources', () => {
+        expect(wrapper.emitted('select')).toBe(undefined);
+        expect(wrapper.emitted('remove')).toHaveLength(1);
+      });
     });
 
-    it('emits update event if all sources are selected for when not all sources are shown', () => {
-      createComponent({ showAllSources: false, pipelineSources: { including: ['push'] } });
+    describe('when not all sources are shown', () => {
       const selectedOptions = ['push', 'merge_request_event'];
 
-      findListbox().vm.$emit('input', selectedOptions);
+      beforeEach(() => {
+        createComponent({ showAllSources: false, pipelineSources: { including: ['push'] } });
 
-      expect(wrapper.emitted('remove')).toBe(undefined);
-      expect(wrapper.emitted('select')).toHaveLength(1);
-      expect(wrapper.emitted('select')[0][0]).toEqual({
-        pipeline_sources: { including: selectedOptions },
+        findListbox().vm.$emit('input', selectedOptions);
+      });
+
+      it('emits update event if all sources are selected', () => {
+        expect(wrapper.emitted('remove')).toBe(undefined);
+        expect(wrapper.emitted('select')).toHaveLength(1);
+        expect(wrapper.emitted('select')[0][0]).toEqual({
+          pipeline_sources: { including: selectedOptions },
+        });
       });
     });
   });

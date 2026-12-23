@@ -33,10 +33,12 @@ describe('mapShortIdsToFullGraphQlFormat', () => {
 });
 
 describe('getTimeWindowInfo', () => {
-  it.each([undefined, null, {}, { value: null }])(
-    'returns empty string when time window is the invalid value %s',
+  describe.each([undefined, null, {}, { value: null }])(
+    'when time window is the invalid value %s',
     (input) => {
-      expect(getTimeWindowInfo(input)).toBe('');
+      it('returns empty string', () => {
+        expect(getTimeWindowInfo(input)).toBe('');
+      });
     },
   );
 

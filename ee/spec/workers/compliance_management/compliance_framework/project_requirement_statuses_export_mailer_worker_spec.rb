@@ -3,8 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe ComplianceManagement::ComplianceFramework::ProjectRequirementStatusesExportMailerWorker,
-  feature_category: :compliance_management,
-  type: :worker do
+  feature_category: :compliance_management do
   describe '#perform', time_travel_to: '2023-09-22' do
     let_it_be(:user) { create :user }
     let_it_be(:group) { create :group, :private }

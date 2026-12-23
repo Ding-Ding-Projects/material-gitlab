@@ -1,7 +1,7 @@
 import DismissibleAlert from './dismissible_alert.vue';
 
 export default {
-  title: 'vue_shared/dismissible_alert',
+  title: 'vue_shared/components/dismissible_alert',
   component: DismissibleAlert,
   argTypes: {
     // Define controls for the props and attributes

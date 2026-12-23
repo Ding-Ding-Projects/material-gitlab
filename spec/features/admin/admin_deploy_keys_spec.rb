@@ -116,7 +116,7 @@ RSpec.describe 'admin deploy keys', :js, feature_category: :system_access do
 
       expect(page).to have_current_path admin_deploy_keys_path, ignore_query: true
       within_testid('deploy-keys-list', match: :first) do
-        expect(page).not_to have_content(deploy_key.title)
+        expect(page).to have_no_content(deploy_key.title)
       end
     end
   end

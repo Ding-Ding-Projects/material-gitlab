@@ -1,7 +1,7 @@
 ---
 stage: AI Coding
 group: Code Review
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Comments and threads
 description: Use comments and threads to discuss and manage work item conversations.
 ---
@@ -82,8 +82,14 @@ You can disable notifications and mentions in [group settings](../group/manage.m
 
 ### Mention a group in an issue or merge request
 
-When you mention a group in a comment, every member of the group gets a to-do item
-added to their to-do list.
+{{< history >}}
+
+- Popover for group mentions [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/431173) in GitLab 19.8.
+
+{{< /history >}}
+
+When you mention a group in a comment, GitLab creates a to-do item
+for every direct member of the group.
 
 1. In the top bar, select **Search or go to** and find your project.
 1. Go to your merge request or issue:
@@ -93,7 +99,20 @@ added to their to-do list.
    For example, `@alex`, `@alex-team`, or `@alex-team/marketing`.
 1. Select **Comment**.
 
-GitLab creates a to-do item for all the group and subgroup members.
+GitLab does not create a to-do item for members inherited from a parent group,
+or for members of the group's subgroups.
+
+To see the direct members of a group, hover over the mention in a saved comment or description.
+In the plain text editor, you can also select {{< ui text="Preview" >}}
+and hover over the mention before you comment.
+The popover shows avatars of up to six direct members, and a link to the full
+list of direct members.
+The link shows the number of direct members, which does not include pending invitations.
+If a group has more than 1,000 direct members, the link shows **1,000+**.
+If [mentions are disabled](../group/manage.md#disable-group-mentions) for the group,
+the popover says so, and the mention does not create to-do items.
+You must be signed in to see the popover.
+If you cannot view the members of the group, the popover shows no members.
 
 For more information, see [mention subgroups](../group/subgroups/_index.md#mention-subgroups).
 
@@ -115,6 +134,7 @@ To add a commit diff comment:
    - To comment on specific lines, find the line number you want to comment on. Hover over the line number,
      then select **Comment** ({{< icon name="comment" >}}). To select more lines,
      drag the **Comment** ({{< icon name="comment" >}}) icon.
+     - When the comment form appears, you can [change the range of selected lines](#edit-the-comment-line-range).
 1. Enter your comment.
 1. Submit your comment:
    - To add your comment immediately, select **Add comment now**, or use the keyboard shortcut:
@@ -134,6 +154,41 @@ The comment is not displayed on your project's **Code** > **Commits** page.
 > For example, `28719b171a056960dfdc0012b625d0b47b123196` becomes `28719b17` that links to
 > `https://gitlab.example.com/example-group/example-project/-/merge_requests/12345/diffs?commit_id=28719b171a056960dfdc0012b625d0b47b123196`.
 
+### Edit the comment line range
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/242736) in GitLab 19.3 [with a flag](../../administration/feature_flags/_index.md) named `rapid_diffs_on_mr_show`. Enabled by default.
+- Feature flag `rapid_diffs_on_mr_show` [removed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/241051) in GitLab 19.6.
+
+{{< /history >}}
+
+On the merge request **Changes** tab, when you have the comment form open,
+you can change which lines the comment applies to.
+
+You can only change the line range when you first create a comment. The option is not available after you save.
+
+To adjust the comment line range after you open the comment form:
+
+1. Select **Edit line range** ({{< icon name="pencil" >}}) to start editing. A handle
+   and a cancel button appear on the first line of the range, and another handle, which
+   receives focus, appears on the last line.
+1. Use your mouse or keyboard to adjust the range.
+   - With your mouse, drag one of the handles to a new line.
+   - With your keyboard, use the following keys:
+
+     | Key | Action |
+     |-----|--------|
+     | <kbd>Left</kbd> | Move focus to the first-line handle. |
+     | <kbd>Right</kbd> | Move focus to the last-line handle. |
+     | <kbd>Up</kbd> | Move the focused handle up to the previous line that can hold a comment. |
+     | <kbd>Down</kbd> | Move the focused handle down to the next line that can hold a comment. |
+     | <kbd>Enter</kbd> | Confirm the new range. |
+     | <kbd>Escape</kbd> | Cancel editing and keep the previous range. |
+
+A handle cannot move past a section break in the diff, denoted with `@@` syntax. To comment
+across sections, add a separate comment in each one.
+
 ## Reply to a comment by sending email
 
 If you have ["reply by email"](../../administration/reply_by_email.md) configured,
@@ -148,7 +203,7 @@ You can use [Markdown](../markdown.md) and [quick actions](../project/quick_acti
 
 ### Comment reply expiration
 
-Email replies that create standard or threaded comments are subject to a two year
+Email replies that create standard or threaded comments are subject to a two-year
 [retention policy](../../administration/reply_by_email.md#retention-policy-for-notifications).
 
 ## Edit a comment
@@ -195,7 +250,7 @@ To lock an issue or merge request:
 1. Go to your merge request or issue:
    - For merge requests, select **Code** > **Merge requests**, and find your merge request.
    - For issues, select **Plan** > **Work items**, and find your issue.
-1. In the upper-right corner, select **Merge request actions** or **Issue actions**
+1. In the upper-right corner, select **More actions** or **Issue actions**
    ({{< icon name="ellipsis_v" >}}), then select **Lock discussion**.
 
 GitLab adds a system note to the page details.
@@ -225,7 +280,7 @@ Who can be notified:
 Use internal notes to protect information added to a public issue, epic, wiki page, or merge request.
 Internal notes differ from public comments:
 
-- Only project members with least the Reporter role can view the internal note.
+- Only project members with at least the Reporter role can view the internal note.
 - You can't convert internal notes to regular comments.
 - All replies to internal notes are also internal.
 - Internal notes display an **Internal note** badge and are shown in a different
@@ -319,7 +374,7 @@ You can create a thread without replying to a standard comment.
 Prerequisites:
 
 - You must have the Guest, Planner, Reporter, Developer, Maintainer, or Owner role.
-- You must be in an issue, merge request, commit, or snippet.
+- You must be in a merge request, commit, or snippet.
 
 To create a thread:
 
@@ -338,10 +393,14 @@ To create a thread:
 - Resolvable threads for epics:
   - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/458818) in GitLab 17.5. [The new look for epics](../group/epics/_index.md#epics-as-work-items) must be enabled.
   - [Generally available](https://gitlab.com/gitlab-org/gitlab/-/issues/468310) in GitLab 18.1.
+- Resolvable threads with no replies in work items [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/632312) in GitLab 19.6.
 
 {{< /history >}}
 
 When a conversation is complete, you can resolve the thread. Resolved threads are collapsed, but users can still add comments.
+
+You can resolve a thread before anyone replies to it.
+You can't resolve a standard comment until someone replies to it and it becomes a thread.
 
 Resolved threads can be reopened later by any user who has permission to resolve threads. To reopen a resolved thread, expand the thread and select **Reopen thread**.
 
@@ -388,6 +447,7 @@ such as:
 
 - [Moved](https://gitlab.com/gitlab-org/gitlab/-/issues/454550) to GitLab Duo and changed to [beta](../../policy/development_stages_support.md#beta) in GitLab 17.3 [with a feature flag](../../administration/feature_flags/_index.md) named `summarize_notes_with_duo`. Disabled by default.
 - [Enabled by default](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/162122) in GitLab 17.4.
+- Feature flag `summarize_notes_with_duo` [removed](https://gitlab.com/gitlab-org/gitlab/-/work_items/477886) in GitLab 17.5.
 - Changed to require GitLab Duo add-on in GitLab 17.6 and later.
 - Changed to include Premium in GitLab 18.0.
 
@@ -408,7 +468,7 @@ To generate a summary of issue discussions:
 1. Select **View summary**.
 
 The comments in the issue are summarized in as many as 10 list items.
-You can ask follow up questions based on the response.
+You can ask follow-up questions based on the response.
 
 Data usage: When you use this feature, the text of all comments on the issue are sent to
 the large language model.

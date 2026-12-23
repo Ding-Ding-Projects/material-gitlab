@@ -7,9 +7,9 @@ module EE
 
       override :execute
       def execute
-        super
-
-        project.repository.log_geo_updated_event
+        super.tap do |completed|
+          project.repository.log_geo_updated_event if completed
+        end
       end
     end
   end

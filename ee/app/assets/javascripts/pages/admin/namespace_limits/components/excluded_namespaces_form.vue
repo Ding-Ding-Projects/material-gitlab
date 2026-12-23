@@ -1,9 +1,10 @@
 <script>
 import { GlFormInput, GlFormGroup, GlButton, GlAlert, GlToastMixin } from '@gitlab/ui';
+import { normalizeHeaders } from '@gitlab/frontend-utils';
 import { s__ } from '~/locale';
 import Api, { DEFAULT_PER_PAGE } from '~/api';
 import axios from '~/lib/utils/axios_utils';
-import { normalizeHeaders, parseIntPagination } from '~/lib/utils/common_utils';
+import { parseIntPagination } from '~/lib/utils/common_utils';
 import {
   GROUP_TOGGLE_TEXT,
   GROUP_HEADER_TEXT,
@@ -25,9 +26,6 @@ export default {
   mixins: [GlToastMixin],
   emits: ['added'],
   i18n: {
-    idLabel: s__('NamespaceLimits|Exclude namespace'),
-    reasonLabel: s__('NamespaceLimits|Reason'),
-    reasonPlaceholder: s__(`NamespaceLimits|Reason for excluding this namespace`),
     toggleText: GROUP_TOGGLE_TEXT,
     selectGroup: GROUP_HEADER_TEXT,
   },
@@ -112,7 +110,7 @@ export default {
   <form @submit="submit">
     <entity-select
       ref="entitySelect"
-      :label="$options.i18n.idLabel"
+      :label="s__('NamespaceLimits|Exclude namespace')"
       input-name="excluded_namespace_id"
       input-id="excluded_namespace_id"
       :header-text="$options.i18n.selectGroup"
@@ -131,10 +129,10 @@ export default {
       </template>
     </entity-select>
 
-    <gl-form-group :label="$options.i18n.reasonLabel">
+    <gl-form-group :label="s__('NamespaceLimits|Reason')">
       <gl-form-input
         v-model="excludingReason"
-        :placeholder="$options.i18n.reasonPlaceholder"
+        :placeholder="s__(`NamespaceLimits|Reason for excluding this namespace`)"
         width="xl"
         autocomplete="off"
         required

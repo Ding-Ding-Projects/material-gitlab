@@ -14,7 +14,7 @@ import {
 import { escape } from 'lodash-es';
 import { mapActions, mapState } from 'pinia';
 import { keysFor, MR_TOGGLE_REVIEW } from '~/behaviors/shortcuts/keybindings';
-import { shouldDisableShortcuts } from '~/behaviors/shortcuts/shortcuts_toggle';
+import { keyboardShortcutsDisabled } from '~/behaviors/shortcuts/shortcuts_disabled';
 import SafeHtml from '~/vue_shared/directives/safe_html';
 import { scrollToElement } from '~/lib/utils/scroll_utils';
 import { truncateSha } from '~/lib/utils/text_utility';
@@ -26,7 +26,6 @@ import { useLegacyDiffs } from '~/diffs/stores/legacy_diffs';
 import { useNotes } from '~/notes/store/legacy_notes';
 import { useCodeReview } from '~/diffs/stores/code_review';
 import { DIFF_FILE_AUTOMATIC_COLLAPSE } from '../constants';
-import diffsEventHub from '../event_hub';
 import { DIFF_FILE_HEADER } from '../i18n';
 import { collapsedType, isCollapsed } from '../utils/diff_file';
 import DiffStats from './diff_stats.vue';
@@ -55,7 +54,6 @@ export default {
   i18n: {
     ...DIFF_FILE_HEADER,
     compareButtonLabel: __('Compare submodule commit revisions'),
-    fileModeTooltip: __('File permissions'),
   },
   props: {
     discussionPath: {
@@ -271,12 +269,11 @@ export default {
     fileReviewTooltip() {
       const { description } = MR_TOGGLE_REVIEW;
       const keys = keysFor(MR_TOGGLE_REVIEW);
-      return shouldDisableShortcuts()
+      return keyboardShortcutsDisabled()
         ? description
         : sanitize(`${description} ${createHotkeyHtml(keys[0])}`);
     },
     handleToggleFile() {
-      diffsEventHub.$emit('set-file-active', this.diffFile.file_hash);
       this.setFileForcedOpen({
         filePath: this.diffFile.file_path,
         forced: false,
@@ -384,7 +381,6 @@ export default {
           v-gl-tooltip
           :title="filePath"
           class="file-title-name"
-          data-container="body"
           data-testid="file-name-content"
         >
           {{ filePath }}
@@ -408,7 +404,7 @@ export default {
         ref="fileMode"
         v-gl-tooltip.hover.focus
         class="gl-mr-2 gl-text-subtle"
-        :title="$options.i18n.fileModeTooltip"
+        :title="__('File permissions')"
       >
         {{ diffFile.a_mode }} → {{ diffFile.b_mode }}
       </small>
@@ -475,7 +471,11 @@ export default {
           :toggle-text="$options.i18n.optionsDropdownTitle"
           text-sr-only
         >
-          <gl-disclosure-dropdown-item ref="viewButton" :item="viewFileDropdownItem" />
+          <gl-disclosure-dropdown-item
+            v-if="diffFile.view_path"
+            ref="viewButton"
+            :item="viewFileDropdownItem"
+          />
           <template v-if="showEditButton">
             <gl-disclosure-dropdown-item
               v-if="diffFile.edit_path && (diffFile.can_modify_blob || canCurrentUserFork)"

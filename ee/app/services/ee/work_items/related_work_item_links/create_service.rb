@@ -13,15 +13,17 @@ module EE
           end
 
           result = if sync_related_epic_link?
+                     response = nil
+
                      ApplicationRecord.transaction do
                        response = super
-                       if response[:status] == :error
-                         raise ::WorkItems::SyncAsEpic::SyncAsEpicError.new(response[:message], response[:http_status])
-                       end
+                       # Partial failures can leave saved links, so roll back without reporting a sync error.
+                       raise ActiveRecord::Rollback if response[:status] == :error
 
                        create_synced_related_epic_link!
-                       response
                      end
+
+                     response
                    else
                      super
                    end
@@ -36,7 +38,7 @@ module EE
         rescue ::WorkItems::SyncAsEpic::SyncAsEpicError => error
           ::Gitlab::ErrorTracking.track_exception(error, work_item_id: issuable.id)
 
-          error(error.message, error.http_status || 422)
+          error(error.message, 422)
         end
 
         private

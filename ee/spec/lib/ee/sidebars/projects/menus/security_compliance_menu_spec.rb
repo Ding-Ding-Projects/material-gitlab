@@ -3,7 +3,9 @@
 require 'spec_helper'
 
 RSpec.describe Sidebars::Projects::Menus::SecurityComplianceMenu, feature_category: :navigation do
-  let_it_be(:project) { create(:project) }
+  # Reloaded so the `secrets_manager` association cached on the shared record
+  # does not leak between examples that provision it differently.
+  let_it_be_with_reload(:project) { create(:project) }
 
   let(:user) { project.first_owner }
   let(:show_promotions) { true }
@@ -96,7 +98,30 @@ RSpec.describe Sidebars::Projects::Menus::SecurityComplianceMenu, feature_catego
         end
 
         it 'includes all the security configuration paths' do
-          expect(subject.active_routes[:path]).to match_array expected_security_configuration_paths
+          expect(items.active_routes[:path]).to match_array expected_security_configuration_paths
+        end
+      end
+
+      describe 'New indicator' do
+        let(:nav_item) { items }
+        let(:callout_feature_name) { 'security_configuration_nav_indicator' }
+
+        before do
+          stub_licensed_features(security_scan_profiles: true)
+        end
+
+        it_behaves_like 'a security nav item with the New indicator'
+
+        context 'when the user is a Developer' do
+          let(:user) { create(:user, developer_of: project) }
+
+          around do |example|
+            travel_to(::Security::NavIndicator::EXPIRES_ON - 1.day) { example.run }
+          end
+
+          it 'does not add a badge to the menu item' do
+            expect(items.badge).to be_nil
+          end
         end
       end
     end
@@ -106,6 +131,13 @@ RSpec.describe Sidebars::Projects::Menus::SecurityComplianceMenu, feature_catego
 
       context 'when show_discover_project_security is true' do
         it { is_expected.not_to be_nil }
+
+        it 'exposes Feature Library metadata', :aggregate_failures do
+          serialized = items.serialize_for_super_sidebar
+
+          expect(serialized[:library_icon]).to eq('shield')
+          expect(serialized[:description]).to be_present
+        end
       end
 
       context 'when show_discover_project_security is not true' do
@@ -217,7 +249,94 @@ RSpec.describe Sidebars::Projects::Menus::SecurityComplianceMenu, feature_catego
       end
     end
 
+    describe 'Policy Store' do
+      # The experiment is opted into on the root group's settings, so this needs a group-owned
+      # project rather than the personal-namespace project the rest of this file uses.
+      let_it_be_with_reload(:store_group) { create(:group) }
+      let_it_be(:store_project) { create(:project, group: store_group) }
+      let_it_be(:store_owner) { create(:user, owner_of: store_group) }
+      let_it_be(:store_guest) { create(:user, guest_of: store_group) }
+
+      let(:item_id) { :policy_store }
+      let(:project) { store_project }
+      let(:user) { store_owner }
+
+      before do
+        allow(::Govern::PolicyPlatform).to receive(:enabled?).and_return(true)
+        stub_licensed_features(security_orchestration_policies: true)
+        stub_application_setting(policy_store_experiment_enabled: true)
+        store_group.namespace_settings.update!(policy_store_experiment_enabled: true)
+      end
+
+      it { is_expected.not_to be_nil }
+
+      it 'links to the read-only project surface' do
+        expect(items.title).to eq('Policy store')
+        expect(items.link).to include('/-/security/policy_store')
+      end
+
+      it 'exposes Feature Library metadata', :aggregate_failures do
+        serialized = items.serialize_for_super_sidebar
+
+        expect(serialized[:tier]).to eq(:ultimate)
+        expect(serialized).to include(:description, :library_icon)
+      end
+
+      context 'when the security_policies_v2 feature flag is disabled' do
+        before do
+          stub_feature_flags(security_policies_v2: false)
+        end
+
+        it { is_expected.to be_nil }
+      end
+
+      context 'when the experiment is disabled at the instance level' do
+        before do
+          stub_application_setting(policy_store_experiment_enabled: false)
+        end
+
+        it { is_expected.to be_nil }
+      end
+
+      context 'when the experiment is disabled for the root group' do
+        before do
+          store_group.namespace_settings.update!(policy_store_experiment_enabled: false)
+        end
+
+        it { is_expected.to be_nil }
+      end
+
+      # A guest rather than a nil user: a nil user is already rejected by
+      # can_access_some_page?, so it would pass even without the permission check.
+      context 'when the user cannot read policies' do
+        let(:user) { store_guest }
+
+        it { is_expected.to be_nil }
+      end
+
+      context 'when the feature is not licensed' do
+        before do
+          stub_licensed_features(security_orchestration_policies: false)
+        end
+
+        it { is_expected.to be_nil }
+      end
+
+      # The experiment is opted into on the root group, so a project with no
+      # group can never be in it however the instance setting is configured.
+      context 'when the project is in a personal namespace' do
+        let_it_be(:personal_project) { create(:project) }
+
+        let(:project) { personal_project }
+        let(:user) { personal_project.first_owner }
+
+        it { is_expected.to be_nil }
+      end
+    end
+
     describe 'Dependency Firewall', :saas_dependency_firewall do
+      include Security::PolicyAvailabilityHelpers
+
       # The firewall is enabled on the root group's settings, so this needs a group-owned project
       # rather than the personal-namespace project the rest of this file uses.
       let_it_be_with_reload(:root_group) { create(:group) }
@@ -236,9 +355,9 @@ RSpec.describe Sidebars::Projects::Menus::SecurityComplianceMenu, feature_catego
 
       it { is_expected.not_to be_nil }
 
-      context 'when the dependency_firewall_phase1 feature flag is disabled' do
+      context 'when the dependency_firewall_access feature flag is disabled' do
         before do
-          stub_feature_flags(dependency_firewall_phase1: false)
+          stub_feature_flags(dependency_firewall_access: false)
         end
 
         it { is_expected.to be_nil }
@@ -258,6 +377,22 @@ RSpec.describe Sidebars::Projects::Menus::SecurityComplianceMenu, feature_catego
         end
 
         it { is_expected.to be_nil }
+      end
+
+      context 'when the root namespace is monitoring the dependency firewall' do
+        before do
+          stub_dependency_firewall_monitoring(root_group, security_orchestration_policies: true)
+        end
+
+        it { is_expected.not_to be_nil }
+
+        context 'when the dependency_firewall_monitor_mode feature flag is disabled' do
+          before do
+            stub_feature_flags(dependency_firewall_monitor_mode: false)
+          end
+
+          it { is_expected.to be_nil }
+        end
       end
 
       # a guest, not a nil user: a nil user is already rejected by can_access_some_page?,
@@ -387,16 +522,20 @@ RSpec.describe Sidebars::Projects::Menus::SecurityComplianceMenu, feature_catego
     describe 'Secrets manager' do
       let(:item_id) { :secrets_manager }
       let_it_be_with_reload(:secrets_manager) { build(:project_secrets_manager, project: project) }
+      let_it_be(:reporter) { create(:user).tap { |u| project.add_reporter(u) } }
+
+      let(:secrets_manager_menu_item) do
+        described_class.new(context).renderable_items.find { |i| i.item_id == item_id }
+      end
 
       before_all do
         secrets_manager.activate!
       end
 
       before do
-        # SM availability requires (FF AND enrollment); the entitlement-aware
-        # policy also requires an entitled namespace. Enroll + entitle by default
-        # so positive-path tests are reachable. Negative-path tests override the
-        # FF, license, or enrollment as needed.
+        # SM availability requires enrollment; the entitlement-aware policy also
+        # requires an entitled namespace. Enroll + entitle by default so positive-path
+        # tests are reachable. Negative-path tests override the license or enrollment.
         enroll_instance_in_secrets_manager
       end
 
@@ -409,10 +548,6 @@ RSpec.describe Sidebars::Projects::Menus::SecurityComplianceMenu, feature_catego
       end
 
       context 'with the New badge' do
-        let(:secrets_manager_menu_item) do
-          described_class.new(context).renderable_items.find { |i| i.item_id == item_id }
-        end
-
         it_behaves_like 'secrets manager nav item with a New badge'
       end
 
@@ -436,15 +571,6 @@ RSpec.describe Sidebars::Projects::Menus::SecurityComplianceMenu, feature_catego
         it { is_expected.to be_nil }
       end
 
-      context 'when feature flag is disabled' do
-        before do
-          stub_feature_flags(secrets_manager: false)
-          stub_licensed_features(native_secrets_management: true)
-        end
-
-        it { is_expected.to be_nil }
-      end
-
       context 'when feature license is disabled' do
         before do
           stub_licensed_features(native_secrets_management: false)
@@ -453,27 +579,33 @@ RSpec.describe Sidebars::Projects::Menus::SecurityComplianceMenu, feature_catego
         it { is_expected.to be_nil }
       end
 
-      context 'when the paid experience is disabled' do
-        # Exercises the legacy "provisioned and active" gate (the flag defaults to enabled in tests).
+      context 'when not on SaaS' do
         before do
-          stub_feature_flags(secrets_manager_paid_experience: false)
           stub_licensed_features(native_secrets_management: true)
         end
 
-        context 'when secrets manager is not active' do
-          before do
-            secrets_manager.update!(status: SecretsManagement::ProjectSecretsManager::STATUSES[:deprovisioning])
-          end
+        context 'when secrets manager is active' do
+          let(:user) { reporter }
 
-          it { is_expected.to be_nil }
+          it 'shows the item to a Reporter without looking up OpenBao capabilities' do
+            expect(::SecretsManagement::UserPermissions::ProjectEffectiveCapabilitiesService).not_to receive(:new)
+
+            expect(secrets_manager_menu_item).not_to be_nil
+          end
         end
       end
 
-      context 'when the paid experience is enabled' do
+      context 'on SaaS', :saas do
         # The entitlement is resolved for the project's root namespace, which must be a root group.
         let_it_be(:group) { create(:group) }
+        # On SaaS a project is available only once its namespace is enrolled.
+        let_it_be(:enrollment) { create(:secrets_manager_namespace_enrollment, namespace: group) }
         let_it_be(:group_project) { create(:project, group: group) }
+        let_it_be(:owner) { create(:user).tap { |u| group_project.add_owner(u) } }
         let_it_be(:reporter) { create(:user).tap { |u| group_project.add_reporter(u) } }
+        let_it_be_with_reload(:group_project_secrets_manager) do
+          create(:project_secrets_manager, project: group_project)
+        end
 
         let(:user) { reporter }
         let(:context) do
@@ -483,8 +615,11 @@ RSpec.describe Sidebars::Projects::Menus::SecurityComplianceMenu, feature_catego
           )
         end
 
+        before_all do
+          group_project_secrets_manager.activate!
+        end
+
         before do
-          stub_feature_flags(secrets_manager: group_project)
           stub_licensed_features(native_secrets_management: true)
         end
 
@@ -494,7 +629,7 @@ RSpec.describe Sidebars::Projects::Menus::SecurityComplianceMenu, feature_catego
               stub_secrets_manager_entitlement(state: state)
             end
 
-            it 'shows an enabled link' do
+            it 'shows the item to a Reporter' do
               expect(items).not_to be_nil
             end
           end
@@ -518,7 +653,10 @@ RSpec.describe Sidebars::Projects::Menus::SecurityComplianceMenu, feature_catego
 
         context 'when secrets manager is not provisioned but the namespace is entitled' do
           let_it_be(:unprovisioned_project) { create(:project, group: group) }
+          let_it_be(:owner) { create(:user).tap { |u| unprovisioned_project.add_owner(u) } }
           let_it_be(:reporter) { create(:user).tap { |u| unprovisioned_project.add_reporter(u) } }
+          let_it_be(:developer) { create(:user).tap { |u| unprovisioned_project.add_developer(u) } }
+          let_it_be(:maintainer) { create(:user).tap { |u| unprovisioned_project.add_maintainer(u) } }
 
           let(:context) do
             Sidebars::Projects::Context.new(
@@ -527,13 +665,135 @@ RSpec.describe Sidebars::Projects::Menus::SecurityComplianceMenu, feature_catego
             )
           end
 
-          before do
-            stub_feature_flags(secrets_manager: unprovisioned_project)
-            stub_secrets_manager_entitlement(state: :trial)
+          let_it_be(:group_owner) { create(:user).tap { |u| group.add_owner(u) } }
+
+          provisioning_roles = %i[owner maintainer developer]
+
+          %i[trial paid offline_paid].each do |state|
+            context "when the entitlement state is #{state}" do
+              before do
+                stub_secrets_manager_entitlement(state: state)
+              end
+
+              # Reporters can neither provision nor start the trial or enable the add-on.
+              it { is_expected.to be_nil }
+
+              it 'does not resolve OpenBao capabilities' do
+                expect(::SecretsManagement::UserPermissions::ProjectEffectiveCapabilitiesService)
+                  .not_to receive(:new)
+
+                secrets_manager_menu_item
+              end
+
+              provisioning_roles.each do |role|
+                context "when the user is a project #{role}" do
+                  let(:user) { public_send(role) }
+
+                  it 'shows the item, since they can provision' do
+                    expect(items).not_to be_nil
+                  end
+                end
+              end
+
+              context 'when the user is a top-level group Owner' do
+                let(:user) { group_owner }
+
+                it 'shows the item, since they can start the trial' do
+                  expect(items).not_to be_nil
+                end
+              end
+            end
           end
 
-          it 'shows an enabled link before provisioning' do
-            expect(items).not_to be_nil
+          # `blocked` denies writes, so provisioning is off the table, but the page still renders
+          # its setup state and the trial action for a top-level group Owner.
+          context 'when the entitlement state is blocked' do
+            before do
+              stub_secrets_manager_entitlement(state: :blocked)
+            end
+
+            provisioning_roles.each do |role|
+              context "when the user is a project #{role}" do
+                let(:user) { public_send(role) }
+
+                it { is_expected.to be_nil }
+              end
+            end
+
+            context 'when the user is a top-level group Owner' do
+              let(:user) { group_owner }
+
+              it 'shows the item' do
+                expect(items).not_to be_nil
+              end
+            end
+          end
+
+          # Projects deny reads in `trial_eligible`, so both the page and the item stay hidden.
+          %i[trial_eligible ineligible].each do |state|
+            context "when the entitlement state is #{state}" do
+              let(:user) { group_owner }
+
+              before do
+                stub_secrets_manager_entitlement(state: state)
+              end
+
+              it { is_expected.to be_nil }
+            end
+          end
+        end
+
+        context 'when secrets manager is provisioning' do
+          let_it_be(:provisioning_project) { create(:project, group: group) }
+          let_it_be(:owner) { create(:user).tap { |u| provisioning_project.add_owner(u) } }
+          let_it_be(:reporter) { create(:user).tap { |u| provisioning_project.add_reporter(u) } }
+          let_it_be(:provisioning_sm) { create(:project_secrets_manager, project: provisioning_project) }
+
+          let(:context) do
+            Sidebars::Projects::Context.new(
+              current_user: user, container: provisioning_project,
+              show_promotions: show_promotions, show_discover_project_security: show_discover_project_security
+            )
+          end
+
+          let_it_be(:group_owner) { create(:user).tap { |u| group.add_owner(u) } }
+
+          %i[trial paid offline_paid].each do |state|
+            context "when the entitlement state is #{state}" do
+              before do
+                stub_secrets_manager_entitlement(state: state)
+              end
+
+              it { is_expected.to be_nil }
+
+              context 'when the user is a project Owner' do
+                let(:user) { owner }
+
+                it 'shows the item while provisioning' do
+                  expect(items).not_to be_nil
+                end
+              end
+            end
+          end
+
+          context 'when the entitlement state is blocked' do
+            before do
+              stub_secrets_manager_entitlement(state: :blocked)
+            end
+
+            context 'when the user is a project Owner' do
+              let(:user) { owner }
+
+              it { is_expected.to be_nil }
+            end
+
+            context 'when the user is a top-level group Owner' do
+              let(:user) { group_owner }
+
+              it 'shows the item while provisioning' do
+                expect(items).not_to be_nil
+              end
+            end
           end
         end
       end
@@ -620,11 +880,11 @@ RSpec.describe Sidebars::Projects::Menus::SecurityComplianceMenu, feature_catego
         stub_licensed_features(native_secrets_management: true)
       end
 
-      it 'exposes Feature Library metadata without a tier', :aggregate_failures do
+      it 'exposes Feature Library metadata with add_on tier', :aggregate_failures do
         serialized = item.serialize_for_super_sidebar
 
-        expect(serialized).to include(:description, :library_icon)
-        expect(serialized[:tier]).to be_nil
+        expect(serialized).to include(:description, :library_icon, :tier)
+        expect(serialized[:tier]).to eq(:add_on)
       end
     end
   end

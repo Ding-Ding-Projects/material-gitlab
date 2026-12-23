@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe Registrations::InviteWelcomeController, feature_category: :onboarding do
+  include SessionHelpers
+
   let_it_be(:group) { create(:group) }
   let_it_be(:project) { create(:project) }
 
@@ -139,6 +141,25 @@ RSpec.describe Registrations::InviteWelcomeController, feature_category: :onboar
 
           it 'redirects to the group page' do
             expect(patch_update).to redirect_to(group_path(member1.source))
+          end
+
+          context 'when the membership is awaiting approval (user cap filled before acceptance)' do
+            let!(:member1) { create(:group_member, :awaiting, user: user) }
+
+            it 'redirects to the dashboard with a pending-approval warning', :aggregate_failures do
+              expect(patch_update).to redirect_to(dashboard_projects_path)
+              expect(flash[:warning]).to eq(
+                'Your invitation has been accepted. Your access is pending approval from an owner.'
+              )
+            end
+
+            context 'when a location is stored for the user', :clean_gitlab_redis_sessions do
+              it 'redirects to the stored location' do
+                stub_session(session_data: { 'user_return_to' => explore_projects_path })
+
+                expect(patch_update).to redirect_to(explore_projects_path)
+              end
+            end
           end
 
           context 'when the new user already has more than 1 accepted group membership' do

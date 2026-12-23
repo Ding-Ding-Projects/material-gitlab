@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe Gitlab::Config::Entry::ComposableHash, :aggregate_failures do
+RSpec.describe Gitlab::Config::Entry::ComposableHash, :aggregate_failures, feature_category: :pipeline_composition do
   let(:valid_config) do
     {
       DATABASE_SECRET: 'passw0rd',
@@ -61,7 +61,7 @@ RSpec.describe Gitlab::Config::Entry::ComposableHash, :aggregate_failures do
         expect(entry[:ACCEPT_PASSWORD].key).to eq(:ACCEPT_PASSWORD)
         expect(entry[:ACCEPT_PASSWORD].metadata).to eq(name: :ACCEPT_PASSWORD)
         expect(entry[:ACCEPT_PASSWORD].parent.class).to eq(described_class)
-        expect(entry[:ACCEPT_PASSWORD].value).to eq(false)
+        expect(entry[:ACCEPT_PASSWORD].value).to be(false)
       end
 
       describe '#descendants' do

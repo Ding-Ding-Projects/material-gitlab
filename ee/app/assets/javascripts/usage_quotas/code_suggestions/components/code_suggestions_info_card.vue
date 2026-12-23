@@ -32,16 +32,8 @@ export default {
     codeSuggestionsLearnMoreLink,
   },
   i18n: {
-    description: s__(
-      `CodeSuggestions|%{linkStart}Code Suggestions%{linkEnd} uses generative AI to suggest code while you're developing.`,
-    ),
-    subscriptionTitle: s__('CodeSuggestions|Subscription'),
-    trialTitle: s__('CodeSuggestions|Trial'),
-    startDateText: __('Start date:'),
-    endDateText: __('End date:'),
     notAvailable: __('Not available'),
     purchaseSeats: __('Purchase seats'),
-    trial: s__('CodeSuggestions|trial'),
   },
   components: {
     GlButton,
@@ -81,6 +73,7 @@ export default {
   emits: ['error'],
   data() {
     return {
+      subscriptionPermissions: undefined,
       showLimitedAccessModal: false,
     };
   },
@@ -108,8 +101,8 @@ export default {
     },
     titleText() {
       return this.duoAddOnIsTrial
-        ? this.$options.i18n.trialTitle
-        : this.$options.i18n.subscriptionTitle;
+        ? s__('CodeSuggestions|Trial')
+        : s__('CodeSuggestions|Subscription');
     },
     startDate() {
       const date = this.duoAddOnStartDate;
@@ -161,7 +154,6 @@ export default {
     },
   },
   apollo: {
-    // eslint-disable-next-line @gitlab/vue-no-undef-apollo-properties
     subscriptionPermissions: {
       query: getSubscriptionPermissionsData,
       client: 'customersDotClient',
@@ -263,15 +255,21 @@ export default {
       <template #additional-info>
         <div data-testid="subscription-info">
           <div class="gl-flex gl-gap-3">
-            <span class="gl-font-bold">{{ $options.i18n.startDateText }}</span>
+            <span class="gl-font-bold">{{ __('Start date:') }}</span>
             <span>{{ startDate }}</span>
           </div>
           <div class="gl-mt-2 gl-flex gl-gap-3">
-            <span class="gl-font-bold">{{ $options.i18n.endDateText }}</span>
+            <span class="gl-font-bold">{{ __('End date:') }}</span>
             <span>{{ endDate }}</span>
           </div>
           <p class="gl-mb-0 gl-mt-4 gl-text-subtle" data-testid="description">
-            <gl-sprintf :message="$options.i18n.description">
+            <gl-sprintf
+              :message="
+                s__(
+                  `CodeSuggestions|%{linkStart}Code Suggestions%{linkEnd} uses generative AI to suggest code while you're developing.`,
+                )
+              "
+            >
               <template #link="{ content }">
                 <gl-link
                   target="_blank"

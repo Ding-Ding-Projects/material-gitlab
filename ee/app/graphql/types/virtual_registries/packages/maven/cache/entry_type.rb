@@ -10,6 +10,9 @@ module Types
             graphql_name 'MavenUpstreamCacheEntry'
             description 'Represents a cache entry for a Maven upstream.'
 
+            authorize_granular_token permissions: :read_maven_virtual_registry_upstream_cache_entry, boundary: :group,
+              boundary_type: :group
+
             implements Types::VirtualRegistries::Cache::EntryInterface
           end
           # rubocop: enable Graphql/AuthorizeTypes

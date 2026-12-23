@@ -5,7 +5,8 @@ import UpstreamsList from './upstreams_list.vue';
 
 export default {
   component: UpstreamsList,
-  title: 'ee/virtual_registries/upstreams_list',
+  title:
+    'ee/packages_and_registries/virtual_registries/components/common/registries/show/upstreams_list',
   argTypes: {
     reorderUpstream: {
       description: 'Emitted when an upstream is reordered',
@@ -88,7 +89,6 @@ const Template = (_, { argTypes }) => ({
       baseRegistry: 'VirtualRegistries::Packages::Maven::Registry',
     },
     maxRegistryUpstreamsCount: 20,
-    registryEditPath: 'edit_path',
     editUpstreamPathTemplate: 'path/:id/edit',
     showUpstreamPathTemplate: 'path/:id',
   },
@@ -103,7 +103,8 @@ Default.args = {
     {
       id: 1,
       position: 1,
-      upstream: {
+      targetUpstream: {
+        __typename: 'MavenUpstream',
         id: 1,
         name: 'Upstream title',
         description: 'Upstream description',
@@ -118,7 +119,8 @@ Default.args = {
     {
       id: 2,
       position: 2,
-      upstream: {
+      targetUpstream: {
+        __typename: 'MavenUpstream',
         id: 2,
         name: 'Upstream title 2',
         description: 'Upstream description 2',
@@ -128,6 +130,19 @@ Default.args = {
         cacheSize: '11.2 GB',
         canClearCache: false,
         artifactCount: 1,
+      },
+    },
+    {
+      id: 3,
+      position: 3,
+      targetUpstream: {
+        __typename: 'MavenLocalUpstream',
+        id: 1,
+        name: 'In-house packages',
+        cacheValidityHours: 24,
+        metadataCacheValidityHours: 1,
+        localGroup: { id: 1, fullPath: 'my-group/in-house' },
+        localProject: null,
       },
     },
   ],

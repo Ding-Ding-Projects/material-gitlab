@@ -12,10 +12,6 @@ export default {
   components: {
     RunnerPlatformsRadio,
   },
-  model: {
-    event: 'input',
-    prop: 'checked',
-  },
   props: {
     checked: {
       type: String,

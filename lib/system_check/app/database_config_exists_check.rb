@@ -6,7 +6,7 @@ module SystemCheck
       set_name 'Database config exists?'
 
       def check?
-        database_config_file = Rails.root.join('config', 'database.yml')
+        database_config_file = Rails.root.join('config/database.yml')
 
         File.exist?(database_config_file)
       end

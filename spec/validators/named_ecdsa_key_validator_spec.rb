@@ -6,13 +6,13 @@ RSpec.describe NamedEcdsaKeyValidator do
   let(:validator) { described_class.new(attributes: [:key]) }
   let!(:domain) { build(:pages_domain) }
 
-  subject { validator.validate_each(domain, :key, value) }
+  subject(:validate_key) { validator.validate_each(domain, :key, value) }
 
   context 'with empty value' do
     let(:value) { nil }
 
     it 'does not add any error if value is empty' do
-      subject
+      validate_key
 
       expect(domain.errors).to be_empty
     end
@@ -22,7 +22,7 @@ RSpec.describe NamedEcdsaKeyValidator do
     it 'does not add any error' do
       expect(value).to be_present
 
-      subject
+      validate_key
 
       expect(domain.errors).to be_empty
     end
@@ -46,7 +46,7 @@ RSpec.describe NamedEcdsaKeyValidator do
     it 'adds errors' do
       expect(value).to be_present
 
-      subject
+      validate_key
 
       expect(domain.errors[:key]).not_to be_empty
     end

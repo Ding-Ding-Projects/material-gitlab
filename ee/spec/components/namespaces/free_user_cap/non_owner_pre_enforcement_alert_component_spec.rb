@@ -34,21 +34,21 @@ RSpec.describe Namespaces::FreeUserCap::NonOwnerPreEnforcementAlertComponent, :w
     it 'renders the alert' do
       render_inline(component)
 
-      expect(page).to have_content(title)
+      expect(page).to have_text(title)
       expect(page).to have_link("the #{free_user_limit} user limit", href: help_page_path('user/free_user_limit.md'))
 
-      expect(page).to have_content(
+      expect(page).to have_text(
         "Free top-level namespaces with private visibility cannot have more than #{free_user_limit} users."
       )
-      expect(page).to have_content('August 15, 2026')
+      expect(page).to have_text('August 15, 2026')
       expect(page).to have_link('a read-only state',
         href: help_page_path('user/read_only_namespaces.md', anchor: 'read-only-namespaces')
       )
 
-      expect(page).to have_content('Contact your top-level group Owner')
-      expect(page).not_to have_link('Explore paid plans')
-      expect(page).not_to have_link('Contact sales')
-      expect(page).not_to have_link('View your seat usage')
+      expect(page).to have_text('Contact your top-level group Owner')
+      expect(page).to have_no_link('Explore paid plans')
+      expect(page).to have_no_link('Contact sales')
+      expect(page).to have_no_link('View your seat usage')
     end
 
     it 'renders all the expected tracking items' do
@@ -67,7 +67,7 @@ RSpec.describe Namespaces::FreeUserCap::NonOwnerPreEnforcementAlertComponent, :w
       it 'does not render the alert' do
         render_inline(component)
 
-        expect(page).not_to have_content(title)
+        expect(page).to have_no_text(title)
       end
     end
 
@@ -77,7 +77,7 @@ RSpec.describe Namespaces::FreeUserCap::NonOwnerPreEnforcementAlertComponent, :w
       it 'does not render the alert' do
         render_inline(component)
 
-        expect(page).not_to have_content(title)
+        expect(page).to have_no_text(title)
       end
     end
   end
@@ -90,7 +90,7 @@ RSpec.describe Namespaces::FreeUserCap::NonOwnerPreEnforcementAlertComponent, :w
     it 'does not render the alert' do
       render_inline(component)
 
-      expect(page).not_to have_content(title)
+      expect(page).to have_no_text(title)
     end
   end
 
@@ -100,7 +100,7 @@ RSpec.describe Namespaces::FreeUserCap::NonOwnerPreEnforcementAlertComponent, :w
     it 'does not render the alert' do
       render_inline(component)
 
-      expect(page).not_to have_content(title)
+      expect(page).to have_no_text(title)
     end
   end
 end

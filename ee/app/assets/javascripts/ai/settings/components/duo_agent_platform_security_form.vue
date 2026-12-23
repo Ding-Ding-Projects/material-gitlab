@@ -1,19 +1,11 @@
 <script>
 import { GlFormCheckbox, GlFormGroup } from '@gitlab/ui';
-import { s__ } from '~/locale';
 
 export default {
   name: 'DuoAgentPlatformSecurityForm',
   components: {
     GlFormCheckbox,
     GlFormGroup,
-  },
-  i18n: {
-    securityHeading: s__('AiPowered|Security'),
-    secureCheckboxLabel: s__('AiPowered|Use TLS for the GitLab Duo Agent Platform service'),
-    secureCheckboxHelpText: s__(
-      'AiPowered|Turn off only if your local service endpoint does not support TLS.',
-    ),
   },
   props: {
     value: {
@@ -32,15 +24,17 @@ export default {
 </script>
 <template>
   <gl-form-group
-    :label="$options.i18n.securityHeading"
+    :label="s__('AiPowered|Security')"
     label-for="duo-agent-platform-security-form"
     class="gl-mb-2 gl-mt-5"
   >
     <gl-form-checkbox :checked="value" @input="onSecureValueChange">
-      <span data-testid="secure-checkbox-label">{{ $options.i18n.secureCheckboxLabel }}</span>
+      <span data-testid="secure-checkbox-label">{{
+        s__('AiPowered|Use TLS for the GitLab Duo Agent Platform service')
+      }}</span>
       <template #help>
         <span data-testid="secure-checkbox-help-text">
-          {{ $options.i18n.secureCheckboxHelpText }}
+          {{ s__('AiPowered|Turn off only if your local service endpoint does not support TLS.') }}
         </span>
       </template>
     </gl-form-checkbox>

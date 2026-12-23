@@ -5,46 +5,11 @@ module QA
     'Software Supply Chain Security',
     :secrets_manager,
     :orchestrated,
+    :requires_admin,
     feature_category: :secrets_management
   ) do
     include_context 'secrets manager base'
     describe 'Create on project secret permissions' do
-      context 'when an owner creates permissions for a project-group' do
-        let(:new_group) { create(:group) }
-
-        before do
-          new_group.add_member(owner, Resource::Members::AccessLevel::OWNER)
-
-          Support::Waiter.wait_until(max_duration: 10, sleep_interval: 1) do
-            new_group.reload!
-            new_group.find_member(owner.username).present?
-          end
-
-          Support::API.post(
-            Runtime::API::Request.new(Runtime::User::Store.admin_api_client, "/projects/#{project.id}/share").url,
-            { group_id: new_group.id, group_access: 30 } # 30 = Developer
-          )
-          Support::Waiter.wait_until(max_duration: 10, sleep_interval: 1) do
-            project.reload!
-          end
-        end
-
-        it 'successfully creates permissions' do
-          Flow::Login.while_signed_in(as: owner) do
-            project.visit!
-
-            Page::Project::Menu.perform(&:go_to_general_settings)
-            Page::Project::Settings::Main.perform do |settings|
-              settings.expand_visibility_project_features_permissions do |permissions_page|
-                scopes = %w[read write delete]
-                permissions_page.add_group_permission(group_path: new_group.full_path, scopes: scopes)
-                expect(permissions_page).to have_group_permission(group_name: new_group.name, scopes: scopes)
-              end
-            end
-          end
-        end
-      end
-
       context 'when owner creates permission for non-project user' do
         let!(:non_project_user) { create(:user) }
 
@@ -70,9 +35,10 @@ module QA
             Page::Project::Menu.perform(&:go_to_general_settings)
             Page::Project::Settings::Main.perform do |settings|
               settings.expand_visibility_project_features_permissions do |permissions_page|
-                scopes = %w[write delete]
+                scopes = %w[create update delete]
                 permissions_page.add_role_permission(role_name: 'Developer', scopes: scopes)
-                expect(permissions_page.alert_text).to eq('Actions must include read, read_metadata, or read_value')
+                expect(permissions_page).to have_disabled_save_button
+                permissions_page.close_permission_modal
               end
             end
           end

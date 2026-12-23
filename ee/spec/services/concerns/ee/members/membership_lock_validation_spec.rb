@@ -8,6 +8,7 @@ RSpec.describe EE::Members::MembershipLockValidation, feature_category: :groups_
   let_it_be_with_reload(:group) { create(:group) }
   let_it_be(:project) { create(:project, group: group) }
   let(:project_without_group) { build(:project, group: nil, namespace: create(:namespace)) }
+  let(:current_user) { build_stubbed(:user) }
 
   describe '#membership_locked?' do
     context 'when source is a Group' do
@@ -27,12 +28,18 @@ RSpec.describe EE::Members::MembershipLockValidation, feature_category: :groups_
       end
 
       context 'when project has a group' do
-        it 'delegates to project.membership_locked?' do
-          allow(project).to receive(:membership_locked?).and_return(true)
-          expect(membership_locked?(project)).to be true
+        it 'delegates to project.membership_locked_for? with the current user' do
+          expect(project).to receive(:membership_locked_for?)
+            .with(current_user, service_account: false).and_return(true)
 
-          allow(project).to receive(:membership_locked?).and_return(false)
-          expect(membership_locked?(project)).to be false
+          expect(membership_locked?(project)).to be true
+        end
+
+        it 'passes the service account flag through' do
+          expect(project).to receive(:membership_locked_for?)
+            .with(current_user, service_account: true).and_return(false)
+
+          expect(membership_locked?(project, service_account: true)).to be false
         end
       end
     end

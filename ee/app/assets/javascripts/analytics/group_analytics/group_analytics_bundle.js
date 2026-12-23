@@ -1,5 +1,5 @@
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
-import { parseBoolean } from '~/lib/utils/common_utils';
 import GroupActivityCard from './components/group_activity_card.vue';
 
 export default () => {
@@ -13,7 +13,6 @@ export default () => {
     groupBillingsPath,
     groupSubscriptionPlanName,
     groupFullPath,
-    groupName,
     mergeRequestsMetricLink,
     issuesMetricLink,
     newMembersMetricLink,
@@ -28,7 +27,6 @@ export default () => {
       groupBillingsPath,
       groupSubscriptionPlanName,
       groupFullPath,
-      groupName,
       mergeRequestsMetricLink,
       issuesMetricLink,
       newMembersMetricLink,

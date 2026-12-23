@@ -27,12 +27,18 @@ module Projects
     attr_reader :user, :group_id
 
     def group
-      Group.with_route.find_by_id(group_id)
+      # Preloading the inherited settings keeps the :create_projects check below at a constant
+      # query count: both the archived and scheduled-for-deletion conditions read from it
+      # instead of walking ancestors per call.
+      # rubocop: disable CodeReuse/ActiveRecord -- preloading here is the point, see comment above
+      Group.with_route.preload(:namespace_settings_with_ancestors_inherited_settings).find_by_id(group_id)
+      # rubocop: enable CodeReuse/ActiveRecord
     end
     strong_memoize_attr :group
 
     def templates_available?
-      user && group && user.can?(:create_projects, group) && group.group_project_template_available?
+      user && group && Ability.allowed?(user, :create_projects, group) &&
+        ::Projects::GroupTemplateAvailability.new(group).group_project_template_available?
     end
 
     def template_groups

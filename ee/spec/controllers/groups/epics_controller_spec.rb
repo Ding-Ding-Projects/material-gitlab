@@ -5,10 +5,10 @@ require 'spec_helper'
 RSpec.describe Groups::EpicsController, feature_category: :portfolio_management do
   using RSpec::Parameterized::TableSyntax
 
-  let(:group) { create(:group, :private) }
-  let(:epic) { create(:epic, group: group) }
-  let(:user)  { create(:user) }
-  let(:label) { create(:group_label, group: group, title: 'Bug') }
+  let_it_be(:group) { create(:group, :private) }
+  let_it_be_with_reload(:epic) { create(:epic, group: group) }
+  let_it_be_with_reload(:user) { create(:user) }
+  let_it_be(:label) { create(:group_label, group: group, title: 'Bug') }
 
   before do
     sign_in(user)
@@ -55,11 +55,14 @@ RSpec.describe Groups::EpicsController, feature_category: :portfolio_management 
 
     describe "GET #index" do
       let!(:epic_list) { create_list(:epic, 2, group: group) }
-      let(:epic_type) { WorkItems::TypesFramework::Provider.new(group).find_by_base_type(:epic) }
+      let(:epic_type) { build(:work_item_system_defined_type, :epic) }
+
+      before_all do
+        group.add_developer(user)
+      end
 
       before do
         sign_in(user)
-        group.add_developer(user)
       end
 
       it 'redirects to work items path with epic type id filter' do
@@ -77,9 +80,12 @@ RSpec.describe Groups::EpicsController, feature_category: :portfolio_management 
     end
 
     describe 'GET #discussions' do
+      before_all do
+        group.add_developer(user)
+      end
+
       before do
         sign_in(user)
-        group.add_developer(user)
       end
 
       context 'when issue note is returned' do
@@ -128,7 +134,7 @@ RSpec.describe Groups::EpicsController, feature_category: :portfolio_management 
 
     describe 'GET #new' do
       context 'with authenticated user' do
-        before do
+        before_all do
           group.add_developer(user)
         end
 
@@ -188,7 +194,7 @@ RSpec.describe Groups::EpicsController, feature_category: :portfolio_management 
 
       context 'when format is HTML' do
         context 'when epic does not exist' do
-          before do
+          before_all do
             group.add_developer(user)
           end
 
@@ -205,7 +211,7 @@ RSpec.describe Groups::EpicsController, feature_category: :portfolio_management 
         end
 
         context 'when user is developer+' do
-          before do
+          before_all do
             group.add_developer(user)
           end
 
@@ -219,7 +225,7 @@ RSpec.describe Groups::EpicsController, feature_category: :portfolio_management 
           end
 
           context 'when user is developer+' do
-            before do
+            before_all do
               group.add_developer(user)
             end
 
@@ -227,8 +233,11 @@ RSpec.describe Groups::EpicsController, feature_category: :portfolio_management 
           end
 
           context 'when user is guest' do
-            before do
+            before_all do
               group.add_guest(user)
+            end
+
+            before do
               sign_in(user)
             end
 
@@ -256,7 +265,7 @@ RSpec.describe Groups::EpicsController, feature_category: :portfolio_management 
         it_behaves_like 'disabled when using an external authorization service' do
           subject { show_epic }
 
-          before do
+          before_all do
             group.add_developer(user)
           end
         end
@@ -281,7 +290,7 @@ RSpec.describe Groups::EpicsController, feature_category: :portfolio_management 
         end
 
         context 'when epic does not exist' do
-          before do
+          before_all do
             group.add_developer(user)
           end
 
@@ -307,7 +316,7 @@ RSpec.describe Groups::EpicsController, feature_category: :portfolio_management 
         }
       end
 
-      before do
+      before_all do
         group.add_developer(user)
       end
 
@@ -368,11 +377,11 @@ RSpec.describe Groups::EpicsController, feature_category: :portfolio_management 
     end
 
     describe 'GET #realtime_changes' do
-      subject { get :realtime_changes, params: { group_id: group, id: epic.to_param } }
+      subject(:get_realtime_changes) { get :realtime_changes, params: { group_id: group, id: epic.to_param } }
 
       it 'returns epic' do
         group.add_developer(user)
-        subject
+        get_realtime_changes
 
         expect(response.media_type).to eq 'application/json'
         expect(json_response).to include('title_text', 'title', 'description', 'description_text')
@@ -380,14 +389,14 @@ RSpec.describe Groups::EpicsController, feature_category: :portfolio_management 
 
       context 'with unauthorized user' do
         it 'returns a not found 404 response' do
-          subject
+          get_realtime_changes
 
           expect(response).to have_gitlab_http_status(:not_found)
         end
       end
 
       it_behaves_like 'disabled when using an external authorization service' do
-        before do
+        before_all do
           group.add_developer(user)
         end
       end
@@ -412,11 +421,21 @@ RSpec.describe Groups::EpicsController, feature_category: :portfolio_management 
         expect(response).to have_gitlab_http_status(:see_other)
         expect(controller).to set_flash[:notice].to(/The epic was successfully deleted\./)
       end
+
+      it "rejects an owner without delete_epic" do
+        group.add_owner(user)
+        stub_ability(user, epic, delete_epic: false)
+
+        delete :destroy, params: { group_id: group, id: epic.to_param, destroy_confirm: true }
+
+        expect(response).to have_gitlab_http_status(:not_found)
+        expect(Epic.exists?(epic.id)).to be(true)
+      end
     end
 
     describe 'POST #bulk_update' do
       context 'with correct params' do
-        subject { post :bulk_update, params: params, format: :json }
+        subject(:post_bulk_update) { post :bulk_update, params: params, format: :json }
 
         let(:label1) { create(:group_label, group: group) }
         let(:label2) { create(:group_label, group: group) }
@@ -432,25 +451,27 @@ RSpec.describe Groups::EpicsController, feature_category: :portfolio_management 
           }
         end
 
+        before_all do
+          group.add_reporter(user)
+        end
+
         before do
           sign_in(user)
-          group.add_reporter(user)
         end
 
         context 'when group bulk edit feature is disabled' do
           before do
             stub_licensed_features(group_bulk_edit: false, epics: true)
-            group.add_reporter(user)
           end
 
           it 'returns status 404' do
-            subject
+            post_bulk_update
 
             expect(response).to have_gitlab_http_status(:not_found)
           end
 
           it 'does not update merge requests milestone' do
-            subject
+            post_bulk_update
 
             epics.each { |epic| expect(epic.reload.labels).to eq([label1]) }
           end
@@ -462,13 +483,13 @@ RSpec.describe Groups::EpicsController, feature_category: :portfolio_management 
           end
 
           it 'returns status 200' do
-            subject
+            post_bulk_update
 
             expect(response).to have_gitlab_http_status(:ok)
           end
 
           it 'updates epics labels' do
-            subject
+            post_bulk_update
 
             epics.each { |epic| expect(epic.reload.labels).to eq([label2]) }
           end

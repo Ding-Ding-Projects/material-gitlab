@@ -99,12 +99,100 @@ RSpec.describe Gitlab::Llm::AiGateway::Completions::Base, feature_category: :ai_
       it_behaves_like 'executing successfully'
     end
 
+    context 'when no AI Gateway URL is set' do
+      before do
+        stub_application_setting(ai_gateway_url: nil)
+      end
+
+      context 'and the instance is on an offline cloud license' do
+        let(:http_response) { nil }
+        let(:processed_response) do
+          {
+            'detail' => 'An offline cloud license is not issued a cloud connector access token, so this request ' \
+              'would reach the cloud connector without one. Set the "Local AI Gateway URL" in your GitLab Duo settings'
+          }
+        end
+
+        before do
+          create_current_license(cloud_licensing_enabled: true, offline_cloud_licensing_enabled: true)
+        end
+
+        it_behaves_like 'executing successfully'
+
+        it 'does not request the AI Gateway' do
+          allow(Gitlab::Llm::GraphqlSubscriptionResponseService).to receive(:new).and_return(response_service)
+          allow(response_service).to receive(:execute)
+
+          expect(client).not_to receive(:complete_prompt)
+
+          execute
+        end
+      end
+
+      context 'and the instance is on an online cloud license' do
+        before do
+          create_current_license(cloud_licensing_enabled: true)
+        end
+
+        it_behaves_like 'executing successfully'
+      end
+
+      context 'and the instance has no license' do
+        before do
+          allow(License).to receive(:current).and_return(nil)
+        end
+
+        it_behaves_like 'executing successfully'
+      end
+    end
+
     context 'when an unexpected error is raised' do
       let(:processed_response) { { 'detail' => 'An unexpected error has occurred.' } }
 
       before do
         allow(::Ai::AmazonQ).to receive(:connected?).and_return(false)
+        allow(::Gitlab::AiGateway).to receive(:no_cloud_connector_token?).and_return(false)
         allow(Gitlab::Json).to receive(:parse).and_raise(StandardError)
+      end
+
+      it_behaves_like 'executing successfully'
+    end
+
+    context 'when a gateway rate limit error is raised' do
+      let(:rate_limit_error) do
+        Gitlab::Llm::Concerns::ExponentialBackoff::GatewayRateLimitError.new(
+          'Rate limited by the AI Gateway (prompts_actor_limit)'
+        )
+      end
+
+      let(:processed_response) do
+        { 'detail' => 'An unexpected error has occurred.', 'error_code' => 'rate_limited' }
+      end
+
+      before do
+        allow(::Ai::AmazonQ).to receive(:connected?).and_return(false)
+        allow(::Gitlab::AiGateway).to receive(:no_cloud_connector_token?).and_return(false)
+        allow(Gitlab::Json).to receive(:parse).and_raise(rate_limit_error)
+      end
+
+      it_behaves_like 'executing successfully'
+    end
+
+    context 'when a generic rate limit error is raised' do
+      let(:rate_limit_error) do
+        Gitlab::Llm::Concerns::ExponentialBackoff::RateLimitError.new(
+          'Maximum number of retries (3) exceeded.'
+        )
+      end
+
+      let(:processed_response) do
+        { 'detail' => 'An unexpected error has occurred.' }
+      end
+
+      before do
+        allow(::Ai::AmazonQ).to receive(:connected?).and_return(false)
+        allow(::Gitlab::AiGateway).to receive(:no_cloud_connector_token?).and_return(false)
+        allow(Gitlab::Json).to receive(:parse).and_raise(rate_limit_error)
       end
 
       it_behaves_like 'executing successfully'

@@ -38,32 +38,45 @@ describe('<LanguageSwitcher />', () => {
     expect(hk.attributes('lang')).toBe('zh-HK');
   });
 
-  it('sets preferred locale when provided', () => {
-    createComponent({
-      preferredLocale: ES,
+  describe('with a preferred locale', () => {
+    beforeEach(() => {
+      createComponent({
+        preferredLocale: ES,
+      });
     });
 
-    expect(getPreferredLanguage()).toBe(ES.text);
+    it('sets preferred locale', () => {
+      expect(getPreferredLanguage()).toBe(ES.text);
+    });
   });
 
-  it('switches language', async () => {
-    // because window.location is **READ ONLY** we cannot simply use
-    // jest.spyOn to mock it.
+  describe('switching language', () => {
     const originalLocation = window.location;
-    delete window.location;
-    window.location = {};
-    window.location.reload = jest.fn();
-    const reloadSpy = window.location.reload;
-    expect(reloadSpy).not.toHaveBeenCalled();
-    expect(utils.setCookie).not.toHaveBeenCalled();
 
-    const es = findLanguageDropdownItem(ES.value);
+    beforeEach(() => {
+      // because window.location is **READ ONLY** we cannot simply use
+      // jest.spyOn to mock it.
+      delete window.location;
+      window.location = {};
+      window.location.reload = jest.fn();
+    });
 
-    await es.trigger('click');
+    afterEach(() => {
+      window.location = originalLocation;
+    });
 
-    expect(reloadSpy).toHaveBeenCalled();
-    expect(utils.setCookie).toHaveBeenCalledWith(PREFERRED_LANGUAGE_COOKIE_KEY, ES.value);
-    window.location = originalLocation;
+    it('sets the cookie and reloads the page', async () => {
+      const reloadSpy = window.location.reload;
+      expect(reloadSpy).not.toHaveBeenCalled();
+      expect(utils.setCookie).not.toHaveBeenCalled();
+
+      const es = findLanguageDropdownItem(ES.value);
+
+      await es.trigger('click');
+
+      expect(reloadSpy).toHaveBeenCalled();
+      expect(utils.setCookie).toHaveBeenCalledWith(PREFERRED_LANGUAGE_COOKIE_KEY, ES.value);
+    });
   });
 
   it('renders footer link', () => {

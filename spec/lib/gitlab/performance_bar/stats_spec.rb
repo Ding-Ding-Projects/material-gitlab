@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::PerformanceBar::Stats do
+RSpec.describe Gitlab::PerformanceBar::Stats, feature_category: :performance_tooling do
   describe '#process' do
     let(:request) { fixture_file('lib/gitlab/performance_bar/peek_data.json') }
     let(:redis) { double(Gitlab::Redis::SharedState) }
@@ -41,7 +41,31 @@ RSpec.describe Gitlab::PerformanceBar::Stats do
                   method_path: 'lib/feature.rb:enabled?',
                   count: 1, request_id: 'foo', query_type: 'redis' })
 
-        subject
+        process
+      end
+
+      context 'when queries cannot be attributed to a location' do
+        let(:request) do
+          {
+            'data' => {
+              'active-record' => {
+                'details' => [
+                  { 'duration' => 1, 'backtrace' => ["lib/peek/views/foo.rb:1:in `call'"] },
+                  { 'duration' => 1, 'backtrace' => ['not a backtrace line'] }
+                ]
+              }
+            }
+          }.to_json
+        end
+
+        it 'logs nothing and does not fail' do
+          allow(redis).to receive(:get).and_return(request)
+
+          expect(logger).not_to receive(:info)
+          expect(logger).not_to receive(:error)
+
+          process
+        end
       end
 
       it 'logs an error when the request could not be processed' do
@@ -49,7 +73,7 @@ RSpec.describe Gitlab::PerformanceBar::Stats do
 
         expect(logger).to receive(:error).with(message: anything)
 
-        subject
+        process
       end
     end
   end

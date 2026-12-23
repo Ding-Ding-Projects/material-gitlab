@@ -7,7 +7,9 @@ module Types
         graphql_name 'InstanceAuditEventNamespaceFilter'
         description 'Represents a subgroup or project filter that belongs to ' \
           'an instance level external audit event streaming destination.'
-        authorize :admin_instance_external_audit_events
+        authorize :read_audit_event_streaming_destination
+        authorize_granular_token permissions: :read_audit_event_streaming_destination,
+          boundary: :instance, boundary_type: :instance, assignable_when: [:admin]
 
         field :id, GraphQL::Types::ID,
           null: false,

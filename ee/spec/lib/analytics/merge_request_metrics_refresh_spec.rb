@@ -27,7 +27,7 @@ RSpec.describe Analytics::MergeRequestMetricsRefresh, feature_category: :devops_
     end
   end
 
-  let!(:merge_request) { create(:merge_request) }
+  let!(:merge_request) { create(:merge_request, :skip_diff_creation) }
 
   describe '#execute' do
     it 'updates metric via update_metric! method' do

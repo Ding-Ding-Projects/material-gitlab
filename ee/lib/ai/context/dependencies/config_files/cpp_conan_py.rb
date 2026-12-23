@@ -71,7 +71,7 @@ module Ai
             in_deps_section = false
             has_opening_brackets = false
 
-            content.each_line do |line|
+            each_line_until_capped(libs) do |line|
               line.strip!
               next if line.blank? || COMMENT_ONLY_REGEX.match?(line)
 
@@ -79,7 +79,8 @@ module Ai
 
               unless in_deps_section
                 if SINGLE_LINE_REGEX.match?(line)
-                  libs << parse_line(line)
+                  lib = parse_line(line)
+                  libs << lib if lib
                 elsif START_SECTION_REGEX.match?(line)
                   in_deps_section = true
                   has_opening_brackets = true if OPENING_BRACKETS_REGEX.match?(line)
@@ -88,7 +89,10 @@ module Ai
 
               next unless in_deps_section
 
-              libs << line.split(',').map { |l| parse_line(l) }
+              # One line can list any number of requirements, so read them lazily up to the cap:
+              # `each_line(',')` yields one piece at a time, where `split` would build them all first
+              remaining = ::Projects::XrayReport::MAX_LIBS - libs.size
+              libs.concat(line.each_line(',').lazy.filter_map { |l| parse_line(l) }.first(remaining))
 
               next if LINE_CONTINUATION_REGEX.match?(line)
               next if has_opening_brackets && !CLOSING_BRACKETS_REGEX.match?(line)
@@ -96,7 +100,7 @@ module Ai
               break
             end
 
-            libs.flatten.compact
+            libs
           end
 
           def parse_line(line)

@@ -1,7 +1,7 @@
 ---
-stage: Tenant Scale
+stage: GitLab Dedicated
 group: Geo
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Data management API
 ---
 
@@ -15,8 +15,9 @@ title: Data management API
 
 {{< history >}}
 
-- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/537707) in GitLab 18.3 with a [flag](../../administration/feature_flags/_index.md) named `geo_primary_verification_view`. Disabled by default. This feature is an [experiment](../../policy/development_stages_support.md).
-- The flag is enabled by default in GitLab 18.8.
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/537707) as an [experiment](../../policy/development_stages_support.md) in GitLab 18.3 with a [flag](../../administration/feature_flags/_index.md) named `geo_primary_verification_view`. Disabled by default.
+- [Enabled by default](https://gitlab.com/gitlab-org/gitlab/-/work_items/550952) in GitLab 18.8.
+- [Feature flag](https://gitlab.com/gitlab-org/gitlab/-/work_items/585823) `geo_primary_verification_view` removed in GitLab 18.10.
 
 {{< /history >}}
 
@@ -43,10 +44,33 @@ The `:model_name` parameter must be one of:
 - `dependency_proxy_blobs`
 - `dependency_proxy_manifests`
 - `design_management_repositories`
+- `geo_abuse_report_uploads`
+- `geo_achievement_uploads`
+- `geo_alert_management_metric_image_uploads`
+- `geo_appearance_uploads`
+- `geo_bulk_import_export_upload_uploads`
+- `geo_dependency_list_export_part_uploads`
+- `geo_dependency_list_export_uploads`
+- `geo_design_management_action_uploads`
+- `geo_group_uploads`
+- `geo_import_export_upload_uploads`
+- `geo_issuable_metric_image_uploads`
+- `geo_organization_detail_uploads`
+- `geo_personal_snippet_uploads`
+- `geo_project_import_export_relation_export_upload_uploads`
+- `geo_project_topic_uploads`
+- `geo_project_uploads`
+- `geo_user_permission_export_upload_uploads`
+- `geo_user_uploads`
+- `geo_vulnerability_archive_export_uploads`
+- `geo_vulnerability_export_part_uploads`
+- `geo_vulnerability_export_uploads`
+- `geo_vulnerability_remediation_uploads`
 - `group_wiki_repositories`
 - `lfs_objects`
 - `merge_request_diffs`
 - `packages_debian_project_component_files`
+- `packages_helm_metadata_caches`
 - `packages_nuget_symbols`
 - `packages_package_files`
 - `pages_deployments`
@@ -151,6 +175,17 @@ Example response:
 }
 ```
 
+If you supply `identifiers` and none of the values match an existing record, no job is enqueued and no records are changed. The request is still valid, so the endpoint returns `200` with a different message. A blank `identifiers[]=` is not treated as a filter that matches nothing. It still enqueues a job for all records of the model.
+
+Example response when no records match:
+
+```json
+{
+  "status": "success",
+  "message": "No records matched the given identifiers."
+}
+```
+
 ## Retrieve information about a model record
 
 Retrieves information about a specified model record.
@@ -172,6 +207,10 @@ response attributes:
 | `checksum_information` | JSON              | Geo-specific checksum information, if available.                               |
 | `created_at`           | timestamp         | Creation timestamp, if available.                                              |
 | `file_size`            | integer           | Size of the object, if available.                                              |
+| `links`                | array of objects  | Links related to the record. Includes only the links that apply to the record. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/556405) in GitLab 19.7. |
+| `links[].link`         | string            | URL of the link.                                                               |
+| `links[].text`         | string            | Text to display for the link.                                                  |
+| `links[].type`         | string            | Type of the link. Possible values: `view_model` (page of the resource that owns the record), `model_docs` (documentation of the record's feature), or `troubleshooting` (Geo troubleshooting documentation). The `troubleshooting` link is present only when Geo is enabled. |
 | `model_class`          | string            | Class name of the model.                                                       |
 | `record_identifier`    | string or integer | Unique identifier of the record. Can be an integer or a base64 encoded string. |
 
@@ -187,6 +226,23 @@ Example response:
   "model_class": "Project",
   "created_at": "2025-02-05T11:27:10.173Z",
   "file_size": null,
+  "links": [
+    {
+      "type": "view_model",
+      "text": "View project",
+      "link": "https://primary.example.com/admin/projects/gitlab-org/gitlab"
+    },
+    {
+      "type": "model_docs",
+      "text": "Projects documentation",
+      "link": "https://primary.example.com/help/user/project/_index.md"
+    },
+    {
+      "type": "troubleshooting",
+      "text": "View troubleshooting docs",
+      "link": "https://primary.example.com/help/administration/geo/replication/troubleshooting/common.md"
+    }
+  ],
   "checksum_information": {
     "checksum": "<object checksum>",
     "last_checksum": "2025-07-24T14:22:18.643Z",
@@ -211,7 +267,8 @@ PUT /admin/data_management/:model_name/:record_identifier/checksum
 | `model_name`        | string            | Yes      | The pluralized name of the requested model. Must belong to the `:model_name` list above.                                  |
 | `record_identifier` | string or integer | Yes      | Unique identifier of the record. Can be an integer or a base64 encoded string (taken from the response of the GET query). |
 
-If successful, it returns [`200`](../rest/troubleshooting.md#status-codes) and information about the specific model record.
+If successful, it returns [`200`](../rest/troubleshooting.md#status-codes) and information about the specific model record,
+with the same response attributes as [retrieving information about a model record](#retrieve-information-about-a-model-record).
 
 ```shell
 curl --header "PRIVATE-TOKEN: <your_access_token>" "https://primary.example.com/api/v4/admin/data_management/projects/1/checksum"
@@ -225,6 +282,23 @@ Example response:
   "model_class": "Project",
   "created_at": "2025-02-05T11:27:10.173Z",
   "file_size": null,
+  "links": [
+    {
+      "type": "view_model",
+      "text": "View project",
+      "link": "https://primary.example.com/admin/projects/gitlab-org/gitlab"
+    },
+    {
+      "type": "model_docs",
+      "text": "Projects documentation",
+      "link": "https://primary.example.com/help/user/project/_index.md"
+    },
+    {
+      "type": "troubleshooting",
+      "text": "View troubleshooting docs",
+      "link": "https://primary.example.com/help/administration/geo/replication/troubleshooting/common.md"
+    }
+  ],
   "checksum_information": {
     "checksum": "<sha256 or md5 string>",
     "last_checksum": "2025-07-24T14:22:18.643Z",

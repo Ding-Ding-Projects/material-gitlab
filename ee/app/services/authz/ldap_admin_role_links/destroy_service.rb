@@ -28,7 +28,7 @@ module Authz
 
       def action_allowed?
         @error =
-          if !current_user.can?(:delete_ldap_admin_role_link)
+          if !Ability.allowed?(current_user, :delete_ldap_admin_role_link)
             _('Unauthorized')
           elsif !::License.feature_available?(:custom_roles)
             _('custom_roles licensed feature must be available')

@@ -60,7 +60,7 @@ RSpec.describe 'Admin updates general settings', :with_current_organization, :re
       let(:ldap_setting) { false }
 
       it 'does not show option to allow group owners to manage ldap' do
-        expect(page).not_to have_css('#application_setting_allow_group_owners_to_manage_ldap')
+        expect(page).to have_no_css('#application_setting_allow_group_owners_to_manage_ldap')
       end
     end
   end
@@ -87,7 +87,7 @@ RSpec.describe 'Admin updates general settings', :with_current_organization, :re
         end
 
         it 'does not show the setting' do
-          expect(page).not_to have_css(field_id)
+          expect(page).to have_no_css(field_id)
         end
       end
 
@@ -195,7 +195,7 @@ RSpec.describe 'Admin updates general settings', :with_current_organization, :re
             end
 
             within_modal do
-              expect(page).to have_content "Changing the user cap to 13 would exceed the licensed user " \
+              expect(page).to have_text "Changing the user cap to 13 would exceed the licensed user " \
                 "count of 9, which may result in seat overages"
             end
           end
@@ -283,7 +283,7 @@ RSpec.describe 'Admin updates general settings', :with_current_organization, :re
             page.within('#js-signup-settings') do
               click_button s_('ApplicationSettings|Save changes')
             end
-            expect(page).to have_selector('.modal')
+            expect(page).to have_css('.modal')
             expect(page).to have_css('.modal .modal-body',
               text: 'By changing this setting, you can also automatically approve 1 user who is pending approval.')
           when :submits_form
@@ -302,22 +302,23 @@ RSpec.describe 'Admin updates general settings', :with_current_organization, :re
       end
 
       it 'does not display the section when not licensed' do
-        expect(page).not_to have_content(s_('SCIM|SCIM Token'))
+        expect(page).to have_no_text(s_('SCIM|SCIM Token'))
       end
     end
 
     context 'when the feature is licensed' do
       before do
         stub_licensed_features(instance_level_scim: true)
+        allow(::Gitlab::Auth::Saml::Config).to receive(:enabled?).and_return(true)
         visit general_admin_application_settings_path
       end
 
       it 'displays the section', :js, :aggregate_failures do
-        expect(page).to have_content(s_('SCIM|SCIM Token'))
+        expect(page).to have_text(s_('SCIM|SCIM Token'))
 
         click_button s_('GroupSAML|Generate a SCIM token')
-        expect(page).to have_content s_('GroupSaml|Your SCIM token')
-        expect(page).to have_content s_('GroupSaml|SCIM API endpoint URL')
+        expect(page).to have_text s_('GroupSaml|Your SCIM token')
+        expect(page).to have_text s_('GroupSaml|SCIM API endpoint URL')
       end
     end
   end
@@ -335,20 +336,8 @@ RSpec.describe 'Admin updates general settings', :with_current_organization, :re
       it 'shows a restricted access warning' do
         visit general_admin_application_settings_path
 
-        expect(page).to have_content(s_('GroupSAML|Restricted access is active'))
-        expect(page).to have_content('With restricted access active and no seats available')
-      end
-
-      context 'when bso_minimal_access_fallback is disabled' do
-        before do
-          stub_feature_flags(bso_minimal_access_fallback: false)
-
-          visit general_admin_application_settings_path
-        end
-
-        it 'does not show a restricted access warning' do
-          expect(page).not_to have_content(s_('GroupSAML|Restricted access is active'))
-        end
+        expect(page).to have_text(s_('GroupSAML|Restricted access is active'))
+        expect(page).to have_text('With restricted access active and no seats available')
       end
     end
 
@@ -358,8 +347,8 @@ RSpec.describe 'Admin updates general settings', :with_current_organization, :re
       end
 
       it 'does not show a restricted access warning in the SCIM section' do
-        expect(page).to have_content(s_('SCIM|SCIM Token'))
-        expect(page).not_to have_content(s_('GroupSAML|Restricted access is active'))
+        expect(page).to have_text(s_('SCIM|SCIM Token'))
+        expect(page).to have_no_text(s_('GroupSAML|Restricted access is active'))
       end
     end
   end

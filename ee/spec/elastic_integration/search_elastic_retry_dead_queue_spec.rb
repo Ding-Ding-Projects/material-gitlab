@@ -79,6 +79,40 @@ RSpec.describe 'Search::Elastic RetryQueue and DeadQueue', :clean_gitlab_redis_s
     end
   end
 
+  describe 'oldest_enqueued_at clock isolation' do
+    it 'does not share its clock with the incremental queue, retry queue, or dead queue' do
+      freeze_time do
+        Elastic::ProcessBookkeepingService.track!(successful_ref)
+        incremental_clock = Elastic::ProcessBookkeepingService.oldest_enqueued_at
+
+        travel 65.seconds
+        Search::Elastic::RetryQueue.track!(failing_ref)
+
+        expect(Elastic::ProcessBookkeepingService.oldest_enqueued_at).to eq(incremental_clock)
+        expect(Search::Elastic::RetryQueue.oldest_enqueued_at).not_to eq(incremental_clock)
+
+        travel 65.seconds
+        Search::Elastic::DeadQueue.track!(fake_refs[2])
+
+        expect(Elastic::ProcessBookkeepingService.oldest_enqueued_at).to eq(incremental_clock)
+        expect(Search::Elastic::DeadQueue.oldest_enqueued_at).not_to eq(incremental_clock)
+      end
+    end
+
+    it 'does not clear the incremental clock when the retry queue drains' do
+      Elastic::ProcessBookkeepingService.track!(successful_ref)
+      Search::Elastic::RetryQueue.track!(failing_ref)
+
+      expect(Elastic::ProcessBookkeepingService.oldest_enqueued_at).not_to be_nil
+
+      expect_processing(failing_ref)
+      Search::Elastic::RetryQueue.new.execute
+
+      expect(Search::Elastic::RetryQueue.queue_size).to eq(0)
+      expect(Elastic::ProcessBookkeepingService.oldest_enqueued_at).not_to be_nil
+    end
+  end
+
   describe 'multiple failures and successes' do
     it 'handles mixed success and failure scenarios correctly' do
       Elastic::ProcessBookkeepingService.track!(successful_ref, failing_ref)

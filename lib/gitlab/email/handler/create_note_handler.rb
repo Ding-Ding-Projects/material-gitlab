@@ -28,6 +28,9 @@ module Gitlab
           validate_from_address!
 
           raise NoteableNotFoundError unless noteable
+
+          validate_note_rate_limit!(external_author: external_author)
+
           raise EmptyEmailError if note_message.blank?
 
           verify_record!(

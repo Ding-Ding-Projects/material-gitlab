@@ -69,7 +69,7 @@ RSpec.describe Spam::SpamActionService, feature_category: :instance_resiliency d
   end
 
   shared_examples 'creates a spam log' do |target_type|
-    it do
+    it 'records the target, user and request details' do
       expect { subject }
         .to log_spam(title: target.title, description: target.description, noteable_type: target_type)
 
@@ -89,18 +89,26 @@ RSpec.describe Spam::SpamActionService, feature_category: :instance_resiliency d
   shared_examples 'calls SpamAbuseEventsWorker with correct arguments' do
     let(:params) do
       {
-        user_id: user.id,
-        title: target.title,
-        description: target.spam_description,
-        source_ip: fake_ip,
-        user_agent: fake_user_agent,
-        noteable_type: target_type,
-        verdict: verdict
+        'user_id' => user.id,
+        'title' => target.title,
+        'description' => target.spam_description,
+        'source_ip' => fake_ip,
+        'user_agent' => fake_user_agent,
+        'noteable_type' => target_type,
+        'verdict' => verdict
       }
     end
 
     it 'executes the ::AntiAbuse::SpamAbuseEventsWorker' do
       expect(::AntiAbuse::SpamAbuseEventsWorker).to receive(:perform_async).with(params)
+
+      subject
+    end
+
+    it 'enqueues only native JSON types' do
+      expect(::AntiAbuse::SpamAbuseEventsWorker).to receive(:perform_async) do |args|
+        expect([args]).to param_containing_valid_native_json_types
+      end
 
       subject
     end
@@ -129,8 +137,8 @@ RSpec.describe Spam::SpamActionService, feature_category: :instance_resiliency d
   end
 
   shared_examples 'execute spam action service' do |target_type|
-    let(:fake_captcha_verification_service) { double(:captcha_verification_service) }
-    let(:fake_verdict_service) { double(:spam_verdict_service) }
+    let(:fake_captcha_verification_service) { instance_double(Captcha::CaptchaVerificationService) }
+    let(:fake_verdict_service) { instance_double(Spam::SpamVerdictService) }
 
     let(:verdict_service_opts) do
       {
@@ -251,6 +259,79 @@ RSpec.describe Spam::SpamActionService, feature_category: :instance_resiliency d
           it_behaves_like 'allows user'
         end
 
+        context 'with the spam check rate limit', :clean_gitlab_redis_rate_limiting do
+          let(:spam_check_endpoint_enabled) { true }
+          let(:akismet_enabled) { false }
+          let(:flag_enabled) { true }
+
+          before do
+            stub_feature_flags(spam_check_rate_limit: flag_enabled)
+            stub_application_setting(spam_check_endpoint_enabled: spam_check_endpoint_enabled,
+              akismet_enabled: akismet_enabled)
+            allow(fake_verdict_service).to receive(:execute).and_return(DISALLOW)
+
+            60.times { Gitlab::ApplicationRateLimiter.throttled?(:spam_check, scope: { user: user }) }
+          end
+
+          it 'skips the external checks and marks the target as throttled', :aggregate_failures do
+            expect(fake_verdict_service).not_to receive(:execute)
+
+            expect { subject }.not_to change { SpamLog.count }
+            expect(subject).to be_error
+            expect(target.spam_check_throttled).to be(true)
+          end
+
+          it_behaves_like 'does not execute the SpamAbuseEventsWorker'
+
+          context 'when only Akismet is enabled' do
+            let(:spam_check_endpoint_enabled) { false }
+            let(:akismet_enabled) { true }
+
+            it 'throttles the check' do
+              expect(fake_verdict_service).not_to receive(:execute)
+
+              subject
+            end
+          end
+
+          context 'when neither SpamCheck nor Akismet is enabled' do
+            let(:spam_check_endpoint_enabled) { false }
+
+            it 'runs the spam check without counting it' do
+              expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled?)
+              expect(fake_verdict_service).to receive(:execute)
+
+              subject
+            end
+          end
+
+          context 'when the caller skips the rate limit' do
+            subject do
+              described_class.new(spammable: target, extra_features: extra_features, user: user, action: :create,
+                skip_rate_limit: true).execute
+            end
+
+            it 'runs the spam check without counting it', :aggregate_failures do
+              expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled?)
+              expect(fake_verdict_service).to receive(:execute)
+
+              subject
+            end
+          end
+
+          context 'when the spam_check_rate_limit flag is disabled' do
+            let(:flag_enabled) { false }
+
+            it 'runs the spam check', :aggregate_failures do
+              expect(fake_verdict_service).to receive(:execute)
+
+              subject
+
+              expect(target.spam_check_throttled).to be_nil
+            end
+          end
+        end
+
         context 'when disallowed by the spam verdict service' do
           before do
             allow(fake_verdict_service).to receive(:execute).and_return(DISALLOW)
@@ -268,6 +349,22 @@ RSpec.describe Spam::SpamActionService, feature_category: :instance_resiliency d
 
             expect(response.message).to match(expected_service_check_response_message)
             expect(target).to be_spam
+          end
+        end
+
+        context 'when spam params are not present' do
+          let(:spam_params) { nil }
+          let(:fake_ip) { nil }
+          let(:fake_user_agent) { nil }
+          let(:verdict_service_opts) { { ip_address: nil, user_agent: nil, referer: nil } }
+
+          before do
+            allow(fake_verdict_service).to receive(:execute).and_return(DISALLOW)
+          end
+
+          it_behaves_like 'calls SpamAbuseEventsWorker with correct arguments' do
+            let(:verdict) { DISALLOW }
+            let(:target_type) { target_type }
           end
         end
 

@@ -7,6 +7,8 @@ module Types
       graphql_name 'RequirementStatesCount'
       description 'Counts of requirements by their state'
 
+      authorize_granular_token parent_authorizes: :read_requirement
+
       field :archived, GraphQL::Types::Int, null: true, fallback_value: 0,
         description: 'Number of archived requirements.'
       field :opened, GraphQL::Types::Int, null: true, fallback_value: 0,

@@ -59,12 +59,13 @@ RSpec.describe Gitlab::Database::BatchCount, feature_category: :database do
     it 'reduces batch size by half and retry fetch' do
       too_big_batch_relation_mock = instance_double(ActiveRecord::Relation)
       allow(model).to receive_message_chain(:select, public_send: relation)
-      allow(relation).to receive(:where).with({ "id" => 0..calculate_batch_size(batch_size) }).and_return(too_big_batch_relation_mock)
+      allow(relation).to receive(:where).with({ "id" => 0...batch_size }).and_return(too_big_batch_relation_mock)
       allow(too_big_batch_relation_mock).to receive(:send).and_raise(ActiveRecord::QueryCanceled)
+      allow(relation).to receive(:where).with({ "id" => (batch_size / 2)...batch_size }).and_return(double(send: 1))
 
-      expect(relation).to receive(:where).with({ "id" => 0..calculate_batch_size(batch_size / 2) }).and_return(double(send: 1))
+      expect(relation).to receive(:where).with({ "id" => 0...(batch_size / 2) }).and_return(double(send: 1))
 
-      subject.call(model, column, batch_size: batch_size, start: 0)
+      subject.call(model, column, batch_size: batch_size, start: 0, finish: batch_size - 1)
     end
 
     context 'when all retries fail' do
@@ -146,11 +147,13 @@ RSpec.describe Gitlab::Database::BatchCount, feature_category: :database do
       min_id = model.minimum(:id)
       relation = instance_double(ActiveRecord::Relation)
       allow(model).to receive_message_chain(:select, public_send: relation)
-      batch_end_id = min_id + calculate_batch_size(Gitlab::Database::BatchCounter::DEFAULT_BATCH_SIZE)
+      batch_end_id = min_id + Gitlab::Database::BatchCounter::DEFAULT_BATCH_SIZE
 
-      expect(relation).to receive(:where).with({ "id" => min_id..batch_end_id }).and_return(double(send: 1))
+      allow(relation).to receive(:where).and_return(double(send: 1))
 
-      described_class.batch_count(model)
+      expect(relation).to receive(:where).with({ "id" => min_id...batch_end_id }).and_return(double(send: 1))
+
+      described_class.batch_count(model, finish: batch_end_id)
     end
 
     it 'does not use BETWEEN to define the range' do
@@ -404,11 +407,13 @@ RSpec.describe Gitlab::Database::BatchCount, feature_category: :database do
       min_id = model.minimum(:id)
       relation = instance_double(ActiveRecord::Relation)
       allow(model).to receive_message_chain(:select, public_send: relation)
-      batch_end_id = min_id + calculate_batch_size(Gitlab::Database::BatchCounter::DEFAULT_DISTINCT_BATCH_SIZE)
+      batch_end_id = min_id + Gitlab::Database::BatchCounter::DEFAULT_DISTINCT_BATCH_SIZE
 
-      expect(relation).to receive(:where).with({ "id" => min_id..batch_end_id }).and_return(double(send: 1))
+      allow(relation).to receive(:where).and_return(double(send: 1))
 
-      described_class.batch_distinct_count(model)
+      expect(relation).to receive(:where).with({ "id" => min_id...batch_end_id }).and_return(double(send: 1))
+
+      described_class.batch_distinct_count(model, finish: batch_end_id)
     end
 
     it_behaves_like 'when a transaction is open' do
@@ -457,9 +462,9 @@ RSpec.describe Gitlab::Database::BatchCount, feature_category: :database do
   end
 
   describe '#batch_sum' do
-    let(:column) { :weight }
+    let_it_be(:column) { :weight }
 
-    before do
+    before_all do
       Issue.first.update_attribute(column, 3)
       Issue.last.update_attribute(column, 4)
     end
@@ -490,11 +495,13 @@ RSpec.describe Gitlab::Database::BatchCount, feature_category: :database do
       min_id = model.minimum(:id)
       relation = instance_double(ActiveRecord::Relation)
       allow(model).to receive_message_chain(:select, public_send: relation)
-      batch_end_id = min_id + calculate_batch_size(Gitlab::Database::BatchCounter::DEFAULT_SUM_BATCH_SIZE)
+      batch_end_id = min_id + Gitlab::Database::BatchCounter::DEFAULT_SUM_BATCH_SIZE
 
-      expect(relation).to receive(:where).with({ "id" => min_id..batch_end_id }).and_return(double(send: 1))
+      allow(relation).to receive(:where).and_return(double(send: 1))
 
-      described_class.batch_sum(model, column)
+      expect(relation).to receive(:where).with({ "id" => min_id...batch_end_id }).and_return(double(send: 1))
+
+      described_class.batch_sum(model, column, finish: batch_end_id)
     end
 
     it_behaves_like 'when a transaction is open' do

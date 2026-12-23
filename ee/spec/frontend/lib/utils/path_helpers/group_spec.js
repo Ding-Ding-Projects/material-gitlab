@@ -19,4 +19,8 @@ const testCases = [
   },
 ];
 
-sharedPathHelperTests({ pathHelpersFilePath: 'ee/lib/utils/path_helpers/group', testCases });
+sharedPathHelperTests({
+  pathHelpersFilePath: 'ee/lib/utils/path_helpers/group',
+  testCases,
+  organizationScoped: false,
+});

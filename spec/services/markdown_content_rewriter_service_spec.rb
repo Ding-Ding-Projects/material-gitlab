@@ -8,7 +8,7 @@ RSpec.describe MarkdownContentRewriterService, feature_category: :markdown do
   let_it_be(:target_parent) { create(:project, :public) }
 
   let(:content) { 'My content' }
-  let(:issue) { create(:issue, project: source_parent, description: content) }
+  let(:issue) { build_stubbed(:issue, project: source_parent, description: content).tap(&:refresh_markdown_cache) }
 
   describe '#initialize' do
     it 'raises an error if field does not have cached markdown' do
@@ -19,11 +19,11 @@ RSpec.describe MarkdownContentRewriterService, feature_category: :markdown do
   end
 
   describe '#execute' do
-    subject { described_class.new(user, issue, :description, source_parent, target_parent).execute }
+    subject(:rewrite_result) { described_class.new(user, issue, :description, source_parent, target_parent).execute }
 
     context 'when content does not need a rewrite' do
       it 'returns original content and cached html' do
-        expect(subject).to eq({
+        expect(rewrite_result).to eq({
           'description' => issue.description,
           'description_html' => issue.description_html,
           'skip_markdown_cache_validation' => true
@@ -42,7 +42,7 @@ RSpec.describe MarkdownContentRewriterService, feature_category: :markdown do
           expect(rewriter_class).to receive(:new).and_return(service)
         end
 
-        subject
+        rewrite_result
       end
     end
 
@@ -54,7 +54,7 @@ RSpec.describe MarkdownContentRewriterService, feature_category: :markdown do
       let(:content) { "See ##{issue_to_reference.iid}" }
 
       it 'rewrites content' do
-        expect(subject).to eq({
+        expect(rewrite_result).to eq({
           'description' => "See #{source_parent.full_path}##{issue_to_reference.iid}",
           'description_html' => nil,
           'skip_markdown_cache_validation' => false
@@ -85,7 +85,7 @@ RSpec.describe MarkdownContentRewriterService, feature_category: :markdown do
           # fake secret to predict destination path
           allow(FileUploader).to receive(:generate_secret).and_return(secret2)
 
-          new_content = subject
+          new_content = rewrite_result
 
           expect(Upload.where(model_id: target_model_id, model_type: target_model_type).count).to eq(1)
           expect(new_content[:description]).to include(destination_path)

@@ -1,11 +1,12 @@
 <script>
-import { __ } from '~/locale';
+import { __, s__ } from '~/locale';
 import {
   OPERATORS_IS,
   OPERATORS_IS_NOT,
   OPERATORS_OR,
 } from '~/vue_shared/components/filtered_search_bar/constants';
 import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
+import glAbilitiesMixin from '~/vue_shared/mixins/gl_abilities_mixin';
 import MalwareToken from 'ee/security_dashboard/components/shared/filtered_search/tokens/malware_token.vue';
 import TrackedRefToken from 'ee/security_dashboard/components/shared/filtered_search/tokens/tracked_ref_token.vue';
 import DependenciesFilteredSearch from './dependencies_filtered_search.vue';
@@ -17,10 +18,11 @@ import { isTrackedRefFilterEnabled, buildDefaultTrackedRefFilter } from './utils
 const TRACKED_REF_TYPE = 'trackedRefIds';
 
 export default {
+  name: 'ProjectDependenciesFilteredSearch',
   components: {
     DependenciesFilteredSearch,
   },
-  mixins: [glFeatureFlagsMixin()],
+  mixins: [glFeatureFlagsMixin(), glAbilitiesMixin()],
   inject: {
     projectFullPath: {
       default: '',
@@ -30,6 +32,14 @@ export default {
     },
   },
   computed: {
+    hasTrackedRefFilter() {
+      return isTrackedRefFilterEnabled({
+        glFeatures: this.glFeatures,
+        glAbilities: this.glAbilities,
+        projectFullPath: this.projectFullPath,
+        defaultBranchContext: this.defaultBranchContext,
+      });
+    },
     tokens() {
       const tokens = [
         {
@@ -58,10 +68,14 @@ export default {
         },
       ];
 
-      if (this.glFeatures.maliciousPackageDetection) {
+      if (this.glAbilities.readAdvancedDependencyManagement) {
         tokens.push({
           type: 'malware',
-          title: MalwareToken.i18n.label,
+          // we show the extra text that says "Only on default branch" if the tracked ref filter is enabled
+          // Temporary until https://gitlab.com/gitlab-org/gitlab/-/issues/612168
+          title: this.hasTrackedRefFilter
+            ? s__('SecurityReports|Malware (default branch only)')
+            : s__('SecurityReports|Malware'),
           multiSelect: false,
           unique: true,
           token: MalwareToken,
@@ -69,16 +83,10 @@ export default {
         });
       }
 
-      if (
-        isTrackedRefFilterEnabled({
-          glFeatures: this.glFeatures,
-          projectFullPath: this.projectFullPath,
-          defaultBranchContext: this.defaultBranchContext,
-        })
-      ) {
+      if (this.hasTrackedRefFilter) {
         tokens.push({
           type: TRACKED_REF_TYPE,
-          title: TrackedRefToken.i18n.label,
+          title: s__('SecurityReports|Tracked ref'),
           multiSelect: true,
           unique: true,
           token: TrackedRefToken,
@@ -89,13 +97,7 @@ export default {
       return tokens;
     },
     initialFilterValue() {
-      if (
-        !isTrackedRefFilterEnabled({
-          glFeatures: this.glFeatures,
-          projectFullPath: this.projectFullPath,
-          defaultBranchContext: this.defaultBranchContext,
-        })
-      ) {
+      if (!this.hasTrackedRefFilter) {
         return [];
       }
 

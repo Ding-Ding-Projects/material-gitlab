@@ -117,6 +117,39 @@ RSpec.describe Security::SecurityPolicyEligibleProjectsFinder, feature_category:
       end
     end
 
+    context 'when license is not available but the dependency firewall is enforced' do
+      let_it_be_with_reload(:df_root_group) { create(:group) }
+      let_it_be(:df_spp) do
+        create(:project, group: df_root_group, security_policy_project_linked_groups: [subgroup_b])
+      end
+
+      let(:spp) { df_spp }
+
+      before do
+        stub_saas_features(dependency_firewall: true)
+        stub_licensed_features(security_orchestration_policies: false, dependency_firewall: true)
+        df_root_group.namespace_settings.update!(dependency_firewall_enabled: true)
+      end
+
+      it 'enforces the dependency firewall for the security policy project' do
+        expect(::Security::PolicyAvailability.any_available?(df_spp)).to be(true)
+      end
+
+      it 'returns the projects under the linked root ancestor' do
+        expect(result).to include(project_a1, project_a2, project_b1, project_top)
+      end
+
+      context 'when the dependency firewall setting is switched off' do
+        before do
+          df_root_group.namespace_settings.update!(dependency_firewall_enabled: false)
+        end
+
+        it 'returns no projects' do
+          expect(result).to eq(Project.none)
+        end
+      end
+    end
+
     context 'when user does not have access to some projects' do
       let_it_be(:restricted_user) { create(:user) }
       let_it_be(:private_project) { create(:project, :private, group: subgroup_b) }

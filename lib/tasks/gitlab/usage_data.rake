@@ -39,7 +39,7 @@ namespace :gitlab do
       require 'active_support/testing/time_helpers'
       include ActiveSupport::Testing::TimeHelpers
 
-      path = Rails.root.join('tmp', 'test')
+      path = Rails.root.join('tmp/test')
 
       queries = travel_to(Time.utc(2021, 1, 1)) do
         Gitlab::Usage::ServicePingReport.for(output: :metrics_queries)

@@ -148,22 +148,32 @@ describe('Board List Header Component', () => {
       });
     });
 
-    it('does not render button group and New epic button when canCreateEpic is false', () => {
-      createComponent({
-        canCreateEpic: false,
-        isEpicBoard: true,
-        issuableType: 'epic',
+    describe('when canCreateEpic is false', () => {
+      beforeEach(() => {
+        createComponent({
+          canCreateEpic: false,
+          isEpicBoard: true,
+          issuableType: 'epic',
+        });
       });
 
-      expect(findButtonGroup().exists()).toBe(false);
+      it('does not render button group and New epic button', () => {
+        expect(findButtonGroup().exists()).toBe(false);
+      });
     });
 
-    it('emits `toggle-new-form` event when clicked', () => {
+    it('does not emit `toggle-new-form` before the button is clicked', () => {
       expect(wrapper.emitted('toggle-new-form')).toBeUndefined();
+    });
 
-      findNewEpicButton().trigger('click');
+    describe('when clicked', () => {
+      beforeEach(() => {
+        findNewEpicButton().trigger('click');
+      });
 
-      expect(wrapper.emitted('toggle-new-form')).toHaveLength(1);
+      it('emits `toggle-new-form` event', () => {
+        expect(wrapper.emitted('toggle-new-form')).toHaveLength(1);
+      });
     });
   });
 
@@ -203,16 +213,24 @@ describe('Board List Header Component', () => {
   });
 
   describe('Swimlanes header', () => {
-    it('when collapsed, it displays info icon', () => {
-      createComponent({ isSwimlanesHeader: true, collapsed: true });
+    describe('when collapsed', () => {
+      beforeEach(() => {
+        createComponent({ isSwimlanesHeader: true, collapsed: true });
+      });
 
-      expect(wrapper.find('.board-header-collapsed-info-icon').exists()).toBe(true);
+      it('displays info icon', () => {
+        expect(wrapper.find('.board-header-collapsed-info-icon').exists()).toBe(true);
+      });
     });
 
-    it('does not show `status` icon on swimlanes header when collapsed', () => {
-      createComponent({ isSwimlanesHeader: true, collapsed: true, listType: ListType.status });
+    describe('when collapsed and the list type is status', () => {
+      beforeEach(() => {
+        createComponent({ isSwimlanesHeader: true, collapsed: true, listType: ListType.status });
+      });
 
-      expect(findStatusIcon().exists()).toBe(false);
+      it('does not show `status` icon on swimlanes header', () => {
+        expect(findStatusIcon().exists()).toBe(false);
+      });
     });
   });
 
@@ -220,19 +238,27 @@ describe('Board List Header Component', () => {
     const listId = boardListQueryResponse().data.boardList.id;
     const count = boardListQueryResponse().data.boardList.issuesCount;
 
-    it('emits set-total-issues-count when isEpicBoard is false', async () => {
-      createComponent({ isEpicBoard: false });
-      await waitForPromises();
+    describe('when isEpicBoard is false', () => {
+      beforeEach(async () => {
+        createComponent({ isEpicBoard: false });
+        await waitForPromises();
+      });
 
-      expect(wrapper.emitted('set-total-issues-count')).toHaveLength(1);
-      expect(wrapper.emitted('set-total-issues-count')[0]).toEqual([listId, count]);
+      it('emits set-total-issues-count', () => {
+        expect(wrapper.emitted('set-total-issues-count')).toHaveLength(1);
+        expect(wrapper.emitted('set-total-issues-count')[0]).toEqual([listId, count]);
+      });
     });
 
-    it('does not emit set-total-issues-count when isEpicBoard is true', async () => {
-      createComponent({ isEpicBoard: true, issuableType: 'epic' });
-      await waitForPromises();
+    describe('when isEpicBoard is true', () => {
+      beforeEach(async () => {
+        createComponent({ isEpicBoard: true, issuableType: 'epic' });
+        await waitForPromises();
+      });
 
-      expect(wrapper.emitted('set-total-issues-count')).toBeUndefined();
+      it('does not emit set-total-issues-count', () => {
+        expect(wrapper.emitted('set-total-issues-count')).toBeUndefined();
+      });
     });
   });
 
@@ -255,6 +281,23 @@ describe('Board List Header Component', () => {
 
         expect(weightTooltip.exists()).toBe(true);
         expect(weightTooltip.text()).toContain(totalWeight.toString());
+      });
+    });
+
+    describe('when the issue weight timed out on the server', () => {
+      beforeEach(async () => {
+        const response = boardListQueryResponse({ issuesCount: null });
+        response.data.boardList.totalIssueWeight = null;
+        createComponent({
+          weightFeatureAvailable: true,
+          listQueryHandler: jest.fn().mockResolvedValue(response),
+        });
+        await waitForPromises();
+      });
+
+      it('hides the weight', () => {
+        expect(wrapper.findComponent({ ref: 'weightTooltip' }).exists()).toBe(false);
+        expect(wrapper.findByTestId('item-count').exists()).toBe(false);
       });
     });
 

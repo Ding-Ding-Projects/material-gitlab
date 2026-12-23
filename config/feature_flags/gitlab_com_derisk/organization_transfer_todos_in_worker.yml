@@ -1,0 +1,10 @@
+---
+name: organization_transfer_todos_in_worker
+description: Moves the todos of users transferred to a new organization in Organizations::TransferUserTodosWorker after the commit, instead of inside the users transaction.
+feature_issue_url: https://gitlab.com/gitlab-org/gitlab/-/work_items/648652
+introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/283004
+rollout_issue_url: https://gitlab.com/gitlab-org/gitlab/-/work_items/644407
+milestone: '19.8'
+group: group::organizations
+type: gitlab_com_derisk
+default_enabled: false

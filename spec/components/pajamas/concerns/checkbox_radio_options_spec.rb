@@ -13,7 +13,7 @@ RSpec.describe Pajamas::Concerns::CheckboxRadioOptions do
         @input_options = input_options
       end
 
-      def format_options(options:, css_classes: [], additional_options: {})
+      def format_options(**)
         {}
       end
     end

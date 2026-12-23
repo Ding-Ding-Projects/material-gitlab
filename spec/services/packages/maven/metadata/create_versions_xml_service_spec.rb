@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe ::Packages::Maven::Metadata::CreateVersionsXmlService, feature_category: :package_registry do
-  let_it_be(:package) { create(:maven_package, version: nil) }
+  let_it_be(:package) { create(:maven_package, version: nil, without_package_files: true) }
 
   let(:versions_in_database) { %w[1.3 2.0-SNAPSHOT 1.6 1.4 1.5-SNAPSHOT] }
   let(:versions_in_xml) { %w[1.3 2.0-SNAPSHOT 1.6 1.4 1.5-SNAPSHOT] }
@@ -12,19 +12,21 @@ RSpec.describe ::Packages::Maven::Metadata::CreateVersionsXmlService, feature_ca
   let(:service) { described_class.new(metadata_content: metadata_xml, package: package) }
 
   describe '#execute' do
-    subject { service.execute }
+    subject(:execute) { service.execute }
 
     before do
       next unless package
 
       versions_in_database.each do |version|
-        create(:maven_package, name: package.name, version: version, project: package.project)
+        create(
+          :maven_package, name: package.name, version: version, project: package.project, without_package_files: true
+        )
       end
     end
 
     shared_examples 'returning an xml with versions in the database' do
       it 'returns an metadata versions xml with versions in the database', :aggregate_failures do
-        result = subject
+        result = execute
 
         expect(result).to be_success
         expect(versions_from(result.payload[:metadata_content])).to match_array(versions_in_database)
@@ -33,7 +35,7 @@ RSpec.describe ::Packages::Maven::Metadata::CreateVersionsXmlService, feature_ca
 
     shared_examples 'returning an xml with' do |release:, latest:|
       it 'returns an xml with the updated release and latest versions', :aggregate_failures do
-        result = subject
+        result = execute
 
         expect(result).to be_success
         expect(result.payload[:changes_exist]).to be_truthy
@@ -45,7 +47,7 @@ RSpec.describe ::Packages::Maven::Metadata::CreateVersionsXmlService, feature_ca
 
     context 'with same versions in both sides' do
       it 'returns no changes', :aggregate_failures do
-        result = subject
+        result = execute
 
         expect(result).to be_success
         expect(result.payload).to eq(changes_exist: false, empty_versions: false)
@@ -79,7 +81,7 @@ RSpec.describe ::Packages::Maven::Metadata::CreateVersionsXmlService, feature_ca
               package_id: package.id
             )
 
-            subject
+            execute
           end
         end
       end
@@ -96,7 +98,7 @@ RSpec.describe ::Packages::Maven::Metadata::CreateVersionsXmlService, feature_ca
       let(:versions_in_database) { [] }
 
       it 'returns a success', :aggregate_failures do
-        result = subject
+        result = execute
 
         expect(result).to be_success
         expect(result.payload).to eq(changes_exist: true, empty_versions: true)
@@ -106,7 +108,7 @@ RSpec.describe ::Packages::Maven::Metadata::CreateVersionsXmlService, feature_ca
         let(:version_release) { nil }
 
         it 'returns a success', :aggregate_failures do
-          result = subject
+          result = execute
 
           expect(result).to be_success
           expect(result.payload).to eq(changes_exist: true, empty_versions: true)
@@ -160,26 +162,26 @@ RSpec.describe ::Packages::Maven::Metadata::CreateVersionsXmlService, feature_ca
       end
     end
 
-    context 'only snapshot versions are in the database' do
+    context 'when only snapshot versions are in the database' do
       let(:versions_in_database) { %w[4.2-SNAPSHOT] }
 
       it_behaves_like 'returning an xml with', release: nil, latest: nil
 
       it 'returns an xml without any release element' do
-        result = subject
+        result = execute
 
         xml_doc = Nokogiri::XML(result.payload[:metadata_content])
         expect(xml_doc.xpath('//metadata/versioning/release')).to be_empty
       end
     end
 
-    context 'last updated timestamp' do
+    context 'with last updated timestamp' do
       let(:versions_in_database) { versions_in_xml + %w[4.1 4.2-SNAPSHOT] }
 
       it 'updates the last updated timestamp' do
         original = last_updated_from(metadata_xml)
 
-        result = subject
+        result = execute
 
         expect(result).to be_success
         expect(original).not_to eq(last_updated_from(result.payload[:metadata_content]))

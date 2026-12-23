@@ -50,8 +50,8 @@ RSpec.describe 'Project > Settings > Access tokens', :js, :saas, feature_categor
       visit project_settings_access_tokens_path(project)
 
       click_button 'Add new token'
-      expect(page).to have_selector('#js-new-access-token-form')
-      expect(page).not_to have_content(expected_notice)
+      expect(page).to have_css('#js-new-access-token-form')
+      expect(page).to have_no_content(expected_notice)
     end
 
     it 'hides access token creation form and shows alert when there is a token' do
@@ -61,7 +61,7 @@ RSpec.describe 'Project > Settings > Access tokens', :js, :saas, feature_categor
 
       click_button 'Add new token'
       expect(page).to have_content(expected_notice)
-      expect(page).not_to have_selector('#js-new-access-token-form')
+      expect(page).to have_no_css('#js-new-access-token-form')
     end
 
     it_behaves_like 'revoke existing token'
@@ -77,7 +77,7 @@ RSpec.describe 'Project > Settings > Access tokens', :js, :saas, feature_categor
     it 'hides access token creation form' do
       visit project_settings_access_tokens_path(project)
 
-      expect(page).not_to have_selector('#js-new-access-token-form')
+      expect(page).to have_no_css('#js-new-access-token-form')
     end
 
     it_behaves_like 'revoke existing token'

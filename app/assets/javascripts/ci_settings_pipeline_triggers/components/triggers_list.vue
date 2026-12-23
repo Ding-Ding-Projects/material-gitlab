@@ -22,12 +22,7 @@ import EditTriggerModal from './edit_trigger_modal.vue';
 export default {
   name: 'TriggersList',
   i18n: {
-    copyTrigger: s__('Pipelines|Copy trigger token'),
-    editButton: s__('Pipelines|Edit'),
     revokeButton: s__('Pipelines|Revoke trigger'),
-    revokeButtonConfirm: s__(
-      'Pipelines|By revoking a trigger token you will break any processes making use of it. Are you sure?',
-    ),
   },
   components: {
     ClipboardButton,
@@ -192,14 +187,13 @@ export default {
           :text="item.token"
           category="tertiary"
           data-testid="clipboard-btn"
-          :title="$options.i18n.copyTrigger"
+          :title="s__('Pipelines|Copy trigger token')"
           css-class="gl-border-none gl-py-0 gl-px-2"
         />
         <div v-if="!item.canAccessProject" class="gl-ml-3 gl-inline-block">
           <gl-badge variant="danger">
             <span
-              v-gl-tooltip.viewport
-              boundary="viewport"
+              v-gl-tooltip
               :title="s__('Pipelines|Trigger user has insufficient permissions to project')"
               >{{ s__('Pipelines|invalid') }}</span
             >
@@ -250,7 +244,11 @@ export default {
           :aria-label="$options.i18n.revokeButton"
           icon="remove"
           category="tertiary"
-          :data-confirm="$options.i18n.revokeButtonConfirm"
+          :data-confirm="
+            s__(
+              'Pipelines|By revoking a trigger token you will break any processes making use of it. Are you sure?',
+            )
+          "
           data-method="delete"
           data-confirm-btn-variant="danger"
           rel="nofollow"
@@ -262,8 +260,8 @@ export default {
     <div v-else class="gl-text-subtle" data-testid="no_triggers_content">
       {{ s__('Pipelines|No trigger tokens have been created yet. Add one using the form above.') }}
     </div>
+    <!-- Kept mounted so it is already listening when the edit button's `v-gl-modal` fires. -->
     <edit-trigger-modal
-      v-if="currentTrigger"
       :modal-id="$options.editModalId"
       :trigger="currentTrigger"
       @submit="onSubmit"

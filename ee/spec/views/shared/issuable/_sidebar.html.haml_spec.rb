@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe 'shared/issuable/_sidebar.html.haml' do
-  let_it_be(:user) { create(:user) }
+  let(:user) { build_stubbed(:user) }
 
   subject(:rendered) do
     render 'shared/issuable/sidebar', issuable_sidebar: IssueSerializer.new(current_user: user)
@@ -11,10 +11,10 @@ RSpec.describe 'shared/issuable/_sidebar.html.haml' do
   end
 
   context 'project in a group' do
-    let_it_be(:group) { create(:group) }
-    let_it_be(:project) { create(:project, group: group) }
-    let_it_be(:issue) { create(:issue, project: project) }
-    let_it_be(:incident) { create(:incident, project: project) }
+    let(:group) { build_stubbed(:group) }
+    let(:project) { build_stubbed(:project, group: group) }
+    let(:issue) { build_stubbed(:issue, project: project) }
+    let(:incident) { build_stubbed(:incident, project: project) }
 
     before do
       assign(:project, project)
@@ -52,7 +52,7 @@ RSpec.describe 'shared/issuable/_sidebar.html.haml' do
       let(:issuable) { issue }
 
       it 'does not show escalation policy dropdown' do
-        expect(rendered).not_to have_css('[data-testid="escalation_policy_container"]')
+        expect(rendered).to have_no_css('[data-testid="escalation_policy_container"]')
       end
     end
   end
@@ -67,7 +67,7 @@ RSpec.describe 'shared/issuable/_sidebar.html.haml' do
     end
 
     it 'does not show iteration dropdown' do
-      expect(rendered).not_to have_css('[data-testid="iteration-container"]')
+      expect(rendered).to have_no_css('[data-testid="iteration-container"]')
     end
   end
 end

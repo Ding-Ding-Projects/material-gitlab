@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Code Review
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: コメントとスレッド
 description: コメントとスレッドを使用して、作業アイテムのディスカッションを議論し管理します。
 ---
@@ -58,7 +58,7 @@ GitLabでは、自分（現在の認証済みユーザー）へのメンショ�
 
 {{< history >}}
 
-- [フラグ](../../administration/feature_flags/_index.md)`disable_all_mention`はGitLab 16.1で[導入](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/110586)されました。デフォルトでは無効になっています。[GitLab.comで有効になっています。](https://gitlab.com/gitlab-org/gitlab/-/issues/18442)
+- [フラグ](../../administration/feature_flags/_index.md)`disable_all_mention`はGitLab 16.1で[導入](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/110586)されました。デフォルトでは無効になっています。[GitLab.comで有効になりました。](https://gitlab.com/gitlab-org/gitlab/-/issues/18442)
 - GitLab 18.8.5で[GitLab Self-ManagedとGitLab Dedicatedで有効化](https://gitlab.com/gitlab-org/gitlab/-/work_items/415280)されました。
 
 {{< /history >}}
@@ -80,7 +80,7 @@ GitLabでは、自分（現在の認証済みユーザー）へのメンショ�
 1. あなたのマージリクエストまたはイシューへ移動します:
    - マージリクエストの場合、**コード** > **マージリクエスト**を選択し、あなたのマージリクエストを見つけます。
    - イシューの場合、**Plan** > **作業アイテム**を選択し、あなたのイシューを見つけます。
-1. コメントで、`@`の後にユーザー、グループ、またはサブグループのネームスペースを入力します。たとえば、`@alex`、`@alex-team`、または`@alex-team/marketing`などです。
+1. コメントで、`@`の後にユーザー、グループ、またはサブグループのネームスペースを入力します。例: `@alex`、`@alex-team`、`@alex-team/marketing`。
 1. **コメント**を選択します。
 
 GitLabは、すべてのグループおよびサブグループメンバーのto-doアイテムを作成します。
@@ -359,7 +359,7 @@ GitLabは、上部のコメントをスレッドに変換します。
 - GitLab 16.0で[実験的機能](../../policy/development_stages_support.md#experiment)として[導入](https://gitlab.com/groups/gitlab-org/-/epics/10344)されました。
 - GitLab 17.3でGitLab Duoへ[移動](https://gitlab.com/gitlab-org/gitlab/-/issues/454550)され、`summarize_notes_with_duo`という名前の[フラグ](../../administration/feature_flags/_index.md)付きで[ベータ](../../policy/development_stages_support.md#beta)版に変更されました。デフォルトでは無効になっています。
 - GitLab 17.4では、[デフォルトで有効になっています](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/162122)。
-- GitLab 17.6以降では、GitLab Duoアドオンが必須となりました。
+- GitLab 17.6以降、GitLab Duoアドオンが必須になりました。
 - GitLab 18.0でPremiumを含むように変更されました。
 
 {{< /history >}}

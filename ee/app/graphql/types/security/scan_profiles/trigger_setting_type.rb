@@ -8,7 +8,7 @@ module Types
         graphql_name 'ScanProfileTriggerSetting'
         description 'A scan profile trigger and its effective configuration.'
 
-        authorize_granular_token skip_reason: :parent_authorizes
+        authorize_granular_token parent_authorizes: :read_security_scan_profiles
 
         field :trigger_type, ::Types::Security::ScanProfileTriggerTypeEnum,
           null: false,

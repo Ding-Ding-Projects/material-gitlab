@@ -18,7 +18,9 @@ module GroupSaml
 
       def save_saml_group_link
         saml_group_link.assign_attributes(params)
+        saml_group_link.saml_group_name = saml_group_link.saml_group_name&.strip
         saml_group_link.set_access_level_based_on_member_role
+        inherit_scim_group_uid
         saml_group_link.save ? success : error
       rescue ArgumentError => e
         saml_group_link.errors.add(:base, e.message)
@@ -32,7 +34,7 @@ module GroupSaml
       attr_reader :current_user, :group, :params
 
       def authorized?
-        can?(current_user, :admin_saml_group_links, group)
+        Ability.allowed?(current_user, :admin_saml_group_links, group)
       end
 
       def success
@@ -55,7 +57,7 @@ module GroupSaml
           message << (', Member Role - %{member_role_id}' % { member_role_id: saml_group_link.member_role_id })
         end
 
-        message << (', Assign Duo Seats') if saml_group_link.assign_duo_seats?
+        message << ', Assign Duo Seats' if saml_group_link.assign_duo_seats?
 
         ::Gitlab::Audit::Auditor.audit(
           name: 'saml_group_links_created',
@@ -64,6 +66,18 @@ module GroupSaml
           target: group,
           message: message
         )
+      end
+
+      def inherit_scim_group_uid
+        return if ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
+        return if saml_group_link.saml_group_name.blank?
+
+        existing_scim_group_uid = SamlGroupLink
+          .by_saml_group_name(saml_group_link.saml_group_name)
+          .with_scim_group_uid
+          .pick(:scim_group_uid)
+
+        saml_group_link.scim_group_uid = existing_scim_group_uid if existing_scim_group_uid
       end
     end
   end

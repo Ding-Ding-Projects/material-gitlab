@@ -13,6 +13,8 @@ module Types
           "#{::Integrations::GoogleCloudPlatform::ArtifactRegistry.title} integration does not exist or inactive".freeze
 
         authorize :read_google_cloud_artifact_registry
+        authorize_granular_token permissions: :read_google_cloud_artifact_registry, boundary: :itself,
+          boundary_type: :project, assignable_when: [:saas]
 
         field :project_id,
           GraphQL::Types::String,
@@ -33,7 +35,7 @@ module Types
           Types::GoogleCloud::ArtifactRegistry::ArtifactType.connection_type,
           null: true,
           description: 'Google Artifact Registry repository artifacts. ' \
-                       'Returns `null` if GitLab.com feature is unavailable.',
+            'Returns `null` if GitLab.com feature is unavailable.',
           resolver: ::Resolvers::GoogleCloud::ArtifactRegistry::RepositoryArtifactsResolver,
           connection_extension: Gitlab::Graphql::Extensions::ExternallyPaginatedArrayExtension
 

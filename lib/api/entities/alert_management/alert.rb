@@ -4,8 +4,8 @@ module API
   module Entities
     module AlertManagement
       class Alert < Grape::Entity
-        expose :iid
-        expose :title
+        expose :iid, documentation: { type: 'Integer' }
+        expose :title, documentation: { type: 'String' }
       end
     end
   end

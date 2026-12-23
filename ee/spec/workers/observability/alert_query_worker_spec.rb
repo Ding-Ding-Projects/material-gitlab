@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Observability::AlertQueryWorker, feature_category: :observability do
+RSpec.describe Observability::AlertQueryWorker, feature_category: :incident_management do
   let_it_be(:active_token, freeze: true) { create(:service_access_token, :active) }
   let_it_be(:group) { create(:group) }
   let_it_be(:project) { create(:project, group: group) }
@@ -78,7 +78,7 @@ RSpec.describe Observability::AlertQueryWorker, feature_category: :observability
       [
         {
           "tenant_id" => "1",
-          "project_id" => "1001",
+          "project_id" => non_existing_record_id.to_s,
           "agg_timestamp" => "2023-11-29T13:25:45Z",
           "alert_type" => "TraceRateLimitEvent",
           "description" => "rate limit exceeded on path: /v1/traces with method: POST",
@@ -88,8 +88,7 @@ RSpec.describe Observability::AlertQueryWorker, feature_category: :observability
       ]
     end
 
-    it 'does not create any alerts',
-      quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/18834' do
+    it 'does not create any alerts' do
       expect { worker.perform }.not_to change { ::AlertManagement::Alert.count }
     end
   end
@@ -174,6 +173,42 @@ RSpec.describe Observability::AlertQueryWorker, feature_category: :observability
 
     it 'does not create any alert' do
       expect { worker.perform }.not_to change { ::AlertManagement::Alert.count }
+    end
+  end
+
+  context 'with an offline cloud license' do
+    before do
+      allow(License).to receive(:current).and_return(instance_double(License, offline_cloud_license?: true))
+    end
+
+    it 'does not call the alerts API or create any alert', :aggregate_failures do
+      expect(Gitlab::HTTP).not_to receive(:get)
+
+      expect { worker.perform }.not_to change { ::AlertManagement::Alert.count }
+    end
+  end
+
+  context 'with an online cloud license' do
+    before do
+      allow(License).to receive(:current).and_return(instance_double(License, offline_cloud_license?: false))
+    end
+
+    it 'calls the alerts API and creates the alert' do
+      expect(Gitlab::HTTP).to receive(:get).and_call_original
+
+      expect { worker.perform }.to change { ::AlertManagement::Alert.count }.by(1)
+    end
+  end
+
+  context 'without a current license' do
+    before do
+      allow(License).to receive(:current).and_return(nil)
+    end
+
+    it 'calls the alerts API and creates the alert' do
+      expect(Gitlab::HTTP).to receive(:get).and_call_original
+
+      expect { worker.perform }.to change { ::AlertManagement::Alert.count }.by(1)
     end
   end
 

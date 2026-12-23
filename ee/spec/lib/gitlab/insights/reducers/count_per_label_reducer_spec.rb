@@ -34,18 +34,18 @@ RSpec.describe Gitlab::Insights::Reducers::CountPerLabelReducer do
     }
   end
 
-  subject { reduce(issuable_relation, query[:collection_labels]) }
+  subject(:reduced) { reduce(issuable_relation, query[:collection_labels]) }
 
   it 'raises an error for an unknown :issuable_type option' do
     expect { reduce(issuable_relation, nil) }.to raise_error(described_class::InvalidLabelsError, "Invalid value for `labels`: `[]`. It must be a non-empty array!")
   end
 
   it 'returns issuables with only the needed fields' do
-    expect(subject).to eq(expected)
+    expect(reduced).to eq(expected)
   end
 
   it 'avoids N + 1 queries' do
-    control_queries = ActiveRecord::QueryRecorder.new { subject }
+    control_queries = ActiveRecord::QueryRecorder.new { reduced }
     create(:labeled_issue, :opened, labels: [label_bug], project: project)
 
     expect { reduce(find_issuables(project, query), query[:collection_labels]) }.not_to exceed_query_limit(control_queries)

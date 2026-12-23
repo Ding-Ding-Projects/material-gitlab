@@ -39,19 +39,19 @@ RSpec.describe Groups::GroupMembersHelper, feature_category: :groups_and_project
     end
 
     it 'adds `ldap_override_path`' do
-      expect(subject[:user][:ldap_override_path]).to eq('/groups/foo-bar/-/group_members/:id/override')
+      expect(helper_app_data[:user][:ldap_override_path]).to eq('/groups/foo-bar/-/group_members/:id/override')
     end
 
     it 'adds `can_export_members`' do
-      expect(subject[:can_export_members]).to be true
+      expect(helper_app_data[:can_export_members]).to be true
     end
 
     it 'adds `export_csv_path`' do
-      expect(subject[:export_csv_path]).not_to be_nil
+      expect(helper_app_data[:export_csv_path]).not_to be_nil
     end
 
     it 'adds `manage_member_roles_path`' do
-      expect(subject[:manage_member_roles_path]).to eq(admin_application_settings_roles_and_permissions_path)
+      expect(helper_app_data[:manage_member_roles_path]).to eq(admin_application_settings_roles_and_permissions_path)
     end
 
     context 'when domain verification is available' do
@@ -64,18 +64,47 @@ RSpec.describe Groups::GroupMembersHelper, feature_category: :groups_and_project
         let_it_be(:enterprise_user) { create(:user, enterprise_group: group) }
 
         it 'sets the restrict_reassignment_to_enterprise flag to true' do
-          expect(subject[:restrict_reassignment_to_enterprise]).to be(true)
+          expect(helper_app_data[:restrict_reassignment_to_enterprise]).to be(true)
         end
       end
 
       context 'when enterprise users do not exist for the group' do
         it 'sets the restrict_reassignment_to_enterprise flag to false' do
-          expect(subject[:restrict_reassignment_to_enterprise]).to be(false)
+          expect(helper_app_data[:restrict_reassignment_to_enterprise]).to be(false)
         end
       end
     end
 
-    context 'adds `can_approve_access_requests`' do
+    describe 'allow_non_enterprise_placeholder_reassignment' do
+      context 'when the group has opted in' do
+        before do
+          group.namespace_settings.update!(allow_non_enterprise_placeholder_reassignment: true)
+        end
+
+        it 'sets the allow_non_enterprise_placeholder_reassignment flag to true' do
+          expect(helper_app_data[:allow_non_enterprise_placeholder_reassignment]).to be(true)
+        end
+      end
+
+      context 'when the group has not opted in' do
+        it 'sets the allow_non_enterprise_placeholder_reassignment flag to false' do
+          expect(helper_app_data[:allow_non_enterprise_placeholder_reassignment]).to be(false)
+        end
+      end
+
+      context 'when the setting_allow_non_enterprise_placeholder_reassignment feature flag is disabled' do
+        before do
+          stub_feature_flags(setting_allow_non_enterprise_placeholder_reassignment: false)
+          group.namespace_settings.update!(allow_non_enterprise_placeholder_reassignment: true)
+        end
+
+        it 'sets the allow_non_enterprise_placeholder_reassignment flag to false' do
+          expect(helper_app_data[:allow_non_enterprise_placeholder_reassignment]).to be(false)
+        end
+      end
+    end
+
+    context 'when adding `can_approve_access_requests`' do
       before do
         stub_ee_application_setting(dashboard_limit_enabled: true)
 
@@ -84,13 +113,13 @@ RSpec.describe Groups::GroupMembersHelper, feature_category: :groups_and_project
         end
       end
 
-      context 'when namespace has reached the user limit (can not approve accesss requests)' do
+      context 'when namespace has reached the user limit (can not approve access requests)' do
         before do
           stub_ee_application_setting(dashboard_limit: 0)
         end
 
         it 'sets the value to false' do
-          expect(subject[:can_approve_access_requests]).to be(false)
+          expect(helper_app_data[:can_approve_access_requests]).to be(false)
         end
       end
 
@@ -104,25 +133,25 @@ RSpec.describe Groups::GroupMembersHelper, feature_category: :groups_and_project
         end
 
         it 'sets the value to true' do
-          expect(subject[:can_approve_access_requests]).to be(true)
+          expect(helper_app_data[:can_approve_access_requests]).to be(true)
         end
       end
     end
 
-    context 'adds `namespace_user_limit`' do
+    context 'when adding `namespace_user_limit`' do
       context 'when dashboard limit is set' do
         before do
           stub_ee_application_setting(dashboard_limit: 5)
         end
 
         it 'sets the value to false' do
-          expect(subject[:namespace_user_limit]).to eq(5)
+          expect(helper_app_data[:namespace_user_limit]).to eq(5)
         end
       end
 
       context 'when dashboard limit is not set' do
         it 'sets the value to false' do
-          expect(subject[:namespace_user_limit]).to eq(0)
+          expect(helper_app_data[:namespace_user_limit]).to eq(0)
         end
       end
     end
@@ -142,7 +171,7 @@ RSpec.describe Groups::GroupMembersHelper, feature_category: :groups_and_project
         end
 
         it "is set to #{params[:expected_value]}" do
-          expect(subject[:can_filter_by_enterprise]).to eq(expected_value)
+          expect(helper_app_data[:can_filter_by_enterprise]).to eq(expected_value)
         end
       end
     end
@@ -181,15 +210,16 @@ RSpec.describe Groups::GroupMembersHelper, feature_category: :groups_and_project
       end
     end
 
-    context 'banned members' do
-      let(:banned) { present_members(create_list(:group_member, 2, group: group, created_by: current_user)) }
+    context 'with banned members' do
+      let_it_be(:banned_members) { create_list(:group_member, 2, source: group, created_by: current_user) }
+      let(:banned) { present_members(banned_members) }
 
       it 'returns `members` property that matches json schema' do
-        expect(subject[:banned][:members].to_json).to match_schema('members')
+        expect(helper_app_data[:banned][:members].to_json).to match_schema('members')
       end
 
       it 'sets `member_path` property' do
-        expect(subject[:banned][:member_path]).to eq('/groups/foo-bar/-/group_members/:id')
+        expect(helper_app_data[:banned][:member_path]).to eq('/groups/foo-bar/-/group_members/:id')
       end
     end
 
@@ -271,23 +301,57 @@ RSpec.describe Groups::GroupMembersHelper, feature_category: :groups_and_project
       false | false | false | false | ref(:cannot_invite_subtext_for_self_managed)
     end
 
-    before do
-      allow(helper).to receive(:can?).with(current_user, :invite_group_members, group)
-                                    .and_return(can_invite_member)
-      allow(Gitlab::Saas).to receive(:feature_available?).with(:group_disable_invite_members).and_return(com)
+    with_them do
+      before do
+        allow(helper).to receive(:can?).with(current_user, :invite_group_members, group)
+                                      .and_return(can_invite_member)
+        stub_saas_features(group_disable_invite_members: com)
 
-      if can_invite_member
-        allow(helper).to receive(:can?).with(current_user, :admin_group_member, group).and_return(can_admin_member)
+        if can_invite_member
+          allow(helper).to receive(:can?).with(current_user, :admin_group_member, group).and_return(can_admin_member)
+        end
+
+        allow_next_instance_of(::Namespaces::FreeUserCap::Enforcement, group) do |instance|
+          allow(instance).to receive(:enforce_cap?).and_return(enforce_free_user_cap)
+        end
       end
 
-      allow_next_instance_of(::Namespaces::FreeUserCap::Enforcement, group) do |instance|
-        allow(instance).to receive(:enforce_cap?).and_return(enforce_free_user_cap)
+      it 'contains expected text' do
+        expect(helper.group_member_header_subtext(group)).to match(subtext)
       end
     end
 
-    with_them do
-      it 'contains expected text' do
-        expect(helper.group_member_header_subtext(group)).to match(subtext)
+    context 'when the group or a parent group is archived' do
+      let(:archived_group) { build_stubbed(:group, :archived) }
+      let(:subgroup_of_archived_group) { build_stubbed(:group) }
+      let(:archived_group_member_subtext) do
+        "You cannot invite a new member to <strong>#{current_group.name}</strong>. " \
+          "The group, or its ancestor, is archived."
+      end
+
+      before do
+        allow(helper).to receive(:can?).with(current_user, :invite_group_members, current_group)
+                                      .and_return(false)
+      end
+
+      context 'when the group itself is archived' do
+        let(:current_group) { archived_group }
+
+        it 'explains that the group is archived instead of blaming invitation settings' do
+          expect(helper.group_member_header_subtext(current_group)).to eq(archived_group_member_subtext)
+        end
+      end
+
+      context 'when a parent group is archived' do
+        let(:current_group) { subgroup_of_archived_group }
+
+        before do
+          allow(current_group).to receive(:self_or_ancestors_archived?).and_return(true)
+        end
+
+        it 'explains that the group is archived instead of blaming invitation settings' do
+          expect(helper.group_member_header_subtext(current_group)).to eq(archived_group_member_subtext)
+        end
       end
     end
   end
@@ -295,10 +359,10 @@ RSpec.describe Groups::GroupMembersHelper, feature_category: :groups_and_project
   context 'when member has custom role' do
     let(:member_role) { create(:member_role, :guest, name: 'guest plus', namespace: group, read_code: true, description: 'My custom role') }
     let(:user) { create(:user) }
-    let(:banned) { present_members(create_list(:group_member, 1, :guest, group: group, user: user, member_role: member_role)) }
+    let(:banned) { present_members(create_list(:group_member, 1, :guest, source: group, user: user, member_role: member_role)) }
 
     it 'returns `members` property that matches json schema' do
-      expect(subject[:banned][:members].to_json).to match_schema('members')
+      expect(helper_app_data[:banned][:members].to_json).to match_schema('members')
     end
   end
 end

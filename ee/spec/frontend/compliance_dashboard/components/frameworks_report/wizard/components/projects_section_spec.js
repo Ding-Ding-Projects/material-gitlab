@@ -232,87 +232,109 @@ describe('Projects section', () => {
     });
 
     describe('project selection', () => {
-      it('selects all projects when select all checkbox is clicked', async () => {
-        await findSelectAllCheckbox().setChecked(true);
-        await nextTick();
+      describe('when select all checkbox is clicked', () => {
+        beforeEach(async () => {
+          await findSelectAllCheckbox().setChecked(true);
+          await nextTick();
+        });
 
-        const emittedEvents = wrapper.emitted('update:projects');
-        const lastEvent = emittedEvents[emittedEvents.length - 1][0];
+        it('selects all projects', () => {
+          const emittedEvents = wrapper.emitted('update:projects');
+          const lastEvent = emittedEvents[emittedEvents.length - 1][0];
 
-        expect(lastEvent.addProjects).toHaveLength(wrapper.findAll('tbody > tr').length);
-        expect(lastEvent.removeProjects).toHaveLength(0);
-      });
-
-      it('deselects all projects when select all checkbox is unchecked', async () => {
-        await findSelectAllCheckbox().setChecked(true);
-        await nextTick();
-        await findSelectAllCheckbox().setChecked(false);
-        await nextTick();
-
-        const emittedEvents = wrapper.emitted('update:projects');
-        const lastEvent = emittedEvents[emittedEvents.length - 1][0];
-        expect(lastEvent.addProjects).toHaveLength(0);
-        expect(lastEvent.removeProjects).toHaveLength(wrapper.findAll('tbody > tr').length);
-      });
-
-      it('selects individual project when checkbox is clicked', async () => {
-        const checkbox = findCheckbox(4);
-        await checkbox.setChecked(true);
-        await nextTick();
-
-        expect(checkbox.element.checked).toBe(true);
-
-        const emittedEvents = wrapper.emitted('update:projects');
-        expect(emittedEvents[0][0].addProjects).toContain(getIdFromGraphQLId(mockProjects[4].id));
-      });
-
-      it('emits update:projects event with correct data when projects are selected', async () => {
-        await findCheckbox(4).setChecked(true);
-        await nextTick();
-
-        const emittedEvents = wrapper.emitted('update:projects');
-        expect(emittedEvents).toHaveLength(1);
-        const [eventData] = emittedEvents[0];
-        expect(eventData).toEqual({
-          addProjects: [getIdFromGraphQLId(mockProjects[4].id)],
-          removeProjects: [],
+          expect(lastEvent.addProjects).toHaveLength(wrapper.findAll('tbody > tr').length);
+          expect(lastEvent.removeProjects).toHaveLength(0);
         });
       });
 
-      it('emits update:projects event when multiple projects are selected', async () => {
-        await findCheckbox(3).setChecked(true);
-        await nextTick();
-        await findCheckbox(4).setChecked(true);
-        await nextTick();
-        await findCheckbox(4).setChecked(false);
-        await nextTick();
+      describe('when select all checkbox is unchecked', () => {
+        beforeEach(async () => {
+          await findSelectAllCheckbox().setChecked(true);
+          await nextTick();
+          await findSelectAllCheckbox().setChecked(false);
+          await nextTick();
+        });
 
-        const emittedEvents = wrapper.emitted('update:projects');
-        expect(emittedEvents).toHaveLength(3);
-        const [lastEventData] = emittedEvents[2];
-        expect(lastEventData).toEqual({
-          addProjects: [getIdFromGraphQLId(mockProjects[3].id)],
-          removeProjects: [getIdFromGraphQLId(mockProjects[4].id)],
+        it('deselects all projects', () => {
+          const emittedEvents = wrapper.emitted('update:projects');
+          const lastEvent = emittedEvents[emittedEvents.length - 1][0];
+
+          expect(lastEvent.addProjects).toHaveLength(0);
+          expect(lastEvent.removeProjects).toHaveLength(wrapper.findAll('tbody > tr').length);
         });
       });
 
-      it('emits update:projects event when projects are deselected', async () => {
-        await findCheckbox(4).setChecked(true);
-        await nextTick();
-        await findCheckbox(4).setChecked(false);
-        await nextTick();
+      describe('when a project checkbox is clicked', () => {
+        let checkbox;
 
-        const emittedEvents = wrapper.emitted('update:projects');
-        expect(emittedEvents).toHaveLength(2);
-        const [lastEventData] = emittedEvents[1];
+        beforeEach(async () => {
+          checkbox = findCheckbox(4);
+          await checkbox.setChecked(true);
+          await nextTick();
+        });
 
-        expect(lastEventData).toEqual({
-          addProjects: [],
-          removeProjects: [getIdFromGraphQLId(mockProjects[4].id)],
+        it('selects individual project', () => {
+          expect(checkbox.element.checked).toBe(true);
+          const emittedEvents = wrapper.emitted('update:projects');
+          expect(emittedEvents[0][0].addProjects).toContain(getIdFromGraphQLId(mockProjects[4].id));
+        });
+
+        it('emits update:projects event with correct data', () => {
+          const emittedEvents = wrapper.emitted('update:projects');
+          expect(emittedEvents).toHaveLength(1);
+          const [eventData] = emittedEvents[0];
+          expect(eventData).toEqual({
+            addProjects: [getIdFromGraphQLId(mockProjects[4].id)],
+            removeProjects: [],
+          });
         });
       });
 
-      it('emits update:projects event when all projects are selected and deselected', async () => {
+      describe('when multiple projects are selected', () => {
+        let emittedEvents;
+
+        beforeEach(async () => {
+          await findCheckbox(3).setChecked(true);
+          await nextTick();
+          await findCheckbox(4).setChecked(true);
+          await nextTick();
+          await findCheckbox(4).setChecked(false);
+          await nextTick();
+          emittedEvents = wrapper.emitted('update:projects');
+        });
+
+        it('emits update:projects event', () => {
+          expect(emittedEvents).toHaveLength(3);
+          const [lastEventData] = emittedEvents[2];
+          expect(lastEventData).toEqual({
+            addProjects: [getIdFromGraphQLId(mockProjects[3].id)],
+            removeProjects: [getIdFromGraphQLId(mockProjects[4].id)],
+          });
+        });
+      });
+
+      describe('when projects are deselected', () => {
+        let emittedEvents;
+
+        beforeEach(async () => {
+          await findCheckbox(4).setChecked(true);
+          await nextTick();
+          await findCheckbox(4).setChecked(false);
+          await nextTick();
+          emittedEvents = wrapper.emitted('update:projects');
+        });
+
+        it('emits update:projects event', () => {
+          expect(emittedEvents).toHaveLength(2);
+          const [lastEventData] = emittedEvents[1];
+          expect(lastEventData).toEqual({
+            addProjects: [],
+            removeProjects: [getIdFromGraphQLId(mockProjects[4].id)],
+          });
+        });
+      });
+
+      it('emits update:projects events for selecting all projects, then deselecting them', async () => {
         await findSelectAllCheckbox().setChecked(true);
         await nextTick();
 
@@ -346,21 +368,23 @@ describe('Projects section', () => {
         expect(selectAllCheckboxElement.checked).toBe(false);
       });
 
-      it('correctly selects all when some projects are already selected', async () => {
-        createComponent();
-        await waitForPromises();
+      describe('when some projects are already selected', () => {
+        beforeEach(async () => {
+          createComponent();
+          await waitForPromises();
+          await findCheckbox(1).setChecked(true);
+          await nextTick();
+          await findSelectAllCheckbox().setChecked(true);
+          await nextTick();
+        });
 
-        await findCheckbox(1).setChecked(true);
-        await nextTick();
+        it('correctly selects all', () => {
+          const emittedEvents = wrapper.emitted('update:projects');
+          const lastEvent = emittedEvents[emittedEvents.length - 1][0];
 
-        await findSelectAllCheckbox().setChecked(true);
-        await nextTick();
-
-        const emittedEvents = wrapper.emitted('update:projects');
-        const lastEvent = emittedEvents[emittedEvents.length - 1][0];
-
-        expect(lastEvent.addProjects).toHaveLength(mockProjects.length);
-        expect(lastEvent.removeProjects).toHaveLength(0);
+          expect(lastEvent.addProjects).toHaveLength(mockProjects.length);
+          expect(lastEvent.removeProjects).toHaveLength(0);
+        });
       });
 
       it('correctly handles toggling selection multiple times', async () => {
@@ -386,7 +410,7 @@ describe('Projects section', () => {
         expect(lastEvent.removeProjects).toContain(projectId);
       });
 
-      it('preserves selected items when navigating between pages', async () => {
+      it('preserves selected items across page navigation', async () => {
         const initialResponse = {
           data: {
             group: {
@@ -477,101 +501,126 @@ describe('Projects section', () => {
       });
 
       describe('selectAllOnPageDisabled', () => {
-        it('returns true when projectList is empty', async () => {
-          createComponent({
-            resolverMock: jest.fn().mockResolvedValue({
-              data: {
-                group: {
-                  id: 'gid://gitlab/Group/1',
-                  projects: {
-                    nodes: [],
-                    pageInfo: {
-                      hasNextPage: false,
-                      hasPreviousPage: false,
-                      startCursor: null,
-                      endCursor: null,
-                      __typename: 'PageInfo',
+        describe('when projectList is empty', () => {
+          beforeEach(async () => {
+            createComponent({
+              resolverMock: jest.fn().mockResolvedValue({
+                data: {
+                  group: {
+                    id: 'gid://gitlab/Group/1',
+                    projects: {
+                      nodes: [],
+                      pageInfo: {
+                        hasNextPage: false,
+                        hasPreviousPage: false,
+                        startCursor: null,
+                        endCursor: null,
+                        __typename: 'PageInfo',
+                      },
                     },
                   },
                 },
-              },
-            }),
+              }),
+            });
+            await waitForPromises();
+            await nextTick();
           });
-          await waitForPromises();
-          await nextTick();
 
-          expect(wrapper.vm.selectAllOnPageDisabled).toBe(true);
-          expect(findSelectAllCheckbox().attributes('disabled')).toBe('disabled');
+          it('returns true', () => {
+            expect(wrapper.vm.selectAllOnPageDisabled).toBe(true);
+            expect(findSelectAllCheckbox().attributes('disabled')).toBe('disabled');
+          });
         });
 
-        it('returns false when projectList has items', async () => {
-          createComponent();
-          await waitForPromises();
-          await nextTick();
+        describe('when projectList has items', () => {
+          beforeEach(async () => {
+            createComponent();
+            await waitForPromises();
+            await nextTick();
+          });
 
-          expect(wrapper.vm.selectAllOnPageDisabled).toBe(false);
-          expect(findSelectAllCheckbox().attributes('disabled')).toBeUndefined();
+          it('returns false', () => {
+            expect(wrapper.vm.selectAllOnPageDisabled).toBe(false);
+            expect(findSelectAllCheckbox().attributes('disabled')).toBeUndefined();
+          });
         });
       });
 
       describe('hasFilters', () => {
-        it('returns true when filters array has items', async () => {
-          createComponent();
-          await waitForPromises();
-          await nextTick();
+        describe('when filters array has items', () => {
+          beforeEach(async () => {
+            createComponent();
+            await waitForPromises();
+            await nextTick();
+            wrapper.vm.filters = [
+              { type: 'project', value: { data: 'test-project', operator: 'matches' } },
+              { type: 'framework', value: { data: 'test-framework', operator: '=' } },
+            ];
+            await nextTick();
+          });
 
-          wrapper.vm.filters = [
-            { type: 'project', value: { data: 'test-project', operator: 'matches' } },
-            { type: 'framework', value: { data: 'test-framework', operator: '=' } },
-          ];
-          await nextTick();
-
-          expect(wrapper.vm.hasFilters).toBe(true);
+          it('returns true', () => {
+            expect(wrapper.vm.hasFilters).toBe(true);
+          });
         });
 
-        it('returns false when filters array is empty', async () => {
-          createComponent();
-          await waitForPromises();
-          await nextTick();
+        describe('when filters array is empty', () => {
+          beforeEach(async () => {
+            createComponent();
+            await waitForPromises();
+            await nextTick();
+            wrapper.vm.filters = [];
+            await nextTick();
+          });
 
-          wrapper.vm.filters = [];
-          await nextTick();
-
-          expect(wrapper.vm.hasFilters).toBe(false);
+          it('returns false', () => {
+            expect(wrapper.vm.hasFilters).toBe(false);
+          });
         });
       });
 
       describe('noProjectsText', () => {
-        it('returns noProjectsSelected when selected only toggle is active', async () => {
-          createComponent();
-          await waitForPromises();
-          await findShowOnlySelectedToggle().vm.$emit('change', true);
-          await nextTick();
-          expect(wrapper.vm.noProjectsText).toBe(i18n.noProjectsSelected);
+        describe('when selected only toggle is active', () => {
+          beforeEach(async () => {
+            createComponent();
+            await waitForPromises();
+            await findShowOnlySelectedToggle().vm.$emit('change', true);
+            await nextTick();
+          });
+
+          it('returns noProjectsSelected', () => {
+            expect(wrapper.vm.noProjectsText).toBe(i18n.noProjectsSelected);
+          });
         });
 
-        it('returns noProjectsFoundMatchingFilters when filters are applied', async () => {
-          createComponent();
-          await waitForPromises();
-          await nextTick();
+        describe('when filters are applied', () => {
+          beforeEach(async () => {
+            createComponent();
+            await waitForPromises();
+            await nextTick();
+            wrapper.vm.filters = [
+              { type: 'project', value: { data: 'test-project', operator: 'matches' } },
+            ];
+            await nextTick();
+          });
 
-          wrapper.vm.filters = [
-            { type: 'project', value: { data: 'test-project', operator: 'matches' } },
-          ];
-          await nextTick();
-
-          expect(wrapper.vm.noProjectsText).toBe(i18n.noProjectsFoundMatchingFilters);
+          it('returns noProjectsFoundMatchingFilters', () => {
+            expect(wrapper.vm.noProjectsText).toBe(i18n.noProjectsFoundMatchingFilters);
+          });
         });
 
-        it('returns noProjectsFound when no filters are applied', async () => {
-          createComponent();
-          await waitForPromises();
-          await nextTick();
+        describe('when no filters are applied', () => {
+          beforeEach(async () => {
+            createComponent();
+            await waitForPromises();
+            await nextTick();
+            wrapper.vm.filters = [];
+            await nextTick();
+          });
 
-          wrapper.vm.filters = [];
-          await nextTick();
-
-          expect(wrapper.vm.noProjectsText).toBe(i18n.noProjectsFound);
+          it('returns noProjectsFound', () => {
+            expect(wrapper.vm.noProjectsText).toBe(i18n.noProjectsFound);
+          });
         });
       });
     });
@@ -604,18 +653,22 @@ describe('Projects section', () => {
         await waitForPromises();
       });
 
-      it('returns initial count when no changes are made', () => {
+      it('returns the initial count without changes', () => {
         expect(findSelectedCount().text()).toBe('3');
       });
 
-      it('increases count when a new project is added', async () => {
-        await findCheckbox(4).setChecked(true);
-        await nextTick();
+      describe('when a new project is added', () => {
+        beforeEach(async () => {
+          await findCheckbox(4).setChecked(true);
+          await nextTick();
+        });
 
-        expect(findSelectedCount().text()).toBe('4');
+        it('increases count', () => {
+          expect(findSelectedCount().text()).toBe('4');
+        });
       });
 
-      it('decreases count when an existing project is removed', async () => {
+      it('decreases the count after an existing project is removed', async () => {
         await findCheckbox(4).setChecked(true);
         await nextTick();
         expect(findSelectedCount().text()).toBe('4');
@@ -678,18 +731,23 @@ describe('Projects section', () => {
         expect(toggle.props('labelPosition')).toBe('left');
       });
 
-      it('shows all projects when toggle is off', () => {
+      it('shows all projects by default', () => {
         expect(findProjectRows()).toHaveLength(5);
       });
 
-      it('shows only selected projects when toggle is on', async () => {
-        await findShowOnlySelectedToggle().vm.$emit('change', true);
-        await nextTick();
-        expect(queryMock).toHaveBeenCalledWith({
-          first: 20,
-          frameworks: ['gid://gitlab/ComplianceManagement::Framework/1'],
-          frameworksNot: [],
-          groupPath: 'gitlab-org',
+      describe('when the show only selected toggle is on', () => {
+        beforeEach(async () => {
+          await findShowOnlySelectedToggle().vm.$emit('change', true);
+          await nextTick();
+        });
+
+        it('shows only selected projects', () => {
+          expect(queryMock).toHaveBeenCalledWith({
+            first: 20,
+            frameworks: ['gid://gitlab/ComplianceManagement::Framework/1'],
+            frameworksNot: [],
+            groupPath: 'gitlab-org',
+          });
         });
       });
     });
@@ -750,7 +808,7 @@ describe('Projects section', () => {
         await nextTick();
       });
 
-      it('displays pagination component when pageInfo is available', () => {
+      it('displays pagination component', () => {
         const pagination = findPagination();
         expect(pagination.exists()).toBe(true);
         expect(pagination.props('pageInfo')).toEqual({
@@ -764,31 +822,39 @@ describe('Projects section', () => {
         expect(pagination.props('isLoading')).toBe(false);
       });
 
-      it('calls query with correct variables when navigating to next page', async () => {
-        await findPagination().vm.$emit('next', 'end123');
+      describe('when navigating to next page', () => {
+        beforeEach(async () => {
+          await findPagination().vm.$emit('next', 'end123');
+        });
 
-        expect(mock).toHaveBeenCalledWith({
-          groupPath: 'gitlab-org',
-          first: 20,
-          after: 'end123',
-          last: null,
-          before: null,
-          frameworks: [],
-          frameworksNot: [],
+        it('calls query with correct variables', () => {
+          expect(mock).toHaveBeenCalledWith({
+            groupPath: 'gitlab-org',
+            first: 20,
+            after: 'end123',
+            last: null,
+            before: null,
+            frameworks: [],
+            frameworksNot: [],
+          });
         });
       });
 
-      it('calls query with correct variables when navigating to previous page', async () => {
-        await findPagination().vm.$emit('prev', 'start123');
+      describe('when navigating to previous page', () => {
+        beforeEach(async () => {
+          await findPagination().vm.$emit('prev', 'start123');
+        });
 
-        expect(mock).toHaveBeenCalledWith({
-          groupPath: 'gitlab-org',
-          first: null,
-          after: null,
-          last: 20,
-          before: 'start123',
-          frameworks: [],
-          frameworksNot: [],
+        it('calls query with correct variables', () => {
+          expect(mock).toHaveBeenCalledWith({
+            groupPath: 'gitlab-org',
+            first: null,
+            after: null,
+            last: 20,
+            before: 'start123',
+            frameworks: [],
+            frameworksNot: [],
+          });
         });
       });
 
@@ -825,58 +891,63 @@ describe('Projects section', () => {
     });
 
     describe('when there are not enough projects to paginate', () => {
-      it('does not display pagination when there are no projects', async () => {
-        createComponent({
-          resolverMock: jest.fn().mockResolvedValue({
-            data: {
-              group: {
-                id: 'gid://gitlab/Group/1',
-                projects: {
-                  nodes: [],
-                  pageInfo: {
-                    hasNextPage: false,
-                    hasPreviousPage: false,
-                    startCursor: null,
-                    endCursor: null,
+      describe('when there are no projects', () => {
+        beforeEach(async () => {
+          createComponent({
+            resolverMock: jest.fn().mockResolvedValue({
+              data: {
+                group: {
+                  id: 'gid://gitlab/Group/1',
+                  projects: {
+                    nodes: [],
+                    pageInfo: {
+                      hasNextPage: false,
+                      hasPreviousPage: false,
+                      startCursor: null,
+                      endCursor: null,
+                    },
                   },
                 },
               },
-            },
-          }),
+            }),
+          });
+          await waitForPromises();
         });
 
-        await waitForPromises();
-
-        expect(findPagination().exists()).toBe(false);
+        it('does not display pagination', () => {
+          expect(findPagination().exists()).toBe(false);
+        });
       });
 
-      it('does not display pagination when there are not enough projects to paginate', async () => {
-        const fewProjects = Array.from({ length: 10 }, (_, id) =>
-          createProject({ id, groupPath: 'foo' }),
-        );
-
-        createComponent({
-          resolverMock: jest.fn().mockResolvedValue({
-            data: {
-              group: {
-                id: 'gid://gitlab/Group/1',
-                projects: {
-                  nodes: fewProjects,
-                  pageInfo: {
-                    hasNextPage: false,
-                    hasPreviousPage: false,
-                    startCursor: null,
-                    endCursor: null,
+      describe('when the group has fewer projects than fit on one page', () => {
+        beforeEach(async () => {
+          const fewProjects = Array.from({ length: 10 }, (_, id) =>
+            createProject({ id, groupPath: 'foo' }),
+          );
+          createComponent({
+            resolverMock: jest.fn().mockResolvedValue({
+              data: {
+                group: {
+                  id: 'gid://gitlab/Group/1',
+                  projects: {
+                    nodes: fewProjects,
+                    pageInfo: {
+                      hasNextPage: false,
+                      hasPreviousPage: false,
+                      startCursor: null,
+                      endCursor: null,
+                    },
                   },
                 },
               },
-            },
-          }),
+            }),
+          });
+          await waitForPromises();
         });
 
-        await waitForPromises();
-
-        expect(findPagination().exists()).toBe(false);
+        it('does not display pagination', () => {
+          expect(findPagination().exists()).toBe(false);
+        });
       });
     });
   });
@@ -901,27 +972,30 @@ describe('Projects section', () => {
       expect(filters.props('showUpdatePopover')).toBe(false);
     });
 
-    it('updates query variables when filters change', async () => {
-      const newFilters = [
-        {
-          type: 'project',
-          value: { data: 'test-project', operator: 'matches' },
-        },
-        {
-          type: 'framework',
-          value: { data: 'test-framework', operator: '=' },
-        },
-      ];
+    describe('when filters change', () => {
+      beforeEach(async () => {
+        const newFilters = [
+          {
+            type: 'project',
+            value: { data: 'test-project', operator: 'matches' },
+          },
+          {
+            type: 'framework',
+            value: { data: 'test-framework', operator: '=' },
+          },
+        ];
+        wrapper.vm.onFiltersChanged(newFilters);
+        await nextTick();
+      });
 
-      wrapper.vm.onFiltersChanged(newFilters);
-      await nextTick();
-
-      expect(wrapper.vm.queryVariables).toEqual({
-        groupPath: 'gitlab-org',
-        first: 20,
-        frameworks: ['test-framework'],
-        frameworksNot: [],
-        project: 'test-project',
+      it('updates query variables', () => {
+        expect(wrapper.vm.queryVariables).toEqual({
+          groupPath: 'gitlab-org',
+          first: 20,
+          frameworks: ['test-framework'],
+          frameworksNot: [],
+          project: 'test-project',
+        });
       });
     });
 

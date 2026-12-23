@@ -3,7 +3,7 @@
 class RunnerEntity < Grape::Entity
   include RequestAwareEntity
 
-  expose :id, :description, :short_sha
+  expose :id, :description, :short_sha, :uuid
 
   expose :edit_path do |runner|
     edit_project_runner_path(project, runner)

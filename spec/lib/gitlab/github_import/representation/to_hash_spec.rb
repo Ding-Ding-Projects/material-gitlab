@@ -4,13 +4,11 @@ require 'fast_spec_helper'
 
 RSpec.describe Gitlab::GithubImport::Representation::ToHash, feature_category: :importers do
   describe '#to_hash' do
-    let(:user) { double(:user, attributes: { login: 'alice' }) }
+    let(:representation) { Struct.new(:attributes) }
+    let(:user) { representation.new({ login: 'alice' }) }
 
     let(:issue) do
-      double(
-        :issue,
-        attributes: { user: user, assignees: [user], number: 42, created_at: 5.days.ago, status: :valid }
-      )
+      representation.new({ user: user, assignees: [user], number: 42, created_at: 5.days.ago, status: :valid })
     end
 
     let(:issue_hash) { issue.to_hash }

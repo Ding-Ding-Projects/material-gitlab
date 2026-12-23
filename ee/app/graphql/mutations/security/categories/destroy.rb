@@ -6,6 +6,8 @@ module Mutations
       class Destroy < BaseMutation
         graphql_name 'SecurityCategoryDestroy'
 
+        include Gitlab::InternalEventsTracking
+
         authorize :admin_security_attributes
         authorize_granular_token permissions: :delete_security_category,
           boundary_argument: :id, boundary: :namespace, boundary_type: :group
@@ -33,6 +35,13 @@ module Mutations
           ).execute
 
           return error_response(response.errors) if response.error?
+
+          track_internal_event(
+            'delete_security_category',
+            user: current_user,
+            namespace: category.namespace,
+            additional_properties: { label: category.template_type || 'custom' }
+          )
 
           success_response(response.payload[:deleted_category_gid], response.payload[:deleted_attributes_gid])
         end

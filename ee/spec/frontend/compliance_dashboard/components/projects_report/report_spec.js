@@ -126,34 +126,64 @@ describe('ComplianceProjectsReport component', () => {
         frameworks: [],
         frameworksNot: [],
         includeArchived: false,
+        notAimedForDeletion: true,
       });
     });
 
-    it('passes the url query params when fetching projects', () => {
-      createComponent(mount, {}, mockGraphQlLoading, {
-        perPage: 99,
-        after: 'fgfgfg-after',
-        frameworks: [],
-        frameworksNot: [],
+    it('shows the default non-archived token even though the URL carries no project_status', () => {
+      expect(findFilters().props('value')).toEqual([
+        {
+          type: FRAMEWORKS_FILTER_TYPE_PROJECT_STATUS,
+          value: { data: 'non-archived', operator: '=' },
+        },
+      ]);
+    });
+
+    describe('when the URL says project_status=all', () => {
+      beforeEach(() => {
+        createComponent(mount, {}, mockGraphQlLoading, { project_status: 'all' });
       });
 
-      expect(mockGraphQlLoading).toHaveBeenCalledWith({
-        groupPath,
-        after: 'fgfgfg-after',
-        first: 99,
-        frameworks: [],
-        frameworksNot: [],
-        includeArchived: false,
+      it('shows no project status token', () => {
+        expect(findFilters().props('value')).toEqual([]);
       });
     });
 
-    it('uses default group when there is no group in url', () => {
-      createComponent();
-      expect(mockGraphQlLoading).toHaveBeenCalledWith(
-        expect.objectContaining({
+    describe('when url query params are provided', () => {
+      beforeEach(() => {
+        createComponent(mount, {}, mockGraphQlLoading, {
+          perPage: 99,
+          after: 'fgfgfg-after',
+          frameworks: [],
+          frameworksNot: [],
+        });
+      });
+
+      it('passes the url query params', () => {
+        expect(mockGraphQlLoading).toHaveBeenCalledWith({
           groupPath,
-        }),
-      );
+          after: 'fgfgfg-after',
+          first: 99,
+          frameworks: [],
+          frameworksNot: [],
+          includeArchived: false,
+          notAimedForDeletion: true,
+        });
+      });
+    });
+
+    describe('when there is no group in url', () => {
+      beforeEach(() => {
+        createComponent();
+      });
+
+      it('uses default group', () => {
+        expect(mockGraphQlLoading).toHaveBeenCalledWith(
+          expect.objectContaining({
+            groupPath,
+          }),
+        );
+      });
     });
 
     it('uses group from url if provided', () => {
@@ -234,9 +264,14 @@ describe('ComplianceProjectsReport component', () => {
         return waitForPromises();
       });
 
-      it('does not render filters when project path is provided', () => {
-        createComponent(mount, { projectPath: 'project-path' });
-        expect(findFilters().exists()).toBe(false);
+      describe('when project path is provided', () => {
+        beforeEach(() => {
+          createComponent(mount, { projectPath: 'project-path' });
+        });
+
+        it('does not render filters', () => {
+          expect(findFilters().exists()).toBe(false);
+        });
       });
 
       it('shows the pagination', () => {
@@ -244,31 +279,32 @@ describe('ComplianceProjectsReport component', () => {
         expect(findPagination().props()).toMatchObject(expect.objectContaining({ pageInfo }));
       });
 
-      it('updates the page size when it is changed', async () => {
-        findPagination().vm.$emit('page-size-change', 99);
-        await waitForPromises();
+      describe('when page size is changed', () => {
+        beforeEach(async () => {
+          findPagination().vm.$emit('page-size-change', 99);
+          await waitForPromises();
+        });
 
-        expect($router.push).toHaveBeenCalledWith(
-          expect.objectContaining({
-            query: {
-              perPage: 99,
-            },
-          }),
-        );
-      });
-
-      it('resets to first page when page size is changed', async () => {
-        findPagination().vm.$emit('page-size-change', 99);
-        await waitForPromises();
-
-        expect($router.push).toHaveBeenCalledWith(
-          expect.objectContaining({
-            query: expect.objectContaining({
-              before: undefined,
-              after: undefined,
+        it('updates the page size', () => {
+          expect($router.push).toHaveBeenCalledWith(
+            expect.objectContaining({
+              query: {
+                perPage: 99,
+              },
             }),
-          }),
-        );
+          );
+        });
+
+        it('resets to first page', () => {
+          expect($router.push).toHaveBeenCalledWith(
+            expect.objectContaining({
+              query: expect.objectContaining({
+                before: undefined,
+                after: undefined,
+              }),
+            }),
+          );
+        });
       });
     });
 
@@ -327,172 +363,240 @@ describe('ComplianceProjectsReport component', () => {
         query: {
           project: undefined,
           'framework[]': ['gid://gitlab/ComplianceManagement::Framework/1'],
+          project_status: 'all',
           before: undefined,
           after: undefined,
         },
       });
     });
 
-    it('should update route query with project_status filter when set to archived', async () => {
-      findFilters().vm.$emit('submit', [
-        {
-          type: FRAMEWORKS_FILTER_TYPE_PROJECT_STATUS,
-          value: {
-            data: 'archived',
-            operator: '=',
-          },
-        },
-      ]);
+    it('records the cleared project status in the URL so it survives a reload', async () => {
+      findFilters().vm.$emit('submit', []);
       await waitForPromises();
 
       expect($router.push).toHaveBeenCalledTimes(1);
       expect($router.push).toHaveBeenCalledWith({
         query: {
-          project_status: 'archived',
+          project_status: 'all',
           before: undefined,
           after: undefined,
         },
       });
     });
 
-    it('should update route query with project_status filter when set to non-archived', async () => {
-      findFilters().vm.$emit('submit', [
-        {
-          type: FRAMEWORKS_FILTER_TYPE_PROJECT_STATUS,
-          value: {
-            data: 'non-archived',
-            operator: '=',
+    describe('when set to archived', () => {
+      beforeEach(async () => {
+        findFilters().vm.$emit('submit', [
+          {
+            type: FRAMEWORKS_FILTER_TYPE_PROJECT_STATUS,
+            value: {
+              data: 'archived',
+              operator: '=',
+            },
           },
-        },
-      ]);
-      await waitForPromises();
+        ]);
+        await waitForPromises();
+      });
 
-      expect($router.push).toHaveBeenCalledTimes(1);
-      expect($router.push).toHaveBeenCalledWith({
-        query: {
-          project_status: 'non-archived',
-          before: undefined,
-          after: undefined,
-        },
+      it('should update route query with project_status filter', () => {
+        expect($router.push).toHaveBeenCalledTimes(1);
+        expect($router.push).toHaveBeenCalledWith({
+          query: {
+            project_status: 'archived',
+            before: undefined,
+            after: undefined,
+          },
+        });
       });
     });
 
-    it('should still reload list when updated to the same value', async () => {
-      const FILTERS = [
-        {
-          type: 'framework',
-          value: {
-            data: ['gid://gitlab/ComplianceManagement::Framework/1'],
-            operator: '=',
+    describe('when set back to the default non-archived', () => {
+      beforeEach(async () => {
+        createComponent(mount, {}, mockGraphQlSuccess, { project_status: 'all' });
+        await waitForPromises();
+        findFilters().vm.$emit('submit', [
+          {
+            type: FRAMEWORKS_FILTER_TYPE_PROJECT_STATUS,
+            value: {
+              data: 'non-archived',
+              operator: '=',
+            },
           },
-        },
-      ];
+        ]);
+        await waitForPromises();
+      });
 
-      findFilters().vm.$emit('submit', FILTERS);
-      findFilters().vm.$emit('submit', FILTERS);
-      await waitForPromises();
+      it('drops project_status from the route query', () => {
+        expect($router.push).toHaveBeenCalledTimes(1);
+        expect($router.push).toHaveBeenCalledWith({
+          query: {
+            project_status: undefined,
+            before: undefined,
+            after: undefined,
+          },
+        });
+      });
+    });
 
-      expect(mockGraphQlSuccess).toHaveBeenCalledTimes(2);
+    describe('when updated to the same value', () => {
+      beforeEach(async () => {
+        const FILTERS = [
+          {
+            type: 'framework',
+            value: {
+              data: ['gid://gitlab/ComplianceManagement::Framework/1'],
+              operator: '=',
+            },
+          },
+        ];
+        findFilters().vm.$emit('submit', FILTERS);
+        findFilters().vm.$emit('submit', FILTERS);
+        await waitForPromises();
+      });
+
+      it('should still reload list', () => {
+        expect(mockGraphQlSuccess).toHaveBeenCalledTimes(2);
+      });
     });
   });
 
   describe('filterParams computed property', () => {
-    it('should include archivedOnly when project_status is archived', async () => {
-      createComponent(mount, {}, mockGraphQlSuccess, {
+    describe('when project_status is archived', () => {
+      beforeEach(async () => {
+        createComponent(mount, {}, mockGraphQlSuccess, {
+          project_status: 'archived',
+        });
+        await waitForPromises();
+      });
+
+      it('should include archivedOnly', () => {
+        expect(mockGraphQlSuccess).toHaveBeenCalledWith(
+          expect.objectContaining({
+            archivedOnly: true,
+          }),
+        );
+      });
+    });
+
+    describe.each(['non-archived', undefined])('when project_status is %s', (projectStatus) => {
+      beforeEach(async () => {
+        createComponent(mount, {}, mockGraphQlSuccess, {
+          project_status: projectStatus,
+        });
+        await waitForPromises();
+      });
+
+      it('should exclude archived and pending-deletion projects', () => {
+        expect(mockGraphQlSuccess).toHaveBeenCalledWith(
+          expect.objectContaining({
+            includeArchived: false,
+            notAimedForDeletion: true,
+          }),
+        );
+        expect(mockGraphQlSuccess).toHaveBeenCalledWith(
+          expect.not.objectContaining({
+            archivedOnly: true,
+          }),
+        );
+      });
+    });
+
+    describe('when project_status is all', () => {
+      let variables;
+
+      beforeEach(async () => {
+        createComponent(mount, {}, mockGraphQlSuccess, {
+          project_status: 'all',
+        });
+        await waitForPromises();
+        [[variables]] = mockGraphQlSuccess.mock.calls;
+      });
+
+      it('should not restrict projects by status', () => {
+        expect(variables).not.toHaveProperty('includeArchived');
+        expect(variables).not.toHaveProperty('archivedOnly');
+        expect(variables).not.toHaveProperty('notAimedForDeletion');
+      });
+    });
+
+    it('should not restrict projects by status on the project-level view', async () => {
+      createComponent(
+        mount,
+        { projectId: '1', projectPath: 'group-path/project', projectName: 'Project' },
+        mockGraphQlSuccess,
+        {},
+      );
+      await waitForPromises();
+
+      const [variables] = mockGraphQlSuccess.mock.calls[0];
+      expect(variables).not.toHaveProperty('includeArchived');
+      expect(variables).not.toHaveProperty('archivedOnly');
+      expect(variables).not.toHaveProperty('notAimedForDeletion');
+    });
+  });
+
+  describe('when filters are not provided', () => {
+    beforeEach(async () => {
+      createComponent(shallowMount, {}, mockGraphQlSuccess, {});
+      findProjectsTable().vm.$emit('updated');
+      await nextTick();
+    });
+
+    it('should not open update popover on filters on update from projects table', () => {
+      expect(findFilters().props('showUpdatePopover')).toBe(false);
+    });
+  });
+
+  describe('when filters are provided', () => {
+    beforeEach(async () => {
+      createComponent(shallowMount, {}, mockGraphQlSuccess, {
+        'framework[]': ['some-framework'],
+      });
+      findProjectsTable().vm.$emit('updated');
+      await nextTick();
+    });
+
+    it('should open update popover on filters on update from projects table', () => {
+      expect(findFilters().props('showUpdatePopover')).toBe(true);
+    });
+  });
+
+  describe('when project_status filter is provided', () => {
+    beforeEach(async () => {
+      createComponent(shallowMount, {}, mockGraphQlSuccess, {
         project_status: 'archived',
       });
-      await waitForPromises();
-
-      expect(mockGraphQlSuccess).toHaveBeenCalledWith(
-        expect.objectContaining({
-          archivedOnly: true,
-        }),
-      );
+      findProjectsTable().vm.$emit('updated');
+      await nextTick();
     });
 
-    it('should set includeArchived to false when project_status is non-archived', async () => {
-      createComponent(mount, {}, mockGraphQlSuccess, {
-        project_status: 'non-archived',
+    it('should open update popover on filters', () => {
+      expect(findFilters().props('showUpdatePopover')).toBe(true);
+    });
+  });
+
+  describe('when underlying project is updated', () => {
+    beforeEach(async () => {
+      createComponent(shallowMount, {}, mockGraphQlSuccess);
+      await waitForPromises();
+
+      // We've intentionally directly modifying cache because our component
+      // should not care for the source of the change
+      const { defaultClient: apolloClient } = apolloProvider;
+      const projectToModify = projectsResponse.data.group.projects.nodes[0];
+      const projectToModifyId = apolloClient.cache.identify(projectToModify);
+      apolloClient.writeFragment({
+        id: projectToModifyId,
+        fragment: complianceFrameworksProjectFragment,
+        data: {
+          ...projectToModify,
+          name: `NEW_NAME`,
+        },
       });
-      await waitForPromises();
-
-      expect(mockGraphQlSuccess).toHaveBeenCalledWith(
-        expect.objectContaining({
-          includeArchived: false,
-        }),
-      );
     });
 
-    it('should exclude archived projects by default when no project_status filter is applied', async () => {
-      createComponent(mount, {}, mockGraphQlSuccess, {});
-      await waitForPromises();
-
-      expect(mockGraphQlSuccess).toHaveBeenCalledWith(
-        expect.objectContaining({
-          includeArchived: false,
-        }),
-      );
+    it('does not refresh the list', () => {
+      expect(mockGraphQlSuccess).toHaveBeenCalledTimes(1);
     });
-
-    it('should not include archivedOnly when no project_status filter is applied', async () => {
-      createComponent(mount, {}, mockGraphQlSuccess, {});
-      await waitForPromises();
-
-      expect(mockGraphQlSuccess).toHaveBeenCalledWith(
-        expect.not.objectContaining({
-          archivedOnly: true,
-        }),
-      );
-    });
-  });
-
-  it('should not open update popover on filters on update from projects table when filters are not provided', async () => {
-    createComponent(shallowMount, {}, mockGraphQlSuccess, {});
-
-    findProjectsTable().vm.$emit('updated');
-
-    await nextTick();
-    expect(findFilters().props('showUpdatePopover')).toBe(false);
-  });
-
-  it('should open update popover on filters on update from projects table when filters are provided', async () => {
-    createComponent(shallowMount, {}, mockGraphQlSuccess, {
-      'framework[]': ['some-framework'],
-    });
-    findProjectsTable().vm.$emit('updated');
-    await nextTick();
-    expect(findFilters().props('showUpdatePopover')).toBe(true);
-  });
-
-  it('should open update popover on filters when project_status filter is provided', async () => {
-    createComponent(shallowMount, {}, mockGraphQlSuccess, {
-      project_status: 'archived',
-    });
-    findProjectsTable().vm.$emit('updated');
-    await nextTick();
-    expect(findFilters().props('showUpdatePopover')).toBe(true);
-  });
-
-  it('does not refresh the list when underlying project is updated', async () => {
-    createComponent(shallowMount, {}, mockGraphQlSuccess);
-    await waitForPromises();
-
-    expect(mockGraphQlSuccess).toHaveBeenCalledTimes(1);
-
-    // We've intentionally directly modifying cache because our component
-    // should not care for the source of the change
-    const { defaultClient: apolloClient } = apolloProvider;
-    const projectToModify = projectsResponse.data.group.projects.nodes[0];
-    const projectToModifyId = apolloClient.cache.identify(projectToModify);
-    apolloClient.writeFragment({
-      id: projectToModifyId,
-      fragment: complianceFrameworksProjectFragment,
-      data: {
-        ...projectToModify,
-        name: `NEW_NAME`,
-      },
-    });
-
-    expect(mockGraphQlSuccess).toHaveBeenCalledTimes(1);
   });
 });

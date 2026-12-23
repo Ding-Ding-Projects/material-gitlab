@@ -7,12 +7,16 @@ module Mutations
         graphql_name 'SecurityScanProfileDetach'
 
         include Gitlab::InternalEventsTracking
+        include Mutations::Security::ScanProfiles::SharedScopeResolution
 
-        MAX_IDS = 100
+        description "Detaches a security scan profile from projects and groups. " \
+          "All projects and groups must belong to the same top-level group. " \
+          "Maximum of #{MAX_IDS} project and group IDs combined."
 
         argument :security_scan_profile_id, Types::GlobalIDType[::Security::ScanProfile],
           required: true,
-          description: 'Security scan profile ID to detach.',
+          description: 'Security scan profile ID to detach. Must be the ID of a profile, ' \
+            'or the identifier of a default profile, such as `gid://gitlab/Security::ScanProfile/sast`.',
           prepare: ->(global_id, _ctx) { global_id.model_id }
 
         argument :project_ids, [Types::GlobalIDType[::Project]],
@@ -24,18 +28,20 @@ module Mutations
         argument :group_ids, [Types::GlobalIDType[::Group]],
           required: false,
           default_value: [],
-          description: 'Group IDs to detach the profile from.',
+          description: 'Group IDs to detach the profile from. Detaches the profile from all subgroups and projects ' \
+            'in the specified group. Errors for these projects are not returned.',
           prepare: ->(global_ids, _ctx) { global_ids.map(&:model_id) }
 
         def resolve(security_scan_profile_id:, project_ids:, group_ids:)
           validate_id_limit!(project_ids, group_ids)
 
           root_namespace = shared_root_namespace!(project_ids, group_ids)
-          raise_resource_not_available_error! unless Feature.enabled?(:security_scan_profiles_feature, root_namespace)
 
           authorized_projects = load_and_authorize_projects!(project_ids)
           authorized_groups = load_and_authorize_groups!(group_ids)
-          profile = find_profile!(security_scan_profile_id, root_namespace)
+          authorize_granular_token_targets!(authorized_projects + authorized_groups)
+          profile = find_profile(security_scan_profile_id, root_namespace)
+          return { errors: [] } unless profile
 
           result = detach_from_projects(profile, authorized_projects)
           schedule_group_workers(authorized_groups, profile)
@@ -51,31 +57,28 @@ module Mutations
 
         private
 
-        def find_profile!(security_scan_profile_id, root_namespace)
+        def find_profile(security_scan_profile_id, root_namespace)
+          if ::Security::DefaultScanProfiles.virtual_identifier?(security_scan_profile_id)
+            return find_saved_preset(security_scan_profile_id, root_namespace)
+          end
+
           profile = ::Security::ScanProfile.not_deleted.by_namespace(root_namespace).id_in(security_scan_profile_id).first
           return profile if profile.present?
 
           raise_resource_not_available_error!
         end
 
-        def load_and_authorize_projects!(project_ids)
-          return [] if project_ids.empty?
+        def find_saved_preset(preset_key, root_namespace)
+          default_profile = ::Security::DefaultScanProfiles.find_by_preset_key(preset_key)
+          raise_resource_not_available_error! unless default_profile
 
-          all_projects = Project.id_in(project_ids)
-          authorized_projects = Project.projects_user_can(all_projects, current_user, :apply_security_scan_profiles)
-          return authorized_projects unless authorized_projects.size != project_ids.size
-
-          raise_resource_not_available_error!
-        end
-
-        def load_and_authorize_groups!(group_ids)
-          return [] if group_ids.empty?
-
-          all_groups = Group.id_in(group_ids)
-          authorized_groups = Group.groups_user_can(all_groups, current_user, :apply_security_scan_profiles)
-          return authorized_groups unless authorized_groups.size != group_ids.size
-
-          raise_resource_not_available_error!
+          ::Security::ScanProfile
+            .not_deleted
+            .by_namespace(root_namespace)
+            .by_type(default_profile.scan_type)
+            .by_name(default_profile.name)
+            .by_gitlab_recommended
+            .first
         end
 
         def detach_from_projects(profile, projects)
@@ -109,23 +112,6 @@ module Mutations
             total_items: groups_count,
             parameters: { profile_id: profile.id }
           )
-        end
-
-        def validate_id_limit!(project_ids, group_ids)
-          total = project_ids.size + group_ids.size
-          return if total <= MAX_IDS
-
-          raise Gitlab::Graphql::Errors::ArgumentError, "Too many ids (maximum: #{MAX_IDS})"
-        end
-
-        def shared_root_namespace!(project_ids, group_ids)
-          root_namespace_ids = (::Project.root_ids_for(project_ids) + ::Namespace.root_ids_for(group_ids)).to_set
-
-          if root_namespace_ids.empty? || root_namespace_ids.size > 1
-            raise Gitlab::Graphql::Errors::ArgumentError, "All items should belong to the same root namespace"
-          end
-
-          Group.find(root_namespace_ids.first)
         end
       end
     end

@@ -178,6 +178,16 @@ RSpec.shared_examples 'security policies finder' do
                   })])
               end
             end
+
+            context 'when include_unscoped is false and the policy configuration is invalid' do
+              let(:include_unscoped) { false }
+              # A mapping where a sequence is expected fails schema validation and can't be scope-checked.
+              let(:policy_scope) { { projects: { excluding: { id: object.id } } } }
+
+              it 'returns empty collection' do
+                is_expected.to be_empty
+              end
+            end
           end
 
           context 'when relationship argument is provided as DESCENDANT' do

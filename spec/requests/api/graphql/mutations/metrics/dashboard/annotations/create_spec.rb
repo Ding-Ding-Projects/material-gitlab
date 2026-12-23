@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Mutations::Metrics::Dashboard::Annotations::Create, feature_category: :observability do
+RSpec.describe Mutations::Metrics::Dashboard::Annotations::Create, feature_category: :incident_management do
   include GraphqlHelpers
 
   let_it_be(:current_user) { create(:user) }
@@ -33,7 +33,7 @@ RSpec.describe Mutations::Metrics::Dashboard::Annotations::Create, feature_categ
     end
 
     context 'when the user has permission' do
-      before do
+      before_all do
         project.add_developer(current_user)
       end
 
@@ -90,7 +90,7 @@ RSpec.describe Mutations::Metrics::Dashboard::Annotations::Create, feature_categ
     end
 
     context 'with permission' do
-      before do
+      before_all do
         project.add_developer(current_user)
       end
 
@@ -161,7 +161,7 @@ RSpec.describe Mutations::Metrics::Dashboard::Annotations::Create, feature_categ
         graphql_mutation(:create_annotation, variables)
       end
 
-      before do
+      before_all do
         project.add_developer(current_user)
       end
 

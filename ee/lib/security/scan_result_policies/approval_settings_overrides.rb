@@ -39,13 +39,28 @@ module Security
         :warn_mode_settings_index
 
       def project_settings
-        {
+        settings = {
           prevent_approval_by_author: !project.merge_requests_author_approval?,
           prevent_approval_by_commit_author: project.merge_requests_disable_committers_approval?,
           remove_approvals_with_new_commit: project.reset_approvals_on_push?,
+          # Policy settings resolve to the most secure option when they conflict with the
+          # project's, so a project removing all approvals is not overridden by this narrower
+          # removal - ResetApprovalsService never reaches the selective branch there, and
+          # reporting an override would claim an enforcement that does not happen.
+          # See https://gitlab.com/groups/gitlab-org/-/epics/9696.
+          remove_code_owner_approvals_with_new_commit: project.project_setting.selective_code_owner_removals ||
+            project.reset_approvals_on_push?,
           require_password_to_approve: project.require_password_to_approve?,
           prevent_editing_approval_rules: project.disable_overriding_approvers_per_merge_request?
         }
+
+        # The setting is inert while the flag is off, so it must not be reported as an
+        # override - that would claim an enforcement the service layer does not apply.
+        unless ::Feature.enabled?(:approval_policy_selective_code_owner_removals, project)
+          settings.delete(:remove_code_owner_approvals_with_new_commit)
+        end
+
+        settings
       end
 
       def warn_mode_approval_settings

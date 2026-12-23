@@ -1,6 +1,10 @@
 import { GlAlert, GlLoadingIcon } from '@gitlab/ui';
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
+import {
+  HTTP_STATUS_INTERNAL_SERVER_ERROR,
+  HTTP_STATUS_TOO_MANY_REQUESTS,
+} from '@gitlab/frontend-utils';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import Zuora, {
   Action,
@@ -472,6 +476,20 @@ describe('Zuora', () => {
   });
 
   describe('API requests', () => {
+    const rateLimitMessage = 'This endpoint has been requested too many times.';
+    const rateLimitError = (data) =>
+      Object.assign(new Error('Request failed with status code 429'), {
+        response: { status: HTTP_STATUS_TOO_MANY_REQUESTS, data },
+      });
+    const serverErrorMessage = 'Request failed with status code 500';
+    const serverError = () =>
+      Object.assign(new Error(serverErrorMessage), {
+        response: {
+          status: HTTP_STATUS_INTERNAL_SERVER_ERROR,
+          data: { message: 'Server message' },
+        },
+      });
+
     describe('fetchPaymentFormParams', () => {
       describe('when pending', () => {
         beforeEach(() => {
@@ -642,6 +660,55 @@ describe('Zuora', () => {
           });
         });
       });
+
+      describe('when rate limited', () => {
+        describe('with a message in the response', () => {
+          beforeEach(() => {
+            jest
+              .spyOn(Api, 'fetchPaymentFormParams')
+              .mockRejectedValue(rateLimitError({ message: rateLimitMessage }));
+            createComponent();
+            wrapper.vm.zuoraScriptEl.onload();
+          });
+
+          it('shows the message from the response', () => {
+            expect(findAlert().text()).toBe(rateLimitMessage);
+          });
+
+          it('tracks the payment_form_fetch_params error event', () => {
+            expect(trackingSpy).toHaveBeenCalledTimes(1);
+            expect(trackingSpy).toHaveBeenCalledWith(ZUORA_EVENT_CATEGORY, TrackingEvent.ERROR, {
+              label: TrackingLabel.FETCH_PARAMS,
+              property: 'Request failed with status code 429',
+              category: ZUORA_EVENT_CATEGORY,
+            });
+          });
+        });
+
+        describe('without a message in the response', () => {
+          beforeEach(() => {
+            jest.spyOn(Api, 'fetchPaymentFormParams').mockRejectedValue(rateLimitError({}));
+            createComponent();
+            wrapper.vm.zuoraScriptEl.onload();
+          });
+
+          it('shows the error loading payment form message', () => {
+            expect(findAlert().text()).toBe(ERROR_LOADING_PAYMENT_FORM);
+          });
+        });
+      });
+
+      describe('when the request fails with another status and a message in the response', () => {
+        beforeEach(() => {
+          jest.spyOn(Api, 'fetchPaymentFormParams').mockRejectedValue(serverError());
+          createComponent();
+          wrapper.vm.zuoraScriptEl.onload();
+        });
+
+        it('shows the error loading payment form message', () => {
+          expect(findAlert().text()).toBe(ERROR_LOADING_PAYMENT_FORM);
+        });
+      });
     });
 
     describe('validatePaymentMethod', () => {
@@ -715,14 +782,14 @@ describe('Zuora', () => {
         });
 
         it('shows an error alert', () => {
-          expect(findAlert().text()).toBe(wrapper.vm.$options.i18n.paymentValidationError);
+          expect(findAlert().text()).toBe('Error validating card details');
         });
 
         it('tracks the payment_method_validate error event', () => {
           expect(trackingSpy).toHaveBeenCalledTimes(2);
           expect(trackingSpy).toHaveBeenLastCalledWith(ZUORA_EVENT_CATEGORY, TrackingEvent.ERROR, {
             label: TrackingLabel.PAYMENT_VALIDATE,
-            property: wrapper.vm.$options.i18n.paymentValidationError,
+            property: 'Error validating card details',
             category: ZUORA_EVENT_CATEGORY,
           });
         });
@@ -736,14 +803,14 @@ describe('Zuora', () => {
         });
 
         it('shows an error alert', () => {
-          expect(findAlert().text()).toBe(wrapper.vm.$options.i18n.paymentValidationError);
+          expect(findAlert().text()).toBe('Error validating card details');
         });
 
         it('tracks the payment_method_validate error event', () => {
           expect(trackingSpy).toHaveBeenCalledTimes(2);
           expect(trackingSpy).toHaveBeenLastCalledWith(ZUORA_EVENT_CATEGORY, TrackingEvent.ERROR, {
             label: TrackingLabel.PAYMENT_VALIDATE,
-            property: wrapper.vm.$options.i18n.paymentValidationError,
+            property: 'Error validating card details',
             category: ZUORA_EVENT_CATEGORY,
           });
         });
@@ -783,6 +850,58 @@ describe('Zuora', () => {
             property: 'Request failed with status code 401',
             category: ZUORA_EVENT_CATEGORY,
           });
+        });
+      });
+
+      describe('when rate limited', () => {
+        describe('with a message in the response', () => {
+          beforeEach(() => {
+            jest
+              .spyOn(Api, 'validatePaymentMethod')
+              .mockRejectedValue(rateLimitError({ message: rateLimitMessage }));
+            createComponent();
+            wrapper.vm.zuoraScriptEl.onload();
+          });
+
+          it('shows the message from the response', () => {
+            expect(findAlert().text()).toBe(rateLimitMessage);
+          });
+
+          it('tracks the payment_method_validate error event', () => {
+            expect(trackingSpy).toHaveBeenLastCalledWith(
+              ZUORA_EVENT_CATEGORY,
+              TrackingEvent.ERROR,
+              {
+                label: TrackingLabel.PAYMENT_VALIDATE,
+                property: rateLimitMessage,
+                category: ZUORA_EVENT_CATEGORY,
+              },
+            );
+          });
+        });
+
+        describe('without a message in the response', () => {
+          beforeEach(() => {
+            jest.spyOn(Api, 'validatePaymentMethod').mockRejectedValue(rateLimitError({}));
+            createComponent();
+            wrapper.vm.zuoraScriptEl.onload();
+          });
+
+          it('shows the payment validation error', () => {
+            expect(findAlert().text()).toBe('Error validating card details');
+          });
+        });
+      });
+
+      describe('when the request fails with another status and a message in the response', () => {
+        beforeEach(() => {
+          jest.spyOn(Api, 'validatePaymentMethod').mockRejectedValue(serverError());
+          createComponent();
+          wrapper.vm.zuoraScriptEl.onload();
+        });
+
+        it('shows the error message', () => {
+          expect(findAlert().text()).toBe(serverErrorMessage);
         });
       });
     });

@@ -25,14 +25,7 @@ export default {
     helpLink: `${DOCS_URL}/user/project/pages/parallel_deployments#limits`,
   },
   i18n: {
-    description: s__('PagesUsageQuota|Active parallel deployments'),
-    remainingDeploymentsLabel: s__('PagesUsageQuota|Remaining deployments'),
-    descriptionForNamespaceDomain: s__(
-      'PagesUsageQuota|This project is using the namespace domain "%{domain}". The usage quota includes parallel deployments for all projects in the namespace that use this domain.',
-    ),
     helpText: s__('PagesUsageQuota|Learn about limits for Pages deployments'),
-    projectUsedLabel: s__('PagesUsageQuota|This project'),
-    otherProjectsLabel: s__('PagesUsageQuota|Other projects in namespace'),
   },
   props: {
     title: {
@@ -43,11 +36,16 @@ export default {
   computed: {
     description() {
       if (this.usesNamespaceDomain) {
-        return sprintf(this.$options.i18n.descriptionForNamespaceDomain, {
-          domain: this.domain,
-        });
+        return sprintf(
+          s__(
+            'PagesUsageQuota|This project is using the namespace domain "%{domain}". The usage quota includes parallel deployments for all projects in the namespace that use this domain.',
+          ),
+          {
+            domain: this.domain,
+          },
+        );
       }
-      return this.$options.i18n.description;
+      return s__('PagesUsageQuota|Active parallel deployments');
     },
     remainingDeployments() {
       return this.deploymentsLimit - this.deploymentsCount;
@@ -67,7 +65,7 @@ export default {
       return [
         {
           id: 'otherDeployments',
-          label: this.$options.i18n.otherProjectsLabel,
+          label: s__('PagesUsageQuota|Other projects in namespace'),
           value: this.otherDeployments,
           formattedValue: String(this.otherDeployments),
           color: 'var(--gray-400)',
@@ -78,7 +76,7 @@ export default {
       return [
         {
           id: 'projectDeployments',
-          label: this.$options.i18n.projectUsedLabel,
+          label: s__('PagesUsageQuota|This project'),
           value: this.projectDeploymentsCount,
           formattedValue: String(this.projectDeploymentsCount),
           color: 'var(--data-viz-blue-600)',
@@ -103,7 +101,7 @@ export default {
         {
           id: 'free',
           value: this.remainingDeployments,
-          label: this.$options.i18n.remainingDeploymentsLabel,
+          label: s__('PagesUsageQuota|Remaining deployments'),
           formattedValue: String(this.remainingDeployments),
           color: 'var(--gray-50)',
           hideLabel: true,

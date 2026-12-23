@@ -60,7 +60,7 @@ describe('MetricsLineChart', () => {
   const datapointWithNoTracingData = () => getDatapoint(1, 0);
 
   const chartItemClicked = ({ series = [], timestamp, activeSeriesIndexes }) =>
-    findChart().vm.$emit('chartItemClicked', {
+    findChart().vm.$emit('chart-item-clicked', {
       chart: {
         getModel: () => ({
           getSeries: () => series,
@@ -152,7 +152,7 @@ describe('MetricsLineChart', () => {
     });
   });
 
-  describe('chartItemClicked', () => {
+  describe('chart-item-clicked', () => {
     const mockSeries = (color, name, data) => ({
       option: { data, itemStyle: { color } },
       name,
@@ -239,7 +239,7 @@ describe('MetricsLineChart', () => {
     });
 
     it('ignores clicks on the annotations', () => {
-      findChart().vm.$emit('chartItemClicked', {
+      findChart().vm.$emit('chart-item-clicked', {
         chart: {},
         params: { data: { name: 'annotations' } },
       });
@@ -338,16 +338,24 @@ describe('MetricsLineChart', () => {
     });
   });
   describe('loading', () => {
-    it('changes the opacity when loading', () => {
-      mountComponent({ loading: true });
+    describe('when loading', () => {
+      beforeEach(() => {
+        mountComponent({ loading: true });
+      });
 
-      expect(findChart().classes()).toContain('gl-opacity-3');
+      it('changes the opacity', () => {
+        expect(findChart().classes()).toContain('gl-opacity-3');
+      });
     });
 
-    it('does not change the opacity when not loading', () => {
-      mountComponent({ loading: false });
+    describe('when not loading', () => {
+      beforeEach(() => {
+        mountComponent({ loading: false });
+      });
 
-      expect(findChart().classes()).not.toContain('gl-opacity-3');
+      it('does not change the opacity', () => {
+        expect(findChart().classes()).not.toContain('gl-opacity-3');
+      });
     });
   });
 

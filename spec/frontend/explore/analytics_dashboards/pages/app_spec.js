@@ -27,7 +27,6 @@ describe('ExploreAnalyticsDashboards', () => {
   const createWrapper = () => {
     shallowMountExtended(App, {
       router,
-      propsData: { currentUserId: 'gid://gitlab/User/1' },
     });
   };
 
@@ -66,24 +65,30 @@ describe('ExploreAnalyticsDashboards', () => {
       expect(document.title).toBe(`My dashboard · ${baseTitle}`);
     });
 
-    it('updates the title when the dashboard name arrives after the route change', async () => {
-      await router.push('/3');
-      createWrapper();
+    describe('when the dashboard name arrives after the route change', () => {
+      beforeEach(async () => {
+        await router.push('/3');
+        createWrapper();
+        breadcrumbState.name = 'My dashboard';
+        await nextTick();
+      });
 
-      breadcrumbState.name = 'My dashboard';
-      await nextTick();
-
-      expect(document.title).toBe(`My dashboard · ${baseTitle}`);
+      it('updates the title', () => {
+        expect(document.title).toBe(`My dashboard · ${baseTitle}`);
+      });
     });
 
-    it('resets the title when navigating back to the list', async () => {
-      breadcrumbState.name = 'My dashboard';
-      await router.push('/3');
-      createWrapper();
+    describe('when navigating back to the list', () => {
+      beforeEach(async () => {
+        breadcrumbState.name = 'My dashboard';
+        await router.push('/3');
+        createWrapper();
+        await router.push('/');
+      });
 
-      await router.push('/');
-
-      expect(document.title).toBe(baseTitle);
+      it('resets the title', () => {
+        expect(document.title).toBe(baseTitle);
+      });
     });
 
     // The Rails route is a wildcard, so unmatched subpaths still mount the app.

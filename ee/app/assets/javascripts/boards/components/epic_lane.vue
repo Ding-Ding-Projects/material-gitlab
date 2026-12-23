@@ -49,7 +49,7 @@ export default {
       required: false,
       default: false,
     },
-    canAdminEpic: {
+    canUpdateEpic: {
       type: Boolean,
       required: false,
       default: false,
@@ -226,7 +226,7 @@ export default {
             <template #title>{{ epic.title }} &middot; {{ epic.reference }}</template>
             <div>{{ epicTimeAgoString }}</div>
             <div class="gl-mb-2">{{ epicDateString }}</div>
-            <gl-link :href="epic.webUrl" class="gl-text-sm">{{ __('Go to epic') }}</gl-link>
+            <gl-link :href="epic.webPath" class="gl-text-sm">{{ __('Go to epic') }}</gl-link>
           </gl-popover>
           <span
             v-if="!isLoading"
@@ -237,7 +237,7 @@ export default {
             :aria-label="issuesCountTooltipText"
             data-testid="epic-lane-issue-count"
           >
-            <gl-icon class="gl-mr-2 gl-shrink-0" name="issues" />
+            <gl-icon class="gl-mr-2 gl-shrink-0" name="work-item-issue" />
             <span aria-hidden="true">{{ issuesCount }}</span>
           </span>
           <gl-loading-icon v-else class="gl-p-2" />
@@ -267,7 +267,7 @@ export default {
         :board-id="boardId"
         :filter-params="filterParams"
         :highlighted-lists="highlightedLists"
-        :can-admin-epic="canAdminEpic"
+        :can-update-epic="canUpdateEpic"
         :lists="lists"
         :total-issues-count="totalIssuesCountByListId[list.id]"
         :row-index="rowIndex"

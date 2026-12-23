@@ -94,7 +94,7 @@ RSpec.describe 'Login', feature_category: :system_access do
 
               visit user_settings_profile_path
 
-              expect(page).not_to have_content(_('Enter verification code'))
+              expect(page).to have_no_content(_('Enter verification code'))
             end
           end
 

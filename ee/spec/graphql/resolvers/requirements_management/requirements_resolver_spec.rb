@@ -138,22 +138,22 @@ RSpec.describe Resolvers::RequirementsManagement::RequirementsResolver, feature_
       end
     end
 
-    context 'filtering by author_username' do
-      subject do
+    context 'when filtering by author_username' do
+      subject(:requirements) do
         resolve_requirements(params)
       end
 
-      context 'single author exists' do
+      context 'when single author exists' do
         let(:params) do
           { author_username: [other_user.username] }
         end
 
         it 'filters requirements by author' do
-          expect(subject).to match_array([requirement2])
+          expect(requirements).to match_array([requirement2])
         end
       end
 
-      context 'single nonexistent author' do
+      context 'with single nonexistent author' do
         let(:params) do
           { author_username: ["nonsense"] }
         end
@@ -161,7 +161,7 @@ RSpec.describe Resolvers::RequirementsManagement::RequirementsResolver, feature_
         it_behaves_like 'returns no items'
       end
 
-      context 'multiple nonexistent authors' do
+      context 'with multiple nonexistent authors' do
         let(:params) do
           { author_username: %w[undefined123 nonsense] }
         end
@@ -169,7 +169,7 @@ RSpec.describe Resolvers::RequirementsManagement::RequirementsResolver, feature_
         it_behaves_like 'returns no items'
       end
 
-      context 'single author is not supplied' do
+      context 'when single author is not supplied' do
         let(:params) do
           {}
         end
@@ -177,7 +177,7 @@ RSpec.describe Resolvers::RequirementsManagement::RequirementsResolver, feature_
         it_behaves_like 'returns unfiltered'
       end
 
-      context 'an empty array' do
+      context 'with an empty array' do
         let(:params) do
           { author_username: [] }
         end
@@ -185,23 +185,23 @@ RSpec.describe Resolvers::RequirementsManagement::RequirementsResolver, feature_
         it_behaves_like 'returns unfiltered'
       end
 
-      context 'multiple authors' do
+      context 'with multiple authors' do
         let(:params) do
           { author_username: [other_user.username, current_user.username] }
         end
 
         it 'filters requirements by author' do
-          expect(subject).to match_array([requirement1, requirement2])
+          expect(requirements).to match_array([requirement1, requirement2])
         end
       end
 
-      context 'multiple authors, one of whom does not exist' do
+      context 'with multiple authors, one of whom does not exist' do
         let(:params) do
           { author_username: [other_user.username, 'nonsense'] }
         end
 
         it 'filters requirements by author' do
-          expect(subject).to match_array([requirement2])
+          expect(requirements).to match_array([requirement2])
         end
       end
     end

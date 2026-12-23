@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Geo
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Configurer Geo pour plusieurs nœuds
 description: "Configurez Geo dans un environnement multi-nœuds, couvrant la configuration des sites principal et secondaire, la réplication de base de données, la configuration de la base de données de suivi et l'intégration du répartiteur de charge."
 ---

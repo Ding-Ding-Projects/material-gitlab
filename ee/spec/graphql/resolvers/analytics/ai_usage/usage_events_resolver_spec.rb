@@ -8,12 +8,11 @@ RSpec.describe Resolvers::Analytics::AiUsage::UsageEventsResolver, feature_categ
   let_it_be_with_reload(:group) { create(:group) }
   let_it_be_with_reload(:user) { create(:user, namespace: group) }
   let_it_be(:project) { create(:project, namespace: group) }
-  let(:subgroup) { create(:group, parent: group) }
 
   let_it_be(:params) do
     {
       start_date: 20.days.ago.to_date,
-      end_date: 1.day.from_now.to_date
+      end_date: Date.current
     }
   end
 
@@ -48,7 +47,8 @@ RSpec.describe Resolvers::Analytics::AiUsage::UsageEventsResolver, feature_categ
     end
 
     it 'supports unexpected enums and returns the event with an empty event type' do
-      unknown_event = create(:ai_usage_event, :with_unknown_event, user: user, namespace: group, timestamp: 1.day.ago)
+      unknown_event = create(:ai_usage_event, :with_unknown_event, user: user, namespace: group,
+        timestamp: usage_event2.timestamp + 1.second)
 
       result = resolver
       expect(result).to eq([unknown_event, usage_event2, usage_event])

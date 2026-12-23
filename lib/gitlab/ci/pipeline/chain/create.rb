@@ -109,24 +109,20 @@ module Gitlab
             builds.each { |build| build.prepare_for_bulk_insert(pipeline) }
 
             builds.each_slice(BULK_INSERT_BATCH_SIZE) do |batch|
-              result = insert_records_and_restore_ids(::CommitStatus, batch, returning: [:id, :partition_id])
-              bulk_insert_job_definition_instances!(batch, result)
+              insert_records_and_restore_ids(::CommitStatus, batch, returning: [:id])
+              bulk_insert_job_definition_instances!(batch)
             end
 
             bulk_insert_needs!(builds)
+            bulk_insert_job_messages!(builds)
             bulk_insert_job_sources!(builds)
             bulk_insert_job_environments!(builds)
             bulk_insert_job_runtime_environments!(builds)
           end
 
-          def bulk_insert_job_definition_instances!(builds, result)
-            instances = builds.filter_map.with_index do |build, index|
-              next unless build.job_definition_instance
-
-              build.job_definition_instance.tap do |instance|
-                instance.job_id = result[index]['id']
-                instance.partition_id = result[index]['partition_id']
-              end
+          def bulk_insert_job_definition_instances!(builds)
+            instances = builds.filter_map do |build|
+              build.job_definition_instance&.tap { |instance| instance.job = build }
             end
 
             return if instances.empty?
@@ -137,8 +133,7 @@ module Gitlab
           def bulk_insert_needs!(builds)
             needs = builds.flat_map do |build|
               build.needs.map do |need|
-                need.build_id = build.id
-                need.partition_id = build.partition_id
+                need.build = build
                 need.project_id ||= build.project_id
                 need
               end
@@ -149,15 +144,28 @@ module Gitlab
             ::Ci::BuildNeed.bulk_insert!(needs, batch_size: BULK_INSERT_BATCH_SIZE, validate: false)
           end
 
+          # Bulk insert skips the model's truncating callback, so content is capped here.
+          def bulk_insert_job_messages!(builds)
+            messages = builds.flat_map do |build|
+              # .target: the build is marked persisted here, so reading through the proxy would query.
+              build.job_messages.target.map do |message|
+                message.job = build
+                message.project_id ||= build.project_id
+                message.content = message.content.truncate(::Ci::JobMessage::MAX_CONTENT_LENGTH)
+                message
+              end
+            end
+
+            return if messages.empty?
+
+            messages.each_slice(BULK_INSERT_BATCH_SIZE) do |batch|
+              insert_records_and_restore_ids(::Ci::JobMessage, batch, returning: [])
+            end
+          end
+
           def bulk_insert_job_sources!(builds)
             job_sources = builds.filter_map do |build|
-              source = build.job_source
-              next unless source
-
-              source.tap do |s|
-                s.build_id = build.id
-                s.partition_id = build.partition_id
-              end
+              build.job_source&.tap { |source| source.job = build }
             end
 
             return if job_sources.empty?
@@ -200,11 +208,11 @@ module Gitlab
 
             suspend_on_success = !!suspend_options[:suspend_on_success]
             suspend_on_failure = !!suspend_options[:suspend_on_failure]
-            environment_key = suspend_options[:environment_key]
+            runtime_environment_key = suspend_options[:runtime_environment_key]
 
-            return unless suspend_on_success || suspend_on_failure || environment_key.present?
+            return unless suspend_on_success || suspend_on_failure || runtime_environment_key.present?
 
-            runtime_environment_id = find_runtime_environment_id(environment_key)
+            runtime_environment_id = find_runtime_environment_id(runtime_environment_key)
 
             job_runtime_environments = builds.filter_map do |build|
               next unless build.is_a?(::Ci::Build)
@@ -225,11 +233,11 @@ module Gitlab
             end
           end
 
-          def find_runtime_environment_id(environment_key)
-            return if environment_key.blank?
+          def find_runtime_environment_id(runtime_environment_key)
+            return if runtime_environment_key.blank?
 
             ::Ci::RuntimeEnvironment
-              .find_by_key_and_project(environment_key, project.id)
+              .find_by_key_and_project(runtime_environment_key, project.id)
               &.id
           end
 

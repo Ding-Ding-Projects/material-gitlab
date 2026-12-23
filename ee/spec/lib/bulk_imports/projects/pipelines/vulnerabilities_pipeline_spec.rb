@@ -6,7 +6,7 @@ RSpec.describe BulkImports::Projects::Pipelines::VulnerabilitiesPipeline, featur
   let(:user) { create(:user) }
   let(:group) { create(:group) }
   let(:project) { create(:project, group: group) }
-  let(:bulk_import) { create(:bulk_import, user: user) }
+  let(:bulk_import) { create(:bulk_import, :with_configuration, user: user) }
   let(:entity) do
     create(
       :bulk_import_entity,
@@ -183,7 +183,7 @@ RSpec.describe BulkImports::Projects::Pipelines::VulnerabilitiesPipeline, featur
 
         expect(vulnerability).to receive(:save!)
 
-        pipeline.load(context, vulnerability)
+        pipeline.load(context, [vulnerability, {}])
       end
     end
 

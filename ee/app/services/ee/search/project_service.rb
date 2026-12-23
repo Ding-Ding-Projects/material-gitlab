@@ -4,6 +4,8 @@ module EE
   module Search
     module ProjectService
       extend ::Gitlab::Utils::Override
+      include ::Gitlab::Utils::StrongMemoize
+      include ::Gitlab::Loggable
       include ::Search::AdvancedAndZoektSearchable
 
       SCOPES_THAT_SUPPORT_BRANCHES = %w[wiki_blobs commits blobs].freeze
@@ -75,7 +77,48 @@ module EE
 
       override :zoekt_nodes
       def zoekt_nodes
-        @zoekt_nodes ||= ::Search::Zoekt::Node.searchable_for_project(zoekt_searchable_scope)
+        @zoekt_nodes ||= ::Search::Zoekt::Node.searchable_for_project(
+          zoekt_searchable_scope, root_namespace_id: project.root_ancestor.id
+        )
+      end
+
+      override :zoekt_node_available_for_search?
+      def zoekt_node_available_for_search?
+        return true if super || project.empty_repo?
+
+        index_project_without_zoekt_repository
+        false
+      end
+      strong_memoize_attr :zoekt_node_available_for_search?
+
+      private
+
+      def index_project_without_zoekt_repository
+        return unless ::Search::Zoekt::Replica.for_namespace(project.root_ancestor.id).ready.exists?
+        return if zoekt_repository_in_root_namespace?
+
+        return unless queue_fallback_indexing
+
+        zoekt_logger.info(build_structured_payload_labkit(
+          message: 'Queued indexing for project without Zoekt repository on search fallback',
+          Labkit::Fields::GL_PROJECT_ID => project.id
+        ))
+      end
+
+      def zoekt_repository_in_root_namespace?
+        ::Search::Zoekt::Repository.for_project_id(project.id).for_root_namespace_id(project.root_ancestor.id).exists?
+      end
+
+      def queue_fallback_indexing
+        ::Search::Zoekt.with_project_context(project) do
+          next false unless ::Search::Zoekt.licensed_and_indexing_enabled?
+
+          ::Search::Zoekt::FallbackIndexingTaskWorker.perform_async(project.id)
+        end
+      end
+
+      def zoekt_logger
+        @zoekt_logger ||= ::Search::Zoekt::Logger.build
       end
     end
   end

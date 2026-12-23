@@ -8,6 +8,8 @@ module Types
         graphql_name 'CleanupPolicyLastRunDetailedMetrics'
         description 'Represents the metrics of the last run virtual registry cleanup policy'
 
+        authorize_granular_token parent_authorizes: :read_virtual_registry_cleanup_policy
+
         field :maven, ::Types::VirtualRegistries::Cleanup::PolicyLastRunUpstreamMetricsType, null: true,
           hash_key: 'maven',
           description: 'Last run detail metrics of maven.',

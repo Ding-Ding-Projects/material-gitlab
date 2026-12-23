@@ -15,11 +15,6 @@ export default {
     },
   },
   emits: ['cancel', 'remove'],
-  i18n: {
-    body: __(
-      'Are you sure you want to remove this deploy key? If anything is still using this key, it will stop working.',
-    ),
-  },
   modalOptions: {
     title: __('Do you want to remove this deploy key?'),
     actionPrimary: {
@@ -43,6 +38,10 @@ export default {
     @secondary="$emit('cancel')"
     @hidden="$emit('cancel')"
   >
-    {{ $options.i18n.body }}
+    {{
+      __(
+        'Are you sure you want to remove this deploy key? If anything is still using this key, it will stop working.',
+      )
+    }}
   </gl-modal>
 </template>

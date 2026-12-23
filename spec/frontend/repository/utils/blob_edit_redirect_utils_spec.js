@@ -1,3 +1,4 @@
+import { useConfigurePathHelpers } from 'helpers/configure_path_helpers';
 import * as urlUtility from '~/lib/utils/url_utility';
 import * as localStorageAlert from '~/lib/utils/local_storage_alert';
 import { VARIANT_INFO } from '~/alert';
@@ -8,6 +9,7 @@ import {
   redirectToCreateMergeRequest,
   redirectToForkMergeRequest,
   redirectToBlobWithAlert,
+  saveCommitSuccessAlert,
 } from '~/repository/utils/blob_edit_redirect_utils';
 
 jest.mock('~/lib/utils/url_utility', () => ({
@@ -50,18 +52,20 @@ describe('blobEditRedirectUtils', () => {
       );
     });
 
-    it('prepends relative_url_root when configured', () => {
-      window.gon = { relative_url_root: '/gitlab' };
+    describe('with relative_url_root', () => {
+      useConfigurePathHelpers('/gitlab');
 
-      const result = buildBlobViewPath(baseUrl, {
-        targetPath: '/namespace/project',
-        branch: 'feature-branch',
-        filePath: 'src/file.js',
+      it('prepends relative_url_root', () => {
+        const result = buildBlobViewPath(baseUrl, {
+          targetPath: '/namespace/project',
+          branch: 'feature-branch',
+          filePath: 'src/file.js',
+        });
+
+        expect(result).toBe(
+          'https://gitlab.com/gitlab/namespace/project/-/blob/feature-branch/src/file.js',
+        );
       });
-
-      expect(result).toBe(
-        'https://gitlab.com/gitlab/namespace/project/-/blob/feature-branch/src/file.js',
-      );
     });
   });
 
@@ -76,16 +80,18 @@ describe('blobEditRedirectUtils', () => {
       expect(url).toBe('https://gitlab.com/namespace/project/-/merge_requests/42');
     });
 
-    it('prepends relative_url_root when configured', () => {
-      window.gon = { relative_url_root: '/gitlab' };
+    describe('with relative_url_root', () => {
+      useConfigurePathHelpers('/gitlab');
 
-      const url = getUrlToExistingMergeRequest({
-        url: 'https://gitlab.com/namespace/project/-/blob/main/file.js?from_merge_request_iid=42',
-        projectPath: '/namespace/project',
-        fromMergeRequestIid: '42',
+      it('prepends relative_url_root', () => {
+        const url = getUrlToExistingMergeRequest({
+          url: 'https://gitlab.com/namespace/project/-/blob/main/file.js?from_merge_request_iid=42',
+          projectPath: '/namespace/project',
+          fromMergeRequestIid: '42',
+        });
+
+        expect(url).toBe('https://gitlab.com/gitlab/namespace/project/-/merge_requests/42');
       });
-
-      expect(url).toBe('https://gitlab.com/gitlab/namespace/project/-/merge_requests/42');
     });
   });
 
@@ -161,20 +167,53 @@ describe('blobEditRedirectUtils', () => {
       expect(calledUrl).toContain('merge_request%5Btarget_branch%5D=develop');
     });
 
-    it('prepends relative_url_root when configured', () => {
-      window.gon = { relative_url_root: '/gitlab' };
-
-      redirectToForkMergeRequest({
-        url: 'https://gitlab.com/user/forked-project/-/blob/main/file.js',
-        forkProjectPath: '/user/forked-project',
-        sourceBranch: 'patch-1',
-        upstreamProjectId: '123',
-        targetBranch: 'main',
+    describe('when no upstream project is given', () => {
+      beforeEach(() => {
+        redirectToForkMergeRequest({
+          url: 'https://gitlab.com/fork/project/-/blob/feature/file.js',
+          forkProjectPath: '/fork/project',
+          sourceBranch: 'my-feature',
+          upstreamProjectId: null,
+          targetBranch: 'develop',
+        });
       });
 
-      const calledUrl = urlUtility.visitUrl.mock.calls[0][0];
+      it('leaves out the target project', () => {
+        const calledUrl = urlUtility.visitUrl.mock.calls[0][0];
 
-      expect(calledUrl).toContain('/gitlab/user/forked-project/-/merge_requests/new');
+        expect(calledUrl).not.toContain('target_project_id');
+        expect(calledUrl).toContain('merge_request%5Btarget_branch%5D=develop');
+      });
+    });
+
+    describe('with relative_url_root', () => {
+      useConfigurePathHelpers('/gitlab');
+
+      it('prepends relative_url_root', () => {
+        redirectToForkMergeRequest({
+          url: 'https://gitlab.com/user/forked-project/-/blob/main/file.js',
+          forkProjectPath: '/user/forked-project',
+          sourceBranch: 'patch-1',
+          upstreamProjectId: '123',
+          targetBranch: 'main',
+        });
+
+        const calledUrl = urlUtility.visitUrl.mock.calls[0][0];
+
+        expect(calledUrl).toContain('/gitlab/user/forked-project/-/merge_requests/new');
+      });
+    });
+  });
+
+  describe('saveCommitSuccessAlert', () => {
+    it('saves an info alert with the changes link', () => {
+      saveCommitSuccessAlert({ message: 'Committed', changesLink: '/blob/feature/test.js' });
+
+      expect(localStorageAlert.saveAlertToLocalStorage).toHaveBeenCalledWith({
+        message: 'Committed',
+        messageLinks: { changesLink: '/blob/feature/test.js' },
+        variant: VARIANT_INFO,
+      });
     });
   });
 
@@ -209,18 +248,24 @@ describe('blobEditRedirectUtils', () => {
       );
     });
 
-    it('uses formData.file_path when responseData.file_path is not available', () => {
-      redirectToBlobWithAlert({
-        url: 'https://gitlab.com/namespace/project/-/blob/main/file.js',
-        resultingBranch: 'main',
-        responseData: {},
-        formData: { file_path: 'fallback-file.js', create_merge_request: true },
-        isNewBranch: false,
-        targetProjectPath: '/namespace/project',
-        successMessageFn,
+    describe('when responseData.file_path is not available', () => {
+      beforeEach(() => {
+        redirectToBlobWithAlert({
+          url: 'https://gitlab.com/namespace/project/-/blob/main/file.js',
+          resultingBranch: 'main',
+          responseData: {},
+          formData: { file_path: 'fallback-file.js', create_merge_request: true },
+          isNewBranch: false,
+          targetProjectPath: '/namespace/project',
+          successMessageFn,
+        });
       });
 
-      expect(urlUtility.visitUrl).toHaveBeenCalledWith(expect.stringContaining('fallback-file.js'));
+      it('uses formData.file_path', () => {
+        expect(urlUtility.visitUrl).toHaveBeenCalledWith(
+          expect.stringContaining('fallback-file.js'),
+        );
+      });
     });
 
     it('removes from_merge_request_iid parameter from URL', () => {
@@ -239,70 +284,84 @@ describe('blobEditRedirectUtils', () => {
       );
     });
 
-    it('calls successMessageFn with correct parameters when new branch and MR not chosen', () => {
-      redirectToBlobWithAlert({
-        url: 'https://gitlab.com/namespace/project/-/blob/main/file.js',
-        resultingBranch: 'new-branch',
-        responseData: { file_path: 'file.js' },
-        formData: { file_path: 'file.js', create_merge_request: false },
-        isNewBranch: true,
-        targetProjectPath: '/namespace/project',
-        successMessageFn,
+    describe('when new branch and MR not chosen', () => {
+      beforeEach(() => {
+        redirectToBlobWithAlert({
+          url: 'https://gitlab.com/namespace/project/-/blob/main/file.js',
+          resultingBranch: 'new-branch',
+          responseData: { file_path: 'file.js' },
+          formData: { file_path: 'file.js', create_merge_request: false },
+          isNewBranch: true,
+          targetProjectPath: '/namespace/project',
+          successMessageFn,
+        });
       });
 
-      expect(successMessageFn).toHaveBeenCalledWith(true, true);
+      it('calls successMessageFn with correct parameters', () => {
+        expect(successMessageFn).toHaveBeenCalledWith(true, true);
+      });
     });
 
-    it('calls successMessageFn with correct parameters when same branch', () => {
-      redirectToBlobWithAlert({
-        url: 'https://gitlab.com/namespace/project/-/blob/main/file.js',
-        resultingBranch: 'main',
-        responseData: { file_path: 'file.js' },
-        formData: { file_path: 'file.js', create_merge_request: false },
-        isNewBranch: false,
-        targetProjectPath: '/namespace/project',
-        successMessageFn,
+    describe('when same branch', () => {
+      beforeEach(() => {
+        redirectToBlobWithAlert({
+          url: 'https://gitlab.com/namespace/project/-/blob/main/file.js',
+          resultingBranch: 'main',
+          responseData: { file_path: 'file.js' },
+          formData: { file_path: 'file.js', create_merge_request: false },
+          isNewBranch: false,
+          targetProjectPath: '/namespace/project',
+          successMessageFn,
+        });
       });
 
-      expect(successMessageFn).toHaveBeenCalledWith(false, true);
+      it('calls successMessageFn with correct parameters', () => {
+        expect(successMessageFn).toHaveBeenCalledWith(false, true);
+      });
     });
 
-    it('calls successMessageFn with correct parameters when MR is chosen', () => {
-      redirectToBlobWithAlert({
-        url: 'https://gitlab.com/namespace/project/-/blob/main/file.js',
-        resultingBranch: 'new-branch',
-        responseData: { file_path: 'file.js' },
-        formData: { file_path: 'file.js', create_merge_request: true },
-        isNewBranch: true,
-        targetProjectPath: '/namespace/project',
-        successMessageFn,
+    describe('when MR is chosen', () => {
+      beforeEach(() => {
+        redirectToBlobWithAlert({
+          url: 'https://gitlab.com/namespace/project/-/blob/main/file.js',
+          resultingBranch: 'new-branch',
+          responseData: { file_path: 'file.js' },
+          formData: { file_path: 'file.js', create_merge_request: true },
+          isNewBranch: true,
+          targetProjectPath: '/namespace/project',
+          successMessageFn,
+        });
       });
 
-      expect(successMessageFn).toHaveBeenCalledWith(true, false);
+      it('calls successMessageFn with correct parameters', () => {
+        expect(successMessageFn).toHaveBeenCalledWith(true, false);
+      });
     });
 
-    it('prepends relative_url_root when configured', () => {
-      window.gon = { relative_url_root: '/gitlab' };
+    describe('with relative_url_root', () => {
+      useConfigurePathHelpers('/gitlab');
 
-      redirectToBlobWithAlert({
-        url: 'https://gitlab.com/namespace/project/-/blob/main/old-file.js',
-        resultingBranch: 'feature-branch',
-        responseData: { file_path: 'new-file.js' },
-        formData: { file_path: 'new-file.js', create_merge_request: false },
-        isNewBranch: true,
-        targetProjectPath: '/namespace/project',
-        successMessageFn,
+      it('prepends relative_url_root', () => {
+        redirectToBlobWithAlert({
+          url: 'https://gitlab.com/namespace/project/-/blob/main/old-file.js',
+          resultingBranch: 'feature-branch',
+          responseData: { file_path: 'new-file.js' },
+          formData: { file_path: 'new-file.js', create_merge_request: false },
+          isNewBranch: true,
+          targetProjectPath: '/namespace/project',
+          successMessageFn,
+        });
+
+        const expectedUrl =
+          'https://gitlab.com/gitlab/namespace/project/-/blob/feature-branch/new-file.js';
+
+        expect(urlUtility.visitUrl).toHaveBeenCalledWith(expectedUrl);
+        expect(localStorageAlert.saveAlertToLocalStorage).toHaveBeenCalledWith(
+          expect.objectContaining({
+            messageLinks: { changesLink: expectedUrl },
+          }),
+        );
       });
-
-      const expectedUrl =
-        'https://gitlab.com/gitlab/namespace/project/-/blob/feature-branch/new-file.js';
-
-      expect(urlUtility.visitUrl).toHaveBeenCalledWith(expectedUrl);
-      expect(localStorageAlert.saveAlertToLocalStorage).toHaveBeenCalledWith(
-        expect.objectContaining({
-          messageLinks: { changesLink: expectedUrl },
-        }),
-      );
     });
   });
 });

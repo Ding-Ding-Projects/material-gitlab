@@ -10,8 +10,8 @@ RSpec.describe Gitlab::GithubImport::Attachments::ImportReleaseWorker, feature_c
 
     let(:project) { create(:project, import_state: import_state) }
 
-    let(:client) { instance_double('Gitlab::GithubImport::Client') }
-    let(:importer) { instance_double('Gitlab::GithubImport::Importer::NoteAttachmentsImporter') }
+    let(:client) { instance_double(Gitlab::GithubImport::Client) }
+    let(:importer) { instance_double(Gitlab::GithubImport::Importer::NoteAttachmentsImporter) }
 
     let(:note_hash) do
       {

@@ -7,6 +7,10 @@ RSpec.shared_examples 'Secure OAuth Authorizations' do
     it 'asks the user to authorize the application' do
       expect(page).to have_text "#{application.name} is requesting access to your account on"
     end
+
+    it 'renders the consent forms without id, guarding against a form_with_generates_ids revert' do
+      expect(page).to have_no_css('form [id]')
+    end
   end
 
   context 'when user is unconfirmed' do
@@ -23,18 +27,29 @@ RSpec.shared_examples 'Secure Device OAuth Authorizations' do
 
   context 'when authorize page is rendered' do
     it 'asks user to authorize the device' do
-      expect(page).to have_text "Authorize device to access to your GitLab account"
+      expect(page).to have_text "Authorize a device to access your GitLab account"
       within_testid('authorization-button') do
         expect(page).to have_content(format(_('Authorize')))
       end
     end
 
     it 'renders a form with input elements and authorize button without id' do
-      expect(page).not_to have_css('form [id]')
+      expect(page).to have_no_css('form [id]')
     end
   end
 
   context 'when confirmation page is rendered' do
+    let!(:device_grant) do
+      Doorkeeper::DeviceAuthorizationGrant::DeviceGrant.create!(
+        application: create(:oauth_application, scopes: 'read_user'),
+        user_code: user_code,
+        device_code: SecureRandom.hex,
+        expires_in: 300,
+        scopes: 'read_user',
+        organization: current_organization
+      )
+    end
+
     before do
       find_by_testid('authorization-button').click
     end
@@ -45,6 +60,10 @@ RSpec.shared_examples 'Secure Device OAuth Authorizations' do
       end
 
       expect(find_by_testid('authorization-button')[:id].nil?).to be_truthy
+    end
+
+    it 'renders a form without id, guarding against a form_with_generates_ids revert' do
+      expect(page).to have_no_css('form [id]')
     end
   end
 end

@@ -36,8 +36,7 @@ RSpec.describe StatusPage::PublishDetailsService, feature_category: :incident_ma
 
     context 'publishing attachments' do
       before do
-        allow(storage_client).to receive(:upload_object).and_return(success)
-        allow(storage_client).to receive(:list_object_keys).and_return([])
+        allow(storage_client).to receive_messages(upload_object: success, list_object_keys: [])
       end
 
       context 'when successful' do
@@ -48,7 +47,7 @@ RSpec.describe StatusPage::PublishDetailsService, feature_category: :incident_ma
             expect(service).to receive(:execute).and_return(success_response)
           end
 
-          expect(subject.success?).to be true
+          expect(result.success?).to be true
         end
       end
 
@@ -60,7 +59,7 @@ RSpec.describe StatusPage::PublishDetailsService, feature_category: :incident_ma
             expect(service).to receive(:execute).and_return(error_response)
           end
 
-          expect(subject.success?).to be false
+          expect(result.success?).to be false
         end
       end
     end

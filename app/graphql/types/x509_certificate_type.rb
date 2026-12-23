@@ -7,6 +7,8 @@ module Types
     graphql_name 'X509Certificate'
     description 'Represents an X.509 certificate.'
 
+    authorize_granular_token parent_authorizes: :read_commit_signature
+
     field :certificate_status, GraphQL::Types::String,
       null: false,
       description: 'Indicates if the certificate is good or revoked.'

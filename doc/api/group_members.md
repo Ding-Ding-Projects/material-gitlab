@@ -1,7 +1,7 @@
 ---
 stage: Runtime
 group: Organizations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Groups members API
 ---
 
@@ -12,6 +12,12 @@ title: Groups members API
 
 {{< /details >}}
 
+{{< history >}}
+
+- `two_factor_enabled` attribute [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/385177) in GitLab 19.4.
+
+{{< /history >}}
+
 Use this endpoint to interact with group members.
 
 For information about project members, see the [Project members API](project_members.md).
@@ -21,6 +27,7 @@ For information about project members, see the [Project members API](project_mem
 - The `group_saml_identity` and `group_scim_identity` attributes are only visible to group owners for [SSO-enabled groups](../user/group/saml_sso/_index.md).
 - The `email` attribute is only visible to group owners for [enterprise users](../user/enterprise_user/_index.md)
   of the group when an API request is sent to the group itself, or that group's subgroups or projects.
+- The `two_factor_enabled` attribute is only visible to group owners and administrators.
 
 ## List all group members
 
@@ -41,7 +48,8 @@ GET /groups/:id/members
 | `show_seat_info` | boolean           | no       | Show seat information for users. |
 
 ```shell
-curl --header "PRIVATE-TOKEN: <your_access_token>" \
+curl --request GET \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/groups/:id/members"
 ```
 
@@ -66,6 +74,7 @@ Example response:
       "web_url": "http://192.168.1.8:3000/root"
     },
     "expires_at": "2012-10-22",
+    "two_factor_enabled": true,
     "access_level": 30,
     "group_saml_identity": null,
     "is_using_seat": true
@@ -87,6 +96,7 @@ Example response:
       "web_url": "http://192.168.1.8:3000/root"
     },
     "expires_at": "2012-10-22",
+    "two_factor_enabled": false,
     "access_level": 30,
     "email": "john@example.com",
     "group_saml_identity": {
@@ -140,7 +150,8 @@ GET /groups/:id/members/all
 | `state`          | string            | no       | Filter results by member state, one of `awaiting` or `active`. Premium and Ultimate only. |
 
 ```shell
-curl --header "PRIVATE-TOKEN: <your_access_token>" \
+curl --request GET \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/groups/:id/members/all"
 ```
 
@@ -165,6 +176,7 @@ Example response:
       "web_url": "http://192.168.1.8:3000/root"
     },
     "expires_at": "2012-10-22",
+    "two_factor_enabled": true,
     "access_level": 30,
     "group_saml_identity": null
   },
@@ -185,6 +197,7 @@ Example response:
       "web_url": "http://192.168.1.8:3000/root"
     },
     "expires_at": "2012-10-22",
+    "two_factor_enabled": false,
     "access_level": 30,
     "email": "john@example.com",
     "group_saml_identity": {
@@ -210,6 +223,7 @@ Example response:
       "web_url": "http://192.168.1.8:3000/root"
     },
     "expires_at": "2012-11-22",
+    "two_factor_enabled": false,
     "access_level": 30,
     "group_saml_identity": null
   }
@@ -230,7 +244,8 @@ GET /groups/:id/members/:user_id
 | `user_id` | integer           | yes      | The user ID of the member. |
 
 ```shell
-curl --header "PRIVATE-TOKEN: <your_access_token>" \
+curl --request GET \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/groups/:id/members/:user_id"
 ```
 
@@ -238,9 +253,11 @@ To update or remove a custom role from a group member, pass an empty `member_rol
 
 ```shell
 # Updates a group membership
-curl --request PUT --header "Content-Type: application/json" \
+curl --request PUT \
+  --header "Content-Type: application/json" \
   --header "Authorization: Bearer <your_access_token>" \
-  --data '{"member_role_id": null, "access_level": 10}' "https://gitlab.example.com/api/v4/groups/<group_id>/members/<user_id>"
+  --data '{"member_role_id": null, "access_level": 10}' \
+  --url "https://gitlab.example.com/api/v4/groups/<group_id>/members/<user_id>"
 ```
 
 Example response:
@@ -265,6 +282,7 @@ Example response:
     "web_url": "http://192.168.1.8:3000/root"
   },
   "expires_at": null,
+  "two_factor_enabled": true,
   "group_saml_identity": null
 }
 ```
@@ -296,7 +314,8 @@ GET /groups/:id/members/all/:user_id
 | `user_id` | integer | yes   | The user ID of the member. |
 
 ```shell
-curl --header "PRIVATE-TOKEN: <your_access_token>" \
+curl --request GET \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/groups/:id/members/all/:user_id"
 ```
 
@@ -322,11 +341,21 @@ Example response:
   },
   "email": "john@example.com",
   "expires_at": null,
+  "two_factor_enabled": true,
   "group_saml_identity": null
 }
 ```
 
 ## List all billable group members
+
+{{< history >}}
+
+- Rate limit [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/269334) in GitLab 19.7 [with a feature flag](../administration/feature_flags/_index.md) named `enforce_billed_users_scan_rate_limits`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of the rate limit is controlled by a feature flag. For more information, see the history.
 
 Lists all billable members of a specified group. The list includes members in subgroups and projects.
 
@@ -338,6 +367,15 @@ Prerequisites:
 This function takes [pagination](rest/_index.md#pagination) parameters `page` and `per_page` to restrict the list of users.
 
 Use the `search` parameter to search for billable group members by name, and `sort` to sort the results.
+
+By default, this endpoint is rate-limited to 500 requests every minute, 2,500 every hour,
+and 20,000 every day for each user in each top-level group.
+The limit is shared with other [requests that calculate billable users](../rate_limits/_index.md#api-and-rails-console).
+Administrators can change the limits with the `billed_users_scan_per_minute_limit`,
+`billed_users_scan_per_hour_limit`, and `billed_users_scan_per_day_limit`
+[application settings](settings.md#available-settings).
+After you reach the limit, you receive
+[`429 Too Many Requests`](rest/troubleshooting.md#status-codes).
 
 ```plaintext
 GET /groups/:id/billable_members
@@ -365,7 +403,8 @@ The supported values for the `sort` attribute are:
 | `last_activity_on_desc` | Last active date, descending |
 
 ```shell
-curl --header "PRIVATE-TOKEN: <your_access_token>" \
+curl --request GET \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/groups/:id/billable_members"
 ```
 
@@ -444,7 +483,8 @@ GET /groups/:id/billable_members/:user_id/memberships
 | `user_id` | integer           | yes      | The user ID of the billable member. |
 
 ```shell
-curl --header "PRIVATE-TOKEN: <your_access_token>" \
+curl --request GET \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/groups/:id/billable_members/:user_id/memberships"
 ```
 
@@ -517,7 +557,8 @@ GET /groups/:id/billable_members/:user_id/indirect
 | `user_id` | integer           | yes      | The user ID of the billable member. |
 
 ```shell
-curl --header "PRIVATE-TOKEN: <your_access_token>" \
+curl --request GET \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/groups/:id/billable_members/:user_id/indirect"
 ```
 
@@ -542,6 +583,12 @@ Example response:
 
 ## Remove a billable group member
 
+{{< history >}}
+
+- Rate limit [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/269434) in GitLab 19.7.
+
+{{< /history >}}
+
 Removes a specified billable member from a group and its subgroups and projects.
 
 The user does not need to be a group member to qualify for removal.
@@ -550,6 +597,12 @@ still use this API endpoint to remove them.
 
 > [!note]
 > Member removal is handled asynchronously, so the changes complete in a few minutes.
+
+This endpoint is [rate limited](../rate_limits/api/groups.md#configure-rate-limits-on-deleting-group-members).
+By default, each user can make 60 requests every minute for each group.
+Requests over the limit return `429 Too Many Requests`, and the user is not scheduled for removal.
+To remove the remaining users, wait for the time in the `Retry-After` header,
+then retry only the requests that returned `429`.
 
 ```plaintext
 DELETE /groups/:id/billable_members/:user_id
@@ -561,7 +614,8 @@ DELETE /groups/:id/billable_members/:user_id
 | `user_id` | integer           | yes      | The user ID of the member. |
 
 ```shell
-curl --request DELETE --header "PRIVATE-TOKEN: <your_access_token>" \
+curl --request DELETE \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/groups/:id/billable_members/:user_id"
 ```
 
@@ -584,7 +638,8 @@ PUT /groups/:id/members/:user_id/state
 | `state`   | string            | yes      | The new state for the user. State is either `awaiting` or `active`. |
 
 ```shell
-curl --request PUT --header "PRIVATE-TOKEN: <your_access_token>" \
+curl --request PUT \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/groups/:id/members/:user_id/state?state=active"
 ```
 
@@ -609,14 +664,16 @@ POST /groups/:id/members
 | `id`             | integer or string | yes                                | The ID or [URL-encoded path of the group](rest/_index.md#namespaced-paths). |
 | `user_id`        | integer or string | yes, if `username` is not provided | The user ID of the new member or multiple IDs separated by commas. |
 | `username`       | string            | yes, if `user_id` is not provided  | The username of the new member or multiple usernames separated by commas. |
-| `access_level`   | integer           | yes                                | A valid [access level](../user/permissions.md#default-roles) Possible values: `0` (No access), `5` (Minimal access), `10` (Guest), `15` (Planner), `20` (Reporter), `25` (Security Manager), `30` (Developer), `40` (Maintainer), `50` (Owner). Default: `30`. |
+| `access_level`   | integer           | yes                                | A valid [access level](../user/permissions.md#default-roles). Possible values: `10` (Guest), `15` (Planner), `20` (Reporter), `25` (Security Manager), `30` (Developer), `40` (Maintainer), or `50` (Owner). On Premium and Ultimate, `5` (Minimal access) is also valid when `id` is a top-level group. |
 | `expires_at`     | string            | no                                 | A date string in the format `YEAR-MONTH-DAY`. |
 | `invite_source`  | string            | no                                 | The source of the invitation that starts the member creation process. GitLab team members can view more information in this confidential issue: `https://gitlab.com/gitlab-org/gitlab/-/issues/327120>`. |
 | `member_role_id` | integer           | no                                 | Ultimate only. The ID of a custom member role. |
 
 ```shell
-curl --request POST --header "PRIVATE-TOKEN: <your_access_token>" \
-     --data "user_id=1&access_level=30" "https://gitlab.example.com/api/v4/groups/:id/members"
+curl --request POST \
+     --header "PRIVATE-TOKEN: <your_access_token>" \
+     --data "user_id=1&access_level=30" \
+     --url "https://gitlab.example.com/api/v4/groups/:id/members"
 ```
 
 Example response:
@@ -654,8 +711,10 @@ you must first enable the `enable_member_promotion_management` application setti
 Example of queueing a single user:
 
 ```shell
-curl --request POST --header "PRIVATE-TOKEN: <your_access_token>" \
-     --data "user_id=1&access_level=30" "https://gitlab.example.com/api/v4/groups/:id/members"
+curl --request POST \
+     --header "PRIVATE-TOKEN: <your_access_token>" \
+     --data "user_id=1&access_level=30" \
+     --url "https://gitlab.example.com/api/v4/groups/:id/members"
 ```
 
 ```json
@@ -669,10 +728,14 @@ curl --request POST --header "PRIVATE-TOKEN: <your_access_token>" \
 Example of queueing multiple users:
 
 ```shell
-curl --request POST --header "PRIVATE-TOKEN: <your_access_token>" \
-     --data "user_id=1,2&access_level=30" "https://gitlab.example.com/api/v4/groups/:id/members"
-curl --request POST --header "PRIVATE-TOKEN: <your_access_token>" \
-     --data "user_id=1,2&access_level=30" "https://gitlab.example.com/api/v4/projects/:id/members"
+curl --request POST \
+     --header "PRIVATE-TOKEN: <your_access_token>" \
+     --data "user_id=1,2&access_level=30" \
+     --url "https://gitlab.example.com/api/v4/groups/:id/members"
+curl --request POST \
+     --header "PRIVATE-TOKEN: <your_access_token>" \
+     --data "user_id=1,2&access_level=30" \
+     --url "https://gitlab.example.com/api/v4/projects/:id/members"
 ```
 
 ```json
@@ -689,6 +752,13 @@ curl --request POST --header "PRIVATE-TOKEN: <your_access_token>" \
 
 Updates a specified member of a group.
 
+You can update only direct members of the group.
+If a user is a member only through an ancestor group or an invited group, the API returns `404 Not Found`.
+
+To assign a custom role to a member without a direct membership, [add them as a direct member](#add-a-group-member) with `member_role_id`.
+Set `access_level` to the base role of the custom role.
+In a subgroup, this role must be at least as high as the user's [role in any ancestor group](../user/group/subgroups/_index.md#override-ancestor-group-membership).
+
 ```plaintext
 PUT /groups/:id/members/:user_id
 ```
@@ -697,12 +767,13 @@ PUT /groups/:id/members/:user_id
 | ---------------- | ----------------- | -------- | ----------- |
 | `id`             | integer or string | yes      | The ID or [URL-encoded path of the group](rest/_index.md#namespaced-paths). |
 | `user_id`        | integer           | yes      | The user ID of the member. |
-| `access_level`   | integer           | yes       | A valid [access level](../user/permissions.md#default-roles) Possible values: `0` (No access), `5` (Minimal access), `10` (Guest), `15` (Planner), `20` (Reporter), `25` (Security Manager), `30` (Developer), `40` (Maintainer), `50` (Owner), `60` (Admin). Default: `30`. |
+| `access_level`   | integer           | yes       | A valid [access level](../user/permissions.md#default-roles). Possible values: `10` (Guest), `15` (Planner), `20` (Reporter), `25` (Security Manager), `30` (Developer), `40` (Maintainer), or `50` (Owner). On Premium and Ultimate, `5` (Minimal access) is also valid when `id` is a top-level group. |
 | `expires_at`     | string            | no       | A date string in the format `YEAR-MONTH-DAY`. |
 | `member_role_id` | integer           | no       | Ultimate only. The ID of a custom member role. If no value is specified, removes all roles. |
 
 ```shell
-curl --request PUT --header "PRIVATE-TOKEN: <your_access_token>" \
+curl --request PUT \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/groups/:id/members/:user_id?access_level=40"
 ```
 
@@ -763,7 +834,8 @@ POST /groups/:id/members/:user_id/override
 | `user_id` | integer           | yes      | The user ID of the member. |
 
 ```shell
-curl --request POST --header "PRIVATE-TOKEN: <your_access_token>" \
+curl --request POST \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/groups/:id/members/:user_id/override"
 ```
 
@@ -808,7 +880,8 @@ DELETE /groups/:id/members/:user_id/override
 | `user_id` | integer           | yes      | The user ID of the member. |
 
 ```shell
-curl --request DELETE --header "PRIVATE-TOKEN: <your_access_token>" \
+curl --request DELETE \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/groups/:id/members/:user_id/override"
 ```
 
@@ -861,9 +934,11 @@ DELETE /groups/:id/members/:user_id
 Example request:
 
 ```shell
-curl --request DELETE --header "PRIVATE-TOKEN: <your_access_token>" \
+curl --request DELETE \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/groups/:id/members/:user_id"
-curl --request DELETE --header "PRIVATE-TOKEN: <your_access_token>" \
+curl --request DELETE \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/projects/:id/members/:user_id"
 ```
 
@@ -883,7 +958,8 @@ PUT /groups/:id/members/:member_id/approve
 Example request:
 
 ```shell
-curl --request PUT --header "PRIVATE-TOKEN: <your_access_token>" \
+curl --request PUT \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/groups/:id/members/:member_id/approve"
 ```
 
@@ -902,7 +978,8 @@ POST /groups/:id/members/approve_all
 Example request:
 
 ```shell
-curl --request POST --header "PRIVATE-TOKEN: <your_access_token>" \
+curl --request POST \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/groups/:id/members/approve_all"
 ```
 
@@ -930,7 +1007,8 @@ GET /groups/:id/pending_members
 | `id`      | integer or string | yes      | The ID or [URL-encoded path](rest/_index.md#namespaced-paths) of the group. |
 
 ```shell
-curl --header "PRIVATE-TOKEN: <your_access_token>" \
+curl --request GET \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/groups/:id/pending_members"
 ```
 

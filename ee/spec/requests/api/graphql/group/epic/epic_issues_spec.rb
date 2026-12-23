@@ -118,7 +118,7 @@ RSpec.describe 'Getting issues for an epic', feature_category: :portfolio_manage
         end
       end
 
-      context 'pagination' do
+      context 'with pagination' do
         let(:data_path) { %i[group epics nodes] + [0] + %i[issues] }
 
         def pagination_query(args)
@@ -140,7 +140,7 @@ RSpec.describe 'Getting issues for an epic', feature_category: :portfolio_manage
     end
 
     context 'when user is guest' do
-      before do
+      before_all do
         project.add_guest(user)
       end
 
@@ -190,6 +190,65 @@ RSpec.describe 'Getting issues for an epic', feature_category: :portfolio_manage
         end.not_to exceed_query_limit(control_count).with_threshold(extra_queries_count)
 
         expect(graphql_errors).to be_nil
+      end
+    end
+
+    context 'when querying issue start dates' do
+      let_it_be(:control_user) { create(:user) }
+      let_it_be(:scale_user) { create(:user) }
+      let_it_be(:control_group) { create(:group, :public, developers: control_user) }
+      let_it_be(:scale_group) { create(:group, :public, developers: scale_user) }
+      let_it_be(:control_project) { create(:project, :public, group: control_group) }
+      let_it_be(:scale_project) { create(:project, :public, group: scale_group) }
+      let_it_be(:control_epic) { create(:epic, group: control_group) }
+      let_it_be(:scale_epic) { create(:epic, group: scale_group) }
+      let_it_be(:control_issue) do
+        create(:issue, project: control_project, start_date: Date.new(2026, 9, 20))
+      end
+
+      let_it_be(:scale_issues) do
+        create_list(:issue, 2, project: scale_project, start_date: Date.new(2026, 9, 20))
+      end
+
+      let(:date_query) do
+        ->(target_group, target_epic) do
+          fields = 'nodes { issues { nodes { id startDate } } }'
+          epics = query_graphql_field('epics', { iid: target_epic.iid }, fields)
+
+          graphql_query_for('group', { 'fullPath' => target_group.full_path }, epics)
+        end
+      end
+
+      before_all do
+        create(:epic_issue, epic: control_epic, issue: control_issue)
+        scale_issues.each { |issue| create(:epic_issue, epic: scale_epic, issue: issue) }
+      end
+
+      it 'does not cause N+1 queries' do
+        control_result = nil
+        control = ActiveRecord::QueryRecorder.new do
+          control_result = run_with_clean_state(
+            date_query.call(control_group, control_epic),
+            context: { current_user: control_user }
+          )
+        end
+
+        scale_result = nil
+        expect do
+          scale_result = run_with_clean_state(
+            date_query.call(scale_group, scale_epic),
+            context: { current_user: scale_user }
+          )
+        end.not_to exceed_query_limit(control)
+
+        expect(control_result['errors']).to be_nil
+        expect(control_result.dig('data', 'group', 'epics', 'nodes', 0, 'issues', 'nodes')).to contain_exactly(
+          include('id' => control_issue.to_gid.to_s, 'startDate' => '2026-09-20')
+        )
+        expect(scale_result['errors']).to be_nil
+        expect(scale_result.dig('data', 'group', 'epics', 'nodes', 0, 'issues', 'nodes')).to match_array(
+          scale_issues.map { |issue| include('id' => issue.to_gid.to_s, 'startDate' => '2026-09-20') }
+        )
       end
     end
   end

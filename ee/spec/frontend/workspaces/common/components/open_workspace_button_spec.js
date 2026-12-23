@@ -19,25 +19,29 @@ describe('OpenWorkspaceButton', () => {
 
   describe(`when workspace display state is ${WORKSPACE_STATES.running}`, () => {
     describe('when workspace has URL', () => {
-      it('displays "Open Workspace" button', () => {
+      beforeEach(() => {
         createWrapper({
           workspaceDisplayState: WORKSPACE_STATES.running,
           workspaceUrl: 'http://example.com/',
         });
+      });
 
+      it('displays "Open Workspace" button', () => {
         expect(wrapper.findComponent(GlButton).text()).toContain('Open workspace');
       });
 
-      it('calls trackEvent method when clicked on "Open Workspace" button', () => {
-        const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
-        createWrapper({
-          workspaceDisplayState: WORKSPACE_STATES.running,
-          workspaceUrl: 'http://example.com/',
+      describe('when clicked on "Open Workspace" button', () => {
+        let trackEventSpy;
+
+        beforeEach(() => {
+          ({ trackEventSpy } = bindInternalEventDocument(wrapper.element));
+
+          wrapper.findComponent(GlButton).vm.$emit('click');
         });
 
-        wrapper.findComponent(GlButton).vm.$emit('click');
-
-        expect(trackEventSpy).toHaveBeenCalledWith('click_open_workspace_button', {}, undefined);
+        it('calls trackEvent method', () => {
+          expect(trackEventSpy).toHaveBeenCalledWith('click_open_workspace_button', {}, undefined);
+        });
       });
     });
 

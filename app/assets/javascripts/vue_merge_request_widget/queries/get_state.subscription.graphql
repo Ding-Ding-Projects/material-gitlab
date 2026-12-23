@@ -1,14 +1,33 @@
-#import "ee_else_ce/vue_merge_request_widget/queries/states/merge_train_position.fragment.graphql"
-
+# @feature_category: code_review_workflow
 subscription getStateSubscription($issuableId: IssuableID!) {
   mergeRequestMergeStatusUpdated(issuableId: $issuableId) {
     ... on MergeRequest {
       id
-      detailedMergeStatus
+      project {
+        id
+        archived
+        onlyAllowMergeIfPipelineSucceeds
+      }
       commitCount
+      preparing
       availableAutoMergeStrategies
-
-      ...MergeTrainPosition
+      autoMergeEnabled
+      mergeError
+      state
+      draft
+      userPermissions {
+        canMerge
+      }
+      mergeabilityChecks {
+        identifier
+        status
+      }
+      # Reloads the REST data of the widget for a new head pipeline. Writing it into the cache
+      # also refetches the GraphQL pipeline row, which has its own subscription. Remove it once
+      # the row reports the head pipeline: https://gitlab.com/gitlab-org/gitlab/-/work_items/647485
+      headPipeline {
+        id
+      }
     }
   }
 }

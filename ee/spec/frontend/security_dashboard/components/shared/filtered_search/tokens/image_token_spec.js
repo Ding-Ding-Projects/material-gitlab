@@ -129,12 +129,14 @@ describe('Image Token component', () => {
       ]);
     });
 
-    it('shows the loading icon when images are not yet loaded', async () => {
-      expect(findLoadingIcon().exists()).toBe(true);
+    describe('when images are not yet loaded', () => {
+      it('shows the loading icon', async () => {
+        expect(findLoadingIcon().exists()).toBe(true);
 
-      await waitForPromises();
+        await waitForPromises();
 
-      expect(findLoadingIcon().exists()).toBe(false);
+        expect(findLoadingIcon().exists()).toBe(false);
+      });
     });
 
     describe('with agent dashboard', () => {
@@ -165,32 +167,44 @@ describe('Image Token component', () => {
       createWrapper();
     });
 
-    it('toggles the item selection when clicked on', async () => {
-      await clickDropdownItem('long-image-name', 'second-long-image-name');
+    describe('when clicked on', () => {
+      beforeEach(async () => {
+        await clickDropdownItem('long-image-name', 'second-long-image-name');
+      });
 
-      expect(isOptionChecked('long-image-name')).toBe(true);
-      expect(isOptionChecked('second-long-image-name')).toBe(true);
-      expect(isOptionChecked('third-image')).toBe(false);
-      expect(isOptionChecked('ALL')).toBe(false);
+      it('toggles the item selection', () => {
+        expect(isOptionChecked('long-image-name')).toBe(true);
+        expect(isOptionChecked('second-long-image-name')).toBe(true);
+        expect(isOptionChecked('third-image')).toBe(false);
+        expect(isOptionChecked('ALL')).toBe(false);
+      });
     });
 
-    it('selects only "All images" when that item is selected', async () => {
-      await clickDropdownItem('long-image-name', 'ALL');
+    describe('when "All images" is selected after other items', () => {
+      beforeEach(async () => {
+        await clickDropdownItem('long-image-name', 'ALL');
+      });
 
-      expect(isOptionChecked('long-image-name')).toBe(false);
-      expect(isOptionChecked('second-long-image-name')).toBe(false);
-      expect(isOptionChecked('third-image')).toBe(false);
-      expect(isOptionChecked('ALL')).toBe(true);
+      it('selects only "All images"', () => {
+        expect(isOptionChecked('long-image-name')).toBe(false);
+        expect(isOptionChecked('second-long-image-name')).toBe(false);
+        expect(isOptionChecked('third-image')).toBe(false);
+        expect(isOptionChecked('ALL')).toBe(true);
+      });
     });
 
-    it('selects "All images" when last selected item is deselected', async () => {
-      // Select and deselect "long-image-name"
-      await clickDropdownItem('long-image-name', 'long-image-name');
+    describe('when last selected item is deselected', () => {
+      beforeEach(async () => {
+        // Select and deselect "long-image-name"
+        await clickDropdownItem('long-image-name', 'long-image-name');
+      });
 
-      expect(isOptionChecked('long-image-name')).toBe(false);
-      expect(isOptionChecked('second-long-image-name')).toBe(false);
-      expect(isOptionChecked('third-image')).toBe(false);
-      expect(isOptionChecked('ALL')).toBe(true);
+      it('selects "All images"', () => {
+        expect(isOptionChecked('long-image-name')).toBe(false);
+        expect(isOptionChecked('second-long-image-name')).toBe(false);
+        expect(isOptionChecked('third-image')).toBe(false);
+        expect(isOptionChecked('ALL')).toBe(true);
+      });
     });
   });
 
@@ -201,19 +215,34 @@ describe('Image Token component', () => {
       createWrapper({ mountFn: mountExtended });
     });
 
-    it('shows "long-image-name, second-long-image-name" when long-image-name and second-long-image-name are selected', async () => {
-      await clickDropdownItem('long-image-name', 'second-long-image-name');
-      expect(findSlotView().text()).toBe('long-image-name, second-long-image-name');
+    describe('when long-image-name and second-long-image-name are selected', () => {
+      beforeEach(async () => {
+        await clickDropdownItem('long-image-name', 'second-long-image-name');
+      });
+
+      it('shows "long-image-name, second-long-image-name"', () => {
+        expect(findSlotView().text()).toBe('long-image-name, second-long-image-name');
+      });
     });
 
-    it('shows "long-image-name, second-long-image-name +1 more" when long-image-name, second-long-image-name, and third-image are selected', async () => {
-      await clickDropdownItem('long-image-name', 'second-long-image-name', 'third-image');
-      expect(findSlotView().text()).toBe('long-image-name, second-long-image-name +1 more');
+    describe('when long-image-name, second-long-image-name, and third-image are selected', () => {
+      beforeEach(async () => {
+        await clickDropdownItem('long-image-name', 'second-long-image-name', 'third-image');
+      });
+
+      it('shows "long-image-name, second-long-image-name +1 more"', () => {
+        expect(findSlotView().text()).toBe('long-image-name, second-long-image-name +1 more');
+      });
     });
 
-    it('shows "long-image-name" when only long-image-name is selected', async () => {
-      await clickDropdownItem('long-image-name');
-      expect(findSlotView().text()).toBe('long-image-name');
+    describe('when only long-image-name is selected', () => {
+      beforeEach(async () => {
+        await clickDropdownItem('long-image-name');
+      });
+
+      it('shows "long-image-name"', () => {
+        expect(findSlotView().text()).toBe('long-image-name');
+      });
     });
   });
 });

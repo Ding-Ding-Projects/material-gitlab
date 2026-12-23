@@ -48,6 +48,8 @@ RSpec.describe Packages::Helm::BulkSyncHelmMetadataCacheService, :clean_gitlab_r
       end
 
       it 'does nothing' do
+        execute
+
         expect(::Packages::Helm::CreateMetadataCacheWorker).not_to have_received(:bulk_perform_async_with_contexts)
       end
     end

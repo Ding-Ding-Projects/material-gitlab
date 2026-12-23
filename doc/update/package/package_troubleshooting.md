@@ -1,7 +1,7 @@
 ---
-stage: GitLab Delivery
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Troubleshooting a Linux package instance upgrade
 description: Solutions for problems when upgrading a Linux package instance.
 ---
@@ -64,11 +64,11 @@ Update the GPG key of the GitLab packages server with this command:
 ```shell
 [ -x /usr/bin/apt-key ] &&
     [ -s /etc/apt/trusted.gpg ] &&
-    apt-key --keyring /etc/apt/trusted.gpg del packages@gitlab.com
-curl --fail --silent --show-error \
+    sudo apt-key --keyring /etc/apt/trusted.gpg del packages@gitlab.com
+sudo curl --fail --silent --show-error \
      --output /etc/apt/trusted.gpg.d/gitlab.asc \
      --url "https://packages.gitlab.com/gpg.key"
-apt-get update
+sudo apt-get update
 ```
 
 ## Error: `Command timed out after 3600s`
@@ -136,21 +136,21 @@ A reboot is the best way to ensure these old Puma processes are no longer runnin
 1. Stop Puma:
 
    ```shell
-   gitlab-ctl stop puma
+   sudo gitlab-ctl stop puma
    ```
 
 1. Check for any remaining Puma processes, and kill them:
 
    ```shell
    ps -ef | egrep 'puma[: ]'
-   kill <processid>
+   sudo kill <processid>
    ```
 
 1. Verify with `ps` that the Puma processes have stopped running.
 1. Start Puma
 
    ```shell
-   gitlab-ctl start puma
+   sudo gitlab-ctl start puma
    ```
 
 ### Duplicate sprockets files
@@ -178,7 +178,7 @@ Options for resolving this include:
 - If you have the output from the package upgrade, remove the specified files. Then restart Puma:
 
   ```shell
-  gitlab-ctl restart puma
+  sudo gitlab-ctl restart puma
   ```
 
 - If you don't have the message, perform a reinstall to generate it again. For more information, see
@@ -194,7 +194,7 @@ Verify the package to determine if this is the problem:
 - For Debian distributions:
 
   ```shell
-  apt-get install debsums
+  sudo apt-get install debsums
   debsums -c gitlab-ee
   ```
 
@@ -220,18 +220,24 @@ To reinstall the package to fix an incomplete installation:
      rpm -qa gitlab-ee
      ```
 
-1. Reinstall the package, specifying the installed version. For example 14.4.0 Enterprise Edition:
+1. Reinstall the package, specifying the installed version. For example 19.6.4 Enterprise Edition:
 
    - For Debian distributions:
 
      ```shell
-     apt-get install --reinstall gitlab-ee=14.4.0-ee.0
+     sudo apt-get install --reinstall gitlab-ee=19.6.4-ee.0
      ```
 
-   - For Red Hat/SUSE (RPM) distributions:
+   - For Red Hat distributions:
 
      ```shell
-     yum reinstall gitlab-ee-14.4.0
+     sudo yum reinstall gitlab-ee-19.6.4
+     ```
+
+   - For SUSE distributions:
+
+     ```shell
+     sudo zypper install --force gitlab-ee=19.6.4
      ```
 
 ### NGINX Gzip support disabled
@@ -239,7 +245,7 @@ To reinstall the package to fix an incomplete installation:
 Check whether `nginx['gzip_enabled']` has been disabled:
 
 ```shell
-grep gzip /etc/gitlab/gitlab.rb
+sudo grep gzip /etc/gitlab/gitlab.rb
 ```
 
 This might prevent some assets from being served.
@@ -253,7 +259,7 @@ In rare cases, Sidekiq is busy and locks the table that migrations are trying to
 1. Stop Sidekiq:
 
    ```shell
-   gitlab-ctl stop sidekiq
+   sudo gitlab-ctl stop sidekiq
    ```
 
 ## GPG signature verification error: Bad GPG signature
@@ -266,11 +272,11 @@ Error: Failed to download metadata for repo 'gitlab_gitlab-ee-source': repomd.xm
 
 To resolve this issue:
 
-1. Run `dnf clean all`.
+1. Run `sudo dnf clean all`.
 1. [Fetch the latest signing keys](https://docs.gitlab.com/omnibus/update/package_signatures/?tab=CentOS%2FOpenSUSE%2FSLES#fetch-latest-signing-key).
 1. Attempt to upgrade again.
 
-If the error persists even after `dnf clean all`, manually remove the affected repository cache directory. In this example:
+If the error persists even after `sudo dnf clean all`, manually remove the affected repository cache directory. In this example:
 
-1. Remove `/var/cache/dnf/gitlab_gitlab-ee-source`.
-1. Run `dnf makecache`.
+1. Remove the cache directory with `sudo rm -rf /var/cache/dnf/gitlab_gitlab-ee-source*`.
+1. Run `sudo dnf makecache`.

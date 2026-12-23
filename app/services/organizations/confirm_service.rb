@@ -20,6 +20,8 @@ module Organizations
     def execute
       return error(_('Organization not found')) unless organization
       return error(_('Insufficient permissions')) unless allowed?
+      # Checked before the transfer: it commits on its own, so a failed confirm would leave the groups moved.
+      return error(_('Organization must be unconfirmed')) unless organization.unconfirmed?
 
       group_ids = Array(params[:group_ids])
 
@@ -28,29 +30,15 @@ module Organizations
       missing_ids = group_ids.map(&:to_i) - groups.map(&:id)
       return error(_('One or more groups could not be found')) if missing_ids.any?
 
-      response = nil
+      transfer_result = transfer_groups(groups) if groups.any?
+      return transfer_result if transfer_result&.error?
 
-      ApplicationRecord.transaction do
-        transfer_result = transfer_groups(groups) if groups.any?
+      organization.confirm(confirmed_by_user: current_user)
+      return error(organization.errors.full_messages.to_sentence) unless organization.confirmed?
 
-        if transfer_result&.error?
-          response = transfer_result
-          raise ActiveRecord::Rollback
-        end
+      publish_confirmed_event
 
-        organization.confirm(confirmed_by_user: current_user)
-
-        unless organization.confirmed?
-          response = error(organization.errors.full_messages.to_sentence)
-          raise ActiveRecord::Rollback
-        end
-
-        response = ServiceResponse.success(payload: { organization: organization })
-      end
-
-      publish_confirmed_event if response&.success?
-
-      response
+      ServiceResponse.success(payload: { organization: organization })
     end
 
     private
@@ -70,7 +58,7 @@ module Organizations
     end
 
     def allowed?
-      current_user&.can?(:update_organization, organization)
+      Ability.allowed?(current_user, :update_organization, organization)
     end
 
     def error(message)

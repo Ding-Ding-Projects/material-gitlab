@@ -26,9 +26,9 @@ RSpec.describe MergeRequests::Mergeability::CheckLfsFileLocksService, feature_ca
       let(:only_allow_merge_if_pipeline_succeeds) { true }
       let(:changed_paths) do
         [
-          instance_double('Gitlab::Git::ChangedPath', path: 'README.md'),
-          instance_double('Gitlab::Git::ChangedPath', path: 'conflict.rb'),
-          instance_double('Gitlab::Git::ChangedPath', path: 'README.md')
+          instance_double(Gitlab::Git::ChangedPath, path: 'README.md'),
+          instance_double(Gitlab::Git::ChangedPath, path: 'conflict.rb'),
+          instance_double(Gitlab::Git::ChangedPath, path: 'README.md')
         ]
       end
 
@@ -90,6 +90,19 @@ RSpec.describe MergeRequests::Mergeability::CheckLfsFileLocksService, feature_ca
           expect(project.lfs_file_locks).to have_received(:for_paths).with(changed_paths.map(&:path).uniq)
         end
       end
+
+      context 'when a cached check earlier in the request found no lfs file locks', :request_store do
+        before do
+          described_class.new(merge_request: merge_request, params: params).cacheable?
+
+          allow(merge_request).to receive(:author_id).and_return(0)
+          create(:lfs_file_lock, project: project, path: changed_paths.second.path)
+        end
+
+        it 'queries the lfs file locks again' do
+          expect(execute.status).to eq Gitlab::MergeRequests::Mergeability::CheckResult::FAILED_STATUS
+        end
+      end
     end
 
     context 'when lfs is not enabled' do
@@ -120,7 +133,41 @@ RSpec.describe MergeRequests::Mergeability::CheckLfsFileLocksService, feature_ca
   describe '#cacheable?' do
     subject(:cacheable) { check_lfs_file_locks.cacheable? }
 
-    it { expect(cacheable).to be(true) }
+    context 'when the project has lfs file locks' do
+      before do
+        create(:lfs_file_lock, project: project)
+      end
+
+      it { expect(cacheable).to be(true) }
+    end
+
+    context 'when the project has no lfs file locks' do
+      it { expect(cacheable).to be(false) }
+
+      it 'queries lock presence once per project in a request', :request_store do
+        described_class.new(merge_request: merge_request, params: params).cacheable?
+
+        control = ActiveRecord::QueryRecorder.new do
+          described_class.new(merge_request: merge_request, params: params).cacheable?
+        end
+
+        expect(control.count).to eq(0)
+      end
+
+      it 'reuses the lock presence lookup in #execute', :request_store do
+        check_lfs_file_locks.cacheable?
+
+        control = ActiveRecord::QueryRecorder.new { check_lfs_file_locks.execute }
+
+        expect(control.count).to eq(0)
+      end
+    end
+
+    context 'when lfs is not enabled' do
+      let(:lfs_enabled) { false }
+
+      it { expect(cacheable).to be(false) }
+    end
   end
 
   describe '#cache_key' do
@@ -133,8 +180,7 @@ RSpec.describe MergeRequests::Mergeability::CheckLfsFileLocksService, feature_ca
       let(:expected_cache_key) { format(described_class::CACHE_KEY, id: id, sha: sha, epoch: epoch) }
 
       before do
-        allow(merge_request).to receive(:id).and_return(id)
-        allow(merge_request).to receive(:diff_head_sha).and_return(sha)
+        allow(merge_request).to receive_messages(id: id, diff_head_sha: sha)
         allow(project).to receive(:lfs_file_locks_changed_epoch).and_return(epoch)
       end
 

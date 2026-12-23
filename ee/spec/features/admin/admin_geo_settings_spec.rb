@@ -21,7 +21,7 @@ RSpec.describe 'Admin updates Geo settings', :with_current_organization, feature
       end
 
       it 'does not show promotional empty state' do
-        expect(page).not_to have_content("Available only on GitLab Premium.")
+        expect(page).to have_no_text("Available only on GitLab Premium.")
       end
 
       it 'renders JS form' do
@@ -36,8 +36,8 @@ RSpec.describe 'Admin updates Geo settings', :with_current_organization, feature
       end
 
       it 'shows promotional empty state' do
-        expect(page).to have_content("Discover GitLab Geo")
-        expect(page).to have_content("Available only on GitLab Premium.")
+        expect(page).to have_text("Discover GitLab Geo")
+        expect(page).to have_text("Available only on GitLab Premium.")
       end
     end
   end

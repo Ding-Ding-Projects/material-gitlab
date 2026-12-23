@@ -25,14 +25,17 @@ module API
           helpers do
             params :shared_package_file_params do
               requires :distribution, type: String, desc: 'The Debian Codename or Suite', regexp: Gitlab::Regex.debian_distribution_regex, documentation: { example: 'my-distro' }
-              requires :letter, type: String, desc: 'The Debian Classification (first-letter or lib-first-letter)', documentation: { example: 'a' }
+              requires :letter, type: String, desc: 'The Debian Classification (first-letter or lib-first-letter)',
+                documentation: { example: 'a' }
               requires :package_name, type: String, desc: 'The Debian Source Package Name', regexp: Gitlab::Regex.debian_package_name_regex, documentation: { example: 'my-pkg' }
               requires :package_version, type: String, desc: 'The Debian Source Package Version', regexp: Gitlab::Regex.debian_version_regex, documentation: { example: '1.0.0' }
-              requires :file_name, type: String, desc: 'The Debian File Name', documentation: { example: 'example_1.0.0~alpha2_amd64.deb' }
+              requires :file_name, type: String, desc: 'The Debian File Name',
+                documentation: { example: 'example_1.0.0~alpha2_amd64.deb' }
             end
 
             def distribution_from!(container)
-              ::Packages::Debian::DistributionsFinder.new(container, codename_or_suite: params[:distribution]).execute.last!
+              ::Packages::Debian::DistributionsFinder.new(container, codename_or_suite: params[:distribution])
+                .execute.last!
             end
 
             def present_distribution_package_file!(project)
@@ -85,8 +88,11 @@ module API
           end
 
           authenticate_with do |accept|
-            accept.token_types(:personal_access_token_with_username, :deploy_token_with_username, :job_token_with_username)
-                  .sent_through(:http_basic_auth)
+            accept.token_types(
+              :personal_access_token_with_username,
+              :deploy_token_with_username,
+              :job_token_with_username
+            ).sent_through(:http_basic_auth)
           end
 
           content_type :txt, 'text/plain'
@@ -100,7 +106,7 @@ module API
             # GET {projects|groups}/:id/packages/debian/dists/*distribution/Release.gpg
             # https://wiki.debian.org/DebianRepository/Format#A.22Release.22_files
             desc 'The Release file signature' do
-              detail 'This feature was introduced in GitLab 13.5'
+              detail 'Downloads a specified Debian release file signature. This feature was introduced in GitLab 13.5.'
               success code: 200
               failure [
                 { code: 400, message: 'Bad Request' },
@@ -110,7 +116,8 @@ module API
               ]
               tags %w[packages_debian]
             end
-            route_setting :authorization, permissions: :download_debian_distribution_release, boundary_type: resource_type
+            route_setting :authorization, permissions: :download_debian_distribution_release,
+              boundary_type: resource_type
             get 'Release.gpg' do
               distribution_from!(project_or_group).file_signature
             end
@@ -118,7 +125,8 @@ module API
             # GET {projects|groups}/:id/packages/debian/dists/*distribution/Release
             # https://wiki.debian.org/DebianRepository/Format#A.22Release.22_files
             desc 'The unsigned Release file' do
-              detail 'This feature was introduced in GitLab 13.5'
+              detail 'Downloads a specified Debian distribution Release file. ' \
+                'This feature was introduced in GitLab 13.5.'
               success code: 200
               failure [
                 { code: 400, message: 'Bad Request' },
@@ -128,7 +136,8 @@ module API
               ]
               tags %w[packages_debian]
             end
-            route_setting :authorization, permissions: :download_debian_distribution_release, boundary_type: resource_type
+            route_setting :authorization, permissions: :download_debian_distribution_release,
+              boundary_type: resource_type
             get 'Release' do
               distribution = distribution_from!(project_or_group)
               present_carrierwave_file!(distribution.file)
@@ -137,7 +146,8 @@ module API
             # GET {projects|groups}/:id/packages/debian/dists/*distribution/InRelease
             # https://wiki.debian.org/DebianRepository/Format#A.22Release.22_files
             desc 'The signed Release file' do
-              detail 'This feature was introduced in GitLab 13.5'
+              detail 'Downloads a specified signed Debian distribution Release file. ' \
+                'This feature was introduced in GitLab 13.5.'
               success code: 200
               failure [
                 { code: 400, message: 'Bad Request' },
@@ -147,7 +157,8 @@ module API
               ]
               tags %w[packages_debian]
             end
-            route_setting :authorization, permissions: :download_debian_distribution_release, boundary_type: resource_type
+            route_setting :authorization, permissions: :download_debian_distribution_release,
+              boundary_type: resource_type
             get 'InRelease' do
               distribution = distribution_from!(project_or_group)
               present_carrierwave_file!(distribution.signed_file)
@@ -163,13 +174,16 @@ module API
               end
 
               namespace 'debian-installer/binary-:architecture' do
-                # GET {projects|groups}/:id/packages/debian/dists/*distribution/:component/debian-installer/binary-:architecture/Packages
+                # GET {projects|groups}/:id/packages/debian/dists/*distribution/:component/
+                #   debian-installer/binary-:architecture/Packages
                 # https://wiki.debian.org/DebianRepository/Format#A.22Packages.22_Indices
                 desc 'The installer (udeb) binary files index' do
-                  detail 'This feature was introduced in GitLab 15.4'
+                  detail 'Downloads a specified Debian Installer packages index. ' \
+                    'This feature was introduced in GitLab 15.4.'
                   success [
                     { code: 200 },
-                    { code: 202 }
+                    { code: 202 },
+                    { code: 204, message: 'The index is empty' }
                   ]
                   failure [
                     { code: 400, message: 'Bad Request' },
@@ -179,18 +193,22 @@ module API
                   ]
                   tags %w[packages_debian]
                 end
-                route_setting :authorization, permissions: :download_debian_distribution_packages_index, boundary_type: resource_type
+                route_setting :authorization, permissions: :download_debian_distribution_packages_index,
+                  boundary_type: resource_type
                 get 'Packages' do
                   present_index_file!(:di_packages)
                 end
 
-                # GET {projects|groups}/:id/packages/debian/dists/*distribution/:component/debian-installer/binary-:architecture/by-hash/SHA256/:file_sha256
+                # GET {projects|groups}/:id/packages/debian/dists/*distribution/:component/
+                #   debian-installer/binary-:architecture/by-hash/SHA256/:file_sha256
                 # https://wiki.debian.org/DebianRepository/Format?action=show&redirect=RepositoryFormat#indices_acquisition_via_hashsums_.28by-hash.29
                 desc 'The installer (udeb) binary files index by hash' do
-                  detail 'This feature was introduced in GitLab 15.4'
+                  detail 'Downloads a specified Debian Installer packages index by hash. ' \
+                    'This feature was introduced in GitLab 15.4.'
                   success [
                     { code: 200 },
-                    { code: 202 }
+                    { code: 202 },
+                    { code: 204, message: 'The index is empty' }
                   ]
                   failure [
                     { code: 400, message: 'Bad Request' },
@@ -203,7 +221,8 @@ module API
                 params do
                   requires :file_sha256, type: String, desc: 'The SHA256 checksum of the index file'
                 end
-                route_setting :authorization, permissions: :download_debian_distribution_packages_index, boundary_type: resource_type
+                route_setting :authorization, permissions: :download_debian_distribution_packages_index,
+                  boundary_type: resource_type
                 get 'by-hash/SHA256/:file_sha256' do
                   present_index_file!(:di_packages)
                 end
@@ -213,10 +232,11 @@ module API
                 # GET {projects|groups}/:id/packages/debian/dists/*distribution/:component/source/Sources
                 # https://wiki.debian.org/DebianRepository/Format#A.22Sources.22_Indices
                 desc 'The source files index' do
-                  detail 'This feature was introduced in GitLab 15.4'
+                  detail 'Downloads a specified source packages index. This feature was introduced in GitLab 15.4.'
                   success [
                     { code: 200 },
-                    { code: 202 }
+                    { code: 202 },
+                    { code: 204, message: 'The index is empty' }
                   ]
                   failure [
                     { code: 400, message: 'Bad Request' },
@@ -226,18 +246,22 @@ module API
                   ]
                   tags %w[packages_debian]
                 end
-                route_setting :authorization, permissions: :download_debian_distribution_packages_index, boundary_type: resource_type
+                route_setting :authorization, permissions: :download_debian_distribution_packages_index,
+                  boundary_type: resource_type
                 get 'Sources' do
                   present_index_file!(:sources)
                 end
 
-                # GET {projects|groups}/:id/packages/debian/dists/*distribution/:component/source/by-hash/SHA256/:file_sha256
+                # GET {projects|groups}/:id/packages/debian/dists/*distribution/:component/
+                #   source/by-hash/SHA256/:file_sha256
                 # https://wiki.debian.org/DebianRepository/Format?action=show&redirect=RepositoryFormat#indices_acquisition_via_hashsums_.28by-hash.29
                 desc 'The source files index by hash' do
-                  detail 'This feature was introduced in GitLab 15.4'
+                  detail 'Downloads a specified source packages index by hash. ' \
+                    'This feature was introduced in GitLab 15.4.'
                   success [
                     { code: 200 },
-                    { code: 202 }
+                    { code: 202 },
+                    { code: 204, message: 'The index is empty' }
                   ]
                   failure [
                     { code: 400, message: 'Bad Request' },
@@ -250,7 +274,8 @@ module API
                 params do
                   requires :file_sha256, type: String, desc: 'The SHA256 checksum of the index file'
                 end
-                route_setting :authorization, permissions: :download_debian_distribution_packages_index, boundary_type: resource_type
+                route_setting :authorization, permissions: :download_debian_distribution_packages_index,
+                  boundary_type: resource_type
                 get 'by-hash/SHA256/:file_sha256' do
                   present_index_file!(:sources)
                 end
@@ -264,10 +289,11 @@ module API
                 # GET {projects|groups}/:id/packages/debian/dists/*distribution/:component/binary-:architecture/Packages
                 # https://wiki.debian.org/DebianRepository/Format#A.22Packages.22_Indices
                 desc 'The binary files index' do
-                  detail 'This feature was introduced in GitLab 13.5'
+                  detail 'Downloads a specified packages index. This feature was introduced in GitLab 13.5.'
                   success [
                     { code: 200 },
-                    { code: 202 }
+                    { code: 202 },
+                    { code: 204, message: 'The index is empty' }
                   ]
                   failure [
                     { code: 400, message: 'Bad Request' },
@@ -277,18 +303,21 @@ module API
                   ]
                   tags %w[packages_debian]
                 end
-                route_setting :authorization, permissions: :download_debian_distribution_packages_index, boundary_type: resource_type
+                route_setting :authorization, permissions: :download_debian_distribution_packages_index,
+                  boundary_type: resource_type
                 get 'Packages' do
                   present_index_file!(:packages)
                 end
 
-                # GET {projects|groups}/:id/packages/debian/dists/*distribution/:component/binary-:architecture/by-hash/SHA256/:file_sha256
+                # GET {projects|groups}/:id/packages/debian/dists/*distribution/:component/
+                #   binary-:architecture/by-hash/SHA256/:file_sha256
                 # https://wiki.debian.org/DebianRepository/Format?action=show&redirect=RepositoryFormat#indices_acquisition_via_hashsums_.28by-hash.29
                 desc 'The binary files index by hash' do
-                  detail 'This feature was introduced in GitLab 15.4'
+                  detail 'Downloads a specified packages index by hash. This feature was introduced in GitLab 15.4.'
                   success [
                     { code: 200 },
-                    { code: 202 }
+                    { code: 202 },
+                    { code: 204, message: 'The index is empty' }
                   ]
                   failure [
                     { code: 400, message: 'Bad Request' },
@@ -301,7 +330,8 @@ module API
                 params do
                   requires :file_sha256, type: String, desc: 'The SHA256 checksum of the index file'
                 end
-                route_setting :authorization, permissions: :download_debian_distribution_packages_index, boundary_type: resource_type
+                route_setting :authorization, permissions: :download_debian_distribution_packages_index,
+                  boundary_type: resource_type
                 get 'by-hash/SHA256/:file_sha256' do
                   present_index_file!(:packages)
                 end

@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia';
-import { debounce } from 'lodash-es';
+import debounce from 'debounce-promise';
+import { HTTP_STATUS_INTERNAL_SERVER_ERROR } from '@gitlab/frontend-utils';
 import { renderHtmlStreams } from '~/rapid_diffs/streaming/render_html_streams';
 import { toPolyfillReadable } from '~/streaming/polyfills';
 import { DiffFile } from '~/rapid_diffs/web_components/diff_file';
@@ -7,7 +8,6 @@ import { settledScrollIntoView } from '~/rapid_diffs/utils/settled_scroll_into_v
 import { performanceMarkAndMeasure } from '~/performance/utils';
 import { createAlert } from '~/alert';
 import { __ } from '~/locale';
-import { HTTP_STATUS_INTERNAL_SERVER_ERROR } from '~/lib/utils/http_status';
 import {
   removeLinkedFileUrlParams,
   withLinkedFileUrlParams,
@@ -39,26 +39,29 @@ export const useDiffsList = defineStore('diffsList', {
   },
   actions: {
     withDebouncedAbortController: debounce(
-      async function run(action) {
-        this.loadingController?.abort?.();
-        this.loadingController = new AbortController();
+      async function run(action, controller = new AbortController()) {
+        this.loadingController?.abort();
+        this.loadingController = controller;
         try {
-          await action(this.loadingController);
+          await action(controller);
         } catch (error) {
           if (error.name !== 'AbortError') {
             this.status = statuses.error;
             throw error;
           }
         } finally {
-          this.loadingController = undefined;
+          if (this.loadingController === controller) this.loadingController = undefined;
         }
       },
       500,
       { leading: true },
     ),
-    addLoadedFile({ target }) {
-      if (this.status === statuses.fetching) return;
-      this.loadedFiles = { ...this.loadedFiles, [target.id]: true };
+    addLoadedFiles(ids) {
+      if (this.status === statuses.fetching || ids.length === 0) return;
+      this.loadedFiles = {
+        ...this.loadedFiles,
+        ...Object.fromEntries(ids.map((id) => [id, true])),
+      };
     },
     setLinkedFileData(data) {
       this.linkedFileData = data;
@@ -70,34 +73,37 @@ export const useDiffsList = defineStore('diffsList', {
       const loadingIndicator = document.querySelector('[data-rapid-diffs] [data-list-loading]');
       this.status = statuses.fetching;
       loadingIndicator.hidden = false;
-      const response = await requestPromise;
-      if (response.status >= HTTP_STATUS_INTERNAL_SERVER_ERROR) {
+      const showFetchError = () => {
         createAlert({
           message: __('Could not fetch all changes. Try reloading the page.'),
           parent: document.querySelector('[data-rapid-diffs]'),
           containerSelector: '[data-diffs-list-alert]',
         });
         this.status = statuses.error;
+      };
+      const response = await requestPromise;
+      if (response.status >= HTTP_STATUS_INTERNAL_SERVER_ERROR) {
+        showFetchError();
         return;
       }
       this.status = statuses.streaming;
-      await renderHtmlStreams([toPolyfillReadable(response.body)], container, { signal });
+      try {
+        await renderHtmlStreams([toPolyfillReadable(response.body)], container, { signal });
+      } catch (error) {
+        // Network failures while reading the body reject with a TypeError
+        // (e.g. Firefox "Error in input stream"). Aborts are DOMExceptions and are rethrown.
+        if (!(error instanceof TypeError)) throw error;
+        loadingIndicator.hidden = true;
+        showFetchError();
+        return;
+      }
       loadingIndicator.hidden = true;
       this.status = statuses.idle;
     },
     streamRemainingDiffs(url, target, preload) {
       return this.withDebouncedAbortController(async ({ signal }) => {
-        let request;
-        let streamSignal = signal;
-        if (preload) {
-          const { controller, streamRequest } = preload;
-          this.loadingController = controller;
-          request = streamRequest;
-          streamSignal = controller.signal;
-        } else {
-          request = fetch(url, { signal });
-        }
-        await this.renderDiffsStream(request, target, streamSignal);
+        const request = preload ? preload.streamRequest : fetch(url, { signal });
+        await this.renderDiffsStream(request, target, signal);
         performanceMarkAndMeasure({
           mark: 'rapid-diffs-list-loaded',
           measures: [
@@ -108,7 +114,7 @@ export const useDiffsList = defineStore('diffsList', {
             },
           ],
         });
-      });
+      }, preload?.controller);
     },
     streamInitialDiffs(url) {
       let fetchUrl = url;

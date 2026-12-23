@@ -33,7 +33,7 @@ RSpec.describe ::LfsObject, feature_category: :source_code_management do
             lfs_object3.update_column(:file, '8de917525f83104736f6c64d32f0e2a02f5bf2ee57843a54f222cba8c813')
           end
 
-          it do
+          it 'returns the lfs object whose file matches the query' do
             result = described_class.search('8de917525f83104736f6c64d32f0e2a02f5bf2ee57843a54f222cba8c813')
 
             expect(result).to contain_exactly(lfs_object3)
@@ -82,11 +82,13 @@ RSpec.describe ::LfsObject, feature_category: :source_code_management do
       end
 
       # LFS object for a subgroup and on object storage
-      let!(:third_replicable_on_object_storage_and_in_selective_sync) do
-        stub_lfs_object_storage(uploader: LfsObjectUploader)
-        lfs_object = create(:lfs_object, :object_storage, :with_file)
-        create(:lfs_objects_project, lfs_object: lfs_object, project: project_1)
-        lfs_object
+      let_it_be(:third_replicable_on_object_storage_and_in_selective_sync) do
+        RSpec::Mocks.with_temporary_scope do
+          stub_lfs_object_storage(uploader: LfsObjectUploader)
+          lfs_object = create(:lfs_object, :object_storage, :with_file)
+          create(:lfs_objects_project, lfs_object: lfs_object, project: project_1)
+          lfs_object
+        end
       end
 
       # LFS object for a group not in selective sync

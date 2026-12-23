@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe Ci::JobArtifacts::DestroyAllExpiredService, feature_category: :job_artifacts do
   describe '#execute' do
-    subject { service.execute }
+    subject(:execute_service) { service.execute }
 
     let(:service) { described_class.new(mod_bucket: 0, max_buckets: 1) }
 
@@ -19,11 +19,11 @@ RSpec.describe Ci::JobArtifacts::DestroyAllExpiredService, feature_category: :jo
         let(:event_data) { { job_ids: [artifact.job_id] } }
 
         it 'destroys job artifact', :sidekiq_inline do
-          expect { subject }.to change { Ci::JobArtifact.count }.by(-1)
+          expect { execute_service }.to change { Ci::JobArtifact.count }.by(-1)
         end
 
         it 'publishes Ci::JobArtifactsDeletedEvent' do
-          expect { subject }.to publish_event(Ci::JobArtifactsDeletedEvent).with(event_data)
+          expect { execute_service }.to publish_event(Ci::JobArtifactsDeletedEvent).with(event_data)
         end
       end
 
@@ -31,7 +31,7 @@ RSpec.describe Ci::JobArtifacts::DestroyAllExpiredService, feature_category: :jo
         let!(:artifact) { create(:ci_job_artifact, :expired, job: locked_job, locked: locked_job.pipeline.locked) }
 
         it 'does not destroy job artifact' do
-          expect { subject }.to not_change { Ci::JobArtifact.count }
+          expect { execute_service }.to not_change { Ci::JobArtifact.count }
         end
       end
     end
@@ -40,7 +40,7 @@ RSpec.describe Ci::JobArtifacts::DestroyAllExpiredService, feature_category: :jo
       let!(:artifact) { create(:ci_job_artifact, job: job, locked: job.pipeline.locked) }
 
       it 'does not destroy expired job artifacts' do
-        expect { subject }.to not_change { Ci::JobArtifact.count }
+        expect { execute_service }.to not_change { Ci::JobArtifact.count }
       end
     end
 
@@ -48,7 +48,7 @@ RSpec.describe Ci::JobArtifacts::DestroyAllExpiredService, feature_category: :jo
       let!(:artifact) { create(:ci_job_artifact, expire_at: nil, job: job, locked: job.pipeline.locked) }
 
       it 'does not destroy expired job artifacts' do
-        expect { subject }.to not_change { Ci::JobArtifact.count }
+        expect { execute_service }.to not_change { Ci::JobArtifact.count }
       end
     end
 
@@ -62,7 +62,7 @@ RSpec.describe Ci::JobArtifacts::DestroyAllExpiredService, feature_category: :jo
       let!(:second_artifact) { create(:ci_job_artifact, :expired, job: second_job, locked: second_job.pipeline.locked) }
 
       it 'destroys all expired artifacts', :sidekiq_inline do
-        expect { subject }.to change { Ci::JobArtifact.count }.by(-2)
+        expect { execute_service }.to change { Ci::JobArtifact.count }.by(-2)
       end
     end
 
@@ -71,7 +71,7 @@ RSpec.describe Ci::JobArtifacts::DestroyAllExpiredService, feature_category: :jo
       let!(:second_artifact) { create(:ci_job_artifact, :expired, job: locked_job, locked: locked_job.pipeline.locked) }
 
       it 'destroys only unlocked artifacts' do
-        expect { subject }.to change { Ci::JobArtifact.count }.by(-1)
+        expect { execute_service }.to change { Ci::JobArtifact.count }.by(-1)
       end
     end
   end

@@ -2,7 +2,7 @@
 
 module API
   class ComplianceExternalControls < ::API::Base
-    VALID_STATUS_VALUES = %w[pass fail].freeze
+    VALID_STATUS_VALUES = %w[pass fail not_applicable].freeze
     VERIFICATION_TIMESTAMP_EXPIRY = 15.seconds
     HMAC_ALGORITHM = 'SHA256'
     SIGNATURE_HEADER = 'X-Gitlab-Hmac-Sha256'
@@ -14,7 +14,7 @@ module API
 
     params do
       requires :id, types: [String, Integer],
-        desc: 'The ID or URL-encoded path of the project',
+        desc: 'ID or URL-encoded path of the project.',
         documentation: { example: 1 }
     end
     resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
@@ -26,13 +26,12 @@ module API
           timestamp = headers[TIMESTAMP_HEADER]
           nonce = headers[NONCE_HEADER]
 
-          return error!('Invalid nonce', :unauthorized) if invalid_nonce?(nonce)
-
-          store_nonce(nonce)
+          return error!('Invalid nonce', :unauthorized) if malformed_nonce?(nonce)
 
           error!('Invalid signature', :unauthorized) unless valid_signature?(control, params, timestamp, nonce)
           error!('Invalid timestamp', :unauthorized) if invalid_timestamp?(timestamp)
           error!('Request has expired', :unauthorized) if expired_request?(timestamp)
+          error!('Invalid nonce', :unauthorized) unless claim_nonce(nonce)
         end
 
         def expired_request?(timestamp)
@@ -82,17 +81,14 @@ module API
           control
         end
 
-        def invalid_nonce?(nonce)
-          return true if nonce.blank? || nonce.length != NONCE_LENGTH
-
-          Gitlab::Redis::SharedState.with do |redis|
-            redis.exists?(nonce_key(nonce)) # rubocop:disable CodeReuse/ActiveRecord -- not using ActiveRecord
-          end
+        def malformed_nonce?(nonce)
+          nonce.blank? || nonce.length != NONCE_LENGTH
         end
 
-        def store_nonce(nonce)
+        # SET NX checks and stores in one step, so two concurrent replays cannot both succeed.
+        def claim_nonce(nonce)
           Gitlab::Redis::SharedState.with do |redis|
-            redis.set(nonce_key(nonce), '1', ex: VERIFICATION_TIMESTAMP_EXPIRY.to_i + 1)
+            redis.set(nonce_key(nonce), '1', ex: VERIFICATION_TIMESTAMP_EXPIRY.to_i + 1, nx: true)
           end
         end
 
@@ -102,13 +98,39 @@ module API
       end
 
       desc 'Set status of an external control' do
-        detail 'Sets the status of a specified external control. Use this operation to inform GitLab that a ' \
-          'control has passed or failed a check by an external service.'
+        detail <<~TEXT
+          Sets the status of a specified external control. Use this operation to inform GitLab that a control has
+          passed, failed, or does not apply to the project. Controls with the `not_applicable` status do not count as
+          passed or failed.
+
+          Requests must use HMAC, timestamp, and nonce authentication, with these headers:
+
+          | Header | Required | Description |
+          |--------|----------|-------------|
+          | `X-Gitlab-Timestamp` | Yes | Current Unix timestamp. Requests 15 seconds old or older are rejected. |
+          | `X-Gitlab-Nonce` | Yes | Random string of exactly 32 characters, to prevent replay attacks. |
+          | `X-Gitlab-Hmac-Sha256` | Yes | HMAC-SHA256 signature of the request. |
+
+          To compute the HMAC-SHA256 signature:
+
+          1. Concatenate these values in this order: the `X-Gitlab-Timestamp` value, the `X-Gitlab-Nonce` value,
+             the entire path of the request, and the `status` value formatted as `status=<status>`.
+          1. Compute the HMAC-SHA256 of the concatenated string with your secret key.
+
+          This feature was introduced in GitLab 17.11.
+        TEXT
+        success code: 200
         tags ['compliance_policy_settings']
+        failure [
+          { code: 400, message: 'Bad request' },
+          { code: 401, message: 'Unauthorized' },
+          { code: 403, message: 'Forbidden' },
+          { code: 404, message: 'Not found' }
+        ]
       end
       params do
-        requires :control_id, type: Integer, desc: 'The ID of the control'
-        requires :status, type: String, values: VALID_STATUS_VALUES, desc: 'The status of the control'
+        requires :control_id, type: Integer, desc: 'ID of the control.'
+        requires :status, type: String, values: VALID_STATUS_VALUES, desc: 'Status of the control.'
       end
       route_setting :authorization, skip_granular_token_authorization: :compliance_external_auth
       patch ':id/compliance_external_controls/:control_id/status' do

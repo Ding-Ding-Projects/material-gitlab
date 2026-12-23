@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Groups::Settings::GitlabCreditsDashboardController, feature_category: :consumables_cost_management do
+RSpec.describe Groups::Settings::GitlabCreditsDashboardController, feature_category: :usage_visibility do
   let_it_be(:user) { create(:user) }
   let_it_be(:group) { create(:group) }
 
@@ -24,6 +24,9 @@ RSpec.describe Groups::Settings::GitlabCreditsDashboardController, feature_categ
 
           allow_next_instance_of(GitlabSubscriptions::FetchSubscriptionPlansService) do |instance|
             allow(instance).to receive(:execute).and_return([Hashie::Mash.new(id: 1, code: ::Plan::PREMIUM)])
+          end
+          allow_next_instance_of(::Ai::UsageQuotaService) do |service|
+            allow(service).to receive(:execute).and_return(ServiceResponse.success)
           end
         end
 
@@ -60,12 +63,6 @@ RSpec.describe Groups::Settings::GitlabCreditsDashboardController, feature_categ
                 expect(response.body).to include('gon.display_gitlab_credits_user_data=true')
               end
             end
-
-            it 'pushes wallet_agnostic_credits_dashboard feature flag to the frontend' do
-              request
-
-              expect(response.body).to include('"walletAgnosticCreditsDashboard":true')
-            end
           end
 
           context 'when group only has a gitlab_credits add-on' do
@@ -77,6 +74,14 @@ RSpec.describe Groups::Settings::GitlabCreditsDashboardController, feature_categ
               request
 
               expect(response).to have_gitlab_http_status(:ok)
+            end
+
+            it 'shows the expiring alert when the add-on expires within 30 days' do
+              GitlabSubscriptions::AddOnPurchase.by_namespace(group).update_all(expires_on: 10.days.from_now.to_date)
+
+              request
+
+              expect(response.body).to include('Your GitLab Credits subscription expires on')
             end
           end
         end
@@ -108,6 +113,16 @@ RSpec.describe Groups::Settings::GitlabCreditsDashboardController, feature_categ
         request
 
         expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
+
+    it_behaves_like 'a group credits page billed through the Organization' do
+      let(:group_credits_path) { ->(group) { group_settings_gitlab_credits_dashboard_index_path(group) } }
+
+      before do
+        allow_next_instance_of(GitlabSubscriptions::FetchSubscriptionPlansService) do |instance|
+          allow(instance).to receive(:execute).and_return([Hashie::Mash.new(id: 1, code: ::Plan::PREMIUM)])
+        end
       end
     end
   end

@@ -92,7 +92,7 @@ describe('TracingSpansChart', () => {
     expect(getSpanChildren(1).isVisible()).toBe(false);
   });
 
-  it('toggle the children spans when clicking the expand button', async () => {
+  it('toggles the children spans on clicking the expand button', async () => {
     await toggleExpandButton(0);
 
     expect(getToggleButton(0).props('icon')).toBe('chevron-right');
@@ -104,7 +104,7 @@ describe('TracingSpansChart', () => {
     expect(getSpanChildren(0).isVisible()).toBe(true);
   });
 
-  it('should stop click event propagation when the toggle button is pressed', async () => {
+  it('stops click event propagation on pressing the toggle button', async () => {
     const stopPropagation = jest.fn();
 
     await getToggleButton(0).vm.$emit('click', { stopPropagation });
@@ -127,7 +127,7 @@ describe('TracingSpansChart', () => {
     expect(getSpan(0).classes()).toContain('gl-bg-blue-100');
   });
 
-  it('reset the expanded state when the spans change', async () => {
+  it('resets the expanded state after the spans change', async () => {
     await toggleExpandButton(0);
     expect(getSpanChildren(0).isVisible()).toBe(false);
 

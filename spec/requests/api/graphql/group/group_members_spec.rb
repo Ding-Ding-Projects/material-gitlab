@@ -14,6 +14,19 @@ RSpec.describe 'getting group members information', feature_category: :groups_an
     [user_1, user_2].each { |user| parent_group.add_guest(user) }
   end
 
+  it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+    [:read_group, :read_member] do
+    let_it_be(:private_group) { create(:group, :private, guests: user) }
+    let(:boundary_object) { private_group }
+    let(:query) do
+      graphql_query_for('group', { full_path: private_group.full_path },
+        [query_graphql_field('groupMembers', {}, 'nodes { userPermissions { readGroup } }')])
+    end
+
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+    let(:skipped_data_path) { [:group, :group_members, :nodes, 0, :user_permissions] }
+  end
+
   context 'when a member is invited only via email' do
     before do
       create(:group_member, :invited, source: parent_group)
@@ -107,7 +120,7 @@ RSpec.describe 'getting group members information', feature_category: :groups_an
   end
 
   context 'by access levels' do
-    before do
+    before_all do
       parent_group.add_owner(user_1)
       parent_group.add_maintainer(user_2)
     end

@@ -22,7 +22,7 @@ RSpec.describe AppSec::Dast::Profiles::CreateService, :dynamic_analysis,
 
   let(:params) { default_params }
 
-  subject { described_class.new(project: project, current_user: developer, params: params).execute }
+  subject(:execute) { described_class.new(project: project, current_user: developer, params: params).execute }
 
   describe 'execute' do
     context 'when on demand scan licensed feature is not available' do
@@ -30,8 +30,8 @@ RSpec.describe AppSec::Dast::Profiles::CreateService, :dynamic_analysis,
         stub_licensed_features(security_on_demand_scans: false)
 
         aggregate_failures do
-          expect(subject.status).to eq(:error)
-          expect(subject.message).to eq('Insufficient permissions')
+          expect(execute.status).to eq(:error)
+          expect(execute.message).to eq('Insufficient permissions')
         end
       end
     end
@@ -42,15 +42,15 @@ RSpec.describe AppSec::Dast::Profiles::CreateService, :dynamic_analysis,
       end
 
       it 'communicates success' do
-        expect(subject.status).to eq(:success)
+        expect(execute.status).to eq(:success)
       end
 
       it 'creates a dast_profile' do
-        expect { subject }.to change { Dast::Profile.count }.by(1)
+        expect { execute }.to change { Dast::Profile.count }.by(1)
       end
 
       it 'audits the creation' do
-        profile = subject.payload[:dast_profile]
+        profile = execute.payload[:dast_profile]
 
         audit_event = AuditEventReader.find_by(author_id: developer.id)
 
@@ -80,7 +80,7 @@ RSpec.describe AppSec::Dast::Profiles::CreateService, :dynamic_analysis,
         end
 
         it 'creates a ci_pipeline' do
-          expect { subject }.to change { Ci::Pipeline.count }.by(1)
+          expect { execute }.to change { Ci::Pipeline.count }.by(1)
         end
       end
 
@@ -97,15 +97,15 @@ RSpec.describe AppSec::Dast::Profiles::CreateService, :dynamic_analysis,
         end
 
         it 'creates the dast_profile_schedule' do
-          expect { subject }.to change { ::Dast::ProfileSchedule.count }.by(1)
+          expect { execute }.to change { ::Dast::ProfileSchedule.count }.by(1)
         end
 
         it 'responds with dast_profile_schedule' do
-          expect(subject.payload[:dast_profile_schedule]).to be_a ::Dast::ProfileSchedule
+          expect(execute.payload[:dast_profile_schedule]).to be_a ::Dast::ProfileSchedule
         end
 
         it 'audits the creation' do
-          schedule = subject.payload[:dast_profile_schedule]
+          schedule = execute.payload[:dast_profile_schedule]
 
           audit_event = AuditEventReader.find_by(target_id: schedule.id, target_type: schedule.class)
 
@@ -141,13 +141,13 @@ RSpec.describe AppSec::Dast::Profiles::CreateService, :dynamic_analysis,
           end
 
           it 'rollback the transaction' do
-            expect { subject }
+            expect { execute }
               .to not_change { ::Dast::ProfileSchedule.count }
               .and not_change { ::Dast::Profile.count }
           end
 
           it 'returns the error service response' do
-            expect(subject.error?).to be true
+            expect(execute.error?).to be true
           end
         end
       end
@@ -157,8 +157,8 @@ RSpec.describe AppSec::Dast::Profiles::CreateService, :dynamic_analysis,
 
         it 'communicates failure' do
           aggregate_failures do
-            expect(subject.status).to eq(:error)
-            expect(subject.message).to eq('Key not found: :run_after_create')
+            expect(execute.status).to eq(:error)
+            expect(execute.message).to eq('Key not found: :run_after_create')
           end
         end
       end
@@ -173,32 +173,32 @@ RSpec.describe AppSec::Dast::Profiles::CreateService, :dynamic_analysis,
         let(:params) { default_params.merge(tag_list: tag_list) }
 
         it 'creates a dast_profile with tags' do
-          expect(subject.payload[:dast_profile].tags).to match_array(tags)
+          expect(execute.payload[:dast_profile].tags).to match_array(tags)
         end
 
         context 'when there is a invalid tag' do
           let(:tag_list) { %w[invalid_tag] }
 
           it 'does not create a new dast_profile' do
-            expect { subject }.not_to change { Dast::Profile.count }
+            expect { execute }.not_to change { Dast::Profile.count }
           end
 
           it 'returns an error status' do
-            expect(subject.status).to eq(:error)
+            expect(execute.status).to eq(:error)
           end
 
           it 'populates message' do
-            expect(subject.message).to eq('Invalid tags')
+            expect(execute.message).to eq('Invalid tags')
           end
         end
 
         context 'when tag list for on_demand_scans is available' do
           it 'returns a success status' do
-            expect(subject.status).to eq(:success)
+            expect(execute.status).to eq(:success)
           end
 
           it 'creates a dast_profile with the tags' do
-            expect(subject.payload[:dast_profile].tags).to be_present
+            expect(execute.payload[:dast_profile].tags).to be_present
           end
         end
       end

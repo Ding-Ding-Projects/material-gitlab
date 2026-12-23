@@ -124,16 +124,24 @@ describe('ProjectsListModal', () => {
     });
 
     describe('title', () => {
-      it('uses the title prop when one is provided', () => {
-        createComponent({ props: { title: 'Stale scans' } });
+      describe('when one is provided', () => {
+        beforeEach(() => {
+          createComponent({ props: { title: 'Stale scans' } });
+        });
 
-        expect(findModal().props('title')).toBe('Stale scans');
+        it('uses the title prop', () => {
+          expect(findModal().props('title')).toBe('Stale scans');
+        });
       });
 
-      it('falls back to the default "Projects" title when no title prop is given', () => {
-        createComponent();
+      describe('when no title prop is given', () => {
+        beforeEach(() => {
+          createComponent();
+        });
 
-        expect(findModal().props('title')).toBe('Projects');
+        it('falls back to the default "Projects" title', () => {
+          expect(findModal().props('title')).toBe('Projects');
+        });
       });
     });
 
@@ -178,80 +186,112 @@ describe('ProjectsListModal', () => {
     });
 
     describe('on error', () => {
-      it('creates an alert when the projects query fails', async () => {
-        createComponent({ projectsResolver: jest.fn().mockRejectedValue(new Error()) });
-        wrapper.vm.show();
-        await waitForPromises();
+      describe('when the projects query fails', () => {
+        beforeEach(() => {
+          createComponent({ projectsResolver: jest.fn().mockRejectedValue(new Error()) });
+        });
 
-        expect(createAlert).toHaveBeenCalledWith({
-          message: 'Failed to load projects',
+        it('creates an alert', async () => {
+          wrapper.vm.show();
+          await waitForPromises();
+
+          expect(createAlert).toHaveBeenCalledWith({
+            message: 'Failed to load projects',
+          });
         });
       });
     });
 
     describe('pagination', () => {
-      it('does not render pagination when there is only one page', async () => {
-        createComponent();
-        wrapper.vm.show();
-        await waitForPromises();
+      describe('when there is only one page', () => {
+        beforeEach(() => {
+          createComponent();
+        });
 
-        expect(findPagination().exists()).toBe(false);
+        it('does not render pagination', async () => {
+          wrapper.vm.show();
+          await waitForPromises();
+
+          expect(findPagination().exists()).toBe(false);
+        });
       });
 
-      it('renders pagination when there is a next page', async () => {
-        createComponent({
-          projectsResolver: createProjectsResolver({
+      describe('when there is a next page', () => {
+        beforeEach(async () => {
+          createComponent({
+            projectsResolver: createProjectsResolver({
+              pageInfo: { hasNextPage: true, endCursor: 'END_CURSOR' },
+            }),
+            data: () => ({ visible: true }),
+          });
+          await waitForPromises();
+        });
+
+        it('renders pagination', () => {
+          expect(findPagination().exists()).toBe(true);
+        });
+      });
+
+      describe('when there is a previous page', () => {
+        beforeEach(async () => {
+          createComponent({
+            projectsResolver: createProjectsResolver({
+              pageInfo: { hasPreviousPage: true, startCursor: 'START_CURSOR' },
+            }),
+            data: () => ({ visible: true }),
+          });
+          await waitForPromises();
+        });
+
+        it('renders pagination', () => {
+          expect(findPagination().exists()).toBe(true);
+        });
+      });
+
+      describe('when next is emitted', () => {
+        let projectsResolver;
+
+        beforeEach(() => {
+          projectsResolver = createProjectsResolver({
             pageInfo: { hasNextPage: true, endCursor: 'END_CURSOR' },
-          }),
-          data: () => ({ visible: true }),
+          });
+          createComponent({ projectsResolver });
         });
-        await waitForPromises();
 
-        expect(findPagination().exists()).toBe(true);
+        it('requests the next page with the end cursor', async () => {
+          wrapper.vm.show();
+          await waitForPromises();
+
+          findPagination().vm.$emit('next', 'END_CURSOR');
+          await waitForPromises();
+
+          expect(projectsResolver).toHaveBeenLastCalledWith(
+            expect.objectContaining({ after: 'END_CURSOR', before: null, first: 20, last: null }),
+          );
+        });
       });
 
-      it('renders pagination when there is a previous page', async () => {
-        createComponent({
-          projectsResolver: createProjectsResolver({
+      describe('when prev is emitted', () => {
+        let projectsResolver;
+
+        beforeEach(() => {
+          projectsResolver = createProjectsResolver({
             pageInfo: { hasPreviousPage: true, startCursor: 'START_CURSOR' },
-          }),
-          data: () => ({ visible: true }),
+          });
+          createComponent({ projectsResolver });
         });
-        await waitForPromises();
 
-        expect(findPagination().exists()).toBe(true);
-      });
+        it('requests the previous page with the start cursor', async () => {
+          wrapper.vm.show();
+          await waitForPromises();
 
-      it('requests the next page with the end cursor when next is emitted', async () => {
-        const projectsResolver = createProjectsResolver({
-          pageInfo: { hasNextPage: true, endCursor: 'END_CURSOR' },
+          findPagination().vm.$emit('prev', 'START_CURSOR');
+          await waitForPromises();
+
+          expect(projectsResolver).toHaveBeenLastCalledWith(
+            expect.objectContaining({ before: 'START_CURSOR', after: null, first: null, last: 20 }),
+          );
         });
-        createComponent({ projectsResolver });
-        wrapper.vm.show();
-        await waitForPromises();
-
-        findPagination().vm.$emit('next', 'END_CURSOR');
-        await waitForPromises();
-
-        expect(projectsResolver).toHaveBeenLastCalledWith(
-          expect.objectContaining({ after: 'END_CURSOR', before: null, first: 20, last: null }),
-        );
-      });
-
-      it('requests the previous page with the start cursor when prev is emitted', async () => {
-        const projectsResolver = createProjectsResolver({
-          pageInfo: { hasPreviousPage: true, startCursor: 'START_CURSOR' },
-        });
-        createComponent({ projectsResolver });
-        wrapper.vm.show();
-        await waitForPromises();
-
-        findPagination().vm.$emit('prev', 'START_CURSOR');
-        await waitForPromises();
-
-        expect(projectsResolver).toHaveBeenLastCalledWith(
-          expect.objectContaining({ before: 'START_CURSOR', after: null, first: null, last: 20 }),
-        );
       });
     });
   });

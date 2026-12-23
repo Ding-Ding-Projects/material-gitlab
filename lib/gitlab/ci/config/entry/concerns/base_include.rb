@@ -52,7 +52,7 @@ module Gitlab
                   end
                 end
 
-                validates :cache, 'ci/include_cache': true, if: :cache_present?
+                validates :cache, include_cache: true, if: :cache_present?
               end
             end
 

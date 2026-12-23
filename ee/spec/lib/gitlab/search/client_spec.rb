@@ -112,12 +112,12 @@ RSpec.describe Gitlab::Search::Client, feature_category: :global_search do
       end
     end
 
-    context 'when count_only is set to true in options' do
-      let(:options) { { klass: Project, count_only: true } }
+    context 'when index_name is set to in options' do
+      let(:options) { { index_name: 'foo-bar' } }
 
       it 'calls search with the expected query' do
         expect(adapter).to receive(:search)
-          .with(a_hash_including(timeout: '1s', index: Project.index_name, body: { foo: 'bar' })).and_return(true)
+          .with(a_hash_including(timeout: '30s', index: 'foo-bar', body: { foo: 'bar' })).and_return(true)
 
         described_class.execute_search(query: query, options: options) do |response|
           expect(response).to be(true)
@@ -125,15 +125,41 @@ RSpec.describe Gitlab::Search::Client, feature_category: :global_search do
       end
     end
 
-    context 'when index_name is set to in options' do
-      let(:options) { { index_name: 'foo-bar', count_only: true } }
+    context 'when the response body reports timed_out' do
+      let(:timed_out_response) do
+        { 'timed_out' => true, 'hits' => { 'total' => { 'value' => 7 }, 'hits' => [] } }
+      end
 
-      it 'calls search with the expected query' do
-        expect(adapter).to receive(:search)
-          .with(a_hash_including(timeout: '1s', index: 'foo-bar', body: { foo: 'bar' })).and_return(true)
+      before do
+        allow(adapter).to receive(:search).and_return(timed_out_response)
+      end
+
+      it 'raises Elastic::TimeoutError instead of yielding the partial response' do
+        expect do
+          described_class.execute_search(query: query, options: options) { |response| response }
+        end.to raise_error(::Elastic::TimeoutError)
+      end
+
+      context 'when search_client_raise_on_timed_out is disabled' do
+        before do
+          stub_feature_flags(search_client_raise_on_timed_out: false)
+        end
+
+        it 'yields the partial response' do
+          described_class.execute_search(query: query, options: options) do |response|
+            expect(response).to eq(timed_out_response)
+          end
+        end
+      end
+    end
+
+    context 'when the response body does not report timed_out' do
+      it 'yields the response' do
+        complete_response = { 'timed_out' => false, 'hits' => { 'total' => { 'value' => 7 }, 'hits' => [] } }
+        allow(adapter).to receive(:search).and_return(complete_response)
 
         described_class.execute_search(query: query, options: options) do |response|
-          expect(response).to be(true)
+          expect(response).to eq(complete_response)
         end
       end
     end

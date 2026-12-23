@@ -27,6 +27,26 @@ RSpec.describe 'Reorder a work item in the hierarchy tree', feature_category: :t
 
   let(:mutation_response) { graphql_mutation_response(:work_items_hierarchy_reorder) }
 
+  it_behaves_like 'authorizing granular token permissions for GraphQL', :update_work_item do
+    let(:user) { guest }
+    let(:boundary_object) { group }
+    let(:mutation) do
+      graphql_mutation(:workItemsHierarchyReorder,
+        {
+          id: child_epic1.to_gid.to_s,
+          adjacentWorkItemId: child_epic2.to_gid.to_s,
+          relativePosition: 'BEFORE'
+        },
+        'errors')
+    end
+
+    let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+
+    before do
+      stub_licensed_features(epics: true, subepics: true)
+    end
+  end
+
   describe 'reordering' do
     let(:fields) do
       <<~FIELDS

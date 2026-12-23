@@ -12,13 +12,13 @@ RSpec.describe Geo::RegistryPolicy, feature_category: :geo_replication do
 
     context 'when admin mode is enabled', :enable_admin_mode do
       it 'allows read_geo_registry for any registry' do
-        expect(policy).to be_allowed(:read_geo_registry)
+        expect_allowed(:read_geo_registry)
       end
     end
 
     context 'when admin mode is disabled' do
       it 'disallows read_geo_registry for any registry' do
-        expect(policy).to be_disallowed(:read_geo_registry)
+        expect_disallowed(:read_geo_registry)
       end
     end
   end
@@ -27,7 +27,7 @@ RSpec.describe Geo::RegistryPolicy, feature_category: :geo_replication do
     let(:current_user) { create(:user) }
 
     it 'disallows read_geo_registry for any registry' do
-      expect(policy).to be_disallowed(:read_geo_registry)
+      expect_disallowed(:read_geo_registry)
     end
   end
 end

@@ -207,9 +207,6 @@ export default {
         'ComplianceReport|For more information, see %{linkStart}how to migrate from compliance pipelines to pipeline execution policy actions%{linkEnd}.',
       ),
     },
-    queryError: s__(
-      'ComplianceReport|Unable to load the compliance framework report. Refresh the page and try again.',
-    ),
   },
 };
 </script>
@@ -247,7 +244,11 @@ export default {
       :dismissible="false"
       data-testid="query-error-alert"
     >
-      {{ $options.i18n.queryError }}
+      {{
+        s__(
+          'ComplianceReport|Unable to load the compliance framework report. Refresh the page and try again.',
+        )
+      }}
     </gl-alert>
 
     <template v-else>

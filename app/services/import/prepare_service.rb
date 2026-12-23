@@ -2,6 +2,10 @@
 
 module Import
   class PrepareService < ::BaseService
+    prepend RateLimitedService
+
+    rate_limit key: :issuable_csv_import, opts: { scope: { user: :current_user } }
+
     def execute
       uploader = UploadService.new(project, params[:file]).execute
 

@@ -5,6 +5,11 @@ module Import
     module Imports
       class CreateService
         include Gitlab::Utils::StrongMemoize
+        include ::Gitlab::InternalEvents::ServiceTracking
+
+        track_internal_event 'start_offline_transfer_import',
+          on: :success,
+          additional_properties: ->(result) { { label: result.payload.offline_configuration.provider.to_s } }
 
         # @param storage_configuration [Hash]
         #   {
@@ -20,11 +25,18 @@ module Import
         #   }
         # @option params [entities] An array of entity paths to import. This may be
         #   a subset of the entities defined in the export's metadata.json.
-        def initialize(storage_configuration, params, current_user:, fallback_organization:)
+        # @option params [import_all] A hash with a single destination_namespace, to
+        #   import every top-level group in the export. Mutually exclusive with entities.
+        # @param request_channel [Symbol] how the import was initiated, see {Gitlab::Import::RequestChannel}
+        def initialize(
+          storage_configuration, params, current_user:, fallback_organization:,
+          request_channel: ::Gitlab::Import::RequestChannel::API
+        )
           @params = params
           @storage_configuration = storage_configuration
           @current_user = current_user
           @fallback_organization = fallback_organization
+          @request_channel = request_channel
         end
 
         def execute
@@ -38,7 +50,13 @@ module Import
             end
           end
 
-          ScheduleImportWorker.perform_async(bulk_import.id, Array.wrap(params[:entities]).map(&:deep_stringify_keys))
+          ::Import::BulkImports::EphemeralData.new(bulk_import.id).request_channel = request_channel
+
+          ScheduleImportWorker.perform_async(
+            bulk_import.id,
+            Array.wrap(params[:entities]).map(&:deep_stringify_keys),
+            import_all_params&.deep_stringify_keys
+          )
 
           ServiceResponse.success(payload: bulk_import)
         rescue ActiveRecord::RecordInvalid => e
@@ -47,14 +65,14 @@ module Import
 
         private
 
-        attr_reader :current_user, :storage_configuration, :params, :fallback_organization
+        attr_reader :current_user, :storage_configuration, :params, :fallback_organization, :request_channel
 
         def create_bulk_import
           BulkImport.create!(
             user: current_user,
             source_type: 'offline_export',
             source_enterprise: false,
-            organization: organization(params.dig(:entities, 0, :destination_namespace))
+            organization: organization(destination_namespaces.first)
           )
         end
 
@@ -64,20 +82,43 @@ module Import
           )
         end
 
+        # For import_all only the destination namespace can be checked here. The
+        # entity slugs are derived from the export's metadata.json, which is not read
+        # until ScheduleImportService runs.
         def destinations_valid?
-          Array.wrap(params[:entities]).each do |entity_params|
-            destination_validator.validate!(
-              entity_params[:destination_namespace],
-              entity_params[:destination_slug],
-              entity_params[:destination_name],
-              entity_params[:source_type]
+          if import_all_params
+            destination_validator.validate_destination_namespace!(
+              import_all_params[:destination_namespace],
+              ::BulkImports::Entity::GROUP_ENTITY_SOURCE_TYPE
             )
+          else
+            Array.wrap(params[:entities]).each do |entity_params|
+              destination_validator.validate!(
+                entity_params[:destination_namespace],
+                entity_params[:destination_slug],
+                entity_params[:destination_name],
+                entity_params[:source_type]
+              )
+            end
           end
 
           true
         rescue ::BulkImports::Error
           false
         end
+
+        def import_all_params
+          params[:import_all]
+        end
+
+        def destination_namespaces
+          return [import_all_params[:destination_namespace]] if import_all_params
+
+          # rubocop:disable Rails/Pluck -- pluck triggers Database/AvoidUsingPluckWithoutLimit, and these are param hashes, not records
+          Array.wrap(params[:entities]).map { |entity_params| entity_params[:destination_namespace] }
+          # rubocop:enable Rails/Pluck
+        end
+        strong_memoize_attr :destination_namespaces
 
         def destination_validator
           @destination_validator ||= ::Import::Framework::DestinationValidator.new(current_user: current_user)
@@ -89,14 +130,11 @@ module Import
 
         # Mirrors BulkImports::CreateService#validate_destination_organizations!.
         def cross_organization_destination
-          entities = Array.wrap(params[:entities])
-          namespaces = entities.filter_map { |entity_params| entity_params[:destination_namespace].presence }
-          groups_by_path = Group.where_full_path_in(namespaces)
+          groups_by_path = Group.where_full_path_in(destination_namespaces.compact_blank)
             .includes(:organization) # rubocop:disable CodeReuse/ActiveRecord -- eager-load org to avoid N+1 when resolving destinations
             .index_by { |group| group.full_path.downcase }
 
-          entities.each do |entity_params|
-            destination_namespace = entity_params[:destination_namespace]
+          destination_namespaces.each do |destination_namespace|
             destination_group = groups_by_path[destination_namespace&.downcase]
             resolved_organization = destination_group&.organization || fallback_organization
 

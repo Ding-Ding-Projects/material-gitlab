@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Container Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: GitLabコンテナレジストリ
 description: GitLabコンテナレジストリを使用して、GitLabプロジェクトのコンテナイメージを保存します。
 ---
@@ -177,7 +177,7 @@ GitLabコンテナレジストリでは、[OCI 1.1マニフェストの`subject`
 
 コンテナイメージのタグを表示する際、関連付けられた署名がある各タグの横にアイコンが表示されます。署名の詳細を表示するには、アイコンをクリックします。
 
-前提要件:
+前提条件:
 
 - コンテナイメージに署名するには、Cosign v2.0以降が必要です。
 - GitLab Self-Managedの場合、署名を表示するには、メタデータデータベースで設定されたGitLabコンテナレジストリが必要です。詳細については、[コンテナレジストリのメタデータデータベース](../../../administration/packages/container_registry_metadata_database.md)を参照してください。

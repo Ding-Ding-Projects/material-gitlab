@@ -19,7 +19,7 @@ module Security
         attribute.assign_attributes(params.slice(:name, :description, :color))
 
         if attribute.save
-          create_audit_event
+          create_audit_event if attribute.saved_changes.any?
           success
         else
           error
@@ -31,7 +31,7 @@ module Security
       private
 
       def permitted?
-        current_user.can?(:admin_security_attributes, attribute.security_category)
+        Ability.allowed?(current_user, :admin_security_attributes, attribute.security_category)
       end
 
       def success
@@ -53,6 +53,7 @@ module Security
           target: attribute,
           message: "Updated security attribute #{attribute.name}",
           additional_details: {
+            organization_id: root_namespace.organization_id,
             attribute_name: attribute.name,
             attribute_description: attribute.description,
             attribute_color: attribute.color.to_s,

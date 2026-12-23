@@ -104,10 +104,12 @@ describe('Status Token component', () => {
       expect(StatusToken.defaultValues()).toEqual(['DETECTED', 'CONFIRMED']);
     });
 
-    it('returns config.defaultValue from defaultValues when provided', () => {
-      expect(StatusToken.defaultValues({ config: { defaultValue: ['DETECTED'] } })).toEqual([
-        'DETECTED',
-      ]);
+    describe('when config.defaultValue is provided', () => {
+      it('returns config.defaultValue from defaultValues', () => {
+        expect(StatusToken.defaultValues({ config: { defaultValue: ['DETECTED'] } })).toEqual([
+          'DETECTED',
+        ]);
+      });
     });
 
     it('transforms the query params correctly', () => {
@@ -148,40 +150,44 @@ describe('Status Token component', () => {
       await clickDropdownItem('ALL');
     });
 
-    it('toggles the item selection when clicked on', async () => {
-      await clickDropdownItem('CONFIRMED', 'RESOLVED');
-
-      expect(isOptionChecked('ALL')).toBe(false);
-      expect(isOptionChecked('CONFIRMED')).toBe(true);
-      expect(isOptionChecked('RESOLVED')).toBe(true);
-
-      // Add a dismissal reason
-      await clickDropdownItem('ACCEPTABLE_RISK');
-
-      expect(isOptionChecked('CONFIRMED')).toBe(true);
-      expect(isOptionChecked('RESOLVED')).toBe(true);
-      expect(isOptionChecked('ACCEPTABLE_RISK')).toBe(true);
-      expect(isOptionChecked('DISMISSED')).toBe(false);
-
-      // Select all
-      await clickDropdownItem('ALL');
-
-      allOptionsExcept('ALL').forEach((value) => {
-        expect(isOptionChecked(value)).toBe(false);
+    describe('when clicked on', () => {
+      beforeEach(async () => {
+        await clickDropdownItem('CONFIRMED', 'RESOLVED');
       });
 
-      // Select All Dismissed Values
-      await clickDropdownItem('DISMISSED');
+      it('toggles the item selection', async () => {
+        expect(isOptionChecked('ALL')).toBe(false);
+        expect(isOptionChecked('CONFIRMED')).toBe(true);
+        expect(isOptionChecked('RESOLVED')).toBe(true);
 
-      allOptionsExcept('DISMISSED').forEach((value) => {
-        expect(isOptionChecked(value)).toBe(false);
+        // Add a dismissal reason
+        await clickDropdownItem('ACCEPTABLE_RISK');
+
+        expect(isOptionChecked('CONFIRMED')).toBe(true);
+        expect(isOptionChecked('RESOLVED')).toBe(true);
+        expect(isOptionChecked('ACCEPTABLE_RISK')).toBe(true);
+        expect(isOptionChecked('DISMISSED')).toBe(false);
+
+        // Select all
+        await clickDropdownItem('ALL');
+
+        allOptionsExcept('ALL').forEach((value) => {
+          expect(isOptionChecked(value)).toBe(false);
+        });
+
+        // Select All Dismissed Values
+        await clickDropdownItem('DISMISSED');
+
+        allOptionsExcept('DISMISSED').forEach((value) => {
+          expect(isOptionChecked(value)).toBe(false);
+        });
+
+        // Selecting another dismissed should unselect All Dismissed values
+        await clickDropdownItem('USED_IN_TESTS');
+
+        expect(isOptionChecked('USED_IN_TESTS')).toBe(true);
+        expect(isOptionChecked('DISMISSED')).toBe(false);
       });
-
-      // Selecting another dismissed should unselect All Dismissed values
-      await clickDropdownItem('USED_IN_TESTS');
-
-      expect(isOptionChecked('USED_IN_TESTS')).toBe(true);
-      expect(isOptionChecked('DISMISSED')).toBe(false);
     });
   });
 
@@ -195,24 +201,44 @@ describe('Status Token component', () => {
       await clickDropdownItem('ALL');
     });
 
-    it('shows "Dismissed (all reasons)" when only "All dismissal reasons" option is selected', async () => {
-      await clickDropdownItem('DISMISSED');
-      expect(findSlotView().text()).toBe('Dismissed (all reasons)');
+    describe('when only "All dismissal reasons" option is selected', () => {
+      beforeEach(async () => {
+        await clickDropdownItem('DISMISSED');
+      });
+
+      it('shows "Dismissed (all reasons)"', () => {
+        expect(findSlotView().text()).toBe('Dismissed (all reasons)');
+      });
     });
 
-    it('shows "Dismissed (2 reasons)" when only 2 dismissal reasons are selected', async () => {
-      await clickDropdownItem('FALSE_POSITIVE', 'ACCEPTABLE_RISK');
-      expect(findSlotView().text()).toBe('Dismissed (2 reasons)');
+    describe('when only 2 dismissal reasons are selected', () => {
+      beforeEach(async () => {
+        await clickDropdownItem('FALSE_POSITIVE', 'ACCEPTABLE_RISK');
+      });
+
+      it('shows "Dismissed (2 reasons)"', () => {
+        expect(findSlotView().text()).toBe('Dismissed (2 reasons)');
+      });
     });
 
-    it('shows "Confirmed, False positive" when confirmed and a dismissal reason are selected', async () => {
-      await clickDropdownItem('CONFIRMED', 'FALSE_POSITIVE');
-      expect(findSlotView().text()).toBe('Confirmed, False positive');
+    describe('when confirmed and a dismissal reason are selected', () => {
+      beforeEach(async () => {
+        await clickDropdownItem('CONFIRMED', 'FALSE_POSITIVE');
+      });
+
+      it('shows "Confirmed, False positive"', () => {
+        expect(findSlotView().text()).toBe('Confirmed, False positive');
+      });
     });
 
-    it('shows "Needs triage, Confirmed +1 more" when more than 2 options are selected', async () => {
-      await clickDropdownItem('CONFIRMED', 'DETECTED', 'DISMISSED');
-      expect(findSlotView().text()).toBe('Needs triage, Confirmed +1 more');
+    describe('when more than 2 options are selected', () => {
+      beforeEach(async () => {
+        await clickDropdownItem('CONFIRMED', 'DETECTED', 'DISMISSED');
+      });
+
+      it('shows "Needs triage, Confirmed +1 more"', () => {
+        expect(findSlotView().text()).toBe('Needs triage, Confirmed +1 more');
+      });
     });
   });
 
@@ -231,28 +257,36 @@ describe('Status Token component', () => {
       ]);
     });
 
-    it('shows "Dismissed" (not "Dismissed (all reasons)") when Dismissed is selected', async () => {
-      createWrapper({
-        config: { ...mockConfig, hideDismissalReasons: true },
-        mountFn: mountExtended,
+    describe('when Dismissed is selected', () => {
+      beforeEach(async () => {
+        createWrapper({
+          config: { ...mockConfig, hideDismissalReasons: true },
+          mountFn: mountExtended,
+        });
+        await clickDropdownItem('ALL');
+        await clickDropdownItem('DISMISSED');
       });
-      await clickDropdownItem('ALL');
-      await clickDropdownItem('DISMISSED');
 
-      expect(findSlotView().text()).toBe('Dismissed');
+      it('shows "Dismissed" (not "Dismissed (all reasons)")', () => {
+        expect(findSlotView().text()).toBe('Dismissed');
+      });
     });
   });
 
   describe('with config.defaultValue', () => {
-    it('initializes selectedStatuses from value.data when provided', () => {
-      createWrapper({
-        config: { ...mockConfig, defaultValue: ['DETECTED'] },
-        value: { data: ['DETECTED'], operator: '=' },
+    describe('when provided', () => {
+      beforeEach(() => {
+        createWrapper({
+          config: { ...mockConfig, defaultValue: ['DETECTED'] },
+          value: { data: ['DETECTED'], operator: '=' },
+        });
       });
 
-      expect(findFilteredSearchToken().props('value')).toEqual({
-        data: ['DETECTED'],
-        operator: '=',
+      it('initializes selectedStatuses from value.data', () => {
+        expect(findFilteredSearchToken().props('value')).toEqual({
+          data: ['DETECTED'],
+          operator: '=',
+        });
       });
     });
   });

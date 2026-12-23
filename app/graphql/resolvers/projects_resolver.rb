@@ -65,7 +65,40 @@ module Resolvers
       description: "Return only projects where the last repository check failed. Only available for administrators."
 
     before_connection_authorization do |projects, current_user|
+      preload_for_authorization(projects, current_user)
+    end
+
+    # @note Subclasses such as `Organizations::ProjectsResolver` can load before this class body finishes, so
+    #   they read the block from here instead of copying it when they're defined.
+    def self.before_connection_authorization_block
+      super || superclass.try(:before_connection_authorization_block)
+    end
+
+    def self.group_shares_namespace?
+      true
+    end
+
+    def self.preload_for_authorization(projects, current_user)
       ::Preloaders::UserMaxAccessLevelInProjectsPreloader.new(projects, current_user).execute
+
+      preload_group_policies(projects, current_user)
+      preload_group_policies(projects.filter_map { |project| forked_from_project_if_loaded(project) }, current_user)
+    end
+
+    def self.preload_group_policies(projects, current_user)
+      ActiveRecord::Associations::Preloader.new(records: projects, associations: :namespace).call
+
+      # `project.group` and `project.namespace` load two instances of the same group, and both get policy checks.
+      # The group preloaders skip duplicate ids, so make them one instance to preload it once.
+      projects.each do |project|
+        project.association(:group).target = project.namespace if project.namespace.is_a?(::Group)
+      end
+
+      ::Preloaders::GroupPolicyPreloader.new(projects.filter_map(&:group), current_user).execute
+    end
+
+    def self.forked_from_project_if_loaded(project)
+      project.forked_from_project if project.association(:forked_from_project).loaded?
     end
 
     def resolve_with_lookahead(**args)
@@ -74,7 +107,7 @@ module Resolvers
       params = finder_params(args)
       params = sanitize_params(params)
 
-      projects = ProjectsFinder
+      projects = finder_class
         .new(current_user: current_user, params: params, project_ids_relation: parse_gids(args[:ids]))
         .execute
 
@@ -82,6 +115,10 @@ module Resolvers
     end
 
     private
+
+    def finder_class
+      ProjectsFinder
+    end
 
     def validate_args!(args)
       return unless args[:full_paths].present? && args[:full_paths].length > 50

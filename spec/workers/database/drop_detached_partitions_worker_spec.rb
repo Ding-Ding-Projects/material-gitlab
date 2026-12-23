@@ -4,7 +4,7 @@ require "spec_helper"
 
 RSpec.describe Database::DropDetachedPartitionsWorker, feature_category: :database do
   describe '#perform' do
-    subject { described_class.new.perform }
+    subject(:perform) { described_class.new.perform }
 
     before do
       allow(Gitlab::Database::Partitioning).to receive(:drop_detached_partitions)
@@ -14,13 +14,13 @@ RSpec.describe Database::DropDetachedPartitionsWorker, feature_category: :databa
     it 'drops detached partitions' do
       expect(Gitlab::Database::Partitioning).to receive(:drop_detached_partitions)
 
-      subject
+      perform
     end
 
     it 'reports partition metrics' do
       expect(Gitlab::Database::Partitioning).to receive(:report_metrics)
 
-      subject
+      perform
     end
   end
 end

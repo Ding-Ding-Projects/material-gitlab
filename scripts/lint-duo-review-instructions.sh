@@ -3,7 +3,8 @@ set -eo pipefail
 
 # Read-only guard that detects Duo Code Review instruction fences in
 # .gitlab/duo/mr-review-instructions.yaml that are stale (recorded
-# distilled_at_sha/source_checksum no longer match their distilled file),
+# distilled_at_sha/source_checksum no longer match their distilled file, or the
+# group name lacks the `AI Distilled Principles: ` prefix),
 # malformed (a BEGIN marker without exactly one matching region), or orphaned
 # (a fence with no backing distilled file or manifest entry).
 #
@@ -12,7 +13,7 @@ set -eo pipefail
 # orphaned fences always fail, while STALE fences are blocking only on refs that
 # own the fences (the reconcile MR and MRs touching the fence file, the gem, or
 # this script). On ordinary MRs and on master, staleness is expected transient
-# state (a distilled MR merges independently and the daily fence-reconcile job
+# state (a distilled MR merges independently and the fence-reconcile job
 # catches the fences up from master afterwards), so the caller sets
 # WARN_STALE=1 to downgrade staleness to a non-blocking warning. See
 # gitlab-org/gitlab#604738 and gitlab-org/gitlab#604890.

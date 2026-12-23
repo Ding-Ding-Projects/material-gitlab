@@ -8,9 +8,10 @@ RSpec.describe Vulnerabilities::ManuallyCreateService, feature_category: :vulner
   end
 
   let_it_be(:user) { create(:user) }
+  let_it_be(:organization) { create(:organization) }
 
-  let(:project) { create(:project) } # cannot use let_it_be here: caching causes problems with permission-related tests
-  let(:different_project) { create(:project) }
+  let(:project) { create(:project, organization: organization) }
+  let(:different_project) { create(:project, organization: organization) }
   let(:service_object) { described_class.new(project, user, params: params) }
   let(:execute_service_with_params) do
     ->(custom_params) { described_class.new(project, user, params: custom_params).execute }
@@ -66,6 +67,23 @@ RSpec.describe Vulnerabilities::ManuallyCreateService, feature_category: :vulner
       end
 
       let(:vulnerability) { create_vulnerability.payload[:vulnerability] }
+
+      context 'when another transaction is creating the tracked context' do
+        before do
+          allow_next_instance_of(Security::ProjectTrackedContexts::FindOrCreateService) do |service|
+            allow(service).to receive(:execute).and_return(
+              ServiceResponse.error(message: 'Please retry', reason: :tracked_context_busy)
+            )
+          end
+        end
+
+        it 'returns an actionable error without creating a vulnerability', :aggregate_failures do
+          expect { create_vulnerability }.not_to change { Vulnerability.count }
+
+          expect(create_vulnerability).to be_error
+          expect(create_vulnerability.payload[:errors]).to include('Please retry')
+        end
+      end
 
       context 'with custom external_type and external_id' do
         let(:identifier_attributes) do
@@ -192,8 +210,35 @@ RSpec.describe Vulnerabilities::ManuallyCreateService, feature_category: :vulner
         expect(uuids.first).not_to eq(uuids.last)
       end
 
+      context 'when saving the vulnerability raises ActiveRecord::RecordNotUnique' do
+        let(:exception) { ActiveRecord::RecordNotUnique.new('duplicate key value violates unique constraint') }
+
+        before do
+          allow(Vulnerability).to receive(:feature_flagged_transaction_for).and_raise(exception)
+        end
+
+        it 'logs the exception and returns an error' do
+          expect(Gitlab::ErrorTracking).to receive(:log_exception).with(exception, project_id: project.id)
+
+          expect(create_vulnerability).to be_error
+          expect(create_vulnerability.message).to eq('Vulnerability with those details already exists')
+        end
+      end
+
       it 'sets the `traversal_ids` of the `vulnerability_reads` record' do
         expect(vulnerability.vulnerability_read.traversal_ids).to eq(project.namespace.traversal_ids)
+      end
+
+      context 'when the vulnerability_reads DB trigger creates the read' do
+        before do
+          stub_feature_flags(turn_off_vulnerability_read_create_db_trigger_function: false)
+        end
+
+        it 'sets the tracked context on the `vulnerability_reads` record' do
+          expect(vulnerability.vulnerability_read.security_project_tracked_context_id)
+            .to be_present
+            .and eq(vulnerability.finding.security_project_tracked_context_id)
+        end
       end
 
       context "when state fields match state" do
@@ -219,25 +264,52 @@ RSpec.describe Vulnerabilities::ManuallyCreateService, feature_category: :vulner
         end
       end
 
-      context "when state fields don't match state" do
+      context 'when the state timestamp is provided' do
         let(:params) do
           {
             vulnerability: {
               name: "Test vulnerability",
-              state: "detected",
-              severity: "unknown",
-              confirmed_at: Time.now.iso8601,
+              severity: 'unknown',
               identifiers: [identifier_attributes],
-              scanner: scanner_attributes
+              scanner: scanner_attributes,
+              **case_params
             }
           }
         end
 
-        it 'returns an error' do
-          result = create_vulnerability
-          expect(result.success?).to be_falsey
-          expect(create_vulnerability.message).to match(/confirmed_at can only be set/)
+        shared_examples 'does not allow creating vulnerability' do |state, **timestamp|
+          let(:timestamp_key) { timestamp.each_key.first }
+          let(:case_params) { { state: state.to_s, **timestamp } }
+
+          it 'returns an error', :aggregate_failures do
+            expect(create_vulnerability.success?).to be_falsey
+            expect(create_vulnerability.message).to match(/#{timestamp_key} can only be set/)
+          end
         end
+
+        shared_examples 'allows creating vulnerability' do |state, **timestamp|
+          let(:case_params) { { state: state.to_s, **timestamp } }
+
+          it 'does not return error' do
+            expect(create_vulnerability.success?).to be_truthy
+          end
+        end
+
+        it_behaves_like 'does not allow creating vulnerability', :detected, confirmed_at: '2026-09-22T00:00:00+02:00'
+        it_behaves_like 'does not allow creating vulnerability', :detected, resolved_at: '2026-09-22T00:00:00+02:00'
+        it_behaves_like 'does not allow creating vulnerability', :detected, dismissed_at: '2026-09-22T00:00:00+02:00'
+
+        it_behaves_like 'allows creating vulnerability', :confirmed, confirmed_at: '2026-09-22T00:00:00+02:00'
+        it_behaves_like 'does not allow creating vulnerability', :confirmed, resolved_at: '2026-09-22T00:00:00+02:00'
+        it_behaves_like 'does not allow creating vulnerability', :confirmed, dismissed_at: '2026-09-22T00:00:00+02:00'
+
+        it_behaves_like 'does not allow creating vulnerability', :resolved, confirmed_at: '2026-09-22T00:00:00+02:00'
+        it_behaves_like 'allows creating vulnerability', :resolved, resolved_at: '2026-09-22T00:00:00+02:00'
+        it_behaves_like 'does not allow creating vulnerability', :resolved, dismissed_at: '2026-09-22T00:00:00+02:00'
+
+        it_behaves_like 'does not allow creating vulnerability', :dismissed, confirmed_at: '2026-09-22T00:00:00+02:00'
+        it_behaves_like 'does not allow creating vulnerability', :dismissed, resolved_at: '2026-09-22T00:00:00+02:00'
+        it_behaves_like 'allows creating vulnerability', :dismissed, dismissed_at: '2026-09-22T00:00:00+02:00'
       end
 
       context "when state doesn't have timestamp" do
@@ -269,7 +341,7 @@ RSpec.describe Vulnerabilities::ManuallyCreateService, feature_category: :vulner
         let(:mock_vulnerability_quota) { instance_double(Vulnerabilities::Quota, validate!: false) }
 
         before do
-          allow(project).to receive(:vulnerability_quota).and_return(mock_vulnerability_quota)
+          allow(Vulnerabilities::Quota).to receive(:new).with(project).and_return(mock_vulnerability_quota)
         end
 
         it 'does not create the vulnerability' do

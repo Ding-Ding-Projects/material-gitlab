@@ -10,7 +10,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
 
-	gitalyclient "gitlab.com/gitlab-org/gitaly/v18/client"
+	gitalyclient "gitlab.com/gitlab-org/gitaly/v19/client"
 	grpccorrelation "gitlab.com/gitlab-org/labkit/correlation/grpc"
 
 	"gitlab.com/gitlab-org/gitlab/workhorse/internal/api"
@@ -103,6 +103,12 @@ func TestWithOutgoingMetadata(t *testing.T) {
 			"user_id":               "234",
 			"username":              "janedoe",
 			"remote_ip":             "1.2.3.4",
+
+			"gitlab-egress-root-namespace-id": "9970",
+			"gitlab-egress-limit-bytes":       "10737418240",
+			"gitlab-egress-mode":              "enforce",
+			"gitlab-egress-period":            "2026-12",
+			"gitlab-egress-unknown":           "blocked",
 		},
 	})
 
@@ -114,6 +120,11 @@ func TestWithOutgoingMetadata(t *testing.T) {
 		"user_id":            {"234"},
 		"username":           {"janedoe"},
 		"remote_ip":          {"1.2.3.4"},
+
+		"gitlab-egress-root-namespace-id": {"9970"},
+		"gitlab-egress-limit-bytes":       {"10737418240"},
+		"gitlab-egress-mode":              {"enforce"},
+		"gitlab-egress-period":            {"2026-12"},
 	}, md)
 }
 

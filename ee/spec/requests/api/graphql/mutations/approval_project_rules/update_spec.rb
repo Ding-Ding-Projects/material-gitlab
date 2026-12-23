@@ -87,7 +87,7 @@ RSpec.describe 'approvalProjectRuleUpdate', feature_category: :source_code_manag
         expect(mutation_response.dig('approvalRule', 'approvalsRequired')).to eq(approvals_required)
         eligible_approver_ids = mutation_response.dig('approvalRule', 'eligibleApprovers', 'nodes').pluck('id')
         expected_ids = [approvers.first, approvers.last, current_user].map { |u| u.to_global_id.to_s }
-        expect(eligible_approver_ids).to contain_exactly(*expected_ids)
+        expect(eligible_approver_ids).to match_array(expected_ids)
         expect(mutation_response['errors']).to be_empty
       end
 

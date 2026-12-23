@@ -27,6 +27,12 @@ RSpec.describe 'Creation of a machine learning model', feature_category: :mlops 
     it_behaves_like 'a mutation that returns a top-level access error'
   end
 
+  it_behaves_like 'authorizing granular token permissions for GraphQL', :create_ml_model do
+    let(:user) { current_user }
+    let(:boundary_object) { project }
+    let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+  end
+
   context 'when user is allowed write changes' do
     it 'creates a model' do
       post_graphql_mutation(mutation, current_user: current_user)
@@ -43,6 +49,19 @@ RSpec.describe 'Creation of a machine learning model', feature_category: :mlops 
       let(:name) { model.name }
 
       it_behaves_like 'a mutation that returns errors in the response', errors: [err_msg]
+    end
+
+    context 'when the model with the name is marked for deletion' do
+      before do
+        create(:ml_models, name: name, project: project).mark_for_deletion
+      end
+
+      it 'creates a model' do
+        post_graphql_mutation(mutation, current_user: current_user)
+
+        expect(mutation_response['errors']).to be_empty
+        expect(mutation_response['model']).to include('name' => name)
+      end
     end
   end
 end

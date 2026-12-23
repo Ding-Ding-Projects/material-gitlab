@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Analytics::Glql::ParserService, feature_category: :custom_dashboards_foundation do
+RSpec.describe Analytics::Glql::ParserService, feature_category: :glql do
   describe '#execute' do
     subject(:execute) { described_class.new(glql_yaml: glql_yaml).execute }
 
@@ -142,6 +142,13 @@ RSpec.describe Analytics::Glql::ParserService, feature_category: :custom_dashboa
           ['hash without query key', "fields: title\nlimit: 10", "fields: title\nlimit: 10", {}],
           ['YAML array', "- item1\n- item2", "- item1\n- item2", {}],
           ['frontmatter with empty config', "---\n\n---\ntype = issue", "---\n\n---\ntype = issue", {}],
+          ['frontmatter with only a comment', "---\n# note\n---\ntype = issue", "---\n# note\n---\ntype = issue", {}],
+          ['frontmatter with a null config', "---\n~\n---\ntype = issue", "---\n~\n---\ntype = issue", {}],
+          ['frontmatter with a malformed float tag', "---\nlimit: !float ~\n---\ntype = issue",
+            "---\nlimit: !float ~\n---\ntype = issue", {}],
+          ['frontmatter with a malformed str tag', "---\ntitle: !str {str: [1], x: 1}\n---\ntype = issue",
+            "---\ntitle: !str {str: [1], x: 1}\n---\ntype = issue", {}],
+          ['pure YAML with a malformed tag', 'query: !str {x: 1}', 'query: !str {x: 1}', {}],
           ['empty string', '', '', {}],
           ['only whitespace', "   \n  \n   ", '', {}]
         ]
@@ -153,6 +160,41 @@ RSpec.describe Analytics::Glql::ParserService, feature_category: :custom_dashboa
 
           expect(result[:query]).to eq(expected_query)
           expect(result[:config]).to eq(expected_config)
+        end
+      end
+    end
+
+    context 'with frontmatter config that is not key-value pairs' do
+      where(:description, :config_yaml) do
+        [
+          ['a number', '42'],
+          ['a boolean', 'false'],
+          ['a string', 'fields title'],
+          ['a list', "- fields\n- title"]
+        ]
+      end
+
+      with_them do
+        let(:glql_yaml) { "---\n#{config_yaml}\n---\ntype = issue" }
+
+        it 'raises ArgumentError' do
+          expect { execute }.to raise_error(ArgumentError, 'Front matter configuration must be YAML key-value pairs')
+        end
+      end
+    end
+
+    context 'with pure YAML whose query is not a string' do
+      where(:description, :glql_yaml) do
+        [
+          ['a number', 'query: 123'],
+          ['a list', "query:\n  - type = issue"],
+          ['a mapping', "query:\n  type: issue"]
+        ]
+      end
+
+      with_them do
+        it 'raises ArgumentError' do
+          expect { execute }.to raise_error(ArgumentError, 'Query must be a string')
         end
       end
     end

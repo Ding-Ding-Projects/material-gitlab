@@ -3,6 +3,8 @@
 module Gitlab
   module Pagination
     class OffsetPagination < Base
+      COUNT_CACHE_EXPIRES_IN = 15.minutes
+
       attr_reader :request_context
 
       delegate :params, :header, :request, to: :request_context
@@ -11,17 +13,17 @@ module Gitlab
         @request_context = request_context
       end
 
-      def paginate(relation, exclude_total_headers: false, skip_default_order: false, without_count: false, skip_pagination_check: false)
+      def paginate(relation, exclude_total_headers: false, skip_default_order: false, without_count: false, skip_pagination_check: false, count_cache_key: nil, counter: nil)
         ordered_relation = add_default_order(relation, skip_default_order: skip_default_order)
 
-        paginate_with_limit_optimization(ordered_relation, without_count: without_count, skip_pagination_check: skip_pagination_check).tap do |data|
+        paginate_with_limit_optimization(ordered_relation, without_count: without_count, skip_pagination_check: skip_pagination_check, count_cache_key: count_cache_key, counter: counter).tap do |data|
           add_pagination_headers(data, exclude_total_headers, without_count)
         end
       end
 
       private
 
-      def paginate_with_limit_optimization(relation, without_count:, skip_pagination_check: false)
+      def paginate_with_limit_optimization(relation, without_count:, skip_pagination_check: false, count_cache_key: nil, counter: nil)
         pagination_data = if !skip_pagination_check && needs_pagination?(relation)
                             relation.page(page).per(per_page)
                           else
@@ -30,6 +32,9 @@ module Gitlab
 
         return pagination_data unless pagination_data.is_a?(ActiveRecord::Relation)
 
+        pagination_data.preset_total_count(counter.call(pagination_data)) if counter && !without_count
+        apply_cached_count(pagination_data, count_cache_key) if count_cache_key && !without_count
+
         if without_count || exceeeds_count?(pagination_data)
           # The call to `total_count_with_limit` memoizes `@arel` because of a call to `references_eager_loaded_tables?`
           # We need to call `reset` because `without_count` relies on `@arel` being unmemoized
@@ -37,6 +42,36 @@ module Gitlab
         else
           pagination_data
         end
+      end
+
+      # Page 1 always recounts but only refreshes a count already cached: most callers never request page 2, and
+      # caching every page 1 fills the global write limit. The cached last page recounts so a walk never stops early
+      def apply_cached_count(paginated_data, count_cache_key)
+        count_sql = paginated_data.except(:offset, :limit, :order).to_sql
+        cache_key = [:offset_pagination_total_count, count_cache_key, OpenSSL::Digest::SHA256.hexdigest(count_sql)]
+        cached_count = Rails.cache.read(cache_key)
+        return if paginated_data.current_page == 1 && cached_count.nil?
+
+        if reuse_cached_count?(paginated_data, cached_count)
+          paginated_data.preset_total_count(cached_count)
+        elsif !count_cache_writes_throttled?(peek: true)
+          Rails.cache.write(cache_key, paginated_data.total_count_with_limit, expires_in: COUNT_CACHE_EXPIRES_IN)
+          # Charged after the write, so a count that times out doesn't use up the budget the endpoints share.
+          count_cache_writes_throttled?
+        end
+      end
+
+      def count_cache_writes_throttled?(peek: false)
+        Gitlab::ApplicationRateLimiter.throttled?(:offset_pagination_count_cache_write, scope: { scope: :global },
+          peek: peek)
+      end
+
+      def reuse_cached_count?(paginated_data, cached_count)
+        return false unless cached_count && paginated_data.current_page > 1
+        # Over the limit no total is shown and the next page comes from the loaded records, so any page can reuse it
+        return true if cached_count > Kaminari::ActiveRecordRelationMethods::MAX_COUNT_LIMIT
+
+        paginated_data.current_page < (cached_count.to_f / paginated_data.limit_value).ceil
       end
 
       def needs_pagination?(relation)

@@ -15,7 +15,7 @@ describe('PanelFormField', () => {
   const findLabel = () => wrapper.findByTestId('label');
   const findHelpText = () => wrapper.findByTestId('help-text');
 
-  const createComponent = ({ props = {}, slots = {} } = {}) => {
+  const createComponent = ({ props = {} } = {}) => {
     wrapper = shallowMountExtended(PanelFormField, {
       propsData: {
         label: 'My label',
@@ -23,7 +23,6 @@ describe('PanelFormField', () => {
       },
       slots: {
         default: '<input data-testid="slotted-input" />',
-        ...slots,
       },
       stubs: {
         GlFormGroup: GlFormGroupStub,
@@ -43,10 +42,14 @@ describe('PanelFormField', () => {
     expect(findSlottedInput().exists()).toBe(true);
   });
 
-  it('renders the additional text alongside the label when provided', () => {
-    createComponent({ props: { additionalText: 'Additional details' } });
+  describe('when additionalText is provided', () => {
+    beforeEach(() => {
+      createComponent({ props: { additionalText: 'Additional details' } });
+    });
 
-    expect(findLabel().text()).toContain('Additional details');
+    it('renders the additional text alongside the label', () => {
+      expect(findLabel().text()).toContain('Additional details');
+    });
   });
 
   it('associates the label with the field via the `id`', () => {
@@ -63,15 +66,24 @@ describe('PanelFormField', () => {
   });
 
   describe('help text', () => {
-    it('renders when provided', () => {
-      createComponent({ props: { helpText: 'Some help' } });
+    describe('when provided', () => {
+      beforeEach(() => {
+        createComponent({ props: { helpText: 'Some help' } });
+      });
 
-      expect(findHelpText().text()).toBe('Some help');
+      it('renders the help text', () => {
+        expect(findHelpText().text()).toBe('Some help');
+      });
     });
 
-    it('does not render when not provided', () => {
-      createComponent();
-      expect(findHelpText().exists()).toBe(false);
+    describe('when not provided', () => {
+      beforeEach(() => {
+        createComponent();
+      });
+
+      it('does not render the help text', () => {
+        expect(findHelpText().exists()).toBe(false);
+      });
     });
   });
 });

@@ -1,4 +1,4 @@
-import Vue, { nextTick } from 'vue';
+import Vue, { h, nextTick, reactive } from 'vue';
 import VueApollo from 'vue-apollo';
 import { GlFormGroup, GlFormInput, GlLink, GlTruncate } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
@@ -12,7 +12,6 @@ import WorkItemSidebarWidget from '~/work_items/components/shared/work_item_side
 import { CUSTOM_FIELDS_TYPE_NUMBER, CUSTOM_FIELDS_TYPE_TEXT } from '~/work_items/constants';
 import { newWorkItemId } from '~/work_items/utils';
 import updateWorkItemCustomFieldsMutation from 'ee/work_items/graphql/update_work_item_custom_fields.mutation.graphql';
-import { customFieldsWidgetResponseFactory } from 'jest/work_items/mock_data';
 
 describe('WorkItemCustomFieldsText', () => {
   let wrapper;
@@ -35,7 +34,6 @@ describe('WorkItemCustomFieldsText', () => {
       workItemUpdate: {
         workItem: {
           id: defaultWorkItemId,
-          widgets: [customFieldsWidgetResponseFactory],
         },
         errors: [],
       },
@@ -53,7 +51,6 @@ describe('WorkItemCustomFieldsText', () => {
     canUpdate = true,
     customField = defaultField,
     mutationHandler = mutationSuccessHandler,
-    glFeatures = {},
   } = {}) => {
     wrapper = shallowMount(WorkItemCustomFieldText, {
       apolloProvider: createMockApollo([[updateWorkItemCustomFieldsMutation, mutationHandler]]),
@@ -63,9 +60,6 @@ describe('WorkItemCustomFieldsText', () => {
         workItemType: 'Task',
         workItemId: defaultWorkItemId,
       },
-      provide: {
-        glFeatures,
-      },
       stubs: {
         GlFormGroup: stubComponent(GlFormGroup, {
           props: ['description'],
@@ -73,6 +67,38 @@ describe('WorkItemCustomFieldsText', () => {
         WorkItemSidebarWidget,
       },
     });
+  };
+
+  let parentState;
+
+  const createComponentInParent = () => {
+    parentState = reactive({ customField: defaultField });
+    wrapper = shallowMount(
+      {
+        render: () =>
+          h(WorkItemCustomFieldText, {
+            canUpdate: true,
+            customField: parentState.customField,
+            workItemType: 'Task',
+            workItemId: defaultWorkItemId,
+          }),
+      },
+      {
+        apolloProvider: createMockApollo([
+          [updateWorkItemCustomFieldsMutation, mutationSuccessHandler],
+        ]),
+        stubs: {
+          WorkItemCustomFieldsText: false,
+          GlFormGroup: stubComponent(GlFormGroup, { props: ['description'] }),
+          WorkItemSidebarWidget,
+        },
+      },
+    );
+  };
+
+  const updateCustomFieldFromParent = async (customField) => {
+    parentState.customField = customField;
+    await nextTick();
   };
 
   describe('rendering', () => {
@@ -101,72 +127,91 @@ describe('WorkItemCustomFieldsText', () => {
       expect(wrapper.text()).toContain('');
     });
 
-    it('renders text input when editing', async () => {
-      createComponent();
+    describe('when editing', () => {
+      beforeEach(async () => {
+        createComponent();
+        findEditButton().vm.$emit('click');
+        await nextTick();
+      });
 
-      findEditButton().vm.$emit('click');
-      await nextTick();
-
-      expect(findInput().attributes()).toMatchObject({
-        maxlength: '1024',
-        placeholder: 'Enter text',
+      it('renders text input', () => {
+        expect(findInput().attributes()).toMatchObject({
+          maxlength: '1024',
+          placeholder: 'Enter text',
+        });
       });
     });
   });
 
   describe('value', () => {
-    it('shows None when no text is set', () => {
-      createComponent({
-        customField: {
+    describe('when no text is set', () => {
+      beforeEach(() => {
+        createComponent({
           customField: {
-            id: '1-text',
-            fieldType: CUSTOM_FIELDS_TYPE_TEXT,
-            name: 'Text custom field label',
+            customField: {
+              id: '1-text',
+              fieldType: CUSTOM_FIELDS_TYPE_TEXT,
+              name: 'Text custom field label',
+            },
+            value: null,
           },
-          value: null,
-        },
+        });
       });
 
-      expect(findValue().text()).toContain('None');
+      it('shows None', () => {
+        expect(findValue().text()).toContain('None');
+      });
     });
 
-    it('shows None when invalid value is received', () => {
-      createComponent({
-        customField: {
+    describe('when invalid value is received', () => {
+      beforeEach(() => {
+        createComponent({
           customField: {
-            id: '1-text',
-            fieldType: CUSTOM_FIELDS_TYPE_TEXT,
-            name: 'Text custom field label',
+            customField: {
+              id: '1-text',
+              fieldType: CUSTOM_FIELDS_TYPE_TEXT,
+              name: 'Text custom field label',
+            },
+            value: 5,
           },
-          value: 5,
-        },
+        });
       });
 
-      expect(findValue().text()).toContain('None');
+      it('shows None', () => {
+        expect(findValue().text()).toContain('None');
+      });
     });
 
-    it('shows text when text is set', () => {
-      createComponent();
-
-      expect(findLink().exists()).toBe(false);
-      expect(findText().props('text')).toContain('Sample text');
-    });
-
-    it('shows link value when link is set', () => {
-      createComponent({
-        customField: {
-          customField: {
-            id: '1-text',
-            fieldType: CUSTOM_FIELDS_TYPE_TEXT,
-            name: 'Text custom field label',
-          },
-          value: 'https://gitlab.com/gitlab-org/gitlab/-/work_items/41',
-        },
+    describe('when text is set', () => {
+      beforeEach(() => {
+        createComponent();
       });
 
-      expect(findLink().attributes('href')).toBe(
-        'https://gitlab.com/gitlab-org/gitlab/-/work_items/41',
-      );
+      it('shows text', () => {
+        expect(findLink().exists()).toBe(false);
+        expect(findText().props('text')).toContain('Sample text');
+      });
+    });
+
+    describe('when link is set', () => {
+      beforeEach(() => {
+        createComponent({
+          customField: {
+            customField: {
+              id: '1-text',
+              fieldType: CUSTOM_FIELDS_TYPE_TEXT,
+              name: 'Text custom field label',
+            },
+            value: 'https://gitlab.com/gitlab-org/gitlab/-/work_items/41',
+          },
+        });
+      });
+
+      it('shows link value', () => {
+        expect(findLink().attributes('href')).toBe(
+          'https://gitlab.com/gitlab-org/gitlab/-/work_items/41',
+        );
+      });
     });
 
     it('shows character limit warning', async () => {
@@ -185,138 +230,166 @@ describe('WorkItemCustomFieldsText', () => {
   });
 
   describe('updating the value', () => {
-    it('does not call "workItemUpdate" mutation when option is selected if is create flow', async () => {
-      createComponent({ workItemId: newWorkItemId('Issue') });
-      await nextTick();
+    describe('when option is selected if is create flow', () => {
+      beforeEach(async () => {
+        createComponent({ workItemId: newWorkItemId('Issue') });
+        await nextTick();
+        const newValue = 'Updated text';
+        await findEditButton().vm.$emit('click');
+        findInput().vm.$emit('input', newValue);
+        findInput().vm.$emit('blur');
+        await waitForPromises();
+      });
 
-      const newValue = 'Updated text';
-
-      await findEditButton().vm.$emit('click');
-      findInput().vm.$emit('input', newValue);
-      findInput().vm.$emit('blur');
-
-      await waitForPromises();
-
-      expect(mutationSuccessHandler).not.toHaveBeenCalled();
-    });
-
-    it('sends mutation with correct variables when updating text', async () => {
-      createComponent();
-      const newValue = 'Updated text';
-
-      findEditButton().vm.$emit('click');
-      await nextTick();
-      findInput().vm.$emit('input', newValue);
-      findInput().vm.$emit('keydown', new KeyboardEvent('keydown', { key: ENTER_KEY }));
-
-      expect(mutationSuccessHandler).toHaveBeenCalledWith({
-        input: {
-          id: defaultWorkItemId,
-          customFieldsWidget: [
-            {
-              customFieldId: defaultField.customField.id,
-              textValue: newValue,
-            },
-          ],
-        },
-        useWorkItemFeatures: false,
+      it('does not call "workItemUpdate" mutation', () => {
+        expect(mutationSuccessHandler).not.toHaveBeenCalled();
       });
     });
 
-    describe('when workItemFeaturesField feature flag is enabled', () => {
-      it('passes useWorkItemFeatures as true to the mutation', async () => {
-        createComponent({ glFeatures: { workItemFeaturesField: true } });
-        const newValue = 'Updated text';
+    describe('when updating text', () => {
+      let newValue;
 
+      beforeEach(async () => {
+        createComponent();
+        newValue = 'Updated text';
         findEditButton().vm.$emit('click');
         await nextTick();
         findInput().vm.$emit('input', newValue);
         findInput().vm.$emit('keydown', new KeyboardEvent('keydown', { key: ENTER_KEY }));
-
-        expect(mutationSuccessHandler).toHaveBeenCalledWith(
-          expect.objectContaining({
-            useWorkItemFeatures: true,
-          }),
-        );
       });
-    });
 
-    it('sends null when clearing the field', async () => {
-      createComponent();
-
-      findEditButton().vm.$emit('click');
-      await nextTick();
-      findInput().vm.$emit('input', '');
-      findInput().vm.$emit('keydown', new KeyboardEvent('keydown', { key: ENTER_KEY }));
-
-      expect(mutationSuccessHandler).toHaveBeenCalledWith({
-        input: {
-          id: defaultWorkItemId,
-          customFieldsWidget: [
-            {
-              customFieldId: defaultField.customField.id,
-              textValue: null,
-            },
-          ],
-        },
-        useWorkItemFeatures: false,
-      });
-    });
-
-    it('does not call mutation when the input value is the same', async () => {
-      createComponent();
-
-      findEditButton().vm.$emit('click');
-      await nextTick();
-      findInput().vm.$emit('input', 'Sample text');
-      findInput().vm.$emit('keydown', new KeyboardEvent('keydown', { key: ENTER_KEY }));
-
-      expect(mutationSuccessHandler).not.toHaveBeenCalled();
-    });
-
-    it('emits error event when mutation returns an error', async () => {
-      jest.spyOn(Sentry, 'captureException');
-
-      const errorMessage = 'Failed to update';
-      const mutationHandler = jest.fn().mockResolvedValue({
-        data: {
-          workItemUpdate: {
-            errors: [errorMessage],
+      it('sends mutation with correct variables', () => {
+        expect(mutationSuccessHandler).toHaveBeenCalledWith({
+          input: {
+            id: defaultWorkItemId,
+            customFieldsWidget: [
+              {
+                customFieldId: defaultField.customField.id,
+                textValue: newValue,
+              },
+            ],
           },
-        },
+        });
       });
-
-      createComponent({ mutationHandler });
-
-      findEditButton().vm.$emit('click');
-      await nextTick();
-      findInput().vm.$emit('input', 'New text');
-      findInput().vm.$emit('keydown', new KeyboardEvent('keydown', { key: ENTER_KEY }));
-      await waitForPromises();
-
-      expect(wrapper.emitted('error')).toEqual([
-        ['Something went wrong while updating the Task. Please try again.'],
-      ]);
-      expect(Sentry.captureException).toHaveBeenCalled();
     });
 
-    it('emits error event when mutation catches error', async () => {
-      jest.spyOn(Sentry, 'captureException');
+    describe('when clearing the field', () => {
+      beforeEach(async () => {
+        createComponent();
+        findEditButton().vm.$emit('click');
+        await nextTick();
+        findInput().vm.$emit('input', '');
+        findInput().vm.$emit('keydown', new KeyboardEvent('keydown', { key: ENTER_KEY }));
+      });
 
-      const errorHandler = jest.fn().mockRejectedValue(new Error());
+      it('sends null', () => {
+        expect(mutationSuccessHandler).toHaveBeenCalledWith({
+          input: {
+            id: defaultWorkItemId,
+            customFieldsWidget: [
+              {
+                customFieldId: defaultField.customField.id,
+                textValue: null,
+              },
+            ],
+          },
+        });
+      });
+    });
 
-      createComponent({ mutationHandler: errorHandler });
+    describe('when the input value is the same', () => {
+      beforeEach(async () => {
+        createComponent();
+        findEditButton().vm.$emit('click');
+        await nextTick();
+        findInput().vm.$emit('input', 'Sample text');
+        findInput().vm.$emit('keydown', new KeyboardEvent('keydown', { key: ENTER_KEY }));
+      });
 
+      it('does not call mutation', () => {
+        expect(mutationSuccessHandler).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('when mutation returns an error', () => {
+      beforeEach(async () => {
+        jest.spyOn(Sentry, 'captureException');
+        const errorMessage = 'Failed to update';
+        const mutationHandler = jest.fn().mockResolvedValue({
+          data: {
+            workItemUpdate: {
+              errors: [errorMessage],
+            },
+          },
+        });
+        createComponent({ mutationHandler });
+        findEditButton().vm.$emit('click');
+        await nextTick();
+        findInput().vm.$emit('input', 'New text');
+        findInput().vm.$emit('keydown', new KeyboardEvent('keydown', { key: ENTER_KEY }));
+        await waitForPromises();
+      });
+
+      it('emits error event', () => {
+        expect(wrapper.emitted('error')).toEqual([
+          ['Something went wrong while updating the Task. Please try again.'],
+        ]);
+        expect(Sentry.captureException).toHaveBeenCalled();
+      });
+    });
+
+    describe('when mutation catches error', () => {
+      beforeEach(async () => {
+        jest.spyOn(Sentry, 'captureException');
+        const errorHandler = jest.fn().mockRejectedValue(new Error());
+        createComponent({ mutationHandler: errorHandler });
+        findEditButton().vm.$emit('click');
+        await nextTick();
+        findInput().vm.$emit('input', 'New text');
+        findInput().vm.$emit('keydown', new KeyboardEvent('keydown', { key: ENTER_KEY }));
+        await waitForPromises();
+      });
+
+      it('emits error event', () => {
+        expect(wrapper.emitted('error')).toEqual([
+          ['Something went wrong while updating the Task. Please try again.'],
+        ]);
+        expect(Sentry.captureException).toHaveBeenCalled();
+      });
+    });
+  });
+
+  describe('when text is typed but not saved yet', () => {
+    beforeEach(async () => {
+      createComponentInParent();
       findEditButton().vm.$emit('click');
       await nextTick();
-      findInput().vm.$emit('input', 'New text');
-      findInput().vm.$emit('keydown', new KeyboardEvent('keydown', { key: ENTER_KEY }));
-      await waitForPromises();
+      findInput().vm.$emit('input', 'Typed text');
+      await nextTick();
+    });
 
-      expect(wrapper.emitted('error')).toEqual([
-        ['Something went wrong while updating the Task. Please try again.'],
-      ]);
-      expect(Sentry.captureException).toHaveBeenCalled();
+    it('shows the typed text', () => {
+      expect(findInput().props('value')).toBe('Typed text');
+    });
+
+    describe('and the work item updates with the same saved text', () => {
+      beforeEach(async () => {
+        await updateCustomFieldFromParent({ ...defaultField });
+      });
+
+      it('keeps the typed text', () => {
+        expect(findInput().props('value')).toBe('Typed text');
+      });
+    });
+
+    describe('and the saved text is cleared on the server', () => {
+      beforeEach(async () => {
+        await updateCustomFieldFromParent({ ...defaultField, value: null });
+      });
+
+      it('clears the input', () => {
+        expect(findInput().props('value')).toBe(null);
+      });
     });
   });
 });

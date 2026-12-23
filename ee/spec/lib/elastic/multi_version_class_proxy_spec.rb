@@ -3,17 +3,17 @@
 require 'spec_helper'
 
 RSpec.describe Elastic::MultiVersionClassProxy, feature_category: :global_search do
-  subject { described_class.new(ProjectSnippet) }
+  subject(:proxy) { described_class.new(ProjectSnippet) }
 
   describe '#version' do
     it 'returns class proxy in specified version' do
-      result = subject.version('Latest')
+      result = proxy.version('Latest')
 
       expect(result).to be_a(Elastic::Latest::SnippetClassProxy)
       expect(result.target).to eq(ProjectSnippet)
     end
 
-    context 'repository' do
+    context 'for repository' do
       it 'returns class proxy in specified version' do
         repository_proxy = described_class.new(Repository)
         repository_result = repository_proxy.version('Latest')
@@ -29,15 +29,17 @@ RSpec.describe Elastic::MultiVersionClassProxy, feature_category: :global_search
   end
 
   describe 'method forwarding' do
-    let(:old_target) { double(:old_target) }
-    let(:new_target) { double(:new_target) }
+    let(:old_target) { instance_double(Elastic::Latest::SnippetClassProxy) }
+    let(:new_target) { instance_double(Elastic::Latest::SnippetClassProxy) }
     let(:response) do
       { "_index" => "gitlab-test", "_type" => "doc", "_id" => "snippet_1", "_version" => 3, "result" => "updated", "_shards" => { "total" => 2, "successful" => 1, "failed" => 0 }, "created" => false }
     end
 
     before do
-      allow(subject).to receive(:elastic_reading_target).and_return(old_target)
-      allow(subject).to receive(:elastic_writing_targets).and_return([old_target, new_target])
+      allow(proxy).to receive_messages(
+        elastic_reading_target: old_target,
+        elastic_writing_targets: [old_target, new_target]
+      )
     end
 
     it 'forwards methods which should touch all write targets' do
@@ -45,22 +47,24 @@ RSpec.describe Elastic::MultiVersionClassProxy, feature_category: :global_search
         expect(new_target).to receive(method).and_return(response)
         expect(old_target).to receive(method).and_return(response)
 
-        subject.public_send(method)
+        proxy.public_send(method)
       end
     end
 
     it 'forwards read methods to only reading target' do
-      expect(old_target).to receive(:search)
+      query = { query: { match_all: {} } }
+
+      expect(old_target).to receive(:search).with(query)
       expect(new_target).not_to receive(:search)
 
-      subject.search
+      proxy.search(query)
 
-      expect(subject).not_to respond_to(:method_missing)
+      expect(proxy).not_to respond_to(:method_missing)
     end
 
     it 'does not forward write methods which should touch specific version' do
       Elastic::Latest::SnippetClassProxy.methods_for_one_write_target.each do |method|
-        expect(subject).not_to respond_to(method)
+        expect(proxy).not_to respond_to(method)
       end
     end
   end

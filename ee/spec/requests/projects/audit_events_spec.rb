@@ -6,7 +6,7 @@ RSpec.describe 'view audit events', feature_category: :audit_events do
   describe 'GET /:namespace/:project/-/audit_events' do
     let_it_be(:project) { create(:project, :repository) }
     let_it_be(:user) { project.first_owner }
-    let_it_be(:audit_event) { create(:project_audit_event, entity_id: project.id) }
+    let_it_be(:audit_event) { create(:audit_events_project_audit_event, target_project: project) }
 
     before do
       stub_licensed_features(audit_events: true)
@@ -41,7 +41,7 @@ RSpec.describe 'view audit events', feature_category: :audit_events do
 
       control = ActiveRecord::QueryRecorder.new(skip_cached: false) { send_request }
 
-      create_list(:project_audit_event, 2, entity_id: project.id)
+      create_list(:audit_events_project_audit_event, 2, target_project: project)
 
       expect do
         send_request

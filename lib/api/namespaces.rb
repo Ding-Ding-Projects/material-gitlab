@@ -13,8 +13,14 @@ module API
       end
 
       # EE::API::Namespaces would override this method
-      def custom_namespace_present_options
+      def custom_namespace_present_options(_namespaces = nil)
         {}
+      end
+
+      def check_namespace_read_rate_limit!(key)
+        return unless Feature.enabled?(:namespace_topic_read_rate_limit, current_user)
+
+        check_rate_limit_by_user_or_ip!(key)
       end
     end
 
@@ -23,7 +29,10 @@ module API
     resource :namespaces do
       desc 'List all namespaces' do
         detail 'Lists all namespaces available to the current user. If the user is an administrator, this endpoint ' \
-          'returns all namespaces in the instance.'
+          'returns all namespaces in the instance. The response can include additional attributes for group ' \
+          'owners or on GitLab.com. The `shared_runners_minutes_limit`, `extra_shared_runners_minutes_limit`, ' \
+          '`additional_purchased_storage_size`, and `additional_purchased_storage_ends_on` attributes are returned ' \
+          'only to administrators on GitLab.com.'
         success Entities::Namespace
         failure [
           { code: 401, message: 'Unauthorized' }
@@ -32,16 +41,18 @@ module API
         tags NAMESPACES_TAGS
       end
       params do
-        optional :search, type: String, desc: 'Returns a list of namespaces the user is authorized to view based on the search criteria'
-        optional :owned_only, type: Boolean, desc: 'In GitLab 14.2 and later, returns a list of owned namespaces only'
-        optional :top_level_only, type: Boolean, default: false, desc: 'Only include top level namespaces'
-        optional :full_path_search, type: Boolean, default: false, desc: 'If `true`, the `search` parameter is matched against the full path of the namespaces'
+        optional :search, type: String, desc: 'Return only namespaces that contain the specified value in their name or path.'
+        optional :owned_only, type: Boolean, desc: 'If `true`, returns only namespaces owned by the current user.'
+        optional :top_level_only, type: Boolean, default: false, desc: 'If `true`, returns only top-level namespaces.'
+        optional :full_path_search, type: Boolean, default: false, desc: 'If `true`, the `search` parameter is matched against the full path of the namespaces.'
 
         use :pagination
         use :optional_list_params_ee
       end
       route_setting :authorization, permissions: :read_namespace, boundary_type: :user
       get feature_category: :groups_and_projects, urgency: :low do
+        check_namespace_read_rate_limit!(:namespaces_api)
+
         owned_only = params[:owned_only] == true
 
         namespaces = current_user.admin ? Namespace.all : current_user.namespaces(owned_only: owned_only)
@@ -56,9 +67,11 @@ module API
           namespaces = namespaces.search(params[:search], include_parents: params[:full_path_search])
         end
 
+        namespaces = paginate(namespaces)
+
         options = { with: Entities::Namespace, current_user: current_user }
 
-        present paginate(namespaces), options.reverse_merge(custom_namespace_present_options)
+        present namespaces, **options.reverse_merge(custom_namespace_present_options(namespaces))
       end
 
       desc 'Retrieve namespace details' do
@@ -71,17 +84,20 @@ module API
         tags NAMESPACES_TAGS
       end
       params do
-        requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the namespace'
+        requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the namespace.'
       end
       route_setting :authorization, permissions: :read_namespace, boundary_type: :user
       get ':id', requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS, feature_category: :groups_and_projects, urgency: :low do
+        check_namespace_read_rate_limit!(:namespace_api)
+
         user_namespace = find_namespace!(params[:id])
 
         present user_namespace, with: Entities::Namespace, current_user: current_user
       end
 
       desc 'Verify namespace availability' do
-        detail 'Verifies that a namespace is available for use.'
+        detail 'Verifies that a namespace is available for use. If the namespace exists, the response suggests an ' \
+          'alternate name in `suggests`.'
         success Entities::NamespaceExistence
         failure [
           { code: 401, message: 'Unauthorized' }
@@ -89,12 +105,12 @@ module API
         tags NAMESPACES_TAGS
       end
       params do
-        requires :id, type: String, desc: "Namespace’s path"
-        optional :parent_id, type: Integer, desc: 'The ID of the parent namespace. If no ID is specified, only top-level namespaces are considered.'
+        requires :id, type: String, desc: 'Path of the namespace.'
+        optional :parent_id, type: Integer, desc: 'ID of the parent namespace. If omitted, only top-level namespaces are considered.'
       end
       route_setting :authorization, permissions: :read_namespace, boundary_type: :user
       get ':id/exists', requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS, feature_category: :groups_and_projects, urgency: :low do
-        check_rate_limit!(:namespace_exists, scope: current_user)
+        check_rate_limit!(:namespace_exists, scope: { user: current_user })
 
         namespace_path = params[:id]
         existing_namespaces_within_the_parent = Namespace.without_project_namespaces.by_parent(params[:parent_id])

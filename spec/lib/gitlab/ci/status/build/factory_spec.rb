@@ -91,7 +91,8 @@ RSpec.describe Gitlab::Ci::Status::Build::Factory, feature_category: :continuous
         expect(status.icon).to eq 'status_failed'
         expect(status.favicon).to eq 'favicon_status_failed'
         expect(status.label).to eq s_('CiStatusLabel|failed')
-        expect(status.status_tooltip).to eq "#{s_('CiStatusLabel|Failed')} - (unknown failure)"
+        expect(status.status_tooltip).to eq format(s_('CiStatusLabel|Failed %{description}'),
+          description: '- (unknown failure)')
         expect(status).to have_details
         expect(status).to have_action
       end

@@ -22,27 +22,81 @@ RSpec.shared_examples 'Generate Debian Distribution and component files' do
   end
 
   context 'with Debian components and architectures' do
-    let_it_be(:component_main, freeze: false) { create("debian_#{container_type}_component", distribution: distribution, name: 'main') }
-    let_it_be(:component_contrib, freeze: false) { create("debian_#{container_type}_component", distribution: distribution, name: 'contrib') }
+    let_it_be(:component_main, freeze: false) do
+      create("debian_#{container_type}_component", distribution: distribution, name: 'main')
+    end
 
-    let_it_be(:architecture_all, freeze: false) { create("debian_#{container_type}_architecture", distribution: distribution, name: 'all') }
-    let_it_be(:architecture_amd64, freeze: false) { create("debian_#{container_type}_architecture", distribution: distribution, name: 'amd64') }
-    let_it_be(:architecture_arm64, freeze: false) { create("debian_#{container_type}_architecture", distribution: distribution, name: 'arm64') }
+    let_it_be(:component_contrib, freeze: false) do
+      create("debian_#{container_type}_component", distribution: distribution, name: 'contrib')
+    end
 
-    let_it_be(:component_file_old_main_amd64, freeze: false) { create("debian_#{container_type}_component_file", component: component_main, architecture: architecture_amd64, updated_at: '2020-01-24T08:00:00Z', file_sha256: 'a') } # destroyed
+    let_it_be(:architecture_all, freeze: false) do
+      create("debian_#{container_type}_architecture", distribution: distribution, name: 'all')
+    end
 
-    let_it_be(:component_file_oldest_kept_contrib_all, freeze: false) { create("debian_#{container_type}_component_file", component: component_contrib, architecture: architecture_all, updated_at: '2020-01-24T10:55:00Z', file_sha256: 'b') } # oldest kept
-    let_it_be(:component_file_oldest_kept_contrib_amd64, freeze: false) { create("debian_#{container_type}_component_file", component: component_contrib, architecture: architecture_amd64, updated_at: '2020-01-24T10:55:00Z', file_sha256: 'c') } # oldest kept
-    let_it_be(:component_file_recent_contrib_amd64, freeze: false) { create("debian_#{container_type}_component_file", component: component_contrib, architecture: architecture_amd64, updated_at: '2020-01-25T15:17:18Z', file_sha256: 'd') } # kept, less than 1 hour ago
+    let_it_be(:architecture_amd64, freeze: false) do
+      create("debian_#{container_type}_architecture", distribution: distribution, name: 'amd64')
+    end
 
-    let_it_be(:component_file_empty_contrib_all_di, freeze: false) { create("debian_#{container_type}_component_file", :di_packages, :empty, component: component_contrib, architecture: architecture_all, updated_at: '2020-01-24T10:55:00Z') } # oldest kept
-    let_it_be(:component_file_empty_contrib_amd64_di, freeze: false) { create("debian_#{container_type}_component_file", :di_packages, :empty, component: component_contrib, architecture: architecture_amd64, updated_at: '2020-01-24T10:55:00Z') } # touched, as last empty
-    let_it_be(:component_file_recent_contrib_amd64_di, freeze: false) { create("debian_#{container_type}_component_file", :di_packages, component: component_contrib, architecture: architecture_amd64, updated_at: '2020-01-25T15:17:18Z', file_sha256: 'f') } # kept, less than 1 hour ago
+    let_it_be(:architecture_arm64, freeze: false) do
+      create("debian_#{container_type}_architecture", distribution: distribution, name: 'arm64')
+    end
+
+    let_it_be(:component_file_old_main_amd64, freeze: false) do # destroyed
+      create(
+        "debian_#{container_type}_component_file", component: component_main, architecture: architecture_amd64,
+        updated_at: '2020-01-24T08:00:00Z', file_sha256: 'a'
+      )
+    end
+
+    let_it_be(:component_file_oldest_kept_contrib_all, freeze: false) do # oldest kept
+      create(
+        "debian_#{container_type}_component_file", component: component_contrib, architecture: architecture_all,
+        updated_at: '2020-01-24T10:55:00Z', file_sha256: 'b'
+      )
+    end
+
+    let_it_be(:component_file_oldest_kept_contrib_amd64, freeze: false) do # oldest kept
+      create(
+        "debian_#{container_type}_component_file", component: component_contrib, architecture: architecture_amd64,
+        updated_at: '2020-01-24T10:55:00Z', file_sha256: 'c'
+      )
+    end
+
+    let_it_be(:component_file_recent_contrib_amd64, freeze: false) do # kept, less than 1 hour ago
+      create(
+        "debian_#{container_type}_component_file", component: component_contrib, architecture: architecture_amd64,
+        updated_at: '2020-01-25T15:17:18Z', file_sha256: 'd'
+      )
+    end
+
+    let_it_be(:component_file_empty_contrib_all_di, freeze: false) do # oldest kept
+      create(
+        "debian_#{container_type}_component_file", :di_packages, :empty, component: component_contrib,
+        architecture: architecture_all, updated_at: '2020-01-24T10:55:00Z'
+      )
+    end
+
+    let_it_be(:component_file_empty_contrib_amd64_di, freeze: false) do # touched, as last empty
+      create(
+        "debian_#{container_type}_component_file", :di_packages, :empty, component: component_contrib,
+        architecture: architecture_amd64, updated_at: '2020-01-24T10:55:00Z'
+      )
+    end
+
+    let_it_be(:component_file_recent_contrib_amd64_di, freeze: false) do # kept, less than 1 hour ago
+      create(
+        "debian_#{container_type}_component_file", :di_packages, component: component_contrib,
+        architecture: architecture_amd64, updated_at: '2020-01-25T15:17:18Z', file_sha256: 'f'
+      )
+    end
+
+    let(:pool_letter) { package.name.start_with?('lib') ? package.name[0..3] : package.name[0] }
 
     let(:pool_prefix) do
       prefix = "pool/#{distribution.codename}"
       prefix += "/#{project.id}" if container_type == :group
-      prefix += "/#{package.name[0]}/#{package.name}/#{package.version}"
+      prefix += "/#{pool_letter}/#{package.name}/#{package.version}"
       prefix
     end
 
@@ -58,8 +112,13 @@ RSpec.shared_examples 'Generate Debian Distribution and component files' do
 
     let(:expected_main_amd64_di_sha256) { Digest::SHA256.hexdigest(expected_main_amd64_di_content) }
     let!(:component_file_old_main_amd64_di) do # touched
-      create("debian_#{container_type}_component_file", :di_packages, component: component_main, architecture: architecture_amd64, updated_at: '2020-01-24T08:00:00Z', file_sha256: expected_main_amd64_di_sha256).tap do |cf|
-        cf.update! file: CarrierWaveStringFile.new(expected_main_amd64_di_content), size: expected_main_amd64_di_content.size
+      create(
+        "debian_#{container_type}_component_file", :di_packages, component: component_main,
+        architecture: architecture_amd64, updated_at: '2020-01-24T08:00:00Z',
+        file_sha256: expected_main_amd64_di_sha256
+      ).tap do |cf|
+        cf.update! file: CarrierWaveStringFile.new(expected_main_amd64_di_content),
+          size: expected_main_amd64_di_content.size
       end
     end
 
@@ -120,7 +179,8 @@ RSpec.shared_examples 'Generate Debian Distribution and component files' do
           .to not_change { Packages::Package.count }
           .and not_change { Packages::PackageFile.count }
           .and change { distribution.reload.updated_at }.to(current_time.round)
-          .and change { distribution.component_files.reset.count }.from(initial_count).to(initial_count - destroyed_count + created_count)
+          .and change { distribution.component_files.reset.count }
+            .from(initial_count).to(initial_count - destroyed_count + created_count)
           .and change { component_file_old_main_amd64_di.reload.updated_at }.to(current_time.round)
 
         package_files = package.package_files.order(id: :asc).preload_debian_file_metadata.to_a
@@ -207,7 +267,10 @@ RSpec.shared_examples 'Generate Debian Distribution and component files' do
         check_component_file(current_time.round, 'main', :packages, 'arm64', nil)
 
         check_component_file(current_time.round, 'main', :di_packages, 'all', nil)
-        check_component_file(current_time.round, 'main', :di_packages, 'amd64', expected_main_amd64_di_content, id_of: component_file_old_main_amd64_di)
+        check_component_file(
+          current_time.round, 'main', :di_packages, 'amd64', expected_main_amd64_di_content,
+          id_of: component_file_old_main_amd64_di
+        )
         check_component_file(current_time.round, 'main', :di_packages, 'arm64', nil)
 
         check_component_file(current_time.round, 'main', :sources, nil, expected_main_sources_content)
@@ -216,8 +279,13 @@ RSpec.shared_examples 'Generate Debian Distribution and component files' do
         check_component_file(current_time.round, 'contrib', :packages, 'amd64', '')
         check_component_file(current_time.round, 'contrib', :packages, 'arm64', nil)
 
-        check_component_file(current_time.round, 'contrib', :di_packages, 'all', '', updated: false, id_of: component_file_empty_contrib_all_di)
-        check_component_file(current_time.round, 'contrib', :di_packages, 'amd64', '', id_of: component_file_empty_contrib_amd64_di)
+        check_component_file(
+          current_time.round, 'contrib', :di_packages, 'all', '',
+          updated: false, id_of: component_file_empty_contrib_all_di
+        )
+        check_component_file(
+          current_time.round, 'contrib', :di_packages, 'amd64', '', id_of: component_file_empty_contrib_amd64_di
+        )
         check_component_file(current_time.round, 'contrib', :di_packages, 'arm64', nil)
 
         check_component_file(current_time.round, 'contrib', :sources, nil, nil)

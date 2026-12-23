@@ -25,7 +25,7 @@ RSpec.describe Mutations::IncidentManagement::OncallSchedule::Create, feature_ca
         .resolve(args)
     end
 
-    context 'user has access to project' do
+    context 'when user has access to project' do
       before do
         stub_licensed_features(oncall_schedules: true)
       end
@@ -41,9 +41,10 @@ RSpec.describe Mutations::IncidentManagement::OncallSchedule::Create, feature_ca
 
       context 'when OncallSchedules::CreateService responds with an error' do
         before do
-          allow_any_instance_of(::IncidentManagement::OncallSchedules::CreateService)
-            .to receive(:execute)
-            .and_return(ServiceResponse.error(payload: { oncall_schedule: nil }, message: 'An on-call schedule already exists'))
+          allow_next_instance_of(::IncidentManagement::OncallSchedules::CreateService) do |instance|
+            allow(instance).to receive(:execute)
+              .and_return(ServiceResponse.error(payload: { oncall_schedule: nil }, message: 'An on-call schedule already exists'))
+          end
         end
 
         it 'returns errors' do

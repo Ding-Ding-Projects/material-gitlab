@@ -1,4 +1,5 @@
 import { isEqual } from 'lodash-es';
+import { queryToObject } from '~/lib/utils/url_utility';
 
 /**
  * Generates skeleton rect props for the skeleton loader based on column and row indices
@@ -136,7 +137,9 @@ export function formatInputLines(input) {
  * @returns {Array} - Array of line objects for display
  */
 export function formatInputsForDisplay(inputs) {
-  return inputs.flatMap(formatInputLines);
+  return inputs
+    .filter((input) => input.isSelected || !input.isOrphaned)
+    .flatMap((input) => formatInputLines(input));
 }
 
 /**
@@ -155,8 +158,8 @@ const comparisonOperators = {
  * Logical operators for combining conditions
  */
 const logicalOperators = {
-  AND: (children, evaluateFn) => children.every(evaluateFn),
-  OR: (children, evaluateFn) => children.some(evaluateFn),
+  AND: (children, evaluateFn) => children.every((child) => evaluateFn(child)),
+  OR: (children, evaluateFn) => children.some((child) => evaluateFn(child)),
   NOT: (children, evaluateFn) => children.length === 1 && !evaluateFn(children[0]),
 };
 
@@ -249,37 +252,127 @@ function createSavedInputsMap(savedInputs) {
   return Object.fromEntries(savedInputs.map(({ name, value }) => [name, value]));
 }
 
+const URL_INPUT_PATTERN = /^inputs\[([^\]]+)\]$/;
+
 /**
- * Processes a single input with saved values and preselection settings
+ * Reads input values from `?inputs[<name>]=<value>` query params
+ * @returns {Object} - Map of input names to string values
+ */
+export function getUrlInputValues() {
+  return Object.fromEntries(
+    Object.entries(queryToObject(window.location.search))
+      .map(([key, value]) => [key.match(URL_INPUT_PATTERN)?.[1], value])
+      .filter(([name, value]) => name && value),
+  );
+}
+
+/**
+ * Converts a string, such as a URL query param, to the input's declared type
+ * @param {string} value - Raw string value
+ * @param {string} type - One of ARRAY, BOOLEAN, NUMBER or STRING
+ * @returns {*} - Typed value, or the raw string when it cannot be converted
+ */
+export function coerceInputValue(value, type) {
+  if (type === 'BOOLEAN') {
+    if (value === 'true') return true;
+    if (value === 'false') return false;
+    return value;
+  }
+
+  if (type === 'NUMBER') {
+    return value.trim() !== '' && Number.isFinite(Number(value)) ? Number(value) : value;
+  }
+
+  if (type === 'ARRAY') {
+    try {
+      const parsed = JSON.parse(value);
+      return Array.isArray(parsed) ? parsed : [parsed];
+    } catch (e) {
+      return value.split(',').map((item) => item.trim());
+    }
+  }
+
+  return value;
+}
+
+/**
+ * Processes a single input with saved and URL values and preselection settings
  * @param {Object} input - The input object from GraphQL
- * @param {Object} savedInputsMap - Map of saved input values
+ * @param {Object} values
+ * @param {Object} values.savedInputsMap - Map of saved input values
+ * @param {Object} values.urlInputValues - Map of input names to string values from the URL
  * @param {boolean} preselectAllInputs - Whether to preselect all inputs
  * @returns {Object} - Processed input with additional properties
  * @private
  */
-function processInput(input, savedInputsMap, preselectAllInputs) {
-  const hasSavedValue = savedInputsMap[input.name] !== undefined;
+function processInput(input, { savedInputsMap, urlInputValues }, preselectAllInputs) {
+  const savedValue = savedInputsMap[input.name];
+  const urlValue =
+    urlInputValues[input.name] && coerceInputValue(urlInputValues[input.name], input.type);
+
   return {
     ...input,
-    savedValue: savedInputsMap[input.name],
-    value: hasSavedValue ? savedInputsMap[input.name] : input.default,
-    isSelected: hasSavedValue || preselectAllInputs,
+    savedValue,
+    urlValue,
+    value: urlValue ?? (savedValue !== undefined ? savedValue : input.default),
+    isSelected: savedValue !== undefined || preselectAllInputs,
     hasRules: Boolean(input.rules?.length),
+    lastMatchedRuleIndex: null,
+    rulesEvaluated: false,
   };
 }
 
 /**
- * Processes query inputs with saved values and determines if dynamic rules exist
+ * Infers an input type from a saved value
+ * @param {*} value - Saved value
+ * @returns {string} - One of ARRAY, BOOLEAN, NUMBER or STRING
+ */
+function inputTypeFor(value) {
+  if (Array.isArray(value)) return 'ARRAY';
+  if (typeof value === 'boolean') return 'BOOLEAN';
+  if (typeof value === 'number') return 'NUMBER';
+
+  return 'STRING';
+}
+
+/**
+ * Builds entries for saved inputs the configuration no longer declares
  * @param {Array} queryInputs - Raw inputs from GraphQL query
  * @param {Array} savedInputs - Array of saved input objects
+ * @returns {Array} - Array of orphaned input objects
+ */
+function orphanedInputsFrom(queryInputs, savedInputs) {
+  const definedNames = new Set(queryInputs.map(({ name }) => name));
+
+  return savedInputs
+    .filter(({ name }) => !definedNames.has(name))
+    .map(({ name, value }) => ({
+      name,
+      default: value,
+      type: inputTypeFor(value),
+      isOrphaned: true,
+    }));
+}
+
+/**
+ * Processes query inputs with saved and URL values and determines if dynamic rules exist
+ * @param {Array} queryInputs - Raw inputs from GraphQL query
+ * @param {Object} values
+ * @param {Array} values.savedInputs - Array of saved input objects
+ * @param {Object} values.urlInputValues - Map of input names to string values from the URL
  * @param {boolean} preselectAllInputs - Whether to preselect all inputs
  * @returns {Object} - Object with processedInputs and hasDynamicRules flag
  */
-export function processQueryInputs(queryInputs, savedInputs, preselectAllInputs) {
+export function processQueryInputs(
+  queryInputs,
+  { savedInputs = [], urlInputValues = {} } = {},
+  preselectAllInputs = false,
+) {
   const savedInputsMap = createSavedInputsMap(savedInputs);
+  const allInputs = [...queryInputs, ...orphanedInputsFrom(queryInputs, savedInputs)];
 
-  const processedInputs = queryInputs.map((input) =>
-    processInput(input, savedInputsMap, preselectAllInputs),
+  const processedInputs = allInputs.map((input) =>
+    processInput(input, { savedInputsMap, urlInputValues }, preselectAllInputs),
   );
 
   const hasDynamicRules = processedInputs.some((input) => input.hasRules);

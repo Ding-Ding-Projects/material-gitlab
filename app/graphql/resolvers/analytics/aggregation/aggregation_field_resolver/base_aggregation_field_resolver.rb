@@ -12,6 +12,9 @@ module Resolvers
             required: false,
             description: 'Sorting order list for the aggregated data.'
 
+          # Frontends key panel states off this code; renaming it breaks them.
+          NOT_AUTHORIZED_CODE = 'AGGREGATION_NOT_AUTHORIZED'
+
           def resolve_with_lookahead(**arguments)
             scope_context = object
             request = build_aggregation_request(scope_context, arguments)
@@ -19,12 +22,22 @@ module Resolvers
 
             response = scope_context[:engine].execute(request)
 
-            raise GraphQL::ExecutionError, response.errors.join(' ') unless response.success?
+            raise_execution_error!(response) unless response.success?
 
             response.payload[:data]
           end
 
           private
+
+          def raise_execution_error!(response)
+            message = response.errors.join(' ')
+
+            if response.reason == :unauthorized
+              raise GraphQL::ExecutionError.new(message, extensions: { code: NOT_AUTHORIZED_CODE })
+            end
+
+            raise GraphQL::ExecutionError, message
+          end
 
           def build_aggregation_request(scope_context, arguments)
             outer_request = scope_context[:request]
@@ -35,7 +48,7 @@ module Resolvers
 
             order = build_order(arguments.delete(:order_by))
 
-            metric_filters = ::Gitlab::Database::Aggregation::Graphql::Adapter
+            metric_filters = ::Gitlab::Analytics::Aggregation::Graphql::Adapter
               .arguments_to_filters(engine.class.filters.select(&:metric?), arguments)
 
             dimensions_selection = selections.detect { |s| s.name == :dimensions }
@@ -44,12 +57,16 @@ module Resolvers
             metric_selections = selections.reject { |s| s.name == :dimensions }
             metrics = build_metric_parts(metric_selections, engine)
 
-            ::Gitlab::Database::Aggregation::Request.new(
+            request = ::Gitlab::Analytics::Aggregation::Request.new(
               filters: outer_request.filters + metric_filters,
               dimensions: dimensions,
               metrics: metrics,
               order: order
             )
+
+            ::Gitlab::Analytics::Aggregation::Graphql::Adapter.coerce_order_parameters!(request, engine)
+
+            request
           end
 
           def build_parts_from_selection(selections)
@@ -90,7 +107,9 @@ module Resolvers
             order_by.map do |order_input|
               order = order_input.to_hash
               order[:identifier] = order[:identifier].underscore.to_sym
-              order[:parameters] = (order[:parameters] || {}).symbolize_keys
+              # Underscore keys so camelCase JSON keys match the snake_case
+              # keys produced by regular field arguments.
+              order[:parameters] = (order[:parameters] || {}).transform_keys { |key| key.to_s.underscore.to_sym }
               order
             end
           end

@@ -16,7 +16,7 @@ export default {
   mixins: [glListenersMixin],
   inject: {
     showEnterpriseAccessLevels: { default: false },
-    customRolesForProtectedBranchesEnabled: { default: false },
+    customRolesLicensed: { default: false },
   },
   inheritAttrs: false,
   props: {
@@ -37,7 +37,7 @@ export default {
   },
   computed: {
     customRolesEnabled() {
-      return this.showEnterpriseAccessLevels && this.customRolesForProtectedBranchesEnabled;
+      return this.showEnterpriseAccessLevels && this.customRolesLicensed;
     },
     formattedCustomRoles() {
       return this.customRoles.map((role) => ({

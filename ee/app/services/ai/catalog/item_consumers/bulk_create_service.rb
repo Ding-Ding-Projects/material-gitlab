@@ -7,27 +7,38 @@ module Ai
         include Gitlab::Utils::StrongMemoize
         include ::Ai::Catalog::Loggable
 
-        def initialize(current_user:, item:, projects:, trigger_types: nil, trigger_filter: nil, pinned_version: nil)
+        SKIPPED_REASONS = %i[already_configured already_inherited].freeze
+
+        def initialize(
+          current_user:, item:, projects:, trigger_types: nil, trigger_filter: nil,
+          trigger_goals: nil, pinned_version: nil)
           @current_user = current_user
           @item = item
           @projects = projects
           @trigger_types = trigger_types
           @trigger_filter = trigger_filter
+          @trigger_goals = trigger_goals
           @pinned_version = pinned_version
         end
 
         def execute
           failures = []
+          warnings = []
 
           projects.each do |project|
             response = ::Ai::Catalog::ItemConsumers::CreateService.new(
               container: project,
               current_user: current_user,
-              params: create_service_params
+              params: create_service_params,
+              clear_opt_out: true
             ).execute
 
-            if !response.success? && response.reason != :already_configured
+            if !response.success? && SKIPPED_REASONS.exclude?(response.reason)
               failures << { project_id: project.id, error_message: Array(response.message).join(', ') }
+            end
+
+            Array(response.payload[:warnings]).each do |warning|
+              warnings << { project_id: project.id, message: warning }
             end
           rescue StandardError => e
             Gitlab::ErrorTracking.track_exception(e, project_id: project.id, item_id: item.id)
@@ -38,13 +49,33 @@ module Ai
           end
 
           log_failures(failures)
+          log_warnings(warnings)
 
-          ServiceResponse.success(payload: { successful_count: projects.size - failures.count, failures: failures })
+          ServiceResponse.success(
+            payload: {
+              successful_count: projects.size - failures.count,
+              failures: failures,
+              warnings: warnings
+            }
+          )
         end
 
         private
 
-        attr_reader :current_user, :item, :projects, :trigger_types, :trigger_filter, :pinned_version
+        attr_reader :current_user, :item, :projects, :trigger_types, :trigger_filter, :trigger_goals,
+          :pinned_version
+
+        def log_warnings(warnings)
+          ai_catalog_logger.context(item:)
+
+          warnings.each do |warning|
+            ai_catalog_logger.warn(
+              message: 'Partially created item consumer for project',
+              project_id: warning[:project_id],
+              warning_message: warning[:message]
+            )
+          end
+        end
 
         def log_failures(failures)
           ai_catalog_logger.context(item:)
@@ -58,8 +89,18 @@ module Ai
           end
         end
 
+        # Memoized: params are passed to CreateService once per project in a loop, and
+        # CreateService mutates the hash it receives. Safe only because
+        # BaseContainerService dups params on init, so each call gets its own copy.
         strong_memoize_attr def create_service_params
-          { item:, trigger_types:, trigger_filter:, pinned_version: }.compact
+          {
+            item: item,
+            trigger_types: trigger_types,
+            trigger_filter: trigger_filter,
+            trigger_goals: trigger_goals,
+            pinned_version: pinned_version,
+            kind: :direct
+          }.compact
         end
       end
     end

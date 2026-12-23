@@ -1,6 +1,11 @@
 <script>
 import { GlLineChart, GlColumnChart } from '@gitlab/ui/src/charts';
 import { GlSkeletonLoader } from '@gitlab/ui';
+import {
+  GL_COLOR_DATA_ORANGE_300,
+  GL_COLOR_DATA_GREEN_400,
+  GL_COLOR_DATA_BLUE_500,
+} from '@gitlab/ui/src/tokens/build/js/tokens';
 import { s__, sprintf } from '~/locale';
 import { formatDate } from '~/lib/utils/datetime/date_format_utility';
 import { SHORT_DATE_TIME_FORMAT } from '~/observability/constants';
@@ -42,7 +47,6 @@ export default {
     GlSkeletonLoader,
   },
   i18n: {
-    durationLabel: s__('Tracing|Duration (ms)'),
     errorRateLabel: sprintf(s__('Tracing|Error rate (%%)')),
     volumeLabel: s__('Tracing|Request rate (req/s)'),
   },
@@ -105,14 +109,14 @@ export default {
         {
           name: 'p90',
           data: this.seriesData.durationData.p90,
-          lineStyle: { color: '#e99b60' },
-          itemStyle: { color: '#e99b60' },
+          lineStyle: { color: GL_COLOR_DATA_ORANGE_300 },
+          itemStyle: { color: GL_COLOR_DATA_ORANGE_300 },
         },
         {
           name: 'p95',
           data: this.seriesData.durationData.p95,
-          lineStyle: { color: '#81ac41' },
-          itemStyle: { color: '#81ac41' },
+          lineStyle: { color: GL_COLOR_DATA_GREEN_400 },
+          itemStyle: { color: GL_COLOR_DATA_GREEN_400 },
         },
         {
           name: 'p75',
@@ -123,8 +127,8 @@ export default {
         {
           name: 'p50',
           data: this.seriesData.durationData.p50,
-          lineStyle: { color: '#617ae2' },
-          itemStyle: { color: '#617ae2' },
+          lineStyle: { color: GL_COLOR_DATA_BLUE_500 },
+          itemStyle: { color: GL_COLOR_DATA_BLUE_500 },
         },
       ];
     },
@@ -132,7 +136,7 @@ export default {
       return {
         xAxis: {
           type: 'time',
-          name: this.$options.i18n.durationLabel,
+          name: s__('Tracing|Duration (ms)'),
         },
         yAxis: {
           name: '',

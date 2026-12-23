@@ -1,9 +1,10 @@
 import Vue, { nextTick } from 'vue';
-import { GlDrawer } from '@gitlab/ui';
+import { GlDrawer, GlModal, GlTable } from '@gitlab/ui';
 import VueApollo from 'vue-apollo';
 import { merge, cloneDeep } from 'lodash-es';
 import dastProfilesMock from 'test_fixtures/graphql/on_demand_scans/graphql/dast_profiles.query.graphql.json';
 import { mountExtended, shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import { stubComponent } from 'helpers/stub_component';
 import SavedTab from 'ee/on_demand_scans/components/tabs/saved.vue';
 import BaseTab from 'ee/on_demand_scans/components/tabs/base_tab.vue';
 import PreScanVerificationConfigurator from 'ee/security_configuration/dast_pre_scan_verification/components/pre_scan_verification_configurator.vue';
@@ -28,14 +29,6 @@ Vue.use(VueApollo);
 jest.mock('~/lib/utils/common_utils');
 jest.mock('~/lib/utils/url_utility');
 const [firstProfile] = dastProfilesMock.data.project.pipelines.nodes;
-const GlTableMock = {
-  firstProfile,
-  template: `
-    <div>
-      <slot name="cell(actions)" :item="$options.firstProfile" />
-      <slot name="error" />
-    </div>`,
-};
 const errorAsDataMessage = 'Error-as-data message';
 
 describe('Saved tab', () => {
@@ -50,7 +43,7 @@ describe('Saved tab', () => {
   // Finders
   const findBaseTab = () => wrapper.findComponent(BaseTab);
   const findFirstRow = () => wrapper.find('tbody > tr');
-  const findCellAt = (index) => findFirstRow().findAll('td').at(index);
+  const findCellAt = (index) => findFirstRow().findAll('th, td').at(index);
   const findRunScanButton = () => wrapper.findComponentByTestId('dast-scan-run-button');
   const findDeleteButton = (layout) => wrapper.findByTestId(`delete-scan-button-${layout}`);
   const findEditButton = (layout) => wrapper.findByTestId(`edit-scan-button-${layout}`);
@@ -86,7 +79,7 @@ describe('Saved tab', () => {
   });
 
   const createComponentFactory =
-    (mountFn = shallowMountExtended) =>
+    (mountFn = shallowMountExtended, stubs = {}) =>
     (options = {}, glFeatures = {}) => {
       wrapper = mountFn(
         SavedTab,
@@ -106,6 +99,7 @@ describe('Saved tab', () => {
             },
             stubs: {
               BaseTab,
+              ...stubs,
             },
           },
           options,
@@ -113,7 +107,9 @@ describe('Saved tab', () => {
       );
     };
 
-  const createComponent = createComponentFactory();
+  const createComponent = createComponentFactory(shallowMountExtended, {
+    GlTable: stubComponent(GlTable),
+  });
   const createFullComponent = createComponentFactory(mountExtended);
 
   beforeEach(() => {
@@ -174,6 +170,13 @@ describe('Saved tab', () => {
       expect(nameCell.text()).toContain(firstProfile.branch.name);
     });
 
+    it('renders the name as the row header', () => {
+      const nameCell = findCellAt(0);
+
+      expect(nameCell.element.tagName).toBe('TH');
+      expect(nameCell.attributes('scope')).toBe('row');
+    });
+
     it('renders the scan type', () => {
       const firstScanTypeBadge = wrapper.findComponent(ScanTypeBadge);
 
@@ -197,11 +200,7 @@ describe('Saved tab', () => {
   describe('run scan button', () => {
     describe('success', () => {
       beforeEach(async () => {
-        createComponent({
-          stubs: {
-            GlTable: GlTableMock,
-          },
-        });
+        createFullComponent();
         await waitForPromises();
       });
 
@@ -243,11 +242,8 @@ describe('Saved tab', () => {
     `('when deletion fails with $errorType', ({ errorMessage, requestHander }) => {
       beforeEach(async () => {
         requestHandlers.dastProfileRunMutation = requestHander;
-        createComponent({
-          stubs: {
-            GlTable: GlTableMock,
-          },
-        });
+        createFullComponent();
+        await waitForPromises();
         findRunScanButton().vm.$emit('click');
         await waitForPromises();
       });
@@ -256,11 +252,14 @@ describe('Saved tab', () => {
         expect(wrapper.text()).toContain(errorMessage);
       });
 
-      it('hides the error message when retrying the deletion', async () => {
-        findRunScanButton().vm.$emit('click');
-        await nextTick();
+      describe('when retrying the deletion', () => {
+        it('hides the error message', async () => {
+          // The retry stays in the test: it checks the state before the request settles.
+          findRunScanButton().vm.$emit('click');
+          await nextTick();
 
-        expect(wrapper.text()).not.toContain(errorMessage);
+          expect(wrapper.text()).not.toContain(errorMessage);
+        });
       });
 
       it("resets the button's state", () => {
@@ -301,8 +300,13 @@ describe('Saved tab', () => {
 
   describe('delete button', () => {
     describe.each(['desktop', 'mobile'])('%s layout', (layout) => {
+      let showModal;
+
       beforeEach(async () => {
-        createFullComponent();
+        showModal = jest.fn();
+        createFullComponent({
+          stubs: { GlModal: stubComponent(GlModal, { methods: { show: showModal } }) },
+        });
         await waitForPromises();
       });
 
@@ -310,11 +314,10 @@ describe('Saved tab', () => {
         expect(findDeleteButton(layout).exists()).toBe(true);
       });
 
-      it('clicking on the button opens the delete modal', () => {
-        const spy = jest.spyOn(wrapper.vm.$refs['delete-scan-modal'], 'show');
-        findDeleteButton(layout).trigger('click');
+      it('clicking on the button opens the delete modal', async () => {
+        await findDeleteButton(layout).trigger('click');
 
-        expect(spy).toHaveBeenCalled();
+        expect(showModal).toHaveBeenCalledTimes(1);
       });
 
       it('confirming the deletion in the modal triggers the delete mutation with the profile ID', () => {
@@ -337,11 +340,7 @@ describe('Saved tab', () => {
     `('when deletion fails with $errorType', ({ errorMessage, requestHander }) => {
       beforeEach(async () => {
         requestHandlers.dastProfileDeleteMutation = requestHander;
-        createComponent({
-          stubs: {
-            GlTable: GlTableMock,
-          },
-        });
+        createFullComponent();
         await waitForPromises();
         findDeleteModal().vm.$emit('ok');
         await waitForPromises();
@@ -351,11 +350,14 @@ describe('Saved tab', () => {
         expect(wrapper.text()).toContain(errorMessage);
       });
 
-      it('hides the error message when retrying the deletion', async () => {
-        findDeleteModal().vm.$emit('ok');
-        await nextTick();
+      describe('when retrying the deletion', () => {
+        it('hides the error message', async () => {
+          // The retry stays in the test: it checks the state before the request settles.
+          findDeleteModal().vm.$emit('ok');
+          await nextTick();
 
-        expect(wrapper.text()).not.toContain(errorMessage);
+          expect(wrapper.text()).not.toContain(errorMessage);
+        });
       });
     });
 

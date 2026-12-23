@@ -24,10 +24,6 @@ const exposureAttribute = (overrides = {}) => ({
   ...overrides,
 });
 
-const enableFlag = () => {
-  window.gon = { ...window.gon, features: { securityAttributesPolicyScope: true } };
-};
-
 describe('resolveScopeType', () => {
   it.each`
     description                                | policyScope                                                                               | expectedComponent
@@ -117,38 +113,38 @@ describe('resolveScopeType', () => {
   });
 
   describe('attributeScopes', () => {
-    afterEach(() => {
-      window.gon = {};
+    describe('when all category connections are empty', () => {
+      let scope;
+
+      beforeEach(() => {
+        scope = {
+          includingBusinessImpactAttributes: { nodes: [] },
+          excludingBusinessImpactAttributes: { nodes: [] },
+          includingExposureAttributes: { nodes: [] },
+          excludingExposureAttributes: { nodes: [] },
+        };
+      });
+
+      it('falls through', () => {
+        expect(resolveScopeType(scope, 'drawer', ctx).component).toBe(ScopeDefaultLabel);
+      });
     });
 
-    it('falls through to ScopeDefaultLabel when feature flag is off, even with data', () => {
-      const scope = {
-        includingBusinessImpactAttributes: { nodes: [businessImpactAttribute()] },
-      };
-      expect(resolveScopeType(scope, 'drawer', ctx).component).toBe(ScopeDefaultLabel);
-    });
+    describe('when at least one category has data', () => {
+      let scope;
 
-    it('falls through when flag is on but all category connections are empty', () => {
-      enableFlag();
-      const scope = {
-        includingBusinessImpactAttributes: { nodes: [] },
-        excludingBusinessImpactAttributes: { nodes: [] },
-        includingExposureAttributes: { nodes: [] },
-        excludingExposureAttributes: { nodes: [] },
-      };
-      expect(resolveScopeType(scope, 'drawer', ctx).component).toBe(ScopeDefaultLabel);
-    });
+      beforeEach(() => {
+        scope = {
+          includingBusinessImpactAttributes: { nodes: [businessImpactAttribute()] },
+        };
+      });
 
-    it('routes to AttributeScopesList when flag is on and at least one category has data', () => {
-      enableFlag();
-      const scope = {
-        includingBusinessImpactAttributes: { nodes: [businessImpactAttribute()] },
-      };
-      expect(resolveScopeType(scope, 'drawer', ctx).component).toBe(AttributeScopesList);
+      it('routes to AttributeScopesList', () => {
+        expect(resolveScopeType(scope, 'drawer', ctx).component).toBe(AttributeScopesList);
+      });
     });
 
     it('drawer variant passes attributeScopes only (full detail mode)', () => {
-      enableFlag();
       const scope = {
         includingBusinessImpactAttributes: { nodes: [businessImpactAttribute()] },
       };
@@ -158,7 +154,6 @@ describe('resolveScopeType', () => {
     });
 
     it('list variant passes attributeScopes and compact: true', () => {
-      enableFlag();
       const scope = {
         includingBusinessImpactAttributes: { nodes: [businessImpactAttribute()] },
       };
@@ -168,7 +163,6 @@ describe('resolveScopeType', () => {
     });
 
     it('groups multi-category data into one entry per category', () => {
-      enableFlag();
       const scope = {
         includingBusinessImpactAttributes: { nodes: [businessImpactAttribute()] },
         excludingExposureAttributes: { nodes: [exposureAttribute()] },
@@ -216,17 +210,24 @@ describe('resolveScopeType', () => {
       });
     });
 
-    it('falls back to the field name as key when securityCategory is missing', () => {
-      const result = normalizeAttributeScopes({
-        includingApplicationAttributes: {
-          nodes: [{ id: 7, name: 'X' }],
-        },
+    describe('when securityCategory is missing', () => {
+      let result;
+
+      beforeEach(() => {
+        result = normalizeAttributeScopes({
+          includingApplicationAttributes: {
+            nodes: [{ id: 7, name: 'X' }],
+          },
+        });
       });
-      expect(result).toHaveLength(1);
-      expect(result[0].category).toEqual({
-        key: 'includingApplicationAttributes',
-        name: '',
-        templateType: null,
+
+      it('falls back to the field name as key', () => {
+        expect(result).toHaveLength(1);
+        expect(result[0].category).toEqual({
+          key: 'includingApplicationAttributes',
+          name: '',
+          templateType: null,
+        });
       });
     });
 
@@ -257,14 +258,20 @@ describe('resolveScopeType', () => {
       });
     });
 
-    it('falls back to the loaded node count when count is absent', () => {
-      const result = normalizeAttributeScopes({
-        includingBusinessImpactAttributes: {
-          nodes: [businessImpactAttribute({ id: 1 }), businessImpactAttribute({ id: 2 })],
-        },
+    describe('when count is absent', () => {
+      let result;
+
+      beforeEach(() => {
+        result = normalizeAttributeScopes({
+          includingBusinessImpactAttributes: {
+            nodes: [businessImpactAttribute({ id: 1 }), businessImpactAttribute({ id: 2 })],
+          },
+        });
       });
 
-      expect(result[0]).toMatchObject({ includingCount: 2, excludingCount: 0 });
+      it('falls back to the loaded node count', () => {
+        expect(result[0]).toMatchObject({ includingCount: 2, excludingCount: 0 });
+      });
     });
   });
 });

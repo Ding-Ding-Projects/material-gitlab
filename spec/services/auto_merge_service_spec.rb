@@ -117,7 +117,7 @@ RSpec.describe AutoMergeService, feature_category: :code_review_workflow do
     end
 
     context 'when strategy is not present' do
-      let(:strategy) {}
+      let(:strategy) { nil }
 
       it 'returns nil' do
         is_expected.to be_nil
@@ -127,6 +127,16 @@ RSpec.describe AutoMergeService, feature_category: :code_review_workflow do
 
   describe '#execute' do
     subject { service.execute(merge_request, strategy) }
+
+    shared_examples 'executes the requested strategy' do
+      it 'executes the requested strategy' do
+        expect_next_instance_of(AutoMerge::MergeWhenChecksPassService) do |instance|
+          expect(instance).to receive(:execute).with(merge_request)
+        end
+
+        subject
+      end
+    end
 
     let(:merge_request) do
       create(:merge_request, source_project: project)
@@ -157,6 +167,55 @@ RSpec.describe AutoMergeService, feature_category: :code_review_workflow do
       end
     end
 
+    context 'when auto merge is already enabled with the same strategy' do
+      let(:service) { described_class.new(project, user, { commit_message: 'Updated message' }) }
+
+      before do
+        merge_request.update!(auto_merge_enabled: true, auto_merge_strategy: strategy, merge_user: user)
+      end
+
+      it 'updates the merge params without checking availability or executing the strategy again' do
+        expect_next_instance_of(AutoMerge::MergeWhenChecksPassService) do |instance|
+          expect(instance).not_to receive(:available_for?)
+          expect(instance).not_to receive(:execute)
+        end
+        expect(AutoMergeProcessWorker).not_to receive(:perform_async)
+
+        is_expected.to eq(:merge_when_checks_pass)
+        expect(merge_request.reload.merge_params['commit_message']).to eq('Updated message')
+      end
+
+      context 'when the merge user is not set' do
+        before do
+          merge_request.update_column(:merge_user_id, nil)
+        end
+
+        it_behaves_like 'executes the requested strategy'
+      end
+
+      context 'when the current user cannot merge' do
+        let_it_be(:reporter) { create(:user, reporter_of: project) }
+
+        let(:service) { described_class.new(project, reporter, { commit_message: 'Updated message' }) }
+
+        it 'returns failed' do
+          is_expected.to eq(:failed)
+        end
+      end
+    end
+
+    context 'when auto merge is already enabled with a different strategy' do
+      before do
+        merge_request.update!(
+          auto_merge_enabled: true,
+          auto_merge_strategy: AutoMergeService::STRATEGY_ADD_TO_MERGE_TRAIN_WHEN_CHECKS_PASS,
+          merge_user: user
+        )
+      end
+
+      it_behaves_like 'executes the requested strategy'
+    end
+
     context 'when the head pipeline succeeded' do
       let(:pipeline_status) { :success }
 
@@ -166,7 +225,7 @@ RSpec.describe AutoMergeService, feature_category: :code_review_workflow do
     end
 
     context 'when strategy is not specified' do
-      let(:strategy) {}
+      let(:strategy) { nil }
 
       before do
         stub_licensed_features(merge_request_approvers: true) if Gitlab.ee?
@@ -207,7 +266,7 @@ RSpec.describe AutoMergeService, feature_category: :code_review_workflow do
     end
 
     context 'when auto merge is not enabled' do
-      let(:merge_request) { create(:merge_request) }
+      let(:merge_request) { build_stubbed(:merge_request) }
 
       it 'returns failed' do
         is_expected.to eq(:failed)
@@ -233,7 +292,7 @@ RSpec.describe AutoMergeService, feature_category: :code_review_workflow do
     end
 
     context 'when auto merge is not enabled' do
-      let(:merge_request) { create(:merge_request) }
+      let(:merge_request) { build_stubbed(:merge_request) }
 
       it 'returns nil' do
         is_expected.to be_nil
@@ -259,7 +318,7 @@ RSpec.describe AutoMergeService, feature_category: :code_review_workflow do
     end
 
     context 'when auto merge is not enabled' do
-      let(:merge_request) { create(:merge_request) }
+      let(:merge_request) { build_stubbed(:merge_request) }
 
       it 'returns error' do
         expect(subject[:message]).to eq("Can't cancel the automatic merge")
@@ -289,7 +348,7 @@ RSpec.describe AutoMergeService, feature_category: :code_review_workflow do
     end
 
     context 'when auto merge is not enabled' do
-      let(:merge_request) { create(:merge_request) }
+      let(:merge_request) { build_stubbed(:merge_request) }
 
       it 'returns error' do
         expect(subject[:message]).to eq("Can't abort the automatic merge")

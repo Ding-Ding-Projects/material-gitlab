@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require 'action_dispatch'
 
 RSpec.describe Gitlab::Auth::CloudflareExposedCredentialChecker, feature_category: :system_access do
   let(:headers) { {} }

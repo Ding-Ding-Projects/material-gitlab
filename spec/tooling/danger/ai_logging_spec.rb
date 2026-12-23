@@ -15,18 +15,12 @@ RSpec.describe Tooling::Danger::AiLogging, feature_category: :service_ping do
   let(:modified_files) { ['app/services/llm/ai_service.rb'] }
 
   before do
-    stub_const('Diff', Struct.new(:patch))
-    stub_const('Git', Struct.new(:modified_files, :file_content) do
-      def diff_for_file(_file)
-        Diff.new(file_content)
-      end
-    end)
-
-    allow(fake_helper).to receive(:git).and_return(
-      Git.new(modified_files, file_content)
+    allow(fake_helper).to receive_messages(
+      modified_files: modified_files,
+      diff_for_file: file_content,
+      stable_branch?: false,
+      markdown_list: "app/services/llm/ai_service.rb"
     )
-    allow(fake_helper).to receive(:stable_branch?).and_return(false)
-    allow(fake_helper).to receive(:markdown_list).and_return("app/services/llm/ai_service.rb")
   end
 
   describe '#check_ai_logging' do

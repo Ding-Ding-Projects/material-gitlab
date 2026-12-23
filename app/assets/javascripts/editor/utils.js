@@ -1,6 +1,12 @@
 import { editor as monacoEditor, languages as monacoLanguages } from 'monaco-editor';
+import EditorWorker from 'monaco-editor/esm/vs/editor/editor.worker?worker';
+import CssWorker from 'monaco-editor/esm/vs/language/css/css.worker?worker';
+import HtmlWorker from 'monaco-editor/esm/vs/language/html/html.worker?worker';
 import JsonWorker from 'monaco-editor/esm/vs/language/json/json.worker?worker';
+import TsWorker from 'monaco-editor/esm/vs/language/typescript/ts.worker?worker';
+import { GL_DARK } from '~/constants';
 import { DEFAULT_THEME, themes } from '~/ide/lib/themes';
+import { getSystemColorScheme } from '~/lib/utils/css_utils';
 import YamlWorker from './monaco_yaml_worker?worker';
 
 export const clearDomElement = (el) => {
@@ -12,7 +18,12 @@ export const clearDomElement = (el) => {
 };
 
 export const setupEditorTheme = () => {
-  const themeName = window.gon?.user_color_scheme || DEFAULT_THEME;
+  // `user_color_scheme` is the light scheme here: the server resolves the `gl-system` ("Auto")
+  // color mode to light, because the OS preference is only known to the browser.
+  const themeName =
+    (getSystemColorScheme() === GL_DARK
+      ? window.gon?.user_dark_color_scheme
+      : window.gon?.user_color_scheme) || DEFAULT_THEME;
   const theme = themes.find((t) => t.name === themeName);
   if (theme) monacoEditor.defineTheme(themeName, theme.data);
   monacoEditor.setTheme(theme ? themeName : DEFAULT_THEME);
@@ -39,10 +50,13 @@ export const setupCodeSnippet = (el) => {
 };
 
 /**
- * This is required for monaco-yaml to work with Vite.
+ * TEMPORARY, Vite only: remove this function and its `?worker` imports when GitLab drops Vite.
+ *
+ * Rspack builds get Monaco web workers from MonacoWebpackPlugin. Vite has no such plugin, so
+ * this copies the plugin's label-to-worker list.
  * See https://gitlab.com/gitlab-org/gitlab/-/issues/461252 for details
  */
-export const enableMonacoYamlWorkerForVite = () => {
+export const enableMonacoWorkers = () => {
   if (window.IS_VITE) {
     window.MonacoEnvironment = {
       async getWorker(moduleId, label) {
@@ -53,8 +67,22 @@ export const enableMonacoYamlWorkerForVite = () => {
           case 'yaml': {
             return new YamlWorker();
           }
+          case 'css':
+          case 'scss':
+          case 'less': {
+            return new CssWorker();
+          }
+          case 'html':
+          case 'handlebars':
+          case 'razor': {
+            return new HtmlWorker();
+          }
+          case 'typescript':
+          case 'javascript': {
+            return new TsWorker();
+          }
           default:
-            throw new Error(`Unknown Monaco worker label: "${label}"`);
+            return new EditorWorker();
         }
       },
     };

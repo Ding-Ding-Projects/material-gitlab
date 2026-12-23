@@ -118,7 +118,7 @@ export default {
     </p>
 
     <div v-for="(value, key) in settings" :key="key">
-      <span v-gl-tooltip.viewport.hover.right :title="$options.SETTINGS_TOOLTIP[key]">
+      <span v-gl-tooltip.hover.right :title="$options.SETTINGS_TOOLTIP[key]">
         <gl-form-checkbox
           :id="key"
           class="gl-inline-block"

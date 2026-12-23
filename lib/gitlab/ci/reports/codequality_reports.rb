@@ -7,7 +7,7 @@ module Gitlab
         attr_reader :degradations, :error_message
 
         SEVERITY_PRIORITIES = %w[blocker critical major minor info unknown].map.with_index.to_h.freeze # { "blocker" => 0, "critical" => 1 ... }
-        CODECLIMATE_SCHEMA_PATH = Rails.root.join('app', 'validators', 'json_schemas', 'codeclimate.json').to_s
+        CODECLIMATE_SCHEMA_PATH = Rails.root.join('app/validators/json_schemas/codeclimate.json').to_s
 
         def initialize
           @degradations = {}.with_indifferent_access
@@ -38,7 +38,7 @@ module Gitlab
         end
 
         def valid_degradation?(degradation)
-          JSONSchemer.schema(Pathname.new(CODECLIMATE_SCHEMA_PATH)).valid?(degradation)
+          codeclimate_schema.valid?(degradation)
         rescue StandardError => _
           false
         end
@@ -53,6 +53,12 @@ module Gitlab
           end
           summary['count'] = summary.values.sum
           summary
+        end
+
+        private
+
+        def codeclimate_schema
+          Thread.current[:codeclimate_schema] ||= JSONSchemer.schema(Pathname.new(CODECLIMATE_SCHEMA_PATH))
         end
       end
     end

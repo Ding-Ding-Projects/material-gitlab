@@ -4,16 +4,17 @@ import { nextTick } from 'vue';
 import ImageDiffViewerWithDiscussions from '~/rapid_diffs/app/image_viewer/image_diff_viewer_with_discussions.vue';
 import ImageViewer from '~/rapid_diffs/app/image_viewer/image_viewer.vue';
 import DiffDiscussions from '~/rapid_diffs/app/discussions/diff_discussions.vue';
+import DraftNote from '~/rapid_diffs/app/discussions/draft_note.vue';
 import BaseImageDiffOverlay from '~/diffs/components/base_image_diff_overlay.vue';
 import NoteForm from '~/rapid_diffs/app/discussions/note_form.vue';
 import { useDiffDiscussions } from '~/rapid_diffs/stores/diff_discussions';
 import { clearDraft } from '~/lib/utils/autosave';
-import { createAlert } from '~/alert';
-import { SOMETHING_WENT_WRONG } from '~/diffs/i18n';
+import { showQuickActionMessages } from '~/rapid_diffs/app/discussions/quick_actions';
 import { stubComponent } from 'helpers/stub_component';
 
 jest.mock('~/lib/utils/autosave');
 jest.mock('~/alert');
+jest.mock('~/rapid_diffs/app/discussions/quick_actions');
 
 describe('ImageDiffViewerWithDiscussions', () => {
   let wrapper;
@@ -64,7 +65,7 @@ describe('ImageDiffViewerWithDiscussions', () => {
 
   const createComponent = (props = {}, provide = {}) => {
     wrapper = shallowMount(ImageDiffViewerWithDiscussions, {
-      pinia,
+      global: { plugins: [pinia] },
       propsData: {
         ...defaultProps,
         ...props,
@@ -85,6 +86,7 @@ describe('ImageDiffViewerWithDiscussions', () => {
   const findImageViewer = () => wrapper.findComponent(ImageViewer);
   const findDiffDiscussions = () => wrapper.findComponent(DiffDiscussions);
   const findOverlay = () => wrapper.findComponent(BaseImageDiffOverlay);
+  const findDraftNotes = () => wrapper.findAllComponents(DraftNote);
   const findNoteForm = () => wrapper.findComponent(NoteForm);
 
   beforeEach(() => {
@@ -137,6 +139,25 @@ describe('ImageDiffViewerWithDiscussions', () => {
       expect(findDiffDiscussions().props('counterBadgeVisible')).toBe(true);
     });
 
+    it('renders drafts as draft notes and keeps their overlay badges', () => {
+      const draft = { id: 'draft-1', note: 'My draft' };
+      const discussions = [
+        createImageDiscussion('1', 'old.png', 'new.png'),
+        { ...createImageDiscussion('draft-1', 'old.png', 'new.png'), isDraft: true, draft },
+      ];
+      store.findAllImageDiscussionsForFile.mockReturnValue(discussions);
+      createComponent();
+
+      expect(
+        findDiffDiscussions()
+          .props('discussions')
+          .map(({ id }) => id),
+      ).toEqual(['1']);
+      expect(findDraftNotes()).toHaveLength(1);
+      expect(findDraftNotes().at(0).props('draft')).toBe(draft);
+      expect(findOverlay().props('discussions')).toHaveLength(2);
+    });
+
     it('filters discussions by path', () => {
       const discussions = [createImageDiscussion('2', 'old.png', 'new.png')];
       store.findAllImageDiscussionsForFile.mockReturnValue(discussions);
@@ -165,37 +186,49 @@ describe('ImageDiffViewerWithDiscussions', () => {
       expect(findNoteForm().exists()).toBe(false);
     });
 
-    it('opens form when overlay emits image-click', async () => {
-      createComponent();
-      findOverlay().vm.$emit('image-click', formData);
-      await nextTick();
+    describe('when overlay emits image-click', () => {
+      beforeEach(async () => {
+        createComponent();
+        findOverlay().vm.$emit('image-click', formData);
+        await nextTick();
+      });
 
-      expect(findNoteForm().exists()).toBe(true);
+      it('opens form', () => {
+        expect(findNoteForm().exists()).toBe(true);
+      });
     });
 
-    it('preserves noteBody when reopening form at different position', async () => {
-      createComponent();
-      findOverlay().vm.$emit('image-click', formData);
-      await nextTick();
+    describe('when reopening form at different position', () => {
+      beforeEach(async () => {
+        createComponent();
+        findOverlay().vm.$emit('image-click', formData);
+        await nextTick();
 
-      findNoteForm().vm.$emit('input', 'draft text');
-      await nextTick();
+        findNoteForm().vm.$emit('input', 'draft text');
+        await nextTick();
 
-      findOverlay().vm.$emit('image-click', { x: 50, y: 60, width: 100, height: 200 });
-      await nextTick();
+        findOverlay().vm.$emit('image-click', { x: 50, y: 60, width: 100, height: 200 });
+        await nextTick();
+      });
 
-      expect(findNoteForm().props('noteBody')).toBe('draft text');
+      it('preserves noteBody', () => {
+        expect(findNoteForm().props('noteBody')).toBe('draft text');
+      });
     });
 
-    it('closes form when NoteForm emits cancel', async () => {
-      createComponent();
-      findOverlay().vm.$emit('image-click', formData);
-      await nextTick();
+    describe('when NoteForm emits cancel', () => {
+      beforeEach(async () => {
+        createComponent();
+        findOverlay().vm.$emit('image-click', formData);
+        await nextTick();
 
-      findNoteForm().vm.$emit('cancel');
-      await nextTick();
+        findNoteForm().vm.$emit('cancel');
+        await nextTick();
+      });
 
-      expect(findNoteForm().exists()).toBe(false);
+      it('closes form', () => {
+        expect(findNoteForm().exists()).toBe(false);
+      });
     });
 
     it('generates correct autosave key', async () => {
@@ -208,9 +241,78 @@ describe('ImageDiffViewerWithDiscussions', () => {
       );
     });
 
-    it('does not render NoteForm when commentForm is null', () => {
-      createComponent();
-      expect(findNoteForm().exists()).toBe(false);
+    describe('when commentForm is null', () => {
+      beforeEach(() => {
+        createComponent();
+      });
+
+      it('does not render NoteForm', () => {
+        expect(findNoteForm().exists()).toBe(false);
+      });
+    });
+
+    describe('draft notes', () => {
+      describe('when the store has none (commit page)', () => {
+        beforeEach(async () => {
+          createComponent();
+          findOverlay().vm.$emit('image-click', formData);
+          await nextTick();
+        });
+
+        it('does not offer the draft action', () => {
+          expect(findNoteForm().props('saveDraft')).toBe(null);
+        });
+      });
+
+      describe('when the store supports drafts', () => {
+        beforeEach(() => {
+          store.createDraftImageDiscussion = jest.fn().mockResolvedValue();
+        });
+
+        it('creates a draft with the image position', async () => {
+          createComponent();
+          findOverlay().vm.$emit('image-click', formData);
+          await nextTick();
+
+          await findNoteForm().props('saveDraft')('My draft');
+
+          expect(store.createDraftImageDiscussion).toHaveBeenCalledWith({
+            position: {
+              ...defaultProps.diffRefs,
+              old_path: 'old.png',
+              new_path: 'new.png',
+              position_type: 'image',
+              width: 100,
+              height: 200,
+              x: 10,
+              y: 20,
+            },
+            noteBody: 'My draft',
+          });
+        });
+
+        it('closes the form after saving a draft', async () => {
+          createComponent();
+          findOverlay().vm.$emit('image-click', formData);
+          await nextTick();
+
+          await findNoteForm().props('saveDraft')('My draft');
+          await nextTick();
+
+          expect(findNoteForm().exists()).toBe(false);
+        });
+
+        it('propagates draft save failure and keeps the form open', async () => {
+          store.createDraftImageDiscussion.mockRejectedValue(new Error('fail'));
+          createComponent();
+          findOverlay().vm.$emit('image-click', formData);
+          await nextTick();
+
+          await expect(findNoteForm().props('saveDraft')('My draft')).rejects.toThrow('fail');
+          expect(findNoteForm().exists()).toBe(true);
+          expect(clearDraft).not.toHaveBeenCalled();
+        });
+      });
     });
 
     describe('saving notes', () => {
@@ -237,24 +339,28 @@ describe('ImageDiffViewerWithDiscussions', () => {
           });
         });
 
-        it('omits diff refs from the position when diffRefs is null (commit path)', async () => {
-          createComponent({ diffRefs: null });
-          findOverlay().vm.$emit('image-click', formData);
-          await nextTick();
+        describe('when diffRefs is null (commit path)', () => {
+          beforeEach(async () => {
+            createComponent({ diffRefs: null });
+            findOverlay().vm.$emit('image-click', formData);
+            await nextTick();
 
-          await findNoteForm().props('saveNote')('My comment');
+            await findNoteForm().props('saveNote')('My comment');
+          });
 
-          expect(store.createImageDiscussion).toHaveBeenCalledWith({
-            position: {
-              old_path: 'old.png',
-              new_path: 'new.png',
-              position_type: 'image',
-              width: 100,
-              height: 200,
-              x: 10,
-              y: 20,
-            },
-            noteBody: 'My comment',
+          it('omits diff refs from the position', () => {
+            expect(store.createImageDiscussion).toHaveBeenCalledWith({
+              position: {
+                old_path: 'old.png',
+                new_path: 'new.png',
+                position_type: 'image',
+                width: 100,
+                height: 200,
+                x: 10,
+                y: 20,
+              },
+              noteBody: 'My comment',
+            });
           });
         });
 
@@ -277,6 +383,18 @@ describe('ImageDiffViewerWithDiscussions', () => {
 
           expect(clearDraft).toHaveBeenCalled();
         });
+
+        it('shows the quick action messages returned by the store', async () => {
+          const status = { messages: ['Tagged this commit to v1.0.'] };
+          store.createImageDiscussion.mockResolvedValue(status);
+          createComponent();
+          findOverlay().vm.$emit('image-click', formData);
+          await nextTick();
+
+          await findNoteForm().props('saveNote')('/tag v1.0');
+
+          expect(showQuickActionMessages).toHaveBeenCalledWith(status);
+        });
       });
 
       describe('on error', () => {
@@ -284,28 +402,14 @@ describe('ImageDiffViewerWithDiscussions', () => {
           store.createImageDiscussion.mockRejectedValue(new Error('fail'));
         });
 
-        it('shows alert on save failure', async () => {
+        it('propagates save failure and keeps the form open', async () => {
           createComponent();
           findOverlay().vm.$emit('image-click', formData);
           await nextTick();
 
-          await findNoteForm().props('saveNote')('My comment');
-
-          expect(createAlert).toHaveBeenCalledWith(
-            expect.objectContaining({
-              message: SOMETHING_WENT_WRONG,
-            }),
-          );
-        });
-
-        it('keeps form open on save failure', async () => {
-          createComponent();
-          findOverlay().vm.$emit('image-click', formData);
-          await nextTick();
-
-          await findNoteForm().props('saveNote')('My comment');
-
+          await expect(findNoteForm().props('saveNote')('My comment')).rejects.toThrow('fail');
           expect(findNoteForm().exists()).toBe(true);
+          expect(clearDraft).not.toHaveBeenCalled();
         });
       });
     });

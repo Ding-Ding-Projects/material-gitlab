@@ -2,10 +2,10 @@
 
 require 'spec_helper'
 
-RSpec.describe Vulnerabilities::StateTransition, type: :model, feature_category: :vulnerability_management do
+RSpec.describe Vulnerabilities::StateTransition, feature_category: :vulnerability_management do
   let_it_be(:vulnerability) { create(:vulnerability) }
 
-  subject { create(:vulnerability_state_transition, vulnerability: vulnerability) }
+  subject(:state_transition) { create(:vulnerability_state_transition, vulnerability: vulnerability) }
 
   it_behaves_like 'a BulkInsertSafe model', described_class do
     let(:vulnerability) { create(:vulnerability) }
@@ -32,14 +32,14 @@ RSpec.describe Vulnerabilities::StateTransition, type: :model, feature_category:
     it { is_expected.to validate_presence_of(:vulnerability_id) }
     it { is_expected.to validate_presence_of(:from_state) }
     it { is_expected.to validate_presence_of(:to_state) }
-    it { is_expected.to validate_length_of(:comment).is_at_most(50_000) }
+    it { is_expected.to validate_length_of(:comment).is_at_most(described_class::COMMENT_MAX_LENGTH) }
 
     it "is expected to validate that :to_state differs from :from_state" do
-      subject.from_state = subject.to_state
+      state_transition.from_state = state_transition.to_state
 
-      expect(subject).to be_invalid
+      expect(state_transition).to be_invalid
       expect do
-        subject.save!
+        state_transition.save!
       end.to raise_error(
         ActiveRecord::RecordInvalid,
         'Validation failed: To state must not be the same as from_state')
@@ -51,10 +51,10 @@ RSpec.describe Vulnerabilities::StateTransition, type: :model, feature_category:
       end
 
       it 'does not fail the validation' do
-        subject.from_state = subject.to_state = :dismissed
-        subject.dismissal_reason = 'acceptable_risk'
+        state_transition.from_state = state_transition.to_state = :dismissed
+        state_transition.dismissal_reason = 'acceptable_risk'
 
-        expect(subject).to be_valid
+        expect(state_transition).to be_valid
       end
     end
   end

@@ -25,3 +25,14 @@ const args = {
 
 export const Default = Template.bind({});
 Default.args = args;
+
+export const NoData = Template.bind({});
+NoData.args = { pushes: [] };
+
+export const WithDataZoom = Template.bind({});
+WithDataZoom.args = {
+  pushes: Array.from({ length: 60 }, (_, i) => ({
+    user: `User ${i + 1}`,
+    count: ((i * 37) % 150) + 1,
+  })),
+};

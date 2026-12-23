@@ -5,15 +5,17 @@ module Types
     module Permissions
       class PrincipalType < BaseObject # rubocop:disable Graphql/AuthorizeTypes -- This is not necessary because the superclass declares the authorization
         graphql_name 'Principal'
-        description 'Representation of who is provided access to. For eg: User/Role/MemberRole/Group.'
+        description 'Representation of who is provided access to. For eg: User/Role/MemberRole.'
+
+        authorize_granular_token parent_authorizes: :read_secrets_permission
 
         field :id, GraphQL::Types::ID,
           null: false,
-          description: 'ID of the principal (User, MemberRole, Role, Group).'
+          description: 'ID of the principal (User, MemberRole, Role).'
 
         field :type, Types::SecretsManagement::Permissions::PrincipalTypeEnum,
           null: false,
-          description: 'Name of the principal (User, MemberRole, Role, Group).'
+          description: 'Name of the principal (User, MemberRole, Role).'
 
         field :user,
           Types::UserType,
@@ -23,11 +25,6 @@ module Types
         field :user_role_id, GraphQL::Types::String,
           null: true,
           description: 'RoleID of the user.'
-
-        field :group,
-          Types::GroupType,
-          null: true,
-          description: "Group who is provided access to."
 
         def id
           object[:id] || object['id']
@@ -57,18 +54,10 @@ module Types
           end
         end
 
-        def group
-          group_record if type == 'Group'
-        end
-
         private
 
         def user_record
           Gitlab::Graphql::Loaders::BatchModelLoader.new(User, id).find
-        end
-
-        def group_record
-          Gitlab::Graphql::Loaders::BatchModelLoader.new(Group, id).find
         end
 
         def resource_id

@@ -3,7 +3,7 @@
 module Vulnerabilities
   class CreateIssueFromBulkActionService < ::BaseService
     def execute
-      unless can?(@current_user, :create_issue, @project)
+      unless Ability.allowed?(@current_user, :create_issue, @project)
         return ServiceResponse.error(message: "User is not permitted to create issue")
       end
 

@@ -27,6 +27,7 @@ RSpec.describe GitlabSubscriptions::SeatTypeCalculator,
             ::Gitlab::Access::GUEST      | :base
             ::Gitlab::Access::PLANNER    | :base
             ::Gitlab::Access::REPORTER   | :base
+            ::Gitlab::Access::SECURITY_MANAGER | :base
             ::Gitlab::Access::DEVELOPER  | :base
             ::Gitlab::Access::MAINTAINER | :base
             ::Gitlab::Access::OWNER      | :base
@@ -67,6 +68,7 @@ RSpec.describe GitlabSubscriptions::SeatTypeCalculator,
             ::Gitlab::Access::GUEST      | :base
             ::Gitlab::Access::PLANNER    | :base
             ::Gitlab::Access::REPORTER   | :base
+            ::Gitlab::Access::SECURITY_MANAGER | :base
             ::Gitlab::Access::DEVELOPER  | :base
             ::Gitlab::Access::MAINTAINER | :base
             ::Gitlab::Access::OWNER      | :base
@@ -134,6 +136,7 @@ RSpec.describe GitlabSubscriptions::SeatTypeCalculator,
             ::Gitlab::Access::GUEST      | :free
             ::Gitlab::Access::PLANNER    | :plan
             ::Gitlab::Access::REPORTER   | :base
+            ::Gitlab::Access::SECURITY_MANAGER | :security_manager
             ::Gitlab::Access::DEVELOPER  | :base
             ::Gitlab::Access::MAINTAINER | :base
             ::Gitlab::Access::OWNER      | :base

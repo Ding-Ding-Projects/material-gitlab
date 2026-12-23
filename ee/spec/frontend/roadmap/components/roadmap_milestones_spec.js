@@ -44,29 +44,37 @@ describe('RoadmapMilestones', () => {
     });
   });
 
-  it('emits `set-milestones-settings` event when radio group changes', () => {
-    createComponent();
-    findFormRadioGroup().vm.$emit('change', MILESTONES_GROUP);
+  describe('when radio group changes', () => {
+    beforeEach(() => {
+      createComponent();
+      findFormRadioGroup().vm.$emit('change', MILESTONES_GROUP);
+    });
 
-    expect(wrapper.emitted('set-milestones-settings')).toEqual([
-      [
-        {
-          milestonesType: MILESTONES_GROUP,
-        },
-      ],
-    ]);
+    it('emits `set-milestones-settings` event', () => {
+      expect(wrapper.emitted('set-milestones-settings')).toEqual([
+        [
+          {
+            milestonesType: MILESTONES_GROUP,
+          },
+        ],
+      ]);
+    });
   });
 
-  it('emits `set-milestones-settings` event when milestones visibility is toggled', () => {
-    createComponent();
-    findToggle().vm.$emit('change');
+  describe('when milestones visibility is toggled', () => {
+    beforeEach(() => {
+      createComponent();
+      findToggle().vm.$emit('change');
+    });
 
-    expect(wrapper.emitted('set-milestones-settings')).toEqual([
-      [
-        {
-          isShowingMilestones: false,
-        },
-      ],
-    ]);
+    it('emits `set-milestones-settings` event', () => {
+      expect(wrapper.emitted('set-milestones-settings')).toEqual([
+        [
+          {
+            isShowingMilestones: false,
+          },
+        ],
+      ]);
+    });
   });
 });

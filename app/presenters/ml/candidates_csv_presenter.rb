@@ -2,7 +2,6 @@
 
 module Ml
   class CandidatesCsvPresenter
-    CANDIDATE_ASSOCIATIONS = [:latest_metrics, :params, :experiment].freeze
     # This file size limit is mainly to avoid the generation to hog resources from the server. The value is arbitrary
     # can be update once we have better insight into usage.
     TARGET_FILESIZE = 2.megabytes
@@ -12,13 +11,14 @@ module Ml
     end
 
     def present
-      CsvBuilder.new(@candidates, headers, CANDIDATE_ASSOCIATIONS).render(TARGET_FILESIZE)
+      # The headers already hold every metric and param value, so the rows only need the experiment.
+      CsvBuilder.new(@candidates.without_preloads, headers, [:experiment]).render(TARGET_FILESIZE)
     end
 
     private
 
     def headers
-      metric_names = columns_names(&:metrics)
+      metric_names = columns_names(&:latest_metrics).sort
       param_names = columns_names(&:params)
 
       candidate_to_metrics = @candidates.to_h do |candidate|

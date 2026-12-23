@@ -20,24 +20,24 @@ module Mutations
           argument :google_project_id_name, GraphQL::Types::String,
             required: false,
             description: 'Unique identifier of the Google Cloud project ' \
-                         'to which the logging configuration belongs.'
+              'to which the logging configuration belongs.'
 
           argument :client_email, GraphQL::Types::String,
             required: false,
             description: 'Email address associated with the service account ' \
-                         'that will be used to authenticate and interact with the ' \
-                         'Google Cloud Logging service. This is part of the IAM credentials.'
+              'that will be used to authenticate and interact with the ' \
+              'Google Cloud Logging service. This is part of the IAM credentials.'
 
           argument :log_id_name, GraphQL::Types::String,
             required: false,
             description: 'Unique identifier used to distinguish and manage ' \
-                         'different logs within the same Google Cloud project.'
+              'different logs within the same Google Cloud project.'
 
           argument :private_key, GraphQL::Types::String,
             required: false,
             description: 'Private Key associated with the service account. This key ' \
-                         'is used to authenticate the service account and authorize it ' \
-                         'to interact with the Google Cloud Logging service.'
+              'is used to authenticate the service account and authorize it ' \
+              'to interact with the Google Cloud Logging service.'
 
           argument :active, GraphQL::Types::Boolean,
             required: false,
@@ -45,10 +45,10 @@ module Mutations
         end
 
         def update_config(
-          id:,
+          id:, config: nil,
           google_project_id_name: nil, client_email: nil, private_key: nil, log_id_name: nil, name: nil, active: nil
         )
-          config = authorized_find!(id)
+          config ||= authorized_find!(id)
 
           config_attributes = {
             google_project_id_name: google_project_id_name,

@@ -9,7 +9,7 @@ module EE
       def add_gon_variables
         super
 
-        gon.roadmap_epics_limit = 1000
+        gon.set_variable('roadmap_epics_limit', 1000)
 
         if current_user && defined?(Llm)
           ai_chat = {
@@ -22,38 +22,42 @@ module EE
         end
 
         push_frontend_feature_flags
+        push_orbit_availability
 
         # Used by Self-Managed customers
-        gon.subscriptions_url = ::Gitlab::Routing.url_helpers.subscription_portal_url
+        gon.set_variable('subscriptions_url', ::Gitlab::Routing.url_helpers.subscription_portal_url)
 
         return unless ::Gitlab.com?
 
-        gon.subscriptions_legacy_sign_in_url = ::Gitlab::Routing.url_helpers.subscription_portal_legacy_sign_in_url
-        gon.billing_accounts_url             = ::Gitlab::Routing.url_helpers.subscription_portal_billing_accounts_url
-        gon.is_gitlab_team_member            = current_user.present? && ::Gitlab::Com.gitlab_com_group_member?(current_user)
+        gon.set_variable('subscriptions_legacy_sign_in_url', ::Gitlab::Routing.url_helpers.subscription_portal_legacy_sign_in_url)
+        gon.set_variable('billing_accounts_url', ::Gitlab::Routing.url_helpers.subscription_portal_billing_accounts_url)
+        gon.set_variable('is_gitlab_team_member', current_user.present? && ::Gitlab::Com.gitlab_com_group_member?(current_user))
       end
 
       def push_frontend_feature_flags
         push_frontend_feature_flag(:advanced_context_resolver, current_user)
 
-        push_frontend_feature_flag(:duo_ui_next, current_user)
         push_frontend_feature_flag(:duo_chat_binary_feedback, current_user)
-        push_frontend_feature_flag(:duo_chat_workplan_empty_state, current_user)
-        push_frontend_feature_flag(:duo_workplan_async_flow, current_user)
-        push_frontend_feature_flag(:agentic_manual_retry_for_duo_chat_responses, current_user)
         push_frontend_feature_flag(:duo_chat_clarification_question_tool, current_user)
-        push_frontend_feature_flag(:agentic_chat_flow_registry_migration, current_user)
-        push_frontend_feature_flag(:no_duo_classic_for_duo_core_users, current_user)
-        push_frontend_feature_flag(:duo_panel_history_stack_persistence, current_user)
-        push_frontend_feature_flag(:dap_web_search, current_user)
+        push_frontend_feature_flag(:dap_group_session_links, current_user)
+        push_frontend_feature_flag(:sdlc_sessions_drawer, current_user)
+        push_frontend_feature_flag(:dap_web_search_unavailable_hint, current_user)
+        push_frontend_feature_flag(:dap_web_chat_file_attachments, current_user)
+        push_frontend_feature_flag(:duo_workflow_session_file_persistent_uploads, current_user)
+        push_frontend_feature_flag(:new_model_selection, current_user)
+        push_frontend_feature_flag(:duo_chat_effort_selection, current_user)
+        push_frontend_feature_flag(:duo_chat_redesign, current_user)
+        push_frontend_feature_flag(:session_details_enhancements, current_user)
+        push_frontend_feature_flag(:commit_agent_sessions, current_user)
+        push_frontend_feature_flag(:duo_chat_usage_command, current_user)
+        push_frontend_feature_flag(:duo_chat_reconnect_budget_per_turn, current_user)
+        push_frontend_feature_flag(:arcade, current_user) if ::Gitlab::Saas.feature_available?(:arcade)
+      end
 
-        # Only advertise Orbit flags where the service is configured, else the
-        # toggle surfaces and its actions 404 against the gated backends.
-        return unless ::Analytics::KnowledgeGraph.service_configured?
-
-        push_frontend_feature_flag(:orbit_user_preference, current_user, type: :beta)
-        push_frontend_feature_flag(:knowledge_graph, current_user)
-        push_frontend_feature_flag(:orbit_foundational_agent, current_user)
+      # Only advertise Orbit where the Knowledge Graph service is configured, else
+      # the toggle surfaces although the backend gates always return false.
+      def push_orbit_availability
+        gon.set_variable('orbit_available', ::Analytics::KnowledgeGraph.service_configured?)
       end
 
       # Exposes if a licensed feature is available.

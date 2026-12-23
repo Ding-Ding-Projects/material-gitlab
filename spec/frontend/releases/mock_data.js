@@ -1,9 +1,10 @@
-export const generateCatalogSettingsResponse = (isCatalogResource = false) => {
+export const generateCatalogSettingsResponse = (isCatalogResource = false, isPublished = false) => {
   return {
     data: {
       project: {
         id: 'gid://gitlab/Project/149',
         isCatalogResource,
+        isPublished,
         description: '',
       },
     },
@@ -39,7 +40,7 @@ export const mockDeployment = {
     name: 'test',
     url: 'http://test.com/group/project/-/environments/21',
   },
-  status: 'Success',
+  status: 'success',
   deployment: {
     id: 215,
     url: '/group/project/-/environments/21/deployments/167',
@@ -53,7 +54,7 @@ export const mockDeployment = {
   },
   triggerer: {
     name: 'Administrator',
-    webUrl: 'http://test.com/root',
+    webPath: '/root',
     avatarUrl: 'http://test.com/avatar',
   },
   createdAt: '2024-10-20T06:13:55.101Z',

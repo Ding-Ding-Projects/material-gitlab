@@ -19,12 +19,10 @@ RSpec.describe 'Admin::Users', :with_current_organization, feature_category: :us
     let(:submit_button_selector) { _('Save changes') }
 
     describe 'password complexity', :js do
-      let(:password_input_selector) { :user_password }
-
       it 'does not render any rule' do
         visit path_to_visit
 
-        expect(page).not_to have_selector('[data-testid="password-rule-text"]')
+        expect(page).to have_no_css('[data-testid="password-rule-text"]')
       end
 
       context 'when all password complexity rules are enabled' do
@@ -34,16 +32,16 @@ RSpec.describe 'Admin::Users', :with_current_organization, feature_category: :us
         it 'updates user password' do
           visit path_to_visit
 
-          expect(page).to have_selector('[data-testid="password-rule-text"]', count: 0)
+          expect(page).to have_css('[data-testid="password-rule-text"]', count: 0)
 
           fill_in :user_password, with: password
           fill_in :user_password_confirmation, with: password
 
-          expect(page).to have_selector('[data-testid="password-rule-text"]', count: 4)
+          expect(page).to have_css('[data-testid="password-rule-text"]', count: 4)
 
           click_button submit_button_selector
 
-          expect(page).to have_content(_('User was successfully updated.'))
+          expect(page).to have_text(_('User was successfully updated.'))
           expect(page).to have_current_path(admin_user_path(user), ignore_query: true)
         end
 
@@ -53,13 +51,13 @@ RSpec.describe 'Admin::Users', :with_current_organization, feature_category: :us
           it 'allows admin to update user info' do
             visit path_to_visit
 
-            expect(page).to have_selector('[data-testid="password-rule-text"]', count: 0)
+            expect(page).to have_css('[data-testid="password-rule-text"]', count: 0)
 
             fill_in 'user_name', with: new_user_name
             click_button submit_button_selector
 
-            expect(page).to have_content(_('User was successfully updated.'))
-            expect(page).to have_content(new_user_name)
+            expect(page).to have_text(_('User was successfully updated.'))
+            expect(page).to have_text(new_user_name)
             expect(page).to have_current_path(admin_user_path(user), ignore_query: true)
           end
         end
@@ -81,7 +79,7 @@ RSpec.describe 'Admin::Users', :with_current_organization, feature_category: :us
         it 'does not allow the admin to update the custom attribute' do
           visit path_to_visit
 
-          expect(page).to have_selector('#user_custom_attributes_attributes_0_value', count: 0)
+          expect(page).to have_css('#user_custom_attributes_attributes_0_value', count: 0)
         end
       end
 
@@ -93,8 +91,8 @@ RSpec.describe 'Admin::Users', :with_current_organization, feature_category: :us
           select(Arkose::VerifyResponse::RISK_BAND_LOW, from: UserCustomAttribute::ARKOSE_RISK_BAND.humanize)
           click_button submit_button_selector
 
-          expect(page).to have_content(_('User was successfully updated.'))
-          expect(page).to have_content(Arkose::VerifyResponse::RISK_BAND_LOW)
+          expect(page).to have_text(_('User was successfully updated.'))
+          expect(page).to have_text(Arkose::VerifyResponse::RISK_BAND_LOW)
         end
       end
     end
@@ -106,7 +104,7 @@ RSpec.describe 'Admin::Users', :with_current_organization, feature_category: :us
         it 'does not show admin roles dropdown' do
           visit path_to_visit
 
-          expect(page).not_to have_content('Access summary for Regular user')
+          expect(page).to have_no_text('Access summary for Regular user')
         end
       end
 
@@ -118,7 +116,7 @@ RSpec.describe 'Admin::Users', :with_current_organization, feature_category: :us
         it 'allows the admin to assign and unassign an admin role', :js do
           visit path_to_visit
 
-          expect(page).to have_content('Access summary for Regular user')
+          expect(page).to have_text('Access summary for Regular user')
 
           within_testid('admin-role-dropdown') do
             find_by_testid('base-dropdown-toggle').click
@@ -129,13 +127,13 @@ RSpec.describe 'Admin::Users', :with_current_organization, feature_category: :us
 
           click_button submit_button_selector
 
-          expect(page).to have_content(_('User was successfully updated.'))
+          expect(page).to have_text(_('User was successfully updated.'))
 
           # reload the page to make sure we have correct data
           visit path_to_visit
 
           within_testid('admin-role-dropdown') do
-            expect(find_by_testid('base-dropdown-toggle')).to have_content(admin_role.name)
+            expect(find_by_testid('base-dropdown-toggle')).to have_text(admin_role.name)
 
             find_by_testid('base-dropdown-toggle').click
             within_testid('base-dropdown-menu') do
@@ -145,7 +143,7 @@ RSpec.describe 'Admin::Users', :with_current_organization, feature_category: :us
 
           click_button submit_button_selector
 
-          expect(page).to have_content(_('User was successfully updated.'))
+          expect(page).to have_text(_('User was successfully updated.'))
         end
       end
     end
@@ -185,7 +183,7 @@ RSpec.describe 'Admin::Users', :with_current_organization, feature_category: :us
           welcome_email = ActionMailer::Base.deliveries.last
           expect(welcome_email.to).to eq(['bigbang@mail.com'])
           expect(welcome_email.subject).to eq('Account was created for you')
-          expect(welcome_email.text_part.body).to have_content('Click here to set your password')
+          expect(welcome_email.text_part.body).to have_text('Click here to set your password')
 
           expect(ActionMailer::Base.deliveries.count).to eq(1)
         end
@@ -202,7 +200,7 @@ RSpec.describe 'Admin::Users', :with_current_organization, feature_category: :us
           email = ActionMailer::Base.deliveries.last
           expect(email.to).to eq([admin.email])
           expect(email.subject).to eq('Important information about usage on your GitLab instance')
-          expect(email.text_part.body).to have_content('Your GitLab instance has reached the maximum allowed user cap')
+          expect(email.text_part.body).to have_text('Your GitLab instance has reached the maximum allowed user cap')
 
           expect(ActionMailer::Base.deliveries.count).to eq(1)
         end
@@ -217,7 +215,7 @@ RSpec.describe 'Admin::Users', :with_current_organization, feature_category: :us
       it 'creates a new user' do
         create_new_user
 
-        expect(page).to have_content('User was successfully created.')
+        expect(page).to have_text('User was successfully created.')
       end
 
       context 'when block seat overages is active' do
@@ -228,7 +226,7 @@ RSpec.describe 'Admin::Users', :with_current_organization, feature_category: :us
         it 'shows an error' do
           create_new_user(fails: true)
 
-          expect(page).to have_content('You have used all seats in your subscription, so you cannot add new users.')
+          expect(page).to have_text('You have used all seats in your subscription, so you cannot add new users.')
         end
       end
     end
@@ -246,8 +244,8 @@ RSpec.describe 'Admin::Users', :with_current_organization, feature_category: :us
 
       it 'lists minimal access groups' do
         within('#groups') do
-          expect(page).to have_content('Groups 1')
-          expect(page).to have_content 'Minimal Access'
+          expect(page).to have_text('Groups 1')
+          expect(page).to have_text 'Minimal Access'
           expect(page).to have_link group.name, href: admin_group_path(group)
         end
       end

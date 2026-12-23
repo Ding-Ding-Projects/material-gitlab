@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Global Search
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Set up and configure Elasticsearch to use advanced search in GitLab.
 title: Elasticsearch
 ---
@@ -57,7 +57,7 @@ The cluster cannot assign replica shards to the same node as primary shards.
 
 > [!note]
 > Before you use a new Elasticsearch cluster in production, see
-> [important Elasticsearch configuration](https://www.elastic.co/guide/en/elasticsearch/reference/current/important-settings.html).
+> [important Elasticsearch configuration](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/important-settings-configuration).
 
 ### Version compatibility
 
@@ -71,8 +71,8 @@ Advanced search is compatible with the following versions of Elasticsearch.
 
 | GitLab version  | Elasticsearch version |
 |-----------------|-----------------------|
-| 19.1 and later  | 8.x and 9.x           |
-| 15.0 to 19.0    | 7.x and 8.x           |
+| 18.1 and later  | 7.x, 8.x, and 9.x     |
+| 15.0 to 18.0    | 7.x and 8.x           |
 | 14.0 to 14.10   | 6.8 to 7.x            |
 
 GitLab.com uses Elasticsearch 9.x.
@@ -116,7 +116,7 @@ privileges. The `Username` makes requests from GitLab to the search cluster.
 
 For more information,
 see [Elasticsearch role based access control](https://www.elastic.co/guide/en/elasticsearch/reference/current/authorization.html#roles)
-and [Elasticsearch security privileges](https://www.elastic.co/guide/en/elasticsearch/reference/current/security-privileges.html).
+and [Elasticsearch security privileges](https://www.elastic.co/docs/reference/elasticsearch/security-privileges).
 
 ```json
 {
@@ -145,7 +145,7 @@ Prerequisites:
   in your AWS account named `AWSServiceRoleForAmazonOpenSearchService` when you create OpenSearch domains.
 - The domain access policy for AWS OpenSearch must allow `es:ESHttp*` actions.
 
-`AWSServiceRoleForAmazonOpenSearchService` is used by **all** OpenSearch domains.
+`AWSServiceRoleForAmazonOpenSearchService` is used by all OpenSearch domains.
 In most cases, this role is created automatically when you use the AWS Management Console to create the first OpenSearch domain.
 To create a service-linked role manually, see the
 [AWS documentation](https://docs.aws.amazon.com/opensearch-service/latest/developerguide/slr-aos.html#create-slr).
@@ -229,7 +229,7 @@ Here's an example of an identity-based access policy attached to an IAM principa
   "Statement": [
     {
       "Action": [
-        "es:ESHttp*",
+        "es:ESHttp*"
       ],
       "Effect": "Allow",
       "Resource": "*"
@@ -550,7 +550,7 @@ The following Elasticsearch settings are available:
 
 | Parameter                                                   | Description |
 |-------------------------------------------------------------|-------------|
-| **Turn on indexing for advanced search**                    | Turns on or turns off indexing and creates an empty index if one does not already exist. You may want to turn on indexing but turn off search to give the index time to be fully completed, for example. Also, keep in mind that this option doesn't have any impact on existing data. This only enables/disables the background indexer which tracks data changes and ensures new data is indexed. |
+| **Turn on indexing for advanced search**                    | Turns indexing on and off and creates an empty index if one does not already exist. For example, you might want to turn on indexing but turn off search until indexing is complete. This setting does not affect existing data. Changes made while indexing is turned off are not tracked, and turning indexing back on does not index them. To index those changes, [index the instance](#index-the-instance). To stop indexing temporarily without losing changes, [pause indexing](#pause-indexing) instead. |
 | **Pause indexing for advanced search**                      | Pauses advanced search indexing. This is useful for cluster migration/reindexing. All changes are still tracked, but they are not committed to the index until resumed. |
 | **Search with advanced search**                             | Turns on or turns off the advanced search capabilities in search and [advanced vulnerability management](../../user/application_security/vulnerability_report/_index.md#advanced-vulnerability-management). |
 | **Code search with advanced search**                        | Turns on or turns off code search with advanced search. When this setting is turned off, all code is deleted from your Elasticsearch instance. To turn this setting back on, fully reindex your code. If exact code search is enabled, you should turn off this setting to save resources. |
@@ -558,7 +558,7 @@ The following Elasticsearch settings are available:
 | **URL**                                                     | The URL of your Elasticsearch instance. Use a comma-separated list to support clustering (for example, `http://host1, https://host2:9200`). If your Elasticsearch instance is password-protected, use the `Username` and `Password` fields. Alternatively, use inline credentials such as `http://<username>:<password>@<elastic_host>:9200/`. If you use [OpenSearch](https://docs.aws.amazon.com/opensearch-service/latest/developerguide/vpc.html), only connections over ports `80` and `443` are accepted. |
 | **Username**                                                | The `username` of your Elasticsearch instance. |
 | **Password**                                                | The password of your Elasticsearch instance. |
-| **Number of Elasticsearch shards and replicas per index**   | Elasticsearch indices are split into multiple shards for performance reasons. In general, you should use at least five shards. Indices with tens of millions of documents should have more shards ([see the guidance](#guidance-on-choosing-optimal-cluster-configuration)). Changes to this value do not take effect until you re-create the index. For more information about scalability and resilience, see the [Elasticsearch documentation](https://www.elastic.co/guide/en/elasticsearch/reference/current/scalability.html). Each Elasticsearch shard can have a number of replicas. These replicas are a complete copy of the shard and can provide increased query performance or resilience against hardware failure. Increasing this value increases the total disk space required by the index. You can set the number of shards and replicas for each of the indices. |
+| **Number of Elasticsearch shards and replicas per index**   | Elasticsearch indices are split into multiple shards for performance reasons. In general, you should use at least five shards. Indices with tens of millions of documents should have more shards ([see the guidance](#guidance-on-choosing-optimal-cluster-configuration)). Changes to this value do not take effect until you re-create the index. For more information about scalability and resilience, see the [Elasticsearch documentation](https://www.elastic.co/docs/deploy-manage/production-guidance/elasticsearch-in-production-environments). Each Elasticsearch shard can have a number of replicas. These replicas are a complete copy of the shard and can provide increased query performance or resilience against hardware failure. Increasing this value increases the total disk space required by the index. You can set the number of shards and replicas for each of the indices. |
 | **Limit the amount of namespace and project data to index** | When you enable this setting, you can specify namespaces and projects to index. All other namespaces and projects use database search instead. If you enable this setting but do not specify any namespace or project, only project records are indexed. For more information, see [Limit the amount of namespace and project data to index](#limit-the-amount-of-namespace-and-project-data-to-index). |
 | **Use AWS OpenSearch Service with IAM credentials**         | Sign your OpenSearch requests using [AWS IAM authorization](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_access-keys.html), [AWS EC2 Instance Profile Credentials](https://docs.aws.amazon.com/codedeploy/latest/userguide/getting-started-create-iam-instance-profile.html#getting-started-create-iam-instance-profile-cli), or [AWS ECS Tasks Credentials](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task-iam-roles.html). Refer to [Identity and Access Management in Amazon OpenSearch Service](https://docs.aws.amazon.com/opensearch-service/latest/developerguide/ac.html) for details of AWS hosted OpenSearch domain access policy configuration. |
 | **AWS Region**                                              | The AWS region in which your OpenSearch Service is located. |
@@ -589,10 +589,6 @@ The following Elasticsearch settings are available:
 - Indexing vulnerability records is [generally available](https://gitlab.com/gitlab-org/gitlab/-/issues/536299) on GitLab.com and GitLab Dedicated in GitLab 18.2. Feature flag `vulnerability_es_ingestion` removed.
 
 {{< /history >}}
-
-> [!flag]
-> The availability of this feature is controlled by a feature flag.
-> For more information, see the history.
 
 When you select the **Limit the amount of namespace and project data to index** checkbox,
 you can specify namespaces and projects to index.
@@ -634,8 +630,8 @@ To enable global search for limited indexing:
 
 1. In the upper-right corner, select **Admin**.
 1. In the left sidebar, select **Settings** > **Search**.
-1. Expand **Advanced search**
-1. Select **Enable global search for limited indexing**.
+1. Expand **Advanced search**.
+1. Select **Use advanced search for global search when limited indexing is enabled**.
 1. Select **Save changes**.
 1. If you've already indexed your instance, you must [reindex the instance](#index-the-instance).
    This deletes existing search data, to enable filtering to work correctly.
@@ -646,8 +642,8 @@ Prerequisites:
 
 - You must have administrator access to the instance.
 
-You can improve language support for Chinese and Japanese by using the [`smartcn`](https://www.elastic.co/guide/en/elasticsearch/plugins/current/analysis-smartcn.html)
-and [`kuromoji`](https://www.elastic.co/guide/en/elasticsearch/plugins/current/analysis-kuromoji.html) analysis plugins from Elastic.
+You can improve language support for Chinese and Japanese by using the [`smartcn`](https://www.elastic.co/docs/reference/elasticsearch/plugins/analysis-smartcn)
+and [`kuromoji`](https://www.elastic.co/docs/reference/elasticsearch/plugins/analysis-kuromoji) analysis plugins from Elastic.
 
 To enable custom language analyzers:
 
@@ -664,10 +660,10 @@ For guidance on what to install, see the following Elasticsearch language plugin
 
 | Parameter                                             | Description |
 |-------------------------------------------------------|-------------|
-| `Enable Chinese (smartcn) custom analyzer: Indexing`   | Enables or disables Chinese language support using [`smartcn`](https://www.elastic.co/guide/en/elasticsearch/plugins/current/analysis-smartcn.html) custom analyzer for newly created indices. |
-| `Enable Chinese (smartcn) custom analyzer: Search`   | Enables or disables using [`smartcn`](https://www.elastic.co/guide/en/elasticsearch/plugins/current/analysis-smartcn.html) fields for advanced search. Only enable this after [installing the plugin](https://www.elastic.co/guide/en/elasticsearch/plugins/current/analysis-smartcn.html), enabling custom analyzer indexing and recreating the index. |
-| `Enable Japanese (kuromoji) custom analyzer: Indexing`   | Enables or disables Japanese language support using [`kuromoji`](https://www.elastic.co/guide/en/elasticsearch/plugins/current/analysis-kuromoji.html) custom analyzer for newly created indices. |
-| `Enable Japanese (kuromoji) custom analyzer: Search`  | Enables or disables using [`kuromoji`](https://www.elastic.co/guide/en/elasticsearch/plugins/current/analysis-kuromoji.html) fields for advanced search. Only enable this after [installing the plugin](https://www.elastic.co/guide/en/elasticsearch/plugins/current/analysis-kuromoji.html), enabling custom analyzer indexing and recreating the index. |
+| `Enable Chinese (smartcn) custom analyzer: Indexing`   | Enables or disables Chinese language support using [`smartcn`](https://www.elastic.co/docs/reference/elasticsearch/plugins/analysis-smartcn) custom analyzer for newly created indices. |
+| `Enable Chinese (smartcn) custom analyzer: Search`   | Enables or disables using [`smartcn`](https://www.elastic.co/docs/reference/elasticsearch/plugins/analysis-smartcn) fields for advanced search. Only enable this after installing the plugin, enabling custom analyzer indexing and recreating the index. |
+| `Enable Japanese (kuromoji) custom analyzer: Indexing`   | Enables or disables Japanese language support using [`kuromoji`](https://www.elastic.co/docs/reference/elasticsearch/plugins/analysis-kuromoji) custom analyzer for newly created indices. |
+| `Enable Japanese (kuromoji) custom analyzer: Search`  | Enables or disables using [`kuromoji`](https://www.elastic.co/docs/reference/elasticsearch/plugins/analysis-kuromoji) fields for advanced search. Only enable this after installing the plugin, enabling custom analyzer indexing and recreating the index. |
 
 ## Disable advanced search
 
@@ -748,7 +744,7 @@ To resume indexing:
 ## Zero-downtime reindexing
 
 The idea behind this reindexing method is to use the
-[Elasticsearch reindex API](https://www.elastic.co/guide/en/elasticsearch/reference/current/docs-reindex.html)
+[Elasticsearch reindex API](https://www.elastic.co/docs/api/doc/elasticsearch/operation/operation-reindex)
 and Elasticsearch index alias feature to perform the operation. An index alias connects to a
 `primary` index that GitLab uses for reads and writes. When the reindexing process starts,
 writes to the `primary` index are temporarily paused. Then, another index is created and the
@@ -800,9 +796,9 @@ To trigger zero-downtime reindexing:
 
 ##### Slice multiplier
 
-The slice multiplier calculates the [number of slices during reindexing](https://www.elastic.co/guide/en/elasticsearch/reference/current/docs-reindex.html#docs-reindex-slice).
+The slice multiplier calculates the [number of slices during reindexing](https://www.elastic.co/docs/reference/elasticsearch/rest-apis/reindex-indices#docs-reindex-slice).
 
-GitLab uses [manual slicing](https://www.elastic.co/guide/en/elasticsearch/reference/current/docs-reindex.html#docs-reindex-manual-slice)
+GitLab uses [manual slicing](https://www.elastic.co/docs/reference/elasticsearch/rest-apis/reindex-indices#docs-reindex-manual-slice)
 to control the reindex efficiently and safely, which enables users to retry only
 failed slices.
 
@@ -937,7 +933,7 @@ When you believe you've fixed the cause of the failure:
 1. In the upper-right corner, select **Admin**.
 1. In the left sidebar, select **Settings** > **Search**.
 1. Expand **Advanced search**.
-1. Inside the **Elasticsearch migration halted** alert box, select **Retry migration**. The migration is scheduled to be retried in the background.
+1. Inside the **Advanced search migration halted** alert box, select **Retry migration**. The migration is scheduled to be retried in the background.
 
 If you cannot get the migration to succeed, you may
 consider the
@@ -959,6 +955,32 @@ If you upgrade GitLab before all pending advanced search migrations are complete
 any pending migrations that have been removed in the new version cannot be executed or retried.
 In this case, you must
 [re-create your index from scratch](../elasticsearch/troubleshooting/indexing.md#last-resort-to-recreate-an-index).
+
+The `gitlab:check` Rake task includes a check named
+`All migrations must be finished before doing a major upgrade`.
+When advanced search indexing is turned on, the check reports `yes` when no migrations are pending.
+When migrations are pending, the check reports `no` and the number of pending migrations.
+When indexing is turned off, the check is skipped.
+
+The check:
+
+- Reports status only.
+- Does not stop, pause, or roll back an upgrade.
+- Runs only when you run the `gitlab:check` or `gitlab:app:check` Rake task.
+
+The Rake task exits with status `0` even when the check reports `no`,
+so you cannot use the exit code to gate an upgrade.
+
+The pending migration count includes migrations that have not started, are in progress, or are halted,
+but not [skippable migrations](#skippable-migrations).
+Neither the check nor the `gitlab:elastic:list_pending_migrations` Rake task
+identifies which pending migrations are halted.
+The `gitlab:elastic:info` Rake task reports whether the current migration is halted,
+but it reports on the current migration only.
+You can try to [identify and retry a halted migration](#retry-a-halted-migration).
+
+If a migration stays pending and `gitlab:elastic:list_pending_migrations` marks it `[Obsolete]`,
+you must re-create your index instead of waiting for the migration to complete.
 
 ### Skippable migrations
 
@@ -986,9 +1008,9 @@ The following are some available Rake tasks:
 | [`sudo gitlab-rake gitlab:elastic:resume_indexing`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/lib/tasks/gitlab/elastic.rake)                   | Resumes indexing for advanced search. |
 | [`sudo gitlab-rake gitlab:elastic:index_and_search_validation`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/lib/tasks/gitlab/elastic.rake)       | Validates cluster connectivity, index, and search operations for all indices. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/200664) in GitLab 18.3. |
 | [`sudo gitlab-rake gitlab:elastic:index_projects`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/lib/tasks/gitlab/elastic.rake)                    | Iterates over all projects, and queues Sidekiq jobs to index them in the background. It can only be used after the index is created. |
-| [`sudo gitlab-rake gitlab:elastic:index_group_entities`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/lib/tasks/gitlab/elastic.rake)              | Invokes `gitlab:elastic:index_work_items` and `gitlab:elastic:index_group_wikis`. |
+| [`sudo gitlab-rake gitlab:elastic:index_group_entities`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/lib/tasks/gitlab/elastic.rake)              | Invokes `gitlab:elastic:index_work_items` and `gitlab:elastic:index_group_wikis`, and indexes group milestones. |
 | [`sudo gitlab-rake gitlab:elastic:index_work_items`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/lib/tasks/gitlab/elastic.rake)                  | Indexes all work items from the groups where Elasticsearch is enabled. |
-| [`sudo gitlab-rake gitlab:elastic:index_namespaces`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/lib/tasks/gitlab/elastic.rake)                  | Indexes all root namespaces. |
+| [`sudo gitlab-rake gitlab:elastic:index_namespaces`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/lib/tasks/gitlab/elastic.rake)                  | Indexes all root namespaces and their groups. |
 | [`sudo gitlab-rake gitlab:elastic:index_group_wikis`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/lib/tasks/gitlab/elastic.rake)                 | Indexes all wikis from the groups where Elasticsearch is enabled. |
 | [`sudo gitlab-rake gitlab:elastic:index_snippets`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/lib/tasks/gitlab/elastic.rake)                    | Performs an Elasticsearch import that indexes the snippets data. |
 | [`sudo gitlab-rake gitlab:elastic:index_users`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/lib/tasks/gitlab/elastic.rake)                       | Imports all users into Elasticsearch. |
@@ -1044,6 +1066,7 @@ When performing a search, the GitLab index uses the following scopes:
 |------------------|------------------------|
 | `commits`        | Commit data            |
 | `projects`       | Project data (default) |
+| `groups`         | Group data             |
 | `blobs`          | Code                   |
 | `work_items`     | Work item data         |
 | `merge_requests` | Merge request data     |
@@ -1068,9 +1091,9 @@ For basic guidance on choosing a cluster configuration, see also [Elastic Cloud 
 - It's not recommended to use HDD storage with the search cluster, because it takes a hit on performance. It's better to use SSD storage (NVMe or SATA SSD drives for example).
 - You should not use [coordinating-only nodes](https://www.elastic.co/guide/en/elasticsearch/reference/current/modules-node.html#coordinating-only-node) with large instances. Coordinating-only nodes are smaller than [data nodes](https://www.elastic.co/guide/en/elasticsearch/reference/current/modules-node.html#data-node), which can impact performance and [advanced search migrations](#advanced-search-migrations).
 - You can use the [GitLab Performance Tool](https://gitlab.com/gitlab-org/quality/performance) to benchmark search performance with different search cluster sizes and configurations.
-- `Heap size` should be set to no more than 50% of your physical RAM. Additionally, it shouldn't be set to more than the threshold for zero-based compressed oops. The exact threshold varies, but 26 GB is safe on most systems, but can also be as large as 30 GB on some systems. See [Heap size settings](https://www.elastic.co/guide/en/elasticsearch/reference/current/important-settings.html#heap-size-settings) and [Setting JVM options](https://www.elastic.co/guide/en/elasticsearch/reference/current/jvm-options.html) for more details.
+- `Heap size` should be set to no more than 50% of your physical RAM. Additionally, it shouldn't be set to more than the threshold for zero-based compressed oops. The exact threshold varies, but 26 GB is safe on most systems, but can also be as large as 30 GB on some systems. See [Heap size settings](https://www.elastic.co/docs/deploy-manage/deploy/self-managed/important-settings-configuration#heap-size-settings) and [Setting JVM options](https://www.elastic.co/docs/reference/elasticsearch/jvm-settings) for more details.
 - `refresh_interval` is a per index setting. You may want to adjust that from default `1s` to a bigger value if you don't need data in real-time. This changes how soon you see fresh results. If that's important for you, you should leave it as close as possible to the default value.
-- You might want to raise [`indices.memory.index_buffer_size`](https://www.elastic.co/guide/en/elasticsearch/reference/current/indexing-buffer.html) to 30% or 40% if you have a lot of heavy indexing operations.
+- You might want to raise [`indices.memory.index_buffer_size`](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/indexing-buffer-settings) to 30% or 40% if you have a lot of heavy indexing operations.
 
 ### Advanced search settings
 
@@ -1165,8 +1188,7 @@ due to large volumes of data being indexed:
 1. [Select the **Turn on indexing for advanced search** checkbox](#enable-advanced-search).
 1. Indexing large Git repositories can take a while. To speed up the process, you can [tune for indexing speed](https://www.elastic.co/guide/en/elasticsearch/reference/current/tune-for-indexing-speed.html#tune-for-indexing-speed):
 
-   - You can temporarily increase [`refresh_interval`](https://www.elastic.co/guide/en/elasticsearch/reference/current/indices-refresh.html).
-
+   - You can temporarily increase [`refresh_interval`](https://www.elastic.co/docs/api/doc/elasticsearch/operation/operation-indices-refresh).
    - You can set the number of replicas to 0. This setting controls the number of copies each primary shard of an index has. Thus, having 0 replicas effectively disables the replication of shards across nodes, which should increase the indexing performance. This is an important trade-off in terms of reliability and query performance. It is important to remember to set the replicas to a considered value after the initial indexing is complete.
 
    You can expect a 20% decrease in indexing time. After the indexing is complete, you can set `refresh_interval` and `number_of_replicas` back to their desired values.
@@ -1465,16 +1487,17 @@ If your Elasticsearch index is too large, it might cause
 too much downtime to reindex everything from scratch.
 You cannot automatically find discrepancies and resync an Elasticsearch index,
 but you can inspect the logs for any missing updates.
+These log lines are written at `INFO` level, so the [instance log level](../../administration/logs/_index.md#override-default-log-level) must be `INFO` or lower.
 To recover data more quickly, you can replay:
 
 1. All synced non-repository updates by searching in
    [`elasticsearch.log`](../../administration/logs/_index.md#elasticsearchlog)
-   for [`track_items`](https://gitlab.com/gitlab-org/gitlab/-/blob/1e60ea99bd8110a97d8fc481e2f41cab14e63d31/ee/app/services/elastic/process_bookkeeping_service.rb#L25).
+   for [`track_items`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/services/elastic/process_bookkeeping_service.rb#L53).
    You must send these items again through
    `::Elastic::ProcessBookkeepingService.track!`.
 1. All repository updates by searching in
    [`elasticsearch.log`](../../administration/logs/_index.md#elasticsearchlog)
-   for [`indexing_commit_range`](https://gitlab.com/gitlab-org/gitlab/-/blob/6f9d75dd3898536b9ec2fb206e0bd677ab59bd6d/ee/lib/gitlab/elastic/indexer.rb#L41).
+   for [`indexing_commit_range`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/lib/search/elastic/indexer.rb#L68).
    You must set [`IndexStatus#last_commit/last_wiki_commit`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/models/index_status.rb)
    to the oldest `from_sha` in the logs and then trigger another index of
    the project with [`Search::Elastic::CommitIndexerWorker`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/workers/search/elastic/commit_indexer_worker.rb) and [`ElasticWikiIndexerWorker`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/app/workers/elastic_wiki_indexer_worker.rb).
@@ -1484,4 +1507,4 @@ To recover data more quickly, you can replay:
    You must trigger another `ElasticDeleteProjectWorker`.
 
 You can also take regular
-[Elasticsearch snapshots](https://www.elastic.co/guide/en/elasticsearch/reference/current/snapshot-restore.html) to reduce the time it takes to recover from data loss without reindexing everything from scratch.
+[Elasticsearch snapshots](https://www.elastic.co/docs/deploy-manage/tools/snapshot-and-restore) to reduce the time it takes to recover from data loss without reindexing everything from scratch.

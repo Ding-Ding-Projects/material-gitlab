@@ -10,12 +10,13 @@ module EE
       def execute
         super
 
-        ::Analytics::RefreshCommentsData.for_note(note)&.execute
+        ::Analytics::RefreshCommentsData.for_note(note, eligible_only: true)&.execute
 
         audit_comment_created unless note.system?
         audit_bot_author_comment if note.author.project_bot?
 
         process_duo_code_review_chat
+        process_gitlab_duo_mention
         process_ai_flow_triggers
       end
 
@@ -26,7 +27,7 @@ module EE
 
         ::Gitlab::Audit::Auditor.audit({
           name: 'comment_created',
-          author: note.author,
+          author: comment_created_author,
           scope: note.resource_parent,
           target: note,
           message: "Added comment: #{::Gitlab::UrlBuilder.note_url(note)}",
@@ -42,11 +43,20 @@ module EE
         })
       end
 
+      def comment_created_author
+        session = note.agent_session
+        return note.author unless session
+
+        ::Gitlab::Audit::CompositeIdentityAuthor.new(session.service_account, human_author: session.user)
+      end
+
       def audit_bot_author_comment
+        return unless note.resource_parent
+
         audit_context = {
           name: 'comment_by_project_bot',
           author: note.author,
-          scope: note.project,
+          scope: note.resource_parent,
           target: note,
           message: "Added comment: #{::Gitlab::UrlBuilder.note_url(note)}",
           target_details: {
@@ -69,10 +79,65 @@ module EE
         # We don't want the bot to talk to itself
         return if note.authored_by_duo_bot?
 
-        return unless note.noteable.ai_review_merge_request_allowed?(author)
+        return unless ::Gitlab::Duo::CodeReview.allowed_for_merge_request?(user: author, merge_request: note.noteable)
         return unless note.duo_bot_mentioned?
 
+        # Checked here, not at the endpoints, so draft bulk publish can't bypass it.
+        if ::Gitlab::ApplicationRateLimiter.throttled?(:duo_code_review_mention, scope: { user: author })
+          reply_duo_mention_rate_limited
+          return
+        end
+
         ::MergeRequests::DuoCodeReviewChatWorker.perform_async(note.id)
+      end
+
+      # @note Runs on every issue comment, so the cached checks come before parsing the comment for mentions.
+      #   Merge requests keep Code Review's classifier in process_duo_code_review_chat.
+      def process_gitlab_duo_mention
+        eligibility = ::Ai::DuoWorkflows::GitlabDuo::MentionEligibility
+        return unless note.project && note.for_issue? && eligibility.supported_item?(note.noteable)
+        return unless note.author.gitlab_team_member?
+        # Who may start it, apart from where the flow is available (gitlab_duo_mention_flow, per top-level group).
+        return unless ::Feature.enabled?(:gitlab_duo_mention_flow_users, note.author)
+        return unless eligibility.flow_available?(note.noteable)
+        return unless note.duo_bot_mentioned?
+        # A note a Duo session wrote as the user must not start another session, which could do the same.
+        return if note.duo_created_workflow_link
+
+        # The same budget as merge request mentions: it limits mentions of the bot, not of one flow.
+        if ::Gitlab::ApplicationRateLimiter.throttled?(:duo_code_review_mention, scope: { user: note.author })
+          reply_duo_mention_rate_limited
+          return
+        end
+
+        ::Ai::DuoWorkflows::GitlabDuo::MentionWorker.perform_async(note.id)
+      end
+
+      def reply_duo_mention_rate_limited
+        # One notice per window, so a burst of throttled mentions doesn't become a burst of bot notes.
+        return if ::Gitlab::ApplicationRateLimiter.throttled?(:duo_code_review_mention_limit_notice,
+          scope: { user: note.author })
+
+        duo_code_review_bot = ::Users::Internal.in_organization(note.project.organization_id).duo_code_review_bot
+
+        reply = ::Notes::CreateService.new(
+          note.project,
+          duo_code_review_bot,
+          noteable: note.noteable,
+          note: s_("DuoCodeReview|You've reached the hourly limit for mentioning GitLab Duo, " \
+            "so I can't respond to this. Try again later."),
+          in_reply_to_discussion_id: note.discussion_id,
+          type: note.type
+        ).execute
+
+        return if reply.persisted?
+
+        ::Gitlab::AppLogger.warn(
+          message: "Failed to post Duo mention rate limit reply",
+          noteable_type: note.noteable_type,
+          noteable_id: note.noteable_id,
+          error: reply.errors.full_messages.join(', ')
+        )
       end
 
       def process_ai_flow_triggers
@@ -81,23 +146,77 @@ module EE
           return
         end
 
-        return unless note.author.can?(:trigger_ai_flow, note.project)
+        # The review bot has no Duo seat, so its notes rely on the chain root check in RunService instead.
+        return unless review_bot_chain? || Ability.allowed?(note.author, :trigger_ai_flow, note.project)
 
         lazy_sync_foundational_mention_triggers
 
-        flow_triggers = note.project.ai_flow_triggers.triggered_on(:mention).by_service_accounts(note.mentioned_users)
+        flow_triggers = ::Ai::FlowTrigger.applicable_to_project(
+          note.project,
+          triggered_on: :mention,
+          by_service_accounts: note.mentioned_users
+        )
         return if flow_triggers.empty?
+
+        parent_workflow = creating_workflow
 
         flow_triggers.each do |flow_trigger|
           # We don't want the service account to talk to itself
           next if note.author == flow_trigger.service_account
+          next if flow_posted_mention_blocked?(flow_trigger, parent_workflow)
 
-          if route_mention_through_adapter?(flow_trigger)
-            run_mention_through_adapter(flow_trigger)
-          else
-            run_mention_through_run_service(flow_trigger)
+          with_author_client_ip(parent_workflow) do
+            if route_mention_through_adapter?(flow_trigger)
+              run_mention_through_adapter(flow_trigger, parent_workflow)
+            else
+              run_mention_through_run_service(flow_trigger, parent_workflow)
+            end
           end
         end
+      end
+
+      # @note Only the flow run sees the IP, so the rest of the job keeps running without one. A chained run
+      #   acts for the human who started the chain, not the note author, so it gets none.
+      def with_author_client_ip(parent_workflow)
+        return yield if client_ip.blank? || parent_workflow
+
+        previous_ip = ::Gitlab::IpAddressState.current
+        ::Gitlab::IpAddressState.set_address(client_ip)
+
+        begin
+          yield
+        ensure
+          # IpAddressState.with clears the address rather than restoring it.
+          ::Gitlab::IpAddressState.set_address(previous_ip)
+        end
+      end
+
+      def flow_posted_mention_blocked?(flow_trigger, parent_workflow)
+        session = note.agent_session
+        return false unless session
+
+        parent_workflow.nil? || session.service_account_id == flow_trigger.service_account_id
+      end
+
+      # The link was authorized with :update_duo_workflow when it was created.
+      def creating_workflow
+        return review_bot_workflow if review_bot_chain?
+        return unless ::Feature.enabled?(:ai_flow_trigger_chaining, note.project.root_ancestor)
+
+        note.agent_session
+      end
+
+      # Code Review posts its summary as the review bot, not as the flow's composite identity. Only the
+      # server sets duo_metadata on the bot's notes, so it names the review workflow that wrote them.
+      def review_bot_chain?
+        note.authored_by_duo_bot? &&
+          review_bot_workflow.present? &&
+          ::Feature.enabled?(:ai_flow_trigger_chaining, note.project.root_ancestor)
+      end
+
+      def review_bot_workflow
+        workflow = note.duo_metadata&.workflow
+        workflow if workflow&.project_id == note.project_id
       end
 
       def route_mention_through_adapter?(flow_trigger)
@@ -105,36 +224,63 @@ module EE
         consumer.present? && consumer.item&.foundational?
       end
 
-      def run_mention_through_adapter(flow_trigger)
+      # Only for NON-private projects: a private project's noteable is already
+      # members-only, so forcing the reply internal would cost the
+      # threaded-reply UX for no confidentiality gain. `internal` visibility
+      # still forces it -- any signed-in user on the instance can read those.
+      # Flow opt-in: Ai::Catalog::FoundationalFlow#force_internal_mention_replies.
+      def force_internal_reply?(flow_trigger)
+        return false unless flow_trigger.foundational_flow&.force_internal_mention_replies
+
+        !note.project.private?
+      end
+
+      def run_mention_through_adapter(flow_trigger, parent_workflow)
+        run_service = ::Ai::FlowTriggers::RunService.new(
+          project: note.project,
+          current_user: note.author,
+          resource: note.noteable,
+          flow_trigger: flow_trigger,
+          parent_workflow: parent_workflow
+        )
+
         adapter = ::Ai::Messaging::Adapters::GitlabDuoNote.for_note(
           note,
-          note_author_id: flow_trigger.service_account&.id
+          note_author_id: flow_trigger.service_account&.id,
+          force_internal: force_internal_reply?(flow_trigger),
+          scoped_user_id: chained_scoped_user_id(run_service)
         )
 
         adapter.with_lifecycle_hooks do |callback_context|
-          ::Ai::FlowTriggers::RunService.new(
-            project: note.project,
-            current_user: note.author,
-            resource: note.noteable,
-            flow_trigger: flow_trigger
-          ).execute(mention_run_params.merge(
+          run_service.execute(mention_run_params.merge(
             messaging_callback_context: callback_context
           ))
         end
       end
 
-      def run_mention_through_run_service(flow_trigger)
+      def chained_scoped_user_id(run_service)
+        acting_user = run_service.acting_user
+        acting_user.id if acting_user && acting_user != note.author
+      end
+
+      def run_mention_through_run_service(flow_trigger, parent_workflow)
         ::Ai::FlowTriggers::RunService.new(
           project: note.project,
           current_user: note.author,
           resource: note.noteable,
-          flow_trigger: flow_trigger
+          flow_trigger: flow_trigger,
+          parent_workflow: parent_workflow
         ).execute(mention_run_params)
       end
 
       def mention_run_params
+        conversation = mention_conversation
+
+        # input stays a plain String (consumed as-is by triggering_conversation
+        # and AI_FLOW_INPUT); conversation carries the budgetable form.
         {
-          input: mention_conversation_context,
+          input: conversation.to_s,
+          conversation: conversation,
           event: :mention,
           discussion: note.discussion,
           discussion_id: note.discussion_id,
@@ -144,8 +290,8 @@ module EE
         }
       end
 
-      def mention_conversation_context
-        @mention_conversation_context ||= ::Ai::Notes::ConversationContextBuilder.new(note).build
+      def mention_conversation
+        @mention_conversation ||= ::Ai::Notes::ConversationContextBuilder.new(note).build
       end
 
       def mention_source_context
@@ -157,7 +303,7 @@ module EE
 
         parts = []
         parts << "#{resource_label}: #{resource_url}"
-        parts << "Title: #{title}" if title.present?
+        parts << "Title: #{CGI.escapeHTML(title)}" if title.present?
         parts << "Note: #{note_url}"
         parts.join("\n")
       end
@@ -217,6 +363,8 @@ module EE
         flow_definition.triggers.include?(::Ai::FlowTrigger::EVENT_TYPES[:mention])
       end
 
+      # Intentionally includes inactive triggers: a disabled trigger must not be
+      # re-created as an active duplicate by lazy sync.
       def mention_trigger_exists_for?(service_account)
         note.project.ai_flow_triggers
           .triggered_on(:mention)

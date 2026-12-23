@@ -68,12 +68,16 @@ describe('Google Artifact Registry details page header', () => {
       });
     });
 
-    it('renders alert message when `showError=true`', () => {
-      createComponent({ propsData: { showError: true } });
+    describe('when `showError=true`', () => {
+      beforeEach(() => {
+        createComponent({ propsData: { showError: true } });
+      });
 
-      expect(findAlert().text()).toBe('An error occurred while fetching the artifact details.');
-      expect(findURI().exists()).toBe(false);
-      expect(findOpenInGoogleCloudLink().exists()).toBe(false);
+      it('renders alert message', () => {
+        expect(findAlert().text()).toBe('An error occurred while fetching the artifact details.');
+        expect(findURI().exists()).toBe(false);
+        expect(findOpenInGoogleCloudLink().exists()).toBe(false);
+      });
     });
   });
 });

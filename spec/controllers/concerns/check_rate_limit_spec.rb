@@ -2,11 +2,11 @@
 
 require 'spec_helper'
 
-RSpec.describe CheckRateLimit do
+RSpec.describe CheckRateLimit, feature_category: :rate_limiting do
   let(:key) { :some_key }
-  let(:scope) { [:some, :scope] }
-  let(:request) { instance_double('Rack::Request') }
+  let(:request) { instance_double(Rack::Request) }
   let(:user) { build_stubbed(:user) }
+  let(:scope) { { user: user } }
 
   let(:controller_class) do
     Class.new do
@@ -25,7 +25,7 @@ RSpec.describe CheckRateLimit do
     end
   end
 
-  subject { controller_class.new(request, user) }
+  subject(:controller_instance) { controller_class.new(request, user) }
 
   before do
     allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?)
@@ -35,26 +35,26 @@ RSpec.describe CheckRateLimit do
   describe '#check_rate_limit!' do
     it 'calls ApplicationRateLimiter#throttled_request? with the right arguments' do
       expect(::Gitlab::ApplicationRateLimiter).to receive(:throttled_request?).with(request, user, key, scope: scope).and_return(false)
-      expect(subject).not_to receive(:render)
+      expect(controller_instance).not_to receive(:render)
 
-      subject.check_rate_limit!(key, scope: scope)
+      controller_instance.check_rate_limit!(key, scope: scope)
     end
 
     it 'renders error and logs request if throttled' do
       expect(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).with(key, scope: scope).and_return(true)
       expect(::Gitlab::ApplicationRateLimiter).to receive(:log_request).with(request, :"#{key}_request_limit", user)
-      expect(subject).to receive(:render).with({ plain: _('This endpoint has been requested too many times. Try again later.'), status: :too_many_requests })
+      expect(controller_instance).to receive(:render).with({ plain: _('This endpoint has been requested too many times. Try again later.'), status: :too_many_requests })
 
-      subject.check_rate_limit!(key, scope: scope)
+      controller_instance.check_rate_limit!(key, scope: scope)
     end
 
     it 'redirects back if throttled and redirect_back option is set to true' do
       expect(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).with(key, scope: scope).and_return(true)
       expect(::Gitlab::ApplicationRateLimiter).to receive(:log_request).with(request, :"#{key}_request_limit", user)
-      expect(subject).not_to receive(:render)
-      expect(subject).to receive(:redirect_back_or_default).with(options: { alert: _('This endpoint has been requested too many times. Try again later.') })
+      expect(controller_instance).not_to receive(:render)
+      expect(controller_instance).to receive(:redirect_back_or_default).with(options: { alert: _('This endpoint has been requested too many times. Try again later.') })
 
-      subject.check_rate_limit!(key, scope: scope, redirect_back: true)
+      controller_instance.check_rate_limit!(key, scope: scope, redirect_back: true)
     end
 
     context 'when the bypass header is set' do
@@ -62,22 +62,40 @@ RSpec.describe CheckRateLimit do
         allow(Gitlab::Throttle).to receive(:bypass_header).and_return('SOME_HEADER')
       end
 
-      it 'skips rate limit if set to "1"' do
+      it 'forwards the header value to ApplicationRateLimiter#throttled?' do
         allow(request).to receive(:get_header).with(Gitlab::Throttle.bypass_header).and_return('1')
 
-        expect(::Gitlab::ApplicationRateLimiter).not_to receive(:throttled?)
-        expect(subject).not_to receive(:render)
+        expect(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).with(key, scope: scope, bypass_header: '1')
 
-        subject.check_rate_limit!(key, scope: scope)
+        controller_instance.check_rate_limit!(key, scope: scope)
       end
+    end
+  end
 
-      it 'does not skip rate limit if set to something else than "1"' do
-        allow(request).to receive(:get_header).with(Gitlab::Throttle.bypass_header).and_return('0')
+  describe '#check_rate_limit_by_user_or_ip!' do
+    it 'scopes the check to the current user when signed in' do
+      expect(controller_instance).to receive(:check_rate_limit!).with(key, scope: { user: user }, redirect_back: true)
 
-        expect(::Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+      controller_instance.check_rate_limit_by_user_or_ip!(key, redirect_back: true)
+    end
 
-        subject.check_rate_limit!(key, scope: scope)
+    context 'when the request is anonymous' do
+      subject(:controller_instance) { controller_class.new(request, nil) }
+
+      it 'scopes the check to the request IP address' do
+        allow(request).to receive(:ip).and_return('1.2.3.4')
+
+        expect(controller_instance).to receive(:check_rate_limit!).with(key, scope: { ip: '1.2.3.4' })
+
+        controller_instance.check_rate_limit_by_user_or_ip!(key)
       end
+    end
+
+    it 'passes the block to #check_rate_limit!' do
+      expect(::Gitlab::ApplicationRateLimiter).to receive(:throttled_request?).and_return(true)
+      expect(controller_instance).not_to receive(:render)
+
+      expect { |block| controller_instance.check_rate_limit_by_user_or_ip!(key, &block) }.to yield_control
     end
   end
 end

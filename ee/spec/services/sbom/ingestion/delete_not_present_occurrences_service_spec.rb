@@ -62,18 +62,6 @@ RSpec.describe Sbom::Ingestion::DeleteNotPresentOccurrencesService, feature_cate
           execute
         end
       end
-
-      context 'when sbom_occurrence_ref_es_indexing is disabled' do
-        before do
-          stub_feature_flags(sbom_occurrence_ref_es_indexing: false)
-        end
-
-        it 'does not track the deleted refs in Elasticsearch' do
-          expect(::Elastic::ProcessBookkeepingService).not_to receive(:track!)
-
-          execute
-        end
-      end
     end
 
     context 'when project has occurrences' do
@@ -95,6 +83,22 @@ RSpec.describe Sbom::Ingestion::DeleteNotPresentOccurrencesService, feature_cate
         end
 
         it_behaves_like 'tracks occurrence ref deletions in ES'
+
+        context 'when another transaction is creating the tracked context' do
+          before do
+            service = instance_double(::Security::ProjectTrackedContexts::FindOrCreateService)
+            allow(service).to receive(:execute!)
+              .and_raise(::Security::ProjectTrackedContexts::BusyError, 'Please retry')
+            allow(::Security::ProjectTrackedContexts::FindOrCreateService).to receive(:from_pipeline)
+              .with(pipeline)
+              .and_return(service)
+          end
+
+          it 'raises a BusyError without deleting any refs', :aggregate_failures do
+            expect { execute }.to raise_error(::Security::ProjectTrackedContexts::BusyError, 'Please retry')
+              .and not_change { Sbom::OccurrenceRef.by_tracked_context(tracked_context.id).count }
+          end
+        end
 
         context 'when occurrences have associated vulnerabilities' do
           let(:vulnerabilities) { create_list(:vulnerability, 2, :with_read, project: project) }

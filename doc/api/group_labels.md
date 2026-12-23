@@ -1,7 +1,8 @@
 ---
 stage: Plan
-group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Work Items
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
+description: REST API to create, manage, and delete labels for a group.
 title: Group labels API
 ---
 
@@ -38,8 +39,9 @@ GET /groups/:id/labels
 | `include_ancestor_groups` | boolean | no | Include ancestor groups. Defaults to `true`. |
 | `include_descendant_groups` | boolean | no | Include descendant groups. Defaults to `false`. |
 | `only_group_labels` | boolean | no | Toggle to include only group labels or also project labels. Defaults to `true`. |
-| `search` | string | no | Keyword to filter labels by. |
+| `search` | string | no | Keyword to filter labels by. Returns labels with an exact, case-insensitive name match first. |
 | `archived` | boolean | no | If `true`, returns only archived labels. If unset, returns all labels. |
+{.sortable}
 
 ```shell
 curl \
@@ -95,6 +97,7 @@ GET /groups/:id/labels/:label_id
 | `include_ancestor_groups` | boolean | no | Include ancestor groups. Defaults to `true`. |
 | `include_descendant_groups` | boolean | no | Include descendant groups. Defaults to `false`. |
 | `only_group_labels` | boolean | no | Toggle to include only group labels or also project labels. Defaults to `true`. |
+{.sortable}
 
 ```shell
 curl \
@@ -135,6 +138,7 @@ POST /groups/:id/labels
 | `color`       | string  | yes      | The color of the label given in 6-digit hex notation with leading '#' sign (for example, #FFAABB) or one of the [CSS color names](https://developer.mozilla.org/en-US/docs/Web/CSS/color_value#Color_keywords) |
 | `description` | string  | no       | The description of the label. |
 | `archived`    | boolean | no       | If `true`, marks the label as archived. Default value: `false`. |
+{.sortable}
 
 ```shell
 curl --request POST \
@@ -182,6 +186,7 @@ PUT /groups/:id/labels/:label_id
 | `color`       | string  | no      | The color of the label given in 6-digit hex notation with leading '#' sign (for example, #FFAABB) or one of the [CSS color names](https://developer.mozilla.org/en-US/docs/Web/CSS/color_value#Color_keywords) |
 | `description` | string  | no       | The description of the label. |
 | `archived`    | boolean | no       | If `true`, marks the label as archived. Default value: `false`. |
+{.sortable}
 
 ```shell
 curl --request PUT \
@@ -214,7 +219,22 @@ Example response:
 
 ## Delete a group label
 
+{{< history >}}
+
+- Rate limit [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/267374) in GitLab 19.6 [with a feature flag](../administration/feature_flags/_index.md) named `label_delete_rate_limit`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of the rate limit is controlled by a feature flag. For more information, see the history.
+
 Deletes a group label with a given name.
+
+By default, this endpoint is rate limited to 500 requests every minute for each user.
+The limit is shared with deleting project labels and with deleting labels in the UI.
+Administrators can change the limit with the `label_delete_limit` [application setting](settings.md#available-settings).
+After you reach the limit, you receive
+[`429 Too Many Requests`](rest/troubleshooting.md#status-codes).
 
 ```plaintext
 DELETE /groups/:id/labels/:label_id

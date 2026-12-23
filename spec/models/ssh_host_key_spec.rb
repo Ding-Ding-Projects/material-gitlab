@@ -47,9 +47,10 @@ RSpec.describe SshHostKey do
 
   def stub_ssh_keyscan(args, status: true, stdout: "", stderr: "")
     stdin = StringIO.new
-    stdout = double(:stdout, read: stdout)
-    stderr = double(:stderr, read: stderr)
-    wait_thr = double(:wait_thr, value: double(success?: status))
+    stdout = StringIO.new(stdout)
+    stderr = StringIO.new(stderr)
+    process_status = instance_double(Process::Status, success?: status)
+    wait_thr = instance_double(Process::Waiter, value: process_status)
 
     expect(Open3).to receive(:popen3).with({}, 'ssh-keyscan', *args).and_yield(stdin, stdout, stderr, wait_thr)
 
@@ -111,7 +112,7 @@ RSpec.describe SshHostKey do
     end
   end
 
-  describe '#fingerprints', :use_clean_rails_memory_store_caching do
+  describe '#fingerprints with explicit fingerprint values', :use_clean_rails_memory_store_caching do
     it 'returns an array of indexed fingerprints when the cache is filled' do
       stub_reactive_cache(ssh_host_key, known_hosts: known_hosts)
 
@@ -229,6 +230,8 @@ RSpec.describe SshHostKey do
     context 'DNS rebinding protection enabled' do
       before do
         stub_application_setting(dns_rebinding_protection_enabled: true)
+        # CI may set proxy env vars, which make UrlBlocker skip DNS resolution.
+        stub_env(Gitlab::HTTP_V2::UrlBlocker::HTTP_PROXY_ENV_VARS.index_with(nil))
       end
 
       it 'sends an address as well as hostname to ssh-keyscan' do
@@ -245,6 +248,16 @@ RSpec.describe SshHostKey do
 
   describe 'URL validation' do
     let(:url) { 'ssh://127.0.0.1' }
+
+    context 'when the URL is blank' do
+      where(:url) { [nil, ''] }
+
+      with_them do
+        it 'raises an invalid URL error' do
+          expect { ssh_host_key }.to raise_error(ArgumentError, "Invalid URL")
+        end
+      end
+    end
 
     context 'when local requests are not allowed' do
       before do

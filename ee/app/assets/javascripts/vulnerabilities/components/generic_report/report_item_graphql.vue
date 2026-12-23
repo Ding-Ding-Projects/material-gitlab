@@ -1,20 +1,33 @@
 <script>
+import { defineAsyncComponent } from 'vue';
+
 const GRAPHQL_TYPENAME_TO_COMPONENT_MAP = {
-  VulnerabilityDetailUrl: () => import('./types/report_type_url.vue'),
-  VulnerabilityDetailDiff: () => import('./types/report_type_diff.vue'),
-  VulnerabilityDetailCode: () => import('./types/report_type_code.vue'),
-  VulnerabilityDetailFileLocation: () => import('./types/report_type_file_location.vue'),
-  VulnerabilityDetailModuleLocation: () => import('./types/report_type_module_location.vue'),
-  VulnerabilityDetailCommit: () => import('./types/report_type_commit.vue'),
-  VulnerabilityDetailValue: () => import('./types/report_type_value.vue'),
-  VulnerabilityDetailText: () => import('./types/report_type_value.vue'),
-  VulnerabilityDetailMarkdown: () =>
-    import('~/vue_shared/components/markdown/markdown_content.vue'),
-  VulnerabilityDetailBoolean: () => import('./types/report_type_value.vue'),
-  VulnerabilityDetailInt: () => import('./types/report_type_value.vue'),
-  VulnerabilityDetailList: () => import('./types/report_type_list_graphql.vue'),
-  VulnerabilityDetailNamedList: () => import('./types/report_type_named_list_graphql.vue'),
-  VulnerabilityDetailTable: () => import('./types/report_type_table_graphql.vue'),
+  VulnerabilityDetailUrl: defineAsyncComponent(() => import('./types/report_type_url.vue')),
+  VulnerabilityDetailDiff: defineAsyncComponent(() => import('./types/report_type_diff.vue')),
+  VulnerabilityDetailCode: defineAsyncComponent(() => import('./types/report_type_code.vue')),
+  VulnerabilityDetailFileLocation: defineAsyncComponent(
+    () => import('./types/report_type_file_location.vue'),
+  ),
+  VulnerabilityDetailModuleLocation: defineAsyncComponent(
+    () => import('./types/report_type_module_location.vue'),
+  ),
+  VulnerabilityDetailCommit: defineAsyncComponent(() => import('./types/report_type_commit.vue')),
+  VulnerabilityDetailValue: defineAsyncComponent(() => import('./types/report_type_value.vue')),
+  VulnerabilityDetailText: defineAsyncComponent(() => import('./types/report_type_value.vue')),
+  VulnerabilityDetailMarkdown: defineAsyncComponent(
+    () => import('~/vue_shared/components/markdown/markdown_content.vue'),
+  ),
+  VulnerabilityDetailBoolean: defineAsyncComponent(() => import('./types/report_type_value.vue')),
+  VulnerabilityDetailInt: defineAsyncComponent(() => import('./types/report_type_value.vue')),
+  VulnerabilityDetailList: defineAsyncComponent(
+    () => import('./types/report_type_list_graphql.vue'),
+  ),
+  VulnerabilityDetailNamedList: defineAsyncComponent(
+    () => import('./types/report_type_named_list_graphql.vue'),
+  ),
+  VulnerabilityDetailTable: defineAsyncComponent(
+    () => import('./types/report_type_table_graphql.vue'),
+  ),
 };
 
 export const GRAPHQL_TYPENAMES = Object.keys(GRAPHQL_TYPENAME_TO_COMPONENT_MAP);

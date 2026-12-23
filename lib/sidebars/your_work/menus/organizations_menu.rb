@@ -6,12 +6,20 @@ module Sidebars
       class OrganizationsMenu < ::Sidebars::Menu
         override :link
         def link
-          organizations_path
+          organizations_path(organization_path: nil)
         end
 
         override :title
         def title
           _('Organizations')
+        end
+
+        override :badge
+        def badge
+          # Only GitLab.com has linked organizations in beta, not self-managed or Dedicated
+          return unless ::Gitlab.com? # rubocop:disable Gitlab/AvoidGitlabInstanceChecks -- not a SaaS feature entitlement
+
+          { label: _('Beta') }
         end
 
         override :sprite_icon
@@ -22,11 +30,8 @@ module Sidebars
         override :render?
         def render?
           return false unless context.current_user
-          return false unless Feature.enabled?(:ui_for_organizations, context.current_user)
 
-          return context.current_user.has_active_non_default_organization? if Gitlab.com? # rubocop:disable Gitlab/AvoidGitlabInstanceChecks -- use Gitlab.com? for now to keep simple. May refactor to SaaS feature in the future
-
-          true
+          ::Organizations::Release.enrolled?(context.current_user, flag: :your_work_sidebar_org_menu_item)
         end
 
         override :active_routes

@@ -49,36 +49,48 @@ describe('Repository last commit component', () => {
     expect(findUserAvatarLink().props('imgAlt')).toBe("Test authorName's avatar");
   });
 
-  it('hides author component when author does not exist', () => {
-    createComponent({ commitMock: { author: null } });
+  describe('when author does not exist', () => {
+    beforeEach(() => {
+      createComponent({ commitMock: { author: null } });
+    });
 
-    expect(findUserLink().exists()).toBe(false);
-    expect(findUserAvatarLink().exists()).toBe(false);
+    it('hides author component', () => {
+      expect(findUserLink().exists()).toBe(false);
+      expect(findUserAvatarLink().exists()).toBe(false);
+    });
   });
 
-  it('truncates author name when commit spans less than 3 lines', () => {
-    createComponent({ span: 2 });
+  describe('when commit spans less than 3 lines', () => {
+    beforeEach(() => {
+      createComponent({ span: 2 });
+    });
 
-    expect(findCommitterWrapper().classes()).toEqual([
-      'committer',
-      'gl-basis-full',
-      'gl-truncate',
-      'gl-text-sm',
-      'gl-inline-flex',
-    ]);
-    expect(findUserLink().classes()).toEqual([
-      'commit-author-link',
-      'js-user-link',
-      'gl-inline-block',
-      'gl-truncate',
-    ]);
+    it('truncates author name', () => {
+      expect(findCommitterWrapper().classes()).toEqual([
+        'committer',
+        'gl-basis-full',
+        'gl-text-sm',
+        'gl-truncate',
+        'gl-inline-flex',
+      ]);
+      expect(findUserLink().classes()).toEqual([
+        'commit-author-link',
+        'js-user-link',
+        'gl-inline-block',
+        'gl-truncate',
+      ]);
+    });
   });
 
-  it('does not render description expander when description is null', () => {
-    createComponent();
+  describe('when description is null', () => {
+    beforeEach(() => {
+      createComponent();
+    });
 
-    expect(findTextExpander().exists()).toBe(false);
-    expect(findCommitRowDescription().exists()).toBe(false);
+    it('does not render description expander', () => {
+      expect(findTextExpander().exists()).toBe(false);
+      expect(findCommitRowDescription().exists()).toBe(false);
+    });
   });
 
   describe('when the description is present', () => {
@@ -98,13 +110,17 @@ describe('Repository last commit component', () => {
       expect(findTextExpander().props('selected')).toBe(false);
     });
 
-    it('expands commit description when clicking expander', async () => {
-      findTextExpander().vm.$emit('click');
-      await nextTick();
+    describe('when clicking expander', () => {
+      beforeEach(async () => {
+        findTextExpander().vm.$emit('click');
+        await nextTick();
+      });
 
-      expect(findCommitRowDescription().classes('!gl-block')).toBe(true);
-      expect(findTextExpander().classes('open')).toBe(true);
-      expect(findTextExpander().props('selected')).toBe(true);
+      it('expands commit description', () => {
+        expect(findCommitRowDescription().classes('!gl-block')).toBe(true);
+        expect(findTextExpander().classes('open')).toBe(true);
+        expect(findTextExpander().props('selected')).toBe(true);
+      });
     });
   });
 
@@ -145,7 +161,7 @@ describe('Repository last commit component', () => {
 
     beforeEach(() => createComponent({ commitMock: commitMockWithDifferentCommitter }));
 
-    it('displays committer information when committer differs from author', () => {
+    it('displays committer information', () => {
       const text = findCommitterWrapper().text();
 
       expect(text).toContain('John Doe');
@@ -155,7 +171,7 @@ describe('Repository last commit component', () => {
       expect(text).toContain('committed');
     });
 
-    it('displays committer avatar when committer avatar URL is provided', () => {
+    it('displays committer avatar', () => {
       expect(findUserAvatarImages().at(0).props()).toMatchObject({
         size: 16,
         imgSrc: commitMockWithDifferentCommitter.committerAvatarUrl,

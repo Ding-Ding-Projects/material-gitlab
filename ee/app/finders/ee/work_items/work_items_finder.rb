@@ -61,7 +61,6 @@ module EE
 
       def group_namespace_ids
         return if params[:project_id] || params[:projects]
-        return unless include_group_work_items?
 
         related_groups_with_access.select(:id)
       end

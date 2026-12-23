@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Metrics::WebTransaction do
+RSpec.describe Gitlab::Metrics::WebTransaction, feature_category: :scalability do
   let(:env) { {} }
   let(:transaction) { described_class.new(env) }
 
@@ -28,7 +28,7 @@ RSpec.describe Gitlab::Metrics::WebTransaction do
     end
 
     it 'removes the transaction from the current thread upon completion' do
-      transaction.run {}
+      transaction.run { nil }
 
       expect(Thread.current[described_class::THREAD_KEY]).to be_nil
       expect(described_class.current).to be_nil
@@ -64,8 +64,8 @@ RSpec.describe Gitlab::Metrics::WebTransaction do
   describe '#labels' do
     context 'when request goes to Grape endpoint' do
       before do
-        route = double(:route, request_method: 'GET', path: '/:version/projects/:id/archive(.:format)', origin: '/:version/projects/:id/archive')
-        endpoint = double(:endpoint, route: route,
+        route = instance_double(Grape::Router::Route, request_method: 'GET', path: '/:version/projects/:id/archive(.:format)', origin: '/:version/projects/:id/archive')
+        endpoint = instance_double(Grape::Endpoint, route: route,
           options: { for: API::Projects, path: [":id/archive"] },
           namespace: "/projects")
 
@@ -85,11 +85,11 @@ RSpec.describe Gitlab::Metrics::WebTransaction do
       end
 
       it 'contains only the labels defined for transactions' do
-        expect(transaction.labels.keys).to contain_exactly(*described_class::BASE_LABEL_KEYS)
+        expect(transaction.labels.keys).to match_array(described_class::BASE_LABEL_KEYS)
       end
 
       it 'does not provide labels if route infos are missing' do
-        endpoint = double(:endpoint)
+        endpoint = instance_double(Grape::Endpoint)
         allow(endpoint).to receive(:route).and_raise
 
         env['api.endpoint'] = endpoint
@@ -97,11 +97,10 @@ RSpec.describe Gitlab::Metrics::WebTransaction do
         expect(transaction.labels).to eq({})
       end
 
-      it 'does not provide labels when the route has no path' do
-        # Grape 2.4 hands a Grape::Router::GreedyRoute to route_info for
-        # 405/OPTIONS responses; it responds to #path but returns nil.
-        route = double(:route, request_method: nil, path: nil, origin: nil)
-        endpoint = double(:endpoint, route: route,
+      it 'does not provide labels for the routes Grape generates for OPTIONS and 405 responses' do
+        declared_route = API::API.routes.find { |route| route.request_method == 'GET' }
+        route = Grape::Router::GreedyRoute.new(declared_route.pattern, endpoint: nil, allow_header: 'GET')
+        endpoint = instance_double(Grape::Endpoint, route: route,
           options: { for: API::Projects, path: [":id/archive"] },
           namespace: "/projects")
 
@@ -112,11 +111,11 @@ RSpec.describe Gitlab::Metrics::WebTransaction do
     end
 
     context 'when request goes to ActionController' do
-      let(:request) { double(:request, format: double(:format, ref: :html)) }
-      let(:controller_class) { double(:controller_class, name: 'TestController') }
+      let(:request) { instance_double(ActionDispatch::Request, format: instance_double(Mime::Type, ref: :html)) }
+      let(:controller_class) { class_double(ActionController::Base, name: 'TestController') }
 
       before do
-        controller = double(:controller, class: controller_class, action_name: 'show', request: request)
+        controller = instance_double(ActionController::Base, class: controller_class, action_name: 'show', request: request)
         env['action_controller.instance'] = controller
       end
 
@@ -125,11 +124,11 @@ RSpec.describe Gitlab::Metrics::WebTransaction do
       end
 
       it 'contains only the labels defined for transactions' do
-        expect(transaction.labels.keys).to contain_exactly(*described_class::BASE_LABEL_KEYS)
+        expect(transaction.labels.keys).to match_array(described_class::BASE_LABEL_KEYS)
       end
 
       context 'when the request content type is not :html' do
-        let(:request) { double(:request, format: double(:format, ref: :json)) }
+        let(:request) { instance_double(ActionDispatch::Request, format: instance_double(Mime::Type, ref: :json)) }
 
         it 'appends the mime type to the transaction action' do
           expect(transaction.labels).to eq({ controller: 'TestController', action: 'show.json', feature_category: ::Gitlab::FeatureCategories::FEATURE_CATEGORY_DEFAULT, endpoint_id: 'TestController#show' })
@@ -137,7 +136,7 @@ RSpec.describe Gitlab::Metrics::WebTransaction do
       end
 
       context 'when the request content type is not' do
-        let(:request) { double(:request, format: double(:format, ref: 'http://example.com')) }
+        let(:request) { instance_double(ActionDispatch::Request, format: instance_double(Mime::Type, ref: 'http://example.com')) }
 
         it 'does not append the MIME type to the transaction action' do
           expect(transaction.labels).to eq({ controller: 'TestController', action: 'show', feature_category: ::Gitlab::FeatureCategories::FEATURE_CATEGORY_DEFAULT, endpoint_id: 'TestController#show' })
@@ -160,9 +159,9 @@ RSpec.describe Gitlab::Metrics::WebTransaction do
   end
 
   it_behaves_like 'transaction metrics with labels' do
-    let(:request) { double(:request, format: double(:format, ref: :html)) }
-    let(:controller_class) { double(:controller_class, name: 'TestController') }
-    let(:controller) { double(:controller, class: controller_class, action_name: 'show', request: request) }
+    let(:request) { instance_double(ActionDispatch::Request, format: instance_double(Mime::Type, ref: :html)) }
+    let(:controller_class) { class_double(ActionController::Base, name: 'TestController') }
+    let(:controller) { instance_double(ActionController::Base, class: controller_class, action_name: 'show', request: request) }
 
     let(:transaction_obj) { described_class.new({ 'action_controller.instance' => controller }) }
     let(:labels) { { controller: 'TestController', action: 'show', feature_category: 'projects', endpoint_id: 'TestController#show' } }

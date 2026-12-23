@@ -6,7 +6,11 @@ module Import
       self.table_name = 'import_offline_configurations'
 
       KNOWN_IMPORT_HOSTS = %w[github.com bitbucket.org gitea.com].freeze
-      S3_BUCKET_REGEXP = %r{\A[a-z0-9.\-]*\z}
+      S3_BUCKET_REGEXP = %r{\A[a-z0-9.-]*\z}
+
+      # The export prefix is used to build object storage keys (see Import::Offline::ObjectKeyBuilder),
+      # so only allow characters that cannot change the key path.
+      EXPORT_PREFIX_REGEXP = /\A[a-zA-Z0-9\-_]+\z/
 
       # The only fields fog-google needs to authenticate with a service account
       # key. The API accepts the key as a pasted JSON string, which we flatten
@@ -36,6 +40,7 @@ module Import
       validates :provider, :bucket, :export_prefix, presence: true
       validates :provider, inclusion: { in: :supported_providers }
       validates :bucket, length: { minimum: 3, maximum: 63 }, format: { with: S3_BUCKET_REGEXP }
+      validates :export_prefix, format: { with: EXPORT_PREFIX_REGEXP }
       validates :object_storage_credentials, json_schema: {
         filename: 'import_offline_configuration_aws_s3_credentials', size_limit: 64.kilobytes
       }, if: :aws?
@@ -92,6 +97,29 @@ module Import
       # @return [Array<HashWithIndifferentAccess>] hashes with :full_path and :path keys for each project
       def project_paths_for(parent_source_full_path)
         child_paths_for(parent_source_full_path, 'project_')
+      end
+
+      # Returns the top-level groups in the export, that is, paths with no "/".
+      #
+      # @return [Array<String>] the source full path of each top-level group
+      def root_group_paths
+        entity_prefix_mapping.filter_map do |full_path, entity_prefix|
+          next if full_path.include?('/')
+          next unless entity_prefix.start_with?('group_')
+
+          full_path
+        end
+      end
+
+      # Returns the paths whose top-level ancestor was not exported. They cannot be
+      # imported without inventing the missing ancestor groups, so importing an
+      # entire export skips them.
+      #
+      # @return [Array<String>] the source full path of each unreachable entity
+      def paths_without_exported_root
+        roots = root_group_paths.to_set
+
+        entity_prefix_mapping.keys.reject { |full_path| roots.include?(full_path.split('/', 2).first) }
       end
 
       def endpoint

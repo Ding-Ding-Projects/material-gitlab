@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::Catalog::ItemConsumers::ResolveServiceAccountService, feature_category: :workflow_catalog do
+RSpec.describe Ai::Catalog::ItemConsumers::ResolveServiceAccountService, feature_category: :ai_catalog_curation do
   using RSpec::Parameterized::TableSyntax
   include Ai::Catalog::TestHelpers
 
@@ -102,6 +102,47 @@ RSpec.describe Ai::Catalog::ItemConsumers::ResolveServiceAccountService, feature
       include_examples 'no consumer found for container'
       include_examples 'no service account found for container'
       include_examples 'resolves service account for container'
+    end
+
+    context 'when the top-level group has an inheritance consumer' do
+      let_it_be(:item) { create(:ai_catalog_flow, :public) }
+      let_it_be(:inheritance_consumer) { create(:ai_catalog_item_consumer, :inheritance, group: group, item: item) }
+
+      where(:container_name) { %i[group subgroup group_project subgroup_project] }
+
+      with_them do
+        let(:container) { public_send(container_name) }
+
+        it 'resolves the inheritance consumer service account' do
+          expect(result).to be_success
+          expect(result.payload[:service_account]).to eq(inheritance_consumer.service_account)
+        end
+
+        context 'when the ai_catalog_group_inherited_consumers feature flag is disabled' do
+          before do
+            stub_feature_flags(ai_catalog_group_inherited_consumers: false)
+          end
+
+          it 'returns an error', :aggregate_failures do
+            expect(result).to be_error
+            expect(result.message).to eq('No item consumer found for the root namespace.')
+          end
+        end
+      end
+    end
+
+    context 'when the top-level group has a direct consumer and the feature flag is disabled' do
+      let(:container) { group_project }
+
+      before do
+        stub_feature_flags(ai_catalog_group_inherited_consumers: false)
+        create_item_consumer(group, service_account)
+      end
+
+      it 'resolves the direct consumer service account' do
+        expect(result).to be_success
+        expect(result.payload[:service_account]).to eq(service_account)
+      end
     end
   end
 

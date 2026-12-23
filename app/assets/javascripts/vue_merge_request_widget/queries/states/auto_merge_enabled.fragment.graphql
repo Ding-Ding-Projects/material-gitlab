@@ -5,7 +5,7 @@ fragment autoMergeEnabled on MergeRequest {
     id
     name
     username
-    webUrl
+    webPath
     avatarUrl
   }
   targetBranch

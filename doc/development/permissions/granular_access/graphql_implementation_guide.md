@@ -60,13 +60,28 @@ For the naming conventions, see [Naming Permissions](../conventions.md#naming-pe
 
 #### Determining the Permission Name for Types and Mutations
 
-When implementing granular PAT authorization, name permissions based on what the type **represents** or what the mutation **does**, not the GraphQL schema structure.
+When implementing granular PAT authorization, name permissions based on what the type represents or what the mutation does, not the GraphQL schema structure.
 
 **Examples:**
 
 - Type `IssueType` → represents reading issues → permission name is `read_issue`
 - Mutation `Mutations::Issues::Create` → creates an issue → permission name is `create_issue`
 - Type `ProjectType` → represents reading project data → permission name is `read_project`
+
+#### Check the same permission for users
+
+Check the same permissions for users as for tokens.
+Pass them to `authorize` on the type, mutation, or resolver, or to `authorize:` on the field:
+
+```ruby
+authorize :update_issue
+authorize_granular_token permissions: :update_issue, boundary_argument: :project_path, boundary_type: :project
+```
+
+`bundle exec rake gitlab:permissions:validate` fails when a type, mutation, or field declares
+different permissions in `authorize` and in its granular token directive.
+The entries in `config/authz/graphql/permission_mismatch_todo.txt` existed before the check was added.
+Do not add entries to it.
 
 #### Common Patterns
 
@@ -96,10 +111,12 @@ Prefer to add your raw permissions to an existing assignable permission instead 
 wherever that makes sense. Assignable permissions are user-facing: each new one is displayed in the
 token creation UI, and its name is stored in the database for every token that selects it.
 If you remove or rename an assignable permission later, it is a breaking change, while a raw permission
-inside an existing assignable permission can be renamed or moved freely. Only create a new
+inside an existing assignable permission can be renamed freely. Moving a raw permission to another
+assignable permission changes what existing tokens can do. Only create a new
 assignable permission when the raw permissions represent a capability that users should be able to
-grant separately from the existing assignable permissions for that resource. For the impact of each
-kind of change, see
+grant separately from the existing assignable permissions for that resource.
+For the criteria, see [Choose the granularity](assignable_permissions.md#choose-the-granularity).
+For the impact of each kind of change, see
 [Maintaining Assignable Permissions](assignable_permissions.md#maintaining-assignable-permissions).
 
 Follow the instructions in the [Assignable Permissions](assignable_permissions.md) documentation to create or update assignable permission YAML files. This step is the same for both REST API and GraphQL implementations.
@@ -113,7 +130,7 @@ Use the `authorize_granular_token` method to declare permissions on types and mu
 **Method Signature:**
 
 ```ruby
-authorize_granular_token(permissions:, boundary_type: nil, boundary: nil, boundary_argument: nil, boundaries: nil, skip_reason: nil)
+authorize_granular_token(permissions:, boundary_type: nil, boundary: nil, boundary_argument: nil, boundaries: nil, skip_reason: nil, per_target: false)
 ```
 
 **Parameters:**
@@ -125,8 +142,9 @@ authorize_granular_token(permissions:, boundary_type: nil, boundary: nil, bounda
 | `boundary` | Symbol representing the method to call on the resolved object to extract the boundary (for example, `:project`). Use `:itself` when the resolved object is the Project or Group itself (for example, on `ProjectType` and `GroupType`). Use `:user` or `:instance` for standalone resources. |
 | `boundary_argument` | Symbol representing the argument name containing the boundary path (for example, `:project_path`). |
 | `boundaries` | Array of boundary hashes for resources that support multiple boundary types. Each hash requires a `boundary_type` key and can include `boundary` or `boundary_argument`. For more details, see [Multiple boundaries](#multiple-boundaries). |
-| `traversal` | Set to `true` on a per-field directive (passed through `granular_scope_directive`) for entry-point fields. Passing it to a type-level `authorize_granular_token` raises an `ArgumentError`. For more details, see [Entry-point fields](#entry-point-fields). Not currently enforced. |
 | `skip_reason` | Symbol declaring that a type intentionally opts out of granular-token authorization. Use instead of `permissions:` and a boundary, not alongside them. For more details, see [Skip authorization with `skip_reason`](#skip-authorization-with-skip_reason). |
+| `per_target` | Set to `true` on a mutation whose targets can belong to several projects or groups. Use with `boundary_type` only. For more details, see [Mutations with targets in several boundaries](#mutations-with-targets-in-several-boundaries). |
+| `assignable_when` | Optional. Array of condition symbols the current user must meet for the permission to be offered in the token creation UI. Applies to every boundary declared by the call, including every entry in `boundaries:`. Any hash inside `boundaries:` can also set its own `assignable_when`, which adds conditions for that boundary only. Not a security control. For more details, see [Tag conditionally available types and mutations](#tag-conditionally-available-types-and-mutations). |
 
 **For object types:**
 
@@ -244,43 +262,34 @@ For an instance runner, `runner.owner` returns a `User`, so neither the project 
 directive matches, and the standalone `instance` boundary applies.
 For more details, see [Multiple boundaries](graphql_architecture.md#multiple-boundaries).
 
-#### Entry-point fields
+#### Mutations with targets in several boundaries
 
-> [!note]
-> `traversal` is declared on the directive but is not currently enforced by `GranularScopeAuthorization`.
-> A field marked `traversal: true` enforces the listed permissions like any other field.
-> Enforcement is pending reimplementation. `Query.group` and `Query.project` do not currently
-> declare the directive, and fields without granular-token directives do not perform granular
-> checks themselves.
-
-Top-level fields that resolve a boundary from a path argument, such as
-`Query.group(fullPath:)` and `Query.project(fullPath:)`, do not expose data
-themselves. Downstream fields enforce the actual permissions. Use
-`traversal: true` on the directive so the entry point requires only that the
-token is scoped to the boundary, not the listed permission.
+A bulk mutation can take a list of IDs whose records belong to different projects or groups,
+so no single argument names the boundary. Declare such a mutation with `per_target: true`
+and the `boundary_type` of its targets, without `boundary` or `boundary_argument`:
 
 ```ruby
-field :group, Types::GroupType,
-  null: true,
-  resolver: Resolvers::GroupResolver,
-  description: "Find a group.",
-  directives: granular_scope_directive(
-    permissions: :read_group, boundary_argument: :full_path, boundary_type: :group,
-    traversal: true
-  )
+class BulkSeverityOverride < BaseMutation
+  authorize_granular_token permissions: :update_vulnerability_severity, boundary_type: :project,
+    per_target: true
+
+  def resolve(vulnerability_ids:, **)
+    authorize_granular_token_targets!(projects_of(vulnerability_ids))
+
+    # ...
+  end
+end
 ```
 
-Without `traversal: true` on such a directive, a token scoped to a child
-resource (for example, `read_member`) cannot reach the parent in GraphQL, even
-though the equivalent REST endpoint allows it. With `traversal: true`, the
-token reaches the parent and only the downstream fields the user queries
-enforce specific permissions.
+The token is not checked before the mutation resolves.
+In `resolve`, the mutation must check the token on the project or group of every target, before it changes anything:
 
-The `permissions:` argument is still required because it documents the boundary
-the entry point operates on, even though the field itself does not enforce it.
+- `authorize_granular_token_targets!(containers)` raises when the token does not cover one of the projects or groups.
+- `granular_token_permits?(container)` returns `true` or `false`.
+  Use it when the mutation skips or reports a denied target instead of failing.
 
-`traversal: true` only applies to `project` and `group` boundary types. For all
-other boundary types, the listed permissions are enforced as normal.
+Both also deny a legacy token on a target whose top-level group enforces fine-grained tokens.
+`BaseMutation` raises an error when a mutation that declares `per_target: true` resolves without calling either method.
 
 #### Traversal between authorized types
 
@@ -304,9 +313,9 @@ query {
 }
 ```
 
-An automatic skip of the owner type's directive on traversal fields, so that a
-token with only `read_member` could reach members through the group, was
-previously implemented and is pending reimplementation. Do not rely on it.
+An automatic skip of the owner type's directive, so that a token with only
+`read_member` could reach members through the group, was previously
+implemented and is pending reimplementation. Do not rely on it.
 
 #### Skip authorization with `skip_reason`
 
@@ -328,6 +337,136 @@ to declare either a directive or a skip. Types that predate this requirement are
 listed in `config/authz/graphql/authorization_todo.txt`. Do not add new entries to
 that file. You cannot combine `skip_reason:` with `permissions:` or a boundary
 argument.
+
+A deprecated mutation, and an object type reachable only through deprecated fields, do not
+need a directive. Without one, they deny granular tokens until they are removed.
+
+#### Declare the permission of a type that relies on its parent
+
+A type that skips with `skip_reason: :parent_authorizes` relies on the permission of the
+type that returns it, and that permission can differ from parent to parent.
+Instead, declare the permission that the type's data needs with `parent_authorizes:`:
+
+```ruby
+class VulnerabilityIdentifierType < BaseObject
+  authorize_granular_token parent_authorizes: :read_vulnerability
+end
+```
+
+The type still skips its own check. Every field that returns the type checks the declared
+permission instead, before the field's resolver runs:
+
+- On a type with its own directive, the field checks the permission on the boundary of the
+  field's parent object. The field uses the directives of the parent type to find the boundary.
+- A field with its own directive uses that directive.
+
+To choose the permission, follow [Assignable permissions](assignable_permissions.md).
+If anyone who can read the parent already sees the type's data, add the permission to the
+parent's assignable permission. Tokens then keep the access they have.
+If the data needs more than the parent's read permission, give the permission its own
+assignable permission, and add a `rename_granular_scope_permission` migration that adds
+the new assignable permission to tokens that hold the parent's.
+For more information, see
+[Removing raw permissions from an assignable permission](assignable_permissions.md#removing-raw-permissions-from-an-assignable-permission).
+
+If the fields that return the type check different permissions for the user, no single declared
+permission fits all of them. Keep `skip_reason: :parent_authorizes` on the type, and give every
+field that returns it from a type with its own directive a directive with the permission of
+that field's user check.
+
+The `gitlab:permissions:validate` Rake task checks the fields that do not run the check
+at runtime, and the declared permission:
+
+- A field with its own directive must include the declared permission.
+- A root `Query` or `Subscription` field must have its own directive.
+- A mutation whose payload returns the type must have its own granular token check.
+- A field on another skipped type must be reached only through fields that check the declared permission,
+  or through mutations with their own granular token check.
+- The declared permission must belong to an assignable permission for each boundary type of the
+  parent, and must be an ability of the project or group policy.
+  On public projects and groups, a granular token gets the permissions that anonymous users have.
+- A non-null field must not return a type whose permission is outside the parent's assignable
+  permissions, because a denied check would return `null` for the parent.
+- A field without its own directive that returns an interface or union needs all possible types
+  to declare the same permission. Otherwise, give the field its own directive.
+
+Types that a type with its own directive returns through a field without its own directive,
+but that have not declared a permission yet, are listed in `config/authz/graphql/authorization_todo.txt` as `parent_authorizes:` entries.
+Do not add new entries.
+
+#### Types that are an attribute of their parent
+
+Some types hold no data of their own. They describe whichever parent returns them, for example
+an access level, a set of permissions, or a diff, and the permission that fits them depends on
+the parent. Such a type keeps `skip_reason: :parent_authorizes`, declares no permission, and is
+listed in `config/authz/graphql/parent_attribute_types.yml` with the types whose fields may return it:
+
+```yaml
+AccessLevel:
+  - Group
+  - Project
+  - ProjectMember
+```
+
+A field that returns a listed type checks nothing more at runtime, so the type is authorized by the
+check of the parent that returns it.
+
+The `gitlab:permissions:validate` Rake task requires every field that returns a listed type to be
+on one of its listed parents. A listed parent must be one of these:
+
+- A type with its own granular token directive.
+- A type that declares a `parent_authorizes:` permission.
+- Another listed type.
+- The payload of a mutation that has its own granular token check.
+
+A type without a directive needs no entry, because it denies granular tokens. A root `Query`
+or `Subscription` type cannot be a listed parent, so a root field cannot return a listed type.
+The task also reports a listed parent that no longer returns the type.
+
+Before you list a type, check that its data is part of each parent, so that a token that can
+read the parent can read it. If the type holds data of its own, declare its permission with
+`parent_authorizes:` instead.
+
+#### Tag conditionally available types and mutations
+
+When a type, mutation, or resolver restricts access beyond membership, for
+example to administrators, tag it with `assignable_when` so the restriction
+is visible to the permissions tooling:
+
+```ruby
+class InstanceAuditEventType < BaseObject
+  authorize_granular_token permissions: :read_audit_event, boundary: :instance, boundary_type: :instance,
+    assignable_when: [:admin]
+end
+```
+
+The conditions apply to every directive the call emits: the primary
+boundary and every entry in `boundaries:`.
+
+Each hash inside `boundaries:` can also set its own
+`assignable_when`. Use this when the call declares several boundaries but
+only one of them is restricted. The conditions on the hash add to the
+call-level conditions for that boundary only:
+
+```ruby
+authorize_granular_token permissions: :create_runner,
+  boundaries: [
+    { boundary_argument: :project_id, boundary_type: :project },
+    { boundary_argument: :group_id, boundary_type: :group },
+    { boundary: :instance, boundary_type: :instance, assignable_when: [:admin] }
+  ]
+```
+
+The tag describes the restriction. It does not enforce it. The type or
+mutation must still enforce the restriction itself, for example with
+`authorize :admin_all_resources` or an admin check in the resolver.
+
+The validation task rejects unknown condition names, as it does for REST
+endpoints.
+
+The validation task checks these tags against the conditions declared in
+the assignable permission YAML file. For more information, see
+[Conditionally Assignable Permissions](assignable_permissions.md#conditionally-assignable-permissions).
 
 ### Step 6: Add Authorization Tests
 
@@ -365,6 +504,36 @@ it_behaves_like 'authorizing granular token permissions for GraphQL', :<permissi
 end
 ```
 
+#### For requests that check more than one boundary
+
+A request can return types that check their permissions on different boundaries.
+For example, `PipelineExecutionProjectSchedule` checks its permission on the policy
+management project, while the project it is read through checks `read_project` on the project.
+Set `additional_boundaries` to the other boundaries and the permissions checked on each.
+Each key is the name of a `let` that holds the project or group, or `:user`, `:instance`
+or `:all_memberships` for a standalone boundary:
+
+```ruby
+it_behaves_like 'authorizing granular token permissions for GraphQL', :read_project,
+  additional_boundaries: { policy_management_project: :read_pipeline_execution_project_schedule } do
+  let(:user) { current_user }
+  let(:boundary_object) { project }
+  let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+end
+```
+
+A standalone key always names that boundary, never a `let`: `:user` is the user boundary
+even when a `let(:user)` exists.
+
+The granular token holds a scope for `boundary_object` and one for each additional boundary.
+For each additional boundary, the shared example also checks a token without its scope.
+That token must get a successful response with every root field, but less data than a token
+with every scope.
+
+That check sends the request twice in one example: first without the scope, then with every scope.
+Use `additional_boundaries` for queries. A mutation fails the check when a token without the
+additional scope cannot run it, and runs twice when it can.
+
 #### For types that skip authorization
 
 When a type declares `skip_reason: :parent_authorizes`, verify that its data is returned when the
@@ -391,7 +560,7 @@ The `boundary_object` must match the `boundary_type`:
 | `:user` | `:user` |
 | `:instance` | `:instance` |
 
-**Important:** When the boundary object is a `:project` or `:group`, the `user` must be a member of that namespace (project or group) for the authorization to be granted.
+**Important:** When the boundary object is a `:project` or `:group`, the `user` must have access to that namespace (project or group) for the authorization to be granted.
 
 **What These Tests Verify:**
 
@@ -399,8 +568,8 @@ The `boundary_object` must match the `boundary_type`:
 - Legacy tokens are denied access when the boundary's top-level group enforces fine-grained tokens
 - Users with the required permission granted in a granular PAT are allowed access
 - Users without the required permission are denied access. Unauthorized queries return `null` data with a `200` response, while unauthorized mutations return a top-level GraphQL error
+- For each boundary in `additional_boundaries`, a token without its scope still gets every root field, but less data than a token with every scope
 - The authorization system correctly evaluates the granular scope against the type/mutation's permission requirements
-- The feature flag `granular_personal_access_tokens` is properly enforced (denies access when disabled)
 
 ### Step 7: Manual Validation
 
@@ -411,9 +580,6 @@ The `boundary_object` must match the `boundary_type`:
 In Rails console, create a granular PAT for a user:
 
 ```ruby
-# Enable feature flag
-Feature.enable(:granular_personal_access_tokens)
-
 user = User.human.first
 
 # Create granular token
@@ -466,14 +632,21 @@ IO.popen('pbcopy', 'w') { |f| f.puts "curl \"http://#{Gitlab.host_with_port}/api
    The task also runs as a Lefthook pre-push hook. Among other checks, it fails when:
 
    - An object type or mutation has neither a granular-token directive nor a `skip_reason:`,
-     unless it is grandfathered in `config/authz/graphql/authorization_todo.txt`.
+     unless it is deprecated, or grandfathered in `config/authz/graphql/authorization_todo.txt`.
    - A permission in a directive is not part of any assignable permission.
    - The directive's `boundary_type` does not match the assignable permission's `boundaries`.
    - A `skip_reason:` is not defined in `lib/tasks/gitlab/permissions/graphql/skip_reasons.rb`.
    - A directive declares both `skip_reason:` and `permissions:`.
-   - A permission in a directive has no authorization test. Each type, mutation, or field declaring
-     the permission needs its own test per boundary type. This is strictly enforced with no
-     grandfathered exceptions, so add the test in the same merge request as the declaration.
+   - A type skipped with `parent_authorizes` declares no permission, and a type with its own granular
+     token check returns it through a field without its own directive.
+     Types listed in `config/authz/graphql/parent_attribute_types.yml` are exempt, and so are types
+     grandfathered in `config/authz/graphql/authorization_todo.txt` as `parent_authorizes:` entries.
+   - A field that returns a type declared with `parent_authorizes:` does not check the declared permission.
+   - A type listed in `parent_attribute_types.yml` declares a `parent_authorizes:` permission, or a field
+     returns it from a type that is not one of its [listed parents](#types-that-are-an-attribute-of-their-parent).
+     Fields on a type without a granular token directive are exempt, because that type denies granular tokens.
+     The root `Query` and `Subscription` types and mutation payloads are not exempt.
+   - The `assignable_when` conditions do not match the tags on the code using the permission.
    - The generated reference documentation is out of date.
 
 ## See Also

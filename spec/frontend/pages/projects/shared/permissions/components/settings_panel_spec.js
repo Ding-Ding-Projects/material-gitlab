@@ -2,6 +2,7 @@ import { GlCard, GlSprintf, GlToggle, GlFormCheckbox } from '@gitlab/ui';
 import { shallowMountExtended, mountExtended } from 'helpers/vue_test_utils_helper';
 import ProjectFeatureSetting from '~/pages/projects/shared/permissions/components/project_feature_setting.vue';
 import CiCatalogSettings from '~/pages/projects/shared/permissions/components/ci_catalog_settings.vue';
+import CascadingLockIcon from '~/namespaces/cascading_settings/components/cascading_lock_icon.vue';
 import settingsPanel from '~/pages/projects/shared/permissions/components/settings_panel.vue';
 import {
   featureAccessLevel,
@@ -15,6 +16,7 @@ import {
   VISIBILITY_LEVEL_PUBLIC_INTEGER,
 } from '~/visibility_level/constants';
 import ConfirmDanger from '~/vue_shared/components/confirm_danger/confirm_danger.vue';
+import PolicyEnforcedSetting from '~/vue_shared/components/settings/policy_enforced_setting.vue';
 
 const defaultProps = {
   currentSettings: {
@@ -42,6 +44,7 @@ const defaultProps = {
     lfsEnabled: true,
     emailsEnabled: true,
     packagesEnabled: true,
+    packageRegistryAllowAnyoneToPullOption: true,
     showDefaultAwardEmojis: true,
     warnAboutPotentiallyUnwantedCharacters: true,
     extendedPratExpiryWebhooksExecute: false,
@@ -142,6 +145,13 @@ describe('Settings Panel', () => {
   const findEmailSettings = () => wrapper.findComponent({ ref: 'email-settings' });
   const findShowDiffPreviewSetting = () =>
     wrapper.findComponent({ ref: 'enable-diff-preview-settings' });
+  const findEmailsLockIcon = () => findEmailSettings().findComponent(CascadingLockIcon);
+  const findEmailsCheckboxInput = () =>
+    findEmailSettings().findComponent(GlFormCheckbox).find('input');
+  const findEmailsEnabledHiddenInput = () =>
+    wrapper.find('input[name="project[project_setting_attributes][emails_enabled]"]');
+  const findDiffPreviewHiddenInput = () =>
+    wrapper.find('input[name="project[project_setting_attributes][show_diff_preview_in_email]"]');
   const findShowDefaultAwardEmojis = () =>
     wrapper.find('input[name="project[project_setting_attributes][show_default_award_emojis]"]');
   const findWarnAboutPuc = () =>
@@ -190,7 +200,7 @@ describe('Settings Panel', () => {
       expect(findProjectVisibilityLevelInput().attributes('disabled')).toBeDefined();
     });
 
-    it.each`
+    describe.each`
       option                               | allowedOptions                                                                                            | disabled
       ${VISIBILITY_LEVEL_PRIVATE_INTEGER}  | ${[VISIBILITY_LEVEL_PRIVATE_INTEGER, VISIBILITY_LEVEL_INTERNAL_INTEGER, VISIBILITY_LEVEL_PUBLIC_INTEGER]} | ${false}
       ${VISIBILITY_LEVEL_PRIVATE_INTEGER}  | ${[VISIBILITY_LEVEL_INTERNAL_INTEGER, VISIBILITY_LEVEL_PUBLIC_INTEGER]}                                   | ${true}
@@ -198,11 +208,12 @@ describe('Settings Panel', () => {
       ${VISIBILITY_LEVEL_INTERNAL_INTEGER} | ${[VISIBILITY_LEVEL_PRIVATE_INTEGER, VISIBILITY_LEVEL_PUBLIC_INTEGER]}                                    | ${true}
       ${VISIBILITY_LEVEL_PUBLIC_INTEGER}   | ${[VISIBILITY_LEVEL_PRIVATE_INTEGER, VISIBILITY_LEVEL_INTERNAL_INTEGER, VISIBILITY_LEVEL_PUBLIC_INTEGER]} | ${false}
       ${VISIBILITY_LEVEL_PUBLIC_INTEGER}   | ${[VISIBILITY_LEVEL_PRIVATE_INTEGER, VISIBILITY_LEVEL_INTERNAL_INTEGER]}                                  | ${true}
-    `(
-      'sets disabled to $disabled for the visibility option $option when given $allowedOptions',
-      ({ option, allowedOptions, disabled }) => {
+    `('when given $allowedOptions', ({ option, allowedOptions, disabled }) => {
+      beforeEach(() => {
         wrapper = mountComponent({ allowedVisibilityOptions: allowedOptions });
+      });
 
+      it(`sets disabled to ${disabled} for the visibility option ${option}`, () => {
         const attributeValue = findProjectVisibilityLevelInput()
           .find(`option[value="${option}"]`)
           .attributes('disabled');
@@ -210,8 +221,8 @@ describe('Settings Panel', () => {
         const expected = disabled ? 'disabled' : undefined;
 
         expect(attributeValue).toBe(expected);
-      },
-    );
+      });
+    });
 
     it('should set the visibility level description based upon the selected visibility level', () => {
       wrapper = mountComponent({ stubs: { GlSprintf, GlCard } });
@@ -237,6 +248,59 @@ describe('Settings Panel', () => {
       });
 
       expect(findRequestAccessEnabledInput().exists()).toBe(false);
+    });
+
+    describe('request access policy enforcement', () => {
+      const enforcement = {
+        mode: 'enforce',
+        policy: { name: 'Lock request access', webPath: '/groups/acme/-/security/policy_store/7' },
+        message: null,
+      };
+
+      const findRequestAccessCheckbox = () =>
+        wrapper.findComponent(PolicyEnforcedSetting).findComponent(GlFormCheckbox);
+
+      it('passes the request access rows to the wrapper', () => {
+        wrapper = mountComponent({
+          currentSettings: { visibilityLevel: VISIBILITY_LEVEL_INTERNAL_INTEGER },
+          requestAccessEnforcements: [enforcement],
+        });
+
+        expect(wrapper.findComponent(PolicyEnforcedSetting).props('enforcements')).toEqual([
+          enforcement,
+        ]);
+      });
+
+      describe('when a policy enforces the setting and the flag is on', () => {
+        it('disables the checkbox', () => {
+          wrapper = mountComponent({
+            currentSettings: { visibilityLevel: VISIBILITY_LEVEL_INTERNAL_INTEGER },
+            requestAccessEnforcements: [enforcement],
+            glFeatures: { policyStoreSettingEnforcement: true },
+            stubs: { GlCard, PolicyEnforcedSetting },
+          });
+
+          expect(findRequestAccessCheckbox().props('disabled')).toBe(true);
+          expect(wrapper.findByTestId('policy-enforced-setting-lock').exists()).toBe(true);
+          expect(
+            wrapper.find(`#${findRequestAccessCheckbox().attributes('aria-describedby')}`).exists(),
+          ).toBe(true);
+          expect(wrapper.find('label button').exists()).toBe(false);
+        });
+      });
+
+      describe('when the flag is off', () => {
+        it('keeps the checkbox enabled', () => {
+          wrapper = mountComponent({
+            currentSettings: { visibilityLevel: VISIBILITY_LEVEL_INTERNAL_INTEGER },
+            requestAccessEnforcements: [enforcement],
+            stubs: { GlCard, PolicyEnforcedSetting },
+          });
+
+          expect(findRequestAccessCheckbox().props('disabled')).toBe(false);
+          expect(findRequestAccessCheckbox().attributes('aria-describedby')).toBeUndefined();
+        });
+      });
     });
 
     it('does not require confirmation if the visibility is reduced', async () => {
@@ -267,13 +331,15 @@ describe('Settings Panel', () => {
         expect(findConfirmDangerButton().exists()).toBe(true);
       });
 
-      it('emits the `confirm` event when the reduce visibility warning is confirmed', async () => {
-        expect(wrapper.emitted('confirm')).toBeUndefined();
+      describe('when the reduce visibility warning is confirmed', () => {
+        it('emits the `confirm` event', async () => {
+          expect(wrapper.emitted('confirm')).toBeUndefined();
 
-        await setProjectVisibilityLevel(VISIBILITY_LEVEL_PRIVATE_INTEGER);
-        await findConfirmDangerButton().vm.$emit('confirm');
+          await setProjectVisibilityLevel(VISIBILITY_LEVEL_PRIVATE_INTEGER);
+          await findConfirmDangerButton().vm.$emit('confirm');
 
-        expect(wrapper.emitted('confirm')).toHaveLength(1);
+          expect(wrapper.emitted('confirm')).toHaveLength(1);
+        });
       });
     });
   });
@@ -303,24 +369,28 @@ describe('Settings Panel', () => {
   });
 
   describe('Repository', () => {
-    it('should set the repository help text when the visibility level is set to private', () => {
-      wrapper = mountComponent({
-        currentSettings: { visibilityLevel: VISIBILITY_LEVEL_PRIVATE_INTEGER },
-      });
+    describe('when the visibility level is set to private', () => {
+      it('should set the repository help text', () => {
+        wrapper = mountComponent({
+          currentSettings: { visibilityLevel: VISIBILITY_LEVEL_PRIVATE_INTEGER },
+        });
 
-      expect(findRepositoryFeatureProjectRow().props('helpText')).toBe(
-        'View and edit files in this project.',
-      );
+        expect(findRepositoryFeatureProjectRow().props('helpText')).toBe(
+          'View and edit files in this project.',
+        );
+      });
     });
 
-    it('should set the repository help text with a read access warning when the visibility level is set to non-private', () => {
-      wrapper = mountComponent({
-        currentSettings: { visibilityLevel: VISIBILITY_LEVEL_PUBLIC_INTEGER },
-      });
+    describe('when the visibility level is set to non-private', () => {
+      it('should set the repository help text with a read access warning', () => {
+        wrapper = mountComponent({
+          currentSettings: { visibilityLevel: VISIBILITY_LEVEL_PUBLIC_INTEGER },
+        });
 
-      expect(findRepositoryFeatureProjectRow().props('helpText')).toBe(
-        'View and edit files in this project. When set to %{em_start}Everyone With Access%{em_end} non-project members have only read access.',
-      );
+        expect(findRepositoryFeatureProjectRow().props('helpText')).toBe(
+          'View and edit files in this project. When set to %{em_start}Everyone With Access%{em_end} non-project members have only read access.',
+        );
+      });
     });
 
     describe('when repositoryAccessLevel changed', () => {
@@ -346,56 +416,68 @@ describe('Settings Panel', () => {
   });
 
   describe('Merge requests', () => {
-    it('should enable the merge requests access level input when the repository is enabled', () => {
-      wrapper = mountComponent({
-        currentSettings: { repositoryAccessLevel: featureAccessLevel.EVERYONE },
-      });
+    describe('when the repository is enabled', () => {
+      it('should enable the merge requests access level input', () => {
+        wrapper = mountComponent({
+          currentSettings: { repositoryAccessLevel: featureAccessLevel.EVERYONE },
+        });
 
-      expect(findMergeRequestsAccessLevelInput().props('disabledInput')).toBe(false);
+        expect(findMergeRequestsAccessLevelInput().props('disabledInput')).toBe(false);
+      });
     });
 
-    it('should disable the merge requests access level input when the repository is disabled', () => {
-      wrapper = mountComponent({
-        currentSettings: { repositoryAccessLevel: featureAccessLevel.NOT_ENABLED },
-      });
+    describe('when the repository is disabled', () => {
+      it('should disable the merge requests access level input', () => {
+        wrapper = mountComponent({
+          currentSettings: { repositoryAccessLevel: featureAccessLevel.NOT_ENABLED },
+        });
 
-      expect(findMergeRequestsAccessLevelInput().props('disabledInput')).toBe(true);
+        expect(findMergeRequestsAccessLevelInput().props('disabledInput')).toBe(true);
+      });
     });
   });
 
   describe('Forks', () => {
-    it('should enable the forking access level input when the repository is enabled', () => {
-      wrapper = mountComponent({
-        currentSettings: { repositoryAccessLevel: featureAccessLevel.EVERYONE },
-      });
+    describe('when the repository is enabled', () => {
+      it('should enable the forking access level input', () => {
+        wrapper = mountComponent({
+          currentSettings: { repositoryAccessLevel: featureAccessLevel.EVERYONE },
+        });
 
-      expect(findForkingAccessLevelInput().props('disabledInput')).toBe(false);
+        expect(findForkingAccessLevelInput().props('disabledInput')).toBe(false);
+      });
     });
 
-    it('should disable the forking access level input when the repository is disabled', () => {
-      wrapper = mountComponent({
-        currentSettings: { repositoryAccessLevel: featureAccessLevel.NOT_ENABLED },
-      });
+    describe('when the repository is disabled', () => {
+      it('should disable the forking access level input', () => {
+        wrapper = mountComponent({
+          currentSettings: { repositoryAccessLevel: featureAccessLevel.NOT_ENABLED },
+        });
 
-      expect(findForkingAccessLevelInput().props('disabledInput')).toBe(true);
+        expect(findForkingAccessLevelInput().props('disabledInput')).toBe(true);
+      });
     });
   });
 
   describe('CI/CD', () => {
-    it('should enable the builds access level input when the repository is enabled', () => {
-      wrapper = mountComponent({
-        currentSettings: { repositoryAccessLevel: featureAccessLevel.EVERYONE },
-      });
+    describe('when the repository is enabled', () => {
+      it('should enable the builds access level input', () => {
+        wrapper = mountComponent({
+          currentSettings: { repositoryAccessLevel: featureAccessLevel.EVERYONE },
+        });
 
-      expect(findBuildsAccessLevelInput().props('disabledInput')).toBe(false);
+        expect(findBuildsAccessLevelInput().props('disabledInput')).toBe(false);
+      });
     });
 
-    it('should disable the builds access level input when the repository is disabled', () => {
-      wrapper = mountComponent({
-        currentSettings: { repositoryAccessLevel: featureAccessLevel.NOT_ENABLED },
-      });
+    describe('when the repository is disabled', () => {
+      it('should disable the builds access level input', () => {
+        wrapper = mountComponent({
+          currentSettings: { repositoryAccessLevel: featureAccessLevel.NOT_ENABLED },
+        });
 
-      expect(findBuildsAccessLevelInput().props('disabledInput')).toBe(true);
+        expect(findBuildsAccessLevelInput().props('disabledInput')).toBe(true);
+      });
     });
   });
 
@@ -484,22 +566,26 @@ describe('Settings Panel', () => {
       expect(findLFSSettingsRow().props('helpPath')).toBe(defaultProps.lfsHelpPath);
     });
 
-    it('should enable the LFS input when the repository is enabled', () => {
-      wrapper = mountComponent({
-        currentSettings: { repositoryAccessLevel: featureAccessLevel.EVERYONE },
-        lfsAvailable: true,
-      });
+    describe('when the repository is enabled', () => {
+      it('should enable the LFS input', () => {
+        wrapper = mountComponent({
+          currentSettings: { repositoryAccessLevel: featureAccessLevel.EVERYONE },
+          lfsAvailable: true,
+        });
 
-      expect(findLFSFeatureToggle().props('disabled')).toBe(false);
+        expect(findLFSFeatureToggle().props('disabled')).toBe(false);
+      });
     });
 
-    it('should disable the LFS input when the repository is disabled', () => {
-      wrapper = mountComponent({
-        currentSettings: { repositoryAccessLevel: featureAccessLevel.NOT_ENABLED },
-        lfsAvailable: true,
-      });
+    describe('when the repository is disabled', () => {
+      it('should disable the LFS input', () => {
+        wrapper = mountComponent({
+          currentSettings: { repositoryAccessLevel: featureAccessLevel.NOT_ENABLED },
+          lfsAvailable: true,
+        });
 
-      expect(findLFSFeatureToggle().props('disabled')).toBe(true);
+        expect(findLFSFeatureToggle().props('disabled')).toBe(true);
+      });
     });
 
     it('has label for toggle', () => {
@@ -511,23 +597,25 @@ describe('Settings Panel', () => {
       expect(findLFSFeatureToggle().props('label')).toBe(settingsPanel.i18n.lfsLabel);
     });
 
-    it('should not change lfsEnabled when disabling the repository', async () => {
-      // mount over shallowMount, because we are aiming to test rendered state of toggle
-      wrapper = mountComponent({ currentSettings: { lfsEnabled: true } }, mountExtended);
+    describe('when disabling the repository', () => {
+      it('should not change lfsEnabled', async () => {
+        // mount over shallowMount, because we are aiming to test rendered state of toggle
+        wrapper = mountComponent({ currentSettings: { lfsEnabled: true } }, mountExtended);
 
-      const repositoryFeatureToggleButton = findRepositoryFeatureSetting().find('button');
-      const lfsFeatureToggleButton = findLFSFeatureToggle().find('button');
-      const isToggleButtonChecked = (toggleButton) => toggleButton.classes('is-checked');
+        const repositoryFeatureToggleButton = findRepositoryFeatureSetting().find('button');
+        const lfsFeatureToggleButton = findLFSFeatureToggle().find('button');
+        const isToggleButtonChecked = (toggleButton) => toggleButton.classes('is-checked');
 
-      // assert the initial state
-      expect(isToggleButtonChecked(lfsFeatureToggleButton)).toBe(true);
-      expect(isToggleButtonChecked(repositoryFeatureToggleButton)).toBe(true);
+        // assert the initial state
+        expect(isToggleButtonChecked(lfsFeatureToggleButton)).toBe(true);
+        expect(isToggleButtonChecked(repositoryFeatureToggleButton)).toBe(true);
 
-      await repositoryFeatureToggleButton.trigger('click');
+        await repositoryFeatureToggleButton.trigger('click');
 
-      expect(isToggleButtonChecked(repositoryFeatureToggleButton)).toBe(false);
-      // LFS toggle should still be checked
-      expect(isToggleButtonChecked(lfsFeatureToggleButton)).toBe(true);
+        expect(isToggleButtonChecked(repositoryFeatureToggleButton)).toBe(false);
+        // LFS toggle should still be checked
+        expect(isToggleButtonChecked(lfsFeatureToggleButton)).toBe(true);
+      });
     });
 
     describe.each`
@@ -641,7 +729,7 @@ describe('Settings Panel', () => {
       },
     );
 
-    it.each`
+    describe.each`
       initialProjectVisibilityLevel        | newProjectVisibilityLevel            | initialAccessLevel                    | expectedAccessLevel
       ${VISIBILITY_LEVEL_PRIVATE_INTEGER}  | ${VISIBILITY_LEVEL_INTERNAL_INTEGER} | ${featureAccessLevel.NOT_ENABLED}     | ${featureAccessLevel.NOT_ENABLED}
       ${VISIBILITY_LEVEL_PRIVATE_INTEGER}  | ${VISIBILITY_LEVEL_INTERNAL_INTEGER} | ${featureAccessLevel.PROJECT_MEMBERS} | ${featureAccessLevel.EVERYONE}
@@ -660,30 +748,34 @@ describe('Settings Panel', () => {
       ${VISIBILITY_LEVEL_PUBLIC_INTEGER}   | ${VISIBILITY_LEVEL_INTERNAL_INTEGER} | ${featureAccessLevel.NOT_ENABLED}     | ${featureAccessLevel.NOT_ENABLED}
       ${VISIBILITY_LEVEL_PUBLIC_INTEGER}   | ${VISIBILITY_LEVEL_INTERNAL_INTEGER} | ${FEATURE_ACCESS_LEVEL_ANONYMOUS}     | ${featureAccessLevel.EVERYONE}
     `(
-      'changes access level when project visibility level changed',
-      async ({
+      'when the project visibility level changes from $initialProjectVisibilityLevel to $newProjectVisibilityLevel and the access level is $initialAccessLevel',
+      ({
         initialProjectVisibilityLevel,
         newProjectVisibilityLevel,
         initialAccessLevel,
         expectedAccessLevel,
       }) => {
-        wrapper = mountComponent({
-          packagesAvailable: true,
-          currentSettings: {
-            visibilityLevel: initialProjectVisibilityLevel,
-            packageRegistryAccessLevel: initialAccessLevel,
-          },
+        beforeEach(async () => {
+          wrapper = mountComponent({
+            packagesAvailable: true,
+            currentSettings: {
+              visibilityLevel: initialProjectVisibilityLevel,
+              packageRegistryAccessLevel: initialAccessLevel,
+            },
+          });
+
+          await findProjectVisibilityLevelInput().vm.$emit('input', newProjectVisibilityLevel);
         });
 
-        await findProjectVisibilityLevelInput().vm.$emit('input', newProjectVisibilityLevel);
-
-        expect(wrapper.vm.packageRegistryAccessLevel).toBe(expectedAccessLevel);
+        it('changes access level', () => {
+          expect(wrapper.vm.packageRegistryAccessLevel).toBe(expectedAccessLevel);
+        });
       },
     );
   });
 
   describe('Pages', () => {
-    it.each`
+    describe.each`
       visibilityLevel                      | pagesAccessControlForced | output
       ${VISIBILITY_LEVEL_PRIVATE_INTEGER}  | ${true}                  | ${[featureAccessLevelMembers, featureAccessLevelEveryone]}
       ${VISIBILITY_LEVEL_PRIVATE_INTEGER}  | ${false}                 | ${[featureAccessLevelMembers, featureAccessLevelEveryone, { value: FEATURE_ACCESS_LEVEL_ANONYMOUS, label: 'Everyone' }]}
@@ -692,17 +784,21 @@ describe('Settings Panel', () => {
       ${VISIBILITY_LEVEL_PUBLIC_INTEGER}   | ${true}                  | ${[featureAccessLevelMembers, featureAccessLevelEveryone]}
       ${VISIBILITY_LEVEL_PUBLIC_INTEGER}   | ${false}                 | ${[featureAccessLevelMembers, featureAccessLevelEveryone, { value: FEATURE_ACCESS_LEVEL_ANONYMOUS, label: 'Everyone' }]}
     `(
-      'renders correct options when pagesAccessControlForced is $pagesAccessControlForced and visibilityLevel is $visibilityLevel',
-      async ({ visibilityLevel, pagesAccessControlForced, output }) => {
-        wrapper = mountComponent({
-          pagesAvailable: true,
-          pagesAccessControlEnabled: true,
-          pagesAccessControlForced,
+      'when pagesAccessControlForced is $pagesAccessControlForced and visibilityLevel is $visibilityLevel',
+      ({ visibilityLevel, pagesAccessControlForced, output }) => {
+        beforeEach(async () => {
+          wrapper = mountComponent({
+            pagesAvailable: true,
+            pagesAccessControlEnabled: true,
+            pagesAccessControlForced,
+          });
+
+          await findProjectVisibilityLevelInput().trigger('change', visibilityLevel);
         });
 
-        await findProjectVisibilityLevelInput().trigger('change', visibilityLevel);
-
-        expect(findPagesAccessLevels().props('options')).toStrictEqual(output);
+        it('renders correct options', () => {
+          expect(findPagesAccessLevels().props('options')).toStrictEqual(output);
+        });
       },
     );
 
@@ -753,6 +849,58 @@ describe('Settings Panel', () => {
 
       expect(findEmailSettings().exists()).toBe(false);
     });
+
+    describe('when a parent group turned email notifications off', () => {
+      const emailsLockedByAncestor = { fullName: 'Platform engineering', path: '/platform' };
+
+      beforeEach(() => {
+        wrapper = mountComponent(
+          {
+            canDisableEmails: false,
+            canSetDiffPreviewInEmail: true,
+            emailsLockedByAncestor,
+            currentSettings: { emailsEnabled: false },
+          },
+          mountExtended,
+        );
+      });
+
+      it('shows the row locked, with a lock icon that names the group', () => {
+        expect(findEmailSettings().props('locked')).toBe(true);
+        expect(findEmailsLockIcon().props()).toMatchObject({
+          ancestorNamespace: emailsLockedByAncestor,
+          isLockedByGroupAncestor: true,
+          isLockedByApplicationSettings: false,
+        });
+      });
+
+      it('disables the checkbox', () => {
+        expect(findEmailsCheckboxInput().attributes('disabled')).toBeDefined();
+      });
+
+      it('submits neither email setting, so saving keeps the project values', () => {
+        expect(findEmailsCheckboxInput().exists()).toBe(true);
+        expect(findEmailsEnabledHiddenInput().exists()).toBe(false);
+        expect(findDiffPreviewHiddenInput().exists()).toBe(false);
+      });
+    });
+
+    describe('when no group turned email notifications off', () => {
+      beforeEach(() => {
+        wrapper = mountComponent(
+          { canDisableEmails: true, canSetDiffPreviewInEmail: true },
+          mountExtended,
+        );
+      });
+
+      it('shows the row unlocked and submits both settings', () => {
+        expect(findEmailSettings().props('locked')).toBe(false);
+        expect(findEmailsLockIcon().exists()).toBe(false);
+        expect(findEmailsCheckboxInput().attributes('disabled')).toBeUndefined();
+        expect(findEmailsEnabledHiddenInput().attributes('value')).toBe('true');
+        expect(findDiffPreviewHiddenInput().exists()).toBe(true);
+      });
+    });
   });
 
   describe('Show Diff Preview in Email', () => {
@@ -773,45 +921,49 @@ describe('Settings Panel', () => {
       expect(findShowDiffPreviewSetting().exists()).toBe(false);
     });
 
-    it('disables the checkbox when emails are disabled', async () => {
-      wrapper = mountComponent(
-        {
-          canDisableEmails: true,
-          canSetDiffPreviewInEmail: true,
-        },
-        mountExtended,
-      );
+    describe('when emails are disabled', () => {
+      it('disables the checkbox', async () => {
+        wrapper = mountComponent(
+          {
+            canDisableEmails: true,
+            canSetDiffPreviewInEmail: true,
+          },
+          mountExtended,
+        );
 
-      // It seems like we need the "interactivity" to ensure that the disabled
-      // attribute appears.
-      await findEmailSettings().findComponent(GlFormCheckbox).find('input').setChecked(false);
-      expect(
-        findShowDiffPreviewSetting()
-          .findComponent(GlFormCheckbox)
-          .find('input')
-          .attributes('disabled'),
-      ).toBe('disabled');
+        // It seems like we need the "interactivity" to ensure that the disabled
+        // attribute appears.
+        await findEmailSettings().findComponent(GlFormCheckbox).find('input').setChecked(false);
+        expect(
+          findShowDiffPreviewSetting()
+            .findComponent(GlFormCheckbox)
+            .find('input')
+            .attributes('disabled'),
+        ).toBe('disabled');
+      });
     });
 
-    it('Updates the hidden value when toggled', async () => {
-      wrapper = mountComponent(
-        {
-          canDisableEmails: true,
-          canSetDiffPreviewInEmail: true,
-          emailsEnabled: true,
-        },
-        mountExtended,
-      );
-      const originalHiddenInputValue = findShowDiffPreviewSetting()
-        .find('input[type="hidden"]')
-        .attributes('value');
-      await findShowDiffPreviewSetting()
-        .findComponent(GlFormCheckbox)
-        .find('input')
-        .setChecked(false);
-      expect(
-        findShowDiffPreviewSetting().find('input[type="hidden"]').attributes('value'),
-      ).not.toEqual(originalHiddenInputValue);
+    describe('when toggled', () => {
+      it('Updates the hidden value', async () => {
+        wrapper = mountComponent(
+          {
+            canDisableEmails: true,
+            canSetDiffPreviewInEmail: true,
+            emailsEnabled: true,
+          },
+          mountExtended,
+        );
+        const originalHiddenInputValue = findShowDiffPreviewSetting()
+          .find('input[type="hidden"]')
+          .attributes('value');
+        await findShowDiffPreviewSetting()
+          .findComponent(GlFormCheckbox)
+          .find('input')
+          .setChecked(false);
+        expect(
+          findShowDiffPreviewSetting().find('input[type="hidden"]').attributes('value'),
+        ).not.toEqual(originalHiddenInputValue);
+      });
     });
   });
 
@@ -901,51 +1053,57 @@ describe('Settings Panel', () => {
       expect(findPipelineExecutionPolicySettings().exists()).toBe(false);
     });
 
-    it('shows pipeline execution policies toggle when policies are available', () => {
-      wrapper = mountComponent({
-        policySettingsAvailable: true,
-      });
+    describe('when policies are available', () => {
+      it('shows pipeline execution policies toggle', () => {
+        wrapper = mountComponent({
+          policySettingsAvailable: true,
+        });
 
-      expect(findPipelineExecutionPolicySettings().exists()).toBe(true);
+        expect(findPipelineExecutionPolicySettings().exists()).toBe(true);
+      });
     });
 
-    it('disables the checkbox when the setting is locked', () => {
-      wrapper = mountComponent(
-        {
-          policySettingsAvailable: true,
-          sppRepositoryPipelineAccessLocked: true,
-        },
-        mountExtended,
-      );
+    describe('when the setting is locked', () => {
+      it('disables the checkbox', () => {
+        wrapper = mountComponent(
+          {
+            policySettingsAvailable: true,
+            sppRepositoryPipelineAccessLocked: true,
+          },
+          mountExtended,
+        );
 
-      expect(
-        findPipelineExecutionPolicySettings()
+        expect(
+          findPipelineExecutionPolicySettings()
+            .findComponent(GlFormCheckbox)
+            .find('input')
+            .attributes('disabled'),
+        ).toBe('disabled');
+      });
+    });
+
+    describe('when toggled', () => {
+      it('updates the hidden value', async () => {
+        wrapper = mountComponent(
+          {
+            policySettingsAvailable: true,
+            currentSettings: { sppRepositoryPipelineAccess: true },
+          },
+          mountExtended,
+        );
+        const originalHiddenInputValue = findPipelineExecutionPolicySettings()
+          .find('input[type="hidden"]')
+          .attributes('value');
+
+        await findPipelineExecutionPolicySettings()
           .findComponent(GlFormCheckbox)
           .find('input')
-          .attributes('disabled'),
-      ).toBe('disabled');
-    });
+          .setChecked(false);
 
-    it('updates the hidden value when toggled', async () => {
-      wrapper = mountComponent(
-        {
-          policySettingsAvailable: true,
-          currentSettings: { sppRepositoryPipelineAccess: true },
-        },
-        mountExtended,
-      );
-      const originalHiddenInputValue = findPipelineExecutionPolicySettings()
-        .find('input[type="hidden"]')
-        .attributes('value');
-
-      await findPipelineExecutionPolicySettings()
-        .findComponent(GlFormCheckbox)
-        .find('input')
-        .setChecked(false);
-
-      expect(
-        findPipelineExecutionPolicySettings().find('input[type="hidden"]').attributes('value'),
-      ).not.toEqual(originalHiddenInputValue);
+        expect(
+          findPipelineExecutionPolicySettings().find('input[type="hidden"]').attributes('value'),
+        ).not.toEqual(originalHiddenInputValue);
+      });
     });
   });
 
@@ -956,76 +1114,86 @@ describe('Settings Panel', () => {
       expect(findBotAccessSettings().exists()).toBe(false);
     });
 
-    it('shows bot access settings when botAccessSettingsAvailable is true', () => {
-      wrapper = mountComponent(
-        {
-          botAccessSettingsAvailable: true,
-        },
-        mountExtended,
-      );
-
-      expect(findBotAccessSettings().exists()).toBe(true);
-    });
-
-    it('does not show file patterns input when bot access is disabled', () => {
-      wrapper = mountComponent(
-        {
-          botAccessSettingsAvailable: true,
-          currentSettings: { pipelineExecutionPolicyBotAccessEnabled: false },
-        },
-        mountExtended,
-      );
-
-      expect(findBotAccessFilePatternsInput().exists()).toBe(false);
-    });
-
-    it('shows file patterns input when bot access is enabled', () => {
-      wrapper = mountComponent(
-        {
-          botAccessSettingsAvailable: true,
-          currentSettings: {
-            pipelineExecutionPolicyBotAccessEnabled: true,
-            pipelineExecutionPolicyBotAccessFilePatterns: ['ci/**/*.yml'],
+    describe('when botAccessSettingsAvailable is true', () => {
+      it('shows bot access settings', () => {
+        wrapper = mountComponent(
+          {
+            botAccessSettingsAvailable: true,
           },
-        },
-        mountExtended,
-      );
+          mountExtended,
+        );
 
-      expect(findBotAccessFilePatternsInput().exists()).toBe(true);
-      expect(findBotAccessFilePatternsInput().element.value).toBe('ci/**/*.yml');
+        expect(findBotAccessSettings().exists()).toBe(true);
+      });
     });
 
-    it('updates the hidden value when checkbox is toggled', async () => {
-      wrapper = mountComponent(
-        {
-          botAccessSettingsAvailable: true,
-          currentSettings: { pipelineExecutionPolicyBotAccessEnabled: true },
-        },
-        mountExtended,
-      );
+    describe('when bot access is disabled', () => {
+      it('does not show file patterns input', () => {
+        wrapper = mountComponent(
+          {
+            botAccessSettingsAvailable: true,
+            currentSettings: { pipelineExecutionPolicyBotAccessEnabled: false },
+          },
+          mountExtended,
+        );
 
-      const originalValue = findBotAccessSettings()
-        .find('input[type="hidden"]')
-        .attributes('value');
-
-      await findBotAccessSettings().findComponent(GlFormCheckbox).find('input').setChecked(false);
-
-      expect(findBotAccessSettings().find('input[type="hidden"]').attributes('value')).not.toEqual(
-        originalValue,
-      );
+        expect(findBotAccessFilePatternsInput().exists()).toBe(false);
+      });
     });
 
-    it('does not render bot access settings when feature is unavailable', () => {
-      wrapper = mountComponent(
-        {
-          botAccessSettingsAvailable: false,
-          botAccessGroupId: 42,
-          currentSettings: { pipelineExecutionPolicyBotAccessEnabled: true },
-        },
-        mountExtended,
-      );
+    describe('when bot access is enabled', () => {
+      it('shows file patterns input', () => {
+        wrapper = mountComponent(
+          {
+            botAccessSettingsAvailable: true,
+            currentSettings: {
+              pipelineExecutionPolicyBotAccessEnabled: true,
+              pipelineExecutionPolicyBotAccessFilePatterns: ['ci/**/*.yml'],
+            },
+          },
+          mountExtended,
+        );
 
-      expect(findBotAccessSettings().exists()).toBe(false);
+        expect(findBotAccessFilePatternsInput().exists()).toBe(true);
+        expect(findBotAccessFilePatternsInput().element.value).toBe('ci/**/*.yml');
+      });
+    });
+
+    describe('when checkbox is toggled', () => {
+      it('updates the hidden value', async () => {
+        wrapper = mountComponent(
+          {
+            botAccessSettingsAvailable: true,
+            currentSettings: { pipelineExecutionPolicyBotAccessEnabled: true },
+          },
+          mountExtended,
+        );
+
+        const originalValue = findBotAccessSettings()
+          .find('input[type="hidden"]')
+          .attributes('value');
+
+        await findBotAccessSettings().findComponent(GlFormCheckbox).find('input').setChecked(false);
+
+        expect(
+          findBotAccessSettings().find('input[type="hidden"]').attributes('value'),
+        ).not.toEqual(originalValue);
+      });
+    });
+
+    describe('when feature is unavailable', () => {
+      it('does not render bot access settings', () => {
+        wrapper = mountComponent(
+          {
+            botAccessSettingsAvailable: false,
+            botAccessGroupId: 42,
+            currentSettings: { pipelineExecutionPolicyBotAccessEnabled: true },
+          },
+          mountExtended,
+        );
+
+        expect(findBotAccessSettings().exists()).toBe(false);
+      });
     });
   });
 

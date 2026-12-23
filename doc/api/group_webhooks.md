@@ -1,7 +1,7 @@
 ---
-stage: Create
+stage: GitLab Dedicated
 group: Import
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Group webhooks API
 description: "Set up and manage webhooks for a group with the REST API."
 ---
@@ -58,6 +58,8 @@ Example response:
     "merge_requests_events": false,
     "repository_update_events": false,
     "enable_ssl_verification": true,
+    "log_successful_deliveries": true,
+    "log_failed_deliveries": true,
     "alert_status": "executable",
     "disabled_until": null,
     "url_variables": [],
@@ -98,6 +100,7 @@ Example response:
 
 - `name` and `description` attributes [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/460887) in GitLab 17.1.
 - `token_present` and `signing_token_present` attributes [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/231325) in GitLab 19.0.
+- `log_successful_deliveries` and `log_failed_deliveries` attributes [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/643569) in GitLab 19.7.
 
 {{< /history >}}
 
@@ -151,6 +154,8 @@ Example response:
   "member_events": true,
   "project_events": true,
   "enable_ssl_verification": true,
+  "log_successful_deliveries": true,
+  "log_failed_deliveries": true,
   "repository_update_events": false,
   "alert_status": "executable",
   "disabled_until": null,
@@ -191,6 +196,10 @@ Supported attributes:
 | `page`     | Integer              | No       | Page to retrieve. Defaults to `1`. |
 | `per_page` | Integer              | No       | Number of records to return per page. Defaults to `20`. |
 | `status`   | Integer or string    | No       | The response status code of the events, for example: `200` or `500`. You can search by status category: `successful` (200-299), `client_failure` (400-499), and `server_failure` (500-599). |
+
+In each event, `request_data` is the request body sent to the webhook. It is usually a JSON object.
+With a [custom webhook template](../user/project/integrations/webhooks.md#custom-webhook-template),
+it can be any JSON value, such as an array.
 
 Example request:
 
@@ -459,23 +468,26 @@ Example response:
 
 {{< /history >}}
 
-Resends a specific hook event.
+Resends a specific hook event from the past seven days.
+GitLab resends the event with its logged `request_data`. GitLab replaces any value that is only an email address with `[REDACTED]`, so the resent body can differ from the original.
+You can't resend an event whose request body was not logged. For these events, `request_data` is
+`{"oversize": true}` or `{"non_object": true}`, or `request_data` is `{}` and `response_status` is `internal error`.
 
 This endpoint has a rate limit of five requests per minute for each authenticated user for a given group.
 All webhooks in the same group share the limit. On GitLab Self-Managed and GitLab Dedicated,
 administrators can [change this limit](../administration/settings/rate-limit-on-webhook-operations.md).
 
 ```plaintext
-POST /groups/:id/hooks/:hook_id/events/:hook_event_id/resend
+POST /groups/:id/hooks/:hook_id/events/:hook_log_id/resend
 ```
 
 Supported attributes:
 
-| Attribute       | Type              | Required | Description |
-|---------------- |------------------ |--------- |------------ |
-| `hook_event_id` | Integer           | Yes      | The ID of a hook event. |
-| `hook_id`       | Integer           | Yes      | The ID of a group hook. |
-| `id`            | Integer or string | Yes      | The ID or [URL-encoded path](rest/_index.md#namespaced-paths) of the group. |
+| Attribute     | Type              | Required | Description |
+|:--------------|:------------------|:---------|:------------|
+| `hook_id`     | Integer           | Yes      | The ID of a group hook. |
+| `hook_log_id` | Integer           | Yes      | The ID of a hook event. |
+| `id`          | Integer or string | Yes      | The ID or [URL-encoded path](rest/_index.md#namespaced-paths) of the group. |
 
 Example request:
 
@@ -500,10 +512,23 @@ Example response:
 - `name` and `description` attributes [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/460887) in GitLab 17.1.
 - `signing_token` attribute [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/231325) in GitLab 19.0 [with a feature flag](../administration/feature_flags/_index.md) named `webhook_signing_token`. Enabled by default.
 - Feature flag `webhook_signing_token` [removed](https://gitlab.com/gitlab-org/gitlab/-/issues/596374) in GitLab 19.1.
+- `duo_flow_callback_enabled` attribute [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/249149) in GitLab 19.4 [with a feature flag](../administration/feature_flags/_index.md) named `duo_flow_callback_hooks`. Disabled by default.
+- Rate limit [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/264311) in GitLab 19.6.
+- `log_successful_deliveries` and `log_failed_deliveries` attributes [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/643569) in GitLab 19.7.
 
 {{< /history >}}
 
+> [!flag]
+> The availability of the `duo_flow_callback_enabled` attribute is controlled by a feature flag.
+> For more information, see the history.
+> Enabling the attribute where the feature is unavailable returns `400 Bad request`.
+> Disabling it is always accepted.
+
 Creates a group hook for a specified group.
+
+This endpoint has a rate limit of 10 requests per minute for each authenticated user for a given group.
+On GitLab Self-Managed and GitLab Dedicated, administrators can
+[change this limit](../administration/settings/rate-limit-on-webhook-operations.md).
 
 ```plaintext
 POST /groups/:id/hooks
@@ -522,10 +547,13 @@ Supported attributes:
 | `custom_webhook_template`      | String            | No       | Custom webhook template for the hook. |
 | `deployment_events`            | Boolean           | No       | Trigger hook on deployment events. |
 | `description`                  | String            | No       | Description of the hook ([introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/460887) in GitLab 17.1). |
+| `duo_flow_callback_enabled`    | Boolean           | No       | Send GitLab Duo flow events to the hook. |
 | `enable_ssl_verification`      | Boolean           | No       | Do SSL verification when triggering the hook. |
 | `feature_flag_events`          | Boolean           | No       | Trigger hook on feature flag events. |
 | `issues_events`                | Boolean           | No       | Trigger hook on issue events. |
 | `job_events`                   | Boolean           | No       | Trigger hook on job events. |
+| `log_failed_deliveries`        | Boolean           | No       | Record failed deliveries in recent events. Defaults to `true`. |
+| `log_successful_deliveries`    | Boolean           | No       | Record successful deliveries in recent events. Defaults to `false`. |
 | `member_events`                | Boolean           | No       | Trigger hook on member events. |
 | `merge_requests_events`        | Boolean           | No       | Trigger hook on merge request events. |
 | `milestone_events`             | Boolean           | No       | Trigger hook on milestone events. |
@@ -541,6 +569,7 @@ Supported attributes:
 | `subgroup_events`              | Boolean           | No       | Trigger hook on subgroup events. |
 | `tag_push_events`              | Boolean           | No       | Trigger hook on tag push events. |
 | `token`                        | String            | No       | Secret token to validate received payloads. Not returned in the response. |
+| `url_variables`                | Array             | No       | URL variables for the hook. Each item has a `key` and a `value`. Reference a variable in `url` with `{key}`. |
 | `wiki_page_events`             | Boolean           | No       | Trigger hook on wiki page events. |
 
 Example request:
@@ -582,6 +611,8 @@ Example response:
   "member_events": true,
   "project_events": true,
   "enable_ssl_verification": true,
+  "log_successful_deliveries": false,
+  "log_failed_deliveries": true,
   "repository_update_events": false,
   "alert_status": "executable",
   "disabled_until": null,
@@ -601,8 +632,16 @@ Example response:
 - `name` and `description` attributes [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/460887) in GitLab 17.1.
 - `signing_token` attribute [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/231325) in GitLab 19.0 [with a feature flag](../administration/feature_flags/_index.md) named `webhook_signing_token`. Enabled by default.
 - Feature flag `webhook_signing_token` [removed](https://gitlab.com/gitlab-org/gitlab/-/issues/596374) in GitLab 19.1.
+- `duo_flow_callback_enabled` attribute [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/249149) in GitLab 19.4 [with a feature flag](../administration/feature_flags/_index.md) named `duo_flow_callback_hooks`. Disabled by default.
+- `log_successful_deliveries` and `log_failed_deliveries` attributes [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/643569) in GitLab 19.7.
 
 {{< /history >}}
+
+> [!flag]
+> The availability of the `duo_flow_callback_enabled` attribute is controlled by a feature flag.
+> For more information, see the history.
+> Enabling the attribute where the feature is unavailable returns `400 Bad request`.
+> Disabling it is always accepted.
 
 Updates a group hook for a specified group.
 
@@ -624,10 +663,13 @@ Supported attributes:
 | `custom_webhook_template`                   | String            | No       | Custom webhook template for the hook. |
 | `deployment_events`                         | Boolean           | No       | Trigger hook on deployment events. |
 | `description`                               | String            | No       | Description of the hook. |
+| `duo_flow_callback_enabled`                 | Boolean           | No       | Send GitLab Duo flow events to the hook. |
 | `enable_ssl_verification`                   | Boolean           | No       | Do SSL verification when triggering the hook. |
 | `feature_flag_events`                       | Boolean           | No       | Trigger hook on feature flag events. |
 | `issues_events`                             | Boolean           | No       | Trigger hook on issue events. |
 | `job_events`                                | Boolean           | No       | Trigger hook on job events. |
+| `log_failed_deliveries`                     | Boolean           | No       | Record failed deliveries in recent events. |
+| `log_successful_deliveries`                 | Boolean           | No       | Record successful deliveries in recent events. |
 | `member_events`                             | Boolean           | No       | Trigger hook on member events. |
 | `merge_requests_events`                     | Boolean           | No       | Trigger hook on merge request events. |
 | `milestone_events`                          | Boolean           | No       | Trigger hook on milestone events. |
@@ -639,11 +681,11 @@ Supported attributes:
 | `push_events_branch_filter`                 | String            | No       | Trigger hook on push events for matching branches only. |
 | `releases_events`                           | Boolean           | No       | Trigger hook on release events. |
 | `resource_access_token_events`              | Boolean           | No       | Trigger hook on project access token expiry events. |
-| `service_access_tokens_expiration_enforced` | Boolean           | No       | Require service account access tokens to have an expiration date. |
 | `signing_token`                             | String            | No       | HMAC signing token used to compute the `webhook-signature` header. Must be in `whsec_<base64>` format encoding a 32-byte key. Not returned in the response. |
 | `subgroup_events`                           | Boolean           | No       | Trigger hook on subgroup events. |
 | `tag_push_events`                           | Boolean           | No       | Trigger hook on tag push events. |
 | `token`                                     | String            | No       | Secret token to validate received payloads. Not returned in the response. When you change the webhook URL, the secret token is reset and not retained. |
+| `url_variables`                             | Array             | No       | URL variables for the hook. Each item has a `key` and a `value`. Reference a variable in `url` with `{key}`. Merged with the existing URL variables. If the hook has URL variables and the update changes the resulting URL, GitLab clears all URL variables, even the ones in the request. |
 | `wiki_page_events`                          | Boolean           | No       | Trigger hook on wiki page events. |
 
 Example request:
@@ -685,6 +727,8 @@ Example response:
   "member_events": true,
   "project_events": true,
   "enable_ssl_verification": true,
+  "log_successful_deliveries": true,
+  "log_failed_deliveries": true,
   "repository_update_events": false,
   "alert_status": "executable",
   "disabled_until": null,

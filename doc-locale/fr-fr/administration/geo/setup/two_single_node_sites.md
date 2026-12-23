@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Geo
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "Configurez la réplication GitLab Geo entre deux sites à nœud unique pour la reprise après sinistre, avec prise en charge des installations de package Linux et Docker."
 title: Configurer Geo pour deux sites à nœud unique
 ---

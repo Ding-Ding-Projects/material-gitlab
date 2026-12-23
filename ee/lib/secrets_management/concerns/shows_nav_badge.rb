@@ -6,10 +6,7 @@ module SecretsManagement
       extend ActiveSupport::Concern
 
       def secrets_manager_badge
-        return unless ::SecretsManagement::NavBadge.visible?(
-          user: context.current_user,
-          root_namespace: context.container.root_ancestor
-        )
+        return unless ::SecretsManagement::NavBadge.visible?(user: context.current_user)
 
         { label: _('New') }
       end

@@ -90,18 +90,26 @@ describe('CopyAsGFM', () => {
       CopyAsGFM.pasteGFM(e);
     }
 
-    it('wraps pasted code when not already in code tags', () => {
-      callPasteGFM();
+    describe('when not already in code tags', () => {
+      beforeEach(() => {
+        callPasteGFM();
+      });
 
-      expect(target.value).toBe('This is code: `code`');
+      it('wraps pasted code', () => {
+        expect(target.value).toBe('This is code: `code`');
+      });
     });
 
-    it('does not wrap pasted code when already in code tags', () => {
-      target.value = 'This is code: `';
+    describe('when already in code tags', () => {
+      beforeEach(() => {
+        target.value = 'This is code: `';
 
-      callPasteGFM();
+        callPasteGFM();
+      });
 
-      expect(target.value).toBe('This is code: `code');
+      it('does not wrap pasted code', () => {
+        expect(target.value).toBe('This is code: `code');
+      });
     });
 
     it('does not allow xss in x-gfm-html', () => {
@@ -174,75 +182,210 @@ describe('CopyAsGFM', () => {
   });
 
   describe('clipboard event chain', () => {
-    it('copies GFM when a copy event bubbles up from inside a .md element', async () => {
-      setHTMLFixture('<div class="md"><ul><li>List Item1</li><li>List Item2</li></ul></div>');
+    describe('when a copy event bubbles up from inside a .md element', () => {
+      let clipboardData;
+      let event;
 
-      const leaf = document.querySelector('li');
-      stubSelectionFor(document.querySelector('.md'));
+      beforeEach(async () => {
+        setHTMLFixture('<div class="md"><ul><li>List Item1</li><li>List Item2</li></ul></div>');
 
-      const clipboardData = { setData: jest.fn() };
-      const event = dispatchClipboardEvent('copy', leaf, clipboardData);
-      await waitForPromises();
+        const leaf = document.querySelector('li');
+        stubSelectionFor(document.querySelector('.md'));
 
-      expect(event.defaultPrevented).toBe(true);
-      expect(clipboardData.setData).toHaveBeenCalledWith(
-        'text/x-gfm',
-        '* List Item1\n* List Item2',
-      );
+        clipboardData = { setData: jest.fn() };
+        event = dispatchClipboardEvent('copy', leaf, clipboardData);
+        await waitForPromises();
+      });
+
+      it('copies GFM', () => {
+        expect(event.defaultPrevented).toBe(true);
+        expect(clipboardData.setData).toHaveBeenCalledWith(
+          'text/x-gfm',
+          '* List Item1\n* List Item2',
+        );
+      });
     });
 
-    it('copies code when a copy event bubbles up from inside a code line', async () => {
-      setHTMLFixture('<pre class="code highlight"><span class="line">code line</span></pre>');
+    describe('when a copy event bubbles up from inside a code line', () => {
+      let clipboardData;
+      let event;
 
-      const leaf = document.querySelector('span.line');
-      stubSelectionFor(document.querySelector('pre.code.highlight'));
+      beforeEach(async () => {
+        setHTMLFixture('<pre class="code highlight"><span class="line">code line</span></pre>');
 
-      const clipboardData = { setData: jest.fn() };
-      const event = dispatchClipboardEvent('copy', leaf, clipboardData);
-      await waitForPromises();
+        const leaf = document.querySelector('span.line');
+        stubSelectionFor(document.querySelector('pre.code.highlight'));
 
-      expect(event.defaultPrevented).toBe(true);
-      expect(clipboardData.setData).toHaveBeenCalledWith('text/x-gfm', '`code line`');
+        clipboardData = { setData: jest.fn() };
+        event = dispatchClipboardEvent('copy', leaf, clipboardData);
+        await waitForPromises();
+      });
+
+      it('copies code', () => {
+        expect(event.defaultPrevented).toBe(true);
+        expect(clipboardData.setData).toHaveBeenCalledWith('text/x-gfm', '`code line`');
+      });
     });
 
-    it('copies code when a copy event bubbles up from inside a Rapid Diffs line', async () => {
-      // A diff line cell opts into GFM copy with `data-gfm-source` and carries
-      // presentational overlays marked `data-gfm-ignore`. The selector must match
-      // the cell so the copy is transformed to GFM; otherwise the browser falls
-      // back to a native copy that serializes block-level overlays into extra
-      // blank lines.
-      setHTMLFixture(
-        `<diff-file><table><tbody><tr><td class="rd-line-content" data-change="added" data-gfm-source="true">
+    describe('when a multiline code block inside a .md element is copied', () => {
+      let clipboardData;
+      let event;
+
+      beforeEach(async () => {
+        setHTMLFixture(
+          `<div class="md"><div class="markdown-code-block js-markdown-code"><pre class="code highlight js-syntax-highlight language-ruby" data-canonical-lang="ruby"><code><span id="LC1" class="line" data-lang="ruby">a = 1</span>
+<span id="LC2" class="line" data-lang="ruby">b = 2</span></code></pre></div></div>`,
+        );
+
+        const leaf = document.querySelector('#LC1');
+        stubSelectionFor(document.querySelector('pre code'));
+
+        clipboardData = { setData: jest.fn() };
+        event = dispatchClipboardEvent('copy', leaf, clipboardData);
+        await waitForPromises();
+      });
+
+      it('copies it as a fenced code block', () => {
+        expect(event.defaultPrevented).toBe(true);
+        expect(clipboardData.setData).toHaveBeenCalledWith(
+          'text/x-gfm',
+          '```ruby\na = 1\nb = 2\n```',
+        );
+      });
+    });
+
+    describe('when the selection extends past a code block inside a .md element', () => {
+      let clipboardData;
+      let event;
+
+      beforeEach(async () => {
+        setHTMLFixture(
+          `<div class="md"><pre class="code highlight"><code><span id="LC1" class="line">a = 1</span>
+<span id="LC2" class="line">b = 2</span></code></pre><p>after</p></div>`,
+        );
+
+        const leaf = document.querySelector('#LC1');
+        stubSelectionFor(document.querySelector('.md'));
+
+        clipboardData = { setData: jest.fn() };
+        event = dispatchClipboardEvent('copy', leaf, clipboardData);
+        await waitForPromises();
+      });
+
+      it('copies the whole selection as markdown', () => {
+        expect(event.defaultPrevented).toBe(true);
+        expect(clipboardData.setData).toHaveBeenCalledWith(
+          'text/x-gfm',
+          '```\na = 1\nb = 2\n```\n\nafter',
+        );
+      });
+    });
+
+    describe('when multiple rows of a suggestion diff inside a .md element are copied', () => {
+      let clipboardData;
+      let event;
+
+      beforeEach(async () => {
+        setHTMLFixture(
+          `<div class="md suggestions"><table class="md-suggestion-diff code"><tbody>
+            <tr class="line_holder old"><td class="line_content old"><span id="old-line" class="line">a = 1</span></td></tr>
+            <tr class="line_holder new"><td class="line_content new"><span class="line">a = 2</span></td></tr>
+          </tbody></table></div>`,
+        );
+
+        const leaf = document.querySelector('#old-line');
+        stubSelectionFor(document.querySelector('tbody'));
+
+        clipboardData = { setData: jest.fn() };
+        event = dispatchClipboardEvent('copy', leaf, clipboardData);
+        await waitForPromises();
+      });
+
+      it('copies them as a fenced code block', () => {
+        expect(event.defaultPrevented).toBe(true);
+        expect(clipboardData.setData).toHaveBeenCalledWith('text/x-gfm', '```\na = 1\na = 2\n```');
+      });
+    });
+
+    describe('when the selection extends past a code block in a diff thread note', () => {
+      let clipboardData;
+      let event;
+
+      beforeEach(async () => {
+        setHTMLFixture(
+          `<table class="code"><tbody><tr class="notes_holder"><td class="notes-content"><div class="md"><pre class="code highlight"><code><span id="LC1" class="line">a = 1</span>
+<span class="line">b = 2</span></code></pre><p>after</p></div></td></tr></tbody></table>`,
+        );
+
+        const leaf = document.querySelector('#LC1');
+        stubSelectionFor(document.querySelector('.md'));
+
+        clipboardData = { setData: jest.fn() };
+        event = dispatchClipboardEvent('copy', leaf, clipboardData);
+        await waitForPromises();
+      });
+
+      it('keeps the text after the code block', () => {
+        expect(event.defaultPrevented).toBe(true);
+        expect(clipboardData.setData).toHaveBeenCalledWith(
+          'text/x-gfm',
+          '```\na = 1\nb = 2\n```\n\nafter',
+        );
+      });
+    });
+
+    describe('when a copy event bubbles up from inside a Rapid Diffs line', () => {
+      let clipboardData;
+      let event;
+
+      beforeEach(async () => {
+        // A diff line cell opts into GFM copy with `data-gfm-source` and carries
+        // presentational overlays marked `data-gfm-ignore`. The selector must match
+        // the cell so the copy is transformed to GFM; otherwise the browser falls
+        // back to a native copy that serializes block-level overlays into extra
+        // blank lines.
+        setHTMLFixture(
+          `<diff-file><table><tbody><tr><td class="rd-line-content" data-change="added" data-gfm-source="true">
           <span class="has-tooltip" data-line-coverage="1" data-gfm-ignore="true"></span>
           <div data-line-codequality="1" data-gfm-ignore="true"></div>
           <pre class="rd-line-text"><span class="line" data-lang="javascript">code line</span></pre>
         </td></tr></tbody></table></diff-file>`,
-      );
+        );
 
-      const leaf = document.querySelector('span.line');
-      stubSelectionFor(document.querySelector('.rd-line-content'));
+        const leaf = document.querySelector('span.line');
+        stubSelectionFor(document.querySelector('.rd-line-content'));
 
-      const clipboardData = { setData: jest.fn() };
-      const event = dispatchClipboardEvent('copy', leaf, clipboardData);
-      await waitForPromises();
+        clipboardData = { setData: jest.fn() };
+        event = dispatchClipboardEvent('copy', leaf, clipboardData);
+        await waitForPromises();
+      });
 
-      expect(event.defaultPrevented).toBe(true);
-      expect(clipboardData.setData).toHaveBeenCalledWith('text/x-gfm', '`code line`');
+      it('copies code', () => {
+        expect(event.defaultPrevented).toBe(true);
+        expect(clipboardData.setData).toHaveBeenCalledWith('text/x-gfm', '`code line`');
+      });
     });
 
-    it('transforms pasted GFM when a paste event fires on a .js-gfm-input', () => {
-      setHTMLFixture('<textarea class="js-gfm-input"></textarea>');
+    describe('when a paste event fires on a .js-gfm-input', () => {
+      let target;
+      let event;
 
-      const target = document.querySelector('.js-gfm-input');
-      target.value = 'This is code: ';
-      document.execCommand = jest.fn(() => false);
+      beforeEach(() => {
+        setHTMLFixture('<textarea class="js-gfm-input"></textarea>');
 
-      const data = { 'text/plain': 'code', 'text/x-gfm': '`code`' };
-      const clipboardData = { getData: (mimeType) => data[mimeType] || null };
-      const event = dispatchClipboardEvent('paste', target, clipboardData);
+        target = document.querySelector('.js-gfm-input');
+        target.value = 'This is code: ';
+        document.execCommand = jest.fn(() => false);
 
-      expect(event.defaultPrevented).toBe(true);
-      expect(target.value).toBe('This is code: `code`');
+        const data = { 'text/plain': 'code', 'text/x-gfm': '`code`' };
+        const clipboardData = { getData: (mimeType) => data[mimeType] || null };
+        event = dispatchClipboardEvent('paste', target, clipboardData);
+      });
+
+      it('transforms pasted GFM', () => {
+        expect(event.defaultPrevented).toBe(true);
+        expect(target.value).toBe('This is code: `code`');
+      });
     });
   });
 
@@ -276,6 +419,26 @@ describe('CopyAsGFM', () => {
     });
   });
 
+  describe('transformGFMSelection', () => {
+    it('excludes data-gfm-ignore elements', () => {
+      const md = document.createElement('div');
+      md.classList.add('md');
+      const content = document.createElement('p');
+      content.textContent = 'content';
+      const ignored = document.createElement('div');
+      ignored.dataset.gfmIgnore = '';
+      ignored.textContent = 'chrome';
+      md.append(content, ignored);
+      const fragment = document.createDocumentFragment();
+      fragment.appendChild(md);
+
+      const result = CopyAsGFM.transformGFMSelection(fragment);
+
+      expect(result.querySelector('[data-gfm-ignore]')).toBe(null);
+      expect(result.textContent).toBe('content');
+    });
+  });
+
   describe('transformCodeSelection', () => {
     it('serializes each selected line followed by a newline', () => {
       const fragment = createFragment(
@@ -287,7 +450,7 @@ describe('CopyAsGFM', () => {
       expect(result.textContent).toBe('const a = 1;\nconst b = 2;\n');
     });
 
-    it('returns the raw fragment content when it contains no line elements', () => {
+    it('returns the raw fragment content for a fragment without line elements', () => {
       const fragment = createFragment('partially selected text');
 
       const result = CopyAsGFM.transformCodeSelection(fragment, null);

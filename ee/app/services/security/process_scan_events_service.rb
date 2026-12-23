@@ -9,6 +9,7 @@ module Security
     EVENT_NAME_ALLOW_LIST = %w[
       collect_sast_scan_metrics_from_pipeline
       collect_secrets_analyzer_scan_metrics_from_pipeline
+      collect_secrets_analyzer_ruleset_adoption_metrics_from_pipeline
       collect_gss_source_code_analyzer_scan_metrics_from_pipeline
       collect_dast_scan_crawl_metrics_from_pipeline
       collect_dast_scan_ff_form_hashing_metrics_from_pipeline
@@ -134,7 +135,8 @@ module Security
 
     def track_event(event)
       additional_properties = event.except(:event)
-      additional_properties.transform_values! { |v| v.is_a?(BigDecimal) ? v.to_f : v }
+      additional_properties.transform_values! { |v| normalize_property_value(v) }
+      additional_properties.compact!
 
       track_internal_event(
         event[:event],
@@ -142,6 +144,16 @@ module Security
         project: pipeline.project,
         additional_properties: additional_properties
       )
+    end
+
+    # @note Internal events only accept String, Integer and Float property values.
+    def normalize_property_value(value)
+      case value
+      when BigDecimal then value.to_f
+      when true, false then value.to_s
+      when Array then value.presence&.join(',')
+      else value
+      end
     end
 
     def report_artifacts

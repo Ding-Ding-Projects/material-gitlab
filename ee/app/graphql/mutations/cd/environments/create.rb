@@ -5,6 +5,7 @@ module Mutations
     module Environments
       class Create < ::Mutations::BaseMutation
         graphql_name 'CdEnvironmentCreate'
+        feature_category :continuous_delivery
         description 'Creates a continuous deployment environment in an organization.'
 
         authorize :create_cd_environment

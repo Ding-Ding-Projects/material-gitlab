@@ -22,8 +22,9 @@ module Security
         project = project_schedule.project
         return unless Feature.enabled?(:scan_execution_policy_per_project_scheduling, project)
 
-        return unless project.licensed_feature_available?(:security_orchestration_policies)
+        return unless ::Security::PolicyAvailability.available?(project, :security_orchestration_policies)
         return if project.deletion_in_progress_or_scheduled_in_hierarchy_chain?
+        return unless project_schedule.security_policy.linked_to_project?(project)
 
         user = ensure_security_policy_bot_user(project)
         return unless user

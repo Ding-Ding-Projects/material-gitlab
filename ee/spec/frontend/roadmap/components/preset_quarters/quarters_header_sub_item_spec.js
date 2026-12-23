@@ -40,12 +40,16 @@ describe('QuartersHeaderSubItemComponent', () => {
   });
 
   describe('subitem value class', () => {
-    it('includes `label-dark` when provided subItem is greater than current date', () => {
-      createComponent();
+    describe('when provided subItem is greater than current date', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(
-        wrapper.findAll('.sublabel-value.label-dark').wrappers.map((w) => w.text()),
-      ).toStrictEqual(['Aug', 'Sep']);
+      it('includes `label-dark`', () => {
+        expect(
+          wrapper.findAll('.sublabel-value.label-dark').wrappers.map((w) => w.text()),
+        ).toStrictEqual(['Aug', 'Sep']);
+      });
     });
   });
 

@@ -8,6 +8,20 @@ RSpec.describe Gitlab::Database::Partitioning::Time::BaseStrategy, feature_categ
   let(:table_name) { :_test_partitioned_test }
   let(:base_strategy) { described_class.new(model, partitioning_key, retain_for: :ever) }
 
+  describe '#detach_concurrently?' do
+    subject(:strategy) { described_class.new(model, partitioning_key, retain_for: :ever, **options) }
+
+    let(:options) { {} }
+
+    it { expect(strategy.detach_concurrently?).to be(false) }
+
+    context 'when the model opts in' do
+      let(:options) { { detach_concurrently: true } }
+
+      it { expect(strategy.detach_concurrently?).to be(true) }
+    end
+  end
+
   describe '#initialize' do
     subject(:strategy) { described_class.new(model, partitioning_key, retain_for: retain_for) }
 
@@ -40,6 +54,37 @@ RSpec.describe Gitlab::Database::Partitioning::Time::BaseStrategy, feature_categ
 
       it 'raises an ArgumentError' do
         expect { strategy }.to raise_error(ArgumentError, /retain_for must be an ActiveSupport::Duration.*got: 5/m)
+      end
+    end
+
+    context 'when retain_for is a callable' do
+      let(:retain_for) { -> { raise 'evaluated at initialization' } }
+
+      it 'does not evaluate it' do
+        expect { strategy }.not_to raise_error
+      end
+    end
+  end
+
+  describe '#retain_for' do
+    context 'when the callable returns a duration and then :ever' do
+      it 'evaluates the callable on every read', :aggregate_failures do
+        retention = 3.months
+        strategy = described_class.new(model, partitioning_key, retain_for: -> { retention })
+
+        expect(strategy.retain_for).to eq(3.months)
+
+        retention = :ever
+
+        expect(strategy.retain_for).to be_nil
+      end
+    end
+
+    context 'when the callable returns an unsupported value' do
+      subject(:strategy) { described_class.new(model, partitioning_key, retain_for: -> { nil }) }
+
+      it 'raises an ArgumentError' do
+        expect { strategy.retain_for }.to raise_error(ArgumentError, /or a callable returning either, got: nil/)
       end
     end
   end

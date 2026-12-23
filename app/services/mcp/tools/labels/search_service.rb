@@ -4,10 +4,21 @@ module Mcp
   module Tools
     module Labels
       class SearchService < Base::GraphqlService
-        register_version '0.1.0', {
-          description: 'Search labels in a GitLab project or group',
+        container_arguments project_or_group: :full_path
+
+        register_version VERSIONS[:v0_1_0], {
+          toolset: :core,
+          human_description: 'Search labels in a GitLab project or group.',
+          description: 'Search labels in a GitLab project or group by title. Identify the project or group with ' \
+            'full_path and is_project. Returns matching labels with their IDs and titles; use the exact ' \
+            'label title when you set labels on a work item or merge request. ' \
+            'To find work items or merge requests that carry a label, use list_work_items or ' \
+            'list_merge_requests with a label filter instead.',
           annotations: {
-            readOnlyHint: true
+            title: 'Search labels',
+            readOnlyHint: true,
+            idempotentHint: true,
+            openWorldHint: false
           },
           input_schema: {
             type: 'object',
@@ -30,6 +41,55 @@ module Mcp
           }
         }
 
+        register_version VERSIONS[:v0_2_0], {
+          human_description: 'Search labels in a GitLab project or group.',
+          description: 'Search labels in a GitLab project or group by title, using one term or up to 10 terms. ' \
+            'Identify the project or group with exactly one of project_id, group_id, or full_path with ' \
+            'is_project. Omit search to list labels. Returns matching labels with their IDs and titles; ' \
+            'use the exact label title when you set labels on a work item or ' \
+            'merge request. To find work items or merge requests that carry a label, use list_work_items ' \
+            'or list_merge_requests with a label filter instead.',
+          annotations: {
+            title: 'Search labels',
+            readOnlyHint: true,
+            idempotentHint: true,
+            openWorldHint: false
+          },
+          toolset: :core,
+          input_schema: {
+            type: 'object',
+            properties: {
+              # Namespace identification (exactly one required)
+              project_id: {
+                type: 'string',
+                description: 'ID or path of the project to search labels in. ' \
+                  'Alternative to group_id or full_path.'
+              },
+              group_id: {
+                type: 'string',
+                description: 'ID or path of the group to search labels in. ' \
+                  'Alternative to project_id or full_path.'
+              },
+              full_path: {
+                type: 'string',
+                description: 'Full path of the project or group. Alternative to project_id or group_id. ' \
+                  'Requires is_project.'
+              },
+              is_project: {
+                type: 'boolean',
+                description: 'Whether full_path is a project (true) or group (false). Required with full_path.'
+              },
+              search: {
+                oneOf: [
+                  { type: 'string' },
+                  { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 10 }
+                ],
+                description: 'Search term, or up to 10 terms, to filter labels by title. Omit to list labels.'
+              }
+            }
+          }
+        }
+
         protected
 
         def graphql_tool_class
@@ -40,9 +100,8 @@ module Mcp
           execute_graphql_tool(arguments)
         end
 
-        override :perform_default
-        def perform_default(arguments = {})
-          perform_v0_1_0(arguments)
+        def perform_v0_2_0(arguments)
+          execute_graphql_tool(arguments)
         end
       end
     end

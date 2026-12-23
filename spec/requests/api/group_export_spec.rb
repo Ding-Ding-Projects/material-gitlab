@@ -2,7 +2,8 @@
 
 require 'spec_helper'
 
-RSpec.describe API::GroupExport, feature_category: :importers do
+RSpec.describe API::GroupExport, :aggregate_failures, :clean_gitlab_redis_rate_limiting,
+  feature_category: :importers do
   let_it_be(:group) { create(:group) }
   let_it_be(:user) { create(:user) }
 
@@ -43,6 +44,8 @@ RSpec.describe API::GroupExport, feature_category: :importers do
         get api(download_path, user)
 
         expect(response).to have_gitlab_http_status(:ok)
+        expect(response.header['Content-Disposition']).to include('group_export.tar.gz')
+        expect(response.header['Content-Type']).to eq('application/octet-stream')
       end
 
       context 'when export_file.file does not exist' do
@@ -135,6 +138,20 @@ RSpec.describe API::GroupExport, feature_category: :importers do
         post api(path, user)
       end
 
+      context 'when the limit comes from application settings' do
+        before do
+          stub_application_setting(group_export_limit: 1)
+        end
+
+        it 'returns 429 after the limit is reached' do
+          post api(path, user)
+          expect(response).to have_gitlab_http_status(:accepted)
+
+          post api(path, user)
+          expect(response).to have_gitlab_http_status(:too_many_requests)
+        end
+      end
+
       context 'when user is an admin', :enable_admin_mode do
         let_it_be(:user) { create(:admin) }
 
@@ -158,8 +175,11 @@ RSpec.describe API::GroupExport, feature_category: :importers do
     end
 
     context 'when the export cannot be started' do
-      before do
+      before_all do
         group.add_owner(user)
+      end
+
+      before do
         allow(GroupExportWorker).to receive(:perform_async).and_return(nil)
       end
 
@@ -171,7 +191,7 @@ RSpec.describe API::GroupExport, feature_category: :importers do
     end
 
     context 'when user is not a group owner' do
-      before do
+      before_all do
         group.add_developer(user)
       end
 
@@ -183,9 +203,11 @@ RSpec.describe API::GroupExport, feature_category: :importers do
     end
 
     context 'when the requests have exceeded the rate limit' do
-      before do
+      before_all do
         group.add_owner(user)
+      end
 
+      before do
         allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
           .with(:group_export, scope: anything).and_return(true)
       end
@@ -269,6 +291,46 @@ RSpec.describe API::GroupExport, feature_category: :importers do
           expect(response).to have_gitlab_http_status(:accepted)
         end
       end
+
+      context 'when rate limit is exceeded' do
+        let_it_be(:other_group) { create(:group, owners: user) }
+
+        before do
+          allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+          allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+            .with(:group_relations_export, scope: { user: user, group: group }).and_return(true)
+        end
+
+        it 'throttles the endpoint without starting an export' do
+          expect(BulkImports::ExportService).not_to receive(:new)
+
+          post api(path, user)
+
+          expect(response).to have_gitlab_http_status(:too_many_requests)
+          expect(json_response['message'])
+            .to include('error' => 'This endpoint has been requested too many times. Try again later.')
+        end
+
+        it 'does not throttle exports of another group by the same user' do
+          post api("/groups/#{other_group.id}/export_relations", user)
+
+          expect(response).to have_gitlab_http_status(:accepted)
+        end
+      end
+
+      context 'when the limit comes from application settings' do
+        before do
+          stub_application_setting(group_relations_export_limit: 1)
+        end
+
+        it 'returns 429 after the limit is reached' do
+          post api(path, user)
+          expect(response).to have_gitlab_http_status(:accepted)
+
+          post api(path, user)
+          expect(response).to have_gitlab_http_status(:too_many_requests)
+        end
+      end
     end
 
     describe 'GET /groups/:id/export_relations/download' do
@@ -280,6 +342,50 @@ RSpec.describe API::GroupExport, feature_category: :importers do
           export = create(:bulk_import_export, group: group, relation: 'labels', user: user)
           upload = create(:bulk_import_export_upload, export: export)
           upload.update!(export_file: fixture_file_upload('spec/fixtures/bulk_imports/gz/labels.ndjson.gz'))
+        end
+      end
+
+      context 'when rate limit is exceeded' do
+        let_it_be(:other_group) { create(:group, owners: user) }
+
+        before do
+          allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+          allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+            .with(:group_relations_export_download, scope: { user: user, group: group }).and_return(true)
+        end
+
+        it 'throttles the endpoint without serving a file' do
+          expect(::Import::BulkImports::Audit::Auditor).not_to receive(:new)
+
+          get api(download_path, user)
+
+          expect(response).to have_gitlab_http_status(:too_many_requests)
+          expect(json_response['message'])
+            .to include('error' => 'This endpoint has been requested too many times. Try again later.')
+        end
+
+        it 'does not throttle downloads from another group by the same user' do
+          get api("/groups/#{other_group.id}/export_relations/download?relation=#{relation}", user)
+
+          expect(response).to have_gitlab_http_status(:not_found)
+        end
+      end
+
+      context 'when the limit comes from application settings' do
+        before do
+          stub_application_setting(group_relations_export_download_limit: 1)
+
+          export = create(:bulk_import_export, group: group, relation: relation, user: user)
+          upload = create(:bulk_import_export_upload, export: export)
+          upload.update!(export_file: fixture_file_upload('spec/fixtures/bulk_imports/gz/labels.ndjson.gz'))
+        end
+
+        it 'returns 429 after the limit is reached' do
+          get api(download_path, user)
+          expect(response).to have_gitlab_http_status(:ok)
+
+          get api(download_path, user)
+          expect(response).to have_gitlab_http_status(:too_many_requests)
         end
       end
 
@@ -427,6 +533,17 @@ RSpec.describe API::GroupExport, feature_category: :importers do
 
       let_it_be(:failed_export) { create(:bulk_import_export, :failed, group: group, relation: 'badges', user: user) }
 
+      it 'is not subject to the relations export rate limits' do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+        expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled?).with(:group_relations_export, any_args)
+        expect(Gitlab::ApplicationRateLimiter)
+          .not_to receive(:throttled?).with(:group_relations_export_download, any_args)
+
+        get api(status_path, user)
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+
       it 'returns a list of relation export statuses' do
         get api(status_path, user)
 
@@ -486,11 +603,7 @@ RSpec.describe API::GroupExport, feature_category: :importers do
       end
 
       context 'when the export was started by another user' do
-        let_it_be(:other_user) { create(:user) }
-
-        before_all do
-          group.add_owner(other_user)
-        end
+        let_it_be(:other_user) { create(:user, owner_of: group) }
 
         it 'returns not_found when a relation was specified' do
           get api(status_path, other_user), params: { relation: 'labels' }

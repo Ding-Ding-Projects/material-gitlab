@@ -7,9 +7,7 @@ export default (initialState) => {
     disableTwoFactorPath,
     disableTwoFactorModalData: {},
     disableTwoFactorModalVisible: false,
-    memberToOverride: null,
     ldapOverridePath,
-    ldapOverrideConfirmationModalVisible: false,
     ...createState(initialState),
   };
 };

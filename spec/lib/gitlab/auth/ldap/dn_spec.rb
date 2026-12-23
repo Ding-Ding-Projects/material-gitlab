@@ -1,8 +1,9 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require_relative '../../../../support/shared_examples/lib/gitlab/ldap_shared_examples'
 
-RSpec.describe Gitlab::Auth::Ldap::DN do
+RSpec.describe Gitlab::Auth::Ldap::DN, feature_category: :system_access do
   using RSpec::Parameterized::TableSyntax
 
   describe '#normalize_value' do
@@ -35,7 +36,7 @@ RSpec.describe Gitlab::Auth::Ldap::DN do
         end
       end
 
-      context 'when given a BER encoded attribute value with a non-hex character in it' do
+      context 'when given a BER encoded attribute value with a non-hex character as the second hex pair character' do
         let(:given) { '#aaaYaa' }
 
         it 'raises MalformedError' do
@@ -137,7 +138,7 @@ RSpec.describe Gitlab::Auth::Ldap::DN do
         end
       end
 
-      context 'when given a BER encoded attribute value with a non-hex character in it' do
+      context 'when given a BER encoded attribute value with a non-hex character as the second hex pair character' do
         let(:given) { '0.9.2342.19200300.100.1.25=#aaaYaa' }
 
         it 'raises MalformedError' do

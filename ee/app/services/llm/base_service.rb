@@ -45,7 +45,7 @@ module Llm
     end
 
     def user_can_send_to_ai?
-      user.allowed_to_use?(ai_action)
+      ::Ai::UserAuthorizer.for(user).allowed_to_use?(ai_action)
     end
 
     def prompt_message

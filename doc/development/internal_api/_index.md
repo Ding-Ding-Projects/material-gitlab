@@ -1,7 +1,7 @@
 ---
 stage: Create
-group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Repository Services
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Internal API
 ---
 
@@ -15,6 +15,10 @@ GitLab Pages.
 For information on the GitLab Subscriptions internal API, see [the dedicated page](gitlab_subscriptions.md).
 
 For information on the Orbit internal API, see [the dedicated page](orbit.md).
+
+For information on the Org Mover internal API, see [the dedicated page](org_mover.md).
+
+For information on the Service Ping internal API, see [the dedicated page](service_ping.md).
 
 ## Add new endpoints
 
@@ -181,13 +185,50 @@ Example response:
 
 ## Authorized Certs
 
-This endpoint is called by the GitLab Shell to get the namespace that has a particular CA SSH certificate
-configured. It also accepts `user_identifier` to return a GitLab user for specified identifier.
+This endpoint is called by GitLab Shell to resolve an SSH certificate authority (CA)
+fingerprint and a user identifier to a GitLab user. A CA can be registered at two scopes:
+
+- Group level. This is a licensed Premium feature (`ssh_certificates`) and requires
+  the user to be an enterprise user of the group.
+- Instance level. This requires the `instance_ssh_certificates` feature flag, which
+  is disabled by default, and is not available on GitLab.com.
+
+The endpoint checks the group scope first. If a group CA matches the fingerprint and
+authorizes the user, the response contains the group result and the group `namespace`.
+Every group failure falls through to the instance scope, whether no group CA matches the
+fingerprint, the user is not a member of the group, the user is not an enterprise user of
+the group, or the group is not licensed for `ssh_certificates`. The same fingerprint can
+be registered by any number of groups, so a group claim on a fingerprint does not withhold
+the instance-wide trust an administrator granted for the same CA.
+
+When both scopes fail, the endpoint returns the error from the scope that matched the
+fingerprint. If no CA matches in either scope, the response is `404` with
+`Certificate Not Found`. If an instance CA matches the fingerprint but the user identifier
+resolves to no user, the response is `404` with `User Not Found`.
+
+Failed resolutions are rate limited to 300 per minute per IPv4 address or IPv6 `/64` subnet.
+Only requests where neither scope resolves the certificate count toward the limit.
+The limit is checked before either scope.
+When an address or subnet is over the limit, every request from that address or subnet is rejected
+until the one-minute window expires, including requests that would have resolved.
+The limit is enforced only when the `ssh_certificate_authentication_rate_limit` feature flag is enabled.
+The scope is derived from the `check_ip` parameter.
+If `check_ip` is missing or not a valid IP address, the scope uses the request IP address,
+which is usually the GitLab Shell node.
+IP addresses in the `rack_attack.git_basic_auth.ip_whitelist` setting are exempt.
+The allowlist check uses the full address before IPv6 subnet masking.
+If the fallback GitLab Shell node address is in the allowlist, the limit does not apply.
+A throttled request returns `429` with `Retry-After: 60` and
+`RateLimit-Name: ssh_certificate_authentication` headers, and does not resolve the certificate.
+
+When both scopes fail and the feature flag is enabled, GitLab Enterprise Edition records an
+`ssh_certificate_authentication_failed` audit event. A throttled request is not audited.
 
 | Attribute             | Type   | Required | Description |
 |:----------------------|:-------|:---------|:------------|
 | `key`                 | string | yes      | The fingerprint of the SSH certificate. |
 | `user_identifier`     | string | yes      | The identifier of the user to whom the SSH certificate has been issued (username or primary email). |
+| `check_ip`            | string | no       | The IP address of the SSH client. Used as the rate-limit scope and recorded as the source IP address in the audit event for a failed authentication. |
 
 ```plaintext
 GET /internal/authorized_certs
@@ -196,18 +237,37 @@ GET /internal/authorized_certs
 Example request:
 
 ```shell
-curl --request GET --header "Gitlab-Shell-Api-Request: <JWT token>" "http://localhost:3001/api/v4/internal/authorized_certs?key=<key>&user_identifier=<user_identifier>"
+curl --request GET --header "Gitlab-Shell-Api-Request: <JWT token>" "http://localhost:3001/api/v4/internal/authorized_certs?key=<key>&user_identifier=<user_identifier>&check_ip=<client_ip>"
 ```
 
-Example response:
+Example response for a group CA:
 
 ```json
 {
   "success": true,
+  "instance": false,
   "namespace": "gitlab-org",
   "username": "root"
 }
 ```
+
+The `instance` field is `false` on a group match even though `namespace` already identifies
+the group. The field is additive, so an older GitLab Shell that ignores it keeps working.
+Reading `instance` and rejecting a group-scoped response that arrives with a blank
+`namespace`, rather than treating it as instance-wide trust, is proposed in
+[issue 867](https://gitlab.com/gitlab-org/gitlab-shell/-/work_items/867).
+
+Example response for an instance CA:
+
+```json
+{
+  "success": true,
+  "instance": true,
+  "username": "root"
+}
+```
+
+The response has no `namespace` key because an instance-level CA is not scoped to a group.
 
 ### Known consumers
 
@@ -422,6 +482,60 @@ Example response:
   "reference_counter_increased": true
 }
 ```
+
+## Store a repository's UUID
+
+Called by [Gitway](https://gitlab.com/gitlab-org/gitway) the first time it sees an RPC for a
+repository, to store the UUID it assigned.
+Rails works out which repository row the path belongs to:
+a project, project wiki, design, snippet, pool, or group wiki repository.
+
+Geo secondaries do not call this endpoint.
+
+A project, project wiki, design, snippet, or group wiki repository keeps its UUID when it moves to
+another storage.
+After a move, report the UUID the repository had on the old storage.
+A pool repository is not moved.
+Moving a project copies its pool to a new row on the destination, which is a separate repository
+with its own UUID.
+
+```plaintext
+PUT /internal/gitway/uuid_backfill
+```
+
+| Attribute | Type   | Required | Description |
+|:----------|:-------|:---------|:------------|
+| `storage` | string | yes | Name of the storage the repository is on. |
+| `relative_path` | string | yes | The repository's path relative to the storage. |
+| `uuid` | string | yes | The UUID Gitway assigned the repository. |
+
+Responses:
+
+- `204 No Content`: the UUID is stored, or the row already had it.
+- `400 Bad Request`: a parameter is missing or blank, or `uuid` is not a UUID or is the nil UUID.
+- `401 Unauthorized`: the request is not signed with the GitLab Shell secret.
+- `404 Not Found`: Rails does not track the path on that storage.
+  This can be transient while Rails creates the repository, so retry it later.
+- `409 Conflict` with `error` set to `uuid_mismatch`: the row has a different UUID, returned in
+  `repository_uuid`.
+- `409 Conflict` with `error` set to `uuid_taken`: another repository has this UUID.
+- `422 Unprocessable Entity`: any other error.
+- `429 Too Many Requests`: the per-storage rate limit was hit. Retry it later.
+  The limit only logs until the `gitway_repository_uuid_rate_limit` feature flag is enabled.
+
+Example request:
+
+```shell
+curl --request PUT --header "Gitlab-Shell-Api-Request: <JWT token>" \
+     --data "storage=default" \
+     --data "relative_path=@hashed/6b/86/6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b.git" \
+     --data "uuid=0e7c5d2e-4f1a-4b8e-9c3d-2a1b0f6e8d7c" \
+     "http://localhost:3001/api/v4/internal/gitway/uuid_backfill"
+```
+
+### Known consumers
+
+- Gitway
 
 ## PostReceive
 
@@ -898,7 +1012,7 @@ Example response:
       "namespace_id": 4321,
       "namespace_name": "Another Namespace Name",
       "reason": "another reason to exclude the Namespace"
-    },
+    }
 ]
 ```
 
@@ -978,7 +1092,7 @@ Example response:
 
 {{< /history >}}
 
-The group SCIM API partially implements the [RFC7644 protocol](https://www.rfc-editor.org/rfc/rfc7644). This API provides the `/groups/:group_path/Users` and `/groups/:group_path/Users/:id` endpoints. The base URL is `<http|https>://<GitLab host>/api/scim/v2`. Because this API is for
+The group SCIM API partially implements the [RFC7644 protocol](https://www.rfc-editor.org/rfc/rfc7644). This API provides the `/groups/:group_path/Users` and `/groups/:group_path/Users/:id` endpoints, and the [discovery endpoints](#discovery-endpoints). The base URL is `<http|https>://<GitLab host>/api/scim/v2`. Because this API is for
 system use for SCIM provider integration, it is subject to change without notice.
 
 To use this API, enable [Group SSO](../../user/group/saml_sso/_index.md) for the group.
@@ -1004,6 +1118,162 @@ This group SCIM API is different to the [SCIM API](../../api/scim.md). The SCIM 
 
 > [!note]
 > This API does not require the `Gitlab-Shell-Api-Request` header.
+
+### Discovery endpoints
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/452118) in GitLab 19.5 [with a flag](../../administration/feature_flags/_index.md) named `scim_discovery_endpoints`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
+Use the discovery endpoints to let a SCIM identity provider find out which SCIM features,
+resource types, and schemas GitLab supports.
+For more information, see [the RFC7644 service provider configuration section](https://www.rfc-editor.org/rfc/rfc7644#section-4).
+These endpoints only describe what GitLab supports. They do not change how users are provisioned.
+
+The group SCIM API supports only the `User` resource type and schema.
+
+#### Get the service provider configuration
+
+Returns the SCIM features that GitLab supports.
+
+```plaintext
+GET /api/scim/v2/groups/:group_path/ServiceProviderConfig
+```
+
+Example request:
+
+```shell
+curl "https://gitlab.example.com/api/scim/v2/groups/test_group/ServiceProviderConfig" \
+     --header "Authorization: Bearer <your_scim_token>" \
+     --header "Content-Type: application/scim+json"
+```
+
+Example response:
+
+```json
+{
+  "schemas": ["urn:ietf:params:scim:schemas:core:2.0:ServiceProviderConfig"],
+  "documentationUri": "https://gitlab.example.com/help/user/group/saml_sso/scim_setup.md",
+  "patch": { "supported": true },
+  "bulk": { "supported": false, "maxOperations": 0, "maxPayloadSize": 0 },
+  "filter": { "supported": true, "maxResults": 100 },
+  "changePassword": { "supported": false },
+  "sort": { "supported": false },
+  "etag": { "supported": false },
+  "authenticationSchemes": [
+    {
+      "type": "oauthbearertoken",
+      "name": "OAuth Bearer Token",
+      "description": "Authentication with a GitLab SCIM token sent as a bearer token.",
+      "primary": true
+    }
+  ],
+  "meta": {
+    "resourceType": "ServiceProviderConfig",
+    "location": "https://gitlab.example.com/api/scim/v2/groups/test_group/ServiceProviderConfig"
+  }
+}
+```
+
+#### Get the resource types
+
+Returns the SCIM resource types that GitLab supports: `User`.
+
+```plaintext
+GET /api/scim/v2/groups/:group_path/ResourceTypes
+GET /api/scim/v2/groups/:group_path/ResourceTypes/:id
+```
+
+| Attribute | Type   | Required | Description |
+|:----------|:-------|:---------|:------------|
+| `id`      | string | no       | ID of the resource type, for example `User`. |
+| `filter`  | string | no       | Not supported. If present, `GET /ResourceTypes` returns `403 Forbidden`. |
+
+Example request:
+
+```shell
+curl "https://gitlab.example.com/api/scim/v2/groups/test_group/ResourceTypes/User" \
+     --header "Authorization: Bearer <your_scim_token>" \
+     --header "Content-Type: application/scim+json"
+```
+
+Example response:
+
+```json
+{
+  "schemas": ["urn:ietf:params:scim:schemas:core:2.0:ResourceType"],
+  "id": "User",
+  "name": "User",
+  "endpoint": "/Users",
+  "description": "User Account",
+  "schema": "urn:ietf:params:scim:schemas:core:2.0:User",
+  "meta": {
+    "resourceType": "ResourceType",
+    "location": "https://gitlab.example.com/api/scim/v2/groups/test_group/ResourceTypes/User"
+  }
+}
+```
+
+#### Get the schemas
+
+Returns the SCIM schemas that GitLab supports. Each schema lists only the attributes
+that GitLab processes. Available schemas:
+
+- `urn:ietf:params:scim:schemas:core:2.0:User`
+
+```plaintext
+GET /api/scim/v2/groups/:group_path/Schemas
+GET /api/scim/v2/groups/:group_path/Schemas/:id
+```
+
+| Attribute | Type   | Required | Description |
+|:----------|:-------|:---------|:------------|
+| `id`      | string | no       | Schema identifier, for example `urn:ietf:params:scim:schemas:core:2.0:User`. |
+| `filter`  | string | no       | Not supported. If present, `GET /Schemas` returns `403 Forbidden`. |
+
+Example request:
+
+```shell
+curl "https://gitlab.example.com/api/scim/v2/groups/test_group/Schemas/urn:ietf:params:scim:schemas:core:2.0:User" \
+     --header "Authorization: Bearer <your_scim_token>" \
+     --header "Content-Type: application/scim+json"
+```
+
+Example response (truncated):
+
+```json
+{
+  "schemas": [
+    "urn:ietf:params:scim:schemas:core:2.0:Schema"
+  ],
+  "id": "urn:ietf:params:scim:schemas:core:2.0:User",
+  "name": "User",
+  "description": "User Account",
+  "attributes": [
+    {
+      "name": "userName",
+      "type": "string",
+      "multiValued": false,
+      "description": "Unique identifier for the User, used as the GitLab username.",
+      "required": true,
+      "caseExact": false,
+      "mutability": "immutable",
+      "returned": "default",
+      "uniqueness": "server"
+    }
+  ],
+  "meta": {
+    "resourceType": "Schema",
+    "location": "https://gitlab.example.com/api/scim/v2/groups/test_group/Schemas/urn:ietf:params:scim:schemas:core:2.0:User"
+  }
+}
+```
 
 ### Get a list of SCIM provisioned users
 
@@ -1670,8 +1940,30 @@ Parameters:
 
 Supported operations:
 
-- `add` with path `members` to add members to the group
-- `remove` with path `members` to remove members from the group
+- `add` with path `members`, or without a path and with a `members` key in the value, to add members to the group
+- `remove` with path `members` and a list of members to remove those members from the group
+- `remove` with path `members` and no value to remove all members added through SCIM
+- `remove` with path `members[value eq "<external_id>"]` to remove a single member from the group
+- `replace` with path `members`, or without a path and with a `members` key in the value, to set the
+  group's members to the given list. Only members added through SCIM are affected. Those not in the list
+  are removed, and an empty list removes all of them. Members added in GitLab aren't changed.
+- `replace` of `displayName` with the SAML group link's current name, which is accepted and has no effect.
+  Okta sends this at the start of every group push.
+- `add` or `replace` of `externalId` with the group's current SCIM ID, which is accepted and has no effect
+
+These requests return an error and don't change any members:
+
+- A filtered `members[...]` path, except `members[value eq "<external_id>"]` on a `remove`.
+- A `remove` without a path.
+- A `members` value that isn't a list of objects that each have a string `value`.
+- A `replace` of `members`, or a `remove` of all members, combined with another operation that changes
+  members in the same request. Send it in a request of its own.
+- An `add` and a `remove` of the same member in the same request.
+- A `displayName` that differs from the SAML group link's name, including a change of case.
+  The error has `scimType` `mutability`. To rename a group, create a SAML group link with the new name,
+  provision the group again from the identity provider so it sends `POST /Groups` with the new name,
+  and then remove the old link.
+- An `externalId` that differs from the group's SCIM ID. The error has `scimType` `mutability`.
 
 Example request to add a member:
 
@@ -1705,7 +1997,8 @@ Parameters:
 | ------------ | ------ | -------- | ------------------------- |
 | `id`         | string | yes      | SCIM group ID. |
 | `schemas`    | array  | yes      | SCIM schemas array. Must include `["urn:ietf:params:scim:schemas:core:2.0:Group"]`. |
-| `displayName` | string | yes     | Group display name. |
+| `displayName` | string | yes     | Group display name. Must match the SAML group link's name. A different name returns a `400` error with `scimType` `mutability`. |
+| `externalId` | string | no       | Must match the SCIM group ID. A different value returns a `400` error with `scimType` `mutability`. |
 | `members`    | array  | no       | Array of members, each with a `value` attribute containing the user's SCIM ID. |
 
 Example request:
@@ -1746,6 +2039,163 @@ Returns an empty response with a `204` status code if successful.
 
 > [!note]
 > This endpoint does not delete GitLab groups. It only removes SCIM management from SAML group links with the specified SCIM group ID, allowing identity providers to deprovision unneeded SCIM groups.
+
+### Discovery endpoints
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/452118) in GitLab 19.5 [with a flag](../../administration/feature_flags/_index.md) named `scim_discovery_endpoints`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
+Use the discovery endpoints to let a SCIM identity provider find out which SCIM features,
+resource types, and schemas GitLab supports.
+For more information, see [the RFC7644 service provider configuration section](https://www.rfc-editor.org/rfc/rfc7644#section-4).
+These endpoints only describe what GitLab supports. They do not change how users are provisioned.
+
+The instance SCIM API supports the `User` and `Group` resource types and schemas.
+
+#### Get the service provider configuration
+
+Returns the SCIM features that GitLab supports.
+
+```plaintext
+GET /api/scim/v2/application/ServiceProviderConfig
+```
+
+Example request:
+
+```shell
+curl "https://gitlab.example.com/api/scim/v2/application/ServiceProviderConfig" \
+     --header "Authorization: Bearer <your_scim_token>" \
+     --header "Content-Type: application/scim+json"
+```
+
+Example response:
+
+```json
+{
+  "schemas": ["urn:ietf:params:scim:schemas:core:2.0:ServiceProviderConfig"],
+  "documentationUri": "https://gitlab.example.com/help/administration/settings/scim_setup.md",
+  "patch": { "supported": true },
+  "bulk": { "supported": false, "maxOperations": 0, "maxPayloadSize": 0 },
+  "filter": { "supported": true, "maxResults": 100 },
+  "changePassword": { "supported": false },
+  "sort": { "supported": false },
+  "etag": { "supported": false },
+  "authenticationSchemes": [
+    {
+      "type": "oauthbearertoken",
+      "name": "OAuth Bearer Token",
+      "description": "Authentication with a GitLab SCIM token sent as a bearer token.",
+      "primary": true
+    }
+  ],
+  "meta": {
+    "resourceType": "ServiceProviderConfig",
+    "location": "https://gitlab.example.com/api/scim/v2/application/ServiceProviderConfig"
+  }
+}
+```
+
+#### Get the resource types
+
+Returns the SCIM resource types that GitLab supports: `User`, `Group`.
+
+```plaintext
+GET /api/scim/v2/application/ResourceTypes
+GET /api/scim/v2/application/ResourceTypes/:id
+```
+
+| Attribute | Type   | Required | Description |
+|:----------|:-------|:---------|:------------|
+| `id`      | string | no       | ID of the resource type, for example `User`. |
+| `filter`  | string | no       | Not supported. If present, `GET /ResourceTypes` returns `403 Forbidden`. |
+
+Example request:
+
+```shell
+curl "https://gitlab.example.com/api/scim/v2/application/ResourceTypes/User" \
+     --header "Authorization: Bearer <your_scim_token>" \
+     --header "Content-Type: application/scim+json"
+```
+
+Example response:
+
+```json
+{
+  "schemas": ["urn:ietf:params:scim:schemas:core:2.0:ResourceType"],
+  "id": "User",
+  "name": "User",
+  "endpoint": "/Users",
+  "description": "User Account",
+  "schema": "urn:ietf:params:scim:schemas:core:2.0:User",
+  "meta": {
+    "resourceType": "ResourceType",
+    "location": "https://gitlab.example.com/api/scim/v2/application/ResourceTypes/User"
+  }
+}
+```
+
+#### Get the schemas
+
+Returns the SCIM schemas that GitLab supports. Each schema lists only the attributes
+that GitLab processes. Available schemas:
+
+- `urn:ietf:params:scim:schemas:core:2.0:User`
+- `urn:ietf:params:scim:schemas:core:2.0:Group`
+
+```plaintext
+GET /api/scim/v2/application/Schemas
+GET /api/scim/v2/application/Schemas/:id
+```
+
+| Attribute | Type   | Required | Description |
+|:----------|:-------|:---------|:------------|
+| `id`      | string | no       | Schema identifier, for example `urn:ietf:params:scim:schemas:core:2.0:User`. |
+| `filter`  | string | no       | Not supported. If present, `GET /Schemas` returns `403 Forbidden`. |
+
+Example request:
+
+```shell
+curl "https://gitlab.example.com/api/scim/v2/application/Schemas/urn:ietf:params:scim:schemas:core:2.0:User" \
+     --header "Authorization: Bearer <your_scim_token>" \
+     --header "Content-Type: application/scim+json"
+```
+
+Example response (truncated):
+
+```json
+{
+  "schemas": [
+    "urn:ietf:params:scim:schemas:core:2.0:Schema"
+  ],
+  "id": "urn:ietf:params:scim:schemas:core:2.0:User",
+  "name": "User",
+  "description": "User Account",
+  "attributes": [
+    {
+      "name": "userName",
+      "type": "string",
+      "multiValued": false,
+      "description": "Unique identifier for the User, used as the GitLab username.",
+      "required": true,
+      "caseExact": false,
+      "mutability": "immutable",
+      "returned": "default",
+      "uniqueness": "server"
+    }
+  ],
+  "meta": {
+    "resourceType": "Schema",
+    "location": "https://gitlab.example.com/api/scim/v2/application/Schemas/urn:ietf:params:scim:schemas:core:2.0:User"
+  }
+}
+```
 
 ### Available filters
 

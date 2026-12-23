@@ -13,7 +13,7 @@ export default {
   <section class="issuable-discussion gl-pt-6">
     <h2 class="gl-mb-4 gl-mt-0 gl-text-size-h1">{{ $options.i18n.activity }}</h2>
     <ul class="timeline main-notes-list notes">
-      <slot name="history-items"></slot>
+      <slot name="history-items" />
     </ul>
   </section>
 </template>

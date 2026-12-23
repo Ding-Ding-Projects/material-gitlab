@@ -55,7 +55,7 @@ exports[`releases/util.js convertAllReleasesGraphQLResponse matches snapshot 1`]
         "shortId": "b83d6e39",
         "title": "Merge branch 'branch-merged' into 'master'",
       },
-      "commitPath": "http://localhost/releases-namespace/releases-project/-/commit/b83d6e391c22777fca1ed3012fce84f633d7fed0",
+      "commitPath": "/releases-namespace/releases-project/-/commit/b83d6e391c22777fca1ed3012fce84f633d7fed0",
       "createdAt": 2019-01-03T00:00:00.000Z,
       "descriptionHtml": <p
         data-sourcepos="1:1-1:23"
@@ -164,7 +164,7 @@ exports[`releases/util.js convertAllReleasesGraphQLResponse matches snapshot 1`]
         "shortId": "b83d6e39",
         "title": "Merge branch 'branch-merged' into 'master'",
       },
-      "commitPath": "http://localhost/releases-namespace/releases-project/-/commit/b83d6e391c22777fca1ed3012fce84f633d7fed0",
+      "commitPath": "/releases-namespace/releases-project/-/commit/b83d6e391c22777fca1ed3012fce84f633d7fed0",
       "createdAt": 2018-12-03T00:00:00.000Z,
       "descriptionHtml": <p
         data-sourcepos="1:1-1:33"
@@ -205,8 +205,7 @@ exports[`releases/util.js convertAllReleasesGraphQLResponse matches snapshot 1`]
           },
           "stats": undefined,
           "title": "12.3",
-          "webPath": undefined,
-          "webUrl": "/releases-namespace/releases-project/-/milestones/1",
+          "webPath": "/releases-namespace/releases-project/-/milestones/1",
         },
         {
           "__typename": "Milestone",
@@ -218,8 +217,7 @@ exports[`releases/util.js convertAllReleasesGraphQLResponse matches snapshot 1`]
           },
           "stats": undefined,
           "title": "12.4",
-          "webPath": undefined,
-          "webUrl": "/releases-namespace/releases-project/-/milestones/2",
+          "webPath": "/releases-namespace/releases-project/-/milestones/2",
         },
       ],
       "name": "The first release",
@@ -296,8 +294,6 @@ exports[`releases/util.js convertOneReleaseForEditingGraphQLResponse matches sna
         "issueStats": {},
         "stats": undefined,
         "title": "12.3",
-        "webPath": undefined,
-        "webUrl": undefined,
       },
       {
         "__typename": "Milestone",
@@ -305,8 +301,6 @@ exports[`releases/util.js convertOneReleaseForEditingGraphQLResponse matches sna
         "issueStats": {},
         "stats": undefined,
         "title": "12.4",
-        "webPath": undefined,
-        "webUrl": undefined,
       },
     ],
     "name": "The first release",
@@ -404,7 +398,7 @@ exports[`releases/util.js convertOneReleaseGraphQLResponse matches snapshot 1`] 
       "shortId": "b83d6e39",
       "title": "Merge branch 'branch-merged' into 'master'",
     },
-    "commitPath": "http://localhost/releases-namespace/releases-project/-/commit/b83d6e391c22777fca1ed3012fce84f633d7fed0",
+    "commitPath": "/releases-namespace/releases-project/-/commit/b83d6e391c22777fca1ed3012fce84f633d7fed0",
     "createdAt": 2018-12-03T00:00:00.000Z,
     "descriptionHtml": <p
       data-sourcepos="1:1-1:33"
@@ -445,8 +439,7 @@ exports[`releases/util.js convertOneReleaseGraphQLResponse matches snapshot 1`] 
         },
         "stats": undefined,
         "title": "12.3",
-        "webPath": undefined,
-        "webUrl": "/releases-namespace/releases-project/-/milestones/1",
+        "webPath": "/releases-namespace/releases-project/-/milestones/1",
       },
       {
         "__typename": "Milestone",
@@ -458,8 +451,7 @@ exports[`releases/util.js convertOneReleaseGraphQLResponse matches snapshot 1`] 
         },
         "stats": undefined,
         "title": "12.4",
-        "webPath": undefined,
-        "webUrl": "/releases-namespace/releases-project/-/milestones/2",
+        "webPath": "/releases-namespace/releases-project/-/milestones/2",
       },
     ],
     "name": "The first release",

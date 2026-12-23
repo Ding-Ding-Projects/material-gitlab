@@ -65,15 +65,7 @@ RSpec.describe Authz::UserGroupMemberRoles::UpdateForGroupMemberService, feature
       context 'when source has been invited to a project with a member role' do
         include_context 'with source invited to a project with a member role'
 
-        it_behaves_like 'enqueues an UpdateForGroupWorker job'
-
-        context 'when cache_user_project_member_roles feature flag is disabled' do
-          before do
-            stub_feature_flags(cache_user_project_member_roles: false)
-          end
-
-          it_behaves_like 'does not enqueue UpdateForGroupWorker job'
-        end
+        it_behaves_like 'does not enqueue UpdateForGroupWorker job'
       end
     end
 
@@ -118,15 +110,7 @@ RSpec.describe Authz::UserGroupMemberRoles::UpdateForGroupMemberService, feature
       context 'when source has been invited to a project with a member role' do
         include_context 'with source invited to a project with a member role'
 
-        it_behaves_like 'enqueues an UpdateForGroupWorker job'
-
-        context 'when cache_user_project_member_roles feature flag is disabled' do
-          before do
-            stub_feature_flags(cache_user_project_member_roles: false)
-          end
-
-          it_behaves_like 'does not enqueue UpdateForGroupWorker job'
-        end
+        it_behaves_like 'does not enqueue UpdateForGroupWorker job'
       end
     end
   end

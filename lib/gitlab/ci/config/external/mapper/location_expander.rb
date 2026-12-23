@@ -28,12 +28,15 @@ module Gitlab
             end
 
             def expand_wildcard_paths(location)
+              # Non-string locations and project-less contexts (e.g. remote, bundled) are handled by File::Local.
+              # Bundles never contain wildcard locations; the bundle collector rejects them.
+              return location unless location[:local].is_a?(String) && context.project
               return location unless location[:local].include?('*')
 
               # Remove leading slashes to match repository path format, consistent
               # with how File::Local normalizes paths in its initializer.
               normalized_path = Gitlab::Utils.remove_leading_slashes(location[:local])
-              paths = context.project.repository.search_files_by_wildcard_path(normalized_path, context.sha)
+              paths = search_files(normalized_path)
 
               parent_file = context.parent_file
 
@@ -46,6 +49,21 @@ module Gitlab
 
                 location.merge(local: path)
               end
+            end
+
+            def search_files(path)
+              context.project.repository.search_files_by_wildcard_path(path, context.sha)
+            rescue GRPC::DeadlineExceeded
+              # Same handling as File::Local, so a Gitaly timeout ends the same way for every include type.
+              Gitlab::AppJsonLogger.warn(
+                Labkit::Fields::CLASS_NAME => self.class.name,
+                message: 'CI config Gitaly wildcard search timed out',
+                Labkit::Fields::GL_PROJECT_ID => context.project.id,
+                Labkit::Fields::ADDITIONAL_DETAILS =>
+                  "timeout_s: #{Gitlab::GitalyClient.fast_timeout}, location: #{context.mask_variables_from(path)}"
+              )
+
+              raise Context::TimeoutError, Gitlab::Ci::Config::GITALY_TIMEOUT_MESSAGE
             end
           end
         end

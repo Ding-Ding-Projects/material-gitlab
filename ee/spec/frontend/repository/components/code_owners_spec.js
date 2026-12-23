@@ -17,7 +17,11 @@ import { codeOwnersPath, codeOwnersMock, codeOwnersPropsMock } from '../mock_dat
 let wrapper;
 let mockResolver;
 
-const createComponent = async ({ props = {}, codeOwnersDataMock = codeOwnersMock } = {}) => {
+const createComponent = async ({
+  props = {},
+  codeOwnersDataMock = codeOwnersMock,
+  listeners = {},
+} = {}) => {
   Vue.use(VueApollo);
 
   const project = {
@@ -39,6 +43,7 @@ const createComponent = async ({ props = {}, codeOwnersDataMock = codeOwnersMock
         ...codeOwnersPropsMock,
         ...props,
       },
+      listeners,
       stubs: {
         GlSprintf,
         HelpIcon,
@@ -78,11 +83,16 @@ describe('Code owners component', () => {
       expect(findToggle().text()).toBe(i18n.showAll);
     });
 
-    it('expands when you click on a toggle', async () => {
-      await findToggle().vm.$emit('click');
-      await nextTick();
-      expect(findCollapse().props('visible')).toBe(true);
-      expect(findToggle().text()).toBe(i18n.hideAll);
+    describe('when you click on a toggle', () => {
+      beforeEach(async () => {
+        await findToggle().vm.$emit('click');
+        await nextTick();
+      });
+
+      it('expands', () => {
+        expect(findCollapse().props('visible')).toBe(true);
+        expect(findToggle().text()).toBe(i18n.hideAll);
+      });
     });
 
     it('renders codeowners list', () => {
@@ -107,22 +117,33 @@ describe('Code owners component', () => {
     });
   });
 
-  describe('codeowner actions renders when there are codeowners or the user has access to branch rules', () => {
-    it('when there are codeowners but the user does not have access to branch rules the codeowner actions section is rendered', async () => {
-      await createComponent({
-        props: { canViewBranchRules: false },
+  describe('codeowner actions', () => {
+    describe('when there are codeowners but the user does not have access to branch rules', () => {
+      beforeEach(() => createComponent({ props: { canViewBranchRules: false } }));
+
+      it('renders the codeowner actions section', () => {
+        expect(findCodeOwnersActions().exists()).toBe(true);
       });
-      expect(findCodeOwnersActions().exists()).toBe(true);
     });
 
-    it('when there are no codeowners but the user has access to branch rules the codeowner actions section is rendered', async () => {
-      await createComponent({ codeOwnersDataMock: [], props: { canViewBranchRules: true } });
-      expect(findCodeOwnersActions().exists()).toBe(true);
+    describe('when there are no codeowners but the user has access to branch rules', () => {
+      beforeEach(() =>
+        createComponent({ codeOwnersDataMock: [], props: { canViewBranchRules: true } }),
+      );
+
+      it('renders the codeowner actions section', () => {
+        expect(findCodeOwnersActions().exists()).toBe(true);
+      });
     });
 
-    it('when the user does not have access to branch rules and there are no codeowners the codeowner actions section is not rendered', async () => {
-      await createComponent({ codeOwnersDataMock: [], props: { canViewBranchRules: false } });
-      expect(findCodeOwnersActions().exists()).toBe(false);
+    describe('when the user does not have access to branch rules and there are no codeowners', () => {
+      beforeEach(() =>
+        createComponent({ codeOwnersDataMock: [], props: { canViewBranchRules: false } }),
+      );
+
+      it('does not render the codeowner actions section', () => {
+        expect(findCodeOwnersActions().exists()).toBe(false);
+      });
     });
   });
 
@@ -162,6 +183,42 @@ describe('Code owners component', () => {
     await createComponent({ codeOwnersDataMock: [] });
 
     expect(findCollapse().exists()).toBe(false);
+  });
+
+  it('does not render the previous file code owners collapse while a new file is loading', async () => {
+    mockResolver.mockReturnValue(new Promise(() => {}));
+
+    await wrapper.setProps({ filePath: 'other/file.js' });
+
+    expect(findCollapse().exists()).toBe(false);
+  });
+
+  describe('rendered event', () => {
+    it('emits after the code owners render', async () => {
+      const rendered = [];
+      await createComponent({
+        listeners: { rendered: () => rendered.push(findBadge().exists()) },
+      });
+
+      expect(rendered).toEqual([true]);
+    });
+
+    it('emits once per file path', async () => {
+      expect(wrapper.emitted('rendered')).toHaveLength(1);
+
+      await wrapper.setProps({ filePath: 'other/file.js' });
+      await waitForPromises();
+
+      // The new variables fetch the new path.
+      expect(mockResolver).toHaveBeenCalledTimes(2);
+      expect(wrapper.emitted('rendered')).toHaveLength(2);
+    });
+
+    it('does not emit without a file path', async () => {
+      await createComponent({ props: { filePath: '' } });
+
+      expect(wrapper.emitted('rendered')).toBeUndefined();
+    });
   });
 
   it.each`

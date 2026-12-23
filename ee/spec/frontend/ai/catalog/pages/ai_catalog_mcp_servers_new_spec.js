@@ -26,16 +26,13 @@ describe('AiCatalogMcpServersNew', () => {
     push: jest.fn(),
   };
 
-  const createComponent = ({ provide = {} } = {}) => {
+  const createComponent = () => {
     const apolloProvider = createMockApollo([
       [aiCatalogMcpServerCreateMutation, createMcpServerMock],
     ]);
 
     wrapper = shallowMountExtended(AiCatalogMcpServersNew, {
       apolloProvider,
-      provide: {
-        ...provide,
-      },
       mocks: {
         $router: mockRouter,
         $toast: mockToast,
@@ -173,7 +170,7 @@ describe('AiCatalogMcpServersNew', () => {
   });
 
   describe('Form Cancel', () => {
-    it('navigates to MCP servers list page when cancel is emitted', () => {
+    it('navigates to MCP servers list page after cancel is emitted', () => {
       findForm().vm.$emit('cancel');
 
       expect(mockRouter.push).toHaveBeenCalledWith({
@@ -183,7 +180,7 @@ describe('AiCatalogMcpServersNew', () => {
   });
 
   describe('Error Handling', () => {
-    it('resets error messages when dismiss-errors is emitted', async () => {
+    it('resets error messages after dismiss-errors is emitted', async () => {
       // First, create an error state
       createMcpServerMock.mockRejectedValue(new Error());
       findForm().vm.$emit('submit', {

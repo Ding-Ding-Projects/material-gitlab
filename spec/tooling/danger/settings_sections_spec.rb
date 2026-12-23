@@ -16,9 +16,11 @@ RSpec.describe Tooling::Danger::SettingsSections, feature_category: :tooling do
   let(:stable_branch?) { false }
 
   before do
-    allow(fake_helper).to receive(:changed_files).and_return(matching_changed_files)
-    allow(fake_helper).to receive(:changed_lines).and_return(changed_lines)
-    allow(fake_helper).to receive(:stable_branch?).and_return(stable_branch?)
+    allow(fake_helper).to receive_messages(
+      changed_files: matching_changed_files,
+      changed_lines: changed_lines,
+      stable_branch?: stable_branch?
+    )
   end
 
   context 'when on stable branch' do
@@ -50,6 +52,21 @@ RSpec.describe Tooling::Danger::SettingsSections, feature_category: :tooling do
 
   context 'when some files match the pattern but in ignored folders' do
     let(:matching_changed_files) { ['app/views/admin/foo/bar.html.haml', 'ee/app/views/profiles/foo/bar.html.haml'] }
+
+    it 'does not write any markdown' do
+      expect(settings_section_check).not_to receive(:markdown)
+      settings_section_check.check!
+    end
+  end
+
+  context 'when some files match the pattern but in ignored domain folders' do
+    let(:matching_changed_files) do
+      %w[
+        domains/cd/app/views/admin/foo/bar.html.haml
+        domains/cd/ee/app/views/profiles/foo/bar.html.haml
+        domains/cd/spec/frontend/foo/bar.vue
+      ]
+    end
 
     it 'does not write any markdown' do
       expect(settings_section_check).not_to receive(:markdown)

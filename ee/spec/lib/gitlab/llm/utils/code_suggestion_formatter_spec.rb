@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
 RSpec.describe Gitlab::Llm::Utils::CodeSuggestionFormatter, feature_category: :code_suggestions do
   let(:body) { nil }
@@ -173,12 +173,8 @@ RSpec.describe Gitlab::Llm::Utils::CodeSuggestionFormatter, feature_category: :c
             end
 
             it 'returns the comment without the suggestions' do
-              expect(parse[:from]).to eq <<~FROM
-              \
-                  first offending line
-                  second offending line
-                  third offending line
-              FROM
+              expect(parse[:from])
+                .to eq "    first offending line\n    second offending line\n    third offending line\n"
               expect(parse[:body]).to eq <<~NOTE_CONTENT
               First comment with a suggestion
 
@@ -574,6 +570,24 @@ RSpec.describe Gitlab::Llm::Utils::CodeSuggestionFormatter, feature_category: :c
         expect(parse[:from]).to be_nil
         expect(parse[:body]).to be_blank
       end
+    end
+  end
+
+  describe '.suggestion_block' do
+    it 'offsets by the number of replaced lines minus one' do
+      expect(described_class.suggestion_block("a\nb\nc", "a\nc")).to eq("```suggestion:-0+2\na\nc\n```")
+    end
+
+    it 'does not add a second trailing newline when the replacement already has one' do
+      expect(described_class.suggestion_block("a\n", "b\n")).to eq("```suggestion:-0+0\nb\n```")
+    end
+
+    it 'keeps an empty replacement empty so the suggestion deletes the lines' do
+      expect(described_class.suggestion_block("a\nb", '')).to eq("```suggestion:-0+1\n```")
+    end
+
+    it 'takes an explicit span over the number of replaced lines' do
+      expect(described_class.suggestion_block('a', "x\ny", 3)).to eq("```suggestion:-0+2\nx\ny\n```")
     end
   end
 end

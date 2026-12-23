@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe Gitlab::Auth::CurrentUserMode, :request_store, feature_category: :system_access do
   let_it_be(:user) { create(:user, :admin) }
 
-  subject { described_class.new(user) }
+  subject(:current_user_mode) { described_class.new(user) }
 
   context 'when session is available' do
     include_context 'custom session'
@@ -43,10 +43,10 @@ RSpec.describe Gitlab::Auth::CurrentUserMode, :request_store, feature_category: 
 
       context 'when enabling admin mode succeeds' do
         it 'creates an audit event', :aggregate_failures do
-          subject.request_admin_mode!
+          current_user_mode.request_admin_mode!
 
           expect do
-            subject.enable_admin_mode!(password: user.password)
+            current_user_mode.enable_admin_mode!(password: user.password)
           end.to change { AuditEventReader.count }.by(1)
 
           expect(AuditEventReader.last).to have_attributes(
@@ -62,10 +62,10 @@ RSpec.describe Gitlab::Auth::CurrentUserMode, :request_store, feature_category: 
 
       context 'when enabling admin mode fails' do
         it 'does not create an audit event' do
-          subject.request_admin_mode!
+          current_user_mode.request_admin_mode!
 
           expect do
-            subject.enable_admin_mode!(password: 'wrong password')
+            current_user_mode.enable_admin_mode!(password: 'wrong password')
           end.not_to change { AuditEventReader.count }
         end
       end

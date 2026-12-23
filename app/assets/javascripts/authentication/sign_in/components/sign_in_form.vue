@@ -1,11 +1,17 @@
 <script>
-import { GlForm, GlFormFields, GlButton, GlFormCheckbox, GlLink } from '@gitlab/ui';
+import {
+  GlForm,
+  GlFormFields,
+  GlButton,
+  GlFormCheckbox,
+  GlLink,
+  GlFormPasswordInput,
+} from '@gitlab/ui';
 import { formValidators } from '@gitlab/ui/src/utils';
 import { __ } from '~/locale';
 import csrf from '~/lib/utils/csrf';
 import { initRecaptchaScript } from '~/captcha/init_recaptcha_script';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
-import PasswordInput from '~/authentication/password/components/password_input.vue';
 import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import { setUrlFragment, visitUrl, mergeUrlParams } from '~/lib/utils/url_utility';
 import axios from '~/lib/utils/axios_utils';
@@ -20,7 +26,7 @@ export default {
     GlButton,
     GlFormCheckbox,
     GlLink,
-    PasswordInput,
+    GlFormPasswordInput,
   },
   mixins: [glFeatureFlagsMixin()],
   props: {
@@ -128,6 +134,9 @@ export default {
     formAction() {
       return this.addUrlFragment(this.signInPath);
     },
+    passkeysFormAction() {
+      return this.addUrlFragment(this.passkeysSignInPath);
+    },
     submitButtonText() {
       return this.showPasswordField ? __('Sign in') : __('Continue');
     },
@@ -219,7 +228,7 @@ export default {
 </script>
 
 <template>
-  <div class="login-m3-form">
+  <div id="js-sign-in-form-app" class="login-m3-form">
     <gl-form
       :id="$options.formId"
       :action="formAction"
@@ -238,13 +247,16 @@ export default {
         @submit="onSubmit"
       >
         <template #input(password)="{ id, validation, value, input }">
-          <password-input
+          <gl-form-password-input
             :id="id"
             :value="value"
             :state="validation.state"
             :name="passwordNameAttr"
             :autofocus="passwordFieldAutofocusAttr"
-            testid="password-field"
+            autocomplete="current-password"
+            required
+            input-class="js-password-complexity-validation js-track-error"
+            data-testid="password-field"
             @input="input"
           />
         </template>
@@ -286,7 +298,7 @@ export default {
     </gl-form>
     <gl-form
       v-if="showPasskeySignIn"
-      :action="passkeysSignInPath"
+      :action="passkeysFormAction"
       method="post"
       class="login-m3-passkey-form"
       data-testid="passkey-form"

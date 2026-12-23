@@ -10,18 +10,10 @@ module WorkItems
     end
 
     def execute
-      if @target_namespace&.user_namespace?
-        return response(:error, message: "User namespaces are not supported as target namespaces.")
-      end
+      error = validation_error
+      return response(:error, message: error) if error
 
-      # If the source namespace is a project and the target is a group, raise an error
-      if @source_namespace&.project_namespace? && @target_namespace&.group_namespace?
-        return response(:error, message: "Cannot move work items from projects to groups.")
-      end
-
-      unless @current_user.can?(:create_work_item, @target_namespace)
-        return response(:error, message: "You do not have permission to move items to this namespace.")
-      end
+      check_rate_limit!
 
       moved_work_items =
         scoped_work_items
@@ -34,7 +26,7 @@ module WorkItems
                 work_item: work_item,
                 current_user: @current_user,
                 target_namespace: @target_namespace
-              ).execute
+              ).execute_without_rate_limiting
 
               work_item if move_result.success? && move_result[:work_item].present?
             rescue StandardError
@@ -47,6 +39,40 @@ module WorkItems
 
     private
 
+    def validation_error
+      return "User namespaces are not supported as target namespaces." if @target_namespace&.user_namespace?
+
+      # If the source namespace is a project and the target is a group, raise an error
+      if @source_namespace&.project_namespace? && @target_namespace&.group_namespace?
+        return "Cannot move work items from projects to groups."
+      end
+
+      unless Ability.allowed?(@current_user, :create_work_item, @target_namespace)
+        return "You do not have permission to move items to this namespace."
+      end
+
+      limit = ::Gitlab::ApplicationRateLimiter.enforced_limit_for(:work_item_move, scope: { user: @current_user })
+      return unless limit > 0 && @work_item_ids.size > limit
+
+      format(
+        n_('No more than %{limit} item can be moved at the same time',
+          'No more than %{limit} items can be moved at the same time', limit),
+        limit: limit
+      )
+    end
+
+    # A batch is charged one unit per item before any move, so a throttled batch is rejected whole and the
+    # moves above skip the per-item check.
+    def check_rate_limit!
+      return unless ::Gitlab::ApplicationRateLimiter.throttled?(
+        :work_item_move, scope: { user: @current_user }, cost: @work_item_ids.size
+      )
+
+      raise ::RateLimitedService::RateLimitedError.new(
+        key: :work_item_move, rate_limiter: ::Gitlab::ApplicationRateLimiter
+      ), ::Gitlab::ApplicationRateLimiter.throttled_error_message
+    end
+
     def response(status, message: nil, moved_count: 0)
       ServiceResponse.new(
         status: status,
@@ -57,7 +83,7 @@ module WorkItems
 
     def can_move_work_item?(work_item)
       return false if work_item.namespace_id == @target_namespace.id
-      return false unless @current_user.can?(:admin_work_item, work_item)
+      return false unless Ability.allowed?(@current_user, :admin_work_item, work_item)
       return false unless work_item.supports_move_and_clone?
 
       true

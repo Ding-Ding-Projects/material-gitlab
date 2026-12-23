@@ -13,6 +13,13 @@ RSpec.describe GitlabSchema.types['ClusterAgentUrlConfiguration'], feature_categ
 
   it { expect(described_class).to have_graphql_fields(fields) }
 
+  it 'requires read_cluster_agent_url_configuration on the project from a granular token', :aggregate_failures do
+    directive = described_class.directives.find { |d| d.is_a?(::Directives::Authz::GranularScope) }
+
+    expect(directive.arguments[:permissions]).to eq(%w[read_cluster_agent_url_configuration])
+    expect(directive.arguments[:boundary_type]).to eq('project')
+  end
+
   describe '#cluster_agent' do
     let(:cluster_agent) { create(:cluster_agent) }
     let(:current_user) { create(:user, maintainer_of: cluster_agent.project) }

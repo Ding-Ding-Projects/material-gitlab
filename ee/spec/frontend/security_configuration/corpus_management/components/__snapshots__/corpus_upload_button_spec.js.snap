@@ -3,6 +3,7 @@
 exports[`Corpus Upload Button component renders header 1`] = `
 <div>
   <gl-button-stub
+    accessibledisabled="true"
     buttontextclasses=""
     category="primary"
     data-testid="new-corpus"

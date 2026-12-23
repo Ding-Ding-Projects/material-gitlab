@@ -1,7 +1,7 @@
 ---
 stage: Create
-group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Change Record
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Fork a Git repository when you want to contribute changes back to an upstream repository you don't have permission to contribute to directly.
 title: Forks
 ---
@@ -29,9 +29,10 @@ To create a [confidential merge request](../merge_requests/confidential.md),
 use a personal fork of a public project.
 
 > [!note]
-> If the upstream project is archived, the fork relationship is automatically removed.
-> Merge requests that were closed due to a broken fork relationship are not reopened
-> if the fork relationship is later restored.
+> If the upstream project is archived, open merge requests between the upstream project and its forks are closed.
+> If the `keep_fork_relationship_on_archive` feature flag is enabled, the fork relationship is kept.
+> Otherwise, the fork relationship is automatically removed, and merge requests that were closed due to
+> a broken fork relationship are not reopened if the fork relationship is later restored.
 >
 > For more information, see [archive a project](../working_with_projects.md#archive-a-project).
 
@@ -50,8 +51,19 @@ To fork an existing project in GitLab:
    - **All branches** (default).
    - **Only the default branch**. Uses the `--single-branch` and `--no-tags`
      [Git options](https://git-scm.com/docs/git-clone).
-1. Select the **Visibility level** for your fork. For more information about
+1. Select the **Visibility level** for your fork.
+   A fork's visibility must be at least as restrictive as the visibility of both
+   the upstream project and the namespace your fork belongs to. Other visibility
+   levels are not available for selection.
+   For more information about
    visibility levels, see [project and group visibility](../../public_access.md).
+
+   > [!note]
+   > After you create the fork, if the upstream project becomes more restrictive,
+   > the fork's visibility does not change automatically. You can change it yourself,
+   > but the same rule applies: the fork must be at least as restrictive as the
+   > upstream project.
+
 1. Select **Fork project**.
 
 GitLab creates your fork, redirects you to the new fork's page, and logs the fork's
@@ -78,8 +90,13 @@ or the command line. GitLab Premium and Ultimate tiers can also automate updates
 
 ### From the UI
 
-When you update a fork from the UI, the following repository protection settings on the fork are
-bypassed:
+When you update a fork from the UI, GitLab merges the upstream default branch into the branch
+selected in your fork.
+GitLab also uses the upstream default branch to calculate whether your fork is ahead or behind.
+To update a non-default branch from the upstream branch with the same name, use the
+[command line](#from-the-command-line).
+
+The following repository protection settings on the fork are bypassed:
 
 - Push rules configured on the fork.
 - File locking applied to files in the fork.
@@ -90,7 +107,9 @@ and applies them directly to the fork.
 
 Prerequisites:
 
-- You must create your fork from an [unprotected branch](branches/protected.md) in the upstream project.
+- Permission to push to the selected branch in your fork, including when the branch is
+  [protected](branches/protected.md).
+  Otherwise, {{< ui text="ForksDivergence|Update fork" >}} is not displayed.
 
 To update your fork from the GitLab UI:
 
@@ -112,9 +131,12 @@ To update your fork from the GitLab UI:
    - If your fork contains no merge conflicts, you can select **Create merge request**
      to propose pushing your changes to the upstream project, **Update fork**
      to pull changes down to your fork, or both. The type of changes in your fork
-     determine which actions are appropriate.
+     determines which actions are appropriate.
    - If your fork contains merge conflicts, GitLab shows a step-by-step guide to update
      your fork from the command line.
+
+You can update a fork from the UI up to 10 times every 30 minutes.
+For more information, see [non-configurable rate limits](../../../rate_limits/non_configurable.md).
 
 ### From the command line
 
@@ -141,12 +163,14 @@ To update your fork from the command line, follow the instructions in
 A fork can be configured as a mirror of the upstream project if all these conditions are met:
 
 1. Your subscription is GitLab Premium or GitLab Ultimate.
-1. You create all changes in branches (not `main`).
+1. You commit only to branches that do not exist in the upstream project.
+   If you commit to a branch that also exists upstream, like the default branch,
+   GitLab stops updating that branch in your fork.
 1. You do not work on [merge requests for confidential issues](../merge_requests/confidential.md),
-   which requires changes to `main`.
+   which target the default branch of your fork.
 
-[Repository mirroring](mirror/_index.md) keeps your fork synced with the original project.
-This method updates your fork once per hour, with no manual `git pull` required.
+[Repository mirroring](mirror/_index.md) keeps your fork synced with the original project,
+with no manual `git pull` required.
 For instructions, see [configure pull mirroring](mirror/pull.md#configure-pull-mirroring).
 
 > [!warning]

@@ -19,7 +19,9 @@ module Gitlab
             Functions::Truncate,
             Functions::ExpandVars,
             Functions::PosixEscape,
-            Functions::Split
+            Functions::Slugify,
+            Functions::Split,
+            Functions::Default
           ].freeze
 
           attr_reader :errors
@@ -56,7 +58,9 @@ module Gitlab
 
           def build_stack(function_expressions)
             function_expressions.each_with_index.filter_map do |function_expression, index|
-              matching_function = FUNCTIONS.find { |function| function.matches?(function_expression) }
+              matching_function = FUNCTIONS.find do |function|
+                function.matches?(function_expression)
+              end
 
               if matching_function.present?
                 if matching_function == Functions::Split && index < function_expressions.length - 1

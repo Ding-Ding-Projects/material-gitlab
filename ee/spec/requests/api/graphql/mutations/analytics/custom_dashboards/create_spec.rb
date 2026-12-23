@@ -7,6 +7,7 @@ RSpec.describe 'Create a custom dashboard', feature_category: :custom_dashboards
 
   let_it_be_with_reload(:user) { create(:user) }
   let_it_be(:organization) { create(:organization) }
+  let_it_be_with_refind(:current_organization) { organization }
 
   let(:valid_config) do
     {
@@ -15,7 +16,9 @@ RSpec.describe 'Create a custom dashboard', feature_category: :custom_dashboards
       panels: [
         {
           title: "Total Revenue",
-          visualization: "number",
+          visualization: {
+            type: 'SingleStat', data: { type: 'glql', query: { glql: 'type = Issue' } }, options: {}
+          },
           gridAttributes: { width: 4, height: 2 }
         }
       ]
@@ -25,8 +28,6 @@ RSpec.describe 'Create a custom dashboard', feature_category: :custom_dashboards
   let(:variables) do
     {
       organizationId: GitlabSchema.id_from_object(organization).to_s,
-      name: "Quarterly Sales",
-      description: "Revenue performance KPIs",
       config: valid_config
     }
   end
@@ -70,6 +71,55 @@ RSpec.describe 'Create a custom dashboard', feature_category: :custom_dashboards
       let(:mutation) { graphql_mutation(:create_custom_dashboard, variables, 'errors') }
       let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
     end
+
+    context 'when the token also holds read_custom_dashboard' do
+      let(:pat) do
+        create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(:instance),
+          permissions: %w[create_custom_dashboard read_custom_dashboard])
+      end
+
+      it 'returns the dashboard' do
+        post_graphql_mutation(graphql_mutation(:create_custom_dashboard, variables, 'dashboard { id } errors'),
+          token: { personal_access_token: pat })
+
+        expect(mutation_response.dig('dashboard', 'id')).to be_present
+      end
+    end
+
+    context 'when the dashboard is created in a group' do
+      let_it_be(:group) { create(:group, organization: organization) }
+
+      let(:group_variables) { variables.merge(namespaceId: group.to_global_id.to_s) }
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL', :create_custom_dashboard do
+        let(:boundary_object) { group }
+        let(:mutation) { graphql_mutation(:create_custom_dashboard, group_variables, 'errors') }
+        let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+      end
+
+      it 'refuses a token that holds create_custom_dashboard only on the instance', :aggregate_failures do
+        pat = create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(:instance),
+          permissions: %w[create_custom_dashboard read_custom_dashboard])
+
+        expect do
+          post_graphql_mutation(graphql_mutation(:create_custom_dashboard, group_variables, 'errors'),
+            token: { personal_access_token: pat })
+        end.not_to change { Analytics::CustomDashboards::Dashboard.count }
+
+        expect_graphql_errors_to_include(/group permissions: \[Custom Dashboard: Create\]/)
+      end
+
+      it 'returns the dashboard to a token that holds create and read on the group' do
+        pat = create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(group),
+          permissions: %w[create_custom_dashboard read_custom_dashboard])
+
+        post_graphql_mutation(graphql_mutation(:create_custom_dashboard, group_variables, 'dashboard { id } errors'),
+          token: { personal_access_token: pat })
+
+        expect(mutation_response.dig('dashboard', 'id'))
+          .to eq(Analytics::CustomDashboards::Dashboard.last.to_global_id.to_s)
+      end
+    end
   end
 
   context 'when user is organization owner' do
@@ -85,14 +135,18 @@ RSpec.describe 'Create a custom dashboard', feature_category: :custom_dashboards
         'panels' => [
           {
             'title' => 'Total Revenue',
-            'visualization' => 'number',
+            'visualization' => {
+              'type' => 'SingleStat',
+              'data' => { 'type' => 'glql', 'query' => { 'glql' => 'type = Issue' } },
+              'options' => {}
+            },
             'gridAttributes' => { 'width' => 4, 'height' => 2 }
           }
         ]
       }
     end
 
-    it 'creates a dashboard with valid config' do
+    it 'creates a dashboard with the name and description from the config' do
       expect do
         user.update!(organization: organization)
         post_graphql_mutation(mutation, current_user: user)
@@ -102,22 +156,49 @@ RSpec.describe 'Create a custom dashboard', feature_category: :custom_dashboards
 
       expect(mutation_response['errors']).to be_empty
       expect(mutation_response['dashboard']).to include(
-        'name' => 'Quarterly Sales',
-        'description' => 'Revenue performance KPIs'
+        'name' => 'Quarterly Sales Dashboard',
+        'description' => 'Revenue performance tracking'
       )
       expect(dashboard.organization).to eq(organization)
       expect(dashboard.created_by).to eq(user)
       expect(dashboard.config).to eq(expected_persisted_config)
     end
 
-    context 'when organizationId is not provided' do
-      let(:variables) do
-        {
-          name: "Quarterly Sales Fallback",
-          description: "Revenue performance KPIs",
-          config: valid_config
-        }
+    context 'when organizationId is not the current organization' do
+      let_it_be(:other_organization) { create(:organization) }
+
+      let(:variables) { super().merge(organizationId: GitlabSchema.id_from_object(other_organization).to_s) }
+
+      before_all do
+        create(:organization_user, :owner, organization: other_organization, user: user)
       end
+
+      it 'returns a resource not available error' do
+        expect do
+          post_graphql_mutation(mutation, current_user: user)
+        end.not_to change { Analytics::CustomDashboards::Dashboard.count }
+
+        expect_graphql_errors_to_include(/Organization not found/i)
+      end
+    end
+
+    context 'when the deprecated name and description arguments are passed' do
+      let(:variables) { super().merge(name: 'Stale Name', description: 'Stale Description') }
+
+      it 'takes the name and description from the config' do
+        user.update!(organization: organization)
+        post_graphql_mutation(mutation, current_user: user)
+
+        expect(mutation_response['errors']).to be_empty
+        expect(Analytics::CustomDashboards::Dashboard.last).to have_attributes(
+          name: 'Quarterly Sales Dashboard',
+          description: 'Revenue performance tracking'
+        )
+      end
+    end
+
+    context 'when organizationId is not provided' do
+      let(:variables) { { config: valid_config } }
 
       it 'creates a dashboard using the current organization from context' do
         stub_current_organization(organization)
@@ -132,13 +213,7 @@ RSpec.describe 'Create a custom dashboard', feature_category: :custom_dashboards
     end
 
     context 'when neither organizationId nor any fallback is available' do
-      let(:variables) do
-        {
-          name: "Quarterly Sales",
-          description: "Revenue performance KPIs",
-          config: valid_config
-        }
-      end
+      let(:variables) { { config: valid_config } }
 
       before do
         allow_next_instance_of(Mutations::Analytics::CustomDashboards::Create) do |instance|
@@ -157,7 +232,7 @@ RSpec.describe 'Create a custom dashboard', feature_category: :custom_dashboards
 
     context 'when dashboard with same name already exists in the same organization and namespace' do
       before do
-        create(:dashboard, organization: organization, name: 'Quarterly Sales', namespace: nil)
+        create(:dashboard, organization: organization, name: 'Quarterly Sales Dashboard', namespace: nil)
       end
 
       it 'does not create a duplicate dashboard' do
@@ -174,7 +249,7 @@ RSpec.describe 'Create a custom dashboard', feature_category: :custom_dashboards
       let_it_be(:namespace) { create(:namespace) }
 
       before do
-        create(:dashboard, organization: organization, name: 'Quarterly Sales', namespace: namespace)
+        create(:dashboard, organization: organization, name: 'Quarterly Sales Dashboard', namespace: namespace)
         variables[:namespaceId] = GitlabSchema.id_from_object(create(:namespace)).to_s
       end
 
@@ -190,10 +265,11 @@ RSpec.describe 'Create a custom dashboard', feature_category: :custom_dashboards
     context 'when config is missing required fields' do
       let(:variables) { super().merge(config: { title: "No panels dashboard" }) }
 
-      it 'returns a GraphQL argument error' do
+      it 'returns validation errors' do
         post_graphql_mutation(mutation, current_user: user)
 
-        expect_graphql_errors_to_include(/was provided invalid value/i)
+        expect(mutation_response['dashboard']).to be_nil
+        expect(mutation_response['errors']).to be_present
       end
     end
 
@@ -208,6 +284,116 @@ RSpec.describe 'Create a custom dashboard', feature_category: :custom_dashboards
         end.not_to change { Analytics::CustomDashboards::Dashboard.count }
 
         expect_graphql_errors_to_include(/does not exist or you don't have permission/i)
+      end
+    end
+
+    context 'when config includes constraints' do
+      let(:variables) { super().merge(config: valid_config.merge(constraints: { data: [] })) }
+
+      it 'returns a validation error' do
+        user.update!(organization: organization)
+
+        expect do
+          post_graphql_mutation(mutation, current_user: user)
+        end.not_to change { Analytics::CustomDashboards::Dashboard.count }
+
+        expect(mutation_response['errors']).to include(/must not include constraints/)
+      end
+    end
+
+    describe 'write rate limiting', :clean_gitlab_redis_rate_limiting, :freeze_time do
+      def consume_rate_limit_for(user, times)
+        times.times do
+          Gitlab::ApplicationRateLimiter.throttled?(:custom_dashboard_write, scope: { user: user })
+        end
+      end
+
+      context 'when the user has exhausted the limit' do
+        before do
+          consume_rate_limit_for(user, 30)
+        end
+
+        it 'returns an error and does not create a dashboard' do
+          expect do
+            post_graphql_mutation(mutation, current_user: user)
+          end.not_to change { Analytics::CustomDashboards::Dashboard.count }
+
+          expect(mutation_response['dashboard']).to be_nil
+          expect(mutation_response['errors'])
+            .to contain_exactly('This endpoint has been requested too many times. Try again later.')
+        end
+
+        context 'when the custom_dashboard_write_limits feature flag is disabled' do
+          before do
+            stub_feature_flags(custom_dashboard_write_limits: false)
+          end
+
+          it 'creates the dashboard' do
+            expect do
+              post_graphql_mutation(mutation, current_user: user)
+            end.to change { Analytics::CustomDashboards::Dashboard.count }.by(1)
+
+            expect(mutation_response['errors']).to be_empty
+          end
+        end
+
+        context 'when the mutation runs without an HTTP request' do
+          it 'checks the limit without a request, returns an error and does not create a dashboard' do
+            allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+            expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled_request?)
+            result = nil
+
+            expect do
+              result = GitlabSchema.execute(
+                mutation.query, variables: mutation.variables, context: { current_user: user }
+              )
+            end.not_to change { Analytics::CustomDashboards::Dashboard.count }
+
+            expect(Gitlab::ApplicationRateLimiter)
+              .to have_received(:throttled?).with(:custom_dashboard_write, scope: { user: user })
+            expect(result.dig('data', 'createCustomDashboard', 'errors'))
+              .to contain_exactly('This endpoint has been requested too many times. Try again later.')
+          end
+        end
+      end
+
+      context 'when another user has exhausted the limit' do
+        let_it_be(:another_user) { create(:user) }
+
+        before do
+          consume_rate_limit_for(another_user, 30)
+        end
+
+        it 'creates the dashboard for the current user' do
+          expect do
+            post_graphql_mutation(mutation, current_user: user)
+          end.to change { Analytics::CustomDashboards::Dashboard.count }.by(1)
+
+          expect(mutation_response['errors']).to be_empty
+        end
+      end
+
+      context 'when the user is not allowed to create dashboards' do
+        let_it_be(:regular_member) { create(:user) }
+
+        before_all do
+          create(:organization_user, organization: organization, user: regular_member)
+        end
+
+        it 'returns the authorization error without consulting the rate limiter' do
+          allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+          allow(Gitlab::ApplicationRateLimiter).to receive(:throttled_request?).and_call_original
+
+          expect do
+            post_graphql_mutation(mutation, current_user: regular_member)
+          end.not_to change { Analytics::CustomDashboards::Dashboard.count }
+
+          expect_graphql_errors_to_include(/does not exist or you don't have permission/i)
+          expect(Gitlab::ApplicationRateLimiter)
+            .not_to have_received(:throttled?).with(:custom_dashboard_write, anything)
+          expect(Gitlab::ApplicationRateLimiter)
+            .not_to have_received(:throttled_request?).with(anything, anything, :custom_dashboard_write, anything)
+        end
       end
     end
 
@@ -262,13 +448,12 @@ RSpec.describe 'Create a custom dashboard', feature_category: :custom_dashboards
       let(:variables) do
         {
           organizationId: GitlabSchema.id_from_object(organization).to_s,
-          name: "Inline Visualization",
           config: {
             title: "Inline Visualization Dashboard",
             panels: [
               {
                 title: "GLQL Panel",
-                visualizationConfig: visualization_config,
+                visualization: visualization_config,
                 gridAttributes: { width: 4, height: 2 }
               }
             ]
@@ -311,7 +496,6 @@ RSpec.describe 'Create a custom dashboard', feature_category: :custom_dashboards
       let(:variables) do
         {
           organizationId: GitlabSchema.id_from_object(organization).to_s,
-          name: "Visualization Validation",
           config: { title: "Visualization Validation Dashboard", panels: panels }
         }
       end
@@ -323,18 +507,21 @@ RSpec.describe 'Create a custom dashboard', feature_category: :custom_dashboards
       let(:variables) do
         {
           organizationId: GitlabSchema.id_from_object(organization).to_s,
-          name: "Deep Nesting Test",
           config: {
             title: "Deep Nesting Dashboard",
             panels: [
               {
                 title: "Pipeline Panel",
-                visualization: "line_chart",
-                grid_attributes: { width: 4, height: 2 },
-                query_overrides: {
+                visualization: {
+                  type: 'SingleStat',
+                  data: { type: 'glql', query: { glql: 'type = Issue' } },
+                  options: {}
+                },
+                gridAttributes: { width: 4, height: 2 },
+                queryOverrides: {
                   filters: {
-                    include_metrics: ["deployment_frequency"],
-                    exclude_metrics: ["lead_time"]
+                    includeMetrics: ["deployment_frequency"],
+                    excludeMetrics: ["lead_time"]
                   },
                   namespace: "my-group"
                 }
@@ -351,7 +538,11 @@ RSpec.describe 'Create a custom dashboard', feature_category: :custom_dashboards
           'panels' => [
             {
               'title' => 'Pipeline Panel',
-              'visualization' => 'line_chart',
+              'visualization' => {
+                'type' => 'SingleStat',
+                'data' => { 'type' => 'glql', 'query' => { 'glql' => 'type = Issue' } },
+                'options' => {}
+              },
               'gridAttributes' => { 'width' => 4, 'height' => 2 },
               'queryOverrides' => {
                 'filters' => {
@@ -365,7 +556,7 @@ RSpec.describe 'Create a custom dashboard', feature_category: :custom_dashboards
         }
       end
 
-      it 'persists camelCase keys at every nesting level' do
+      it 'persists the keys exactly as sent' do
         user.update!(organization: organization)
 
         expect do

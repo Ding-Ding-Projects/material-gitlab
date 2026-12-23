@@ -2,10 +2,15 @@ import Vue from 'vue';
 import VueApollo from 'vue-apollo';
 import createDefaultClient from '~/lib/graphql';
 import { initSinglePageApplication } from '~/vue_shared/spa';
-import { cdMockTypePolicies } from './graphql/mock_resolvers';
 import { createRouter } from './router';
+import CdBreadcrumbs from './components/cd_breadcrumbs.vue';
 
 const cdTypePolicies = {
+  CdApplication: {
+    fields: {
+      environments: { merge: true },
+    },
+  },
   CdVersionSet: {
     fields: {
       versionSetEntries: { merge: true },
@@ -22,24 +27,16 @@ export const initCdRoot = () => {
   const { baseRoute } = el.dataset;
   const router = createRouter(baseRoute);
 
-  // cdTypePolicies holds real cache policies; cdMockTypePolicies holds the @client
-  // service mocks. When the backend ships CdApplication.services, remove only the
-  // mock policies (and revert to apolloCacheConfig: {} in initSinglePageApplication)
-  // while keeping cdTypePolicies.
   Vue.use(VueApollo);
   const apolloProvider = new VueApollo({
-    defaultClient: createDefaultClient(
-      {},
-      { cacheConfig: { typePolicies: { ...cdTypePolicies, ...cdMockTypePolicies } } },
-    ),
+    defaultClient: createDefaultClient({}, { cacheConfig: { typePolicies: cdTypePolicies } }),
   });
 
   return initSinglePageApplication({
     name: 'CdRoot',
     el,
     router,
-    // Skip auto Apollo creation — we provide our own above.
-    apolloCacheConfig: null,
-    options: { apolloProvider },
+    apolloProvider,
+    breadcrumbComponent: CdBreadcrumbs,
   });
 };

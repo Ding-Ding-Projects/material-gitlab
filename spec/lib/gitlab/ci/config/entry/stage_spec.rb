@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe Gitlab::Ci::Config::Entry::Stage do
+RSpec.describe Gitlab::Ci::Config::Entry::Stage, feature_category: :pipeline_composition do
   let(:stage) { described_class.new(config) }
 
   describe 'validations' do

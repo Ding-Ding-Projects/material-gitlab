@@ -5,8 +5,6 @@ require 'rubygems/package'
 module Packages
   module TerraformModule
     class ProcessPackageFileService
-      include Gitlab::Utils::StrongMemoize
-
       ExtractionError = Class.new(StandardError)
 
       def initialize(package_file)

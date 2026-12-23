@@ -1,6 +1,7 @@
 import produce from 'immer';
 import { __ } from '~/locale';
 import { createAlert } from '~/alert';
+import { getStorageValue, saveStorageValue } from '~/lib/utils/local_storage';
 import updateWorkItemListUserPreference from '~/work_items/graphql/update_work_item_list_user_preferences.mutation.graphql';
 import updateWorkItemsDisplaySettings from '~/work_items/graphql/update_user_preferences.mutation.graphql';
 import getUserWorkItemsPreferences from '~/work_items/graphql/get_user_preferences.query.graphql';
@@ -10,9 +11,9 @@ import {
   VIEW_MODE_BOARD,
 } from '~/work_items/constants';
 
-// Shared helpers for persisting work item list display settings. These wrap the Apollo mutations
-// and the getUserWorkItemsPreferences cache update so the drawer sub-components and planning_view
-// don't each re-implement the same optimistic-response / cache.updateQuery plumbing.
+// Helpers for saving work item list display settings. Saving a setting always means running
+// the same Apollo mutation and updating the cache the same way, so this module does that once
+// instead of the drawer sub-components and planning_view each writing their own copy.
 
 export const alertPreferenceError = (error) =>
   createAlert({
@@ -21,16 +22,44 @@ export const alertPreferenceError = (error) =>
     error,
   });
 
-export const applicableMetadataFields = ({ isGroup, isServiceDeskList, viewMode }) =>
+// Signed-out users cannot save preferences on the server, so the browser keeps them instead.
+const signedOutDisplaySettingsKey = (namespace) => `${namespace}-work-items-display-settings`;
+
+export const getSignedOutDisplaySettings = (namespace) => {
+  const { exists, value } = getStorageValue(signedOutDisplaySettingsKey(namespace));
+  return exists ? value : {};
+};
+
+export const saveSignedOutDisplaySettings = (namespace, displaySettings) => {
+  try {
+    saveStorageValue(signedOutDisplaySettingsKey(namespace), displaySettings);
+  } catch {
+    // Storage may be full; the settings then last only until the page reloads.
+  }
+};
+
+export const applicableMetadataFields = ({
+  isServiceDeskList,
+  viewMode,
+  hasAiSessions = false,
+  isFeatureLicensed = () => false,
+}) =>
   WORK_ITEM_LIST_PREFERENCES_METADATA_FIELDS_SORTED.filter((item) => {
-    // Some fields are tailored to the list view only, so they are not offered
-    // as toggles while the board view is active.
+    // A field gets no toggle when the namespace doesn't have its feature, as in the Table view.
+    if (item.licensedFeature && !isFeatureLicensed(item.licensedFeature)) {
+      return false;
+    }
+    if (item.key === METADATA_KEYS.AI_SESSION) {
+      return viewMode === VIEW_MODE_BOARD && hasAiSessions;
+    }
+    // The board card has no markup for some fields, so they get no toggle there.
     if (viewMode === VIEW_MODE_BOARD && !item.isAvailableInBoard) {
       return false;
     }
-    return item.key === METADATA_KEYS.STATUS
-      ? !isServiceDeskList
-      : !isGroup || item.isPresentInGroup;
+    if (item.key === METADATA_KEYS.STATUS) {
+      return !isServiceDeskList;
+    }
+    return true;
   });
 
 const updateUserPreferencesCache = (

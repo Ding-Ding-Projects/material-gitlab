@@ -36,7 +36,7 @@ RSpec.describe 'Updating the dependency proxy packages settings', :aggregate_fai
   let(:settings_response) { mutation_response['dependencyProxyPackagesSetting'] }
 
   describe 'post graphql mutation' do
-    subject { post_graphql_mutation(mutation, current_user: user) }
+    subject(:post_mutation) { post_graphql_mutation(mutation, current_user: user) }
 
     before do
       stub_config(dependency_proxy: { enabled: true })
@@ -61,9 +61,10 @@ RSpec.describe 'Updating the dependency proxy packages settings', :aggregate_fai
         it 'returns the correct result' do
           project.send("add_#{role}", user) unless role == :anonymous
 
-          if result == :success
-            expect { subject }.to change { ::DependencyProxy::Packages::Setting.count }.by(existing_settings ? 0 : 1)
+          expected_change = result == :success && !existing_settings ? 1 : 0
+          expect { post_mutation }.to change { ::DependencyProxy::Packages::Setting.count }.by(expected_change)
 
+          if result == :success
             expect(response).to have_gitlab_http_status(:success)
             expect(mutation_response['errors']).to be_empty
 
@@ -78,7 +79,6 @@ RSpec.describe 'Updating the dependency proxy packages settings', :aggregate_fai
             expect(created_settings.maven_external_registry_username).to eq(params[:maven_external_registry_username])
             expect(created_settings.maven_external_registry_password).to eq(params[:maven_external_registry_password])
           else
-            expect { subject }.to not_change { ::DependencyProxy::Packages::Setting.count }
             expect_graphql_errors_to_include(::Gitlab::Graphql::Authorize::AuthorizeResource::RESOURCE_ACCESS_ERROR)
           end
         end
@@ -90,7 +90,7 @@ RSpec.describe 'Updating the dependency proxy packages settings', :aggregate_fai
         it 'returns the resource access error' do
           project.add_maintainer(user)
 
-          expect { subject }.to not_change { ::DependencyProxy::Packages::Setting.count }
+          expect { post_mutation }.to not_change { ::DependencyProxy::Packages::Setting.count }
           expect_graphql_errors_to_include(::Gitlab::Graphql::Authorize::AuthorizeResource::RESOURCE_ACCESS_ERROR)
         end
       end
@@ -98,7 +98,7 @@ RSpec.describe 'Updating the dependency proxy packages settings', :aggregate_fai
 
     context 'without permission' do
       it 'returns no response' do
-        subject
+        post_mutation
 
         expect(response).to have_gitlab_http_status(:success)
         expect(mutation_response).to be_nil
@@ -110,9 +110,29 @@ RSpec.describe 'Updating the dependency proxy packages settings', :aggregate_fai
         project.add_maintainer(user)
       end
 
+      it_behaves_like 'authorizing granular token permissions for GraphQL', :update_dependency_proxy_package_setting do
+        let(:boundary_object) { project }
+        let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+      end
+
+      context 'with a fine-grained token that holds the deprecated update_dependency_proxy_packages_setting' do
+        let(:pat) do
+          create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(project),
+            permissions: [:update_dependency_proxy_packages_setting])
+        end
+
+        it 'updates the settings', :aggregate_failures do
+          post_graphql_mutation(mutation, token: { personal_access_token: pat })
+
+          expect_graphql_errors_to_be_empty
+          expect(settings_response['mavenExternalRegistryUrl']).to eq('https://test.dev')
+          expect(project.dependency_proxy_packages_setting.reload.maven_external_registry_url).to eq('https://test.dev')
+        end
+      end
+
       shared_examples 'returning a graphql error' do |message|
         it 'does not create any setting' do
-          expect { subject }.to not_change { ::DependencyProxy::Packages::Setting.count }
+          expect { post_mutation }.to not_change { ::DependencyProxy::Packages::Setting.count }
           expect_graphql_errors_to_include(message)
         end
       end
@@ -121,7 +141,7 @@ RSpec.describe 'Updating the dependency proxy packages settings', :aggregate_fai
         let(:params) { super().merge(maven_external_registry_username: nil, maven_external_registry_password: '') }
 
         it 'nullifies blank values' do
-          subject
+          post_mutation
 
           expect(response).to have_gitlab_http_status(:success)
           expect(settings_response['mavenExternalRegistryUsername']).to be_nil
@@ -146,10 +166,8 @@ RSpec.describe 'Updating the dependency proxy packages settings', :aggregate_fai
 
       context 'with packages feature disabled in the project' do
         before do
-          # package registry project settings lives in two locations:
-          # project.project_feature.package_registry_access_level and project.packages_enabled.
-          # Both are synced with callbacks. Here for test setup, we need to make sure that
-          # both are properly set.
+          # The package registry setting lives in project_feature.package_registry_access_level and
+          # packages_enabled, synced by callbacks. Set both for test setup.
           project.update!(package_registry_access_level: 'disabled', packages_enabled: false)
         end
 

@@ -1,7 +1,7 @@
 ---
 stage: GitLab Delivery
 group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "이 참조 아키텍처를 사용하여 5,000명 사용자를 위해 GitLab을 배포합니다. 고가용성 구성 요소 및 지원 서비스를 구성합니다."
 title: '참조 아키텍처: 최대 100 RPS 또는 5,000명 사용자'
 ---

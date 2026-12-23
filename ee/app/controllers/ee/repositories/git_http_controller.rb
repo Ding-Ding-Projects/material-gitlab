@@ -9,13 +9,13 @@ module EE
       override :render_ok
       def render_ok
         super do |params|
-          params.merge!(show_all_refs: geo_request?, need_audit: need_git_audit_event?)
+          params.merge!(show_all_refs: geo_request?, need_audit: need_git_audit_event?, geo_replication: geo_replication?)
         end
       end
 
       override :info_refs
       def info_refs
-        track_git_ops_event_if_from_secondary(params["geo_node_id"])
+        track_git_ops_event_if_from_secondary(geo_node_id_param)
 
         super
       end
@@ -25,7 +25,7 @@ module EE
       # the primary
       override :git_upload_pack
       def git_upload_pack
-        track_git_ops_event_if_from_secondary(params["geo_node_id"])
+        track_git_ops_event_if_from_secondary(geo_node_id_param)
 
         super
       end
@@ -38,7 +38,7 @@ module EE
         if geo?
           set_workhorse_internal_api_content_type
 
-          render json: ::Gitlab::Workhorse.git_http_ok(repository, repo_type, user, :git_upload_pack, show_all_refs: geo_request?, need_audit: need_git_audit_event?)
+          render json: ::Gitlab::Workhorse.git_http_ok(repository, repo_type, user, :git_upload_pack, show_all_refs: geo_request?, need_audit: need_git_audit_event?, geo_replication: geo_replication?)
         else
           super
         end
@@ -52,6 +52,9 @@ module EE
         return super unless geo?
 
         raise ::Gitlab::GitAccess::ForbiddenError, 'Cannot push to secondary.' unless ::Gitlab::Geo.primary?
+
+        # The secondary's /internal/allowed handed this push over without counting it.
+        return render_push_rate_limited if push_rate_limited?
 
         set_workhorse_internal_api_content_type
 
@@ -67,7 +70,7 @@ module EE
           # This ID is used by the /internal/post_receive API call
           gl_id = ::Gitlab::GlId.gl_id(user)
           gl_repository = repo_type.identifier_for_container(container)
-          node_id = params["geo_node_id"]
+          node_id = geo_node_id_param
 
           track_git_ops_event_if_from_secondary(node_id)
 
@@ -78,6 +81,10 @@ module EE
       end
 
       private
+
+      def geo_node_id_param
+        params.permit(:geo_node_id)[:geo_node_id]
+      end
 
       override :user
       def user
@@ -106,13 +113,31 @@ module EE
         authentication_result.geo?
       end
 
+      # @note A request only counts as Geo after #authenticate_user verified its JWT. A user's pull a secondary
+      #   proxies names the user, so only the secondary's own fetch has none.
+      def geo_replication?
+        geo? && user.nil?
+      end
+
       override :ssh_git_http_authenticated?
       def ssh_git_http_authenticated?
         super || geo?
       end
 
+      override :access
+      def access
+        super.tap do |checker|
+          # Same namespace_path GitAccess gets from /internal/allowed, but only from a verified Shell JWT;
+          # blank claims are rejected earlier in ApiRequestClaims.
+          checker.allowed_namespace_path = shell_api_claims&.namespace_path if shell_request?
+        end
+      end
+
       override :need_git_audit_event?
       def need_git_audit_event?
+        # Workhorse reads NeedAudit only after an HTTP upload-pack or receive-pack.
+        return false unless action_name.in?(%w[git_upload_pack git_receive_pack])
+
         ::Gitlab::GitAuditEvent.new(user, project).enabled?
       end
 
@@ -144,19 +169,17 @@ module EE
         render_bad_geo_jwt("Invalid signature time ")
       end
 
-      override :update_fetch_statistics
-      def update_fetch_statistics
-        send_git_audit_streaming_event unless ::Feature.enabled?(:log_git_streaming_audit_events, project)
-        super
-      end
-
       def jwt_scope_valid?
-        decoded_authorization[:scope] == repository_path.delete_suffix('.git')
+        geo_jwt_decoder.valid_scope?(::Gitlab::Geo.repository_scope(repository_path))
       end
 
       def decoded_authorization
-        strong_memoize(:decoded_authorization) do
-          ::Gitlab::Geo::JwtRequestDecoder.new(request.headers['Authorization']).decode
+        geo_jwt_decoder.decode
+      end
+
+      def geo_jwt_decoder
+        strong_memoize(:geo_jwt_decoder) do
+          ::Gitlab::Geo::JwtRequestDecoder.new(request.headers['Authorization'])
         end
       end
 
@@ -170,10 +193,6 @@ module EE
 
       def ip_allowed?
         ::Gitlab::Geo.allowed_ip?(request.ip)
-      end
-
-      def send_git_audit_streaming_event
-        ::Gitlab::GitAuditEvent.new(user, project, request).send_audit_event({ protocol: 'http', action: 'git-upload-pack' })
       end
 
       # Track a git operation event if this request originated on a Geo secondary

@@ -184,7 +184,7 @@ module Search
         logger.info(Rainbow('Indexing is already paused.').orange)
       else
         ApplicationSettings::UpdateService.new(
-          Gitlab::CurrentSettings.current_application_settings,
+          Gitlab::CurrentSettings.reload_current_application_settings,
           nil,
           { elasticsearch_pause_indexing: true }
         ).execute
@@ -216,7 +216,7 @@ module Search
         end
 
         ApplicationSettings::UpdateService.new(
-          Gitlab::CurrentSettings.current_application_settings,
+          Gitlab::CurrentSettings.reload_current_application_settings,
           nil,
           { elasticsearch_pause_indexing: false }
         ).execute
@@ -378,7 +378,7 @@ module Search
         logger.info('Setting `elasticsearch_search` was already enabled.')
       else
         ApplicationSettings::UpdateService.new(
-          Gitlab::CurrentSettings.current_application_settings,
+          Gitlab::CurrentSettings.reload_current_application_settings,
           nil,
           { elasticsearch_search: true }
         ).execute
@@ -390,7 +390,7 @@ module Search
     def disable_search_with_elasticsearch
       if Gitlab::CurrentSettings.elasticsearch_search?
         ApplicationSettings::UpdateService.new(
-          Gitlab::CurrentSettings.current_application_settings,
+          Gitlab::CurrentSettings.reload_current_application_settings,
           nil,
           { elasticsearch_search: false }
         ).execute
@@ -467,6 +467,7 @@ module Search
 
       logger.info('Enqueuing Group level entities…')
       index_work_items(group_level_only: true)
+      index_group_milestones
       index_group_wikis
     end
 
@@ -487,6 +488,33 @@ module Search
       end
 
       logger.info("Indexing work_items... #{Rainbow('done').green}")
+    end
+
+    def index_group_milestones
+      logger.info('Indexing group milestones...')
+
+      if ::Gitlab::CurrentSettings.elasticsearch_limit_indexing?
+        # Batching over elasticsearch_enabled_groups re-runs its nested CTE for every batch. Walking each
+        # indexed subtree keeps batches on traversal_ids; nested subtrees re-track the same items, which is harmless.
+        ::ElasticsearchIndexedNamespace.each_batch do |indexed_namespaces|
+          ::Group.id_in(indexed_namespaces.pluck_primary_key).each do |group|
+            index_milestones_of_groups(group.self_and_descendants)
+          end
+        end
+      else
+        index_milestones_of_groups(::Group.all)
+      end
+
+      logger.info("Indexing group milestones... #{Rainbow('done').green}")
+    end
+
+    def index_milestones_of_groups(groups)
+      groups.each_batch do |batch|
+        milestones = ::Milestone.of_groups(batch.pluck_primary_key).with_group.order_by_group_and_id
+        ::Gitlab::Pagination::Keyset::Iterator.new(scope: milestones).each_batch do |milestone_batch|
+          ::Elastic::ProcessInitialBookkeepingService.track!(*milestone_batch)
+        end
+      end
     end
 
     def index_group_wikis
@@ -522,8 +550,25 @@ module Search
 
       vulnerability_reads = ::Vulnerabilities::Read.all
 
+      skipped = 0
+
       vulnerability_reads.each_batch do |batch|
-        ::Elastic::ProcessInitialBookkeepingService.track!(*batch)
+        # vulnerability_reads.project_id is cleaned up asynchronously (loose foreign key), so rows can outlive their
+        # project. Serializing them raises, so skip them; their documents would be deleted anyway.
+        reads = batch.to_a
+        ActiveRecord::Associations::Preloader.new(records: reads, associations: { project: :namespace }).call
+        live, orphaned = reads.partition { |read| read.project.present? }
+        skipped += orphaned.size
+
+        # Serializing a read calls namespace.root_ancestor, which would otherwise query once per subgroup namespace.
+        namespaces = live.map { |read| read.project.namespace }
+        ::Namespaces::Preloaders::NamespaceRootAncestorPreloader.new(namespaces).execute
+
+        ::Elastic::ProcessInitialBookkeepingService.track!(*live)
+      end
+
+      if skipped > 0
+        logger.info(Rainbow("Skipped #{skipped} vulnerability reads whose project no longer exists").yellow)
       end
 
       logger.info("Indexing vulnerabilities... #{Rainbow('done').green}")

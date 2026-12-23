@@ -2,6 +2,8 @@
 name: download_relation_export
 description: Grants the ability to download relation exports
 deprecated: true
+replaced_by:
+  - download_export
 boundaries:
   - project
 available_for:

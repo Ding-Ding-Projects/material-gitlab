@@ -29,18 +29,26 @@ describe('ee/protected_environments/edit_protected_environment_rules_card.vue', 
     });
 
   describe('empty state slot', () => {
-    it('exists when approval rules are empty', () => {
-      wrapper = createComponent({
-        environment: { deploy_access_levels: [] },
+    describe('when the deployment rules are empty', () => {
+      beforeEach(() => {
+        wrapper = createComponent({
+          environment: { deploy_access_levels: [] },
+        });
       });
 
-      expect(wrapper.findByTestId('empty-state').exists()).toBe(true);
+      it('renders the empty state slot', () => {
+        expect(wrapper.findByTestId('empty-state').exists()).toBe(true);
+      });
     });
 
-    it('does not exist when approval rules are present', () => {
-      wrapper = createComponent();
+    describe('when the deployment rules are present', () => {
+      beforeEach(() => {
+        wrapper = createComponent();
+      });
 
-      expect(wrapper.findByTestId('empty-state').exists()).toBe(false);
+      it('does not render the empty state slot', () => {
+        expect(wrapper.findByTestId('empty-state').exists()).toBe(false);
+      });
     });
   });
 
@@ -78,12 +86,16 @@ describe('ee/protected_environments/edit_protected_environment_rules_card.vue', 
       expect(button.props('loading')).toBe(loading);
     });
 
-    it('emits the addRule event when clicked', () => {
-      button.vm.$emit('click');
+    describe('when clicked', () => {
+      beforeEach(() => {
+        button.vm.$emit('click');
+      });
 
-      expect(wrapper.emitted('add-rule')).toEqual([
-        [{ environment: DEFAULT_ENVIRONMENT, ruleKey: DEPLOYER_RULE_KEY }],
-      ]);
+      it('emits the add-rule event', () => {
+        expect(wrapper.emitted('add-rule')).toEqual([
+          [{ environment: DEFAULT_ENVIRONMENT, ruleKey: DEPLOYER_RULE_KEY }],
+        ]);
+      });
     });
   });
 });

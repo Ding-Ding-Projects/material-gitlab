@@ -1,14 +1,16 @@
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import {
   axiosInstance,
   removeSubscription,
+  setApiBaseURL,
   fetchGroups,
   getCurrentUser,
   addJiraConnectSubscription,
   updateInstallation,
 } from '~/jira_connect/subscriptions/api';
 import { getJwt } from '~/jira_connect/subscriptions/utils';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
+import { defaultOrganization } from 'jest/organizations/mock_data';
 
 jest.mock('~/jira_connect/subscriptions/utils', () => ({
   getJwt: jest.fn().mockResolvedValue('jwt'),
@@ -31,6 +33,7 @@ describe('JiraConnect API', () => {
 
   afterEach(() => {
     axiosMock.restore();
+    setApiBaseURL();
     response = null;
   });
 
@@ -50,6 +53,31 @@ describe('JiraConnect API', () => {
         },
       });
       expect(response.data).toEqual(mockResponse);
+    });
+
+    describe.each`
+      baseURL                                 | unlinkPath                                                            | expectedPath
+      ${'https://gitlab.example.com/gitlab'}  | ${'/gitlab/-/jira_connect/subscriptions/1'}                           | ${'/-/jira_connect/subscriptions/1'}
+      ${'https://gitlab.example.com/gitlab/'} | ${'/gitlab/-/jira_connect/subscriptions/1'}                           | ${'/-/jira_connect/subscriptions/1'}
+      ${'https://gitlab.example.com/gitlab'}  | ${'/-/jira_connect/subscriptions/1'}                                  | ${'/-/jira_connect/subscriptions/1'}
+      ${'https://gitlab.example.com/git'}     | ${'/gitlab/-/jira_connect/subscriptions/1'}                           | ${'/gitlab/-/jira_connect/subscriptions/1'}
+      ${null}                                 | ${'/-/jira_connect/subscriptions/1'}                                  | ${'/-/jira_connect/subscriptions/1'}
+      ${'https://gitlab.example.com/gitlab'}  | ${'https://gitlab.example.com/gitlab/-/jira_connect/subscriptions/1'} | ${'https://gitlab.example.com/gitlab/-/jira_connect/subscriptions/1'}
+    `('withoutInstanceRoot ($baseURL, $unlinkPath)', ({ baseURL, unlinkPath, expectedPath }) => {
+      it(`deletes ${expectedPath}`, async () => {
+        setApiBaseURL(baseURL);
+        jest.spyOn(axiosInstance, 'delete');
+        axiosMock.onDelete(expectedPath).replyOnce(HTTP_STATUS_OK, mockResponse);
+
+        response = await removeSubscription(unlinkPath);
+
+        expect(axiosInstance.delete).toHaveBeenCalledWith(expectedPath, {
+          params: {
+            jwt: mockJwt,
+          },
+        });
+        expect(response.data).toEqual(mockResponse);
+      });
     });
   });
 
@@ -71,10 +99,13 @@ describe('JiraConnect API', () => {
       jest.spyOn(axiosInstance, 'get');
       axiosMock
         .onGet(mockGroupsPath, {
-          min_access_level: mockMinAccessLevel,
-          page: mockPage,
-          per_page: mockPerPage,
-          top_level_only: false,
+          params: {
+            min_access_level: mockMinAccessLevel,
+            page: mockPage,
+            per_page: mockPerPage,
+            search: undefined,
+            top_level_only: false,
+          },
         })
         .replyOnce(HTTP_STATUS_OK, mockResponse);
 
@@ -194,5 +225,38 @@ describe('JiraConnect API', () => {
         expect(response.data).toEqual(mockResponse);
       },
     );
+  });
+
+  describe('fetchOAuthToken', () => {
+    let api;
+    let mock;
+
+    beforeEach(async () => {
+      jest.resetModules();
+      window.gon = { api_version: 'v4', current_organization: defaultOrganization };
+      api = await import('~/jira_connect/subscriptions/api');
+      mock = new MockAdapter(api.axiosInstance);
+      mock.onPost('/oauth/token').replyOnce(HTTP_STATUS_OK, mockResponse);
+    });
+
+    afterEach(() => {
+      api.setApiBaseURL();
+    });
+
+    it('sends X-GitLab-Organization-ID to the same instance', async () => {
+      await api.fetchOAuthToken('/oauth/token');
+
+      expect(String(mock.history.post[0].headers['X-GitLab-Organization-ID'])).toBe(
+        String(defaultOrganization.id),
+      );
+    });
+
+    it('does not send X-GitLab-Organization-ID to another instance', async () => {
+      api.setApiBaseURL('https://gitlab.example.com');
+
+      await api.fetchOAuthToken('/oauth/token');
+
+      expect(mock.history.post[0].headers['X-GitLab-Organization-ID']).toBe(undefined);
+    });
   });
 });

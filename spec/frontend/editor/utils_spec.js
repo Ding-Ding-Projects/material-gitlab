@@ -1,18 +1,40 @@
 import { editor as monacoEditor } from 'monaco-editor';
+import EditorWorker from 'monaco-editor/esm/vs/editor/editor.worker?worker';
+import CssWorker from 'monaco-editor/esm/vs/language/css/css.worker?worker';
+import HtmlWorker from 'monaco-editor/esm/vs/language/html/html.worker?worker';
+import JsonWorker from 'monaco-editor/esm/vs/language/json/json.worker?worker';
+import TsWorker from 'monaco-editor/esm/vs/language/typescript/ts.worker?worker';
+import YamlWorker from '~/editor/monaco_yaml_worker?worker';
 import { setHTMLFixture, resetHTMLFixture } from 'helpers/fixtures';
 import * as utils from '~/editor/utils';
 import languages from '~/ide/lib/languages';
 import { registerLanguages } from '~/ide/utils';
 import { DEFAULT_THEME } from '~/ide/lib/themes';
+import { GL_DARK, GL_LIGHT, GL_SYSTEM } from '~/constants';
+
+jest.mock('monaco-editor/esm/vs/editor/editor.worker?worker', () => jest.fn());
+jest.mock('monaco-editor/esm/vs/language/css/css.worker?worker', () => jest.fn());
+jest.mock('monaco-editor/esm/vs/language/html/html.worker?worker', () => jest.fn());
+jest.mock('monaco-editor/esm/vs/language/json/json.worker?worker', () => jest.fn());
+jest.mock('monaco-editor/esm/vs/language/typescript/ts.worker?worker', () => jest.fn());
+jest.mock('~/editor/monaco_yaml_worker?worker', () => jest.fn());
 
 describe('Source Editor utils', () => {
   let el;
 
-  const stubUserColorScheme = (value) => {
+  const stubColorPreferences = ({
+    mode,
+    light = DEFAULT_THEME,
+    dark = 'dark',
+    prefersDark = false,
+  }) => {
     if (window.gon == null) {
       window.gon = {};
     }
-    window.gon.user_color_scheme = value;
+    window.gon.user_color_mode = mode;
+    window.gon.user_color_scheme = light;
+    window.gon.user_dark_color_scheme = dark;
+    jest.spyOn(window, 'matchMedia').mockReturnValue({ matches: prefersDark });
   };
 
   describe('clearDomElement', () => {
@@ -38,20 +60,57 @@ describe('Source Editor utils', () => {
       jest.spyOn(monacoEditor, 'setTheme').mockImplementation();
     });
 
-    it.each`
-      themeName            | expectedThemeName
-      ${'solarized-light'} | ${'solarized-light'}
-      ${DEFAULT_THEME}     | ${DEFAULT_THEME}
-      ${'non-existent'}    | ${DEFAULT_THEME}
+    describe.each`
+      mode         | prefersDark | expectedThemeName
+      ${GL_LIGHT}  | ${false}    | ${'solarized-light'}
+      ${GL_DARK}   | ${false}    | ${'monokai'}
+      ${GL_SYSTEM} | ${true}     | ${'monokai'}
+      ${GL_SYSTEM} | ${false}    | ${'solarized-light'}
     `(
-      'sets the $expectedThemeName theme when $themeName is set in the user preference',
-      ({ themeName, expectedThemeName }) => {
-        stubUserColorScheme(themeName);
-        utils.setupEditorTheme();
+      'when the color mode is $mode and the system prefers dark: $prefersDark',
+      ({ mode, prefersDark, expectedThemeName }) => {
+        beforeEach(() => {
+          stubColorPreferences({ mode, light: 'solarized-light', dark: 'monokai', prefersDark });
+          utils.setupEditorTheme();
+        });
 
-        expect(monacoEditor.setTheme).toHaveBeenCalledWith(expectedThemeName);
+        it('sets the expected theme', () => {
+          expect(monacoEditor.setTheme).toHaveBeenCalledWith(expectedThemeName);
+        });
       },
     );
+
+    describe('when the scheme is not supported', () => {
+      beforeEach(() => {
+        stubColorPreferences({ mode: GL_LIGHT, light: 'non-existent' });
+        utils.setupEditorTheme();
+      });
+
+      it('falls back to the default theme', () => {
+        expect(monacoEditor.setTheme).toHaveBeenCalledWith(DEFAULT_THEME);
+      });
+    });
+
+    describe('with the Dracula user preference', () => {
+      beforeEach(() => {
+        stubColorPreferences({ mode: GL_LIGHT, light: 'dracula' });
+      });
+
+      it('registers the Dracula palette with Monaco', () => {
+        utils.setupEditorTheme();
+
+        expect(monacoEditor.defineTheme).toHaveBeenCalledWith(
+          'dracula',
+          expect.objectContaining({
+            base: 'vs-dark',
+            colors: expect.objectContaining({
+              'editor.background': '#282a36',
+              'editor.foreground': '#f8f8f2',
+            }),
+          }),
+        );
+      });
+    });
   });
 
   describe('getBlobLanguage', () => {
@@ -98,16 +157,46 @@ describe('Source Editor utils', () => {
     });
   });
 
-  describe('enableMonacoYamlWorkerForVite', () => {
+  describe('enableMonacoWorkers', () => {
     it('does not set up the worker for non-Vite environments', () => {
-      utils.enableMonacoYamlWorkerForVite();
+      utils.enableMonacoWorkers();
       expect(window.MonacoEnvironment).toBeUndefined();
     });
 
-    it('does set up the worker for Vite environments', () => {
-      window.IS_VITE = true;
-      utils.enableMonacoYamlWorkerForVite();
-      expect(window.MonacoEnvironment).toBeDefined();
+    describe('when IS_VITE is true', () => {
+      beforeEach(() => {
+        window.IS_VITE = true;
+        utils.enableMonacoWorkers();
+      });
+
+      afterEach(() => {
+        delete window.IS_VITE;
+        delete window.MonacoEnvironment;
+      });
+
+      it('sets up the worker', () => {
+        expect(window.MonacoEnvironment).toBeDefined();
+      });
+
+      it.each`
+        label                    | Worker
+        ${'json'}                | ${JsonWorker}
+        ${'yaml'}                | ${YamlWorker}
+        ${'css'}                 | ${CssWorker}
+        ${'scss'}                | ${CssWorker}
+        ${'less'}                | ${CssWorker}
+        ${'html'}                | ${HtmlWorker}
+        ${'handlebars'}          | ${HtmlWorker}
+        ${'razor'}               | ${HtmlWorker}
+        ${'typescript'}          | ${TsWorker}
+        ${'javascript'}          | ${TsWorker}
+        ${'editorWorkerService'} | ${EditorWorker}
+        ${'unknown'}             | ${EditorWorker}
+      `('returns the matching worker for the $label label', async ({ label, Worker }) => {
+        const worker = await window.MonacoEnvironment.getWorker('workerMain.js', label);
+
+        expect(worker).toBeInstanceOf(Worker);
+      });
     });
   });
 });

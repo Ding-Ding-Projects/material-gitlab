@@ -34,7 +34,7 @@ RSpec.describe "Merge request > User merges with namespace storage limits", :js,
 
       click_merge_button
 
-      expect(page).to have_selector('.gl-badge', text: 'Merged')
+      expect(page).to have_css('.gl-badge', text: 'Merged')
     end
   end
 
@@ -50,8 +50,8 @@ RSpec.describe "Merge request > User merges with namespace storage limits", :js,
 
       expect(page).to have_text(
         'Your namespace storage is full. ' \
-        'This merge request cannot be merged. ' \
-        'To continue, manage your storage usage'
+          'This merge request cannot be merged. ' \
+          'To continue, manage your storage usage'
       )
     end
   end

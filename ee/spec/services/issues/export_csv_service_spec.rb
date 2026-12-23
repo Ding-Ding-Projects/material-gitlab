@@ -9,7 +9,8 @@ RSpec.describe Issues::ExportCsvService, feature_category: :importers do
   let(:project) { create(:project, :public, group: group) }
   let!(:issue) { create(:issue, project: project, author: user) }
   let!(:issue2) { create(:issue, project: project, author: user) }
-  let(:subject) { described_class.new(Issue.where.not(project_id: nil).all, project, user) }
+
+  subject { described_class.new(Issue.where.not(project_id: nil).all, project, user) }
 
   def csv
     CSV.parse(subject.csv_data, headers: true)
@@ -74,7 +75,7 @@ RSpec.describe Issues::ExportCsvService, feature_category: :importers do
 
       it 'redacts epic title' do
         expect(csv[0]['Epic ID']).to eq(unauthorized_epic.id.to_s)
-        expect(csv[0]['Epic Title']).to eq(nil)
+        expect(csv[0]['Epic Title']).to be_nil
         expect(csv[1]['Epic ID']).to eq(epic.id.to_s)
         expect(csv[1]['Epic Title']).to eq(epic.title)
       end

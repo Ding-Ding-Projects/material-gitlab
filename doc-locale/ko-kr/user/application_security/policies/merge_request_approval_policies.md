@@ -1,7 +1,7 @@
 ---
 stage: Security Risk Management
 group: Security Policies
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "GitLab에서 머지 리퀘스트 승인 정책을 사용하여 보안 규칙을 적용하고 검사, 승인 및 규정 준수를 자동화하는 방법을 알아봅니다."
 title: 머지 리퀘스트 승인 정책
 ---
@@ -694,7 +694,7 @@ GitLab 17.10 이전에 생성된 파이프라인 실행 정책은 `policy_tuning
 
 파이프라인 실행 정책을 다시 생성하려면:
 
-<!-- markdownlint-disable MD044 -->
+<!-- vale gitlab_docs.Capitalization = NO -->
 
 1. 상단 표시줄에서 **검색 또는 이동**을 선택하고 그룹을 찾습니다.
 1. 왼쪽 사이드바에서 **보안** > **정책**을 선택합니다.
@@ -707,7 +707,7 @@ GitLab 17.10 이전에 생성된 파이프라인 실행 정책은 `policy_tuning
 1. **.yaml 모드**에서 이전 정책의 내용을 붙여넣습니다.
 1. **머지 리퀘스트를 통해 업데이트**를 선택하고 생성된 머지 리퀘스트를 병합합니다.
 
-<!-- markdownlint-enable MD044 -->
+<!-- vale gitlab_docs.Capitalization = YES -->
 
 ### `security_report_time_window` {#security_report_time_window}
 

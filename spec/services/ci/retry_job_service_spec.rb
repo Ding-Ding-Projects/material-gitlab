@@ -2,7 +2,8 @@
 
 require 'spec_helper'
 
-RSpec.describe Ci::RetryJobService, :clean_gitlab_redis_shared_state, feature_category: :continuous_integration do
+RSpec.describe Ci::RetryJobService, :clean_gitlab_redis_shared_state, :clean_gitlab_redis_rate_limiting,
+  feature_category: :continuous_integration do
   using RSpec::Parameterized::TableSyntax
   let_it_be(:reporter) { create(:user) }
   let_it_be(:developer) { create(:user) }
@@ -47,7 +48,7 @@ RSpec.describe Ci::RetryJobService, :clean_gitlab_redis_shared_state, feature_ca
       create(:ci_build, :success, pipeline: pipeline, ci_stage: stage)
     end
 
-    let_it_be(:another_pipeline) { create(:ci_empty_pipeline, project: project) }
+    let_it_be(:another_pipeline) { create(:ci_pipeline, project: project) }
 
     let_it_be_with_refind(:job_to_clone) do
       create(
@@ -146,6 +147,43 @@ RSpec.describe Ci::RetryJobService, :clean_gitlab_redis_shared_state, feature_ca
       it 'raises an error' do
         expect { service.execute(job, variables: job_variables_attributes) }
           .to raise_error Gitlab::Access::AccessDeniedError
+      end
+    end
+
+    context 'when the user acts through a composite identity token', :request_store do
+      let(:user) { create(:user, developer_of: project) }
+      let(:service_account) do
+        create(:user, :service_account, composite_identity_enforced: true, developer_of: project)
+      end
+
+      before do
+        stub_not_protect_default_branch
+
+        # Mirrors Gitlab::Auth::AuthFinders, which links the service account and hands the
+        # scoped human to the request as current_user.
+        ::Gitlab::Auth::Identity.new(service_account).link!(user)
+        user.composite_identity_enforced!
+      end
+
+      it 'raises an error' do
+        expect { service.execute(job) }
+          .to raise_error Gitlab::Access::AccessDeniedError
+      end
+
+      context 'when the service account retries the job itself' do
+        let(:service) { described_class.new(project, service_account) }
+
+        it 'does not raise an error' do
+          expect { service.execute(job) }.not_to raise_error
+        end
+      end
+
+      context 'when the user is loaded without the request override, as in a background job' do
+        let(:service) { described_class.new(project, User.find(user.id)) }
+
+        it 'does not raise an error' do
+          expect { service.execute(job) }.not_to raise_error
+        end
       end
     end
   end
@@ -351,18 +389,6 @@ RSpec.describe Ci::RetryJobService, :clean_gitlab_redis_shared_state, feature_ca
 
         expect(new_job.association(:job_definition).target).to be(shared_definition)
       end
-
-      context 'when ci_retry_shared_job_definition is disabled' do
-        before do
-          stub_feature_flags(ci_retry_shared_job_definition: false)
-        end
-
-        it 'leaves the clone to load its own record' do
-          job.job_definition
-
-          expect(new_job.association(:job_definition)).not_to be_loaded
-        end
-      end
     end
 
     context 'when enqueue_if_actionable is provided' do
@@ -394,6 +420,143 @@ RSpec.describe Ci::RetryJobService, :clean_gitlab_redis_shared_state, feature_ca
     let(:new_job) { subject[:job] }
 
     subject { service.execute(job) }
+
+    context 'with rate limiting', :clean_gitlab_redis_rate_limiting, :freeze_time do
+      let(:job) { create(:ci_build, :success, pipeline: pipeline, ci_stage: stage) }
+      let(:other_job) { create(:ci_build, :success, pipeline: pipeline, ci_stage: stage) }
+      let(:throttle_message) { ::Gitlab::ApplicationRateLimiter.throttled_error_message }
+
+      def retry_job(job_to_retry = job, **options)
+        described_class.new(project, user, **options).execute(job_to_retry)
+      end
+
+      it 'does not throttle the first retry' do
+        expect(retry_job).to be_success
+      end
+
+      it 'throttles the fourth retry of the same job in a minute, counting rejected calls' do
+        3.times { retry_job }
+
+        throttled = retry_job
+
+        expect(throttled).to be_error
+        expect(throttled.reason).to eq(:rate_limited)
+        expect(throttled.message).to eq(throttle_message)
+        expect(throttled.payload).to include(job: job, reason: :rate_limited)
+      end
+
+      context 'when the per-project limit is exceeded' do
+        before do
+          stub_application_setting(job_retry_limit_per_user_project: 1)
+        end
+
+        it 'throttles a retry of a different job in the same project' do
+          expect(retry_job).to be_success
+
+          expect(retry_job(other_job).reason).to eq(:rate_limited)
+        end
+      end
+
+      context 'when the per-project limit is disabled with 0' do
+        before do
+          stub_application_setting(job_retry_limit_per_user_project: 0)
+        end
+
+        it 'does not apply the per-project limit but still enforces the per-job limit' do
+          5.times { retry_job(create(:ci_build, :success, pipeline: pipeline, ci_stage: stage)) }
+          expect(retry_job(other_job).reason).not_to eq(:rate_limited)
+
+          3.times { retry_job }
+          expect(retry_job.reason).to eq(:rate_limited)
+        end
+      end
+
+      context 'when the per-job limit is hit repeatedly' do
+        before do
+          # Small enough that blocked calls would exhaust it if they counted.
+          stub_application_setting(job_retry_limit_per_user_project: 4)
+        end
+
+        it 'does not spend the per-project budget on already-blocked per-job calls' do
+          8.times { retry_job }
+          expect(retry_job.reason).to eq(:rate_limited)
+
+          expect(retry_job(other_job).reason).not_to eq(:rate_limited)
+        end
+      end
+
+      context 'with a different user' do
+        let_it_be(:other_user) { create(:user, developer_of: project) }
+
+        before do
+          stub_application_setting(job_retry_limit_per_user_project: 1)
+        end
+
+        it 'keeps separate buckets per user' do
+          expect(retry_job).to be_success
+          expect(retry_job.reason).to eq(:rate_limited)
+
+          expect(described_class.new(project, other_user).execute(other_job)).to be_success
+        end
+      end
+
+      context 'when the user cannot retry the job' do
+        let(:user) { reporter }
+
+        before do
+          stub_application_setting(job_retry_limit_per_user_project: 1)
+        end
+
+        it 'counts the rejected call against the bucket' do
+          expect { retry_job }.to raise_error(Gitlab::Access::AccessDeniedError)
+
+          expect(retry_job.reason).to eq(:rate_limited)
+        end
+      end
+
+      context 'when the caller opts out with rate_limit: false' do
+        before do
+          stub_application_setting(job_retry_limit_per_user_project: 1)
+        end
+
+        # Guards the auto-retry, auto-rollback and play-fallback exemptions.
+        it 'never consults the rate limiter' do
+          allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+          expect(::Gitlab::ApplicationRateLimiter).not_to receive(:throttled?).with(:job_retry, anything)
+          expect(::Gitlab::ApplicationRateLimiter).not_to receive(:throttled?).with(:job_retry_per_project, anything)
+
+          3.times { retry_job(rate_limit: false) }
+        end
+      end
+
+      it 'logs the throttled call' do
+        allow(Gitlab::AppJsonLogger).to receive(:info)
+        stub_application_setting(job_retry_limit_per_user_project: 1)
+
+        2.times { retry_job }
+
+        expect(Gitlab::AppJsonLogger).to have_received(:info).with(
+          a_hash_including(
+            Labkit::Fields::CLASS_NAME => described_class.to_s,
+            message: 'Job retry rate limit exceeded',
+            rate_limit: 'job_retry_per_project',
+            Labkit::Fields::GL_PROJECT_ID => project.id,
+            job_id: job.id,
+            Labkit::Fields::GL_USER_ID => user.id
+          )
+        ).once
+      end
+
+      it 'logs the per-job limit when it fires' do
+        allow(Gitlab::AppJsonLogger).to receive(:info)
+
+        4.times { retry_job }
+
+        expect(Gitlab::AppJsonLogger).to have_received(:info).with(
+          a_hash_including(message: 'Job retry rate limit exceeded', rate_limit: 'job_retry')
+        ).once
+      end
+    end
 
     context 'when the job to be retried is a bridge' do
       context 'and it is not retryable' do
@@ -651,6 +814,52 @@ RSpec.describe Ci::RetryJobService, :clean_gitlab_redis_shared_state, feature_ca
       end
     end
 
+    context 'when given variables over the limits' do
+      let_it_be_with_refind(:job) { create(:ci_build, :actionable, :success, pipeline: pipeline, ci_stage: stage) }
+
+      context 'when a value is over the size limit' do
+        subject { service.execute(job, variables: [{ key: 'MANUAL_VAR', value: 'a' * 11 }]) }
+
+        before do
+          project.actual_limits.update!(ci_variable_value_size: 10)
+        end
+
+        it 'returns an error and creates no job', :aggregate_failures do
+          expect { subject }.not_to change { Ci::Build.count }
+          expect(subject).to be_error
+          expect(subject.message).to eq('Value for variable MANUAL_VAR exceeds the 10 B limit. ' \
+            'For more information, see http://localhost/help/ci/jobs/job_control.md#job-variable-limits')
+        end
+      end
+
+      context 'when there are more variables than the limit allows' do
+        subject { service.execute(job, variables: Array.new(3) { |i| { key: "VAR_#{i}", value: 'x' } }) }
+
+        before do
+          project.actual_limits.update!(ci_job_variables_count: 2)
+        end
+
+        it 'returns an error and creates no job', :aggregate_failures do
+          expect { subject }.not_to change { Ci::Build.count }
+          expect(subject).to be_error
+          expect(subject.message).to eq('The number of job variables exceeds the limit of 2. ' \
+            'For more information, see http://localhost/help/ci/jobs/job_control.md#job-variable-limits')
+        end
+      end
+
+      context 'when the job already holds more variables than the limit allows' do
+        before do
+          project.actual_limits.update!(ci_job_variables_count: 2)
+          job.update!(job_variables_attributes: Array.new(3) { |i| { key: "VAR_#{i}", value: 'x' } })
+        end
+
+        it 'still retries the job, since the copied variables are not checked' do
+          expect(subject).to be_success
+          expect(new_job.job_variables.count).to be(3)
+        end
+      end
+    end
+
     context 'when given job inputs' do
       let_it_be(:inputs_spec) do
         {
@@ -699,6 +908,38 @@ RSpec.describe Ci::RetryJobService, :clean_gitlab_redis_shared_state, feature_ca
         it 'does not save any inputs' do
           expect(subject).to be_success
           expect(new_job.inputs.count).to eq(0)
+        end
+      end
+
+      context 'when a stored input is over 1024 bytes but under 1024 characters' do
+        subject { service.execute(job) }
+
+        before do
+          job_input = build(:ci_job_input, job: job, project: project, name: 'environment', value: '😀' * 300)
+          job_input.save!(validate: false)
+        end
+
+        context 'when ci_input_value_bytesize_validation is disabled' do
+          before do
+            stub_feature_flags(ci_input_value_bytesize_validation: false)
+          end
+
+          it 'retries the job and copies the stored input', :aggregate_failures do
+            expect(subject).to be_success
+            expect(new_job.inputs.find_by(name: 'environment').value).to eq('😀' * 300)
+          end
+        end
+      end
+
+      context 'when resetting one of several previously saved inputs' do
+        subject { service.execute(job, inputs: { debug: false }) }
+
+        it 'clears the previous overrides on the retried job' do
+          create(:ci_job_input, job: job, name: 'environment', value: 'production')
+          create(:ci_job_input, job: job, name: 'debug', value: true)
+
+          expect(subject).to be_success
+          expect(new_job.inputs).to be_empty
         end
       end
 

@@ -1,19 +1,34 @@
 <script>
-import { GlAlert, GlAvatar, GlAvatarLink, GlKeysetPagination, GlLoadingIcon } from '@gitlab/ui';
+import {
+  GlAlert,
+  GlAvatar,
+  GlAvatarLink,
+  GlKeysetPagination,
+  GlLink,
+  GlLoadingIcon,
+  GlSprintf,
+} from '@gitlab/ui';
+import { s__ } from '~/locale';
+import { InternalEvents } from '~/tracking';
 import TimelineEntryItem from '~/vue_shared/components/notes/timeline_entry_item.vue';
 import { formatDate } from '~/lib/utils/datetime_utility';
 import { formatEventName } from '../utils';
+import EventViolationBadge from './event_violation_badge.vue';
 
 export default {
   name: 'SessionAuditEventsList',
   components: {
+    EventViolationBadge,
     GlAlert,
     GlAvatar,
     GlAvatarLink,
     GlKeysetPagination,
+    GlLink,
     GlLoadingIcon,
+    GlSprintf,
     TimelineEntryItem,
   },
+  mixins: [InternalEvents.mixin()],
   props: {
     events: {
       type: Array,
@@ -47,13 +62,29 @@ export default {
       return formatDate(dateString, 'yyyy-mm-dd HH:MM:ss Z');
     },
     formatEventName,
+    attributionMessage(event) {
+      return event.humanAuthor
+        ? s__('AgentArtifacts|%{author} on behalf of %{humanAuthor}')
+        : this.$options.i18n.authorOnly;
+    },
+    // The links stop propagation so the row does not open, which also keeps
+    // the click from the document-level data-event handler.
+    trackUserLinkClick() {
+      this.trackEvent('click_linked_item_on_ai_audit_events_report', {
+        label: 'user',
+        property: 'drawer',
+      });
+    },
+  },
+  i18n: {
+    authorOnly: '%{author}',
   },
 };
 </script>
 
 <template>
   <div data-testid="session-audit-events-list">
-    <h5 class="gl-heading-5">{{ s__('AgentArtifacts|Audit events') }}</h5>
+    <h5 class="gl-heading-5">{{ __('Audit events') }}</h5>
 
     <gl-alert v-if="hasError" variant="danger" :dismissible="false" class="gl-mb-5">
       {{ s__('AgentArtifacts|Failed to load audit events.') }}
@@ -84,25 +115,54 @@ export default {
               <span class="gl-mb-2 gl-block gl-text-sm gl-text-subtle" data-testid="event-date">{{
                 formatEventDate(event.createdAt)
               }}</span>
-              <span class="gl-block gl-text-400 gl-font-bold" data-testid="event-name">{{
-                formatEventName(event.eventName)
-              }}</span>
-              <div class="gl-mt-2 gl-flex gl-flex-wrap gl-items-center gl-gap-2">
-                <gl-avatar-link v-if="event.author" :href="event.author.webPath" @click.stop>
-                  <gl-avatar
-                    :src="event.author.avatarUrl"
-                    :entity-name="event.author.name"
-                    :size="16"
-                  />
-                </gl-avatar-link>
-                <a
-                  v-if="event.author"
-                  :href="event.author.webPath"
-                  class="gl-text-sm gl-text-subtle"
-                  data-testid="event-author"
-                  @click.stop
-                  >{{ event.author.name }}</a
-                >
+              <span class="gl-flex gl-flex-wrap gl-items-center gl-gap-2">
+                <span class="gl-text-400 gl-font-bold" data-testid="event-name">{{
+                  formatEventName(event.eventName)
+                }}</span>
+                <event-violation-badge :event="event" />
+              </span>
+              <div
+                v-if="event.author"
+                class="gl-mt-2 gl-flex gl-flex-wrap gl-items-center gl-gap-2 gl-text-sm gl-text-subtle"
+                data-testid="event-attribution"
+              >
+                <gl-sprintf :message="attributionMessage(event)">
+                  <template #author>
+                    <gl-avatar-link :href="event.author.webPath" @click.stop="trackUserLinkClick">
+                      <gl-avatar
+                        :src="event.author.avatarUrl"
+                        :entity-name="event.author.name"
+                        :size="16"
+                      />
+                    </gl-avatar-link>
+                    <gl-link
+                      :href="event.author.webPath"
+                      class="gl-text-sm gl-text-subtle"
+                      data-testid="event-author"
+                      @click.stop="trackUserLinkClick"
+                      >{{ event.author.name }}</gl-link
+                    >
+                  </template>
+                  <template #humanAuthor>
+                    <gl-avatar-link
+                      :href="event.humanAuthor.webPath"
+                      @click.stop="trackUserLinkClick"
+                    >
+                      <gl-avatar
+                        :src="event.humanAuthor.avatarUrl"
+                        :entity-name="event.humanAuthor.name"
+                        :size="16"
+                      />
+                    </gl-avatar-link>
+                    <gl-link
+                      :href="event.humanAuthor.webPath"
+                      class="gl-text-sm gl-text-subtle"
+                      data-testid="event-human-author"
+                      @click.stop="trackUserLinkClick"
+                      >{{ event.humanAuthor.name }}</gl-link
+                    >
+                  </template>
+                </gl-sprintf>
               </div>
             </div>
           </timeline-entry-item>

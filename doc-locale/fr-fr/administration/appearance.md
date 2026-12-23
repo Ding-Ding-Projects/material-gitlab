@@ -1,7 +1,7 @@
 ---
 stage: Growth
 group: Engagement
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 gitlab_dedicated: yes
 description: "Personnalisez l'apparence de votre instance GitLab, notamment les logos, les favicons, les pages de connexion, les paramètres d'application Web progressive, les messages système et les thèmes de couleurs."
 title: Apparence de GitLab

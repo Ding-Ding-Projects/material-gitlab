@@ -19,12 +19,19 @@ module EE
             detail 'Creates a to-do item for the current user on a specified epic. If a to-do item already exists ' \
               'for the user on that epic, status code 304 is returned.'
             success ::API::Entities::Todo
+            failure [
+              { code: 400, message: 'Bad request' },
+              { code: 401, message: 'Unauthorized' },
+              { code: 403, message: 'Forbidden' },
+              { code: 404, message: 'Not found' }
+            ]
             tags ['epics']
           end
           params do
-            requires :id, type: String, desc: 'The ID or URL-encoded path of the group owned by the authenticated user'
-            requires :epic_iid, type: Integer, desc: 'The internal ID of a group’s epic'
+            requires :id, type: String, desc: 'ID or URL-encoded path of the group.'
+            requires :epic_iid, type: Integer, desc: 'Internal ID of the epic.'
           end
+          route_setting :tier, :premium
           route_setting :authorization, permissions: :create_todo, boundary_type: :group
           post ":id/epics/:epic_iid/todo" do
             authorize_can_read!

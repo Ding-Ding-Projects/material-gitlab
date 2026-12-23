@@ -52,6 +52,59 @@ RSpec.describe Vulnerabilities::AutoSeverityOverrideService, feature_category: :
             described_class::OVERRIDE_EVENT_NAME
           )
       end
+
+      it 'does not log when no security policy project is linked' do
+        expect(Gitlab::AppJsonLogger).not_to receive(:info).with(
+          hash_including('message' => 'Skipping vulnerability management policy evaluation: no linked policy')
+        )
+
+        execute
+      end
+
+      context 'when a security policy project is linked' do
+        before_all do
+          create(:security_orchestration_policy_configuration, project: project)
+        end
+
+        it 'logs that policy evaluation was skipped' do
+          expect(Gitlab::AppJsonLogger).to receive(:info).with({
+            'class_name' => described_class.name,
+            'gl_project_id' => project.id,
+            'gl_pipeline_id' => pipeline.id,
+            'message' => 'Skipping vulnerability management policy evaluation: no linked policy',
+            'policy_action' => 'auto_severity_override',
+            'vulnerabilities_count' => 1
+          })
+
+          execute
+        end
+
+        context 'when vulnerability_ids is empty' do
+          let(:vulnerability_ids) { [] }
+
+          it 'does not log' do
+            expect(Gitlab::AppJsonLogger).not_to receive(:info).with(
+              hash_including('message' => 'Skipping vulnerability management policy evaluation: no linked policy')
+            )
+
+            execute
+          end
+        end
+
+        context 'when the policies feature is not available' do
+          before do
+            stub_licensed_features(security_orchestration_policies: false)
+          end
+
+          it 'does not log' do
+            expect(Gitlab::AppJsonLogger).not_to receive(:info).with(
+              hash_including('message' => 'Skipping vulnerability management policy evaluation: no linked policy')
+            )
+
+            execute
+          end
+        end
+      end
     end
 
     context 'when there are severity override policies' do
@@ -199,6 +252,14 @@ RSpec.describe Vulnerabilities::AutoSeverityOverrideService, feature_category: :
               .and not_trigger_internal_events(described_class::OVERRIDE_EVENT_NAME)
           end
         end
+      end
+
+      it 'does not log that policy evaluation was skipped' do
+        expect(Gitlab::AppJsonLogger).not_to receive(:info).with(
+          hash_including('message' => 'Skipping vulnerability management policy evaluation: no linked policy')
+        )
+
+        execute
       end
 
       context 'when licensed feature is not available' do
@@ -589,7 +650,7 @@ RSpec.describe Vulnerabilities::AutoSeverityOverrideService, feature_category: :
               message: 'Failed to insert system notes for auto-severity-override',
               project_id: project.id,
               pipeline_id: pipeline.id,
-              exception: 'insert failed'
+              Labkit::Fields::ERROR_MESSAGE => 'insert failed'
             )
           )
 
@@ -614,8 +675,8 @@ RSpec.describe Vulnerabilities::AutoSeverityOverrideService, feature_category: :
               message: 'Failed to create audit events for auto-severity-override',
               project_id: project.id,
               pipeline_id: pipeline.id,
-              exception_class: 'StandardError',
-              exception: 'audit failed'
+              Labkit::Fields::ERROR_TYPE => 'StandardError',
+              Labkit::Fields::ERROR_MESSAGE => 'audit failed'
             )
           )
 

@@ -45,6 +45,16 @@ RSpec.describe 'Query.openbaoHealth', feature_category: :secrets_management do
 
         expect(graphql_data['openbaoHealth']).to be true
       end
+
+      it 'bounds the OpenBao request with a timeout' do
+        client = instance_double(SecretsManagement::SecretsManagerClient, server_available?: true)
+
+        expect(SecretsManagement::SecretsManagerClient).to receive(:new)
+          .with(hash_including(timeout: Resolvers::SecretsManagement::OpenbaoHealthResolver::TIMEOUT_SECONDS))
+          .and_return(client)
+
+        post_graphql(query, current_user: current_user)
+      end
     end
 
     context 'when OpenBao is not available' do

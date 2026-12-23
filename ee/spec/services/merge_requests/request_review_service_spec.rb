@@ -20,8 +20,8 @@ RSpec.describe ::MergeRequests::RequestReviewService, feature_category: :code_re
         empty?: empty
       )
 
-      allow(merge_request).to receive(:ai_review_merge_request_allowed?)
-        .with(current_user)
+      allow(::Gitlab::Duo::CodeReview).to receive(:allowed_for_merge_request?)
+        .with(user: current_user, merge_request: merge_request)
         .and_return(ai_review_allowed)
     end
 
@@ -32,7 +32,7 @@ RSpec.describe ::MergeRequests::RequestReviewService, feature_category: :code_re
 
       it 'does not call any review service' do
         expect(Llm::ReviewMergeRequestService).not_to receive(:new)
-        expect(Ai::DuoWorkflows::CodeReview::ReviewMergeRequestService).not_to receive(:new)
+        expect(Ai::DuoWorkflows::CodeReview::StartReviewWorker).not_to receive(:perform_async)
 
         response = service.execute(merge_request, user)
         expect(response[:status]).to eq :error
@@ -49,7 +49,7 @@ RSpec.describe ::MergeRequests::RequestReviewService, feature_category: :code_re
 
         it 'does not call any review service' do
           expect(Llm::ReviewMergeRequestService).not_to receive(:new)
-          expect(Ai::DuoWorkflows::CodeReview::ReviewMergeRequestService).not_to receive(:new)
+          expect(Ai::DuoWorkflows::CodeReview::StartReviewWorker).not_to receive(:perform_async)
 
           service.execute(merge_request, user)
         end
@@ -80,7 +80,7 @@ RSpec.describe ::MergeRequests::RequestReviewService, feature_category: :code_re
               allow(svc).to receive(:execute)
             end
 
-            expect(Ai::DuoWorkflows::CodeReview::ReviewMergeRequestService).not_to receive(:new)
+            expect(Ai::DuoWorkflows::CodeReview::StartReviewWorker).not_to receive(:perform_async)
 
             service.execute(merge_request, user)
           end
@@ -90,7 +90,7 @@ RSpec.describe ::MergeRequests::RequestReviewService, feature_category: :code_re
 
             it 'does not call any review service' do
               expect(Llm::ReviewMergeRequestService).not_to receive(:new)
-              expect(Ai::DuoWorkflows::CodeReview::ReviewMergeRequestService).not_to receive(:new)
+              expect(Ai::DuoWorkflows::CodeReview::StartReviewWorker).not_to receive(:perform_async)
 
               service.execute(merge_request, user)
             end
@@ -105,25 +105,107 @@ RSpec.describe ::MergeRequests::RequestReviewService, feature_category: :code_re
               duo_foundational_flows_enabled: true)
             create(:gitlab_subscription_add_on_purchase, :self_managed, add_on: duo_core_add_on)
 
-            allow(::Ai::DuoCodeReview).to receive(:dap?).and_return(true)
+            allow(::Gitlab::Duo::CodeReview).to receive(:dap?).and_return(true)
           end
 
-          it 'calls Ai::DuoWorkflows::CodeReview::ReviewMergeRequestService' do
-            expect_next_instance_of(
-              Ai::DuoWorkflows::CodeReview::ReviewMergeRequestService,
-              user: current_user,
-              merge_request: merge_request
-            ) do |svc|
-              expect(svc).to receive(:execute)
-            end
+          it 'enqueues Ai::DuoWorkflows::CodeReview::StartReviewWorker' do
+            expect(Ai::DuoWorkflows::CodeReview::StartReviewWorker)
+              .to receive(:perform_async).with(merge_request.id, current_user.id)
 
             service.execute(merge_request, user)
           end
 
-          it 'does not call legacy Llm::ReviewMergeRequestService' do
-            allow_next_instance_of(Ai::DuoWorkflows::CodeReview::ReviewMergeRequestService) do |svc|
-              allow(svc).to receive(:execute)
+          it 'does not start the flow inside the current request' do
+            expect(Ai::DuoWorkflows::CodeReview::ReviewMergeRequestService).not_to receive(:new)
+
+            service.execute(merge_request, user)
+          end
+
+          context 'when duo_code_review_clean_identity_start is disabled' do
+            before do
+              stub_feature_flags(duo_code_review_clean_identity_start: false)
             end
+
+            it 'starts the flow inline, as before' do
+              expect(Ai::DuoWorkflows::CodeReview::StartReviewWorker).not_to receive(:perform_async)
+              expect_next_instance_of(
+                Ai::DuoWorkflows::CodeReview::ReviewMergeRequestService,
+                user: current_user,
+                merge_request: merge_request,
+                parent_workflow: nil,
+                level: nil
+              ) do |svc|
+                expect(svc).to receive(:execute)
+              end
+
+              service.execute(merge_request, user)
+            end
+
+            context 'when a level is requested' do
+              before do
+                stub_application_setting(instance_level_ai_beta_features_enabled: true)
+              end
+
+              let(:service) do
+                described_class.new(
+                  project: merge_request.project,
+                  current_user: current_user,
+                  params: { duo_code_review_level: 'lite' }
+                )
+              end
+
+              it 'starts the flow inline with the level' do
+                expect_next_instance_of(
+                  Ai::DuoWorkflows::CodeReview::ReviewMergeRequestService,
+                  user: current_user,
+                  merge_request: merge_request,
+                  parent_workflow: nil,
+                  level: 'lite'
+                ) do |svc|
+                  expect(svc).to receive(:execute)
+                end
+
+                service.execute(merge_request, user)
+              end
+            end
+          end
+
+          context 'when a level is requested' do
+            before do
+              stub_application_setting(instance_level_ai_beta_features_enabled: true)
+            end
+
+            let(:service) do
+              described_class.new(
+                project: merge_request.project,
+                current_user: current_user,
+                params: { duo_code_review_level: 'standard' }
+              )
+            end
+
+            it 'enqueues the worker with the level in the fourth slot' do
+              expect(Ai::DuoWorkflows::CodeReview::StartReviewWorker)
+                .to receive(:perform_async).with(merge_request.id, current_user.id, nil, 'standard')
+
+              service.execute(merge_request, user)
+            end
+
+            context 'when duo_code_review_standard_flow is disabled' do
+              before do
+                stub_feature_flags(duo_code_review_standard_flow: false)
+              end
+
+              it 'ignores the level' do
+                expect(Ai::DuoWorkflows::CodeReview::StartReviewWorker)
+                  .to receive(:perform_async).with(merge_request.id, current_user.id)
+
+                service.execute(merge_request, user)
+              end
+            end
+          end
+
+          it 'does not call legacy Llm::ReviewMergeRequestService' do
+            allow(Ai::DuoWorkflows::CodeReview::StartReviewWorker).to receive(:perform_async)
 
             expect(Llm::ReviewMergeRequestService).not_to receive(:new)
 
@@ -135,7 +217,7 @@ RSpec.describe ::MergeRequests::RequestReviewService, feature_category: :code_re
 
             it 'does not trigger any review service' do
               expect(Llm::ReviewMergeRequestService).not_to receive(:new)
-              expect(Ai::DuoWorkflows::CodeReview::ReviewMergeRequestService).not_to receive(:new)
+              expect(Ai::DuoWorkflows::CodeReview::StartReviewWorker).not_to receive(:perform_async)
 
               service.execute(merge_request, user)
             end
@@ -160,7 +242,9 @@ RSpec.describe ::MergeRequests::RequestReviewService, feature_category: :code_re
       allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(merge_request.project,
         :duo_workflow).and_return(true)
       stub_ee_application_setting(duo_features_enabled: true)
-      allow(current_user).to receive(:allowed_to_use?).with(:duo_agent_platform, anything).and_return(true)
+      allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+        allow(authorizer).to receive(:allowed_to_use?).with(:duo_agent_platform, anything).and_return(true)
+      end
     end
 
     context 'when requesting review from this account' do
@@ -173,10 +257,72 @@ RSpec.describe ::MergeRequests::RequestReviewService, feature_category: :code_re
         expect(::Ai::FlowTriggers::RunService).to receive(:new)
           .with(
             project: merge_request.project, current_user: current_user,
-            resource: merge_request, flow_trigger: flow_trigger
+            resource: merge_request, flow_trigger: flow_trigger, parent_workflow: nil
           ).and_return(run_service)
 
         service.execute(merge_request, service_account)
+      end
+    end
+  end
+
+  # The worker links no composite identity, so a service account would hold no add-on seat
+  # and no review would run.
+  # See https://gitlab.com/gitlab-org/gitlab/-/work_items/612038.
+  context 'when the review is requested by a composite identity service account', :request_store do
+    let_it_be(:human, freeze: false) { create(:user) }
+    let_it_be(:composite_account, freeze: false) { create(:user, :ai_service_account) }
+
+    let(:service) { described_class.new(project: merge_request.project, current_user: composite_account) }
+
+    before_all do
+      merge_request.project.add_developer(human)
+      merge_request.project.add_developer(composite_account)
+    end
+
+    before do
+      ::Gitlab::Auth::Identity.fabricate(composite_account).link!(human)
+
+      allow(merge_request.merge_request_diff).to receive_messages(persisted?: true, empty?: false)
+      allow(::Gitlab::Duo::CodeReview).to receive_messages(allowed_for_merge_request?: true, dap?: true)
+    end
+
+    it 'enqueues the worker with the linked human rather than the service account' do
+      expect(Ai::DuoWorkflows::CodeReview::StartReviewWorker)
+        .to receive(:perform_async).with(merge_request.id, human.id)
+
+      service.execute(merge_request, user)
+    end
+
+    # Resolution must go through the reviewed user's own identity. Resolving through
+    # whichever identity the request happens to carry would attribute - and bill - the
+    # review to the human behind an unrelated flow.
+    context 'when the review is attributed to a different service account' do
+      let_it_be(:other_account, freeze: false) { create(:user, :ai_service_account) }
+
+      before_all do
+        merge_request.project.add_developer(other_account)
+      end
+
+      before do
+        allow(merge_request).to receive(:author).and_return(other_account)
+        allow_next_instance_of(described_class) do |svc|
+          svc.send(:duo_review_user=, other_account)
+        end
+      end
+
+      # The entitlement gate passes on the requesting account's human, but actor resolution
+      # finds nothing, so enqueuing would hand the worker a service account with no add-on seat.
+      it 'does not enqueue the worker at all' do
+        expect(Ai::DuoWorkflows::CodeReview::StartReviewWorker).not_to receive(:perform_async)
+
+        expect(::Gitlab::AppLogger).to receive(:info).with(
+          hash_including(
+            message: 'Duo Code Review flow not started: no billable human for the requesting identity',
+            merge_request_id: merge_request.id
+          )
+        )
+
+        service.execute(merge_request, user)
       end
     end
   end

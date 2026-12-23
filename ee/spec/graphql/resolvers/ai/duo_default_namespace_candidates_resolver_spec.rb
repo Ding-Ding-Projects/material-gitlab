@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Resolvers::Ai::DuoDefaultNamespaceCandidatesResolver, feature_category: :duo_chat do
+RSpec.describe Resolvers::Ai::DuoDefaultNamespaceCandidatesResolver, feature_category: :chat_engine do
   include GraphqlHelpers
 
   let_it_be(:user) { create(:user) }

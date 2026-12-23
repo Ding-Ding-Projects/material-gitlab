@@ -4,6 +4,7 @@ import SpaRouterView from '~/vue_shared/spa/components/router_view.vue';
 import NotFound from '../components/not_found.vue';
 import {
   ARTIFACT_VERSIONS_ROUTE_NAME,
+  MANIFEST_DETAIL_ROUTE_NAME,
   NOT_FOUND_ROUTE_NAME,
   PAGE_NOT_FOUND_TITLE,
   REPOSITORIES_LIST_ROUTE_NAME,
@@ -11,15 +12,22 @@ import {
   REPOSITORY_DETAIL_ROUTE_NAME,
   REPOSITORY_EDIT_CRUMB,
   REPOSITORY_EDIT_ROUTE_NAME,
-  REPOSITORY_EDIT_TITLE,
+  REPOSITORY_KIND_HOSTED,
+  REPOSITORY_KIND_NEW_TITLES,
+  REPOSITORY_KIND_REMOTE,
+  REPOSITORY_KIND_VIRTUAL,
   REPOSITORY_NEW_HOSTED_ROUTE_NAME,
-  REPOSITORY_NEW_TITLE,
+  REPOSITORY_NEW_REMOTE_ROUTE_NAME,
+  REPOSITORY_NEW_VIRTUAL_ROUTE_NAME,
+  VERSION_DETAIL_ROUTE_NAME,
 } from '../constants';
 import RepositoriesList from '../repositories/list/repositories_list.vue';
 import RepositoriesCreateForm from '../repositories/create/repositories_create_form.vue';
 import RepositoryDetail from '../repositories/detail/repository_detail.vue';
 import RepositoriesEditForm from '../repositories/edit/repositories_edit_form.vue';
 import VersionList from '../repositories/versions/version_list.vue';
+import VersionDetail from '../repositories/versions/detail/version_detail.vue';
+import ManifestDetail from '../repositories/versions/detail/manifest_detail.vue';
 
 Vue.use(VueRouter);
 
@@ -54,7 +62,28 @@ export const createRouter = (base, breadCrumbState = {}) => {
             path: 'new/hosted',
             name: REPOSITORY_NEW_HOSTED_ROUTE_NAME,
             component: RepositoriesCreateForm,
-            meta: { text: REPOSITORY_NEW_TITLE },
+            meta: {
+              text: REPOSITORY_KIND_NEW_TITLES[REPOSITORY_KIND_HOSTED],
+              kind: REPOSITORY_KIND_HOSTED,
+            },
+          },
+          {
+            path: 'new/remote',
+            name: REPOSITORY_NEW_REMOTE_ROUTE_NAME,
+            component: RepositoriesCreateForm,
+            meta: {
+              text: REPOSITORY_KIND_NEW_TITLES[REPOSITORY_KIND_REMOTE],
+              kind: REPOSITORY_KIND_REMOTE,
+            },
+          },
+          {
+            path: 'new/virtual',
+            name: REPOSITORY_NEW_VIRTUAL_ROUTE_NAME,
+            component: RepositoriesCreateForm,
+            meta: {
+              text: REPOSITORY_KIND_NEW_TITLES[REPOSITORY_KIND_VIRTUAL],
+              kind: REPOSITORY_KIND_VIRTUAL,
+            },
           },
           {
             path: 'new',
@@ -83,11 +112,11 @@ export const createRouter = (base, breadCrumbState = {}) => {
                 path: 'edit',
                 name: REPOSITORY_EDIT_ROUTE_NAME,
                 component: RepositoriesEditForm,
-                // The trail reads Repositories / name / Edit, where the document title
-                // still has to name the page on its own.
-                meta: { text: REPOSITORY_EDIT_CRUMB, title: REPOSITORY_EDIT_TITLE },
+                // The kind that would name this page in full arrives with the prefill,
+                // after the route resolves, so the trail's Edit crumb names it instead.
+                meta: { text: REPOSITORY_EDIT_CRUMB },
               },
-              // Declared last for the same reason `:id` is declared after `new/hosted`: a
+              // Declared last for the same reason `:id` is declared after the create routes: a
               // bare parameter claims every repository-scoped segment above it has not
               // reserved. `idParam` is what keeps its crumb off the ancestor's `id`.
               //
@@ -96,13 +125,43 @@ export const createRouter = (base, breadCrumbState = {}) => {
               // until then the id stands in.
               {
                 path: ':artifactId',
-                name: ARTIFACT_VERSIONS_ROUTE_NAME,
-                component: VersionList,
+                component: SpaRouterView,
                 meta: {
                   useId: true,
                   idParam: 'artifactId',
-                  nameGenerator: () => breadCrumbState.name,
+                  defaultRoute: ARTIFACT_VERSIONS_ROUTE_NAME,
+                  nameGenerator: () => breadCrumbState.artifactName,
                 },
+                children: [
+                  {
+                    path: '/:id/:artifactId',
+                    name: ARTIFACT_VERSIONS_ROUTE_NAME,
+                    component: VersionList,
+                  },
+                  // Both lead with a literal, so neither claims the other's segment and order
+                  // between them is free. The `edit` route above does depend on declaration
+                  // order; these do not.
+                  {
+                    path: 'manifests/:digest',
+                    name: MANIFEST_DETAIL_ROUTE_NAME,
+                    component: ManifestDetail,
+                    meta: {
+                      useId: true,
+                      idParam: 'digest',
+                      nameGenerator: () => breadCrumbState.manifestName,
+                    },
+                  },
+                  {
+                    path: 'versions/:versionId',
+                    name: VERSION_DETAIL_ROUTE_NAME,
+                    component: VersionDetail,
+                    meta: {
+                      useId: true,
+                      idParam: 'versionId',
+                      nameGenerator: () => breadCrumbState.versionName,
+                    },
+                  },
+                ],
               },
             ],
           },

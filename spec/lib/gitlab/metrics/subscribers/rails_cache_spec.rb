@@ -8,7 +8,9 @@ RSpec.describe Gitlab::Metrics::Subscribers::RailsCache do
   let(:subscriber) { described_class.new }
   let(:store) { 'Gitlab::CustomStore' }
   let(:store_label) { 'CustomStore' }
-  let(:event) { double(:event, duration: 15.2, payload: { key: %w[a b c], store: store }) }
+  let(:event) do
+    instance_double(ActiveSupport::Notifications::Event, duration: 15.2, payload: { key: %w[a b c], store: store })
+  end
 
   context 'when receiving multiple instrumentation hits in a transaction' do
     before do
@@ -44,10 +46,16 @@ RSpec.describe Gitlab::Metrics::Subscribers::RailsCache do
       end
 
       context 'with hit event' do
-        let(:event) { double(:event, duration: 15.2, payload: { hit: true }) }
+        let(:event) { instance_double(ActiveSupport::Notifications::Event, duration: 15.2, payload: { hit: true }) }
 
         context 'when super operation is fetch' do
-          let(:event) { double(:event, duration: 15.2, payload: { hit: true, super_operation: :fetch, store: store }) }
+          let(:event) do
+            instance_double(
+              ActiveSupport::Notifications::Event,
+              duration: 15.2,
+              payload: { hit: true, super_operation: :fetch, store: store }
+            )
+          end
 
           it 'does not increment cache read miss total' do
             expect(transaction).not_to receive(:increment)
@@ -59,7 +67,9 @@ RSpec.describe Gitlab::Metrics::Subscribers::RailsCache do
       end
 
       context 'with miss event' do
-        let(:event) { double(:event, duration: 15.2, payload: { hit: false, store: store }) }
+        let(:event) do
+          instance_double(ActiveSupport::Notifications::Event, duration: 15.2, payload: { hit: false, store: store })
+        end
 
         it 'increments the cache_read_miss total' do
           expect(transaction).to receive(:increment)
@@ -71,7 +81,13 @@ RSpec.describe Gitlab::Metrics::Subscribers::RailsCache do
         end
 
         context 'when super operation is fetch' do
-          let(:event) { double(:event, duration: 15.2, payload: { hit: false, super_operation: :fetch, store: store }) }
+          let(:event) do
+            instance_double(
+              ActiveSupport::Notifications::Event,
+              duration: 15.2,
+              payload: { hit: false, super_operation: :fetch, store: store }
+            )
+          end
 
           it 'does not increment cache read miss total' do
             expect(transaction).not_to receive(:increment)
@@ -85,7 +101,7 @@ RSpec.describe Gitlab::Metrics::Subscribers::RailsCache do
   end
 
   describe '#cache_read_multi' do
-    subject { subscriber.cache_read_multi(event) }
+    subject(:execute) { subscriber.cache_read_multi(event) }
 
     context 'with a transaction' do
       before do
@@ -99,7 +115,7 @@ RSpec.describe Gitlab::Metrics::Subscribers::RailsCache do
                                    event.payload[:key].size,
                                    { store: store_label })
 
-        subject
+        execute
       end
     end
 
@@ -108,7 +124,7 @@ RSpec.describe Gitlab::Metrics::Subscribers::RailsCache do
         expect(transaction).not_to receive(:observe)
                                  .with(:gitlab_cache_read_multikey_count, event.payload[:key].size)
 
-        subject
+        execute
       end
     end
 
@@ -116,7 +132,7 @@ RSpec.describe Gitlab::Metrics::Subscribers::RailsCache do
       expect(subscriber).to receive(:observe)
                               .with(:read_multi, event)
 
-      subject
+      execute
     end
   end
 
@@ -226,6 +242,55 @@ RSpec.describe Gitlab::Metrics::Subscribers::RailsCache do
 
         subscriber.observe(:delete, event)
       end
+    end
+  end
+
+  describe 'store label' do
+    using RSpec::Parameterized::TableSyntax
+
+    before do
+      allow(subscriber).to receive(:current_transaction).and_return(transaction)
+    end
+
+    def store_label_for(store)
+      event = instance_double(ActiveSupport::Notifications::Event, duration: 15.2, payload: { store: store })
+      labels = nil
+      allow(transaction).to receive(:increment) { |_name, _value, l| labels = l }
+
+      subscriber.cache_fetch_hit(event)
+
+      labels[:store]
+    end
+
+    where(:store, :expected) do
+      'ActiveSupport::Cache::RedisCacheStore' | 'RedisCacheStore'
+      'MemoryStore'                           | 'MemoryStore'
+      :'Gitlab::SymbolStore'                  | 'SymbolStore'
+      nil                                     | nil
+    end
+
+    with_them do
+      it 'matches the last segment of the store name on every event' do
+        expect(store_label_for(store)).to eq(expected)
+        expect(store_label_for(store)).to eq(expected)
+      end
+    end
+
+    it 'keeps a separate name per store' do
+      expect(store_label_for('Gitlab::FirstStore')).to eq('FirstStore')
+      expect(store_label_for('Gitlab::SecondStore')).to eq('SecondStore')
+      expect(store_label_for('Gitlab::FirstStore')).to eq('FirstStore')
+    end
+
+    it 'does not allocate a new store name per event' do
+      allow(transaction).to receive(:increment)
+      hit = instance_double(ActiveSupport::Notifications::Event, duration: 15.2, payload: { store: store })
+      subscriber.cache_fetch_hit(hit)
+
+      names = Array.new(3) { subscriber.send(:extract_store_name, hit) }
+
+      expect(names.map(&:object_id).uniq.size).to eq(1)
+      expect(names.first).to be_frozen
     end
   end
 end

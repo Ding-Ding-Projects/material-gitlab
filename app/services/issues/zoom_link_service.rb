@@ -10,9 +10,10 @@ module Issues
     end
 
     def add_link(link)
-      if can_add_link? && (link = parse_link(link))
+      parsed_link = can_add_link? && parse_link(link)
+      if parsed_link
         begin
-          add_zoom_meeting(link)
+          add_zoom_meeting(parsed_link)
         rescue ActiveRecord::RecordNotUnique
           error(message: _('Failed to add a Zoom meeting'))
         end
@@ -99,9 +100,9 @@ module Issues
 
     def can_change_link?
       if @issue.persisted?
-        can?(current_user, :update_issue, @project)
+        Ability.allowed?(current_user, :update_issue, @project)
       else
-        can?(current_user, :create_issue, @project)
+        Ability.allowed?(current_user, :create_issue, @project)
       end
     end
   end

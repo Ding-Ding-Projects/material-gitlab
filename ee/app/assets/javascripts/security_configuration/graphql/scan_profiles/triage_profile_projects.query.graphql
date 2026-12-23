@@ -1,0 +1,42 @@
+#import "~/graphql_shared/fragments/page_info.fragment.graphql"
+
+# @feature_category: security_testing_configuration
+query TriageProfileProjects(
+  $namespaceId: NamespaceID!
+  $securityScanProfileId: SecurityScanProfileID!
+  $search: String
+  $first: Int
+  $after: String
+  $last: Int
+  $before: String
+  $canReadAttributes: Boolean = true
+) {
+  namespaceSecurityProjects(
+    namespaceId: $namespaceId
+    securityScanProfileId: $securityScanProfileId
+    search: $search
+    includeSubgroups: true
+    first: $first
+    after: $after
+    last: $last
+    before: $before
+  ) {
+    pageInfo {
+      ...PageInfo
+    }
+    nodes {
+      id
+      name
+      fullPath
+      avatarUrl
+      webPath
+      securityAttributes(first: 50) @include(if: $canReadAttributes) {
+        nodes {
+          id
+          name
+          color
+        }
+      }
+    }
+  }
+}

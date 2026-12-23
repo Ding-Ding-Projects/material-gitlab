@@ -5,6 +5,9 @@
  * Renders a button with a clipboard icon that copies the content of `data-clipboard-text`
  * when clicked.
  *
+ * After copying, the icon briefly changes to a check (or an error icon when copying
+ * failed), and the result is announced to screen readers with `ariaNotify`.
+ *
  * @example
  * <clipboard-button
  *   title="Copy"
@@ -13,15 +16,13 @@
  * />
  */
 import { GlButton, GlTooltipDirective } from '@gitlab/ui';
-import { uniqueId } from 'lodash-es';
 import { sanitize } from '~/lib/dompurify';
-import { BV_HIDE_TOOLTIP, BV_SHOW_TOOLTIP } from '~/lib/utils/constants';
 
-import { __ } from '~/locale';
 import {
   CLIPBOARD_SUCCESS_EVENT,
   CLIPBOARD_ERROR_EVENT,
   I18N_ERROR_MESSAGE,
+  FEEDBACK_DURATION_MS,
 } from '~/behaviors/copy_to_clipboard';
 import { glListenersMixin } from '~/lib/utils/vue3compat/gl_listeners_mixin';
 import { glSlotsMixin } from '~/lib/utils/vue3compat/gl_slots_mixin';
@@ -29,11 +30,11 @@ import { glSlotsMixin } from '~/lib/utils/vue3compat/gl_slots_mixin';
 export default {
   name: 'ClipboardButton',
   i18n: {
-    copied: __('Copied'),
     error: I18N_ERROR_MESSAGE,
   },
   CLIPBOARD_SUCCESS_EVENT,
   CLIPBOARD_ERROR_EVENT,
+  FEEDBACK_DURATION_MS,
   directives: {
     GlTooltip: GlTooltipDirective,
   },
@@ -59,16 +60,6 @@ export default {
       type: String,
       required: false,
       default: 'top',
-    },
-    tooltipContainer: {
-      type: [String, Boolean],
-      required: false,
-      default: false,
-    },
-    tooltipBoundary: {
-      type: String,
-      required: false,
-      default: null,
     },
     cssClass: {
       type: String,
@@ -98,9 +89,8 @@ export default {
   },
   data() {
     return {
-      localTitle: this.title,
-      titleTimeout: null,
-      id: null,
+      feedbackIcon: null,
+      feedbackTimeout: null,
     };
   },
   computed: {
@@ -113,28 +103,27 @@ export default {
     tooltipDirectiveOptions() {
       return {
         placement: this.tooltipPlacement,
-        container: this.tooltipContainer,
-        boundary: this.tooltipBoundary,
       };
     },
-    sanitizedLocalTitle() {
-      return sanitize(this.localTitle);
+    sanitizedTitle() {
+      return sanitize(this.title);
+    },
+    currentIcon() {
+      return this.feedbackIcon || this.icon;
     },
   },
-  created() {
-    this.id = uniqueId('clipboard-button-');
+  beforeUnmount() {
+    clearTimeout(this.feedbackTimeout);
   },
   methods: {
-    updateTooltip(title) {
-      this.localTitle = title;
-      this.$root.$emit(BV_SHOW_TOOLTIP, this.id);
+    showFeedback(icon, message) {
+      this.feedbackIcon = icon;
+      this.$el.ariaNotify(message);
 
-      clearTimeout(this.titleTimeout);
-
-      this.titleTimeout = setTimeout(() => {
-        this.localTitle = this.title;
-        this.$root.$emit(BV_HIDE_TOOLTIP, this.id);
-      }, 1000);
+      clearTimeout(this.feedbackTimeout);
+      this.feedbackTimeout = setTimeout(() => {
+        this.feedbackIcon = null;
+      }, FEEDBACK_DURATION_MS);
     },
   },
 };
@@ -142,23 +131,20 @@ export default {
 
 <template>
   <gl-button
-    :id="id"
-    ref="copyButton"
-    v-gl-tooltip.hover.focus.click.viewport.html="tooltipDirectiveOptions"
+    v-gl-tooltip.hover.focus.html="tooltipDirectiveOptions"
     :class="cssClass"
-    :title="sanitizedLocalTitle"
+    :title="sanitizedTitle"
     :data-clipboard-text="clipboardText"
     data-clipboard-handle-tooltip="false"
     :category="category"
     :size="size"
-    :icon="icon"
+    :icon="currentIcon"
     :variant="variant"
-    :aria-label="sanitizedLocalTitle"
-    aria-live="polite"
-    @[$options.CLIPBOARD_SUCCESS_EVENT]="updateTooltip($options.i18n.copied)"
-    @[$options.CLIPBOARD_ERROR_EVENT]="updateTooltip($options.i18n.error)"
+    :aria-label="sanitizedTitle"
+    @[$options.CLIPBOARD_SUCCESS_EVENT]="showFeedback('check', __('Copied to clipboard.'))"
+    @[$options.CLIPBOARD_ERROR_EVENT]="showFeedback('error', $options.i18n.error)"
     v-on="glListeners()"
   >
-    <template v-if="glSlots().default" #default><slot></slot></template>
+    <template v-if="glSlots().default" #default><slot /></template>
   </gl-button>
 </template>

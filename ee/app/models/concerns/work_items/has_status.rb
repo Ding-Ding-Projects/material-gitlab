@@ -8,11 +8,11 @@ module WorkItems
       has_one :current_status, class_name: 'WorkItems::Statuses::CurrentStatus',
         foreign_key: 'work_item_id', inverse_of: :work_item
 
-      scope :with_status, ->(status, mapping = nil, status_roles: []) {
+      scope :with_status, ->(status, mapping = nil, status_roles: [], namespace: nil) {
         relation = left_joins(:current_status)
 
         if status.is_a?(::WorkItems::Statuses::SystemDefined::Status)
-          relation = with_system_defined_status(status)
+          relation = with_system_defined_status(status, namespace: namespace)
         else
           matching_condition = { work_item_current_statuses: { custom_status_id: status.id } }
 
@@ -37,12 +37,10 @@ module WorkItems
             base_relation.where(work_item_type_id: work_item_type_id).without_current_status
           }
 
-          # The old status was a default status before so we include those items that
-          # don't have a current status record and were created within the time range of the mapping.
-          if mapping.present? && mapping.old_status_role.present?
-            include_default = build_role_relation.call(mapping.old_status_role, mapping.work_item_type_id)
-            include_default = include_default.where(created_at: mapping.time_range) if mapping.time_constrained?
-            relation = relation.or(include_default)
+          # With the single column filter on, only types whose rows are all backfilled match, so the
+          # missing-row branches below are never needed.
+          if ::WorkItems::Statuses::RowBackfill.enabled_for?(namespace)
+            next relation.with_work_item_type_ids(::WorkItems::Statuses::RowBackfill.backfilled_type_ids(namespace))
           end
 
           status_roles.each do |role_definition|
@@ -55,14 +53,14 @@ module WorkItems
               status.converted_from_system_defined_status_identifier
             )
 
-            relation = relation.or(with_system_defined_status(system_defined_status, mapping))
+            relation = relation.or(with_system_defined_status(system_defined_status, mapping, namespace: namespace))
           end
         end
 
         relation
       }
 
-      scope :with_system_defined_status, ->(status, mapping = nil) {
+      scope :with_system_defined_status, ->(status, mapping = nil, namespace: nil) {
         return none unless status.is_a?(::WorkItems::Statuses::SystemDefined::Status)
 
         matching_condition = { work_item_current_statuses: { system_defined_status_id: status.id } }
@@ -78,35 +76,67 @@ module WorkItems
 
         return relation if mapping.present?
 
-        lifecycle = WorkItems::Statuses::SystemDefined::Lifecycle.all.first
-
-        with_default_status = case status.id
-                              when lifecycle.default_open_status_id
-                                opened
-                              when lifecycle.default_duplicate_status_id
-                                closed.where.not(duplicated_to_id: nil)
-                              when lifecycle.default_closed_status_id
-                                closed.where(duplicated_to_id: nil)
-                              end
-
+        with_default_status = default_status_relation(status)
         return relation if with_default_status.nil?
 
-        relation.or(
-          with_default_status.without_current_status.with_issue_type(lifecycle.work_item_base_types)
-        )
+        base_types = base_types_defaulting_to(status, namespace)
+
+        return relation if base_types.empty?
+
+        relation.or(with_default_status.without_current_status.with_issue_type(base_types))
       }
+
+      # Base types whose lifecycle in `namespace` falls back to `status` for items without a
+      # current status record. A custom lifecycle can use a different default than the
+      # system-defined one (e.g. "New" instead of the status converted from "To do").
+      def self.base_types_defaulting_to(status, namespace)
+        role = default_status_role(status)
+        return [] unless role
+
+        system_lifecycle = WorkItems::Statuses::SystemDefined::Lifecycle.all.first
+        lifecycle_provider = WorkItems::Statuses::Lifecycles::Provider.new(namespace&.root_ancestor&.id)
+
+        system_lifecycle.work_item_types(namespace).filter_map do |type|
+          type_lifecycle = lifecycle_provider.find_by_type(type)
+          default_status = type_lifecycle.public_send(:"default_#{role}_status") # rubocop:disable GitlabSecurity/PublicSend -- role is one of three literals from default_status_role
+
+          matches = if type_lifecycle.custom?
+                      default_status.converted_from_system_defined_status_identifier == status.id
+                    else
+                      default_status.id == status.id
+                    end
+
+          type.base_type if matches
+        end
+      end
 
       scope :without_current_status, -> { left_joins(:current_status).where(work_item_current_statuses: { id: nil }) }
 
-      scope :not_in_statuses, ->(statuses) {
+      scope :not_in_statuses, ->(statuses, namespace: nil) {
         return all if statuses.blank?
 
         items_to_exclude = statuses.reduce(unscoped.none) do |relation, status|
-          relation.or(with_status(status))
+          status_roles = default_status_roles_for(status, namespace)
+          relation.or(with_status(status, status_roles: status_roles, namespace: namespace))
         end
 
         merge(items_to_exclude.invert_where)
       }
+
+      # Roles (open, closed, duplicate) for which `status` is the custom lifecycle default of each
+      # type, keyed by the id stored in `work_item_type_id`. Used to include items without a
+      # status record. Types without a custom lifecycle in `namespace` contribute nothing.
+      def self.default_status_roles_for(status, namespace, work_item_types = nil)
+        return [] unless status.is_a?(::WorkItems::Statuses::Custom::Status) && namespace
+
+        root_namespace_id = namespace.root_ancestor.id
+        work_item_types ||= WorkItems::Statuses::SystemDefined::Lifecycle.all.first.work_item_types(namespace)
+
+        work_item_types.filter_map do |type|
+          role = type.custom_lifecycle_for(root_namespace_id)&.role_for_status(status)
+          { role: role, work_item_type_id: type.persistable_id } if role
+        end
+      end
 
       scope :with_status_joins, -> {
         converted_statuses_join = <<-SQL.squish
@@ -128,6 +158,24 @@ module WorkItems
         with_status_joins.order(Arel.sql("#{generate_status_order_sql} DESC NULLS FIRST, id DESC"))
       }
 
+      def self.default_status_relation(status)
+        case default_status_role(status)
+        when :open then opened
+        when :duplicate then closed.where.not(duplicated_to_id: nil)
+        when :closed then closed.where(duplicated_to_id: nil)
+        end
+      end
+
+      def self.default_status_role(status)
+        lifecycle = WorkItems::Statuses::SystemDefined::Lifecycle.all.first
+
+        case status.id
+        when lifecycle.default_open_status_id then :open
+        when lifecycle.default_duplicate_status_id then :duplicate
+        when lifecycle.default_closed_status_id then :closed
+        end
+      end
+
       def self.generate_status_order_sql
         system_defined_sort_orders = WorkItems::Statuses::SystemDefined::Status.sort_order_by_id
         system_defined_status_cases = system_defined_sort_orders.map do |id, category|
@@ -145,6 +193,25 @@ module WorkItems
 
         opened_state_value = Issue.available_states[:opened]
         closed_state_value = Issue.available_states[:closed]
+
+        # Items without a status record sort as the current default of the custom lifecycle attached
+        # to their type, like `current_status_with_fallback` displays them. A type without its own
+        # lifecycle row falls back to the system-defined defaults below.
+        lifecycle_default_category = "(
+          SELECT lifecycle_default_statuses.category
+          FROM work_item_type_custom_lifecycles type_lifecycles
+          JOIN work_item_custom_lifecycles lifecycles ON lifecycles.id = type_lifecycles.lifecycle_id
+          JOIN work_item_custom_statuses lifecycle_default_statuses ON lifecycle_default_statuses.id =
+            CASE
+              WHEN #{table_name}.state_id = #{closed_state_value} AND #{table_name}.duplicated_to_id IS NOT NULL
+                THEN lifecycles.default_duplicate_status_id
+              WHEN #{table_name}.state_id = #{closed_state_value} THEN lifecycles.default_closed_status_id
+              ELSE lifecycles.default_open_status_id
+            END
+          WHERE type_lifecycles.namespace_id = namespaces.traversal_ids[1]
+            AND type_lifecycles.work_item_type_id = #{table_name}.work_item_type_id
+          LIMIT 1
+        )"
 
         mappings_exist_check = "EXISTS (
           SELECT 1 FROM work_item_custom_status_mappings WHERE namespace_id = namespaces.traversal_ids[1]
@@ -214,19 +281,25 @@ module WorkItems
                   )
               END
             ELSE
-              CASE
-                WHEN #{table_name}.state_id = #{opened_state_value} THEN #{default_open_sort_order}
-                WHEN #{table_name}.state_id = #{closed_state_value} AND #{table_name}.duplicated_to_id IS NOT NULL
-                  THEN #{default_duplicate_sort_order}
-                WHEN #{table_name}.state_id = #{closed_state_value} AND #{table_name}.duplicated_to_id IS NULL
-                  THEN #{default_closed_sort_order}
-                ELSE #{default_open_sort_order}
-              END
+              COALESCE(
+                #{lifecycle_default_category},
+                CASE
+                  WHEN #{table_name}.state_id = #{opened_state_value} THEN #{default_open_sort_order}
+                  WHEN #{table_name}.state_id = #{closed_state_value} AND #{table_name}.duplicated_to_id IS NOT NULL
+                    THEN #{default_duplicate_sort_order}
+                  WHEN #{table_name}.state_id = #{closed_state_value} AND #{table_name}.duplicated_to_id IS NULL
+                    THEN #{default_closed_sort_order}
+                  ELSE #{default_open_sort_order}
+                END
+              )
           END
         SQL
       end
 
+      # Nil unless the root namespace is licensed for work item statuses.
       def status_with_fallback
+        return unless supports_status?
+
         current_status_with_fallback&.status
       end
 
@@ -240,9 +313,9 @@ module WorkItems
         return unless default_status
 
         if lifecycle.custom?
-          build_current_status(custom_status: default_status, updated_at: created_at)
+          build_current_status(custom_status: default_status, updated_at: created_at, fallback: true)
         else
-          build_current_status(system_defined_status: default_status, updated_at: created_at)
+          build_current_status(system_defined_status: default_status, updated_at: created_at, fallback: true)
         end
       end
 

@@ -10,7 +10,8 @@ RSpec.describe ::Search::Zoekt::RolloutService, feature_category: :global_search
     )
   end
 
-  let(:plan) { instance_double(::Search::Zoekt::PlanningService::Plan, to_json: '{"plan": "data"}') }
+  let(:plan) { { create: [], destroy: [], unchanged: [], nodes: [], failures: failures } }
+  let(:failures) { [] }
   let(:default_options) do
     {
       max_indices_per_replica: Search::Zoekt::MAX_INDICES_PER_REPLICA,
@@ -40,11 +41,19 @@ RSpec.describe ::Search::Zoekt::RolloutService, feature_category: :global_search
 
     context 'when no enabled namespaces are found' do
       let(:enabled_namespaces) { [] }
+      let(:nodes) { Search::Zoekt::Node.none }
+      let(:options) { { dry_run: false } }
 
       it 'returns a result with empty changes, without re_enqueue and an appropriate message' do
         expect(result.changes).to be_empty
         expect(result.message).to eq('No enabled namespaces found')
         expect(result.re_enqueue).to be false
+      end
+
+      it 'does not record a rollout without available nodes' do
+        expect(::Gitlab::Metrics::ZoektRolloutSlis).not_to receive(:increment_no_available_nodes)
+
+        result
       end
     end
 
@@ -55,6 +64,26 @@ RSpec.describe ::Search::Zoekt::RolloutService, feature_category: :global_search
         expect(result.changes).to be_empty
         expect(result.message).to eq('No available nodes found')
         expect(result.re_enqueue).to be false
+      end
+
+      context 'when dry_run is true' do
+        let(:options) { { dry_run: true } }
+
+        it 'does not record a rollout without available nodes' do
+          expect(::Gitlab::Metrics::ZoektRolloutSlis).not_to receive(:increment_no_available_nodes)
+
+          result
+        end
+      end
+
+      context 'when dry_run is false' do
+        let(:options) { { dry_run: false } }
+
+        it 'records a rollout without available nodes' do
+          expect(::Gitlab::Metrics::ZoektRolloutSlis).to receive(:increment_no_available_nodes).once
+
+          result
+        end
       end
     end
 
@@ -73,6 +102,47 @@ RSpec.describe ::Search::Zoekt::RolloutService, feature_category: :global_search
         expect(result.changes).to be_empty
         expect(result.message).to eq('Skipping execution of changes because of dry run')
         expect(result.re_enqueue).to be false
+      end
+
+      context 'when the plan has failures' do
+        let(:failures) { [{ namespace_id: 1, errors: [{ type: :node_unavailable }] }] }
+
+        it 'does not record planning failures' do
+          expect(::Gitlab::Metrics::ZoektRolloutSlis).not_to receive(:increment_planning_failure)
+
+          result
+        end
+      end
+    end
+
+    context 'when dry_run is false and the plan has failures' do
+      let(:options) { { dry_run: false } }
+      let(:failures) do
+        [
+          { namespace_id: 1, errors: [
+            { type: :node_unavailable, details: 'No node can accommodate project 7 with size 100' },
+            { type: :node_unavailable, details: 'No node can accommodate project 8 with size 200' },
+            { type: :index_limit_exceeded, details: 'Replica reached maximum index limit (500)' }
+          ] },
+          { namespace_id: 2, errors: [{ type: :node_unavailable, details: 'No node can accommodate project 9' }] },
+          { namespace_id: 3, errors: [{ type: :other_error, details: 'Not a capacity error' }] }
+        ]
+      end
+
+      before do
+        allow(planning_service).to receive(:plan).with(
+          enabled_namespaces: enabled_namespaces,
+          nodes: nodes,
+          max_indices_per_replica: default_options[:max_indices_per_replica]
+        ).and_return(plan)
+
+        allow(provisioning_service).to receive(:execute).with(plan).and_return({ errors: [], success: [] })
+      end
+
+      it 'records each namespace with a capacity error once' do
+        expect(::Gitlab::Metrics::ZoektRolloutSlis).to receive(:increment_planning_failure).twice
+
+        result
       end
     end
 

@@ -7,12 +7,26 @@ module Mutations
         class Create < BaseMutation
           graphql_name 'AiCatalogItemConsumerCreate'
 
+          description <<~MD
+            Enables a catalog item in a project or top-level group.
+            Rate limited to 30 requests per minute per user.
+          MD
+
           include TriggerConditionsConverter
+          include ::Mutations::Ai::Catalog::RateLimitable
+
+          RATE_LIMIT_KEY = :ai_catalog_item_consumer_create
 
           field :item_consumer,
             ::Types::Ai::Catalog::ItemConsumerType,
             null: true,
             description: 'Item configuration created.'
+
+          field :warnings,
+            [GraphQL::Types::String],
+            null: false,
+            description: 'Non-fatal problems encountered while configuring the item. ' \
+              'The configuration was still created.'
 
           argument :item_id, ::Types::GlobalIDType[::Ai::Catalog::Item], # rubocop:disable Graphql/ForbiddenLoadsArgument -- pre-existing code; removing `loads:` would be a breaking change
             required: true,
@@ -38,9 +52,25 @@ module Mutations
             experiment: { milestone: '19.3' },
             description: 'Filter conditions for the auto-created AI Catalog triggers, keyed by event type.'
 
+          argument :trigger_goals, GraphQL::Types::JSON, # rubocop:disable Graphql/JSONType -- keyed by event type, not model backed
+            required: false,
+            experiment: { milestone: '19.5' },
+            description: 'Goals for the auto-created AI Catalog triggers, keyed by event type.'
+
           argument :parent_item_consumer_id, ::Types::GlobalIDType[::Ai::Catalog::ItemConsumer],
             required: false,
             description: 'Parent item consumer belonging to the top-level group.'
+
+          argument :consumer_kind, ::Types::Ai::Catalog::ItemConsumerKindEnum,
+            required: false,
+            as: :kind,
+            default_value: 'direct',
+            description: 'Type of item configuration. `INHERITANCE` is only valid for a top-level group target.'
+
+          argument :replace_existing_direct_configurations, GraphQL::Types::Boolean,
+            required: false,
+            description: 'Confirm replacement of a group configuration, and any project configurations, ' \
+              'for this item when inheritance is turned on. Required when the item is already configured for the group.'
 
           argument :pinned_version, ::Types::Ai::Catalog::PinnedVersionType,
             required: false,
@@ -52,33 +82,60 @@ module Mutations
           validates mutually_exclusive: [:trigger_filter, :trigger_conditions]
 
           authorize :create_ai_catalog_item_consumer
+          authorize_granular_token permissions: :create_ai_catalog_item_consumer, per_target: true,
+            boundaries: [{ boundary_type: :project }, { boundary_type: :group }]
 
           def resolve(item:, target:, trigger_conditions: nil, **args)
-            if item.foundational_chat_agent?
-              return { item_consumer: nil, errors: ["Foundational agents must be configured in admin settings."] }
-            end
-
-            args[:trigger_filter] = convert_trigger_conditions_to_h(trigger_conditions) if trigger_conditions.present?
-
             group_id = target[:group_id]
             group = group_id ? authorized_find!(id: group_id) : nil
             project_id = target[:project_id]
             project = project_id ? authorized_find!(id: project_id) : nil
+            authorize_granular_token_targets!([group || project])
+            # Replacing the group's direct configuration deletes it, as AiCatalogItemConsumerDelete does.
+            if group && args[:replace_existing_direct_configurations]
+              authorize_granular_token_targets!([group], permissions: :delete_ai_catalog_item_consumer)
+            end
+
+            if item.foundational_chat_agent?
+              return {
+                item_consumer: nil,
+                errors: ["Foundational agents must be configured in admin settings."],
+                warnings: []
+              }
+            end
+
+            args[:trigger_filter] = convert_trigger_conditions_to_h(trigger_conditions) if trigger_conditions.present?
+
             parent_item_consumer_id = args[:parent_item_consumer_id]
             parent_item_consumer = parent_item_consumer_id ? find_parent_item_consumer(parent_item_consumer_id) : nil
 
             raise_resource_not_available_error! unless allowed?(item)
 
+            return rate_limited_response if rate_limited?(RATE_LIMIT_KEY, scope: { user: current_user })
+
             result = ::Ai::Catalog::ItemConsumers::CreateService.new(
               container: group || project,
               current_user: current_user,
-              params: service_args(item, parent_item_consumer, args)
+              params: service_args(item, parent_item_consumer, args),
+              clear_opt_out: true
             ).execute
 
-            { item_consumer: result.payload&.dig(:item_consumer), errors: result.errors }
+            {
+              item_consumer: result.payload[:item_consumer],
+              errors: result.errors,
+              warnings: Array(result.payload[:warnings])
+            }
           end
 
           private
+
+          def rate_limited_response
+            {
+              item_consumer: nil,
+              errors: [s_('AICatalog|You have enabled items too many times. Try again in a minute.')],
+              warnings: []
+            }
+          end
 
           def allowed?(item)
             Ability.allowed?(current_user, :read_ai_catalog_item, item)

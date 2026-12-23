@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require 'labkit/context'
+require 'gitlab/safe_request_store'
 
 class LoggerA < Gitlab::Logger
   def self.file_name_noext
@@ -28,29 +30,29 @@ class EmptyLogger < Gitlab::MultiDestinationLogger
   end
 end
 
-RSpec.describe Gitlab::MultiDestinationLogger do
+RSpec.describe Gitlab::MultiDestinationLogger, feature_category: :scalability do
   after(:all) do
     TestLogger.loggers.each do |logger|
-      log_file_path = "#{Rails.root}/log/#{logger.file_name}"
+      log_file_path = Rails.root.join('log', logger.file_name).to_s
       File.delete(log_file_path)
     end
   end
 
   context 'with no primary logger set' do
-    subject { EmptyLogger }
+    subject(:logger) { EmptyLogger }
 
     it 'primary_logger raises an error' do
-      expect { subject.primary_logger }.to raise_error(NotImplementedError)
+      expect { logger.primary_logger }.to raise_error(NotImplementedError)
     end
   end
 
   context 'with 2 loggers set' do
-    subject { TestLogger }
+    subject(:logger) { TestLogger }
 
     it 'logs info to 2 loggers' do
-      expect(subject.loggers).to all(receive(:build).and_call_original)
+      expect(logger.loggers).to all(receive(:build).and_call_original)
 
-      subject.info('Hello World')
+      logger.info('Hello World')
     end
 
     describe '#add' do
@@ -62,7 +64,7 @@ RSpec.describe Gitlab::MultiDestinationLogger do
           expect(instance).to receive(:add).and_call_original
         end
 
-        subject.add(::Logger::INFO) { 'Hello!' }
+        logger.add(::Logger::INFO) { 'Hello!' }
       end
     end
   end

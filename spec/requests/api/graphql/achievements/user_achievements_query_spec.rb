@@ -173,10 +173,9 @@ RSpec.describe 'UserAchievements', feature_category: :user_profile do
 
       context 'when current_user has access via a group link (group-link access)' do
         let_it_be(:caller_group) { create(:group) }
-        let_it_be(:current_user) { create(:user) }
+        let_it_be(:current_user) { create(:user, maintainer_of: caller_group) }
 
         before_all do
-          caller_group.add_maintainer(current_user)
           create(:group_group_link, shared_group: group, shared_with_group: caller_group,
             group_access: Gitlab::Access::MAINTAINER)
         end
@@ -221,6 +220,21 @@ RSpec.describe 'UserAchievements', feature_category: :user_profile do
     create(:user_achievement, achievement: achievement, user: user2)
 
     expect { post_graphql(query, current_user: user) }.not_to exceed_all_query_limit(control)
+  end
+
+  it 'avoids N+1 queries for the awards of many achievements', :use_clean_rails_memory_store_caching do
+    nested_query = graphql_query_for('namespace', { full_path: group.full_path },
+      'achievements { nodes { id userAchievements { nodes { id } } } }')
+
+    control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
+      post_graphql(nested_query, current_user: user)
+    end
+
+    create(:user_achievement, achievement: create(:achievement, namespace: group), user: user)
+
+    # Each achievement's userAchievements connection loads its own awards
+    expect { post_graphql(nested_query, current_user: user) }
+      .not_to exceed_all_query_limit(control).with_threshold(2)
   end
 
   context 'with includeHidden set to true', :use_clean_rails_memory_store_caching do

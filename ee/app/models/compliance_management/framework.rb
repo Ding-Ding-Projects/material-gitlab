@@ -4,13 +4,14 @@ module ComplianceManagement
   class Framework < ApplicationRecord
     include StripAttribute
     include Gitlab::SQL::Pattern
-    include EachBatch
 
     self.table_name = 'compliance_management_frameworks'
 
     ignore_column :source_id, remove_with: '19.2', remove_after: '2026-06-18'
 
     strip_attributes! :name, :color
+    # Only on change, so saving other attributes never rewrites a legacy blank path.
+    before_validation :nullify_blank_pipeline_configuration_full_path, if: :pipeline_configuration_full_path_changed?
 
     belongs_to :namespace
     has_many :project_settings, class_name: 'ComplianceManagement::ComplianceFramework::ProjectSettings'
@@ -51,6 +52,8 @@ module ComplianceManagement
     }
     scope :with_namespaces, ->(namespace_ids) { includes(:namespace).where(namespaces: { id: namespace_ids }) }
     scope :for_namespaces, ->(namespace_ids) { where(namespace_id: namespace_ids) }
+    scope :preload_namespace_route_and_settings, -> { preload(namespace: [:route, :namespace_settings]) }
+    scope :for_organization, ->(organization) { joins(:namespace).merge(Namespace.in_organization(organization)) }
     scope :ordered_by_addition_time_and_pipeline_existence, -> {
       left_joins(:project_settings)
         .order(
@@ -162,6 +165,11 @@ module ComplianceManagement
         .includes(:namespace)
     end
 
+    def self.ids_in_organization(framework_ids, organization)
+      # limit is framework_ids.size: id_in can't match more rows than the distinct ids requested.
+      id_in(framework_ids).for_organization(organization).limit(framework_ids.size).pluck(:id)
+    end
+
     def self.active_framework_ids
       framework_ids = []
 
@@ -202,10 +210,14 @@ module ComplianceManagement
     end
 
     def linked_to_security_policy?
-      compliance_framework_security_policies.exists?
+      security_policies.with_active_projects.exists?
     end
 
     private
+
+    def nullify_blank_pipeline_configuration_full_path
+      self.pipeline_configuration_full_path = nil if pipeline_configuration_full_path.blank?
+    end
 
     def namespace_is_root_level_group
       return unless namespace

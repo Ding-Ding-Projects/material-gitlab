@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe Review, feature_category: :code_review_workflow do
   describe 'associations' do
-    it { is_expected.to belong_to(:author).class_name('User').with_foreign_key(:author_id).inverse_of(:reviews) }
+    it { is_expected.to belong_to(:author).class_name('User').inverse_of(:reviews) }
     it { is_expected.to belong_to(:merge_request).inverse_of(:reviews).touch(false) }
     it { is_expected.to belong_to(:project).inverse_of(:reviews) }
 
@@ -16,11 +16,39 @@ RSpec.describe Review, feature_category: :code_review_workflow do
     it { is_expected.to include_module(Mentionable) }
   end
 
+  describe '#distinct_discussion_ids' do
+    let_it_be(:project) { create(:project, :public) }
+    let_it_be(:merge_request) { create(:merge_request, :skip_diff_creation, source_project: project) }
+    let_it_be(:review) { create(:review, project: project, merge_request: merge_request) }
+    let_it_be(:thread) do
+      create(:discussion_note_on_merge_request, noteable: merge_request, project: project, review: review)
+    end
+
+    let_it_be(:reply) do
+      create(:discussion_note_on_merge_request, noteable: merge_request, project: project, review: review,
+        in_reply_to: thread)
+    end
+
+    let_it_be(:other_thread) do
+      create(:discussion_note_on_merge_request, noteable: merge_request, project: project, review: review)
+    end
+
+    it 'returns each discussion id once' do
+      expect(review.distinct_discussion_ids(limit: 10))
+        .to contain_exactly(thread.discussion_id, other_thread.discussion_id)
+    end
+
+    it 'returns no more ids than the limit, lowest ids first' do
+      expect(review.distinct_discussion_ids(limit: 1))
+        .to match_array([thread.discussion_id, other_thread.discussion_id].min(1))
+    end
+  end
+
   describe '#all_references' do
     it 'returns an extractor with the correct referenced users' do
       user1 = create(:user, username: "foo")
       user2 = create(:user, username: "bar")
-      review = create(:review)
+      review = create(:review, merge_request: create(:merge_request, :skip_diff_creation))
       project = review.project
       author = review.author
 
@@ -34,7 +62,7 @@ RSpec.describe Review, feature_category: :code_review_workflow do
   describe '#participants' do
     it 'includes the review author' do
       project = create(:project, :public)
-      merge_request = create(:merge_request, source_project: project)
+      merge_request = create(:merge_request, :skip_diff_creation, source_project: project)
       review = create(:review, project: project, merge_request: merge_request)
       create(:note, review: review, noteable: merge_request, project: project, author: review.author)
 

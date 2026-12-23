@@ -3,8 +3,6 @@
 module Security
   module ScanResultPolicies
     class PushBypassChecker
-      include Gitlab::Utils::StrongMemoize
-
       def initialize(project:, user_access:, branch_name:, bypass_context:, audit: true)
         @project = project
         @user_access = user_access
@@ -27,7 +25,7 @@ module Security
       attr_reader :project, :user_access, :branch_name, :bypass_context, :audit
 
       def filtered_policies
-        project.security_policies.with_bypass_settings
+        project.approval_policies.with_bypass_settings
       end
 
       def bypass_allowed?(policy)

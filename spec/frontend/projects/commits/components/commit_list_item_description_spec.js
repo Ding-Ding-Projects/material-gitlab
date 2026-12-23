@@ -105,28 +105,36 @@ describe('CommitListItemDescription', () => {
       expect(wrapper.emitted('loaded')).toBeDefined();
     });
 
-    it('shows error message from error object when available', async () => {
-      createComponent(jest.fn().mockRejectedValue(new Error('Custom error message')));
-      await waitForPromises();
+    describe('when the error has a message', () => {
+      beforeEach(async () => {
+        createComponent(jest.fn().mockRejectedValue(new Error('Custom error message')));
+        await waitForPromises();
+      });
 
-      expect(createAlert).toHaveBeenCalledWith(
-        expect.objectContaining({
-          message: 'Custom error message',
-          captureError: true,
-        }),
-      );
+      it('shows error message from error object', () => {
+        expect(createAlert).toHaveBeenCalledWith(
+          expect.objectContaining({
+            message: 'Custom error message',
+            captureError: true,
+          }),
+        );
+      });
     });
 
-    it('shows default error message when error has no message', async () => {
-      createComponent(jest.fn().mockRejectedValue(new Error()));
-      await waitForPromises();
+    describe('when error has no message', () => {
+      beforeEach(async () => {
+        createComponent(jest.fn().mockRejectedValue(new Error()));
+        await waitForPromises();
+      });
 
-      expect(createAlert).toHaveBeenCalledWith(
-        expect.objectContaining({
-          message: 'Something went wrong while loading the commit description. Please try again.',
-          captureError: true,
-        }),
-      );
+      it('shows default error message', () => {
+        expect(createAlert).toHaveBeenCalledWith(
+          expect.objectContaining({
+            message: 'Something went wrong while loading the commit description. Please try again.',
+            captureError: true,
+          }),
+        );
+      });
     });
   });
 });

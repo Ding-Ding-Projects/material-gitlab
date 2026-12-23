@@ -24,6 +24,14 @@ export default {
       type: Boolean,
       default: false,
     },
+    /**
+     * How many first-dimension values each page shows, from the block's `limit`. Null shows all.
+     */
+    pageSize: {
+      required: false,
+      type: Number,
+      default: null,
+    },
   },
   emits: { error: null },
 };
@@ -32,15 +40,17 @@ export default {
 <template>
   <dimension-routed-chart
     display-type="lineChart"
+    :data="data"
     :fields="fields"
     :loading="loading"
     :max-dimensions="1"
+    :page-size="pageSize"
     @error="$emit('error', $event)"
   >
-    <template #one-dimension="{ dimension, metrics }">
+    <template #one-dimension="{ dimension, metrics, pageData }">
       <single-dimension-series-chart
         variant="line"
-        :data="data"
+        :data="pageData"
         :dimension="dimension"
         :metrics="metrics"
       />

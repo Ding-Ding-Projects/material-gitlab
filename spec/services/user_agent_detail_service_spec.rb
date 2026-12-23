@@ -29,7 +29,7 @@ RSpec.describe UserAgentDetailService, feature_category: :instance_resiliency do
       end
 
       let(:spam_params) do
-        instance_double('Spam::SpamParams', user_agent: user_agent, ip_address: ip_address) if spam_params_present
+        instance_double(Spam::SpamParams, user_agent: user_agent, ip_address: ip_address) if spam_params_present
       end
 
       before do

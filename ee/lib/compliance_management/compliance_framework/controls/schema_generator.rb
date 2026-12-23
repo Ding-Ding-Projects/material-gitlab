@@ -10,6 +10,7 @@ module ComplianceManagement
 
             add_boolean_constraints(schema)
             add_numeric_constraints(schema)
+            add_string_constraints(schema)
             add_enum_constraints(schema)
 
             schema
@@ -91,6 +92,34 @@ module ComplianceManagement
                 }
               }
             }
+          end
+
+          def add_string_constraints(schema)
+            string_controls = Registry.schema_field_types.fetch(:string, [])
+
+            string_controls.group_by { |control| control[:value_format] }.each do |format, controls|
+              fields = controls.map { |control| (control[:field_id] || control[:id]).to_s }
+              value_schema = { "type" => "string" }
+              value_schema["format"] = format if format
+
+              schema["allOf"] << {
+                "if" => {
+                  "properties" => {
+                    "field" => {
+                      "enum" => fields
+                    }
+                  }
+                },
+                "then" => {
+                  "properties" => {
+                    "value" => value_schema,
+                    "operator" => {
+                      "enum" => Registry::CONTROL_TYPES[:string][:valid_operators]
+                    }
+                  }
+                }
+              }
+            end
           end
 
           def add_enum_constraints(schema)

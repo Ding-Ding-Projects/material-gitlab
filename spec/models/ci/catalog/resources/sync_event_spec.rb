@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ci::Catalog::Resources::SyncEvent, type: :model, feature_category: :pipeline_composition do
+RSpec.describe Ci::Catalog::Resources::SyncEvent, feature_category: :pipeline_composition do
   let_it_be_with_reload(:project1) { create(:project) }
   let_it_be_with_reload(:project2) { create(:project) }
   let_it_be(:resource1) { create(:ci_catalog_resource, project: project1) }
@@ -73,7 +73,7 @@ RSpec.describe Ci::Catalog::Resources::SyncEvent, type: :model, feature_category
         expect(described_class.status_pending.count).to eq(3)
         expect(described_class.status_processed.count).to eq(1)
 
-        described_class.mark_records_processed(described_class.unprocessed_events)
+        described_class.mark_records_processed(described_class.unprocessed_events, :catalog)
 
         expect(described_class.pluck(:status).uniq).to eq(['processed'])
 
@@ -85,14 +85,14 @@ RSpec.describe Ci::Catalog::Resources::SyncEvent, type: :model, feature_category
 
   describe '.upper_bound_count' do
     it 'returns 0 when there are no records in the table' do
-      expect(described_class.upper_bound_count).to eq(0)
+      expect(described_class.upper_bound_count(:catalog)).to eq(0)
     end
 
     it 'returns an estimated number of unprocessed records' do
       create_list(:ci_catalog_resource_sync_event, 5, catalog_resource: resource1)
       described_class.order(:id).limit(2).update_all(status: :processed)
 
-      expect(described_class.upper_bound_count).to eq(3)
+      expect(described_class.upper_bound_count(:catalog)).to eq(3)
     end
   end
 
@@ -105,7 +105,7 @@ RSpec.describe Ci::Catalog::Resources::SyncEvent, type: :model, feature_category
       subject(:value) { described_class.partitioning_strategy.next_partition_if.call(active_partition) }
 
       context 'when the partition is empty' do
-        it { is_expected.to eq(false) }
+        it { is_expected.to be(false) }
       end
 
       context 'when the partition has records' do
@@ -114,7 +114,7 @@ RSpec.describe Ci::Catalog::Resources::SyncEvent, type: :model, feature_category
           create(:ci_catalog_resource_sync_event, catalog_resource: resource1)
         end
 
-        it { is_expected.to eq(false) }
+        it { is_expected.to be(false) }
       end
 
       context 'when the first record of the partition is older than PARTITION_DURATION' do
@@ -123,7 +123,7 @@ RSpec.describe Ci::Catalog::Resources::SyncEvent, type: :model, feature_category
           described_class.first.update!(created_at: (described_class::PARTITION_DURATION + 1.day).ago)
         end
 
-        it { is_expected.to eq(true) }
+        it { is_expected.to be(true) }
       end
     end
 
@@ -138,7 +138,7 @@ RSpec.describe Ci::Catalog::Resources::SyncEvent, type: :model, feature_category
       end
 
       context 'when the partition contains unprocessed records' do
-        it { is_expected.to eq(false) }
+        it { is_expected.to be(false) }
       end
 
       context 'when the partition contains only processed records' do
@@ -146,7 +146,7 @@ RSpec.describe Ci::Catalog::Resources::SyncEvent, type: :model, feature_category
           described_class.update_all(status: :processed)
         end
 
-        it { is_expected.to eq(true) }
+        it { is_expected.to be(true) }
       end
     end
 
@@ -175,7 +175,7 @@ RSpec.describe Ci::Catalog::Resources::SyncEvent, type: :model, feature_category
         create(:ci_catalog_resource_sync_event, catalog_resource: resource1)
 
         # After processing records in partition 1
-        described_class.mark_records_processed(described_class.for_partition(1).select_with_partition)
+        described_class.mark_records_processed(described_class.for_partition(1).select_with_partition, :catalog)
 
         partition_manager.sync_partitions
 

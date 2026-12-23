@@ -1,19 +1,9 @@
 <script>
 import { GlFormCheckbox, GlLink, GlTooltipDirective, GlFormGroup } from '@gitlab/ui';
-import { s__, __ } from '~/locale';
 import { AI_USAGE_DATA_COLLECTION_DOCS_URL } from '../constants';
 
 export default {
   name: 'AiUsageDataCollectionForm',
-  i18n: {
-    sectionTitle: s__('AiPowered|Data collection'),
-    checkboxLabel: s__('AiPowered|Collect usage data'),
-    checkboxHelpText: s__(
-      'AiPowered|Allow GitLab to collect prompts, AI responses, and metadata from user interactions with GitLab Duo. This data helps improve service quality and is not used to train models.',
-    ),
-    learnMore: __('Which data is collected'),
-    disabledTooltip: s__('AiPowered|This setting only applies when GitLab Duo is available.'),
-  },
   components: {
     GlFormCheckbox,
     GlLink,
@@ -46,7 +36,7 @@ export default {
 </script>
 <template>
   <div>
-    <gl-form-group :label="$options.i18n.sectionTitle">
+    <gl-form-group :label="s__('AiPowered|Data collection')">
       <gl-form-checkbox
         v-model="aiUsageDataCollection"
         data-testid="ai-usage-data-collection-checkbox"
@@ -55,17 +45,25 @@ export default {
       >
         <span
           id="ai-usage-data-collection-checkbox-label"
-          v-tooltip="disabledCheckbox ? $options.i18n.disabledTooltip : ''"
-          >{{ $options.i18n.checkboxLabel }}</span
+          v-tooltip="
+            disabledCheckbox
+              ? s__('AiPowered|This setting only applies when GitLab Duo is available.')
+              : ''
+          "
+          >{{ s__('AiPowered|Collect usage data') }}</span
         >
         <template #help>
-          {{ $options.i18n.checkboxHelpText }}
+          {{
+            s__(
+              'AiPowered|Allow GitLab to collect prompts, AI responses, and metadata from user interactions with GitLab Duo. This data helps improve service quality and is not used to train models.',
+            )
+          }}
           <gl-link
             data-testid="ai-usage-data-collection-link"
             :href="$options.AI_USAGE_DATA_COLLECTION_DOCS_URL"
             target="_blank"
           >
-            {{ $options.i18n.learnMore }}</gl-link
+            {{ __('Which data is collected') }}</gl-link
           >?
         </template>
       </gl-form-checkbox>

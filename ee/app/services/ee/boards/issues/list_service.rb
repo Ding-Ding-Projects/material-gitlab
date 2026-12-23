@@ -101,7 +101,9 @@ module EE
         def metadata_fields(required_fields)
           fields = super
 
-          fields[:total_weight] = Arel.sql('COALESCE(SUM(weight), 0)') if required_fields.include?(:total_issue_weight)
+          if required_fields.include?(:total_issue_weight)
+            fields[:total_weight] = Arel.sql('COALESCE(SUM(issues.weight), 0)')
+          end
 
           fields
         end
@@ -130,7 +132,7 @@ module EE
           statuses = open_status_lists.filter_map(&:status)
           return issues if statuses.empty?
 
-          issues.not_in_statuses(statuses)
+          issues.not_in_statuses(statuses, namespace: parent.root_ancestor)
         end
 
         def with_assignee(issues)

@@ -11,7 +11,7 @@ RSpec.describe WorkItems::PrepareImportCsvService, feature_category: :team_plann
   let(:uploader) { double }
   let(:upload) { double }
 
-  let(:subject) do
+  subject(:execute_service) do
     described_class.new(project, user, file: file).execute
   end
 
@@ -23,7 +23,7 @@ RSpec.describe WorkItems::PrepareImportCsvService, feature_category: :team_plann
     end
 
     it 'returns a success message' do
-      result = subject
+      result = execute_service
 
       expect(result[:status]).to eq(:success)
       expect(result[:message]).to eq(
@@ -33,7 +33,7 @@ RSpec.describe WorkItems::PrepareImportCsvService, feature_category: :team_plann
     it 'enqueues the ImportWorkItemsCsvWorker' do
       expect(WorkItems::ImportWorkItemsCsvWorker).to receive(:perform_async).with(user.id, project.id, upload_id)
 
-      subject
+      execute_service
     end
   end
 
@@ -43,7 +43,7 @@ RSpec.describe WorkItems::PrepareImportCsvService, feature_category: :team_plann
     end
 
     it 'returns an error message' do
-      result = subject
+      result = execute_service
 
       expect(result[:status]).to eq(:error)
       expect(result[:message]).to eq('File upload error.')

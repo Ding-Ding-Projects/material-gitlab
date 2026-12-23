@@ -1,7 +1,7 @@
 ---
 stage: Production Engineering
 group: Runners Platform
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: GitLab DedicatedのGitLabホストRunnerのコンピューティング時間、使用状況追跡、クォータ管理。
 title: GitLab DedicatedのGitLabホストRunnerのコンピューティング使用量
 ---
@@ -32,7 +32,7 @@ GitLab Dedicatedインスタンスに登録されているGitLab Self-Managedイ
 
 {{< /history >}}
 
-前提要件: 
+前提条件: 
 
 - GitLab Dedicatedインスタンスの管理者である必要があります。
 

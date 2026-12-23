@@ -98,7 +98,7 @@ RSpec.describe 'user/registrations_identity_verification/show', feature_category
 
       render(template: template)
 
-      expect(rendered).not_to have_text(
+      expect(rendered).to have_no_text(
         format(_("You must confirm your email within %{cut_off_days} days of signing up"), cut_off_days: 7)
       )
     end

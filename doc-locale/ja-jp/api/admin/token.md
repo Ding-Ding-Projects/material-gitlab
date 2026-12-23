@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: トークン情報を公開するREST APIのドキュメント。
 title: トークン情報API
 ---
@@ -61,7 +61,7 @@ title: トークン情報API
 POST /api/v4/admin/token
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性    | 型    | 必須 | 説明                |
 |--------------|---------|----------|----------------------------|
@@ -151,7 +151,7 @@ curl --request POST \
 DELETE /api/v4/admin/token
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性    | 型    | 必須 | 説明              |
 |--------------|---------|----------|--------------------------|

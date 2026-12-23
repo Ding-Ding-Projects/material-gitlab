@@ -8,6 +8,9 @@ module Types
         graphql_name 'CiJobTokenScopeAllowlistEntry'
         description 'Represents an allowlist entry for the CI_JOB_TOKEN'
 
+        authorize_granular_token permissions: :read_job_token_scope_allowlist, boundary: :source_project,
+          boundary_type: :project
+
         connection_type_class Types::CountableConnectionType
 
         field :source_project,
@@ -18,7 +21,10 @@ module Types
         field :target,
           Ci::JobTokenScope::TargetType,
           null: true,
-          description: 'Group or project allowed by the entry.'
+          description: 'Group or project allowed by the entry.',
+          directives: granular_scope_directive(
+            permissions: :read_job_token_scope_allowlist, boundary: :source_project, boundary_type: :project
+          )
 
         field :direction,
           GraphQL::Types::String,
@@ -60,7 +66,9 @@ module Types
         def target
           case object
           when ::Ci::JobToken::ProjectScopeLink
-            Gitlab::Graphql::Loaders::BatchModelLoader.new(Project, object.target_project_id, [:route]).find
+            Gitlab::Graphql::Loaders::BatchModelLoader.new(
+              Project, object.target_project_id, [:route, { namespace: :route }]
+            ).find
           when ::Ci::JobToken::GroupScopeLink
             Gitlab::Graphql::Loaders::BatchModelLoader.new(Group, object.target_group_id, [:route]).find
           end

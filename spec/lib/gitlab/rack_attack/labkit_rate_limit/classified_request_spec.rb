@@ -8,12 +8,110 @@ RSpec.describe Gitlab::RackAttack::LabkitRateLimit::ClassifiedRequest, feature_c
     described_class.new(env).labkit_facts
   end
 
+  describe 'per-project Git override facts' do
+    let_it_be(:project, refind: true) { create(:project) }
+
+    let(:git_path) { "/#{project.full_path}.git/info/refs" }
+
+    before do
+      Gitlab::RateLimit::ProjectThrottleLimits.expire!
+    end
+
+    after do
+      Gitlab::RateLimit::ProjectThrottleLimits.expire!
+    end
+
+    def set_override(**attrs)
+      project.project_setting.update!(**attrs)
+      Gitlab::RateLimit::ProjectThrottleLimits.expire!
+    end
+
+    it 'is nil for every throttle when the project has no override' do
+      expect(facts_for(git_path)).to include(
+        unauthenticated_git_http_project: nil,
+        authenticated_git_http_project: nil,
+        authenticated_git_lfs_project: nil
+      )
+    end
+
+    it 'carries the override key only for the throttle that was overridden' do
+      set_override(throttle_authenticated_git_http_requests_per_period: 42)
+
+      expect(facts_for(git_path)).to include(
+        authenticated_git_http_project: project.full_path.downcase,
+        unauthenticated_git_http_project: nil,
+        authenticated_git_lfs_project: nil
+      )
+    end
+
+    # The whole point of one fact per throttle: an LFS-only override must leave the
+    # two HTTP throttles on the instance-wide counter.
+    it 'leaves the HTTP throttles unkeyed when only LFS is overridden' do
+      set_override(throttle_authenticated_git_lfs_requests_per_period: 42)
+
+      expect(facts_for(git_path)).to include(
+        authenticated_git_lfs_project: project.full_path.downcase,
+        authenticated_git_http_project: nil,
+        unauthenticated_git_http_project: nil
+      )
+    end
+
+    it 'does not look up an override for a non-git path' do
+      set_override(throttle_authenticated_git_http_requests_per_period: 42)
+
+      expect(facts_for('/api/v4/projects')).to include(authenticated_git_http_project: nil)
+    end
+  end
+
   describe '#labkit_facts' do
+    it 'builds the facts once and freezes them', :aggregate_failures do
+      request = described_class.new(Rack::MockRequest.env_for('/api/v4/projects'))
+      allow(request).to receive(:classification_facts).and_call_original
+
+      facts = request.labkit_facts
+
+      expect(facts).to be_frozen
+      expect(request.labkit_facts).to be(facts)
+      expect(request).to have_received(:classification_facts).once
+    end
+
     describe 'identity and matcher-input values' do
-      it 'carries the discriminator and matcher values, never coerced' do
+      it 'carries the discriminator and matcher values, never coerced except aid' do
         facts = facts_for('/api/v4/projects?aid=xyz', 'REMOTE_ADDR' => '1.2.3.4', 'REQUEST_METHOD' => 'POST')
 
-        expect(facts).to include(ip: '1.2.3.4', path: '/api/v4/projects', aid: 'xyz', method: 'POST')
+        expect(facts).to include(
+          ip: '1.2.3.4', remote_ip: '1.2.3.4', path: '/api/v4/projects', aid: 'xyz', method: 'POST'
+        )
+      end
+
+      it 'stringifies a Hash-shaped aid param so its logged shape stays consistent' do
+        facts = facts_for('/api/v4/projects?aid[x]=1')
+
+        expect(facts[:aid]).to eq({ 'x' => '1' }.to_s)
+      end
+
+      it 'stringifies an Array-shaped aid param so its logged shape stays consistent' do
+        facts = facts_for('/api/v4/projects?aid[]=a')
+
+        expect(facts[:aid]).to eq(['a'].to_s)
+      end
+
+      it 'counts an IPv6 address by its network and keeps the exact address as remote_ip' do
+        facts = facts_for('/api/v4/projects', 'REMOTE_ADDR' => '2001:db8:1:2:3:4:5:6')
+
+        expect(facts).to include(ip: '2001:db8:1:2::', remote_ip: '2001:db8:1:2:3:4:5:6')
+      end
+
+      context 'when rate_limiter_bucket_ipv6_by_prefix is disabled' do
+        before do
+          stub_feature_flags(rate_limiter_bucket_ipv6_by_prefix: false)
+        end
+
+        it 'counts an IPv6 address exactly' do
+          facts = facts_for('/api/v4/projects', 'REMOTE_ADDR' => '2001:db8:1:2:3:4:5:6')
+
+          expect(facts).to include(ip: '2001:db8:1:2:3:4:5:6', remote_ip: '2001:db8:1:2:3:4:5:6')
+        end
       end
 
       it 'resolves no requester or runner id for an unauthenticated request' do
@@ -26,6 +124,12 @@ RSpec.describe Gitlab::RackAttack::LabkitRateLimit::ClassifiedRequest, feature_c
         allow(Gitlab.config.gitlab).to receive(:relative_url_root).and_return('/gitlab')
 
         expect(facts_for('/gitlab/api/v4/projects')).to include(path: '/api/v4/projects')
+      end
+
+      it 'classifies info/refs without .git as git under a relative URL root' do
+        allow(Gitlab.config.gitlab).to receive(:relative_url_root).and_return('/gitlab')
+
+        expect(facts_for('/gitlab/group/project/info/refs')).to include(git_http_non_lfs: true)
       end
     end
 
@@ -44,6 +148,16 @@ RSpec.describe Gitlab::RackAttack::LabkitRateLimit::ClassifiedRequest, feature_c
         expect(facts_for('/api/v4/projects')).to include(web_or_frontend: false)
         expect(facts_for('/-/health')).to include(web_or_frontend: false)
         expect(facts_for('/-/collector/i')).to include(web_or_frontend: false)
+      end
+
+      it 'is git_http_non_lfs for a git path, with or without .git, and not for LFS or anything else',
+        :aggregate_failures do
+        expect(facts_for('/group/project.git/info/refs')).to include(git_http_non_lfs: true)
+        expect(facts_for('/group/project/info/refs')).to include(git_http_non_lfs: true)
+        expect(facts_for('/group/project.git/info/lfs/objects/batch')).to include(git_http_non_lfs: false)
+        expect(facts_for('/group/project.git/gitlab-lfs/objects/abc')).to include(git_http_non_lfs: false)
+        expect(facts_for('/group/project')).to include(git_http_non_lfs: false)
+        expect(facts_for('/api/v4/projects')).to include(git_http_non_lfs: false)
       end
 
       it 'reflects the bypass header only when set to 1', :aggregate_failures do
@@ -92,6 +206,28 @@ RSpec.describe Gitlab::RackAttack::LabkitRateLimit::ClassifiedRequest, feature_c
       end
     end
 
+    # The empty session holds no _csrf_token, so the CSRF check fails and the request is not frontend.
+    describe 'a signed-in session without a valid CSRF token', :allow_forgery_protection do
+      let(:user) { build_stubbed(:user) }
+      let(:warden) { instance_double(Warden::Proxy) }
+
+      before do
+        allow(warden).to receive(:user).with(:user).and_return(user)
+      end
+
+      it 'identifies the session user on GraphQL, not an unauthenticated requester' do
+        facts = facts_for('/api/graphql', 'REQUEST_METHOD' => 'POST', 'warden' => warden, 'rack.session' => {})
+
+        expect(facts).to include(requester_id: user.id.to_s, requester_type: 'user', frontend: false)
+      end
+
+      it 'resolves no requester on other paths, which serve the request anonymously' do
+        facts = facts_for('/api/v4/projects', 'REQUEST_METHOD' => 'POST', 'warden' => warden, 'rack.session' => {})
+
+        expect(facts).to include(requester_id: nil, requester_type: nil, frontend: false)
+      end
+    end
+
     # A runner-authenticated request has no requester but a runner_id, so the
     # unauthenticated rules' `runner_id: nil` guard keeps it out of the IP throttles.
     describe 'a runner-authenticated request' do
@@ -104,6 +240,13 @@ RSpec.describe Gitlab::RackAttack::LabkitRateLimit::ClassifiedRequest, feature_c
 
         expect(request.labkit_facts).to include(runner_id: '1', requester_id: nil)
       end
+
+      it 'resolves the runner from the Runner-Token header router discovery sends' do
+        runner = create(:ci_runner)
+
+        expect(facts_for('/api/v4/runners/router/discovery', 'HTTP_RUNNER_TOKEN' => runner.token))
+          .to include(runner_id: runner.id.to_s, requester_id: nil)
+      end
     end
 
     # runner_jobs mirrors runner_jobs_request?: the path plus the auth method. The
@@ -115,7 +258,7 @@ RSpec.describe Gitlab::RackAttack::LabkitRateLimit::ClassifiedRequest, feature_c
       def request_with(path:, runner: nil, job: nil, requester: nil)
         request = described_class.new(Rack::MockRequest.env_for(path))
         authenticator = instance_double(Gitlab::Auth::RequestAuthenticator,
-          find_authenticated_requester: requester, runner: runner, job_from_token: job)
+          find_authenticated_requester: requester, runner: runner, job_scoped_runner_token: nil, job_from_token: job)
         allow(request).to receive(:request_authenticator).and_return(authenticator)
         request
       end
@@ -131,6 +274,23 @@ RSpec.describe Gitlab::RackAttack::LabkitRateLimit::ClassifiedRequest, feature_c
         request = request_with(path: '/api/v4/jobs/request', runner: instance_double(Ci::Runner, id: 1))
 
         expect(request.labkit_facts).to include(runner_jobs: true, runner_id: '1', requester_id: nil)
+      end
+
+      context 'with a job-scoped runner token' do
+        let_it_be(:runner) { create(:ci_runner) }
+        let_it_be(:job) { create(:ci_build, :running, runner_manager: create(:ci_runner_machine, runner: runner)) }
+
+        let(:env) { { ::Ci::JobScopedRunnerToken::HEADER => ::Ci::JobScopedRunnerToken.encode(job) } }
+
+        it 'is true with the runner of the token on the job trace path' do
+          expect(facts_for("/api/v4/jobs/#{job.id}/trace", env))
+            .to include(runner_jobs: true, runner_id: runner.id.to_s, requester_id: nil)
+        end
+
+        it 'is false without a runner on another runner-jobs path' do
+          expect(facts_for("/api/v4/jobs/#{job.id}/artifacts", env))
+            .to include(runner_jobs: false, runner_id: nil, requester_id: nil)
+        end
       end
 
       it 'is false for a PAT-authenticated request on the runner-jobs path' do
@@ -150,6 +310,32 @@ RSpec.describe Gitlab::RackAttack::LabkitRateLimit::ClassifiedRequest, feature_c
           job: instance_double(Ci::Build), requester: instance_double(User, id: 1))
 
         expect(request.labkit_facts).to include(runner_jobs: false)
+      end
+    end
+
+    it 'sets the packages_api fact for the package list path' do
+      expect(facts_for('/api/v4/projects/1/packages')).to include(packages_api: true)
+    end
+
+    describe 'the enforce_files_api_rate_limit fact' do
+      it 'is false on GitLab.com when the feature flag is off' do
+        stub_feature_flags(enforce_files_api_rate_limit: false)
+        allow(::Gitlab).to receive(:com?).and_return(true)
+
+        expect(facts_for('/api/v4/projects')).to include(enforce_files_api_rate_limit: false)
+      end
+
+      it 'is true on GitLab.com when the feature flag is on' do
+        allow(::Gitlab).to receive(:com?).and_return(true)
+
+        expect(facts_for('/api/v4/projects')).to include(enforce_files_api_rate_limit: true)
+      end
+
+      it 'is true on self-managed regardless of the feature flag' do
+        stub_feature_flags(enforce_files_api_rate_limit: false)
+        allow(::Gitlab).to receive(:com?).and_return(false)
+
+        expect(facts_for('/api/v4/projects')).to include(enforce_files_api_rate_limit: true)
       end
     end
 
@@ -179,10 +365,110 @@ RSpec.describe Gitlab::RackAttack::LabkitRateLimit::ClassifiedRequest, feature_c
       end
 
       it 'returns a strict boolean for every classification fact' do
-        raw_keys = %i[ip requester_id requester_type runner_id aid path method]
-        classification = facts_for('/api/v4/projects').except(*raw_keys)
+        # Asks the request for its identity facts rather than listing them, so this
+        # CE spec does not have to name the EE plan facts that EE adds to them.
+        request = described_class.new(Rack::MockRequest.env_for('/api/v4/projects'))
+        classification = request.labkit_facts.except(*request.send(:identity_facts).keys)
 
         expect(classification.values).to all(be_in([true, false]))
+      end
+    end
+
+    describe 'a CI job token the endpoint accepts' do
+      let_it_be(:user) { build_stubbed(:user) }
+
+      let(:job) { build(:ci_build, user: user, status: :running) }
+
+      before do
+        allow(::Ci::Build).to receive(:find_by_token).with('glcbt-token_value').and_return(job)
+      end
+
+      it 'counts a job token sent as basic auth against the job user' do
+        credentials = ActionController::HttpAuthentication::Basic.encode_credentials(
+          Gitlab::Auth::CI_JOB_USER, 'glcbt-token_value'
+        )
+
+        expect(facts_for('/api/v4/projects/1/terraform/state/production', 'HTTP_AUTHORIZATION' => credentials))
+          .to include(requester_id: user.id.to_s, requester_type: 'user')
+      end
+
+      it 'counts a job token sent as a bearer token against the job user' do
+        expect(facts_for('/api/v4/job', 'HTTP_AUTHORIZATION' => 'Bearer glcbt-token_value'))
+          .to include(requester_id: user.id.to_s, requester_type: 'user')
+      end
+    end
+
+    describe 'an OAuth token check' do
+      let_it_be(:user) { create(:user) }
+      let_it_be(:openid_token) { create(:oauth_access_token, resource_owner: user, scopes: [:openid]) }
+      let_it_be(:expired_token) do
+        create(:oauth_access_token, resource_owner: user, expires_in: 1, created_at: 1.day.ago)
+      end
+
+      let_it_be(:revoked_token) { create(:oauth_access_token, resource_owner: user, revoked_at: 1.hour.ago) }
+
+      where(:path) do
+        %w[
+          /oauth/token/info
+          /oauth/token/info.json
+          /oauth/userinfo
+          /o/my-org/oauth/token/info
+          /o/my-org/oauth/userinfo
+        ]
+      end
+
+      with_them do
+        it 'counts a valid token of any scope against its user' do
+          expect(facts_for(path, 'HTTP_AUTHORIZATION' => "Bearer #{openid_token.plaintext_token}"))
+            .to include(requester_id: user.id.to_s, requester_type: 'user')
+        end
+
+        it 'resolves no requester for an expired token' do
+          expect(facts_for(path, 'HTTP_AUTHORIZATION' => "Bearer #{expired_token.plaintext_token}"))
+            .to include(requester_id: nil)
+        end
+
+        it 'resolves no requester for a revoked token' do
+          expect(facts_for(path, 'HTTP_AUTHORIZATION' => "Bearer #{revoked_token.plaintext_token}"))
+            .to include(requester_id: nil)
+        end
+
+        it 'resolves no requester for an unknown token' do
+          expect(facts_for(path, 'HTTP_AUTHORIZATION' => 'Bearer unknown')).to include(requester_id: nil)
+        end
+
+        it 'resolves no requester without a token' do
+          expect(facts_for(path)).to include(requester_id: nil)
+        end
+      end
+
+      it 'ignores a token of any scope on the token endpoint' do
+        expect(facts_for('/oauth/token', 'REQUEST_METHOD' => 'POST',
+          'HTTP_AUTHORIZATION' => "Bearer #{openid_token.plaintext_token}")).to include(requester_id: nil)
+      end
+    end
+
+    describe 'an ActionCable upgrade' do
+      let_it_be(:user) { create(:user) }
+      let_it_be(:token) { create(:oauth_access_token, resource_owner: user, scopes: [:openid]) }
+      let_it_be(:personal_access_token) { create(:personal_access_token, user: user, scopes: [:read_user]) }
+
+      it 'counts a valid bearer token against its user' do
+        expect(facts_for('/-/cable', 'HTTP_AUTHORIZATION' => "Bearer #{token.plaintext_token}"))
+          .to include(requester_id: user.id.to_s, requester_type: 'user')
+      end
+
+      it 'counts a valid PRIVATE-TOKEN header against its user' do
+        expect(facts_for('/-/cable', 'HTTP_PRIVATE_TOKEN' => personal_access_token.token))
+          .to include(requester_id: user.id.to_s, requester_type: 'user')
+      end
+
+      it 'resolves no requester for an unknown token' do
+        expect(facts_for('/-/cable', 'HTTP_AUTHORIZATION' => 'Bearer unknown')).to include(requester_id: nil)
+      end
+
+      it 'resolves no requester without a token' do
+        expect(facts_for('/-/cable')).to include(requester_id: nil)
       end
     end
 
@@ -216,14 +502,12 @@ RSpec.describe Gitlab::RackAttack::LabkitRateLimit::ClassifiedRequest, feature_c
         expect(request.labkit_facts).to include(requester_id: '1', requester_type: 'deploy_token')
       end
 
-      it 'blanks an allowlisted user so it is exempt from both the presence gate and the nil gate' do
-        # A blank id (not nil) is the allowlisted marker: it fails the authenticated
-        # rules' /./ gate and the unauthenticated rules' nil gate, so no identity
-        # throttle counts it, while a nil id would make it look anonymous.
+      it 'keeps the real id for an allowlisted user' do
+        # The exemption is Limiters' user_allowlist :skip rule, not a classifier concern.
         allow(::Gitlab::RackAttack).to receive(:user_allowlist).and_return(Set.new([7]))
         stub_requester(type: :user, id: 7)
 
-        expect(request.labkit_facts).to include(requester_id: '', requester_type: '')
+        expect(request.labkit_facts).to include(requester_id: '7', requester_type: 'user')
       end
 
       it 'does not set the throttle safelist instrumentation for an allowlisted user', :request_store do

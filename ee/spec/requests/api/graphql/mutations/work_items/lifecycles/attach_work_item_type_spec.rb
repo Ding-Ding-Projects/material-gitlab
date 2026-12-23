@@ -10,7 +10,7 @@ RSpec.describe 'Attaching a work item type to a custom lifecycle', feature_categ
 
   let(:work_item_type) { build(:work_item_system_defined_type, :issue) }
   let(:requirement_work_item_type) { build(:work_item_system_defined_type, :requirement) }
-  let(:target_lifecycle) { create(:work_item_custom_lifecycle, namespace: group) }
+  let_it_be_with_reload(:target_lifecycle) { create(:work_item_custom_lifecycle, namespace: group) }
   let(:work_item_type_id) { work_item_type.to_gid }
   let(:lifecycle_id) { target_lifecycle.to_gid }
   let(:namespace_path) { group.full_path }
@@ -37,6 +37,11 @@ RSpec.describe 'Attaching a work item type to a custom lifecycle', feature_categ
   context 'when custom lifecycle exists' do
     let!(:current_lifecycle) { create(:work_item_custom_lifecycle, :for_issues, namespace: group) }
 
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :update_work_item_lifecycle do
+      let(:boundary_object) { group }
+      let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+    end
+
     it 'attaches work item type to target lifecycle' do
       post_graphql_mutation(mutation, current_user: user)
 
@@ -54,10 +59,9 @@ RSpec.describe 'Attaching a work item type to a custom lifecycle', feature_categ
     end
 
     context 'when status of current lifecycle is still in use' do
-      let!(:work_item) { create(:work_item, namespace: group) }
-
       before do
-        create(:work_item_current_status, namespace: group, custom_status: current_lifecycle.default_open_status)
+        work_item = create(:work_item, project: create(:project, group: group))
+        create(:work_item_current_status, work_item: work_item, custom_status: current_lifecycle.default_open_status)
       end
 
       it 'returns error' do
@@ -72,8 +76,8 @@ RSpec.describe 'Attaching a work item type to a custom lifecycle', feature_categ
     end
 
     context 'with status mappings' do
-      let!(:current_status) { create(:work_item_custom_status, namespace: group) }
-      let!(:target_status) { create(:work_item_custom_status, namespace: group) }
+      let_it_be(:current_status) { create(:work_item_custom_status, namespace: group) }
+      let_it_be(:target_status) { create(:work_item_custom_status, namespace: group) }
 
       let(:params) do
         super().merge(
@@ -86,11 +90,14 @@ RSpec.describe 'Attaching a work item type to a custom lifecycle', feature_categ
         )
       end
 
+      before_all do
+        create(:work_item_custom_lifecycle_status,
+          lifecycle: target_lifecycle, status: target_status, namespace: group)
+      end
+
       before do
         create(:work_item_custom_lifecycle_status,
           lifecycle: current_lifecycle, status: current_status, namespace: group)
-        create(:work_item_custom_lifecycle_status,
-          lifecycle: target_lifecycle, status: target_status, namespace: group)
       end
 
       it 'creates status mappings' do
@@ -165,8 +172,8 @@ RSpec.describe 'Attaching a work item type to a custom lifecycle', feature_categ
     end
 
     context 'when target lifecycle belongs to different group' do
-      let!(:other_group) { create(:group) }
-      let!(:other_lifecycle) { create(:work_item_custom_lifecycle, namespace: other_group) }
+      let_it_be(:other_group) { create(:group) }
+      let_it_be(:other_lifecycle) { create(:work_item_custom_lifecycle, namespace: other_group) }
       let(:lifecycle_id) { other_lifecycle.to_gid }
 
       it 'returns error' do

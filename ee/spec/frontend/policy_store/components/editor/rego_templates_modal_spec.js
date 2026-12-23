@@ -33,20 +33,28 @@ describe('RegoTemplatesModal', () => {
     expect(wrapper.text()).not.toContain('Blank Template');
   });
 
-  it('emits select with the template rego and hide when a card is clicked', async () => {
-    createComponent();
+  describe('when a card is clicked', () => {
+    beforeEach(async () => {
+      createComponent();
 
-    await findCards().at(0).trigger('click');
+      await findCards().at(0).trigger('click');
+    });
 
-    expect(wrapper.emitted('select')[0]).toEqual([REGO_TEMPLATES[0].rego]);
-    expect(wrapper.emitted('hide')).toHaveLength(1);
+    it('emits select with the template rego and hide', () => {
+      expect(wrapper.emitted('select')[0]).toEqual([REGO_TEMPLATES[0].rego]);
+      expect(wrapper.emitted('hide')).toHaveLength(1);
+    });
   });
 
-  it('emits hide when the modal is dismissed', () => {
-    createComponent();
+  describe('when the modal is dismissed', () => {
+    beforeEach(() => {
+      createComponent();
 
-    wrapper.findComponent(GlModal).vm.$emit('hidden');
+      wrapper.findComponent(GlModal).vm.$emit('hidden');
+    });
 
-    expect(wrapper.emitted('hide')).toHaveLength(1);
+    it('emits hide', () => {
+      expect(wrapper.emitted('hide')).toHaveLength(1);
+    });
   });
 });

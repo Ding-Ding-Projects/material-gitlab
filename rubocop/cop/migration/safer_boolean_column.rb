@@ -5,7 +5,7 @@ require_relative '../../migration_helpers'
 module RuboCop
   module Cop
     module Migration
-      # This cop requires a default value and disallows nulls for boolean
+      # Requires a default value and disallows nulls for boolean
       # columns on small tables.
       #
       # In general, this prevents 3-state-booleans.

@@ -32,7 +32,7 @@ describe('MemberActionButtons', () => {
     });
   };
 
-  it.each`
+  describe.each`
     memberType                         | member           | expectedComponent             | expectedComponentName
     ${MEMBERS_TAB_TYPES.user}          | ${memberMock}    | ${UserActionDropdown}         | ${'UserActionDropdown'}
     ${MEMBERS_TAB_TYPES.group}         | ${group}         | ${GroupActionButtons}         | ${'GroupActionButtons'}
@@ -40,11 +40,15 @@ describe('MemberActionButtons', () => {
     ${MEMBERS_TAB_TYPES.accessRequest} | ${accessRequest} | ${AccessRequestActionButtons} | ${'AccessRequestActionButtons'}
     ${MEMBERS_TAB_TYPES.banned}        | ${bannedMember}  | ${BannedActionButtons}        | ${'BannedActionButtons'}
   `(
-    'renders $expectedComponentName when `memberType` is $memberType',
-    ({ memberType, member, expectedComponent }) => {
-      createComponent({ memberType, member });
+    'when `memberType` is $memberType',
+    ({ memberType, member, expectedComponent, expectedComponentName }) => {
+      beforeEach(() => {
+        createComponent({ memberType, member });
+      });
 
-      expect(wrapper.findComponent(expectedComponent).exists()).toBe(true);
+      it(`renders ${expectedComponentName}`, () => {
+        expect(wrapper.findComponent(expectedComponent).exists()).toBe(true);
+      });
     },
   );
 });

@@ -112,10 +112,14 @@ describe('BlamePreferences', () => {
       expect(findAgeIndicatorToggle().props('label')).toBe('Show age indicator legend');
     });
 
-    it('hides toggle when showAgeIndicatorToggle is false', () => {
-      createComponent({ showAgeIndicatorToggle: false });
+    describe('when showAgeIndicatorToggle is false', () => {
+      beforeEach(() => {
+        createComponent({ showAgeIndicatorToggle: false });
+      });
 
-      expect(findAgeIndicatorToggle().exists()).toBe(false);
+      it('hides toggle', () => {
+        expect(findAgeIndicatorToggle().exists()).toBe(false);
+      });
     });
   });
 
@@ -160,12 +164,16 @@ describe('BlamePreferences', () => {
       createComponent();
     });
 
-    it('toggles isIgnoring and navigates when item action is triggered', async () => {
-      await findIgnoreRevsItem().vm.$emit('action');
+    describe('when item action is triggered', () => {
+      beforeEach(async () => {
+        await findIgnoreRevsItem().vm.$emit('action');
+      });
 
-      expect(urlUtils.setUrlParams).toHaveBeenCalledWith({ ignore_revs: true });
-      expect(urlUtils.visitUrl).toHaveBeenCalledWith(mockUrl);
-      expect(findDropdown().props('loading')).toBe(true);
+      it('toggles isIgnoring and navigates', () => {
+        expect(urlUtils.setUrlParams).toHaveBeenCalledWith({ ignore_revs: true });
+        expect(urlUtils.visitUrl).toHaveBeenCalledWith(mockUrl);
+        expect(findDropdown().props('loading')).toBe(true);
+      });
     });
 
     it('toggles isIgnoring from true to false', async () => {
@@ -177,36 +185,52 @@ describe('BlamePreferences', () => {
       expect(urlUtils.setUrlParams).toHaveBeenCalledWith({ ignore_revs: false });
     });
 
-    it('shows checked state when URL param is true', () => {
-      urlUtils.getParameterByName.mockReturnValue('true');
-      createComponent();
+    describe('when URL param is true', () => {
+      beforeEach(() => {
+        urlUtils.getParameterByName.mockReturnValue('true');
+        createComponent();
+      });
 
-      expect(findIgnoreRevsCheckbox().attributes('checked')).toBe('true');
+      it('shows checked state', () => {
+        expect(findIgnoreRevsCheckbox().attributes('checked')).toBe('true');
+      });
     });
 
-    it('shows unchecked state when URL param is absent', () => {
-      urlUtils.getParameterByName.mockReturnValue(null);
-      createComponent();
+    describe('when URL param is absent', () => {
+      beforeEach(() => {
+        urlUtils.getParameterByName.mockReturnValue(null);
+        createComponent();
+      });
 
-      expect(findIgnoreRevsCheckbox().attributes('checked')).toBeUndefined();
+      it('shows unchecked state', () => {
+        expect(findIgnoreRevsCheckbox().attributes('checked')).toBeUndefined();
+      });
     });
   });
 
   describe('docs link functionality', () => {
     const mockDocsUrl = '/help/page';
 
-    it('navigates to docs when learn more is clicked with revs file', async () => {
-      createComponent({ hasRevsFile: true });
-      await findLearnToIgnoreItem().vm.$emit('action');
+    describe('when learn more is clicked with revs file', () => {
+      beforeEach(async () => {
+        createComponent({ hasRevsFile: true });
+        await findLearnToIgnoreItem().vm.$emit('action');
+      });
 
-      expect(urlUtils.visitUrl).toHaveBeenCalledWith(mockDocsUrl);
+      it('navigates to docs', () => {
+        expect(urlUtils.visitUrl).toHaveBeenCalledWith(mockDocsUrl);
+      });
     });
 
-    it('navigates to docs when learn to ignore is clicked without revs file', async () => {
-      createComponent({ hasRevsFile: false });
-      await findLearnToIgnoreItem().vm.$emit('action');
+    describe('when learn to ignore is clicked without revs file', () => {
+      beforeEach(async () => {
+        createComponent({ hasRevsFile: false });
+        await findLearnToIgnoreItem().vm.$emit('action');
+      });
 
-      expect(urlUtils.visitUrl).toHaveBeenCalledWith(mockDocsUrl);
+      it('navigates to docs', () => {
+        expect(urlUtils.visitUrl).toHaveBeenCalledWith(mockDocsUrl);
+      });
     });
   });
 });

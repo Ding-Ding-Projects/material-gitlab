@@ -7,8 +7,6 @@ module Gitlab
         class Anthropic < Base
           attr_reader :ai_client
 
-          PROMPT_SIZE = 30_000
-
           def initialize(user, unit_primitive:, tracking_context: {})
             @user = user
             @ai_client = ::Gitlab::Llm::Anthropic::Client.new(user,

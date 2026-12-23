@@ -4,6 +4,10 @@
 
 fragment WorkItemFeatures on WorkItemFeatures {
   ...BaseWorkItemFeatures
+  aiSession {
+    type
+    canReadDuoWorkflows
+  }
   startAndDueDate {
     type
     dueDate
@@ -41,7 +45,7 @@ fragment WorkItemFeatures on WorkItemFeatures {
       title
       startDate
       dueDate
-      webUrl
+      webPath
       iterationCadence {
         id
         title
@@ -52,8 +56,12 @@ fragment WorkItemFeatures on WorkItemFeatures {
     ...WorkItemFeatureStatus
   }
   agentPlan {
-    content
-    contentHtml
+    type
+    aiPlanningEnabled
+    hasContent
+  }
+  decisionLog {
+    type
   }
   customFields {
     ...WorkItemCustomFieldValuesFragment

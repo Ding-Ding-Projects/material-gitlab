@@ -18,27 +18,32 @@ module API
           desc 'Gets metric history for a run' do
             success Entities::Ml::Mlflow::GetMetricHistory
             detail 'https://www.mlflow.org/docs/2.19.0/rest-api.html#get-metric-history'
+            failure [
+              { code: 400, message: 'Bad request' },
+              { code: 401, message: 'Unauthorized' },
+              { code: 403, message: 'Forbidden' },
+              { code: 404, message: 'Not found' }
+            ]
             tags ['mlops']
           end
           params do
-            requires :run_id, type: String, desc: 'UUID of the run'
-            requires :metric_key, type: String, desc: 'Name of the metric'
+            requires :run_id, type: String, desc: 'UUID of the run.'
+            requires :metric_key, type: String, desc: 'Name of the metric.'
             optional :max_results, type: Integer,
-              desc: 'Maximum number of metrics to return. Default is 1000.',
+              desc: 'Maximum number of metrics to return.',
               default: 1_000
-            optional :page_token, type: String, desc: 'Token for pagination'
+            optional :page_token, type: String, desc: 'Token for pagination.'
           end
           route_setting :authorization, permissions: :read_ml_experiment, boundary_type: :project
-          get 'get-history', urgency: :low do
+          get 'get-history', urgency: :low do # rubocop:disable API/PaginatedEndpointIsArray -- Returns one object that wraps the paginated list
             max_results = [params[:max_results], 1_000].min
 
             finder = ::Projects::Ml::MetricHistoryFinder.new(candidate, params[:metric_key])
             paginator = finder.execute.keyset_paginate(cursor: params[:page_token], per_page: max_results)
+            result = { metrics: paginator.records, next_page_token: paginator.cursor_for_next_page }
+            track_mlflow_event('get_mlflow_metric_history')
 
-            present(
-              { metrics: paginator.records, next_page_token: paginator.cursor_for_next_page },
-              with: Entities::Ml::Mlflow::GetMetricHistory
-            )
+            present result, with: Entities::Ml::Mlflow::GetMetricHistory
           end
         end
       end

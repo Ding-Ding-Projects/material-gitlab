@@ -7,6 +7,7 @@ export const mockListItems = [
     provider: 'Anthropic',
     description: 'Fast, cost-effective responses.',
     costIndicator: '$$$',
+    requiresPaidCredits: false,
   },
   {
     value: 'claude_3_7_sonnet_20240620',
@@ -14,6 +15,7 @@ export const mockListItems = [
     provider: 'Anthropic',
     description: 'Fast, cost-effective responses.',
     costIndicator: '$$$',
+    requiresPaidCredits: false,
   },
   {
     value: 'claude_3_haiku_20240307',
@@ -21,6 +23,7 @@ export const mockListItems = [
     provider: 'Anthropic',
     description: 'Earlier generation model for high-volume tasks.',
     costIndicator: '$',
+    requiresPaidCredits: false,
   },
   {
     value: GITLAB_DEFAULT_MODEL,
@@ -28,6 +31,7 @@ export const mockListItems = [
     provider: 'Anthropic',
     description: 'Fast, cost-effective responses.',
     costIndicator: '$$$',
+    requiresPaidCredits: false,
   },
 ];
 
@@ -38,6 +42,7 @@ const selectableModels = [
     modelProvider: 'Anthropic',
     modelDescription: 'Fast, cost-effective responses.',
     costIndicator: '$$$',
+    requiresPaidCredits: false,
   },
   {
     ref: 'claude_3_5_sonnet_20240620',
@@ -45,13 +50,15 @@ const selectableModels = [
     modelProvider: 'Anthropic',
     modelDescription: 'Fast, cost-effective responses.',
     costIndicator: '$$$',
+    requiresPaidCredits: false,
   },
   {
-    ref: 'claude_3_haiku_20240307"',
+    ref: 'claude_3_haiku_20240307',
     name: 'Claude Haiku 3',
     modelProvider: 'Anthropic',
     modelDescription: 'Earlier generation model for high-volume tasks.',
     costIndicator: '$',
+    requiresPaidCredits: false,
   },
 ];
 
@@ -71,6 +78,7 @@ export const mockCodeSuggestionsFeatureSettings = [
       modelProvider: 'Anthropic',
       modelDescription: 'Fast, cost-effective responses.',
       costIndicator: '$$$',
+      requiresPaidCredits: false,
     },
     selectableModels,
     allowList: null,
@@ -90,6 +98,7 @@ export const mockCodeSuggestionsFeatureSettings = [
       modelProvider: 'Anthropic',
       modelDescription: 'Fast, cost-effective responses.',
       costIndicator: '$$$',
+      requiresPaidCredits: false,
     },
     selectableModels,
     allowList: null,
@@ -108,7 +117,45 @@ export const mockDuoChatFeatureSettings = [
       modelProvider: 'Anthropic',
       modelDescription: 'Fast, cost-effective responses.',
       costIndicator: '$$$',
+      requiresPaidCredits: false,
     },
+    selectableModels,
+    allowList: null,
+  },
+];
+
+const mockLoadBalancedDefaultModel = {
+  ref: '__default__duo_agent_platform_agentic_chat',
+  name: 'Claude Sonnet 4.6',
+  modelProvider: 'Load-balanced',
+  modelDescription: 'Fast, cost-effective responses.',
+  costIndicator: '$$$',
+  requiresPaidCredits: false,
+};
+
+export const mockLoadBalancedAgenticChatFeatureSettings = [
+  {
+    feature: 'duo_agent_platform_agentic_chat',
+    title: 'GitLab Duo Agentic Chat',
+    mainFeature: 'GitLab Duo Agent Platform',
+    selectedModel: null,
+    defaultModel: mockLoadBalancedDefaultModel,
+    selectableModels: [mockLoadBalancedDefaultModel, ...selectableModels],
+    allowList: null,
+  },
+];
+
+// A section mixing a load-balanced sub-feature with a normal one whose current
+// default is one of its own selectable models. Guards against skipping that
+// normal model just because the section has load-balanced defaults enabled.
+export const mockMixedLoadBalancedFeatureSettings = [
+  mockLoadBalancedAgenticChatFeatureSettings[0],
+  {
+    feature: 'duo_chat',
+    title: 'General Chat',
+    mainFeature: 'GitLab Duo Chat',
+    selectedModel: null,
+    defaultModel: selectableModels[0],
     selectableModels,
     allowList: null,
   },
@@ -126,6 +173,7 @@ export const mockMergeRequestFeatureSettings = [
       modelProvider: 'Anthropic',
       modelDescription: 'Fast, cost-effective responses.',
       costIndicator: '$$$',
+      requiresPaidCredits: false,
     },
     selectableModels,
     allowList: null,
@@ -141,6 +189,7 @@ export const mockMergeRequestFeatureSettings = [
       modelProvider: 'Anthropic',
       modelDescription: 'Fast, cost-effective responses.',
       costIndicator: '$$$',
+      requiresPaidCredits: false,
     },
     selectableModels,
     allowList: null,
@@ -163,6 +212,7 @@ export const mockIssueFeatureSettings = [
       modelProvider: 'Anthropic',
       modelDescription: 'Fast, cost-effective responses.',
       costIndicator: '$$$',
+      requiresPaidCredits: false,
     },
     selectableModels,
     allowList: null,
@@ -185,6 +235,7 @@ export const mockDuoAgentPlatformSettings = [
       modelProvider: 'Anthropic',
       modelDescription: 'Fast, cost-effective responses.',
       costIndicator: '$$$',
+      requiresPaidCredits: false,
     },
     selectableModels,
     allowList: null,
@@ -206,6 +257,7 @@ export const mockAgenticChatFeatureSetting = {
     modelProvider: 'Anthropic',
     modelDescription: 'Fast, cost-effective responses.',
     costIndicator: '$$$',
+    requiresPaidCredits: false,
   },
   selectableModels,
   allowList: {
@@ -217,6 +269,7 @@ export const mockAgenticChatFeatureSetting = {
           name: 'Claude Sonnet 3.7',
           modelDescription: 'Fast, cost-effective responses.',
           costIndicator: '$$$',
+          requiresPaidCredits: false,
           allowed: true,
         },
         {
@@ -224,11 +277,29 @@ export const mockAgenticChatFeatureSetting = {
           name: 'Claude Sonnet 3.5',
           modelDescription: 'Fast, cost-effective responses.',
           costIndicator: '$$$',
+          requiresPaidCredits: false,
           allowed: false,
         },
       ],
     },
   },
+};
+
+export const mockDuoDeveloperFeatureSetting = {
+  feature: 'duo_developer',
+  title: 'Duo Developer',
+  mainFeature: 'GitLab Duo Agent Platform',
+  selectedModel: null,
+  defaultModel: {
+    ref: 'claude_sonnet_4_20250514',
+    name: 'Claude Sonnet 4.0',
+    modelProvider: 'Anthropic',
+    modelDescription: 'Fast, cost-effective responses.',
+    costIndicator: '$$$',
+    requiresPaidCredits: false,
+  },
+  selectableModels,
+  allowList: null,
 };
 
 export const mockOtherDuoFeaturesSettings = [
@@ -247,6 +318,7 @@ export const mockOtherDuoFeaturesSettings = [
       modelProvider: 'Anthropic',
       modelDescription: 'Fast, cost-effective responses.',
       costIndicator: '$$$',
+      requiresPaidCredits: false,
     },
     selectableModels,
     allowList: null,

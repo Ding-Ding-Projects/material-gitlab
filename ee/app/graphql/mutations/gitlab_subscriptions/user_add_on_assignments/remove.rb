@@ -20,12 +20,12 @@ module Mutations
           null: true,
           description: 'User that the add-on was removed from.'
 
-        authorize :admin_add_on_purchase
+        authorize :delete_add_on_assignment
 
         authorize_granular_token permissions: :delete_add_on_assignment,
           boundaries: [
             { boundary_argument: :add_on_purchase_id, boundary: :namespace, boundary_type: :group },
-            { boundary: :instance, boundary_type: :instance }
+            { boundary: :instance, boundary_type: :instance, assignable_when: [:admin] }
           ]
 
         def resolve(**)
@@ -33,9 +33,9 @@ module Mutations
 
           return unless assignment
 
-          assignment.destroy!
+          PaperTrail.request(whodunnit: current_user.id) { assignment.destroy! }
 
-          Rails.cache.delete(user_to_be_removed.duo_pro_cache_key_formatted)
+          Rails.cache.delete(::Ai::UserAuthorizer.duo_pro_cache_key_formatted(user_to_be_removed.id))
 
           log_event
 

@@ -13,7 +13,7 @@ describe('ConfirmationModal', () => {
 
   const createComponent = () => {
     wrapper = shallowMount(ConfirmationModal, {
-      pinia: createTestingPinia({ stubActions: false }),
+      global: { plugins: [createTestingPinia({ stubActions: false })] },
     });
   };
 
@@ -35,14 +35,20 @@ describe('ConfirmationModal', () => {
       );
     });
 
-    it('emits `submit` event when `primary` event is emitted on GlModal', async () => {
+    it('does not emit `submit` event before `primary` is emitted on GlModal', () => {
       expect(wrapper.emitted().submit).toBeUndefined();
+    });
 
-      findGlModal().vm.$emit('primary');
+    describe('when `primary` event is emitted on GlModal', () => {
+      beforeEach(async () => {
+        findGlModal().vm.$emit('primary');
 
-      await nextTick();
+        await nextTick();
+      });
 
-      expect(wrapper.emitted().submit).toHaveLength(1);
+      it('emits `submit` event', () => {
+        expect(wrapper.emitted().submit).toHaveLength(1);
+      });
     });
   });
 });

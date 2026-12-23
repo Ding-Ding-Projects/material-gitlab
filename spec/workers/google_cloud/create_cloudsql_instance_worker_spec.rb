@@ -17,7 +17,7 @@ RSpec.describe GoogleCloud::CreateCloudsqlInstanceWorker, feature_category: :clo
   end
 
   context 'when triggered' do
-    subject do
+    subject(:perform_worker) do
       user_id = project.creator.id
       project_id = project.id
       described_class.new.perform(user_id, project_id, worker_options)
@@ -28,11 +28,11 @@ RSpec.describe GoogleCloud::CreateCloudsqlInstanceWorker, feature_category: :clo
         expect(service).to receive(:execute).and_return({ status: :success })
       end
 
-      subject
+      perform_worker
     end
 
     context 'when CloudSeed::GoogleCloud::SetupCloudsqlInstanceService fails' do
-      subject do
+      subject(:perform_worker) do
         user_id = random_user.id
         project_id = project.id
         described_class.new.perform(user_id, project_id, worker_options)
@@ -43,7 +43,7 @@ RSpec.describe GoogleCloud::CreateCloudsqlInstanceWorker, feature_category: :clo
           expect(service).to receive(:execute).and_return({ status: :error })
         end
 
-        expect { subject }.to raise_error(Exception)
+        expect { perform_worker }.to raise_error(Exception)
       end
     end
   end

@@ -24,13 +24,17 @@ describe('Project compliance framework empty state', () => {
     });
   };
 
-  it.each`
+  describe.each`
     addFrameworkPath | description
     ${undefined}     | ${'undefined'}
     ${'/edit-group'} | ${'a string path'}
-  `('matches the snapshot when "addFrameworkPath" is $description', ({ addFrameworkPath }) => {
-    createComponent({ addFrameworkPath });
+  `('when "addFrameworkPath" is $description', ({ addFrameworkPath }) => {
+    beforeEach(() => {
+      createComponent({ addFrameworkPath });
+    });
 
-    expect(wrapper.element).toMatchSnapshot();
+    it('matches the snapshot', () => {
+      expect(wrapper.element).toMatchSnapshot();
+    });
   });
 });

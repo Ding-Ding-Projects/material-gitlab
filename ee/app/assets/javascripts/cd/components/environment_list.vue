@@ -1,8 +1,7 @@
 <script>
 import { GlButton, GlEmptyState, GlLoadingIcon } from '@gitlab/ui';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
-import { __, s__ } from '~/locale';
-import cdAvailableAgentsQuery from '../graphql/cd_available_agents.query.graphql';
+import cdAvailableAgentsQuery from '../graphql/environments/cd_available_agents.query.graphql';
 import EnvironmentCard from './environment_card.vue';
 
 export default {
@@ -29,6 +28,11 @@ export default {
       required: false,
       default: false,
     },
+    isGridView: {
+      type: Boolean,
+      required: false,
+      default: true,
+    },
     loadingMore: {
       type: Boolean,
       required: false,
@@ -36,14 +40,6 @@ export default {
     },
   },
   emits: ['register', 'load-more'],
-  i18n: {
-    emptyStateTitle: s__('ContinuousDeployment|Get started with environments'),
-    emptyStateDescription: s__(
-      'ContinuousDeployment|Environments are places where code gets deployed, such as staging or production.',
-    ),
-    registerFirstEnvironment: s__('ContinuousDeployment|Register your first environment'),
-    loadMore: __('Load more'),
-  },
   data() {
     return {
       agentsOrganization: null,
@@ -73,11 +69,13 @@ export default {
   <div>
     <gl-loading-icon v-if="loading" size="md" class="gl-mt-5" data-testid="list-loader" />
     <template v-else-if="environments.length">
-      <div class="gl-mt-5 gl-flex gl-flex-wrap gl-gap-4">
+      <div class="gl-mt-5 gl-gap-4" :class="{ 'gl-flex': isGridView, 'gl-flex-wrap': isGridView }">
         <environment-card
           v-for="environment in environments"
           :key="environment.id"
+          :class="{ 'gl-mb-3': !isGridView }"
           :environment="environment"
+          :is-grid-view="isGridView"
           :agents="agents"
         />
       </div>
@@ -87,14 +85,18 @@ export default {
           data-testid="load-more-button"
           @click="$emit('load-more')"
         >
-          {{ $options.i18n.loadMore }}
+          {{ __('Load more') }}
         </gl-button>
       </div>
     </template>
     <gl-empty-state
       v-else
-      :title="$options.i18n.emptyStateTitle"
-      :description="$options.i18n.emptyStateDescription"
+      :title="s__('ContinuousDeployment|Get started with environments')"
+      :description="
+        s__(
+          'ContinuousDeployment|Environments are places where code gets deployed, such as staging or production.',
+        )
+      "
       illustration-name="empty-environment-md"
     >
       <template #actions>
@@ -103,7 +105,7 @@ export default {
           data-testid="register-first-environment-button"
           @click="$emit('register')"
         >
-          {{ $options.i18n.registerFirstEnvironment }}
+          {{ s__('ContinuousDeployment|Register your first environment') }}
         </gl-button>
       </template>
     </gl-empty-state>

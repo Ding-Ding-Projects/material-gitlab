@@ -1,18 +1,16 @@
-import { GlToast } from '@gitlab/ui';
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 import {
   extractFilterQueryParameters,
   extractPaginationQueryParameters,
 } from '~/analytics/shared/utils';
 import { defaultClient } from '~/analytics/shared/graphql/client';
-import { parseBoolean } from '~/lib/utils/common_utils';
 import { buildCycleAnalyticsInitialData } from '../shared/utils';
 import CycleAnalytics from './components/base.vue';
 import createStore from './store';
 
-Vue.use(GlToast);
 Vue.use(VueApollo);
 
 const apolloProvider = new VueApollo({ defaultClient });

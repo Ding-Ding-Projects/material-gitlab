@@ -218,17 +218,12 @@ module WorkItems
           configuration_class.try(:supports_roadmap_view?) || false
         end
 
-        def use_legacy_view?
+        def use_legacy_view?(_resource_parent)
           configuration_class.try(:use_legacy_view?) || false
         end
 
         def can_promote_to_objective?
           configuration_class.try(:can_promote_to_objective?) || false
-        end
-
-        def show_project_selector?
-          value = configuration_class.try(:show_project_selector?)
-          value.nil? || value
         end
 
         def supports_move_action?

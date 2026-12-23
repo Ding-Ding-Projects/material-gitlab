@@ -1,6 +1,6 @@
 <script>
 import { sprintf } from '@gitlab/ui/src/utils/i18n';
-import GeoListItem from 'ee/geo_shared/list/components/geo_list_item.vue';
+import GeoListItem from 'ee/geo_domain/list/components/geo_list_item.vue';
 import { __, s__ } from '~/locale';
 import { numberToHumanSize } from '~/lib/utils/number_utils';
 import { ACTION_TYPES } from 'ee/admin/data_management/constants';
@@ -8,16 +8,13 @@ import { createAlert } from '~/alert';
 import { putModelAction } from 'ee/api/data_management_api';
 import { convertObjectPropsToCamelCase } from '~/lib/utils/common_utils';
 import showToast from '~/vue_shared/plugins/global_toast';
-import { VERIFICATION_STATUS_LABELS, VERIFICATION_STATUS_STATES } from 'ee/geo_shared/constants';
+import { VERIFICATION_STATUS_LABELS, VERIFICATION_STATUS_STATES } from 'ee/geo_domain/constants';
 import { joinPaths } from '~/lib/utils/url_utility';
 
 export default {
   name: 'DataManagementItem',
   i18n: {
-    created: __('Created'),
     unknown: __('Unknown'),
-    checksum: s__('Geo|Checksum'),
-    lastChecksum: s__('Geo|Last checksum'),
   },
   components: {
     GeoListItem,
@@ -43,7 +40,7 @@ export default {
     timeAgoArray() {
       const items = [
         {
-          label: this.$options.i18n.created,
+          label: __('Created'),
           dateString: this.item.createdAt,
           defaultText: this.$options.i18n.unknown,
         },
@@ -51,7 +48,7 @@ export default {
 
       if (this.activeModelType.checksumEnabled) {
         items.push({
-          label: this.$options.i18n.lastChecksum,
+          label: s__('Geo|Last checksum'),
           dateString: this.item.checksumInformation?.lastChecksum,
           defaultText: this.$options.i18n.unknown,
         });
@@ -86,7 +83,7 @@ export default {
         {
           id: 'geo-checksum-item',
           value: ACTION_TYPES.CHECKSUM,
-          text: this.$options.i18n.checksum,
+          text: s__('Geo|Checksum'),
           loading: this.actionLoading[ACTION_TYPES.CHECKSUM] ?? false,
           successMessage: sprintf(s__('Geo|Successfully recalculated checksum for %{name}.'), {
             name: this.name,

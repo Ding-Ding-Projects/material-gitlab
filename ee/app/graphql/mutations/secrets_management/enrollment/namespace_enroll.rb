@@ -12,6 +12,8 @@ module Mutations
         include ::SecretsManagement::RequiresActiveNamespace
 
         authorize :create_secrets_manager_enrollment
+        authorize_granular_token permissions: :create_secrets_manager_enrollment,
+          boundary_argument: :namespace_path, boundary_type: :group
 
         argument :namespace_path,
           GraphQL::Types::ID,

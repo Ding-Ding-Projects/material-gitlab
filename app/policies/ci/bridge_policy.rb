@@ -11,7 +11,10 @@ module Ci
       # See https://gitlab.com/gitlab-org/gitlab/-/issues/424145 for more information.
       @subject.downstream_project.present? &&
         ::Gitlab::UserAccess.new(@user, container: @subject.downstream_project)
-                            .can_update_branch?(@subject.target_revision_ref)
+                            .can_manage_pipeline_on_branch?(@subject.target_revision_ref)
+    rescue ::Ci::Pipeline::VariablesFileMissingError
+      # Without the variables we can't resolve the downstream branch, so we deny the play
+      false
     end
 
     rule { ~can_update_downstream_branch }.prevent :play_job

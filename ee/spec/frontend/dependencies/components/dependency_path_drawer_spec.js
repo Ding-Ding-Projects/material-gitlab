@@ -19,7 +19,11 @@ import { DRAWER_Z_INDEX } from '~/lib/utils/constants';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import { getContentWrapperHeight } from '~/lib/utils/dom_utils';
 import { NAMESPACE_PROJECT, NAMESPACE_GROUP } from 'ee/dependencies/constants';
-import { getDependencyPathsResponse, defaultDependencyPaths } from './mock_data';
+import {
+  getDependencyPathsResponse,
+  defaultDependencyPaths,
+  dependencyPathsWithMissingVersion,
+} from './mock_data';
 
 Vue.use(VueApollo);
 
@@ -115,11 +119,15 @@ describe('DependencyPathDrawer component', () => {
   });
 
   describe('with header section', () => {
-    it('shows header text when component exists', () => {
-      createComponent({ props: { showDrawer: true } });
+    describe('when component exists', () => {
+      beforeEach(() => {
+        createComponent({ props: { showDrawer: true } });
+      });
 
-      const { name, version } = defaultProps.component;
-      expect(findHeader().text()).toBe(`Component: ${name} ${version}`);
+      it('shows header text', () => {
+        const { name, version } = defaultProps.component;
+        expect(findHeader().text()).toBe(`Component: ${name} ${version}`);
+      });
     });
   });
 
@@ -148,6 +156,16 @@ describe('DependencyPathDrawer component', () => {
       const { path } = defaultDependencyPaths.nodes[index];
       const text = path.map(({ name, version }) => `${name} @${version}`).join(' / ');
       expect(getTruncateText(index).text()).toBe(text);
+    });
+
+    it('renders only the name for a path element without a version', async () => {
+      await createComponent({
+        resolver: jest
+          .fn()
+          .mockResolvedValue(getDependencyPathsResponse(dependencyPathsWithMissingVersion)),
+      });
+
+      expect(getTruncateText(0).text()).toBe('eslint @9.17.0 / some-lib / optionator @0.9.3');
     });
   });
 
@@ -179,12 +197,14 @@ describe('DependencyPathDrawer component', () => {
   });
 
   describe('query', () => {
-    it('is loading when fetching dependency paths', async () => {
-      createComponent();
-      expect(findSkeletonLoader().exists()).toBe(true);
+    describe('when fetching dependency paths', () => {
+      it('is loading', async () => {
+        createComponent();
+        expect(findSkeletonLoader().exists()).toBe(true);
 
-      await waitForPromises();
-      expect(findSkeletonLoader().exists()).toBe(false);
+        await waitForPromises();
+        expect(findSkeletonLoader().exists()).toBe(false);
+      });
     });
 
     it('passes the correct variables', async () => {
@@ -198,13 +218,17 @@ describe('DependencyPathDrawer component', () => {
       });
     });
 
-    it('skips query when showDrawer is false', async () => {
-      await createComponent({
-        props: { showDrawer: false },
-        resolver: jest.fn().mockResolvedValue(getDependencyPathsResponse()),
+    describe('when showDrawer is false', () => {
+      beforeEach(async () => {
+        await createComponent({
+          props: { showDrawer: false },
+          resolver: jest.fn().mockResolvedValue(getDependencyPathsResponse()),
+        });
       });
 
-      expect(responseHandler).not.toHaveBeenCalled();
+      it('skips query', () => {
+        expect(responseHandler).not.toHaveBeenCalled();
+      });
     });
   });
 
@@ -261,33 +285,39 @@ describe('DependencyPathDrawer component', () => {
         });
       });
 
-      it('calls nextPage with correct cursor when next is clicked', async () => {
-        const pagination = findPagination();
+      describe('when next is clicked', () => {
         const endCursor = 'end-cursor';
 
-        pagination.vm.$emit('next', endCursor);
-        await waitForPromises();
+        beforeEach(async () => {
+          findPagination().vm.$emit('next', endCursor);
+          await waitForPromises();
+        });
 
-        expect(responseHandler).toHaveBeenCalledWith({
-          fullPath: defaultProject,
-          occurrence: `gid://gitlab/Sbom::Occurrence/${defaultProps.occurrenceId}`,
-          after: endCursor,
-          before: null,
+        it('calls nextPage with correct cursor', () => {
+          expect(responseHandler).toHaveBeenCalledWith({
+            fullPath: defaultProject,
+            occurrence: `gid://gitlab/Sbom::Occurrence/${defaultProps.occurrenceId}`,
+            after: endCursor,
+            before: null,
+          });
         });
       });
 
-      it('calls prevPage with correct cursor when prev is clicked', async () => {
-        const pagination = findPagination();
+      describe('when prev is clicked', () => {
         const startCursor = 'start-cursor';
 
-        pagination.vm.$emit('prev', startCursor);
-        await waitForPromises();
+        beforeEach(async () => {
+          findPagination().vm.$emit('prev', startCursor);
+          await waitForPromises();
+        });
 
-        expect(responseHandler).toHaveBeenCalledWith({
-          fullPath: defaultProject,
-          occurrence: `gid://gitlab/Sbom::Occurrence/${defaultProps.occurrenceId}`,
-          after: null,
-          before: startCursor,
+        it('calls prevPage with correct cursor', () => {
+          expect(responseHandler).toHaveBeenCalledWith({
+            fullPath: defaultProject,
+            occurrence: `gid://gitlab/Sbom::Occurrence/${defaultProps.occurrenceId}`,
+            after: null,
+            before: startCursor,
+          });
         });
       });
     });
@@ -304,30 +334,22 @@ describe('DependencyPathDrawer component', () => {
         });
       });
 
-      it('resets pagination when occurrenceId changes', async () => {
-        // First, navigate to next page
-        const pagination = findPagination();
-        pagination.vm.$emit('next', 'end-cursor');
-        await waitForPromises();
+      describe('when occurrenceId changes', () => {
+        beforeEach(async () => {
+          findPagination().vm.$emit('next', 'end-cursor');
+          await waitForPromises();
 
-        // Verify cursor was set
-        expect(responseHandler).toHaveBeenCalledWith(
-          expect.objectContaining({
-            after: 'end-cursor',
+          wrapper.setProps({ occurrenceId: 2 });
+          await waitForPromises();
+        });
+
+        it('resets pagination', () => {
+          expect(responseHandler).toHaveBeenCalledWith({
+            fullPath: defaultProject,
+            occurrence: `gid://gitlab/Sbom::Occurrence/2`,
+            after: null,
             before: null,
-          }),
-        );
-
-        // Change occurrenceId
-        wrapper.setProps({ occurrenceId: 2 });
-        await waitForPromises();
-
-        // Verify pagination was reset (no cursor parameters)
-        expect(responseHandler).toHaveBeenCalledWith({
-          fullPath: defaultProject,
-          occurrence: `gid://gitlab/Sbom::Occurrence/2`,
-          after: null,
-          before: null,
+          });
         });
       });
     });
@@ -375,7 +397,7 @@ describe('DependencyPathDrawer component', () => {
       expect(findDropdown().props('selected')).toBe(occurrence_id);
     });
 
-    it('resets selected item in dropdown when dropdownItems change', async () => {
+    describe('when dropdownItems change', () => {
       const newItems = [
         {
           value: 5,
@@ -384,10 +406,14 @@ describe('DependencyPathDrawer component', () => {
         },
       ];
 
-      wrapper.setProps({ dropdownItems: newItems });
-      await nextTick();
+      beforeEach(async () => {
+        wrapper.setProps({ dropdownItems: newItems });
+        await nextTick();
+      });
 
-      expect(findDropdown().props('items')[0].value).toBe(newItems[0].value);
+      it('resets selected item in dropdown', () => {
+        expect(findDropdown().props('items')[0].value).toBe(newItems[0].value);
+      });
     });
 
     describe('query', () => {
@@ -401,16 +427,22 @@ describe('DependencyPathDrawer component', () => {
         });
       });
 
-      it('queries again when selected item changes', async () => {
+      describe('when selected item changes', () => {
         const secondItem = items[1];
-        findDropdown().vm.$emit('select', secondItem.occurrence_id);
-        await waitForPromises();
-        expect(responseHandler).toHaveBeenCalledTimes(2);
-        expect(responseHandler).toHaveBeenCalledWith({
-          fullPath: secondItem.full_path,
-          occurrence: `gid://gitlab/Sbom::Occurrence/${secondItem.occurrence_id}`,
-          before: null,
-          after: null,
+
+        beforeEach(async () => {
+          findDropdown().vm.$emit('select', secondItem.occurrence_id);
+          await waitForPromises();
+        });
+
+        it('queries again', () => {
+          expect(responseHandler).toHaveBeenCalledTimes(2);
+          expect(responseHandler).toHaveBeenCalledWith({
+            fullPath: secondItem.full_path,
+            occurrence: `gid://gitlab/Sbom::Occurrence/${secondItem.occurrence_id}`,
+            before: null,
+            after: null,
+          });
         });
       });
     });
@@ -425,22 +457,26 @@ describe('DependencyPathDrawer component', () => {
       await createComponent({ resolver: errorResolver });
     });
 
-    it('shows error alert when GraphQL query fails', () => {
-      expect(findAlert().props('variant')).toBe('danger');
-      expect(findAlert().text()).toBe(errorMessage);
+    describe('when GraphQL query fails', () => {
+      it('shows error alert', () => {
+        expect(findAlert().props('variant')).toBe('danger');
+        expect(findAlert().text()).toBe(errorMessage);
+      });
+
+      it('calls Sentry.captureException', () => {
+        expect(Sentry.captureException).toHaveBeenCalledWith(mockError);
+      });
     });
 
-    it('calls Sentry.captureException when GraphQL query fails', () => {
-      expect(Sentry.captureException).toHaveBeenCalledWith(mockError);
-    });
+    describe('when dismiss event is emitted', () => {
+      it('dismisses error alert', async () => {
+        expect(findAlert().exists()).toBe(true);
 
-    it('dismisses error alert when dismiss event is emitted', async () => {
-      expect(findAlert().exists()).toBe(true);
+        findAlert().vm.$emit('dismiss');
+        await nextTick();
 
-      findAlert().vm.$emit('dismiss');
-      await nextTick();
-
-      expect(findAlert().exists()).toBe(false);
+        expect(findAlert().exists()).toBe(false);
+      });
     });
   });
 });

@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe Mutations::Dast::Profiles::Create, :dynamic_analysis, feature_category: :dynamic_application_security_testing do
   include GraphqlHelpers
 
-  let_it_be_with_reload(:project) { create(:project, :repository) }
+  let_it_be_with_reload(:project) { create(:project, :small_repo) }
   let_it_be(:current_user) { create(:user, developer_of: project) }
   let_it_be(:dast_site_profile) { create(:dast_site_profile, project: project) }
   let_it_be(:dast_scanner_profile) { create(:dast_scanner_profile, project: project) }
@@ -29,7 +29,7 @@ RSpec.describe Mutations::Dast::Profiles::Create, :dynamic_analysis, feature_cat
   specify { expect(described_class).to require_graphql_authorizations(:create_on_demand_dast_scan) }
 
   describe '#resolve' do
-    subject do
+    subject(:resolve_mutation) do
       mutation.resolve(
         full_path: project.full_path,
         name: name,
@@ -45,14 +45,14 @@ RSpec.describe Mutations::Dast::Profiles::Create, :dynamic_analysis, feature_cat
 
     context 'when the feature is licensed' do
       context 'when the user can run a dast scan' do
-        let(:dast_profile_schedule) { attributes_for(:dast_profile_schedule) }
+        let(:dast_profile_schedule) { attributes_for(:dast_profile_schedule).except(:dast_profile) }
 
         it 'returns the dast_profile' do
-          expect(subject[:dast_profile]).to eq(dast_profile)
+          expect(resolve_mutation[:dast_profile]).to eq(dast_profile)
         end
 
         it 'returns the dast_profile_schedule' do
-          expect(subject[:dast_profile_schedule]).to eq(dast_profile.dast_profile_schedule)
+          expect(resolve_mutation[:dast_profile_schedule]).to eq(dast_profile.dast_profile_schedule)
         end
 
         context 'when run_after_create=true' do

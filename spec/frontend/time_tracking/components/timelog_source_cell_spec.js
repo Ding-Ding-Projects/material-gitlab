@@ -13,11 +13,11 @@ import {
 
 const createIssuableTimelogMock = (
   type,
-  { title, state, webUrl, reference } = {
+  { title, state, webPath, reference } = {
     title: 'Issuable title',
     state: STATUS_OPEN,
-    webUrl: 'https://example.com/issuable_url',
-    reference: '#111',
+    webPath: '/group/project/-/issues/111',
+    reference: 'group/project#111',
   },
 ) => {
   return {
@@ -28,7 +28,7 @@ const createIssuableTimelogMock = (
       [type]: {
         title,
         state,
-        webUrl,
+        webPath,
         reference,
       },
     },
@@ -57,40 +57,58 @@ describe('TimelogSourceCell component', () => {
       mountComponent(
         createIssuableTimelogMock('issue', {
           title: 'Issue title',
-          webUrl: 'https://example.com/issue_url',
+          webPath: '/group/project/-/issues/1',
         }),
       );
 
       const titleContainer = findTitleContainer();
 
       expect(titleContainer.text()).toBe('Issue title');
-      expect(titleContainer.attributes('href')).toBe('https://example.com/issue_url');
+      expect(titleContainer.attributes('href')).toBe('/group/project/-/issues/1');
     });
 
     it('shows the issue full reference as link to the issue', () => {
       mountComponent(
         createIssuableTimelogMock('issue', {
-          reference: '#111',
-          webUrl: 'https://example.com/issue_url',
+          reference: 'group/project#111',
+          webPath: '/group/project/-/issues/1',
         }),
       );
 
       const referenceContainer = findReferenceContainer();
 
       expect(referenceContainer.text()).toBe('group/project#111');
-      expect(referenceContainer.attributes('href')).toBe('https://example.com/issue_url');
+      expect(referenceContainer.attributes('href')).toBe('/group/project/-/issues/1');
     });
 
-    it.each`
+    describe('when the timelog has no project', () => {
+      beforeEach(() => {
+        const { timelog } = createIssuableTimelogMock('issue', {
+          reference: 'group#111',
+          webPath: '/group/project/-/issues/1',
+        });
+        mountComponent({ timelog: { ...timelog, project: null } });
+      });
+
+      it('shows the group full reference', () => {
+        expect(findReferenceContainer().text()).toBe('group#111');
+      });
+    });
+
+    describe.each`
       state              | stateDescription
       ${STATUS_OPEN}     | ${issuableStatusText[STATUS_OPEN]}
       ${STATUS_REOPENED} | ${issuableStatusText[STATUS_REOPENED]}
       ${STATUS_LOCKED}   | ${issuableStatusText[STATUS_LOCKED]}
       ${STATUS_CLOSED}   | ${issuableStatusText[STATUS_CLOSED]}
-    `('shows $stateDescription when the state is $state', ({ state, stateDescription }) => {
-      mountComponent(createIssuableTimelogMock('issue', { state }));
+    `('when the state is $state', ({ state, stateDescription }) => {
+      beforeEach(() => {
+        mountComponent(createIssuableTimelogMock('issue', { state }));
+      });
 
-      expect(findStateContainer().text()).toBe(stateDescription);
+      it(`shows ${stateDescription}`, () => {
+        expect(findStateContainer().text()).toBe(stateDescription);
+      });
     });
   });
 
@@ -99,38 +117,42 @@ describe('TimelogSourceCell component', () => {
       mountComponent(
         createIssuableTimelogMock('mergeRequest', {
           title: 'MR title',
-          webUrl: 'https://example.com/mr_url',
+          webPath: '/group/project/-/merge_requests/1',
         }),
       );
 
       const titleContainer = findTitleContainer();
 
       expect(titleContainer.text()).toBe('MR title');
-      expect(titleContainer.attributes('href')).toBe('https://example.com/mr_url');
+      expect(titleContainer.attributes('href')).toBe('/group/project/-/merge_requests/1');
     });
 
     it('shows the merge request full reference as link to the merge request', () => {
       mountComponent(
         createIssuableTimelogMock('mergeRequest', {
-          reference: '!111',
-          webUrl: 'https://example.com/mr_url',
+          reference: 'group/project!111',
+          webPath: '/group/project/-/merge_requests/1',
         }),
       );
 
       const referenceContainer = findReferenceContainer();
 
       expect(referenceContainer.text()).toBe('group/project!111');
-      expect(referenceContainer.attributes('href')).toBe('https://example.com/mr_url');
+      expect(referenceContainer.attributes('href')).toBe('/group/project/-/merge_requests/1');
     });
-    it.each`
+    describe.each`
       state            | stateDescription
       ${STATUS_OPEN}   | ${issuableStatusText[STATUS_OPEN]}
       ${STATUS_CLOSED} | ${issuableStatusText[STATUS_CLOSED]}
       ${STATUS_MERGED} | ${issuableStatusText[STATUS_MERGED]}
-    `('shows $stateDescription when the state is $state', ({ state, stateDescription }) => {
-      mountComponent(createIssuableTimelogMock('mergeRequest', { state }));
+    `('when the state is $state', ({ state, stateDescription }) => {
+      beforeEach(() => {
+        mountComponent(createIssuableTimelogMock('mergeRequest', { state }));
+      });
 
-      expect(findStateContainer().text()).toBe(stateDescription);
+      it(`shows ${stateDescription}`, () => {
+        expect(findStateContainer().text()).toBe(stateDescription);
+      });
     });
   });
 });

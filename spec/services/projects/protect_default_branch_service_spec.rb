@@ -114,12 +114,7 @@ RSpec.describe Projects::ProtectDefaultBranchService, feature_category: :source_
 
     context 'when protected branch does not exist' do
       before do
-        allow(service)
-          .to receive(:protected_branch_exists?)
-                .and_return(false)
-        allow(service)
-          .to receive(:protect_branch?)
-                .and_return(true)
+        allow(service).to receive_messages(protected_branch_exists?: false, protect_branch?: true)
       end
 
       it 'changes the HEAD of the project' do
@@ -182,29 +177,17 @@ RSpec.describe Projects::ProtectDefaultBranchService, feature_category: :source_
               .with(project, creator, params)
               .and_return(create_service)
 
-      allow(service)
-        .to receive(:push_access_level)
-              .and_return(access_level)
-
-      allow(service)
-        .to receive(:merge_access_level)
-              .and_return(access_level)
-
-      allow(service)
-        .to receive(:default_branch)
-              .and_return('master')
-
-      allow(service)
-        .to receive(:code_owner_approval_required?)
-              .and_return(false)
-
-      allow(service)
-        .to receive(:allow_force_push?)
-              .and_return(false)
+      allow(service).to receive_messages(
+        push_access_level: access_level,
+        merge_access_level: access_level,
+        default_branch: 'master',
+        code_owner_approval_required?: false,
+        allow_force_push?: false
+      )
 
       allow(create_service)
         .to receive(:execute)
-              .with(skip_authorization: true)
+              .with(skip_authorization: true, skip_rate_limit: true)
 
       service.create_protected_branch
 
@@ -252,18 +235,6 @@ RSpec.describe Projects::ProtectDefaultBranchService, feature_category: :source_
 
         expect(service.protect_branch?).to be(true)
       end
-    end
-  end
-
-  describe '#protected_branch_exists?' do
-    let_it_be(:group, freeze: false) { create(:group) }
-    let_it_be_with_reload(:project) { create(:project, :repository, group: group) }
-    let_it_be(:protected_branch, freeze: false) do
-      create(:protected_branch, project: nil, group: group, name: project.default_branch)
-    end
-
-    it 'return true' do
-      expect(service.protected_branch_exists?).to be(true)
     end
   end
 

@@ -209,13 +209,13 @@ describe('resolvers', () => {
       });
 
       describe.each`
-        membershipApiRes       | indirectMembershipApiRes       | hasIndirectMembership
-        ${[mockMemberDetails]} | ${[mockIndirectMemberDetails]} | ${false}
-        ${[mockMemberDetails]} | ${[]}                          | ${false}
-        ${[]}                  | ${[mockIndirectMemberDetails]} | ${true}
-        ${[]}                  | ${[]}                          | ${false}
+        response                                         | membershipApiRes       | indirectMembershipApiRes       | hasIndirectMembership
+        ${'includes membership and indirect membership'} | ${[mockMemberDetails]} | ${[mockIndirectMemberDetails]} | ${false}
+        ${'includes membership only'}                    | ${[mockMemberDetails]} | ${[]}                          | ${false}
+        ${'includes indirect membership only'}           | ${[]}                  | ${[mockIndirectMemberDetails]} | ${true}
+        ${'includes no membership'}                      | ${[]}                  | ${[]}                          | ${false}
       `(
-        'return the corrct hasIndirectMembership value',
+        'when response $response',
         ({ membershipApiRes, indirectMembershipApiRes, hasIndirectMembership }) => {
           beforeEach(async () => {
             GroupsApi.fetchBillableGroupMemberMemberships.mockResolvedValue({
@@ -230,7 +230,7 @@ describe('resolvers', () => {
             });
           });
 
-          it(`commits the correct mutation when response ${membershipApiRes.length ? 'does' : 'does not'} include membership and ${indirectMembershipApiRes.length ? 'does' : 'does not'} include indirect membership`, () => {
+          it('returns the correct hasIndirectMembership value', () => {
             expect(billableMemberDetailsResult).toMatchObject({
               hasIndirectMembership,
             });

@@ -10,6 +10,9 @@ module EE
         super
 
         ::GitlabSubscriptions::FreeGroupUpgradeLinkCache.invalidate(current_user.id)
+        # The indexed `active` field folds in deletion scheduling and is ancestor-aware,
+        # so every descendant's document goes stale too.
+        ::Search::Elastic::GroupActiveStateWorker.perform_async(resource.id)
       end
     end
   end

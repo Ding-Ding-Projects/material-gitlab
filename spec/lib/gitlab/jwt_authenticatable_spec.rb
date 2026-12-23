@@ -8,7 +8,7 @@ RSpec.describe Gitlab::JwtAuthenticatable, feature_category: :system_access do
       include Gitlab::JwtAuthenticatable
 
       def self.secret_path
-        Rails.root.join('tmp', 'tests', '.jwt_shared_secret')
+        Rails.root.join('tmp/tests/.jwt_shared_secret')
       end
     end
   end
@@ -63,7 +63,7 @@ RSpec.describe Gitlab::JwtAuthenticatable, feature_category: :system_access do
 
   describe '.read_public_key' do
     let(:private_key) { OpenSSL::PKey::EC.generate('prime256v1') }
-    let(:public_key_path) { Rails.root.join('tmp', 'tests', '.jwt_public_key.pem') }
+    let(:public_key_path) { Rails.root.join('tmp/tests/.jwt_public_key.pem') }
 
     before do
       File.write(public_key_path, private_key.public_to_pem)
@@ -97,8 +97,8 @@ RSpec.describe Gitlab::JwtAuthenticatable, feature_category: :system_access do
   describe '.public_key_set' do
     let(:key_one) { OpenSSL::PKey::EC.generate('prime256v1') }
     let(:key_two) { OpenSSL::PKey::EC.generate('prime256v1') }
-    let(:path_one) { Rails.root.join('tmp', 'tests', '.jwt_public_key_one.pem') }
-    let(:path_two) { Rails.root.join('tmp', 'tests', '.jwt_public_key_two.pem') }
+    let(:path_one) { Rails.root.join('tmp/tests/.jwt_public_key_one.pem') }
+    let(:path_two) { Rails.root.join('tmp/tests/.jwt_public_key_two.pem') }
 
     before do
       File.write(path_one, key_one.public_to_pem)
@@ -125,12 +125,20 @@ RSpec.describe Gitlab::JwtAuthenticatable, feature_category: :system_access do
 
       expect(set.map { |jwk| jwk[:kid] }).to contain_exactly(JWT::JWK.new(key_one).export[:kid])
     end
+
+    it 'uses the given kid generator' do
+      set = test_class.public_key_set(path_one, kid_generator: JWT::JWK::Thumbprint)
+
+      expect(set.map { |jwk| jwk[:kid] }).to contain_exactly(
+        JWT::JWK.new(key_one, kid_generator: JWT::JWK::Thumbprint).kid
+      )
+    end
   end
 
   describe '.write_secret' do
     context 'without an input' do
       it 'uses mode 0600' do
-        expect(File.stat(test_class.secret_path).mode & 0777).to eq(0600)
+        expect(File.stat(test_class.secret_path).mode & 0o777).to eq(0o600)
       end
 
       it 'writes base64 data' do
@@ -142,7 +150,7 @@ RSpec.describe Gitlab::JwtAuthenticatable, feature_category: :system_access do
 
     context 'with an input' do
       let(:another_path) do
-        Rails.root.join('tmp', 'tests', '.jwt_another_shared_secret')
+        Rails.root.join('tmp/tests/.jwt_another_shared_secret')
       end
 
       after do
@@ -152,7 +160,7 @@ RSpec.describe Gitlab::JwtAuthenticatable, feature_category: :system_access do
 
       it 'uses mode 0600' do
         test_class.write_secret(another_path)
-        expect(File.stat(another_path).mode & 0777).to eq(0600)
+        expect(File.stat(another_path).mode & 0o777).to eq(0o600)
       end
 
       it 'writes base64 data' do
@@ -164,7 +172,7 @@ RSpec.describe Gitlab::JwtAuthenticatable, feature_category: :system_access do
     end
   end
 
-  describe '.decode_jwt' do |decode|
+  describe '.decode_jwt' do
     let(:payload) { {} }
 
     context 'use included class secret' do
@@ -293,6 +301,40 @@ RSpec.describe Gitlab::JwtAuthenticatable, feature_category: :system_access do
           expect do
             test_class.decode_jwt(encoded_message, iat_after: Time.current - 20.seconds)
           end.to raise_error(JWT::ExpiredSignature, 'Token has expired')
+        end
+      end
+
+      context 'with iat_leeway', :freeze_time do
+        def decode_issued_at(iat)
+          encoded_message = JWT.encode(payload.merge(iat: iat.to_i), test_class.secret, 'HS256')
+
+          test_class.decode_jwt(encoded_message, iat_after: Time.current - 20.seconds, iat_leeway: 30.seconds)
+        end
+
+        it 'accepts an iat in the future within the leeway' do
+          expect(decode_issued_at(Time.current + 10.seconds)).to be_present
+        end
+
+        it 'raises an error if iat is further in the future than the leeway' do
+          expect { decode_issued_at(Time.current + 31.seconds) }.to raise_error(JWT::InvalidIatError)
+        end
+
+        it 'still raises an error if iat is too far in the past' do
+          expect { decode_issued_at(Time.current - 30.seconds) }
+            .to raise_error(JWT::ExpiredSignature, 'Token has expired')
+        end
+
+        it 'raises an error if iat is a string' do
+          # JWT.encode rejects a string iat, so sign the token by hand.
+          segments = [{ alg: 'HS256', typ: 'JWT' }, { iat: Time.current.to_i.to_s }].map do |part|
+            Base64.urlsafe_encode64(Gitlab::Json.dump(part), padding: false)
+          end
+          signature = OpenSSL::HMAC.digest('SHA256', test_class.secret, segments.join('.'))
+          encoded_message = [*segments, Base64.urlsafe_encode64(signature, padding: false)].join('.')
+
+          expect do
+            test_class.decode_jwt(encoded_message, iat_after: Time.current - 20.seconds, iat_leeway: 30.seconds)
+          end.to raise_error(JWT::InvalidIatError)
         end
       end
     end

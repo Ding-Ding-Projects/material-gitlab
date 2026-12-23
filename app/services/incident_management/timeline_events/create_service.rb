@@ -96,7 +96,9 @@ module IncidentManagement
 
         non_existing_tags = validate_tags(project, params[:timeline_event_tag_names])
 
-        return error("#{_("Following tags don't exist")}: #{non_existing_tags}") unless non_existing_tags.empty?
+        unless non_existing_tags.empty?
+          return error(format(_("Following tags don't exist: %{tags}"), tags: non_existing_tags))
+        end
 
         timeline_event = IncidentManagement::TimelineEvent.new(timeline_event_params)
 
@@ -120,7 +122,7 @@ module IncidentManagement
       def allowed?
         return true if auto_created
 
-        super
+        Ability.allowed?(user, :create_timeline_event, incident)
       end
 
       def add_system_note(timeline_event)

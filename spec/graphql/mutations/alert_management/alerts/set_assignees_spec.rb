@@ -28,7 +28,7 @@ RSpec.describe Mutations::AlertManagement::Alerts::SetAssignees, feature_categor
     project.add_developer(unassigned_user)
   end
 
-  specify { expect(described_class).to require_graphql_authorizations(:update_alert_management_alert) }
+  specify { expect(described_class).to require_graphql_authorizations(:update_alert) }
 
   describe '#resolve' do
     let(:expected_assignees) { [unassigned_user] }
@@ -72,7 +72,7 @@ RSpec.describe Mutations::AlertManagement::Alerts::SetAssignees, feature_categor
       let(:current_user) { create(:user) }
 
       it 'raises an error if the resource is not accessible to the user' do
-        expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+        expect { resolve }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
       end
     end
 

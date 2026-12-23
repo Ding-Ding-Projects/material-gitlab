@@ -9,7 +9,7 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
   let_it_be(:user) { create(:user) }
   let_it_be(:another_user) { create(:user) }
 
-  let(:project) { create(:project, namespace: user.namespace) }
+  let_it_be_with_reload(:project) { create(:project, namespace: user.namespace) }
 
   shared_examples 'inaccessable by reporter role and lower' do
     context 'for reporter' do
@@ -67,11 +67,15 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
       let_it_be(:admin) { create(:admin) }
 
       before do
-        # Stub to prevent cascading settings queries from auto_duo_code_review_settings_available?
+        # Stub to prevent cascading settings queries from automatic_review_available? and level_settings_available?
         # These queries are unrelated to what this N+1 spec is testing.
         # Added in https://gitlab.com/gitlab-org/gitlab/-/merge_requests/216006
         # TODO: Remove this workaround once https://gitlab.com/gitlab-org/gitlab/-/issues/442164 is addressed
-        allow_any_instance_of(EE::Project).to receive(:auto_duo_code_review_settings_available?).and_return(false)
+        allow(::Gitlab::Duo::CodeReview).to receive_messages(
+          decisions_settings_available?: false,
+          automatic_review_available?: false,
+          level_settings_available?: false
+        )
       end
 
       it 'avoids N+1 queries', :use_sql_query_cache do
@@ -83,9 +87,10 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
 
         create_list(:project, 2, :public, namespace: create(:group))
 
+        # TODO: Remove the threshold once https://gitlab.com/gitlab-org/gitlab/-/issues/638067 is addressed
         expect do
           get api('/projects', admin)
-        end.not_to exceed_all_query_limit(control)
+        end.not_to exceed_all_query_limit(control).with_threshold(3)
       end
     end
 
@@ -97,9 +102,10 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
         stub_licensed_features(group_ip_restriction: true, custom_roles: true)
 
         # Silence unrelated cascading settings queries (auto_duo_code_review); see gitlab-org/gitlab#442164.
-        allow_next_found_instance_of(Project) do |project|
-          allow(project).to receive(:auto_duo_code_review_settings_available?).and_return(false)
-        end
+        allow(::Gitlab::Duo::CodeReview).to receive_messages(
+          decisions_settings_available?: false,
+          automatic_review_available?: false
+        )
       end
 
       def create_group_project
@@ -132,7 +138,7 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
       let(:filter_params) { { include_hidden: true } }
 
       context 'when user is not admin' do
-        before do
+        before_all do
           project.add_owner(user)
         end
 
@@ -176,11 +182,15 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
       before do
         stub_licensed_features(custom_roles: true)
 
-        # Stub to prevent cascading settings queries from auto_duo_code_review_settings_available?
+        # Stub to prevent cascading settings queries from automatic_review_available? and level_settings_available?
         # These queries are unrelated to what this N+1 spec is testing.
         # Added in https://gitlab.com/gitlab-org/gitlab/-/merge_requests/216006
         # TODO: Remove this workaround once https://gitlab.com/gitlab-org/gitlab/-/issues/442164 is addressed
-        allow_any_instance_of(EE::Project).to receive(:auto_duo_code_review_settings_available?).and_return(false)
+        allow(::Gitlab::Duo::CodeReview).to receive_messages(
+          decisions_settings_available?: false,
+          automatic_review_available?: false,
+          level_settings_available?: false
+        )
       end
 
       it 'avoids N+1 queries', :use_sql_query_cache do
@@ -192,9 +202,10 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
 
         create_list(:project, 2, :public, namespace: create(:group))
 
+        # TODO: Remove the threshold once https://gitlab.com/gitlab-org/gitlab/-/issues/638067 is addressed
         expect do
           get api('/projects', admin)
-        end.not_to exceed_all_query_limit(control)
+        end.not_to exceed_all_query_limit(control).with_threshold(3)
       end
     end
   end
@@ -298,6 +309,13 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
 
             expect(response).to have_gitlab_http_status(:ok)
           end
+
+          # The IP restriction check logs while the project is still being loaded.
+          it_behaves_like 'storing arguments in the application context for the API' do
+            let(:expected_params) { { project: project.full_path, root_namespace: group.full_path } }
+
+            subject { get api("/projects/#{project.id}", user), headers: { 'REMOTE_ADDR' => '192.168.0.0' } }
+          end
         end
       end
     end
@@ -328,7 +346,7 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
     end
 
     describe 'ci_restrict_pipeline_cancellation_role' do
-      before do
+      before_all do
         project.add_maintainer(user)
       end
 
@@ -358,7 +376,7 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
     end
 
     context 'issuable default templates' do
-      let(:project) { create(:project, :public) }
+      let_it_be(:project) { create(:project, :public) }
 
       context 'when feature is available' do
         before do
@@ -583,6 +601,143 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
         expect(json_response).not_to have_key 'allow_pipeline_trigger_approve_deployment'
       end
     end
+
+    describe 'ai_governance_enabled attribute' do
+      let_it_be_with_reload(:group) { create(:group) }
+      let_it_be_with_reload(:group_project) { create(:project, :public, group: group) }
+      let_it_be(:developer) { create(:user, developer_of: group_project) }
+
+      def ai_governance_enabled_for(project, user)
+        get api("/projects/#{project.id}", user)
+
+        expect(response).to have_gitlab_http_status(:ok)
+        json_response['ai_governance_enabled']
+      end
+
+      it 'is false for a developer when AI Governance is off' do
+        expect(ai_governance_enabled_for(group_project, developer)).to be(false)
+      end
+
+      it 'is true for a developer when the project turns AI Governance on' do
+        group_project.project_setting.update!(ai_governance_enabled: true)
+
+        expect(ai_governance_enabled_for(group_project, developer)).to be(true)
+      end
+
+      it 'is true when the group turns AI Governance on and locks it' do
+        group.namespace_settings.update!(ai_governance_enabled: true, lock_ai_governance_enabled: true)
+
+        expect(ai_governance_enabled_for(group_project, developer)).to be(true)
+      end
+
+      it 'is returned for an auditor' do
+        stub_licensed_features(auditor_user: true)
+        group_project.project_setting.update!(ai_governance_enabled: true)
+
+        expect(ai_governance_enabled_for(group_project, create(:auditor))).to be(true)
+      end
+
+      context 'on GitLab.com' do
+        before do
+          stub_saas_features(gitlab_com_subscriptions: true)
+          project.project_setting.update!(ai_governance_enabled: true)
+        end
+
+        it 'is false for a project in a personal namespace' do
+          expect(ai_governance_enabled_for(project, user)).to be(false)
+        end
+      end
+
+      it 'is not returned for a reporter, guest, or anonymous user' do
+        reporter = create(:user, reporter_of: group_project)
+        guest = create(:user, guest_of: group_project)
+
+        [reporter, guest, nil].each do |viewer|
+          get api("/projects/#{group_project.id}", viewer)
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response).not_to have_key('ai_governance_enabled')
+        end
+      end
+
+      it 'is not returned when listing projects' do
+        get api('/projects', developer)
+
+        expect(response).to have_gitlab_http_status(:ok)
+        listed = json_response.find { |listed_project| listed_project['id'] == group_project.id }
+        expect(listed).not_to have_key('ai_governance_enabled')
+      end
+    end
+
+    describe 'ai_governance_external_agents_enabled attribute' do
+      let_it_be_with_reload(:group) { create(:group) }
+      let_it_be_with_reload(:group_project) { create(:project, :public, group: group) }
+      let_it_be(:developer) { create(:user, developer_of: group_project) }
+
+      def external_agents_enabled_for(user)
+        get api("/projects/#{group_project.id}", user)
+
+        expect(response).to have_gitlab_http_status(:ok)
+        json_response['ai_governance_external_agents_enabled']
+      end
+
+      it 'is false when AI Governance is off' do
+        group_project.project_setting.update!(ai_governance_external_agents_dashboard_enabled: true)
+
+        expect(external_agents_enabled_for(developer)).to be(false)
+      end
+
+      it 'is false when AI Governance is on and the external agents setting is off' do
+        group_project.project_setting.update!(ai_governance_enabled: true)
+
+        expect(external_agents_enabled_for(developer)).to be(false)
+      end
+
+      it 'is true when AI Governance and the external agents setting are on' do
+        group_project.project_setting.update!(
+          ai_governance_enabled: true, ai_governance_external_agents_dashboard_enabled: true
+        )
+
+        expect(external_agents_enabled_for(developer)).to be(true)
+      end
+
+      context 'when the ai_governance_session_gate feature flag is disabled' do
+        before do
+          stub_feature_flags(ai_governance_session_gate: false)
+        end
+
+        it 'is true when the top-level group has external agents on, whatever AI Governance is' do
+          expect(external_agents_enabled_for(developer)).to be(true)
+        end
+
+        it 'is false when the top-level group has external agents off, even with AI Governance on' do
+          group_project.project_setting.update!(ai_governance_enabled: true)
+          group.namespace_settings.update!(duo_external_agents_enabled: false)
+
+          expect(external_agents_enabled_for(developer)).to be(false)
+        end
+      end
+
+      it 'is not returned for a reporter, guest, or anonymous user' do
+        reporter = create(:user, reporter_of: group_project)
+        guest = create(:user, guest_of: group_project)
+
+        [reporter, guest, nil].each do |viewer|
+          get api("/projects/#{group_project.id}", viewer)
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response).not_to have_key('ai_governance_external_agents_enabled')
+        end
+      end
+
+      it 'is not returned when listing projects' do
+        get api('/projects', developer)
+
+        expect(response).to have_gitlab_http_status(:ok)
+        listed = json_response.find { |listed_project| listed_project['id'] == group_project.id }
+        expect(listed).not_to have_key('ai_governance_external_agents_enabled')
+      end
+    end
   end
 
   # Assumes the following variables are defined:
@@ -804,7 +959,7 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
       end
 
       before do
-        allow(Gitlab::GitalyClient::RemoteService).to receive(:exists?).with(import_url).and_return(true)
+        allow(Gitlab::GitalyClient::RemoteService).to receive(:exists?).with(import_url, resolved_address: '').and_return(true)
         stub_application_setting(import_sources: ['git'])
       end
 
@@ -941,7 +1096,6 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
 
         it 'ignores the parameter and creates project with default value' do
           stub_licensed_features(ai_features: true)
-          stub_feature_flags(duo_secret_detection_false_positive: true)
 
           post api('/projects', user), params: project_params
 
@@ -955,7 +1109,6 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
 
         it 'ignores the parameter and creates project with default value' do
           stub_licensed_features(ai_features: true)
-          stub_feature_flags(enable_dependency_bump_breaking_changes: true)
 
           post api('/projects', user), params: project_params
 
@@ -1066,6 +1219,24 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
           stub_licensed_features(audit_events: true)
         end
 
+        it_behaves_like 'rate limited endpoint', rate_limit_key: :project_audit_events_api do
+          let_it_be(:second_user) { create(:user) }
+
+          let(:current_user) { user }
+
+          before_all do
+            project.add_maintainer(second_user)
+          end
+
+          def request
+            get api(path, user)
+          end
+
+          def request_with_second_scope
+            get api(path, second_user)
+          end
+        end
+
         let_it_be(:project_audit_event_1) { create(:audit_events_project_audit_event, created_at: Date.new(2000, 1, 10), project_id: project.id) }
         let_it_be(:project_audit_event_2) { create(:audit_events_project_audit_event, created_at: Date.new(2000, 1, 15), project_id: project.id) }
         let_it_be(:project_audit_event_3) { create(:audit_events_project_audit_event, created_at: Date.new(2000, 1, 20), project_id: project.id) }
@@ -1100,13 +1271,27 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
         context 'parameters' do
           it_behaves_like 'an endpoint with keyset pagination' do
             let_it_be(:admin) { create(:admin) }
-            let!(:audit_event_1) { create(:audit_events_project_audit_event, project_id: project.id) }
-            let!(:audit_event_2) { create(:audit_events_project_audit_event, project_id: project.id) }
+            let_it_be(:audit_event_1) { create(:audit_events_project_audit_event, project_id: project.id) }
+            let_it_be(:audit_event_2) { create(:audit_events_project_audit_event, project_id: project.id) }
 
             let(:first_record) { audit_event_2 }
             let(:second_record) { audit_event_1 }
             let(:url) { "/projects/#{project.id}/audit_events" }
             let(:api_call) { api(url, admin, admin_mode: true) }
+          end
+
+          context 'with keyset pagination and per_page above the maximum' do
+            include PaginationHelpers
+
+            it 'caps the page size at the maximum' do
+              allow(Kaminari.config).to receive(:max_per_page).and_return(2)
+
+              get api(path, user), params: { pagination: 'keyset', per_page: 3 }
+
+              expect(response).to have_gitlab_http_status(:ok)
+              expect(json_response.size).to eq(2)
+              expect(pagination_params_from_next_url(response)['per_page']).to eq('2')
+            end
           end
 
           context 'created_before parameter' do
@@ -1195,6 +1380,24 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
         end
       end
 
+      it_behaves_like 'rate limited endpoint', rate_limit_key: :project_audit_events_api do
+        let_it_be(:second_user) { create(:user) }
+
+        let(:current_user) { developer }
+
+        before_all do
+          project.add_developer(second_user)
+        end
+
+        def request
+          get api(path, developer)
+        end
+
+        def request_with_second_scope
+          get api(path, second_user)
+        end
+      end
+
       it 'returns 200 response' do
         audit_event = create(:audit_events_project_audit_event, project_id: project.id, author_id: developer.id)
         path = "/projects/#{project.id}/audit_events/#{audit_event.id}"
@@ -1280,7 +1483,7 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
   end
 
   describe 'PUT /projects/:id' do
-    let(:project) { create(:project, namespace: user.namespace) }
+    let_it_be_with_reload(:project) { create(:project, namespace: user.namespace) }
     let(:project_params) { {} }
 
     subject { put api("/projects/#{project.id}", user), params: project_params }
@@ -1372,9 +1575,9 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
       end
 
       context 'when user does not have permission' do
-        let(:developer_user) { create(:user) }
+        let_it_be_with_reload(:developer_user) { create(:user) }
 
-        before do
+        before_all do
           project.add_developer(developer_user)
         end
 
@@ -1417,9 +1620,9 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
       end
 
       context 'when user does not have permission' do
-        let(:developer_user) { create(:user) }
+        let_it_be_with_reload(:developer_user) { create(:user) }
 
-        before do
+        before_all do
           project.add_developer(developer_user)
         end
 
@@ -1472,9 +1675,9 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
       end
 
       context 'when user does not have permission' do
-        let(:developer_user) { create(:user) }
+        let_it_be_with_reload(:developer_user) { create(:user) }
 
-        before do
+        before_all do
           project.add_developer(developer_user)
         end
 
@@ -1680,12 +1883,25 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
           expect(response).to have_gitlab_http_status(:bad_request)
           expect(json_response['message']['ci_cd_settings.id_token_sub_claim_components']).to include(
             "invalid-component is not an allowed sub claim component",
-            "project_path or project_id must be the first element of the sub claim")
+            "the first element of the sub claim must be one of: " \
+              "project_path, project_id, job_project_path, job_project_id, source_project_path, source_project_id")
         end
       end
 
       context 'when using ref_protected component' do
         let(:sub_claim_components) { %w[project_path ref_protected] }
+
+        it 'updates the project setting and returns its new value' do
+          subject
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response['ci_id_token_sub_claim_components']).to eq(sub_claim_components)
+          expect(project.reload.ci_id_token_sub_claim_components).to eq(sub_claim_components)
+        end
+      end
+
+      context 'when using job_project_path as the first component' do
+        let(:sub_claim_components) { %w[job_project_path ref_type ref] }
 
         it 'updates the project setting and returns its new value' do
           subject
@@ -1726,7 +1942,27 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
       end
 
       before do
-        allow(Gitlab::GitalyClient::RemoteService).to receive(:exists?).with(import_url).and_return(true)
+        allow(Gitlab::GitalyClient::RemoteService).to receive(:exists?).with(import_url, resolved_address: '').and_return(true)
+      end
+
+      context 'when a maintainer changes the CI configuration path' do
+        let_it_be_with_reload(:maintainer) { create(:user) }
+        let(:project_params) { { ci_config_path: 'ci/new.yml' } }
+
+        before_all do
+          project.add_maintainer(maintainer)
+        end
+
+        before do
+          project.update!(mirror: true, import_url: import_url, mirror_user: user)
+        end
+
+        it 'makes the maintainer the mirror user', :aggregate_failures do
+          put api("/projects/#{project.id}", maintainer), params: project_params
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(project.reload).to have_attributes(ci_config_path: 'ci/new.yml', mirror_user_id: maintainer.id)
+        end
       end
 
       context 'when pull mirroring is not available' do
@@ -1766,7 +2002,7 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
 
       context 'when import_url is not a valid git endpoint' do
         it 'disallows creating a project with an import_url that is not reachable' do
-          allow(Gitlab::GitalyClient::RemoteService).to receive(:exists?).with(import_url).and_return(false)
+          allow(Gitlab::GitalyClient::RemoteService).to receive(:exists?).with(import_url, resolved_address: '').and_return(false)
 
           subject
 
@@ -1789,6 +2025,40 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
           only_mirror_protected_branches: true,
           mirror_overwrites_diverged_branches: true
         )
+      end
+
+      context 'when the git import source is disabled #security', feature_category: :importers do
+        before do
+          stub_application_setting(import_sources: ['gitlab_project'])
+        end
+
+        context 'when import_url is set without enabling pull mirroring' do
+          let(:project_params) { { import_url: import_url } }
+
+          it 'returns 403 and does not persist the import configuration' do
+            subject
+
+            expect(response).to have_gitlab_http_status(:forbidden)
+            expect(project.reload).to have_attributes(import_url: nil, import_type: nil)
+          end
+        end
+
+        context 'when configuring a pull mirror' do
+          before do
+            create(:import_state, :failed, project: project)
+          end
+
+          it 'updates mirror related attributes' do
+            expect_next_found_instance_of(ProjectImportState) do |import_state|
+              expect(import_state).to receive(:force_import_job!).once
+            end
+
+            subject
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(project.reload).to have_attributes(mirror: true, import_url: import_url)
+          end
+        end
       end
 
       context 'when only disabling pull mirror' do
@@ -1815,6 +2085,63 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
 
           expect(response).to have_gitlab_http_status(:ok)
           expect(json_response['mirror_trigger_builds']).to be(true)
+        end
+      end
+
+      context 'when updating another pull mirror attribute in isolation' do
+        using RSpec::Parameterized::TableSyntax
+
+        before do
+          project.update!(mirror: true, mirror_user_id: user.id, import_url: import_url)
+        end
+
+        where(:attribute, :value) do
+          :only_mirror_protected_branches      | true
+          :mirror_overwrites_diverged_branches | true
+          :mirror_branch_regex                 | 'release/.*'
+        end
+
+        with_them do
+          let(:project_params) { { attribute => value } }
+
+          it 'updates the attribute without requiring other parameters' do
+            subject
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(project.reload.public_send(attribute)).to eq(value)
+          end
+        end
+
+        it 'updates mirror_user_id without requiring other parameters when the user is an admin' do
+          admin = create(:admin)
+          mirror_user = create(:user)
+
+          put api("/projects/#{project.id}", admin, admin_mode: true), params: { mirror_user_id: mirror_user.id }
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(project.reload.mirror_user_id).to eq(mirror_user.id)
+        end
+
+        it 'does not let a user who is not an admin set mirror_user_id to another user' do
+          put api("/projects/#{project.id}", user), params: { mirror_user_id: another_user.id }
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(json_response.dig('message', 'mirror_user_id')).to eq(['is invalid'])
+          expect(project.reload.mirror_user_id).to eq(user.id)
+        end
+
+        context 'when the user cannot administer the mirror' do
+          let(:project_params) { { mirror_branch_regex: 'release/.*' } }
+
+          before do
+            stub_ee_application_setting(mirror_available: false)
+          end
+
+          it 'drops the attribute' do
+            expect { subject }.not_to change { project.reload.mirror_branch_regex }
+
+            expect(response).to have_gitlab_http_status(:ok)
+          end
         end
       end
 
@@ -2135,6 +2462,64 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
       end
     end
 
+    context 'when setting the Duo Code Review level settings' do
+      let(:project_params) { { duo_code_review_level_allowed: true, duo_code_review_default_level: 'standard' } }
+
+      before do
+        allow(::Gitlab::Duo::CodeReview).to receive(:level_settings_available?).and_return(available)
+      end
+
+      context 'when the settings are available' do
+        let(:available) { true }
+
+        it 'updates and exposes the settings', :aggregate_failures do
+          subject
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response).to include(
+            'duo_code_review_level_allowed' => true,
+            'duo_code_review_default_level' => 'standard'
+          )
+        end
+
+        context 'when standard reviews are not allowed' do
+          let(:project_params) { { duo_code_review_level_allowed: false, duo_code_review_default_level: 'standard' } }
+
+          it 'saves the default level as lite', :aggregate_failures do
+            subject
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(json_response).to include(
+              'duo_code_review_level_allowed' => false,
+              'duo_code_review_default_level' => 'lite'
+            )
+          end
+        end
+
+        context 'with an unknown level' do
+          let(:project_params) { { duo_code_review_default_level: 'extreme' } }
+
+          it 'rejects the request' do
+            subject
+
+            expect(response).to have_gitlab_http_status(:bad_request)
+          end
+        end
+      end
+
+      context 'when the settings are not available' do
+        let(:available) { false }
+
+        it 'ignores the settings', :aggregate_failures do
+          subject
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response).not_to include('duo_code_review_default_level')
+          expect(project.reload.project_setting.read_attribute(:duo_code_review_default_depth)).to eq('lite')
+        end
+      end
+    end
+
     context 'when setting auto_duo_code_review_enabled' do
       let(:project_params) { { auto_duo_code_review_enabled: true } }
 
@@ -2144,7 +2529,7 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
           project.project_setting.update!(duo_features_enabled: true)
 
           allow_next_found_instance_of(Project) do |project|
-            allow(project).to receive(:auto_duo_code_review_settings_available?).and_return(true)
+            allow(::Gitlab::Duo::CodeReview).to receive(:automatic_review_available?).with(project).and_return(true)
           end
         end
 
@@ -2159,7 +2544,7 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
       context 'when project does not have auto_duo_code_review_settings available' do
         before do
           allow_next_found_instance_of(Project) do |project|
-            allow(project).to receive(:auto_duo_code_review_settings_available?).and_return(false)
+            allow(::Gitlab::Duo::CodeReview).to receive(:automatic_review_available?).with(project).and_return(false)
           end
         end
 
@@ -2167,6 +2552,61 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
           expect { subject }.not_to change { project.reload.auto_duo_code_review_enabled }
           expect(response).to have_gitlab_http_status(:ok)
           expect(json_response['auto_duo_code_review_enabled']).to be_nil
+        end
+      end
+    end
+
+    context 'when setting Duo code review decision settings' do
+      let(:project_params) do
+        { duo_code_review_decisions_enabled: true }
+      end
+
+      before do
+        allow(::Gitlab::Duo::CodeReview).to receive(:decisions_settings_available?).and_return(available)
+      end
+
+      context 'when Duo code review decisions are available' do
+        let(:available) { true }
+
+        before do
+          stub_licensed_features(review_merge_request: true)
+        end
+
+        it 'updates the values' do
+          subject
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(project.reload.project_setting.attributes).to include('duo_code_review_decisions_enabled' => true)
+        end
+      end
+
+      context 'when the licensed feature is unavailable' do
+        let(:available) { true }
+
+        before do
+          stub_licensed_features(review_merge_request: false)
+        end
+
+        it 'does not update the values' do
+          subject
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(project.reload.project_setting.attributes).to include('duo_code_review_decisions_enabled' => nil)
+        end
+      end
+
+      context 'when Duo code review decisions are not available' do
+        let(:available) { false }
+
+        before do
+          stub_licensed_features(review_merge_request: true)
+        end
+
+        it 'does not update the values' do
+          subject
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(project.reload.project_setting.attributes).to include('duo_code_review_decisions_enabled' => nil)
         end
       end
     end
@@ -2188,6 +2628,14 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
 
         it 'rejects an invalid strategy' do
           put api("/projects/#{project.id}", user), params: { reviewer_assignment_strategy: 'bogus' }
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+        end
+
+        it 'rejects the removed dap_powered strategy' do
+          expect do
+            put api("/projects/#{project.id}", user), params: { reviewer_assignment_strategy: 'dap_powered' }
+          end.not_to change { project.reload.reviewer_assignment_strategy }
 
           expect(response).to have_gitlab_http_status(:bad_request)
         end
@@ -2262,10 +2710,9 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
     context 'when setting duo_secret_detection_fp_enabled' do
       let(:project_params) { { duo_secret_detection_fp_enabled: true } }
 
-      context 'when licence is available and feature flag is enabled' do
+      context 'when licence is available' do
         before do
           stub_licensed_features(ai_features: true)
-          stub_feature_flags(duo_secret_detection_false_positive: true)
           project.update!(duo_secret_detection_fp_enabled: false)
         end
 
@@ -2277,25 +2724,7 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
         end
       end
 
-      context 'when licence is available but feature flag is disabled' do
-        before do
-          stub_licensed_features(ai_features: true)
-          stub_feature_flags(duo_secret_detection_false_positive: false)
-        end
-
-        it 'does not update the value and does not expose it in response' do
-          expect { subject }.not_to change { project.reload.duo_secret_detection_fp_enabled }
-
-          expect(response).to have_gitlab_http_status(:ok)
-          expect(json_response['duo_secret_detection_fp_enabled']).to be_nil
-        end
-      end
-
       context 'when licence is not available' do
-        before do
-          stub_feature_flags(duo_secret_detection_false_positive: true)
-        end
-
         it 'does not update the value and does not expose it in response' do
           expect { subject }.not_to change { project.reload.duo_secret_detection_fp_enabled }
 
@@ -2308,10 +2737,9 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
     context 'when setting duo_dependency_bump_breaking_changes_enabled' do
       let(:project_params) { { duo_dependency_bump_breaking_changes_enabled: true } }
 
-      context 'when licence is available and feature flag is enabled' do
+      context 'when licence is available' do
         before do
           stub_licensed_features(ai_features: true)
-          stub_feature_flags(enable_dependency_bump_breaking_changes: true)
           project.update!(duo_dependency_bump_breaking_changes_enabled: false)
         end
 
@@ -2323,25 +2751,7 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
         end
       end
 
-      context 'when licence is available but feature flag is disabled' do
-        before do
-          stub_licensed_features(ai_features: true)
-          stub_feature_flags(enable_dependency_bump_breaking_changes: false)
-        end
-
-        it 'does not update the value and does not expose it in response' do
-          expect { subject }.not_to change { project.reload.duo_dependency_bump_breaking_changes_enabled }
-
-          expect(response).to have_gitlab_http_status(:ok)
-          expect(json_response['duo_dependency_bump_breaking_changes_enabled']).to be_nil
-        end
-      end
-
       context 'when licence is not available' do
-        before do
-          stub_feature_flags(enable_dependency_bump_breaking_changes: true)
-        end
-
         it 'does not update the value and does not expose it in response' do
           expect { subject }.not_to change { project.reload.duo_dependency_bump_breaking_changes_enabled }
 
@@ -2415,7 +2825,6 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
         let(:project_params) { { duo_secret_detection_fp_enabled: true } }
 
         before do
-          stub_feature_flags(duo_secret_detection_false_positive: true)
           project.project_setting.update!(duo_secret_detection_fp_enabled: false)
         end
 
@@ -2423,35 +2832,6 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
           expect { subject }.to change { project.reload.duo_secret_detection_fp_enabled }.from(false).to(true)
 
           expect(response).to have_gitlab_http_status(:ok)
-        end
-
-        context 'when update_false_positive_detection_setting_permission FF is off' do
-          before do
-            stub_feature_flags(update_false_positive_detection_setting_permission: false)
-          end
-
-          it 'silently drops the attribute' do
-            expect { subject }.not_to change { project.reload.duo_secret_detection_fp_enabled }
-
-            expect(response).to have_gitlab_http_status(:ok)
-          end
-        end
-      end
-
-      context 'when all sec AI workflow permission FFs are off' do
-        let(:project_params) { { duo_sast_vr_workflow_enabled: true } }
-
-        before do
-          stub_feature_flags(
-            update_sast_vr_setting_permission: false,
-            update_false_positive_detection_setting_permission: false
-          )
-        end
-
-        it 'returns 403' do
-          expect { subject }.not_to change { project.reload.duo_sast_vr_workflow_enabled }
-
-          expect(response).to have_gitlab_http_status(:forbidden)
         end
       end
     end
@@ -2653,6 +3033,7 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
       end
 
       let_it_be_with_reload(:project_fork_target) { create(:project, :public, namespace: target_namespace) }
+
       before do
         source_group.add_maintainer(user)
       end
@@ -2664,6 +3045,7 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
       end
 
       let_it_be_with_reload(:project_fork_target) { create(:project, :public, namespace: target_namespace) }
+
       before do
         target_namespace.add_maintainer(user)
       end
@@ -2795,8 +3177,8 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
   end
 
   describe 'POST /projects/:id/share', :saas do
-    let_it_be_with_reload(:group) { create(:group, :private) }
-    let_it_be(:project) { create(:project) }
+    let_it_be_with_reload(:group) { create(:group, :private, developers: user) }
+    let_it_be(:project) { create(:project, owners: user) }
     let_it_be(:member_role) { create(:member_role, namespace: project.namespace, base_access_level: Gitlab::Access::DEVELOPER) }
     let(:path) { "/projects/#{project.id}/share" }
 
@@ -2806,9 +3188,23 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
 
     subject(:request) { post api(path, user), params: params }
 
-    before do
-      group.add_developer(user)
-      project.add_owner(user)
+    context 'when sharing is blocked by an instance-wide LDAP lock' do
+      let_it_be(:locked_project_group) { create(:group, owners: user) }
+      let_it_be(:locked_project) { create(:project, group: locked_project_group) }
+
+      before do
+        stub_application_setting(lock_memberships_to_ldap: true)
+      end
+
+      it 'keeps the generic error message' do
+        expect do
+          post api("/projects/#{locked_project.id}/share", user),
+            params: { group_id: group.id, group_access: Gitlab::Access::DEVELOPER }
+        end.not_to change { ProjectGroupLink.count }
+
+        expect(response).to have_gitlab_http_status(:bad_request)
+        expect(json_response['message']).to eq('The project sharing with group is disabled')
+      end
     end
 
     context 'feature is available' do
@@ -2868,7 +3264,7 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
   describe 'POST /projects/:id/unarchive' do
     let(:path) { "/projects/#{project.id}/unarchive" }
 
-    before do
+    before_all do
       project.project_namespace.archive!
     end
 

@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Group access tokens API
 description: API to list, get, create, rotate, self-rotate, and revoke group access tokens.
 ---
@@ -20,7 +20,10 @@ Use this API to interact with group access tokens. For more information, see [Gr
 {{< history >}}
 
 - `state` attribute [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/462217) in GitLab 17.2.
-- `last_used_ips` attribute [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/600347) in GitLab 19.2.
+- `last_used_ips` attribute [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/600347) in GitLab 19.2 [with a feature flag](../administration/feature_flags/_index.md) named `expose_last_used_ips_for_access_tokens`. Disabled by default.
+- `last_used_ips` attribute [generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/603636) in GitLab 19.4. Feature flag `expose_last_used_ips_for_access_tokens` removed.
+- `all` value for the `state` attribute [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/260698) in GitLab 19.6.
+- `role` attribute [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/277553) in GitLab 19.7.
 
 {{< /history >}}
 
@@ -43,7 +46,7 @@ GET /groups/:id/access_tokens?state=inactive
 | `revoked`          | boolean             | No       | If `true`, only returns revoked tokens. |
 | `search`           | string              | No       | If defined, returns tokens that include the specified value in the name. |
 | `sort`             | string              | No       | If defined, sorts the results by the specified value. Possible values: `created_asc`, `created_desc`, `expires_asc`, `expires_desc`, `last_used_asc`, `last_used_desc`, `name_asc`, `name_desc`.|
-| `state`            | string              | No       | If defined, returns tokens with the specified state. Possible values: `active` and `inactive`. |
+| `state`            | string              | No       | If defined, returns tokens with the specified state. Possible values: `active`, `inactive`, or `all`. `all` returns tokens in any state. |
 
 ```shell
 curl --request GET \
@@ -67,7 +70,8 @@ curl --request GET \
       "revoked" : false,
       "last_used_at": null,
       "last_used_ips": [],
-      "access_level": 40
+      "access_level": 40,
+      "role": "Maintainer"
    },
    {
       "user_id" : 141,
@@ -83,15 +87,20 @@ curl --request GET \
       "revoked" : true,
       "last_used_at": "2021-02-13T10:34:57.178Z",
       "last_used_ips": ["192.0.2.10"],
-      "access_level": 40
+      "access_level": 40,
+      "role": "Maintainer"
    }
 ]
 ```
 
 > [!note]
-> The `last_used_ips` attribute lists up to five unique IP addresses that have authenticated with
-> this token. When the limit is reached, the oldest IP address is removed. The list updates once
-> per minute per token.
+>
+> - The `last_used_ips` attribute lists up to five unique IP addresses that have authenticated with
+>   this token. When the limit is reached, the oldest IP address is removed. The list updates once
+>   per minute per token.
+> - The `role` attribute is the name of the token's role. If the token's bot user has a
+>   [custom role](../user/custom_roles/_index.md), `role` is the custom role name. If the bot user has
+>   no membership, `role` is `null`.
 
 ## Retrieve details on a group access token
 
@@ -126,6 +135,7 @@ curl --request GET \
    "description": "Test Token description",
    "revoked" : false,
    "access_level": 40,
+   "role": "Maintainer",
    "last_used_at": null,
    "last_used_ips": []
 }
@@ -150,7 +160,7 @@ POST /groups/:id/access_tokens
 | `description`  | string            | no       | Description of the group access token. Maximum: 255 characters. |
 | `scopes`       | `Array[String]`   | yes      | List of [scopes](../security/tokens/access_token_scopes.md) available to the token. |
 | `access_level` | Integer           | no       | Role for the token. Possible values: `10` (Guest), `15` (Planner), `20` (Reporter), `25` (Security Manager), `30` (Developer), `40` (Maintainer), and `50` (Owner). Default value: `40`. |
-| `expires_at`   | date              | no       | Expiration date of the access token in ISO format (`YYYY-MM-DD`). If undefined, the date is set to the [maximum allowable lifetime limit](../user/profile/personal_access_tokens.md#access-token-expiration). |
+| `expires_at`   | date              | no       | Expiration date of the access token in ISO format (`YYYY-MM-DD`). If undefined and the token requires an expiration date, defaults to the [maximum allowable lifetime limit](../user/profile/personal_access_tokens.md#access-token-expiration). If not required, the token has no expiration date. |
 
 ```shell
 curl --request POST \
@@ -175,7 +185,8 @@ curl --request POST \
    "id" : 58,
    "expires_at" : "2021-01-31",
    "token" : "D4y...Wzr",
-   "access_level": 30
+   "access_level": 30,
+   "role": "Developer"
 }
 ```
 
@@ -202,7 +213,7 @@ POST /groups/:id/access_tokens/:token_id/rotate
 | ------------ | ----------------- | -------- | ----------- |
 | `id`         | integer or string | yes      | ID or [URL-encoded path](rest/_index.md#namespaced-paths) of a group. |
 | `token_id`   | integer or string | yes      | ID of a group access token or the keyword `self`. |
-| `expires_at` | date              | no       | Expiration date of the access token in ISO format (`YYYY-MM-DD`). If the token requires an expiration date, defaults to 1 week. If not required, defaults to the [maximum allowable lifetime limit](../user/profile/personal_access_tokens.md#access-token-expiration). |
+| `expires_at` | date              | no       | Expiration date of the access token in ISO format (`YYYY-MM-DD`). If the token requires an expiration date, defaults to one week. If not required, the token has no expiration date. |
 
 ```shell
 curl --request POST \
@@ -226,6 +237,7 @@ Example response:
     "active": true,
     "expires_at": "2023-08-15",
     "access_level": 30,
+    "role": "Developer",
     "token": "s3cr3t"
 }
 ```

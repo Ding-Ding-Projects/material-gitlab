@@ -2,9 +2,10 @@
 
 require 'spec_helper'
 
-RSpec.describe Geo::JobArtifactReplicator, :geo, feature_category: :geo_replication do
+RSpec.describe Geo::JobArtifactReplicator, :geo, factory_default: :keep, feature_category: :geo_replication do
   include EE::GeoHelpers
 
+  let_it_be(:project) { create_default(:project) }
   let(:model_record) { create(:ci_job_artifact, :with_file) }
 
   before do
@@ -12,6 +13,18 @@ RSpec.describe Geo::JobArtifactReplicator, :geo, feature_category: :geo_replicat
   end
 
   include_examples 'a blob replicator'
+
+  it_behaves_like 'a blob replicator that loads blob location records in bulk' do
+    let_it_be(:other_records) { create_list(:ci_job_artifact, 2, :with_file) }
+  end
+
+  describe '.blob_location_records' do
+    it 'skips IDs whose record does not exist' do
+      ids = [model_record.id, non_existing_record_id]
+
+      expect(described_class.blob_location_records(ids)).to contain_exactly(model_record)
+    end
+  end
 
   describe '#event_params' do
     it 'includes partition_id so LogCursor can prune partitioned table lookups' do

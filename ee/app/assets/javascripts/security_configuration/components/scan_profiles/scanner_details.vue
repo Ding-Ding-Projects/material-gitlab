@@ -6,13 +6,15 @@ import {
   GlFormCheckbox,
   GlIcon,
   GlLink,
+  GlPopover,
   GlSprintf,
   GlTable,
   GlKeysetPagination,
   GlTooltipDirective,
   GlToastMixin,
 } from '@gitlab/ui';
-import { __, s__, n__, sprintf } from '~/locale';
+import { castArray, orderBy } from 'lodash-es';
+import { __, s__, n__, sprintf, createListFormat } from '~/locale';
 import { createAlert } from '~/alert';
 import { confirmAction } from '~/lib/utils/confirm_via_gl_modal/confirm_via_gl_modal';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
@@ -37,17 +39,27 @@ import {
   GROUP_STATUS_FAILED,
   GROUP_STATUS_NOT_ENABLED,
   GROUP_STATUS_PENDING,
+  GROUP_STATUS_STALE,
+  GROUP_STATUS_WARNING,
+  GROUP_STATUSES_LABELS,
+  REVIEW_THREADS_ONLY_STATUS_DETAIL,
+  SCANNER_STATUS_ICONS,
+  SCANNER_STATUS_ICON_CLASSES,
   STATUS_NORMALIZATION_MAP,
 } from 'ee/security_configuration/constants';
 import { ROUTE_REVIEW } from '../enable_scanners_wizard/constants';
 import ActionsCell from './actions_cell.vue';
+import BulkEnableProfileModal from './bulk_enable_profile_modal.vue';
 import StatisticsCardRow from './statistics_card_row.vue';
 import LastScanCell from './last_scan_cell.vue';
 import SourceCell from './source_cell.vue';
 import TroubleshootJobDrawer from './troubleshoot_job_drawer.vue';
+import { postsReviewThreads } from './utils';
 
 const PAGE_SIZE = 20;
-const TD_CLASS = '!gl-bg-default !gl-align-middle';
+// The SortableAnalyzerType values. Any other sortBy fails the whole projects query.
+const SORTABLE_SCANNER_KEYS = ['SAST', 'DEPENDENCY_SCANNING', 'SECRET_DETECTION'];
+const TD_CLASS = '!gl-bg-default';
 const TH_CLASS = 'gl-w-1/6';
 
 // Profile statuses that read as "healthy": they can hide a failed analyzer
@@ -57,6 +69,23 @@ const TH_CLASS = 'gl-w-1/6';
 // A profile warning, for example, is a failed job with < 3 consecutive
 // failures (see ScanProfileStatus::UpdateService#resolve_status).
 const HEALTHY_LOOKING_PROFILE_STATUSES = [GROUP_STATUS_ENABLED, GROUP_STATUS_PENDING];
+
+const PROFILE_STATUSES_LEAST_TO_MOST_SEVERE = [
+  GROUP_STATUS_ENABLED,
+  GROUP_STATUS_PENDING,
+  GROUP_STATUS_NOT_ENABLED,
+  GROUP_STATUS_STALE,
+  GROUP_STATUS_WARNING,
+  GROUP_STATUS_FAILED,
+];
+
+const normalizeProfileStatus = (profileStatus) => {
+  const status = profileStatus.status?.toLowerCase();
+  return STATUS_NORMALIZATION_MAP[status] ?? status;
+};
+
+const profileStatusSeverity = (profileStatus) =>
+  PROFILE_STATUSES_LEAST_TO_MOST_SEVERE.indexOf(normalizeProfileStatus(profileStatus));
 
 export default {
   name: 'ScannerDetails',
@@ -69,6 +98,7 @@ export default {
     GlFormCheckbox,
     GlIcon,
     GlLink,
+    GlPopover,
     GlSprintf,
     GlTable,
     GlKeysetPagination,
@@ -76,6 +106,7 @@ export default {
     NameCell,
     AttributesCell,
     ActionsCell,
+    BulkEnableProfileModal,
     CheckboxCell,
     StatisticsCardRow,
     LastScanCell,
@@ -91,7 +122,7 @@ export default {
     availableSecurityScanProfiles: {
       query: groupAvailableSecurityScanProfilesQuery,
       variables() {
-        return { fullPath: this.groupFullPath, gitlabRecommended: true };
+        return { fullPath: this.groupFullPath };
       },
       update: (data) => data?.group?.availableSecurityScanProfiles ?? [],
     },
@@ -131,8 +162,9 @@ export default {
           securityAnalyzerFilters,
           vulnerabilityCountFilters,
           attributeFilters,
-          sortBy: this.scannerKey,
+          sortBy: SORTABLE_SCANNER_KEYS.includes(this.scannerKey) ? this.scannerKey : null,
           canReadAttributes: this.canReadAttributes,
+          includeSubgroups: true,
         };
       },
     },
@@ -150,6 +182,7 @@ export default {
       isDrawerOpen: false,
       cardFilter: null,
       selectedItems: [],
+      isBulkEnableModalVisible: false,
     };
   },
   computed: {
@@ -159,10 +192,13 @@ export default {
     scannerName() {
       return SCAN_PROFILE_CATEGORIES[this.scannerKey]?.name ?? this.scannerKey;
     },
-    defaultProfile() {
-      return this.availableSecurityScanProfiles.find(
+    scannerProfiles() {
+      return this.availableSecurityScanProfiles.filter(
         (profile) => profile.scanType === this.scannerKey,
       );
+    },
+    defaultProfile() {
+      return this.scannerProfiles.find((profile) => profile.gitlabRecommended);
     },
     isLoading() {
       return this.$apollo.queries.namespaceSecurityProjects.loading;
@@ -222,10 +258,15 @@ export default {
         {
           title: s__('SecurityConfiguration|Stale'),
           value: this.scannerStatus?.stale ?? 0,
-          description: n__(
-            'SecurityConfiguration|Project not scanned in 90+ days',
-            'SecurityConfiguration|Projects not scanned in 90+ days',
-            this.scannerStatus?.stale ?? 0,
+          description: sprintf(
+            n__(
+              'SecurityConfiguration|Project without %{scannerName} in three consecutive default branch pipelines',
+              'SecurityConfiguration|Projects without %{scannerName} in three consecutive default branch pipelines',
+              this.scannerStatus?.stale ?? 0,
+            ),
+            {
+              scannerName: this.scannerName,
+            },
           ),
           filters: {
             securityAnalyzerFilters: [{ analyzerType: this.scannerKey, status: 'STALE' }],
@@ -237,6 +278,7 @@ export default {
       return (this.namespaceSecurityProjects.nodes ?? []).map((project) => ({
         ...project,
         scanStatus: this.getStatusForItem(project),
+        mixedProfileStatus: this.getMixedProfileStatusForItem(project),
       }));
     },
     pageInfo() {
@@ -253,7 +295,7 @@ export default {
     hasNotEnabledProjects() {
       if ((this.scannerStatus?.notConfigured ?? 0) > 0) return true;
       return (this.namespaceSecurityProjects.nodes ?? []).some(
-        (project) => !this.matchingProfile(project),
+        (project) => this.matchingProfiles(project).length === 0,
       );
     },
     isEnableScannerDisabled() {
@@ -305,7 +347,7 @@ export default {
       return [
         {
           text: s__('SecurityConfiguration|Enable profile-based scanning'),
-          action: () => this.bulkEnableProfileScanning(),
+          action: () => this.showBulkEnableModal(),
         },
         {
           text: s__('SecurityConfiguration|Disable profile-based scanning'),
@@ -321,7 +363,7 @@ export default {
         fields.push({
           key: 'checkbox',
           label: '',
-          tdClass: `${TD_CLASS} gl-w-0`,
+          tdClass: `${TD_CLASS} gl-w-0 !gl-pt-6`,
           thClass: 'gl-w-0',
         });
       }
@@ -355,7 +397,7 @@ export default {
           key: 'actions',
           label: '',
           tdClass: `${TD_CLASS} gl-text-right`,
-          thClass: `${TH_CLASS} !gl-align-middle`,
+          thClass: TH_CLASS,
         },
       );
 
@@ -411,27 +453,37 @@ export default {
     },
     async runProfileMutation({ mutation, variables, successMessage, errorMessage }) {
       try {
-        await this.$apollo.mutate({ mutation, variables });
+        await Promise.all(
+          castArray(variables).map((mutationVariables) =>
+            this.$apollo.mutate({ mutation, variables: mutationVariables }),
+          ),
+        );
         this.$toast.show(successMessage);
-        this.$apollo.queries.namespaceSecurityProjects.refetch();
-        this.$apollo.queries.groupAnalyzerStatuses.refetch();
         return true;
       } catch (error) {
         createAlert({ message: errorMessage, error });
         return false;
+      } finally {
+        this.$apollo.queries.namespaceSecurityProjects.refetch();
+        this.$apollo.queries.groupAnalyzerStatuses.refetch();
       }
     },
-    async bulkEnableProfileScanning() {
-      if (!this.defaultProfile) {
+    showBulkEnableModal() {
+      if (this.scannerProfiles.length === 0) {
         this.handleError();
         return;
       }
+
+      this.isBulkEnableModalVisible = true;
+    },
+    async bulkEnableProfileScanning(profileId) {
+      this.isBulkEnableModalVisible = false;
 
       const success = await this.runProfileMutation({
         mutation: attachMutation,
         variables: {
           input: {
-            securityScanProfileId: this.defaultProfile.id,
+            securityScanProfileId: profileId,
             ...this.partitionSelectedIds(),
           },
         },
@@ -446,36 +498,47 @@ export default {
       });
       if (success) this.clearSelection();
     },
+    selectedProjectIdsByProfile() {
+      const idsByProfile = new Map();
+      this.projects
+        .filter(({ id }) => this.selectedItems.includes(id))
+        .forEach((project) => {
+          this.matchingProfiles(project).forEach(({ id }) => {
+            idsByProfile.set(id, [...(idsByProfile.get(id) ?? []), project.id]);
+          });
+        });
+      return idsByProfile;
+    },
     async bulkDisableProfileScanning() {
-      if (!this.defaultProfile) {
+      const idsByProfile = this.selectedProjectIdsByProfile();
+      if (idsByProfile.size === 0) {
         this.handleError();
         return;
       }
+
+      const count = new Set([...idsByProfile.values()].flat()).size;
 
       const confirmed = await this.confirmDisable(
         sprintf(
           n__(
             'SecurityConfiguration|You are about to disable profile-based scanning for %{count} item. Are you sure you want to proceed?',
             'SecurityConfiguration|You are about to disable profile-based scanning for %{count} items. Are you sure you want to proceed?',
-            this.selectedItems.length,
+            count,
           ),
-          { count: this.selectedItems.length },
+          { count },
         ),
       );
       if (!confirmed) return;
 
       const success = await this.runProfileMutation({
         mutation: detachMutation,
-        variables: {
-          input: {
-            securityScanProfileId: this.defaultProfile.id,
-            ...this.partitionSelectedIds(),
-          },
-        },
+        variables: [...idsByProfile].map(([profileId, projectIds]) => ({
+          input: { securityScanProfileId: profileId, projectIds },
+        })),
         successMessage: n__(
           'SecurityConfiguration|Profile-based scanning disabled for %d item',
           'SecurityConfiguration|Profile-based scanning disabled for %d items',
-          this.selectedItems.length,
+          count,
         ),
         errorMessage: s__(
           'SecurityConfiguration|An error occurred while disabling profile-based scanning.',
@@ -497,13 +560,55 @@ export default {
       this.before = null;
       this.clearSelection();
     },
-    matchingProfile(item) {
-      return item.securityScanProfiles?.find((profile) => profile.scanType === this.scannerKey);
+    matchingProfiles(item) {
+      return (item.securityScanProfiles ?? []).filter(
+        (profile) => profile.scanType === this.scannerKey,
+      );
+    },
+    matchingProfileStatuses(item) {
+      const attachedProfileIds = new Set(this.matchingProfiles(item).map(({ id }) => id));
+      return (item.scanProfileStatuses ?? []).filter(({ scanProfile }) =>
+        attachedProfileIds.has(scanProfile?.id),
+      );
+    },
+    worstProfileStatus(item) {
+      return orderBy(
+        this.matchingProfileStatuses(item),
+        [profileStatusSeverity, ({ lastScanAt }) => lastScanAt ?? ''],
+        ['desc', 'desc'],
+      )[0];
+    },
+    getMixedProfileStatusForItem(item) {
+      const profileStatuses = this.matchingProfileStatuses(item);
+      const statuses = profileStatuses.map(normalizeProfileStatus);
+      const profilesAgree = new Set(statuses).size < 2;
+      if (profilesAgree) return null;
+
+      const worstStatus = normalizeProfileStatus(this.worstProfileStatus(item));
+      const total = profileStatuses.length;
+      return {
+        label: sprintf(
+          n__(
+            'SecurityConfiguration|%{count} of %{total} profile',
+            'SecurityConfiguration|%{count} of %{total} profiles',
+            total,
+          ),
+          { count: statuses.filter((status) => status === worstStatus).length, total },
+        ),
+        profiles: profileStatuses.map(({ scanProfile }, index) => ({
+          id: scanProfile.id,
+          icon: SCANNER_STATUS_ICONS[statuses[index]],
+          iconClass: SCANNER_STATUS_ICON_CLASSES[statuses[index]],
+          name: this.matchingProfiles(item).find((profile) => profile.id === scanProfile.id)?.name,
+          statusLabel: GROUP_STATUSES_LABELS[statuses[index]] ?? statuses[index],
+        })),
+      };
+    },
+    profileStatusesTargetId(item) {
+      return `profile-statuses-${String(item.id).replace(/[^a-zA-Z0-9_-]/g, '-')}`;
     },
     getStatusForItem(item) {
-      const profileMatch = item.scanProfileStatuses?.find(
-        (s) => s.scanProfile?.scanType === this.scannerKey,
-      );
+      const profileMatch = this.worstProfileStatus(item);
       const analyzerMatch = item.analyzerStatuses?.find((s) => s.analyzerType === this.scannerKey);
       const analyzerStatus = analyzerMatch?.status?.toLowerCase();
 
@@ -526,6 +631,18 @@ export default {
             status: GROUP_STATUS_FAILED,
             profileStatus: profileNormalized,
             lastScanAt: analyzerMatch.updatedAt,
+          };
+        }
+
+        const profile = this.matchingProfiles(item).find(
+          ({ id }) => id === profileMatch.scanProfile?.id,
+        );
+        if (profileNormalized === GROUP_STATUS_PENDING && postsReviewThreads(profile)) {
+          return {
+            ...profileMatch,
+            rawStatus: profileStatus,
+            status: GROUP_STATUS_ENABLED,
+            statusDetail: REVIEW_THREADS_ONLY_STATUS_DETAIL,
           };
         }
 
@@ -587,25 +704,32 @@ export default {
       });
     },
     async disableProfile(item) {
-      const profile = this.matchingProfile(item);
-      if (!profile) {
+      const profiles = this.matchingProfiles(item);
+      if (profiles.length === 0) {
         this.handleError();
         return;
       }
 
       const confirmed = await this.confirmDisable(
         sprintf(
-          s__(
-            'SecurityConfiguration|You are about to disable profile-based scanning for %{name}. Are you sure you want to proceed?',
+          n__(
+            'SecurityConfiguration|You are about to disable the %{profiles} profile for %{name}. Are you sure you want to proceed?',
+            'SecurityConfiguration|You are about to disable the %{profiles} profiles for %{name}. Are you sure you want to proceed?',
+            profiles.length,
           ),
-          { name: item.name },
+          {
+            profiles: createListFormat().format(profiles.map((profile) => profile.name)),
+            name: item.name,
+          },
         ),
       );
       if (!confirmed) return;
 
       await this.runProfileMutation({
         mutation: detachMutation,
-        variables: { input: { securityScanProfileId: profile.id, projectIds: [item.id] } },
+        variables: profiles.map((profile) => ({
+          input: { securityScanProfileId: profile.id, projectIds: [item.id] },
+        })),
         successMessage: sprintf(
           s__('SecurityConfiguration|Profile-based scanning disabled for %{name}'),
           { name: item.name },
@@ -646,11 +770,6 @@ export default {
     },
   },
   MAX_SELECTED_COUNT,
-  i18n: {
-    selectBulkAction: s__('SecurityConfiguration|Select bulk action'),
-    selectAllTitle: __('Select all items'),
-    selectLimitReached: __('You can edit up to %{maximumCount} items at once'),
-  },
 };
 </script>
 <template>
@@ -731,7 +850,9 @@ export default {
         <gl-icon
           v-if="isSelectedLimitReached"
           v-gl-tooltip="
-            sprintf($options.i18n.selectLimitReached, { maximumCount: $options.MAX_SELECTED_COUNT })
+            sprintf(__('You can edit up to %{maximumCount} items at once'), {
+              maximumCount: $options.MAX_SELECTED_COUNT,
+            })
           "
           name="warning"
           variant="warning"
@@ -740,7 +861,7 @@ export default {
       </span>
       <gl-disclosure-dropdown
         data-testid="bulk-actions-dropdown"
-        :toggle-text="$options.i18n.selectBulkAction"
+        :toggle-text="s__('SecurityConfiguration|Select bulk action')"
         :items="bulkActions"
         placement="bottom-end"
       />
@@ -757,7 +878,7 @@ export default {
       <template v-if="canApplyProfiles" #head(checkbox)>
         <gl-form-checkbox
           v-gl-tooltip.right
-          :title="$options.i18n.selectAllTitle"
+          :title="__('Select all items')"
           :checked="isAnyItemSelected"
           :indeterminate="isSelectAllIndeterminate"
           :disabled="isSelectAllDisabled"
@@ -775,7 +896,12 @@ export default {
         />
       </template>
       <template #cell(name)="{ item }">
-        <name-cell :item="item" show-search-param :subgroup-href="subgroupHref(item)" />
+        <name-cell
+          :item="item"
+          show-search-param
+          :subgroup-href="subgroupHref(item)"
+          :project-href="item.webPath"
+        />
       </template>
       <template #head(securityScanProfile)="{ label }">
         <div class="gl-flex gl-items-center">
@@ -798,9 +924,43 @@ export default {
           class="gl-self-start"
           :status="item.scanStatus.status"
           :profile-status="item.scanStatus.profileStatus"
+          :detail="item.scanStatus.statusDetail"
           :consecutive-success-count="item.scanStatus.consecutiveSuccessCount"
           :consecutive-failure-count="item.scanStatus.consecutiveFailureCount"
-        />
+        >
+          <template v-if="item.mixedProfileStatus">
+            <gl-button
+              :id="profileStatusesTargetId(item)"
+              variant="link"
+              class="gl-self-start !gl-text-sm"
+              data-testid="profile-statuses-count"
+            >
+              {{ item.mixedProfileStatus.label }}
+            </gl-button>
+            <gl-popover
+              :target="profileStatusesTargetId(item)"
+              triggers="hover focus"
+              boundary="viewport"
+              placement="top"
+              data-testid="profile-statuses-popover"
+            >
+              <dl class="gl-m-0 gl-grid gl-gap-x-5 gl-gap-y-2">
+                <template v-for="profile in item.mixedProfileStatus.profiles">
+                  <dt :key="`${profile.id}-name`" class="gl-col-start-1 gl-font-normal">
+                    {{ profile.name }}
+                  </dt>
+                  <dd
+                    :key="`${profile.id}-status`"
+                    class="gl-col-start-2 gl-m-0 gl-flex gl-items-center gl-gap-2"
+                  >
+                    <gl-icon :name="profile.icon" :class="profile.iconClass" />
+                    <span>{{ profile.statusLabel }}</span>
+                  </dd>
+                </template>
+              </dl>
+            </gl-popover>
+          </template>
+        </scanner-status-icon>
       </template>
       <template #cell(lastScan)="{ item }">
         <last-scan-cell
@@ -819,7 +979,7 @@ export default {
       <template #cell(actions)="{ item }">
         <actions-cell
           :item="item"
-          :has-profile="Boolean(matchingProfile(item))"
+          :has-profile="matchingProfiles(item).length > 0"
           @apply-profile="applyDefaultProfile(item)"
           @disable-profile="disableProfile(item)"
           @troubleshoot-failure="openDrawer(item)"
@@ -833,6 +993,14 @@ export default {
     >
       <gl-keyset-pagination v-bind="pageInfo" @prev="handlePrev" @next="handleNext" />
     </div>
+
+    <bulk-enable-profile-modal
+      :visible="isBulkEnableModalVisible"
+      :profiles="scannerProfiles"
+      :item-count="selectedItems.length"
+      @confirm="bulkEnableProfileScanning"
+      @hidden="isBulkEnableModalVisible = false"
+    />
 
     <troubleshoot-job-drawer
       v-if="isDrawerOpen"

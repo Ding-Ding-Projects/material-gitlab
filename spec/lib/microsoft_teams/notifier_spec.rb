@@ -3,10 +3,9 @@
 require 'spec_helper'
 
 RSpec.describe MicrosoftTeams::Notifier do
-  subject { described_class.new(webhook_url) }
+  subject(:notifier) { described_class.new(webhook_url) }
 
   let(:webhook_url) { 'https://example.gitlab.com/' }
-  let(:header) { { 'Content-Type' => 'application/json' } }
   let(:options) do
     {
       title: 'JohnDoe4/project2',
@@ -66,17 +65,17 @@ RSpec.describe MicrosoftTeams::Notifier do
     end
 
     it 'expects to receive successful answer' do
-      expect(subject.ping(options)).to be true
+      expect(notifier.ping(options)).to be true
     end
   end
 
   describe '#body' do
     it 'returns Markdown-based body when HTML was passed' do
-      expect(subject.send(:body, **options)).to eq(body.to_json)
+      expect(notifier.send(:body, **options)).to eq(body.to_json)
     end
 
     it 'fails when empty Hash was passed' do
-      expect { subject.send(:body, **{}) }.to raise_error(ArgumentError)
+      expect { notifier.send(:body, **{}) }.to raise_error(ArgumentError)
     end
   end
 end

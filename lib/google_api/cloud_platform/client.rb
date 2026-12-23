@@ -54,7 +54,7 @@ module GoogleApi
 
       def list_projects
         response = cloud_resource_manager_service.fetch_all(items: :projects) do |token|
-          cloud_resource_manager_service.list_projects
+          cloud_resource_manager_service.list_projects(page_token: token)
         end
 
         response.sort_by(&:project_id)

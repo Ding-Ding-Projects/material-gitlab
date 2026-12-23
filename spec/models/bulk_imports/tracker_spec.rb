@@ -2,9 +2,9 @@
 
 require 'spec_helper'
 
-RSpec.describe BulkImports::Tracker, type: :model, feature_category: :importers do
+RSpec.describe BulkImports::Tracker, feature_category: :importers do
   describe 'associations' do
-    it do
+    it 'belongs to a required entity through bulk_import_entity_id' do
       is_expected.to belong_to(:entity).required.class_name('BulkImports::Entity')
         .with_foreign_key(:bulk_import_entity_id).inverse_of(:trackers)
     end
@@ -110,15 +110,15 @@ RSpec.describe BulkImports::Tracker, type: :model, feature_category: :importers 
 
   describe '#pipeline_class' do
     it 'returns the pipeline class' do
-      entity = create(:bulk_import_entity)
+      entity = build_stubbed(:bulk_import_entity)
       pipeline_class = BulkImports::Groups::Stage.new(entity).pipelines.first[:pipeline]
-      tracker = create(:bulk_import_tracker, pipeline_name: pipeline_class)
+      tracker = build_stubbed(:bulk_import_tracker, pipeline_name: pipeline_class)
 
       expect(tracker.pipeline_class).to eq(pipeline_class)
     end
 
     it 'raises an error when the pipeline is not valid' do
-      tracker = create(:bulk_import_tracker, pipeline_name: 'InexistingPipeline')
+      tracker = build_stubbed(:bulk_import_tracker, pipeline_name: 'InexistingPipeline')
 
       expect { tracker.pipeline_class }
         .to raise_error(
@@ -129,11 +129,11 @@ RSpec.describe BulkImports::Tracker, type: :model, feature_category: :importers 
 
     context 'when using delegation methods' do
       context 'with group pipelines' do
-        let(:entity) { create(:bulk_import_entity) }
+        let(:entity) { build_stubbed(:bulk_import_entity) }
 
         it 'does not raise' do
           entity.pipelines.each do |pipeline|
-            tracker = create(:bulk_import_tracker, entity: entity, pipeline_name: pipeline[:pipeline])
+            tracker = build_stubbed(:bulk_import_tracker, entity: entity, pipeline_name: pipeline[:pipeline])
             expect { tracker.abort_on_failure? }.not_to raise_error
             expect { tracker.file_extraction_pipeline? }.not_to raise_error
           end
@@ -141,11 +141,11 @@ RSpec.describe BulkImports::Tracker, type: :model, feature_category: :importers 
       end
 
       context 'with project pipelines' do
-        let(:entity) { create(:bulk_import_entity, :project_entity) }
+        let(:entity) { build_stubbed(:bulk_import_entity, :project_entity) }
 
         it 'does not raise' do
           entity.pipelines.each do |pipeline|
-            tracker = create(:bulk_import_tracker, entity: entity, pipeline_name: pipeline[:pipeline])
+            tracker = build_stubbed(:bulk_import_tracker, entity: entity, pipeline_name: pipeline[:pipeline])
             expect { tracker.abort_on_failure? }.not_to raise_error
             expect { tracker.file_extraction_pipeline? }.not_to raise_error
           end
@@ -155,7 +155,7 @@ RSpec.describe BulkImports::Tracker, type: :model, feature_category: :importers 
   end
 
   describe '#checksums' do
-    let(:tracker) { create(:bulk_import_tracker) }
+    let(:tracker) { build_stubbed(:bulk_import_tracker) }
     let(:checksums) { { source: 1, fetched: 1, imported: 1 } }
 
     before do
@@ -172,6 +172,8 @@ RSpec.describe BulkImports::Tracker, type: :model, feature_category: :importers 
     end
 
     context 'when checksums are persisted' do
+      let(:tracker) { create(:bulk_import_tracker) }
+
       it 'returns the persisted checksums' do
         allow(BulkImports::ObjectCounter).to receive(:summary).and_return(nil)
 
@@ -195,7 +197,7 @@ RSpec.describe BulkImports::Tracker, type: :model, feature_category: :importers 
   end
 
   describe '#checksums_empty?' do
-    let(:tracker) { create(:bulk_import_tracker) }
+    let(:tracker) { build_stubbed(:bulk_import_tracker) }
 
     before do
       allow(tracker).to receive_message_chain(:pipeline_class, :relation, :to_sym).and_return(:labels)
@@ -205,7 +207,7 @@ RSpec.describe BulkImports::Tracker, type: :model, feature_category: :importers 
       it 'returns true' do
         allow(tracker).to receive(:checksums).and_return(nil)
 
-        expect(tracker.checksums_empty?).to eq(true)
+        expect(tracker.checksums_empty?).to be(true)
       end
     end
 
@@ -215,7 +217,7 @@ RSpec.describe BulkImports::Tracker, type: :model, feature_category: :importers 
           .to receive(:checksums)
           .and_return({ labels: { source: 1, fetched: 1, imported: 1 } })
 
-        expect(tracker.checksums_empty?).to eq(false)
+        expect(tracker.checksums_empty?).to be(false)
       end
     end
 
@@ -225,7 +227,7 @@ RSpec.describe BulkImports::Tracker, type: :model, feature_category: :importers 
           .to receive(:checksums)
           .and_return({ labels: { source: 0, fetched: 0, imported: 0 } })
 
-        expect(tracker.checksums_empty?).to eq(true)
+        expect(tracker.checksums_empty?).to be(true)
       end
     end
   end
@@ -256,7 +258,7 @@ RSpec.describe BulkImports::Tracker, type: :model, feature_category: :importers 
     it 'marks tracker as canceled' do
       tracker.cancel!
 
-      expect(tracker.canceled?).to eq(true)
+      expect(tracker.canceled?).to be(true)
     end
 
     context 'when tracker has batches' do
@@ -265,7 +267,40 @@ RSpec.describe BulkImports::Tracker, type: :model, feature_category: :importers 
 
         tracker.cancel!
 
-        expect(batch.reload.canceled?).to eq(true)
+        expect(batch.reload.canceled?).to be(true)
+      end
+    end
+
+    context 'when tracker is in progress' do
+      where(state: %i[created enqueued started])
+
+      with_them do
+        let(:tracker) do
+          create(:bulk_import_tracker, status: described_class.state_machines[:status].states[state].value)
+        end
+
+        it 'marks tracker as canceled' do
+          expect(tracker.cancel).to be(true)
+          expect(tracker).to be_canceled
+        end
+      end
+    end
+
+    context 'when tracker has already ended' do
+      where(state: %i[finished failed skipped timeout canceled])
+
+      with_them do
+        let(:tracker) do
+          create(:bulk_import_tracker, status: described_class.state_machines[:status].states[state].value)
+        end
+
+        it 'does not change the tracker status' do
+          batch = create(:bulk_import_batch_tracker, :started, tracker: tracker)
+
+          expect(tracker.cancel).to be(false)
+          expect(tracker.reload.status_name).to eq(state)
+          expect(batch.reload).to be_started
+        end
       end
     end
   end

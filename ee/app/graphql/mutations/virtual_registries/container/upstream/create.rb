@@ -8,6 +8,8 @@ module Mutations
           graphql_name 'ContainerUpstreamCreate'
 
           authorize :create_virtual_registry
+          authorize_granular_token permissions: :create_container_virtual_registry_upstream,
+            boundary_argument: :id, boundary: :group, boundary_type: :group
 
           argument :id, ::Types::GlobalIDType[::VirtualRegistries::Container::Registry],
             required: true,

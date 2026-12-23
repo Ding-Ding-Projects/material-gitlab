@@ -16,4 +16,11 @@ RSpec.describe Types::Ai::FoundationalChatAgentFlowConfigType, feature_category:
 
     expect(described_class).to include_graphql_fields(*expected_fields)
   end
+
+  it 'skips granular token authorization because the parent authorizes', :aggregate_failures do
+    directive = described_class.directives.find { |d| d.is_a?(::Directives::Authz::GranularScope) }
+
+    expect(directive.arguments[:skip_reason]).to eq('parent_authorizes')
+    expect(directive.arguments[:parent_authorizes]).to eq(%w[read_ai_catalog_item])
+  end
 end

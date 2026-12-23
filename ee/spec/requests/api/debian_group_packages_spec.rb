@@ -15,7 +15,7 @@ RSpec.describe API::DebianGroupPackages, feature_category: :package_registry do
   let(:letter) { package.name[0..2] == 'lib' ? package.name[0..3] : package.name[0] }
   let(:headers) { basic_auth_header(user.username, personal_access_token.token) }
 
-  # rubocop:disable Layout/LineLength
+  # rubocop:disable Layout/LineLength -- Long route description
   describe 'GET groups/:id/-/packages/debian/pool/:codename/:project_id/:letter/:package_name/:package_version/:file_name' do
     # rubocop:enable Layout/LineLength
     let(:url) do

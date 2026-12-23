@@ -30,6 +30,9 @@ module Mutations
 
         authorize :update_secret_detection_validity_check
 
+        authorize_granular_token permissions: :update_security_setting,
+          boundary_argument: :namespace_path, boundary_type: :group
+
         def resolve(namespace_path:, validity_checks_enabled:, projects_to_exclude: [])
           group = authorized_find!(group_path: namespace_path)
 

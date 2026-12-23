@@ -32,10 +32,22 @@ RSpec.shared_examples 'creates a user with ArkoseLabs risk band on signup reques
 
   shared_examples 'skips verification and data recording' do
     it 'skips verification and data recording', :aggregate_failures do
-      expect(Arkose::TokenVerificationService).not_to receive(:new)
       expect(Arkose::RecordUserDataService).not_to receive(:new)
 
       create_user
+
+      expect(WebMock).not_to have_requested(:post, 'https://verify-api.arkoselabs.com/api/v4/verify/')
+    end
+  end
+
+  shared_examples 'assumes low risk for the user' do |reason|
+    it 'assumes low risk for the user' do
+      create_user
+
+      expect(User.find_by_email(user_attrs[:email]).custom_attributes)
+        .to contain_exactly(
+          have_attributes(key: IdentityVerification::UserRiskProfile::ASSUMED_LOW_RISK_ATTR_KEY, value: reason)
+        )
     end
   end
 
@@ -57,6 +69,21 @@ RSpec.shared_examples 'creates a user with ArkoseLabs risk band on signup reques
     end
   end
 
+  context 'when the submitted email is not normalized' do
+    let(:params) { { user: user_attrs.merge(email: " #{user_attrs[:email].upcase} ") }.merge(arkose_labs_params) }
+
+    it 'sends the normalized email address to Arkose Labs' do
+      expect(Arkose::TokenVerificationService).to receive(:new)
+        .with(
+          session_token: 'arkose-labs-token', user: nil, email: user_attrs[:email].downcase,
+          username: user_attrs[:username], user_agent: anything
+        )
+        .and_call_original
+
+      create_user
+    end
+  end
+
   context 'when user is not persisted' do
     before do
       create(:user, email: user_attrs[:email])
@@ -72,12 +99,19 @@ RSpec.shared_examples 'creates a user with ArkoseLabs risk band on signup reques
 
   context 'when feature is disabled' do
     before do
-      allow(::AntiAbuse::IdentityVerification::Settings).to receive(:arkose_enabled?).and_return(false)
+      stub_application_setting(arkose_labs_enabled: false)
+      allow(::AntiAbuse::IdentityVerification::Settings).to receive(:arkose_challenge_required?).and_return(false)
     end
 
     it_behaves_like 'creates the user'
 
     it_behaves_like 'skips verification and data recording'
+
+    it 'does not assume a risk level for the user' do
+      create_user
+
+      expect(User.find_by_email(user_attrs[:email]).custom_attributes).to be_empty
+    end
 
     context 'when reCAPTCHA is enabled' do
       before do
@@ -103,7 +137,26 @@ RSpec.shared_examples 'creates a user with ArkoseLabs risk band on signup reques
     end
   end
 
-  context 'when arkose verification fails' do
+  context 'when Arkose is enabled but unavailable' do
+    before do
+      allow(::AntiAbuse::IdentityVerification::Settings).to receive_messages(
+        arkose_challenge_required?: false,
+        arkose_fallback_required?: true
+      )
+    end
+
+    it_behaves_like 'creates the user'
+
+    it 'skips token verification' do
+      create_user
+
+      expect(WebMock).not_to have_requested(:post, 'https://verify-api.arkoselabs.com/api/v4/verify/')
+    end
+
+    it_behaves_like 'assumes low risk for the user', 'Arkose is unavailable'
+  end
+
+  context 'when Arkose denies token verification' do
     context 'when arkose is operational' do
       before do
         stub_arkose_token_verification(token_verification_response: :failed, service_down: false)
@@ -111,13 +164,14 @@ RSpec.shared_examples 'creates a user with ArkoseLabs risk band on signup reques
 
       it_behaves_like 'renders new action with an alert flash'
 
-      it 'skips data recording' do
-        expect(Arkose::RecordUserDataService).not_to receive(:new)
-
+      it 'does not create the user' do
         create_user
+
+        expect(User.find_by_email(user_attrs[:email])).to be_nil
       end
 
       it 'logs the event' do
+        allow(Gitlab::AppLogger).to receive(:info)
         expect(Gitlab::AppLogger).to receive(:info).with(
           hash_including(
             message: 'Arkose was unable to verify the token'
@@ -134,6 +188,52 @@ RSpec.shared_examples 'creates a user with ArkoseLabs risk band on signup reques
       end
 
       it_behaves_like 'creates the user'
+      it_behaves_like 'assumes low risk for the user', 'Arkose is down'
+    end
+  end
+
+  context 'when the Arkose response is unexpected' do
+    before do
+      stub_arkose_token_verification(token_verification_response: :error)
+    end
+
+    it_behaves_like 'creates the user'
+    it_behaves_like 'assumes low risk for the user', 'Unrecoverable Arkose error'
+  end
+
+  context 'when the challenge is not solved' do
+    context 'when arkose is operational' do
+      before do
+        stub_arkose_token_verification(token_verification_response: :unsolved, service_down: false)
+      end
+
+      it_behaves_like 'renders new action with an alert flash'
+
+      it 'skips data recording' do
+        expect(Arkose::RecordUserDataService).not_to receive(:new)
+
+        create_user
+      end
+
+      it 'logs the event' do
+        allow(Gitlab::AppLogger).to receive(:info)
+        expect(Gitlab::AppLogger).to receive(:info).with(
+          hash_including(
+            message: 'Arkose challenge not solved'
+          )
+        )
+
+        create_user
+      end
+    end
+
+    context 'when arkose is experiencing an outage' do
+      before do
+        stub_arkose_token_verification(token_verification_response: :unsolved, service_down: true)
+      end
+
+      it_behaves_like 'creates the user'
+      it_behaves_like 'assumes low risk for the user', 'Arkose is down'
 
       it 'logs the event' do
         allow(Gitlab::AppLogger).to receive(:info)

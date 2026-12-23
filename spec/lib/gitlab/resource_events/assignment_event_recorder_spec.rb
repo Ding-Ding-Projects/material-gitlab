@@ -10,8 +10,8 @@ RSpec.describe Gitlab::ResourceEvents::AssignmentEventRecorder, feature_category
   let_it_be(:user3, freeze: false) { create(:user) }
 
   let_it_be_with_refind(:issue_with_two_assignees) { create(:issue, assignees: [user1, user2]) }
-  let_it_be_with_refind(:mr_with_no_assignees) { create(:merge_request) }
-  let_it_be_with_refind(:mr_with_one_assignee) { create(:merge_request, assignee: [user3]) }
+  let_it_be_with_refind(:mr_with_no_assignees) { create(:merge_request, :skip_diff_creation) }
+  let_it_be_with_refind(:mr_with_one_assignee) { create(:merge_request, :skip_diff_creation, assignee: [user3]) }
 
   let(:parent_records) do
     {

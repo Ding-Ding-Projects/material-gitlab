@@ -43,7 +43,7 @@ RSpec.describe 'Query.vulnerabilities.primaryIdentifier', feature_category: :vul
     )
   end
 
-  subject { graphql_data.dig('vulnerabilities', 'nodes') }
+  subject(:vulnerabilities) { graphql_data.dig('vulnerabilities', 'nodes') }
 
   before_all do
     project.add_developer(user)
@@ -56,7 +56,7 @@ RSpec.describe 'Query.vulnerabilities.primaryIdentifier', feature_category: :vul
   end
 
   it 'returns a vulnerability identifiers' do
-    identifier = subject.first['primaryIdentifier']
+    identifier = vulnerabilities.first['primaryIdentifier']
 
     expect(identifier['name']).to eq(primary_identifier.name)
     expect(identifier['externalType']).to eq(primary_identifier.external_type)

@@ -4,9 +4,11 @@ require 'spec_helper'
 
 RSpec.describe Integrations::GooglePlay, feature_category: :mobile_devops do
   describe 'Validations' do
+    subject(:integration) { described_class.new }
+
     context 'when active' do
       before do
-        subject.active = true
+        integration.active = true
       end
 
       it { is_expected.to validate_presence_of :service_account_key_file_name }

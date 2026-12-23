@@ -15,6 +15,10 @@ module Vulnerabilities
         Vulnerabilities::HistoricalStatistic
       ].freeze
 
+      def consistent?
+        Feature.disabled?(:secure_consistency_check_duplicate_contexts, project)
+      end
+
       def fix!
         in_lock("vulnerabilities:consistency_checks:duplicate_default_tracked_contexts:#{project.id}",
           ttl: 30.minutes, retries: 0) do

@@ -36,6 +36,10 @@ module AlertManagement
 
       attr_reader :integration
 
+      def allowed?
+        Ability.allowed?(current_user, :update_http_integration, project)
+      end
+
       def token_params
         return {} unless params[:regenerate_token]
 

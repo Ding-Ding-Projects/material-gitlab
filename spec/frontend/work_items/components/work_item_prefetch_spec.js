@@ -20,14 +20,13 @@ describe('WorkItemPrefetch component', () => {
 
   Vue.use(VueApollo);
 
-  const createComponent = (workItemFullPath = undefined, glFeatures = {}) => {
+  const createComponent = (workItemFullPath = undefined) => {
     const mockApollo = createMockApollo([[workItemByIidQuery, getWorkItemQueryHandler]]);
 
     wrapper = shallowMountExtended(WorkItemPrefetch, {
       apolloProvider: mockApollo,
       provide: {
         fullPath: 'group/project',
-        glFeatures,
       },
       propsData: {
         workItemIid: '1',
@@ -82,41 +81,20 @@ describe('WorkItemPrefetch component', () => {
       );
     });
 
-    it('uses the workItemFullPath prop when provided', async () => {
-      createComponent('other-full-path');
+    describe('when the workItemFullPath prop is provided', () => {
+      beforeEach(async () => {
+        createComponent('other-full-path');
+        await triggerQuery();
+      });
 
-      await triggerQuery();
-
-      expect(getWorkItemQueryHandler).toHaveBeenCalledWith(
-        expect.objectContaining({
-          fullPath: 'other-full-path',
-          iid: '1',
-        }),
-      );
+      it('uses the workItemFullPath prop', () => {
+        expect(getWorkItemQueryHandler).toHaveBeenCalledWith(
+          expect.objectContaining({
+            fullPath: 'other-full-path',
+            iid: '1',
+          }),
+        );
+      });
     });
-  });
-
-  it('does not include workItemFeaturesField in the query variables when the feature flag is disabled', async () => {
-    createComponent(undefined, { workItemFeaturesField: false });
-
-    await triggerQuery();
-
-    expect(getWorkItemQueryHandler).toHaveBeenCalledWith(
-      expect.objectContaining({
-        useWorkItemFeatures: false,
-      }),
-    );
-  });
-
-  it('includes workItemFeaturesField in the query variables when the feature flag is enabled', async () => {
-    createComponent(undefined, { workItemFeaturesField: true });
-
-    await triggerQuery();
-
-    expect(getWorkItemQueryHandler).toHaveBeenCalledWith(
-      expect.objectContaining({
-        useWorkItemFeatures: true,
-      }),
-    );
   });
 });

@@ -136,6 +136,20 @@ RSpec.describe PgFullTextSearchable, feature_category: :global_search do
       expect(model_class.pg_full_text_search('日本')).to be_empty
     end
 
+    context 'when search term contains backslashes' do
+      it 'does not raise for a bare backslash' do
+        expect(model_class.pg_full_text_search('\\')).to be_empty
+      end
+
+      it 'treats a trailing backslash as a word separator' do
+        expect(model_class.pg_full_text_search('title\\')).to contain_exactly(english, japanese)
+      end
+
+      it 'handles a trailing backslash inside a quoted phrase' do
+        expect(model_class.pg_full_text_search('"description english\\"')).to contain_exactly(english)
+      end
+    end
+
     context 'when search term has a URL' do
       let(:with_url) { model_class.create!(project: project, namespace: project.project_namespace, title: 'issue with url', description: 'sample url,https://gitlab.com/gitlab-org/gitlab') }
 

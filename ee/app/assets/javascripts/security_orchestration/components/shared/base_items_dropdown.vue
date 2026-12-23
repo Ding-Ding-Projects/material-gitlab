@@ -6,10 +6,6 @@ import { renderMultiSelectText } from 'ee/security_orchestration/components/poli
 import { glSlotsMixin } from '~/lib/utils/vue3compat/gl_slots_mixin';
 
 export default {
-  i18n: {
-    clearAllLabel: __('Clear all'),
-    selectAllLabel: __('Select all'),
-  },
   name: 'BaseItemsDropdown',
   components: {
     GlCollapsibleListbox,
@@ -40,7 +36,6 @@ export default {
     items: {
       type: Array,
       required: true,
-      default: () => [],
     },
     headerText: {
       type: String,
@@ -121,7 +116,7 @@ export default {
       });
     },
     resetButtonLabel() {
-      return this.multiple ? this.$options.i18n.clearAllLabel : '';
+      return this.multiple ? __('Clear all') : '';
     },
   },
   watch: {
@@ -176,7 +171,7 @@ export default {
     :placement="placement"
     :toggle-text="dropdownPlaceholder"
     :reset-button-label="resetButtonLabel"
-    :show-select-all-button-label="$options.i18n.selectAllLabel"
+    :show-select-all-button-label="__('Select all')"
     @bottom-reached="bottomReached"
     @search="setSearchTerm"
     @reset="reset"
@@ -195,7 +190,7 @@ export default {
     </template>
 
     <template v-if="glSlots().footer" #footer>
-      <slot name="footer"></slot>
+      <slot name="footer" />
     </template>
   </gl-collapsible-listbox>
 </template>

@@ -2,6 +2,8 @@
 
 module Resolvers
   class DastSiteValidationResolver < BaseResolver
+    authorize_granular_token permissions: :read_on_demand_dast_scan, boundary: :itself, boundary_type: :project
+
     alias_method :project, :object
 
     type Types::DastSiteValidationType.connection_type, null: true
@@ -18,6 +20,7 @@ module Resolvers
       DastSiteValidationsFinder
         .new(project_id: project.id, url_base: args[:normalized_target_urls], state: args[:status], most_recent: true)
         .execute
+        .preload_project
     end
   end
 end

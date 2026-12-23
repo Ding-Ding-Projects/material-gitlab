@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::DeleteConversationThreadService, feature_category: :duo_chat do
+RSpec.describe Ai::DeleteConversationThreadService, feature_category: :chat_engine do
   let_it_be(:user) { create(:user) }
   let_it_be(:other_user) { create(:user) }
   let_it_be_with_refind(:thread) { create(:ai_conversation_thread, user: user) }

@@ -1,5 +1,5 @@
 <script>
-import { GlToastMixin } from '@gitlab/ui';
+import { GlToastMixin, GlSkeletonLoader } from '@gitlab/ui';
 import { InternalEvents } from '~/tracking';
 import { s__, sprintf } from '~/locale';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
@@ -22,6 +22,7 @@ import { defaultCategory } from './constants';
 export default {
   name: 'ConfigureAttributes',
   components: {
+    GlSkeletonLoader,
     CategoryList,
     CategoryForm,
     AttributeDrawer,
@@ -35,6 +36,7 @@ export default {
       },
       selectedCategory: null,
       unsavedAttributes: [],
+      isLoading: true,
     };
   },
   apollo: {
@@ -47,10 +49,25 @@ export default {
       },
       fetchPolicy: 'no-cache',
       nextFetchPolicy: 'no-cache',
+      update(data) {
+        return { ...data?.group, securityCategories: data?.group?.securityCategories ?? [] };
+      },
       result({ data }) {
-        if (!this.selectedCategory && data.group.securityCategories.length) {
-          this.selectCategory(data.group.securityCategories[0]);
+        this.isLoading = false;
+
+        const categories = data?.group?.securityCategories;
+        if (!this.selectedCategory && categories?.length) {
+          this.selectCategory(categories[0]);
         }
+      },
+      error(error) {
+        this.isLoading = false;
+        Sentry.captureException(error);
+        createAlert({
+          message: s__(
+            'SecurityAttributes|An error has occurred while loading security categories.',
+          ),
+        });
       },
     },
   },
@@ -79,7 +96,37 @@ export default {
     addAttribute() {
       this.openDrawer('add');
     },
+    // Returns false when the API reported errors; throws on request failure.
+    async createQueuedAttributes(category) {
+      const { data } = await this.$apollo.mutate({
+        mutation: createSecurityAttributesMutation,
+        variables: {
+          namespaceId: this.graphqlNamespaceId,
+          categoryId: category.id,
+          attributes: this.unsavedAttributes,
+        },
+      });
+
+      const errors = data?.securityAttributeCreate?.errors;
+      if (errors?.length) {
+        createAlert({ message: errors[0] });
+        return false;
+      }
+
+      if (data) {
+        this.selectedCategory = {
+          ...category,
+          securityAttributes: [
+            ...(category.securityAttributes || []),
+            ...data.securityAttributeCreate.securityAttributes,
+          ],
+        };
+        this.unsavedAttributes = [];
+      }
+      return true;
+    },
     async saveCategory(category) {
+      let createdCategory = null;
       try {
         const { id, name, description, multipleSelection } = category;
 
@@ -96,39 +143,40 @@ export default {
         });
 
         if (categoryResult.data) {
+          if (id && categoryResult.data.securityCategoryUpdate?.errors?.length) {
+            createAlert({ message: categoryResult.data.securityCategoryUpdate.errors[0] });
+            return;
+          }
+
           if (!id && categoryResult.data.securityCategoryCreate) {
             if (categoryResult.data.securityCategoryCreate.errors.length) {
-              throw new Error(categoryResult.data.securityCategoryCreate.errors[0]);
+              createAlert({ message: categoryResult.data.securityCategoryCreate.errors[0] });
+              return;
             }
 
-            const createdCategory = categoryResult.data.securityCategoryCreate.securityCategory;
+            createdCategory = categoryResult.data.securityCategoryCreate.securityCategory;
+            // select it now so a failed attribute save doesn't leave a retry creating a duplicate
+            this.selectedCategory = createdCategory;
+          }
 
-            // save unsaved attributes now that we have category id
-            if (this.unsavedAttributes.length) {
-              const attributesResult = await this.$apollo.mutate({
-                mutation: createSecurityAttributesMutation,
-                variables: {
-                  namespaceId: this.graphqlNamespaceId,
-                  categoryId: createdCategory.id,
-                  attributes: this.unsavedAttributes,
-                },
-              });
-              if (attributesResult.data) {
-                this.selectedCategory = {
-                  ...createdCategory,
-                  securityAttributes:
-                    attributesResult.data.securityAttributeCreate.securityAttributes,
-                };
-                this.unsavedAttributes = [];
-              }
-            } else {
-              this.selectedCategory = createdCategory;
+          // save unsaved attributes now that we have category id
+          if (this.unsavedAttributes.length) {
+            const saved = await this.createQueuedAttributes(
+              createdCategory || this.selectedCategory,
+            );
+            if (!saved) {
+              this.$apollo.queries.group.refetch();
+              return;
             }
           }
           this.$apollo.queries.group.refetch();
           this.$toast.show(s__('SecurityAttributes|Category saved'));
         }
       } catch (error) {
+        // the category mutation may have saved before the attribute request threw
+        if (createdCategory || category.id) {
+          this.$apollo.queries.group.refetch();
+        }
         Sentry.captureException(error);
         createAlert({
           message:
@@ -200,7 +248,8 @@ export default {
             })
             .then(({ data }) => {
               if (data.securityAttributeCreate.errors.length) {
-                throw new Error(data.securityAttributeCreate.errors[0]);
+                createAlert({ message: data.securityAttributeCreate.errors[0] });
+                return;
               }
               // append new attribute to local array
               this.selectedCategory.securityAttributes = [
@@ -223,7 +272,8 @@ export default {
             })
             .then(({ data }) => {
               if (data.securityAttributeUpdate.errors.length) {
-                throw new Error(data.securityAttributeUpdate.errors[0]);
+                createAlert({ message: data.securityAttributeUpdate.errors[0] });
+                return;
               }
               const updatedAttribute = data.securityAttributeUpdate.securityAttribute;
               // update attribute in local array
@@ -305,14 +355,42 @@ export default {
 <template>
   <div class="gl-border-t gl-flex">
     <div class="gl-border-r gl-w-1/4 gl-min-w-20 gl-p-5">
+      <gl-skeleton-loader
+        v-if="isLoading"
+        :width="200"
+        :height="120"
+        data-testid="category-list-skeleton"
+      >
+        <rect x="0" y="0" width="120" height="14" rx="4" />
+        <rect x="0" y="34" width="180" height="10" rx="4" />
+        <rect x="0" y="58" width="180" height="10" rx="4" />
+        <rect x="0" y="82" width="180" height="10" rx="4" />
+      </gl-skeleton-loader>
       <category-list
+        v-else
         :security-categories="group.securityCategories"
         :selected-category="selectedCategory"
         @select-category="selectCategory"
       />
     </div>
     <div class="gl-w-3/4">
+      <div v-if="isLoading" class="gl-p-5">
+        <gl-skeleton-loader
+          :width="600"
+          :height="200"
+          class="gl-p-6"
+          data-testid="category-form-skeleton"
+        >
+          <rect x="0" y="0" width="240" height="18" rx="4" />
+          <rect x="0" y="34" width="480" height="10" rx="4" />
+          <rect x="0" y="66" width="120" height="10" rx="4" />
+          <rect x="0" y="82" width="600" height="28" rx="4" />
+          <rect x="0" y="128" width="120" height="10" rx="4" />
+          <rect x="0" y="144" width="600" height="48" rx="4" />
+        </gl-skeleton-loader>
+      </div>
       <category-form
+        v-else
         :selected-category="selectedCategory"
         :unsaved-attributes="unsavedAttributes"
         @add-attribute="addAttribute"

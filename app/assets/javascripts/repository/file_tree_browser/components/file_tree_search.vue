@@ -6,11 +6,12 @@ import fuzzaldrinPlus from 'fuzzaldrin-plus';
 import { s__ } from '~/locale';
 import HighlightedText from '~/vue_shared/components/highlighted_text.vue';
 import { joinPaths, buildURLwithRefType } from '~/lib/utils/url_utility';
+import { projectPath as projectBasePath } from '~/lib/utils/path_helpers/project';
 import { DEFAULT_DEBOUNCE_AND_THROTTLE_MS } from '~/lib/utils/constants';
 import axios from '~/lib/utils/axios_utils';
 import { ARROW_DOWN_KEY, ARROW_UP_KEY, ENTER_KEY, ESC_KEY } from '~/lib/utils/keys';
 import { FOCUS_FILE_TREE_BROWSER_FILTER_BAR, keysFor } from '~/behaviors/shortcuts/keybindings';
-import { shouldDisableShortcuts } from '~/behaviors/shortcuts/shortcuts_toggle';
+import { keyboardShortcutsDisabled } from '~/behaviors/shortcuts/shortcuts_disabled';
 import { useFileTreeBrowserVisibility } from '~/repository/stores/file_tree_browser_visibility';
 import { Mousetrap } from '~/lib/mousetrap';
 import { InternalEvents } from '~/tracking';
@@ -59,7 +60,7 @@ export default {
       return keysFor(FOCUS_FILE_TREE_BROWSER_FILTER_BAR)[0];
     },
     shortcutsDisabled() {
-      return shouldDisableShortcuts();
+      return keyboardShortcutsDisabled();
     },
     hasResults() {
       return this.searchResults.length > 0;
@@ -83,7 +84,7 @@ export default {
       this.mousetrap.bind(keysFor(FOCUS_FILE_TREE_BROWSER_FILTER_BAR), this.focusSearchInput);
     }
   },
-  beforeDestroy() {
+  beforeUnmount() {
     this.mousetrap.unbind(keysFor(FOCUS_FILE_TREE_BROWSER_FILTER_BAR));
   },
   methods: {
@@ -98,7 +99,7 @@ export default {
       this.isLoading = true;
 
       try {
-        const url = joinPaths('/', this.projectPath, '-', 'files', this.escapedRef);
+        const url = joinPaths(projectBasePath(this.projectPath), '-', 'files', this.escapedRef);
         const { data } = await axios.get(url);
 
         this.allFiles = data.map((filePath) => {
@@ -107,7 +108,10 @@ export default {
               '/',
               '-/blob',
               this.escapedRef,
-              filePath.split('/').map(encodeURIComponent).join('/'),
+              filePath
+                .split('/')
+                .map((segment) => encodeURIComponent(segment))
+                .join('/'),
             ),
             refType: this.refType,
           });
@@ -132,20 +136,18 @@ export default {
       this.searchQuery = query;
       this.showSearchPanel = Boolean(query);
 
+      if (query && !this.filesLoaded && !this.isLoading) this.loadAllFiles();
+
       if (!query || !this.filesLoaded) {
         return;
       }
 
       this.debouncedSearchFiles(query);
     },
-    async onSearchFocus() {
+    onSearchFocus() {
       this.trackEvent('focus_file_tree_browser_filter_bar_on_repository_page', {
         label: 'click',
       });
-
-      if (!this.filesLoaded && !this.isLoading) {
-        await this.loadAllFiles();
-      }
     },
     searchFiles(query) {
       if (!query || query.length < 1) {
@@ -218,8 +220,6 @@ export default {
   },
   i18n: {
     searchLabel: s__('Repository|Search files (*.vue, *.rb...)'),
-    noResults: s__('Repository|No results found'),
-    errorMessage: s__('Repository|Something went wrong while loading the files'),
   },
 };
 </script>
@@ -276,7 +276,7 @@ export default {
             class="gl-px-4 gl-py-3 gl-text-center gl-text-danger"
             data-testid="load-error-message"
           >
-            {{ $options.i18n.errorMessage }}
+            {{ s__('Repository|Something went wrong while loading the files') }}
           </div>
 
           <ul
@@ -316,7 +316,7 @@ export default {
             v-else-if="!hasResults && !isLoading"
             class="gl-px-4 gl-py-5 gl-text-center gl-text-subtle"
           >
-            {{ $options.i18n.noResults }}
+            {{ s__('Repository|No results found') }}
           </div>
         </div>
       </div>

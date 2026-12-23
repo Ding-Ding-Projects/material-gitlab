@@ -14,9 +14,10 @@ import {
 import { union } from 'lodash-es';
 import PageHeading from '~/vue_shared/components/page_heading.vue';
 import { scrollTo, scrollToElement } from '~/lib/utils/scroll_utils';
+import { toISODateFormat } from '~/lib/utils/datetime_utility';
 import { helpPagePath } from '~/helpers/help_page_helper';
 import { getParameterByName } from '~/lib/utils/url_utility';
-import { s__, __, sprintf } from '~/locale';
+import { s__, sprintf } from '~/locale';
 import { createAlert } from '~/alert';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
 import { TYPENAME_USER, TYPENAME_PERSONAL_ACCESS_TOKEN } from '~/graphql_shared/constants';
@@ -24,23 +25,24 @@ import { InternalEvents } from '~/tracking';
 import createGranularPersonalAccessTokenMutation from '~/personal_access_tokens/graphql/create_granular_personal_access_token.mutation.graphql';
 import getSourcePersonalAccessToken from '~/personal_access_tokens/graphql/get_source_personal_access_token.query.graphql';
 import {
-  ACCESS_SELECTED_MEMBERSHIPS_ENUM,
   MAX_NAME_LENGTH,
   MAX_DESCRIPTION_LENGTH,
-  ACCESS_USER_ENUM,
-  ACCESS_INSTANCE_ENUM,
   NAMESPACE_ACCESS_TYPES,
   COMPLETE_FINE_GRAINED_PERSONAL_ACCESS_TOKEN_FORM,
   ABANDON_FINE_GRAINED_PERSONAL_ACCESS_TOKEN_FORM,
 } from '~/personal_access_tokens/constants';
+import {
+  ACCESS_USER_ENUM,
+  ACCESS_INSTANCE_ENUM,
+  ACCESS_SELECTED_MEMBERSHIPS_ENUM,
+} from '~/vue_shared/access_tokens/constants';
 import ConfirmUnsavedChangesDialog from '~/vue_shared/components/confirm_unsaved_changes_dialog.vue';
-import { defaultDate } from '~/vue_shared/access_tokens/utils';
-import { emptyByScope } from '~/personal_access_tokens/utils';
+import { defaultDate, emptyByScope } from '~/vue_shared/access_tokens/utils';
+import GranularPermissionsSelector from '~/vue_shared/access_tokens/components/granular_permissions_selector.vue';
 import CreatedPersonalAccessToken from '../created_personal_access_token.vue';
 import PersonalAccessTokenExpirationDate from './personal_access_token_expiration_date.vue';
 import PersonalAccessTokenScopeSelector from './personal_access_token_scope_selector.vue';
 import PersonalAccessTokenNamespaceSelector from './personal_access_token_namespace_selector.vue';
-import PersonalAccessTokenPermissionsSelector from './personal_access_token_permissions_selector.vue';
 
 export default {
   name: 'CreateGranularPersonalAccessTokenForm',
@@ -53,7 +55,7 @@ export default {
     PersonalAccessTokenExpirationDate,
     PersonalAccessTokenScopeSelector,
     PersonalAccessTokenNamespaceSelector,
-    PersonalAccessTokenPermissionsSelector,
+    GranularPermissionsSelector,
     GlButton,
     ConfirmUnsavedChangesDialog,
     CreatedPersonalAccessToken,
@@ -127,7 +129,9 @@ export default {
       },
       error(error) {
         createAlert({
-          message: this.$options.i18n.sourceTokenFetchError,
+          message: s__(
+            'AccessTokens|Failed to load source token. Please fill in the form manually.',
+          ),
           captureError: true,
           error,
         });
@@ -180,7 +184,7 @@ export default {
   created() {
     window.addEventListener('beforeunload', this.trackFormAbandonment);
   },
-  beforeDestroy() {
+  beforeUnmount() {
     window.removeEventListener('beforeunload', this.trackFormAbandonment);
   },
   methods: {
@@ -204,7 +208,10 @@ export default {
       let instancePermissions = [];
 
       for (const scope of token.scopes) {
-        const scopePermissions = scope.permissions.map((p) => p.name);
+        // A deprecated permission cannot be assigned, so the copy gets what replaces it, if anything
+        const scopePermissions = union(
+          scope.permissions.flatMap((p) => (p.deprecated ? p.replacedBy : [p.name])),
+        );
 
         if (NAMESPACE_ACCESS_TYPES.includes(scope.access)) {
           access = scope.access;
@@ -218,7 +225,7 @@ export default {
       }
 
       this.form = {
-        name: sprintf(this.$options.i18n.duplicateTokenName, { name: token.name }),
+        name: sprintf(s__('AccessTokens|%{name} (copy)'), { name: token.name }),
         description: token.description || '',
         expirationDate: defaultDate(this.accessTokenMaxDate),
         sudo: this.canEnableSudo && Boolean(token.sudo),
@@ -243,23 +250,23 @@ export default {
       };
 
       if (!this.form.name) {
-        this.errors.name = this.$options.i18n.nameError;
+        this.errors.name = s__('AccessTokens|Add token name.');
       }
 
       if (!this.form.description) {
-        this.errors.description = this.$options.i18n.descriptionError;
+        this.errors.description = s__('AccessTokens|Add token description.');
       }
 
       if (this.accessTokenMaxDate && !this.form.expirationDate) {
-        this.errors.expirationDate = this.$options.i18n.expirationDateError;
+        this.errors.expirationDate = s__('AccessTokens|Add token expiration date.');
       }
 
       if (this.form.permissions.namespace.length && !this.form.access) {
-        this.errors.access = this.$options.i18n.scopeError;
+        this.errors.access = s__('AccessTokens|Set group and project access.');
       }
 
       if (this.renderNamespaceSelector && !this.form.namespaces.length) {
-        this.errors.namespaces = this.$options.i18n.namespaceError;
+        this.errors.namespaces = s__('AccessTokens|At least one group or project is required.');
       }
 
       if (
@@ -267,7 +274,7 @@ export default {
         !this.form.permissions.user.length &&
         !this.form.permissions.instance.length
       ) {
-        this.errors.permissions = this.$options.i18n.permissionsError;
+        this.errors.permissions = s__('AccessTokens|Add at least one resource with permissions.');
       }
 
       return this.hasErrors;
@@ -293,7 +300,9 @@ export default {
             input: {
               name: this.form.name,
               description: this.form.description,
-              expiresAt: this.form.expirationDate,
+              expiresAt: this.form.expirationDate
+                ? toISODateFormat(this.form.expirationDate)
+                : null,
               sudo: this.form.sudo,
               granularScopes: this.granularScopes,
             },
@@ -310,7 +319,10 @@ export default {
           this.trackEvent(COMPLETE_FINE_GRAINED_PERSONAL_ACCESS_TOKEN_FORM);
         }
       } catch (error) {
-        this.showCreateError(error, this.$options.i18n.createError);
+        this.showCreateError(
+          error,
+          s__('AccessTokens|Token generation unsuccessful. Please try again.'),
+        );
       } finally {
         this.isSubmitting = false;
       }
@@ -319,39 +331,6 @@ export default {
       scrollTo({ top: 0, behavior: 'smooth' }, this.$el);
       createAlert({ message, error, captureError: true });
     },
-  },
-  i18n: {
-    heading: s__('AccessTokens|Generate fine-grained token'),
-    description: s__(
-      'AccessTokens|Fine-grained personal access tokens give you granular control over the specific resources and actions available to the token.',
-    ),
-    basicInformation: s__('AcccessTokens|Basic Information'),
-    nameLabel: s__('AccessTokens|Name'),
-    nameError: s__('AccessTokens|Add token name.'),
-    descriptionLabel: s__('AccessTokens|Description'),
-    descriptionError: s__('AccessTokens|Add token description.'),
-    sudoLabel: s__('AccessTokens|Use token to act on behalf of other users (sudo)'),
-    sudoHelp: s__(
-      'AccessTokens|Allows the token to %{linkStart}make API requests as another user%{linkEnd}. The token cannot perform actions that are restricted for either the impersonated user or the token itself.',
-    ),
-    expirationDateError: s__('AccessTokens|Add token expiration date.'),
-    scopeError: s__('AccessTokens|Set group and project access.'),
-    namespaceError: s__('AccessTokens|At least one group or project is required.'),
-    permissionsError: s__('AccessTokens|Add at least one resource with permissions.'),
-    duplicateTokenName: s__('AccessTokens|%{name} (copy)'),
-    sourceTokenFetchError: s__(
-      'AccessTokens|Failed to load source token. Please fill in the form manually.',
-    ),
-    cancelButton: __('Cancel'),
-    createButton: s__('AccessTokens|Generate token'),
-    createError: s__('AccessTokens|Token generation unsuccessful. Please try again.'),
-    addPermissions: s__('AccessTokens|Add resource permissions'),
-    addPermissionsDescription: s__(
-      'AccessTokens|Add only the %{linkStart}minimum resource and permissions %{linkEnd} needed for your token. Permissions not included in your assigned role have no effect.',
-    ),
-    publicAccessNote: s__(
-      'AccessTokens|Publicly visible resources are accessible without a permission. See the %{linkStart}list of publicly accessible endpoints%{linkEnd}.',
-    ),
   },
   fineGrainedTokensDocPath: helpPagePath('auth/tokens/fine_grained_access_tokens.md'),
   sudoDocPath: helpPagePath('api/rest/authentication.md', { anchor: 'sudo' }),
@@ -379,11 +358,15 @@ export default {
       <page-heading>
         <template #heading>
           <span class="gl-flex">
-            {{ $options.i18n.heading }}
+            {{ s__('AccessTokens|Generate fine-grained token') }}
           </span>
         </template>
         <template #description>
-          {{ $options.i18n.description }}
+          {{
+            s__(
+              'AccessTokens|Fine-grained personal access tokens give you granular control over the specific resources and actions available to the token.',
+            )
+          }}
         </template>
       </page-heading>
 
@@ -391,9 +374,9 @@ export default {
 
       <gl-form v-else class="js-quick-submit">
         <section class="gl-w-full lg:gl-w-1/2">
-          <h2 class="gl-heading-3">{{ $options.i18n.basicInformation }}</h2>
+          <h2 class="gl-heading-3">{{ s__('AcccessTokens|Basic Information') }}</h2>
           <gl-form-group
-            :label="$options.i18n.nameLabel"
+            :label="s__('AccessTokens|Name')"
             label-for="token-name"
             :invalid-feedback="errors.name"
             :state="!errors.name"
@@ -407,7 +390,7 @@ export default {
           </gl-form-group>
 
           <gl-form-group
-            :label="$options.i18n.descriptionLabel"
+            :label="s__('AccessTokens|Description')"
             label-for="token-description"
             :invalid-feedback="errors.description"
             :state="!errors.description"
@@ -431,9 +414,15 @@ export default {
             class="gl-mt-5"
             data-testid="sudo-checkbox"
           >
-            {{ $options.i18n.sudoLabel }}
+            {{ s__('AccessTokens|Use token to act on behalf of other users (sudo)') }}
             <template #help>
-              <gl-sprintf :message="$options.i18n.sudoHelp">
+              <gl-sprintf
+                :message="
+                  s__(
+                    'AccessTokens|Allows the token to %{linkStart}make API requests as another user%{linkEnd}. The token cannot perform actions that are restricted for either the impersonated user or the token itself.',
+                  )
+                "
+              >
                 <template #link="{ content }">
                   <gl-link :href="$options.sudoDocPath" target="_blank">{{ content }}</gl-link>
                 </template>
@@ -454,16 +443,28 @@ export default {
           </personal-access-token-scope-selector>
         </section>
         <section class="gl-mt-8">
-          <h2 class="gl-heading-3 gl-mb-2">{{ $options.i18n.addPermissions }}</h2>
+          <h2 class="gl-heading-3 gl-mb-2">{{ s__('AccessTokens|Add resource permissions') }}</h2>
           <p class="gl-text-subtle">
-            <gl-sprintf :message="$options.i18n.addPermissionsDescription">
+            <gl-sprintf
+              :message="
+                s__(
+                  'AccessTokens|Add only the %{linkStart}minimum resource and permissions %{linkEnd} needed for your token. Permissions not included in your assigned role have no effect.',
+                )
+              "
+            >
               <template #link="{ content }">
                 <gl-link :href="$options.fineGrainedTokensDocPath" target="_blank">
                   {{ content }}
                 </gl-link>
               </template>
             </gl-sprintf>
-            <gl-sprintf :message="$options.i18n.publicAccessNote">
+            <gl-sprintf
+              :message="
+                s__(
+                  'AccessTokens|Publicly visible resources are accessible without a permission. See the %{linkStart}list of publicly accessible endpoints%{linkEnd}.',
+                )
+              "
+            >
               <template #link="{ content }">
                 <gl-link :href="$options.publiclyAccessibleEndpointsDocPath" target="_blank">
                   {{ content }}
@@ -471,7 +472,7 @@ export default {
               </template>
             </gl-sprintf>
           </p>
-          <personal-access-token-permissions-selector
+          <granular-permissions-selector
             v-model="form.permissions"
             :error="errors.permissions"
             :ai-permissions="aiPermissions"
@@ -484,16 +485,16 @@ export default {
                 @permissions-cleared="handlePermissionsCleared"
               />
             </template>
-          </personal-access-token-permissions-selector>
+          </granular-permissions-selector>
         </section>
 
         <div class="settings-sticky-footer gl-flex gl-flex-wrap gl-gap-3">
           <gl-button variant="confirm" :loading="isSubmitting" @click="createGranularToken">
-            {{ $options.i18n.createButton }}
+            {{ s__('AccessTokens|Generate token') }}
           </gl-button>
 
           <gl-button :href="accessTokenTableUrl">
-            {{ $options.i18n.cancelButton }}
+            {{ __('Cancel') }}
           </gl-button>
         </div>
       </gl-form>

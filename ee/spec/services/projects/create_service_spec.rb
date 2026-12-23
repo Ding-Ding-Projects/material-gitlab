@@ -56,6 +56,32 @@ RSpec.describe Projects::CreateService, '#execute', feature_category: :groups_an
     end
   end
 
+  context 'with a template project ID and SHA256 format requested' do
+    let(:extra_params) { { template_project_id: 1, repository_object_format: 'sha256' } }
+
+    it 'does not create the project from the template', :aggregate_failures do
+      expect(::Projects::CreateFromTemplateService).not_to receive(:new)
+
+      expect(created_project).not_to be_persisted
+      expect(created_project.errors[:base]).to contain_exactly(
+        s_('ProjectsNew|Repository object format cannot be SHA-256 when importing a project ' \
+          'or creating it from a template.')
+      )
+    end
+
+    context 'when "support_sha256_repositories" feature flag is disabled' do
+      before do
+        stub_feature_flags(support_sha256_repositories: false)
+      end
+
+      it 'creates a project using the template service' do
+        expect(::Projects::CreateFromTemplateService).to receive_message_chain(:new, :execute)
+
+        response
+      end
+    end
+  end
+
   context 'with use_custom_template explicitly set to false' do
     let(:extra_params) { { use_custom_template: false } }
 
@@ -213,7 +239,7 @@ RSpec.describe Projects::CreateService, '#execute', feature_category: :groups_an
       end
 
       context 'when importing project into a group' do
-        let(:group) { create(:group) }
+        let_it_be(:group) { create(:group) }
         let(:more_params) { { namespace_id: group.id } }
 
         context 'without permissions' do
@@ -224,7 +250,7 @@ RSpec.describe Projects::CreateService, '#execute', feature_category: :groups_an
         end
 
         context 'with sufficient permissions' do
-          before do
+          before_all do
             group.add_maintainer(user)
           end
 
@@ -347,7 +373,7 @@ RSpec.describe Projects::CreateService, '#execute', feature_category: :groups_an
       end
 
       context 'when group has push rule defined' do
-        let!(:group_push_rule) { create(:group_push_rule, group: group, commit_message_regex: 'testing me') }
+        let_it_be(:group_push_rule) { create(:group_push_rule, group: group, commit_message_regex: 'testing me') }
 
         it 'does not error if new columns are created since the last schema load' do
           PushRule.connection.execute('ALTER TABLE push_rules ADD COLUMN foobar boolean')
@@ -361,8 +387,7 @@ RSpec.describe Projects::CreateService, '#execute', feature_category: :groups_an
           expect(project_push_rule).to(
             have_attributes(
               deny_delete_tag: group_push_rule.deny_delete_tag,
-              commit_message_regex: group_push_rule.commit_message_regex,
-              is_sample: false
+              commit_message_regex: group_push_rule.commit_message_regex
             )
           )
           expect(created_project.project_setting.push_rule_id).to eq(project_push_rule.id)
@@ -379,8 +404,7 @@ RSpec.describe Projects::CreateService, '#execute', feature_category: :groups_an
             expect(project_push_rule).to(
               have_attributes(
                 deny_delete_tag: group_push_rule.deny_delete_tag,
-                commit_message_regex: group_push_rule.commit_message_regex,
-                is_sample: false
+                commit_message_regex: group_push_rule.commit_message_regex
               )
             )
             expect(created_project.project_setting.push_rule_id).to eq(project_push_rule.id)
@@ -563,13 +587,10 @@ RSpec.describe Projects::CreateService, '#execute', feature_category: :groups_an
           group.namespace_settings.update!(duo_features_enabled: false, lock_duo_features_enabled: true)
         end
 
-        it 'has the correct settings values through the cascading framework' do
+        it 'has the correct settings values and does not fail during project creation', :aggregate_failures do
           # The project setting should inherit the locked value through cascading
           expect(created_project.project_setting.duo_features_enabled).to be false
           expect(created_project.project_setting.duo_features_enabled_locked_by_ancestor?).to be true
-        end
-
-        it 'does not fail during project creation' do
           expect(created_project.project_setting).to be_valid
           expect(created_project).to be_persisted
         end
@@ -586,10 +607,12 @@ RSpec.describe Projects::CreateService, '#execute', feature_category: :groups_an
             create(:security_orchestration_policy_configuration, project: nil, namespace: group)
           end
 
-          before do
+          before_all do
             create(:security_policy, :approval_policy,
               security_orchestration_policy_configuration: group_configuration)
+          end
 
+          before do
             allow_next_found_instance_of(Security::OrchestrationPolicyConfiguration) do |configuration|
               allow(configuration).to receive(:policy_last_updated_by).and_return(user)
             end
@@ -599,14 +622,12 @@ RSpec.describe Projects::CreateService, '#execute', feature_category: :groups_an
             end
           end
 
-          it 'creates approval rules from group scan result policies', :sidekiq_inline do
+          it 'creates approval rules and security policy bot from group scan result policies',
+            :sidekiq_inline, :aggregate_failures do
             expect(created_project.approval_rules.count).to eq(1)
             expect(created_project.approval_rules.first.security_orchestration_policy_configuration_id).to eq(
               group_configuration.id
             )
-          end
-
-          it 'creates security policy project bot', :sidekiq_inline do
             expect(created_project.security_policy_bot).to be_present
           end
         end
@@ -628,6 +649,244 @@ RSpec.describe Projects::CreateService, '#execute', feature_category: :groups_an
       end
     end
 
+    describe 'Duo Code Review level settings inheritance' do
+      let_it_be_with_reload(:group) { create(:group) }
+      let(:extra_params) { { namespace_id: group.id } }
+
+      before_all do
+        group.add_owner(user)
+        group.namespace_settings.update!(duo_code_review_default_depth: 'standard')
+      end
+
+      it 'copies the group default level to the project' do
+        expect(created_project.project_setting.read_attribute(:duo_code_review_default_depth)).to eq('standard')
+      end
+    end
+
+    describe 'duo_auto_mode_enabled inheritance' do
+      let_it_be_with_reload(:group) { create(:group) }
+
+      before_all do
+        group.add_owner(user)
+      end
+
+      context 'when project is created in a group with duo_auto_mode_enabled set to true' do
+        let(:extra_params) { { namespace_id: group.id } }
+
+        before_all do
+          group.namespace_settings.update!(duo_auto_mode_enabled: true)
+        end
+
+        it 'sets the project duo_auto_mode_enabled to true' do
+          expect(created_project.project_setting.duo_auto_mode_enabled).to be true
+        end
+      end
+
+      context 'when project is created in a group with duo_auto_mode_enabled set to false' do
+        let(:extra_params) { { namespace_id: group.id } }
+
+        before_all do
+          group.namespace_settings.update!(duo_auto_mode_enabled: false)
+        end
+
+        it 'sets the project duo_auto_mode_enabled to false' do
+          expect(created_project.project_setting.duo_auto_mode_enabled).to be false
+        end
+      end
+
+      context 'when project is created in a group with no explicit value' do
+        let(:extra_params) { { namespace_id: group.id } }
+
+        it 'inherits the instance default of true' do
+          expect(created_project.project_setting.duo_auto_mode_enabled).to be true
+        end
+
+        context 'when the instance is off by default' do
+          before do
+            stub_application_setting(duo_auto_mode_enabled: false)
+          end
+
+          it 'sets the project duo_auto_mode_enabled to false' do
+            expect(created_project.project_setting.duo_auto_mode_enabled).to be false
+          end
+        end
+      end
+
+      context 'when project is created in a personal namespace' do
+        it 'inherits the instance default of true' do
+          expect(created_project.project_setting.duo_auto_mode_enabled).to be true
+        end
+
+        context 'when the instance is off by default' do
+          before do
+            stub_application_setting(duo_auto_mode_enabled: false)
+          end
+
+          it 'sets the project duo_auto_mode_enabled to false' do
+            expect(created_project.project_setting.duo_auto_mode_enabled).to be false
+          end
+        end
+
+        context 'when the user namespace has duo_auto_mode_enabled set to false' do
+          let(:current_user) { create(:user) }
+
+          before do
+            current_user.namespace.namespace_settings.update!(duo_auto_mode_enabled: false)
+          end
+
+          it 'sets the project duo_auto_mode_enabled to false' do
+            expect(created_project.project_setting.duo_auto_mode_enabled).to be false
+          end
+        end
+
+        context 'when the instance is always off' do
+          before do
+            stub_application_setting(duo_auto_mode_enabled: false, lock_duo_auto_mode_enabled: true)
+          end
+
+          it 'stores and resolves false', :aggregate_failures do
+            expect(created_project).to be_persisted
+            expect(created_project.project_setting.read_attribute(:duo_auto_mode_enabled)).to be false
+            expect(created_project.project_setting.duo_auto_mode_enabled).to be false
+          end
+        end
+
+        context 'when the instance is always on' do
+          before do
+            stub_application_setting(duo_auto_mode_enabled: true, lock_duo_auto_mode_enabled: true)
+          end
+
+          it 'leaves the stored value and resolves the locked true', :aggregate_failures do
+            expect(created_project).to be_persisted
+            expect(created_project.project_setting.read_attribute(:duo_auto_mode_enabled)).to be false
+            expect(created_project.project_setting.duo_auto_mode_enabled).to be true
+            expect(created_project.project_setting.duo_auto_mode_enabled_locked?).to be true
+          end
+        end
+      end
+
+      context 'when project is created in a group with duo_auto_mode_enabled locked by ancestor' do
+        let(:extra_params) { { namespace_id: group.id } }
+
+        before_all do
+          group.namespace_settings.update!(duo_auto_mode_enabled: true, lock_duo_auto_mode_enabled: true)
+        end
+
+        it 'inherits the locked value through cascading and does not fail', :aggregate_failures do
+          expect(created_project.project_setting.duo_auto_mode_enabled).to be true
+          expect(created_project.project_setting.duo_auto_mode_enabled_locked_by_ancestor?).to be true
+          expect(created_project.project_setting).to be_valid
+        end
+      end
+    end
+
+    describe 'duo_code_suggestions_enabled inheritance' do
+      let_it_be_with_reload(:group) { create(:group) }
+
+      before_all do
+        group.add_owner(user)
+      end
+
+      context 'when project is created in a group with duo_code_suggestions_enabled set to false' do
+        let(:extra_params) { { namespace_id: group.id } }
+
+        before_all do
+          group.namespace_settings.update!(duo_code_suggestions_enabled: false)
+        end
+
+        it 'sets the project duo_code_suggestions_enabled to false' do
+          expect(created_project.project_setting.duo_code_suggestions_enabled).to be false
+        end
+      end
+
+      context 'when project is created in a group with duo_code_suggestions_enabled set to true' do
+        let(:extra_params) { { namespace_id: group.id } }
+
+        before_all do
+          group.namespace_settings.update!(duo_code_suggestions_enabled: true)
+        end
+
+        it 'keeps the project duo_code_suggestions_enabled at the default true' do
+          expect(created_project.project_setting.duo_code_suggestions_enabled).to be true
+        end
+      end
+
+      context 'when project is created in a group with duo_code_suggestions_enabled turned off and locked' do
+        let(:extra_params) { { namespace_id: group.id } }
+
+        before_all do
+          group.namespace_settings.update!(duo_code_suggestions_availability: false)
+        end
+
+        it 'stores false, so the project stays off when only the lock is removed', :aggregate_failures do
+          expect(created_project.project_setting.duo_code_suggestions_enabled_locked_by_ancestor?).to be true
+
+          group.namespace_settings.update!(lock_duo_code_suggestions_enabled: false)
+
+          expect(ProjectSetting.find_by(project_id: created_project.id).duo_code_suggestions_enabled).to be false
+        end
+      end
+    end
+
+    describe 'ai_agent_governance_enforcement inheritance' do
+      let_it_be_with_reload(:group) { create(:group) }
+
+      before_all do
+        group.add_owner(user)
+      end
+
+      context 'when project is created in a group set to enforce' do
+        let(:extra_params) { { namespace_id: group.id } }
+
+        before_all do
+          group.namespace_settings.update!(ai_agent_governance_enforcement: 2)
+        end
+
+        it 'stores the group value on the project' do
+          expect(created_project.project_setting.read_attribute(:ai_agent_governance_enforcement)).to eq(2)
+        end
+      end
+
+      context 'when project is created in a group that inherits from the instance' do
+        let(:extra_params) { { namespace_id: group.id } }
+
+        before do
+          stub_application_setting(ai_agent_governance_enforcement: 1)
+        end
+
+        it 'stores the instance value on the project' do
+          expect(created_project.project_setting.read_attribute(:ai_agent_governance_enforcement)).to eq(1)
+        end
+      end
+
+      context 'when project is created in a group that locks it' do
+        let(:extra_params) { { namespace_id: group.id } }
+
+        before_all do
+          group.namespace_settings.update!(
+            ai_agent_governance_enforcement: 2,
+            lock_ai_agent_governance_enforcement: true
+          )
+        end
+
+        it 'reads the locked value and does not fail', :aggregate_failures do
+          expect(created_project.project_setting.ai_agent_governance_enforcement).to eq(2)
+          expect(created_project.project_setting.ai_agent_governance_enforcement_locked_by_ancestor?).to be true
+          expect(created_project).to be_persisted
+        end
+      end
+
+      context 'when project is created in a user namespace' do
+        before do
+          stub_application_setting(ai_agent_governance_enforcement: 2)
+        end
+
+        it 'keeps the default value instead of copying the unlocked instance value' do
+          expect(created_project.project_setting.read_attribute(:ai_agent_governance_enforcement)).to eq(0)
+        end
+      end
+    end
+
     describe 'ai_audit_events_storage_enabled inheritance' do
       let_it_be_with_reload(:group) { create(:group) }
 
@@ -644,6 +903,25 @@ RSpec.describe Projects::CreateService, '#execute', feature_category: :groups_an
 
         it 'sets the project ai_audit_events_storage_enabled to true' do
           expect(created_project.project_setting.ai_audit_events_storage_enabled).to be true
+        end
+      end
+
+      context 'when the group has storage on and AI Governance settings off' do
+        let(:extra_params) { { namespace_id: group.id } }
+
+        before_all do
+          group.namespace_settings.update!(ai_audit_events_storage_enabled: true)
+          group.namespace_settings.update!(ai_governance_enabled: false, ai_governance_mcp_auditing_enabled: false)
+        end
+
+        it 'copies the group values instead of syncing them from storage' do
+          expect(created_project.project_setting).to have_attributes(
+            ai_audit_events_storage_enabled: true,
+            ai_governance_enabled: false,
+            ai_governance_dap_dashboard_enabled: true,
+            ai_governance_external_agents_dashboard_enabled: true,
+            ai_governance_mcp_auditing_enabled: false
+          )
         end
       end
 
@@ -688,13 +966,213 @@ RSpec.describe Projects::CreateService, '#execute', feature_category: :groups_an
           )
         end
 
-        it 'has the correct settings values through the cascading framework' do
+        it 'has the correct settings values and does not fail during project creation', :aggregate_failures do
           # The project setting should inherit the locked value through cascading
           expect(created_project.project_setting.ai_audit_events_storage_enabled).to be true
           expect(created_project.project_setting.ai_audit_events_storage_enabled_locked_by_ancestor?).to be true
+          expect(created_project.project_setting).to be_valid
+          expect(created_project).to be_persisted
+        end
+      end
+    end
+
+    describe 'ai_governance_enabled inheritance' do
+      let_it_be_with_reload(:group) { create(:group) }
+
+      before_all do
+        group.add_owner(user)
+      end
+
+      context 'when project is created in a group with ai_governance_enabled set to true' do
+        let(:extra_params) { { namespace_id: group.id } }
+
+        before_all do
+          group.namespace_settings.update!(ai_governance_enabled: true)
         end
 
-        it 'does not fail during project creation' do
+        it 'sets the project ai_governance_enabled to true' do
+          expect(created_project.project_setting.ai_governance_enabled).to be true
+        end
+      end
+
+      context 'when project is created in a group with ai_governance_enabled set to false' do
+        let(:extra_params) { { namespace_id: group.id } }
+
+        before_all do
+          group.namespace_settings.update!(ai_governance_enabled: false)
+        end
+
+        it 'sets the project ai_governance_enabled to false' do
+          expect(created_project.project_setting.ai_governance_enabled).to be false
+        end
+      end
+
+      context 'when project is created in a group with ai_governance_enabled set to nil' do
+        let(:extra_params) { { namespace_id: group.id } }
+
+        before_all do
+          group.namespace_settings.update!(ai_governance_enabled: nil)
+          ::Gitlab::CurrentSettings.current_application_settings.update!(ai_governance_enabled: true)
+        end
+
+        it 'sets the project ai_governance_enabled to the group inherited value from application settings' do
+          expect(created_project.project_setting.ai_governance_enabled).to be true
+        end
+      end
+
+      context 'when project is created in a user namespace (no parent group)' do
+        it 'keeps the default value for ai_governance_enabled (false)' do
+          expect(created_project.project_setting.ai_governance_enabled).to be false
+        end
+      end
+
+      context 'when project is created in a group with ai_governance_enabled locked by ancestor' do
+        let(:extra_params) { { namespace_id: group.id } }
+
+        before_all do
+          group.namespace_settings.update!(
+            ai_governance_enabled: true,
+            lock_ai_governance_enabled: true
+          )
+        end
+
+        it 'has the correct settings values and does not fail during project creation', :aggregate_failures do
+          expect(created_project.project_setting.ai_governance_enabled).to be true
+          expect(created_project.project_setting.ai_governance_enabled_locked_by_ancestor?).to be true
+          expect(created_project.project_setting).to be_valid
+          expect(created_project).to be_persisted
+        end
+      end
+    end
+
+    describe 'AI Governance sub-settings inheritance' do
+      using RSpec::Parameterized::TableSyntax
+
+      let_it_be_with_reload(:group) { create(:group) }
+
+      before_all do
+        group.add_owner(user)
+      end
+
+      where(:setting) do
+        %i[
+          ai_governance_dap_dashboard_enabled
+          ai_governance_external_agents_dashboard_enabled
+          ai_governance_mcp_auditing_enabled
+        ]
+      end
+
+      with_them do
+        context 'when project is created in a group with the setting set to true' do
+          let(:extra_params) { { namespace_id: group.id } }
+
+          before do
+            group.namespace_settings.update!(setting => true)
+          end
+
+          it 'sets the project setting to true' do
+            expect(created_project.project_setting.public_send(setting)).to be true
+          end
+        end
+
+        context 'when project is created in a group with the setting set to nil' do
+          let(:extra_params) { { namespace_id: group.id } }
+
+          before do
+            group.namespace_settings.update!(setting => nil)
+            ::Gitlab::CurrentSettings.current_application_settings.update!(setting => true)
+          end
+
+          it 'sets the project setting to the value inherited from application settings' do
+            expect(created_project.project_setting.public_send(setting)).to be true
+          end
+        end
+
+        context 'when project is created in a user namespace (no parent group)' do
+          it 'keeps the default value (false)' do
+            expect(created_project.project_setting.public_send(setting)).to be false
+          end
+        end
+
+        context 'when project is created in a group with the setting locked' do
+          let(:extra_params) { { namespace_id: group.id } }
+
+          before do
+            group.namespace_settings.update!(setting => true, "lock_#{setting}" => true)
+          end
+
+          it 'inherits the locked value and creates the project', :aggregate_failures do
+            expect(created_project.project_setting.public_send(setting)).to be true
+            expect(created_project.project_setting.public_send(:"#{setting}_locked_by_ancestor?")).to be true
+            expect(created_project).to be_persisted
+          end
+        end
+      end
+    end
+
+    describe 'duo_scheduled_triggers_enabled inheritance' do
+      let_it_be_with_reload(:group) { create(:group) }
+
+      before_all do
+        group.add_owner(user)
+      end
+
+      context 'when project is created in a group with duo_scheduled_triggers_enabled set to false' do
+        let(:extra_params) { { namespace_id: group.id } }
+
+        before_all do
+          group.namespace_settings.update!(duo_scheduled_triggers_enabled: false)
+        end
+
+        it 'sets the project duo_scheduled_triggers_enabled to false' do
+          expect(created_project.project_setting.duo_scheduled_triggers_enabled).to be false
+        end
+      end
+
+      context 'when project is created in a group with duo_scheduled_triggers_enabled set to true' do
+        let(:extra_params) { { namespace_id: group.id } }
+
+        before_all do
+          group.namespace_settings.update!(duo_scheduled_triggers_enabled: true)
+        end
+
+        it 'sets the project duo_scheduled_triggers_enabled to true' do
+          expect(created_project.project_setting.duo_scheduled_triggers_enabled).to be true
+        end
+      end
+
+      context 'when project is created in a group with duo_scheduled_triggers_enabled set to nil' do
+        let(:extra_params) { { namespace_id: group.id } }
+
+        before_all do
+          group.namespace_settings.update!(duo_scheduled_triggers_enabled: nil)
+          ::Gitlab::CurrentSettings.current_application_settings.update!(duo_scheduled_triggers_enabled: false)
+        end
+
+        it 'sets the project duo_scheduled_triggers_enabled to the group inherited value from application settings' do
+          expect(created_project.project_setting.duo_scheduled_triggers_enabled).to be false
+        end
+      end
+
+      context 'when project is created in a user namespace (no parent group)' do
+        it 'keeps the default value for duo_scheduled_triggers_enabled (true)' do
+          expect(created_project.project_setting.duo_scheduled_triggers_enabled).to be true
+        end
+      end
+
+      context 'when project is created in a group with duo_scheduled_triggers_enabled locked by ancestor' do
+        let(:extra_params) { { namespace_id: group.id } }
+
+        before_all do
+          group.namespace_settings.update!(
+            duo_scheduled_triggers_enabled: false,
+            lock_duo_scheduled_triggers_enabled: true
+          )
+        end
+
+        it 'has the correct settings values and does not fail during project creation', :aggregate_failures do
+          expect(created_project.project_setting.duo_scheduled_triggers_enabled).to be false
+          expect(created_project.project_setting.duo_scheduled_triggers_enabled_locked_by_ancestor?).to be true
           expect(created_project.project_setting).to be_valid
           expect(created_project).to be_persisted
         end
@@ -705,49 +1183,51 @@ RSpec.describe Projects::CreateService, '#execute', feature_category: :groups_an
       let_it_be(:admin_bot) { create(:user, :admin_bot, :admin) }
       let_it_be_with_reload(:group) { create(:group) }
       let_it_be(:framework) { create(:compliance_framework, namespace: group, name: 'GDPR') }
-      let_it_be(:framework_two) { create(:compliance_framework, namespace: group, name: 'HIPAA') }
       let(:extra_params) { { namespace_id: group.id } }
 
-      context 'when default compliance framework is set at the root namespace' do
-        before do
+      context 'when the root namespace has owners' do
+        before_all do
           group.add_owner(user)
           group.add_owner(admin_bot)
-          group.namespace_settings.update!(default_compliance_framework_id: framework.id)
         end
 
-        it 'sets the default compliance framework for new projects when licensed', :sidekiq_inline do
-          stub_licensed_features(custom_compliance_frameworks: true, compliance_framework: true)
+        context 'when default compliance framework is set at the root namespace' do
+          before_all do
+            group.namespace_settings.update!(default_compliance_framework_id: framework.id)
+          end
 
-          expect(::ComplianceManagement::UpdateDefaultFrameworkWorker).to receive(:perform_async).with(
-            user.id,
-            anything,
-            framework.id
-          ).and_call_original
+          it 'sets the default compliance framework for new projects when licensed', :sidekiq_inline do
+            stub_licensed_features(custom_compliance_frameworks: true, compliance_framework: true)
 
-          expect(created_project.compliance_management_frameworks.first.id).to eq(framework.id)
-          expect(created_project.compliance_management_frameworks.first.name).to eq('GDPR')
+            expect(::ComplianceManagement::UpdateDefaultFrameworkWorker).to receive(:perform_async).with(
+              user.id,
+              anything,
+              framework.id
+            ).and_call_original
+
+            expect(created_project.compliance_management_frameworks.first.id).to eq(framework.id)
+            expect(created_project.compliance_management_frameworks.first.name).to eq('GDPR')
+          end
+
+          it 'does not set the default compliance framework for new projects when not licensed' do
+            expect(::ComplianceManagement::UpdateDefaultFrameworkWorker).not_to receive(:perform_async)
+
+            expect(created_project.compliance_framework_settings).to eq([])
+          end
         end
 
-        it 'does not set the default compliance framework for new projects when not licensed' do
-          expect(::ComplianceManagement::UpdateDefaultFrameworkWorker).not_to receive(:perform_async)
+        context 'when default compliance framework is not set at the root namespace' do
+          before_all do
+            group.namespace_settings.update!(default_compliance_framework_id: nil)
+          end
 
-          expect(created_project.compliance_framework_settings).to eq([])
-        end
-      end
+          it 'does not set the default compliance framework for new projects' do
+            stub_licensed_features(custom_compliance_frameworks: true, compliance_framework: true)
 
-      context 'when default compliance framework is not set at the root namespace' do
-        before do
-          group.add_owner(user)
-          group.add_owner(admin_bot)
-          group.namespace_settings.update!(default_compliance_framework_id: nil)
-        end
+            expect(::ComplianceManagement::UpdateDefaultFrameworkWorker).not_to receive(:perform_async)
 
-        it 'does not set the default compliance framework for new projects' do
-          stub_licensed_features(custom_compliance_frameworks: true, compliance_framework: true)
-
-          expect(::ComplianceManagement::UpdateDefaultFrameworkWorker).not_to receive(:perform_async)
-
-          expect(created_project.compliance_framework_settings).to eq([])
+            expect(created_project.compliance_framework_settings).to eq([])
+          end
         end
       end
 
@@ -767,7 +1247,7 @@ RSpec.describe Projects::CreateService, '#execute', feature_category: :groups_an
       let(:extra_params) { { namespace_id: group.id } }
 
       context 'when project belongs to a group', :sidekiq_inline do
-        before do
+        before_all do
           group.add_maintainer(user)
         end
 
@@ -813,7 +1293,7 @@ RSpec.describe Projects::CreateService, '#execute', feature_category: :groups_an
       let_it_be_with_reload(:sub_group) { create(:group, parent: group) }
       let(:extra_params) { { namespace_id: sub_group.id } }
 
-      before do
+      before_all do
         group.add_owner(user)
       end
 
@@ -867,7 +1347,7 @@ RSpec.describe Projects::CreateService, '#execute', feature_category: :groups_an
       let_it_be_with_reload(:sub_group) { create(:group, parent: group) }
       let(:extra_params) { { namespace_id: group.id } }
 
-      before do
+      before_all do
         group.add_owner(user)
       end
 
@@ -957,6 +1437,50 @@ RSpec.describe Projects::CreateService, '#execute', feature_category: :groups_an
       end
     end
 
+    context 'with inherited service accounts' do
+      let_it_be(:group) { create(:group, owners: user) }
+      let_it_be(:subgroup) { create(:group, parent: group) }
+
+      let(:worker) { ::Ai::Catalog::ItemConsumers::SyncProjectServiceAccountsWorker }
+      let(:extra_params) { { namespace_id: subgroup.id } }
+
+      before do
+        allow(worker).to receive(:perform_async)
+      end
+
+      context 'when the top-level group has an inheritance consumer' do
+        before_all do
+          create(:ai_catalog_item_consumer, :inheritance, group: group)
+        end
+
+        it 'queues adding the inherited service accounts to the project' do
+          response
+
+          expect(worker).to have_received(:perform_async).with(user.id, [created_project.id])
+        end
+
+        context 'when the ai_catalog_group_inherited_consumers feature flag is disabled' do
+          before do
+            stub_feature_flags(ai_catalog_group_inherited_consumers: false)
+          end
+
+          it 'does not queue adding inherited service accounts' do
+            response
+
+            expect(worker).not_to have_received(:perform_async)
+          end
+        end
+      end
+
+      context 'when the top-level group has no inheritance consumer' do
+        it 'does not queue adding inherited service accounts' do
+          response
+
+          expect(worker).not_to have_received(:perform_async)
+        end
+      end
+    end
+
     context 'with sync foundational flows from namespace' do
       let_it_be(:group) { create(:group) }
       let(:extra_params) { { namespace_id: group.id } }
@@ -965,37 +1489,92 @@ RSpec.describe Projects::CreateService, '#execute', feature_category: :groups_an
         group.add_owner(user)
       end
 
-      context 'when duo_foundational_flows_enabled is true' do
+      context 'when the project settings allow foundational flows' do
         let(:service_double) { instance_double(::Ai::Catalog::Flows::SyncFoundationalFlowsService, execute: true) }
-        let(:catalog_item_ids) { [1, 2, 3] }
 
         it 'syncs foundational flows from namespace' do
-          allow_any_instance_of(Project) do |project|
-            allow(project).to receive_messages(duo_foundational_flows_enabled: true,
-              enabled_flow_catalog_item_ids: catalog_item_ids)
-          end
-
-          expect_any_instance_of(Project) do |project|
-            expect(project).to receive(:sync_enabled_foundational_flows!).with(catalog_item_ids)
-          end
+          allow(::Ai::Catalog::Flows::SystemProvisioningAuthorization)
+            .to receive(:disabled_by_settings?).with(an_instance_of(Project)).and_return(false)
 
           expect(::Ai::Catalog::Flows::SyncFoundationalFlowsService)
-            .to receive(:new).with(an_instance_of(Project), current_user: user).and_return(service_double)
+            .to receive(:new)
+            .with(an_instance_of(Project), current_user: user, provisioning_mode: :system_provisioned)
+            .and_return(service_double)
           expect(service_double).to receive(:execute)
 
           response
         end
       end
 
-      context 'when duo_foundational_flows_enabled is false' do
+      context 'when the project settings rule out foundational flows' do
         it 'does not sync foundational flows' do
-          allow_next_instance_of(Project) do |project|
-            allow(project).to receive(:duo_foundational_flows_enabled).and_return(false)
-          end
+          allow(::Ai::Catalog::Flows::SystemProvisioningAuthorization)
+            .to receive(:disabled_by_settings?).with(an_instance_of(Project)).and_return(true)
 
           expect(::Ai::Catalog::Flows::SyncFoundationalFlowsService).not_to receive(:new)
 
           response
+        end
+      end
+
+      context 'when a Developer creates a project with a system-provisioned foundational flow' do
+        let(:current_user) { developer }
+        let(:developer) { create(:user) }
+        let(:foundational_flow) do
+          create(
+            :ai_catalog_flow,
+            :public,
+            :with_released_version,
+            organization: group.organization,
+            foundational_flow_reference: 'developer/v1'
+          )
+        end
+
+        let(:service_account) do
+          create(:service_account, provisioned_by_group: group, composite_identity_enforced: true)
+        end
+
+        let!(:parent_consumer) do
+          create(:ai_catalog_item_consumer, group: group, item: foundational_flow, service_account: service_account)
+        end
+
+        before do
+          mutable_group = Group.find(group.id)
+          mutable_group.update!(project_creation_level: Gitlab::Access::DEVELOPER_PROJECT_ACCESS)
+          mutable_group.add_developer(developer)
+          mutable_group.namespace_settings.update!(duo_foundational_flows_enabled: true, duo_features_enabled: true)
+          create(:ai_catalog_enabled_foundational_flow, :for_namespace,
+            namespace: group, catalog_item: foundational_flow)
+          allow(::Gitlab::Llm::StageCheck).to receive(:available?).and_return(true)
+        end
+
+        it 'materializes the complete group configuration without elevating the creator', :aggregate_failures do
+          expect(Ability.allowed?(developer, :provision_ai_catalog, group)).to be(false)
+
+          expect(created_project).to be_persisted
+          expect(created_project.enabled_flow_catalog_item_ids).to contain_exactly(foundational_flow.id)
+
+          consumer = Ai::Catalog::ItemConsumer.find_by!(project: created_project, item: foundational_flow)
+          membership = created_project.members.find_by!(user: service_account)
+
+          expect(consumer.parent_item_consumer).to eq(parent_consumer)
+          expect(consumer.flow_triggers).to be_present
+          expect(membership).to have_attributes(
+            access_level: Gitlab::Access::DEVELOPER,
+            created_by_id: nil
+          )
+          expect(created_project.team.max_member_access(developer.id)).to eq(Gitlab::Access::DEVELOPER)
+        end
+
+        context 'when the system-provisioned parent has no service account' do
+          before do
+            parent_consumer.update!(service_account: nil)
+          end
+
+          it 'keeps project creation successful without creating a partial child consumer' do
+            expect(created_project).to be_persisted
+            expect(Ai::Catalog::ItemConsumer.exists?(project: created_project, item: foundational_flow)).to be(false)
+          end
         end
       end
     end

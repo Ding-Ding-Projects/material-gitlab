@@ -4,6 +4,7 @@ module EE
   module Groups
     module TransferService
       extend ::Gitlab::Utils::Override
+      include ::Gitlab::Utils::StrongMemoize
 
       PROJECT_QUERY_BATCH_SIZE = 1000
       GROUP_QUERY_BATCH_SIZE = 1000
@@ -30,13 +31,9 @@ module EE
 
       override :proceed_to_transfer
       def proceed_to_transfer
-        # Transfer is different from destroy: the base service doesn't
-        # walk into child groups or projects. It just moves THIS group
-        # to a new parent, but doing so quietly changes the root
-        # ancestor (and therefore the OpenBao paths) for every
-        # descendant too. So we need to handle each one ourselves:
-        # this group, every subgroup beneath it, and every project in
-        # the tree.
+        # The base service moves only THIS group. A root change also changes
+        # the OpenBao paths of every descendant, so we handle the whole
+        # subtree. A move inside the same root keeps the paths and the SMs.
         #
         # Each SM row carries the OLD `organization_id` and OLD
         # `root_namespace_id` in its denormalized columns (set on SM
@@ -52,14 +49,34 @@ module EE
         # (gitlab-org/gitlab#600120) sweeps anything left in a
         # transient state.
         old_full_path = group.full_path
+        # Read before `super`, because the move changes the root.
+        old_root_ancestor_id = group.root_ancestor.id
+
+        # Outside the transfer's transaction, so the batches commit one by one and a lock retry
+        # does not repeat them. A failed transfer loses the hierarchy, which a sync restores.
+        workday_integration&.delete_workforce_hierarchy
 
         super.tap do
           log_group_transfer_audit_event(old_full_path)
-          bulk_initiate_secrets_manager_deprovisions
+          bulk_initiate_secrets_manager_deprovisions(old_root_ancestor_id)
         end
       end
 
       private
+
+      override :update_group_attributes
+      def update_group_attributes
+        old_ancestor_ids = group.ancestor_ids
+
+        super
+
+        ::Namespaces::ClearMovedDuoTemplateProjectsService.new(
+          ::Namespaces::TemplateSetting.with_namespace_ids(old_ancestor_ids)
+        ).execute
+        top_level_group_limit.record_creation!(group)
+      rescue ::Namespaces::TopLevelGroupLimit::ExceededError
+        raise_transfer_error(:user_exceeded_top_level_group_limit)
+      end
 
       override :add_owner_on_transferred_group
       def add_owner_on_transferred_group
@@ -72,11 +89,34 @@ module EE
         group.saml_provider.present? || group.scim_auth_access_token.present?
       end
 
-      # Bulk-destroys SMs across the transferred subtree. The AFTER
-      # DELETE trigger handles task creation per row; no Sidekiq
-      # enqueue happens here because cron picks the trigger-created
-      # tasks up via the `:unprocessed` scope within ~1 minute.
-      def bulk_initiate_secrets_manager_deprovisions
+      override :update_integrations
+      def update_integrations
+        remove_workday_integration
+
+        super
+      end
+
+      # @note The integration and its workforce hierarchy belong to a top-level group. On a
+      #   subgroup they are hidden and can no longer be opened or reset, so they are removed.
+      def remove_workday_integration
+        return unless workday_integration
+
+        workday_integration.destroy!
+
+        ::Integrations::AuditService
+          .new(integration: workday_integration, author: current_user, action: :deleted).execute
+      end
+
+      def workday_integration
+        new_parent_group && ::Integrations::Workday.find_for_group(group)
+      end
+      strong_memoize_attr :workday_integration
+
+      # @note Runs after the transfer commits, and only when the root namespace changed.
+      #   The AFTER DELETE trigger creates a task per row, and the maintenance cron picks the tasks up.
+      def bulk_initiate_secrets_manager_deprovisions(old_root_ancestor_id)
+        return if old_root_ancestor_id == group.root_ancestor.id
+
         group.self_and_descendants.each_batch(of: GROUP_QUERY_BATCH_SIZE) do |groups|
           ::SecretsManagement::GroupSecretsManagers::InitiateDeprovisionService.bulk_initiate_for_groups(groups)
         end
@@ -87,14 +127,19 @@ module EE
       end
 
       def user_exceeded_top_level_group_limit?
-        return false if current_user.exempt_from_top_level_group_limit?
         return false if new_parent_group
+        return top_level_group_limit.exceeded? if ::Namespaces::TopLevelGroupLimit.enabled?
+        return false if ::Namespaces::TopLevelGroupLimit.exempt?(current_user)
 
         if group.namespace_details.creator.present?
-          group.namespace_details.creator.enforce_top_level_group_limit?
+          ::Namespaces::TopLevelGroupLimit.reached?(group.namespace_details.creator)
         else
-          current_user.enforce_top_level_group_limit?
+          ::Namespaces::TopLevelGroupLimit.reached?(current_user)
         end
+      end
+
+      def top_level_group_limit
+        @top_level_group_limit ||= ::Namespaces::TopLevelGroupLimit.new(current_user)
       end
 
       def log_group_transfer_audit_event(old_full_path)
@@ -130,11 +175,18 @@ module EE
 
         # If zoekt is not enabled then we must not do db query as we will skip all zoekt related steps
         old_namespace_had_zoekt_enabled = ::Namespace.find_by_id(old_root_ancestor_id)&.use_zoekt? if zoekt_enabled
+        delete_from_old_zoekt_index = old_namespace_had_zoekt_enabled && old_root_ancestor_id != group.root_ancestor.id
+        index_in_new_root = group.root_ancestor.use_zoekt? if zoekt_enabled
 
         group.all_projects.each_batch(of: PROJECT_QUERY_BATCH_SIZE) do |projects|
+          # The Zoekt job context reads each project's organization, namespace and full path.
+          # rubocop:disable CodeReuse/ActiveRecord -- Avoids an N+1 per batch from each_batch
+          projects = projects.preload(:route, :organization, :namespace) if zoekt_enabled
+          # rubocop:enable CodeReuse/ActiveRecord
+
           projects.each do |project|
-            if zoekt_enabled && old_root_ancestor_id != project.root_namespace.id
-              process_zoekt_project(old_root_ancestor_id, old_namespace_had_zoekt_enabled, project)
+            if zoekt_enabled
+              process_zoekt_project(old_root_ancestor_id, delete_from_old_zoekt_index, index_in_new_root, project)
             end
 
             process_elasticsearch_project(project, elasticsearch_limit_indexing_enabled)
@@ -144,49 +196,62 @@ module EE
           end
         end
 
-        process_wikis(group)
-
-        process_group_associations(old_root_ancestor_id, group) # Epics and WorkItems
+        process_group_associations(old_root_ancestor_id, group)
 
         sync_security_policies(group, current_user)
+        sync_inherited_service_accounts(old_root_ancestor_id)
 
-        remove_knowledge_graph_enabled_namespace
+        remove_orbit_namespace_records
+      end
+
+      def sync_inherited_service_accounts(old_root_ancestor_id)
+        ::Ai::Catalog::ItemConsumers::SyncTransferredProjectsService.new(
+          group.all_projects,
+          old_root_namespace_id: old_root_ancestor_id,
+          new_root_namespace_id: group.root_ancestor.id,
+          current_user: current_user
+        ).execute
       end
 
       def sync_security_policies(group, current_user)
-        return unless group.licensed_feature_available?(:security_orchestration_policies)
+        return unless ::Security::PolicyAvailability.available?(group, :security_orchestration_policies)
 
         ::Security::Policies::GroupTransferWorker.perform_async(group.id, current_user.id)
       end
 
-      def remove_knowledge_graph_enabled_namespace
+      def remove_orbit_namespace_records
         return if group.root?
 
         group.knowledge_graph_enabled_namespace&.destroy
+        group.orbit_namespace_enrollment&.destroy
       end
 
       def update_project_settings(updated_project_ids)
         ::ProjectSetting.for_projects(updated_project_ids).update_all(legacy_open_source_license_available: false)
       end
 
-      def process_zoekt_project(old_root_ancestor_id, old_namespace_had_zoekt_enabled, project)
-        if old_namespace_had_zoekt_enabled
-          ::Search::Zoekt.delete_async(project.id, root_namespace_id: old_root_ancestor_id)
-        end
+      def process_zoekt_project(old_root_ancestor_id, delete_from_old_zoekt_index, index_in_new_root, project)
+        return unless delete_from_old_zoekt_index || index_in_new_root
 
-        ::Search::Zoekt.index_async(project.id) if project.use_zoekt?
+        ::Search::Zoekt.with_project_context(project) do
+          if delete_from_old_zoekt_index
+            ::Search::Zoekt.delete_async(project.id, root_namespace_id: old_root_ancestor_id)
+          end
+
+          ::Search::Zoekt.index_async(project.id) if index_in_new_root
+        end
       end
 
       # Schedules deletion of stale ES documents for all project-scoped index types after a group
-      # transfer. Uses task: :all so that DeleteWorker fans out to each PROJECT_TASK, respecting
+      # transfer. Uses the 'all' task so that DeleteWorker fans out to each PROJECT_TASK, respecting
       # any per-task migration guards (e.g. create_vulnerability_reads_index).
       def delete_project_associations_with_old_routing(project)
         return unless ::Gitlab::CurrentSettings.elasticsearch_indexing?
 
         ::Search::Elastic::DeleteWorker.perform_async(
-          task: :all,
-          traversal_id: project.namespace.elastic_namespace_ancestry, # new traversal_id after transfer
-          project_id: project.id
+          'task' => 'all',
+          'traversal_id' => project.namespace.elastic_namespace_ancestry, # new traversal_id after transfer
+          'project_id' => project.id
         )
       end
 
@@ -206,12 +271,9 @@ module EE
 
         sync_transferred_groups(group, old_root_ancestor_id, root_ancestor_changed)
 
-        if group.use_elasticsearch? && group.licensed_feature_available?(:epics)
-          group.self_and_descendants.each_batch do |group_batch|
-            ::Epic.in_selected_groups(group_batch).each_batch do |epics|
-              ::Elastic::ProcessInitialBookkeepingService.track!(*epics)
-            end
-          end
+        if group.use_elasticsearch?
+          process_wikis(group)
+          process_epics_and_milestones(group)
         end
 
         return unless root_ancestor_changed
@@ -219,13 +281,28 @@ module EE
         ::Search::ElasticGroupAssociationDeletionWorker.perform_async(
           group.id,
           old_root_ancestor_id,
-          { include_descendants: true }
+          { 'include_descendants' => true }
         )
       end
 
-      def process_wikis(group)
-        return unless group.use_elasticsearch?
+      def process_epics_and_milestones(group)
+        epics_available = group.licensed_feature_available?(:epics)
 
+        group.self_and_descendants.each_batch do |group_batch|
+          if epics_available
+            ::Epic.in_selected_groups(group_batch).each_batch do |epics|
+              ::Elastic::ProcessInitialBookkeepingService.track!(*epics)
+            end
+          end
+
+          milestones = ::Milestone.of_groups(group_batch.pluck_primary_key).with_group.order_by_group_and_id
+          ::Gitlab::Pagination::Keyset::Iterator.new(scope: milestones).each_batch do |batch|
+            ::Elastic::ProcessInitialBookkeepingService.track!(*batch)
+          end
+        end
+      end
+
+      def process_wikis(group)
         group.self_and_descendants.find_each.with_index do |grp, idx|
           interval = idx % ElasticWikiIndexerWorker::MAX_JOBS_PER_HOUR
           ElasticWikiIndexerWorker.perform_in(interval, grp.id, grp.class.name, { 'force' => true })
@@ -305,9 +382,9 @@ module EE
 
           if root_ancestor_changed
             ::Search::Elastic::DeleteWorker.perform_async(
-              task: :delete_groups,
-              group_ids: groups.map(&:id),
-              ancestor_id: old_root_ancestor_id
+              'task' => 'delete_groups',
+              'group_ids' => groups.map(&:id),
+              'ancestor_id' => old_root_ancestor_id
             )
           end
 

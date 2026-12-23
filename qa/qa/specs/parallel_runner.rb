@@ -92,6 +92,11 @@ module QA
           "--type", "rspec",
           "-n", parallel_processes.to_s,
           "--runtime-log", RUNTIME_LOG_FILE,
+          # Spec files excluded by tags, like knapsack's leftover specs, have no runtime. Without these options,
+          # parallel_tests groups by file size when a third of the files have none, or counts each as an average file.
+          "--group-by", "runtime",
+          "--allowed-missing", "100",
+          "--unknown-runtime", "0.01",
           "--serialize-stdout",
           '--first-is-1',
           "--combine-stderr"

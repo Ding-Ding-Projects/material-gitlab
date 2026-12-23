@@ -7,5 +7,5 @@ RSpec.describe Resolvers::Geo::ContainerRepositoryRegistriesResolver, feature_ca
     stub_container_registry_config(enabled: true)
   end
 
-  it_behaves_like 'a Geo registries resolver', :geo_container_repository_registry
+  it_behaves_like 'a Geo registries resolver'
 end

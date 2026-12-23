@@ -33,7 +33,7 @@ module EE
               container_html_options: { testid: 'admin-monitoring-audit-logs-link' }
             ) do
               ::License.feature_available?(:admin_audit_log) &&
-                can?(current_user, :read_admin_audit_log)
+                Ability.allowed?(current_user, :read_admin_audit_log)
             end
           end
 

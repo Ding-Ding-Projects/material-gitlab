@@ -7,6 +7,7 @@ import getNamespaceProjects from 'ee/graphql_shared/queries/get_namespace_projec
 import { glListenersMixin } from '~/lib/utils/vue3compat/gl_listeners_mixin';
 
 export default {
+  name: 'StandardsAdherenceReportProjectToken',
   separator: '::',
   components: {
     BaseToken,

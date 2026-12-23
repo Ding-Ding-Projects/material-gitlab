@@ -2,7 +2,7 @@ import ProtectedBadge from './protected_badge.vue';
 
 export default {
   component: ProtectedBadge,
-  title: 'vue_shared/badges/protected-badge',
+  title: 'vue_shared/components/badges/protected_badge',
 };
 
 const template = `

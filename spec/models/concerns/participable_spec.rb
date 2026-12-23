@@ -148,8 +148,7 @@ RSpec.describe Participable, feature_category: :team_planning do
         it 'filters participants based on confidential issue access' do
           allow(model).to receive(:participant_attrs).and_return([:foo, :bar])
 
-          allow(instance).to receive(:foo).and_return(user1)
-          allow(instance).to receive(:bar).and_return(user2)
+          allow(instance).to receive_messages(foo: user1, bar: user2)
 
           expect(instance.participants(user2)).to contain_exactly(user2)
         end
@@ -160,10 +159,12 @@ RSpec.describe Participable, feature_category: :team_planning do
           allow(model).to receive(:participant_attrs).and_return([:foo, :bar])
 
           allow(instance).to receive_message_chain(:model_name, :element) { 'class' }
-          allow(instance).to receive(:confidential?).and_return(true)
-          allow(instance).to receive(:resource_parent).and_return(private_project)
-          allow(instance).to receive(:foo).and_return(user1)
-          allow(instance).to receive(:bar).and_return(user2)
+          allow(instance).to receive_messages(
+            confidential?: true,
+            resource_parent: private_project,
+            foo: user1,
+            bar: user2
+          )
           expect(instance).to receive(:project).exactly(4).and_return(private_project)
 
           expect(instance.participants(user2)).to contain_exactly(user1, user2)
@@ -225,13 +226,93 @@ RSpec.describe Participable, feature_category: :team_planning do
         note3 = build(:system_note, author: user1, note: "assigned to #{user2.to_reference}")
         note4 = build(:note, author: user2)
 
-        allow(instance).to receive(:project).and_return(project)
         allow(instance).to receive_message_chain(:model_name, :element) { 'class' }
-        allow(instance).to receive(:notes).and_return([note1, note2, note3, note4])
+        allow(instance).to receive_messages(project: project, notes: [note1, note2, note3, note4])
 
         allow(Ability).to receive(:allowed?).with(anything, :read_project, anything).and_return(true)
         allow(Ability).to receive(:allowed?).with(anything, :read_note, anything).exactly(3).times.and_return(true)
         expect(instance.participants(user1)).to contain_exactly(user1, user2)
+      end
+    end
+
+    context 'with notes that have no user references' do
+      let_it_be(:mentioned_user) { create(:user, :with_namespace) }
+      let_it_be(:reporter) { create(:user, :with_namespace, reporter_of: project) }
+      let_it_be(:issue) { create(:issue, project: project, author: user1) }
+      let_it_be(:plain_note) { create(:note, noteable: issue, project: project, author: user2, note: 'No mentions') }
+      let_it_be(:issue_reference_note) do
+        create(:note, noteable: issue, project: project, author: user2, note: "See #{issue.to_reference}")
+      end
+
+      let_it_be(:mention_note) do
+        create(:note, noteable: issue, project: project, author: user2, note: "Hi #{mentioned_user.to_reference}")
+      end
+
+      let_it_be(:internal_mention_note) do
+        create(:note, :internal, noteable: issue, project: project, author: user2, note: "cc #{reporter.to_reference}")
+      end
+
+      def parsed_texts
+        texts = []
+        allow(Banzai::Renderer).to receive(:cache_collection_render).and_wrap_original do |method, items|
+          texts.concat(items.pluck(:text))
+          method.call(items)
+        end
+
+        Issue.find(issue.id).participants(user1)
+
+        texts
+      end
+
+      shared_examples 'participants of every note' do
+        it 'returns the note authors and the mentioned users' do
+          expect(Issue.find(issue.id).participants(user1)).to contain_exactly(user1, user2, mentioned_user, reporter)
+        end
+      end
+
+      it_behaves_like 'participants of every note'
+
+      it 'parses only the notes that reference users' do
+        expect(parsed_texts).to include(mention_note.note, internal_mention_note.note)
+          .and exclude(plain_note.note, issue_reference_note.note)
+      end
+
+      it 'returns the members of a group mentioned in a note' do
+        group = create(:group, :public)
+        group_member = create(:user, :with_namespace, developer_of: group)
+        group_issue = create(:issue, project: project, author: user1)
+        create(:note, noteable: group_issue, project: project, author: user2, note: "cc #{group.to_reference}")
+
+        expect(Issue.find(group_issue.id).participants(user1)).to include(group_member)
+      end
+
+      # Checking the note's HTML refreshes its empty cache, which must not drop the mentions queued before it.
+      it 'keeps users mentioned in the issue when the current user wrote a note with an empty cache' do
+        stale_issue = create(:issue, project: project, author: user2, description: "cc #{mentioned_user.to_reference}")
+        create(:note, noteable: stale_issue, project: project, author: user1, note: 'No mentions')
+          .update_column(:note_html, nil)
+
+        expect(Issue.find(stale_issue.id).participants(user1)).to include(mentioned_user)
+      end
+
+      it 'parses a note whose outdated cache has no user reference' do
+        old_issue = create(:issue, project: project, author: user1)
+        create(:note, noteable: old_issue, project: project, author: user2, note: "Hi #{mentioned_user.to_reference}")
+          .update_columns(note_html: '<p>Hi</p>', cached_markdown_version: 0)
+
+        expect(Issue.find(old_issue.id).participants(user1)).to include(mentioned_user)
+      end
+
+      context 'when participants_parse_only_notes_with_user_references is disabled' do
+        before do
+          stub_feature_flags(participants_parse_only_notes_with_user_references: false)
+        end
+
+        it_behaves_like 'participants of every note'
+
+        it 'parses every note' do
+          expect(parsed_texts).to include(mention_note.note, plain_note.note, issue_reference_note.note)
+        end
       end
     end
 
@@ -245,9 +326,7 @@ RSpec.describe Participable, feature_category: :team_planning do
     end
 
     it 'returns whether the user is a participant' do
-      allow(instance).to receive(:foo).and_return(user2)
-      allow(instance).to receive(:bar).and_return(user3)
-      allow(instance).to receive(:project).and_return(project)
+      allow(instance).to receive_messages(foo: user2, bar: user3, project: project)
 
       expect(instance.participant?(user1)).to be false
       expect(instance.participant?(user2)).to be true
@@ -262,13 +341,70 @@ RSpec.describe Participable, feature_category: :team_planning do
       instance.participant?(user1)
     end
 
+    context 'when the user is a direct participant of an issuable' do
+      let_it_be_with_refind(:issuable_project) { create(:project, :public) }
+      let_it_be_with_refind(:author) { create(:user) }
+      let_it_be_with_refind(:assignee) { create(:user) }
+      let_it_be_with_refind(:reviewer) { create(:user) }
+
+      let_it_be_with_refind(:merge_request) do
+        create(:merge_request, source_project: issuable_project, author: author, assignees: [assignee],
+          reviewers: [reviewer])
+      end
+
+      let_it_be_with_refind(:issue) { create(:issue, project: issuable_project, author: author, assignees: [assignee]) }
+
+      it 'skips the full participants check for the author and loaded assignees and reviewers' do
+        loaded_merge_request = MergeRequest.preload(:assignees, :reviewers).find(merge_request.id)
+        loaded_issue = Issue.preload(:assignees).find(issue.id)
+
+        [loaded_merge_request, loaded_issue].each do |issuable|
+          expect(issuable).not_to receive(:raw_participants)
+        end
+
+        expect(loaded_merge_request.participant?(author)).to be true
+        expect(loaded_merge_request.participant?(assignee)).to be true
+        expect(loaded_merge_request.participant?(reviewer)).to be true
+        expect(loaded_issue.participant?(author)).to be true
+        expect(loaded_issue.participant?(assignee)).to be true
+      end
+
+      it 'runs no queries for the author once read access is cached', :request_store do
+        loaded_merge_request = MergeRequest.preload(:author, :target_project).find(merge_request.id)
+        Ability.allowed?(author, :read_project, loaded_merge_request.project)
+
+        expect { loaded_merge_request.participant?(author) }.not_to exceed_all_query_limit(0)
+      end
+
+      it 'falls through to the full participants check for other users when associations are loaded' do
+        loaded_merge_request = MergeRequest.preload(:assignees, :reviewers).find(merge_request.id)
+
+        expect(loaded_merge_request).to receive(:raw_participants).once.and_call_original
+
+        expect(loaded_merge_request.participant?(create(:user))).to be false
+      end
+
+      it 'falls through to the full participants check when reviewers are not loaded' do
+        unloaded_merge_request = MergeRequest.find(merge_request.id)
+
+        expect(unloaded_merge_request).to receive(:raw_participants).once.and_call_original
+
+        expect(unloaded_merge_request.participant?(reviewer)).to be true
+      end
+
+      it 'returns false for the author when the author cannot read the issuable' do
+        private_issue = create(:issue, project: create(:project, :private), author: author)
+
+        expect(private_issue.participant?(author)).to be false
+      end
+    end
+
     context 'when participable is a personal snippet' do
       let(:model) { PersonalSnippet }
       let(:instance) { model.new(author: user1) }
 
       it 'returns whether the user is a participant' do
-        allow(instance).to receive(:foo).and_return(user1)
-        allow(instance).to receive(:bar).and_return(user2)
+        allow(instance).to receive_messages(foo: user1, bar: user2)
 
         expect(instance.participant?(user1)).to be true
         expect(instance.participant?(user2)).to be false
@@ -285,10 +421,7 @@ RSpec.describe Participable, feature_category: :team_planning do
       end
 
       it 'returns whether the user is a participant' do
-        allow(instance).to receive(:foo).and_return(user1)
-        allow(instance).to receive(:bar).and_return(user3)
-        allow(instance).to receive(:project).and_return(nil)
-        allow(instance).to receive(:namespace).and_return(group)
+        allow(instance).to receive_messages(foo: user1, bar: user3, project: nil, namespace: group)
 
         expect(instance.participant?(user1)).to be true # returned by participant attr and a member of group
         expect(instance.participant?(user2)).to be false # returned by participant attr
@@ -297,14 +430,45 @@ RSpec.describe Participable, feature_category: :team_planning do
 
       context 'when participable is neither project nor group level object' do
         it 'returns whether the user is a participant' do
-          allow(instance).to receive(:foo).and_return(user1)
-          allow(instance).to receive(:project).and_return(nil)
+          allow(instance).to receive_messages(foo: user1, project: nil)
 
           # user1 is returned by participant attr and is a member of group,
           # but participable model is neither a group or project object
           expect(instance.participant?(user1)).to be false
         end
       end
+    end
+  end
+
+  describe 'participant walk budget', :request_store do
+    let_it_be(:author) { create(:user) }
+    let_it_be_with_refind(:issue) { create(:issue, project: project, author: author) }
+
+    let(:budget_scope) { { user: user1 } }
+
+    before do
+      allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+      Gitlab::RateLimit::ParticipantWalkBudget.start(budget_scope)
+    end
+
+    it 'charges computing the participants to the budget the request started' do
+      expect(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+        .once.with(:participant_walk_seconds, scope: budget_scope, cost: kind_of(Float))
+
+      expect(issue.participants(user1)).to contain_exactly(author)
+    end
+
+    it 'charges checking a user who is not a direct participant' do
+      expect(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+        .once.with(:participant_walk_seconds, scope: budget_scope, cost: kind_of(Float))
+
+      expect(issue.participant?(user1)).to be false
+    end
+
+    it 'does not charge checking a direct participant' do
+      expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled?).with(:participant_walk_seconds, anything)
+
+      expect(issue.participant?(author)).to be true
     end
   end
 end

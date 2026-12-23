@@ -14,15 +14,17 @@ RSpec.describe Gitlab::SidekiqMiddleware::AdminMode::Server, :request_store do
   let(:job) { {} }
   let(:queue) { :test }
 
+  subject(:middleware) { described_class.new }
+
   it 'yields block' do
     expect do |b|
-      subject.call(worker, job, queue, &b)
+      middleware.call(worker, job, queue, &b)
     end.to yield_control.once
   end
 
   context 'job has no admin mode field' do
     it 'session is not bypassed' do
-      subject.call(worker, job, queue) do
+      middleware.call(worker, job, queue) do
         expect(Gitlab::Auth::CurrentUserMode.bypass_session_admin_id).to be_nil
       end
     end
@@ -35,7 +37,7 @@ RSpec.describe Gitlab::SidekiqMiddleware::AdminMode::Server, :request_store do
       let(:job) { { 'admin_mode_user_id' => nil } }
 
       it 'session is not bypassed' do
-        subject.call(worker, job, queue) do
+        middleware.call(worker, job, queue) do
           expect(Gitlab::Auth::CurrentUserMode.bypass_session_admin_id).to be_nil
         end
       end
@@ -45,7 +47,7 @@ RSpec.describe Gitlab::SidekiqMiddleware::AdminMode::Server, :request_store do
       let(:job) { { 'admin_mode_user_id' => admin.id } }
 
       it 'session is bypassed' do
-        subject.call(worker, job, queue) do
+        middleware.call(worker, job, queue) do
           expect(Gitlab::Auth::CurrentUserMode.bypass_session_admin_id).to be(admin.id)
         end
       end
@@ -59,12 +61,12 @@ RSpec.describe Gitlab::SidekiqMiddleware::AdminMode::Server, :request_store do
 
     it 'yields block' do
       expect do |b|
-        subject.call(worker, job, queue, &b)
+        middleware.call(worker, job, queue, &b)
       end.to yield_control.once
     end
 
     it 'session is not bypassed' do
-      subject.call(worker, job, queue) do
+      middleware.call(worker, job, queue) do
         expect(Gitlab::Auth::CurrentUserMode.bypass_session_admin_id).to be_nil
       end
     end

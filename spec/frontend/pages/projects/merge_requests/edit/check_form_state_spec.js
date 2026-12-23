@@ -27,18 +27,26 @@ describe('Check form state', () => {
     resetHTMLFixture();
   });
 
-  it('shows confirmation dialog when there are unsaved changes', () => {
-    findInput().value = 'value changed';
-    window.dispatchEvent(beforeUnloadEvent);
+  describe('when there are unsaved changes', () => {
+    beforeEach(() => {
+      findInput().value = 'value changed';
+      window.dispatchEvent(beforeUnloadEvent);
+    });
 
-    expect(beforeUnloadEvent.preventDefault).toHaveBeenCalled();
-    expect(setDialogContent).toHaveBeenCalledWith('');
+    it('shows confirmation dialog', () => {
+      expect(beforeUnloadEvent.preventDefault).toHaveBeenCalled();
+      expect(setDialogContent).toHaveBeenCalledWith('');
+    });
   });
 
-  it('does not show confirmation dialog when there are no unsaved changes', () => {
-    window.dispatchEvent(beforeUnloadEvent);
+  describe('when there are no unsaved changes', () => {
+    beforeEach(() => {
+      window.dispatchEvent(beforeUnloadEvent);
+    });
 
-    expect(beforeUnloadEvent.preventDefault).not.toHaveBeenCalled();
-    expect(setDialogContent).not.toHaveBeenCalled();
+    it('does not show confirmation dialog', () => {
+      expect(beforeUnloadEvent.preventDefault).not.toHaveBeenCalled();
+      expect(setDialogContent).not.toHaveBeenCalled();
+    });
   });
 });

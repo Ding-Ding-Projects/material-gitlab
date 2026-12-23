@@ -14,7 +14,7 @@ FactoryBot.define do
       next unless configuration_values
 
       association(:security_scan_profile_configuration,
-        scan_profile: scan_profile, configuration: configuration_values)
+        scan_profile: scan_profile, configuration: configuration_values, trigger_type: trigger_type)
     end
 
     trait :sbom_ingested do

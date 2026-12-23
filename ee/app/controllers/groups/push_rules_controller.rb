@@ -2,16 +2,16 @@
 
 class Groups::PushRulesController < Groups::ApplicationController
   include Gitlab::Utils::StrongMemoize
-  include PushRulesHelper
 
   layout 'group'
 
-  before_action :check_push_rules_available!
   before_action :push_rule
+  before_action :authorize_create_push_rule!, unless: -> { push_rule.persisted? }
+  before_action :authorize_update_push_rule!, if: -> { push_rule.persisted? }
 
   respond_to :html
 
-  feature_category :source_code_management
+  feature_category :repository_services
 
   def update
     service_response = PushRules::CreateOrUpdateService
@@ -34,21 +34,13 @@ class Groups::PushRulesController < Groups::ApplicationController
       branch_name_regex author_email_regex
       member_check file_name_regex max_file_size prevent_secrets]
 
-    if can?(current_user, :change_reject_unsigned_commits, group)
-      allowed_fields << :reject_unsigned_commits
-    end
+    allowed_fields << :reject_unsigned_commits if can?(current_user, :change_reject_unsigned_commits, group)
 
-    if can?(current_user, :change_commit_committer_check, group)
-      allowed_fields << :commit_committer_check
-    end
+    allowed_fields << :commit_committer_check if can?(current_user, :change_commit_committer_check, group)
 
-    if can?(current_user, :change_commit_committer_name_check, group)
-      allowed_fields << :commit_committer_name_check
-    end
+    allowed_fields << :commit_committer_name_check if can?(current_user, :change_commit_committer_name_check, group)
 
-    if can?(current_user, :change_reject_non_dco_commits, group)
-      allowed_fields << :reject_non_dco_commits
-    end
+    allowed_fields << :reject_non_dco_commits if can?(current_user, :change_reject_non_dco_commits, group)
 
     params.require(:push_rule).permit(allowed_fields)
   end
@@ -59,7 +51,11 @@ class Groups::PushRulesController < Groups::ApplicationController
     end
   end
 
-  def check_push_rules_available!
-    render_404 unless can_modify_group_push_rules?(current_user, group)
+  def authorize_create_push_rule!
+    render_404 unless can?(current_user, :create_push_rule, group)
+  end
+
+  def authorize_update_push_rule!
+    render_404 unless can?(current_user, :update_push_rule, group)
   end
 end

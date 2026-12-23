@@ -1,7 +1,6 @@
 <script>
 import { GlFormGroup, GlFormRadioGroup, GlToggle } from '@gitlab/ui';
 
-import { __ } from '~/locale';
 import { MILESTONES_OPTIONS } from '../constants';
 
 export default {
@@ -29,10 +28,6 @@ export default {
       }
     },
   },
-  i18n: {
-    header: __('Milestones'),
-    toggleLabel: __('Display milestones'),
-  },
   MILESTONES_OPTIONS,
   tracking: {
     label: 'roadmap_settings_milestones',
@@ -45,12 +40,12 @@ export default {
   <div>
     <gl-form-group
       class="gl-mb-0"
-      :label="$options.i18n.header"
+      :label="__('Milestones')"
       data-testid="roadmap-milestones-settings"
     >
       <gl-toggle
         :value="isShowingMilestones"
-        :label="$options.i18n.toggleLabel"
+        :label="__('Display milestones')"
         label-position="hidden"
         data-track-action="click_toggle"
         :data-track-label="$options.tracking.label"

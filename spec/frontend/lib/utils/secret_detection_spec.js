@@ -52,56 +52,72 @@ describe('detectAndConfirmSensitiveTokens', () => {
         expect(confirmAction).toHaveBeenCalled();
       });
 
-      it('should return true when confirmed is true', async () => {
-        mockConfirmAction({ confirmed: true });
+      describe('when confirmed is true', () => {
+        beforeEach(() => {
+          mockConfirmAction({ confirmed: true });
+        });
 
-        const result = await detectAndConfirmSensitiveTokens({ content: message });
-        expect(result).toBe(true);
+        it('should return true', async () => {
+          const result = await detectAndConfirmSensitiveTokens({ content: message });
+          expect(result).toBe(true);
+        });
       });
 
-      it('should return false when confirmed is false', async () => {
-        mockConfirmAction({ confirmed: false });
+      describe('when confirmed is false', () => {
+        beforeEach(() => {
+          mockConfirmAction({ confirmed: false });
+        });
 
-        const result = await detectAndConfirmSensitiveTokens({ content: message });
-        expect(result).toBe(false);
+        it('should return false', async () => {
+          const result = await detectAndConfirmSensitiveTokens({ content: message });
+          expect(result).toBe(false);
+        });
       });
     });
 
     describe('event tracking', () => {
       const [message] = sensitiveMessages;
 
-      it('should track correct event when warning is dismissed', async () => {
-        mockConfirmAction({ confirmed: false });
+      describe('when warning is dismissed', () => {
+        beforeEach(() => {
+          mockConfirmAction({ confirmed: false });
+        });
 
-        await detectAndConfirmSensitiveTokens({ content: message });
-        expect(InternalEvents.trackEvent).toHaveBeenCalledWith(trackingEventName, {
-          ...trackingEventPayload,
-          value: 0,
+        it('should track correct event', async () => {
+          await detectAndConfirmSensitiveTokens({ content: message });
+          expect(InternalEvents.trackEvent).toHaveBeenCalledWith(trackingEventName, {
+            ...trackingEventPayload,
+            value: 0,
+          });
         });
       });
-      it('should track correct event when warning is accepted', async () => {
-        mockConfirmAction({ confirmed: true });
+      describe('when warning is accepted', () => {
+        beforeEach(() => {
+          mockConfirmAction({ confirmed: true });
+        });
 
-        await detectAndConfirmSensitiveTokens({ content: message });
-        expect(InternalEvents.trackEvent).toHaveBeenCalledWith(trackingEventName, {
-          ...trackingEventPayload,
-          value: 1,
+        it('should track correct event', async () => {
+          await detectAndConfirmSensitiveTokens({ content: message });
+          expect(InternalEvents.trackEvent).toHaveBeenCalledWith(trackingEventName, {
+            ...trackingEventPayload,
+            value: 1,
+          });
         });
       });
     });
 
     describe('when instance token prefix is set', () => {
+      beforeEach(() => {
+        gon.instance_token_prefix = 'instanceprefix';
+      });
+
+      afterEach(() => {
+        delete gon.instance_token_prefix;
+      });
+
       describe.each(sensitiveMessagesWithInstancePrefix)(
         'for message with instance prefix: %s',
         (message) => {
-          beforeEach(() => {
-            gon.instance_token_prefix = 'instanceprefix';
-          });
-
-          afterEach(() => {
-            delete gon.instance_token_prefix;
-          });
-
           it('should show warning', async () => {
             await detectAndConfirmSensitiveTokens({ content: message });
             expect(confirmAction).toHaveBeenCalled();
@@ -114,19 +130,27 @@ describe('detectAndConfirmSensitiveTokens', () => {
             expect(confirmActionArgs.modalHtmlMessage).toContain(`instanceprefix-`);
           });
 
-          it('should return true when confirmed is true', async () => {
-            mockConfirmAction({ confirmed: true });
+          describe('when confirmed is true', () => {
+            beforeEach(() => {
+              mockConfirmAction({ confirmed: true });
+            });
 
-            const result = await detectAndConfirmSensitiveTokens({ content: message });
+            it('should return true', async () => {
+              const result = await detectAndConfirmSensitiveTokens({ content: message });
 
-            expect(result).toBe(true);
+              expect(result).toBe(true);
+            });
           });
 
-          it('should return false when confirmed is false', async () => {
-            mockConfirmAction({ confirmed: false });
+          describe('when confirmed is false', () => {
+            beforeEach(() => {
+              mockConfirmAction({ confirmed: false });
+            });
 
-            const result = await detectAndConfirmSensitiveTokens({ content: message });
-            expect(result).toBe(false);
+            it('should return false', async () => {
+              const result = await detectAndConfirmSensitiveTokens({ content: message });
+              expect(result).toBe(false);
+            });
           });
         },
       );
@@ -209,6 +233,60 @@ describe('detectAndConfirmSensitiveTokens', () => {
         content: 'token: glpat-cgyKc1k_AsnEpmP-5fRL',
       });
       expect(getModalHtmlMessage()).toContain('glpat-cgyKc1k_AsnEpmP-5fRL');
+    });
+  });
+
+  describe('with a routable deploy token', () => {
+    const routableDeployToken = 'gldt-YWFhYWFhYWFhYWFhYWFhYWM6MQpvOjEKcDoya2Z4Mw8.01.170ugz89l'; // gitleaks:allow
+    const getModalHtmlMessage = () => confirmAction.mock.calls[0][1].modalHtmlMessage;
+
+    it('detects the full token', async () => {
+      await detectAndConfirmSensitiveTokens({ content: `token: ${routableDeployToken}` });
+
+      expect(getModalHtmlMessage()).toContain(
+        `GitLab Deploy Token (routable): ${routableDeployToken}`,
+      );
+    });
+
+    describe('when instance token prefix is set', () => {
+      beforeEach(() => {
+        gon.instance_token_prefix = 'instanceprefix';
+      });
+
+      afterEach(() => {
+        delete gon.instance_token_prefix;
+      });
+
+      it('detects the full token including the instance prefix', async () => {
+        await detectAndConfirmSensitiveTokens({
+          content: `token: instanceprefix-${routableDeployToken}`,
+        });
+
+        expect(getModalHtmlMessage()).toContain(
+          `GitLab Deploy Token (routable): instanceprefix-${routableDeployToken}`,
+        );
+      });
+    });
+  });
+
+  describe('with a health check access token generated without a cell ID', () => {
+    beforeEach(() => {
+      gon.instance_token_prefix = 'instanceprefix';
+    });
+
+    afterEach(() => {
+      delete gon.instance_token_prefix;
+    });
+
+    it.each([
+      'glhcat-YWFhYWFhYWFhYWFhYWFhYQA.01.0n16bvgxj', // gitleaks:allow
+      'instanceprefix-glhcat-YWFhYWFhYWFhYWFhYWFhYQA.01.0n1mtidyj', // gitleaks:allow
+    ])('detects the full token %s', async (token) => {
+      await detectAndConfirmSensitiveTokens({ content: `token: ${token}` });
+
+      expect(confirmAction.mock.calls[0][1].modalHtmlMessage).toContain(
+        `GitLab Health Check Access Token (routable): ${token}`,
+      );
     });
   });
 

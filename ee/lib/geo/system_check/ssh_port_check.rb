@@ -25,7 +25,7 @@ module Geo
             "ssh/#change-the-listen-port-or-other-configuration"
         )
 
-        for_more_information('doc/administration/geo/index.md#limitations')
+        for_more_information('doc/administration/geo/index.md#known-issues')
       end
 
       private

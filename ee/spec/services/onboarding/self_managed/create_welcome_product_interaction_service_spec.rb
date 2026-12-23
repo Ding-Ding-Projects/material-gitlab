@@ -38,6 +38,36 @@ RSpec.describe Onboarding::SelfManaged::CreateWelcomeProductInteractionService, 
 
     subject(:execute) { described_class.new(user: user).execute }
 
+    context 'when the params break the welcome_contact request contract' do
+      let(:message) do
+        'Params do not match the CustomersDot welcome_contact request contract: ' \
+          'object at `/lead` is missing required properties: email'
+      end
+
+      before do
+        allow(user).to receive_messages(unconfirmed_email: nil, email: nil)
+      end
+
+      it 'raises in development and test without calling CustomersDot' do
+        expect(Gitlab::SubscriptionPortal::Client).not_to receive(:create_self_managed_welcome_contact)
+
+        expect { execute }.to raise_error(GitlabSubscriptions::PortalRequestParams::ViolationError, message)
+      end
+
+      it 'reports the violations and still sends the contact in production' do
+        allow(Gitlab::ErrorTracking).to receive(:should_raise_for_dev?).and_return(false)
+        expect(Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception).with(
+          an_instance_of(GitlabSubscriptions::PortalRequestParams::ViolationError)
+            .and(having_attributes(message: message)),
+          contract: :welcome_contact
+        ).and_call_original
+        expect(Gitlab::SubscriptionPortal::Client).to receive(:create_self_managed_welcome_contact)
+          .and_return({ success: false, data: { errors: ['Email is required'] } })
+
+        expect(execute).to be_error
+      end
+    end
+
     context 'when the submission succeeds' do
       before do
         allow(Gitlab::SubscriptionPortal::Client)

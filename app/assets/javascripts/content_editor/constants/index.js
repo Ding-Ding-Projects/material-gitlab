@@ -1,7 +1,12 @@
 import { s__, __ } from '~/locale';
+import { MEMBER_COMMAND } from '~/lib/utils/member_commands';
 
 export const PROVIDE_SERIALIZER_OR_RENDERER_ERROR = s__(
   'ContentEditor|You have to provide a renderMarkdown function or a custom serializer',
+);
+
+export const UNVERIFIED_EMBED_TEXT = s__(
+  'ContentEditor|GitLab cannot verify this external content.',
 );
 
 export const CONTENT_EDITOR_TRACKING_LABEL = 'content_editor';
@@ -85,33 +90,17 @@ export const TIPTAP_AUTOFOCUS_OPTIONS = [true, false, 'start', 'end', 'all'];
  */
 /* eslint-disable @gitlab/no-hardcoded-urls -- False positive, not URLs */
 export const COMMANDS = {
-  ASSIGN: '/assign',
-  ASSIGN_REVIEWER: '/assign_reviewer',
+  ...MEMBER_COMMAND,
   LABEL: '/label',
   MILESTONE: '/milestone',
-  REASSIGN: '/reassign',
-  REASSIGN_REVIEWER: '/reassign_reviewer',
   RELABEL: '/relabel',
-  REQUEST_REVIEW: '/request_review',
-  UNASSIGN: '/unassign',
-  UNASSIGN_REVIEWER: '/unassign_reviewer',
   UNLABEL: '/unlabel',
   ITERATION: '/iteration',
   UNLINK: '/unlink',
+  RELATE: '/relate',
   STATUS: '/status',
   TYPE: '/type',
 };
 /* eslint-enable @gitlab/no-hardcoded-urls */
 
 export const COMMANDS_WITH_LOCAL_DATA = [COMMANDS.UNASSIGN, COMMANDS.UNLABEL, COMMANDS.UNLINK];
-
-// Quick actions whose argument is a user mention.
-export const MEMBER_COMMANDS = [
-  COMMANDS.ASSIGN,
-  COMMANDS.UNASSIGN,
-  COMMANDS.ASSIGN_REVIEWER,
-  COMMANDS.UNASSIGN_REVIEWER,
-  COMMANDS.REASSIGN,
-  COMMANDS.REASSIGN_REVIEWER,
-  COMMANDS.REQUEST_REVIEW,
-];

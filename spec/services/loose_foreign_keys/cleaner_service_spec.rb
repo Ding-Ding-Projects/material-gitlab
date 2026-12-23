@@ -37,7 +37,7 @@ RSpec.describe LooseForeignKeys::CleanerService, feature_category: :database do
       end
 
       it 'logs argument error' do
-        expect(Sidekiq.logger).to receive(:error).with("Invalid on_delete argument: invalid")
+        expect(Sidekiq.logger).to receive(:error).with(message: "Invalid on_delete argument", on_delete: "invalid")
 
         cleaner_service.execute
       end
@@ -62,6 +62,21 @@ RSpec.describe LooseForeignKeys::CleanerService, feature_category: :database do
 
         issue.reload
         expect(issue.project_id).to be_nil
+      end
+
+      context 'when update_limit is configured' do
+        let(:custom_limit) { 20 }
+
+        it 'generates a lateral query for nullifying the rows' do
+          loose_fk_definition.options[:update_limit] = custom_limit
+
+          expected_query = %{UPDATE "issues" SET "project_id" = NULL WHERE ("issues"."id") IN (SELECT "lateral_rows"."id" FROM (VALUES (#{issue.project_id})) AS parent("project_id"), LATERAL (SELECT "issues"."id" FROM "issues" WHERE "issues"."project_id" = "parent"."project_id" LIMIT #{custom_limit}) lateral_rows LIMIT #{custom_limit})}
+          expect(ApplicationRecord.connection).to receive(:execute).with(expected_query).and_call_original
+
+          cleaner_service.execute
+
+          expect(issue.reload.project_id).to be_nil
+        end
       end
 
       it 'generates a lateral query for deleting the rows' do
@@ -111,6 +126,21 @@ RSpec.describe LooseForeignKeys::CleanerService, feature_category: :database do
 
           issue.reload
           expect(issue[target_column]).to eq(target_value)
+        end
+
+        context 'when update_limit is configured' do
+          let(:custom_limit) { 20 }
+
+          it 'performs an UPDATE query with the configured limit' do
+            loose_fk_definition.options[:update_limit] = custom_limit
+
+            expect(ApplicationRecord.connection)
+              .to receive(:execute).with(update_query.gsub('LIMIT 500', "LIMIT #{custom_limit}")).and_call_original
+
+            cleaner_service.execute
+
+            expect(issue.reload[target_column]).to eq(target_value)
+          end
         end
       end
     end
@@ -164,7 +194,10 @@ RSpec.describe LooseForeignKeys::CleanerService, feature_category: :database do
             expect(instance).to receive(:delete_query).and_return('wrong query')
           end
 
-          expect(Sidekiq.logger).to receive(:error).with("FATAL: foreign key condition is missing from the generated query: wrong query")
+          expect(Sidekiq.logger).to receive(:error).with(
+            message: "FATAL: foreign key condition is missing from the generated query",
+            query: "wrong query"
+          )
 
           cleaner_service.execute
         end

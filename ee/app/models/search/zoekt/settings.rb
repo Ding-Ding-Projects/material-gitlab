@@ -25,6 +25,8 @@ module Search
       DEFAULT_FORCE_REINDEXING_PERCENTAGE = 0.25
       DEFAULT_MAX_PROJECTS_LEGACY_SEARCH = 1_000
       DEFAULT_MAX_RESTARTS_15M = 2
+      DEFAULT_INITIAL_INDEXING_LIMIT = 1
+      MAX_INITIAL_INDEXING_LIMIT = 100
       DISABLED_VALUE = '0'
       DURATION_BASE_REGEX = %r{([1-9]\d*)([mhd])}
       DURATION_INTERVAL_REGEX = %r{\A(?:0|#{DURATION_BASE_REGEX})\z}
@@ -157,6 +159,14 @@ module Search
           input_type: :number_field,
           input_options: { min: 0 },
           admin_ui: -> { ::Search::Zoekt::ProcessHealth.active? }
+        },
+        zoekt_initial_indexing_limit: {
+          type: :integer,
+          default: DEFAULT_INITIAL_INDEXING_LIMIT,
+          label: -> { _('Number of pending indices to start indexing per node') },
+          input_type: :number_field,
+          input_options: { min: 1, max: MAX_INITIAL_INDEXING_LIMIT },
+          admin_ui: false
         }
       }.freeze
 
@@ -213,6 +223,10 @@ module Search
 
         def max_restarts_15m
           ApplicationSetting.current&.zoekt_max_restarts_15m || DEFAULT_MAX_RESTARTS_15M
+        end
+
+        def initial_indexing_limit
+          ApplicationSetting.current&.zoekt_initial_indexing_limit || DEFAULT_INITIAL_INDEXING_LIMIT
         end
 
         private

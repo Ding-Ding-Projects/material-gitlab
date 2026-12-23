@@ -2,15 +2,11 @@
 
 require 'spec_helper'
 
-RSpec.describe 'environments routing' do
+RSpec.describe 'environments routing', feature_category: :continuous_delivery do
   let(:project) { create(:project) }
 
   let(:environment) do
     create(:environment, project: project, name: 'staging-1.0/review')
-  end
-
-  let(:environments_route) do
-    "#{project.full_path}/-/environments/"
   end
 
   describe 'routing environment folders' do

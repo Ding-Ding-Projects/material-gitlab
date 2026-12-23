@@ -6,6 +6,8 @@ module Types
       graphql_name 'CustomFieldSelectOption'
       description 'Represents a custom field select option'
 
+      authorize_granular_token skip_reason: :parent_authorizes
+
       def self.authorization_scopes
         super + [:ai_workflows]
       end

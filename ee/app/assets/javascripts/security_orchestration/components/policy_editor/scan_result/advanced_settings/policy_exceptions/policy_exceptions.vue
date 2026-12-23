@@ -1,16 +1,11 @@
 <script>
 import { isEmpty } from 'lodash-es';
 import { GlButton } from '@gitlab/ui';
-import { s__ } from '~/locale';
 import { ROLES } from 'ee/security_orchestration/components/policy_editor/scan_result/advanced_settings/constants';
 import PolicyExceptionsModal from './policy_exceptions_modal.vue';
 import PolicyExceptionsSelectedList from './policy_exceptions_selected_list.vue';
 
 export default {
-  i18n: {
-    addButtonText: s__('ScanResultPolicy|Add exception'),
-    title: s__('ScanResultPolicy|Policy Exception settings'),
-  },
   name: 'PolicyExceptions',
   components: {
     GlButton,
@@ -65,7 +60,7 @@ export default {
 
 <template>
   <div>
-    <h4>{{ $options.i18n.title }}</h4>
+    <h4>{{ s__('ScanResultPolicy|Policy Exception settings') }}</h4>
 
     <policy-exceptions-modal
       ref="modal"
@@ -90,7 +85,7 @@ export default {
         size="small"
         @click="showNewModal"
       >
-        {{ $options.i18n.addButtonText }}
+        {{ s__('ScanResultPolicy|Add exception') }}
       </gl-button>
     </div>
   </div>

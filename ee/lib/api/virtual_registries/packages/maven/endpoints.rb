@@ -46,8 +46,9 @@ module API
             def download_file_extra_response_headers(action_params:)
               {
                 SHA1_CHECKSUM_HEADER => action_params[:file_sha1],
-                MD5_CHECKSUM_HEADER => action_params[:file_md5]
-              }
+                MD5_CHECKSUM_HEADER => action_params[:file_md5],
+                'Last-Modified' => action_params[:upstream_last_modified_at]&.httpdate
+              }.compact
             end
 
             # override from api helpers unauthorized! function
@@ -110,6 +111,8 @@ module API
               send_successful_response_from(service_response: service_response)
             end
 
+            route_setting :lifecycle, :experiment
+
             desc 'Workhorse upload endpoint of the Maven virtual registry. Only workhorse can access it.' do
               detail 'This feature was introduced in GitLab 17.4. \
                       This feature is behind the `maven_virtual_registry` feature flag.'
@@ -141,6 +144,7 @@ module API
               # Read via `headers[...]` rather than `fetch_values`: Grape stores request
               # header keys lowercased, and only the case-insensitive `[]` (not `fetch_values`)
               # resolves them.
+              last_modified = headers['Last-Modified']
               etag = headers['Etag']
               content_type = headers[::Gitlab::Workhorse::SEND_DEPENDENCY_CONTENT_TYPE_HEADER]
               upstream_gid = headers[UPSTREAM_GID_HEADER]
@@ -151,7 +155,7 @@ module API
               service_response = ::VirtualRegistries::Packages::Maven::Cache::Entries::CreateOrUpdateService.new(
                 upstream: target_upstream,
                 current_user: current_user,
-                params: declared_params.merge(etag: etag, content_type: content_type)
+                params: declared_params.merge(etag: etag, content_type: content_type, last_modified: last_modified)
               ).execute
 
               send_error_response_from!(service_response: service_response) if service_response.error?

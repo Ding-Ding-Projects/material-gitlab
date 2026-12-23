@@ -28,7 +28,7 @@ module VirtualRegistries
           return unless upstream
 
           Tempfile.create('virtual_registries_packages_maven_file', binmode: true) do |temp_file|
-            file, etag = download_file(upstream, path, temp_file)
+            file, etag, last_modified = download_file(upstream, path, temp_file)
 
             ::VirtualRegistries::Packages::Maven::Cache::Entries::CreateOrUpdateService.new(
               upstream: upstream,
@@ -36,6 +36,7 @@ module VirtualRegistries
                 path: path,
                 file: file,
                 etag: etag,
+                last_modified: last_modified,
                 content_type: file.content_type,
                 skip_permission_check: true
               }
@@ -82,7 +83,7 @@ module VirtualRegistries
 
           file = UploadedFile.new(temp_file.path, **args)
 
-          [file, response.headers['etag']]
+          [file, response.headers['etag'], response.headers['last-modified']]
         end
 
         def succeeded_response?(fragment)

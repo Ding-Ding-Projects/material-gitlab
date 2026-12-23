@@ -20,6 +20,7 @@ module Sbom
 
       search_scope.each_batch(of: of) do |batch|
         yield batch
+          .unarchived
           .with_component_source_version_and_project
           .with_project_setting
           .with_project_security_setting

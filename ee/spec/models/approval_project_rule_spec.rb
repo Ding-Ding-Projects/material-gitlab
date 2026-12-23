@@ -24,7 +24,7 @@ RSpec.describe ApprovalProjectRule, feature_category: :compliance_management do
       context 'when report_type is code_coverage' do
         subject { build(:approval_project_rule, :code_coverage) }
 
-        it do
+        it 'allows nil or a number from 0 to 100' do
           is_expected.to validate_numericality_of(:coverage_minimum_threshold)
             .is_greater_than_or_equal_to(0)
             .is_less_than_or_equal_to(100)
@@ -39,13 +39,13 @@ RSpec.describe ApprovalProjectRule, feature_category: :compliance_management do
       end
     end
 
-    context 'DEFAULT_SEVERITIES' do
+    context 'for DEFAULT_SEVERITIES' do
       it 'contains a valid subset of severity levels' do
         expect(::Enums::Vulnerability.severity_levels.keys).to include(*described_class::DEFAULT_SEVERITIES)
       end
     end
 
-    context 'APPROVAL_VULNERABILITY_STATES' do
+    context 'for APPROVAL_VULNERABILITY_STATES' do
       let_it_be(:vulnerability_states) { Enums::Vulnerability.vulnerability_states }
       let_it_be(:newly_detected_states) { ApprovalProjectRule::NEWLY_DETECTED_STATES }
 
@@ -56,7 +56,7 @@ RSpec.describe ApprovalProjectRule, feature_category: :compliance_management do
       end
     end
 
-    context 'name uniqueness' do
+    context 'with name uniqueness' do
       let_it_be_with_reload(:project) { create(:project) }
 
       context 'when not from scan result policy' do
@@ -198,7 +198,7 @@ RSpec.describe ApprovalProjectRule, feature_category: :compliance_management do
       rules = create_list(:approval_project_rule, 2)
       create(:approval_project_rule, :license_scanning)
 
-      expect(described_class.regular).to contain_exactly(*rules)
+      expect(described_class.regular).to match_array(rules)
     end
   end
 
@@ -399,7 +399,7 @@ RSpec.describe ApprovalProjectRule, feature_category: :compliance_management do
 
     it { is_expected.to include(code_coverage_rule) }
 
-    it do
+    it 'excludes rules of every type other than code coverage' do
       is_expected.not_to include(regular_rule, code_owner_rule, any_approver_rule, scan_finding_rule,
         license_scanning_rule, any_merge_request_rule)
     end
@@ -417,11 +417,25 @@ RSpec.describe ApprovalProjectRule, feature_category: :compliance_management do
 
     context 'when applies_to_all_protected_branches is true' do
       before do
+        stub_licensed_features(group_protected_branches: true)
         rule.update!(applies_to_all_protected_branches: true)
       end
 
-      it 'returns a collection of all protected branches belonging to the project and the group' do
-        expect(associated_protected_branches).to contain_exactly(*protected_branches, *group_protected_branches)
+      context 'when group_protected_branches feature is licensed' do
+        it 'returns a collection of all protected branches belonging to the project and the group' do
+          expect(associated_protected_branches).to match_array(protected_branches + group_protected_branches)
+        end
+      end
+
+      context 'when group_protected_branches feature is unlicensed' do
+        before do
+          stub_licensed_features(group_protected_branches: false)
+          group_protected_branches
+        end
+
+        it 'returns a collection of protected branches belonging to the project only' do
+          expect(associated_protected_branches).to match_array(protected_branches)
+        end
       end
     end
 
@@ -732,6 +746,69 @@ RSpec.describe ApprovalProjectRule, feature_category: :compliance_management do
       end
     end
 
+    describe 'sourceless merge request rules' do
+      let_it_be_with_reload(:approval_rule) do
+        create(:approval_project_rule, :scan_finding, :requires_approval, :for_all_protected_branches,
+          project: project,
+          approval_policy_rule: approval_policy_rule,
+          security_orchestration_policy_configuration: security_orchestration_policy_configuration,
+          orchestration_policy_idx: 1)
+      end
+
+      let!(:sourceless_rule) do
+        create(:report_approver_rule, :scan_finding,
+          merge_request: merge_request,
+          name: approval_rule.name,
+          security_orchestration_policy_configuration: security_orchestration_policy_configuration,
+          orchestration_policy_idx: approval_rule.orchestration_policy_idx,
+          approval_policy_action_idx: approval_rule.approval_policy_action_idx,
+          approval_policy_rule: approval_policy_rule,
+          approvals_required: 0)
+      end
+
+      it 'adopts the existing rule and relinks its source instead of creating a duplicate' do
+        result = approval_rule.apply_report_approver_rules_to(merge_request)
+
+        expect(result).to eq(sourceless_rule)
+        expect(merge_request.reload.approval_rules).to contain_exactly(sourceless_rule)
+        expect(sourceless_rule.reload.approval_project_rule).to eq(approval_rule)
+        expect(sourceless_rule.approvals_required).to eq(approval_rule.approvals_required)
+      end
+
+      context 'when two sourceless rules exist for different actions of the same policy' do
+        let_it_be(:other_approval_policy_rule) { create(:approval_policy_rule) }
+
+        let_it_be_with_reload(:other_approval_rule) do
+          create(:approval_project_rule, :scan_finding, :requires_approval, :for_all_protected_branches,
+            project: project,
+            approval_policy_rule: other_approval_policy_rule,
+            security_orchestration_policy_configuration: security_orchestration_policy_configuration,
+            orchestration_policy_idx: approval_rule.orchestration_policy_idx,
+            approval_policy_action_idx: approval_rule.approval_policy_action_idx + 1)
+        end
+
+        let!(:other_sourceless_rule) do
+          create(:report_approver_rule, :scan_finding,
+            merge_request: merge_request,
+            name: other_approval_rule.name,
+            security_orchestration_policy_configuration: security_orchestration_policy_configuration,
+            orchestration_policy_idx: other_approval_rule.orchestration_policy_idx,
+            approval_policy_action_idx: other_approval_rule.approval_policy_action_idx,
+            approval_policy_rule: other_approval_policy_rule,
+            approvals_required: 0)
+        end
+
+        it 'adopts only the rule matching its own action index' do
+          result = approval_rule.apply_report_approver_rules_to(merge_request)
+
+          expect(result).to eq(sourceless_rule)
+          expect(sourceless_rule.reload.approval_project_rule).to eq(approval_rule)
+          expect(other_sourceless_rule.reload.approval_project_rule).to be_nil
+          expect(merge_request.reload.approval_rules).to contain_exactly(sourceless_rule, other_sourceless_rule)
+        end
+      end
+    end
+
     describe "violations" do
       let_it_be(:scan_result_policy_read) { create(:scan_result_policy_read, project: project) }
 
@@ -790,6 +867,24 @@ RSpec.describe ApprovalProjectRule, feature_category: :compliance_management do
         end
       end
 
+      context "when the project rule was deleted after being loaded" do
+        before do
+          described_class.where(id: approval_rule.id).delete_all
+        end
+
+        it "does not create a merge request rule without a source" do
+          expect { approval_rule.apply_report_approver_rules_to(merge_request) }
+            .to not_change { merge_request.reload.approval_rules.count }
+            .and not_change { project.reload.scan_result_policy_violations.count }
+        end
+      end
+
+      it "locks the project rule row inside the transaction" do
+        recorder = ActiveRecord::QueryRecorder.new { approval_rule.apply_report_approver_rules_to(merge_request) }
+
+        expect(recorder.log).to include(a_string_matching(/FROM "approval_project_rules" WHERE .* FOR SHARE/))
+      end
+
       context "when approval project rule does not apply to target branch" do
         before_all do
           approval_rule.update!(protected_branches: [non_matching_protected_branch], applies_to_all_protected_branches: false)
@@ -833,6 +928,50 @@ RSpec.describe ApprovalProjectRule, feature_category: :compliance_management do
               .to change { project.reload.scan_result_policy_violations.count }.by(-1)
           end
 
+          context 'when rule has scan_result_policy_id but no approval_policy_rule_id' do
+            let_it_be(:legacy_read) { create(:scan_result_policy_read, project: project) }
+            let_it_be(:legacy_rule, freeze: false) do
+              create(:approval_project_rule, :scan_finding, :requires_approval,
+                project: project,
+                scan_result_policy_read: legacy_read,
+                approval_policy_rule: nil,
+                protected_branches: [non_matching_protected_branch],
+                applies_to_all_protected_branches: false)
+            end
+
+            before_all do
+              mr_rule = create(:report_approver_rule, :scan_finding,
+                merge_request: merge_request,
+                scan_result_policy_read: legacy_read,
+                approval_policy_rule: nil)
+
+              create(:approval_merge_request_rule_source,
+                approval_merge_request_rule: mr_rule,
+                approval_project_rule: legacy_rule)
+
+              create(:scan_result_policy_violation,
+                merge_request: merge_request,
+                project: project,
+                scan_result_policy_read: legacy_read,
+                approval_policy_rule: nil)
+            end
+
+            it 'deletes the violation via scan_result_policy_id' do
+              expect { legacy_rule.apply_report_approver_rules_to(merge_request) }
+                .to change { merge_request.scan_result_policy_violations.for_scan_result_policy_read(legacy_read.id).count }.by(-1)
+            end
+
+            it 'does not delete violations of other policies' do
+              expect { legacy_rule.apply_report_approver_rules_to(merge_request) }
+                .not_to change { merge_request.scan_result_policy_violations.where(approval_policy_rule_id: approval_policy_rule.id).count }
+            end
+
+            it 'deletes the rule' do
+              expect { legacy_rule.apply_report_approver_rules_to(merge_request) }
+                .to change { merge_request.reload.approval_rules.count }.by(-1)
+            end
+          end
+
           context 'when rule does not have scan_result_policy_id' do
             let_it_be(:code_coverage_rule, freeze: false) do
               create(:approval_project_rule, :code_coverage, :requires_approval, project: project)
@@ -863,7 +1002,7 @@ RSpec.describe ApprovalProjectRule, feature_category: :compliance_management do
       end
     end
 
-    context 'logging' do
+    context 'when logging' do
       let_it_be(:scan_result_policy_read) { create(:scan_result_policy_read, project: project) }
 
       let_it_be_with_reload(:approval_rule) do
@@ -903,7 +1042,7 @@ RSpec.describe ApprovalProjectRule, feature_category: :compliance_management do
       end
     end
 
-    describe 'retry on ActiveRecord::RecordNotUnique' do
+    describe 'retry on transient errors' do
       let_it_be(:approval_rule) do
         create(:approval_project_rule, :scan_finding, approval_policy_rule: approval_policy_rule, project: project)
       end
@@ -929,6 +1068,36 @@ RSpec.describe ApprovalProjectRule, feature_category: :compliance_management do
 
         expect { approval_rule.apply_report_approver_rules_to(merge_request) }
           .to raise_error(ActiveRecord::RecordNotUnique)
+      end
+
+      it 'retries once and succeeds after a deadlock with a concurrent policy deletion' do
+        call_count = 0
+        allow(approval_rule).to receive(:update_report_approver_rule_for_merge_request).and_wrap_original do |original, *args, **kwargs, &blk|
+          call_count += 1
+          raise ActiveRecord::Deadlocked if call_count == 1
+
+          original.call(*args, **kwargs, &blk)
+        end
+
+        expect { approval_rule.apply_report_approver_rules_to(merge_request) }
+          .to change { merge_request.approval_rules.count }.by(1)
+
+        expect(call_count).to eq(2)
+      end
+
+      it 'retries once and succeeds when the merge request rule is deleted before its source row is inserted' do
+        call_count = 0
+        allow(approval_rule).to receive(:update_report_approver_rule_for_merge_request).and_wrap_original do |original, *args, **kwargs, &blk|
+          call_count += 1
+          raise ActiveRecord::InvalidForeignKey if call_count == 1
+
+          original.call(*args, **kwargs, &blk)
+        end
+
+        expect { approval_rule.apply_report_approver_rules_to(merge_request) }
+          .to change { merge_request.approval_rules.count }.by(1)
+
+        expect(call_count).to eq(2)
       end
 
       it 'wraps the work in a transaction so racing inserts roll back atomically' do
@@ -1015,7 +1184,7 @@ RSpec.describe ApprovalProjectRule, feature_category: :compliance_management do
         is_expected.to validate_uniqueness_of(:name).scoped_to([:project_id, :rule_type])
       end
 
-      context 'is valid when protected branches are empty and is applied to all protected branches' do
+      context 'when protected branches are empty and the rule does not apply to all protected branches' do
         subject { build(:approval_project_rule, :code_coverage, protected_branches: [], applies_to_all_protected_branches: false) }
 
         it { is_expected.to be_valid }
@@ -1025,10 +1194,10 @@ RSpec.describe ApprovalProjectRule, feature_category: :compliance_management do
     context 'for scan_finding report type' do
       subject { create(:approval_project_rule, :scan_finding) }
 
-      it 'is invalid when name not unique within scan result policy, rule type and project' do
+      it 'is invalid when name not unique within scan result policy rule, rule type and project' do
         is_expected.to validate_uniqueness_of(:name).scoped_to([
           :project_id, :rule_type, :security_orchestration_policy_configuration_id,
-          :orchestration_policy_idx, :approval_policy_action_idx
+          :orchestration_policy_idx, :approval_policy_action_idx, :approval_policy_rule_id
         ])
       end
 
@@ -1064,7 +1233,7 @@ RSpec.describe ApprovalProjectRule, feature_category: :compliance_management do
     end
   end
 
-  context 'any_approver rules' do
+  context 'with any_approver rules' do
     let(:project) { create(:project) }
     let(:rule) { build(:approval_project_rule, project: project, rule_type: :any_approver) }
 

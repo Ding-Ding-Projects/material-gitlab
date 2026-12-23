@@ -5,10 +5,12 @@ module ClickHouse
     class ExclusiveLock
       MIGRATION_LEASE_KEY = 'click_house:migrations'
       MIGRATION_RETRY_DELAY = ->(num) { 0.2.seconds * (num**2) }
-      MIGRATION_LOCK_DURATION = 1.hour
+      MIGRATION_LOCK_DURATION = 5.minutes
+      MIGRATION_LOCK_RENEW_INTERVAL = 1.minute
 
       ACTIVE_WORKERS_REDIS_KEY = 'click_house:workers:active_workers'
       DEFAULT_CLICKHOUSE_WORKER_TTL = 30.minutes
+      MIGRATION_LOCK_MAX_DURATION = DEFAULT_CLICKHOUSE_WORKER_TTL + 1.hour
       WORKERS_WAIT_SLEEP = 5.seconds
 
       class << self
@@ -33,10 +35,22 @@ module ClickHouse
         end
 
         def execute_migration
-          in_lock(MIGRATION_LEASE_KEY, ttl: MIGRATION_LOCK_DURATION, retries: 5, sleep_sec: MIGRATION_RETRY_DELAY) do
+          in_lock(
+            MIGRATION_LEASE_KEY, ttl: MIGRATION_LOCK_DURATION, retries: 5, sleep_sec: MIGRATION_RETRY_DELAY
+          ) do |_, lease|
+            heartbeat = LeaseHeartbeat.new(
+              lease,
+              ttl: MIGRATION_LOCK_DURATION,
+              interval: MIGRATION_LOCK_RENEW_INTERVAL,
+              max_duration: MIGRATION_LOCK_MAX_DURATION
+            )
+            task = Gitlab::BackgroundTask.new(heartbeat, name: 'click_house_migration_lease').start
+
             wait_until_workers_inactive(DEFAULT_CLICKHOUSE_WORKER_TTL.from_now)
 
-            yield
+            yield heartbeat
+          ensure
+            task&.stop
           end
         rescue Gitlab::ExclusiveLeaseHelpers::FailedToObtainLockError => e
           raise ClickHouse::MigrationSupport::Errors::LockError, e.message

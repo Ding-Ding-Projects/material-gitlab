@@ -2,10 +2,10 @@
 
 require 'spec_helper'
 
-RSpec.describe 'AI Catalog Agent Show', :js, feature_category: :workflow_catalog do
+RSpec.describe 'AI Catalog Agent Show', :js, feature_category: :ai_catalog_curation do
   include Ai::Catalog::TestHelpers
 
-  let_it_be(:foundational_agents_count) { Ai::FoundationalChatAgent.where(public: true).count }
+  let_it_be(:foundational_agents_count) { Ai::FoundationalChatAgent.where(visibility: 'public').count }
 
   let_it_be(:project) { create(:project, :public, :in_group) }
   let_it_be(:user) { create(:user, maintainer_of: project) }
@@ -35,12 +35,12 @@ RSpec.describe 'AI Catalog Agent Show', :js, feature_category: :workflow_catalog
 
         click_link(agent_to_delete.name)
         wait_for_requests
-        expect(page).to have_content('Will be deleted')
+        expect(page).to have_text('Will be deleted')
 
         click_more_actions_button 'Hide'
 
-        expect(page).to have_content('Hide agent')
-        expect(page).to have_content('Are you sure you want to hide agent Agent to Delete?')
+        expect(page).to have_text('Hide agent')
+        expect(page).to have_text('Are you sure you want to hide agent Agent to Delete?')
 
         within('.gl-modal') do
           click_button 'Confirm'
@@ -53,8 +53,8 @@ RSpec.describe 'AI Catalog Agent Show', :js, feature_category: :workflow_catalog
         # Verify the deleted agent is removed, but agent1 remains
         agents = page.all('[data-testid="ai-catalog-item"]')
         expect(agents.length).to be(foundational_agents_count + 1)
-        expect(page).to have_content('Agent 1')
-        expect(page).not_to have_content('Agent to Delete')
+        expect(page).to have_text('Agent 1')
+        expect(page).to have_no_text('Agent to Delete')
       end
     end
 
@@ -73,8 +73,8 @@ RSpec.describe 'AI Catalog Agent Show', :js, feature_category: :workflow_catalog
 
         click_more_actions_button 'Delete'
 
-        expect(page).to have_content('Delete agent')
-        expect(page).to have_content('Deletion method')
+        expect(page).to have_text('Delete agent')
+        expect(page).to have_text('Deletion method')
 
         within('.gl-modal') do
           # Select soft delete option
@@ -96,7 +96,7 @@ RSpec.describe 'AI Catalog Agent Show', :js, feature_category: :workflow_catalog
 
         click_more_actions_button 'Delete'
 
-        expect(page).to have_content('Delete agent')
+        expect(page).to have_text('Delete agent')
 
         within('.gl-modal') do
           # Select hard delete option (default)
@@ -110,7 +110,7 @@ RSpec.describe 'AI Catalog Agent Show', :js, feature_category: :workflow_catalog
         expect(page).to have_current_path(%r{/explore/ai-catalog}, ignore_query: true)
         agents = page.all('[data-testid="ai-catalog-item"]')
         expect(agents.length).to be(foundational_agents_count + 1)
-        expect(page).not_to have_content('Agent to Delete')
+        expect(page).to have_no_text('Agent to Delete')
       end
     end
 
@@ -131,7 +131,7 @@ RSpec.describe 'AI Catalog Agent Show', :js, feature_category: :workflow_catalog
         wait_for_requests
 
         click_more_actions_dropdown
-        expect(page).not_to have_button('Delete')
+        expect(page).to have_no_button('Delete')
       end
     end
   end

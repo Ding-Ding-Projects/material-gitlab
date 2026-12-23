@@ -17,77 +17,67 @@ describe('AgentStatusIcon', () => {
   };
 
   const findStatusIcon = () => wrapper.findComponent(GlIcon);
-  const findStatusIconContainer = () => wrapper.find('span');
 
-  describe('when status is provided', () => {
-    it('renders the status icon when valid', () => {
-      createWrapper({ status: 'FINISHED', humanStatus: 'Finished' });
+  describe('accessible name', () => {
+    describe('when a label is provided', () => {
+      beforeEach(() => {
+        createWrapper({ status: 'RUNNING', label: 'Running' });
+      });
 
-      expect(findStatusIcon().exists()).toBe(true);
+      it('labels the icon with the label', () => {
+        expect(findStatusIcon().attributes('aria-label')).toBe('Running');
+        expect(findStatusIcon().attributes('aria-hidden')).toBeUndefined();
+      });
+    });
+
+    describe('when no label is provided', () => {
+      beforeEach(() => {
+        createWrapper({ status: 'RUNNING' });
+      });
+
+      it('hides the icon from screen readers', () => {
+        expect(findStatusIcon().attributes('aria-label')).toBeUndefined();
+        expect(findStatusIcon().attributes('aria-hidden')).toBe('true');
+      });
     });
   });
 
   describe('when status is not provided', () => {
-    it('renders the status icon with default created state', () => {
-      createWrapper({ status: '', humanStatus: '' });
+    beforeEach(() => {
+      createWrapper({ status: '', label: '' });
+    });
 
-      const icon = findStatusIcon();
-      expect(icon.exists()).toBe(true);
-      expect(icon.props('name')).toBe('dash-circle');
+    it('renders the unknown state icon', () => {
+      expect(findStatusIcon().props('name')).toBe('status-neutral');
+    });
+
+    it('renders the subtle icon variant', () => {
+      expect(findStatusIcon().props('variant')).toBe('subtle');
     });
   });
 
-  describe('with different item statuses', () => {
-    const statusTestCases = [
-      {
-        status: 'CREATED',
-        humanStatus: 'Created',
-        expectedStatusIcon: 'dash-circle',
-        expectedStatusBorderColor: 'neutral',
-        expectedStatusBackgroundColor: 'neutral',
-      },
-      {
-        status: 'FINISHED',
-        humanStatus: 'Finished',
-        expectedStatusIcon: 'check',
-        expectedStatusBorderColor: 'green',
-        expectedStatusBackgroundColor: 'success',
-      },
-      {
-        status: 'FAILED',
-        humanStatus: 'Failed',
-        expectedStatusIcon: 'error',
-        expectedStatusBorderColor: 'red',
-        expectedStatusBackgroundColor: 'danger',
-      },
-      {
-        status: 'PAUSED',
-        humanStatus: 'Paused',
-        expectedStatusIcon: 'pause',
-        expectedStatusBorderColor: 'neutral',
-        expectedStatusBackgroundColor: 'neutral',
-      },
-    ];
+  describe.each`
+    status        | expectedIcon        | expectedVariant
+    ${'CREATED'}  | ${'status-waiting'} | ${'subtle'}
+    ${'RUNNING'}  | ${'status-running'} | ${'info'}
+    ${'FINISHED'} | ${'status-success'} | ${'success'}
+    ${'PAUSED'}   | ${'status-paused'}  | ${'subtle'}
+    ${'FAILED'}   | ${'status-failed'}  | ${'danger'}
+  `('when status is $status', ({ status, expectedIcon, expectedVariant }) => {
+    beforeEach(() => {
+      createWrapper({ status, label: status.toLowerCase() });
+    });
 
-    statusTestCases.forEach(
-      ({
-        status,
-        humanStatus,
-        expectedStatusIcon,
-        expectedStatusBorderColor,
-        expectedStatusBackgroundColor,
-      }) => {
-        it(`renders correct status for ${status}`, () => {
-          createWrapper({ status, humanStatus });
+    it(`renders the ${expectedIcon} icon`, () => {
+      expect(findStatusIcon().props('name')).toBe(expectedIcon);
+    });
 
-          const icon = findStatusIcon();
-          expect(icon.props('name')).toBe(expectedStatusIcon);
+    it(`renders the ${expectedVariant} icon variant`, () => {
+      expect(findStatusIcon().props('variant')).toBe(expectedVariant);
+    });
 
-          const containerClasses = findStatusIconContainer().classes();
-          expect(containerClasses).toContain(`gl-border-${expectedStatusBorderColor}-100`);
-          expect(containerClasses).toContain(`gl-bg-status-${expectedStatusBackgroundColor}`);
-        });
-      },
-    );
+    it('renders a 12px icon', () => {
+      expect(findStatusIcon().props('size')).toBe(12);
+    });
   });
 });

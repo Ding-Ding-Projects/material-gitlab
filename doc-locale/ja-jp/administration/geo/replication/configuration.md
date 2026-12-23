@@ -1,7 +1,7 @@
 ---
 stage: Runtime
 group: Geo
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: シークレット、SSHキーをレプリケートし、データ同期を開始するために新しいサイトをプライマリに追加して、セカンダリサイトのGeoの設定を完了させます。
 title: 新しいセカンダリサイトの設定
 ---

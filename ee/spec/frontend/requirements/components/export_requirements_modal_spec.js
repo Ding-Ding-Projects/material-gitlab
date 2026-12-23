@@ -56,7 +56,7 @@ describe('ExportRequirementsModal', () => {
       expect(wrapper.emitted('export')[0][0].includes(field.key)).not.toBe(true);
     });
 
-    it('can be checked again and the corresponding field key is included back in the emit when the field has been unchecked', async () => {
+    it('can be checked again after being unchecked and the corresponding field key is included back in the emit', async () => {
       await toggleFieldCheckbox(TEST_INDEX);
       expect(findFieldCheckbox(TEST_INDEX).attributes('checked')).toBeUndefined();
 

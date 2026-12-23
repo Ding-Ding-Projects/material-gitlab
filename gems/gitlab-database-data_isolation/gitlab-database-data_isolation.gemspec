@@ -12,7 +12,7 @@ Gem::Specification.new do |spec|
   spec.description = "Provides row-level data isolation via sharding key filtering"
   spec.homepage = "https://gitlab.com/gitlab-org/gitlab/-/tree/master/gems/gitlab-database-data_isolation"
   spec.license = "MIT"
-  spec.required_ruby_version = ">= 3.0"
+  spec.required_ruby_version = ">= 3.3"
   spec.metadata["rubygems_mfa_required"] = "true"
 
   spec.files = Dir["lib/**/*.rb"]
@@ -20,11 +20,9 @@ Gem::Specification.new do |spec|
 
   spec.add_dependency "activerecord", ">= 7"
 
-  spec.add_development_dependency "gitlab-styles", "~> 13.1.0"
+  spec.add_development_dependency "gitlab-styles", "~> 15.0"
   spec.add_development_dependency "pg", "~> 1.5"
   spec.add_development_dependency "rake", "~> 13.0"
   spec.add_development_dependency "rspec", "~> 3.12"
   spec.add_development_dependency "rspec-parameterized", "~> 1.0"
-  spec.add_development_dependency "rubocop", "~> 1.71"
-  spec.add_development_dependency "rubocop-rspec", "~> 3.0.4"
 end

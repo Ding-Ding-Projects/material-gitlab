@@ -32,7 +32,7 @@ RSpec.describe Gitlab::Database::MigrationHelpers::RestrictGitlabSchema, :use_cl
     where do
       {
         "does create table in gitlab_main and gitlab_ci" => {
-          migration: ->(klass) do
+          migration: ->(_klass) do
             def change
               create_table :_test_table do |t|
                 t.references :project, foreign_key: true, null: false
@@ -57,7 +57,7 @@ RSpec.describe Gitlab::Database::MigrationHelpers::RestrictGitlabSchema, :use_cl
           }
         },
         "does add column to projects in gitlab_main and gitlab_ci" => {
-          migration: ->(klass) do
+          migration: ->(_klass) do
             def change
               add_column :projects, :__test_column, :integer
             end
@@ -79,7 +79,7 @@ RSpec.describe Gitlab::Database::MigrationHelpers::RestrictGitlabSchema, :use_cl
           }
         },
         "does add column to p_ci_builds in gitlab_main and gitlab_ci" => {
-          migration: ->(klass) do
+          migration: ->(_klass) do
             def change
               add_column :p_ci_builds, :__test_column, :integer
             end
@@ -101,7 +101,7 @@ RSpec.describe Gitlab::Database::MigrationHelpers::RestrictGitlabSchema, :use_cl
           }
         },
         "does add index to projects in gitlab_main and gitlab_ci" => {
-          migration: ->(klass) do
+          migration: ->(_klass) do
             def change
               # Due to running in transaction we cannot use `add_concurrent_index`
               add_index :projects, :hidden
@@ -124,7 +124,7 @@ RSpec.describe Gitlab::Database::MigrationHelpers::RestrictGitlabSchema, :use_cl
           }
         },
         "does add index to p_ci_builds in gitlab_main and gitlab_ci" => {
-          migration: ->(klass) do
+          migration: ->(_klass) do
             def change
               # Due to running in transaction we cannot use `add_concurrent_index`
               index_name = 'index_p_ci_builds_on_tag_and_type_eq_ci_build'
@@ -148,7 +148,7 @@ RSpec.describe Gitlab::Database::MigrationHelpers::RestrictGitlabSchema, :use_cl
           }
         },
         "does create trigger in gitlab_main and gitlab_ci" => {
-          migration: ->(klass) do
+          migration: ->(_klass) do
             include Gitlab::Database::SchemaHelpers
 
             def up
@@ -180,7 +180,7 @@ RSpec.describe Gitlab::Database::MigrationHelpers::RestrictGitlabSchema, :use_cl
           }
         },
         "does create schema in gitlab_main and gitlab_ci" => {
-          migration: ->(klass) do
+          migration: ->(_klass) do
             include Gitlab::Database::SchemaHelpers
 
             def up
@@ -208,7 +208,7 @@ RSpec.describe Gitlab::Database::MigrationHelpers::RestrictGitlabSchema, :use_cl
           }
         },
         "does attach loose foreign key trigger in gitlab_main and gitlab_ci" => {
-          migration: ->(klass) do
+          migration: ->(_klass) do
             include Gitlab::Database::MigrationHelpers::LooseForeignKeyHelpers
 
             def up
@@ -236,7 +236,7 @@ RSpec.describe Gitlab::Database::MigrationHelpers::RestrictGitlabSchema, :use_cl
           }
         },
         "does insert into features" => {
-          migration: ->(klass) do
+          migration: ->(_klass) do
             def up
               features_class.create!(key: 'aaa')
             end
@@ -268,7 +268,7 @@ RSpec.describe Gitlab::Database::MigrationHelpers::RestrictGitlabSchema, :use_cl
           }
         },
         "does raise exception when accessing tables outside of gitlab_main" => {
-          migration: ->(klass) do
+          migration: ->(_klass) do
             def up
               ci_instance_variables_class.create!(variable_type: 1, key: 'aaa')
             end
@@ -300,7 +300,15 @@ RSpec.describe Gitlab::Database::MigrationHelpers::RestrictGitlabSchema, :use_cl
           }
         },
         "does allow modifying gitlab_shared" => {
-          migration: ->(klass) do
+          # Writes detached_partitions in every mode. The EE Geo LR analyzer allows that only in schema
+          # migrations, and has its own spec.
+          setup: ->(_) do
+            next unless Gitlab.ee?
+
+            allow(Gitlab::Database::QueryAnalyzers::Geo::LogicalReplicationMigrationWrites)
+              .to receive(:suppressed?).and_return(true)
+          end,
+          migration: ->(_klass) do
             def up
               detached_partitions_class.create!(drop_after: Time.current, table_name: '_test_table')
             end
@@ -331,7 +339,7 @@ RSpec.describe Gitlab::Database::MigrationHelpers::RestrictGitlabSchema, :use_cl
           }
         },
         "does update data in batches of gitlab_main, but skips gitlab_ci" => {
-          migration: ->(klass) do
+          migration: ->(_klass) do
             def up
               update_column_in_batches(:projects, :archived, true) do |table, query|
                 query.where(table[:archived].eq(false))
@@ -359,7 +367,7 @@ RSpec.describe Gitlab::Database::MigrationHelpers::RestrictGitlabSchema, :use_cl
           }
         },
         "does not allow executing mixed DDL and DML migrations" => {
-          migration: ->(klass) do
+          migration: ->(_klass) do
             def up
               execute('UPDATE projects SET hidden=false')
               add_index(:projects, :hidden, name: 'test_index')
@@ -385,7 +393,7 @@ RSpec.describe Gitlab::Database::MigrationHelpers::RestrictGitlabSchema, :use_cl
           }
         },
         "does support prepare_async_index" => {
-          migration: ->(klass) do
+          migration: ->(_klass) do
             def up
               prepare_async_index :projects, :hidden,
                 name: :index_projects_on_hidden
@@ -412,7 +420,7 @@ RSpec.describe Gitlab::Database::MigrationHelpers::RestrictGitlabSchema, :use_cl
           }
         },
         "does raise exception when accessing current settings" => {
-          migration: ->(klass) do
+          migration: ->(_klass) do
             def up
               ApplicationSetting.last
             end
@@ -436,9 +444,9 @@ RSpec.describe Gitlab::Database::MigrationHelpers::RestrictGitlabSchema, :use_cl
           }
         },
         "does raise exception when accessing feature flags" => {
-          migration: ->(klass) do
+          migration: ->(_klass) do
             def up
-              Feature.enabled?(:redis_hll_tracking, type: :ops)
+              Feature.enabled?(:automatic_lock_writes_on_table, type: :ops)
             end
 
             def down; end
@@ -460,7 +468,7 @@ RSpec.describe Gitlab::Database::MigrationHelpers::RestrictGitlabSchema, :use_cl
           }
         },
         "does raise exception about cross schema access when suppressing restriction to ensure" => {
-          migration: ->(klass) do
+          migration: ->(_klass) do
             # The purpose of this test is to ensure that we use ApplicationRecord
             # a correct connection will be used:
             # - this is a case for finalizing background migrations
@@ -514,6 +522,10 @@ RSpec.describe Gitlab::Database::MigrationHelpers::RestrictGitlabSchema, :use_cl
             allow_next_instance_of(migration_class) do |migration|
               allow(migration).to receive(:transaction_open?).and_return(false)
             end
+
+            # Examples that abort the test transaction in :up must not hit PG again from the EE
+            # logical replication check in :down; that check is covered by the EE spec.
+            allow(Gitlab::Geo::LogicalReplication).to receive(:subscription_names).and_return([]) if Gitlab.ee?
           end
 
           %i[no_gitlab_schema gitlab_schema_gitlab_main gitlab_schema_gitlab_shared].each do |restrict_gitlab_migration|

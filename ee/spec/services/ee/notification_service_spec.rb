@@ -6,7 +6,7 @@ RSpec.describe EE::NotificationService, :mailer, feature_category: :team_plannin
   include EmailSpec::Matchers
   include NotificationHelpers
 
-  let(:subject) { NotificationService.new }
+  subject(:notification_service) { NotificationService.new }
 
   let(:mailer) { double(deliver_later: true) }
 
@@ -20,7 +20,7 @@ RSpec.describe EE::NotificationService, :mailer, feature_category: :team_plannin
     end
   end
 
-  context 'new review' do
+  context 'with new review' do
     let(:project) { create(:project, :repository) }
     let(:user) { create(:user) }
     let(:user2) { create(:user) }
@@ -63,12 +63,12 @@ RSpec.describe EE::NotificationService, :mailer, feature_category: :team_plannin
       expect(Notify).to receive(:new_review_email).with(@watcher_and_subscriber.id, review.id).and_call_original
       expect(Notify).to receive(:new_review_email).with(@subscribed_participant.id, review.id).and_call_original
 
-      subject.new_review(review)
+      notification_service.new_review(review)
     end
 
     it_behaves_like 'project emails are disabled' do
       let(:notification_target)  { review }
-      let(:notification_trigger) { subject.new_review(review) }
+      let(:notification_trigger) { notification_service.new_review(review) }
 
       around do |example|
         perform_enqueued_jobs { example.run }
@@ -136,12 +136,12 @@ RSpec.describe EE::NotificationService, :mailer, feature_category: :team_plannin
         expect(Notify).to receive(:mirror_was_hard_failed_email).with(project.id,
           project.first_owner.id).and_call_original
 
-        subject.mirror_was_hard_failed(project)
+        notification_service.mirror_was_hard_failed(project)
       end
 
       it_behaves_like 'project emails are disabled' do
         let(:notification_target)  { project }
-        let(:notification_trigger) { subject.mirror_was_hard_failed(project) }
+        let(:notification_trigger) { notification_service.mirror_was_hard_failed(project) }
 
         around do |example|
           perform_enqueued_jobs { example.run }
@@ -156,12 +156,12 @@ RSpec.describe EE::NotificationService, :mailer, feature_category: :team_plannin
         expect(Notify).to receive(:mirror_was_hard_failed_email).with(project.id,
           project.first_owner.id).and_call_original
 
-        subject.mirror_was_hard_failed(project)
+        notification_service.mirror_was_hard_failed(project)
       end
 
       it_behaves_like 'project emails are disabled' do
         let(:notification_target)  { project }
-        let(:notification_trigger) { subject.mirror_was_hard_failed(project) }
+        let(:notification_trigger) { notification_service.mirror_was_hard_failed(project) }
 
         around do |example|
           perform_enqueued_jobs { example.run }
@@ -174,7 +174,7 @@ RSpec.describe EE::NotificationService, :mailer, feature_category: :team_plannin
 
           expect(Notify).not_to receive(:mirror_was_hard_failed_email)
 
-          subject.mirror_was_hard_failed(project)
+          notification_service.mirror_was_hard_failed(project)
         end
 
         context 'when project belongs to group' do
@@ -191,7 +191,7 @@ RSpec.describe EE::NotificationService, :mailer, feature_category: :team_plannin
               blocked_user.id).and_call_original
             expect(Notify).to receive(:mirror_was_hard_failed_email).with(project.id, user.id).and_call_original
 
-            subject.mirror_was_hard_failed(project)
+            notification_service.mirror_was_hard_failed(project)
           end
         end
       end
@@ -206,7 +206,7 @@ RSpec.describe EE::NotificationService, :mailer, feature_category: :team_plannin
           project.first_owner.id).and_call_original
         expect(Notify).to receive(:mirror_was_hard_failed_email).with(project.id, user.id).and_call_original
 
-        subject.mirror_was_hard_failed(project)
+        notification_service.mirror_was_hard_failed(project)
       end
     end
 
@@ -218,7 +218,7 @@ RSpec.describe EE::NotificationService, :mailer, feature_category: :team_plannin
         expect(Notify).not_to receive(:mirror_was_hard_failed_email).with(project.id, user.id).and_call_original
         expect(Notify).to receive(:mirror_was_hard_failed_email).with(project.id, project.creator.id).and_call_original
 
-        subject.mirror_was_hard_failed(project)
+        notification_service.mirror_was_hard_failed(project)
       end
 
       context 'when user is group owner' do
@@ -231,7 +231,7 @@ RSpec.describe EE::NotificationService, :mailer, feature_category: :team_plannin
 
           expect(Notify).to receive(:mirror_was_hard_failed_email).with(project.id, user.id).and_call_original
 
-          subject.mirror_was_hard_failed(project)
+          notification_service.mirror_was_hard_failed(project)
         end
       end
 
@@ -245,7 +245,7 @@ RSpec.describe EE::NotificationService, :mailer, feature_category: :team_plannin
 
           expect(Notify).to receive(:mirror_was_hard_failed_email).with(project.id, user.id).and_call_original
 
-          subject.mirror_was_hard_failed(project)
+          notification_service.mirror_was_hard_failed(project)
         end
       end
     end
@@ -264,12 +264,12 @@ RSpec.describe EE::NotificationService, :mailer, feature_category: :team_plannin
         expect(Notify).to receive(:mirror_was_disabled_email).with(project.id, project.first_owner.id,
           deleted_username).and_call_original
 
-        subject.mirror_was_disabled(project, deleted_username)
+        notification_service.mirror_was_disabled(project, deleted_username)
       end
 
       it_behaves_like 'project emails are disabled' do
         let(:notification_target)  { project }
-        let(:notification_trigger) { subject.mirror_was_disabled(project, deleted_username) }
+        let(:notification_trigger) { notification_service.mirror_was_disabled(project, deleted_username) }
 
         around do |example|
           perform_enqueued_jobs { example.run }
@@ -282,12 +282,12 @@ RSpec.describe EE::NotificationService, :mailer, feature_category: :team_plannin
         expect(Notify).to receive(:mirror_was_disabled_email).with(project.id, project.first_owner.id,
           deleted_username).and_call_original
 
-        subject.mirror_was_disabled(project, deleted_username)
+        notification_service.mirror_was_disabled(project, deleted_username)
       end
 
       it_behaves_like 'project emails are disabled' do
         let(:notification_target)  { project }
-        let(:notification_trigger) { subject.mirror_was_disabled(project, deleted_username) }
+        let(:notification_trigger) { notification_service.mirror_was_disabled(project, deleted_username) }
 
         around do |example|
           perform_enqueued_jobs { example.run }
@@ -300,7 +300,7 @@ RSpec.describe EE::NotificationService, :mailer, feature_category: :team_plannin
 
           expect(Notify).not_to receive(:mirror_was_disabled_email)
 
-          subject.mirror_was_disabled(project, deleted_username)
+          notification_service.mirror_was_disabled(project, deleted_username)
         end
 
         context 'when project belongs to group' do
@@ -318,7 +318,7 @@ RSpec.describe EE::NotificationService, :mailer, feature_category: :team_plannin
             expect(Notify).to receive(:mirror_was_disabled_email).with(project.id, user.id,
               deleted_username).and_call_original
 
-            subject.mirror_was_disabled(project, deleted_username)
+            notification_service.mirror_was_disabled(project, deleted_username)
           end
         end
       end
@@ -333,7 +333,7 @@ RSpec.describe EE::NotificationService, :mailer, feature_category: :team_plannin
         expect(Notify).to receive(:mirror_was_disabled_email).with(project.id, user.id,
           deleted_username).and_call_original
 
-        subject.mirror_was_disabled(project, deleted_username)
+        notification_service.mirror_was_disabled(project, deleted_username)
       end
     end
 
@@ -346,7 +346,7 @@ RSpec.describe EE::NotificationService, :mailer, feature_category: :team_plannin
         expect(Notify).to receive(:mirror_was_disabled_email).with(project.id, project.creator.id,
           deleted_username).and_call_original
 
-        subject.mirror_was_disabled(project, deleted_username)
+        notification_service.mirror_was_disabled(project, deleted_username)
       end
 
       context 'when user is group owner' do
@@ -360,7 +360,7 @@ RSpec.describe EE::NotificationService, :mailer, feature_category: :team_plannin
           expect(Notify).to receive(:mirror_was_disabled_email).with(project.id, user.id,
             deleted_username).and_call_original
 
-          subject.mirror_was_disabled(project, deleted_username)
+          notification_service.mirror_was_disabled(project, deleted_username)
         end
       end
 
@@ -375,7 +375,7 @@ RSpec.describe EE::NotificationService, :mailer, feature_category: :team_plannin
           expect(Notify).to receive(:mirror_was_disabled_email).with(project.id, user.id,
             deleted_username).and_call_original
 
-          subject.mirror_was_disabled(project, deleted_username)
+          notification_service.mirror_was_disabled(project, deleted_username)
         end
       end
     end
@@ -430,7 +430,7 @@ RSpec.describe EE::NotificationService, :mailer, feature_category: :team_plannin
     describe '#removed_iteration_issue' do
       let(:mailer_method) { :removed_iteration_issue_email }
 
-      context do
+      context 'when the issue is removed from an iteration' do
         let(:iteration) do
           create(:iteration, iterations_cadence: create(:iterations_cadence, group: group), issues: [issue])
         end
@@ -449,7 +449,7 @@ RSpec.describe EE::NotificationService, :mailer, feature_category: :team_plannin
         end
       end
 
-      context 'confidential issues' do
+      context 'with confidential issues' do
         let(:author) { create(:user) }
         let(:assignee) { create(:user) }
         let(:non_member) { create(:user) }
@@ -491,7 +491,7 @@ RSpec.describe EE::NotificationService, :mailer, feature_category: :team_plannin
     describe '#changed_iteration_issue' do
       let(:mailer_method) { :changed_iteration_issue_email }
 
-      context do
+      context 'when the issue is moved to a new iteration' do
         let(:new_iteration) { create(:iteration, issues: [issue]) }
         let!(:subscriber_to_new_iteration) { create(:user) { |u| issue.toggle_subscription(u, project) } }
 
@@ -507,7 +507,7 @@ RSpec.describe EE::NotificationService, :mailer, feature_category: :team_plannin
         end
       end
 
-      context 'confidential issues' do
+      context 'with confidential issues' do
         let(:author) { create(:user) }
         let(:assignee) { create(:user) }
         let(:non_member) { create(:user) }
@@ -565,7 +565,7 @@ RSpec.describe EE::NotificationService, :mailer, feature_category: :team_plannin
       stub_licensed_features(epics: true)
     end
 
-    context 'epic notes' do
+    context 'with epic notes' do
       let(:note) do
         create(:note, project: nil, noteable: epic,
           note: '@mention referenced, @unsubscribed_mentioned and @outsider also')
@@ -596,7 +596,7 @@ RSpec.describe EE::NotificationService, :mailer, feature_category: :team_plannin
 
           expect(SentNotification).to receive(:record).with(epic, any_args).exactly(9).times
 
-          subject.new_note(note)
+          notification_service.new_note(note)
 
           should_email(@u_watcher)
           should_email(note.noteable.author)
@@ -622,7 +622,7 @@ RSpec.describe EE::NotificationService, :mailer, feature_category: :team_plannin
 
         it_behaves_like 'group emails are disabled' do
           let(:notification_target)  { epic.group }
-          let(:notification_trigger) { subject.new_note(note) }
+          let(:notification_trigger) { notification_service.new_note(note) }
         end
       end
     end
@@ -669,21 +669,21 @@ RSpec.describe EE::NotificationService, :mailer, feature_category: :team_plannin
       end
     end
 
-    context 'close epic' do
-      let(:execute) { subject.close_epic(epic, epic.author) }
+    context 'when closing epic' do
+      let(:execute) { notification_service.close_epic(epic, epic.author) }
 
       include_examples 'epic notifications'
     end
 
-    context 'reopen epic' do
-      let(:execute) { subject.reopen_epic(epic, epic.author) }
+    context 'when reopening epic' do
+      let(:execute) { notification_service.reopen_epic(epic, epic.author) }
 
       include_examples 'epic notifications'
     end
 
-    context 'new epic' do
+    context 'with new epic' do
       let(:current_user) { epic.author }
-      let(:execute) { subject.new_epic(epic, current_user) }
+      let(:execute) { notification_service.new_epic(epic, current_user) }
 
       include_examples 'epic notifications'
 
@@ -772,7 +772,7 @@ RSpec.describe EE::NotificationService, :mailer, feature_category: :team_plannin
     issuable.subscriptions.create!(user: @watcher_and_subscriber, subscribed: true)
   end
 
-  context 'Merge Requests' do
+  context 'for merge requests' do
     let(:notification) { NotificationService.new }
     let(:assignee) { create(:user) }
     let(:assignee2) { create(:user) }
@@ -917,7 +917,7 @@ RSpec.describe EE::NotificationService, :mailer, feature_category: :team_plannin
     end
   end
 
-  context 'IncidentManagement' do
+  context 'for IncidentManagement' do
     let_it_be(:user) { create(:user) }
 
     describe '#notify_oncall_users_of_alert' do
@@ -935,11 +935,11 @@ RSpec.describe EE::NotificationService, :mailer, feature_category: :team_plannin
       it 'sends an email to the specified users' do
         expect(Notify).to receive(:prometheus_alert_fired_email).with(project, user, alert).and_call_original
 
-        subject.notify_oncall_users_of_alert([user], alert)
+        notification_service.notify_oncall_users_of_alert([user], alert)
       end
 
       it 'tracks a count of unique recipients', :clean_gitlab_redis_shared_state do
-        expect { subject.notify_oncall_users_of_alert([user], alert) }
+        expect { notification_service.notify_oncall_users_of_alert([user], alert) }
           .to change { Gitlab::UsageDataCounters::HLLRedisCounter.unique_events(**tracking_params) }
           .by 1
       end
@@ -956,12 +956,12 @@ RSpec.describe EE::NotificationService, :mailer, feature_category: :team_plannin
         expect(Notify).to receive(:user_removed_from_rotation_email).with(user, rotation,
           [participant.user]).once.and_call_original
 
-        subject.oncall_user_removed(rotation, user)
+        notification_service.oncall_user_removed(rotation, user)
       end
 
       it 'sends the email inline when async = false' do
         expect do
-          subject.oncall_user_removed(rotation, user, false)
+          notification_service.oncall_user_removed(rotation, user, false)
         end.to change { ActionMailer::Base.deliveries.size }.by(2)
       end
     end
@@ -981,7 +981,7 @@ RSpec.describe EE::NotificationService, :mailer, feature_category: :team_plannin
         expect(Notify).not_to receive(:user_escalation_rule_deleted_email).with(user, project, rules, user)
 
         expect do
-          subject.user_escalation_rule_deleted(project, user, rules)
+          notification_service.user_escalation_rule_deleted(project, user, rules)
         end.to change { ActionMailer::Base.deliveries.size }.by(1)
       end
 
@@ -991,7 +991,7 @@ RSpec.describe EE::NotificationService, :mailer, feature_category: :team_plannin
         it 'does not send an email' do
           expect(Notify).not_to receive(:user_escalation_rule_deleted_email)
 
-          subject.user_escalation_rule_deleted(project, user, rules)
+          notification_service.user_escalation_rule_deleted(project, user, rules)
         end
       end
 
@@ -1014,7 +1014,7 @@ RSpec.describe EE::NotificationService, :mailer, feature_category: :team_plannin
           expect(Notify).not_to receive(:user_escalation_rule_deleted_email).with(user, project, rules, user)
 
           expect do
-            subject.user_escalation_rule_deleted(project, user, rules)
+            notification_service.user_escalation_rule_deleted(project, user, rules)
           end.to change { ActionMailer::Base.deliveries.size }.by(1)
         end
       end
@@ -1091,12 +1091,49 @@ RSpec.describe EE::NotificationService, :mailer, feature_category: :team_plannin
       reset_delivered_emails!
       project.update!(service_desk_enabled: false)
       pipeline = create_pipeline(service_account, :failed)
-      subject.pipeline_finished(pipeline, ref_status: 'failed')
+      notification_service.pipeline_finished(pipeline, ref_status: 'failed')
     end
 
     it 'emails the user' do
       should_email(u_custom_notification_enabled)
       should_not_email(u_custom_notification_disabled)
+    end
+  end
+
+  context 'when service account pipeline subscribers belong to a group project' do
+    let_it_be(:group) { create(:group) }
+    let_it_be(:project) { create(:project, group: group) }
+    let_it_be(:service_account) { create(:user, :service_account) }
+    let_it_be(:pipeline) { create(:ci_pipeline, :failed, project: project, user: service_account) }
+
+    def create_subscriber
+      create(:user, developer_of: project).tap do |user|
+        user.notification_settings_for(project).update!(level: :custom, service_account_failed_pipeline: true)
+      end
+    end
+
+    def finish_pipeline
+      notification_service.pipeline_finished(pipeline, ref_status: 'failed')
+    end
+
+    # Scoped to notification settings: the access check also loads each subscriber's memberships.
+    it 'does not query notification settings per subscriber', :request_store, :use_sql_query_cache do
+      create_subscriber
+      finish_pipeline # warm-up
+      control = ActiveRecord::QueryRecorder.new(skip_cached: false) { finish_pipeline }
+
+      create_subscriber
+
+      expect { finish_pipeline }.to issue_same_number_of_queries_as(control).for_model(NotificationSetting)
+    end
+
+    it 'sends the email to the notification email the subscriber set for the group' do
+      subscriber = create_subscriber
+      group_email = create(:email, :confirmed, user: subscriber)
+      subscriber.notification_settings_for(group).update!(notification_email: group_email.email)
+
+      expect { finish_pipeline }
+        .to have_enqueued_mail(Notify, :pipeline_failed_email).with(pipeline, group_email.email)
     end
   end
 
@@ -1282,6 +1319,149 @@ RSpec.describe EE::NotificationService, :mailer, feature_category: :team_plannin
         expect_enqueud_email(group_owner2.id, group.id, rotation_info.secret_name,
           mail: "group_secret_rotation_reminder_email")
       end
+    end
+  end
+
+  shared_examples 'sends flow schedule notification emails' do |
+    notification_method, mail_method, schedule_traits, mail_args = [], notification_kwargs = {}
+  |
+    include_context 'with scheduled triggers available'
+
+    let_it_be(:schedule_group) { create(:group) }
+    let_it_be(:project) { create(:project, group: schedule_group) }
+    let_it_be(:owner) { create(:user, owner_of: project) }
+    let_it_be(:maintainer) { create(:user, maintainer_of: project) }
+    let_it_be(:developer) { create(:user, developer_of: project) }
+    let!(:flow_trigger) { create(:ai_flow_trigger, :autonomous, project: project) }
+    let!(:schedule) do
+      create(:ai_flow_schedule, *schedule_traits, flow_trigger: flow_trigger, project: project)
+    end
+
+    subject(:execute) { NotificationService.new.public_send(notification_method, schedule, **notification_kwargs) }
+
+    it 'emails owners and maintainers' do
+      expect { execute }
+        .to have_enqueued_mail(Notify, mail_method).with(schedule, owner, *mail_args)
+        .and have_enqueued_mail(Notify, mail_method).with(schedule, maintainer, *mail_args)
+    end
+
+    it 'does not email developers' do
+      expect { execute }
+        .not_to have_enqueued_mail(Notify, mail_method).with(schedule, developer, *mail_args)
+    end
+
+    it 'does not cause an N+1 when notifying multiple recipients' do
+      perform = -> { NotificationService.new.public_send(notification_method, schedule, **notification_kwargs) }
+
+      control = ActiveRecord::QueryRecorder.new(skip_cached: false) { perform.call }
+
+      create(:user, maintainer_of: project)
+      create(:user, maintainer_of: project)
+
+      actual = ActiveRecord::QueryRecorder.new(skip_cached: false) { perform.call }
+
+      expect(actual.count).to eq(control.count)
+    end
+
+    context 'when a maintainer cannot receive notifications (for example, a project bot)' do
+      let_it_be(:project_bot) { create(:user, :project_bot, maintainer_of: project) }
+
+      it 'does not email them' do
+        expect { execute }
+          .not_to have_enqueued_mail(Notify, mail_method).with(schedule, project_bot, *mail_args)
+      end
+    end
+
+    context 'when project emails are disabled' do
+      before do
+        allow(project).to receive(:emails_disabled?).and_return(true)
+      end
+
+      it 'does not send any emails' do
+        expect { execute }.not_to have_enqueued_mail(Notify, mail_method)
+      end
+    end
+
+    context 'when owners and maintainers are only members of the parent group' do
+      let_it_be(:group) { create(:group) }
+      let_it_be(:project) { create(:project, group: group) }
+      let_it_be(:group_owner) { create(:user, owner_of: group) }
+      let!(:flow_trigger) { create(:ai_flow_trigger, :autonomous, project: project) }
+      let!(:schedule) do
+        create(:ai_flow_schedule, *schedule_traits, flow_trigger: flow_trigger, project: project)
+      end
+
+      it 'emails the group owner' do
+        expect { execute }
+          .to have_enqueued_mail(Notify, mail_method).with(schedule, group_owner, *mail_args)
+      end
+    end
+  end
+
+  describe '#ai_flow_schedule_deactivated' do
+    it_behaves_like 'sends flow schedule notification emails',
+      :ai_flow_schedule_deactivated, :ai_flow_schedule_deactivated_email, [:deactivated_by_failures]
+
+    context 'when a run skipped too often' do
+      it_behaves_like 'sends flow schedule notification emails',
+        :ai_flow_schedule_deactivated, :ai_flow_schedule_deactivated_email, [:deactivated_by_skips], [:skips],
+        { cause: :skips }
+    end
+
+    context 'when transient failures went on too long' do
+      it_behaves_like 'sends flow schedule notification emails',
+        :ai_flow_schedule_deactivated, :ai_flow_schedule_deactivated_email, [:deactivated_by_transient_failures],
+        [:transient_failures], { cause: :transient_failures }
+    end
+  end
+
+  describe '#ai_flow_schedule_recipients' do
+    let_it_be(:quota_group) { create(:group) }
+    let_it_be(:quota_project) { create(:project, group: quota_group) }
+    let_it_be(:owner) { create(:user, owner_of: quota_project) }
+    let_it_be(:maintainer) { create(:user, maintainer_of: quota_project) }
+    let_it_be(:developer) { create(:user, developer_of: quota_project) }
+    let_it_be(:project_bot) { create(:user, :project_bot, maintainer_of: quota_project) }
+
+    subject(:recipients) { NotificationService.new.ai_flow_schedule_recipients(quota_project) }
+
+    it 'returns owners and maintainers who can receive notifications' do
+      expect(recipients).to contain_exactly(owner, maintainer)
+    end
+
+    it 'does not cause an N+1 when there are more recipients' do
+      control = ActiveRecord::QueryRecorder.new { NotificationService.new.ai_flow_schedule_recipients(quota_project) }
+
+      create(:user, maintainer_of: quota_project)
+
+      expect { NotificationService.new.ai_flow_schedule_recipients(quota_project) }.not_to exceed_query_limit(control)
+    end
+
+    context 'when project emails are disabled' do
+      before do
+        allow(quota_project).to receive(:emails_disabled?).and_return(true)
+      end
+
+      it { is_expected.to be_empty }
+    end
+
+    context 'when owners and maintainers are only members of the parent group' do
+      let_it_be(:group_project) { create(:project, group: quota_group) }
+      let_it_be(:group_owner) { create(:user, owner_of: quota_group) }
+
+      it 'returns the group owners' do
+        expect(NotificationService.new.ai_flow_schedule_recipients(group_project)).to contain_exactly(group_owner)
+      end
+    end
+  end
+
+  describe '#ai_flow_schedule_quota_exhausted' do
+    let_it_be(:quota_project) { create(:project) }
+    let_it_be(:recipient) { create(:user) }
+
+    it 'emails the recipient' do
+      expect { NotificationService.new.ai_flow_schedule_quota_exhausted(quota_project, recipient) }
+        .to have_enqueued_mail(Notify, :ai_flow_schedule_quota_exhausted_email).with(quota_project, recipient)
     end
   end
 end

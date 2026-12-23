@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Geo
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Dépannage des erreurs de synchronisation et de vérification Geo
 description: "Résoudre les échecs de synchronisation et de vérification Geo, couvrant les procédures de nouvelle tentative manuelle, les opérations en masse, le diagnostic des erreurs et la restauration de la cohérence des données."
 ---

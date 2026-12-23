@@ -2,7 +2,7 @@
 
 module EE
   module InviteMembersHelper
-    include GitlabSubscriptions::SubscriptionHelper
+    include ::GitlabSubscriptions::SubscriptionHelper
     include GroupLinksHelper
     extend ::Gitlab::Utils::Override
 
@@ -34,7 +34,7 @@ module EE
         )
       end
 
-      if can?(current_user, :admin_licensed_seat, source.root_ancestor)
+      if can?(current_user, :update_gitlab_subscription_seats, source.root_ancestor)
         if ::Gitlab::CurrentSettings.seat_control_block_overages?
           dataset[:has_bso_feature_enabled] = true.to_s
           dataset[:add_seats_href] = help_page_url(
@@ -50,6 +50,7 @@ module EE
       dataset[:overage_members_modal_available] = overage_members_modal_available.to_s
       dataset[:has_gitlab_subscription] = gitlab_com_subscription?.to_s
       dataset[:root_group_path] = source.root_ancestor.full_path
+      dataset[:seat_assignment_model_enabled] = ::GitlabSubscriptions::SeatAssignmentModel.enabled?(source).to_s
 
       dataset
     end

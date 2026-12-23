@@ -1,13 +1,13 @@
 import MockAdapter from 'axios-mock-adapter';
 import Dropzone from 'dropzone';
 import $ from 'jquery';
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import htmlSnippetsShow from 'test_fixtures/snippets/show.html';
 import { Mousetrap } from '~/lib/mousetrap';
 import { setHTMLFixture, resetHTMLFixture } from 'helpers/fixtures';
 import GLForm from '~/gl_form';
 import axios from '~/lib/utils/axios_utils';
 import * as utils from '~/lib/utils/scroll_utils';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import ZenMode from '~/zen_mode';
 
 describe('ZenMode', () => {
@@ -18,18 +18,16 @@ describe('ZenMode', () => {
   const getTextarea = () => $('.notes-form textarea');
 
   function enterZen() {
-    $('.notes-form .js-zen-enter').click();
+    document.querySelector('.notes-form .js-zen-enter').click();
   }
 
   function exitZen() {
-    $('.notes-form .js-zen-leave').click();
+    document.querySelector('.notes-form .js-zen-leave').click();
   }
 
   function escapeKeydown() {
-    getTextarea().trigger(
-      $.Event('keydown', {
-        keyCode: 27,
-      }),
+    getTextarea()[0].dispatchEvent(
+      new KeyboardEvent('keydown', { keyCode: 27, bubbles: true, cancelable: true }),
     );
   }
 
@@ -52,13 +50,68 @@ describe('ZenMode', () => {
   });
 
   afterEach(() => {
-    $(document).off('click', '.js-zen-enter');
-    $(document).off('click', '.js-zen-leave');
-    $(document).off('zen_mode:enter');
-    $(document).off('zen_mode:leave');
-    $(document).off('keydown');
+    zen.destroy();
 
     resetHTMLFixture();
+  });
+
+  describe('events', () => {
+    it('dispatches a bubbling zen_mode:enter event from the enter link', () => {
+      const listener = jest.fn();
+      document.addEventListener('zen_mode:enter', listener);
+      enterZen();
+      document.removeEventListener('zen_mode:enter', listener);
+
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect(listener.mock.calls[0][0].target).toBe(
+        document.querySelector('.notes-form .js-zen-enter'),
+      );
+    });
+
+    it('dispatches a bubbling zen_mode:leave event from the leave link', () => {
+      const listener = jest.fn();
+      enterZen();
+      document.addEventListener('zen_mode:leave', listener);
+      exitZen();
+      document.removeEventListener('zen_mode:leave', listener);
+
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect(listener.mock.calls[0][0].target).toBe(
+        document.querySelector('.notes-form .js-zen-leave'),
+      );
+    });
+
+    it('dispatches zen_mode:leave from the document on Escape', () => {
+      const listener = jest.fn();
+      enterZen();
+      document.addEventListener('zen_mode:leave', listener);
+      escapeKeydown();
+      document.removeEventListener('zen_mode:leave', listener);
+
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect(listener.mock.calls[0][0].target).toBe(document);
+    });
+  });
+
+  describe('destroy', () => {
+    it('stops reacting to clicks', () => {
+      zen.destroy();
+      enterZen();
+
+      expect(document.body).not.toHaveClass('zen-mode-fullscreen');
+      expect($('.notes-form .zen-backdrop')).not.toHaveClass('fullscreen');
+    });
+
+    it('stops reacting to Escape', () => {
+      const listener = jest.fn();
+      document.addEventListener('zen_mode:leave', listener);
+
+      zen.destroy();
+      escapeKeydown();
+      document.removeEventListener('zen_mode:leave', listener);
+
+      expect(listener).not.toHaveBeenCalled();
+    });
   });
 
   describe('enabling dropzone', () => {

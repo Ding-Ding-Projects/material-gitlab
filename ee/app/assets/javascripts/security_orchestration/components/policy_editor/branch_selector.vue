@@ -15,17 +15,6 @@ export default {
   BRANCH_SELECTOR_SELECTED,
   BRANCH_TYPES_ITEMS,
   name: 'BranchSelectorEE',
-  i18n: {
-    buttonAddBranchText: __('Add branches'),
-    buttonAddProtectedText: __('Add protected branches'),
-    buttonClearAllText: __('Clear all'),
-    header: s__('SecurityOrchestration|Exception branches'),
-    noBranchesText: s__('SecurityOrchestration|There are no exception branches yet.'),
-    noBranchesAddText: s__(
-      'SecurityOrchestration|%{boldStart}Add branches%{boldEnd} first before selection.',
-    ),
-    toggleText: s__('SecurityOrchestration|choose exception branches'),
-  },
   components: {
     BranchSelectorModal,
     GlButton,
@@ -53,9 +42,7 @@ export default {
       return value === APPROVAL_POLICY_TYPE;
     },
     addButtonText() {
-      return this.isMergeRequestApprovalPolicy
-        ? this.$options.i18n.buttonAddProtectedText
-        : this.$options.i18n.buttonAddBranchText;
+      return this.isMergeRequestApprovalPolicy ? __('Add protected branches') : __('Add branches');
     },
     mappedToYamlFormatBranches() {
       return this.branches.map(({ name, fullPath }) => {
@@ -73,7 +60,10 @@ export default {
       return this.branches?.length > 0;
     },
     toggleText() {
-      return this.branches.map(({ name }) => name).join(', ') || this.$options.i18n.toggleText;
+      return (
+        this.branches.map(({ name }) => name).join(', ') ||
+        s__('SecurityOrchestration|choose exception branches')
+      );
     },
   },
   methods: {
@@ -112,7 +102,7 @@ export default {
       <template #header>
         <div class="gl-border-b gl-flex gl-min-h-8 gl-items-center gl-p-4">
           <div class="gl-grow gl-pr-2 gl-text-sm gl-font-bold">
-            {{ $options.i18n.header }}
+            {{ s__('SecurityOrchestration|Exception branches') }}
           </div>
 
           <gl-button
@@ -122,7 +112,7 @@ export default {
             data-testid="reset-button"
             @click="onResetButtonClicked"
           >
-            {{ $options.i18n.buttonClearAllText }}
+            {{ __('Clear all') }}
           </gl-button>
         </div>
       </template>
@@ -133,9 +123,17 @@ export default {
             class="security-policies-popover-content-height gl-pl-4 gl-pr-4 gl-pt-2 gl-text-base"
             data-testid="empty-state"
           >
-            <p class="gl-mb-2">{{ $options.i18n.noBranchesText }}</p>
+            <p class="gl-mb-2">
+              {{ s__('SecurityOrchestration|There are no exception branches yet.') }}
+            </p>
             <p>
-              <gl-sprintf :message="$options.i18n.noBranchesAddText">
+              <gl-sprintf
+                :message="
+                  s__(
+                    'SecurityOrchestration|%{boldStart}Add branches%{boldEnd} first before selection.',
+                  )
+                "
+              >
                 <template #bold="{ content }">
                   <strong>{{ content }}</strong>
                 </template>

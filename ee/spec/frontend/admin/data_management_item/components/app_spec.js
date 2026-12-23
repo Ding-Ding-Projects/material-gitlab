@@ -24,6 +24,11 @@ describe('AdminDataManagementItemApp', () => {
   const model = convertObjectPropsToCamelCase(rawModel, { deep: true });
   const modelDisplayName = `${MOCK_MODEL_TYPES[0].modelClass}/${model.recordIdentifier}`;
 
+  const links = [
+    { type: 'view_model', text: 'View snippet', link: 'http://test.host/snippets/1' },
+    { type: 'troubleshooting', text: 'Troubleshooting docs', link: 'http://test.host/help' },
+  ];
+
   const defaultProps = {
     modelTypeData: MOCK_MODEL_TYPES[0],
     modelId: model.recordIdentifier.toString(),
@@ -150,6 +155,35 @@ describe('AdminDataManagementItemApp', () => {
 
     it('does not render checksum info', () => {
       expect(findChecksumInfo().exists()).toBe(false);
+    });
+  });
+
+  describe('when recalculating checksum for a model with links', () => {
+    const updatedLinks = [
+      { type: 'view_model', text: 'View updated snippet', link: 'http://test.host/snippets/2' },
+    ];
+
+    beforeEach(async () => {
+      getModel.mockResolvedValue({ data: { ...rawModel, links } });
+      putModelAction.mockResolvedValue({
+        data: {
+          ...rawModel,
+          checksum_information: {
+            ...rawModel.checksum_information,
+            last_checksum: '2025-10-28T07:40:22.061Z',
+          },
+          links: updatedLinks,
+        },
+      });
+      createComponent();
+      await waitForPromises();
+
+      findChecksumInfo().vm.$emit('recalculate-checksum');
+      await waitForPromises();
+    });
+
+    it('shows links from the PUT response in model info', () => {
+      expect(findModelInfo().props('model').links).toEqual(updatedLinks);
     });
   });
 

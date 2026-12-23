@@ -1,7 +1,7 @@
 ---
 stage: AI Coding
 group: Code Review
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Set auto-merge on a merge request when you have reviewed its content, so it can merge without intervention when all merge checks pass.
 title: Auto-merge
 ---
@@ -175,6 +175,10 @@ merge request pipelines take precedence over other pipeline types. For example,
 an older but successful merge request pipeline allows a merge request to merge,
 despite a newer but failed branch pipeline.
 
+Similarly, a pipeline [imported with the project](../../group/import/migrated_items.md#migrated-project-items) retains
+its source status and can satisfy this check without running on the destination.
+Run a new pipeline on any imported merge requests before you merge them.
+
 ### Allow merge after skipped pipelines
 
 When you set **Pipelines must succeed** for a project,
@@ -199,12 +203,17 @@ To change this behavior:
 {{< history >}}
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/14380) in GitLab 17.6.
+- Removal of old schedules from closed merge requests [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/644810) in GitLab 19.7.
 
 {{< /history >}}
 
-If your merge request should not merge before a specific date and time, set a **Merge can start** date.
+If your merge request should not merge before a specific date and time, set a **Merge schedule** date.
 This value sets when the merge (or merge train) can start. The exact time of merge can vary,
 however, depending on the satisfaction of other merge checks or the length of your merge train.
+
+When a merge request is closed and the merge schedule date is more than a week in the past,
+GitLab removes the merge schedule and adds a system note to the merge request.
+A past date doesn't block merging, so if you reopen the merge request, you can still merge it.
 
 Prerequisites:
 
@@ -216,7 +225,33 @@ To do this:
 1. In the left sidebar, select **Code** > **Merge requests**.
 1. Select the merge request to edit.
 1. Select **Edit**.
-1. From the **Merge can start** dropdown list, select `After scheduled date`, then select a date and time.
+1. From the **Merge schedule** dropdown list, select **After**, then select a date and time.
+1. Select **Save changes**.
+
+## Prevent merge outside a specific time period
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/630505) in GitLab 19.6.
+
+{{< /history >}}
+
+To allow a merge request to merge only during a specific time period, set a **Merge schedule** time range.
+The first value sets when the merge (or merge train) can start, and the second value sets when it can no longer start.
+If the time range ends before the merge request merges, the merge request cannot merge until you change or remove the merge schedule.
+The exact time of merge can vary, depending on other merge checks or the length of your merge train.
+
+Prerequisites:
+
+- You must have the Developer, Maintainer, or Owner role for the project.
+
+To do this:
+
+1. In the top bar, select **Search or go to** and find your project.
+1. In the left sidebar, select **Code** > **Merge requests**.
+1. Select the merge request to edit.
+1. Select **Edit**.
+1. From the **Merge schedule** dropdown list, select **Between**, then select both dates and times.
 1. Select **Save changes**.
 
 ## Troubleshooting

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require_relative '../../../../../spec/support/helpers/stub_requests'
 
 RSpec.describe Gitlab::SPDX::CatalogueGateway, feature_category: :software_composition_analysis do
   include StubRequests

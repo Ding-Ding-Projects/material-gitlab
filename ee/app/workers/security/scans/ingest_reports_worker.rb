@@ -11,7 +11,7 @@ module Security
       worker_resource_boundary :cpu
       data_consistency :sticky
 
-      defer_on_database_health_signal :gitlab_sec, [:vulnerability_occurences], 1.minute
+      defer_on_database_health_signal :gitlab_sec, [::Vulnerabilities::Finding.table_name], 1.minute
       idempotent!
 
       def handle_event(event)

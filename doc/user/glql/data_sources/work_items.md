@@ -1,7 +1,7 @@
 ---
 stage: Analytics
-group: Platform Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Optimize
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Work items
 ---
 
@@ -16,7 +16,7 @@ Work items include the types:
 `Issue`, `Incident`, `TestCase`, `Requirement`, `Task`, `Ticket`, `Objective`, `KeyResult`, and `Epic`.
 
 > [!note]
-> Querying epics is available only on the Premium and Ultimate tier.
+> Querying epics is available only on the Premium and Ultimate tiers.
 
 ## Allowed scopes
 
@@ -27,34 +27,37 @@ Work items include the types:
 
 For more information, see [scopes](_index.md#scopes).
 
-## Query fields
+## Query filters
+
+Use these fields in the `query` parameter to filter your results.
 
 | Field                                                          | Name (and alias)                             | Operators                  | Types              |
 | -------------------------------------------------------------- | -------------------------------------------- | -------------------------- | ------------------ |
-| [Assignees](#workitem-assignees)                               | `assignee`, `assignees`                      | `=`, `in`, `!=`            | All                |
-| [Author](#workitem-author)                                     | `author`                                     | `=`, `in`, `!=`            | All                |
-| [Cadence](#workitem-cadence)                                   | `cadence`                                    | `=`, `in`                  | All except Epic    |
-| [Closed at](#workitem-closed-at)                               | `closed`, `closedAt`                         | `=`, `>`, `<`, `>=`, `<=`  | All                |
-| [Confidential](#workitem-confidential)                         | `confidential`                               | `=`, `!=`                  | All                |
-| [Created at](#workitem-created-at)                             | `created`, `createdAt`, `opened`, `openedAt` | `=`, `>`, `<`, `>=`, `<=`  | All                |
-| [Custom field](#workitem-custom-field)                         | `customField("Field name")`                  | `=`                        | All                |
-| [Due date](#workitem-due-date)                                 | `due`, `dueDate`                             | `=`, `>`, `<`, `>=`, `<=`  | All                |
-| [Epic](#workitem-epic)                                         | `epic`                                       | `=`, `!=`                  | All except Epic    |
-| [Health status](#workitem-health-status)                       | `health`, `healthStatus`                     | `=`, `!=`                  | All                |
-| [ID](#workitem-identifier)                                     | `id`                                         | `=`, `in`                  | All                |
-| [Include subgroups](#workitem-include-subgroups)               | `includeSubgroups`                           | `=`, `!=`                  | All                |
-| [Iteration](#workitem-iteration)                               | `iteration`                                  | `=`, `in`, `!=`            | All except Epic    |
-| [Labels](#workitem-labels)                                     | `label`, `labels`                            | `=`, `in`, `!=`            | All                |
-| [Milestone](#workitem-milestone)                               | `milestone`                                  | `=`, `in`, `!=`            | All                |
-| [My reaction emoji](#workitem-my-reaction-emoji)               | `myReaction`, `myReactionEmoji`              | `=`, `!=`                  | All                |
-| [Parent](#workitem-parent)                                     | `parent`                                     | `=`, `!=`                  | All except Epic    |
-| [State](#workitem-state)                                       | `state`                                      | `=`                        | All                |
-| [Status](#workitem-status)                                     | `status`                                     | `=`                        | All except Epic    |
-| [Subscribed](#workitem-subscribed)                             | `subscribed`                                 | `=`, `!=`                  | All                |
-| [Updated at](#workitem-updated-at)                             | `updated`, `updatedAt`                       | `=`, `>`, `<`, `>=`, `<=`  | All                |
-| [Weight](#workitem-weight)                                     | `weight`                                     | `=`, `!=`                  | All except Epic    |
+| [Assignees](#assignees)                               | `assignee`, `assignees`                      | `=`, `in`, `!=`            | All                |
+| [Author](#author)                                     | `author`                                     | `=`, `in`, `!=`            | All                |
+| [Cadence](#cadence)                                   | `cadence`                                    | `=`, `in`                  | All except Epic    |
+| [Closed at](#closed-at)                               | `closed`, `closedAt`                         | `=`, `>`, `<`, `>=`, `<=`  | All                |
+| [Confidential](#confidential)                         | `confidential`                               | `=`, `!=`                  | All                |
+| [Created at](#created-at)                             | `created`, `createdAt`, `opened`, `openedAt` | `=`, `>`, `<`, `>=`, `<=`  | All                |
+| [Custom field](#custom-field)                         | `customField("Field name")`                  | `=`                        | All                |
+| [Due date](#due-date)                                 | `due`, `dueDate`                             | `=`, `>`, `<`, `>=`, `<=`  | All                |
+| [Epic](#epic)                                         | `epic`                                       | `=`, `!=`                  | All except Epic    |
+| [Health status](#health-status)                       | `health`, `healthStatus`                     | `=`, `!=`                  | All                |
+| [ID](#id)                                     | `id`                                         | `=`, `in`                  | All                |
+| [Include subgroups](#include-subgroups)               | `includeSubgroups`                           | `=`, `!=`                  | All                |
+| [Iteration](#iteration)                               | `iteration`                                  | `=`, `in`, `!=`            | All except Epic    |
+| [Labels](#labels)                                     | `label`, `labels`                            | `=`, `in`, `!=`            | All                |
+| [Milestone](#milestone)                               | `milestone`                                  | `=`, `in`, `!=`            | All                |
+| [My reaction emoji](#my-reaction-emoji)               | `myReaction`, `myReactionEmoji`              | `=`, `!=`                  | All                |
+| [Parent](#parent)                                     | `parent`                                     | `=`, `!=`                  | All except Epic    |
+| [Search](#search)                                     | `search`                                     | `=`                        | All                |
+| [State](#state)                                       | `state`                                      | `=`                        | All                |
+| [Status](#status)                                     | `status`                                     | `=`                        | All except Epic    |
+| [Subscribed](#subscribed)                             | `subscribed`                                 | `=`, `!=`                  | All                |
+| [Updated at](#updated-at)                             | `updated`, `updatedAt`                       | `=`, `>`, `<`, `>=`, `<=`  | All                |
+| [Weight](#weight)                                     | `weight`                                     | `=`, `!=`                  | All except Epic    |
 
-### Assignees {#workitem-assignees}
+### Assignees
 
 {{< history >}}
 
@@ -72,7 +75,7 @@ For more information, see [scopes](_index.md#scopes).
 - `List` (containing `String` or `User` values)
 - `Nullable` (either of `null`, `none`, or `any`)
 
-### Author {#workitem-author}
+### Author
 
 {{< history >}}
 
@@ -89,7 +92,7 @@ For more information, see [scopes](_index.md#scopes).
 - `User` (for example, `@username`)
 - `List` (containing `String` or `User` values)
 
-### Cadence {#workitem-cadence}
+### Cadence
 
 {{< history >}}
 
@@ -105,11 +108,11 @@ For more information, see [scopes](_index.md#scopes).
 - `List` (containing `Number` values)
 - `Nullable` (either of `none`, or `any`)
 
-**Notes**:
+**Additional details**:
 
 - Because a work item can have only one iteration, the `=` operator cannot be used with `List` type for the `cadence` field.
 
-### Closed at {#workitem-closed-at}
+### Closed at
 
 {{< history >}}
 
@@ -127,11 +130,11 @@ For more information, see [scopes](_index.md#scopes).
 - `RelativeDate` (in the format `<sign><digit><unit>`, where sign is `+`, `-`, or omitted,
   digit is an integer, and `unit` is one of `d` (days), `w` (weeks), `m` (months) or `y` (years))
 
-**Notes**:
+**Additional details**:
 
 - For the `=` operator, the time range is considered from 00:00 to 23:59 in the user's time zone.
 
-### Confidential {#workitem-confidential}
+### Confidential
 
 {{< history >}}
 
@@ -145,11 +148,11 @@ For more information, see [scopes](_index.md#scopes).
 
 - `Boolean` (either of `true` or `false`)
 
-**Notes**:
+**Additional details**:
 
 - Confidential work items queried using GLQL are only visible to people who have permission to view them.
 
-### Created at {#workitem-created-at}
+### Created at
 
 {{< history >}}
 
@@ -167,11 +170,11 @@ For more information, see [scopes](_index.md#scopes).
 - `RelativeDate` (in the format `<sign><digit><unit>`, where sign is `+`, `-`, or omitted,
   digit is an integer, and `unit` is one of `d` (days), `w` (weeks), `m` (months) or `y` (years))
 
-**Notes**:
+**Additional details**:
 
 - For the `=` operator, the time range is considered from 00:00 to 23:59 in the user's time zone.
 
-### Custom field {#workitem-custom-field}
+### Custom field
 
 {{< details >}}
 
@@ -192,11 +195,11 @@ For more information, see [scopes](_index.md#scopes).
 - `String` (for single-select custom fields)
 - `List` (of `String`, for multi-select custom fields)
 
-**Notes**:
+**Additional details**:
 
 - Custom field names and values are not case-sensitive.
 
-### Due date {#workitem-due-date}
+### Due date
 
 {{< history >}}
 
@@ -214,11 +217,11 @@ For more information, see [scopes](_index.md#scopes).
 - `RelativeDate` (in the format `<sign><digit><unit>`, where sign is `+`, `-`, or omitted,
   digit is an integer, and `unit` is one of `d` (days), `w` (weeks), `m` (months) or `y` (years))
 
-**Notes**:
+**Additional details**:
 
 - For the `=` operator, the time range is considered from 00:00 to 23:59 in the user's time zone.
 
-### Epic {#workitem-epic}
+### Epic
 
 {{< details >}}
 
@@ -229,6 +232,7 @@ For more information, see [scopes](_index.md#scopes).
 {{< history >}}
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab-query-language/glql-rust/-/issues/30) in GitLab 18.1.
+- Values that are not an epic reference [changed](https://gitlab.com/gitlab-org/glql/-/merge_requests/550) to return an error in GitLab 19.6.
 
 {{< /history >}}
 
@@ -240,7 +244,7 @@ For more information, see [scopes](_index.md#scopes).
 - `String` (containing an epic reference like `&123`)
 - `Epic` (for example, `&123`, `gitlab-org&123`)
 
-### Health status {#workitem-health-status}
+### Health status
 
 {{< details >}}
 
@@ -262,7 +266,7 @@ For more information, see [scopes](_index.md#scopes).
 - `StringEnum` (one of `"needs attention"`, `"at risk"` or `"on track"`)
 - `Nullable` (either of `null`, `none`, or `any`)
 
-### ID {#workitem-identifier}
+### ID
 
 {{< history >}}
 
@@ -278,7 +282,7 @@ For more information, see [scopes](_index.md#scopes).
 - `Number` (only positive integers)
 - `List` (containing `Number` values)
 
-### Include subgroups {#workitem-include-subgroups}
+### Include subgroups
 
 {{< history >}}
 
@@ -293,12 +297,12 @@ For more information, see [scopes](_index.md#scopes).
 
 - `Boolean` (either of `true` or `false`)
 
-**Notes**:
+**Additional details**:
 
 - This field can only be used with a `group` scope.
 - The value of this field defaults to `false`.
 
-### Iteration {#workitem-iteration}
+### Iteration
 
 {{< details >}}
 
@@ -323,11 +327,11 @@ For more information, see [scopes](_index.md#scopes).
 - `Enum` (only `current` is supported)
 - `Nullable` (either of `none`, or `any`)
 
-**Notes**:
+**Additional details**:
 
 - Because a work item can have only one iteration, the `=` operator cannot be used with `List` type for the `iteration` field.
 
-### Labels {#workitem-labels}
+### Labels
 
 {{< history >}}
 
@@ -346,11 +350,11 @@ For more information, see [scopes](_index.md#scopes).
 - `List` (containing `String` or `Label` values)
 - `Nullable` (either of `none`, or `any`)
 
-**Notes**:
+**Additional details**:
 
-- Scoped labels, or labels containing spaces must be wrapped in quotes.
+- Scoped labels or labels containing spaces must be wrapped in quotes.
 
-### Milestone {#workitem-milestone}
+### Milestone
 
 {{< history >}}
 
@@ -368,13 +372,13 @@ For more information, see [scopes](_index.md#scopes).
 - `List` (containing `String` or `Milestone` values)
 - `Nullable` (either of `none`, or `any`)
 
-**Notes**:
+**Additional details**:
 
 - Milestones containing spaces must be wrapped in quotes (`"`).
 - Because a work item can have only one milestone, the `=` operator cannot be used with `List` type for the `milestone` field.
 - The `Epic` type does not support wildcard milestone filters like `none` or `any`.
 
-### My reaction emoji {#workitem-my-reaction-emoji}
+### My reaction emoji
 
 {{< history >}}
 
@@ -386,7 +390,13 @@ For more information, see [scopes](_index.md#scopes).
 
 **Allowed value types**: `String`
 
-### Parent {#workitem-parent}
+### Parent
+
+{{< history >}}
+
+- Values that are not a work item or epic reference [changed](https://gitlab.com/gitlab-org/glql/-/merge_requests/550) to return an error in GitLab 19.6.
+
+{{< /history >}}
 
 **Description**: Query work items, except epics, by their parent work item or epic.
 
@@ -397,7 +407,23 @@ For more information, see [scopes](_index.md#scopes).
 - `WorkItem` (for example, `#123`, `gitlab-org/gitlab#123`)
 - `Epic` (for example, `&123`, `gitlab-org&123`)
 
-### State {#workitem-state}
+### Search
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/glql/-/merge_requests/547) in GitLab 19.6.
+
+{{< /history >}}
+
+**Description**: Query work items by text in their title or description.
+
+**Allowed value types**: `String`
+
+**Additional details**:
+
+- Queries that use `search` count toward the [search rate limit](../../../administration/instance_limits.md#search-rate-limit).
+
+### State
 
 {{< history >}}
 
@@ -412,11 +438,11 @@ For more information, see [scopes](_index.md#scopes).
 
 - `Enum`, one of `opened`, `closed`, or `all`
 
-**Notes**:
+**Additional details**:
 
 - The `state` field does not support the `!=` operator.
 
-### Status {#workitem-status}
+### Status
 
 {{< details >}}
 
@@ -434,7 +460,7 @@ For more information, see [scopes](_index.md#scopes).
 
 **Allowed value types:** `String`
 
-### Subscribed {#workitem-subscribed}
+### Subscribed
 
 {{< history >}}
 
@@ -447,7 +473,7 @@ For more information, see [scopes](_index.md#scopes).
 
 **Allowed value types**: `Boolean`
 
-### Updated at {#workitem-updated-at}
+### Updated at
 
 {{< history >}}
 
@@ -465,11 +491,11 @@ For more information, see [scopes](_index.md#scopes).
 - `RelativeDate` (in the format `<sign><digit><unit>`, where sign is `+`, `-`, or omitted,
   digit is an integer, and `unit` is one of `d` (days), `w` (weeks), `m` (months) or `y` (years))
 
-**Notes**:
+**Additional details**:
 
 - For the `=` operator, the time range is considered from 00:00 to 23:59 in the user's time zone.
 
-### Weight {#workitem-weight}
+### Weight
 
 {{< details >}}
 
@@ -484,7 +510,7 @@ For more information, see [scopes](_index.md#scopes).
 - `Number` (only positive integers or 0)
 - `Nullable` (either of `null`, `none`, or `any`)
 
-**Notes**:
+**Additional details**:
 
 - Comparison operators `<` and `>` cannot be used.
 
@@ -510,15 +536,15 @@ For more information, see [scopes](_index.md#scopes).
 | Created at       | `created`, `createdAt`                | All             | Display time since the object was created |
 | Description      | `description`                         | All             | Display the description of the object |
 | Due date         | `due`, `dueDate`                      | All             | Display time until the object is due |
-| Epic             | `epic`                                | All except Epic | Display a link to the epic. Available in the Premium and Ultimate tier |
+| Epic             | `epic`                                | All except Epic | Display a link to the epic. Available in the Premium and Ultimate tiers |
 | Health status    | `health`, `healthStatus`              | All             | Display a badge indicating the health status. Available in the Ultimate tier |
 | ID               | `id`                                  | All             | Display the ID of the object |
-| Iteration        | `iteration`                           | All except Epic | Display the iteration. Available in the Premium and Ultimate tier |
+| Iteration        | `iteration`                           | All except Epic | Display the iteration. Available in the Premium and Ultimate tiers |
 | Labels           | `label`, `labels`                     | All             | Display labels. Can accept parameters to filter specific labels, for example `labels("workflow::*", "backend")` |
 | Last comment     | `lastComment`                         | All             | Display the last comment made on the object |
 | Milestone        | `milestone`                           | All             | Display the milestone associated with the object |
 | Parent           | `parent`                              | All             | Display a link to the parent work item or epic |
-| Progress         | `progress`                            | Objective and Key Result only | Display the progress percentage (0–100) of the work item |
+| Progress         | `progress`                            | Objective and Key Result only | Display the progress percentage (0-100) of the work item |
 | Project          | `project`                             | All except Epic | Display the project the work item belongs to |
 | Start date       | `start`, `startDate`                  | Epic only       | Display the start date of the epic |
 | State            | `state`                               | All             | Display a badge indicating the state. Values are `Open` or `Closed` |
@@ -563,6 +589,16 @@ For more information, see [scopes](_index.md#scopes).
   fields: state, title, updated
   sort: title asc
   query: project = "gitlab-org/gitlab" and type = Issue
+  ```
+  ````
+
+- List open issues in the `gitlab-org/gitlab` project that mention `flaky` in their title or description:
+
+  ````yaml
+  ```glql
+  display: table
+  fields: title, author, updated
+  query: project = "gitlab-org/gitlab" and type = Issue and state = opened and search = "flaky"
   ```
   ````
 

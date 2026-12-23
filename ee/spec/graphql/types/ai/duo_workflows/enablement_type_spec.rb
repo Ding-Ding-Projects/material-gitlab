@@ -22,6 +22,13 @@ RSpec.describe Types::Ai::DuoWorkflows::EnablementType, feature_category: :duo_a
     expect(described_class.fields['enabledFoundationalFlows'].type.to_type_signature).to eq('[String!]')
   end
 
+  it 'skips granular token authorization because the parent authorizes' do
+    directive = described_class.directives.find { |d| d.is_a?(::Directives::Authz::GranularScope) }
+
+    expect(directive.arguments[:skip_reason]).to eq('parent_authorizes')
+    expect(directive.arguments[:parent_authorizes]).to eq(%w[read_project])
+  end
+
   describe 'authorization scopes' do
     it 'allows api, read_api and ai_workflows token scopes' do
       expect(described_class.authorization_scopes).to match_array([:api, :read_api, :ai_workflows])

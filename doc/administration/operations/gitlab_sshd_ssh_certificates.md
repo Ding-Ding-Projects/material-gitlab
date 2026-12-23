@@ -1,7 +1,7 @@
 ---
 stage: Create
-group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+group: Repository Services
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: Configure instance-level SSH certificate authentication with `gitlab-sshd` using trusted CA keys.
 title: Instance-level SSH certificates with `gitlab-sshd`
 ---
@@ -50,16 +50,16 @@ still called for authorization, as with any SSH connection.
 
 GitLab supports several SSH certificate authentication approaches:
 
-| Feature | Instance-level (`gitlab-sshd`) | Instance-level (OpenSSH) | Group-level |
-|---|---|---|---|
-| Configuration location | `config.yml` | `sshd_config` | GitLab API/UI |
-| SSH server | `gitlab-sshd` | OpenSSH | `gitlab-sshd` |
-| Offering | GitLab Self-Managed | GitLab Self-Managed | GitLab.com |
-| Tier | Free, Premium, Ultimate | Free, Premium, Ultimate | Premium, Ultimate |
-| Scope | Instance-wide (no namespace restriction) | Instance-wide (no namespace restriction) | Top-level group |
-| Username mapping | Certificate `KeyId` | Certificate Key ID through `AuthorizedPrincipalsCommand` | Certificate identity through API |
-| Enterprise user requirement | No | No | Yes |
-| Documentation | This page | [OpenSSH `AuthorizedPrincipalsCommand`](ssh_certificates.md) | [Group SSH certificates](../../user/group/ssh_certificates.md) |
+| Attribute | `gitlab-sshd` configuration file | **Admin** area (beta) | OpenSSH | Top-level group |
+|---|---|---|---|---|
+| Where you add the CA | `config.yml` | **Admin** area or REST API | `sshd_config` | REST API |
+| SSH server | `gitlab-sshd` | `gitlab-sshd` | OpenSSH | `gitlab-sshd` |
+| Offering | GitLab Self-Managed | GitLab Self-Managed | GitLab Self-Managed | GitLab.com |
+| Tier | Free, Premium, Ultimate | Free, Premium, Ultimate | Free, Premium, Ultimate | Premium, Ultimate |
+| Scope | Entire instance | Entire instance | Entire instance | Top-level group and its subgroups |
+| Username mapping | Certificate `KeyId` | Certificate `KeyId` | Certificate `KeyId` through `AuthorizedPrincipalsCommand` | Certificate identity through API |
+| Enterprise user requirement | No | No | No | Yes |
+| Documentation | [Configure trusted CA keys](#configure-trusted-ca-keys) | [Manage trusted CA keys in the Admin area](#manage-trusted-ca-keys-in-the-admin-area) | [OpenSSH `AuthorizedPrincipalsCommand`](ssh_certificates.md) | [Group SSH certificates](../../user/group/ssh_certificates.md) |
 
 ## Prerequisites
 
@@ -152,9 +152,9 @@ To configure instance-level SSH certificate authentication:
 
    1. Save the file and apply the new values:
 
-   ```shell
-   helm upgrade -f gitlab_values.yaml gitlab gitlab/gitlab
-   ```
+      ```shell
+      helm upgrade -f gitlab_values.yaml gitlab gitlab/gitlab
+      ```
 
    For more information about the Helm chart configuration, see the
    [GitLab Shell chart documentation](https://docs.gitlab.com/charts/charts/gitlab/gitlab-shell/#instance-level-ssh-certificates-gitlab-sshd).
@@ -170,6 +170,67 @@ To configure instance-level SSH certificate authentication:
    Loaded trusted user CA keys for instance-level SSH certificates count=1
    ```
 
+## Manage trusted CA keys in the Admin area
+
+{{< details >}}
+
+- Status: Beta
+
+{{< /details >}}
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/611319) in GitLab 19.5 [with a feature flag](../feature_flags/_index.md) named `instance_ssh_certificates`. Disabled by default.
+- `FF_GITLAB_SHELL_SSH_CERTIFICATES` environment variable requirement [removed](https://gitlab.com/gitlab-org/gitlab-shell/-/merge_requests/1595) in GitLab 19.6.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+> This feature is available for testing, but not ready for production use.
+
+As an alternative to `config.yml`, you can add trusted CA keys in the **Admin** area
+or with the [instance SSH certificates API](../../api/instance_ssh_certificates.md).
+Changes apply to all `gitlab-sshd` nodes immediately, without a restart.
+
+You can use both methods at the same time. `gitlab-sshd` checks CA keys in
+`config.yml` first, and checks CA keys added in the **Admin** area only when the
+signing CA is not in `config.yml`.
+
+Prerequisites:
+
+- Administrator access.
+- `gitlab-sshd` enabled. For more information, see
+  [enable `gitlab-sshd`](gitlab_sshd.md#enable-gitlab-sshd).
+
+To add a trusted CA key:
+
+1. Generate a CA key pair, as described in [configure trusted CA keys](#configure-trusted-ca-keys).
+   You don't need to copy the public key to the GitLab server.
+1. In the upper-right corner, select **Admin**.
+1. In the left sidebar, select **Access** > **Certificate authorities**.
+1. Select **Add certificate authority**.
+1. In **Title**, enter a name for the CA.
+1. In **Public key**, paste the contents of the CA public key file, for example `ssh_user_ca.pub`.
+1. Select **Add certificate authority**.
+
+GitLab rejects CA public keys that don't meet the instance's
+[SSH key restrictions](../../security/ssh_keys_restrictions.md), including the
+stricter defaults on FIPS-enabled instances.
+
+To delete a trusted CA key:
+
+1. In the upper-right corner, select **Admin**.
+1. In the left sidebar, select **Access** > **Certificate authorities**.
+1. Next to the CA, select **More actions** ({{< icon name="ellipsis_v" >}}) > **Delete certificate authority**.
+1. In the confirmation dialog, select **Delete certificate authority**.
+
+When you delete a CA, GitLab revokes trust immediately, and certificates it signed stop working.
+
+On GitLab Premium and Ultimate, GitLab records an
+[audit event](../../user/compliance/audit_event_types.md) when you add or delete a CA.
+
 ## Issue SSH certificates for users
 
 After you configure trusted CA keys, issue certificates for
@@ -177,15 +238,21 @@ your users:
 
 1. Obtain the user's public SSH key
    (for example, `id_ed25519.pub`).
-1. Sign the user's public key with the CA, setting the `-I`
-   (identity/KeyId) flag to the user's exact GitLab username:
+1. Sign the user's public key with the CA.
+   Set the `-I` (identity/KeyId) flag to the user's exact GitLab username,
+   and the `-n` (principals) flag to `git`.
+   If you changed the SSH user with `user['username']` in `/etc/gitlab/gitlab.rb`,
+   set `-n` to that user instead:
 
    ```shell
-   ssh-keygen -s ssh_user_ca -I <gitlab-username> -V +1d user-key.pub
+   ssh-keygen -s ssh_user_ca -I <gitlab-username> -n git -V +1d user-key.pub
    ```
 
    This command creates a certificate file
    (for example, `user-key-cert.pub`) that is valid for one day.
+
+   `gitlab-sshd` still accepts certificates signed without `-n`, but OpenSSH 10.3
+   and later reject them.
 
    To set a longer validity period, adjust the `-V` flag.
    For example, `-V +30d` for 30 days or `-V +52w` for
@@ -283,7 +350,7 @@ security considerations before you deploy.
 
 > [!warning]
 > Anyone with access to the CA private key can sign certificates
-> for **any** GitLab user on the instance. Protect the CA private
+> for any GitLab user on the instance. Protect the CA private
 > key with appropriate access controls, such as restrictive file
 > permissions, hardware security modules (HSMs), or an
 > offline environment.

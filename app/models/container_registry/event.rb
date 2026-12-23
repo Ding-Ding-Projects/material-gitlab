@@ -35,6 +35,13 @@ module ContainerRegistry
       action.in?(ALLOWED_ACTIONS)
     end
 
+    # @note Returns nil for a deleted actor; {#track!} calls originator directly so that case still raises.
+    def user
+      originator if originator.is_a?(User)
+    rescue ActiveRecord::RecordNotFound
+      nil
+    end
+
     def handle!
       update_project_statistics
     end
@@ -42,9 +49,7 @@ module ContainerRegistry
     def track!
       tracking_action = "#{action}_#{tracked_target}"
 
-      if target_repository? && action_push? && !container_repository_exists?
-        tracking_action = "create_repository"
-      end
+      tracking_action = "create_repository" if target_repository? && action_push? && !container_repository_exists?
 
       context = { project: project, namespace: project&.namespace }
       context[:user] = originator if originator.is_a?(User)
@@ -55,9 +60,7 @@ module ContainerRegistry
         event = usage_data_event_for(tracking_action)
         return unless event
 
-        if originator.is_a?(DeployToken)
-          context[:additional_properties] = { property: originator.id.to_s }
-        end
+        context[:additional_properties] = { property: originator.id.to_s } if originator.is_a?(DeployToken)
 
         track_internal_event(event, context)
       end
@@ -154,10 +157,7 @@ module ContainerRegistry
     end
 
     def decode_user_info(encoded_user_jwt)
-      registry_key_file = File.read(Gitlab.config.registry.key)
-      registry_key = OpenSSL::PKey::RSA.new(registry_key_file)
-
-      JSONWebToken::RSAToken.decode(encoded_user_jwt, registry_key).first
+      ::ContainerRegistry::SigningToken.decode(encoded_user_jwt, Gitlab.config.registry.key).first
     rescue Errno::ENOENT, JWT::VerificationError, JWT::DecodeError, JWT::ExpiredSignature, JWT::ImmatureSignature
       nil
     end

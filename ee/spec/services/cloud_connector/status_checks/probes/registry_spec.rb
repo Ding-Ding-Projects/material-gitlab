@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe CloudConnector::StatusChecks::Probes::Registry, feature_category: :duo_setting do
+RSpec.describe CloudConnector::StatusChecks::Probes::Registry, feature_category: :duo_service_infra do
   let_it_be(:license) { create(:license) }
   let(:user) { build(:user) }
   let(:offline_license) { false }
@@ -193,6 +193,67 @@ RSpec.describe CloudConnector::StatusChecks::Probes::Registry, feature_category:
         it 'still routes through the vendored-features path' do
           expect(registry.self_hosted_probes)
             .to include(an_instance_of(CloudConnector::StatusChecks::Probes::LicenseProbe))
+        end
+      end
+
+      context 'with an offline license' do
+        let(:offline_license) { true }
+        let(:offline_vendored_probe_types) do
+          [
+            *self_hosted_only_probe_types,
+            an_instance_of(CloudConnector::StatusChecks::Probes::SelfHosted::VendoredFeaturesProbe),
+            *foundational_flows_probe_types
+          ]
+        end
+
+        before do
+          create(:ai_feature_setting, feature: :code_completions, provider: :vendored)
+        end
+
+        context 'and no self-hosted AI Gateway URL' do
+          before do
+            stub_application_setting(ai_gateway_url: nil)
+          end
+
+          it 'reports the vendored feature instead of adding the default probes' do
+            expect(registry.self_hosted_probes).to match(offline_vendored_probe_types)
+          end
+        end
+
+        context 'and a self-hosted AI Gateway URL' do
+          before do
+            stub_application_setting(ai_gateway_url: 'http://localhost:5052')
+          end
+
+          it 'reports the vendored feature instead of adding the default probes' do
+            expect(registry.self_hosted_probes).to match(offline_vendored_probe_types)
+          end
+        end
+      end
+
+      context 'with an offline license and only an instance model selection record' do
+        let(:offline_license) { true }
+
+        before do
+          allow(::Ai::ModelSelection::InstanceModelSelectionFeatureSetting).to receive(:exists?).and_return(true)
+        end
+
+        it 'returns the self-hosted-only probes followed by the foundational-flows probes' do
+          expect(registry.self_hosted_probes)
+            .to match(self_hosted_only_probe_types + foundational_flows_probe_types)
+        end
+      end
+
+      context 'with an offline license and only a vendored feature that Model selection hides' do
+        let(:offline_license) { true }
+
+        before do
+          create(:ai_feature_setting, feature: :embeddings_code, provider: :vendored)
+        end
+
+        it 'leaves out the vendored-features probe' do
+          expect(registry.self_hosted_probes)
+            .not_to include(an_instance_of(CloudConnector::StatusChecks::Probes::SelfHosted::VendoredFeaturesProbe))
         end
       end
     end

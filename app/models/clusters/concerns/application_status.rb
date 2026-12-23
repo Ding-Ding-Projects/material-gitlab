@@ -9,9 +9,9 @@ module Clusters
         scope :available, -> do
           where(
             status: [
-              self.state_machines[:status].states[:externally_installed].value,
-              self.state_machines[:status].states[:installed].value,
-              self.state_machines[:status].states[:updated].value
+              state_machines[:status].states[:externally_installed].value,
+              state_machines[:status].states[:installed].value,
+              state_machines[:status].states[:updated].value
             ]
           )
         end
@@ -102,12 +102,6 @@ module Clusters
           after_transition any => [:uninstalling], :use_transactions => false do |application, _|
             application.prepare_uninstall
           end
-        end
-      end
-
-      def status_states
-        self.class.state_machines[:status].states.each_with_object({}) do |state, states|
-          states[state.name] = state.value
         end
       end
 

@@ -37,8 +37,11 @@ RSpec.describe Resolvers::Security::ScanProfilesResolver, feature_category: :sec
     end
 
     context 'when security_scan_profiles feature is available' do
+      include_context 'with bl_security enabled for the instance'
+
       before do
         stub_licensed_features(security_scan_profiles: true)
+        stub_application_setting(instance_level_ai_beta_features_enabled: true)
       end
 
       context 'when user does not have permission' do
@@ -67,7 +70,8 @@ RSpec.describe Resolvers::Security::ScanProfilesResolver, feature_category: :sec
                 expect(profiles.size).to eq(default_profiles.size)
 
                 default_profiles.each do |default|
-                  matching_profile = profiles.find { |p| p.scan_type == default.scan_type }
+                  # Names, not scan types, identify a default: one scan type can have several presets.
+                  matching_profile = profiles.find { |p| p.name == default.name }
                   expect(matching_profile).to have_attributes(
                     scan_type: default.scan_type,
                     name: default.name,
@@ -75,6 +79,162 @@ RSpec.describe Resolvers::Security::ScanProfilesResolver, feature_category: :sec
                     gitlab_recommended: default.gitlab_recommended,
                     namespace_id: root_group.id
                   )
+                end
+              end
+            end
+
+            context 'when the triage_and_remediation_profile flag is disabled' do
+              before do
+                stub_feature_flags(triage_and_remediation_profile: false)
+              end
+
+              it 'omits the triage and remediation presets', :aggregate_failures do
+                profiles = resolve_scan_profiles
+
+                expect(profiles.map(&:scan_type)).not_to include('triage_and_remediation')
+                expect(profiles.size).to eq(::Security::DefaultScanProfiles.all.size - 3)
+              end
+            end
+
+            context 'when the bl_security_analyzer flag is disabled' do
+              before do
+                stub_feature_flags(bl_security_analyzer: false)
+              end
+
+              it 'omits the business logic presets', :aggregate_failures do
+                profiles = resolve_scan_profiles
+
+                expect(profiles.map(&:scan_type)).not_to include('business_logic')
+                expect(profiles.size).to eq(::Security::DefaultScanProfiles.all.size - 2)
+              end
+            end
+
+            context 'when the bl_security_analyzer flag is enabled only for the root group' do
+              before do
+                stub_feature_flags(bl_security_analyzer: root_group)
+              end
+
+              it 'includes the business logic preset' do
+                expect(resolve_scan_profiles.map(&:scan_type)).to include('business_logic')
+              end
+
+              context 'when the flow is beta' do
+                before do
+                  allow(Ai::Catalog::FoundationalFlow.bl_security_experimental).to receive(:beta?).and_return(true)
+                  stub_application_setting(instance_level_ai_beta_features_enabled: false)
+                end
+
+                it 'omits the business logic preset' do
+                  expect(resolve_scan_profiles.map(&:scan_type)).not_to include('business_logic')
+                end
+
+                context 'with Experiment and beta features on' do
+                  before do
+                    stub_application_setting(instance_level_ai_beta_features_enabled: true)
+                  end
+
+                  it 'includes the business logic preset' do
+                    expect(resolve_scan_profiles.map(&:scan_type)).to include('business_logic')
+                  end
+                end
+              end
+            end
+
+            context 'when the group has a saved business logic profile' do
+              let_it_be(:saved_bl_profile) do
+                create(:security_scan_profile,
+                  namespace: root_group,
+                  scan_type: :business_logic,
+                  name: 'Custom Business Logic',
+                  gitlab_recommended: false)
+              end
+
+              context 'when the bl_security_analyzer flag is disabled' do
+                before do
+                  stub_feature_flags(bl_security_analyzer: false)
+                end
+
+                it 'does not return the saved profile' do
+                  expect(resolve_scan_profiles).not_to include(saved_bl_profile)
+                end
+
+                context 'when filtering by the business_logic type' do
+                  let(:args) { { type: 'business_logic' } }
+
+                  it 'returns no profiles' do
+                    expect(resolve_scan_profiles).to be_empty
+                  end
+                end
+              end
+
+              context 'when the bl_security_analyzer flag is enabled for the root group' do
+                before do
+                  stub_feature_flags(bl_security_analyzer: root_group)
+                end
+
+                it 'returns the saved profile' do
+                  expect(resolve_scan_profiles).to include(saved_bl_profile)
+                end
+              end
+            end
+
+            context 'when the skillguard_analyzer flag is disabled' do
+              before do
+                stub_feature_flags(skillguard_analyzer: false)
+              end
+
+              it 'omits the skillguard preset', :aggregate_failures do
+                profiles = resolve_scan_profiles
+
+                expect(profiles.map(&:scan_type)).not_to include('skillguard')
+                expect(profiles.size).to eq(::Security::DefaultScanProfiles.all.size - 1)
+              end
+            end
+
+            context 'when the skillguard_analyzer flag is enabled only for the root group' do
+              before do
+                stub_feature_flags(skillguard_analyzer: root_group)
+              end
+
+              it 'includes the skillguard preset' do
+                expect(resolve_scan_profiles.map(&:scan_type)).to include('skillguard')
+              end
+            end
+
+            context 'when the group has a saved skillguard profile' do
+              let_it_be(:saved_skillguard_profile) do
+                create(:security_scan_profile,
+                  namespace: root_group,
+                  scan_type: :skillguard,
+                  name: 'Custom SkillGuard',
+                  gitlab_recommended: false)
+              end
+
+              context 'when the skillguard_analyzer flag is disabled' do
+                before do
+                  stub_feature_flags(skillguard_analyzer: false)
+                end
+
+                it 'does not return the saved profile' do
+                  expect(resolve_scan_profiles).not_to include(saved_skillguard_profile)
+                end
+
+                context 'when filtering by the skillguard type' do
+                  let(:args) { { type: 'skillguard' } }
+
+                  it 'returns no profiles' do
+                    expect(resolve_scan_profiles).to be_empty
+                  end
+                end
+              end
+
+              context 'when the skillguard_analyzer flag is enabled for the root group' do
+                before do
+                  stub_feature_flags(skillguard_analyzer: root_group)
+                end
+
+                it 'returns the saved profile' do
+                  expect(resolve_scan_profiles).to include(saved_skillguard_profile)
                 end
               end
             end
@@ -96,6 +256,14 @@ RSpec.describe Resolvers::Security::ScanProfilesResolver, feature_category: :sec
                 expect(profiles).to include(custom_profile)
                 expect(profiles.map(&:scan_type)).to match_array(default_profiles.map(&:scan_type) + %w[sast])
               end
+
+              it 'returns gitlab-recommended profiles first, ordered by name' do
+                recommended = resolve_scan_profiles[0...-1]
+
+                expect(resolve_scan_profiles.last).to eq(custom_profile)
+                expect(recommended).to all(have_attributes(gitlab_recommended: true))
+                expect(recommended.map(&:name)).to eq(recommended.map(&:name).sort)
+              end
             end
 
             context 'when there is a persisted gitlab_recommended profile' do
@@ -103,18 +271,38 @@ RSpec.describe Resolvers::Security::ScanProfilesResolver, feature_category: :sec
                 create(:security_scan_profile,
                   namespace: root_group,
                   scan_type: :secret_detection,
-                  name: 'Persisted Secret Detection (default)',
+                  name: default_profile_by_type(:secret_detection).name,
                   gitlab_recommended: true)
               end
 
               let(:args) { { type: 'secret_detection' } }
 
               it 'returns only the persisted profile without the default' do
-                profiles = resolve_scan_profiles
-                default_secret_detection = default_profile_by_type(:secret_detection)
+                expect(resolve_scan_profiles).to contain_exactly(recommended_secret_detection)
+              end
+            end
 
-                expect(profiles).to contain_exactly(recommended_secret_detection)
-                expect(profiles.map(&:name)).not_to include(default_secret_detection.name)
+            context 'when a scan type has several default presets' do
+              let(:standard_preset) do
+                ::Security::DefaultScanProfiles.find_by_preset_key('triage_and_remediation_standard')
+              end
+
+              it 'returns every preset while none of them is persisted' do
+                expect(resolve_scan_profiles.map(&:name)).to include(
+                  'Triage and Remediation (Conservative)',
+                  'Triage and Remediation (Standard)',
+                  'Triage and Remediation (Proactive)'
+                )
+              end
+
+              it 'suppresses only the preset that is persisted', :aggregate_failures do
+                persisted_standard = create(:security_scan_profile, :triage_and_remediation,
+                  namespace: root_group, name: standard_preset.name, gitlab_recommended: true)
+
+                profiles = resolve_scan_profiles
+
+                expect(profiles).to include(persisted_standard)
+                expect(profiles.map(&:name)).to match_array(::Security::DefaultScanProfiles.all.map(&:name))
               end
             end
 
@@ -168,7 +356,7 @@ RSpec.describe Resolvers::Security::ScanProfilesResolver, feature_category: :sec
                   create(:security_scan_profile,
                     namespace: root_group,
                     scan_type: :secret_detection,
-                    name: 'Persisted Secret Detection (default)',
+                    name: default_profile_by_type(:secret_detection).name,
                     gitlab_recommended: true)
                 end
 
@@ -294,7 +482,7 @@ RSpec.describe Resolvers::Security::ScanProfilesResolver, feature_category: :sec
               create(:security_scan_profile,
                 namespace: root_group,
                 scan_type: :sast,
-                name: 'Recommended SAST',
+                name: default_profile_by_type(:sast).name,
                 gitlab_recommended: true)
             end
 
@@ -310,7 +498,7 @@ RSpec.describe Resolvers::Security::ScanProfilesResolver, feature_category: :sec
               create(:security_scan_profile,
                 namespace: root_group,
                 scan_type: :secret_detection,
-                name: 'Recommended Secret Detection',
+                name: default_profile_by_type(:secret_detection).name,
                 gitlab_recommended: true)
             end
 
@@ -325,7 +513,7 @@ RSpec.describe Resolvers::Security::ScanProfilesResolver, feature_category: :sec
             context 'when filtering for type: sast and gitlab_recommended: true' do
               let(:args) { { type: 'sast', gitlab_recommended: true } }
 
-              it 'returns only gitlab_recommended profiles of the specified type' do
+              it 'returns only gitlab_recommended profiles of the specified type', :aggregate_failures do
                 profiles = resolve_scan_profiles
 
                 expect(profiles).to contain_exactly(recommended_sast)
@@ -359,24 +547,6 @@ RSpec.describe Resolvers::Security::ScanProfilesResolver, feature_category: :sec
             profiles = resolve_scan_profiles
 
             expect(profiles.map(&:scan_type)).to include('dependency_scanning_post_processing')
-          end
-
-          context 'when security_remediation_profiles feature flag is disabled' do
-            before do
-              stub_feature_flags(security_remediation_profiles: false)
-            end
-
-            it 'hides the post-processing default profile' do
-              profiles = resolve_scan_profiles
-
-              expect(profiles.map(&:scan_type)).not_to include('dependency_scanning_post_processing')
-            end
-
-            it 'still returns the scanner default profiles' do
-              profiles = resolve_scan_profiles
-
-              expect(profiles.map(&:scan_type)).to match_array(%w[secret_detection sast dependency_scanning])
-            end
           end
         end
 

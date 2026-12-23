@@ -82,6 +82,8 @@ RSpec.describe Vulnerabilities::ConfirmService, feature_category: :vulnerability
             )
           end
         end
+
+        it_behaves_like 'it syncs the vulnerability with ES at least once'
       end
 
       context 'when confirming an auto-resolved vulnerability' do
@@ -135,6 +137,10 @@ RSpec.describe Vulnerabilities::ConfirmService, feature_category: :vulnerability
   end
 
   describe 'permissions' do
+    it_behaves_like 'requires the granular vulnerability permission', :confirm_vulnerability do
+      let(:action) { confirm_vulnerability }
+    end
+
     context 'when admin mode is enabled', :enable_admin_mode do
       it { expect { confirm_vulnerability }.to be_allowed_for(:admin) }
     end

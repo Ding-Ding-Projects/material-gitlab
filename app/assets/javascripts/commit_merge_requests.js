@@ -4,7 +4,7 @@ import { n__, s__ } from './locale';
 
 export function getHeaderText(childElementCount, mergeRequestCount) {
   if (childElementCount === 0) {
-    return `${mergeRequestCount} ${n__('merge request', 'merge requests', mergeRequestCount)}`;
+    return n__('%d merge request', '%d merge requests', mergeRequestCount);
   }
   return ',';
 }

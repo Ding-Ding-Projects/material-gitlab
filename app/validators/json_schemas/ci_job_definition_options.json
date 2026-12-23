@@ -31,6 +31,10 @@
       "$ref": "#/definitions/dastConfigurationDefinition"
     },
     "dependencies": true,
+    "description": {
+      "type": "string",
+      "maxLength": 128
+    },
     "downstream_errors": true,
     "enqueue_immediately": true,
     "environment": {
@@ -59,6 +63,12 @@
       "$ref": "#/definitions/imageDefinition"
     },
     "inputs": true,
+    "inputs_order": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
     "instance": true,
     "job_timeout": true,
     "manual_confirmation": true,
@@ -82,21 +92,6 @@
       "$ref": "#/definitions/servicesDefinition"
     },
     "start_in": true,
-    "suspend_options": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "suspend_on_success": {
-          "type": "boolean"
-        },
-        "suspend_on_failure": {
-          "type": "boolean"
-        },
-        "environment_key": {
-          "type": "string"
-        }
-      }
-    },
     "trigger": {
       "$ref": "#/definitions/triggerDefinition"
     }
@@ -305,6 +300,7 @@
       "properties": {
         "artifacts": true,
         "job": true,
+        "optional": true,
         "pipeline": true,
         "project": true,
         "ref": true

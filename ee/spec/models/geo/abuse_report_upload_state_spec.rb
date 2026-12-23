@@ -6,4 +6,11 @@ RSpec.describe Geo::AbuseReportUploadState, :geo, feature_category: :geo_replica
   it { is_expected.to belong_to(:abuse_report_upload).inverse_of(:abuse_report_upload_state) }
   it { is_expected.to validate_presence_of(:verification_state) }
   it { is_expected.to validate_presence_of(:abuse_report_upload) }
+
+  it 'takes its abuse report from its upload' do
+    report = create(:abuse_report)
+    upload = create(:geo_abuse_report_upload, :verification_succeeded, parent_model: report)
+
+    expect(upload.abuse_report_upload_state.reload.abuse_report_id).to eq(report.id)
+  end
 end

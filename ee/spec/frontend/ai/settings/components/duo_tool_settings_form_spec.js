@@ -4,7 +4,7 @@ import { GlFormCheckbox, GlFormGroup } from '@gitlab/ui';
 import { stubComponent } from 'helpers/stub_component';
 import DuoToolSettingsForm from 'ee/ai/settings/components/duo_tool_settings_form.vue';
 
-describe('DuoWorkflowSettingsForm', () => {
+describe('DuoToolSettingsForm', () => {
   let wrapper;
 
   const createComponent = (props = {}) => {
@@ -36,6 +36,21 @@ describe('DuoWorkflowSettingsForm', () => {
   const findToolsDescription = () => wrapper.find('[data-testid="tools-subsection-description"]');
 
   describe('section header and description', () => {
+    it('renders the header as an h2 by default', () => {
+      expect(findToolsHeader().element.tagName).toBe('H2');
+    });
+
+    describe('when sectioned with a heading tag', () => {
+      beforeEach(() => {
+        wrapper = createComponent({ sectioned: true, sectionedHeadingTag: 'h4' });
+      });
+
+      it('renders the header at the sectioned heading level', () => {
+        expect(findToolsHeader().element.tagName).toBe('H4');
+        expect(findToolsHeader().classes()).toContain('gl-heading-4');
+      });
+    });
+
     it('renders the flows section header', () => {
       expect(findToolsHeader().text()).toBe('Tools');
     });
@@ -96,9 +111,14 @@ describe('DuoWorkflowSettingsForm', () => {
       );
     });
 
-    it('hides MCP section when showMcp is false', () => {
-      wrapper = createComponent({ showMcp: false });
-      expect(findFormCheckbox().exists()).toBe(false);
+    describe('when showMcp is false', () => {
+      beforeEach(() => {
+        wrapper = createComponent({ showMcp: false });
+      });
+
+      it('hides MCP section', () => {
+        expect(findFormCheckbox().exists()).toBe(false);
+      });
     });
   });
 });

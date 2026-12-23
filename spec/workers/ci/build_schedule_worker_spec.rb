@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Ci::BuildScheduleWorker, feature_category: :continuous_integration do
-  subject { described_class.new.perform(build.id) }
+  subject(:perform_worker) { described_class.new.perform(build.id) }
 
   it 'is a high urgency CPU bound worker', :aggregate_failures do
     expect(described_class.get_urgency).to eq(:high)
@@ -18,7 +18,7 @@ RSpec.describe Ci::BuildScheduleWorker, feature_category: :continuous_integratio
         expect_any_instance_of(Ci::RunScheduledBuildService)
           .to receive(:execute).once
 
-        subject
+        perform_worker
       end
     end
 
@@ -29,7 +29,7 @@ RSpec.describe Ci::BuildScheduleWorker, feature_category: :continuous_integratio
         expect_any_instance_of(Ci::RunScheduledBuildService)
           .not_to receive(:execute)
 
-        subject
+        perform_worker
       end
     end
   end
@@ -41,7 +41,7 @@ RSpec.describe Ci::BuildScheduleWorker, feature_category: :continuous_integratio
       expect_any_instance_of(Ci::RunScheduledBuildService)
         .not_to receive(:execute)
 
-      subject
+      perform_worker
     end
   end
 end

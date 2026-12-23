@@ -10,6 +10,12 @@ module WorkItems
 
     belongs_to :work_item, foreign_key: 'issue_id', inverse_of: :progress
 
+    scope :with_progress_between, ->(min, max) { where(progress: min..max) }
+    scope :in_namespace, ->(namespace_id) { where(namespace_id: namespace_id) }
+    scope :in_root_namespace_hierarchy, ->(root_namespace) do
+      in_namespace(::Namespace.where("traversal_ids @> '{?}'", root_namespace.id).select(:id))
+    end
+
     after_commit :update_all_parent_objectives_progress
 
     enum :reminder_frequency, {

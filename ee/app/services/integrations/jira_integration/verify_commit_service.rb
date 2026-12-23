@@ -107,7 +107,7 @@ module Integrations
         end
 
         # Try instance-level integration
-        integration = ::Integrations::Jira.instance_level
+        integration = ::Integrations::Jira.instance_level(project.organization)
         active_integration(integration)
       end
     end

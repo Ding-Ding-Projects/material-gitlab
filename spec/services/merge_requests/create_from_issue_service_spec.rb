@@ -169,6 +169,22 @@ RSpec.describe MergeRequests::CreateFromIssueService, feature_category: :code_re
 
       it_behaves_like 'a service that creates a merge request from an issue'
 
+      context 'when the user is throttled' do
+        before do
+          allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+          allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+            .with(:merge_requests_create, hash_including(scope: { user: user })).and_return(true)
+        end
+
+        it 'raises an error without creating the branch or the merge request' do
+          expect { service.execute }
+            .to raise_error(RateLimitedService::RateLimitedError)
+            .and not_change { MergeRequest.count }
+
+          expect(project.repository.branch_exists?(issue.to_branch_name)).to be(false)
+        end
+      end
+
       it "inherits labels" do
         issue.assign_attributes(label_ids: label_ids)
 

@@ -134,7 +134,9 @@ module RequirementsManagement
     def same_project_of_work_item
       return if requirement_issue&.project_id.nil? || project_id.nil?
 
-      errors.add(:project_id, _('must belong to same project of the work item.')) if requirement_issue.project_id != project_id
+      return if requirement_issue.project_id == project_id
+
+      errors.add(:project_id, _('must belong to same project of the work item.'))
     end
 
     def state

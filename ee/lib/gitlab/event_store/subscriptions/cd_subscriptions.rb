@@ -5,12 +5,9 @@ module Gitlab
     module Subscriptions
       class CdSubscriptions < BaseSubscriptions
         def register
-          store.subscribe ::Cd::ArtifactSources::PublishFromRegistryWorker,
-            to: ::ContainerRegistry::ImagePushedEvent,
-            if: ->(event) { ::Cd::ArtifactSources::PublishFromRegistryWorker.dispatch?(event) }
-
           store.subscribe ::Cd::Versions::CreateFromArtifactWorker,
-            to: ::Cd::ArtifactPublishedEvent
+            to: ::ContainerRegistry::ImagePushedEvent,
+            if: ->(event) { ::Cd::Versions::CreateFromArtifactWorker.dispatch?(event) }
         end
       end
     end

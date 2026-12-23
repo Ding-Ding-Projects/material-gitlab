@@ -2,6 +2,7 @@ import { concatPagination } from '@apollo/client/utilities';
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
 import VueRouter from 'vue-router';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 import { TYPENAME_USER } from '~/graphql_shared/constants';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
@@ -30,7 +31,21 @@ export function initMergeRequestDashboard(el) {
     'assignedReviewStates',
     'reviewerReviewStates',
   ];
+  const searchClient = createDefaultClient(
+    {},
+    {
+      cacheConfig: {
+        typePolicies: {
+          MergeRequestConnection: {
+            merge: true,
+          },
+        },
+      },
+    },
+  );
+
   const apolloProvider = new VueApollo({
+    clients: { searchClient },
     defaultClient: createDefaultClient(
       {
         Mutation: {
@@ -110,7 +125,16 @@ export function initMergeRequestDashboard(el) {
     router,
     apolloProvider,
     provide: {
-      mergeRequestsSearchDashboardPath: el.dataset.mergeRequestsSearchDashboardPath,
+      autocompleteAwardEmojisPath: el.dataset.autocompleteAwardEmojisPath,
+      autocompleteUsersPath: el.dataset.autocompleteUsersPath,
+      dashboardLabelsPath: el.dataset.dashboardLabelsPath,
+      dashboardMilestonesPath: el.dataset.dashboardMilestonesPath,
+      hasScopedLabelsFeature: parseBoolean(el.dataset.hasScopedLabelsFeature),
+      initialSort: el.dataset.initialSort,
+      isPublicVisibilityRestricted: parseBoolean(el.dataset.isPublicVisibilityRestricted),
+      isSignedIn: parseBoolean(el.dataset.isSignedIn),
+      savedViewLimit: Number(el.dataset.savedViewLimit),
+      savedViewsEnabled: parseBoolean(el.dataset.savedViewsEnabled),
     },
     component: App,
     props: {

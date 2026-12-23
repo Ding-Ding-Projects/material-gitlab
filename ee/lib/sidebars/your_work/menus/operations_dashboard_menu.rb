@@ -6,7 +6,7 @@ module Sidebars
       class OperationsDashboardMenu < ::Sidebars::Menu
         override :link
         def link
-          operations_path
+          operations_path(organization_path: nil)
         end
 
         override :title
@@ -21,7 +21,7 @@ module Sidebars
 
         override :render?
         def render?
-          can?(context.current_user, :read_operations_dashboard)
+          Ability.allowed?(context.current_user, :read_operations_dashboard)
         end
 
         override :active_routes

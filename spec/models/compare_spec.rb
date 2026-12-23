@@ -17,7 +17,7 @@ RSpec.describe Compare, feature_category: :source_code_management do
   subject(:compare) { described_class.new(raw_compare, project, straight: straight) }
 
   describe '#cache_key' do
-    subject { compare.cache_key }
+    subject(:cache_key) { compare.cache_key }
 
     it { is_expected.to include(project) }
     it { is_expected.to include(:compare) }
@@ -26,57 +26,114 @@ RSpec.describe Compare, feature_category: :source_code_management do
 
   describe '#start_commit' do
     it 'returns raw compare base commit' do
-      expect(subject.start_commit.id).to eq(start_commit.id)
+      expect(compare.start_commit.id).to eq(start_commit.id)
     end
 
     it 'returns nil if compare base commit is nil' do
       expect(raw_compare).to receive(:base).and_return(nil)
 
-      expect(subject.start_commit).to be_nil
+      expect(compare.start_commit).to be_nil
     end
   end
 
   describe '#raw_diffs' do
+    let(:base_sha) { nil }
+    let(:diff_options) { { ignore_whitespace_change: true } }
+    let(:compare) { described_class.new(raw_compare, project, base_sha: base_sha, straight: straight) }
+
+    subject(:raw_diffs) { compare.raw_diffs(diff_options) }
+
+    context 'when base_sha is provided' do
+      let(:base_sha) { start_commit.id }
+
+      it 'passes the provided base SHA as the merge base with the caller options' do
+        expect(raw_compare).to receive(:diffs)
+          .with(diff_options.merge(merge_base: base_sha))
+
+        raw_diffs
+      end
+    end
+
+    context 'when a merge base is computed' do
+      it 'passes the computed base SHA as the merge base' do
+        expect(raw_compare).to receive(:diffs)
+          .with(diff_options.merge(merge_base: project.repository.merge_base(start_commit.id, head_commit.id)))
+
+        raw_diffs
+      end
+    end
+
+    context 'when there is no merge base' do
+      before do
+        allow(project).to receive(:merge_base_commit).and_return(nil)
+      end
+
+      it 'passes the start SHA as the merge base' do
+        expect(raw_compare).to receive(:diffs)
+          .with(diff_options.merge(merge_base: start_commit.id))
+
+        raw_diffs
+      end
+    end
+
+    context 'when neither a merge base nor a usable start SHA is available' do
+      let(:diff_refs) do
+        instance_double(Gitlab::Diff::DiffRefs, base_sha: nil, start_sha: '')
+      end
+
+      before do
+        allow(compare).to receive(:diff_refs).and_return(diff_refs)
+      end
+
+      it 'passes the caller options without a merge base' do
+        expect(raw_compare).to receive(:diffs).with({ ignore_whitespace_change: true })
+
+        raw_diffs
+      end
+    end
+
+    context 'when the comparison is straight' do
+      let(:straight) { true }
+
+      it 'does not compute or pass a merge base', :aggregate_failures do
+        expect(compare).not_to receive(:diff_refs)
+        expect(raw_compare).to receive(:diffs).with(diff_options)
+
+        raw_diffs
+      end
+    end
+  end
+
+  describe '#generated_files' do
     let(:base_sha) { start_commit.id }
+    let(:compare) { described_class.new(raw_compare, project, base_sha: base_sha, straight: straight) }
 
-    subject(:compare) { described_class.new(raw_compare, project, base_sha: base_sha, straight: straight) }
+    it 'passes the known merge base' do
+      expect(raw_compare).to receive(:generated_files).with(diffs: nil, merge_base: base_sha)
 
-    it 'passes the known base_sha as the merge base' do
-      expect(raw_compare).to receive(:diffs).with(hash_including(merge_base: base_sha))
-
-      compare.raw_diffs
+      compare.generated_files
     end
 
     context 'when the comparison is straight' do
       let(:straight) { true }
 
       it 'does not pass a merge base' do
-        expect(raw_compare).to receive(:diffs).with(hash_excluding(:merge_base))
+        expect(raw_compare).to receive(:generated_files).with(diffs: nil, merge_base: nil)
 
-        compare.raw_diffs
-      end
-    end
-
-    context 'when base_sha is unknown' do
-      let(:base_sha) { nil }
-
-      it 'does not pass a merge base' do
-        expect(raw_compare).to receive(:diffs).with(hash_excluding(:merge_base))
-
-        compare.raw_diffs
+        compare.generated_files
       end
     end
   end
 
   describe '#commits' do
-    subject { compare.commits }
+    subject(:commits) { compare.commits }
 
     it 'returns a CommitCollection' do
       is_expected.to be_kind_of(CommitCollection)
     end
 
     it 'returns a list of commits' do
-      commit_ids = subject.map(&:id)
+      commit_ids = commits.map(&:id)
 
       expect(commit_ids).to include(head_commit.id)
       expect(commit_ids.length).to eq(6)
@@ -98,13 +155,13 @@ RSpec.describe Compare, feature_category: :source_code_management do
 
   describe '#commit' do
     it 'returns raw compare head commit' do
-      expect(subject.commit.id).to eq(head_commit.id)
+      expect(compare.commit.id).to eq(head_commit.id)
     end
 
     it 'returns nil if compare head commit is nil' do
       expect(raw_compare).to receive(:head).and_return(nil)
 
-      expect(subject.commit).to be_nil
+      expect(compare.commit).to be_nil
     end
   end
 
@@ -124,7 +181,7 @@ RSpec.describe Compare, feature_category: :source_code_management do
         .once
         .and_call_original
 
-      expect(subject.base_commit_sha)
+      expect(compare.base_commit_sha)
         .to eq(project.repository.merge_base(start_commit.id, head_commit.id))
     end
 
@@ -134,62 +191,96 @@ RSpec.describe Compare, feature_category: :source_code_management do
         .once
         .and_call_original
 
-      3.times { subject.base_commit_sha }
+      3.times { compare.base_commit_sha }
     end
 
     it 'returns nil if there is no start_commit' do
-      expect(subject).to receive(:start_commit).and_return(nil)
+      expect(compare).to receive(:start_commit).and_return(nil)
 
-      expect(subject.base_commit_sha).to be_nil
+      expect(compare.base_commit_sha).to be_nil
     end
 
     it 'returns nil if there is no head commit' do
-      expect(subject).to receive(:head_commit).and_return(nil)
+      expect(compare).to receive(:head_commit).and_return(nil)
 
-      expect(subject.base_commit_sha).to be_nil
+      expect(compare.base_commit_sha).to be_nil
     end
   end
 
   describe '#diff_refs' do
     it 'uses base_commit_sha sha as base_sha' do
-      expect(subject.diff_refs.base_sha).to eq(subject.base_commit_sha)
+      expect(compare.diff_refs.base_sha).to eq(compare.base_commit_sha)
     end
 
     it 'uses start_commit sha as start_sha' do
-      expect(subject.diff_refs.start_sha).to eq(start_commit.id)
+      expect(compare.diff_refs.start_sha).to eq(start_commit.id)
     end
 
     it 'uses commit sha as head sha' do
-      expect(subject.diff_refs.head_sha).to eq(head_commit.id)
+      expect(compare.diff_refs.head_sha).to eq(head_commit.id)
+    end
+
+    context 'when there is no merge base' do
+      let(:start_commit) { project.commit(TestEnv::BRANCH_SHA['master']) }
+      let(:head_commit) { project.commit(TestEnv::BRANCH_SHA['orphaned-branch']) }
+
+      it 'uses the start commit as the base', :aggregate_failures do
+        expect(compare.base_commit_sha).to be_nil
+        expect(compare.diff_refs.base_sha).to eq(start_commit.id)
+        expect(compare.diff_refs.start_sha).to eq(start_commit.id)
+        expect(compare.diff_refs.head_sha).to eq(head_commit.id)
+      end
+
+      context 'when the comparison is straight' do
+        let(:straight) { true }
+
+        it 'uses the start commit as the base without computing a merge base', :aggregate_failures do
+          expect(project).not_to receive(:merge_base_commit)
+
+          expect(compare.diff_refs.base_sha).to eq(start_commit.id)
+          expect(compare.diff_refs.start_sha).to eq(start_commit.id)
+          expect(compare.diff_refs.head_sha).to eq(head_commit.id)
+        end
+      end
     end
   end
 
   describe '#diff_stats' do
     it 'returns diff stats' do
-      stats = subject.diff_stats
+      stats = compare.diff_stats
 
       expect(stats).to be_a(Gitlab::Git::DiffStatsCollection)
       expect(stats.count).to be > 0
     end
 
     it 'calls repository.diff_stats with correct parameters' do
-      expect(project.repository).to receive(:diff_stats).with(subject.diff_refs.base_sha,
-        subject.diff_refs.head_sha).and_call_original
+      expect(project.repository).to receive(:diff_stats).with(compare.diff_refs.base_sha,
+        compare.diff_refs.head_sha).and_call_original
 
-      subject.diff_stats
+      compare.diff_stats
     end
 
     it 'returns nil when diff_refs is nil' do
-      allow(subject).to receive(:diff_refs).and_return(nil)
+      allow(compare).to receive(:diff_refs).and_return(nil)
 
-      expect(subject.diff_stats).to be_nil
+      expect(compare.diff_stats).to be_nil
+    end
+
+    context 'when there is no merge base' do
+      let(:start_commit) { project.commit(TestEnv::BRANCH_SHA['master']) }
+      let(:head_commit) { project.commit(TestEnv::BRANCH_SHA['orphaned-branch']) }
+
+      it 'returns stats for changes from the start commit', :aggregate_failures do
+        expect(compare.base_commit_sha).to be_nil
+        expect(compare.diff_stats.count).to eq(43)
+      end
     end
   end
 
   describe '#changed_paths' do
     subject(:changed_paths) { compare.changed_paths }
 
-    context 'changes are present' do
+    context 'when changes are present' do
       let(:raw_compare) do
         Gitlab::Git::Compare.new(
           project.repository.raw_repository, 'before-create-delete-modify-move', 'after-create-delete-modify-move'
@@ -210,16 +301,50 @@ RSpec.describe Compare, feature_category: :source_code_management do
       end
     end
 
-    context 'changes are absent' do
+    context 'when changes are absent' do
       let(:start_commit) { sample_commit }
       let(:head_commit) { sample_commit }
 
       it { is_expected.to eq([]) }
     end
+
+    context 'when there is no merge base between commits' do
+      let(:expected_paths_and_statuses) do
+        [
+          ['.DS_Store', :DELETED],
+          ['.gitignore', :MODIFIED],
+          ['.gitmodules', :MODIFIED],
+          ['Gemfile.zip', :ADDED],
+          ['files/.DS_Store', :DELETED],
+          ['files/ruby/popen.rb', :MODIFIED],
+          ['files/ruby/regex.rb', :MODIFIED],
+          ['files/ruby/version_info.rb', :MODIFIED],
+          ['gitlab-shell', :ADDED]
+        ]
+      end
+
+      before do
+        allow(project).to receive(:merge_base_commit).and_return(nil)
+      end
+
+      it 'returns paths changed between the start and head commits' do
+        expect(changed_paths.map { |path| [path.path, path.status] }).to match_array(expected_paths_and_statuses)
+      end
+
+      it 'returns detailed diffs between the start and head commits' do
+        detailed_paths_and_statuses = compare.diffs.diff_files.map do |diff_file|
+          changed_path = Gitlab::Git::ChangedPath.from_diff(diff_file)
+
+          [changed_path.path, changed_path.status]
+        end
+
+        expect(detailed_paths_and_statuses).to match_array(expected_paths_and_statuses)
+      end
+    end
   end
 
   describe '#modified_paths' do
-    context 'changes are present' do
+    context 'when changes are present' do
       let(:raw_compare) do
         Gitlab::Git::Compare.new(
           project.repository.raw_repository, 'before-create-delete-modify-move', 'after-create-delete-modify-move'
@@ -227,29 +352,30 @@ RSpec.describe Compare, feature_category: :source_code_management do
       end
 
       it 'returns affected file paths, without duplication' do
-        expect(subject.modified_paths).to contain_exactly(
-          *%w[
+        expect(compare.modified_paths).to match_array(
+          %w[
             foo/for_move.txt
             foo/bar/for_move.txt
             foo/for_create.txt
             foo/for_delete.txt
             foo/for_edit.txt
-          ])
+          ]
+        )
       end
     end
 
-    context 'changes are absent' do
+    context 'when changes are absent' do
       let(:start_commit) { sample_commit }
       let(:head_commit) { sample_commit }
 
       it 'returns empty array' do
-        expect(subject.modified_paths).to eq([])
+        expect(compare.modified_paths).to eq([])
       end
     end
   end
 
   describe '#to_param' do
-    subject { compare.to_param }
+    subject(:to_param) { compare.to_param }
 
     let(:start_commit) { another_sample_commit }
     let(:base_commit) { head_commit }

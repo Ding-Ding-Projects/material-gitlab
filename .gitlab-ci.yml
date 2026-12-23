@@ -29,6 +29,20 @@ default:
   interruptible: true
   # Default job timeout doesn't work: https://gitlab.com/gitlab-org/gitlab/-/issues/387528
   timeout: 90m
+  hooks:
+    # Runs before the runner clones or fetches the repository. Allows the server
+    # to serve part of the transfer as packfile URIs, which the client downloads
+    # directly from object storage. Git ignores the offer unless the protocol is
+    # allowlisted, so an empty fetch.uriProtocols (git's default) disables it.
+    #
+    # Opt-in: set the CI/CD variable ENABLE_PACKFILE_URI_CI to "true" to turn it on.
+    #
+    # NOTE: job-level `hooks` replaces this wholesale rather than merging with
+    # it, so a job that defines its own `hooks` also needs these
+    # `pre_get_sources_script` steps.
+    pre_get_sources_script:
+      - if [ "$ENABLE_PACKFILE_URI_CI" = "true" ]; then git config --global fetch.uriProtocols https; else echo "Packfile URI disabled"; fi
+      - !reference [.git-object-pool, hooks, pre_get_sources_script]
 
 .default-ruby-variables: &default-ruby-variables
   RUBY_VERSION: "${RUBY_VERSION_DEFAULT}"
@@ -36,10 +50,21 @@ default:
 
 .next-ruby-variables: &next-ruby-variables
   RUBY_VERSION: "${RUBY_VERSION_NEXT}"
-  OMNIBUS_GITLAB_CACHE_EDITION: "GITLAB_RUBY3_3"
+  OMNIBUS_GITLAB_CACHE_EDITION: "GITLAB_RUBY3_4"
 
 .default-merge-request-variables: &default-merge-request-variables
   NO_SOURCEMAPS: "true"
+  FE_SOURCEMAPS: "false"
+  NO_COMPRESSION: "true"
+  FE_COMPRESSION: "false"
+  GLCI_ASSETS_TARGET: "ci"
+
+# QA jobs override BUNDLE_GEMFILE back to Gemfile, so E2E Omnibus/CNG builds use GLCI_RAILS_BUNDLE_GEMFILE.
+# The tag suffix keeps their images apart from default-Gemfile images built for the same commit.
+.rails-next-variables: &rails-next-variables
+  BUNDLE_GEMFILE: Gemfile.next
+  GLCI_RAILS_BUNDLE_GEMFILE: Gemfile.next
+  GLCI_RAILS_IMAGE_TAG_SUFFIX: "-gemfile-next"
 
 .if-merge-request-security-canonical-sync: &if-merge-request-security-canonical-sync
   if: '$CI_MERGE_REQUEST_SOURCE_PROJECT_PATH == "gitlab-org/security/gitlab" && $CI_MERGE_REQUEST_SOURCE_BRANCH_NAME == $CI_DEFAULT_BRANCH && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == $CI_DEFAULT_BRANCH'
@@ -57,7 +82,7 @@ default:
   if: '$CI_PIPELINE_SOURCE == "pipeline" && $TRIGGERED_BY_AI_GATEWAY_PROJECT == "true"'
 
 workflow:
-  name: '$PIPELINE_NAME'
+  name: '$PIPELINE_NAME$GLCI_PIPELINE_EXPERIMENT_NAME_SUFFIX'
   rules:
     # https://gitlab.com/gitlab-org/gitlab/-/issues/514740
     - if: '$GITLAB_USER_LOGIN == "gitlab-crowdin-bot" && $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_APPROVED != "true"'
@@ -86,7 +111,9 @@ workflow:
     # they serve no purpose and will run anyway when the changes are merged.
     - if: '$CI_MERGE_REQUEST_SOURCE_BRANCH_NAME =~ /^release-tools\/\d+\.\d+\.\d+-rc\d+$/ && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME =~ /^[\d-]+-stable(-ee)?$/ && $CI_PROJECT_PATH == "gitlab-org/gitlab"'
       when: never
-    - if: '$CI_MERGE_REQUEST_LABELS =~ /pipeline:run-in-ruby3_3/ || $CI_MERGE_REQUEST_TARGET_BRANCH_NAME =~ /^[\d-]+-stable(-ee)?$/'
+    # Merge requests test the next Ruby version before the default branch
+    # moves to it. This rule is the opt-out.
+    - if: '$CI_MERGE_REQUEST_LABELS =~ /pipeline:run-in-ruby3_3/ || $CI_MERGE_REQUEST_TARGET_BRANCH_NAME =~ /^[\d-]+-stable(-ee|-jh)?$/'
       variables:
         <<: [*default-ruby-variables, *default-merge-request-variables]
         PIPELINE_NAME: 'Ruby $RUBY_VERSION MR'
@@ -124,22 +151,33 @@ workflow:
         GITLAB_DEPENDENCY_PROXY_ADDRESS: ""
         DOCKER_AUTH_CONFIG: "${DOCKER_AUTH_CONFIG_OVERRIDE}"
         PIPELINE_NAME: 'Ruby $RUBY_VERSION MR (triggered by the principles distiller)'
-    - <<: *if-merge-request-security-canonical-sync
+    # Same fix for the slow test fixer's service account, which is not a
+    # gitlab-org group member and so cannot pull through the Dependency Proxy.
+    - if: '$CI_MERGE_REQUEST_IID && $GITLAB_USER_LOGIN == "ai-scheduled-gitlab-scheduled-runs-of-the-slow-test-fixer-gitlab-org"'
       variables:
         <<: [*next-ruby-variables, *default-merge-request-variables]
+        GITLAB_DEPENDENCY_PROXY_ADDRESS: ""
+        DOCKER_AUTH_CONFIG: "${DOCKER_AUTH_CONFIG_OVERRIDE}"
+        PIPELINE_NAME: 'Ruby $RUBY_VERSION MR (triggered by the slow test fixer)'
+    - <<: *if-merge-request-security-canonical-sync
+      variables:
+        <<: [*default-ruby-variables, *default-merge-request-variables]
         PIPELINE_NAME: '$CI_DEFAULT_BRANCH security->canonical sync'
         SKIP_MESSAGE: 'MR only contains changes from the security mirror, which have already been reviewed, tested and deployed.'
     - <<: *if-merge-request-labels-run-with-rails-next
       variables:
+        <<: [*default-ruby-variables, *default-merge-request-variables, *rails-next-variables]
+    # Opt-in to the next Ruby version, like pipeline:run-with-rails-next does
+    # for Rails. It only changes the Ruby version when merge requests run the
+    # default version.
+    - if: '($CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_EVENT_TYPE != "merge_train") && $CI_MERGE_REQUEST_LABELS =~ /pipeline:run-with-ruby-next/'
+      variables:
         <<: [*next-ruby-variables, *default-merge-request-variables]
-        BUNDLE_GEMFILE: Gemfile.next
-    # This variable can be specified in manual or scheduled pipelines to run CI with the next Rails version.
-    # Specifying BUNDLE_GEMFILE: Gemfile.next wouldn't work because QA jobs require
-    # BUNDLE_GEMFILE to be Gemfile even with the next Rails version pipelines.
+        PIPELINE_NAME: 'Ruby $RUBY_VERSION MR (run-with-ruby-next)'
+    # Current Ruby, so failures come from Rails alone; the ruby-next schedule covers the next Ruby.
     - <<: *if-rails-next-schedule
       variables:
-        <<: *next-ruby-variables
-        BUNDLE_GEMFILE: Gemfile.next
+        <<: [*default-ruby-variables, *rails-next-variables]
         PIPELINE_NAME: 'Rails next version (Gemfile.next)'
     # MRs with the 'database' label: opt in to the query log :line annotation so
     # SQL queries carry source-file info (useful when reviewing DB changes).
@@ -148,6 +186,11 @@ workflow:
         <<: [*next-ruby-variables, *default-merge-request-variables]
         PIPELINE_NAME: 'Ruby $RUBY_VERSION MR'
         QUERY_LOG_LINE: "true"
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_EVENT_TYPE != "merge_train" && $CI_MERGE_REQUEST_LABELS =~ /pipeline:fetch-repo/ && $GLCI_RUNNERS_HAVE_GIT_OBJECT_POOL == "true"'
+      variables:
+        <<: [*next-ruby-variables, *default-merge-request-variables]
+        CI_FETCH_REPO_GIT_STRATEGY: "clone"
+        PIPELINE_NAME: 'Ruby $RUBY_VERSION MR (fetch-repo)'
     # For (detached) merge request pipelines.
     - if: '$CI_MERGE_REQUEST_IID'
       variables:
@@ -158,6 +201,13 @@ workflow:
       variables:
         <<: *next-ruby-variables
         PIPELINE_NAME: 'Scheduled Ruby $RUBY_VERSION $CI_COMMIT_BRANCH branch'
+      auto_cancel:
+        on_new_commit: none
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "schedule" && $SCHEDULE_TYPE == "weekly"'
+      variables:
+        <<: *default-ruby-variables
+        PIPELINE_NAME: 'Weekly scheduled Ruby $RUBY_VERSION $CI_COMMIT_BRANCH branch'
+        FAST_QUARANTINE: "false"
       auto_cancel:
         on_new_commit: none
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "schedule"'
@@ -193,6 +243,15 @@ workflow:
     # This can avoid accidentally using up pipeline minutes quota while synchronizing the repository for wider community contributors.
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "push" && $CI_PROJECT_NAMESPACE !~ /^gitlab(-org|-cn)?($|\/)/'
       when: never
+    # Where the runners have a git object pool (a project variable on gitlab-org/gitlab), default
+    # branch pipelines fetch the repository in every job instead of taking the clone-gitlab-repo artifact.
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $GLCI_RUNNERS_HAVE_GIT_OBJECT_POOL == "true"'
+      variables:
+        <<: [*default-ruby-variables]
+        CI_FETCH_REPO_GIT_STRATEGY: "clone"
+        PIPELINE_NAME: 'Ruby $RUBY_VERSION $CI_COMMIT_BRANCH branch (fetch-repo)'
+      auto_cancel:
+        on_new_commit: none
     # For `$CI_DEFAULT_BRANCH` branch, create a pipeline (this includes on schedules, pushes, merges, etc.).
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
       variables:
@@ -231,20 +290,17 @@ workflow:
         PIPELINE_NAME: 'Ruby $RUBY_VERSION $CI_COMMIT_BRANCH branch'
       auto_cancel:
         on_new_commit: none
-    - if: '$CI_PIPELINE_SOURCE == "schedule" && $SCHEDULE_TYPE == "weekly"'
-      variables:
-        <<: *default-ruby-variables
-        PIPELINE_NAME: 'Weekly scheduled Ruby $RUBY_VERSION $CI_COMMIT_BRANCH branch'
-        FAST_QUARANTINE: "false"
 
 variables:
   PG_VERSION: "17"
   DEFAULT_CI_IMAGE: "${REGISTRY_HOST}/${REGISTRY_GROUP}/gitlab-build-images/ci/${BUILD_OS}-${OS_VERSION}-slim-ruby-${RUBY_VERSION}-golang-${GO_VERSION}-node-${NODE_VERSION}-python-${PYTHON_VERSION}-postgresql-${PG_VERSION}:rubygems-${RUBYGEMS_VERSION}-git-${GIT_VERSION}-lfs-${LFS_VERSION}-chrome-${CHROME_VERSION}-yarn-${YARN_VERSION}-graphicsmagick-${GRAPHICSMAGICK_VERSION}-poetry-${POETRY_VERSION}"
   DEFAULT_JOB_TAG: "gitlab-org"
   GITLAB_LARGE_RUNNER_OPTIONAL: "gitlab-org"  # overridden just in gitlab-org/gitlab
-  GLCI_MEDIUM_RUNNER_REQUIRED: ""  # This should be a tag pointing to a valid "medium" runner. Newer versions of Chrome (133+) require at least medium runners (4 core / 16G RAM), otherwise system test jobs are unpredictably instable due to insufficient resources (postgres DB and Rails application will have random failures). Therefore, the default is an empty string, which will cause system test jobs to never run. See https://issues.chromium.org/issues/447192720
+  GLCI_MEDIUM_RUNNER_REQUIRED: ""  # This should be a tag pointing to a valid "medium" runner. Newer versions of Chrome (133+) require at least medium runners (4 core / 16G RAM), otherwise system test jobs are unpredictably instable due to insufficient resources (postgres DB and Rails application will have random failures). Therefore, the default is an empty string, which will cause the jobs requesting this tag to never run. See https://issues.chromium.org/issues/447192720
   GLCI_PRODUCTION_ASSETS_RUNNER_OPTIONAL: "gitlab-org-docker"  # this is set to GITLAB_LARGE_RUNNER_OPTIONAL on gitlab-org/gitlab and default to docker runners for dind to work correctly
+  GLCI_MEMORY_RUNNER_OPTIONAL: ""  # extra tag for the memory jobs, set on gitlab-org/gitlab to keep them off the gVisor runners
   DEFAULT_RSPEC_PREDICTIVE_JOB_TAGS: "${DEFAULT_JOB_TAG}"  # Separated by commas, overridden in JiHu
+  GLCI_ASSETS_TARGET: "deploy"
   # We set $GITLAB_DEPENDENCY_PROXY to another variable (since it's set at the group level and has higher precedence than .gitlab-ci.yml)
   # so that we can override $GITLAB_DEPENDENCY_PROXY_ADDRESS in workflow rules.
   GITLAB_DEPENDENCY_PROXY_ADDRESS: "${GITLAB_DEPENDENCY_PROXY}"
@@ -254,14 +310,27 @@ variables:
   BUNDLE_INSTALL_FLAGS: "--jobs=$(nproc) --retry=3"
   BUNDLE_FROZEN: "true"
   BUNDLE_GEMFILE: Gemfile
-  # we override the max_old_space_size to prevent OOM errors
-  NODE_OPTIONS: --max-old-space-size=10240
-  GIT_DEPTH: "20"
-  # 'GIT_STRATEGY: clone' optimizes the pack-objects cache hit ratio
+  # Keep the Node heap well below the 8 GB of the default runners. A larger limit lets
+  # the heap grow past physical memory, so jobs swap and stall instead of failing fast.
+  NODE_OPTIONS: --max-old-space-size=5120
+  # Most jobs only need the checked-out commit. The jobs that need history pin their own
+  # GIT_DEPTH, such as clone-gitlab-repo (its artifact is diffed with HEAD~..HEAD).
+  GIT_DEPTH: "1"
+  # 'GIT_STRATEGY: clone' optimizes the pack-objects cache hit ratio (on runners with
+  # the per-VM git object pool, fetches also send haves from the pool, so requests vary more)
   GIT_STRATEGY: "clone"
+  # Whether a job may seed a git object pool. See .gitlab/ci/git-object-pool.yml for the
+  # hook steps. Off until the runners that set GLCI_GIT_OBJECT_POOL_DIR have it, so
+  # this merges inert; "false" only skips seeding, not borrowing from a pool that exists.
+  GLCI_GIT_OBJECT_POOL: "false"
   GIT_SUBMODULE_STRATEGY: "none"
   GET_SOURCES_ATTEMPTS: "3"
-  # CI_FETCH_REPO_GIT_STRATEGY: "none" is from artifacts. "clone" is from cloning
+  # See the `pre_get_sources_script` hook in `default:` above.
+  ENABLE_PACKFILE_URI_CI: "true"
+  # "none" takes the repository from the clone-gitlab-repo artifact, "clone" fetches it in each
+  # job. Switched in workflow:rules, not as a project variable: the child pipeline triggers
+  # forward this value and a pipeline variable outranks a project one. The rules check
+  # GLCI_RUNNERS_HAVE_GIT_OBJECT_POOL, which is a project variable where the pool exists.
   CI_FETCH_REPO_GIT_STRATEGY: "none"
   FORCE_COLOR: 1
   CLICOLOR_FORCE: 1
@@ -280,6 +349,10 @@ variables:
   GLCI_PREDICTIVE_RSPEC_PIPELINE_TEMPLATE_YML: .gitlab/ci/rails/rspec-predictive.gitlab-ci.yml.erb
   GLCI_PREDICTIVE_DUO_SYSTEM_TESTS_PATH: rspec/duo_system_test_files.txt
   GLCI_PREDICTIVE_RSPEC_SYSTEM_FULL_PIPELINE_YML: .gitlab/ci/rails/rspec-predictive-system-full-generated.yml
+  GLCI_FLAKY_TEST_LIST_URL: "https://gitlab-org.gitlab.io/quality/analytics/ci-alerts/flaky-tests.json"
+
+  # Specs picked by rspec:file-based-selection
+  GLCI_FILE_BASED_RSPEC_TESTS_PATH: rspec/file_based_selection_tests.txt
 
   # Test execution result export to ClickHouse
   GLCI_EXPORT_TEST_METRICS: "true"
@@ -294,12 +367,10 @@ variables:
   RSPEC_LAST_RUN_RESULTS_FILE: rspec/rspec_last_run_results.txt
   RSPEC_PROFILING_FOLDER_PATH: rspec/profiling
   RSPEC_AUTO_EXPLAIN_LOG_PATH: auto_explain/auto_explain.ndjson.gz
-  RUBYOPT: "--yjit"
   TMP_TEST_FOLDER: ${CI_PROJECT_DIR}/tmp/tests
   GLCI_CACHED_SERVICES_FOLDER: ${CI_PROJECT_DIR}/tmp/services
   GLCI_GITLAB_ASSETS_HASH_FILE: cached-assets-hash.txt
 
-  ES_JAVA_OPTS: "-Xms256m -Xmx256m"
   ELASTIC_URL: "http://elastic:changeme@elasticsearch:9200"
   CACHE_CLASSES: "true"
   CHECK_PRECOMPILED_ASSETS: "true"
@@ -336,6 +407,9 @@ variables:
   # https://gitlab.com/gitlab-org/gitlab/-/issues/591004
   # https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/6444
   FF_USE_GIT_PROACTIVE_AUTH: "true"
+  # Speed up artifact and cache transfer
+  FF_USE_PARALLEL_CACHE_TRANSFER: "true"
+  FF_USE_PARALLEL_ARTIFACT_TRANSFER: "true"
   # if:exists rules max out at 50,000 files before returning true, unconditionally.
   # https://docs.gitlab.com/ci/yaml/#rulesexists
   # This causes dependency scanning templates to act as if maven/gradle/python dependency files exist, even though they don't.
@@ -343,6 +417,7 @@ variables:
   DS_DISABLED_RESOLUTION_JOBS: "python gradle maven"
 
 include:
+  - local: .gitlab/ci/git-object-pool.yml
   - local: .gitlab/ci/overrides/skip.yml
     rules:
       - <<: *if-merge-request-security-canonical-sync
@@ -350,13 +425,22 @@ include:
   - local: .gitlab/ci/*.gitlab-ci.yml
     rules:
       - <<: *if-not-security-canonical-sync
-  - remote: 'https://gitlab.com/gitlab-org/frontend/untamper-my-lockfile/-/raw/main/templates/merge_request_pipelines.yml'
-    rules:
-      - <<: *if-not-security-canonical-sync
   - local: .gitlab/ci/includes/gitlab-com/*.gitlab-ci.yml
     rules:
       - if: '$CI_SERVER_HOST == "gitlab.com"'
       - if: '$CI_SERVER_HOST == "jihulab.com"'
+  # Uses `secrets`, which dev.gitlab.org rejects and fork MR pipelines can't use.
+  - local: .gitlab/ci/includes/review-docs.gitlab-ci.yml
+    rules:
+      - if: '$CI_SERVER_URL != "https://gitlab.com" || $CI_PROJECT_PATH != "gitlab-org/gitlab"'
+        when: never
+      - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_SOURCE_PROJECT_PATH != "gitlab-org/gitlab"'
+        when: never
+      - when: always
+  # The api-docs trigger token is provisioned for gitlab-org/gitlab only.
+  - local: .gitlab/ci/includes/api-docs.gitlab-ci.yml
+    rules:
+      - if: '$CI_SERVER_URL == "https://gitlab.com" && $CI_PROJECT_PATH == "gitlab-org/gitlab"'
   - local: .gitlab/ci/includes/as-if-jh.gitlab-ci.yml
     rules:
       # Only run as-if-jh triggerred pipelines for gitlab.com/gitlab-org/gitlab MRs that don't target stable branches
@@ -374,3 +458,20 @@ include:
     rules:
       - *if-merge-request-labels-run-with-rails-next
       - *if-rails-next-schedule
+  - local: .gitlab/ci/overrides/assets-caches.merge-request.yml
+    rules:
+      - if: '$CI_MERGE_REQUEST_IID'
+  - local: .gitlab/ci/experiments/active.gitlab-ci.yml
+    rules:
+      - <<: *if-merge-request-security-canonical-sync
+        when: never
+      - if: '$GLCI_DISABLE_PIPELINE_EXPERIMENTS == "true"'
+        when: never
+      - if: '$CI_PIPELINE_SOURCE != "merge_request_event" || $CI_MERGE_REQUEST_EVENT_TYPE == "merge_train"'
+        when: never
+      - if: '$CI_MERGE_REQUEST_TARGET_BRANCH_NAME != $CI_DEFAULT_BRANCH'
+        when: never
+      - if: '$CI_MERGE_REQUEST_LABELS =~ /pipeline:experiment-opt-out/'
+        when: never
+      - if: '$CI_MERGE_REQUEST_LABELS =~ /pipeline:experiment-opt-in/'
+      - if: '$GLCI_PIPELINE_EXPERIMENT_IID_PATTERN && $CI_MERGE_REQUEST_IID =~ $GLCI_PIPELINE_EXPERIMENT_IID_PATTERN'

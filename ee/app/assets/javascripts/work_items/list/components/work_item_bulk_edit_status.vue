@@ -115,7 +115,7 @@ export default {
         statuses = intersectionBy(...statusesForIds, 'id');
       }
 
-      return statuses.map(statusObjectTransformer);
+      return statuses.map((status) => statusObjectTransformer(status));
     },
     statuses() {
       if (this.searchTerm) {

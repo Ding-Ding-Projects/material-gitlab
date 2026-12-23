@@ -10,16 +10,16 @@ RSpec.describe Ci::Ref, feature_category: :continuous_integration do
   describe '.ensure_for' do
     let_it_be(:project) { create(:project, :repository) }
 
-    subject { described_class.ensure_for(pipeline) }
+    subject(:ci_ref) { described_class.ensure_for(pipeline) }
 
     shared_examples_for 'ensures ci_ref' do
       context 'when ci_ref already exists' do
         let(:options) { {} }
 
         it 'returns an existing ci_ref' do
-          expect { subject }.not_to change { described_class.count }
+          expect { ci_ref }.not_to change { described_class.count }
 
-          expect(subject).to eq(described_class.find_by(project_id: project.id, ref_path: expected_ref_path))
+          expect(ci_ref).to eq(described_class.find_by(project_id: project.id, ref_path: expected_ref_path))
         end
       end
 
@@ -27,9 +27,9 @@ RSpec.describe Ci::Ref, feature_category: :continuous_integration do
         let(:options) { { ci_ref_presence: false } }
 
         it 'creates a new ci_ref' do
-          expect { subject }.to change { described_class.count }.by(1)
+          expect { ci_ref }.to change { described_class.count }.by(1)
 
-          expect(subject).to eq(described_class.find_by(project_id: project.id, ref_path: expected_ref_path))
+          expect(ci_ref).to eq(described_class.find_by(project_id: project.id, ref_path: expected_ref_path))
         end
       end
     end
@@ -97,13 +97,13 @@ RSpec.describe Ci::Ref, feature_category: :continuous_integration do
   end
 
   describe '#update_status_by!' do
-    subject { ci_ref.update_status_by!(pipeline) }
+    subject(:status_update) { ci_ref.update_status_by!(pipeline) }
 
     let!(:ci_ref) { create(:ci_ref) }
 
     shared_examples_for 'no-op' do
       it 'does nothing and returns nil' do
-        expect { subject }.not_to change { ci_ref.status_name }
+        expect { status_update }.not_to change { ci_ref.status_name }
 
         is_expected.to be_nil
       end
@@ -132,7 +132,7 @@ RSpec.describe Ci::Ref, feature_category: :continuous_integration do
         let(:pipeline) { create(:ci_pipeline, status: pipeline_status, ci_ref: ci_ref) }
 
         it 'transitions the status via state machine' do
-          expect(subject).to eq(expected_ref_status)
+          expect(status_update).to eq(expected_ref_status)
           expect(ci_ref.status_name).to eq(expected_ref_status)
         end
       end
@@ -142,7 +142,7 @@ RSpec.describe Ci::Ref, feature_category: :continuous_integration do
       let(:pipeline) { create(:ci_pipeline, :success, ci_ref: ci_ref) }
 
       it 'updates the status' do
-        expect { subject }.to change { ci_ref.status_name }.from(:unknown).to(:success)
+        expect { status_update }.to change { ci_ref.status_name }.from(:unknown).to(:success)
 
         is_expected.to eq(:success)
       end

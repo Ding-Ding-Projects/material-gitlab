@@ -6,36 +6,66 @@ module PackageMetadata
       class AffectedPackageIngestionTask
         Error = Class.new(StandardError)
 
+        def self.execute(import_data, advisory_map)
+          new(import_data, advisory_map).execute
+        end
+
+        # The model's rules minus `belongs_to :advisory`, which loads the advisory per row.
+        # errors_for checks pm_advisory_id is set instead, the foreign key does the rest.
+        def self.validators
+          @validators ||= PackageMetadata::AffectedPackage.validators.reject do |validator|
+            validator.is_a?(ActiveRecord::Validations::PresenceValidator) &&
+              validator.attributes.any? do |attribute|
+                PackageMetadata::AffectedPackage.reflect_on_association(attribute)
+              end
+          end.freeze
+        end
+
+        # Same result as `valid?` without its per-record overhead, which across
+        # millions of rows was slower than the rules themselves.
+        def self.errors_for(affected_package)
+          errors = affected_package.errors
+          errors.add(:advisory, :required) if affected_package.pm_advisory_id.nil?
+          validators.each { |validator| validator.validate(affected_package) }
+          errors.to_hash
+        end
+
+        # validate: false because the rows were already validated above.
+        # Otherwise bulk_upsert! calls `valid?` on every row again.
+        #
+        # @param affected_package [PackageMetadata::AffectedPackageDataObject]
+        # @return [String] the package name as stored in pm_affected_packages
+        def self.normalized_name(affected_package)
+          ::Sbom::PackageUrl::Normalizer.normalize_name(
+            type: affected_package.purl_type, text: affected_package.package_name)
+        end
+
         def initialize(import_data, advisory_map)
           @import_data = import_data
           @advisory_map = advisory_map
         end
 
-        def self.execute(import_data, advisory_map)
-          new(import_data, advisory_map).execute
-        end
-
         def execute
           PackageMetadata::AffectedPackage.bulk_upsert!(valid_affected_packages,
-            unique_by: %w[pm_advisory_id purl_type package_name distro_version])
+            unique_by: %w[pm_advisory_id purl_type package_name distro_version], validate: false)
         end
 
         private
 
         attr_reader :import_data, :advisory_map
 
-        # validate checks the list of provided affected_package models and returns
-        # only those which are valid and logs the invalid packages as an error
         def valid_affected_packages
           affected_packages.map do |affected_package|
-            unless affected_package.valid?
+            errors = self.class.errors_for(affected_package)
+
+            if errors.any?
               Gitlab::ErrorTracking.track_exception(
                 Error.new(
                   "invalid affected_package"),
                 purl_type: affected_package.purl_type,
                 package_name: affected_package.package_name,
                 distro_version: affected_package.distro_version,
-                errors: affected_package.errors.to_hash
+                errors: errors
               )
 
               next
@@ -50,8 +80,7 @@ module PackageMetadata
             data_object.affected_packages.map do |affected_package|
               PackageMetadata::AffectedPackage.new(
                 purl_type: affected_package.purl_type,
-                package_name: ::Sbom::PackageUrl::Normalizer.normalize_name(
-                  type: affected_package.purl_type, text: affected_package.package_name),
+                package_name: self.class.normalized_name(affected_package),
                 solution: affected_package.solution,
                 affected_range: affected_package.affected_range,
                 fixed_versions: affected_package.fixed_versions,

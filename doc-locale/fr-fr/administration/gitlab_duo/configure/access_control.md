@@ -1,14 +1,14 @@
 ---
-stage: AI-powered
-group: Agent Foundations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Security Governance
+group: AI Control Plane
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "Configurer l'accès à GitLab Duo."
 title: "Configurer l'accès à GitLab Duo"
 ---
 
 {{< details >}}
 
-- Édition : [Gratuite](../../../subscriptions/gitlab_credits.md#for-the-free-tier), GitLab Premium, GitLab Ultimate
+- Édition : [Gratuite](../../../subscriptions/gitlab_credits.md#for-the-free-tier), GitLab Premium, GitLab Ultimate
 - Offre : GitLab.com, GitLab Self-Managed, GitLab Dedicated
 
 {{< /details >}}
@@ -27,14 +27,18 @@ Vous pouvez [activer ou désactiver GitLab Duo](../../../user/duo_agent_platform
 
 - La règle **Aucun groupe** par défaut a été [introduite](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/225728) dans GitLab 18.10.
 - La section **Accès des membres** et la règle **Aucun groupe** ont été [renommées](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/229785) dans GitLab 18.11.
+- La sélection de sous-groupes sur GitLab Self-Managed et GitLab Dedicated a été [introduite](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/255453) dans GitLab 19.5 [avec un feature flag](../../feature_flags/_index.md) nommé `duo_admin_access_rules_subgroups`. Activés par défaut.
 
 {{< /history >}}
+
+> [!flag]
+> La disponibilité de cette fonctionnalité est contrôlée par un feature flag. Pour plus d'informations, consultez l'historique.
 
 {{< tabs >}}
 
 {{< tab title="Sur GitLab.com" >}}
 
-Prérequis :
+Prérequis :
 
 - Le rôle Owner pour le groupe principal.
 
@@ -60,11 +64,11 @@ Lorsque vous configurez des contrôles d'accès, vous pouvez sélectionner uniqu
 
 {{< /tab >}}
 
-{{< tab title="Sur GitLab Self-Managed" >}}
+{{< tab title="Sur GitLab Self-Managed et GitLab Dedicated" >}}
 
-Prérequis :
+Prérequis :
 
-- Accès administrateur.
+- Disposer d'un accès administrateur.
 
 Pour restreindre l'accès à GitLab Duo pour une instance :
 
@@ -83,7 +87,7 @@ Pour restreindre l'accès à GitLab Duo pour une instance :
 
 Ces paramètres s'appliquent aux utilisateurs et utilisatrices qui sont des membres directs de l'un des groupes configurés sous **Restriction de l'accès en fonction de l'appartenance à un groupe**.
 
-Lorsque vous configurez des contrôles d'accès, vous pouvez sélectionner uniquement les groupes principaux. Vous ne pouvez pas utiliser de sous-groupes dans les règles de contrôle d'accès.
+Lorsque vous configurez des contrôles d'accès, vous pouvez sélectionner n'importe quel groupe principal ou sous-groupe. Les modifications apportées aux règles d'accès peuvent prendre jusqu'à cinq minutes pour prendre effet, car les décisions d'accès sont mises en cache pour chaque utilisateur.
 
 {{< /tab >}}
 
@@ -124,7 +128,7 @@ Vous pouvez utiliser le contrôle d'accès pour des déploiements progressifs ou
 
 Pour mettre en œuvre un déploiement progressif de GitLab Duo :
 
-1. Créez un groupe pour les utilisateurs et utilisatrices pilotes (par exemple, `pilot-users`).
+1. Créez un groupe pour les utilisateurs pilotes (par exemple, `engineering/duo-pilot`).
 1. Ajoutez un sous-ensemble d'utilisateurs et d'utilisatrices à ce groupe.
 1. Ajoutez progressivement d'autres utilisateurs et utilisatrices au groupe au fur et à mesure que vous validez les fonctionnalités et formez les utilisateurs et utilisatrices.
 1. Ajoutez tous les utilisateurs et utilisatrices au groupe lorsque vous êtes prêt(e) pour un déploiement complet.

@@ -9,7 +9,6 @@ class AwardEmoji < ApplicationRecord
   include Participable
   include GhostUser
   include Importable
-  include EachBatch
 
   belongs_to :awardable, polymorphic: true # rubocop:disable Cop/PolymorphicAssociations
   belongs_to :user
@@ -20,7 +19,8 @@ class AwardEmoji < ApplicationRecord
   validates :awardable, presence: true
 
   validates :name, presence: true, 'gitlab/emoji_name': true
-  validates :name, uniqueness: { scope: [:user, :awardable_type, :awardable_id] }, unless: -> { ghost_user? || importing? }
+  validates :name, uniqueness: { scope: [:user, :awardable_type, :awardable_id] },
+    unless: -> { ghost_user? || importing? }
 
   validates_with ExactlyOnePresentValidator, fields: [:namespace, :organization]
 
@@ -28,8 +28,8 @@ class AwardEmoji < ApplicationRecord
 
   delegate :resource_parent, to: :awardable, allow_nil: true
 
-  scope :downvotes, -> { named(DOWNVOTE_NAME) }
-  scope :upvotes, -> { named(UPVOTE_NAME) }
+  scope :downvotes, -> { named(downvote_names) }
+  scope :upvotes, -> { named(upvote_names) }
   scope :named, ->(names) { where(name: names) }
   scope :awarded_by, ->(users) { where(user: users) }
   scope :by_awardable, ->(type, ids) { where(awardable_type: type, awardable_id: ids) }
@@ -41,10 +41,25 @@ class AwardEmoji < ApplicationRecord
   after_commit :broadcast_note_update, if: -> { !importing? && awardable.is_a?(Note) }
 
   class << self
+    # Every skin tone of the thumbs counts as a vote.
+    def upvote_names
+      vote_names(UPVOTE_NAME)
+    end
+
+    def downvote_names
+      vote_names(DOWNVOTE_NAME)
+    end
+
+    # One row per awardable and vote. Toned thumbs are folded into the plain
+    # name, so callers keep matching `name` against UPVOTE_NAME and DOWNVOTE_NAME.
     def votes_for_collection(ids, type)
-      select('name', 'awardable_id', 'COUNT(*) as count')
-        .where('name IN (?) AND awardable_type = ? AND awardable_id IN (?)', [DOWNVOTE_NAME, UPVOTE_NAME], type, ids)
-        .group('name', 'awardable_id')
+      vote_name = sanitize_sql_array(
+        ['CASE WHEN name IN (?) THEN ? ELSE ? END', upvote_names, UPVOTE_NAME, DOWNVOTE_NAME]
+      )
+
+      select(Arel.sql("#{vote_name} AS name"), 'awardable_id', 'COUNT(*) AS count')
+        .where('name IN (?) AND awardable_type = ? AND awardable_id IN (?)', downvote_names + upvote_names, type, ids)
+        .group(Arel.sql(vote_name), 'awardable_id')
     end
 
     # Returns the top 100 emoji awarded by the given user.
@@ -63,21 +78,30 @@ class AwardEmoji < ApplicationRecord
         .order('count_all DESC, name ASC')
         .count
     end
+
+    private
+
+    def vote_names(vote_name)
+      [vote_name, *Gitlab::Emoji::SkinTones.variants_for(vote_name)]
+    end
   end
 
   def downvote?
-    name == DOWNVOTE_NAME
+    name.in?(self.class.downvote_names)
   end
 
   def upvote?
-    name == UPVOTE_NAME
+    name.in?(self.class.upvote_names)
   end
 
   def url
     return if TanukiEmoji.find_by_alpha_code(name)
 
     BatchLoader.for(name).batch(key: resource_parent) do |names, loader|
-      emoji = Groups::CustomEmojiFinder.new(resource_parent, { include_ancestor_groups: true }).execute.by_name(names).select(:file)
+      emoji = Groups::CustomEmojiFinder.new(resource_parent, { include_ancestor_groups: true })
+        .execute
+        .by_name(names)
+        .select(:file)
 
       emoji.each do |e|
         loader.call(e.name, e.url)

@@ -14,11 +14,12 @@ module Deployments
     worker_resource_boundary :cpu
 
     def perform(deployment_id)
-      if (deploy = Deployment.find_by_id(deployment_id))
-        LinkMergeRequestsService.new(deploy).execute
+      deploy = Deployment.find_by_id(deployment_id)
+      return unless deploy
 
-        after_perform(deploy)
-      end
+      LinkMergeRequestsService.new(deploy).execute
+
+      after_perform(deploy)
     end
 
     private

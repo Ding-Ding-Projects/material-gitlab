@@ -14,7 +14,6 @@ RSpec.describe MergeRequestPolicy, :aggregate_failures, factory_default: :keep, 
   let_it_be(:planner, freeze: false) { create(:user) }
   let_it_be(:maintainer, freeze: false) { create(:user) }
   let_it_be(:reporter, freeze: false) { create(:user) }
-  let_it_be(:security_manager, freeze: false) { create(:user) }
   let_it_be(:admin, freeze: false) { create(:admin) }
 
   let_it_be(:fork_guest) { create(:user) }
@@ -27,8 +26,7 @@ RSpec.describe MergeRequestPolicy, :aggregate_failures, factory_default: :keep, 
       planners: planner,
       developers: developer,
       maintainers: maintainer,
-      reporters: reporter,
-      security_managers: security_manager
+      reporters: reporter
     )
   end
 
@@ -37,149 +35,29 @@ RSpec.describe MergeRequestPolicy, :aggregate_failures, factory_default: :keep, 
 
   subject(:policy) { described_class.new(user, merge_request) }
 
-  context 'for a merge request within the same project' do
+  describe 'approval rule abilities' do
     before do
       enable_admin_mode!(admin)
     end
 
-    context 'when overwriting approvers is disabled on the project' do
-      before do
-        project.update!(disable_overriding_approvers_per_merge_request: true)
-      end
+    shared_examples 'approval rule abilities' do |allowed: [], disallowed: []|
+      allowed.each do |user|
+        context "when #{user} is allowed to modify approval rules" do
+          let(:user) { public_send(user) } # gets the user ref from guest, planner, developer etc
 
-      where(:user) do
-        [
-          ref(:guest),
-          ref(:developer),
-          ref(:maintainer),
-          ref(:admin),
-          ref(:fork_guest),
-          ref(:fork_developer),
-          ref(:fork_maintainer)
-        ]
-      end
-
-      with_them do
-        specify { expect_disallowed(:update_approvers) }
-      end
-    end
-
-    context 'when overwriting approvers is enabled on the project' do
-      context 'when approval_rules_editable_by is true' do
-        before do
-          allow(merge_request).to receive(:approval_rules_editable_by?).and_return(true)
-        end
-
-        where(:user, :allowed) do
-          ref(:developer)       | true
-          ref(:maintainer)      | true
-          ref(:admin)           | true
-          ref(:guest)           | false
-          ref(:fork_guest)      | false
-          ref(:fork_developer)  | false
-          ref(:fork_maintainer) | false
-        end
-
-        with_them do
-          specify { allowed ? expect_allowed(:update_approvers) : expect_disallowed(:update_approvers) }
+          specify do
+            expect_allowed(:update_approvers, :create_approval_rule, :update_approval_rule, :delete_approval_rule)
+          end
         end
       end
 
-      context 'when approval_rules_editable_by is false' do
-        before do
-          allow(merge_request).to receive(:approval_rules_editable_by?).at_least(:once).and_return(false)
-        end
+      disallowed.each do |user|
+        context "when #{user} is not allowed to modify approval rules" do
+          let(:user) { public_send(user) } # gets the user ref from guest, planner, developer etc
 
-        where(:user) do
-          [
-            ref(:guest),
-            ref(:developer),
-            ref(:maintainer),
-            ref(:admin),
-            ref(:fork_guest),
-            ref(:fork_developer),
-            ref(:fork_maintainer)
-          ]
-        end
-
-        with_them do
-          specify { expect_disallowed(:update_approvers) }
-        end
-      end
-    end
-  end
-
-  context 'for a merge request from a fork' do
-    let(:forked_project) { fork_project(project) }
-    let(:fork_merge_request) { create(:merge_request, author: fork_developer, source_project: forked_project, target_project: project) }
-    let(:merge_request) { fork_merge_request }
-
-    before do
-      forked_project.add_guest(fork_guest)
-      forked_project.add_developer(fork_developer)
-      forked_project.add_maintainer(fork_maintainer)
-
-      enable_admin_mode!(admin)
-    end
-
-    context 'when approval_rules_editable_by is true' do
-      before do
-        allow(merge_request).to receive(:approval_rules_editable_by?).and_return(true)
-      end
-
-      context 'when overwriting approvers is disabled on the target project' do
-        before do
-          project.update!(disable_overriding_approvers_per_merge_request: true)
-        end
-
-        where(:user, :allowed) do
-          ref(:guest)           | false
-          ref(:developer)       | true
-          ref(:maintainer)      | true
-          ref(:admin)           | true
-          ref(:fork_guest)      | false
-          ref(:fork_developer)  | true # Author
-          ref(:fork_maintainer) | false
-        end
-
-        with_them do
-          specify { allowed ? expect_allowed(:update_approvers) : expect_disallowed(:update_approvers) }
-        end
-      end
-
-      context 'when overwriting approvers is disabled on the source project' do
-        before do
-          forked_project.update!(disable_overriding_approvers_per_merge_request: true)
-        end
-
-        where(:user, :allowed) do
-          ref(:developer)       | true
-          ref(:maintainer)      | true
-          ref(:fork_developer)  | true # Author
-          ref(:admin)           | true
-          ref(:guest)           | false
-          ref(:fork_guest)      | false
-          ref(:fork_maintainer) | false
-        end
-
-        with_them do
-          specify { allowed ? expect_allowed(:update_approvers) : expect_disallowed(:update_approvers) }
-        end
-      end
-
-      context 'when overwriting approvers is enabled on the target project' do
-        where(:user, :allowed) do
-          ref(:developer)       | true
-          ref(:maintainer)      | true
-          ref(:fork_developer)  | true # Author
-          ref(:admin)           | true
-          ref(:guest)           | false
-          ref(:fork_guest)      | false
-          ref(:fork_maintainer) | false
-        end
-
-        with_them do
-          specify { allowed ? expect_allowed(:update_approvers) : expect_disallowed(:update_approvers) }
+          specify do
+            expect_disallowed(:update_approvers, :create_approval_rule, :update_approval_rule, :delete_approval_rule)
+          end
         end
       end
     end
@@ -189,20 +67,118 @@ RSpec.describe MergeRequestPolicy, :aggregate_failures, factory_default: :keep, 
         allow(merge_request).to receive(:approval_rules_editable_by?).and_return(false)
       end
 
-      where(:user) do
-        [
-          ref(:guest),
-          ref(:developer),
-          ref(:maintainer),
-          ref(:admin),
-          ref(:fork_guest),
-          ref(:fork_developer),
-          ref(:fork_maintainer)
-        ]
+      it_behaves_like 'approval rule abilities',
+        disallowed: %i[guest developer maintainer admin fork_guest fork_developer fork_maintainer]
+    end
+
+    context 'for a merge request within the same project' do
+      context 'when overwriting approvers is disabled on the project' do
+        before do
+          project.update!(disable_overriding_approvers_per_merge_request: true)
+        end
+
+        it_behaves_like 'approval rule abilities',
+          disallowed: %i[guest developer maintainer admin fork_guest fork_developer fork_maintainer]
       end
 
-      with_them do
-        specify { expect_disallowed(:update_approvers) }
+      context 'when overwriting approvers is disabled instance-wide' do
+        before do
+          stub_licensed_features(admin_merge_request_approvers_rules: true)
+          stub_application_setting(disable_overriding_approvers_per_merge_request: true)
+        end
+
+        it_behaves_like 'approval rule abilities',
+          disallowed: %i[guest developer maintainer admin fork_guest fork_developer fork_maintainer]
+      end
+
+      context 'when overwriting approvers is enabled on the project' do
+        before do
+          project.update!(disable_overriding_approvers_per_merge_request: false)
+        end
+
+        context 'when approval_rules_editable_by is true' do
+          before do
+            allow(merge_request).to receive(:approval_rules_editable_by?).and_return(true)
+          end
+
+          it_behaves_like 'approval rule abilities',
+            allowed: %i[developer maintainer admin],
+            disallowed: %i[guest fork_guest fork_developer fork_maintainer]
+        end
+
+        context 'when approval_rules_editable_by is false' do
+          before do
+            allow(merge_request).to receive(:approval_rules_editable_by?).and_return(false)
+          end
+
+          it_behaves_like 'approval rule abilities',
+            disallowed: %i[guest developer maintainer admin fork_guest fork_developer fork_maintainer]
+        end
+      end
+    end
+
+    context 'for a merge request from a fork' do
+      let_it_be_with_refind(:forked_project) { fork_project(project, nil, repository: true) }
+      let_it_be_with_refind(:fork_merge_request) do
+        create(:merge_request, author: fork_developer, source_project: forked_project, target_project: project)
+      end
+
+      let(:merge_request) { fork_merge_request }
+
+      before_all do
+        forked_project.add_guest(fork_guest)
+        forked_project.add_developer(fork_developer)
+        forked_project.add_maintainer(fork_maintainer)
+      end
+
+      context 'when approval_rules_editable_by is true' do
+        before do
+          allow(merge_request).to receive(:approval_rules_editable_by?).and_return(true)
+        end
+
+        context 'when overwriting approvers is disabled on the target project' do
+          before do
+            project.update!(disable_overriding_approvers_per_merge_request: true)
+          end
+
+          # fork_developer is the MR author
+          it_behaves_like 'approval rule abilities',
+            allowed: %i[developer maintainer admin fork_developer],
+            disallowed: %i[guest fork_guest fork_maintainer]
+        end
+
+        context 'when overwriting approvers is enabled on the target project' do
+          before do
+            project.update!(disable_overriding_approvers_per_merge_request: false)
+          end
+
+          # fork_developer is the MR author
+          it_behaves_like 'approval rule abilities',
+            allowed: %i[developer maintainer admin fork_developer],
+            disallowed: %i[guest fork_guest fork_maintainer]
+        end
+
+        context 'when overwriting approvers is disabled on the source project' do
+          before do
+            forked_project.update!(disable_overriding_approvers_per_merge_request: true)
+          end
+
+          # fork_developer is the MR author
+          it_behaves_like 'approval rule abilities',
+            allowed: %i[developer maintainer admin fork_developer],
+            disallowed: %i[guest fork_guest fork_maintainer]
+        end
+
+        context 'when overwriting approvers is enabled on the source project' do
+          before do
+            forked_project.update!(disable_overriding_approvers_per_merge_request: false)
+          end
+
+          # fork_developer is the MR author
+          it_behaves_like 'approval rule abilities',
+            allowed: %i[developer maintainer admin fork_developer],
+            disallowed: %i[guest fork_guest fork_maintainer]
+        end
       end
     end
   end
@@ -221,8 +197,6 @@ RSpec.describe MergeRequestPolicy, :aggregate_failures, factory_default: :keep, 
     where(:role, :allowed) do
       :guest      | false
       :planner    | true
-      :reporter   | true
-      :developer  | true
       :maintainer | true
     end
 
@@ -255,6 +229,10 @@ RSpec.describe MergeRequestPolicy, :aggregate_failures, factory_default: :keep, 
             end
 
             specify { allowed ? expect_allowed(permission) : expect_disallowed(permission) }
+
+            it 'lets approvers set their reviewer state' do
+              allowed ? expect_allowed(:create_merge_request_review) : expect_disallowed(:create_merge_request_review)
+            end
           end
         end
 
@@ -318,6 +296,8 @@ RSpec.describe MergeRequestPolicy, :aggregate_failures, factory_default: :keep, 
     let(:user) { reporter }
 
     before do
+      stub_licensed_features(group_protected_branches: true)
+
       approval_project_rule.protected_branches << protected_branch
       approval_project_rule.groups << approver_group
     end
@@ -403,6 +383,8 @@ RSpec.describe MergeRequestPolicy, :aggregate_failures, factory_default: :keep, 
     end
 
     before do
+      stub_licensed_features(group_protected_branches: true)
+
       approval_project_rule.protected_branches << group_protected_branch
       approval_project_rule.groups << approver_group
     end
@@ -424,7 +406,7 @@ RSpec.describe MergeRequestPolicy, :aggregate_failures, factory_default: :keep, 
       context 'for a maintainer' do
         let(:user) { maintainer }
 
-        it { expect_disallowed(:update_merge_request) }
+        it { expect_disallowed(:update_merge_request, :create_merge_request_review) }
       end
 
       context 'for a developer' do
@@ -447,7 +429,8 @@ RSpec.describe MergeRequestPolicy, :aggregate_failures, factory_default: :keep, 
             :approve_merge_request,
             :update_merge_request,
             :reopen_merge_request,
-            :create_note
+            :create_note,
+            :create_merge_request_review
           )
         end
       end
@@ -461,14 +444,10 @@ RSpec.describe MergeRequestPolicy, :aggregate_failures, factory_default: :keep, 
       :guest      | false  | false
       :reporter   | false  | false
       :developer  | false  | false
-      :maintainer | false  | false
-      :owner      | false  | false
       :admin      | false  | false
       :guest      | true   | ref(:allowed_for_guest)
       :reporter   | true   | ref(:allowed_for_reporter)
       :developer  | true   | true
-      :maintainer | true   | true
-      :owner      | true   | true
       :admin      | true   | true
     end
 
@@ -497,7 +476,10 @@ RSpec.describe MergeRequestPolicy, :aggregate_failures, factory_default: :keep, 
     let(:allowed_for_reporter) { true }
 
     context 'when project is internal' do
-      let_it_be_with_reload(:project) { create(:project, :internal, guests: guest, reporters: reporter, developers: developer, maintainers: maintainer) }
+      let_it_be_with_reload(:project) do
+        create(:project, :internal, guests: guest, reporters: reporter, developers: developer, maintainers: maintainer)
+      end
+
       let_it_be(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
 
       context 'when user is external' do
@@ -522,7 +504,10 @@ RSpec.describe MergeRequestPolicy, :aggregate_failures, factory_default: :keep, 
     end
 
     context 'when project is private' do
-      let_it_be_with_reload(:project) { create(:project, :private, guests: guest, reporters: reporter, developers: developer, maintainers: maintainer) }
+      let_it_be_with_reload(:project) do
+        create(:project, :private, guests: guest, reporters: reporter, developers: developer, maintainers: maintainer)
+      end
+
       let_it_be(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
 
       let(:allowed_for_guest) { false }
@@ -557,35 +542,18 @@ RSpec.describe MergeRequestPolicy, :aggregate_failures, factory_default: :keep, 
         )
       end
 
-      specify { allowed ? expect_allowed(:create_merge_request_approval_rules) : expect_disallowed(:create_merge_request_approval_rules) }
+      specify do
+        if allowed
+          expect_allowed(:create_merge_request_approval_rules)
+        else
+          expect_disallowed(:create_merge_request_approval_rules)
+        end
+      end
     end
   end
 
-  describe 'force_evaluate_merge_request_security_policy' do
-    where(:role, :licensed, :allowed) do
-      :guest            | true  | false
-      :reporter         | true  | false
-      :security_manager | true  | true
-      :developer        | true  | true
-      :maintainer       | true  | true
-      :owner            | true  | true
-      :security_manager | false | false
-      :developer        | false | false
-      :maintainer       | false | false
-      :owner            | false | false
-    end
-
-    with_them do
-      let(:user) { public_send(role) }
-
-      before do
-        stub_licensed_features(security_orchestration_policies: licensed)
-      end
-
-      specify do
-        allowed ? expect_allowed(:force_evaluate_merge_request_security_policy) : expect_disallowed(:force_evaluate_merge_request_security_policy)
-      end
-    end
+  describe 'delegation' do
+    it { expect(described_class).to delegate_to(ProjectPolicy) }
   end
 
   describe "Custom roles `admin_merge_request` ability" do
@@ -605,11 +573,27 @@ RSpec.describe MergeRequestPolicy, :aggregate_failures, factory_default: :keep, 
       context 'when user has the admin_merge_request permission' do
         context 'with a custom role' do
           let_it_be(:custom_role) { create(:member_role, :guest, namespace: project.group, admin_merge_request: true) }
-          let_it_be(:project_member) { create(:project_member, :guest, member_role: custom_role, project: project, user: guest) }
+          let_it_be(:project_member) do
+            create(:project_member, :guest, member_role: custom_role, project: project, user: guest)
+          end
 
           it 'enables the `approve_merge_request` ability' do
             expect_allowed(ability)
           end
+        end
+
+        context 'with a custom role on the Minimal Access base' do
+          let_it_be(:minimal_access_user) { create(:user) }
+          let(:user) { minimal_access_user }
+
+          before_all do
+            member_role = create(:member_role, :minimal_access, namespace: project.group, admin_merge_request: true)
+            membership = create(:group_member, :minimal_access, user: minimal_access_user, source: project.group,
+              member_role: member_role)
+            ::Authz::UserGroupMemberRoles::UpdateForGroupService.new(membership).execute
+          end
+
+          it { expect_allowed(:approve_merge_request, :create_merge_request_review) }
         end
 
         context 'as a developer+' do
@@ -620,7 +604,9 @@ RSpec.describe MergeRequestPolicy, :aggregate_failures, factory_default: :keep, 
       context 'when user does not have the admin_merge_request permission' do
         context 'with a custom role' do
           let_it_be(:custom_role) { create(:member_role, :guest, namespace: project.group, admin_merge_request: false) }
-          let_it_be(:project_member) { create(:project_member, :guest, member_role: custom_role, project: project, user: guest) }
+          let_it_be(:project_member) do
+            create(:project_member, :guest, member_role: custom_role, project: project, user: guest)
+          end
 
           it 'disables the `approve_merge_request` ability' do
             expect_disallowed(ability)
@@ -655,11 +641,19 @@ RSpec.describe MergeRequestPolicy, :aggregate_failures, factory_default: :keep, 
           .to receive_message_chain(:project_setting, :duo_features_enabled?)
           .and_return(duo_features_enabled)
 
-        allow(user).to receive(:allowed_to_use?)
-          .with(:generate_commit_message, licensed_feature: :generate_commit_message).and_return(allowed_to_use)
+        allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+          allow(authorizer).to receive(:allowed_to_use?)
+            .with(:generate_commit_message, licensed_feature: :generate_commit_message).and_return(allowed_to_use)
+        end
       end
 
-      specify { allowed ? expect_allowed(:access_generate_commit_message) : expect_disallowed(:access_generate_commit_message) }
+      specify do
+        if allowed
+          expect_allowed(:access_generate_commit_message)
+        else
+          expect_disallowed(:access_generate_commit_message)
+        end
+      end
     end
   end
 

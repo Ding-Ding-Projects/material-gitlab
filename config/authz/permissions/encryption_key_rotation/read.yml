@@ -1,0 +1,3 @@
+---
+name: read_encryption_key_rotation
+description: Grants the ability to read the status of encryption key rotations

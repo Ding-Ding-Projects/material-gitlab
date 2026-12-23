@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Members::ExpiringEmailNotificationWorker, type: :worker, feature_category: :system_access do
+RSpec.describe Members::ExpiringEmailNotificationWorker, feature_category: :system_access do
   subject(:worker) { described_class.new }
 
   # expiry_notified_at can leak across specs for this member
@@ -10,7 +10,7 @@ RSpec.describe Members::ExpiringEmailNotificationWorker, type: :worker, feature_
   let_it_be(:project) { member.source }
 
   let_it_be(:notified_member) do
-    create(:project_member, :guest, expires_at: 7.days.from_now.to_date, expiry_notified_at: Date.today)
+    create(:project_member, :guest, expires_at: 7.days.from_now.to_date, expiry_notified_at: Date.current)
   end
 
   let_it_be(:blocked_member) do

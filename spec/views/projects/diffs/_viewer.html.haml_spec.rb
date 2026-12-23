@@ -5,7 +5,8 @@ require 'spec_helper'
 RSpec.describe 'projects/diffs/_viewer.html.haml' do
   include FakeBlobHelpers
 
-  let(:project) { create(:project, :repository) }
+  let_it_be(:project) { create(:project, :repository) }
+
   let(:commit) { project.commit('570e7b2abdd848b95f2f578043fc23bd6f6fd24d') }
   let(:diff_file) { commit.diffs.diff_file_with_new_path('files/ruby/popen.rb') }
 
@@ -14,11 +15,12 @@ RSpec.describe 'projects/diffs/_viewer.html.haml' do
   before do
     assign(:project, project)
 
-    controller.params[:controller] = 'projects/commit'
+    controller.params[:controller] = 'projects/compare'
     controller.params[:action] = 'show'
     controller.params[:namespace_id] = project.namespace.to_param
     controller.params[:project_id] = project.to_param
-    controller.params[:id] = commit.id
+    controller.params[:from] = commit.parent_id
+    controller.params[:to] = commit.id
   end
 
   def render_view

@@ -1,5 +1,5 @@
 <script>
-import { GlBadge, GlLoadingIcon, GlTable } from '@gitlab/ui';
+import { GlBadge, GlLoadingIcon, GlTable, GlTooltipDirective } from '@gitlab/ui';
 import { isEqual } from 'lodash-es';
 import {
   REPOSITORIES_TABLE_FIELDS,
@@ -7,6 +7,7 @@ import {
   REPOSITORY_FORMAT_LABELS,
   REPOSITORY_FORMAT_LOGO_SIZE_LIST,
   REPOSITORY_KIND_LABELS,
+  REPOSITORY_KIND_VIRTUAL,
 } from 'ee/packages_and_registries/artifact_registry/constants';
 import FormatLogo from 'ee/packages_and_registries/artifact_registry/repositories/components/format_logo.vue';
 import RowActionsMenu from 'ee/packages_and_registries/artifact_registry/repositories/components/row_actions_menu.vue';
@@ -15,7 +16,6 @@ import {
   formattedCount,
   humanSize,
 } from 'ee/packages_and_registries/artifact_registry/utils';
-import { __, s__ } from '~/locale';
 import ClipboardButton from '~/vue_shared/components/clipboard_button.vue';
 import TimeAgoTooltip from '~/vue_shared/components/time_ago_tooltip.vue';
 
@@ -29,6 +29,9 @@ export default {
     GlTable,
     RowActionsMenu,
     TimeAgoTooltip,
+  },
+  directives: {
+    GlTooltip: GlTooltipDirective,
   },
   inject: ['slug', 'clientBaseUrl'],
   props: {
@@ -45,17 +48,28 @@ export default {
       required: false,
       default: false,
     },
+    hiddenColumns: {
+      type: Array,
+      required: false,
+      default: () => [],
+    },
   },
   emits: ['sort-changed'],
   data() {
     return {
-      // `GlTable` seeds its sort state from the props in `data()` and never watches them,
+      // `GlTable` copies `sort-by` and `sort-desc` into its own `data()` and watches neither,
       // so a sort it did not raise itself leaves the arrow and `aria-sort` on the previous
-      // column. Remounting is the only way in. The counter advances only for a sort the
-      // table did not ask for, so a header click keeps the focus the reader left on it.
+      // column. `no-local-sorting` does not reach this: it only stops the reorder of `items`.
+      // Remounting is the way in. The counter advances only for a sort the table did not ask
+      // for, so a header click keeps the focus the reader left on it.
       externalSortCount: 0,
       requestedSort: null,
     };
+  },
+  computed: {
+    fields() {
+      return REPOSITORIES_TABLE_FIELDS.filter(({ key }) => !this.hiddenColumns.includes(key));
+    },
   },
   watch: {
     sort(sort) {
@@ -70,6 +84,9 @@ export default {
     },
     kindLabel(kind) {
       return REPOSITORY_KIND_LABELS[kind];
+    },
+    isVirtual({ kind }) {
+      return kind === REPOSITORY_KIND_VIRTUAL;
     },
     formattedCount,
     humanSize,
@@ -92,12 +109,7 @@ export default {
       this.$emit('sort-changed', { sortBy, sortDesc });
     },
   },
-  fields: REPOSITORIES_TABLE_FIELDS,
   logoSize: REPOSITORY_FORMAT_LOGO_SIZE_LIST,
-  i18n: {
-    never: __('Never'),
-    copyUrl: s__('ArtifactRegistry|Copy repository URL'),
-  },
 };
 </script>
 
@@ -108,7 +120,7 @@ export default {
   <gl-table
     :key="externalSortCount"
     :busy="isLoading"
-    :fields="$options.fields"
+    :fields="fields"
     :items="repositories"
     :sort-by="sort.sortBy"
     :sort-desc="sort.sortDesc"
@@ -141,7 +153,9 @@ export default {
         class="gl-flex gl-items-center gl-justify-end gl-gap-2 @md/panel:gl-justify-start"
         data-testid="repository-name"
       >
-        <router-link :to="detailRoute(item.name)">{{ item.name }}</router-link>
+        <router-link :to="detailRoute(item.name)" class="gl-font-semibold gl-text-default">{{
+          item.name
+        }}</router-link>
       </span>
     </template>
 
@@ -150,7 +164,23 @@ export default {
     </template>
 
     <template #cell(downloadsCount)="{ item }">
-      <span data-testid="repository-downloads">{{ formattedCount(item.downloadsCount) }}</span>
+      <span
+        v-if="isVirtual(item)"
+        v-gl-tooltip="
+          s__(
+            'ArtifactRegistry|Downloads through a virtual repository are counted on the hosted and remote repositories it includes',
+          )
+        "
+        tabindex="0"
+        class="gl-cursor-default focus-visible:gl-focus"
+        data-testid="repository-downloads-not-applicable"
+      >
+        <span aria-hidden="true">—</span>
+        <span class="gl-sr-only">{{ __('Not applicable') }}</span>
+      </span>
+      <span v-else data-testid="repository-downloads">{{
+        formattedCount(item.downloadsCount)
+      }}</span>
     </template>
 
     <template #cell(sizeBytes)="{ item }">
@@ -160,7 +190,7 @@ export default {
     <template #cell(lastUpdatedAt)="{ item }">
       <span data-testid="repository-last-updated">
         <time-ago-tooltip v-if="item.lastUpdatedAt" :time="item.lastUpdatedAt" />
-        <template v-else>{{ $options.i18n.never }}</template>
+        <template v-else>{{ __('Never') }}</template>
       </span>
     </template>
 
@@ -170,10 +200,10 @@ export default {
       <clipboard-button
         v-if="clientUrl(item)"
         :text="clientUrl(item)"
-        :title="$options.i18n.copyUrl"
+        :title="s__('ArtifactRegistry|Copy repository URL')"
         category="tertiary"
       />
-      <row-actions-menu v-if="item" :repository="item" />
+      <row-actions-menu v-if="item" :repository="item" :permissions="item.userPermissions" />
     </template>
   </gl-table>
 </template>

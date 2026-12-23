@@ -1,8 +1,9 @@
 ---
 stage: Plan
-group: Knowledge
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Planner Intelligence
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLab Pages parallel deployments
+description: Publish multiple versions of a GitLab Pages site at the same time, each with its own URL.
 ---
 
 {{< details >}}
@@ -136,7 +137,7 @@ delete older deployments, see
 ## Expiration
 
 By default, parallel deployments [expire](_index.md#expiring-deployments) after 24 hours,
-after which they are deleted. If you're using a self-hosted instance, your instance admin can
+after which they are deleted. On GitLab Self-Managed, your administrator can
 [configure a different default duration](../../../administration/pages/_index.md#configure-the-default-expiry-for-parallel-deployments).
 
 To customize the expiry time, [configure `pages.expire_in`](_index.md#expiring-deployments).

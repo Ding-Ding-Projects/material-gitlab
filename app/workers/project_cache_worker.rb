@@ -9,6 +9,8 @@ class ProjectCacheWorker
   sidekiq_options retry: 3
 
   LEASE_TIMEOUT = 15.minutes.to_i
+  # Slack for TTL rounding and clock skew
+  TRAILING_UPDATE_MARGIN = 5.seconds.to_i
 
   feature_category :source_code_management
   urgency :high
@@ -41,21 +43,33 @@ class ProjectCacheWorker
     end
   end
 
-  # NOTE: triggering both an immediate update and one in 15 minutes if we
-  # successfully obtain the lease. That way, we only need to wait for the
-  # statistics to become accurate if they were already updated once in the
-  # last 15 minutes.
+  # NOTE: refreshes now if the lease is free. Either way, schedules one refresh
+  # for when the lease expires, so events during the lease are not dropped.
   def update_statistics(project, statistics = [])
     return if Gitlab::Database.read_only?
-    return unless try_obtain_lease_for(project.id, statistics)
 
-    Projects::UpdateStatisticsService.new(project, nil, statistics: statistics).execute
+    if try_obtain_lease_for(project.id, statistics)
+      Projects::UpdateStatisticsService.new(project, nil, statistics: statistics).execute
+    end
 
-    lease_key = project_cache_worker_key(project.id, statistics)
-    UpdateProjectStatisticsWorker.perform_in(LEASE_TIMEOUT, lease_key, project.id, statistics)
+    schedule_trailing_update(project.id, statistics)
   end
 
   private
+
+  def schedule_trailing_update(project_id, statistics)
+    lease_key = project_cache_worker_key(project_id, statistics)
+    lease_ttl = Gitlab::ExclusiveLease.new(lease_key, timeout: LEASE_TIMEOUT).ttl.to_i
+
+    # One job per lease period. `- 2` keeps this key from outliving the lease,
+    # despite TTL rounding and delay before the SET. Unguarded near expiry.
+    if lease_ttl > 2
+      trailing_lease = Gitlab::ExclusiveLease.new("#{lease_key}:trailing", timeout: lease_ttl - 2)
+      return unless trailing_lease.try_obtain
+    end
+
+    UpdateProjectStatisticsWorker.perform_in(lease_ttl + TRAILING_UPDATE_MARGIN, lease_key, project_id, statistics)
+  end
 
   def try_obtain_lease_for(project_id, statistics)
     Gitlab::ExclusiveLease

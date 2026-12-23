@@ -9,8 +9,11 @@ RSpec.describe 'User promotes label', :js, feature_category: :team_planning do
   let_it_be(:label) { create(:label, project: project) }
 
   context 'when user can admin group labels' do
-    before do
+    before_all do
       group.add_developer(user)
+    end
+
+    before do
       sign_in(user)
       visit(project_labels_path(project))
     end
@@ -25,8 +28,11 @@ RSpec.describe 'User promotes label', :js, feature_category: :team_planning do
   end
 
   context 'when user cannot admin group labels' do
-    before do
+    before_all do
       project.add_developer(user)
+    end
+
+    before do
       sign_in(user)
       visit(project_labels_path(project))
     end
@@ -35,7 +41,7 @@ RSpec.describe 'User promotes label', :js, feature_category: :team_planning do
       page.within "#project_label_#{label.id}" do
         find_by_testid('label-actions-dropdown-toggle').click
 
-        expect(page).not_to have_button('Promote to group label')
+        expect(page).to have_no_button('Promote to group label')
       end
     end
   end

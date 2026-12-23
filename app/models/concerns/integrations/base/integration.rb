@@ -6,6 +6,8 @@ module Integrations
       extend ActiveSupport::Concern
       extend Gitlab::Utils::Override
 
+      include Integrations::FilterRulesValidatable
+
       UnknownType = Class.new(StandardError)
 
       INTEGRATION_NAMES = %w[
@@ -40,39 +42,6 @@ module Integrations
       # Base classes which aren't actual integrations.
       BASE_CLASSES = %w[].freeze
 
-      INTEGRATION_POPULARITY_RANKING = [
-        "Integrations::JiraCloudApp",
-        "Integrations::Jira",
-        "Integrations::GitlabSlackApplication",
-        "Integrations::Discord",
-        "Integrations::Slack",
-        "Integrations::Github",
-        "Integrations::MicrosoftTeams",
-        "Integrations::Jenkins",
-        "Integrations::Telegram",
-        "Integrations::PipelinesEmail",
-        "Integrations::EmailsOnPush",
-        "Integrations::Confluence",
-        "Integrations::GoogleCloudPlatform::WorkloadIdentityFederation",
-        "Integrations::HangoutsChat",
-        "Integrations::Datadog",
-        "Integrations::Youtrack",
-        "Integrations::GoogleCloudPlatform::ArtifactRegistry",
-        "Integrations::Clickup",
-        "Integrations::Prometheus",
-        "Integrations::ExternalWiki",
-        "Integrations::Linear",
-        "Integrations::Asana",
-        "Integrations::Mattermost",
-        "Integrations::CustomIssueTracker",
-        "Integrations::AppleAppStore",
-        "Integrations::Packagist",
-        "Integrations::Harbor",
-        "Integrations::GooglePlay",
-        "Integrations::Redmine",
-        "Integrations::Buildkite"
-      ].freeze
-
       BASE_ATTRIBUTES = %w[id instance project_id group_id created_at updated_at
         encrypted_properties encrypted_properties_iv properties organization_id].freeze
 
@@ -96,8 +65,12 @@ module Integrations
           %w[commit push tag_push issue confidential_issue merge_request wiki_page]
         end
 
+        def group_only_events
+          nil
+        end
+
         # rubocop:disable Gitlab/NoCodeCoverageComment -- existing code moved as is
-        # :nocov: Tested on subclasses.
+        # simplecov:disable Tested on subclasses.
         def field(name, storage: field_storage, **attrs)
           fields << ::Integrations::Field.new(name: name, integration_class: self, **attrs)
 
@@ -114,7 +87,7 @@ module Integrations
 
           boolean_accessor(name) if attrs[:type] == :checkbox && storage != :attribute
         end
-        # :nocov:
+        # simplecov:enable
         # rubocop:enable Gitlab/NoCodeCoverageComment
 
         def fields
@@ -206,13 +179,19 @@ module Integrations
           IntegrationsHelper.integration_event_description(event)
         end
 
-        def find_or_initialize_non_project_specific_integration(name, instance: false, group_id: nil)
+        def find_or_initialize_non_project_specific_integration(
+          name, instance: false, group_id: nil, organization_id: nil)
+          raise ArgumentError, 'organization_id is required' if instance && organization_id.nil?
+
           return unless name.in?(available_integration_names(
             include_project_specific: false,
             include_group_specific: group_id.present?,
             include_instance_specific: instance))
 
-          integration_name_to_model(name).find_or_initialize_by(instance: instance, group_id: group_id)
+          attributes = { instance: instance, group_id: group_id }
+          attributes[:organization_id] = organization_id if instance
+
+          integration_name_to_model(name).find_or_initialize_by(**attributes)
         end
 
         def find_or_initialize_all_non_project_specific(scope, include_instance_specific: false)
@@ -254,6 +233,7 @@ module Integrations
           names.concat(project_specific_integration_names) if include_project_specific
           names.concat(dev_integration_names) if include_dev
           names.concat(instance_specific_integration_names) if include_instance_specific
+          names.concat(group_specific_integration_names) if include_group_specific
 
           if include_project_specific || include_group_specific
             names.concat(project_and_group_specific_integration_names)
@@ -292,6 +272,11 @@ module Integrations
           PROJECT_LEVEL_ONLY_INTEGRATION_NAMES.dup
         end
 
+        # Integrations that can only be enabled on the group-level.
+        def group_specific_integration_names
+          []
+        end
+
         def project_and_group_specific_integration_names
           PROJECT_AND_GROUP_LEVEL_ONLY_INTEGRATION_NAMES.dup
         end
@@ -302,6 +287,20 @@ module Integrations
           available_integration_names(...).map do # rubocop:disable Style/NumberedParameters -- existing code moved as is
             integration_name_to_type(_1)
           end
+        end
+
+        def may_handle_job_hooks?(type)
+          return true if type.blank?
+
+          model = sti_class_for(type)
+
+          # An instance override can add events based on settings we haven't loaded.
+          return true unless model.instance_method(:supported_events).owner == Integrations::Base::Integration
+
+          model.supported_events.include?(::Gitlab::DataBuilder::Build::OBJECT_KIND)
+        rescue ActiveRecord::SubclassNotFound
+          # An unknown type may be handled by a newer delivery process during a rolling deploy.
+          true
         end
 
         # Returns a list of disabled integration names.
@@ -339,6 +338,7 @@ module Integrations
 
         def build_from_integration(integration, project_id: nil, group_id: nil)
           new_integration = integration.dup
+          new_integration.copied_source_filter = integration.filter
 
           new_integration.instance = false
           new_integration.organization_id = nil
@@ -351,10 +351,6 @@ module Integrations
           new_integration
         end
 
-        def instance_exists_for?(type)
-          exists?(instance: true, type: type)
-        end
-
         # Returns the names of all integrations, including:
         #
         # - All project, group and instance-level only integrations
@@ -365,7 +361,10 @@ module Integrations
         end
 
         def default_integration(type, scope)
-          closest_group_integration(type, scope) || instance_level_integration(type)
+          integration =
+            closest_group_integration(type, scope) || instance_level_integration(type, scope.organization_id)
+
+          integration if integration&.propagatable?
         end
 
         def closest_group_integration(type, scope)
@@ -377,15 +376,18 @@ module Integrations
             .first
         end
 
-        def instance_level_integration(type)
-          find_by(type: type, instance: true)
+        def instance_level_integration(type, organization_id)
+          find_by(type: type, instance: true, organization_id: organization_id)
         end
 
         def default_integrations(owner, scope)
           group_ids = sorted_ancestors(owner).select(:id)
           array = group_ids.to_sql.present? ? "array(#{group_ids.to_sql})" : 'ARRAY[]'
           order = Arel.sql("type_new ASC, array_position(#{array}::bigint[], #{table_name}.group_id), instance DESC")
-          from_union([scope.where(instance: true), scope.where(group_id: group_ids, inherit_from_id: nil)])
+          from_union([
+            scope.where(instance: true, organization_id: owner.organization_id),
+            scope.where(group_id: group_ids, inherit_from_id: nil)
+          ])
             .order(order)
             .group_by(&:type)
             .transform_values(&:first)
@@ -403,14 +405,18 @@ module Integrations
           default_integrations(
             owner,
             active.where.not(type: instance_specific_integration_types)
-          ).count { |_type, integration| build_from_integration(integration, association => owner.id).save }
+          ).count do |_type, integration|
+            integration.propagatable? && build_from_integration(integration, association => owner.id).save
+          end
         end
 
         def create_from_default_instance_specific_integrations(owner, association)
           default_integrations(
             owner,
             where(type: instance_specific_integration_types)
-          ).count { |_type, integration| build_from_integration(integration, association => owner.id).save }
+          ).count do |_type, integration|
+            integration.propagatable? && build_from_integration(integration, association => owner.id).save
+          end
         end
 
         def descendants_from_self_or_ancestors_from(integration)
@@ -424,7 +430,8 @@ module Integrations
         def inherited_descendants_from_self_or_ancestors_from(integration)
           inherit_from_ids =
             where(type: integration.type, group: integration.group.self_and_ancestors)
-              .or(where(type: integration.type, instance: true)).select(:id)
+              .or(where(type: integration.type, instance: true, organization_id: integration.group.organization_id))
+              .select(:id)
 
           from_union([
             where(type: integration.type, inherit_from_id: inherit_from_ids, group: integration.group.descendants),
@@ -453,6 +460,15 @@ module Integrations
           false
         end
 
+        # Whether the integration can be configured on the given group.
+        def available_for_group?(_group)
+          true
+        end
+
+        def available_for_organization?(_organization)
+          true
+        end
+
         def pluck_group_id
           pluck(:group_id) # rubocop:disable Database/AvoidUsingPluckWithoutLimit -- existing code moved as is
         end
@@ -468,7 +484,7 @@ module Integrations
         def build_help_page_url(url_path, help_text, options = {}, link_text: _("Learn More"))
           docs_link = ActionController::Base.helpers.link_to(
             '',
-            Rails.application.routes.url_helpers.help_page_url(url_path, **options), # rubocop:disable Gitlab/DocumentationLinks/Link: -- existing code moved as is
+            Rails.application.routes.url_helpers.help_page_url(url_path, **options), # rubocop:disable Gitlab/DocumentationLinks/Link -- existing code moved as is
             target: '_blank',
             rel: 'noopener noreferrer'
           )
@@ -559,10 +575,11 @@ module Integrations
         validates :project_id, :group_id, absence: true, if: -> { instance_level? }
         validates :organization_id, presence: true, if: -> { instance_level? }
         validates :type, presence: true, exclusion: BASE_CLASSES
-        validates :type, uniqueness: { scope: :instance }, if: :instance_level?
+        validates :type, uniqueness: { scope: :organization_id }, if: :instance_level?
         validates :type, uniqueness: { scope: :project_id }, if: :project_level?
         validates :type, uniqueness: { scope: :group_id }, if: :group_level?
         validates :filter, json_schema: { filename: 'filter', size_limit: 8.kilobytes }
+        validate :validate_filter_rules, if: :validate_filter_rules?
         validates_with ExactlyOnePresentValidator, fields: [:project_id, :group_id, :organization_id]
         validate :validate_encrypted_properties_size_limit, if: :encrypted_properties_changed?
 
@@ -599,6 +616,11 @@ module Integrations
           where(instance: true, type: types)
         }
 
+        scope :for_organization, ->(organization) {
+          types = available_integration_types(include_project_specific: false, include_group_specific: false)
+          where(instance: true, organization: organization, type: types)
+        }
+
         scope :push_hooks, -> { where(push_events: true).active }
         scope :tag_push_hooks, -> { where(tag_push_events: true).active }
         scope :issue_hooks, -> { where(issues_events: true).active }
@@ -633,10 +655,6 @@ module Integrations
         self.class.fields.dup
       end
 
-      def organization_id_from_parent
-        project&.organization_id || group&.organization_id || organization_id
-      end
-
       # Hook for integrations to configure associations after duplication.
       # Override in subclasses when associations need the parent context.
       def after_build_from_integration(new_integration)
@@ -659,6 +677,11 @@ module Integrations
 
       def inheritable?
         instance_level? || group_level?
+      end
+
+      # Whether descendant groups and projects can receive or inherit the settings.
+      def propagatable?
+        true
       end
 
       def activated?
@@ -734,6 +757,11 @@ module Integrations
         normalize_filter_value(read_attribute(:filter))
       end
 
+      # The filter scope an event with this object_kind is evaluated against.
+      def filter_scope_for(object_kind)
+        object_kind
+      end
+
       def filter=(value)
         write_attribute(:filter, normalize_filter_value(value))
       end
@@ -753,7 +781,7 @@ module Integrations
       def reencrypt_properties
         unless properties.nil? || properties.empty?
           attr_encrypted_attributes = self.class.attr_encrypted_encrypted_attributes[:properties]
-          key = dynamic_encryption_key_for_operation(attr_encrypted_attributes[:key])
+          key = dynamic_encryption_key(attr_encrypted_attributes[:key])
           iv = generate_iv(attr_encrypted_attributes[:algorithm])
           ep = self.class.attr_encrypted_encrypt(:properties, properties, { key: key, iv: iv })
         end
@@ -791,7 +819,11 @@ module Integrations
       end
 
       def supported_events
-        self.class.supported_events
+        events = self.class.supported_events
+        group_events = self.class.group_only_events
+        return events unless group_events
+
+        (events + (group_level? ? group_events : [])).freeze
       end
 
       def default_test_event
@@ -824,6 +856,10 @@ module Integrations
 
       def instance_level?
         instance?
+      end
+
+      def organization_level?
+        organization_id.present?
       end
 
       def parent
@@ -860,7 +896,27 @@ module Integrations
           return
         end
 
+        return if skip_enqueue?(data)
+        return if over_execution_budget?(data)
+
         Integrations::ExecuteWorker.perform_async(id, data.deep_stringify_keys)
+      end
+
+      # Override in integrations that can cheaply tell, from the event payload
+      # alone, that `#execute` would do nothing. Returning false avoids
+      # enqueueing an `Integrations::ExecuteWorker` job that would exit
+      # without effect.
+      #
+      # Implementations must only rely on the payload and the integration's
+      # own properties. Do not make Gitaly, database or network calls here.
+      def should_enqueue?(_data)
+        true
+      end
+
+      # The plan limit bucket that enqueues of this integration count against.
+      # Return nil to exempt an integration class from the execution budget.
+      def execution_budget_key
+        :integration_executions
       end
 
       # override if needed
@@ -904,6 +960,91 @@ module Integrations
       end
 
       private
+
+      # Returns true, and counts the skip, when the integration can tell from
+      # the payload alone that `#execute` would do nothing.
+      def skip_enqueue?(data)
+        return false if should_enqueue?(data)
+
+        Gitlab::Metrics.counter(
+          :gitlab_integrations_enqueue_skipped_total,
+          'Number of integration jobs not enqueued because they would do nothing'
+        ).increment(integration_class: self.class.name, event: data[:object_kind].to_s)
+
+        true
+      end
+
+      # Returns true when the job must not be enqueued because the top-level
+      # namespace is over its per-minute execution budget. In dry-run mode
+      # (enforce flag off) the would-be throttle is counted but the job is
+      # still enqueued. Fails open on any error.
+      #
+      # The feature flags use the root namespace as the actor, like the budget
+      # counter does. Otherwise a percentage-of-actors rollout would only count
+      # some of the projects of a namespace, and its peaks would be undercounted.
+      def over_execution_budget?(data)
+        actor = (project || group)&.root_ancestor
+        return false if actor.nil?
+        return false unless Feature.enabled?(:integration_execution_budget, actor)
+
+        budget = Integrations::ExecutionBudget.new(self)
+        return false unless budget.throttled?
+
+        enforced = enforce_execution_budget?(actor)
+
+        Gitlab::Metrics.counter(
+          :gitlab_integrations_execution_budget_exceeded_total,
+          'Number of integration enqueues over the per-namespace execution budget'
+        ).increment(
+          integration_class: self.class.name,
+          event: data[:object_kind].to_s,
+          bucket: budget.budget_key.to_s,
+          mode: enforced ? 'enforced' : 'dry_run'
+        )
+
+        log_execution_budget_exceeded(budget, data, enforced)
+
+        enforced
+      rescue StandardError => e
+        Gitlab::ErrorTracking.track_exception(e, integration_id: id)
+        false
+      end
+
+      # Each bucket has its own enforce flag, so the shared budget can be
+      # enforced while another bucket is still in dry-run.
+      def enforce_execution_budget?(actor)
+        case execution_budget_key
+        when :integration_executions_datadog
+          Feature.enabled?(:enforce_integration_execution_budget_datadog, actor)
+        else
+          Feature.enabled?(:enforce_integration_execution_budget, actor)
+        end
+      end
+
+      # Logged at most once per root namespace and bucket per minute, because
+      # per-event logs would be too noisy at this volume.
+      def log_execution_budget_exceeded(budget, data, enforced)
+        cache_key = "integration_execution_budget_exceeded:#{budget.root_namespace.id}:#{budget.budget_key}"
+        return unless Rails.cache.write(cache_key, true, unless_exist: true, expires_in: 1.minute)
+
+        log_info(
+          'Integration execution budget exceeded',
+          root_namespace_id: budget.root_namespace.id,
+          bucket: budget.budget_key,
+          limit: budget.limit,
+          event: data[:object_kind],
+          enforced: enforced
+        )
+      end
+
+      # normalize_filter rewrites a string-valued column on every save, which marks
+      # the attribute dirty, so compare against the normalized previous value rather
+      # than trusting filter_changed? alone.
+      def validate_filter_rules?
+        return false unless filter_changed?
+
+        filter != normalize_filter_value(filter_was)
+      end
 
       def normalize_filter_value(value)
         return value unless value.is_a?(String)

@@ -1,13 +1,13 @@
 import { nextTick } from 'vue';
 import { shallowMount } from '@vue/test-utils';
+import {
+  HTTP_STATUS_UNAUTHORIZED,
+  HTTP_STATUS_INTERNAL_SERVER_ERROR,
+} from '@gitlab/frontend-utils';
 import waitForPromises from 'helpers/wait_for_promises';
 import Api from '~/api';
 import { createAlert } from '~/alert';
 import MergeFailedPipelineConfirmationDialog from '~/vue_merge_request_widget/components/states/merge_failed_pipeline_confirmation_dialog.vue';
-import {
-  HTTP_STATUS_UNAUTHORIZED,
-  HTTP_STATUS_INTERNAL_SERVER_ERROR,
-} from '~/lib/utils/http_status';
 import { trimText } from 'helpers/text_helper';
 
 jest.mock('~/alert');
@@ -69,25 +69,37 @@ describe('MergeFailedPipelineConfirmationDialog', () => {
     expect(wrapper.emitted('merge-with-failed-pipeline')).toHaveLength(1);
   });
 
-  it('when the cancel button is clicked should emit cancel and call hide', () => {
-    findCancelBtn().vm.$emit('click');
+  describe('when the cancel button is clicked', () => {
+    beforeEach(() => {
+      findCancelBtn().vm.$emit('click');
+    });
 
-    expect(wrapper.emitted('cancel')).toHaveLength(1);
-    expect(mockModalHide).toHaveBeenCalled();
+    it('should emit cancel and call hide', () => {
+      expect(wrapper.emitted('cancel')).toHaveLength(1);
+      expect(mockModalHide).toHaveBeenCalled();
+    });
   });
 
-  it('should emit cancel when the hide event is emitted', () => {
-    findModal().vm.$emit('hide');
+  describe('when the hide event is emitted', () => {
+    beforeEach(() => {
+      findModal().vm.$emit('hide');
+    });
 
-    expect(wrapper.emitted('cancel')).toHaveLength(1);
+    it('should emit cancel', () => {
+      expect(wrapper.emitted('cancel')).toHaveLength(1);
+    });
   });
 
-  it('when modal is shown it will focus the cancel button', () => {
-    jest.spyOn(findCancelBtn().element, 'focus');
+  describe('when modal is shown', () => {
+    beforeEach(() => {
+      jest.spyOn(findCancelBtn().element, 'focus');
 
-    findModal().vm.$emit('shown');
+      findModal().vm.$emit('shown');
+    });
 
-    expect(findCancelBtn().element.focus).toHaveBeenCalled();
+    it('will focus the cancel button', () => {
+      expect(findCancelBtn().element.focus).toHaveBeenCalled();
+    });
   });
 
   it('calls postMergeRequestPipeline API method', async () => {

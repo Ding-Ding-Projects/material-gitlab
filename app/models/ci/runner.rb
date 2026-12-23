@@ -11,13 +11,14 @@ module Ci
     include FeatureGate
     include Gitlab::Utils::StrongMemoize
     include Presentable
-    include EachBatch
     include Ci::HasRunnerStatus
     include Ci::Taggable
 
     extend ::Gitlab::Utils::Override
 
     self.primary_key = :id
+
+    ignore_column :allowed_plan_ids, remove_with: '19.8', remove_after: '2026-12-17'
 
     add_authentication_token_field :token,
       encrypted: :required,
@@ -58,6 +59,8 @@ module Ci
 
     # Prefix assigned to runners created from the UI, instead of registered via the command line
     CREATED_RUNNER_TOKEN_PREFIX = 'glrt-'
+    CREATED_RUNNER_TOKEN_PREFIX_PATTERN =
+      ::Authn::TokenField::PrefixHelper.optional_instance_prefix_pattern(CREATED_RUNNER_TOKEN_PREFIX)
     REGISTRATION_RUNNER_TOKEN_PREFIX = 'glrtr-'
 
     RUNNER_SHORT_SHA_LENGTH = 8
@@ -88,16 +91,19 @@ module Ci
     AVAILABLE_STATUSES_INCL_DEPRECATED = (DEPRECATED_STATUSES + AVAILABLE_STATUSES).freeze
     AVAILABLE_SCOPES = (AVAILABLE_TYPES_LEGACY + AVAILABLE_TYPES + AVAILABLE_STATUSES_INCL_DEPRECATED).freeze
 
-    FORM_EDITABLE = %i[description tag_list active run_untagged locked access_level maximum_timeout_human_readable].freeze
+    FORM_EDITABLE = %i[description tag_list active run_untagged locked access_level
+      maximum_timeout_human_readable].freeze
     MINUTES_COST_FACTOR_FIELDS = %i[public_projects_minutes_cost_factor private_projects_minutes_cost_factor].freeze
 
     TAG_LIST_MAX_LENGTH = 50
+
+    NO_PROJECTS_ERROR_MESSAGE = 'needs to be assigned to at least one project'
 
     has_many :runner_managers, inverse_of: :runner,
       foreign_key: [:runner_id, :runner_type], primary_key: [:id, :runner_type]
     has_many :builds
     has_many :running_builds, inverse_of: :runner
-    has_many :runner_projects, inverse_of: :runner, autosave: true, dependent: :destroy # rubocop:disable Cop/ActiveRecordDependent
+    has_many :runner_projects, inverse_of: :runner, autosave: true, dependent: :destroy # rubocop:disable Cop/ActiveRecordDependent -- legacy usage
     has_many :projects, through: :runner_projects, disable_joins: true
     has_many :runner_namespaces, inverse_of: :runner, autosave: true
     has_many :groups, through: :runner_namespaces, disable_joins: true
@@ -111,6 +117,8 @@ module Ci
     has_one :last_build, -> { order('id DESC') }, class_name: 'Ci::Build'
 
     belongs_to :creator, class_name: 'User', optional: true
+
+    attr_readonly :uuid
 
     before_save :ensure_token
     before_save :ensure_uuid
@@ -146,8 +154,6 @@ module Ci
       scope = joins(:runner_namespaces).where(ci_runner_namespaces: { namespace_id: group_id })
       ci_runner_partition_pruning_enabled? ? scope.group_type : scope
     }
-
-    scope :created_by_admins, -> { with_creator_id(User.admins.ids) }
 
     scope :with_creator_id, ->(value) { where(creator_id: value) }
 
@@ -238,7 +244,7 @@ module Ci
     scope :order_token_expires_at_desc, -> { order(token_expires_at: :desc) }
 
     scope :with_tags, -> { preload(:tags) }
-    scope :with_creator, -> { preload(:creator) }
+    scope :with_owner, -> { preload(owner_runner_project: :project, owner_runner_namespace: :namespace) }
 
     scope :with_api_entity_associations, -> { preload(:creator) }
 
@@ -289,7 +295,7 @@ module Ci
     #
     # Returns an ActiveRecord::Relation.
     def self.search(query)
-      with_encrypted_tokens(encode(query)).or(fuzzy_search(query, [:description]))
+      with_encrypted_tokens(encode_candidates(query)).or(fuzzy_search(query, [:description]))
     end
 
     def self.online_contact_time_deadline
@@ -413,25 +419,25 @@ module Ci
     end
     strong_memoize_attr :runner_matcher
 
-    def assign_to(project, current_user = nil)
+    def assign_to(project, _current_user = nil)
       if instance_type?
         raise ArgumentError, 'Transitioning an instance runner to a project runner is not supported'
       elsif group_type?
         raise ArgumentError, 'Transitioning a group runner to a project runner is not supported'
       end
 
-      if self.runner_projects.empty?
-        self.errors.add(:assign_to, 'Taking over an orphaned project runner is not allowed')
+      if runner_projects.empty?
+        errors.add(:assign_to, 'Taking over an orphaned project runner is not allowed')
         return false
       end
 
       begin
         transaction do
-          self.runner_projects << ::Ci::RunnerProject.new(project: project, runner: self)
-          self.save!
+          runner_projects << ::Ci::RunnerProject.new(project: project, runner: self)
+          save!
         end
       rescue ActiveRecord::RecordInvalid => e
-        self.errors.add(:assign_to, e.message)
+        errors.add(:assign_to, e.message)
         false
       end
     end
@@ -459,17 +465,13 @@ module Ci
     def owner
       case runner_type
       when 'instance_type'
-        memoize_owner { ::User.find_by_id(creator_id) }
+        memoize_owner { creator }
       when 'group_type'
         persisted? ? memoize_owner { owner_runner_namespace&.namespace } : runner_namespaces.first&.namespace
       when 'project_type'
         # If runner projects are not yet saved (e.g. when calculating `routable_token`), use in-memory collection
         persisted? ? memoize_owner { owner_runner_project&.project } : runner_projects.first&.project
       end
-    end
-
-    def belongs_to_one_project?
-      runner_projects.one?
     end
 
     def belongs_to_more_than_one_project?
@@ -492,12 +494,7 @@ module Ci
 
       legacy_partition_prefix = legacy_partition_id_prefix_in_16_bit_encode
       start_index = if authenticated_user_registration_type?
-                      instance_prefix = ::Authn::TokenField::PrefixHelper.instance_prefix
-                      if instance_prefix.present? && token.starts_with?(instance_prefix)
-                        CREATED_RUNNER_TOKEN_PREFIX.length + "#{instance_prefix}-".length
-                      else
-                        CREATED_RUNNER_TOKEN_PREFIX.length
-                      end
+                      (token[CREATED_RUNNER_TOKEN_PREFIX_PATTERN] || CREATED_RUNNER_TOKEN_PREFIX).length
                     elsif token.start_with?(REGISTRATION_RUNNER_TOKEN_PREFIX)
                       REGISTRATION_RUNNER_TOKEN_PREFIX.length
                     else
@@ -506,7 +503,7 @@ module Ci
 
       start_index += legacy_partition_prefix.length if token[start_index..].start_with?(legacy_partition_prefix)
 
-      token[start_index..start_index + RUNNER_SHORT_SHA_LENGTH - 1]
+      token[start_index..(start_index + RUNNER_SHORT_SHA_LENGTH - 1)]
     end
 
     def has_tags?
@@ -518,10 +515,12 @@ module Ci
     end
 
     def predefined_variables
+      serialized_tags = tag_list.to_a.map { |tag| Gitlab::Json.generate(tag) }.join(', ')
+
       Gitlab::Ci::Variables::Collection.new
         .append(key: 'CI_RUNNER_ID', value: id.to_s)
         .append(key: 'CI_RUNNER_DESCRIPTION', value: description)
-        .append(key: 'CI_RUNNER_TAGS', value: tag_list.to_a.to_s)
+        .append(key: 'CI_RUNNER_TAGS', value: "[#{serialized_tags}]")
     end
 
     def tick_runner_queue
@@ -594,10 +593,18 @@ module Ci
       end
     end
 
-    def ensure_manager(system_xid)
+    # before_creating runs only when no manager exists yet, right before it is created.
+    def ensure_manager(system_xid, before_creating: nil)
       # runner_type in the find conditions enables ci_runner_machines partition pruning.
       attrs = { runner: self, system_xid: system_xid.to_s }
       attrs[:runner_type] = runner_type if self.class.ci_runner_partition_pruning_enabled?
+
+      if before_creating
+        existing = RunnerManager.find_by(**attrs)
+        return existing if existing
+
+        before_creating.call
+      end
 
       # rubocop: disable Performance/ActiveRecordSubtransactionMethods -- This is used only in API endpoints outside of transactions
       RunnerManager.safe_find_or_create_by!(**attrs) do |m|
@@ -633,49 +640,15 @@ module Ci
       write_attribute(:uuid, Gitlab::Utils.uuid_v7) unless read_attribute(:uuid).present?
     end
 
-    # Each existing runner needs to have a uuid.
-    # We do this on read to cover the window between adding the UUID column
-    # and the background migration completing the backfill.
-    # TODO: Remove this override once BackfillCiRunnersUuid is finalized in milestone 19.6.
-    def uuid
-      ensure_uuid!
-      read_attribute(:uuid)
-    end
-
     private
-
-    # Transitional helper supporting the lazy uuid getter above.
-    # Do not call from new code - this method exists only to backfill
-    # uuids for runners that pre-date the column being added.
-    # TODO: Remove this method once BackfillCiRunnersUuid is finalized in milestone 19.6.
-    def ensure_uuid!
-      return if read_attribute(:uuid).present?
-      return unless Gitlab::Database.read_write?
-
-      new_uuid = Gitlab::Utils.uuid_v7
-      updated = self.class.where(id: id, uuid: nil).update_all(uuid: new_uuid)
-
-      if updated == 1
-        write_attribute(:uuid, new_uuid)
-      else
-        write_attribute(:uuid, self.class.where(id: id).pick(:uuid))
-      end
-    end
 
     scope :with_upgrade_status, ->(upgrade_status) do
       joins(:runner_managers).merge(RunnerManager.with_upgrade_status(upgrade_status))
     end
 
-    def fallback_owner_project
-      # NOTE: when a project is deleted, the respective ci_runner_projects records are not immediately
-      # deleted by the LFK, so we might find join records that point to a still-existing project
-      project_ids = runner_projects.order(:id).pluck(:project_id)
-      projects_added_to_runner_asc = Arel.sql("array_position(ARRAY[#{project_ids.join(',')}]::bigint[], id)")
-      Project.order(projects_added_to_runner_asc).find_by_id(project_ids)
-    end
-
     def compute_token_expiration_instance
-      return unless expiration_interval = Gitlab::CurrentSettings.runner_token_expiration_interval
+      expiration_interval = Gitlab::CurrentSettings.runner_token_expiration_interval
+      return unless expiration_interval
 
       expiration_interval.seconds.from_now
     end
@@ -697,7 +670,7 @@ module Ci
     end
 
     def runner_queue_key
-      "runner:build_queue:#{self.token}"
+      "runner:build_queue:#{token}"
     end
 
     def persist_cached_data?
@@ -715,10 +688,10 @@ module Ci
           'can not be empty when runner is not allowed to pick untagged jobs')
       end
 
-      if tag_list_changed? && tag_list.count > TAG_LIST_MAX_LENGTH
-        errors.add(:tags_list,
-          "Too many tags specified. Please limit the number of tags to #{TAG_LIST_MAX_LENGTH}")
-      end
+      return unless tag_list_changed? && tag_list.count > TAG_LIST_MAX_LENGTH
+
+      errors.add(:tags_list,
+        "Too many tags specified. Please limit the number of tags to #{TAG_LIST_MAX_LENGTH}")
     end
 
     def no_organization_id
@@ -734,7 +707,7 @@ module Ci
     end
 
     def any_project
-      errors.add(:runner, 'needs to be assigned to at least one project') if runner_projects.empty?
+      errors.add(:runner, NO_PROJECTS_ERROR_MESSAGE) if runner_projects.empty?
     end
 
     def exactly_one_group
@@ -748,9 +721,9 @@ module Ci
     def organization_id_matches_owner
       return unless owner
 
-      if organization_id != owner.organization_id
-        errors.add(:organization_id, 'must match the organization of the parent group/project')
-      end
+      return if organization_id == owner.organization_id
+
+      errors.add(:organization_id, 'must match the organization of the parent group/project')
     end
 
     def legacy_partition_id_prefix_in_16_bit_encode

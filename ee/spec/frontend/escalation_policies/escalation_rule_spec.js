@@ -95,27 +95,39 @@ describe('EscalationRule', () => {
       );
     });
 
-    it('should NOT disable the dropdown OR show the info icon when schedules are loaded and provided', () => {
-      expect(findSchedulesDropdown().attributes('disabled')).toBeUndefined();
-      expect(findNoSchedulesInfoIcon().exists()).toBe(false);
-    });
-
-    it('should disable the dropdown and show the info icon when no schedules provided', () => {
-      createComponent({ props: { schedules: [], schedulesLoading: false } });
-      expect(findSchedulesDropdown().attributes('disabled')).toBeDefined();
-      expect(findNoSchedulesInfoIcon().exists()).toBe(true);
-    });
-
-    it('should not render UserSelect when action is EMAIL_ONCALL_SCHEDULE_USER', () => {
-      createComponent({
-        props: {
-          rule: {
-            ...DEFAULT_ESCALATION_RULE,
-            action: EMAIL_ONCALL_SCHEDULE_USER,
-          },
-        },
+    describe('when schedules are loaded and provided', () => {
+      it('should NOT disable the dropdown OR show the info icon', () => {
+        expect(findSchedulesDropdown().attributes('disabled')).toBeUndefined();
+        expect(findNoSchedulesInfoIcon().exists()).toBe(false);
       });
-      expect(findUserSelect().exists()).toBe(false);
+    });
+
+    describe('when no schedules provided', () => {
+      beforeEach(() => {
+        createComponent({ props: { schedules: [], schedulesLoading: false } });
+      });
+
+      it('should disable the dropdown and show the info icon', () => {
+        expect(findSchedulesDropdown().attributes('disabled')).toBeDefined();
+        expect(findNoSchedulesInfoIcon().exists()).toBe(true);
+      });
+    });
+
+    describe('when action is EMAIL_ONCALL_SCHEDULE_USER', () => {
+      beforeEach(() => {
+        createComponent({
+          props: {
+            rule: {
+              ...DEFAULT_ESCALATION_RULE,
+              action: EMAIL_ONCALL_SCHEDULE_USER,
+            },
+          },
+        });
+      });
+
+      it('should not render UserSelect', () => {
+        expect(findUserSelect().exists()).toBe(false);
+      });
     });
   });
 
@@ -131,24 +143,26 @@ describe('EscalationRule', () => {
       });
     });
 
-    it('should render UserSelect when action is EMAIL USER', () => {
-      expect(findUserSelect().exists()).toBe(true);
-    });
+    describe('when action is EMAIL USER', () => {
+      it('should render UserSelect', () => {
+        expect(findUserSelect().exists()).toBe(true);
+      });
 
-    it('should NOT render schedule selection dropdown when action is EMAIL USER', () => {
-      expect(findSchedulesDropdown().exists()).toBe(false);
+      it('should NOT render schedule selection dropdown', () => {
+        expect(findSchedulesDropdown().exists()).toBe(false);
+      });
     });
   });
 
   describe('Validation', () => {
     describe.each`
-      validationState                                                      | formState    | action
-      ${{ isTimeValid: true, isScheduleValid: true, isUserValid: true }}   | ${'true'}    | ${EMAIL_ONCALL_SCHEDULE_USER}
-      ${{ isTimeValid: false, isScheduleValid: true, isUserValid: true }}  | ${undefined} | ${EMAIL_ONCALL_SCHEDULE_USER}
-      ${{ isTimeValid: true, isScheduleValid: false, isUserValid: true }}  | ${undefined} | ${EMAIL_ONCALL_SCHEDULE_USER}
-      ${{ isTimeValid: true, isScheduleValid: true, isUserValid: false }}  | ${undefined} | ${EMAIL_USER}
-      ${{ isTimeValid: false, isScheduleValid: false, isUserValid: true }} | ${undefined} | ${EMAIL_ONCALL_SCHEDULE_USER}
-      ${{ isTimeValid: false, isScheduleValid: true, isUserValid: false }} | ${undefined} | ${EMAIL_USER}
+      validationState                                                      | formState | action
+      ${{ isTimeValid: true, isScheduleValid: true, isUserValid: true }}   | ${true}   | ${EMAIL_ONCALL_SCHEDULE_USER}
+      ${{ isTimeValid: false, isScheduleValid: true, isUserValid: true }}  | ${false}  | ${EMAIL_ONCALL_SCHEDULE_USER}
+      ${{ isTimeValid: true, isScheduleValid: false, isUserValid: true }}  | ${false}  | ${EMAIL_ONCALL_SCHEDULE_USER}
+      ${{ isTimeValid: true, isScheduleValid: true, isUserValid: false }}  | ${false}  | ${EMAIL_USER}
+      ${{ isTimeValid: false, isScheduleValid: false, isUserValid: true }} | ${false}  | ${EMAIL_ONCALL_SCHEDULE_USER}
+      ${{ isTimeValid: false, isScheduleValid: true, isUserValid: false }} | ${false}  | ${EMAIL_USER}
     `(`when`, ({ validationState, formState, action }) => {
       describe(`elapsed minutes control is ${
         validationState.isTimeValid ? 'valid' : 'invalid'
@@ -170,7 +184,7 @@ describe('EscalationRule', () => {
         });
 
         it(`sets form group validation state to ${formState}`, () => {
-          expect(findFormGroup().attributes('state')).toBe(formState);
+          expect(findFormGroup().props('state')).toBe(formState);
         });
 
         it(`does ${

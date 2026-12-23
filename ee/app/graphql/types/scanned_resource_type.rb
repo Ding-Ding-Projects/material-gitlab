@@ -9,4 +9,5 @@ module Types
     field :request_method, GraphQL::Types::String, null: true, description: 'HTTP request method used to access the URL.'
     field :url, GraphQL::Types::String, null: true, description: 'URL scanned by the scanner.'
   end
+  # rubocop: enable Graphql/AuthorizeTypes
 end

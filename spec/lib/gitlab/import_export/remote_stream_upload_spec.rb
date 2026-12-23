@@ -2,10 +2,10 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::ImportExport::RemoteStreamUpload do
+RSpec.describe Gitlab::ImportExport::RemoteStreamUpload, feature_category: :importers do
   include StubRequests
 
-  subject do
+  subject(:uploader) do
     described_class.new(
       download_url: download_url,
       upload_url: upload_url,
@@ -31,7 +31,7 @@ RSpec.describe Gitlab::ImportExport::RemoteStreamUpload do
       end
 
       it 'uploads the downloaded content' do
-        subject.execute
+        uploader.execute
 
         expect(
           a_request(:post, upload_url).with(
@@ -47,7 +47,7 @@ RSpec.describe Gitlab::ImportExport::RemoteStreamUpload do
             dns_rebind_protection: false
           }).and_call_original
 
-        subject.execute
+        uploader.execute
       end
     end
 
@@ -58,7 +58,7 @@ RSpec.describe Gitlab::ImportExport::RemoteStreamUpload do
         stub_request(:get, download_url).to_return(status: 200, body: 'ABC', headers: { 'Content-Length' => 3 })
         stub_request(:put, upload_url)
 
-        subject.execute
+        uploader.execute
 
         expect(
           a_request(:put, upload_url).with(
@@ -69,10 +69,10 @@ RSpec.describe Gitlab::ImportExport::RemoteStreamUpload do
     end
 
     context 'when download request does not return 200' do
-      it do
+      it 'raises StreamError with the download response code' do
         stub_request(:get, download_url).to_return(status: 404)
 
-        expect { subject.execute }.to raise_error(
+        expect { uploader.execute }.to raise_error(
           Gitlab::ImportExport::RemoteStreamUpload::StreamError,
           "Invalid response code while downloading file. Code: 404"
         )
@@ -84,7 +84,7 @@ RSpec.describe Gitlab::ImportExport::RemoteStreamUpload do
         stub_request(:get, download_url).to_return(status: 200, body: 'ABC', headers: { 'Content-Length' => 3 })
         stub_request(:post, upload_url).to_return(status: 403)
 
-        expect { subject.execute }.to raise_error do |error|
+        expect { uploader.execute }.to raise_error do |error|
           expect(error).to be_a(Gitlab::ImportExport::RemoteStreamUpload::StreamError)
           expect(error.message).to eq("Invalid response code while uploading file. Code: 403")
           expect(error.response_code).to eq('403')
@@ -101,7 +101,7 @@ RSpec.describe Gitlab::ImportExport::RemoteStreamUpload do
       end
 
       it 'raises error' do
-        expect { subject.execute }.to raise_error(
+        expect { uploader.execute }.to raise_error(
           Gitlab::HTTP_V2::BlockedUrlError,
           "URL is blocked: Requests to localhost are not allowed"
         )
@@ -113,7 +113,7 @@ RSpec.describe Gitlab::ImportExport::RemoteStreamUpload do
         end
 
         it 'raises does not error' do
-          expect { subject.execute }.not_to raise_error
+          expect { uploader.execute }.not_to raise_error
         end
       end
     end
@@ -127,7 +127,7 @@ RSpec.describe Gitlab::ImportExport::RemoteStreamUpload do
       end
 
       it 'raises error' do
-        expect { subject.execute }.to raise_error(
+        expect { uploader.execute }.to raise_error(
           Gitlab::HTTP_V2::BlockedUrlError,
           "URL is blocked: Requests to the local network are not allowed"
         )
@@ -139,7 +139,7 @@ RSpec.describe Gitlab::ImportExport::RemoteStreamUpload do
         end
 
         it 'raises does not error' do
-          expect { subject.execute }.not_to raise_error
+          expect { uploader.execute }.not_to raise_error
         end
       end
     end
@@ -155,7 +155,7 @@ RSpec.describe Gitlab::ImportExport::RemoteStreamUpload do
       it 'raises error' do
         stub_request(:get, download_url)
 
-        expect { subject.execute }.to raise_error(
+        expect { uploader.execute }.to raise_error(
           Gitlab::HTTP_V2::BlockedUrlError,
           "URL is blocked: Requests to localhost are not allowed"
         )
@@ -167,7 +167,7 @@ RSpec.describe Gitlab::ImportExport::RemoteStreamUpload do
         end
 
         it 'raises does not error' do
-          expect { subject.execute }.not_to raise_error
+          expect { uploader.execute }.not_to raise_error
         end
       end
     end
@@ -181,7 +181,7 @@ RSpec.describe Gitlab::ImportExport::RemoteStreamUpload do
       end
 
       it 'raises error' do
-        expect { subject.execute }.to raise_error(
+        expect { uploader.execute }.to raise_error(
           Gitlab::HTTP_V2::BlockedUrlError,
           "URL is blocked: Requests to the local network are not allowed"
         )
@@ -193,7 +193,7 @@ RSpec.describe Gitlab::ImportExport::RemoteStreamUpload do
         end
 
         it 'raises does not error' do
-          expect { subject.execute }.not_to raise_error
+          expect { uploader.execute }.not_to raise_error
         end
       end
     end
@@ -205,7 +205,7 @@ RSpec.describe Gitlab::ImportExport::RemoteStreamUpload do
         stub_request(:get, download_url)
         stub_full_request(upload_url, ip_address: '127.0.0.1', method: upload_method)
 
-        expect { subject.execute }.to raise_error(
+        expect { uploader.execute }.to raise_error(
           Gitlab::HTTP_V2::BlockedUrlError,
           "URL is blocked: Requests to localhost are not allowed"
         )

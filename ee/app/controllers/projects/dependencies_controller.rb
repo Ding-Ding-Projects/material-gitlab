@@ -8,8 +8,7 @@ module Projects
 
     before_action only: :index do
       push_frontend_feature_flag(:dependency_paths, project)
-      push_frontend_feature_flag(:malicious_package_detection, project.root_ancestor, type: :wip)
-      push_frontend_feature_flag(:vulnerabilities_across_contexts, project.root_namespace, type: :wip)
+      push_frontend_feature_flag(:vulnerabilities_across_contexts, project.root_namespace, type: :beta)
       push_frontend_feature_flag(:project_dependency_tracked_ref, project, type: :wip)
       push_frontend_ability(ability: :read_advanced_dependency_management, resource: project, user: current_user)
     end

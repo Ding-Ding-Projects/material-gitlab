@@ -2,9 +2,10 @@
 
 require 'spec_helper'
 
-RSpec.describe Geo::ContainerRepositoryReplicator, :geo, feature_category: :geo_replication do
+RSpec.describe Geo::ContainerRepositoryReplicator, :geo, factory_default: :keep, feature_category: :geo_replication do
   include_context 'container registry client stubs'
 
+  let_it_be(:project) { create_default(:project) }
   let_it_be(:primary, freeze: true) { create(:geo_node, :primary) }
   let_it_be(:secondary, freeze: true) { create(:geo_node) }
 
@@ -157,6 +158,36 @@ RSpec.describe Geo::ContainerRepositoryReplicator, :geo, feature_category: :geo_
           replicator.consume(::Geo::ReplicatorEvents::EVENT_UPDATED)
         end
       end
+
+      context 'when the registry is persisted' do
+        let!(:registry) do
+          create(:geo_container_repository_registry, :failed, container_repository: model_record)
+        end
+
+        before do
+          allow(replicator).to receive(:in_replicables_for_current_secondary?).and_return(true)
+        end
+
+        it 'moves the registry to pending before syncing' do
+          expect(replicator).to receive(:sync) do
+            expect(registry.reload.pending?).to be_truthy
+          end
+
+          replicator.consume(::Geo::ReplicatorEvents::EVENT_UPDATED)
+        end
+      end
+
+      context 'when the registry is not persisted' do
+        before do
+          allow(replicator).to receive(:in_replicables_for_current_secondary?).and_return(true)
+          allow(replicator).to receive(:sync)
+        end
+
+        it 'does not save the registry' do
+          expect { replicator.consume(::Geo::ReplicatorEvents::EVENT_UPDATED) }
+            .not_to change { Geo::ContainerRepositoryRegistry.count }
+        end
+      end
     end
 
     describe 'created event consumption' do
@@ -293,6 +324,44 @@ RSpec.describe Geo::ContainerRepositoryReplicator, :geo, feature_category: :geo_
         expect(described_class.verification_enabled?).to be false
       end
     end
+
+    context 'when the registry is enabled' do
+      using RSpec::Parameterized::TableSyntax
+
+      before do
+        # The 'a verifiable replicator' block below also stubs this for the whole file; see
+        # https://gitlab.com/gitlab-org/gitlab/-/work_items/650368.
+        allow(Geo::ContainerRepositoryRegistry).to receive(:replication_enabled?).and_call_original
+        stub_container_registry_config(enabled: true)
+        stub_registry_replication_config(enabled: registry_replication_enabled)
+        stub_current_geo_node(node)
+        stub_feature_flags(
+          geo_container_repository_replication: replication_enabled,
+          geo_container_repository_force_primary_checksumming: force_primary_checksumming_enabled
+        )
+      end
+
+      where(:node, :registry_replication_enabled, :replication_enabled, :force_primary_checksumming_enabled,
+        :expected) do
+        ref(:primary)   | true  | true  | true  | true
+        ref(:primary)   | true  | true  | false | true
+        ref(:primary)   | true  | false | true  | true
+        ref(:primary)   | true  | false | false | false
+        ref(:primary)   | false | true  | true  | true
+        ref(:secondary) | true  | true  | true  | true
+        ref(:secondary) | true  | true  | false | true
+        ref(:secondary) | true  | false | true  | false
+        ref(:secondary) | true  | false | false | false
+        ref(:secondary) | false | true  | true  | false
+        ref(:secondary) | false | true  | false | false
+        ref(:secondary) | false | false | true  | false
+        ref(:secondary) | false | false | false | false
+      end
+
+      with_them do
+        it { expect(described_class.verification_enabled?).to be(expected) }
+      end
+    end
   end
 
   include_examples 'a verifiable replicator' do
@@ -345,9 +414,11 @@ RSpec.describe Geo::ContainerRepositoryReplicator, :geo, feature_category: :geo_
       with_them do
         before do
           allow(described_class).to receive(:verification_enabled?).and_return(verification_enabled)
-          allow(replicator).to receive(:immutable?).and_return(immutable)
-          allow(replicator).to receive(:primary_checksum).and_return(checksum)
-          allow(replicator).to receive(:checksummable?).and_return(checksummable)
+          allow(replicator).to receive_messages(
+            immutable?: immutable,
+            primary_checksum: checksum,
+            checksummable?: checksummable
+          )
         end
 
         it 'calls verify_async only if needed' do

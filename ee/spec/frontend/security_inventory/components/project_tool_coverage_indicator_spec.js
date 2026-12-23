@@ -1,6 +1,11 @@
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import ProjectToolCoverageIndicator from 'ee/security_inventory/components/project_tool_coverage_indicator.vue';
-import { SCANNER_POPOVER_GROUPS, SCANNER_TYPES } from 'ee/security_inventory/constants';
+import {
+  BUSINESS_LOGIC_KEY,
+  SCANNER_POPOVER_GROUPS,
+  SCANNER_TYPES,
+  SKILLGUARD_KEY,
+} from 'ee/security_inventory/constants';
 import ProjectToolCoverageDetails from 'ee/security_inventory/components/project_tool_coverage_details.vue';
 import { mockProjects } from 'ee_jest/security_inventory/mock_data';
 
@@ -9,7 +14,7 @@ describe('ProjectToolCoverageIndicator', () => {
 
   const mockProject = mockProjects[0];
   const projectUniqueId = mockProject.fullPath.replaceAll('/', '-');
-  const { webUrl } = mockProject;
+  const { fullPath } = mockProject;
 
   const createComponent = ({ props = {} } = {}) => {
     wrapper = shallowMountExtended(ProjectToolCoverageIndicator, {
@@ -26,6 +31,10 @@ describe('ProjectToolCoverageIndicator', () => {
   const findPopover = (key) => wrapper.findComponentByTestId(`popover-${key}-${projectUniqueId}`);
   const findProjectToolCoverageDetails = () => wrapper.findComponent(ProjectToolCoverageDetails);
   const findBadge = (key) => wrapper.findComponentByTestId(`badge-${key}-${projectUniqueId}`);
+
+  beforeEach(() => {
+    window.gon.features = { blSecurityAnalyzer: true, skillguardAnalyzer: true };
+  });
 
   const scanners = Object.entries(SCANNER_POPOVER_GROUPS).map(([key, scannerTypes]) => ({
     key,
@@ -52,6 +61,20 @@ describe('ProjectToolCoverageIndicator', () => {
       });
     });
 
+    it('hides the business logic badge while the bl_security_analyzer flag is off', () => {
+      window.gon.features = {};
+      createComponent();
+
+      expect(findBadge(BUSINESS_LOGIC_KEY).exists()).toBe(false);
+    });
+
+    it('hides the skillguard badge while the skillguard_analyzer flag is off', () => {
+      window.gon.features = {};
+      createComponent();
+
+      expect(findBadge(SKILLGUARD_KEY).exists()).toBe(false);
+    });
+
     it('renders tool coverage details component in popovers', () => {
       createComponent();
       expect(findProjectToolCoverageDetails().exists()).toBe(true);
@@ -59,68 +82,89 @@ describe('ProjectToolCoverageIndicator', () => {
   });
 
   describe.each(scanners)('$label scanner', ({ scannerTypes, label, key, name }) => {
-    it('shows success variant when all scanners are successful', () => {
-      const successfulScanners = scannerTypes.map((type) => ({
-        analyzerType: type,
-        status: 'SUCCESS',
-      }));
-      createComponent({
-        props: { analyzerStatuses: successfulScanners },
+    describe('when all scanners are successful', () => {
+      beforeEach(() => {
+        const successfulScanners = scannerTypes.map((type) => ({
+          analyzerType: type,
+          status: 'SUCCESS',
+        }));
+        createComponent({
+          props: { analyzerStatuses: successfulScanners },
+        });
       });
-      expect(findBadge(key).props('variant')).toBe('success');
-      expect(findBadge(key).classes()).toContain('gl-border-transparent');
-      expect(findBadge(key).text()).toBe(label);
+
+      it('shows success variant', () => {
+        expect(findBadge(key).props('variant')).toBe('success');
+        expect(findBadge(key).classes()).toContain('gl-border-transparent');
+        expect(findBadge(key).text()).toBe(label);
+      });
     });
 
-    it('shows danger variant when at least one scanner failed', () => {
-      const failedScanners = scannerTypes.map((type, index) => ({
-        analyzerType: type,
-        status: index === 0 ? 'FAILED' : 'SUCCESS',
-      }));
-
-      createComponent({
-        props: { analyzerStatuses: failedScanners },
+    describe('when at least one scanner failed', () => {
+      beforeEach(() => {
+        const failedScanners = scannerTypes.map((type, index) => ({
+          analyzerType: type,
+          status: index === 0 ? 'FAILED' : 'SUCCESS',
+        }));
+        createComponent({
+          props: { analyzerStatuses: failedScanners },
+        });
       });
-      expect(findBadge(key).props('variant')).toBe('danger');
-      expect(findBadge(key).classes()).toContain('gl-border-red-600');
-      expect(findBadge(key).text()).toBe(label);
+
+      it('shows danger variant', () => {
+        expect(findBadge(key).props('variant')).toBe('danger');
+        expect(findBadge(key).classes()).toContain('gl-border-red-600');
+        expect(findBadge(key).text()).toBe(label);
+      });
     });
 
-    it('shows neutral variant when at least one scanner is stale', () => {
-      const staleScanners = scannerTypes.map((type) => ({
-        analyzerType: type,
-        status: 'STALE',
-      }));
-
-      createComponent({
-        props: { analyzerStatuses: staleScanners },
+    describe('when at least one scanner is stale', () => {
+      beforeEach(() => {
+        const staleScanners = scannerTypes.map((type) => ({
+          analyzerType: type,
+          status: 'STALE',
+        }));
+        createComponent({
+          props: { analyzerStatuses: staleScanners },
+        });
       });
-      expect(findBadge(key).props('variant')).toBe('neutral');
-      expect(findBadge(key).classes()).toContain('gl-border-gray-200');
-      expect(findBadge(key).text()).toBe(label);
+
+      it('shows neutral variant', () => {
+        expect(findBadge(key).props('variant')).toBe('neutral');
+        expect(findBadge(key).classes()).toContain('gl-border-gray-200');
+        expect(findBadge(key).text()).toBe(label);
+      });
     });
 
-    it('shows disabled styling when no scanners are present', () => {
-      createComponent({
-        props: { analyzerStatuses: [] },
+    describe('when no scanners are present', () => {
+      beforeEach(() => {
+        createComponent({
+          props: { analyzerStatuses: [] },
+        });
       });
 
-      expect(findBadge(key).props('variant')).toBe('neutral');
-      expect(findBadge(key).classes()).toContain('gl-border-dashed');
-      expect(findBadge(key).text()).toBe(label);
+      it('shows disabled styling', () => {
+        expect(findBadge(key).props('variant')).toBe('neutral');
+        expect(findBadge(key).classes()).toContain('gl-border-dashed');
+        expect(findBadge(key).text()).toBe(label);
+      });
     });
 
-    it('shows disabled styling when scanners exist but have no status', () => {
-      const disabledScanners = scannerTypes.map((type) => ({
-        analyzerType: type,
-      }));
-
-      createComponent({
-        props: { analyzerStatuses: disabledScanners },
+    describe('when scanners exist but have no status', () => {
+      beforeEach(() => {
+        const disabledScanners = scannerTypes.map((type) => ({
+          analyzerType: type,
+        }));
+        createComponent({
+          props: { analyzerStatuses: disabledScanners },
+        });
       });
-      expect(findBadge(key).props('variant')).toBe('neutral');
-      expect(findBadge(key).classes()).toContain('gl-border-dashed');
-      expect(findBadge(key).text()).toBe(label);
+
+      it('shows disabled styling', () => {
+        expect(findBadge(key).props('variant')).toBe('neutral');
+        expect(findBadge(key).classes()).toContain('gl-border-dashed');
+        expect(findBadge(key).text()).toBe(label);
+      });
     });
 
     it('popover has correct title and properties', () => {
@@ -137,7 +181,7 @@ describe('ProjectToolCoverageIndicator', () => {
       createComponent({
         props: { analyzerStatuses: testScanners },
       });
-      expect(findProjectToolCoverageDetails().props('webUrl')).toBe(webUrl);
+      expect(findProjectToolCoverageDetails().props('fullPath')).toBe(fullPath);
       expect(findProjectToolCoverageDetails().props('securityScanner')).toStrictEqual([
         { analyzerType: 'DEPENDENCY_SCANNING' },
       ]);
@@ -149,12 +193,14 @@ describe('ProjectToolCoverageIndicator', () => {
     ${'CONTAINER_SCANNING_FOR_REGISTRY'} | ${'containerScanningForRegistryEnabled'} | ${true}  | ${'success'}    | ${'gl-border-transparent'}
     ${'CONTAINER_SCANNING_FOR_REGISTRY'} | ${'containerScanningForRegistryEnabled'} | ${false} | ${'neutral'}    | ${'gl-border-dashed'}
   `(
-    '$analyzer badge rendering',
+    '$analyzer badge rendering when $propKey is $enabled',
     ({ analyzer, propKey, enabled, expectedVariant, expectedClass }) => {
-      it(`renders ${expectedVariant} variant when ${propKey} is ${enabled}`, () => {
+      beforeEach(() => {
         const analyzerStatuses = enabled ? [{ analyzerType: analyzer, status: 'SUCCESS' }] : [];
         createComponent({ props: { [propKey]: enabled, analyzerStatuses } });
+      });
 
+      it('renders the expected variant', () => {
         const groupKey = Object.keys(SCANNER_POPOVER_GROUPS).find((k) =>
           SCANNER_POPOVER_GROUPS[k].includes(analyzer),
         );
@@ -166,28 +212,37 @@ describe('ProjectToolCoverageIndicator', () => {
   );
 
   describe('getRelevantScannerData method', () => {
-    it('returns existing statuses when available', () => {
-      const testScanners = [
-        { analyzerType: 'SAST', status: 'SUCCESS' },
-        { analyzerType: 'DAST', status: 'FAILED' },
-      ];
-
-      createComponent({
-        props: { analyzerStatuses: testScanners },
+    describe('when status is available', () => {
+      beforeEach(() => {
+        const testScanners = [
+          { analyzerType: 'SAST', status: 'SUCCESS' },
+          { analyzerType: 'DAST', status: 'FAILED' },
+        ];
+        createComponent({
+          props: { analyzerStatuses: testScanners },
+        });
       });
-      const result = wrapper.vm.getRelevantScannerData(['SAST', 'DAST']);
-      expect(result).toEqual([
-        { analyzerType: 'SAST', status: 'SUCCESS' },
-        { analyzerType: 'DAST', status: 'FAILED' },
-      ]);
+
+      it('returns existing statuses', () => {
+        const result = wrapper.vm.getRelevantScannerData(['SAST', 'DAST']);
+        expect(result).toEqual([
+          { analyzerType: 'SAST', status: 'SUCCESS' },
+          { analyzerType: 'DAST', status: 'FAILED' },
+        ]);
+      });
     });
 
-    it('returns analyzer type only when status is not available', () => {
-      createComponent({
-        props: { analyzerStatuses: [] },
+    describe('when status is not available', () => {
+      beforeEach(() => {
+        createComponent({
+          props: { analyzerStatuses: [] },
+        });
       });
-      const result = wrapper.vm.getRelevantScannerData(['SAST', 'DAST']);
-      expect(result).toEqual([{ analyzerType: 'SAST' }, { analyzerType: 'DAST' }]);
+
+      it('returns the analyzer type without a status', () => {
+        const result = wrapper.vm.getRelevantScannerData(['SAST', 'DAST']);
+        expect(result).toEqual([{ analyzerType: 'SAST' }, { analyzerType: 'DAST' }]);
+      });
     });
 
     it('returns mixed results for partial matches', () => {
@@ -207,18 +262,36 @@ describe('ProjectToolCoverageIndicator', () => {
       analyzer                             | propKey                                  | enabled  | expectedStatus
       ${'CONTAINER_SCANNING_FOR_REGISTRY'} | ${'containerScanningForRegistryEnabled'} | ${true}  | ${'SUCCESS'}
       ${'CONTAINER_SCANNING_FOR_REGISTRY'} | ${'containerScanningForRegistryEnabled'} | ${false} | ${'DEFAULT'}
-    `('$analyzer', ({ analyzer, propKey, enabled, expectedStatus }) => {
-      it(`returns status ${expectedStatus} when ${propKey} is ${enabled}`, () => {
+    `('$analyzer when $propKey is $enabled', ({ analyzer, propKey, enabled, expectedStatus }) => {
+      beforeEach(() => {
         createComponent({
           props: {
             [propKey]: enabled,
             analyzerStatuses: [],
           },
         });
+      });
 
+      it('returns the expected status', () => {
         const result = wrapper.vm.getRelevantScannerData([analyzer]);
         expect(result).toEqual([{ analyzerType: analyzer, status: expectedStatus }]);
       });
     });
+  });
+
+  it('renders each popover target as a button', () => {
+    createComponent();
+
+    expect(findBadge('SAST').props('tag')).toBe('button');
+    expect(findBadge('SAST').attributes('type')).toBe('button');
+    expect(findPopover('SAST').props('target')).toBe(findBadge('SAST').attributes('id'));
+  });
+
+  it('renders the popover inside the badge wrapper', () => {
+    createComponent();
+    const containerId = `${findBadge('SAST').attributes('id')}-container`;
+
+    expect(wrapper.find(`#${containerId}`).exists()).toBe(true);
+    expect(findPopover('SAST').props('container')).toBe(containerId);
   });
 });

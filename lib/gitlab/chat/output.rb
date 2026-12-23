@@ -51,7 +51,8 @@ module Gitlab
         #     "\n".split("\n")[1..] # => nil
         #
         # To work around this we only "join" if we're given an Array.
-        if (converted = output.split("\n")[1..])
+        converted = output.split("\n")[1..]
+        if converted
           converted.join("\n")
         else
           ''

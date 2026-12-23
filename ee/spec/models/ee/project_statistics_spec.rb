@@ -11,11 +11,7 @@ RSpec.describe ProjectStatistics, feature_category: :source_code_management do
     let(:other_sizes) { 3 }
     let(:uploads_size) { 5 }
 
-    context 'when gitlab_com_subscriptions saas feature is available' do
-      before do
-        stub_saas_features(gitlab_com_subscriptions: true)
-      end
-
+    context 'when gitlab_com_subscriptions saas feature is available', :saas_gitlab_com_subscriptions do
       it "sums the relevant storage counters without uploads_size" do
         statistics.update!(
           repository_size: other_sizes,
@@ -52,6 +48,33 @@ RSpec.describe ProjectStatistics, feature_category: :source_code_management do
         statistics.reload
 
         expect(statistics.storage_size).to eq((other_sizes * 6) + uploads_size)
+      end
+    end
+  end
+
+  describe '#export_size', feature_category: :source_code_management do
+    let_it_be_with_reload(:project) { create(:project) }
+    let(:statistics) { project.statistics }
+
+    before do
+      statistics.update!(repository_size: 1.gigabyte, lfs_objects_size: 2.gigabytes, uploads_size: 3.gigabytes)
+      statistics.refresh_storage_size!
+      statistics.reload
+    end
+
+    context 'when gitlab_com_subscriptions saas feature is available', :saas_gitlab_com_subscriptions do
+      it 'does not subtract uploads_size when uploads is excluded, since it is not in storage_size' do
+        expect(statistics.export_size(excluded_relations: ['uploads'])).to eq(3.gigabytes)
+      end
+
+      it 'still subtracts lfs_objects_size when lfs_objects is excluded' do
+        expect(statistics.export_size(excluded_relations: ['lfs_objects'])).to eq(1.gigabyte)
+      end
+    end
+
+    context 'when gitlab_com_subscriptions saas feature is not available' do
+      it 'subtracts uploads_size when uploads is excluded' do
+        expect(statistics.export_size(excluded_relations: ['uploads'])).to eq(3.gigabytes)
       end
     end
   end

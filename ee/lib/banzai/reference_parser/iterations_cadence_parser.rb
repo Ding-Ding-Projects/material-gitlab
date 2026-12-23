@@ -10,7 +10,7 @@ module Banzai
       end
 
       def references_relation
-        Iterations::Cadence
+        reference_resolver.records(Iterations::Cadence)
       end
 
       def nodes_visible_to_user(user, nodes)
@@ -26,7 +26,7 @@ module Banzai
       def records_for_nodes(nodes)
         @iterations_cadences_for_nodes ||= grouped_objects_for_nodes(
           nodes,
-          ::Iterations::Cadence.includes(:group), # rubocop:disable CodeReuse/ActiveRecord -- N+1
+          reference_resolver.records(::Iterations::Cadence).includes(:group), # rubocop:disable CodeReuse/ActiveRecord -- N+1
           self.class.data_attribute
         )
       end

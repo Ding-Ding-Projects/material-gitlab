@@ -13,8 +13,8 @@ RSpec.describe Sbom::Ingestion::Tasks::IngestComponentVersions, feature_category
     it_behaves_like 'bulk insertable task'
 
     it 'is idempotent' do
-      expect { ingest_component_versions }.to change { Sbom::ComponentVersion.count }.by(4)
-      expect { ingest_component_versions }.not_to change { Sbom::ComponentVersion.count }
+      expect { described_class.execute(pipeline, occurrence_maps) }
+        .to change { Sbom::ComponentVersion.count }.by(4).idempotently
     end
 
     context 'when there is an existing version' do
@@ -115,8 +115,8 @@ RSpec.describe Sbom::Ingestion::Tasks::IngestComponentVersions, feature_category
       end
 
       it 'creates a record for each version and is idempotent' do
-        expect { ingest_component_versions }.to change { Sbom::ComponentVersion.count }.by(4)
-        expect { ingest_component_versions }.not_to change { Sbom::ComponentVersion.count }
+        expect { described_class.execute(pipeline, occurrence_maps) }
+          .to change { Sbom::ComponentVersion.count }.by(4).idempotently
       end
 
       it 'still persists organization_id on new records' do

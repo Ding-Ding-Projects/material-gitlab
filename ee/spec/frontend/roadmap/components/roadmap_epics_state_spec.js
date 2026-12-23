@@ -30,17 +30,25 @@ describe('RoadmapEpicsState', () => {
     expect(findFormRadioGroup().attributes('checked')).toBe(STATUS_ALL);
   });
 
-  it('emits `set-epics-state` event when radio option is changed', () => {
-    createComponent(STATUS_OPEN);
-    findFormRadioGroup().vm.$emit('change', STATUS_CLOSED);
+  describe('when radio option is changed', () => {
+    beforeEach(() => {
+      createComponent(STATUS_OPEN);
+      findFormRadioGroup().vm.$emit('change', STATUS_CLOSED);
+    });
 
-    expect(wrapper.emitted('set-epics-state')).toEqual([[{ epicsState: STATUS_CLOSED }]]);
+    it('emits `set-epics-state` event', () => {
+      expect(wrapper.emitted('set-epics-state')).toEqual([[{ epicsState: STATUS_CLOSED }]]);
+    });
   });
 
-  it('does not emit `set-epics-state` event when radio option is the same', () => {
-    createComponent(STATUS_OPEN);
-    findFormRadioGroup().vm.$emit('change', STATUS_OPEN);
+  describe('when radio option is the same', () => {
+    beforeEach(() => {
+      createComponent(STATUS_OPEN);
+      findFormRadioGroup().vm.$emit('change', STATUS_OPEN);
+    });
 
-    expect(wrapper.emitted('set-epics-state')).toBeUndefined();
+    it('does not emit `set-epics-state` event', () => {
+      expect(wrapper.emitted('set-epics-state')).toBeUndefined();
+    });
   });
 });

@@ -59,12 +59,16 @@ describe('Merge request merge checks conflicts component', () => {
     expect(wrapper.text()).toEqual('Merge conflicts must be resolved.');
   });
 
-  it('does not render action buttons when project is null', async () => {
-    factory({ status: 'FAILED', project: null });
+  describe('when project is null', () => {
+    beforeEach(async () => {
+      factory({ status: 'FAILED', project: null });
 
-    await waitForPromises();
+      await waitForPromises();
+    });
 
-    expect(wrapper.findAllByTestId('extension-actions-button')).toHaveLength(0);
+    it('does not render action buttons', () => {
+      expect(wrapper.findAllByTestId('extension-actions-button')).toHaveLength(0);
+    });
   });
 
   it.each`

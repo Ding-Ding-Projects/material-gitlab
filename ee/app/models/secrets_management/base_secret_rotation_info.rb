@@ -21,9 +21,11 @@ module SecretsManagement
       presence: true,
       numericality: { greater_than_or_equal_to: MIN_ROTATION_DAYS }
 
+    scope :for_parent, ->(parent_id) { where(parent_id_column => parent_id) }
     scope :pending_reminders, -> {
       where(next_reminder_at: ..Time.current).order(next_reminder_at: :asc).includes(pending_reminders_includes)
     }
+    scope :for_secret_name, ->(parent, name) { where(parent_id_column => parent.id, secret_name: name) }
 
     def self.parent_id_column
       raise Gitlab::AbstractMethodError
@@ -33,7 +35,7 @@ module SecretsManagement
       raise Gitlab::AbstractMethodError
     end
 
-    def self.for_secret(parent, name, secret_metadata_version)
+    def self.find_by_version(parent, name, secret_metadata_version)
       find_by(parent_id_column => parent.id, secret_name: name, secret_metadata_version: secret_metadata_version)
     end
 

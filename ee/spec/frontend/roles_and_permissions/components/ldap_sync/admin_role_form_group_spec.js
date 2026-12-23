@@ -91,11 +91,15 @@ describe('AdminRoleDropdown component', () => {
     });
   });
 
-  it('emits input event when dropdown item is selected', () => {
-    createWrapper();
-    findDropdown().vm.$emit('select', 'group1');
+  describe('when dropdown item is selected', () => {
+    beforeEach(() => {
+      createWrapper();
+      findDropdown().vm.$emit('select', 'group1');
+    });
 
-    expect(wrapper.emitted('input')[0][0]).toBe('group1');
+    it('emits input event', () => {
+      expect(wrapper.emitted('input')[0][0]).toBe('group1');
+    });
   });
 
   describe('when value prop has a value', () => {

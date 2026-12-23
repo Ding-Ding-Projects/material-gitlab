@@ -2,8 +2,8 @@
 
 # @feature_category: portfolio_management
 mutation createEpicBoard($input: EpicBoardCreateInput!) {
-  epicBoardCreate(input: $input) {
-    epicBoard {
+  createBoard: epicBoardCreate(input: $input) {
+    board: epicBoard {
       ...EpicBoardFragment
     }
     errors

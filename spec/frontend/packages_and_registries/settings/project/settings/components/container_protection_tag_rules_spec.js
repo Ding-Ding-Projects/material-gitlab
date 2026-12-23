@@ -268,13 +268,14 @@ describe('ContainerProtectionTagRules', () => {
       describe('when modal button "primary" clicked', () => {
         const clickOnModalPrimaryBtn = () => findModal().vm.$emit('primary');
 
-        it('shows the loading icon when graphql mutation is executed', async () => {
-          await createComponentAndClickButtonDeleteInTableRow();
+        describe('when graphql mutation is executed', () => {
+          it('shows the loading icon', async () => {
+            await createComponentAndClickButtonDeleteInTableRow();
+            await clickOnModalPrimaryBtn();
 
-          await clickOnModalPrimaryBtn();
-
-          expect(findLoader().exists()).toBe(false);
-          expect(findTableLoader().exists()).toBe(true);
+            expect(findLoader().exists()).toBe(false);
+            expect(findTableLoader().exists()).toBe(true);
+          });
         });
 
         it('sends graphql mutation', async () => {

@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe Security::ScanResultPolicies::BotBypassChecker, feature_category: :security_policy_management do
   let(:bypass_settings) { {} }
   let(:policy) do
-    create(:security_policy, content: { bypass_settings: bypass_settings })
+    build_stubbed(:security_policy, content: { bypass_settings: bypass_settings })
   end
 
   subject(:checker) { described_class.new(bypass_settings: policy.bypass_settings, user: user) }
@@ -18,7 +18,7 @@ RSpec.describe Security::ScanResultPolicies::BotBypassChecker, feature_category:
     end
 
     context 'when user is a regular user' do
-      let(:user) { create(:user) }
+      let_it_be(:user) { create(:user) }
 
       it { expect(checker.bypass_allowed?).to be false }
 
@@ -30,7 +30,7 @@ RSpec.describe Security::ScanResultPolicies::BotBypassChecker, feature_category:
     end
 
     context 'when user is a service account' do
-      let(:user) { create(:user, :service_account) }
+      let_it_be(:user) { create(:user, :service_account) }
 
       context 'when service account is not in bypass_settings' do
         it { expect(checker.bypass_allowed?).to be false }
@@ -43,7 +43,7 @@ RSpec.describe Security::ScanResultPolicies::BotBypassChecker, feature_category:
       end
 
       context 'when a different service account is in bypass_settings' do
-        let(:other_service_account) { create(:user, :service_account) }
+        let(:other_service_account) { build_stubbed(:user, :service_account) }
         let(:bypass_settings) { { service_accounts: [{ id: other_service_account.id }] } }
 
         it { expect(checker.bypass_allowed?).to be false }
@@ -51,8 +51,8 @@ RSpec.describe Security::ScanResultPolicies::BotBypassChecker, feature_category:
     end
 
     context 'when user is a project bot (access token)' do
-      let(:user) { create(:user, :project_bot) }
-      let!(:personal_access_token) { create(:personal_access_token, user: user) }
+      let_it_be(:user) { create(:user, :project_bot) }
+      let_it_be_with_reload(:personal_access_token) { create(:personal_access_token, user: user) }
 
       context 'when access token is not in bypass_settings' do
         it { expect(checker.bypass_allowed?).to be false }
@@ -85,13 +85,13 @@ RSpec.describe Security::ScanResultPolicies::BotBypassChecker, feature_category:
 
   describe '#service_account_id' do
     context 'when user is a regular user' do
-      let(:user) { create(:user) }
+      let(:user) { build_stubbed(:user) }
 
       it { expect(checker.service_account_id).to be_nil }
     end
 
     context 'when user is a service account' do
-      let(:user) { create(:user, :service_account) }
+      let_it_be(:user) { create(:user, :service_account) }
 
       context 'when service account is not in bypass_settings' do
         it { expect(checker.service_account_id).to be_nil }
@@ -107,14 +107,14 @@ RSpec.describe Security::ScanResultPolicies::BotBypassChecker, feature_category:
 
   describe '#access_token_ids' do
     context 'when user is a regular user' do
-      let(:user) { create(:user) }
+      let(:user) { build_stubbed(:user) }
 
       it { expect(checker.access_token_ids).to be_nil }
     end
 
     context 'when user is a project bot' do
-      let(:user) { create(:user, :project_bot) }
-      let!(:personal_access_token) { create(:personal_access_token, user: user) }
+      let_it_be(:user) { create(:user, :project_bot) }
+      let_it_be_with_reload(:personal_access_token) { create(:personal_access_token, user: user) }
 
       context 'when access token is not in bypass_settings' do
         it { expect(checker.access_token_ids).to be_nil }

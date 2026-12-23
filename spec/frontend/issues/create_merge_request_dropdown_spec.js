@@ -52,6 +52,32 @@ describe('CreateMergeRequestDropdown', () => {
     });
   });
 
+  describe('getDroplabConfig', () => {
+    const findTextSetter = () =>
+      dropdown
+        .getDroplabConfig()
+        .InputSetter.find(
+          ({ input, valueAttribute }) =>
+            valueAttribute === 'data-text' && input !== dropdown.createTargetButton,
+        );
+
+    describe('when it has no label element', () => {
+      it('sets the selected text on the button', () => {
+        expect(findTextSetter().input).toBe(dropdown.createMergeRequestButton);
+      });
+    });
+
+    it('sets the selected text on the label element so the button icon is kept', () => {
+      const label = document.createElement('span');
+      label.classList.add('js-create-merge-request-text');
+      document.querySelector('.js-create-merge-request').appendChild(label);
+
+      dropdown = new CreateMergeRequestDropdown(document.getElementById('dummy-wrapper-element'));
+
+      expect(findTextSetter().input).toBe(label);
+    });
+  });
+
   describe('enable', () => {
     beforeEach(() => {
       dropdown.createMergeRequestButton.classList.add('disabled');
@@ -61,41 +87,57 @@ describe('CreateMergeRequestDropdown', () => {
       confidentialState.selectedProject = {};
     });
 
-    it('enables button when not confidential issue', () => {
-      dropdown.enable();
+    describe('when not confidential issue', () => {
+      beforeEach(() => {
+        dropdown.enable();
+      });
 
-      expect(dropdown.createMergeRequestButton.classList).not.toContain('disabled');
+      it('enables button', () => {
+        expect(dropdown.createMergeRequestButton.classList).not.toContain('disabled');
+      });
     });
 
-    it('enables when can create confidential issue', () => {
-      document.querySelector('.js-create-mr').dataset.isConfidential = 'true';
-      confidentialState.selectedProject = { name: 'test' };
+    describe('when can create confidential issue', () => {
+      beforeEach(() => {
+        document.querySelector('.js-create-mr').dataset.isConfidential = 'true';
+        confidentialState.selectedProject = { name: 'test' };
 
-      dropdown.enable();
+        dropdown.enable();
+      });
 
-      expect(dropdown.createMergeRequestButton.classList).not.toContain('disabled');
+      it('enables', () => {
+        expect(dropdown.createMergeRequestButton.classList).not.toContain('disabled');
+      });
     });
 
-    it('does not enable when can not create confidential issue', () => {
-      document.querySelector('.js-create-mr').dataset.isConfidential = 'true';
+    describe('when can not create confidential issue', () => {
+      beforeEach(() => {
+        document.querySelector('.js-create-mr').dataset.isConfidential = 'true';
 
-      dropdown.enable();
+        dropdown.enable();
+      });
 
-      expect(dropdown.createMergeRequestButton.classList).toContain('disabled');
+      it('does not enable', () => {
+        expect(dropdown.createMergeRequestButton.classList).toContain('disabled');
+      });
     });
   });
 
   describe('setLoading', () => {
-    it.each`
+    describe.each`
       loading  | hasClass
       ${true}  | ${false}
       ${false} | ${true}
-    `('toggle loading spinner when loading is $loading', ({ loading, hasClass }) => {
-      dropdown.setLoading(loading);
+    `('when loading is $loading', ({ loading, hasClass }) => {
+      beforeEach(() => {
+        dropdown.setLoading(loading);
+      });
 
-      expect(document.querySelector('.js-spinner').classList.contains('gl-hidden')).toEqual(
-        hasClass,
-      );
+      it('toggles loading spinner', () => {
+        expect(document.querySelector('.js-spinner').classList.contains('gl-hidden')).toEqual(
+          hasClass,
+        );
+      });
     });
   });
 
@@ -112,14 +154,18 @@ describe('CreateMergeRequestDropdown', () => {
       };
       expect(dropdown.onChangeInput(cmdEvent)).toBe(undefined);
     });
-    it.each(NON_INPUT_KEY_EVENTS)(
-      'returns early when the user releases $label key',
-      ({ keyCode }) => {
-        const event = {
+    describe.each(NON_INPUT_KEY_EVENTS)('when the user releases $label key', ({ keyCode }) => {
+      let event;
+
+      beforeEach(() => {
+        event = {
           keyCode,
         };
+      });
+
+      it('returns early', () => {
         expect(dropdown.onChangeInput(event)).toBe(undefined);
-      },
-    );
+      });
+    });
   });
 });

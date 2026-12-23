@@ -8,6 +8,8 @@ module Types
           graphql_name 'TerraformModuleMetadataExample'
           description 'Terraform module metadata example'
 
+          authorize_granular_token parent_authorizes: :read_package
+
           implements SharedFieldsInterface
 
           field :name, GraphQL::Types::String, null: false, description: 'Name of the example.'

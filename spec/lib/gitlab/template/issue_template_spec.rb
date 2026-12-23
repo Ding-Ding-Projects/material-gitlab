@@ -3,11 +3,22 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::Template::IssueTemplate do
-  let(:project) { create(:project, :repository, create_templates: :issue) }
+  let_it_be(:project) do
+    create(:project, :custom_repo, files: {
+      '.gitlab/issue_templates/bug.md' => 'something valid',
+      '.gitlab/issue_templates/(test).md' => 'parentheses',
+      '.gitlab/issue_templates/template_test.md' => 'template_test',
+      '.gitlab/issue_templates/feature_proposal.md' => 'feature_proposal'
+    })
+  end
+
+  let_it_be(:empty_project) { create(:project, namespace: project.namespace) }
 
   describe '.all' do
     it 'strips the md suffix' do
-      expect(described_class.all(project).first.name).not_to end_with('.issue_template')
+      templates = described_class.all(project)
+
+      expect(templates.first.name).not_to end_with('.issue_template')
     end
 
     it 'combines the globals and rest' do
@@ -39,8 +50,6 @@ RSpec.describe Gitlab::Template::IssueTemplate do
     end
 
     context 'when repo is bare or empty' do
-      let(:empty_project) { create(:project) }
-
       it "returns empty array" do
         templates = described_class.by_category('', empty_project)
 
@@ -63,8 +72,6 @@ RSpec.describe Gitlab::Template::IssueTemplate do
     end
 
     context "when repo is empty" do
-      let(:empty_project) { create(:project) }
-
       it "raises file not found" do
         issue_template = described_class.new('.gitlab/issue_templates/not_existent.md', empty_project)
 

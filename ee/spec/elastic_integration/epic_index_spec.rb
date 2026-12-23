@@ -157,7 +157,7 @@ RSpec.describe 'Epic index', :elastic_helpers, :clean_gitlab_redis_cache, featur
       it 'tracks the epic via ElasticAssociationIndexerWorker' do
         allow(ElasticWikiIndexerWorker).to receive(:perform_async)
         expect(ElasticAssociationIndexerWorker).to receive(:perform_async)
-          .with(anything, group.id, %w[epics work_items])
+          .with(anything, group.id, %w[epics milestones work_items])
           .and_call_original
 
         expect(::Elastic::ProcessBookkeepingService).to receive(:track!).with(epic).once
@@ -192,7 +192,7 @@ RSpec.describe 'Epic index', :elastic_helpers, :clean_gitlab_redis_cache, featur
       it 'tracks the epic via Elastic::NamespaceUpdateWorker if the new parent has indexing enabled' do
         expect(Elastic::NamespaceUpdateWorker).to receive(:perform_async).with(group.id).and_call_original
         expect(ElasticAssociationIndexerWorker).to receive(:perform_async)
-          .with(anything, group.id, %w[epics work_items])
+          .with(anything, group.id, %w[epics milestones work_items])
           .and_call_original
 
         expect(::Elastic::ProcessBookkeepingService).to receive(:track!).with(epic).once
@@ -210,11 +210,12 @@ RSpec.describe 'Epic index', :elastic_helpers, :clean_gitlab_redis_cache, featur
         allow(ElasticWikiIndexerWorker).to receive(:perform_in)
         expect(Elastic::NamespaceUpdateWorker).to receive(:perform_async).with(group.id).and_call_original
         expect(Search::Elastic::DeleteWorker).to receive(:perform_async)
-          .with(hash_including(task: :delete_groups, group_ids: [group.id], ancestor_id: parent_group.id)).once
+          .with(hash_including('task' => 'delete_groups', 'group_ids' => [group.id],
+            'ancestor_id' => parent_group.id)).once
         expect(Search::ElasticGroupAssociationDeletionWorker).to receive(:perform_async)
-          .with(group.id, parent_group.id, { include_descendants: true }).once
+          .with(group.id, parent_group.id, { 'include_descendants' => true }).once
         expect(ElasticAssociationIndexerWorker).to receive(:perform_async)
-          .with(anything, group.id, %w[epics work_items])
+          .with(anything, group.id, %w[epics milestones work_items])
           .and_call_original
 
         expect(::Elastic::ProcessBookkeepingService).to receive(:track!).with(epic.work_item).once

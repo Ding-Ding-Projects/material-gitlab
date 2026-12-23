@@ -68,5 +68,5 @@ RSpec.describe Mutations::CustomerRelations::Organizations::Update do
     end
   end
 
-  specify { expect(described_class).to require_graphql_authorizations(:admin_crm_organization) }
+  specify { expect(described_class).to require_graphql_authorizations(:update_crm_organization) }
 end

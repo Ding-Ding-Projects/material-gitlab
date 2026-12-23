@@ -4,21 +4,25 @@ module Ai
   module DuoWorkflows
     class CreateAndStartWorkflowService
       include ::Gitlab::Utils::StrongMemoize
+      include Concerns::AuditedDrop
 
-      MISSING_WORKFLOW_TOKEN_ERROR = 'Could not obtain Duo Workflow token'
-      MISSING_OAUTH_TOKEN_ERROR = 'Could not obtain authentication token'
       MISSING_WORKFLOW_DEFINITION_ERROR = 'Workflow definition cannot be blank'
       MISSING_SOURCE_BRANCH_ERROR = 'Source branch cannot be blank'
       MISSING_SERVICE_ACCOUNT_ERROR = 'Could not resolve the service account for this flow'
       FLOW_NOT_ENABLED_ERROR = 'Workflow not enabled for this project/namespace'
+      DROP_AUDIT_EVENT_MESSAGE = 'Duo session failed: session start did not succeed'
 
-      def initialize(container:, resource:, current_user:, goal:, source_branch:, workflow_definition:)
+      def initialize(
+        container:, current_user:, goal:, source_branch:, workflow_definition:, parent_workflow: nil,
+        additional_context: nil, source_type: :flow_trigger)
         @container = container
-        @resource = resource
         @current_user = current_user
         @goal = goal
         @source_branch = source_branch
         @workflow_definition = workflow_definition
+        @parent_workflow = parent_workflow
+        @additional_context = additional_context
+        @source_type = source_type
       end
 
       def execute
@@ -27,7 +31,8 @@ module Ai
         create_result = ::Ai::DuoWorkflows::CreateWorkflowService.new(
           container: container,
           current_user: current_user,
-          params: create_workflow_params
+          params: create_workflow_params,
+          started_flow: started_flow
         ).execute
 
         if create_result.error?
@@ -39,10 +44,7 @@ module Ai
 
         workflow = create_result[:workflow]
 
-        start_result = ::Ai::DuoWorkflows::StartWorkflowService.new(
-          workflow: workflow,
-          params: start_workflow_params(workflow)
-        ).execute
+        start_result = start_workflow(workflow)
 
         if start_result.error?
           return error(
@@ -59,99 +61,76 @@ module Ai
 
       private
 
-      attr_reader :container, :resource, :current_user, :workflow_definition, :goal, :source_branch
+      attr_reader :container, :current_user, :workflow_definition, :goal, :source_branch, :parent_workflow,
+        :additional_context, :source_type
+
+      # A workflow whose start failed is not running, so leaving it at `created` makes status
+      # a lie until CleanStuckWorkflowsService reaps it half an hour later. Both failure modes
+      # drop it: most return an error response, but a composite identity conflict raises.
+      def start_workflow(workflow)
+        result = ::Ai::DuoWorkflows::ExecuteRunService.new(
+          workflow,
+          event: { type: :input, text: workflow.goal },
+          provision_membership: true,
+          source_branch: source_branch,
+          context: { additional_context: additional_context }
+        ).execute
+
+        drop_workflow(workflow) if result.error?
+
+        result
+      rescue StandardError
+        drop_workflow(workflow)
+        raise
+      end
+
+      def drop_workflow(workflow)
+        drop_and_audit(workflow, drop_reason: 'start_failed', author: current_user, message: DROP_AUDIT_EVENT_MESSAGE)
+      end
 
       def validation
         return error(MISSING_WORKFLOW_DEFINITION_ERROR, :invalid_workflow_definition) if workflow_definition.blank?
         return error(MISSING_SOURCE_BRANCH_ERROR, :invalid_source_branch) if source_branch.blank?
         return error(FLOW_NOT_ENABLED_ERROR, :flow_not_enabled) unless flow_configured_for_container?
         return error(MISSING_SERVICE_ACCOUNT_ERROR, :invalid_service_account) if service_account.nil?
-        return error(MISSING_WORKFLOW_TOKEN_ERROR, :invalid_duo_workflow_token) if workflow_service_token.nil?
-        return error(MISSING_OAUTH_TOKEN_ERROR, :invalid_oauth_token) if workflow_oauth_token.nil?
 
         ServiceResponse.success
       end
       strong_memoize_attr :validation
 
       def flow_configured_for_container?
-        catalog_item_id = workflow_definition.catalog_item&.id
-
-        return false if catalog_item_id.blank?
-
-        container.duo_foundational_flows_enabled &&
-          container.enabled_flow_catalog_item_ids.include?(catalog_item_id)
+        ::Ai::Catalog::FoundationalFlows::ContainerFlows.new(container).enabled?(workflow_definition)
       end
 
       def error(message, reason, payload = {})
         ServiceResponse.error(message: message, reason: reason, payload: payload)
       end
 
-      def workflow_context_generation_service
-        ::Ai::DuoWorkflows::WorkflowContextGenerationService.new(
-          current_user: current_user,
-          organization: container.organization,
-          container: container,
-          workflow_definition: workflow_definition_reference,
-          service_account: service_account,
-          environment: workflow_definition.environment
-        )
-      end
-      strong_memoize_attr :workflow_context_generation_service
-
       def create_workflow_params
-        {
+        params = {
           goal: goal,
           workflow_definition: workflow_definition_reference,
           agent_privileges: workflow_definition.agent_privileges,
           pre_approved_agent_privileges: workflow_definition.pre_approved_agent_privileges,
           allow_agent_to_request_user: workflow_definition.allow_agent_to_request_user,
           environment: workflow_definition.environment,
-          service_account: service_account
+          service_account: service_account,
+          source_type: source_type
         }
+        params[:parent_workflow] = parent_workflow if parent_workflow
+        params
       end
 
       def workflow_definition_reference
         workflow_definition.foundational_flow_reference
       end
 
-      def start_workflow_params(workflow)
-        {
-          goal: goal,
-          workflow_id: workflow.id,
-          workflow_oauth_token: workflow_oauth_token,
-          workflow_service_token: workflow_service_token,
-          service_account: service_account,
-          source_branch: source_branch,
-          workflow_metadata: Gitlab::DuoWorkflow::Client.metadata(current_user,
-            namespace: container&.root_ancestor,
-            project: container.is_a?(Project) ? container : nil).to_json,
-          duo_agent_platform_feature_setting: workflow_context_generation_service.duo_agent_platform_feature_setting,
-          additional_context: workflow_definition.resolve_additional_context_for(resource: resource)
-        }.merge(::Ai::DuoWorkflows::FoundationalFlowStartParamsResolver.call(workflow_definition_reference, container,
-          user: current_user))
+      # The additional context can pick the flow (e.g. a code review's depth), so the session records that flow.
+      def started_flow
+        ::Ai::DuoWorkflows::FoundationalFlowStartParamsResolver.started_flow(
+          workflow_definition_reference, container, user: current_user, additional_context: additional_context
+        )
       end
-
-      def workflow_service_token
-        workflow_token_result = workflow_context_generation_service.generate_workflow_token
-        return if workflow_token_result.error?
-
-        workflow_token_result.payload.fetch(:token)
-      rescue StandardError => e
-        ::Gitlab::ErrorTracking.track_exception(e)
-        nil
-      end
-      strong_memoize_attr :workflow_service_token
-
-      def workflow_oauth_token
-        oauth_token_result = workflow_context_generation_service.generate_oauth_token_with_composite_identity_support
-        return if oauth_token_result.error?
-
-        oauth_token_result.payload.fetch(:oauth_access_token).plaintext_token
-      rescue StandardError => e
-        ::Gitlab::ErrorTracking.track_exception(e)
-        nil
-      end
-      strong_memoize_attr :workflow_oauth_token
 
       def service_account
         return unless workflow_definition.catalog_item

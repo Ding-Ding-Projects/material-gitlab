@@ -1,7 +1,7 @@
 ---
 stage: Plan
-group: Product Planning
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Portfolio Planning
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Epic Links API (deprecated)
 description: Review the GitLab API documentation for Epic Links. Discover how to programmatically manage, create, and remove parent and child epic relationships efficiently.
 ---
@@ -87,7 +87,23 @@ Example response:
 
 ## Assign a child epic
 
+{{< history >}}
+
+- Rate limit [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/266141) in GitLab 19.6 [with a feature flag](../administration/feature_flags/_index.md) named `work_item_hierarchy_add_children_limits`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of the rate limit is controlled by a feature flag. For more information, see the history.
+
 Creates an association between two epics, designating one as the parent epic and the other as the child epic. A parent epic can have multiple child epics. If the new child epic already belonged to another epic, it is unassigned from that previous parent.
+
+By default, this endpoint is rate limited to 300 child items added every minute for each user,
+and each request adds one. The limit is shared with the other ways of adding child items.
+Administrators can change the limit with the `work_item_hierarchy_add_children_limit`
+[application setting](settings.md#available-settings).
+After you reach the limit, you receive
+[`429 Too Many Requests`](rest/troubleshooting.md#status-codes).
 
 ```plaintext
 POST /groups/:id/epics/:epic_iid/epics/:child_epic_id
@@ -192,6 +208,7 @@ PUT /groups/:id/epics/:epic_iid/epics/:child_epic_id
 | `child_epic_id`  | integer        | yes      | The global ID of the child epic. Internal ID can't be used because it can conflict with epics from other groups. |
 | `move_before_id` | integer        | no       | The global ID of a sibling epic that should be placed before the child epic.                                       |
 | `move_after_id`  | integer        | no       | The global ID of a sibling epic that should be placed after the child epic.                                        |
+{.sortable}
 
 ```shell
 curl --request PUT \

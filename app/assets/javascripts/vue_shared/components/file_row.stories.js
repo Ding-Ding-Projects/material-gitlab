@@ -2,7 +2,7 @@ import FileRow from './file_row.vue';
 
 export default {
   component: FileRow,
-  title: 'vue_shared/file_row',
+  title: 'vue_shared/components/file_row',
 };
 
 const defaultFile = {

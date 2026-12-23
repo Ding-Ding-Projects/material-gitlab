@@ -89,39 +89,53 @@ describe('IframeNavigator', () => {
   });
 
   describe('isRegistered', () => {
-    it('returns false when not registered', () => {
-      expect(iframeNavigator.isRegistered()).toBe(false);
+    describe('when not registered', () => {
+      it('returns false', () => {
+        expect(iframeNavigator.isRegistered()).toBe(false);
+      });
     });
 
-    it('returns false when iframe is null', () => {
-      iframeNavigator.register(null, 'https://o11y.example.com');
+    describe('when iframe is null', () => {
+      beforeEach(() => {
+        iframeNavigator.register(null, 'https://o11y.example.com');
+      });
 
-      expect(iframeNavigator.isRegistered()).toBe(false);
+      it('returns false', () => {
+        expect(iframeNavigator.isRegistered()).toBe(false);
+      });
     });
 
-    it('returns false when origin is null', () => {
-      iframeNavigator.register(mockIframe, null);
+    describe('when origin is null', () => {
+      beforeEach(() => {
+        iframeNavigator.register(mockIframe, null);
+      });
 
-      expect(iframeNavigator.isRegistered()).toBe(false);
+      it('returns false', () => {
+        expect(iframeNavigator.isRegistered()).toBe(false);
+      });
     });
   });
 
   describe('handleClick', () => {
-    it('sends postMessage to iframe when clicking an observability nav link', () => {
-      iframeNavigator.register(mockIframe, 'https://o11y.example.com');
-      const link = createNavLink('traces-explorer');
+    describe('when clicking an observability nav link', () => {
+      beforeEach(() => {
+        iframeNavigator.register(mockIframe, 'https://o11y.example.com');
+        const link = createNavLink('traces-explorer');
 
-      dispatchClickOn(link);
+        dispatchClickOn(link);
+      });
 
-      expect(mockIframe.contentWindow.postMessage).toHaveBeenCalledWith(
-        expect.objectContaining({
-          type: 'NAVIGATE_TO',
-          path: 'traces-explorer',
-          source: 'gitlab-sidebar',
-          timestamp: expect.any(Number),
-        }),
-        'https://o11y.example.com',
-      );
+      it('sends postMessage to iframe', () => {
+        expect(mockIframe.contentWindow.postMessage).toHaveBeenCalledWith(
+          expect.objectContaining({
+            type: 'NAVIGATE_TO',
+            path: 'traces-explorer',
+            source: 'gitlab-sidebar',
+            timestamp: expect.any(Number),
+          }),
+          'https://o11y.example.com',
+        );
+      });
     });
 
     it('prevents default navigation', () => {
@@ -165,13 +179,17 @@ describe('IframeNavigator', () => {
       expect(link2.getAttribute('aria-current')).toBe('page');
     });
 
-    it('does not intercept when iframe is not registered', () => {
-      const link = createNavLink('traces-explorer');
-      link.addEventListener('click', (e) => e.preventDefault());
+    describe('when iframe is not registered', () => {
+      beforeEach(() => {
+        const link = createNavLink('traces-explorer');
+        link.addEventListener('click', (e) => e.preventDefault());
 
-      dispatchClickOn(link);
+        dispatchClickOn(link);
+      });
 
-      expect(mockIframe.contentWindow.postMessage).not.toHaveBeenCalled();
+      it('does not intercept', () => {
+        expect(mockIframe.contentWindow.postMessage).not.toHaveBeenCalled();
+      });
     });
 
     it('does not intercept non-observability nav links', () => {
@@ -187,18 +205,22 @@ describe('IframeNavigator', () => {
       expect(mockIframe.contentWindow.postMessage).not.toHaveBeenCalled();
     });
 
-    it('does not intercept when href does not match observability path pattern', () => {
-      iframeNavigator.register(mockIframe, 'https://o11y.example.com');
+    describe('when href does not match observability path pattern', () => {
+      beforeEach(() => {
+        iframeNavigator.register(mockIframe, 'https://o11y.example.com');
 
-      const link = document.createElement('a');
-      link.setAttribute('href', '#non-observability');
-      link.classList.add('js-observability-nav');
-      link.addEventListener('click', (e) => e.preventDefault());
-      document.body.appendChild(link);
+        const link = document.createElement('a');
+        link.setAttribute('href', '#non-observability');
+        link.classList.add('js-observability-nav');
+        link.addEventListener('click', (e) => e.preventDefault());
+        document.body.appendChild(link);
 
-      dispatchClickOn(link);
+        dispatchClickOn(link);
+      });
 
-      expect(mockIframe.contentWindow.postMessage).not.toHaveBeenCalled();
+      it('does not intercept', () => {
+        expect(mockIframe.contentWindow.postMessage).not.toHaveBeenCalled();
+      });
     });
 
     it('handles nested path segments correctly', () => {
@@ -256,23 +278,31 @@ describe('IframeNavigator', () => {
       expect(link.getAttribute('aria-current')).toBe('page');
     });
 
-    it('does nothing when not registered', () => {
-      window.location.pathname = '/groups/my-group/-/observability/alerts';
+    describe('when not registered', () => {
+      beforeEach(() => {
+        window.location.pathname = '/groups/my-group/-/observability/alerts';
 
-      window.dispatchEvent(new PopStateEvent('popstate'));
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      });
 
-      expect(mockIframe.contentWindow.postMessage).not.toHaveBeenCalled();
+      it('does nothing', () => {
+        expect(mockIframe.contentWindow.postMessage).not.toHaveBeenCalled();
+      });
     });
   });
 
   describe('sendNavigationMessage', () => {
-    it('does nothing when contentWindow is null', () => {
-      const iframeWithoutWindow = { contentWindow: null };
-      iframeNavigator.register(iframeWithoutWindow, 'https://o11y.example.com');
+    describe('when contentWindow is null', () => {
+      beforeEach(() => {
+        const iframeWithoutWindow = { contentWindow: null };
+        iframeNavigator.register(iframeWithoutWindow, 'https://o11y.example.com');
+      });
 
-      expect(() => {
-        iframeNavigator.sendNavigationMessage('services');
-      }).not.toThrow();
+      it('does nothing', () => {
+        expect(() => {
+          iframeNavigator.sendNavigationMessage('services');
+        }).not.toThrow();
+      });
     });
   });
 });

@@ -1,7 +1,7 @@
 import { GlFilteredSearchToken } from '@gitlab/ui';
 import {
   OPTIONS_NONE_ANY_ME,
-  OPERATORS_IS_NOT,
+  OPERATORS_IS_NOT_OR,
   OPERATORS_IS,
   TOKEN_TITLE_ASSIGNEE,
   TOKEN_TITLE_AUTHOR,
@@ -39,14 +39,14 @@ import {
 } from 'ee/vue_shared/components/filtered_search_bar/constants';
 import CustomFieldToken from 'ee/vue_shared/components/filtered_search_bar/tokens/custom_field_token.vue';
 import EpicToken from 'ee/vue_shared/components/filtered_search_bar/tokens/epic_token.vue';
-import IterationToken from 'ee/vue_shared/components/filtered_search_bar/tokens/iteration_token.vue';
+import IterationToken from 'ee/iterations/components/filtered_search/iteration_token.vue';
 import ReleaseToken from '~/vue_shared/components/filtered_search_bar/tokens/release_token.vue';
 import WeightToken from 'ee/vue_shared/components/filtered_search_bar/tokens/weight_token.vue';
 import HealthToken from 'ee/vue_shared/components/filtered_search_bar/tokens/health_token.vue';
 import WorkItemStatusToken from 'ee/vue_shared/components/filtered_search_bar/tokens/work_item_status_token.vue';
 import { mockLabelList } from 'jest/boards/mock_data';
 
-export const mockEpicBoard = {
+const mockEpicBoard = {
   id: 'gid://gitlab/Board::EpicBoard/1',
   name: 'Development',
   hideBacklogList: false,
@@ -234,11 +234,6 @@ export const labels = [
   },
 ];
 
-export const color = {
-  color: '#ff0000',
-  title: 'Red',
-};
-
 export const rawIssue = {
   title: 'Issue 1',
   titleHtml: 'Issue 1',
@@ -248,10 +243,6 @@ export const rawIssue = {
   closedAt: null,
   dueDate: null,
   timeEstimate: 0,
-  totalTimeSpent: 0,
-  humanTimeEstimate: null,
-  humanTotalTimeSpent: null,
-  emailsDisabled: false,
   hidden: false,
   webPath: '/gitlab-org/gitlab-shell/-/issues/32',
   webUrl: 'http://127.0.0.1:3000/gitlab-org/gitlab-shell/-/issues/32',
@@ -263,7 +254,6 @@ export const rawIssue = {
     iconName: 'work-item-issue',
     __typename: 'WorkItemType',
   },
-  severity: 'UNKNOWN',
   milestone: null,
   weight: null,
   confidential: false,
@@ -291,22 +281,11 @@ export const rawIssue = {
   epic: {
     id: 'gid://gitlab/Epic/41',
   },
-  linkedWorkItems: {
-    __typename: 'LinkedWorkItemTypeConnection',
-    nodes: [
-      {
-        linkId: 'gid://gitlab/WorkItems::RelatedWorkItemLink/103',
-        linkType: 'blocks',
-        workItemState: 'OPEN',
-        __typename: 'LinkedWorkItemType',
-      },
-    ],
-  },
   __typename: 'Issue',
 };
 
-export const mockIssueGroupPath = 'gitlab-org';
-export const mockIssueProjectPath = `${mockIssueGroupPath}/gitlab-test`;
+const mockIssueGroupPath = 'gitlab-org';
+const mockIssueProjectPath = `${mockIssueGroupPath}/gitlab-test`;
 
 export const mockIssue = {
   id: 'gid://gitlab/Issue/436',
@@ -326,17 +305,6 @@ export const mockIssue = {
     id: 'gid://gitlab/Epic/41',
     iid: 2,
     group: { fullPath: mockIssueGroupPath },
-  },
-  linkedWorkItems: {
-    __typename: 'LinkedWorkItemTypeConnection',
-    nodes: [
-      {
-        linkId: 'gid://gitlab/WorkItems::RelatedWorkItemLink/103',
-        linkType: 'blocks',
-        workItemState: 'OPEN',
-        __typename: 'LinkedWorkItemType',
-      },
-    ],
   },
 };
 
@@ -358,71 +326,6 @@ export const mockIssue2 = {
     id: 'gid://gitlab/Epic/40',
     iid: 1,
     group: { fullPath: 'gitlab-org' },
-  },
-  linkedWorkItems: {
-    __typename: 'LinkedWorkItemTypeConnection',
-    nodes: [
-      {
-        linkId: 'gid://gitlab/WorkItems::RelatedWorkItemLink/103',
-        linkType: 'blocks',
-        workItemState: 'OPEN',
-        __typename: 'LinkedWorkItemType',
-      },
-    ],
-  },
-};
-
-export const mockIssue3 = {
-  id: 'gid://gitlab/Issue/438',
-  iid: 29,
-  title: 'Issue 3',
-  titleHtml: 'Issue 3',
-  referencePath: '#29',
-  dueDate: null,
-  timeEstimate: 0,
-  weight: null,
-  confidential: false,
-  path: '/gitlab-org/gitlab-test/-/issues/28',
-  assignees: mockAssignees,
-  labels,
-  epic: null,
-  linkedWorkItems: {
-    __typename: 'LinkedWorkItemTypeConnection',
-    nodes: [
-      {
-        linkId: 'gid://gitlab/WorkItems::RelatedWorkItemLink/103',
-        linkType: 'blocks',
-        workItemState: 'OPEN',
-        __typename: 'LinkedWorkItemType',
-      },
-    ],
-  },
-};
-
-export const mockIssue4 = {
-  id: 'gid://gitlab/Issue/439',
-  iid: 30,
-  title: 'Issue 4',
-  titleHtml: 'Issue 4',
-  referencePath: '#30',
-  dueDate: null,
-  timeEstimate: 0,
-  weight: null,
-  confidential: false,
-  path: '/gitlab-org/gitlab-test/-/issues/28',
-  assignees: mockAssignees,
-  labels,
-  epic: null,
-  linkedWorkItems: {
-    __typename: 'LinkedWorkItemTypeConnection',
-    nodes: [
-      {
-        linkId: 'gid://gitlab/WorkItems::RelatedWorkItemLink/103',
-        linkType: 'blocks',
-        workItemState: 'OPEN',
-        __typename: 'LinkedWorkItemType',
-      },
-    ],
   },
 };
 
@@ -516,17 +419,6 @@ export const rawEpic = {
   },
   issues: [rawIssue],
   labels: [],
-  linkedWorkItems: {
-    __typename: 'LinkedWorkItemTypeConnection',
-    nodes: [
-      {
-        linkId: 'gid://gitlab/WorkItems::RelatedWorkItemLink/103',
-        linkType: 'blocks',
-        workItemState: 'OPEN',
-        __typename: 'LinkedWorkItemType',
-      },
-    ],
-  },
   __typename: 'Epic',
 };
 
@@ -537,7 +429,7 @@ export const mockEpic = {
   title: 'Epic title',
   titleHtml: 'Epic title',
   state: 'opened',
-  webUrl: '/groups/gitlab-org/-/epics/1',
+  webPath: '/groups/gitlab-org/-/epics/1',
   group: { fullPath: 'gitlab-org' },
   referencePath: 'gitlab-org/gitlab-subgroup&41',
   relativePosition: '1',
@@ -559,17 +451,6 @@ export const mockEpic = {
   },
   issues: [mockIssue],
   labels: [],
-  linkedWorkItems: {
-    __typename: 'LinkedWorkItemTypeConnection',
-    nodes: [
-      {
-        linkId: 'gid://gitlab/WorkItems::RelatedWorkItemLink/103',
-        linkType: 'blocks',
-        workItemState: 'OPEN',
-        __typename: 'LinkedWorkItemType',
-      },
-    ],
-  },
 };
 
 export const mockEpics = [
@@ -595,17 +476,6 @@ export const mockEpics = [
     userPreferences: {
       collapsed: false,
     },
-    linkedWorkItems: {
-      __typename: 'LinkedWorkItemTypeConnection',
-      nodes: [
-        {
-          linkId: 'gid://gitlab/WorkItems::RelatedWorkItemLink/103',
-          linkType: 'blocks',
-          workItemState: 'OPEN',
-          __typename: 'LinkedWorkItemType',
-        },
-      ],
-    },
   },
   {
     id: 'gid://gitlab/Epic/40',
@@ -625,17 +495,6 @@ export const mockEpics = [
     labels: [],
     userPreferences: {
       collapsed: false,
-    },
-    linkedWorkItems: {
-      __typename: 'LinkedWorkItemTypeConnection',
-      nodes: [
-        {
-          linkId: 'gid://gitlab/WorkItems::RelatedWorkItemLink/103',
-          linkType: 'blocks',
-          workItemState: 'OPEN',
-          __typename: 'LinkedWorkItemType',
-        },
-      ],
     },
   },
   {
@@ -657,17 +516,6 @@ export const mockEpics = [
     userPreferences: {
       collapsed: false,
     },
-    linkedWorkItems: {
-      __typename: 'LinkedWorkItemTypeConnection',
-      nodes: [
-        {
-          linkId: 'gid://gitlab/WorkItems::RelatedWorkItemLink/103',
-          linkType: 'blocks',
-          workItemState: 'OPEN',
-          __typename: 'LinkedWorkItemType',
-        },
-      ],
-    },
   },
   {
     id: 'gid://gitlab/Epic/38',
@@ -688,17 +536,6 @@ export const mockEpics = [
     userPreferences: {
       collapsed: false,
     },
-    linkedWorkItems: {
-      __typename: 'LinkedWorkItemTypeConnection',
-      nodes: [
-        {
-          linkId: 'gid://gitlab/WorkItems::RelatedWorkItemLink/103',
-          linkType: 'blocks',
-          workItemState: 'OPEN',
-          __typename: 'LinkedWorkItemType',
-        },
-      ],
-    },
   },
   {
     id: 'gid://gitlab/Epic/37',
@@ -718,17 +555,6 @@ export const mockEpics = [
     labels: [],
     userPreferences: {
       collapsed: false,
-    },
-    linkedWorkItems: {
-      __typename: 'LinkedWorkItemTypeConnection',
-      nodes: [
-        {
-          linkId: 'gid://gitlab/WorkItems::RelatedWorkItemLink/103',
-          linkType: 'blocks',
-          workItemState: 'OPEN',
-          __typename: 'LinkedWorkItemType',
-        },
-      ],
     },
   },
 ];
@@ -760,13 +586,6 @@ export const mockGroupEpicsResponse = {
       __typename: 'Group',
     },
   },
-};
-
-export const issues = {
-  [mockIssue.id]: mockIssue,
-  [mockIssue2.id]: mockIssue2,
-  [mockIssue3.id]: mockIssue3,
-  [mockIssue4.id]: mockIssue4,
 };
 
 export const mockGroup0 = {
@@ -823,10 +642,11 @@ export const mockTokens = ({
     icon: 'user',
     title: TOKEN_TITLE_ASSIGNEE,
     type: TOKEN_TYPE_ASSIGNEE,
-    operators: OPERATORS_IS_NOT,
+    operators: OPERATORS_IS_NOT_OR,
     token: UserToken,
     dataType: 'user',
     unique: true,
+    multiSelect: true,
     fullPath: 'gitlab-org',
     isProject: false,
     preloadedUsers: [],
@@ -836,11 +656,12 @@ export const mockTokens = ({
     icon: 'pencil',
     title: TOKEN_TITLE_AUTHOR,
     type: TOKEN_TYPE_AUTHOR,
-    operators: OPERATORS_IS_NOT,
+    operators: OPERATORS_IS_NOT_OR,
     symbol: '@',
     token: UserToken,
     dataType: 'user',
     unique: true,
+    multiSelect: true,
     fullPath: 'gitlab-org',
     isProject: false,
     preloadedUsers: [],
@@ -849,9 +670,10 @@ export const mockTokens = ({
     icon: 'labels',
     title: TOKEN_TITLE_LABEL,
     type: TOKEN_TYPE_LABEL,
-    operators: OPERATORS_IS_NOT,
+    operators: OPERATORS_IS_NOT_OR,
     token: LabelToken,
     unique: false,
+    multiSelect: true,
     symbol: '~',
     fetchLabels,
     recentSuggestionsStorageKey: 'gitlab-org-board-recent-tokens-label',
@@ -892,6 +714,8 @@ export const mockTokens = ({
     title: TOKEN_TITLE_TYPE,
     icon: 'work-item-issue',
     unique: true,
+    multiSelect: true,
+    operators: OPERATORS_IS_NOT_OR,
     token: WorkItemTypeToken,
     fullPath: 'gitlab-org',
     isFilterableBoardView: true,
@@ -905,7 +729,7 @@ export const mockTokens = ({
   },
   {
     type: TOKEN_TYPE_EPIC,
-    icon: 'epic',
+    icon: 'work-item-epic',
     title: TOKEN_TITLE_EPIC,
     unique: true,
     symbol: '&',

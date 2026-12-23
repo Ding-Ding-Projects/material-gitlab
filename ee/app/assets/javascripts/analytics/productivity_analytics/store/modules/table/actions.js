@@ -1,5 +1,6 @@
+import { normalizeHeaders } from '@gitlab/frontend-utils';
 import axios from '~/lib/utils/axios_utils';
-import { parseIntPagination, normalizeHeaders } from '~/lib/utils/common_utils';
+import { parseIntPagination } from '~/lib/utils/common_utils';
 import { daysToMergeMetric } from '../../../constants';
 import * as types from './mutation_types';
 

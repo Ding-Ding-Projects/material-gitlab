@@ -4,7 +4,7 @@ import SingleChoiceSelectorItem from './single_choice_selector_item.vue';
 
 export default {
   component: SingleChoiceSelector,
-  title: 'vue_shared/single_choice_selector',
+  title: 'vue_shared/components/single_choice_selector',
 };
 
 const data = () => ({

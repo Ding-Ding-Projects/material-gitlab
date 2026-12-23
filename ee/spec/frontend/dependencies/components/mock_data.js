@@ -54,6 +54,22 @@ export const defaultDependencyPaths = {
   },
 };
 
+export const dependencyPathsWithMissingVersion = {
+  ...defaultDependencyPaths,
+  nodes: [
+    {
+      id: 1,
+      isCyclic: false,
+      path: [
+        { name: 'eslint', version: '9.17.0', __typename: 'DependencyPathPartial' },
+        { name: 'some-lib', version: null, __typename: 'DependencyPathPartial' },
+        { name: 'optionator', version: '0.9.3', __typename: 'DependencyPathPartial' },
+      ],
+      __typename: 'DependencyPath',
+    },
+  ],
+};
+
 export const getDependencyPathsResponse = (dependencyPaths = defaultDependencyPaths) => ({
   data: {
     project: {

@@ -32,7 +32,7 @@ RSpec.describe 'Query.synthetic_note(noteable_id, sha)', feature_category: :team
   end
 
   context 'when the user has access to read the note' do
-    before do
+    before_all do
       project.add_guest(current_user)
     end
 

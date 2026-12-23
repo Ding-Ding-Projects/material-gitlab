@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Llm::Chain::Tools::Help::Executor, feature_category: :duo_chat do
+RSpec.describe Gitlab::Llm::Chain::Tools::Help::Executor, feature_category: :chat_engine do
   let_it_be(:user) { build_stubbed(:user) }
   let(:command_name) { '/help' }
   let(:ai_request_double) { instance_double(Gitlab::Llm::Chain::Requests::AiGateway) }

@@ -1,7 +1,7 @@
 ---
 stage: none
 group: unassigned
-info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments-to-other-projects-and-subjects>.
+info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments-to-other-projects-and-subjects>.
 description: Learn how GitLab docs' global navigation works and how to add new items.
 title: Global navigation
 ---
@@ -12,7 +12,7 @@ global nav to browse the content.
 Research shows that people use Google to search for GitLab product documentation. When they land on a result,
 we want them to find topics nearby that are related to the content they're reading. The global nav provides this information.
 
-At the highest level, our global nav is **workflow-based**. Navigation needs to help users build a mental model of how to use GitLab.
+At the highest level, our global nav is workflow-based. Navigation needs to help users build a mental model of how to use GitLab.
 The levels under each of the higher workflow-based topics are the names of features. For example:
 
 **Use GitLab** (_workflow_) > **Build your application** (_workflow_) > **Get started** (_feature_) > **CI/CD** (_feature_) > **Pipelines** (_feature_)
@@ -43,7 +43,7 @@ The global nav is stored in the `gitlab-org/technical-writing/docs-gitlab-com` p
 `data/en-us/navigation.yaml` file. The documentation website at `docs.gitlab.com` is built using Hugo and assembles documentation
 content from several projects (including `charts`, `gitlab`, `gitlab-runner`, and `omnibus-gitlab`).
 
-**Do not** add items to the global nav without
+Do not add items to the global nav without
 the consent of one of the technical writers.
 
 To add a topic to the global navigation:
@@ -72,6 +72,10 @@ With these groups in mind, the following are general rules for where new items s
   - Accessing the rails console or running Rake tasks.
   - Doing things in the **Admin** area.
   - Tasks that can only be done by an instance administrator.
+- Subscription and billing documentation belongs under **Subscribe**.
+  This includes pages about plans and tiers, managing subscriptions, seats and billing accounts,
+  and general GitLab Credits concepts. Add pages about how a specific feature consumes GitLab
+  Credits under that feature's section.
 - Other documentation belongs at the top-level, but care must be taken to not create an enormously
   long top-level navigation, which defeats the purpose of it.
 
@@ -194,7 +198,7 @@ at the same time.
 
 #### Syntax
 
-For all components, **respect the indentation** and the following syntax rules.
+For all components, respect the indentation and the following syntax rules.
 
 ##### Titles
 
@@ -230,18 +234,20 @@ Examples of relative URLs:
 The navigation Vue.js component [`sidebar_menu.vue`](https://gitlab.com/gitlab-org/technical-writing/docs-gitlab-com/-/blob/main/themes/gitlab-docs/src/components/sidebar_menu.vue)
 is fed by the [data file](#data-file) and builds the global nav.
 
-The global nav contains links from all [six upstream projects](https://gitlab.com/gitlab-org/technical-writing/docs-gitlab-com/-/blob/main/doc/architecture.md).
+The global nav contains links from all [upstream projects](https://gitlab.com/gitlab-org/technical-writing/docs-gitlab-com/-/blob/main/doc/architecture.md).
 The [global nav URL](#urls) has a different prefix depending on the documentation file you change.
 
-| Repository                                                                     | Link prefix | Final URL |
-| ------------------------------------------------------------------------------ | ----------- | --------- |
-| <https://gitlab.com/gitlab-org/gitlab/-/tree/master/doc>                       | None        | `https://docs.gitlab.com/` |
-| <https://gitlab.com/charts/gitlab/tree/master/doc>                             | `charts/`   | `https://docs.gitlab.com/charts/` |
-| <https://gitlab.com/gitlab-org/omnibus-gitlab/tree/master/doc>                 | `omnibus/`  | `https://docs.gitlab.com/omnibus/` |
-| <https://gitlab.com/gitlab-org/cloud-native/gitlab-operator/-/tree/master/doc> | `operator`  | `https://docs.gitlab.com/operator/` |
-| <https://gitlab.com/gitlab-org/gitlab-runner/-/tree/main/docs>                 | `runner/`   | `https://docs.gitlab.com/runner/` |
-| <https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source>                    | `cli/`      | `https://docs.gitlab.com/cli/` |
-| <https://gitlab.com/gitlab-org/ops/artifact-registry/-/tree/main/docs>                    | `artifact-registry/`      | `https://docs.gitlab.com/artifact-registry/` |
+| Repository                                                                             | Link prefix          | Final URL |
+| -------------------------------------------------------------------------------------- | -------------------- | --------- |
+| <https://gitlab.com/gitlab-org/gitlab/-/tree/master/doc>                               | None                 | `https://docs.gitlab.com/` |
+| <https://gitlab.com/gitlab-org/gitlab-runner/-/tree/main/docs>                         | `runner/`            | `https://docs.gitlab.com/runner/` |
+| <https://gitlab.com/gitlab-org/omnibus-gitlab/tree/master/doc>                         | `omnibus/`           | `https://docs.gitlab.com/omnibus/` |
+| <https://gitlab.com/gitlab-org/charts/gitlab/tree/master/doc>                          | `charts/`            | `https://docs.gitlab.com/charts/` |
+| <https://gitlab.com/gitlab-org/cloud-native/gitlab-operator/-/tree/master/doc>         | `operator/`          | `https://docs.gitlab.com/operator/` |
+| <https://gitlab.com/gitlab-org/cli/-/tree/main/docs/source>                            | `cli/`               | `https://docs.gitlab.com/cli/` |
+| <https://gitlab.com/gitlab-org/ops/artifact-registry/-/tree/main/docs/user>            | `artifact-central/`  | `https://docs.gitlab.com/artifact-central/` |
+| <https://gitlab.com/gitlab-org/orbit/knowledge-graph/-/tree/main/docs/docs-gitlab-com> | `orbit/`             | `https://docs.gitlab.com/orbit/` |
+| <https://gitlab.com/gitlab-org/release/patch-release-blogs/-/tree/main/doc/releases>   | `releases/patches/`  | `https://docs.gitlab.com/releases/patches/` |
 
 ### CSS classes
 

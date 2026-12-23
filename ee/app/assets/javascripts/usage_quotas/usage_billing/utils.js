@@ -1,25 +1,14 @@
 import { THOUSAND, MILLION } from '~/lib/utils/constants';
-import { isAbsolute, joinPaths } from '~/lib/utils/url_utility';
+import { OTHER_SKIP_REASON, SKIP_REASONS } from './constants';
 
 export const fillUsageValues = (usage) => {
-  const {
-    creditsUsed,
-    totalCredits,
-    totalCreditsUsed,
-    monthlyCommitmentCreditsUsed,
-    monthlyWaiverCreditsUsed,
-    overageCreditsUsed,
-    paidTierTrialCreditsUsed,
-  } = usage ?? {};
+  const { creditsUsed, totalCredits, totalCreditsUsed, nonBillableCreditsUsed } = usage ?? {};
 
   return {
     creditsUsed: creditsUsed ?? 0,
     totalCredits: totalCredits ?? 0,
     totalCreditsUsed: totalCreditsUsed ?? 0,
-    monthlyCommitmentCreditsUsed: monthlyCommitmentCreditsUsed ?? 0,
-    monthlyWaiverCreditsUsed: monthlyWaiverCreditsUsed ?? 0,
-    overageCreditsUsed: overageCreditsUsed ?? 0,
-    paidTierTrialCreditsUsed: paidTierTrialCreditsUsed ?? 0,
+    nonBillableCreditsUsed: nonBillableCreditsUsed ?? 0,
   };
 };
 
@@ -47,14 +36,7 @@ export const formatNumber = (value) => {
   return `${Number((value / MILLION).toFixed(THOUSAND_FRACTION_DIGITS))}m`;
 };
 
-/**
- * Ensures an absolute URL to customers portal
- *
- * @param {string} urlOrPath absolute URL or a path relative to customers portal
- * @returns {string} absolute URL
- */
-export const ensureAbsoluteCustomerPortalUrl = (urlOrPath) => {
-  if (isAbsolute(urlOrPath)) return urlOrPath;
+export const skipReasonKey = (skipReason) =>
+  Object.hasOwn(SKIP_REASONS, skipReason) ? skipReason : OTHER_SKIP_REASON;
 
-  return joinPaths(gon.subscriptions_url, urlOrPath);
-};
+export const skipReasonLabel = (skipReason) => SKIP_REASONS[skipReasonKey(skipReason)].label;

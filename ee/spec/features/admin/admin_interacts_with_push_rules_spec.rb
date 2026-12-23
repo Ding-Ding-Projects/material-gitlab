@@ -27,7 +27,7 @@ RSpec.describe "Admin interacts with push rules", feature_category: :source_code
         visit(admin_push_rule_path)
       end
 
-      it { expect(page).not_to have_content(title) }
+      it { expect(page).to have_no_text(title) }
     end
 
     context "when #{rule_attr} is licensed" do
@@ -37,7 +37,7 @@ RSpec.describe "Admin interacts with push rules", feature_category: :source_code
         visit(admin_push_rule_path)
       end
 
-      it { expect(page).to have_content(title) }
+      it { expect(page).to have_text(title) }
     end
   end
 
@@ -50,7 +50,7 @@ RSpec.describe "Admin interacts with push rules", feature_category: :source_code
       fill_in("Require expression in commit messages", with: "my_string")
       click_button("Save push rules")
 
-      expect(page).to have_selector("input[value='my_string']")
+      expect(page).to have_css("input[value='my_string']")
     end
   end
 end

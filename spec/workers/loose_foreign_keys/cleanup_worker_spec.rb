@@ -182,6 +182,7 @@ RSpec.describe LooseForeignKeys::CleanupWorker, feature_category: :database do
         :main | :loose_foreign_keys_turbo_mode_main
         :ci   | :loose_foreign_keys_turbo_mode_ci
         :sec  | :loose_foreign_keys_turbo_mode_sec
+        :pm   | :loose_foreign_keys_turbo_mode_pm
       end
 
       with_them do
@@ -213,6 +214,7 @@ RSpec.describe LooseForeignKeys::CleanupWorker, feature_category: :database do
         :main | :loose_foreign_keys_turbo_mode_main
         :ci   | :loose_foreign_keys_turbo_mode_ci
         :sec  | :loose_foreign_keys_turbo_mode_sec
+        :pm   | :loose_foreign_keys_turbo_mode_pm
       end
 
       with_them do
@@ -240,33 +242,49 @@ RSpec.describe LooseForeignKeys::CleanupWorker, feature_category: :database do
     end
   end
 
-  describe 'record_store' do
-    context 'when the use_loose_foreign_keys_deleted_record_store flag is disabled' do
-      before do
-        stub_feature_flags(use_loose_foreign_keys_deleted_record_store: false)
-      end
+  describe 'turbo mode flag per connection name' do
+    let(:instance) { described_class.new }
 
-      it 'passes LooseForeignKeys::DeletedRecord as the record_store' do
-        expect(LooseForeignKeys::ProcessDeletedRecordsService).to receive(:new)
-          .with(hash_including(record_store: LooseForeignKeys::DeletedRecord))
-          .and_call_original
+    before do
+      allow(Gitlab::Database).to receive(:database_base_models_with_gitlab_shared)
+        .and_return(connection_name => ActiveRecord::Base)
+    end
 
-        perform_for(db: :main)
+    context 'when the connection is pm' do
+      let(:connection_name) { 'pm' }
+
+      it 'uses the pm turbo mode flag' do
+        stub_feature_flags(
+          loose_foreign_keys_turbo_mode_main: false,
+          loose_foreign_keys_turbo_mode_ci: false,
+          loose_foreign_keys_turbo_mode_sec: false,
+          loose_foreign_keys_turbo_mode_pm: true
+        )
+
+        expect(instance).to receive(:log_extra_metadata_on_done).with(:stats, a_hash_including(turbo_mode: true))
+
+        instance.perform
       end
     end
 
-    context 'when the use_loose_foreign_keys_deleted_record_store flag is enabled' do
-      before do
-        stub_feature_flags(use_loose_foreign_keys_deleted_record_store: true)
-      end
+    context 'when the connection name has no turbo mode flag' do
+      let(:connection_name) { 'unknown' }
 
-      it 'passes Gitlab::LooseForeignKeys::DeletedRecordStore as the record_store' do
-        expect(LooseForeignKeys::ProcessDeletedRecordsService).to receive(:new)
-          .with(hash_including(record_store: Gitlab::LooseForeignKeys::DeletedRecordStore))
-          .and_call_original
+      it 'does not use turbo mode' do
+        expect(instance).to receive(:log_extra_metadata_on_done).with(:stats, a_hash_including(turbo_mode: false))
 
-        perform_for(db: :main)
+        instance.perform
       end
+    end
+  end
+
+  describe 'record_store' do
+    it 'passes Gitlab::LooseForeignKeys::DeletedRecordStore as the record_store' do
+      expect(LooseForeignKeys::ProcessDeletedRecordsService).to receive(:new)
+        .with(hash_including(record_store: Gitlab::LooseForeignKeys::DeletedRecordStore))
+        .and_call_original
+
+      perform_for(db: :main)
     end
   end
 end

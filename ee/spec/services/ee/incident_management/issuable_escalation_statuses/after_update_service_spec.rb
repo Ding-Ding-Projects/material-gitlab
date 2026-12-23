@@ -113,11 +113,8 @@ RSpec.describe IncidentManagement::IssuableEscalationStatuses::AfterUpdateServic
           expect(::SystemNoteService).not_to receive(:start_escalation)
         end
 
-        if should_delete
-          expect { result }.to change { ::IncidentManagement::PendingEscalations::Issue.count }.by(-1)
-        else
-          expect { result }.not_to change { ::IncidentManagement::PendingEscalations::Issue.count }
-        end
+        expect { result }
+          .to change { ::IncidentManagement::PendingEscalations::Issue.count }.by(should_delete ? -1 : 0)
       end
     end
 

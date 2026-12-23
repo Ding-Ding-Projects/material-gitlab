@@ -59,11 +59,7 @@ RSpec.describe Admin::ApplicationSettings::RolesAndPermissionsController, :enabl
             expect(response).to have_gitlab_http_status(:ok)
           end
 
-          context 'when on SaaS' do
-            before do
-              stub_saas_features(gitlab_com_subscriptions: true)
-            end
-
+          context 'when on SaaS', :saas_gitlab_com_subscriptions do
             it 'returns a 200 status code' do
               get_method
 
@@ -119,6 +115,37 @@ RSpec.describe Admin::ApplicationSettings::RolesAndPermissionsController, :enabl
 
     it_behaves_like 'access control', [:custom_roles]
     it_behaves_like 'role existence check'
+
+    context 'when extract_admin_roles_from_member_roles is enabled' do
+      # The sync trigger copies the admin member role into admin_roles with the same id.
+      let_it_be(:admin_member_role) { create(:member_role, :admin, name: 'Admin reader') }
+      let_it_be(:role_id) { admin_member_role.id }
+
+      before do
+        stub_feature_flags(extract_admin_roles_from_member_roles: true)
+        stub_licensed_features(custom_roles: true)
+        Authz::AdminRole.where(id: role_id).update_all(name: 'Admin reader from admin_roles')
+        sign_in(admin)
+      end
+
+      it 'loads the admin role from admin_roles' do
+        get_method
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(response.body).to include('Admin reader from admin_roles')
+      end
+
+      context 'with a custom role that is not an admin role' do
+        let_it_be(:role_id) { member_role.id }
+
+        it 'loads it from member_roles' do
+          get_method
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(response.body).to include(member_role.name)
+        end
+      end
+    end
   end
 
   describe 'GET #new' do

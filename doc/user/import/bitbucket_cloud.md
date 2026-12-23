@@ -1,7 +1,7 @@
 ---
-stage: Create
+stage: GitLab Dedicated
 group: Import
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Migrate from Bitbucket Cloud
 description: "Migrate from Bitbucket Cloud to GitLab."
 ---
@@ -15,7 +15,9 @@ description: "Migrate from Bitbucket Cloud to GitLab."
 
 {{< history >}}
 
-- An **Imported** badge on some imported items [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/461210) in GitLab 17.2.
+- An {{< ui text="Imported" >}} badge on some imported items [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/461210) in GitLab 17.2.
+- Wiki import [deprecated](https://gitlab.com/gitlab-org/gitlab/-/work_items/601061) in GitLab 19.1 and [removed](https://gitlab.com/gitlab-org/gitlab/-/work_items/601065) in GitLab 19.6.
+- Issue import deprecated in GitLab 19.1 and [removed](https://gitlab.com/gitlab-org/gitlab/-/work_items/601064) in GitLab 19.6.
 
 {{< /history >}}
 
@@ -27,42 +29,44 @@ The Bitbucket Cloud importer imports a subset of items from Bitbucket Cloud.
 |:----------------------------------|:---------|
 | Repository description            | {{< yes >}} |
 | Git repository data               | {{< yes >}} |
-| Issues, including comments        | {{< yes >}} |
 | Pull requests, including comments | {{< yes >}} |
-| Milestones                        | {{< yes >}} |
-| Wiki                              | {{< yes >}} |
-| Labels                            | {{< yes >}} |
-| Milestones                        | {{< yes >}} |
 | LFS objects                       | {{< yes >}} |
+| Inline images and attachments in Markdown | {{< no >}} |
 | Pull request approvals            | {{< no >}} |
 | Approval rules                    | {{< no >}} |
+
+## Known issues
+
+- Issues are not imported. Atlassian removed Bitbucket Cloud Issues on August 20, 2026, so the importer can no longer
+  fetch them.
+  To bring your issues into GitLab, export them from Bitbucket and use the [CSV import](../project/issues/csv_import.md).
+  If you move your issues to Jira, see [Migrate from Jira](third_party_systems/jira.md).
+- Images and file attachments embedded in pull requests and pull request comments are not copied to GitLab.
+  They remain as external links pointing to the original Bitbucket-hosted URLs (for example, `bitbucket.org` or `bbuseruploads.s3.amazonaws.com`).
+  If the source Bitbucket repository is deleted, all embedded images and attachment links break permanently.
+  Before deleting the source Bitbucket repository, verify that all embedded images and attachments are accessible or preserve them separately.
+  Support for importing images and attachments is proposed in [work item 623235](https://gitlab.com/gitlab-org/gitlab/-/work_items/623235).
 
 ## Importer workflow
 
 When Bitbucket Cloud items are imported:
 
-- References to pull requests and issues are preserved.
+- Links in pull request comments to other pull requests and to files in the repository are converted to GitLab links.
+  Links to Bitbucket issues are left unchanged.
 - Repository public access is retained. If a repository is private in Bitbucket Cloud, it's created as private in GitLab.
-- Imported issues, merge requests, and comments have an **Imported** badge in GitLab.
+- Imported merge requests and comments have an {{< ui text="Imported" >}} badge in GitLab.
 
-When importing issues, pull requests, and comments, the Bitbucket Cloud importer:
+When importing pull requests and comments, the Bitbucket Cloud importer:
 
 - Uses the Bitbucket nickname of the author/assignee and tries to find the same Bitbucket identity in GitLab.
 - If they don't match or the user is not found in the GitLab database, sets the project creator (usually the current
-  user that started the import process) as the author and keeps a reference on the issue about the original Bitbucket
-  author.
+  user that started the import process) as the author and keeps a reference to the original Bitbucket author.
 
 For pull requests, the importer:
 
 - Uses the source SHA, and if it does not exist in the repository, attempts to set the source commit to the merge commit SHA.
 - Sets the merge request assignee to the author and sets reviewers with usernames matching Bitbucket identities in GitLab.
 - Sets merge requests in GitLab to be either `opened`, `closed`, or `merged`.
-
-For issues, the importer:
-
-- Adds a label corresponding to the type of issue on Bitbucket. Either `bug`, `enhancement`, `proposal`, or `task`.
-- If the issue on Bitbucket was one of `resolved`, `invalid`, `duplicate`, `wontfix`, or `closed`, closes the issue on
-  GitLab.
 
 The Bitbucket Cloud importer creates any new namespaces (groups) if they don't exist. If the namespace is taken, the
 repository is imported under the namespace of the user who started the import process.
@@ -85,23 +89,6 @@ For user contributions to be mapped, each user must complete the following befor
    username in the Bitbucket account settings.
 1. Connect your Bitbucket account in [GitLab profile service sign-in](https://gitlab.com/-/profile/account).
 
-### Generate a Bitbucket Cloud app password (removed)
-
-<!--- start_remove The following content will be removed on remove_date: '2026-08-15' -->
-
-{{< details >}}
-
-- Tier: Free, Premium, Ultimate
-- Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated
-
-{{< /details >}}
-
-This feature was [deprecated](https://gitlab.com/gitlab-org/gitlab/-/work_items/588961) in GitLab 18.9
-and [removed](https://gitlab.com/gitlab-org/gitlab/-/work_items/588961) in GitLab 19.0.
-Use [Bitbucket Cloud API token](#generate-a-bitbucket-cloud-api-token) instead.
-
-<!--- end_remove -->
-
 ### Generate a Bitbucket Cloud API token
 
 To use the import API to import a Bitbucket Cloud repository, you must create a Bitbucket Cloud API token.
@@ -109,29 +96,28 @@ To use the import API to import a Bitbucket Cloud repository, you must create a 
 To generate a Bitbucket Cloud API token:
 
 1. Go to <https://id.atlassian.com/manage-profile/security/api-tokens>.
-1. Select **Create API token with scopes**.
-1. Enter a token name and expiration date, then select **Next**.
-1. Select **Bitbucket** and then **Next**.
+1. Select {{< external-ui text="Create API token with scopes" >}}.
+1. Enter a token name and expiration date, then select {{< external-ui text="Next" >}}.
+1. Select {{< external-ui text="Bitbucket" >}} and then {{< external-ui text="Next" >}}.
 1. Select at least the following scopes:
 
    - `read:repository:bitbucket`
    - `read:pullrequest:bitbucket`
-   - `read:issue:bitbucket`
-   - `read:wiki:bitbucket`
 
-1. Select **Create token** and copy the token.
+1. Select {{< external-ui text="Create token" >}} and copy the token.
 
 ## Import your Bitbucket Cloud repositories
 
-1. In the upper-right corner, select **Create new** ({{< icon name="plus" >}}) and **New project/repository**.
-1. Select **Import project**.
+1. In the upper-right corner, select {{< ui text="Create new" >}} ({{< icon name="plus" >}}) and {{< ui text="New project/repository" >}}.
+1. Select {{< ui text="ProjectsNew|Import project" >}}.
 1. Select **Bitbucket Cloud**.
-1. Sign in to Bitbucket, then select **Grant access** to give GitLab access to your Bitbucket account.
+1. Sign in to Bitbucket, then select {{< external-ui text="Grant access" >}} to give GitLab access to your Bitbucket account.
 1. Select the projects you want to import, or import all projects. You can filter projects by name and select the
    namespace each project is imported for.
 1. To import a project:
-   - For the first time, select **Import**.
-   - Subsequent times, select **Re-import**. Specify a new name and select **Re-import** again. Re-importing creates a
+   - For the first time, select {{< ui text="Import" >}}.
+   - Subsequent times, select {{< ui text="More actions" >}} ({{< icon name="ellipsis_v" >}}) > {{< ui text="Re-import" >}}.
+     Specify a new name and select {{< ui text="Re-import" >}} again. Re-importing creates a
      new copy of the source project.
 
 ## Troubleshooting

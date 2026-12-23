@@ -6,10 +6,10 @@ require 'rspec-parameterized'
 RSpec.describe Gitlab::PerformanceBar::WithTopLevelWarnings do
   using RSpec::Parameterized::TableSyntax
 
-  subject { Module.new }
+  subject(:mod) { Module.new }
 
   before do
-    subject.singleton_class.prepend(described_class)
+    mod.singleton_class.prepend(described_class)
   end
 
   describe '#has_warnings?' do
@@ -21,8 +21,8 @@ RSpec.describe Gitlab::PerformanceBar::WithTopLevelWarnings do
     end
 
     with_them do
-      it do
-        expect(subject.has_warnings?(results)).to eq(has_warnings)
+      it 'returns whether any entry in the results data has warnings' do
+        expect(mod.has_warnings?(results)).to eq(has_warnings)
       end
     end
   end

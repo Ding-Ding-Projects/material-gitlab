@@ -6,6 +6,7 @@ module EE
       module Search
         module SearchService
           extend ::Gitlab::Utils::Override
+          include ::Gitlab::ResourceLookup
 
           override :transform_arguments
           def transform_arguments(args)
@@ -63,7 +64,7 @@ module EE
             # Only apply exclusion for blobs and wiki_blobs scopes
             return args unless %w[blobs wiki_blobs].include?(args[:scope])
 
-            project = find_project(args)
+            project = lookup_project(::Mcp::Tools::Concerns::UrlParser.unescape_and_scrub_uri(args[:project_id].to_s))
             return args unless project
 
             exclusion_rules = load_exclusion_rules(project)
@@ -78,12 +79,6 @@ module EE
             args[:search] = "#{args[:search]} #{exclusion_filters}".strip
 
             args
-          end
-
-          def find_project(args)
-            return unless args[:id]
-
-            ::Project.find_by_id(args[:id]) || ::Project.find_by_full_path(args[:id])
           end
 
           def load_exclusion_rules(project)

@@ -1,11 +1,11 @@
 import $ from 'jquery';
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
-import { GlToast } from '@gitlab/ui';
+import { parseBoolean } from '@gitlab/frontend-utils';
+import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 import createDefaultClient from '~/lib/graphql';
 import { BV_SHOW_MODAL } from '~/lib/utils/constants';
 import Translate from '~/vue_shared/translate';
-import { parseBoolean } from '~/lib/utils/common_utils';
 import DeleteLabelModal from './components/delete_label_modal.vue';
 import LabelActions from './components/label_actions.vue';
 import PromoteLabelModal from './components/promote_label_modal.vue';
@@ -20,7 +20,6 @@ import LabelManager from './label_manager';
 import ProjectLabelSubscription from './project_label_subscription';
 
 Vue.use(VueApollo);
-Vue.use(GlToast);
 
 const apolloProvider = new VueApollo({
   defaultClient: createDefaultClient(),
@@ -60,45 +59,40 @@ export function initLabelActions(el) {
     archived,
   } = el.dataset;
 
-  return new Vue({
+  return initVueApp({
     el,
     name: 'LabelActionsRoot',
     apolloProvider,
-    render(createElement) {
-      return createElement(LabelActions, {
-        props: {
-          labelId,
-          labelName,
-          labelColor,
-          labelTextColor,
-          subjectName,
-          groupName,
-          editPath,
-          promotePath,
-          destroyPath,
-          isArchived: parseBoolean(archived),
-          labelsArchiveEnabled: archived !== undefined,
-        },
-      });
+    component: LabelActions,
+    props: {
+      labelId,
+      labelName,
+      labelColor,
+      labelTextColor,
+      subjectName,
+      groupName,
+      editPath,
+      promotePath,
+      destroyPath,
+      isArchived: parseBoolean(archived),
+      labelsArchiveEnabled: archived !== undefined,
     },
   });
 }
 
 export function initLabelsActions() {
-  document.querySelectorAll('.js-vue-label-actions').forEach(initLabelActions);
+  document.querySelectorAll('.js-vue-label-actions').forEach((el) => initLabelActions(el));
 }
 
 export function initLabels() {
   if ($('.prioritized-labels').length) {
     new LabelManager(); // eslint-disable-line no-new
   }
-  $('.js-label-subscription').each((i, el) => {
-    const $el = $(el);
-
-    if ($el.find('.dropdown-group-label').length) {
-      new GroupLabelSubscription($el); // eslint-disable-line no-new
+  document.querySelectorAll('.js-label-subscription').forEach((el) => {
+    if (el.querySelector('.dropdown-group-label')) {
+      new GroupLabelSubscription(el); // eslint-disable-line no-new
     } else {
-      new ProjectLabelSubscription($el); // eslint-disable-line no-new
+      new ProjectLabelSubscription(el); // eslint-disable-line no-new
     }
   });
 
@@ -111,14 +105,13 @@ export function initLabels() {
   initLabelsActions();
 }
 
-export function initLabelIndex() {
-  Vue.use(Translate);
-
-  initLabels();
-  initDeleteLabelModal();
+export function initPromoteLabelModal() {
+  // The page renders the mount point only when the project has labels or an active filter.
+  const el = document.getElementById('js-promote-label-modal');
+  if (!el) return null;
 
   return new Vue({
-    el: '#js-promote-label-modal',
+    el,
     name: 'PromoteLabelModal',
     data() {
       return {
@@ -135,7 +128,7 @@ export function initLabelIndex() {
       eventHub.$on(EVENT_OPEN_PROMOTE_LABEL_MODAL, this.openModal);
       eventHub.$emit('promoteLabelModal.mounted');
     },
-    beforeDestroy() {
+    beforeUnmount() {
       eventHub.$off(EVENT_OPEN_PROMOTE_LABEL_MODAL, this.openModal);
     },
     methods: {
@@ -153,6 +146,14 @@ export function initLabelIndex() {
       });
     },
   });
+}
+
+export function initLabelIndex() {
+  Vue.use(Translate);
+
+  initLabels();
+  initDeleteLabelModal();
+  initPromoteLabelModal();
 }
 
 export function initAdminLabels() {

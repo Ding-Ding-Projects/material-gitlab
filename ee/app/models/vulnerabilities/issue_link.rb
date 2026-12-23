@@ -2,8 +2,6 @@
 
 module Vulnerabilities
   class IssueLink < ::SecApplicationRecord
-    include EachBatch
-
     self.table_name = 'vulnerability_issue_links'
 
     after_commit :trigger_vulnerability_webhook_event, on: :create

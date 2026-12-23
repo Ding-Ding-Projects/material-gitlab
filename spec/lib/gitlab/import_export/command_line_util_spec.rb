@@ -49,8 +49,8 @@ RSpec.describe Gitlab::ImportExport::CommandLineUtil, feature_category: :importe
       File.symlink('file.txt', "#{source_dir}/.git/.symlink")
       File.symlink('file.txt', "#{source_dir}/folder/.symlink")
       archive_file = File.join(archive_dir, 'symlink_archive.tar.gz')
-      subject.public_send(compression, archive: archive_file, dir: source_dir)
-      subject.public_send(decompression, archive: archive_file, dir: target_dir)
+      mock_class.public_send(compression, archive: archive_file, dir: source_dir)
+      mock_class.public_send(decompression, archive: archive_file, dir: target_dir)
 
       expect(File).to exist("#{target_dir}/file.txt")
       expect(File).to exist("#{target_dir}/folder/file.txt")
@@ -90,8 +90,8 @@ RSpec.describe Gitlab::ImportExport::CommandLineUtil, feature_category: :importe
       File.mkfifo("#{source_dir}/pipe")
 
       archive_file = File.join(archive_dir, 'file_with_pipes.tar.gz')
-      subject.public_send(compression, archive: archive_file, dir: source_dir)
-      subject.public_send(decompression, archive: archive_file, dir: target_dir)
+      mock_class.public_send(compression, archive: archive_file, dir: source_dir)
+      mock_class.public_send(decompression, archive: archive_file, dir: target_dir)
 
       expect(File).to exist("#{target_dir}/file.txt")
       expect(File).not_to exist("#{target_dir}/pipe")
@@ -107,9 +107,9 @@ RSpec.describe Gitlab::ImportExport::CommandLineUtil, feature_category: :importe
       let(:local) { true }
 
       it 'copies the file' do
-        expect(subject).to receive(:copy_files).with(:path, upload_path)
+        expect(mock_class).to receive(:copy_files).with(:path, upload_path)
 
-        subject.download_or_copy_upload(uploader, upload_path)
+        mock_class.download_or_copy_upload(uploader, upload_path)
       end
     end
 
@@ -117,9 +117,9 @@ RSpec.describe Gitlab::ImportExport::CommandLineUtil, feature_category: :importe
       let(:local) { false }
 
       it 'downloads the file' do
-        expect(subject).to receive(:download).with(:url, upload_path, size_limit: 0)
+        expect(mock_class).to receive(:download).with(:url, upload_path, size_limit: 0)
 
-        subject.download_or_copy_upload(uploader, upload_path)
+        mock_class.download_or_copy_upload(uploader, upload_path)
       end
     end
   end
@@ -143,7 +143,7 @@ RSpec.describe Gitlab::ImportExport::CommandLineUtil, feature_category: :importe
 
         it 'gets the contents' do
           Tempfile.create('test') do |file|
-            subject.download(url, file.path)
+            mock_class.download(url, file.path)
             expect(file.read).to eq(File.open('spec/fixtures/rails_sample.tif').read)
           end
         end
@@ -154,20 +154,20 @@ RSpec.describe Gitlab::ImportExport::CommandLineUtil, feature_category: :importe
           )
 
           Tempfile.create('test') do |file|
-            subject.download(url, file.path)
+            mock_class.download(url, file.path)
           end
         end
 
         it 'does not get the content over the size_limit' do
           Tempfile.create('test') do |file|
-            subject.download(url, file.path, size_limit: 300.kilobytes)
+            mock_class.download(url, file.path, size_limit: 300.kilobytes)
             expect(file.read).to eq('')
           end
         end
 
         it 'gets the content within the size_limit' do
           Tempfile.create('test') do |file|
-            subject.download(url, file.path, size_limit: 400.kilobytes)
+            mock_class.download(url, file.path, size_limit: 400.kilobytes)
             expect(file.read).to eq(File.open('spec/fixtures/rails_sample.tif').read)
           end
         end
@@ -181,7 +181,7 @@ RSpec.describe Gitlab::ImportExport::CommandLineUtil, feature_category: :importe
             expect(::Import::Framework::Logger).to receive(:warn)
 
             Tempfile.create('test') do |file|
-              subject.download(url, file.path)
+              mock_class.download(url, file.path)
             end
           end
         end
@@ -193,7 +193,7 @@ RSpec.describe Gitlab::ImportExport::CommandLineUtil, feature_category: :importe
 
           it 'throws an error' do
             Tempfile.create('test') do |file|
-              expect { subject.download(url, file.path) }.to raise_error(Gitlab::ImportExport::Error)
+              expect { mock_class.download(url, file.path) }.to raise_error(Gitlab::ImportExport::Error)
             end
           end
         end
@@ -219,7 +219,7 @@ RSpec.describe Gitlab::ImportExport::CommandLineUtil, feature_category: :importe
 
       it 'throws a blocked url error' do
         Tempfile.create('test') do |file|
-          expect { subject.download(url, file.path) }.to raise_error(Gitlab::HTTP::BlockedUrlError)
+          expect { mock_class.download(url, file.path) }.to raise_error(Gitlab::HTTP::BlockedUrlError)
         end
       end
 
@@ -243,7 +243,7 @@ RSpec.describe Gitlab::ImportExport::CommandLineUtil, feature_category: :importe
 
         it 'gets the content' do
           Tempfile.create('test') do |file|
-            subject.download(url, file.path)
+            mock_class.download(url, file.path)
             expect(file.read).to eq(File.open('spec/fixtures/rails_sample.tif').read)
           end
         end
@@ -258,14 +258,14 @@ RSpec.describe Gitlab::ImportExport::CommandLineUtil, feature_category: :importe
       tempfile = Tempfile.new('test', path)
       filename = File.basename(tempfile.path)
 
-      subject.gzip(dir: path, filename: filename)
+      mock_class.gzip(dir: path, filename: filename)
 
-      expect(File.exist?("#{tempfile.path}.gz")).to eq(true)
+      expect(File.exist?("#{tempfile.path}.gz")).to be(true)
     end
 
     context 'when exception occurs' do
       it 'raises an exception' do
-        expect { subject.gzip(dir: path, filename: 'test') }
+        expect { mock_class.gzip(dir: path, filename: 'test') }
           .to raise_error(
             Gitlab::ImportExport::Error,
             %r{File compression or decompression failed. Command exited with error code 1: gzip}
@@ -282,14 +282,14 @@ RSpec.describe Gitlab::ImportExport::CommandLineUtil, feature_category: :importe
       gz_filepath = "spec/fixtures/bulk_imports/gz/#{filename}"
       FileUtils.copy_file(gz_filepath, File.join(path, filename))
 
-      subject.gunzip(dir: path, filename: filename)
+      mock_class.gunzip(dir: path, filename: filename)
 
-      expect(File.exist?(File.join(path, 'labels.ndjson'))).to eq(true)
+      expect(File.exist?(File.join(path, 'labels.ndjson'))).to be(true)
     end
 
     context 'when exception occurs' do
       it 'raises an exception' do
-        expect { subject.gunzip(dir: path, filename: 'test') }
+        expect { mock_class.gunzip(dir: path, filename: 'test') }
           .to raise_error(
             Gitlab::ImportExport::Error,
             %r{File compression or decompression failed. Command exited with error code 1: gzip}
@@ -302,10 +302,10 @@ RSpec.describe Gitlab::ImportExport::CommandLineUtil, feature_category: :importe
     it 'archives a folder without compression' do
       archive_file = File.join(archive_dir, 'archive.tar')
 
-      result = subject.tar_cf(archive: archive_file, dir: source_dir)
+      result = mock_class.tar_cf(archive: archive_file, dir: source_dir)
 
-      expect(result).to eq(true)
-      expect(File.exist?(archive_file)).to eq(true)
+      expect(result).to be(true)
+      expect(File.exist?(archive_file)).to be(true)
     end
 
     context 'when something goes wrong' do
@@ -329,15 +329,15 @@ RSpec.describe Gitlab::ImportExport::CommandLineUtil, feature_category: :importe
     it_behaves_like 'deletes pipes', :tar_czf, :untar_zxf
 
     it 'has the right mask for project.json' do
-      subject.untar_zxf(archive: tar_archive_fixture, dir: target_dir)
+      mock_class.untar_zxf(archive: tar_archive_fixture, dir: target_dir)
 
-      expect(file_permissions("#{target_dir}/project.json")).to eq(0755) # originally 777
+      expect(file_permissions("#{target_dir}/project.json")).to eq(0o755) # originally 777
     end
 
     it 'has the right mask for uploads' do
-      subject.untar_zxf(archive: tar_archive_fixture, dir: target_dir)
+      mock_class.untar_zxf(archive: tar_archive_fixture, dir: target_dir)
 
-      expect(file_permissions("#{target_dir}/uploads")).to eq(0755) # originally 555
+      expect(file_permissions("#{target_dir}/uploads")).to eq(0o755) # originally 555
     end
   end
 
@@ -353,14 +353,14 @@ RSpec.describe Gitlab::ImportExport::CommandLineUtil, feature_category: :importe
       archive_file = File.join(archive_dir, 'archive.tar')
 
       FileUtils.copy_file(tar_archive_fixture, File.join(archive_dir, filename))
-      subject.gunzip(dir: archive_dir, filename: filename)
+      mock_class.gunzip(dir: archive_dir, filename: filename)
 
-      result = subject.untar_xf(archive: archive_file, dir: archive_dir)
+      result = mock_class.untar_xf(archive: archive_file, dir: archive_dir)
 
-      expect(result).to eq(true)
-      expect(File.exist?(archive_file)).to eq(true)
-      expect(File.exist?(File.join(archive_dir, 'project.json'))).to eq(true)
-      expect(Dir.exist?(File.join(archive_dir, 'uploads'))).to eq(true)
+      expect(result).to be(true)
+      expect(File.exist?(archive_file)).to be(true)
+      expect(File.exist?(File.join(archive_dir, 'project.json'))).to be(true)
+      expect(Dir.exist?(File.join(archive_dir, 'uploads'))).to be(true)
     end
 
     context 'when something goes wrong' do
@@ -387,7 +387,7 @@ RSpec.describe Gitlab::ImportExport::CommandLineUtil, feature_category: :importe
           end
         end.new
 
-        expect(klass.tar_czf(archive: 'test', dir: 'test')).to eq(false)
+        expect(klass.tar_czf(archive: 'test', dir: 'test')).to be(false)
         expect(klass.shared.errors).to eq(['Command exited with error code 1: Error'])
       end
     end

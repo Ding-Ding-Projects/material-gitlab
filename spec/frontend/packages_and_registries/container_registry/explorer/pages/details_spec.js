@@ -6,6 +6,7 @@ import { helpPagePath } from '~/helpers/help_page_helper';
 
 import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
+import { createAlert } from '~/alert';
 import axios from '~/lib/utils/axios_utils';
 import DeleteImage from '~/packages_and_registries/container_registry/explorer/components/delete_image.vue';
 import DeleteAlert from '~/packages_and_registries/container_registry/explorer/components/details_page/delete_alert.vue';
@@ -20,6 +21,7 @@ import {
   ALERT_DANGER_IMAGE,
   MISSING_OR_DELETED_IMAGE_TITLE,
   MISSING_OR_DELETED_IMAGE_MESSAGE,
+  FETCH_IMAGES_LIST_ERROR_MESSAGE,
 } from '~/packages_and_registries/container_registry/explorer/constants';
 import getContainerRepositoryDetailsQuery from '~/packages_and_registries/container_registry/explorer/graphql/queries/get_container_repository_details.query.graphql';
 
@@ -32,6 +34,8 @@ import {
   graphQLEmptyImageDetailsMock,
 } from '../mock_data';
 import { DeleteModal } from '../stubs';
+
+jest.mock('~/alert');
 
 describe('Details Page', () => {
   let wrapper;
@@ -114,6 +118,16 @@ describe('Details Page', () => {
     });
   });
 
+  describe('when the image details query fails', () => {
+    it('shows an alert', async () => {
+      mountComponent({ resolver: jest.fn().mockRejectedValue(new Error('error')) });
+
+      await waitForApolloRequestRender();
+
+      expect(createAlert).toHaveBeenCalledWith({ message: FETCH_IMAGES_LIST_ERROR_MESSAGE });
+    });
+  });
+
   describe('when the image does not exist', () => {
     it('does not show the default ui', async () => {
       mountComponent({ resolver: jest.fn().mockResolvedValue(graphQLEmptyImageDetailsMock) });
@@ -147,6 +161,36 @@ describe('Details Page', () => {
 
       expect(findTagsList().exists()).toBe(true);
     });
+
+    describe.each`
+      isSelfArchived | archiveProject | showArchivedHint
+      ${true}        | ${true}        | ${true}
+      ${true}        | ${false}       | ${false}
+      ${false}       | ${true}        | ${false}
+    `(
+      'when isSelfArchived is $isSelfArchived and archiveProject is $archiveProject',
+      ({ isSelfArchived, archiveProject, showArchivedHint }) => {
+        beforeEach(async () => {
+          mountComponent({
+            resolver: jest.fn().mockResolvedValue(
+              graphQLImageDetailsMock({
+                project: {
+                  ...containerRepositoryMock.project,
+                  isSelfArchived,
+                  userPermissions: { archiveProject },
+                },
+              }),
+            ),
+          });
+
+          await waitForApolloRequestRender();
+        });
+
+        it(`sets showArchivedHint to ${showArchivedHint}`, () => {
+          expect(findTagsList().props('showArchivedHint')).toBe(showArchivedHint);
+        });
+      },
+    );
   });
 
   describe('modal', () => {
@@ -257,30 +301,37 @@ describe('Details Page', () => {
       });
     });
 
-    it('when metadata database is enabled `showAdminTip` prop is to false', async () => {
-      const config = {
-        isAdmin: true,
-        isMetadataDatabaseEnabled: true,
-      };
+    describe('when metadata database is enabled', () => {
+      beforeEach(async () => {
+        const config = {
+          isAdmin: true,
+          isMetadataDatabaseEnabled: true,
+        };
 
-      mountComponent({
-        options: {
-          data: () => ({
-            deleteAlertType,
-          }),
-        },
-        config,
+        mountComponent({
+          options: {
+            data: () => ({
+              deleteAlertType,
+            }),
+          },
+          config,
+        });
+
+        await waitForApolloRequestRender();
       });
 
-      await waitForApolloRequestRender();
-
-      expect(findDeleteAlert().props()).toEqual({
-        isAdmin: true,
-        deleteAlertType,
-        garbageCollectionHelpPagePath: helpPagePath('administration/packages/container_registry', {
-          anchor: 'container-registry-garbage-collection',
-        }),
-        showAdminTip: false,
+      it('`showAdminTip` prop is to false', () => {
+        expect(findDeleteAlert().props()).toEqual({
+          isAdmin: true,
+          deleteAlertType,
+          garbageCollectionHelpPagePath: helpPagePath(
+            'administration/packages/container_registry',
+            {
+              anchor: 'container-registry-garbage-collection',
+            },
+          ),
+          showAdminTip: false,
+        });
       });
     });
   });

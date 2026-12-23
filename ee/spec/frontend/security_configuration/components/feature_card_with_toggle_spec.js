@@ -43,7 +43,6 @@ describe('FeatureCardWithToggle', () => {
 
   const createComponent = ({
     initialValue = true,
-    provide = {},
     feature = defaultFeature,
     mutationHandlerImpl,
     toastShow = jest.fn(),
@@ -51,7 +50,7 @@ describe('FeatureCardWithToggle', () => {
     mutationHandler = mutationHandlerImpl || jest.fn().mockResolvedValue(mockMutationResponse());
 
     wrapper = shallowMountExtended(FeatureCardWithToggle, {
-      provide: { ...defaultProvide, ...provide },
+      provide: defaultProvide,
       propsData: {
         feature,
         mutation: SetCvsForContainerScanningMutation,
@@ -84,32 +83,48 @@ describe('FeatureCardWithToggle', () => {
     });
 
     describe('status indicator', () => {
-      it('shows enabled status when toggle is on', () => {
-        createComponent({ initialValue: true });
+      describe('when toggle is on', () => {
+        beforeEach(() => {
+          createComponent({ initialValue: true });
+        });
 
-        expect(findFeatureStatus().text()).toContain('Enabled');
+        it('shows enabled status', () => {
+          expect(findFeatureStatus().text()).toContain('Enabled');
+        });
       });
 
-      it('shows not enabled status when toggle is off', () => {
-        createComponent({ initialValue: false });
+      describe('when toggle is off', () => {
+        beforeEach(() => {
+          createComponent({ initialValue: false });
+        });
 
-        expect(findFeatureStatus().text()).toContain('Not enabled');
+        it('shows not enabled status', () => {
+          expect(findFeatureStatus().text()).toContain('Not enabled');
+        });
       });
     });
 
     describe('help link', () => {
-      it('renders a Learn more link when helpPath is present', () => {
-        createComponent();
+      describe('when helpPath is present', () => {
+        beforeEach(() => {
+          createComponent();
+        });
 
-        expect(findHelpLink().attributes('href')).toBe(defaultFeature.helpPath);
-        expect(findHelpLink().attributes('target')).toBe('_blank');
-        expect(findHelpLink().text()).toContain('Learn more');
+        it('renders a Learn more link', () => {
+          expect(findHelpLink().attributes('href')).toBe(defaultFeature.helpPath);
+          expect(findHelpLink().attributes('target')).toBe('_blank');
+          expect(findHelpLink().text()).toContain('Learn more');
+        });
       });
 
-      it('does not render a Learn more link when helpPath is missing', () => {
-        createComponent({ feature: { ...defaultFeature, helpPath: undefined } });
+      describe('when helpPath is missing', () => {
+        beforeEach(() => {
+          createComponent({ feature: { ...defaultFeature, helpPath: undefined } });
+        });
 
-        expect(findHelpLink().exists()).toBe(false);
+        it('does not render a Learn more link', () => {
+          expect(findHelpLink().exists()).toBe(false);
+        });
       });
     });
   });
@@ -245,21 +260,25 @@ describe('FeatureCardWithToggle', () => {
       expect(findAlert().exists()).toBe(true);
     });
 
-    it('dismisses error alert when dismissed', async () => {
-      createComponent({
-        mutationHandlerImpl: jest
-          .fn()
-          .mockResolvedValue(mockMutationResponse(true, ['Something went wrong'])),
+    describe('when the error alert is dismissed', () => {
+      beforeEach(() => {
+        createComponent({
+          mutationHandlerImpl: jest
+            .fn()
+            .mockResolvedValue(mockMutationResponse(true, ['Something went wrong'])),
+        });
       });
 
-      findToggle().vm.$emit('change', false);
-      await waitForPromises();
+      it('dismisses error alert', async () => {
+        findToggle().vm.$emit('change', false);
+        await waitForPromises();
 
-      expect(findAlert().exists()).toBe(true);
+        expect(findAlert().exists()).toBe(true);
 
-      await findAlert().vm.$emit('dismiss');
+        await findAlert().vm.$emit('dismiss');
 
-      expect(findAlert().exists()).toBe(false);
+        expect(findAlert().exists()).toBe(false);
+      });
     });
   });
 });

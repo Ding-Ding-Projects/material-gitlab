@@ -10,9 +10,7 @@ RSpec.describe Security::SecretDetection::PartnerTokens::HerokuClient, feature_c
   let(:valid_token) { 'HRKU-00000000-0000-0000-0000-000000000000' }
   let(:response) { instance_double(Net::HTTPResponse) }
 
-  it_behaves_like 'a partner token client',
-    http_method: :get,
-    malformed_tokens: ['not-a-real-token', '', nil]
+  it_behaves_like 'a partner token client', http_method: :get
 
   describe '#verify_token' do
     context 'when the vendor reports the token active' do

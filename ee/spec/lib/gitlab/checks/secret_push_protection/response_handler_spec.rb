@@ -137,6 +137,15 @@ RSpec.describe Gitlab::Checks::SecretPushProtection::ResponseHandler, feature_ca
           .and increment_usage_metrics('counts.count_total_detect_secret_type_on_push_monthly')
           .and raise_error(::Gitlab::GitAccess::ForbiddenError)
       end
+
+      it 'logs the push blocked audit event with the finding details' do
+        expect(response_handler.audit_logger).to receive(:log_spp_push_blocked).with(
+          [{ commit_id: new_commit, file_path: '.env', secret_type: 'gitlab_personal_access_token' }]
+        )
+
+        expect { response_handler.format_response(response, lookup_map) }
+          .to raise_error(::Gitlab::GitAccess::ForbiddenError)
+      end
     end
 
     context 'when response status is FOUND_WITH_ERRORS' do
@@ -221,6 +230,18 @@ RSpec.describe Gitlab::Checks::SecretPushProtection::ResponseHandler, feature_ca
           .and raise_error(::Gitlab::GitAccess::ForbiddenError)
       end
 
+      it 'logs the push blocked audit event and omits the scan error finding' do
+        expect(response_handler.audit_logger).to receive(:log_spp_push_blocked).with(
+          [
+            { commit_id: new_commit, file_path: '.env', secret_type: 'gitlab_personal_access_token' },
+            { commit_id: new_commit, file_path: 'to_modify.txt', secret_type: 'gitlab_personal_access_token' }
+          ]
+        )
+
+        expect { response_handler.format_response(response, lookup_map) }
+          .to raise_error(::Gitlab::GitAccess::ForbiddenError)
+      end
+
       it 'raises ForbiddenError with errors message and logs found secrets with errors' do
         expect { response_handler.format_response(response, lookup_map) }
           .to raise_error(::Gitlab::GitAccess::ForbiddenError) do |error|
@@ -261,6 +282,45 @@ RSpec.describe Gitlab::Checks::SecretPushProtection::ResponseHandler, feature_ca
             expect(error.message).to include(format(error_messages[:blob_timed_out_error],
               payload_id: "some_timeout_blob"))
           end
+      end
+    end
+
+    context 'when a secret is in a blob that could not be mapped to a commit' do
+      let(:found_on_unmapped_blob) do
+        ::Gitlab::SecretDetection::Core::Finding.new(
+          'unmapped_blob',
+          ::Gitlab::SecretDetection::Core::Status::FOUND,
+          1,
+          "gitlab_personal_access_token",
+          "GitLab personal access token"
+        )
+      end
+
+      let(:error_on_mapped_blob) do
+        ::Gitlab::SecretDetection::Core::Finding.new(
+          blob_2_reference,
+          ::Gitlab::SecretDetection::Core::Status::SCAN_ERROR
+        )
+      end
+
+      let(:response) do
+        ::Gitlab::SecretDetection::Core::Response.new(
+          status: ::Gitlab::SecretDetection::Core::Status::FOUND_WITH_ERRORS,
+          results: [found_on_unmapped_blob, error_on_mapped_blob]
+        )
+      end
+
+      let(:lookup_map) do
+        { blob_2_reference => [{ commit_id: new_commit, path: '.env' }] }
+      end
+
+      it 'records the secret without a commit or a file path' do
+        expect(response_handler.audit_logger).to receive(:log_spp_push_blocked).with(
+          [{ commit_id: nil, file_path: nil, secret_type: 'gitlab_personal_access_token' }]
+        )
+
+        expect { response_handler.format_response(response, lookup_map) }
+          .to raise_error(::Gitlab::GitAccess::ForbiddenError)
       end
     end
 
@@ -461,72 +521,6 @@ RSpec.describe Gitlab::Checks::SecretPushProtection::ResponseHandler, feature_ca
             expect(error.message).to include("Secret leaked in blob: #{unmapped_blob_id}")
             expect(error.message).to include("line:1 | GitLab personal access token")
             expect(error.message).not_to include("commit")
-          end
-      end
-    end
-
-    context 'when two files has same content, but one is excluded' do
-      let(:finding) do
-        ::Gitlab::SecretDetection::Core::Finding.new(
-          blob_2_reference,
-          ::Gitlab::SecretDetection::Core::Status::FOUND,
-          1,
-          "gitlab_personal_access_token",
-          "Gitlab personal access token"
-        )
-      end
-
-      let(:response) do
-        ::Gitlab::SecretDetection::Core::Response.new(
-          status: ::Gitlab::SecretDetection::Core::Status::FOUND,
-          results: [finding]
-        )
-      end
-
-      let(:excluded_path) do
-        Gitlab::Git::ChangedPath.new(
-          path: ".env",
-          status: :ADDED,
-          new_blob_id: blob_2_reference,
-          commit_id: new_commit,
-          old_path: ".env",
-          old_blob_id: "0000000000000000000000000000000000000000",
-          old_mode: "000000",
-          new_mode: "100644"
-        )
-      end
-
-      let(:non_excluded_path) do
-        Gitlab::Git::ChangedPath.new(
-          path: "config.yml",
-          status: :ADDED,
-          new_blob_id: blob_2_reference,
-          commit_id: "another_commit_sha",
-          old_path: "config.yml",
-          old_blob_id: "0000000000000000000000000000000000000000",
-          old_mode: "000000",
-          new_mode: "100644"
-        )
-      end
-
-      let(:lookup_map) do
-        {
-          blob_2_reference => [
-            {
-              commit_id: excluded_path.commit_id,
-              path: excluded_path.path
-            }
-          ]
-        }
-      end
-
-      it 'only includes findings from the non-excluded path' do
-        expect { response_handler.format_response(response, lookup_map) }
-          .to raise_error(::Gitlab::GitAccess::ForbiddenError) do |error|
-            expect(error.message).to include(new_commit)
-            expect(error.message).to include('.env')
-            expect(error.message).not_to include('another_commit_sha')
-            expect(error.message).not_to include('config.yml')
           end
       end
     end

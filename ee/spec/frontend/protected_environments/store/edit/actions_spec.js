@@ -1,4 +1,9 @@
 import MockAdapter from 'axios-mock-adapter';
+import {
+  HTTP_STATUS_OK,
+  HTTP_STATUS_INTERNAL_SERVER_ERROR,
+  HTTP_STATUS_UNPROCESSABLE_ENTITY,
+} from '@gitlab/frontend-utils';
 import testAction from 'helpers/vuex_action_helper';
 import {
   fetchProtectedEnvironments,
@@ -17,8 +22,8 @@ import {
 } from 'ee/protected_environments/store/edit/actions';
 import * as types from 'ee/protected_environments/store/edit/mutation_types';
 import { state } from 'ee/protected_environments/store/edit/state';
+import { createAlert } from '~/alert';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK, HTTP_STATUS_INTERNAL_SERVER_ERROR } from '~/lib/utils/http_status';
 import {
   DEPLOYER_RULE_KEY,
   RULE_KEYS,
@@ -26,6 +31,8 @@ import {
   INHERITED_GROUPS,
 } from 'ee/protected_environments/constants';
 import { MAINTAINER_ACCESS_LEVEL, DEVELOPER_ACCESS_LEVEL } from '../../constants';
+
+jest.mock('~/alert');
 
 describe('ee/protected_environments/store/edit/actions', () => {
   let mockedState;
@@ -276,30 +283,47 @@ describe('ee/protected_environments/store/edit/actions', () => {
       environment = { name: 'staging' };
     });
 
-    it('filters out all null attributes for rule updating', () => {
-      const rule = {
-        id: 1,
-        group_id: 1,
-        user_id: null,
-        access_level: null,
-        group_inheritance_type: '1',
-      };
-      const updatedRule = { id: 1, group_id: 1, group_inheritance_type: '1' };
+    const rule = {
+      id: 1,
+      group_id: 1,
+      user_id: null,
+      access_level: null,
+      group_inheritance_type: '1',
+    };
+    const updatedRule = { id: 1, group_id: 1, group_inheritance_type: '1' };
+
+    const callUpdateRule = ({ updated }) => {
+      const commit = jest.fn();
+      const dispatch = jest.fn().mockResolvedValue(updated);
 
       mockedState.editingRules = { [rule.id]: rule };
 
-      return testAction(
-        updateRule,
+      return updateRule(
+        { dispatch, state: mockedState, commit },
         { environment, rule, ruleKey: DEPLOYER_RULE_KEY },
-        mockedState,
-        [{ type: types.RECEIVE_RULE_UPDATED, payload: rule }],
-        [
-          {
-            type: 'updateEnvironment',
-            payload: { ...environment, [DEPLOYER_RULE_KEY]: [updatedRule] },
-          },
-        ],
-      );
+      ).then(() => ({ commit, dispatch }));
+    };
+
+    it('filters out all null attributes for rule updating', async () => {
+      const { commit, dispatch } = await callUpdateRule({ updated: true });
+
+      expect(dispatch).toHaveBeenCalledWith('updateEnvironment', {
+        ...environment,
+        [DEPLOYER_RULE_KEY]: [updatedRule],
+      });
+      expect(commit).toHaveBeenCalledWith(types.RECEIVE_RULE_UPDATED, rule);
+    });
+
+    describe('when the update fails', () => {
+      let commit;
+
+      beforeEach(async () => {
+        ({ commit } = await callUpdateRule({ updated: false }));
+      });
+
+      it('keeps the rule in edit mode', () => {
+        expect(commit).not.toHaveBeenCalled();
+      });
     });
   });
 
@@ -329,6 +353,17 @@ describe('ee/protected_environments/store/edit/actions', () => {
       );
     });
 
+    it('resolves to true on success', async () => {
+      mock.onPut(url, environment).replyOnce(HTTP_STATUS_OK, environment);
+
+      await expect(
+        updateEnvironment(
+          { state: mockedState, commit: jest.fn(), dispatch: jest.fn() },
+          environment,
+        ),
+      ).resolves.toBe(true);
+    });
+
     it('successfully retains the error', () => {
       mock.onPut(url, environment).replyOnce(HTTP_STATUS_INTERNAL_SERVER_ERROR);
 
@@ -344,6 +379,74 @@ describe('ee/protected_environments/store/edit/actions', () => {
         ],
         [],
       );
+    });
+
+    describe('when the request fails', () => {
+      const context = () => ({ state: mockedState, commit: jest.fn(), dispatch: jest.fn() });
+
+      it('resolves to false and shows the server validation message', async () => {
+        mock.onPut(url, environment).replyOnce(HTTP_STATUS_UNPROCESSABLE_ENTITY, {
+          message: ['Deploy access levels is too short (minimum is 1 character)'],
+        });
+
+        await expect(updateEnvironment(context(), environment)).resolves.toBe(false);
+
+        expect(createAlert).toHaveBeenCalledWith({
+          message:
+            'Failed to update the protected environment. Deploy access levels is too short (minimum is 1 character)',
+        });
+      });
+
+      describe('when the response carries no message', () => {
+        beforeEach(async () => {
+          mock.onPut(url, environment).replyOnce(HTTP_STATUS_INTERNAL_SERVER_ERROR);
+
+          await updateEnvironment(context(), environment);
+        });
+
+        it('shows a generic message', () => {
+          expect(createAlert).toHaveBeenCalledWith({
+            message: 'Failed to update the protected environment.',
+          });
+        });
+      });
+
+      it('ignores server details that are not strings', async () => {
+        mock.onPut(url, environment).replyOnce(HTTP_STATUS_UNPROCESSABLE_ENTITY, {
+          message: { deploy_access_levels: ['is too short'] },
+        });
+
+        await updateEnvironment(context(), environment);
+
+        expect(createAlert).toHaveBeenCalledWith({
+          message: 'Failed to update the protected environment.',
+        });
+      });
+
+      it('escapes markup in the server detail', async () => {
+        mock.onPut(url, environment).replyOnce(HTTP_STATUS_UNPROCESSABLE_ENTITY, {
+          message: ['Name <b>is</b> invalid'],
+        });
+
+        await updateEnvironment(context(), environment);
+
+        expect(createAlert).toHaveBeenCalledWith({
+          message: 'Failed to update the protected environment. Name &lt;b&gt;is&lt;/b&gt; invalid',
+        });
+      });
+
+      it('joins several string details into one sentence', async () => {
+        mock.onPut(url, environment).replyOnce(HTTP_STATUS_UNPROCESSABLE_ENTITY, {
+          message: ['Name is invalid', 'Deploy access levels is too short'],
+        });
+
+        await updateEnvironment(context(), environment);
+
+        expect(createAlert).toHaveBeenCalledWith({
+          message:
+            'Failed to update the protected environment. Name is invalid, Deploy access levels is too short',
+        });
+      });
     });
   });
 
@@ -417,18 +520,20 @@ describe('ee/protected_environments/store/edit/actions', () => {
       rule = { group_id: 5 };
     });
 
-    it.each`
+    describe.each`
       value    | result
       ${false} | ${NON_INHERITED_GROUPS}
       ${true}  | ${INHERITED_GROUPS}
-    `('sets group inheritance to $result when passed $value', ({ value, result }) => {
-      return testAction({
-        action: updateApproverInheritance,
-        mockedState,
-        payload: { rule, value },
-        expectedMutations: [
-          { type: types.EDIT_RULE, payload: { ...rule, group_inheritance_type: result } },
-        ],
+    `('when passed $value', ({ value, result }) => {
+      it(`sets group inheritance to ${result}`, () => {
+        return testAction({
+          action: updateApproverInheritance,
+          mockedState,
+          payload: { rule, value },
+          expectedMutations: [
+            { type: types.EDIT_RULE, payload: { ...rule, group_inheritance_type: result } },
+          ],
+        });
       });
     });
   });
@@ -456,7 +561,7 @@ describe('ee/protected_environments/store/edit/actions', () => {
       const environment = {
         name: 'staging',
       };
-      mock.onDelete(url, environment).replyOnce(HTTP_STATUS_OK);
+      mock.onDelete(url).replyOnce(HTTP_STATUS_OK);
 
       return testAction(
         unprotectEnvironment,
@@ -474,7 +579,7 @@ describe('ee/protected_environments/store/edit/actions', () => {
       const environment = {
         name: 'staging',
       };
-      mock.onDelete(url, environment).replyOnce(HTTP_STATUS_INTERNAL_SERVER_ERROR);
+      mock.onDelete(url).replyOnce(HTTP_STATUS_INTERNAL_SERVER_ERROR);
 
       return testAction(
         unprotectEnvironment,
@@ -486,6 +591,20 @@ describe('ee/protected_environments/store/edit/actions', () => {
         ],
         [],
       );
+    });
+
+    it('shows an alert on failure', async () => {
+      const environment = { name: 'staging' };
+      mock.onDelete(url).replyOnce(HTTP_STATUS_INTERNAL_SERVER_ERROR);
+
+      await unprotectEnvironment(
+        { state: mockedState, commit: jest.fn(), dispatch: jest.fn() },
+        environment,
+      );
+
+      expect(createAlert).toHaveBeenCalledWith({
+        message: 'Failed to unprotect the environment.',
+      });
     });
 
     it('redirects to previous page after deleting if current page is empty', () => {
@@ -502,7 +621,7 @@ describe('ee/protected_environments/store/edit/actions', () => {
         totalPages: 2,
       };
 
-      mock.onDelete(url, environment).replyOnce(HTTP_STATUS_OK);
+      mock.onDelete(url).replyOnce(HTTP_STATUS_OK);
 
       return testAction({
         action: unprotectEnvironment,

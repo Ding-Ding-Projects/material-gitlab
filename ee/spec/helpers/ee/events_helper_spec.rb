@@ -4,29 +4,29 @@ require 'spec_helper'
 
 RSpec.describe EventsHelper, feature_category: :user_profile do
   describe '#event_note_target_url' do
-    subject { helper.event_note_target_url(event) }
+    subject(:target_url) { helper.event_note_target_url(event) }
 
     context 'for epic note events' do
-      let_it_be(:group) { create(:group, :public) }
-      let_it_be_with_reload(:event) { create(:event, group: group) }
+      let(:group) { build_stubbed(:group, :public) }
+      let(:event) { build_stubbed(:event, group: group, project: nil) }
 
       it 'returns an epic url' do
-        event.target = create(:note_on_epic, note: 'foo')
+        event.target = build_stubbed(:note_on_epic, note: 'foo')
 
-        expect(subject).to match("#{group.to_param}/-/epics/#{event.note_target.iid}#note_#{event.target.id}")
+        expect(target_url).to match("#{group.to_param}/-/epics/#{event.note_target.iid}#note_#{event.target.id}")
       end
     end
 
     context 'for vulnerability events' do
-      let_it_be(:project) { create(:project) }
-      let_it_be(:note) { create(:note_on_vulnerability, note: 'comment') }
-      let_it_be_with_reload(:event) { create(:event, project: project, target: note) }
+      let(:project) { build_stubbed(:project) }
+      let(:note) { build_stubbed(:note_on_vulnerability, note: 'comment') }
+      let(:event) { build_stubbed(:event, project: project, target: note) }
 
       it 'returns an appropriate URL' do
         path = "#{project.full_path}/-/security/vulnerabilities/#{event.note_target.id}"
         fragment = "note_#{event.target.id}"
 
-        expect(subject).to match("#{path}##{fragment}")
+        expect(target_url).to match("#{path}##{fragment}")
       end
     end
   end
@@ -35,8 +35,9 @@ RSpec.describe EventsHelper, feature_category: :user_profile do
     let_it_be(:group) { create(:group) }
 
     context 'for group wiki' do
-      let(:wiki_page_meta) { create(:wiki_page_meta, :for_wiki_page, container: group) }
-      let(:event) { create(:event, target: wiki_page_meta, group: wiki_page_meta.namespace, project: nil) }
+      let_it_be_with_refind(:wiki_page_meta) { create(:wiki_page_meta, :for_wiki_page, container: group) }
+
+      let(:event) { build_stubbed(:event, target: wiki_page_meta, group: wiki_page_meta.namespace, project: nil) }
 
       it 'links to the wiki page' do
         url = helper.group_wiki_url(wiki_page_meta.namespace, wiki_page_meta.canonical_slug)

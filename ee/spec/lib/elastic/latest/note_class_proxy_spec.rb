@@ -45,7 +45,8 @@ RSpec.describe Elastic::Latest::NoteClassProxy, feature_category: :global_search
       ensure_elasticsearch_index!
     end
 
-    context 'when searching at all levels' do
+    shared_examples 'searching notes at all levels' do
+      let(:non_archived_name) { 'filters:non_archived' }
       let(:issues_context_name) { "filters:permissions:#{search_level}:issues_access_level:enabled" }
       let(:merge_requests_context_name) { "filters:permissions:#{search_level}:merge_requests_access_level:enabled" }
       let(:repository_context_name) { "filters:permissions:#{search_level}:repository_level:enabled" }
@@ -63,14 +64,14 @@ RSpec.describe Elastic::Latest::NoteClassProxy, feature_category: :global_search
           it 'returns archived results' do
             expect(elasticsearch_hit_ids(result)).to match_array [note.id, note2.id, note3.id, archived_note.id]
             assert_named_queries('note:multi_match:and:search_terms', 'note:multi_match_phrase:search_terms',
-              without: ['note:archived:non_archived'])
+              without: [non_archived_name])
           end
         end
 
         it 'returns non-archived results by default' do
           expect(elasticsearch_hit_ids(result)).to match_array [note.id, note2.id, note3.id]
           assert_named_queries('note:multi_match:and:search_terms', 'note:multi_match_phrase:search_terms',
-            'note:archived:non_archived')
+            non_archived_name)
         end
 
         context 'when advanced search syntax is used' do
@@ -91,7 +92,7 @@ RSpec.describe Elastic::Latest::NoteClassProxy, feature_category: :global_search
             expect(hits.first['_source'].keys).to contain_exactly('noteable_id')
             expect(hits.map(&:_source).map(&:noteable_id)).to contain_exactly(note.noteable_id)
             assert_named_queries('note:multi_match:and:search_terms', 'note:multi_match_phrase:search_terms',
-              'note:archived:non_archived', 'filters:related:issue',
+              non_archived_name, 'filters:related:issue',
               issues_context_name,
               without: %W[#{merge_requests_context_name} #{repository_context_name} #{snippets_context_name}])
           end
@@ -111,7 +112,7 @@ RSpec.describe Elastic::Latest::NoteClassProxy, feature_category: :global_search
         it 'returns results' do
           expect(elasticsearch_hit_ids(result)).to match_array [note.id, note3.id]
           assert_named_queries('note:multi_match:and:search_terms',
-            'note:multi_match_phrase:search_terms', 'note:archived:non_archived')
+            'note:multi_match_phrase:search_terms', non_archived_name)
         end
 
         context 'when advanced search syntax is used' do
@@ -133,7 +134,7 @@ RSpec.describe Elastic::Latest::NoteClassProxy, feature_category: :global_search
             expect(result.response['hits']['hits'].map(&:_source).map(&:noteable_id))
               .to contain_exactly(note.noteable_id)
             assert_named_queries('note:multi_match:and:search_terms', 'note:multi_match_phrase:search_terms',
-              'note:archived:non_archived', 'filters:related:issue',
+              non_archived_name, 'filters:related:issue',
               issues_context_name,
               without: %W[#{merge_requests_context_name} #{repository_context_name} #{snippets_context_name}])
           end
@@ -141,15 +142,15 @@ RSpec.describe Elastic::Latest::NoteClassProxy, feature_category: :global_search
       end
 
       describe 'project search' do
-        let(:search_level) { :project }
+        let(:search_level) { 'project' }
         let(:project_ids) { [project.id] }
         let(:group_ids) { [] }
         let(:public_and_internal_projects) { false }
 
-        it 'returns results' do
+        it 'returns results without the archived filter' do
           expect(elasticsearch_hit_ids(result)).to match_array [note.id, note3.id]
           assert_named_queries('note:multi_match:and:search_terms',
-            'note:multi_match_phrase:search_terms', 'note:archived:non_archived')
+            'note:multi_match_phrase:search_terms', without: [non_archived_name])
         end
 
         context 'when advanced search syntax is used' do
@@ -171,32 +172,52 @@ RSpec.describe Elastic::Latest::NoteClassProxy, feature_category: :global_search
             expect(result.response['hits']['hits'].map(&:_source).map(&:noteable_id))
               .to contain_exactly(note.noteable_id)
             assert_named_queries('note:multi_match:and:search_terms', 'note:multi_match_phrase:search_terms',
-              'note:archived:non_archived', 'filters:related:issue',
-              issues_context_name,
-              without: %W[#{merge_requests_context_name} #{repository_context_name} #{snippets_context_name}])
+              'filters:related:issue', issues_context_name,
+              without: %W[#{non_archived_name} #{merge_requests_context_name} #{repository_context_name}
+                #{snippets_context_name}])
           end
         end
       end
     end
+
+    it_behaves_like 'searching notes at all levels'
+
+    context 'when the query is blank' do
+      let(:query) { ' ' }
+      let(:search_level) { 'project' }
+      let(:project_ids) { [project.id] }
+      let(:group_ids) { [] }
+      let(:public_and_internal_projects) { false }
+
+      it 'applies the authorization filters' do
+        expect(elasticsearch_hit_ids(result)).to match_array [note.id, note3.id]
+      end
+    end
   end
 
-  describe '#confidentiality_filter' do
-    let_it_be(:user) { create(:user) }
+  describe '#preload_indexing_data' do
+    # `_with_reload` unfreezes: the nil-author case writes to the record.
+    let_it_be_with_reload(:note) { create(:note_on_issue) }
 
-    let(:query_hash) { { query: { bool: { filter: [] } } } }
-    let(:options) do
-      { current_user: user, search_level: 'global', min_access_level_confidential: ::Gitlab::Access::REPORTER,
-        min_access_level_confidential_public_internal: ::Gitlab::Access::REPORTER }
+    # `Note#hidden?` reads `author.banned?`; without the preload that is one
+    # user lookup per indexed note.
+    it 'preloads the author' do
+      preloaded = proxy.preload_indexing_data(Note.id_in([note.id])).first
+
+      expect(preloaded.association(:author)).to be_loaded
     end
 
-    subject(:confidentiality_filter) { proxy.send(:confidentiality_filter, query_hash, options) }
+    context 'when a note has no author' do
+      before do
+        note.update_column(:author_id, nil)
+      end
 
-    it 'calls Search::Elastic::Filters.by_note_confidentiality' do
-      expect(::Search::Elastic::Filters).to receive(:by_note_confidentiality)
-        .with(query_hash: query_hash, options: options)
-        .and_return(query_hash)
+      it 'preloads without raising and leaves the note not hidden' do
+        preloaded = proxy.preload_indexing_data(Note.id_in([note.id])).first
 
-      confidentiality_filter
+        expect(preloaded.author).to be_nil
+        expect(preloaded.hidden?).to be false
+      end
     end
   end
 end

@@ -57,7 +57,8 @@ RSpec.describe Gitlab::Ci::Status::Bridge::Factory, feature_category: :continuou
       expect(status.icon).to eq 'status_failed'
       expect(status.favicon).to eq 'favicon_status_failed'
       expect(status.label).to eq 'failed'
-      expect(status.status_tooltip).to eq "#{s_('CiStatusLabel|Failed')} - (unknown failure)"
+      expect(status.status_tooltip).to eq format(s_('CiStatusLabel|Failed %{description}'),
+        description: '- (unknown failure)')
       expect(status).not_to have_details
       expect(status).to have_action
     end
@@ -71,9 +72,9 @@ RSpec.describe Gitlab::Ci::Status::Bridge::Factory, feature_category: :continuou
       end
 
       it 'fabricates correct status_tooltip' do
-        expect(status.status_tooltip).to eq(
-          "#{s_('CiStatusLabel|Failed')} - (downstream pipeline can not be created, #{sanitize_message(Ci::Pipeline.rules_failure_message)}, other error)"
-        )
+        rules_failure_message = sanitize_message(Ci::Pipeline.rules_failure_message)
+        expect(status.status_tooltip).to eq format(s_('CiStatusLabel|Failed %{description}'),
+          description: "- (downstream pipeline can not be created, #{rules_failure_message}, other error)")
       end
     end
   end

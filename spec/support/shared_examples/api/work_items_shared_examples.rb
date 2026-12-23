@@ -42,6 +42,14 @@ RSpec.shared_context 'with API work items shared helpers' do
       raise ArgumentError, "Unsupported namespace: #{namespace.inspect}"
     end
   end
+
+  # @note Settles one-time lazy writes for the requesting user before an N+1 baseline, so they
+  #   don't leak into the measured request. user_preference auto-builds an unsaved record, and
+  #   user.reset syncs in-memory attributes that may be stale from a prior rolled-back example.
+  def settle_user_lazy_writes(user)
+    user.reset
+    user.user_preference.save! unless user.user_preference.persisted?
+  end
 end
 
 RSpec.shared_examples 'work item pagination' do
@@ -52,14 +60,45 @@ RSpec.shared_examples 'work item pagination' do
     let(:additional_params) { {} }
   end
 
-  it 'rejects offset-based pagination' do
-    get api(api_request_path, user), params: { pagination: 'offset' }
+  it_behaves_like 'a work item endpoint guarding cursor pagination params'
 
-    expect(response).to have_gitlab_http_status(:method_not_allowed)
-    expect(json_response['error']).to eq(
-      'Explicitly setting offset pagination is not supported. ' \
-        'Pagination is determined automatically based on the sort parameter.'
-    )
+  it 'returns 400 when a cursor value has the wrong type for the sort column' do
+    {
+      'created_at' => { created_at: 123, id: 1, _kd: 'n' },
+      'title' => { title: 123, id: 1, _kd: 'n' }
+    }.each do |order_by, attributes|
+      cursor = Base64.urlsafe_encode64(attributes.to_json)
+
+      get api(api_request_path, user), params: { order_by: order_by, cursor: cursor }
+
+      expect(response).to have_gitlab_http_status(:bad_request)
+      expect(json_response['error']).to include('wrong type')
+    end
+  end
+
+  it 'returns 400 when a cursor value is out of range for the sort column' do
+    cursor = Base64.urlsafe_encode64({ created_at: '2026-01-01 00:00:00', id: (10**30).to_s, _kd: 'n' }.to_json)
+
+    get api(api_request_path, user), params: { cursor: cursor }
+
+    expect(response).to have_gitlab_http_status(:bad_request)
+    expect(json_response['error']).to include('out of range')
+  end
+
+  # popularity has no keyset form, so the list pages it by offset behind the same cursor headers.
+  context 'with a sort that has no keyset form' do
+    let(:api_request_path) { "#{super()}?order_by=popularity&sort=asc" }
+
+    it_behaves_like 'a work item endpoint paginated by cursor'
+
+    it 'returns 400 when the cursor is past the paging limit' do
+      cursor = Base64.urlsafe_encode64({ offset: 10_001 }.to_json)
+
+      get api(api_request_path, user), params: { cursor: cursor }
+
+      expect(response).to have_gitlab_http_status(:bad_request)
+      expect(json_response['error']).to eq('cursor is past the paging limit')
+    end
   end
 end
 
@@ -117,7 +156,7 @@ RSpec.shared_examples 'work item field and feature selection' do
 
     context 'with a features parameter' do
       it 'returns only the requested features' do
-        get api(api_request_path, user), params: { fields: 'features', features: 'labels,unknown' }
+        get api(api_request_path, user), params: { fields: 'features', features: 'labels' }
 
         primary_features = features_json_for(primary_work_item)
 
@@ -126,6 +165,36 @@ RSpec.shared_examples 'work item field and feature selection' do
           'labels' => a_hash_including('labels' => contain_exactly(a_hash_including('title' => label.title)))
         )
       end
+
+      it 'ignores empty segments, whitespace and case' do
+        get api(api_request_path, user), params: { fields: 'features', features: ',labels, Labels ,' }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(features_json_for(primary_work_item).keys).to contain_exactly('labels')
+      end
+    end
+  end
+
+  describe 'unknown values' do
+    it 'returns 400 listing the unknown fields', :aggregate_failures do
+      get api(api_request_path, user), params: { fields: 'reference,bogus,Also_Bogus' }
+
+      expect(response).to have_gitlab_http_status(:bad_request)
+      expect(json_response).to eq('error' => 'fields does not have a valid value: bogus, also_bogus')
+    end
+
+    it 'returns 400 listing the unknown features', :aggregate_failures do
+      get api(api_request_path, user), params: { features: 'labels,bogus' }
+
+      expect(response).to have_gitlab_http_status(:bad_request)
+      expect(json_response).to eq('error' => 'features does not have a valid value: bogus')
+    end
+
+    it 'reports unknown fields and features together' do
+      get api(api_request_path, user), params: { fields: 'bogus', features: 'bogus' }
+
+      expect(json_response['error'])
+        .to eq('fields does not have a valid value: bogus, features does not have a valid value: bogus')
     end
   end
 end
@@ -159,12 +228,14 @@ RSpec.shared_examples 'work item listing payload' do
       'create_note_email' => nil,
       'duplicated_to_work_item_url' => nil,
       'moved_to_work_item_url' => nil,
+      'moved_to_id' => nil,
       'user_permissions' => a_hash_including('create_note' => true, 'read_work_item' => true),
       'author' => a_hash_including('id' => primary_work_item.author_id,
         'username' => primary_work_item.author.username, 'name' => primary_work_item.author.name,
         'web_url' => Gitlab::Routing.url_helpers.user_url(primary_work_item.author),
         'web_path' => Gitlab::Routing.url_helpers.user_path(primary_work_item.author)
       ),
+      'closed_by' => nil,
       'work_item_type' => a_hash_including(
         'name' => primary_work_item.work_item_type.name,
         'icon_name' => primary_work_item.work_item_type.icon_name)
@@ -200,6 +271,8 @@ RSpec.shared_examples 'avoids N+1 queries' do
     create(:timelog, issue: secondary_work_item, user: timelog_user, time_spent: 1800)
 
     primary_work_item.update_columns(last_edited_by_id: editor.id, last_edited_at: 2.days.ago)
+
+    settle_user_lazy_writes(user)
   end
 
   it 'avoids N+1 queries when requesting feature-only and full payload responses' do
@@ -242,18 +315,7 @@ RSpec.shared_examples 'work item N+1 query prevention' do
   let(:request_params) { { fields: 'reference,web_url', features: 'labels,milestone' } }
 
   before do
-    # Settle one-time lazy writes before the baseline so they don't skew the N+1 count.
-    # Sync the shared let_it_be user with the DB first: its in-memory attributes can be
-    # stale (e.g. last_activity_on carried over from a prior example whose DB write rolled
-    # back), which would make the guards below skip settling and leak the write into baseline.
-    user.reset
-
-    # `user.user_preference` auto-builds an unsaved record, so guard on persistence, not presence.
-    user.user_preference.save! unless user.user_preference.persisted?
-
-    # Must match Users::ActivityService, which compares against and writes Date.today (not zone-aware);
-    # using Time.zone.today could differ near a day boundary and let the activity write leak into baseline.
-    user.update_column(:last_activity_on, Date.today) unless user.last_activity_on == Date.today # rubocop:disable Rails/Date -- intentional parity with Users::ActivityService
+    settle_user_lazy_writes(user)
 
     2.times do
       work_item_label = create_label_for_namespace(namespace_record)
@@ -305,6 +367,63 @@ RSpec.shared_examples 'work item listing endpoint' do
   it_behaves_like 'work item field and feature selection'
   it_behaves_like 'avoids N+1 queries'
   it_behaves_like 'work item listing payload'
+  it_behaves_like 'work item listing scoped to the route container'
+end
+
+RSpec.shared_examples 'work item listing scoped to the route container' do
+  # The user can read this container, so only the route scoping keeps its work items out of the response.
+  let_it_be(:readable_group_outside_route, freeze: false) { create(:group, :private, reporters: user) }
+
+  let_it_be(:readable_project_outside_route, freeze: false) do
+    create(:project, :private, group: readable_group_outside_route, reporters: user)
+  end
+
+  let_it_be(:project_work_item_outside_route, freeze: false) do
+    create(:work_item, project: readable_project_outside_route)
+  end
+
+  let_it_be(:group_work_item_outside_route, freeze: false) do
+    create(:work_item, :group_level, namespace: readable_group_outside_route)
+  end
+
+  let(:work_item_ids_outside_route) { [project_work_item_outside_route.id, group_work_item_outside_route.id] }
+
+  it 'ignores a project_id in the query string', :aggregate_failures do
+    get api(api_request_path, user), params: { project_id: readable_project_outside_route.id }
+
+    expect(response).to have_gitlab_http_status(:ok)
+    expect(json_response.pluck('id')).to match_array(expected_work_item_ids)
+    expect(json_response.pluck('id')).not_to include(*work_item_ids_outside_route)
+  end
+
+  it 'ignores a group_id in the query string', :aggregate_failures do
+    get api(api_request_path, user), params: { group_id: readable_group_outside_route.id }
+
+    expect(response).to have_gitlab_http_status(:ok)
+    expect(json_response.pluck('id')).to match_array(expected_work_item_ids)
+    expect(json_response.pluck('id')).not_to include(*work_item_ids_outside_route)
+  end
+end
+
+# Needs `token_owner`, `container_outside_path` (which the owner can also access), `work_item_in_path`, and
+# `request_with_container_param`: a lambda taking a token and sending `container_outside_path`'s id as
+# project_id or group_id.
+RSpec.shared_examples 'work item route checking the token boundary against the path' do |permission|
+  let(:pat_bound_outside_path) do
+    create(:granular_pat, user: token_owner, boundary: ::Authz::Boundary.for(container_outside_path),
+      permissions: [::Authz::PermissionGroups::Assignable.for_permission(permission).first.name])
+  end
+
+  it 'rejects a token bound to the container in the query string', :aggregate_failures do
+    original_title = work_item_in_path.title
+
+    request_with_container_param.call(pat_bound_outside_path)
+
+    expect(response).to have_gitlab_http_status(:forbidden)
+    expect(json_response['error']).to eq('insufficient_granular_scope')
+    expect(response.body).not_to include(original_title)
+    expect(WorkItem.find_by_id(work_item_in_path.id)&.title).to eq(original_title)
+  end
 end
 
 RSpec.shared_examples 'work item show endpoint' do
@@ -323,6 +442,13 @@ RSpec.shared_examples 'work item show endpoint' do
     expect(json_response).not_to have_key('features')
   end
 
+  it 'ignores filter values in the query string' do
+    get api(show_request_path, user), params: { state: 'closed', search: 'no-such-title' }
+
+    expect(response).to have_gitlab_http_status(:ok)
+    expect(json_response['id']).to eq(primary_work_item.id)
+  end
+
   it 'returns only the requested base fields when fields parameter is provided' do
     get api(show_request_path, user), params: { fields: 'iid,reference' }
 
@@ -335,6 +461,20 @@ RSpec.shared_examples 'work item show endpoint' do
       'reference' => primary_work_item.to_reference(full: true)
     )
     expect(json_response.keys).to contain_exactly('id', 'iid', 'global_id', 'title', 'reference')
+  end
+
+  it 'returns 400 for an unknown fields value', :aggregate_failures do
+    get api(show_request_path, user), params: { fields: 'reference,bogus' }
+
+    expect(response).to have_gitlab_http_status(:bad_request)
+    expect(json_response['error']).to eq('fields does not have a valid value: bogus')
+  end
+
+  it 'returns 400 for an unknown features value', :aggregate_failures do
+    get api(show_request_path, user), params: { features: 'labels,bogus' }
+
+    expect(response).to have_gitlab_http_status(:bad_request)
+    expect(json_response['error']).to eq('features does not have a valid value: bogus')
   end
 
   it 'returns only the requested features when provided' do
@@ -363,20 +503,20 @@ RSpec.shared_examples 'work item show endpoint' do
     )
   end
 
-  it 'returns forbidden when the feature flag is disabled' do
+  it 'returns not_found when the feature flag is disabled' do
     stub_feature_flags(work_item_rest_api: false)
 
     get api(show_request_path, user)
 
-    expect(response).to have_gitlab_http_status(:forbidden)
+    expect(response).to have_gitlab_http_status(:not_found)
   end
 
-  it 'returns forbidden when the work_item_rest_api feature flag is disabled' do
+  it 'returns not_found when the work_item_rest_api feature flag is disabled' do
     stub_feature_flags(work_item_rest_api: false)
 
     get api(show_request_path, user)
 
-    expect(response).to have_gitlab_http_status(:forbidden)
+    expect(response).to have_gitlab_http_status(:not_found)
   end
 
   it 'returns not found when the work item does not exist' do
@@ -398,5 +538,17 @@ RSpec.shared_examples 'work item show endpoint' do
 
     expect(response).to have_gitlab_http_status(:ok)
     expect(json_response).to include('user_discussions_count' => 2)
+  end
+
+  it 'returns has_children only when requested' do
+    get api(show_request_path, user)
+
+    expect(response).to have_gitlab_http_status(:ok)
+    expect(json_response).not_to have_key('has_children')
+
+    get api(show_request_path, user), params: { fields: 'has_children' }
+
+    expect(response).to have_gitlab_http_status(:ok)
+    expect(json_response).to include('has_children' => false)
   end
 end

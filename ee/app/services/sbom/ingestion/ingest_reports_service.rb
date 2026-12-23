@@ -65,8 +65,12 @@ module Sbom
         pipeline.set_sbom_report_ingestion_errors(sbom_report_errors)
       end
 
+      # Returns the valid reports, split into one report for each path of their components, because ingestion reads
+      # the file of each row from the source of its report.
       def valid_sbom_reports
-        all_sbom_reports.select(&:valid?)
+        all_sbom_reports.select(&:valid?).flat_map do |report|
+          report.third_party_sbom_support ? report.split_by_path : [report]
+        end
       end
       strong_memoize_attr :valid_sbom_reports
 

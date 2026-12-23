@@ -8,6 +8,8 @@ module Members
 
     layout 'mailer'
 
+    # @note Takes values instead of the member because the member is destroyed
+    #   before the job runs.
     def email
       return unless valid_to_email?
 
@@ -19,17 +21,22 @@ module Members
 
     private
 
-    delegate :source, :invite_email, :created_by, to: :member, prefix: true
-    delegate :user, to: :member
-
     def valid_to_email?
       # Must always send, regardless of project/namespace configuration since it's a
       # response to the user's action.
-      member && member_created_by.present?
+      member_created_by.present?
     end
 
-    def member
-      params[:member]
+    def member_source
+      params[:source]
+    end
+
+    def member_invite_email
+      params[:invite_email]
+    end
+
+    def member_created_by
+      params[:created_by]
     end
   end
 end

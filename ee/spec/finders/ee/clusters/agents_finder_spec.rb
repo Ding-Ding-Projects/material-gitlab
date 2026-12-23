@@ -12,7 +12,7 @@ RSpec.describe Clusters::AgentsFinder, feature_category: :deployment_management 
 
     subject { described_class.new(project, current_user).execute }
 
-    context 'user does not have permission' do
+    context 'when user does not have permission' do
       let(:current_user) { reporter }
 
       before_all do
@@ -22,7 +22,7 @@ RSpec.describe Clusters::AgentsFinder, feature_category: :deployment_management 
       it { is_expected.to be_empty }
     end
 
-    context 'filtering by has_vulnerabilities' do
+    context 'when filtering by has_vulnerabilities' do
       let(:params) { { has_vulnerabilities: has_vulnerabilities } }
       let_it_be(:agent_without_vulnerabilities) { create(:cluster_agent, project: project, has_vulnerabilities: false) }
       let_it_be(:agent_with_vulnerabilities) { create(:cluster_agent, project: project, has_vulnerabilities: true) }
@@ -48,7 +48,7 @@ RSpec.describe Clusters::AgentsFinder, feature_category: :deployment_management 
       end
     end
 
-    context 'filtering by has_workspaces_agent_config' do
+    context 'when filtering by has_workspaces_agent_config' do
       let(:params) { { has_workspaces_agent_config: has_workspaces_agent_config } }
       let_it_be(:agent_with_workspaces_agent_config) do
         create(:ee_cluster_agent, :with_existing_workspaces_agent_config, project: project)
@@ -63,7 +63,7 @@ RSpec.describe Clusters::AgentsFinder, feature_category: :deployment_management 
       context 'when params are not provided' do
         let(:params) { {} }
 
-        it do
+        it 'returns agents with and without a workspaces agent config' do
           is_expected.to contain_exactly(
             agent_without_workspaces_agent_config,
             agent_with_workspaces_agent_config
@@ -103,7 +103,7 @@ RSpec.describe Clusters::AgentsFinder, feature_category: :deployment_management 
       context 'when params are not provided' do
         let(:params) { {} }
 
-        it do
+        it 'returns agents with enabled and disabled workspaces agent configs' do
           is_expected.to contain_exactly(
             agent_with_enabled_config,
             agent_without_enabled_config

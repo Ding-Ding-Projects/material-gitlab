@@ -13,7 +13,9 @@ module WorkItems
       end
 
       def execute
-        raise ResourceNotAvailable, 'Cannot update work item' unless @current_user.can?(:update_work_item, @work_item)
+        unless Ability.allowed?(@current_user, :update_work_item, @work_item)
+          raise ResourceNotAvailable, 'Cannot update work item'
+        end
 
         if @work_item.get_widget(:development).blank?
           return ServiceResponse.error(message: _('Development widget is not enabled for this work item type'))
@@ -22,7 +24,7 @@ module WorkItems
         merge_request = merge_request_from_reference
         raise ResourceNotAvailable, 'Merge request not available' if merge_request.blank?
 
-        mr_closing_issue = MergeRequestsClosingIssues.new(
+        mr_closing_issue = MergeRequestIssue.new(
           merge_request: merge_request,
           issue_id: @work_item.id,
           from_mr_description: false,

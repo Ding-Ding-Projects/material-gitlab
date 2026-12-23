@@ -69,5 +69,65 @@ RSpec.describe Namespaces::BilledUsersFinder, feature_category: :subscription_ma
         expect(billed_user_ids[:shared_project_user_ids]).to match_array([invited_developer.id])
       end
     end
+
+    context 'with user_ids' do
+      let_it_be(:outsider) { create(:user) }
+      let_it_be(:unlisted_invited_developer) { invited_group.add_developer(create(:user)).user }
+      let_it_be(:listed_bot) { group.add_maintainer(create(:user, :project_bot)).user }
+
+      let(:listed_user_ids) { [group_guest.id, project_developer.id, invited_developer.id, outsider.id, listed_bot.id] }
+
+      subject(:billed_user_ids) { described_class.new(group, user_ids: listed_user_ids).execute }
+
+      it 'includes only the listed billed users', :aggregate_failures do
+        expect(billed_user_ids[:user_ids])
+          .to match_array([group_guest.id, project_developer.id, invited_developer.id])
+        expect(billed_user_ids[:group_member_user_ids]).to match_array([group_guest.id])
+        expect(billed_user_ids[:project_member_user_ids]).to match_array([project_developer.id])
+        expect(billed_user_ids[:shared_group_user_ids]).to match_array([invited_developer.id])
+        expect(billed_user_ids[:shared_project_user_ids]).to match_array([invited_developer.id])
+      end
+
+      context 'when excluding guests' do
+        subject(:billed_user_ids) do
+          described_class.new(group, exclude_guests: true, user_ids: listed_user_ids).execute
+        end
+
+        it 'includes only the listed billed users that are not guests' do
+          expect(billed_user_ids[:user_ids]).to match_array([project_developer.id, invited_developer.id])
+        end
+      end
+
+      context 'when all listed users are group members' do
+        let(:listed_user_ids) { [group_guest.id, group_developer.id] }
+
+        it 'does not query the other scopes', :aggregate_failures do
+          expect(group).not_to receive(:billed_project_users)
+          expect(group).not_to receive(:billed_shared_group_users)
+          expect(group).not_to receive(:billed_invited_group_to_project_users)
+
+          expect(billed_user_ids[:user_ids]).to match_array(listed_user_ids)
+        end
+      end
+
+      context 'when the last listed user is a project member' do
+        let(:listed_user_ids) { [group_guest.id, project_developer.id] }
+
+        it 'does not query the shared scopes', :aggregate_failures do
+          expect(group).not_to receive(:billed_shared_group_users)
+          expect(group).not_to receive(:billed_invited_group_to_project_users)
+
+          expect(billed_user_ids[:user_ids]).to match_array(listed_user_ids)
+        end
+      end
+
+      context 'when the list is empty' do
+        let(:listed_user_ids) { [] }
+
+        it 'returns no users' do
+          expect(billed_user_ids.values).to all(be_empty)
+        end
+      end
+    end
   end
 end

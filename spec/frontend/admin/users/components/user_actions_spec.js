@@ -7,7 +7,7 @@ import { I18N_USER_ACTIONS } from '~/admin/users/constants';
 import { generateUserPaths } from '~/admin/users/utils';
 import { capitalizeFirstCharacter } from '~/lib/utils/text_utility';
 
-import { CONFIRMATION_ACTIONS, DELETE_ACTIONS, LDAP, EDIT } from '../constants';
+import { CONFIRMATION_ACTIONS, DELETE_ACTIONS, EDIT } from '../constants';
 import { users, paths } from '../mock_data';
 
 describe('AdminUserActions component', () => {
@@ -21,11 +21,12 @@ describe('AdminUserActions component', () => {
     findUserActions(id).findComponent('[data-testid="user-actions-dropdown-toggle"]');
   const findDisclosureGroup = () => wrapper.findComponent(GlDisclosureDropdownGroup);
 
-  const initComponent = ({ actions = [], showButtonLabels } = {}) => {
+  const initComponent = ({ actions = [], showButtonLabels, userOverrides = {} } = {}) => {
     wrapper = shallowMountExtended(AdminUserActions, {
       propsData: {
         user: {
           ...user,
+          ...userOverrides,
           actions,
         },
         paths,
@@ -90,22 +91,9 @@ describe('AdminUserActions component', () => {
         });
       });
 
-      describe('when there is a LDAP action', () => {
-        beforeEach(() => {
-          initComponent({ actions: [LDAP] });
-        });
-
-        it('renders the LDAP dropdown footer without a link', () => {
-          const dropdownAction = wrapper.find(`[data-testid="${LDAP}"]`);
-          expect(dropdownAction.exists()).toBe(true);
-          expect(dropdownAction.attributes('href')).toBe(undefined);
-          expect(dropdownAction.text()).toBe(I18N_USER_ACTIONS[LDAP]);
-        });
-      });
-
       describe('when there is a delete action', () => {
         beforeEach(() => {
-          initComponent({ actions: [LDAP, ...DELETE_ACTIONS] });
+          initComponent({ actions: DELETE_ACTIONS });
         });
 
         it('renders a disclosure group', () => {
@@ -127,6 +115,41 @@ describe('AdminUserActions component', () => {
           });
           expect(component.text()).toBe(I18N_USER_ACTIONS[action]);
         });
+
+        it('does not border the group', () => {
+          expect(findDisclosureGroup().props('bordered')).toBe(false);
+        });
+      });
+
+      describe('when there is a remove_from_organization action', () => {
+        const organizationUserGid = 'gid://gitlab/Organizations::OrganizationUser/1';
+
+        beforeEach(() => {
+          initComponent({
+            actions: ['remove_from_organization'],
+            userOverrides: { organizationUserGid },
+          });
+        });
+
+        it('passes the user details to the action component', () => {
+          const component = wrapper.findComponent(Actions.RemoveFromOrganization);
+
+          expect(component.props()).toMatchObject({
+            organizationUserGid,
+            username: user.name,
+            userId: user.id,
+          });
+        });
+
+        it('renders the action inside the destructive group', () => {
+          const component = findDisclosureGroup().findComponent(Actions.RemoveFromOrganization);
+
+          expect(component.exists()).toBe(true);
+        });
+
+        it('does not border the group', () => {
+          expect(findDisclosureGroup().props('bordered')).toBe(false);
+        });
       });
 
       describe('when there are no delete actions', () => {
@@ -137,6 +160,33 @@ describe('AdminUserActions component', () => {
         it('does not render a delete dropdown item', () => {
           const anyDeleteAction = wrapper.find(`[data-testid*="delete-"]`);
           expect(anyDeleteAction.exists()).toBe(false);
+        });
+      });
+    });
+
+    describe('when there are safe actions and destructive actions', () => {
+      const organizationUserGid = 'gid://gitlab/Organizations::OrganizationUser/1';
+
+      describe('with delete actions', () => {
+        beforeEach(() => {
+          initComponent({ actions: [...CONFIRMATION_ACTIONS, ...DELETE_ACTIONS] });
+        });
+
+        it('borders the group', () => {
+          expect(findDisclosureGroup().props('bordered')).toBe(true);
+        });
+      });
+
+      describe('with a remove_from_organization action', () => {
+        beforeEach(() => {
+          initComponent({
+            actions: [...CONFIRMATION_ACTIONS, 'remove_from_organization'],
+            userOverrides: { organizationUserGid },
+          });
+        });
+
+        it('borders the group', () => {
+          expect(findDisclosureGroup().props('bordered')).toBe(true);
         });
       });
     });

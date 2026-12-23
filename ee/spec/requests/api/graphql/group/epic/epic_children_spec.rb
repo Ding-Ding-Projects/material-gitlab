@@ -157,8 +157,11 @@ RSpec.describe 'Getting children of an epic', feature_category: :portfolio_manag
   end
 
   context 'when epics are disabled' do
-    before do
+    before_all do
       group.add_developer(user)
+    end
+
+    before do
       stub_licensed_features(epics: false)
     end
 

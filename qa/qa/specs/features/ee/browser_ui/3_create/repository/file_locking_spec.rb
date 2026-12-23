@@ -69,8 +69,8 @@ module QA
         merge_request.visit!
 
         Page::MergeRequest::Show.perform do |merge_request|
-          expect(merge_request).to have_content('Merge blocked: 1 check failed', wait: 20)
-          expect(merge_request).to have_content('All paths must be unlocked')
+          expect(merge_request).to have_text('Merge blocked: 1 check failed', wait: 20)
+          expect(merge_request).to have_text('All paths must be unlocked')
           expect(merge_request).to be_auto_mergeable
         end
       end
@@ -109,12 +109,7 @@ module QA
       end
 
       def click_lock_file
-        # We use find here because these are gitlab-ui elements
-        find('[data-testid="blob-overflow-menu"] > button').click
-        # Click within dropdown
-        click_button('Lock')
-        # Click within confirmation dialog
-        click_button('Lock')
+        Page::File::Show.perform(&:lock)
       end
 
       def add_to_project(user:)

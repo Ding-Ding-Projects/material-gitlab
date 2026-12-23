@@ -17,6 +17,7 @@ lock_gitlab_schemas:
   - gitlab_pm
   - gitlab_sec
   - gitlab_sec_cell_local
+  - gitlab_mr_diff
 klass: Ci::ApplicationRecord
 # if CI database is not configured, use this database
 fallback_database: main

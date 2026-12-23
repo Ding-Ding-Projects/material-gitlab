@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'os'
+require 'gitlab/utils/system'
 require 'yaml'
 require 'etc'
 require 'rspec/core/formatters/base_formatter'
@@ -101,7 +101,8 @@ module Support
       end
 
       def current_rss_in_megabytes
-        rss_in_megabytes = OS.rss_bytes / 1024 / 1024
+        # Read RSS from /proc instead of OS.rss_bytes, which starts a `ps` process for each call.
+        rss_in_megabytes = Gitlab::Utils::System.memory_usage_rss[:total] / 1024 / 1024
 
         "Current RSS: ~#{rss_in_megabytes.round}M"
       end

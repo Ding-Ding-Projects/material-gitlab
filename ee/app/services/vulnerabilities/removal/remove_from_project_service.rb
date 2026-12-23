@@ -124,7 +124,7 @@ module Vulnerabilities
 
           records.each { |record| record.association(:project).target = project }
           # flat_map is temporary to support Vulnerabilities::Read - elastic_reference returning an array
-          # during dual write. Change to map when dual write is removed.
+          # when vulnerability_read_es_dual_write is enabled. Change to map when the feature flag is removed.
           records.select(&:maintaining_elasticsearch?).flat_map(&:elastic_reference)
         end
 

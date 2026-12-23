@@ -32,6 +32,10 @@ describe('ciStatusToIcon', () => {
     expect(ciStatusToIcon('unknown_status')).toBeNull();
   });
 
+  it('returns null for an Object.prototype name', () => {
+    expect(ciStatusToIcon('constructor')).toBeNull();
+  });
+
   it.each([null, undefined])('returns null for %s status', (status) => {
     expect(ciStatusToIcon(status)).toBeNull();
   });

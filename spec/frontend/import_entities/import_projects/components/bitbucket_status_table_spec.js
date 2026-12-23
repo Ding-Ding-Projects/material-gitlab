@@ -45,11 +45,13 @@ describe('BitbucketStatusTable', () => {
     expect(wrapper.findComponent(ImportProjectsTable).text()).toBe(actionsSlotContent);
   });
 
-  it('dismisses alert when requested', async () => {
-    createComponent({ providerTitle: 'Test' });
-    wrapper.findComponent(GlAlert).vm.$emit('dismiss');
-    await nextTick();
+  describe('when dismissal is requested', () => {
+    it('dismisses alert', async () => {
+      createComponent({ providerTitle: 'Test' });
+      wrapper.findComponent(GlAlert).vm.$emit('dismiss');
+      await nextTick();
 
-    expect(wrapper.findComponent(GlAlert).exists()).toBe(false);
+      expect(wrapper.findComponent(GlAlert).exists()).toBe(false);
+    });
   });
 });

@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe DashboardEnvironmentEntity do
   describe '.as_json' do
     it 'includes environment attributes' do
-      user = create(:user)
+      user = build_stubbed(:user)
       environment = create(:environment)
       create(:deployment, project: environment.project, environment: environment, status: :success)
       request = EntityRequest.new(current_user: user)

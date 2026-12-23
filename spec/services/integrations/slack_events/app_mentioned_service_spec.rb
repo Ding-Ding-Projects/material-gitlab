@@ -19,6 +19,7 @@ RSpec.describe Integrations::SlackEvents::AppMentionedService, feature_category:
     let(:params) do
       {
         team_id: slack_workspace_id,
+        is_ext_shared_channel: false,
         event: {
           user: slack_user_id,
           channel: channel_id,
@@ -29,11 +30,9 @@ RSpec.describe Integrations::SlackEvents::AppMentionedService, feature_category:
     end
 
     let(:reactions_add_url) { "#{Slack::API::BASE_URL}/reactions.add" }
-    let(:reactions_remove_url) { "#{Slack::API::BASE_URL}/reactions.remove" }
     let(:post_message_url) { "#{Slack::API::BASE_URL}/chat.postMessage" }
     let(:post_ephemeral_url) { "#{Slack::API::BASE_URL}/chat.postEphemeral" }
     let(:conversations_replies_url) { "#{Slack::API::BASE_URL}/conversations.replies" }
-    let(:conversations_info_url) { "#{Slack::API::BASE_URL}/conversations.info" }
 
     subject(:execute) { described_class.new(params).execute }
 
@@ -70,6 +69,80 @@ RSpec.describe Integrations::SlackEvents::AppMentionedService, feature_category:
       let(:slack_workspace_id) { 'UNKNOWN_WORKSPACE' }
 
       it_behaves_like 'does not call Slack API'
+
+      it 'does not track any internal events' do
+        expect { execute }.to not_trigger_internal_events('receive_slack_duo_mention', 'block_slack_duo_mention')
+      end
+    end
+
+    describe 'channels shared with external organizations' do
+      using RSpec::Parameterized::TableSyntax
+
+      let(:external_channel_text) { 'GitLab Duo is not available in channels shared with external organizations.' }
+
+      before do
+        stub_request(:post, reactions_add_url).to_return(status: 200, body: { ok: true }.to_json,
+          headers: { 'Content-Type' => 'application/json' })
+        stub_request(:post, post_ephemeral_url).to_return(status: 200, body: { ok: true }.to_json,
+          headers: { 'Content-Type' => 'application/json' })
+      end
+
+      where(:case_name, :envelope, :channel_type) do
+        'Slack marks the channel as shared'   | { is_ext_shared_channel: true }    | nil
+        'Slack marks a 1:1 DM as shared'      | { is_ext_shared_channel: true }    | 'im'
+        'Slack omits the flag in a channel'   | {}                                 | nil
+        'Slack omits the flag in a group DM'  | {}                                 | 'mpim'
+        'Slack omits the flag in a 1:1 DM'    | {}                                 | 'im'
+        'the flag is not a boolean'           | { is_ext_shared_channel: 'false' } | nil
+      end
+
+      with_them do
+        let(:params) do
+          {
+            team_id: slack_workspace_id,
+            event: { user: slack_user_id, channel: channel_id, channel_type: channel_type, ts: message_ts }.compact
+          }.merge(envelope)
+        end
+
+        it 'refuses the mention without looking up the Slack user', :aggregate_failures do
+          expect(ChatNames::FindUserService).not_to receive(:new)
+          expect(ChatNames::AuthorizeUserService).not_to receive(:new)
+
+          is_expected.to be_success
+
+          expect(WebMock).to have_requested(:post, reactions_add_url).with(
+            body: hash_including('name' => 'lock', 'channel' => channel_id, 'timestamp' => message_ts)
+          )
+          expect(WebMock).to have_requested(:post, post_ephemeral_url).with(
+            body: hash_including('user' => slack_user_id, 'text' => a_string_including(external_channel_text))
+          )
+        end
+
+        it 'tracks the blocked mention without a user' do
+          expect { execute }
+            .to trigger_internal_events('receive_slack_duo_mention').with(user: nil)
+            .and trigger_internal_events('block_slack_duo_mention').with(
+              user: nil, additional_properties: {
+                property: 'externally_shared_channel', slack_workspace_id: slack_workspace_id
+              }
+            )
+        end
+      end
+
+      context 'when Slack marks the channel as not shared' do
+        let(:slack_user_id) { 'U_UNLINKED' }
+
+        it 'continues to the account-linking prompt' do
+          is_expected.to be_success
+
+          expect(WebMock).to have_requested(:post, post_ephemeral_url).with(
+            body: hash_including('text' => a_string_including('mention me again'))
+          )
+          expect(WebMock).not_to have_requested(:post, post_ephemeral_url).with(
+            body: hash_including('text' => a_string_including(external_channel_text))
+          )
+        end
+      end
     end
 
     context 'when user is not authenticated' do
@@ -97,6 +170,72 @@ RSpec.describe Integrations::SlackEvents::AppMentionedService, feature_category:
         )
       end
 
+      it 'tracks the received mention and the blocked mention without a user' do
+        expect { execute }
+          .to trigger_internal_events('receive_slack_duo_mention').with(user: nil)
+          .and trigger_internal_events('block_slack_duo_mention').with(
+            user: nil, additional_properties: { property: 'user_not_linked', slack_workspace_id: slack_workspace_id }
+          )
+      end
+
+      describe 'the group of the blocked mention' do
+        let_it_be(:root_group) { create(:group) }
+        let_it_be(:subgroup) { create(:group, parent: root_group) }
+        let_it_be(:project) { create(:project, group: subgroup) }
+        let_it_be(:other_group) { create(:group) }
+
+        def expect_block_event_namespace(namespace)
+          expect { execute }.to trigger_internal_events('block_slack_duo_mention').with(
+            user: nil, namespace: namespace,
+            additional_properties: { property: 'user_not_linked', slack_workspace_id: slack_workspace_id }
+          )
+        end
+
+        it 'has no group when the app is only installed for the instance' do
+          expect_block_event_namespace(nil)
+        end
+
+        it 'has no group when the instance install has propagated to a single top-level group' do
+          copy = create(:slack_integration, :group, group: root_group, team_id: slack_workspace_id)
+          copy.integration.update_column(:inherit_from_id, slack_installation.integration_id)
+
+          expect_block_event_namespace(nil)
+        end
+
+        it 'is the top-level group of a group install' do
+          create(:slack_integration, :group, group: subgroup, team_id: slack_workspace_id)
+
+          expect_block_event_namespace(root_group)
+        end
+
+        it 'is the top-level group of a project install' do
+          create(:slack_integration, :project, project: project, team_id: slack_workspace_id)
+
+          expect_block_event_namespace(root_group)
+        end
+
+        it 'is the one top-level group when several installs share it' do
+          create(:slack_integration, :group, group: subgroup, team_id: slack_workspace_id)
+          create(:slack_integration, :project, project: project, team_id: slack_workspace_id)
+
+          expect_block_event_namespace(root_group)
+        end
+
+        it 'has no group when the app is installed in more than one top-level group' do
+          create(:slack_integration, :group, group: root_group, team_id: slack_workspace_id)
+          create(:slack_integration, :group, group: other_group, team_id: slack_workspace_id)
+
+          expect_block_event_namespace(nil)
+        end
+
+        it 'is the personal namespace of a project install in one' do
+          personal_project = create(:project, :in_user_namespace)
+          create(:slack_integration, :project, project: personal_project, team_id: slack_workspace_id)
+
+          expect_block_event_namespace(personal_project.namespace)
+        end
+      end
+
       context 'when authorize URL is nil' do
         before do
           allow_next_instance_of(ChatNames::AuthorizeUserService) do |service|
@@ -115,6 +254,7 @@ RSpec.describe Integrations::SlackEvents::AppMentionedService, feature_category:
         let(:params) do
           {
             team_id: slack_workspace_id,
+            is_ext_shared_channel: false,
             team_domain: 'my-team-domain',
             event: {
               user: slack_user_id,
@@ -201,32 +341,6 @@ RSpec.describe Integrations::SlackEvents::AppMentionedService, feature_category:
     end
 
     context 'when user is authenticated' do
-      context 'when feature flag is disabled' do
-        before do
-          stub_feature_flags(slack_duo_agent: false)
-
-          stub_request(:post, reactions_add_url).to_return(status: 200, body: { ok: true }.to_json,
-            headers: { 'Content-Type' => 'application/json' })
-          stub_request(:post, post_ephemeral_url).to_return(status: 200, body: { ok: true }.to_json,
-            headers: { 'Content-Type' => 'application/json' })
-        end
-
-        it 'adds lock reaction and posts ephemeral no-access message' do
-          is_expected.to be_success
-
-          expect(WebMock).to have_requested(:post, reactions_add_url).with(
-            body: hash_including('name' => 'lock', 'channel' => channel_id, 'timestamp' => message_ts)
-          )
-          expect(WebMock).to have_requested(:post, post_ephemeral_url).with(
-            body: hash_including(
-              'channel' => channel_id,
-              'user' => slack_user_id,
-              'text' => a_string_including('You do not have access to this feature yet.')
-            )
-          )
-        end
-      end
-
       context 'when user cannot use slash commands' do
         let_it_be(:blocked_user) { create(:user, :blocked) }
         let_it_be(:blocked_chat_name) do
@@ -240,271 +354,49 @@ RSpec.describe Integrations::SlackEvents::AppMentionedService, feature_category:
 
           expect(WebMock).not_to have_requested(:post, reactions_add_url)
         end
+
+        it 'tracks the blocked mention with the permission reason' do
+          expect { execute }
+            .to trigger_internal_events('receive_slack_duo_mention').with(user: blocked_user)
+            .and trigger_internal_events('block_slack_duo_mention').with(
+              user: blocked_user, additional_properties: {
+                property: 'no_permission', slack_workspace_id: slack_workspace_id
+              }
+            )
+        end
       end
 
-      context 'when feature flag is enabled' do
+      context 'without GitLab Duo (FOSS)', unless: Gitlab.ee? do
         before do
-          stub_feature_flags(slack_duo_agent: user)
-          allow_next_instance_of(ChatNames::FindUserService) do |service|
-            allow(service).to receive(:execute).and_return(chat_name)
-          end
-          allow(user).to receive(:allowed_to_use?).with(:duo_agent_platform).and_return(true)
-
           stub_request(:post, reactions_add_url).to_return(status: 200, body: { ok: true }.to_json,
-            headers: { 'Content-Type' => 'application/json' })
-          stub_request(:post, reactions_remove_url).to_return(status: 200, body: { ok: true }.to_json,
-            headers: { 'Content-Type' => 'application/json' })
-          stub_request(:post, post_message_url).to_return(status: 200, body: { ok: true }.to_json,
             headers: { 'Content-Type' => 'application/json' })
           stub_request(:post, post_ephemeral_url).to_return(status: 200, body: { ok: true }.to_json,
             headers: { 'Content-Type' => 'application/json' })
-          stub_request(:get, conversations_info_url).with(query: { channel: channel_id }).to_return(
-            status: 200,
-            body: { ok: true, channel: { id: channel_id, is_channel: true, is_private: false } }.to_json,
-            headers: { 'Content-Type' => 'application/json' })
         end
 
-        context 'when user does not have Duo Agent Platform access' do
-          before do
-            allow(user).to receive(:allowed_to_use?).with(:duo_agent_platform).and_return(false)
-          end
-
-          it 'adds lock reaction and posts ephemeral Duo Agent Platform message' do
-            is_expected.to be_success
-
-            expect(WebMock).to have_requested(:post, reactions_add_url).with(
-              body: hash_including('name' => 'lock', 'channel' => channel_id, 'timestamp' => message_ts)
-            )
-            expect(WebMock).to have_requested(:post, post_ephemeral_url).with(
-              body: hash_including(
-                'channel' => channel_id,
-                'user' => slack_user_id,
-                'text' => a_string_including('This feature requires GitLab Duo Agent Platform.')
-              )
-            )
-          end
-        end
-
-        it 'does not call the Slack users.info API' do
+        it 'adds lock reaction and posts ephemeral experiment features message' do
           is_expected.to be_success
 
-          expect(WebMock).not_to have_requested(:get, "#{Slack::API::BASE_URL}/users.info")
-        end
-
-        it 'calls trigger_duo_flow and returns success' do
-          expect_next_instance_of(described_class) do |service|
-            expect(service).to receive(:trigger_duo_flow).with(user).and_call_original
-          end
-
-          is_expected.to be_success
-        end
-
-        describe 'privacy notice for non-public channels' do
-          let(:duo_namespace) { instance_double(Namespace) }
-
-          before do
-            allow_next_instance_of(described_class) do |service|
-              allow(service).to receive(:duo_workspace_namespace).with(user).and_return(duo_namespace)
-            end
-          end
-
-          shared_examples 'posts the privacy notice instead of triggering the flow' do
-            it 'adds lock reaction and posts the ephemeral privacy notice with an acknowledge button' do
-              expect_next_instance_of(described_class) do |service|
-                allow(service).to receive(:duo_workspace_namespace).with(user).and_return(duo_namespace)
-                expect(service).not_to receive(:trigger_duo_flow)
-              end
-
-              is_expected.to be_success
-
-              expect(WebMock).to have_requested(:post, reactions_add_url).with(
-                body: hash_including('name' => 'lock', 'channel' => channel_id, 'timestamp' => message_ts)
+          expect(WebMock).to have_requested(:post, reactions_add_url).with(
+            body: hash_including('name' => 'lock', 'channel' => channel_id, 'timestamp' => message_ts)
+          )
+          expect(WebMock).to have_requested(:post, post_ephemeral_url).with(
+            body: hash_including(
+              'channel' => channel_id,
+              'user' => slack_user_id,
+              'text' => a_string_including(
+                'This feature requires experiment and beta GitLab Duo features to be turned on.'
               )
-              expect(WebMock).to have_requested(:post, post_ephemeral_url).with(
-                body: hash_including(
-                  'channel' => channel_id,
-                  'user' => slack_user_id,
-                  'text' => a_string_including("visible to anyone with access to the project it's saved in")
-                )
-              )
-              expect(WebMock).to have_requested(:post, post_ephemeral_url).with(
-                body: a_string_including(described_class::PRIVACY_NOTICE_ACKNOWLEDGE_ACTION_ID)
-              )
-              expect(WebMock).to have_requested(:post, post_ephemeral_url).with(
-                body: a_string_including(described_class::PRIVACY_NOTICE_DECLINE_ACTION_ID)
-              )
-            end
-          end
-
-          def stub_conversation_info(body:, status: 200)
-            stub_request(:get, conversations_info_url).with(query: { channel: channel_id }).to_return(
-              status: status,
-              body: body.to_json,
-              headers: { 'Content-Type' => 'application/json' }
             )
-          end
+          )
+        end
 
-          context 'when the channel is private' do
-            before do
-              stub_conversation_info(body: { ok: true, channel: { id: channel_id, is_private: true } })
-            end
-
-            it_behaves_like 'posts the privacy notice instead of triggering the flow'
-
-            it 'posts the notice without a thread_ts for a top-level mention' do
-              is_expected.to be_success
-
-              expect(WebMock).to have_requested(:post, post_ephemeral_url).with(
-                body: ->(body) { !Gitlab::Json::SafeParser.parse(body).key?('thread_ts') }
-              )
-            end
-
-            it 'stores a nil thread_ts in the button value for a top-level mention' do
-              is_expected.to be_success
-
-              expect(WebMock).to have_requested(:post, post_ephemeral_url).with(
-                body: ->(body) do
-                  button_value = Gitlab::Json::SafeParser.parse(
-                    Gitlab::Json::SafeParser.parse(body)['blocks'][1]['elements'][0]['value']
-                  )
-                  button_value['thread_ts'].nil?
-                end
-              )
-            end
-
-            context 'when the mention is inside a thread' do
-              let(:thread_ts) { '1234567890.000001' }
-
-              let(:params) do
-                {
-                  team_id: slack_workspace_id,
-                  event: {
-                    user: slack_user_id,
-                    channel: channel_id,
-                    ts: message_ts,
-                    thread_ts: thread_ts,
-                    text: event_text
-                  }
-                }
-              end
-
-              it 'posts the notice into the thread' do
-                is_expected.to be_success
-
-                expect(WebMock).to have_requested(:post, post_ephemeral_url).with(
-                  body: hash_including('thread_ts' => thread_ts)
-                )
-              end
-
-              it 'stores the thread_ts in the button value' do
-                is_expected.to be_success
-
-                expect(WebMock).to have_requested(:post, post_ephemeral_url).with(
-                  body: ->(body) do
-                    button_value = Gitlab::Json::SafeParser.parse(
-                      Gitlab::Json::SafeParser.parse(body)['blocks'][1]['elements'][0]['value']
-                    )
-                    button_value['thread_ts'] == thread_ts
-                  end
-                )
-              end
-            end
-          end
-
-          context 'when the conversation is a DM' do
-            before do
-              stub_conversation_info(body: { ok: true, channel: { id: channel_id, is_im: true } })
-            end
-
-            it_behaves_like 'posts the privacy notice instead of triggering the flow'
-          end
-
-          context 'when the conversation is a group DM' do
-            before do
-              stub_conversation_info(body: { ok: true, channel: { id: channel_id, is_mpim: true } })
-            end
-
-            it_behaves_like 'posts the privacy notice instead of triggering the flow'
-          end
-
-          context 'when the conversation is not a known public type (fails closed)' do
-            before do
-              stub_conversation_info(body: { ok: true, channel: { id: channel_id } })
-            end
-
-            it_behaves_like 'posts the privacy notice instead of triggering the flow'
-          end
-
-          context 'when conversations.info fails (fails closed)' do
-            before do
-              stub_conversation_info(body: { ok: false, error: 'missing_scope' })
-            end
-
-            it_behaves_like 'posts the privacy notice instead of triggering the flow'
-          end
-
-          context 'when conversations.info raises an HTTP error (fails closed)' do
-            before do
-              stub_request(:get, conversations_info_url)
-                .with(query: { channel: channel_id })
-                .to_raise(Errno::ECONNREFUSED.new('error'))
-            end
-
-            it_behaves_like 'posts the privacy notice instead of triggering the flow'
-          end
-
-          context 'when the channel is private but the user has acknowledged the notice' do
-            before do
-              allow(chat_name).to receive(:duo_privacy_notice_acknowledged?).and_return(true)
-              stub_conversation_info(body: { ok: true, channel: { id: channel_id, is_private: true } })
-            end
-
-            it 'does not check the channel type and triggers the flow' do
-              expect_next_instance_of(described_class) do |service|
-                allow(service).to receive(:duo_workspace_namespace).with(user).and_return(duo_namespace)
-                expect(service).to receive(:trigger_duo_flow).with(user).and_call_original
-              end
-
-              is_expected.to be_success
-
-              expect(WebMock).not_to have_requested(:get, conversations_info_url)
-            end
-          end
-
-          context 'when the channel is public' do
-            it 'triggers the flow without posting the notice' do
-              expect_next_instance_of(described_class) do |service|
-                allow(service).to receive(:duo_workspace_namespace).with(user).and_return(duo_namespace)
-                expect(service).to receive(:trigger_duo_flow).with(user).and_call_original
-              end
-
-              is_expected.to be_success
-
-              expect(WebMock).not_to have_requested(:post, post_ephemeral_url).with(
-                body: a_string_including(described_class::PRIVACY_NOTICE_ACKNOWLEDGE_ACTION_ID)
-              )
-            end
-          end
-
-          context 'when the channel is private but no Duo workspace namespace can be resolved' do
-            before do
-              stub_conversation_info(body: { ok: true, channel: { id: channel_id, is_private: true } })
-            end
-
-            it 'skips the notice and lets trigger_duo_flow surface the real error' do
-              expect_next_instance_of(described_class) do |service|
-                allow(service).to receive(:duo_workspace_namespace).with(user).and_return(nil)
-                expect(service).to receive(:trigger_duo_flow).with(user).and_call_original
-              end
-
-              is_expected.to be_success
-
-              expect(WebMock).not_to have_requested(:get, conversations_info_url)
-              expect(WebMock).not_to have_requested(:post, post_ephemeral_url).with(
-                body: a_string_including(described_class::PRIVACY_NOTICE_ACKNOWLEDGE_ACTION_ID)
-              )
-            end
-          end
+        it 'tracks the blocked mention with the experiment features reason' do
+          expect { execute }.to trigger_internal_events('block_slack_duo_mention').with(
+            user: user, additional_properties: {
+              property: 'experiment_features_disabled', slack_workspace_id: slack_workspace_id
+            }
+          )
         end
       end
 
@@ -514,6 +406,7 @@ RSpec.describe Integrations::SlackEvents::AppMentionedService, feature_category:
         let(:params) do
           {
             team_id: slack_workspace_id,
+            is_ext_shared_channel: false,
             event: {
               user: slack_user_id,
               channel: channel_id,
@@ -543,10 +436,11 @@ RSpec.describe Integrations::SlackEvents::AppMentionedService, feature_category:
           end
         end
 
-        context 'when feature flag is disabled' do
+        context 'when experiment and beta Duo features are turned off' do
           before do
-            stub_feature_flags(slack_duo_agent: false)
-
+            stub_request(:get, "#{Slack::API::BASE_URL}/chat.getPermalink")
+              .with(query: { channel: channel_id, message_ts: message_ts })
+              .to_return(status: 200, body: { ok: true }.to_json, headers: { 'Content-Type' => 'application/json' })
             stub_request(:post, reactions_add_url).to_return(status: 200, body: { ok: true }.to_json,
               headers: { 'Content-Type' => 'application/json' })
             stub_request(:post, post_ephemeral_url).to_return(status: 200, body: { ok: true }.to_json,
@@ -554,29 +448,6 @@ RSpec.describe Integrations::SlackEvents::AppMentionedService, feature_category:
           end
 
           it 'posts the ephemeral no-access message inside the thread' do
-            is_expected.to be_success
-
-            expect(WebMock).to have_requested(:post, post_ephemeral_url).with(
-              body: hash_including('thread_ts' => thread_ts)
-            )
-          end
-        end
-
-        context 'when user does not have Duo Agent Platform access' do
-          before do
-            stub_feature_flags(slack_duo_agent: user)
-            allow_next_instance_of(ChatNames::FindUserService) do |service|
-              allow(service).to receive(:execute).and_return(chat_name)
-            end
-            allow(user).to receive(:allowed_to_use?).with(:duo_agent_platform).and_return(false)
-
-            stub_request(:post, reactions_add_url).to_return(status: 200, body: { ok: true }.to_json,
-              headers: { 'Content-Type' => 'application/json' })
-            stub_request(:post, post_ephemeral_url).to_return(status: 200, body: { ok: true }.to_json,
-              headers: { 'Content-Type' => 'application/json' })
-          end
-
-          it 'posts the ephemeral Duo Agent Platform message inside the thread' do
             is_expected.to be_success
 
             expect(WebMock).to have_requested(:post, post_ephemeral_url).with(

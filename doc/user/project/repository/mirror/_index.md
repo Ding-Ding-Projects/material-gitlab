@@ -1,7 +1,7 @@
 ---
 stage: Create
-group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Repository Services
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Use repository mirroring to push or pull the contents of a Git repository into another repository.
 title: Repository mirroring
 ---
@@ -19,7 +19,7 @@ serves as the source. Branches, tags, and commits are synced automatically.
 Several mirroring methods exist:
 
 - [Push](push.md): Mirror a repository from GitLab to another location.
-- [Pull](pull.md): Mirror a repository from another location. Available in the Premium and Ultimate tier.
+- [Pull](pull.md): Mirror a repository from another location. Available in the Premium and Ultimate tiers.
 - [Bidirectional](bidirectional.md) mirroring is also available, but can cause conflicts.
 
 Mirror a repository when:
@@ -31,7 +31,7 @@ Mirror a repository when:
 - Your GitLab instance is private, but you want to open-source some projects.
 - You migrated to GitLab, but the canonical version of your project is somewhere else.
   Configure your GitLab repository as a [pull mirror](pull.md) of the other project.
-  Your GitLab repository pulls copies of the commits, tags, and branches of project.
+  Your GitLab repository pulls copies of the commits, tags, and branches of the project.
   They become available to use on GitLab.
 
 The following is not supported:
@@ -164,7 +164,7 @@ When you create a mirror, you must configure the authentication method for it.
 GitLab supports these authentication methods:
 
 - [SSH authentication](#ssh-authentication).
-- Username and password.
+- Username and password over HTTP or HTTPS.
 
 For a [project access token](../../settings/project_access_tokens.md) or
 [group access token](../../../group/settings/group_access_tokens.md),
@@ -177,21 +177,19 @@ SSH authentication is mutual:
 - You must prove to the server that you're allowed to access the repository.
 - The server must also prove to you that it's who it claims to be.
 
-For SSH authentication, you provide your credentials as a password or public key.
 The server that the other repository resides on provides its credentials as a host key.
 You must [verify the fingerprint](#verify-a-host-key) of this host key manually.
 
-If you're mirroring over SSH (using an `ssh://` URL), you can authenticate using:
-
-- Password-based authentication, just as over HTTPS.
-- Public key authentication. This method is often more secure than password authentication,
-  especially when the other repository supports [deploy keys](../../deploy_keys/_index.md).
+If you're mirroring over SSH (using an `ssh://` URL), you must authenticate with a public key.
+Mirroring over SSH does not support username and password authentication.
+To use a username and password, use an `https://` URL instead.
 
 ### Get your SSH public key
 
 When you mirror a repository and select the **SSH public key** as your
-authentication method, GitLab generates a public key for you. The non-GitLab server
-needs this key to establish trust with your GitLab repository. To copy your SSH public key:
+authentication method, GitLab generates a public key for you.
+The other server uses this key to establish trust with your GitLab repository.
+To copy your SSH public key:
 
 1. In the top bar, select **Search or go to** and find your project.
 1. In the left sidebar, select **Settings** > **Repository**.
@@ -201,6 +199,7 @@ needs this key to establish trust with your GitLab repository. To copy your SSH 
 1. Add the public SSH key to the other repository's configuration:
    - If the other repository is hosted on GitLab, add the public SSH key
      as a [deploy key](../../deploy_keys/_index.md).
+     For push mirrors, select {{< ui text="Grant write permissions to this key" >}}.
    - If the other repository is hosted elsewhere, add the key to
      your user's `authorized_keys` file. Paste the entire public SSH key into the
      file on its own line and save it.
@@ -241,7 +240,7 @@ $ cat /etc/ssh/ssh_host*pub | ssh-keygen -E md5 -l -f -
 2048 MD5:3f:72:be:3d:62:03:5c:62:83:e8:6e:14:34:3a:85:1d root@example.com (RSA)
 ```
 
-Older versions of SSH may require you to remove `-E md5` from the command.
+Earlier versions of SSH might require you to remove `-E md5` from the command.
 
 ## Related topics
 

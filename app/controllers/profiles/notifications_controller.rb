@@ -48,7 +48,7 @@ class Profiles::NotificationsController < Profiles::ApplicationController
     ).call
     Preloaders::UserMaxAccessLevelInProjectsPreloader.new(projects, current_user).execute
 
-    project_notifications.select { |notification| current_user.can?(:read_project, notification.source) }
+    project_notifications.select { |notification| Ability.allowed?(current_user, :read_project, notification.source) }
   end
 
   def project_associations

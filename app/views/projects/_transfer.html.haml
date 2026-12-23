@@ -1,7 +1,7 @@
 - return unless can?(current_user, :change_namespace, @project)
 - form_id = "transfer-project-form"
 - hidden_input_id = "new_namespace_id"
-- initial_data = { button_text: s_('ProjectSettings|Transfer project'), confirm_danger_message: transfer_project_message(@project), confirm_button_text: transfer_project_confirm_button, phrase: @project.full_path, target_form_id: form_id, target_hidden_input_id: hidden_input_id, project_id: @project.id, show_user_transfer_locations: current_user.can?(:transfer_projects, current_user.namespace).to_s }
+- initial_data = { button_text: s_('ProjectSettings|Transfer project'), confirm_danger_message: transfer_project_message(@project), confirm_button_text: transfer_project_confirm_button, phrase: @project.full_path, target_form_id: form_id, target_hidden_input_id: hidden_input_id, project_id: @project.id, show_user_transfer_locations: can?(current_user, :transfer_projects, current_user.namespace).to_s }
 
 = render Pajamas::CardComponent.new(card_options: { data: { testid: 'transfer-project-content' } }) do |c|
   - c.with_header do
@@ -27,5 +27,8 @@
           %li= _('You can only transfer the project to namespaces you manage.')
           %li= _('You will need to update your local repositories to point to the new location.')
           %li= _('Project visibility level will be changed to match namespace rules when transferring to a group.')
+          %li
+            - secrets_manager_link = link_to('', help_page_path('ci/secrets/secrets_manager/_index.md', anchor: 'transfer-of-a-project-or-group'), target: '_blank', rel: 'noopener noreferrer')
+            = safe_format(s_('ProjectSettings|All secrets stored in GitLab Secrets Manager are permanently deleted if you transfer the project to a different top-level group or to a personal namespace. %{link_start}Learn more.%{link_end}'), tag_pair(secrets_manager_link, :link_start, :link_end))
         = hidden_field_tag(hidden_input_id)
         .js-transfer-project-form{ data: initial_data }

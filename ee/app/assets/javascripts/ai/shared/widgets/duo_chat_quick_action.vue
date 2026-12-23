@@ -1,10 +1,8 @@
 <script>
 import { GlButton } from '@gitlab/ui';
-import { eventHub, QUEUE_CHAT_COMMAND, SHOW_NEW_CHAT } from 'ee/ai/events/panel';
-import {
-  subscribeToEvent,
-  DUO_CHAT_TOOL_COMPLETED_EVENT,
-} from 'ee/ai/duo_agentic_chat/events/event_hub';
+import { DUO_CHAT_EVENT_TOOL_COMPLETED } from '@gitlab-mfe/context';
+import { sendDuoChatCommand } from 'ee/ai/utils';
+import { onDuoChatEvent } from 'ee/ai/duo_chat_host';
 import { InternalEvents } from '~/tracking';
 import duoChatAvailableQuery from '../../graphql/duo_chat_available.query.graphql';
 
@@ -69,13 +67,10 @@ export default {
     };
   },
   mounted() {
-    this.toolCompletedSubscription = subscribeToEvent(
-      DUO_CHAT_TOOL_COMPLETED_EVENT,
-      this.onToolCompleted,
-    );
+    this.disposeToolCompleted = onDuoChatEvent(DUO_CHAT_EVENT_TOOL_COMPLETED, this.onToolCompleted);
   },
-  beforeDestroy() {
-    this.toolCompletedSubscription.dispose();
+  beforeUnmount() {
+    this.disposeToolCompleted();
   },
   methods: {
     onToolCompleted(payload) {
@@ -85,9 +80,8 @@ export default {
       this.$emit('click');
       this.trackEvent('click_duo_quick_action', this.trackingInfo);
 
-      eventHub.$emit(SHOW_NEW_CHAT);
-
-      eventHub.$emit(QUEUE_CHAT_COMMAND, {
+      // sendDuoChatCommand opens the panel itself.
+      sendDuoChatCommand({
         ...this.command,
         question: this.classicQuickAction || this.command.agenticPrompt,
         resourceId: this.resourceId,

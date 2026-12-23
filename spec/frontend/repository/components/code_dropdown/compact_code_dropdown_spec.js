@@ -1,5 +1,5 @@
 import { GlDisclosureDropdown, GlDisclosureDropdownGroup } from '@gitlab/ui';
-import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import { mountExtended, shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import CompactCodeDropdown from '~/repository/components/code_dropdown/compact_code_dropdown.vue';
 import CodeDropdownCloneItem from '~/repository/components/code_dropdown/code_dropdown_clone_item.vue';
 import CodeDropdownDownloadItems from '~/repository/components/code_dropdown/code_dropdown_download_items.vue';
@@ -18,6 +18,8 @@ import {
   OPEN_INTELLIJ_HTTPS,
   COPY_SSH_CLONE_URL,
   COPY_HTTPS_CLONE_URL,
+  OPEN_CUSTOM_IDE_LINK,
+  EXTERNAL_LINK_REL,
 } from '~/repository/components/code_dropdown/constants';
 
 jest.mock('~/tracking', () => ({
@@ -109,12 +111,28 @@ describe('Compact Code Dropdown component', () => {
     wrapper?.destroy();
   });
 
-  it('tracks CODE_DROPDOWN_CLICK when dropdown is shown', () => {
-    createComponent();
+  describe('when dropdown is shown', () => {
+    beforeEach(() => {
+      createComponent();
 
-    findDropdown().vm.$emit('shown');
+      findDropdown().vm.$emit('shown');
+    });
 
-    expect(trackingSpy).toHaveBeenCalledWith(CODE_DROPDOWN_CLICK);
+    it('tracks CODE_DROPDOWN_CLICK', () => {
+      expect(trackingSpy).toHaveBeenCalledWith(CODE_DROPDOWN_CLICK);
+    });
+  });
+
+  describe.each(['shown', 'hidden'])('when the dropdown emits %s', (event) => {
+    beforeEach(() => {
+      createComponent();
+
+      findDropdown().vm.$emit(event);
+    });
+
+    it('emits it', () => {
+      expect(wrapper.emitted(event)).toHaveLength(1);
+    });
   });
 
   describe('groups computed property', () => {
@@ -185,6 +203,32 @@ describe('Compact Code Dropdown component', () => {
         expect(findCodeDropdownCloneItems()).toHaveLength(1);
       });
 
+      it.each`
+        props                                              | index | copyButtonLabel
+        ${{}}                                              | ${0}  | ${'Copy SSH clone URL'}
+        ${{}}                                              | ${1}  | ${'Copy HTTP clone URL'}
+        ${{ httpUrl: httpsUrl }}                           | ${1}  | ${'Copy HTTPS clone URL'}
+        ${{ kerberosUrl: 'http://:@foo.bar/project.git' }} | ${2}  | ${'Copy KRB5 clone URL'}
+      `('names copy button $index "$copyButtonLabel"', ({ props, index, copyButtonLabel }) => {
+        createComponent(props);
+
+        expect(findCodeDropdownCloneItemAtIndex(index).props('copyButtonLabel')).toBe(
+          copyButtonLabel,
+        );
+      });
+
+      it('gives each clone URL field a unique input ID', () => {
+        createComponent({ kerberosUrl: 'http://:@foo.bar/project.git' });
+
+        const inputIds = findCodeDropdownCloneItems().wrappers.map((item) => item.props('inputId'));
+
+        expect(inputIds).toEqual([
+          'copy-ssh-url-input',
+          'copy-http-url-input',
+          'copy-kerberos-url-input',
+        ]);
+      });
+
       it('correctly calculates httpLabel for HTTPS protocol', () => {
         createComponent({ httpUrl: httpsUrl });
 
@@ -200,16 +244,26 @@ describe('Compact Code Dropdown component', () => {
         expect(findDropdown().props('autoClose')).toBe(false);
       });
 
-      it('shows warning when user has no SSH key set', () => {
-        createComponent({ ...defaultPropsData });
+      describe('when user has an SSH key set', () => {
+        beforeEach(() => {
+          createComponent({ ...defaultPropsData });
+        });
 
-        expect(findSSHKeyWarning().exists()).toBe(false);
-        expect(findSSHKeyWarningUrl().exists()).toBe(false);
+        it('does not show warning', () => {
+          expect(findSSHKeyWarning().exists()).toBe(false);
+          expect(findSSHKeyWarningUrl().exists()).toBe(false);
+        });
+      });
 
-        createComponent({ ...defaultPropsData, showNoSshKeyMessage: true });
+      describe('when user has no SSH key set', () => {
+        beforeEach(() => {
+          createComponent({ ...defaultPropsData, showNoSshKeyMessage: true });
+        });
 
-        expect(findSSHKeyWarning().text()).toBe('Your account does not have an SSH key.');
-        expect(findSSHKeyWarningUrl().attributes('href')).toBe('/path/to/user');
+        it('shows warning', () => {
+          expect(findSSHKeyWarning().text()).toBe('Your account does not have an SSH key.');
+          expect(findSSHKeyWarningUrl().attributes('href')).toBe('/path/to/user');
+        });
       });
     });
   });
@@ -292,9 +346,14 @@ describe('Compact Code Dropdown component', () => {
       expect(item.props('items')).toStrictEqual(expectedSourceCodeItems);
     });
 
-    it('closes dropdown when event is emitted', () => {
-      findCodeDropdownDownloadItemAtIndex(0).vm.$emit('close-dropdown');
-      expect(closeDropdown).toHaveBeenCalled();
+    describe('when event is emitted', () => {
+      beforeEach(() => {
+        findCodeDropdownDownloadItemAtIndex(0).vm.$emit('close-dropdown');
+      });
+
+      it('closes dropdown', () => {
+        expect(closeDropdown).toHaveBeenCalled();
+      });
     });
   });
 
@@ -315,9 +374,136 @@ describe('Compact Code Dropdown component', () => {
       expect(item.props('items')).toStrictEqual(expectedDirectoryDownloadItems);
     });
 
-    it('closes dropdown when event is emitted', () => {
-      findCodeDropdownDownloadItemAtIndex(1).vm.$emit('close-dropdown');
-      expect(closeDropdown).toHaveBeenCalled();
+    describe('when event is emitted', () => {
+      beforeEach(() => {
+        findCodeDropdownDownloadItemAtIndex(1).vm.$emit('close-dropdown');
+      });
+
+      it('closes dropdown', () => {
+        expect(closeDropdown).toHaveBeenCalled();
+      });
+    });
+  });
+
+  describe('custom clients', () => {
+    const findCustomClient = (name) =>
+      findCodeDropdownIdeItems()
+        .wrappers.map((item) => item.props('ideItem'))
+        .find((ideItem) => ideItem.text === name);
+
+    it('renders an SSH and an HTTPS link for a client with both URLs', () => {
+      createComponent({
+        customClients: [
+          {
+            name: 'VSCodium',
+            sshUrl: 'vscodium://clone?url=ssh',
+            httpUrl: 'vscodium://clone?url=https',
+          },
+        ],
+      });
+
+      expect(findCustomClient('VSCodium').items).toEqual([
+        {
+          text: 'SSH',
+          href: 'vscodium://clone?url=ssh',
+          tracking: { action: OPEN_CUSTOM_IDE_LINK, additionalProperties: { protocol: 'ssh' } },
+          extraAttrs: { isUnsafeLink: true, rel: EXTERNAL_LINK_REL },
+        },
+        {
+          text: 'HTTPS',
+          href: 'vscodium://clone?url=https',
+          tracking: { action: OPEN_CUSTOM_IDE_LINK, additionalProperties: { protocol: 'https' } },
+          extraAttrs: { isUnsafeLink: true, rel: EXTERNAL_LINK_REL },
+        },
+      ]);
+    });
+
+    describe.each`
+      url          | text
+      ${'sshUrl'}  | ${'SSH'}
+      ${'httpUrl'} | ${'HTTPS'}
+    `('when only $url is set', ({ url, text }) => {
+      beforeEach(() => {
+        createComponent({ customClients: [{ name: 'Tower', [url]: 'gittower://open' }] });
+      });
+
+      it('renders only the matching link', () => {
+        expect(findCustomClient('Tower').items.map((item) => item.text)).toEqual([text]);
+      });
+    });
+
+    it('skips a client with no URLs', () => {
+      createComponent({ customClients: [{ name: 'Empty' }] });
+
+      expect(findCustomClient('Empty')).toBeUndefined();
+    });
+
+    it('adds clients after the built-in IDE items', () => {
+      createComponent({ customClients: [{ name: 'Tower', httpUrl: 'gittower://open' }] });
+
+      expect(findCodeDropdownIdeItems()).toHaveLength(mockIdeItems.length + 1);
+      expect(findCodeDropdownIdeItemAtIndex(mockIdeItems.length).props('ideItem').text).toBe(
+        'Tower',
+      );
+    });
+  });
+
+  describe('keyboard navigation', () => {
+    const TABBABLE_SELECTOR = 'a[href], button, input, [tabindex]:not([tabindex="-1"])';
+
+    const accessibleName = (element) =>
+      (
+        element.getAttribute('aria-label') ||
+        element.labels?.[0]?.textContent ||
+        element.textContent
+      ).trim();
+
+    const getTabStops = () =>
+      Array.from(
+        wrapper.find('.gl-new-dropdown-contents').element.querySelectorAll(TABBABLE_SELECTOR),
+      ).filter((element) => element.getAttribute('tabindex') !== '-1');
+
+    beforeEach(() => {
+      wrapper = mountExtended(CompactCodeDropdown, {
+        propsData: { ...defaultPropsData, httpUrl: httpsUrl, gitpodUrl: undefined },
+      });
+    });
+
+    it('stops only on controls that act, each with a name that says what it does', () => {
+      expect(getTabStops().map((element) => accessibleName(element))).toEqual([
+        'Clone with SSH',
+        'Copy SSH clone URL',
+        'Clone with HTTPS',
+        'Copy HTTPS clone URL',
+        'Web IDE',
+        'SSH',
+        'HTTPS',
+        'SSH',
+        'HTTPS',
+        'Xcode',
+        'zip',
+        'tar.gz',
+        'tar.bz2',
+        'tar',
+      ]);
+    });
+
+    it('gives every focusable list item the content element to draw the focus ring on', () => {
+      // @gitlab/ui's new_dropdowns/dropdown_item.scss draws the ring on .gl-new-dropdown-item-content
+      getTabStops()
+        .filter((element) => element.tagName === 'LI')
+        .forEach((element) => {
+          expect(element.querySelector('.gl-new-dropdown-item-content')).not.toBeNull();
+        });
+    });
+
+    it('groups IDE protocol links under the IDE name', () => {
+      const groupNames = wrapper
+        .findAll('.gl-new-dropdown-contents [role="group"]')
+        .wrappers.map((group) => group.attributes('aria-label'))
+        .filter(Boolean);
+
+      expect(groupNames).toEqual(['Visual Studio Code', 'IntelliJ IDEA']);
     });
   });
 });

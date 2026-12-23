@@ -39,12 +39,20 @@ class Projects::SubscriptionsController < Projects::ApplicationController
 
   def upstream_project
     strong_memoize(:upstream_project) do
-      Project.find_by_full_path(params[:upstream_project_path])
+      Project.find_by_full_path(upstream_project_path_param)
     end
   end
 
   def project_subscription
-    project.upstream_project_subscriptions.find(params[:id])
+    project.upstream_project_subscriptions.find(id_param)
+  end
+
+  def upstream_project_path_param
+    params.permit(:upstream_project_path)[:upstream_project_path]
+  end
+
+  def id_param
+    params.permit(:id)[:id]
   end
 
   def feature_ci_project_subscriptions!

@@ -188,7 +188,7 @@ export default {
       <div v-for="error in alertErrorMessages" :key="error">{{ error }}</div>
     </gl-alert>
 
-    <slot name="protection-type" :rule="rule"></slot>
+    <slot name="protection-type" :rule="rule" />
 
     <gl-form-group
       :label="tagNamePatternLabel"
@@ -246,7 +246,6 @@ export default {
           id="select-minimum-access-level-for-delete"
           v-model="protectionRuleFormData.minimumAccessLevelForDelete"
           :options="$options.minimumAccessLevelOptions"
-          data-testid="select-minimum-access-level-for-delete"
         />
         <template #description>
           {{

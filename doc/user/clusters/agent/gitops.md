@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Using GitOps with a Kubernetes cluster
 ---
 
@@ -117,7 +117,7 @@ flux:
   webhook_receiver_url: http://webhook-receiver.another-flux-namespace.svc.cluster.local
 ```
 
-There is special handing for
+There is special handling for
 [service proxy URLs](https://kubernetes.io/docs/tasks/access-application-cluster/access-cluster-services/) configured
 in this format: `/api/v1/namespaces/[^/]+/services/[^/]+/proxy`. For example:
 

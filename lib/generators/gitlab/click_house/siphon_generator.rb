@@ -202,6 +202,10 @@ CREATE TABLE IF NOT EXISTS #{clickhouse_table_name}
           'dedup_by' => pg_primary_keys
         }
 
+        unless null_engine?
+          target['consistency_checks'] = [{ 'identifier' => table_name, 'columns' => pg_primary_keys.dup }]
+        end
+
         if hierarchy_denormalization?
           target['dedup_by_columns_lookup_table'] = pg_pkey_ordered_table_name
           target['reconcile'] = siphon_reconcile

@@ -1,7 +1,7 @@
 ---
 stage: Fulfillment
 group: Seat Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 gitlab_dedicated: no
 title: LDAPグループリンク
 ---
@@ -15,15 +15,15 @@ title: LDAPグループリンク
 
 このAPIを使用して、LDAPグループリンクを管理します。詳細については、[LDAPによるグループメンバーシップの管理](../user/group/access_and_permissions.md#manage-group-memberships-with-ldap)を参照してください。
 
-## すべてのLDAPグループリンクを一覧表示 {#list-all-ldap-group-links}
+## すべてのLDAPグループリンクのリストを取得する {#list-all-ldap-group-links}
 
-すべてのLDAPグループリンクを一覧表示します。
+すべてのLDAPグループリンクのリストを取得します。
 
 ```plaintext
 GET /groups/:id/ldap_group_links
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型           | 必須 | 説明 |
 | --------- | -------------- | -------- | ----------- |
@@ -65,7 +65,7 @@ CNまたはフィルターを使用してLDAPグループリンクを追加し�
 POST /groups/:id/ldap_group_links
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型           | 必須 | 説明 |
 | --------- | -------------- | -------- | ----------- |
@@ -106,7 +106,7 @@ CNまたはフィルターを使用してLDAPグループリンクを削除し�
 DELETE /groups/:id/ldap_group_links
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型           | 必須 | 説明 |
 | --------- | -------------- | -------- | ----------- |

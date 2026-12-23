@@ -3,7 +3,6 @@
 module Gitlab
   module SidekiqDaemon
     class Monitor < Daemon
-      include ::Gitlab::Utils::StrongMemoize
       extend ::Gitlab::Utils::Override
 
       NOTIFICATION_CHANNEL = 'sidekiq:cancel:notifications'
@@ -101,7 +100,7 @@ module Gitlab
       def process_messages
         ::Gitlab::Redis::SharedState.with do |redis|
           redis.subscribe(NOTIFICATION_CHANNEL) do |on|
-            on.message do |channel, message|
+            on.message do |_channel, message|
               process_message(message)
             end
           end
@@ -131,13 +130,11 @@ module Gitlab
         case message['action']
         when 'cancel'
           process_job_cancel(message['jid'])
-        else
-          # unknown message
         end
       end
 
       def safe_parse(message)
-        Gitlab::Json.parse(message)
+        Gitlab::Json.safe_parse(message)
       rescue JSON::ParserError
       end
 

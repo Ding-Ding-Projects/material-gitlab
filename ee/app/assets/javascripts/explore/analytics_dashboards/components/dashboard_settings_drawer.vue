@@ -3,7 +3,7 @@ import { GlDrawer, GlButton } from '@gitlab/ui';
 import { getContentWrapperHeight } from '~/lib/utils/dom_utils';
 import { DRAWER_Z_INDEX } from '~/lib/utils/constants';
 import { visitUrl } from '~/lib/utils/url_utility';
-import DashboardDeleteModal from 'ee/vue_shared/components/dashboards_list/dashboard_delete_modal.vue';
+import DashboardDeleteModal from 'ee/explore/analytics_dashboards/components/dashboards_list/dashboard_delete_modal.vue';
 import DashboardSettingsForm from './dashboard_settings_form.vue';
 
 export default {
@@ -78,7 +78,9 @@ export default {
       @close="$emit('close')"
     >
       <template #title>
-        <h4 class="gl-m-0">{{ s__('AnalyticsDashboards|Dashboard settings') }}</h4>
+        <h2 class="gl-heading-scale-500 gl-m-0">
+          {{ s__('AnalyticsDashboards|Dashboard settings') }}
+        </h2>
       </template>
 
       <template #default>
@@ -93,7 +95,7 @@ export default {
             data-testid="settings-save-button"
             @click="$emit('save')"
           >
-            {{ s__('AnalyticsDashboards|Save') }}
+            {{ __('Save') }}
           </gl-button>
           <gl-button
             :disabled="isSaving"
@@ -118,6 +120,7 @@ export default {
     <dashboard-delete-modal
       ref="deleteModal"
       :dashboard-id="dashboardId"
+      :dashboard-name="formData.title"
       data-testid="settings-delete-modal"
       @delete="handleDeleteSuccess"
     />

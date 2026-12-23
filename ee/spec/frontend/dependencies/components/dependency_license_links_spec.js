@@ -118,19 +118,20 @@ describe('DependencyLicenseLinks component', () => {
     });
   });
 
-  it.each`
+  describe.each`
     numLicenses | expectedNumExceedingLicenses
     ${0}        | ${0}
     ${1}        | ${0}
     ${2}        | ${1}
     ${3}        | ${2}
-  `(
-    'shows $expectedNumExceedingLicenses licenses that are included in the modal when there are $numLicenses licenses',
-    async ({ numLicenses, expectedNumExceedingLicenses }) => {
+  `('when there are $numLicenses licenses', ({ numLicenses, expectedNumExceedingLicenses }) => {
+    beforeEach(async () => {
       factory({ numLicenses });
 
       await nextTick();
+    });
 
+    it('shows the licenses that exceed the limit in the modal', () => {
       const badge = findLicenseBadge();
 
       if (expectedNumExceedingLicenses === 0) {
@@ -139,61 +140,70 @@ describe('DependencyLicenseLinks component', () => {
         expect(badge.exists()).toBe(true);
         expect(badge.text()).toBe(`+${expectedNumExceedingLicenses} more`);
       }
-    },
-  );
+    });
+  });
 
-  it.each`
+  describe.each`
     numLicenses | expectedNumModals
     ${0}        | ${0}
     ${1}        | ${0}
     ${2}        | ${1}
-  `(
-    'contains $expectedNumModals modal when $numLicenses licenses are given',
-    ({ numLicenses, expectedNumModals }) => {
+  `('when $numLicenses licenses are given', ({ numLicenses, expectedNumModals }) => {
+    beforeEach(() => {
       factory({ numLicenses, expectedNumModals });
+    });
 
+    it('contains the expected number of modals', () => {
       expect(wrapper.findAllComponents(GlModal)).toHaveLength(expectedNumModals);
-    },
-  );
+    });
+  });
 
-  it.each`
+  describe.each`
     unknownLicenseName | expectedTooltipText
     ${'unknown'}       | ${'This package also includes a license which was not identified by the scanner.'}
     ${'1 unknown'}     | ${'This package also includes a license which was not identified by the scanner.'}
     ${'2 unknown'}     | ${'This package also includes 2 licenses which were not identified by the scanner.'}
   `(
-    'displays the correct tooltip text for an unknown license named "$unknownLicenseName"',
-    async ({ unknownLicenseName, expectedTooltipText }) => {
-      factory({ numLicenses: 5, unknownLicenseName });
+    'with an unknown license named "$unknownLicenseName"',
+    ({ unknownLicenseName, expectedTooltipText }) => {
+      beforeEach(async () => {
+        factory({ numLicenses: 5, unknownLicenseName });
 
-      await nextTick();
+        await nextTick();
+      });
 
-      expect(findLicenseBadge().exists()).toBe(true);
-      expect(findBadgeTooltip()).toBe(expectedTooltipText);
+      it('displays the correct tooltip text', () => {
+        expect(findLicenseBadge().exists()).toBe(true);
+        expect(findBadgeTooltip()).toBe(expectedTooltipText);
+      });
     },
   );
 
-  it.each`
+  describe.each`
     numLicenses | unknownLicenseName | expectedBadgeText
     ${0}        | ${null}            | ${null}
     ${1}        | ${'unknown'}       | ${'+1 more'}
     ${1}        | ${'1 unknown'}     | ${'+1 more'}
     ${2}        | ${'2 unknown'}     | ${'+3 more'}
   `(
-    'correctly calculates total count for $numLicenses known and extracted count from "$unknownLicenseName"',
-    async ({ numLicenses, unknownLicenseName, expectedBadgeText }) => {
-      factory({ numLicenses, unknownLicenseName });
+    'with $numLicenses known licenses and unknown license "$unknownLicenseName"',
+    ({ numLicenses, unknownLicenseName, expectedBadgeText }) => {
+      beforeEach(async () => {
+        factory({ numLicenses, unknownLicenseName });
 
-      await nextTick();
+        await nextTick();
+      });
 
-      const badge = findLicenseBadge();
+      it('correctly calculates the total count', () => {
+        const badge = findLicenseBadge();
 
-      if (expectedBadgeText === null) {
-        expect(badge.exists()).toBe(false);
-      } else {
-        expect(badge.exists()).toBe(true);
-        expect(badge.text()).toBe(expectedBadgeText);
-      }
+        if (expectedBadgeText === null) {
+          expect(badge.exists()).toBe(false);
+        } else {
+          expect(badge.exists()).toBe(true);
+          expect(badge.text()).toBe(expectedBadgeText);
+        }
+      });
     },
   );
 
@@ -212,15 +222,21 @@ describe('DependencyLicenseLinks component', () => {
     expect(licenseTexts).toEqual(['Apache', 'GPL', 'MIT', '3 unknown']);
   });
 
-  it('opens the modal when the trigger gets clicked', () => {
-    factory({ numLicenses: 2 });
-    const modalId = wrapper.findComponent(GlModal).props('modalId');
-    const modalTrigger = findLicenseBadge();
+  describe('when the trigger gets clicked', () => {
+    let modalId;
+    let rootWrapper;
 
-    const rootWrapper = createWrapper(wrapper.vm.$root);
+    beforeEach(() => {
+      factory({ numLicenses: 2 });
+      modalId = wrapper.findComponent(GlModal).props('modalId');
+      rootWrapper = createWrapper(wrapper.vm.$root);
 
-    modalTrigger.trigger('click');
-    expect(rootWrapper.emitted(BV_SHOW_MODAL)[0]).toContain(modalId);
+      findLicenseBadge().trigger('click');
+    });
+
+    it('opens the modal', () => {
+      expect(rootWrapper.emitted(BV_SHOW_MODAL)[0]).toContain(modalId);
+    });
   });
 
   it('assigns a unique modal-id to each of its instances', () => {

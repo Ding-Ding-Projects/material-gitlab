@@ -39,17 +39,17 @@ RSpec.describe Security::ScanProfiles::DetachService, feature_category: :securit
   end
 
   describe '#execute' do
-    let!(:association1) { create(:security_scan_profile_project, project: project1, scan_profile: scan_profile) }
-    let!(:association2) { create(:security_scan_profile_project, project: project2, scan_profile: scan_profile) }
-    let!(:association3) { create(:security_scan_profile_project, project: project3, scan_profile: scan_profile) }
+    let_it_be(:association1) { create(:security_scan_profile_project, project: project1, scan_profile: scan_profile) }
+    let_it_be(:association2) { create(:security_scan_profile_project, project: project2, scan_profile: scan_profile) }
+    let_it_be(:association3) { create(:security_scan_profile_project, project: project3, scan_profile: scan_profile) }
 
     it 'detaches the scan profile from all projects in the group hierarchy' do
       expect { service.execute }
         .to change { Security::ScanProfileProject.count }.by(-3)
 
-      expect(Security::ScanProfileProject.exists?(association1.id)).to be_falsey
-      expect(Security::ScanProfileProject.exists?(association2.id)).to be_falsey
-      expect(Security::ScanProfileProject.exists?(association3.id)).to be_falsey
+      expect(association1).not_to exist_in_database
+      expect(association2).not_to exist_in_database
+      expect(association3).not_to exist_in_database
     end
 
     it 'returns a success response' do
@@ -65,14 +65,14 @@ RSpec.describe Security::ScanProfiles::DetachService, feature_category: :securit
         expect { service.execute }
           .to change { Security::ScanProfileProject.count }.by(-2)
 
-        expect(Security::ScanProfileProject.exists?(association1.id)).to be_truthy
-        expect(Security::ScanProfileProject.exists?(association2.id)).to be_falsey
-        expect(Security::ScanProfileProject.exists?(association3.id)).to be_falsey
+        expect(association1).to exist_in_database
+        expect(association2).not_to exist_in_database
+        expect(association3).not_to exist_in_database
       end
     end
 
     context 'when the profile is not attached to some projects' do
-      before do
+      before_all do
         Security::ScanProfileProject.where(project: project1, security_scan_profile_id: scan_profile.id).delete_all
       end
 
@@ -146,6 +146,7 @@ RSpec.describe Security::ScanProfiles::DetachService, feature_category: :securit
         audit_event = AuditEventReader.last
         expect(audit_event.details).to include(
           event_name: 'security_scan_profile_detached_from_project',
+          organization_id: project1.organization_id,
           author_name: user.name,
           profile_id: scan_profile.id,
           profile_name: scan_profile.name,
@@ -211,9 +212,9 @@ RSpec.describe Security::ScanProfiles::DetachService, feature_category: :securit
         expect { service.execute }
           .to change { Security::ScanProfileProject.count }.by(-1) # only project1
 
-        expect(Security::ScanProfileProject.exists?(association1.id)).to be_falsey
-        expect(Security::ScanProfileProject.exists?(association2.id)).to be_truthy
-        expect(Security::ScanProfileProject.exists?(association3.id)).to be_truthy
+        expect(association1).not_to exist_in_database
+        expect(association2).to exist_in_database
+        expect(association3).to exist_in_database
       end
 
       context 'when called for a subgroup' do
@@ -223,18 +224,18 @@ RSpec.describe Security::ScanProfiles::DetachService, feature_category: :securit
           expect { service.execute }
             .to change { Security::ScanProfileProject.count }.by(-1) # only project2
 
-          expect(Security::ScanProfileProject.exists?(association1.id)).to be_truthy
-          expect(Security::ScanProfileProject.exists?(association2.id)).to be_falsey
-          expect(Security::ScanProfileProject.exists?(association3.id)).to be_truthy
+          expect(association1).to exist_in_database
+          expect(association2).not_to exist_in_database
+          expect(association3).to exist_in_database
         end
       end
     end
 
     describe 'running the logic in lock' do
       context 'when the logic is running for the entire hierarchy' do
-        it 'tries to obtain the lock just once for each namespace' do
+        it 'makes a single lock attempt for each namespace, without sleeping' do
           expect_next_instances_of(Gitlab::ExclusiveLeaseHelpers::SleepingLock, 3) do |instance|
-            expect(instance).to receive(:obtain).with(described_class::LEASE_RETRY_WITH_TRAVERSAL + 1)
+            expect(instance).to receive(:obtain).with(1)
           end
 
           service.execute
@@ -258,17 +259,58 @@ RSpec.describe Security::ScanProfiles::DetachService, feature_category: :securit
 
             # Root group project should not be processed
             #
-            expect(Security::ScanProfileProject.exists?(association1.id)).to be_truthy
+            expect(association1).to exist_in_database
 
             # Subgroup and nested group projects should be processed
             #
-            expect(Security::ScanProfileProject.exists?(association2.id)).to be_falsey
-            expect(Security::ScanProfileProject.exists?(association3.id)).to be_falsey
+            expect(association2).not_to exist_in_database
+            expect(association3).not_to exist_in_database
+          end
+
+          context 'when the service is tracking a background operation' do
+            let(:service) do
+              described_class.new(group, scan_profile, current_user: user,
+                traverse_hierarchy: traverse_hierarchy, operation_id: 'operation_id')
+            end
+
+            it 'schedules the retry worker without the operation_id' do
+              expect(Security::ScanProfiles::DetachWorker).to receive(:perform_in)
+                .with(described_class::RETRY_DELAY, root_group.id, scan_profile.id, user.id, nil, false)
+
+              service.execute
+            end
+          end
+
+          context 'when the namespace holds more than one batch of projects' do
+            let_it_be(:project4) { create(:project, namespace: root_group) }
+            let_it_be(:association4) do
+              create(:security_scan_profile_project, project: project4, scan_profile: scan_profile)
+            end
+
+            before do
+              stub_const("#{described_class}::BATCH_SIZE", 1)
+            end
+
+            it 'schedules a single retry worker for the namespace' do
+              expect(Security::ScanProfiles::DetachWorker).to receive(:perform_in).once
+                .with(described_class::RETRY_DELAY, root_group.id, scan_profile.id, user.id, nil, false)
+
+              service.execute
+            end
+
+            it 'still attempts the lease for every batch of the namespace' do
+              # Two batches in root_group plus one each for subgroup and nested_subgroup.
+              expect_next_instances_of(Gitlab::ExclusiveLeaseHelpers::SleepingLock, 4) do |instance|
+                expect(instance).to receive(:obtain).with(1).and_call_original
+              end
+
+              service.execute
+            end
           end
         end
 
         context 'when exclusive lease is taken for a different profile on the same namespace' do
-          let!(:other_profile) { create(:security_scan_profile, namespace: root_group, scan_type: :sast) }
+          let_it_be(:other_profile) { create(:security_scan_profile, namespace: root_group, scan_type: :sast) }
 
           before do
             stub_exclusive_lease_taken("#{Security::ScanProfiles.update_lease_key(root_group.id)}:profile:#{other_profile.id}")
@@ -278,9 +320,9 @@ RSpec.describe Security::ScanProfiles::DetachService, feature_category: :securit
             expect { service.execute }
               .to change { Security::ScanProfileProject.count }.by(-3)
 
-            expect(Security::ScanProfileProject.exists?(association1.id)).to be_falsey
-            expect(Security::ScanProfileProject.exists?(association2.id)).to be_falsey
-            expect(Security::ScanProfileProject.exists?(association3.id)).to be_falsey
+            expect(association1).not_to exist_in_database
+            expect(association2).not_to exist_in_database
+            expect(association3).not_to exist_in_database
           end
         end
       end
@@ -288,9 +330,9 @@ RSpec.describe Security::ScanProfiles::DetachService, feature_category: :securit
       context 'when the logic is running for a specific group' do
         let(:traverse_hierarchy) { false }
 
-        it 'tries to obtain the lock with the correct number of retries' do
+        it 'makes a single lock attempt, without sleeping' do
           expect_next_instance_of(Gitlab::ExclusiveLeaseHelpers::SleepingLock) do |instance|
-            expect(instance).to receive(:obtain).with(described_class::LEASE_RETRY_WITHOUT_TRAVERSAL + 1)
+            expect(instance).to receive(:obtain).with(1)
           end
 
           service.execute
@@ -298,13 +340,11 @@ RSpec.describe Security::ScanProfiles::DetachService, feature_category: :securit
 
         context 'when exclusive lease cannot be obtained' do
           before do
-            stub_const("#{described_class}::LEASE_RETRY_WITHOUT_TRAVERSAL", 0)
-
             stub_exclusive_lease_taken("#{Security::ScanProfiles.update_lease_key(root_group.id)}:profile:#{scan_profile.id}")
           end
 
-          it 'propagates the error to the caller' do
-            expect { service.execute }.to raise_error(Gitlab::ExclusiveLeaseHelpers::FailedToObtainLockError)
+          it 'raises a retryable error so Sidekiq reschedules instead of the thread waiting' do
+            expect { service.execute }.to raise_error(Security::ScanProfiles::LeaseTakenError)
           end
         end
       end

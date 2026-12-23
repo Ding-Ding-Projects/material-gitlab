@@ -106,7 +106,7 @@ RSpec.describe Mutations::DastSiteProfiles::Create, feature_category: :dynamic_a
         end
 
         it 'calls the dast_site_profile creation service' do
-          service = double(::AppSec::Dast::SiteProfiles::CreateService)
+          service = instance_double(::AppSec::Dast::SiteProfiles::CreateService)
           result = ServiceResponse.error(message: '')
 
           service_params = {
@@ -149,7 +149,7 @@ RSpec.describe Mutations::DastSiteProfiles::Create, feature_category: :dynamic_a
 
         context 'when variable creation fails' do
           it 'returns an error and the dast_site_profile' do
-            service = double(AppSec::Dast::SiteProfileSecretVariables::CreateOrUpdateService)
+            service = instance_double(AppSec::Dast::SiteProfileSecretVariables::CreateOrUpdateService)
             result = ServiceResponse.error(payload: create(:dast_site_profile), message: 'Oops')
 
             allow(AppSec::Dast::SiteProfileSecretVariables::CreateOrUpdateService).to receive(:new).and_return(service)

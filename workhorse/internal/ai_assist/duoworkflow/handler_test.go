@@ -2,6 +2,7 @@ package duoworkflow
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -24,11 +25,8 @@ import (
 func setupAPIServer(t *testing.T, responseBody string) (*httptest.Server, *api.API) {
 	t.Helper()
 
-	apiServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", api.ResponseContentType)
-		w.WriteHeader(http.StatusOK)
-		_, err := w.Write([]byte(responseBody))
-		assert.NoError(t, err)
+	apiServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeRailsAnswer(t, w, r, responseBody)
 	}))
 
 	apiURL, err := url.Parse(apiServer.URL)
@@ -36,6 +34,32 @@ func setupAPIServer(t *testing.T, responseBody string) (*httptest.Server, *api.A
 
 	apiClient := api.NewAPI(apiURL, "test-version", http.DefaultTransport)
 	return apiServer, apiClient
+}
+
+// writeRailsAnswer answers a pre-authorization with responseBody and, like
+// Rails, names the workflow a workflow_id parameter was authorized for.
+func writeRailsAnswer(t *testing.T, w http.ResponseWriter, r *http.Request, responseBody string) {
+	body := []byte(responseBody)
+	if workflowID := r.URL.Query().Get(workflowIDParam); workflowID != "" {
+		var response map[string]map[string]any
+		err := json.Unmarshal(body, &response)
+		if err == nil {
+			if _, ok := response["DuoWorkflow"]["WorkflowID"]; !ok {
+				response["DuoWorkflow"]["WorkflowID"] = workflowID
+			}
+			body, err = json.Marshal(response)
+		}
+		if err != nil {
+			t.Errorf("rewriting the Rails answer: %v", err)
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+	}
+
+	w.Header().Set("Content-Type", api.ResponseContentType)
+	w.WriteHeader(http.StatusOK)
+	_, err := w.Write(body)
+	assert.NoError(t, err)
 }
 
 func TestHandler_SuccessfulWorkflowExecution(t *testing.T) {
@@ -67,7 +91,7 @@ func TestHandler_SuccessfulWorkflowExecution(t *testing.T) {
 	require.NoError(t, err)
 	defer wsConn.Close()
 
-	testMessage := []byte(`{"startRequest": {"workflowID": "id-123", "goal": "create workflow"}}`)
+	testMessage := []byte(`{"startRequest": {"workflowID": "123", "goal": "create workflow"}}`)
 	err = wsConn.WriteMessage(websocket.BinaryMessage, testMessage)
 	require.NoError(t, err)
 
@@ -75,6 +99,43 @@ func TestHandler_SuccessfulWorkflowExecution(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, websocket.BinaryMessage, messageType)
 	require.Contains(t, string(response), `"runCommand"`)
+}
+
+func TestHandler_RejectsOversizedWebSocketMessage(t *testing.T) {
+	testhelper.ConfigureSecret()
+
+	server := setupTestServer(t)
+
+	apiServer, apiClient := setupAPIServer(t, `{
+		"DuoWorkflow": {
+			"Service": {
+				"URI": "`+server.Addr+`",
+				"Headers": {"Authorization": "Bearer test"},
+				"Secure": false
+			}
+		}
+	}`)
+	defer apiServer.Close()
+
+	httpServer := httptest.NewServer(NewHandler(apiClient, initRdb(t), http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {}), "").Build())
+	defer httpServer.Close()
+
+	wsURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") + "/duo"
+	wsConn, resp, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
+	require.NoError(t, err)
+	defer wsConn.Close()
+
+	require.NoError(t, wsConn.SetReadDeadline(time.Now().Add(5*time.Second)))
+	err = wsConn.WriteMessage(websocket.BinaryMessage, make([]byte, MaxMessageSize+1))
+	require.NoError(t, err)
+
+	_, _, err = wsConn.ReadMessage()
+	var closeErr *websocket.CloseError
+	require.ErrorAs(t, err, &closeErr)
+	require.Equal(t, websocket.CloseMessageTooBig, closeErr.Code)
 }
 
 func TestHandler_UnauthorizedRequest(t *testing.T) {
@@ -102,6 +163,67 @@ func TestHandler_UnauthorizedRequest(t *testing.T) {
 	}
 	require.Error(t, err)
 	require.Equal(t, http.StatusUnauthorized, resp.StatusCode)
+}
+
+func TestHandler_RailsRejection(t *testing.T) {
+	const browserQuery = "?client_type=browser"
+
+	tests := []struct {
+		name          string
+		railsStatus   int
+		rateLimitName string
+		query         string
+		wantUpgraded  bool
+	}{
+		{name: "rate limited browser", railsStatus: http.StatusTooManyRequests, rateLimitName: "duo_workflow_websocket", query: browserQuery, wantUpgraded: true},
+		{name: "browser over the per-IP limit", railsStatus: http.StatusTooManyRequests, rateLimitName: "ai_users_per_ip", query: browserQuery},
+		{name: "rate limited non-browser client", railsStatus: http.StatusTooManyRequests, rateLimitName: "duo_workflow_websocket"},
+		{name: "forbidden browser", railsStatus: http.StatusForbidden, query: browserQuery},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			testhelper.ConfigureSecret()
+
+			apiServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if tt.rateLimitName != "" {
+					w.Header().Set("RateLimit-Name", tt.rateLimitName)
+				}
+				w.WriteHeader(tt.railsStatus)
+			}))
+			defer apiServer.Close()
+
+			apiURL, err := url.Parse(apiServer.URL)
+			require.NoError(t, err)
+
+			apiClient := api.NewAPI(apiURL, "test-version", http.DefaultTransport)
+
+			server := httptest.NewServer(NewHandler(apiClient, initRdb(t), http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {}), "").Build())
+			defer server.Close()
+
+			wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/duo" + tt.query
+
+			wsConn, resp, err := websocket.DefaultDialer.Dial(wsURL, nil)
+			if resp != nil {
+				defer resp.Body.Close()
+			}
+
+			if !tt.wantUpgraded {
+				require.Error(t, err)
+				require.Equal(t, tt.railsStatus, resp.StatusCode)
+				return
+			}
+
+			require.NoError(t, err)
+			defer wsConn.Close()
+
+			_, _, err = wsConn.ReadMessage()
+			var closeErr *websocket.CloseError
+			require.ErrorAs(t, err, &closeErr)
+			require.Equal(t, closeRateLimited, closeErr.Code)
+			require.Equal(t, closeReasonRateLimited, closeErr.Text)
+		})
+	}
 }
 
 func TestHandler_GrpcServerError(t *testing.T) {
@@ -136,7 +258,7 @@ func TestHandler_GrpcServerError(t *testing.T) {
 	require.NoError(t, err)
 	defer wsConn.Close()
 
-	testMessage := []byte(`{"startRequest": {"workflowID": "id-123", "goal": "create workflow"}}`)
+	testMessage := []byte(`{"startRequest": {"workflowID": "123", "goal": "create workflow"}}`)
 	err = wsConn.WriteMessage(websocket.BinaryMessage, testMessage)
 	require.NoError(t, err)
 
@@ -161,7 +283,7 @@ func TestHandler_InvalidServiceURL(t *testing.T) {
 	httpServer := httptest.NewServer(NewHandler(apiClient, initRdb(t), http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {}), "").Build())
 	defer httpServer.Close()
 
-	wsURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") + "/duo"
+	wsURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") + "/duo?workflow_id=1"
 
 	dialer := websocket.Dialer{}
 	wsConn, resp, err := dialer.Dial(wsURL, nil)
@@ -170,11 +292,37 @@ func TestHandler_InvalidServiceURL(t *testing.T) {
 	}
 	if err == nil {
 		defer wsConn.Close()
+		// The stream opens once the StartRequest arrives.
+		require.NoError(t, wsConn.WriteMessage(websocket.BinaryMessage, []byte(`{"startRequest": {"workflowID": "1"}}`)))
 		_, _, err = wsConn.ReadMessage()
 		require.Error(t, err)
 	} else {
 		require.Equal(t, http.StatusInternalServerError, resp.StatusCode)
 	}
+}
+
+func TestHandler_InitializationErrorSendsCloseFrame(t *testing.T) {
+	testhelper.ConfigureSecret()
+
+	// No Service configuration makes runner initialization fail after the
+	// connection has been upgraded.
+	apiServer, apiClient := setupAPIServer(t, `{"DuoWorkflow": {}}`)
+	defer apiServer.Close()
+
+	httpServer := httptest.NewServer(NewHandler(apiClient, initRdb(t), http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {}), "").Build())
+	defer httpServer.Close()
+
+	wsURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") + "/duo"
+
+	wsConn, resp, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
+	require.NoError(t, err)
+	defer wsConn.Close()
+
+	_, _, err = wsConn.ReadMessage()
+	require.Equal(t, "websocket: close 1011 (internal server error): Failed to initialize agent platform client", err.Error())
 }
 
 func TestHandler_ShutdownWithNoActiveRunners(t *testing.T) {
@@ -238,7 +386,7 @@ func TestHandler_ShutdownWithActiveRunners(t *testing.T) {
 	require.NoError(t, err)
 	defer wsConn.Close()
 
-	testMessage := []byte(`{"startRequest": {"workflowID": "id-123", "goal": "test"}}`)
+	testMessage := []byte(`{"startRequest": {"workflowID": "123", "goal": "test"}}`)
 	err = wsConn.WriteMessage(websocket.BinaryMessage, testMessage)
 	require.NoError(t, err)
 
@@ -271,7 +419,7 @@ func TestHandler_FailedToAcquireLock(t *testing.T) {
 	rdb := initRdb(t)
 
 	// Simulate the lock already being acquired
-	rdb.Set(context.Background(), workflowLockPrefix+"id-123", "1", time.Minute)
+	rdb.Set(context.Background(), workflowLockPrefix+"123", "1", time.Minute)
 
 	httpServer := httptest.NewServer(NewHandler(apiClient, rdb, http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {}), "").Build())
 	defer httpServer.Close()
@@ -286,7 +434,7 @@ func TestHandler_FailedToAcquireLock(t *testing.T) {
 	require.NoError(t, err)
 	defer wsConn.Close()
 
-	testMessage := []byte(`{"startRequest": {"workflowID": "id-123", "goal": "create workflow"}}`)
+	testMessage := []byte(`{"startRequest": {"workflowID": "123", "goal": "create workflow"}}`)
 	err = wsConn.WriteMessage(websocket.BinaryMessage, testMessage)
 	require.NoError(t, err)
 
@@ -315,7 +463,7 @@ func TestHandler_IgnoresLockWhenLockConcurrentFlowDisabled(t *testing.T) {
 	rdb := initRdb(t)
 
 	// Simulate the lock already being acquired
-	rdb.Set(context.Background(), workflowLockPrefix+"id-123", "1", time.Minute)
+	rdb.Set(context.Background(), workflowLockPrefix+"123", "1", time.Minute)
 
 	httpServer := httptest.NewServer(NewHandler(apiClient, rdb, http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {}), "").Build())
 	defer httpServer.Close()
@@ -330,7 +478,7 @@ func TestHandler_IgnoresLockWhenLockConcurrentFlowDisabled(t *testing.T) {
 	require.NoError(t, err)
 	defer wsConn.Close()
 
-	testMessage := []byte(`{"startRequest": {"workflowID": "id-123", "goal": "create workflow"}}`)
+	testMessage := []byte(`{"startRequest": {"workflowID": "123", "goal": "create workflow"}}`)
 	err = wsConn.WriteMessage(websocket.BinaryMessage, testMessage)
 	require.NoError(t, err)
 
@@ -370,13 +518,101 @@ func TestHandler_UsageQuotaExceeded(t *testing.T) {
 	require.NoError(t, err)
 	defer wsConn.Close()
 
-	testMessage := []byte(`{"startRequest": {"workflowID": "id-123", "goal": "create workflow"}}`)
+	testMessage := []byte(`{"startRequest": {"workflowID": "123", "goal": "create workflow"}}`)
 	err = wsConn.WriteMessage(websocket.BinaryMessage, testMessage)
 	require.NoError(t, err)
 
 	_, _, err = wsConn.ReadMessage()
 	require.Error(t, err)
 	require.Equal(t, "websocket: close 1008 (policy violation): Insufficient credits: quota exceeded", err.Error())
+}
+
+func TestHandler_PermissionDenied(t *testing.T) {
+	testhelper.ConfigureSecret()
+
+	server := setupTestServer(t)
+	server.execWorkflowHandler = func(_ pb.DuoWorkflow_ExecuteWorkflowServer) error {
+		return status.Error(codes.PermissionDenied, "Workflow token is not authorized for the requested workflow")
+	}
+
+	apiServer, apiClient := setupAPIServer(t, `{
+		"DuoWorkflow": {
+			"Service": {
+				"URI": "`+server.Addr+`",
+				"Headers": {"Authorization": "Bearer test"},
+				"Secure": false
+			}
+		}
+	}`)
+	defer apiServer.Close()
+
+	httpServer := httptest.NewServer(NewHandler(apiClient, initRdb(t), http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {}), "").Build())
+	defer httpServer.Close()
+
+	wsURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") + "/duo"
+
+	wsDialer := websocket.Dialer{}
+	wsConn, resp, err := wsDialer.Dial(wsURL, nil)
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
+	require.NoError(t, err)
+	defer wsConn.Close()
+
+	testMessage := []byte(`{"startRequest": {"workflowID": "123", "goal": "create workflow"}}`)
+	err = wsConn.WriteMessage(websocket.BinaryMessage, testMessage)
+	require.NoError(t, err)
+
+	// A PERMISSION_DENIED abort must close with 4403 and the service's reason, so the
+	// client surfaces the denial instead of reading a 1000 close as a normal finish.
+	_, _, err = wsConn.ReadMessage()
+	require.Error(t, err)
+	require.Equal(t, "websocket: close 4403: Workflow token is not authorized for the requested workflow", err.Error())
+}
+
+// A failure DWS reports as any other gRPC code (here INTERNAL, which is what a
+// generic NotifiableAgentException maps to) must NOT close with 4403. This keeps the
+// permission-denied surface reserved for real authorization denials and decoupled
+// from the approval-halt path.
+func TestHandler_InternalError_DoesNotClosePermissionDenied(t *testing.T) {
+	testhelper.ConfigureSecret()
+
+	server := setupTestServer(t)
+	server.execWorkflowHandler = func(_ pb.DuoWorkflow_ExecuteWorkflowServer) error {
+		return status.Error(codes.Internal, "something went wrong")
+	}
+
+	apiServer, apiClient := setupAPIServer(t, `{
+		"DuoWorkflow": {
+			"Service": {
+				"URI": "`+server.Addr+`",
+				"Headers": {"Authorization": "Bearer test"},
+				"Secure": false
+			}
+		}
+	}`)
+	defer apiServer.Close()
+
+	httpServer := httptest.NewServer(NewHandler(apiClient, initRdb(t), http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {}), "").Build())
+	defer httpServer.Close()
+
+	wsURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") + "/duo"
+
+	wsDialer := websocket.Dialer{}
+	wsConn, resp, err := wsDialer.Dial(wsURL, nil)
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
+	require.NoError(t, err)
+	defer wsConn.Close()
+
+	testMessage := []byte(`{"startRequest": {"workflowID": "123", "goal": "create workflow"}}`)
+	err = wsConn.WriteMessage(websocket.BinaryMessage, testMessage)
+	require.NoError(t, err)
+
+	_, _, err = wsConn.ReadMessage()
+	require.Error(t, err)
+	require.NotContains(t, err.Error(), "4403")
 }
 
 func waitDone(t *testing.T, done chan bool) {
@@ -387,4 +623,212 @@ func waitDone(t *testing.T, done chan bool) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("time out waiting request to arrive")
 	}
+}
+
+func TestHandler_CheckOriginByForwardedHost_AllowsMatchingForwardedHost(t *testing.T) {
+	testhelper.ConfigureSecret()
+
+	server := setupTestServer(t)
+
+	apiServer, apiClient := setupAPIServer(t, `{
+		"DuoWorkflow": {
+			"Service": {
+				"URI": "`+server.Addr+`",
+				"Headers": {"Authorization": "Bearer test"},
+				"Secure": false
+			}
+		}
+	}`)
+	defer apiServer.Close()
+
+	httpServer := httptest.NewServer(NewHandler(apiClient, initRdb(t), http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {}), "", "public.example.com").Build())
+	defer httpServer.Close()
+
+	wsURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") + "/duo"
+
+	dialer := websocket.Dialer{}
+	reqHeader := http.Header{}
+	reqHeader.Set("Origin", "http://public.example.com")
+	reqHeader.Set("X-Forwarded-Host", "public.example.com")
+
+	wsConn, resp, err := dialer.Dial(wsURL, reqHeader)
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
+	require.NoError(t, err, "expected WebSocket upgrade to succeed when Origin matches trusted X-Forwarded-Host")
+	defer wsConn.Close()
+}
+
+func TestHandler_CheckOriginByForwardedHost_RejectsMismatchedOrigin(t *testing.T) {
+	testhelper.ConfigureSecret()
+
+	server := setupTestServer(t)
+
+	apiServer, apiClient := setupAPIServer(t, `{
+		"DuoWorkflow": {
+			"Service": {
+				"URI": "`+server.Addr+`",
+				"Headers": {"Authorization": "Bearer test"},
+				"Secure": false
+			}
+		}
+	}`)
+	defer apiServer.Close()
+
+	httpServer := httptest.NewServer(NewHandler(apiClient, initRdb(t), http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {}), "", "public.example.com").Build())
+	defer httpServer.Close()
+
+	wsURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") + "/duo"
+
+	dialer := websocket.Dialer{}
+	reqHeader := http.Header{}
+	reqHeader.Set("Origin", "http://evil.example.com")
+	reqHeader.Set("X-Forwarded-Host", "public.example.com")
+
+	_, resp, err := dialer.Dial(wsURL, reqHeader)
+	if resp != nil {
+		defer resp.Body.Close()
+	}
+	require.Error(t, err, "expected WebSocket upgrade to fail when Origin does not match X-Forwarded-Host")
+	require.Equal(t, http.StatusForbidden, resp.StatusCode)
+}
+
+func TestHandler_CheckOriginByForwardedHost_IgnoresForwardedHostWhenNoTrustedHostsConfigured(t *testing.T) {
+	testhelper.ConfigureSecret()
+
+	server := setupTestServer(t)
+
+	apiServer, apiClient := setupAPIServer(t, `{
+		"DuoWorkflow": {
+			"Service": {
+				"URI": "`+server.Addr+`",
+				"Headers": {"Authorization": "Bearer test"},
+				"Secure": false
+			}
+		}
+	}`)
+	defer apiServer.Close()
+
+	httpServer := httptest.NewServer(NewHandler(apiClient, initRdb(t), http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {}), "").Build())
+	defer httpServer.Close()
+
+	wsURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") + "/duo"
+
+	dialer := websocket.Dialer{}
+	reqHeader := http.Header{}
+	reqHeader.Set("Origin", "http://public.example.com")
+	reqHeader.Set("X-Forwarded-Host", "public.example.com")
+
+	_, resp, err := dialer.Dial(wsURL, reqHeader)
+	if resp != nil {
+		defer resp.Body.Close()
+	}
+	require.Error(t, err, "expected WebSocket upgrade to fail when trusted_forwarded_hosts is unset, regardless of X-Forwarded-Host")
+	require.Equal(t, http.StatusForbidden, resp.StatusCode)
+}
+
+func TestHandler_StopsTheRunOnAnAbnormalCloseWithStopSignal(t *testing.T) {
+	testhelper.ConfigureSecret()
+
+	stopReasons := make(chan string, 1)
+	startReceived := make(chan bool, 1)
+
+	server := setupTestServer(t)
+	server.execWorkflowHandler = func(stream pb.DuoWorkflow_ExecuteWorkflowServer) error {
+		if _, err := recvStartRequest(stream); err != nil {
+			return err
+		}
+		startReceived <- true
+
+		event, err := stream.Recv()
+		if err != nil {
+			return err
+		}
+		stopReasons <- event.GetStopWorkflow().GetReason()
+
+		return nil
+	}
+
+	apiServer, apiClient := setupAPIServer(t, `{
+		"DuoWorkflow": {
+			"Service": {
+				"URI": "`+server.Addr+`",
+				"Headers": {},
+				"Secure": false
+			}
+		}
+	}`)
+	defer apiServer.Close()
+
+	rdb := initRdb(t)
+	httpServer := httptest.NewServer(NewHandler(apiClient, rdb, http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {}), "").Build())
+	defer httpServer.Close()
+
+	wsURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") + "/duo"
+	wsConn, resp, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
+	require.NoError(t, err)
+
+	require.NoError(t, wsConn.WriteMessage(websocket.BinaryMessage, []byte(`{"startRequest": {"workflowID": "`+testWorkflowID+`", "goal": "review"}}`)))
+	waitDone(t, startReceived)
+
+	setStopSignal(t, rdb)
+	require.NoError(t, wsConn.UnderlyingConn().Close())
+
+	select {
+	case reason := <-stopReasons:
+		require.Equal(t, reasonStopRequested, reason)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the abnormal close did not stop the workflow")
+	}
+}
+
+func TestHandler_WebSocketRunnerDoesNotPollTheStopSignal(t *testing.T) {
+	testhelper.ConfigureSecret()
+
+	server := setupTestServer(t)
+	server.execWorkflowHandler = func(stream pb.DuoWorkflow_ExecuteWorkflowServer) error {
+		<-stream.Context().Done() // keep the run registered while the test looks at it
+		return nil
+	}
+	apiServer, apiClient := setupAPIServer(t, `{
+		"DuoWorkflow": {
+			"Service": {
+				"URI": "`+server.Addr+`",
+				"Headers": {},
+				"Secure": false
+			}
+		}
+	}`)
+	defer apiServer.Close()
+
+	handler := NewHandler(apiClient, initRdb(t), http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {}), "")
+	httpServer := httptest.NewServer(handler.Build())
+	defer httpServer.Close()
+
+	wsURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") + "/duo"
+	wsConn, resp, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
+	require.NoError(t, err)
+	defer wsConn.Close()
+
+	require.NoError(t, wsConn.WriteMessage(websocket.BinaryMessage, []byte(`{"startRequest": {"workflowID": "123", "goal": "create workflow"}}`)))
+
+	var wsRunner *runner
+	require.Eventually(t, func() bool {
+		handler.runners.Range(func(key, _ any) bool {
+			if r, ok := key.(*runner); ok {
+				wsRunner = r
+			}
+			return wsRunner == nil
+		})
+		return wsRunner != nil
+	}, 5*time.Second, 10*time.Millisecond)
+
+	require.NotNil(t, wsRunner.abnormalCloseStopSignal)
+	require.Nil(t, wsRunner.stopSignal, "a WebSocket run does not poll for the signal")
 }

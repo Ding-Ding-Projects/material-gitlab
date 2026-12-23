@@ -292,6 +292,17 @@ RSpec.describe ComplianceManagement::ComplianceFramework::ProjectSettings,
       })
     end
 
+    it 'returns project IDs in ascending order regardless of insertion order' do
+      framework = create(:compliance_framework, namespace: group)
+      [project4, project3, project2].each do |project|
+        create(:compliance_framework_project_setting, project: project, compliance_management_framework: framework)
+      end
+
+      result = described_class.framework_project_mappings([framework.id])
+
+      expect(result[framework.id]).to eq([project2.id, project3.id, project4.id])
+    end
+
     context 'when framework_ids is blank' do
       it 'returns an empty hash when nil' do
         expect(described_class.framework_project_mappings(nil)).to eq({})

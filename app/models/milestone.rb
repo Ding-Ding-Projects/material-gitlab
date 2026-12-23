@@ -9,7 +9,6 @@ class Milestone < ApplicationRecord
   include Importable
   include IidRoutes
   include UpdatedAtFilterable
-  include EachBatch
   include Spammable
   include AfterCommitQueue
 
@@ -58,7 +57,15 @@ class Milestone < ApplicationRecord
   end
 
   scope :of_projects, ->(ids) { where(project_id: ids) }
+  scope :of_groups, ->(ids) { where(group_id: ids) }
+  scope :with_group, -> { preload(:group) }
+  # Pair with `of_groups`: the `group_id` leading key lets
+  # `index_milestones_on_group_id` supply the order instead of a pkey walk.
+  scope :order_by_group_and_id, -> { order(:group_id, :id) }
   scope :for_projects, -> { where(group: nil).includes(:project) }
+  # `projects` may be an array of relations, each getting its own `project_id IN (...)` branch so
+  # PostgreSQL can flatten it (it can't with a UNION inside). The relations must not overlap,
+  # because the branches are joined with UNION ALL and an overlapping project is listed twice.
   scope :for_projects_and_groups, ->(projects, groups) do
     projects = projects.compact if projects.is_a? Array
     projects = [] if projects.nil?
@@ -66,16 +73,22 @@ class Milestone < ApplicationRecord
     groups = groups.compact if groups.is_a? Array
     groups = [] if groups.nil?
 
-    from_union([where(project_id: projects), where(group_id: groups)], remove_duplicates: false)
+    project_sets = projects.is_a?(Array) && projects.any?(ActiveRecord::Relation) ? projects : [projects]
+    project_branches = project_sets.map { |project_set| where(project_id: project_set) }
+
+    from_union([*project_branches, where(group_id: groups)], remove_duplicates: false)
   end
 
   scope :order_by_name_asc, -> { order(Arel::Nodes::Ascending.new(arel_table[:title].lower)) }
   scope :reorder_by_due_date_asc, -> { reorder(arel_table[:due_date].asc.nulls_last) }
   scope :with_api_entity_associations, -> { preload(project: [:project_feature, :route, { namespace: :route }]) }
   scope :preload_for_indexing, -> do
-    includes(project: [
-      :project_feature, { namespace: %i[namespace_settings namespace_settings_with_ancestors_inherited_settings] }
-    ])
+    includes(
+      project: [
+        :project_feature, { namespace: %i[namespace_settings namespace_settings_with_ancestors_inherited_settings] }
+      ],
+      group: %i[namespace_settings namespace_settings_with_ancestors_inherited_settings]
+    )
   end
   scope :order_by_dates_and_title, -> { order(due_date: :asc, start_date: :asc, title: :asc) }
   scope :with_ids_or_title, ->(ids:, title:) { id_in(ids).or(with_title(title)) }
@@ -139,7 +152,7 @@ class Milestone < ApplicationRecord
           \d+(?!\S\w)\b # Integer-based milestone iid, or
         ) |
         (?<milestone_name>
-          [^"\s\<]+\b |  # String-based single-word milestone title, or
+          [^"\s<]+\b |  # String-based single-word milestone title, or
           "[^"]+"      # String-based multi-word milestone surrounded in quotes
         )
       )
@@ -165,7 +178,7 @@ class Milestone < ApplicationRecord
   end
 
   def self.with_web_entity_associations
-    preload(:group, project: [:project_feature, :route, { group: [:parent], namespace: :route }])
+    preload(group: :route, project: [:project_feature, :route, { group: [:parent], namespace: :route }])
   end
 
   def participants
@@ -303,9 +316,7 @@ class Milestone < ApplicationRecord
   def timebox_format_reference(format = :iid)
     raise ArgumentError, _('Unknown format') unless [:iid, :name].include?(format)
 
-    if group_milestone? && format == :iid
-      raise ArgumentError, _('Cannot refer to a group milestone by an internal id!')
-    end
+    raise ArgumentError, _('Cannot refer to a group milestone by an internal id!') if group_milestone? && format == :iid
 
     if format == :name && name.exclude?('"')
       %("#{name}")
@@ -319,7 +330,7 @@ class Milestone < ApplicationRecord
     return unless group_id && project_id
 
     field = project_id_changed? ? :project_id : :group_id
-    errors.add(field, _("milestone should belong either to a project or a group.") % { timebox_name: timebox_name })
+    errors.add(field, format(_("milestone should belong either to a project or a group."), timebox_name: timebox_name))
   end
 
   def issues_finder_params
@@ -335,6 +346,8 @@ class Milestone < ApplicationRecord
     end
 
     title_exists = relation.find_by_title(title)
-    errors.add(:title, _("already being used for another group or project %{timebox_name}.") % { timebox_name: timebox_name }) if title_exists
+    return unless title_exists
+
+    errors.add(:title, format(_("already being used for another group or project %{timebox_name}."), timebox_name: timebox_name))
   end
 end

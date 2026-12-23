@@ -4,6 +4,8 @@ module Gitlab
   module SidekiqMiddleware
     module ConcurrencyLimit
       class Middleware
+        include Gitlab::Utils::StrongMemoize
+
         def initialize(worker, job)
           @worker = worker
           @job = job
@@ -53,20 +55,114 @@ module Gitlab
 
         def should_defer_schedule?
           return false if disabled_for_worker?
+          return false if self_limiting?
           return false if job['at'] # scheduled jobs can be later assessed on enqueue
           return false if resumed?
-          return false if worker_limit == 0
+          return false if schedule_limit == 0
+          return scoped_job_must_wait? if scope
+          return free_slot_job_must_wait? if free_slots?
 
-          has_jobs_in_queue?
+          schedule_backlog?
+        rescue ::Redis::BaseError => e
+          # Enqueue admission is advisory; a limiter outage must not prevent delivery to the destination queue.
+          ::Gitlab::ErrorTracking.track_exception(e, worker_class: worker_name)
+          false
         end
 
         def should_defer_perform?
           return false if disabled_for_worker?
+          return false if self_limiting?
+          # Resumed jobs of scoped and free-slot workers are checked too, unless they still hold their reservation.
+          return !admit_scoped_job if scope
+          return !admit_free_slot_job if free_slots?
           return false if resumed?
+
           return true if has_jobs_in_queue?
 
           concurrency_service.over_the_limit?(worker_name)
         end
+
+        # @note A worker with an opportunistic limit enforces it itself, so deferring its jobs would only
+        #   queue the ones it is going to refuse. The middleware still tracks them.
+        def self_limiting?
+          worker_class.respond_to?(:opportunistic_concurrency_limit_enabled?) &&
+            worker_class.opportunistic_concurrency_limit_enabled?
+        end
+
+        # A free-slot worker's new jobs wait only while the worker is at its limit, not behind the deferred list.
+        def free_slot_job_must_wait?
+          return false unless schedule_backlog?
+
+          concurrency_service.free_slot_over_the_limit?(worker_name, limit: schedule_limit)
+        end
+
+        # Tracks the execution when the job is admitted, so track_execution_start leaves it alone, unless the job
+        # carries a scope key from enqueue (its scope since turned off), which admission does not count.
+        def admit_free_slot_job
+          result = concurrency_service.track_free_slot_execution_start(worker_name, reserved_jid: reserved_jid)
+          return true if result == :untracked
+
+          @deferral = result
+          # A job resumed through the pending counter leaves it when deferred again.
+          concurrency_service.untrack_pending_resumed_job(worker_name) if @deferral && resumed? && !reserved_jid
+
+          @tracked_on_admission = @deferral.nil? && scope_key.nil?
+          @deferral.nil?
+        end
+
+        def free_slots?
+          FreeSlots.enabled_for?(worker_class)
+        end
+        strong_memoize_attr :free_slots?
+
+        # Unlike other workers, a scoped worker's jobs wait behind queued jobs only when those are of the
+        # same scope, or the worker is at its limit, so one scope's backlog does not hold back the others.
+        def scoped_job_must_wait?
+          if scope_key && concurrency_service.scope_queued?(worker_name, scope_key)
+            count_scope_deferral
+            return true
+          end
+
+          return false unless schedule_backlog?
+
+          concurrency_service.over_the_limit?(worker_name, limit: schedule_limit)
+        end
+
+        # Tracks the execution when the job is admitted, so track_execution_start leaves it alone.
+        def admit_scoped_job
+          @deferral = concurrency_service.track_scoped_execution_start(worker_name, scope, scope_key,
+            reserved_jid: reserved_jid)
+          count_scope_deferral if @deferral&.reason == :scope
+          # A job resumed through the pending counter leaves it when deferred again.
+          concurrency_service.untrack_pending_resumed_job(worker_name) if @deferral && resumed? && !reserved_jid
+
+          @tracked_on_admission = @deferral.nil?
+        end
+
+        def reserved_jid
+          job['jid'] if resumed? && job[Scope::RESERVED_JOB_KEY]
+        end
+
+        def count_scope_deferral
+          scope_deferred_job_counter.increment({ worker: worker_name, scope: scope.type.to_s })
+        end
+
+        def scope
+          ::Gitlab::SidekiqMiddleware::ConcurrencyLimit::Scope.for(worker_class)
+        end
+        strong_memoize_attr :scope
+
+        # Resolved on enqueue and stored on the job, so the server, the deferred payload, logs and
+        # a resumed job carry it without resolving it again.
+        def scope_key
+          return job[Scope::JOB_KEY] if job.key?(Scope::JOB_KEY)
+          return unless scope
+
+          key = scope.key_for(job)
+          scope_unattributed_job_counter.increment({ worker: worker_name, scope: scope.type.to_s }) unless key
+          job[Scope::JOB_KEY] = key
+        end
+        strong_memoize_attr :scope_key
 
         def concurrency_service
           ::Gitlab::SidekiqMiddleware::ConcurrencyLimit::ConcurrencyLimitService
@@ -75,17 +171,22 @@ module Gitlab
         def track_execution_start
           # A resumed job transitions from pending to executing here, so release its slot in
           # the pending counter tracked at enqueue time in QueueManager.
-          concurrency_service.untrack_pending_resumed_job(worker_name) if resumed?
+          concurrency_service.untrack_pending_resumed_job(worker_name) if resumed? && !reserved_jid
 
-          return if Feature.disabled?(:sidekiq_concurrency_limit_middleware, Feature.current_request, type: :ops)
+          if Feature.disabled?(:sidekiq_concurrency_limit_middleware, Feature.current_request, type: :ops)
+            concurrency_service.release_reserved_jobs(worker_name, [reserved_jid]) if reserved_jid
+            return
+          end
 
-          concurrency_service.track_execution_start(worker_name)
+          return if @tracked_on_admission
+
+          concurrency_service.track_execution_start(worker_name, scope_key, reserved_jid: reserved_jid)
         end
 
         def track_execution_end
           return if Feature.disabled?(:sidekiq_concurrency_limit_middleware, Feature.current_request, type: :ops)
 
-          concurrency_service.track_execution_end(worker_name)
+          concurrency_service.track_execution_end(worker_name, scope_key)
         end
 
         def cleanup_stale_trackers
@@ -94,9 +195,26 @@ module Gitlab
           concurrency_service.cleanup_stale_trackers(worker_name)
         end
 
-        def worker_limit
-          worker_class.respond_to?(:get_concurrency_limit) ? worker_class.get_concurrency_limit : 0
+        def schedule_limit
+          return 0 unless worker_class.respond_to?(:get_concurrency_limit)
+          return 0 if Feature.disabled?(:sidekiq_concurrency_limit_middleware, Feature.current_request, type: :ops)
+
+          # Unflagged web/API enqueues with no local limit must not add per-job Redis backlog reads.
+          if !Gitlab::Runtime.sidekiq? && !EnqueueLimit.enabled_for?(worker_class) &&
+              worker_class.get_concurrency_limit == 0
+            return 0
+          end
+
+          return 0 unless schedule_backlog?
+
+          concurrency_service.enqueue_limit(worker_name)
         end
+        strong_memoize_attr :schedule_limit
+
+        def schedule_backlog?
+          has_jobs_in_queue?
+        end
+        strong_memoize_attr :schedule_backlog?
 
         def resumed?
           job['concurrency_limit_resume'] == true
@@ -110,11 +228,22 @@ module Gitlab
           ::Gitlab::SidekiqMiddleware::ConcurrencyLimit::ConcurrencyLimitService.concurrent_worker_count(worker_name)
         end
 
+        def scope_deferred_job_counter
+          ::Gitlab::Metrics.counter(:sidekiq_concurrency_limit_scope_deferred_jobs_total,
+            'Count of jobs deferred because their scope is at its share of the concurrency limit or has queued jobs.')
+        end
+
+        def scope_unattributed_job_counter
+          ::Gitlab::Metrics.counter(:sidekiq_concurrency_limit_scope_unattributed_jobs_total,
+            'Count of jobs of a scoped worker that count against no scope, bound only by the worker limit.')
+        end
+
         def defer_job!
           job['deferred'] = true
           job['deferred_by'] = :concurrency_limit
 
-          ::Gitlab::SidekiqLogging::ConcurrencyLimitLogger.instance.deferred_log(job)
+          ::Gitlab::SidekiqLogging::ConcurrencyLimitLogger.instance.deferred_log(job, @deferral)
+          WorkerHooks.deferred(worker_class, job)
 
           concurrency_service.add_to_queue!(
             job,

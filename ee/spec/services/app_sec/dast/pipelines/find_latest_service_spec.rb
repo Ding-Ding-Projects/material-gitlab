@@ -5,13 +5,13 @@ require 'spec_helper'
 RSpec.describe AppSec::Dast::Pipelines::FindLatestService do
   let_it_be(:user) { create(:user) }
   let_it_be(:namespace) { create(:namespace, owner: user) }
-  let_it_be(:project) { create(:project, :repository, namespace: namespace) }
+  let_it_be(:project) { create(:project, :small_repo, namespace: namespace) }
 
   before do
     stub_licensed_features(security_on_demand_scans: true)
   end
 
-  subject { described_class.new(project: project, current_user: user).execute }
+  subject(:service_result) { described_class.new(project: project, current_user: user).execute }
 
   context 'when a pipeline exists' do
     let_it_be(:pipeline) do
@@ -29,7 +29,7 @@ RSpec.describe AppSec::Dast::Pipelines::FindLatestService do
         let_it_be(:build_dast) { create(:ci_build, :dast, pipeline: pipeline, status: :success) }
 
         it 'returns the latest pipeline' do
-          expect(subject.payload).to eq(latest_pipeline: pipeline)
+          expect(service_result.payload).to eq(latest_pipeline: pipeline)
         end
       end
 
@@ -37,14 +37,14 @@ RSpec.describe AppSec::Dast::Pipelines::FindLatestService do
         let_it_be(:build_dast) { create(:ci_build, :dast, pipeline: pipeline, status: :failed) }
 
         it 'returns the latest pipeline' do
-          expect(subject.payload).to eq(latest_pipeline: pipeline)
+          expect(service_result.payload).to eq(latest_pipeline: pipeline)
         end
       end
     end
 
     context 'when scanner is disabled' do
       it 'does not return pipeline info' do
-        expect(subject.payload).to be_empty
+        expect(service_result.payload).to be_empty
       end
     end
   end

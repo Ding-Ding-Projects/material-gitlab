@@ -96,6 +96,7 @@ module Resolvers
           last_used_after: args[:last_used_after]
         }.tap do |params|
           params[:revoked] = args[:revoked] unless args[:revoked].nil?
+          params[:impersonation] = false if user == current_user
         end
       end
     end

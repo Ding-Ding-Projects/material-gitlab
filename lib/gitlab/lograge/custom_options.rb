@@ -9,7 +9,8 @@ module Gitlab
       LIMITED_ARRAY_SENTINEL = { key: 'truncated', value: '...' }.freeze
       IGNORE_PARAMS = Set.new(%w[controller action format]).freeze
       KNOWN_PAYLOAD_PARAMS = [:remote_ip, :user_id, :username, :user_is_bot, :ua, :queue_duration_s,
-        :etag_route, :request_urgency, :target_duration_s] + \
+        :etag_route, :request_urgency, :target_duration_s, :token_type, :token_id, :token_application_id,
+        :token_granularity, :token_scopes, :token_has_mcp_scope] + \
         CLOUDFLARE_CUSTOM_HEADERS.values + \
         JSON_METADATA_HEADERS
 

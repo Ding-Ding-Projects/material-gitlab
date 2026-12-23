@@ -16,6 +16,25 @@ RSpec.describe Search::Zoekt::IndexMarkedAsReadyEventWorker, :zoekt_settings_ena
   let_it_be_with_reload(:_zoekt_repo5) { create(:zoekt_repository, zoekt_index: idx4, state: :ready) }
 
   it_behaves_like 'subscribes to event'
+  it_behaves_like 'a Zoekt worker deferring on autovacuum of', [:zoekt_indices]
+
+  describe 'tables to defer on' do
+    subject(:schema_and_tables) do
+      described_class.database_health_check_attrs[:block].call([], :gitlab_main, [:zoekt_indices])
+    end
+
+    it { is_expected.to eq([:gitlab_main, [:zoekt_indices, :zoekt_replicas]]) }
+
+    context 'when zoekt_chain_replica_ready_events is disabled' do
+      before do
+        stub_feature_flags(zoekt_chain_replica_ready_events: false)
+      end
+
+      it { is_expected.to eq([:gitlab_main, [:zoekt_indices]]) }
+    end
+  end
+
+  it_behaves_like 'a Zoekt worker skipping the WAL health indicator', :zoekt_rollout_skip_wal_health_check
 
   it 'has the `until_executed` deduplicate strategy' do
     expect(described_class.get_deduplicate_strategy).to eq(:until_executed)
@@ -69,6 +88,33 @@ RSpec.describe Search::Zoekt::IndexMarkedAsReadyEventWorker, :zoekt_settings_ena
         expect_next_instance_of(described_class) { |i| expect(i).not_to receive(:log_extra_metadata_on_done) }
         consume_event(subscriber: described_class, event: event)
         expect(Search::Zoekt::Index.pluck(:id, :state)).to match(initial_indices_states)
+      end
+    end
+  end
+
+  describe 'updating replica states' do
+    it 'marks the replica ready after marking its indices as ready' do
+      expect { consume_event(subscriber: described_class, event: event) }
+        .to change { idx.replica.reload.state }.from('pending').to('ready')
+    end
+
+    it 'does not run ReplicaStateService when no index is marked as ready' do
+      Search::Zoekt::Repository.update_all(state: :pending)
+
+      expect(Search::Zoekt::ReplicaStateService).not_to receive(:execute)
+
+      consume_event(subscriber: described_class, event: event)
+    end
+
+    context 'when zoekt_chain_replica_ready_events is disabled' do
+      before do
+        stub_feature_flags(zoekt_chain_replica_ready_events: false)
+      end
+
+      it 'does not run ReplicaStateService' do
+        expect(Search::Zoekt::ReplicaStateService).not_to receive(:execute)
+
+        consume_event(subscriber: described_class, event: event)
       end
     end
   end

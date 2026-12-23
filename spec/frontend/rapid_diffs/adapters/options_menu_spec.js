@@ -70,7 +70,7 @@ describe('Diff File Options Menu Adapter', () => {
     expect(get('serverButton')).not.toBeNull();
   });
 
-  it('replaces the server-rendered button with a Vue GlDisclosureDropdown when the button is clicked', async () => {
+  it('replaces the server-rendered button with a Vue GlDisclosureDropdown on click', async () => {
     const button = get('serverButton');
 
     expect(get('vueButton')).toBeNull();

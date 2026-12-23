@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
 group: Static Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: テストコードベースを選択し、スキャンを設定し、結果を解釈し、他のセキュリティツールと機能を比較することで、GitLab SASTを評価する方法について説明します。
 title: GitLab SASTを評価する
 ---
@@ -78,7 +78,7 @@ AIツールを使用して、SASTテスト用の脆弱なコードを作成し�
 
 前提条件: 
 
-- プロジェクトのメンテナーまたはオーナーのロール。
+- プロジェクトのメンテナーまたはオーナーロールが必要です。
 
 テストするコードベースを選択したら、テストを実施する準備が整います。次の手順に従ってください:
 

@@ -12,21 +12,27 @@ RSpec.describe EE::Gitlab::Checks::PushRuleCheck, feature_category: :source_code
 
   before do
     allow(project.repository).to receive(:new_commits).and_return(
-      project.repository.commits_between('be93687618e4b132087f430a4d8fc3a609c9b77c', '54fcc214b94e78d7a41a9a8fe6d87a5e59500e51')
+      project.repository.commits_between(
+        'be93687618e4b132087f430a4d8fc3a609c9b77c',
+        '54fcc214b94e78d7a41a9a8fe6d87a5e59500e51'
+      )
     )
   end
 
   describe '#validate!' do
     before do
-      allow_any_instance_of(EE::Gitlab::Checks::PushRules::TagCheck)
-        .to receive(:validate!).and_return(nil)
-      allow_any_instance_of(EE::Gitlab::Checks::PushRules::BranchCheck)
-        .to receive(:validate!).and_return(nil)
+      allow_next_instance_of(EE::Gitlab::Checks::PushRules::TagCheck) do |check|
+        allow(check).to receive(:validate!).and_return(nil)
+      end
+      allow_next_instance_of(EE::Gitlab::Checks::PushRules::BranchCheck) do |check|
+        allow(check).to receive(:validate!).and_return(nil)
+      end
 
       allow(project).to receive(:jira_integration).and_return(nil)
 
-      allow_any_instance_of(::Gitlab::Checks::PushRules::JiraVerificationCheck)
-        .to receive(:validate!).and_return(nil)
+      allow_next_instance_of(::Gitlab::Checks::PushRules::JiraVerificationCheck) do |check|
+        allow(check).to receive(:validate!).and_return(nil)
+      end
     end
 
     it "returns nil on success" do
@@ -41,10 +47,10 @@ RSpec.describe EE::Gitlab::Checks::PushRuleCheck, feature_category: :source_code
       end
 
       it 'validates tags push rules' do
-        expect_any_instance_of(EE::Gitlab::Checks::PushRules::TagCheck)
-          .to receive(:validate!)
-        expect_any_instance_of(EE::Gitlab::Checks::PushRules::BranchCheck)
-          .not_to receive(:validate!)
+        expect_next_instance_of(EE::Gitlab::Checks::PushRules::TagCheck) do |check|
+          expect(check).to receive(:validate!)
+        end
+        expect(EE::Gitlab::Checks::PushRules::BranchCheck).not_to receive(:new)
 
         push_rule_check.validate!
       end
@@ -58,10 +64,10 @@ RSpec.describe EE::Gitlab::Checks::PushRuleCheck, feature_category: :source_code
       end
 
       it 'validates branches push rules' do
-        expect_any_instance_of(EE::Gitlab::Checks::PushRules::TagCheck)
-          .not_to receive(:validate!)
-        expect_any_instance_of(EE::Gitlab::Checks::PushRules::BranchCheck)
-          .to receive(:validate!)
+        expect(EE::Gitlab::Checks::PushRules::TagCheck).not_to receive(:new)
+        expect_next_instance_of(EE::Gitlab::Checks::PushRules::BranchCheck) do |check|
+          expect(check).to receive(:validate!)
+        end
 
         push_rule_check.validate!
       end
@@ -73,8 +79,8 @@ RSpec.describe EE::Gitlab::Checks::PushRuleCheck, feature_category: :source_code
       end
 
       it 'does not validate push rules for tags or branches' do
-        expect_any_instance_of(EE::Gitlab::Checks::PushRules::TagCheck).not_to receive(:validate!)
-        expect_any_instance_of(EE::Gitlab::Checks::PushRules::BranchCheck).not_to receive(:validate!)
+        expect(EE::Gitlab::Checks::PushRules::TagCheck).not_to receive(:new)
+        expect(EE::Gitlab::Checks::PushRules::BranchCheck).not_to receive(:new)
 
         push_rule_check.validate!
       end
@@ -89,10 +95,12 @@ RSpec.describe EE::Gitlab::Checks::PushRuleCheck, feature_category: :source_code
       end
 
       it 'validates tag and branch push rules' do
-        expect_any_instance_of(EE::Gitlab::Checks::PushRules::TagCheck)
-          .to receive(:validate!)
-        expect_any_instance_of(EE::Gitlab::Checks::PushRules::BranchCheck)
-          .to receive(:validate!)
+        expect_next_instance_of(EE::Gitlab::Checks::PushRules::TagCheck) do |check|
+          expect(check).to receive(:validate!)
+        end
+        expect_next_instance_of(EE::Gitlab::Checks::PushRules::BranchCheck) do |check|
+          expect(check).to receive(:validate!)
+        end
 
         push_rule_check.validate!
       end
@@ -100,8 +108,7 @@ RSpec.describe EE::Gitlab::Checks::PushRuleCheck, feature_category: :source_code
 
     context 'when Jira verification is needed' do
       before do
-        allow_any_instance_of(described_class)
-          .to receive(:push_rule).and_return(nil)
+        allow(push_rule_check).to receive(:push_rule).and_return(nil)
 
         jira_integration = instance_double(Integrations::Jira, present?: true)
         allow(project).to receive(:jira_integration).and_return(jira_integration)
@@ -116,19 +123,19 @@ RSpec.describe EE::Gitlab::Checks::PushRuleCheck, feature_category: :source_code
       end
 
       it 'creates JiraVerificationCheck instance with correct parameters' do
-        expect(::Gitlab::Checks::PushRules::JiraVerificationCheck)
-          .to receive(:new).once.with(changes_access).and_call_original
-
-        allow_any_instance_of(::Gitlab::Checks::PushRules::JiraVerificationCheck)
-          .to receive(:validate!)
+        expect_next_instance_of(::Gitlab::Checks::PushRules::JiraVerificationCheck, changes_access) do |check|
+          allow(check).to receive(:validate!)
+        end
 
         push_rule_check.validate!
       end
 
       context 'when JiraVerificationCheck raises an error' do
         it 'stops execution and propagates the error' do
-          allow_any_instance_of(::Gitlab::Checks::PushRules::JiraVerificationCheck)
-            .to receive(:validate!).and_raise(::Gitlab::GitAccess::ForbiddenError, "Jira validation failed")
+          allow_next_instance_of(::Gitlab::Checks::PushRules::JiraVerificationCheck) do |check|
+            allow(check).to receive(:validate!)
+              .and_raise(::Gitlab::GitAccess::ForbiddenError, "Jira validation failed")
+          end
 
           expect { push_rule_check.validate! }
             .to raise_error(::Gitlab::GitAccess::ForbiddenError, "Jira validation failed")
@@ -146,11 +153,9 @@ RSpec.describe EE::Gitlab::Checks::PushRuleCheck, feature_category: :source_code
         end
 
         it 'processes all change types through Jira verification' do
-          expect(::Gitlab::Checks::PushRules::JiraVerificationCheck)
-            .to receive(:new).once.with(changes_access).and_call_original
-
-          allow_any_instance_of(::Gitlab::Checks::PushRules::JiraVerificationCheck)
-            .to receive(:validate!)
+          expect_next_instance_of(::Gitlab::Checks::PushRules::JiraVerificationCheck, changes_access) do |check|
+            allow(check).to receive(:validate!)
+          end
 
           push_rule_check.validate!
         end

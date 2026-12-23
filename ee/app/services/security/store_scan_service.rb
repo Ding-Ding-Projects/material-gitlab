@@ -19,6 +19,7 @@ module Security
       type: 'ScanIngestionError',
       message: 'Ingestion failed for security scan'
     }.freeze
+    INCOMPLETE_GRAPH_MARK = %("#{::Gitlab::Ci::Reports::Sbom::Report::INCOMPLETE_GRAPH_PROPERTY}").freeze
 
     def self.execute(artifact, known_keys, deduplicate, report: nil)
       new(artifact, known_keys, deduplicate, report: report).execute
@@ -79,6 +80,7 @@ module Security
       scan.created_at = pipeline.security_scans_created_at
       scan.processing_errors = security_report.errors.map(&:stringify_keys) if security_report.errored?
       scan.processing_warnings = security_report.warnings.map(&:stringify_keys) if security_report.warnings?
+      scan.info['empty_sarif_run'] = true if empty_sarif_run?
       scan.status = initial_scan_status
       scan.findings_partition_number = security_findings_partition_number
       scan.save!
@@ -91,15 +93,52 @@ module Security
     strong_memoize_attr :security_scan
     alias_method :store_security_scan, :security_scan
 
+    def empty_sarif_run?
+      security_report.type == 'sarif' && security_report.scanner_external_id.present? &&
+        security_report.findings.empty?
+    end
+
     def store_partial_scan
       # If we have a dependency scanning report then `scan` will return nil
-      mode = security_report.scan&.partial_scan_mode
+      mode = security_report.scan&.partial_scan_mode || sbom_partial_scan_mode
 
       return unless mode
 
       Vulnerabilities::PartialScan.safe_find_or_create_by!(scan: security_scan) do |partial_scan|
         partial_scan.mode = mode
       end
+    end
+
+    # @note The analyzer marks an incomplete graph only in its SBOMs, so a dependency scanning report reads it
+    #   from the SBOMs of the same job. An unreadable SBOM only loses the mark, so the scan is still stored.
+    def sbom_partial_scan_mode
+      return unless artifact.dependency_scanning?
+      return unless Feature.enabled?(:skip_resolving_for_partial_scans, project)
+
+      sbom_artifact = job.job_artifacts_cyclonedx
+      return unless sbom_artifact
+
+      'incomplete_graph' if sbom_incomplete_graph?(sbom_artifact)
+    rescue ::Ci::JobArtifact::InvalidArtifactError,
+      ::Gitlab::Ci::Build::Artifacts::Adapters::GzipStream::InvalidStreamError => error
+      Gitlab::ErrorTracking.track_exception(error, job_artifact_id: sbom_artifact.id)
+      nil
+    end
+
+    # @note Unlike `Report#incomplete_graph?`, the value isn't checked: the analyzer adds the incomplete graph property
+    #   only when the graph is incomplete, so finding its quoted name is enough and the SBOM isn't parsed.
+    #   See https://gitlab.com/gitlab-org/gitlab/-/work_items/617809.
+    def sbom_incomplete_graph?(sbom_artifact)
+      incomplete_graph = false
+
+      sbom_artifact.each_blob do |blob|
+        next unless blob.include?(INCOMPLETE_GRAPH_MARK)
+
+        incomplete_graph = true
+        break
+      end
+
+      incomplete_graph
     end
 
     def initial_scan_status
@@ -150,7 +189,7 @@ module Security
     # This method registers all finding keys and
     # returns the UUIDs of the unique findings
     def register_finding_keys
-      @register_finding_keys ||= security_report.findings.map { |finding| register_keys(finding.keys) && finding.uuid }.compact
+      @register_finding_keys ||= security_report.findings.filter_map { |finding| register_keys(finding.keys) && finding.uuid }
     end
 
     def register_keys(keys)

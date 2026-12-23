@@ -68,7 +68,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::UpdateViolationsService,
         service.execute
       end
 
-      specify do
+      it 'includes the violation attributes' do
         is_expected.to include(
           "scan_result_policy_id" => scan_result_policy_read_a.id,
           "merge_request_id" => merge_request.id,
@@ -148,7 +148,27 @@ RSpec.describe Security::SecurityOrchestrationPolicies::UpdateViolationsService,
       it 'publishes MergeRequests::ViolationsUpdatedEvent' do
         expect { service.execute }
           .to publish_event(::MergeRequests::ViolationsUpdatedEvent)
-          .with(merge_request_id: merge_request.id)
+          .with(merge_request_id: merge_request.id, project_id: merge_request.target_project_id)
+      end
+    end
+
+    context 'when a policy source is deleted after evaluation' do
+      before do
+        service.add([policy_a, policy_b], [])
+      end
+
+      it 'skips the deleted read and persists the rest' do
+        Security::ScanResultPolicyRead.id_in(scan_result_policy_read_b).delete_all
+
+        expect { service.execute }.not_to raise_error
+        expect(violated_scan_result_policy_reads).to contain_exactly(scan_result_policy_read_a)
+      end
+
+      it 'skips the deleted rule and persists the rest' do
+        Security::ApprovalPolicyRule.id_in(approval_policy_rule_b).delete_all
+
+        expect { service.execute }.not_to raise_error
+        expect(violations.map(&:approval_policy_rule_id)).to contain_exactly(approval_policy_rule_a.id)
       end
     end
 
@@ -219,25 +239,59 @@ RSpec.describe Security::SecurityOrchestrationPolicies::UpdateViolationsService,
       it 'publishes MergeRequests::ViolationsUpdatedEvent' do
         expect { service.execute }
           .to publish_event(::MergeRequests::ViolationsUpdatedEvent)
-          .with(merge_request_id: merge_request.id)
+          .with(merge_request_id: merge_request.id, project_id: merge_request.target_project_id)
       end
     end
 
-    context 'when deprecate_scan_result_policies is disabled' do
-      let_it_be(:legacy_violation) do
-        create(:scan_result_policy_violation, merge_request: merge_request,
+    context 'when the policy has no direct approval_policy_rule' do
+      let(:policy_without_direct_rule) do
+        Security::ApprovalPolicySource.new(project: project, action_idx: 0,
           scan_result_policy_read: scan_result_policy_read_a)
       end
 
       before do
-        stub_feature_flags(deprecate_scan_result_policies: false)
-        service.add([], [policy_a])
+        service.add([], [policy_without_direct_rule])
       end
 
-      it 'deletes unviolated violations matched by scan_result_policy_id' do
-        service.execute
+      shared_examples 'resolving the running violation' do
+        it 'deletes the violation by scan_result_policy_id' do
+          service.execute
 
-        expect(violations).to be_empty
+          expect(Security::ScanResultPolicyViolation.exists?(running_violation.id)).to be(false)
+        end
+      end
+
+      context 'when the row carries a resolved approval_policy_rule_id' do
+        let_it_be(:running_violation) do
+          create(:scan_result_policy_violation, :running, merge_request: merge_request,
+            scan_result_policy_read: scan_result_policy_read_a, approval_policy_rule: approval_policy_rule_a)
+        end
+
+        it_behaves_like 'resolving the running violation'
+      end
+
+      # Shape written by ApprovalProjectRule#create_violation from a legacy project rule.
+      context 'when the row carries a NULL approval_policy_rule_id' do
+        let_it_be(:running_violation) do
+          create(:scan_result_policy_violation, :running, merge_request: merge_request,
+            scan_result_policy_read: scan_result_policy_read_a, approval_policy_rule: nil)
+        end
+
+        it_behaves_like 'resolving the running violation'
+      end
+
+      context 'with an already-resolved row for a sibling source of the same rule' do
+        let_it_be(:failed_violation_for_same_rule) do
+          create(:scan_result_policy_violation, :failed, merge_request: merge_request,
+            scan_result_policy_read: scan_result_policy_read_b, approval_policy_rule: approval_policy_rule_a)
+        end
+
+        it 'does not delete it' do
+          # scan_result_policy_id is unique per merge request, so deleting by it can never reach a
+          # different policy source's row - even one sharing the same approval_policy_rule.
+          expect { service.execute }
+            .not_to change { Security::ScanResultPolicyViolation.exists?(failed_violation_for_same_rule.id) }
+        end
       end
     end
 
@@ -250,6 +304,78 @@ RSpec.describe Security::SecurityOrchestrationPolicies::UpdateViolationsService,
 
       it 'does not publish MergeRequests::ViolationsUpdatedEvent' do
         expect { service.execute }.not_to publish_event(MergeRequests::ViolationsUpdatedEvent)
+      end
+    end
+
+    describe 'merge request subscriptions' do
+      def expect_subscriptions_triggered
+        expect(merge_request).to receive(:reset_approval_cache!).ordered.and_call_original
+        expect(GraphqlTriggers).to receive(:merge_request_approval_state_updated).with(merge_request).ordered
+        expect(GraphqlTriggers).to receive(:merge_request_merge_status_updated).with(merge_request).ordered
+      end
+
+      def expect_no_subscriptions_triggered
+        expect(merge_request).not_to receive(:reset_approval_cache!)
+        expect(GraphqlTriggers).not_to receive(:merge_request_approval_state_updated)
+        expect(GraphqlTriggers).not_to receive(:merge_request_merge_status_updated)
+      end
+
+      def add_violation(pipeline_id: 1)
+        service.add_violation(
+          policy_a, :scan_finding, { uuids: { newly_detected: ['uuid-1'] } }, context: { pipeline_ids: [pipeline_id] }
+        )
+      end
+
+      it 'resets the approval cache, then triggers the subscriptions when the state was not captured' do
+        expect_subscriptions_triggered
+
+        service.execute
+      end
+
+      context 'when the state was captured' do
+        let_it_be(:approval_rule) do
+          create(:report_approver_rule, :scan_finding, merge_request: merge_request, approvals_required: 1)
+        end
+
+        it 'triggers the subscriptions when approvals_required changes' do
+          service.capture_approval_state
+          ApprovalMergeRequestRule.remove_required_approved([approval_rule], project: project)
+
+          expect_subscriptions_triggered
+
+          service.execute
+        end
+
+        it 'triggers the subscriptions when a violation changes' do
+          service.capture_approval_state
+          add_violation
+
+          expect_subscriptions_triggered
+
+          service.execute
+        end
+
+        it 'triggers the subscriptions when only a violation status changes' do
+          violation = create(:scan_result_policy_violation, :running, project: project, merge_request: merge_request,
+            scan_result_policy_read: scan_result_policy_read_a, approval_policy_rule: approval_policy_rule_a)
+          service.capture_approval_state
+          violation.update!(status: :warn)
+
+          expect_subscriptions_triggered
+
+          service.execute
+        end
+
+        it 'does not trigger the subscriptions when only the evaluated pipelines change' do
+          add_violation
+          service.execute
+          service.capture_approval_state
+          add_violation(pipeline_id: 2)
+
+          expect_no_subscriptions_triggered
+
+          service.execute
+        end
       end
     end
 
@@ -290,6 +416,44 @@ RSpec.describe Security::SecurityOrchestrationPolicies::UpdateViolationsService,
         expect(violation_for_apr_a).to be_present
         expect(violation_for_apr_a.scan_result_policy_id).to eq(scan_result_policy_read_lower.id)
       end
+
+      it 'keeps the rule violated through the higher row when the lower read was deleted' do
+        service.add([policy_a_action_lower, policy_a_action_higher], [])
+        Security::ScanResultPolicyRead.id_in(scan_result_policy_read_lower).delete_all
+
+        service.execute
+
+        expect(violation_for_apr_a.scan_result_policy_id).to eq(scan_result_policy_read_higher.id)
+      end
+
+      context 'when the dropped (higher) row has a pre-existing running violation' do
+        let_it_be(:stale_running_violation) do
+          create(:scan_result_policy_violation, :running, scan_result_policy_read: scan_result_policy_read_higher,
+            approval_policy_rule: approval_policy_rule_a, merge_request: merge_request)
+        end
+
+        it 'deletes the stale running row instead of leaving it orphaned' do
+          service.add([policy_a_action_lower, policy_a_action_higher], [])
+
+          expect { service.execute }
+            .to change { Security::ScanResultPolicyViolation.exists?(stale_running_violation.id) }
+            .from(true).to(false)
+        end
+      end
+
+      context 'when the dropped (higher) row has a pre-existing failed violation' do
+        let_it_be(:resolved_violation) do
+          create(:scan_result_policy_violation, :failed, scan_result_policy_read: scan_result_policy_read_higher,
+            approval_policy_rule: approval_policy_rule_a, merge_request: merge_request)
+        end
+
+        it 'does not delete it' do
+          service.add([policy_a_action_lower, policy_a_action_higher], [])
+
+          expect { service.execute }
+            .not_to change { Security::ScanResultPolicyViolation.exists?(resolved_violation.id) }
+        end
+      end
     end
 
     context 'with legacy rows that have no approval_policy_rule_id' do
@@ -328,7 +492,6 @@ RSpec.describe Security::SecurityOrchestrationPolicies::UpdateViolationsService,
       context 'when there are policy violations' do
         before do
           service.add([policy_a], [])
-          service.execute
         end
 
         it 'enqueues MergeRequests::PolicyViolationsDetectedAuditEventWorker' do
@@ -365,6 +528,45 @@ RSpec.describe Security::SecurityOrchestrationPolicies::UpdateViolationsService,
       context "when there are no violations" do
         it_behaves_like 'not enqueuing the PolicyViolationsDetectedAuditEventWorker'
         it_behaves_like 'not enqueuing the AuditWarnModeMergeRequestApprovalSettingsWorker'
+      end
+
+      context 'when the same merge request is evaluated repeatedly' do
+        def evaluate(uuids: %w[uuid-1 uuid-2], pipeline_id: 1)
+          evaluation = described_class.new(merge_request)
+          evaluation.add_violation(
+            policy_a, :scan_finding, { uuids: { newly_detected: uuids } }, context: { pipeline_ids: [pipeline_id] }
+          )
+          evaluation.execute
+        end
+
+        def expect_audit_workers_enqueued(times)
+          expect(::MergeRequests::PolicyViolationsDetectedAuditEventWorker)
+            .to receive(:perform_async).with(merge_request.id).exactly(times).times
+          expect(::Security::ScanResultPolicies::AuditWarnModeMergeRequestApprovalSettingsWorker)
+            .to receive(:perform_async).with(merge_request.id).exactly(times).times
+        end
+
+        it 'enqueues the workers once for identical violations', :aggregate_failures do
+          expect_audit_workers_enqueued(1)
+
+          evaluate
+          evaluate(uuids: %w[uuid-2 uuid-1], pipeline_id: 2)
+        end
+
+        it 'enqueues the workers again when the violation data changes', :aggregate_failures do
+          expect_audit_workers_enqueued(2)
+
+          evaluate
+          evaluate(uuids: %w[uuid-1 uuid-3])
+        end
+
+        it 'enqueues the workers once when only the violation status changes', :aggregate_failures do
+          expect_audit_workers_enqueued(1)
+
+          evaluate
+          violations.update_all(status: Security::ScanResultPolicyViolation.statuses[:running])
+          evaluate
+        end
       end
     end
 

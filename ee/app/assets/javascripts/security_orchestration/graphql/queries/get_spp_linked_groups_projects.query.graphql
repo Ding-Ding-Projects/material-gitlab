@@ -6,15 +6,17 @@ query getSppLinkedGroupsProjects(
   $search: String = ""
   $after: String = ""
   $projectIds: [ID!] = null
+  $groupsFirst: Int = 20
+  $projectsFirst: Int = 20
 ) {
   project(fullPath: $fullPath) {
     id
-    securityPolicyProjectLinkedGroups(first: 20, after: $after) {
+    securityPolicyProjectLinkedGroups(first: $groupsFirst, after: $after) {
       nodes {
         id
         name
         fullPath
-        projects(includeSubgroups: true, first: 20, search: $search, ids: $projectIds) {
+        projects(includeSubgroups: true, first: $projectsFirst, search: $search, ids: $projectIds) {
           nodes {
             id
             name

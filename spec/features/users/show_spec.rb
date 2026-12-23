@@ -5,12 +5,7 @@ require 'spec_helper'
 RSpec.describe 'User page', feature_category: :user_profile do
   include ExternalAuthorizationServiceHelpers
 
-  # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-  # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-  # subject, or an in-memory mutation that survives reload/refind). Do not
-  # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-  # (see gitlab-org/gitlab#602925).
-  let_it_be(:user, freeze: false) { create(:user, bio: '<b>Lorem</b> <i>ipsum</i> dolor sit <a href="https://example.com">amet</a>') }
+  let_it_be_with_reload(:user) { create(:user, bio: '<b>Lorem</b> <i>ipsum</i> dolor sit <a href="https://example.com">amet</a>') }
 
   subject(:visit_profile) { visit(user_path(user)) }
 
@@ -24,19 +19,38 @@ RSpec.describe 'User page', feature_category: :user_profile do
     expect(page).to have_content("Copy user ID: #{user.id}")
   end
 
-  it 'shows name on breadcrumbs', :js do
-    subject
+  it 'shows the user name as the only breadcrumb', :js do
+    visit_profile
 
-    within_testid('breadcrumb-links') do
-      expect(page).to have_content(user.name)
-    end
+    expect(page_breadcrumbs).to eq([{ text: user.name, href: user_path(user) }])
+  end
+
+  it 'shows the subpage title after the user name in the breadcrumbs', :js do
+    visit user_activity_path(user)
+
+    expect(page_breadcrumbs).to eq([
+      { text: user.name, href: user_path(user) },
+      { text: s_('UserProfile|Activity'), href: user_activity_path(user) }
+    ])
+  end
+
+  it 'shows the user name as the page title' do
+    visit_profile
+
+    expect(page).to have_title("#{user.name} · #{_('GitLab')}", exact: true)
+  end
+
+  it 'shows the subpage title before the user name in the page title' do
+    visit user_activity_path(user)
+
+    expect(page).to have_title("#{s_('UserProfile|Activity')} · #{user.name} · #{_('GitLab')}", exact: true)
   end
 
   context 'with public profile' do
     it 'does not show private profile message' do
       subject
 
-      expect(page).not_to have_content("This user has a private profile")
+      expect(page).to have_no_content("This user has a private profile")
     end
 
     context 'work information' do
@@ -66,7 +80,7 @@ RSpec.describe 'User page', feature_category: :user_profile do
     end
 
     context 'bio' do
-      let_it_be(:user, freeze: false) do
+      let_it_be(:user) do
         create(:user, bio: '**bold** _emphasis_ [link](https://example.com) <script>alert(1)</script>')
       end
 
@@ -78,7 +92,7 @@ RSpec.describe 'User page', feature_category: :user_profile do
           expect(page).to have_css('em', text: 'emphasis')
           expect(page).to have_content('link')
           expect(page).not_to have_link
-          expect(page).not_to have_content('alert(1)')
+          expect(page).to have_no_content('alert(1)')
         end
       end
     end
@@ -87,7 +101,7 @@ RSpec.describe 'User page', feature_category: :user_profile do
       let_it_be(:location) { 'San Francisco, CA' }
 
       context 'when location is set' do
-        let_it_be(:user, freeze: false) { create(:user, location: location) }
+        let_it_be(:user) { create(:user, location: location) }
 
         it 'shows location' do
           subject
@@ -100,7 +114,7 @@ RSpec.describe 'User page', feature_category: :user_profile do
         it 'does not show location' do
           subject
 
-          expect(page).not_to have_content(location)
+          expect(page).to have_no_content(location)
         end
       end
     end
@@ -114,7 +128,7 @@ RSpec.describe 'User page', feature_category: :user_profile do
       end
 
       context 'when timezone is set' do
-        let_it_be(:user, freeze: false) { create(:user, timezone: timezone) }
+        let_it_be(:user) { create(:user, timezone: timezone) }
 
         it 'shows local time' do
           subject
@@ -126,17 +140,17 @@ RSpec.describe 'User page', feature_category: :user_profile do
       end
 
       context 'when timezone is not set' do
-        let_it_be(:user, freeze: false) { create(:user, timezone: nil) }
+        let_it_be(:user) { create(:user, timezone: nil) }
 
         it 'does not show local time' do
           subject
 
-          expect(page).not_to have_selector(local_time_selector)
+          expect(page).to have_no_selector(local_time_selector)
         end
       end
 
       context 'when timezone is invalid' do
-        let_it_be(:user, freeze: false) { build(:user, timezone: 'Foo/Bar') }
+        let(:user) { build(:user, timezone: 'Foo/Bar') }
 
         it 'shows local time using the configured default timezone (UTC in this case)' do
           user.save!(validate: false)
@@ -157,7 +171,7 @@ RSpec.describe 'User page', feature_category: :user_profile do
       it 'does not show button to follow' do
         subject
 
-        expect(page).not_to have_button(text: 'Follow', class: 'gl-button')
+        expect(page).to have_no_button(text: 'Follow', class: 'gl-button')
       end
 
       shared_examples 'follower links with count badges' do
@@ -220,20 +234,29 @@ RSpec.describe 'User page', feature_category: :user_profile do
       subject
 
       expect(page).to have_css("div.profile-header")
-      expect(page).not_to have_css("#js-legacy-tabs-container")
+      expect(page).to have_no_css("#js-legacy-tabs-container")
     end
 
     it 'shows private profile message' do
       subject
 
       expect(page).to have_content("This user has a private profile")
-      expect(page).not_to have_content("Info")
-      expect(page).not_to have_content("Member since")
+      expect(page).to have_no_content("Info")
+      expect(page).to have_no_content("Member since")
+    end
+
+    it 'shows the pronunciation of the user if there was one' do
+      user.user_detail.update_column(:pronunciation, 'pruh-nuhn-see-ay-shn')
+
+      subject
+
+      expect(page).to have_content("Pronounced as: pruh-nuhn-see-ay-shn")
+      expect(page).to have_no_content("Member since")
     end
   end
 
   context 'with blocked profile' do
-    let_it_be(:user, freeze: false) do
+    let_it_be(:user) do
       create(
         :user,
         state: :blocked,
@@ -251,12 +274,12 @@ RSpec.describe 'User page', feature_category: :user_profile do
     end
 
     it 'shows no content container' do
-      expect(page).not_to have_css("div.profile-header")
-      expect(page).not_to have_css("#js-legacy-tabs-container")
+      expect(page).to have_no_css("div.profile-header")
+      expect(page).to have_no_css("#js-legacy-tabs-container")
     end
 
     it 'shows no sidebar' do
-      expect(page).not_to have_css(".user-profile-sidebar")
+      expect(page).to have_no_css(".user-profile-sidebar")
     end
 
     it 'shows blocked message' do
@@ -268,11 +291,11 @@ RSpec.describe 'User page', feature_category: :user_profile do
     end
 
     it 'shows no additional fields' do
-      expect(page).not_to have_css(".profile-user-bio")
-      expect(page).not_to have_content('GitLab - work info test')
-      expect(page).not_to have_content('Frontend Engineer')
-      expect(page).not_to have_content('Working hard!')
-      expect(page).not_to have_content("Pronounced as: pruh-nuhn-see-ay-shn")
+      expect(page).to have_no_css(".profile-user-bio")
+      expect(page).to have_no_content('GitLab - work info test')
+      expect(page).to have_no_content('Frontend Engineer')
+      expect(page).to have_no_content('Working hard!')
+      expect(page).to have_no_content("Pronounced as: pruh-nuhn-see-ay-shn")
     end
 
     it 'shows username' do
@@ -283,7 +306,7 @@ RSpec.describe 'User page', feature_category: :user_profile do
   end
 
   context 'with unconfirmed user' do
-    let_it_be(:user, freeze: false) do
+    let_it_be(:user) do
       create(
         :user,
         :unconfirmed,
@@ -307,15 +330,15 @@ RSpec.describe 'User page', feature_category: :user_profile do
 
       it 'shows no content container' do
         expect(page).to have_css('[data-testid="user-profile-header"]')
-        expect(page).not_to have_css("#js-legacy-tabs-container")
+        expect(page).to have_no_css("#js-legacy-tabs-container")
       end
 
       it 'shows no additional fields' do
-        expect(page).not_to have_css(".profile-user-bio")
-        expect(page).not_to have_content('GitLab - work info test')
-        expect(page).not_to have_content('Frontend Engineer')
-        expect(page).not_to have_content('Working hard!')
-        expect(page).not_to have_content("Pronounced as: pruh-nuhn-see-ay-shn")
+        expect(page).to have_no_css(".profile-user-bio")
+        expect(page).to have_no_content('GitLab - work info test')
+        expect(page).to have_no_content('Frontend Engineer')
+        expect(page).to have_no_content('Working hard!')
+        expect(page).to have_no_content("Pronounced as: pruh-nuhn-see-ay-shn")
       end
 
       it 'shows private profile message' do
@@ -352,7 +375,8 @@ RSpec.describe 'User page', feature_category: :user_profile do
 
     subject
 
-    expect(page).to have_content("Pronouns: they/them")
+    expect(page).to have_css('[data-testid="page-heading"]', exact_text: user.name)
+    expect(page).to have_css('[data-testid="user-profile-header"]', text: '(they/them)')
   end
 
   it 'shows the pronunctiation of the user if there was one' do
@@ -370,7 +394,7 @@ RSpec.describe 'User page', feature_category: :user_profile do
       subject
 
       expect(page).to have_link('Sign in')
-      expect(page).not_to have_link('Register')
+      expect(page).to have_no_link('Register')
     end
   end
 
@@ -394,7 +418,7 @@ RSpec.describe 'User page', feature_category: :user_profile do
       it 'hides the most recent activity' do
         subject
 
-        expect(page).not_to have_content('Most Recent Activity')
+        expect(page).to have_no_content('Most Recent Activity')
       end
     end
   end
@@ -408,28 +432,28 @@ RSpec.describe 'User page', feature_category: :user_profile do
   end
 
   context 'structured markup' do
-    let_it_be(:user, freeze: false) { create(:user, website_url: 'https://gitlab.com', company: 'GitLab', job_title: 'Frontend Engineer', email: 'public@example.com', public_email: 'public@example.com', location: 'Country', created_at: Time.zone.now, updated_at: Time.zone.now) }
+    let_it_be(:user) { create(:user, website_url: 'https://gitlab.com', company: 'GitLab', job_title: 'Frontend Engineer', email: 'public@example.com', public_email: 'public@example.com', location: 'Country', created_at: Time.zone.now, updated_at: Time.zone.now) }
 
     it 'shows Person structured markup' do
       subject
 
       aggregate_failures do
-        expect(page).to have_selector('[itemscope][itemtype="http://schema.org/Person"]')
-        expect(page).to have_selector('img[itemprop="image"]')
-        expect(page).to have_selector('[itemprop="name"]')
-        expect(page).to have_selector('[itemprop="address"][itemscope][itemtype="https://schema.org/PostalAddress"]')
-        expect(page).to have_selector('[itemprop="addressLocality"]')
-        expect(page).to have_selector('[itemprop="url"]')
-        expect(page).to have_selector('[itemprop="email"]')
-        expect(page).to have_selector('span[itemprop="jobTitle"]')
-        expect(page).to have_selector('span[itemprop="worksFor"]')
+        expect(page).to have_css('[itemscope][itemtype="http://schema.org/Person"]')
+        expect(page).to have_css('img[itemprop="image"]')
+        expect(page).to have_css('[itemprop="name"]')
+        expect(page).to have_css('[itemprop="address"][itemscope][itemtype="https://schema.org/PostalAddress"]')
+        expect(page).to have_css('[itemprop="addressLocality"]')
+        expect(page).to have_css('[itemprop="url"]')
+        expect(page).to have_css('[itemprop="email"]')
+        expect(page).to have_css('span[itemprop="jobTitle"]')
+        expect(page).to have_css('span[itemprop="worksFor"]')
       end
     end
   end
 
   context 'GPG keys' do
     context 'when user has verified GPG keys' do
-      let_it_be(:user, freeze: false) { create(:user, email: GpgHelpers::User1.emails.first) }
+      let_it_be(:user) { create(:user, email: GpgHelpers::User1.emails.first) }
       let_it_be(:gpg_key) { create(:gpg_key, user: user, key: GpgHelpers::User1.public_key) }
       let_it_be(:gpg_key2) { create(:gpg_key, user: user, key: GpgHelpers::User1.public_key2) }
 
@@ -444,8 +468,8 @@ RSpec.describe 'User page', feature_category: :user_profile do
       it 'does not show link to public GPG keys' do
         subject
 
-        expect(page).not_to have_link('View public GPG key', href: user_gpg_keys_path(user))
-        expect(page).not_to have_link('View public GPG keys', href: user_gpg_keys_path(user))
+        expect(page).to have_no_link('View public GPG key', href: user_gpg_keys_path(user))
+        expect(page).to have_no_link('View public GPG keys', href: user_gpg_keys_path(user))
       end
     end
   end
@@ -454,7 +478,7 @@ RSpec.describe 'User page', feature_category: :user_profile do
     it 'renders the user achievements mount point' do
       subject
 
-      expect(page).to have_selector('#js-user-achievements')
+      expect(page).to have_css('#js-user-achievements')
     end
 
     context 'when the user has opted out of receiving achievements' do
@@ -463,7 +487,7 @@ RSpec.describe 'User page', feature_category: :user_profile do
       it 'still renders the user achievements mount point' do
         subject
 
-        expect(page).to have_selector('#js-user-achievements')
+        expect(page).to have_css('#js-user-achievements')
       end
     end
 
@@ -473,7 +497,7 @@ RSpec.describe 'User page', feature_category: :user_profile do
       it 'does not render the user achievements mount point' do
         subject
 
-        expect(page).not_to have_selector('#js-user-achievements')
+        expect(page).to have_no_css('#js-user-achievements')
       end
     end
   end

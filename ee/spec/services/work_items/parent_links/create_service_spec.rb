@@ -58,7 +58,7 @@ RSpec.describe WorkItems::ParentLinks::CreateService, feature_category: :portfol
           .and change { Note.count }.by(3)
 
         full_reference = child_work_item.namespace != parent_work_item.namespace
-        child_type = child_work_item.issue_type.humanize(capitalize: false)
+        child_type = child_work_item.work_item_type_with_default.name
 
         expect(previous_parent.notes.last.note).to eq(
           "moved child #{child_type} #{child_work_item.to_reference} to #{parent_work_item.to_reference}"
@@ -217,6 +217,22 @@ RSpec.describe WorkItems::ParentLinks::CreateService, feature_category: :portfol
             let(:relationship) { :epic }
           end
         end
+
+        context 'when child is type :ticket' do
+          let_it_be(:child_work_item, freeze: false) { create(:work_item, :ticket, project: project) }
+
+          let_it_be(:other_issue_work_item_link, freeze: false) do
+            create(:parent_link, :with_epic_issue, work_item_parent: parent_work_item, relative_position: 600,
+              work_item: create(:work_item, :issue, project: project))
+          end
+
+          it 'syncs the relative position to the epic issue' do
+            create_link
+
+            expect(EpicIssue.find_by_issue_id(child_work_item.id).relative_position)
+              .to eq(child_work_item.reload.parent_link.relative_position)
+          end
+        end
       end
     end
 
@@ -306,7 +322,7 @@ RSpec.describe WorkItems::ParentLinks::CreateService, feature_category: :portfol
 
             it 'syncs the parent epic, updates the FK and creates notes' do
               previous_parent = child_work_item.reload.work_item_parent
-              child_type = child_work_item.issue_type.humanize(capitalize: false)
+              child_type = child_work_item.work_item_type_with_default.name
 
               expect { create_link }.to change { child_epic.reload.parent }.to(parent_epic)
                 .and not_change { WorkItems::ParentLink.count }
@@ -365,6 +381,39 @@ RSpec.describe WorkItems::ParentLinks::CreateService, feature_category: :portfol
           expect(parent_work_item.synced_epic.reload.issues).to match_array([Issue.find(child_work_item.id)])
           expect(create_link[:status]).to eq(:success)
         end
+      end
+    end
+
+    context 'when continuous GitHub sync is on' do
+      let_it_be(:import_sync_project, freeze: false) { create(:project) }
+      let_it_be(:import_sync_user, freeze: false) { create(:user, guest_of: import_sync_project) }
+      let_it_be(:import_sync_parent, freeze: false) { create(:work_item, project: import_sync_project) }
+      let_it_be(:import_sync_task1, freeze: false) { create(:work_item, :task, project: import_sync_project) }
+      let_it_be(:import_sync_task2, freeze: false) { create(:work_item, :task, project: import_sync_project) }
+      let_it_be(:import_sync_repository, freeze: false) do
+        import_sync_project.update!(import_type: 'github')
+
+        create(:import_sync_repository, project: import_sync_project,
+          authority_state: :provider_canonical)
+      end
+
+      subject(:create_link) do
+        described_class.new(
+          import_sync_parent, import_sync_user, { issuable_references: [import_sync_task1, import_sync_task2] }
+        ).execute
+      end
+
+      before do
+        import_sync_project.association(:import_sync_repository).reset
+      end
+
+      it 'does not link an imported work item' do
+        expect { create_link }.not_to change { WorkItems::ParentLink.count }
+        expect(create_link).to eq(
+          message: 'No matching work item found. Make sure that you are adding a valid work item ID.',
+          status: :error,
+          http_status: 404
+        )
       end
     end
   end

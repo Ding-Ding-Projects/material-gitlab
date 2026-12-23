@@ -1,7 +1,7 @@
 ---
 stage: Create
-group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Change Record
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Emails on push
 ---
 
@@ -16,6 +16,11 @@ Use emails on push to receive email notifications for changes pushed to your Git
 You can select the push events that trigger these notifications.
 
 With emails on push, you can specify a list of email addresses to receive commits and diffs for each push.
+
+GitLab does not send emails on push while email notifications are turned off
+for the project or one of its parent groups.
+For more information, see [turn off project email notifications](../settings/_index.md#turn-off-project-email-notifications)
+and [disable email notifications for a group](../../group/manage.md#disable-email-notifications).
 
 ## Set up the integration
 

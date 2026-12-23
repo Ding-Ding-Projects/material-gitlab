@@ -1,4 +1,4 @@
-import { GlSprintf } from '@gitlab/ui';
+import { GlSprintf, GlLink } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
 import BlobContentError from '~/blob/components/blob_content_error.vue';
 
@@ -33,6 +33,72 @@ describe('Blob Content Error component', () => {
       });
     });
   });
+
+  describe.each`
+    isSnippet | href
+    ${true}   | ${'?expanded=true&viewer=simple&path=foo%2Fbar%20baz%2B.md'}
+    ${false}  | ${'?expanded=true&viewer=simple'}
+  `('load it anyway link with isSnippet=$isSnippet', ({ isSnippet, href }) => {
+    beforeEach(() => {
+      createComponent({
+        viewerError: BLOB_RENDER_ERRORS.REASONS.COLLAPSED.id,
+        blob: { path: 'foo/bar baz+.md', size: 1999999 },
+        isSnippet,
+      });
+    });
+
+    it('links to the expanded blob', () => {
+      expect(wrapper.findComponent(GlLink).attributes('href')).toBe(href);
+    });
+  });
+
+  describe.each`
+    isSnippet | size       | options
+    ${true}   | ${2000000} | ${['download it']}
+    ${true}   | ${2000001} | ${['download it']}
+    ${false}  | ${2000001} | ${['load it anyway', 'download it']}
+  `('collapsed blob of $size bytes with isSnippet=$isSnippet', ({ isSnippet, size, options }) => {
+    beforeEach(() => {
+      createComponent({
+        viewerError: BLOB_RENDER_ERRORS.REASONS.COLLAPSED.id,
+        blob: { size },
+        isSnippet,
+      });
+    });
+
+    it('offers the expected links including download', () => {
+      expect(wrapper.findAllComponents(GlLink).wrappers.map((link) => link.text())).toEqual(
+        options,
+      );
+    });
+  });
+
+  describe.each`
+    isSnippet | size       | showSource
+    ${true}   | ${1999999} | ${true}
+    ${true}   | ${2000000} | ${false}
+    ${true}   | ${3000000} | ${false}
+    ${false}  | ${3000000} | ${true}
+  `(
+    'rich text blob of $size bytes with isSnippet=$isSnippet',
+    ({ isSnippet, size, showSource }) => {
+      beforeEach(() => {
+        createComponent({
+          viewerError: BLOB_RENDER_ERRORS.REASONS.COLLAPSED.id,
+          blob: { size, richViewer: {}, renderedAsText: true },
+          isSnippet,
+        });
+      });
+
+      it('shows the source link only if source viewing is available', () => {
+        const sourceLinkExists = wrapper
+          .findAllComponents(GlLink)
+          .wrappers.some((link) => link.text() === 'view the source');
+
+        expect(sourceLinkExists).toBe(showSource);
+      });
+    },
+  );
 
   describe('external blob', () => {
     it.each`

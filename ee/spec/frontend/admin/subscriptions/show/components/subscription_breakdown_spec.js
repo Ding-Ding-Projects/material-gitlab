@@ -1,14 +1,12 @@
-// eslint-disable-next-line no-restricted-imports
-import Vuex from 'vuex';
 import { GlCard, GlModal } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
-import AxiosMockAdapter from 'axios-mock-adapter';
+import { createTestingPinia } from '@pinia/testing';
+import { PiniaVuePlugin } from 'pinia';
 import Vue, { nextTick } from 'vue';
 import { createAlert } from '~/alert';
-import mutations from 'ee/admin/subscriptions/show/store/mutations';
-import { removeLicense } from 'ee/admin/subscriptions/show/store/actions';
-import createState from 'ee/admin/subscriptions/show/store/state';
+import { useAdminSubscription } from 'ee/admin/subscriptions/show/store';
 import CreditPurchaseCard from 'ee/admin/subscriptions/show/components/credit_purchase_card.vue';
+import FutureDatedLicenseAlert from 'ee/admin/subscriptions/show/components/future_dated_license_alert.vue';
 import SubscriptionActivationModal from 'ee/admin/subscriptions/show/components/subscription_activation_modal.vue';
 import SubscriptionBreakdown, {
   licensedToFields,
@@ -25,30 +23,30 @@ import {
 } from 'ee/admin/subscriptions/show/constants';
 import { makeMockUserCalloutDismisser } from 'helpers/mock_user_callout_dismisser';
 import { extendedWrapper } from 'helpers/vue_test_utils_helper';
-import waitForPromises from 'helpers/wait_for_promises';
-import axios from '~/lib/utils/axios_utils';
 import { license, subscriptionPastHistory, subscriptionFutureHistory } from '../mock_data';
 
 jest.mock('~/alert');
 
+Vue.use(PiniaVuePlugin);
+
 describe('Subscription Breakdown', () => {
-  let axiosMock;
+  let pinia;
+  let store;
   let wrapper;
   let glModalDirective;
   let userCalloutDismissSpy;
 
   const [, licenseFile] = subscriptionPastHistory;
-  const congratulationSvgPath = '/path/to/svg';
   const connectivityHelpURL = 'connectivity/help/url';
   const customersPortalUrl = 'https://customers.gitlab.com/subscriptions';
   const licenseRemovePath = '/license/remove/';
-  const subscriptionSyncPath = '/sync/path/';
 
   const findCreditPurchaseCard = () => wrapper.findComponent(CreditPurchaseCard);
   const findDetailsCards = () => wrapper.findAllComponents(SubscriptionDetailsCard);
   const findDetailsCardFooter = () => wrapper.find('.gl-card-footer');
   const findDetailsHistory = () => wrapper.findComponent(SubscriptionDetailsHistory);
   const findDetailsUserInfo = () => wrapper.findComponent(SubscriptionDetailsUserInfo);
+  const findFutureDatedLicenseAlert = () => wrapper.findComponent(FutureDatedLicenseAlert);
   const findRemoveLicenseButton = () => wrapper.findByTestId('remove-license-button');
   const findRemoveLicenseModal = () => wrapper.findComponent(GlModal);
   const findActivateSubscriptionAction = () =>
@@ -59,43 +57,19 @@ describe('Subscription Breakdown', () => {
   const findSubscriptionSyncNotifications = () =>
     wrapper.findComponent(SubscriptionSyncNotifications);
 
-  const createStore = ({
-    didSyncFail = false,
-    syncSubscriptionMock = jest.fn(),
-    initialState = createState({ licenseRemovalPath: '', subscriptionSyncPath: '' }),
-  } = {}) => {
-    Vue.use(Vuex);
-
-    return new Vuex.Store({
-      actions: {
-        syncSubscription: syncSubscriptionMock,
-        removeLicense,
-      },
-      mutations,
-      getters: {
-        didSyncFail: () => didSyncFail,
-        didSyncSucceed: () => false,
-      },
-      state: {
-        ...initialState,
-      },
-    });
-  };
-
   const createComponent = ({
     props = {},
     provide = {},
     stubs = {},
     mountMethod = shallowMount,
     shouldShowCallout = true,
-    store = createStore(),
   } = {}) => {
     glModalDirective = jest.fn();
     userCalloutDismissSpy = jest.fn();
 
     wrapper = extendedWrapper(
       mountMethod(SubscriptionBreakdown, {
-        store,
+        global: { plugins: [pinia] },
         directives: {
           GlModalDirective: {
             bind(_, { value }) {
@@ -104,11 +78,9 @@ describe('Subscription Breakdown', () => {
           },
         },
         provide: {
-          congratulationSvgPath,
           connectivityHelpURL,
           customersPortalUrl,
           licenseRemovePath,
-          subscriptionSyncPath,
           ...provide,
         },
         propsData: {
@@ -128,11 +100,8 @@ describe('Subscription Breakdown', () => {
   };
 
   beforeEach(() => {
-    axiosMock = new AxiosMockAdapter(axios);
-  });
-
-  afterEach(() => {
-    axiosMock.restore();
+    pinia = createTestingPinia();
+    store = useAdminSubscription();
   });
 
   describe('with cloud-enabled subscription data', () => {
@@ -167,14 +136,20 @@ describe('Subscription Breakdown', () => {
       expect(findDetailsUserInfo().exists()).toBe(true);
     });
 
-    it('does not show credit purchase card when subscription is not a trial', () => {
-      expect(findCreditPurchaseCard().exists()).toBe(false);
+    describe('when subscription is not a trial', () => {
+      it('does not show credit purchase card', () => {
+        expect(findCreditPurchaseCard().exists()).toBe(false);
+      });
     });
 
-    it('shows credit purchase card when subscription is a trial', () => {
-      createComponent({ props: { subscription: { ...license.ULTIMATE, trial: true } } });
+    describe('when subscription is a trial', () => {
+      beforeEach(() => {
+        createComponent({ props: { subscription: { ...license.ULTIMATE, trial: true } } });
+      });
 
-      expect(findCreditPurchaseCard().exists()).toBe(true);
+      it('shows credit purchase card', () => {
+        expect(findCreditPurchaseCard().exists()).toBe(true);
+      });
     });
 
     it('provides the correct props to the user info component', () => {
@@ -191,12 +166,16 @@ describe('Subscription Breakdown', () => {
       expect(findDetailsCardFooter().exists()).toBe(true);
     });
 
-    it('updates visible of subscription activation modal when change emitted', async () => {
-      findSubscriptionActivationModal().vm.$emit('change', true);
+    describe('when change emitted', () => {
+      beforeEach(async () => {
+        findSubscriptionActivationModal().vm.$emit('change', true);
 
-      await nextTick();
+        await nextTick();
+      });
 
-      expect(findSubscriptionActivationModal().props('visible')).toBe(true);
+      it('updates visible of subscription activation modal', () => {
+        expect(findSubscriptionActivationModal().props('visible')).toBe(true);
+      });
     });
 
     describe('footer buttons', () => {
@@ -274,7 +253,7 @@ describe('Subscription Breakdown', () => {
         expect(findSubscriptionSyncNotifications().exists()).toBe(false);
       });
 
-      it('shows modal when activate subscription action clicked', () => {
+      it('wires the activate subscription action to the activation modal', () => {
         const modalId = findSubscriptionActivationModal().props('modalId');
         expect(glModalDirective).toHaveBeenCalledWith(modalId);
       });
@@ -282,6 +261,18 @@ describe('Subscription Breakdown', () => {
       it('remove license button is wired to the confirmation modal', () => {
         const modalId = findRemoveLicenseModal().props('modalId');
         expect(glModalDirective).toHaveBeenCalledWith(modalId);
+      });
+    });
+
+    describe('when the license removal is confirmed', () => {
+      beforeEach(() => {
+        createComponent({ stubs: { GlCard, SubscriptionDetailsCard } });
+
+        findRemoveLicenseModal().vm.$emit('primary');
+      });
+
+      it('calls removeLicense', () => {
+        expect(store.removeLicense).toHaveBeenCalledTimes(1);
       });
     });
 
@@ -299,19 +290,9 @@ describe('Subscription Breakdown', () => {
 
       describe('when licenseError is populated', () => {
         beforeEach(async () => {
-          const state = createState({
-            licenseRemovalPath: licenseRemovePath,
-            subscriptionSyncPath: '',
-          });
-          const store = createStore({ initialState: state });
+          store.breakdown.licenseError = new Error('Request failed with status code 418');
 
-          createComponent({ stubs: { GlCard, SubscriptionDetailsCard }, store });
-
-          axiosMock.onDelete(licenseRemovePath).reply(418);
-
-          findRemoveLicenseModal().vm.$emit('primary');
-
-          await waitForPromises();
+          await nextTick();
         });
 
         it('logs the error to the console and calls createAlert', () => {
@@ -343,6 +324,13 @@ describe('Subscription Breakdown', () => {
 
     it('shows the subscription history', () => {
       expect(findDetailsHistory().exists()).toBe(true);
+    });
+
+    it('passes the subscription history to the future-dated license alert', () => {
+      expect(findFutureDatedLicenseAlert().props('subscriptionList')).toEqual([
+        ...subscriptionFutureHistory,
+        ...subscriptionPastHistory,
+      ]);
     });
 
     it('provides the correct props to the subscription history component', () => {
@@ -379,24 +367,33 @@ describe('Subscription Breakdown', () => {
         });
       });
 
-      it('merges hasGitlabCreditsAddOn: false when current subscription does not have credits add-on', () => {
-        createComponent({ props: { subscription: { ...license.ULTIMATE }, subscriptionList } });
+      describe('when current subscription does not have credits add-on', () => {
+        let matchedRow;
 
-        const matchedRow = getHistoryList().find((row) => row.id === license.ULTIMATE.id);
-        expect(matchedRow.hasGitlabCreditsAddOn).toBe(false);
-      });
+        beforeEach(() => {
+          createComponent({ props: { subscription: { ...license.ULTIMATE }, subscriptionList } });
 
-      it('does not merge hasGitlabCreditsAddOn when subscription id is undefined', () => {
-        createComponent({
-          props: {
-            subscription: { ...license.FREE_WITH_CREDITS, id: undefined },
-            subscriptionList,
-          },
+          matchedRow = getHistoryList().find((row) => row.id === license.ULTIMATE.id);
         });
 
-        const undefinedIdRows = getHistoryList().filter((row) => row.id === undefined);
-        undefinedIdRows.forEach((row) => {
-          expect('hasGitlabCreditsAddOn' in row).toBe(false);
+        it('merges hasGitlabCreditsAddOn: false', () => {
+          expect(matchedRow.hasGitlabCreditsAddOn).toBe(false);
+        });
+      });
+
+      describe('when subscription id is undefined', () => {
+        it('does not merge hasGitlabCreditsAddOn', () => {
+          createComponent({
+            props: {
+              subscription: { ...license.FREE_WITH_CREDITS, id: undefined },
+              subscriptionList,
+            },
+          });
+
+          const undefinedIdRows = getHistoryList().filter((row) => row.id === undefined);
+          undefinedIdRows.forEach((row) => {
+            expect('hasGitlabCreditsAddOn' in row).toBe(false);
+          });
         });
       });
     });

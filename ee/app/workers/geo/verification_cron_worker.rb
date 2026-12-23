@@ -18,9 +18,7 @@ module Geo
     feature_category :geo_replication
 
     def perform
-      Gitlab::Geo.verification_enabled_replicator_classes.each do |replicator_class|
-        replicator_class.trigger_background_verification
-      end
+      Gitlab::Geo.verification_enabled_replicator_classes.each(&:trigger_background_verification)
     end
   end
 end

@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "作業アイテムのカスタムフィールドを作成および使用して、ワークフローに固有の特定の情報を追跡します。計画およびレポート機能を強化するために、フィールドタイプを設定します。"
 title: カスタムフィールド
 ---

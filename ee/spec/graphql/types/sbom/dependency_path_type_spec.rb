@@ -79,5 +79,24 @@ RSpec.describe Types::Sbom::DependencyPathType, feature_category: :dependency_ma
       expect(::Sbom::PathFinder).to receive(:execute).and_return(paths)
       expect(dependency_paths).to match_array(expected_response)
     end
+
+    context 'when an occurrence in the path has no version' do
+      let_it_be(:versionless_occurrence) do
+        create(:sbom_occurrence, component_name: 'component-2', component_version: nil, project: project)
+      end
+
+      it 'returns a null version without errors', :aggregate_failures do
+        expect(::Sbom::PathFinder).to receive(:execute).and_return({
+          paths: [{ path: [sbom_occurrence_1, versionless_occurrence, sbom_occurrence_3], is_cyclic: false }],
+          has_next_page: false,
+          has_previous_page: false
+        })
+
+        expect(graphql_response['errors']).to be_nil
+        expect(dependency_paths.first['path'].pluck('version')).to eq(
+          [sbom_occurrence_1.version, nil, sbom_occurrence_3.version]
+        )
+      end
+    end
   end
 end

@@ -7,11 +7,16 @@ RSpec.describe ::Packages::Npm::PackagesForUserFinder, feature_category: :packag
   let_it_be(:group) { create(:group) }
   let_it_be(:project) { create(:project, group: group) }
   let_it_be(:project2) { create(:project, group: group) }
-  let_it_be(:package) { create(:npm_package, project: project) }
+  let_it_be(:package) { create(:npm_package, project: project, without_package_files: true) }
   let_it_be(:package_name) { package.name }
-  let_it_be(:package_with_diff_name) { create(:npm_package, project: project) }
-  let_it_be(:package_with_diff_project) { create(:npm_package, name: package_name, project: project2) }
-  let_it_be(:maven_package) { create(:maven_package, name: package_name, project: project) }
+  let_it_be(:package_with_diff_name) { create(:npm_package, project: project, without_package_files: true) }
+  let_it_be(:package_with_diff_project) do
+    create(:npm_package, name: package_name, project: project2, without_package_files: true)
+  end
+
+  let_it_be(:maven_package) do
+    create(:maven_package, name: package_name, project: project, without_package_files: true)
+  end
 
   let(:finder) { described_class.new(user, project_or_group, package_name: package_name) }
 
@@ -42,7 +47,8 @@ RSpec.describe ::Packages::Npm::PackagesForUserFinder, feature_category: :packag
       context 'with a project inaccessible to user, but with a public registry' do
         let_it_be_with_reload(:project_with_public_package_registry) { create(:project, group: group) }
         let_it_be(:other_package) do
-          create(:npm_package, project: project_with_public_package_registry, name: package.name)
+          create(:npm_package, project: project_with_public_package_registry, name: package.name,
+            without_package_files: true)
         end
 
         before do

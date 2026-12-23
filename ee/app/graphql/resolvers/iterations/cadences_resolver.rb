@@ -51,7 +51,9 @@ module Resolvers
         when Group
           @parent
         when Project
-          raise raise_resource_not_available_error!('The project does not have a parent group. Iteration cadences are only supported only at group level.') if @parent.group.blank?
+          if @parent.group.blank?
+            raise raise_resource_not_available_error!('The project does not have a parent group. Iteration cadences are only supported only at group level.')
+          end
 
           @parent.group
         else

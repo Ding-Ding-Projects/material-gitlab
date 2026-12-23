@@ -3,6 +3,7 @@
 module Geo
   class DesignManagementRepositoryState < ApplicationRecord
     include ::Geo::VerificationStateDefinition
+    include ::Geo::ReplicaComparisonState
 
     self.primary_key = :design_management_repository_id
 

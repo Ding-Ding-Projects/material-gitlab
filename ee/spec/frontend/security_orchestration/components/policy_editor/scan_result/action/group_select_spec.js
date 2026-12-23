@@ -131,45 +131,56 @@ describe('GroupSelect component', () => {
       expect(findListbox().props('state')).toBe(true);
     });
 
-    it('filters groups when search is performed in listbox', async () => {
-      expect(searchNamespaceGroupsQueryHandlerSuccess).toHaveBeenCalledTimes(1);
-      expect(searchNamespaceGroupsQueryHandlerSuccess).toHaveBeenCalledWith({
-        rootNamespacePath,
-        search: '',
-      });
-      expect(searchDescendantGroupsQueryHandlerSuccess).not.toHaveBeenCalled();
+    describe('when search is performed in listbox', () => {
+      it('filters groups', async () => {
+        expect(searchNamespaceGroupsQueryHandlerSuccess).toHaveBeenCalledTimes(1);
+        expect(searchNamespaceGroupsQueryHandlerSuccess).toHaveBeenCalledWith({
+          rootNamespacePath,
+          search: '',
+        });
+        expect(searchDescendantGroupsQueryHandlerSuccess).not.toHaveBeenCalled();
 
-      const initialItems = findListbox().props('items');
-      expect(initialItems).toHaveLength(2);
+        const initialItems = findListbox().props('items');
+        expect(initialItems).toHaveLength(2);
 
-      const searchTerm = 'test';
-      findListbox().vm.$emit('search', searchTerm);
-      await waitForApolloAndVue();
+        const searchTerm = 'test';
+        findListbox().vm.$emit('search', searchTerm);
+        await waitForApolloAndVue();
 
-      expect(searchNamespaceGroupsQueryHandlerSuccess).toHaveBeenCalledTimes(2);
-      expect(searchNamespaceGroupsQueryHandlerSuccess).toHaveBeenNthCalledWith(2, {
-        rootNamespacePath,
-        search: searchTerm,
+        expect(searchNamespaceGroupsQueryHandlerSuccess).toHaveBeenCalledTimes(2);
+        expect(searchNamespaceGroupsQueryHandlerSuccess).toHaveBeenNthCalledWith(2, {
+          rootNamespacePath,
+          search: searchTerm,
+        });
       });
     });
 
-    it('emits when a group is selected', async () => {
-      findListbox().vm.$emit('select', [group.id]);
-      await nextTick();
+    describe('when a group is selected', () => {
+      beforeEach(async () => {
+        findListbox().vm.$emit('select', [group.id]);
+        await nextTick();
+      });
 
-      expect(wrapper.emitted('select-items')).toEqual([
-        [
-          {
-            group_approvers_ids: [2],
-          },
-        ],
-      ]);
+      it('emits', () => {
+        expect(wrapper.emitted('select-items')).toEqual([
+          [
+            {
+              group_approvers_ids: [2],
+            },
+          ],
+        ]);
+      });
     });
 
-    it('emits when a group is deselected', () => {
-      findListbox().vm.$emit('select', [group.id]);
-      findListbox().vm.$emit('select', []);
-      expect(wrapper.emitted('select-items')[1]).toEqual([{ group_approvers_ids: [] }]);
+    describe('when a group is deselected', () => {
+      beforeEach(() => {
+        findListbox().vm.$emit('select', [group.id]);
+        findListbox().vm.$emit('select', []);
+      });
+
+      it('emits', () => {
+        expect(wrapper.emitted('select-items')[1]).toEqual([{ group_approvers_ids: [] }]);
+      });
     });
   });
 
@@ -185,31 +196,35 @@ describe('GroupSelect component', () => {
   });
 
   describe('descendant group approvers', () => {
-    it('filters groups when search is performed in listbox', async () => {
-      createComponent({ provide: { globalGroupApproversEnabled: false } });
-      await waitForApolloAndVue();
-      await waitForPromises();
-
-      expect(searchNamespaceGroupsQueryHandlerSuccess).not.toHaveBeenCalled();
-      expect(searchDescendantGroupsQueryHandlerSuccess).toHaveBeenCalledTimes(1);
-      expect(searchDescendantGroupsQueryHandlerSuccess).toHaveBeenCalledWith({
-        rootNamespacePath,
-        search: '',
-        withCount: false,
+    describe('when search is performed in listbox', () => {
+      beforeEach(async () => {
+        createComponent({ provide: { globalGroupApproversEnabled: false } });
+        await waitForApolloAndVue();
+        await waitForPromises();
       });
 
-      const initialItems = findListbox().props('items');
-      expect(initialItems).toHaveLength(3);
+      it('filters groups', async () => {
+        expect(searchNamespaceGroupsQueryHandlerSuccess).not.toHaveBeenCalled();
+        expect(searchDescendantGroupsQueryHandlerSuccess).toHaveBeenCalledTimes(1);
+        expect(searchDescendantGroupsQueryHandlerSuccess).toHaveBeenCalledWith({
+          rootNamespacePath,
+          search: '',
+          withCount: false,
+        });
 
-      const searchTerm = 'test';
-      findListbox().vm.$emit('search', searchTerm);
-      await waitForApolloAndVue();
+        const initialItems = findListbox().props('items');
+        expect(initialItems).toHaveLength(3);
 
-      expect(searchDescendantGroupsQueryHandlerSuccess).toHaveBeenCalledTimes(2);
-      expect(searchDescendantGroupsQueryHandlerSuccess).toHaveBeenNthCalledWith(2, {
-        rootNamespacePath,
-        search: searchTerm,
-        withCount: false,
+        const searchTerm = 'test';
+        findListbox().vm.$emit('search', searchTerm);
+        await waitForApolloAndVue();
+
+        expect(searchDescendantGroupsQueryHandlerSuccess).toHaveBeenCalledTimes(2);
+        expect(searchDescendantGroupsQueryHandlerSuccess).toHaveBeenNthCalledWith(2, {
+          rootNamespacePath,
+          search: searchTerm,
+          withCount: false,
+        });
       });
     });
 
@@ -226,12 +241,16 @@ describe('GroupSelect component', () => {
       expect(findListbox().props('items')).toEqual(items);
     });
 
-    it('sets correct toggle text when only approver id is provided', async () => {
-      createComponent({ propsData: { selected: [2] } });
-      await waitForApolloAndVue();
-      await waitForPromises();
+    describe('when only approver id is provided', () => {
+      beforeEach(async () => {
+        createComponent({ propsData: { selected: [2] } });
+        await waitForApolloAndVue();
+        await waitForPromises();
+      });
 
-      expect(findListbox().props('toggleText')).toBe('Name 2');
+      it('sets correct toggle text', () => {
+        expect(findListbox().props('toggleText')).toBe('Name 2');
+      });
     });
 
     it('sets correct toggle text', async () => {
@@ -266,12 +285,16 @@ describe('GroupSelect component', () => {
       expect(findListbox().props('selected')).toEqual([]);
     });
 
-    it('renders without crashing when selectedNames is provided', async () => {
-      createComponent({ propsData: { selected: null, selectedNames: ['Name 2'] } });
-      await waitForApolloAndVue();
-      await waitForPromises();
+    describe('when selectedNames is provided', () => {
+      beforeEach(async () => {
+        createComponent({ propsData: { selected: null, selectedNames: ['Name 2'] } });
+        await waitForApolloAndVue();
+        await waitForPromises();
+      });
 
-      expect(findListbox().props('selected')).toEqual(['gid://gitlab/Group/2']);
+      it('renders without crashing', () => {
+        expect(findListbox().props('selected')).toEqual(['gid://gitlab/Group/2']);
+      });
     });
   });
 
@@ -335,17 +358,21 @@ describe('GroupSelect component', () => {
   });
 
   describe('error handling', () => {
-    it('emits error when query fails', async () => {
-      createComponent({
-        handlers: {
-          searchNamespaceGroupsQueryHandler: jest.fn().mockRejectedValue({}),
-        },
+    describe('when query fails', () => {
+      beforeEach(async () => {
+        createComponent({
+          handlers: {
+            searchNamespaceGroupsQueryHandler: jest.fn().mockRejectedValue({}),
+          },
+        });
+
+        await waitForApolloAndVue();
+        await waitForPromises();
       });
 
-      await waitForApolloAndVue();
-      await waitForPromises();
-
-      expect(wrapper.emitted('error')).toHaveLength(1);
+      it('emits error', () => {
+        expect(wrapper.emitted('error')).toHaveLength(1);
+      });
     });
   });
 });

@@ -19,34 +19,34 @@ RSpec.describe 'Search for labels', :js, feature_category: :team_planning do
     fill_in 'label-search', with: 'Bar'
     find('#label-search').native.send_keys(:enter)
 
-    expect(page).to have_content(label2.title)
-    expect(page).to have_content(label2.description)
-    expect(page).not_to have_content(label1.title)
-    expect(page).not_to have_content(label1.description)
+    expect(page).to have_text(label2.title)
+    expect(page).to have_text(label2.description)
+    expect(page).to have_no_text(label1.title)
+    expect(page).to have_no_text(label1.description)
   end
 
   it 'searches for label by title' do
     fill_in 'label-search', with: 'Lorem'
     find('#label-search').native.send_keys(:enter)
 
-    expect(page).to have_content(label1.title)
-    expect(page).to have_content(label1.description)
-    expect(page).not_to have_content(label2.title)
-    expect(page).not_to have_content(label2.description)
+    expect(page).to have_text(label1.title)
+    expect(page).to have_text(label1.description)
+    expect(page).to have_no_text(label2.title)
+    expect(page).to have_no_text(label2.description)
   end
 
   it 'shows nothing found message' do
     fill_in 'label-search', with: 'nonexistent'
     find('#label-search').native.send_keys(:enter)
 
-    expect(page).to have_content('No labels with such name or description')
-    expect(page).not_to have_content(label1.title)
-    expect(page).not_to have_content(label1.description)
-    expect(page).not_to have_content(label2.title)
-    expect(page).not_to have_content(label2.description)
+    expect(page).to have_text('No labels with such name or description')
+    expect(page).to have_no_text(label1.title)
+    expect(page).to have_no_text(label1.description)
+    expect(page).to have_no_text(label2.title)
+    expect(page).to have_no_text(label2.description)
   end
 
-  context 'priority labels' do
+  context 'with priority labels' do
     let!(:label_priority) { create(:label_priority, label: label1, project: project) }
 
     it 'searches for priority label' do
@@ -54,12 +54,12 @@ RSpec.describe 'Search for labels', :js, feature_category: :team_planning do
       find('#label-search').native.send_keys(:enter)
 
       page.within('.prioritized-labels') do
-        expect(page).to have_content(label1.title)
-        expect(page).to have_content(label1.description)
+        expect(page).to have_text(label1.title)
+        expect(page).to have_text(label1.description)
       end
 
       page.within('.other-labels') do
-        expect(page).to have_content('No other labels with such name or description')
+        expect(page).to have_text('No other labels with such name or description')
       end
     end
 
@@ -68,12 +68,12 @@ RSpec.describe 'Search for labels', :js, feature_category: :team_planning do
       find('#label-search').native.send_keys(:enter)
 
       page.within('.prioritized-labels') do
-        expect(page).to have_content('No prioritized labels with such name or description')
+        expect(page).to have_text('No prioritized labels with such name or description')
       end
 
       page.within('.other-labels') do
-        expect(page).to have_content(label2.title)
-        expect(page).to have_content(label2.description)
+        expect(page).to have_text(label2.title)
+        expect(page).to have_text(label2.description)
       end
     end
   end

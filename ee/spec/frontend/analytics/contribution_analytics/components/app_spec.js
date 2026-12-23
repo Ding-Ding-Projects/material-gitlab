@@ -76,13 +76,17 @@ describe('Contribution Analytics App', () => {
     );
   };
 
-  it('renders the loading spinner when the request is pending', async () => {
-    const contributionsQueryResolver = jest.fn().mockResolvedValue({ data: null });
-    createWrapper({ contributionsQueryResolver });
+  describe('when the request is pending', () => {
+    beforeEach(() => {
+      const contributionsQueryResolver = jest.fn().mockResolvedValue({ data: null });
+      createWrapper({ contributionsQueryResolver });
+    });
 
-    expect(findLoadingIcon().exists()).toBe(true);
-    await waitForPromises();
-    expect(findLoadingIcon().exists()).toBe(false);
+    it('renders the loading spinner', async () => {
+      expect(findLoadingIcon().exists()).toBe(true);
+      await waitForPromises();
+      expect(findLoadingIcon().exists()).toBe(false);
+    });
   });
 
   it('renders the error alert if the request fails', async () => {
@@ -92,73 +96,75 @@ describe('Contribution Analytics App', () => {
 
     expect(Sentry.captureException).toHaveBeenCalled();
     expect(findErrorAlert().exists()).toBe(true);
-    expect(findErrorAlert().text()).toEqual(wrapper.vm.$options.i18n.error);
+    expect(findErrorAlert().text()).toEqual('Failed to load the contribution stats');
   });
 
-  it('fetches Clickhouse data, using paginated requests when necessary', async () => {
-    const contributionsQueryResolver = jest
-      .fn()
-      .mockResolvedValueOnce(mockApiResponse({ endCursor: nextPageCursor }))
-      .mockResolvedValueOnce(mockApiResponse());
+  describe('when more than one page of data is needed', () => {
+    it('fetches Clickhouse data, using paginated requests', async () => {
+      const contributionsQueryResolver = jest
+        .fn()
+        .mockResolvedValueOnce(mockApiResponse({ endCursor: nextPageCursor }))
+        .mockResolvedValueOnce(mockApiResponse());
 
-    createWrapper({ contributionsQueryResolver, props: { dataSourceClickhouse: true } });
-    await waitForPromises();
+      createWrapper({ contributionsQueryResolver, props: { dataSourceClickhouse: true } });
+      await waitForPromises();
 
-    expectGroupMembersTableToHaveData();
+      expectGroupMembersTableToHaveData();
 
-    expectContributionsQueryResolverCalls(contributionsQueryResolver, [
-      {
-        startDate: '2000-12-10',
-        endDate: '2000-12-31',
-        nextPageCursor: '',
-      },
-      {
-        startDate: '2000-12-10',
-        endDate: '2000-12-31',
-        nextPageCursor,
-      },
-    ]);
-  });
+      expectContributionsQueryResolverCalls(contributionsQueryResolver, [
+        {
+          startDate: '2000-12-10',
+          endDate: '2000-12-31',
+          nextPageCursor: '',
+        },
+        {
+          startDate: '2000-12-10',
+          endDate: '2000-12-31',
+          nextPageCursor,
+        },
+      ]);
+    });
 
-  it('fetches PostgresQL data per week, using paginated requests when necessary', async () => {
-    const contributionsQueryResolver = jest
-      .fn()
-      .mockResolvedValueOnce(mockApiResponse({ endCursor: nextPageCursor }))
-      .mockResolvedValueOnce(mockApiResponse())
-      .mockResolvedValueOnce(mockApiResponse())
-      .mockResolvedValueOnce(mockApiResponse({ endCursor: nextPageCursor }))
-      .mockResolvedValueOnce(mockApiResponse());
+    it('fetches PostgresQL data per week, using paginated requests', async () => {
+      const contributionsQueryResolver = jest
+        .fn()
+        .mockResolvedValueOnce(mockApiResponse({ endCursor: nextPageCursor }))
+        .mockResolvedValueOnce(mockApiResponse())
+        .mockResolvedValueOnce(mockApiResponse())
+        .mockResolvedValueOnce(mockApiResponse({ endCursor: nextPageCursor }))
+        .mockResolvedValueOnce(mockApiResponse());
 
-    createWrapper({ contributionsQueryResolver });
-    await waitForPromises();
+      createWrapper({ contributionsQueryResolver });
+      await waitForPromises();
 
-    expectGroupMembersTableToHaveData();
-    expectContributionsQueryResolverCalls(contributionsQueryResolver, [
-      {
-        startDate: '2000-12-10',
-        endDate: '2000-12-17',
-        nextPageCursor: '',
-      },
-      {
-        startDate: '2000-12-10',
-        endDate: '2000-12-17',
-        nextPageCursor,
-      },
-      {
-        startDate: '2000-12-18',
-        endDate: '2000-12-25',
-        nextPageCursor: '',
-      },
-      {
-        startDate: '2000-12-26',
-        endDate: '2000-12-31',
-        nextPageCursor: '',
-      },
-      {
-        startDate: '2000-12-26',
-        endDate: '2000-12-31',
-        nextPageCursor,
-      },
-    ]);
+      expectGroupMembersTableToHaveData();
+      expectContributionsQueryResolverCalls(contributionsQueryResolver, [
+        {
+          startDate: '2000-12-10',
+          endDate: '2000-12-17',
+          nextPageCursor: '',
+        },
+        {
+          startDate: '2000-12-10',
+          endDate: '2000-12-17',
+          nextPageCursor,
+        },
+        {
+          startDate: '2000-12-18',
+          endDate: '2000-12-25',
+          nextPageCursor: '',
+        },
+        {
+          startDate: '2000-12-26',
+          endDate: '2000-12-31',
+          nextPageCursor: '',
+        },
+        {
+          startDate: '2000-12-26',
+          endDate: '2000-12-31',
+          nextPageCursor,
+        },
+      ]);
+    });
   });
 });

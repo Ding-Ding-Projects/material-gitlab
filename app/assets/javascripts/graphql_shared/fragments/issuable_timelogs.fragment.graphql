@@ -13,6 +13,6 @@ fragment TimelogFragment on Timelog {
   }
   summary
   userPermissions {
-    adminTimelog
+    deleteTimelog
   }
 }

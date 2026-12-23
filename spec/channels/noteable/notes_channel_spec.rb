@@ -44,12 +44,37 @@ RSpec.describe Noteable::NotesChannel, :with_current_organization, feature_categ
 
     context 'on an issue' do
       it_behaves_like 'handle subscription based on user access'
+
+      it 'does not stream draft note changes' do
+        subscribe(subscribe_params)
+
+        expect(subscription).not_to have_stream_for([noteable, user])
+      end
     end
 
     context 'on a merge request' do
       let_it_be(:noteable) { create(:merge_request, source_project: project) }
 
       it_behaves_like 'handle subscription based on user access'
+
+      it "streams the user's draft note changes" do
+        subscribe(subscribe_params)
+
+        expect(subscription).to have_stream_for([noteable, user])
+      end
+
+      context 'when live_draft_notes_updates is disabled' do
+        before do
+          stub_feature_flags(live_draft_notes_updates: false)
+        end
+
+        it "does not stream the user's draft note changes" do
+          subscribe(subscribe_params)
+
+          expect(subscription).to be_confirmed
+          expect(subscription).not_to have_stream_for([noteable, user])
+        end
+      end
     end
   end
 
@@ -133,6 +158,35 @@ RSpec.describe Noteable::NotesChannel, :with_current_organization, feature_categ
           subscribe(subscribe_params)
 
           expect(subscription).to be_rejected
+        end
+      end
+
+      context 'when the noteable is on a public project' do
+        let_it_be(:public_project) { create(:project, :public, developers: user) }
+        let_it_be(:noteable) { create(:issue, project: public_project) }
+
+        context 'without the required permission' do
+          let(:access_token) { create(:granular_pat, user: user) }
+
+          it 'rejects the subscription' do
+            subscribe(subscribe_params)
+
+            expect(subscription).to be_rejected
+          end
+        end
+
+        context 'with the required permission' do
+          let(:access_token) do
+            create(:granular_pat, user: user, boundary: Authz::Boundary.for(public_project),
+              permissions: :read_work_item)
+          end
+
+          it 'subscribes to the given noteable' do
+            subscribe(subscribe_params)
+
+            expect(subscription).to be_confirmed
+            expect(subscription).to have_stream_for(noteable)
+          end
         end
       end
     end

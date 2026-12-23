@@ -64,7 +64,7 @@ RSpec.describe Resolvers::Analytics::DevopsAdoption::EnabledNamespacesResolver, 
       let(:current_user) { user }
 
       context 'for reporter+' do
-        before do
+        before_all do
           root_group_1.add_reporter(user)
         end
 
@@ -74,7 +74,7 @@ RSpec.describe Resolvers::Analytics::DevopsAdoption::EnabledNamespacesResolver, 
       end
 
       context 'for guests' do
-        before do
+        before_all do
           root_group_1.add_guest(user)
         end
 

@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Package Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Conan v2 API
 ---
 
@@ -18,9 +18,6 @@ title: Conan v2 API
 - [Enabled on GitLab.com](https://gitlab.com/groups/gitlab-org/-/work_items/14896) in GitLab 18.3. Feature flag `conan_package_revisions_support` removed.
 
 {{< /history >}}
-
-> [!flag]
-> The availability of this feature is controlled by a feature flag. For more information, see the history.
 
 Use this API to interact with the [Conan v2 package manager](../../user/packages/conan_2_repository/_index.md).
 For Conan v1 operations, see [Conan v1 API](conan_v1.md).
@@ -127,7 +124,7 @@ Example response:
     "Hello/0.2@foo+conan_test_prod/beta",
     "Hello/0.3@foo+conan_test_prod/beta",
     "Hello/0.1@foo+conan-reference-test/stable",
-    "HelloWorld/0.1@baz+conan-reference-test/beta"
+    "HelloWorld/0.1@baz+conan-reference-test/beta",
     "hello-world/0.4@buz+conan-test/alpha"
   ]
 }

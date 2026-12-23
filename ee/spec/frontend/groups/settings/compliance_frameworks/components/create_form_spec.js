@@ -1,5 +1,5 @@
 import { shallowMount } from '@vue/test-utils';
-import Vue from 'vue';
+import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 
@@ -50,13 +50,11 @@ describe('CreateForm', () => {
     });
   }
 
-  // eslint-disable-next-line max-params
-  async function submitForm(name, description, pipelineConfiguration, color) {
+  async function submitForm(name, description, color) {
     await waitForPromises();
 
     findForm().vm.$emit('update:name', name);
     findForm().vm.$emit('update:description', description);
-    findForm().vm.$emit('update:pipelineConfigurationFullPath', pipelineConfiguration);
     findForm().vm.$emit('update:color', color);
     findForm().vm.$emit('submit');
 
@@ -71,6 +69,16 @@ describe('CreateForm', () => {
     it('sets the submit button text on the form', () => {
       expect(findForm().props('submitButtonText')).toBe('Add framework');
     });
+
+    it.each(['name', 'description', 'color'])(
+      'passes the value back to the form on `update:%s`',
+      async (field) => {
+        findForm().vm.$emit(`update:${field}`, 'new value');
+        await nextTick();
+
+        expect(findForm().props(field)).toBe('new value');
+      },
+    );
   });
 
   describe('loading', () => {
@@ -86,7 +94,6 @@ describe('CreateForm', () => {
   describe('onSubmit', () => {
     const name = 'Test';
     const description = 'Test description';
-    const pipelineConfigurationFullPath = 'file.yml@group/project';
     const color = '#000000';
     const creationProps = {
       input: {
@@ -95,41 +102,55 @@ describe('CreateForm', () => {
           name,
           description,
           default: undefined,
-          pipelineConfigurationFullPath,
+          pipelineConfigurationFullPath: null,
           color,
           projects: { addProjects: [], removeProjects: [] },
         },
       },
     };
 
-    it('passes the error to the form status when saving causes an exception', async () => {
-      const captureExceptionSpy = jest.spyOn(Sentry, 'captureException');
-      wrapper = createComponent([
-        [createComplianceFrameworkMutation, createWithNetworkErrors],
-        [getComplianceFrameworkQuery, refetchFrameworks],
-      ]);
+    describe('when saving causes an exception', () => {
+      let captureExceptionSpy;
 
-      await submitForm(name, description, pipelineConfigurationFullPath, color);
+      beforeEach(async () => {
+        captureExceptionSpy = jest.spyOn(Sentry, 'captureException');
+        wrapper = createComponent([
+          [createComplianceFrameworkMutation, createWithNetworkErrors],
+          [getComplianceFrameworkQuery, refetchFrameworks],
+        ]);
 
-      expect(createWithNetworkErrors).toHaveBeenCalledWith(expect.objectContaining(creationProps));
-      expect(findFormStatus().props('loading')).toBe(false);
-      expect(findFormStatus().props('error')).toBe(SAVE_ERROR);
-      expect(captureExceptionSpy.mock.calls[0][0].networkError).toStrictEqual(sentryError);
+        await submitForm(name, description, color);
+      });
+
+      it('passes the error to the form status', () => {
+        expect(createWithNetworkErrors).toHaveBeenCalledWith(
+          expect.objectContaining(creationProps),
+        );
+        expect(findFormStatus().props('loading')).toBe(false);
+        expect(findFormStatus().props('error')).toBe(SAVE_ERROR);
+        expect(captureExceptionSpy.mock.calls[0][0].networkError).toStrictEqual(sentryError);
+      });
     });
 
-    it('passes the errors to the form status when saving fails', async () => {
-      const captureExceptionSpy = jest.spyOn(Sentry, 'captureException');
-      wrapper = createComponent([
-        [createComplianceFrameworkMutation, createWithErrors],
-        [getComplianceFrameworkQuery, refetchFrameworks],
-      ]);
+    describe('when saving fails', () => {
+      let captureExceptionSpy;
 
-      await submitForm(name, description, pipelineConfigurationFullPath, color);
+      beforeEach(async () => {
+        captureExceptionSpy = jest.spyOn(Sentry, 'captureException');
+        wrapper = createComponent([
+          [createComplianceFrameworkMutation, createWithErrors],
+          [getComplianceFrameworkQuery, refetchFrameworks],
+        ]);
 
-      expect(createWithErrors).toHaveBeenCalledWith(expect.objectContaining(creationProps));
-      expect(findFormStatus().props('loading')).toBe(false);
-      expect(findFormStatus().props('error')).toBe('Invalid values given');
-      expect(captureExceptionSpy).toHaveBeenCalledWith(sentrySaveError);
+        await submitForm(name, description, color);
+      });
+
+      it('passes the errors to the form status', () => {
+        expect(createWithErrors).toHaveBeenCalledWith(expect.objectContaining(creationProps));
+        expect(findFormStatus().props('loading')).toBe(false);
+        expect(findFormStatus().props('error')).toBe('Invalid values given');
+        expect(captureExceptionSpy).toHaveBeenCalledWith(sentrySaveError);
+      });
     });
 
     it('saves inputted values', async () => {
@@ -138,7 +159,7 @@ describe('CreateForm', () => {
         [getComplianceFrameworkQuery, refetchFrameworks],
       ]);
 
-      await submitForm(name, description, pipelineConfigurationFullPath, color);
+      await submitForm(name, description, color);
 
       expect(create).toHaveBeenCalledWith(expect.objectContaining(creationProps));
       expect(findFormStatus().props('loading')).toBe(true);

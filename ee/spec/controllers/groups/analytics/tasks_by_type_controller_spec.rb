@@ -49,6 +49,18 @@ RSpec.describe Groups::Analytics::TasksByTypeController, feature_category: :devo
       end
     end
 
+    context 'when cycle analytics for groups is not available' do
+      before do
+        stub_licensed_features(type_of_work_analytics: true, cycle_analytics_for_groups: false)
+      end
+
+      it 'returns forbidden as response' do
+        subject
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+      end
+    end
+
     context 'when `created_after` parameter is invalid' do
       before do
         params[:created_after] = 'invalid_date'
@@ -73,23 +85,53 @@ RSpec.describe Groups::Analytics::TasksByTypeController, feature_category: :devo
 
       it_behaves_like 'expects unprocessable_entity response'
     end
+
+    context 'when the date range is longer than 180 days', :freeze_time do
+      before do
+        params[:created_after] = Date.current - 181
+        params[:created_before] = Date.current
+      end
+
+      it_behaves_like 'expects unprocessable_entity response'
+    end
+
+    context 'when `created_before` is missing and `created_after` is more than 180 days ago' do
+      before do
+        params[:created_after] = 200.days.ago.to_date
+      end
+
+      it_behaves_like 'expects unprocessable_entity response'
+    end
+
+    context 'when the date range is exactly 180 days', :freeze_time do
+      before do
+        params[:created_after] = Date.current - 180
+        params[:created_before] = Date.current
+      end
+
+      it 'succeeds' do
+        subject
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+    end
   end
 
   describe 'GET #show' do
     let(:params) { { group_id: group, label_names: [label.name], created_after: 10.days.ago, subject: 'Issue' } }
 
-    subject { get :show, params: params }
+    subject(:get_show) { get :show, params: params }
 
     context 'when valid parameters are given' do
       it 'succeeds' do
-        subject
+        get_show
 
         expect(response).to have_gitlab_http_status(:ok)
         expect(response).to match_response_schema('analytics/tasks_by_type', dir: 'ee')
       end
 
       it 'returns valid count' do
-        subject
+        get_show
 
         date, count = json_response.first['series'].first
         expect(Date.parse(date)).to eq(issue.created_at.to_date)
@@ -111,18 +153,18 @@ RSpec.describe Groups::Analytics::TasksByTypeController, feature_category: :devo
   describe 'GET #top_labels' do
     let(:params) { { group_id: group.full_path, created_after: 10.days.ago, subject: 'Issue' } }
 
-    subject { get :top_labels, params: params }
+    subject(:get_top_labels) { get :top_labels, params: params }
 
     context 'when valid parameters are given' do
       it 'succeeds' do
-        subject
+        get_top_labels
 
         expect(response).to have_gitlab_http_status(:ok)
         expect(response).to match_response_schema('analytics/tasks_by_type_top_labels', dir: 'ee')
       end
 
       it 'returns valid count' do
-        subject
+        get_top_labels
 
         label_item = json_response.first
 
@@ -132,5 +174,50 @@ RSpec.describe Groups::Analytics::TasksByTypeController, feature_category: :devo
     end
 
     it_behaves_like 'parameter validation'
+  end
+
+  describe 'rate limiting' do
+    let(:current_user) { user }
+    let(:other_group) { create(:group, reporters: user) }
+    let(:show_params) { { group_id: group, label_names: [label.name], created_after: 10.days.ago, subject: 'Issue' } }
+    let(:top_labels_params) { { group_id: group.full_path, created_after: 10.days.ago, subject: 'Issue' } }
+
+    context 'for GET #show' do
+      it_behaves_like 'rate limited endpoint', rate_limit_key: :tasks_by_type do
+        def request
+          get :show, params: show_params
+        end
+
+        def request_with_second_scope
+          get :show, params: show_params.merge(group_id: other_group)
+        end
+      end
+    end
+
+    context 'for GET #top_labels' do
+      it_behaves_like 'rate limited endpoint', rate_limit_key: :tasks_by_type do
+        def request
+          get :top_labels, params: top_labels_params
+        end
+
+        def request_with_second_scope
+          get :top_labels, params: top_labels_params.merge(group_id: other_group.full_path)
+        end
+      end
+    end
+
+    context 'when the `tasks_by_type_rate_limit` feature flag is disabled' do
+      before do
+        stub_feature_flags(tasks_by_type_rate_limit: false)
+      end
+
+      it 'does not check the rate limit' do
+        expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled_request?)
+
+        get :top_labels, params: top_labels_params
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+    end
   end
 end

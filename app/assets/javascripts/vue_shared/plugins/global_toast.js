@@ -1,9 +1,13 @@
-import { GlToast } from '@gitlab/ui';
+import { GlToastMixin } from '@gitlab/ui';
 import Vue from 'vue';
+import { pageSingleton } from '~/lib/utils/page_singleton';
 
-Vue.use(GlToast);
-const instance = new Vue();
+const getInstance = () =>
+  pageSingleton(
+    'global_toast',
+    () => new Vue({ name: 'GlobalToastRoot', mixins: [GlToastMixin], render: () => null }),
+  );
 
 export default function showGlobalToast(...args) {
-  return instance.$toast.show(...args);
+  return getInstance().$toast.show(...args);
 }

@@ -9,13 +9,13 @@ RSpec.describe Gitlab::FeatureCategories do
 
   describe "#valid?" do
     it "returns true if category is known", :aggregate_failures do
-      expect(subject.valid?('foo')).to be(true)
-      expect(subject.valid?('zzz')).to be(false)
+      expect(feature_categories.valid?('foo')).to be(true)
+      expect(feature_categories.valid?('zzz')).to be(false)
     end
   end
 
   describe '#get!' do
-    subject { feature_categories.get!(category) }
+    subject(:result) { feature_categories.get!(category) }
 
     let(:category) { 'foo' }
 
@@ -24,7 +24,7 @@ RSpec.describe Gitlab::FeatureCategories do
     context 'when category does not exist' do
       let(:category) { 'zzz' }
 
-      it { expect { subject }.to raise_error(RuntimeError) }
+      it { expect { result }.to raise_error(RuntimeError) }
 
       context 'when on production' do
         before do
@@ -41,7 +41,11 @@ RSpec.describe Gitlab::FeatureCategories do
     let(:verified) { true }
 
     def fake_request(request_feature_category)
-      double('request', env: request_env, headers: { "HTTP_X_GITLAB_FEATURE_CATEGORY" => request_feature_category })
+      instance_double(
+        ActionDispatch::Request,
+        env: request_env,
+        headers: { "HTTP_X_GITLAB_FEATURE_CATEGORY" => request_feature_category }
+      )
     end
 
     before do
@@ -49,33 +53,33 @@ RSpec.describe Gitlab::FeatureCategories do
     end
 
     it "returns category from request when valid, otherwise returns nil", :aggregate_failures do
-      expect(subject.from_request(fake_request("foo"))).to be("foo")
-      expect(subject.from_request(fake_request("zzz"))).to be_nil
+      expect(feature_categories.from_request(fake_request("foo"))).to be("foo")
+      expect(feature_categories.from_request(fake_request("zzz"))).to be_nil
     end
 
     context "when request is not verified" do
       let(:verified) { false }
 
       it "returns nil" do
-        expect(subject.from_request(fake_request("foo"))).to be_nil
+        expect(feature_categories.from_request(fake_request("foo"))).to be_nil
       end
     end
   end
 
   describe "#categories" do
     it "returns a set of the given categories" do
-      expect(subject.categories).to be_a(Set)
-      expect(subject.categories).to contain_exactly(*fake_categories)
+      expect(feature_categories.categories).to be_a(Set)
+      expect(feature_categories.categories).to match_array(fake_categories)
     end
   end
 
   describe ".load_from_yaml" do
-    subject { described_class.load_from_yaml }
+    subject(:result) { described_class.load_from_yaml }
 
     it "creates FeatureCategories from feature_categories.yml file" do
-      contents = YAML.load_file(Rails.root.join('config', 'feature_categories.yml'))
+      contents = YAML.load_file(Rails.root.join('config/feature_categories.yml'))
 
-      expect(subject.categories).to contain_exactly(*contents)
+      expect(result.categories).to match_array(contents)
     end
   end
 

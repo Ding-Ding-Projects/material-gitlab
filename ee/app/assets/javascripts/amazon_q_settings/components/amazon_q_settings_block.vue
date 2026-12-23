@@ -1,7 +1,7 @@
 <script>
 import { GlFormCheckbox, GlLink, GlSprintf, GlForm, GlAlert, GlButton } from '@gitlab/ui';
 import { helpPagePath } from '~/helpers/help_page_helper';
-import { s__, __ } from '~/locale';
+import { s__ } from '~/locale';
 import SettingsBlock from '~/vue_shared/components/settings/settings_block.vue';
 import DuoAvailability from 'ee/ai/settings/components/duo_availability_form.vue';
 import { AVAILABILITY_OPTIONS } from 'ee/ai/settings/constants';
@@ -17,16 +17,6 @@ export default {
     GlButton,
     SettingsBlock,
     DuoAvailability,
-  },
-  i18n: {
-    confirmButtonText: __('Save changes'),
-    neverOnWarning: s__(
-      'AmazonQ|When you save, Amazon Q will be turned off for all subgroups, and projects, even if they have previously enabled it.%{br}This will also remove the Amazon Q service account from these groups and projects.',
-    ),
-    settingsBlockTitle: __('Amazon Q'),
-    settingsBlockDescription: s__(
-      'AmazonQ|Use GitLab Duo with Amazon Q to create and review merge requests and upgrade Java. GitLab Duo with Amazon Q is separate from GitLab Duo Pro and Enterprise. %{linkStart}Learn more%{linkEnd}.',
-    ),
   },
   inject: ['areDuoSettingsLocked'],
   provide: {
@@ -71,7 +61,9 @@ export default {
     },
     warningMessage() {
       if (this.hasAvailabilityChanged && this.availability === AVAILABILITY_OPTIONS.NEVER_ON) {
-        return this.$options.i18n.neverOnWarning;
+        return s__(
+          'AmazonQ|When you save, Amazon Q will be turned off for all subgroups, and projects, even if they have previously enabled it.%{br}This will also remove the Amazon Q service account from these groups and projects.',
+        );
       }
 
       return null;
@@ -99,9 +91,15 @@ export default {
 };
 </script>
 <template>
-  <settings-block id="js-amazon-q-settings" :title="$options.i18n.settingsBlockTitle">
+  <settings-block id="js-amazon-q-settings" :title="__('Amazon Q')">
     <template #description>
-      <gl-sprintf :message="$options.i18n.settingsBlockDescription">
+      <gl-sprintf
+        :message="
+          s__(
+            'AmazonQ|Use GitLab Duo with Amazon Q to create and review merge requests and upgrade Java. GitLab Duo with Amazon Q is separate from GitLab Duo Pro and Enterprise. %{linkStart}Learn more%{linkEnd}.',
+          )
+        "
+      >
         <template #link="{ content }">
           <gl-link :href="$options.helpPath">{{ content }}</gl-link>
         </template>
@@ -135,7 +133,7 @@ export default {
             :disabled="!hasAnyChanges"
             :loading="isLoading"
           >
-            {{ $options.i18n.confirmButtonText }}
+            {{ __('Save changes') }}
           </gl-button>
         </div>
       </gl-form>

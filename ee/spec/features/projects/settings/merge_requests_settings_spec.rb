@@ -7,28 +7,30 @@ RSpec.describe 'Project settings > [EE] Merge Requests', :js, feature_category: 
 
   let_it_be(:user) { create(:user, :with_namespace) }
   let_it_be_with_reload(:group) { create(:group) }
-  let_it_be(:project) { create(:project, :public, path: 'gitlab', name: 'sample', group: group) }
+  let_it_be(:project) { create(:project, :public, path: 'gitlab', name: 'sample', group: group, maintainers: user) }
   let_it_be(:group_member) { create(:user) }
 
   before do
     sign_in(user)
-    project.add_maintainer(user)
     group.add_owner(user)
     group.add_developer(group_member)
   end
 
-  context 'Status checks' do
-    context 'Feature is not available' do
+  context 'with status checks' do
+    context 'when the feature is not available' do
       before do
         stub_licensed_features(external_status_checks: false)
       end
 
       it 'does not render the status checks area' do
-        expect(page).not_to have_selector('[data-testid="status-checks-table"]')
+        visit project_settings_merge_requests_path(project)
+
+        expect(page).to have_text('Merge checks')
+        expect(page).to have_no_css('#js-status-checks-settings')
       end
     end
 
-    context 'Feature is available' do
+    context 'when the feature is available' do
       before do
         stub_licensed_features(external_status_checks: true)
       end
@@ -47,7 +49,7 @@ RSpec.describe 'Project settings > [EE] Merge Requests', :js, feature_category: 
 
         wait_for_requests
 
-        expect(find_by_testid('status-checks-table')).to have_content('My new check')
+        expect(find_by_testid('status-checks-table')).to have_text('My new check')
       end
 
       context 'with a status check' do
@@ -56,7 +58,7 @@ RSpec.describe 'Project settings > [EE] Merge Requests', :js, feature_category: 
         it 'updates the status check' do
           visit project_settings_merge_requests_path(project)
 
-          expect(find_by_testid('status-checks-table')).to have_content(rule.name)
+          expect(find_by_testid('status-checks-table')).to have_text(rule.name)
 
           within_testid('status-checks-table') do
             click_button 'Edit'
@@ -70,13 +72,13 @@ RSpec.describe 'Project settings > [EE] Merge Requests', :js, feature_category: 
 
           wait_for_requests
 
-          expect(find_by_testid('status-checks-table')).to have_content('Something new')
+          expect(find_by_testid('status-checks-table')).to have_text('Something new')
         end
 
         it 'deletes the status check' do
           visit project_settings_merge_requests_path(project)
 
-          expect(find_by_testid('status-checks-table')).to have_content(rule.name)
+          expect(find_by_testid('status-checks-table')).to have_text(rule.name)
 
           within_testid('status-checks-table') do
             click_button 'Delete'
@@ -88,14 +90,14 @@ RSpec.describe 'Project settings > [EE] Merge Requests', :js, feature_category: 
 
           wait_for_requests
 
-          expect(find_by_testid('status-checks-table')).not_to have_content(rule.name)
+          expect(find_by_testid('status-checks-table')).to have_no_text(rule.name)
         end
       end
     end
   end
 
-  context 'Issuable default templates' do
-    context 'Feature is not available' do
+  context 'with issuable default templates' do
+    context 'when the feature is not available' do
       before do
         stub_licensed_features(issuable_default_templates: false)
       end
@@ -103,17 +105,17 @@ RSpec.describe 'Project settings > [EE] Merge Requests', :js, feature_category: 
       it 'input to configure merge request template is not shown' do
         visit project_settings_merge_requests_path(project)
 
-        expect(page).not_to have_selector('#project_merge_requests_template')
+        expect(page).to have_no_css('#project_merge_requests_template')
       end
 
       it "does not mention the merge request template in the section's description text" do
         visit project_settings_merge_requests_path(project)
 
-        expect(page).to have_content('Choose your merge method, options, checks, and squash options.')
+        expect(page).to have_text('Choose your merge method, options, checks, and squash options.')
       end
     end
 
-    context 'Feature is available' do
+    context 'when the feature is available' do
       before do
         stub_licensed_features(issuable_default_templates: true)
       end
@@ -121,18 +123,18 @@ RSpec.describe 'Project settings > [EE] Merge Requests', :js, feature_category: 
       it 'input to configure merge request template is shown' do
         visit project_settings_merge_requests_path(project)
 
-        expect(page).to have_selector('#project_merge_requests_template')
+        expect(page).to have_css('#project_merge_requests_template')
       end
 
       it "mentions the merge request template in the section's description text" do
         visit project_settings_merge_requests_path(project)
 
-        expect(page).to have_content('Choose the method, options, checks, and squash options for merge requests. You can also set up merge request templates for different actions.')
+        expect(page).to have_text('Choose the method, options, checks, and squash options for merge requests. You can also set up merge request templates for different actions.')
       end
     end
   end
 
-  context 'MR checks' do
+  context 'with MR checks' do
     let(:merge_requests_settings_path) { project_settings_merge_requests_path(project) }
 
     it_behaves_like 'MR checks settings'

@@ -2,8 +2,6 @@
 
 module IncidentManagement
   class OncallRotation < ApplicationRecord
-    include EachBatch
-
     ActivePeriod = Struct.new(:start_time, :end_time) do
       def present?
         start_time && end_time
@@ -32,6 +30,14 @@ module IncidentManagement
     }
 
     NAME_LENGTH = 200
+    # One year per unit. Shift generation builds up to `shifts_per_cycle` objects per cycle,
+    # so the length must stay bounded.
+    MAX_LENGTH_BY_UNIT = { 'hours' => 8760, 'days' => 365, 'weeks' => 52 }.freeze
+    LENGTH_MAXIMUM_MESSAGES = {
+      'hours' => N_('Rotation length must be at most 8760 hours'),
+      'days' => N_('Rotation length must be at most 365 days'),
+      'weeks' => N_('Rotation length must be at most 52 weeks')
+    }.freeze
 
     belongs_to :schedule, class_name: 'OncallSchedule', inverse_of: 'rotations', foreign_key: 'oncall_schedule_id'
     belongs_to :project
@@ -44,8 +50,11 @@ module IncidentManagement
 
     validates :name, presence: true, uniqueness: { scope: :oncall_schedule_id }, length: { maximum: NAME_LENGTH }
     validates :starts_at, presence: true
-    validates :length, presence: true, numericality: true
+    validates :length, presence: true, numericality: { only_integer: true, greater_than: 0 }
     validates :length_unit, presence: true
+    # Applied only when the length or active period changes so rotations saved over the cap before it
+    # existed stay editable, without letting them gain an active period that would stop shift generation.
+    validate :length_within_max, if: :validate_length_within_max?
     validate :valid_ends_at, if: -> { ends_at && starts_at }
 
     validates :active_period_start, presence: true, if: :active_period_end
@@ -90,6 +99,15 @@ module IncidentManagement
       !hours? && active_period.present?
     end
 
+    # Guards rows persisted before the length bounds existed. A length of zero or less loops forever;
+    # a length over the cap allocates `shifts_per_cycle` objects per call, which only grows with an active period.
+    def shift_generation_bounded?
+      return false unless length.to_i > 0
+      return true unless has_shift_active_period?
+
+      length <= MAX_LENGTH_BY_UNIT.fetch(length_unit)
+    end
+
     def upsert_participants!(new_participants)
       ::IncidentManagement::OncallParticipant.upsert_all(
         new_participants,
@@ -103,10 +121,28 @@ module IncidentManagement
       errors.add(:ends_at, _('must be after start')) if ends_at <= starts_at
     end
 
+    def validate_length_within_max?
+      return false unless length && length_unit
+      return true if length_changed? || length_unit_changed?
+
+      has_shift_active_period? && !had_shift_active_period?
+    end
+
+    # Moving an existing active period (schedule timezone change) does not alter `shift_generation_bounded?`.
+    def had_shift_active_period?
+      active_period_start_was.present? && active_period_end_was.present?
+    end
+
+    def length_within_max
+      return if length <= MAX_LENGTH_BY_UNIT.fetch(length_unit)
+
+      errors.add(:base, _(LENGTH_MAXIMUM_MESSAGES.fetch(length_unit)))
+    end
+
     def no_active_period_for_hourly_shifts
-      if active_period_start || active_period_end
-        errors.add(:length_unit, _('Restricted shift times are not available for hourly shifts'))
-      end
+      return unless active_period_start || active_period_end
+
+      errors.add(:length_unit, _('Restricted shift times are not available for hourly shifts'))
     end
   end
 end

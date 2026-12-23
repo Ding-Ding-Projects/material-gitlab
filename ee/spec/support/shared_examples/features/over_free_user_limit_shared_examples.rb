@@ -44,7 +44,7 @@ RSpec.shared_examples_for 'over the free user limit alert' do
           expect(page).to have_link('Explore paid plans')
         end
 
-        expect(page).not_to have_css(dismiss_button)
+        expect(page).to have_no_css(dismiss_button)
       end
 
       context 'when over storage limits' do
@@ -57,7 +57,7 @@ RSpec.shared_examples_for 'over the free user limit alert' do
             visit_page
 
             expect(page).to have_content(group.name)
-            expect(page).not_to have_content(alert_title_content)
+            expect(page).to have_no_content(alert_title_content)
           end
         end
 
@@ -80,7 +80,7 @@ RSpec.shared_examples_for 'over the free user limit alert' do
         visit_page
 
         expect(page).to have_content(group.name)
-        expect(page).not_to have_content(alert_title_content)
+        expect(page).to have_no_content(alert_title_content)
       end
     end
 
@@ -91,7 +91,7 @@ RSpec.shared_examples_for 'over the free user limit alert' do
         visit_page
 
         expect(page).to have_content(group.name)
-        expect(page).not_to have_content(alert_title_content)
+        expect(page).to have_no_content(alert_title_content)
       end
     end
   end

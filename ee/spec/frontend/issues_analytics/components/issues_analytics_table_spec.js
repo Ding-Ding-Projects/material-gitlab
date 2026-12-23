@@ -1,4 +1,4 @@
-import { GlSkeletonLoader, GlTableLite } from '@gitlab/ui';
+import { GlAvatarLink, GlSkeletonLoader, GlTableLite } from '@gitlab/ui';
 import { mount } from '@vue/test-utils';
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
@@ -59,6 +59,9 @@ describe('IssuesAnalyticsTable', () => {
   const findIterationCol = (rowIndex) =>
     findTable().findAll('[data-testid="iterationCol"]').at(rowIndex);
 
+  const findRowAvatarLinks = (rowIndex) =>
+    findTable().findAll('tbody tr').at(rowIndex).findAllComponents(GlAvatarLink);
+
   const findAgeCol = (rowIndex) => findTable().findAll('[data-testid="ageCol"]').at(rowIndex);
 
   const findStatusCells = () => findTable().findAll('[data-testid="statusCol"]');
@@ -113,6 +116,20 @@ describe('IssuesAnalyticsTable', () => {
         expect(findIssueDetailsCol(0).text()).toBe(`${title} #${iid} &${epic.iid}`);
       });
 
+      it('links the issue title to the issue `webPath`', () => {
+        expect(findIssueDetailsCol(0).find('a').attributes('href')).toBe(
+          mockIssuesApiResponse[0].webPath,
+        );
+      });
+
+      it('links the assignee and author avatars to their `webPath`', () => {
+        const { assignees, author } = mockIssuesApiResponse[0];
+        const avatarLinks = findRowAvatarLinks(0);
+
+        expect(avatarLinks.at(0).attributes('href')).toBe(assignees.nodes[0].webPath);
+        expect(avatarLinks.at(1).attributes('href')).toBe(author.webPath);
+      });
+
       it('displays the correct issue details labels', () => {
         const { iid } = mockIssuesApiResponse[1];
         const firstDetails = findIssueDetailsCol(1);
@@ -124,6 +141,15 @@ describe('IssuesAnalyticsTable', () => {
 
         expect(labelsId).toBe(`${iid}-labels`);
         expect(labelsId).toBe(labelsPopoverTarget);
+      });
+
+      it('announces the labels count with its context to screen readers', () => {
+        const details = findIssueDetailsCol(1);
+        const visibleCount = details.find('[data-testid="labels-count"]');
+
+        expect(details.find('[data-testid="labels-sr-only-text"]').text()).toBe('Labels: 1');
+        expect(visibleCount.text()).toBe('1');
+        expect(visibleCount.attributes('aria-hidden')).toBe('true');
       });
 
       it('displays the correct issue iteration', () => {
@@ -172,21 +198,29 @@ describe('IssuesAnalyticsTable', () => {
       expect(getQueryIssuesAnalyticsSuccess).toHaveBeenCalledWith(defaultVariables);
     });
 
-    it('calls the query with the correct variables when filters have been applied', () => {
-      createComponent({ props: { filters: mockFilters }, type });
+    describe('when filters have been applied', () => {
+      beforeEach(() => {
+        createComponent({ props: { filters: mockFilters }, type });
+      });
 
-      expect(getQueryIssuesAnalyticsSuccess).toHaveBeenCalledWith({
-        ...defaultVariables,
-        ...mockFilters,
+      it('calls the query with the correct variables', () => {
+        expect(getQueryIssuesAnalyticsSuccess).toHaveBeenCalledWith({
+          ...defaultVariables,
+          ...mockFilters,
+        });
       });
     });
 
-    it('calls the query with the correct variables when completed issues are supported', () => {
-      createComponent({ props: { hasCompletedIssues: true }, type });
+    describe('when completed issues are supported', () => {
+      beforeEach(() => {
+        createComponent({ props: { hasCompletedIssues: true }, type });
+      });
 
-      expect(getQueryIssuesAnalyticsSuccess).toHaveBeenCalledWith({
-        ...defaultVariables,
-        state: 'all',
+      it('calls the query with the correct variables', () => {
+        expect(getQueryIssuesAnalyticsSuccess).toHaveBeenCalledWith({
+          ...defaultVariables,
+          state: 'all',
+        });
       });
     });
   });

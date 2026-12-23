@@ -21,20 +21,20 @@ RSpec.describe 'Admin manages runner cost factor', :js, feature_category: :fleet
     it 'submits correctly' do
       find('button:not([aria-disabled="true"])', text: _('Save changes')).click
 
-      expect(page).to have_content(_('Changes saved.'))
+      expect(page).to have_text(_('Changes saved.'))
     end
   end
 
   shared_examples 'does not show cost factor' do
     it 'does not show cost factor fields' do
-      expect(page).not_to have_field(_('Public projects compute cost factor'))
-      expect(page).not_to have_field(_('Private projects compute cost factor'))
+      expect(page).to have_no_field(_('Public projects compute cost factor'))
+      expect(page).to have_no_field(_('Private projects compute cost factor'))
     end
 
     it 'submits correctly' do
       find('button:not([aria-disabled="true"])', text: _('Save changes')).click
 
-      expect(page).to have_content(_('Changes saved.'))
+      expect(page).to have_text(_('Changes saved.'))
     end
   end
 

@@ -2,8 +2,6 @@
 
 module Sbom
   class ScheduleIngestReportsService
-    include Gitlab::Utils::StrongMemoize
-
     def self.execute(pipeline)
       new(pipeline).execute
     end
@@ -17,7 +15,8 @@ module Sbom
 
       return if !pipeline.default_branch? && Security::VAC.disabled?(pipeline.project)
 
-      return unless all_security_jobs_complete? && any_pipeline_has_sbom_reports?
+      return unless root_pipeline.security_reports_ready_for_ingestion?
+      return unless any_pipeline_has_sbom_reports?
 
       ::Sbom::IngestReportsWorker.perform_async(root_pipeline.id)
     end
@@ -25,10 +24,6 @@ module Sbom
     private
 
     attr_reader :pipeline
-
-    def all_security_jobs_complete?
-      root_pipeline.all_security_jobs_complete?
-    end
 
     def any_pipeline_has_sbom_reports?
       root_pipeline.builds_in_self_and_project_descendants

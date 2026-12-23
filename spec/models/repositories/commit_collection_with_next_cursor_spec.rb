@@ -3,12 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Repositories::CommitCollectionWithNextCursor, feature_category: :source_code_management do
-  # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-  # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-  # subject, or an in-memory mutation that survives reload/refind). Do not
-  # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-  # (see gitlab-org/gitlab#602925).
-  let_it_be(:project, freeze: false) { create(:project, :repository) }
+  let_it_be(:project) { create(:project, :repository) }
   let_it_be(:commit, freeze: false) { project.commit("c1c67abbaf91f624347bb3ae96eabe3a1b742478") }
 
   describe '#next_cursor' do
@@ -101,24 +96,6 @@ RSpec.describe Repositories::CommitCollectionWithNextCursor, feature_category: :
     end
   end
 
-  describe '#committer_user_ids' do
-    subject(:collection) { described_class.new(project, [commit]) }
-
-    it 'returns an array of committer user IDs' do
-      user = create(:user, email: commit.committer_email)
-
-      expect(collection.committer_user_ids).to contain_exactly(user.id)
-    end
-
-    context 'when there are no committers' do
-      subject(:collection) { described_class.new(project, []) }
-
-      it 'returns an empty array' do
-        expect(collection.committer_user_ids).to be_empty
-      end
-    end
-  end
-
   describe '#without_merge_commits' do
     it 'returns all commits except merge commits' do
       merge_commit = project.commit("60ecb67744cb56576c30214ff52294f8ce2def98")
@@ -134,11 +111,11 @@ RSpec.describe Repositories::CommitCollectionWithNextCursor, feature_category: :
     let(:another_commit) { project.commit("60ecb67744cb56576c30214ff52294f8ce2def98") }
 
     let!(:pipeline) do
-      create(:ci_empty_pipeline, ref: 'master', sha: commit.id, status: 'success', project: project)
+      create(:ci_pipeline, ref: 'master', sha: commit.id, status: 'success', project: project)
     end
 
     let!(:another_pipeline) do
-      create(:ci_empty_pipeline, ref: 'master', sha: another_commit.id, status: 'success', project: project)
+      create(:ci_pipeline, ref: 'master', sha: another_commit.id, status: 'success', project: project)
     end
 
     let(:collection) { described_class.new(project, [commit, another_commit]) }

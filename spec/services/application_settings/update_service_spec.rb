@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe ApplicationSettings::UpdateService, feature_category: :shared do
   include ExternalAuthorizationServiceHelpers
 
-  let(:application_settings) { ::Gitlab::CurrentSettings.current_application_settings }
+  let(:application_settings) { ::Gitlab::CurrentSettings.writable_application_settings }
   let(:admin) { create(:user, :admin) }
   let(:params) { {} }
 
@@ -277,9 +277,7 @@ RSpec.describe ApplicationSettings::UpdateService, feature_category: :shared do
       it 'adds errors to the model for invalid params' do
         expect(subject.execute).to eq(expected_valid)
 
-        unless expected_valid
-          expect(application_settings.errors[:performance_bar_allowed_group_id]).to be_present
-        end
+        expect(application_settings.errors[:performance_bar_allowed_group_id]).to be_present unless expected_valid
       end
     end
 
@@ -332,8 +330,7 @@ RSpec.describe ApplicationSettings::UpdateService, feature_category: :shared do
     end
 
     it 'does not save the settings with an error if the service denies access' do
-      expect(::Gitlab::ExternalAuthorization)
-        .to receive(:access_allowed?).with(admin, 'new-label') { false }
+      expect(::Gitlab::ExternalAuthorization).to receive(:access_allowed?).with(admin, 'new-label').and_return(false)
 
       described_class.new(application_settings, admin, { external_authorization_service_default_label: 'new-label' }).execute
 
@@ -341,8 +338,7 @@ RSpec.describe ApplicationSettings::UpdateService, feature_category: :shared do
     end
 
     it 'saves the setting when the user has access to the label' do
-      expect(::Gitlab::ExternalAuthorization)
-        .to receive(:access_allowed?).with(admin, 'new-label') { true }
+      expect(::Gitlab::ExternalAuthorization).to receive(:access_allowed?).with(admin, 'new-label').and_return(true)
 
       described_class.new(application_settings, admin, { external_authorization_service_default_label: 'new-label' }).execute
 
@@ -660,6 +656,42 @@ RSpec.describe ApplicationSettings::UpdateService, feature_category: :shared do
         expect(worker).not_to receive(:perform_async)
 
         subject.execute
+      end
+    end
+  end
+
+  context 'when code_dropdown_custom_clients changes', feature_category: :source_code_management do
+    let(:event) { 'admin_updates_code_dropdown_custom_clients' }
+    let(:clients) { [{ 'name' => 'VSCodium', 'ssh_url_template' => 'vscodium://vscode.git/clone?url={url}' }] }
+
+    context 'when the setting is updated' do
+      let(:params) { { code_dropdown_custom_clients: clients } }
+
+      it 'tracks the internal event' do
+        expect { subject.execute }.to trigger_internal_events(event)
+          .with(user: admin, category: 'InternalEventTracking')
+      end
+
+      context 'when the update fails' do
+        before do
+          allow(application_settings).to receive(:save).and_return(false)
+        end
+
+        it 'does not track the internal event' do
+          expect { subject.execute }.to not_trigger_internal_events(event)
+        end
+      end
+    end
+
+    context 'when it is unchanged' do
+      let(:params) { { code_dropdown_custom_clients: clients } }
+
+      before do
+        application_settings.update!(code_dropdown_custom_clients: clients)
+      end
+
+      it 'does not track the internal event' do
+        expect { subject.execute }.to not_trigger_internal_events(event)
       end
     end
   end

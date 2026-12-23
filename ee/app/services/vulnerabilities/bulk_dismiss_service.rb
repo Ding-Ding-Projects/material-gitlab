@@ -111,5 +111,9 @@ module Vulnerabilities
         }
       end
     end
+
+    def required_permission
+      :dismiss_vulnerability
+    end
   end
 end

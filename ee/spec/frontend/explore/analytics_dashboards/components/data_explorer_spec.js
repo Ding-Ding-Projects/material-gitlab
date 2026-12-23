@@ -3,7 +3,7 @@ import { shallowMount } from '@vue/test-utils';
 import { GlFormTextarea, GlLink, GlButton, GlEmptyState, GlDashboardPanel } from '@gitlab/ui';
 import DataExplorer from 'ee/explore/analytics_dashboards/components/data_explorer.vue';
 import SimpleCopyButton from '~/vue_shared/components/simple_copy_button.vue';
-import AnalyticsDashboardPanel from '~/analytics/shared/components/analytics_dashboard_panel.vue';
+import AnalyticsDashboardPanel from '~/explore/analytics_dashboards/components/analytics_dashboard_panel.vue';
 
 describe('Data Explorer', () => {
   let wrapper;
@@ -70,12 +70,16 @@ describe('Data Explorer', () => {
       expect(getTextArea().props('value')).toBe('existing query');
     });
 
-    it('emits input with the new value when the textarea changes', () => {
-      createWrapper();
+    describe('when the textarea changes', () => {
+      beforeEach(() => {
+        createWrapper();
 
-      getTextArea().vm.$emit('input', 'a new query');
+        getTextArea().vm.$emit('input', 'a new query');
+      });
 
-      expect(wrapper.emitted('input')).toEqual([['a new query']]);
+      it('emits input with the new value', () => {
+        expect(wrapper.emitted('input')).toEqual([['a new query']]);
+      });
     });
   });
 
@@ -124,8 +128,10 @@ describe('Data Explorer', () => {
         });
       });
 
-      it('passes the default "Untitled" title to the panel when the query has no title', () => {
-        expect(getAnalyticsPanel().props('title')).toBe('Untitled');
+      describe('when the query has no title', () => {
+        it('passes the default "Untitled" title to the panel', () => {
+          expect(getAnalyticsPanel().props('title')).toBe('Untitled');
+        });
       });
 
       it('replaces the empty state preview with the panel', () => {

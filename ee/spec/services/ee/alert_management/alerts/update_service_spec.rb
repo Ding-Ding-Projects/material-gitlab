@@ -33,7 +33,7 @@ RSpec.describe AlertManagement::Alerts::UpdateService, feature_category: :incide
             .to receive(:perform_async)
             .with(a_kind_of(Integer))
 
-          subject
+          execute
         end
       end
 

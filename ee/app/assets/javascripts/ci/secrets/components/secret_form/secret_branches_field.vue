@@ -1,5 +1,5 @@
 <script>
-import { GlCollapsibleListbox, GlDropdownItem, GlDropdownDivider } from '@gitlab/ui';
+import { GlButton, GlCollapsibleListbox } from '@gitlab/ui';
 import { debounce, uniq } from 'lodash-es';
 import { createAlert } from '~/alert';
 import { __, sprintf } from '~/locale';
@@ -9,9 +9,8 @@ import getProjectBranches from '../../graphql/queries/get_project_branches.query
 export default {
   name: 'SecretBranchesField',
   components: {
+    GlButton,
     GlCollapsibleListbox,
-    GlDropdownItem,
-    GlDropdownDivider,
   },
   props: {
     fullPath: {
@@ -112,11 +111,6 @@ export default {
     },
   },
   BRANCH_QUERY_LIMIT,
-  i18n: {
-    searchQueryNote: __(
-      'Enter a search query to find more branches, or use * to create a wildcard.',
-    ),
-  },
 };
 </script>
 <template>
@@ -133,18 +127,26 @@ export default {
     @select="selectBranch"
   >
     <template #footer>
-      <gl-dropdown-divider v-if="!isLoading" />
-      <gl-dropdown-item class="gl-list-none" disabled data-testid="search-query-note">
-        {{ $options.i18n.searchQueryNote }}
-      </gl-dropdown-item>
-      <gl-dropdown-item
-        v-if="showCreateWildcardButton"
-        class="gl-list-none"
-        data-testid="create-wildcard-button"
-        @click="selectBranch(searchTerm)"
+      <div
+        data-testid="footer-divider"
+        class="gl-flex gl-flex-col gl-px-2 gl-pb-2 gl-pt-0"
+        :class="{ 'gl-border-t-1 gl-border-t-dropdown-divider gl-border-t-solid': !isLoading }"
       >
-        {{ createWildcardButtonText }}
-      </gl-dropdown-item>
+        <p class="gl-mb-0 gl-px-3 gl-py-2 gl-text-subtle" data-testid="search-query-note">
+          {{ __('Enter a search query to find more branches, or use * to create a wildcard.') }}
+        </p>
+        <gl-button
+          v-if="showCreateWildcardButton"
+          category="tertiary"
+          block
+          class="gl-mt-2 !gl-justify-start"
+          button-text-classes="!gl-whitespace-normal gl-text-left gl-wrap-anywhere"
+          data-testid="create-wildcard-button"
+          @click="selectBranch(searchTerm)"
+        >
+          {{ createWildcardButtonText }}
+        </gl-button>
+      </div>
     </template>
   </gl-collapsible-listbox>
 </template>

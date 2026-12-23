@@ -4,7 +4,7 @@ require 'fast_spec_helper'
 require 'support/helpers/fast_rails_root'
 require 'oj'
 
-RSpec.describe ErrorTracking::StacktraceBuilder do
+RSpec.describe ErrorTracking::StacktraceBuilder, feature_category: :incident_management do
   include FastRailsRoot
 
   describe '#stacktrace' do

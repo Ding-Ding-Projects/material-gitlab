@@ -24,7 +24,7 @@ RSpec.describe Vulnerabilities::ExternalIssueLink, feature_category: :vulnerabil
         create(:vulnerabilities_external_issue_link)
       end
 
-      it do
+      it 'requires external_issue_key to be unique per vulnerability, external type, and project key' do
         is_expected.to(
           validate_uniqueness_of(:external_issue_key)
             .scoped_to([:vulnerability_id, :external_type, :external_project_key])
@@ -39,7 +39,7 @@ RSpec.describe Vulnerabilities::ExternalIssueLink, feature_category: :vulnerabil
         build(:vulnerabilities_external_issue_link, :created, vulnerability: existing_link.vulnerability)
       end
 
-      it do
+      it 'validates uniqueness of vulnerability_id' do
         is_expected.to(
           validate_uniqueness_of(:vulnerability_id)
             .with_message('already has a "created" issue link'))

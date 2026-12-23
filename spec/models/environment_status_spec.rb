@@ -37,7 +37,7 @@ RSpec.describe EnvironmentStatus, feature_category: :environment_management do
     it { is_expected.to eq(deployment) }
 
     context 'multiple deployments' do
-      it do
+      it 'returns the newest deployment for the same environment and sha' do
         new_deployment = create(:deployment, :succeed, environment: deployment.environment, sha: deployment.sha)
         is_expected.to eq(new_deployment)
       end
@@ -59,10 +59,10 @@ RSpec.describe EnvironmentStatus, feature_category: :environment_management do
   # - source: /files\/(.+)/
   #   public: '\1'
   describe '#changes' do
-    subject { environment_status.changes }
+    subject(:changes) { environment_status.changes }
 
     it 'contains only added and modified public pages' do
-      expect(subject).to contain_exactly(
+      expect(changes).to contain_exactly(
         {
           path: 'ruby-style-guide.html',
           external_url: "#{environment.external_url}/ruby-style-guide.html"
@@ -165,7 +165,7 @@ RSpec.describe EnvironmentStatus, feature_category: :environment_management do
   end
 
   describe '.build_environments_status' do
-    subject { described_class.send(:build_environments_status, merge_request, user, pipeline) }
+    subject(:statuses) { described_class.send(:build_environments_status, merge_request, user, pipeline) }
 
     let!(:build) { create(:ci_build, :with_deployment, :deploy_to_production, pipeline: pipeline) }
     let(:environment) { build.deployment.environment }
@@ -188,10 +188,10 @@ RSpec.describe EnvironmentStatus, feature_category: :environment_management do
       end
 
       it 'returns environment status' do
-        expect(subject.count).to eq(1)
-        expect(subject[0].environment).to eq(environment)
-        expect(subject[0].merge_request).to eq(merge_request)
-        expect(subject[0].sha).to eq(sha)
+        expect(statuses.count).to eq(1)
+        expect(statuses[0].environment).to eq(environment)
+        expect(statuses[0].merge_request).to eq(merge_request)
+        expect(statuses[0].sha).to eq(sha)
       end
     end
 
@@ -212,17 +212,17 @@ RSpec.describe EnvironmentStatus, feature_category: :environment_management do
       end
 
       it 'returns environment status' do
-        expect(subject.count).to eq(1)
-        expect(subject[0].environment).to eq(environment)
-        expect(subject[0].merge_request).to eq(merge_request)
-        expect(subject[0].sha).to eq(sha)
+        expect(statuses.count).to eq(1)
+        expect(statuses[0].environment).to eq(environment)
+        expect(statuses[0].merge_request).to eq(merge_request)
+        expect(statuses[0].sha).to eq(sha)
       end
 
       context 'when the build stops an environment' do
         let_it_be(:build) { create(:ci_build, :stop_review_app, pipeline: pipeline) }
 
         it 'does not return environment status' do
-          expect(subject.count).to eq(0)
+          expect(statuses.count).to eq(0)
         end
       end
 
@@ -230,7 +230,7 @@ RSpec.describe EnvironmentStatus, feature_category: :environment_management do
         let(:user) { create(:user) }
 
         it 'does not return environment status' do
-          expect(subject.count).to eq(0)
+          expect(statuses.count).to eq(0)
         end
       end
 
@@ -239,10 +239,10 @@ RSpec.describe EnvironmentStatus, feature_category: :environment_management do
         let!(:build2) { create(:ci_build, :start_review_app, pipeline: pipeline2) }
 
         it 'returns deployments related to the head pipeline' do
-          expect(subject.count).to eq(1)
-          expect(subject[0].environment).to eq(environment)
-          expect(subject[0].merge_request).to eq(merge_request)
-          expect(subject[0].sha).to eq(sha)
+          expect(statuses.count).to eq(1)
+          expect(statuses[0].environment).to eq(environment)
+          expect(statuses[0].merge_request).to eq(merge_request)
+          expect(statuses[0].sha).to eq(sha)
         end
       end
 
@@ -250,10 +250,10 @@ RSpec.describe EnvironmentStatus, feature_category: :environment_management do
         let_it_be(:build2) { create(:ci_build, :deploy_to_production, pipeline: pipeline) }
 
         it 'returns unique entries' do
-          expect(subject.count).to eq(1)
-          expect(subject[0].environment).to eq(environment)
-          expect(subject[0].merge_request).to eq(merge_request)
-          expect(subject[0].sha).to eq(sha)
+          expect(statuses.count).to eq(1)
+          expect(statuses[0].environment).to eq(environment)
+          expect(statuses[0].merge_request).to eq(merge_request)
+          expect(statuses[0].sha).to eq(sha)
         end
       end
 
@@ -263,8 +263,8 @@ RSpec.describe EnvironmentStatus, feature_category: :environment_management do
         let(:child_environment) { child_build.deployment.environment }
 
         it 'returns both parent and child entries' do
-          expect(subject.count).to eq(2)
-          expect(subject.map(&:id)).to contain_exactly(environment.id, child_environment.id)
+          expect(statuses.count).to eq(2)
+          expect(statuses.map(&:id)).to contain_exactly(environment.id, child_environment.id)
         end
       end
 
@@ -274,7 +274,7 @@ RSpec.describe EnvironmentStatus, feature_category: :environment_management do
         end
 
         it 'returns environment regardless of status' do
-          expect(subject.count).to eq(1)
+          expect(statuses.count).to eq(1)
         end
       end
     end

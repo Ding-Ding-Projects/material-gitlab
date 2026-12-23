@@ -34,16 +34,8 @@ module CloudConnector
             duo_workflow_service_url: host,
             current_user: @user,
             secure: secure_for_host,
-            token: token
-          ).list_tools
-        end
-
-        def token
-          ::CloudConnector::Tokens.get(
-            unit_primitive: :duo_agent_platform,
-            resource: @user,
             feature_setting: feature_setting
-          )
+          ).list_tools
         end
 
         def secure_for_host
@@ -56,9 +48,10 @@ module CloudConnector
         strong_memoize_attr :feature_setting
 
         def verify_request_success
-          return if result[:status] == :success
+          response = result
+          return if response[:status] == :success
 
-          errors.add(:base, result[:message])
+          errors.add(:base, response[:message])
         end
 
         override :success_message

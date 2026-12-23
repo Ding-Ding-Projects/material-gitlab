@@ -77,7 +77,7 @@ describe('RefTrackingList component', () => {
     queryHandler,
     trackMutationHandler,
     untrackMutationHandler,
-    glFeatures = {},
+    refTrackingAvailable = false,
     maxTrackedRefs = MAX_TRACKED_REFS,
   } = {}) => {
     wrapper = shallowMountExtended(RefTrackingList, {
@@ -89,7 +89,7 @@ describe('RefTrackingList component', () => {
       provide: {
         projectFullPath: 'namespace/project',
         maxTrackedRefs,
-        glFeatures,
+        refTrackingAvailable,
       },
       stubs: {
         GlCard,
@@ -101,7 +101,7 @@ describe('RefTrackingList component', () => {
   const findTitle = () => wrapper.findByTestId('tracked-refs-title');
   const findCountBadge = () => wrapper.findByTestId('tracked-refs-header').findComponent(GlBadge);
   const findTrackNewRefButton = () =>
-    wrapper.findByTestId('tracked-refs-header').findComponent(GlButton);
+    wrapper.findByTestId('track-new-ref-button-tooltip').findComponent(GlButton);
   const getTrackNewRefButtonTooltip = () => {
     return wrapper.findByTestId('track-new-ref-button-tooltip').element.getAttribute('title');
   };
@@ -112,10 +112,10 @@ describe('RefTrackingList component', () => {
   const findUntrackConfirmation = () => wrapper.findComponent(RefUntrackingConfirmation);
   const findPagination = () => wrapper.findComponent(GlKeysetPagination);
   const findTrackingSelection = () => wrapper.findComponent(RefTrackingSelection);
-  const findBetaBadge = () => wrapper.findByTestId('tracked-refs-beta-badge');
-  const findBetaPopover = () =>
-    wrapper.findComponentByTestId('tracked-refs-beta-popover', GlPopover);
-  const findBetaDocsLink = () => findBetaPopover().findComponent(GlLink);
+  const findInfoButton = () => wrapper.findComponentByTestId('tracked-refs-info-button', GlButton);
+  const findInfoPopover = () =>
+    wrapper.findComponentByTestId('tracked-refs-info-popover', GlPopover);
+  const findInfoDocsLink = () => findInfoPopover().findComponent(GlLink);
 
   const triggerUntrackRefItem = async (refToUntrack) => {
     findRefListItems().at(0).vm.$emit('untrack', refToUntrack);
@@ -184,13 +184,15 @@ describe('RefTrackingList component', () => {
       await waitForPromises();
     });
 
-    it('queries the correct data when the component is created', () => {
-      expect(queryHandler).toHaveBeenCalledWith(
-        expect.objectContaining({
-          first: MAX_TRACKED_REFS,
-          fullPath: 'namespace/project',
-        }),
-      );
+    describe('when the component is created', () => {
+      it('queries the correct data', () => {
+        expect(queryHandler).toHaveBeenCalledWith(
+          expect.objectContaining({
+            first: MAX_TRACKED_REFS,
+            fullPath: 'namespace/project',
+          }),
+        );
+      });
     });
   });
 
@@ -250,8 +252,8 @@ describe('RefTrackingList component', () => {
       await waitForPromises();
     });
 
-    it('passes the tracked ref to the untrack confirmation modal when a list item emits the "untrack" event', async () => {
-      const refToUntrack = mockTrackedRefs[0];
+    it('passes the tracked ref to the untrack confirmation modal on the "untrack" event of a list item', async () => {
+      const [refToUntrack] = mockTrackedRefs;
 
       expect(findUntrackConfirmation().props('refToUntrack')).toBeNull();
 
@@ -260,30 +262,35 @@ describe('RefTrackingList component', () => {
       expect(findUntrackConfirmation().props('refToUntrack')).toEqual(refToUntrack);
     });
 
-    it('calls the mutation with the correct variables when the untrack confirmation modal emits the "confirm" event', async () => {
-      const refToUntrack = mockTrackedRefs[0];
-      const untrackMutationHandler = jest.fn().mockResolvedValue({
-        data: {
-          securityRefsUntrack: {
-            untrackedRefIds: [refToUntrack.id],
-            errors: [],
+    describe('when the untrack confirmation modal emits the "confirm" event', () => {
+      let refToUntrack;
+      let untrackMutationHandler;
+
+      beforeEach(async () => {
+        [refToUntrack] = mockTrackedRefs;
+        untrackMutationHandler = jest.fn().mockResolvedValue({
+          data: {
+            securityRefsUntrack: {
+              untrackedRefIds: [refToUntrack.id],
+              errors: [],
+            },
           },
-        },
+        });
+        createComponent({ untrackMutationHandler });
+        await waitForPromises();
+        await triggerUntrackRefItem(refToUntrack);
+        findUntrackConfirmation().vm.$emit('confirm', {
+          refId: refToUntrack.id,
+        });
+        await waitForPromises();
       });
-      createComponent({ untrackMutationHandler });
-      await waitForPromises();
 
-      await triggerUntrackRefItem(refToUntrack);
-
-      findUntrackConfirmation().vm.$emit('confirm', {
-        refId: refToUntrack.id,
-      });
-      await waitForPromises();
-
-      expect(untrackMutationHandler).toHaveBeenCalledWith({
-        input: {
-          refIds: [refToUntrack.id],
-        },
+      it('calls the mutation with the correct variables', () => {
+        expect(untrackMutationHandler).toHaveBeenCalledWith({
+          input: {
+            refIds: [refToUntrack.id],
+          },
+        });
       });
     });
 
@@ -314,63 +321,76 @@ describe('RefTrackingList component', () => {
       expect(findRefListItems()).toHaveLength(mockTrackedRefs.length - 1);
     });
 
-    it('resets the tracked ref to `null` when the untrack confirmation modal emits the "cancel" event', async () => {
-      const refToUntrack = mockTrackedRefs[0];
+    describe('with the untrack confirmation modal open', () => {
+      let refToUntrack;
 
-      await triggerUntrackRefItem(refToUntrack);
+      beforeEach(async () => {
+        [refToUntrack] = mockTrackedRefs;
+        await triggerUntrackRefItem(refToUntrack);
+      });
 
-      expect(findUntrackConfirmation().props('refToUntrack')).toEqual(refToUntrack);
+      it('resets the tracked ref to `null` on the "cancel" event', async () => {
+        expect(findUntrackConfirmation().props('refToUntrack')).toEqual(refToUntrack);
 
-      findUntrackConfirmation().vm.$emit('cancel');
-      await nextTick();
+        findUntrackConfirmation().vm.$emit('cancel');
+        await nextTick();
 
-      expect(findUntrackConfirmation().props('refToUntrack')).toBeNull();
+        expect(findUntrackConfirmation().props('refToUntrack')).toBeNull();
+      });
     });
 
-    it.each`
+    describe.each`
       scenario                                 | untrackMutationHandler
       ${'mutation throws an error'}            | ${jest.fn().mockRejectedValue(new Error('Network error'))}
       ${'mutation returns errors in response'} | ${jest.fn().mockResolvedValue({ data: { securityRefsUntrack: { untrackedRefIds: [], errors: ['Cannot untrack default'] } } })}
-    `('shows dismissible error alert when $scenario', async ({ untrackMutationHandler }) => {
-      createComponent({ untrackMutationHandler });
-      await waitForPromises();
+    `('when $scenario', ({ untrackMutationHandler }) => {
+      beforeEach(async () => {
+        createComponent({ untrackMutationHandler });
+        await waitForPromises();
 
-      await triggerUntrackRefItem(mockTrackedRefs[0]);
+        await triggerUntrackRefItem(mockTrackedRefs[0]);
 
-      findUntrackConfirmation().vm.$emit('confirm', {
-        refId: mockTrackedRefs[0].id,
+        findUntrackConfirmation().vm.$emit('confirm', {
+          refId: mockTrackedRefs[0].id,
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      expect(findErrorAlert().text()).toBe(
-        'Could not remove tracked ref. Please refresh the page, or try again later.',
-      );
+      it('shows dismissible error alert', async () => {
+        expect(findErrorAlert().text()).toBe(
+          'Could not remove tracked ref. Please refresh the page, or try again later.',
+        );
 
-      findErrorAlert().vm.$emit('dismiss');
-      await nextTick();
+        findErrorAlert().vm.$emit('dismiss');
+        await nextTick();
 
-      expect(findErrorAlert().exists()).toBe(false);
+        expect(findErrorAlert().exists()).toBe(false);
+      });
     });
   });
 
   describe('pagination', () => {
-    it('does not show the pagination when there is no next page', async () => {
-      createComponent({
-        queryHandler: jest.fn().mockResolvedValue(
-          createMockTrackedRefsResponse({
-            nodes: mockTrackedRefs,
-            pageInfo: {
-              hasNextPage: false,
-              hasPreviousPage: false,
-              startCursor: null,
-              endCursor: null,
-            },
-          }),
-        ),
+    describe('when there is no next page', () => {
+      beforeEach(async () => {
+        createComponent({
+          queryHandler: jest.fn().mockResolvedValue(
+            createMockTrackedRefsResponse({
+              nodes: mockTrackedRefs,
+              pageInfo: {
+                hasNextPage: false,
+                hasPreviousPage: false,
+                startCursor: null,
+                endCursor: null,
+              },
+            }),
+          ),
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      expect(findPagination().exists()).toBe(false);
+      it('does not show the pagination', () => {
+        expect(findPagination().exists()).toBe(false);
+      });
     });
 
     describe('when there are more pages', () => {
@@ -402,43 +422,50 @@ describe('RefTrackingList component', () => {
         });
       });
 
-      it('queries the next page when the next page button is clicked', async () => {
-        findPagination().vm.$emit('next');
-        await waitForPromises();
+      describe('when the next page button is clicked', () => {
+        beforeEach(async () => {
+          findPagination().vm.$emit('next');
+          await waitForPromises();
+        });
 
-        expect(queryHandler).toHaveBeenCalledWith(
-          expect.objectContaining({
-            first: MAX_TRACKED_REFS,
-            after: 'end-cursor',
-            last: null,
-            before: null,
-          }),
-        );
+        it('queries the next page', () => {
+          expect(queryHandler).toHaveBeenCalledWith(
+            expect.objectContaining({
+              first: MAX_TRACKED_REFS,
+              after: 'end-cursor',
+              last: null,
+              before: null,
+            }),
+          );
+        });
       });
 
-      it('queries the previous page when the previous page button is clicked', async () => {
-        findPagination().vm.$emit('prev');
-        await waitForPromises();
+      describe('when the previous page button is clicked', () => {
+        beforeEach(async () => {
+          findPagination().vm.$emit('prev');
+          await waitForPromises();
+        });
 
-        expect(queryHandler).toHaveBeenCalledWith(
-          expect.objectContaining({
-            last: MAX_TRACKED_REFS,
-            before: 'start-cursor',
-            first: null,
-            after: null,
-          }),
-        );
+        it('queries the previous page', () => {
+          expect(queryHandler).toHaveBeenCalledWith(
+            expect.objectContaining({
+              last: MAX_TRACKED_REFS,
+              before: 'start-cursor',
+              first: null,
+              after: null,
+            }),
+          );
+        });
       });
 
-      it.each(['next', 'prev'])(
-        'shows the loading state when the %s page is requested',
-        async (direction) => {
+      describe.each(['next', 'prev'])('when the %s page is requested', (direction) => {
+        it('shows the loading state', async () => {
           findPagination().vm.$emit(direction);
           await nextTick();
 
           expect(findSkeletonLoaders()).toHaveLength(4);
-        },
-      );
+        });
+      });
     });
   });
 
@@ -452,7 +479,7 @@ describe('RefTrackingList component', () => {
       expect(findTrackingSelection().exists()).toBe(false);
     });
 
-    it('opens the tracking selection modal when "Track new ref" button is clicked', async () => {
+    it('opens the tracking selection modal on "Track new ref" click', async () => {
       expect(findTrackingSelection().exists()).toBe(false);
 
       await openTrackingModal();
@@ -460,15 +487,19 @@ describe('RefTrackingList component', () => {
       expect(findTrackingSelection().exists()).toBe(true);
     });
 
-    it('closes the tracking selection modal when the modal emits the "cancel" event', async () => {
-      await openTrackingModal();
+    describe('with the tracking selection modal open', () => {
+      beforeEach(async () => {
+        await openTrackingModal();
+      });
 
-      expect(findTrackingSelection().exists()).toBe(true);
+      it('closes the tracking selection modal on the "cancel" event', async () => {
+        expect(findTrackingSelection().exists()).toBe(true);
 
-      findTrackingSelection().vm.$emit('cancel');
-      await nextTick();
+        findTrackingSelection().vm.$emit('cancel');
+        await nextTick();
 
-      expect(findTrackingSelection().exists()).toBe(false);
+        expect(findTrackingSelection().exists()).toBe(false);
+      });
     });
 
     it('passes tracked refs to the tracking selection modal', async () => {
@@ -484,67 +515,90 @@ describe('RefTrackingList component', () => {
     });
 
     describe('track-new-ref-button disabled state', () => {
-      it('is enabled when under max limit', async () => {
-        createComponent({
-          queryHandler: jest.fn().mockResolvedValue(mockTrackedRefsResponse),
+      describe('when under max limit', () => {
+        beforeEach(async () => {
+          createComponent({
+            queryHandler: jest.fn().mockResolvedValue(mockTrackedRefsResponse),
+          });
+          await waitForPromises();
         });
-        await waitForPromises();
 
-        expect(findTrackNewRefButton().attributes('disabled')).toBeUndefined();
+        it('is enabled', () => {
+          expect(findTrackNewRefButton().attributes('disabled')).toBeUndefined();
+        });
       });
 
-      it('is disabled when at max limit', async () => {
-        createComponent({
-          queryHandler: jest.fn().mockResolvedValue(mockTrackedRefsResponseAtMaxLimit),
+      describe('when at max limit', () => {
+        beforeEach(async () => {
+          createComponent({
+            queryHandler: jest.fn().mockResolvedValue(mockTrackedRefsResponseAtMaxLimit),
+          });
+          await waitForPromises();
         });
-        await waitForPromises();
 
-        expect(findTrackNewRefButton().attributes('disabled')).toBeDefined();
+        it('is disabled', () => {
+          expect(findTrackNewRefButton().attributes('disabled')).toBeDefined();
+        });
       });
 
-      it('is disabled when loading', () => {
-        createComponent();
+      describe('when loading', () => {
+        it('is disabled', () => {
+          createComponent();
 
-        expect(findTrackNewRefButton().attributes('disabled')).toBeDefined();
+          expect(findTrackNewRefButton().attributes('disabled')).toBeDefined();
+        });
       });
     });
 
     describe('track-new-ref-button tooltip', () => {
-      it('shows loading tooltip when loading', () => {
-        createComponent();
+      describe('when loading', () => {
+        it('shows loading tooltip', () => {
+          createComponent();
 
-        expect(getTrackNewRefButtonTooltip()).toBe('Loading tracked refs. Please wait.');
-      });
-
-      it('shows tracking tooltip when tracking', async () => {
-        createComponent();
-        await waitForPromises();
-
-        await openTrackingModal();
-        findTrackingSelection().vm.$emit('select', [createTrackedRef()]);
-        await nextTick();
-
-        expect(getTrackNewRefButtonTooltip()).toBe('Tracking refs in progress. Please wait.');
-      });
-
-      it('shows max limit tooltip when at max limit', async () => {
-        createComponent({
-          queryHandler: jest.fn().mockResolvedValue(mockTrackedRefsResponseAtMaxLimit),
+          expect(getTrackNewRefButtonTooltip()).toBe('Loading tracked refs. Please wait.');
         });
-        await waitForPromises();
-
-        expect(getTrackNewRefButtonTooltip()).toBe(
-          'Maximum number of tracked refs reached. Remove a ref to track a new one.',
-        );
       });
 
-      it('returns empty string when button is enabled', async () => {
-        createComponent({
-          queryHandler: jest.fn().mockResolvedValue(mockTrackedRefsResponse),
+      describe('when tracking', () => {
+        beforeEach(async () => {
+          createComponent();
+          await waitForPromises();
+          await openTrackingModal();
+          findTrackingSelection().vm.$emit('select', [createTrackedRef()]);
+          await nextTick();
         });
-        await waitForPromises();
 
-        expect(getTrackNewRefButtonTooltip()).toBe('');
+        it('shows tracking tooltip', () => {
+          expect(getTrackNewRefButtonTooltip()).toBe('Tracking refs in progress. Please wait.');
+        });
+      });
+
+      describe('when at max limit', () => {
+        beforeEach(async () => {
+          createComponent({
+            queryHandler: jest.fn().mockResolvedValue(mockTrackedRefsResponseAtMaxLimit),
+          });
+          await waitForPromises();
+        });
+
+        it('shows max limit tooltip', () => {
+          expect(getTrackNewRefButtonTooltip()).toBe(
+            'Maximum number of tracked refs reached. Remove a ref to track a new one.',
+          );
+        });
+      });
+
+      describe('when button is enabled', () => {
+        beforeEach(async () => {
+          createComponent({
+            queryHandler: jest.fn().mockResolvedValue(mockTrackedRefsResponse),
+          });
+          await waitForPromises();
+        });
+
+        it('returns empty string', () => {
+          expect(getTrackNewRefButtonTooltip()).toBe('');
+        });
       });
     });
 
@@ -566,38 +620,47 @@ describe('RefTrackingList component', () => {
       ];
 
       describe('success', () => {
-        it('closes the tracking modal when the modal emits the "select" event', async () => {
-          await openTrackingModal();
-          expect(findTrackingSelection().exists()).toBe(true);
+        describe('with the tracking selection modal open', () => {
+          beforeEach(async () => {
+            await openTrackingModal();
+          });
 
-          findTrackingSelection().vm.$emit('select', selectedRefs);
-          await nextTick();
+          it('closes the tracking modal on the "select" event', async () => {
+            expect(findTrackingSelection().exists()).toBe(true);
 
-          expect(findTrackingSelection().exists()).toBe(false);
+            findTrackingSelection().vm.$emit('select', selectedRefs);
+            await nextTick();
+
+            expect(findTrackingSelection().exists()).toBe(false);
+          });
         });
 
-        it('calls the mutation with the correct variables when refs are selected', async () => {
-          const trackMutationHandler = jest
-            .fn()
-            .mockResolvedValue({ data: { securityRefsTrack: { trackedRefs: [], errors: [] } } });
-          createComponent({ trackMutationHandler });
-          await waitForPromises();
+        describe('when refs are selected', () => {
+          let trackMutationHandler;
 
-          await openTrackingModal();
+          beforeEach(async () => {
+            trackMutationHandler = jest
+              .fn()
+              .mockResolvedValue({ data: { securityRefsTrack: { trackedRefs: [], errors: [] } } });
+            createComponent({ trackMutationHandler });
+            await waitForPromises();
+            await openTrackingModal();
+            findTrackingSelection().vm.$emit('select', selectedRefs);
+            await waitForPromises();
+          });
 
-          findTrackingSelection().vm.$emit('select', selectedRefs);
-          await waitForPromises();
-
-          expect(trackMutationHandler).toHaveBeenCalledWith({
-            input: {
-              projectPath: 'namespace/project',
-              refs: [
-                {
-                  name: 'develop',
-                  refType: 'BRANCH',
-                },
-              ],
-            },
+          it('calls the mutation with the correct variables', () => {
+            expect(trackMutationHandler).toHaveBeenCalledWith({
+              input: {
+                projectPath: 'namespace/project',
+                refs: [
+                  {
+                    name: 'develop',
+                    refType: 'BRANCH',
+                  },
+                ],
+              },
+            });
           });
         });
 
@@ -636,120 +699,137 @@ describe('RefTrackingList component', () => {
       });
 
       describe('tracking refs errors', () => {
-        it('shows dismissible error alert when mutation throws an error', async () => {
-          const trackMutationHandler = jest.fn().mockRejectedValue(new Error());
-          createComponent({ trackMutationHandler });
-          await waitForPromises();
-
-          await openTrackingModal();
-
-          findTrackingSelection().vm.$emit('select', selectedRefs);
-          await waitForPromises();
-
-          expect(findErrorAlert().text()).toBe(
-            'Could not track refs. Please refresh the page, or try again later.',
-          );
-
-          findErrorAlert().vm.$emit('dismiss');
-          await nextTick();
-
-          expect(findErrorAlert().exists()).toBe(false);
-        });
-
-        it('shows refetch error when mutation succeeds but refetch fails', async () => {
-          const queryHandler = jest
-            .fn()
-            .mockResolvedValueOnce(mockTrackedRefsResponse)
-            .mockRejectedValueOnce(new Error('Refetch error'));
-          createComponent({ queryHandler });
-          await waitForPromises();
-
-          await openTrackingModal();
-
-          findTrackingSelection().vm.$emit('select', selectedRefs);
-          await waitForPromises();
-
-          expect(findErrorAlert().text()).toBe(
-            'Refs were tracked successfully but the list could not be refreshed. Please refresh the page.',
-          );
-        });
-
-        it('shows dismissible error alert when mutation returns errors in response', async () => {
-          const trackMutationHandler = jest.fn().mockResolvedValue({
-            data: { securityRefsTrack: { trackedRefs: [], errors: ['Something went wrong'] } },
+        describe('when mutation throws an error', () => {
+          beforeEach(async () => {
+            const trackMutationHandler = jest.fn().mockRejectedValue(new Error());
+            createComponent({ trackMutationHandler });
+            await waitForPromises();
+            await openTrackingModal();
+            findTrackingSelection().vm.$emit('select', selectedRefs);
+            await waitForPromises();
           });
-          createComponent({ trackMutationHandler });
-          await waitForPromises();
 
-          await openTrackingModal();
+          it('shows dismissible error alert', async () => {
+            expect(findErrorAlert().text()).toBe(
+              'Could not track refs. Please refresh the page, or try again later.',
+            );
 
-          findTrackingSelection().vm.$emit('select', selectedRefs);
-          await waitForPromises();
+            findErrorAlert().vm.$emit('dismiss');
+            await nextTick();
 
-          expect(findErrorAlert().text()).toBe(
-            'Could not track refs. Please refresh the page, or try again later.',
-          );
+            expect(findErrorAlert().exists()).toBe(false);
+          });
+        });
 
-          findErrorAlert().vm.$emit('dismiss');
-          await nextTick();
+        describe('when mutation succeeds but refetch fails', () => {
+          beforeEach(async () => {
+            const queryHandler = jest
+              .fn()
+              .mockResolvedValueOnce(mockTrackedRefsResponse)
+              .mockRejectedValueOnce(new Error('Refetch error'));
+            createComponent({ queryHandler });
+            await waitForPromises();
+            await openTrackingModal();
+            findTrackingSelection().vm.$emit('select', selectedRefs);
+            await waitForPromises();
+          });
 
-          expect(findErrorAlert().exists()).toBe(false);
+          it('shows refetch error', () => {
+            expect(findErrorAlert().text()).toBe(
+              'Refs were tracked successfully but the list could not be refreshed. Please refresh the page.',
+            );
+          });
+        });
+
+        describe('when mutation returns errors in response', () => {
+          beforeEach(async () => {
+            const trackMutationHandler = jest.fn().mockResolvedValue({
+              data: { securityRefsTrack: { trackedRefs: [], errors: ['Something went wrong'] } },
+            });
+            createComponent({ trackMutationHandler });
+            await waitForPromises();
+            await openTrackingModal();
+            findTrackingSelection().vm.$emit('select', selectedRefs);
+            await waitForPromises();
+          });
+
+          it('shows dismissible error alert', async () => {
+            expect(findErrorAlert().text()).toBe(
+              'Could not track refs. Please refresh the page, or try again later.',
+            );
+
+            findErrorAlert().vm.$emit('dismiss');
+            await nextTick();
+
+            expect(findErrorAlert().exists()).toBe(false);
+          });
         });
       });
     });
   });
 
-  describe('VAC Open Beta indicators', () => {
-    const withFfOn = { vulnerabilitiesAcrossContexts: true };
-
-    describe('when the vulnerabilitiesAcrossContexts feature flag is on', () => {
+  describe('tracked refs info popover', () => {
+    describe('when ref tracking is available', () => {
       beforeEach(async () => {
-        createComponent({ glFeatures: withFfOn });
+        createComponent({ refTrackingAvailable: true });
         await waitForPromises();
       });
 
-      it('renders the Beta badge', () => {
-        expect(findBetaBadge().exists()).toBe(true);
-        expect(findBetaBadge().text()).toBe('Beta');
+      it('does not render a Beta badge', () => {
+        expect(wrapper.findByTestId('tracked-refs-header').text()).not.toContain('Beta');
       });
 
-      it('renders the Beta popover targeting the Beta badge', () => {
-        expect(findBetaPopover().exists()).toBe(true);
-        expect(findBetaPopover().props('target')).toBe('tracked-refs-beta-badge');
+      it('renders the info button with an accessible label', () => {
+        expect(findInfoButton().props('icon')).toBe('information-o');
+        expect(findInfoButton().attributes('aria-label')).toBe('About tracked refs');
       });
 
-      it('links to the vulnerabilities docs from the Beta popover', () => {
-        expect(findBetaDocsLink().attributes('href')).toBe(
-          helpPagePath('user/application_security/vulnerability_report/_index.md'),
+      it('renders the info popover targeting the info button', () => {
+        expect(findInfoPopover().props('target')).toBe('tracked-refs-info-button');
+        expect(findInfoPopover().props('title')).toBe('Track vulnerabilities across refs');
+      });
+
+      it('links to the vulnerabilities docs from the info popover', () => {
+        expect(findInfoDocsLink().attributes('href')).toBe(
+          helpPagePath('user/application_security/vulnerability_report/_index.md', {
+            anchor: 'tracking-vulnerabilities-across-contexts',
+          }),
+        );
+        expect(findInfoDocsLink().text()).toBe('Learn more.');
+      });
+
+      it('describes the tracked-ref limit in the info popover', () => {
+        expect(findInfoPopover().text()).toContain(
+          `You can track up to ${MAX_TRACKED_REFS} refs per project, including the default branch.`,
         );
       });
 
-      it('describes the tracked-ref limit in the Beta popover', () => {
-        expect(findBetaPopover().text()).toContain(
-          `you're limited to ${MAX_TRACKED_REFS} refs per project`,
-        );
-      });
-
-      it('reflects the injected maxTrackedRefs value in the Beta popover', async () => {
-        createComponent({ glFeatures: withFfOn, maxTrackedRefs: 10 });
+      it('reflects the injected maxTrackedRefs value in the info popover', async () => {
+        createComponent({ refTrackingAvailable: true, maxTrackedRefs: 10 });
         await waitForPromises();
 
-        expect(findBetaPopover().text()).toContain("you're limited to 10 refs per project");
+        expect(findInfoPopover().text()).toContain(
+          'You can track up to 10 refs per project, including the default branch.',
+        );
+      });
+
+      it('does not mention Beta in the info popover', () => {
+        expect(findInfoPopover().text()).not.toContain('Beta');
       });
     });
 
-    describe('when the vulnerabilitiesAcrossContexts feature flag is off', () => {
+    describe('when ref tracking is unavailable', () => {
       beforeEach(async () => {
-        createComponent({ glFeatures: {} });
+        createComponent({ refTrackingAvailable: false });
         await waitForPromises();
       });
 
-      it('does not render the Beta badge', () => {
-        expect(findBetaBadge().exists()).toBe(false);
+      it('does not render the info button', () => {
+        expect(findInfoButton().exists()).toBe(false);
       });
 
-      it('does not render the Beta popover', () => {
-        expect(findBetaPopover().exists()).toBe(false);
+      it('does not render the info popover', () => {
+        expect(findInfoPopover().exists()).toBe(false);
       });
     });
   });

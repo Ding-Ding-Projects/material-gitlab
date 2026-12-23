@@ -16,10 +16,6 @@ module EE
             @status_page_setting ||= project.status_page_setting || project.build_status_page_setting
           end
 
-          def has_status_page_license?
-            project.feature_available?(:status_page, current_user)
-          end
-
           def sla_feature_available?
             ::IncidentManagement::IncidentSla.available_for?(@project)
           end
@@ -29,9 +25,7 @@ module EE
         def permitted_project_params
           permitted_params = super
 
-          if has_status_page_license?
-            permitted_params.push(status_page_setting_params)
-          end
+          permitted_params.push(status_page_setting_params) if can?(current_user, :update_status_page_setting, project)
 
           if sla_feature_available?
             incident_params_hash = permitted_params.find { |item| item.is_a?(Hash) && item.key?(:incident_management_setting_attributes) }
@@ -41,7 +35,9 @@ module EE
             end
           end
 
-          permitted_params.push(:observability_alerts_enabled) if can?(current_user, :read_observability, project)
+          if can?(current_user, :update_observability_alert_setting, project)
+            permitted_params.push(:observability_alerts_enabled)
+          end
 
           permitted_params
         end

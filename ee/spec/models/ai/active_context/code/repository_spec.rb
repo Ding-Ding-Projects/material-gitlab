@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::ActiveContext::Code::Repository, feature_category: :code_suggestions do
+RSpec.describe Ai::ActiveContext::Code::Repository, feature_category: :semantic_code_search do
   include LooseForeignKeysHelper
 
   let_it_be(:project) { create(:project) }
@@ -11,7 +11,7 @@ RSpec.describe Ai::ActiveContext::Code::Repository, feature_category: :code_sugg
     create(:ai_active_context_code_enabled_namespace, namespace: namespace)
   end
 
-  let(:connection) { enabled_namespace.active_context_connection }
+  let_it_be(:connection) { enabled_namespace.active_context_connection }
   let(:enabled_namespace_id) { enabled_namespace.id }
 
   subject(:repository) do
@@ -22,6 +22,8 @@ RSpec.describe Ai::ActiveContext::Code::Repository, feature_category: :code_sugg
   end
 
   describe 'associations' do
+    subject(:repository) { build_stubbed(:ai_active_context_code_repository) }
+
     it { is_expected.to belong_to(:project) }
     it { is_expected.to belong_to(:enabled_namespace).class_name('Ai::ActiveContext::Code::EnabledNamespace').optional }
     it { is_expected.to belong_to(:active_context_connection).class_name('Ai::ActiveContext::Connection') }
@@ -29,6 +31,10 @@ RSpec.describe Ai::ActiveContext::Code::Repository, feature_category: :code_sugg
 
   describe 'validations' do
     describe 'metadata' do
+      let_it_be_with_reload(:repository) do
+        create(:ai_active_context_code_repository, project: project, enabled_namespace: enabled_namespace)
+      end
+
       it 'is valid for empty hash' do
         repository.metadata = {}
         expect(repository).to be_valid
@@ -76,13 +82,15 @@ RSpec.describe Ai::ActiveContext::Code::Repository, feature_category: :code_sugg
     end
 
     describe 'connection_id uniqueness' do
-      it 'validates uniqueness of connection_id scoped to project_id' do
+      let_it_be(:repository1) do
         create(:ai_active_context_code_repository,
           project: project,
           enabled_namespace: enabled_namespace,
           connection_id: connection.id
         )
+      end
 
+      it 'validates uniqueness of connection_id scoped to project_id' do
         repository2 = build(:ai_active_context_code_repository,
           project: project,
           enabled_namespace: enabled_namespace,
@@ -94,12 +102,6 @@ RSpec.describe Ai::ActiveContext::Code::Repository, feature_category: :code_sugg
       end
 
       it 'allows same connection_id for different project_ids' do
-        create(:ai_active_context_code_repository,
-          project: project,
-          enabled_namespace: enabled_namespace,
-          connection_id: connection.id
-        )
-
         repository2 = build(:ai_active_context_code_repository,
           project: create(:project),
           enabled_namespace: enabled_namespace,
@@ -129,7 +131,9 @@ RSpec.describe Ai::ActiveContext::Code::Repository, feature_category: :code_sugg
       end
 
       let_it_be(:repository2) do
-        create(:ai_active_context_code_repository, enabled_namespace: enabled_namespace2,
+        create(:ai_active_context_code_repository,
+          project: repository1.project,
+          enabled_namespace: enabled_namespace2,
           active_context_connection: connection2)
       end
 
@@ -148,12 +152,19 @@ RSpec.describe Ai::ActiveContext::Code::Repository, feature_category: :code_sugg
     describe '.with_active_connection' do
       let_it_be(:active_connection) { create(:ai_active_context_connection) }
       let_it_be(:inactive_connection) { create(:ai_active_context_connection, :inactive) }
+      let_it_be(:project) { create(:project) }
+      let_it_be(:enabled_namespace) do
+        create(:ai_active_context_code_enabled_namespace, active_context_connection: inactive_connection)
+      end
+
       let_it_be(:repository_with_active_connection) do
-        create(:ai_active_context_code_repository, active_context_connection: active_connection)
+        create(:ai_active_context_code_repository, project: project, enabled_namespace: enabled_namespace,
+          active_context_connection: active_connection)
       end
 
       let_it_be(:repository_with_inactive_connection) do
-        create(:ai_active_context_code_repository, active_context_connection: inactive_connection)
+        create(:ai_active_context_code_repository, project: project, enabled_namespace: enabled_namespace,
+          active_context_connection: inactive_connection)
       end
 
       it 'returns repositories with active connections' do
@@ -164,12 +175,16 @@ RSpec.describe Ai::ActiveContext::Code::Repository, feature_category: :code_sugg
     end
 
     describe '.ready_with_active_connection' do
+      let_it_be_with_reload(:repository) do
+        create(:ai_active_context_code_repository, project: project, enabled_namespace: enabled_namespace)
+      end
+
       it 'does not return repositories with inactive connection' do
         expect(described_class.ready_with_active_connection).to be_empty
       end
 
       context 'when connection is active' do
-        before do
+        before_all do
           repository.active_context_connection.update!(active: true)
         end
 
@@ -190,13 +205,22 @@ RSpec.describe Ai::ActiveContext::Code::Repository, feature_category: :code_sugg
     end
 
     describe '.not_in_delete_states' do
-      let_it_be(:pending_repository) { create(:ai_active_context_code_repository, state: :pending) }
-      let_it_be(:ready_repository) { create(:ai_active_context_code_repository, state: :ready) }
-      let_it_be(:pending_deletion_repository) do
-        create(:ai_active_context_code_repository, state: :pending_deletion)
+      let_it_be(:enabled_namespace) { create(:ai_active_context_code_enabled_namespace) }
+      let_it_be(:pending_repository) do
+        create(:ai_active_context_code_repository, enabled_namespace: enabled_namespace, state: :pending)
       end
 
-      let_it_be(:deleted_repository) { create(:ai_active_context_code_repository, state: :deleted) }
+      let_it_be(:ready_repository) do
+        create(:ai_active_context_code_repository, enabled_namespace: enabled_namespace, state: :ready)
+      end
+
+      let_it_be(:pending_deletion_repository) do
+        create(:ai_active_context_code_repository, enabled_namespace: enabled_namespace, state: :pending_deletion)
+      end
+
+      let_it_be(:deleted_repository) do
+        create(:ai_active_context_code_repository, enabled_namespace: enabled_namespace, state: :deleted)
+      end
 
       it 'excludes repositories in pending_deletion or deleted states' do
         result = described_class.not_in_delete_states
@@ -209,20 +233,26 @@ RSpec.describe Ai::ActiveContext::Code::Repository, feature_category: :code_sugg
       let_it_be(:before_cutoff) { (described_class::LAST_ACTIVITY_CUTOFF + 1.day).ago }
       let_it_be(:after_cutoff) { (described_class::LAST_ACTIVITY_CUTOFF - 1.day).ago }
 
+      let_it_be(:enabled_namespace) { create(:ai_active_context_code_enabled_namespace) }
+
       let_it_be(:old_repository) do
-        create(:ai_active_context_code_repository, last_queried_at: before_cutoff)
+        create(:ai_active_context_code_repository, enabled_namespace: enabled_namespace,
+          last_queried_at: before_cutoff)
       end
 
       let_it_be(:recent_repository) do
-        create(:ai_active_context_code_repository, last_queried_at: after_cutoff)
+        create(:ai_active_context_code_repository, enabled_namespace: enabled_namespace,
+          last_queried_at: after_cutoff)
       end
 
       let_it_be(:never_queried_old_repository) do
-        create(:ai_active_context_code_repository, last_queried_at: nil, created_at: before_cutoff)
+        create(:ai_active_context_code_repository, enabled_namespace: enabled_namespace, last_queried_at: nil,
+          created_at: before_cutoff)
       end
 
       let_it_be(:never_queried_recent_repository) do
-        create(:ai_active_context_code_repository, last_queried_at: nil, created_at: after_cutoff)
+        create(:ai_active_context_code_repository, enabled_namespace: enabled_namespace, last_queried_at: nil,
+          created_at: after_cutoff)
       end
 
       it 'returns repositories queried before the cutoff date' do
@@ -320,8 +350,9 @@ RSpec.describe Ai::ActiveContext::Code::Repository, feature_category: :code_sugg
           active_context_connection: active_connection)
       end
 
-      let_it_be(:repository_with_nil_namespace, freeze: false) do
-        create(:ai_active_context_code_repository, active_context_connection: active_connection)
+      let_it_be_with_reload(:repository_with_nil_namespace) do
+        create(:ai_active_context_code_repository, enabled_namespace: enabled_namespace,
+          active_context_connection: active_connection)
       end
 
       before do
@@ -344,9 +375,18 @@ RSpec.describe Ai::ActiveContext::Code::Repository, feature_category: :code_sugg
   end
 
   describe '.mark_as_pending_deletion_with_reason' do
-    let_it_be(:repository1) { create(:ai_active_context_code_repository, state: :ready) }
-    let_it_be(:repository2) { create(:ai_active_context_code_repository, state: :pending) }
-    let_it_be(:repository3) { create(:ai_active_context_code_repository, state: :ready) }
+    let_it_be(:enabled_namespace) { create(:ai_active_context_code_enabled_namespace) }
+    let_it_be(:repository1) do
+      create(:ai_active_context_code_repository, enabled_namespace: enabled_namespace, state: :ready)
+    end
+
+    let_it_be(:repository2) do
+      create(:ai_active_context_code_repository, enabled_namespace: enabled_namespace, state: :pending)
+    end
+
+    let_it_be(:repository3) do
+      create(:ai_active_context_code_repository, enabled_namespace: enabled_namespace, state: :ready)
+    end
 
     it 'updates all repositories in the scope to pending_deletion state' do
       described_class.where(id: [repository1.id, repository2.id]).mark_as_pending_deletion_with_reason('test_reason')

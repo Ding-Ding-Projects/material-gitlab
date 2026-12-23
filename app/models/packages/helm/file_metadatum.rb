@@ -28,7 +28,7 @@ module Packages
       def valid_helm_package_type
         return if package_file&.package&.helm?
 
-        errors.add(:package_file, _('Package type must be Helm'))
+        errors.add(:package_file, format(_('Package type must be %{package_type}'), package_type: 'Helm'))
       end
     end
   end

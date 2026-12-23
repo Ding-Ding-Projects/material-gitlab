@@ -46,7 +46,7 @@ export default {
   created() {
     this.debouncedSetBranch = debounce(this.setBranch, DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
   },
-  destroyed() {
+  unmounted() {
     this.debouncedSetBranch.cancel();
   },
   methods: {

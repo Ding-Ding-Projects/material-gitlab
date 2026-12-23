@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe Milestones::UpdateService, feature_category: :team_planning do
   describe '#execute' do
-    context 'refresh related epic dates' do
+    context 'when refreshing related epic dates' do
       let(:start_date) { 1.day.from_now.to_date }
       let(:due_date) { 3.days.from_now.to_date }
       let_it_be(:group) { create(:group) }

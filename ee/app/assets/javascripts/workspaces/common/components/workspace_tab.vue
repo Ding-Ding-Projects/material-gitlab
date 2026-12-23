@@ -33,6 +33,7 @@ function getEmptyStateText(tabName) {
 }
 
 export default {
+  name: 'WorkspaceTab',
   components: {
     GlTab,
     GlSkeletonLoader,

@@ -50,7 +50,7 @@ RSpec.describe Git::BranchPushService, feature_category: :source_code_management
         let(:ref) { 'refs/heads/other' }
 
         it 'does not trigger indexer when push to non-default branch' do
-          expect_any_instance_of(Search::Elastic::Indexer).not_to receive(:run)
+          expect(Search::Elastic::Indexer).not_to receive(:new)
 
           branch_push_service.execute
         end
@@ -176,7 +176,8 @@ RSpec.describe Git::BranchPushService, feature_category: :source_code_management
       end
     end
 
-    describe 'Repository X-Ray dependency scanning', feature_category: :code_suggestions do
+    describe 'Repository X-Ray dependency scanning', :clean_gitlab_redis_shared_state,
+      feature_category: :code_suggestions do
       before do
         project.update!(duo_features_enabled: true)
       end
@@ -194,6 +195,24 @@ RSpec.describe Git::BranchPushService, feature_category: :source_code_management
           expect(Ai::RepositoryXray::ScanDependenciesWorker).to receive(:perform_async).with(project.id)
 
           branch_push_service.execute
+        end
+
+        it 'scans at most once per day and once more when the day ends' do
+          expect(Ai::RepositoryXray::ScanDependenciesWorker).to receive(:perform_async).with(project.id).once
+          expect(Ai::RepositoryXray::ScanDependenciesWorker)
+            .to receive(:perform_in).with(be_within(10).of(1.day.to_i), project.id).once
+
+          3.times { described_class.new(project, user, params).execute }
+        end
+
+        it 'throttles each project separately' do
+          other_project = create(:project, :repository, duo_features_enabled: true)
+
+          expect(Ai::RepositoryXray::ScanDependenciesWorker).to receive(:perform_async).with(project.id).once
+          expect(Ai::RepositoryXray::ScanDependenciesWorker).to receive(:perform_async).with(other_project.id).once
+
+          described_class.new(project, user, params).execute
+          described_class.new(other_project, user, params).execute
         end
 
         context 'when the project does not have Duo features enabled' do
@@ -242,25 +261,12 @@ RSpec.describe Git::BranchPushService, feature_category: :source_code_management
         it_behaves_like 'does not trigger enqueue_knowledge_graph_code_indexing'
       end
 
-      context 'when the knowledge_graph_infra feature flag is disabled' do
-        before do
-          stub_feature_flags(knowledge_graph_infra: false)
-        end
-
-        it_behaves_like 'does not trigger enqueue_knowledge_graph_code_indexing'
-      end
-
       context 'when the namespace does not have knowledge graph enabled' do
-        before do
-          stub_feature_flags(knowledge_graph_infra: true)
-        end
-
         it_behaves_like 'does not trigger enqueue_knowledge_graph_code_indexing'
       end
 
       context 'when pushing to the default branch with knowledge graph enabled' do
         before do
-          stub_feature_flags(knowledge_graph_infra: true)
           create(:knowledge_graph_enabled_namespace, namespace: project.root_ancestor)
         end
 
@@ -271,7 +277,7 @@ RSpec.describe Git::BranchPushService, feature_category: :source_code_management
     describe 'trigger enqueue_code_embedding_indexing', feature_category: :code_suggestions do
       shared_examples 'does not trigger enqueue_code_embedding_indexing' do
         it 'does not schedule a RepositoryIndexWorker' do
-          expect(::Ai::ActiveContext::Code::RepositoryIndexWorker).not_to receive(:perform_async)
+          expect(::Ai::ActiveContext::Code::RepositoryIndexWorker).not_to receive(:perform_with_push_delay)
 
           branch_push_service.execute
         end
@@ -279,7 +285,7 @@ RSpec.describe Git::BranchPushService, feature_category: :source_code_management
 
       shared_examples 'does trigger enqueue_code_embedding_indexing' do
         it 'does schedule a RepositoryIndexWorker' do
-          expect(::Ai::ActiveContext::Code::RepositoryIndexWorker).to receive(:perform_async).with(repository.id)
+          expect(::Ai::ActiveContext::Code::RepositoryIndexWorker).to receive(:perform_with_push_delay).with(repository)
 
           branch_push_service.execute
         end
@@ -309,6 +315,120 @@ RSpec.describe Git::BranchPushService, feature_category: :source_code_management
 
           it_behaves_like 'does not trigger enqueue_code_embedding_indexing'
         end
+      end
+    end
+
+    describe 'AI Catalog skill publishing', feature_category: :ai_catalog_creation do
+      # StageCheck excludes personal namespaces, so this needs a group-owned project.
+      let_it_be(:group) { create(:group) }
+      let_it_be_with_reload(:project) { create(:project, :repository, group: group) }
+
+      before do
+        stub_licensed_features(ai_catalog: true)
+      end
+
+      shared_examples 'does not enqueue the skill publish worker' do
+        it 'does not schedule a Publish' do
+          expect(Ai::Catalog::Skills::PublishWorker).not_to receive(:perform_async)
+
+          branch_push_service.execute
+        end
+      end
+
+      context 'when pushing to the default branch' do
+        it 'enqueues the skill publish worker' do
+          expect(Ai::Catalog::Skills::PublishWorker)
+            .to receive(:perform_async).with(project.id, oldrev, newrev, ref)
+
+          branch_push_service.execute
+        end
+
+        context 'when the ai_catalog_skills flag is disabled for the project' do
+          before do
+            stub_feature_flags(ai_catalog_skills: false)
+          end
+
+          it_behaves_like 'does not enqueue the skill publish worker'
+        end
+
+        context 'when the ai_catalog_skills flag is enabled for another project' do
+          let_it_be(:other_project) { create(:project) }
+
+          before do
+            stub_feature_flags(ai_catalog_skills: other_project)
+          end
+
+          it_behaves_like 'does not enqueue the skill publish worker'
+        end
+
+        context 'when the project is not licensed for the AI Catalog' do
+          before do
+            stub_licensed_features(ai_catalog: false)
+          end
+
+          it_behaves_like 'does not enqueue the skill publish worker'
+        end
+
+        context 'when Duo features are disabled for the project' do
+          before do
+            project.project_setting.update!(duo_features_enabled: false)
+          end
+
+          it_behaves_like 'does not enqueue the skill publish worker'
+        end
+      end
+
+      context 'when pushing to a non-default branch' do
+        let(:ref) { 'refs/heads/other' }
+
+        it_behaves_like 'does not enqueue the skill publish worker'
+      end
+    end
+
+    describe 'DAP Software Factory sync', feature_category: :dap_triggers do
+      let_it_be(:group) { create(:group) }
+      let_it_be_with_reload(:project) { create(:project, :repository, group: group) }
+
+      before do
+        stub_licensed_features(ai_catalog: true)
+      end
+
+      shared_examples 'does not enqueue the factory sync worker' do
+        it 'does not schedule a Sync' do
+          expect(Ai::DapFactory::SyncWorker).not_to receive(:perform_async)
+
+          branch_push_service.execute
+        end
+      end
+
+      context 'when pushing to the default branch' do
+        it 'enqueues the factory sync worker' do
+          expect(Ai::DapFactory::SyncWorker).to receive(:perform_async).with(project.id, user.id, oldrev, newrev, ref)
+
+          branch_push_service.execute
+        end
+
+        context 'when the Software Factory is off for the project' do
+          before do
+            stub_feature_flags(dap_software_factory: false)
+          end
+
+          it_behaves_like 'does not enqueue the factory sync worker'
+        end
+
+        context 'when Duo features are disabled for the project' do
+          before do
+            project.project_setting.update!(duo_features_enabled: false)
+          end
+
+          it_behaves_like 'does not enqueue the factory sync worker'
+        end
+      end
+
+      context 'when pushing to a non-default branch' do
+        let(:ref) { 'refs/heads/other' }
+
+        it_behaves_like 'does not enqueue the factory sync worker'
       end
     end
 

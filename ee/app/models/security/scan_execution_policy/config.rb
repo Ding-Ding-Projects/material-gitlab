@@ -10,10 +10,35 @@ module Security
       DEFAULT_SKIP_CI_STRATEGY = { allowed: true }.freeze
       DEFAULT_NO_PIPELINE_STRATEGY = { allowed: true }.freeze
 
-      attr_reader :actions, :configuration, :skip_ci_strategy, :no_pipeline_strategy, :name
+      # Preconfigured scan defaults that only a policy may override. Group and
+      # project CI/CD variables cannot change them, so every enforced scan
+      # denylists these keys even when the policy action doesn't declare them.
+      SCAN_VARIABLES_WITH_RESTRICTED_VARIABLES = {
+        secret_detection: {
+          'SECRET_DETECTION_HISTORIC_SCAN' => 'false',
+          'SECRET_DETECTION_EXCLUDED_PATHS' => ''
+        },
+        dependency_scanning: {
+          'DS_EXCLUDED_PATHS' => '**/spec,**/test,**/tests,**/tmp,**/node_modules,**/.bundle,**/vendor,**/.git',
+          'DS_EXCLUDED_ANALYZERS' => ''
+        },
+        sast: {
+          'DEFAULT_SAST_EXCLUDED_PATHS' => 'spec, test, tests, tmp',
+          'SAST_EXCLUDED_PATHS' => '$DEFAULT_SAST_EXCLUDED_PATHS',
+          'SAST_EXCLUDED_ANALYZERS' => '',
+          'ADVANCED_SAST_PARTIAL_SCAN' => 'false'
+        },
+        sast_iac: {
+          'SAST_EXCLUDED_PATHS' => 'spec, test, tests, tmp',
+          'SAST_EXCLUDED_ANALYZERS' => ''
+        }
+      }.freeze
 
-      def initialize(policy:, configuration: nil)
+      attr_reader :actions, :configuration, :project, :skip_ci_strategy, :no_pipeline_strategy, :name
+
+      def initialize(policy:, project:, configuration: nil)
         @configuration = configuration
+        @project = project
         @skip_ci_strategy = policy[:skip_ci].presence || DEFAULT_SKIP_CI_STRATEGY
         @no_pipeline_strategy = policy[:no_pipeline].presence || DEFAULT_NO_PIPELINE_STRATEGY
         @name = policy.fetch(:name)
@@ -47,11 +72,16 @@ module Security
       end
 
       def variables_override_for(action)
-        exceptions = action[:variables]&.keys&.map(&:to_s).presence
+        explicit_keys = action[:variables]&.keys&.map(&:to_s) || []
+        exceptions = (restricted_keys_for(action) + explicit_keys).uniq.presence
 
         { allowed: true }.tap do |options|
           options[:exceptions] = exceptions if exceptions
         end
+      end
+
+      def restricted_keys_for(action)
+        SCAN_VARIABLES_WITH_RESTRICTED_VARIABLES.fetch(action[:scan]&.to_sym, {}).keys
       end
     end
   end

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe MergeRequests::ApprovalRule, type: :model, feature_category: :code_review_workflow do
+RSpec.describe MergeRequests::ApprovalRule, feature_category: :code_review_workflow do
   let_it_be_with_reload(:project) { create(:project) }
   let_it_be(:group) { create(:group) }
   let(:attributes) { {} }
@@ -160,7 +160,9 @@ RSpec.describe MergeRequests::ApprovalRule, type: :model, feature_category: :cod
 
   describe '#approvers' do
     # Common setup for all approvers tests
-    let(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
+    let(:merge_request) do
+      create(:merge_request, :skip_diff_creation, source_project: project, target_project: project)
+    end
 
     let(:rule) do
       create(
@@ -328,7 +330,7 @@ RSpec.describe MergeRequests::ApprovalRule, type: :model, feature_category: :cod
     subject { rule.rule_project }
 
     context 'when rule originates from merge request' do
-      let(:merge_request) { create(:merge_request) }
+      let(:merge_request) { create(:merge_request, :skip_diff_creation) }
       let(:rule) do
         create(:merge_requests_approval_rule,
           merge_request: merge_request,

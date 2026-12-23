@@ -41,10 +41,14 @@ describe('Comment Field Layout Component', () => {
       expect(findErrorAlert().exists()).toBe(false);
     });
 
-    it('exists when withAlertContainer is true', () => {
-      createWrapper({ withAlertContainer: true });
+    describe('when withAlertContainer is true', () => {
+      beforeEach(() => {
+        createWrapper({ withAlertContainer: true });
+      });
 
-      expect(findErrorAlert().isVisible()).toBe(true);
+      it('exists', () => {
+        expect(findErrorAlert().isVisible()).toBe(true);
+      });
     });
   });
 

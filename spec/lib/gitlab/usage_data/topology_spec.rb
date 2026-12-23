@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require_relative '../../../support/helpers/usage_data_helpers'
 
 RSpec.describe Gitlab::UsageData::Topology do
   include UsageDataHelpers
@@ -473,7 +474,7 @@ RSpec.describe Gitlab::UsageData::Topology do
     end
 
     shared_examples 'returns empty result with no failures' do
-      it do
+      it 'returns only a zero duration and an empty failures list' do
         expect(subject[:topology]).to eq({
           duration_s: 0,
           failures: []
@@ -513,7 +514,7 @@ RSpec.describe Gitlab::UsageData::Topology do
 
   def receive_ready_check_query(result: nil, raise_error: nil)
     if raise_error.nil?
-      receive(:ready?).and_return(result.nil? ? true : result)
+      receive(:ready?).and_return(result.nil? || result)
     else
       receive(:ready?).and_raise(raise_error)
     end

@@ -24,20 +24,51 @@ describe('Failed requirements panel', () => {
     });
   }
 
-  it('renders empty state when no requirements statuses are available', () => {
-    createComponent({ passed: 0, pending: 0, failed: 0 });
-    expect(wrapper.findComponent(GlEmptyState).exists()).toBe(true);
+  describe('when no requirements statuses are available', () => {
+    beforeEach(() => {
+      createComponent({ passed: 0, pending: 0, failed: 0 });
+    });
+
+    it('renders empty state', () => {
+      expect(wrapper.findComponent(GlEmptyState).exists()).toBe(true);
+    });
   });
 
-  it('renders chart with correct props when requirements are available', () => {
-    createComponent();
-    const chartProps = wrapper.findComponent(StatusChart).props();
-    expect(chartProps).toStrictEqual(
-      expect.objectContaining({
-        colorScheme: GL_LIGHT,
-        path: FailedRequirements.ROUTE_STANDARDS_ADHERENCE,
-        data: requirementsProp,
-      }),
-    );
+  describe('when notApplicable is null and other counts are zero', () => {
+    beforeEach(() => {
+      createComponent({ passed: 0, pending: 0, failed: 0, notApplicable: null });
+    });
+
+    it('renders empty state', () => {
+      expect(wrapper.findComponent(GlEmptyState).exists()).toBe(true);
+    });
+  });
+
+  describe('when only not applicable requirements are available', () => {
+    beforeEach(() => {
+      createComponent({ passed: 0, pending: 0, failed: 0, notApplicable: 2 });
+    });
+
+    it('renders chart', () => {
+      expect(wrapper.findComponent(GlEmptyState).exists()).toBe(false);
+      expect(wrapper.findComponent(StatusChart).exists()).toBe(true);
+    });
+  });
+
+  describe('when requirements are available', () => {
+    beforeEach(() => {
+      createComponent();
+    });
+
+    it('renders chart with correct props', () => {
+      const chartProps = wrapper.findComponent(StatusChart).props();
+      expect(chartProps).toStrictEqual(
+        expect.objectContaining({
+          colorScheme: GL_LIGHT,
+          path: FailedRequirements.ROUTE_STANDARDS_ADHERENCE,
+          data: requirementsProp,
+        }),
+      );
+    });
   });
 });

@@ -11,11 +11,11 @@
 #
 # https://github.com/rails/rails/blob/v8.0.0/activerecord/lib/active_record/migration.rb#L1194
 
-# The following is a reminder for when we upgrade past Rails 8.0. In particular,
+# The following is a reminder for when we upgrade past Rails 8.1. In particular,
 # we need to pay special attention to ensure that our ActiveRecord overrides are
 # compatible.
 
-if ::ActiveRecord::VERSION::STRING >= "8.1"
+if ::ActiveRecord::VERSION::STRING >= "8.2"
   raise 'New version of active-record detected, please remove or update this patch'
 end
 

@@ -43,7 +43,7 @@ module CiCd
       private
 
       def github_access_token
-        @project.import_data&.credentials&.dig(:user)
+        ::Import::Github::RefreshOauthTokenService.new(@project).stored_token
       end
 
       def repo_full_name

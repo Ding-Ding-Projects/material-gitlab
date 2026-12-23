@@ -16,6 +16,12 @@ RSpec.describe MailScheduler::NotificationServiceWorker, feature_category: :team
     ActiveJob::Arguments.deserialize(args)
   end
 
+  describe '#data_consistency' do
+    it 'has data_consistency sticky' do
+      expect(described_class.get_data_consistency_per_database.values).to all(eq(:sticky))
+    end
+  end
+
   describe 'feature category attribution' do
     it 'defaults to team_planning without a calling context' do
       expect(described_class.get_feature_category).to eq(:team_planning)

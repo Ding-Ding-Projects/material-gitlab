@@ -10,6 +10,7 @@ module Ai
           START_SECTION_REGEX = /^#{KEYWORD}\(/
           END_SECTION_REGEX = /^\)/
           SINGLE_LINE_REGEX = /^#{KEYWORD}/
+          REQUIRE_DIRECTIVE_REGEX = /^\s*require\b/
 
           def self.file_name_glob
             'go.mod'
@@ -35,7 +36,7 @@ module Ai
             libs = []
             in_deps_section = false
 
-            content.each_line do |line|
+            each_line_until_capped(libs) do |line|
               line.strip!
 
               if START_SECTION_REGEX.match?(line)
@@ -55,6 +56,11 @@ module Ai
             name, version = line.split(' ')
 
             Lib.new(name: name, version: version)
+          end
+
+          # Any require directive counts, even one `extract_libs` skips, such as an indirect dependency
+          def lists_dependencies?
+            REQUIRE_DIRECTIVE_REGEX.match?(content)
           end
         end
       end

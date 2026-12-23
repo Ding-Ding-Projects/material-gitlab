@@ -27,10 +27,10 @@ RSpec.describe 'Checking a self-hosted model connection', feature_category: :"se
 
   subject(:request) { post_graphql_mutation(mutation, current_user: current_user) }
 
-  shared_examples 'it calls the manage_self_hosted_models_settings policy' do
-    it 'calls the manage_self_hosted_models_settings policy' do
+  shared_examples 'it calls the check_ai_self_hosted_model_connection policy' do
+    it 'calls the check_ai_self_hosted_model_connection policy' do
       allow(::Ability).to receive(:allowed?).and_call_original
-      expect(::Ability).to receive(:allowed?).with(current_user, :manage_self_hosted_models_settings)
+      expect(::Ability).to receive(:allowed?).with(current_user, :check_ai_self_hosted_model_connection)
 
       request
     end
@@ -39,7 +39,7 @@ RSpec.describe 'Checking a self-hosted model connection', feature_category: :"se
   context 'when user is not allowed to write changes' do
     let(:current_user) { create(:user) }
 
-    it_behaves_like 'it calls the manage_self_hosted_models_settings policy'
+    it_behaves_like 'it calls the check_ai_self_hosted_model_connection policy'
     it_behaves_like 'a mutation that returns a top-level access error'
   end
 
@@ -54,7 +54,7 @@ RSpec.describe 'Checking a self-hosted model connection', feature_category: :"se
       allow(::Gitlab::AiGateway).to receive(:self_hosted_url).and_return('http://localhost:3000')
     end
 
-    it_behaves_like 'it calls the manage_self_hosted_models_settings policy'
+    it_behaves_like 'it calls the check_ai_self_hosted_model_connection policy'
 
     context 'when there are errors with performing the code suggestions test' do
       let(:error_message) { 'API error' }
@@ -87,6 +87,24 @@ RSpec.describe 'Checking a self-hosted model connection', feature_category: :"se
         expect(response).to have_gitlab_http_status(:success)
         expect(probe_graphql_result['success']).to be true
         expect(probe_graphql_result['message']).to match('Successfully connected')
+      end
+
+      it 'returns the result to a granular token that can update self-hosted models', :aggregate_failures do
+        pat = create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(:instance),
+          permissions: :update_ai_self_hosted_model)
+
+        post_graphql_mutation(mutation, token: { personal_access_token: pat })
+
+        expect(graphql_errors).to be_nil
+        expect(probe_graphql_result).to include('success' => true)
+      end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL',
+        :check_ai_self_hosted_model_connection do
+        let(:user) { current_user }
+        let(:boundary_object) { :instance }
+        let(:authz_mutation) { graphql_mutation(:ai_self_hosted_model_connection_check, input, 'errors') }
+        let(:request) { post_graphql_mutation(authz_mutation, token: { personal_access_token: pat }) }
       end
     end
 

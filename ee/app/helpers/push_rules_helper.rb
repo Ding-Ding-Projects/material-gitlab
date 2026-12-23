@@ -1,10 +1,6 @@
 # frozen_string_literal: true
 
 module PushRulesHelper
-  def can_modify_group_push_rules?(current_user, group)
-    can?(current_user, :change_push_rules, group)
-  end
-
   def reject_unsigned_commits_description(push_rule)
     message = s_("ProjectSettings|Only signed commits can be pushed to this repository.")
 
@@ -18,14 +14,14 @@ module PushRulesHelper
   end
 
   def commit_committer_check_description(push_rule)
-    message = s_("ProjectSettings|Users can only push commits to this repository "\
+    message = s_("ProjectSettings|Users can only push commits to this repository " \
                  "if the committer email is one of their own verified emails.")
 
     push_rule_update_description(message, push_rule, :commit_committer_check)
   end
 
   def commit_committer_name_check_description(push_rule)
-    message = s_("ProjectSettings|Users can only push commits to this repository "\
+    message = s_("ProjectSettings|Users can only push commits to this repository " \
       "if the commit author name is consistent with their GitLab account name.")
 
     push_rule_update_description(message, push_rule, :commit_committer_name_check)
@@ -36,7 +32,7 @@ module PushRulesHelper
   def push_rule_update_description(message, push_rule, rule)
     messages = [message]
 
-    if push_rule.is_a?(OrganizationPushRule) || push_rule.global?
+    if push_rule.is_a?(OrganizationPushRule)
       messages << s_("ProjectSettings|This setting will be applied to all projects unless overridden for a project.")
     else
       enabled_globally = OrganizationPushRuleFinder.new(push_rule.organization).execute&.public_send(rule)

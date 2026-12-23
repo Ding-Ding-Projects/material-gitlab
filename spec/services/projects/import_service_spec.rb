@@ -14,28 +14,25 @@ RSpec.describe Projects::ImportService, feature_category: :importers do
 
   describe '#async?' do
     it 'returns true for an asynchronous importer' do
-      importer_class = double(:importer, async?: true)
+      importer_class = class_double(Gitlab::GithubImport::ParallelImporter, async?: true)
 
-      allow(subject).to receive(:has_importer?).and_return(true)
-      allow(subject).to receive(:importer_class).and_return(importer_class)
+      allow(subject).to receive_messages(has_importer?: true, importer_class: importer_class)
 
       expect(subject).to be_async
     end
 
     it 'returns false for a regular importer' do
-      importer_class = double(:importer, async?: false)
+      importer_class = class_double(Gitlab::GithubImport::ParallelImporter, async?: false)
 
-      allow(subject).to receive(:has_importer?).and_return(true)
-      allow(subject).to receive(:importer_class).and_return(importer_class)
+      allow(subject).to receive_messages(has_importer?: true, importer_class: importer_class)
 
       expect(subject).not_to be_async
     end
 
     it 'returns false when the importer does not define #async?' do
-      importer_class = double(:importer)
+      importer_class = Class.new
 
-      allow(subject).to receive(:has_importer?).and_return(true)
-      allow(subject).to receive(:importer_class).and_return(importer_class)
+      allow(subject).to receive_messages(has_importer?: true, importer_class: importer_class)
 
       expect(subject).not_to be_async
     end
@@ -47,15 +44,102 @@ RSpec.describe Projects::ImportService, feature_category: :importers do
     end
   end
 
-  describe '#extra_attributes_for_measurement' do
-    it 'includes the project organization id' do
-      expect(subject.send(:extra_attributes_for_measurement)).to include(
-        Labkit::Fields::GL_ORGANIZATION_ID => project.organization_id
-      )
-    end
-  end
-
   describe '#execute' do
+    before do
+      stub_application_setting(import_sources: Gitlab::ImportSources.importable_project_types)
+    end
+
+    context 'when the import source is disabled #security' do
+      before do
+        stub_application_setting(import_sources: ['gitlab_project'])
+
+        project.import_url = 'https://github.com/vim/vim.git'
+        project.import_type = 'git'
+      end
+
+      it 'fails before touching the repository and tracks the failure' do
+        expect(project.repository).not_to receive(:import_repository)
+        expect(Gitlab::Import::ImportFailureService).to receive(:track).with(
+          hash_including(project_id: project.id, error_source: described_class.name, exception: described_class::ImportSourceDisabledError)
+        )
+
+        result = subject.execute
+
+        expect(result).to include(status: :error, import_source_disabled: true)
+        expect(result[:message]).to eq(
+          "Error importing repository #{project.safe_import_url} into #{project.full_path} - " \
+            'git import source is disabled'
+        )
+      end
+
+      context 'when the source is a third-party importer' do
+        before do
+          project.import_type = 'github'
+        end
+
+        it 'fails before the importer starts' do
+          expect(Gitlab::GithubImport::ParallelImporter).not_to receive(:track_start_import)
+
+          result = subject.execute
+
+          expect(result).to include(status: :error, import_source_disabled: true)
+          expect(result[:message]).to include('github import source is disabled')
+        end
+      end
+
+      context 'when the stored import_url has an import type the setting does not govern' do
+        before do
+          project.import_type = 'jira'
+        end
+
+        it 'fails as a git import before touching the repository' do
+          expect(project.repository).not_to receive(:import_repository)
+
+          result = subject.execute
+
+          expect(result[:status]).to eq(:error)
+          expect(result[:message]).to include('git import source is disabled')
+        end
+      end
+
+      context 'when the import type is not set' do
+        before do
+          project.import_type = nil
+          allow(project.repository).to receive(:import_repository).and_return(true)
+          allow_next_instance_of(Projects::LfsPointers::LfsImportService) do |service|
+            allow(service).to receive(:execute).and_return(status: :success)
+          end
+        end
+
+        it 'imports the repository' do
+          expect(project.repository).to receive(:import_repository)
+
+          expect(subject.execute[:status]).to eq(:success)
+        end
+      end
+
+      context 'when the mirror column is set but pull mirroring is unavailable' do
+        where(import_type: ['git', nil])
+
+        with_them do
+          before do
+            stub_licensed_features(repository_mirrors: false)
+            project.update_column(:mirror, true)
+            project.import_type = import_type
+          end
+
+          it 'fails as a disabled git import' do
+            expect(project.repository).not_to receive(:import_repository)
+
+            result = subject.execute
+
+            expect(result[:status]).to eq(:error)
+            expect(result[:message]).to include('git import source is disabled')
+          end
+        end
+      end
+    end
+
     context 'with unknown url' do
       before do
         project.import_url = Project::UNKNOWN_IMPORT_URL
@@ -175,6 +259,41 @@ RSpec.describe Projects::ImportService, feature_category: :importers do
             expect(result[:status]).to eq :error
             expect(result[:message]).to eq "Error importing repository #{project.safe_import_url} into #{project.full_path} - Failed to import the repository [FILTERED]"
           end
+
+          context 'when the import data has a SHA256 object format' do
+            before do
+              project.build_or_assign_import_data(data: { 'repository_object_format' => 'sha256' }).save!
+
+              allow_next_instances_of(Gitlab::LegacyGithubImport::Importer, 2) do |importer|
+                allow(importer).to receive_messages(preallocate_iids!: nil, execute: true)
+              end
+            end
+
+            it 'creates a SHA256 repository before fetching into it' do
+              expect(project.repository).to receive(:fetch_as_mirror) do
+                expect(project.repository.object_format).to eq(Repository::FORMAT_SHA256)
+              end
+
+              expect(subject.execute[:status]).to eq :success
+            end
+          end
+
+          context 'when the project has no import data' do
+            before do
+              allow(project).to receive(:import_data).and_return(nil)
+
+              allow_next_instances_of(Gitlab::LegacyGithubImport::Importer, 2) do |importer|
+                allow(importer).to receive_messages(preallocate_iids!: nil, execute: true)
+              end
+            end
+
+            it 'creates the repository with the default object format' do
+              expect(project).to receive(:ensure_repository).with(object_format: nil).and_call_original
+              expect(project.repository).to receive(:fetch_as_mirror)
+
+              expect(subject.execute[:status]).to eq :success
+            end
+          end
         end
 
         context 'when importer does not support refmap' do
@@ -205,13 +324,13 @@ RSpec.describe Projects::ImportService, feature_category: :importers do
 
     context 'with valid importer' do
       before do
-        provider = double(:provider).as_null_object
+        provider = Gitlab::Configs.build_options(name: 'unused')
         stub_omniauth_setting(providers: [provider])
 
         project.import_url = 'https://github.com/vim/vim.git'
         project.import_type = 'github'
 
-        allow(project).to receive(:import_data).and_return(double(:import_data).as_null_object)
+        allow(project).to receive(:import_data).and_return(instance_spy(ProjectImportData, credentials: {}))
       end
 
       it 'succeeds if importer succeeds' do
@@ -256,7 +375,11 @@ RSpec.describe Projects::ImportService, feature_category: :importers do
 
             allow(Gitlab::GithubImport::ParallelImporter).to receive(:imports_repository?).and_return(false)
             expect_any_instance_of(Projects::LfsPointers::LfsImportService).to receive(:execute).and_return(status: :error, message: error_message)
-            expect(Gitlab::AppLogger).to receive(:error).with("The Lfs import process failed. #{error_message}")
+            expect(Gitlab::AppLogger).to receive(:error).with(
+              message: "The Lfs import process failed",
+              Labkit::Fields::GL_PROJECT_ID => project.id,
+              error_message: error_message
+            )
 
             subject.execute
           end
@@ -270,7 +393,7 @@ RSpec.describe Projects::ImportService, feature_category: :importers do
 
         result = described_class.new(project, user).execute
 
-        expect(result[:status]).to eq :error
+        expect(result).to include(status: :error, import_source_disabled: false)
         expect(result[:message]).to include('Requests to localhost are not allowed')
       end
 
@@ -495,8 +618,8 @@ RSpec.describe Projects::ImportService, feature_category: :importers do
             .and_return([Addressable::URI.parse("git://172.16.123.1/group/project"), 'example.com'])
         end
 
-        it 'imports repository with url and without resolved address' do
-          expect(project.repository).to receive(:import_repository).with('git://example.com/group/project.git', resolved_address: '').and_return(true)
+        it 'imports repository with url and additional resolved address' do
+          expect(project.repository).to receive(:import_repository).with('git://example.com/group/project.git', resolved_address: '172.16.123.1').and_return(true)
 
           expect_next_instance_of(Projects::LfsPointers::LfsImportService) do |service|
             expect(service).to receive(:execute).and_return(status: :success)
@@ -552,8 +675,7 @@ RSpec.describe Projects::ImportService, feature_category: :importers do
             end
 
             allow(project).to receive(:ensure_repository)
-            allow(project.repository).to receive(:fetch_as_mirror).and_return(true)
-            allow(project.repository).to receive(:import_repository).and_return(true)
+            allow(project.repository).to receive_messages(fetch_as_mirror: true, import_repository: true)
           end
 
           it 'does not preallocate IIDs' do

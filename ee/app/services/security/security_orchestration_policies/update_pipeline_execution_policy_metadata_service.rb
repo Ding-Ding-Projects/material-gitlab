@@ -3,17 +3,17 @@
 module Security
   module SecurityOrchestrationPolicies
     class UpdatePipelineExecutionPolicyMetadataService
-      def initialize(security_policy:, enforced_scans:, prefill_variables:)
+      def initialize(security_policy:, enforced_scans:)
         @security_policy = security_policy
         @enforced_scans = enforced_scans
-        @prefill_variables = prefill_variables
       end
 
       def execute
         return ServiceResponse.success(payload: security_policy) unless security_policy.type_pipeline_execution_policy?
 
         security_policy.enforced_scans = enforced_scans
-        security_policy.prefill_variables = prefill_variables
+        # Scrub values stored before they stopped being synced: they were analyzed as another user.
+        security_policy.metadata.delete('prefill_variables')
         security_policy.save!
         ServiceResponse.success(payload: security_policy)
       rescue StandardError => e
@@ -22,7 +22,7 @@ module Security
 
       private
 
-      attr_accessor :security_policy, :enforced_scans, :prefill_variables
+      attr_accessor :security_policy, :enforced_scans
     end
   end
 end

@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Service accounts API
 description: GitLab service accounts API manages service accounts at instance or group level, with robust token and account management controls.
 ---
@@ -92,12 +92,16 @@ Example response:
   {
     "id": 114,
     "username": "service_account_33",
-    "name": "Service account user"
+    "public_email": "",
+    "name": "Service account user",
+    "email": "service_account_33@noreply.gitlab.example.com"
   },
   {
     "id": 137,
     "username": "service_account_34",
-    "name": "john doe"
+    "public_email": "",
+    "name": "john doe",
+    "email": "service_account_34@noreply.gitlab.example.com"
   }
 ]
 ```
@@ -107,6 +111,7 @@ Example response:
 {{< history >}}
 
 - `email` attribute [added](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/178689) in GitLab 17.9.
+- `external` attribute [added](https://gitlab.com/gitlab-org/gitlab/-/issues/583452) in GitLab 19.5.
 
 {{< /history >}}
 
@@ -119,11 +124,12 @@ POST /service_accounts?email=custom_email@gitlab.example.com
 
 Supported attributes:
 
-| Attribute  | Type   | Required | Description |
-| ---------- | ------ | -------- | ----------- |
-| `name`     | string | no       | Name of the user. If not set, uses `Service account user`. |
-| `username` | string | no       | Username of the user account. If undefined, generates a name prepended with `service_account_`. |
-| `email`    | string | no       | Email of the user account. If undefined, generates a no-reply email address. Custom email addresses require confirmation, unless the email confirmation settings are [turned off](../administration/settings/sign_up_restrictions.md#confirm-user-email). |
+| Attribute  | Type    | Required | Description |
+| ---------- | ------- | -------- | ----------- |
+| `name`     | string  | no       | Name of the user. If not set, uses `Service account user`. |
+| `username` | string  | no       | Username of the user account. If undefined, generates a name prepended with `service_account_`. |
+| `email`    | string  | no       | Email of the user account. If not specified, generates an email prepended with `service_account_`. Custom email addresses require confirmation, unless the email confirmation settings are [turned off](../administration/settings/sign_up_restrictions.md#confirm-user-email). |
+| `external` | boolean | no       | Whether the user is external. Defaults to `true`. |
 
 Example request:
 
@@ -139,8 +145,10 @@ Example response:
 {
   "id": 57,
   "username": "service_account_6018816a18e515214e0c34c2b33523fc",
+  "public_email": "",
   "name": "Service account user",
-  "email": "service_account_6018816a18e515214e0c34c2b33523fc@noreply.gitlab.example.com"
+  "email": "service_account_6018816a18e515214e0c34c2b33523fc@noreply.gitlab.example.com",
+  "external": true
 }
 ```
 
@@ -152,6 +160,7 @@ returns a `400 Bad request` error.
 {{< history >}}
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/196309/) in GitLab 18.2.
+- `external` attribute [added](https://gitlab.com/gitlab-org/gitlab/-/issues/583452) in GitLab 19.5.
 
 {{< /history >}}
 
@@ -169,6 +178,7 @@ Parameters:
 | `name`     | string         | no       | Name of the user.  |
 | `username` | string         | no       | Username of the user account. |
 | `email`    | string         | no       | Email of the user account. Custom email addresses require confirmation, unless the email confirmation settings are [turned off](../administration/settings/sign_up_restrictions.md#confirm-user-email). |
+| `external` | boolean        | no       | Whether the user is external. |
 
 Example request:
 
@@ -185,8 +195,10 @@ Example response:
 {
   "id": 57,
   "username": "service_account_6018816a18e515214e0c34c2b33523fc",
+  "public_email": "",
   "name": "Updated Service Account",
   "email": "service_account_<random_hash>@noreply.gitlab.example.com",
+  "external": true,
   "unconfirmed_email": "custom_email@example.com"
 }
 ```
@@ -200,8 +212,9 @@ Example response:
 
 {{< /history >}}
 
-Group service accounts are owned by a specific group and can be invited to the group where they were
-created or to any descendant subgroups or projects. They cannot be invited to ancestor groups.
+Group service accounts are owned by a specific group. A service account created in a top-level group
+can be invited to any group or project on the instance. A service account created in a subgroup can
+be invited only to that subgroup and its descendant subgroups or projects.
 
 Prerequisites:
 
@@ -250,17 +263,68 @@ Example response:
   {
     "id": 57,
     "username": "service_account_group_345_<random_hash>",
+    "public_email": "",
     "name": "Service account user",
     "email": "service_account_group_345_<random_hash>@noreply.gitlab.example.com"
   },
   {
     "id": 58,
     "username": "service_account_group_345_<random_hash>",
+    "public_email": "",
     "name": "Service account user",
     "email": "service_account_group_345_<random_hash>@noreply.gitlab.example.com",
     "unconfirmed_email": "custom_email@example.com"
   }
 ]
+```
+
+### Retrieve a group service account
+
+Retrieves a single service account in a specified group.
+
+```plaintext
+GET /groups/:id/service_accounts/:user_id
+```
+
+Supported attributes:
+
+| Attribute | Type              | Required | Description |
+| --------- | ----------------- | -------- | ----------- |
+| `id`      | integer or string | yes      | The ID or [URL-encoded path of the target group](rest/_index.md#namespaced-paths). |
+| `user_id` | integer           | yes      | The ID of the service account. |
+
+If successful, returns [`200 OK`](rest/troubleshooting.md#status-codes) and the following response attributes:
+
+| Attribute           | Type    | Description |
+| ------------------- | ------- | ----------- |
+| `email`             | string  | Email address of the service account. |
+| `id`                | integer | ID of the service account. |
+| `name`              | string  | Name of the service account. |
+| `public_email`      | string  | Public email address of the service account. |
+| `unconfirmed_email` | string  | Email address awaiting confirmation. Returned only when a confirmation is pending. |
+| `username`          | string  | Username of the service account. |
+
+Returns `404 Not Found` if the service account does not exist in the group, and `400 Bad Request` if the user
+exists in the group but is not a service account.
+
+Example request:
+
+```shell
+curl --request GET \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
+  --url "https://gitlab.example.com/api/v4/groups/345/service_accounts/57"
+```
+
+Example response:
+
+```json
+{
+  "id": 57,
+  "username": "service_account_group_345_6018816a18e515214e0c34c2b33523fc",
+  "public_email": "",
+  "name": "Service account user",
+  "email": "service_account_group_345_6018816a18e515214e0c34c2b33523fc@noreply.gitlab.example.com"
+}
 ```
 
 ### Create a group service account
@@ -285,7 +349,7 @@ Supported attributes:
 | `id`       | integer or string | yes      | ID or [URL-encoded path](rest/_index.md#namespaced-paths) of a group. |
 | `name`     | string         | no       | User account name. If not specified, uses `Service account user`. |
 | `username` | string         | no       | User account username. If not specified, generates a name prepended with `service_account_group_`. |
-| `email`    | string         | no       | Email of the user account. If not specified, generates an email prepended with `service_account_group_`. Custom email addresses require confirmation, unless the group has a matching [verified domain](../user/enterprise_user/_index.md#manage-group-domains) or email confirmation settings are [turned off](../administration/settings/sign_up_restrictions.md#confirm-user-email). |
+| `email`    | string         | no       | Email of the user account. If not specified, generates an email prepended with `service_account_group_`. Custom email addresses require confirmation, unless the top-level group has a matching [verified domain](../user/enterprise_user/_index.md#manage-group-domains) or email confirmation settings are [turned off](../administration/settings/sign_up_restrictions.md#confirm-user-email). |
 
 Example request:
 
@@ -302,6 +366,7 @@ Example response:
 {
   "id": 57,
   "username": "service_account_group_345_6018816a18e515214e0c34c2b33523fc",
+  "public_email": "",
   "name": "Service account user",
   "email": "custom_email@example.com"
 }
@@ -335,7 +400,7 @@ Parameters:
 | `user_id`  | integer        | yes      | The ID of the service account. |
 | `name`     | string         | no       | Name of the user. |
 | `username` | string         | no       | Username of the user. |
-| `email`    | string         | no       | Email of the user account. Custom email addresses require confirmation, unless the group has a matching [verified domain](../user/enterprise_user/_index.md#manage-group-domains) or email confirmation settings are [turned off](../administration/settings/sign_up_restrictions.md#confirm-user-email). |
+| `email`    | string         | no       | Email of the user account. Custom email addresses require confirmation, unless the top-level group has a matching [verified domain](../user/enterprise_user/_index.md#manage-group-domains) or email confirmation settings are [turned off](../administration/settings/sign_up_restrictions.md#confirm-user-email). |
 
 Example request:
 
@@ -352,6 +417,7 @@ Example response:
 {
   "id": 57,
   "username": "service_account_group_345_6018816a18e515214e0c34c2b33523fc",
+  "public_email": "",
   "name": "Updated Service Account",
   "email": "service_account_group_345_<random_hash>@noreply.gitlab.example.com",
   "unconfirmed_email": "custom_email@example.com"
@@ -393,6 +459,9 @@ curl --request DELETE \
 {{< history >}}
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/526924) in GitLab 17.11.
+- `last_used_ips` in the response [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/250307) in GitLab 19.4.
+- `all` value for the `state` attribute [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/260698) in GitLab 19.6.
+- `granular_scopes` in the response [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/633317) in GitLab 19.6.
 
 {{< /history >}}
 
@@ -417,7 +486,7 @@ Supported attributes:
 | `revoked`          | boolean             | no       | If `true`, only returns revoked tokens. |
 | `search`           | string              | no       | If defined, returns tokens that include the specified value in the name. |
 | `sort`             | string              | no       | If defined, sorts the results by the specified value. Possible values: `created_asc`, `created_desc`, `expires_asc`, `expires_desc`, `last_used_asc`, `last_used_desc`, `name_asc`, `name_desc`. |
-| `state`            | string              | no       | If defined, returns tokens with the specified state. Possible values: `active` and `inactive`. |
+| `state`            | string              | no       | If defined, returns tokens with the specified state. Possible values: `active`, `inactive`, or `all`. `all` returns tokens in any state. |
 
 Example request:
 
@@ -442,11 +511,17 @@ Example response:
         ],
         "user_id": 195,
         "last_used_at": null,
+        "last_used_ips": [],
         "active": true,
         "expires_at": null
     }
 ]
 ```
+
+> [!note]
+> For tokens created with granular scopes, the response also includes a
+> `granular_scopes` attribute. For more information, see
+> [List all personal access tokens](personal_access_tokens.md#list-all-personal-access-tokens).
 
 Example of unsuccessful responses:
 
@@ -454,6 +529,12 @@ Example of unsuccessful responses:
 - `404 Group Not Found`
 
 ### Create a personal access token for a group service account
+
+{{< history >}}
+
+- `last_used_ips` in the response [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/250307) in GitLab 19.4.
+
+{{< /history >}}
 
 Creates a personal access token for an existing service account in a specified group.
 
@@ -470,7 +551,7 @@ Parameters:
 | `name`        | string         | yes      | Name of personal access token. |
 | `description` | string         | no       | Description of personal access token. |
 | `scopes`      | array          | yes      | Array of approved scopes. For a list of possible values, see [access token scopes](../security/tokens/access_token_scopes.md). |
-| `expires_at`  | date           | no       | Expiration date of the access token in ISO format (`YYYY-MM-DD`). If not specified, the date is set to the [maximum allowable lifetime limit](../user/profile/personal_access_tokens.md#access-token-expiration). |
+| `expires_at`  | date           | no       | Expiration date of the access token in ISO format (`YYYY-MM-DD`). If not specified and the token requires an expiration date, defaults to the [maximum allowable lifetime limit](../user/profile/personal_access_tokens.md#access-token-expiration). If not required, the token has no expiration date. |
 
 Example request:
 
@@ -493,6 +574,7 @@ Example response:
   "scopes":["api"],
   "user_id":71,
   "last_used_at":null,
+  "last_used_ips":[],
   "active":true,
   "expires_at":"2024-06-12",
   "token":"<token_value>"
@@ -540,6 +622,13 @@ Other possible responses:
 
 ### Rotate a personal access token for a group service account
 
+{{< history >}}
+
+- `last_used_ips` in the response [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/250307) in GitLab 19.4.
+- `granular_scopes` in the response [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/632896) in GitLab 19.5.
+
+{{< /history >}}
+
 Rotates a specified personal access token for an existing service account in a specified group. This revokes the existing token and creates a new token with the same name, description, and scopes.
 
 ```plaintext
@@ -553,7 +642,7 @@ Parameters:
 | `id`         | integer or string | yes      | The ID or [URL-encoded path of the target group](rest/_index.md#namespaced-paths). |
 | `user_id`    | integer        | yes      | The ID of the service account. |
 | `token_id`   | integer        | yes      | The ID of the token. |
-| `expires_at` | date           | no       | Expiration date of the access token in ISO format (`YYYY-MM-DD`). [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/505671) in GitLab 17.9. If the token requires an expiration date, defaults to one week. If not required, defaults to the [maximum allowable lifetime limit](../user/profile/personal_access_tokens.md#access-token-expiration). |
+| `expires_at` | date           | no       | Expiration date of the access token in ISO format (`YYYY-MM-DD`). [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/505671) in GitLab 17.9. If the token requires an expiration date, defaults to one week. If not required, the token has no expiration date. |
 
 Example request:
 
@@ -574,11 +663,17 @@ Example response:
   "scopes":["api"],
   "user_id":71,
   "last_used_at":null,
+  "last_used_ips":[],
   "active":true,
   "expires_at":"2023-06-20",
   "token":"<token_value>"
 }
 ```
+
+> [!note]
+> Rotating a token with granular scopes returns those scopes in a `granular_scopes` attribute
+> on the new token. For more information, see
+> [List all personal access tokens](personal_access_tokens.md#list-all-personal-access-tokens).
 
 ## Project service accounts
 
@@ -632,17 +727,67 @@ Example response:
   {
     "id": 57,
     "username": "service_account_project_345_<random_hash>",
+    "public_email": "",
     "name": "Service account user",
     "email": "service_account_project_345_<random_hash>@noreply.gitlab.example.com"
   },
   {
     "id": 58,
     "username": "service_account_project_345_<random_hash>",
+    "public_email": "",
     "name": "Service account user",
     "email": "service_account_project_345_<random_hash>@noreply.gitlab.example.com",
     "unconfirmed_email": "custom_email@example.com"
   }
 ]
+```
+
+### Retrieve a project service account
+
+Retrieves a single service account in a specified project.
+
+```plaintext
+GET /projects/:id/service_accounts/:user_id
+```
+
+Supported attributes:
+
+| Attribute | Type              | Required | Description |
+| --------- | ----------------- | -------- | ----------- |
+| `id`      | integer or string | yes      | The ID or [URL-encoded path of the target project](rest/_index.md#namespaced-paths). |
+| `user_id` | integer           | yes      | The ID of the service account. |
+
+If successful, returns [`200 OK`](rest/troubleshooting.md#status-codes) and the following response attributes:
+
+| Attribute           | Type    | Description |
+| ------------------- | ------- | ----------- |
+| `email`             | string  | Email address of the service account. |
+| `id`                | integer | ID of the service account. |
+| `name`              | string  | Name of the service account. |
+| `public_email`      | string  | Public email address of the service account. |
+| `unconfirmed_email` | string  | Email address awaiting confirmation. Returned only when a confirmation is pending. |
+| `username`          | string  | Username of the service account. |
+
+Returns `404 Not Found` if the service account does not exist in the project.
+
+Example request:
+
+```shell
+curl --request GET \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
+  --url "https://gitlab.example.com/api/v4/projects/345/service_accounts/57"
+```
+
+Example response:
+
+```json
+{
+  "id": 57,
+  "username": "service_account_project_345_6018816a18e515214e0c34c2b33523fc",
+  "public_email": "",
+  "name": "Service account user",
+  "email": "service_account_project_345_6018816a18e515214e0c34c2b33523fc@noreply.gitlab.example.com"
+}
 ```
 
 ### Create a project service account
@@ -660,7 +805,7 @@ Supported attributes:
 | `id`       | integer or string | yes      | ID or [URL-encoded path](rest/_index.md#namespaced-paths) of a project |
 | `name`     | string         | no       | User account name. If not specified, uses `Service account user`. |
 | `username` | string         | no       | User account username. If not specified, generates a name prepended with `service_account_project_`. |
-| `email`    | string         | no       | Email of the user account. If not specified, generates an email prepended with `service_account_project_`. Custom email addresses require confirmation, unless the group has a matching [verified domain](../user/enterprise_user/_index.md#manage-group-domains) or email confirmation settings are [turned off](../administration/settings/sign_up_restrictions.md#confirm-user-email). |
+| `email`    | string         | no       | Email of the user account. If not specified, generates an email prepended with `service_account_project_`. Custom email addresses require confirmation, unless the top-level group has a matching [verified domain](../user/enterprise_user/_index.md#manage-group-domains) or email confirmation settings are [turned off](../administration/settings/sign_up_restrictions.md#confirm-user-email). |
 
 Example request:
 
@@ -677,6 +822,7 @@ Example response:
 {
   "id": 57,
   "username": "service_account_project_345_6018816a18e515214e0c34c2b33523fc",
+  "public_email": "",
   "name": "Service account user",
   "email": "custom_email@example.com"
 }
@@ -698,7 +844,7 @@ Parameters:
 | `user_id`  | integer        | yes      | The ID of the service account. |
 | `name`     | string         | no       | Name of the user. |
 | `username` | string         | no       | Username of the user. |
-| `email`    | string         | no       | Email of the user account. Custom email addresses require confirmation, unless the group has a matching [verified domain](../user/enterprise_user/_index.md#manage-group-domains) or email confirmation settings are [turned off](../administration/settings/sign_up_restrictions.md#confirm-user-email). |
+| `email`    | string         | no       | Email of the user account. Custom email addresses require confirmation, unless the top-level group has a matching [verified domain](../user/enterprise_user/_index.md#manage-group-domains) or email confirmation settings are [turned off](../administration/settings/sign_up_restrictions.md#confirm-user-email). |
 
 Example request:
 
@@ -715,6 +861,7 @@ Example response:
 {
   "id": 57,
   "username": "service_account_project_345_6018816a18e515214e0c34c2b33523fc",
+  "public_email": "",
   "name": "Updated Service Account",
   "email": "service_account_project_345_<random_hash>@noreply.gitlab.example.com",
   "unconfirmed_email": "custom_email@example.com"
@@ -747,6 +894,14 @@ curl --request DELETE \
 
 ### List all personal access tokens for a project service account
 
+{{< history >}}
+
+- `last_used_ips` in the response [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/250307) in GitLab 19.4.
+- `all` value for the `state` attribute [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/260698) in GitLab 19.6.
+- `granular_scopes` in the response [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/633317) in GitLab 19.6.
+
+{{< /history >}}
+
 Lists all personal access tokens for a service account in a project.
 
 ```plaintext
@@ -768,7 +923,7 @@ Supported attributes:
 | `revoked`          | boolean             | no       | If `true`, only returns revoked tokens. |
 | `search`           | string              | no       | If defined, returns tokens that include the specified value in the name. |
 | `sort`             | string              | no       | If defined, sorts the results by the specified value. Possible values: `created_asc`, `created_desc`, `expires_asc`, `expires_desc`, `last_used_asc`, `last_used_desc`, `name_asc`, `name_desc`. |
-| `state`            | string              | no       | If defined, returns tokens with the specified state. Possible values: `active` and `inactive`. |
+| `state`            | string              | no       | If defined, returns tokens with the specified state. Possible values: `active`, `inactive`, or `all`. `all` returns tokens in any state. |
 
 Example request:
 
@@ -793,11 +948,17 @@ Example response:
         ],
         "user_id": 195,
         "last_used_at": null,
+        "last_used_ips": [],
         "active": true,
         "expires_at": null
     }
 ]
 ```
+
+> [!note]
+> For tokens created with granular scopes, the response also includes a
+> `granular_scopes` attribute. For more information, see
+> [List all personal access tokens](personal_access_tokens.md#list-all-personal-access-tokens).
 
 Example of unsuccessful responses:
 
@@ -805,6 +966,12 @@ Example of unsuccessful responses:
 - `404 Project Not Found`
 
 ### Create a personal access token for a project service account
+
+{{< history >}}
+
+- `last_used_ips` in the response [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/250307) in GitLab 19.4.
+
+{{< /history >}}
 
 Creates a personal access token for an existing service account in a specified project.
 
@@ -821,7 +988,7 @@ Parameters:
 | `name`        | string         | yes      | Name of personal access token. |
 | `description` | string         | no       | Description of personal access token. |
 | `scopes`      | array          | yes      | Array of approved scopes. For a list of possible values, see [access token scopes](../security/tokens/access_token_scopes.md). |
-| `expires_at`  | date           | no       | Expiration date of the access token in ISO format (`YYYY-MM-DD`). If not specified, the date is set to the [maximum allowable lifetime limit](../user/profile/personal_access_tokens.md#access-token-expiration). |
+| `expires_at`  | date           | no       | Expiration date of the access token in ISO format (`YYYY-MM-DD`). If not specified and the token requires an expiration date, defaults to the [maximum allowable lifetime limit](../user/profile/personal_access_tokens.md#access-token-expiration). If not required, the token has no expiration date. |
 
 Example request:
 
@@ -844,6 +1011,7 @@ Example response:
   "scopes":["api"],
   "user_id":71,
   "last_used_at":null,
+  "last_used_ips":[],
   "active":true,
   "expires_at":"2024-06-12",
   "token":"<token_value>"
@@ -885,6 +1053,13 @@ Other possible responses:
 
 ### Rotate a personal access token for a project service account
 
+{{< history >}}
+
+- `last_used_ips` in the response [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/250307) in GitLab 19.4.
+- `granular_scopes` in the response [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/632896) in GitLab 19.5.
+
+{{< /history >}}
+
 Rotates a personal access token for an existing service account in a specified project. This creates a new token valid for one week and revokes any existing tokens.
 
 ```plaintext
@@ -898,7 +1073,7 @@ Parameters:
 | `id`         | integer or string | yes      | The ID or [URL-encoded path of the target project](rest/_index.md#namespaced-paths). |
 | `user_id`    | integer        | yes      | The ID of the service account. |
 | `token_id`   | integer        | yes      | The ID of the token. |
-| `expires_at` | date           | no       | Expiration date of the access token in ISO format (`YYYY-MM-DD`). [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/505671) in GitLab 17.9. If the token requires an expiration date, defaults to one week. If not required, defaults to the [maximum allowable lifetime limit](../user/profile/personal_access_tokens.md#access-token-expiration). |
+| `expires_at` | date           | no       | Expiration date of the access token in ISO format (`YYYY-MM-DD`). [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/505671) in GitLab 17.9. If the token requires an expiration date, defaults to one week. If not required, the token has no expiration date. |
 
 Example request:
 
@@ -919,8 +1094,14 @@ Example response:
   "scopes":["api"],
   "user_id":71,
   "last_used_at":null,
+  "last_used_ips":[],
   "active":true,
   "expires_at":"2023-06-20",
   "token":"<token_value>"
 }
 ```
+
+> [!note]
+> Rotating a token with granular scopes returns those scopes in a `granular_scopes` attribute
+> on the new token. For more information, see
+> [List all personal access tokens](personal_access_tokens.md#list-all-personal-access-tokens).

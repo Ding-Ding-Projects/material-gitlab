@@ -1,7 +1,7 @@
 ---
 stage: Plan
-group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Work Items
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Learn how to manage GitLab issues including editing, moving, closing, bulk operations, and using various issue features like assignees, health status, and automation.
 title: Manage issues
 ---
@@ -59,7 +59,7 @@ To edit an issue:
 
 {{< collapsible title="Model information" >}}
 
-- LLM: Anthropic [Claude 3.5 Sonnet](https://console.cloud.google.com/vertex-ai/publishers/anthropic/model-garden/claude-3-5-sonnet)
+- Default LLM: Anthropic [Claude Sonnet 4.6](https://console.cloud.google.com/agent-platform/publishers/anthropic/model-garden/claude-sonnet-4-6)
 - Not available on GitLab Duo with self-hosted models
 
 {{< /collapsible >}}
@@ -79,7 +79,7 @@ Generate a detailed description for an issue based on a short summary you provid
 
 Prerequisites:
 
-- You must belong to at least one group with the [experiment and beta features setting](../../gitlab_duo/turn_on_off.md#turn-on-beta-and-experimental-features) enabled.
+- You must belong to at least one group with the [experiment and beta features setting](../../gitlab_duo/turn_on_off.md#turn-on-beta-and-experimental-features) turned on.
 - You must have permission to create an issue.
 - Only available for the plain text editor.
 - Only available when creating a new issue.
@@ -89,7 +89,7 @@ Prerequisites:
 To generate an issue description:
 
 1. Create a new issue.
-1. Above the **Description** field, select **GitLab Duo** ({{< icon name="tanuki-ai" >}}) > **Generate issue description**.
+1. Above the **Description** text box, select **GitLab Duo** ({{< icon name="tanuki-ai" >}}) > **Generate issue description**.
 1. Write a short description and select **Submit**.
 
 The issue description is replaced with AI-generated text.
@@ -149,7 +149,20 @@ When you move an issue, it's closed and copied to the target project.
 The original issue is not deleted. A [system note](../system_notes.md), which indicates
 where it came from and went to, is added to both issues.
 
-Be careful when moving an issue to a project with different access rules. Before moving the issue, make sure it does not contain sensitive data.
+GitLab also copies files attached to the issue's description or comments to the target
+project. Because [uploaded files are scoped to a project](../../../security/user_file_uploads.md),
+GitLab creates each copy with a new URL secret in the target project:
+
+- Direct links to the original attachment URLs return a `404` error.
+- The copied files are listed in the target project's
+  [Markdown uploads](../../../api/project_markdown_uploads.md), not the source project's.
+
+The move also copies all of the issue's comments to the target project, including
+[internal notes](../../discussions/_index.md#add-an-internal-note).
+
+> [!warning]
+> Members of the target project with the Planner, Reporter, Developer, Maintainer, or Owner role can view the copied internal notes.
+> Before you move an issue to a project with different access rules, ensure the issue, including its internal notes, does not contain sensitive data.
 
 Prerequisites:
 
@@ -258,6 +271,7 @@ Any nested task list items are moved up a nested level.
 {{< history >}}
 
 - Minimum role to reorder list items in the issue description [changed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/169256) from Reporter to Planner in GitLab 17.7.
+- Canceling of list item drag operations with <kbd>Esc</kbd> [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/248854) in GitLab 19.3.
 
 {{< /history >}}
 
@@ -276,6 +290,8 @@ To reorder list items, when viewing an issue:
 1. Select and hold the grip icon.
 1. Drag the row to the new position in the list.
 1. Release the grip icon.
+
+To cancel reordering, press <kbd>Esc</kbd> before releasing the grip icon.
 
 ## Close an issue
 
@@ -335,30 +351,38 @@ For example, if you include `Closes #4, #6, Related to #5` in a merge request
 description:
 
 - Issues `#4` and `#6` are closed automatically when the MR is merged.
-- Issue `#5` is marked as a [related issue](related_issues.md), but it's not closed automatically.
+- Issue `#5` is marked as a [related issue](../../work_items/linked_items.md), but it's not closed automatically.
 
 Alternatively, when you [create a merge request from an issue](../merge_requests/creating_merge_requests.md#from-an-issue),
 it inherits the issue's milestone and labels.
 
-For performance reasons, automatic issue closing is disabled for the very first
+For performance reasons, automatic issue closing is turned off for the very first
 push from an existing repository.
 
 #### User responsibility when merging
 
 When you merge a merge request, it's your responsibility to check that it's appropriate for any targeted issues
 to close. Users can include issue closing patterns in the merge request description, and also in the body
-of a commit message. Closing messages in commit messages are easy to miss. In both cases, the merge request widget
+of a commit message. Closing messages in commit messages are less visible. In both cases, the merge request widget
 shows information about the issue to close on merge:
 
 ![This merge request closes issue #2754.](img/closing_pattern_v17_4.png)
 
-When you merge a merge request, GitLab checks that you have permission to close the targeted issues.
+When you merge a merge request, GitLab checks that you have permission to close the issues targeted by a
+closing pattern.
 In public repositories, this check is important, because external users can create both merge requests
 and commits that contain closing patterns. When you are the user who merges, it's important
 that you are aware of the effects the merge has on both the code and issues in your project.
 
-When [auto-merge](../merge_requests/auto_merge.md) is enabled for a merge request, no further changes can be made to
-the list of issues that will be automatically closed.
+You can also link an issue to a merge request without a closing pattern.
+Use the GraphQL API, or the merge request's **Work items** widget.
+For links created either way, GitLab checks your permissions when you create the link, not when the
+merge request merges.
+The link persists, so the issue still closes on merge, even if you lose access to the issue's project.
+For more information, see [link work items manually](../../work_items/_index.md#link-work-items-manually).
+
+When [auto-merge](../merge_requests/auto_merge.md) is turned on for a merge request, no further changes can be made to
+the list of issues that are automatically closed.
 
 #### Default closing pattern
 
@@ -397,7 +421,7 @@ and https://gitlab.example.com/group/otherproject/-/issues/23.
 ```
 
 The previous commit message closes `#18`, `#19`, `#20`, and `#21` in the project this commit is pushed to,
-as well as `#22` and `#23` in `group/otherproject`. `#17` is not closed as it does
+and `#22` and `#23` in `group/otherproject`. `#17` is not closed as it does
 not match the pattern.
 
 You can use the closing patterns in multi-line commit messages or one-liners
@@ -409,16 +433,48 @@ The default issue closing pattern regex:
 \b((?:[Cc]los(?:e[sd]?|ing)|\b[Ff]ix(?:e[sd]|ing)?|\b[Rr]esolv(?:e[sd]?|ing)|\b[Ii]mplement(?:s|ed|ing)?)(:?) +(?:(?:issues? +)?%{issue_ref}(?:(?: *,? +and +| *,? *)?)|([A-Z][A-Z0-9_]+-\d+))+)
 ```
 
+#### Prevent negated keywords from closing issues
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/273985) in GitLab 19.7 [with a feature flag](../../../administration/feature_flags/_index.md) named `ignore_negated_issue_closing_keywords`. Disabled by default.
+- [Generally available](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/282983) in GitLab 19.8. Feature flag `ignore_negated_issue_closing_keywords` removed.
+
+{{< /history >}}
+
+Prevent a closing keyword from closing issues when the keyword directly follows `not`, `cannot`,
+`never`, or a word that ends in `n't`.
+For example, `This doesn't fix #24` does not close `#24`.
+A single line break between the words has the same effect, but a blank line does not.
+Other phrasing, like `doesn't fully fix #24`, still closes the issue.
+
+The setting is off by default, so negated keywords still close issues until you turn it on.
+The setting covers merge requests and commits in your project, even for issues in other projects.
+The check also applies to a
+[custom issue closing pattern](../../../administration/issue_closing_pattern.md).
+
+Prerequisites:
+
+- The Maintainer or Owner role for the project.
+
+To ignore negated closing keywords:
+
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="Repository" >}}.
+1. Expand {{< ui text="Branch defaults" >}}.
+1. Select the {{< ui text="ProjectSettings|Ignore negated closing keywords" >}} checkbox.
+1. Select {{< ui text="Save changes" >}}.
+
 #### Disable automatic issue closing
 
-You can disable the automatic issue closing feature on a per-project basis
+You can turn off the automatic issue closing feature on a per-project basis
 in the [project's settings](#disable-automatic-issue-closing).
 
 Prerequisites:
 
 - You must have the Maintainer or Owner role for the project.
 
-To disable automatic issue closing:
+To turn off automatic issue closing:
 
 1. In the top bar, select **Search or go to** and find your project.
 1. In the left sidebar, select **Settings** > **Repository**.
@@ -430,7 +486,7 @@ Referenced issues are still displayed, but are not closed automatically.
 
 Changing this setting applies only to new merge requests or commits. Already
 closed issues remain as they are.
-Disabling automatic issue closing only applies to issues in the project where the setting was disabled.
+Turning off automatic issue closing only applies to issues in the project where the setting was turned off.
 Merge requests and commits in this project can still close another project's issues.
 
 #### Customize the issue closing pattern
@@ -473,6 +529,7 @@ This setting is remembered and affects all issues, tasks, epics, objectives, and
 {{< history >}}
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/181184) in GitLab 17.10.
+- [Moved](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/275811) from the actions menu to the page header in GitLab 19.7.
 
 {{< /history >}}
 
@@ -480,14 +537,13 @@ Issue attributes are shown in a sidebar to the right of the description when spa
 
 To hide the sidebar and increase space for the description:
 
-1. On an issue, in the upper-right corner, select **More actions** ({{< icon name="ellipsis_v" >}}).
-1. Select **Hide sidebar**.
+- On an issue, in the upper-right corner, select {{< ui text="Hide sidebar" >}} ({{< icon name="sidebar-right" >}}).
 
 This setting is remembered and affects all issues, tasks, epics, objectives, and key results.
 
-To show the sidebar again:
+To show the sidebar again, select {{< ui text="Show sidebar" >}} ({{< icon name="sidebar-right" >}}).
 
-- Repeat the previous steps and select **Show sidebar**.
+On narrow screens, the sidebar appears below the description, and you cannot hide it.
 
 ## Delete an issue
 
@@ -500,6 +556,10 @@ To show the sidebar again:
 Prerequisites:
 
 - You must have the Planner or Owner role for a project.
+
+> [!warning]
+> Deleting an issue is permanent and cannot be reversed.
+> In GitLab Ultimate, the audit event for the deletion is available only through [audit event streaming](../../compliance/audit_event_streaming.md).
 
 To delete an issue:
 
@@ -576,7 +636,7 @@ The following issue metadata is copied to the epic:
 Prerequisites:
 
 - The project to which the issue belongs must be in a group.
-- You must have the Planner, Reporter, Developer, Maintainer, or Owner role the project's immediate parent group.
+- You must have the Planner, Reporter, Developer, Maintainer, or Owner role for the project's immediate parent group.
 - You must either:
   - Have the Planner, Reporter, Developer, Maintainer, or Owner role for the project.
   - Be the author of the issue.
@@ -658,10 +718,9 @@ The following sections describe how to work with the issue list.
 
 {{< history >}}
 
-- OR filtering [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/23532) in GitLab 15.6 [with a feature flag](../../../administration/feature_flags/_index.md) named `or_issuable_queries`. Disabled by default.
-- OR filtering [enabled on GitLab.com and GitLab Self-Managed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/104292) in GitLab 15.9.
 - OR filtering [generally available](https://gitlab.com/gitlab-org/gitlab/-/issues/296031) in GitLab 17.0. Feature flag `or_issuable_queries` removed.
 - Filtering the list of issues by custom status or the parent item [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/520791) in GitLab 18.7.
+- Filtering by created date, closed date, due date, and updated date [generally available](https://gitlab.com/gitlab-org/gitlab/-/issues/17758) in GitLab 19.4. Feature flag `issue_date_filter` removed.
 
 {{< /history >}}
 
@@ -673,8 +732,11 @@ To filter the list of issues:
    The following filters are available:
    - Assignee
    - Author
+   - Closed date
    - Confidential
    - [Contact](../../crm/_index.md)
+   - Created date
+   - Due date
    - [Health](#health-status)
    - Iteration
    - Label
@@ -687,6 +749,7 @@ To filter the list of issues:
    - Status
    - Subscribed
    - Type
+   - Updated date
    - Weight
    - [Custom fields](../../work_items/custom_fields.md)
 1. Select or type the operator to use for filtering the attribute. The following operators are
@@ -699,13 +762,15 @@ To filter the list of issues:
      GitLab shows issues where either `Sidney`, `Zhang`, or both of them are assignees.
 1. Enter the text to filter the attribute by.
    You can filter some attributes by **None** or **Any**.
+   The {{< ui text="SearchToken|Assignee" >}} and {{< ui text="Author" >}} dropdown lists show only active users.
+   To filter by a blocked or deactivated user, type their username without the `@`.
 1. Repeat this process to filter by multiple attributes. Multiple attributes are joined by a logical
    `AND`.
 1. Press <kbd>Enter</kbd> or select the search icon ({{< icon name="search" >}}).
 
 #### Filter by title or description
 
-To filter the list issues for text in a title or description:
+To filter the list of issues for text in a title or description:
 
 1. In the top bar, select **Search or go to** and find your project.
 1. In the left sidebar, select **Plan** > **Work items**, then filter by **Type** = **Issue**.
@@ -765,6 +830,26 @@ To open the issue in full view:
 
 To always open issues in full page view, [configure your list display preferences](../../work_items/_index.md#configure-list-display-preferences).
 
+### Subscribe to an RSS feed of the issue list
+
+You can subscribe to an RSS feed of the issue list. The feed reflects any filters
+applied to the list.
+
+To subscribe to an RSS feed of a project's issue list:
+
+1. In the top bar, select **Search or go to** and find your project.
+1. In the left sidebar, select **Plan** > **Work items**, then filter by **Type** = **Issue**.
+1. Optional. Apply any filters.
+1. In the upper-right corner, select **Actions** ({{< icon name="ellipsis_v" >}}) > **Subscribe to RSS feed**.
+
+To subscribe to an RSS feed of a group's issue list, follow the same steps. In the top bar,
+select **Search or go to** and find your group instead of a project. For your personal issue
+list, in the left sidebar, select **Your work** > **Work items**, then use the same
+**Actions** > **Subscribe to RSS feed**.
+
+The feed URL contains a [feed token](../../../security/tokens/_index.md#feed-token) that
+authenticates you as the feed reader.
+
 ## Copy issue reference
 
 To refer to an issue elsewhere in GitLab, you can use its full URL or a short reference, which looks like
@@ -821,9 +906,9 @@ To change the assignee on an issue:
 
 1. In the top bar, select **Search or go to** and find your project.
 1. In the left sidebar, select **Plan** > **Work items**, then filter by **Type** = **Issue** and select your issue.
-1. In the right sidebar, in the **Assignees** section, select **Edit**.
-1. From the dropdown list, select the user to add as an assignee.
-1. Select any area outside the dropdown list.
+1. In the right sidebar, in the **Assignee** or **Assignees** section, select **Edit**.
+1. From the dropdown list, select the users to assign.
+1. Select **Apply**, or select any area outside the dropdown list.
 
 The assignee is changed without having to refresh the page.
 
@@ -880,7 +965,7 @@ You can see the issue's health status in:
 - Epic's **Child items** section
 - Issue cards in issue boards
 
-After an issue is closed, its health status can't be edited and the **Edit** button becomes disabled
+After an issue is closed, its health status can't be edited and **Edit** is not available
 until the issue is reopened.
 
 You can also set and clear health statuses using the [`/health_status`](../quick_actions.md#health_status) and [`/clear_health_status`](../quick_actions.md#clear_health_status)
@@ -959,7 +1044,7 @@ For more information, see [GitLab Status Page](../../../operations/incident_mana
 You can also use quick actions to manage issues.
 
 Some actions don't have corresponding UI buttons yet.
-You can do the following **only by using quick actions**:
+You can do the following only by using quick actions:
 
 - [Add or remove a Zoom meeting](associate_zoom_meeting.md) ([`/zoom` and `/remove_zoom`](../quick_actions.md#zoom)).
 - [Publish an issue](#publish-an-issue) ([`/publish`](../quick_actions.md#publish)).

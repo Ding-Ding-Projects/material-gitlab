@@ -27,7 +27,8 @@ export default {
     },
     hasDependencyPaths: {
       type: Boolean,
-      required: true,
+      required: false,
+      default: false,
     },
   },
   emits: ['click-dependency-path'],

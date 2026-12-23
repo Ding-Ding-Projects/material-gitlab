@@ -14,6 +14,8 @@ query GroupScannerDetailsProjects(
   $attributeFilters: [AttributeFilterInput!]
   $sortBy: SortableAnalyzerType
   $canReadAttributes: Boolean!
+  $includeSubgroups: Boolean!
+  $showCapabilities: Boolean = false
 ) {
   namespaceSecurityProjects(
     namespaceId: $namespaceId
@@ -26,7 +28,7 @@ query GroupScannerDetailsProjects(
     vulnerabilityCountFilters: $vulnerabilityCountFilters
     attributeFilters: $attributeFilters
     sortBy: $sortBy
-    includeSubgroups: true
+    includeSubgroups: $includeSubgroups
   ) {
     pageInfo {
       hasNextPage
@@ -39,6 +41,7 @@ query GroupScannerDetailsProjects(
       avatarUrl
       name
       fullPath
+      webPath
       group {
         id
         name
@@ -62,6 +65,15 @@ query GroupScannerDetailsProjects(
           id
           name
           color
+        }
+      }
+      duoFeaturesEnabled @include(if: $showCapabilities)
+      triageAndRemediationCoverage @include(if: $showCapabilities) {
+        capabilities {
+          triggerType
+          enabled
+          runMode
+          flowStatus
         }
       }
     }

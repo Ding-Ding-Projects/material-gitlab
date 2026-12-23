@@ -10,6 +10,7 @@ import { FRAMEWORKS_FILTER_VALUE_NO_FRAMEWORK } from '../../../constants';
 import FrameworkBadge from '../framework_badge.vue';
 
 export default {
+  name: 'ComplianceFrameworkToken',
   components: {
     BaseToken,
     GlFilteredSearchSuggestion,

@@ -9,12 +9,10 @@ module Security
         @version = version
       end
 
-      # Wraps each match as `{ advisory: ... }` (not a bare boolean) so the audit
-      # event can report what flagged the package.
+      # @return [Array<Hash{Symbol => PackageMetadata::API::MalwareAdvisory}>] one `{ advisory: }` per match
       def execute
-        PackageMetadata::MalwareAdvisoriesFinder
-          .new(name: name, purl_type: purl_type, version: version)
-          .execute
+        PackageMetadata::API # rubocop:disable Gitlab/PackageMetadataBoundary -- Reviewed PMDB reader, through PackageMetadata::API
+          .malware_affected_packages_for_package(name: name, purl_type: purl_type, version: version)
           .map { |affected_package| { advisory: affected_package.malware_advisory } }
       end
 

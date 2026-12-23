@@ -14,7 +14,6 @@ module Gitlab
       primary_internal_url
       node_enabled
       proxy_extra_data
-      verification_max_capacity
     ].freeze
 
     API_SCOPE = 'geo_api'
@@ -27,7 +26,6 @@ module Gitlab
     REPLICATOR_CLASSES = [
       ::Geo::AbuseReportUploadReplicator,
       ::Geo::AchievementUploadReplicator,
-      ::Geo::AiVectorizableFileUploadReplicator,
       ::Geo::AlertManagementMetricImageUploadReplicator,
       ::Geo::AppearanceUploadReplicator,
       ::Geo::BulkImportExportUploadUploadReplicator,
@@ -39,6 +37,7 @@ module Gitlab
       ::Geo::DependencyProxyManifestReplicator,
       ::Geo::DesignManagementActionUploadReplicator,
       ::Geo::DesignManagementRepositoryReplicator,
+      ::Geo::DuoWorkflowsSessionFileReplicator,
       ::Geo::GroupUploadReplicator,
       ::Geo::GroupWikiRepositoryReplicator,
       ::Geo::ImportExportUploadUploadReplicator,
@@ -79,6 +78,8 @@ module Gitlab
     PROXY_JWT_VALIDITY_PERIOD = 1.hour
     PROXY_JWT_CACHE_EXPIRY = 30.minutes
 
+    NODE_MEMOIZATION_EXPIRY = 2.minutes
+
     def self.primary_node
       GeoNode.primary_node
     end
@@ -92,7 +93,7 @@ module Gitlab
     end
 
     def self.secondary_nodes
-      strong_memoize(:secondary_nodes) { GeoNode.secondary_nodes }
+      strong_memoize_with_expiration(:secondary_nodes, NODE_MEMOIZATION_EXPIRY) { GeoNode.secondary_nodes }
     end
 
     def self.secondary_node?(node_id)
@@ -100,7 +101,7 @@ module Gitlab
     end
 
     def self.current_node
-      strong_memoize(:current_node) { GeoNode.current_node }
+      strong_memoize_with_expiration(:current_node, NODE_MEMOIZATION_EXPIRY) { GeoNode.current_node }
     end
 
     def self.oauth_authentication
@@ -334,6 +335,12 @@ module Gitlab
       end
     end
 
+    # JWT scope for a repository path, as checked by GitHttpController.
+    # Accepts "/group/repo.git" or "group/repo.git".
+    def self.repository_scope(repository_path)
+      repository_path.delete_prefix('/').delete_suffix('.git')
+    end
+
     def self.license_allows?
       ::License.feature_available?(:geo)
     end
@@ -364,6 +371,9 @@ module Gitlab
     end
 
     def self.expire_cache!
+      clear_memoization(:current_node)
+      clear_memoization(:secondary_nodes)
+
       expire_cache_keys!(CACHE_KEYS)
     end
 
@@ -440,6 +450,11 @@ module Gitlab
       end
     end
 
+    # Unlike its siblings, this includes classes whose replication is disabled.
+    def self.upload_partition_replicator_classes
+      REPLICATOR_CLASSES.select { |replicator| replicator.replicable_group == 'uploads' }
+    end
+
     def self.verification_enabled_replicator_classes
       REPLICATOR_CLASSES.select(&:verification_enabled?)
     end
@@ -454,13 +469,7 @@ module Gitlab
     #
     # @return [Integer] the maximum number of concurrent verification jobs (at least 1)
     def self.verification_concurrency_limit
-      # Cache this value since VerificationBatchWorker calls this method after each
-      # batch completion, which can be frequent when processing many batches.
-      capacity = cache_value(:verification_max_capacity) do
-        GeoNode.current_node.verification_max_capacity
-      end
-
-      [1, capacity].max # at least 1
+      [1, current_node.verification_max_capacity].max # at least 1
     end
 
     def self.uncached_queries(&block)
@@ -496,6 +505,10 @@ module Gitlab
 
     def self.geo_selective_sync_by_organizations_enabled?
       ::Feature.enabled?(:geo_selective_sync_by_organizations, :instance)
+    end
+
+    def self.replica_checksum_comparison_enabled?
+      ::Feature.enabled?(:geo_replica_checksum_comparison, :instance)
     end
   end
 end

@@ -7,11 +7,25 @@ module ArtifactRegistry
   # this concern and expose the organization through #artifact_registry_organization.
   module AcquiresClient
     extend ActiveSupport::Concern
+    include Gitlab::Utils::StrongMemoize
+    include ::ArtifactRegistry::ChecksAvailability
+
+    GO_DEBIAN_RPM_FLAG_DISABLED_MESSAGE = '`artifact_registry_go_debian_rpm` feature flag is disabled.'
 
     private
 
-    def artifact_registry_enabled?
-      ::Feature.enabled?(:artifact_registry_ui, artifact_registry_organization)
+    def artifact_registry_format_enabled?(format)
+      ::ArtifactRegistry::Formats.enabled?(format, artifact_registry_organization)
+    end
+
+    def ensure_artifact_registry_format_enabled!(format)
+      return if artifact_registry_format_enabled?(format)
+
+      raise_resource_not_available_error! GO_DEBIAN_RPM_FLAG_DISABLED_MESSAGE
+    end
+
+    def artifact_registry_packages_readable?(repository)
+      repository.packages? && artifact_registry_format_enabled?(repository.format)
     end
 
     def artifact_registry_client
@@ -19,11 +33,16 @@ module ArtifactRegistry
     end
 
     def artifact_registry_slug
-      artifact_registry_organization.artifact_registry_slug
-    end
+      registry = artifact_registry_organization.artifact_registry_namespace_mapping&.registry
 
-    def artifact_registry_organization
-      raise NotImplementedError, "#{self.class} must implement #artifact_registry_organization"
+      raise_resource_not_available_error! if registry.nil?
+
+      raise registry.to_client_error if registry.is_a?(::ArtifactRegistry::NamespaceMapping::ResolutionFailure)
+
+      raise_resource_not_available_error! unless registry.resolved?
+
+      registry.slug
     end
+    strong_memoize_attr :artifact_registry_slug
   end
 end

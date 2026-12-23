@@ -1,12 +1,9 @@
 <script>
-import { GlBadge, GlLoadingIcon, GlTooltipDirective as GlTooltip } from '@gitlab/ui';
+import { GlBadge, GlLoadingIcon } from '@gitlab/ui';
 import { DEFAULT_STYLING, PRE_SCAN_VERIFICATION_STATUS, STATUS_STYLE_MAP } from '../constants';
 
 export default {
   name: 'PreScanVerificationIcon',
-  directives: {
-    GlTooltip,
-  },
   components: {
     GlBadge,
     GlLoadingIcon,

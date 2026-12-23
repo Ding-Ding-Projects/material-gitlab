@@ -9,6 +9,8 @@ RSpec.describe Resolvers::Projects::JiraProjectsResolver, feature_category: :int
     expect(described_class).to have_nullable_graphql_type(Types::Projects::Services::JiraProjectType.connection_type)
   end
 
+  specify { expect(described_class).to require_graphql_authorizations(:read_integration) }
+
   describe '#resolve' do
     let_it_be(:user) { create(:user) }
     let_it_be(:project) { create(:project) }
@@ -25,7 +27,7 @@ RSpec.describe Resolvers::Projects::JiraProjectsResolver, feature_category: :int
       let_it_be(:jira_integration) { nil }
 
       context 'when user is a maintainer' do
-        before do
+        before_all do
           project.add_maintainer(user)
         end
 
@@ -37,7 +39,7 @@ RSpec.describe Resolvers::Projects::JiraProjectsResolver, feature_category: :int
       let(:jira_integration) { create(:jira_integration, project: project) }
 
       context 'when user is a developer' do
-        before do
+        before_all do
           project.add_developer(user)
         end
 
@@ -45,7 +47,7 @@ RSpec.describe Resolvers::Projects::JiraProjectsResolver, feature_category: :int
       end
 
       context 'when user is a maintainer' do
-        before do
+        before_all do
           project.add_maintainer(user)
         end
 

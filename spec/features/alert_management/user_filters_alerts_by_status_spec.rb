@@ -19,14 +19,14 @@ RSpec.describe 'User filters Alert Management table by status', :js, feature_cat
 
   context 'when a developer displays the alert list and the alert service is enabled they can filter the table by an alert status' do
     it 'shows the alert table items with alert status of Open by default' do
-      expect(page).to have_selector('.gl-table')
+      expect(page).to have_css('.gl-table')
       expect(page).to have_content('Open 3')
     end
 
     it 'shows the alert table items with alert status of Acknowledged' do
       find('.gl-tab-nav-item', text: 'Acknowledged').click
 
-      expect(page).to have_selector('.gl-tab-nav-item-active')
+      expect(page).to have_css('.gl-tab-nav-item-active')
       expect(find('.gl-tab-nav-item-active')).to have_content('Acknowledged 2')
       expect(all('.dropdown-menu-selectable').count).to be(2)
     end
@@ -35,7 +35,7 @@ RSpec.describe 'User filters Alert Management table by status', :js, feature_cat
       find('.gl-tab-nav-item', text: 'Triggered').click
       wait_for_requests
 
-      expect(page).to have_selector('.gl-tab-nav-item-active')
+      expect(page).to have_css('.gl-tab-nav-item-active')
       expect(find('.gl-tab-nav-item-active')).to have_content('Triggered 1')
       expect(all('.dropdown-menu-selectable').count).to be(1)
     end
@@ -44,7 +44,7 @@ RSpec.describe 'User filters Alert Management table by status', :js, feature_cat
       find('.gl-tab-nav-item', text: 'Resolved').click
       wait_for_requests
 
-      expect(page).to have_selector('.gl-tab-nav-item-active')
+      expect(page).to have_css('.gl-tab-nav-item-active')
       expect(find('.gl-tab-nav-item-active')).to have_content('Resolved 0')
       expect(page).to have_content('No alerts to display.')
     end

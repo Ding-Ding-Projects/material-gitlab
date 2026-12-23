@@ -21,8 +21,8 @@ RSpec.describe Projects::MarkForDeletionService, feature_category: :groups_and_p
   end
 
   it 'marks project as marked for deletion', :aggregate_failures do
-    expect(Namespaces::ScheduleAggregationWorker).to receive(:perform_async)
-      .with(project.namespace_id).and_call_original
+    expect(Namespaces::ScheduleAggregationWorker).to receive(:schedule_for)
+      .with(project.namespace).and_call_original
 
     expect(result).to be_success
 
@@ -147,6 +147,29 @@ RSpec.describe Projects::MarkForDeletionService, feature_category: :groups_and_p
     it 'returns error' do
       expect(result).to be_error
       expect(result.message).to eq('Project has already been marked for deletion')
+    end
+  end
+
+  context 'when project deletion is in progress' do
+    before do
+      project.update!(pending_delete: true)
+    end
+
+    it 'returns error without marking the project for deletion' do
+      expect(result).to be_error
+      expect(result.message).to eq('Project deletion is already in progress')
+      expect(project.reload).not_to be_self_deletion_scheduled
+    end
+
+    context 'when the project is also scheduled for deletion' do
+      before do
+        project.update!(marked_for_deletion_at: Date.current)
+      end
+
+      it 'returns the deletion in progress error' do
+        expect(result).to be_error
+        expect(result.message).to eq('Project deletion is already in progress')
+      end
     end
   end
 

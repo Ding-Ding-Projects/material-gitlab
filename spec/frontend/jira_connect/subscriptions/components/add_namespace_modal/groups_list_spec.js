@@ -62,7 +62,7 @@ describe('GroupsList', () => {
 
     wrapper = extendedWrapper(
       shallowMount(GroupsList, {
-        pinia,
+        global: { plugins: [pinia] },
         provide: {
           groupsPath: mockGroupsPath,
         },
@@ -81,31 +81,37 @@ describe('GroupsList', () => {
   const findTopLevelOnlyCheckbox = () => wrapper.findComponent(GlFormCheckbox);
 
   describe('when groups are loading', () => {
-    it('renders loading icon', async () => {
+    beforeEach(async () => {
       fetchGroups.mockReturnValue(new Promise(() => {}));
       createComponent();
 
       await nextTick();
+    });
 
+    it('renders loading icon', () => {
       expect(findGlLoadingIcon().exists()).toBe(true);
     });
   });
 
   describe('when groups fetch fails', () => {
-    it.each`
+    describe.each`
       scenario                      | rejectedValue                                               | expectedMessage
       ${'no response body'}         | ${undefined}                                                | ${'Failed to load groups. Please try again.'}
       ${'a server `errors` field'}  | ${{ response: { data: { errors: 'Insufficient scope' } } }} | ${'Insufficient scope'}
       ${'a server `message` field'} | ${{ response: { data: { message: 'Forbidden' } } }}         | ${'Forbidden'}
-    `('renders $scenario in the alert', async ({ rejectedValue, expectedMessage }) => {
-      fetchGroups.mockRejectedValue(rejectedValue);
-      createComponent();
+    `('with $scenario', ({ rejectedValue, expectedMessage }) => {
+      beforeEach(async () => {
+        fetchGroups.mockRejectedValue(rejectedValue);
+        createComponent();
 
-      await waitForPromises();
+        await waitForPromises();
+      });
 
-      expect(findGlLoadingIcon().exists()).toBe(false);
-      expect(findGlAlert().exists()).toBe(true);
-      expect(findGlAlert().text()).toBe(expectedMessage);
+      it(`renders "${expectedMessage}" in the alert`, () => {
+        expect(findGlLoadingIcon().exists()).toBe(false);
+        expect(findGlAlert().exists()).toBe(true);
+        expect(findGlAlert().text()).toBe(expectedMessage);
+      });
     });
 
     it('reports the error to Sentry', async () => {
@@ -122,12 +128,14 @@ describe('GroupsList', () => {
   describe('with no groups returned', () => {
     const mockEmptyResponse = { data: [] };
 
-    it('renders empty state', async () => {
+    beforeEach(async () => {
       fetchGroups.mockResolvedValue(mockEmptyResponse);
       createComponent();
 
       await waitForPromises();
+    });
 
+    it('renders empty state', () => {
       expect(findGlLoadingIcon().exists()).toBe(false);
       expect(wrapper.text()).toContain('No groups found');
     });
@@ -322,27 +330,30 @@ describe('GroupsList', () => {
         );
       });
 
-      it.each`
+      describe.each`
         scenario                    | searchTerm  | expectedPage | expectedSearchTerm
         ${'preserves current page'} | ${'gi'}     | ${2}         | ${''}
         ${'resets page to 1'}       | ${'gitlab'} | ${1}         | ${'gitlab'}
       `(
-        '$scenario when search term is $searchTerm',
-        ({ searchTerm, expectedPage, expectedSearchTerm }) => {
-          const searchBox = findSearchBox();
-          searchBox.vm.$emit('input', searchTerm);
+        'when search term is $searchTerm',
+        ({ scenario, searchTerm, expectedPage, expectedSearchTerm }) => {
+          beforeEach(() => {
+            findSearchBox().vm.$emit('input', searchTerm);
+          });
 
-          expect(fetchGroups).toHaveBeenLastCalledWith(
-            mockGroupsPath,
-            {
-              minAccessLevel: 40,
-              page: expectedPage,
-              perPage: DEFAULT_GROUPS_PER_PAGE,
-              search: expectedSearchTerm,
-              top_level_only: false,
-            },
-            mockAccessToken,
-          );
+          it(`${scenario}`, () => {
+            expect(fetchGroups).toHaveBeenLastCalledWith(
+              mockGroupsPath,
+              {
+                minAccessLevel: 40,
+                page: expectedPage,
+                perPage: DEFAULT_GROUPS_PER_PAGE,
+                search: expectedSearchTerm,
+                top_level_only: false,
+              },
+              mockAccessToken,
+            );
+          });
         },
       );
     });
@@ -433,7 +444,7 @@ describe('GroupsList', () => {
         findTopLevelOnlyCheckbox().vm.$emit('change', true);
       });
 
-      it('resets page to 1 when toggled', () => {
+      it('resets page to 1', () => {
         expect(fetchGroups).toHaveBeenCalledWith(
           mockGroupsPath,
           {

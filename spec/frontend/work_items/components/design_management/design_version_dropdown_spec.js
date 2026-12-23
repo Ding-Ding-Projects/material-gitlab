@@ -88,28 +88,40 @@ describe('Design management design version dropdown component', () => {
       expect(findListbox().props('toggleText')).toBe('Latest version');
     });
 
-    it('displays latest version text when only 1 version is present', async () => {
-      createComponent({ maxVersions: 1 });
+    describe('when only 1 version is present', () => {
+      beforeEach(async () => {
+        createComponent({ maxVersions: 1 });
 
-      await waitForPromises();
+        await waitForPromises();
+      });
 
-      expect(findListbox().props('toggleText')).toBe('Latest version');
+      it('displays latest version text', () => {
+        expect(findListbox().props('toggleText')).toBe('Latest version');
+      });
     });
 
-    it('displays version text when the current version is not the latest', async () => {
-      createComponent({ $route: designRouteFactory(PREVIOUS_VERSION_ID) });
+    describe('when the current version is not the latest', () => {
+      beforeEach(async () => {
+        createComponent({ $route: designRouteFactory(PREVIOUS_VERSION_ID) });
 
-      await waitForPromises();
+        await waitForPromises();
+      });
 
-      expect(findListbox().props('toggleText')).toBe(`Showing version #1`);
+      it('displays version text', () => {
+        expect(findListbox().props('toggleText')).toBe(`Showing version #1`);
+      });
     });
 
-    it('displays latest version text when the current version is the latest', async () => {
-      createComponent({ $route: designRouteFactory(LATEST_VERSION_ID) });
+    describe('when the current version is the latest', () => {
+      beforeEach(async () => {
+        createComponent({ $route: designRouteFactory(LATEST_VERSION_ID) });
 
-      await waitForPromises();
+        await waitForPromises();
+      });
 
-      expect(findListbox().props('toggleText')).toBe('Latest version');
+      it('displays latest version text', () => {
+        expect(findListbox().props('toggleText')).toBe('Latest version');
+      });
     });
 
     it('should have the same length as apollo query', async () => {
@@ -128,27 +140,31 @@ describe('Design management design version dropdown component', () => {
       expect(wrapper.findAllComponents(TimeAgo)).toHaveLength(mockAllVersions.length);
     });
 
-    it('should update the route when a version is selected', async () => {
-      const originalLocation = window.location.href;
-      setWindowLocation(
-        `${originalLocation}?&or%5Blabel_name%5D%5B%5D=bug&or%5Blabel_name%5D%5B%5D=tech%20debt&not%5Blabel_name%5D%5B%5D=documentation&not%5Blabel_name%5D%5B%5D=feature&first_page_size=20&show=foo`,
-      );
+    describe('when a version is selected', () => {
+      beforeEach(async () => {
+        const originalLocation = window.location.href;
+        setWindowLocation(
+          `${originalLocation}?&or%5Blabel_name%5D%5B%5D=bug&or%5Blabel_name%5D%5B%5D=tech%20debt&not%5Blabel_name%5D%5B%5D=documentation&not%5Blabel_name%5D%5B%5D=feature&first_page_size=20&show=foo`,
+        );
 
-      createComponent();
+        createComponent();
 
-      await waitForPromises();
+        await waitForPromises();
 
-      findListbox().vm.$emit('select', mockAllVersions[1].id);
+        findListbox().vm.$emit('select', mockAllVersions[1].id);
+      });
 
-      expect($router.push).toHaveBeenCalledWith({
-        path: MOCK_ROUTE.path,
-        query: {
-          first_page_size: '20',
-          'not[label_name][]': ['documentation', 'feature'],
-          'or[label_name][]': ['bug', 'tech debt'],
-          show: 'foo',
-          version: '2',
-        },
+      it('should update the route', () => {
+        expect($router.push).toHaveBeenCalledWith({
+          path: MOCK_ROUTE.path,
+          query: {
+            first_page_size: '20',
+            'not[label_name][]': ['documentation', 'feature'],
+            'or[label_name][]': ['bug', 'tech debt'],
+            show: 'foo',
+            version: '2',
+          },
+        });
       });
     });
   });

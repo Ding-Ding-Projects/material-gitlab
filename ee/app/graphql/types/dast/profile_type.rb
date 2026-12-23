@@ -9,6 +9,7 @@ module Types
       connection_type_class Types::CountableConnectionType
 
       authorize :read_on_demand_dast_scan
+      authorize_granular_token permissions: :read_on_demand_dast_scan, boundary: :project, boundary_type: :project
 
       field :id, ::Types::GlobalIDType[::Dast::Profile],
         null: false, description: 'ID of the profile.'
@@ -38,7 +39,7 @@ module Types
         ::Types::Dast::PreScanVerificationType,
         null: true,
         description: 'DAST Pre Scan Verification associated with the site profile. Will always return `null` ' \
-                     'if `dast_on_demand_scans_scheduler` feature flag is disabled.'
+          'if `dast_on_demand_scans_scheduler` feature flag is disabled.'
 
       field :tag_list, [GraphQL::Types::String],
         null: true, description: 'Runner tags associated with the profile.'

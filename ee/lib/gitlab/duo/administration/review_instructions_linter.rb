@@ -101,7 +101,8 @@ module Gitlab
         rescue Psych::SyntaxError => e
           error('E003', "Invalid YAML syntax: #{e.message}")
           nil
-        rescue Psych::Exception => e
+        rescue Psych::Exception, ArgumentError, TypeError => e
+          # Psych raises ArgumentError and TypeError for malformed tags, such as `!float ~`.
           error('E003', "YAML error: #{e.message}")
           nil
         end

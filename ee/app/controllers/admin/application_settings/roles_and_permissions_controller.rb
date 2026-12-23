@@ -4,7 +4,7 @@ module Admin
   module ApplicationSettings
     class RolesAndPermissionsController < Admin::ApplicationController
       include ::GitlabSubscriptions::SubscriptionHelper
-      include ::EE::RolesAndPermissions # rubocop: disable Cop/InjectEnterpriseEditionModule -- EE-only concern
+      include ::RolesAndPermissions
       include ProductAnalyticsTracking
 
       feature_category :user_management

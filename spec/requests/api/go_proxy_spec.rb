@@ -28,9 +28,11 @@ RSpec.describe API::GoProxy, feature_category: :package_registry do
     { sha: [commits[4].sha, commits[5].sha] }
   end
 
-  before do
+  before_all do
     project.add_developer(user)
+  end
 
+  before do
     stub_feature_flags(go_proxy_disable_gomod_validation: false)
 
     modules
@@ -146,8 +148,10 @@ RSpec.describe API::GoProxy, feature_category: :package_registry do
       entries = entries.map { |e| "#{module_name}@#{version}/#{e}" }.to_set
       actual = Set[]
       Zip::InputStream.open(StringIO.new(response.body)) do |zip|
-        while (entry = zip.get_next_entry)
+        entry = zip.get_next_entry
+        while entry
           actual.add(entry.name)
+          entry = zip.get_next_entry
         end
       end
 
@@ -323,7 +327,9 @@ RSpec.describe API::GoProxy, feature_category: :package_registry do
     describe 'package event tracking' do
       let(:module_name) { base }
       let(:resource) { 'v1.0.1.zip' }
-      let(:snowplow_gitlab_standard_context) { { project: project, namespace: project.namespace, user: user, property: 'i_package_golang_user' } }
+      let(:snowplow_gitlab_standard_context) do
+        { project: project, namespace: project.namespace, user: user, property: 'i_package_golang_user' }
+      end
 
       subject { get_resource(user) }
 
@@ -363,10 +369,15 @@ RSpec.describe API::GoProxy, feature_category: :package_registry do
     let_it_be(:base) { "#{Settings.build_gitlab_go_url}/#{project.full_path}" }
 
     let_it_be(:modules) do
-      create(:go_module_commit, :files, project: project,                files: { 'a.go' => "package\a" })
-      create(:go_module_commit, :files, project: project, tag: 'v1.0.0', files: { 'go.mod' => "module not/a/real/module\n" })
-      create(:go_module_commit, :files, project: project,                files: { 'v2/a.go' => "package a\n" })
+      create(:go_module_commit, :files, project: project, files: { 'a.go' => "package\a" })
+      create(:go_module_commit, :files, project: project, tag: 'v1.0.0',
+        files: { 'go.mod' => "module not/a/real/module\n" })
+      create(:go_module_commit, :files, project: project, files: { 'v2/a.go' => "package a\n" })
       create(:go_module_commit, :files, project: project, tag: 'v2.0.0', files: { 'v2/go.mod' => "module #{base}\n" })
+    end
+
+    before_all do
+      project.add_developer(user)
     end
 
     describe 'GET /projects/:id/packages/go/*module_name/@v/list' do
@@ -399,6 +410,10 @@ RSpec.describe API::GoProxy, feature_category: :package_registry do
       create(:go_module_commit, :files,   project: project, files: { 'README.md' => "Hi" })
       create(:go_module_commit, :module,  project: project, tag: 'v1.0.1-prerelease')
       create(:go_module_commit, :package, project: project, tag: 'v1.0.1-Prerelease', path: 'pkg')
+    end
+
+    before_all do
+      project.add_developer(user)
     end
 
     describe 'GET /projects/:id/packages/go/*module_name/@v/list' do

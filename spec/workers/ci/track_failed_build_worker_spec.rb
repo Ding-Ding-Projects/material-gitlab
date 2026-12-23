@@ -7,7 +7,7 @@ RSpec.describe ::Ci::TrackFailedBuildWorker, feature_category: :static_applicati
   let_it_be(:exit_code) { 42 }
   let_it_be(:failure_reason) { "script_failure" }
 
-  subject { described_class.new.perform(build.id, exit_code, failure_reason) }
+  subject(:perform_job) { described_class.new.perform(build.id, exit_code, failure_reason) }
 
   describe '#perform' do
     context 'when a build has failed' do
@@ -17,7 +17,7 @@ RSpec.describe ::Ci::TrackFailedBuildWorker, feature_category: :static_applicati
           .with(build: build, exit_code: exit_code, failure_reason: failure_reason)
           .and_call_original
 
-        subject
+        perform_job
       end
     end
 

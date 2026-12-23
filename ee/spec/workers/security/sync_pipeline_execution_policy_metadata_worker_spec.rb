@@ -65,7 +65,7 @@ RSpec.describe Security::SyncPipelineExecutionPolicyMetadataWorker, '#perform', 
 
       expect(policy.reload.metadata).to match("enforced_scans" => an_array_matching(
         %w[secret_detection dependency_scanning container_scanning sast]
-      ), "prefill_variables" => {})
+      ))
     end
 
     it 'calls AnalyzePipelineExecutionPolicyConfigService and UpdatePipelineExecutionPolicyMetadataService' do
@@ -73,8 +73,7 @@ RSpec.describe Security::SyncPipelineExecutionPolicyMetadataWorker, '#perform', 
         Security::SecurityOrchestrationPolicies::AnalyzePipelineExecutionPolicyConfigService
       ) do |service|
         expect(service).to receive(:execute).and_return(
-          ServiceResponse.success(payload: { enforced_scans: %w[sast],
-                                             prefill_variables: { 'VAR' => { description: 'desc' } } })
+          ServiceResponse.success(payload: { enforced_scans: %w[sast] })
         )
       end
 
@@ -83,11 +82,8 @@ RSpec.describe Security::SyncPipelineExecutionPolicyMetadataWorker, '#perform', 
         execute: ServiceResponse.success
       )
       expect(Security::SecurityOrchestrationPolicies::UpdatePipelineExecutionPolicyMetadataService)
-        .to receive(:new).with(
-          security_policy: policy,
-          enforced_scans: %w[sast],
-          prefill_variables: { 'VAR' => { description: 'desc' } }
-        ).and_return(update_metadata_service)
+        .to receive(:new).with(security_policy: policy, enforced_scans: %w[sast])
+        .and_return(update_metadata_service)
       expect(update_metadata_service).to receive(:execute)
 
       perform
@@ -100,7 +96,7 @@ RSpec.describe Security::SyncPipelineExecutionPolicyMetadataWorker, '#perform', 
         ) do |service|
           allow(service)
             .to receive(:execute).and_return(
-              ServiceResponse.error(message: 'error', payload: { enforced_scans: [], prefill_variables: {} })
+              ServiceResponse.error(message: 'error', payload: { enforced_scans: [] })
             )
         end
       end
@@ -121,7 +117,7 @@ RSpec.describe Security::SyncPipelineExecutionPolicyMetadataWorker, '#perform', 
       it 'persists empty array as metadata' do
         perform
 
-        expect(policy.reload.metadata).to eq("enforced_scans" => [], "prefill_variables" => {})
+        expect(policy.reload.metadata).to eq("enforced_scans" => [])
       end
     end
   end
@@ -130,7 +126,7 @@ RSpec.describe Security::SyncPipelineExecutionPolicyMetadataWorker, '#perform', 
     it 'persists empty array as metadata' do
       perform
 
-      expect(policy.reload.metadata).to eq("enforced_scans" => [], "prefill_variables" => {})
+      expect(policy.reload.metadata).to eq("enforced_scans" => [])
     end
 
     it 'logs the error with application context' do

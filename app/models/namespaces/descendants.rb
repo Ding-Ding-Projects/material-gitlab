@@ -8,6 +8,10 @@ module Namespaces
 
     validates :namespace_id, uniqueness: true
 
+    scope :for_namespace, ->(namespace) { where(namespace_id: namespace) }
+    # Rows the cron worker created but hasn't built yet have empty ids, so they can't be read as outdated data.
+    scope :calculated, -> { where.not(calculated_at: nil) }
+
     def self.expire_for(namespace_ids)
       # Union:
       # - Look up all parent ids including the given ids via traversal_ids
@@ -41,6 +45,13 @@ module Namespaces
         .limit(batch_size)
         .lock('FOR UPDATE SKIP LOCKED')
         .pluck_primary_key
+    end
+
+    def self.up_to_date_self_and_descendant_group_ids(namespace_ids)
+      where(namespace_id: namespace_ids, outdated_at: nil)
+        .limit(namespace_ids.size)
+        .pluck(:namespace_id, :self_and_descendant_group_ids)
+        .to_h
     end
 
     def self.upsert_with_consistent_data(

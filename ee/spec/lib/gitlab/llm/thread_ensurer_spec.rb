@@ -2,11 +2,11 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Llm::ThreadEnsurer, feature_category: :duo_chat do
+RSpec.describe Gitlab::Llm::ThreadEnsurer, feature_category: :chat_engine do
   let_it_be(:user) { create(:user) }
   let_it_be(:organization) { create(:organization) }
 
-  subject(:thread_ensurer) { described_class.new(user, organization) }
+  subject(:thread_ensurer) { described_class.new(user) }
 
   describe '#execute' do
     using RSpec::Parameterized::TableSyntax
@@ -64,6 +64,20 @@ RSpec.describe Gitlab::Llm::ThreadEnsurer, feature_category: :duo_chat do
           conversation_type || :duo_chat_legacy
         )
       end
+    end
+
+    context 'when the thread is in a different organization than the user' do
+      let_it_be(:thread) { create(:ai_conversation_thread, user: user, organization: organization) }
+
+      it 'finds the thread' do
+        expect(thread_ensurer.execute(thread_id: thread.id)).to eq(thread)
+      end
+    end
+
+    it 'creates threads in the organization of the user' do
+      thread = thread_ensurer.execute(conversation_type: :duo_chat, write_mode: true)
+
+      expect(thread.organization).to eq(user.organization)
     end
 
     context 'when conversation_type is duo_chat_legacy but no thread exists' do

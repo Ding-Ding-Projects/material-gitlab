@@ -1,5 +1,7 @@
 import VueApollo from 'vue-apollo';
 import Vue, { nextTick } from 'vue';
+import { cloneDeep } from 'lodash-es';
+import Visibility from 'visibilityjs';
 import { GlLoadingIcon, GlAlert, GlDisclosureDropdownGroup, GlSprintf } from '@gitlab/ui';
 import { logError } from '~/lib/logger';
 import { getSlotFunction } from '~/lib/utils/vue3compat/normalize_render';
@@ -25,6 +27,11 @@ import {
 } from '../../mock_data';
 
 jest.mock('~/lib/logger');
+jest.mock('visibilityjs', () => ({
+  hidden: jest.fn().mockReturnValue(false),
+  change: jest.fn().mockReturnValue('visibility-change-id'),
+  unbind: jest.fn(),
+}));
 
 Vue.use(VueApollo);
 
@@ -157,6 +164,164 @@ describe('workspaces/dropdown_group/components/workspaces_dropdown_group.vue', (
 
     it('does not display empty workspaces message', () => {
       expect(findNoWorkspacesMessage().exists()).toBe(false);
+    });
+  });
+
+  describe('polling', () => {
+    const buildResult = (states) => {
+      const result = cloneDeep(USER_WORKSPACES_LIST_QUERY_RESULT);
+      const { nodes } = result.data.currentUser.workspaces;
+      result.data.currentUser.workspaces.nodes = states.map(([desiredState, actualState], i) => ({
+        ...nodes[i % nodes.length],
+        id: `gid://gitlab/RemoteDevelopment::Workspace/${i + 1}`,
+        desiredState,
+        actualState,
+      }));
+      return result;
+    };
+    const CHANGING_RESULT = buildResult([
+      ['Running', 'Starting'],
+      ['Stopped', 'Stopped'],
+    ]);
+    const SETTLED_RESULT = buildResult([
+      ['Running', 'Running'],
+      ['Stopped', 'Stopped'],
+    ]);
+    const advancePollInterval = async () => {
+      jest.advanceTimersByTime(3000);
+      await waitForPromises();
+    };
+    const setPageHidden = async (hidden) => {
+      Visibility.hidden.mockReturnValue(hidden);
+      Visibility.change.mock.calls.at(-1)[0]();
+      await waitForPromises();
+    };
+
+    afterEach(() => {
+      Visibility.hidden.mockReturnValue(false);
+    });
+
+    describe('when a workspace is changing state', () => {
+      beforeEach(async () => {
+        userWorkspacesListQueryHandler.mockReset();
+        userWorkspacesListQueryHandler.mockResolvedValue(CHANGING_RESULT);
+        createWrapper();
+        await waitForPromises();
+      });
+
+      it('polls the workspaces list', async () => {
+        await advancePollInterval();
+
+        expect(userWorkspacesListQueryHandler).toHaveBeenCalledTimes(2);
+      });
+
+      describe('when the page is hidden', () => {
+        beforeEach(async () => {
+          await setPageHidden(true);
+        });
+
+        it('stops polling', async () => {
+          await advancePollInterval();
+
+          expect(userWorkspacesListQueryHandler).toHaveBeenCalledTimes(1);
+        });
+
+        describe('when the page is visible again', () => {
+          beforeEach(async () => {
+            await setPageHidden(false);
+          });
+
+          it('refetches the workspaces list', () => {
+            expect(userWorkspacesListQueryHandler).toHaveBeenCalledTimes(2);
+          });
+
+          it('resumes polling', async () => {
+            await advancePollInterval();
+
+            expect(userWorkspacesListQueryHandler).toHaveBeenCalledTimes(3);
+          });
+        });
+      });
+    });
+
+    describe('when every workspace has reached its desired state', () => {
+      beforeEach(async () => {
+        userWorkspacesListQueryHandler.mockReset();
+        userWorkspacesListQueryHandler.mockResolvedValue(SETTLED_RESULT);
+        createWrapper();
+        await waitForPromises();
+      });
+
+      it('fetches the workspaces list once', async () => {
+        await advancePollInterval();
+
+        expect(userWorkspacesListQueryHandler).toHaveBeenCalledTimes(1);
+      });
+
+      describe('when the page becomes visible after being hidden', () => {
+        beforeEach(async () => {
+          await setPageHidden(true);
+          userWorkspacesListQueryHandler.mockReturnValue(new Promise(() => {}));
+          await setPageHidden(false);
+        });
+
+        it('refetches the workspaces list', () => {
+          expect(userWorkspacesListQueryHandler).toHaveBeenCalledTimes(2);
+        });
+
+        it('keeps showing the current workspaces while refetching', () => {
+          expect(findLoadingIcon().exists()).toBe(false);
+          expect(findAllWorkspaceItems()).toHaveLength(2);
+        });
+      });
+
+      describe('when the component is mounted again', () => {
+        beforeEach(async () => {
+          wrapper.destroy();
+          userWorkspacesListQueryHandler.mockReturnValue(new Promise(() => {}));
+          createWrapper();
+          await waitForPromises();
+        });
+
+        it('shows the cached workspaces without a loading icon', () => {
+          expect(findLoadingIcon().exists()).toBe(false);
+          expect(findAllWorkspaceItems()).toHaveLength(2);
+        });
+
+        it('refetches the workspaces list', () => {
+          expect(userWorkspacesListQueryHandler).toHaveBeenCalledTimes(2);
+        });
+      });
+    });
+
+    describe('when a changing workspace settles', () => {
+      beforeEach(async () => {
+        userWorkspacesListQueryHandler.mockReset();
+        userWorkspacesListQueryHandler
+          .mockResolvedValueOnce(CHANGING_RESULT)
+          .mockResolvedValue(SETTLED_RESULT);
+        createWrapper();
+        await waitForPromises();
+        await advancePollInterval();
+      });
+
+      it('stops polling', async () => {
+        await advancePollInterval();
+
+        expect(userWorkspacesListQueryHandler).toHaveBeenCalledTimes(2);
+      });
+    });
+
+    describe('when the component is destroyed', () => {
+      beforeEach(async () => {
+        createWrapper();
+        await waitForPromises();
+        wrapper.destroy();
+      });
+
+      it('removes the visibility listener', () => {
+        expect(Visibility.unbind).toHaveBeenCalledWith('visibility-change-id');
+      });
     });
   });
 
@@ -294,11 +459,17 @@ describe('workspaces/dropdown_group/components/workspaces_dropdown_group.vue', (
       );
     });
 
-    it('calls trackEvent method when clicked on "New Workspace" button', () => {
-      const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
-      findNewWorkspaceButton().vm.$emit('click');
+    describe('when clicked on "New Workspace" button', () => {
+      let trackEventSpy;
 
-      expect(trackEventSpy).toHaveBeenCalledWith('click_new_workspace_button', {}, undefined);
+      beforeEach(() => {
+        ({ trackEventSpy } = bindInternalEventDocument(wrapper.element));
+        findNewWorkspaceButton().vm.$emit('click');
+      });
+
+      it('calls trackEvent method', () => {
+        expect(trackEventSpy).toHaveBeenCalledWith('click_new_workspace_button', {}, undefined);
+      });
     });
 
     describe('when gitRef property is provided', () => {

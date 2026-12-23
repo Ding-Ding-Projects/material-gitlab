@@ -22,7 +22,7 @@ module Resolvers
         description: "Search query for groups."
 
       def resolve(**args)
-        return Group.none unless object&.licensed_feature_available?(:security_orchestration_policies)
+        return Group.none unless ::Security::PolicyAvailability.any_available?(object)
 
         ::Security::SecurityProjectGroupFinder
          .new(object, args)

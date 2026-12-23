@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Types::Projects::RepositoryLanguageType do
+RSpec.describe Types::Projects::RepositoryLanguageType, feature_category: :source_code_management do
   specify { expect(described_class.graphql_name).to eq('RepositoryLanguage') }
 
   specify do

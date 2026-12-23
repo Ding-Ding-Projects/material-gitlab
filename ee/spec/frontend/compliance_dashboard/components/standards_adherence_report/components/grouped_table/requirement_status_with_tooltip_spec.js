@@ -143,7 +143,57 @@ describe('RequirementStatusWithTooltip', () => {
         passCount: mockStatus.passCount,
         pendingCount: mockStatus.pendingCount,
         failCount: mockStatus.failCount,
+        notApplicableCount: 0,
       });
+    });
+  });
+
+  describe('when not applicable controls exist', () => {
+    const notApplicableNode = {
+      id: 'status-5',
+      status: 'NOT_APPLICABLE',
+      complianceRequirementsControl: {
+        id: 'control-5',
+        name: 'control-5',
+        controlType: 'internal',
+      },
+    };
+
+    beforeEach(async () => {
+      createComponent({
+        status: {
+          ...mockStatus,
+          notApplicableCount: 1,
+          project: {
+            complianceControlStatus: {
+              nodes: [...mockStatus.project.complianceControlStatus.nodes, notApplicableNode],
+            },
+          },
+          complianceRequirement: {
+            complianceRequirementsControls: {
+              nodes: [
+                ...mockStatus.complianceRequirement.complianceRequirementsControls.nodes,
+                { id: 'control-5' },
+              ],
+            },
+          },
+        },
+      });
+      await waitForPromises();
+      await nextTick();
+    });
+
+    it('passes notApplicableCount to RequirementStatus', () => {
+      expect(findRequirementStatus().props('notApplicableCount')).toBe(1);
+    });
+
+    it('lists not applicable controls after passed controls', () => {
+      expect(findControlList().slice(-4)).toStrictEqual([
+        'Passed controls:',
+        'Control Three',
+        'Not applicable controls:',
+        'control-5',
+      ]);
     });
   });
 
@@ -167,8 +217,10 @@ describe('RequirementStatusWithTooltip', () => {
       });
     });
 
-    it('displays external control names when provided', () => {
-      expect(wrapper.text()).toContain('External Control Name');
+    describe('when external control names are provided', () => {
+      it('displays external control names', () => {
+        expect(wrapper.text()).toContain('External Control Name');
+      });
     });
 
     it('displays fallback label for external controls without names', () => {
@@ -324,50 +376,53 @@ describe('RequirementStatusWithTooltip', () => {
   });
 
   describe('when all controls have same status', () => {
-    it('shows only failed controls section when all are failed', async () => {
-      const allFailedStatus = {
-        ...mockStatus,
-        pendingCount: 0,
-        passCount: 0,
-        failCount: 2,
-        project: {
-          complianceControlStatus: {
-            nodes: [
-              {
-                id: 'status-1',
-                status: 'FAIL',
-                complianceRequirementsControl: {
-                  id: 'control-1',
-                  name: 'control-1',
-                  controlType: 'internal',
+    describe('when all are failed', () => {
+      beforeEach(async () => {
+        const allFailedStatus = {
+          ...mockStatus,
+          pendingCount: 0,
+          passCount: 0,
+          failCount: 2,
+          project: {
+            complianceControlStatus: {
+              nodes: [
+                {
+                  id: 'status-1',
+                  status: 'FAIL',
+                  complianceRequirementsControl: {
+                    id: 'control-1',
+                    name: 'control-1',
+                    controlType: 'internal',
+                  },
                 },
-              },
-              {
-                id: 'status-2',
-                status: 'FAIL',
-                complianceRequirementsControl: {
-                  id: 'control-2',
-                  name: 'control-2',
-                  controlType: 'internal',
+                {
+                  id: 'status-2',
+                  status: 'FAIL',
+                  complianceRequirementsControl: {
+                    id: 'control-2',
+                    name: 'control-2',
+                    controlType: 'internal',
+                  },
                 },
-              },
-            ],
+              ],
+            },
           },
-        },
-        complianceRequirement: {
-          complianceRequirementsControls: {
-            nodes: [{ id: 'control-1' }, { id: 'control-2' }],
+          complianceRequirement: {
+            complianceRequirementsControls: {
+              nodes: [{ id: 'control-1' }, { id: 'control-2' }],
+            },
           },
-        },
-      };
+        };
+        createComponent({ status: allFailedStatus });
+        await waitForPromises();
+        await nextTick();
+      });
 
-      createComponent({ status: allFailedStatus });
-      await waitForPromises();
-      await nextTick();
-
-      expect(findHeaderByText('Failed controls').exists()).toBe(true);
-      expect(findHeaderByText('Pending controls')).toBeUndefined();
-      expect(findHeaderByText('Passed controls')).toBeUndefined();
+      it('shows only failed controls section', () => {
+        expect(findHeaderByText('Failed controls').exists()).toBe(true);
+        expect(findHeaderByText('Pending controls')).toBeUndefined();
+        expect(findHeaderByText('Passed controls')).toBeUndefined();
+      });
     });
   });
 });

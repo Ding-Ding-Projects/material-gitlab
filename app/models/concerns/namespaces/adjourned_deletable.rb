@@ -28,7 +28,8 @@ module Namespaces
 
     # Returns true if the record is scheduled for deletion.
     def self_deletion_scheduled?
-      self_deletion_scheduled_deletion_created_on_legacy.present? || deletion_scheduled?
+      self_deletion_scheduled_deletion_created_on_legacy.present? ||
+        (deletion_scheduled? && deletion_scheduled_at.present?)
     end
 
     def ancestor_scheduled_for_deletion?

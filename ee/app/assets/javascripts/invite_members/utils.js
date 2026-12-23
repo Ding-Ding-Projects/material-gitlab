@@ -1,3 +1,4 @@
+import { parseBoolean } from '@gitlab/frontend-utils';
 import {
   membersProvideData as ceMembersProvideData,
   groupsProvideData as ceGroupsProvideData,
@@ -13,6 +14,7 @@ export function membersProvideData(el) {
   return {
     ...result,
     rootGroupPath: el.dataset.rootGroupPath,
+    seatAssignmentModelEnabled: parseBoolean(el.dataset.seatAssignmentModelEnabled),
   };
 }
 

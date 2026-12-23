@@ -48,7 +48,7 @@ module Security
           rule = approval_policy_rule.rule
 
           rule_params.merge!({
-            scanners: rule.scanner_configurations.map(&:type),
+            scanners: rule.scanner_configurations.map(&:type).uniq,
             severity_levels: rule.severity_levels,
             vulnerabilities_allowed: rule.vulnerabilities_allowed,
             vulnerability_states: rule.vulnerability_states
@@ -72,8 +72,7 @@ module Security
       end
 
       def applies_to_all_protected_branches?
-        rule = approval_policy_rule.rule
-        rule.branches == [] || (rule.branch_type == "protected" && rule.branch_exceptions.blank?)
+        approval_policy_rule.rule.applies_to_all_protected_branches?
       end
 
       def users_ids(user_ids, user_names)

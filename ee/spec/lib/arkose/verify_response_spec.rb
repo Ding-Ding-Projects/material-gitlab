@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
 RSpec.describe Arkose::VerifyResponse, feature_category: :instance_resiliency do
   using RSpec::Parameterized::TableSyntax
@@ -44,6 +44,12 @@ RSpec.describe Arkose::VerifyResponse, feature_category: :instance_resiliency do
         expect { described_class.new({}) }.not_to raise_error
       end
     end
+  end
+
+  describe '#fallback?' do
+    subject { described_class.new(unsolved_challenge_response).fallback? }
+
+    it { is_expected.to be false }
   end
 
   describe '#invalid_token?' do
@@ -100,8 +106,7 @@ RSpec.describe Arkose::VerifyResponse, feature_category: :instance_resiliency do
 
     with_them do
       before do
-        allow(response).to receive(:challenge_shown?).and_return(shown)
-        allow(response).to receive(:challenge_solved?).and_return(solved)
+        allow(response).to receive_messages(challenge_shown?: shown, challenge_solved?: solved)
       end
 
       it { is_expected.to eq result }

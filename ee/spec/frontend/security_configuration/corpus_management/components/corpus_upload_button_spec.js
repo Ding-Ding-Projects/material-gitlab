@@ -88,56 +88,74 @@ describe('Corpus Upload Button', () => {
     });
 
     describe('addCorpus mutation', () => {
-      it('gets called when the add button is clicked from the modal', async () => {
-        createComponent();
+      describe('when the add button is clicked from the modal', () => {
+        beforeEach(async () => {
+          createComponent();
 
-        findModal().vm.$emit('primary');
-        await waitForPromises();
-
-        expect(addCorpusSpy).toHaveBeenCalledWith({
-          name: CorpusUploadButton.i18n.newCorpus,
-          packageId: undefined,
-          projectPath: TEST_PROJECT_FULL_PATH,
+          findModal().vm.$emit('primary');
+          await waitForPromises();
         });
-        expect(wrapper.emitted('corpus-added')).toHaveLength(1);
+
+        it('gets called', () => {
+          expect(addCorpusSpy).toHaveBeenCalledWith({
+            name: CorpusUploadButton.i18n.newCorpus,
+            packageId: undefined,
+            projectPath: TEST_PROJECT_FULL_PATH,
+          });
+          expect(wrapper.emitted('corpus-added')).toHaveLength(1);
+        });
       });
     });
 
     describe('resetCorpus mutation', () => {
-      it('gets called when the cancel button is clicked from the modal', async () => {
-        createComponent();
+      describe('when the cancel button is clicked from the modal', () => {
+        beforeEach(async () => {
+          createComponent();
 
-        findModal().vm.$emit('canceled');
-        await waitForPromises();
+          findModal().vm.$emit('canceled');
+          await waitForPromises();
+        });
 
-        expect(resetCorpusSpy).toHaveBeenCalledWith({
-          projectPath: TEST_PROJECT_FULL_PATH,
+        it('gets called', () => {
+          expect(resetCorpusSpy).toHaveBeenCalledWith({
+            projectPath: TEST_PROJECT_FULL_PATH,
+          });
         });
       });
 
-      it('gets called when the upload form triggers a reset', async () => {
-        createComponent();
+      describe('when the upload form triggers a reset', () => {
+        beforeEach(async () => {
+          createComponent();
 
-        findCorpusUploadForm().vm.$emit('reset-corpus');
-        await waitForPromises();
+          findCorpusUploadForm().vm.$emit('reset-corpus');
+          await waitForPromises();
+        });
 
-        expect(resetCorpusSpy).toHaveBeenCalledWith({
-          projectPath: TEST_PROJECT_FULL_PATH,
+        it('gets called', () => {
+          expect(resetCorpusSpy).toHaveBeenCalledWith({
+            projectPath: TEST_PROJECT_FULL_PATH,
+          });
         });
       });
     });
 
     describe('uploadCorpus mutation', () => {
-      it('gets called when the upload file is clicked from the modal', async () => {
-        const payload = { name: 'name', files: [{ size: 2 }] };
-        createComponent();
+      describe('when the upload file is clicked from the modal', () => {
+        let payload;
 
-        findCorpusUploadForm().vm.$emit('begin-file-upload', payload);
-        await waitForPromises();
+        beforeEach(async () => {
+          payload = { name: 'name', files: [{ size: 2 }] };
+          createComponent();
 
-        expect(uploadCorpusSpy).toHaveBeenCalledWith({
-          projectPath: TEST_PROJECT_FULL_PATH,
-          ...payload,
+          findCorpusUploadForm().vm.$emit('begin-file-upload', payload);
+          await waitForPromises();
+        });
+
+        it('gets called', () => {
+          expect(uploadCorpusSpy).toHaveBeenCalledWith({
+            projectPath: TEST_PROJECT_FULL_PATH,
+            ...payload,
+          });
         });
       });
     });
@@ -151,62 +169,74 @@ describe('Corpus Upload Button', () => {
     });
 
     describe('add button', () => {
-      it('is disabled when corpus has not been uploaded', () => {
-        uploadStateSpy.mockResolvedValue(
-          getUploadStateResponse({
-            progress: 0,
-            uploadedPackageId: null,
-          }),
-        );
-        createComponent();
+      describe('when corpus has not been uploaded', () => {
+        beforeEach(() => {
+          uploadStateSpy.mockResolvedValue(
+            getUploadStateResponse({
+              progress: 0,
+              uploadedPackageId: null,
+            }),
+          );
+          createComponent();
+        });
 
-        expect(findModal().props('actionPrimary')).toEqual({
-          attributes: {
-            'data-testid': 'modal-confirm',
-            disabled: true,
-            variant: 'default',
-          },
-          text: 'Add',
+        it('is disabled', () => {
+          expect(findModal().props('actionPrimary')).toEqual({
+            attributes: {
+              'data-testid': 'modal-confirm',
+              disabled: true,
+              variant: 'default',
+            },
+            text: 'Add',
+          });
         });
       });
 
-      it('is disabled when corpus has 100 percent completion, but is still waiting on the server response', () => {
-        uploadStateSpy.mockResolvedValue(
-          getUploadStateResponse({
-            progress: 100,
-            uploadedPackageId: null,
-          }),
-        );
-        createComponent();
+      describe('when corpus has 100 percent completion, but is still waiting on the server response', () => {
+        beforeEach(() => {
+          uploadStateSpy.mockResolvedValue(
+            getUploadStateResponse({
+              progress: 100,
+              uploadedPackageId: null,
+            }),
+          );
+          createComponent();
+        });
 
-        expect(findModal().props('actionPrimary')).toEqual({
-          attributes: {
-            'data-testid': 'modal-confirm',
-            disabled: true,
-            variant: 'default',
-          },
-          text: 'Add',
+        it('is disabled', () => {
+          expect(findModal().props('actionPrimary')).toEqual({
+            attributes: {
+              'data-testid': 'modal-confirm',
+              disabled: true,
+              variant: 'default',
+            },
+            text: 'Add',
+          });
         });
       });
 
-      it('is enabled when corpus has been uploaded', async () => {
-        uploadStateSpy.mockResolvedValue(
-          getUploadStateResponse({
-            progress: 100,
-            uploadedPackageId: 1,
-          }),
-        );
+      describe('when corpus has been uploaded', () => {
+        beforeEach(async () => {
+          uploadStateSpy.mockResolvedValue(
+            getUploadStateResponse({
+              progress: 100,
+              uploadedPackageId: 1,
+            }),
+          );
 
-        createComponent();
-        await waitForPromises();
+          createComponent();
+          await waitForPromises();
+        });
 
-        expect(findModal().props('actionPrimary')).toEqual({
-          attributes: {
-            'data-testid': 'modal-confirm',
-            disabled: false,
-            variant: 'confirm',
-          },
-          text: 'Add',
+        it('is enabled', () => {
+          expect(findModal().props('actionPrimary')).toEqual({
+            attributes: {
+              'data-testid': 'modal-confirm',
+              disabled: false,
+              variant: 'confirm',
+            },
+            text: 'Add',
+          });
         });
       });
     });

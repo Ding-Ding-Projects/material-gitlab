@@ -13,7 +13,7 @@ RSpec.describe DuoChatPanel::IdentityVerificationComponent, :aggregate_failures,
 
   describe 'rendering' do
     it 'renders the #duo-chat-panel.duo-chat-panel element' do
-      is_expected.to have_selector('#duo-chat-panel.duo-chat-panel')
+      is_expected.to have_css('#duo-chat-panel.duo-chat-panel')
     end
 
     it 'sets the identity-verification-required data attribute' do
@@ -54,4 +54,6 @@ RSpec.describe DuoChatPanel::IdentityVerificationComponent, :aggregate_failures,
   describe '#data' do
     it_behaves_like 'sets auto_expand field with respect to the legacy callout'
   end
+
+  it_behaves_like 'a Duo Chat panel blocked state rendered from the MFE'
 end

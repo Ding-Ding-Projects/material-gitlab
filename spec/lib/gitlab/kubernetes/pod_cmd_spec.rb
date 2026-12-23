@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe Gitlab::Kubernetes::PodCmd do
+RSpec.describe Gitlab::Kubernetes::PodCmd, feature_category: :deployment_management do
   describe '.retry_command' do
     it 'constructs string properly' do
       command = 'my command'

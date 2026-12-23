@@ -40,20 +40,6 @@
 }
 
 /** COLORS **/
-.text-secondary {
-  @apply gl-text-subtle;
-}
-
-.text-warning,
-.text-warning:hover {
-  color: $brand-warning;
-}
-
-.text-info,
-.text-info:hover {
-  color: $brand-info;
-}
-
 .text-underline,
 .text-underline:hover {
   text-decoration: underline;
@@ -95,23 +81,11 @@ hr {
   @include str-truncated;
 }
 
-.str-truncated-30 {
-  @include str-truncated(30%);
-}
-
 .str-truncated-100 {
   @include str-truncated(100%);
 }
 
 .item-title { font-weight: $gl-font-weight-bold; }
-
-table {
-  a code {
-    position: relative;
-    top: -2px;
-    margin-right: 3px;
-  }
-}
 
 .loading {
   margin: 20px auto;
@@ -184,10 +158,6 @@ li.note {
   @include message($orange-50, $orange-200, $gray-900);
 }
 
-.danger_message {
-  @include message($red-100, $red-200, $red-900);
-}
-
 .gitlab-promo {
   a {
     @apply gl-text-disabled;
@@ -254,19 +224,9 @@ li.note {
   }
 }
 
-.tooltip {
-  .tooltip-inner {
-    word-wrap: break-word;
-  }
-}
-
 .disabled-content {
   pointer-events: none;
   opacity: 0.5;
-}
-
-.break-word {
-  word-wrap: break-word;
 }
 
 /** COMMON CLASSES **/
@@ -278,29 +238,16 @@ li.note {
 .block { display: block; }
 .vertical-align-text-top { vertical-align: text-top; }
 .vertical-align-middle { vertical-align: middle; }
-.ws-normal { white-space: normal; }
-.overflow-auto { overflow: auto; }
 
 /** COMMON SIZING CLASSES **/
 .w-0 { width: 0; }
 .w-8em { width: 8em; }
-.w-15p { width: 15%; }
 .w-30p { width: 30%; }
 .w-60p { width: 60%; }
 
 .h-32-px { height: 32px;}
 
 .mw-6em { max-width: 6em; }
-
-// By default flex items don't shrink below their minimum content size.
-// To change this, these clases set a min-width or min-height
-.min-height-0 { min-height: 0; }
-
-/** COMMON POSITIONING CLASSES */
-.position-bottom-0 { bottom: 0 !important; }
-.position-left-0 { left: 0 !important; }
-.position-right-0 { right: 0 !important; }
-.position-top-0 { top: 0 !important; }
 
 .drag-handle {
   width: 4px;
@@ -311,6 +258,15 @@ li.note {
 
   &.is-dragging {
     background-color: $gray-400;
+  }
+
+  // Has to beat the hover:!gl-bg-neutral-300 utility in accessible_panel_resizer.vue
+  &:focus-visible,
+  &:focus-visible:hover {
+    // Forced colors mode drops the background and repaints this outline instead
+    outline: 2px solid transparent;
+    outline-offset: -2px;
+    background-color: var(--gl-focus-ring-outer-color) !important;
   }
 }
 
@@ -362,6 +318,10 @@ li.note {
 
 .gl-label-scoped {
   box-shadow: 0 0 0 2px currentColor inset;
+}
+
+.gl-label-tooltip-footer {
+  color: var(--gl-tooltip-text-color-subtle);
 }
 
 .ref-container,

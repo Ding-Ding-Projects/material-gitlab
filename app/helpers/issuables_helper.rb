@@ -6,9 +6,11 @@ module IssuablesHelper
   include ::Sidebars::Concerns::HasPill
 
   def sidebar_gutter_toggle_icon
-    content_tag(:span, class: 'js-sidebar-toggle-container gl-button-text', data: { is_expanded: !sidebar_gutter_collapsed? }) do
-      sprite_icon('chevron-double-lg-left', css_class: "js-sidebar-expand #{'hidden' unless sidebar_gutter_collapsed?}") +
-        sprite_icon('chevron-double-lg-right', css_class: "js-sidebar-collapse #{'hidden' if sidebar_gutter_collapsed?}")
+    collapsed = sidebar_gutter_collapsed?
+
+    content_tag(:span, class: 'js-sidebar-toggle-container gl-button-text', data: { is_expanded: !collapsed }) do
+      sprite_icon('chevron-double-lg-left', css_class: "js-sidebar-expand #{'hidden' unless collapsed}") +
+        sprite_icon('chevron-double-lg-right', css_class: "js-sidebar-collapse #{'hidden' if collapsed}")
     end
   end
 
@@ -27,7 +29,8 @@ module IssuablesHelper
 
     if include_value
       sanitized_list = sanitize_name(issuable.assignee_list)
-      format(ns_('NotificationEmail|Assignee: %{users}', 'NotificationEmail|Assignees: %{users}', assignees.count), users: sanitized_list)
+      format(ns_('NotificationEmail|Assignee: %{users}', 'NotificationEmail|Assignees: %{users}', assignees.count),
+        users: sanitized_list)
     else
       ns_('NotificationEmail|Assignee', 'NotificationEmail|Assignees', assignees.count)
     end
@@ -84,7 +87,11 @@ module IssuablesHelper
 
     count = issuables_count_for_state(issuable_type, state)
     if count != -1
-      html << " " << gl_badge_tag(format_count(issuable_type, count, Gitlab::IssuablesCountForState::THRESHOLD), { variant: :neutral }, { class: "gl-tab-counter-badge gl-hidden @sm/panel:gl-inline-flex" })
+      html << " " << gl_badge_tag(
+        format_count(issuable_type, count, Gitlab::IssuablesCountForState::THRESHOLD),
+        { variant: :neutral },
+        { class: "gl-tab-counter-badge gl-hidden @sm/panel:gl-inline-flex" }
+      )
     end
 
     html.html_safe
@@ -103,7 +110,7 @@ module IssuablesHelper
       endpoint: issuable_path(issuable),
       updateEndpoint: "#{issuable_path(issuable)}.json",
       canUpdate: can?(current_user, :"update_#{issuable.to_ability_name}", issuable),
-      canDestroy: can?(current_user, :"destroy_#{issuable.to_ability_name}", issuable),
+      canDestroy: can?(current_user, :"delete_#{issuable.to_ability_name}", issuable),
       isIncidentManagement: issuable.work_item_type&.incident_management? || false,
       isServiceDesk: issuable.work_item_type&.service_desk? || false,
       issuableRef: issuable.to_reference,
@@ -125,7 +132,7 @@ module IssuablesHelper
     data
   end
 
-  def issuables_count_for_state(issuable_type, state)
+  def issuables_count_for_state(_issuable_type, state)
     Gitlab::IssuablesCountForState.new(finder, fast_fail: true, store_in_redis_cache: true)[state]
   end
 
@@ -226,7 +233,7 @@ module IssuablesHelper
 
   def sidebar_labels_data(issuable_sidebar, project)
     {
-      allow_label_create: issuable_sidebar.dig(:current_user, :can_admin_label).to_s,
+      allow_label_create: issuable_sidebar.dig(:current_user, :can_create_label).to_s,
       allow_scoped_labels: issuable_sidebar[:scoped_labels_available].to_s,
       can_edit: issuable_sidebar.dig(:current_user, :can_edit).to_s,
       iid: issuable_sidebar[:iid],
@@ -282,7 +289,9 @@ module IssuablesHelper
 
     {
       hasLinkedAlerts: issue.alert_management_alerts.any?,
-      canUpdateTimelineEvent: can?(current_user, :admin_incident_management_timeline_event, issue),
+      canCreateTimelineEvent: can?(current_user, :create_timeline_event, issue),
+      canUpdateTimelineEvent: can?(current_user, :update_timeline_event, issue),
+      canDeleteTimelineEvent: can?(current_user, :delete_timeline_event, issue),
       currentPath: url_for(safe_params),
       currentTab: safe_params[:incident_tab]
     }
@@ -302,7 +311,8 @@ module IssuablesHelper
 
     data.tap do |d|
       if issuable.duplicated? && can?(current_user, :read_issue, issuable.duplicated_to)
-        d[:duplicatedToIssueUrl] = url_for([issuable.duplicated_to.project, issuable.duplicated_to, { only_path: false }])
+        d[:duplicatedToIssueUrl] =
+          url_for([issuable.duplicated_to.project, issuable.duplicated_to, { only_path: false }])
       end
 
       if issuable.moved? && can?(current_user, :read_issue, issuable.moved_to)
@@ -340,7 +350,7 @@ module IssuablesHelper
     }
   end
 
-  def new_comment_template_paths(group, project = nil)
+  def new_comment_template_paths(_group, _project = nil)
     [{
       text: _('Your comment templates'),
       href: ::Gitlab::Routing.url_helpers.profile_comment_templates_path

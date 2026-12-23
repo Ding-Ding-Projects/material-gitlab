@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authorization
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Fine-grained permissions for GraphQL API
 ---
 
@@ -38,6 +38,28 @@ Fine-grained personal access tokens can access the following GraphQL types, muta
 
 ### Application Security resources
 
+#### ASCP
+
+Grants the ability to create and read ASCP components, scans, and security contexts.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Create | Project | Mutation | `AscpComponentCreate` |
+| Create | Project | Mutation | `AscpScanCreate` |
+| Create | Project | Mutation | `AscpSecurityContextCreate` |
+| Read | Project | Type | `AscpComponent` |
+| Read | Project | Type | `AscpScan` |
+| Read | Project | Type | `AscpSecurityContext` |
+
+#### Coverage Fuzzing Corpus
+
+Grants the ability to create and read coverage fuzzing corpus.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Create | Project | Mutation | `CorpusCreate` |
+| Read | Project | Type | `CoverageFuzzingCorpus` |
+
 #### Dependency
 
 Grants the ability to read dependencies.
@@ -47,6 +69,17 @@ Grants the ability to read dependencies.
 | Read | Project | Type | `DependencyLocation` |
 | Read | Project | Type | `DependencyTrackedRef` |
 
+#### Dependency Firewall
+
+Grants the ability to enable and read the dependency firewall of a top-level group.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Enable <sup>1</sup> | Group | Mutation | `DependencyFirewallEnable` |
+| Read | Group | Type | `DependencyFirewall` |
+
+<sup>1</sup> Also requires the `Read Dependency Firewall` permission.
+
 #### Finding Token Status
 
 Grants the ability to update finding token statuses.
@@ -54,7 +87,33 @@ Grants the ability to update finding token statuses.
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
 | Update | Project | Mutation | `RefreshFindingTokenStatus` |
+| Update | Project | Mutation | `RefreshSecurityFindingTokenStatus` |
 | Update | Project | Mutation | `RefreshVulnerabilityFindingTokenStatus` |
+
+#### On-Demand DAST Scan
+
+Grants the ability to create, delete, read, and update on-demand DAST scans, including their site profiles, scanner profiles, site tokens, and site validations.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Create | Project | Mutation | `DastOnDemandScanCreate` |
+| Create | Project | Mutation | `DastProfileCreate` |
+| Create | Project | Mutation | `DastProfileRun` |
+| Create | Project | Mutation | `DastScannerProfileCreate` |
+| Create | Project | Mutation | `DastSiteProfileCreate` |
+| Create | Project | Mutation | `DastSiteTokenCreate` |
+| Create | Project | Mutation | `DastSiteValidationCreate` |
+| Delete | Project | Mutation | `DastProfileDelete` |
+| Delete | Project | Mutation | `DastScannerProfileDelete` |
+| Delete | Project | Mutation | `DastSiteProfileDelete` |
+| Delete | Project | Mutation | `DastSiteValidationRevoke` |
+| Read | Project | Type | `DastProfile` |
+| Read | Project | Type | `DastScannerProfile` |
+| Read | Project | Type | `DastSiteProfile` |
+| Read | Project | Field | `Project.dastSiteValidations` |
+| Update | Project | Mutation | `DastProfileUpdate` |
+| Update | Project | Mutation | `DastScannerProfileUpdate` |
+| Update | Project | Mutation | `DastSiteProfileUpdate` |
 
 #### Pipeline Execution Project Schedule
 
@@ -64,20 +123,90 @@ Grants the ability to read pipeline execution project schedules.
 | ------ | ------ | ---- | ---- |
 | Read | Project | Type | `PipelineExecutionProjectSchedule` |
 
-#### Secrets Manager
+#### Policy Store Policy
 
-Grants the ability to read secrets managers.
+Grants the ability to create, delete, read, and update policies in the policy store.
 
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
+| Create <sup>1</sup> | Group | Mutation | `GovernPolicyCreate` |
+| Create <sup>1</sup> | Instance | Mutation | `GovernPolicyCreate` |
+| Delete | Group | Mutation | `GovernPolicyDelete` |
+| Delete | Instance | Mutation | `GovernPolicyDelete` |
+| Read | Project | Field | `PolicyStore.policies` |
+| Read | Project | Field | `PolicyStore.policyEvaluations` |
+| Read | Project | Field | `Project.governSettingsPreview` |
+| Read | Group | Field | `PolicyStore.impact` |
+| Read | Group | Field | `PolicyStore.policies` |
+| Read | Group | Field | `PolicyStore.policyEvaluations` |
+| Read | Instance | Field | `PolicyStore.impact` |
+| Read | Instance | Field | `PolicyStore.policies` |
+| Read | Instance | Field | `PolicyStore.policyEvaluations` |
+| Update <sup>1</sup> | Group | Mutation | `GovernPolicyUpdate` |
+| Update <sup>1</sup> | Instance | Mutation | `GovernPolicyUpdate` |
+
+<sup>1</sup> Also requires the `Read Policy Store Policy` permission.
+
+#### Secret
+
+Grants the ability to create, delete, read, and update secrets.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Create | Project | Mutation | `ProjectSecretCreate` |
+| Create | Project | Mutation | `ProjectSecretCreateFromLeakedToken` |
+| Create | Group | Mutation | `GroupSecretCreate` |
+| Delete | Project | Mutation | `ProjectSecretDelete` |
+| Delete | Group | Mutation | `GroupSecretDelete` |
+| Read | Project | Type | `ProjectSecret` |
+| Read | Group | Type | `GroupSecret` |
+| Update | Project | Mutation | `ProjectSecretUpdate` |
+| Update | Group | Mutation | `GroupSecretUpdate` |
+
+#### Secrets Manager
+
+Grants the ability to deprovision, provision, and read secrets managers.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Deprovision | Project | Mutation | `ProjectSecretsManagerDeprovision` |
+| Deprovision | Group | Mutation | `GroupSecretsManagerDeprovision` |
+| Deprovision | Group | Mutation | `NamespaceSecretsManagerUnenroll` |
+| Deprovision | Instance | Mutation | `InstanceSecretsManagerUnenroll` |
+| Provision | Project | Mutation | `ProjectSecretsManagerInitialize` |
+| Provision | Group | Mutation | `GroupSecretsManagerInitialize` |
+| Provision | Group | Mutation | `NamespaceSecretsManagerEnroll` |
+| Provision | Instance | Mutation | `InstanceSecretsManagerEnroll` |
 | Read | Project | Type | `ProjectSecretsManager` |
 | Read | Group | Type | `GroupSecretsManager` |
+| Read | Group | Type | `SecretsManagerEnrollment` |
 | Read | Group | Type | `SecretsManagerEntitlement` |
-| Read | Group | Mutation | `SecretsManagerStartTrial` |
+| Read | Instance | Type | `SecretsManagerEntitlement` |
+
+#### Secrets Permission
+
+Grants the ability to delete, read, and update secrets permissions.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Delete | Project | Mutation | `ProjectSecretsPermissionDelete` |
+| Delete | Group | Mutation | `GroupSecretsPermissionDelete` |
+| Read | Project | Type | `ProjectSecretsPermission` |
+| Read | Group | Type | `GroupSecretsPermission` |
+| Update | Project | Mutation | `ProjectSecretsPermissionUpdate` |
+| Update | Group | Mutation | `GroupSecretsPermissionUpdate` |
+
+#### Security AI Flow Feedback
+
+Grants the ability to create security AI flow feedback.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Create | Project | Mutation | `SecurityAiFlowFeedbackCreate` |
 
 #### Security Attribute
 
-Grants the ability to create, delete, and update security attributes.
+Grants the ability to create, delete, read, and update security attributes.
 
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
@@ -85,43 +214,206 @@ Grants the ability to create, delete, and update security attributes.
 | Create | Group | Mutation | `SecurityCategoryCreate` |
 | Delete | Group | Mutation | `SecurityAttributeDestroy` |
 | Delete | Group | Mutation | `SecurityCategoryDestroy` |
+| Read | Group | Type | `SecurityAttribute` |
+| Read | Group | Type | `SecurityCategory` |
+| Update | Project | Mutation | `BulkUpdateSecurityAttributes` |
 | Update | Project | Mutation | `SecurityAttributeProjectUpdate` |
+| Update | Group | Mutation | `BulkUpdateSecurityAttributes` |
 | Update | Group | Mutation | `SecurityAttributeUpdate` |
 | Update | Group | Mutation | `SecurityCategoryUpdate` |
 
-#### Security Dashboard
+#### Security Configuration
 
-Grants the ability to update security dashboards.
+Grants the ability to read security configurations.
 
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
+| Read | Project | Field | `Project.apiFuzzingCiConfiguration` |
+| Read | Project | Field | `Project.sastCiConfiguration` |
+
+#### Security Dashboard
+
+Grants the ability to read and update security dashboards.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Project | Field | `Project.analyzerStatuses` |
+| Read | Project | Field | `Project.vulnerabilitiesCountByDay` |
+| Read | Project | Field | `Project.vulnerabilitySeveritiesCount` |
+| Read | Project | Field | `Project.vulnerabilityStatistic` |
+| Read | Group | Field | `Group.analyzerStatuses` |
+| Read | Group | Field | `Group.securityPostureCounters` |
+| Read | Group | Field | `Group.vulnerabilitiesCountByDay` |
+| Read | Group | Field | `Group.vulnerabilityGrades` |
+| Read | Group | Field | `Group.vulnerabilityNamespaceStatistic` |
+| Read | Group | Field | `Group.vulnerabilitySeveritiesCount` |
+| Read | User | Type | `InstanceSecurityDashboard` |
+| Read | User | Field | `Query.vulnerabilitiesCountByDay` |
 | Update | Project | Mutation | `AddProjectToSecurityDashboard` |
 | Update | Project | Mutation | `RemoveProjectFromSecurityDashboard` |
 
-#### Security Scan Profiles
+#### Security Policy
 
-Grants the ability to create, delete, and update security scan profiles.
+Grants the ability to read and update security policies.
 
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
+| Read | Project | Type | `PolicySchedulePipeline` |
+| Read | Project | Type | `PolicyScheduleTestRun` |
+| Read | Project | Field | `Group.approvalPolicies` |
+| Read | Project | Field | `Group.dependencyFirewallActivitySummary` |
+| Read | Project | Field | `Group.dependencyFirewallRuleActivity` |
+| Read | Project | Field | `Group.pipelineExecutionPolicies` |
+| Read | Project | Field | `Group.pipelineExecutionSchedulePolicies` |
+| Read | Project | Field | `Group.scanExecutionPolicies` |
+| Read | Project | Field | `Group.scanResultPolicies` |
+| Read | Project | Field | `Group.securityPolicies` |
+| Read | Project | Field | `Group.securityPolicyLimits` |
+| Read | Project | Field | `Group.vulnerabilityManagementPolicies` |
+| Read | Project | Field | `MergeRequest.policiesOverridingApprovalSettings` |
+| Read | Project | Field | `MergeRequest.policyBypassStatuses` |
+| Read | Project | Field | `Namespace.approvalPolicies` |
+| Read | Project | Field | `Namespace.pipelineExecutionPolicies` |
+| Read | Project | Field | `Namespace.pipelineExecutionSchedulePolicies` |
+| Read | Project | Field | `Namespace.scanExecutionPolicies` |
+| Read | Project | Field | `Namespace.scanResultPolicies` |
+| Read | Project | Field | `Namespace.securityPolicies` |
+| Read | Project | Field | `Namespace.securityPolicyLimits` |
+| Read | Project | Field | `Namespace.vulnerabilityManagementPolicies` |
+| Read | Project | Field | `Project.approvalPolicies` |
+| Read | Project | Field | `Project.dependencyFirewallActivitySummary` |
+| Read | Project | Field | `Project.dependencyFirewallRuleActivity` |
+| Read | Project | Field | `Project.pipelineExecutionPolicies` |
+| Read | Project | Field | `Project.pipelineExecutionSchedulePolicies` |
+| Read | Project | Field | `Project.scanExecutionPolicies` |
+| Read | Project | Field | `Project.scanResultPolicies` |
+| Read | Project | Field | `Project.securityPolicies` |
+| Read | Project | Field | `Project.vulnerabilityManagementPolicies` |
+| Read | Project | Field | `Subscription.securityPolicyProjectCreated` |
+| Read | Group | Field | `Group.approvalPolicies` |
+| Read | Group | Field | `Group.dependencyFirewallActivitySummary` |
+| Read | Group | Field | `Group.dependencyFirewallRuleActivity` |
+| Read | Group | Field | `Group.pipelineExecutionPolicies` |
+| Read | Group | Field | `Group.pipelineExecutionSchedulePolicies` |
+| Read | Group | Field | `Group.scanExecutionPolicies` |
+| Read | Group | Field | `Group.scanResultPolicies` |
+| Read | Group | Field | `Group.securityPolicies` |
+| Read | Group | Field | `Group.securityPolicyLimits` |
+| Read | Group | Field | `Group.vulnerabilityManagementPolicies` |
+| Read | Group | Field | `MemberRole.dependentSecurityPolicies` |
+| Read | Group | Field | `Namespace.approvalPolicies` |
+| Read | Group | Field | `Namespace.pipelineExecutionPolicies` |
+| Read | Group | Field | `Namespace.pipelineExecutionSchedulePolicies` |
+| Read | Group | Field | `Namespace.scanExecutionPolicies` |
+| Read | Group | Field | `Namespace.scanResultPolicies` |
+| Read | Group | Field | `Namespace.securityPolicies` |
+| Read | Group | Field | `Namespace.securityPolicyLimits` |
+| Read | Group | Field | `Namespace.vulnerabilityManagementPolicies` |
+| Read | Group | Field | `Project.approvalPolicies` |
+| Read | Group | Field | `Project.dependencyFirewallActivitySummary` |
+| Read | Group | Field | `Project.dependencyFirewallRuleActivity` |
+| Read | Group | Field | `Project.pipelineExecutionPolicies` |
+| Read | Group | Field | `Project.pipelineExecutionSchedulePolicies` |
+| Read | Group | Field | `Project.scanExecutionPolicies` |
+| Read | Group | Field | `Project.scanResultPolicies` |
+| Read | Group | Field | `Project.securityPolicies` |
+| Read | Group | Field | `Project.vulnerabilityManagementPolicies` |
+| Read | Group | Field | `Subscription.securityPolicyProjectCreated` |
+| Update | Project | Mutation | `PipelineExecutionSchedulePolicyTestRun` |
+| Update | Project | Mutation | `ResyncSecurityPolicies` |
+| Update | Project | Mutation | `ScanExecutionPolicyCommit` |
+| Update | Project | Mutation | `SecurityPolicyProjectAssign` |
+| Update | Project | Mutation | `SecurityPolicyProjectCreate` |
+| Update | Project | Mutation | `SecurityPolicyProjectCreateAsync` |
+| Update | Project | Mutation | `SecurityPolicyProjectUnassign` |
+| Update | Group | Mutation | `ResyncSecurityPolicies` |
+| Update | Group | Mutation | `ScanExecutionPolicyCommit` |
+| Update | Group | Mutation | `SecurityPolicyProjectAssign` |
+| Update | Group | Mutation | `SecurityPolicyProjectCreate` |
+| Update | Group | Mutation | `SecurityPolicyProjectCreateAsync` |
+| Update | Group | Mutation | `SecurityPolicyProjectUnassign` |
+
+#### Security Project Tracked Ref
+
+Grants the ability to create and delete security project tracked refs.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Create | Project | Mutation | `SecurityRefsTrack` |
+| Delete | Project | Mutation | `SecurityRefsUntrack` |
+
+#### Security Scan Profiles
+
+Grants the ability to apply, create, delete, read, and update security scan profiles.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Apply | Project | Mutation | `SecurityScanProfileAttach` |
+| Apply | Project | Mutation | `SecurityScanProfileDetach` |
+| Apply | Project | Mutation | `SecurityScanProfileRun` |
+| Apply | Group | Mutation | `SecurityScanProfileAttach` |
+| Apply | Group | Mutation | `SecurityScanProfileDetach` |
 | Create | Group | Mutation | `SecurityScanProfileCreate` |
 | Delete | Group | Mutation | `SecurityScanProfileDelete` |
+| Read | Project | Type | `SecurityScanEstimate` |
+| Read | Project | Type | `TriageAndRemediationCoverage` |
+| Read | Project | Field | `Project.scanProfileStatuses` |
+| Read | Group | Type | `ScanProfileType` |
+| Read | Group | Type | `TriageAndRemediationCoverageCounters` |
+| Read | Group | Field | `Group.triageAndRemediationCreditEstimate` |
+| Read | Group | Field | `Group.triageAndRemediationFlowStatuses` |
+| Read | Group | Field | `SecurityPostureCounters.withTriageCoverage` |
+| Read | Instance | Type | `ScanProfileType` |
 | Update | Group | Mutation | `SecurityScanProfileUpdate` |
+
+#### Security Setting
+
+Grants the ability to read and update security settings.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Project | Field | `Query.securityConfiguration` |
+| Update | Project | Mutation | `ProjectSecurityExclusionCreate` |
+| Update | Project | Mutation | `ProjectSecurityExclusionDelete` |
+| Update | Project | Mutation | `ProjectSecurityExclusionUpdate` |
+| Update | Project | Mutation | `ProjectSetContinuousVulnerabilityScanning` |
+| Update | Project | Mutation | `SecurityTrainingUpdate` |
+| Update | Project | Mutation | `SetContainerScanningForRegistry` |
+| Update | Project | Mutation | `SetCvsForContainerScanning` |
+| Update | Project | Mutation | `SetCvsForDependencyScanning` |
+| Update | Project | Mutation | `SetLicenseConfigurationSource` |
+| Update | Project | Mutation | `SetLicenseScanningForCyclonedx` |
+| Update | Project | Mutation | `SetPreReceiveSecretDetection` |
+| Update | Project | Mutation | `SetSecretPushProtection` |
+| Update | Project | Mutation | `SetValidityChecks` |
+| Update | Group | Mutation | `SetGroupSecretPushProtection` |
+| Update | Group | Mutation | `SetGroupValidityChecks` |
 
 #### Vulnerability
 
-Grants the ability to archive, create, read, and update vulnerabilities.
+Grants the ability to archive, create, delete, read, and update vulnerabilities.
 
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
 | Archive | Project | Mutation | `VulnerabilitiesArchive` |
+| Create | Project | Mutation | `SecurityFindingCreateVulnerability` |
 | Create | Project | Mutation | `VulnerabilityCreate` |
+| Delete | Project | Mutation | `VulnerabilitiesRemoveAllFromProject` |
 | Read | Project | Type | `CountableVulnerability` |
+| Read | Project | Type | `SecurityMetrics` |
 | Read | Project | Type | `Vulnerability` |
 | Read | Project | Type | `VulnerabilityScanner` |
 | Read | Project | Field | `MergeRequest.findingReportsComparer` |
+| Read | Project | Field | `MergeRequest.policyViolations` |
+| Read | Project | Field | `Project.vulnerabilityManagementBundleTrial` |
 | Read | Project | Field | `Project.vulnerabilityWorkflowExecution` |
+| Update | Project | Mutation | `BulkSetVulnerabilityFindingsCustomRiskScores` |
 | Update | Project | Mutation | `BulkSetVulnerabilityFindingsDueDates` |
+| Update | Project | Mutation | `SecurityFindingConfirm` |
+| Update | Project | Mutation | `SecurityFindingDismiss` |
+| Update | Project | Mutation | `SecurityFindingResolve` |
+| Update | Project | Mutation | `SecurityFindingRevertToDetected` |
+| Update | Project | Mutation | `VulnerabilitiesDismiss` |
 | Update | Project | Mutation | `VulnerabilityAutoRemediation` |
 | Update | Project | Mutation | `VulnerabilityConfirm` |
 | Update | Project | Mutation | `VulnerabilityDismiss` |
@@ -165,8 +457,18 @@ Grants the ability to create and delete vulnerability merge request links.
 
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
+| Create | Project | Mutation | `SecurityFindingCreateMergeRequest` |
 | Create | Project | Mutation | `VulnerabilityLinkMergeRequest` |
 | Delete | Project | Mutation | `VulnerabilityUnlinkMergeRequest` |
+
+#### Vulnerability Severity
+
+Grants the ability to update vulnerability severities.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Update | Project | Mutation | `SecurityFindingSeverityOverride` |
+| Update | Project | Mutation | `vulnerabilitiesSeverityOverride` |
 
 ### CI/CD resources
 
@@ -180,12 +482,21 @@ Grants the ability to read bundled CI catalog resources.
 
 #### Catalog Resource
 
-Grants the ability to create and delete CI catalog resources.
+Grants the ability to create, delete, and read CI catalog resources.
 
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
 | Create | Project | Mutation | `CatalogResourcesCreate` |
 | Delete | Project | Mutation | `CatalogResourcesDestroy` |
+| Read | Project | Type | `CiCatalogResource` |
+
+#### Catalog Resource Project Usage
+
+Grants the ability to read the projects that use the components of CI catalog resources.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Project | Field | `CiCatalogResource.projectComponentUsages` |
 
 #### CD Application
 
@@ -205,6 +516,7 @@ Grants the ability to create and read continuous deployment application flow def
 | ------ | ------ | ---- | ---- |
 | Create | Instance | Mutation | `CdApplicationFlowDefinitionCreate` |
 | Read | Instance | Type | `CdApplicationFlowDefinition` |
+| Read | Instance | Type | `CdDefinitionStep` |
 
 #### CD Application Link
 
@@ -224,6 +536,7 @@ Grants the ability to create and read continuous deployment artifact sources.
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
 | Create | Instance | Mutation | `CdArtifactSourceCreate` |
+| Create | Instance | Mutation | `CdVersionCreate` |
 | Read | Instance | Type | `CdArtifactSource` |
 | Read | Instance | Type | `CdVersion` |
 
@@ -251,6 +564,7 @@ Grants the ability to create and read CD rollouts.
 | Read | Instance | Type | `CdDeploymentTransition` |
 | Read | Instance | Type | `CdRollout` |
 | Read | Instance | Type | `CdRolloutEnvironment` |
+| Read | Instance | Type | `CdRolloutGate` |
 | Read | Instance | Type | `CdRolloutStep` |
 | Read | Instance | Type | `CdRolloutTransition` |
 
@@ -283,6 +597,14 @@ Grants the ability to create and read continuous deployment version sets.
 | Read | Instance | Type | `CdVersionSet` |
 | Read | Instance | Type | `CdVersionSetEntry` |
 
+#### CI Component Usage
+
+Grants the ability to read CI/CD component usages.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Project | Field | `Project.componentUsages` |
+
 #### CI Config
 
 Grants the ability to read and validate CI/CD configuration.
@@ -290,21 +612,36 @@ Grants the ability to read and validate CI/CD configuration.
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
 | Validate | Project | Mutation | `CiLint` |
+| Validate | Project | Field | `Query.ciConfig` |
 
 #### CI Namespace Settings
 
-Grants the ability to update CI namespace settings.
+Grants the ability to read and update CI namespace settings.
 
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
+| Read | Group | Type | `CiCdSettings` |
+| Read | Group | Type | `NamespaceCiCdSetting` |
+| Update | Group | Mutation | `NamespaceCiCdSettingsUpdate` |
 | Update | Group | Mutation | `NamespaceSettingsUpdate` |
+
+#### CI/CD Analytics
+
+Grants the ability to read CI/CD analytics.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Project | Field | `Analytics.pipelines` |
+| Read | Project | Field | `Project.jobAnalytics` |
+| Read | Group | Field | `Analytics.pipelines` |
 
 #### CI/CD Setting
 
-Grants the ability to update CI/CD settings.
+Grants the ability to read and update CI/CD settings.
 
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
+| Read | Project | Type | `ProjectCiCdSetting` |
 | Update | Project | Mutation | `ProjectCiCdSettingsUpdate` |
 | Update | Group | Mutation | `SafeDisablePipelineVariables` |
 
@@ -317,6 +654,9 @@ Grants the ability to create, delete, and read cluster agents.
 | Create | Project | Mutation | `CreateClusterAgent` |
 | Delete | Project | Mutation | `ClusterAgentDelete` |
 | Read | Project | Type | `ClusterAgent` |
+| Read | Project | Field | `Project.agentConfigurations` |
+| Read | Project | Field | `Project.ciAccessAuthorizedAgents` |
+| Read | Project | Field | `Project.userAccessAuthorizedAgents` |
 
 #### Cluster Agent Token
 
@@ -325,6 +665,8 @@ Grants the ability to create, read, and revoke cluster agent tokens.
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
 | Create | Project | Mutation | `ClusterAgentTokenCreate` |
+| Read | Project | Type | `ClusterAgentToken` |
+| Revoke | Project | Mutation | `ClusterAgentTokenRevoke` |
 
 #### Cluster Agent URL Configuration
 
@@ -334,6 +676,28 @@ Grants the ability to create, delete, and read cluster agent URL configurations.
 | ------ | ------ | ---- | ---- |
 | Create | Project | Mutation | `ClusterAgentUrlConfigurationCreate` |
 | Delete | Project | Mutation | `ClusterAgentUrlConfigurationDelete` |
+| Read | Project | Type | `ClusterAgentUrlConfiguration` |
+
+#### Compute Minutes
+
+Grants the ability to read the compute minutes usage of a top-level group or a personal namespace, and of their projects.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Group | Field | `Query.ciMinutesProjectMonthlyUsage` |
+| Read | Group | Field | `Query.ciMinutesUsage` |
+| Read | User | Field | `Query.ciMinutesProjectMonthlyUsage` |
+| Read | User | Field | `Query.ciMinutesUsage` |
+
+#### Dedicated Hosted Runner Usage
+
+Grants the ability to read the compute usage of hosted runners on GitLab Dedicated.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Instance | Type | `CiDedicatedHostedRunnerFilters` |
+| Read | Instance | Type | `CiDedicatedHostedRunnerUsage` |
+| Read | Instance | Type | `CiDeletedNamespace` |
 
 #### Deployment
 
@@ -342,6 +706,28 @@ Grants the ability to approve, create, delete, read, and update deployments.
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
 | Approve | Project | Mutation | `ApproveDeployment` |
+| Read | Project | Type | `Deployment` |
+| Read | Project | Type | `DeploymentApproval` |
+
+#### DORA Metric
+
+Grants the ability to read DORA metrics.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Project | Type | `Dora` |
+| Read | Project | Type | `GroupDora` |
+| Read | Project | Field | `Analytics.deployments` |
+| Read | Project | Field | `Analytics.doraMetrics` |
+| Read | Project | Field | `Dora.metrics` |
+| Read | Project | Field | `GroupDora.metrics` |
+| Read | Group | Type | `Dora` |
+| Read | Group | Type | `GroupDora` |
+| Read | Group | Field | `Analytics.deployments` |
+| Read | Group | Field | `Analytics.doraMetrics` |
+| Read | Group | Field | `Dora.metrics` |
+| Read | Group | Field | `Group.doraPerformanceScoreCounts` |
+| Read | Group | Field | `GroupDora.metrics` |
 
 #### Environment
 
@@ -352,8 +738,18 @@ Grants the ability to create, delete, read, stop, and update environments.
 | Create | Project | Mutation | `EnvironmentCreate` |
 | Delete | Project | Mutation | `EnvironmentDelete` |
 | Read | Project | Type | `Environment` |
+| Read | Project | Field | `Project.nestedEnvironments` |
 | Stop | Project | Mutation | `EnvironmentStop` |
 | Update | Project | Mutation | `EnvironmentUpdate` |
+| Update | Project | Mutation | `EnvironmentsCanaryIngressUpdate` |
+
+#### Feature Flag
+
+Grants the ability to create, delete, read, and update feature flags.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Project | Type | `FeatureFlag` |
 
 #### Freeze Period
 
@@ -370,6 +766,14 @@ Grants the ability to delete, read, run, and update jobs.
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
 | Read | Project | Type | `CiJob` |
+| Read | Project | Field | `CiJob.inputsSpec` |
+| Read | Project | Field | `CiJob.needs` |
+| Read | Project | Field | `CiJob.previousStageJobsOrNeeds` |
+| Read | Project | Field | `CiJob.trace` |
+| Read | Project | Field | `CiJob.userPermissions` |
+| Read | Project | Field | `CiJobInterface.trace` |
+| Read | Project | Field | `CiJobMinimalAccess.trace` |
+| Read | Project | Field | `MergeRequest.codequalityReportsComparer` |
 | Run | Project | Mutation | `JobPlay` |
 | Run | Project | Mutation | `JobRetry` |
 | Update | Project | Mutation | `JobCancel` |
@@ -386,6 +790,15 @@ Grants the ability to delete, read, and update job artifacts.
 | Delete | Project | Mutation | `JobArtifactsDestroy` |
 | Read | Project | Type | `CiJobArtifact` |
 
+#### Merge Train
+
+Grants the ability to read merge trains.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Project | Type | `MergeTrain` |
+| Read | Project | Type | `MergeTrainCar` |
+
 #### Merge Train Car
 
 Grants the ability to delete merge train cars.
@@ -401,11 +814,24 @@ Grants the ability to create, delete, read, and update pipelines.
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
 | Create | Project | Mutation | `PipelineCreate` |
+| Create <sup>1</sup> | Project | Field | `Project.ciPipelineCreationInputs` |
+| Create <sup>2</sup> | Project | Field | `Project.ciPipelineCreationRequest` |
 | Delete | Project | Mutation | `PipelineDestroy` |
 | Read | Project | Type | `CiStage` |
 | Read | Project | Type | `Pipeline` |
+| Read | Project | Type | `PipelineManualVariable` |
+| Read | Project | Field | `CiGroup.detailedStatus` |
+| Read | Project | Field | `CiStage.groups` |
+| Read | Project | Field | `Pipeline.testReportSummary` |
+| Read | Project | Field | `Pipeline.testSuite` |
+| Read | Project | Field | `Project.newMergeRequestPipelines` |
+| Read | Project | Field | `Project.pipelines` |
+| Read | Project | Field | `WorkItemRelatedBranch.pipelineStatus` |
 | Update | Project | Mutation | `PipelineCancel` |
 | Update | Project | Mutation | `PipelineRetry` |
+
+<sup>1</sup> Also requires the `Read Repository` permission.
+<sup>2</sup> Also requires the `Read Pipeline` permission.
 
 #### Pipeline Schedule
 
@@ -416,9 +842,38 @@ Grants the ability to create, delete, read, and update pipeline schedules.
 | Create | Project | Mutation | `PipelineScheduleCreate` |
 | Delete | Project | Mutation | `PipelineScheduleDelete` |
 | Read | Project | Type | `PipelineSchedule` |
+| Read | Project | Type | `PipelineScheduleVariable` |
 | Update | Project | Mutation | `PipelineSchedulePlay` |
 | Update | Project | Mutation | `PipelineScheduleTakeOwnership` |
 | Update | Project | Mutation | `PipelineScheduleUpdate` |
+
+#### Pipeline Subscription
+
+Grants the ability to create, delete, and read pipeline subscriptions.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Create | Project | Mutation | `ProjectSubscriptionCreate` |
+| Delete | Project | Mutation | `ProjectSubscriptionDelete` |
+| Read | Project | Type | `CiProjectSubscription` |
+| Read | Project | Type | `CiSubscriptionsProject` |
+| Read | Project | Field | `CiProjectSubscription.downstreamProject` |
+| Read | Project | Field | `CiProjectSubscription.upstreamProject` |
+
+#### Protected Environment
+
+Grants the ability to create, delete, read, and update protected environments.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Project | Type | `ProtectedEnvironment` |
+| Read | Project | Type | `ProtectedEnvironmentApprovalRule` |
+| Read | Project | Type | `ProtectedEnvironmentApprovalRuleForSummary` |
+| Read | Project | Type | `ProtectedEnvironmentDeployAccessLevel` |
+| Read | Group | Type | `ProtectedEnvironment` |
+| Read | Group | Type | `ProtectedEnvironmentApprovalRule` |
+| Read | Group | Type | `ProtectedEnvironmentApprovalRuleForSummary` |
+| Read | Group | Type | `ProtectedEnvironmentDeployAccessLevel` |
 
 #### Runner
 
@@ -431,29 +886,72 @@ Grants the ability to assign, create, delete, read, and update runners.
 | Create | Project | Mutation | `RunnerCreate` |
 | Create | Group | Mutation | `RunnerCreate` |
 | Create | Instance | Mutation | `RunnerCreate` |
+| Delete | Project | Mutation | `BulkRunnerDelete` |
 | Delete | Project | Mutation | `RunnerDelete` |
+| Delete | Group | Mutation | `BulkRunnerDelete` |
 | Delete | Group | Mutation | `RunnerDelete` |
 | Delete | Instance | Mutation | `RunnerDelete` |
 | Read | Project | Type | `CiRunner` |
+| Read | Project | Field | `CiRunner.jobs` |
 | Read | Group | Type | `CiRunner` |
+| Read | Group | Field | `CiRunner.jobs` |
 | Read | Instance | Type | `CiRunner` |
+| Read | Instance | Field | `CiRunner.jobs` |
+| Update | Project | Mutation | `RunnerBulkPause` |
 | Update | Project | Mutation | `RunnerCacheClear` |
 | Update | Project | Mutation | `RunnerUpdate` |
+| Update | Group | Mutation | `RunnerBulkPause` |
 | Update | Group | Mutation | `RunnerUpdate` |
 | Update | Instance | Mutation | `RunnerUpdate` |
 
+#### Runner Cloud Provisioning
+
+Grants the ability to read the information to provision runners on Google Cloud and GKE.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Project | Field | `Project.runnerCloudProvisioning` |
+| Read | Group | Field | `Group.runnerCloudProvisioning` |
+
+#### Runner Job Statistics
+
+Grants the ability to read statistics about the jobs that runners pick up and run.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Group | Field | `Group.ciQueueingHistory` |
+| Read | Instance | Field | `Query.ciQueueingHistory` |
+
+#### Runner Usage
+
+Grants the ability to read runner usage data.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Project | Mutation | `RunnersExportUsage` |
+| Read | Project | Field | `Query.runnerUsage` |
+| Read | Project | Field | `Query.runnerUsageByProject` |
+| Read | Group | Mutation | `RunnersExportUsage` |
+| Read | Group | Field | `Query.runnerUsage` |
+| Read | Group | Field | `Query.runnerUsageByProject` |
+| Read | Instance | Mutation | `RunnersExportUsage` |
+| Read | Instance | Field | `Query.runnerUsage` |
+| Read | Instance | Field | `Query.runnerUsageByProject` |
+
 #### Terraform State
 
-Grants the ability to create, delete, lock, and read Terraform state.
+Grants the ability to create, delete, lock, read, and restore Terraform state.
 
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
 | Delete | Project | Mutation | `TerraformStateDelete` |
+| Delete | Project | Mutation | `TerraformStateDeletePermanently` |
 | Lock | Project | Mutation | `TerraformStateLock` |
 | Lock | Project | Mutation | `TerraformStateUnlock` |
 | Read | Project | Type | `TerraformState` |
 | Read | Project | Type | `TerraformStateProtectionRule` |
 | Read | Project | Type | `TerraformStateVersion` |
+| Restore | Project | Mutation | `TerraformStateRestore` |
 
 #### Terraform State Protection Rule
 
@@ -476,6 +974,26 @@ Grants the ability to create, delete, read, and update triggers.
 | Read | Project | Type | `PipelineTrigger` |
 | Update | Project | Mutation | `PipelineTriggerUpdate` |
 
+#### Variable
+
+Grants the ability to create, delete, read, and update CI variables.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read <sup>1</sup> | Project | Mutation | `CiVariablesSecretsMigrationRetryDuoSession` |
+| Read <sup>2</sup> | Project | Mutation | `CiVariablesSecretsMigrationStart` |
+| Read <sup>1</sup> | Project | Mutation | `CiVariablesSecretsMigrationStartWithDuo` |
+| Read | Project | Field | `Project.ciVariables` |
+| Read | Project | Field | `Project.inheritedCiVariables` |
+| Read | Project | Field | `ProjectSecretsManager.ciVariablesSecretsMigration` |
+| Read | Project | Field | `ProjectSecretsManager.ciVariablesSecretsMigrationRun` |
+| Read | Group | Field | `Group.ciVariables` |
+| Read | Group | Field | `Group.environmentScopes` |
+| Read | Instance | Type | `CiInstanceVariable` |
+
+<sup>1</sup> Also requires the `Create Secret`, `Create Duo Workflow` permission.
+<sup>2</sup> Also requires the `Create Secret` permission.
+
 #### Verified Namespace
 
 Grants the ability to create verified namespaces.
@@ -488,7 +1006,7 @@ Grants the ability to create verified namespaces.
 
 #### Audit Event Streaming Destination
 
-Grants the ability to create, delete, and update audit event streaming destinations.
+Grants the ability to create, delete, read, and update audit event streaming destinations.
 
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
@@ -508,6 +1026,10 @@ Grants the ability to create, delete, and update audit event streaming destinati
 | Delete | Instance | Mutation | `InstanceAuditEventStreamingDestinationsDelete` |
 | Delete | Instance | Mutation | `InstanceExternalAuditEventDestinationDestroy` |
 | Delete | Instance | Mutation | `InstanceGoogleCloudLoggingConfigurationDestroy` |
+| Read | Group | Type | `GroupAuditEventNamespaceFilter` |
+| Read | Group | Type | `GroupAuditEventStreamingDestination` |
+| Read | Instance | Type | `InstanceAuditEventNamespaceFilter` |
+| Read | Instance | Type | `InstanceAuditEventStreamingDestination` |
 | Update | Group | Mutation | `AuditEventsAmazonS3ConfigurationUpdate` |
 | Update | Group | Mutation | `AuditEventsGroupDestinationDenylistEventsAdd` |
 | Update | Group | Mutation | `AuditEventsGroupDestinationDenylistEventsDelete` |
@@ -526,6 +1048,8 @@ Grants the ability to create, delete, and update audit event streaming destinati
 | Update | Group | Mutation | `GoogleCloudLoggingConfigurationUpdate` |
 | Update | Group | Mutation | `GroupAuditEventStreamingDestinationsUpdate` |
 | Update | Instance | Mutation | `AuditEventsInstanceAmazonS3ConfigurationUpdate` |
+| Update | Instance | Mutation | `AuditEventsInstanceDestinationDenylistEventsAdd` |
+| Update | Instance | Mutation | `AuditEventsInstanceDestinationDenylistEventsDelete` |
 | Update | Instance | Mutation | `AuditEventsInstanceDestinationEventsAdd` |
 | Update | Instance | Mutation | `AuditEventsInstanceDestinationEventsDelete` |
 | Update | Instance | Mutation | `AuditEventsInstanceDestinationNamespaceFilterCreate` |
@@ -538,6 +1062,16 @@ Grants the ability to create, delete, and update audit event streaming destinati
 | Update | Instance | Mutation | `InstanceAuditEventStreamingDestinationsUpdate` |
 | Update | Instance | Mutation | `InstanceExternalAuditEventDestinationUpdate` |
 | Update | Instance | Mutation | `InstanceGoogleCloudLoggingConfigurationUpdate` |
+
+#### Compliance Adherence Report
+
+Grants the ability to read compliance adherence reports.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Project | Type | `ComplianceStandardsAdherence` |
+| Read | Project | Type | `ProjectComplianceControlStatusType` |
+| Read | Project | Type | `ProjectComplianceRequirementStatus` |
 
 #### Compliance Dashboard
 
@@ -568,10 +1102,11 @@ Grants the ability to create, delete, and update compliance frameworks.
 
 #### Compliance Violations Report
 
-Grants the ability to update compliance violations reports.
+Grants the ability to read and update compliance violations reports.
 
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
+| Read | Project | Type | `ProjectComplianceViolation` |
 | Update | Project | Mutation | `LinkProjectComplianceViolationIssue` |
 | Update | Project | Mutation | `UnlinkProjectComplianceViolationIssue` |
 | Update | Project | Mutation | `UpdateProjectComplianceViolation` |
@@ -584,26 +1119,159 @@ Grants the ability to create, delete, read, retry, and update external status ch
 | ------ | ------ | ---- | ---- |
 | Create | Project | Mutation | `BranchRuleExternalStatusCheckCreate` |
 | Delete | Project | Mutation | `BranchRuleExternalStatusCheckDestroy` |
+| Read | Project | Type | `ExternalStatusCheck` |
 | Update | Project | Mutation | `BranchRuleExternalStatusCheckUpdate` |
 
 ### Duo resources
 
-#### AI catalog item
+#### AI Catalog External Agent
 
-Grants the ability to restore AI catalog items.
+Grants the ability to create, delete, and update AI catalog external agents.
 
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
+| Create | Project | Mutation | `AiCatalogThirdPartyFlowCreate` |
+| Delete | Project | Mutation | `AiCatalogThirdPartyFlowDelete` |
+| Update | Project | Mutation | `AiCatalogThirdPartyFlowUpdate` |
+
+#### AI catalog flow variable
+
+Grants the ability to read AI catalog flow variables and the values of unmasked ones.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Project | Type | `AiCatalogItemConsumerVariable` |
+| Read | Group | Type | `AiCatalogItemConsumerVariable` |
+
+#### AI catalog item
+
+Grants the ability to create, delete, read, report, restore, and update AI catalog items.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Create | Project | Mutation | `AiCatalogAgentCreate` |
+| Create | Project | Mutation | `AiCatalogFlowCreate` |
+| Delete | Project | Mutation | `AiCatalogAgentDelete` |
+| Delete | Project | Mutation | `AiCatalogFlowDelete` |
+| Read | Project | Type | `AiCatalogSkill` |
+| Read | Project | Type | `AiCatalogSkillVersion` |
+| Read | Project | Type | `AiCatalogSoftwareFactory` |
+| Read | Project | Type | `AiCatalogSoftwareFactoryVersion` |
+| Read | Project | Mutation | `AiCatalogItemStar` |
+| Read | User | Type | `AiCatalogAgent` |
+| Read | User | Type | `AiCatalogAgentVersion` |
+| Read | User | Type | `AiCatalogFlow` |
+| Read | User | Type | `AiCatalogFlowVersion` |
+| Read | User | Type | `AiCatalogMcpTool` |
+| Read | User | Type | `AiCatalogThirdPartyFlow` |
+| Read | User | Type | `AiCatalogThirdPartyFlowVersion` |
+| Read | User | Type | `AiFoundationalChatAgent` |
+| Read | User | Mutation | `AiCatalogItemStar` |
+| Read | User | Field | `Query.aiCatalogBuiltInTools` |
+| Report | Project | Mutation | `AiCatalogItemReport` |
 | Restore | Project | Mutation | `AiCatalogItemVersionRestore` |
+| Update | Project | Mutation | `AiCatalogAgentUpdate` |
+| Update | Project | Mutation | `AiCatalogFlowUpdate` |
+
+#### AI catalog item consumer
+
+Grants the ability to create, delete, read, and update AI catalog item consumers.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Create | Project | Mutation | `AiCatalogItemConsumerBulkCreate` |
+| Create | Project | Mutation | `AiCatalogItemConsumerCreate` |
+| Create | Group | Mutation | `AiCatalogItemConsumerCreate` |
+| Delete | Project | Mutation | `AiCatalogItemConsumerDelete` |
+| Delete | Group | Mutation | `AiCatalogItemConsumerDelete` |
+| Read | Project | Type | `AiCatalogItemConsumer` |
+| Read | Project | Type | `AiCatalogItemConsumerPermissions` |
+| Read | Group | Type | `AiCatalogItemConsumer` |
+| Read | Group | Type | `AiCatalogItemConsumerPermissions` |
+| Update | Project | Mutation | `AiCatalogItemConsumerUpdate` |
+| Update | Group | Mutation | `AiCatalogItemConsumerUpdate` |
 
 #### AI catalog MCP server
 
-Grants the ability to block AI catalog MCP servers.
+Grants the ability to block, create, read, and update AI catalog MCP servers.
 
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
 | Block | Project | Mutation | `AiCatalogMcpServerSetBlock` |
 | Block | Group | Mutation | `AiCatalogMcpServerSetBlock` |
+| Create | Instance | Mutation | `AiCatalogMcpServerCreate` |
+| Read | User | Type | `AiCatalogMcpServer` |
+| Update | Instance | Mutation | `AiCatalogMcpServerUpdate` |
+
+#### AI catalog Software Factory
+
+Grants the ability to read a project's Software Factory.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Project | Type | `AiCatalogItemConsumerSoftwareFactory` |
+| Read | Project | Field | `Project.dapFactoryConfigurationValidation` |
+| Read <sup>1</sup> | Project | Field | `Project.softwareFactoryConfiguration` |
+
+<sup>1</sup> Also requires the `Read AI catalog item` permission.
+
+#### AI Domain Settings
+
+Grants the ability to update AI domain settings.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Update | Group | Mutation | `AiDomainSettingsNamespaceUpdate` |
+| Update | Instance | Mutation | `AiDomainSettingsInstanceUpdate` |
+
+#### Ai Flow Schedule
+
+Grants the ability to create, delete, and update ai flow schedules.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Create | Project | Mutation | `AiFlowScheduleCreate` |
+| Delete | Project | Mutation | `AiFlowScheduleDelete` |
+| Update | Project | Mutation | `AiFlowScheduleUpdate` |
+
+#### AI Flow Trigger
+
+Grants the ability to create, delete, read, and update AI flow triggers.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Create | Project | Mutation | `AiFlowTriggerCreate` |
+| Create | Group | Mutation | `AiFlowTriggerCreate` |
+| Delete | Project | Mutation | `AiFlowTriggerDelete` |
+| Delete | Group | Mutation | `AiFlowTriggerDelete` |
+| Read | Project | Type | `AiFlowTriggerType` |
+| Read | Project | Field | `AiFlowTriggerTypeConnection.runStats` |
+| Read | Group | Type | `AiFlowTriggerType` |
+| Update | Project | Mutation | `AiFlowTriggerUpdate` |
+| Update | Group | Mutation | `AiFlowTriggerUpdate` |
+
+#### AI project memory
+
+Grants the ability to create, delete, and read AI project memory.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Create | Project | Mutation | `AiProjectMemorySave` |
+| Delete | Project | Mutation | `AiProjectMemoryDelete` |
+| Read | Project | Type | `AiProjectMemory` |
+| Read | Project | Field | `Project.aiMemories` |
+
+#### AI Self-Hosted Model
+
+Grants the ability to create, delete, read, and update AI self-hosted models.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Create | Instance | Mutation | `AiSelfHostedModelCreate` |
+| Delete | Instance | Mutation | `AiSelfHostedModelDelete` |
+| Read | Instance | Type | `AiSelfHostedModel` |
+| Update | Instance | Mutation | `AiSelfHostedModelConnectionCheck` |
+| Update | Instance | Mutation | `AiSelfHostedModelUpdate` |
 
 #### AI tool rule
 
@@ -612,28 +1280,131 @@ Grants the ability to read and update AI tool rules, which control per-tool appr
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
 | Read | Group | Field | `Query.aiToolRules` |
+| Update | Project | Mutation | `BulkUpdateAiToolRules` |
+| Update | Project | Mutation | `UpdateAiToolRule` |
 | Update | Group | Mutation | `BulkUpdateAiToolRules` |
 | Update | Group | Mutation | `UpdateAiToolRule` |
 
 #### AI usage metric
 
-Grants the ability to read per-user GitLab Duo usage metrics.
+Grants the ability to read GitLab Duo usage metrics.
 
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
+| Read | Project | Type | `AiUsageData` |
+| Read | Project | Field | `Analytics.agentPlatformCreditsSyncedAt` |
+| Read | Project | Field | `Analytics.agentPlatformSessions` |
+| Read | Project | Field | `Analytics.duoCodeSuggestions` |
+| Read | Project | Field | `Analytics.duoToolCalls` |
+| Read | Project | Field | `Analytics.duoUsageEvents` |
+| Read | Project | Field | `Analytics.duoWorkflows` |
+| Read | Project | Field | `Group.aiMetrics` |
+| Read | Project | Field | `Project.aiMetrics` |
 | Read | Project | Field | `Project.aiUserMetrics` |
+| Read | Group | Type | `AiUsageData` |
+| Read | Group | Field | `Analytics.agentPlatformCreditsSyncedAt` |
+| Read | Group | Field | `Analytics.agentPlatformSessions` |
+| Read | Group | Field | `Analytics.duoCodeSuggestions` |
+| Read | Group | Field | `Analytics.duoToolCalls` |
+| Read | Group | Field | `Analytics.duoUsageEvents` |
+| Read | Group | Field | `Analytics.duoWorkflows` |
+| Read | Group | Field | `Group.aiMetrics` |
 | Read | Group | Field | `Group.aiUserMetrics` |
+| Read | Group | Field | `Project.aiMetrics` |
+| Read | Instance | Type | `AiInstanceUsageData` |
+
+#### AI user memory
+
+Grants the ability to read and update AI user memory content.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | User | Type | `AiUserMemory` |
+| Update | User | Mutation | `AiUserMemoryUpdate` |
+
+#### Anthropic Compliance integration
+
+Grants the ability to create, delete, read, and update the Anthropic Compliance integration, which stores the Compliance Access Key used to ingest Claude Code sessions.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Create | Group | Mutation | `AnthropicComplianceIntegrationCreate` |
+| Delete | Group | Mutation | `AnthropicComplianceIntegrationDelete` |
+| Read | Group | Type | `AnthropicComplianceIntegration` |
+| Update | Group | Mutation | `AnthropicComplianceIntegrationUpdate` |
+
+#### Chat Completion
+
+Grants the ability to create chat completions.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Create | User | Type | `AvailableModels` |
+| Create | User | Type | `SlashCommand` |
+
+#### Cloud Connector Status
+
+Grants the ability to read the Cloud Connector status checks.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Instance | Type | `CloudConnectorStatus` |
+
+#### Duo Conversation
+
+Grants the ability to delete and read GitLab Duo conversations and their messages.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Delete | User | Mutation | `DeleteConversationThread` |
+| Read | User | Type | `AiConversationsThread` |
+| Read | User | Type | `AiMessage` |
+
+#### Duo Setting
+
+Grants the ability to read and update duo settings.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Group | Type | `AiModelSelectionNamespaceFeatureSetting` |
+| Read | Group | Field | `Query.aiModelSelectionNamespaceSettings` |
+| Read | Instance | Type | `AiFeatureSetting` |
+| Read | Instance | Type | `DuoSettings` |
+| Update | Group | Mutation | `AiModelSelectionNamespaceUpdate` |
+| Update | Instance | Mutation | `AiFeatureSettingUpdate` |
+| Update | Instance | Mutation | `DuoSettingsUpdate` |
+
+#### Duo user feedback
+
+Grants the ability to create user feedback on Duo AI messages.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Create | User | Mutation | `DuoUserFeedback` |
 
 #### Duo Workflow
 
-Grants the ability to create, read, resume, and update duo workflows.
+Grants the ability to create, delete, read, restart, resume, and update duo workflows.
 
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
+| Create | Project | Mutation | `AiDuoWorkflowCreate` |
+| Create | Group | Mutation | `AiDuoWorkflowCreate` |
+| Create | User | Mutation | `AiDuoWorkflowCreate` |
+| Delete | User | Mutation | `DeleteDuoWorkflowsWorkflow` |
+| Read | User | Type | `DuoWorkflow` |
+| Read | User | Type | `DuoWorkflowEvent` |
 | Read | User | Type | `DuoWorkflowMergeRequestLink` |
 | Read | User | Type | `DuoWorkflowNoteLink` |
+| Read | User | Type | `DuoWorkflowPipelineLink` |
 | Read | User | Type | `DuoWorkflowWorkItemLink` |
+| Read | User | Type | `DuoWorkflowWorkflowLink` |
+| Read | User | Field | `Note.duoCreatedSession` |
+| Read | User | Field | `Note.duoTriggeredSession` |
+| Read | User | Field | `Query.duoWorkflowBranches` |
+| Read | User | Field | `WorkItemWidgetAgentPlan.latestWorkflowId` |
 | Update | User | Mutation | `UpdateDuoWorkflowAgentPrivileges` |
+| Update | User | Mutation | `UpdateDuoWorkflowToolCallApprovals` |
 | Update | User | Mutation | `UpdateDuoWorkflowWebSearch` |
 
 #### Flows Metadata
@@ -643,8 +1414,62 @@ Grants the ability to read flows metadata.
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
 | Read | Project | Type | `AiFlowsMetadata` |
+| Read | Project | Field | `AiFlowsMetadata.capabilities` |
 | Read | Group | Type | `AiFlowsMetadata` |
+| Read | Group | Field | `AiFlowsMetadata.capabilities` |
 | Read | Instance | Type | `AiFlowsMetadata` |
+| Read | Instance | Field | `AiFlowsMetadata.capabilities` |
+
+#### Functional Verification Check
+
+Grants the ability to read functional verification checks.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Instance | Type | `FunctionalVerificationStatus` |
+
+#### Functional Verification Workflow
+
+Grants the ability to create functional verification workflows.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Create | Instance | Mutation | `CreateFunctionalVerificationWorkflow` |
+
+#### GitLab Duo Availability
+
+Grants the ability to read GitLab Duo availability across namespaces.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Instance | Type | `AdminDuoAvailabilityLockedAncestor` |
+| Read | Instance | Type | `AdminDuoAvailabilityNamespace` |
+
+#### GitLab Duo Chat availability
+
+Grants the ability to read why GitLab Duo Chat is unavailable to the user in a project or group.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Project | Field | `Query.duoChatUnavailableReason` |
+| Read | Group | Field | `Query.duoChatUnavailableReason` |
+| Read | User | Field | `Query.duoChatUnavailableReason` |
+
+#### Model governance
+
+Grants the ability to read and update Model governance settings, which limit the models a group, project or instance may use.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Project | Type | `AiModelBoundary` |
+| Read | Project | Field | `Query.aiModelBoundary` |
+| Read | Group | Type | `AiModelBoundary` |
+| Read | Group | Field | `Query.aiModelBoundary` |
+| Read | Instance | Type | `AiModelBoundary` |
+| Read | Instance | Field | `Query.aiModelBoundary` |
+| Update | Project | Mutation | `AiModelBoundaryUpdate` |
+| Update | Group | Mutation | `AiModelBoundaryUpdate` |
+| Update | Instance | Mutation | `AiModelBoundaryUpdate` |
 
 #### Model Selection Allowlist
 
@@ -659,28 +1484,133 @@ Grants the ability to read and update model selection allowlists.
 | Update | Group | Mutation | `AiModelSelectionNamespaceModelAllowlistUpdate` |
 | Update | Instance | Mutation | `AiFeatureSettingModelAllowlistUpdate` |
 
-### Geo resources
+#### Namespace Duo Feature
 
-#### Geo Registry
-
-Grants the ability to update Geo registries.
+Grants the ability to lock namespace duo features.
 
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
+| Lock | Group | Mutation | `AdminClearDuoAvailability` |
+| Lock | Group | Mutation | `AdminSetDuoAvailability` |
+
+### Geo resources
+
+#### Geo Node
+
+Grants the ability to create, delete, read, repair, and update Geo nodes.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Instance | Type | `GeoNode` |
+
+#### Geo Registry
+
+Grants the ability to read and update Geo registries.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Instance | Type | `AbuseReportUploadRegistry` |
+| Read | Instance | Type | `AchievementUploadRegistry` |
+| Read | Instance | Type | `AlertManagementMetricImageUploadRegistry` |
+| Read | Instance | Type | `AppearanceUploadRegistry` |
+| Read | Instance | Type | `BulkImportExportUploadUploadRegistry` |
+| Read | Instance | Type | `CiSecureFileRegistry` |
+| Read | Instance | Type | `ContainerRepositoryRegistry` |
+| Read | Instance | Type | `DependencyListExportPartUploadRegistry` |
+| Read | Instance | Type | `DependencyListExportUploadRegistry` |
+| Read | Instance | Type | `DependencyProxyBlobRegistry` |
+| Read | Instance | Type | `DependencyProxyManifestRegistry` |
+| Read | Instance | Type | `DesignManagementActionUploadRegistry` |
+| Read | Instance | Type | `DesignManagementRepositoryRegistry` |
+| Read | Instance | Type | `DuoWorkflowsSessionFileRegistry` |
+| Read | Instance | Type | `GroupUploadRegistry` |
+| Read | Instance | Type | `GroupWikiRepositoryRegistry` |
+| Read | Instance | Type | `ImportExportUploadUploadRegistry` |
+| Read | Instance | Type | `IssuableMetricImageUploadRegistry` |
+| Read | Instance | Type | `JobArtifactRegistry` |
+| Read | Instance | Type | `LfsObjectRegistry` |
+| Read | Instance | Type | `MergeRequestDiffRegistry` |
+| Read | Instance | Type | `OrganizationDetailUploadRegistry` |
+| Read | Instance | Type | `PackageFileRegistry` |
+| Read | Instance | Type | `PackagesDebianProjectComponentFileRegistry` |
+| Read | Instance | Type | `PackagesHelmMetadataCacheRegistry` |
+| Read | Instance | Type | `PackagesNugetSymbolRegistry` |
+| Read | Instance | Type | `PagesDeploymentRegistry` |
+| Read | Instance | Type | `PersonalSnippetUploadRegistry` |
+| Read | Instance | Type | `PipelineArtifactRegistry` |
+| Read | Instance | Type | `ProjectImportExportRelationExportUploadUploadRegistry` |
+| Read | Instance | Type | `ProjectRepositoryRegistry` |
+| Read | Instance | Type | `ProjectTopicUploadRegistry` |
+| Read | Instance | Type | `ProjectUploadRegistry` |
+| Read | Instance | Type | `ProjectWikiRepositoryRegistry` |
+| Read | Instance | Type | `SnippetRepositoryRegistry` |
+| Read | Instance | Type | `TerraformStateVersionRegistry` |
+| Read | Instance | Type | `UploadRegistry` |
+| Read | Instance | Type | `UserPermissionExportUploadUploadRegistry` |
+| Read | Instance | Type | `UserUploadRegistry` |
+| Read | Instance | Type | `VulnerabilityArchiveExportUploadRegistry` |
+| Read | Instance | Type | `VulnerabilityExportPartUploadRegistry` |
+| Read | Instance | Type | `VulnerabilityExportUploadRegistry` |
+| Read | Instance | Type | `VulnerabilityRemediationUploadRegistry` |
 | Update | Instance | Mutation | `GeoRegistriesBulkUpdate` |
 | Update | Instance | Mutation | `GeoRegistriesUpdate` |
 
 ### GitLab Orbit resources
 
-#### Knowledge Graph Setting
+#### Orbit
 
-Grants the ability to update knowledge graph settings.
+Grants the ability to read Orbit data the token owner can access in GitLab. Group and project selections do not limit it.
 
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
+| Read | User | Field | `Group.orbit` |
+| Read | User | Field | `Project.orbit` |
+| Read | User | Field | `Query.orbit` |
+
+#### Orbit Setting
+
+Grants the ability to read and update Orbit settings.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Group | Field | `OrbitNamespace.access` |
+| Read | Group | Field | `OrbitNamespace.discoveryCard` |
 | Update | Group | Mutation | `OrbitUpdate` |
+| Update | Instance | Mutation | `OrbitExcludedGroupCreate` |
+| Update | Instance | Mutation | `OrbitExcludedGroupDestroy` |
+
+#### Orbit Trial
+
+Grants the ability to read and start an Orbit trial for a top-level group or the instance.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Group | Field | `OrbitAccess.trial` |
+| Read | Group | Field | `OrbitNamespace.trial` |
+| Read | Instance | Field | `OrbitAccess.trial` |
+| Start | Group | Mutation | `OrbitStartTrial` |
+| Start | Instance | Mutation | `OrbitInstanceStartTrial` |
 
 ### Groups resources
+
+#### Achievement
+
+Grants the ability to award, create, delete, read, revoke, and update achievements.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Award | Group | Mutation | `AchievementsAward` |
+| Create | Group | Mutation | `AchievementsCreate` |
+| Delete | Group | Mutation | `AchievementsDelete` |
+| Delete | Group | Mutation | `UserAchievementsDelete` |
+| Read | Group | Field | `Group.achievements` |
+| Read | Group | Field | `Namespace.achievements` |
+| Read | User | Type | `UserAchievement` |
+| Read | User | Type | `UserAchievementCount` |
+| Revoke | Group | Mutation | `AchievementsRevoke` |
+| Update | Group | Mutation | `AchievementsUpdate` |
+| Update | User | Mutation | `UserAchievementPrioritiesUpdate` |
+| Update | User | Mutation | `UserAchievementsUpdate` |
 
 #### Admin Member Role
 
@@ -691,7 +1621,28 @@ Grants the ability to create, delete, read, and update admin member roles.
 | Create | Instance | Mutation | `MemberRoleAdminCreate` |
 | Delete | Instance | Mutation | `MemberRoleAdminDelete` |
 | Read | Instance | Type | `AdminMemberRole` |
+| Read | Instance | Type | `CustomizableAdminPermission` |
+| Read | Instance | Type | `UserMemberRole` |
+| Read | Instance | Field | `MemberRoleAdminDeletePayload.memberRole` |
 | Update | Instance | Mutation | `MemberRoleAdminUpdate` |
+
+#### Commit Email
+
+Grants the ability to update commit emails.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Update | User | Mutation | `UserSetNamespaceCommitEmail` |
+
+#### Custom Emoji
+
+Grants the ability to create, delete, and read custom emojis.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Create | Group | Mutation | `CreateCustomEmoji` |
+| Delete | Group | Mutation | `DestroyCustomEmoji` |
+| Read | Group | Type | `CustomEmoji` |
 
 #### Group
 
@@ -699,7 +1650,9 @@ Grants the ability to archive, create, delete, read, share, transfer, and update
 
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
+| Read | Group | Type | `AccessLevelGroup` |
 | Read | Group | Type | `Group` |
+| Read | Group | Type | `MavenLocalUpstreamTargetGroup` |
 | Transfer | Group | Mutation | `GroupTransfer` |
 | Update | Group | Mutation | `GroupUpdate` |
 
@@ -725,6 +1678,11 @@ Grants the ability to assign, create, delete, read, and update member roles.
 | Create | Instance | Mutation | `MemberRoleCreate` |
 | Delete | Group | Mutation | `MemberRoleDelete` |
 | Delete | Instance | Mutation | `MemberRoleDelete` |
+| Read | Group | Type | `MemberRole` |
+| Read | Instance | Type | `MemberRole` |
+| Read | Instance | Field | `Query.memberRolePermissions` |
+| Read | Instance | Field | `Query.standardRole` |
+| Read | Instance | Field | `Query.standardRoles` |
 | Update | Group | Mutation | `MemberRoleUpdate` |
 | Update | Instance | Mutation | `MemberRoleUpdate` |
 
@@ -734,7 +1692,10 @@ Grants the ability to read and update namespaces.
 
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
+| Read | Project | Type | `Namespace` |
 | Read | Project | Mutation | `NamespacesRegenerateNewWorkItemEmailAddress` |
+| Read | Group | Type | `Namespace` |
+| Read | User | Type | `Namespace` |
 
 #### Namespace Ban
 
@@ -744,6 +1705,14 @@ Grants the ability to delete namespace bans.
 | ------ | ------ | ---- | ---- |
 | Delete | Group | Mutation | `NamespaceBanDestroy` |
 
+#### Namespace Setting
+
+Grants the ability to read namespace settings.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Group | Type | `NamespaceSettings` |
+
 #### Preference
 
 Grants the ability to read and update preferences.
@@ -751,7 +1720,29 @@ Grants the ability to read and update preferences.
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
 | Read | User | Type | `UserPreferences` |
+| Read | User | Field | `GroupNamespaceMetadata.initialSort` |
+| Read | User | Field | `NamespaceMetadata.initialSort` |
+| Read | User | Field | `ProjectNamespaceMetadata.initialSort` |
+| Read | User | Field | `UserNamespaceMetadata.initialSort` |
 | Update | User | Mutation | `UserPreferencesUpdate` |
+
+#### Status
+
+Grants the ability to read and update statuses.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | User | Type | `UserStatus` |
+
+#### Template
+
+Grants the ability to read templates.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Project | Type | `WorkItemDescriptionTemplate` |
+| Read | Project | Field | `Project.ciTemplate` |
+| Read | Group | Type | `WorkItemDescriptionTemplate` |
 
 #### Topic
 
@@ -761,16 +1752,37 @@ Grants the ability to create, delete, merge, read, and update topics.
 | ------ | ------ | ---- | ---- |
 | Read | Instance | Type | `Topic` |
 
+#### UI Notification
+
+Grants the ability to dismiss UI notifications.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Dismiss | Group | Mutation | `UserGroupCalloutCreate` |
+| Dismiss | User | Mutation | `UserCalloutCreate` |
+| Dismiss | User | Mutation | `UserCalloutDelete` |
+
 ### Integrations resources
+
+#### Integration
+
+Grants the ability to delete, read, and update integrations.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Project | Type | `BaseService` |
+| Read | Project | Type | `JiraService` |
+| Read | Project | Field | `JiraService.projects` |
 
 #### Integration Exclusion
 
-Grants the ability to create and delete integration exclusions.
+Grants the ability to create, delete, and read integration exclusions.
 
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
 | Create | Instance | Mutation | `IntegrationExclusionCreate` |
 | Delete | Instance | Mutation | `IntegrationExclusionDelete` |
+| Read | Instance | Type | `IntegrationExclusion` |
 
 #### Jira Import
 
@@ -781,14 +1793,42 @@ Grants the ability to create Jira imports.
 | Create | Project | Mutation | `JiraImportStart` |
 | Create | Project | Mutation | `JiraImportUsers` |
 
+#### Webhook
+
+Grants the ability to create, delete, read, trigger, and update webhooks.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Project | Type | `ProjectHook` |
+| Read | Group | Type | `GroupHook` |
+
+#### Workforce Sync
+
+Grants the ability to create and read workforce syncs.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Create | Group | Mutation | `WorkforceSyncCreate` |
+| Read | Group | Type | `WorkforceSyncStatus` |
+
+#### Workforce Sync Defect
+
+Grants the ability to read workforce sync defects.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Group | Type | `WorkforceSyncDefect` |
+
 ### Monitoring resources
 
 #### Alert
 
-Grants the ability to update alerts.
+Grants the ability to read and update alerts.
 
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
+| Read | Project | Type | `AlertManagementAlert` |
+| Read | Project | Type | `AlertManagementAlertStatusCountsType` |
 | Update | Project | Mutation | `AlertSetAssignees` |
 | Update | Project | Mutation | `UpdateAlertStatus` |
 
@@ -805,13 +1845,14 @@ Grants the ability to create, delete, read, and update escalation policies.
 
 #### HTTP Integration
 
-Grants the ability to create, delete, and update HTTP integrations.
+Grants the ability to create, delete, read, and update HTTP integrations.
 
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
 | Create | Project | Mutation | `HttpIntegrationCreate` |
 | Create | Project | Mutation | `PrometheusIntegrationCreate` |
 | Delete | Project | Mutation | `HttpIntegrationDestroy` |
+| Read | Project | Type | `AlertManagementHttpIntegration` |
 | Update | Project | Mutation | `HttpIntegrationResetToken` |
 | Update | Project | Mutation | `HttpIntegrationUpdate` |
 | Update | Project | Mutation | `PrometheusIntegrationResetToken` |
@@ -819,16 +1860,27 @@ Grants the ability to create, delete, and update HTTP integrations.
 
 #### Issuable Resource Link
 
-Grants the ability to create and delete issuable resource links.
+Grants the ability to create, delete, and read issuable resource links.
 
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
 | Create | Project | Mutation | `IssuableResourceLinkCreate` |
 | Delete | Project | Mutation | `IssuableResourceLinkDestroy` |
+| Read | Project | Type | `IssuableResourceLink` |
+
+#### Observability
+
+Grants the ability to read the logs, metrics, and traces linked to issues.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Project | Type | `ObservabilityLog` |
+| Read | Project | Type | `ObservabilityMetric` |
+| Read | Project | Type | `ObservabilityTrace` |
 
 #### On-call Schedule
 
-Grants the ability to create, delete, and update on-call schedules.
+Grants the ability to create, delete, read, and update on-call schedules.
 
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
@@ -836,8 +1888,18 @@ Grants the ability to create, delete, and update on-call schedules.
 | Create | Project | Mutation | `OncallScheduleCreate` |
 | Delete | Project | Mutation | `OncallRotationDestroy` |
 | Delete | Project | Mutation | `OncallScheduleDestroy` |
+| Read | Project | Type | `IncidentManagementOncallRotation` |
+| Read | Project | Type | `IncidentManagementOncallSchedule` |
 | Update | Project | Mutation | `OncallRotationUpdate` |
 | Update | Project | Mutation | `OncallScheduleUpdate` |
+
+#### Sentry Issue
+
+Grants the ability to read errors from Sentry or GitLab integrated error tracking.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Project | Type | `SentryErrorCollection` |
 
 #### Sidekiq Job
 
@@ -849,7 +1911,7 @@ Grants the ability to drop Sidekiq jobs.
 
 #### Timeline Event
 
-Grants the ability to create, delete, and update timeline events.
+Grants the ability to create, delete, read, and update timeline events.
 
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
@@ -857,7 +1919,30 @@ Grants the ability to create, delete, and update timeline events.
 | Create | Project | Mutation | `TimelineEventPromoteFromNote` |
 | Create | Project | Mutation | `TimelineEventTagCreate` |
 | Delete | Project | Mutation | `TimelineEventDestroy` |
+| Read | Project | Type | `TimelineEventTagType` |
+| Read | Project | Type | `TimelineEventType` |
 | Update | Project | Mutation | `TimelineEventUpdate` |
+
+### Note resources
+
+#### Saved Reply
+
+Grants the ability to create, delete, read, and update saved replies.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Create | Project | Mutation | `ProjectSavedReplyCreate` |
+| Create | Group | Mutation | `GroupSavedReplyCreate` |
+| Create | User | Mutation | `SavedReplyCreate` |
+| Delete | Project | Mutation | `ProjectSavedReplyDestroy` |
+| Delete | Group | Mutation | `GroupSavedReplyDestroy` |
+| Delete | User | Mutation | `SavedReplyDestroy` |
+| Read | Project | Type | `ProjectSavedReply` |
+| Read | Group | Type | `GroupSavedReply` |
+| Read | User | Type | `SavedReply` |
+| Update | Project | Mutation | `ProjectSavedReplyUpdate` |
+| Update | Group | Mutation | `GroupSavedReplyUpdate` |
+| Update | User | Mutation | `SavedReplyUpdate` |
 
 ### Notifications resources
 
@@ -893,14 +1978,55 @@ Grants the ability to create, delete, read, restore, and update organizations.
 | ------ | ------ | ---- | ---- |
 | Create | Instance | Mutation | `OrganizationCreate` |
 | Delete | Instance | Mutation | `OrganizationDelete` |
+| Read | Instance | Type | `ArtifactCentralAssignableUser` |
 | Read | Instance | Type | `Organization` |
 | Read | Instance | Type | `OrganizationUser` |
+| Read | Instance | Type | `SecurityTrackedContextQuota` |
 | Restore | Instance | Mutation | `OrganizationRestore` |
 | Update | Instance | Mutation | `OrganizationConfirm` |
 | Update | Instance | Mutation | `OrganizationUpdate` |
+| Update | Instance | Mutation | `SecurityUpdateTrackedContextQuota` |
+
+#### Organization User
+
+Grants the ability to create, delete, and update organization users.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Create | Instance | Mutation | `OrganizationUserCreate` |
+| Delete | Instance | Mutation | `OrganizationUserDelete` |
 | Update | Instance | Mutation | `OrganizationUserUpdate` |
 
 ### Packages and Registry resources
+
+#### Artifact Central Role Assignment
+
+Grants the ability to read Artifact Central role assignments.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Instance | Type | `ArtifactCentralRoleGroupImportPreviewRow` |
+| Read | Instance | Field | `ArtifactCentralAssignableUser.inheritedRole` |
+
+#### Artifact Central Trial
+
+Grants the ability to read and start the Artifact Central trial of an organization.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Instance | Type | `ArtifactCentralTrial` |
+| Start <sup>1</sup> | Instance | Mutation | `ArtifactCentralStartTrial` |
+| Start <sup>1</sup> | Instance | Mutation | `ArtifactRegistryStartTrial` |
+
+<sup>1</sup> Also requires the `Read Artifact Central Trial` permission.
+
+#### Container Expiration Policy
+
+Grants the ability to update container expiration policies.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Update | Project | Mutation | `UpdateContainerExpirationPolicy` |
 
 #### Container Registry Protection Tag Rule
 
@@ -910,6 +2036,8 @@ Grants the ability to create, delete, read, and update container registry protec
 | ------ | ------ | ---- | ---- |
 | Create | Project | Mutation | `createContainerProtectionTagRule` |
 | Delete | Project | Mutation | `DeleteContainerProtectionTagRule` |
+| Read | Project | Type | `ContainerProtectionTagRule` |
+| Read | Project | Type | `ContainerRegistryProtectionTagRulePermissions` |
 | Update | Project | Mutation | `UpdateContainerProtectionTagRule` |
 
 #### Container Repository
@@ -929,6 +2057,7 @@ Grants the ability to create, delete, read, and update container repository prot
 | ------ | ------ | ---- | ---- |
 | Create | Project | Mutation | `CreateContainerProtectionRepositoryRule` |
 | Delete | Project | Mutation | `DeleteContainerProtectionRepositoryRule` |
+| Read | Project | Type | `ContainerProtectionRepositoryRule` |
 | Update | Project | Mutation | `UpdateContainerProtectionRepositoryRule` |
 
 #### Dependency Proxy
@@ -937,8 +2066,37 @@ Grants the ability to read and update dependency proxies.
 
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
+| Read | Group | Type | `DependencyProxyBlob` |
+| Read | Group | Type | `DependencyProxyManifest` |
 | Update | Group | Mutation | `UpdateDependencyProxyImageTtlGroupPolicy` |
 | Update | Group | Mutation | `UpdateDependencyProxySettings` |
+
+#### Dependency Proxy for Packages Setting
+
+Grants the ability to read and update dependency proxy for packages settings.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Project | Field | `Project.dependencyProxyPackagesSetting` |
+| Update | Project | Mutation | `UpdateDependencyProxyPackagesSettings` |
+
+#### Dependency Proxy Setting
+
+Grants the ability to read dependency proxy settings.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Group | Field | `Group.dependencyProxyImageTtlPolicy` |
+| Read | Group | Field | `Group.dependencyProxySetting` |
+
+#### Google Cloud Artifact Registry
+
+Grants the ability to read the Google Artifact Registry repository of a project and its images.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Project | Type | `GoogleCloudArtifactRegistryRepository` |
+| Read | Project | Field | `Query.googleCloudArtifactRegistryRepositoryArtifact` |
 
 #### Package
 
@@ -951,28 +2109,147 @@ Grants the ability to create, delete, read, and update packages.
 | Delete | Project | Mutation | `DestroyPackage` |
 | Delete | Project | Mutation | `DestroyPackageFile` |
 | Delete | Project | Mutation | `DestroyPackageFiles` |
+| Delete | Project | Mutation | `DestroyPackages` |
+| Read | Project | Type | `Package` |
+| Read | Project | Type | `PackageBase` |
+| Read | Project | Type | `PackageDetailsType` |
+| Read | Project | Type | `PackagesProtectionRule` |
 | Update | Project | Mutation | `UpdatePackagesCleanupPolicy` |
 | Update | Project | Mutation | `UpdatePackagesProtectionRule` |
+
+#### Package Cleanup Policy
+
+Grants the ability to read package cleanup policies.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Project | Field | `Project.packagesCleanupPolicy` |
+
+#### Package Setting
+
+Grants the ability to read and update package settings.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Project | Field | `Group.packageSettings` |
+| Read | Project | Field | `Namespace.packageSettings` |
+| Read | Group | Field | `Group.packageSettings` |
+| Read | Group | Field | `Namespace.packageSettings` |
+| Read | User | Field | `Group.packageSettings` |
+| Read | User | Field | `Namespace.packageSettings` |
+| Update | Project | Mutation | `UpdateNamespacePackageSettings` |
+| Update | Group | Mutation | `UpdateNamespacePackageSettings` |
+| Update | User | Mutation | `UpdateNamespacePackageSettings` |
+
+#### Virtual Registry
+
+Grants the ability to create, delete, read, and update virtual registries.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Create | Group | Mutation | `ContainerUpstreamCreate` |
+| Create | Group | Mutation | `ContainerVirtualRegistryCreate` |
+| Create | Group | Mutation | `ContainerVirtualRegistryUpstreamCreate` |
+| Create | Group | Mutation | `MavenUpstreamCreate` |
+| Create | Group | Mutation | `MavenVirtualRegistryCreate` |
+| Delete | Group | Mutation | `ContainerCacheEntryDelete` |
+| Delete | Group | Mutation | `ContainerUpstreamCacheDelete` |
+| Delete | Group | Mutation | `ContainerUpstreamDelete` |
+| Delete | Group | Mutation | `ContainerVirtualRegistryCacheDelete` |
+| Delete | Group | Mutation | `ContainerVirtualRegistryDelete` |
+| Delete | Group | Mutation | `ContainerVirtualRegistryUpstreamDelete` |
+| Delete | Group | Mutation | `MavenCacheEntryDelete` |
+| Delete | Group | Mutation | `MavenUpstreamCacheDelete` |
+| Delete | Group | Mutation | `MavenUpstreamDelete` |
+| Delete | Group | Mutation | `MavenVirtualRegistryCacheDelete` |
+| Delete | Group | Mutation | `MavenVirtualRegistryDelete` |
+| Delete | Group | Mutation | `MavenVirtualRegistryUpstreamDelete` |
+| Read | Group | Type | `ContainerRegistry` |
+| Read | Group | Type | `ContainerRegistryDetails` |
+| Read | Group | Type | `ContainerRegistryUpstreamWithRegistry` |
+| Read | Group | Type | `ContainerRegistryUpstreamWithUpstream` |
+| Read | Group | Type | `ContainerUpstream` |
+| Read | Group | Type | `ContainerUpstreamCacheEntry` |
+| Read | Group | Type | `ContainerUpstreamDetails` |
+| Read | Group | Type | `MavenLocalUpstream` |
+| Read | Group | Type | `MavenRegistry` |
+| Read | Group | Type | `MavenRegistryDetails` |
+| Read | Group | Type | `MavenRegistryUpstreamWithRegistry` |
+| Read | Group | Type | `MavenRegistryUpstreamWithUpstream` |
+| Read | Group | Type | `MavenUpstream` |
+| Read | Group | Type | `MavenUpstreamCacheEntry` |
+| Read | Group | Type | `MavenUpstreamDetails` |
+| Read | Group | Type | `MavenUpstreamRule` |
+| Read | Group | Type | `VirtualRegistriesSetting` |
+| Update | Group | Mutation | `ContainerUpstreamTest` |
+| Update | Group | Mutation | `ContainerUpstreamUpdate` |
+| Update | Group | Mutation | `ContainerVirtualRegistryUpdate` |
+| Update | Group | Mutation | `ContainerVirtualRegistryUpstreamUpdate` |
+| Update | Group | Mutation | `MavenUpstreamUpdate` |
+| Update | Group | Mutation | `MavenVirtualRegistryUpdate` |
+| Update | Group | Mutation | `MavenVirtualRegistryUpstreamUpdate` |
+| Update | Group | Mutation | `UpdateVirtualRegistriesSetting` |
+
+#### Virtual Registry Cleanup Policy
+
+Grants the ability to create, delete, read, and update virtual registry cleanup policies.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Group | Type | `VirtualRegistryCleanupPolicy` |
+| Read | Group | Field | `VirtualRegistryCleanupPolicy.lastRunDetailedMetrics` |
+| Update | Group | Mutation | `VirtualRegistriesCleanupPolicyUpsert` |
 
 ### Product Analytics resources
 
 #### Custom Dashboard
 
-Grants the ability to create, delete, and update custom dashboards.
+Grants the ability to create, delete, read, and update custom dashboards.
 
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
+| Create | Group | Mutation | `CreateCustomDashboard` |
 | Create | Instance | Mutation | `CreateCustomDashboard` |
+| Delete | Group | Mutation | `DeleteCustomDashboard` |
 | Delete | Instance | Mutation | `DeleteCustomDashboard` |
+| Read | Group | Type | `CustomDashboard` |
+| Read | Instance | Type | `CustomDashboard` |
+| Update | Group | Mutation | `UpdateCustomDashboard` |
 | Update | Instance | Mutation | `UpdateCustomDashboard` |
 
 #### DevOps Adoption
 
-Grants the ability to enable DevOps adoption for namespaces.
+Grants the ability to delete, enable, and read DevOps adoption for namespaces.
 
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
+| Delete | Group | Mutation | `DisableDevopsAdoptionNamespace` |
+| Enable | Group | Mutation | `BulkEnableDevopsAdoptionNamespaces` |
 | Enable | Group | Mutation | `EnableDevopsAdoptionNamespace` |
+| Read | Group | Type | `DevopsAdoptionEnabledNamespace` |
+| Read | Group | Field | `DevopsAdoptionEnabledNamespace.latestSnapshot` |
+| Read | Group | Field | `DevopsAdoptionEnabledNamespace.snapshots` |
+| Read | Group | Field | `Query.devopsAdoptionEnabledNamespaces` |
+| Read | Instance | Type | `DevopsAdoptionEnabledNamespace` |
+| Read | Instance | Field | `DevopsAdoptionEnabledNamespace.latestSnapshot` |
+| Read | Instance | Field | `DevopsAdoptionEnabledNamespace.snapshots` |
+| Read | Instance | Field | `Query.devopsAdoptionEnabledNamespaces` |
+
+#### GitLab Intelligence
+
+Grants the ability to read the GitLab Intelligence app and its configuration.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Instance | Type | `GitlabIntelligenceConfig` |
+
+#### System Dashboard
+
+Grants the ability to read system dashboards.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Instance | Type | `CustomSystemDashboard` |
 
 ### Project Features resources
 
@@ -990,7 +2267,13 @@ Grants the ability to read cycle analytics.
 
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
+| Read | Project | Type | `ProjectValueStreamAnalyticsFlowMetrics` |
+| Read | Project | Type | `ValueStream` |
+| Read | Project | Type | `ValueStreamAnalytics` |
 | Read | Project | Field | `Analytics.mergeRequests` |
+| Read | Group | Type | `GroupValueStreamAnalyticsFlowMetrics` |
+| Read | Group | Type | `ValueStream` |
+| Read | Group | Type | `ValueStreamAnalytics` |
 | Read | Group | Field | `Analytics.mergeRequests` |
 
 #### Release
@@ -1002,6 +2285,10 @@ Grants the ability to create, delete, read, and update releases.
 | Create | Project | Mutation | `ReleaseAssetLinkCreate` |
 | Create | Project | Mutation | `ReleaseCreate` |
 | Delete | Project | Mutation | `ReleaseDelete` |
+| Read | Project | Type | `Release` |
+| Read | Project | Field | `Project.releases` |
+| Read | Group | Type | `GroupReleaseStats` |
+| Read | Group | Field | `Group.releases` |
 | Update | Project | Mutation | `ReleaseUpdate` |
 
 #### Release Link
@@ -1023,10 +2310,47 @@ Grants the ability to create, delete, read, and update snippets.
 | Create | User | Mutation | `CreateSnippet` |
 | Delete | Project | Mutation | `DestroySnippet` |
 | Delete | User | Mutation | `DestroySnippet` |
+| Read | Project | Type | `Snippet` |
+| Read | User | Type | `Snippet` |
 | Update | Project | Mutation | `UpdateSnippet` |
 | Update | User | Mutation | `UpdateSnippet` |
 
 ### Project Model Registry and Experiments resources
+
+#### ML Experiment
+
+Grants the ability to create, delete, read, and update ML experiments.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Project | Type | `MlExperiment` |
+
+#### ML Model
+
+Grants the ability to create, delete, read, and update ML models.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Create | Project | Mutation | `MlModelCreate` |
+| Delete | Project | Mutation | `MlModelDelete` |
+| Delete | Project | Mutation | `MlModelDestroy` |
+| Read | Project | Type | `MlModel` |
+| Read | Project | Field | `MlModel._links` |
+| Update | Project | Mutation | `MlModelEdit` |
+
+#### MLflow Run
+
+Grants the ability to create, delete, log, read, and update MLflow runs.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Project | Type | `MlCandidate` |
+| Read | Project | Type | `MlCandidateLatestMetric` |
+| Read | Project | Field | `MlCandidate._links` |
+| Read | Project | Field | `MlCandidate.metadata` |
+| Read | Project | Field | `MlCandidate.metrics` |
+| Read | Project | Field | `MlCandidate.params` |
+| Read | Project | Field | `MlCandidateLatestMetric.history` |
 
 #### Model Version
 
@@ -1036,9 +2360,47 @@ Grants the ability to create, delete, read, and update model versions.
 | ------ | ------ | ---- | ---- |
 | Create | Project | Mutation | `MlModelVersionCreate` |
 | Delete | Project | Mutation | `MlModelVersionDelete` |
+| Read | Project | Type | `MlModelVersion` |
 | Update | Project | Mutation | `MlModelVersionEdit` |
 
 ### Project Planning resources
+
+#### Award Emoji
+
+Grants the ability to create and delete award emojis.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Create | Project | Mutation | `AwardEmojiAdd` |
+| Create <sup>1</sup> | Project | Mutation | `AwardEmojiToggle` |
+| Create | Group | Mutation | `AwardEmojiAdd` |
+| Create <sup>1</sup> | Group | Mutation | `AwardEmojiToggle` |
+| Delete | Project | Mutation | `AwardEmojiRemove` |
+| Delete | Group | Mutation | `AwardEmojiRemove` |
+
+<sup>1</sup> Also requires the `Delete Award Emoji` permission.
+
+#### CRM Contact
+
+Grants the ability to create, read, and update CRM contacts.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Create | Group | Mutation | `CustomerRelationsContactCreate` |
+| Read | Group | Type | `CustomerRelationsContact` |
+| Read | Group | Field | `Group.contactStateCounts` |
+| Update | Group | Mutation | `CustomerRelationsContactUpdate` |
+
+#### CRM Organization
+
+Grants the ability to create, read, and update CRM organizations.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Create | Group | Mutation | `CustomerRelationsOrganizationCreate` |
+| Read | Group | Type | `CustomerRelationsOrganization` |
+| Read | Group | Field | `Group.organizationStateCounts` |
+| Update | Group | Mutation | `CustomerRelationsOrganizationUpdate` |
 
 #### Custom Attribute
 
@@ -1048,8 +2410,22 @@ Grants the ability to delete, read, and update custom attributes.
 | ------ | ------ | ---- | ---- |
 | Delete | Project | Mutation | `DeleteProjectCustomAttribute` |
 | Delete | Group | Mutation | `DeleteGroupCustomAttribute` |
+| Delete | Instance | Mutation | `DeleteUserCustomAttribute` |
+| Read | Project | Type | `CustomAttribute` |
+| Read | Group | Type | `CustomAttribute` |
+| Read | Instance | Type | `CustomAttribute` |
 | Update | Project | Mutation | `ProjectCustomAttributeSet` |
 | Update | Group | Mutation | `SetGroupCustomAttribute` |
+| Update | Instance | Mutation | `UserCustomAttributeSet` |
+
+#### Custom Field
+
+Grants the ability to archive custom fields.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Archive | Group | Mutation | `CustomFieldArchive` |
+| Archive | Group | Mutation | `CustomFieldUnarchive` |
 
 #### Design
 
@@ -1061,6 +2437,14 @@ Grants the ability to create, delete, and update designs.
 | Delete | Project | Mutation | `DesignManagementDelete` |
 | Update | Project | Mutation | `DesignManagementMove` |
 | Update | Project | Mutation | `DesignManagementUpdate` |
+
+#### Issue
+
+Grants the ability to subscribe issues.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Subscribe | Project | Mutation | `IssueSetSubscription` |
 
 #### Label
 
@@ -1075,53 +2459,175 @@ Grants the ability to create, delete, promote, read, subscribe, and update label
 | Update | Project | Mutation | `LabelUpdate` |
 | Update | Group | Mutation | `LabelUpdate` |
 
-#### Work Item
+#### Timelog
 
-Grants the ability to create, delete, read, and update work items such as epics and issues.
+Grants the ability to create, delete, and read timelogs.
 
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
+| Create | Project | Mutation | `TimelogCreate` |
+| Create | Group | Mutation | `TimelogCreate` |
+| Delete | Project | Mutation | `TimelogDelete` |
+| Delete | Group | Mutation | `TimelogDelete` |
+| Read | Project | Type | `Timelog` |
+| Read | Project | Type | `TimelogPermissions` |
+| Read | Project | Type | `WorkItemTimelog` |
+| Read | Group | Type | `Timelog` |
+| Read | Group | Type | `TimelogPermissions` |
+| Read | Group | Type | `WorkItemTimelog` |
+
+#### Timelog Category
+
+Grants the ability to create timelog categories.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Create | Project | Mutation | `TimelogCategoryCreate` |
+| Create | Group | Mutation | `TimelogCategoryCreate` |
+
+#### Work Item
+
+Grants the ability to create, delete, read, subscribe, and update work items such as epics and issues.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Create | Project | Mutation | `BoardListCreate` |
 | Create <sup>1</sup> | Project | Mutation | `CreateAlertIssue` |
+| Create | Project | Mutation | `CreateBoard` |
 | Create | Project | Mutation | `CreateDiffNote` |
 | Create | Project | Mutation | `CreateDiscussion` |
 | Create | Project | Mutation | `CreateImageDiffNote` |
 | Create | Project | Mutation | `CreateIssue` |
 | Create | Project | Mutation | `CreateLatestDiffNote` |
 | Create | Project | Mutation | `CreateNote` |
+| Create | Project | Mutation | `CreateRequirement` |
+| Create | Project | Mutation | `CreateTestCase` |
+| Create | Project | Mutation | `WorkItemAddLinkedItems` |
 | Create | Project | Mutation | `WorkItemCreate` |
+| Create | Project | Mutation | `WorkItemDecisionCreate` |
+| Create | Project | Mutation | `WorkItemsCsvImport` |
 | Create | Project | Field | `EpicIssue.createNoteEmail` |
 | Create | Project | Field | `Issue.createNoteEmail` |
+| Create | Project | Field | `ProjectNamespaceLinks.newWorkItemEmailAddress` |
 | Create | Project | Field | `WorkItem.createNoteEmail` |
+| Create | Group | Mutation | `BoardEpicCreate` |
+| Create | Group | Mutation | `BoardListCreate` |
+| Create | Group | Mutation | `CreateBoard` |
 | Create | Group | Mutation | `CreateDiffNote` |
 | Create | Group | Mutation | `CreateDiscussion` |
+| Create | Group | Mutation | `CreateEpic` |
 | Create | Group | Mutation | `CreateImageDiffNote` |
+| Create | Group | Mutation | `CreateIteration` |
 | Create | Group | Mutation | `CreateLatestDiffNote` |
 | Create | Group | Mutation | `CreateNote` |
+| Create | Group | Mutation | `CustomFieldCreate` |
+| Create | Group | Mutation | `EpicAddIssue` |
+| Create | Group | Mutation | `EpicBoardCreate` |
+| Create | Group | Mutation | `EpicBoardListCreate` |
 | Create | Group | Mutation | `IterationCadenceCreate` |
+| Create | Group | Mutation | `LifecycleCreate` |
+| Create | Group | Mutation | `WorkItemAddLinkedItems` |
 | Create | Group | Mutation | `WorkItemCreate` |
+| Create | Group | Mutation | `WorkItemDecisionCreate` |
+| Create | Group | Mutation | `WorkItemTypeCreate` |
+| Create | Group | Mutation | `iterationCreate` |
+| Delete | Project | Mutation | `DestroyBoard` |
+| Delete | Project | Mutation | `DestroyBoardList` |
 | Delete | Project | Mutation | `DestroyNote` |
+| Delete | Project | Mutation | `WorkItemDecisionDelete` |
 | Delete | Project | Mutation | `WorkItemDelete` |
+| Delete | Project | Mutation | `WorkItemRemoveLinkedItems` |
+| Delete | Group | Mutation | `DestroyBoard` |
+| Delete | Group | Mutation | `DestroyBoardList` |
+| Delete | Group | Mutation | `DestroyEpicBoard` |
 | Delete | Group | Mutation | `DestroyNote` |
+| Delete | Group | Mutation | `EpicBoardListDestroy` |
 | Delete | Group | Mutation | `IterationCadenceDestroy` |
 | Delete | Group | Mutation | `IterationDelete` |
+| Delete | Group | Mutation | `LifecycleDelete` |
+| Delete | Group | Mutation | `WorkItemDecisionDelete` |
 | Delete | Group | Mutation | `WorkItemDelete` |
+| Delete | Group | Mutation | `WorkItemRemoveLinkedItems` |
 | Read | Project | Type | `Board` |
+| Read | Project | Type | `BoardList` |
+| Read | Project | Type | `Design` |
+| Read | Project | Type | `DesignAtVersion` |
+| Read | Project | Type | `DesignCollection` |
+| Read | Project | Type | `DesignVersion` |
+| Read | Project | Type | `Discussion` |
 | Read | Project | Type | `EpicIssue` |
 | Read | Project | Type | `Issue` |
+| Read | Project | Type | `LinkedWorkItemType` |
 | Read | Project | Type | `Milestone` |
 | Read | Project | Type | `Note` |
+| Read | Project | Type | `Requirement` |
 | Read | Project | Type | `WorkItem` |
+| Read | Project | Mutation | `ExportRequirements` |
+| Read | Project | Mutation | `UpdateBoardEpicUserPreferences` |
+| Read | Project | Mutation | `WorkItemExport` |
+| Read | Project | Mutation | `WorkItemsCsvExport` |
+| Read | Project | Field | `Group.statuses` |
+| Read | Project | Field | `GroupNamespaceLinks.calendarPath` |
+| Read | Project | Field | `GroupNamespaceLinks.rssPath` |
+| Read | Project | Field | `Namespace.customFields` |
+| Read | Project | Field | `Namespace.statuses` |
+| Read | Project | Field | `Namespace.workItemTypes` |
+| Read | Project | Field | `NamespacesLinkPaths.calendarPath` |
+| Read | Project | Field | `NamespacesLinkPaths.rssPath` |
+| Read | Project | Field | `Project.workItemTypes` |
+| Read | Project | Field | `ProjectNamespaceLinks.calendarPath` |
+| Read | Project | Field | `ProjectNamespaceLinks.rssPath` |
+| Read | Project | Field | `Subscription.namespaceWorkItemChanges` |
+| Read | Project | Field | `Subscription.workItemNoteDeleted` |
+| Read | Project | Field | `UserNamespaceLinks.calendarPath` |
+| Read | Project | Field | `UserNamespaceLinks.rssPath` |
+| Read | Project | Field | `WorkItemConnection.timeLimitedTotals` |
+| Read | Project | Field | `WorkItemWidgetDecisionLog.decisions` |
 | Read | Group | Type | `Board` |
 | Read | Group | Type | `BoardEpic` |
+| Read | Group | Type | `BoardList` |
+| Read | Group | Type | `Discussion` |
 | Read | Group | Type | `Epic` |
+| Read | Group | Type | `EpicList` |
 | Read | Group | Type | `Iteration` |
 | Read | Group | Type | `IterationCadence` |
+| Read | Group | Type | `LinkedWorkItemType` |
 | Read | Group | Type | `Milestone` |
 | Read | Group | Type | `Note` |
+| Read | Group | Type | `WorkItem` |
 | Read | Group | Type | `WorkItemMoveTarget` |
+| Read | Group | Mutation | `UpdateBoardEpicUserPreferences` |
+| Read | Group | Field | `Group.customField` |
+| Read | Group | Field | `Group.customFields` |
+| Read | Group | Field | `Group.statuses` |
+| Read | Group | Field | `Group.workItemTypes` |
+| Read | Group | Field | `GroupNamespaceLinks.calendarPath` |
+| Read | Group | Field | `GroupNamespaceLinks.rssPath` |
+| Read | Group | Field | `Namespace.customFields` |
+| Read | Group | Field | `Namespace.statuses` |
+| Read | Group | Field | `Namespace.workItemTypes` |
+| Read | Group | Field | `NamespacesLinkPaths.calendarPath` |
+| Read | Group | Field | `NamespacesLinkPaths.rssPath` |
+| Read | Group | Field | `ProjectNamespaceLinks.calendarPath` |
+| Read | Group | Field | `ProjectNamespaceLinks.rssPath` |
+| Read | Group | Field | `Query.customField` |
+| Read | Group | Field | `Subscription.namespaceWorkItemChanges` |
+| Read | Group | Field | `Subscription.workItemNoteDeleted` |
+| Read | Group | Field | `UserNamespaceLinks.calendarPath` |
+| Read | Group | Field | `UserNamespaceLinks.rssPath` |
+| Read | Group | Field | `WorkItemConnection.timeLimitedTotals` |
+| Read | Group | Field | `WorkItemWidgetDecisionLog.decisions` |
+| Read | User | Field | `Organization.workItemTypes` |
+| Read | User | Field | `Query.workItemAllowedStatuses` |
+| Read | User | Field | `Query.workItemTypeIconDefinitions` |
+| Subscribe | Project | Mutation | `WorkItemSubscribe` |
+| Subscribe | Group | Mutation | `EpicSetSubscription` |
+| Subscribe | Group | Mutation | `WorkItemSubscribe` |
+| Update | Project | Mutation | `BoardListUpdateLimitMetrics` |
 | Update | Project | Mutation | `DiscussionToggleResolve` |
 | Update | Project | Mutation | `IssueLinkAlerts` |
 | Update | Project | Mutation | `IssueMove` |
+| Update | Project | Mutation | `IssueMoveList` |
 | Update | Project | Mutation | `IssueSetAssignees` |
 | Update | Project | Mutation | `IssueSetConfidential` |
 | Update | Project | Mutation | `IssueSetCrmContacts` |
@@ -1135,27 +2641,101 @@ Grants the ability to create, delete, read, and update work items such as epics 
 | Update | Project | Mutation | `IssueSetWeight` |
 | Update | Project | Mutation | `IssueUnlinkAlert` |
 | Update | Project | Mutation | `NoteConvertToThread` |
+| Update | Project | Mutation | `PromoteToEpic` |
 | Update | Project | Mutation | `RepositionImageDiffNote` |
+| Update | Project | Mutation | `UpdateBoard` |
+| Update | Project | Mutation | `UpdateBoardList` |
 | Update | Project | Mutation | `UpdateImageDiffNote` |
 | Update | Project | Mutation | `UpdateIssue` |
 | Update | Project | Mutation | `UpdateNote` |
+| Update | Project | Mutation | `UpdateRequirement` |
 | Update | Project | Mutation | `WorkItemAddClosingMergeRequest` |
+| Update | Project | Mutation | `WorkItemAvailabilityToggle` |
+| Update | Project | Mutation | `WorkItemBulkMove` |
+| Update | Project | Mutation | `WorkItemBulkUpdate` |
 | Update | Project | Mutation | `WorkItemConvert` |
 | Update | Project | Mutation | `WorkItemCreateFromTask` |
+| Update | Project | Mutation | `WorkItemDecisionArchive` |
+| Update | Project | Mutation | `WorkItemDecisionResolve` |
+| Update | Project | Mutation | `WorkItemDecisionUpdate` |
+| Update | Project | Mutation | `WorkItemEnableAiPlanning` |
+| Update | Project | Mutation | `WorkItemGenerateWorkplan` |
+| Update | Project | Mutation | `WorkItemResolveWorkplanQuestions` |
+| Update | Project | Mutation | `WorkItemResumeWorkplan` |
+| Update | Project | Mutation | `WorkItemSendToSoftwareFactory` |
 | Update | Project | Mutation | `WorkItemUpdate` |
+| Update | Project | Mutation | `WorkItemUserPreferenceUpdate` |
+| Update | Project | Mutation | `workItemsHierarchyReorder` |
 | Update | Project | Mutation | `workItemsReorder` |
+| Update | Group | Mutation | `BoardListUpdateLimitMetrics` |
+| Update | Group | Mutation | `CustomFieldUpdate` |
+| Update | Group | Mutation | `EpicBoardUpdate` |
+| Update | Group | Mutation | `EpicMoveList` |
+| Update | Group | Mutation | `EpicTreeReorder` |
 | Update | Group | Mutation | `IterationCadenceUpdate` |
+| Update | Group | Mutation | `LifecycleAttachWorkItemType` |
+| Update | Group | Mutation | `LifecycleUpdate` |
+| Update | Group | Mutation | `UpdateBoard` |
+| Update | Group | Mutation | `UpdateBoardList` |
+| Update | Group | Mutation | `UpdateEpic` |
+| Update | Group | Mutation | `UpdateEpicBoardList` |
 | Update | Group | Mutation | `UpdateImageDiffNote` |
 | Update | Group | Mutation | `UpdateIteration` |
 | Update | Group | Mutation | `UpdateNote` |
 | Update | Group | Mutation | `WorkItemAddClosingMergeRequest` |
+| Update | Group | Mutation | `WorkItemAvailabilityToggle` |
+| Update | Group | Mutation | `WorkItemBulkMove` |
+| Update | Group | Mutation | `WorkItemBulkUpdate` |
 | Update | Group | Mutation | `WorkItemConvert` |
+| Update | Group | Mutation | `WorkItemDecisionArchive` |
+| Update | Group | Mutation | `WorkItemDecisionResolve` |
+| Update | Group | Mutation | `WorkItemDecisionUpdate` |
+| Update | Group | Mutation | `WorkItemEnableAiPlanning` |
+| Update | Group | Mutation | `WorkItemSettingsUpdate` |
+| Update | Group | Mutation | `WorkItemTypeUpdate` |
 | Update | Group | Mutation | `WorkItemUpdate` |
+| Update | Group | Mutation | `WorkItemUserPreferenceUpdate` |
+| Update | Group | Mutation | `workItemsHierarchyReorder` |
 | Update | Group | Mutation | `workItemsReorder` |
 
 <sup>1</sup> Also requires the `Update Alert` permission.
 
+#### Work Item Saved View
+
+Grants the ability to create, delete, read, subscribe, and update work item saved views.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Create | Project | Mutation | `WorkItemSavedViewCreate` |
+| Create | Group | Mutation | `WorkItemSavedViewCreate` |
+| Delete | Project | Mutation | `WorkItemSavedViewDelete` |
+| Delete | Group | Mutation | `WorkItemSavedViewDelete` |
+| Read | Project | Type | `WorkItemSavedViewType` |
+| Read | Project | Field | `Subscription.workItemSavedViewUpdated` |
+| Read | Project | Field | `WorkItemSavedViewType.userPermissions` |
+| Read | Group | Type | `WorkItemSavedViewType` |
+| Read | Group | Field | `Subscription.workItemSavedViewUpdated` |
+| Read | Group | Field | `WorkItemSavedViewType.userPermissions` |
+| Subscribe | Project | Mutation | `WorkItemSavedViewReorder` |
+| Subscribe | Project | Mutation | `WorkItemSavedViewSubscribe` |
+| Subscribe | Project | Mutation | `WorkItemSavedViewUnsubscribe` |
+| Subscribe | Group | Mutation | `WorkItemSavedViewReorder` |
+| Subscribe | Group | Mutation | `WorkItemSavedViewSubscribe` |
+| Subscribe | Group | Mutation | `WorkItemSavedViewUnsubscribe` |
+| Update | Project | Mutation | `WorkItemSavedViewUpdate` |
+| Update | Group | Mutation | `WorkItemSavedViewUpdate` |
+
 ### Projects resources
+
+#### Event
+
+Grants the ability to read events.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Project | Type | `Event` |
+| Read | Group | Type | `Event` |
+| Read | User | Type | `Event` |
 
 #### Markdown Upload
 
@@ -1187,8 +2767,10 @@ Grants the ability to archive, create, delete, fork, read, share, transfer, and 
 
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
+| Read | Project | Type | `MavenLocalUpstreamTargetProject` |
 | Read | Project | Type | `Project` |
 | Read | Project | Type | `RepositoryLanguage` |
+| Read | Group | Field | `GroupNamespaceMetadata.hasProjects` |
 | Transfer | Project | Mutation | `ProjectTransfer` |
 | Update | Project | Mutation | `ProjectSettingsUpdate` |
 | Update | Project | Mutation | `StarProject` |
@@ -1205,6 +2787,7 @@ Grants the ability to create, delete, read, and update approval rules.
 | Delete | Project | Mutation | `approvalProjectRuleDelete` |
 | Read | Project | Type | `ApprovalProjectRule` |
 | Read | Project | Type | `ApprovalRule` |
+| Read | Project | Field | `ApprovalRule.scanResultPolicies` |
 | Update | Project | Mutation | `MergeRequestUpdateApprovalRule` |
 | Update | Project | Mutation | `approvalProjectRuleUpdate` |
 
@@ -1217,16 +2800,20 @@ Grants the ability to create, delete, protect, and read branches.
 | Create | Project | Mutation | `CreateBranch` |
 | Delete | Project | Mutation | `BranchDelete` |
 | Read | Project | Type | `Branch` |
+| Read | Project | Field | `WorkItemWidgetDevelopment.relatedBranches` |
 
 #### Branch Rule
 
-Grants the ability to create, delete, and update branch rules.
+Grants the ability to create, delete, read, and update branch rules.
 
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
 | Create | Project | Mutation | `BranchRuleCreate` |
+| Create | Project | Mutation | `BranchRuleSquashOptionCreate` |
 | Delete | Project | Mutation | `BranchRuleDelete` |
 | Delete | Project | Mutation | `BranchRuleSquashOptionDelete` |
+| Read | Project | Type | `BranchRule` |
+| Read | Project | Field | `BranchRule.squashOption` |
 | Update | Project | Mutation | `BranchRuleSquashOptionUpdate` |
 | Update | Project | Mutation | `BranchRuleUpdate` |
 
@@ -1237,9 +2824,39 @@ Grants the ability to download, push, and read code via Git.
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
 | Push | Project | Mutation | `CommitCreate` |
+| Push <sup>1</sup> | Project | Mutation | `ConfigureContainerScanning` |
+| Push <sup>1</sup> | Project | Mutation | `ConfigureDependencyScanning` |
+| Push <sup>1</sup> | Project | Mutation | `ConfigureSast` |
+| Push <sup>1</sup> | Project | Mutation | `ConfigureSastIac` |
+| Push <sup>1</sup> | Project | Mutation | `ConfigureSecretDetection` |
 | Push | Project | Mutation | `ProjectSyncFork` |
 | Read | Project | Type | `Commit` |
+| Read <sup>2</sup> | Project | Type | `DapFactoryConfiguration` |
+| Read | Project | Type | `ForkDetails` |
+| Read | Project | Type | `PathLock` |
 | Read | Project | Type | `Repository` |
+| Read | Project | Field | `GroupNamespaceLinks.contributionGuidePath` |
+| Read | Project | Field | `NamespacesLinkPaths.contributionGuidePath` |
+| Read | Project | Field | `Project.forkDetails` |
+| Read <sup>2</sup> | Project | Field | `Project.softwareFactoryStages` |
+| Read | Project | Field | `ProjectNamespaceLinks.contributionGuidePath` |
+| Read | Project | Field | `ProjectNamespaceMetadata.defaultBranch` |
+| Read | Project | Field | `UserNamespaceLinks.contributionGuidePath` |
+| Read <sup>2</sup> | Project | Field | `WorkItemSoftwareFactory.stages` |
+
+<sup>1</sup> Also requires the `Create Branch` permission.
+<sup>2</sup> Also requires the `Read AI catalog Software Factory` permission.
+
+#### Commit
+
+Grants the ability to create, delete, read, and update commits.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Project | Type | `CommitReferences` |
+| Read | Project | Type | `GpgSignature` |
+| Read | Project | Type | `SshSignature` |
+| Read | Project | Type | `X509Signature` |
 
 #### Merge Request
 
@@ -1249,16 +2866,25 @@ Grants the ability to approve, create, delete, merge, read, subscribe, and updat
 | ------ | ------ | ---- | ---- |
 | Create | Project | Mutation | `MergeRequestCreate` |
 | Merge | Project | Mutation | `MergeRequestAccept` |
+| Read | Project | Type | `AiSuggestedReviewer` |
+| Read | Project | Type | `BlockingMergeRequests` |
 | Read | Project | Type | `MergeRequest` |
 | Read | Project | Type | `MergeRequestApprovalState` |
+| Read | Project | Type | `MergeRequestResourceLabelEvent` |
 | Read | Project | Type | `MergeRequestWorkItemRelation` |
+| Read | Project | Type | `UserMergeRequestInteraction` |
+| Read | Project | Mutation | `MergeRequestsCsvExport` |
+| Read <sup>1</sup> | Project | Field | `MergeRequest.pipelineCreationRequests` |
+| Read | Project | Field | `MergeRequest.taskCompletionStatus` |
 | Subscribe | Project | Mutation | `MergeRequestSetSubscription` |
 | Update | Project | Mutation | `DismissPolicyViolations` |
 | Update | Project | Mutation | `MergeRequestBypassSecurityPolicy` |
 | Update | Project | Mutation | `MergeRequestCreateWorkItemRelations` |
 | Update | Project | Mutation | `MergeRequestDestroyRequestedChanges` |
 | Update | Project | Mutation | `MergeRequestDestroyWorkItemRelations` |
+| Update | Project | Mutation | `MergeRequestPipelineCreate` |
 | Update | Project | Mutation | `MergeRequestRequestChanges` |
+| Update | Project | Mutation | `MergeRequestResolveConflicts` |
 | Update | Project | Mutation | `MergeRequestResyncSecurityPolicies` |
 | Update | Project | Mutation | `MergeRequestReviewerRereview` |
 | Update | Project | Mutation | `MergeRequestSetAssignees` |
@@ -1270,6 +2896,19 @@ Grants the ability to approve, create, delete, merge, read, subscribe, and updat
 | Update | Project | Mutation | `MergeRequestSetReviewers` |
 | Update | Project | Mutation | `MergeRequestUpdate` |
 
+<sup>1</sup> Also requires the `Read Pipeline` permission.
+
+#### Merge Request Saved View
+
+Grants the ability to create, delete, read, and update merge request saved views.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Create | User | Mutation | `MergeRequestSavedViewCreate` |
+| Delete | User | Mutation | `MergeRequestSavedViewDelete` |
+| Read | User | Type | `MergeRequestSavedView` |
+| Update | User | Mutation | `MergeRequestSavedViewUpdate` |
+
 #### Path Lock
 
 Grants the ability to create path locks.
@@ -1277,6 +2916,15 @@ Grants the ability to create path locks.
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
 | Create | Project | Mutation | `ProjectSetLocked` |
+
+#### Protected Branch
+
+Grants the ability to read and update protected branches. Protecting or unprotecting a branch requires the Protect Branch permission in REST, or the Create Branch Rule and Delete Branch Rule permissions in GraphQL.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Project | Type | `BranchProtection` |
+| Read | Group | Type | `BranchProtection` |
 
 #### Push Rule
 
@@ -1317,14 +2965,40 @@ Grants the ability to create, delete, and read repository tags.
 
 #### Target Branch Rule
 
-Grants the ability to create and delete target branch rules.
+Grants the ability to create, delete, and read target branch rules.
 
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
 | Create | Project | Mutation | `ProjectTargetBranchRuleCreate` |
 | Delete | Project | Mutation | `ProjectTargetBranchRuleDestroy` |
+| Read | Project | Type | `ProjectTargetBranchRule` |
+
+### Search resources
+
+#### Global Search
+
+Grants the ability to use global search functionality.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Use | Project | Field | `Query.blobSearch` |
+| Use | Group | Field | `Query.blobSearch` |
+| Use | User | Field | `Query.blobSearch` |
 
 ### Secrets Management resources
+
+#### Secrets Manager Add-on
+
+Grants the ability to enable the paid Secrets Manager add-on for a top-level group, which also provisions that group's secrets manager on GitLab.com, or for the whole instance.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Enable <sup>1</sup> | Group | Mutation | `SecretsManagerEnableAddOn` |
+| Enable <sup>1</sup> | Group | Mutation | `SecretsManagerRefreshEntitlement` |
+| Enable <sup>1</sup> | Instance | Mutation | `SecretsManagerInstanceEnableAddOn` |
+| Enable <sup>1</sup> | Instance | Mutation | `SecretsManagerInstanceRefreshEntitlement` |
+
+<sup>1</sup> Also requires the `Read Secrets Manager` permission.
 
 #### Secrets Manager Enrollment
 
@@ -1334,11 +3008,22 @@ Grants the ability to read secrets manager enrollments.
 | ------ | ------ | ---- | ---- |
 | Read | Instance | Type | `SecretsManagerInstanceEnrollment` |
 
+#### Secrets Manager Trial
+
+Grants the ability to start a Secrets Manager trial for a top-level group, which also provisions that group's secrets manager on GitLab.com, or for the whole instance.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Start <sup>1</sup> | Group | Mutation | `SecretsManagerStartTrial` |
+| Start <sup>1</sup> | Instance | Mutation | `SecretsManagerInstanceStartTrial` |
+
+<sup>1</sup> Also requires the `Read Secrets Manager` permission.
+
 ### Subscription and Licensing resources
 
-#### Add On Assignment
+#### Add-on Assignment
 
-Grants the ability to create and delete add on assignments.
+Grants the ability to create and delete user seat assignments for a seat-based add-on, such as GitLab Duo Pro or Duo Enterprise. A seat assignment gives the user access to the add-on's features.
 
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
@@ -1351,21 +3036,61 @@ Grants the ability to create and delete add on assignments.
 | Delete | Instance | Mutation | `UserAddOnAssignmentBulkRemove` |
 | Delete | Instance | Mutation | `UserAddOnAssignmentRemove` |
 
+#### Add-on Purchase
+
+Grants the ability to create, read, and update add-on purchases, such as GitLab Duo Pro or Duo Enterprise, and their seat counts.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Group | Type | `AddOnPurchase` |
+| Read | Group | Type | `UserAddOnAssignment` |
+| Read | Instance | Type | `AddOnPurchase` |
+| Read | Instance | Type | `UserAddOnAssignment` |
+
 #### GitLab Subscription
 
 Grants the ability to create, read, and update GitLab subscriptions.
 
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
+| Read | Group | Type | `GitlabSubscriptionHistory` |
+| Read | Group | Field | `Group.gitlabSubscription` |
+| Read | User | Type | `GitlabSubscriptionHistory` |
 | Update | Instance | Mutation | `GitlabSubscriptionActivate` |
 
-#### Member Approval
+#### License
 
-Grants the ability to update member approvals.
+Grants the ability to create, delete, and read licenses.
 
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
+| Read | Instance | Type | `CurrentLicense` |
+| Read | Instance | Type | `LicenseHistoryEntry` |
+| Read | Instance | Type | `SubscriptionFutureEntry` |
+
+#### Member Approval
+
+Grants the ability to read and update member approvals.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Project | Field | `Group.pendingMemberApprovals` |
+| Read | Project | Field | `Project.pendingMemberApprovals` |
+| Read | Group | Field | `Group.pendingMemberApprovals` |
+| Read | Group | Field | `Project.pendingMemberApprovals` |
+| Read | Instance | Type | `UsersQueuedForRolePromotion` |
 | Update | Instance | Mutation | `ProcessUserBillablePromotionRequest` |
+
+#### Subscription Usage
+
+Grants the ability to read subscription and trial usage, including the budget caps and the usage of each user.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Group | Field | `Query.subscriptionUsage` |
+| Read | Group | Field | `Query.trialUsage` |
+| Read | Instance | Field | `Query.subscriptionUsage` |
+| Read | Instance | Field | `Query.trialUsage` |
 
 #### Subscription Usage Cap
 
@@ -1373,12 +3098,48 @@ Grants the ability to update subscription usage caps.
 
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
+| Update | Group | Mutation | `SpendProfileCreate` |
+| Update | Group | Mutation | `SpendProfileDelete` |
+| Update | Group | Mutation | `SpendProfileMembersAdd` |
+| Update | Group | Mutation | `SpendProfileMembersRemove` |
+| Update | Group | Mutation | `SpendProfileUpdate` |
 | Update | Group | Mutation | `UpsertFlatUserCap` |
 | Update | Group | Mutation | `UpsertUserBudgetCapOverrides` |
+| Update | Instance | Mutation | `SpendProfileCreate` |
+| Update | Instance | Mutation | `SpendProfileDelete` |
+| Update | Instance | Mutation | `SpendProfileMembersAdd` |
+| Update | Instance | Mutation | `SpendProfileMembersRemove` |
+| Update | Instance | Mutation | `SpendProfileUpdate` |
 | Update | Instance | Mutation | `UpsertFlatUserCap` |
 | Update | Instance | Mutation | `UpsertUserBudgetCapOverrides` |
 
+#### Usage Quota
+
+Grants the ability to read the usage quotas of a group or project, including its data transfer.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Project | Field | `Project.dataTransfer` |
+| Read | Group | Field | `Group.dataTransfer` |
+
 ### System Access resources
+
+#### Application Setting
+
+Grants the ability to read and update application settings.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Instance | Type | `CiApplicationSettings` |
+
+#### Deploy Key
+
+Grants the ability to create, delete, enable, read, and update deploy keys.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Project | Field | `Project.availableDeployKeys` |
+| Read | Project | Field | `PushAccessLevel.deployKey` |
 
 #### Email
 
@@ -1387,6 +3148,10 @@ Grants the ability to create, delete, and read emails.
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
 | Read | User | Type | `Email` |
+| Read | User | Field | `GroupNamespaceLinks.userExportEmail` |
+| Read | User | Field | `NamespacesLinkPaths.userExportEmail` |
+| Read | User | Field | `ProjectNamespaceLinks.userExportEmail` |
+| Read | User | Field | `UserNamespaceLinks.userExportEmail` |
 
 #### Job Token Scope
 
@@ -1406,6 +3171,13 @@ Grants the ability to create, delete, and read job token scope allowlists.
 | Create | Project | Mutation | `CiJobTokenScopeAddProject` |
 | Delete | Project | Mutation | `CiJobTokenScopeRemoveGroup` |
 | Delete | Project | Mutation | `CiJobTokenScopeRemoveProject` |
+| Read | Project | Type | `CiJobTokenScopeAllowlistEntry` |
+| Read | Project | Type | `CiJobTokenScopeType` |
+| Read | Project | Field | `CiJobTokenScopeAllowlistEntry.target` |
+| Read | Project | Field | `CiJobTokenScopeType.groupsAllowlist` |
+| Read | Project | Field | `CiJobTokenScopeType.inboundAllowlist` |
+| Read | Project | Field | `Project.ciJobTokenAuthLogs` |
+| Read | Project | Field | `Project.ciJobTokenScopeAllowlist` |
 
 #### Member
 
@@ -1413,9 +3185,14 @@ Grants the ability to create, delete, read, and update members.
 
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
+| Read | Project | Type | `PendingProjectMember` |
 | Read | Project | Type | `ProjectMember` |
 | Read | Group | Type | `GroupMember` |
+| Read | Group | Type | `PendingGroupMember` |
 | Read | Group | Mutation | `GroupMembersExport` |
+| Read | Group | Field | `Group.gitlabSubscriptionsPreviewBillableUserChange` |
+| Read | Group | Field | `Project.gitlabSubscriptionsPreviewBillableUserChange` |
+| Read | Group | Field | `Query.artifactCentralRoleGroupImportPreview` |
 | Update | Project | Mutation | `ProjectMemberBulkUpdate` |
 | Update | Group | Mutation | `GroupMemberBulkUpdate` |
 
@@ -1428,6 +3205,11 @@ Grants the ability to read instance metadata.
 | Read | Instance | Type | `GitlabInstanceFeatureFlag` |
 | Read | Instance | Type | `Kas` |
 | Read | Instance | Type | `Metadata` |
+| Read | Instance | Type | `PackageMetadataAdvisory` |
+| Read | Instance | Type | `SecurityScanProfileVariable` |
+| Read | Instance | Type | `SpdxLicense` |
+| Read | Instance | Field | `Query.packageMetadataAdvisories` |
+| Read | Instance | Field | `Query.packageMetadataAdvisorySyncStatus` |
 
 #### Personal Access Token
 
@@ -1436,25 +3218,80 @@ Grants the ability to create, read, revoke, and rotate personal access tokens.
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
 | Create | User | Mutation | `PersonalAccessTokenCreate` |
+| Read | User | Type | `PersonalAccessToken` |
 | Revoke | User | Mutation | `PersonalAccessTokenRevoke` |
 | Rotate | User | Mutation | `PersonalAccessTokenRotate` |
 
+#### Statistic
+
+Grants the ability to read statistics.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Instance | Type | `UsageTrendsMeasurement` |
+
 #### User
 
-Grants the ability to activate, approve, ban, block, create, deactivate, delete, disable two factor, follow, read, reject, unban, unblock, unfollow, and update users.
+Grants the ability to activate, approve, ban, block, create, deactivate, delete, disable two factor, follow, read, reject, transfer, unban, unblock, unfollow, and update users.
 
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
 | Read | User | Type | `AddOnUser` |
 | Read | User | Type | `AutocompletedUser` |
 | Read | User | Type | `CurrentUser` |
+| Read | User | Type | `GitlabSubscriptionUsageUser` |
+| Read | User | Type | `GitlabTrialUsageUser` |
 | Read | User | Type | `MergeRequestAssignee` |
 | Read | User | Type | `MergeRequestAuthor` |
 | Read | User | Type | `MergeRequestParticipant` |
 | Read | User | Type | `MergeRequestReviewer` |
 | Read | User | Type | `UserCore` |
 
+### System Migration resources
+
+#### Import
+
+Grants the ability to cancel, create, and read imports.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Project | Field | `DetailedImportStatus.lastError` |
+| Read | Project | Field | `DetailedImportStatus.url` |
+
+#### Import Source User
+
+Grants the ability to read import source users.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | User | Type | `ImportSourceUser` |
+
+#### Placeholder Reassignment
+
+Grants the ability to create, read, revoke, and update placeholder reassignments.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Revoke | User | Mutation | `ImportSourceUserRevoke` |
+| Update | Group | Mutation | `ImportSourceUserCancelReassignment` |
+| Update | Group | Mutation | `ImportSourceUserKeepAllAsPlaceholder` |
+| Update | Group | Mutation | `ImportSourceUserKeepAsPlaceholder` |
+| Update | Group | Mutation | `ImportSourceUserReassign` |
+| Update | Group | Mutation | `ImportSourceUserResendNotification` |
+| Update | Group | Mutation | `ImportSourceUserRetryFailedReassignment` |
+| Update | Group | Mutation | `ImportSourceUserUndoKeepAsPlaceholder` |
+
 ### Value Stream resources
+
+#### Contribution Analytics
+
+Grants the ability to read contribution analytics.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Project | Field | `Analytics.contributions` |
+| Read | Group | Field | `Analytics.contributions` |
+| Read | Group | Field | `Group.contributions` |
 
 #### Value Stream
 
@@ -1469,6 +3306,14 @@ Grants the ability to create, delete, and update value streams.
 | Update | Project | Mutation | `ValueStreamUpdate` |
 | Update | Group | Mutation | `ValueStreamUpdate` |
 
+#### Workforce Hierarchy
+
+Grants the ability to read workforce hierarchies.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Read | Group | Type | `WorkforceHierarchy` |
+
 ### Wiki resources
 
 #### Wiki
@@ -1477,13 +3322,21 @@ Grants the ability to create, delete, read, subscribe, and update wikis.
 
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
+| Create | Project | Mutation | `WikiPageCreate` |
+| Create | Group | Mutation | `WikiPageCreate` |
+| Delete | Project | Mutation | `WikiPageDestroy` |
+| Delete | Group | Mutation | `WikiPageDestroy` |
+| Read | Project | Type | `WikiPage` |
+| Read | Group | Type | `WikiPage` |
 | Subscribe | Project | Mutation | `WikiPageSubscribe` |
+| Update | Project | Mutation | `WikiPageUpdate` |
+| Update | Group | Mutation | `WikiPageUpdate` |
 
 ### Workspace resources
 
 #### Cluster Agent Mapping
 
-Grants the ability to create and delete cluster agent mappings.
+Grants the ability to create, delete, and read cluster agent mappings.
 
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
@@ -1491,12 +3344,22 @@ Grants the ability to create and delete cluster agent mappings.
 | Create | Instance | Mutation | `OrganizationCreateClusterAgentMapping` |
 | Delete | Group | Mutation | `NamespaceDeleteRemoteDevelopmentClusterAgentMapping` |
 | Delete | Instance | Mutation | `OrganizationDeleteClusterAgentMapping` |
+| Read | Group | Type | `NamespaceClusterAgentMapping` |
+
+#### Devfile
+
+Grants the ability to validate devfiles.
+
+| Action | Access | Kind | Name |
+| ------ | ------ | ---- | ---- |
+| Validate | User | Mutation | `DevfileValidate` |
 
 #### Workspace
 
-Grants the ability to create and update workspaces.
+Grants the ability to create, read, and update workspaces.
 
 | Action | Access | Kind | Name |
 | ------ | ------ | ---- | ---- |
 | Create | Project | Mutation | `WorkspaceCreate` |
+| Read | Project | Type | `Workspace` |
 | Update | Project | Mutation | `WorkspaceUpdate` |

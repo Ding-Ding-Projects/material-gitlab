@@ -12,6 +12,7 @@ import * as cacheUpdates from '~/boards/graphql/cache_updates';
 import { NAMESPACE_GROUP, NAMESPACE_PROJECT } from '~/issues/constants';
 import { TEST_HOST } from 'spec/test_constants';
 import createMockApollo from 'helpers/mock_apollo_helper';
+import { mockTracking, unmockTracking } from 'helpers/tracking_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import {
   mockBoard,
@@ -95,58 +96,122 @@ describe('BoardsSelector', () => {
   });
 
   describe('fetching all boards', () => {
-    it.each`
+    describe.each`
       boardType            | isEpicBoard | queryHandler                        | notCalledHandler
       ${NAMESPACE_GROUP}   | ${false}    | ${groupBoardsQueryHandlerSuccess}   | ${projectBoardsQueryHandlerSuccess}
       ${NAMESPACE_PROJECT} | ${false}    | ${projectBoardsQueryHandlerSuccess} | ${groupBoardsQueryHandlerSuccess}
       ${NAMESPACE_GROUP}   | ${true}     | ${epicBoardsQueryHandlerSuccess}    | ${groupBoardsQueryHandlerSuccess}
     `(
-      'fetches $boardType boards when isEpicBoard is $isEpicBoard',
-      async ({ boardType, isEpicBoard, queryHandler, notCalledHandler }) => {
-        createComponent({
-          isEpicBoard,
-          isProjectBoard: boardType === NAMESPACE_PROJECT,
-          isGroupBoard: boardType === NAMESPACE_GROUP,
+      'on the $boardType board with isEpicBoard set to $isEpicBoard',
+      ({ boardType, isEpicBoard, queryHandler, notCalledHandler }) => {
+        beforeEach(async () => {
+          createComponent({
+            isEpicBoard,
+            isProjectBoard: boardType === NAMESPACE_PROJECT,
+            isGroupBoard: boardType === NAMESPACE_GROUP,
+          });
+
+          await nextTick();
+
+          // Emits gl-listbox shown event to simulate the dropdown is opened at initialization time
+          findDropdown().vm.$emit('shown');
+
+          await nextTick();
         });
 
-        await nextTick();
-
-        // Emits gl-listbox shown event to simulate the dropdown is opened at initialization time
-        findDropdown().vm.$emit('shown');
-
-        await nextTick();
-
-        expect(queryHandler).toHaveBeenCalled();
-        expect(notCalledHandler).not.toHaveBeenCalled();
+        it('fetches boards', () => {
+          expect(queryHandler).toHaveBeenCalled();
+          expect(notCalledHandler).not.toHaveBeenCalled();
+        });
       },
     );
 
-    it.each`
+    describe.each`
       boardType            | isEpicBoard
       ${NAMESPACE_GROUP}   | ${false}
       ${NAMESPACE_PROJECT} | ${false}
       ${NAMESPACE_GROUP}   | ${true}
     `(
-      'sets error when fetching $boardType boards when isEpicBoard is $isEpicBoard fails',
-      async ({ boardType, isEpicBoard }) => {
-        createComponent({
-          isEpicBoard,
-          isProjectBoard: boardType === NAMESPACE_PROJECT,
-          isGroupBoard: boardType === NAMESPACE_GROUP,
-          projectBoardsQueryHandler: boardsHandlerFailure,
-          groupBoardsQueryHandler: boardsHandlerFailure,
-          epicBoardsQueryHandler: boardsHandlerFailure,
+      'when fetching $boardType boards fails with isEpicBoard set to $isEpicBoard',
+      ({ boardType, isEpicBoard }) => {
+        beforeEach(async () => {
+          createComponent({
+            isEpicBoard,
+            isProjectBoard: boardType === NAMESPACE_PROJECT,
+            isGroupBoard: boardType === NAMESPACE_GROUP,
+            projectBoardsQueryHandler: boardsHandlerFailure,
+            groupBoardsQueryHandler: boardsHandlerFailure,
+            epicBoardsQueryHandler: boardsHandlerFailure,
+          });
+
+          await nextTick();
+
+          // Emits gl-listbox shown event to simulate the dropdown is opened at initialization time
+          findDropdown().vm.$emit('shown');
+
+          await waitForPromises();
         });
 
-        await nextTick();
-
-        // Emits gl-listbox shown event to simulate the dropdown is opened at initialization time
-        findDropdown().vm.$emit('shown');
-
-        await waitForPromises();
-
-        expect(cacheUpdates.setError).toHaveBeenCalled();
+        it('sets error', () => {
+          expect(cacheUpdates.setError).toHaveBeenCalled();
+        });
       },
     );
+  });
+
+  describe('when the dropdown is opened', () => {
+    let trackingSpy;
+
+    const openDropdown = async (options) => {
+      createComponent(options);
+      trackingSpy = mockTracking(undefined, wrapper.element, jest.spyOn);
+
+      findDropdown().vm.$emit('shown');
+      await waitForPromises();
+    };
+
+    afterEach(() => {
+      unmockTracking();
+    });
+
+    describe('on an epic board', () => {
+      beforeEach(async () => {
+        await openDropdown({ isEpicBoard: true, isGroupBoard: true });
+      });
+
+      it('lists the epic boards', () => {
+        expect(findDropdown().props('items')).toEqual([
+          { text: 'Development', value: 1 },
+          { text: 'Marketing', value: 2 },
+        ]);
+      });
+
+      it('does not fetch recent boards', () => {
+        expect(groupRecentBoardsQueryHandlerSuccess).not.toHaveBeenCalled();
+      });
+
+      it('tracks each time the dropdown is opened', () => {
+        findDropdown().vm.$emit('shown');
+
+        expect(trackingSpy).toHaveBeenCalledTimes(2);
+        expect(trackingSpy).toHaveBeenCalledWith(undefined, 'click_dropdown', {
+          label: 'board_switcher',
+        });
+      });
+    });
+
+    describe('on an issue board', () => {
+      beforeEach(async () => {
+        await openDropdown({ isGroupBoard: true });
+      });
+
+      it('fetches recent boards', () => {
+        expect(groupRecentBoardsQueryHandlerSuccess).toHaveBeenCalledTimes(1);
+      });
+
+      it('does not track the dropdown', () => {
+        expect(trackingSpy).not.toHaveBeenCalled();
+      });
+    });
   });
 });

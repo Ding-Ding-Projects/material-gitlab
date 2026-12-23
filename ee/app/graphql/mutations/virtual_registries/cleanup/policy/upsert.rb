@@ -10,7 +10,9 @@ module Mutations
 
           include Mutations::ResolvesGroup
 
-          authorize :admin_virtual_registry
+          authorize :update_virtual_registry_cleanup_policy
+          authorize_granular_token permissions: :update_virtual_registry_cleanup_policy,
+            boundary_argument: :full_path, boundary_type: :group
 
           argument :full_path,
             GraphQL::Types::ID,

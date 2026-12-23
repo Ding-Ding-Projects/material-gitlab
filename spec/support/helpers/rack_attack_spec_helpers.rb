@@ -39,7 +39,7 @@ module RackAttackSpecHelpers
 
     expect(response).to have_gitlab_http_status(:too_many_requests)
 
-    expect(response.headers.to_h).to include(
+    expect(response.headers).to include(
       'RateLimit-Limit' => a_string_matching(/^\d+$/),
       'RateLimit-Name' => name || a_string_matching(/^throttle_.*$/),
       'RateLimit-Observed' => a_string_matching(/^\d+$/),

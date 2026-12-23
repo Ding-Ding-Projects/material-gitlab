@@ -6,6 +6,7 @@ import {
   initSentry,
   isExternalOriginError,
   isServerUnavailableError,
+  isRateLimitedRequestError,
   isNonActionableError,
   isCspViolationEvent,
 } from '~/sentry/init_sentry';
@@ -88,6 +89,7 @@ describe('SentryConfig', () => {
               /Request aborted/,
               /signal is aborted/i,
               /Timeout on validation of query/,
+              /ResizeObserver loop (completed with undelivered notifications|limit exceeded)/,
             ],
             tracePropagationTargets: [/^\//],
             tracesSampleRate: mockSentryClientsideTracesSampleRate,
@@ -155,7 +157,7 @@ describe('SentryConfig', () => {
           },
         });
 
-        it('returns true when all frames are anonymous', () => {
+        it('returns true for only anonymous frames', () => {
           const event = buildEvent([
             { filename: '<anonymous>', in_app: true },
             { filename: '<anonymous>', in_app: true },
@@ -164,7 +166,7 @@ describe('SentryConfig', () => {
           expect(isExternalOriginError(event)).toBe(true);
         });
 
-        it('returns true when frames point to external domains', () => {
+        it('returns true for frames that point to external domains', () => {
           const event = buildEvent([
             { filename: 'https://malicious-extension.com/script.js', in_app: true },
             { filename: '<anonymous>', in_app: true },
@@ -199,13 +201,13 @@ describe('SentryConfig', () => {
           expect(isExternalOriginError(event)).toBe(true);
         });
 
-        it('returns true when frames have no filename', () => {
+        it('returns true for frames without a filename', () => {
           const event = buildEvent([{ in_app: true }, { filename: '<anonymous>', in_app: true }]);
 
           expect(isExternalOriginError(event)).toBe(true);
         });
 
-        it('returns false when a GitLab origin frame is present', () => {
+        it('returns false with a GitLab origin frame present', () => {
           const event = buildEvent([
             { filename: '<anonymous>', in_app: true },
             { filename: `${mockGitlabUrl}/assets/webpack/app.abc123.chunk.js`, in_app: true },
@@ -214,7 +216,7 @@ describe('SentryConfig', () => {
           expect(isExternalOriginError(event)).toBe(false);
         });
 
-        it('returns false when a CDN asset host frame is present', () => {
+        it('returns false with a CDN asset host frame present', () => {
           const event = buildEvent([
             { filename: '<anonymous>', in_app: true },
             {
@@ -226,7 +228,7 @@ describe('SentryConfig', () => {
           expect(isExternalOriginError(event)).toBe(false);
         });
 
-        it('returns false when mixed CDN and GitLab origin frames are present', () => {
+        it('returns false with mixed CDN and GitLab origin frames present', () => {
           const event = buildEvent([
             {
               filename: `${mockAssetHost}/assets/webpack/runtime.abc123.js`,
@@ -238,33 +240,43 @@ describe('SentryConfig', () => {
           expect(isExternalOriginError(event)).toBe(false);
         });
 
-        it('returns true when asset_host is not set and frames are external', () => {
-          window.gon.asset_host = undefined;
-          const event = buildEvent([
-            { filename: 'https://malicious-extension.com/script.js', in_app: true },
-          ]);
+        describe('when asset_host is not set', () => {
+          beforeEach(() => {
+            window.gon.asset_host = undefined;
+          });
 
-          expect(isExternalOriginError(event)).toBe(true);
+          it('returns true for external frames', () => {
+            const event = buildEvent([
+              { filename: 'https://malicious-extension.com/script.js', in_app: true },
+            ]);
+
+            expect(isExternalOriginError(event)).toBe(true);
+          });
         });
 
-        it('returns false when event has no exception', () => {
+        it('returns false for an event with no exception', () => {
           expect(isExternalOriginError({})).toBe(false);
         });
 
-        it('returns false when frames are empty', () => {
+        it('returns false for empty frames', () => {
           const event = buildEvent([]);
 
           expect(isExternalOriginError(event)).toBe(false);
         });
 
-        it('returns false when gon.gitlab_url is not set', () => {
-          window.gon.gitlab_url = undefined;
-          const event = buildEvent([{ filename: '<anonymous>', in_app: true }]);
+        describe('when gon.gitlab_url is not set', () => {
+          beforeEach(() => {
+            window.gon.gitlab_url = undefined;
+          });
 
-          expect(isExternalOriginError(event)).toBe(false);
+          it('returns false', () => {
+            const event = buildEvent([{ filename: '<anonymous>', in_app: true }]);
+
+            expect(isExternalOriginError(event)).toBe(false);
+          });
         });
 
-        it('keeps GitLab errors even when mixed with external frames', () => {
+        it('keeps GitLab errors that are mixed with external frames', () => {
           const event = buildEvent([
             { filename: 'https://third-party.com/tracker.js', in_app: true },
             { filename: `${mockGitlabUrl}/assets/webpack/pages.abc123.chunk.js`, in_app: true },
@@ -306,7 +318,7 @@ describe('SentryConfig', () => {
         expect(beforeSend(event, { originalException: error })).toBe(event);
       });
 
-      it('keeps events when hint has no originalException', () => {
+      it('keeps events whose hint has no originalException', () => {
         const event = { event_id: 'abc' };
 
         expect(beforeSend(event, {})).toBe(event);
@@ -326,6 +338,14 @@ describe('SentryConfig', () => {
             originalException: new Error('Request failed with status code 422'),
           }),
         ).toBeNull();
+      });
+
+      it('drops events caused by a rate-limited (429) request', () => {
+        const error = new Error(`Unexpected token 'R', "Rate limit"... is not valid JSON`);
+        error.name = 'ServerParseError';
+        error.statusCode = 429;
+
+        expect(beforeSend({ event_id: '429' }, { originalException: error })).toBeNull();
       });
 
       it('drops CSP violation events with a csp envelope', () => {
@@ -375,6 +395,31 @@ describe('SentryConfig', () => {
       beforeEach(() => {
         window.gon.sentry_dsn = undefined;
         initSentry();
+      });
+
+      it('Sentry.init is not called', () => {
+        expect(mockSentryInit).not.toHaveBeenCalled();
+
+        // eslint-disable-next-line no-underscore-dangle
+        expect(window._Sentry).toBe(undefined);
+      });
+    });
+
+    describe.each([
+      ['Array.prototype.at', Array.prototype, 'at'],
+      ['Object.hasOwn', Object, 'hasOwn'],
+    ])('when the browser does not support %s', (_, target, property) => {
+      const original = target[property];
+
+      beforeEach(() => {
+        // eslint-disable-next-line no-param-reassign
+        target[property] = undefined;
+        initSentry();
+      });
+
+      afterEach(() => {
+        // eslint-disable-next-line no-param-reassign
+        target[property] = original;
       });
 
       it('Sentry.init is not called', () => {
@@ -437,29 +482,65 @@ describe('SentryConfig', () => {
       expect(isServerUnavailableError({ originalException: new TypeError('fail') })).toBe(false);
     });
 
-    it('returns false when originalException is undefined', () => {
+    it('returns false for an undefined originalException', () => {
       expect(isServerUnavailableError({})).toBe(false);
     });
 
-    it('returns false when hint is undefined', () => {
+    it('returns false for an undefined hint', () => {
       expect(isServerUnavailableError(undefined)).toBe(false);
+    });
+  });
+
+  describe('isRateLimitedRequestError', () => {
+    const serverParseError = (statusCode) => {
+      const error = new Error(`Unexpected token 'R', "Rate limit"... is not valid JSON`);
+      error.name = 'ServerParseError';
+      error.statusCode = statusCode;
+      return error;
+    };
+
+    it('returns true for a ServerParseError with statusCode 429', () => {
+      expect(isRateLimitedRequestError({ originalException: serverParseError(429) })).toBe(true);
+    });
+
+    it('returns true for an ApolloError wrapping a 429 network error', () => {
+      const error = new Error(`Unexpected token 'R', "Rate limit"... is not valid JSON`);
+      error.networkError = serverParseError(429);
+
+      expect(isRateLimitedRequestError({ originalException: error })).toBe(true);
+    });
+
+    it('returns false for a ServerParseError with a different status code', () => {
+      expect(isRateLimitedRequestError({ originalException: serverParseError(200) })).toBe(false);
+    });
+
+    it('returns false for exceptions without a status code', () => {
+      expect(isRateLimitedRequestError({ originalException: new TypeError('fail') })).toBe(false);
+    });
+
+    it('returns false for an undefined originalException', () => {
+      expect(isRateLimitedRequestError({})).toBe(false);
+    });
+
+    it('returns false for an undefined hint', () => {
+      expect(isRateLimitedRequestError(undefined)).toBe(false);
     });
   });
 
   describe('isNonActionableError', () => {
     const eventWithMessage = (value) => ({ exception: { values: [{ type: 'Error', value }] } });
 
-    it('returns true when only the hint exception matches', () => {
+    it('returns true if only the hint exception matches', () => {
       const error = new Error('Failed to fetch');
 
       expect(isNonActionableError({}, { originalException: error })).toBe(true);
     });
 
-    it('returns true when originalException is a string', () => {
+    it('returns true for a string originalException', () => {
       expect(isNonActionableError({}, { originalException: 'Network Error' })).toBe(true);
     });
 
-    it('returns true when only event.message matches', () => {
+    it('returns true if only event.message matches', () => {
       expect(isNonActionableError({ message: 'Failed to fetch' })).toBe(true);
     });
 
@@ -478,6 +559,13 @@ describe('SentryConfig', () => {
       expect(isNonActionableError({}, { originalException: error })).toBe(true);
     });
 
+    it.each([
+      'ResizeObserver loop completed with undelivered notifications.',
+      'ResizeObserver loop limit exceeded',
+    ])('returns true for benign ResizeObserver loop errors: %s', (message) => {
+      expect(isNonActionableError(eventWithMessage(message))).toBe(true);
+    });
+
     it('returns false for actionable application errors', () => {
       expect(isNonActionableError(eventWithMessage('Cannot read properties of undefined'))).toBe(
         false,
@@ -485,7 +573,7 @@ describe('SentryConfig', () => {
       expect(isNonActionableError(eventWithMessage('x is not a function'))).toBe(false);
     });
 
-    it('returns false when event has no exception, message, or hint', () => {
+    it('returns false for an event with no exception, message, or hint', () => {
       expect(isNonActionableError({})).toBe(false);
       expect(isNonActionableError({}, undefined)).toBe(false);
       expect(isNonActionableError({}, {})).toBe(false);
@@ -493,7 +581,7 @@ describe('SentryConfig', () => {
   });
 
   describe('isCspViolationEvent', () => {
-    it('returns true when the event has a csp envelope', () => {
+    it('returns true for an event with a csp envelope', () => {
       expect(isCspViolationEvent({ csp: { blocked_uri: 'https://example.com' } })).toBe(true);
     });
 
@@ -506,7 +594,7 @@ describe('SentryConfig', () => {
       expect(isCspViolationEvent({ message })).toBe(true);
     });
 
-    it('returns true when the exception value is a CSP violation message', () => {
+    it('returns true for a CSP violation message in the exception value', () => {
       const event = {
         exception: { values: [{ type: 'Error', value: "Blocked 'script' from 'inline:'" }] },
       };

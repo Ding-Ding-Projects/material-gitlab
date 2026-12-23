@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'getting a single AI catalog item consumer', feature_category: :workflow_catalog do
+RSpec.describe 'getting a single AI catalog item consumer', feature_category: :ai_catalog_curation do
   include Ai::Catalog::TestHelpers
   include GraphqlHelpers
 
@@ -91,6 +91,38 @@ RSpec.describe 'getting a single AI catalog item consumer', feature_category: :w
         'id' => item_consumer.to_global_id.to_s,
         'pinnedItemVersion' => nil
       )
+    end
+  end
+
+  context 'when the item consumer is enabled for all projects in the top-level group' do
+    let_it_be(:inheritance_consumer) do
+      create(:ai_catalog_item_consumer, :inheritance, group: project.root_ancestor)
+    end
+
+    let(:variables) { { id: inheritance_consumer.to_global_id } }
+    let(:query) { 'query($id: AiCatalogItemConsumerID!) { aiCatalogItemConsumer(id: $id) { id consumerKind } }' }
+
+    context 'when user is a member of the top-level group' do
+      let(:current_user) { create(:user, guest_of: project.root_ancestor) }
+
+      it 'returns the AI catalog item consumer' do
+        post_graphql(query, current_user:, variables:)
+
+        expect(item_consumer_data).to eq(
+          'id' => inheritance_consumer.to_global_id.to_s, 'consumerKind' => 'INHERITANCE'
+        )
+      end
+    end
+
+    # A project-only member can read an inherited record only when it's checked against their project, and this
+    # field has no project to check: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/256614#note_3920020343
+    context 'when user is a member of a project in the group only' do
+      it 'returns null' do
+        post_graphql(query, current_user:, variables:)
+
+        expect(response).to have_gitlab_http_status(:success)
+        expect(item_consumer_data).to be_nil
+      end
     end
   end
 

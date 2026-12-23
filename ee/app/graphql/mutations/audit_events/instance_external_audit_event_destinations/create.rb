@@ -8,10 +8,11 @@ module Mutations
 
         include ::AuditEvents::LegacyDestinationSyncHelper
 
-        authorize :admin_instance_external_audit_events
+        authorize :create_audit_event_streaming_destination
 
         authorize_granular_token permissions: :create_audit_event_streaming_destination,
-          boundary: :instance, boundary_type: :instance
+          boundary: :instance, boundary_type: :instance,
+          assignable_when: [:admin]
 
         argument :destination_url, GraphQL::Types::String,
           required: true,

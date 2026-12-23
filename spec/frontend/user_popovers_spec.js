@@ -2,6 +2,7 @@ import { within } from '@testing-library/dom';
 import htmlMergeRequestWithMentions from 'test_fixtures/merge_requests/merge_request_with_mentions.html';
 import { setHTMLFixture, resetHTMLFixture } from 'helpers/fixtures';
 import UsersCache from '~/lib/utils/users_cache';
+import { localeDateFormat } from '~/lib/utils/datetime/locale_dateformat';
 import initUserPopovers from '~/user_popovers';
 import waitForPromises from 'helpers/wait_for_promises';
 
@@ -25,7 +26,12 @@ describe('User Popovers', () => {
     return Array.from(document.querySelectorAll('[data-testid="user-popover"]'));
   };
 
-  const dummyUser = { name: 'root', username: 'root', is_followed: false };
+  const dummyUser = {
+    name: 'root',
+    username: 'root',
+    is_followed: false,
+    local_time: '3:30 PM',
+  };
   const dummyUserStatus = { message: 'active' };
 
   const triggerEvent = (eventName, el) => {
@@ -178,6 +184,34 @@ describe('User Popovers', () => {
       },
     );
 
+    describe('when the user has a local time', () => {
+      beforeEach(() => {
+        window.gon.time_display_format = 2;
+        localeDateFormat.reset();
+      });
+
+      afterEach(() => {
+        delete window.gon.time_display_format;
+        localeDateFormat.reset();
+      });
+
+      it.each([
+        ['both fields', { ...dummyUser, local_time_iso8601: '2026-11-28T15:30:00' }, '15:30'],
+        ['only local_time', dummyUser, '3:30 PM'],
+      ])('renders the local time from an API response with %s', async (_, user, expected) => {
+        UsersCache.retrieveById.mockResolvedValue(user);
+        const [userLink] = findFixtureLinks();
+
+        triggerEvent('mouseover', userLink);
+        jest.runOnlyPendingTimers();
+        await waitForPromises();
+
+        expect(
+          document.querySelector('[data-testid="user-popover-local-time"]').textContent,
+        ).toContain(expected);
+      });
+    });
+
     describe.each([
       { eventType: 'mouseover', leaveEvent: 'mouseleave' },
       { eventType: 'focusin', leaveEvent: 'focusout' },
@@ -209,30 +243,33 @@ describe('User Popovers', () => {
         expect(userLink.getAttribute('aria-describedby')).toBe(null);
       });
 
-      it('updates toggle follow button and `UsersCache` when toggle follow button is clicked', async () => {
-        const [firstPopover] = findPopovers();
-        const withinFirstPopover = within(firstPopover);
-        const findFollowButton = () => withinFirstPopover.queryByRole('button', { name: 'Follow' });
-        const findUnfollowButton = () =>
-          withinFirstPopover.queryByRole('button', { name: 'Unfollow' });
+      describe('when toggle follow button is clicked', () => {
+        it('updates toggle follow button and `UsersCache`', async () => {
+          const [firstPopover] = findPopovers();
+          const withinFirstPopover = within(firstPopover);
+          const findFollowButton = () =>
+            withinFirstPopover.queryByRole('button', { name: 'Follow' });
+          const findUnfollowButton = () =>
+            withinFirstPopover.queryByRole('button', { name: 'Unfollow' });
 
-        jest.runOnlyPendingTimers();
+          jest.runOnlyPendingTimers();
 
-        const { userId } = document.querySelector(selector).dataset;
+          const { userId } = document.querySelector(selector).dataset;
 
-        triggerEvent('click', findFollowButton());
+          triggerEvent('click', findFollowButton());
 
-        await waitForPromises();
+          await waitForPromises();
 
-        expect(findUnfollowButton()).not.toBe(null);
-        expect(UsersCache.updateById).toHaveBeenCalledWith(userId, { is_followed: true });
+          expect(findUnfollowButton()).not.toBe(null);
+          expect(UsersCache.updateById).toHaveBeenCalledWith(userId, { is_followed: true });
 
-        triggerEvent('click', findUnfollowButton());
+          triggerEvent('click', findUnfollowButton());
 
-        await waitForPromises();
+          await waitForPromises();
 
-        expect(findFollowButton()).not.toBe(null);
-        expect(UsersCache.updateById).toHaveBeenCalledWith(userId, { is_followed: false });
+          expect(findFollowButton()).not.toBe(null);
+          expect(UsersCache.updateById).toHaveBeenCalledWith(userId, { is_followed: false });
+        });
       });
     });
   });

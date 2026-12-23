@@ -17,6 +17,8 @@ module ComplianceManagement
       def execute
         return error unless permitted?
 
+        drop_blank_pipeline_configuration_full_path
+
         unless compliance_pipeline_configuration_available?
           framework.errors.add(:pipeline_configuration_full_path, 'feature is not available')
           return error
@@ -59,8 +61,17 @@ module ComplianceManagement
         end
       end
 
+      # @note Without the ability a blank path must not change the stored one. Terraform always sends the
+      #   field, so leave it out of the update instead of refusing the request.
+      def drop_blank_pipeline_configuration_full_path
+        return unless params.key?(:pipeline_configuration_full_path) && params[:pipeline_configuration_full_path].blank?
+        return if compliance_pipeline_configuration_available?
+
+        @params = params.except(:pipeline_configuration_full_path)
+      end
+
       def permitted?
-        can? current_user, :admin_compliance_framework, framework
+        Ability.allowed?(current_user, :admin_compliance_framework, framework)
       end
 
       def update_default_framework
@@ -90,8 +101,8 @@ module ComplianceManagement
 
           # Check if project belongs to the same group as the framework
           unless project_framework_same_namespace?(project, framework)
-            @project_errors << (format(_("Project %{project_name} and framework are not from same namespace."),
-              project_name: project.name))
+            @project_errors << format(_("Project %{project_name} and framework are not from same namespace."),
+              project_name: project.name)
             next
           end
 
@@ -113,7 +124,11 @@ module ComplianceManagement
             framework: framework
           ).execute
 
-          @project_errors << result.message if result.error?
+          next unless result.error?
+
+          @project_errors << result.message
+          # The mutation returns only `framework.errors`, so a refused removal would otherwise go unreported.
+          framework.errors.add(:base, result.message)
         end
       end
     end

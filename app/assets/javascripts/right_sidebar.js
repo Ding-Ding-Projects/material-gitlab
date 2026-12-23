@@ -60,7 +60,7 @@ Sidebar.prototype.addEventListeners = function () {
   const layoutPage = document.querySelector('.layout-page');
   const rightSidebar = document.querySelector('.js-right-sidebar');
 
-  if (rightSidebar.classList.contains('right-sidebar-merge-requests')) {
+  if (rightSidebar?.classList.contains('right-sidebar-merge-requests')) {
     updateSidebarClasses(layoutPage, rightSidebar);
 
     PanelBreakpointInstance.addResizeListener(() => {
@@ -74,29 +74,16 @@ Sidebar.prototype.sidebarToggleClicked = function (e, triggered) {
 
   this.isTransitioning = true;
 
-  /**
-   * We're bypassing `transitionend` event handler only when
-   * transition-duration is 0, as in rspecs, animations are
-   * disabled which causes transitionend event to never emit;
-   * See https://developer.mozilla.org/en-US/docs/Web/API/Element/transitionend_event
-   * This causes the `isTransitioning` flag to never be updated
-   * making sidebar no longer expandable once collapsed;
-   * See https://gitlab.com/gitlab-org/gitlab/-/issues/579764
-   */
-  if (this.sidebar.css('transitionDuration') !== '0s') {
-    this.sidebar.one('transitionend', () => {
-      this.isTransitioning = false;
-    });
-  } else {
-    setTimeout(() => {
-      this.isTransitioning = false;
-    }, 0);
-  }
+  // `transitionend` never fires when the aside is hidden (narrow windows),
+  // so release the lock after the transition time instead.
+  const transitionSeconds = parseFloat(this.sidebar.css('transitionDuration')) || 0;
+  setTimeout(() => {
+    this.isTransitioning = false;
+  }, transitionSeconds * 1000);
 
   const $toggleButtons = $('.js-sidebar-toggle');
   const $collapseIcon = $('.js-sidebar-collapse');
   const $expandIcon = $('.js-sidebar-expand');
-  const $toggleButtonMilestone = $('.js-milestone-toggle');
 
   const $toggleContainer = $('.js-sidebar-toggle-container');
   const isExpanded = $toggleContainer.data('is-expanded');
@@ -114,10 +101,6 @@ Sidebar.prototype.sidebarToggleClicked = function (e, triggered) {
     if (!this.isMR) {
       $('.layout-page').removeClass('right-sidebar-expanded').addClass('right-sidebar-collapsed');
     }
-
-    if ($toggleButtonMilestone) {
-      $toggleButtonMilestone.removeClass('hidden');
-    }
   } else {
     $toggleContainer.data('is-expanded', true);
     $expandIcon.addClass('hidden');
@@ -128,10 +111,6 @@ Sidebar.prototype.sidebarToggleClicked = function (e, triggered) {
 
     if (!this.isMR) {
       $('.layout-page').removeClass('right-sidebar-collapsed').addClass('right-sidebar-expanded');
-    }
-
-    if ($toggleButtonMilestone) {
-      $toggleButtonMilestone.addClass('hidden');
     }
   }
 

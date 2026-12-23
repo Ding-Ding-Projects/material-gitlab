@@ -65,6 +65,7 @@ RSpec.describe Security::ScanResultPolicies::SyncPreexistingStatesApprovalRulesS
 
     shared_examples_for 'logs only evaluation' do
       it 'logs the start of the evaluation' do
+        allow(Gitlab::AppJsonLogger).to receive(:info)
         expect(Gitlab::AppJsonLogger).to receive(:info).with(hash_including(
           message: 'Evaluating pre_existing scan_finding rules from approval policies'))
 
@@ -165,6 +166,7 @@ RSpec.describe Security::ScanResultPolicies::SyncPreexistingStatesApprovalRulesS
         it_behaves_like 'triggers policy bot comment', true
 
         it 'logs update' do
+          allow(Gitlab::AppJsonLogger).to receive(:info)
           expect(Gitlab::AppJsonLogger).to receive(:info).with(hash_including(
             message: 'Evaluating pre_existing scan_finding rules from approval policies'))
           expect(::Gitlab::AppJsonLogger)
@@ -242,7 +244,7 @@ RSpec.describe Security::ScanResultPolicies::SyncPreexistingStatesApprovalRulesS
       context 'when the approval rule has vulnerability attributes' do
         context 'when vulnerability_attributes include CVE enrichment filters' do
           before do
-            # With deprecate_scan_result_policies enabled, vulnerability_attributes are read from the approval rule.
+            # Vulnerability_attributes are read from the approval rule.
             approval_policy_rule.update!(content: approval_policy_rule.content.merge(
               'vulnerability_attributes' => {
                 'known_exploited' => true,
@@ -269,7 +271,7 @@ RSpec.describe Security::ScanResultPolicies::SyncPreexistingStatesApprovalRulesS
 
         context 'when vulnerability_attributes include other attributes' do
           before do
-            # With deprecate_scan_result_policies enabled, vulnerability_attributes are read from the approval rule.
+            # Vulnerability_attributes are read from the approval rule.
             approval_policy_rule.update!(content: approval_policy_rule.content.merge(
               'vulnerability_attributes' => { 'fix_available' => false, 'false_positive' => false }))
           end

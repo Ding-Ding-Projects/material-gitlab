@@ -17,7 +17,7 @@ module WorkItemsCollections
       .preload_routables
       .preload_for_rss
 
-    pagination_result = paginate_for_collection(base_collection, row_count: finder.row_count)
+    pagination_result = paginate_for_collection(base_collection, row_count: -> { finder.row_count })
 
     pagination_result[:collection]
   end

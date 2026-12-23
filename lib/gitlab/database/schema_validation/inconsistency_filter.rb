@@ -3,9 +3,18 @@
 module Gitlab
   module Database
     module SchemaValidation
+      # Drops expected inconsistencies, such as the lock-writes triggers that
+      # LockWritesManager adds and structure.sql never has.
       class InconsistencyFilter
-        def initialize(tables, triggers)
-          @tables = tables
+        IGNORED_TRIGGERS = ['gitlab_schema_write_trigger_for_'].freeze
+
+        # Inconsistency#type returns the validator class name.
+        TRIGGER_VALIDATORS = [
+          Gitlab::Schema::Validation::Validators::ExtraTriggers,
+          Gitlab::Schema::Validation::Validators::MissingTriggers
+        ].map(&:name).freeze
+
+        def initialize(triggers = IGNORED_TRIGGERS)
           @triggers = triggers
         end
 
@@ -17,21 +26,10 @@ module Gitlab
 
         private
 
-        attr_reader :tables, :triggers
+        attr_reader :triggers
 
         def ignored?(inconsistency)
-          case inconsistency.type
-          in 'extra_tables' | 'missing_tables'
-            ignored_table?(inconsistency.table_name)
-          in 'extra_triggers' | 'missing_triggers'
-            ignored_trigger?(inconsistency.object_name)
-          else
-            false
-          end
-        end
-
-        def ignored_table?(name)
-          tables.include?(name)
+          TRIGGER_VALIDATORS.include?(inconsistency.type) && ignored_trigger?(inconsistency.object_name)
         end
 
         def ignored_trigger?(name)

@@ -8,6 +8,8 @@ module Types
         graphql_name 'CleanupPolicyLastRunUpstreamMetrics'
         description 'Represents the metrics of the last run virtual registry cleanup policy of an upstream'
 
+        authorize_granular_token parent_authorizes: :read_virtual_registry_cleanup_policy
+
         # rubocop:disable GraphQL/ExtractType -- Not worth extracting deleted_* fields into a separate type
         field :deleted_entries_count, GraphQL::Types::Int, null: false,
           hash_key: 'deleted_entries_count',

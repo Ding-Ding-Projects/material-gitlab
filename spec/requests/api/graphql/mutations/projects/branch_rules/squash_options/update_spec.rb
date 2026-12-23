@@ -33,6 +33,19 @@ RSpec.describe 'Updating a squash option', feature_category: :source_code_manage
     end
   end
 
+  context 'with a granular token that can update branch rules' do
+    let(:user) { create(:user, maintainer_of: project) }
+    let(:pat) do
+      create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(project), permissions: [:update_branch_rule])
+    end
+
+    it 'responds with the updated squash option' do
+      post_graphql_mutation(mutation, token: { personal_access_token: pat })
+
+      expect(mutation_response['squashOption']).to include('option' => 'Do not allow')
+    end
+  end
+
   context 'when the user does not have permission' do
     it_behaves_like 'a mutation that returns top-level errors',
       errors: [Gitlab::Graphql::Authorize::AuthorizeResource::RESOURCE_ACCESS_ERROR]

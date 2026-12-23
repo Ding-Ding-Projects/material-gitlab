@@ -162,7 +162,7 @@ When the sync regenerates a principle, the distiller receives:
 The distillation prompt instructs the distiller to:
 
 - Convert source documentation into imperative rules.
-- Include baseline content **verbatim**, without rephrasing.
+- Include baseline content verbatim, without rephrasing.
 - Drop any item in the current file that no longer traces back to
   either source documentation or a baseline.
 
@@ -181,7 +181,7 @@ agent consumes:
 - Avoid descriptive statements. The agent ignores statements like
   "feature flags are enabled by default" when they conflict with
   patterns in existing code. Write the same content as a rule: "DO NOT
-  stub feature flags to `true` in specs; they are already enabled by
+  stub feature flags to `true` in specs. They are already enabled by
   default."
 - Keep examples concrete. Use fenced code blocks for code, file paths,
   or command examples so the agent can match them syntactically.
@@ -249,13 +249,23 @@ distillation runs. To force the first generation, either:
 
 ### A distillation produced wrong or noisy rules
 
-Open a merge request that:
+When the sync merge request is still open, commit the correction to its branch,
+so the fix lands in the same review as the distillation that caused it:
 
-- Tightens the wording in the source documentation, or
-- Adds a baseline file at `.ai/principles/baselines/<slug>.md` that contains
-  the rule you want the agent to follow.
+- Correct `.ai/principles/distilled/<slug>.md` when the source documentation is
+  already clear. Treat the correction as a stopgap and call it out in the merge
+  request, so reviewers know a hand edit sits among generated content. Leave the
+  generated front matter unchanged, because its checksum drives drift detection.
+- Tighten the wording in the source documentation when the distiller could
+  misinterpret it.
+- Add a baseline file at `.ai/principles/baselines/<slug>.md`. For the criteria,
+  see [When to add a baseline rule](#when-to-add-a-baseline-rule).
 
-The next sync run picks up the change.
+A correction to the distilled file fixes that file alone. A truthful correction
+survives future distillations.
+
+If the source already supports the correction and the owning team has no open sync merge request,
+follow the [process for correcting a merged principle](../ai_instruction_files_review.md#correct-a-merged-principle).
 
 ### I need to revert a bad distillation
 

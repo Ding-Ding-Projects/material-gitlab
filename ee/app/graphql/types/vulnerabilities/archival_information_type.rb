@@ -6,6 +6,8 @@ module Types
       graphql_name 'VulnerabilityArchivalInformation'
       description 'Represents vulnerability archival information'
 
+      authorize_granular_token parent_authorizes: :read_vulnerability
+
       field :about_to_be_archived, GraphQL::Types::Boolean,
         null: false, description: 'Indicates whether the vulnerability is about to be archived in the next month.'
 

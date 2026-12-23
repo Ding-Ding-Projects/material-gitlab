@@ -74,7 +74,7 @@ export default {
     this.syncSelectedTab();
     window.addEventListener('popstate', this.syncSelectedTab);
   },
-  destroyed() {
+  unmounted() {
     window.removeEventListener('popstate', this.syncSelectedTab);
   },
   methods: {
@@ -104,7 +104,11 @@ export default {
 </script>
 <template>
   <div>
-    <gl-tabs :value="selectedTabIndex" @input="onTabInput">
+    <gl-tabs
+      :value="selectedTabIndex"
+      class="[&>.gl-tabs-wrapper]:gl-flex-wrap-reverse"
+      @input="onTabInput"
+    >
       <gl-tab
         v-for="tab in tabs"
         :key="tab.key"
@@ -114,7 +118,7 @@ export default {
       >
         <component :is="tab.componentIs" />
       </gl-tab>
-      <template v-if="canViewGroupUsageQuota" #tabs-end>
+      <template v-if="canViewGroupUsageQuota" #toolbar-end>
         <gl-link :href="pipelineGroupUsageQuotaPath" class="gl-ml-auto gl-self-center">{{
           __('View group pipeline usage quota')
         }}</gl-link>

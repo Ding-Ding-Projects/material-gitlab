@@ -3,14 +3,20 @@
 module Vulnerabilities
   module Statistics
     class AdjustmentService
+      include Gitlab::Utils::StrongMemoize
+
       TooManyProjectsError = Class.new(StandardError)
 
       UPSERT_SQL = <<~SQL
         INSERT INTO vulnerability_statistics
-          (project_id, archived, traversal_ids, total, info, unknown, low, medium, high, critical, letter_grade, created_at, updated_at)
+          (project_id, archived, traversal_ids, security_project_tracked_context_id, total, info, unknown, low, medium, high, critical, letter_grade, created_at, updated_at)
           (%{new_values})
         ON CONFLICT (project_id)
         DO UPDATE SET
+          security_project_tracked_context_id = COALESCE(
+            EXCLUDED.security_project_tracked_context_id,
+            vulnerability_statistics.security_project_tracked_context_id
+          ),
           total = EXCLUDED.total,
           info = EXCLUDED.info,
           unknown = EXCLUDED.unknown,
@@ -23,11 +29,12 @@ module Vulnerabilities
        RETURNING project_id
       SQL
 
-      STATS_SQL = <<~SQL
+      STATS_SQL = <<~SQL.freeze
         SELECT
           project_ids.project_id AS project_id,
           project_attributes.archived AS archived,
           project_attributes.traversal_ids AS traversal_ids,
+          project_attributes.security_project_tracked_context_id AS security_project_tracked_context_id,
           COALESCE(severity_counts.total, 0) AS total,
           COALESCE(severity_counts.info, 0) AS info,
           COALESCE(severity_counts.unknown, 0) AS unknown,
@@ -52,7 +59,7 @@ module Vulnerabilities
           now() AS created_at,
           now() AS updated_at
         FROM unnest(ARRAY[%{project_ids}]) project_ids(project_id)
-        JOIN (%{project_attributes}) project_attributes(project_id, archived, traversal_ids)
+        JOIN (%{project_attributes}) project_attributes(project_id, archived, traversal_ids, security_project_tracked_context_id)
           ON project_attributes.project_id = project_ids.project_id
         LEFT OUTER JOIN(
           SELECT
@@ -76,7 +83,7 @@ module Vulnerabilities
       SQL
 
       SELECT_NEW_VALUES_SQL = <<~SQL
-        SELECT project_id, archived, traversal_ids, total, info, unknown, low, medium, high, critical, letter_grade, created_at, updated_at
+        SELECT project_id, archived, traversal_ids, security_project_tracked_context_id, total, info, unknown, low, medium, high, critical, letter_grade, created_at, updated_at
         FROM new_values
       SQL
 
@@ -156,7 +163,9 @@ module Vulnerabilities
       end
 
       def initialize(project_ids)
-        raise TooManyProjectsError, "Cannot adjust statistics for more than #{MAX_PROJECTS} projects" if project_ids.size > MAX_PROJECTS
+        if project_ids.size > MAX_PROJECTS
+          raise TooManyProjectsError, "Cannot adjust statistics for more than #{MAX_PROJECTS} projects"
+        end
 
         self.project_ids = project_ids
       end
@@ -180,12 +189,13 @@ module Vulnerabilities
       end
 
       def upsert_with_diffs_sql
-        UPSERT_WITH_DIFF_SQL % {
+        format(
+          UPSERT_WITH_DIFF_SQL,
           stats_sql: stats_sql,
           old_values_sql: old_values_sql,
           upsert_sql: upsert_sql,
           diff_sql: diff_sql
-        }
+        )
       end
 
       def diff_sql
@@ -193,7 +203,7 @@ module Vulnerabilities
       end
 
       def upsert_sql
-        UPSERT_SQL % { new_values: select_new_values_sql }
+        format(UPSERT_SQL, new_values: select_new_values_sql)
       end
 
       def old_values_sql
@@ -205,29 +215,34 @@ module Vulnerabilities
       end
 
       def stats_sql
-        STATS_SQL % {
+        format(
+          STATS_SQL,
           project_ids: project_ids.join(', '),
           project_attributes: project_attributes_as_values_sql,
           active_states: active_states,
           default_branch_context_ids: default_branch_context_ids_sql
-        }
+        )
       end
 
       def project_attributes_as_values_sql
         # rubocop:disable CodeReuse/ActiveRecord -- not reusable
         attributes = Project.id_in(project_ids).joins_namespace.limit(project_ids.length)
-          .pluck(:id, :archived, :traversal_ids, :namespace_id)
+          .pluck(:id, self_or_ancestors_archived_sql, :traversal_ids)
         # rubocop:enable CodeReuse/ActiveRecord
 
-        tuples = attributes.map do |row|
-          [
-            row[0],
-            row[1],
-            Arel.sql("ARRAY#{row[2]}::bigint[]")
-          ]
+        tuples = attributes.map do |id, archived, traversal_ids|
+          [id, archived, Arel.sql("ARRAY#{traversal_ids}::bigint[]"), default_branch_context_id_sql_for(id)]
         end
 
         Arel::Nodes::ValuesList.new(tuples).to_sql
+      end
+
+      # SQL form of Project#self_or_ancestors_archived?. Probing the archived partial index in the same
+      # query avoids a second round of per-namespace lookups to call the Ruby method.
+      def self_or_ancestors_archived_sql
+        Arel::Nodes::Grouping.new(
+          Project.arel_table[:archived].eq(true).or(Namespace.self_or_ancestors_archived_setting_subquery.exists)
+        )
       end
 
       def active_states
@@ -244,10 +259,22 @@ module Vulnerabilities
       end
 
       def default_branch_context_ids
-        projects = Project.id_in(project_ids)
-
-        Security::ProjectTrackedContext.default_branch_contexts_by_project_id(projects).values.map(&:id)
+        default_branch_contexts_by_project_id.values.map(&:id)
       end
+
+      # @note The explicit cast keeps the VALUES column typed as bigint
+      #   even when no project has a default branch context (all NULL).
+      def default_branch_context_id_sql_for(project_id)
+        context_id = default_branch_contexts_by_project_id[project_id]&.id
+
+        Arel.sql("#{context_id ? Integer(context_id) : 'NULL'}::bigint")
+      end
+
+      def default_branch_contexts_by_project_id
+        Security::ProjectTrackedContext
+          .default_branch_contexts_by_project_id(Project.id_in(project_ids).with_route)
+      end
+      strong_memoize_attr :default_branch_contexts_by_project_id
 
       def parse_postgres_array(array_string)
         array_string.gsub(/[{}]/, '').split(',').map(&:to_i)

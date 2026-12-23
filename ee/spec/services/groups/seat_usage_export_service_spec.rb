@@ -7,7 +7,7 @@ RSpec.describe Groups::SeatUsageExportService, feature_category: :plan_provision
     let(:group) { create(:group, :private) }
     let(:owner) { create(:user, name: 'Owner', username: 'owner', state: 'active') }
     let(:last_activity_on) { 20.days.ago.iso8601 }
-    let(:last_sign_in_at) { Date.today - 1.week }
+    let(:last_sign_in_at) { Date.current - 1.week }
 
     subject(:result) { described_class.new(group, owner).execute }
 

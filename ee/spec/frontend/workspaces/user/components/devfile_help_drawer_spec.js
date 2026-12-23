@@ -45,21 +45,24 @@ describe('workspaces/user/components/devfile_help_drawer', () => {
     expect(button.text()).toBe('Gitlab default devfile');
   });
 
-  it('opens drawer when clicking the link', async () => {
-    const button = findOpenDrawerButton();
-    await button.vm.$emit('click');
+  describe('when clicking the link', () => {
+    beforeEach(async () => {
+      await findOpenDrawerButton().vm.$emit('click');
+    });
 
-    expect(findDrawerComponent().props('open')).toBe(true);
-  });
+    it('opens drawer', () => {
+      expect(findDrawerComponent().props('open')).toBe(true);
+    });
 
-  it('closes drawer when close button is clicked', async () => {
-    const button = findOpenDrawerButton();
-    await button.vm.$emit('click');
+    describe('when close button is clicked', () => {
+      beforeEach(async () => {
+        await findDrawerComponent().vm.$emit('close');
+      });
 
-    const drawer = findDrawerComponent();
-    await drawer.vm.$emit('close');
-
-    expect(findDrawerComponent().props('open')).toBe(false);
+      it('closes drawer', () => {
+        expect(findDrawerComponent().props('open')).toBe(false);
+      });
+    });
   });
 
   it('renders the correct drawer texts', async () => {

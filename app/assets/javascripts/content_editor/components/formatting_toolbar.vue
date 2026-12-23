@@ -261,6 +261,6 @@ export default {
       <header-divider />
       <summarize-code-changes :disabled-reason="summarizeDisabledReason" />
     </div>
-    <slot name="header-buttons"></slot>
+    <slot name="header-buttons" />
   </div>
 </template>

@@ -527,6 +527,62 @@ RSpec.describe Namespaces::FreeUserCap::Enforcement, :saas, feature_category: :s
     end
   end
 
+  context 'with users who are only in the Organization', :aggregate_failures do
+    subject(:enforcement) { described_class.new(namespace) }
+
+    let_it_be(:organization) { namespace.organization }
+    let_it_be(:organization_owner) { create(:organization_user, :owner, organization: organization).user }
+    let_it_be(:group_members) { create_list(:user, 2, organizations: [organization]) }
+    let_it_be(:organization_only_users) { create_list(:user, 2, organizations: []) }
+
+    before_all do
+      group_members.each { |user| namespace.add_developer(user) }
+      organization_only_users.each { |user| add_to_organization(user) }
+    end
+
+    before do
+      stub_ee_application_setting(dashboard_limit: 2)
+    end
+
+    def add_to_organization(user)
+      response = Organizations::OrganizationUsers::CreateService.new(
+        organization,
+        current_user: organization_owner,
+        params: { username: user.username, user_type: :default }
+      ).execute
+
+      raise "Adding #{user.username} to the organization failed: #{response.errors}" unless response.success?
+    end
+
+    it 'counts only group members, not Organization-only users' do
+      expect(enforcement.users_count).to eq(2)
+      expect(namespace.billed_user_ids[:user_ids]).to match_array(group_members.map(&:id))
+    end
+
+    it 'counts them once they become group members' do
+      namespace.members.find_by!(user_id: group_members.last.id).destroy!
+      member = namespace.add_developer(organization_only_users.first)
+
+      expect(member).to be_persisted
+      expect(enforcement.users_count).to eq(2)
+      expect(namespace.billed_user_ids[:user_ids]).to include(organization_only_users.first.id)
+      expect(namespace.billed_user_ids[:user_ids]).not_to include(organization_only_users.last.id)
+    end
+
+    it 'blocks adding another as a group member while the group is at the cap' do
+      member = namespace.add_developer(organization_only_users.first)
+
+      expect(member).not_to be_persisted
+      expect(member.errors[:base]).to contain_exactly(
+        format(
+          _("cannot be added since you've reached your %{free_limit} member limit for %{namespace_name}"),
+          free_limit: 2, namespace_name: namespace.name
+        )
+      )
+      expect(enforcement.seat_available?(organization_only_users.first)).to be(false)
+    end
+  end
+
   describe '#over_from_adding_users?' do
     using RSpec::Parameterized::TableSyntax
 

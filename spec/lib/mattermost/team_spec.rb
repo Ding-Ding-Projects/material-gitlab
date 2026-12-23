@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Mattermost::Team do
+RSpec.describe Mattermost::Team, feature_category: :integrations do
   before do
     session = Mattermost::Session.new(nil)
     session.base_uri = 'http://mattermost.example.com'
@@ -12,7 +12,7 @@ RSpec.describe Mattermost::Team do
   end
 
   describe '#all' do
-    subject { described_class.new(nil).all }
+    subject(:teams) { described_class.new(nil).all }
 
     let(:test_team) do
       {
@@ -65,13 +65,13 @@ RSpec.describe Mattermost::Team do
       end
 
       it 'raises an error with message' do
-        expect { subject }.to raise_error(::Mattermost::Error, 'Cannot list teams.')
+        expect { teams }.to raise_error(::Mattermost::Error, 'Cannot list teams.')
       end
     end
   end
 
   describe '#create' do
-    subject { described_class.new(nil).create(name: "devteam", display_name: "Dev Team", type: "O") } # rubocop:disable Rails/SaveBang
+    subject(:created_team) { described_class.new(nil).create(name: "devteam", display_name: "Dev Team", type: "O") } # rubocop:disable Rails/SaveBang -- Mattermost::Team#create is an API call, not ActiveRecord
 
     context 'for a new team' do
       let(:response) do
@@ -123,13 +123,13 @@ RSpec.describe Mattermost::Team do
       end
 
       it 'raises an error with message' do
-        expect { subject }.to raise_error(::Mattermost::Error, 'A team with that name already exists')
+        expect { created_team }.to raise_error(::Mattermost::Error, 'A team with that name already exists')
       end
     end
   end
 
   describe '#delete' do
-    subject { described_class.new(nil).destroy(team_id: "cuojfcetjty7tb4pxe47pwpndo") }
+    subject(:deleted_team) { described_class.new(nil).destroy(team_id: "cuojfcetjty7tb4pxe47pwpndo") }
 
     context 'for an existing team' do
       let(:response) do
@@ -169,7 +169,7 @@ RSpec.describe Mattermost::Team do
       end
 
       it 'raises an error with message' do
-        expect { subject }.to raise_error(::Mattermost::Error, "We couldn't find the existing team")
+        expect { deleted_team }.to raise_error(::Mattermost::Error, "We couldn't find the existing team")
       end
     end
   end

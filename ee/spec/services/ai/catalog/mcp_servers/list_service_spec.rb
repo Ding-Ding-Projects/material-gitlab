@@ -83,14 +83,64 @@ RSpec.describe Ai::Catalog::McpServers::ListService, feature_category: :workflow
 
     context 'when a server is blocked (kill-switch)' do
       let_it_be(:group) { create(:group, organization: organization) }
+      let_it_be(:subgroup) { create(:group, parent: group, organization: organization) }
+      let_it_be(:project) { create(:project, group: subgroup) }
 
       before do
         allow(::Ai::Catalog).to receive(:mcp_servers_available?).with(user).and_return(true)
-        create(:ai_catalog_mcp_server_block, namespace: group, mcp_server: mcp_server1, organization: organization)
       end
 
-      it 'still lists blocked servers (enforcement is per tool call, not at listing)' do
-        expect(described_class.new(agent_version, user).execute).to contain_exactly(mcp_server1, mcp_server2)
+      context 'with a group-level block' do
+        before do
+          create(:ai_catalog_mcp_server_block, namespace: group, mcp_server: mcp_server1, organization: organization)
+        end
+
+        it 'still lists blocked servers when no namespace is given' do
+          expect(described_class.new(agent_version, user).execute).to contain_exactly(mcp_server1, mcp_server2)
+        end
+
+        it 'excludes the blocked server for the blocking namespace' do
+          expect(described_class.new(agent_version, user, namespace: group).execute)
+            .to contain_exactly(mcp_server2)
+        end
+
+        it 'excludes the blocked server for a descendant namespace' do
+          expect(described_class.new(agent_version, user, namespace: subgroup).execute)
+            .to contain_exactly(mcp_server2)
+        end
+
+        it 'excludes the blocked server for a descendant project namespace' do
+          expect(described_class.new(agent_version, user, namespace: project.project_namespace).execute)
+            .to contain_exactly(mcp_server2)
+        end
+
+        context 'when mcp_server_block_enforcement is disabled' do
+          before do
+            stub_feature_flags(mcp_server_block_enforcement: false)
+          end
+
+          it 'lists all servers' do
+            expect(described_class.new(agent_version, user, namespace: group).execute)
+              .to contain_exactly(mcp_server1, mcp_server2)
+          end
+        end
+      end
+
+      context 'with a project-level block' do
+        before do
+          create(:ai_catalog_mcp_server_block,
+            namespace: project.project_namespace, mcp_server: mcp_server1, organization: organization)
+        end
+
+        it 'excludes the blocked server for the project namespace' do
+          expect(described_class.new(agent_version, user, namespace: project.project_namespace).execute)
+            .to contain_exactly(mcp_server2)
+        end
+
+        it 'does not exclude it for an ancestor group' do
+          expect(described_class.new(agent_version, user, namespace: subgroup).execute)
+            .to contain_exactly(mcp_server1, mcp_server2)
+        end
       end
     end
 

@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Provision runners in Google Cloud Compute Engine
 ---
 
@@ -34,8 +34,8 @@ Prerequisites:
 
 - For group runners: Owner role for the group.
 - For project runners: Maintainer role for the project.
-- For your Google Cloud Platform project: [Owner](https://cloud.google.com/iam/docs/understanding-roles#owner) IAM role.
-- [Billing enabled](https://cloud.google.com/billing/docs/how-to/verify-billing-enabled#confirm_billing_is_enabled_on_a_project)
+- For your Google Cloud Platform project: [Owner](https://docs.cloud.google.com/iam/docs/roles-overview#basic) IAM role.
+- [Billing enabled](https://docs.cloud.google.com/billing/docs/how-to/verify-billing-enabled#confirm_billing_is_enabled_on_a_project)
   for your Google Cloud Platform project.
 - A working [`gcloud` CLI tool](https://docs.cloud.google.com/sdk/docs/install-sdk) authenticated with the
   IAM role on the Google Cloud project.
@@ -44,26 +44,26 @@ Prerequisites:
 
 To create a group or project runner and provision it on Google Cloud:
 
-1. In the top bar, select **Search or go to** and find your group.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your group or project.
 1. Create a new runner.
-   - To create a new group runner, select **Build** > **Runners** > **New group runner**.
-   - To create a new project runner, select **Settings** > **CI/CD** > **Runners** > **New project runner**.
-1. In the **Tags** section, in the **Tags** field, enter the job tags to specify jobs the runner can run.
-   To use the runner for jobs without tags in addition to the tagged jobs, select **Run untagged**.
-1. Optional. In the **Configuration** section, add runner description and additional configurations.
-1. Select **Create runner**.
-1. In the **Platform** section, select **Google Cloud**.
-1. In **Environment**, enter the following details of the Google Cloud environment:
+   - To create a new group runner, select {{< ui text="Navigation|Build" >}} > {{< ui text="Runners" >}} > {{< ui text="Runners|Create group runner" >}}.
+   - To create a new project runner, select {{< ui text="Settings" >}} > {{< ui text="CI/CD" >}} > {{< ui text="Runners" >}} > {{< ui text="Runners|Create project runner" >}}.
+1. In the {{< ui text="Runners|Tags" >}} section, in the {{< ui text="Tags" >}} field, enter the job tags to specify jobs the runner can run.
+   To use the runner for jobs without tags in addition to the tagged jobs, select {{< ui text="Run untagged jobs" >}}.
+1. Optional. In the {{< ui text="Runners|Configuration" >}} section, add runner description and additional configurations.
+1. Select {{< ui text="Runners|Create runner" >}}.
+1. In the {{< ui text="Runners|Platform" >}} section, select **Google Cloud**.
+1. In {{< ui text="Runners|1. Environment" >}}, enter the following details of the Google Cloud environment:
 
-   - **Google Cloud project ID**
-   - **Region**
-   - **Zone**
-   - **Machine type**
+   - {{< ui text="Runners|Google Cloud project ID" >}}
+   - {{< ui text="Runners|Region" >}}
+   - {{< ui text="Runners|Zone" >}}
+   - {{< ui text="Runners|Machine type" >}}
 
-1. In **Set up GitLab Runner**, select **Setup instructions**. In the dialog:
+1. In {{< ui text="Runners|2. Set up GitLab Runner" >}}, select {{< ui text="Runners|Setup instructions" >}}. In the dialog:
 
-   1. To enable the required services, service account, and permissions, in **Configure Google Cloud project** run the Bash script once for each Google Cloud project.
-   1. Create a `main.tf` file with the configuration from **Install and register GitLab Runner**.
+   1. To enable the required services, service account, and permissions, in {{< ui text="Runners|1. Configure your Google Cloud project" >}} run the Bash script once for each Google Cloud project.
+   1. Create a `main.tf` file with the configuration from {{< ui text="Runners|2. Install and register GitLab Runner" >}}.
       The script uses the [GitLab Runner Infrastructure Toolkit](https://gitlab.com/gitlab-org/ci-cd/runner-tools/grit/-/blob/main/docs/scenarios/google/linux/docker-autoscaler-default/index.md)
       (GRIT) to provision the infrastructure on the Google Cloud project to execute your runner manager.
 

@@ -6,6 +6,9 @@ module API
     helpers ::API::Helpers::PackagesHelpers
 
     GO_PROXY_TAGS = %w[packages].freeze
+    GO_PROXY_USAGE_NOTE = 'This endpoint is used by the `go` command and is not meant for manual consumption. ' \
+      'It does not follow the standard API authentication methods. ' \
+      'Undocumented authentication methods might be removed in the future. '
     feature_category :package_registry
     urgency :low
 
@@ -24,15 +27,9 @@ module API
       end
 
       def case_decode(str)
-        # Converts "github.com/!azure" to "github.com/Azure"
-        #
-        # From `go help goproxy`:
-        #
-        # > To avoid problems when serving from case-sensitive file systems,
-        # > the <module> and <version> elements are case-encoded, replacing
-        # > every uppercase letter with an exclamation mark followed by the
-        # > corresponding lower-case letter: github.com/Azure encodes as
-        # > github.com/!azure.
+        # Converts "github.com/!azure" to "github.com/Azure". The Go proxy protocol case-encodes every
+        # uppercase letter as "!" plus its lowercase letter (see `go help goproxy`) to avoid path
+        # collisions on case-insensitive file systems.
 
         str.gsub(/![[:alpha:]]/) { |s| s[1..].upcase }
       end
@@ -76,8 +73,16 @@ module API
 
       namespace ':id/packages/go/*module_name/@v' do
         desc 'List' do
-          detail 'Get all tagged versions for a given Go module.'\
-            'See `go help goproxy`, GET $GOPROXY/<module>/@v/list. This feature was introduced in GitLab 13.1.'
+          detail 'Get all tagged versions for a given Go module. Returns the versions as plain text, one per line. ' \
+            'See `go help goproxy`, GET $GOPROXY/<module>/@v/list. ' \
+            "#{GO_PROXY_USAGE_NOTE}This feature was introduced in GitLab 13.1."
+          success code: 200
+          failure [
+            { code: 400, message: 'Bad request' },
+            { code: 401, message: 'Unauthorized' },
+            { code: 403, message: 'Forbidden' },
+            { code: 404, message: 'Not found' }
+          ]
           tags GO_PROXY_TAGS
         end
         route_setting :authorization, permissions: :read_go_module, boundary_type: :project,
@@ -87,13 +92,20 @@ module API
 
           content_type 'text/plain'
           env['api.format'] = :txt
-          mod.versions.map { |t| t.name }.join("\n")
+          mod.versions.map(&:name).join("\n")
         end
 
         desc 'Version metadata' do
-          detail 'Get all tagged versions for a given Go module.'\
-            'See `go help goproxy`, GET $GOPROXY/<module>/@v/<version>.info. This feature was introduced in GitLab 13.1'
+          detail 'Get the metadata of a given Go module version. ' \
+            'See `go help goproxy`, GET $GOPROXY/<module>/@v/<version>.info. ' \
+            "#{GO_PROXY_USAGE_NOTE}This feature was introduced in GitLab 13.1."
           success ::API::Entities::GoModuleVersion
+          failure [
+            { code: 400, message: 'Bad request' },
+            { code: 401, message: 'Unauthorized' },
+            { code: 403, message: 'Forbidden' },
+            { code: 404, message: 'Not found' }
+          ]
           tags GO_PROXY_TAGS
         end
         params do
@@ -108,8 +120,16 @@ module API
         end
 
         desc 'Download module file' do
-          detail 'Get the module file of a given module version.'\
-            'See `go help goproxy`, GET $GOPROXY/<module>/@v/<version>.mod. This feature was introduced in GitLab 13.1.'
+          detail 'Get the module file of a given module version. ' \
+            'See `go help goproxy`, GET $GOPROXY/<module>/@v/<version>.mod. ' \
+            "#{GO_PROXY_USAGE_NOTE}This feature was introduced in GitLab 13.1."
+          success code: 200
+          failure [
+            { code: 400, message: 'Bad request' },
+            { code: 401, message: 'Unauthorized' },
+            { code: 403, message: 'Forbidden' },
+            { code: 404, message: 'Not found' }
+          ]
           tags GO_PROXY_TAGS
         end
         params do
@@ -126,8 +146,16 @@ module API
         end
 
         desc 'Download module source' do
-          detail 'Get a zip of the source of the given module version.'\
-            'See `go help goproxy`, GET $GOPROXY/<module>/@v/<version>.zip. This feature was introduced in GitLab 13.1.'
+          detail 'Get a zip of the source of the given module version. ' \
+            'See `go help goproxy`, GET $GOPROXY/<module>/@v/<version>.zip. ' \
+            "#{GO_PROXY_USAGE_NOTE}This feature was introduced in GitLab 13.1."
+          success code: 200
+          failure [
+            { code: 400, message: 'Bad request' },
+            { code: 401, message: 'Unauthorized' },
+            { code: 403, message: 'Forbidden' },
+            { code: 404, message: 'Not found' }
+          ]
           tags GO_PROXY_TAGS
         end
         params do

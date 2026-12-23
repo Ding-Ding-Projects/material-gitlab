@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe GitlabSubscriptions::SubscriptionUsage, feature_category: :consumables_cost_management do
+RSpec.describe GitlabSubscriptions::SubscriptionUsage, feature_category: :usage_visibility do
   using RSpec::Parameterized::TableSyntax
 
   let_it_be(:users) { create_list(:user, 3) }
@@ -148,7 +148,7 @@ RSpec.describe GitlabSubscriptions::SubscriptionUsage, feature_category: :consum
         context 'when the client returns enabled' do
           it 'returns the correct path' do
             expect(purchase_credits_path).to eq(
-              "/subscriptions/purchases/gitlab?deployment_type=gitlab_com" \
+              "/subscriptions/purchases/gitlab?auto_submit_sso=true&deployment_type=gitlab_com" \
                 "&gl_namespace_id=#{group.id}&plan_type=gitlab_credits"
             )
           end
@@ -210,7 +210,7 @@ RSpec.describe GitlabSubscriptions::SubscriptionUsage, feature_category: :consum
 
         it 'returns nil' do
           expect(purchase_credits_path).to eq(
-            "/subscriptions/purchases/gitlab?deployment_type=gitlab_com&plan_type=gitlab_credits"
+            "/subscriptions/purchases/gitlab?auto_submit_sso=true&deployment_type=gitlab_com&plan_type=gitlab_credits"
           )
         end
       end
@@ -348,13 +348,38 @@ RSpec.describe GitlabSubscriptions::SubscriptionUsage, feature_category: :consum
         end
       end
     end
+
+    context 'when the auto_submit_sso_on_purchase_links flag is disabled', :saas_gitlab_com_subscriptions do
+      let(:subscription_usage) do
+        described_class.new(
+          subscription_target: :namespace,
+          subscription_usage_client: subscription_usage_client,
+          namespace: group
+        )
+      end
+
+      before do
+        stub_feature_flags(auto_submit_sso_on_purchase_links: false)
+      end
+
+      it 'omits auto_submit_sso from the path' do
+        expect(purchase_credits_path).to eq(
+          "/subscriptions/purchases/gitlab?deployment_type=gitlab_com" \
+            "&gl_namespace_id=#{group.id}&plan_type=gitlab_credits"
+        )
+      end
+    end
   end
 
   describe '#credits_used' do
     subject(:credits_used) { subscription_usage.credits_used }
 
     before do
-      allow(subscription_usage_client).to receive(:get_subscription_usage).and_return(client_response)
+      allow(subscription_usage_client).to receive_messages(
+        get_subscription_usage: client_response,
+        start_date: '2025-10-01',
+        end_date: '2025-10-31'
+      )
     end
 
     context 'when subscription_target is :namespace' do
@@ -378,6 +403,29 @@ RSpec.describe GitlabSubscriptions::SubscriptionUsage, feature_category: :consum
 
         it 'returns the credits used value' do
           expect(credits_used).to eq(287.45)
+        end
+
+        it 'requests the same arguments as the default daily usage' do
+          credits_used
+
+          expect(subscription_usage_client).to have_received(:get_subscription_usage)
+            .with({ sort: :date_asc, limit: 31, flow_types: nil })
+        end
+      end
+
+      context 'when the start date is after the end date, so max_days_in_range is zero' do
+        let(:client_response) { { success: true, subscriptionUsage: { creditsUsed: 1.0 } } }
+
+        before do
+          allow(subscription_usage_client).to receive_messages(
+            start_date: '2025-10-31',
+            end_date: '2025-10-01'
+          )
+        end
+
+        it 'requests usage without sort and limit' do
+          expect(credits_used).to eq(1.0)
+          expect(subscription_usage_client).to have_received(:get_subscription_usage).with({ flow_types: nil })
         end
       end
 
@@ -419,7 +467,7 @@ RSpec.describe GitlabSubscriptions::SubscriptionUsage, feature_category: :consum
 
           expect(subscription_usage_client)
             .to have_received(:get_subscription_usage)
-                  .with(hash_including(flow_types: %w[chat]))
+                  .with({ sort: :date_asc, limit: 31, flow_types: %w[chat] })
         end
 
         it 'returns the filtered value' do
@@ -558,26 +606,30 @@ RSpec.describe GitlabSubscriptions::SubscriptionUsage, feature_category: :consum
         end
       end
 
-      context 'when limit is not provided and date range is shorter than default limit' do
-        before do
-          allow(subscription_usage_client).to receive_messages(
-            get_subscription_usage: client_response,
-            start_date: '2025-10-01',
-            end_date: '2025-10-07'
-          )
-        end
-
+      context 'when limit is not provided' do
         let(:client_response) { { success: true, subscriptionUsage: {} } }
 
-        it 'does not raise an error' do
-          expect { subscription_usage.daily_usage }.not_to raise_error
+        where(:start_date, :end_date, :expected_limit) do
+          '2025-10-01' | '2025-10-07' | 7
+          '2025-07-01' | '2025-09-28' | 90
+          '2025-01-01' | '2025-12-31' | 365
         end
 
-        it 'caps the limit to the number of days in the range' do
-          subscription_usage.daily_usage
+        with_them do
+          before do
+            allow(subscription_usage_client).to receive_messages(
+              get_subscription_usage: client_response,
+              start_date: start_date,
+              end_date: end_date
+            )
+          end
 
-          expect(subscription_usage_client).to have_received(:get_subscription_usage)
-                                                 .with(hash_including(sort: :date_asc, limit: 7))
+          it 'requests every day in the date range' do
+            subscription_usage.daily_usage
+
+            expect(subscription_usage_client).to have_received(:get_subscription_usage)
+                                                   .with(hash_including(sort: :date_asc, limit: expected_limit))
+          end
         end
       end
 
@@ -664,7 +716,11 @@ RSpec.describe GitlabSubscriptions::SubscriptionUsage, feature_category: :consum
     subject(:daily_average) { subscription_usage.daily_average }
 
     before do
-      allow(subscription_usage_client).to receive(:get_subscription_usage).and_return(client_response)
+      allow(subscription_usage_client).to receive_messages(
+        get_subscription_usage: client_response,
+        start_date: '2025-10-01',
+        end_date: '2025-10-31'
+      )
     end
 
     context 'when subscription_target is :namespace' do
@@ -688,6 +744,29 @@ RSpec.describe GitlabSubscriptions::SubscriptionUsage, feature_category: :consum
 
         it 'returns the daily average from the response' do
           expect(daily_average).to eq(150.0)
+        end
+
+        it 'requests the same arguments as the default daily usage' do
+          daily_average
+
+          expect(subscription_usage_client).to have_received(:get_subscription_usage)
+            .with({ sort: :date_asc, limit: 31, flow_types: nil })
+        end
+      end
+
+      context 'when the start date is after the end date, so max_days_in_range is zero' do
+        let(:client_response) { { success: true, subscriptionUsage: { dailyAverage: 1.0 } } }
+
+        before do
+          allow(subscription_usage_client).to receive_messages(
+            start_date: '2025-10-31',
+            end_date: '2025-10-01'
+          )
+        end
+
+        it 'requests usage without sort and limit' do
+          expect(daily_average).to eq(1.0)
+          expect(subscription_usage_client).to have_received(:get_subscription_usage).with({ flow_types: nil })
         end
       end
 
@@ -729,7 +808,7 @@ RSpec.describe GitlabSubscriptions::SubscriptionUsage, feature_category: :consum
 
           expect(subscription_usage_client)
             .to have_received(:get_subscription_usage)
-                  .with(hash_including(flow_types: %w[chat]))
+                  .with({ sort: :date_asc, limit: 31, flow_types: %w[chat] })
         end
       end
     end
@@ -759,6 +838,52 @@ RSpec.describe GitlabSubscriptions::SubscriptionUsage, feature_category: :consum
       it 'returns the daily average from the response' do
         expect(daily_average).to eq(225.0)
       end
+    end
+  end
+
+  describe 'usage summary requests' do
+    let(:subscription_usage) do
+      described_class.new(
+        subscription_target: :namespace,
+        subscription_usage_client: subscription_usage_client,
+        namespace: group
+      )
+    end
+
+    let(:client_response) do
+      {
+        success: true,
+        subscriptionUsage: {
+          creditsUsed: 287.45,
+          dailyAverage: 9.27,
+          dailyUsage: [{ date: '2025-10-01', creditsUsed: 287.45 }]
+        }
+      }
+    end
+
+    before do
+      allow(subscription_usage_client).to receive_messages(
+        get_subscription_usage: client_response,
+        start_date: '2025-10-01',
+        end_date: '2025-10-31'
+      )
+    end
+
+    it 'sends one request for credits used, daily average and the default daily usage' do
+      expect(subscription_usage.credits_used).to eq(287.45)
+      expect(subscription_usage.daily_average).to eq(9.27)
+      expect(subscription_usage.daily_usage).to contain_exactly(have_attributes(date: '2025-10-01'))
+
+      expect(subscription_usage_client).to have_received(:get_subscription_usage).once
+    end
+
+    it 'sends a separate request for daily usage with a custom sort' do
+      subscription_usage.credits_used
+      subscription_usage.daily_usage(sort: :credits_used_desc)
+
+      expect(subscription_usage_client).to have_received(:get_subscription_usage).twice
+      expect(subscription_usage_client).to have_received(:get_subscription_usage)
+        .with({ sort: :credits_used_desc, limit: 31, flow_types: nil }).once
     end
   end
 
@@ -1395,6 +1520,101 @@ RSpec.describe GitlabSubscriptions::SubscriptionUsage, feature_category: :consum
           declarative_policy_subject: subscription_usage
         )
       end
+    end
+  end
+
+  describe '#non_billable_usage' do
+    subject(:non_billable_usage) { subscription_usage.non_billable_usage }
+
+    let(:flow_types) { nil }
+    let(:subscription_usage) do
+      described_class.new(
+        subscription_target: :namespace,
+        subscription_usage_client: subscription_usage_client,
+        namespace: group,
+        flow_types: flow_types
+      )
+    end
+
+    before do
+      allow(subscription_usage_client).to receive(:get_non_billable_usage).and_return(client_response)
+    end
+
+    context 'when the client returns a successful response' do
+      let(:client_response) do
+        {
+          success: true,
+          nonBillableUsage: [
+            {
+              productId: 'orbit',
+              skipReason: 'promo',
+              totalCreditsUsed: 30.0,
+              dailyUsage: [{ date: '2025-10-01', creditsUsed: 10.0 }, { date: '2025-10-02', creditsUsed: 20.0 }]
+            },
+            {
+              productId: 'orbit',
+              skipReason: nil,
+              totalCreditsUsed: 3.0,
+              dailyUsage: [{ date: '2025-10-01', creditsUsed: 3.0 }]
+            }
+          ]
+        }
+      end
+
+      it 'returns NonBillableUsage structs, keeping a missing skip reason as nil' do
+        expect(non_billable_usage).to all(be_a(described_class::NonBillableUsage))
+        expect(non_billable_usage.map(&:to_h)).to eq(
+          [
+            {
+              product_id: 'orbit',
+              skip_reason: 'promo',
+              total_credits_used: 30.0,
+              daily_usage: [
+                described_class::DailyUsage.new(
+                  date: '2025-10-01', credits_used: 10.0, declarative_policy_subject: subscription_usage
+                ),
+                described_class::DailyUsage.new(
+                  date: '2025-10-02', credits_used: 20.0, declarative_policy_subject: subscription_usage
+                )
+              ],
+              declarative_policy_subject: subscription_usage
+            },
+            {
+              product_id: 'orbit',
+              skip_reason: nil,
+              total_credits_used: 3.0,
+              daily_usage: [
+                described_class::DailyUsage.new(
+                  date: '2025-10-01', credits_used: 3.0, declarative_policy_subject: subscription_usage
+                )
+              ],
+              declarative_policy_subject: subscription_usage
+            }
+          ]
+        )
+      end
+
+      context 'when flow types are given' do
+        let(:flow_types) { %w[orbit_mcp] }
+
+        it 'passes them to the client' do
+          non_billable_usage
+
+          expect(subscription_usage_client).to have_received(:get_non_billable_usage).with(flow_types: %w[orbit_mcp])
+        end
+      end
+    end
+
+    context 'when the client returns no non-billable usage' do
+      let(:client_response) { { success: true, nonBillableUsage: [] } }
+
+      it { is_expected.to eq([]) }
+    end
+
+    context 'when the client returns an unsuccessful response' do
+      let(:client_response) { { success: false, nonBillableUsage: nil } }
+
+      it { is_expected.to be_nil }
     end
   end
 

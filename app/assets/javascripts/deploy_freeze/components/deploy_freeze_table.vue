@@ -1,9 +1,9 @@
 <script>
 import { GlTable, GlButton, GlModal, GlModalDirective, GlSprintf } from '@gitlab/ui';
-// eslint-disable-next-line no-restricted-imports
-import { mapState, mapActions } from 'vuex';
+import { mapState, mapActions } from 'pinia';
 import CrudComponent from '~/vue_shared/components/crud_component.vue';
 import { __, s__ } from '~/locale';
+import { useDeployFreeze } from '../store';
 
 export default {
   name: 'DeployFreezeTable',
@@ -29,17 +29,6 @@ export default {
       thAlignRight: true,
     },
   ],
-  i18n: {
-    title: s__('DeployFreeze|Deploy freezes'),
-    addDeployFreeze: s__('DeployFreeze|Add deploy freeze'),
-    deleteDeployFreezeTitle: s__('DeployFreeze|Delete deploy freeze?'),
-    deleteDeployFreezeMessage: s__(
-      'DeployFreeze|Deploy freeze from %{start} to %{end} in %{timezone} will be removed. Are you sure?',
-    ),
-    emptyStateText: s__(
-      'DeployFreeze|No deploy freezes exist for this project. To add one, select %{strongStart}Add deploy freeze%{strongEnd} above.',
-    ),
-  },
   modal: {
     id: 'deleteFreezePeriodModal',
     actionPrimary: {
@@ -67,13 +56,13 @@ export default {
     };
   },
   computed: {
-    ...mapState(['freezePeriods']),
+    ...mapState(useDeployFreeze, ['freezePeriods']),
   },
   mounted() {
     this.fetchFreezePeriods();
   },
   methods: {
-    ...mapActions(['fetchFreezePeriods', 'setFreezePeriod', 'deleteFreezePeriod']),
+    ...mapActions(useDeployFreeze, ['fetchFreezePeriods', 'setFreezePeriod', 'deleteFreezePeriod']),
     handleDeleteFreezePeriod(freezePeriod) {
       this.freezePeriodToDelete = freezePeriod;
     },
@@ -86,10 +75,14 @@ export default {
 </script>
 
 <template>
-  <crud-component :title="$options.i18n.title" icon="deployments" :count="freezePeriods.length">
+  <crud-component
+    :title="s__('DeployFreeze|Deploy freezes')"
+    icon="deployments"
+    :count="freezePeriods.length"
+  >
     <template #actions>
       <gl-button v-gl-modal.deploy-freeze-modal size="small" data-testid="add-deploy-freeze">{{
-        $options.i18n.addDeployFreeze
+        s__('DeployFreeze|Add deploy freeze')
       }}</gl-button>
     </template>
 
@@ -126,7 +119,13 @@ export default {
       </template>
       <template #empty>
         <p data-testid="empty-freeze-periods" class="gl-mb-0 gl-text-center gl-text-subtle">
-          <gl-sprintf :message="$options.i18n.emptyStateText">
+          <gl-sprintf
+            :message="
+              s__(
+                'DeployFreeze|No deploy freezes exist for this project. To add one, select %{strongStart}Add deploy freeze%{strongEnd} above.',
+              )
+            "
+          >
             <template #strong="{ content }">
               {{ content }}
             </template>
@@ -135,7 +134,7 @@ export default {
       </template>
     </gl-table>
     <gl-modal
-      :title="$options.i18n.deleteDeployFreezeTitle"
+      :title="s__('DeployFreeze|Delete deploy freeze?')"
       :modal-id="$options.modal.id"
       :action-primary="$options.modal.actionPrimary"
       :action-secondary="$options.modal.actionSecondary"
@@ -143,7 +142,13 @@ export default {
       @primary="confirmDeleteFreezePeriod"
     >
       <template v-if="freezePeriodToDelete">
-        <gl-sprintf :message="$options.i18n.deleteDeployFreezeMessage">
+        <gl-sprintf
+          :message="
+            s__(
+              'DeployFreeze|Deploy freeze from %{start} to %{end} in %{timezone} will be removed. Are you sure?',
+            )
+          "
+        >
           <template #start>
             <code>{{ freezePeriodToDelete.freezeStart }}</code>
           </template>

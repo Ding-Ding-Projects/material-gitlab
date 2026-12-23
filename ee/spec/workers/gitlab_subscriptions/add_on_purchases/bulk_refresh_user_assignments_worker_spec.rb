@@ -129,12 +129,16 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::BulkRefreshUserAssignmentsWo
   end
 
   describe '#max_running_jobs' do
+    subject(:worker) { described_class.new }
+
     it 'returns constant value' do
-      expect(subject.max_running_jobs).to eq(described_class::MAX_RUNNING_JOBS)
+      expect(worker.max_running_jobs).to eq(described_class::MAX_RUNNING_JOBS)
     end
   end
 
   describe '#remaining_work_count' do
+    subject(:worker) { described_class.new }
+
     before_all do
       add_on = create(:gitlab_subscription_add_on)
       3.times do
@@ -148,7 +152,7 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::BulkRefreshUserAssignmentsWo
       end
 
       it 'returns correct amount' do
-        expect(subject.remaining_work_count).to eq(2)
+        expect(worker.remaining_work_count).to eq(2)
       end
     end
 
@@ -158,7 +162,7 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::BulkRefreshUserAssignmentsWo
       end
 
       it 'returns zero' do
-        expect(subject.remaining_work_count).to eq(0)
+        expect(worker.remaining_work_count).to eq(0)
       end
     end
   end

@@ -43,7 +43,7 @@ RSpec.describe 'DevOps adoption page', :js, feature_category: :devops_reports do
 
         visit admin_dev_ops_reports_path
 
-        expect(page).to have_selector('[data-testid="devops-score-app"]')
+        expect(page).to have_css('[data-testid="devops-score-app"]')
       end
     end
   end

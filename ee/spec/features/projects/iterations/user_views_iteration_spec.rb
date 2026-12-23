@@ -20,34 +20,34 @@ RSpec.describe 'User views iteration', feature_category: :team_planning do
   let_it_be(:other_project_issue) { create(:issue, project: project_2, iteration: iteration, assignees: [user], labels: [label1]) }
 
   RSpec.shared_examples 'render iteration page' do
-    context 'view an iteration' do
+    context 'when viewing an iteration' do
       it 'shows iteration info' do
         aggregate_failures 'shows iteration info and dates' do
-          expect(page).to have_content(iteration.title)
-          expect(page).to have_content(iteration.description)
-          expect(page).to have_content(iteration_period(iteration, use_thin_space: false))
+          expect(page).to have_text(iteration.title)
+          expect(page).to have_text(iteration.description)
+          expect(page).to have_text(iteration_period(iteration, use_thin_space: false))
         end
 
         aggregate_failures 'shows correct summary information' do
-          expect(page).to have_content("Completed")
-          expect(page).to have_content("Incomplete")
+          expect(page).to have_text("Completed")
+          expect(page).to have_text("Incomplete")
         end
 
         aggregate_failures 'expect burnup and burndown charts' do
-          expect(page).to have_content('Burndown chart')
-          expect(page).to have_content('Burnup chart')
+          expect(page).to have_text('Burndown chart')
+          expect(page).to have_text('Burnup chart')
         end
 
         aggregate_failures 'shows only issues that are part of the project' do
-          expect(page).to have_content(issue.title)
-          expect(page).to have_content(assigned_issue.title)
-          expect(page).to have_content(closed_issue.title)
-          expect(page).to have_no_content(other_project_issue.title)
-          expect(page).to have_no_content(other_iteration_issue.title)
+          expect(page).to have_text(issue.title)
+          expect(page).to have_text(assigned_issue.title)
+          expect(page).to have_text(closed_issue.title)
+          expect(page).to have_no_text(other_project_issue.title)
+          expect(page).to have_no_text(other_iteration_issue.title)
         end
 
         aggregate_failures 'hides action dropdown for editing the iteration' do
-          expect(page).not_to have_button('Actions')
+          expect(page).to have_no_button('Actions')
         end
       end
     end
@@ -80,7 +80,7 @@ RSpec.describe 'User views iteration', feature_category: :team_planning do
       visit project_iteration_path(project, iteration.id)
 
       expect(page).to have_title('Not Found')
-      expect(page).to have_content('Page not found')
+      expect(page).to have_text('Page not found')
     end
   end
 end

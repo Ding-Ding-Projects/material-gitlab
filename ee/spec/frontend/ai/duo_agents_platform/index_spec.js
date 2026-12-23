@@ -1,8 +1,8 @@
 import { injectVueAppBreadcrumbs } from '~/lib/utils/breadcrumbs';
+import { initSinglePageApplication } from '~/vue_shared/spa';
 import AiCatalogBreadcrumbs from 'ee/ai/catalog/router/ai_catalog_breadcrumbs.vue';
 import { initDuoAgentsPlatformPage } from 'ee/ai/duo_agents_platform/index';
 import { createRouter } from 'ee/ai/duo_agents_platform/router';
-import { AGENTS_PLATFORM_INDEX_ROUTE } from 'ee/ai/duo_agents_platform/router/constants';
 import {
   AGENT_PLATFORM_PROJECT_PAGE,
   AGENT_PLATFORM_GROUP_PAGE,
@@ -30,14 +30,40 @@ describe('initDuoAgentsPlatformPage', () => {
   });
 
   it.each([AGENT_PLATFORM_PROJECT_PAGE, AGENT_PLATFORM_GROUP_PAGE])(
-    'injects the AI catalog breadcrumbs with the full namespace path for %s',
+    'injects breadcrumbs with the full namespace path and no AI Catalog crumb for %s',
     (namespace) => {
       initDuoAgentsPlatformPage({ namespace });
 
       expect(injectVueAppBreadcrumbs).toHaveBeenCalledWith(mockRouter, AiCatalogBreadcrumbs, null, {
         includeNamespaceBreadcrumbs: true,
-        rootRouteName: AGENTS_PLATFORM_INDEX_ROUTE,
+        showCatalogRootCrumb: false,
       });
     },
   );
+
+  describe('duoSettings', () => {
+    it('assembles duoBetaFeaturesEnabled and duoScheduledTriggersEnabled as booleans', () => {
+      setHTMLFixture(`
+        <div
+          id="${SELECTOR}"
+          data-agents-platform-base-route="${BASE_ROUTE}"
+          data-duo-beta-features-enabled="false"
+          data-duo-scheduled-triggers-enabled="true"
+        ></div>
+      `);
+
+      initDuoAgentsPlatformPage({ namespace: AGENT_PLATFORM_PROJECT_PAGE });
+
+      expect(initSinglePageApplication).toHaveBeenCalledWith(
+        expect.objectContaining({
+          provide: expect.objectContaining({
+            duoSettings: expect.objectContaining({
+              duoBetaFeaturesEnabled: false,
+              duoScheduledTriggersEnabled: true,
+            }),
+          }),
+        }),
+      );
+    });
+  });
 });

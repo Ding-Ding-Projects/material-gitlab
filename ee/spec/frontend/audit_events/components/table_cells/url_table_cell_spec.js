@@ -1,22 +1,43 @@
-import { shallowMount } from '@vue/test-utils';
+import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 
 import UrlTableCell from 'ee/audit_events/components/table_cells/url_table_cell.vue';
 
 describe('UrlTableCell component', () => {
-  it('should show the link if the URL is provided', () => {
-    const wrapper = shallowMount(UrlTableCell, { propsData: { url: '/user-1', name: 'User 1' } });
-    const name = wrapper.find('a');
+  let wrapper;
 
-    expect(name.exists()).toBe(true);
-    expect(name.attributes().href).toBe('/user-1');
-    expect(name.text()).toBe('User 1');
+  const createComponent = (propsData) => {
+    wrapper = shallowMountExtended(UrlTableCell, { propsData });
+  };
+
+  const findLink = () => wrapper.find('a');
+  const findUnlinkedName = () => wrapper.findByTestId('unlinked-name');
+
+  it('should show the link if the URL is provided', () => {
+    createComponent({ url: '/user-1', name: 'User 1' });
+
+    expect(findLink().exists()).toBe(true);
+    expect(findLink().attributes('href')).toBe('/user-1');
+    expect(findLink().text()).toBe('User 1');
   });
 
   it('should show the removed text if no URL is provided', () => {
-    const wrapper = shallowMount(UrlTableCell, { propsData: { url: '', name: 'User 1' } });
-    const name = wrapper.find('span');
+    createComponent({ url: '', name: 'User 1' });
 
-    expect(name.exists()).toBe(true);
-    expect(name.text()).toBe('User 1 (removed)');
+    expect(findUnlinkedName().exists()).toBe(true);
+    expect(findUnlinkedName().text()).toBe('User 1 (removed)');
+  });
+
+  describe.each`
+    removed  | name                | expected
+    ${false} | ${'(System)'}       | ${'(System)'}
+    ${true}  | ${'A deleted user'} | ${'A deleted user (removed)'}
+  `('when removed=$removed and no URL is provided', ({ removed, name, expected }) => {
+    beforeEach(() => {
+      createComponent({ url: '', name, removed });
+    });
+
+    it(`renders "${expected}"`, () => {
+      expect(findUnlinkedName().text()).toBe(expected);
+    });
   });
 });

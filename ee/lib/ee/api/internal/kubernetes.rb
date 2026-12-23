@@ -53,20 +53,46 @@ module EE
               # TODO: https://gitlab.com/groups/gitlab-org/-/epics/12225 - Add at least some logging here.
               true
             end
+
+            # The settings that govern whether KAS may connect to a receptive agent that resolves
+            # to a local address. A user with permission to configure a receptive agent picks the
+            # URL KAS connects to, so KAS has to apply the same restrictions as the rest of GitLab.
+            # See https://docs.gitlab.com/security/webhooks/.
+            #
+            # @return [Hash]
+            def outbound_requests_configuration
+              {
+                allow_local_requests:
+                  ::Gitlab::CurrentSettings.allow_local_requests_from_web_hooks_and_services?,
+                deny_all_requests_except_allowed:
+                  ::Gitlab::CurrentSettings.deny_all_requests_except_allowed?,
+                allowlist:
+                  ::Gitlab::CurrentSettings.outbound_local_requests_whitelist || [] # rubocop:disable Naming/InclusiveLanguage -- existing setting
+              }
+            end
           end
 
           namespace 'internal' do
             namespace 'kubernetes/receptive_agents' do
               desc 'GET receptive agents' do
                 detail 'Retrieve agents to maintain a connection with'
+                success code: 200
+                failure [
+                  { code: 401, message: 'Unauthorized' },
+                  { code: 404, message: 'Not found' }
+                ]
+                tags %w[kubernetes]
               end
               route_setting :authorization, skip_granular_token_authorization: :kas_jwt_auth
               get '/', feature_category: :deployment_management, urgency: :low do
                 not_found! unless ::License.feature_available?(:cluster_receptive_agents)
 
-                present ::Clusters::Agents::UrlConfiguration.active,
-                  with: ::API::Entities::Clusters::ReceptiveAgent,
-                  root: :agents
+                present :agents, ::Clusters::Agents::UrlConfiguration.active,
+                  with: ::API::Entities::Clusters::ReceptiveAgent
+                # Grape's #present treats a trailing Hash as its options, so a plain Hash payload
+                # needs an explicit presenter or it would replace the whole response body.
+                present :outbound_requests, outbound_requests_configuration,
+                  with: Grape::Presenters::Presenter
               end
             end
 
@@ -78,6 +104,13 @@ module EE
 
                 desc 'GET remote development prerequisites request' do
                   detail 'Remote development prerequisites request'
+                  success code: 200
+                  failure [
+                    { code: 401, message: 'Unauthorized' },
+                    { code: 403, message: 'Forbidden' },
+                    { code: 406, message: 'Not acceptable' }
+                  ]
+                  tags %w[kubernetes]
                 end
 
                 route_setting :authentication, cluster_agent_token_allowed: true
@@ -112,6 +145,12 @@ module EE
 
                 desc 'POST remote development reconciliation request' do
                   detail 'Remote development reconciliation request'
+                  success code: 201
+                  failure [
+                    { code: 401, message: 'Unauthorized' },
+                    { code: 403, message: 'Forbidden' }
+                  ]
+                  tags %w[kubernetes]
                 end
 
                 route_setting :authentication, cluster_agent_token_allowed: true
@@ -142,6 +181,15 @@ module EE
               namespace 'modules/starboard_vulnerability' do
                 desc 'PUT starboard vulnerability' do
                   detail 'Idempotently creates a security vulnerability from starboard'
+                  success code: 200
+                  failure [
+                    { code: 400, message: 'Bad request' },
+                    { code: 401, message: 'Unauthorized' },
+                    { code: 403, message: 'Forbidden' },
+                    { code: 404, message: 'Not found' },
+                    { code: 409, message: 'Conflict' }
+                  ]
+                  tags %w[kubernetes]
                 end
                 params do
                   requires :vulnerability, type: Hash,
@@ -217,6 +265,9 @@ module EE
                   if result.success?
                     status result.http_status
                     { uuid: result.payload[:vulnerability].finding_uuid }
+                  elsif result.reason == :tracked_context_busy
+                    # The agent can retry; a 500 would make it look like a server fault.
+                    conflict!(result.message)
                   else
                     render_api_error!(result.message, result.http_status)
                   end
@@ -225,6 +276,14 @@ module EE
                 desc 'POST scan_result' do
                   detail 'Resolves all active Cluster Image Scanning vulnerabilities with ' \
                     'finding UUIDs not present in the payload'
+                  success code: 200
+                  failure [
+                    { code: 400, message: 'Bad request' },
+                    { code: 401, message: 'Unauthorized' },
+                    { code: 403, message: 'Forbidden' },
+                    { code: 404, message: 'Not found' }
+                  ]
+                  tags %w[kubernetes]
                 end
                 params do
                   requires :uuids, type: Array[String], desc: 'Finding UUIDs collected from a scan'
@@ -239,10 +298,19 @@ module EE
                   result = service.execute
 
                   status result.http_status
+                  # Clients may read this body; see https://gitlab.com/gitlab-org/gitlab/-/work_items/648435
+                  body status
                 end
 
                 desc 'GET starboard policies_configuration' do
                   detail 'Retrieves policies_configuration for the project'
+                  success code: 200
+                  failure [
+                    { code: 401, message: 'Unauthorized' },
+                    { code: 402, message: 'Payment required' },
+                    { code: 404, message: 'Not found' }
+                  ]
+                  tags %w[kubernetes]
                 end
 
                 route_setting :authentication, cluster_agent_token_allowed: true

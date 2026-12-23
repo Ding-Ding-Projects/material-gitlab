@@ -33,7 +33,6 @@ module Gitlab
     BUG_COLOR = "#ff0000"
     SECURITY_COLOR = "#d9534f"
     DEFAULT_COLOR = "#428bca"
-    LINE_COLOR = COLOR_SCHEME[:red]
 
     STATIC_COLOR_MAP = {
       UNCATEGORIZED => UNCATEGORIZED_COLOR,
@@ -48,5 +47,11 @@ module Gitlab
       "bug" => BUG_COLOR,
       "security" => SECURITY_COLOR
     }.freeze
+
+    # @param entity [Project, Namespace] the Insights entity; the flag is keyed on its root ancestor
+    # @return [Boolean]
+    def self.query_limits_enabled?(entity)
+      Feature.enabled?(:insights_query_limits, entity.root_ancestor)
+    end
   end
 end

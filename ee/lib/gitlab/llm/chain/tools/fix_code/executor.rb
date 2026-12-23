@@ -9,10 +9,8 @@ module Gitlab
             extend ::Gitlab::Utils::Override
 
             NAME = 'FixCode'
-            HUMAN_NAME = 'Fix Code'
             DESCRIPTION = 'Useful tool to fix source code.'
             RESOURCE_NAME = nil
-            ACTION = 'fix'
             EXAMPLE = <<~TEXT
               Question: Fix the following code
               ```
@@ -67,10 +65,6 @@ module Gitlab
               SLASH_COMMANDS
             end
 
-            def use_ai_gateway_agent_prompt?
-              true
-            end
-
             def unit_primitive
               'fix_code'
             end
@@ -79,6 +73,27 @@ module Gitlab
 
             def allow_blank_message?
               false
+            end
+
+            def input_blank_message_text(editor)
+              if editor
+                s_("AI|Your request does not seem to contain code to fix. " \
+                  "To fix code, select the lines of code in your editor " \
+                  "and then type the command %{command_name} in the chat. " \
+                  "You can add more instructions after this command. If you have no code to select, " \
+                  "you can also add the code after the command.")
+              else
+                s_("AI|Your request does not seem to contain code to fix. " \
+                  "To fix code, select the lines of code in your browser " \
+                  "and then type the command %{command_name} in the chat. " \
+                  "You can add more instructions after this command. If you have no code to select, " \
+                  "you can also add the code after the command.")
+              end
+            end
+
+            override :usage_event_name
+            def usage_event_name
+              'fix_code'
             end
 
             override :context_options

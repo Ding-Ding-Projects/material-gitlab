@@ -53,7 +53,7 @@ module Lint
 
       # Get list of newly added spec files (A = added)
       cmd = "git diff --name-only --diff-filter=A $(git merge-base origin/#{target_branch} HEAD)..HEAD -- " \
-        "'spec/**/*_spec.rb' 'ee/spec/**/*_spec.rb'"
+        "'spec/**/*_spec.rb' 'ee/spec/**/*_spec.rb' 'domains/**/spec/**/*_spec.rb'"
       stdout, stderr, status = Open3.capture3(cmd)
 
       unless status.success?

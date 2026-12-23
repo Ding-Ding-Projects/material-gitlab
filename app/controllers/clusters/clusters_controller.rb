@@ -31,7 +31,7 @@ class Clusters::ClustersController < ::Clusters::BaseController
     end
   end
 
-  # Overriding ActionController::Metal#status is NOT a good idea
+  # @note Not named `status`, which would override `ActionController::Metal#status`.
   def cluster_status
     respond_to do |format|
       format.json do
@@ -150,14 +150,8 @@ class Clusters::ClustersController < ::Clusters::BaseController
 
     @has_ancestor_clusters = finder.has_ancestor_clusters?
 
-    # Note: We are paginating through an array here but this should OK as:
-    #
-    # In CE, we can have a maximum group nesting depth of 21, so including
-    # project cluster, we can have max 22 clusters for a group hierarchy.
-    # In EE (Premium) we can have any number, as multiple clusters are
-    # supported, but the number of clusters are fairly low currently.
-    #
-    # See https://gitlab.com/gitlab-org/gitlab-foss/issues/55260 also.
+    # Paginating an array is fine: CE has at most 22 clusters per group hierarchy, and
+    # EE counts are low in practice. See https://gitlab.com/gitlab-org/gitlab-foss/issues/55260.
     Kaminari.paginate_array(clusters).page(safe_params[:page]).per(20)
   end
 

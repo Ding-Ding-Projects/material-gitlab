@@ -25,11 +25,11 @@ RSpec.describe Resolvers::Vulnerabilities::IssueLinksResolver, feature_category:
     end
 
     describe 'loaded records by the lazy relation loader' do
-      subject { lazy_resolved_value.load }
+      subject(:issue_links) { lazy_resolved_value.load }
 
       context 'when there is no filter given' do
         it { is_expected.to match_array([related_issue, created_issue]) }
-        it { expect { subject }.not_to raise_error }
+        it { expect { issue_links }.not_to raise_error }
       end
 
       context 'when the link_type filter is given' do
@@ -37,14 +37,14 @@ RSpec.describe Resolvers::Vulnerabilities::IssueLinksResolver, feature_category:
           let(:filters) { { link_type: 'CREATED' } }
 
           it { is_expected.to match_array([created_issue]) }
-          it { expect { subject }.not_to raise_error }
+          it { expect { issue_links }.not_to raise_error }
         end
 
         context 'when the filter is `RELATED`' do
           let(:filters) { { link_type: 'RELATED' } }
 
           it { is_expected.to match_array([related_issue]) }
-          it { expect { subject }.not_to raise_error }
+          it { expect { issue_links }.not_to raise_error }
         end
       end
     end

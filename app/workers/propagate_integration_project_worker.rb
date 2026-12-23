@@ -3,7 +3,7 @@
 class PropagateIntegrationProjectWorker
   include ApplicationWorker
 
-  data_consistency :always
+  data_consistency :delayed, feature_flag: :propagate_integration_workers_delayed
   sidekiq_options retry: 3
   feature_category :integrations
   urgency :low
@@ -18,7 +18,7 @@ class PropagateIntegrationProjectWorker
     batch = Project.where(id: min_id..max_id).without_integration(integration)
     batch = batch.in_namespace(integration.group.self_and_descendants) if integration.group_level?
 
-    return if batch.empty?
+    return if batch.load.empty?
 
     Integrations::Propagation::BulkCreateService.new(integration, batch, 'project').execute
   end

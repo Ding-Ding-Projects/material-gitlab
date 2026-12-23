@@ -1,10 +1,9 @@
 ---
 key_path: counts.analytics_dashboard_views
 description: "Number of views of any single product analytics dashboard"
-product_group: platform_insights
+product_group: optimize
 product_categories:
 - custom_dashboards_foundation
-- product_analytics
 value_type: number
 status: active
 milestone: "16.0"

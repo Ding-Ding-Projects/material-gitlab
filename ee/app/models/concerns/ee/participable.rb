@@ -15,7 +15,7 @@ module EE
     def can_read_participable?(participant)
       return super unless is_a?(Epic)
 
-      participant.can?(:read_group, group)
+      Ability.allowed?(participant, :read_group, group)
     end
   end
 end

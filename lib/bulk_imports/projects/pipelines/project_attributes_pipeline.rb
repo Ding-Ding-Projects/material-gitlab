@@ -32,7 +32,7 @@ module BulkImports
 
           portable.assign_attributes(data)
           portable.reconcile_shared_runners_setting!
-          portable.drop_visibility_level!
+          ::Projects::DropVisibilityLevelService.new(portable).execute
           portable.save!
         end
 

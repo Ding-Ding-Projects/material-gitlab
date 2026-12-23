@@ -52,6 +52,34 @@ RSpec.describe ComplianceManagement::ComplianceRequirements::ExpressionEvaluator
 
         evaluator.evaluate
       end
+
+      context 'when the expression compares the default branch name' do
+        let(:expression) { { operator: '=', field: 'default_branch_name', value: 'develop' } }
+
+        it 'passes when the project default branch is that name' do
+          allow(ComplianceManagement::ComplianceRequirements::ProjectFields)
+            .to receive(:map_field)
+            .and_return('develop')
+
+          expect(evaluator.evaluate).to be true
+        end
+
+        it 'fails when the project default branch is a different name' do
+          allow(ComplianceManagement::ComplianceRequirements::ProjectFields)
+            .to receive(:map_field)
+            .and_return('main')
+
+          expect(evaluator.evaluate).to be false
+        end
+      end
+
+      it 'returns not_applicable without comparing when the field is not applicable' do
+        allow(ComplianceManagement::ComplianceRequirements::ProjectFields)
+          .to receive(:map_field).and_return(:not_applicable)
+        expect(ComplianceManagement::ComplianceRequirements::ComparisonOperator).not_to receive(:compare)
+
+        expect(evaluator.evaluate).to eq(:not_applicable)
+      end
     end
   end
 end

@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+# Tag host files' outermost describe, not a context here: a tag here costs one index rebuild per including group.
 RSpec.shared_examples 'a redacted search results page' do |include_anonymous: true|
   let(:public_group) { create(:group, :public) }
   let(:public_restricted_project) { create(:project, :repository, :public, :wiki_repo, namespace: public_group, name: 'The Project searchabletext') }
@@ -47,7 +48,7 @@ end
 # Only intended to be used in the above shared examples to avoid duplication of
 # logged in vs. anonymous users
 RSpec.shared_examples 'redacted search results page assertions' do |logged_in|
-  context "when #{logged_in ? '' : 'not '}logged in", :elastic, :js, :disable_rate_limiter do
+  context "when #{logged_in ? '' : 'not '}logged in", :js, :disable_rate_limiter do
     before do
       sign_in(user_not_in_project) if logged_in
       stub_current_organization(public_restricted_project.organization) unless logged_in
@@ -57,7 +58,7 @@ RSpec.shared_examples 'redacted search results page assertions' do |logged_in|
       visit search_path
       submit_search('searchabletext')
 
-      expect(page).to have_selector('[data-testid="search-filter"]')
+      expect(page).to have_testid('search-filter')
 
       # Projects scope is never available for searching within a project
       if has_search_scope?('Projects')
@@ -97,7 +98,7 @@ RSpec.shared_examples 'redacted search results page assertions' do |logged_in|
       end
     end
 
-    context 'when work_items are public', :elastic, :js, :disable_rate_limiter do
+    context 'when work_items are public', :js, :disable_rate_limiter do
       let(:issue_access_level) { ProjectFeature::ENABLED }
 
       it 'redacts other private features' do
@@ -105,7 +106,7 @@ RSpec.shared_examples 'redacted search results page assertions' do |logged_in|
 
         submit_search('searchabletext')
 
-        expect(page).to have_selector('[data-testid="search-filter"]')
+        expect(page).to have_testid('search-filter')
 
         # Projects scope is never available for searching within a project
         if has_search_scope?('Projects')

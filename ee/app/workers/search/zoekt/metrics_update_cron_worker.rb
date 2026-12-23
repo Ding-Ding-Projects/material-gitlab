@@ -3,7 +3,6 @@
 module Search
   module Zoekt
     class MetricsUpdateCronWorker
-      include Gitlab::Utils::StrongMemoize
       include ApplicationWorker
       include Search::Worker
       prepend ::Geo::SkipSecondary

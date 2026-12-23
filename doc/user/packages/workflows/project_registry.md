@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Package Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Manage packages with dedicated, type-specific registries
 ---
 
@@ -312,7 +312,8 @@ The Maven virtual registry can enhance your
 artifact management setup by aggregating
 packages from multiple sources. You can:
 
-- Add internal packages by using your top-level group endpoint for Maven as an upstream (For example, `https://gitlab.example.com/api/v4/groups/artifact-management/-/packages/maven`).
+- Add internal packages by using your top-level group endpoint for Maven as an upstream.
+  For example, `https://gitlab.example.com/api/v4/groups/artifact-management/-/packages/maven`.
 - Add external upstream registries, like Maven Central or private registries.
 - Add other GitLab projects or groups.
 
@@ -430,10 +431,10 @@ Configure `pip` to use the group registry:
 extra-index-url = https://deploy-token-username:deploy-token-password@gitlab.example.com/api/v4/groups/artifact-management/-/packages/pypi/simple/
 ```
 
-Or use environment variables:
+Or pass the index URL to `pip install`:
 
 ```shell
-pip install --index-url https://deploy-token-username:deploy-token-password@gitlab.example.com/api/v4/groups/artifact-management/-/packages/pypi/simple/ --no-index my-package
+pip install --index-url https://deploy-token-username:deploy-token-password@gitlab.example.com/api/v4/groups/artifact-management/-/packages/pypi/simple/ my-package
 ```
 
 {{< /tab >}}

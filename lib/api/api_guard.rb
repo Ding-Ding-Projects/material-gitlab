@@ -11,12 +11,9 @@ module API
 
     included do |base|
       # OAuth2 Resource Server Authentication
-      use Rack::OAuth2::Server::Resource::Bearer, 'The API' do |request|
-        # The authenticator only fetches the raw token string
-
-        # Must yield access token to store it in the env
-        request.access_token
-      end
+      # The authenticator only fetches the raw token string and must yield it
+      # so that it is stored in the env.
+      use Rack::OAuth2::Server::Resource::Bearer, 'The API', &:access_token
 
       use AdminModeMiddleware
       use ResponseCoercerMiddleware
@@ -59,9 +56,7 @@ module API
 
         Gitlab::Auth::CurrentUserMode.bypass_session!(user.id) if bypass_session_for_admin_mode?(user)
 
-        unless api_access_allowed?(user)
-          forbidden!(api_access_denied_message(user))
-        end
+        forbidden!(api_access_denied_message(user)) unless api_access_allowed?(user)
 
         check_language_server_client!(user)
         check_dpop!(user)
@@ -113,8 +108,25 @@ module API
           end
       end
 
+      # Scopes the insufficient_scope 403 names in its body and its challenge.
+      #
+      # @param scopes [Array<Symbol>] the scopes that can authorize the request
+      # @return [Array<Symbol>]
+      def bearer_challenge_scopes(scopes)
+        scopes
+      end
+
+      # WWW-Authenticate challenge for an RFC 6750 error, on an endpoint that has one of its own.
+      #
+      # @param error [Symbol] the RFC 6750 error code
+      # @param error_description [String]
+      # @param scope [String, nil] the scopes the 403's body names, nil on a 401
+      # @return [String, nil] the challenge, or nil to keep the guard's
+      # @see API::Helpers::Mcp::AuthChallenge
+      def bearer_challenge(error:, error_description:, scope: nil); end
+
       def api_access_allowed?(user)
-        user_allowed_or_deploy_token?(user) && user.can?(:access_api)
+        user_allowed_or_deploy_token?(user) && Ability.allowed?(user, :access_api)
       end
 
       def api_access_denied_message(user)
@@ -126,7 +138,7 @@ module API
         return unless Feature.enabled?(:dpop_authentication, user)
 
         token = extract_personal_access_token
-        return unless PersonalAccessToken.find_by_token(token.to_s) # The token is not PAT, exit early
+        return unless personal_access_token_for(token.to_s) # The token is not PAT, exit early
 
         ::Auth::DpopAuthenticationService.new(current_user: user,
           personal_access_token_plaintext: token,
@@ -170,6 +182,26 @@ module API
       end
     end
 
+    # Rack::OAuth2 writes the WWW-Authenticate challenge for its Unauthorized error only.
+    # RFC 6750 (section 3) asks for it with the insufficient_scope 403 too, so this error
+    # writes it from the parameters its body carries, and the two cannot disagree.
+    class InsufficientScopeForbidden < Rack::OAuth2::Server::Resource::Bearer::Forbidden
+      def finish
+        super do |response|
+          self.realm ||= Rack::OAuth2::Server::Resource::DEFAULT_REALM
+          params = protocol_params
+          challenge = [
+            %(Bearer realm="#{realm}"),
+            %(error="#{params[:error]}"),
+            %(error_description="#{params[:error_description]}")
+          ]
+          # The body leaves out an empty scope list, so the challenge does too.
+          challenge << %(scope="#{params[:scope]}") if params[:scope].present?
+          response.headers['WWW-Authenticate'] = challenge.join(', ')
+        end
+      end
+    end
+
     class_methods do
       private
 
@@ -185,6 +217,15 @@ module API
           Gitlab::Auth::GranularPermissionsError]
 
         base.__send__(:rescue_from, *error_classes, oauth2_bearer_token_error_handler) # rubocop:disable GitlabSecurity/PublicSend
+
+        # No WWW-Authenticate challenge: the credentials were not rejected.
+        base.__send__(:rescue_from, Gitlab::Auth::RevocationCheckUnavailableError) do # rubocop:disable GitlabSecurity/PublicSend -- rescue_from is private on the API class and the method name is a literal
+          error!(
+            { 'message' => 'Authentication is temporarily unavailable. Try again later.' },
+            503,
+            { 'Retry-After' => ::Authn::Tokens::IamOauthToken::REVOCATION_CHECK_RETRY_AFTER_SECONDS.to_s }
+          )
+        end
       end
 
       def oauth2_bearer_token_error_handler
@@ -215,12 +256,10 @@ module API
                 "Token is an impersonation token but impersonation was disabled.")
 
             when Gitlab::Auth::InsufficientScopeError
-              # FIXME: ForbiddenError (inherited from Bearer::Forbidden of Rack::Oauth2)
-              # does not include WWW-Authenticate header, which breaks the standard.
-              Rack::OAuth2::Server::Resource::Bearer::Forbidden.new(
+              InsufficientScopeForbidden.new(
                 :insufficient_scope,
-                Rack::OAuth2::Server::Resource::ErrorMethods::DEFAULT_DESCRIPTION[:insufficient_scope],
-                { scope: e.scopes })
+                e.description || Rack::OAuth2::Server::Resource::ErrorMethods::DEFAULT_DESCRIPTION[:insufficient_scope],
+                { scope: bearer_challenge_scopes(e.scopes) })
 
             when Gitlab::Auth::DpopValidationError
               Rack::OAuth2::Server::Resource::Bearer::Unauthorized.new(
@@ -239,6 +278,12 @@ module API
             end
 
           status, headers, body = response.finish
+
+          # GitLab's own errors, such as DPoP's, keep the guard's challenge.
+          if Rack::OAuth2::Server::Resource::ErrorMethods::DEFAULT_DESCRIPTION.key?(response.error)
+            challenge = bearer_challenge(**response.protocol_params.slice(:error, :error_description, :scope))
+            headers['WWW-Authenticate'] = challenge if challenge
+          end
 
           # Grape expects a Rack::Response
           # (https://github.com/ruby-grape/grape/commit/c117bff7d22971675f4b34367d3a98bc31c8fc02),
@@ -266,7 +311,7 @@ module API
     # 3. Flag a test and development error.
     class ResponseCoercerMiddleware < ::Grape::Middleware::Base
       def call(env)
-        response = super(env)
+        response = super
 
         status = response[0]
         body = response[2]

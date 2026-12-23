@@ -2,10 +2,10 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Diff::PositionTracer do
+RSpec.describe Gitlab::Diff::PositionTracer, feature_category: :code_review_workflow do
   include PositionTracerHelpers
 
-  subject do
+  subject(:position_tracer) do
     described_class.new(
       project: project,
       old_diff_refs: old_diff_refs,
@@ -26,45 +26,45 @@ RSpec.describe Gitlab::Diff::PositionTracer do
         ignore_whitespace_change: false)
     end
 
-    context 'position is on text' do
+    context 'when position is on text' do
       let(:on_text?) { true }
 
       it 'calls LineStrategy#trace' do
         expect(Gitlab::Diff::PositionTracer::LineStrategy)
           .to receive(:new)
-          .with(subject)
+          .with(position_tracer)
           .and_return(tracer)
         expect(tracer).to receive(:trace).with(position)
 
-        subject.trace(position)
+        position_tracer.trace(position)
       end
     end
 
-    context 'position is not on text' do
+    context 'when position is not on text' do
       let(:on_text?) { false }
 
       it 'calls ImageStrategy#trace' do
         expect(Gitlab::Diff::PositionTracer::ImageStrategy)
           .to receive(:new)
-          .with(subject)
+          .with(position_tracer)
           .and_return(tracer)
         expect(tracer).to receive(:trace).with(position)
 
-        subject.trace(position)
+        position_tracer.trace(position)
       end
     end
 
-    context 'position on file' do
+    context 'when position is on file' do
       let(:on_file?) { true }
 
       it 'calls ImageStrategy#trace' do
         expect(Gitlab::Diff::PositionTracer::FileStrategy)
           .to receive(:new)
-          .with(subject)
+          .with(position_tracer)
           .and_return(tracer)
         expect(tracer).to receive(:trace).with(position)
 
-        subject.trace(position)
+        position_tracer.trace(position)
       end
     end
   end
@@ -89,7 +89,7 @@ RSpec.describe Gitlab::Diff::PositionTracer do
 
     describe '#ac_diffs' do
       it 'returns the diffs between the base of old and new diff' do
-        diff_refs = subject.ac_diffs.diff_refs
+        diff_refs = position_tracer.ac_diffs.diff_refs
 
         expect(diff_refs.base_sha).to eq(old_diff_refs.base_sha)
         expect(diff_refs.start_sha).to eq(old_diff_refs.base_sha)
@@ -99,7 +99,7 @@ RSpec.describe Gitlab::Diff::PositionTracer do
 
     describe '#bd_diffs' do
       it 'returns the diffs between the HEAD of old and new diff' do
-        diff_refs = subject.bd_diffs.diff_refs
+        diff_refs = position_tracer.bd_diffs.diff_refs
 
         expect(diff_refs.base_sha).to eq(old_diff_refs.head_sha)
         expect(diff_refs.start_sha).to eq(old_diff_refs.head_sha)
@@ -109,7 +109,7 @@ RSpec.describe Gitlab::Diff::PositionTracer do
 
     describe '#cd_diffs' do
       it 'returns the diffs in the new diff' do
-        diff_refs = subject.cd_diffs.diff_refs
+        diff_refs = position_tracer.cd_diffs.diff_refs
 
         expect(diff_refs.base_sha).to eq(new_diff_refs.base_sha)
         expect(diff_refs.start_sha).to eq(new_diff_refs.base_sha)
@@ -128,20 +128,20 @@ RSpec.describe Gitlab::Diff::PositionTracer do
         end
       end
 
-      context 'ac diffs' do
-        let(:diff_files) { subject.ac_diffs.diff_files }
+      context 'with ac diffs' do
+        let(:diff_files) { position_tracer.ac_diffs.diff_files }
 
         it_behaves_like 'it does not call diff stats'
       end
 
-      context 'bd diffs' do
-        let(:diff_files) { subject.bd_diffs.diff_files }
+      context 'with bd diffs' do
+        let(:diff_files) { position_tracer.bd_diffs.diff_files }
 
         it_behaves_like 'it does not call diff stats'
       end
 
-      context 'cd diffs' do
-        let(:diff_files) { subject.cd_diffs.diff_files }
+      context 'with cd diffs' do
+        let(:diff_files) { position_tracer.cd_diffs.diff_files }
 
         it_behaves_like 'it does not call diff stats'
       end

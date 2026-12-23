@@ -40,7 +40,7 @@ RSpec.describe EE::NotificationRecipients::BuildService, feature_category: :team
 
         it 'adds subscribed user to recipients' do
           recipients = service.build_service_account_recipients(pipeline.project, pipeline.user, pipeline_status)
-          expect(recipients).to match_array([user])
+          expect(recipients.map(&:user)).to match_array([user])
         end
       end
     end

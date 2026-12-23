@@ -29,6 +29,7 @@ RSpec.describe 'Querying CI_JOB_TOKEN allowlist for a project', feature_category
                 target {
                   ... on CiJobTokenAccessibleGroup {
                     fullPath
+                    webPath
                   }
                 }
                 addedBy {
@@ -48,6 +49,7 @@ RSpec.describe 'Querying CI_JOB_TOKEN allowlist for a project', feature_category
                 target {
                   ... on CiJobTokenAccessibleProject {
                     fullPath
+                    webPath
                   }
                 }
                 addedBy {
@@ -75,7 +77,7 @@ RSpec.describe 'Querying CI_JOB_TOKEN allowlist for a project', feature_category
           'defaultPermissions' => false,
           'jobTokenPolicies' => ['READ_DEPLOYMENTS'],
           'sourceProject' => { 'fullPath' => project.full_path },
-          'target' => { 'fullPath' => target_group_1.full_path }
+          'target' => { 'fullPath' => target_group_1.full_path, 'webPath' => "/groups/#{target_group_1.full_path}" }
         }
       ]
     }
@@ -91,7 +93,7 @@ RSpec.describe 'Querying CI_JOB_TOKEN allowlist for a project', feature_category
           'defaultPermissions' => false,
           'jobTokenPolicies' => ['READ_DEPLOYMENTS'],
           'sourceProject' => { 'fullPath' => project.full_path },
-          'target' => { 'fullPath' => target_project_2.full_path }
+          'target' => { 'fullPath' => target_project_2.full_path, 'webPath' => "/#{target_project_2.full_path}" }
         },
         {
           'addedBy' => { 'username' => current_user.username },
@@ -99,7 +101,7 @@ RSpec.describe 'Querying CI_JOB_TOKEN allowlist for a project', feature_category
           'defaultPermissions' => false,
           'jobTokenPolicies' => ['READ_DEPLOYMENTS'],
           'sourceProject' => { 'fullPath' => project.full_path },
-          'target' => { 'fullPath' => target_project_1.full_path }
+          'target' => { 'fullPath' => target_project_1.full_path, 'webPath' => "/#{target_project_1.full_path}" }
         }
       ]
     }
@@ -177,6 +179,8 @@ RSpec.describe 'Querying CI_JOB_TOKEN allowlist for a project', feature_category
       end
 
       it 'avoids N+1 queries', :use_sql_query_cache do
+        post_graphql(query, current_user: current_user) # warm up one-time sign-in queries
+
         control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
           post_graphql(query, current_user: current_user)
         end
@@ -184,7 +188,7 @@ RSpec.describe 'Querying CI_JOB_TOKEN allowlist for a project', feature_category
         create(
           :ci_job_token_project_scope_link,
           source_project: project,
-          target_project: target_project_2,
+          target_project: create(:project, :private, guests: current_user),
           direction: :inbound
         )
 

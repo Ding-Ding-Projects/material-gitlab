@@ -35,7 +35,7 @@ RSpec.describe 'Merge request > Batch comments', :js, :sidekiq_inline, feature_c
       click_button 'Submit review'
 
       wait_for_requests
-      expect(page).not_to have_content('Pending comments 1')
+      expect(page).to have_no_text('Pending comments 1')
     end
   end
 
@@ -48,7 +48,7 @@ RSpec.describe 'Merge request > Batch comments', :js, :sidekiq_inline, feature_c
           click_button 'Your review'
         end
 
-        expect(page).to have_selector('[data-testid="reviewer_states"] .custom-control-input[disabled]')
+        expect(page).to have_css('[data-testid="reviewer_states"] .custom-control-input[disabled]')
       end
     end
 
@@ -64,7 +64,7 @@ RSpec.describe 'Merge request > Batch comments', :js, :sidekiq_inline, feature_c
 
         wait_for_requests
 
-        expect(page).to have_content('approved this merge request')
+        expect(page).to have_text('approved this merge request')
       end
 
       context 'when password is required for approval' do
@@ -84,7 +84,7 @@ RSpec.describe 'Merge request > Batch comments', :js, :sidekiq_inline, feature_c
 
           wait_for_requests
 
-          expect(page).not_to have_content('approved this merge request')
+          expect(page).to have_no_text('approved this merge request')
         end
 
         it 'allows user to approve' do
@@ -98,7 +98,7 @@ RSpec.describe 'Merge request > Batch comments', :js, :sidekiq_inline, feature_c
 
           wait_for_requests
 
-          expect(page).to have_content('approved this merge request')
+          expect(page).to have_text('approved this merge request')
         end
       end
     end

@@ -72,17 +72,17 @@ RSpec.describe Analytics::AiAnalytics::AiUserMetricsService, feature_category: :
         before do
           clickhouse_fixture(:ai_usage_events_daily, [
             # Code suggestions events (event IDs: 2, 3)
-            { user_id: user1.id, namespace_path: container.traversal_path(with_organization: false), event: 3,
+            { user_id: user1.id, traversal_path: container.traversal_path(with_organization: true), event: 3,
               date: (to - 3.days).to_date, occurrences: 2 },
-            { user_id: user1.id, namespace_path: container.traversal_path(with_organization: false), event: 2,
+            { user_id: user1.id, traversal_path: container.traversal_path(with_organization: true), event: 2,
               date: (to - 3.days).to_date, occurrences: 1 },
             # Chat events (event ID: 6)
-            { user_id: user1.id, namespace_path: container.traversal_path(with_organization: false), event: 6,
+            { user_id: user1.id, traversal_path: container.traversal_path(with_organization: true), event: 6,
               date: (to - 2.days).to_date, occurrences: 3 },
-            { user_id: user2.id, namespace_path: container.traversal_path(with_organization: false), event: 6,
+            { user_id: user2.id, traversal_path: container.traversal_path(with_organization: true), event: 6,
               date: (to - 2.days).to_date, occurrences: 2 },
             # Code review events (event ID: 10)
-            { user_id: user2.id, namespace_path: container.traversal_path(with_organization: false), event: 10,
+            { user_id: user2.id, traversal_path: container.traversal_path(with_organization: true), event: 10,
               date: (to - 1.day).to_date, occurrences: 1 }
           ])
         end
@@ -136,17 +136,17 @@ RSpec.describe Analytics::AiAnalytics::AiUserMetricsService, feature_category: :
 
         before do
           clickhouse_fixture(:ai_usage_events_daily, [
-            { user_id: user1.id, namespace_path: container.traversal_path(with_organization: false), event: 3,
+            { user_id: user1.id, traversal_path: container.traversal_path(with_organization: true), event: 3,
               date: (to - 3.days).to_date, occurrences: 2 },
-            { user_id: user1.id, namespace_path: container.traversal_path(with_organization: false), event: 2,
+            { user_id: user1.id, traversal_path: container.traversal_path(with_organization: true), event: 2,
               date: (to - 3.days).to_date, occurrences: 1 },
-            { user_id: user1.id, namespace_path: other_namespace.traversal_path(with_organization: false), event: 3,
+            { user_id: user1.id, traversal_path: other_namespace.traversal_path(with_organization: true), event: 3,
               date: (to - 4.days).to_date, occurrences: 1 },
-            { user_id: user2.id, namespace_path: container.traversal_path(with_organization: false), event: 2,
+            { user_id: user2.id, traversal_path: container.traversal_path(with_organization: true), event: 2,
               date: (to - 2.days).to_date, occurrences: 1 },
-            { user_id: user2.id, namespace_path: other_namespace.traversal_path(with_organization: false), event: 3,
+            { user_id: user2.id, traversal_path: other_namespace.traversal_path(with_organization: true), event: 3,
               date: (to - 2.days).to_date, occurrences: 1 },
-            { user_id: user3.id, namespace_path: container.traversal_path(with_organization: false), event: 3,
+            { user_id: user3.id, traversal_path: container.traversal_path(with_organization: true), event: 3,
               date: (to - 1.day).to_date, occurrences: 3 }
           ])
         end
@@ -262,11 +262,11 @@ RSpec.describe Analytics::AiAnalytics::AiUserMetricsService, feature_category: :
 
         before do
           clickhouse_fixture(:ai_usage_events_daily, [
-            { user_id: user1.id, namespace_path: container.traversal_path(with_organization: false), event: 6,
+            { user_id: user1.id, traversal_path: container.traversal_path(with_organization: true), event: 6,
               date: (to - 3.days).to_date, occurrences: 2 },
-            { user_id: user1.id, namespace_path: other_namespace.traversal_path(with_organization: false), event: 6,
+            { user_id: user1.id, traversal_path: other_namespace.traversal_path(with_organization: true), event: 6,
               date: (to - 3.days).to_date, occurrences: 1 },
-            { user_id: user2.id, namespace_path: container.traversal_path(with_organization: false), event: 6,
+            { user_id: user2.id, traversal_path: container.traversal_path(with_organization: true), event: 6,
               date: (to - 2.days).to_date, occurrences: 1 }
           ])
         end
@@ -320,11 +320,11 @@ RSpec.describe Analytics::AiAnalytics::AiUserMetricsService, feature_category: :
 
         before do
           clickhouse_fixture(:ai_usage_events_daily, [
-            { user_id: user1.id, namespace_path: container.traversal_path(with_organization: false), event: 10,
+            { user_id: user1.id, traversal_path: container.traversal_path(with_organization: true), event: 10,
               date: (to - 3.days).to_date, occurrences: 2 }, # encounter_duo_code_review_error_during_review
-            { user_id: user1.id, namespace_path: other_namespace.traversal_path(with_organization: false), event: 11,
+            { user_id: user1.id, traversal_path: other_namespace.traversal_path(with_organization: true), event: 11,
               date: (to - 3.days).to_date, occurrences: 1 }, # find_no_issues_duo_code_review_after_review
-            { user_id: user2.id, namespace_path: container.traversal_path(with_organization: false), event: 12,
+            { user_id: user2.id, traversal_path: container.traversal_path(with_organization: true), event: 12,
               date: (to - 2.days).to_date, occurrences: 1 } # find_nothing_to_review_duo_code_review_on_mr
           ])
         end
@@ -348,11 +348,11 @@ RSpec.describe Analytics::AiAnalytics::AiUserMetricsService, feature_category: :
       context 'when ClickHouse returns unknown event IDs' do
         before do
           clickhouse_fixture(:ai_usage_events_daily, [
-            { user_id: user1.id, namespace_path: container.traversal_path(with_organization: false), event: 3,
+            { user_id: user1.id, traversal_path: container.traversal_path(with_organization: true), event: 3,
               date: (to - 3.days).to_date, occurrences: 2 },
-            { user_id: user1.id, namespace_path: container.traversal_path(with_organization: false), event: 999,
+            { user_id: user1.id, traversal_path: container.traversal_path(with_organization: true), event: 999,
               date: (to - 3.days).to_date, occurrences: 5 },
-            { user_id: user2.id, namespace_path: container.traversal_path(with_organization: false), event: 2,
+            { user_id: user2.id, traversal_path: container.traversal_path(with_organization: true), event: 2,
               date: (to - 2.days).to_date, occurrences: 1 }
           ])
         end
@@ -383,11 +383,11 @@ RSpec.describe Analytics::AiAnalytics::AiUserMetricsService, feature_category: :
 
         before do
           clickhouse_fixture(:ai_usage_events_daily, [
-            { user_id: user1.id, namespace_path: container.traversal_path(with_organization: false), event: 3,
+            { user_id: user1.id, traversal_path: container.traversal_path(with_organization: true), event: 3,
               date: (to - 3.days).to_date, occurrences: 2 },
-            { user_id: user2.id, namespace_path: container.traversal_path(with_organization: false), event: 2,
+            { user_id: user2.id, traversal_path: container.traversal_path(with_organization: true), event: 2,
               date: (to - 2.days).to_date, occurrences: 1 },
-            { user_id: user3.id, namespace_path: container.traversal_path(with_organization: false), event: 6,
+            { user_id: user3.id, traversal_path: container.traversal_path(with_organization: true), event: 6,
               date: (to - 1.day).to_date, occurrences: 1 }
           ])
         end
@@ -410,9 +410,9 @@ RSpec.describe Analytics::AiAnalytics::AiUserMetricsService, feature_category: :
 
         before do
           clickhouse_fixture(:ai_usage_events_daily, [
-            { user_id: user2.id, namespace_path: container.traversal_path(with_organization: false), event: 3,
+            { user_id: user2.id, traversal_path: container.traversal_path(with_organization: true), event: 3,
               date: (to - 1.day).to_date, occurrences: 5 },
-            { user_id: user1.id, namespace_path: container.traversal_path(with_organization: false), event: 3,
+            { user_id: user1.id, traversal_path: container.traversal_path(with_organization: true), event: 3,
               date: (to - 1.day).to_date, occurrences: 3 }
           ])
         end
@@ -432,20 +432,20 @@ RSpec.describe Analytics::AiAnalytics::AiUserMetricsService, feature_category: :
         before do
           clickhouse_fixture(:ai_usage_events_daily, [
             # user1: 5 accepted + 2 shown = 7 total
-            { user_id: user1.id, namespace_path: container.traversal_path(with_organization: false), event: 3,
+            { user_id: user1.id, traversal_path: container.traversal_path(with_organization: true), event: 3,
               date: (to - 3.days).to_date, occurrences: 5 },
-            { user_id: user1.id, namespace_path: container.traversal_path(with_organization: false), event: 2,
+            { user_id: user1.id, traversal_path: container.traversal_path(with_organization: true), event: 2,
               date: (to - 3.days).to_date, occurrences: 2 },
             # user2: 3 accepted + 1 shown = 4 total
-            { user_id: user2.id, namespace_path: container.traversal_path(with_organization: false), event: 3,
+            { user_id: user2.id, traversal_path: container.traversal_path(with_organization: true), event: 3,
               date: (to - 2.days).to_date, occurrences: 3 },
-            { user_id: user2.id, namespace_path: container.traversal_path(with_organization: false), event: 2,
+            { user_id: user2.id, traversal_path: container.traversal_path(with_organization: true), event: 2,
               date: (to - 2.days).to_date, occurrences: 1 },
             # user3: 10 accepted + 0 shown = 10 total
-            { user_id: user3.id, namespace_path: container.traversal_path(with_organization: false), event: 3,
+            { user_id: user3.id, traversal_path: container.traversal_path(with_organization: true), event: 3,
               date: (to - 1.day).to_date, occurrences: 10 },
             # user4: 0 accepted + 8 shown = 8 total
-            { user_id: user4.id, namespace_path: container.traversal_path(with_organization: false), event: 2,
+            { user_id: user4.id, traversal_path: container.traversal_path(with_organization: true), event: 2,
               date: (to - 1.day).to_date, occurrences: 8 }
           ])
         end
@@ -565,7 +565,7 @@ RSpec.describe Analytics::AiAnalytics::AiUserMetricsService, feature_category: :
 
           before do
             clickhouse_fixture(:ai_usage_events_daily, [
-              { user_id: user1.id, namespace_path: other_namespace.traversal_path(with_organization: false), event: 3,
+              { user_id: user1.id, traversal_path: other_namespace.traversal_path(with_organization: true), event: 3,
                 date: (to - 3.days).to_date, occurrences: 100 }
             ])
           end
@@ -587,10 +587,10 @@ RSpec.describe Analytics::AiAnalytics::AiUserMetricsService, feature_category: :
             # Add chat events (event 6) for sorting
             clickhouse_fixture(:ai_usage_events_daily, [
               # user5: 10 chat events
-              { user_id: user5.id, namespace_path: container.traversal_path(with_organization: false), event: 6,
+              { user_id: user5.id, traversal_path: container.traversal_path(with_organization: true), event: 6,
                 date: (to - 3.days).to_date, occurrences: 10 },
               # user1: 5 chat events
-              { user_id: user1.id, namespace_path: container.traversal_path(with_organization: false), event: 6,
+              { user_id: user1.id, traversal_path: container.traversal_path(with_organization: true), event: 6,
                 date: (to - 2.days).to_date, occurrences: 5 }
             ])
           end
@@ -621,9 +621,9 @@ RSpec.describe Analytics::AiAnalytics::AiUserMetricsService, feature_category: :
 
           before do
             clickhouse_fixture(:ai_usage_events_daily, [
-              { user_id: user5.id, namespace_path: container.traversal_path(with_organization: false), event: 3,
+              { user_id: user5.id, traversal_path: container.traversal_path(with_organization: true), event: 3,
                 date: (to - 1.day).to_date, occurrences: 5 },
-              { user_id: user6.id, namespace_path: container.traversal_path(with_organization: false), event: 3,
+              { user_id: user6.id, traversal_path: container.traversal_path(with_organization: true), event: 3,
                 date: (to - 1.day).to_date, occurrences: 5 }
             ])
           end

@@ -43,7 +43,7 @@ describe('Framework coverage panel', () => {
         id: `gid://gitlab/ComplianceManagement::Framework/${idx + 1}`,
         name: `Framework ${idx + 1}`,
         color: '#6699CC',
-        namespaceId: 'gid://gitlab/Group/1',
+        namespace: { id: 'gid://gitlab/Group/1' },
       },
     }));
 
@@ -57,27 +57,35 @@ describe('Framework coverage panel', () => {
     pushMock.mockClear();
   });
 
-  it('renders empty state when no frameworks are available', () => {
-    createComponent();
-    expect(wrapper.findComponent(GlEmptyState).exists()).toBe(true);
-    expect(findTable().exists()).toBe(false);
-  });
-
-  it('renders a table when frameworks are available', () => {
-    createComponent({
-      details: [{ id: 1, coveredCount: 10, framework: { namespaceId: 'gid://gitlab/Group/1' } }],
-    });
-    expect(findTable().exists()).toBe(true);
-    expect(wrapper.findComponent(GlEmptyState).exists()).toBe(false);
-  });
-
-  it('takes to projects tab when a row is clicked', () => {
-    createComponent({
-      details: [{ id: 1, coveredCount: 10, framework: { namespaceId: 'gid://gitlab/Group/1' } }],
+  describe('when no frameworks are available', () => {
+    beforeEach(() => {
+      createComponent();
     });
 
-    findTable().vm.$emit('row-clicked');
-    expect(pushMock).toHaveBeenCalledWith({ name: ROUTE_PROJECTS });
+    it('renders empty state', () => {
+      expect(wrapper.findComponent(GlEmptyState).exists()).toBe(true);
+      expect(findTable().exists()).toBe(false);
+    });
+  });
+
+  describe('when frameworks are available', () => {
+    beforeEach(() => {
+      createComponent({
+        details: [
+          { id: 1, coveredCount: 10, framework: { namespace: { id: 'gid://gitlab/Group/1' } } },
+        ],
+      });
+    });
+
+    it('renders a table', () => {
+      expect(findTable().exists()).toBe(true);
+      expect(wrapper.findComponent(GlEmptyState).exists()).toBe(false);
+    });
+
+    it('takes to projects tab on row click', () => {
+      findTable().vm.$emit('row-clicked');
+      expect(pushMock).toHaveBeenCalledWith({ name: ROUTE_PROJECTS });
+    });
   });
 
   describe('items building', () => {
@@ -87,17 +95,17 @@ describe('Framework coverage panel', () => {
       {
         id: 1,
         coveredCount: 5,
-        framework: { id: 1, name: 'Framework A', namespaceId: groupNamespaceId },
+        framework: { id: 1, name: 'Framework A', namespace: { id: groupNamespaceId } },
       },
       {
         id: 2,
         coveredCount: 15,
-        framework: { id: 2, name: 'Framework B', namespaceId: groupNamespaceId },
+        framework: { id: 2, name: 'Framework B', namespace: { id: groupNamespaceId } },
       },
       {
         id: 3,
         coveredCount: 10,
-        framework: { id: 3, name: 'Framework C', namespaceId: groupNamespaceId },
+        framework: { id: 3, name: 'Framework C', namespace: { id: groupNamespaceId } },
       },
     ];
 
@@ -115,7 +123,7 @@ describe('Framework coverage panel', () => {
       expect(items.map((item) => item.coverage)).toEqual([15, 10, 5]);
     });
 
-    it('re-sorts rows when the sort direction changes', async () => {
+    it('re-sorts rows on sort direction change', async () => {
       createComponent({ details, totalProjects, groupNamespaceId, coveredCount: 30 });
 
       findTable().vm.$emit('sort-changed', { sortBy: 'coverage', sortDesc: false });
@@ -137,10 +145,14 @@ describe('Framework coverage panel', () => {
   });
 
   describe('pagination', () => {
-    it('does not render pagination when frameworks fit on one page', () => {
-      createComponent({ details: generateDetails(20), totalProjects: 100 });
+    describe('when frameworks fit on one page', () => {
+      beforeEach(() => {
+        createComponent({ details: generateDetails(20), totalProjects: 100 });
+      });
 
-      expect(findPagination().exists()).toBe(false);
+      it('does not render pagination', () => {
+        expect(findPagination().exists()).toBe(false);
+      });
     });
 
     describe('with more than one page of frameworks', () => {
@@ -157,7 +169,7 @@ describe('Framework coverage panel', () => {
         expect(findTableItems()).toHaveLength(20);
       });
 
-      it('shows the next page of items when next is clicked', async () => {
+      it('shows the next page of items on next click', async () => {
         findPagination().vm.$emit('next');
         await nextTick();
 
@@ -168,7 +180,7 @@ describe('Framework coverage panel', () => {
         });
       });
 
-      it('returns to the previous page of items when prev is clicked', async () => {
+      it('returns to the previous page of items on prev click', async () => {
         findPagination().vm.$emit('next');
         await nextTick();
         findPagination().vm.$emit('prev');
@@ -178,7 +190,7 @@ describe('Framework coverage panel', () => {
         expect(findPagination().props('hasPreviousPage')).toBe(false);
       });
 
-      it('resets to the first page when the sort changes', async () => {
+      it('resets to the first page on sort change', async () => {
         findPagination().vm.$emit('next');
         await nextTick();
 
@@ -202,7 +214,7 @@ describe('Framework coverage panel', () => {
           id: 'gid://gitlab/ComplianceManagement::Framework/1',
           name: 'Local Framework',
           color: '#6699CC',
-          namespaceId: groupNamespaceId,
+          namespace: { id: groupNamespaceId },
         },
       },
       {
@@ -212,7 +224,7 @@ describe('Framework coverage panel', () => {
           id: 'gid://gitlab/ComplianceManagement::Framework/2',
           name: 'Centralized Framework',
           color: '#CC6699',
-          namespaceId: 'gid://gitlab/Group/999',
+          namespace: { id: 'gid://gitlab/Group/999' },
         },
       },
     ];
@@ -239,6 +251,37 @@ describe('Framework coverage panel', () => {
 
       expect(local.isCentralized).toBe(false);
       expect(centralized.isCentralized).toBe(true);
+    });
+
+    describe.each`
+      description                                             | frameworkNamespaceId        | expected
+      ${'framework namespace is null (private CSP)'}          | ${'gid://gitlab/Group/999'} | ${true}
+      ${'framework namespace is null during rolling upgrade'} | ${groupNamespaceId}         | ${false}
+    `('when $description', ({ frameworkNamespaceId, expected }) => {
+      beforeEach(() => {
+        createComponent({
+          details: [
+            {
+              id: 3,
+              coveredCount: 5,
+              framework: {
+                id: 'gid://gitlab/ComplianceManagement::Framework/3',
+                name: 'Private CSP Framework',
+                color: '#CC6699',
+                namespaceId: frameworkNamespaceId,
+                namespace: null,
+              },
+            },
+          ],
+          totalProjects,
+          groupNamespaceId,
+          coveredCount: 5,
+        });
+      });
+
+      it(`sets isCentralized=${expected}`, () => {
+        expect(findTableItems()[0].isCentralized).toBe(expected);
+      });
     });
 
     it('renders a GlProgressBar with correct value/max for every row', () => {

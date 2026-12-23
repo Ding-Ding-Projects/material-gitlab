@@ -14,42 +14,63 @@ describe('ReviewStep', () => {
 
   const findRow = (testid) => wrapper.findByTestId(testid);
   const findAlert = () => wrapper.findComponent(GlAlert);
-  const findEdit = () => wrapper.findComponentByTestId('edit-policy');
 
-  it('shows the policy name, falling back to a dash when empty', () => {
-    createComponent();
-    expect(findRow('detail-name').text()).toContain('—');
+  describe('when the policy name is empty', () => {
+    beforeEach(() => {
+      createComponent();
+    });
 
+    it('shows a dash for the policy name', () => {
+      expect(findRow('detail-name').text()).toContain('—');
+    });
+  });
+
+  it('shows the policy name', () => {
     createComponent({ policy: { name: 'My policy' } });
+
     expect(findRow('detail-name').text()).toContain('My policy');
   });
 
-  it('defaults the mode to Enforce with a matching danger alert', () => {
+  it('defaults the mode to Audit with a matching info alert', () => {
     createComponent();
 
-    expect(findRow('detail-mode').text()).toContain('Enforce');
-    expect(findAlert().props('variant')).toBe('danger');
-    expect(findAlert().text()).toContain('Enforce mode');
+    expect(findRow('detail-mode').text()).toContain('Audit');
+    expect(findAlert().props('variant')).toBe('info');
+    expect(findAlert().text()).toContain('Audit mode');
   });
 
   it('interpolates the scope into the alert in lowercase mid-sentence', () => {
     createComponent();
 
-    expect(findAlert().text()).toContain('enabled for all projects in the group in Enforce mode');
+    expect(findAlert().text()).toContain('enabled for all projects in the group in Audit mode');
   });
 
-  it('reflects a warn mode in the row and the alert', () => {
-    createComponent({ policy: { mode: 'warn' } });
+  it.each`
+    mode         | label        | variant      | description
+    ${'enforce'} | ${'Enforce'} | ${'danger'}  | ${"A change that doesn't meet the policy is stopped or put back."}
+    ${'warn'}    | ${'Warn'}    | ${'warning'} | ${"People and agents see what the policy requires, and aren't stopped."}
+    ${'audit'}   | ${'Audit'}   | ${'info'}    | ${'Nothing is shown to the people or agents it affects.'}
+  `('reflects the $mode mode in the row and the alert', ({ mode, label, variant, description }) => {
+    createComponent({ policy: { mode } });
 
-    expect(findRow('detail-mode').text()).toContain('Warn');
-    expect(findAlert().props('variant')).toBe('warning');
+    expect(findRow('detail-mode').text()).toContain(label);
+    expect(findAlert().props('variant')).toBe(variant);
+    expect(findAlert().text()).toContain(`${label} mode.`);
+    expect(findAlert().text()).toContain(description);
   });
 
-  it('reflects an audit mode in the row and the alert', () => {
-    createComponent({ policy: { mode: 'audit' } });
+  describe('when the catalog does not know the mode', () => {
+    // An unknown mode cannot come from the wizard, but it can come from a policy
+    // saved by a newer catalog; it falls back to the default rather than blanking.
+    beforeEach(() => {
+      createComponent({ policy: { mode: 'brand_new_mode' } });
+    });
 
-    expect(findRow('detail-mode').text()).toContain('Audit');
-    expect(findAlert().props('variant')).toBe('info');
+    it('falls back to the default mode', () => {
+      expect(findRow('detail-mode').text()).toContain('Audit');
+      expect(findAlert().props('variant')).toBe('info');
+      expect(findAlert().text()).toContain('Audit mode');
+    });
   });
 
   it('shows all projects scope by default', () => {
@@ -102,17 +123,37 @@ describe('ReviewStep', () => {
     expect(findRow('config-rules').text()).toContain('Calendar');
   });
 
-  it('falls back to the raw id when the catalog no longer knows it', () => {
-    createComponent({ policy: { rules: ['retired_rule'] } });
+  describe('when the catalog no longer knows a rule', () => {
+    beforeEach(() => {
+      createComponent({ policy: { rules: ['retired_rule'] } });
+    });
 
-    expect(findRow('config-rules').text()).toContain('retired_rule');
+    it('falls back to the raw id', () => {
+      expect(findRow('config-rules').text()).toContain('retired_rule');
+    });
   });
 
-  it('emits edit when the Edit policy button is clicked', () => {
-    createComponent();
+  describe('save blockers', () => {
+    const blockers = ['Custom Rule (Rego) is missing Rego policy definition.'];
 
-    findEdit().vm.$emit('click');
+    it('lists each blocker while keeping the impact statement visible', () => {
+      createComponent({ saveBlockers: blockers });
 
-    expect(wrapper.emitted('edit')).toHaveLength(1);
+      const alert = wrapper.findComponentByTestId('save-blockers');
+      expect(alert.props('title')).toBe('Complete the policy before saving');
+      expect(alert.text()).toContain(blockers[0]);
+      expect(wrapper.findComponentByTestId('impact-alert').exists()).toBe(true);
+    });
+
+    describe('when there is nothing to fix', () => {
+      beforeEach(() => {
+        createComponent();
+      });
+
+      it('renders no blockers alert', () => {
+        expect(wrapper.findComponentByTestId('save-blockers').exists()).toBe(false);
+        expect(wrapper.findComponentByTestId('impact-alert').exists()).toBe(true);
+      });
+    });
   });
 });

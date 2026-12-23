@@ -23,11 +23,41 @@ RSpec.describe CustomerRelations::Organizations::UpdateService, feature_category
       end
     end
 
+    context 'when the user is a reporter' do
+      let_it_be(:group) { create(:group, reporters: user) }
+
+      let(:params) { { name: 'GitLab' } }
+
+      it 'returns an error and leaves the organization unchanged', :aggregate_failures do
+        response = update
+
+        expect(response).to be_error
+        expect(response.message).to eq(['You have insufficient permissions to update an organization for this group'])
+        expect(crm_organization.reload.name).to eq('Test')
+      end
+    end
+
     context 'when user has permission' do
       let_it_be(:group) { create(:group) }
 
       before_all do
         group.add_developer(user)
+      end
+
+      context 'when only update_crm_organization is denied (wrong-permission guard)' do
+        let(:params) { { name: 'GitLab' } }
+
+        before do
+          stub_ability(user, group, update_crm_organization: false)
+        end
+
+        it 'returns an error and leaves the organization unchanged', :aggregate_failures do
+          response = update
+
+          expect(response).to be_error
+          expect(response.message).to eq(['You have insufficient permissions to update an organization for this group'])
+          expect(crm_organization.reload.name).to eq('Test')
+        end
       end
 
       context 'when name is changed' do

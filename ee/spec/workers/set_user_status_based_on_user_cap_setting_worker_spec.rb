@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe SetUserStatusBasedOnUserCapSettingWorker, type: :worker, feature_category: :user_profile do
+RSpec.describe SetUserStatusBasedOnUserCapSettingWorker, feature_category: :user_profile do
   describe '#perform' do
     let_it_be(:active_user) { create(:user, state: 'active') }
     let_it_be(:active_admin) { create(:user, :admin, state: 'active') }

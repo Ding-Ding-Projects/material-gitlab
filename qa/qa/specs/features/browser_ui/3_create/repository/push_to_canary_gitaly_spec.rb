@@ -2,7 +2,8 @@
 
 module QA
   RSpec.describe 'Create', only: { pipeline: %i[staging staging-canary] }, feature_category: :source_code_management do
-    describe 'Git push to canary Gitaly node over HTTP' do
+    # Cells have no canary Gitaly storage: https://gitlab.com/gitlab-com/gl-infra/tenant-scale/cells-infrastructure/team/-/work_items/978
+    describe 'Git push to canary Gitaly node over HTTP', :skip_cells do
       it 'pushes to a project using a canary specific Gitaly repository storage', :smoke, :requires_admin do
         Flow::Login.sign_in_as_admin
 

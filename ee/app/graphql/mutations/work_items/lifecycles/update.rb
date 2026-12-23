@@ -9,6 +9,8 @@ module Mutations
         include Mutations::ResolvesGroup
 
         authorize :admin_work_item_lifecycle
+        authorize_granular_token permissions: :update_work_item_lifecycle, boundary_argument: :namespace_path,
+          boundary_type: :group
 
         field :lifecycle, ::Types::WorkItems::LifecycleType,
           null: true,

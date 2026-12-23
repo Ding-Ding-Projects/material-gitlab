@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Compliance
-info: "To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments"
+info: "To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments"
 title: 監査イベントタイプ
 ---
 
@@ -190,7 +190,7 @@ title: 監査イベントタイプ
 | [`group_saml_provider_create`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/111227) | グループSAMLプロバイダーが作成された時 | {{< yes >}} | GitLab [15.9](https://gitlab.com/gitlab-org/gitlab/-/issues/373964) | グループ |
 | [`group_saml_provider_update`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/111227) | グループSAMLプロバイダーが更新された時 | {{< yes >}} | GitLab [15.9](https://gitlab.com/gitlab-org/gitlab/-/issues/373964) | グループ |
 | [`inactive_project_scheduled_for_deletion`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/130699) | 非アクティブなプロジェクトが削除がスケジュールされた時 | {{< yes >}} | GitLab [16.4](https://gitlab.com/gitlab-org/gitlab/-/issues/423263) | プロジェクト |
-| [`merge_request_create`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/90911) | マージリクエストが作成された | {{< no >}} | GitLab [15.9](https://gitlab.com/gitlab-org/gitlab/-/issues/367239) | プロジェクト |
+| [`merge_request_create`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/90911) | マージリクエストが作成された時 | {{< no >}} | GitLab [15.9](https://gitlab.com/gitlab-org/gitlab/-/issues/367239) | プロジェクト |
 | [`merge_request_merged`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/164846) | マージリクエストがマージされた時 | {{< yes >}} | GitLab [17.5](https://gitlab.com/gitlab-org/gitlab/-/issues/442279) | プロジェクト |
 | [`omniauth_login_failed`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/123080) | OmniAuthログインが失敗した時 | {{< yes >}} | GitLab [16.3](https://gitlab.com/gitlab-org/gitlab/-/issues/374107) | ユーザー |
 | [`password_reset_requested`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/114548) | ユーザーが登録済みのメールアドレスを使用してパスワードのリセットをリクエストした時 | {{< yes >}} | GitLab [15.11](https://gitlab.com/gitlab-org/gitlab/-/issues/374107) | ユーザー |
@@ -210,7 +210,7 @@ title: 監査イベントタイプ
 | [`protected_branch_allow_force_push_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/68869) | 保護ブランチで、強制プッシュを許可する機能が更新された時 | {{< yes >}} | GitLab [14.3](https://gitlab.com/gitlab-org/gitlab/-/issues/338873) | プロジェクト |
 | [`public_repository_download_operation`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/149842) | パブリックプロジェクトのGitリポジトリがダウンロードされた時 | {{< no >}} | GitLab [17.0](https://gitlab.com/gitlab-org/gitlab/-/issues/383218) | プロジェクト |
 | [`registration_created`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/123080) | ユーザーがインスタンスアクセスに登録した時 | {{< yes >}} | GitLab [16.3](https://gitlab.com/gitlab-org/gitlab/-/issues/374107) | ユーザー |
-| [`release_created`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/111080) | リリースが作成されました | {{< yes >}} | GitLab [15.9](https://gitlab.com/gitlab-org/gitlab/-/issues/374111) | プロジェクト |
+| [`release_created`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/111080) | リリースが作成された時 | {{< yes >}} | GitLab [15.9](https://gitlab.com/gitlab-org/gitlab/-/issues/374111) | プロジェクト |
 | [`release_deleted_audit_event`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/111080) | リリースが削除された時 | {{< yes >}} | GitLab [15.9](https://gitlab.com/gitlab-org/gitlab/-/issues/374111) | プロジェクト |
 | [`release_milestones_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/111080) | リリースに関連付けられたマイルストーンが更新された時 | {{< yes >}} | GitLab [15.9](https://gitlab.com/gitlab-org/gitlab/-/issues/374111) | プロジェクト |
 | [`release_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/111080) | リリースが更新された時 | {{< yes >}} | GitLab [15.9](https://gitlab.com/gitlab-org/gitlab/-/issues/374111) | プロジェクト |
@@ -323,7 +323,7 @@ title: 監査イベントタイプ
 | [`duo_session_resumed`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/222303) | Duoセッションが再開されました | {{< yes >}} | GitLab [18.9](https://gitlab.com/gitlab-org/gitlab/-/issues/581004) | プロジェクト |
 | [`duo_session_started`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/216689) | Duoセッションが開始された時 | {{< yes >}} | GitLab [18.8](https://gitlab.com/gitlab-org/gitlab/-/issues/581004) | プロジェクト |
 | [`duo_session_stopped`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/216689) | Duoセッションが停止された時 | {{< yes >}} | GitLab [18.8](https://gitlab.com/gitlab-org/gitlab/-/issues/581004) | プロジェクト |
-| [`api_request_access_with_scope`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/172548) | 監査対象スコープで認証されたトークンによるAPIリクエストのサブセット | {{< yes >}} | GitLab [17.7](https://gitlab.com/gitlab-org/gitlab/-/issues/499461) | ユーザー |
+| [`api_request_access_with_scope`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/172548) | 監査対象スコープを持つトークンによって認証されたAPIリクエストのサブセット | {{< yes >}} | GitLab [17.7](https://gitlab.com/gitlab-org/gitlab/-/issues/499461) | ユーザー |
 
 ### 動的アプリケーションセキュリティテスト {#dynamic-application-security-testing}
 
@@ -477,7 +477,7 @@ title: 監査イベントタイプ
 | [`project_feature_package_registry_access_level_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/106919) | プロジェクトのパッケージレジストリアクセスレベル設定が更新された時 | {{< yes >}} | GitLab [15.7](https://gitlab.com/gitlab-org/gitlab/-/issues/369296) | プロジェクト |
 | [`project_packages_enabled_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/7962) | プロジェクトのパッケージを制御する設定が更新された時 | {{< yes >}} | GitLab [11.5](https://gitlab.com/gitlab-org/gitlab/-/issues/369288) | プロジェクト |
 
-### ページ {#pages}
+### Pages {#pages}
 
 | タイプ名 | イベントがトリガーされるタイミング | データベースに保存 | 導入 | スコープ |
 |:----------|:---------------------|:------------------|:--------------|:------|
@@ -776,7 +776,7 @@ title: 監査イベントタイプ
 | [`user_rejected`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/113784) | ユーザー登録が拒否された時 | {{< yes >}} | GitLab [15.11](https://gitlab.com/gitlab-org/gitlab/-/issues/374107) | ユーザー |
 | [`user_external_status_updated`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/207107) | ユーザーが外部としてフラグが設定されるか、外部フラグが削除された時 | {{< yes >}} | GitLab [18.5](https://gitlab.com/gitlab-org/gitlab/-/issues/546230) | ユーザー |
 
-### ユーザー設定 {#user-profile}
+### ユーザープロファイル {#user-profile}
 
 | タイプ名 | イベントがトリガーされるタイミング | データベースに保存 | 導入 | スコープ |
 |:----------|:---------------------|:------------------|:--------------|:------|

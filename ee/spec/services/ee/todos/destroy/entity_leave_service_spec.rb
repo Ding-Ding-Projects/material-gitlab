@@ -18,11 +18,11 @@ RSpec.describe Todos::Destroy::EntityLeaveService, feature_category: :team_plann
   end
 
   describe '#execute' do
-    subject { described_class.new(user.id, subgroup.id, 'Group').execute }
+    subject(:execute_service) { described_class.new(user.id, subgroup.id, 'Group').execute }
 
     shared_examples 'removes confidential epics and internal notes todos' do
       it 'removes todos targeting confidential epics and internal notes in the group' do
-        expect { subject }.to change { Todo.count }.by(-2)
+        expect { execute_service }.to change { Todo.count }.by(-2)
         expect(user.reload.todos.ids).to match_array(todo2.id)
       end
     end
@@ -35,7 +35,7 @@ RSpec.describe Todos::Destroy::EntityLeaveService, feature_category: :team_plann
       end
 
       it 'does not remove todos targeting confidential epics in the group' do
-        expect { subject }.not_to change { Todo.count }
+        expect { execute_service }.not_to change { Todo.count }
       end
     end
 

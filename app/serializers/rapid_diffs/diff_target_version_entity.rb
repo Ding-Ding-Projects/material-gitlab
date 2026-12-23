@@ -59,9 +59,17 @@ module RapidDiffs
       merge_request_version_path(
         merge_request.target_project,
         merge_request,
-        current_merge_request_diff || merge_request_diffs.first,
+        compare_base_diff,
         { start_sha: merge_request_diff.head_commit_sha }
       )
+    end
+
+    # A merge-head diff isn't in merge_request.merge_request_diffs, so a version
+    # link built from its id 404s. Compare from the latest regular version instead.
+    def compare_base_diff
+      return merge_request_diffs.first if current_merge_request_diff.nil? || current_merge_request_diff.merge_head?
+
+      current_merge_request_diff
     end
   end
 end

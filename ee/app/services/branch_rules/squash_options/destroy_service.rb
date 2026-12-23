@@ -6,8 +6,12 @@ module BranchRules
     class DestroyService < BaseService
       private
 
+      def access_denied_message
+        s_('BranchRules|Failed to delete squash option')
+      end
+
       def authorized?
-        can?(current_user, :delete_squash_option, authorization_target)
+        Ability.allowed?(current_user, :delete_squash_option, authorization_target)
       end
 
       def execute_on_branch_rule
@@ -19,7 +23,7 @@ module BranchRules
       end
 
       def execute_on_all_branches_rule
-        ServiceResponse.error(message: 'Deleting on an all branches rule is not supported')
+        ServiceResponse.error(message: s_('BranchRules|Deleting on an all branches rule is not supported'))
       end
 
       def squash_option_record

@@ -48,7 +48,6 @@ export default {
     isLoading: {
       type: Boolean,
       required: true,
-      default: false,
     },
     maxDownloads: {
       type: Number,

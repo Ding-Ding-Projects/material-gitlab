@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Types::Ai::Catalog::AgentType, feature_category: :workflow_catalog do
+RSpec.describe Types::Ai::Catalog::AgentType, feature_category: :ai_catalog_curation do
   it 'has the correct name' do
     expect(described_class.graphql_name).to eq('AiCatalogAgent')
   end

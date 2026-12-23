@@ -137,7 +137,9 @@ RSpec.describe Iam::ConsentController, :use_clean_rails_memory_store_caching,
     allow(grpc_client).to receive_messages(
       get_consent_challenge: get_consent_response,
       accept_consent_challenge: accept_consent_response,
-      reject_consent_challenge: reject_consent_response
+      reject_consent_challenge: reject_consent_response,
+      upsert_oauth_application: nil,
+      delete_oauth_application: nil
     )
   end
 
@@ -183,6 +185,108 @@ RSpec.describe Iam::ConsentController, :use_clean_rails_memory_store_caching,
 
         expect(response).to have_gitlab_http_status(:bad_request)
         expect(response.body).to include('An error has occurred')
+      end
+    end
+
+    describe 'added-by sentence rendering' do
+      using RSpec::Parameterized::TableSyntax
+
+      anonymous_sentence = 'An anonymous service added this dynamically created OAuth application'
+      owner_sentence = 'GitLab User added this OAuth application'
+      administrator_sentence = 'An administrator added this OAuth application'
+
+      # rubocop:disable Layout/LineLength -- readable one-line table rows
+      where(:case_name, :dynamic, :owner, :expected_sentence, :excluded_sentences) do
+        'dynamic true, blank owner => anonymous'                  | true  | ''            | anonymous_sentence     | [administrator_sentence, owner_sentence]
+        'dynamic true, present owner => anonymous (dynamic wins)' | true  | 'GitLab User' | anonymous_sentence     | [administrator_sentence, owner_sentence]
+        'dynamic false, present owner => owner'                   | false | 'GitLab User' | owner_sentence         | [anonymous_sentence, administrator_sentence]
+        'dynamic false, blank owner => administrator'             | false | ''            | administrator_sentence | [anonymous_sentence, owner_sentence]
+      end
+      # rubocop:enable Layout/LineLength
+
+      with_them do
+        let(:client_message) do
+          ::Gitlab::Iam::Auth::V1::Client.new(
+            client_id: client_id,
+            client_name: client_name,
+            client_owner: owner,
+            scopes: client_scopes,
+            created_at: created_at_timestamp,
+            dynamic: dynamic
+          )
+        end
+
+        it 'renders only the matching added-by sentence', :aggregate_failures do
+          request
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(response.body).to include(expected_sentence)
+          excluded_sentences.each do |sentence|
+            expect(response.body).not_to include(sentence)
+          end
+        end
+      end
+    end
+
+    describe 'GitLab-provided badge rendering' do
+      using RSpec::Parameterized::TableSyntax
+
+      badge = 'This application is provided by GitLab.'
+      trust_warning = 'before authorizing'
+
+      let(:client_message) do
+        ::Gitlab::Iam::Auth::V1::Client.new(
+          client_id: client_id,
+          client_name: client_name,
+          client_owner: owner,
+          scopes: client_scopes,
+          created_at: created_at_timestamp,
+          dynamic: dynamic
+        )
+      end
+
+      before do
+        allow(Gitlab).to receive(:com?).and_return(dot_com)
+      end
+
+      where(:case_name, :dot_com, :owner, :dynamic, :badge_shown) do
+        'on .com, blank owner, not dynamic => badge'      | true  | ''                 | false | true
+        'on .com, user owner => warning'                  | true  | 'GitLab User'      | false | false
+        'on .com, user named An administrator => warning' | true  | 'An administrator' | false | false
+        'on .com, dynamic => warning'                     | true  | ''                 | true  | false
+        'not .com, blank owner => warning'                | false | ''                 | false | false
+      end
+
+      with_them do
+        it 'renders either the badge or the trust warning', :aggregate_failures do
+          request
+
+          expect(response).to have_gitlab_http_status(:ok)
+
+          if badge_shown
+            expect(response.body).to include(badge)
+            expect(response.body).not_to include(trust_warning)
+          else
+            expect(response.body).to include(trust_warning)
+            expect(response.body).not_to include(badge)
+          end
+        end
+      end
+
+      context 'when an admin authorizes a GitLab-provided application' do
+        let_it_be(:user) { create(:admin) }
+
+        let(:dot_com) { true }
+        let(:owner) { '' }
+        let(:dynamic) { false }
+
+        it 'renders the admin warning and the badge, not the trust warning', :aggregate_failures do
+          request
+
+          expect(response.body).to include('You are an administrator')
+          expect(response.body).to include(badge)
+          expect(response.body).not_to include(trust_warning)
+        end
       end
     end
 

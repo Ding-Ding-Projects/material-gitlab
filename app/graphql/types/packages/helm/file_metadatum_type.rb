@@ -10,6 +10,7 @@ module Types
         implements Types::Packages::FileMetadataType
 
         authorize :read_package
+        authorize_granular_token parent_authorizes: :read_package
 
         field :channel, GraphQL::Types::String, null: false, description: 'Channel of the Helm chart.'
         field :metadata, Types::Packages::Helm::MetadataType, null: false, description: 'Metadata of the Helm chart.'

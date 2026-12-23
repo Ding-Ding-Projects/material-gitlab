@@ -73,6 +73,22 @@ RSpec.describe Gitlab::Graphql::Authz::AuthorizeGranularToken, feature_category:
         expect(directive.arguments[:skip_reason]).to eq('parent_authorizes')
         expect(directive.arguments[:permissions]).to be_nil
         expect(directive.arguments[:boundary_type]).to be_nil
+        expect(directive.arguments[:parent_authorizes]).to be_nil
+      end
+
+      it 'applies a parent_authorizes skip with the declared permissions' do
+        test_type.authorize_granular_token parent_authorizes: :read_vulnerability
+
+        directive = test_type.directives.first
+        expect(directive.arguments[:skip_reason]).to eq('parent_authorizes')
+        expect(directive.arguments[:parent_authorizes]).to eq(%w[read_vulnerability])
+        expect(directive.arguments[:permissions]).to be_nil
+      end
+
+      it 'raises when parent_authorizes is combined with a skip_reason' do
+        expect do
+          test_type.authorize_granular_token(skip_reason: :parent_authorizes, parent_authorizes: :read_vulnerability)
+        end.to raise_error(ArgumentError, /cannot be combined with `skip_reason:`/)
       end
 
       it 'raises when combined with any other authorization argument', :aggregate_failures do
@@ -82,7 +98,7 @@ RSpec.describe Gitlab::Graphql::Authz::AuthorizeGranularToken, feature_category:
           { boundary: :project },
           { boundary_argument: :project_path },
           { boundaries: [{ boundary_type: :project }] },
-          { traversal: true }
+          { assignable_when: [:admin] }
         ]
 
         other_args.each do |other_arg|
@@ -93,19 +109,60 @@ RSpec.describe Gitlab::Graphql::Authz::AuthorizeGranularToken, feature_category:
       end
     end
 
-    context 'when neither permissions nor a skip reason is given' do
-      it 'raises ArgumentError' do
-        expect { test_type.authorize_granular_token }.to raise_error(ArgumentError, /permissions/)
+    context 'when assignable_when is passed' do
+      it 'applies the conditions to the directive' do
+        test_type.authorize_granular_token(
+          permissions: :read_audit_event, boundary: :instance, boundary_type: :instance, assignable_when: [:admin]
+        )
+
+        directive = test_type.directives.first
+        expect(directive.arguments[:assignable_when]).to eq(['admin'])
+      end
+
+      it 'applies the conditions to every boundary' do
+        test_mutation.authorize_granular_token(
+          permissions: :update_runner,
+          boundaries: [
+            { boundary_argument: :id, boundary_type: :project },
+            { boundary_argument: :id, boundary_type: :group }
+          ],
+          assignable_when: [:admin, :self_managed]
+        )
+
+        directives = test_mutation.directives.select { |d| d.is_a?(Directives::Authz::GranularScope) }
+        expect(directives.size).to eq(2)
+        expect(directives).to all(satisfy { |d| d.arguments[:assignable_when] == %w[admin self_managed] })
+      end
+
+      it 'adds boundary-specific conditions to the shared ones' do
+        test_mutation.authorize_granular_token(
+          permissions: :update_member_role,
+          boundaries: [
+            { boundary_argument: :id, boundary_type: :group, assignable_when: [:saas] },
+            { boundary: :instance, boundary_type: :instance, assignable_when: [:admin] }
+          ],
+          assignable_when: [:self_managed]
+        )
+
+        directives = test_mutation.directives.select { |d| d.is_a?(Directives::Authz::GranularScope) }
+        expect(directives.map { |d| d.arguments[:assignable_when] }).to eq(
+          [%w[self_managed saas], %w[self_managed admin]]
+        )
       end
     end
 
-    context 'when traversal: true is passed' do
-      it 'raises ArgumentError to prevent misuse on type-level directives' do
+    context 'when parent_authorizes is combined with permissions' do
+      it 'raises ArgumentError' do
         expect do
-          test_type.authorize_granular_token(
-            permissions: :read_group, boundary: :itself, boundary_type: :group, traversal: true
-          )
-        end.to raise_error(ArgumentError, /not valid on a type-level/)
+          test_type.authorize_granular_token(permissions: :read_project, boundary_type: :project,
+            parent_authorizes: :read_vulnerability)
+        end.to raise_error(ArgumentError, /cannot be combined with: permissions:, boundary_type:/)
+      end
+    end
+
+    context 'when neither permissions nor a skip reason is given' do
+      it 'raises ArgumentError' do
+        expect { test_type.authorize_granular_token }.to raise_error(ArgumentError, /permissions/)
       end
     end
 
@@ -179,6 +236,21 @@ RSpec.describe Gitlab::Graphql::Authz::AuthorizeGranularToken, feature_category:
       }])
     end
 
+    it 'includes assignable_when conditions' do
+      result = test_type.granular_scope_directive(
+        permissions: :read_audit_event, boundary: :instance, boundary_type: :instance, assignable_when: [:admin]
+      )
+
+      expect(result).to eq([{
+        Directives::Authz::GranularScope => {
+          permissions: ['read_audit_event'],
+          boundary: 'instance',
+          boundary_type: 'INSTANCE',
+          assignable_when: ['admin']
+        }
+      }])
+    end
+
     it 'returns an array with a single directive hash without boundary_type when boundary_type is nil' do
       result = test_type.granular_scope_directive(
         permissions: :read_project, boundary: :project, boundary_type: nil
@@ -191,28 +263,36 @@ RSpec.describe Gitlab::Graphql::Authz::AuthorizeGranularToken, feature_category:
         }
       }])
     end
+  end
 
-    it 'forwards traversal: true into the directive arguments hash' do
-      result = test_type.granular_scope_directive(
-        permissions: :read_group, boundary_argument: :full_path, boundary_type: :group, traversal: true
-      )
+  describe 'per_target:' do
+    it 'marks every directive as checked per target' do
+      test_mutation.authorize_granular_token permissions: :read_project, per_target: true,
+        boundaries: [{ boundary_type: :project }, { boundary_type: :group }]
 
-      expect(result).to eq([{
-        Directives::Authz::GranularScope => {
-          permissions: ['read_group'],
-          boundary_argument: 'full_path',
-          boundary_type: 'GROUP',
-          traversal: true
-        }
-      }])
+      expect(test_mutation.directives.map { |directive| directive.arguments.to_h }).to eq([
+        { permissions: ['read_project'], boundary_type: 'project', per_target: true },
+        { permissions: ['read_project'], boundary_type: 'group', per_target: true }
+      ])
     end
 
-    it 'omits traversal from the arguments when not supplied' do
-      result = test_type.granular_scope_directive(
-        permissions: :read_group, boundary_argument: :full_path, boundary_type: :group
-      )
+    it 'leaves the argument out of other directives' do
+      test_mutation.authorize_granular_token permissions: :read_project, boundary_type: :project
 
-      expect(result.first[Directives::Authz::GranularScope]).not_to have_key(:traversal)
+      expect(test_mutation.directives.first.arguments.to_h).not_to have_key(:per_target)
+    end
+
+    it 'raises when combined with a boundary argument' do
+      expect do
+        test_mutation.authorize_granular_token permissions: :read_project, per_target: true,
+          boundary_argument: :project_path, boundary_type: :project
+      end.to raise_error(ArgumentError, /per_target/)
+    end
+
+    it 'raises without a boundary type' do
+      expect do
+        test_mutation.authorize_granular_token permissions: :read_project, per_target: true
+      end.to raise_error(ArgumentError, /per_target/)
     end
   end
 

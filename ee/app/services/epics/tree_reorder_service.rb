@@ -163,14 +163,14 @@ module Epics
     end
 
     def can_admin_epic_issue?(epic_issue)
-      can?(current_user, :admin_issue_relation, epic_issue.issue) &&
+      Ability.allowed?(current_user, :admin_issue_relation, epic_issue.issue) &&
         can_admin_epic_relation?(epic_issue.epic)
     end
 
     def can_admin_epic_relation?(epic, tree_object: false)
-      ability = tree_object ? :admin_epic_tree_relation : :admin_epic_relation
+      ability = tree_object ? :update_epic_link : :admin_epic_relation
 
-      can?(current_user, ability, epic)
+      Ability.allowed?(current_user, ability, epic)
     end
 
     def base_epic

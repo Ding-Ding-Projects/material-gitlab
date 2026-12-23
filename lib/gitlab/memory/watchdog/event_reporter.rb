@@ -4,8 +4,6 @@ module Gitlab
   module Memory
     class Watchdog
       class EventReporter
-        include ::Gitlab::Utils::StrongMemoize
-
         attr_reader :logger
 
         def initialize(logger: Gitlab::AppLogger)

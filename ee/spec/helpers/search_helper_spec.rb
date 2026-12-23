@@ -53,8 +53,8 @@ RSpec.describe SearchHelper, :with_current_organization, feature_category: :glob
     end
 
     describe 'epics-endpoint' do
-      let_it_be_with_refind(:group) { create(:group) }
-      let_it_be_with_refind(:project_under_group) { create(:project, group: group) }
+      let(:group) { build_stubbed(:group) }
+      let(:project_under_group) { build_stubbed(:project, group: group) }
 
       it 'includes epics endpoint in project context' do
         @project = project_under_group
@@ -65,7 +65,7 @@ RSpec.describe SearchHelper, :with_current_organization, feature_category: :glob
       it 'includes epics endpoint in group context' do
         @group = group
 
-        expect(options[:data]['epics-endpoint']).to eq(expose_path(api_v4_groups_epics_path(id: @group.id)))
+        expect(options[:data]['epics-endpoint']).to eq(expose_path(api_v4_groups_epics_path(id: group.id)))
       end
 
       it 'does not include epics endpoint for projects under a namespace' do
@@ -80,8 +80,8 @@ RSpec.describe SearchHelper, :with_current_organization, feature_category: :glob
     end
 
     describe 'iterations-endpoint' do
-      let_it_be_with_refind(:group) { create(:group) }
-      let_it_be_with_refind(:project_under_group) { create(:project, group: group) }
+      let(:group) { build_stubbed(:group) }
+      let(:project_under_group) { build_stubbed(:project, group: group) }
 
       context 'when iterations are available' do
         before do
@@ -92,17 +92,17 @@ RSpec.describe SearchHelper, :with_current_organization, feature_category: :glob
           @project = project_under_group
 
           expect(options[:data]['iterations-endpoint'])
-            .to eq(expose_path(api_v4_projects_iterations_path(id: @project.id)))
+            .to eq(expose_path(api_v4_projects_iterations_path(id: project_under_group.id)))
         end
 
         it 'includes iteration endpoint in group context' do
           @group = group
 
-          expect(options[:data]['iterations-endpoint']).to eq(expose_path(api_v4_groups_iterations_path(id: @group.id)))
+          expect(options[:data]['iterations-endpoint']).to eq(expose_path(api_v4_groups_iterations_path(id: group.id)))
         end
 
         it 'does not include iterations endpoint for projects under a namespace' do
-          @project = create(:project, namespace: create(:namespace))
+          @project = build_stubbed(:project, namespace: build_stubbed(:namespace))
 
           expect(options[:data]['iterations-endpoint']).to be_nil
         end
@@ -143,8 +143,7 @@ RSpec.describe SearchHelper, :with_current_organization, feature_category: :glob
 
       context 'with the filter parameter is present' do
         it 'filter is set to search' do
-          project = create(:project, title: 'hello world')
-          project.add_developer(user)
+          project = create(:project, title: 'hello world', developers: user)
 
           results = search_autocomplete_opts('hello', filter: 'search')
           expect(results.count).to eq(1)
@@ -351,8 +350,9 @@ RSpec.describe SearchHelper, :with_current_organization, feature_category: :glob
       end
 
       it 'returns items in order' do
-        expect(Gitlab::Json.parse(search_navigation_json).keys)
-          .to eq(%w[projects blobs work_items merge_requests wiki_blobs commits notes milestones users snippet_titles])
+        expect(Gitlab::Json.parse(search_navigation_json).keys).to eq(
+          %w[projects groups blobs work_items merge_requests wiki_blobs commits notes milestones users snippet_titles]
+        )
       end
     end
   end
@@ -371,15 +371,19 @@ RSpec.describe SearchHelper, :with_current_organization, feature_category: :glob
       # rubocop:enable Layout/LineLength
 
       with_them do
+        before do
+          allow(self).to receive(:current_user).and_return(nil)
+        end
+
         it 'converts correctly' do
           @timeout = false
           @scope = active_scope
-          @search_results = double
+          search_results = double
+          @search_results = search_results
           dummy_count = 1000
           allow(self).to receive(:search_path).with(any_args).and_return("link test")
 
-          allow(@search_results).to receive(:formatted_count).with(scope).and_return(dummy_count)
-          allow(self).to receive(:search_count_path).with(any_args).and_return("test count link")
+          allow(search_results).to receive(:formatted_count).with(scope).and_return(dummy_count)
 
           current_scope = scope == active_scope
 
@@ -392,7 +396,6 @@ RSpec.describe SearchHelper, :with_current_organization, feature_category: :glob
           }
 
           expected[:count] = dummy_count if current_scope
-          expected[:count_link] = "test count link" unless current_scope
 
           expect(search_filter_link_json(scope, label, data, search, type)).to eq(expected)
         end
@@ -529,6 +532,10 @@ RSpec.describe SearchHelper, :with_current_organization, feature_category: :glob
       context 'when work item type does not support status' do
         let(:work_item) { create(:work_item, :epic, project: project) }
 
+        before do
+          stub_feature_flags(work_item_status_for_epics: false)
+        end
+
         it { is_expected.to be_nil }
       end
     end
@@ -543,13 +550,11 @@ RSpec.describe SearchHelper, :with_current_organization, feature_category: :glob
   end
 
   describe 'AI catalog autocomplete results' do
-    let_it_be(:user) { create(:user) }
-
+    let(:user) { build_stubbed(:user) }
     let(:ai_catalog_available) { true }
 
     before do
-      stub_feature_flags(ai_catalog_public_explore: false)
-      allow(Ai::Catalog).to receive(:available?).and_return(ai_catalog_available)
+      allow(Ai::Catalog).to receive(:feature_available?).and_return(ai_catalog_available)
       allow(self).to receive_messages(
         current_user: user,
         explore_ai_catalog_agents_path: '/explore/ai_catalog/agents',
@@ -598,34 +603,13 @@ RSpec.describe SearchHelper, :with_current_organization, feature_category: :glob
       end
     end
 
-    context 'when ai_catalog_public_explore feature flag is enabled' do
-      let(:ai_catalog_feature_available) { true }
-
+    context 'when user is not logged in' do
       before do
-        stub_feature_flags(ai_catalog_public_explore: true)
-        allow(Ai::Catalog).to receive(:feature_available?).and_return(ai_catalog_feature_available)
+        allow(self).to receive(:current_user).and_return(nil)
       end
 
-      it 'includes AI catalog sections' do
-        expect(search_autocomplete_opts('ai').size).to eq(2)
-      end
-
-      context 'when AI Catalog feature is not available' do
-        let(:ai_catalog_feature_available) { false }
-
-        it 'does not include AI catalog sections' do
-          expect(search_autocomplete_opts('ai').size).to eq(0)
-        end
-      end
-
-      context 'when user is not logged in' do
-        before do
-          allow(self).to receive(:current_user).and_return(nil)
-        end
-
-        it 'does not include AI catalog sections' do
-          expect(search_autocomplete_opts('ai')).to eq([])
-        end
+      it 'does not include AI catalog sections' do
+        expect(search_autocomplete_opts('ai')).to eq([])
       end
     end
   end
@@ -696,8 +680,8 @@ RSpec.describe SearchHelper, :with_current_organization, feature_category: :glob
         expect(type_names).to include('ticket')
       end
 
-      it 'excludes epic type when project_epics_enabled? is false' do
-        allow(project).to receive(:project_epics_enabled?).and_return(false)
+      it 'excludes epic type when WorkItems::ProjectEpics.enabled_for? is false' do
+        allow(::WorkItems::ProjectEpics).to receive(:enabled_for?).with(project).and_return(false)
 
         types = helper.work_item_types_for_filter
         type_names = types.pluck(:name)
@@ -705,9 +689,9 @@ RSpec.describe SearchHelper, :with_current_organization, feature_category: :glob
         expect(type_names).not_to include('epic')
       end
 
-      it 'excludes epic type when epics license is available but project_epics_enabled? is false' do
+      it 'excludes epic type when epics license is available but WorkItems::ProjectEpics.enabled_for? is false' do
         stub_licensed_features(epics: true)
-        allow(project).to receive(:project_epics_enabled?).and_return(false)
+        allow(::WorkItems::ProjectEpics).to receive(:enabled_for?).with(project).and_return(false)
 
         types = helper.work_item_types_for_filter
         type_names = types.pluck(:name)
@@ -715,8 +699,8 @@ RSpec.describe SearchHelper, :with_current_organization, feature_category: :glob
         expect(type_names).not_to include('epic')
       end
 
-      it 'includes epic type when project_epics_enabled? is true' do
-        allow(project).to receive(:project_epics_enabled?).and_return(true)
+      it 'includes epic type when WorkItems::ProjectEpics.enabled_for? is true' do
+        allow(::WorkItems::ProjectEpics).to receive(:enabled_for?).with(project).and_return(true)
 
         types = helper.work_item_types_for_filter
         type_names = types.pluck(:name)
@@ -779,11 +763,11 @@ RSpec.describe SearchHelper, :with_current_organization, feature_category: :glob
     end
   end
 
-  describe '#projects_autocomplete', :elastic_clean do
+  describe '#projects_autocomplete', :elastic do
     let_it_be(:user) { create(:user) }
-    let_it_be(:member_project) { create(:project, name: 'my member project') }
-    let_it_be(:group) { create(:group) }
-    let_it_be(:parent_group) { create(:group) }
+    let_it_be(:member_project) { create(:project, name: 'my member project', developers: user) }
+    let_it_be(:group) { create(:group, developers: user) }
+    let_it_be(:parent_group) { create(:group, developers: user) }
     let_it_be(:child_group) { create(:group, parent: parent_group) }
     let_it_be(:group_project) { create(:project, :public, name: 'my group project', namespace: group) }
     let_it_be(:child_group_project) do
@@ -792,12 +776,6 @@ RSpec.describe SearchHelper, :with_current_organization, feature_category: :glob
 
     let_it_be(:unrelated_public_project) { create(:project, :public, name: 'my unrelated public project') }
     let_it_be(:unrelated_internal_project) { create(:project, :internal, name: 'my unrelated internal project') }
-
-    before_all do
-      member_project.add_developer(user)
-      group.add_developer(user)
-      parent_group.add_developer(user)
-    end
 
     before do
       stub_ee_application_setting(elasticsearch_search: true, elasticsearch_indexing: true)

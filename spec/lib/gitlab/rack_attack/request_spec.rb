@@ -19,158 +19,92 @@ RSpec.describe Gitlab::RackAttack::Request, feature_category: :rate_limiting do
     )
   end
 
-  describe 'FILES_PATH_REGEX' do
-    subject { described_class::FILES_PATH_REGEX }
+  describe '#unauthenticated?', :allow_forgery_protection do
+    let(:user) { build_stubbed(:user) }
+    let(:warden) { instance_double(Warden::Proxy) }
+    let(:path) { '/api/graphql' }
+    let(:env) { { 'REQUEST_METHOD' => 'POST', 'warden' => warden } }
 
-    it { is_expected.to match('/api/v4/projects/1/repository/files/README') }
-    it { is_expected.to match('/api/v4/projects/1/repository/files/README?ref=master') }
-    it { is_expected.to match('/api/v4/projects/1/repository/files/README/blame') }
-    it { is_expected.to match('/api/v4/projects/1/repository/files/README/raw') }
-    it { is_expected.to match('/api/v4/projects/some%2Fnested%2Frepo/repository/files/README') }
-    it { is_expected.not_to match('/api/v4/projects/some/nested/repo/repository/files/README') }
-  end
+    subject { request.unauthenticated? }
 
-  describe '#api_request?' do
-    subject { request.api_request? }
+    context 'with a session user and no valid CSRF token' do
+      before do
+        allow(warden).to receive(:user).with(:user).and_return(user)
+      end
 
-    where(:path, :expected) do
-      '/'        | false
-      '/groups'  | false
-      '/foo/api' | false
+      it { is_expected.to be(false) }
 
-      '/api'             | false
-      '/api/'            | true
-      '/api/v4/groups/1' | true
+      it 'reads the session user without running the warden strategies' do
+        expect(warden).not_to receive(:authenticate)
 
-      '/oauth/tokens'    | true
-      '/oauth/userinfo'  | true
-    end
+        request.unauthenticated?
+      end
 
-    with_them do
-      it { is_expected.to eq(expected) }
-
-      context 'when the application is mounted at a relative URL' do
-        before do
-          stub_config_setting(relative_url_root: '/gitlab/root')
-        end
-
-        it { is_expected.to eq(expected) }
+      it 'throttles the request as the session user' do
+        expect(request.throttled_identifer([:api])).to eq("user:#{user.id}")
       end
     end
-  end
 
-  describe '#api_internal_request?' do
-    subject { request.api_internal_request? }
+    context 'without a session user' do
+      before do
+        allow(warden).to receive(:user).with(:user).and_return(nil)
+      end
 
-    where(:path, :expected) do
-      '/'                    | false
-      '/groups'              | false
-      '/api'                 | false
-      '/api/v4/groups/1'     | false
-      '/api/v4/internal'     | false
-      '/foo/api/v4/internal' | false
-
-      '/api/v4/internal/'    | true
-      '/api/v4/internal/foo' | true
-      '/api/v1/internal/foo' | true
+      it { is_expected.to be(true) }
     end
 
-    with_them do
-      it { is_expected.to eq(expected) }
+    context 'with a session user and no valid CSRF token on a non-GraphQL path' do
+      let(:path) { '/api/v4/projects' }
 
-      context 'when the application is mounted at a relative URL' do
-        before do
-          stub_config_setting(relative_url_root: '/gitlab/root')
-        end
+      it 'stays unauthenticated without reading the session, as the API serves it' do
+        expect(warden).not_to receive(:user)
 
-        it { is_expected.to eq(expected) }
+        is_expected.to be(true)
       end
     end
-  end
 
-  describe '#health_check_request?' do
-    subject { request.health_check_request? }
+    context 'with a runner token' do
+      let(:path) { '/api/v4/jobs/request' }
+      let(:env) { { 'REQUEST_METHOD' => 'POST', 'HTTP_RUNNER_TOKEN' => create(:ci_runner).token } }
 
-    where(:path, :expected) do
-      '/'             | false
-      '/groups'       | false
-      '/foo/-/health' | false
-
-      '/-/health'        | true
-      '/-/liveness'      | true
-      '/-/readiness'     | true
-      '/-/metrics'       | true
-      '/-/health/foo'    | true
-      '/-/liveness/foo'  | true
-      '/-/readiness/foo' | true
-      '/-/metrics/foo'   | true
+      it { is_expected.to be(false) }
     end
 
-    with_them do
-      it { is_expected.to eq(expected) }
+    context 'with a job-scoped runner token' do
+      let_it_be(:runner_job) { create(:ci_build, :running, runner_manager: create(:ci_runner_machine)) }
 
-      context 'when the application is mounted at a relative URL' do
-        before do
-          stub_config_setting(relative_url_root: '/gitlab/root')
-        end
+      let(:env) do
+        { 'REQUEST_METHOD' => 'PUT', ::Ci::JobScopedRunnerToken::HEADER => ::Ci::JobScopedRunnerToken.encode(runner_job) }
+      end
 
-        it { is_expected.to eq(expected) }
+      where(:path_suffix, :unauthenticated) do
+        ''           | false
+        '/trace'     | false
+        '/artifacts' | true
+      end
+
+      with_them do
+        let(:path) { "/api/v4/jobs/#{runner_job.id}#{path_suffix}" }
+
+        it { is_expected.to be(unauthenticated) }
       end
     end
-  end
 
-  describe '#container_registry_event?' do
-    subject { request.container_registry_event? }
+    context 'with a token user and a different session user' do
+      let(:token) { create(:personal_access_token) }
+      let(:env) { { 'REQUEST_METHOD' => 'POST', 'warden' => warden, 'HTTP_PRIVATE_TOKEN' => token.token } }
 
-    where(:path, :expected) do
-      '/'                                     | false
-      '/groups'                               | false
-      '/api/v4/container_registry_event'      | false
-      '/foo/api/v4/container_registry_event/' | false
+      it 'throttles the request as the token user without reading the session' do
+        expect(warden).not_to receive(:user)
 
-      '/api/v4/container_registry_event/'    | true
-      '/api/v4/container_registry_event/foo' | true
-      '/api/v1/container_registry_event/foo' | true
-    end
-
-    with_them do
-      it { is_expected.to eq(expected) }
-
-      context 'when the application is mounted at a relative URL' do
-        before do
-          stub_config_setting(relative_url_root: '/gitlab/root')
-        end
-
-        it { is_expected.to eq(expected) }
+        expect(request.throttled_identifer([:api])).to eq("user:#{token.user_id}")
       end
     end
-  end
 
-  describe '#product_analytics_collector_request?' do
-    subject { request.product_analytics_collector_request? }
+    context 'without warden in the env' do
+      let(:env) { { 'REQUEST_METHOD' => 'POST' } }
 
-    where(:path, :expected) do
-      '/'                  | false
-      '/groups'            | false
-      '/-/collector'       | false
-      '/-/collector/foo'   | false
-      '/foo/-/collector/i' | false
-
-      '/-/collector/i'     | true
-      '/-/collector/ifoo'  | true
-      '/-/collector/i/foo' | true
-    end
-
-    with_them do
-      it { is_expected.to eq(expected) }
-
-      context 'when the application is mounted at a relative URL' do
-        before do
-          stub_config_setting(relative_url_root: '/gitlab/root')
-        end
-
-        it { is_expected.to eq(expected) }
-      end
+      it { is_expected.to be(true) }
     end
   end
 
@@ -183,41 +117,13 @@ RSpec.describe Gitlab::RackAttack::Request, feature_category: :rate_limiting do
 
     with_them do
       it 'returns true if any condition is true' do
-        allow(request).to receive(:api_internal_request?).and_return(api_internal_request)
-        allow(request).to receive(:health_check_request?).and_return(health_check_request)
-        allow(request).to receive(:container_registry_event?).and_return(container_registry_event)
+        allow(request).to receive_messages(
+          api_internal_request?: api_internal_request,
+          health_check_request?: health_check_request,
+          container_registry_event?: container_registry_event
+        )
 
         expect(request.should_be_skipped?).to be(api_internal_request || health_check_request || container_registry_event)
-      end
-    end
-  end
-
-  describe '#web_request?' do
-    subject { request.web_request? }
-
-    where(:path, :expected) do
-      '/'        | true
-      '/groups'  | true
-      '/foo/api' | true
-
-      '/api'             | true
-      '/api/'            | false
-      '/api/v4/groups/1' | false
-
-      '/-/collector/foo'   | true
-      '/-/collector/i'     | false
-      '/-/collector/i/foo' | false
-    end
-
-    with_them do
-      it { is_expected.to eq(expected) }
-
-      context 'when the application is mounted at a relative URL' do
-        before do
-          stub_config_setting(relative_url_root: '/gitlab/root')
-        end
-
-        it { is_expected.to eq(expected) }
       end
     end
   end
@@ -328,10 +234,10 @@ RSpec.describe Gitlab::RackAttack::Request, feature_category: :rate_limiting do
       ref(:unprotected_path) | 'GET'  | true  | false | false
 
       # Internal API paths are skipped
-      ref(:api_internal_path) | 'GET' | true  | true  | false
+      ref(:api_internal_path) | 'GET' | true | true | false
 
       # Health check paths are skipped
-      ref(:health_check_path) | 'GET' | true  | true  | false
+      ref(:health_check_path) | 'GET' | true | true | false
     end
 
     with_them do
@@ -549,6 +455,30 @@ RSpec.describe Gitlab::RackAttack::Request, feature_category: :rate_limiting do
 
       it { is_expected.to eq expected }
     end
+
+    context 'when enforce_files_api_rate_limit feature flag is disabled on GitLab.com' do
+      before do
+        stub_feature_flags(enforce_files_api_rate_limit: false)
+        stub_application_setting(throttle_authenticated_files_api_enabled: true)
+        allow(::Gitlab).to receive(:com?).and_return(true)
+      end
+
+      let(:path) { files_api_path }
+
+      it { is_expected.to be false }
+    end
+
+    context 'when enforce_files_api_rate_limit feature flag is disabled on self-managed' do
+      before do
+        stub_feature_flags(enforce_files_api_rate_limit: false)
+        stub_application_setting(throttle_authenticated_files_api_enabled: true)
+        allow(::Gitlab).to receive(:com?).and_return(false)
+      end
+
+      let(:path) { files_api_path }
+
+      it { is_expected.to be true }
+    end
   end
 
   describe '#throttle_unauthenticated_files_api?' do
@@ -584,12 +514,39 @@ RSpec.describe Gitlab::RackAttack::Request, feature_category: :rate_limiting do
 
       it { is_expected.to eq expected }
     end
+
+    context 'when enforce_files_api_rate_limit feature flag is disabled on GitLab.com' do
+      before do
+        stub_feature_flags(enforce_files_api_rate_limit: false)
+        stub_application_setting(throttle_unauthenticated_files_api_enabled: true)
+        allow(request).to receive(:unauthenticated?).and_return(true)
+        allow(::Gitlab).to receive(:com?).and_return(true)
+      end
+
+      let(:path) { files_api_path }
+
+      it { is_expected.to be false }
+    end
+
+    context 'when enforce_files_api_rate_limit feature flag is disabled on self-managed' do
+      before do
+        stub_feature_flags(enforce_files_api_rate_limit: false)
+        stub_application_setting(throttle_unauthenticated_files_api_enabled: true)
+        allow(request).to receive(:unauthenticated?).and_return(true)
+        allow(::Gitlab).to receive(:com?).and_return(false)
+      end
+
+      let(:path) { files_api_path }
+
+      it { is_expected.to be true }
+    end
   end
 
   describe '#throttle_authenticated_packages_api?' do
     let_it_be(:project) { create(:project) }
 
     let(:packages_api_path) { "/api/v4/projects/#{project.id}/packages/conan/v1/ping" }
+    let(:packages_list_path) { "/api/v4/projects/#{project.id}/packages" }
     let(:api_path) { '/api/v4/projects' }
     let(:web_path) { '/users/sign_in' }
 
@@ -599,6 +556,8 @@ RSpec.describe Gitlab::RackAttack::Request, feature_category: :rate_limiting do
       # Packages API paths are throttled when enabled
       ref(:packages_api_path) | true  | true
       ref(:packages_api_path) | false | false
+      ref(:packages_list_path) | true  | true
+      ref(:packages_list_path) | false | false
 
       # Regular API paths are NOT throttled by packages API throttle
       ref(:api_path) | true  | false
@@ -658,6 +617,7 @@ RSpec.describe Gitlab::RackAttack::Request, feature_category: :rate_limiting do
 
     let(:api_path) { '/api/v4/projects' }
     let(:packages_api_path) { "/api/v4/projects/#{project.id}/packages/conan/v1/ping" }
+    let(:packages_list_path) { "/api/v4/projects/#{project.id}/packages" }
     let(:files_api_path) { "/api/v4/projects/#{project.id}/repository/files/README" }
     let(:deprecated_api_path) { '/api/v4/groups/1' }
     let(:web_path) { '/users/sign_in' }
@@ -672,6 +632,7 @@ RSpec.describe Gitlab::RackAttack::Request, feature_category: :rate_limiting do
       # Packages API paths are excluded (have their own throttle)
       ref(:packages_api_path) | true  | false
       ref(:packages_api_path) | false | false
+      ref(:packages_list_path) | true | false
 
       # Files API paths are excluded (have their own throttle)
       ref(:files_api_path) | true  | false
@@ -698,6 +659,20 @@ RSpec.describe Gitlab::RackAttack::Request, feature_category: :rate_limiting do
 
       it { is_expected.to eq expected }
     end
+
+    context 'when packages_api_throttle_extended_paths is disabled' do
+      let(:path) { packages_list_path }
+
+      before do
+        stub_feature_flags(packages_api_throttle_extended_paths: false)
+        stub_application_setting(
+          throttle_authenticated_api_enabled: true,
+          throttle_authenticated_packages_api_enabled: true
+        )
+      end
+
+      it { is_expected.to be(true) }
+    end
   end
 
   describe '#throttle_unauthenticated_web?' do
@@ -705,7 +680,9 @@ RSpec.describe Gitlab::RackAttack::Request, feature_category: :rate_limiting do
 
     let(:web_path) { '/users/sign_in' }
     let(:api_path) { '/api/v4/projects' }
-    let(:git_path) { "/#{project.full_path}.git/info/refs?service=git-upload-pack" }
+    let(:git_path) { "/#{project.full_path}.git/info/refs" }
+    let(:git_path_without_suffix) { "/#{project.full_path}/info/refs" }
+    let(:file_path_with_git) { "/#{project.full_path}/-/raw/main/file.git/info/refs" }
     let(:health_check_path) { '/-/health' }
 
     subject { request.throttle_unauthenticated_web? }
@@ -724,6 +701,8 @@ RSpec.describe Gitlab::RackAttack::Request, feature_category: :rate_limiting do
       # Git paths are excluded from web throttle
       ref(:git_path) | true  | true  | false
       ref(:git_path) | true  | false | false
+      ref(:git_path_without_suffix) | true | true | false
+      ref(:file_path_with_git) | true | true | true
 
       # Health check paths are skipped
       ref(:health_check_path) | true  | true  | false
@@ -803,7 +782,8 @@ RSpec.describe Gitlab::RackAttack::Request, feature_category: :rate_limiting do
   describe '#throttle_authenticated_web?' do
     let_it_be(:project) { create(:project) }
 
-    let(:git_info_refs_path) { "/#{project.full_path}.git/info/refs?service=git-upload-pack" }
+    let(:git_info_refs_path) { "/#{project.full_path}.git/info/refs" }
+    let(:git_info_refs_without_suffix) { "/#{project.full_path}/info/refs" }
     let(:git_lfs_path) { "/#{project.full_path}.git/info/lfs/objects/batch" }
     let(:web_path) { '/users/sign_in' }
 
@@ -820,6 +800,7 @@ RSpec.describe Gitlab::RackAttack::Request, feature_category: :rate_limiting do
       ref(:git_info_refs_path) | false | false | false
       ref(:git_info_refs_path) | true  | true  | false
       ref(:git_info_refs_path) | false | true  | false
+      ref(:git_info_refs_without_suffix) | true | false | false
 
       # Git LFS paths are excluded when LFS throttle is enabled
       ref(:git_lfs_path) | true  | true  | false
@@ -843,7 +824,8 @@ RSpec.describe Gitlab::RackAttack::Request, feature_category: :rate_limiting do
   describe '#throttle_unauthenticated_git_http?' do
     let_it_be(:project) { create(:project) }
 
-    let(:git_clone_project_path_get_info_refs) { "/#{project.full_path}.git/info/refs?service=git-upload-pack" }
+    let(:git_clone_project_path_get_info_refs) { "/#{project.full_path}.git/info/refs" }
+    let(:git_clone_get_info_refs_without_suffix) { "/#{project.full_path}/info/refs" }
     let(:git_clone_path_post_git_upload_pack) { "/#{project.full_path}.git/git-upload-pack" }
     let(:git_lfs_path) { "/#{project.full_path}.git/info/lfs/objects/batch" }
 
@@ -854,6 +836,9 @@ RSpec.describe Gitlab::RackAttack::Request, feature_category: :rate_limiting do
       ref(:git_clone_project_path_get_info_refs) | false | true  | false
       ref(:git_clone_project_path_get_info_refs) | true  | false | false
       ref(:git_clone_project_path_get_info_refs) | false | false | false
+
+      ref(:git_clone_get_info_refs_without_suffix) | true  | true  | true
+      ref(:git_clone_get_info_refs_without_suffix) | false | true  | false
 
       ref(:git_clone_path_post_git_upload_pack)  | true  | true  | true
       ref(:git_clone_path_post_git_upload_pack)  | false | false | false
@@ -883,7 +868,7 @@ RSpec.describe Gitlab::RackAttack::Request, feature_category: :rate_limiting do
 
     let(:git_lfs_path) { "/#{project.full_path}.git/info/lfs/objects/batch" }
     let(:gitlab_lfs_path) { "/#{project.full_path}.git/gitlab-lfs/objects/abc123" }
-    let(:git_info_refs_path) { "/#{project.full_path}.git/info/refs?service=git-upload-pack" }
+    let(:git_info_refs_path) { "/#{project.full_path}.git/info/refs" }
     let(:web_path) { '/users/sign_in' }
 
     subject { request.throttle_authenticated_git_lfs? }
@@ -915,10 +900,105 @@ RSpec.describe Gitlab::RackAttack::Request, feature_category: :rate_limiting do
     end
   end
 
+  describe '#throttle_authenticated_mcp?' do
+    let(:mcp_path) { '/api/v4/mcp' }
+    let(:orbit_mcp_path) { '/api/v4/orbit/mcp' }
+    let(:api_path) { '/api/v4/projects' }
+    let(:web_path) { '/users/sign_in' }
+
+    subject { request.throttle_authenticated_mcp? }
+
+    where(:path, :throttle_authenticated_mcp_enabled, :expected) do
+      ref(:mcp_path)       | true  | true
+      ref(:mcp_path)       | false | false
+
+      ref(:orbit_mcp_path) | true  | false
+      ref(:api_path)       | true  | false
+      ref(:web_path)       | true  | false
+    end
+
+    with_them do
+      before do
+        stub_application_setting(throttle_authenticated_mcp_enabled: throttle_authenticated_mcp_enabled)
+      end
+
+      it { is_expected.to eq expected }
+    end
+  end
+
+  describe '#throttle_authenticated_dependency_proxy?' do
+    let_it_be(:group) { create(:group) }
+
+    let(:dependency_proxy_manifest_path) { "/v2/#{group.path}/dependency_proxy/containers/alpine/manifests/latest" }
+    let(:dependency_proxy_blob_path) { "/v2/#{group.path}/dependency_proxy/containers/alpine/blobs/sha256:cafebabe" }
+    let(:api_path) { '/api/v4/projects' }
+    let(:web_path) { '/users/sign_in' }
+
+    subject { request.throttle_authenticated_dependency_proxy? }
+
+    where(:path, :throttle_authenticated_dependency_proxy_enabled, :expected) do
+      # Dependency proxy paths are throttled when enabled
+      ref(:dependency_proxy_manifest_path) | true  | true
+      ref(:dependency_proxy_manifest_path) | false | false
+
+      ref(:dependency_proxy_blob_path) | true  | true
+      ref(:dependency_proxy_blob_path) | false | false
+
+      # Regular API paths are NOT throttled by the dependency proxy throttle
+      ref(:api_path) | true  | false
+      ref(:api_path) | false | false
+
+      # Web paths are NOT throttled by the dependency proxy throttle
+      ref(:web_path) | true  | false
+      ref(:web_path) | false | false
+    end
+
+    with_them do
+      before do
+        stub_application_setting(
+          throttle_authenticated_dependency_proxy_enabled: throttle_authenticated_dependency_proxy_enabled
+        )
+      end
+
+      it { is_expected.to eq expected }
+    end
+
+    # REGRESSION: the throttle_authenticated_dependency_proxy definition (see
+    # lib/gitlab/rack_attack.rb) resolves its discriminator with [:api, :rss, :ics],
+    # not [:api], because a manifest tag can end in .atom (the route's *tag glob is
+    # unconstrained). With the narrower list this request would resolve no
+    # identifier at all, escaping every throttle instead of being counted here.
+    context 'when the manifest tag ends in .atom and the request carries a feed_token' do
+      # tap(&:feed_token) so ensure_feed_token! runs at creation; a factory user
+      # has no persisted feed token otherwise.
+      let_it_be(:user) { create(:user).tap(&:feed_token) }
+
+      let(:path) { "/v2/#{group.path}/dependency_proxy/containers/alpine/manifests/latest.atom" }
+      let(:env) { { 'QUERY_STRING' => "feed_token=#{user.feed_token}" } }
+
+      before do
+        stub_application_setting(throttle_authenticated_dependency_proxy_enabled: true)
+      end
+
+      # Resolved through the registered definition rather than by calling
+      # throttled_identifer directly, so narrowing the definition's format list
+      # fails this example instead of leaving it passing against the wide one.
+      it 'is counted by the throttle rather than escaping it', :aggregate_failures do
+        is_expected.to be(true)
+
+        definition = Gitlab::RackAttack.all_throttle_definitions
+                                       .fetch('throttle_authenticated_dependency_proxy')
+
+        expect(definition.request_identifier.call(request)).to eq("user:#{user.id}")
+      end
+    end
+  end
+
   describe '#throttle_authenticated_git_http?' do
     let_it_be(:project) { create(:project) }
 
-    let(:git_info_refs_path) { "/#{project.full_path}.git/info/refs?service=git-upload-pack" }
+    let(:git_info_refs_path) { "/#{project.full_path}.git/info/refs" }
+    let(:git_info_refs_without_suffix) { "/#{project.full_path}/info/refs" }
     let(:git_receive_pack_path) { "/#{project.full_path}.git/git-receive-pack" }
     let(:git_upload_pack_path) { "/#{project.full_path}.git/git-upload-pack" }
     let(:git_lfs_path) { "/#{project.full_path}.git/info/lfs/objects/batch" }
@@ -930,6 +1010,9 @@ RSpec.describe Gitlab::RackAttack::Request, feature_category: :rate_limiting do
       ref(:git_info_refs_path)     | false | true  | true
       ref(:git_info_refs_path)     | true  | false | false
       ref(:git_info_refs_path)     | false | false | false
+
+      ref(:git_info_refs_without_suffix) | true | true  | true
+      ref(:git_info_refs_without_suffix) | true | false | false
 
       ref(:git_receive_pack_path)  | true  | true  | true
       ref(:git_receive_pack_path)  | false | true  | true
@@ -1043,68 +1126,6 @@ RSpec.describe Gitlab::RackAttack::Request, feature_category: :rate_limiting do
     end
   end
 
-  describe '#frontend_request?', :allow_forgery_protection do
-    subject { request.send(:frontend_request?) }
-
-    let(:path) { '/' }
-
-    # Define these as local variables so we can use them in the `where` block.
-    valid_token = SecureRandom.base64(ActionController::RequestForgeryProtection::AUTHENTICITY_TOKEN_LENGTH)
-    other_token = SecureRandom.base64(ActionController::RequestForgeryProtection::AUTHENTICITY_TOKEN_LENGTH)
-
-    before do
-      allow(session).to receive(:enabled?).and_return(true)
-      allow(session).to receive(:loaded?).and_return(true)
-    end
-
-    where(:session, :env, :expected) do
-      {}                           | {}                                     | false
-      {}                           | { 'HTTP_X_CSRF_TOKEN' => valid_token } | false
-      { _csrf_token: valid_token } | { 'HTTP_X_CSRF_TOKEN' => other_token } | false
-      { _csrf_token: valid_token } | { 'HTTP_X_CSRF_TOKEN' => valid_token } | true
-    end
-
-    with_them do
-      it { is_expected.to eq(expected) }
-    end
-  end
-
-  describe '#deprecated_api_request?' do
-    subject { request.send(:deprecated_api_request?) }
-
-    let(:env) { { 'QUERY_STRING' => query } }
-
-    where(:path, :query, :expected) do
-      '/' | '' | false
-
-      '/api/v4/groups/1/'   | '' | true
-      '/api/v4/groups/1'    | '' | true
-      '/api/v4/groups/foo/' | '' | true
-      '/api/v4/groups/foo'  | '' | true
-
-      '/api/v4/groups/1'  | 'with_projects='  | true
-      '/api/v4/groups/1'  | 'with_projects=1' | true
-      '/api/v4/groups/1'  | 'with_projects=0' | false
-
-      '/foo/api/v4/groups/1' | '' | false
-      '/api/v4/groups/1/foo' | '' | false
-
-      '/api/v4/groups/nested%2Fgroup' | '' | true
-    end
-
-    with_them do
-      it { is_expected.to eq(expected) }
-
-      context 'when the application is mounted at a relative URL' do
-        before do
-          stub_config_setting(relative_url_root: '/gitlab/root')
-        end
-
-        it { is_expected.to eq(expected) }
-      end
-    end
-  end
-
   describe '#runner_jobs_request?' do
     let_it_be(:job) { create(:ci_build, :running) }
     let_it_be(:runner) { build(:ci_runner) }
@@ -1148,6 +1169,24 @@ RSpec.describe Gitlab::RackAttack::Request, feature_category: :rate_limiting do
         let(:path) { "/api/v4/jobs/#{job.id}/artifacts" }
 
         it { is_expected.to be_truthy }
+      end
+    end
+
+    context 'when there is a job-scoped runner token present' do
+      let_it_be(:runner_job) { create(:ci_build, :running, runner_manager: create(:ci_runner_machine)) }
+
+      let(:env) { { ::Ci::JobScopedRunnerToken::HEADER => ::Ci::JobScopedRunnerToken.encode(runner_job) } }
+
+      context 'for job trace request' do
+        let(:path) { "/api/v4/jobs/#{runner_job.id}/trace" }
+
+        it { is_expected.to be_truthy }
+      end
+
+      context 'for job artifacts request' do
+        let(:path) { "/api/v4/jobs/#{runner_job.id}/artifacts" }
+
+        it { is_expected.to be_falsey }
       end
     end
   end

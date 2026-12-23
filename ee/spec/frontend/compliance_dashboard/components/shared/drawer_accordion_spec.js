@@ -43,31 +43,48 @@ describe('DrawerAccordion', () => {
     expect(findCollapses().wrappers.every((c) => c.props('visible') === false)).toBe(true);
   });
 
-  it('toggles item visibility when clicked', async () => {
-    await toggleItem(0);
+  describe('when clicked', () => {
+    beforeEach(async () => {
+      await toggleItem(0);
+    });
 
-    expect(findCollapses().at(0).props('visible')).toBe(true);
+    it('toggles item visibility', () => {
+      expect(findCollapses().at(0).props('visible')).toBe(true);
+    });
   });
 
-  it('does not close previously opened item when another item is clicked', async () => {
-    const items = wrapper.findAll('.gl-flex.gl-cursor-pointer');
-    await items.at(0).trigger('click');
-    await items.at(1).trigger('click');
+  describe('when another item is clicked', () => {
+    beforeEach(async () => {
+      const items = wrapper.findAll('.gl-flex.gl-cursor-pointer');
+      await items.at(0).trigger('click');
+      await items.at(1).trigger('click');
+    });
 
-    expect(findCollapses().at(0).props('visible')).toBe(true);
-    expect(findCollapses().at(1).props('visible')).toBe(true);
+    it('does not close previously opened item', () => {
+      expect(findCollapses().at(0).props('visible')).toBe(true);
+      expect(findCollapses().at(1).props('visible')).toBe(true);
+    });
   });
 
-  it('toggles off an item when clicked twice', async () => {
-    await toggleItem(0);
-    await toggleItem(0);
+  describe('when clicked twice', () => {
+    beforeEach(async () => {
+      await toggleItem(0);
+      await toggleItem(0);
+    });
 
-    expect(findCollapses().at(0).props('visible')).toBe(false);
+    it('toggles off an item', () => {
+      expect(findCollapses().at(0).props('visible')).toBe(false);
+    });
   });
 
-  it('renders empty component when items are empty', () => {
-    createComponent({ items: [] });
-    expect(wrapper.text()).toBe('');
-    expect(findCollapses()).toHaveLength(0);
+  describe('when items are empty', () => {
+    beforeEach(() => {
+      createComponent({ items: [] });
+    });
+
+    it('renders empty component', () => {
+      expect(wrapper.text()).toBe('');
+      expect(findCollapses()).toHaveLength(0);
+    });
   });
 });

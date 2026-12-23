@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Subscription do
+RSpec.describe Subscription, feature_category: :team_planning do
   describe 'relationships' do
     it { is_expected.to belong_to(:project) }
     it { is_expected.to belong_to(:subscribable) }

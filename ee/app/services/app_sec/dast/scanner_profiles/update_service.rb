@@ -4,15 +4,21 @@ module AppSec
   module Dast
     module ScannerProfiles
       class UpdateService < BaseService
-        include Gitlab::Allowable
-
         def execute
           return unauthorized unless can_update_scanner_profile?
 
           dast_scanner_profile = find_dast_scanner_profile(params[:id])
-          return ServiceResponse.error(message: _('Scanner profile not found for given parameters')) unless dast_scanner_profile
-          return ServiceResponse.error(message: format(_('Cannot modify %{profile_name} referenced in security policy'), profile_name: dast_scanner_profile.name)) if referenced_in_security_policy?(dast_scanner_profile)
-          return ServiceResponse.error(message: format(_('Cannot modify %{profile_name} referenced in scan'), profile_name: dast_scanner_profile.name)) unless dast_scanner_profile.can_edit_profile?(current_user)
+          unless dast_scanner_profile
+            return ServiceResponse.error(message: _('Scanner profile not found for given parameters'))
+          end
+
+          if referenced_in_security_policy?(dast_scanner_profile)
+            return ServiceResponse.error(message: format(_('Cannot modify %{profile_name} referenced in security policy'), profile_name: dast_scanner_profile.name))
+          end
+
+          unless dast_scanner_profile.can_edit_profile?(current_user)
+            return ServiceResponse.error(message: format(_('Cannot modify %{profile_name} referenced in scan'), profile_name: dast_scanner_profile.name))
+          end
 
           old_params = dast_scanner_profile.attributes.symbolize_keys
           update_params = update_params(params[:profile_name])
@@ -37,7 +43,7 @@ module AppSec
         end
 
         def can_update_scanner_profile?
-          can?(current_user, :create_on_demand_dast_scan, project)
+          Ability.allowed?(current_user, :create_on_demand_dast_scan, project)
         end
 
         def find_dast_scanner_profile(id)

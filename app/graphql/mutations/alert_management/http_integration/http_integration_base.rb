@@ -9,8 +9,6 @@ module Mutations
           null: true,
           description: "Alerting integration."
 
-        authorize :admin_operations
-
         private
 
         def response(result)
@@ -20,7 +18,6 @@ module Mutations
           }
         end
 
-        # overridden in EE
         def http_integration_params(_project, args)
           args.slice(:name, :active, :type_identifier)
         end

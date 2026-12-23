@@ -2,9 +2,12 @@
 
 module RapidDiffs
   class CommitPresenter < BasePresenter
+    include CommentTemplatePaths
     extend ::Gitlab::Utils::Override
 
     presents ::Commit, as: :resource
+
+    attr_reader :current_user
 
     def initialize(subject, diff_view:, diff_options:, request_params: nil, current_user: nil, environment: nil)
       super(subject, diff_view:, diff_options:, current_user:, request_params:, environment:)
@@ -40,7 +43,7 @@ module RapidDiffs
 
     def user_permissions
       {
-        can_create_note: can?(@current_user, :create_note, resource.project)
+        can_create_note: Ability.allowed?(@current_user, :create_note, resource.project)
       }
     end
 

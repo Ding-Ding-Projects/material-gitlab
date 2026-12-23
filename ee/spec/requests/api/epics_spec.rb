@@ -3,12 +3,14 @@
 require 'spec_helper'
 
 RSpec.describe API::Epics, :aggregate_failures, feature_category: :portfolio_management do
+  include WorkItemTypeVisibilityHelpers
+
   let_it_be(:user) { create(:user) }
 
   let_it_be_with_reload(:group) { create(:group) }
+  let_it_be(:label) { create(:group_label, group: group) }
+  let_it_be(:label2) { create(:group_label, group: group, title: 'label-2') }
   let(:project) { create(:project, :public, group: group) }
-  let(:label) { create(:group_label, group: group) }
-  let(:label2) { create(:group_label, group: group, title: 'label-2') }
   let!(:epic) { create(:labeled_epic, group: group, labels: [label]) }
   let(:params) { nil }
 
@@ -67,6 +69,11 @@ RSpec.describe API::Epics, :aggregate_failures, feature_category: :portfolio_man
     end
   end
 
+  def disable_epic_type(enforced:)
+    stub_feature_flags(enforce_work_item_type_availability: enforced)
+    disable_work_item_types(group, :epic)
+  end
+
   shared_context 'with labels' do
     before do
       create(:label_link, label: label, target: epic)
@@ -123,7 +130,7 @@ RSpec.describe API::Epics, :aggregate_failures, feature_category: :portfolio_man
         expect(response).to have_gitlab_http_status(:ok)
       end
 
-      context 'with_label_details' do
+      context 'with label details' do
         let(:params) do
           {
             include_descendant_groups: true,
@@ -202,8 +209,8 @@ RSpec.describe API::Epics, :aggregate_failures, feature_category: :portfolio_man
     end
 
     context 'with multiple epics' do
-      let(:user2) { create(:user) }
-      let!(:epic) do
+      let_it_be(:user2) { create(:user) }
+      let_it_be(:epic) do
         create(:epic,
           group: group,
           title: 'baz',
@@ -212,7 +219,7 @@ RSpec.describe API::Epics, :aggregate_failures, feature_category: :portfolio_man
           updated_at: 2.days.ago)
       end
 
-      let!(:epic2) do
+      let_it_be(:epic2) do
         create(:epic,
           author: user2,
           group: group,
@@ -222,8 +229,8 @@ RSpec.describe API::Epics, :aggregate_failures, feature_category: :portfolio_man
           updated_at: 3.days.ago)
       end
 
-      let!(:label) { create(:group_label, title: 'a-test', group: group) }
-      let!(:label_link) { create(:label_link, label: label, target: epic2) }
+      let_it_be(:label) { create(:group_label, title: 'a-test', group: group) }
+      let_it_be(:label_link) { create(:label_link, label: label, target: epic2) }
 
       before do
         stub_licensed_features(epics: true)
@@ -476,7 +483,7 @@ RSpec.describe API::Epics, :aggregate_failures, feature_category: :portfolio_man
           expect(json_response.first['references']['full']).to eq("#{epic2.group.path}&#{epic2.iid}")
         end
 
-        context 'referencing from parent group' do
+        context 'when referencing from parent group' do
           let(:parent_group) { create(:group) }
 
           before do
@@ -496,8 +503,10 @@ RSpec.describe API::Epics, :aggregate_failures, feature_category: :portfolio_man
       it_behaves_like 'response with extra date fields'
     end
 
-    context 'filtering before a specific date' do
-      let!(:epic) { create(:epic, group: group, created_at: Date.new(2000, 1, 1), updated_at: Date.new(2000, 1, 1)) }
+    context 'when filtering before a specific date' do
+      let_it_be(:epic) do
+        create(:epic, group: group, created_at: Date.new(2000, 1, 1), updated_at: Date.new(2000, 1, 1))
+      end
 
       before do
         stub_licensed_features(epics: true)
@@ -516,8 +525,8 @@ RSpec.describe API::Epics, :aggregate_failures, feature_category: :portfolio_man
       end
     end
 
-    context 'filtering after a specific date' do
-      let!(:epic) { create(:epic, group: group, created_at: 1.week.from_now, updated_at: 1.week.from_now) }
+    context 'when filtering after a specific date' do
+      let_it_be(:epic) { create(:epic, group: group, created_at: 1.week.from_now, updated_at: 1.week.from_now) }
 
       before do
         stub_licensed_features(epics: true)
@@ -537,10 +546,10 @@ RSpec.describe API::Epics, :aggregate_failures, feature_category: :portfolio_man
     end
 
     context 'with hierarchy params' do
-      let(:subgroup) { create(:group, parent: group) }
-      let(:subgroup2) { create(:group, parent: subgroup) }
-      let!(:subgroup_epic) { create(:epic, group: subgroup) }
-      let!(:subgroup2_epic) { create(:epic, group: subgroup2) }
+      let_it_be(:subgroup) { create(:group, parent: group) }
+      let_it_be(:subgroup2) { create(:group, parent: subgroup) }
+      let_it_be(:subgroup_epic) { create(:epic, group: subgroup) }
+      let_it_be(:subgroup2_epic) { create(:epic, group: subgroup2) }
 
       let(:url) { "/groups/#{subgroup.id}/epics" }
 
@@ -562,11 +571,11 @@ RSpec.describe API::Epics, :aggregate_failures, feature_category: :portfolio_man
     end
 
     context 'with pagination params' do
+      let_it_be(:epic1) { create(:epic, group: group, created_at: 3.days.ago) }
+      let_it_be(:epic2) { create(:epic, group: group, created_at: 2.days.ago) }
+      let_it_be(:epic3) { create(:epic, group: group, created_at: 1.day.ago) }
       let(:page) { 1 }
       let(:per_page) { 2 }
-      let!(:epic1) { create(:epic, group: group, created_at: 3.days.ago) }
-      let!(:epic2) { create(:epic, group: group, created_at: 2.days.ago) }
-      let!(:epic3) { create(:epic, group: group, created_at: 1.day.ago) }
 
       before do
         stub_licensed_features(epics: true)
@@ -588,7 +597,7 @@ RSpec.describe API::Epics, :aggregate_failures, feature_category: :portfolio_man
         it_behaves_like 'paginated API endpoint'
       end
 
-      context 'viewing the second page' do
+      context 'when viewing the second page' do
         let(:expected) { [epic2.id, epic1.id] }
         let(:page) { 2 }
 
@@ -703,12 +712,13 @@ RSpec.describe API::Epics, :aggregate_failures, feature_category: :portfolio_man
     it_behaves_like 'error requests'
 
     context 'when epics feature is enabled' do
+      before_all { group.add_developer(user) }
+
       before do
         # TODO: remove threshold after epic-work item sync
         # issue: https://gitlab.com/gitlab-org/gitlab/-/issues/438295
         allow(Gitlab::QueryLimiting::Transaction).to receive(:threshold).and_return(142)
         stub_licensed_features(epics: true, subepics: true, epic_colors: true)
-        group.add_developer(user)
       end
 
       it_behaves_like 'POST request permissions for admin mode' do
@@ -720,6 +730,24 @@ RSpec.describe API::Epics, :aggregate_failures, feature_category: :portfolio_man
           post api(url, user), params: { description: 'epic description' }
 
           expect(response).to have_gitlab_http_status(:bad_request)
+        end
+      end
+
+      context 'when the epic type is disabled' do
+        where(:flag_enabled) { [true, false] }
+
+        with_them do
+          before do
+            disable_epic_type(enforced: flag_enabled)
+          end
+
+          it 'does not create the epic' do
+            expect { post api(url, user), params: params }.not_to change { Epic.count }
+
+            expect(response).to have_gitlab_http_status(:bad_request)
+            expect(json_response['message'])
+              .to eq('base' => [['Work item type Epic is disabled or archived for this project or group.']])
+          end
         end
       end
 
@@ -737,16 +765,12 @@ RSpec.describe API::Epics, :aggregate_failures, feature_category: :portfolio_man
         end
 
         it 'exposes parent information' do
-          post api(url, user), params: params
-
           expect(json_response['parent_id']).to eq(parent_epic.id)
           expect(json_response['parent_iid']).to eq(parent_epic.iid)
           expect(json_response['_links']['parent']).to end_with("/api/v4/groups/#{parent_epic.group.id}/epics/#{parent_epic.iid}")
         end
 
         it 'create system notes for new relation' do
-          post api(url, user), params: params
-
           new_epic = Epic.last
 
           expect(new_epic.notes.where(note: "added #{parent_epic.work_item.to_reference} as parent item").count).to eq(1)
@@ -899,7 +923,7 @@ RSpec.describe API::Epics, :aggregate_failures, feature_category: :portfolio_man
         end
       end
 
-      context 'setting created_at' do
+      context 'when setting created_at' do
         let(:creation_time) { 2.weeks.ago }
         let(:params) { { title: 'new epic', created_at: creation_time } }
 
@@ -975,8 +999,8 @@ RSpec.describe API::Epics, :aggregate_failures, feature_category: :portfolio_man
   end
 
   describe 'PUT /groups/:id/epics/:epic_iid' do
+    let_it_be(:epic2) { create(:epic, group: group) }
     let(:url) { "/groups/#{group.path}/epics/#{epic.iid}" }
-    let!(:epic2) { create(:epic, group: group) }
     let(:params) do
       {
         title: 'new title',
@@ -1035,13 +1059,40 @@ RSpec.describe API::Epics, :aggregate_failures, feature_category: :portfolio_man
         end
       end
 
+      context 'when the user reaches the work item update limit', :freeze_time, :clean_gitlab_redis_rate_limiting do
+        before_all { group.add_developer(user) }
+
+        before do
+          stub_application_setting(work_item_update_limit: 1)
+        end
+
+        it 'returns 429 and keeps the epic unchanged' do
+          put api(url, user), params: { title: 'first title' }
+          expect(response).to have_gitlab_http_status(:ok)
+
+          put api(url, user), params: { title: 'second title' }
+
+          expect(response).to have_gitlab_http_status(:too_many_requests)
+          expect(epic.reload.title).to eq('first title')
+        end
+
+        it 'does not throttle another user' do
+          other_user = create(:user, developer_of: group)
+
+          put api(url, user), params: { title: 'first title' }
+          put api(url, other_user), params: { title: 'second title' }
+
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+      end
+
       context 'when the request is correct' do
+        before_all { group.add_developer(user) }
+
         before do
           # TODO: reduce threshold after epic-work item sync
           # issue: https://gitlab.com/gitlab-org/gitlab/-/issues/438295
           allow(Gitlab::QueryLimiting::Transaction).to receive(:threshold).and_return(195)
-
-          group.add_developer(user)
         end
 
         context 'with basic params' do
@@ -1086,7 +1137,7 @@ RSpec.describe API::Epics, :aggregate_failures, feature_category: :portfolio_man
           put api(url, user), params: params
 
           expect(response).to have_gitlab_http_status(:ok)
-          json_response = Gitlab::Json.parse(response.body)
+          json_response = ::Gitlab::Json::SafeParser.parse(response.body)
           expect(json_response['title']).to include 'new title'
           expect(json_response['description']).to include 'new description'
           expect(json_response['labels']).to be_empty
@@ -1152,7 +1203,7 @@ RSpec.describe API::Epics, :aggregate_failures, feature_category: :portfolio_man
           end
         end
 
-        context 'setting updated_at' do
+        context 'when setting updated_at' do
           let(:update_time) { 1.week.ago }
 
           it 'ignores the given update time when run by another user' do
@@ -1256,7 +1307,7 @@ RSpec.describe API::Epics, :aggregate_failures, feature_category: :portfolio_man
 
             expect(response).to have_gitlab_http_status(:bad_request)
 
-            json = Gitlab::Json.parse(response.body)
+            json = ::Gitlab::Json::SafeParser.parse(response.body)
             expect(json['message']['base']).to include("Something went wrong")
           end
         end
@@ -1292,9 +1343,7 @@ RSpec.describe API::Epics, :aggregate_failures, feature_category: :portfolio_man
       end
 
       context 'when the request is correct' do
-        before do
-          group.add_owner(user)
-        end
+        before_all { group.add_owner(user) }
 
         it 'returns 204 status' do
           delete api(url, user)
@@ -1306,6 +1355,13 @@ RSpec.describe API::Epics, :aggregate_failures, feature_category: :portfolio_man
           epic
 
           expect { delete api(url, user) }.to change { Epic.count }.from(1).to(0)
+        end
+
+        it 'returns 403 forbidden error without delete_epic' do
+          stub_ability(user, epic, delete_epic: false)
+
+          expect { delete api(url, user) }.not_to change { Epic.count }
+          expect(response).to have_gitlab_http_status(:forbidden)
         end
 
         it_behaves_like 'authorizing granular token permissions', :delete_epic do

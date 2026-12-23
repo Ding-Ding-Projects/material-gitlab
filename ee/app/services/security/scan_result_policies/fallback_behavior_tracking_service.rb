@@ -29,13 +29,7 @@ module Security
         :update_approvals_service
 
       def policy_approval_rules
-        rules = merge_request.approval_rules
-
-        if Feature.enabled?(:deprecate_scan_result_policies, project)
-          rules.with_approval_policy_rule
-        else
-          rules.with_scan_result_policy_read
-        end
+        merge_request.approval_rules.with_approval_policy_rule
       end
 
       def track!

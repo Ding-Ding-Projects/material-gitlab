@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require_dependency 'vulnerabilities/base_state_transition_service'
-
 module Vulnerabilities
   class RevertToDetectedService < BaseStateTransitionService
     REVERT_PARAMS = { resolved_by: nil, resolved_at: nil, dismissed_by: nil, dismissed_at: nil, confirmed_by: nil, confirmed_at: nil, auto_resolved: false }.freeze
@@ -20,6 +18,10 @@ module Vulnerabilities
 
     def can_transition?
       !@vulnerability.detected?
+    end
+
+    def required_permission
+      :revert_vulnerability
     end
   end
 end

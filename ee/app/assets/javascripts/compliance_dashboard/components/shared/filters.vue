@@ -90,14 +90,6 @@ export default {
       this.$emit('submit', []);
     },
   },
-  i18n: {
-    placeholder: __('Search or filter results…'),
-    updatePopoverTitle: s__('ComplianceReport|Update filtered results?'),
-    updatePopoverContent: s__(
-      'ComplianceReport|Do you want to refresh the filtered results to include your change?',
-    ),
-    updatePopoverAction: s__('ComplianceReport|Update result'),
-  },
 };
 </script>
 
@@ -110,13 +102,15 @@ export default {
       show-close-button
       placement="bottomright"
       triggers="manual"
-      :title="$options.i18n.updatePopoverTitle"
+      :title="s__('ComplianceReport|Update filtered results?')"
       @hidden="$emit('update-popover-hidden')"
     >
-      {{ $options.i18n.updatePopoverContent }}
+      {{
+        s__('ComplianceReport|Do you want to refresh the filtered results to include your change?')
+      }}
       <div class="gl-mt-4">
         <gl-button size="small" category="primary" variant="confirm" @click="onFilterSubmit()">
-          {{ $options.i18n.updatePopoverAction }}
+          {{ s__('ComplianceReport|Update result') }}
         </gl-button>
         <gl-button
           size="small"
@@ -133,7 +127,7 @@ export default {
     </span>
     <gl-filtered-search
       :value="value"
-      :placeholder="$options.i18n.placeholder"
+      :placeholder="__('Search or filter results…')"
       :available-tokens="filterTokens"
       @submit="onFilterSubmit"
       @clear="handleFilterClear"

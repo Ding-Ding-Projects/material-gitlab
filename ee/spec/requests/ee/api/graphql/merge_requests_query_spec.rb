@@ -7,7 +7,7 @@ RSpec.describe "querying merge requests", feature_category: :code_review_workflo
   include MrResolverHelpers
 
   describe 'querying merge requests with a possible approver' do
-    let_it_be(:project, freeze: false) { create(:project, :repository) }
+    let_it_be(:project, freeze: false) { create(:project) }
     let_it_be(:other_user, freeze: false) { create(:user) }
     let_it_be(:current_user, freeze: false) { create(:user) }
     let_it_be(:common_attrs, freeze: false) do
@@ -47,9 +47,8 @@ RSpec.describe "querying merge requests", feature_category: :code_review_workflo
 
         create(:approval_merge_request_rule, merge_request: merge_request, name: 'another zoo', users: [other_user])
 
-        expectation = expect { results }
-
-        expectation.not_to exceed_query_limit(control)
+        expect { GitlabSchema.execute(query, context: { current_user: current_user }) }
+          .not_to exceed_query_limit(control)
       end
     end
 

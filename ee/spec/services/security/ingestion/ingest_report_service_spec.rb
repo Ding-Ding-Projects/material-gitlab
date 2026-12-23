@@ -49,5 +49,26 @@ RSpec.describe Security::Ingestion::IngestReportService, feature_category: :vuln
         expect(ingest_report).to eq([2])
       end
     end
+
+    # `SecApplicationRecord.transaction` without `requires_new: true` joins an open
+    # transaction, so a caller wrapping this chain would silently fold the namespace
+    # statistics commit back into the slice. `:delete` is required: with transactional
+    # fixtures the caller's transaction joins the test's and this passes either way.
+    context 'when invoking the slice service', :delete do
+      let(:observed) { [] }
+
+      before do
+        allow(Security::Ingestion::IngestReportSliceService).to receive(:execute) do
+          observed << SecApplicationRecord.connection.transaction_open?
+          []
+        end
+      end
+
+      it 'does so outside of any sec transaction' do
+        ingest_report
+
+        expect(observed).to all(be(false))
+      end
+    end
   end
 end

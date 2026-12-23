@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe BulkImports::Export, type: :model, feature_category: :importers do
+RSpec.describe BulkImports::Export, feature_category: :importers do
   using RSpec::Parameterized::TableSyntax
 
   describe 'constants' do
@@ -35,7 +35,7 @@ RSpec.describe BulkImports::Export, type: :model, feature_category: :importers d
 
     context 'when associated with a group' do
       it 'is valid' do
-        export = build(:bulk_import_export, group: build(:group), project: nil)
+        export = build(:bulk_import_export, group: build_stubbed(:group), project: nil)
 
         expect(export).to be_valid
       end
@@ -56,6 +56,73 @@ RSpec.describe BulkImports::Export, type: :model, feature_category: :importers d
         expect(export).not_to be_valid
         expect(export.errors).to include(:relation)
       end
+    end
+
+    context 'when exporting memberships' do
+      it 'rejects group members for direct transfer' do
+        export = build(:bulk_import_export, relation: 'members')
+
+        expect(export).to be_invalid
+      end
+
+      it 'allows group members for offline transfer' do
+        export = build(:bulk_import_export, offline_export: build_stubbed(:offline_export), relation: 'members')
+
+        expect(export).to be_valid
+      end
+
+      it 'rejects project members for direct transfer' do
+        export = build(
+          :bulk_import_export,
+          group: nil,
+          project: build(:project),
+          relation: 'project_members'
+        )
+
+        expect(export).to be_invalid
+      end
+
+      it 'allows project members for offline transfer' do
+        export = build(
+          :bulk_import_export,
+          group: nil,
+          project: build(:project),
+          offline_export: build_stubbed(:offline_export),
+          relation: 'project_members'
+        )
+
+        expect(export).to be_valid
+      end
+    end
+  end
+
+  describe '.fail_stale!', :freeze_time do
+    it 'fails matching exports without running the parent failure callback', :aggregate_failures do
+      offline_export = create(:offline_export, :started)
+      group = create(:group)
+      pending_export = create(:bulk_import_export, :pending, group: group, offline_export: offline_export,
+        relation: 'labels', updated_at: 3.days.ago)
+      started_export = create(:bulk_import_export, :started, group: group, offline_export: offline_export,
+        relation: 'milestones', updated_at: 3.days.ago)
+      finished_export = create(:bulk_import_export, :finished, group: group, offline_export: offline_export,
+        relation: 'badges', updated_at: 3.days.ago)
+      unrelated_export = create(:bulk_import_export, :started, updated_at: 3.days.ago)
+      preserved_attributes = [finished_export, unrelated_export].map(&:attributes)
+      failed_at = 1.hour.ago
+
+      affected = described_class.for_offline_export_in_progress(offline_export)
+        .fail_stale!(error: 'Export timed out', updated_at: failed_at)
+
+      expect(affected).to eq(2)
+      expect([pending_export, started_export].map(&:reload)).to all(
+        have_attributes(status_name: :failed, error: 'Export timed out', updated_at: failed_at)
+      )
+      expect([finished_export, unrelated_export].map { |export| export.reload.attributes }).to eq(preserved_attributes)
+      expect(offline_export.reload.has_failures?).to be(false)
+    end
+
+    it 'returns zero for an empty scope' do
+      expect(described_class.none.fail_stale!(error: 'Export timed out', updated_at: Time.current)).to eq(0)
     end
   end
 
@@ -302,7 +369,7 @@ RSpec.describe BulkImports::Export, type: :model, feature_category: :importers d
   describe '#portable' do
     context 'when associated with project' do
       it 'returns project' do
-        export = create(:bulk_import_export, project: create(:project), group: nil)
+        export = build_stubbed(:bulk_import_export, project: build_stubbed(:project), group: nil)
 
         expect(export.portable).to be_instance_of(Project)
       end
@@ -310,7 +377,7 @@ RSpec.describe BulkImports::Export, type: :model, feature_category: :importers d
 
     context 'when associated with group' do
       it 'returns group' do
-        export = create(:bulk_import_export)
+        export = build_stubbed(:bulk_import_export)
 
         expect(export.portable).to be_instance_of(Group)
       end
@@ -320,7 +387,7 @@ RSpec.describe BulkImports::Export, type: :model, feature_category: :importers d
   describe '#config' do
     context 'when associated with project' do
       it 'returns project config' do
-        export = create(:bulk_import_export, project: create(:project), group: nil)
+        export = build_stubbed(:bulk_import_export, project: build_stubbed(:project), group: nil)
 
         expect(export.config).to be_instance_of(BulkImports::FileTransfer::ProjectConfig)
       end
@@ -328,7 +395,7 @@ RSpec.describe BulkImports::Export, type: :model, feature_category: :importers d
 
     context 'when associated with group' do
       it 'returns group config' do
-        export = create(:bulk_import_export)
+        export = build_stubbed(:bulk_import_export)
 
         expect(export.config).to be_instance_of(BulkImports::FileTransfer::GroupConfig)
       end
@@ -337,17 +404,51 @@ RSpec.describe BulkImports::Export, type: :model, feature_category: :importers d
 
   describe '#remove_existing_upload!' do
     context 'when upload exists' do
-      it 'removes the upload' do
-        export = create(:bulk_import_export)
-        upload = create(:bulk_import_export_upload, export: export)
-        upload.update!(export_file: fixture_file_upload('spec/fixtures/bulk_imports/gz/labels.ndjson.gz'))
+      let(:export) { create(:bulk_import_export) }
+      let!(:upload) { create(:bulk_import_export_upload, :with_export_file, export: export) }
 
-        expect_any_instance_of(BulkImports::ExportUpload) do |upload|
-          expect(upload).to receive(:remove_export_file!)
-          expect(upload).to receive(:save!)
-        end
+      it 'removes the upload, its record and its file', :aggregate_failures do
+        file = upload.export_file.path
+
+        expect { export.remove_existing_upload! }
+          .to change { BulkImports::ExportUpload.exists?(upload.id) }.from(true).to(false)
+          .and change { Upload.for_model_type_and_id(BulkImports::ExportUpload, upload.id).count }.from(1).to(0)
+          .and change { File.exist?(file) }.from(true).to(false)
+
+        expect(export.upload).to be_nil
+      end
+
+      it 'stores the next file under a new path' do
+        old_path = upload.export_file.path
 
         export.remove_existing_upload!
+        new_upload = create(:bulk_import_export_upload, :with_export_file, export: export)
+
+        expect(new_upload.export_file.path).not_to eq(old_path)
+        expect(File.basename(new_upload.export_file.path)).to eq(File.basename(old_path))
+      end
+    end
+
+    context 'when the upload is in object storage' do
+      let(:export) { create(:bulk_import_export) }
+      let(:connection) { ::Fog::Storage.new(BulkImports::ExportUploader.object_store_credentials) }
+      let(:upload) { create(:bulk_import_export_upload, :with_export_file, export: export) }
+
+      before do
+        stub_uploads_object_storage(BulkImports::ExportUploader, direct_upload: true)
+      end
+
+      it 'removes the upload, its record and its remote file', :aggregate_failures do
+        key = upload.export_file.path
+
+        expect(upload.export_file.file_storage?).to be(false)
+        expect(connection.get_object('uploads', key)[:body]).not_to be_nil
+
+        expect { export.remove_existing_upload! }
+          .to change { BulkImports::ExportUpload.exists?(upload.id) }.from(true).to(false)
+          .and change { Upload.for_model_type_and_id(BulkImports::ExportUpload, upload.id).count }.from(1).to(0)
+
+        expect { connection.get_object('uploads', key) }.to raise_error(Excon::Error::NotFound)
       end
     end
 
@@ -356,6 +457,99 @@ RSpec.describe BulkImports::Export, type: :model, feature_category: :importers d
         export = build(:bulk_import_export)
 
         expect { export.remove_existing_upload! }.not_to change { export.upload }
+      end
+    end
+  end
+
+  describe '#remove_existing_batches!' do
+    let(:export) { create(:bulk_import_export) }
+    let(:batch) { create(:bulk_import_export_batch, export: export, upload: nil) }
+    let!(:batch_upload) { create(:bulk_import_export_upload, :with_export_file, export: export, batch: batch) }
+    let!(:export_upload) { create(:bulk_import_export_upload, :with_export_file, export: export) }
+
+    let(:batch_uploads) { Upload.for_model_type_and_id(BulkImports::ExportUpload, batch_upload.id) }
+    let(:export_uploads) { Upload.for_model_type_and_id(BulkImports::ExportUpload, export_upload.id) }
+
+    it 'removes the batches with their export uploads, uploads and files', :sidekiq_inline, :aggregate_failures do
+      file = batch_uploads.first.absolute_path
+
+      expect { export.remove_existing_batches! }
+        .to change { export.batches.count }.from(1).to(0)
+        .and change { BulkImports::ExportUpload.exists?(batch_upload.id) }.from(true).to(false)
+        .and change { batch_uploads.count }.from(1).to(0)
+        .and change { File.exist?(file) }.from(true).to(false)
+    end
+
+    it 'keeps the upload of the export itself', :sidekiq_inline do
+      expect { export.remove_existing_batches! }.to not_change { export_uploads.count }.from(1)
+    end
+
+    context 'when the batches span multiple chunks' do
+      let!(:other_batch_upload) do
+        create(:bulk_import_export_upload, :with_export_file, export: export,
+          batch: create(:bulk_import_export_batch, export: export, batch_number: 2, upload: nil))
+      end
+
+      let(:batch_uploads) { Upload.for_model_type_and_id(BulkImports::ExportUpload, [batch_upload.id, other_batch_upload.id]) }
+
+      before do
+        stub_const('BulkImports::Export::BATCHES_BATCH_SIZE', 1)
+      end
+
+      it 'removes all the batches and their uploads', :sidekiq_inline, :aggregate_failures do
+        expect { export.remove_existing_batches! }
+          .to change { export.batches.count }.from(2).to(0)
+          .and change { batch_uploads.count }.from(2).to(0)
+      end
+    end
+  end
+
+  describe '#destroy' do
+    let(:export) { create(:bulk_import_export) }
+    let(:batch) { create(:bulk_import_export_batch, export: export, upload: nil) }
+    let!(:batch_upload) { create(:bulk_import_export_upload, :with_export_file, export: export, batch: batch) }
+    let!(:export_upload) { create(:bulk_import_export_upload, :with_export_file, export: export) }
+
+    let(:uploads) { Upload.for_model_type_and_id(BulkImports::ExportUpload, [batch_upload.id, export_upload.id]) }
+
+    it 'removes the uploads and files of the export and its batches', :sidekiq_inline, :aggregate_failures do
+      files = uploads.map(&:absolute_path)
+
+      expect { export.destroy! }
+        .to change { uploads.count }.from(2).to(0)
+        .and change { files.count { |file| File.exist?(file) } }.from(2).to(0)
+    end
+
+    it 'deletes the files only after the transaction commits', :sidekiq_inline do
+      files = uploads.map(&:absolute_path)
+
+      described_class.transaction do
+        export.destroy!
+
+        expect(files.count { |file| File.exist?(file) }).to eq(2)
+      end
+
+      expect(files.count { |file| File.exist?(file) }).to eq(0)
+    end
+
+    context 'when the batches span multiple chunks' do
+      let!(:other_batch_upload) do
+        create(:bulk_import_export_upload, :with_export_file, export: export,
+          batch: create(:bulk_import_export_batch, export: export, batch_number: 2, upload: nil))
+      end
+
+      let(:uploads) { Upload.for_model_type_and_id(BulkImports::ExportUpload, [batch_upload.id, other_batch_upload.id, export_upload.id]) }
+
+      before do
+        stub_const('BulkImports::Export::BATCHES_BATCH_SIZE', 1)
+      end
+
+      it 'removes all of them', :sidekiq_inline, :aggregate_failures do
+        files = uploads.map(&:absolute_path)
+
+        expect { export.destroy! }
+          .to change { uploads.count }.from(3).to(0)
+          .and change { files.count { |file| File.exist?(file) } }.from(3).to(0)
       end
     end
   end
@@ -380,13 +574,13 @@ RSpec.describe BulkImports::Export, type: :model, feature_category: :importers d
 
   describe '#offline?' do
     context 'when associated to an offline export' do
-      subject(:export) { create(:bulk_import_export, :offline) }
+      subject(:export) { build_stubbed(:bulk_import_export, :offline) }
 
       it { is_expected.to be_offline }
     end
 
     context 'when not associated to an offline export' do
-      subject(:export) { create(:bulk_import_export) }
+      subject(:export) { build_stubbed(:bulk_import_export) }
 
       it { is_expected.not_to be_offline }
     end
@@ -394,13 +588,13 @@ RSpec.describe BulkImports::Export, type: :model, feature_category: :importers d
 
   describe '#import_source' do
     context 'when associated to an offline export' do
-      subject(:export) { create(:bulk_import_export, :offline) }
+      subject(:export) { build_stubbed(:bulk_import_export, :offline) }
 
       it { expect(export.import_source).to eq(Import::SOURCE_OFFLINE_TRANSFER) }
     end
 
     context 'when not associated to an offline export' do
-      subject(:export) { create(:bulk_import_export) }
+      subject(:export) { build_stubbed(:bulk_import_export) }
 
       it { expect(export.import_source).to eq(Import::SOURCE_DIRECT_TRANSFER) }
     end
@@ -415,7 +609,7 @@ RSpec.describe BulkImports::Export, type: :model, feature_category: :importers d
     end
 
     with_them do
-      subject(:export) { build(:bulk_import_export, status) }
+      subject(:export) { build_stubbed(:bulk_import_export, status) }
 
       it 'returns the expected result' do
         expect(export.completed?).to eq(expected_result)

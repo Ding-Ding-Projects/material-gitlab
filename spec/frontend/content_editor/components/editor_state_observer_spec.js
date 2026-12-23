@@ -65,25 +65,34 @@ describe('content_editor/components/editor_state_observer', () => {
     });
   });
 
-  it.each(['focus', 'blur'])('emits `%s` when the tiptap editor emits it', async (event) => {
-    buildWrapper();
+  describe.each(['focus', 'blur'])('when the tiptap editor emits `%s`', (event) => {
+    beforeEach(async () => {
+      buildWrapper();
 
-    await emitEditorEvent({ tiptapEditor, event });
+      await emitEditorEvent({ tiptapEditor, event });
+    });
 
-    expect(wrapper.emitted(event)).toHaveLength(1);
+    it('emits it', () => {
+      expect(wrapper.emitted(event)).toHaveLength(1);
+    });
   });
 
-  it.each`
+  describe.each`
     event            | listener
     ${ALERT_EVENT}   | ${() => onAlertListener}
     ${KEYDOWN_EVENT} | ${() => onKeydownListener}
-  `('listens to $event event in the eventBus object', ({ event, listener }) => {
+  `('when $event event is emitted in the eventBus object', ({ event, listener }) => {
     const args = {};
 
-    buildWrapper();
+    beforeEach(() => {
+      buildWrapper();
 
-    eventHub.$emit(event, args);
-    expect(listener()).toHaveBeenCalledWith(args);
+      eventHub.$emit(event, args);
+    });
+
+    it('listens to it', () => {
+      expect(listener()).toHaveBeenCalledWith(args);
+    });
   });
 
   describe('when component is destroyed', () => {

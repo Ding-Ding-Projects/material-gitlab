@@ -3,21 +3,26 @@
 module Projects
   module Security
     class PoliciesController < Projects::ApplicationController
+      include ContinueParams
       include GovernUsageProjectTracking
       include SecurityPoliciesPermissions
 
       before_action :authorize_read_security_orchestration_policies!, except: :edit
       before_action :ensure_security_policy_project_is_available!, only: :edit
       before_action :authorize_modify_security_policy!, only: :edit
+      before_action :ensure_policy_type_is_available!, only: [:new, :edit]
       before_action :validate_policy_configuration, only: :edit
 
       before_action do
-        push_frontend_feature_flag(:security_attributes_policy_scope, project.group)
-        push_force_frontend_feature_flag(:dependency_firewall_phase1,
-          ::Security::DependencyFirewall::Availability.feature_flag_enabled?(project.group))
-        push_frontend_feature_flag(:security_policies_malware_attribute, project.group)
+        push_force_frontend_feature_flag(:dependency_firewall_access,
+          ::Security::DependencyFirewall::Availability.access_enabled?(project.group))
+        push_force_frontend_feature_flag(:dependency_firewall_package_version,
+          ::Security::DependencyFirewall::Availability.package_version_enabled?(project.group))
+        push_force_frontend_feature_flag(:dependency_firewall_age_rule,
+          ::Security::DependencyFirewall::Availability.age_rule_enabled?(project.group))
+        push_force_frontend_feature_flag(:dependency_firewall_fallback_behavior,
+          ::Security::DependencyFirewall::Availability.fallback_behavior_enabled?(project.group))
         push_frontend_feature_flag(:security_policy_eligible_projects_dropdown, project.group)
-        push_frontend_feature_flag(:scheduled_pipeline_execution_policies, project.group)
       end
 
       feature_category :security_policy_management
@@ -31,6 +36,7 @@ module Projects
 
       def new
         @policy_type = policy_params[:type]
+        @cancel_path = continue_params[:to]
       end
 
       def edit
@@ -65,19 +71,19 @@ module Projects
           type: @policy_type
         ).execute
 
-        if result[:status] == :error
-          case result[:invalid_component]
-          when :policy_project
-            redirect_to project_path(policy_configuration.security_policy_management_project)
-          when :policy_yaml
-            policy_management_project = policy_configuration.security_policy_management_project
-            policy_path = File.join(policy_management_project.default_branch,
-              ::Security::OrchestrationPolicyConfiguration::POLICY_PATH)
+        return unless result[:status] == :error
 
-            redirect_to project_blob_path(policy_management_project, policy_path), alert: result[:message]
-          else
-            redirect_to project_security_policies_path(project), alert: result[:message]
-          end
+        case result[:invalid_component]
+        when :policy_project
+          redirect_to project_path(policy_configuration.security_policy_management_project)
+        when :policy_yaml
+          policy_management_project = policy_configuration.security_policy_management_project
+          policy_path = File.join(policy_management_project.default_branch,
+            ::Security::OrchestrationPolicyConfiguration::POLICY_PATH)
+
+          redirect_to project_blob_path(policy_management_project, policy_path), alert: result[:message]
+        else
+          redirect_to project_security_policies_path(project), alert: result[:message]
         end
       end
 

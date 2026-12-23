@@ -25,13 +25,26 @@ class NotificationRecipient
     @notification_setting ||= find_notification_setting
   end
 
+  def notification_setting_sources
+    [@project, @group&.self_and_ancestors_asc, nil].flatten
+  end
+
+  # The address this recipient's notifications go to. Memoized because builders
+  # read it before they reset the user's notification settings.
+  #
+  # @return [String, nil]
+  def notification_email
+    user.notification_email_for(@group)
+  end
+  strong_memoize_attr :notification_email
+
   def notification_level
     @notification_level ||= notification_setting&.level&.to_sym
   end
 
   def notifiable?
     return false if composite_identity_enforced?
-    return false unless user.can?(:receive_notifications)
+    return false unless Ability.allowed?(user, :receive_notifications)
     return false if emails_disabled?
     return false if own_activity?
 
@@ -111,10 +124,12 @@ class NotificationRecipient
   end
 
   def email_blocked?
-    recipient_email = user.notification_email_for(@group)
+    # The failure counters are only ever written while handling a Mailgun webhook, which is
+    # rejected with a 406 unless Mailgun events are enabled, so nothing can have set them.
+    return false unless Gitlab::CurrentSettings.mailgun_events_enabled?
 
-    Gitlab::ApplicationRateLimiter.peek(:permanent_email_failure, scope: recipient_email) ||
-      Gitlab::ApplicationRateLimiter.peek(:temporary_email_failure, scope: recipient_email)
+    Gitlab::ApplicationRateLimiter.peek(:permanent_email_failure, scope: { email: notification_email }) ||
+      Gitlab::ApplicationRateLimiter.peek(:temporary_email_failure, scope: { email: notification_email })
   end
 
   def has_access?
@@ -122,15 +137,15 @@ class NotificationRecipient
       break true if @skip_read_ability
 
       if @project
-        break false unless user.can?(:read_project, @project)
+        break false unless Ability.allowed?(user, :read_project, @project)
       else
-        break false unless user.can?(:read_cross_project)
+        break false unless Ability.allowed?(user, :read_cross_project)
       end
 
       break true unless read_ability
       break true unless DeclarativePolicy.has_policy?(@target)
 
-      user.can?(read_ability, @target)
+      Ability.allowed?(user, read_ability, @target)
     end
   end
 

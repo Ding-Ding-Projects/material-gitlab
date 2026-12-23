@@ -9,6 +9,7 @@ module Sbom
     data_consistency :always
 
     feature_category :dependency_management
+    concurrency_limit -> { 10 }
 
     def handle_event(event)
       args = project_ids(event).zip

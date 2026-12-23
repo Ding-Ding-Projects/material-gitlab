@@ -19,7 +19,7 @@ RSpec.describe Packages::Npm::CreatePackageService, feature_category: :package_r
     let(:version) { '1.0.1' }
 
     let(:params) do
-      Gitlab::Json.parse(fixture_file('packages/npm/payload.json')
+      Gitlab::Json::SafeParser.parse(fixture_file('packages/npm/payload.json')
           .gsub('@root/npm-test', package_name)
           .gsub('1.0.1', version)).with_indifferent_access
     end
@@ -203,7 +203,9 @@ RSpec.describe Packages::Npm::CreatePackageService, feature_category: :package_r
 
     context 'when package already exists' do
       let(:package_name) { "@#{namespace.path}/my_package" }
-      let!(:existing_package) { create(:npm_package, project: project, name: package_name, version: '1.0.1') }
+      let!(:existing_package) do
+        create(:npm_package, project: project, name: package_name, version: '1.0.1', without_package_files: true)
+      end
 
       it_behaves_like 'returning an error service response', message: 'Package already exists.' do
         it { is_expected.to have_attributes reason: :package_already_exists }
@@ -303,6 +305,22 @@ RSpec.describe Packages::Npm::CreatePackageService, feature_category: :package_r
       end
     end
 
+    context 'without versions' do
+      let(:params) { super().except(:versions) }
+
+      it_behaves_like 'returning an error service response', message: 'Version is empty.' do
+        it { is_expected.to have_attributes reason: :invalid_parameter }
+      end
+    end
+
+    context 'with null versions' do
+      let(:params) { super().merge(versions: nil) }
+
+      it_behaves_like 'returning an error service response', message: 'Version is empty.' do
+        it { is_expected.to have_attributes reason: :invalid_parameter }
+      end
+    end
+
     context 'with empty versions' do
       let(:params) { super().merge!({ versions: {} }) }
 
@@ -336,6 +354,26 @@ RSpec.describe Packages::Npm::CreatePackageService, feature_category: :package_r
       let(:params) { super().merge({ _attachments: { "#{package_name}-#{version}.tgz" => { data: '' } } }) }
 
       it_behaves_like 'returning an error service response', message: 'Attachment data is empty.' do
+        it { is_expected.to have_attributes reason: :invalid_parameter }
+      end
+    end
+
+    context 'with the attachment under a different file name' do
+      let(:params) do
+        super().tap do |params|
+          params[:_attachments] = { "my-app-#{version}.tgz" => params[:_attachments].each_value.first }
+        end
+      end
+
+      it_behaves_like 'returning an error service response', message: 'Attachment is missing.' do
+        it { is_expected.to have_attributes reason: :invalid_parameter }
+      end
+    end
+
+    context 'without attachments' do
+      let(:params) { super().except(:_attachments) }
+
+      it_behaves_like 'returning an error service response', message: 'Attachment is missing.' do
         it { is_expected.to have_attributes reason: :invalid_parameter }
       end
     end
@@ -421,7 +459,7 @@ RSpec.describe Packages::Npm::CreatePackageService, feature_category: :package_r
     let(:version) { '1.0.1' }
 
     let(:params) do
-      Gitlab::Json.parse(
+      Gitlab::Json::SafeParser.parse(
         fixture_file('packages/npm/payload.json')
           .gsub('@root/npm-test', package_name)
           .gsub('1.0.1', version)
@@ -453,7 +491,7 @@ RSpec.describe Packages::Npm::CreatePackageService, feature_category: :package_r
     def create_packages_with_versions(project, user, params)
       with_threads do |i|
         # Modify the package's version
-        modified_params = Gitlab::Json.parse(params.to_json
+        modified_params = Gitlab::Json::SafeParser.parse(params.to_json
           .gsub(version, "1.0.#{i}")).with_indifferent_access
 
         described_class.new(project, user, modified_params).execute

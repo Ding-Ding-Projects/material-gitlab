@@ -6,6 +6,8 @@ module Types
     class CustomizableStandardPermissionType < ::Types::MemberRoles::CustomizablePermissionType
       graphql_name 'CustomizableStandardPermission'
 
+      authorize_granular_token parent_authorizes: :read_member_role
+
       field :requirements,
         type: [Types::Members::CustomizableStandardPermissionsEnum],
         null: true,

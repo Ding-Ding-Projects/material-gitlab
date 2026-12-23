@@ -3,6 +3,7 @@ import { GlTabs, GlTab, GlAlert, GlSprintf, GlLink } from '@gitlab/ui';
 import Tracking from '~/tracking';
 import { s__, sprintf } from '~/locale';
 import { helpPagePath } from '~/helpers/help_page_helper';
+import PageHeading from '~/vue_shared/components/page_heading.vue';
 import {
   CLUSTERS_TABS,
   CERTIFICATE_TAB,
@@ -20,12 +21,6 @@ const trackingMixin = Tracking.mixin({ label: EVENT_LABEL_TABS });
 
 export default {
   name: 'ClustersMainView',
-  i18n: {
-    alertTitle: s__('ClusterAgents|%{agentName} successfully created'),
-    alertText: s__(
-      'ClusterAgents|Optionally, for additional configuration settings, a %{linkStart}configuration file%{linkEnd} can be created in the repository. You can do so within the default branch by creating the file at: %{codeStart}.gitlab/agents/%{agentName}/config.yaml%{codeEnd}',
-    ),
-  },
   configurationDocsLink: helpPagePath('user/clusters/agent/install/_index', {
     anchor: 'create-an-agent-configuration-file',
   }),
@@ -40,6 +35,7 @@ export default {
     Clusters,
     Agents,
     InstallAgentModal,
+    PageHeading,
   },
   mixins: [trackingMixin],
   inject: ['displayClusterAgents', 'certificateBasedClustersEnabled', 'isGroup'],
@@ -65,14 +61,19 @@ export default {
       return this.certificateBasedClustersEnabled ? clusterTabs : [AGENT_TAB];
     },
     alertTitle() {
-      return sprintf(this.$options.i18n.alertTitle, {
+      return sprintf(s__('ClusterAgents|%{agentName} successfully created'), {
         agentName: this.newAgentName,
       });
     },
     alertText() {
-      return sprintf(this.$options.i18n.alertText, {
-        agentName: this.newAgentName,
-      });
+      return sprintf(
+        s__(
+          'ClusterAgents|Optionally, for additional configuration settings, a %{linkStart}configuration file%{linkEnd} can be created in the repository. You can do so within the default branch by creating the file at: %{codeStart}.gitlab/agents/%{agentName}/config.yaml%{codeEnd}',
+        ),
+        {
+          agentName: this.newAgentName,
+        },
+      );
     },
   },
   watch: {
@@ -112,12 +113,13 @@ export default {
 </script>
 <template>
   <div>
-    <gl-tabs
-      v-model="selectedTabIndex"
-      sync-active-tab-with-query-params
-      nav-class="gl-grow gl-items-center"
-      lazy
-    >
+    <page-heading :heading="__('Kubernetes clusters')">
+      <template #actions>
+        <clusters-actions />
+      </template>
+    </page-heading>
+
+    <gl-tabs v-model="selectedTabIndex" sync-active-tab-with-query-params lazy>
       <gl-tab
         v-for="(tab, idx) in availableTabs"
         :key="idx"
@@ -153,10 +155,6 @@ export default {
           </template>
         </component>
       </gl-tab>
-
-      <template #tabs-end>
-        <clusters-actions />
-      </template>
     </gl-tabs>
     <install-agent-modal
       v-if="!isGroup"

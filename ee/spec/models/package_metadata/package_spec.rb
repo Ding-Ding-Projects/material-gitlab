@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe PackageMetadata::Package, type: :model, feature_category: :software_composition_analysis do
+RSpec.describe PackageMetadata::Package, feature_category: :software_composition_analysis do
   using RSpec::Parameterized::TableSyntax
 
   describe 'enums' do
@@ -46,8 +46,8 @@ RSpec.describe PackageMetadata::Package, type: :model, feature_category: :softwa
           specify { expect(license_ids).to eq(expected_license_ids) }
 
           context 'when prefix `v` is present in input_version' do
-            # Regex (/\A(?![v])/i, 'v') appends v if not present
-            subject(:license_ids) { package.license_ids_for(version: input_version.sub(/\A(?![v])/i, 'v')) }
+            # Regex (/\A(?!v)/i, 'v') appends v if not present
+            subject(:license_ids) { package.license_ids_for(version: input_version.sub(/\A(?!v)/i, 'v')) }
 
             specify { expect(license_ids).to eq(expected_license_ids) }
           end
@@ -104,6 +104,48 @@ RSpec.describe PackageMetadata::Package, type: :model, feature_category: :softwa
         end
       end
 
+      context 'and the other licenses list golang versions without the `v` prefix' do
+        let(:package) do
+          build_stubbed(:pm_package, name: 'go.opentelemetry.io/otel', purl_type: 'golang',
+            licenses: [default, '0.0.1', '1.37.1', [[first_other_license, ['1.20.0', '1.47.0']]]])
+        end
+
+        subject(:license_ids) { package.license_ids_for(version: input_version) }
+
+        where(:input_version, :expected_license_ids) do
+          'v1.47.0' | ref(:first_other_license)
+          'v1.20.0' | ref(:first_other_license)
+          '1.47.0'  | ref(:first_other_license)
+          'v1.30.0' | ref(:default)
+        end
+
+        with_them do
+          specify { expect(license_ids).to eq(expected_license_ids) }
+        end
+      end
+
+      context 'and the input version is a golang pseudo-version' do
+        let(:package) do
+          build_stubbed(:pm_package, name: 'github.com/golang/groupcache', purl_type: 'golang',
+            licenses: [default, '0.0.0-2013072401030.6-6dad98a78370', '0.0.0-2024112921072.6-2c02b8208cf8', []])
+        end
+
+        subject(:license_ids) { package.license_ids_for(version: 'v0.0.0-20210331224755-41bb18bfe9da') }
+
+        specify { expect(license_ids).to eq(default) }
+      end
+
+      context 'and the input version has zero-padded segments' do
+        let(:package) do
+          build_stubbed(:pm_package, name: 'tzdata', purl_type: 'pypi',
+            licenses: [default, '2021.08.01', '2021.06.06', []])
+        end
+
+        subject(:license_ids) { package.license_ids_for(version: '2021.08.01') }
+
+        specify { expect(license_ids).to eq(default) }
+      end
+
       context 'and the given version causes semver_dialects to raise an exception while parsing' do
         let(:package) do
           build_stubbed(:pm_package, name: "cliui", purl_type: "npm", licenses: [default, lowest, highest, other])
@@ -129,6 +171,49 @@ RSpec.describe PackageMetadata::Package, type: :model, feature_category: :softwa
         it 'returns an empty array' do
           expect(package.license_ids_for(version: "1.0.0")).to eq([])
         end
+      end
+    end
+  end
+
+  describe '#version_known?' do
+    let(:default) { [5, 7] }
+    let(:highest) { '0.0.3' }
+    let(:lowest) { '0.0.1' }
+    let(:other) { [[[2, 4], ['v0.0.4']]] }
+
+    subject(:version_known) { package.version_known?(version: input_version) }
+
+    context 'when licenses are present' do
+      where(:test_case_name, :purl_type, :lowest_version, :highest_version, :input_version, :expected) do
+        'matches a version in other licenses' | 'npm'   | lowest | highest | 'v0.0.4'        | true
+        'is between the lowest and highest'   | 'npm'   | lowest | highest | '0.0.2'         | true
+        'is higher than the highest version'  | 'npm'   | lowest | highest | '9.9.9'         | false
+        'is lower than the lowest version'    | 'npm'   | lowest | highest | '0.0.0'         | false
+        'does not match the version format'   | 'maven' | nil    | nil     | 'not-a-version' | false
+      end
+
+      with_them do
+        let(:package) do
+          build_stubbed(:pm_package, name: "cliui", purl_type: purl_type,
+            licenses: [default, lowest_version, highest_version, other])
+        end
+
+        specify { expect(version_known).to eq(expected) }
+      end
+    end
+
+    context 'when licenses are not present' do
+      where(:test_case_name, :licenses, :input_version, :expected) do
+        'licenses are nil, version is parseable'     | nil | '0.0.2'         | true
+        'licenses are nil, version is unparseable'   | nil | 'not-a-version' | false
+        'licenses are nil, version is nil'           | nil | nil             | false
+        'licenses are empty, version is parseable'   | []  | '0.0.2'         | true
+      end
+
+      with_them do
+        let(:package) { build_stubbed(:pm_package, name: "cliui", purl_type: "npm", licenses: licenses) }
+
+        specify { expect(version_known).to eq(expected) }
       end
     end
   end
@@ -159,7 +244,7 @@ RSpec.describe PackageMetadata::Package, type: :model, feature_category: :softwa
           'default nil'                     | false | nil         | lowest      | highest     | other
           'default not arr'                 | false | 's'         | lowest      | highest     | other
           'default arr elts not ints'       | false | ['s']       | lowest      | highest     | other
-          'default empty arr'               | false | []          | lowest      | highest     | other
+          'default empty arr'               | true  | []          | lowest      | highest     | other
           'default num elts up to max'      | true  | ([1] * 200) | lowest      | highest     | other
           'default num elts exceed max'     | false | ([1] * 201) | lowest      | highest     | other
           'lowest nil'                      | true  | default     | nil         | highest     | other

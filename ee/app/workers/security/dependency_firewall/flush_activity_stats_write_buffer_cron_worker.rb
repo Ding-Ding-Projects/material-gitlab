@@ -44,14 +44,16 @@ module Security
           status: status,
           flushed_buckets: flushed_buckets,
           discarded_buckets: discarded_buckets,
-          remaining_buckets: remaining_buckets
+          remaining_buckets: remaining_buckets,
+          buffered_buckets: write_buffer.live_size
         })
       rescue Gitlab::ExclusiveLeaseHelpers::FailedToObtainLockError
         log_extra_metadata_on_done(:result, {
           status: :lease_taken,
           flushed_buckets: 0,
           discarded_buckets: 0,
-          remaining_buckets: write_buffer.staged_size
+          remaining_buckets: write_buffer.staged_size,
+          buffered_buckets: write_buffer.live_size
         })
       end
 
@@ -69,10 +71,7 @@ module Security
         flush_rows_individually(rows, runtime_limiter)
       end
 
-      # One dead project or rule otherwise fails every bucket in the batch. Retrying row by row
-      # lets PostgreSQL arbitrate each one, with no liveness query to race against a concurrent
-      # delete: a count whose references are gone is discarded, since ON DELETE CASCADE would
-      # remove its row anyway.
+      # A dead reference fails every retry; PostgreSQL arbitrates each row and dead buckets are discarded.
       def flush_rows_individually(rows, runtime_limiter)
         flushed = 0
         discarded = 0
@@ -88,11 +87,18 @@ module Security
           flushed += 1
         rescue ActiveRecord::InvalidForeignKey
           write_buffer.remove_staged([row])
+          log_discarded_bucket(row)
 
           discarded += 1
         end
 
         [flushed, discarded]
+      end
+
+      def log_discarded_bucket(row)
+        logger.warn(
+          structured_payload(message: 'Discarded activity stats bucket with dead references', **row)
+        )
       end
 
       def write_buffer

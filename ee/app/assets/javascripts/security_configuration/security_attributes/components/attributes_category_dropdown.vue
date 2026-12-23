@@ -82,7 +82,7 @@ export default {
   mounted() {
     this.selectedIds = this.selectedAttributesInCategory.map((a) => a.id || a);
   },
-  destroyed() {
+  unmounted() {
     this.debouncedSearch.cancel();
   },
   methods: {

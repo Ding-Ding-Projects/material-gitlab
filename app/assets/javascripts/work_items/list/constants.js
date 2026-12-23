@@ -53,6 +53,7 @@ export const ISSUE_REFERENCE = /^#\d+$/;
 export const MAX_LIST_SIZE = 10;
 export const PARAM_ASSIGNEE_ID = 'assignee_id';
 export const PARAM_FIRST_PAGE_SIZE = 'first_page_size';
+export const PARAM_GROUP_BY = 'group_by';
 export const PARAM_LAST_PAGE_SIZE = 'last_page_size';
 export const PARAM_PAGE_AFTER = 'page_after';
 export const PARAM_PAGE_BEFORE = 'page_before';
@@ -354,7 +355,7 @@ export const filtersMap = {
   },
   [TOKEN_TYPE_TYPE]: {
     [API_PARAM]: {
-      [NORMAL_FILTER]: 'types',
+      [NORMAL_FILTER]: 'workItemTypeIds',
     },
     [URL_PARAM]: {
       [OPERATOR_IS]: {
@@ -747,6 +748,7 @@ export const savedViewFilters = {
     type: TOKEN_TYPE_SUBSCRIBED,
     operator: OPERATOR_IS,
   },
+  // Delete `types` once https://gitlab.com/gitlab-org/gitlab/-/work_items/596878 is complete
   types: {
     type: TOKEN_TYPE_TYPE,
     operator: OPERATOR_IS,

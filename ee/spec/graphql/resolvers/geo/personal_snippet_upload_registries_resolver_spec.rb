@@ -3,5 +3,5 @@
 require 'spec_helper'
 
 RSpec.describe Resolvers::Geo::PersonalSnippetUploadRegistriesResolver, feature_category: :geo_replication do
-  it_behaves_like 'a Geo registries resolver', :geo_personal_snippet_upload_registry
+  it_behaves_like 'a Geo registries resolver'
 end

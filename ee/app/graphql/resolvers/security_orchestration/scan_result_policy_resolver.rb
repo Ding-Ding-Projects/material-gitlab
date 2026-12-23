@@ -6,6 +6,14 @@ module Resolvers
       include ResolvesOrchestrationPolicy
       include ConstructApprovalPolicies
 
+      # A project namespace is checked on its project, as Types::NamespaceType does.
+      authorize_granular_token permissions: :read_security_policy,
+        boundaries: [
+          { boundary: :itself, boundary_type: :project },
+          { boundary: :project, boundary_type: :project },
+          { boundary: :itself, boundary_type: :group }
+        ]
+
       type Types::SecurityOrchestration::ScanResultPolicyType, null: true
 
       argument :relationship, ::Types::SecurityOrchestration::SecurityPolicyRelationTypeEnum,
@@ -24,7 +32,7 @@ module Resolvers
         default_value: false
 
       def resolve(**args)
-        policies = ::Security::ScanResultPoliciesFinder.new(context[:current_user], object,
+        policies = ::Security::ScanResultPoliciesFinder.new(context[:current_user], project,
           args.merge(include_invalid: true)).execute
         construct_scan_result_policies(policies)
       end

@@ -105,7 +105,7 @@ RSpec.shared_examples 'active context code indexing integration' do
       last_queued_item = repository.initial_indexing_last_queued_item
       allow(Ai::ActiveContext::Collections::Code).to receive_messages(
         indexing?: true,
-        search: ['id' => last_queued_item, 'embeddings_v1' => double]
+        search: [{ 'id' => last_queued_item, 'embeddings_v1' => double }]
       )
 
       Ai::ActiveContext::Code::MarkRepositoryAsReadyEventWorker.new.handle_event(nil)

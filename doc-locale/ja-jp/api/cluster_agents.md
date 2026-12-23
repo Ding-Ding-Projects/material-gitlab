@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: KubernetesエージェントAPI
 ---
 
@@ -30,7 +30,7 @@ title: KubernetesエージェントAPI
 GET /projects/:id/cluster_agents
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性 | 型              | 必須  | 説明                                                                                                     |
 |-----------|-------------------|-----------|-----------------------------------------------------------------------------------------------------------------|
@@ -110,7 +110,7 @@ curl \
 GET /projects/:id/cluster_agents/:agent_id
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性  | 型              | 必須 | 説明                                                                                                     |
 |------------|-------------------|----------|-----------------------------------------------------------------------------------------------------------------|
@@ -174,7 +174,7 @@ curl \
 POST /projects/:id/cluster_agents
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性 | 型              | 必須 | 説明                                                                                                     |
 |-----------|-------------------|----------|-----------------------------------------------------------------------------------------------------------------|
@@ -240,7 +240,7 @@ curl --request POST \
 DELETE /projects/:id/cluster_agents/:agent_id
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性  | 型              | 必須 | 説明                                                                                                     |
 |------------|-------------------|----------|-----------------------------------------------------------------------------------------------------------------|

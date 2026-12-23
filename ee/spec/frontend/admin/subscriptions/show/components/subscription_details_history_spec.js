@@ -121,18 +121,22 @@ describe('Subscription Details History', () => {
   });
 
   describe('plan cell formatting', () => {
-    it.each`
+    describe.each`
       hasGitlabCreditsAddOn | expectedText
       ${true}               | ${'Free with GitLab Credits'}
       ${false}              | ${'Free'}
     `(
-      'shows "$expectedText" when hasGitlabCreditsAddOn is $hasGitlabCreditsAddOn',
+      'when hasGitlabCreditsAddOn is $hasGitlabCreditsAddOn',
       ({ hasGitlabCreditsAddOn, expectedText }) => {
-        createComponent({
-          subscriptionList: [{ ...subscriptionPastHistory[1], hasGitlabCreditsAddOn }],
+        beforeEach(() => {
+          createComponent({
+            subscriptionList: [{ ...subscriptionPastHistory[1], hasGitlabCreditsAddOn }],
+          });
         });
 
-        expect(wrapper.findByTestId('subscription-cell-plan').text()).toBe(expectedText);
+        it(`shows "${expectedText}"`, () => {
+          expect(wrapper.findByTestId('subscription-cell-plan').text()).toBe(expectedText);
+        });
       },
     );
   });

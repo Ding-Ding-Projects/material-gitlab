@@ -9,6 +9,7 @@ query getNamespaceSavedView($fullPath: ID!, $id: WorkItemsSavedViewsSavedViewID!
         description
         filters
         sort
+        displaySettings
       }
     }
   }

@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Package Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: パッケージレジストリ内のNuGetパッケージ
 ---
 
@@ -46,7 +46,7 @@ NuGetが認証情報を処理する方法により、パッケージレジスト
 
 パッケージをパッケージレジストリに公開およびインストールするには、パッケージのソースとしてパッケージレジストリを追加する必要があります。
 
-前提要件: 
+前提条件: 
 
 - あなたのGitLabのユーザー名
 - 認証トークン（次のセクションではパーソナルアクセストークンを想定しています）
@@ -320,7 +320,7 @@ Visual Studioでパッケージレジストリをソースとして追加する�
 
 ## パッケージを公開する {#publish-a-package}
 
-前提要件: 
+前提条件: 
 
 - パッケージレジストリを[ソース](#add-the-package-registry-as-a-source-for-nuget-packages)としてセットアップします。
 - [NuGetパッケージ用のGitLabプロジェクトエンドポイント](#with-the-project-endpoint)を設定します。
@@ -335,7 +335,7 @@ Visual Studioでパッケージレジストリをソースとして追加する�
 
 ### NuGet CLIを使用 {#with-nuget-cli}
 
-前提要件: 
+前提条件: 
 
 - [NuGet CLIで作成されたNuGetパッケージ](https://learn.microsoft.com/en-us/nuget/create-packages/creating-a-package)。
 
@@ -364,7 +364,7 @@ nuget push MyPackage.1.0.0.nupkg -Source gitlab
 
 {{< /history >}}
 
-前提要件:
+前提条件:
 
 - [.NET CLIで作成されたNuGetパッケージ](https://learn.microsoft.com/en-us/nuget/create-packages/creating-a-package-dotnet-cli)。
 
@@ -410,7 +410,7 @@ dotnet nuget push MyPackage.1.0.0.nupkg --source https://gitlab.example.com/api/
 
 {{< /history >}}
 
-前提要件:
+前提条件:
 
 - [プロジェクトエンドポイント](#with-the-project-endpoint)を使用するソース。
 
@@ -566,7 +566,7 @@ GitLab CI/CDでNuGetパッケージをプッシュする場合は、パーソナ
 
 GitLabパッケージレジストリには、同じ名前とバージョンの複数のパッケージを含めることができます。重複するパッケージをインストールすると、最後にプッシュされたパッケージが取得されます。
 
-前提要件:
+前提条件:
 
 - パッケージレジストリを[ソース](#add-the-package-registry-as-a-source-for-nuget-packages)としてセットアップします。
 - [NuGetパッケージにGitLabエンドポイント](#use-the-gitlab-endpoint-for-nuget-packages)を使用する
@@ -623,7 +623,7 @@ dotnet add package <package_id> \
 
 {{< /history >}}
 
-前提要件:
+前提条件:
 
 - Chocolateyの[v2フィードソース](#with-the-project-endpoint)。
 - NuGet v2フィードを使用してパッケージをインストールまたはアップグレードする場合は、バージョンを指定する必要があります。
@@ -678,7 +678,7 @@ choco upgrade MyPackage -Source gitlab -Version 1.0.3
 
 {{< /alert >}}
 
-前提要件:
+前提条件:
 
 - プロジェクトで[メンテナー](../../permissions.md#project-members-permissions)以上のロールを持っている必要があります。
 - パッケージ名とバージョンの両方を持っている必要があります。

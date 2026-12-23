@@ -67,7 +67,7 @@ RSpec.describe Banzai::Filter::References::DesignReferenceFilter, feature_catego
 
   describe '#call' do
     describe 'feature flags' do
-      context 'design management is not enabled' do
+      context 'when design management is not enabled' do
         before do
           enable_design_management(false)
         end
@@ -78,7 +78,7 @@ RSpec.describe Banzai::Filter::References::DesignReferenceFilter, feature_catego
   end
 
   %w[pre style].each do |elem|
-    context "wrapped in a block <#{elem}/>" do
+    context "when wrapped in a block <#{elem}/>" do
       let(:input_text) { "<#{elem}>Design #{url_for_design(design)}</#{elem}>" }
 
       it_behaves_like 'a no-op filter'
@@ -129,7 +129,7 @@ RSpec.describe Banzai::Filter::References::DesignReferenceFilter, feature_catego
   end
 
   describe '#data_attributes_for' do
-    let(:subject) { filter_instance.data_attributes_for(input_text, project, design) }
+    subject { filter_instance.data_attributes_for(input_text, project, design) }
 
     it 'includes expected attributes' do
       is_expected.to include(
@@ -141,12 +141,12 @@ RSpec.describe Banzai::Filter::References::DesignReferenceFilter, feature_catego
     end
   end
 
-  context 'internal reference' do
+  context 'with an internal reference' do
     it_behaves_like 'a reference containing an element node'
 
     it_behaves_like 'a good link reference'
 
-    context 'the filename contains invalid characters' do
+    context 'when the filename contains invalid characters' do
       where(:filename) do
         [
           ['with some spaces.png'],
@@ -163,13 +163,13 @@ RSpec.describe Banzai::Filter::References::DesignReferenceFilter, feature_catego
       end
     end
 
-    context 'the reference is to a non-existent design' do
+    context 'when the reference is to a non-existent design' do
       let(:design_url) { url_for_design(build(:design, issue: issue)) }
 
       it_behaves_like 'a no-op filter'
     end
 
-    context 'design management is disabled for the referenced project' do
+    context 'when design management is disabled for the referenced project' do
       let(:public_issue) { create(:issue, project: project_with_no_lfs) }
       let(:design) { create(:design, :with_versions, issue: public_issue) }
 
@@ -185,7 +185,7 @@ RSpec.describe Banzai::Filter::References::DesignReferenceFilter, feature_catego
     end
   end
 
-  context 'cross-project / cross-namespace complete reference' do
+  context 'with a cross-project / cross-namespace complete reference' do
     let(:design) { design_proj_2 }
 
     it_behaves_like 'a reference containing an element node'
@@ -196,7 +196,7 @@ RSpec.describe Banzai::Filter::References::DesignReferenceFilter, feature_catego
       expect(doc.css('a').first.attr('href')).to eq(design_url)
     end
 
-    context 'design management is disabled for that project' do
+    context 'when design management is disabled for that project' do
       let(:design) { create(:design, project: project_with_no_lfs) }
 
       it_behaves_like 'a no-op filter'
@@ -212,7 +212,7 @@ RSpec.describe Banzai::Filter::References::DesignReferenceFilter, feature_catego
       expect(doc.css('a').first.attr('class')).to eq 'gfm gfm-design has-tooltip'
     end
 
-    context 'the reference is invalid' do
+    context 'when the reference is invalid' do
       let(:design_url) { url_for_design(design).gsub(/jpg/, 'gif') }
 
       it_behaves_like 'a no-op filter'

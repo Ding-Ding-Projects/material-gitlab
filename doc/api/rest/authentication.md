@@ -1,7 +1,7 @@
 ---
 stage: Developer Experience
 group: API Platform
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "Authenticate with the GitLab REST API by using OAuth 2.0, access, and job tokens."
 title: REST API authentication
 ---
@@ -40,14 +40,56 @@ status code of `401`:
 }
 ```
 
+If the access token is valid but lacks the scope an endpoint requires, GitLab returns an
+`insufficient_scope` error with a status code of `403`.
+The response body and the `WWW-Authenticate` header both list the scopes that can authorize the request.
+The token needs one of these scopes, not all of them.
+A scope that an endpoint accepts only for some requests is listed only for those requests.
+For example, most endpoints accept the `read_api` scope only for `GET` and `HEAD` requests.
+A request to `GET /namespaces` with a token that has only the `read_user` scope returns this header:
+
+```plaintext
+WWW-Authenticate: Bearer realm="Protected by OAuth 2.0", error="insufficient_scope", error_description="The request requires higher privileges than provided by the access token.", scope="api read_api"
+```
+
+The MCP server endpoints, `/api/v4/mcp` and `/api/v4/orbit/mcp`, answer instead with the challenge
+they send when a request has no token.
+The challenge has the realm `GitLab`, the scope that an OAuth client requests for the endpoint
+(`mcp` or `mcp_orbit`), and the endpoint's protected resource metadata URL in `resource_metadata`.
+An expired, revoked, or unknown token gets the same challenge with the `invalid_token` error.
+For an `insufficient_scope` error, the challenge lists the same scopes as the response body.
+If the token has none of the scopes that the endpoint accepts:
+
+- `/api/v4/mcp` lists only `mcp`, the one scope that it accepts.
+- `/api/v4/orbit/mcp` lists every scope that it accepts, starting with `mcp_orbit`.
+
+A request to `/api/v4/mcp` with a token that has only the `api` scope returns this header:
+
+```plaintext
+WWW-Authenticate: Bearer realm="GitLab", error="insufficient_scope", error_description="The request requires higher privileges than provided by the access token.", scope="mcp", resource_metadata="https://gitlab.example.com/.well-known/oauth-protected-resource/api/v4/mcp"
+```
+
 > [!note]
 > Deploy tokens can't be used with the GitLab public API. For details, see
 > [Deploy Tokens](../../user/project/deploy_tokens/_index.md).
 
+## Rate limits
+
+GitLab rate limits requests to the REST API. Authenticated requests receive a higher allowance than
+anonymous requests.
+
+On GitLab.com, allowances depend on your subscription plan. For more information, see
+[GitLab.com rate limits](../../user/gitlab_com/rate_limits.md).
+
+When you exceed a rate limit, GitLab returns a `429 Too Many Requests` response with a
+`Retry-After` header that tells you how long to wait. For the full list of rate limit headers, see
+[response headers](../../administration/settings/user_and_ip_rate_limits.md#response-headers).
+
 ## OAuth 2.0 tokens
 
 You can use an [OAuth 2.0 token](../oauth2.md) to authenticate with the API by passing it in either
-the `access_token` parameter or the `Authorization` header.
+the `access_token` parameter or the `Authorization` header, but not both. Requests that include the
+token in both places return `400 Bad Request`.
 
 Example of using the OAuth 2.0 token in a parameter:
 

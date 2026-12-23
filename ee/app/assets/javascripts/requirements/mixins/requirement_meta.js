@@ -48,7 +48,7 @@ export default {
       return this.requirement?.userPermissions.updateRequirement;
     },
     canArchive() {
-      return this.requirement?.userPermissions.adminRequirement;
+      return this.requirement?.userPermissions.updateRequirement;
     },
   },
 };

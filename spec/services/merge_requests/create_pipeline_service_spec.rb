@@ -4,6 +4,7 @@ require 'spec_helper'
 
 RSpec.describe MergeRequests::CreatePipelineService, :clean_gitlab_redis_cache, feature_category: :code_review_workflow do
   include ProjectForksHelper
+  include RepoHelpers
 
   let_it_be_with_refind(:project) { create(:project, :repository) }
   let_it_be(:user) { create(:user, developer_of: project) }
@@ -129,7 +130,9 @@ RSpec.describe MergeRequests::CreatePipelineService, :clean_gitlab_redis_cache, 
 
         context 'when source branch is protected' do
           context 'when actor does not have permission to update the protected branch in target project' do
-            let!(:protected_branch) { create(:protected_branch, name: merge_request.source_branch, project: merge_request.target_project) }
+            let!(:protected_branch) do
+              create(:protected_branch, name: merge_request.source_branch, project: merge_request.target_project)
+            end
 
             it 'creates a detached pipeline in the target project' do
               expect(response).to be_success
@@ -138,7 +141,9 @@ RSpec.describe MergeRequests::CreatePipelineService, :clean_gitlab_redis_cache, 
           end
 
           context 'when actor has permission to update the protected branch in target project' do
-            let!(:protected_branch) { create(:protected_branch, :developers_can_merge, name: merge_request.source_branch, project: project) }
+            let!(:protected_branch) do
+              create(:protected_branch, :developers_can_merge, name: merge_request.source_branch, project: project)
+            end
 
             it 'creates a pipeline in the target project' do
               expect(response.payload.project).to eq(project)
@@ -407,7 +412,106 @@ RSpec.describe MergeRequests::CreatePipelineService, :clean_gitlab_redis_cache, 
     end
   end
 
+  describe '#execute with checkout_sha' do
+    let(:pinned_sha) { sample_commit.id }
+    let(:params) { { checkout_sha: pinned_sha } }
+
+    subject(:response) { service.execute(merge_request) }
+
+    it 'passes checkout_sha to Ci::CreatePipelineService' do
+      expect(Ci::CreatePipelineService).to receive(:new).with(
+        anything, anything, a_hash_including(checkout_sha: pinned_sha)
+      ).and_call_original
+
+      response
+    end
+
+    it 'creates a pipeline using the pinned SHA rather than resolving the ref live' do
+      # The pipeline sha should reflect the pinned checkout_sha, not a live ref resolution
+      expect { response }.to change { Ci::Pipeline.count }.by(1)
+
+      pipeline = response.payload
+      expect(pipeline).to be_persisted
+      expect(pipeline.sha).to eq(pinned_sha)
+    end
+  end
+
+  describe '#execute with pipeline params' do
+    let(:variables_attributes) { [{ key: 'DEPLOY_ENV', value: 'staging' }] }
+    let(:inputs) { { 'job_name' => 'my-input-job' } }
+
+    subject(:response) { service.execute(merge_request) }
+
+    context 'when variables, inputs and execute options are provided' do
+      let(:params) do
+        { variables_attributes: variables_attributes, inputs: inputs, ignore_skip_ci: true }
+      end
+
+      it 'passes them to Ci::CreatePipelineService' do
+        expect(Ci::CreatePipelineService).to receive(:new).with(
+          anything, anything, a_hash_including(variables_attributes: variables_attributes)
+        ).and_wrap_original do |original, *args|
+          original.call(*args).tap do |ci_service|
+            expect(ci_service).to receive(:execute).with(
+              :merge_request_event,
+              merge_request: merge_request, ignore_skip_ci: true, inputs: inputs
+            ).and_return(ServiceResponse.success(payload: nil))
+          end
+        end
+
+        response
+      end
+    end
+
+    context 'when they are not provided' do
+      it 'leaves the Ci::CreatePipelineService defaults in place' do
+        expect_next_instance_of(Ci::CreatePipelineService) do |ci_service|
+          expect(ci_service).to receive(:execute)
+            .with(:merge_request_event, merge_request: merge_request)
+            .and_return(ServiceResponse.success(payload: nil))
+        end
+
+        response
+      end
+    end
+  end
+
   describe '#execute_async' do
+    it 'returns the ID of the merge request pipeline creation request', :clean_gitlab_redis_shared_state do
+      allow(MergeRequests::CreatePipelineWorker).to receive(:perform_async)
+
+      response = service.execute_async(merge_request)
+
+      request = Ci::PipelineCreation::Requests.for_merge_request(merge_request).first
+      expect(response).to be_success
+      expect(response.payload).to eq(request['id'])
+    end
+
+    context 'when variables and inputs are provided' do
+      let(:params) do
+        {
+          variables_attributes: [{ key: 'DEPLOY_ENV', value: 'staging', variable_type: 'env_var' }],
+          inputs: { 'job_name' => 'my-input-job' },
+          ignore_skip_ci: true
+        }
+      end
+
+      it 'enqueues them as native JSON types' do
+        expect(MergeRequests::CreatePipelineWorker).to receive(:perform_async) do |*args|
+          worker_params = args.last
+
+          expect([worker_params]).to param_containing_valid_native_json_types
+          expect(worker_params).to include(
+            'variables_attributes' => [{ 'key' => 'DEPLOY_ENV', 'value' => 'staging', 'variable_type' => 'env_var' }],
+            'inputs' => { 'job_name' => 'my-input-job' },
+            'ignore_skip_ci' => true
+          )
+        end
+
+        service.execute_async(merge_request)
+      end
+    end
+
     it 'queues a merge request pipeline creation and triggers GraphQL subscriptions' do
       expect(MergeRequests::CreatePipelineWorker).to receive(:perform_async).with(
         project.id, user.id, merge_request.id,
@@ -421,6 +525,31 @@ RSpec.describe MergeRequests::CreatePipelineService, :clean_gitlab_redis_cache, 
       expect(
         Ci::PipelineCreation::Requests.pipeline_creating_for_merge_request?(merge_request)
       ).to be_truthy
+    end
+
+    context 'when checkout_sha is provided in params' do
+      let(:pinned_sha) { 'abc123def456abc123def456abc123def456abc1' }
+      let(:params) { { checkout_sha: pinned_sha } }
+
+      it 'serialises the pinned checkout_sha into the worker job payload' do
+        expect(MergeRequests::CreatePipelineWorker).to receive(:perform_async).with(
+          project.id, user.id, merge_request.id,
+          hash_including('checkout_sha' => pinned_sha)
+        )
+
+        service.execute_async(merge_request)
+      end
+    end
+
+    context 'when checkout_sha is not provided' do
+      it 'falls back to diff_head_sha and serialises it into the worker job payload' do
+        expect(MergeRequests::CreatePipelineWorker).to receive(:perform_async).with(
+          project.id, user.id, merge_request.id,
+          hash_including('checkout_sha' => merge_request.diff_head_sha)
+        )
+
+        service.execute_async(merge_request)
+      end
     end
 
     it 'includes defer_request_completion in worker params' do

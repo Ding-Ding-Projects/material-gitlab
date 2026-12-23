@@ -24,11 +24,11 @@ module Gitlab
         end
 
         def passes_count
-          @urls.count { |url, errors| errors.empty? }
+          @urls.count { |_url, errors| errors.empty? }
         end
 
         def errors_count
-          @urls.sum { |url, errors| errors.size }
+          @urls.sum { |_url, errors| errors.size }
         end
 
         def set_error_message(error)

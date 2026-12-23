@@ -184,7 +184,7 @@ in a separate merge request before completing the below.
 | `admin_ability` | no | Boolean value to indicate whether this ability is checked at the admin level. |
 | `group_ability` | yes | Boolean value to indicate whether this ability is checked on group level. |
 | `enabled_for_group_access_levels` | if `group_ability = true` | The array of access levels that already have access to this custom ability in a group. See the section on [understanding logic for individual abilities](#understanding-logic-for-individual-abilities) for help on determining the base access level for an ability. This is for information only and has no impact on how custom roles operate.  |
-| `project_ability` | yes | Boolean value to whether this ability is checked on project level. |
+| `project_ability` | yes | Boolean value to indicate whether this ability is checked on project level. |
 | `enabled_for_project_access_levels` | if `project_ability = true` | The array of access levels that already have access to this custom ability in a project. See the section on [understanding logic for individual abilities](#understanding-logic-for-individual-abilities) for help on determining the base access level for an ability. This is for information only and has no impact on how custom roles operate.  |
 | `requirements` | no | The list of custom permissions this ability is dependent on. For instance `admin_vulnerability` is dependent on `read_vulnerability`. If none, then enter `[]`  |
 | `project_permissions` | if `project_ability = true` | List of permissions to enable when this custom ability is granted at the project level. These permissions are automatically applied in `ProjectPolicy` without needing to manually add policy rules. |
@@ -229,7 +229,7 @@ Remove the `wip:` key when the ability is ready to ship.
 
 ### Step 4: Define permissions in the YAML configuration file
 
-Permissions are defined declaratively in the YAML configuration file using the `project_permissions` and `group_permissions` fields. The system automatically generates policy rules from these definitions — you do not need to manually update `ProjectPolicy` or `GroupPolicy`.
+Permissions are defined declaratively in the YAML configuration file using the `project_permissions` and `group_permissions` fields. The system automatically generates policy rules from these definitions - you do not need to manually update `ProjectPolicy` or `GroupPolicy`.
 
 For example, if you are adding a `read_dependency` custom ability, your YAML file should include:
 
@@ -248,20 +248,18 @@ group_permissions:
 
 At startup, the system reads these YAML files and dynamically generates a `custom_role_enables_<ability>` condition and corresponding rule for each ability in both `GroupPolicy` and `ProjectPolicy`. When a user with a custom role that includes `read_dependency` accesses a project or group, the system automatically enables the permissions listed in `project_permissions` or `group_permissions` respectively.
 
-A custom ability can enable multiple permissions. For example, an ability that manages deploy tokens enables different permissions at the group and project levels:
+A custom ability can enable multiple permissions. For example, an ability that manages deploy tokens enables several permissions at the group and project levels:
 
 ```yaml
 # ee/config/custom_abilities/manage_deploy_tokens.yml
 group_permissions:
-  - manage_deploy_tokens
   - read_deploy_token
   - create_deploy_token
-  - destroy_deploy_token
+  - delete_deploy_token
 project_permissions:
-  - manage_deploy_tokens
   - read_deploy_token
   - create_deploy_token
-  - destroy_deploy_token
+  - delete_deploy_token
 ```
 
 Not all abilities need to be enabled on both levels. For instance, `admin_terraform_state` allows users to manage a project's Terraform state. It only needs `project_permissions` defined, not `group_permissions`.
@@ -359,7 +357,7 @@ Custom roles may impact [advanced search functionality](../../user/search/advanc
 Follow the [Contribute to the GitLab documentation](../documentation/_index.md) page to make the following changes to the documentation:
 
 - Update the list of custom abilities by running `bundle exec rake gitlab:custom_roles:compile_docs`
-- Update the GraphQL documentation by running `bundle exec rake gitlab:graphql:compile_docs`
+- Update the GraphQL documentation by running `bundle exec rake gitlab:graphql:update_all`
 
 ### Privilege escalation consideration
 

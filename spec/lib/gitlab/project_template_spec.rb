@@ -22,7 +22,7 @@ RSpec.describe Gitlab::ProjectTemplate, feature_category: :source_code_managemen
     context "when `preview` is `nil`" do
       subject { described_class.new('name', 'title', 'description', nil).project_host }
 
-      it { is_expected.to eq nil }
+      it { is_expected.to be_nil }
     end
   end
 
@@ -69,7 +69,7 @@ RSpec.describe Gitlab::ProjectTemplate, feature_category: :source_code_managemen
   describe 'validate all templates' do
     let_it_be(:admin) { create(:admin) }
 
-    described_class.all.each do |template|
+    described_class.all.to_a.each do |template|
       it "#{template.name} has a valid archive" do
         archive = template.archive_path
 

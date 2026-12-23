@@ -1,34 +1,32 @@
 import { GlButton, GlEmptyState, GlLoadingIcon } from '@gitlab/ui';
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
+import { useLocalStorageSpy } from 'helpers/local_storage_helper';
 import createMockApollo from 'helpers/mock_apollo_helper';
-import waitForPromises from 'helpers/wait_for_promises';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import waitForPromises from 'helpers/wait_for_promises';
 import PageHeading from '~/vue_shared/components/page_heading.vue';
 import ApplicationsIndex from 'ee/cd/components/applications_index.vue';
 import ApplicationCard from 'ee/cd/components/application_card.vue';
 import FilterBar from 'ee/cd/components/shared/filter_bar.vue';
+import ManageAccessPanel from 'ee/cd/components/manage_access_panel.vue';
 import NewApplicationPanel from 'ee/cd/components/new_application_panel.vue';
-import {
-  STATUS_AWAITING_APPROVAL,
-  STATUS_DEGRADED,
-  STATUS_DEPLOYING,
-  STATUS_HEALTHY,
-} from 'ee/cd/constants';
-import cdApplicationsQuery from 'ee/cd/graphql/cd_applications.query.graphql';
+import { VIEW_GRID, VIEW_LIST, VIEW_MODE_KEY } from 'ee/cd/constants';
+import cdApplicationsQuery from 'ee/cd/graphql/applications/cd_applications.query.graphql';
+
+useLocalStorageSpy();
 
 Vue.use(VueApollo);
 
 describe('ApplicationsIndex', () => {
   let wrapper;
 
-  const makeApplication = ({ id = '1', name = 'app-1', status = STATUS_HEALTHY } = {}) => ({
+  const makeApplication = ({ id = '1', name = 'app-1' } = {}) => ({
     id,
     name,
     description: 'description',
     lastDeployedAt: 'last deployed at',
     services: { count: 1 },
-    status,
   });
 
   const buildQueryResponse = (applications) => ({
@@ -45,9 +43,12 @@ describe('ApplicationsIndex', () => {
   const defaultQueryHandler = jest.fn().mockResolvedValue(buildQueryResponse([makeApplication()]));
 
   const findPageHeading = () => wrapper.findComponent(PageHeading);
-  const findNewApplicationButton = () => wrapper.findComponent(GlButton);
+  const findNewApplicationButton = () => wrapper.findComponentByTestId('new-application-button');
+  const findGridViewButton = () => wrapper.findComponentByTestId('grid-view-button');
+  const findListViewButton = () => wrapper.findComponentByTestId('list-view-button');
   const findApplicationCards = () => wrapper.findAllComponents(ApplicationCard);
   const findFilterBar = () => wrapper.findComponent(FilterBar);
+  const findManageAccessPanel = () => wrapper.findComponent(ManageAccessPanel);
   const findPanel = () => wrapper.findComponent(NewApplicationPanel);
   const findLoadingIcon = () => wrapper.findComponent(GlLoadingIcon);
   const findEmptyState = () => wrapper.findComponent(GlEmptyState);
@@ -78,23 +79,6 @@ describe('ApplicationsIndex', () => {
     expect(findApplicationCards()).toHaveLength(1);
   });
 
-  describe('FilterBar filter', () => {
-    describe.each([STATUS_AWAITING_APPROVAL, STATUS_DEGRADED, STATUS_DEPLOYING, STATUS_HEALTHY])(
-      'when selecting filter %s',
-      (status) => {
-        beforeEach(async () => {
-          createComponent();
-
-          await findFilterBar().vm.$emit('filter-selected', status);
-        });
-
-        it('makes a query to filter by %s', () => {
-          expect(defaultQueryHandler).toHaveBeenLastCalledWith({ search: '', statuses: status });
-        });
-      },
-    );
-  });
-
   describe('FilterBar search', () => {
     let queryHandler;
 
@@ -110,7 +94,7 @@ describe('ApplicationsIndex', () => {
 
     describe('on initial load', () => {
       it('queries with an empty search variable', () => {
-        expect(queryHandler).toHaveBeenCalledWith({ search: '', statuses: null });
+        expect(queryHandler).toHaveBeenCalledWith({ search: '' });
       });
     });
 
@@ -125,7 +109,7 @@ describe('ApplicationsIndex', () => {
       });
 
       it('refetches the query with the search variable', () => {
-        expect(queryHandler).toHaveBeenCalledWith({ search: 'my-app', statuses: null });
+        expect(queryHandler).toHaveBeenCalledWith({ search: 'my-app' });
       });
     });
 
@@ -136,7 +120,7 @@ describe('ApplicationsIndex', () => {
       });
 
       it('trims whitespace from the search variable', () => {
-        expect(queryHandler).toHaveBeenCalledWith({ search: 'my-app', statuses: null });
+        expect(queryHandler).toHaveBeenCalledWith({ search: 'my-app' });
       });
     });
   });
@@ -158,33 +142,78 @@ describe('ApplicationsIndex', () => {
       );
     });
 
-    it('opens when the "New application" button is clicked', async () => {
-      await findNewApplicationButton().vm.$emit('click');
+    describe('when the "New application" button is clicked', () => {
+      beforeEach(async () => {
+        await findNewApplicationButton().vm.$emit('click');
+      });
 
-      expect(findPanel().props('open')).toBe(true);
+      it('opens the new application panel', () => {
+        expect(findPanel().props('open')).toBe(true);
+      });
+
+      describe('when the panel emits close', () => {
+        beforeEach(async () => {
+          await findPanel().vm.$emit('close');
+        });
+
+        it('closes the new application panel', () => {
+          expect(findPanel().props('open')).toBe(false);
+        });
+      });
     });
 
-    it('closes when the panel emits close', async () => {
-      await findNewApplicationButton().vm.$emit('click');
+    describe('when the panel emits create', () => {
+      let queryHandler;
 
-      expect(findPanel().props('open')).toBe(true);
+      beforeEach(async () => {
+        queryHandler = jest.fn().mockResolvedValue(buildQueryResponse([makeApplication()]));
+        createComponent({ queryHandler });
+        await waitForPromises();
 
-      await findPanel().vm.$emit('close');
+        await findPanel().vm.$emit('create');
+        await waitForPromises();
+      });
 
-      expect(findPanel().props('open')).toBe(false);
+      it('refetches the applications', () => {
+        expect(queryHandler).toHaveBeenCalledTimes(2);
+      });
+    });
+  });
+
+  describe('manage access panel', () => {
+    beforeEach(async () => {
+      createComponent();
+      await waitForPromises();
     });
 
-    it('refetches the applications when the panel emits create', async () => {
-      const queryHandler = jest.fn().mockResolvedValue(buildQueryResponse([makeApplication()]));
-      createComponent({ queryHandler });
-      await waitForPromises();
+    it('is closed by default', () => {
+      expect(findManageAccessPanel().props('open')).toBe(false);
+      expect(findManageAccessPanel().props('application')).toBe(null);
+    });
 
-      expect(queryHandler).toHaveBeenCalledTimes(1);
+    describe('when a card emits manage-access', () => {
+      let application;
 
-      await findPanel().vm.$emit('create');
-      await waitForPromises();
+      beforeEach(async () => {
+        application = findApplicationCards().at(0).props('application');
 
-      expect(queryHandler).toHaveBeenCalledTimes(2);
+        await findApplicationCards().at(0).vm.$emit('manage-access');
+      });
+
+      it('opens the manage access panel with the selected application', () => {
+        expect(findManageAccessPanel().props('open')).toBe(true);
+        expect(findManageAccessPanel().props('application')).toBe(application);
+      });
+
+      describe('when the panel emits close', () => {
+        beforeEach(async () => {
+          await findManageAccessPanel().vm.$emit('close');
+        });
+
+        it('closes the manage access panel', () => {
+          expect(findManageAccessPanel().props('open')).toBe(false);
+        });
+      });
     });
   });
 
@@ -221,10 +250,14 @@ describe('ApplicationsIndex', () => {
         });
       });
 
-      it('opens the new application panel when the empty state action is clicked', async () => {
-        await findEmptyState().findComponent(GlButton).vm.$emit('click');
+      describe('when the empty state action is clicked', () => {
+        beforeEach(async () => {
+          await findEmptyState().findComponent(GlButton).vm.$emit('click');
+        });
 
-        expect(findPanel().props('open')).toBe(true);
+        it('opens the new application panel', () => {
+          expect(findPanel().props('open')).toBe(true);
+        });
       });
     });
 
@@ -245,24 +278,80 @@ describe('ApplicationsIndex', () => {
         });
       });
 
-      it('clears the search term and status filter when "Clear filters" is clicked', async () => {
-        await findEmptyState().findComponent(GlButton).vm.$emit('click');
+      describe('when "Clear filters" is clicked', () => {
+        beforeEach(async () => {
+          await findEmptyState().findComponent(GlButton).vm.$emit('click');
+        });
 
-        expect(findFilterBar().props('searchTerm')).toBe('');
-        expect(findFilterBar().props('selectedFilterId')).toBe(null);
+        it('clears the search term', () => {
+          expect(findFilterBar().props('searchTerm')).toBe('');
+        });
+      });
+    });
+  });
+
+  describe('view mode', () => {
+    describe('when nothing is stored in localStorage', () => {
+      beforeEach(() => {
+        createComponent();
+      });
+
+      it('defaults to grid view', () => {
+        expect(findGridViewButton().props('selected')).toBe(true);
+        expect(findListViewButton().props('selected')).toBe(false);
       });
     });
 
-    describe('when a status filter yields no results', () => {
-      beforeEach(async () => {
-        createComponent({ queryHandler: jest.fn().mockResolvedValue(buildQueryResponse([])) });
+    it('reads the persisted view mode from localStorage on load', () => {
+      localStorage.setItem(VIEW_MODE_KEY, VIEW_LIST);
+      createComponent();
 
-        await findFilterBar().vm.$emit('filter-selected', STATUS_DEGRADED);
+      expect(findGridViewButton().props('selected')).toBe(false);
+      expect(findListViewButton().props('selected')).toBe(true);
+    });
+
+    describe('when the list view button is clicked', () => {
+      beforeEach(async () => {
+        createComponent();
         await waitForPromises();
+
+        await findListViewButton().vm.$emit('click');
       });
 
-      it('shows the "no applications match your filters" empty state', () => {
-        expect(findEmptyState().props('title')).toBe('No applications match your filters');
+      it('selects the list view button and deselects the grid view button', () => {
+        expect(findListViewButton().props('selected')).toBe(true);
+        expect(findGridViewButton().props('selected')).toBe(false);
+      });
+
+      it('persists the list view to localStorage', () => {
+        expect(localStorage.setItem).toHaveBeenCalledWith(VIEW_MODE_KEY, VIEW_LIST);
+      });
+
+      it('passes isGridView as false to each application card', () => {
+        expect(findApplicationCards().at(0).props('isGridView')).toBe(false);
+      });
+    });
+
+    describe('when the grid view button is clicked after switching to list view', () => {
+      beforeEach(async () => {
+        localStorage.setItem(VIEW_MODE_KEY, VIEW_LIST);
+        createComponent();
+        await waitForPromises();
+
+        await findGridViewButton().vm.$emit('click');
+      });
+
+      it('selects the grid view button and deselects the list view button', () => {
+        expect(findGridViewButton().props('selected')).toBe(true);
+        expect(findListViewButton().props('selected')).toBe(false);
+      });
+
+      it('persists the grid view to localStorage', () => {
+        expect(localStorage.setItem).toHaveBeenCalledWith(VIEW_MODE_KEY, VIEW_GRID);
+      });
+
+      it('passes isGridView as true to each application card', () => {
+        expect(findApplicationCards().at(0).props('isGridView')).toBe(true);
       });
     });
   });

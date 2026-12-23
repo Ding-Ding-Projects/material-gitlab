@@ -25,6 +25,19 @@ module Search
         return unless repo.reset.failed?
 
         logger.info(build_structured_payload(message: 'Repository moved to failed', failed_repo_id: repo.id))
+        publish_index_marked_as_ready_event(repo)
+      end
+
+      private
+
+      def publish_index_marked_as_ready_event(repo)
+        return unless Feature.enabled?(:zoekt_chain_replica_ready_events, :instance)
+
+        index = repo.zoekt_index
+        return unless index.pending? || index.initializing?
+        return unless index.initializing_with_all_finished_repositories?
+
+        Gitlab::EventStore.publish(IndexMarkedAsReadyEvent.new(data: {}))
       end
     end
   end

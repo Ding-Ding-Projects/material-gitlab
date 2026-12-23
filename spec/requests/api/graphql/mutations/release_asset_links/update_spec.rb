@@ -61,6 +61,20 @@ RSpec.describe 'Updating an existing release asset link', feature_category: :rel
     end
   end
 
+  context 'when a granular token updates the link' do
+    let(:pat) do
+      create(:granular_pat, user: developer, boundary: ::Authz::Boundary.for(project),
+        permissions: %w[update_release_link])
+    end
+
+    it 'returns the link', :aggregate_failures do
+      post_graphql_mutation(mutation, token: { personal_access_token: pat })
+
+      expect(graphql_errors).to be_nil
+      expect(mutation_response[:link]).to include(name: mutation_arguments[:name], url: mutation_arguments[:url])
+    end
+  end
+
   it 'updates and existing release asset link and returns the updated link', :aggregate_failures do
     update_link
 

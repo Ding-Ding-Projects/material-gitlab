@@ -2,7 +2,7 @@ import ListboxInput from './listbox_input.vue';
 
 export default {
   component: ListboxInput,
-  title: 'vue_shared/listbox_input',
+  title: 'vue_shared/components/listbox_input/listbox_input',
 };
 
 const Template = (args, { argTypes }) => ({

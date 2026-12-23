@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe AppSec::Fuzzing::Coverage::Corpus do
+RSpec.describe AppSec::Fuzzing::Coverage::Corpus, feature_category: :fuzz_testing do
   subject(:corpus) { create(:corpus) }
 
   describe 'associations' do

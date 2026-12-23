@@ -3,7 +3,7 @@
 require "spec_helper"
 
 RSpec.describe Files::DeleteService, feature_category: :source_code_management do
-  subject { described_class.new(project, user, commit_params) }
+  subject(:service) { described_class.new(project, user, commit_params) }
 
   let(:project) { create(:project, :repository) }
   let(:user) { create(:user, :commit_email) }
@@ -25,13 +25,13 @@ RSpec.describe Files::DeleteService, feature_category: :source_code_management d
 
   shared_examples 'successfully deletes the file' do
     it 'returns a hash with the :success status' do
-      results = subject.execute
+      results = service.execute
 
       expect(results[:status]).to match(:success)
     end
 
     it 'deletes the file' do
-      subject.execute
+      service.execute
 
       blob = project.repository.blob_at_branch(project.default_branch, file_path)
 
@@ -39,7 +39,7 @@ RSpec.describe Files::DeleteService, feature_category: :source_code_management d
     end
 
     it 'uses the commit email' do
-      subject.execute
+      service.execute
 
       expect(user.commit_email).not_to eq(user.email)
       expect(commit.author_email).to eq(user.commit_email)
@@ -56,7 +56,7 @@ RSpec.describe Files::DeleteService, feature_category: :source_code_management d
       let(:last_commit_sha) { Gitlab::Git::Commit.last_for_path(project.repository, project.default_branch, file_path).parent_id }
 
       it "returns a hash with the correct error message and a :error status" do
-        expect { subject.execute }.to raise_error(
+        expect { service.execute }.to raise_error(
           Files::UpdateService::FileChangedError,
           "You are attempting to delete a file that has been previously updated."
         )

@@ -28,7 +28,7 @@ RSpec.describe 'gitlab:license namespace rake tasks', :silence_stdout, feature_c
 
     context 'when license not found' do
       it 'aborts' do
-        allow(::License).to receive(:current).and_return(instance_double('License', plan: nil))
+        allow(::License).to receive(:current).and_return(instance_double(License, plan: nil))
 
         expect { run_info_task }.to raise_error(SystemExit, 'No license has been applied.')
       end
@@ -128,6 +128,64 @@ RSpec.describe 'gitlab:license namespace rake tasks', :silence_stdout, feature_c
             expect_file_read(license_path, content: license_file_contents)
 
             expect { run_load_task }.not_to raise_error
+          end
+        end
+
+        context 'and contains an offline cloud license carrying add-on products',
+          :clean_gitlab_redis_queues_metadata do
+          let!(:organization) { create(:organization) }
+
+          let(:restrictions) do
+            {
+              subscription_id: '0000001',
+              subscription_name: 'SUB-001',
+              add_on_products: {
+                duo_pro: [
+                  {
+                    quantity: 1,
+                    started_on: Date.current.to_s,
+                    expires_on: 1.year.from_now.to_date.to_s,
+                    purchase_xid: 'A-S000001',
+                    trial: false
+                  }
+                ]
+              }
+            }
+          end
+
+          let(:license) { build(:gitlab_license, :offline, restrictions: restrictions) }
+          let(:license_file_contents) { license.export }
+
+          it 'enqueues the add-on purchase provisioning' do
+            expect_file_read(license_path, content: license_file_contents)
+
+            expect { run_load_task }
+              .to change { ::GitlabSubscriptions::AddOnPurchases::OfflineCloudLicenseProvisionWorker.jobs.size }.by(1)
+          end
+
+          it 'provisions the add-on purchases of the license', :sidekiq_inline do
+            expect_file_read(license_path, content: license_file_contents)
+
+            expect { run_load_task }
+              .to change { GitlabSubscriptions::AddOnPurchase.for_self_managed.count }.by(1)
+          end
+
+          context 'when scheduling the provisioning fails after the license is saved' do
+            # ActiveRecord::RecordInvalid is one of the errors the save is rescued
+            # from, so this also fails if the scheduling call moves into that rescue.
+            before do
+              allow(::GitlabSubscriptions::AddOnPurchases::OfflineCloudLicenseProvisionWorker)
+                .to receive(:perform_async).and_raise(ActiveRecord::RecordInvalid)
+            end
+
+            it 'keeps the license and raises the scheduling error instead of "License Invalid"' do
+              expect_file_read(license_path, content: license_file_contents)
+
+              expect { run_load_task }
+                .to raise_error(ActiveRecord::RecordInvalid)
+                .and change { ::License.count }.by(1)
+                .and output(/License Added/).to_stdout
+            end
           end
         end
 

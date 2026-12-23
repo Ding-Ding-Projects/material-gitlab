@@ -24,6 +24,15 @@ RSpec.describe Security::ScanResultPolicies::ScannerConfig, feature_category: :s
       end
     end
 
+    context 'when dependency settings are present' do
+      it 'includes them' do
+        config = described_class.new(type: 'dependency_scanning', dependency_change: 'introduced',
+          dependency_type: 'direct')
+
+        expect(config.to_h).to include(dependency_change: 'introduced', dependency_type: 'direct')
+      end
+    end
+
     context 'when only required attributes are present' do
       it 'returns a hash with type and vulnerability_attributes' do
         config = described_class.new(type: 'sast')

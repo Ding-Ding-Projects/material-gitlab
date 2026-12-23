@@ -2,7 +2,7 @@ import UsageStatistics from './usage_statistics.vue';
 
 export default {
   component: UsageStatistics,
-  title: 'ee/usage_quotas/usage_statistics',
+  title: 'ee/usage_quotas/components/usage_statistics',
 };
 
 const Template = (_, { argTypes }) => ({

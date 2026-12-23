@@ -5,7 +5,13 @@ require 'email_spec'
 
 RSpec.describe DeviseMailer, feature_category: :user_management do
   include EmailSpec::Matchers
-  include_context 'gitlab email notification'
+
+  let_it_be_with_reload(:user) { create(:user) }
+
+  let(:gitlab_sender_display_name) { Gitlab.config.gitlab.email_display_name }
+  let(:gitlab_sender) { Gitlab.config.gitlab.email_from }
+  let(:gitlab_sender_reply_to) { Gitlab.config.gitlab.email_reply_to }
+  let(:opts) { {} }
 
   shared_examples 'it validates recipients' do
     let(:opts) { { to: ['example@example.com', 'example2@example.com'] } }
@@ -16,20 +22,39 @@ RSpec.describe DeviseMailer, feature_category: :user_management do
     end
   end
 
-  let(:opts) { {} }
-
   describe "#confirmation_instructions" do
-    subject { described_class.confirmation_instructions(user, 'faketoken', opts) }
+    let_it_be_with_reload(:user) { create(:user, created_at: 1.minute.ago) }
 
-    let(:user) { create(:user, created_at: 1.minute.ago) }
+    subject(:mail) { described_class.confirmation_instructions(user, 'faketoken', opts) }
 
     it_behaves_like 'it validates recipients'
 
     context "when confirming a new account" do
       it "shows the expected text" do
-        expect(subject.body.encoded).to have_text "Welcome"
-        expect(subject.body.encoded).not_to have_text user.email
-        expect(subject).to have_link('Confirm your account', href: user_confirmation_url(confirmation_token: 'faketoken'))
+        expect(mail.body.encoded).to have_text "Welcome"
+        expect(mail.body.encoded).to have_no_text user.email
+      end
+
+      context 'when the user belongs to a non-default organization' do
+        it 'links to the organization-scoped confirmation path' do
+          expect(mail).to have_link(
+            'Confirm your account',
+            href: user_confirmation_url(confirmation_token: 'faketoken', organization_path: user.organization.path)
+          )
+        end
+      end
+
+      context 'when the user belongs to the default organization' do
+        # rubocop:disable Gitlab/RSpec/AvoidCreateDefaultOrganization -- asserting the default organization's unscoped link
+        let_it_be_with_reload(:default_organization) { create(:organization, :default) }
+        # rubocop:enable Gitlab/RSpec/AvoidCreateDefaultOrganization
+        let_it_be_with_reload(:user) do
+          create(:user, created_at: 1.minute.ago, organization: default_organization)
+        end
+
+        it 'links to the unscoped confirmation path' do
+          expect(mail).to have_link('Confirm your account', href: user_confirmation_url(confirmation_token: 'faketoken'))
+        end
       end
     end
 
@@ -41,9 +66,9 @@ RSpec.describe DeviseMailer, feature_category: :user_management do
       end
 
       it "shows the expected text" do
-        expect(subject.body.encoded).not_to have_text "Welcome"
+        expect(subject.body.encoded).to have_no_text "Welcome"
         expect(subject.body.encoded).to have_text user.unconfirmed_email
-        expect(subject.body.encoded).not_to have_text user.email
+        expect(subject.body.encoded).to have_no_text user.email
       end
     end
 
@@ -51,13 +76,13 @@ RSpec.describe DeviseMailer, feature_category: :user_management do
       let(:user) { create(:user, created_at: Devise.confirm_within.ago) }
 
       it "shows the expected text" do
-        expect(subject.body.encoded).not_to have_text "Welcome"
+        expect(subject.body.encoded).to have_no_text "Welcome"
         expect(subject.body.encoded).to have_text user.email
       end
     end
 
     context 'for secondary email' do
-      let(:secondary_email) { create(:email) }
+      let_it_be_with_reload(:secondary_email) { create(:email) }
 
       subject { described_class.confirmation_instructions(secondary_email, 'faketoken', opts) }
 
@@ -87,8 +112,6 @@ RSpec.describe DeviseMailer, feature_category: :user_management do
           format(_('Confirm this email address within %{cut_off_days} days, otherwise the email address is removed.'), cut_off_days: ApplicationSetting::USERS_UNCONFIRMED_SECONDARY_EMAILS_DELETE_AFTER_DAYS)
         )
 
-        # user_id param can be removed once the emails table is re-sharded
-        # https://gitlab.com/gitlab-org/gitlab/-/work_items/585903
         is_expected.to have_link('Confirm your email address', href: email_confirmation_url(confirmation_token: 'faketoken', user_id: secondary_email.user_id))
       end
     end
@@ -96,8 +119,6 @@ RSpec.describe DeviseMailer, feature_category: :user_management do
 
   describe '#password_change_by_admin' do
     subject { described_class.password_change_by_admin(user, opts) }
-
-    let_it_be_with_reload(:user) { create(:user) }
 
     it_behaves_like 'an email sent from GitLab'
     it_behaves_like 'it should not have Gmail Actions links'
@@ -123,8 +144,6 @@ RSpec.describe DeviseMailer, feature_category: :user_management do
 
   describe '#user_admin_approval' do
     subject { described_class.user_admin_approval(user, opts) }
-
-    let_it_be_with_reload(:user) { create(:user) }
 
     it_behaves_like 'an email sent from GitLab'
     it_behaves_like 'it should not have Gmail Actions links'
@@ -153,8 +172,6 @@ RSpec.describe DeviseMailer, feature_category: :user_management do
   end
 
   describe '#reset_password_instructions' do
-    let_it_be_with_reload(:user) { create(:user) }
-
     subject do
       described_class.reset_password_instructions(user, 'faketoken', opts)
     end
@@ -182,8 +199,24 @@ RSpec.describe DeviseMailer, feature_category: :user_management do
       is_expected.to have_body_text(/Otherwise, click the link below to complete the process./)
     end
 
-    it 'includes a link to reset the password' do
-      is_expected.to have_link("Reset password", href: edit_user_password_url(reset_password_token: 'faketoken'))
+    context 'when the user belongs to a non-default organization' do
+      it 'links to the organization-scoped reset password path' do
+        is_expected.to have_link(
+          "Reset password",
+          href: edit_user_password_url(reset_password_token: 'faketoken', organization_path: user.organization.path)
+        )
+      end
+    end
+
+    context 'when the user belongs to the default organization' do
+      # rubocop:disable Gitlab/RSpec/AvoidCreateDefaultOrganization -- asserting the default organization's unscoped link
+      let_it_be_with_reload(:default_organization) { create(:organization, :default) }
+      # rubocop:enable Gitlab/RSpec/AvoidCreateDefaultOrganization
+      let_it_be_with_reload(:user) { create(:user, organization: default_organization) }
+
+      it 'links to the unscoped reset password path' do
+        is_expected.to have_link("Reset password", href: edit_user_password_url(reset_password_token: 'faketoken'))
+      end
     end
 
     it 'has the mailgun suppression bypass header' do
@@ -203,7 +236,6 @@ RSpec.describe DeviseMailer, feature_category: :user_management do
   describe '#email_changed' do
     let(:content_saas) { 'If you did not initiate this change, please contact your group owner immediately. If you have a Premium or Ultimate tier subscription, you can also contact GitLab support.' }
     let(:content_self_managed) { 'If you did not initiate this change, please contact your administrator immediately.' }
-    let_it_be_with_reload(:user) { create(:user) }
 
     subject { described_class.email_changed(user, opts) }
 
@@ -246,7 +278,6 @@ RSpec.describe DeviseMailer, feature_category: :user_management do
   end
 
   describe '#unlock_instructions' do
-    let_it_be_with_reload(:user) { create(:user) }
     let(:unlock_text) do
       "Your GitLab account has been locked due to an excessive number of unsuccessful sign in attempts. You can wait for your account to automatically unlock in 12 minutes or you can click the link below to unlock now."
     end

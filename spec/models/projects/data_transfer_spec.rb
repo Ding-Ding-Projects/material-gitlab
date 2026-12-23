@@ -5,7 +5,9 @@ require 'spec_helper'
 RSpec.describe Projects::DataTransfer, feature_category: :source_code_management do
   let_it_be(:project) { create(:project) }
 
-  it { expect(subject).to be_valid }
+  subject(:data_transfer) { described_class.new }
+
+  it { expect(data_transfer).to be_valid }
 
   # tests DataTransferCounterAttribute with the appropiate attributes
   it_behaves_like CounterAttribute,
@@ -39,22 +41,22 @@ RSpec.describe Projects::DataTransfer, feature_category: :source_code_management
     end
 
     describe '.with_project_between_dates' do
-      subject do
+      subject(:result) do
         described_class.with_project_between_dates(project, Date.new(2023, 2, 1), Date.new(2023, 3, 1))
       end
 
       it 'returns the correct number of results' do
-        expect(subject.size).to eq(2)
+        expect(result.size).to eq(2)
       end
     end
 
     describe '.with_namespace_between_dates' do
-      subject do
+      subject(:result) do
         described_class.with_namespace_between_dates(project.namespace, Date.new(2023, 2, 1), Date.new(2023, 3, 1))
       end
 
       it 'returns the correct number of results' do
-        expect(subject.select(:namespace_id).to_a.size).to eq(2)
+        expect(result.select(:namespace_id).to_a.size).to eq(2)
       end
     end
   end

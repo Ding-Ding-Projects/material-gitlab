@@ -15,6 +15,7 @@ module ComplianceManagement
       belongs_to :compliance_control,
         class_name: 'ComplianceManagement::ComplianceFramework::ComplianceRequirementsControl',
         foreign_key: 'compliance_requirements_control_id', inverse_of: :project_compliance_violations
+      belongs_to :ai_governance_session, class_name: '::Ai::Governance::Session', optional: true
       has_many :compliance_violation_issues, class_name: 'ComplianceManagement::Projects::ComplianceViolationIssue',
         foreign_key: 'project_compliance_violation_id', inverse_of: :project_compliance_violation
       has_many :issues, through: :compliance_violation_issues
@@ -26,7 +27,20 @@ module ComplianceManagement
         uniqueness: { scope: :compliance_requirements_control_id,
                       message: ->(_object, _data) {
                         _('has already been recorded as a violation for this compliance control')
-                      } }
+                      } },
+        allow_nil: true
+      validates :audit_event_id, presence: true, unless: :ai_audit_events?
+
+      # AI audit events have no stable bigint id and can live in ClickHouse only, so they can't use audit_event_id.
+      validates :audit_event_cloud_id, :audit_event_created_at, presence: true, if: :ai_audit_events?
+      validates_with ExactlyOnePresentValidator, fields: %i[workflow_id ai_governance_session_id],
+        if: :ai_audit_events?
+      validates :audit_event_cloud_id,
+        uniqueness: { scope: :compliance_requirements_control_id,
+                      message: ->(_object, _data) {
+                        _('has already been recorded as a violation for this compliance control')
+                      } },
+        allow_nil: true
 
       # Validate associations for data consistency
       validate :project_belongs_to_namespace
@@ -42,7 +56,8 @@ module ComplianceManagement
         project_audit_events: 0,
         group_audit_events: 1,
         user_audit_events: 2,
-        instance_audit_events: 3
+        instance_audit_events: 3,
+        ai_audit_events: 4
       }
 
       scope :order_by_created_at_and_id, ->(direction = :asc) { order(created_at: direction, id: direction) }
@@ -55,16 +70,36 @@ module ComplianceManagement
       }
       scope :for_projects, ->(project_ids) { where(project_id: project_ids) }
       scope :for_controls, ->(control_ids) { where(compliance_requirements_control_id: control_ids) }
+      # A nil in the list would match every violation raised from a regular audit event.
+      scope :for_audit_event_cloud_ids, ->(cloud_ids) { where(audit_event_cloud_id: Array(cloud_ids).compact) }
+      scope :preload_project_and_control, -> {
+        preload(:compliance_control, project: [:route, :group, { namespace: :route }])
+      }
       scope :for_status, ->(status) { where(status: status) }
       scope :created_on_or_before, ->(date) { where(created_at: ..date.end_of_day) }
       scope :created_on_or_after, ->(date) { where(created_at: date.beginning_of_day..) }
 
-      scope :including_controls, -> {
-        includes(:compliance_control, compliance_control: { compliance_requirement: :framework })
-      }
+      attr_writer :audit_event
 
+      def self.find_for_ai_audit_event(cloud_event_id, control_id)
+        find_by(audit_event_cloud_id: cloud_event_id, compliance_requirements_control_id: control_id)
+      end
+
+      def self.control_belongs_to_namespace?(control, namespace_id)
+        control.namespace_id == namespace_id
+      end
+
+      # @note Returns nil for a violation raised from an AI audit event, which audit_event_class does not map.
       def audit_event
-        @audit_event ||= audit_event_class&.find_by(id: audit_event_id)
+        return @audit_event if defined?(@audit_event)
+
+        @audit_event = audit_event_class&.find_by(id: audit_event_id)
+      end
+
+      def audit_event_id=(value)
+        remove_instance_variable(:@audit_event) if defined?(@audit_event)
+
+        super
       end
 
       # Used by app/policies/todo_policy.rb
@@ -92,8 +127,6 @@ module ComplianceManagement
         'compliance_violations_report'
       end
 
-      private
-
       def audit_event_class
         case audit_event_table_name
         when 'project_audit_events' then ::AuditEvents::ProjectAuditEvent
@@ -102,6 +135,8 @@ module ComplianceManagement
         when 'instance_audit_events' then ::AuditEvents::InstanceAuditEvent
         end
       end
+
+      private
 
       def project_belongs_to_namespace
         return unless project && namespace_id
@@ -114,7 +149,7 @@ module ComplianceManagement
       def compliance_control_belongs_to_namespace
         return unless compliance_control && project
 
-        if compliance_control.namespace_id != project.root_namespace.id # rubocop:disable Style/GuardClause -- Easier to read
+        unless self.class.control_belongs_to_namespace?(compliance_control, project.root_namespace.id) # rubocop:disable Style/GuardClause -- Easier to read
           errors.add(:compliance_control, _('must belong to the specified namespace'))
         end
       end

@@ -7,10 +7,6 @@ import { searchInItemsProperties } from '~/lib/utils/search_utils';
 
 export default {
   i18n: {
-    selectedLabel: __('Selected'),
-    licenses: __('Licenses'),
-    customLicense: s__('ScanResultPolicy|Custom license'),
-    addCustomLicense: s__('ScanResultPolicy|Add "%{name}"'),
     header: s__('ScanResultPolicy|Choose or enter a license'),
   },
   name: 'DenyAllowLicenses',
@@ -80,24 +76,24 @@ export default {
         );
 
         if (options.length) {
-          groups.unshift({ text: this.$options.i18n.licenses, options });
+          groups.unshift({ text: __('Licenses'), options });
         }
       }
 
       if (this.selected) {
         groups.unshift({
-          text: this.$options.i18n.selectedLabel,
+          text: __('Selected'),
           options: [this.selected],
         });
       }
 
       if (this.customLicenseOption) {
         groups.push({
-          text: this.$options.i18n.customLicense,
+          text: s__('ScanResultPolicy|Custom license'),
           options: [
             {
               value: this.customLicenseOption.value,
-              text: sprintf(this.$options.i18n.addCustomLicense, {
+              text: sprintf(s__('ScanResultPolicy|Add "%{name}"'), {
                 name: this.customLicenseOption.value,
               }),
             },
@@ -117,7 +113,7 @@ export default {
   created() {
     this.debouncedSearch = debounce(this.setSearchTerm, DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
   },
-  destroyed() {
+  unmounted() {
     this.debouncedSearch.cancel();
   },
   methods: {

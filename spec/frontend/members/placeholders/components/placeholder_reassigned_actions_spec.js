@@ -19,7 +19,7 @@ describe('PlaceholderReassignedActions', () => {
     .fn()
     .mockResolvedValue(mockUndoKeepAsPlaceholderMutationResponse);
 
-  const createComponent = ({ props = {}, provide = {} } = {}) => {
+  const createComponent = ({ props = {} } = {}) => {
     mockApollo = createMockApollo([
       [importSourceUserUndoKeepAsPlaceholderMutation, undoKeepAsPlaceholderMutationHandler],
     ]);
@@ -27,9 +27,6 @@ describe('PlaceholderReassignedActions', () => {
       apolloProvider: mockApollo,
       propsData: {
         ...props,
-      },
-      provide: {
-        ...provide,
       },
     });
   };
@@ -96,7 +93,30 @@ describe('PlaceholderReassignedActions', () => {
       expect(findAvatar().props('label')).toBe(mockSourceUser.reassignToUser.name);
     });
 
-    it('does not renders Undo button', () => {
+    it('does not render Undo button', () => {
+      expect(findUndoButton().exists()).toBe(false);
+    });
+  });
+
+  describe('when status is REVOKED', () => {
+    const mockSourceUser = mockSourceUsers[7];
+
+    beforeEach(() => {
+      createComponent({
+        props: {
+          sourceUser: {
+            ...mockSourceUser,
+            status: 'REVOKED',
+          },
+        },
+      });
+    });
+
+    it('renders avatar with reassignToUser data', () => {
+      expect(findAvatar().props('label')).toBe(mockSourceUser.reassignToUser.name);
+    });
+
+    it('does not render Undo button', () => {
       expect(findUndoButton().exists()).toBe(false);
     });
   });

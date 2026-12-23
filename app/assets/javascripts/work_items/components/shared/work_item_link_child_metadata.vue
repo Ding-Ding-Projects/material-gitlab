@@ -1,6 +1,4 @@
 <script>
-import { GlTooltipDirective } from '@gitlab/ui';
-
 import ItemMilestone from '~/issuable/components/issue_milestone.vue';
 import WorkItemRolledUpCount from '~/work_items/components/work_item_links/work_item_rolled_up_count.vue';
 import {
@@ -16,9 +14,6 @@ export default {
     ItemMilestone,
     WorkItemRolledUpCount,
     WorkItemParentMetadata,
-  },
-  directives: {
-    GlTooltip: GlTooltipDirective,
   },
   props: {
     reference: {
@@ -85,16 +80,16 @@ export default {
         :rolled-up-counts-by-type="rolledUpCountsByType"
         info-type="detailed"
       />
-      <slot name="weight-metadata"></slot>
+      <slot name="weight-metadata" />
       <item-milestone
         v-if="showMilestone"
         :milestone="milestone"
         class="gl-flex gl-max-w-15 !gl-cursor-help gl-items-center gl-gap-2 gl-leading-normal !gl-no-underline"
       />
-      <slot name="left-metadata"></slot>
+      <slot name="left-metadata" />
     </div>
     <div>
-      <slot name="right-metadata"></slot>
+      <slot name="right-metadata" />
     </div>
   </div>
 </template>

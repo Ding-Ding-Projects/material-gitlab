@@ -11,15 +11,15 @@ module API
       end
 
       params :create_file_params do
-        optional :files, type: Array, desc: 'An array of files' do
-          requires :file_path, type: String, file_path: true, allow_blank: false, desc: 'The path of a snippet file'
-          requires :content, type: String, allow_blank: false, desc: 'The content of a snippet file'
+        optional :files, type: Array, desc: 'Array of files for the snippet.' do
+          requires :file_path, type: String, file_path: true, allow_blank: false, desc: 'Path of the snippet file.'
+          requires :content, type: String, allow_blank: false, desc: 'Content of the snippet file.'
         end
 
-        optional :content, type: String, allow_blank: false, desc: 'The content of a snippet'
+        optional :content, type: String, allow_blank: false, desc: 'The content of a snippet. Deprecated. Use `files` instead.'
 
         given :content do
-          requires :file_name, type: String, desc: 'The name of a snippet file'
+          requires :file_name, type: String, desc: 'The name of a snippet file. Deprecated. Use `files` instead.'
         end
 
         mutually_exclusive :files, :content
@@ -27,15 +27,15 @@ module API
         exactly_one_of :files, :content
       end
 
-      params :update_file_params do |options|
-        optional :files, type: Array, desc: 'An array of files to update' do
+      params :update_file_params do
+        optional :files, type: Array, desc: 'Array of files to update for the snippet. Required when the snippet has multiple files.' do
           requires :action,
             type: String,
             values: SnippetInputAction::ACTIONS.map(&:to_s),
             desc: "The type of action to perform on the file, must be one of: #{SnippetInputAction::ACTIONS.join(', ')}"
-          optional :content, type: String, desc: 'The content of a snippet'
-          optional :file_path, file_path: true, type: String, desc: 'The file path of a snippet file'
-          optional :previous_path, file_path: true, type: String, desc: 'The previous path of a snippet file'
+          optional :content, type: String, desc: 'Content of the snippet file.'
+          optional :file_path, file_path: true, type: String, desc: 'Path of the snippet file.'
+          optional :previous_path, file_path: true, type: String, desc: 'Previous path of the snippet file.'
         end
 
         mutually_exclusive :files, :content
@@ -94,9 +94,9 @@ module API
     def validate_params_for_multiple_files(snippet)
       return unless params[:content] || params[:file_name]
 
-      if snippet.multiple_files?
-        render_api_error!({ error: _('To update Snippets with multiple files, you must use the `files` parameter') }, 400)
-      end
+      return unless snippet.multiple_files?
+
+      render_api_error!({ error: _('To update Snippets with multiple files, you must use the `files` parameter') }, 400)
     end
   end
 end

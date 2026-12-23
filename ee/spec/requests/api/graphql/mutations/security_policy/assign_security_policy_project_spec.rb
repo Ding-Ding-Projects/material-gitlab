@@ -15,7 +15,7 @@ RSpec.describe 'Assigns scan execution policy project to a project/namespace',
 
   let(:current_user) { owner }
 
-  subject { post_graphql_mutation(mutation, current_user: current_user) }
+  subject(:post_mutation) { post_graphql_mutation(mutation, current_user: current_user) }
 
   def mutation
     variables = { full_path: container.full_path, security_policy_project_id: policy_project_id.to_s }
@@ -31,7 +31,7 @@ RSpec.describe 'Assigns scan execution policy project to a project/namespace',
     graphql_mutation_response(:security_policy_project_assign)
   end
 
-  shared_context 'assigns security policy project' do
+  shared_examples 'assigns security policy project' do
     context 'when licensed feature is available' do
       before do
         stub_licensed_features(security_orchestration_policies: true)
@@ -44,7 +44,7 @@ RSpec.describe 'Assigns scan execution policy project to a project/namespace',
         end
 
         it 'assigns the security policy project', :aggregate_failures do
-          subject
+          post_mutation
 
           orchestration_policy_configuration = container.security_orchestration_policy_configuration
 
@@ -93,5 +93,39 @@ RSpec.describe 'Assigns scan execution policy project to a project/namespace',
     let(:container) { namespace }
 
     it_behaves_like 'assigns security policy project'
+  end
+
+  context 'with granular token authorization' do
+    before_all do
+      project.add_owner(owner)
+      namespace.add_owner(owner)
+      policy_project.add_owner(owner)
+    end
+
+    before do
+      stub_licensed_features(security_orchestration_policies: true)
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :update_security_policy do
+      let(:user) { current_user }
+      let(:boundary_object) { project }
+      let(:mutation) do
+        graphql_mutation(:security_policy_project_assign,
+          { full_path: project.full_path, security_policy_project_id: policy_project_id.to_s }, 'errors')
+      end
+
+      let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :update_security_policy do
+      let(:user) { current_user }
+      let(:boundary_object) { namespace }
+      let(:mutation) do
+        graphql_mutation(:security_policy_project_assign,
+          { full_path: namespace.full_path, security_policy_project_id: policy_project_id.to_s }, 'errors')
+      end
+
+      let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+    end
   end
 end

@@ -13,7 +13,7 @@ RSpec.describe 'User RSS', feature_category: :user_profile do
     end
 
     it 'shows the RSS link with overflow menu', :js do
-      within_testid('user-profile-header') do
+      within('.cover-controls') do
         find_by_testid('base-dropdown-toggle').click
       end
 
@@ -27,11 +27,11 @@ RSpec.describe 'User RSS', feature_category: :user_profile do
     end
 
     it 'has an RSS without a feed token', :js do
-      within_testid('user-profile-header') do
+      within('.cover-controls') do
         find_by_testid('base-dropdown-toggle').click
       end
 
-      expect(page).not_to have_link 'Subscribe', href: /feed_token=glft-.*-#{user.id}/
+      expect(page).to have_no_link 'Subscribe', href: /feed_token=glft-.*-#{user.id}/
     end
   end
 end

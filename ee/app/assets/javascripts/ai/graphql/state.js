@@ -10,4 +10,3 @@ export const isMaximizedVar = makeVar(false);
 export const infoToggleStatesVar = makeVar({});
 export const agentSessionStatusVar = makeVar(null);
 export const panelTitleVar = makeVar(null);
-export const panelSubtitleVar = makeVar(null);

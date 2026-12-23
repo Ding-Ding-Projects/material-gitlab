@@ -125,6 +125,14 @@ RSpec.describe Gitlab::MergeRequests::DiffResolver, feature_category: :code_revi
               expect(diff.diffs.diff_files.map(&:file_path)).to eq(['new_file.txt'])
             end
           end
+
+          context 'when start_sha is the latest diff itself' do
+            let(:params) { { diff_id: base_diff_2.id, start_sha: base_diff_2.head_commit_sha } }
+
+            it 'ignores start_sha and returns HEAD diff' do
+              expect(diff_resolver.resolve).to eq(head_diff)
+            end
+          end
         end
       end
 
@@ -167,6 +175,22 @@ RSpec.describe Gitlab::MergeRequests::DiffResolver, feature_category: :code_revi
             expect(diff_resolver.resolve).to eq(base_diff_2)
           end
         end
+
+        context 'when start_sha is the requested diff itself' do
+          let(:params) { { diff_id: base_diff_2.id, start_sha: base_diff_2.head_commit_sha } }
+
+          it 'ignores start_sha and returns the requested diff' do
+            expect(diff_resolver.resolve).to eq(base_diff_2)
+          end
+        end
+
+        context 'when start_sha is a newer diff' do
+          let(:params) { { diff_id: base_diff_1.id, start_sha: base_diff_2.head_commit_sha } }
+
+          it 'ignores start_sha and returns the requested diff' do
+            expect(diff_resolver.resolve).to eq(base_diff_1)
+          end
+        end
       end
     end
 
@@ -175,6 +199,14 @@ RSpec.describe Gitlab::MergeRequests::DiffResolver, feature_category: :code_revi
 
       it 'returns HEAD diff' do
         expect(diff_resolver.resolve).to eq(head_diff)
+      end
+
+      context 'when start_sha is set without diff_id' do
+        let(:params) { { start_sha: base_diff_1.head_commit_sha } }
+
+        it 'ignores start_sha and returns HEAD diff' do
+          expect(diff_resolver.resolve).to eq(head_diff)
+        end
       end
     end
 
@@ -264,6 +296,40 @@ RSpec.describe Gitlab::MergeRequests::DiffResolver, feature_category: :code_revi
       end
 
       it { expect(diff_resolver.latest?).to be(false) }
+    end
+  end
+
+  describe '#applicable_start_sha' do
+    subject { diff_resolver.applicable_start_sha }
+
+    context 'when start_sha is an older diff' do
+      let(:params) { { diff_id: base_diff_2.id, start_sha: base_diff_1.head_commit_sha } }
+
+      it { is_expected.to eq(base_diff_1.head_commit_sha) }
+    end
+
+    context 'when start_sha is the requested diff itself' do
+      let(:params) { { diff_id: base_diff_2.id, start_sha: base_diff_2.head_commit_sha } }
+
+      it { is_expected.to be_nil }
+    end
+
+    context 'when start_sha is a newer diff' do
+      let(:params) { { diff_id: base_diff_1.id, start_sha: base_diff_2.head_commit_sha } }
+
+      it { is_expected.to be_nil }
+    end
+
+    context 'when start_sha does not match any diff' do
+      let(:params) { { diff_id: base_diff_2.id, start_sha: 'abc123' } }
+
+      it { is_expected.to be_nil }
+    end
+
+    context 'when diff_id is not set' do
+      let(:params) { { start_sha: base_diff_1.head_commit_sha } }
+
+      it { is_expected.to be_nil }
     end
   end
 end

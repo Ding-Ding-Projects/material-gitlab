@@ -4,9 +4,9 @@ require 'spec_helper'
 
 RSpec.describe RequirementsManagement::ProcessRequirementsReportsWorker, feature_category: :requirements_management do
   describe '#perform' do
-    subject { described_class.new.perform(build_id) }
+    subject(:perform_worker) { described_class.new.perform(build_id) }
 
-    context 'build exists' do
+    context 'when build exists' do
       let_it_be(:build) { create(:ci_build) }
 
       let(:build_id) { build.id }
@@ -19,7 +19,7 @@ RSpec.describe RequirementsManagement::ProcessRequirementsReportsWorker, feature
         service_double = instance_double(RequirementsManagement::ProcessTestReportsService, execute: true)
         expect(RequirementsManagement::ProcessTestReportsService).to receive(:new).and_return(service_double)
 
-        subject
+        perform_worker
       end
 
       context 'when the service raises a Gitlab::Access::AccessDeniedError' do
@@ -30,18 +30,18 @@ RSpec.describe RequirementsManagement::ProcessRequirementsReportsWorker, feature
         end
 
         it 'rescues the error' do
-          expect { subject }.not_to raise_error
+          expect { perform_worker }.not_to raise_error
         end
       end
     end
 
-    context 'build does not exist' do
+    context 'when build does not exist' do
       let(:build_id) { non_existing_record_id }
 
       it 'does not store requirements reports' do
         expect(RequirementsManagement::ProcessTestReportsService).not_to receive(:new)
 
-        subject
+        perform_worker
       end
     end
   end

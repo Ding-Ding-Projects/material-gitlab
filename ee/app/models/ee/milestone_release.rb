@@ -13,7 +13,9 @@ module EE
 
         return unless milestone&.group_id && release&.project_id
 
-        return if release.project.feature_available?(:group_milestone_project_releases) && milestone.group.projects.where(id: release.project_id).exists?
+        if release.project.feature_available?(:group_milestone_project_releases) && milestone.group.projects.where(id: release.project_id).exists?
+          return
+        end
 
         errors.add(:base, _('None of the group milestones have the same project as the release'))
       end

@@ -9,9 +9,7 @@ module Geo
     NOT_CONFIGURED_MSG     = 'Geo secondary database is not configured'
     SecondaryNotConfigured = Class.new(StandardError)
 
-    if ::Gitlab::Geo.geo_database_configured?
-      connects_to database: { writing: :geo, reading: :geo }
-    end
+    connects_to database: { writing: :geo, reading: :geo } if ::Gitlab::Geo.geo_database_configured?
 
     class << self
       def get_primary_key(*)

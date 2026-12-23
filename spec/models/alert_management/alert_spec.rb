@@ -18,7 +18,7 @@ RSpec.describe AlertManagement::Alert, feature_category: :incident_management do
     it { is_expected.to have_many(:notes).inverse_of(:noteable) }
     it { is_expected.to have_many(:ordered_notes).class_name('Note').inverse_of(:noteable) }
 
-    it do
+    it 'has many user mentions keyed by alert_management_alert_id' do
       is_expected.to have_many(:user_mentions).class_name('AlertManagement::AlertUserMention')
         .with_foreign_key(:alert_management_alert_id).inverse_of(:alert)
     end
@@ -42,7 +42,7 @@ RSpec.describe AlertManagement::Alert, feature_category: :incident_management do
 
       let(:new_alert) { build(:alert_management_alert, fingerprint: fingerprint, project: project3) }
 
-      subject { new_alert }
+      subject(:alert) { new_alert }
 
       context 'adding an alert with the same fingerprint' do
         context 'same project, various states' do
@@ -130,7 +130,7 @@ RSpec.describe AlertManagement::Alert, feature_category: :incident_management do
 
   describe 'scopes' do
     describe '.for_iid' do
-      subject { project.alert_management_alerts.for_iid(triggered_alert.iid) }
+      subject(:alerts) { project.alert_management_alerts.for_iid(triggered_alert.iid) }
 
       it { is_expected.to match_array(triggered_alert) }
     end
@@ -140,7 +140,7 @@ RSpec.describe AlertManagement::Alert, feature_category: :incident_management do
       let(:alert_with_fingerprint) { triggered_alert }
       let(:unrelated_alert_with_finger_print) { resolved_alert }
 
-      subject { described_class.for_fingerprint(project, fingerprint) }
+      subject(:alerts) { described_class.for_fingerprint(project, fingerprint) }
 
       before do
         alert_with_fingerprint.update!(fingerprint: fingerprint)
@@ -154,7 +154,7 @@ RSpec.describe AlertManagement::Alert, feature_category: :incident_management do
       let(:environment) { create(:environment, project: project) }
       let(:env_alert) { triggered_alert }
 
-      subject { described_class.for_environment(environment) }
+      subject(:alerts) { described_class.for_environment(environment) }
 
       before do
         triggered_alert.update!(environment: environment)
@@ -167,7 +167,7 @@ RSpec.describe AlertManagement::Alert, feature_category: :incident_management do
       let_it_be(:alert) { triggered_alert }
       let_it_be(:assignee) { create(:user) }
 
-      subject { described_class.for_assignee_username(assignee_username) }
+      subject(:alerts) { described_class.for_assignee_username(assignee_username) }
 
       before_all do
         alert.update!(assignees: [assignee])
@@ -193,7 +193,7 @@ RSpec.describe AlertManagement::Alert, feature_category: :incident_management do
     end
 
     describe '.open_order_by_severity' do
-      subject { described_class.where(project: alert_project).open_order_by_severity }
+      subject(:alerts) { described_class.where(project: alert_project).open_order_by_severity }
 
       let_it_be(:alert_project) { create(:project) }
       let_it_be(:resolved_critical_alert) { create(:alert_management_alert, :resolved, :critical, project: alert_project) }
@@ -204,9 +204,9 @@ RSpec.describe AlertManagement::Alert, feature_category: :incident_management do
     end
 
     describe '.counts_by_project_id' do
-      subject { described_class.counts_by_project_id }
+      subject(:counts) { described_class.counts_by_project_id }
 
-      it do
+      it 'returns the alert count for each project id' do
         is_expected.to eq(
           project.id => 2,
           project2.id => 2
@@ -215,7 +215,7 @@ RSpec.describe AlertManagement::Alert, feature_category: :incident_management do
     end
 
     describe '.not_resolved' do
-      subject { described_class.not_resolved }
+      subject(:alerts) { described_class.not_resolved }
 
       it { is_expected.to contain_exactly(acknowledged_alert, triggered_alert, ignored_alert) }
     end
@@ -224,9 +224,9 @@ RSpec.describe AlertManagement::Alert, feature_category: :incident_management do
   it_behaves_like 'a model including Escalatable'
 
   describe '.counts_by_status' do
-    subject { described_class.counts_by_status }
+    subject(:counts) { described_class.counts_by_status }
 
-    it do
+    it 'returns the alert count for each status' do
       is_expected.to eq(
         triggered: 1,
         acknowledged: 1,
@@ -242,7 +242,7 @@ RSpec.describe AlertManagement::Alert, feature_category: :incident_management do
     let_it_be(:alert_with_fingerprint_in_other_project) { create(:alert_management_alert, project: project2, fingerprint: fingerprint) }
     let_it_be(:alert_with_fingerprint) { create(:alert_management_alert, project: project, fingerprint: fingerprint) }
 
-    subject { described_class.find_unresolved_alert(project, fingerprint) }
+    subject(:found_alert) { described_class.find_unresolved_alert(project, fingerprint) }
 
     it { is_expected.to eq(alert_with_fingerprint) }
   end
@@ -254,7 +254,7 @@ RSpec.describe AlertManagement::Alert, feature_category: :incident_management do
       alert.update!(title: 'Title', description: 'Desc', service: 'Service', monitoring_tool: 'Monitor')
     end
 
-    subject { described_class.search(query) }
+    subject(:alerts) { described_class.search(query) }
 
     context 'does not contain search string' do
       let(:query) { 'something else' }
@@ -288,13 +288,13 @@ RSpec.describe AlertManagement::Alert, feature_category: :incident_management do
   end
 
   describe '.reference_pattern' do
-    subject { described_class.reference_pattern }
+    subject(:pattern) { described_class.reference_pattern }
 
     it { is_expected.to match('gitlab-org/gitlab^alert#123') }
   end
 
   describe '.link_reference_pattern' do
-    subject { described_class.link_reference_pattern }
+    subject(:pattern) { described_class.link_reference_pattern }
 
     it { is_expected.to match(triggered_alert.details_url) }
     it { is_expected.not_to match("#{Gitlab.config.gitlab.url}/gitlab-org/gitlab/alert_management/123") }
@@ -323,17 +323,17 @@ RSpec.describe AlertManagement::Alert, feature_category: :incident_management do
   end
 
   describe '#register_new_event!' do
-    subject { alert.register_new_event! }
+    subject(:register_new_event) { alert.register_new_event! }
 
     let(:alert) { triggered_alert }
 
     it 'increments the events count by 1' do
-      expect { subject }.to change { alert.events }.by(1)
+      expect { register_new_event }.to change { alert.events }.by(1)
     end
   end
 
   describe '#resolved_at' do
-    subject { resolved_alert.resolved_at }
+    subject(:resolved_at) { resolved_alert.resolved_at }
 
     it { is_expected.to eq(resolved_alert.ended_at) }
   end
@@ -344,8 +344,8 @@ RSpec.describe AlertManagement::Alert, feature_category: :incident_management do
     it 'sets ended_at' do
       triggered_alert.resolved_at = resolve_time
 
-      expect(triggered_alert.ended_at).to eq(resolve_time)
-      expect(triggered_alert.resolved_at).to eq(resolve_time)
+      expect(triggered_alert.ended_at).to be_like_time(resolve_time)
+      expect(triggered_alert.resolved_at).to be_like_time(resolve_time)
     end
   end
 end

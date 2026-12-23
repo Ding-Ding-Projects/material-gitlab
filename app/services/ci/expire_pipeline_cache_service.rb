@@ -21,10 +21,6 @@ module Ci
 
     private
 
-    def project_pipelines_path(project)
-      url_helpers.project_pipelines_path(project, format: :json)
-    end
-
     def project_pipeline_path(project, pipeline)
       url_helpers.project_pipeline_path(project, pipeline, format: :json)
     end
@@ -89,9 +85,6 @@ module Ci
       project = pipeline.project
 
       etag_paths = [
-        # rails path
-        project_pipelines_path(project),
-        # graphql path
         graphql_project_pipelines_path(project),
         new_merge_request_pipelines_path(project),
         graphql_project_on_demand_scan_counts_path(project)
@@ -115,20 +108,19 @@ module Ci
     end
 
     def load_relative_pipelines(pipeline)
-      project = pipeline.project
-      relative_pipelines = pipeline.upstream_and_all_downstreams.to_a
+      # The pipeline's ID, project and SHA are stable across status changes, so
+      # we can build its ETag keys without fetching it again.
+      relative_pipelines = pipeline.upstream_and_all_downstreams(include_self: false).to_a
+      return [pipeline] if relative_pipelines.empty?
 
-      # `available_records` lets relatives in the caller's project point at the project
-      # instance we already hold, instead of re-querying the project, namespace and both
-      # routes. Relatives in other projects are loaded normally. The shared instance is
-      # only read from here, never mutated.
+      # Reuse the caller's project, namespace and routes for same-project relatives.
       ActiveRecord::Associations::Preloader.new(
         records: relative_pipelines,
         associations: { project: [:route, { namespace: :route }] },
-        available_records: [project]
+        available_records: [pipeline.project]
       ).call
 
-      relative_pipelines
+      [pipeline, *relative_pipelines]
     end
 
     def url_helpers

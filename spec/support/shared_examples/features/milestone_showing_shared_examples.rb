@@ -24,8 +24,8 @@ RSpec.shared_examples 'milestone with interactive markdown task list items in de
     wait_for_requests
 
     within('ul.task-list') do
-      expect(page).to have_selector('li.task-list-item', count: 6)
-      expect(page).to have_selector('li.task-list-item input.task-list-item-checkbox[checked]', count: 2)
+      expect(page).to have_css('li.task-list-item', count: 6)
+      expect(page).to have_css('li.task-list-item input.task-list-item-checkbox[checked]', count: 2)
     end
   end
 
@@ -40,7 +40,7 @@ RSpec.shared_examples 'milestone with interactive markdown task list items in de
         wait_for_requests
       end
 
-      expect(page).to have_selector('li.task-list-item', count: 6)
+      expect(page).to have_css('li.task-list-item', count: 6)
       page.all('li.task-list-item input.task-list-item-checkbox') { |element| expect(element).to be_checked }
 
       # After page reload, the task list items should still be checked
@@ -48,7 +48,7 @@ RSpec.shared_examples 'milestone with interactive markdown task list items in de
 
       wait_for_requests
 
-      expect(page).to have_selector('ul input[type="checkbox"][checked]', count: 3)
+      expect(page).to have_css('ul input[type="checkbox"][checked]', count: 3)
     end
   end
 end

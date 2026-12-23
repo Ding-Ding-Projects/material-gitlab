@@ -2,14 +2,19 @@ package bodylimit
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
+	"testing/iotest"
 
+	"github.com/sirupsen/logrus"
+	logrustest "github.com/sirupsen/logrus/hooks/test"
 	"github.com/stretchr/testify/require"
+	"gitlab.com/gitlab-org/labkit/correlation"
 )
 
 // mockRoundTripper implements http.RoundTripper for testing
@@ -32,7 +37,7 @@ func TestCountingReadCloser(t *testing.T) {
 	tests := []struct {
 		name          string
 		data          string
-		readSizes     []int
+		readSizes     []int // buffer length of each Read call, not the bytes it returns
 		expectedCount int64
 		mode          Mode
 		limit         int64
@@ -75,6 +80,24 @@ func TestCountingReadCloser(t *testing.T) {
 			expectError:   true,
 		},
 		{
+			name:          "exactly the limit in enforced mode, read to EOF",
+			data:          "hello world",
+			readSizes:     []int{11, 11},
+			expectedCount: 11,
+			mode:          ModeEnforced,
+			limit:         11,
+			expectError:   false,
+		},
+		{
+			name:          "one byte over the limit in enforced mode, read past the limit",
+			data:          "hello world!",
+			readSizes:     []int{11, 11},
+			expectedCount: 11,
+			mode:          ModeEnforced,
+			limit:         11,
+			expectError:   true,
+		},
+		{
 			name:          "exceeds limit in logging mode",
 			data:          "hello world this is too long",
 			readSizes:     []int{28},
@@ -98,6 +121,7 @@ func TestCountingReadCloser(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			reader := io.NopCloser(strings.NewReader(tt.data))
 			counter := &countingReadCloser{
+				ctx:    context.Background(),
 				reader: reader,
 				count:  0,
 				limit:  tt.limit,
@@ -125,6 +149,93 @@ func TestCountingReadCloser(t *testing.T) {
 
 			require.Equal(t, tt.expectedCount, counter.Count(), "byte count mismatch")
 			require.NoError(t, counter.Close())
+		})
+	}
+}
+
+func TestCountingReadCloser_ReadErrorAtLimit(t *testing.T) {
+	tests := []struct {
+		name      string
+		readSizes []int // buffer length of each Read call before the limit
+	}{
+		{
+			name:      "limit reached by the first read",
+			readSizes: []int{10},
+		},
+		{
+			name:      "limit reached by a later read",
+			readSizes: []int{3, 10},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			readErr := errors.New("client connection reset")
+			counter := &countingReadCloser{
+				reader: io.NopCloser(io.MultiReader(strings.NewReader("hello"), iotest.ErrReader(readErr))),
+				limit:  5,
+				mode:   ModeEnforced,
+			}
+
+			for _, size := range tt.readSizes {
+				_, err := counter.Read(make([]byte, size))
+				require.NoError(t, err)
+			}
+			require.Equal(t, int64(5), counter.Count())
+
+			n, err := counter.Read(make([]byte, 10))
+			require.Zero(t, n)
+			require.ErrorIs(t, err, readErr)
+			require.Equal(t, int64(5), counter.Count())
+		})
+	}
+}
+
+func TestCountingReadCloser_ReadsAgainAfterLimit(t *testing.T) {
+	tests := []struct {
+		name        string
+		data        string
+		expectError bool
+	}{
+		{
+			name: "exactly the limit keeps returning EOF",
+			data: "hello",
+		},
+		{
+			name:        "one byte over the limit keeps returning RequestBodyTooLargeError",
+			data:        "hello!",
+			expectError: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			counter := &countingReadCloser{
+				reader: io.NopCloser(strings.NewReader(tt.data)),
+				limit:  5,
+				mode:   ModeEnforced,
+			}
+
+			buf := make([]byte, 10)
+			n, err := counter.Read(buf)
+			require.NoError(t, err)
+			require.Equal(t, 5, n)
+
+			n, firstErr := counter.Read(buf)
+			require.Zero(t, n)
+			if tt.expectError {
+				var bodyTooLargeErr *RequestBodyTooLargeError
+				require.ErrorAs(t, firstErr, &bodyTooLargeErr)
+			} else {
+				require.ErrorIs(t, firstErr, io.EOF)
+			}
+
+			for range 2 {
+				n, err = counter.Read(buf)
+				require.Zero(t, n)
+				require.Same(t, firstErr, err)
+			}
+			require.Equal(t, int64(5), counter.Count())
 		})
 	}
 }
@@ -207,7 +318,10 @@ func TestRoundTripper_WithinLimit(t *testing.T) {
 }
 
 func TestRoundTripper_ExceedsLimit_Logging(t *testing.T) {
-	largeData := strings.Repeat("a", 150) // Exceed 100 byte limit
+	hook := logrustest.NewLocal(logrus.StandardLogger())
+	defer hook.Reset()
+
+	largeData := strings.Repeat("a", 2000)
 
 	mockNext := &mockRoundTripper{
 		response: &http.Response{StatusCode: http.StatusOK},
@@ -223,7 +337,8 @@ func TestRoundTripper_ExceedsLimit_Logging(t *testing.T) {
 
 	rt := NewRoundTripper(mockNext, ModeLogging)
 
-	ctx := context.WithValue(context.Background(), BodyLimitKey, int64(100))
+	ctx := correlation.ContextWithCorrelation(context.Background(), "test-correlation-id")
+	ctx = context.WithValue(ctx, BodyLimitKey, int64(100))
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://example.com", strings.NewReader(largeData))
 	require.NoError(t, err)
 
@@ -233,6 +348,52 @@ func TestRoundTripper_ExceedsLimit_Logging(t *testing.T) {
 
 	// In logging mode, request should still succeed
 	require.Equal(t, http.StatusOK, res.StatusCode)
+
+	entries := hook.AllEntries()
+	require.Len(t, entries, 1)
+	require.Equal(t, logrus.WarnLevel, entries[0].Level)
+	require.Equal(t, "request body exceeds body limit", entries[0].Message)
+	require.Equal(t, "test-correlation-id", entries[0].Data["correlation_id"])
+	require.Equal(t, int64(100), entries[0].Data["body_limit"])
+	require.Greater(t, entries[0].Data["bytes_read"], int64(100))
+}
+
+func TestRoundTripper_WithinLimit_Logging(t *testing.T) {
+	tests := []struct {
+		name     string
+		bodySize int
+	}{
+		{name: "exactly at limit", bodySize: 100},
+		{name: "under limit", bodySize: 99},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			hook := logrustest.NewLocal(logrus.StandardLogger())
+			defer hook.Reset()
+
+			mockNext := &mockRoundTripper{
+				customHandler: func(r *http.Request) (*http.Response, error) {
+					_, err := io.ReadAll(r.Body)
+					require.NoError(t, err)
+					return &http.Response{StatusCode: http.StatusOK}, nil
+				},
+			}
+
+			rt := NewRoundTripper(mockNext, ModeLogging)
+
+			ctx := context.WithValue(context.Background(), BodyLimitKey, int64(100))
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://example.com", strings.NewReader(strings.Repeat("a", tt.bodySize)))
+			require.NoError(t, err)
+
+			res, err := rt.RoundTrip(req)
+			require.NoError(t, err)
+			defer closeResponseBody(res)
+
+			require.Equal(t, http.StatusOK, res.StatusCode)
+			require.Empty(t, hook.AllEntries())
+		})
+	}
 }
 
 func TestRoundTripper_ExceedsLimit_Enforced(t *testing.T) {
@@ -555,6 +716,7 @@ func TestIntegration(t *testing.T) {
 		name         string
 		mode         Mode
 		bodySize     int
+		chunked      bool
 		expectedCode int
 	}{
 		{
@@ -562,6 +724,32 @@ func TestIntegration(t *testing.T) {
 			mode:         ModeEnforced,
 			bodySize:     90,
 			expectedCode: http.StatusOK,
+		},
+		{
+			name:         "exactly the limit with enforced mode",
+			mode:         ModeEnforced,
+			bodySize:     100,
+			expectedCode: http.StatusOK,
+		},
+		{
+			name:         "exactly the limit with enforced mode, chunked",
+			mode:         ModeEnforced,
+			bodySize:     100,
+			chunked:      true,
+			expectedCode: http.StatusOK,
+		},
+		{
+			name:         "one byte over limit with enforced mode",
+			mode:         ModeEnforced,
+			bodySize:     101,
+			expectedCode: http.StatusRequestEntityTooLarge,
+		},
+		{
+			name:         "one byte over limit with enforced mode, chunked",
+			mode:         ModeEnforced,
+			bodySize:     101,
+			chunked:      true,
+			expectedCode: http.StatusRequestEntityTooLarge,
 		},
 		{
 			name:         "over limit with enforced mode",
@@ -594,7 +782,11 @@ func TestIntegration(t *testing.T) {
 			client := &http.Client{Transport: transport}
 
 			// Make request
-			body := strings.NewReader(strings.Repeat("a", tt.bodySize))
+			var body io.Reader = strings.NewReader(strings.Repeat("a", tt.bodySize))
+			if tt.chunked {
+				// Hide the length so that the request is sent with chunked encoding
+				body = struct{ io.Reader }{body}
+			}
 			resp, err := client.Post(server.URL, "text/plain", body)
 
 			require.NoError(t, err)
@@ -705,5 +897,50 @@ func (t *contextSettingTransport) RoundTrip(r *http.Request) (*http.Response, er
 func closeResponseBody(res *http.Response) {
 	if res != nil && res.Body != nil {
 		res.Body.Close()
+	}
+}
+
+func TestModeString(t *testing.T) {
+	tests := []struct {
+		mode Mode
+		want string
+	}{
+		{ModeUseGlobal, "use_global"},
+		{ModeDisabled, "disabled"},
+		{ModeLogging, "logging"},
+		{ModeEnforced, "enforced"},
+		{Mode(42), "unknown(42)"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.want, func(t *testing.T) {
+			require.Equal(t, tt.want, tt.mode.String())
+		})
+	}
+}
+
+func TestEffective(t *testing.T) {
+	withLimit := context.WithValue(context.Background(), BodyLimitKey, int64(100))
+
+	tests := []struct {
+		name       string
+		ctx        context.Context
+		globalMode Mode
+		wantLimit  int64
+		wantMode   Mode
+	}{
+		{"no limit", context.Background(), ModeEnforced, 0, ModeDisabled},
+		{"zero limit", context.WithValue(context.Background(), BodyLimitKey, int64(0)), ModeEnforced, 0, ModeDisabled},
+		{"limit with the global mode", withLimit, ModeLogging, 100, ModeLogging},
+		{"limit with a route mode", context.WithValue(withLimit, BodyLimitMode, ModeEnforced), ModeDisabled, 100, ModeEnforced},
+		{"route mode disables the limit", context.WithValue(withLimit, BodyLimitMode, ModeDisabled), ModeEnforced, 100, ModeDisabled},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			limit, mode := Effective(tt.ctx, tt.globalMode)
+			require.Equal(t, tt.wantLimit, limit)
+			require.Equal(t, tt.wantMode, mode)
+		})
 	}
 }

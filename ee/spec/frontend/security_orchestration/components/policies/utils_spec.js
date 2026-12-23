@@ -252,10 +252,16 @@ describe('utils', () => {
       ).toBe(testRuns);
     });
 
-    it('returns null when testRuns is undefined in group context', () => {
-      expect(
-        getTestRunsForProject(undefined, { isGroup: true, source: inheritedSource, namespacePath }),
-      ).toBeNull();
+    describe('when testRuns is undefined in group context', () => {
+      it('returns null', () => {
+        expect(
+          getTestRunsForProject(undefined, {
+            isGroup: true,
+            source: inheritedSource,
+            namespacePath,
+          }),
+        ).toBeNull();
+      });
     });
 
     it('returns test runs as-is for direct (non-inherited) policies', () => {
@@ -264,10 +270,12 @@ describe('utils', () => {
       ).toBe(testRuns);
     });
 
-    it('returns null when testRuns is undefined for direct policies', () => {
-      expect(
-        getTestRunsForProject(undefined, { isGroup: false, source: directSource, namespacePath }),
-      ).toBeNull();
+    describe('when testRuns is undefined for direct policies', () => {
+      it('returns null', () => {
+        expect(
+          getTestRunsForProject(undefined, { isGroup: false, source: directSource, namespacePath }),
+        ).toBeNull();
+      });
     });
 
     it('filters test runs to current project for inherited project-level policies', () => {
@@ -278,15 +286,22 @@ describe('utils', () => {
       });
     });
 
-    it('returns null when no test runs match current project', () => {
-      const noMatchRuns = { nodes: [runForOtherProject] };
-      expect(
-        getTestRunsForProject(noMatchRuns, {
-          isGroup: false,
-          source: inheritedSource,
-          namespacePath,
-        }),
-      ).toBeNull();
+    describe('when no test runs match current project', () => {
+      let noMatchRuns;
+
+      beforeEach(() => {
+        noMatchRuns = { nodes: [runForOtherProject] };
+      });
+
+      it('returns null', () => {
+        expect(
+          getTestRunsForProject(noMatchRuns, {
+            isGroup: false,
+            source: inheritedSource,
+            namespacePath,
+          }),
+        ).toBeNull();
+      });
     });
   });
 });

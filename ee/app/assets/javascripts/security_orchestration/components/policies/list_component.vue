@@ -10,12 +10,13 @@ import {
   GlKeysetPagination,
   GlPopover,
 } from '@gitlab/ui';
+import { setUrlParams, updateHistory } from '@gitlab/frontend-utils';
+import { getFirstComponentChild } from '~/lib/utils/vue3compat/get_first_component_child';
 import { __, s__ } from '~/locale';
-import { createAlert } from '~/alert';
-import { getSecurityPolicyListUrl } from '~/editor/extensions/source_editor_security_policy_schema_ext';
+import { createAlert } from 'ee/security_orchestration/services';
+import { getSecurityPolicyListUrl } from '~/lib/utils/security_policy_url_utility';
 import TimeAgoTooltip from '~/vue_shared/components/time_ago_tooltip.vue';
 import { DATE_ONLY_FORMAT } from '~/lib/utils/datetime_utility';
-import { setUrlParams, updateHistory } from '~/lib/utils/url_utility';
 import getGroupProjectsCount from 'ee/security_orchestration/graphql/queries/get_group_project_count.query.graphql';
 import spepTestRunMutation from 'ee/security_orchestration/graphql/mutations/spep_test_run.mutation.graphql';
 import {
@@ -24,12 +25,12 @@ import {
   exceedsScheduleRulesLimit,
   getTestRunsForProject,
 } from 'ee/security_orchestration/components/policies/utils';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import {
   fromYaml,
   checkForPerformanceRisk,
   isGroup,
   isPolicyInherited,
+  isProjectPolicySource,
   policyHasNamespace,
 } from 'ee/security_orchestration/components/utils';
 import {
@@ -63,6 +64,7 @@ const getPoliciesWithType = (policies, policyType) =>
   }));
 
 export default {
+  name: 'ListComponent',
   apollo: {
     projectsCount: {
       query: getGroupProjectsCount,
@@ -104,17 +106,25 @@ export default {
     TimeAgoTooltip,
     StatusIcon,
   },
-  mixins: [glFeatureFlagsMixin()],
   inject: [
     'assignedPolicyProject',
     'namespacePath',
     'namespaceType',
-    'disableScanPolicyUpdate',
     'maxScanExecutionPolicyActions',
     'maxScanExecutionPolicySchedules',
   ],
   props: {
+    disableScanPolicyUpdate: {
+      type: Boolean,
+      required: false,
+      default: true,
+    },
     hasPolicyProject: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
+    permissionsDenied: {
       type: Boolean,
       required: false,
       default: false,
@@ -175,9 +185,9 @@ export default {
   },
   computed: {
     disabledPopoverTitle() {
-      return this.disableScanPolicyUpdate
-        ? this.$options.i18n.popoverPermissionTitle
-        : this.$options.i18n.popoverTitle;
+      return this.permissionsDenied
+        ? s__('SecurityOrchestration|You do not have the permission required to edit policies')
+        : s__('SecurityOrchestration|Inherited policy');
     },
     hasNextPage() {
       return this.pageInfo?.hasNextPage;
@@ -215,12 +225,6 @@ export default {
     hasSelectedPolicy() {
       return Boolean(this.selectedPolicy);
     },
-    typeLabel() {
-      if (this.isGroup) {
-        return this.$options.i18n.groupTypeLabel;
-      }
-      return this.$options.i18n.projectTypeLabel;
-    },
     policyTypeFromSelectedPolicy() {
       if (!this.selectedPolicy) {
         return '';
@@ -250,6 +254,7 @@ export default {
           label: __('Name'),
           thClass: 'gl-w-3/10',
           sortable: true,
+          tdAttr: { 'data-testid': 'policy-name-cell' },
         },
         {
           key: 'policyType',
@@ -308,6 +313,11 @@ export default {
       }
 
       return options;
+    },
+    typeLabel(source) {
+      return isProjectPolicySource(source)
+        ? s__('SecurityOrchestration|This project')
+        : s__('SecurityOrchestration|This group');
     },
     showStartDryRunAction(type) {
       return this.isPipelineExecutionSchedulePolicy(type) && !this.isGroup;
@@ -385,7 +395,6 @@ export default {
     },
     hasPerformanceRisk(policy) {
       return checkForPerformanceRisk({
-        namespaceType: this.namespaceType,
         policy,
         projectsCount: this.projectsCount,
       });
@@ -406,7 +415,7 @@ export default {
       return type === PIPELINE_EXECUTION_SCHEDULE_POLICY_TYPE;
     },
     showMalwareGapIndicator(type, yaml) {
-      if (!this.glFeatures?.securityPoliciesMalwareAttribute || type !== APPROVAL_POLICY_TYPE) {
+      if (type !== APPROVAL_POLICY_TYPE) {
         return false;
       }
 
@@ -451,7 +460,7 @@ export default {
 
       // Refs are required by BTable to manipulate the selection
       // issue: https://gitlab.com/gitlab-org/gitlab-services/design.gitlab.com/-/issues/2831
-      const bTable = this.$refs.policiesTable.$children[0];
+      const bTable = getFirstComponentChild(this.$refs.policiesTable);
       bTable.clearSelected();
 
       if (this.shouldUpdatePolicyList) {
@@ -466,7 +475,7 @@ export default {
 
       const value = this.convertFilterValue(POLICY_TYPE_FILTER_OPTIONS.ALL.value, type);
       updateHistory({
-        url: setUrlParams({ type: value }),
+        url: setUrlParams({ type: value }, { url: window.location.href }),
         title: document.title,
         replace: true,
       });
@@ -477,7 +486,7 @@ export default {
 
       const value = this.convertFilterValue(POLICY_SOURCE_OPTIONS.ALL.value, source);
       updateHistory({
-        url: setUrlParams({ source: value }),
+        url: setUrlParams({ source: value }, { url: window.location.href }),
         title: document.title,
         replace: true,
       });
@@ -513,31 +522,10 @@ export default {
       return isPolicyInherited(source) || this.disableScanPolicyUpdate;
     },
     showDisabledPopover(source) {
-      return (
-        (isPolicyInherited(source) && policyHasNamespace(source)) || this.disableScanPolicyUpdate
-      );
+      return (isPolicyInherited(source) && policyHasNamespace(source)) || this.permissionsDenied;
     },
   },
   dateTimeFormat: DATE_ONLY_FORMAT,
-  i18n: {
-    actionsDisabled: s__(
-      'SecurityOrchestration|This policy is inherited from %{linkStart}namespace%{linkEnd} and must be edited there',
-    ),
-    inheritedLabel: s__('SecurityOrchestration|Inherited from %{namespace}'),
-    inheritedShortLabel: s__('SecurityOrchestration|Inherited'),
-    statusEnabled: __('The policy is enabled'),
-    statusDisabled: __('The policy is disabled'),
-    groupTypeLabel: s__('SecurityOrchestration|This group'),
-    projectTypeLabel: s__('SecurityOrchestration|This project'),
-    openPolicyActionsDropdown: s__('SecurityOrchestration|Open policy actions dropdown'),
-    popoverTitle: s__('SecurityOrchestration|Inherited policy'),
-    popoverPermissionTitle: s__(
-      'SecurityOrchestration|You do not have the permission required to edit policies',
-    ),
-    popoverPermissionText: s__(
-      'SecurityOrchestration|You need the Developer, Maintainer, or Owner role in the project or group. You also need one one of these roles in the security policy project.',
-    ),
-  },
   BREAKING_CHANGES_POPOVER_CONTENTS,
 };
 </script>
@@ -626,7 +614,7 @@ export default {
             v-if="isPolicyInherited(source) && policyHasNamespace(source)"
             class="gl-whitespace-nowrap"
           >
-            <gl-sprintf :message="$options.i18n.inheritedLabel">
+            <gl-sprintf :message="s__('SecurityOrchestration|Inherited from %{namespace}')">
               <template #namespace>
                 <gl-link
                   :href="getSecurityPolicyListUrl(policyListUrlArgs(source))"
@@ -638,9 +626,9 @@ export default {
             </gl-sprintf>
           </span>
           <span v-else-if="isPolicyInherited(source) && !policyHasNamespace(source)">{{
-            $options.i18n.inheritedShortLabel
+            s__('SecurityOrchestration|Inherited')
           }}</span>
-          <span v-else class="gl-whitespace-nowrap">{{ typeLabel }}</span>
+          <span v-else class="gl-whitespace-nowrap">{{ typeLabel(source) }}</span>
         </div>
         <gl-badge v-if="csp" class="gl-inline-block">
           {{ s__('SecurityOrchestration|instance policy') }}
@@ -678,17 +666,28 @@ export default {
               placement="bottom-end"
               class="-gl-my-3"
               :disabled="isPolicyMenuDisabled(item.source)"
-              :toggle-text="$options.i18n.openPolicyActionsDropdown"
+              :toggle-text="s__('SecurityOrchestration|Open policy actions dropdown')"
               text-sr-only
             />
           </span>
         </gl-button-group>
         <gl-popover v-if="showDisabledPopover(item.source)" :target="() => $refs[item.editPath]">
           <template #title>{{ disabledPopoverTitle }}</template>
-          <div v-if="disableScanPolicyUpdate">
-            {{ $options.i18n.popoverPermissionText }}
+          <div v-if="permissionsDenied">
+            {{
+              s__(
+                'SecurityOrchestration|You need the Developer, Maintainer, or Owner role in the project or group. You also need one one of these roles in the security policy project.',
+              )
+            }}
           </div>
-          <gl-sprintf v-else :message="$options.i18n.actionsDisabled">
+          <gl-sprintf
+            v-else
+            :message="
+              s__(
+                'SecurityOrchestration|This policy is inherited from %{linkStart}namespace%{linkEnd} and must be edited there',
+              )
+            "
+          >
             <template #link>
               <gl-link
                 :href="getSecurityPolicyListUrl(policyListUrlArgs(item.source))"
@@ -707,6 +706,7 @@ export default {
 
       <template #empty>
         <empty-state
+          :disable-scan-policy-update="disableScanPolicyUpdate"
           :has-existing-policies="hasExistingPolicies"
           :has-policy-project="hasPolicyProject"
         />

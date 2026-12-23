@@ -11,7 +11,7 @@ import { globalAccessorPlugin } from '~/pinia/plugins';
 import { useLegacyDiffs } from '~/diffs/stores/legacy_diffs';
 import { useNotes } from '~/notes/store/legacy_notes';
 import { useBatchComments } from '~/batch_comments/store';
-import * as mockData from '../../../../../spec/frontend/notes/mock_data';
+import * as mockData from 'jest/notes/mock_data';
 
 jest.mock('~/behaviors/markdown/render_gfm');
 jest.mock('uuid');
@@ -39,7 +39,7 @@ describe('note_app', () => {
     useBatchComments();
     mountComponent = () => {
       return shallowMount(NotesApp, {
-        pinia,
+        global: { plugins: [pinia] },
         propsData,
         provide: {
           resourceGlobalId: 'gid://Gitlab/Issue/1',

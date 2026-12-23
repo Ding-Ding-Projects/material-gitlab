@@ -1,18 +1,11 @@
 <script>
 import { GlLink, GlSprintf } from '@gitlab/ui';
-import { s__ } from '~/locale';
 import { HELP_PAGE_RUNNER_TAGS_PATH } from 'ee/on_demand_scans/constants';
 import RunnerTagsDropdown from 'ee/vue_shared/components/runner_tags_dropdown/runner_tags_dropdown.vue';
 import { ERROR_MESSAGES, ERROR_FETCH_RUNNER_TAGS } from '../settings';
 
 export default {
   HELP_PAGE_RUNNER_TAGS_PATH,
-  i18n: {
-    runnerSearchHeader: s__('OnDemandScans|Select runner tags'),
-    runnerTagsLabel: s__(
-      'OnDemandScans|%{textStart}Tags specify which runners process this scan. Runners must have every tag selected.%{textEnd} %{linkStart}What are runner tags?%{linkEnd}',
-    ),
-  },
   name: 'RunnerTags',
   components: {
     GlLink,
@@ -50,7 +43,14 @@ export default {
 
 <template>
   <div>
-    <gl-sprintf :message="$options.i18n.runnerTagsLabel" class="form-text gl-mb-5">
+    <gl-sprintf
+      :message="
+        s__(
+          'OnDemandScans|%{textStart}Tags specify which runners process this scan. Runners must have every tag selected.%{textEnd} %{linkStart}What are runner tags?%{linkEnd}',
+        )
+      "
+      class="form-text gl-mb-5"
+    >
       <template #text="{ content }">
         <p class="gl-m-0 gl-text-subtle">{{ content }}</p>
       </template>
@@ -62,7 +62,6 @@ export default {
     <runner-tags-dropdown
       toggle-class="gl-w-full !gl-mb-1 gl-mt-4"
       :block="true"
-      :empty-tags-list-placeholder="$options.i18n.noRunnerTagsText"
       :namespace-path="projectPath"
       :value="value"
       @input="setSelection"

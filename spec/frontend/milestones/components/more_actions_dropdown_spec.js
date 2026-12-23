@@ -57,11 +57,50 @@ describe('moreActionsDropdown', () => {
   const findMilestoneIdItem = () => wrapper.findByTestId('copy-milestone-id');
   const findDeleteMilestoneModal = () => wrapper.findComponent(DeleteMilestoneModal);
 
+  describe('modals', () => {
+    beforeEach(() => {
+      createComponent();
+    });
+
+    it('renders them outside the dropdown, so its items stay in a list', () => {
+      expect(findDropdown().findComponent(PromoteMilestoneModal).exists()).toBe(false);
+      expect(findDropdown().findComponent(DeleteMilestoneModal).exists()).toBe(false);
+      expect(findPromoteMilestoneModal().exists()).toBe(true);
+      expect(findDeleteMilestoneModal().exists()).toBe(true);
+    });
+  });
+
   describe('dropdown group', () => {
     it('renders tooltip', () => {
       createComponent();
 
       expect(findDropdownTooltip().value).toBe('Milestone actions');
+    });
+
+    it('renders an icon for each item', () => {
+      createComponent();
+
+      const icons = wrapper
+        .findAllComponents(GlDisclosureDropdownItem)
+        .wrappers.map((item) => item.props('icon'));
+
+      expect(icons).toEqual(['issue-close', 'pencil', 'level-up', 'copy-to-clipboard', 'remove']);
+    });
+
+    it('renders a full width vertical ellipsis toggle', () => {
+      createComponent();
+
+      expect(findDropdown().props()).toMatchObject({ icon: 'ellipsis_v', block: true });
+    });
+
+    describe('when on the detail page', () => {
+      beforeEach(() => {
+        createComponent({ provideData: { isDetailPage: true } });
+      });
+
+      it('renders a horizontal ellipsis toggle that is not full width', () => {
+        expect(findDropdown().props()).toMatchObject({ icon: 'ellipsis_h', block: false });
+      });
     });
   });
 
@@ -128,19 +167,23 @@ describe('moreActionsDropdown', () => {
       });
     });
 
-    it('hides confirm modal when it emits "promotion-modal-visible" with false', async () => {
-      createComponent({
-        provideData,
+    describe('when the promote modal emits "promotion-modal-visible" with false', () => {
+      beforeEach(() => {
+        createComponent({
+          provideData,
+        });
       });
 
-      findPromoteItem().trigger('click');
-      await nextTick();
-      expect(findPromoteMilestoneModal().props('visible')).toBe(true);
+      it('hides confirm modal', async () => {
+        findPromoteItem().trigger('click');
+        await nextTick();
+        expect(findPromoteMilestoneModal().props('visible')).toBe(true);
 
-      findPromoteMilestoneModal().vm.$emit('promotion-modal-visible', false);
-      await nextTick();
+        findPromoteMilestoneModal().vm.$emit('promotion-modal-visible', false);
+        await nextTick();
 
-      expect(findPromoteMilestoneModal().props('visible')).toBe(false);
+        expect(findPromoteMilestoneModal().props('visible')).toBe(false);
+      });
     });
 
     it('does not render if `promoteUrl` is false', () => {
@@ -181,14 +224,32 @@ describe('moreActionsDropdown', () => {
       expect(findReopenItem().exists()).toBe(true);
     });
 
-    it('has correct class if `isDetailPage` is true', () => {
-      createComponent({
-        provideData: {
-          isDetailPage: true,
-        },
+    describe('when on the milestones list', () => {
+      beforeEach(() => {
+        createComponent();
       });
 
-      expect(findCloseItem().attributes('class')).toContain('@sm/panel:!gl-hidden');
+      it('is labelled Close', () => {
+        expect(findCloseItem().text()).toBe('Close');
+      });
+
+      it('is not hidden on wider panels', () => {
+        expect(findCloseItem().classes()).not.toContain('@md/panel:!gl-hidden');
+      });
+    });
+
+    describe('when on the detail page', () => {
+      beforeEach(() => {
+        createComponent({ provideData: { isDetailPage: true } });
+      });
+
+      it('is labelled Close milestone', () => {
+        expect(findCloseItem().text()).toBe('Close milestone');
+      });
+
+      it('is hidden on wider panels', () => {
+        expect(findCloseItem().classes()).toContain('@md/panel:!gl-hidden');
+      });
     });
   });
 
@@ -219,15 +280,32 @@ describe('moreActionsDropdown', () => {
       expect(findCloseItem().exists()).toBe(true);
     });
 
-    it('has correct class if `isDetailPage` is true', () => {
-      createComponent({
-        provideData: {
-          isActive: false,
-          isDetailPage: true,
-        },
+    describe('when on the milestones list', () => {
+      beforeEach(() => {
+        createComponent({ provideData: { isActive: false } });
       });
 
-      expect(findReopenItem().attributes('class')).toContain('@sm/panel:!gl-hidden');
+      it('is labelled Reopen', () => {
+        expect(findReopenItem().text()).toBe('Reopen');
+      });
+
+      it('is not hidden on wider panels', () => {
+        expect(findReopenItem().classes()).not.toContain('@md/panel:!gl-hidden');
+      });
+    });
+
+    describe('when on the detail page', () => {
+      beforeEach(() => {
+        createComponent({ provideData: { isActive: false, isDetailPage: true } });
+      });
+
+      it('is labelled Reopen milestone', () => {
+        expect(findReopenItem().text()).toBe('Reopen milestone');
+      });
+
+      it('is hidden on wider panels', () => {
+        expect(findReopenItem().classes()).toContain('@md/panel:!gl-hidden');
+      });
     });
   });
 
@@ -269,17 +347,21 @@ describe('moreActionsDropdown', () => {
       });
     });
 
-    it('hides confirm modal when it emits "delete-modal-visible" with false', async () => {
-      createComponent();
+    describe('when the delete modal emits "delete-modal-visible" with false', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      findDeleteItem().trigger('click');
-      await nextTick();
-      expect(findDeleteMilestoneModal().props('visible')).toBe(true);
+      it('hides confirm modal', async () => {
+        findDeleteItem().trigger('click');
+        await nextTick();
+        expect(findDeleteMilestoneModal().props('visible')).toBe(true);
 
-      findDeleteMilestoneModal().vm.$emit('delete-modal-visible', false);
-      await nextTick();
+        findDeleteMilestoneModal().vm.$emit('delete-modal-visible', false);
+        await nextTick();
 
-      expect(findDeleteMilestoneModal().props('visible')).toBe(false);
+        expect(findDeleteMilestoneModal().props('visible')).toBe(false);
+      });
     });
   });
 

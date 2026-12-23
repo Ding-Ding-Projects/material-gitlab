@@ -7,6 +7,7 @@ RSpec.describe AuditEvents::AuditEventStreamingWorker, feature_category: :audit_
 
   before do
     stub_licensed_features(external_audit_events: true)
+    allow(Gitlab::HTTP).to receive(:post).and_return(instance_double(HTTParty::Response, code: 200, success?: true))
   end
 
   describe 'STREAMING_COUNTER' do
@@ -19,7 +20,7 @@ RSpec.describe AuditEvents::AuditEventStreamingWorker, feature_category: :audit_
     let(:event_name) { 'event_type_filters_created' }
 
     context 'when audit event id is passed' do
-      subject { worker.perform(event_name, audit_event.id) }
+      subject { worker.perform(event_name, audit_event.id, nil, audit_event.class.name) }
 
       include_context 'audit event stream'
     end
@@ -45,7 +46,7 @@ RSpec.describe AuditEvents::AuditEventStreamingWorker, feature_category: :audit_
 
   shared_context 'a error is raised' do
     context 'when audit event id is passed' do
-      subject { worker.perform('audit_operation', audit_event.id) }
+      subject { worker.perform('audit_operation', audit_event.id, nil, audit_event.class.name) }
 
       include_context 'http post error'
     end
@@ -101,8 +102,6 @@ RSpec.describe AuditEvents::AuditEventStreamingWorker, feature_category: :audit_
       end
 
       it 'increments the streaming counter with correct labels' do
-        allow(Gitlab::HTTP).to receive(:post)
-
         expect(described_class::STREAMING_COUNTER).to receive(:increment).with(
           hash_including(
             streamable: true
@@ -181,10 +180,6 @@ RSpec.describe AuditEvents::AuditEventStreamingWorker, feature_category: :audit_
 
       context 'when audit event type is tracked as an internal event' do
         let(:event_name) { AuditEvents::Streaming::BaseStreamer::INTERNAL_EVENTS.first }
-
-        before do
-          allow(Gitlab::HTTP).to receive(:post).once
-        end
 
         it 'makes http call' do
           expect(Gitlab::HTTP).to receive(:post).once
@@ -359,54 +354,44 @@ RSpec.describe AuditEvents::AuditEventStreamingWorker, feature_category: :audit_
 
   describe "#perform" do
     context 'when the entity type is a group' do
-      it_behaves_like 'a successful audit event stream' do
-        let_it_be_with_refind(:audit_event) { create(:audit_event, :group_event) }
+      let_it_be_with_refind(:audit_event) { create(:audit_events_group_audit_event) }
 
-        let(:group) { audit_event.entity }
-      end
+      let(:group) { audit_event.entity }
 
-      it_behaves_like 'a error is raised' do
-        let_it_be_with_refind(:audit_event) { create(:audit_event, :group_event) }
-
-        let(:group) { audit_event.entity }
-      end
+      it_behaves_like 'a successful audit event stream'
+      it_behaves_like 'a error is raised'
     end
 
     context 'when the entity type is a project that belongs to a group' do
-      it_behaves_like 'a successful audit event stream' do
-        let_it_be(:group) { create(:group) }
-        let_it_be(:project) { create(:project, group: group) }
-        let_it_be_with_refind(:audit_event) { create(:audit_event, :project_event, target_project: project) }
-      end
+      let_it_be(:group) { create(:group) }
+      let_it_be(:project) { create(:project, group: group) }
+      let_it_be_with_refind(:audit_event) { create(:audit_events_project_audit_event, target_project: project) }
 
-      it_behaves_like 'a error is raised' do
-        let_it_be(:group) { create(:group) }
-        let_it_be(:project) { create(:project, group: group) }
-        let_it_be_with_refind(:audit_event) { create(:audit_event, :project_event, target_project: project) }
-      end
+      it_behaves_like 'a successful audit event stream'
+      it_behaves_like 'a error is raised'
     end
 
     context 'when the entity type is a project at a root namespace level' do
-      let_it_be_with_refind(:audit_event) { create(:audit_event, :project_event) }
+      let_it_be_with_refind(:audit_event) { create(:audit_events_project_audit_event) }
 
       it_behaves_like 'no HTTP calls are made'
     end
 
     context 'when the entity is a NullEntity' do
-      let_it_be_with_refind(:audit_event) { create(:audit_event, :project_event) }
+      let_it_be_with_refind(:audit_event) { create(:audit_events_project_audit_event) }
 
       context 'when entity_id points to non-existing record' do
         before do
-          audit_event.entity_id = non_existing_record_id
+          audit_event.project_id = non_existing_record_id
         end
 
         it_behaves_like 'no HTTP calls are made'
       end
 
       context 'when root_group_entity_id is passed in audit event json' do
-        let(:group) { create(:group) }
-        let(:project) { create(:project, group: group) }
-        let(:audit_event) { create(:audit_event, :project_event, target_project: project) }
+        let_it_be(:group) { create(:group) }
+        let_it_be(:project) { create(:project, group: group) }
+        let_it_be_with_reload(:audit_event) { create(:audit_events_project_audit_event, target_project: project) }
         let(:event_name) { 'event_type_filters_created' }
 
         before do
@@ -420,7 +405,7 @@ RSpec.describe AuditEvents::AuditEventStreamingWorker, feature_category: :audit_
     end
 
     context 'when the entity is InstanceScope' do
-      let_it_be_with_refind(:audit_event) { create(:audit_event, :instance_event) }
+      let_it_be_with_refind(:audit_event) { create(:audit_events_instance_audit_event) }
 
       subject { worker.perform('audit_operation', nil, audit_event.to_json) }
 
@@ -438,8 +423,6 @@ RSpec.describe AuditEvents::AuditEventStreamingWorker, feature_category: :audit_
         end
 
         it 'increments the streaming counter' do
-          allow(Gitlab::HTTP).to receive(:post)
-
           expect(described_class::STREAMING_COUNTER).to receive(:increment).with(
             hash_including(
               streamable: true
@@ -460,7 +443,7 @@ RSpec.describe AuditEvents::AuditEventStreamingWorker, feature_category: :audit_
     end
 
     context 'when model_class is provided' do
-      let(:group_audit_event) { create(:audit_events_group_audit_event) }
+      let_it_be(:group_audit_event) { create(:audit_events_group_audit_event) }
       let(:audit_operation) { 'audit_operation' }
 
       it 'delegates to AuditEvents::Processor' do
@@ -563,10 +546,11 @@ RSpec.describe AuditEvents::AuditEventStreamingWorker, feature_category: :audit_
     end
 
     context 'when entity lookup fails during JSON parsing' do
+      let_it_be(:author) { create(:user) }
       let(:audit_event_json) do
         {
           group_id: non_existing_record_id,
-          author_id: create(:user).id,
+          author_id: author.id,
           entity_id: non_existing_record_id,
           entity_type: 'Group',
           created_at: Time.current
@@ -598,14 +582,13 @@ RSpec.describe AuditEvents::AuditEventStreamingWorker, feature_category: :audit_
 
     describe 'streaming counter labels' do
       let_it_be(:group) { create(:group) }
-      let_it_be_with_refind(:audit_event) { create(:audit_event, :group_event, entity_id: group.id) }
+      let_it_be_with_refind(:audit_event) { create(:audit_events_group_audit_event, target_group: group) }
       let(:audit_operation) { 'test_audit_operation' }
       let(:definition) { instance_double(Gitlab::Audit::Type::Definition, streamed: true, saved_to_database: false) }
 
       before do
         allow(::Gitlab::Audit::Type::Definition).to receive(:get).with(audit_operation).and_return(definition)
         create(:audit_events_group_external_streaming_destination, group: group)
-        allow(Gitlab::HTTP).to receive(:post)
       end
 
       it 'increments counter with should_stream from definition' do
@@ -613,7 +596,7 @@ RSpec.describe AuditEvents::AuditEventStreamingWorker, feature_category: :audit_
           hash_including(should_stream: true)
         )
 
-        worker.perform(audit_operation, audit_event.id)
+        worker.perform(audit_operation, audit_event.id, nil, audit_event.class.name)
       end
 
       it 'increments counter with should_persist from definition' do
@@ -621,7 +604,7 @@ RSpec.describe AuditEvents::AuditEventStreamingWorker, feature_category: :audit_
           hash_including(should_persist: false)
         )
 
-        worker.perform(audit_operation, audit_event.id)
+        worker.perform(audit_operation, audit_event.id, nil, audit_event.class.name)
       end
 
       context 'when definition is nil' do
@@ -634,7 +617,7 @@ RSpec.describe AuditEvents::AuditEventStreamingWorker, feature_category: :audit_
             hash_including(should_stream: false)
           )
 
-          worker.perform(audit_operation, audit_event.id)
+          worker.perform(audit_operation, audit_event.id, nil, audit_event.class.name)
         end
 
         it 'defaults should_persist to false' do
@@ -642,7 +625,7 @@ RSpec.describe AuditEvents::AuditEventStreamingWorker, feature_category: :audit_
             hash_including(should_persist: false)
           )
 
-          worker.perform(audit_operation, audit_event.id)
+          worker.perform(audit_operation, audit_event.id, nil, audit_event.class.name)
         end
       end
     end
@@ -650,10 +633,10 @@ RSpec.describe AuditEvents::AuditEventStreamingWorker, feature_category: :audit_
 
   describe 'AuditEvents::Processor' do
     describe '.fetch_from_json' do
-      let(:group) { create(:group) }
-      let(:project) { create(:project, group: group) }
+      let_it_be(:author) { create(:user) }
+      let_it_be(:group) { create(:group) }
+      let(:project) { create(:project) }
       let(:user) { create(:user) }
-      let(:author) { create(:user) }
       let(:base_json) do
         {
           author_id: author.id,

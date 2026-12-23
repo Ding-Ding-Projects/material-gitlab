@@ -89,13 +89,12 @@ RSpec.describe Gitlab::Ci::Reports::Security::Report, feature_category: :vulnera
   end
 
   describe '#merge!' do
-    let(:merged_report) { double('Report') }
+    let(:merged_report) { instance_double(described_class) }
 
     before do
-      merge_reports_service = double('MergeReportsService')
+      merge_reports_service = instance_double(::Security::MergeReportsService, execute: merged_report)
 
       allow(::Security::MergeReportsService).to receive(:new).and_return(merge_reports_service)
-      allow(merge_reports_service).to receive(:execute).and_return(merged_report)
       allow(report).to receive(:replace_with!)
     end
 

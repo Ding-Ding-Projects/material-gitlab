@@ -18,10 +18,6 @@ module Mutations
           description: 'Global ID of the personal access token that will be revoked.'
 
         def resolve(id:)
-          if Feature.disabled?(:granular_personal_access_tokens, current_user)
-            raise_resource_not_available_error! '`granular_personal_access_tokens` feature flag is disabled.'
-          end
-
           token = authorized_find!(id: id)
 
           result = ::PersonalAccessTokens::RevokeService.new(current_user, token: token).execute

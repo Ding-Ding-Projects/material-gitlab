@@ -10,9 +10,12 @@ RSpec.describe 'Project > Commit > View user status', feature_category: :source_
 
   let(:commit_author) { create(:user, email: sample_commit.author_email) }
 
+  before_all do
+    project.add_developer(user)
+  end
+
   before do
     sign_in(user)
-    project.add_developer(user)
   end
 
   subject { visit(project_commit_path(project, sample_commit.id)) }

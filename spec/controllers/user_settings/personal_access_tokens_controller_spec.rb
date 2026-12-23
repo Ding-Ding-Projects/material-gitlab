@@ -164,19 +164,22 @@ RSpec.describe UserSettings::PersonalAccessTokensController, feature_category: :
 
     subject(:get_index) { get :index, params: params }
 
-    context 'when `granular_personal_access_tokens` feature flag is enabled' do
-      before do
-        stub_feature_flags(granular_personal_access_tokens: true)
+    before do
+      allow(Gitlab::CurrentSettings).to receive(:granular_tokens_enforced?).and_return(false)
+    end
+
+    context 'when valid scopes are present' do
+      where(:token_params, :scopes) do
+        [
+          {},
+          { name: 'My Token', description: 'My token description' },
+          { name: '' },
+          { name: ' ' }
+        ].product(%w[api api,read_user])
       end
 
-      context 'when name and valid scopes are present' do
-        let(:params) do
-          {
-            name: 'My Token',
-            scopes: 'api,read_user',
-            description: 'My token description'
-          }
-        end
+      with_them do
+        let(:params) { token_params.merge(scopes: scopes) }
 
         it 'redirects to legacy_new with params' do
           get_index
@@ -185,52 +188,39 @@ RSpec.describe UserSettings::PersonalAccessTokensController, feature_category: :
         end
       end
 
-      context 'when name is present but scopes are not' do
-        let(:params) { { name: 'My Token' } }
+      context 'when granular tokens are enforced' do
+        let(:params) { { name: 'My Token', scopes: 'api' } }
 
-        it 'does not redirect' do
-          get_index
-
-          expect(response).to have_gitlab_http_status(:ok)
-          expect(response).not_to be_redirect
+        before do
+          allow(Gitlab::CurrentSettings).to receive(:granular_tokens_enforced?).and_return(true)
         end
-      end
-
-      context 'when scopes contain only invalid values' do
-        let(:params) { { name: 'My Token', scopes: 'invalid_scope' } }
 
         it 'does not redirect' do
           get_index
 
           expect(response).to have_gitlab_http_status(:ok)
-          expect(response).not_to be_redirect
-        end
-      end
-
-      context 'when scopes are present but name is not' do
-        let(:params) { { scopes: 'api,read_user' } }
-
-        it 'does not redirect' do
-          get_index
-
-          expect(response).to have_gitlab_http_status(:ok)
-          expect(response).not_to be_redirect
         end
       end
     end
 
-    context 'when `granular_personal_access_tokens` feature flag is disabled' do
-      before do
-        stub_feature_flags(granular_personal_access_tokens: false)
+    context 'when no valid scopes are present' do
+      where(:params) do
+        [
+          {},
+          { scopes: '' },
+          { scopes: ' ' },
+          { scopes: 'invalid_scope' },
+          { name: 'My Token' },
+          { name: 'My Token', scopes: 'invalid_scope' }
+        ]
       end
 
-      let(:params) { { name: 'My Token', scopes: 'api' } }
+      with_them do
+        it 'does not redirect' do
+          get_index
 
-      it 'does not redirect' do
-        get_index
-
-        expect(response).to have_gitlab_http_status(:ok)
-        expect(response).not_to be_redirect
+          expect(response).to have_gitlab_http_status(:ok)
+        end
       end
     end
 
@@ -283,28 +273,10 @@ RSpec.describe UserSettings::PersonalAccessTokensController, feature_category: :
   describe '#granular_new' do
     subject(:get_granular_new) { get :granular_new }
 
-    context 'when `granular_personal_access_tokens` feature flag is disabled' do
-      before do
-        stub_feature_flags(granular_personal_access_tokens: false)
-      end
+    it 'renders the granular_new template' do
+      get_granular_new
 
-      it 'returns 404' do
-        get_granular_new
-
-        expect(response).to have_gitlab_http_status(:not_found)
-      end
-    end
-
-    context 'when `granular_personal_access_tokens` feature flag is enabled' do
-      before do
-        stub_feature_flags(granular_personal_access_tokens: true)
-      end
-
-      it 'renders the granular_new template' do
-        get_granular_new
-
-        expect(response).to render_template(:granular_new)
-      end
+      expect(response).to render_template(:granular_new)
     end
   end
 
@@ -313,9 +285,9 @@ RSpec.describe UserSettings::PersonalAccessTokensController, feature_category: :
 
     subject(:get_legacy_new) { get :legacy_new, params: params }
 
-    context 'when `granular_personal_access_tokens` feature flag is disabled' do
+    context 'when granular token enforcement is active' do
       before do
-        stub_feature_flags(granular_personal_access_tokens: false)
+        allow(Gitlab::CurrentSettings).to receive(:granular_tokens_enforced?).and_return(true)
       end
 
       it 'returns 404' do
@@ -325,67 +297,31 @@ RSpec.describe UserSettings::PersonalAccessTokensController, feature_category: :
       end
     end
 
-    context 'when `granular_personal_access_tokens` feature flag is enabled' do
+    context 'when granular token enforcement is inactive' do
       before do
-        stub_feature_flags(granular_personal_access_tokens: true)
+        allow(Gitlab::CurrentSettings).to receive(:granular_tokens_enforced?).and_return(false)
       end
 
-      context 'when `granular_personal_access_tokens_enforcement` feature flag is enabled' do
-        before do
-          stub_feature_flags(granular_personal_access_tokens_enforcement: true)
-        end
+      it 'renders the legacy_new template' do
+        get_legacy_new
 
-        context 'when granular token enforcement is active' do
-          before do
-            allow(Gitlab::CurrentSettings).to receive(:granular_tokens_enforced?).and_return(true)
-          end
-
-          it 'returns 404' do
-            get_legacy_new
-
-            expect(response).to have_gitlab_http_status(:not_found)
-          end
-        end
-
-        context 'when granular token enforcement is inactive' do
-          before do
-            allow(Gitlab::CurrentSettings).to receive(:granular_tokens_enforced?).and_return(false)
-          end
-
-          it 'renders the legacy_new template' do
-            get_legacy_new
-
-            expect(response).to render_template(:legacy_new)
-          end
-        end
+        expect(response).to render_template(:legacy_new)
       end
 
-      context 'when `granular_personal_access_tokens_enforcement` feature flag is disabled' do
-        before do
-          stub_feature_flags(granular_personal_access_tokens_enforcement: false)
-        end
+      context 'with query parameters' do
+        let(:name) { 'My Token' }
+        let(:scopes) { 'api,read_user,invalid' }
+        let(:description) { 'My token descripion' }
+        let(:params) { { name: name, scopes: scopes, description: description } }
 
-        it 'renders the legacy_new template' do
+        it 'sets access_token_params from query parameters' do
           get_legacy_new
 
-          expect(response).to render_template(:legacy_new)
-        end
-
-        context 'with query parameters' do
-          let(:name) { 'My Token' }
-          let(:scopes) { 'api,read_user,invalid' }
-          let(:description) { 'My token descripion' }
-          let(:params) { { name: name, scopes: scopes, description: description } }
-
-          it 'sets access_token_params from query parameters' do
-            get_legacy_new
-
-            expect(assigns(:access_token_params)).to include(
-              name: eq(name),
-              description: eq(description),
-              scopes: contain_exactly(:api, :read_user)
-            )
-          end
+          expect(assigns(:access_token_params)).to include(
+            name: eq(name),
+            description: eq(description),
+            scopes: contain_exactly(:api, :read_user)
+          )
         end
       end
     end

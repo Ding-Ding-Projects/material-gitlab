@@ -3,6 +3,7 @@
 module SecretsManagement
   class BaseSecretRotationBatchReminderService
     BATCH_SIZE = 100
+    FAILED_REMINDER_DELAY = 1.day
 
     def initialize
       @processed_count = 0
@@ -17,12 +18,7 @@ module SecretsManagement
       rotation_info_class.pending_reminders
         .limit(BATCH_SIZE)
         .each do |rotation_info|
-        if orphaned_rotation_record?(rotation_info)
-          cleanup_orphaned_record(rotation_info)
-          @skipped_count += 1
-        else
-          process_rotation_reminder(rotation_info)
-        end
+        process_with_isolation(rotation_info)
       end
 
       log_completion_stats
@@ -43,6 +39,26 @@ module SecretsManagement
 
     def send_rotation_reminder(_rotation_info)
       raise Gitlab::AbstractMethodError
+    end
+
+    # A failed row isn't marked sent, so it would stay first in `pending_reminders`
+    # and block every other reminder of this type. Push it back instead.
+    def process_with_isolation(rotation_info)
+      if orphaned_rotation_record?(rotation_info)
+        cleanup_orphaned_record(rotation_info)
+        @skipped_count += 1
+      else
+        process_rotation_reminder(rotation_info)
+      end
+    rescue StandardError => e
+      Gitlab::ErrorTracking.track_exception(
+        e,
+        rotation_info_class: rotation_info.class.name,
+        rotation_info_id: rotation_info.id,
+        **parent_log_fields(rotation_info)
+      )
+
+      rotation_info.update_column(:next_reminder_at, FAILED_REMINDER_DELAY.from_now)
     end
 
     def orphaned_rotation_record?(rotation_info)

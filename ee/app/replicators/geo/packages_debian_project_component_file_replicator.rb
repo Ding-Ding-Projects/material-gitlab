@@ -8,6 +8,11 @@ module Geo
       ::Packages::Debian::ProjectComponentFile
     end
 
+    # The uploader reads component.distribution to build the path.
+    def self.blob_location_preloads
+      [{ component: :distribution }]
+    end
+
     # @return [String] human-readable title.
     def self.replicable_title
       s_('Geo|Debian Project Component File')

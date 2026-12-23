@@ -8,9 +8,12 @@ import {
 } from '@gitlab/ui';
 import { findLastIndex } from 'lodash-es';
 import { getEmojiCategoryMap, state } from '~/emoji';
-import { __ } from '~/locale';
+import { isLoggedIn } from '~/lib/utils/common_utils';
 import { CATEGORY_NAMES, CATEGORY_ICON_MAP, FREQUENTLY_USED_KEY } from '../constants';
+import { userSkinTone } from '../skin_tone';
+import { updateSkinTonePreference } from '../skin_tone_preference';
 import EmojiList from './emoji_list.vue';
+import SkinToneSelector from './skin_tone_selector.vue';
 import VirtualList from './virtual_list.vue';
 import { addToFrequentlyUsed, getEmojiCategories, hasFrequentlyUsedEmojis } from './utils';
 
@@ -23,6 +26,7 @@ export default {
     GlAnimatedSmileIcon,
     VirtualList,
     EmojiList,
+    SkinToneSelector,
   },
   directives: {
     GlTooltip: GlTooltipDirective,
@@ -78,11 +82,22 @@ export default {
       currentCategory: 0,
       searchValue: '',
       scrollTop: 0,
+      isSkinToneSelectorExpanded: false,
     };
   },
   computed: {
     newEmojiPath() {
       return this.newCustomEmojiPath || this.customEmojiPath;
+    },
+    hasSkinToneSelector() {
+      return isLoggedIn();
+    },
+    // Reactive through the skin tone helpers, so a change from any picker on the page shows here.
+    skinTone() {
+      return userSkinTone();
+    },
+    hasFooter() {
+      return Boolean(this.newEmojiPath) || this.hasSkinToneSelector;
     },
     categoryNames() {
       return CATEGORY_NAMES.filter((c) => {
@@ -140,7 +155,9 @@ export default {
     onHide() {
       this.isVisible = false;
       this.currentCategory = 0;
+      this.scrollTop = 0;
       this.searchValue = '';
+      this.isSkinToneSelectorExpanded = false;
       this.$emit('hidden');
     },
     onButtonHovered() {
@@ -155,10 +172,10 @@ export default {
     onButtonFocusLeave() {
       this.isFocused = false;
     },
-  },
-  i18n: {
-    addReaction: __('Add reaction'),
-    createEmoji: __('Create new emoji'),
+    selectSkinTone(tone) {
+      // Applies the tone at once and settles on the saved one when the request ends.
+      updateSkinTonePreference(tone);
+    },
   },
 };
 </script>
@@ -177,7 +194,7 @@ export default {
         <gl-button
           v-gl-tooltip
           v-bind="accessibilityAttributes"
-          :title="buttonTitle || $options.i18n.addReaction"
+          :title="buttonTitle || __('Add reaction')"
           :class="[toggleClass, { 'is-active': isVisible }]"
           :category="toggleCategory"
           class="add-reaction-button btn-icon gl-relative gl-h-full"
@@ -224,7 +241,7 @@ export default {
           @keydown.enter="scrollToCategory(category.name)"
         />
       </div>
-      <emoji-list v-if="isVisible" :search-value="searchValue">
+      <emoji-list v-if="isVisible" :key="skinTone" :search-value="searchValue">
         <template #default="{ filteredCategories }">
           <virtual-list
             ref="virtualList"
@@ -237,19 +254,28 @@ export default {
         </template>
       </emoji-list>
 
-      <template v-if="newEmojiPath" #footer>
+      <template v-if="hasFooter" #footer>
         <div
-          class="gl-flex gl-flex-col gl-border-t-1 gl-border-t-dropdown !gl-p-2 !gl-pt-0 gl-border-t-solid"
+          class="gl-flex gl-items-center gl-justify-between gl-gap-2 gl-border-t-1 gl-border-t-dropdown !gl-p-2 gl-border-t-solid"
         >
           <gl-button
+            v-if="newEmojiPath && !isSkinToneSelectorExpanded"
             :href="newEmojiPath"
+            :block="!hasSkinToneSelector"
             category="tertiary"
-            block
             data-testid="create-new-emoji"
-            class="!gl-mt-2 !gl-justify-start"
+            class="!gl-justify-start"
           >
-            {{ $options.i18n.createEmoji }}
+            {{ __('Create new emoji') }}
           </gl-button>
+          <skin-tone-selector
+            v-if="hasSkinToneSelector && isVisible"
+            :value="skinTone"
+            class="gl-ml-auto"
+            @input="selectSkinTone"
+            @expand="isSkinToneSelectorExpanded = true"
+            @collapse="isSkinToneSelectorExpanded = false"
+          />
         </div>
       </template>
     </gl-disclosure-dropdown>

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe ::Gitlab::Llm::ResponseService, feature_category: :duo_chat do
+RSpec.describe ::Gitlab::Llm::ResponseService, feature_category: :chat_engine do
   let(:user) { build(:user) }
   let(:issue) { build(:issue) }
   let(:context) do

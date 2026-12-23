@@ -9,7 +9,8 @@ module API
             documentation: {
               type: 'String',
               example: 'needs_attention',
-              values: ::WorkItem.health_statuses.keys
+              values: ::WorkItem.health_statuses.keys,
+              desc: 'Health status of the work item: `on_track`, `needs_attention`, or `at_risk`. Null if not set.'
             },
             expose_nil: true
         end

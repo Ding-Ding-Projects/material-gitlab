@@ -95,7 +95,7 @@ describe('ColorModeSelector component', () => {
       expect(submitSpy).toHaveBeenCalledTimes(1);
     });
 
-    it('reverts the selection without resubmitting when the save fails', async () => {
+    it('reverts the selection without resubmitting after a failed save', async () => {
       formEl.dispatchEvent(new CustomEvent('ajax:error'));
       await nextTick();
 

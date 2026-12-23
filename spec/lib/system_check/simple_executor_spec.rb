@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
 RSpec.describe SystemCheck::SimpleExecutor, :silence_stdout do
   before do
@@ -109,91 +109,91 @@ RSpec.describe SystemCheck::SimpleExecutor, :silence_stdout do
     end
   end
 
+  subject(:executor) { described_class.new('Test') }
+
   describe '#component' do
     it 'returns stored component name' do
-      expect(subject.component).to eq('Test')
+      expect(executor.component).to eq('Test')
     end
   end
 
   describe '#checks' do
     before do
-      subject << SimpleCheck
+      executor << SimpleCheck
     end
 
     it 'returns a set of classes' do
-      expect(subject.checks).to include(SimpleCheck)
+      expect(executor.checks).to include(SimpleCheck)
     end
   end
 
   describe '#<<' do
     before do
-      subject << SimpleCheck
+      executor << SimpleCheck
     end
 
     it 'appends a new check to the Set' do
-      subject << OtherCheck
-      stored_checks = subject.checks.to_a
+      executor << OtherCheck
+      stored_checks = executor.checks.to_a
 
       expect(stored_checks.first).to eq(SimpleCheck)
       expect(stored_checks.last).to eq(OtherCheck)
     end
 
     it 'inserts unique itens only' do
-      subject << SimpleCheck
+      executor << SimpleCheck
 
-      expect(subject.checks.size).to eq(1)
+      expect(executor.checks.size).to eq(1)
     end
 
     it 'errors out when passing multiple items' do
-      expect { subject << [SimpleCheck, OtherCheck] }.to raise_error(ArgumentError)
+      expect { executor << [SimpleCheck, OtherCheck] }.to raise_error(ArgumentError)
     end
   end
 
-  subject { described_class.new('Test') }
-
   describe '#execute' do
     before do
-      subject << SimpleCheck
-      subject << OtherCheck
+      executor << SimpleCheck
+      executor << OtherCheck
     end
 
     it 'runs included checks' do
-      expect(subject).to receive(:run_check).with(SimpleCheck)
-      expect(subject).to receive(:run_check).with(OtherCheck)
+      expect(executor).to receive(:run_check).with(SimpleCheck)
+      expect(executor).to receive(:run_check).with(OtherCheck)
 
-      subject.execute
+      executor.execute
     end
   end
 
   describe '#run_check' do
     it 'prints check name' do
       expect(SimpleCheck).to receive(:display_name).and_call_original
-      expect { subject.run_check(SimpleCheck) }.to output(/my simple check/).to_stdout
+      expect { executor.run_check(SimpleCheck) }.to output(/my simple check/).to_stdout
     end
 
     context 'when check pass' do
       it 'prints yes' do
         expect_any_instance_of(SimpleCheck).to receive(:check?).and_call_original
-        expect { subject.run_check(SimpleCheck) }.to output(/ \.\.\. yes/).to_stdout
+        expect { executor.run_check(SimpleCheck) }.to output(/ \.\.\. yes/).to_stdout
       end
     end
 
     context 'when check fails' do
       it 'prints no' do
         expect_any_instance_of(OtherCheck).to receive(:check?).and_call_original
-        expect { subject.run_check(OtherCheck) }.to output(/ \.\.\. no/).to_stdout
+        expect { executor.run_check(OtherCheck) }.to output(/ \.\.\. no/).to_stdout
       end
 
       it 'displays error message from #show_error' do
         expect_any_instance_of(OtherCheck).to receive(:show_error).and_call_original
-        expect { subject.run_check(OtherCheck) }.to output(/this is an error text/).to_stdout
+        expect { executor.run_check(OtherCheck) }.to output(/this is an error text/).to_stdout
       end
 
       context 'when check implements #repair!' do
         it 'executes #repair!' do
           expect_any_instance_of(RepairCheck).to receive(:repair!)
 
-          subject.run_check(RepairCheck)
+          executor.run_check(RepairCheck)
         end
 
         context 'when repair succeeds' do
@@ -201,16 +201,16 @@ RSpec.describe SystemCheck::SimpleExecutor, :silence_stdout do
             expect_any_instance_of(RepairCheck).to receive(:repair!).and_call_original
             expect_any_instance_of(RepairCheck).not_to receive(:show_error)
 
-            subject.run_check(RepairCheck)
+            executor.run_check(RepairCheck)
           end
         end
 
         context 'when repair fails' do
           it 'does not execute #show_error' do
-            expect_any_instance_of(RepairCheck).to receive(:repair!) { false }
+            expect_any_instance_of(RepairCheck).to receive(:repair!).and_return(false)
             expect_any_instance_of(RepairCheck).to receive(:show_error)
 
-            subject.run_check(RepairCheck)
+            executor.run_check(RepairCheck)
           end
         end
       end
@@ -220,21 +220,21 @@ RSpec.describe SystemCheck::SimpleExecutor, :silence_stdout do
       it 'executes #skip? method' do
         expect_any_instance_of(SkipCheck).to receive(:skip?).and_call_original
 
-        subject.run_check(SkipCheck)
+        executor.run_check(SkipCheck)
       end
 
       it 'displays .skip_reason' do
-        expect { subject.run_check(SkipCheck) }.to output(/this is a skip reason/).to_stdout
+        expect { executor.run_check(SkipCheck) }.to output(/this is a skip reason/).to_stdout
       end
 
       it 'displays #skip_reason' do
-        expect { subject.run_check(DynamicSkipCheck) }.to output(/this is a dynamic skip reason/).to_stdout
+        expect { executor.run_check(DynamicSkipCheck) }.to output(/this is a dynamic skip reason/).to_stdout
       end
 
       it 'does not execute #check when #skip? is true' do
         expect_any_instance_of(SkipCheck).not_to receive(:check?)
 
-        subject.run_check(SkipCheck)
+        executor.run_check(SkipCheck)
       end
     end
 
@@ -242,27 +242,27 @@ RSpec.describe SystemCheck::SimpleExecutor, :silence_stdout do
       it 'executes #multi_check method' do
         expect_any_instance_of(MultiCheck).to receive(:multi_check)
 
-        subject.run_check(MultiCheck)
+        executor.run_check(MultiCheck)
       end
 
       it 'does not execute #check method' do
         expect_any_instance_of(MultiCheck).not_to receive(:check)
 
-        subject.run_check(MultiCheck)
+        executor.run_check(MultiCheck)
       end
 
       context 'when check implements #skip?' do
         it 'executes #skip? method' do
           expect_any_instance_of(SkipMultiCheck).to receive(:skip?).and_call_original
 
-          subject.run_check(SkipMultiCheck)
+          executor.run_check(SkipMultiCheck)
         end
       end
     end
 
     context 'when there is an exception' do
       it 'rescues the exception' do
-        expect { subject.run_check(BugousCheck) }.not_to raise_exception
+        expect { executor.run_check(BugousCheck) }.not_to raise_exception
       end
     end
   end

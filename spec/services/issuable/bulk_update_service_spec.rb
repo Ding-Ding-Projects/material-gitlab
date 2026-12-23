@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Issuable::BulkUpdateService, feature_category: :team_planning do
+RSpec.describe Issuable::BulkUpdateService, :clean_gitlab_redis_rate_limiting, feature_category: :team_planning do
   let_it_be_with_reload(:user)    { create(:user) }
   let_it_be_with_reload(:project) { create(:project, namespace: user.namespace) }
 
@@ -174,6 +174,26 @@ RSpec.describe Issuable::BulkUpdateService, feature_category: :team_planning do
       end
     end
 
+    context 'when an issue in the batch is at the labels limit' do
+      let_it_be(:label) { create(:label, project: project) }
+      let(:issue_at_limit) { create(:issue, project: project, labels: create_list(:label, 2, project: project)) }
+      let(:issue_below_limit) { create(:issue, project: project) }
+
+      before do
+        stub_const('Issuable::MAX_NUMBER_OF_LABELS', 2)
+      end
+
+      it 'updates the other issues and reports the failure', :aggregate_failures do
+        result = bulk_update([issue_at_limit, issue_below_limit], add_label_ids: [label.id])
+
+        expect(result).to be_error
+        expect(result.http_status).to eq(422)
+        expect(result.message).to include('1 item(s) could not be updated', 'Cannot add more than 2 labels')
+        expect(issue_below_limit.reload.labels).to contain_exactly(label)
+        expect(issue_at_limit.reload.labels).not_to include(label)
+      end
+    end
+
     context 'when issuable update service raises an ArgumentError' do
       before do
         allow_next_instance_of(Issues::UpdateService) do |update_service|
@@ -187,6 +207,144 @@ RSpec.describe Issuable::BulkUpdateService, feature_category: :team_planning do
         expect(result).to be_error
         expect(result.errors).to contain_exactly('update error')
         expect(result.http_status).to eq(422)
+      end
+    end
+
+    context 'with the work item bulk update rate limit' do
+      context 'when bulk updating merge requests' do
+        let(:merge_request) do
+          create(:merge_request, :skip_diff_creation, source_project: project, target_project: project)
+        end
+
+        it 'does not check the rate limit' do
+          allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+          expect(::Gitlab::ApplicationRateLimiter).not_to receive(:throttled?).with(:work_item_bulk_update, any_args)
+
+          expect(bulk_update(merge_request, state_event: 'close')).to be_success
+        end
+      end
+
+      context 'when the user is throttled' do
+        before do
+          allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+          allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+            .with(:work_item_bulk_update, scope: { user: user }).and_return(true)
+        end
+
+        it 'raises a rate limited error and does not update the issues' do
+          expect { bulk_update(issues, state_event: 'close') }.to raise_error(
+            ::RateLimitedService::RateLimitedError,
+            'This endpoint has been requested too many times. Try again later.'
+          )
+
+          expect(issues.map(&:reload)).to all(be_opened)
+        end
+      end
+
+      context 'when the work_item_bulk_update_rate_limit feature flag is disabled' do
+        before do
+          stub_feature_flags(work_item_bulk_update_rate_limit: false)
+        end
+
+        it 'does not check the rate limit' do
+          allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+          expect(::Gitlab::ApplicationRateLimiter).not_to receive(:throttled?).with(:work_item_bulk_update, any_args)
+
+          expect(bulk_update(issues, state_event: 'close')).to be_success
+        end
+      end
+
+      context 'with the work item update limit', :freeze_time do
+        before do
+          stub_application_setting(work_item_update_limit: 2)
+        end
+
+        it 'charges one unit per issue and updates every issue in the batch' do
+          result = bulk_update(issues, state_event: 'close')
+
+          expect(result).to be_success
+          expect(result.payload[:count]).to eq(issues.count)
+          expect(issues.map(&:reload)).to all(be_closed)
+          expect(::Gitlab::ApplicationRateLimiter.throttled?(:work_item_update, scope: { user: user })).to be(true)
+        end
+
+        it 'rejects the batch once the limit is reached' do
+          ::Gitlab::ApplicationRateLimiter.throttled?(:work_item_update, scope: { user: user })
+
+          expect { bulk_update(issues, state_event: 'close') }.to raise_error(::RateLimitedService::RateLimitedError)
+          expect(issues.map(&:reload)).to all(be_opened)
+        end
+
+        context 'when the batch is larger than the limit' do
+          let(:oversized_batch) { issues + [create(:issue, project: project)] }
+
+          it 'returns 422 without updating or charging anything' do
+            result = bulk_update(oversized_batch, state_event: 'close')
+
+            expect(result).to be_error
+            expect(result.http_status).to eq(422)
+            expect(result.errors).to contain_exactly('No more than 2 items can be updated at the same time')
+            expect(oversized_batch.map(&:reload)).to all(be_opened)
+            expect(::Gitlab::ApplicationRateLimiter.throttled?(:work_item_update, scope: { user: user })).to be(false)
+          end
+
+          context 'when the work item update limit is not enforced yet' do
+            before do
+              stub_feature_flags(work_item_update_rate_limit: false)
+            end
+
+            it 'updates every issue in the batch' do
+              result = bulk_update(oversized_batch, state_event: 'close')
+
+              expect(result).to be_success
+              expect(oversized_batch.map(&:reload)).to all(be_closed)
+            end
+          end
+        end
+
+        context 'when the limit is above the batch size' do
+          before do
+            stub_application_setting(work_item_update_limit: 5)
+          end
+
+          it 'charges one unit per issue' do
+            expect(bulk_update(issues, state_event: 'close')).to be_success
+
+            # Two issues use two of the five updates, so three more calls pass and the fourth is throttled.
+            throttled = Array.new(4) do
+              ::Gitlab::ApplicationRateLimiter.throttled?(:work_item_update, scope: { user: user })
+            end
+
+            expect(throttled).to eq([false, false, false, true])
+          end
+        end
+      end
+    end
+
+    context 'with the merge requests update limit', :freeze_time do
+      let(:merge_requests) do
+        create_list(:merge_request, 2, :skip_diff_creation, :unique_branches,
+          source_project: project, target_project: project)
+      end
+
+      before do
+        stub_application_setting(merge_requests_update_limit: 2)
+      end
+
+      it 'charges one unit per merge request and updates every merge request in the batch' do
+        result = bulk_update(merge_requests, state_event: 'close')
+
+        expect(result).to be_success
+        expect(merge_requests.map(&:reload)).to all(be_closed)
+        expect(::Gitlab::ApplicationRateLimiter.throttled?(:merge_requests_update, scope: { user: user })).to be(true)
+      end
+
+      it 'rejects the batch once the limit is reached' do
+        ::Gitlab::ApplicationRateLimiter.throttled?(:merge_requests_update, scope: { user: user })
+
+        expect { bulk_update(merge_requests, state_event: 'close') }
+          .to raise_error(::RateLimitedService::RateLimitedError)
+        expect(merge_requests.map(&:reload)).to all(be_opened)
       end
     end
 
@@ -235,7 +393,9 @@ RSpec.describe Issuable::BulkUpdateService, feature_category: :team_planning do
     end
 
     describe 'updating merge request assignee' do
-      let(:merge_request) { create(:merge_request, target_project: project, source_project: project, assignees: [user]) }
+      let(:merge_request) do
+        create(:merge_request, :skip_diff_creation, target_project: project, source_project: project, assignees: [user])
+      end
 
       context 'when the new assignee ID is a valid user' do
         it 'succeeds' do
@@ -409,9 +569,15 @@ RSpec.describe Issuable::BulkUpdateService, feature_category: :team_planning do
       end
 
       context 'when merge requests' do
-        let(:merge_request1) { create(:merge_request, source_project: project, source_branch: 'branch-1') }
-        let(:merge_request2) { create(:merge_request, source_project: project, source_branch: 'branch-2') }
-        let(:issuables)      { [merge_request1, merge_request2] }
+        let(:merge_request1) do
+          create(:merge_request, :skip_diff_creation, source_project: project, source_branch: 'branch-1')
+        end
+
+        let(:merge_request2) do
+          create(:merge_request, :skip_diff_creation, source_project: project, source_branch: 'branch-2')
+        end
+
+        let(:issuables) { [merge_request1, merge_request2] }
 
         it_behaves_like 'updates milestones'
       end
@@ -431,7 +597,9 @@ RSpec.describe Issuable::BulkUpdateService, feature_category: :team_planning do
       end
 
       context 'with merge requests' do
-        let(:issuables) { [create(:merge_request, source_project: project, target_project: project)] }
+        let(:issuables) do
+          [create(:merge_request, :skip_diff_creation, source_project: project, target_project: project)]
+        end
 
         it 'does not throw an error' do
           result = bulk_update(issuables, confidential: true)

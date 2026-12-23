@@ -3,9 +3,9 @@
 require 'spec_helper'
 
 RSpec.describe ProjectMemberPresenter, feature_category: :groups_and_projects do
-  let(:user) { double(:user) }
-  let(:project) { double(:project) }
-  let(:project_member) { double(:project_member, source: project) }
+  let(:user) { build_stubbed(:user) }
+  let(:project) { build_stubbed(:project) }
+  let(:project_member) { build_stubbed(:project_member, source: project) }
   let(:presenter) { described_class.new(project_member, current_user: user) }
 
   describe '#can_resend_invite?' do
@@ -13,19 +13,19 @@ RSpec.describe ProjectMemberPresenter, feature_category: :groups_and_projects do
 
     before do
       allow(project_member).to receive(:invite?).and_return(is_invited)
-      allow(presenter).to receive(:can?).with(user, :admin_project_member, project).and_return(can_admin)
+      stub_ability(user, project, create_project_member: can_admin)
     end
 
     context 'when project_member is invited' do
       let(:is_invited) { true }
 
-      context 'and user can admin_project_member' do
+      context 'and user can create_project_member' do
         let(:can_admin) { true }
 
         it { is_expected.to be(true) }
       end
 
-      context 'and user cannot admin_project_member' do
+      context 'and user cannot create_project_member' do
         let(:can_admin) { false }
 
         it { is_expected.to be(false) }
@@ -72,8 +72,7 @@ RSpec.describe ProjectMemberPresenter, feature_category: :groups_and_projects do
       let(:can_update_member) { true }
 
       before do
-        allow(presenter).to receive(:can?).with(user, :update_project_member, presenter).and_return(can_update_member)
-        allow(presenter).to receive(:can?).with(user, :override_project_member, presenter).and_return(false)
+        stub_ability(user, project_member, update_project_member: can_update_member)
       end
 
       context 'when user can update_project_member' do
@@ -92,7 +91,7 @@ RSpec.describe ProjectMemberPresenter, feature_category: :groups_and_projects do
       let(:can_manage_owners) { true }
 
       before do
-        allow(presenter).to receive(:can?).with(user, :manage_owners, project).and_return(can_manage_owners)
+        stub_ability(user, project, manage_owners: can_manage_owners)
       end
 
       context 'when user can manage owners' do
@@ -119,16 +118,16 @@ RSpec.describe ProjectMemberPresenter, feature_category: :groups_and_projects do
       let(:can_destroy_member) { true }
 
       before do
-        allow(presenter).to receive(:can?).with(user, :destroy_project_member, presenter).and_return(can_destroy_member)
+        stub_ability(user, project_member, delete_project_member: can_destroy_member)
       end
 
-      context 'when user can destroy_project_member' do
+      context 'when user can delete_project_member' do
         let(:can_destroy_member) { true }
 
         it { is_expected.to be(true) }
       end
 
-      context 'when user cannot destroy_project_member' do
+      context 'when user cannot delete_project_member' do
         let(:can_destroy_member) { false }
 
         it { is_expected.to be(false) }
@@ -140,7 +139,7 @@ RSpec.describe ProjectMemberPresenter, feature_category: :groups_and_projects do
       let(:can_manage_owners) { true }
 
       before do
-        allow(presenter).to receive(:can?).with(user, :manage_owners, project).and_return(can_manage_owners)
+        stub_ability(user, project, manage_owners: can_manage_owners)
       end
 
       context 'when user can manage owners' do

@@ -11,7 +11,11 @@ import {
   GlTooltipDirective as GlTooltip,
 } from '@gitlab/ui';
 import { getMarkType, getMarkRange } from '@tiptap/core';
+import { isIframeProviderHost } from '~/behaviors/markdown/render_iframe';
+import { copyToClipboard } from '~/lib/utils/copy_to_clipboard';
 import { joinPaths } from '~/lib/utils/url_utility';
+import * as Sentry from '~/sentry/sentry_browser_wrapper';
+import Iframe from '../../extensions/iframe';
 import Link from '../../extensions/link';
 import EditorStateObserver from '../editor_state_observer.vue';
 import BubbleMenu from './bubble_menu.vue';
@@ -39,12 +43,21 @@ export default {
       linkHref: undefined,
       linkCanonicalSrc: undefined,
       linkText: undefined,
+      linkEmbed: null,
 
       isEditing: false,
 
       uploading: false,
       uploadProgress: 0,
     };
+  },
+  computed: {
+    embedCandidate() {
+      return this.isEditing ? null : this.linkCanonicalSrc;
+    },
+  },
+  watch: {
+    embedCandidate: 'updateLinkEmbed',
   },
   methods: {
     linkIsEmpty() {
@@ -85,6 +98,8 @@ export default {
     async endEditingLink() {
       this.isEditing = false;
 
+      if (!this.linkCanonicalSrc) return;
+
       this.linkHref = await this.contentEditor.resolveUrl(this.linkCanonicalSrc);
     },
 
@@ -99,11 +114,13 @@ export default {
     },
 
     async saveEditedLink() {
+      // Running the chain can hide the menu, which resets the form state.
+      const { linkCanonicalSrc } = this;
       const chain = this.tiptapEditor.chain().focus();
 
       const attrs = {
-        href: this.linkCanonicalSrc,
-        canonicalSrc: this.linkCanonicalSrc,
+        href: linkCanonicalSrc,
+        canonicalSrc: linkCanonicalSrc,
       };
 
       // if nothing was entered by the user and the link is empty, remove it
@@ -114,7 +131,7 @@ export default {
       }
 
       if (!this.linkText) {
-        this.linkText = this.linkCanonicalSrc;
+        this.linkText = linkCanonicalSrc;
       }
 
       // if link text was updated, insert a new link in the doc with the new text
@@ -133,7 +150,8 @@ export default {
         chain.updateAttributes(Link.name, attrs).run();
       }
 
-      this.endEditingLink();
+      this.isEditing = false;
+      this.linkHref = linkCanonicalSrc && (await this.contentEditor.resolveUrl(linkCanonicalSrc));
     },
 
     handleLinkUpdate() {
@@ -176,13 +194,47 @@ export default {
       }
     },
 
-    copyLinkHref() {
+    async updateLinkEmbed(canonicalSrc) {
+      this.linkEmbed = null;
+
+      if (!canonicalSrc || !this.contentEditor.iframeEnabled) return;
+      if (!isIframeProviderHost(canonicalSrc)) return;
+
+      const embed = await this.contentEditor.resolveEmbed(canonicalSrc);
+
+      if (canonicalSrc === this.embedCandidate) this.linkEmbed = embed;
+    },
+
+    embedLink() {
+      const { src, providerId } = this.linkEmbed;
+      const text = this.linkTextInDoc();
+
+      this.tiptapEditor
+        .chain()
+        .focus()
+        .extendMarkRange(Link.name)
+        .insertContent({
+          type: Iframe.name,
+          attrs: {
+            src,
+            canonicalSrc: this.linkCanonicalSrc,
+            providerId,
+            alt: text === this.linkCanonicalSrc ? null : text,
+          },
+        })
+        .run();
+    },
+
+    async copyLinkHref() {
       const fullUrl = this.linkCanonicalSrc.startsWith('http')
         ? this.linkCanonicalSrc
         : joinPaths(gon.gitlab_url, this.linkHref);
 
-      // eslint-disable-next-line no-restricted-properties
-      navigator.clipboard.writeText(fullUrl);
+      try {
+        await copyToClipboard(fullUrl);
+      } catch (error) {
+        Sentry.captureException(error);
+      }
     },
 
     removeLink() {
@@ -269,6 +321,18 @@ export default {
           :title="__('Edit link')"
           icon="pencil"
           @click="startEditingLink"
+        />
+        <gl-button
+          v-if="linkEmbed"
+          v-gl-tooltip
+          variant="default"
+          category="tertiary"
+          size="medium"
+          data-testid="embed-link"
+          :aria-label="__('Embed link')"
+          :title="__('Embed link')"
+          icon="live-preview"
+          @click="embedLink"
         />
         <gl-button
           v-gl-tooltip

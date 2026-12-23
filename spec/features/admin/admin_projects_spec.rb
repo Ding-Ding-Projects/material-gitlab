@@ -50,20 +50,19 @@ RSpec.describe "Admin::Projects", :with_current_organization, feature_category: 
 
       context 'for "jh transition banner" part' do
         before do
-          allow(::Gitlab).to receive(:com?).and_return(false)
-          allow(::Gitlab).to receive(:jh?).and_return(false)
+          allow(::Gitlab).to receive_messages(com?: false, jh?: false)
         end
 
         it 'shows the banner class ".js-jh-transition-banner"' do
-          expect(page).to have_selector('.js-jh-transition-banner')
-          expect(page).to have_selector("[data-feature-name='transition_to_jihu_callout']")
-          expect(page).to have_selector("[data-user-preferred-language='en']")
+          expect(page).to have_css('.js-jh-transition-banner')
+          expect(page).to have_css("[data-feature-name='transition_to_jihu_callout']")
+          expect(page).to have_css("[data-user-preferred-language='en']")
         end
       end
 
       it 'renders projects tabs list', :js do
-        expect(page).to have_selector('.gl-tabs')
-        expect(page).to have_selector('.vue-filtered-search-bar-container')
+        expect(page).to have_css('.gl-tabs')
+        expect(page).to have_css('.vue-filtered-search-bar-container')
         expect(page).to have_content(project.name)
       end
     end
@@ -135,7 +134,7 @@ RSpec.describe "Admin::Projects", :with_current_organization, feature_category: 
   end
 
   describe 'admin adds themselves to the project', :js do
-    before do
+    before_all do
       project.add_maintainer(user)
     end
 
@@ -149,9 +148,9 @@ RSpec.describe "Admin::Projects", :with_current_organization, feature_category: 
   end
 
   describe 'admin removes themselves from the project', :js do
-    before do
+    before_all do
       project.add_maintainer(user)
-      project.add_developer(current_user)
+      project.add_developer(admin)
     end
 
     it 'removes admin from the project' do
@@ -172,6 +171,9 @@ RSpec.describe "Admin::Projects", :with_current_organization, feature_category: 
 
   describe 'project edit', :js do
     it 'shows breadcrumbs' do
+      # GlBreadcrumb collapses leading items into a dropdown when the topbar is too narrow for the project full name.
+      resize_window(1920, 1080)
+
       project_params = { id: project.to_param, namespace_id: project.namespace.to_param }
       visit edit_admin_namespace_project_path(project_params)
 

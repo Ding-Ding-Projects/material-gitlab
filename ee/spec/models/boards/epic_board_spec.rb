@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Boards::EpicBoard do
+RSpec.describe Boards::EpicBoard, feature_category: :planning_views do
   describe 'associations' do
     it { is_expected.to belong_to(:group).required.inverse_of(:epic_boards) }
     it { is_expected.to have_many(:epic_board_labels).inverse_of(:epic_board) }
@@ -10,7 +10,7 @@ RSpec.describe Boards::EpicBoard do
     it { is_expected.to have_many(:epic_board_recent_visits).inverse_of(:epic_board) }
     it { is_expected.to have_many(:epic_lists).order(list_type: :asc, position: :asc).inverse_of(:epic_board) }
 
-    it do
+    it 'has many destroyable_lists as ordered EpicList records' do
       is_expected.to have_many(:destroyable_lists).class_name('EpicList')
         .order(list_type: :asc, position: :asc).inverse_of(:epic_board)
     end

@@ -197,14 +197,18 @@ describe('WorkItemTypesCustomization component', () => {
       expect(updateSettingsHandler).not.toHaveBeenCalled();
     });
 
-    it('calls the mutation with customizableTypeVisibility: false when modal is confirmed', async () => {
-      findButton().vm.$emit('click');
-      await nextTick();
-      findModal().vm.$emit('primary');
-      await waitForPromises();
+    describe('when modal is confirmed', () => {
+      beforeEach(async () => {
+        findButton().vm.$emit('click');
+        await nextTick();
+        findModal().vm.$emit('primary');
+        await waitForPromises();
+      });
 
-      expect(updateSettingsHandler).toHaveBeenCalledWith({
-        input: { fullPath, customizableTypeVisibility: false },
+      it('calls the mutation with customizableTypeVisibility: false', () => {
+        expect(updateSettingsHandler).toHaveBeenCalledWith({
+          input: { fullPath, customizableTypeVisibility: false },
+        });
       });
     });
 
@@ -235,31 +239,42 @@ describe('WorkItemTypesCustomization component', () => {
   });
 
   describe('error handling', () => {
-    it('captures exception to Sentry when the query fails', async () => {
-      const error = new Error('Query failed');
-      createComponent({
-        namespaceQueryHandler: jest.fn().mockRejectedValue(error),
-      });
-      await waitForPromises();
+    describe('when the query fails', () => {
+      let error;
 
-      expect(Sentry.captureException).toHaveBeenCalledWith(error);
+      beforeEach(async () => {
+        error = new Error('Query failed');
+        createComponent({
+          namespaceQueryHandler: jest.fn().mockRejectedValue(error),
+        });
+        await waitForPromises();
+      });
+
+      it('captures exception to Sentry', () => {
+        expect(Sentry.captureException).toHaveBeenCalledWith(error);
+      });
     });
 
-    it('captures exception to Sentry when the mutation fails', async () => {
-      const error = new Error('Mutation failed');
-      createComponent({
-        namespaceQueryHandler: mockNamespaceQueryHandler(false),
-        updateSettingsHandler: jest.fn().mockRejectedValue(error),
+    describe('when the mutation fails', () => {
+      let error;
+
+      beforeEach(async () => {
+        error = new Error('Mutation failed');
+        createComponent({
+          namespaceQueryHandler: mockNamespaceQueryHandler(false),
+          updateSettingsHandler: jest.fn().mockRejectedValue(error),
+        });
+        await waitForPromises();
+        findButton().vm.$emit('click');
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      findButton().vm.$emit('click');
-      await waitForPromises();
-
-      expect(Sentry.captureException).toHaveBeenCalledWith(error);
+      it('captures exception to Sentry', () => {
+        expect(Sentry.captureException).toHaveBeenCalledWith(error);
+      });
     });
 
-    it('shows error alert when mutation fails', async () => {
+    it('shows error alert if the mutation fails', async () => {
       const error = new Error('Mutation failed');
       createComponent({
         namespaceQueryHandler: mockNamespaceQueryHandler(false),
@@ -277,30 +292,35 @@ describe('WorkItemTypesCustomization component', () => {
       expect(findAlert().text()).toBe('Mutation failed');
     });
 
-    it('shows error alert when mutation returns errors array', async () => {
-      const errorMessage = 'Update failed';
-      createComponent({
-        namespaceQueryHandler: mockNamespaceQueryHandler(false),
-        updateSettingsHandler: jest.fn().mockResolvedValue({
-          data: {
-            workItemSettingsUpdate: {
-              __typename: 'WorkItemSettingsUpdatePayload',
-              workItemSettings: null,
-              errors: [errorMessage],
+    describe('when mutation returns errors array', () => {
+      let errorMessage;
+
+      beforeEach(async () => {
+        errorMessage = 'Update failed';
+        createComponent({
+          namespaceQueryHandler: mockNamespaceQueryHandler(false),
+          updateSettingsHandler: jest.fn().mockResolvedValue({
+            data: {
+              workItemSettingsUpdate: {
+                __typename: 'WorkItemSettingsUpdatePayload',
+                workItemSettings: null,
+                errors: [errorMessage],
+              },
             },
-          },
-        }),
+          }),
+        });
+        await waitForPromises();
+        findButton().vm.$emit('click');
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      findButton().vm.$emit('click');
-      await waitForPromises();
-
-      expect(findAlert().exists()).toBe(true);
-      expect(findAlert().text()).toBe(errorMessage);
+      it('shows error alert', () => {
+        expect(findAlert().exists()).toBe(true);
+        expect(findAlert().text()).toBe(errorMessage);
+      });
     });
 
-    it('dismisses error alert when dismiss button is clicked', async () => {
+    it('dismisses error alert on clicking the dismiss button', async () => {
       const error = new Error('Mutation failed');
       createComponent({
         namespaceQueryHandler: mockNamespaceQueryHandler(false),

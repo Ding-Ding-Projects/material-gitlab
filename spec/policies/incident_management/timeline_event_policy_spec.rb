@@ -17,6 +17,8 @@ RSpec.describe IncidentManagement::TimelineEventPolicy, :models do
     create(:incident_management_timeline_event, :non_editable, project: project, author: user, incident: incident)
   end
 
+  it { expect(described_class.new(developer, editable_timeline_event)).to delegate_to(IssuePolicy) }
+
   describe '#rules' do
     subject(:policies) { described_class.new(user, timeline_event) }
 
@@ -27,7 +29,7 @@ RSpec.describe IncidentManagement::TimelineEventPolicy, :models do
         let(:timeline_event) { editable_timeline_event }
 
         it 'does not allow to edit the timeline event' do
-          is_expected.not_to be_allowed(:edit_incident_management_timeline_event)
+          expect_disallowed(:edit_incident_management_timeline_event)
         end
       end
     end
@@ -39,7 +41,7 @@ RSpec.describe IncidentManagement::TimelineEventPolicy, :models do
         let(:timeline_event) { editable_timeline_event }
 
         it 'allows to edit the timeline event' do
-          is_expected.to be_allowed(:edit_incident_management_timeline_event)
+          expect_allowed(:edit_incident_management_timeline_event)
         end
       end
 
@@ -47,7 +49,19 @@ RSpec.describe IncidentManagement::TimelineEventPolicy, :models do
         let(:timeline_event) { non_editable_timeline_event }
 
         it 'does not allow to edit the timeline event' do
-          is_expected.not_to be_allowed(:edit_incident_management_timeline_event)
+          expect_disallowed(:edit_incident_management_timeline_event)
+        end
+      end
+
+      context 'when update_timeline_event is withheld' do
+        let(:timeline_event) { editable_timeline_event }
+
+        before do
+          stub_permissions(update_timeline_event: false)
+        end
+
+        it 'does not allow to edit the timeline event' do
+          expect_disallowed(:edit_incident_management_timeline_event)
         end
       end
     end

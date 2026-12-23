@@ -1,20 +1,25 @@
+import { WORKFLOW_NAMES } from 'ee/security_dashboard/components/shared/vulnerability_report/constants';
+import {
+  getLatestWorkflowByName,
+  isWorkflowStatusActive,
+} from 'ee/vulnerability_report/components/utils';
 import {
   SECURITY_REPORT_TYPE_ENUM_DEPENDENCY_SCANNING,
   SECURITY_REPORT_TYPE_ENUM_SAST,
 } from '~/vue_shared/security_reports/constants';
 import {
-  CRITICAL,
-  HIGH,
   FLAG_STATUSES,
   COMPLETED_DETECTION_STATUSES,
   PENDING_DETECTION_STATUSES,
   MANUAL_ORIGIN_PREFIX,
+  AI_MANAGED_ORIGINS,
   CONFIDENCE_SCORES,
   FP_CONFIDENCE_LABELS,
   FP_CONFIDENCE_TEXT_CLASSES,
 } from './constants';
 
 export const isManualFlag = (flag) => Boolean(flag?.origin?.startsWith(MANUAL_ORIGIN_PREFIX));
+export const isManagedAiFlag = (flag) => AI_MANAGED_ORIGINS.includes(flag?.origin);
 
 // A high false-positive confidence means the finding is likely NOT a real vulnerability.
 export const fpConfidenceLevel = (score) => {
@@ -35,11 +40,13 @@ export const fpConfidenceLabel = (flag) =>
 export const fpConfidenceTextClass = (flag) =>
   FP_CONFIDENCE_TEXT_CLASSES[fpConfidenceLevel(flag?.confidenceScore)];
 
+export const isScannerFp = (flag) => !isManagedAiFlag(flag) && !isManualFlag(flag);
+
 export const hasActiveAiFpDetection = (flag) =>
-  Boolean(flag?.status) && flag.status !== FLAG_STATUSES.DISMISSED && !isManualFlag(flag);
+  Boolean(flag?.status) && flag.status !== FLAG_STATUSES.DISMISSED && isManagedAiFlag(flag);
 
 export const isAiDetectedAsFalsePositive = (flag) =>
-  flag?.status === FLAG_STATUSES.DETECTED_AS_FP && !isManualFlag(flag);
+  flag?.status === FLAG_STATUSES.DETECTED_AS_FP && isManagedAiFlag(flag);
 
 export const isPendingFpDetection = (flag) => PENDING_DETECTION_STATUSES.includes(flag?.status);
 
@@ -54,12 +61,10 @@ export const isCompletedFpDetection = (flag) => COMPLETED_DETECTION_STATUSES.inc
  * @param {Object} options
  * @param {Object} options.vulnerability - The vulnerability, with `aiResolutionAvailable`, `duoSastVrWorkflowEnabled`, and `latestFlag`.
  * @param {boolean} options.duoAgentPlatformAvailable - Whether the Duo Agent Platform is available.
- * @param {boolean} options.agenticSastVrUi - Whether the `agentic_sast_vr_ui` feature flag is enabled.
  * @returns {boolean} `true` when all conditions for SAST VR are met.
  */
-export const isSastVrApplicable = ({ vulnerability, duoAgentPlatformAvailable, agenticSastVrUi }) =>
+export const isSastVrApplicable = ({ vulnerability, duoAgentPlatformAvailable }) =>
   Boolean(
-    agenticSastVrUi &&
     duoAgentPlatformAvailable &&
     vulnerability?.aiResolutionAvailable &&
     vulnerability?.duoSastVrWorkflowEnabled &&
@@ -67,38 +72,53 @@ export const isSastVrApplicable = ({ vulnerability, duoAgentPlatformAvailable, a
   );
 
 /**
+ * Whether a resolution of a vulnerability is under way: its latest resolution session is still
+ * active, or it has an open merge request that was not authored by a person.
+ *
+ * @param {Object} vulnerability - A vulnerability report row, with `aiWorkflows` and
+ *   `latestNonClosedMergeRequest` or `mergeRequest`.
+ * @returns {boolean} `true` when starting another resolution would duplicate one.
+ */
+export const hasResolutionInProgress = (vulnerability) => {
+  const session = getLatestWorkflowByName(vulnerability, WORKFLOW_NAMES.RESOLVE_SAST_VULNERABILITY);
+  const mergeRequest = vulnerability?.latestNonClosedMergeRequest ?? vulnerability?.mergeRequest;
+
+  return (
+    isWorkflowStatusActive(session?.workflow?.status) ||
+    (mergeRequest?.state === 'opened' && mergeRequest.author?.human === false)
+  );
+};
+
+/**
  * Filters a list of vulnerabilities to those eligible for Agentic SAST VR.
  *
  * @param {Object[]} vulnerabilities - The vulnerabilities to filter.
  * @param {Object} options
  * @param {boolean} options.duoAgentPlatformAvailable - Whether the Duo Agent Platform is available.
- * @param {boolean} options.agenticSastVrUi - Whether the `agentic_sast_vr_ui` feature flag is enabled.
+ * @param {boolean} [options.preventDuplicateResolutions] - Whether the
+ *   `prevent_duplicate_sast_vulnerability_resolutions` feature flag is enabled, which excludes
+ *   vulnerabilities with a resolution in progress.
  * @returns {Object[]} The eligible vulnerabilities.
  */
 export const eligibleSastVrVulnerabilities = (
   vulnerabilities,
-  { duoAgentPlatformAvailable, agenticSastVrUi },
+  { duoAgentPlatformAvailable, preventDuplicateResolutions = false },
 ) =>
-  vulnerabilities.filter((vulnerability) =>
-    isSastVrApplicable({ vulnerability, duoAgentPlatformAvailable, agenticSastVrUi }),
+  vulnerabilities.filter(
+    (vulnerability) =>
+      isSastVrApplicable({ vulnerability, duoAgentPlatformAvailable }) &&
+      !(preventDuplicateResolutions && hasResolutionInProgress(vulnerability)),
   );
-
-// SAST FP detection only runs on high and critical vulnerabilities, matching the
-// backend automatic trigger. See https://gitlab.com/gitlab-org/gitlab/-/issues/582016.
-//
-// `VulnerabilitySeverity` is delivered as the upper-cased GraphQL enum name
-// (`CRITICAL`), while the shared constants are lower case, so compare on a
-// normalized value the way `severity_badge.vue` does.
-const FP_DETECTION_SEVERITIES = [CRITICAL, HIGH];
-
-const isFpDetectionSeverity = (severity) =>
-  FP_DETECTION_SEVERITIES.includes(severity?.toLowerCase());
 
 /**
  * Whether Agentic SAST false-positive detection can be triggered for a vulnerability.
  *
+ * Severity is deliberately not checked. The bulk API takes severity from the caller, so
+ * filtering to high and critical here would silently drop findings the backend accepts.
+ * The automatic trigger applies its own threshold via Vulnerabilities::AiTriage::Eligibility.
+ *
  * @param {Object} options
- * @param {Object} options.vulnerability - The vulnerability, with `reportType`, `severity`, and `latestFlag`.
+ * @param {Object} options.vulnerability - The vulnerability, with `reportType` and `latestFlag`.
  * @param {boolean} options.duoAgentPlatformAvailable - Whether the Duo Agent Platform is available.
  * @param {boolean} options.duoSastFpDetectionEnabled - Whether FP detection is enabled for the project.
  * @returns {boolean} `true` when all conditions for SAST FP detection are met.
@@ -112,7 +132,6 @@ export const isSastFpDetectionApplicable = ({
     duoAgentPlatformAvailable &&
     duoSastFpDetectionEnabled &&
     vulnerability?.reportType === SECURITY_REPORT_TYPE_ENUM_SAST &&
-    isFpDetectionSeverity(vulnerability?.severity) &&
     !hasActiveAiFpDetection(vulnerability?.latestFlag),
   );
 
@@ -146,11 +165,7 @@ export const eligibleSastFpVulnerabilities = (
  *
  * @param {Object} options
  * @param {Object} options.vulnerability - The vulnerability, with `reportType`.
- * @param {boolean} options.securityRemediationProfiles - Whether the `security_remediation_profiles` feature flag is enabled.
  * @returns {boolean} `true` when the SCA VR action should be offered.
  */
-export const isScaVrApplicable = ({ vulnerability, securityRemediationProfiles }) =>
-  Boolean(
-    securityRemediationProfiles &&
-    vulnerability?.reportType === SECURITY_REPORT_TYPE_ENUM_DEPENDENCY_SCANNING,
-  );
+export const isScaVrApplicable = ({ vulnerability }) =>
+  vulnerability?.reportType === SECURITY_REPORT_TYPE_ENUM_DEPENDENCY_SCANNING;

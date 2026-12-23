@@ -60,31 +60,23 @@ RSpec.describe Security::UnenforceablePolicyRulesNotificationWorker, feature_cat
       end
     end
 
+    shared_examples 'evaluating the approval rule' do
+      it 'calls UnenforceablePolicyRulesNotificationService' do
+        expect_next_instance_of(Security::UnenforceablePolicyRulesNotificationService, merge_request) do |instance|
+          expect(instance).to receive(:execute)
+        end
+
+        run_worker
+      end
+    end
+
     context 'when approval rule is linked only to a scan_result_policy_read' do
       let!(:approval_rule) do
         create(:report_approver_rule, :scan_finding, merge_request: merge_request,
           scan_result_policy_read: scan_result_policy_read)
       end
 
-      it 'does not call UnenforceablePolicyRulesNotificationService when flag is enabled' do
-        expect(Security::UnenforceablePolicyRulesNotificationService).not_to receive(:new)
-
-        run_worker
-      end
-
-      context 'when deprecate_scan_result_policies flag is disabled' do
-        before do
-          stub_feature_flags(deprecate_scan_result_policies: false)
-        end
-
-        it 'calls UnenforceablePolicyRulesNotificationService' do
-          expect_next_instance_of(Security::UnenforceablePolicyRulesNotificationService, merge_request) do |instance|
-            expect(instance).to receive(:execute)
-          end
-
-          run_worker
-        end
-      end
+      it_behaves_like 'evaluating the approval rule'
     end
 
     context 'when approval rule is linked only to an approval_policy_rule' do
@@ -93,25 +85,7 @@ RSpec.describe Security::UnenforceablePolicyRulesNotificationWorker, feature_cat
           approval_policy_rule: approval_policy_rule)
       end
 
-      it 'calls UnenforceablePolicyRulesNotificationService when flag is enabled' do
-        expect_next_instance_of(Security::UnenforceablePolicyRulesNotificationService, merge_request) do |instance|
-          expect(instance).to receive(:execute)
-        end
-
-        run_worker
-      end
-
-      context 'when deprecate_scan_result_policies flag is disabled' do
-        before do
-          stub_feature_flags(deprecate_scan_result_policies: false)
-        end
-
-        it 'does not call UnenforceablePolicyRulesNotificationService' do
-          expect(Security::UnenforceablePolicyRulesNotificationService).not_to receive(:new)
-
-          run_worker
-        end
-      end
+      it_behaves_like 'evaluating the approval rule'
     end
 
     context 'when merge_request does not exist' do
@@ -131,6 +105,26 @@ RSpec.describe Security::UnenforceablePolicyRulesNotificationWorker, feature_cat
         expect(Security::UnenforceablePolicyRulesNotificationService).not_to receive(:new)
 
         run_worker
+      end
+    end
+  end
+
+  describe 'concurrency limit scope' do
+    it 'caps each top-level group at half of the concurrency limit' do
+      expect(described_class.get_concurrency_limit_scope).to include(type: :root_namespace, max_percentage: 0.5)
+    end
+
+    describe 'enabled lambda' do
+      subject(:enabled) { described_class.get_concurrency_limit_scope[:enabled].call }
+
+      it { is_expected.to be(true) }
+
+      context 'when unenforceable_policy_rules_notification_worker_concurrency_limit_scope is disabled' do
+        before do
+          stub_feature_flags(unenforceable_policy_rules_notification_worker_concurrency_limit_scope: false)
+        end
+
+        it { is_expected.to be(false) }
       end
     end
   end

@@ -21,7 +21,12 @@ module Security
     end
 
     def execute
-      return error('Findings are already stored!') if already_stored?
+      if already_stored?
+        # Any later store of the scan posts the note if none was posted yet: a retry after an
+        # interruption mid-store, or a store after a first run that posted nothing.
+        post_findings_note
+        return error('Findings are already stored!')
+      end
 
       store_findings
       success
@@ -39,6 +44,43 @@ module Security
 
     def store_findings
       report_findings.each_slice(BATCH_SIZE) { |batch| store_finding_batch(batch) }
+
+      post_findings_note
+    end
+
+    # @note BLSA scan findings are posted on the merge request as one summary note. Behind a flag so a
+    #   defect here cannot post on every merge request at once.
+    def post_findings_note
+      return unless scanner.external_id == ::Ai::Catalog::FoundationalFlow::BlSecurity::Definition::SCANNER_EXTERNAL_ID
+      return log_findings_note('flag_disabled') unless ::Feature.enabled?(:bl_security_findings_note, project)
+      # Any job can claim the BLSA scanner id: only a trusted BLSA workload pipeline gets a note.
+      unless ::Security::AgenticAnalyzer.trusted_analyzer_for(security_scan.pipeline) ==
+          ::Ai::Catalog::FoundationalFlow::BL_SECURITY_FLOW_REFERENCE
+        return log_findings_note('untrusted_pipeline')
+      end
+
+      # BLSA reports from a duo_workflow workload pipeline, which belongs to no merge request.
+      merge_request = ::Security::AgenticAnalyzer.opened_merge_request_for_scan(security_scan.pipeline)
+      return log_findings_note('no_merge_request') if merge_request.nil?
+
+      note = ::Security::BlSecurity::FindingsNoteService.execute(security_scan, merge_request)
+      log_findings_note(note ? 'posted' : 'not_posted', merge_request)
+    rescue StandardError => error
+      log_findings_note('error')
+      # The findings are already stored: a failure here must not mark the scan failed in production.
+      ::Gitlab::ErrorTracking.track_and_raise_for_dev_exception(error, security_scan_id: security_scan.id)
+    end
+
+    def log_findings_note(outcome, merge_request = nil)
+      ::Gitlab::AppJsonLogger.info(
+        Labkit::Fields::CLASS_NAME => self.class.name,
+        message: 'BLSA findings note',
+        findings_note_outcome: outcome,
+        security_scan_id: security_scan.id,
+        merge_request_id: merge_request&.id,
+        Labkit::Fields::GL_PROJECT_ID => project.id,
+        Labkit::Fields::GL_PIPELINE_ID => security_scan.pipeline_id
+      )
     end
 
     def report_findings

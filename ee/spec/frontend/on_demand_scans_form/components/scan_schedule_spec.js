@@ -103,19 +103,23 @@ describe('ScanSchedule', () => {
       ]);
     });
 
-    it('computes start date when datepicker and time input are changed', async () => {
-      findDatepicker().vm.$emit('input', new Date('2021-08-12'));
-      await setTimeInputValue('11:00');
+    describe('when datepicker and time input are changed', () => {
+      beforeEach(async () => {
+        findDatepicker().vm.$emit('input', new Date('2021-08-12'));
+        await setTimeInputValue('11:00');
+      });
 
-      expect(wrapper.emitted().input).toHaveLength(3);
-      expect(wrapper.emitted().input[2]).toEqual([
-        {
-          active: true,
-          cadence: {},
-          startsAt: '2021-08-12T11:00:00.000Z',
-          timezone: null,
-        },
-      ]);
+      it('computes start date', () => {
+        expect(wrapper.emitted().input).toHaveLength(3);
+        expect(wrapper.emitted().input[2]).toEqual([
+          {
+            active: true,
+            cadence: {},
+            startsAt: '2021-08-12T11:00:00.000Z',
+            timezone: null,
+          },
+        ]);
+      });
     });
 
     it('nullyfies start date if date is invalid', async () => {
@@ -140,19 +144,23 @@ describe('ScanSchedule', () => {
       expect(wrapper.emitted().input[1][0].cadence).toEqual({ unit: 'MONTH', duration: 6 });
     });
 
-    it('deactives schedule when checkbox is unchecked', async () => {
-      findToggle().vm.$emit('change', false);
-      await nextTick();
+    describe('when checkbox is unchecked', () => {
+      beforeEach(async () => {
+        findToggle().vm.$emit('change', false);
+        await nextTick();
+      });
 
-      expect(wrapper.emitted().input).toHaveLength(2);
-      expect(wrapper.emitted().input[1]).toEqual([
-        {
-          active: false,
-          cadence: {},
-          startsAt: null,
-          timezone: null,
-        },
-      ]);
+      it('deactives schedule', () => {
+        expect(wrapper.emitted().input).toHaveLength(2);
+        expect(wrapper.emitted().input[1]).toEqual([
+          {
+            active: false,
+            cadence: {},
+            startsAt: null,
+            timezone: null,
+          },
+        ]);
+      });
     });
   });
 

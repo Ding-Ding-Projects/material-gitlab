@@ -12,7 +12,6 @@ RSpec.describe 'Delete Group Secrets Permission', :gitlab_secrets_manager, featu
   let(:resource) { group }
   let(:secrets_manager) { create(:group_secrets_manager, group: group) }
   let(:service_class) { SecretsManagement::GroupSecretsPermissions::DeleteService }
-  let(:feature_flag_name) { :group_secrets_manager }
 
   let(:params) do
     {
@@ -39,4 +38,32 @@ RSpec.describe 'Delete Group Secrets Permission', :gitlab_secrets_manager, featu
   end
 
   it_behaves_like 'a GraphQL mutation for deleting secrets permissions', 'group'
+
+  context 'with granular token authorization' do
+    let_it_be(:granular_principal_user, freeze: false) { create(:user) }
+
+    let(:principal) { { id: granular_principal_user.id, type: 'User' } }
+    let(:mutation) { graphql_mutation(mutation_name, params) }
+
+    before_all do
+      group.add_maintainer(granular_principal_user)
+      group.add_owner(current_user)
+    end
+
+    before do
+      provision_secrets_manager(secrets_manager, current_user)
+
+      update_permission(
+        user: current_user,
+        actions: %w[write read],
+        principal: { id: principal[:id], type: principal[:type] }
+      )
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :delete_secrets_permission do
+      let(:user) { current_user }
+      let(:boundary_object) { group }
+      let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+    end
+  end
 end

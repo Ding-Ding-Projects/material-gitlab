@@ -16,7 +16,8 @@ module Groups
 
         group_link.update!(group_link_params)
 
-        if requires_authorization_refresh?(group_link_params)
+        if requires_authorization_refresh?(group_link_params) &&
+            !Authz::ProjectAuthorizations::RefreshEvent.replaces_sidekiq?(:memberships)
           shared_with_group = group_link.shared_with_group
 
           AuthorizedProjectUpdate::EnqueueGroupMembersRefreshAuthorizedProjectsWorker.perform_async(

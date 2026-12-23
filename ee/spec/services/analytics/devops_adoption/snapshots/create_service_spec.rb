@@ -24,16 +24,18 @@ RSpec.describe Analytics::DevopsAdoption::Snapshots::CreateService do
   let(:enabled_namespace) { create(:devops_adoption_enabled_namespace) }
 
   it 'persists the snapshot' do
-    expect(subject).to be_success
-    expect(snapshot).to have_attributes(params)
+    expect(service_response).to be_success
+    expect(snapshot).to have_attributes(
+      params.merge(recorded_at: be_like_time(params[:recorded_at]), end_time: be_like_time(params[:end_time]))
+    )
   end
 
   context 'when params are invalid' do
     let(:params) { super().merge(recorded_at: nil) }
 
     it 'does not persist the snapshot' do
-      expect(subject).to be_error
-      expect(subject.message).to eq('Validation error')
+      expect(service_response).to be_error
+      expect(service_response.message).to eq('Validation error')
       expect(snapshot).not_to be_persisted
     end
   end

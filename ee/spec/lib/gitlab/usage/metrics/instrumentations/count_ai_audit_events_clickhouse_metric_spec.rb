@@ -25,7 +25,7 @@ RSpec.describe Gitlab::Usage::Metrics::Instrumentations::CountAiAuditEventsClick
         .and_return([{ 'c' => 42 }])
     end
 
-    it_behaves_like 'a correct instrumented metric value', { time_frame: 'all', data_source: 'database' } do
+    it_behaves_like 'a correct instrumented metric value', { time_frame: 'all', data_source: 'clickhouse' } do
       let(:expected_value) { 42 }
     end
   end
@@ -37,7 +37,7 @@ RSpec.describe Gitlab::Usage::Metrics::Instrumentations::CountAiAuditEventsClick
         .and_return([{ 'c' => 7 }])
     end
 
-    it_behaves_like 'a correct instrumented metric value', { time_frame: '28d', data_source: 'database' } do
+    it_behaves_like 'a correct instrumented metric value', { time_frame: '28d', data_source: 'clickhouse' } do
       let(:expected_value) { 7 }
     end
   end

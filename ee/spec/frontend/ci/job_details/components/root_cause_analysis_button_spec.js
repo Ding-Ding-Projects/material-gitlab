@@ -34,22 +34,34 @@ describe('Root cause analysis button', () => {
     expect(findTroubleshootButton().exists()).toBe(true);
   });
 
-  it('should not display the Troubleshoot button when no failure is detected', () => {
-    createComponent({ jobStatusGroup: 'canceled' });
+  describe('when no failure is detected', () => {
+    beforeEach(() => {
+      createComponent({ jobStatusGroup: 'canceled' });
+    });
 
-    expect(findTroubleshootButton().exists()).toBe(false);
+    it('should not display the Troubleshoot button', () => {
+      expect(findTroubleshootButton().exists()).toBe(false);
+    });
   });
 
-  it('should not display the Troubleshoot button when user cannot troubleshoot', () => {
-    createComponent({ canTroubleshootJob: false });
+  describe('when user cannot troubleshoot', () => {
+    beforeEach(() => {
+      createComponent({ canTroubleshootJob: false });
+    });
 
-    expect(findTroubleshootButton().exists()).toBe(false);
+    it('should not display the Troubleshoot button', () => {
+      expect(findTroubleshootButton().exists()).toBe(false);
+    });
   });
 
-  it('should not display the Troubleshoot button when job is not a build', () => {
-    createComponent({ isBuild: false });
+  describe('when job is not a build', () => {
+    beforeEach(() => {
+      createComponent({ isBuild: false });
+    });
 
-    expect(findTroubleshootButton().exists()).toBe(false);
+    it('should not display the Troubleshoot button', () => {
+      expect(findTroubleshootButton().exists()).toBe(false);
+    });
   });
 
   describe('with jobId', () => {
@@ -96,9 +108,11 @@ describe('Root cause analysis button', () => {
     });
 
     describe('when no failure is detected', () => {
-      it('does not track button render', () => {
+      beforeEach(() => {
         createComponent({ jobStatusGroup: 'canceled' });
+      });
 
+      it('does not track button render', () => {
         const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
 
         expect(trackEventSpy).not.toHaveBeenCalled();

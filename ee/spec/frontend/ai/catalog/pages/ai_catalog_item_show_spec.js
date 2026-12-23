@@ -6,7 +6,11 @@ import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_helper';
 import ErrorsAlert from '~/vue_shared/components/errors_alert.vue';
+import DetailLayout from '~/vue_shared/components/detail_layout.vue';
+import BaseLayout from '~/vue_shared/components/base_layout.vue';
+import PageHeading from '~/vue_shared/components/page_heading.vue';
 import AiCatalogItemShow from 'ee/ai/catalog/pages/ai_catalog_item_show.vue';
+import { transformFoundationalAgentToItem } from 'ee/ai/catalog/utils';
 import AiCatalogItemActions from 'ee/ai/catalog/components/ai_catalog_item_actions.vue';
 import AiCatalogItemView from 'ee/ai/catalog/components/ai_catalog_item_view.vue';
 import VersionAlert from 'ee/ai/catalog/components/version_alert.vue';
@@ -29,9 +33,12 @@ import deleteAiCatalogAgentMutation from 'ee/ai/catalog/graphql/mutations/delete
 import deleteAiCatalogThirdPartyFlowMutation from 'ee/ai/catalog/graphql/mutations/delete_ai_catalog_third_party_flow.mutation.graphql';
 import deleteAiCatalogFlowMutation from 'ee/ai/catalog/graphql/mutations/delete_ai_catalog_flow.mutation.graphql';
 import deleteAiCatalogItemConsumer from 'ee/ai/catalog/graphql/mutations/delete_ai_catalog_item_consumer.mutation.graphql';
+import aiCatalogProjectConsumerQuery from 'ee/ai/catalog/graphql/queries/ai_catalog_project_consumer.query.graphql';
 import {
   mockAgent,
+  mockFoundationalAgent,
   mockFoundationalCatalogAgent,
+  mockFoundationalChatAgentCatalogItem,
   mockThirdPartyFlow,
   mockAgentConfigurationForProject,
   mockItemConfigurationForGroup,
@@ -39,9 +46,8 @@ import {
   mockAiCatalogItemConsumerCreateSuccessProjectResponse,
   mockAiCatalogItemConsumerCreateBulkSuccessProjectResponse,
   mockAiCatalogItemConsumerBulkCreateErrorResponse,
-  mockAiCatalogItemConsumerCreateSuccessGroupResponse,
-  mockAiCatalogItemConsumerCreateSuccessFlowGroupResponse,
   mockAiCatalogItemConsumerCreateErrorResponse,
+  mockAiCatalogItemConsumerCreateWarningResponse,
   mockCatalogAgentDeleteResponse,
   mockCatalogAgentDeleteErrorResponse,
   mockAiCatalogItemConsumerDeleteResponse,
@@ -76,8 +82,6 @@ const agentTestConfig = {
   primaryDeleteMutation: deleteAiCatalogAgentMutation,
   deleteSuccessResponse: mockCatalogAgentDeleteResponse,
   deleteErrorResponse: mockCatalogAgentDeleteErrorResponse,
-  addToGroupSuccessResponse: mockAiCatalogItemConsumerCreateSuccessGroupResponse,
-  addToGroupToastHref: '/groups/group-1/-/automate/agents/1',
   trackLabel: TRACK_EVENT_TYPE_AGENT,
   expectedViewEventProperties: {
     item_type: EVENT_ITEM_TYPE_CUSTOM_AGENT,
@@ -101,7 +105,7 @@ const agentTestConfig = {
   disableConfirmMessageProject:
     'Are you sure you want to disable agent %{name}? The agent will no longer work in this project.',
   disableConfirmMessageGroup:
-    'Are you sure you want to disable agent %{name}? The agent will also be disabled from any projects in this group.',
+    'Are you sure you want to disable agent %{name}? The agent will no longer work for any projects in this group.',
   disableErrorMsg: 'Failed to disable agent. You do not have permission to disable this item.',
   disableRequestErrorMsg: 'Failed to disable agent. Error: custom error',
   hardDeletedToast: 'Agent deleted.',
@@ -129,8 +133,6 @@ const flowTestConfig = {
   primaryDeleteMutation: deleteAiCatalogFlowMutation,
   deleteSuccessResponse: mockCatalogFlowDeleteResponse,
   deleteErrorResponse: mockCatalogFlowDeleteErrorResponse,
-  addToGroupSuccessResponse: mockAiCatalogItemConsumerCreateSuccessFlowGroupResponse,
-  addToGroupToastHref: '/groups/group-1/-/automate/flows/4',
   trackLabel: TRACK_EVENT_TYPE_FLOW,
   expectedViewEventProperties: {
     item_type: EVENT_ITEM_TYPE_CUSTOM_FLOW,
@@ -153,7 +155,7 @@ const flowTestConfig = {
   disableConfirmMessageProject:
     'Are you sure you want to disable flow %{name}? The flow, its service account, and any associated triggers will no longer work in this project.',
   disableConfirmMessageGroup:
-    'Are you sure you want to disable flow %{name}? The flow will also be disabled from any projects in this group.',
+    'Are you sure you want to disable flow %{name}? The flow will no longer work for any projects in this group.',
   disableErrorMsg: 'Failed to disable flow. You do not have permission to disable this item.',
   disableRequestErrorMsg: 'Failed to disable flow. Error: custom error',
   hardDeletedToast: 'Flow deleted.',
@@ -179,8 +181,6 @@ describe.each([agentTestConfig, flowTestConfig])(
     primaryDeleteMutation,
     deleteSuccessResponse,
     deleteErrorResponse,
-    addToGroupSuccessResponse,
-    addToGroupToastHref,
     trackLabel,
     expectedViewEventProperties,
     expectedPinnedViewEventProperties,
@@ -210,6 +210,9 @@ describe.each([agentTestConfig, flowTestConfig])(
 
     const reportItemMock = jest.fn().mockResolvedValue(mockReportAiCatalogItemSuccessMutation);
     const queryHandler = jest.fn().mockResolvedValue(queryResponse);
+    const consumerForItemQueryHandler = jest.fn().mockResolvedValue({
+      data: { project: { id: 'gid://gitlab/Project/1', aiCatalogItemConsumerForItem: null } },
+    });
     const createAiCatalogItemConsumerHandler = jest
       .fn()
       .mockResolvedValue(mockAiCatalogItemConsumerCreateSuccessProjectResponse);
@@ -227,6 +230,7 @@ describe.each([agentTestConfig, flowTestConfig])(
       const apolloHandlers = [
         [reportAiCatalogItem, reportItemMock],
         [refetchQuery, queryHandler],
+        [aiCatalogProjectConsumerQuery, consumerForItemQueryHandler],
         [createAiCatalogItemConsumer, createAiCatalogItemConsumerHandler],
         [createAiCatalogItemConsumerBulk, createAiCatalogItemConsumerBulkHandler],
         [deleteAiCatalogItemConsumer, deleteItemConsumerMutationHandler],
@@ -240,6 +244,12 @@ describe.each([agentTestConfig, flowTestConfig])(
       // This simulates what the actual code in VueApollo is doing when adding a smart query.
       // Docs: https://www.apollographql.com/docs/react/api/core/ApolloClient/#watchquery
       mockApollo.defaultClient.watchQuery({ query: refetchQuery }).subscribe();
+      mockApollo.defaultClient
+        .watchQuery({
+          query: aiCatalogProjectConsumerQuery,
+          variables: { itemId: aiCatalogItem.id, fullPath: 'gitlab-duo/test' },
+        })
+        .subscribe();
 
       wrapper = shallowMountExtended(AiCatalogItemShow, {
         apolloProvider: mockApollo,
@@ -251,6 +261,7 @@ describe.each([agentTestConfig, flowTestConfig])(
         provide: {
           isGlobalNamespace: false,
           isProjectNamespace: true,
+          isGroupNamespace: false,
           projectId: '1',
           glAbilities,
           ...defaultDuoSettings,
@@ -260,10 +271,12 @@ describe.each([agentTestConfig, flowTestConfig])(
           $route: { params: routeParams },
           $toast: mockToast,
         },
+        stubs: { DetailLayout, BaseLayout, PageHeading },
       });
     };
 
     const findErrorsAlert = () => wrapper.findComponent(ErrorsAlert);
+    const findWarningsAlert = () => wrapper.findComponentByTestId('enable-warnings-alert');
     const findItemActions = () => wrapper.findComponent(AiCatalogItemActions);
     const findItemView = () => wrapper.findComponent(AiCatalogItemView);
     const findVersionAlert = () => wrapper.findComponent(VersionAlert);
@@ -294,12 +307,21 @@ describe.each([agentTestConfig, flowTestConfig])(
         expect(findItemActions().props('disableConfirmMessage')).toBe(disableConfirmMessageGroup);
       });
 
+      it('renders inside the detail layout', () => {
+        expect(wrapper.findComponent(DetailLayout).exists()).toBe(true);
+      });
+
       it('renders AiCatalogItemMetadata component', () => {
         expect(findMetadataComponent().props('item')).toEqual(itemWithConfigs);
       });
 
       it('renders item view', () => {
         expect(findItemView().props('item')).toEqual(itemWithConfigs);
+      });
+
+      it('keeps the errors and warnings alerts mounted before any error, so they scroll into view', () => {
+        expect(findErrorsAlert().props('errors')).toEqual([]);
+        expect(findWarningsAlert().props('errors')).toEqual([]);
       });
 
       it('does not render the version alert by default', () => {
@@ -365,12 +387,13 @@ describe.each([agentTestConfig, flowTestConfig])(
         expect(findVersionAlert().exists()).toBe(true);
       });
 
-      it('shows error alert when version-alert emits an error', async () => {
+      it('shows error alert after version-alert emits an error', async () => {
         findVersionAlert().vm.$emit('error', {
           title: `Could not update ${itemTypeName}.`,
           errors: ['You do not have permission.'],
         });
-        await Vue.nextTick();
+
+        await waitForPromises();
 
         expect(findErrorsAlert().props('title')).toBe(`Could not update ${itemTypeName}.`);
         expect(findErrorsAlert().props('errors')).toEqual(['You do not have permission.']);
@@ -425,77 +448,176 @@ describe.each([agentTestConfig, flowTestConfig])(
         );
       });
 
-      it('tracks the pinned version the viewer is seeing when a pinned version is active', () => {
-        createComponent({
-          props: { version: { isUpdateAvailable: true, activeVersionKey: VERSION_PINNED } },
+      describe('when a pinned version is active', () => {
+        beforeEach(() => {
+          createComponent({
+            props: { version: { isUpdateAvailable: true, activeVersionKey: VERSION_PINNED } },
+          });
         });
-        const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
-        expect(trackEventSpy).toHaveBeenCalledWith(
-          TRACK_EVENT_VIEW_AI_CATALOG_ITEM,
-          {
-            label: trackLabel,
-            ...expectedPinnedViewEventProperties,
-          },
-          undefined,
-        );
+
+        it('tracks the pinned version the viewer is seeing', () => {
+          const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
+          expect(trackEventSpy).toHaveBeenCalledWith(
+            TRACK_EVENT_VIEW_AI_CATALOG_ITEM,
+            {
+              label: trackLabel,
+              ...expectedPinnedViewEventProperties,
+            },
+            undefined,
+          );
+        });
       });
     });
 
     describe('on adding item to multiple projects', () => {
+      // Bulk enable is only offered in the global namespace (the Explore area).
+      const EXPLORE_PROVIDE = {
+        isGlobalNamespace: true,
+        isProjectNamespace: false,
+        projectId: null,
+      };
+
       const addItemToProjects = () =>
         findItemActions().vm.$emit('add-to-target', { target: ['1', '2'] });
 
       beforeEach(() => {
-        createComponent({
-          provide: {
-            glFeatures: { aiCatalogBulkItemConsumerCreate: true },
-          },
-        });
+        createComponent({ provide: EXPLORE_PROVIDE });
       });
 
       it('calls bulk create consumer mutation', () => {
         addItemToProjects();
 
         expect(createAiCatalogItemConsumerBulkHandler).toHaveBeenCalledWith({
-          input: { itemId: aiCatalogItem.id, projectIds: ['1', '2'] },
+          input: {
+            itemId: aiCatalogItem.id,
+            projectIds: ['1', '2'],
+            pinnedVersion: aiCatalogItem.latestVersion.versionName,
+          },
         });
       });
 
-      it('forwards triggerTypes and triggerFilter when both are present', () => {
+      it('pins the version the user is viewing', () => {
+        createComponent({
+          props: { version: { isUpdateAvailable: true, activeVersionKey: VERSION_PINNED } },
+          provide: EXPLORE_PROVIDE,
+        });
+
+        addItemToProjects();
+
+        expect(createAiCatalogItemConsumerBulkHandler).toHaveBeenCalledWith({
+          input: {
+            itemId: aiCatalogItem.id,
+            projectIds: ['1', '2'],
+            pinnedVersion: configurationForProject.pinnedItemVersion.versionName,
+          },
+        });
+      });
+
+      describe('when the active version is unknown', () => {
+        beforeEach(() => {
+          createComponent({
+            props: {
+              aiCatalogItem: { ...itemWithConfigs, latestVersion: null },
+            },
+            provide: EXPLORE_PROVIDE,
+          });
+        });
+
+        it('omits pinnedVersion', () => {
+          addItemToProjects();
+
+          expect(createAiCatalogItemConsumerBulkHandler).toHaveBeenCalledWith({
+            input: { itemId: aiCatalogItem.id, projectIds: ['1', '2'] },
+          });
+        });
+      });
+
+      describe('when triggerTypes and triggerFilter are both present', () => {
         const triggerFilter = {
           pipeline_hooks: {
             rules: [{ field: 'object_attributes.status', operator: 'in', value: ['failed'] }],
           },
         };
-        findItemActions().vm.$emit('add-to-target', {
-          target: ['1', '2'],
-          triggerTypes: ['pipeline_hooks'],
-          triggerFilter,
-        });
 
-        expect(createAiCatalogItemConsumerBulkHandler).toHaveBeenCalledWith({
-          input: {
-            itemId: aiCatalogItem.id,
-            projectIds: ['1', '2'],
+        beforeEach(() => {
+          findItemActions().vm.$emit('add-to-target', {
+            target: ['1', '2'],
             triggerTypes: ['pipeline_hooks'],
             triggerFilter,
-          },
+          });
+        });
+
+        it('forwards both in the input', () => {
+          expect(createAiCatalogItemConsumerBulkHandler).toHaveBeenCalledWith({
+            input: {
+              itemId: aiCatalogItem.id,
+              projectIds: ['1', '2'],
+              pinnedVersion: aiCatalogItem.latestVersion.versionName,
+              triggerTypes: ['pipeline_hooks'],
+              triggerFilter,
+            },
+          });
         });
       });
 
-      it('omits triggerFilter from the input when it is empty', () => {
-        findItemActions().vm.$emit('add-to-target', {
-          target: ['1', '2'],
-          triggerTypes: ['mention'],
-          triggerFilter: {},
+      describe('when triggerGoals is present', () => {
+        const triggerGoals = { mention: 'Summarize the thread.' };
+
+        beforeEach(() => {
+          findItemActions().vm.$emit('add-to-target', {
+            target: ['1', '2'],
+            triggerTypes: ['mention'],
+            triggerGoals,
+          });
         });
 
-        expect(createAiCatalogItemConsumerBulkHandler).toHaveBeenCalledWith({
-          input: {
-            itemId: aiCatalogItem.id,
-            projectIds: ['1', '2'],
+        it('forwards triggerGoals in the input', () => {
+          expect(createAiCatalogItemConsumerBulkHandler).toHaveBeenCalledWith({
+            input: {
+              itemId: aiCatalogItem.id,
+              projectIds: ['1', '2'],
+              pinnedVersion: aiCatalogItem.latestVersion.versionName,
+              triggerTypes: ['mention'],
+              triggerGoals,
+            },
+          });
+        });
+      });
+
+      describe('when triggerGoals is empty', () => {
+        beforeEach(() => {
+          findItemActions().vm.$emit('add-to-target', {
+            target: ['1', '2'],
             triggerTypes: ['mention'],
-          },
+            triggerGoals: {},
+          });
+        });
+
+        it('omits triggerGoals from the input', () => {
+          expect(createAiCatalogItemConsumerBulkHandler).toHaveBeenCalledWith({
+            input: expect.not.objectContaining({ triggerGoals: expect.anything() }),
+          });
+        });
+      });
+
+      describe('when triggerFilter is empty', () => {
+        beforeEach(() => {
+          findItemActions().vm.$emit('add-to-target', {
+            target: ['1', '2'],
+            triggerTypes: ['mention'],
+            triggerFilter: {},
+          });
+        });
+
+        it('omits triggerFilter from the input', () => {
+          expect(createAiCatalogItemConsumerBulkHandler).toHaveBeenCalledWith({
+            input: {
+              itemId: aiCatalogItem.id,
+              projectIds: ['1', '2'],
+              pinnedVersion: aiCatalogItem.latestVersion.versionName,
+              triggerTypes: ['mention'],
+            },
+          });
         });
       });
 
@@ -518,22 +640,20 @@ describe.each([agentTestConfig, flowTestConfig])(
         });
       });
 
-      describe('when request succeeds after a previous error', () => {
-        it('clears the error alert', async () => {
-          createAiCatalogItemConsumerBulkHandler
-            .mockResolvedValueOnce(mockAiCatalogItemConsumerBulkCreateErrorResponse)
-            .mockResolvedValueOnce(mockAiCatalogItemConsumerCreateBulkSuccessProjectResponse);
+      it('clears the error alert after a request succeeds following a previous error', async () => {
+        createAiCatalogItemConsumerBulkHandler
+          .mockResolvedValueOnce(mockAiCatalogItemConsumerBulkCreateErrorResponse)
+          .mockResolvedValueOnce(mockAiCatalogItemConsumerCreateBulkSuccessProjectResponse);
 
-          addItemToProjects();
-          await waitForPromises();
+        addItemToProjects();
+        await waitForPromises();
 
-          expect(findErrorsAlert().props('errors')).toEqual(['Item already configured.']);
+        expect(findErrorsAlert().props('errors')).toEqual(['Item already configured.']);
 
-          addItemToProjects();
-          await waitForPromises();
+        addItemToProjects();
+        await waitForPromises();
 
-          expect(findErrorsAlert().props('errors')).toEqual([]);
-        });
+        expect(findErrorsAlert().props('errors')).toEqual([]);
       });
 
       describe('when request succeeds but returns errors', () => {
@@ -570,33 +690,6 @@ describe.each([agentTestConfig, flowTestConfig])(
       });
     });
 
-    describe('on adding a restricted item to multiple projects', () => {
-      const addItemToProjects = () =>
-        findItemActions().vm.$emit('add-to-target', { target: ['1', '2'] });
-
-      beforeEach(() => {
-        createComponent({
-          props: {
-            aiCatalogItem: { ...itemWithConfigs, public: false, visibility: 'RESTRICTED' },
-          },
-          provide: {
-            glFeatures: {
-              aiCatalogBulkItemConsumerCreate: true,
-              aiCatalogInternalVisibility: true,
-            },
-          },
-        });
-      });
-
-      it('calls the bulk create mutation', () => {
-        addItemToProjects();
-
-        expect(createAiCatalogItemConsumerBulkHandler).toHaveBeenCalledWith({
-          input: { itemId: aiCatalogItem.id, projectIds: ['1', '2'] },
-        });
-      });
-    });
-
     describe('on adding item to project', () => {
       const addItemToProject = () =>
         findItemActions().vm.$emit('add-to-target', { target: { projectId: '1' } });
@@ -617,43 +710,52 @@ describe.each([agentTestConfig, flowTestConfig])(
         });
       });
 
-      it('forwards triggerTypes and triggerFilter when both are present', () => {
+      describe('when triggerTypes and triggerFilter are both present', () => {
         const triggerFilter = {
           pipeline_hooks: {
             rules: [{ field: 'object_attributes.status', operator: 'in', value: ['failed'] }],
           },
         };
-        findItemActions().vm.$emit('add-to-target', {
-          target: { projectId: '1' },
-          triggerTypes: ['pipeline_hooks'],
-          triggerFilter,
-        });
 
-        expect(createAiCatalogItemConsumerHandler).toHaveBeenCalledWith({
-          input: {
-            itemId: aiCatalogItem.id,
+        beforeEach(() => {
+          findItemActions().vm.$emit('add-to-target', {
             target: { projectId: '1' },
-            pinnedVersion: aiCatalogItem.latestVersion.versionName,
             triggerTypes: ['pipeline_hooks'],
             triggerFilter,
-          },
+          });
+        });
+
+        it('forwards both in the input', () => {
+          expect(createAiCatalogItemConsumerHandler).toHaveBeenCalledWith({
+            input: {
+              itemId: aiCatalogItem.id,
+              target: { projectId: '1' },
+              pinnedVersion: aiCatalogItem.latestVersion.versionName,
+              triggerTypes: ['pipeline_hooks'],
+              triggerFilter,
+            },
+          });
         });
       });
 
-      it('omits triggerFilter from the input when it is empty', () => {
-        findItemActions().vm.$emit('add-to-target', {
-          target: { projectId: '1' },
-          triggerTypes: ['mention'],
-          triggerFilter: {},
+      describe('when triggerFilter is empty', () => {
+        beforeEach(() => {
+          findItemActions().vm.$emit('add-to-target', {
+            target: { projectId: '1' },
+            triggerTypes: ['mention'],
+            triggerFilter: {},
+          });
         });
 
-        expect(createAiCatalogItemConsumerHandler).toHaveBeenCalledWith({
-          input: {
-            itemId: aiCatalogItem.id,
-            target: { projectId: '1' },
-            pinnedVersion: aiCatalogItem.latestVersion.versionName,
-            triggerTypes: ['mention'],
-          },
+        it('omits triggerFilter from the input', () => {
+          expect(createAiCatalogItemConsumerHandler).toHaveBeenCalledWith({
+            input: {
+              itemId: aiCatalogItem.id,
+              target: { projectId: '1' },
+              pinnedVersion: aiCatalogItem.latestVersion.versionName,
+              triggerTypes: ['mention'],
+            },
+          });
         });
       });
 
@@ -671,27 +773,113 @@ describe.each([agentTestConfig, flowTestConfig])(
           expect(findErrorsAlert().props('errors')).toEqual([]);
         });
 
+        it('passes no warnings to the warning alert', () => {
+          expect(findWarningsAlert().props('errors')).toEqual([]);
+        });
+
         it('refetches item data', () => {
           expect(queryHandler).toHaveBeenCalled();
         });
       });
 
-      describe('when request succeeds after a previous error', () => {
-        it('clears the error alert', async () => {
-          createAiCatalogItemConsumerHandler
-            .mockResolvedValueOnce(mockAiCatalogItemConsumerCreateErrorResponse)
-            .mockResolvedValueOnce(mockAiCatalogItemConsumerCreateSuccessProjectResponse);
+      describe.each`
+        flagEnabled | refetchCount
+        ${true}     | ${1}
+        ${false}    | ${0}
+      `(
+        'when aiCatalogGroupInheritedConsumers is $flagEnabled',
+        ({ flagEnabled, refetchCount }) => {
+          beforeEach(async () => {
+            createComponent({
+              provide: { glFeatures: { aiCatalogGroupInheritedConsumers: flagEnabled } },
+            });
+            await waitForPromises();
+            consumerForItemQueryHandler.mockClear();
+          });
+
+          it(`refetches the project consumer for the item ${refetchCount} time(s)`, async () => {
+            addItemToProject();
+            await waitForPromises();
+
+            expect(consumerForItemQueryHandler).toHaveBeenCalledTimes(refetchCount);
+          });
+        },
+      );
+
+      describe('when request succeeds with warnings', () => {
+        beforeEach(async () => {
+          createAiCatalogItemConsumerHandler.mockResolvedValue(
+            mockAiCatalogItemConsumerCreateWarningResponse,
+          );
+          addItemToProject();
+          await waitForPromises();
+        });
+
+        it('still shows the success toast', () => {
+          expect(mockToast.show).toHaveBeenCalledWith(enableToast);
+        });
+
+        it('shows the warning alongside it', () => {
+          expect(findWarningsAlert().props('variant')).toBe('warning');
+          expect(findWarningsAlert().props('errors')).toEqual([
+            'The scheduled automation was not created. You do not have permission to create a service account in this project.',
+          ]);
+        });
+
+        it('shows no error alert', () => {
+          expect(findErrorsAlert().props('errors')).toEqual([]);
+        });
+
+        it('clears the warning after the alert is dismissed', async () => {
+          await findWarningsAlert().vm.$emit('dismiss');
+
+          expect(findWarningsAlert().props('errors')).toEqual([]);
+        });
+
+        it('keeps the warning after the errors alert is dismissed', async () => {
+          await findErrorsAlert().vm.$emit('dismiss');
+
+          expect(findWarningsAlert().props('errors')).toHaveLength(1);
+        });
+
+        it('clears the warning on a later attempt that has none', async () => {
+          createAiCatalogItemConsumerHandler.mockResolvedValue(
+            mockAiCatalogItemConsumerCreateSuccessProjectResponse,
+          );
+
+          addItemToProject();
+          await waitForPromises();
+
+          expect(findWarningsAlert().props('errors')).toEqual([]);
+        });
+
+        it('clears the warning after a later attempt errors', async () => {
+          createAiCatalogItemConsumerHandler.mockResolvedValue(
+            mockAiCatalogItemConsumerCreateErrorResponse,
+          );
 
           addItemToProject();
           await waitForPromises();
 
           expect(findErrorsAlert().props('errors')).toEqual(['Item already configured.']);
-
-          addItemToProject();
-          await waitForPromises();
-
-          expect(findErrorsAlert().props('errors')).toEqual([]);
+          expect(findWarningsAlert().props('errors')).toEqual([]);
         });
+      });
+
+      it('clears the error alert after a request succeeds following a previous error', async () => {
+        createAiCatalogItemConsumerHandler
+          .mockResolvedValueOnce(mockAiCatalogItemConsumerCreateErrorResponse)
+          .mockResolvedValueOnce(mockAiCatalogItemConsumerCreateSuccessProjectResponse);
+
+        addItemToProject();
+        await waitForPromises();
+
+        expect(findErrorsAlert().props('errors')).toEqual(['Item already configured.']);
+
+        addItemToProject();
+        await waitForPromises();
+
+        expect(findErrorsAlert().props('errors')).toEqual([]);
       });
 
       describe('when request succeeds but returns errors', () => {
@@ -728,23 +916,31 @@ describe.each([agentTestConfig, flowTestConfig])(
       });
     });
 
-    describe('on adding item to group', () => {
-      const addItemToGroup = () =>
-        findItemActions().vm.$emit('add-to-target', { target: { groupId: '1' } });
+    describe('on adding item to all projects of the group', () => {
+      const target = { groupId: 'gid://gitlab/Group/1' };
+      const addItemToGroup = (payload = {}) =>
+        findItemActions().vm.$emit('add-to-target', { target, ...payload });
 
       beforeEach(() => {
-        createAiCatalogItemConsumerHandler.mockResolvedValue(addToGroupSuccessResponse);
-        createComponent({ props: { aiCatalogItem }, provide: { isGlobalNamespace: true } });
+        createAiCatalogItemConsumerHandler.mockResolvedValue(
+          mockAiCatalogItemConsumerCreateSuccessProjectResponse,
+        );
+        createComponent({
+          provide: { isProjectNamespace: false, isGroupNamespace: true, projectId: null },
+        });
       });
 
-      it('calls create consumer mutation', () => {
-        addItemToGroup();
+      it('calls create consumer mutation with the inheritance kind and replaces direct configurations', () => {
+        addItemToGroup({ triggerTypes: ['mention'] });
 
         expect(createAiCatalogItemConsumerHandler).toHaveBeenCalledWith({
           input: {
             itemId: aiCatalogItem.id,
-            target: { groupId: '1' },
+            target,
+            consumerKind: 'INHERITANCE',
+            replaceExistingDirectConfigurations: true,
             pinnedVersion: aiCatalogItem.latestVersion.versionName,
+            triggerTypes: ['mention'],
           },
         });
       });
@@ -755,10 +951,29 @@ describe.each([agentTestConfig, flowTestConfig])(
           await waitForPromises();
         });
 
-        it('shows toast with a link to the group', () => {
-          expect(mockToast.show).toHaveBeenCalledWith(enableToast, {
-            action: { href: addToGroupToastHref, text: 'View' },
-          });
+        it('shows toast', () => {
+          expect(mockToast.show).toHaveBeenCalledWith('Enabled for all projects.');
+        });
+
+        it('clears previous errors', () => {
+          expect(findErrorsAlert().props('errors')).toEqual([]);
+        });
+
+        it('refetches item data', () => {
+          expect(queryHandler).toHaveBeenCalled();
+        });
+      });
+
+      describe('when request succeeds but returns errors', () => {
+        it('shows error alert', async () => {
+          createAiCatalogItemConsumerHandler.mockResolvedValue(
+            mockAiCatalogItemConsumerCreateErrorResponse,
+          );
+          addItemToGroup();
+          await waitForPromises();
+
+          expect(findErrorsAlert().props('errors')).toEqual(['Item already configured.']);
+          expect(mockToast.show).not.toHaveBeenCalled();
         });
       });
     });
@@ -788,11 +1003,15 @@ describe.each([agentTestConfig, flowTestConfig])(
           expect(mockToast.show).toHaveBeenCalledWith(softDeletedToast);
         });
 
-        it('shows deleted toast when forceHardDelete is true', async () => {
-          findItemActions().props('deleteFn')(true);
-          await waitForPromises();
+        describe('when forceHardDelete is true', () => {
+          beforeEach(async () => {
+            findItemActions().props('deleteFn')(true);
+            await waitForPromises();
+          });
 
-          expect(mockToast.show).toHaveBeenCalledWith(hardDeletedToast);
+          it('shows deleted toast', () => {
+            expect(mockToast.show).toHaveBeenCalledWith(hardDeletedToast);
+          });
         });
       });
 
@@ -885,6 +1104,49 @@ describe.each([agentTestConfig, flowTestConfig])(
         it('refetches item data', () => {
           expect(queryHandler).toHaveBeenCalled();
         });
+
+        describe.each`
+          flagEnabled | refetchCount
+          ${true}     | ${1}
+          ${false}    | ${0}
+        `(
+          'when aiCatalogGroupInheritedConsumers is $flagEnabled',
+          ({ flagEnabled, refetchCount }) => {
+            beforeEach(async () => {
+              createComponent({
+                props: { version: mockVersionPropWithFn },
+                provide: { glFeatures: { aiCatalogGroupInheritedConsumers: flagEnabled } },
+              });
+              await waitForPromises();
+              consumerForItemQueryHandler.mockClear();
+            });
+
+            it(`refetches the project consumer for the item ${refetchCount} time(s)`, async () => {
+              disableItem();
+              await waitForPromises();
+
+              expect(consumerForItemQueryHandler).toHaveBeenCalledTimes(refetchCount);
+            });
+          },
+        );
+
+        it('does not refetch the project consumer for the item in a group namespace', async () => {
+          createComponent({
+            props: { version: mockVersionPropWithFn },
+            provide: {
+              isProjectNamespace: false,
+              isGroupNamespace: true,
+              glFeatures: { aiCatalogGroupInheritedConsumers: true },
+            },
+          });
+          await waitForPromises();
+          consumerForItemQueryHandler.mockClear();
+
+          disableItem();
+          await waitForPromises();
+
+          expect(consumerForItemQueryHandler).not.toHaveBeenCalled();
+        });
       });
 
       describe('when request succeeds but returns errors', () => {
@@ -965,18 +1227,19 @@ describe('AiCatalogItemShow (foundational agent)', () => {
   const routeParams = { id: '1' };
   const { bindInternalEventDocument } = useMockInternalEventsTracking();
 
-  const createComponent = () => {
+  const createComponent = (aiCatalogItem = mockFoundationalCatalogAgent) => {
     const mockApollo = createMockApollo([[aiCatalogAgentQuery, jest.fn()]]);
 
     wrapper = shallowMountExtended(AiCatalogItemShow, {
       apolloProvider: mockApollo,
       propsData: {
-        aiCatalogItem: mockFoundationalCatalogAgent,
+        aiCatalogItem,
         version: mockVersionProp,
       },
       provide: {
         isGlobalNamespace: true,
         isProjectNamespace: false,
+        isGroupNamespace: false,
         projectId: null,
         glAbilities: {},
         ...defaultDuoSettings,
@@ -985,10 +1248,11 @@ describe('AiCatalogItemShow (foundational agent)', () => {
         $route: { params: routeParams },
         $toast: { show: jest.fn() },
       },
+      stubs: { DetailLayout, BaseLayout, PageHeading },
     });
   };
 
-  it('tracks the view event with foundational agent properties', () => {
+  it('tracks the event correctly for foundational agents with AGENT itemType (and foundational: true)', () => {
     createComponent();
 
     const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
@@ -1005,5 +1269,51 @@ describe('AiCatalogItemShow (foundational agent)', () => {
       },
       undefined,
     );
+  });
+
+  it('tracks the event correctly for foundational agents with FOUNDATIONAL_AGENT itemType and no flow_version', () => {
+    createComponent(mockFoundationalChatAgentCatalogItem);
+
+    const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
+
+    expect(trackEventSpy).toHaveBeenCalledWith(
+      TRACK_EVENT_VIEW_AI_CATALOG_ITEM,
+      {
+        item_type: 'foundational_agent',
+        item_schema_version: 'v1',
+        flow_name: 'chat',
+        component_name: mockFoundationalAgent.reference,
+        tools: mockFoundationalAgent.tools.map((t) => t.name).join(','),
+      },
+      undefined,
+    );
+  });
+
+  describe('when the agent has a flow_version defined', () => {
+    beforeEach(() => {
+      createComponent(
+        transformFoundationalAgentToItem({
+          ...mockFoundationalAgent,
+          flowConfig: { flowVersion: '^1.0.0' },
+        }),
+      );
+    });
+
+    it('includes item_version', () => {
+      const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
+
+      expect(trackEventSpy).toHaveBeenCalledWith(
+        TRACK_EVENT_VIEW_AI_CATALOG_ITEM,
+        {
+          item_type: 'foundational_agent',
+          item_version: '^1.0.0',
+          item_schema_version: 'v1',
+          flow_name: 'chat',
+          component_name: mockFoundationalAgent.reference,
+          tools: mockFoundationalAgent.tools.map((t) => t.name).join(','),
+        },
+        undefined,
+      );
+    });
   });
 });

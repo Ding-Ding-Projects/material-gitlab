@@ -10,8 +10,8 @@ import {
   GlAlert,
   GlSprintf,
 } from '@gitlab/ui';
-import { SEVERITY_LEVELS } from 'ee/security_dashboard/constants';
-import SummaryHighlights from 'ee/vue_shared/security_reports/components/summary_highlights.vue';
+import { SEVERITY_LEVELS } from 'ee/vulnerability_management_domain/constants';
+import SummaryHighlights from 'ee/vulnerability_management_domain/components/summary_highlights.vue';
 import { s__ } from '~/locale';
 import MrWidgetRow from '~/vue_merge_request_widget/components/widget/widget_content_row.vue';
 import { EXTENSION_ICONS } from '~/vue_merge_request_widget/constants';
@@ -22,7 +22,7 @@ import { transformKeys } from '~/lib/utils/object_utils';
 import { capitalizeFirstCharacter } from '~/lib/utils/text_utility';
 import SummaryText from './summary_text.vue';
 import { i18n, popovers } from './i18n';
-import { highlightsFromReport } from './utils';
+import { highlightsFromReport, isReportNotCompared } from './utils';
 
 const DIFF_BASED_TAB_INDEX = 0;
 const FULL_SCAN_TAB_INDEX = 1;
@@ -58,10 +58,6 @@ export default {
       type: Object,
       required: true,
     },
-    widgetName: {
-      type: String,
-      required: true,
-    },
     isReportsPage: {
       type: Boolean,
       required: false,
@@ -84,23 +80,20 @@ export default {
       }
 
       if (this.tabIndex === FULL_SCAN_TAB_INDEX) {
-        return this.report.full?.numberOfNewFindings === 0;
+        return !this.report.full?.error && this.report.full?.numberOfNewFindings === 0;
       }
 
-      return this.report.partial?.numberOfNewFindings === 0;
+      return !this.report.partial?.error && this.report.partial?.numberOfNewFindings === 0;
     },
     emptyStateMessage() {
-      const fullScanEmpty =
-        this.tabIndex === FULL_SCAN_TAB_INDEX && this.report.full?.numberOfNewFindings === 0;
-      const diffScanEmpty =
-        this.tabIndex === DIFF_BASED_TAB_INDEX && this.report.partial?.numberOfNewFindings === 0;
-
-      if (fullScanEmpty || diffScanEmpty) {
-        return s__('ciReport|No new vulnerabilities were found.');
+      if (this.tabIndex === FULL_SCAN_TAB_INDEX && !this.isScanEnabled('full')) {
+        return s__('ciReport|Full scan is not enabled for this project.');
       }
 
-      if (this.tabIndex === FULL_SCAN_TAB_INDEX) {
-        return s__('ciReport|Full scan is not enabled for this project.');
+      // Derived from shouldShowEmptyState so the two cannot diverge on whether
+      // an errored scan counts as empty.
+      if (this.shouldShowEmptyState) {
+        return s__('ciReport|No new vulnerabilities were found.');
       }
 
       return '';
@@ -110,6 +103,9 @@ export default {
     },
     summaryTextDesc() {
       return this.report.full?.reportTypeDescription || this.report.partial?.reportTypeDescription;
+    },
+    isNotCompared() {
+      return isReportNotCompared(this.report);
     },
     summaryTextTestId() {
       return this.report.full?.testId || this.report.partial?.testId;
@@ -204,6 +200,10 @@ export default {
       return `auto-dismiss-policy-badge-${uuid}`;
     },
     tabTitle(scanType) {
+      if (this.report[scanType]?.error) {
+        return '-';
+      }
+
       return this.report[scanType]?.numberOfNewFindings ?? '-';
     },
     hasScanTypeAnyNewOrFixedFindings(scanType) {
@@ -240,7 +240,6 @@ export default {
 
 <template>
   <mr-widget-row
-    :widget-name="widgetName"
     :level="2"
     :status-icon-name="statusIconNameReportType"
     :help-popover="helpPopovers[report.reportType]"
@@ -253,6 +252,7 @@ export default {
           :is-loading="false"
           :error="summaryTextError"
           :scanner="summaryTextDesc"
+          :source-branch-only="isNotCompared"
           :data-testid="summaryTextTestId"
           show-at-least-hint
         />
@@ -328,7 +328,6 @@ export default {
                     <mr-widget-row
                       :key="vuln.uuid"
                       :level="3"
-                      :widget-name="widgetName"
                       :status-icon-name="statusIconNameVulnerability(vuln)"
                       class="gl-mt-2"
                     >

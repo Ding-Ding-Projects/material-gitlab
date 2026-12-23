@@ -22,10 +22,13 @@ RSpec.shared_examples 'work item API field parity' do
 
   let(:extra_graphql_field_exceptions) { Set.new }
   let(:extra_graphql_feature_exceptions) { Set.new }
+  let(:extra_rest_feature_exceptions) { Set.new }
   let(:extra_skipped_feature_comparison) { Set.new }
 
   describe 'REST entity vs GraphQL type' do
-    let(:rest_field_exceptions) { Set.new(%w[id]) }
+    # GraphQL has `has_children` on the hierarchy widget. REST keeps it top-level so clients can
+    # request it without paying for the hierarchy feature's parent preload.
+    let(:rest_field_exceptions) { Set.new(%w[id has_children]) }
 
     let(:graphql_field_exceptions) do
       Set.new(%w[
@@ -34,7 +37,6 @@ RSpec.shared_examples 'work item API field parity' do
         comment_templates_paths
         description
         description_html
-        external_author
         name
         project
         promoted_to_epic_url
@@ -48,10 +50,7 @@ RSpec.shared_examples 'work item API field parity' do
     end
 
     it 'keeps top-level fields in sync with known exceptions' do
-      # REST still exposes the integer primary key `id` for backward compatibility, while
-      # GraphQL only exposes the global ID. We normalize GraphQL's `id` to `global_id` and
-      # mark the numeric `id` as a REST-only exception so future additions must be
-      # intentional on both sides.
+      # REST keeps the integer `id` for backward compatibility, so it is a REST-only exception.
       canonical_rest_fields = rest_field_names - rest_field_exceptions
       canonical_graphql_fields = graphql_field_names.map { |name| graphql_field_aliases.fetch(name, name) }.to_set
 
@@ -66,31 +65,25 @@ RSpec.shared_examples 'work item API field parity' do
         crm_contacts
         current_user_todos
         email_participants
+        escalation_status
         linked_resources
         notes
         participants
+        requester
+        severity
       ]).merge(extra_graphql_feature_exceptions)
     end
 
-    # REST currently reuses generic entities for the assignee and milestone widgets, so their
-    # field sets don't match the dedicated GraphQL widget types. Skip them until REST exposes
-    # feature-specific entities and the payloads can be aligned.
-    # error_tracking exposes only identifier, stack_trace and status require external API calls.
-    # hierarchy exposes only parent / has_parent. children, ancestors, and rolled-up counts
-    # require separate paginated endpoints.
-    # award_emoji exposes only upvotes / downvotes / new_custom_emoji_path. The award_emoji
-    # collection itself lives on a separate paginated GET /work_items/:iid/award_emoji endpoint.
-    # development exposes closing_merge_requests_count (the count rendered on the list page) and
-    # will_auto_close_by_merge_request inline. The full closing merge requests list, related
-    # branches, and related merge requests live on separate paginated sub-endpoints (like
-    # award_emoji), so the per-feature field comparison against the GraphQL widget type cannot match.
+    # assignees and milestone reuse generic REST entities, so they don't match the GraphQL widget types.
+    # error_tracking exposes only the fields that don't need external API calls.
+    # hierarchy, award_emoji and development keep only summaries inline; the rest needs separate paginated endpoints.
     let(:skipped_feature_comparison) do
       Set.new(%w[assignees milestone error_tracking hierarchy award_emoji development])
         .merge(extra_skipped_feature_comparison)
     end
 
     it 'keeps feature payloads aligned with known differences' do
-      expect(rest_feature_names - graphql_feature_names).to be_empty
+      expect(rest_feature_names - graphql_feature_names).to match_array(extra_rest_feature_exceptions)
       expect(graphql_feature_names - rest_feature_names).to match_array(graphql_feature_exceptions)
     end
 
@@ -206,10 +199,9 @@ RSpec.shared_examples 'work item API create parity' do
     }
   end
 
-  # Widgets whose REST/GraphQL input fields are structurally incompatible (e.g. REST uses
-  # separate integer IDs where GraphQL uses a single GlobalID) and therefore cannot be
-  # aligned via `widget_field_exceptions`. Add the widget name (e.g. 'status_widget') to
-  # skip the field-name comparison for that widget entirely.
+  # A widget is structurally incompatible when REST uses separate integer IDs where GraphQL uses a
+  # single GlobalID, so `widget_field_exceptions` can't align it. Add its name (e.g. 'status_widget')
+  # to skip the field-name comparison.
   let(:widget_field_skipped) { Set.new }
 
   let(:create_route) do
@@ -288,18 +280,16 @@ RSpec.shared_examples 'work item API filter parity' do
   let(:parity_wip) { filter_parity_wip }
 
   # REST-only filter params that intentionally have no GraphQL counterpart.
-  # `work_item_type_names` filters by (custom) work item type name in REST only;
-  # GraphQL deprecated name-based type filtering in 19.0 in favour of type ids.
-  # See https://gitlab.com/gitlab-org/gitlab/-/issues/605891
+  # `work_item_type_names` filters by any type name, including custom types.
+  # GraphQL deprecated name-based type filtering in 19.0.
+  # @see https://gitlab.com/gitlab-org/gitlab/-/issues/605891
   let(:rest_only_filter_params) { %w[work_item_type_names] }
   let(:rest_only_not_filter_params) { %w[work_item_type_names] }
 
   let(:graphql_filter_params) do
-    # instad of `iid` we have `iids`
-    # `or`, `not` is just a key in GraphQL
-    # `hierarchy_filters` is deprecated
-    # `types` (base-type filter) is intentionally dropped from the Work Items REST API in favour of
-    # `work_item_type_ids`. See https://gitlab.com/gitlab-org/gitlab/-/work_items/605897
+    # REST has `iids` but no `iid`; `or` and `not` are just keys in GraphQL; `hierarchy_filters` is deprecated.
+    # `types` is intentionally dropped from the REST API in favour of `work_item_type_ids`.
+    # @see https://gitlab.com/gitlab-org/gitlab/-/work_items/605897
     known_exceptions = %w[iid not or hierarchy_filters types]
 
     ::Resolvers::Namespaces::WorkItemsResolver.arguments.keys.map(&:underscore) - known_exceptions - parity_wip

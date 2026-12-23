@@ -119,8 +119,8 @@ RSpec.describe Gitlab::Database::TablesTruncate, :reestablished_active_record_ba
       )
     end
 
-    allow(Gitlab::Database::GitlabSchema).to receive(:tables_to_schema).and_return(
-      {
+    allow(Gitlab::Database::GitlabSchema).to receive_messages(
+      tables_to_schema: {
         "_test_gitlab_main_items" => :gitlab_main,
         "_test_gitlab_main_references" => :gitlab_main,
         "_test_gitlab_hook_logs" => :gitlab_main,
@@ -128,11 +128,8 @@ RSpec.describe Gitlab::Database::TablesTruncate, :reestablished_active_record_ba
         "_test_gitlab_ci_references" => :gitlab_ci,
         "_test_gitlab_shared_items" => :gitlab_shared,
         "_test_gitlab_geo_items" => :gitlab_geo
-      }
-    )
-
-    allow(Gitlab::Database::GitlabSchema).to receive(:views_and_tables_to_schema).and_return(
-      {
+      },
+      views_and_tables_to_schema: {
         "_test_gitlab_main_items" => :gitlab_main,
         "_test_gitlab_main_references" => :gitlab_main,
         "_test_gitlab_hook_logs" => :gitlab_main,
@@ -201,6 +198,34 @@ RSpec.describe Gitlab::Database::TablesTruncate, :reestablished_active_record_ba
         expect(logger).to receive(:info)
                       .with(/TRUNCATE TABLE #{legacy_tables_models.map(&:table_name).sort.join(', ')} RESTRICT/)
         truncate_legacy_tables
+      end
+
+      context 'when the database supports transaction_timeout' do
+        let(:dry_run) { true }
+
+        before do
+          allow(Gitlab::Database::TransactionTimeout).to receive(:supported?).and_return(true)
+        end
+
+        it 'also disables the transaction timeout inside the truncate transaction' do
+          expect(logger).to receive(:info).with("SET LOCAL statement_timeout = 0").ordered
+          expect(logger).to receive(:info).with("SET LOCAL transaction_timeout = 0").ordered
+          expect(logger).to receive(:info).with(/TRUNCATE TABLE/).ordered
+
+          truncate_legacy_tables
+        end
+      end
+
+      context 'when the database does not support transaction_timeout' do
+        before do
+          allow(Gitlab::Database::TransactionTimeout).to receive(:supported?).and_return(false)
+        end
+
+        it 'does not touch the transaction timeout' do
+          expect(logger).not_to receive(:info).with("SET LOCAL transaction_timeout = 0")
+
+          truncate_legacy_tables
+        end
       end
 
       context 'when running in dry_run mode' do
@@ -308,6 +333,14 @@ RSpec.describe Gitlab::Database::TablesTruncate, :reestablished_active_record_ba
     end
 
     it_behaves_like 'truncating legacy tables on a database'
+  end
+
+  context 'when the database is not supported' do
+    it 'raises an error' do
+      expect do
+        described_class.new(database_name: 'geo', min_batch_size: min_batch_size).execute
+      end.to raise_error(/database is not supported/)
+    end
   end
 
   context 'when a table removed from schema docs still has FK constraints in the database' do
@@ -482,7 +515,7 @@ RSpec.describe Gitlab::Database::TablesTruncate, :reestablished_active_record_ba
         skip_if_multiple_databases_are_setup(:ci)
       end
 
-      it { is_expected.to eq(false) }
+      it { is_expected.to be(false) }
     end
 
     context 'when running in a multiple database mode' do
@@ -491,7 +524,7 @@ RSpec.describe Gitlab::Database::TablesTruncate, :reestablished_active_record_ba
       end
 
       context 'with main data in ci database' do
-        it { is_expected.to eq(true) }
+        it { is_expected.to be(true) }
       end
 
       context 'with no main data in ci datatabase' do
@@ -502,14 +535,11 @@ RSpec.describe Gitlab::Database::TablesTruncate, :reestablished_active_record_ba
           )
         end
 
-        it { is_expected.to eq(false) }
+        it { is_expected.to be(false) }
 
         it 'supresses some QueryAnalyzers' do
           expect(
             Gitlab::Database::QueryAnalyzers::GitlabSchemasValidateConnection
-          ).to receive(:with_suppressed).and_call_original
-          expect(
-            Gitlab::Database::QueryAnalyzers::Ci::PartitioningRoutingAnalyzer
           ).to receive(:with_suppressed).and_call_original
 
           subject

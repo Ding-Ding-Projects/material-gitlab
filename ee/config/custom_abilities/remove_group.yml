@@ -11,4 +11,4 @@ enabled_for_group_access_levels: [50]
 project_ability: false
 requirements: []
 group_permissions:
-  - delete_subgroup
+  - _delete_subgroup

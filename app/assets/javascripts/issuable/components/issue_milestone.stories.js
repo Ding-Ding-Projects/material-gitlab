@@ -3,7 +3,7 @@ import IssueMilestone from './issue_milestone.vue';
 
 export default {
   component: IssueMilestone,
-  title: 'issuable/issue/issue_milestone',
+  title: 'issuable/components/issue_milestone',
 };
 
 const Template = (args, { argTypes }) => ({

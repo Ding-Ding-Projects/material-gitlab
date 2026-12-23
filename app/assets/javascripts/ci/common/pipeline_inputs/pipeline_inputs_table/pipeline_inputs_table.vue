@@ -1,6 +1,6 @@
 <script>
-import { GlIcon, GlTableLite, GlTooltipDirective } from '@gitlab/ui';
-import { __ } from '~/locale';
+import { GlBadge, GlIcon, GlTableLite, GlTooltipDirective } from '@gitlab/ui';
+import { __, s__ } from '~/locale';
 import HelpIcon from '~/vue_shared/components/help_icon/help_icon.vue';
 import Markdown from '~/vue_shared/components/markdown/non_gfm_markdown.vue';
 import DynamicValueRenderer from './value_column/dynamic_value_renderer.vue';
@@ -10,6 +10,7 @@ export default {
   ARRAY_TYPE: 'ARRAY',
   components: {
     DynamicValueRenderer,
+    GlBadge,
     GlIcon,
     GlTableLite,
     HelpIcon,
@@ -17,6 +18,11 @@ export default {
   },
   directives: {
     GlTooltip: GlTooltipDirective,
+  },
+  i18n: {
+    orphanedInputTooltip: s__(
+      'Pipelines|This input is no longer defined in the configuration. Clear it from the selected inputs to remove it from the schedule.',
+    ),
   },
   fields: [
     {
@@ -79,6 +85,20 @@ export default {
         <span>
           {{ item.name }}
           <span v-if="item.required" class="gl-text-danger" data-testid="required-asterisk">*</span>
+          <gl-badge
+            v-if="item.isOrphaned"
+            v-gl-tooltip.hover
+            :title="$options.i18n.orphanedInputTooltip"
+            variant="warning"
+            icon="status-alert"
+            icon-size="sm"
+            data-testid="orphaned-input-badge"
+          >
+            {{ s__('Pipelines|Not defined') }}
+            <span class="gl-sr-only gl-select-none" data-testid="orphaned-input-description">{{
+              $options.i18n.orphanedInputTooltip
+            }}</span>
+          </gl-badge>
         </span>
       </template>
       <template #cell(description)="{ item }">

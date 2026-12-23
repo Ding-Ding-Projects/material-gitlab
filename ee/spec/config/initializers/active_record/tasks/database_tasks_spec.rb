@@ -3,10 +3,19 @@
 require 'spec_helper'
 
 RSpec.describe ActiveRecord::Tasks::DatabaseTasks, feature_category: :database do
-  let(:db_config) { Gitlab::Database.database_base_models.first }
-
   it 'does not raise an error' do
     expect { described_class.migrate_status }.not_to raise_error
+  end
+
+  it 'exits when the schema migrations table does not exist' do
+    schema_migration = instance_double(ActiveRecord::SchemaMigration, table_exists?: false)
+    connection_pool = instance_double(ActiveRecord::ConnectionAdapters::ConnectionPool,
+      schema_migration: schema_migration)
+    allow(described_class).to receive(:connection_pool).and_return(connection_pool)
+
+    expect { described_class.migrate_status }
+      .to raise_error(SystemExit) { |error| expect(error.status).to eq(1) }
+      .and output(/Schema migrations table does not exist yet/).to_stderr
   end
 
   describe '.status_with_milestones' do

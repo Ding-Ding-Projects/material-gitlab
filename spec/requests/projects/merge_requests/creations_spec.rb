@@ -8,7 +8,7 @@ RSpec.describe 'merge requests creations', feature_category: :code_review_workfl
 
     let_it_be(:group) { create(:group) }
     let_it_be(:project) { create(:project, :repository, group: group) }
-    let_it_be(:user) { create(:user) }
+    let_it_be(:user) { create(:user, developer_of: group) }
 
     let(:get_params) do
       {
@@ -19,10 +19,6 @@ RSpec.describe 'merge requests creations', feature_category: :code_review_workfl
           target_branch: 'master'
         }
       }
-    end
-
-    before_all do
-      group.add_developer(user)
     end
 
     before do
@@ -228,7 +224,7 @@ RSpec.describe 'merge requests creations', feature_category: :code_review_workfl
   describe 'POST /:namespace/:project/merge_requests' do
     let_it_be(:group) { create(:group) }
     let_it_be(:project) { create(:project, :repository, group: group) }
-    let_it_be(:user) { create(:user) }
+    let_it_be(:user) { create(:user, developer_of: group) }
 
     let(:create_params) do
       {
@@ -243,15 +239,11 @@ RSpec.describe 'merge requests creations', feature_category: :code_review_workfl
       }
     end
 
-    before_all do
-      group.add_developer(user)
-    end
-
     before do
       login_as(user)
     end
 
-    it 'creates correct merge schedule' do
+    it 'creates correct merge schedule with merge_after' do
       post namespace_project_merge_requests_path(create_params)
 
       expect(response).to redirect_to(project_merge_request_path(project, MergeRequest.last))
@@ -260,6 +252,32 @@ RSpec.describe 'merge requests creations', feature_category: :code_review_workfl
       expect(merge_request.merge_schedule.merge_after).to eq(
         Time.zone.parse('2024-09-03T21:18')
       )
+    end
+
+    context 'when both merge_after and merge_before are provided' do
+      let(:create_params) do
+        {
+          namespace_id: project.namespace.to_param,
+          project_id: project,
+          merge_request: {
+            source_branch: 'two-commits',
+            target_branch: 'master',
+            title: 'Something',
+            merge_after: '2024-09-03T21:18',
+            merge_before: '2024-09-04T09:00'
+          }
+        }
+      end
+
+      it 'creates a single schedule record with both fields set', :aggregate_failures do
+        post namespace_project_merge_requests_path(create_params)
+
+        expect(response).to redirect_to(project_merge_request_path(project, MergeRequest.last))
+
+        schedule = MergeRequest.last.merge_schedule
+        expect(schedule.merge_after).to eq(Time.zone.parse('2024-09-03T21:18'))
+        expect(schedule.merge_before).to eq(Time.zone.parse('2024-09-04T09:00'))
+      end
     end
   end
 end

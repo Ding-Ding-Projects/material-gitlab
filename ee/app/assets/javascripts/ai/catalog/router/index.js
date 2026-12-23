@@ -5,7 +5,6 @@ import { isLoggedIn } from '~/lib/utils/common_utils';
 import NestedRouteApp from '~/vue_shared/spa/components/router_view.vue';
 import AiCatalogItemNew from '../pages/ai_catalog_item_new.vue';
 import AiCatalogItem from '../pages/ai_catalog_item.vue';
-import AiCatalogItemDuplicate from '../pages/ai_catalog_item_duplicate.vue';
 import AiCatalogItemShow from '../pages/ai_catalog_item_show.vue';
 import AiCatalogItemsIndex from '../pages/ai_catalog_items_index.vue';
 import AiCatalogItemEdit from '../pages/ai_catalog_item_edit.vue';
@@ -18,6 +17,7 @@ import {
   AI_CATALOG_TYPE_AGENT,
   AI_CATALOG_TYPE_FLOW,
   AI_CATALOG_TYPE_FOUNDATIONAL_AGENT,
+  AI_CATALOG_TYPE_SKILL,
 } from '../constants';
 import {
   AI_CATALOG_INDEX_ROUTE,
@@ -32,6 +32,8 @@ import {
   AI_CATALOG_FLOWS_NEW_ROUTE,
   AI_CATALOG_FLOWS_EDIT_ROUTE,
   AI_CATALOG_FLOWS_DUPLICATE_ROUTE,
+  AI_CATALOG_SKILLS_ROUTE,
+  AI_CATALOG_SKILLS_SHOW_ROUTE,
   AI_CATALOG_MCP_SERVERS_ROUTE,
   AI_CATALOG_MCP_SERVERS_SHOW_ROUTE,
   AI_CATALOG_MCP_SERVERS_NEW_ROUTE,
@@ -118,11 +120,7 @@ export const createRouter = (base) => {
               {
                 name: AI_CATALOG_AGENTS_DUPLICATE_ROUTE,
                 path: 'duplicate',
-                component: AiCatalogItemDuplicate,
-                beforeEnter: requireAuth,
-                meta: {
-                  text: s__('AICatalog|Duplicate agent'),
-                },
+                redirect: { name: AI_CATALOG_AGENTS_SHOW_ROUTE },
               },
             ],
           },
@@ -222,16 +220,53 @@ export const createRouter = (base) => {
               {
                 name: AI_CATALOG_FLOWS_DUPLICATE_ROUTE,
                 path: 'duplicate',
-                component: AiCatalogItemDuplicate,
-                beforeEnter: requireAuth,
-                meta: {
-                  text: s__('AICatalog|Duplicate flow'),
-                },
+                redirect: { name: AI_CATALOG_FLOWS_SHOW_ROUTE },
               },
             ],
           },
         ],
       },
+      // SKILLS
+      ...(gon.features?.aiCatalogSkills
+        ? [
+            {
+              component: NestedRouteApp,
+              path: '/skills',
+              meta: {
+                title: s__('AICatalog|Skills'),
+                text: s__('AICatalog|Skills'),
+                indexRoute: AI_CATALOG_SKILLS_ROUTE,
+              },
+              children: [
+                {
+                  name: AI_CATALOG_SKILLS_ROUTE,
+                  path: '',
+                  component: AiCatalogItemsIndex,
+                  props: { itemType: AI_CATALOG_TYPE_SKILL },
+                  meta: {
+                    title: s__('AICatalog|Skills'),
+                  },
+                },
+                {
+                  path: ':id(\\d+)',
+                  component: AiCatalogItem,
+                  props: { itemType: AI_CATALOG_TYPE_SKILL },
+                  meta: {
+                    useId: true,
+                    indexRoute: AI_CATALOG_SKILLS_SHOW_ROUTE,
+                  },
+                  children: [
+                    {
+                      name: AI_CATALOG_SKILLS_SHOW_ROUTE,
+                      path: '',
+                      component: AiCatalogItemShow,
+                    },
+                  ],
+                },
+              ],
+            },
+          ]
+        : []),
       // MCP SERVERS
       ...(gon.abilities?.readAiCatalogMcpServer
         ? [

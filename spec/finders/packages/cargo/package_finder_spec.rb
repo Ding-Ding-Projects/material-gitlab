@@ -4,7 +4,10 @@ require 'spec_helper'
 
 RSpec.describe ::Packages::Cargo::PackageFinder, feature_category: :package_registry do
   let_it_be(:project) { create(:project) }
-  let_it_be_with_reload(:package) { create(:cargo_package, name: 'my-crate', version: '1.0.0', project: project) }
+  let_it_be_with_reload(:package) do
+    create(:cargo_package, without_package_files: true, name: 'my-crate', version: '1.0.0', project: project)
+  end
+
   let_it_be(:metadatum) { create(:cargo_metadatum, package: package) }
 
   let(:package_name) { package.name }
@@ -29,7 +32,7 @@ RSpec.describe ::Packages::Cargo::PackageFinder, feature_category: :package_regi
 
     context 'when the name uses underscores instead of hyphens' do
       let_it_be(:underscore_package) do
-        create(:cargo_package, name: 'with-underscore', version: '2.0.0', project: project)
+        create(:cargo_package, without_package_files: true, name: 'with-underscore', version: '2.0.0', project: project)
       end
 
       let_it_be(:underscore_metadatum) { create(:cargo_metadatum, package: underscore_package) }
@@ -44,7 +47,7 @@ RSpec.describe ::Packages::Cargo::PackageFinder, feature_category: :package_regi
 
     context 'when the version includes a build metadata suffix' do
       let_it_be(:plain_version_package) do
-        create(:cargo_package, name: 'plain-version', version: '3.0.0', project: project)
+        create(:cargo_package, without_package_files: true, name: 'plain-version', version: '3.0.0', project: project)
       end
 
       let_it_be(:plain_version_metadatum) { create(:cargo_metadatum, package: plain_version_package) }

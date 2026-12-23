@@ -11,7 +11,8 @@ import { usageBillingCacheConfig } from './apollo_cache_config';
 export function initGitlabCreditsDashboard(el) {
   if (!el) return null;
 
-  const { namespacePath, userUsagePath } = el.dataset;
+  const { namespacePath, organizationId, organizationPath, userUsagePath, subscriptionStartDate } =
+    el.dataset;
 
   Vue.use(VueApollo);
   const apolloProvider = new VueApollo({
@@ -29,7 +30,10 @@ export function initGitlabCreditsDashboard(el) {
     name: 'GitlabCreditsDashboardRoot',
     provide: {
       namespacePath,
+      organizationId,
+      organizationPath,
       userUsagePath,
+      subscriptionStartDate: subscriptionStartDate || null,
     },
     component: GitlabCreditsDashboardApp,
   });

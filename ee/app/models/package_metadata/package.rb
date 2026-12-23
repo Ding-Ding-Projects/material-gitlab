@@ -16,8 +16,6 @@ module PackageMetadata
     VERSION_REGEXP_RAW = /v?([0-9]+(\.[0-9]+)*?)(-([0-9]+[0-9A-Za-z\-~]*(\.[0-9A-Za-z\-~]+)*)|(-?([A-Za-z\-~]+[0-9A-Za-z\-~]*(\.[0-9A-Za-z\-~]+)*)))?(\+([0-9A-Za-z\-~]+(\.[0-9A-Za-z\-~]+)*))??/
     # rubocop: enable Layout/LineLength
 
-    has_many :package_versions, inverse_of: :package, foreign_key: :pm_package_id
-
     include BulkInsertSafe
 
     enum :purl_type, ::Enums::Sbom.purl_types
@@ -32,6 +30,15 @@ module PackageMetadata
       return [] if licenses.blank?
 
       matching_other_license_ids(version: version) || default_license_ids(version: version)
+    end
+
+    # @note Without license data there are no version ranges, so only an unparseable version is unknown.
+    # @param version [String, nil]
+    # @return [Boolean]
+    def version_known?(version:)
+      return true if licenses.present? && !matching_other_license_ids(version: version).nil?
+
+      VERSION_REGEXP_RAW.match?(version) && version_in_default_licenses_range?(version)
     end
 
     # Takes an array of components and uses the purl_type and name fields to search for matching
@@ -51,22 +58,25 @@ module PackageMetadata
     private
 
     def matching_other_license_ids(version:)
+      # The exporter writes some golang versions without the `v` prefix that SBOMs keep.
+      unprefixed_version = version&.delete_prefix('v')
+
       other_licenses.each do |other_license|
         license_ids = other_license[0]
         versions = other_license[1]
 
-        return license_ids if versions.include?(version)
+        return license_ids if versions.include?(version) || versions.include?(unprefixed_version)
       end
 
       nil
     end
 
     def lowest_version
-      licenses[LOWEST_VERSION_IDX]
+      licenses&.dig(LOWEST_VERSION_IDX)
     end
 
     def highest_version
-      licenses[HIGHEST_VERSION_IDX]
+      licenses&.dig(HIGHEST_VERSION_IDX)
     end
 
     def other_licenses

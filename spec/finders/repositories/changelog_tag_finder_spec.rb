@@ -10,7 +10,7 @@ RSpec.describe Repositories::ChangelogTagFinder, feature_category: :source_code_
   describe '#execute' do
     context 'when the regular expression is invalid' do
       it 'raises Gitlab::Changelog::Error' do
-        allow(project.repository).to receive(:tags).and_return([double(:tag, name: 'v1.1.0')])
+        allow(project.repository).to receive(:tags).and_return([instance_double(Gitlab::Git::Tag, name: 'v1.1.0')])
 
         expect { described_class.new(project, regex: 'foo+*').execute('1.2.3') }
           .to raise_error(Gitlab::Changelog::Error)
@@ -25,13 +25,13 @@ RSpec.describe Repositories::ChangelogTagFinder, feature_category: :source_code_
 
     context 'when there is a previous tag' do
       it 'returns the previous tag' do
-        tag1 = double(:tag1, name: 'v1.0.0')
-        tag2 = double(:tag2, name: 'v1.1.0')
-        tag3 = double(:tag3, name: 'v2.0.0')
-        tag4 = double(:tag4, name: '0.9.0')
-        tag5 = double(:tag5, name: 'v0.8.0-pre1')
-        tag6 = double(:tag6, name: 'v0.7.0')
-        tag7 = double(:tag7, name: '0.5.0+42.ee.0')
+        tag1 = instance_double(Gitlab::Git::Tag, name: 'v1.0.0')
+        tag2 = instance_double(Gitlab::Git::Tag, name: 'v1.1.0')
+        tag3 = instance_double(Gitlab::Git::Tag, name: 'v2.0.0')
+        tag4 = instance_double(Gitlab::Git::Tag, name: '0.9.0')
+        tag5 = instance_double(Gitlab::Git::Tag, name: 'v0.8.0-pre1')
+        tag6 = instance_double(Gitlab::Git::Tag, name: 'v0.7.0')
+        tag7 = instance_double(Gitlab::Git::Tag, name: '0.5.0+42.ee.0')
 
         allow(project.repository)
           .to receive(:tags)
@@ -57,8 +57,8 @@ RSpec.describe Repositories::ChangelogTagFinder, feature_category: :source_code_
     context 'when GitLab release process' do
       let(:regex) { '^v(?P<major>\d+)\.(?P<minor>\d+)\.(?P<patch>\d+)-ee$' }
 
-      let!(:previous_tag) { double(:tag1, name: 'v16.8.0-ee') }
-      let!(:rc_tag) { double(:tag2, name: 'v16.9.0-rc42-ee') }
+      let!(:previous_tag) { instance_double(Gitlab::Git::Tag, name: 'v16.8.0-ee') }
+      let!(:rc_tag) { instance_double(Gitlab::Git::Tag, name: 'v16.9.0-rc42-ee') }
 
       before do
         allow(project.repository)
@@ -68,16 +68,16 @@ RSpec.describe Repositories::ChangelogTagFinder, feature_category: :source_code_
 
       it 'supports GitLab release process' do
         expect(finder.execute('16.9.0')).to eq(previous_tag)
-        expect(finder.execute('16.8.0')).to eq(nil)
+        expect(finder.execute('16.8.0')).to be_nil
       end
     end
 
     context 'when Omnibus release process' do
       let(:regex) { '^(?P<major>\d+)\.(?P<minor>\d+)\.(?P<patch>\d+)(\+(?P<pre>rc\d+))?((\.|\+)(?P<meta>ee\.\d+))?$' }
 
-      let!(:previous_tag) { double(:tag1, name: '16.8.0+ee.0') }
-      let!(:rc_tag) { double(:tag2, name: '16.9.0+rc42.ee.0') }
-      let!(:previous_ce_tag) { double(:tag3, name: '16.7.0+ce.0') }
+      let!(:previous_tag) { instance_double(Gitlab::Git::Tag, name: '16.8.0+ee.0') }
+      let!(:rc_tag) { instance_double(Gitlab::Git::Tag, name: '16.9.0+rc42.ee.0') }
+      let!(:previous_ce_tag) { instance_double(Gitlab::Git::Tag, name: '16.7.0+ce.0') }
 
       before do
         allow(project.repository)
@@ -88,13 +88,13 @@ RSpec.describe Repositories::ChangelogTagFinder, feature_category: :source_code_
       it 'supports Omnibus release process' do
         expect(finder.execute('16.9.0')).to eq(previous_tag)
         expect(finder.execute('16.8.0')).to eq(previous_tag)
-        expect(finder.execute('16.7.0')).to eq(nil)
+        expect(finder.execute('16.7.0')).to be_nil
       end
     end
 
     context 'when Gitaly release process' do
-      let!(:previous_tag) { double(:tag1, name: 'v16.8.0') }
-      let!(:rc_tag) { double(:tag2, name: 'v16.9.0-rc42') }
+      let!(:previous_tag) { instance_double(Gitlab::Git::Tag, name: 'v16.8.0') }
+      let!(:rc_tag) { instance_double(Gitlab::Git::Tag, name: 'v16.9.0-rc42') }
 
       before do
         allow(project.repository)
@@ -104,14 +104,14 @@ RSpec.describe Repositories::ChangelogTagFinder, feature_category: :source_code_
 
       it 'supports Gitaly release process' do
         expect(finder.execute('16.9.0')).to eq(previous_tag)
-        expect(finder.execute('16.8.0')).to eq(nil)
+        expect(finder.execute('16.8.0')).to be_nil
       end
     end
 
     context 'when there is no previous tag' do
       it 'returns nil' do
-        tag1 = double(:tag1, name: 'v1.0.0')
-        tag2 = double(:tag2, name: 'v1.1.0')
+        tag1 = instance_double(Gitlab::Git::Tag, name: 'v1.0.0')
+        tag2 = instance_double(Gitlab::Git::Tag, name: 'v1.1.0')
 
         allow(project.repository)
           .to receive(:tags)

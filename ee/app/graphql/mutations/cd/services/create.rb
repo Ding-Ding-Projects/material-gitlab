@@ -5,6 +5,7 @@ module Mutations
     module Services
       class Create < ::Mutations::BaseMutation
         graphql_name 'CdServiceCreate'
+        feature_category :continuous_delivery
         description 'Creates a continuous deployment service in an application.'
 
         authorize :create_cd_service

@@ -13,6 +13,7 @@ module ObjectStorage
       ci_catalog_bundles: Gitlab.config.ci_catalog_bundles,
       ci_secure_files: Gitlab.config.ci_secure_files,
       dependency_proxy: Gitlab.config.dependency_proxy,
+      duo_session_capsules: Gitlab.config.duo_session_capsules,
       external_diffs: Gitlab.config.external_diffs,
       lfs: Gitlab.config.lfs,
       packages: Gitlab.config.packages,

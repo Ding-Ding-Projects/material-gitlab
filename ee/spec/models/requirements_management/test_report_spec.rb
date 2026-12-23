@@ -17,7 +17,7 @@ RSpec.describe RequirementsManagement::TestReport, feature_category: :requiremen
     it { is_expected.to validate_presence_of(:state) }
     it { is_expected.to validate_presence_of(:requirement_issue) }
 
-    context 'requirements associations' do
+    context 'with requirements associations' do
       subject(:test_report) { build(:test_report, requirement_issue: requirement_issue_arg) }
 
       context 'when only requirement issue is set' do
@@ -226,7 +226,7 @@ RSpec.describe RequirementsManagement::TestReport, feature_category: :requiremen
           expect(test_report.build).to eq(build)
           expect(test_report.issue_id).to eq(requirement.id)
           expect(test_report.state).to eq('failed')
-          expect(test_report.created_at).to eq(now)
+          expect(test_report.created_at).to be_like_time(now)
           expect(test_report.uses_legacy_iid).to eq expected_legacy_value
         end
       end
@@ -239,7 +239,7 @@ RSpec.describe RequirementsManagement::TestReport, feature_category: :requiremen
           expect(test_report.build).to be_nil
           expect(test_report.issue_id).to eq(requirement.id)
           expect(test_report.state).to eq('passed')
-          expect(test_report.created_at).to eq(now)
+          expect(test_report.created_at).to be_like_time(now)
           expect(test_report.uses_legacy_iid).to eq expected_legacy_value
         end
       end

@@ -38,12 +38,12 @@ describe('GeoSiteSyncSettings', () => {
         ${null}           | ${'Full'}
         ${'namespaces'}   | ${'Selective (groups)'}
         ${'shards'}       | ${'Selective (shards)'}
-      `(`sync type`, ({ selectiveSyncType, text }) => {
+      `('when selectiveSyncType is $selectiveSyncType', ({ selectiveSyncType, text }) => {
         beforeEach(() => {
           createComponent({ site: { selectiveSyncType } });
         });
 
-        it(`renders correctly when selectiveSyncType is ${selectiveSyncType}`, () => {
+        it('renders the sync type correctly', () => {
           expect(findSyncType().text()).toBe(text);
         });
       });

@@ -76,49 +76,63 @@ describe('ComplianceFrameworksToken', () => {
       );
     });
 
-    it('passes correct props to base-token when frameworks are loaded', async () => {
-      createComponent(mockGraphQlSuccess);
+    describe('when frameworks are loaded', () => {
+      let baseToken;
 
-      await waitForPromises();
+      beforeEach(async () => {
+        createComponent(mockGraphQlSuccess);
+        await waitForPromises();
+        baseToken = findBaseToken();
+      });
 
-      const baseToken = findBaseToken();
-      expect(baseToken.props()).toEqual(
-        expect.objectContaining({
-          config,
-          value,
-          active: false,
-          suggestionsLoading: false,
-          searchBy: 'name',
-        }),
-      );
+      it('passes correct props to base-token', () => {
+        expect(baseToken.props()).toEqual(
+          expect.objectContaining({
+            config,
+            value,
+            active: false,
+            suggestionsLoading: false,
+            searchBy: 'name',
+          }),
+        );
 
-      expect(baseToken.props('suggestions').map((suggestion) => suggestion.id)).toStrictEqual(
-        complianceFrameworks.map((framework) => framework.id),
-      );
+        expect(baseToken.props('suggestions').map((suggestion) => suggestion.id)).toStrictEqual(
+          complianceFrameworks.map((framework) => framework.id),
+        );
+      });
     });
 
-    it('includes no framework option in suggestions when includeNoFramework is true', async () => {
-      const configWithNoFramework = { ...config, includeNoFramework: true };
+    describe('when includeNoFramework is true', () => {
+      let baseToken;
 
-      createComponent(mockGraphQlSuccess, { config: configWithNoFramework });
+      beforeEach(async () => {
+        const configWithNoFramework = { ...config, includeNoFramework: true };
+        createComponent(mockGraphQlSuccess, { config: configWithNoFramework });
+        await waitForPromises();
+        baseToken = findBaseToken();
+      });
 
-      await waitForPromises();
-
-      const baseToken = findBaseToken();
-      expect(baseToken.props('suggestions')[0]).toBe(FRAMEWORKS_FILTER_VALUE_NO_FRAMEWORK);
+      it('includes no framework option in suggestions', () => {
+        expect(baseToken.props('suggestions')[0]).toBe(FRAMEWORKS_FILTER_VALUE_NO_FRAMEWORK);
+      });
     });
 
-    it('uses pre-configured frameworks when provided in config', async () => {
-      const configFrameworks = [complianceFrameworks[0], complianceFrameworks[1]];
-      const configWithFrameworks = { ...config, frameworks: configFrameworks };
+    describe('when provided in config', () => {
+      let configFrameworks;
+      let baseToken;
 
-      createComponent(null, { config: configWithFrameworks });
+      beforeEach(async () => {
+        configFrameworks = [complianceFrameworks[0], complianceFrameworks[1]];
+        const configWithFrameworks = { ...config, frameworks: configFrameworks };
+        createComponent(null, { config: configWithFrameworks });
+        await waitForPromises();
+        baseToken = findBaseToken();
+      });
 
-      await waitForPromises();
-
-      const baseToken = findBaseToken();
-      expect(baseToken.props('suggestions')).toEqual(configFrameworks);
-      expect(baseToken.props('suggestionsLoading')).toBe(false);
+      it('uses pre-configured frameworks', () => {
+        expect(baseToken.props('suggestions')).toEqual(configFrameworks);
+        expect(baseToken.props('suggestionsLoading')).toBe(false);
+      });
     });
 
     it('passes active prop correctly', () => {
@@ -136,44 +150,66 @@ describe('ComplianceFrameworksToken', () => {
     });
 
     describe('getActiveTokenValue function', () => {
-      it('returns correct framework when data matches framework id', () => {
-        const baseToken = findBaseToken();
-        const getActiveTokenValue = baseToken.props('getActiveTokenValue');
-        const expectedFramework = complianceFrameworks[0];
+      describe('when data matches framework id', () => {
+        let getActiveTokenValue;
 
-        const result = getActiveTokenValue(complianceFrameworks, expectedFramework.id);
+        beforeEach(() => {
+          const baseToken = findBaseToken();
+          getActiveTokenValue = baseToken.props('getActiveTokenValue');
+        });
 
-        expect(result).toEqual(expectedFramework);
+        it('returns correct framework', () => {
+          const expectedFramework = complianceFrameworks[0];
+
+          const result = getActiveTokenValue(complianceFrameworks, expectedFramework.id);
+
+          expect(result).toEqual(expectedFramework);
+        });
       });
 
-      it('returns no framework option when data matches no framework id', () => {
-        const baseToken = findBaseToken();
-        const getActiveTokenValue = baseToken.props('getActiveTokenValue');
+      describe('when data matches no framework id', () => {
+        let result;
 
-        const result = getActiveTokenValue(
-          complianceFrameworks,
-          FRAMEWORKS_FILTER_VALUE_NO_FRAMEWORK.id,
-        );
+        beforeEach(() => {
+          const baseToken = findBaseToken();
+          const getActiveTokenValue = baseToken.props('getActiveTokenValue');
+          result = getActiveTokenValue(
+            complianceFrameworks,
+            FRAMEWORKS_FILTER_VALUE_NO_FRAMEWORK.id,
+          );
+        });
 
-        expect(result).toEqual(FRAMEWORKS_FILTER_VALUE_NO_FRAMEWORK);
+        it('returns no framework option', () => {
+          expect(result).toEqual(FRAMEWORKS_FILTER_VALUE_NO_FRAMEWORK);
+        });
       });
 
-      it('returns undefined when no matching framework is found', () => {
-        const baseToken = findBaseToken();
-        const getActiveTokenValue = baseToken.props('getActiveTokenValue');
+      describe('when no matching framework is found', () => {
+        let result;
 
-        const result = getActiveTokenValue(complianceFrameworks, 'non-existent-id');
+        beforeEach(() => {
+          const baseToken = findBaseToken();
+          const getActiveTokenValue = baseToken.props('getActiveTokenValue');
+          result = getActiveTokenValue(complianceFrameworks, 'non-existent-id');
+        });
 
-        expect(result).toBeUndefined();
+        it('returns undefined', () => {
+          expect(result).toBeUndefined();
+        });
       });
 
-      it('returns undefined when data is not provided', () => {
-        const baseToken = findBaseToken();
-        const getActiveTokenValue = baseToken.props('getActiveTokenValue');
+      describe('when data is not provided', () => {
+        let result;
 
-        const result = getActiveTokenValue(complianceFrameworks, null);
+        beforeEach(() => {
+          const baseToken = findBaseToken();
+          const getActiveTokenValue = baseToken.props('getActiveTokenValue');
+          result = getActiveTokenValue(complianceFrameworks, null);
+        });
 
-        expect(result).toBeUndefined();
+        it('returns undefined', () => {
+          expect(result).toBeUndefined();
+        });
       });
     });
 
@@ -197,30 +233,37 @@ describe('ComplianceFrameworksToken', () => {
       return waitForPromises();
     });
 
-    it('refetches frameworks when fetch-suggestions event is emitted', async () => {
-      const baseToken = findBaseToken();
+    describe('when fetch-suggestions event is emitted', () => {
+      beforeEach(async () => {
+        const baseToken = findBaseToken();
+        baseToken.vm.$emit('fetch-suggestions');
+        await nextTick();
+        await waitForPromises();
+      });
 
-      baseToken.vm.$emit('fetch-suggestions');
-      await nextTick();
-      await waitForPromises();
-      expect(mockGraphQlSuccess).toHaveBeenCalled();
+      it('refetches frameworks', () => {
+        expect(mockGraphQlSuccess).toHaveBeenCalled();
+      });
     });
   });
 
   describe('error handling', () => {
-    it('captures error and shows alert when GraphQL query fails', async () => {
-      createComponent(mockGraphQlError);
-
-      await waitForPromises();
-
-      expect(Sentry.captureException).toHaveBeenCalledWith(sentryError);
-      expect(createAlert).toHaveBeenCalledWith({
-        message: 'There was a problem fetching compliance frameworks.',
+    describe('when GraphQL query fails', () => {
+      beforeEach(async () => {
+        createComponent(mockGraphQlError);
+        await waitForPromises();
       });
 
-      const baseToken = findBaseToken();
-      expect(baseToken.props('suggestionsLoading')).toBe(false);
-      expect(baseToken.props('suggestions')).toEqual([]);
+      it('captures error and shows alert', () => {
+        expect(Sentry.captureException).toHaveBeenCalledWith(sentryError);
+        expect(createAlert).toHaveBeenCalledWith({
+          message: 'There was a problem fetching compliance frameworks.',
+        });
+
+        const baseToken = findBaseToken();
+        expect(baseToken.props('suggestionsLoading')).toBe(false);
+        expect(baseToken.props('suggestions')).toEqual([]);
+      });
     });
   });
 
@@ -261,15 +304,19 @@ describe('ComplianceFrameworksToken', () => {
       });
     });
 
-    it('skips GraphQL query when frameworks are provided in config', async () => {
-      const configWithFrameworks = { ...config, frameworks: complianceFrameworks };
-      const mockQuery = jest.fn();
+    describe('when frameworks are provided in config', () => {
+      let mockQuery;
 
-      createComponent(mockQuery, { config: configWithFrameworks });
+      beforeEach(async () => {
+        const configWithFrameworks = { ...config, frameworks: complianceFrameworks };
+        mockQuery = jest.fn();
+        createComponent(mockQuery, { config: configWithFrameworks });
+        await waitForPromises();
+      });
 
-      await waitForPromises();
-
-      expect(mockQuery).not.toHaveBeenCalled();
+      it('skips GraphQL query', () => {
+        expect(mockQuery).not.toHaveBeenCalled();
+      });
     });
   });
 });

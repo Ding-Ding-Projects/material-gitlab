@@ -9,9 +9,7 @@ module Integrations
         project.id
       end
 
-      expose :title do |jira_issue|
-        jira_issue.summary
-      end
+      expose :summary, as: :title
 
       expose :title_html do |jira_issue|
         ERB::Util.html_escape jira_issue.summary

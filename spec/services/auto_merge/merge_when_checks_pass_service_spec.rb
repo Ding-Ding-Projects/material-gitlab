@@ -51,9 +51,10 @@ RSpec.describe AutoMerge::MergeWhenChecksPassService, feature_category: :code_re
 
     context 'when discussions open' do
       before do
-        allow(mr_merge_if_green_enabled).to receive(:mergeable_discussions_state?).and_return(false)
-        allow(mr_merge_if_green_enabled)
-          .to receive(:only_allow_merge_if_all_discussions_are_resolved?).and_return(true)
+        allow(mr_merge_if_green_enabled).to receive_messages(
+          mergeable_discussions_state?: false,
+          only_allow_merge_if_all_discussions_are_resolved?: true
+        )
       end
 
       it { is_expected.to be true }
@@ -90,8 +91,10 @@ RSpec.describe AutoMerge::MergeWhenChecksPassService, feature_category: :code_re
 
     context 'when merge request is mergeable and pipeline is not in progress' do
       before do
-        allow(mr_merge_if_green_enabled).to receive(:mergeable?).and_return(true)
-        allow(mr_merge_if_green_enabled).to receive(:diff_head_pipeline_considered_in_progress?).and_return(false)
+        allow(mr_merge_if_green_enabled).to receive_messages(
+          mergeable?: true,
+          diff_head_pipeline_considered_in_progress?: false
+        )
       end
 
       it { is_expected.to be false }
@@ -139,6 +142,22 @@ RSpec.describe AutoMerge::MergeWhenChecksPassService, feature_category: :code_re
 
           note = merge_request.notes.last
           expect(note.note).to match "enabled an automatic merge when all merge checks for #{pipeline.sha} pass"
+        end
+      end
+
+      context 'when the merge request was last updated more than a minute ago' do
+        before do
+          merge_request.update_columns(updated_at: 1.hour.ago)
+          merge_request.reload
+          allow(merge_request)
+            .to receive_messages(head_pipeline: pipeline, diff_head_pipeline: pipeline)
+        end
+
+        it 'schedules a notification' do
+          expect(MailScheduler::NotificationServiceWorker).to receive(:perform_async).with(
+            'merge_when_pipeline_succeeds', merge_request, user).once
+
+          service.execute(merge_request)
         end
       end
 
@@ -202,6 +221,25 @@ RSpec.describe AutoMerge::MergeWhenChecksPassService, feature_category: :code_re
       end
     end
 
+    context 'when a squash commit message was saved with auto-merge', :sidekiq_inline do
+      before do
+        project.update!(only_allow_merge_if_pipeline_succeeds: true)
+        merge_request.update!(
+          squash: true,
+          merge_params: { 'sha' => merge_request.diff_head_sha, 'squash_commit_message' => 'Saved with auto-merge' }
+        )
+        create(:ci_pipeline, status: :success, ref: merge_request.source_branch, sha: merge_request.diff_head_sha,
+          project: project, head_pipeline_of: merge_request)
+      end
+
+      it 'commits the saved message' do
+        process
+
+        expect(merge_request.reload).to be_merged
+        expect(project.commit(merge_request.squash_commit_sha).message.chomp).to eq('Saved with auto-merge')
+      end
+    end
+
     context 'when the head pipeline is nil and CI is enabled' do
       before do
         project.update!(only_allow_merge_if_pipeline_succeeds: true)
@@ -226,6 +264,49 @@ RSpec.describe AutoMerge::MergeWhenChecksPassService, feature_category: :code_re
         process
       end
     end
+
+    context 'with early exits' do
+      shared_examples 'returns before the mergeability checks' do
+        it 'does not run the checks or call the merge worker' do
+          expect(merge_request).not_to receive(:mergeable?)
+          expect(merge_request).not_to receive(:merge_async)
+
+          process
+        end
+      end
+
+      context 'when the merge request cannot be merged' do
+        before do
+          merge_request.update_columns(merge_status: 'cannot_be_merged')
+        end
+
+        it_behaves_like 'returns before the mergeability checks'
+      end
+
+      context 'when a merge is already ongoing' do
+        before do
+          allow(merge_request).to receive(:merge_ongoing?).and_return(true)
+        end
+
+        it_behaves_like 'returns before the mergeability checks'
+      end
+
+      context 'when the merge request can be merged' do
+        before do
+          project.update!(only_allow_merge_if_pipeline_succeeds: true)
+          create(:ci_pipeline, status: :success, ref: merge_request.source_branch, sha: merge_request.diff_head_sha,
+            project: project, head_pipeline_of: merge_request)
+        end
+
+        it 'runs the checks that usually block auto-merge first and merges' do
+          expect(merge_request).to receive(:mergeable?)
+            .with(use_cache: false, check_order: :likely_to_fail_first).and_call_original
+          expect(merge_request).to receive(:merge_async)
+
+          process
+        end
+      end
+    end
   end
 
   describe '#cancel' do
@@ -234,5 +315,41 @@ RSpec.describe AutoMerge::MergeWhenChecksPassService, feature_category: :code_re
 
   describe '#abort' do
     it_behaves_like 'auto_merge service #abort'
+
+    it 'returns the abort system note in the payload' do
+      response = service.abort(mr_merge_if_green_enabled, 'an error')
+
+      expect(response).to include(status: :success, payload: { note: mr_merge_if_green_enabled.notes.last })
+    end
+
+    it 'creates the abort system note with the generic merge action' do
+      service.abort(mr_merge_if_green_enabled, 'an error')
+
+      expect(mr_merge_if_green_enabled.notes.last.system_note_metadata.action).to eq('merge')
+    end
+
+    context 'with a note action' do
+      let(:service) { described_class.new(project, user, note_action: 'auto_merge_aborted_target_branch_updated') }
+
+      it 'creates the abort system note with that action' do
+        service.abort(mr_merge_if_green_enabled, 'an error')
+
+        expect(mr_merge_if_green_enabled.notes.last.system_note_metadata.action)
+          .to eq('auto_merge_aborted_target_branch_updated')
+      end
+    end
+
+    context 'when the abort fails' do
+      before do
+        allow(mr_merge_if_green_enabled).to receive(:save!).and_raise(ActiveRecord::RecordInvalid)
+      end
+
+      it 'returns an error without a note' do
+        response = service.abort(mr_merge_if_green_enabled, 'an error')
+
+        expect(response).to include(status: :error)
+        expect(response).not_to have_key(:payload)
+      end
+    end
   end
 end

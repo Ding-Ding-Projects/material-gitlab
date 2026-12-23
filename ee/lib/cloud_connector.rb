@@ -13,7 +13,7 @@ module CloudConnector
   end
 
   def deployment_type
-    return GITLAB_REALM_DEDICATED if ::Gitlab::CurrentSettings.gitlab_dedicated_instance?
+    return GITLAB_REALM_DEDICATED if ::Gitlab::Dedicated.feature_available?(:cloud_connector_on_dedicated)
 
     gitlab_realm_saas? ? GITLAB_REALM_COM : GITLAB_REALM_SELF_MANAGED
   end
@@ -41,7 +41,12 @@ module CloudConnector
     headers(user).merge(
       'x-gitlab-feature-enabled-by-namespace-ids' => namespace_ids.join(','),
       'x-gitlab-subject-type' => subject&.user_type.to_s
-    )
+    ).tap do |result|
+      next unless subject
+
+      result['x-gitlab-billing-subject-id'] = subject.id.to_s
+      result['x-gitlab-billing-subject-global-user-id'] = Gitlab::GlobalAnonymousId.user_id(subject)
+    end
   end
 
   def gitlab_realm_saas?

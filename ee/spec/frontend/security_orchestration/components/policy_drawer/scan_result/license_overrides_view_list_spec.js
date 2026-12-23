@@ -28,6 +28,7 @@ describe('LicenseOverridesViewList', () => {
   const findAccordionItem = () => wrapper.findComponent(GlAccordionItem);
   const findTable = () => wrapper.findComponent(GlTableLite);
   const findTableCell = ({ rowIndex, cellIndex, table = 'tbody', cellType = 'td' }) =>
+    // eslint-disable-next-line unicorn/no-array-callback-reference -- Vue Test Utils expects a selector.
     findTable().find(table).findAll('tr').at(rowIndex).findAll(cellType).at(cellIndex);
 
   describe('default state (no items)', () => {

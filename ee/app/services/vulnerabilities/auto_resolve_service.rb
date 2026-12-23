@@ -8,7 +8,10 @@ module Vulnerabilities
     end
 
     def execute
-      return success if policies.blank?
+      if policies.blank?
+        log_skipped_policy_evaluation('auto_resolve')
+        return success
+      end
 
       track_policy_evaluation
 

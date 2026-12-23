@@ -35,7 +35,7 @@ RSpec.shared_examples 'manage applications' do
     click_on 'Save application'
 
     validate_application(application_name_changed, confidential: 'No', device_code_enabled: 'Yes')
-    expect(page).not_to have_link('Continue')
+    expect(page).to have_no_link('Continue')
     expect(page).to have_content _('The secret is only available when you create the application or renew the secret.')
 
     visit_applications_path
@@ -43,7 +43,7 @@ RSpec.shared_examples 'manage applications' do
     within_testid('oauth-applications') do
       click_on 'Destroy'
     end
-    expect(page.find('[data-testid="oauth-applications"]')).not_to have_content 'test_changed'
+    expect(page.find('[data-testid="oauth-applications"]')).to have_no_content 'test_changed'
   end
 
   context 'when scopes are blank' do

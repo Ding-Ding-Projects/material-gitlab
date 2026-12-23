@@ -14,7 +14,7 @@ RSpec.describe 'Create a namespace filter for group level external audit event d
   subject(:mutate) { post_graphql_mutation(mutation, current_user: current_user) }
 
   shared_examples 'does not create namespace filter' do
-    it do
+    it 'returns the error and records no audit event' do
       expect(::Gitlab::Audit::Auditor).not_to receive(:audit)
 
       expect { mutate }.not_to change { AuditEvents::Streaming::HTTP::NamespaceFilter.count }

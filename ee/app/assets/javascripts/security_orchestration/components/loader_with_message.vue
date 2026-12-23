@@ -3,9 +3,6 @@ import { GlLoadingIcon } from '@gitlab/ui';
 import { s__ } from '~/locale';
 
 export default {
-  i18n: {
-    defaultText: s__('SecurityOrchestration|Fetching the scope information.'),
-  },
   name: 'LoaderWithMessage',
   components: {
     GlLoadingIcon,
@@ -19,7 +16,7 @@ export default {
   },
   computed: {
     loadingMessage() {
-      return this.message || this.$options.i18n.defaultText;
+      return this.message || s__('SecurityOrchestration|Fetching the scope information.');
     },
   },
 };

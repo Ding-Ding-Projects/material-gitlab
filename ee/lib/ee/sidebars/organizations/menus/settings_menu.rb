@@ -11,7 +11,7 @@ module EE
           def configure_menu_items
             super
 
-            insert_item_after(:organization_settings_general, artifact_registry_menu_item)
+            add_item(artifact_registry_menu_item)
           end
 
           private
@@ -22,7 +22,7 @@ module EE
             end
 
             ::Sidebars::MenuItem.new(
-              title: _('Artifact registry'),
+              title: _('Artifact Central'),
               link: artifact_registry_settings_organization_path(context.container),
               super_sidebar_parent: ::Sidebars::Organizations::Menus::SettingsMenu,
               active_routes: { controller: 'organizations/settings/artifact_registry' },
@@ -31,8 +31,10 @@ module EE
           end
 
           def show_artifact_registry_menu_item?
-            ::Feature.enabled?(:artifact_registry_ui, context.container) &&
-              can?(context.current_user, :read_artifact_registry, context.container)
+            ::ArtifactRegistry::Configuration.configured? &&
+              ::Feature.enabled?(:artifact_registry_ui, context.container) &&
+              Ability.allowed?(context.current_user, :update_organization, context.container) &&
+              context.container.artifact_registry_activated?
           end
         end
       end

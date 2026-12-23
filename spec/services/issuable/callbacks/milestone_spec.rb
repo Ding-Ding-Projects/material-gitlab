@@ -29,6 +29,15 @@ RSpec.describe Issuable::Callbacks::Milestone, feature_category: :team_planning 
       end
     end
 
+    context 'when assigning a closed milestone' do
+      let(:closed_milestone) { create(:milestone, :closed, project: project) }
+      let(:params) { { milestone_id: closed_milestone.id } }
+
+      it "sets the issuable's milestone" do
+        expect { callback.after_initialize }.to change { issuable.milestone }.from(nil).to(closed_milestone)
+      end
+    end
+
     context 'when assigning a group milestone outside the project ancestors' do
       let(:another_group_milestone) { create(:milestone, group: create(:group)) }
       let(:params) { { milestone_id: another_group_milestone.id } }

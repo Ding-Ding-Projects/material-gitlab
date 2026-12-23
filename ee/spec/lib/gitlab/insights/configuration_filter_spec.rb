@@ -18,12 +18,14 @@ RSpec.describe Gitlab::Insights::ConfigurationFilter, feature_category: :value_s
   context 'when configuration is default' do
     let_it_be(:user) { create(:user) }
 
-    subject { described_class.new(insights_entity: entity, config: entity.insights_config, user: user).execute }
+    subject(:filtered_config) do
+      described_class.new(insights_entity: entity, config: entity.insights_config, user: user).execute
+    end
 
     shared_examples 'filtering default config' do
       context 'when user cannot read all charts' do
         it 'does not include dora metrics charts' do
-          expect(include_dora_charts?(subject)).to be(false)
+          expect(include_dora_charts?(filtered_config)).to be(false)
         end
       end
 
@@ -33,7 +35,7 @@ RSpec.describe Gitlab::Insights::ConfigurationFilter, feature_category: :value_s
         end
 
         it 'includes all charts' do
-          expect(subject).to eq(entity.insights_config)
+          expect(filtered_config).to eq(entity.insights_config)
         end
       end
     end
@@ -119,18 +121,18 @@ RSpec.describe Gitlab::Insights::ConfigurationFilter, feature_category: :value_s
       }
     end
 
-    subject { described_class.new(insights_entity: entity, config: config, user: user).execute }
+    subject(:filtered_config) { described_class.new(insights_entity: entity, config: config, user: user).execute }
 
     context 'when a dashboard has only unauthorized charts' do
       it 'removes the dashboard' do
-        expect(subject.keys).not_to include(:item1)
+        expect(filtered_config.keys).not_to include(:item1)
       end
     end
 
     context 'when a dashboard has authorized and unauthorized charts' do
       it 'keeps only authorized charts' do
-        expect(subject[:item2][:charts]).to match_array([issue_chart])
-        expect(subject[:item3][:charts]).to match_array([issue_chart])
+        expect(filtered_config[:item2][:charts]).to match_array([issue_chart])
+        expect(filtered_config[:item3][:charts]).to match_array([issue_chart])
       end
     end
 
@@ -140,7 +142,7 @@ RSpec.describe Gitlab::Insights::ConfigurationFilter, feature_category: :value_s
       end
 
       it 'keeps all charts of the dashboards' do
-        expect(subject).to eq(config)
+        expect(filtered_config).to eq(config)
       end
     end
   end
@@ -149,10 +151,10 @@ RSpec.describe Gitlab::Insights::ConfigurationFilter, feature_category: :value_s
     let_it_be(:user) { create(:user) }
     let_it_be(:entity) { create(:group) }
 
-    subject { described_class.new(insights_entity: entity, config: nil, user: user).execute }
+    subject(:filtered_config) { described_class.new(insights_entity: entity, config: nil, user: user).execute }
 
     it 'returns an empty hash' do
-      expect(subject).to eq({})
+      expect(filtered_config).to eq({})
     end
   end
 end

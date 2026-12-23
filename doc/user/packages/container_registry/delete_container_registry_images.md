@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Container Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Delete container images from the container registry
 description: Automated and manual methods for deleting container images in GitLab.
 ---
@@ -48,9 +48,9 @@ To delete container images using the GitLab UI:
 
 1. In the top bar, select **Search or go to** and find your project or group.
 1. For:
-   - A group, select **Operate** > **Container Registry**.
-   - A project, select **Deploy** > **Container Registry**.
-1. From the **Container Registry** page, you can select what you want to delete,
+   - A group, select **Operate** > **Container registry**.
+   - A project, select **Deploy** > **Container registry**.
+1. From the **Container registry** page, you can select what you want to delete,
    by either:
 
    - Deleting the entire repository, and all the tags it contains, by selecting
@@ -72,6 +72,22 @@ information, see the following endpoints:
 - [Delete a Registry repository](../../../api/container_registry.md#delete-registry-repository)
 - [Delete an individual Registry repository tag](../../../api/container_registry.md#delete-a-registry-repository-tag)
 - [Delete Registry repository tags in bulk](../../../api/container_registry.md#delete-registry-repository-tags-in-bulk)
+
+## Use the registry API
+
+To delete an image tag by reference, [get a registry token](authenticate_with_container_registry.md#authenticate-with-the-registry-api)
+with the `delete` action, then send a `DELETE` request to the `manifests` endpoint.
+The registry must have the [`tag_delete` feature](https://gitlab.com/gitlab-org/container-registry/-/blob/master/docs/spec/docker/v2/api.md#delete-tag) enabled.
+
+```shell
+curl --request DELETE \
+  --header "Authorization: Bearer <registry_token>" \
+  --header "Accept: application/vnd.docker.distribution.manifest.v2+json" \
+  --url "https://${CI_REGISTRY}/v2/${CI_PROJECT_PATH}/manifests/${CI_COMMIT_SHORT_SHA}"
+```
+
+If your project path contains uppercase letters, convert `CI_PROJECT_PATH` to lowercase,
+because registry repository paths are lowercase.
 
 ## Use GitLab CI/CD
 
@@ -126,7 +142,7 @@ delete_image:
 ```
 
 > [!note]
-> You can download the latest `regctl` release from [the releases page](https://github.com/regclient/regclient/releasess), then update
+> You can download the latest `regctl` release from [the releases page](https://github.com/regclient/regclient/releases), then update
 > the code example by changing the `REGCTL_VERSION` variable defined in the `delete_image` job.
 
 ## Use a cleanup policy

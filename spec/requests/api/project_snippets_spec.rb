@@ -43,7 +43,10 @@ RSpec.describe API::ProjectSnippets, :with_current_organization, :aggregate_fail
 
     context 'with snippets disabled' do
       it_behaves_like '403 response' do
-        subject(:request) { get api("/projects/#{project_no_snippets.id}/snippets/#{non_existing_record_id}/user_agent_detail", admin, admin_mode: true) }
+        subject(:request) do
+          get api("/projects/#{project_no_snippets.id}/snippets/#{non_existing_record_id}/user_agent_detail", admin,
+            admin_mode: true)
+        end
       end
     end
 
@@ -68,7 +71,7 @@ RSpec.describe API::ProjectSnippets, :with_current_organization, :aggregate_fail
       expect(response).to have_gitlab_http_status(:ok)
       expect(response).to include_pagination_headers
       expect(json_response).to be_an Array
-      expect(json_response.map { |snippet| snippet['id'] }).to contain_exactly(public_snippet.id, internal_snippet.id, private_snippet.id)
+      expect(json_response.pluck('id')).to contain_exactly(public_snippet.id, internal_snippet.id, private_snippet.id)
       expect(json_response.last).to have_key('web_url')
     end
 
@@ -92,7 +95,22 @@ RSpec.describe API::ProjectSnippets, :with_current_organization, :aggregate_fail
       expect(response).to have_gitlab_http_status(:ok)
       expect(response).to include_pagination_headers
       expect(json_response).to be_an Array
-      expect(json_response.map { |snippet| snippet['id'] }).to contain_exactly(public_snippet.id)
+      expect(json_response.pluck('id')).to contain_exactly(public_snippet.id)
+    end
+
+    it 'does not make more queries when more snippets by different authors are listed', :request_store do
+      path = "/projects/#{project.id}/snippets"
+
+      # Warm up caches so setup queries are not recorded.
+      get api(path, user)
+
+      control = ActiveRecord::QueryRecorder.new(skip_cached: false) { get api(path, user) }
+
+      create(:project_snippet, :public, :repository, project: project, author: create(:user))
+      create(:project_snippet, :public, :repository, project: project, author: create(:user))
+
+      expect { get api(path, user) }.not_to exceed_all_query_limit(control)
+      expect(json_response.size).to eq(3)
     end
 
     context 'with snippets disabled' do
@@ -186,7 +204,7 @@ RSpec.describe API::ProjectSnippets, :with_current_organization, :aggregate_fail
     context 'with an external user' do
       let(:actor) { create(:user, :external) }
 
-      context 'that belongs to the project' do
+      context 'when the user belongs to the project' do
         it 'creates a new snippet' do
           project.add_developer(actor)
 
@@ -196,7 +214,7 @@ RSpec.describe API::ProjectSnippets, :with_current_organization, :aggregate_fail
         end
       end
 
-      context 'that does not belong to the project' do
+      context 'when the user does not belong to the project' do
         it 'does not create a new snippet' do
           request
 
@@ -230,6 +248,18 @@ RSpec.describe API::ProjectSnippets, :with_current_organization, :aggregate_fail
       end
 
       it_behaves_like 'project snippet repository actions'
+
+      it_behaves_like 'rate limited endpoint', rate_limit_key: :snippets_create do
+        let(:current_user) { user }
+
+        def request
+          post api("/projects/#{project.id}/snippets/", user), params: params
+        end
+
+        def request_with_second_scope
+          post api("/projects/#{project.id}/snippets/", snippet_maintainer), params: params
+        end
+      end
     end
 
     context 'with an admin' do
@@ -292,12 +322,14 @@ RSpec.describe API::ProjectSnippets, :with_current_organization, :aggregate_fail
     context 'when the snippet is spam' do
       let(:actor) { user }
 
+      before_all do
+        project.add_developer(user)
+      end
+
       before do
         allow_next_instance_of(Spam::AkismetService) do |instance|
           allow(instance).to receive(:spam?).and_return(true)
         end
-
-        project.add_developer(user)
       end
 
       context 'when the snippet is private' do
@@ -344,7 +376,10 @@ RSpec.describe API::ProjectSnippets, :with_current_organization, :aggregate_fail
 
   describe 'PUT /projects/:project_id/snippets/:id/' do
     let(:visibility_level) { Snippet::PUBLIC }
-    let(:snippet) { create(:project_snippet, :repository, author: admin, visibility_level: visibility_level, project: project) }
+    let(:snippet) do
+      create(:project_snippet, :repository, author: admin, visibility_level: visibility_level, project: project)
+    end
+
     let(:params) { { title: 'Foo' } }
 
     it_behaves_like 'PUT request permissions for admin mode' do
@@ -357,7 +392,9 @@ RSpec.describe API::ProjectSnippets, :with_current_organization, :aggregate_fail
     it_behaves_like 'invalid snippet updates'
 
     it_behaves_like 'update with repository actions' do
-      let(:snippet_without_repo) { create(:project_snippet, author: admin, project: project, visibility_level: visibility_level) }
+      let(:snippet_without_repo) do
+        create(:project_snippet, author: admin, project: project, visibility_level: visibility_level)
+      end
     end
 
     context 'when the snippet is spam' do
@@ -410,7 +447,10 @@ RSpec.describe API::ProjectSnippets, :with_current_organization, :aggregate_fail
 
     context 'with snippets disabled' do
       it_behaves_like '403 response' do
-        subject(:request) { put api("/projects/#{project_no_snippets.id}/snippets/#{non_existing_record_id}", admin, admin_mode: true), params: { description: 'foo' } }
+        subject(:request) do
+          put api("/projects/#{project_no_snippets.id}/snippets/#{non_existing_record_id}", admin, admin_mode: true),
+            params: { description: 'foo' }
+        end
       end
     end
 
@@ -476,7 +516,25 @@ RSpec.describe API::ProjectSnippets, :with_current_organization, :aggregate_fail
 
     context 'with snippets disabled' do
       it_behaves_like '403 response' do
-        subject(:request) { delete api("/projects/#{project_no_snippets.id}/snippets/#{non_existing_record_id}", admin, admin_mode: true) }
+        subject(:request) do
+          delete api("/projects/#{project_no_snippets.id}/snippets/#{non_existing_record_id}", admin, admin_mode: true)
+        end
+      end
+    end
+
+    context 'when the user is a project maintainer' do
+      it 'deletes the snippet' do
+        delete api(path, snippet_maintainer)
+
+        expect(response).to have_gitlab_http_status(:no_content)
+      end
+
+      it 'returns 403 without delete_snippet' do
+        stub_ability(snippet_maintainer, snippet, delete_snippet: false)
+
+        delete api(path, snippet_maintainer)
+
+        expect(response).to have_gitlab_http_status(:forbidden)
       end
     end
 
@@ -502,6 +560,7 @@ RSpec.describe API::ProjectSnippets, :with_current_organization, :aggregate_fail
 
       let(:snippet) { snippet_with_empty_repo }
       let(:failed_status_code) { :not_found }
+
       subject { get api(path, current_user, admin_mode: admin_mode), headers: workhorse_headers }
     end
 
@@ -514,7 +573,8 @@ RSpec.describe API::ProjectSnippets, :with_current_organization, :aggregate_fail
     end
 
     it 'returns 404 for invalid snippet id' do
-      get api("/projects/#{snippet.project.id}/snippets/#{non_existing_record_id}/raw", admin, admin_mode: true), headers: workhorse_headers
+      get api("/projects/#{snippet.project.id}/snippets/#{non_existing_record_id}/raw", admin, admin_mode: true),
+        headers: workhorse_headers
 
       expect(response).to have_gitlab_http_status(:not_found)
       expect(json_response['message']).to eq('404 Snippet Not Found')
@@ -524,7 +584,10 @@ RSpec.describe API::ProjectSnippets, :with_current_organization, :aggregate_fail
 
     context 'with snippets disabled' do
       it_behaves_like '403 response' do
-        subject(:request) { get api("/projects/#{project_no_snippets.id}/snippets/#{non_existing_record_id}/raw", admin, admin_mode: true), headers: workhorse_headers }
+        subject(:request) do
+          get api("/projects/#{project_no_snippets.id}/snippets/#{non_existing_record_id}/raw", admin,
+            admin_mode: true), headers: workhorse_headers
+        end
       end
     end
 
@@ -552,6 +615,7 @@ RSpec.describe API::ProjectSnippets, :with_current_organization, :aggregate_fail
 
     it_behaves_like 'GET request permissions for admin mode' do
       let(:failed_status_code) { :not_found }
+
       subject { get api(path, current_user, admin_mode: admin_mode), headers: workhorse_headers }
     end
 

@@ -34,6 +34,19 @@ RSpec.describe ::Ci::RunnerControllers::RotateTokenService, :aggregate_failures,
         expect(new_token).to be_active
       end
 
+      context 'when runner controller tokens are routable' do
+        include ::TokenAuthenticatableMatchers
+
+        before do
+          # Not the routable token shared context: its pinned random bytes would make rotation loop forever.
+          stub_config_cell({ enabled: true, id: 1 })
+        end
+
+        it 'mints the new token in the routable format' do
+          expect(execute.payload.token).to be_a_routable_token.with_payload('c:1')
+        end
+      end
+
       it 'creates an audit event' do
         expect(::Gitlab::Audit::Auditor).to receive(:audit).with(
           hash_including(
@@ -49,7 +62,7 @@ RSpec.describe ::Ci::RunnerControllers::RotateTokenService, :aggregate_failures,
 
       context 'when token is already revoked' do
         before do
-          token.revoke!
+          token.revoke
         end
 
         it 'returns an error response' do
@@ -70,7 +83,7 @@ RSpec.describe ::Ci::RunnerControllers::RotateTokenService, :aggregate_failures,
 
       context 'when old token revocation fails' do
         before do
-          allow(token).to receive(:revoke!).and_return(false)
+          allow(token).to receive(:revoke).and_return(false)
           allow(token).to receive_message_chain(:errors, :full_messages).and_return(['Revocation error'])
         end
 

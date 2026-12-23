@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Knowledge
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: GLQL API
 ---
 
@@ -41,7 +41,7 @@ POST /glql
 | 属性   | 型   | 必須 | 説明                                                                                                                           |
 |-------------|--------|----------|---------------------------------------------------------------------------------------------------------------------------------------|
 | `glql_yaml` | 文字列 | はい      | オプションのYAML設定を含むGLQLクエリ。最大サイズ: 10,000バイト（10 KB）。詳細については、[クエリ形式](#query-formats)を参照してください。 |
-| `after`     | 文字列 | いいえ       | ページネーションのカーソル。次の結果ページをフェッチするには、以前のクエリの`data.pageInfo.endCursor`値を使用します。               |
+| `after`     | 文字列 | いいえ       | ページネーションのカーソル。前回のクエリ結果に含まれる`data.pageInfo.endCursor`値を使用して、次の結果ページをフェッチします。               |
 
 ### クエリ形式 {#query-formats}
 
@@ -61,9 +61,9 @@ query: state = opened
 
 | オプション    | 型    | 必須 | 説明 |
 |-----------|---------|----------|-------------|
-| `fields`  | 文字列  | いいえ       | 返されるフィールドのカンマ区切りリスト。デフォルトは`title`です。[利用可能なフィールド](#available-fields)を参照してください。 |
+| `fields`  | 文字列  | いいえ       | 返されるフィールドのカンマ区切りリスト。デフォルト: `title`。[利用可能なフィールド](#available-fields)を参照してください。 |
 | `group`   | 文字列  | いいえ       | クエリのスコープを特定のグループに設定します。`project`では使用できません。クエリで`group`も指定されている場合、クエリ値が優先されます。 |
-| `limit`   | 整数 | いいえ       | 返す結果の最大数。1～100の間でなければなりません。デフォルトは`100`です。 |
+| `limit`   | 整数 | いいえ       | 返す結果の最大数。1～100の間でなければなりません。デフォルト: `100`。 |
 | `project` | 文字列  | いいえ       | クエリのスコープを特定のプロジェクトに設定します。形式: `group/project`。クエリで`project`も指定されている場合、クエリ値が優先されます。 |
 | `sort`    | 文字列  | いいえ       | 結果のソート順。形式: `field direction`（例: `created asc`、`created desc`）。 |
 
@@ -83,7 +83,7 @@ query: state = opened
 |---------------------------------|---------|-------------|
 | `data`                          | オブジェクト  | クエリの結果が含まれています。 |
 | `data.count`                    | 整数 | 一致する結果の合計数。 |
-| `data.nodes`                    | 配列   | 要求されたフィールドを持つ、一致するリソースの配列。 |
+| `data.nodes`                    | 配列   | リクエストされたフィールドを含む、一致したリソースの配列。 |
 | `data.pageInfo`                 | オブジェクト  | ページネーション情報。 |
 | `data.pageInfo.endCursor`       | 文字列  | 次の結果ページをフェッチするためのカーソル。 |
 | `data.pageInfo.hasNextPage`     | ブール値 | 利用可能な結果がさらにあるかどうかを示します。 |

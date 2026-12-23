@@ -12,12 +12,9 @@ import { defaultNamespaceProvideValues } from '../../mock_data';
 /** @type {import('helpers/vue_test_utils_helper').ExtendedWrapper} */
 let wrapper;
 
-const createComponent = ({ provide = {}, props = {} } = {}) => {
+const createComponent = ({ props = {} } = {}) => {
   wrapper = mountExtended(ProjectList, {
-    provide: {
-      ...defaultNamespaceProvideValues,
-      ...provide,
-    },
+    provide: defaultNamespaceProvideValues,
     propsData: {
       namespace: mockGetNamespaceStorageGraphQLResponse.data.namespace,
       projects: projectList,
@@ -66,24 +63,38 @@ describe('ProjectList', () => {
     });
 
     describe('rendering a fork', () => {
-      it('renders a fork when the storage size and cost factored storage size match', () => {
-        const project = createProject({
-          statistics: { storageSize: 200, costFactoredStorageSize: 200 },
+      describe('when the storage size and cost factored storage size match', () => {
+        let project;
+
+        beforeEach(() => {
+          project = createProject({
+            statistics: { storageSize: 200, costFactoredStorageSize: 200 },
+          });
+          createComponent({ props: { projects: [project] } });
         });
-        createComponent({ props: { projects: [project] } });
-        expect(wrapper.text()).toContain('200 B');
+
+        it('renders a fork', () => {
+          expect(wrapper.text()).toContain('200 B');
+        });
       });
 
-      it('renders a fork when the storage size and the cost factored storage size differ', () => {
-        const project = createProject({
-          statistics: { storageSize: 200, costFactoredStorageSize: 100 },
-        });
-        createComponent({ props: { projects: [project] } });
+      describe('when the storage size and the cost factored storage size differ', () => {
+        let project;
+        let text;
 
-        const text = findTable()
-          .text()
-          .replace(/[\s\n]+/g, ' ');
-        expect(text).toContain('100 B (of 200 B)');
+        beforeEach(() => {
+          project = createProject({
+            statistics: { storageSize: 200, costFactoredStorageSize: 100 },
+          });
+          createComponent({ props: { projects: [project] } });
+          text = findTable()
+            .text()
+            .replace(/[\s\n]+/g, ' ');
+        });
+
+        it('renders a fork', () => {
+          expect(text).toContain('100 B (of 200 B)');
+        });
       });
 
       it('renders a link to the cost factors for forks documentation', () => {

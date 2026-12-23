@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Geo::SnippetRepositoryReplicator, feature_category: :geo_replication do
-  let(:snippet) { create(:project_snippet, :repository) }
+  let(:snippet) { create(:project_snippet, :empty_repo) }
   let(:model_record) { snippet.snippet_repository }
 
   include_examples 'a repository replicator' do
@@ -49,6 +49,12 @@ RSpec.describe Geo::SnippetRepositoryReplicator, feature_category: :geo_replicat
       end
 
       it_behaves_like 'a replicator with default no-op track_repository_after_org_migration!'
+    end
+  end
+
+  describe '#derived_disk_paths' do
+    it 'returns the same path as the snippet repository' do
+      expect(model_record.replicator.derived_disk_paths).to eq([snippet.disk_path])
     end
   end
 end

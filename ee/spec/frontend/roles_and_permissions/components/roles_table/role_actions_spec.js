@@ -76,11 +76,15 @@ describe('Role actions', () => {
       expect(findRoleIdItem().text()).toBe(expectedText);
     });
 
-    it('shows copied to clipboard toast when clicked', async () => {
-      findRoleIdItem().vm.$emit('action');
-      await nextTick();
+    describe('when clicked', () => {
+      beforeEach(async () => {
+        findRoleIdItem().vm.$emit('action');
+        await nextTick();
+      });
 
-      expect(mockToastShow).toHaveBeenCalledWith(expectedToast);
+      it('shows copied to clipboard toast', () => {
+        expect(mockToastShow).toHaveBeenCalledWith(expectedToast);
+      });
     });
   });
 
@@ -125,24 +129,30 @@ describe('Role actions', () => {
         });
       });
 
-      it('emits delete event when clicked', async () => {
-        findDeleteRoleItem().vm.$emit('action');
-        await nextTick();
+      describe('when clicked', () => {
+        beforeEach(async () => {
+          findDeleteRoleItem().vm.$emit('action');
+          await nextTick();
+        });
 
-        expect(wrapper.emitted('delete')).toHaveLength(1);
+        it('emits delete event', () => {
+          expect(wrapper.emitted('delete')).toHaveLength(1);
+        });
       });
 
-      it.each`
+      describe.each`
         role                                  | description
         ${mockMemberRoleWithUsers}            | ${'users'}
         ${mockMemberRoleWithSecurityPolicies} | ${'dependent security policies'}
         ${mockAdminRoleWithLdapLinks}         | ${'dependent admin role ldap syncs'}
-      `('disables delete item when role has $description', async ({ role }) => {
-        await wrapper.setProps({ role });
+      `('when role has $description', ({ role }) => {
+        beforeEach(() => wrapper.setProps({ role }));
 
-        expect(findDeleteRoleItem().props('item')).toMatchObject({
-          variant: null,
-          extraAttrs: { disabled: true },
+        it('disables delete item', () => {
+          expect(findDeleteRoleItem().props('item')).toMatchObject({
+            variant: null,
+            extraAttrs: { disabled: true },
+          });
         });
       });
     });

@@ -144,7 +144,6 @@ module Gitlab
           "glab_ask_git_command/mistral": "^1.0.0",
           "glab_ask_git_command/mixtral": "^1.0.0",
           "glab_ask_git_command/llama3": "^1.0.0",
-          "measure_comment_temperature/base": "^1.0.0",
           "model_configuration/check/claude_3": "^1.0.0",
           "model_configuration/check/codegemma": "^1.0.0",
           "model_configuration/check/codellama": "^1.0.0",

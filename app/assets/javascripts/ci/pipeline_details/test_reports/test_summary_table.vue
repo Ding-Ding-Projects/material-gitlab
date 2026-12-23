@@ -1,8 +1,8 @@
 <script>
 import { GlButton, GlIcon, GlTooltipDirective } from '@gitlab/ui';
-// eslint-disable-next-line no-restricted-imports
-import { mapGetters } from 'vuex';
+import { mapState } from 'pinia';
 import { __, s__, sprintf } from '~/locale';
+import { useTestReportsStore } from '../stores/test_reports';
 
 const SORTABLE_COLUMNS = [
   { key: 'failed_count', label: __('Failed') },
@@ -38,7 +38,7 @@ export default {
     };
   },
   computed: {
-    ...mapGetters('testReports', ['getTestSuites']),
+    ...mapState(useTestReportsStore, ['getTestSuites']),
     hasSuites() {
       return this.getTestSuites.length > 0;
     },

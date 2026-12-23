@@ -1,6 +1,5 @@
 <script>
 import { GlCollapsibleListbox } from '@gitlab/ui';
-import { s__ } from '~/locale';
 import { groupRunnersPath } from '~/lib/utils/path_helpers/group';
 import { projectRunnersPath } from '~/lib/utils/path_helpers/project';
 import PolicyPopover from 'ee/security_orchestration/components/policy_popover.vue';
@@ -16,13 +15,6 @@ import {
 export default {
   TAGS_MODES: TAGS_MODE_SELECTED_ITEMS,
   name: 'RunnerTagsList',
-  i18n: {
-    resetButtonLabel: s__('SecurityOrchestration|Clear all'),
-    runnersDisabledStatePopoverTitle: s__('SecurityOrchestration|No tags available'),
-    runnersDisabledStatePopoverContent: s__(
-      'SecurityOrchestration|Scan will automatically choose a runner to run on because there are no tags exist on runners. You can %{linkStart}create a new tag in settings%{linkEnd}.',
-    ),
-  },
   components: {
     GlCollapsibleListbox,
     PolicyPopover,
@@ -93,9 +85,13 @@ export default {
   <div>
     <policy-popover
       class="gl-inline-block"
-      :content="$options.i18n.runnersDisabledStatePopoverContent"
+      :content="
+        s__(
+          'SecurityOrchestration|Scan will automatically choose a runner to run on because there are no tags exist on runners. You can %{linkStart}create a new tag in settings%{linkEnd}.',
+        )
+      "
       :href="runnersTagLink"
-      :title="$options.i18n.runnersDisabledStatePopoverTitle"
+      :title="s__('SecurityOrchestration|No tags available')"
       :show-popover="!areRunnersTagged"
       target="runner-tags-switcher-id"
     >
@@ -114,7 +110,6 @@ export default {
     <runner-tags-dropdown
       v-if="isSpecificTagMode"
       toggle-class="gl-max-w-62"
-      :empty-tags-list-placeholder="$options.i18n.noRunnerTagsText"
       :namespace-path="namespacePath"
       :namespace-type="namespaceType"
       :value="selectedTags"

@@ -495,7 +495,7 @@ describe('TracingList', () => {
       it('cancels pending requests', async () => {
         expect(abortSpy).not.toHaveBeenCalled();
 
-        await setFilters({});
+        await setFilters({ attributes: {}, dateRange: { value: '1h' } });
 
         // cancel fetchTraces and fetchAnalytics
         expect(abortSpy).toHaveBeenCalledTimes(2);
@@ -505,13 +505,13 @@ describe('TracingList', () => {
         observabilityClientMock.fetchTraces.mockRejectedValue('cancelled');
         observabilityClientMock.fetchTracesAnalytics.mockRejectedValue('cancelled');
 
-        await setFilters({});
+        await setFilters({ attributes: {}, dateRange: { value: '1h' } });
 
         expect(createAlert).not.toHaveBeenCalled();
       });
 
       it('does not hide the loading indicators', async () => {
-        await setFilters({});
+        await setFilters({ attributes: {}, dateRange: { value: '1h' } });
 
         expect(findLoadingIcon().exists()).toBe(true);
         expect(findAnalytics().props('loading')).toBe(true);
@@ -567,7 +567,7 @@ describe('TracingList', () => {
       expect(findLoadMoreButton().exists()).toBe(true);
     });
 
-    it('fetches the next page when the load more button is clicked', async () => {
+    it('fetches the next page on clicking the load more button', async () => {
       const nextPageResponse = {
         traces: [{ trace_id: 'trace-3' }],
         next_page_token: 'page-3',
@@ -602,7 +602,7 @@ describe('TracingList', () => {
       ]);
     });
 
-    it('does not fetch analytics when the load more button is clicked', async () => {
+    it('does not fetch analytics on clicking the load more button', async () => {
       observabilityClientMock.fetchTracesAnalytics.mockReset();
 
       await loadMore();
@@ -635,23 +635,19 @@ describe('TracingList', () => {
       expect(findLoadMoreButton().exists()).toBe(false);
     });
 
-    it('when filters change, pagination and traces are reset', async () => {
+    it('resets pagination and traces after the filters change', async () => {
       observabilityClientMock.fetchTraces.mockReturnValueOnce({
         traces: [{ trace_id: 'trace-3' }],
         next_page_token: 'page-3',
       });
       await loadMore();
 
-      await setFilters({ durationMs: [{ operator: '>', value: '100' }] });
-
       const expectedFilters = {
-        attribute: undefined,
-        durationMs: [{ operator: '>', value: '100' }],
-        operation: undefined,
-        search: undefined,
-        service: undefined,
-        traceId: undefined,
+        attributes: { durationMs: [{ operator: '>', value: '100' }] },
+        dateRange: { value: '1h' },
       };
+
+      await setFilters(expectedFilters);
 
       expect(observabilityClientMock.fetchTraces).toHaveBeenLastCalledWith({
         filters: { ...expectedFilters },
@@ -668,7 +664,7 @@ describe('TracingList', () => {
       expect(findTableList().props('traces')).toEqual(mockResponse.traces);
     });
 
-    it('when sort order is changed, pagination and traces are reset', async () => {
+    it('resets pagination and traces after the sort order changes', async () => {
       observabilityClientMock.fetchTracesAnalytics.mockReset();
       observabilityClientMock.fetchTraces.mockReturnValueOnce({
         traces: [{ trace_id: 'trace-3' }],

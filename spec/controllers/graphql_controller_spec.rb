@@ -14,16 +14,49 @@ RSpec.describe GraphqlController, feature_category: :api do
   describe 'rescue_from' do
     let_it_be(:message) { 'green ideas sleep furiously' }
 
-    it 'handles ArgumentError' do
-      allow(subject).to receive(:execute) do
-        raise Gitlab::Graphql::Errors::ArgumentError, message
+    context 'with client errors that are not tracked' do
+      using RSpec::Parameterized::TableSyntax
+
+      # rubocop:disable Layout/LineLength -- one row per error keeps the table readable
+      where(:error, :status) do
+        Gitlab::Graphql::Errors::ArgumentError.new('invalid')                                              | :unprocessable_entity
+        Gitlab::Graphql::Variables::Invalid.new('invalid')                                                 | :unprocessable_entity
+        ActionController::InvalidAuthenticityToken.new('invalid')                                          | :unprocessable_entity
+        RateLimitedService::RateLimitedError.new(key: :foo, rate_limiter: Gitlab::ApplicationRateLimiter)  | :too_many_requests
+        ClickHouse::QueryLimiting::UserBudget::ExceededError.new(key: :click_house_read_rows_by_user)      | :too_many_requests
+      end
+      # rubocop:enable Layout/LineLength
+
+      with_them do
+        it 'renders the error without tracking it', :aggregate_failures do
+          allow(controller).to receive(:execute).and_raise(error)
+
+          expect(controller).not_to receive(:log_exception)
+
+          post :execute
+
+          expect(response).to have_gitlab_http_status(status)
+          expect(json_response).to include('errors' => include(a_hash_including('message' => error.message)))
+        end
       end
 
-      post :execute
+      it 'logs the request for RateLimitedError' do
+        allow(controller).to receive(:execute)
+          .and_raise(RateLimitedService::RateLimitedError.new(key: :foo, rate_limiter: Gitlab::ApplicationRateLimiter))
 
-      expect(json_response).to include(
-        'errors' => include(a_hash_including('message' => message))
-      )
+        expect(Gitlab::ApplicationRateLimiter).to receive(:log_request).with(anything, :foo_request_limit, anything)
+
+        post :execute
+      end
+
+      it 'sets Retry-After for a spent ClickHouse budget' do
+        allow(controller).to receive(:execute)
+          .and_raise(ClickHouse::QueryLimiting::UserBudget::ExceededError.new(key: :click_house_read_rows_by_user))
+
+        post :execute
+
+        expect(response.headers['Retry-After']).to eq('180')
+      end
     end
 
     it 'handles a timeout nicely' do
@@ -85,6 +118,43 @@ RSpec.describe GraphqlController, feature_category: :api do
       expect(response.headers['Retry-After']).to be(50)
     end
 
+    context 'with a subclass of a mapped error' do
+      it 'returns 503 with a generic message for ActiveRecord::ConnectionFailed', :aggregate_failures do
+        allow(controller).to receive(:execute).and_raise(ActiveRecord::ConnectionFailed, message)
+
+        post :execute
+
+        expect(response).to have_gitlab_http_status(:service_unavailable)
+        expect(json_response).to include(
+          'errors' => include(
+            a_hash_including('message' => 'Database connection failed. Please retry the request.')
+          )
+        )
+        expect(response.body).not_to include(message)
+      end
+
+      it 'uses the status and tracking of the closest mapped ancestor', :aggregate_failures do
+        argument_error_subclass = Class.new(Gitlab::Graphql::Errors::ArgumentError)
+        allow(controller).to receive(:execute).and_raise(argument_error_subclass, message)
+
+        expect(controller).not_to receive(:log_exception)
+
+        post :execute
+
+        expect(response).to have_gitlab_http_status(:unprocessable_entity)
+        expect(json_response).to include('errors' => include(a_hash_including('message' => message)))
+      end
+
+      it 'returns 500 for an error with no mapped ancestor other than StandardError', :aggregate_failures do
+        allow(controller).to receive(:execute).and_raise(Class.new(StandardError), message)
+
+        post :execute
+
+        expect(response).to have_gitlab_http_status(:internal_server_error)
+        expect(json_response).to include('errors' => include(a_hash_including('message' => /Internal server error/)))
+      end
+    end
+
     it 'handles Issuables::GroupMembersFilterable::TooManyGroupMembersError' do
       allow(controller).to receive(:execute) do
         raise Issuables::GroupMembersFilterable::TooManyGroupMembersError, "anything"
@@ -114,12 +184,102 @@ RSpec.describe GraphqlController, feature_category: :api do
         sign_in(user)
       end
 
+      describe 'session extension' do
+        before do
+          request.headers[ApplicationController::BACKGROUND_REQUEST_HEADER] = '1'
+        end
+
+        it 'skips the session commit for a read query' do
+          post :execute, params: { query: '{ __typename }' }
+
+          expect(request.session_options[:skip]).to be(true)
+        end
+
+        it 'extends the session for a mutation' do
+          post :execute, params: { query: 'mutation { __typename }' }
+
+          expect(request.session_options[:skip]).to be_nil
+        end
+
+        it 'extends the session when any operation in a batch mutates' do
+          post :execute, params: { _json: [{ query: '{ __typename }' }, { query: 'mutation { __typename }' }] }
+
+          expect(request.session_options[:skip]).to be_nil
+        end
+
+        context 'when skip_session_extension_for_background_requests is disabled' do
+          before do
+            stub_feature_flags(skip_session_extension_for_background_requests: false)
+          end
+
+          it 'does not touch the session for a read query' do
+            post :execute, params: { query: '{ __typename }' }
+
+            expect(request.session_options[:skip]).to be_nil
+          end
+        end
+
+        context 'when the request is not tagged as background' do
+          before do
+            request.headers[ApplicationController::BACKGROUND_REQUEST_HEADER] = nil
+          end
+
+          it 'extends the session for a read query' do
+            post :execute, params: { query: '{ __typename }' }
+
+            expect(request.session_options[:skip]).to be_nil
+          end
+        end
+      end
+
       it 'sets feature category in ApplicationContext from request' do
         request.headers["HTTP_X_GITLAB_FEATURE_CATEGORY"] = "web_ide"
 
         post :execute
 
         expect(::Gitlab::ApplicationContext.current_context_attribute(:feature_category)).to eq('web_ide')
+      end
+
+      context 'with caller_id context' do
+        subject(:caller_id_context) { Gitlab::ApplicationContext.current_context_attribute(:caller_id) }
+
+        let(:query) do
+          <<~GQL
+            query getProjects {
+              projects { nodes { id } }
+            }
+          GQL
+        end
+
+        before do
+          Gitlab::ApplicationContext.push({ caller_id: 'GraphqlController#execute' })
+          allow(Gitlab::Graphql::KnownOperations).to receive(:default)
+            .and_return(Gitlab::Graphql::KnownOperations.new({ 'getProjects' => {} }))
+        end
+
+        it 'appends the operation name to caller_id when it is a known operation' do
+          post :execute, params: { query: query, operationName: 'getProjects' }
+
+          expect(caller_id_context).to eq('GraphqlController#execute:getProjects')
+        end
+
+        it 'keeps the base caller_id for an unknown operation' do
+          post :execute, params: { query: '{ __typename }', operationName: 'somethingArbitrary' }
+
+          expect(caller_id_context).to eq('GraphqlController#execute')
+        end
+
+        it 'keeps the base caller_id when no operation name is present' do
+          post :execute, params: { query: '{ __typename }' }
+
+          expect(caller_id_context).to eq('GraphqlController#execute')
+        end
+
+        it 'keeps the base caller_id for a multiplex request' do
+          post :execute, params: { _json: [{ query: query, operationName: 'getProjects' }] }
+
+          expect(caller_id_context).to eq('GraphqlController#execute')
+        end
       end
 
       it 'returns 200 when user can access API' do
@@ -224,7 +384,7 @@ RSpec.describe GraphqlController, feature_category: :api do
         # User cannot access API in a couple of cases
         # * When user is internal(like ghost users)
         # * When user is blocked
-        expect(Ability).to receive(:allowed?).with(user, :log_in, :global).and_call_original
+        expect(Ability).to receive(:allowed?).with(user, :log_in).and_call_original
         expect(Ability).to receive(:allowed?).with(user, :access_api, :global).and_return(false)
 
         post :execute
@@ -341,8 +501,7 @@ RSpec.describe GraphqlController, feature_category: :api do
       let(:user) { create(:user, last_activity_on: last_activity_on) }
 
       before do
-        group = create(:group, require_two_factor_authentication: true)
-        group.add_developer(user)
+        create(:group, require_two_factor_authentication: true, developers: user)
 
         sign_in(user)
       end
@@ -500,13 +659,35 @@ RSpec.describe GraphqlController, feature_category: :api do
         end
       end
 
+      context 'when user uses an OAuth token' do
+        let_it_be(:oauth_app) { create(:oauth_application, scopes: 'api mcp') }
+        let(:scopes) { 'api mcp' }
+        let(:token_has_mcp_scope) { true }
+        let(:token_granularity) { 'legacy' }
+        let(:token) { create(:oauth_access_token, application: oauth_app, resource_owner: user, scopes: scopes) }
+
+        subject do
+          request.headers['Authorization'] = "Bearer #{token.plaintext_token}"
+          post :execute, params: { query: '{ __typename }' }
+        end
+
+        it_behaves_like 'RequestPayloadLogger token information appended'
+
+        context 'when the token does not have the mcp scope' do
+          let(:scopes) { 'api' }
+          let(:token_has_mcp_scope) { false }
+
+          it_behaves_like 'RequestPayloadLogger token information appended'
+        end
+      end
+
       context 'when using composite identity OAuth token', :request_store do
-        let(:service_account) do
+        let_it_be_with_reload(:service_account) do
           create(:user, :service_account, composite_identity_enforced: true, organization: create(:organization))
         end
 
         let(:scoped_user) { create(:user, last_activity_on: last_activity_on) }
-        let(:oauth_app) { create(:oauth_application) }
+        let_it_be(:oauth_app) { create(:oauth_application) }
         let(:oauth_token) do
           create(:oauth_access_token,
             application: oauth_app,
@@ -793,7 +974,7 @@ RSpec.describe GraphqlController, feature_category: :api do
         end
 
         context 'when performing a multiplex query as an IntrospectionQuery' do
-          let(:user) { create(:user) }
+          let_it_be(:user) { create(:user) }
           let_it_be(:query) do
             <<~GQL
               mutation IntrospectionQuery{createSnippet(input:{title:"test" description:"test" visibilityLevel:public blobActions:[{action:create previousPath:"test" filePath:"test" content:"test new file"}]}){errors clientMutationId snippet{webUrl}}}
@@ -844,6 +1025,39 @@ RSpec.describe GraphqlController, feature_category: :api do
             )
             # rubocop:enable Gitlab/JsonSafeParse
           end
+        end
+      end
+    end
+
+    context 'when checking whether a query without operationName is an introspection query' do
+      def parsed_documents
+        count = 0
+        allow(Gitlab::Graphql::VersionFilter::FutureFieldFilter).to receive(:new).and_wrap_original do |m, *args|
+          count += 1
+          m.call(*args)
+        end
+        yield
+        count
+      end
+
+      context 'when the document does not name an IntrospectionQuery operation' do
+        it 'parses the document once' do
+          parses = parsed_documents { post :execute, params: { query: '{ echo(text: "test") }' } }
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(parses).to eq(1)
+        end
+      end
+
+      context 'when the document names an IntrospectionQuery operation' do
+        let(:query) { File.read(Rails.root.join('spec/fixtures/api/graphql/fake_introspection.graphql')) }
+
+        it 'still detects it as an introspection query' do
+          expect(controller).to receive(:execute_introspection_query).and_call_original
+
+          post :execute, params: { query: query }
+
+          expect(response).to have_gitlab_http_status(:ok)
         end
       end
     end
@@ -1018,20 +1232,34 @@ RSpec.describe GraphqlController, feature_category: :api do
         {
           operation_name: 'getProject_1',
           complexity: 3,
+          Labkit::Fields::GRAPHQL_COMPLEXITY_RAW => 3.0,
+          Labkit::Fields::GRAPHQL_COMPLEXITY_SHADOW => 3.0,
+          Labkit::Fields::GRAPHQL_COMPLEXITY_SHADOW_VERSION => 'connections_flatter.v1',
+          Labkit::Fields::GRAPHQL_COMPLEXITY_SHADOW_EXCEEDS_LIMIT => false,
+          Labkit::Fields::GRAPHQL_COMPLEXITY_SHADOW_DURATION_S => a_kind_of(Float),
           depth: 2,
           used_deprecated_arguments: [],
           used_deprecated_fields: [],
           used_fields: ['Project.id', 'Project.name', 'Query.project'],
-          variables: '{}'
+          variables: '{}',
+          Labkit::Fields::GRAPHQL_ROOT_FIELD_FEATURE_CATEGORIES => nil,
+          Labkit::Fields::GRAPHQL_CONNECTION_NODES => 0
         },
         {
           operation_name: 'getProject_2',
           complexity: 2,
+          Labkit::Fields::GRAPHQL_COMPLEXITY_RAW => 2.0,
+          Labkit::Fields::GRAPHQL_COMPLEXITY_SHADOW => 2.0,
+          Labkit::Fields::GRAPHQL_COMPLEXITY_SHADOW_VERSION => 'connections_flatter.v1',
+          Labkit::Fields::GRAPHQL_COMPLEXITY_SHADOW_EXCEEDS_LIMIT => false,
+          Labkit::Fields::GRAPHQL_COMPLEXITY_SHADOW_DURATION_S => a_kind_of(Float),
           depth: 2,
           used_deprecated_arguments: [],
           used_deprecated_fields: [],
           used_fields: ['Project.id', 'Query.project'],
-          variables: '{}'
+          variables: '{}',
+          Labkit::Fields::GRAPHQL_ROOT_FIELD_FEATURE_CATEGORIES => nil,
+          Labkit::Fields::GRAPHQL_CONNECTION_NODES => 0
         }
       ]
     end

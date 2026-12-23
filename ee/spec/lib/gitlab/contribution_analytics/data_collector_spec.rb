@@ -14,9 +14,9 @@ RSpec.describe Gitlab::ContributionAnalytics::DataCollector, feature_category: :
     it { is_expected.to delegate_method(:users).to(:data_formatter) }
   end
 
-  shared_examples 'filters and groups data properly' do |flag_enabled|
+  shared_examples 'filters and groups data properly' do |siphon_enabled|
     before do
-      stub_feature_flags(fetch_contributions_data_from_new_tables: flag_enabled)
+      allow(Gitlab::ClickHouse).to receive(:siphon_enabled?).and_return(siphon_enabled)
     end
 
     describe 'date range filters' do
@@ -24,11 +24,11 @@ RSpec.describe Gitlab::ContributionAnalytics::DataCollector, feature_category: :
         # before the range
         create(:event, :pushed, project: project1, target: nil, created_at: 2.years.ago)
         # after the range
-        create(:event, :pushed, project: project1, target: nil, created_at: Date.today)
+        create(:event, :pushed, project: project1, target: nil, created_at: Date.current)
         # in the range
         create(:event, :pushed, project: project1, target: nil, created_at: 1.year.ago)
 
-        prepare_data
+        prepare_data(siphon_enabled)
 
         data_collector = described_class.new(group: group, from: 14.months.ago, to: 5.months.ago)
 
@@ -49,7 +49,7 @@ RSpec.describe Gitlab::ContributionAnalytics::DataCollector, feature_category: :
         create(:event, :approved, project: project2, target: mr, author: user)
         create(:event, :closed, project: project2, target: mr, author: user)
 
-        prepare_data
+        prepare_data(siphon_enabled)
 
         data_collector = described_class.new(group: group)
         expect(data_collector.totals).to eq({
@@ -72,14 +72,18 @@ RSpec.describe Gitlab::ContributionAnalytics::DataCollector, feature_category: :
         allow(::Gitlab::ClickHouse).to receive(:enabled_for_analytics?).and_return(true)
       end
 
-      def prepare_data
-        insert_events_into_click_house
+      def prepare_data(siphon_enabled)
+        insert_events_into_click_house(tables: [siphon_enabled ? :siphon_events : :events])
       end
 
       it_behaves_like 'filters and groups data properly', true
 
-      context 'when fetch_contributions_data_from_new_tables is disabled' do
+      context 'when Siphon does not replicate events' do
         it_behaves_like 'filters and groups data properly', false
+      end
+
+      it_behaves_like 'a reader that surfaces a failed Siphon probe' do
+        let(:call_reader) { described_class.new(group: group, from: 14.months.ago, to: 5.months.ago).totals }
       end
 
       it 'uses the Clickhouse data collector' do
@@ -98,11 +102,11 @@ RSpec.describe Gitlab::ContributionAnalytics::DataCollector, feature_category: :
         allow(::Gitlab::ClickHouse).to receive(:enabled_for_analytics?).and_return(false)
       end
 
-      def prepare_data; end
+      def prepare_data(_siphon_enabled); end
 
       it_behaves_like 'filters and groups data properly', true
 
-      context 'when fetch_contributions_data_from_new_tables is disabled' do
+      context 'when Siphon does not replicate events' do
         it_behaves_like 'filters and groups data properly', false
       end
 

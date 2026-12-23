@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 class UserPreference < ApplicationRecord
-  include IgnorableColumns
   include SafelyChangeColumnDefault
 
   ignore_column :project_studio_enabled, remove_after: '2026-03-15', remove_with: '18.11'
@@ -11,16 +10,32 @@ class UserPreference < ApplicationRecord
   # extra methods that aren't really needed here.
   NOTES_FILTERS = { all_notes: 0, only_comments: 1, only_activity: 2 }.freeze
   TIME_DISPLAY_FORMATS = { system: 0, non_iso_format: 1, iso_format: 2 }.freeze
+  FIRST_DAYS_OF_WEEK = { sunday: 0, monday: 1, saturday: 6 }.freeze
+  EMOJI_SKIN_TONES = { default: 0, light: 1, medium_light: 2, medium: 3, medium_dark: 4, dark: 5 }.freeze
 
   belongs_to :user
+
+  # Working hours for mobile push notifications, in one jsonb column with
+  # short store keys; the accessors carry the API names and
+  # Gitlab::MobilePush::WorkingHours does the schedule math.
+  jsonb_accessor :mobile_push_working_hours,
+    mobile_push_working_hours_enabled: [:boolean, { default: false, store_key: :enabled }],
+    mobile_push_working_hours_start: [::Gitlab::Database::Type::JsonbStrictInteger.new, { store_key: :start }],
+    mobile_push_working_hours_end: [::Gitlab::Database::Type::JsonbStrictInteger.new, { store_key: :end }],
+    mobile_push_working_days: [:string, {
+      array: true, default: ::Gitlab::MobilePush::WorkingHours::DEFAULT_DAYS, store_key: :days
+    }],
+    mobile_push_working_hours_time_zone: [:string, { store_key: :time_zone }]
 
   columns_changing_default :text_editor_type
 
   ignore_columns :early_access_program_participant, :early_access_program_tracking,
     remove_with: '18.10', remove_after: '2026-03-13'
+  ignore_column :early_access_studio_participant, remove_with: '19.8', remove_after: '2026-12-17'
 
   scope :with_user, -> { joins(:user) }
   scope :gitpod_enabled, -> { where(gitpod_enabled: true) }
+  scope :emoji_autocomplete_disabled, -> { where(emoji_autocomplete_enabled: false) }
 
   validates :dark_color_scheme_id, allow_nil: true, inclusion: {
     in: Gitlab::ColorSchemes.valid_ids,
@@ -36,12 +51,27 @@ class UserPreference < ApplicationRecord
     format: { with: ColorsHelper::HEX_COLOR_PATTERN },
     allow_blank: true
   validate :timezone_valid, if: -> { timezone_changed? }
+  validates :first_day_of_week, inclusion: { in: FIRST_DAYS_OF_WEEK.values }, allow_nil: true,
+    if: -> { first_day_of_week_changed? }
+  validates :mobile_push_working_hours,
+    json_schema: { filename: 'user_preference_mobile_push_working_hours', size_limit: 1.kilobyte }
+  validates :mobile_push_working_hours_start, :mobile_push_working_hours_end,
+    numericality: {
+      only_integer: true, greater_than_or_equal_to: 0, less_than: ::Gitlab::MobilePush::WorkingHours::MINUTES_PER_DAY
+    },
+    allow_nil: true
+  validate :mobile_push_working_hours_time_zone_valid, if: :mobile_push_working_hours_time_zone_changed?
+  # Only completeness waits for the switch, so a half-filled schedule never
+  # blocks saving an unrelated preference; the checks above always run.
+  validate :mobile_push_working_hours_complete, if: :mobile_push_working_hours_enabled?
 
   validates :time_display_relative, allow_nil: false, inclusion: { in: [true, false] }
   validates :render_whitespace_in_code, allow_nil: false, inclusion: { in: [true, false] }
   validates :pass_user_identities_to_ci_jwt, allow_nil: false, inclusion: { in: [true, false] }
   validates :pinned_nav_items, json_schema: { filename: 'pinned_nav_items' }
-  validates :early_access_studio_participant, allow_nil: false, inclusion: { in: [true, false] }
+  validates :emoji_autocomplete_enabled, allow_nil: false, inclusion: { in: [true, false] }
+  validates :emoji_skin_tone, presence: true
+  validates :markdown_shift_enter_line_break, allow_nil: false, inclusion: { in: [true, false] }
 
   validates :time_display_format, inclusion: { in: TIME_DISPLAY_FORMATS.values }, presence: true
   validates :extensions_marketplace_opt_in_url, length: { maximum: 512 }
@@ -55,16 +85,22 @@ class UserPreference < ApplicationRecord
   attribute :render_whitespace_in_code, default: false
   attribute :project_shortcut_buttons, default: true
   attribute :keyboard_shortcuts_enabled, default: true
+  attribute :emoji_autocomplete_enabled, default: true
+  attribute :markdown_shift_enter_line_break, default: false
   attribute :dpop_enabled, default: false
   attribute :text_editor_type, default: 2
 
   enum :visibility_pipeline_id_type, { id: 0, iid: 1 }, scopes: false
+  enum :emoji_skin_tone, EMOJI_SKIN_TONES, prefix: true, scopes: false
 
   enum :text_editor_type, { not_set: 0, plain_text_editor: 1, rich_text_editor: 2 }
   enum :extensions_marketplace_opt_in_status, Enums::WebIde::ExtensionsMarketplaceOptInStatus.statuses
   enum :organization_groups_projects_display, { projects: 0, groups: 1 }
 
   enum :merge_request_dashboard_list_type, { action_based: 0, role_based: 1 }
+
+  # Predicates and scopes are disabled because they would ignore the reader's default for NULL.
+  enum :sidebar_navigation_mode, { compact: 0, all_categories: 1 }, scopes: false, instance_methods: false
 
   class << self
     def notes_filters
@@ -109,12 +145,17 @@ class UserPreference < ApplicationRecord
     super || 'https://open-vsx.org'
   end
 
+  # NULL means the user hasn't chosen a mode, so the default can change without a data migration.
+  def sidebar_navigation_mode
+    super || 'compact'
+  end
+
   def dpop_enabled=(value)
     if value.nil?
       default = self.class.column_defaults['dpop_enabled']
       super(default)
     else
-      super(value)
+      super
     end
   end
 
@@ -137,10 +178,61 @@ class UserPreference < ApplicationRecord
   def timezone=(value)
     value = nil if value == ''
 
-    super(value)
+    super
+  end
+
+  # Lowercase names without duplicates: `["monday", "monday"]` is one day.
+  def mobile_push_working_days=(names)
+    super(Array(names).map { |name| name.to_s.downcase }.uniq)
+  end
+
+  def mobile_push_working_hours_time_zone=(value)
+    super(value.presence)
+  end
+
+  # May a mobile push go to this user's phones right now? Off means always;
+  # on, the schedule decides and fails open when it cannot be evaluated.
+  def mobile_push_deliver_now?(now = Time.current)
+    !mobile_push_working_hours_enabled? || mobile_push_working_hours_schedule.deliver_now?(now)
+  end
+
+  # The next moment the window opens, in UTC, for the summary push. Nil while
+  # the switch is off or the schedule cannot be evaluated.
+  def mobile_push_next_window_start(now = Time.current)
+    mobile_push_working_hours_schedule.next_window_start(now) if mobile_push_working_hours_enabled?
   end
 
   private
+
+  def mobile_push_working_hours_schedule
+    ::Gitlab::MobilePush::WorkingHours.new(
+      window: ::Gitlab::MobilePush::WorkingHours::Window.new(
+        start_minute: mobile_push_working_hours_start,
+        end_minute: mobile_push_working_hours_end
+      ),
+      days: mobile_push_working_days,
+      zone: ActiveSupport::TimeZone[mobile_push_working_hours_time_zone.to_s]
+    )
+  end
+
+  def mobile_push_working_hours_time_zone_valid
+    return if mobile_push_working_hours_time_zone.nil?
+    return if ActiveSupport::TimeZone[mobile_push_working_hours_time_zone].present?
+
+    errors.add(:base, _('Working hours time zone is not a valid time zone.'))
+  end
+
+  def mobile_push_working_hours_complete
+    errors.add(:base, _('Working hours start time is required.')) if mobile_push_working_hours_start.nil?
+    errors.add(:base, _('Working hours end time is required.')) if mobile_push_working_hours_end.nil?
+
+    if mobile_push_working_hours_start.present? && mobile_push_working_hours_start == mobile_push_working_hours_end
+      errors.add(:base, _('Working hours end time must differ from the start time.'))
+    end
+
+    errors.add(:base, _('Working days must include at least one day.')) if mobile_push_working_days.blank?
+    errors.add(:base, _('Working hours time zone is required.')) if mobile_push_working_hours_time_zone.blank?
+  end
 
   def notes_filter_field_for(resource)
     field_key =

@@ -41,9 +41,7 @@ describe('CommitListItemActionButtons', () => {
     it('passes correct props to clipboard button', () => {
       const clipboardButton = findClipboardButton();
       expect(clipboardButton.props('text')).toBe(mockCommit.sha);
-      expect(clipboardButton.props('title')).toBe(
-        'Copy commit SHA 8e3336548a7aa36b7cae362fbd8c694793ecc110',
-      );
+      expect(clipboardButton.props('title')).toBe('Copy full SHA for 8e333654');
       expect(clipboardButton.props('category')).toBe('tertiary');
     });
   });
@@ -55,6 +53,18 @@ describe('CommitListItemActionButtons', () => {
         `${mockProjectRootPath}/-/tree/${mockCommit.sha}`,
       );
       expect(browseButton.attributes('aria-label')).toBe('Browse commit files');
+    });
+
+    describe('when a file path is set', () => {
+      beforeEach(() => {
+        createComponent({ currentPath: 'app/models/user.rb' });
+      });
+
+      it('links to the blob at the commit SHA', () => {
+        expect(findBrowseFilesButton().attributes('href')).toBe(
+          `${mockProjectRootPath}/-/blob/${mockCommit.sha}/app/models/user.rb`,
+        );
+      });
     });
 
     it('has a tooltip', () => {
@@ -77,10 +87,15 @@ describe('CommitListItemActionButtons', () => {
       expect(findExpandCollapseButton().props('loading')).toBe(true);
     });
 
-    it('emits click event when clicked', async () => {
-      const expandCollapseButton = findExpandCollapseButton();
-      await expandCollapseButton.vm.$emit('click');
-      expect(wrapper.emitted()).toEqual({ click: [[]] });
+    describe('when clicked', () => {
+      beforeEach(async () => {
+        const expandCollapseButton = findExpandCollapseButton();
+        await expandCollapseButton.vm.$emit('click');
+      });
+
+      it('emits click event', () => {
+        expect(wrapper.emitted()).toEqual({ click: [[]] });
+      });
     });
   });
 });

@@ -230,24 +230,28 @@ describe('workspaces/admin_settings/pages/app.vue', () => {
         );
       });
 
-      it('calls correct method when next event is emitted', async () => {
-        const paginationComponent = findPagination();
+      describe('when next event is emitted', () => {
+        beforeEach(async () => {
+          findPagination().vm.$emit('next');
+          await nextTick();
+        });
 
-        paginationComponent.vm.$emit('next');
-        await nextTick();
-
-        expect(nextPageSpy).toHaveBeenCalledTimes(1);
-        expect(prevPageSpy).not.toHaveBeenCalled();
+        it('calls correct method', () => {
+          expect(nextPageSpy).toHaveBeenCalledTimes(1);
+          expect(prevPageSpy).not.toHaveBeenCalled();
+        });
       });
 
-      it('calls correct method when prev event is emitted', async () => {
-        const paginationComponent = findPagination();
+      describe('when prev event is emitted', () => {
+        beforeEach(async () => {
+          findPagination().vm.$emit('prev');
+          await nextTick();
+        });
 
-        paginationComponent.vm.$emit('prev');
-        await nextTick();
-
-        expect(prevPageSpy).toHaveBeenCalledTimes(1);
-        expect(nextPageSpy).not.toHaveBeenCalled();
+        it('calls correct method', () => {
+          expect(prevPageSpy).toHaveBeenCalledTimes(1);
+          expect(nextPageSpy).not.toHaveBeenCalled();
+        });
       });
     });
   });

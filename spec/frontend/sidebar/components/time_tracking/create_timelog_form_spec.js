@@ -128,63 +128,78 @@ describe('Create Timelog Form', () => {
       expect(findSaveButtonDisabledState()).toBe(true);
     });
 
-    it('is enabled and not loading when time spent is not empty', async () => {
-      mountComponent();
+    describe('when time spent is not empty', () => {
+      beforeEach(async () => {
+        mountComponent();
+        await findGlFormInput().vm.$emit('input', '2d');
+      });
 
-      await findGlFormInput().vm.$emit('input', '2d');
-
-      expect(findSaveButtonLoadingState()).toBe(false);
-      expect(findSaveButtonDisabledState()).toBe(false);
+      it('is enabled and not loading', () => {
+        expect(findSaveButtonLoadingState()).toBe(false);
+        expect(findSaveButtonDisabledState()).toBe(false);
+      });
     });
 
-    it('is disabled and loading when the the form is submitted', async () => {
-      mountComponent();
-      await findGlFormInput().vm.$emit('input', '2d');
+    describe('when the form is submitted', () => {
+      beforeEach(async () => {
+        mountComponent();
+        await findGlFormInput().vm.$emit('input', '2d');
+        submitForm();
+        await nextTick();
+      });
 
-      submitForm();
-
-      await nextTick();
-
-      expect(findSaveButtonLoadingState()).toBe(true);
-      expect(findSaveButtonDisabledState()).toBe(true);
+      it('is disabled and loading', () => {
+        expect(findSaveButtonLoadingState()).toBe(true);
+        expect(findSaveButtonDisabledState()).toBe(true);
+      });
     });
 
-    it('is enabled and not loading the when form is submitted but the mutation has errors', async () => {
-      mountComponent();
-      await findGlFormInput().vm.$emit('input', '2d');
+    describe('when form is submitted and the mutation has errors', () => {
+      beforeEach(async () => {
+        mountComponent();
+        await findGlFormInput().vm.$emit('input', '2d');
 
-      submitForm();
+        submitForm();
 
-      await waitForPromises();
+        await waitForPromises();
+      });
 
-      expect(rejectedMutationMock).toHaveBeenCalled();
-      expect(findSaveButtonLoadingState()).toBe(false);
-      expect(findSaveButtonDisabledState()).toBe(false);
+      it('is enabled and not loading', () => {
+        expect(rejectedMutationMock).toHaveBeenCalled();
+        expect(findSaveButtonLoadingState()).toBe(false);
+        expect(findSaveButtonDisabledState()).toBe(false);
+      });
     });
 
-    it('is enabled and not loading the when form is submitted but the mutation returns errors', async () => {
-      mountComponent({}, resolvedMutationWithErrorsMock);
-      await findGlFormInput().vm.$emit('input', '2d');
+    describe('when form is submitted and the mutation returns errors', () => {
+      beforeEach(async () => {
+        mountComponent({}, resolvedMutationWithErrorsMock);
+        await findGlFormInput().vm.$emit('input', '2d');
 
-      submitForm();
+        submitForm();
 
-      await waitForPromises();
+        await waitForPromises();
+      });
 
-      expect(resolvedMutationWithErrorsMock).toHaveBeenCalled();
-      expect(findSaveButtonLoadingState()).toBe(false);
-      expect(findSaveButtonDisabledState()).toBe(false);
+      it('is enabled and not loading', () => {
+        expect(resolvedMutationWithErrorsMock).toHaveBeenCalled();
+        expect(findSaveButtonLoadingState()).toBe(false);
+        expect(findSaveButtonDisabledState()).toBe(false);
+      });
     });
   });
 
   describe('form', () => {
-    it('does not call any mutation when the the form is incomplete', async () => {
-      mountComponent();
+    describe('when the form is incomplete', () => {
+      beforeEach(async () => {
+        mountComponent();
+        submitForm();
+        await waitForPromises();
+      });
 
-      submitForm();
-
-      await waitForPromises();
-
-      expect(rejectedMutationMock).not.toHaveBeenCalled();
+      it('does not call any mutation', () => {
+        expect(rejectedMutationMock).not.toHaveBeenCalled();
+      });
     });
 
     it('closes the modal after a successful mutation', async () => {
@@ -199,54 +214,64 @@ describe('Create Timelog Form', () => {
       expect(modalCloseMock).toHaveBeenCalled();
     });
 
-    it('calls the mutation passing the spentAt field set to null when not specified by the user', async () => {
-      const timeSpent = '2d';
+    describe('when spentAt is not specified by the user', () => {
+      let timeSpent;
 
-      mountComponent({}, resolvedMutationWithoutErrorsMock);
-      await findGlFormInput().vm.$emit('input', timeSpent);
+      beforeEach(async () => {
+        timeSpent = '2d';
+        mountComponent({}, resolvedMutationWithoutErrorsMock);
+        await findGlFormInput().vm.$emit('input', timeSpent);
+        submitForm();
+        await waitForPromises();
+        await nextTick();
+      });
 
-      submitForm();
-
-      await waitForPromises();
-      await nextTick();
-
-      expect(resolvedMutationWithoutErrorsMock).toHaveBeenCalledWith({
-        input: {
-          timeSpent,
-          spentAt: null,
-          summary: '',
-          issuableId: convertToGraphQLId(TYPENAME_ISSUE, '1'),
-        },
+      it('calls the mutation passing the spentAt field set to null', () => {
+        expect(resolvedMutationWithoutErrorsMock).toHaveBeenCalledWith({
+          input: {
+            timeSpent,
+            spentAt: null,
+            summary: '',
+            issuableId: convertToGraphQLId(TYPENAME_ISSUE, '1'),
+          },
+        });
       });
     });
 
-    it.each`
+    describe.each`
       issuableType       | typeConstant
       ${'issue'}         | ${TYPENAME_ISSUE}
       ${'merge_request'} | ${TYPENAME_MERGE_REQUEST}
     `(
-      'calls the mutation with all the fields when the the form is submitted and issuable type is $issuableType',
-      async ({ issuableType, typeConstant }) => {
-        const timeSpent = '2d';
-        const spentAt = newDate('2022-11-20T00:00:00+0000');
-        const summary = 'Example';
+      'when the form is submitted and issuable type is $issuableType',
+      ({ issuableType, typeConstant }) => {
+        let timeSpent;
+        let summary;
 
-        mountComponent({ providedProps: { issuableType } });
-        await findGlFormInput().vm.$emit('input', timeSpent);
-        await findGlDatepicker().vm.$emit('input', spentAt);
-        await findGlFormTextarea().vm.$emit('input', summary);
+        beforeEach(async () => {
+          timeSpent = '2d';
+          const spentAt = newDate('2022-11-20T00:00:00+0000');
+          summary = 'Example';
 
-        submitForm();
+          mountComponent({ providedProps: { issuableType } });
+          await findGlFormInput().vm.$emit('input', timeSpent);
+          await findGlDatepicker().vm.$emit('input', spentAt);
+          await findGlFormTextarea().vm.$emit('input', summary);
 
-        await waitForPromises();
+          submitForm();
 
-        expect(rejectedMutationMock).toHaveBeenCalledWith({
-          input: {
-            timeSpent,
-            spentAt: '2022-11-20T12:00:00Z',
-            summary,
-            issuableId: convertToGraphQLId(typeConstant, '1'),
-          },
+          await waitForPromises();
+        });
+
+        it('calls the mutation with all the fields', () => {
+          expect(rejectedMutationMock).toHaveBeenCalledWith({
+            input: {
+              timeSpent,
+              spentAt: '2022-11-20T12:00:00Z',
+              summary,
+              issuableId: convertToGraphQLId(typeConstant, '1'),
+            },
+          });
         });
       },
     );
@@ -323,32 +348,38 @@ describe('Create Timelog Form', () => {
   });
 
   describe('form state preservation on error', () => {
-    it('preserves the summary value when the mutation returns an error', async () => {
-      const summary = 'My time entry summary';
+    describe('when the mutation returns an error', () => {
+      let summary;
 
-      mountComponent({}, resolvedMutationWithErrorsMock);
-      await findGlFormInput().vm.$emit('input', '2d');
-      await findGlFormTextarea().vm.$emit('input', summary);
+      beforeEach(async () => {
+        summary = 'My time entry summary';
+        mountComponent({}, resolvedMutationWithErrorsMock);
+        await findGlFormInput().vm.$emit('input', '2d');
+        await findGlFormTextarea().vm.$emit('input', summary);
+        submitForm();
+        await waitForPromises();
+      });
 
-      submitForm();
-
-      await waitForPromises();
-
-      expect(findGlFormTextarea().props('value')).toBe(summary);
+      it('preserves the summary value', () => {
+        expect(findGlFormTextarea().props('value')).toBe(summary);
+      });
     });
 
-    it('preserves the summary value when the mutation is rejected', async () => {
-      const summary = 'My time entry summary';
+    describe('when the mutation is rejected', () => {
+      let summary;
 
-      mountComponent();
-      await findGlFormInput().vm.$emit('input', '2d');
-      await findGlFormTextarea().vm.$emit('input', summary);
+      beforeEach(async () => {
+        summary = 'My time entry summary';
+        mountComponent();
+        await findGlFormInput().vm.$emit('input', '2d');
+        await findGlFormTextarea().vm.$emit('input', summary);
+        submitForm();
+        await waitForPromises();
+      });
 
-      submitForm();
-
-      await waitForPromises();
-
-      expect(findGlFormTextarea().props('value')).toBe(summary);
+      it('preserves the summary value', () => {
+        expect(findGlFormTextarea().props('value')).toBe(summary);
+      });
     });
   });
 
@@ -405,69 +436,50 @@ describe('Create Timelog Form', () => {
       });
     });
 
-    it('calls mutation to update work item when adding time entry when to spent at is not provided', async () => {
-      findGlFormInput().vm.$emit('input', '2d');
-      submitForm();
-      await waitForPromises();
+    describe('when adding time entry without a spent at date', () => {
+      beforeEach(async () => {
+        findGlFormInput().vm.$emit('input', '2d');
+        submitForm();
+        await waitForPromises();
+      });
 
-      expect(updateWorkItemTimeTrackingMutationHandler).toHaveBeenCalledWith({
-        input: {
-          id: 'gid://gitlab/WorkItem/1',
-          timeTrackingWidget: {
-            timelog: {
-              spentAt: null,
-              summary: '',
-              timeSpent: '2d',
+      it('calls mutation to update work item', () => {
+        expect(updateWorkItemTimeTrackingMutationHandler).toHaveBeenCalledWith({
+          input: {
+            id: 'gid://gitlab/WorkItem/1',
+            timeTrackingWidget: {
+              timelog: {
+                spentAt: null,
+                summary: '',
+                timeSpent: '2d',
+              },
             },
           },
-        },
-        useWorkItemFeatures: false,
+        });
       });
     });
 
-    it('calls mutation to update work item when adding time entry when to spent at is provided', async () => {
-      findGlFormInput().vm.$emit('input', '2d');
-      findGlDatepicker().vm.$emit('input', newDate('2020-07-06T00:00:00.000'));
-      submitForm();
-      await waitForPromises();
-
-      expect(updateWorkItemTimeTrackingMutationHandler).toHaveBeenCalledWith({
-        input: {
-          id: 'gid://gitlab/WorkItem/1',
-          timeTrackingWidget: {
-            timelog: {
-              spentAt: '2020-07-06T12:00:00Z',
-              summary: '',
-              timeSpent: '2d',
-            },
-          },
-        },
-        useWorkItemFeatures: false,
-      });
-    });
-
-    it('passes useWorkItemFeatures as true to mutation when workItemFeaturesField feature flag is enabled', async () => {
-      mountComponent({
-        props: { workItemId: 'gid://gitlab/WorkItem/1', workItemType: 'Task' },
-        providedProps: { issuableType: null, glFeatures: { workItemFeaturesField: true } },
+    describe('when adding time entry with a spent at date', () => {
+      beforeEach(async () => {
+        findGlFormInput().vm.$emit('input', '2d');
+        findGlDatepicker().vm.$emit('input', newDate('2020-07-06T00:00:00.000'));
+        submitForm();
+        await waitForPromises();
       });
 
-      findGlFormInput().vm.$emit('input', '2d');
-      submitForm();
-      await waitForPromises();
-
-      expect(updateWorkItemTimeTrackingMutationHandler).toHaveBeenCalledWith({
-        input: {
-          id: 'gid://gitlab/WorkItem/1',
-          timeTrackingWidget: {
-            timelog: {
-              spentAt: null,
-              summary: '',
-              timeSpent: '2d',
+      it('calls mutation to update work item', () => {
+        expect(updateWorkItemTimeTrackingMutationHandler).toHaveBeenCalledWith({
+          input: {
+            id: 'gid://gitlab/WorkItem/1',
+            timeTrackingWidget: {
+              timelog: {
+                spentAt: '2020-07-06T12:00:00Z',
+                summary: '',
+                timeSpent: '2d',
+              },
             },
           },
-        },
-        useWorkItemFeatures: true,
+        });
       });
     });
   });

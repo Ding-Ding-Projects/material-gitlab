@@ -44,27 +44,27 @@ RSpec.describe PackageMetadata::AdvisoriesFinder, feature_category: :software_co
   end
 
   describe '#execute' do
-    let!(:advisory1) do
+    let_it_be(:advisory1) do
       create(:pm_advisory,
         identifiers: [{ type: 'CVE', name: 'CVE-2026-1', value: 'CVE-2026-1', url: 'https://example.com/cve1' }])
     end
 
-    let!(:advisory2) do
+    let_it_be(:advisory2) do
       create(:pm_advisory, created_at: 10.days.ago,
         identifiers: [{ type: 'CVE', name: 'CVE-2026-2', value: 'CVE-2026-2', url: 'https://example.com/cve2' }])
     end
 
-    let!(:advisory3) do
+    let_it_be(:advisory3) do
       create(:pm_advisory, created_at: 1.day.ago,
         identifiers: [{ type: 'CVE', name: 'CVE-2026-3', value: 'CVE-2026-3', url: 'https://example.com/cve3' }])
     end
 
-    let!(:advisory4) do
+    let_it_be(:advisory4) do
       create(:pm_advisory, created_at: 11.days.ago, updated_at: 10.days.ago,
         identifiers: [{ type: 'CVE', name: 'CVE-2026-4', value: 'CVE-2026-4', url: 'https://example.com/cve4' }])
     end
 
-    let!(:advisory5) do
+    let_it_be(:advisory5) do
       create(:pm_advisory, created_at: 2.days.ago, updated_at: 1.day.ago,
         identifiers: [{ type: 'CVE', name: 'CVE-2026-5', value: 'CVE-2026-5', url: 'https://example.com/cve5' }])
     end

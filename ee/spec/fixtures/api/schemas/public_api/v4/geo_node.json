@@ -16,6 +16,7 @@
     "selective_sync_namespace_ids",
     "selective_sync_organization_ids",
     "minimum_reverification_interval",
+    "blob_download_timeout",
     "checksum_mismatch_report_threshold",
     "checksum_mismatch_self_heal_cooldown_minutes",
     "clone_protocol",
@@ -99,6 +100,9 @@
       }
     },
     "minimum_reverification_interval": {
+      "type": "integer"
+    },
+    "blob_download_timeout": {
       "type": "integer"
     },
     "checksum_mismatch_report_threshold": {

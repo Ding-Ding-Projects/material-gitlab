@@ -47,7 +47,7 @@ module Gitlab
     end
 
     def image?
-      ['.png', '.jpg', '.jpeg', '.gif', '.svg', '.bmp', '.webp'].include?(extname.downcase)
+      ['.png', '.jpg', '.jpeg', '.gif', '.svg', '.bmp', '.webp', '.avif'].include?(extname.downcase)
     end
 
     # Internal: Lookup mime type for extension.
@@ -61,7 +61,7 @@ module Gitlab
         guesses = ::MIME::Types.type_for(extname.to_s)
 
         # Prefer text mime types over binary
-        @_mime_type = guesses.detect { |type| type.ascii? } || guesses.first
+        @_mime_type = guesses.detect(&:ascii?) || guesses.first
       end
     end
     # rubocop:enable Gitlab/ModuleWithInstanceVariables
@@ -122,30 +122,31 @@ module Gitlab
     end
 
     def encoded_newlines_re
-      strong_memoize(:encoded_newlines_re) do
-        newlines = ["\r\n", "\r", "\n"]
-        data_encoding = data&.encoding
+      newlines = ["\r\n", "\r", "\n"]
+      data_encoding = data&.encoding
 
-        if ruby_encoding && data_encoding
-          newlines.map! do |nl|
-            nl.encode(ruby_encoding, "ASCII-8BIT").force_encoding(data_encoding)
-          end
+      if ruby_encoding && data_encoding
+        newlines.map! do |nl|
+          nl.encode(ruby_encoding, "ASCII-8BIT").force_encoding(data_encoding)
         end
-
-        Regexp.union(newlines)
       end
+
+      Regexp.union(newlines)
     end
+    strong_memoize_attr :encoded_newlines_re
 
     def ruby_encoding
-      if hash = find_encoding
-        hash[:ruby_encoding]
-      end
+      hash = find_encoding
+      return unless hash
+
+      hash[:ruby_encoding]
     end
 
     def encoding
-      if hash = find_encoding
-        hash[:encoding]
-      end
+      hash = find_encoding
+      return unless hash
+
+      hash[:encoding]
     end
 
     def empty?

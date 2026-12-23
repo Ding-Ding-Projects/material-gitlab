@@ -1,6 +1,6 @@
 import { GlBadge, GlLink, GlSprintf } from '@gitlab/ui';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
-import { PRIMARY_SITE_SETTINGS, SECONDARY_SITE_SETTINGS } from 'ee/geo_site_form//constants';
+import { PRIMARY_SITE_SETTINGS, SECONDARY_SITE_SETTINGS } from 'ee/geo_site_form/constants';
 import GeoSiteFormApp from 'ee/geo_site_form/components/app.vue';
 import GeoSiteForm from 'ee/geo_site_form/components/geo_site_form.vue';
 import { MOCK_SELECTIVE_SYNC_TYPES, MOCK_SYNC_SHARDS } from '../mock_data';
@@ -33,10 +33,10 @@ describe('GeoSiteFormApp', () => {
     });
 
     describe.each`
-      formType                     | site                  | title                              | subTitle                                                 | learnMoreLink              | pillTitle                        | variant
-      ${'create a secondary site'} | ${null}               | ${GeoSiteFormApp.i18n.addGeoSite}  | ${'Configure various settings for your secondary site.'} | ${SECONDARY_SITE_SETTINGS} | ${GeoSiteFormApp.i18n.secondary} | ${'neutral'}
-      ${'update a secondary site'} | ${{ primary: false }} | ${GeoSiteFormApp.i18n.editGeoSite} | ${'Configure various settings for your secondary site.'} | ${SECONDARY_SITE_SETTINGS} | ${GeoSiteFormApp.i18n.secondary} | ${'neutral'}
-      ${'update a primary site'}   | ${{ primary: true }}  | ${GeoSiteFormApp.i18n.editGeoSite} | ${'Configure various settings for your primary site.'}   | ${PRIMARY_SITE_SETTINGS}   | ${GeoSiteFormApp.i18n.primary}   | ${'info'}
+      formType                     | site                  | title              | subTitle                                                 | learnMoreLink              | pillTitle                        | variant
+      ${'create a secondary site'} | ${null}               | ${'Add New Site'}  | ${'Configure various settings for your secondary site.'} | ${SECONDARY_SITE_SETTINGS} | ${GeoSiteFormApp.i18n.secondary} | ${'neutral'}
+      ${'update a secondary site'} | ${{ primary: false }} | ${'Edit Geo Site'} | ${'Configure various settings for your secondary site.'} | ${SECONDARY_SITE_SETTINGS} | ${GeoSiteFormApp.i18n.secondary} | ${'neutral'}
+      ${'update a primary site'}   | ${{ primary: true }}  | ${'Edit Geo Site'} | ${'Configure various settings for your primary site.'}   | ${PRIMARY_SITE_SETTINGS}   | ${GeoSiteFormApp.i18n.primary}   | ${'info'}
     `(`form header`, ({ formType, site, title, subTitle, learnMoreLink, pillTitle, variant }) => {
       describe(`when site form is to ${formType}`, () => {
         beforeEach(() => {

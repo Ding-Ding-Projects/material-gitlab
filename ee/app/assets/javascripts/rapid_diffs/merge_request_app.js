@@ -1,5 +1,7 @@
-import Vue, { ref } from 'vue';
-import createDefaultClient from '~/lib/graphql';
+import { ref } from 'vue';
+import createDefaultClient, { fetchPolicies } from '~/lib/graphql';
+import { backOff, BACKOFF_TIMEOUT } from '~/lib/utils/common_utils';
+import { apolloProvider } from '~/graphql_shared/issuable_client';
 import { createAlert } from '~/alert';
 import { __ } from '~/locale';
 import { pinia } from '~/pinia/instance';
@@ -10,9 +12,17 @@ import { useFindingsDrawer } from '~/mr_notes/store/findings_drawer';
 import { createLineInlineFindingsAdapter } from 'ee/rapid_diffs/adapters/line_inline_findings';
 import getMrSastReport from 'ee/rapid_diffs/graphql/get_mr_sast_report.query.graphql';
 import FindingsDrawer from 'ee/diffs/components/shared/findings_drawer.vue';
+import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
+
+const SAST_REPORT_STATUS_PARSING = 'PARSING';
+const SAST_REPORT_STATUS_ERROR = 'ERROR';
+// Outlasts the report cache's 1-minute refresh, which can keep serving a stale PARSING
+const SAST_REPORT_TIMEOUT = 3 * 60 * 1000;
 
 class MergeRequestRapidDiffsAppEE extends MergeRequestRapidDiffsApp {
   #sastFindings = ref(null);
+
+  #diffHeadSha = ref('');
 
   adapterConfig = {
     ...adapters,
@@ -47,13 +57,35 @@ class MergeRequestRapidDiffsAppEE extends MergeRequestRapidDiffsApp {
     const { sastReportAvailable, projectPath, iid } = this.appData;
     if (!sastReportAvailable) return;
 
+    const client = createDefaultClient();
+
     try {
-      const { data } = await createDefaultClient().query({
-        query: getMrSastReport,
-        variables: { fullPath: projectPath, iid: `${iid}` },
-      });
-      this.#sastFindings.value = data?.project?.mergeRequest?.sastReport?.report ?? null;
+      // The first request enqueues the report, so findings arrive only once it is parsed
+      const mergeRequest = await backOff((next, stop) => {
+        client
+          .query({
+            query: getMrSastReport,
+            variables: { fullPath: projectPath, iid: `${iid}` },
+            fetchPolicy: fetchPolicies.NETWORK_ONLY,
+            // Attributes the request and the report job it enqueues to the report owner, not the MR page
+            context: { featureCategory: 'vulnerability_management' },
+          })
+          .then(({ data }) => {
+            const result = data?.project?.mergeRequest;
+            const status = result?.sastReport?.status;
+            if (status === SAST_REPORT_STATUS_PARSING) next();
+            else if (status === SAST_REPORT_STATUS_ERROR)
+              stop(new Error(`SAST report comparison failed: ${result.sastReport.statusReason}`));
+            else stop(result);
+          })
+          .catch(stop);
+      }, SAST_REPORT_TIMEOUT);
+      this.#diffHeadSha.value = mergeRequest?.diffHeadSha ?? '';
+      this.#sastFindings.value = mergeRequest?.sastReport?.report ?? null;
     } catch (error) {
+      // A report can stay parsing for minutes while the base pipeline runs or scans are ingested
+      if (error.message === BACKOFF_TIMEOUT) return;
+
       createAlert({
         message: __('Failed to load SAST findings. Try reloading the page.'),
         captureError: true,
@@ -69,21 +101,26 @@ class MergeRequestRapidDiffsAppEE extends MergeRequestRapidDiffsApp {
     const store = useCodeQuality(pinia);
     const drawerStore = useFindingsDrawer(pinia);
     const sastFindings = this.#sastFindings;
-    // eslint-disable-next-line no-new
-    new Vue({
+    const diffHeadSha = this.#diffHeadSha;
+    initVueApp({
       el: this.root.appendChild(document.createElement('div')),
       pinia,
+      apolloProvider,
       name: 'FindingsDrawerRoot',
-      render: (h) =>
-        store.hasFindings || sastFindings.value?.added?.length
-          ? h(FindingsDrawer, {
-              props: {
-                drawer: drawerStore.activeDrawer,
-                project: { fullPath: projectPath, nameWithNamespace: projectName },
-              },
-              on: { close: () => drawerStore.setDrawer({}) },
-            })
-          : null,
+      component: {
+        name: 'FindingsDrawerApp',
+        render: (h) =>
+          store.hasFindings || sastFindings.value?.added?.length
+            ? h(FindingsDrawer, {
+                props: {
+                  drawer: drawerStore.activeDrawer,
+                  project: { fullPath: projectPath, nameWithNamespace: projectName },
+                  branchRef: diffHeadSha.value,
+                },
+                on: { close: () => drawerStore.setDrawer({}) },
+              })
+            : null,
+      },
     });
   }
 }

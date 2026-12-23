@@ -12,12 +12,15 @@ module Security
     idempotent!
 
     def perform(approval_policy_rule_ids)
-      if Security::ApprovalPolicyRuleProjectLink.for_policy_rules(approval_policy_rule_ids).exists?
+      deleted_rules = Security::ApprovalPolicyRule.id_in(approval_policy_rule_ids).deleted
+
+      # Only deleted rules are removed, so links on rules still in use (a re-linked policy) must not block it.
+      if Security::ApprovalPolicyRuleProjectLink.for_policy_rules(deleted_rules).exists?
         # Raising an error here will make sure that the worker is retried.
         raise ProjectLinkExistsError, "Approval policy rules are still linked to projects"
       end
 
-      Security::ApprovalPolicyRule.id_in(approval_policy_rule_ids).deleted.delete_all
+      deleted_rules.delete_all
     end
   end
 end

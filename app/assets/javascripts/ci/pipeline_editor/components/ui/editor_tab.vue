@@ -1,7 +1,8 @@
 <script>
 import { GlAlert, GlTab } from '@gitlab/ui';
-import { __, s__ } from '~/locale';
+import { s__ } from '~/locale';
 import { glListenersMixin } from '~/lib/utils/vue3compat/gl_listeners_mixin';
+import { glSlotsMixin } from '~/lib/utils/vue3compat/gl_slots_mixin';
 /**
  * Wrapper of <gl-tab> to optionally lazily render this tab's content
  * when its shown **without dismounting after its hidden**.
@@ -40,29 +41,27 @@ import { glListenersMixin } from '~/lib/utils/vue3compat/gl_listeners_mixin';
  * </gl-tabs>
  */
 
+// Use a small renderless component to know when the tab content mounts because:
+// - gl-tab always gets mounted, even if lazy is `true`. See:
+// https://github.com/bootstrap-vue/bootstrap-vue/blob/dev/src/components/tabs/tab.js#L180
+// - we cannot listen to events on <slot />
+const MountSpy = {
+  name: 'MountSpy',
+  emits: ['mounted'],
+  mounted() {
+    this.$emit('mounted');
+  },
+  render: () => null,
+};
+
 export default {
   name: 'EditorTab',
-  i18n: {
-    invalid: __(
-      'Your CI/CD configuration syntax is invalid. Select the Validate tab for more details.',
-    ),
-    unavailable: __(
-      "We're experiencing difficulties and this tab content is currently unavailable.",
-    ),
-  },
   components: {
     GlAlert,
     GlTab,
-    // Use a small renderless component to know when the tab content mounts because:
-    // - gl-tab always gets mounted, even if lazy is `true`. See:
-    // https://github.com/bootstrap-vue/bootstrap-vue/blob/dev/src/components/tabs/tab.js#L180
-    // - we cannot listen to events on <slot />
-    MountSpy: {
-      render: () => null,
-    },
+    MountSpy,
   },
-  mixins: [glListenersMixin],
-  inheritAttrs: false,
+  mixins: [glListenersMixin, glSlotsMixin],
   props: {
     emptyMessage: {
       type: String,
@@ -106,12 +105,6 @@ export default {
       isLazy: this.lazy,
     };
   },
-  computed: {
-    slots() {
-      // eslint-disable-next-line @gitlab/vue-prefer-dollar-scopedslots
-      return Object.keys(this.$slots);
-    },
-  },
   methods: {
     onContentMounted() {
       // When a child is first mounted make the entire tab
@@ -125,18 +118,22 @@ export default {
 };
 </script>
 <template>
-  <gl-tab :lazy="isLazy" v-bind="$attrs" v-on="glListeners()">
+  <gl-tab :lazy="isLazy" v-on="glListeners()">
     <template #title>
       <span>{{ title }}</span>
     </template>
     <gl-alert v-if="isEmpty" variant="tip">{{ emptyMessage }}</gl-alert>
     <gl-alert v-else-if="isUnavailable" variant="danger" :dismissible="false">
-      {{ $options.i18n.unavailable }}</gl-alert
+      {{
+        __("We're experiencing difficulties and this tab content is currently unavailable.")
+      }}</gl-alert
     >
-    <gl-alert v-else-if="isInvalid" variant="danger">{{ $options.i18n.invalid }}</gl-alert>
+    <gl-alert v-else-if="isInvalid" variant="danger">{{
+      __('Your CI/CD configuration syntax is invalid. Select the Validate tab for more details.')
+    }}</gl-alert>
     <template v-else>
-      <slot v-for="slot in slots" :name="slot"></slot>
-      <mount-spy @hook:mounted="onContentMounted" />
+      <slot v-for="slot in Object.keys(glSlots())" :name="slot" />
+      <mount-spy @mounted="onContentMounted" />
     </template>
   </gl-tab>
 </template>

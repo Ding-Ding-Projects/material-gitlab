@@ -32,7 +32,7 @@ RSpec.describe "Dashboard Issues Feed", feature_category: :planning_views do
 
         visit issues_dashboard_path(:atom, private_token: personal_access_token.token)
 
-        expect(response_headers['Content-Type']).to have_content('application/atom+xml')
+        expect(response_headers['Content-Type']).to have_text('application/atom+xml')
         expect(page.status_code).to eq(400)
       end
 
@@ -41,15 +41,15 @@ RSpec.describe "Dashboard Issues Feed", feature_category: :planning_views do
 
         visit issues_dashboard_path(:atom, private_token: personal_access_token.token, assignee_username: user.username)
 
-        expect(response_headers['Content-Type']).to have_content('application/atom+xml')
-        expect(body).to have_selector('title', text: "#{user.name} issues")
+        expect(response_headers['Content-Type']).to have_text('application/atom+xml')
+        expect(body).to have_css('title', text: "#{user.name} issues")
       end
 
       it "renders atom feed via feed token" do
         visit issues_dashboard_path(:atom, feed_token: user.feed_token, assignee_username: user.username)
 
-        expect(response_headers['Content-Type']).to have_content('application/atom+xml')
-        expect(body).to have_selector('title', text: "#{user.name} issues")
+        expect(response_headers['Content-Type']).to have_text('application/atom+xml')
+        expect(body).to have_css('title', text: "#{user.name} issues")
       end
 
       it "renders atom feed with url parameters" do
@@ -63,7 +63,7 @@ RSpec.describe "Dashboard Issues Feed", feature_category: :planning_views do
         expect(params).to include('assignee_username' => [user.username.to_s])
       end
 
-      context "issue with basic fields" do
+      context "with issue with basic fields" do
         let!(:issue2) { create(:issue, author: user, assignees: [assignee], project: project2, description: 'test desc') }
 
         it "renders issue fields" do
@@ -72,15 +72,15 @@ RSpec.describe "Dashboard Issues Feed", feature_category: :planning_views do
           entry = find(:xpath, "//feed/entry[contains(summary/text(),'#{issue2.title}')]")
 
           expect(entry).to be_present
-          expect(entry).to have_selector('author email', text: issue2.author_public_email)
-          expect(entry).to have_selector('assignees email', text: assignee.public_email)
-          expect(entry).not_to have_selector('labels')
-          expect(entry).not_to have_selector('milestone')
-          expect(entry).to have_selector('description', text: issue2.description)
+          expect(entry).to have_css('author email', text: issue2.author_public_email)
+          expect(entry).to have_css('assignees email', text: assignee.public_email)
+          expect(entry).to have_no_css('labels')
+          expect(entry).to have_no_css('milestone')
+          expect(entry).to have_css('content', text: issue2.description)
         end
       end
 
-      context "issue with label and milestone" do
+      context "with issue with label and milestone" do
         let!(:milestone1) { create(:milestone, project: project1, title: 'v1') }
         let!(:label1)     { create(:label, project: project1, title: 'label1') }
         let!(:issue1)     { create(:issue, author: user, assignees: [assignee], project: project1, milestone: milestone1) }
@@ -95,11 +95,11 @@ RSpec.describe "Dashboard Issues Feed", feature_category: :planning_views do
           entry = find(:xpath, "//feed/entry[contains(summary/text(),'#{issue1.title}')]")
 
           expect(entry).to be_present
-          expect(entry).to have_selector('author email', text: issue1.author_public_email)
-          expect(entry).to have_selector('assignees email', text: assignee.public_email)
-          expect(entry).to have_selector('labels label', text: label1.title)
-          expect(entry).to have_selector('milestone', text: milestone1.title)
-          expect(entry).not_to have_selector('description')
+          expect(entry).to have_css('author email', text: issue1.author_public_email)
+          expect(entry).to have_css('assignees email', text: assignee.public_email)
+          expect(entry).to have_css('labels label', text: label1.title)
+          expect(entry).to have_css('milestone', text: milestone1.title)
+          expect(entry).to have_no_css('content')
         end
       end
     end

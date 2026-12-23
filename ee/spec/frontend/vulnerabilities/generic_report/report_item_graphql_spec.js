@@ -2,7 +2,7 @@ import MockAdapter from 'axios-mock-adapter';
 import ReportItem, {
   GRAPHQL_TYPENAMES,
 } from 'ee/vulnerabilities/components/generic_report/report_item_graphql.vue';
-import { vulnerabilityDetails } from 'ee_jest/security_dashboard/components/pipeline/mock_data';
+import { vulnerabilityDetails } from 'ee_jest/vulnerability_report/components/pipeline/mock_data';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import axios from '~/lib/utils/axios_utils';
 

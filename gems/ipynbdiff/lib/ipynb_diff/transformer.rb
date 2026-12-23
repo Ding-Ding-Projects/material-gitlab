@@ -10,16 +10,31 @@ require 'oj'
 
 module IpynbDiff
   InvalidNotebookError = Class.new(StandardError)
+  # The transformed notebook has more lines or bytes than the transformer allows
+  class TransformedNotebookTooLargeError < StandardError
+    attr_reader :lines, :bytes
+
+    def initialize(lines:, bytes:)
+      @lines = lines
+      @bytes = bytes
+
+      super("Transformed notebook has #{lines} lines and #{bytes} bytes")
+    end
+  end
 
   # Returns a markdown version of the Jupyter Notebook
+  # GitLab caches this output: when it changes, change Gitlab::Diff::Rendered::Notebook::DiffCache::VERSION.
   class Transformer
     include SymbolizedMarkdownHelper
 
     @include_frontmatter = true
 
-    def initialize(include_frontmatter: true, hide_images: false)
+    # max_lines and max_bytes bound the lines and the bytes of the transformed notebook; nil means no bound
+    def initialize(include_frontmatter: true, hide_images: false, max_lines: nil, max_bytes: nil)
       @include_frontmatter = include_frontmatter
       @hide_images = hide_images
+      @max_lines = max_lines
+      @max_bytes = max_bytes
       @out_transformer = OutputTransformer.new(hide_images)
     end
 
@@ -38,6 +53,7 @@ module IpynbDiff
 
       notebook_json = validate_notebook(notebook)
       transformed = transform_document(notebook_json)
+      validate_size(transformed)
       symbol_map = SymbolMap.parse(notebook)
 
       TransformedNotebook.new(transformed, symbol_map)
@@ -111,6 +127,18 @@ module IpynbDiff
     end
 
     private
+
+    # One-character lines produce many more lines per byte than ordinary notebooks.
+    def validate_size(transformed)
+      return unless @max_lines || @max_bytes
+
+      lines = transformed.size
+      bytes = transformed.sum { |b| b[:content].bytesize }
+      over_lines = @max_lines && lines > @max_lines
+      over_bytes = @max_bytes && bytes > @max_bytes
+
+      raise TransformedNotebookTooLargeError.new(lines: lines, bytes: bytes) if over_lines || over_bytes
+    end
 
     # Oj decodes JSON surrogate-pair escapes into 6 bytes of CESU-8 tagged as
     # UTF-8, which crashes downstream String#rstrip etc. with

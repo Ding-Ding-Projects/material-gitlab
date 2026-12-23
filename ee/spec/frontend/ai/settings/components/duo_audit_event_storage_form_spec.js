@@ -1,13 +1,18 @@
 import { shallowMount } from '@vue/test-utils';
 import { GlFormCheckbox, GlFormGroup } from '@gitlab/ui';
 import { extendedWrapper } from 'helpers/vue_test_utils_helper';
+import { createMockDirective, getBinding } from 'helpers/vue_mock_directive';
 import CascadingLockIcon from '~/namespaces/cascading_settings/components/cascading_lock_icon.vue';
 import DuoAuditEventStorageForm from 'ee/ai/settings/components/duo_audit_event_storage_form.vue';
 
 describe('DuoAuditEventStorageForm', () => {
   let wrapper;
 
-  const createComponent = ({ props = {}, injectedProps = {} } = {}) => {
+  const createComponent = ({
+    props = {},
+    injectedProps = {},
+    mockTooltipDirective = true,
+  } = {}) => {
     wrapper = extendedWrapper(
       shallowMount(DuoAuditEventStorageForm, {
         provide: {
@@ -22,6 +27,8 @@ describe('DuoAuditEventStorageForm', () => {
           GlFormCheckbox,
           GlFormGroup,
         },
+        // Under Vue 3, the mock tooltip directive prevents `setProps` from updating props.
+        directives: mockTooltipDirective ? { GlTooltip: createMockDirective('gl-tooltip') } : null,
       }),
     );
   };
@@ -35,7 +42,7 @@ describe('DuoAuditEventStorageForm', () => {
   });
 
   it('has the correct title', () => {
-    expect(findTitle().attributes('label')).toBe('AI audit event storage');
+    expect(findTitle().props('label')).toBe('AI audit event storage');
   });
 
   it('has the correct label', () => {
@@ -44,7 +51,7 @@ describe('DuoAuditEventStorageForm', () => {
 
   it('has the correct help text', () => {
     expect(findCheckbox().text()).toContain(
-      'When you turn on this setting, GitLab stores new AI audit events to the database or ClickHouse. Real-time streaming of AI audit events is not affected.',
+      'When you turn on this setting, GitLab stores new AI audit events to the database or ClickHouse and to the audit log file (audit_json.log). Real-time streaming of AI audit events is not affected.',
     );
   });
 
@@ -52,98 +59,200 @@ describe('DuoAuditEventStorageForm', () => {
     expect(findCheckbox().props('checked')).toBe(false);
   });
 
-  it.each`
+  describe.each`
     aiAuditEventsStorageEnabled | description
     ${true}                     | ${'checked'}
     ${false}                    | ${'unchecked'}
   `(
-    'renders the checkbox as $description when aiAuditEventsStorageEnabled is set to $aiAuditEventsStorageEnabled',
-    ({ aiAuditEventsStorageEnabled }) => {
-      createComponent({ injectedProps: { aiAuditEventsStorageEnabled } });
+    'when aiAuditEventsStorageEnabled is set to $aiAuditEventsStorageEnabled',
+    ({ aiAuditEventsStorageEnabled, description }) => {
+      beforeEach(() => {
+        createComponent({ injectedProps: { aiAuditEventsStorageEnabled } });
+      });
 
-      expect(findCheckbox().props('checked')).toBe(aiAuditEventsStorageEnabled);
+      it(`renders the checkbox as ${description}`, () => {
+        expect(findCheckbox().props('checked')).toBe(aiAuditEventsStorageEnabled);
+      });
     },
   );
 
-  it('emits change event with the new value when the checkbox is toggled', () => {
-    findCheckbox().vm.$emit('input', true);
-    findCheckbox().vm.$emit('change', true);
+  describe('checked prop', () => {
+    describe('when the checked prop is not passed', () => {
+      beforeEach(() => {
+        createComponent({ injectedProps: { aiAuditEventsStorageEnabled: true } });
+      });
 
-    expect(wrapper.emitted('change')).toEqual([[true]]);
+      it('keeps the injected value', () => {
+        expect(findCheckbox().props('checked')).toBe(true);
+      });
+    });
+
+    describe('when the checked prop changes', () => {
+      beforeEach(() => {
+        createComponent({
+          props: { checked: true },
+          injectedProps: { aiAuditEventsStorageEnabled: true },
+          mockTooltipDirective: false,
+        });
+      });
+
+      it('updates the checkbox', async () => {
+        await wrapper.setProps({ checked: false });
+
+        expect(findCheckbox().props('checked')).toBe(false);
+      });
+    });
   });
 
-  it('disables the checkbox when disabledCheckbox prop is true', () => {
-    createComponent({ props: { disabledCheckbox: true } });
+  describe('when the checkbox is toggled', () => {
+    it('emits change event with the new value', () => {
+      findCheckbox().vm.$emit('input', true);
+      findCheckbox().vm.$emit('change', true);
 
-    expect(findCheckbox().props('disabled')).toBe(true);
+      expect(wrapper.emitted('change')).toEqual([[true]]);
+    });
   });
 
-  it('does not disable the checkbox when disabledCheckbox prop is false', () => {
-    createComponent({ props: { disabledCheckbox: false } });
+  describe('when disabledCheckbox prop is true', () => {
+    beforeEach(() => {
+      createComponent({ props: { disabledCheckbox: true } });
+    });
 
-    expect(findCheckbox().props('disabled')).toBe(false);
+    it('disables the checkbox', () => {
+      expect(findCheckbox().props('disabled')).toBe(true);
+    });
+  });
+
+  describe('when disabledCheckbox prop is false', () => {
+    beforeEach(() => {
+      createComponent({ props: { disabledCheckbox: false } });
+    });
+
+    it('does not disable the checkbox', () => {
+      expect(findCheckbox().props('disabled')).toBe(false);
+    });
+  });
+
+  describe('disabled tooltip', () => {
+    const findTooltip = () =>
+      getBinding(wrapper.findByTestId('ai-audit-events-storage-label').element, 'gl-tooltip');
+
+    describe('when the checkbox is disabled', () => {
+      beforeEach(() => {
+        createComponent({ props: { disabledCheckbox: true } });
+      });
+
+      it('shows the default tooltip', () => {
+        expect(findTooltip().value).toBe('This setting only applies when GitLab Duo is available.');
+      });
+    });
+
+    describe('when disabledTooltip is provided', () => {
+      beforeEach(() => {
+        createComponent({
+          props: { disabledCheckbox: true, disabledTooltip: 'Turn on AI Governance first.' },
+        });
+      });
+
+      it('shows the disabledTooltip prop', () => {
+        expect(findTooltip().value).toBe('Turn on AI Governance first.');
+      });
+    });
+
+    describe('when the checkbox is enabled', () => {
+      beforeEach(() => {
+        createComponent({ props: { disabledTooltip: 'Turn on AI Governance first.' } });
+      });
+
+      it('does not show a tooltip', () => {
+        expect(findTooltip().value).toBe('');
+      });
+    });
   });
 
   describe('cascading lock icon', () => {
-    it('does not render when cascading settings are null', () => {
-      createComponent({ injectedProps: { aiAuditEventsStorageCascadingSettings: null } });
+    describe('when cascading settings are null', () => {
+      beforeEach(() => {
+        createComponent({ injectedProps: { aiAuditEventsStorageCascadingSettings: null } });
+      });
 
-      expect(findCascadingLockIcon().exists()).toBe(false);
+      it('does not render', () => {
+        expect(findCascadingLockIcon().exists()).toBe(false);
+      });
     });
 
-    it('does not render when cascading settings are empty', () => {
-      createComponent({ injectedProps: { aiAuditEventsStorageCascadingSettings: {} } });
+    describe('when cascading settings are empty', () => {
+      beforeEach(() => {
+        createComponent({ injectedProps: { aiAuditEventsStorageCascadingSettings: {} } });
+      });
 
-      expect(findCascadingLockIcon().exists()).toBe(false);
+      it('does not render', () => {
+        expect(findCascadingLockIcon().exists()).toBe(false);
+      });
     });
 
-    it('renders when cascading settings are present', () => {
-      createComponent({
-        injectedProps: {
-          aiAuditEventsStorageCascadingSettings: {
-            lockedByAncestor: false,
-            lockedByApplicationSetting: false,
-            ancestorNamespace: null,
+    describe('when cascading settings are present', () => {
+      beforeEach(() => {
+        createComponent({
+          injectedProps: {
+            aiAuditEventsStorageCascadingSettings: {
+              lockedByAncestor: false,
+              lockedByApplicationSetting: false,
+              ancestorNamespace: null,
+            },
           },
-        },
+        });
       });
 
-      expect(findCascadingLockIcon().exists()).toBe(true);
-      expect(findCascadingLockIcon().props()).toMatchObject({
-        isLockedByGroupAncestor: false,
-        isLockedByApplicationSettings: false,
-        ancestorNamespace: null,
+      it('renders', () => {
+        expect(findCascadingLockIcon().exists()).toBe(true);
+        expect(findCascadingLockIcon().props()).toMatchObject({
+          isLockedByGroupAncestor: false,
+          isLockedByApplicationSettings: false,
+          ancestorNamespace: null,
+        });
       });
     });
 
-    it.each`
+    describe.each`
       lockedByAncestor | lockedByApplicationSetting
       ${true}          | ${false}
       ${false}         | ${true}
     `(
-      'disables the checkbox when locked (lockedByAncestor: $lockedByAncestor, lockedByApplicationSetting: $lockedByApplicationSetting)',
+      'when locked (lockedByAncestor: $lockedByAncestor, lockedByApplicationSetting: $lockedByApplicationSetting)',
       ({ lockedByAncestor, lockedByApplicationSetting }) => {
-        createComponent({
-          injectedProps: {
-            aiAuditEventsStorageCascadingSettings: { lockedByAncestor, lockedByApplicationSetting },
-          },
+        beforeEach(() => {
+          createComponent({
+            injectedProps: {
+              aiAuditEventsStorageCascadingSettings: {
+                lockedByAncestor,
+                lockedByApplicationSetting,
+              },
+            },
+          });
         });
 
-        expect(findCheckbox().props('disabled')).toBe(true);
+        it('disables the checkbox', () => {
+          expect(findCheckbox().props('disabled')).toBe(true);
+        });
       },
     );
 
-    it('does not disable the checkbox when not locked', () => {
-      createComponent({
-        injectedProps: {
-          aiAuditEventsStorageCascadingSettings: {
-            lockedByAncestor: false,
-            lockedByApplicationSetting: false,
+    describe('when not locked', () => {
+      beforeEach(() => {
+        createComponent({
+          injectedProps: {
+            aiAuditEventsStorageCascadingSettings: {
+              lockedByAncestor: false,
+              lockedByApplicationSetting: false,
+            },
           },
-        },
+        });
       });
 
-      expect(findCheckbox().props('disabled')).toBe(false);
+      it('does not disable the checkbox', () => {
+        expect(findCheckbox().props('disabled')).toBe(false);
+      });
     });
   });
 });

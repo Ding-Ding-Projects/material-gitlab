@@ -26,6 +26,8 @@ module Ai
 
         override :validate_before_save
         def validate_before_save
+          return error(ItemVersion.definition_size_error_message) if ItemVersion.definition_too_large?(definition)
+
           dws_result = validate_agent_config_with_dws(definition)
           return error(dws_result.message) if dws_result.error?
 

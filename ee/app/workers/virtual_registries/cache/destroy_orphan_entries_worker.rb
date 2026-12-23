@@ -9,6 +9,11 @@ module VirtualRegistries
 
       MAX_CAPACITY = 2
 
+      # The model was removed in 19.6. Jobs that CleanupDependencyProxyWorker
+      # enqueued before that deploy can still carry its name.
+      # Remove after the 19.8 required stop: https://gitlab.com/gitlab-org/gitlab/-/work_items/635345
+      REMOVED_MODEL_NAMES = %w[VirtualRegistries::Packages::Maven::Cache::Entry].freeze
+
       data_consistency :sticky
       urgency :low
       idempotent!
@@ -16,7 +21,13 @@ module VirtualRegistries
       queue_namespace :dependency_proxy_blob
       feature_category :virtual_registry
       defer_on_database_health_signal :gitlab_main,
-        [:virtual_registries_packages_maven_cache_entries, :virtual_registries_container_cache_entries], 5.minutes
+        [:virtual_registries_container_cache_entries], 5.minutes
+
+      def perform(model)
+        return if REMOVED_MODEL_NAMES.include?(model)
+
+        super
+      end
 
       def perform_work(model)
         next_item = next_item(model.constantize)

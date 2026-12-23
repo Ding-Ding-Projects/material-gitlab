@@ -214,6 +214,28 @@ RSpec.describe Security::PipelineExecutionPolicies::ScheduleWorker, '#perform', 
         perform
       end
 
+      it 'enqueues without a delay when the effective time window is zero' do
+        allow_next_found_instance_of(schedule.class) do |instance|
+          allow(instance).to receive(:effective_time_window).and_return(0)
+        end
+
+        expect(Security::PipelineExecutionPolicies::RunScheduleWorker)
+          .to receive(:perform_in).with(0, schedule.id, { 'branch' => 'main' })
+
+        expect { perform }.not_to raise_error
+      end
+
+      it 'enqueues without a delay when the effective time window is nil' do
+        allow_next_found_instance_of(schedule.class) do |instance|
+          allow(instance).to receive(:effective_time_window).and_return(nil)
+        end
+
+        expect(Security::PipelineExecutionPolicies::RunScheduleWorker)
+          .to receive(:perform_in).with(0, schedule.id, { 'branch' => 'main' })
+
+        perform
+      end
+
       it 'self-heals by persisting next_run_applied_delay after schedule_next_run!' do
         perform
 

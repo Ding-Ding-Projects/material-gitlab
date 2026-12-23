@@ -30,6 +30,7 @@ RSpec.describe 'getting the requirement control coverage for a group', feature_c
       passed
       failed
       pending
+      notApplicable
     GRAPHQL
   end
 
@@ -99,7 +100,8 @@ RSpec.describe 'getting the requirement control coverage for a group', feature_c
         expect(control_coverage).to eq({
           "failed" => 0,
           "passed" => 0,
-          "pending" => 0
+          "pending" => 0,
+          "notApplicable" => 0
         })
       end
     end
@@ -148,7 +150,8 @@ RSpec.describe 'getting the requirement control coverage for a group', feature_c
         expect(control_coverage).to eq({
           'passed' => 2,
           'failed' => 1,
-          'pending' => 2
+          'pending' => 2,
+          'notApplicable' => 0
         })
       end
     end
@@ -177,7 +180,43 @@ RSpec.describe 'getting the requirement control coverage for a group', feature_c
         expect(control_coverage).to eq({
           'passed' => 2,
           'failed' => 0,
-          'pending' => 0
+          'pending' => 0,
+          'notApplicable' => 0
+        })
+      end
+    end
+
+    context 'when some controls are not applicable' do
+      before do
+        create(:compliance_framework_project_setting,
+          project: project1,
+          compliance_management_framework: framework)
+
+        create(:project_control_compliance_status,
+          project: project1,
+          compliance_requirements_control: control1,
+          compliance_requirement: requirement1,
+          status: :pass)
+        create(:project_control_compliance_status,
+          project: project1,
+          compliance_requirements_control: control2,
+          compliance_requirement: requirement1,
+          status: :not_applicable)
+        create(:project_control_compliance_status,
+          project: project1,
+          compliance_requirements_control: control3,
+          compliance_requirement: requirement2,
+          status: :not_applicable)
+      end
+
+      it 'returns not applicable controls separately' do
+        post_graphql(query, current_user: current_user)
+
+        expect(control_coverage).to eq({
+          'passed' => 1,
+          'failed' => 0,
+          'pending' => 0,
+          'notApplicable' => 2
         })
       end
     end
@@ -189,7 +228,8 @@ RSpec.describe 'getting the requirement control coverage for a group', feature_c
         expect(control_coverage).to eq({
           'passed' => 0,
           'failed' => 0,
-          'pending' => 0
+          'pending' => 0,
+          'notApplicable' => 0
         })
       end
     end

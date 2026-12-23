@@ -2,6 +2,7 @@
 
 require 'rubocop/cop/rspec/base'
 require 'rubocop/cop/rspec/mixin/top_level_group'
+require_relative '../../../../tooling/lib/tooling/domains'
 
 module RuboCop
   module Cop
@@ -10,6 +11,7 @@ module RuboCop
         # Checks EE spec files for misplaced EE spec files
         # in ee/spec/ (but not in ee/spec/*/ee/) should have matching application files.
         # See https://docs.gitlab.com/development/ee_features/#testing-ee-features-based-on-ce-features.
+        # Specs in domains/<name>/ee/spec/ are checked against domains/<name>/ee/app/ and domains/<name>/ee/lib/.
         #
         # @example
         #   # bad
@@ -26,6 +28,7 @@ module RuboCop
           DOC_LINK = "https://docs.gitlab.com/development/ee_features/#testing-ee-features-based-on-ce-features"
           MSG = "Misplaced EE spec file. This spec should be moved to `%<suggested_spec_path>s` since " \
             "there is an EE extension file: `%<extension_path>s`. See #{DOC_LINK}.".freeze
+          EE_SPEC_PATH = %r{\A(?<root>#{Tooling::Domains::PATH_PREFIX})ee/spec/(?<spec_type>[^/]+)/(?<file_path>.+)}
 
           def on_top_level_group(node)
             path = file_path_for_node(node.send_node).sub(%r{\A#{rails_root}/}, '')
@@ -33,16 +36,16 @@ module RuboCop
 
             return unless path_components
 
-            spec_type, spec_file_path = path_components
+            root, spec_type, spec_file_path = path_components
             application_file_path = transform_spec_to_application_path(spec_file_path)
 
-            return if ee_only_application_path_exists?(spec_type, application_file_path)
+            return if ee_only_application_path_exists?(root, spec_type, application_file_path)
 
-            extension_path = ee_extension_path_for(spec_type, application_file_path)
+            extension_path = ee_extension_path_for(root, spec_type, application_file_path)
 
             return unless extension_path
 
-            suggested_spec_path = suggested_spec_path(spec_type, spec_file_path)
+            suggested_spec_path = suggested_spec_path(root, spec_type, spec_file_path)
 
             add_offense(
               node.send_node,
@@ -52,40 +55,38 @@ module RuboCop
 
           private
 
-          def ee_extension_path_for(spec_type, file_path)
+          def ee_extension_path_for(root, spec_type, file_path)
             extension_path = if spec_type == 'lib'
                                # Special case for lib specs
-                               "ee/lib/ee/#{file_path}"
+                               "#{root}ee/lib/ee/#{file_path}"
                              else
-                               "ee/app/#{spec_type}/ee/#{file_path}"
+                               "#{root}ee/app/#{spec_type}/ee/#{file_path}"
                              end
 
             extension_path if File.exist?(File.join(rails_root, extension_path))
           end
 
-          def ee_only_application_path_exists?(spec_type, file_path)
+          def ee_only_application_path_exists?(root, spec_type, file_path)
             # Special case for lib specs
             path = if spec_type == 'lib'
-                     "ee/lib/#{file_path}"
+                     "#{root}ee/lib/#{file_path}"
                    else
-                     "ee/app/#{spec_type}/#{file_path}"
+                     "#{root}ee/app/#{spec_type}/#{file_path}"
                    end
 
             File.exist?(File.join(rails_root, path))
           end
 
-          def suggested_spec_path(spec_type, file_path)
-            "ee/spec/#{spec_type}/ee/#{file_path}"
+          def suggested_spec_path(root, spec_type, file_path)
+            "#{root}ee/spec/#{spec_type}/ee/#{file_path}"
           end
 
+          # `root` is `domains/<name>/` for a domain spec, or empty for a top-level spec.
           def extract_path_components(spec_path)
-            match = spec_path.match(%r{ee/spec/(?<spec_type>[^/]+)/(?<file_path>.+)})
+            match = spec_path.match(EE_SPEC_PATH)
             return unless match
 
-            spec_type = match[:spec_type]
-            file_path = match[:file_path]
-
-            [spec_type, file_path]
+            [match[:root], match[:spec_type], match[:file_path]]
           end
 
           def transform_spec_to_application_path(file_path)

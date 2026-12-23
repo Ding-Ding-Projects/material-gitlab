@@ -33,14 +33,13 @@ describe('VisibilityLevelRadioGroup', () => {
     value: VISIBILITY_LEVEL_PUBLIC,
   };
 
-  const createWrapper = (props = {}, glFeatures = {}, { isGlobalNamespace = false } = {}) => {
+  const createWrapper = (props = {}, { isGlobalNamespace = false } = {}) => {
     wrapper = shallowMountExtended(VisibilityLevelRadioGroup, {
       propsData: {
         ...defaultProps,
         ...props,
       },
       provide: {
-        glFeatures,
         isGlobalNamespace,
       },
       stubs: {
@@ -62,7 +61,7 @@ describe('VisibilityLevelRadioGroup', () => {
       });
 
       it('emits the input event without showing the modal for restricted', async () => {
-        createWrapper({ value: VISIBILITY_LEVEL_PRIVATE }, { aiCatalogInternalVisibility: true });
+        createWrapper({ value: VISIBILITY_LEVEL_PRIVATE });
         await selectVisibilityLevel(VISIBILITY_LEVEL_RESTRICTED);
 
         expect(findConfirmModal().exists()).toBe(false);
@@ -83,26 +82,34 @@ describe('VisibilityLevelRadioGroup', () => {
         expect(wrapper.emitted('input')[0][0]).toBe(VISIBILITY_LEVEL_PUBLIC);
       });
 
-      it('closes modal when user confirms', async () => {
-        findConfirmModal().vm.$emit('primary');
-        await nextTick();
+      describe('when user confirms', () => {
+        beforeEach(async () => {
+          findConfirmModal().vm.$emit('primary');
+          await nextTick();
+        });
 
-        expect(findConfirmModal().exists()).toBe(false);
-        expect(wrapper.emitted('input')).toHaveLength(1);
+        it('closes modal', () => {
+          expect(findConfirmModal().exists()).toBe(false);
+          expect(wrapper.emitted('input')).toHaveLength(1);
+        });
       });
 
-      it.each([VISIBILITY_LEVEL_PRIVATE, VISIBILITY_LEVEL_RESTRICTED])(
-        'reverts to previous value (%s) when user cancels modal',
-        async (previousValue) => {
-          createWrapper({ value: previousValue }, { aiCatalogInternalVisibility: true });
-          await selectVisibilityLevel(VISIBILITY_LEVEL_PUBLIC);
+      describe.each([VISIBILITY_LEVEL_PRIVATE, VISIBILITY_LEVEL_RESTRICTED])(
+        'when user cancels modal and previous value is %s',
+        (previousValue) => {
+          beforeEach(async () => {
+            createWrapper({ value: previousValue });
+            await selectVisibilityLevel(VISIBILITY_LEVEL_PUBLIC);
 
-          findConfirmModal().vm.$emit('hidden');
-          await nextTick();
+            findConfirmModal().vm.$emit('hidden');
+            await nextTick();
+          });
 
-          expect(findConfirmModal().exists()).toBe(false);
-          expect(wrapper.emitted('input')).toHaveLength(2);
-          expect(wrapper.emitted('input')[1][0]).toBe(previousValue);
+          it('reverts to previous value', () => {
+            expect(findConfirmModal().exists()).toBe(false);
+            expect(wrapper.emitted('input')).toHaveLength(2);
+            expect(wrapper.emitted('input')[1][0]).toBe(previousValue);
+          });
         },
       );
 
@@ -131,33 +138,30 @@ describe('VisibilityLevelRadioGroup', () => {
     });
 
     describe('when value is already public', () => {
-      it('does not show modal when selecting public again', async () => {
-        createWrapper({ value: VISIBILITY_LEVEL_PUBLIC });
+      describe('when selecting public again', () => {
+        beforeEach(async () => {
+          createWrapper({ value: VISIBILITY_LEVEL_PUBLIC });
+          await selectVisibilityLevel(VISIBILITY_LEVEL_PUBLIC);
+        });
 
-        await selectVisibilityLevel(VISIBILITY_LEVEL_PUBLIC);
-
-        expect(findConfirmModal().exists()).toBe(false);
+        it('does not show modal', () => {
+          expect(findConfirmModal().exists()).toBe(false);
+        });
       });
     });
 
-    describe('aiCatalogInternalVisibility feature flag', () => {
+    describe('restricted option availability', () => {
       const popoverTitles = () =>
         findAllHelpPopovers().wrappers.map((popover) => popover.props('options').title);
 
-      it('hides the restricted option when the flag is disabled', () => {
+      it('shows the restricted option', () => {
         createWrapper();
-
-        expect(popoverTitles()).toEqual(['Private agent', 'Public agent']);
-      });
-
-      it('shows the restricted option when the flag is enabled', () => {
-        createWrapper({}, { aiCatalogInternalVisibility: true });
 
         expect(popoverTitles()).toEqual(['Private agent', 'Restricted agent', 'Public agent']);
       });
 
-      it('hides the restricted option at explore-level even when the flag is enabled', () => {
-        createWrapper({}, { aiCatalogInternalVisibility: true }, { isGlobalNamespace: true });
+      it('hides the restricted option at explore-level', () => {
+        createWrapper({}, { isGlobalNamespace: true });
 
         expect(popoverTitles()).toEqual(['Private agent', 'Public agent']);
       });
@@ -165,7 +169,7 @@ describe('VisibilityLevelRadioGroup', () => {
 
     describe('popover', () => {
       beforeEach(() => {
-        createWrapper({}, { aiCatalogInternalVisibility: true });
+        createWrapper();
       });
 
       it('renders a popover for each visibility level', () => {

@@ -222,6 +222,99 @@ RSpec.describe Geo::BlobDownloadService, feature_category: :geo_replication do
 
             subject.execute
           end
+
+          it "records the blob path" do
+            subject.execute
+
+            expect(registry_class.last.blob_path).to eq(replicator.deleted_params[:blob_path].to_s)
+          end
+
+          context "with an upload model" do
+            let(:model_record) { create(:upload, :issuable_upload) }
+
+            it "records the blob path and uploader class" do
+              subject.execute
+
+              expect(registry_class.last).to have_attributes(
+                blob_path: replicator.deleted_params[:blob_path].to_s,
+                uploader_class: replicator.deleted_params[:uploader_class]
+              )
+            end
+          end
+
+          context "when the blob path is over the limit" do
+            before do
+              allow(replicator).to receive(:deleted_params).and_return(
+                model_record_id: model_record.id, uploader_class: "Foo", blob_path: "a" * 1025)
+            end
+
+            it "syncs without a blob path and logs a warning" do
+              allow(Gitlab::Geo::Logger).to receive(:warn)
+              expect(Gitlab::Geo::Logger).to receive(:warn).with(
+                hash_including(
+                  message: "Blob path too long to record",
+                  replicable_name: "package_file",
+                  model_record_id: model_record.id,
+                  path_length: 1025
+                )
+              )
+
+              subject.execute
+
+              expect(registry_class.last).to be_synced
+              expect(registry_class.last.blob_path).to be_nil
+            end
+          end
+
+          context "when the registry has no blob_path column" do
+            before do
+              registry = replicator.registry
+              allow(replicator).to receive(:registry).and_return(registry)
+              allow(registry).to receive(:has_attribute?).and_call_original
+              allow(registry).to receive(:has_attribute?).with(:blob_path).and_return(false)
+              allow(registry).to receive(:blob_path=).and_raise(NoMethodError)
+            end
+
+            it "still syncs" do
+              expect(subject.execute).to be true
+
+              expect(registry_class.last).to be_synced
+            end
+          end
+
+          context "when building the location raises" do
+            let(:error) { StandardError.new("boom") }
+
+            before do
+              allow(replicator).to receive(:deleted_params).and_raise(error)
+            end
+
+            it "syncs without a blob path and tracks the exception" do
+              expect(Gitlab::ErrorTracking).to receive(:track_exception).with(
+                error, replicable_name: "package_file", model_record_id: model_record.id)
+
+              subject.execute
+
+              expect(registry_class.last).to be_synced
+              expect(registry_class.last.blob_path).to be_nil
+            end
+
+            context "with an upload model that has a location from an earlier sync" do
+              let(:model_record) { create(:upload, :issuable_upload) }
+
+              before do
+                allow(Gitlab::ErrorTracking).to receive(:track_exception)
+                replicator.registry.update!(blob_path: "old/path", uploader_class: "FileUploader")
+              end
+
+              it "clears the stored location" do
+                subject.execute
+
+                expect(registry_class.last).to be_synced
+                expect(registry_class.last).to have_attributes(blob_path: nil, uploader_class: nil)
+              end
+            end
+          end
         end
 
         context "when the downloader returns failure" do
@@ -238,6 +331,7 @@ RSpec.describe Geo::BlobDownloadService, feature_category: :geo_replication do
               subject.execute
 
               expect(registry_class.last).to be_failed
+              expect(registry_class.last.blob_path).to be_nil
             end
 
             it 'caps retry wait time to 1 hour' do

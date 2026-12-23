@@ -15,6 +15,8 @@ module Security
 
         return unless configuration
 
+        # Soft-deleted first, like policies removed from the YAML, so policy syncs that start now skip them.
+        configuration.soft_delete_all_policies
         configuration.delete_scan_result_policy_reads
 
         configuration.security_policies.each do |policy|

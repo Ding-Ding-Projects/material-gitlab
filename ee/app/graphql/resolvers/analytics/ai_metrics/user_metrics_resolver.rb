@@ -48,7 +48,10 @@ module Resolvers
 
           return [] unless result.success?
 
-          Gitlab::Graphql::Pagination::ClickHouseAggregatedRelation.new(result.payload)
+          Gitlab::Graphql::Pagination::ClickHouseAggregatedRelation.new(
+            result.payload,
+            context_attributes: { namespace: namespace }
+          )
         end
 
         private

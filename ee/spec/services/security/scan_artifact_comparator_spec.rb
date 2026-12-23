@@ -35,14 +35,14 @@ RSpec.describe Security::ScanArtifactComparator, feature_category: :vulnerabilit
 
   describe '#compare' do
     context 'when comparing artifacts with different source priorities' do
-      let_it_be(:sep_build) { create(:ee_ci_build) }
-      let_it_be(:project_build) { create(:ee_ci_build) }
+      let(:sep_source) { build_stubbed(:ci_build_source, source: :scan_execution_policy) }
+      let(:project_source) { build_stubbed(:ci_build_source, source: :web) }
 
-      let_it_be(:sep_source) { create(:ci_build_source, job: sep_build, source: :scan_execution_policy) }
-      let_it_be(:project_source) { create(:ci_build_source, job: project_build, source: :web) }
+      let(:sep_build) { build_stubbed(:ee_ci_build, job_source: sep_source) }
+      let(:project_build) { build_stubbed(:ee_ci_build, job_source: project_source) }
 
-      let(:sep_artifact) { create(:ee_ci_job_artifact, :sast, job: sep_build) }
-      let(:project_artifact) { create(:ee_ci_job_artifact, :sast, job: project_build) }
+      let(:sep_artifact) { build_stubbed(:ee_ci_job_artifact, :sast, job: sep_build) }
+      let(:project_artifact) { build_stubbed(:ee_ci_job_artifact, :sast, job: project_build) }
 
       let(:sep_report) { build(:ci_reports_security_report, pipeline: sep_build.pipeline) }
       let(:project_report) { build(:ci_reports_security_report, pipeline: project_build.pipeline) }
@@ -69,11 +69,11 @@ RSpec.describe Security::ScanArtifactComparator, feature_category: :vulnerabilit
     end
 
     context 'when source priorities are equal' do
-      let_it_be(:build_1) { create(:ee_ci_build) }
-      let_it_be(:build_2) { create(:ee_ci_build) }
+      let(:build_1) { build_stubbed(:ee_ci_build, job_source: job_source_1) }
+      let(:build_2) { build_stubbed(:ee_ci_build, job_source: job_source_2) }
 
-      let(:artifact_1) { create(:ee_ci_job_artifact, :sast, job: build_1) }
-      let(:artifact_2) { create(:ee_ci_job_artifact, :sast, job: build_2) }
+      let(:artifact_1) { build_stubbed(:ee_ci_job_artifact, :sast, job: build_1) }
+      let(:artifact_2) { build_stubbed(:ee_ci_job_artifact, :sast, job: build_2) }
 
       let(:report_1) { build(:ci_reports_security_report) }
       let(:report_2) { build(:ci_reports_security_report) }
@@ -84,22 +84,22 @@ RSpec.describe Security::ScanArtifactComparator, feature_category: :vulnerabilit
       end
 
       context 'when both artifacts are from SEP with different scanners' do
-        let_it_be(:job_source_1) { create(:ci_build_source, job: build_1, source: :scan_execution_policy) }
-        let_it_be(:job_source_2) { create(:ci_build_source, job: build_2, source: :scan_execution_policy) }
+        let(:job_source_1) { build_stubbed(:ci_build_source, source: :scan_execution_policy) }
+        let(:job_source_2) { build_stubbed(:ci_build_source, source: :scan_execution_policy) }
 
         it_behaves_like 'uses scanner ordering as tiebreaker'
       end
 
       context 'when both artifacts are from unknown sources with different scanners' do
-        let_it_be(:job_source_1) { create(:ci_build_source, job: build_1, source: :web) }
-        let_it_be(:job_source_2) { create(:ci_build_source, job: build_2, source: :schedule) }
+        let(:job_source_1) { build_stubbed(:ci_build_source, source: :web) }
+        let(:job_source_2) { build_stubbed(:ci_build_source, source: :schedule) }
 
         it_behaves_like 'uses scanner ordering as tiebreaker'
       end
 
       context 'when both artifacts have the same scanner' do
-        let_it_be(:job_source_1) { create(:ci_build_source, job: build_1, source: :scan_execution_policy) }
-        let_it_be(:job_source_2) { create(:ci_build_source, job: build_2, source: :scan_execution_policy) }
+        let(:job_source_1) { build_stubbed(:ci_build_source, source: :scan_execution_policy) }
+        let(:job_source_2) { build_stubbed(:ci_build_source, source: :scan_execution_policy) }
 
         before do
           allow(report_1).to receive(:scanner_order_to).and_return(0)
@@ -114,11 +114,11 @@ RSpec.describe Security::ScanArtifactComparator, feature_category: :vulnerabilit
     end
 
     context 'when security report is not present' do
-      let_it_be(:build_without_report) { create(:ee_ci_build) }
-      let_it_be(:build_with_report) { create(:ee_ci_build) }
+      let(:build_without_report) { build_stubbed(:ee_ci_build, job_source: nil) }
+      let(:build_with_report) { build_stubbed(:ee_ci_build, job_source: nil) }
 
-      let_it_be(:artifact_with_report) { create(:ee_ci_job_artifact, :sast, job: build_with_report) }
-      let_it_be(:artifact_without_report) { create(:ee_ci_job_artifact, :sast, job: build_without_report) }
+      let(:artifact_with_report) { build_stubbed(:ee_ci_job_artifact, :sast, job: build_with_report) }
+      let(:artifact_without_report) { build_stubbed(:ee_ci_job_artifact, :sast, job: build_without_report) }
 
       let(:report) { build(:ci_reports_security_report) }
 
@@ -139,11 +139,11 @@ RSpec.describe Security::ScanArtifactComparator, feature_category: :vulnerabilit
     end
 
     context 'when both security reports are nil' do
-      let_it_be(:build_a) { create(:ee_ci_build) }
-      let_it_be(:build_b) { create(:ee_ci_build) }
+      let(:build_a) { build_stubbed(:ee_ci_build, job_source: nil) }
+      let(:build_b) { build_stubbed(:ee_ci_build, job_source: nil) }
 
-      let(:artifact_a) { create(:ee_ci_job_artifact, :sast, job: build_a) }
-      let(:artifact_b) { create(:ee_ci_job_artifact, :sast, job: build_b) }
+      let(:artifact_a) { build_stubbed(:ee_ci_job_artifact, :sast, job: build_a) }
+      let(:artifact_b) { build_stubbed(:ee_ci_job_artifact, :sast, job: build_b) }
 
       before do
         allow(artifact_a).to receive(:security_report).and_return(nil)
@@ -158,11 +158,8 @@ RSpec.describe Security::ScanArtifactComparator, feature_category: :vulnerabilit
     end
 
     context 'when artifacts have no associated job' do
-      let_it_be(:build_a) { create(:ee_ci_build) }
-      let_it_be(:build_b) { create(:ee_ci_build) }
-
-      let(:artifact_a) { create(:ee_ci_job_artifact, :sast, job: build_a) }
-      let(:artifact_b) { create(:ee_ci_job_artifact, :sast, job: build_b) }
+      let(:artifact_a) { build_stubbed(:ee_ci_job_artifact, :sast) }
+      let(:artifact_b) { build_stubbed(:ee_ci_job_artifact, :sast) }
 
       let(:report_a) { build(:ci_reports_security_report) }
       let(:report_b) { build(:ci_reports_security_report) }
@@ -181,13 +178,13 @@ RSpec.describe Security::ScanArtifactComparator, feature_category: :vulnerabilit
     end
 
     context 'when job source is not present' do
-      let_it_be(:build_with_source) { create(:ee_ci_build) }
-      let_it_be(:build_without_source) { create(:ee_ci_build) }
+      let(:job_source) { build_stubbed(:ci_build_source, source: :scan_execution_policy) }
 
-      let_it_be(:job_source) { create(:ci_build_source, job: build_with_source, source: :scan_execution_policy) }
+      let(:build_with_source) { build_stubbed(:ee_ci_build, job_source: job_source) }
+      let(:build_without_source) { build_stubbed(:ee_ci_build, job_source: nil) }
 
-      let(:artifact_with_source) { create(:ee_ci_job_artifact, :sast, job: build_with_source) }
-      let(:artifact_without_source) { create(:ee_ci_job_artifact, :sast, job: build_without_source) }
+      let(:artifact_with_source) { build_stubbed(:ee_ci_job_artifact, :sast, job: build_with_source) }
+      let(:artifact_without_source) { build_stubbed(:ee_ci_job_artifact, :sast, job: build_without_source) }
 
       let(:report_with_source) { build(:ci_reports_security_report) }
       let(:report_without_source) { build(:ci_reports_security_report) }
@@ -204,11 +201,11 @@ RSpec.describe Security::ScanArtifactComparator, feature_category: :vulnerabilit
       end
 
       context 'when both artifacts have no source' do
-        let_it_be(:build_without_source_1) { create(:ee_ci_build) }
-        let_it_be(:build_without_source_2) { create(:ee_ci_build) }
+        let(:build_without_source_1) { build_stubbed(:ee_ci_build, job_source: nil) }
+        let(:build_without_source_2) { build_stubbed(:ee_ci_build, job_source: nil) }
 
-        let(:artifact_1) { create(:ee_ci_job_artifact, :sast, job: build_without_source_1) }
-        let(:artifact_2) { create(:ee_ci_job_artifact, :sast, job: build_without_source_2) }
+        let(:artifact_1) { build_stubbed(:ee_ci_job_artifact, :sast, job: build_without_source_1) }
+        let(:artifact_2) { build_stubbed(:ee_ci_job_artifact, :sast, job: build_without_source_2) }
 
         let(:report_1) { build(:ci_reports_security_report) }
         let(:report_2) { build(:ci_reports_security_report) }

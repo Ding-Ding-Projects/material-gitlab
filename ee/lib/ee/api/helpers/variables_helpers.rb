@@ -9,15 +9,14 @@ module EE
 
         prepended do
           params :optional_group_variable_params_ee do
-            optional :environment_scope, type: String, desc: 'The environment scope of the variable'
+            optional :environment_scope, type: String,
+              desc: 'The environment scope of the variable. Premium and Ultimate only.'
           end
         end
 
         override :filter_variable_parameters
         def filter_variable_parameters(owner, params)
-          if owner.is_a?(::Group) && !owner.scoped_variables_available?
-            params.delete(:environment_scope)
-          end
+          params.delete(:environment_scope) if owner.is_a?(::Group) && !owner.scoped_variables_available?
 
           params
         end

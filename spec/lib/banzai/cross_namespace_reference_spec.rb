@@ -8,7 +8,7 @@ RSpec.describe Banzai::CrossNamespaceReference, feature_category: :markdown do
 
   before do
     allow(including_class).to receive(:parent_from_ref).and_call_original
-    allow(including_class).to receive_messages(context: {}, reference_cache: reference_cache)
+    allow(including_class).to receive_messages(context: {}, result: {}, reference_cache: reference_cache)
   end
 
   describe '#parent_from_ref' do

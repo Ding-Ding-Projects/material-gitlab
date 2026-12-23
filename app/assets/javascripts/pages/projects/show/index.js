@@ -1,7 +1,7 @@
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 import { addShortcutsExtension } from '~/behaviors/shortcuts';
 import ShortcutsNavigation from '~/behaviors/shortcuts/shortcuts_navigation';
-import { initFindFileShortcut } from '~/projects/behaviors';
 import initClustersDeprecationAlert from '~/projects/clusters_deprecation_alert';
 import leaveByUrl, { NAMESPACE_TYPES } from '~/namespaces/leave_by_url';
 import { initUploadFileTrigger } from '~/projects/upload_file';
@@ -9,76 +9,30 @@ import initReadMore from '~/read_more';
 import initAmbiguousRefModal from '~/vue_shared/components/ref/init_ambiguous_ref_modal';
 import EmptyProject from '~/pages/projects/show/empty_project';
 import initHeaderApp from '~/repository/init_header_app';
+import { parseCustomCodeDropdownClients } from '~/repository/utils/parse_header_area_dataset';
 import { initWebIdeLink } from '~/pages/projects/shared/web_ide_link/init_web_ide_link';
 import CompactCodeDropdown from 'ee_else_ce/repository/components/code_dropdown/compact_code_dropdown.vue';
-import { convertObjectPropsToCamelCase, parseBoolean } from '~/lib/utils/common_utils';
+import { convertObjectPropsToCamelCase } from '~/lib/utils/common_utils';
 import apolloProvider from '~/repository/graphql';
 import { renderGFM } from '~/behaviors/markdown/render_gfm';
 import { initHomePanel } from '~/projects/home_panel';
-import * as Sentry from '~/sentry/sentry_browser_wrapper';
 
 // Project show page loads different overview content based on user preferences
-if (document.getElementById('js-tree-list')) {
-  if (gon.features?.vue3MigrateRepository) {
-    (async () => {
-      try {
-        const { default: initTree } = await import(
-          /* webpackChunkName: 'treeList' */ 'ee_else_ce/repository?vue3'
-        );
-        initTree();
-        return;
-      } catch (e) {
-        Sentry.captureException(e);
-      }
-
-      try {
-        const { default: initTree } = await import(
-          /* webpackChunkName: 'treeList' */ 'ee_else_ce/repository'
-        );
-        initTree();
-      } catch {
-        // Ignore fallback errors
-      }
-    })();
-  } else {
-    import(/* webpackChunkName: 'treeList' */ 'ee_else_ce/repository')
-      .then(({ default: initTree }) => {
-        initTree();
-      })
-      .catch(() => {});
-  }
+if (document.getElementById('js-tree-list') || document.getElementById('js-repository-app')) {
+  import(/* webpackChunkName: 'treeList' */ 'ee_else_ce/repository')
+    .then(({ default: initTree }) => {
+      initTree();
+    })
+    .catch(() => {});
 }
 
 if (document.querySelector('.blob-viewer')) {
-  if (gon.features?.vue3MigrateRepository) {
-    (async () => {
-      try {
-        const { BlobViewer } = await import(
-          /* webpackChunkName: 'blobViewer' */ '~/blob/viewer?vue3'
-        );
-        new BlobViewer(); // eslint-disable-line no-new
-        initHeaderApp({ isReadmeView: true });
-        return;
-      } catch (e) {
-        Sentry.captureException(e);
-      }
-
-      try {
-        const { BlobViewer } = await import(/* webpackChunkName: 'blobViewer' */ '~/blob/viewer');
-        new BlobViewer(); // eslint-disable-line no-new
-        initHeaderApp({ isReadmeView: true });
-      } catch {
-        // Ignore fallback errors
-      }
-    })();
-  } else {
-    import(/* webpackChunkName: 'blobViewer' */ '~/blob/viewer')
-      .then(({ BlobViewer }) => {
-        new BlobViewer(); // eslint-disable-line no-new
-        initHeaderApp({ isReadmeView: true });
-      })
-      .catch(() => {});
-  }
+  import(/* webpackChunkName: 'blobViewer' */ '~/blob/viewer')
+    .then(({ BlobViewer }) => {
+      new BlobViewer(); // eslint-disable-line no-new
+      initHeaderApp({ isReadmeView: true });
+    })
+    .catch(() => {});
 }
 
 if (document.querySelector('.project-show-activity')) {
@@ -96,6 +50,14 @@ initClustersDeprecationAlert();
 initReadMore();
 initAmbiguousRefModal();
 initHomePanel();
+
+if (document.getElementById('js-project-delete-button')) {
+  import(/* webpackChunkName: 'projectDeleteButton' */ '~/projects/project_delete_button')
+    .then(({ default: initProjectDeleteButton }) => {
+      initProjectDeleteButton();
+    })
+    .catch(() => {});
+}
 
 if (document.querySelector('.js-autodevops-banner')) {
   import(/* webpackChunkName: 'userCallOut' */ '~/user_callout')
@@ -129,6 +91,7 @@ const initCodeDropdown = () => {
     projectId,
     projectPath,
     organizationId,
+    customCodeDropdownClients,
   } = codeDropdownEl.dataset;
 
   const { gitpodEnabled, showWebIdeButton, showGitpodButton, webIdeUrl, gitpodUrl } =
@@ -155,6 +118,7 @@ const initCodeDropdown = () => {
       userSettingsSshKeysPath,
       projectId,
       projectPath,
+      customClients: parseCustomCodeDropdownClients(customCodeDropdownClients),
     },
   });
 };
@@ -175,7 +139,6 @@ const initWikiContent = () => {
 };
 
 initCodeDropdown();
-initFindFileShortcut();
 initEmptyProjectTabs();
 initWebIdeLink({ el: document.getElementById('js-tree-web-ide-link') });
 initWikiContent();

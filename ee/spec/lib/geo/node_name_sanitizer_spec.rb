@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
 RSpec.describe Geo::NodeNameSanitizer, feature_category: :geo_replication do
   let(:sanitizer) { described_class.new(name:) }

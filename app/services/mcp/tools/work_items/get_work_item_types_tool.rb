@@ -5,7 +5,6 @@ module Mcp
     module WorkItems
       class GetWorkItemTypesTool < BaseTool
         register_version VERSIONS[:v0_1_0], {
-          operation_name: 'namespace',
           graphql_operation: load_graphql('work_items/get_work_item_types.query.graphql')
         }
 
@@ -13,12 +12,6 @@ module Mcp
           parent_info = resolve_parent
 
           { fullPath: parent_info[:full_path] }
-        end
-
-        protected
-
-        def build_variables_v0_1_0
-          build_variables
         end
 
         private

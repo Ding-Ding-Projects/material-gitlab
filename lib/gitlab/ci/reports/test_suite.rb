@@ -4,9 +4,7 @@ module Gitlab
   module Ci
     module Reports
       class TestSuite
-        attr_accessor :name
-        attr_accessor :test_cases
-        attr_accessor :total_time
+        attr_accessor :name, :test_cases, :total_time
         attr_reader :suite_error
 
         def initialize(name = nil)
@@ -22,8 +20,8 @@ module Gitlab
         end
 
         def each_test_case
-          @test_cases.each do |status, test_cases|
-            test_cases.values.each do |test_case|
+          @test_cases.each_value do |test_cases|
+            test_cases.each_value do |test_case|
               yield test_case
             end
           end
@@ -48,8 +46,8 @@ module Gitlab
         def with_attachment!
           @test_cases = @test_cases.extract!("failed")
 
-          @test_cases.keep_if do |status, hash|
-            hash.any? do |key, test_case|
+          @test_cases.keep_if do |_status, hash|
+            hash.any? do |_key, test_case|
               test_case.has_attachment?
             end
           end
@@ -76,8 +74,8 @@ module Gitlab
         def +(other)
           self.class.new.tap do |test_suite|
             test_suite.name = other.name
-            test_suite.test_cases = self.test_cases.deep_merge(other.test_cases)
-            test_suite.total_time = self.total_time + other.total_time
+            test_suite.test_cases = test_cases.deep_merge(other.test_cases)
+            test_suite.total_time = total_time + other.total_time
           end
         end
 

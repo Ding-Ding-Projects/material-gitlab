@@ -20,7 +20,7 @@ RSpec.describe Mutations::AuditEvents::Streaming::EventTypeFilters::Destroy, fea
     }
   end
 
-  subject { mutation.resolve(**params) }
+  subject(:resolve_mutation) { mutation.resolve(**params) }
 
   describe '#resolve' do
     context 'when feature is unlicensed' do
@@ -29,7 +29,7 @@ RSpec.describe Mutations::AuditEvents::Streaming::EventTypeFilters::Destroy, fea
       end
 
       it 'when user is not authorized' do
-        expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+        expect { resolve_mutation }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
       end
     end
 
@@ -40,8 +40,11 @@ RSpec.describe Mutations::AuditEvents::Streaming::EventTypeFilters::Destroy, fea
 
       context 'when current_user is not group owner' do
         it 'returns useful error messages' do
-          expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable, 'The resource that you '\
-                 'are attempting to access does not exist or you don\'t have permission to perform this action')
+          expect { resolve_mutation }.to raise_error(
+            Gitlab::Graphql::Errors::ResourceNotAvailable,
+            'The resource that you ' \
+            'are attempting to access does not exist or you don\'t have permission to perform this action'
+          )
         end
       end
 
@@ -52,12 +55,12 @@ RSpec.describe Mutations::AuditEvents::Streaming::EventTypeFilters::Destroy, fea
 
         context 'when event type filter is present' do
           it 'deletes the event type filter', :aggregate_failures do
-            expect { subject }.to change { destination.event_type_filters.count }.by(-1)
-            expect(subject).to eq({ errors: [] })
+            expect { resolve_mutation }.to change { destination.event_type_filters.count }.by(-1)
+            expect(resolve_mutation).to eq({ errors: [] })
           end
 
           it 'creates an audit event' do
-            expect { subject }.to change { AuditEventReader.count }.by(1)
+            expect { resolve_mutation }.to change { AuditEventReader.count }.by(1)
 
             audit_event = AuditEventReader.last
             expect(audit_event.author).to eq(current_user)
@@ -84,8 +87,8 @@ RSpec.describe Mutations::AuditEvents::Streaming::EventTypeFilters::Destroy, fea
           end
 
           it 'deletes all specified filters', :aggregate_failures do
-            expect { subject }.to change { destination.event_type_filters.count }.by(-2)
-            expect(subject).to eq({ errors: [] })
+            expect { resolve_mutation }.to change { destination.event_type_filters.count }.by(-2)
+            expect(resolve_mutation).to eq({ errors: [] })
             expect(destination.event_type_filters.pluck(:audit_event_type)).to be_empty
           end
         end
@@ -99,8 +102,8 @@ RSpec.describe Mutations::AuditEvents::Streaming::EventTypeFilters::Destroy, fea
           end
 
           it 'does not delete event type filter', :aggregate_failures do
-            expect { subject }.not_to change { destination.event_type_filters.count }
-            expect(subject)
+            expect { resolve_mutation }.not_to change { destination.event_type_filters.count }
+            expect(resolve_mutation)
               .to eq(
                 {
                   errors: [
@@ -126,10 +129,10 @@ RSpec.describe Mutations::AuditEvents::Streaming::EventTypeFilters::Destroy, fea
 
           context 'when sync is enabled' do
             it 'deletes filter from both destinations', :aggregate_failures do
-              expect { subject }.to change { destination.event_type_filters.count }.by(-1)
+              expect { resolve_mutation }.to change { destination.event_type_filters.count }.by(-1)
                                 .and change { stream_destination.event_type_filters.count }.by(-1)
 
-              expect(subject).to eq({ errors: [] })
+              expect(resolve_mutation).to eq({ errors: [] })
             end
           end
         end

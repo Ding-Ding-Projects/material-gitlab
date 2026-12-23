@@ -1,3 +1,4 @@
+# @feature_category: compliance_management
 query groupComplianceViolations(
   $fullPath: ID!
   $first: Int
@@ -40,12 +41,14 @@ query groupComplianceViolations(
           }
         }
         status
+        aiAuditEventId @gl_introduced(version: "19.7.0")
         auditEvent {
           id
           createdAt
           details
           eventName
           entityType
+          targetId
           targetDetails
           targetType
           author {

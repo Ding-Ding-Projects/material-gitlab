@@ -10,7 +10,11 @@ module Onboarding
       end
 
       def execute
-        response = client.create_self_managed_welcome_contact({ lead: lead_params })
+        params = { lead: lead_params }
+
+        WelcomeContactParams.report_violations(params)
+
+        response = client.create_self_managed_welcome_contact(params)
 
         if response[:success]
           ServiceResponse.success

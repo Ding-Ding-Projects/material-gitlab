@@ -24,7 +24,7 @@ module EE
 
         validate_update_permission!(members, permission)
 
-        service_response = GitlabSubscriptions::MemberManagement::QueueNonBillableToBillableService.new(
+        service_response = ::GitlabSubscriptions::MemberManagement::QueueNonBillableToBillableService.new(
           current_user: current_user,
           params: params.merge(
             members: members,
@@ -115,26 +115,8 @@ module EE
       end
 
       def log_audit_event(old_access_level:, old_expiry:, member:)
-        audit_context = {
-          name: 'member_updated',
-          author: current_user || ::Gitlab::Audit::UnauthenticatedAuthor.new(name: '(System)'),
-          scope: member.source,
-          target: member.user || ::Gitlab::Audit::NullTarget.new,
-          target_details: member.user&.name || 'Updated Member',
-          message: 'Membership updated',
-          additional_details: {
-            change: 'access_level',
-            from: old_access_level,
-            to: member.human_access_labeled,
-            expiry_from: old_expiry,
-            expiry_to: member.expires_at,
-            as: member.human_access_labeled,
-            member_id: member.id,
-            member_role_id: member.member_role_id
-          }
-        }
-
-        ::Gitlab::Audit::Auditor.audit(audit_context)
+        ::Members::MembershipAuditor.new(member, author: current_user)
+          .audit_updated(old_access_level: old_access_level, old_expiry: old_expiry)
       end
 
       override :build_old_values_map

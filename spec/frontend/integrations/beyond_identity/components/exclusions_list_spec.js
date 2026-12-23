@@ -120,21 +120,29 @@ describe('ExclusionsList component', () => {
         expect(findPagination().exists()).toBe(false);
       });
 
-      it('renders pagination when done loading', async () => {
-        await waitForPromises();
+      describe('when done loading', () => {
+        beforeEach(async () => {
+          await waitForPromises();
+        });
 
-        expect(findPagination().exists()).toBe(true);
+        it('renders pagination', () => {
+          expect(findPagination().exists()).toBe(true);
+        });
       });
     });
 
-    it('renders an error when fetching exclusions fail', async () => {
-      const error = new Error('Network error!');
-      createComponent({ querySuccessHandler: jest.fn().mockRejectedValue({ error }) });
+    describe('when fetching exclusions fail', () => {
+      beforeEach(async () => {
+        const error = new Error('Network error!');
+        createComponent({ querySuccessHandler: jest.fn().mockRejectedValue({ error }) });
 
-      await waitForPromises();
+        await waitForPromises();
+      });
 
-      expect(createAlert).toHaveBeenCalledWith({
-        message: 'Failed to fetch the exclusions. Try refreshing the page.',
+      it('renders an error', () => {
+        expect(createAlert).toHaveBeenCalledWith({
+          message: 'Failed to fetch the exclusions. Try refreshing the page.',
+        });
       });
     });
   });

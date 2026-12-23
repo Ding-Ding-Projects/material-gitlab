@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Types::Ci::Config::IncludeType do
+RSpec.describe Types::Ci::Config::IncludeType, feature_category: :pipeline_composition do
   specify { expect(described_class.graphql_name).to eq('CiConfigInclude') }
 
   it 'exposes the expected fields' do

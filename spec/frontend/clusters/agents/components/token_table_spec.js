@@ -146,7 +146,7 @@ describe('ClusterAgentTokenTable', () => {
       const emptyState = findEmptyState();
 
       expect(emptyState.exists()).toBe(true);
-      expect(emptyState.text()).toContain(TokenTable.i18n.noTokens);
+      expect(emptyState.text()).toContain('This agent has no tokens');
     });
   });
 });

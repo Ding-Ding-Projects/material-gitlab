@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe API::Admin::Ai::Catalog, feature_category: :workflow_catalog do
+RSpec.describe API::Admin::Ai::Catalog, feature_category: :ai_catalog_curation do
   let_it_be(:default_organization) { create(:organization) }
   let_it_be(:admin) { create(:admin) }
 

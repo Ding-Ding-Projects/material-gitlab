@@ -2,7 +2,6 @@
 import { GlSprintf } from '@gitlab/ui';
 import SectionedPercentageBar from '~/usage_quotas/components/sectioned_percentage_bar.vue';
 import { numberToHumanSize, numberToMetricPrefix } from '~/lib/utils/number_utils';
-import { s__ } from '~/locale';
 import NumberToHumanSize from '~/vue_shared/components/number_to_human_size/number_to_human_size.vue';
 
 export default {
@@ -11,9 +10,6 @@ export default {
     SectionedPercentageBar,
     NumberToHumanSize,
     GlSprintf,
-  },
-  i18n: {
-    eventsTotal: s__('Observability|%{events} events'),
   },
   props: {
     usageData: {
@@ -47,7 +43,7 @@ export default {
   <div>
     <div class="gl-flex gl-flex-col gl-items-end gl-text-size-h1 gl-font-bold">
       <number-to-human-size v-if="isBytes" :value="usageTotal" :fraction-digits="2" />
-      <gl-sprintf v-else :message="$options.i18n.eventsTotal">
+      <gl-sprintf v-else :message="s__('Observability|%{events} events')">
         <template #events>{{ usageTotal }}</template>
       </gl-sprintf>
     </div>

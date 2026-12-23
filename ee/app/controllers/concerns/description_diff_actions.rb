@@ -19,7 +19,7 @@ module DescriptionDiffActions
   end
 
   def delete_description_version
-    description_version.delete!(start_id: params[:start_version_id])
+    description_version.delete!(start_id: description_diff_params[:start_version_id])
 
     head :ok
   rescue ActiveRecord::RecordNotFound
@@ -28,10 +28,16 @@ module DescriptionDiffActions
 
   private
 
+  def description_diff_params
+    params.permit(:start_version_id, :version_id)
+  end
+
   def previous_description_version
     strong_memoize(:previous_description_version) do
-      if params[:start_version_id].present?
-        issuable.description_versions.visible.find(params[:start_version_id]).previous_version
+      start_version_id = description_diff_params[:start_version_id]
+
+      if start_version_id.present?
+        issuable.description_versions.visible.find(start_version_id).previous_version
       else
         description_version.previous_version
       end
@@ -40,7 +46,7 @@ module DescriptionDiffActions
 
   def description_version
     strong_memoize(:description_version) do
-      issuable.description_versions.visible.find(params[:version_id])
+      issuable.description_versions.visible.find(description_diff_params[:version_id])
     end
   end
 

@@ -15,12 +15,6 @@ RSpec.describe WorkItems::AgentPlanContentUploader, feature_category: :team_plan
     cache_dir: %r{/agent_plan_content/tmp/cache\z},
     work_dir: %r{/agent_plan_content/tmp/work\z}
 
-  describe '#filename' do
-    it 'returns work_item_id.json' do
-      expect(uploader.filename).to eq("#{agent_plan.work_item_id}.json")
-    end
-  end
-
   describe '#store_dir' do
     context 'when namespace_id differs' do
       let_it_be(:other_work_item) { create(:work_item) }

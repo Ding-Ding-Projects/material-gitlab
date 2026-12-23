@@ -120,6 +120,10 @@ module Projects
 
       def perform_post_import_tasks
         project.reset_counters_and_iids
+
+        return unless tracker.ci_pipelines? || tracker.merge_requests?
+
+        ::Projects::ImportExport::AfterImportCiPipelinesWorker.perform_async(project.id)
       end
 
       def log_failure(exception)
@@ -133,3 +137,5 @@ module Projects
     end
   end
 end
+
+Projects::ImportExport::RelationImportWorker.prepend_mod

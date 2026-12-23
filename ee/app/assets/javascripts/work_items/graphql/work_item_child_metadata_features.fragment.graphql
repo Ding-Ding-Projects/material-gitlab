@@ -24,7 +24,7 @@ fragment WorkItemChildMetadataFeatures on WorkItemFeatures {
       title
       startDate
       dueDate
-      webUrl
+      webPath
       iterationCadence {
         id
         title

@@ -1,5 +1,6 @@
 <script>
 import Vue from 'vue';
+import { isEqual } from 'lodash-es';
 import SafeHtml from '~/vue_shared/directives/safe_html';
 import { createAlert } from '~/alert';
 import { __ } from '~/locale';
@@ -36,6 +37,11 @@ export default {
       required: false,
       default: false,
     },
+    hideActions: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
     helpPagePath: {
       type: String,
       required: true,
@@ -65,8 +71,12 @@ export default {
     };
   },
   watch: {
-    suggestions() {
-      this.reset();
+    suggestions(newSuggestions, oldSuggestions) {
+      // An in-place change (push, splice) passes the same array twice and always renders
+      // again; an equal copy from a real-time note update keeps the open dropdown.
+      if (newSuggestions === oldSuggestions || !isEqual(newSuggestions, oldSuggestions)) {
+        this.reset();
+      }
     },
     noteHtml() {
       this.reset();
@@ -97,7 +107,10 @@ export default {
       suggestionElements.forEach((suggestionEl, i) => {
         const suggestionParentEl = suggestionEl.parentElement;
         const diffComponent = this.generateDiff(i);
-        diffComponent.$mount(suggestionParentEl);
+        // Vue 2 replaces the element given to `$mount`, Vue 3 renders inside it.
+        // Mount detached and swap it in, so the suggestion never ends up inside the code block's `<pre>`.
+        diffComponent.$mount();
+        suggestionParentEl.replaceWith(diffComponent.$el);
       });
 
       this.isRendered = true;
@@ -106,6 +119,7 @@ export default {
       const {
         suggestions,
         disabled,
+        hideActions,
         batchSuggestionsInfo,
         helpPagePath,
         failedToLoadMetadata,
@@ -126,6 +140,7 @@ export default {
           return h(SuggestionDiff, {
             props: {
               disabled,
+              hideActions,
               suggestion,
               batchSuggestionsInfo,
               helpPagePath,

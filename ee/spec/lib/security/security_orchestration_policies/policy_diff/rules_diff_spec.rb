@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require_relative '../../../../../app/models/concerns/security/policy_rule'
 
 RSpec.describe Security::SecurityOrchestrationPolicies::PolicyDiff::RulesDiff, feature_category: :security_policy_management do
   describe '.from_json' do
@@ -97,6 +98,8 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PolicyDiff::RulesDiff, f
   end
 
   describe '#any_changes?' do
+    let(:rule) { Struct.new(:id).new(1) }
+
     let(:rules_diff) { described_class.new }
 
     context 'when there are no changes' do
@@ -117,7 +120,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PolicyDiff::RulesDiff, f
 
     context 'when there are updated rules' do
       before do
-        rules_diff.add_updated_rule(instance_double('Security::ApprovalPolicyRule', id: 1), { name: 'Old Name ' },
+        rules_diff.add_updated_rule(rule, { name: 'Old Name ' },
           { name: 'New Name' })
       end
 
@@ -128,7 +131,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PolicyDiff::RulesDiff, f
 
     context 'when there are deleted rules' do
       before do
-        rules_diff.add_deleted_rule(instance_double('Security::ApprovalPolicyRule', id: 1))
+        rules_diff.add_deleted_rule(rule)
       end
 
       it 'returns true' do

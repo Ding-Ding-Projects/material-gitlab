@@ -24,9 +24,8 @@ module Gitlab
 
           # If a job is being exhausted we still want to notify the
           # Gitlab::Import::AdvanceStageWorker to prevent the entire import from getting stuck
-          if args.length == 3 && (key = args.last) && key.is_a?(String)
-            JobWaiter.notify(key, jid, ttl: Gitlab::Import::JOB_WAITER_TTL)
-          end
+          key = args.last
+          JobWaiter.notify(key, jid, ttl: Gitlab::Import::JOB_WAITER_TTL) if args.length == 3 && key.is_a?(String)
         end
       end
 

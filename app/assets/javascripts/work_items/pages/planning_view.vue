@@ -1,20 +1,22 @@
 <script>
+import { defineAsyncComponent } from 'vue';
 import {
   GlButton,
   GlAlert,
+  GlFormCheckbox,
   GlFilteredSearchToken,
-  GlIntersectionObserver,
+  GlIcon,
+  GlSprintf,
   GlToastMixin,
 } from '@gitlab/ui';
-import { isEmpty, isEqual } from 'lodash-es';
-import fuzzaldrinPlus from 'fuzzaldrin-plus';
-import axios from '~/lib/utils/axios_utils';
+import { debounce, isEmpty, isEqual, omit } from 'lodash-es';
+import { getOperationName } from '@apollo/client/utilities';
 import { s__, __, n__, formatNumber, sprintf } from '~/locale';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import glFeatureFlagMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import { InternalEvents } from '~/tracking';
 import { createAlert, VARIANT_INFO } from '~/alert';
-import { TYPENAME_USER, TYPENAME_NAMESPACE } from '~/graphql_shared/constants';
+import { TYPENAME_USER, TYPENAME_WORK_ITEMS_TYPE } from '~/graphql_shared/constants';
 import { getParameterByName, removeParams, updateHistory } from '~/lib/utils/url_utility';
 import {
   STATUS_ALL,
@@ -23,13 +25,12 @@ import {
   NAMESPACE_PROJECT,
   STATUS_CLOSED,
 } from '~/issues/constants';
-import { DEFAULT_PAGE_SIZE, issuableListTabs } from '~/vue_shared/issuable/list/constants';
+import { DEFAULT_PAGE_SIZE } from '~/issuable/list/constants';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
 import { fetchPolicies } from '~/lib/graphql';
 import { isPositiveInteger } from '~/lib/utils/number_utils';
 import { AutocompleteCache } from '~/issues/dashboard/utils';
 import { setPageFullWidth, setPageDefaultWidth, isLoggedIn } from '~/lib/utils/common_utils';
-import { PanelBreakpointInstance } from '~/panel_breakpoint_instance';
 import { confirmAction } from '~/lib/utils/confirm_via_gl_modal/confirm_via_gl_modal';
 
 import {
@@ -85,19 +86,19 @@ import usersAutocompleteQuery from '~/graphql_shared/queries/users_autocomplete.
 import searchMilestonesQuery from '~/vue_shared/components/filtered_search_bar/queries/search_milestones.query.graphql';
 import searchLabelsQuery from '~/work_items/list/graphql/search_labels.query.graphql';
 import getWorkItemsCountOnlyQuery from 'ee_else_ce/work_items/list/graphql/get_work_items_count_only.query.graphql';
+import boardColumnTotalsQuery from 'ee_else_ce/work_items/board/graphql/board_column_totals_query';
 import hasWorkItemsQuery from '~/work_items/list/graphql/has_work_items.query.graphql';
 import getUserWorkItemsPreferences from '~/work_items/graphql/get_user_preferences.query.graphql';
 import namespaceSavedViewQuery from '~/work_items/list/graphql/namespace_saved_view.query.graphql';
 import getNamespaceSavedViewsQuery from '~/work_items/list/graphql/work_item_saved_views_namespace.query.graphql';
 
 import FilteredSearchBar from '~/vue_shared/components/filtered_search_bar/filtered_search_bar_root.vue';
-import NewResourceDropdown from '~/vue_shared/components/new_resource_dropdown/new_resource_dropdown.vue';
-import IssuableTabs from '~/vue_shared/issuable/list/components/issuable_tabs.vue';
+import IndexLayout from '~/vue_shared/components/index_layout.vue';
+import PanelActionsPortal from '~/vue_shared/components/panel_actions_portal.vue';
 
 import {
   convertLegacyTypeFormat,
   convertOldTypeTokenEnumToGid,
-  convertNumberToGid,
   getSortOptions,
   getInitialPageParams,
   isCursorCompatibleWithApi,
@@ -110,8 +111,8 @@ import {
   saveSavedView,
   getSavedViewFilterTokens,
   convertToSearchQuery,
-  updateNamespaceDisplaySettings,
 } from 'ee_else_ce/work_items/list/utils';
+import { hasBoardViewMode } from 'ee_else_ce/work_items/view_modes';
 
 import {
   CREATED_DESC,
@@ -124,6 +125,7 @@ import {
   PARAM_LAST_PAGE_SIZE,
   PARAM_PAGE_AFTER,
   PARAM_PAGE_BEFORE,
+  PARAM_GROUP_BY,
   PARAM_STATE,
 } from '~/work_items/list/constants';
 import {
@@ -144,29 +146,48 @@ import {
   viewModeChanged,
   preferencesChanged,
 } from '~/work_items/list/view_change_detection';
-import { persistSortPreference } from '~/work_items/list/display_settings_preferences';
-import updateVisibleGroupsMutation from '~/work_items/board/grouping/graphql/client/update_visible_groups.mutation.graphql';
+import {
+  persistSortPreference,
+  persistMetadataPreference,
+  alertPreferenceError,
+  getSignedOutDisplaySettings,
+  saveSignedOutDisplaySettings,
+} from '~/work_items/list/display_settings_preferences';
 import { buildInitialViewState } from '~/work_items/list/saved_view_config';
 
-import searchProjectsQuery from '../list/graphql/search_projects.query.graphql';
+import namespaceWorkItemChangesSubscription from '../list/graphql/namespace_work_item_changes.subscription.graphql';
+import workItemSavedViewUpdatedSubscription from '../list/graphql/work_item_saved_view_updated.subscription.graphql';
+import {
+  dropMatchCacheEntries,
+  evictNamespaceWorkItems,
+  evictWorkItem,
+  groupWorkItemChanges,
+  isWorkItemCached,
+  mergeWorkItemChangeAction,
+  findMatchingWorkItems,
+  removeWorkItemFromNamespaceLists,
+} from '../list/graphql/cache_updates';
+import { markRealtimeRefetch, COUNT_OPERATIONS } from '../list/graphql/realtime_request_tag';
 
 import SavedViewsNotFoundModal from '../list/components/work_items_saved_views_not_found_modal.vue';
 import SavedViewsLimitWarningModal from '../list/components/work_items_saved_views_limit_warning_modal.vue';
 import SavedViewsSelectors from '../list/components/work_items_saved_views_selectors.vue';
 import ListActions from '../list/components/work_item_list_actions.vue';
 import CreateWorkItemModal from '../components/create_work_item_modal.vue';
-import EmptyStateWithAnyIssues from '../list/components/empty_state_with_any_issues.vue';
-import EmptyStateWithoutAnyIssues from '../list/components/empty_state_without_any_issues.vue';
-import EmptyStateWithAnyTickets from '../list/components/empty_state_with_any_tickets.vue';
-import EmptyStateWithoutAnyTickets from '../list/components/empty_state_without_any_tickets.vue';
+import FilterEmptyState from '../list/components/filter_empty_state.vue';
+import EmptyState from '../list/components/empty_state.vue';
+import TestCaseEmptyState from '../list/components/test_case_empty_state.vue';
+import TicketEmptyState from '../list/components/ticket_empty_state.vue';
 import InfoBanner from '../list/components/info_banner.vue';
 import NewSavedViewModal from '../list/components/work_items_new_saved_view_modal.vue';
 import WorkItemDetailPanel from '../components/work_item_detail_panel.vue';
 import WorkItemDisplaySettingsDrawer from '../list/components/work_item_display_settings_drawer.vue';
+import WorkItemViewModeToggle from '../components/work_item_view_mode_toggle.vue';
+import WorkItemDisplaySettingsButton from '../components/work_item_display_settings_button.vue';
 
 import {
+  WORK_ITEM_TYPE_NAME_TEST_CASE,
   WORK_ITEM_TYPE_NAME_TICKET,
-  WORK_ITEM_TYPE_NAME_EPIC,
   WORK_ITEM_TYPE_NAME_ISSUE,
   ROUTES,
   WORK_ITEM_CREATE_SOURCES,
@@ -176,48 +197,85 @@ import {
   VIEW_CONTEXT,
   VIEW_MODE_LIST,
   VIEW_MODE_BOARD,
+  VIEW_MODE_TABLE,
+  PARAM_VIEW_MODE,
+  GROUP_BY_NONE,
+  DISPLAY_SETTINGS_PAGE_ROOT,
+  DISPLAY_SETTINGS_PAGE_GROUP_BY,
 } from '../constants';
+import { DEFAULT_GROUP_BY, groupingStrategyFor } from '../board/grouping';
+import { GROUP_SORT } from '../board/grouping/ordering';
+import { MAX_VISIBLE_GROUPS } from '../board/grouping/visibility';
 
-const ListView = () => import('ee_else_ce/work_items/list/list_view.vue');
-const BoardView = () => import('ee_else_ce/work_items/board/board_view.vue');
-const DateToken = () => import('~/vue_shared/components/filtered_search_bar/tokens/date_token.vue');
-const EmojiToken = () =>
-  import('~/vue_shared/components/filtered_search_bar/tokens/emoji_token.vue');
-const GroupToken = () =>
-  import('~/vue_shared/components/filtered_search_bar/tokens/group_token.vue');
-const LabelToken = () =>
-  import('~/vue_shared/components/filtered_search_bar/tokens/label_token.vue');
-const MilestoneToken = () =>
-  import('~/vue_shared/components/filtered_search_bar/tokens/milestone_token.vue');
-const UserToken = () => import('~/vue_shared/components/filtered_search_bar/tokens/user_token.vue');
-const ReleaseToken = () =>
-  import('~/vue_shared/components/filtered_search_bar/tokens/release_token.vue');
-const CrmOrganizationToken = () =>
-  import('~/vue_shared/components/filtered_search_bar/tokens/crm_organization_token.vue');
-const CrmContactToken = () =>
-  import('~/vue_shared/components/filtered_search_bar/tokens/crm_contact_token.vue');
-const WorkItemParentToken = () =>
-  import('~/vue_shared/components/filtered_search_bar/tokens/work_item_parent_token.vue');
-const WorkItemTypeToken = () =>
-  import('~/vue_shared/components/filtered_search_bar/tokens/work_item_type_token.vue');
+const parseViewModeParam = (query) => {
+  const viewMode = query?.[PARAM_VIEW_MODE];
+  return [VIEW_MODE_LIST, VIEW_MODE_TABLE, VIEW_MODE_BOARD].includes(viewMode) ? viewMode : null;
+};
+
+const ListView = defineAsyncComponent(() => import('ee_else_ce/work_items/list/list_view.vue'));
+const BoardView = defineAsyncComponent(() => import('~/work_items/board/board_view.vue'));
+const GroupedListView = defineAsyncComponent(
+  () => import('~/work_items/list/grouped_list_view.vue'),
+);
+const TableView = defineAsyncComponent(() => import('~/work_items/table/table_view.vue'));
+const DateToken = defineAsyncComponent(
+  () => import('~/vue_shared/components/filtered_search_bar/tokens/date_token.vue'),
+);
+const EmojiToken = defineAsyncComponent(
+  () => import('~/vue_shared/components/filtered_search_bar/tokens/emoji_token.vue'),
+);
+const GroupToken = defineAsyncComponent(
+  () => import('~/vue_shared/components/filtered_search_bar/tokens/group_token.vue'),
+);
+const LabelToken = defineAsyncComponent(
+  () => import('~/vue_shared/components/filtered_search_bar/tokens/label_token.vue'),
+);
+const MilestoneToken = defineAsyncComponent(
+  () => import('~/vue_shared/components/filtered_search_bar/tokens/milestone_token.vue'),
+);
+const UserToken = defineAsyncComponent(
+  () => import('~/vue_shared/components/filtered_search_bar/tokens/user_token.vue'),
+);
+const ReleaseToken = defineAsyncComponent(
+  () => import('~/vue_shared/components/filtered_search_bar/tokens/release_token.vue'),
+);
+const CrmOrganizationToken = defineAsyncComponent(
+  () => import('~/vue_shared/components/filtered_search_bar/tokens/crm_organization_token.vue'),
+);
+const CrmContactToken = defineAsyncComponent(
+  () => import('~/vue_shared/components/filtered_search_bar/tokens/crm_contact_token.vue'),
+);
+const WorkItemParentToken = defineAsyncComponent(
+  () => import('~/work_items/list/components/work_item_parent_token.vue'),
+);
+const WorkItemTypeToken = defineAsyncComponent(
+  () => import('~/vue_shared/components/filtered_search_bar/tokens/work_item_type_token.vue'),
+);
+
+// Coalesces a burst of events into one refetch. For work item changes this also outlasts the
+// backend's broadcast rate limit (50/minute per namespace), so a steady stream can't starve it.
+const REALTIME_DEBOUNCE_MS = 500;
+
+const ignoreDuplicateNavigation = (error) => {
+  if (error.name !== 'NavigationDuplicated') {
+    throw error;
+  }
+};
 
 export default {
-  issuableListTabs,
-  WORK_ITEM_CREATE_SOURCES,
   CREATION_CONTEXT_LIST_ROUTE,
-  VIEW_CONTEXT,
-  VIEW_MODE_LIST,
-  VIEW_MODE_BOARD,
-  searchProjectsQuery,
-  i18n: {
-    boardFeedbackLinkText: s__('WorkItemPlanningView|Share feedback on the Board view'),
-  },
-  BOARD_FEEDBACK_ISSUE_URL: 'https://gitlab.com/gitlab-org/gitlab/-/work_items/607858',
+  WORK_ITEM_CREATE_SOURCES,
+  WORK_ITEM_TYPE_NAME_TEST_CASE,
+  BOARD_FEEDBACK_ISSUE_URL: 'https://gitlab.com/gitlab-org/gitlab/-/work_items/632391',
   name: 'PlanningView',
   components: {
     GlButton,
     GlAlert,
-    GlIntersectionObserver,
+    GlFormCheckbox,
+    GlIcon,
+    IndexLayout,
+    PanelActionsPortal,
+    GlSprintf,
     InfoBanner,
     SavedViewsNotFoundModal,
     SavedViewsLimitWarningModal,
@@ -226,23 +284,25 @@ export default {
     CreateWorkItemModal,
     FilteredSearchBar,
     WorkItemDisplaySettingsDrawer,
-    EmptyStateWithAnyIssues,
-    EmptyStateWithoutAnyIssues,
-    EmptyStateWithAnyTickets,
-    EmptyStateWithoutAnyTickets,
-    NewResourceDropdown,
+    WorkItemViewModeToggle,
+    WorkItemDisplaySettingsButton,
+    FilterEmptyState,
+    EmptyState,
+    TestCaseEmptyState,
+    TicketEmptyState,
     NewSavedViewModal,
-    IssuableTabs,
     ListView,
     BoardView,
+    GroupedListView,
+    TableView,
     WorkItemDetailPanel,
   },
   mixins: [glFeatureFlagMixin(), InternalEvents.mixin(), GlToastMixin],
   inject: [
     'isIssueRepositioningDisabled',
-    'groupId',
     'subscribedSavedViewLimit',
     'canCreateSavedView',
+    'canCreateTestCase',
     'newWorkItemEmailAddress',
     'canReadCrmOrganization',
     'hasStatusFeature',
@@ -251,35 +311,25 @@ export default {
     'releasesPath',
     'hasBlockedIssuesFeature',
     'hasIssuableHealthStatusFeature',
-    'hasIssueDateFilterFeature',
     'hasIssueWeightsFeature',
-    'hasOkrsFeature',
     'hasCustomFieldsFeature',
     'canCreateWorkItem',
     'autocompleteAwardEmojisPath',
     'metadataLoading',
     'canAdminIssue',
-    'canBulkAdminEpic',
     'isGroup',
-    'isGroupIssuesList',
     'isServiceDeskSupported',
     'workItemType',
-    'hasGroupBulkEditFeature',
     'hasEpicsFeature',
-    'hasQualityManagementFeature',
     'hasProjects',
     'getWorkItemTypeConfiguration',
     'workItemTypesConfiguration',
+    'duoRemoteFlowsAvailability',
   ],
   props: {
     rootPageFullPath: {
       type: String,
       required: true,
-    },
-    withTabs: {
-      type: Boolean,
-      required: false,
-      default: true,
     },
     eeSearchTokens: {
       type: Array,
@@ -292,19 +342,28 @@ export default {
     const loggedIn = isLoggedIn();
     const isSavedViewRoute = this.$route.name === ROUTES.savedView;
     const persistedViewMode = !isSavedViewRoute && planningViewAllItemsFilters.value?.viewMode;
+    const urlViewMode = isSavedViewRoute ? null : parseViewModeParam(this.$route.query);
+    const signedOutViewMode =
+      !loggedIn && !isSavedViewRoute
+        ? getSignedOutDisplaySettings(this.rootPageFullPath).namespacePreferences?.viewMode
+        : null;
+    const knownViewMode = urlViewMode || persistedViewMode || signedOutViewMode;
     return {
       namespaceId: null,
-      viewMode: persistedViewMode || VIEW_MODE_LIST,
+      viewMode: knownViewMode || VIEW_MODE_LIST,
+      hasUrlViewMode: Boolean(urlViewMode),
+      isInitialViewModeKnown: Boolean(knownViewMode),
       activeItem: null,
       sortKey: CREATED_DESC,
       error: undefined,
-      initialSortKey: CREATED_DESC,
       initialViewSortKey: null,
       initialViewMode: VIEW_MODE_LIST,
       filterTokens: [],
       workItemsCount: 0,
       hasWorkItems: false,
+      hasWorkItemsFailed: false,
       pageParams: {},
+      listPageInfo: {},
       state: STATUS_OPEN,
       pageSize: DEFAULT_PAGE_SIZE,
       savedView: null,
@@ -315,21 +374,25 @@ export default {
       localDisplaySettings: {},
       initialViewDisplaySettings: {},
       initialViewTokens: [],
-      initialPreferences: null,
       displaySettings: {},
+      // False until the displaySettings query has actually resolved (or failed), so we
+      // don't mistake "not fetched yet" for a real, empty visibleGroups selection.
+      preferencesLoaded: false,
       showBulkEditSidebar: false,
       checkedIssuableIds: [],
-      isStickyHeaderVisible: false,
       hasStateToken: false,
       isNewViewModalVisible: false,
       namespaceName: null,
       isLoggedIn: loggedIn,
       isSortKeyInitialized: !loggedIn,
       currentWorkItemsCount: 0,
+      boardOverLimitGroupCount: 0,
       currentWorkItemIds: [],
       isDisplayDrawerOpen: false,
-      drawerTopOffset: '0px',
+      displayDrawerPage: DISPLAY_SETTINGS_PAGE_ROOT,
       boardUpdatedItem: null,
+      boardRealtimeMatches: null,
+      groupedListRealtimeUpdates: null,
     };
   },
 
@@ -339,10 +402,18 @@ export default {
         return getWorkItemsCountOnlyQuery;
       },
       variables() {
-        return this.queryVariables;
+        // Pagination doesn't change the count. On root groups most sorts force a much slower
+        // query, but the sort also picks which search matching the backend uses, so keep it then.
+        return omit(this.queryVariables, [
+          ...(this.queryVariables.search ? [] : ['sort']),
+          'afterCursor',
+          'beforeCursor',
+          'firstPageSize',
+          'lastPageSize',
+        ]);
       },
       update(data) {
-        return data?.namespace?.workItems.count || 0;
+        return data?.namespace?.workItems.timeLimitedCount ?? null;
       },
       skip() {
         return isEmpty(this.queryVariables) || this.metadataLoading;
@@ -357,17 +428,27 @@ export default {
       variables() {
         return {
           fullPath: this.rootPageFullPath,
+          includeDescendants: true,
           ...this.apiTypesArgument,
         };
       },
       update(data) {
-        return data?.namespace?.workItems.nodes.length > 0 || false;
+        this.hasWorkItemsFailed = false;
+        const count = data?.namespace?.workItems.timeLimitedCount;
+        // A count that exceeded the time limit is unknown, so keep the work items view.
+        return count === null || count > 0;
       },
       result({ data }) {
-        this.namespaceId = data.namespace?.id;
+        // Runs with no data after an error; throwing here stops vue-apollo resubscribing,
+        // so later refetches would never land.
+        if (!data) return;
+        const namespaceId = data.namespace?.id;
+        this.namespaceId = namespaceId;
+        this.subscribeToWorkItemChanges(namespaceId);
       },
       error(error) {
         this.error = s__('WorkItem|An error occurred while getting work item counts.');
+        this.hasWorkItemsFailed = true;
         Sentry.captureException(error);
       },
     },
@@ -380,8 +461,9 @@ export default {
           id: this.savedViewId,
         };
       },
+      // The not-found check depends on hasStatusFeature, which comes from the metadata query.
       skip() {
-        return !this.isSavedView;
+        return !this.isSavedView || this.metadataLoading;
       },
       update(data) {
         return data?.namespace?.savedViews?.nodes[0];
@@ -392,11 +474,7 @@ export default {
           const limit = data?.namespace?.subscribedSavedViewLimit;
           const count = data?.namespace?.currentSavedViews?.nodes.length;
 
-          const isDisabledBoardView =
-            savedView?.displaySettings?.viewMode === VIEW_MODE_BOARD &&
-            !this.isPlanningViewBoardEnabled;
-
-          if (!savedView || isDisabledBoardView) {
+          if (!savedView || !this.isViewModeAvailable(savedView.displaySettings?.viewMode)) {
             this.handleSavedViewNotFound();
             return;
           }
@@ -408,6 +486,7 @@ export default {
 
           this.trackSavedViewVisit();
           this.applySavedViewState(savedView);
+          this.subscribeToSavedViewChanges(savedView.id);
         } catch (error) {
           Sentry.captureException(error);
         }
@@ -468,21 +547,34 @@ export default {
         if (!this.isSavedView) {
           if (!planningViewAllItemsFilters.value) {
             this.sortKey = sortKey;
+            const persistedViewMode =
+              data?.currentUser?.workItemPreferences?.displaySettings?.viewMode;
+            if (
+              !this.hasUrlViewMode &&
+              persistedViewMode &&
+              this.isViewModeAvailable(persistedViewMode)
+            ) {
+              this.viewMode = persistedViewMode;
+            }
             // Sync default sort to URL on fresh load so the URL always reflects current state.
             // Guard against overwriting existing params (e.g. sv_limit_id on redirect from saved view).
-            if (!Object.keys(this.$route.query).length) {
-              this.updateRouterQueryParams();
+            if (isEmpty(omit(this.$route.query, PARAM_VIEW_MODE))) {
+              this.updateRouterQueryParams({ replace: true });
+            } else {
+              this.addViewModeToUrl();
             }
             this.saveSessionFilters(this.filterTokens);
           }
         }
         this.isSortKeyInitialized = true;
+        this.preferencesLoaded = true;
       },
       skip() {
         return !this.workItemTypeId || !this.isLoggedIn;
       },
       error(error) {
         this.isSortKeyInitialized = true;
+        this.preferencesLoaded = true;
         this.error = __('An error occurred while getting work item user preference.');
         Sentry.captureException(error);
       },
@@ -490,18 +582,81 @@ export default {
   },
 
   computed: {
+    pageHeading() {
+      if (this.isServiceDeskList) {
+        return __('Service Desk');
+      }
+      if (this.isTestCaseList) {
+        return __('Test cases');
+      }
+      return s__('WorkItem|Work items');
+    },
     isPlanningViewBoardEnabled() {
-      return Boolean(this.glFeatures.planningViewBoards);
+      return hasBoardViewMode && this.hasStatusFeature;
+    },
+    isPlanningViewTableEnabled() {
+      return Boolean(this.glFeatures.planningViewTable);
     },
     isBoardView() {
       return this.viewMode === VIEW_MODE_BOARD && this.isPlanningViewBoardEnabled;
     },
+    isTableView() {
+      return this.viewMode === VIEW_MODE_TABLE && this.isPlanningViewTableEnabled;
+    },
+    // The list and table share one <component>, so table-only props go through here to keep
+    // them off the list view.
+    tableViewProps() {
+      return this.isTableView ? { canManageColumns: this.isLoggedIn } : {};
+    },
+    isViewModeKnown() {
+      // Board availability depends on hasStatusFeature from the metadata query.
+      if (this.viewMode === VIEW_MODE_BOARD && this.metadataLoading) return false;
+      return this.isInitialViewModeKnown || this.isSortKeyInitialized;
+    },
+    isGroupedListAvailable() {
+      return (
+        Boolean(this.glFeatures.workItemGroupedList) &&
+        this.hasStatusFeature &&
+        !this.isServiceDeskList &&
+        !this.isSavedView
+      );
+    },
+    canGroupList() {
+      return this.isGroupedListAvailable && !this.isBoardView && !this.isTableView;
+    },
+    listGroupBy() {
+      const groupBy = this.$route.query[PARAM_GROUP_BY];
+      return this.isGroupedListAvailable && groupBy && groupingStrategyFor(groupBy)
+        ? groupBy
+        : GROUP_BY_NONE;
+    },
+    urlGroupBy() {
+      if (this.isGroupedListAvailable && this.isBoardView && this.listGroupBy === GROUP_BY_NONE) {
+        return DEFAULT_GROUP_BY.property;
+      }
+      return this.listGroupBy === GROUP_BY_NONE ? undefined : this.listGroupBy;
+    },
+    isListGrouped() {
+      return this.canGroupList && this.listGroupBy !== GROUP_BY_NONE;
+    },
+    listGroupByOption() {
+      return { property: this.listGroupBy };
+    },
+    hasWorkItemsLoading() {
+      return this.$apollo.queries.hasWorkItems.loading;
+    },
+    // `afterCursor` alone answers forward pagination. Backward pagination needs `hasPreviousPage`
+    // too: paging next then back to page 1 leaves a real `beforeCursor` set (see
+    // list_view.vue's handlePreviousPage), which would otherwise read as "not page 1".
+    isViewingFirstPage() {
+      return !this.pageParams.afterCursor && !this.listPageInfo.hasPreviousPage;
+    },
     detailPanelViewContext() {
       return this.isBoardView ? VIEW_CONTEXT.drawerBoard : VIEW_CONTEXT.drawerList;
     },
-    // The board only supports Manual ordering, so it always reads/displays Manual sort
-    // regardless of the list's sort. We override here rather than mutating sortKey, so the
-    // list restores the user's sort on return and their preference is never overwritten.
+    // The board can only be sorted manually, so it always shows Manual sort here,
+    // no matter what sort the list is actually using. We only override the display,
+    // not this.sortKey itself, so switching back to list view restores the user's real sort.
     effectiveSortKey() {
       return this.isBoardView ? RELATIVE_POSITION_ASC : this.sortKey;
     },
@@ -517,10 +672,10 @@ export default {
       return this.isBoardView ? this.boardSortOptions : this.sortOptions;
     },
     useRestApi() {
-      return Boolean(this.glFeatures.workItemRestApiFrontendUsers);
+      return true;
     },
     workItemDetailPanelEnabled() {
-      return this.displaySettings?.commonPreferences?.shouldOpenItemsInSidePanel ?? true;
+      return this.displaySettingsSoT?.commonPreferences?.shouldOpenItemsInSidePanel ?? true;
     },
     isItemSelected() {
       return !isEmpty(this.activeItem);
@@ -531,9 +686,6 @@ export default {
           ? this.activeItem?.workItemType?.name
           : this.activeItem?.workItemType;
       return this.workItemType || activeWorkItemTypeName;
-    },
-    hasSearch() {
-      return Boolean(this.searchQuery);
     },
     namespace() {
       return this.isGroup ? NAMESPACE_GROUP : NAMESPACE_PROJECT;
@@ -550,23 +702,10 @@ export default {
       }
       return this.savedViewNotFound || !this.isSubscribedToSavedView;
     },
-    tabs() {
-      if (this.withTabs) {
-        return this.$options.issuableListTabs;
-      }
-      return [];
-    },
-    currentTabCount() {
-      return this.workItemsCount;
-    },
     preferencesChanged() {
-      if (!this.initialPreferences) return false;
-
       return preferencesChanged({
         currentPreferences: this.namespacePreferences,
-        baselinePreferences: this.isSavedView
-          ? this.initialViewDisplaySettings?.namespacePreferences
-          : this.initialPreferences,
+        baselinePreferences: this.initialViewDisplaySettings?.namespacePreferences,
       });
     },
     filtersChanged() {
@@ -578,7 +717,7 @@ export default {
     sortChanged() {
       return sortChanged({
         sortKey: this.sortKey,
-        baselineSortKey: this.isSavedView ? this.initialViewSortKey : this.initialSortKey,
+        baselineSortKey: this.initialViewSortKey,
       });
     },
     viewModeChanged() {
@@ -607,15 +746,34 @@ export default {
     showSaveChanges() {
       return this.savedView?.userPermissions?.updateSavedView && this.viewConfigChanged;
     },
-    isBulkEditDisabled() {
-      return this.showBulkEditSidebar || this.currentWorkItemsCount === 0;
+    showBulkEditButton() {
+      return this.allowBulkEditing && !this.showBulkEditSidebar && this.currentWorkItemsCount > 0;
     },
-    initialLoadWasFiltered() {
-      return this.filterTokens.length > 0;
+    isBulkEditing() {
+      return this.allowBulkEditing && this.showBulkEditSidebar;
+    },
+    hasActiveFilters() {
+      return !isEmpty(this.apiFilterParams);
+    },
+    boardGroupLimitWarning() {
+      return sprintf(
+        s__(
+          'WorkItemPlanningView|Boards show up to %{maxGroups} groups at a time. Showing the first %{maxGroups} of %{totalGroups}. %{linkStart}Choose groups%{linkEnd}',
+        ),
+        { maxGroups: MAX_VISIBLE_GROUPS, totalGroups: this.boardOverLimitGroupCount },
+      );
     },
     workItemTotalStateCount() {
       if (this.workItemsCount === null) {
-        return '';
+        return this.isBulkEditing
+          ? sprintf(__('%{count} selected'), { count: formatNumber(this.checkedVisibleCount) })
+          : '';
+      }
+      if (this.isBulkEditing) {
+        return sprintf(s__('WorkItem|%{totalCount} total · %{selectedCount} selected'), {
+          totalCount: formatNumber(this.workItemsCount),
+          selectedCount: formatNumber(this.checkedVisibleCount),
+        });
       }
       return n__('WorkItem|%d item', 'WorkItem|%d items', formatNumber(this.workItemsCount));
     },
@@ -623,15 +781,11 @@ export default {
       if (this.isBoardView) {
         return false;
       }
-      if (this.isEpicsList) {
-        return this.canBulkAdminEpic;
-      }
       if (!this.isGroup) {
         return this.canAdminIssue;
       }
-      // Groups require EE bulk edit feature, or CE planning view with projects
-      const hasCEBulkEdit = this.hasProjects && !this.hasEpicsFeature;
-      return this.canAdminIssue && (this.hasGroupBulkEditFeature || hasCEBulkEdit);
+      // Without epics, a group only has project-level work items to edit
+      return this.canAdminIssue && (this.hasEpicsFeature || this.hasProjects);
     },
     urlFilterParams() {
       return convertToUrlParams(this.filterTokens, {
@@ -655,18 +809,30 @@ export default {
         ...this.pageParams,
         iid: isIidSearch ? this.searchQuery.slice(1) : undefined,
         search: isIidSearch ? undefined : this.searchQuery,
-        excludeProjects: hasGroupFilter || this.isEpicsList,
+        excludeProjects: hasGroupFilter,
         includeDescendants: !hasGroupFilter,
         isGroup: this.isGroup,
-        excludeGroupWorkItems: this.isGroupIssuesList,
-        useWorkItemFeatures: Boolean(this.glFeatures.workItemFeaturesField),
       };
+    },
+    // Mirrors `includeAiSessions` in board_view, so a realtime match refreshes what the cards show.
+    // Signed-out users have no subscription, so there is no login check here.
+    matchQueryVariables() {
+      const includeAiSessions =
+        this.isBoardView &&
+        Boolean(this.glFeatures.planningViewBoardAiSessions) &&
+        this.duoRemoteFlowsAvailability;
+
+      return { ...this.queryVariables, ...(includeAiSessions && { includeAiSessions }) };
     },
     isSavedView() {
       return this.$route.name === ROUTES.savedView;
     },
-    isEpicsList() {
-      return this.workItemType === WORK_ITEM_TYPE_NAME_EPIC;
+    // Saved views keep display settings in a draft, and signed-out users cannot save them.
+    keepsDisplaySettingsLocal() {
+      return this.isSavedView || !this.isLoggedIn;
+    },
+    isSignedOutAllItems() {
+      return !this.isLoggedIn && !this.isSavedView;
     },
     urlParams() {
       return {
@@ -677,6 +843,7 @@ export default {
         last_page_size: this.pageParams.lastPageSize,
         page_after: this.pageParams.afterCursor ?? undefined,
         page_before: this.pageParams.beforeCursor ?? undefined,
+        [PARAM_GROUP_BY]: this.urlGroupBy,
       };
     },
     searchTokens() {
@@ -764,7 +931,7 @@ export default {
         },
       ];
 
-      if (this.isGroup && !this.isGroupIssuesList) {
+      if (this.isGroup) {
         tokens.push({
           order: 17,
           type: TOKEN_TYPE_GROUP,
@@ -869,47 +1036,45 @@ export default {
         ],
       });
 
-      if (this.hasIssueDateFilterFeature) {
-        tokens.push({
-          order: 18,
-          type: TOKEN_TYPE_CLOSED,
-          title: TOKEN_TITLE_CLOSED,
-          icon: 'history',
-          unique: true,
-          token: DateToken,
-          operators: OPERATORS_AFTER_BEFORE,
-        });
+      tokens.push({
+        order: 18,
+        type: TOKEN_TYPE_CLOSED,
+        title: TOKEN_TITLE_CLOSED,
+        icon: 'history',
+        unique: true,
+        token: DateToken,
+        operators: OPERATORS_AFTER_BEFORE,
+      });
 
-        tokens.push({
-          order: 19,
-          type: TOKEN_TYPE_CREATED,
-          title: TOKEN_TITLE_CREATED,
-          icon: 'history',
-          unique: true,
-          token: DateToken,
-          operators: OPERATORS_AFTER_BEFORE,
-        });
+      tokens.push({
+        order: 19,
+        type: TOKEN_TYPE_CREATED,
+        title: TOKEN_TITLE_CREATED,
+        icon: 'history',
+        unique: true,
+        token: DateToken,
+        operators: OPERATORS_AFTER_BEFORE,
+      });
 
-        tokens.push({
-          order: 20,
-          type: TOKEN_TYPE_DUE_DATE,
-          title: TOKEN_TITLE_DUE_DATE,
-          icon: 'calendar',
-          unique: true,
-          token: DateToken,
-          operators: OPERATORS_AFTER_BEFORE,
-        });
+      tokens.push({
+        order: 20,
+        type: TOKEN_TYPE_DUE_DATE,
+        title: TOKEN_TITLE_DUE_DATE,
+        icon: 'calendar',
+        unique: true,
+        token: DateToken,
+        operators: OPERATORS_AFTER_BEFORE,
+      });
 
-        tokens.push({
-          order: 21,
-          type: TOKEN_TYPE_UPDATED,
-          title: TOKEN_TITLE_UPDATED,
-          icon: 'history',
-          unique: true,
-          token: DateToken,
-          operators: OPERATORS_AFTER_BEFORE,
-        });
-      }
+      tokens.push({
+        order: 21,
+        type: TOKEN_TYPE_UPDATED,
+        title: TOKEN_TITLE_UPDATED,
+        icon: 'history',
+        unique: true,
+        token: DateToken,
+        operators: OPERATORS_AFTER_BEFORE,
+      });
 
       if (this.canReadCrmOrganization) {
         tokens.push({
@@ -967,9 +1132,25 @@ export default {
       // We should not be using ENUM and change the mount of work item type lists
       // with id instead since that is immutable
       const workItemTypeName = this.workItemType || WORK_ITEM_TYPE_NAME_ISSUE;
-      return this.getWorkItemTypeConfiguration(workItemTypeName)?.id || '';
+      const typeIdByName = this.getWorkItemTypeConfiguration(workItemTypeName)?.id;
+      if (typeIdByName) {
+        return typeIdByName;
+      }
+
+      // A namespace can rename the Issue type. The name lookup then misses, but the
+      // renamed type keeps the id of the system type it was converted from.
+      if (workItemTypeName === WORK_ITEM_TYPE_NAME_ISSUE) {
+        const issueTypeGid = convertToGraphQLId(TYPENAME_WORK_ITEMS_TYPE, 1);
+        return this.workItemTypesConfiguration?.find((type) => type?.id === issueTypeGid)?.id || '';
+      }
+
+      return '';
     },
     displaySettingsSoT() {
+      if (!this.isLoggedIn) {
+        return this.localDisplaySettings;
+      }
+
       return this.isSavedView
         ? {
             ...this.localDisplaySettings,
@@ -989,19 +1170,28 @@ export default {
     groupOrder() {
       return this.namespacePreferences.groupOrder ?? [];
     },
+    groupSort() {
+      return this.namespacePreferences.groupSort;
+    },
     visibleGroups() {
       return this.namespacePreferences.visibleGroups ?? null;
     },
     hiddenMetadataKeys() {
       return this.namespacePreferences.hiddenMetadataKeys ?? [];
     },
+    showEmptyGroups() {
+      return this.namespacePreferences.showEmptyGroups ?? true;
+    },
     savedViewId() {
       return convertToGraphQLId('WorkItems::SavedViews::SavedView', this.$route.params.view_id);
     },
+    // Ids can outlive their items, for example after a bulk edit or realtime refetch.
+    checkedVisibleCount() {
+      return this.checkedIssuableIds.filter((id) => this.currentWorkItemIds.includes(id)).length;
+    },
     allIssuablesChecked() {
       return (
-        this.currentWorkItemsCount > 0 &&
-        this.checkedIssuableIds.length === this.currentWorkItemsCount
+        this.currentWorkItemsCount > 0 && this.checkedVisibleCount === this.currentWorkItemsCount
       );
     },
     isInfoBannerVisible() {
@@ -1020,24 +1210,15 @@ export default {
       return convertToSearchQuery(this.filterTokens);
     },
     apiFilterParams() {
-      const params = convertToApiParams(this.filterTokens, {
+      return convertToApiParams(this.filterTokens, {
         hasCustomFieldsFeature: this.hasCustomFieldsFeature,
       });
-      if (params.types) {
-        params.workItemTypeIds = convertNumberToGid(params.types);
-        delete params.types;
-      }
-      if (params.not?.types) {
-        params.not.workItemTypeIds = convertNumberToGid(params.not.types);
-        delete params.not.types;
-      }
-      return params;
     },
     apiTypesArgument() {
       const singleWorkItemType = this.getWorkItemTypeConfiguration(this.workItemType)?.id;
-      const field = 'workItemTypeIds';
       return {
-        [field]: this.apiFilterParams[field] || singleWorkItemType || this.defaultWorkItemTypes,
+        workItemTypeIds:
+          this.apiFilterParams.workItemTypeIds || singleWorkItemType || this.defaultWorkItemTypes,
       };
     },
     showWorkItemByEmail() {
@@ -1048,25 +1229,12 @@ export default {
         hasBlockedIssuesFeature: this.hasBlockedIssuesFeature,
         hasIssuableHealthStatusFeature: this.hasIssuableHealthStatusFeature,
         hasIssueWeightsFeature: this.hasIssueWeightsFeature,
-        hasManualSort: !this.isEpicsList,
-        hasStatusFeature: this.hasStatusFeature && !this.isEpicsList && !this.isServiceDeskList,
+        hasStatusFeature: this.hasStatusFeature,
         hasStartDate: true,
-        hasPriority: !this.isEpicsList,
-        hasMilestoneDueDate: true,
-        hasLabelPriority: !this.isEpicsList,
-        hasWeight: !this.isEpicsList,
       });
-    },
-    preselectedWorkItemType() {
-      return this.isEpicsList ? WORK_ITEM_TYPE_NAME_EPIC : WORK_ITEM_TYPE_NAME_ISSUE;
     },
     canExport() {
       return !this.isGroup && this.isLoggedIn && this.currentWorkItemsCount > 0;
-    },
-    newIssueDropdownQueryVariables() {
-      return {
-        fullPath: this.rootPageFullPath,
-      };
     },
     showLimitWarningModal() {
       return Boolean(this.$route.query.sv_limit_id && !this.$route.query.sv_source_modal);
@@ -1076,11 +1244,11 @@ export default {
       // However, we need to show the button for CE groups with projects (!hasEpicsFeature indicates CE).
       return (this.isGroup && this.hasProjects && !this.hasEpicsFeature) || this.showNewWorkItem;
     },
-    showGroupNewWorkItem() {
-      return this.isGroupIssuesList && this.hasProjects;
-    },
     isServiceDeskList() {
       return this.workItemType === WORK_ITEM_TYPE_NAME_TICKET;
+    },
+    isTestCaseList() {
+      return this.workItemType === WORK_ITEM_TYPE_NAME_TEST_CASE;
     },
     viewDraftData() {
       return {
@@ -1096,6 +1264,23 @@ export default {
 
   watch: {
     $route(newValue, oldValue) {
+      let appliedUrlViewMode = false;
+      if (!this.isSavedView && newValue.fullPath !== oldValue.fullPath) {
+        const urlViewMode = parseViewModeParam(newValue.query);
+        if (!urlViewMode) {
+          this.addViewModeToUrl();
+        } else if (urlViewMode !== this.viewMode && this.isViewModeAvailable(urlViewMode)) {
+          this.applyViewMode(urlViewMode);
+          appliedUrlViewMode = true;
+        }
+        // Nothing else changed, so the filters, sort, page and detail panel stay as they are.
+        if (isEqual(omit(newValue.query, PARAM_VIEW_MODE), omit(oldValue.query, PARAM_VIEW_MODE))) {
+          if (appliedUrlViewMode) {
+            this.saveSessionFilters(this.filterTokens);
+          }
+          return;
+        }
+      }
       if (!newValue.query[DETAIL_VIEW_QUERY_PARAM_NAME]) {
         this.activeItem = null;
       }
@@ -1121,24 +1306,25 @@ export default {
         if (!onlyPaginationChanged) {
           this.updateData(getParameterByName(PARAM_SORT));
 
-          if (Object.keys(newValue.query).length === 0) {
+          if (this.shouldAddStateToken(newValue.query)) {
             this.addStateToken();
           }
+        }
+        if (appliedUrlViewMode) {
+          this.saveSessionFilters(this.filterTokens);
         }
       }
       if (this.isSavedView) {
         this.restoreViewDraft();
       }
     },
-    // Ensures the local visibility cache is seeded with the saved view's visibleGroups
-    visibleGroups: {
-      immediate: true,
-      handler(visibleGroups) {
-        this.$apollo.mutate({
-          mutation: updateVisibleGroupsMutation,
-          variables: { visibleGroups },
-        });
-      },
+    isIssueRepositioningDisabled(disabled) {
+      if (disabled && this.sortKey === RELATIVE_POSITION_ASC) {
+        this.showIssueRepositioningMessage();
+        this.sortKey = this.state === STATUS_CLOSED ? UPDATED_DESC : CREATED_DESC;
+      } else if (!disabled) {
+        this.dismissIssueRepositioningAlert();
+      }
     },
     eeSearchTokens() {
       if (this.isSavedView && Boolean(this.savedView)) {
@@ -1148,42 +1334,22 @@ export default {
     displaySettings: {
       immediate: true,
       handler(value) {
-        if (!this.initialPreferences && value) {
-          this.initialPreferences = {
-            commonPreferences: {
-              shouldOpenItemsInSidePanel: value.commonPreferences?.shouldOpenItemsInSidePanel,
-            },
-            namespacePreferences: {
-              hiddenMetadataKeys: value.namespacePreferences?.hiddenMetadataKeys ?? [],
-              visibleGroups: value.namespacePreferences?.visibleGroups ?? null,
-            },
-          };
-        }
         if (isEmpty(this.localDisplaySettings) || !this.isSavedView) {
           this.localDisplaySettings = { ...value };
         }
       },
     },
-    isDisplayDrawerOpen(isOpen) {
-      // The drawer is fixed, we need to keep its top edge aligned with the bottom of the
-      // search bar (which scrolls in-flow, then becomes the sticky filter bar) while it is open.
-      if (isOpen) {
-        this.updateDrawerTopOffset();
-        this.bindDrawerOffsetListeners();
-      } else {
-        this.unbindDrawerOffsetListeners();
-      }
-    },
-    isStickyHeaderVisible() {
-      if (this.isDisplayDrawerOpen) {
-        this.$nextTick(() => this.updateDrawerTopOffset());
-      }
-    },
     workItemTypesConfiguration(workItemTypesConfiguration) {
-      // When workItemTypesConfiguration becomes available and isSortKeyInitialized is still false,
-      // set it to true to prevent the loading indicator from showing indefinitely
-      if (workItemTypesConfiguration?.length > 0 && !this.isSortKeyInitialized && this.isLoggedIn) {
+      // Without a type id the preferences query stays skipped, so nothing else would end
+      // the loading state. With one, the query result sets isSortKeyInitialized.
+      if (
+        workItemTypesConfiguration?.length > 0 &&
+        !this.workItemTypeId &&
+        !this.isSortKeyInitialized &&
+        this.isLoggedIn
+      ) {
         this.isSortKeyInitialized = true;
+        this.addViewModeToUrl();
       }
 
       // TODO remove when we no longer need to convert old type[]=ISSUE params to new type[]=1 params
@@ -1223,31 +1389,79 @@ export default {
     if (this.$route.query.sv_not_found) {
       this.showSavedViewNotFoundModal = true;
     }
+
+    document.addEventListener('actioncable:reconnected', this.debouncedRefetchAfterReconnect);
+    document.addEventListener('visibilitychange', this.handleVisibilityChange);
   },
-  beforeDestroy() {
+  beforeUnmount() {
+    this.dismissIssueRepositioningAlert();
     setPageDefaultWidth();
-    this.unbindDrawerOffsetListeners();
+    this.debouncedProcessWorkItemChanges.cancel();
+    document.removeEventListener('actioncable:reconnected', this.debouncedRefetchAfterReconnect);
+    this.debouncedRefetchAfterReconnect.cancel();
+    document.removeEventListener('visibilitychange', this.handleVisibilityChange);
+    this.workItemChangesSubscription?.unsubscribe();
+    this.unsubscribeFromSavedViewChanges();
   },
 
-  created() {
+  async created() {
     if (this.isSavedView) {
       this.pageParams = getInitialPageParams(this.pageSize);
     } else {
-      const hasUrlQuery = Object.keys(this.$route.query).length > 0;
-
       this.updateData(getParameterByName(PARAM_SORT));
 
-      if (!hasUrlQuery) {
+      if (this.shouldAddStateToken(this.$route.query)) {
         this.addStateToken();
       }
     }
     this.autocompleteCache = new AutocompleteCache();
-    this.releasesCache = [];
-    this.areReleasesFetched = false;
-    this.drawerOffsetFrameId = null;
+    // Anonymous users never fetch displaySettings (see its `skip`), so there's no
+    // preferences query to wait on — the answer ("no persisted visibleGroups") is
+    // already known.
+    if (!this.isLoggedIn) {
+      this.preferencesLoaded = true;
+    }
+    if (this.isSignedOutAllItems) {
+      this.localDisplaySettings = getSignedOutDisplaySettings(this.rootPageFullPath);
+    }
+    // The types are provided above the keyed router-view, so on a remount they are already
+    // resolved and the watcher never fires. With no type id the preferences query stays
+    // skipped, so nothing else would ever clear the loading state of the list or the board.
+    if (this.isLoggedIn && this.workItemTypesConfiguration?.length > 0 && !this.workItemTypeId) {
+      this.isSortKeyInitialized = true;
+      this.preferencesLoaded = true;
+      this.addViewModeToUrl();
+    }
+    this.pendingWorkItemChanges = new Map();
+    this.pendingCountRefresh = null;
+    this.workItemChangesSubscription = null;
+    this.savedViewChangesSubscription = null;
+    this.debouncedProcessWorkItemChanges = debounce(
+      this.processWorkItemChanges,
+      REALTIME_DEBOUNCE_MS,
+    );
+    this.debouncedRefetchAfterReconnect = debounce(
+      this.refetchAfterReconnect,
+      REALTIME_DEBOUNCE_MS,
+    );
+    if (this.isInitialViewModeKnown) {
+      await this.waitForMetadata();
+      if (!this.isViewModeAvailable(this.viewMode)) {
+        this.viewMode = VIEW_MODE_LIST;
+      }
+    }
+    // Otherwise the preferences query result settles the view mode and writes the URL.
+    if (!this.isLoggedIn || this.hasUrlViewMode || planningViewAllItemsFilters.value) {
+      this.addViewModeToUrl();
+    }
   },
 
   methods: {
+    isViewModeAvailable(viewMode) {
+      if (viewMode === VIEW_MODE_BOARD) return this.isPlanningViewBoardEnabled;
+      if (viewMode === VIEW_MODE_TABLE) return this.isPlanningViewTableEnabled;
+      return true;
+    },
     saveSessionFilters(tokens) {
       if (this.isSavedView) {
         setSavedViewSessionFilters(this.$route.params.view_id, tokens);
@@ -1260,13 +1474,26 @@ export default {
         });
       }
     },
-    handleToggleViewMode(newViewMode) {
+    applyViewMode(newViewMode) {
       this.viewMode = newViewMode;
-      if (this.isSavedView) {
-        this.persistSavedViewDraft();
-      } else {
-        this.saveSessionFilters(this.filterTokens);
+      this.displayDrawerPage = DISPLAY_SETTINGS_PAGE_ROOT;
+      if (newViewMode === VIEW_MODE_BOARD) {
+        this.showBulkEditSidebar = false;
+        this.checkedIssuableIds = [];
       }
+    },
+    handleToggleViewMode(newViewMode) {
+      this.trackEvent('switch_view_mode_on_work_item_planning_view', { label: newViewMode });
+      this.applyViewMode(newViewMode);
+      this.updateNamespacePreferences({
+        ...this.namespacePreferences,
+        viewMode: newViewMode,
+      });
+      if (this.isSavedView) {
+        return;
+      }
+      this.updateRouterQueryParams();
+      this.saveSessionFilters(this.filterTokens);
     },
     handleSetActiveItem(item) {
       this.activeItem = item;
@@ -1275,9 +1502,9 @@ export default {
       this.currentWorkItemsCount = count;
       this.currentWorkItemIds = ids;
     },
-    handleNamespaceDataLoaded({ namespaceName, data }) {
+    handleNamespaceDataLoaded({ namespaceName }) {
       this.namespaceName = namespaceName;
-      document.title = this.calculateDocumentTitle(data);
+      document.title = this.calculateDocumentTitle();
     },
     deleteItem() {
       this.activeItem = null;
@@ -1285,9 +1512,8 @@ export default {
     },
     handleWorkItemUpdated(workItem) {
       this.handleStatusChange(workItem);
-      if (this.isBoardView) {
-        this.boardUpdatedItem = workItem;
-      }
+      // Set in every view mode, so a board that mounts later knows what the panel loaded.
+      this.boardUpdatedItem = workItem;
     },
     handleStatusChange(workItem) {
       if (this.state === STATUS_ALL) {
@@ -1299,70 +1525,21 @@ export default {
         this.refetchItems({ refetchCounts: true });
       }
     },
-    toggleStickyHeader(isVisible) {
-      this.isStickyHeaderVisible = isVisible;
-    },
     toggleDisplayDrawer() {
+      this.displayDrawerPage = DISPLAY_SETTINGS_PAGE_ROOT;
       this.isDisplayDrawerOpen = !this.isDisplayDrawerOpen;
     },
-    updateDrawerTopOffset() {
-      // Keep the drawer in its original position on mobile
-      if (PanelBreakpointInstance.getBreakpointSize() === 'xs') {
-        this.drawerTopOffset = '';
-        return;
-      }
-      // Anchor the fixed drawer to the bottom of the search bar that is on screen (either sticky or not)
-      const el = this.isStickyHeaderVisible
-        ? this.$refs.stickyFilteredSearchBar?.$el
-        : this.$refs.filteredSearchBar?.$el;
-      if (!el) {
-        return;
-      }
-      // While the sticky search bar slides in it has a transform applied, which skews
-      // getBoundingClientRect and makes the drawer overlap it. `top` and offsetHeight are layout
-      // values unaffected by the transform, so measure the resting bottom from those instead. The
-      // sticky bar is fixed relative to `.panel-content` (same containing block as the drawer), so
-      // its `top` is already panel-relative and needs no further adjustment.
-      if (this.isStickyHeaderVisible) {
-        const stickyEl = el.closest('.sticky-filter') || el;
-        const stickyBottom =
-          (parseFloat(getComputedStyle(stickyEl).top) || 0) + stickyEl.offsetHeight;
-        this.drawerTopOffset = `${Math.max(Math.round(stickyBottom) + 8, 0)}px`;
-        return;
-      }
-      // Need to measure drawer's position based on the `.panel-content`, not the whole viewport.
-      // Here we subtract the difference so the drawer's top edge lines up with the
-      // search bar's bottom regardless of the containing block.
-      const containingBlock = el.closest('.panel-content');
-      const offsetTop = containingBlock ? containingBlock.getBoundingClientRect().top : 0;
-      const scroller = el.closest('.panel-content-inner');
-      const bottom = el.getBoundingClientRect().bottom + (scroller ? scroller.scrollTop : 0);
-
-      this.drawerTopOffset = `${Math.max(Math.round(bottom - offsetTop) + 8, 0)}px`;
+    openGroupByDisplaySettings() {
+      this.displayDrawerPage = DISPLAY_SETTINGS_PAGE_GROUP_BY;
+      this.isDisplayDrawerOpen = true;
     },
-    scheduleDrawerOffsetUpdate() {
-      if (this.drawerOffsetFrameId) {
-        return;
-      }
-      this.drawerOffsetFrameId = window.requestAnimationFrame(() => {
-        this.drawerOffsetFrameId = null;
-        this.updateDrawerTopOffset();
-      });
+    openDisplaySettings() {
+      this.displayDrawerPage = DISPLAY_SETTINGS_PAGE_ROOT;
+      this.isDisplayDrawerOpen = true;
     },
-    bindDrawerOffsetListeners() {
-      // The offset is anchored to the bar's resting position, so scrolling never changes it.
-      // Only resize and the mobile/desktop breakpoint move the bar, so we listen for those.
-      // (The sticky handoff is handled separately by the `isStickyHeaderVisible` watcher.)
-      window.addEventListener('resize', this.scheduleDrawerOffsetUpdate, { passive: true });
-      PanelBreakpointInstance.addBreakpointListener(this.scheduleDrawerOffsetUpdate);
-    },
-    unbindDrawerOffsetListeners() {
-      window.removeEventListener('resize', this.scheduleDrawerOffsetUpdate);
-      PanelBreakpointInstance.removeBreakpointListener(this.scheduleDrawerOffsetUpdate);
-      if (this.drawerOffsetFrameId) {
-        window.cancelAnimationFrame(this.drawerOffsetFrameId);
-        this.drawerOffsetFrameId = null;
-      }
+    closeDisplayDrawer() {
+      this.isDisplayDrawerOpen = false;
+      this.displayDrawerPage = DISPLAY_SETTINGS_PAGE_ROOT;
     },
     getFilterTokensFromSavedView(savedViewFilters) {
       const tokens = getSavedViewFilterTokens(savedViewFilters, {
@@ -1374,14 +1551,19 @@ export default {
       const filteredTokens = tokens.filter(
         (token) => availableTokenTypes.includes(token.type) || token.type === FILTERED_SEARCH_TERM,
       );
-      return convertLegacyTypeFormat(filteredTokens, this.getWorkItemTypeConfiguration);
+      // Group `||` and `!=` tokens the same way the URL path does, otherwise the filter bar
+      // re-emits them as arrays and the saved view never compares equal to its baseline again.
+      return groupMultiSelectFilterTokens(
+        convertLegacyTypeFormat(filteredTokens, this.getWorkItemTypeConfiguration),
+        this.searchTokens,
+      );
     },
     handleSavedViewNotFound() {
-      this.$router.push({ name: ROUTES.index, query: { sv_not_found: true } });
+      this.$router.replace({ name: ROUTES.index, query: { sv_not_found: true } });
     },
     async handleUnsubscribedSavedView(savedView, { count, limit }) {
       if (count >= limit) {
-        this.$router.push({
+        this.$router.replace({
           name: ROUTES.index,
           query: { sv_limit_id: savedView.id, sv_source_modal: this.subscribeFromModal },
         });
@@ -1438,25 +1620,12 @@ export default {
       const draft = getSavedViewDraft(this.draftStorageContext);
       if (!draft) return;
 
-      const isDraftBoardModeUnavailable =
-        draft.viewMode === VIEW_MODE_BOARD && !this.isPlanningViewBoardEnabled;
-
       this.sortKey = draft.sortKey;
       this.localDisplaySettings = draft.displaySettings;
-      // A genuinely inaccessible board saved view is already redirected to "not found" by
-      // the savedView query result handler, so an unavailable board draft here means the
-      // persisted view itself is a list view with a stale/invalid draft view mode.
-      this.viewMode = isDraftBoardModeUnavailable ? VIEW_MODE_LIST : draft.viewMode;
-    },
-    handleClickTab(state) {
-      if (this.state === state) {
-        return;
-      }
-
-      this.state = state;
-      this.pageParams = getInitialPageParams(this.pageSize);
-
-      this.updateRouterQueryParams();
+      // If the board itself were unavailable we'd already have been redirected to "not found"
+      // earlier. So getting here with an unavailable board draft means the saved view is
+      // actually a list view with some stale, invalid board draft data left over.
+      this.viewMode = this.isViewModeAvailable(draft.viewMode) ? draft.viewMode : VIEW_MODE_LIST;
     },
     navigateToAllItems() {
       let query;
@@ -1472,21 +1641,11 @@ export default {
           first_page_size: DEFAULT_PAGE_SIZE,
         };
       }
-      this.$router.push({ name: ROUTES.index, query }).catch((error) => {
-        if (error.name !== 'NavigationDuplicated') {
-          throw error;
-        }
-      });
+      this.$router.push({ name: ROUTES.index, query }).catch(ignoreDuplicateNavigation);
     },
     updateDocumentTitle() {
       if (this.isSavedView && this.savedView?.name && this.namespaceName) {
-        const middleCrumb = this.namespaceName;
-        const savedViewName =
-          this.isSavedView && this.savedView?.name?.trim() ? this.savedView.name.trim() : '';
-        const prefix = savedViewName
-          ? `${savedViewName} · ${s__('WorkItem|Work items')}`
-          : s__('WorkItem|Work items');
-        document.title = `${prefix} · ${middleCrumb} · GitLab`;
+        document.title = this.calculateDocumentTitle();
       }
     },
     async updateView() {
@@ -1569,13 +1728,29 @@ export default {
     checkIfStateTokenExists() {
       return this.filterTokens.some((filterToken) => filterToken.type === TOKEN_TYPE_STATE);
     },
+    shouldAddStateToken(query) {
+      // A URL without `state` still filters to Open, so show that token next to any other filter.
+      return (
+        isEmpty(omit(query, PARAM_VIEW_MODE)) ||
+        (!query[PARAM_STATE] && this.filterTokens.length > 0)
+      );
+    },
     showIssueRepositioningMessage() {
-      createAlert({
+      this.dismissIssueRepositioningAlert();
+      this.issueRepositioningAlert = createAlert({
         message: s__(
           'WorkItems|Sort order rebalancing in progress. Reordering is temporarily disabled.',
         ),
         variant: VARIANT_INFO,
+        dismissible: false,
+        onDismiss: () => {
+          this.issueRepositioningAlert = null;
+        },
       });
+    },
+    dismissIssueRepositioningAlert() {
+      this.issueRepositioningAlert?.dismiss();
+      this.issueRepositioningAlert = null;
     },
     updateData(sort) {
       const firstPageSize = getParameterByName(PARAM_FIRST_PAGE_SIZE);
@@ -1587,10 +1762,12 @@ export default {
       if (this.isIssueRepositioningDisabled && sortKey === RELATIVE_POSITION_ASC) {
         this.showIssueRepositioningMessage();
         sortKey = state === STATUS_CLOSED ? UPDATED_DESC : CREATED_DESC;
+      } else if (sortKey !== RELATIVE_POSITION_ASC && sortKey !== this.sortKey) {
+        this.dismissIssueRepositioningAlert();
       }
 
       let tokens = getFilterTokens(window.location.search, {
-        includeStateToken: !this.withTabs,
+        includeStateToken: true,
         hasCustomFieldsFeature: this.hasCustomFieldsFeature,
         convertTypeTokens: true,
       });
@@ -1644,19 +1821,12 @@ export default {
     async fetchReleases(search) {
       await this.waitForMetadata();
 
-      if (this.areReleasesFetched) {
-        const data = search
-          ? fuzzaldrinPlus.filter(this.releasesCache, search, { key: 'tag' })
-          : this.releasesCache.slice(0, 10);
-        return Promise.resolve(data);
-      }
-
-      return axios
-        .get(this.releasesPath)
-        .then(({ data }) => {
-          this.releasesCache = data;
-          this.areReleasesFetched = true;
-          return data.slice(0, 10);
+      return this.autocompleteCache
+        .fetch({
+          url: this.releasesPath,
+          cacheName: 'releases',
+          searchProperty: 'tag',
+          search,
         })
         .catch(() => {
           this.error = s__('WorkItem|Something went wrong while fetching items. Please try again.');
@@ -1750,12 +1920,20 @@ export default {
       }
     },
     persistSavedViewDraft() {
+      if (!this.isSavedView) return;
+
       if (!this.viewConfigChanged) {
         clearSavedViewDraft(this.draftStorageContext);
         return;
       }
 
       saveSavedViewDraft(this.draftStorageContext, this.viewDraftData);
+    },
+    async startBulkEdit() {
+      this.showBulkEditSidebar = true;
+      // The Bulk edit button unmounts on click, so move focus before it falls to the body.
+      await this.$nextTick();
+      this.$refs.selectAllCheckbox.$el.querySelector('input').focus();
     },
     handleAllIssuablesCheckedInput(value) {
       if (value) {
@@ -1775,54 +1953,91 @@ export default {
         },
       };
       this.persistSavedViewDraft();
+      this.storeSignedOutSettings();
+    },
+    handleLocalCommonPreferencesUpdate(newPreferences) {
+      this.localDisplaySettings = {
+        ...this.localDisplaySettings,
+        commonPreferences: {
+          ...this.localDisplaySettings.commonPreferences,
+          ...newPreferences,
+        },
+      };
+      this.storeSignedOutSettings();
+    },
+    storeSignedOutSettings() {
+      if (this.isSignedOutAllItems) {
+        saveSignedOutDisplaySettings(this.rootPageFullPath, this.localDisplaySettings);
+      }
+    },
+    updateNamespacePreferences(newSettings) {
+      if (this.keepsDisplaySettingsLocal) {
+        this.handleLocalDisplayPreferencesUpdate(newSettings);
+        return;
+      }
+
+      this.persistNamespaceDisplaySettings(newSettings);
+    },
+    handleGroupByChange(groupBy) {
+      this.showBulkEditSidebar = false;
+      this.checkedIssuableIds = [];
+      const query = {
+        ...omit(this.$route.query, [PARAM_PAGE_AFTER, PARAM_PAGE_BEFORE, PARAM_LAST_PAGE_SIZE]),
+        sort: urlSortParams[this.sortKey],
+        [PARAM_GROUP_BY]: groupBy === GROUP_BY_NONE ? undefined : groupBy,
+        [DETAIL_VIEW_QUERY_PARAM_NAME]:
+          getParameterByName(DETAIL_VIEW_QUERY_PARAM_NAME, undefined, { preservePlus: true }) ??
+          undefined,
+      };
+      this.$router.push({ query }).catch(ignoreDuplicateNavigation);
     },
     handleToggleGroupCollapse(groupId) {
       const current = this.namespacePreferences.collapsedGroups ?? [];
       const collapsedGroups = current.includes(groupId)
         ? current.filter((id) => id !== groupId)
         : [...current, groupId];
-      const newSettings = { ...this.namespacePreferences, collapsedGroups };
 
-      if (this.isSavedView) {
-        this.handleLocalDisplayPreferencesUpdate(newSettings);
-        return;
-      }
-
-      this.persistNamespaceDisplaySettings(newSettings);
+      this.updateNamespacePreferences({ ...this.namespacePreferences, collapsedGroups });
     },
+    // A drag or Move left/right only means anything under Manual sort, so switch to it —
+    // otherwise the very next Ascending/Descending render would undo the reorder.
     handleReorderGroups(groupOrder) {
-      const newSettings = { ...this.namespacePreferences, groupOrder };
-
-      if (this.isSavedView) {
-        this.handleLocalDisplayPreferencesUpdate(newSettings);
-        return;
-      }
-
-      this.persistNamespaceDisplaySettings(newSettings);
+      this.updateNamespacePreferences({
+        ...this.namespacePreferences,
+        groupOrder,
+        groupSort: GROUP_SORT.MANUAL,
+      });
+    },
+    handleHideGroup(visibleGroups) {
+      this.updateNamespacePreferences({ ...this.namespacePreferences, visibleGroups });
+    },
+    handleUpdateTableSettings(settings) {
+      this.updateNamespacePreferences({ ...this.namespacePreferences, ...settings });
     },
     async persistNamespaceDisplaySettings(displaySettings) {
-      if (!this.isLoggedIn) {
-        return;
-      }
-
       try {
-        await updateNamespaceDisplaySettings({
+        await persistMetadataPreference({
           apolloClient: this.$apollo,
-          namespacePath: this.rootPageFullPath,
+          namespace: this.rootPageFullPath,
           workItemTypeId: this.workItemTypeId,
-          isSavedView: this.isSavedView,
+          userPreferencesOnly: this.isSavedView,
           sort: this.sortKey,
           displaySettings,
         });
       } catch (error) {
-        createAlert({
-          message: __('Something went wrong while saving the preference.'),
-          captureError: true,
-          error,
-        });
+        alertPreferenceError(error);
       }
     },
-    updateRouterQueryParams() {
+    addViewModeToUrl() {
+      if (this.isSavedView || this.$route.query[PARAM_VIEW_MODE] === this.viewMode) {
+        return;
+      }
+
+      this.$router
+        .replace({ query: { ...this.$route.query, [PARAM_VIEW_MODE]: this.viewMode } })
+        .catch(ignoreDuplicateNavigation);
+    },
+    updateRouterQueryParams({ replace = false } = {}) {
       if (this.isSavedView) {
         return;
       }
@@ -1832,6 +2047,7 @@ export default {
       // close an open detail panel.
       const query = {
         ...this.urlParams,
+        [PARAM_VIEW_MODE]: this.viewMode,
         [DETAIL_VIEW_QUERY_PARAM_NAME]:
           getParameterByName(DETAIL_VIEW_QUERY_PARAM_NAME, undefined, { preservePlus: true }) ??
           undefined,
@@ -1841,11 +2057,9 @@ export default {
           }) ?? undefined,
       };
 
-      this.$router.push({ query }).catch((error) => {
-        if (error.name !== 'NavigationDuplicated') {
-          throw error;
-        }
-      });
+      const navigation = replace ? this.$router.replace({ query }) : this.$router.push({ query });
+
+      navigation.catch(ignoreDuplicateNavigation);
     },
     handleFilter(tokens) {
       const previousQueryVariables = this.queryVariables;
@@ -1854,6 +2068,7 @@ export default {
       this.hasStateToken = this.checkIfStateTokenExists();
       this.updateState(tokens);
       this.pageParams = getInitialPageParams(this.pageSize);
+      this.checkedIssuableIds = [];
 
       this.updateRouterQueryParams();
       this.saveSessionFilters(tokens);
@@ -1862,20 +2077,30 @@ export default {
         this.persistSavedViewDraft();
       }
 
-      // onFilter fires on every search submit (search icon / Enter). When the
+      // on-filter fires on every search submit (search icon / Enter). When the
       // variables change, Apollo re-runs the list query on its own. When they
       // don't, force a reload so the query still re-runs on every submit.
       if (isEqual(previousQueryVariables, this.queryVariables)) {
         this.refetchItems({ refetchCounts: true });
       }
     },
-    handleSetPageParams(pageParams) {
+    handleSetPageParams(pageParams, { replace = false } = {}) {
       this.pageParams = pageParams;
-      this.updateRouterQueryParams();
+      // Bulk edit only acts on the visible page, so a selection can't carry over.
+      this.checkedIssuableIds = [];
+      this.updateRouterQueryParams({ replace });
     },
-    handleSort(sortKey) {
+    async handleSort(sortKey) {
       if (this.effectiveSortKey === sortKey) {
         return;
+      }
+
+      if (sortKey !== RELATIVE_POSITION_ASC) {
+        this.dismissIssueRepositioningAlert();
+      }
+
+      if (this.metadataLoading) {
+        await this.waitForMetadata();
       }
 
       if (this.isIssueRepositioningDisabled && sortKey === RELATIVE_POSITION_ASC) {
@@ -1885,6 +2110,7 @@ export default {
 
       this.sortKey = sortKey;
       this.pageParams = getInitialPageParams(this.pageSize);
+      this.checkedIssuableIds = [];
 
       if (this.isLoggedIn) {
         this.saveSortPreference(sortKey);
@@ -1918,16 +2144,19 @@ export default {
     },
     handleBoardWorkItemCreated() {
       this.$apollo.queries.workItemsCount.refetch();
+      this.$apollo.queries.hasWorkItems.refetch();
     },
-    async refetchItems({ refetchCounts = false }) {
+    // `cause` is set only by the realtime paths below, so a user-driven refetch (creating an
+    // item, changing filters, ...) stays untagged in the request logs.
+    async refetchItems({ refetchCounts = false, cause } = {}) {
+      if (cause) {
+        markRealtimeRefetch(cause);
+      }
       if (refetchCounts) {
         this.$apollo.queries.workItemsCount.refetch();
         this.$apollo.queries.hasWorkItems.refetch();
       }
       this.handleEvictCache();
-    },
-    extractProjects(data) {
-      return data?.group?.projects?.nodes;
     },
     resetToDefaultView() {
       this.filterTokens = [
@@ -1943,23 +2172,21 @@ export default {
       this.pageParams = getInitialPageParams(this.pageSize);
       this.sortKey = CREATED_DESC;
 
-      this.$router.push({ name: ROUTES.index, query: this.urlParams }).catch((error) => {
-        if (error.name !== 'NavigationDuplicated') {
-          throw error;
-        }
-      });
+      this.$router
+        .push({ name: ROUTES.index, query: this.urlParams })
+        .catch(ignoreDuplicateNavigation);
     },
-    calculateDocumentTitle(data) {
-      const middleCrumb = data.namespace.name;
+    calculateDocumentTitle() {
+      const middleCrumb = this.namespaceName;
       if (this.isServiceDeskList) {
         return `${__('Service Desk')} · ${middleCrumb} · GitLab`;
+      }
+      if (this.isTestCaseList) {
+        return `${__('Test cases')} · ${middleCrumb} · GitLab`;
       }
       const savedViewName = this.isSavedView && this.savedView?.name?.trim();
       if (savedViewName) {
         return `${savedViewName} · ${s__('WorkItem|Work items')} · ${middleCrumb} · GitLab`;
-      }
-      if (this.isGroup && this.isEpicsList) {
-        return `${__('Epics')} · ${middleCrumb} · GitLab`;
       }
       return `${s__('WorkItem|Work items')} · ${middleCrumb} · GitLab`;
     },
@@ -1973,20 +2200,241 @@ export default {
         this.handleEvictCache();
       }
     },
+    subscribeToWorkItemChanges(namespaceId) {
+      if (this.workItemChangesSubscription || !namespaceId || !this.isLoggedIn) {
+        return;
+      }
+
+      this.workItemChangesSubscription = this.$apollo
+        .subscribe({
+          query: namespaceWorkItemChangesSubscription,
+          variables: { namespaceId },
+        })
+        .subscribe({
+          // TODO: Remove this null check. Subscriptions no longer start with a null payload.
+          // https://gitlab.com/gitlab-org/gitlab/-/work_items/629373
+          next: ({ data }) => this.recordWorkItemChange(data?.namespaceWorkItemChanges),
+          error: (error) => Sentry.captureException(error),
+        });
+    },
+    // No next handler needed: Apollo caches the payload by __typename/id,
+    // so the savedView query re-emits and its result hook re-applies the config.
+    subscribeToSavedViewChanges(savedViewId) {
+      if (!this.isLoggedIn) {
+        return;
+      }
+      if (this.savedViewChangesSubscription?.savedViewId === savedViewId) {
+        return;
+      }
+
+      this.unsubscribeFromSavedViewChanges();
+      const subscription = this.$apollo
+        .subscribe({
+          query: workItemSavedViewUpdatedSubscription,
+          variables: { savedViewId },
+        })
+        .subscribe({
+          error: (error) => Sentry.captureException(error),
+        });
+      this.savedViewChangesSubscription = { savedViewId, subscription };
+    },
+    unsubscribeFromSavedViewChanges() {
+      this.savedViewChangesSubscription?.subscription.unsubscribe();
+      this.savedViewChangesSubscription = null;
+    },
+    // A reconnect doesn't replay what was missed while disconnected, so the list can look live
+    // but be stale. Reload everything rather than working out what changed.
+    refetchAfterReconnect() {
+      this.refetchItems({ refetchCounts: true, cause: 'reconnect' });
+      if (this.isSavedView) {
+        this.$apollo.queries.savedView.refetch();
+      }
+    },
+    // Events arrive for every work item in the namespace and its descendants, so a bulk edit can
+    // fire many changes at once — buffer them and process together instead of one at a time.
+    recordWorkItemChange(change) {
+      if (!change?.workItemId) {
+        return;
+      }
+
+      const { workItemId, action } = change;
+      this.pendingWorkItemChanges.set(
+        workItemId,
+        mergeWorkItemChangeAction(this.pendingWorkItemChanges.get(workItemId), action),
+      );
+      this.debouncedProcessWorkItemChanges();
+    },
+    async processWorkItemChanges() {
+      try {
+        const changes = new Map(this.pendingWorkItemChanges);
+        this.pendingWorkItemChanges.clear();
+
+        const { created, updated, deleted } = groupWorkItemChanges(changes);
+        const client = this.$apollo.provider.defaultClient;
+        const { cache } = client;
+
+        const visibleDeleted = deleted.filter((id) => isWorkItemCached(cache, id));
+        const visibleUpdated = updated.filter((id) => isWorkItemCached(cache, id));
+        // Boards and grouped lists don't show one page at a time: they join every page
+        // together, so a new item could always end up visible there.
+        const canShowNewItems = this.isBoardView || this.isListGrouped || this.isViewingFirstPage;
+        const checkableCreated = canShowNewItems ? created : [];
+
+        // Close the drawer before evicting, otherwise its query reads an incomplete work item.
+        if (this.activeItem && visibleDeleted.includes(this.activeItem.id)) {
+          this.activeItem = null;
+          await this.$nextTick();
+        }
+
+        let needsListRefetch = false;
+        if (checkableCreated.length > 0 || visibleUpdated.length > 0) {
+          try {
+            const matches = await findMatchingWorkItems({
+              client,
+              queryVariables: this.matchQueryVariables,
+              ids: [...checkableCreated, ...visibleUpdated],
+            });
+
+            if (matches === null) {
+              // Too many changed items to check in one go — treat it as a bulk change and reload.
+              needsListRefetch = true;
+            } else {
+              const isMatched = (id) => matches.some((node) => node.id === id);
+
+              // Boards move and insert their own matched cards below instead of reloading.
+              if (this.isBoardView) {
+                this.boardRealtimeMatches = {
+                  created: matches.filter((node) => checkableCreated.includes(node.id)),
+                  updated: matches.filter((node) => visibleUpdated.includes(node.id)),
+                };
+              } else {
+                needsListRefetch = checkableCreated.some((id) => isMatched(id));
+                if (this.isListGrouped) {
+                  this.groupedListRealtimeUpdates = matches.filter((node) =>
+                    visibleUpdated.includes(node.id),
+                  );
+                }
+              }
+
+              // A match already patched the item for free; a miss means it no longer belongs in
+              // the current filters, so it needs to leave every cached page and board column.
+              visibleUpdated
+                .filter((id) => !isMatched(id))
+                .forEach((id) => removeWorkItemFromNamespaceLists(cache, this.namespaceId, id));
+            }
+          } catch (error) {
+            // No answer means the changed items won't reflect correctly until the next event or
+            // a reconnect, but the deletions and counts below still need handling.
+            Sentry.captureException(error);
+          } finally {
+            dropMatchCacheEntries(cache, this.namespaceId);
+          }
+        }
+
+        if (needsListRefetch) {
+          this.refetchItems({ refetchCounts: true, cause: 'refetch' });
+          return;
+        }
+
+        if (visibleDeleted.length > 0) {
+          visibleDeleted.forEach((id) => evictWorkItem(cache, id));
+          cache.gc();
+        }
+
+        // A change we ignored can still move the counts, and the payload doesn't say which
+        // fields changed, so counts always refresh.
+        this.refreshCountsAfterChanges({
+          includeHasWorkItems: created.length > 0 || deleted.length > 0,
+        });
+      } catch (error) {
+        Sentry.captureException(error);
+      }
+    },
+    // Nobody sees the counts in a background tab, and a busy namespace can send events all day,
+    // so a hidden tab only remembers that its counts are stale and refreshes them once it is
+    // shown again.
+    refreshCountsAfterChanges({ includeHasWorkItems }) {
+      if (document.hidden) {
+        this.pendingCountRefresh = {
+          includeHasWorkItems: Boolean(
+            this.pendingCountRefresh?.includeHasWorkItems || includeHasWorkItems,
+          ),
+        };
+        return;
+      }
+
+      this.pendingCountRefresh = null;
+      // Using `refetchQueries` instead of a single query's `.refetch()` also catches every board
+      // column's own count query.
+      markRealtimeRefetch('count', COUNT_OPERATIONS);
+      const client = this.$apollo.provider.defaultClient;
+      // Apollo warns about an included query that nothing runs, so the board totals query is only
+      // included while a column runs it. In CE it is the count query itself.
+      const totalsOperation = getOperationName(boardColumnTotalsQuery);
+      const totalsRunning = [...client.getObservableQueries().values()].some(
+        ({ queryName }) => queryName === totalsOperation,
+      );
+      const include = [getWorkItemsCountOnlyQuery];
+      if (totalsRunning && boardColumnTotalsQuery !== getWorkItemsCountOnlyQuery) {
+        include.push(boardColumnTotalsQuery);
+      }
+      client.refetchQueries({ include });
+      if (includeHasWorkItems) {
+        this.$apollo.queries.hasWorkItems.refetch();
+      }
+    },
+    handleVisibilityChange() {
+      if (!document.hidden && this.pendingCountRefresh) {
+        this.refreshCountsAfterChanges(this.pendingCountRefresh);
+      }
+    },
     handleEvictCache() {
-      const { cache } = this.$apollo.provider.defaultClient;
-      cache.evict({
-        id: cache.identify({ __typename: TYPENAME_NAMESPACE, id: this.namespaceId }),
-        fieldName: 'workItems',
-      });
-      cache.gc();
+      evictNamespaceWorkItems(this.$apollo.provider.defaultClient.cache, this.namespaceId);
     },
   },
 };
 </script>
 
 <template>
-  <div class="planning-view">
+  <index-layout
+    :heading="pageHeading"
+    page-heading-sr-only
+    class="planning-view"
+    :class="{ 'planning-view-board': isBoardView }"
+  >
+    <panel-actions-portal v-if="!(isServiceDeskList || isTestCaseList)">
+      <create-work-item-modal
+        v-if="showProjectNewWorkItem"
+        :creation-context="$options.CREATION_CONTEXT_LIST_ROUTE"
+        :full-path="rootPageFullPath"
+        :hide-namespace-selector="!isGroup"
+        :is-group="isGroup"
+        :create-source="$options.WORK_ITEM_CREATE_SOURCES.WORK_ITEM_LIST"
+        button-size="small"
+        @work-item-created="handleWorkItemCreated"
+      />
+      <list-actions
+        :can-export="canExport"
+        :show-work-item-by-email-button="showWorkItemByEmail"
+        :work-item-count="workItemsCount"
+        :query-variables="csvExportQueryVariables"
+        :full-path="rootPageFullPath"
+        :url-params="urlParams"
+      />
+    </panel-actions-portal>
+    <panel-actions-portal v-else-if="isTestCaseList && showProjectNewWorkItem && canCreateTestCase">
+      <create-work-item-modal
+        button-size="small"
+        :create-source="$options.WORK_ITEM_CREATE_SOURCES.WORK_ITEM_LIST"
+        :creation-context="$options.CREATION_CONTEXT_LIST_ROUTE"
+        :full-path="rootPageFullPath"
+        hide-namespace-selector
+        hide-type-selector
+        :preselected-work-item-type="$options.WORK_ITEM_TYPE_NAME_TEST_CASE"
+        data-testid="test-case-create-work-item-modal"
+        @work-item-created="handleWorkItemCreated"
+      />
+    </panel-actions-portal>
     <saved-views-not-found-modal
       :show="showSavedViewNotFoundModal"
       data-testid="view-not-found-modal"
@@ -2012,191 +2460,123 @@ export default {
       @work-item-deleted="deleteItem"
       @work-item-updated="handleWorkItemUpdated"
     />
-    <div>
-      <template v-if="!isServiceDeskList">
-        <div v-if="error" class="gl-mt-5">
-          <gl-alert variant="danger" :dismissible="hasWorkItems" @dismiss="error = undefined">
-            {{ error }}
-          </gl-alert>
-        </div>
+    <template v-if="!(isServiceDeskList || isTestCaseList)">
+      <div v-if="error" class="gl-mt-5">
+        <gl-alert variant="danger" :dismissible="hasWorkItems" @dismiss="error = undefined">
+          {{ error }}
+        </gl-alert>
+      </div>
 
-        <issuable-tabs v-if="withTabs" :tabs="tabs" :current-tab="state" @click="handleClickTab">
-          <template #nav-actions>
-            <div class="gl-flex gl-justify-end gl-gap-3">
-              <gl-button
-                v-if="allowBulkEditing"
-                :disabled="isBulkEditDisabled"
-                data-testid="bulk-edit-start-button"
-                @click="showBulkEditSidebar = true"
-              >
-                {{ __('Bulk edit') }}
-              </gl-button>
-              <create-work-item-modal
-                v-if="showProjectNewWorkItem"
-                :always-show-work-item-type-select="!isEpicsList"
-                :creation-context="$options.CREATION_CONTEXT_LIST_ROUTE"
-                :full-path="rootPageFullPath"
-                :is-group="isGroup"
-                :preselected-work-item-type="preselectedWorkItemType"
-                :is-epics-list="isEpicsList"
-                :create-source="$options.WORK_ITEM_CREATE_SOURCES.WORK_ITEM_LIST"
-                @work-item-created="handleWorkItemCreated"
+      <saved-views-selectors
+        :selected-saved-view="savedView"
+        :full-path="rootPageFullPath"
+        :saved-views="subscribedSavedViews"
+        :sort-key="sortKey"
+        :filters="apiFilterParams"
+        :display-settings="displaySettingsToSave"
+        @navigate-to-all-items="navigateToAllItems"
+        @reset-to-default-view="resetToDefaultView"
+        @subscribe-from-modal="subscribeFromModal = true"
+        @error="handleError"
+      />
+    </template>
+    <div class="planning-view-filter-bar">
+      <div class="planning-view-filter-bar-inner">
+        <filtered-search-bar
+          :namespace="rootPageFullPath"
+          recent-searches-storage-key="issues"
+          :search-input-placeholder="__('Search or filter results…')"
+          :tokens="searchTokens"
+          :initial-filter-value="filterTokens"
+          :initial-sort-by="effectiveSortKey"
+          sync-filter-and-sort
+          show-friendly-text
+          terms-as-tokens
+          class="row-content-block gl-grow gl-border-t-0 @sm/panel:gl-flex"
+          data-testid="issuable-search-container"
+          @on-filter="handleFilter"
+          @on-sort="handleSort"
+        >
+          <template #user-preference>
+            <div
+              class="gl-ml-auto gl-flex gl-items-center gl-gap-3"
+              data-testid="toolbar-view-actions"
+            >
+              <work-item-view-mode-toggle
+                :view-mode="viewMode"
+                :is-board-enabled="isPlanningViewBoardEnabled"
+                show-board-popover
+                @toggle-view-mode="handleToggleViewMode"
               />
-              <new-resource-dropdown
-                v-if="showGroupNewWorkItem"
-                :query="$options.searchProjectsQuery"
-                :query-variables="newIssueDropdownQueryVariables"
-                :extract-projects="extractProjects"
-                :group-id="groupId"
-              />
-              <list-actions
-                :can-export="canExport"
-                :show-work-item-by-email-button="showWorkItemByEmail"
-                :work-item-count="currentTabCount"
-                :query-variables="csvExportQueryVariables"
-                :full-path="rootPageFullPath"
-                :url-params="urlParams"
-                :is-epics-list="isEpicsList"
-                :is-group-issues-list="isGroupIssuesList"
+              <work-item-display-settings-button
+                :selected="isDisplayDrawerOpen"
+                data-testid="display-settings-button"
+                @click="toggleDisplayDrawer"
               />
             </div>
           </template>
-        </issuable-tabs>
-        <saved-views-selectors
-          v-else
-          :selected-saved-view="savedView"
-          :full-path="rootPageFullPath"
-          :saved-views="subscribedSavedViews"
-          :sort-key="sortKey"
-          :filters="apiFilterParams"
-          :display-settings="displaySettingsToSave"
-          @navigate-to-all-items="navigateToAllItems"
-          @reset-to-default-view="resetToDefaultView"
-          @subscribe-from-modal="subscribeFromModal = true"
-          @error="handleError"
-        >
-          <template #header-area>
-            <list-actions
-              :can-export="canExport"
-              :show-work-item-by-email-button="showWorkItemByEmail"
-              :work-item-count="workItemsCount"
-              :query-variables="csvExportQueryVariables"
-              :full-path="rootPageFullPath"
-              :url-params="urlParams"
-              :is-epics-list="isEpicsList"
-              :is-group-issues-list="isGroupIssuesList"
-            />
-            <create-work-item-modal
-              v-if="showProjectNewWorkItem"
-              :always-show-work-item-type-select="!isEpicsList"
-              :creation-context="$options.CREATION_CONTEXT_LIST_ROUTE"
-              :full-path="rootPageFullPath"
-              :is-group="isGroup"
-              :preselected-work-item-type="preselectedWorkItemType"
-              :is-epics-list="isEpicsList"
-              :create-source="$options.WORK_ITEM_CREATE_SOURCES.WORK_ITEM_LIST"
-              @work-item-created="handleWorkItemCreated"
-            />
-          </template>
-        </saved-views-selectors>
-      </template>
-      <!-- eslint-disable vue/v-on-event-hyphenation -->
-      <filtered-search-bar
-        ref="filteredSearchBar"
-        :namespace="rootPageFullPath"
-        recent-searches-storage-key="issues"
-        :search-input-placeholder="__('Search or filter results…')"
-        :tokens="searchTokens"
-        :initial-filter-value="filterTokens"
-        :initial-sort-by="effectiveSortKey"
-        sync-filter-and-sort
-        :show-checkbox="showBulkEditSidebar"
-        :checkbox-checked="allIssuablesChecked"
-        show-friendly-text
-        terms-as-tokens
-        class="row-content-block gl-grow gl-border-t-0 @sm/panel:gl-flex"
-        data-testid="issuable-search-container"
-        @checked-input="handleAllIssuablesCheckedInput"
-        @onFilter="handleFilter"
-        @onSort="handleSort"
-      >
-        <!-- eslint-enable vue/v-on-event-hyphenation -->
-        <template #user-preference>
-          <gl-button
-            icon="preferences"
-            :selected="isDisplayDrawerOpen"
-            data-testid="display-settings-button"
-            @click="toggleDisplayDrawer"
-          >
-            {{ __('Display') }}
-          </gl-button>
-        </template>
-      </filtered-search-bar>
-      <gl-intersection-observer
-        @appear="toggleStickyHeader(false)"
-        @disappear="toggleStickyHeader(true)"
-      >
-        <transition name="issuable-header-slide">
-          <div
-            v-if="isStickyHeaderVisible"
-            class="sticky-filter gl-fixed gl-left-auto gl-right-auto gl-z-3 gl-hidden @sm/panel:gl-block"
-          >
-            <!-- eslint-disable vue/v-on-event-hyphenation -->
-            <filtered-search-bar
-              ref="stickyFilteredSearchBar"
-              :namespace="rootPageFullPath"
-              recent-searches-storage-key="issues"
-              :search-input-placeholder="__('Search or filter results…')"
-              :tokens="searchTokens"
-              :initial-filter-value="filterTokens"
-              :initial-sort-by="effectiveSortKey"
-              sync-filter-and-sort
-              :show-checkbox="showBulkEditSidebar"
-              :checkbox-checked="allIssuablesChecked"
-              show-friendly-text
-              terms-as-tokens
-              class="row-content-block gl-grow gl-border-t-0 @sm/panel:gl-flex"
-              data-testid="issuable-sticky-search-container"
-              @checked-input="handleAllIssuablesCheckedInput"
-              @onFilter="handleFilter"
-              @onSort="handleSort"
-            >
-              <!-- eslint-enable vue/v-on-event-hyphenation -->
-              <template #user-preference>
-                <gl-button
-                  icon="preferences"
-                  :selected="isDisplayDrawerOpen"
-                  data-testid="display-settings-button"
-                  @click="toggleDisplayDrawer"
-                >
-                  {{ __('Display') }}
-                </gl-button>
-              </template>
-            </filtered-search-bar>
-          </div>
-        </transition>
-      </gl-intersection-observer>
+        </filtered-search-bar>
+      </div>
     </div>
-    <template v-if="!isServiceDeskList">
+    <template v-if="!(isServiceDeskList || isTestCaseList)">
       <!-- state-count -->
       <div
-        class="gl-border-b gl-flex gl-flex-wrap gl-justify-between gl-gap-y-3 gl-py-3 sm:gl-flex-nowrap"
+        class="gl-border-b gl-flex gl-min-h-8 gl-flex-wrap gl-justify-between gl-gap-3 gl-py-3 sm:gl-flex-nowrap"
+        :class="{ 'gl-border-b-transparent': isTableView || isListGrouped || isBoardView }"
+        data-testid="state-count-row"
       >
         <div class="gl-flex gl-items-center gl-gap-3">
-          <span data-testid="work-item-count" class="gl-mr-3">{{ workItemTotalStateCount }}</span>
+          <gl-form-checkbox
+            v-if="isBulkEditing"
+            ref="selectAllCheckbox"
+            class="gl-min-h-0"
+            :class="isTableView ? 'gl-ml-4' : 'gl-ml-5'"
+            :checked="allIssuablesChecked"
+            :indeterminate="checkedVisibleCount > 0 && !allIssuablesChecked"
+            @change="handleAllIssuablesCheckedInput"
+          >
+            <span class="gl-sr-only">{{ __('Select all') }}</span>
+          </gl-form-checkbox>
+          <span
+            data-testid="work-item-count"
+            class="gl-shrink-0 gl-whitespace-nowrap gl-leading-24"
+            >{{ workItemTotalStateCount }}</span
+          >
+          <span
+            v-if="isBoardView && boardOverLimitGroupCount"
+            class="gl-border gl-flex gl-items-center gl-gap-2 gl-rounded-base gl-border-feedback-warning gl-bg-feedback-warning gl-px-3 gl-py-1 gl-text-sm"
+            data-testid="board-group-limit-warning"
+          >
+            <gl-icon name="warning" variant="warning" />
+            <span>
+              <gl-sprintf :message="boardGroupLimitWarning">
+                <template #link="{ content }">
+                  <gl-button
+                    variant="link"
+                    class="!gl-text-sm"
+                    data-testid="board-group-limit-link"
+                    @click="openGroupByDisplaySettings"
+                    >{{ content }}</gl-button
+                  >
+                </template>
+              </gl-sprintf>
+            </span>
+          </span>
           <gl-button
-            v-if="allowBulkEditing"
+            v-if="showBulkEditButton"
             size="small"
             category="primary"
             variant="default"
-            :disabled="isBulkEditDisabled"
             data-testid="bulk-edit-start-button"
-            @click="showBulkEditSidebar = true"
+            @click="startBulkEdit"
           >
             {{ __('Bulk edit') }}
           </gl-button>
+        </div>
+
+        <div class="gl-flex gl-items-center gl-gap-3">
           <gl-button
-            v-if="isPlanningViewBoardEnabled && viewMode === $options.VIEW_MODE_BOARD"
+            v-if="isBoardView"
             size="small"
             variant="link"
             class="!gl-text-sm"
@@ -2205,92 +2585,89 @@ export default {
             rel="noopener noreferrer"
             data-testid="board-feedback-link"
           >
-            {{ $options.i18n.boardFeedbackLinkText }}
+            {{ s__('WorkItemPlanningView|Share feedback on the Board view') }}
           </gl-button>
-        </div>
-
-        <template v-if="!isSavedView">
-          <gl-button
-            v-if="shouldShowSaveView"
-            size="small"
-            category="primary"
-            variant="default"
-            data-testid="save-view-button"
-            @click="isNewViewModalVisible = true"
-          >
-            {{ s__('WorkItem|Save view') }}
-          </gl-button>
-          <new-saved-view-modal
-            v-model="isNewViewModalVisible"
-            :full-path="rootPageFullPath"
-            :title="s__('WorkItem|Save view')"
-            :sort-key="sortKey"
-            :filters="apiFilterParams"
-            :display-settings="displaySettingsToSave"
-            :show-subscription-limit-warning="isSubscriptionLimitReached"
-            @hide="isNewViewModalVisible = false"
-          />
-        </template>
-        <template v-else>
-          <div v-if="viewConfigChanged" class="gl-flex">
+          <template v-if="!isSavedView">
             <gl-button
-              v-if="isLoggedIn"
+              v-if="shouldShowSaveView"
               size="small"
-              category="tertiary"
-              class="!gl-text-sm"
-              variant="link"
-              data-testid="reset-view-button"
-              @click="resetToViewDefaults"
+              category="primary"
+              variant="default"
+              data-testid="save-view-button"
+              @click="isNewViewModalVisible = true"
             >
-              {{ s__('WorkItem|Reset to defaults') }}
+              {{ s__('WorkItem|Save view') }}
             </gl-button>
-            <template v-if="showSaveChanges">
-              <div
-                data-testid="save-changes-separator"
-                class="gl-border-r gl-mx-4 gl-h-full gl-w-1 gl-border-r-subtle"
-              ></div>
+            <new-saved-view-modal
+              v-model="isNewViewModalVisible"
+              :full-path="rootPageFullPath"
+              :title="s__('WorkItem|Save view')"
+              :sort-key="sortKey"
+              :filters="apiFilterParams"
+              :display-settings="displaySettingsToSave"
+              :show-subscription-limit-warning="isSubscriptionLimitReached"
+              @hide="isNewViewModalVisible = false"
+            />
+          </template>
+          <template v-else>
+            <div v-if="viewConfigChanged" class="gl-flex">
               <gl-button
+                v-if="isLoggedIn"
                 size="small"
-                category="primary"
-                variant="default"
-                data-testid="update-view-button"
-                @click="saveViewChanges"
+                category="tertiary"
+                class="!gl-text-sm"
+                variant="link"
+                data-testid="reset-view-button"
+                @click="resetToViewDefaults"
               >
-                {{ s__('WorkItem|Save changes') }}
+                {{ s__('WorkItem|Reset to defaults') }}
               </gl-button>
-            </template>
-          </div>
-        </template>
+              <template v-if="showSaveChanges">
+                <div
+                  data-testid="save-changes-separator"
+                  class="gl-border-r gl-mx-4 gl-h-full gl-w-1 gl-border-r-subtle"
+                ></div>
+                <gl-button
+                  size="small"
+                  category="primary"
+                  variant="default"
+                  data-testid="update-view-button"
+                  @click="saveViewChanges"
+                >
+                  {{ s__('WorkItem|Save changes') }}
+                </gl-button>
+              </template>
+            </div>
+          </template>
+        </div>
       </div>
     </template>
-    <list-view
-      v-if="viewMode !== $options.VIEW_MODE_BOARD"
+    <component
+      :is="isTableView ? 'table-view' : 'list-view'"
+      v-if="!isBoardView && !isListGrouped"
       data-testid="list-view"
       :root-page-full-path="rootPageFullPath"
-      :with-tabs="withTabs"
       :query-variables="queryVariables"
       :skip-query="shouldSkipDueToSavedViewState || metadataLoading"
       :work-items-count="workItemsCount"
-      :has-work-items="hasWorkItems"
       :error="error"
-      :initial-load-was-filtered="initialLoadWasFiltered"
       :show-bulk-edit-sidebar="showBulkEditSidebar"
       :checked-issuable-ids="checkedIssuableIds"
       :display-settings="displaySettingsSoT"
       :page-size="pageSize"
-      :filter-tokens="filterTokens"
       :api-filter-params="apiFilterParams"
       :sort-key="sortKey"
       :is-sort-key-initialized="isSortKeyInitialized"
-      :state="state"
+      :is-view-mode-known="isViewModeKnown"
       :active-item="activeItem"
+      v-bind="tableViewProps"
       @toggle-bulk-edit-sidebar="($evt) => (showBulkEditSidebar = $evt)"
       @refetch-data="handleRefetch"
-      @dismiss-alert="error = undefined"
       @set-error="($evt) => (error = $evt)"
-      @update-tokens="($evt) => (filterTokens = $evt)"
       @set-checked-issuable-ids="($evt) => (checkedIssuableIds = $evt)"
       @set-page-params="handleSetPageParams"
+      @update-table-settings="handleUpdateTableSettings"
+      @page-info="($evt) => (listPageInfo = $evt)"
       @set-page-size="($evt) => (pageSize = $evt)"
       @select-item="handleSetActiveItem"
       @set-active-item="handleSetActiveItem"
@@ -2298,106 +2675,148 @@ export default {
       @namespace-data-loaded="handleNamespaceDataLoaded"
     >
       <template #list-empty-state>
-        <template v-if="isServiceDeskList">
-          <empty-state-with-any-tickets
-            v-if="hasWorkItems"
-            :has-search="hasSearch"
-            :is-open-tab="false"
-          />
-          <empty-state-without-any-tickets v-else />
-        </template>
-
-        <empty-state-with-any-issues
-          v-else-if="hasWorkItems"
-          :has-search="hasSearch"
-          :is-epic="isEpicsList"
-          :with-tabs="false"
-        >
+        <filter-empty-state v-if="hasWorkItems" />
+        <ticket-empty-state v-else-if="isServiceDeskList" />
+        <test-case-empty-state v-else-if="isTestCaseList">
+          <template v-if="showProjectNewWorkItem && canCreateTestCase" #new-test-case-button>
+            <create-work-item-modal
+              :create-source="$options.WORK_ITEM_CREATE_SOURCES.WORK_ITEM_LIST"
+              :creation-context="$options.CREATION_CONTEXT_LIST_ROUTE"
+              :full-path="rootPageFullPath"
+              hide-namespace-selector
+              hide-type-selector
+              :preselected-work-item-type="$options.WORK_ITEM_TYPE_NAME_TEST_CASE"
+              @work-item-created="handleWorkItemCreated"
+            />
+          </template>
+        </test-case-empty-state>
+        <empty-state v-else :has-projects="hasProjects" :has-epics-feature="hasEpicsFeature">
           <template #new-issue-button>
             <create-work-item-modal
               v-if="showProjectNewWorkItem"
-              :always-show-work-item-type-select="!isEpicsList"
               :creation-context="$options.CREATION_CONTEXT_LIST_ROUTE"
               :full-path="rootPageFullPath"
+              :hide-namespace-selector="!isGroup"
               :is-group="isGroup"
-              :preselected-work-item-type="preselectedWorkItemType"
-              :is-epics-list="isEpicsList"
               :create-source="$options.WORK_ITEM_CREATE_SOURCES.WORK_ITEM_LIST"
               @work-item-created="handleWorkItemCreated"
             />
-            <new-resource-dropdown
-              v-if="showGroupNewWorkItem"
-              :query="$options.searchProjectsQuery"
-              :query-variables="newIssueDropdownQueryVariables"
-              :extract-projects="extractProjects"
-              :group-id="groupId"
-            />
           </template>
-        </empty-state-with-any-issues>
-        <empty-state-without-any-issues
-          v-else
-          :show-new-issue-dropdown="showGroupNewWorkItem"
-          :has-projects="hasProjects"
-        >
-          <template #new-issue-button>
-            <create-work-item-modal
-              v-if="showProjectNewWorkItem"
-              :always-show-work-item-type-select="!isEpicsList"
-              :creation-context="$options.CREATION_CONTEXT_LIST_ROUTE"
-              :full-path="rootPageFullPath"
-              :is-group="isGroup"
-              :preselected-work-item-type="preselectedWorkItemType"
-              :show-project-selector="!hasEpicsFeature"
-              :create-source="$options.WORK_ITEM_CREATE_SOURCES.WORK_ITEM_LIST"
-              @work-item-created="handleWorkItemCreated"
-            />
-            <new-resource-dropdown
-              v-if="showGroupNewWorkItem"
-              :query="$options.searchProjectsQuery"
-              :query-variables="newIssueDropdownQueryVariables"
-              :extract-projects="extractProjects"
-              :group-id="groupId"
-            />
-          </template>
-        </empty-state-without-any-issues>
+        </empty-state>
       </template>
-    </list-view>
+    </component>
+    <grouped-list-view
+      v-if="isListGrouped"
+      :root-page-full-path="rootPageFullPath"
+      :query-variables="queryVariables"
+      :group-by="listGroupByOption"
+      :group-order="groupOrder"
+      :group-sort="groupSort"
+      :visible-groups="visibleGroups"
+      :visible-groups-loaded="preferencesLoaded"
+      :show-empty-groups="showEmptyGroups"
+      :hidden-metadata-keys="hiddenMetadataKeys"
+      :active-item="activeItem"
+      :detail-panel-enabled="workItemDetailPanelEnabled"
+      :has-work-items="hasWorkItems || hasWorkItemsFailed"
+      :has-work-items-loading="hasWorkItemsLoading"
+      :show-bulk-edit-sidebar="showBulkEditSidebar"
+      :checked-issuable-ids="checkedIssuableIds"
+      :updated-work-item="boardUpdatedItem"
+      :realtime-updated-work-items="groupedListRealtimeUpdates"
+      @set-error="($evt) => (error = $evt)"
+      @set-active-item="handleSetActiveItem"
+      @open-display-settings="openDisplaySettings"
+      @toggle-bulk-edit-sidebar="($evt) => (showBulkEditSidebar = $evt)"
+      @set-checked-issuable-ids="($evt) => (checkedIssuableIds = $evt)"
+      @refetch-data="handleRefetch"
+      @work-items-changed="handleWorkItemsChanged"
+    >
+      <template #empty-state>
+        <filter-empty-state v-if="hasWorkItems || hasWorkItemsFailed" />
+        <empty-state v-else :has-projects="hasProjects" :has-epics-feature="hasEpicsFeature">
+          <template #new-issue-button>
+            <create-work-item-modal
+              v-if="showProjectNewWorkItem"
+              :creation-context="$options.CREATION_CONTEXT_LIST_ROUTE"
+              :full-path="rootPageFullPath"
+              :hide-namespace-selector="!isGroup"
+              :is-group="isGroup"
+              :create-source="$options.WORK_ITEM_CREATE_SOURCES.WORK_ITEM_LIST"
+              @work-item-created="handleWorkItemCreated"
+            />
+          </template>
+        </empty-state>
+      </template>
+    </grouped-list-view>
     <board-view
-      v-if="viewMode === $options.VIEW_MODE_BOARD && isPlanningViewBoardEnabled"
+      v-if="isBoardView"
       :root-page-full-path="rootPageFullPath"
       :query-variables="queryVariables"
       :collapsed-groups="collapsedGroups"
       :group-order="groupOrder"
-      :can-reorder="isLoggedIn"
+      :group-sort="groupSort"
+      :visible-groups="visibleGroups"
+      :visible-groups-loaded="preferencesLoaded"
+      :can-manage-columns="isLoggedIn"
       :hidden-metadata-keys="hiddenMetadataKeys"
+      :show-empty-groups="showEmptyGroups"
       :active-item="activeItem"
       :detail-panel-enabled="workItemDetailPanelEnabled"
       :updated-work-item="boardUpdatedItem"
-      :preselected-work-item-type="preselectedWorkItemType"
+      :realtime-matches="boardRealtimeMatches"
+      :has-active-filters="hasActiveFilters"
       :can-create-work-item="showProjectNewWorkItem"
+      :has-work-items="hasWorkItems || hasWorkItemsFailed"
+      :has-work-items-loading="hasWorkItemsLoading"
       @set-error="($evt) => (error = $evt)"
       @set-active-item="handleSetActiveItem"
       @toggle-collapse="handleToggleGroupCollapse"
       @reorder-groups="handleReorderGroups"
+      @hide-group="handleHideGroup"
       @work-item-created="handleBoardWorkItemCreated"
-    />
+      @open-display-settings="openDisplaySettings"
+      @group-limit-change="boardOverLimitGroupCount = $event"
+    >
+      <template #empty-state>
+        <filter-empty-state v-if="hasWorkItems || hasWorkItemsFailed" />
+        <empty-state v-else :has-projects="hasProjects" :has-epics-feature="hasEpicsFeature">
+          <template #new-issue-button>
+            <create-work-item-modal
+              v-if="showProjectNewWorkItem"
+              :creation-context="$options.CREATION_CONTEXT_LIST_ROUTE"
+              :full-path="rootPageFullPath"
+              :hide-namespace-selector="!isGroup"
+              :is-group="isGroup"
+              :create-source="$options.WORK_ITEM_CREATE_SOURCES.WORK_ITEM_BOARD"
+              @work-item-created="handleWorkItemCreated"
+            />
+          </template>
+        </empty-state>
+      </template>
+    </board-view>
     <work-item-display-settings-drawer
       :open="isDisplayDrawerOpen"
-      :header-height="drawerTopOffset"
+      :page="displayDrawerPage"
       :view-mode="viewMode"
+      :is-board-enabled="isPlanningViewBoardEnabled"
+      :can-group-list="canGroupList"
+      :list-group-by="listGroupBy"
       :sort-options="drawerSortOptions"
       :sort-key="effectiveSortKey"
       :namespace-preferences="namespacePreferences"
-      :common-preferences="displaySettings.commonPreferences"
+      :common-preferences="displaySettingsSoT.commonPreferences"
       :full-path="rootPageFullPath"
-      :is-group="isGroup"
       :is-service-desk-list="isServiceDeskList"
       :is-saved-view="isSavedView"
+      :is-signed-in="isLoggedIn"
       :work-item-type-id="workItemTypeId"
-      @close="isDisplayDrawerOpen = false"
+      @close="closeDisplayDrawer"
+      @page-change="displayDrawerPage = $event"
       @sort="handleSort"
-      @update-settings="handleLocalDisplayPreferencesUpdate"
-      @toggle-view-mode="handleToggleViewMode"
+      @update-settings="updateNamespacePreferences"
+      @group-by-change="handleGroupByChange"
+      @update-common-settings="handleLocalCommonPreferencesUpdate"
     />
-  </div>
+  </index-layout>
 </template>

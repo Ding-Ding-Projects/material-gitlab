@@ -163,6 +163,32 @@ describe('StatisticsSeatsCard', () => {
         expect(Sentry.captureException).toHaveBeenNthCalledWith(2, error);
       });
     });
+
+    // The CustomersDot proxy can answer with a JSON body that has no `errors`
+    // array, such as `{ message: '500 Internal Server Error' }`.
+    describe('when the response body has no errors array', () => {
+      const errorWithoutGraphqlErrors = new Error('A network error');
+
+      beforeEach(async () => {
+        errorWithoutGraphqlErrors.result = { message: '500 Internal Server Error' };
+        subscriptionPermissionsQueryHandlerMock = jest
+          .fn()
+          .mockRejectedValueOnce(errorWithoutGraphqlErrors);
+        createComponent();
+
+        await waitForPromises();
+      });
+
+      it('captures the exception', () => {
+        expect(Sentry.captureException).toHaveBeenCalledTimes(1);
+        expect(Sentry.captureException).toHaveBeenCalledWith(errorWithoutGraphqlErrors);
+      });
+
+      it('stops loading and renders the purchase button', () => {
+        expect(wrapper.findComponent(GlSkeletonLoader).exists()).toBe(false);
+        expect(findPurchaseButton().exists()).toBe(true);
+      });
+    });
   });
 
   describe('seats owed block', () => {
@@ -220,16 +246,20 @@ describe('StatisticsSeatsCard', () => {
       });
     });
 
-    it('redirects when clicked', async () => {
-      createComponent();
+    describe('when clicked', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      await waitForPromises();
+      it('redirects', async () => {
+        await waitForPromises();
 
-      findPurchaseButton().vm.$emit('click');
+        findPurchaseButton().vm.$emit('click');
 
-      expect(visitUrl).toHaveBeenCalledWith(
-        'https://gitlab.com/purchase-more-seats?ref_source=group_seat_usage_page',
-      );
+        expect(visitUrl).toHaveBeenCalledWith(
+          'https://gitlab.com/purchase-more-seats?ref_source=group_seat_usage_page',
+        );
+      });
     });
 
     describe('when canAddSeats is not provided', () => {

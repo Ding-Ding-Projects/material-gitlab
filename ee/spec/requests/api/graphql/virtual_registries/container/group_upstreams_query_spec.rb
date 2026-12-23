@@ -75,6 +75,35 @@ RSpec.describe 'Querying container virtual upstreams for top-level group', :aggr
         expect(container_upstreams_response['count']).to eq(2)
       end
 
+      context 'with a fine-grained personal access token' do
+        let(:user) { current_user }
+        let(:boundary_object) { group }
+        let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+        it_behaves_like 'authorizing granular token permissions for GraphQL',
+          [:read_group, :read_container_virtual_registry_upstream]
+
+        it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_group do
+          let(:parent_data_path) { %i[group] }
+          let(:field_data_path) { %i[group virtualRegistriesContainerUpstreams] }
+        end
+
+        context 'when the token can read virtual registries' do
+          let(:pat) do
+            create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(group),
+              permissions: %w[read_group read_virtual_registry])
+          end
+
+          it 'returns the upstreams' do
+            request
+
+            expect_graphql_errors_to_be_empty
+            expect(graphql_data_at(:group, :virtualRegistriesContainerUpstreams, :nodes, :name))
+              .to contain_exactly('upstream1', 'upstream2')
+          end
+        end
+      end
+
       context 'with guest access' do
         it 'returns the virtualRegistriesContainerUpstreams fields with username nil' do
           container_upstreams = container_upstreams_response['nodes']

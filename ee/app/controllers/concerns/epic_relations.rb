@@ -20,11 +20,17 @@ module EpicRelations
 
   def epic
     strong_memoize(:epic) do
-      group.epics.find_by_iid(params[:epic_id])
+      group.epics.find_by_iid(epic_id_param)
     end
   end
 
   def authorized_object
     raise NotImplementedError
+  end
+
+  private
+
+  def epic_id_param
+    params.permit(:epic_id)[:epic_id]
   end
 end

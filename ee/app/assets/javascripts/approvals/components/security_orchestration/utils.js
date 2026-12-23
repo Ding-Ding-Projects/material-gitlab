@@ -2,13 +2,13 @@ import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import { s__ } from '~/locale';
 import { createAlert } from '~/alert';
 import projectSecurityPoliciesQuery from 'ee/security_orchestration/graphql/queries/project_security_policies.query.graphql';
-import groupSecurityPoliciesQuery from 'ee/security_orchestration/graphql/queries/group_security_policies.query.graphql';
+import namespaceSecurityPoliciesQuery from 'ee/security_orchestration/graphql/queries/security_policies.query.graphql';
 import { APPROVAL_POLICY_FILTER_TYPE } from 'ee/security_orchestration/components/policies/constants';
 import { fromYaml } from 'ee/security_orchestration/components/utils';
 import { flattenPolicies } from 'ee/security_orchestration/components/policies/utils';
 
 export const securityPoliciesQuery = ({ isGroup = false, fullPath } = {}) => ({
-  query: isGroup ? groupSecurityPoliciesQuery : projectSecurityPoliciesQuery,
+  query: isGroup ? namespaceSecurityPoliciesQuery : projectSecurityPoliciesQuery,
   variables: () => ({ fullPath, type: APPROVAL_POLICY_FILTER_TYPE }),
   update(data) {
     return data?.namespace?.securityPolicies?.nodes ?? [];

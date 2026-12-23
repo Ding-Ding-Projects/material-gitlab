@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Terraform state settings
 description: Configure Terraform state encryption and storage limits.
 ---
@@ -45,6 +45,29 @@ To configure Terraform state encryption:
 > [!warning]
 > When you turn off encryption, the change affects only new Terraform state files.
 > Existing encrypted files remain encrypted and continue to work as expected.
+
+## Encryption key rotation
+
+You cannot rotate the Terraform state encryption key.
+
+The encryption key is derived from the `db_key_base` application secret and the
+project ID. For more information, see
+[decryption process](../terraform_state.md#decryption-process).
+Because the key is derived rather than stored directly, no standalone Terraform
+state key exists to rotate.
+
+Rotating `db_key_base` itself is not supported because it encrypts data across
+the entire instance, including CI/CD variables, integration and webhook
+credentials, and authentication tokens.
+
+> [!warning]
+> If you replace `db_key_base` instead of appending a new key to it, existing Terraform
+> state files become unreadable. If you remove a key, Terraform state
+> files encrypted with that key become unreadable.
+> No re-encryption tool exists yet.
+
+Key rotation is proposed in
+[issue 25332](https://gitlab.com/gitlab-org/gitlab/-/issues/25332).
 
 ## Terraform state storage limits
 

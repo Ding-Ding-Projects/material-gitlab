@@ -72,12 +72,7 @@ module Gitlab
           certificates = properties['DeveloperCertificates']
           return if certificates.empty?
 
-          certs = []
-          certificates.each_with_object([]) do |cert, obj|
-            certs << Cer.new(cert)
-          end
-
-          certs
+          certificates.map { |cert| Cer.new(cert) }
         end
       end
     end

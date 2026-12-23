@@ -58,7 +58,7 @@ RSpec.shared_examples 'timebox chart' do |timebox_type|
       create(:resource_weight_event, issue: issues[3], weight: 4, created_at: timebox_start_date - 14.days)
       create(:resource_state_event, issue: issues[3], state: :closed, created_at: timebox_start_date - 6.days)
 
-      expect(response.success?).to eq(true)
+      expect(response.success?).to be(true)
       expect(response.payload[:stats]).to eq({
         complete: { count: 2, weight: 7 },
         incomplete: { count: 2, weight: 3 },
@@ -93,7 +93,7 @@ RSpec.shared_examples 'timebox chart' do |timebox_type|
       end
 
       it 'handles events for the same issue with exactly the same timestamp' do
-        expect(response.success?).to eq(true)
+        expect(response.success?).to be(true)
         expect(response.payload[:stats]).to eq({
           complete: { count: 0, weight: 0 },
           incomplete: { count: 1, weight: 0 },
@@ -143,7 +143,7 @@ RSpec.shared_examples 'timebox chart' do |timebox_type|
       # Removing the milestone after the due date should not affect the data.
       create(:"resource_#{timebox_type}_event", issue: issues[0], timebox_type => timebox, action: :remove, created_at: timebox_start_date + 21.days)
 
-      expect(response.success?).to eq(true)
+      expect(response.success?).to be(true)
       expect(response.payload[:stats]).to eq({
         complete: { count: 0, weight: 0 },
         incomplete: { count: 1, weight: 0 },
@@ -210,7 +210,7 @@ RSpec.shared_examples 'timebox chart' do |timebox_type|
       create(:"resource_#{timebox_type}_event", issue: issues[1], action: :remove, created_at: timebox_start_date + 8.days)
       create(:resource_state_event, issue: issues[1], state: :closed, created_at: timebox_start_date + 9.days)
 
-      expect(response.success?).to eq(true)
+      expect(response.success?).to be(true)
       expect(response.payload[:stats]).to eq({
         complete: { count: 0, weight: 0 },
         incomplete: { count: 1, weight: 2 },
@@ -287,7 +287,7 @@ RSpec.shared_examples 'timebox chart' do |timebox_type|
       create(:"resource_#{timebox_type}_event", issue: issues[0], timebox_type => another_timebox, action: :add, created_at: timebox_start_date + 4.days)
       create(:resource_weight_event, issue: issues[0], weight: 10, created_at: timebox_start_date + 5.days)
 
-      expect(response.success?).to eq(true)
+      expect(response.success?).to be(true)
       expect(response.payload[:stats]).to eq({
         complete: { count: 1, weight: 1 },
         incomplete: { count: 0, weight: 0 },
@@ -403,7 +403,7 @@ RSpec.shared_examples 'timebox chart' do |timebox_type|
 
       with_them do
         it "aggregates events scoped to the given projects" do
-          expect(response.success?).to eq(true)
+          expect(response.success?).to be(true)
           expect(response.payload[:stats]).to eq({
             complete: { count: 0, weight: 0 },
             incomplete: { count: expected_count, weight: expected_weight },
@@ -429,7 +429,7 @@ end
 RSpec.describe TimeboxReportService, :aggregate_failures do
   let_it_be(:group) { create(:group) }
   let_it_be(:project) { create(:project, group: group) }
-  let_it_be(:timebox_start_date) { Date.today }
+  let_it_be(:timebox_start_date) { Date.current }
   let_it_be(:timebox_end_date) { timebox_start_date + 2.weeks }
 
   let(:scoped_projects) { group.projects }

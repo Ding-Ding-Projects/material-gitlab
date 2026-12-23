@@ -36,7 +36,7 @@ module Resolvers
         end
 
         def virtual_registry_available?
-          raise NotImplementedError, "#{self} does not implement #{__method__}"
+          raise ::Gitlab::AbstractMethodError, "#{self} does not implement #{__method__}"
         end
       end
       # rubocop:enable Graphql/ResolverType

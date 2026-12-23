@@ -57,11 +57,11 @@ RSpec.describe EE::PackagesHelper, feature_category: :package_registry do
     describe 'settings_path' do
       before do
         stub_saas_features(google_cloud_support: true)
-        allow(Ability).to receive(:allowed?).with(user, :admin_google_cloud_artifact_registry, project)
+        allow(Ability).to receive(:allowed?).with(user, :update_integration, project)
           .and_return(true)
       end
 
-      it do
+      it 'returns the artifact registry integration settings path' do
         is_expected.to include(settings_path: edit_project_settings_integration_path(project,
           ::Integrations::GoogleCloudPlatform::ArtifactRegistry))
       end

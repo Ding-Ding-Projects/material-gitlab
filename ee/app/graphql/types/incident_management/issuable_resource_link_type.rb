@@ -7,6 +7,7 @@ module Types
       description 'Describes an issuable resource link for incident issues'
 
       authorize :admin_issuable_resource_link
+      authorize_granular_token permissions: :read_issuable_resource_link, boundary: :project, boundary_type: :project
 
       field :id,
         Types::GlobalIDType[::IncidentManagement::IssuableResourceLink],

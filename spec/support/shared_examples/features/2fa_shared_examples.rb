@@ -71,7 +71,7 @@ RSpec.shared_examples 'OTP devices work independently of WebAuthn authenticators
         end
 
         expect(page).to have_content('Successfully deleted')
-        expect(page.body).not_to have_content(first_device.name)
+        expect(page.body).to have_no_content(first_device.name)
         expect(page.body).to have_content(second_device.name)
       end
     end
@@ -87,31 +87,29 @@ RSpec.shared_examples 'OTP devices work independently of WebAuthn authenticators
       visit profile_account_path
     end
 
-    with_and_without_ff(:two_factor_vue) do
-      describe 'when no device is registered' do
-        before do
-          gitlab_sign_out
-          submit_sign_in_form_for(user)
-        end
-
-        it 'shows the fallback otp code UI' do
-          assert_fallback_ui(page)
-        end
+    describe 'when no device is registered' do
+      before do
+        gitlab_sign_out
+        submit_sign_in_form_for(user)
       end
 
-      describe 'when a device is registered' do
-        before do
-          visit profile_two_factor_auth_path
-          register_device(device_type, password: user.password)
-          gitlab_sign_out
-          submit_sign_in_form_for(user)
-        end
+      it 'shows the fallback otp code UI' do
+        assert_fallback_ui(page)
+      end
+    end
 
-        it 'provides a button that shows the fallback otp code UI' do
-          use_otp_fallback
+    describe 'when a device is registered' do
+      before do
+        visit profile_two_factor_auth_path
+        register_device(device_type, password: user.password)
+        gitlab_sign_out
+        submit_sign_in_form_for(user)
+      end
 
-          assert_fallback_ui(page)
-        end
+      it 'provides a button that shows the fallback otp code UI' do
+        use_otp_fallback
+
+        assert_fallback_ui(page)
       end
     end
   end
@@ -131,7 +129,7 @@ RSpec.shared_examples 'OTP devices work independently of WebAuthn authenticators
 
         webauthn_device.respond_to_webauthn_authentication
 
-        expect(page).to have_css('.sign-out-link', visible: :hidden)
+        expect(page).to have_testid('user-avatar-content')
       end
     end
 
@@ -141,7 +139,7 @@ RSpec.shared_examples 'OTP devices work independently of WebAuthn authenticators
 
         webauthn_device.respond_to_webauthn_authentication
 
-        expect(page).to have_css('.sign-out-link', visible: :hidden)
+        expect(page).to have_testid('user-avatar-content')
       end
     end
   end

@@ -1,7 +1,9 @@
 # frozen_string_literal: true
 
 class AuditEventPresenter < Gitlab::View::Presenter::Simple
-  presents ::AuditEvent, as: :audit_event
+  def audit_event
+    __subject__
+  end
 
   def author_name
     audit_event.author_name
@@ -13,6 +15,10 @@ class AuditEventPresenter < Gitlab::View::Presenter::Simple
     else
       url_for(user_path(author))
     end
+  end
+
+  def author_removed?
+    author.is_a?(Gitlab::Audit::DeletedAuthor)
   end
 
   def target

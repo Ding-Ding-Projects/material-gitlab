@@ -36,7 +36,8 @@ module Gitlab
 
             value = parse_node(constraints.find { |node| node.constraint.contype == DEFAULT_CONSTR })
 
-            return if value.nil?
+            # Dropped on the database side too: the sequence validators compare a sequence and its owning column.
+            return if value.nil? || value.to_s.include?('nextval')
 
             "DEFAULT #{value}"
           end
@@ -89,6 +90,8 @@ module Gitlab
           # :partition_elem:: node that store partition key info
           # :func_cal:: nodes that stores functions, like +now()+
           # :a_const:: nodes that stores constant values, like +t+, +f+, +0.0.0.0+, +255+, +1.0+
+          # :a_array_expr:: nodes that store array constructors, like +ARRAY[]+
+          # :sqlvalue_function:: nodes that store SQL keyword functions, like +CURRENT_TIMESTAMP+
           # :type_cast:: nodes that stores casting values, like +'name'::text+, +'0.0.0.0'::inet+
           # else:: extract node values in the last iteration of the recursion, like +int4+, +1.0+, +now+, +255+
           #
@@ -105,7 +108,14 @@ module Gitlab
               "#{parse_node(node.func_call.funcname.first)}()"
             when :a_const
               parse_a_const(node.a_const)
+            when :a_array_expr
+              PgQuery.deparse_expr(node)
+            when :sqlvalue_function
+              # pg_get_expr prints the SQL keyword, the deparser prints it in lower case
+              PgQuery.deparse_expr(node).upcase
             when :type_cast
+              return PgQuery.deparse_expr(node) if node.type_cast.arg.node == :a_array_expr
+
               value = parse_node(node.type_cast.arg)
               type = type(node.type_cast.type_name)
               separator = MAPPINGS.key?(value) ? '' : "::#{type}"
@@ -131,9 +141,8 @@ module Gitlab
             field_name = a_const.val
             return unless field_name
 
-            # rubocop:disable GitlabSecurity/PublicSend -- This is the cleanest way to do this with a oneof protobuf type.
+            # rubocop:disable-next GitlabSecurity/PublicSend -- This is the cleanest way to do this with a oneof protobuf type.
             a_const.public_send(field_name)&.public_send(field_name)
-            # rubocop:enable GitlabSecurity/PublicSend
           end
 
           def get_value_from_key(node, key:)

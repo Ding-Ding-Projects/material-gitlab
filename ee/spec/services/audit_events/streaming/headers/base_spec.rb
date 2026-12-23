@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe AuditEvents::Streaming::Headers::Base do
+RSpec.describe AuditEvents::Streaming::Headers::Base, feature_category: :audit_events do
   let(:header) { build_stubbed(:audit_events_streaming_header) }
   let(:destination) { header.external_audit_event_destination }
 

@@ -6,7 +6,6 @@ module Gitlab
       class Client
         include ::Gitlab::Loggable
 
-        CONTEXT_LINES_COUNT = 1
         PROXY_SEARCH_PATH = '/webserver/api/v2/search'
         JWT_HEADER = 'Gitlab-Zoekt-Api-Request'
 
@@ -33,7 +32,7 @@ module Gitlab
           req = ::Search::Zoekt::SearchRequest.new(
             current_user: current_user,
             query: format_query(query, source: options[:source], search_mode: search_mode),
-            num_context_lines: CONTEXT_LINES_COUNT,
+            num_context_lines: params.num_context_lines,
             max_file_match_window: params.max_file_match_window,
             max_file_match_results: params.max_file_match_results,
             max_line_match_window: params.max_line_match_window,
@@ -41,7 +40,9 @@ module Gitlab
             max_line_match_results_per_file: params.max_line_match_results_per_file,
             file_match_offset: params.file_match_offset,
             search_mode: search_mode,
-            **options
+            # A later splat key wins over an earlier explicit one, so a top-level
+            # num_context_lines would silently bypass the clamp above.
+            **options.except(:num_context_lines)
           )
 
           if !req.project_level? && !Ability.allowed?(current_user, :read_cross_project)
@@ -65,12 +66,16 @@ module Gitlab
 
         def with_load_balanced_node(**options)
           load_increased = false
-          node = fetch_proxy_node(**options)
-          raise 'Node can not be found' unless node
+          # Rebuilt per request: a memoised balancer keeps a node list that outlives
+          # the deletion of a Node row, so a removed node keeps receiving traffic
+          # until the process restarts.
+          balancer = build_load_balancer
+          node = fetch_proxy_node(balancer, **options)
+          raise ::Search::Zoekt::Errors::NodeUnavailableError, 'Node can not be found' unless node
 
           query_weight = determine_query_weight(options)
 
-          load_balancer.increase_load(node, weight: query_weight)
+          balancer.increase_load(node, weight: query_weight)
           load_increased = true
 
           yield node
@@ -78,10 +83,10 @@ module Gitlab
           log_error(e.message, options)
           raise
         ensure
-          load_balancer.decrease_load(node, weight: query_weight) if load_increased
+          balancer.decrease_load(node, weight: query_weight) if load_increased
         end
 
-        def fetch_proxy_node(**options)
+        def fetch_proxy_node(balancer, **options)
           return node(options[:node_id]) if options[:node_id].present?
 
           targets = options[:targets]
@@ -93,7 +98,7 @@ module Gitlab
 
             node(node_id)
           else
-            load_balancer.pick
+            balancer.pick
           end
         end
 
@@ -109,8 +114,18 @@ module Gitlab
           end
         end
 
-        def load_balancer
-          @load_balancer ||= ::Search::Zoekt::LoadBalancer.new(::Search::Zoekt::Node.for_search.searchable)
+        def build_load_balancer
+          # Materialised here because LoadBalancer#initialize re-checks emptiness and #pick
+          # iterates: an unloaded relation costs an EXISTS per check plus a SELECT.
+          nodes = ::Search::Zoekt::Node.for_search.searchable.to_a
+          # LoadBalancer raises ArgumentError on an empty set, which escapes the search path's
+          # rescues and 500s. Its other caller, ReplicaSelector, still wants that ArgumentError,
+          # so translate here rather than in LoadBalancer itself.
+          if nodes.empty?
+            raise ::Search::Zoekt::Errors::NodeUnavailableError, 'no nodes available for zoekt load balancer'
+          end
+
+          ::Search::Zoekt::LoadBalancer.new(nodes)
         end
 
         def post_request(url, payload = {}, **options)

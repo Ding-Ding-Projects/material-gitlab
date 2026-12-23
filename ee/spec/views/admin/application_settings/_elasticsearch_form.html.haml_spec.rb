@@ -85,8 +85,9 @@ RSpec.describe 'admin/application_settings/_elasticsearch_form', feature_categor
           render
 
           expect(rendered).to have_css('input[id=application_setting_elasticsearch_pause_indexing]')
-          expect(rendered)
-            .not_to have_css('input[id=application_setting_elasticsearch_pause_indexing][disabled="disabled"]')
+          expect(rendered).to have_no_css(
+            'input[id=application_setting_elasticsearch_pause_indexing][disabled="disabled"]'
+          )
         end
       end
 
@@ -121,8 +122,9 @@ RSpec.describe 'admin/application_settings/_elasticsearch_form', feature_categor
               expect(rendered)
                 .to have_css('input[id=application_setting_elasticsearch_pause_indexing][disabled="disabled"]')
             else
-              expect(rendered)
-                .not_to have_css('input[id=application_setting_elasticsearch_pause_indexing][disabled="disabled"]')
+              expect(rendered).to have_no_css(
+                'input[id=application_setting_elasticsearch_pause_indexing][disabled="disabled"]'
+              )
             end
           end
         end
@@ -135,7 +137,7 @@ RSpec.describe 'admin/application_settings/_elasticsearch_form', feature_categor
       it 'shows index button when indexing is enabled' do
         render
 
-        expect(rendered).not_to have_css('a.btn-confirm', text: button_text)
+        expect(rendered).to have_no_css('a.btn-confirm', text: button_text)
       end
 
       it 'renders a disabled pause checkbox' do
@@ -229,8 +231,8 @@ RSpec.describe 'admin/application_settings/_elasticsearch_form', feature_categor
       it 'renders the task' do
         render
 
-        expect(rendered).to have_selector('[role="alert"]', text: /Status: starting/)
-        expect(rendered).not_to have_selector('[role="alert"]', text: /Error: error-message/)
+        expect(rendered).to have_css('[role="alert"]', text: /Status: starting/)
+        expect(rendered).to have_no_css('[role="alert"]', text: /Error: error-message/)
       end
     end
 
@@ -271,8 +273,8 @@ RSpec.describe 'admin/application_settings/_elasticsearch_form', feature_categor
 
       it 'renders the task information' do
         render
-        expect(rendered).to have_selector('[role="alert"]', text: /Status: reindexing/)
-        expect(rendered).to have_selector('[role="alert"]', text: /Error: error-message/)
+        expect(rendered).to have_css('[role="alert"]', text: /Status: reindexing/)
+        expect(rendered).to have_css('[role="alert"]', text: /Error: error-message/)
       end
     end
 
@@ -304,8 +306,8 @@ RSpec.describe 'admin/application_settings/_elasticsearch_form', feature_categor
       it 'renders successfully indexed' do
         render
 
-        expect(rendered).to have_selector('[role="alert"]', text: /Status: successfully indexed/)
-        expect(rendered).not_to have_selector('[role="alert"]', text: /Error: error-message/)
+        expect(rendered).to have_css('[role="alert"]', text: /Status: successfully indexed/)
+        expect(rendered).to have_no_css('[role="alert"]', text: /Error: error-message/)
       end
     end
   end
@@ -316,7 +318,7 @@ RSpec.describe 'admin/application_settings/_elasticsearch_form', feature_categor
 
       it 'shows the input' do
         render
-        expect(rendered).to have_selector('.js-namespaces-indexing-restrictions')
+        expect(rendered).to have_css('.js-namespaces-indexing-restrictions')
       end
 
       context 'when there are too many elasticsearch indexed namespaces' do
@@ -326,7 +328,7 @@ RSpec.describe 'admin/application_settings/_elasticsearch_form', feature_categor
 
         it 'hides the input' do
           render
-          expect(rendered).not_to have_selector('.js-namespaces-indexing-restrictions')
+          expect(rendered).to have_no_css('.js-namespaces-indexing-restrictions')
         end
       end
     end
@@ -340,7 +342,7 @@ RSpec.describe 'admin/application_settings/_elasticsearch_form', feature_categor
 
       it 'shows the input' do
         render
-        expect(rendered).to have_selector('.js-projects-indexing-restrictions')
+        expect(rendered).to have_css('.js-projects-indexing-restrictions')
       end
 
       context 'when there are too many elasticsearch indexed projects' do
@@ -350,7 +352,7 @@ RSpec.describe 'admin/application_settings/_elasticsearch_form', feature_categor
 
         it 'hides the input' do
           render
-          expect(rendered).not_to have_selector('.js-projects-indexing-restrictions')
+          expect(rendered).to have_no_css('.js-projects-indexing-restrictions')
         end
       end
     end
@@ -385,7 +387,7 @@ RSpec.describe 'admin/application_settings/_elasticsearch_form', feature_categor
 
           expect(rendered).to include('Advanced search migration halted')
           expect(rendered).to have_css('a', text: 'Retry migration')
-          expect(rendered).not_to have_css('a[disabled="disabled"]', text: 'Retry migration')
+          expect(rendered).to have_no_css('a[disabled="disabled"]', text: 'Retry migration')
         end
       end
 
@@ -435,7 +437,7 @@ RSpec.describe 'admin/application_settings/_elasticsearch_form', feature_categor
         it 'shows count of items in this queue' do
           render
 
-          expect(rendered).to have_selector('[data-testid="initial_queue_size"]', text: '20')
+          expect(rendered).to have_css('[data-testid="initial_queue_size"]', text: '20')
         end
       end
 
@@ -446,7 +448,7 @@ RSpec.describe 'admin/application_settings/_elasticsearch_form', feature_categor
         it 'shows count of items in this queue' do
           render
 
-          expect(rendered).to have_selector('[data-testid="incremental_queue_size"]', text: '30')
+          expect(rendered).to have_css('[data-testid="incremental_queue_size"]', text: '30')
         end
       end
     end
@@ -462,7 +464,7 @@ RSpec.describe 'admin/application_settings/_elasticsearch_form', feature_categor
       it 'shows count of items in dead queue' do
         render
 
-        expect(rendered).to have_selector('[data-testid="dead_queue_size"]', text: '15')
+        expect(rendered).to have_css('[data-testid="dead_queue_size"]', text: '15')
       end
     end
 
@@ -484,7 +486,7 @@ RSpec.describe 'admin/application_settings/_elasticsearch_form', feature_categor
         end
 
         it 'shows count of 20 projects not indexed' do
-          expect(rendered).to have_selector('[data-testid="projects_not_indexed_size"]', text: '20')
+          expect(rendered).to have_css('[data-testid="projects_not_indexed_size"]', text: '20')
         end
 
         it 'doesn’t show text “Only first 50 of not indexed projects is shown"' do
@@ -492,16 +494,16 @@ RSpec.describe 'admin/application_settings/_elasticsearch_form', feature_categor
         end
 
         it 'shows 20 items in the list .project-row' do
-          expect(rendered).to have_selector('[data-testid="not_indexed_project_row"]', count: 20)
+          expect(rendered).to have_css('[data-testid="not_indexed_project_row"]', count: 20)
         end
 
         context 'when on gitlab.com don\'t show 20 not indexed projects', :saas do
           it 'does not shows the list' do
-            expect(rendered).not_to have_selector('.indexing-projects-list')
+            expect(rendered).to have_no_css('.indexing-projects-list')
           end
 
           it 'does not show the count of projects not indexed' do
-            expect(rendered).not_to have_selector('[data-testid="projects_not_indexed_size"]')
+            expect(rendered).to have_no_css('[data-testid="projects_not_indexed_size"]')
           end
         end
       end
@@ -523,11 +525,11 @@ RSpec.describe 'admin/application_settings/_elasticsearch_form', feature_categor
         end
 
         it 'shows count of 100 projects not indexed' do
-          expect(rendered).to have_selector('[data-testid="projects_not_indexed_size"]', text: '100')
+          expect(rendered).to have_css('[data-testid="projects_not_indexed_size"]', text: '100')
         end
 
         it 'shows text “Only first 50 of not indexed projects is shown"' do
-          expect(rendered).to have_selector('[data-testid="projects_not_indexed_max_shown"]',
+          expect(rendered).to have_css('[data-testid="projects_not_indexed_max_shown"]',
             text: 'Only first 50 of not indexed projects is shown')
         end
 
@@ -536,16 +538,16 @@ RSpec.describe 'admin/application_settings/_elasticsearch_form', feature_categor
           # since we are limiting ElasticProjectsNotIndexedFinder items
           # but for this test we are mocking the @projects_not_indexed
           # directly so limit is not applied
-          expect(rendered).to have_selector('[data-testid="not_indexed_project_row"]', count: 100)
+          expect(rendered).to have_css('[data-testid="not_indexed_project_row"]', count: 100)
         end
 
         context 'when on gitlab.com don\'t show any not indexed projects', :saas do
           it 'does not shows the list' do
-            expect(rendered).not_to have_selector('.indexing-projects-list')
+            expect(rendered).to have_no_css('.indexing-projects-list')
           end
 
           it 'does not show the count of projects not indexed' do
-            expect(rendered).not_to have_selector('[data-testid="projects_not_indexed_size"]')
+            expect(rendered).to have_no_css('[data-testid="projects_not_indexed_size"]')
           end
         end
       end
@@ -567,11 +569,11 @@ RSpec.describe 'admin/application_settings/_elasticsearch_form', feature_categor
         end
 
         it 'shows count of 0 projects not indexed' do
-          expect(rendered).to have_selector('[data-testid="projects_not_indexed_size"]', text: '0')
+          expect(rendered).to have_css('[data-testid="projects_not_indexed_size"]', text: '0')
         end
 
         it 'does not show the list' do
-          expect(rendered).not_to have_selector('.indexing-projects-list')
+          expect(rendered).to have_no_css('.indexing-projects-list')
         end
       end
     end

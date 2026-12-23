@@ -3,7 +3,7 @@
 module RuboCop
   module Cop
     module Gitlab
-      # This cop identifies direct calls to hard delete classes that could lead to data loss.
+      # Identifies direct calls to hard delete classes that could lead to data loss.
       class HardDeleteCalls < RuboCop::Cop::Base
         MSG = 'Avoid the use of `%{observed_class}`. Use `%{preferred_class}` instead. ' \
           'See https://docs.gitlab.com/development/deleting_data/ '

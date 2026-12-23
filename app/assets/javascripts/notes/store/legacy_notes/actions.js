@@ -16,10 +16,11 @@ import { isInMRPage } from '~/lib/utils/common_utils';
 import { mergeUrlParams } from '~/lib/utils/url_utility';
 import sidebarTimeTrackingEventHub from '~/sidebar/event_hub';
 import TaskList from '~/task_list';
-import mrWidgetEventHub from '~/vue_merge_request_widget/event_hub';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
 import { TYPENAME_NOTE } from '~/graphql_shared/constants';
 import { useBatchComments } from '~/batch_comments/store';
+import * as Sentry from '~/sentry/sentry_browser_wrapper';
+import { createDraftsUpdatedHandler } from '~/batch_comments/drafts_updated_handler';
 import { uuids } from '~/lib/utils/uuids';
 import { useDiscussions } from '~/notes/store/discussions';
 import notesEventHub from '../../event_hub';
@@ -121,7 +122,7 @@ export function fetchDiscussions({ path, filter, persistFilter }) {
       : null;
 
   if (this.noteableType === constants.MERGE_REQUEST_NOTEABLE_TYPE) {
-    config = { params: { notes_filter: 0, persist_filter: false } };
+    config = { params: { notes_filter: 0, persist_filter: false, sort: this.discussionSortOrder } };
   }
 
   if (
@@ -169,6 +170,12 @@ export function initPolling() {
     this.fetchUpdatedNotes();
   }, constants.FETCH_UPDATED_NOTES_DEBOUNCE_TIMEOUT);
 
+  const receiveDraftsUpdated = createDraftsUpdatedHandler(
+    useBatchComments(),
+    constants.FETCH_UPDATED_NOTES_DEBOUNCE_TIMEOUT,
+  );
+  let hasConnected = false;
+
   actionCable.subscriptions.create(
     {
       channel: 'Noteable::NotesChannel',
@@ -180,10 +187,20 @@ export function initPolling() {
     {
       connected: () => {
         this.fetchUpdatedNotes();
+
+        // Draft events sent while the socket was down are lost, so catch up after a reconnect.
+        if (hasConnected && window.gon?.features?.liveDraftNotesUpdates) {
+          useBatchComments()
+            .refreshDrafts()
+            .catch((error) => Sentry.captureException(error));
+        }
+        hasConnected = true;
       },
       received(data) {
         if (data.event === 'updated') {
           debouncedFetchUpdatedNotes();
+        } else if (data.event === 'drafts_updated') {
+          receiveDraftsUpdated(data);
         }
       },
     },
@@ -200,7 +217,7 @@ export function fetchDiscussionsBatch({ path, config, cursor, perPage }) {
   }
 
   return axios.get(path, { params }).then(({ data, headers }) => {
-    this[types.ADD_OR_UPDATE_DISCUSSIONS](data);
+    this[types.ADD_OR_UPDATE_DISCUSSIONS](data, { prepend: params.sort === constants.DESC });
 
     if (headers && headers['x-next-page-cursor']) {
       const nextConfig = { ...config };
@@ -226,10 +243,11 @@ export function fetchDiscussionsBatch({ path, config, cursor, perPage }) {
   });
 }
 
-async function* fetchDiscussionPages(path, filter, persistFilter) {
+async function* fetchDiscussionPages({ path, filter, persistFilter, sort }) {
   const params = {
     notes_filter: filter ?? 0,
     persist_filter: persistFilter ?? false,
+    sort,
   };
   let cursor;
   let perPage = 50;
@@ -261,7 +279,7 @@ export async function* fetchNotesBatches() {
 
   try {
     const { path, filter, persistFilter } = this.getFetchDiscussionsConfig;
-    yield* fetchDiscussionPages(path, filter, persistFilter);
+    yield* fetchDiscussionPages({ path, filter, persistFilter, sort: this.discussionSortOrder });
 
     this[types.SET_DONE_FETCHING_BATCH_DISCUSSIONS](true);
     this[types.SET_FETCHING_DISCUSSIONS](false);
@@ -279,8 +297,8 @@ export async function* fetchNotesBatches() {
   }
 }
 
-export function addOrUpdateDiscussions(discussionsData) {
-  this[types.ADD_OR_UPDATE_DISCUSSIONS](discussionsData);
+export function addOrUpdateDiscussions(discussionsData, options) {
+  this[types.ADD_OR_UPDATE_DISCUSSIONS](discussionsData, options);
 }
 
 export function updateDiscussion(discussion) {
@@ -312,7 +330,6 @@ export function removeNote(note) {
 
   this[types.DELETE_NOTE](note);
 
-  this.updateMergeRequestWidget();
   this.updateResolvableDiscussionsCounts();
 
   if (isInMRPage()) {
@@ -423,9 +440,12 @@ export function replyToDiscussion({ endpoint, data: reply }) {
 
       this.updateOrCreateNotes(data.discussion.notes);
 
-      this.updateMergeRequestWidget();
       this.startTaskList();
       this.updateResolvableDiscussionsCounts();
+
+      if (reply.resolve_discussion && data.discussion.resolved) {
+        this.collapseDiscussion(data.discussion.id);
+      }
     } else {
       this[types.ADD_NEW_REPLY_TO_DISCUSSION](data);
     }
@@ -439,7 +459,6 @@ export function createNewNote({ endpoint, data: reply }) {
     if (!data.errors) {
       this[types.ADD_NEW_NOTE](data);
 
-      this.updateMergeRequestWidget();
       this.startTaskList();
       this.updateResolvableDiscussionsCounts();
     }
@@ -479,8 +498,6 @@ export function toggleResolveNote({ endpoint, isResolved, discussion, discussion
     this[mutationType](data);
 
     this.updateResolvableDiscussionsCounts();
-
-    this.updateMergeRequestWidget();
 
     if (!isResolved && discussionId) {
       this.collapseDiscussion(discussionId);
@@ -721,10 +738,6 @@ export function fetchDiscussionDiffLines(discussion) {
     });
   });
 }
-
-export const updateMergeRequestWidget = () => {
-  mrWidgetEventHub.$emit('mr.discussion.updated');
-};
 
 export function setLoadingState(data) {
   this[types.SET_NOTES_LOADING_STATE](data);

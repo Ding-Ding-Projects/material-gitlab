@@ -15,22 +15,24 @@ module StubObjectStorage
     enabled: true,
     proxy_download: false,
     direct_upload: false,
-    cdn: {}
+    cdn: {},
+    allowed_download_modes: nil
   )
     old_config = ::Gitlab::Configs.build_options(config.to_h.deep_stringify_keys)
     new_config = config.to_h.deep_symbolize_keys.merge({
       enabled: enabled,
       proxy_download: proxy_download,
       direct_upload: direct_upload,
-      cdn: cdn
+      cdn: cdn,
+      allowed_download_modes: allowed_download_modes
     })
 
     # Needed for ObjectStorage::Config compatibility
-    allow(config).to receive(:to_hash).and_return(new_config)
-    allow(config).to receive(:to_h).and_return(new_config)
+    allow(config).to receive_messages(to_hash: new_config, to_h: new_config)
     allow(config).to receive(:enabled) { enabled }
     allow(config).to receive(:proxy_download) { proxy_download }
     allow(config).to receive(:direct_upload) { direct_upload }
+    allow(config).to receive(:allowed_download_modes) { allowed_download_modes }
 
     uploader_config = ::Gitlab::Configs.build_options(new_config.to_h.deep_stringify_keys)
     allow(uploader).to receive(:object_store_options).and_return(uploader_config)
@@ -46,6 +48,7 @@ module StubObjectStorage
 
   def stub_object_storage(connection_params:, remote_directory:)
     Fog.mock!
+    clear_fog_connection_cache
 
     ::Fog::Storage.new(connection_params).tap do |connection|
       connection.directories.create(key: remote_directory) # rubocop:disable Rails/SaveBang
@@ -56,6 +59,13 @@ module StubObjectStorage
       end
     rescue Excon::Error::Conflict
     end
+  end
+
+  # @note Mocked examples could reuse a cached real connection and hit the
+  #   real endpoint. DirectUploadStorage keeps its own cache, so clear both.
+  def clear_fog_connection_cache
+    ::CarrierWave::Storage::Fog.connection_cache.clear
+    ::ObjectStorage::DirectUploadStorage.connection_cache.clear
   end
 
   def stub_artifacts_object_storage(uploader = JobArtifactUploader, **params)

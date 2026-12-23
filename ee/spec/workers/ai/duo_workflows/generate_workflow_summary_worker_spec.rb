@@ -18,6 +18,19 @@ RSpec.describe Ai::DuoWorkflows::GenerateWorkflowSummaryWorker, feature_category
       end
     end
 
+    context 'when the flow keeps only metadata' do
+      let_it_be(:workflow) do
+        create(:duo_workflows_workflow, project: project,
+          workflow_definition: ::Ai::Catalog::FoundationalFlow::BL_SECURITY_FLOW_REFERENCE)
+      end
+
+      it 'does not generate a summary' do
+        expect(Ai::DuoWorkflows::SummarizeWorkflowService).not_to receive(:new)
+
+        expect { perform }.not_to change { workflow.reload.summary }
+      end
+    end
+
     context 'when the service returns a summary' do
       before do
         allow(Ai::DuoWorkflows::SummarizeWorkflowService).to receive(:new)

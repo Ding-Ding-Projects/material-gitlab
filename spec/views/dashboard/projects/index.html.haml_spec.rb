@@ -21,7 +21,7 @@ RSpec.describe 'dashboard/projects/index.html.haml', feature_category: :groups_a
     end
 
     it 'renders the zero_authorized_projects partial and not the projects Vue app' do
-      expect(rendered).not_to have_selector('#js-your-work-projects-app')
+      expect(rendered).to have_no_css('#js-your-work-projects-app')
       expect(rendered).to render_template('dashboard/projects/_zero_authorized_projects')
     end
   end
@@ -33,7 +33,7 @@ RSpec.describe 'dashboard/projects/index.html.haml', feature_category: :groups_a
     end
 
     it 'renders the projects Vue app and not the zero_authorized_projects partial' do
-      expect(rendered).to have_selector('#js-your-work-projects-app')
+      expect(rendered).to have_css('#js-your-work-projects-app')
       expect(rendered).not_to render_template('dashboard/projects/_zero_authorized_projects')
     end
   end

@@ -14,10 +14,9 @@ class Projects::MilestonesController < Projects::ApplicationController
   # Allow read any milestone
   before_action :authorize_read_milestone!
 
-  # Allow admin milestone
-  before_action :authorize_admin_milestone!, except: [:index, :show, :issues, :merge_requests, :participants, :labels]
-
-  # Allow to promote milestone
+  before_action :authorize_create_milestone!, only: [:new, :create]
+  before_action :authorize_update_milestone!, only: [:edit, :update]
+  before_action :authorize_delete_milestone!, only: :destroy
   before_action :authorize_promote_milestone!, only: :promote
 
   respond_to :html
@@ -26,7 +25,7 @@ class Projects::MilestonesController < Projects::ApplicationController
   urgency :low
 
   def index
-    @sort = params[:sort] || 'due_date_asc'
+    @sort = milestone_list_params[:sort] || 'due_date_asc'
     @milestones = milestones.sort_by_attribute(@sort)
 
     respond_to do |format|
@@ -36,7 +35,7 @@ class Projects::MilestonesController < Projects::ApplicationController
         # so that people can filter by and assign group milestones,
         # but we don't need to show them on the project milestones page itself.
         @milestones = @milestones.for_projects
-        @milestones = @milestones.page(params[:page])
+        @milestones = @milestones.page(milestone_list_params[:page])
       end
       format.json do
         render json: @milestones.to_json(only: [:id, :title, :due_date], methods: :name)
@@ -138,8 +137,6 @@ class Projects::MilestonesController < Projects::ApplicationController
   end
 
   def destroy
-    return access_denied! unless can?(current_user, :admin_milestone, @project)
-
     Milestones::DestroyService.new(project, current_user).execute(milestone)
 
     flash[:toast] = _('Milestone deleted.')
@@ -152,35 +149,52 @@ class Projects::MilestonesController < Projects::ApplicationController
 
   protected
 
+  def milestone_list_params
+    params.permit(:sort, :page)
+  end
+
+  def permitted_params
+    params.permit(:redirect_path, :id)
+  end
+
   def redirect_path
-    path = params[:redirect_path]&.to_sym
+    path = permitted_params[:redirect_path]&.to_sym
     @redirect_path = path if REDIRECT_TARGETS.include?(path)
   end
 
   def project_group
-    strong_memoize(:project_group) do
-      project.group
-    end
+    project.group
   end
+  strong_memoize_attr :project_group
 
   def milestones
-    strong_memoize(:milestones) do
-      MilestonesFinder.new(search_params).execute
-    end
+    MilestonesFinder.new(search_params).execute
   end
+  strong_memoize_attr :milestones
 
   # rubocop: disable CodeReuse/ActiveRecord
   def milestone
-    @noteable = @milestone ||= @project.milestones.find_by!(iid: params[:id])
+    @noteable = @milestone ||= @project.milestones.find_by!(iid: permitted_params[:id])
   end
   # rubocop: enable CodeReuse/ActiveRecord
 
-  def authorize_admin_milestone!
-    render_404 unless can?(current_user, :admin_milestone, @project)
+  def authorize_create_milestone!
+    render_404 unless can?(current_user, :create_milestone, @project)
   end
 
+  def authorize_update_milestone!
+    render_404 unless can?(current_user, :update_milestone, @project)
+  end
+
+  def authorize_delete_milestone!
+    render_404 unless can?(current_user, :delete_milestone, @project)
+  end
+
+  # Promoting creates a group milestone, so the user also needs the permission on the group.
+  # The project check keeps promotion blocked while the project is archived.
   def authorize_promote_milestone!
-    render_404 unless can?(current_user, :admin_milestone, project_group)
+    render_404 unless can?(current_user, :promote_milestone, @project) &&
+      can?(current_user, :promote_milestone, project_group)
   end
 
   def milestone_params

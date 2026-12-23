@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Organizations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Create a project
 description: New project and project templates.
 ---
@@ -26,7 +26,7 @@ To create a blank project:
    1. **Project name**: Enter the name of your project.
       For more information, see [naming rules](../reserved_names.md#rules-for-usernames-project-and-group-names-and-slugs).
    1. **Project slug**: Enter the path to your project. GitLab uses the slug as the URL path.
-   1. **Project deployment target (optional)**: If you want to deploy your project to specific environment,
+   1. **Project deployment target (optional)**: If you want to deploy your project to a specific environment,
       select the relevant deployment target.
    1. **Visibility Level**: Select the appropriate visibility level.
       See the [viewing and access rights](../public_access.md) for users.
@@ -37,6 +37,9 @@ To create a blank project:
    1. **Enable Secret Detection**: Select this option to analyze the
       source code for secrets and credentials to prevent unauthorized access.
 1. Select **Create project**.
+
+To get the URL to clone the project, on the project's overview page,
+in the upper-right corner, select {{< ui text="Code" >}}.
 
 ## Create a project from a built-in template
 
@@ -181,6 +184,7 @@ encourage agencies to move away from SHA-1 earlier, if possible.
 ## Related topics
 
 - [Create a project with `git push`](../../topics/git/project.md)
+- [Clone a Git repository](../../topics/git/clone.md)
 - [Reserved project and group names](../reserved_names.md)
 - [Rules for project and group names](../reserved_names.md#rules-for-usernames-project-and-group-names-and-slugs)
 - [Manage projects](working_with_projects.md)

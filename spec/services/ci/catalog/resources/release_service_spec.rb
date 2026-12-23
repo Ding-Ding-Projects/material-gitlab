@@ -59,15 +59,11 @@ RSpec.describe Ci::Catalog::Resources::ReleaseService, feature_category: :pipeli
         expect(version.catalog_resource.project).to eq(project)
         expect(version.components.count).to eq(1)
         expect(version.components.first.name).to eq('hello-component')
-        expect(version.components.first.spec).to eq({ 'inputs' => { 'hello' => nil } })
+        expect(version.components.first.spec).to eq({ 'inputs' => { 'hello' => nil }, 'inputs_order' => ['hello'] })
       end
 
       context 'when the user does not have permission to publish a version' do
-        let(:user) { create(:user) }
-
-        before do
-          project.add_reporter(user)
-        end
+        let(:user) { create(:user, reporter_of: project) }
 
         it 'returns an error' do
           response = execute
@@ -94,11 +90,7 @@ RSpec.describe Ci::Catalog::Resources::ReleaseService, feature_category: :pipeli
       end
 
       context 'when the user is not the author of the release' do
-        let(:user) { create(:user) }
-
-        before do
-          project.add_maintainer(user)
-        end
+        let(:user) { create(:user, maintainer_of: project) }
 
         it 'returns an error and does not create a version' do
           response = execute

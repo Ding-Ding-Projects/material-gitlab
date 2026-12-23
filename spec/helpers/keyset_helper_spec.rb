@@ -16,7 +16,7 @@ RSpec.describe KeysetHelper, type: :controller do
 
   render_views
 
-  let(:admin) { create(:admin) }
+  let_it_be(:admin) { create(:admin) }
 
   before do
     sign_in(admin)
@@ -27,7 +27,7 @@ RSpec.describe KeysetHelper, type: :controller do
       it 'does not render pagination links' do
         get :index
 
-        expect(response.body).not_to have_css('.gl-pagination')
+        expect(response.body).to have_no_css('.gl-pagination')
       end
     end
 
@@ -39,7 +39,7 @@ RSpec.describe KeysetHelper, type: :controller do
       it 'does not render pagination links' do
         get :index
 
-        expect(response.body).not_to have_css('.gl-pagination')
+        expect(response.body).to have_no_css('.gl-pagination')
       end
     end
 

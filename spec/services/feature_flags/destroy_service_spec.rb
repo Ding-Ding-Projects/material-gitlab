@@ -13,22 +13,22 @@ RSpec.describe FeatureFlags::DestroyService, feature_category: :feature_flags do
   let!(:feature_flag) { create(:operations_feature_flag, project: project) }
 
   describe '#execute' do
-    subject { described_class.new(project, user, params).execute(feature_flag) }
+    subject(:execute) { described_class.new(project, user, params).execute(feature_flag) }
 
     let(:audit_event_details) { AuditEventReader.last.details }
     let(:audit_event_message) { audit_event_details[:custom_message] }
     let(:params) { {} }
 
     it 'returns status success' do
-      expect(subject[:status]).to eq(:success)
+      expect(execute[:status]).to eq(:success)
     end
 
     it 'destroys feature flag' do
-      expect { subject }.to change { Operations::FeatureFlag.count }.by(-1)
+      expect { execute }.to change { Operations::FeatureFlag.count }.by(-1)
     end
 
     it 'creates audit log', :with_license do
-      expect { subject }.to change { AuditEventReader.count }.by(1)
+      expect { execute }.to change { AuditEventReader.count }.by(1)
       expect(audit_event_message).to eq("Deleted feature flag #{feature_flag.name}.")
     end
 
@@ -38,8 +38,8 @@ RSpec.describe FeatureFlags::DestroyService, feature_category: :feature_flags do
       let(:user) { reporter }
 
       it 'returns error status' do
-        expect(subject[:status]).to eq(:error)
-        expect(subject[:message]).to eq('Access Denied')
+        expect(execute[:status]).to eq(:error)
+        expect(execute[:message]).to eq('Access Denied')
       end
     end
 
@@ -49,11 +49,11 @@ RSpec.describe FeatureFlags::DestroyService, feature_category: :feature_flags do
       end
 
       it 'returns status error' do
-        expect(subject[:status]).to eq(:error)
+        expect(execute[:status]).to eq(:error)
       end
 
       it 'does not create audit log' do
-        expect { subject }.not_to change { AuditEventReader.count }
+        expect { execute }.not_to change { AuditEventReader.count }
       end
 
       it_behaves_like 'does not update feature flag client'

@@ -1,7 +1,7 @@
 ---
 stage: Runtime
 group: Organizations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: プロジェクトのメンバー
 description: ユーザー管理、ロール、権限、アクセスレベル。
 ---
@@ -108,7 +108,7 @@ GitLabでは、レポーター以上のロールを持つすべてのプロジ�
 
 ユーザーをプロジェクトに追加して直接メンバーにし、アクションを実行する権限を与えます。
 
-前提要件:
+前提条件:
 
 - オーナーまたはメンテナーのロールを持っている必要があります。
 - [グループメンバーシップのロック](../../group/access_and_permissions.md#prevent-members-from-being-added-to-projects-in-a-group)を無効にする必要があります。
@@ -185,7 +185,7 @@ GitLabでは、レポーター以上のロールを持つすべてのプロジ�
 
 {{< /alert >}}
 
-前提要件:
+前提条件:
 
 - メンテナー以上のロールを持っている必要があります。
 
@@ -211,7 +211,7 @@ GitLabでは、レポーター以上のロールを持つすべてのプロジ�
 - プロジェクトの直接メンバーである場合は、プロジェクトから直接削除できます。
 - 親グループからの継承メンバーである場合は、親グループ自体からのみ削除できます。
 
-前提要件:
+前提条件:
 
 - 以下のロールを持つ直接メンバーを削除するには:
   - メンテナー、デベロッパー、レポーター、プランナー、またはゲストロールの場合は、メンテナーロールを持っている必要があります。
@@ -276,7 +276,7 @@ GitLabでは、レポーター以上のロールを持つすべてのプロジ�
 - **アクセス付与日**日
 - メンバーがプロジェクトで持つ**ロール**
 - **作成されたユーザー**日
-- **最後のアクティビティー**日
+- **最後のアクティビティ**日
 - **最終ログイン**日
 
 メンバーを並べ替えるには:
@@ -307,7 +307,7 @@ GitLabユーザーは、プロジェクトのメンバーになることをリ�
 
 ユーザーがプロジェクトへのアクセスをリクエストできないようにすることができます。
 
-前提要件:
+前提条件:
 
 - プロジェクトのオーナーロールを持っている必要があります。
 - プロジェクトはパブリックである必要があります。

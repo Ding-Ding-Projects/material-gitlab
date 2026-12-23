@@ -32,7 +32,7 @@ module Gitlab
           # @param [IO|String|Array] output stdout redirection
           # @return [Pipeline::Result]
           def run!(input: nil, output: nil)
-            start = Time.now
+            start = Time.current
             input = typecast_input!(input)
             output = typecast_output!(output)
 
@@ -47,7 +47,7 @@ module Gitlab
             options[:out] = output if output # redirect stdout
 
             status_list = Open3.pipeline(*build_command_list, **options)
-            duration = Time.now - start
+            duration = Time.current - start
 
             err_write.close # close the pipe before reading
             stderr = err_read.read

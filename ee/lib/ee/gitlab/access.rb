@@ -28,6 +28,7 @@ module EE
           options_with_minimal_access.tap { |options| options.delete('Owner') }
         end
 
+        override :values_with_minimal_access
         def values_with_minimal_access
           options_with_minimal_access.values
         end

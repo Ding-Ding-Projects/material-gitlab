@@ -34,6 +34,12 @@ module EE
         pluck(:name)
       end
 
+      # @note A bot's role name comes from its custom role when it has one.
+      override :bot_member_preloads
+      def bot_member_preloads
+        { members: :member_role }
+      end
+
       def with_invalid_expires_at(max_lifetime, limit = 1_000)
         from_union(
           [
@@ -60,8 +66,6 @@ module EE
     private
 
     def expiration_policy_enabled?
-      return group_level_expiration_policy_enabled? if user.group_managed_account?
-
       instance_level_expiration_policy_enabled?
     end
 
@@ -90,10 +94,6 @@ module EE
 
     def expiration_policy_licensed?
       License.feature_available?(:personal_access_token_expiration_policy)
-    end
-
-    def group_level_expiration_policy_enabled?
-      expiration_policy_licensed? && expiry_date_calculator.group_level_max_expiry_date
     end
 
     def expiry_date_calculator

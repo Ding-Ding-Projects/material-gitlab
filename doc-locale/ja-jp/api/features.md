@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: 機能フラグAPI
 ---
 
@@ -20,7 +20,7 @@ title: 機能フラグAPI
 
 ## すべての機能フラグをリストする {#list-all-feature-flags}
 
-永続化されたすべての機能フラグと、そのゲート値を一覧表示します。
+永続化されたすべての機能フラグと、そのゲート値のリストを取得します。
 
 ```plaintext
 GET /features
@@ -81,7 +81,7 @@ curl --request GET \
 
 ## すべての機能フラグ定義をリストする {#list-all-feature-flag-definitions}
 
-すべての機能フラグ定義を一覧表示します。
+すべての機能フラグ定義のリストを取得します。
 
 ```plaintext
 GET /features/definitions

@@ -22,11 +22,47 @@ and how it can cause incidents, like [Sidebar wasn't loading for some users](mul
 
 #### Mitigation
 
-To reduce the risks of an incident, on GitLab Self-Managed and GitLab Dedicated, the `@gl_introduced` directive can be used to
-indicate to the backend in which GitLab version the node was introduced. This way, when the query hits an older backend
-version, that future node is stripped out from the query.
+To reduce the risks of an incident, on GitLab Self-Managed and GitLab Dedicated, use the `@gl_introduced` directive to
+tag the GitLab milestone that introduced a node. The backend compares this tagged milestone with its own milestone
+(major.minor of the GitLab version, ignoring the patch) and decides what to do with the node:
 
-This does not mitigate the problem on GitLab.com. New GraphQL fields still need to be deployed to GitLab.com by the backend before the frontend.
+| Tagged milestone vs. backend milestone | Behavior |
+|----------------------------------------|----------|
+| Older than the backend | The field must exist. A missing field causes an `undefinedField` error. |
+| The backend's milestone or later | The field resolves normally if the schema has it, and returns `null` if it doesn't. |
+
+The backend can't tell from a version string alone whether a field exists partway through a milestone. GitLab.com runs
+`-pre` builds, and CI runs stale merge request branches, so two backends can report the same milestone while only one of
+them has the field. That's why the backend's own milestone falls back to `null` instead of an error. A typo'd or
+removed field only returns `null` until the backend moves past the tagged milestone, then errors again.
+
+Tag a new field with the milestone in which its merge request merges.
+
+For example, a field tagged with the 19.4 milestone:
+
+```graphql
+newField @gl_introduced(version: "19.4.0")
+```
+
+behaves like this:
+
+| Backend version | Result |
+|---|---|
+| 19.3.x | `null` |
+| 19.4.0-pre, field's MR deployed | Normal value |
+| 19.4.0-pre, field's MR not deployed | `null` |
+| 19.5.x, field exists | Normal value |
+| 19.5.x, field removed or misspelled | `undefinedField` error |
+
+You don't need to remove the directive later.
+After the backend moves past the tagged milestone, the directive no longer has an effect.
+Every milestone, the `Keeps::CleanupGlIntroduced` housekeeper keep opens a merge request
+that removes directives older than the previous milestone from the frontend `*.graphql` files.
+The keep does not change other files. If you add the directive in another place, for example
+in a query string in a JavaScript file, you must remove it manually.
+
+The directive covers the tagged node's whole subtree. When the backend strips a tagged node, nothing inside it is
+validated: an unknown field or type inside the subtree returns `null` instead of an error.
 
 You can use the `@gl_introduced` directive on any field, for example:
 
@@ -55,7 +91,7 @@ Response:
     "namespace": {
       "name": "Gitlab Org",
       "futureField": null,
-      "webUrl": "http://gdk.test:3000/groups/gitlab-org",
+      "webUrl": "http://gitlab.example.com/groups/gitlab-org",
       "otherFutureField": null
     }
   }
@@ -66,136 +102,6 @@ You shouldn't use the directive with:
 
 - Arguments: Executable directives don't support arguments.
 - Fragments: Instead, use the directive in the fragment nodes.
-- Single future fields, in the query or in objects, for example:
-
-  ```graphql
-  query fetchData {
-    futureField @gl_introduced(version: "99.9.9")
-  }
-  ```
-
-  Response:
-
-  ```json
-  {
-    "errors": [
-      {
-        "graphQLErrors": [
-          {
-            "message": "Field must have selections (query 'fetchData' returns Query but has no selections. Did you mean 'fetchData { ... }'?)",
-            "locations": [
-              {
-                "line": 1,
-                "column": 1
-              }
-            ],
-            "path": [
-              "query fetchData"
-            ],
-            "extensions": {
-              "code": "selectionMismatch",
-              "nodeName": "query 'fetchData'",
-              "typeName": "Query"
-            }
-          }
-        ],
-        "clientErrors": [],
-        "networkError": null,
-        "message": "Field must have selections (query 'fetchData' returns Query but has no selections. Did you mean 'fetchData { ... }'?)",
-        "stack": "<REDACTED>"
-      }
-    ]
-  }
-  ```
-
-  Query:
-
-  ```graphql
-  query fetchData {
-    futureField @gl_introduced(version: "99.9.9") {
-      id
-    }
-  }
-  ```
-
-  Response:
-
-  ```json
-  {
-    "errors": [
-      {
-        "graphQLErrors": [
-          {
-            "message": "Field must have selections (query 'fetchData' returns Query but has no selections. Did you mean 'fetchData { ... }'?)",
-            "locations": [
-              {
-                "line": 1,
-                "column": 1
-              }
-            ],
-            "path": [
-              "query fetchData"
-            ],
-            "extensions": {
-              "code": "selectionMismatch",
-              "nodeName": "query 'fetchData'",
-              "typeName": "Query"
-            }
-          }
-        ],
-        "clientErrors": [],
-        "networkError": null,
-        "message": "Field must have selections (query 'fetchData' returns Query but has no selections. Did you mean 'fetchData { ... }'?)",
-        "stack": "<REDACTED>"
-      }
-    ]
-  }
-  ```
-
-  Query:
-
-  ```graphql
-  query fetchData {
-    project(fullPath: "gitlab-org/gitlab") {
-      futureField @gl_introduced(version: "99.9.9")
-    }
-  }
-  ```
-
-  Response:
-
-  ```json
-  {
-    "errors": [
-      {
-        "graphQLErrors": [
-          {
-            "message": "Field must have selections (field 'project' returns Project but has no selections. Did you mean 'project { ... }'?)",
-            "locations": [
-              {
-                "line": 2,
-                "column": 3
-              }
-            ],
-            "path": [
-              "query fetchData",
-              "project"
-            ],
-            "extensions": {
-              "code": "selectionMismatch",
-              "nodeName": "field 'project'",
-              "typeName": "Project"
-            }
-          }
-        ],
-        "clientErrors": [],
-        "networkError": null,
-        "message": "Field must have selections (field 'project' returns Project but has no selections. Did you mean 'project { ... }'?)",
-        "stack": "<REDACTED>"
-      }
-    ]
-  }
-  ```
 
 ##### Non-nullable fields
 
@@ -213,7 +119,7 @@ which is an accessible but shortened version of information in the [GraphQL spec
 
 ### Deep Dive
 
-In March 2019, Nick Thomas hosted a Deep Dive (GitLab team members only: `https://gitlab.com/gitlab-org/create-stage/issues/1`)
+In March 2019, Nick Thomas hosted a Deep Dive (GitLab team members only: `https://gitlab.com/gitlab-org/create-stage/-/issues/1`)
 on the GitLab [GraphQL API](../api/graphql/_index.md) to share domain-specific knowledge
 with anyone who may work in this part of the codebase in the future. You can find the
 <i class="fa-youtube-play" aria-hidden="true"></i>
@@ -346,12 +252,26 @@ module Resolvers
 end
 ```
 
+To roll the limit out behind a feature flag, pass an `enabled:` lambda. The extension calls it with
+the object the field is resolved on, and counts calls only while it returns `true`:
+
+```ruby
+extension(::Gitlab::Graphql::Limit::FieldCallCount, limit: 1,
+  enabled: ->(object) { Feature.enabled?(:environments_field_call_limit, object) })
+```
+
 When you add this limit, make sure that the affected field's `description` is also updated accordingly. For example,
 
 ```ruby
 field :environments,
       description: 'Environments of the project. This field can only be resolved for one project in any single request.'
 ```
+
+To rate limit expensive requests instead of rejecting every request over a cap, use the
+`Gitlab::Graphql::Limit::FieldCallRateLimit` extension. A request that resolves the field more than
+`threshold` times counts once against a [`Gitlab::ApplicationRateLimiter` key](application_limits.md#implement-rate-limits-using-gitlabapplicationratelimiter).
+Requests within the threshold are not counted. For more information, see
+[GraphQL fields](application_limits.md#graphql-fields).
 
 ## Breaking changes
 
@@ -433,6 +353,10 @@ The following are a list of tools to help you to optimize your GraphQL code:
 
 ## How to see N+1 problems in development
 
+Frontend-only `.graphql` changes can introduce N+1 problems too. For what to look for in a
+`.graphql` diff, see [query performance](fe_guide/graphql.md#query-performance) in the frontend
+GraphQL guide.
+
 N+1 problems can be discovered during development of a feature by:
 
 - Tailing `development.log` while you execute GraphQL queries that return collections of data.
@@ -490,14 +414,14 @@ the context.
 ### Nullable fields
 
 GraphQL allows fields to be "nullable" or "non-nullable". The former means
-that `null` may be returned instead of a value of the specified type. **In
-general**, you should prefer using nullable fields to non-nullable ones, for
+that `null` may be returned instead of a value of the specified type. In
+general, you should prefer using nullable fields to non-nullable ones, for
 the following reasons:
 
 - It's common for data to switch from required to not-required, and back again
-- Even when there is no prospect of a field becoming optional, it may not be **available** at query time
+- Even when there is no prospect of a field becoming optional, it may not be available at query time
   - For instance, the `content` of a blob may need to be looked up from Gitaly
-  - If the `content` is nullable, we can return a **partial** response, instead of failing the whole query
+  - If the `content` is nullable, we can return a partial response, instead of failing the whole query
 - Changing from a non-nullable field to a nullable field is difficult with a versionless schema
 
 Non-nullable fields should only be used when a field is required, very unlikely
@@ -570,9 +494,9 @@ This is summarized in the following table:
 
 | Field purpose | Use `GraphQL::Types::ID`? |
 |---------------|---------------------------|
-| Full path | {{< icon name="check-circle" >}} Yes |
-| Database ID | {{< icon name="dotted-circle" >}} No |
-| IID | {{< icon name="dotted-circle" >}} No |
+| Full path     | {{< yes >}}               |
+| Database ID   | {{< no >}}                |
+| IID           | {{< no >}}                |
 
 ### `markdown_field`
 
@@ -811,6 +735,14 @@ end
 Then when we use it, any field that uses `BranchResolver` has the correct
 value for `calls_gitaly:`.
 
+### Feature categories
+
+Every new field must have a feature category.
+Declare a `feature_category` on the field, its resolver or mutation, or the type that defines it.
+If a new field has no feature category, `spec/graphql/every_graphql_field_spec.rb` and the
+`graphql_feature_categories` Lefthook pre-push hook fail.
+For more information, see [feature categorization](feature_categorization/_index.md#graphql-types-and-fields).
+
 ### Exposing permissions for a type
 
 To expose permissions the current user has on a resource, you can call
@@ -872,8 +804,10 @@ situation.
 > This signals to consumers of the public GraphQL API that the field is not
 > meant to be used yet.
 > You can also
-> [change or remove experimental items at any time](#breaking-change-exemptions) without needing to deprecate them. When the flag is removed, "release"
-> the schema item by removing its `experiment` property to make it public.
+> [change or remove experimental items at any time](#breaking-change-exemptions) without needing to deprecate them.
+> Remove the `experiment` property to make the item public only when its schema is stable.
+> This can be after the feature flag is removed, because releasing the API schema is separate
+> from releasing the feature it supports.
 
 ### Descriptions for feature-flagged items
 
@@ -961,7 +895,7 @@ See also:
 
 ### Create a deprecation issue
 
-Every GraphQL deprecation should have a deprecation issue created [using the `Deprecations` issue template](https://gitlab.com/gitlab-org/gitlab/-/issues/new?issuable_template=Deprecations) to track its deprecation and removal.
+Every GraphQL deprecation should have a deprecation issue created [using the `Deprecations` issue template](https://gitlab.com/gitlab-org/gitlab/-/work_items/new?issuable_template=Deprecations) to track its deprecation and removal.
 
 Apply these two labels to the deprecation issue:
 
@@ -1002,7 +936,7 @@ Examples:
 ```ruby
 field :designs, ::Types::DesignManagement::DesignCollectionType, null: true,
       deprecated: { reason: 'Use `designCollection`', milestone: '10.0' },
-      description: 'The designs associated with this issue.',
+      description: 'The designs associated with this issue.'
 ```
 
 ```ruby
@@ -1479,7 +1413,7 @@ The one special case is permission errors. In the REST API we return
 `404 Not Found` for any resources that the user does not have permission to
 access. The equivalent behavior in GraphQL is for us to return `null` for
 all absent or unauthorized resources.
-Query resolvers **should not raise errors for unauthorized resources**.
+Query resolvers should not raise errors for unauthorized resources.
 
 The rationale for this is that clients must not be able to distinguish between
 the absence of a record and the presence of one they do not have access to. To
@@ -1539,6 +1473,7 @@ class JobsResolver < BaseResolver
   def resolve(**args)
     JobsFinder.new(pipeline, current_user, args.compact).execute
   end
+end
 ```
 
 Here we have a resolver for getting pipeline jobs. The `name` argument is
@@ -1562,7 +1497,7 @@ class JobsResolver < BaseResolver
   when_single do
     argument :name, ::GraphQL::Types::String, required: false
     argument :id, ::Types::GlobalIDType[::Job],
-             required: false
+             required: false,
              prepare: ->(id, ctx) { id.model_id }
 
     def ready?(**args)
@@ -1573,9 +1508,10 @@ class JobsResolver < BaseResolver
   def resolve(**args)
     JobsFinder.new(pipeline, current_user, args.compact).execute
   end
+end
 ```
 
-Then we can use these resolver on fields:
+Then we can use these resolvers on fields:
 
 ```ruby
 # In PipelineType
@@ -1760,7 +1696,7 @@ Example:
 
 ```ruby
 module Resolvers
-  MyResolver < BaseResolver
+  class MyResolver < BaseResolver
     type Types::MyType, null: true
     extras [:lookahead]
     description 'Retrieve a single MyType'
@@ -2216,6 +2152,174 @@ the object to authorize.
 Define a method under the `GraphqlTriggers` module to trigger a subscription. Do not call `GitlabSchema.subscriptions.trigger` directly in application
 code so that we have a single source of truth and we do not trigger a subscription with different arguments and objects.
 
+### Limit and coalesce subscription updates
+
+Each trigger runs the subscription again for every subscriber, on every websocket node that has one.
+When a record changes many times in a short time, such as a pipeline with hundreds of jobs, the updates arrive in bursts.
+
+A subscription class can declare two policies.
+Declare them on the class, not at each call site.
+`Gitlab::Graphql::Subscriptions::ActionCableWithLoadBalancing` applies them to every trigger of the subscription.
+
+| Policy | Where it runs | What happens in a burst | Use for |
+| ------ | ------------- | ----------------------- | ------- |
+| `rate_limit` | In the process that calls the trigger | Events over the limit are dropped and counted | A safety limit against a runaway producer |
+| `coalesce` | On each websocket node, before the fan-out to subscribers | Updates for the same record are merged, and the newest one is sent when the window ends | Subscriptions that send the current state of one record |
+
+#### Rate limits
+
+A rate limit drops the events over the limit, including the last one of a burst.
+Subscribers then show stale data until they fetch again.
+Use a rate limit only as a safety limit, and set it high enough that typical traffic never reaches it.
+
+To declare a rate limit:
+
+1. Add a rule to `Gitlab::ApplicationRateLimiter::LabkitAdapter::SupportedRateLimits`.
+   Each trigger is one event against the limit.
+1. Declare the rule and its scope on the subscription class.
+   The scope receives the trigger arguments and the object.
+   When the trigger arguments include a global ID, build the scope from it, so it does not depend on the object:
+
+   ```ruby
+   class JobProcessed < Subscriptions::BaseSubscription
+     rate_limit :ci_job_processed_subscription, scope: ->(args, _job) { { project: args[:project_id].model_id } }
+   end
+   ```
+
+   If some topics have no global ID, build the scope from the object instead.
+   All topics of a subscription share one budget, so the scope must be the same for each topic.
+
+Dropped events are counted in the `gitlab_graphql_subscription_events_dropped_total` metric, with the
+`subscription` and `reason` labels.
+
+#### Coalesce bursts of updates
+
+When a subscription declares `coalesce`, each websocket node handles the updates for one record like this:
+
+1. The first update runs at once and opens a window.
+1. Updates that arrive during the window are merged into one pending update.
+1. When the window ends, the pending update runs and opens the next window.
+   When nothing is pending, the window closes.
+
+Subscribers get at most one update for each record in each window, and they always get the last one.
+The update loads the record again, so it carries the current state.
+Coalescing makes no Redis calls, runs no Sidekiq jobs, and runs no extra database queries.
+
+```ruby
+class StatusesUpdated < ::Subscriptions::BaseSubscription
+  coalesce
+end
+```
+
+The default window is 500 milliseconds.
+To set another window, pass `window`, for example `coalesce window: 1.second`.
+
+Declare `coalesce` only when all of these are true:
+
+- The trigger object is one record, such as a pipeline.
+  Updates for other payloads are not merged.
+- Each update sends the current state of that record, so a subscriber does not need the updates in between.
+- Subscribers can accept an update that is up to one window late.
+
+Do not declare `coalesce` for subscriptions that send events, such as a note that was created,
+or a payload like `{ work_item_id:, action: }`.
+Merging these updates loses events.
+
+Start with the default window.
+A longer window merges more updates, but subscribers wait longer for the last one.
+The window is the longest time that a subscriber waits for the last update of a burst.
+
+The `action_cable_graphql_coalescer_keys` gauge is the number of records with an open window.
+
+#### Measure subscription updates
+
+The `gitlab_graphql_subscription_update_duration_seconds` histogram measures each update that runs on a websocket node.
+Each trigger runs one update for each fingerprint of the topic on each websocket node with subscribers.
+Subscribers that share a fingerprint share the update and its result. GitLab does not mark subscriptions as
+`broadcastable`, so each subscriber has its own fingerprint, and the histogram counts one update for each subscriber.
+The histogram has these labels:
+
+- `subscription`: the field, in snake case, for example `ci_pipeline_statuses_updated`.
+- `outcome`: `sent` when the update reached the subscriber, `skipped` when it did not, for example when
+  `#update` returned `NO_UPDATE`, and `failed` when it raised an error. A skipped update still loaded the record and
+  ran `#authorized?`.
+- `coalescing`: how the update came to run:
+  - `none`: the coalescer does not apply, because the field does not declare `coalesce`, or the trigger object is
+    not one record.
+  - `run`: the first update of a burst, which runs at once.
+  - `flushed`: the newest update of a burst, which runs when the window ends.
+  - `overflow`: a key cap was full, so the update ran at once without coalescing.
+  - `error`: the coalescer raised an error, so the update ran at once. The error goes to error tracking.
+
+An update that the coalescer merged into a later one never runs, so the histogram does not count it.
+Each duration includes the record load, for every value of `coalescing`.
+
+Use these queries to check how a subscription performs. Add the labels of your environment,
+for example `env="gprd"`, to each selector.
+
+- Time that the websocket nodes spend on each subscription, in seconds for each second:
+
+  ```plaintext
+  sum by (subscription) (rate(gitlab_graphql_subscription_update_duration_seconds_sum[5m]))
+  ```
+
+- Updates for each second, by subscription and by how they ran:
+
+  ```plaintext
+  sum by (subscription, coalescing) (rate(gitlab_graphql_subscription_update_duration_seconds_count[5m]))
+  ```
+
+- Share of updates that did work but sent nothing:
+
+  ```plaintext
+  sum by (subscription) (rate(gitlab_graphql_subscription_update_duration_seconds_count{outcome="skipped"}[5m]))
+  /
+  sum by (subscription) (rate(gitlab_graphql_subscription_update_duration_seconds_count[5m]))
+  ```
+
+- 95th percentile of the duration of one update:
+
+  ```plaintext
+  histogram_quantile(0.95,
+    sum by (subscription, le) (rate(gitlab_graphql_subscription_update_duration_seconds_bucket[5m])))
+  ```
+
+- Flushed updates for each update that opened a window:
+
+  ```plaintext
+  sum by (subscription) (rate(gitlab_graphql_subscription_update_duration_seconds_count{coalescing="flushed"}[5m]))
+  /
+  sum by (subscription) (rate(gitlab_graphql_subscription_update_duration_seconds_count{coalescing="run"}[5m]))
+  ```
+
+- Updates that ran without coalescing because a key cap was full:
+
+  ```plaintext
+  sum by (subscription) (rate(gitlab_graphql_subscription_update_duration_seconds_count{coalescing="overflow"}[5m]))
+  ```
+
+How to read the results:
+
+- Time spent is the cost. A value of 2 means that the websocket nodes keep two worker threads busy with that
+  subscription all the time. Compare it with the size of the ActionCable worker pool on the nodes.
+- Updates for each second grow with the number of subscribers, not only with the number of events.
+  When the rate rises but the events do not, more people keep the page open.
+- A high share of skipped updates means that the topic is too broad. Most subscribers load the record only to
+  find that it does not match their arguments. Narrow the topic, or check the arguments before the record loads.
+- A high 95th percentile means that one update is expensive. Look at the queries that `#authorized?` and the
+  payload fields run. The highest bucket is 5 seconds, so the query cannot show a value above 5.
+- Flushed updates for each window show what coalescing saves. Near 0, most windows close with no second update,
+  so coalescing does little for the field. Near 1, most bursts had more than one update, and the coalescer merged all
+  but the newest. Above 1, bursts last longer than one window: after a flush, the next update opens a window again.
+  The metric does not show how many updates the coalescer merged.
+- Any overflow means that coalescing stopped for some records. Check `action_cable_graphql_coalescer_keys`
+  and look for a producer that sends too many events.
+- Any error means that the coalescer is broken for that field. Look for the error in error tracking.
+- Any failed update means that loading the record or running the subscription raised an error. Look for the
+  error in the logs of the websocket nodes.
+
+For the background of this design, see [work item 630854](https://gitlab.com/gitlab-org/gitlab/-/work_items/630854).
+
 ## Pagination implementation
 
 For more information, see [GraphQL pagination](graphql_guide/pagination.md).
@@ -2630,14 +2734,66 @@ end
   post_graphql(query, variables: variables)
   ```
 
+- Test every list or connection for N+1 queries with the `N+1 query check` shared example.
+  The `RSpec/GraphqlListQueryCount` RuboCop linter flags a request spec that queries a list
+  (`nodes`, `edges`, `first:`, or `last:`) but never counts queries.
+  The linter does not check specs in `mutations/` directories, or specs that use `graphql_mutation` or
+  `post_graphql_mutation` but never call `post_graphql`.
+
+  To use the shared example, define:
+
+  - `execute_query`, a method that sends the query with `post_graphql`.
+    Use `def`, not `let`, because the shared example sends the query more than once.
+  - `add_records`, a lambda that creates more records the query returns.
+
+  For example:
+
+  ```ruby
+  def execute_query
+    post_graphql(query, current_user: current_user)
+  end
+
+  it_behaves_like 'N+1 query check' do
+    let(:add_records) { -> { create(:label, project: project) } }
+  end
+  ```
+
+  The shared example sends one request before it starts counting, so you can use the same user for every request.
+  The shared example calls `add_records` before the first request it counts, and again before the
+  second request.
+  The second request must not run more queries or make more Gitaly calls than the first,
+  and its response must contain more items.
+  Set the page size (`first:` or `last:`) high enough to return every record that `add_records` creates.
+  For a nested list, create child records for each new parent record, so the second request loads
+  children for more parents.
+
+  If the list has a known N+1 that the merge request does not fix, set a threshold to the number of extra calls.
+  Use `threshold:` for database queries and `gitaly_threshold:` for Gitaly calls.
+  Add a comment that links the issue for the fix. For example:
+
+  ```ruby
+  # diffStats calls Gitaly once per merge request: https://gitlab.com/gitlab-org/gitlab/-/issues/438487
+  include_examples 'N+1 query check', skip_cached: false, gitaly_threshold: 1
+  ```
+
+  The linter also flags a spec that includes the N+1 check through another shared example,
+  unless that shared example's name contains `N+1`.
+  In that case, disable the linter with `# rubocop:disable RSpec/GraphqlListQueryCount -- <reason>`
+  on the flagged line.
+  If the flagged line is inside a multi-line string, like a `<<~GRAPHQL` block, put the comment above the
+  string and a matching `# rubocop:enable RSpec/GraphqlListQueryCount` after it.
+
+  Put N+1 tests in request specs, not resolver specs.
+  Most N+1 queries come from fields on each item, and those fields run only in a full request.
+
 - Avoid false positives:
 
   Authenticating a user with the `current_user:` argument for `post_graphql`
   generates more queries on the first request than on subsequent requests on that
   same user. If you are testing for N+1 queries using
-  [QueryRecorder](database/query_recorder.md), use a **different** user for each request.
+  [QueryRecorder](database/query_recorder.md), use a different user for each request.
 
-  The below example shows how a test for avoiding N+1 queries should look:
+  If you write the N+1 test yourself instead of using the shared example, follow this example:
 
   ```ruby
   RSpec.describe 'Query.project(fullPath).pipelines' do
@@ -2755,8 +2911,9 @@ More about complexity:
 Our schema is located at `app/graphql/gitlab_schema.rb`.
 See the [schema reference](../api/graphql/reference/_index.md) for details.
 
-This generated GraphQL documentation needs to be updated when the schema changes.
-For information on generating GraphQL documentation and schema files, see
+When the schema changes, you must update the generated GraphQL documentation and the introspection schema files.
+To update all of them, run `bundle exec rake gitlab:graphql:update_all`.
+For more information, see
 [updating the schema documentation](rake_tasks.md#update-graphql-documentation-and-schema-definitions).
 
 To help our readers, you should also add a new page to our [GraphQL API](../api/graphql/_index.md) documentation.
@@ -2764,7 +2921,7 @@ For guidance, see the [GraphQL API](documentation/graphql_styleguide.md) page.
 
 ## Include a changelog entry
 
-All client-facing changes **must** include a [changelog entry](changelog.md).
+All client-facing changes must include a [changelog entry](changelog.md).
 
 ## Laziness
 

@@ -1,7 +1,7 @@
 ---
-stage: Application Security Testing
+stage: Security Factory
 group: Composition Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Dependency scanning
 description: Vulnerabilities, remediation, configuration, analyzers, and reports.
 ---
@@ -51,7 +51,7 @@ table.no-vertical-table-lines tr {
 {{< /details >}}
 
 > [!warning]
-> The dependency scanning feature based on the Gemnasium analyzer is deprecated in GitLab 17.9 and is proposed for removal in GitLab 20.0. However, the removal timeline is not finalized, and you can continue using Gemnasium as needed. For more information, see [epic 15961](https://gitlab.com/groups/gitlab-org/-/epics/15961).
+> The dependency scanning feature based on the Gemnasium analyzer is deprecated in GitLab 17.9 and is proposed for removal in GitLab 20.0. However, the removal timeline is not finalized, and you can continue using Gemnasium as needed. For new projects, use [SBOM-based dependency scanning](../_index.md) instead. To move existing projects, see [migrate to dependency scanning using SBOM](../migration_guide_to_sbom_based_scans.md). For more information, see [epic 15961](https://gitlab.com/groups/gitlab-org/-/epics/15961).
 
 Dependency scanning integrates into your CI/CD pipelines, and runs automatically to identify
 security vulnerabilities in your application's dependencies. By scanning branches before they merge,
@@ -61,6 +61,11 @@ decisions about potential vulnerabilities before merging your code.
 By default, dependency scanning analyzes all dependencies in your code, including runtime,
 development, and transitive (nested) dependencies. You can optionally exclude development
 dependencies from scanning.
+
+> [!note]
+> Unlike [dependency scanning using SBOM](../dependency_scanning_sbom/_index.md) and continuous vulnerability scanning,
+> the Gemnasium analyzer uses the [legacy GitLab advisory database](../../gitlab_advisory_database/_index.md#legacy-gitlab-advisory-database),
+> which excludes proprietary advisories.
 
 - <i class="fa-youtube-play" aria-hidden="true"></i> For an overview, see [Dependency scanning - Advanced Security Testing](https://www.youtube.com/watch?v=TBnfbGk4c4o)<!-- Video published on 2024-04-06 -->
 - <i class="fa-youtube-play" aria-hidden="true"></i> For an interactive reading and how-to demo of this dependency scanning documentation, see [How to use dependency scanning tutorial hands-on GitLab Application Security part 3](https://www.youtube.com/watch?v=ii05cMbJ4xQ)<!-- Video published on 2023-09-19 -->
@@ -263,7 +268,7 @@ Then the Gemnasium scanner generates the following CycloneDX SBOMs:
 
 After you are confident in the dependency scanning results for a single project, you can extend its implementation to additional projects:
 
-- Use [enforced scan execution](../../detect/security_configuration.md#create-a-shared-configuration) to apply dependency scanning settings across groups.
+- Use a [shared configuration](../../detect/security_configuration.md#create-a-shared-configuration) to apply dependency scanning settings across groups.
 - If you have unique requirements, dependency scanning with SBOM can be run in [offline environments](../../offline_deployments/_index.md).
 
 ## Supported languages and package managers
@@ -370,7 +375,7 @@ The following languages and dependency managers are supported by dependency scan
     <tr>
       <td rowspan="5">Python</td>
       <td rowspan="5">3.11<sup>7</sup></td>
-      <td><a href="https://setuptools.readthedocs.io/en/latest/">setuptools</a><sup>8</sup></td>
+      <td><a href="https://setuptools.pypa.io/en/latest/">setuptools</a><sup>8</sup></td>
       <td><code>setup.py</code></td>
       <td>N</td>
     </tr>
@@ -427,7 +432,7 @@ The following languages and dependency managers are supported by dependency scan
     <tr>
       <td>Swift</td>
       <td>All versions</td>
-      <td><a href="https://swift.org/package-manager/">Swift Package Manager</a></td>
+      <td><a href="https://www.swift.org/package-manager/">Swift Package Manager</a></td>
       <td><code>Package.resolved</code></td>
       <td>N</td>
     </tr>
@@ -574,7 +579,7 @@ The following variables configure the behavior of specific dependency scanning a
 | `DS_GRADLE_RESOLUTION_POLICY`        | `gemnasium-maven`  | `"failed"`                   | Controls Gradle dependency resolution strictness. Accepts `"none"` to allow partial results, or `"failed"` to fail the scan when any dependencies fail to resolve. |
 | `SBT_CLI_OPTS`                       | `gemnasium-maven`  |                              | List of command-line arguments that the analyzer passes to `sbt`. |
 | `PIP_INDEX_URL`                      | `gemnasium-python` | `https://pypi.org/simple`    | Base URL of Python Package Index. |
-| `PIP_EXTRA_INDEX_URL`                | `gemnasium-python` |                              | Array of [extra URLs](https://pip.pypa.io/en/stable/reference/pip_install/#cmdoption-extra-index-url) of package indexes to use in addition to `PIP_INDEX_URL`. Comma-separated. **Warning**: Read [the following security consideration](#python-projects) when using this environment variable. |
+| `PIP_EXTRA_INDEX_URL`                | `gemnasium-python` |                              | Array of [extra URLs](https://pip.pypa.io/en/stable/reference/pip_install/#cmdoption-extra-index-url) of package indexes to use in addition to `PIP_INDEX_URL`. Space-separated. **Warning**: Read [the following security consideration](#python-projects) when using this environment variable. |
 | `PIP_REQUIREMENTS_FILE`              | `gemnasium-python` |                              | Pip requirements file to be scanned. This is a filename and not a path. When this environment variable is set only the specified file is scanned. |
 | `PIPENV_PYPI_MIRROR`                 | `gemnasium-python` |                              | If set, overrides the PyPi index used by Pipenv with a [mirror](https://github.com/pypa/pipenv/blob/v2022.1.8/pipenv/environments.py#L263). |
 | `DS_PIP_VERSION`                     | `gemnasium-python` |                              | Force the install of a specific pip version (example: `"19.3"`), otherwise the pip installed in the Docker image is used. |
@@ -609,7 +614,7 @@ dependency_scanning:
 
 Because all variables have not been tested, you may find that some work and others do not.
 If you need one that does not work,
-[submitting a feature request](https://gitlab.com/gitlab-org/gitlab/-/issues/new?description_template=Feature%20proposal%20-%20detailed&issue[title]=Docs%20feedback%20-%20feature%20proposal:%20Write%20your%20title)
+[submitting a feature request](https://gitlab.com/gitlab-org/gitlab/-/work_items/new?description_template=Feature%20proposal%20-%20detailed&issue[title]=Docs%20feedback%20-%20feature%20proposal:%20Write%20your%20title)
 or contribute to the code to enable it to be used.
 
 ### Custom TLS certificate authority
@@ -719,8 +724,8 @@ Prerequisites:
 - Administrator access.
 - A GitLab Runner with the `docker` or `kubernetes` executor
 - Local copies of the dependency scanning analyzer images
-- Access to the [GitLab advisory database](https://gitlab.com/gitlab-org/security-products/gemnasium-db)
-- Access to the [Package Metadata Database](../../../../topics/offline/quick_start_guide.md#enabling-the-package-metadata-database)
+- Access to the GitLab advisory database
+- Access to the [Package Metadata Database](../../../../topics/offline/package-metadata-database.md)
 
 #### Local copies of analyzer images
 
@@ -739,7 +744,7 @@ To use dependency scanning with all [supported languages and frameworks](#suppor
    ```
 
    The process for importing Docker images into a local offline Docker registry depends on
-   **your network security policy**. Consult your IT staff to find an accepted and approved
+   your network security policy. Consult your IT staff to find an accepted and approved
    process by which external resources can be imported or temporarily accessed.
    These scanners are [periodically updated](../../detect/vulnerability_scanner_maintenance.md)
    with new definitions, and you may want to download them regularly.
@@ -758,8 +763,7 @@ To use dependency scanning with all [supported languages and frameworks](#suppor
 
 #### Access to the GitLab advisory database
 
-The [GitLab advisory database](https://gitlab.com/gitlab-org/security-products/gemnasium-db) is the
-source of vulnerability data used by the `gemnasium`, `gemnasium-maven`, and `gemnasium-python`
+The GitLab advisory database is the source of vulnerability data used by the `gemnasium`, `gemnasium-maven`, and `gemnasium-python`
 analyzers. The Docker images of these analyzers include a clone of the database.
 The clone is synchronized with the database before starting a scan,
 to ensure the analyzers have the latest vulnerability data.
@@ -908,13 +912,13 @@ variables:
   PIPENV_PYPI_MIRROR: https://pypi.example.com/simple
 ```
 
-<!-- markdownlint-disable MD044 -->
+<!-- vale gitlab_docs.Capitalization = NO -->
 Alternatively, if it's not possible to use a private registry, you can load the required packages
 into the Pipenv virtual environment cache. For this option, the project must check in the
 `Pipfile.lock` into the repository, and load both default and development packages into the cache.
 See the example [python-pipenv](https://gitlab.com/gitlab-org/security-products/tests/python-pipenv/-/blob/41cc017bd1ed302f6edebcfa3bc2922f428e07b6/.gitlab-ci.yml#L20-42)
 project for an example of how this can be done.
-<!-- markdownlint-enable MD044 -->
+<!-- vale gitlab_docs.Capitalization = YES -->
 
 ## Dependency detection
 
@@ -1214,7 +1218,7 @@ The following analyzers are executed, each of which have different behavior when
   Does not support multiple lockfiles. When multiple lockfiles exist, `Retire.js`
   analyzes the first lockfile discovered while traversing the directory tree in alphabetical order.
 
-The `gemnasium` analyzer scans supports JavaScript projects for vendored libraries
+The `gemnasium` analyzer scans JavaScript projects for vendored libraries
 (that is, those checked into the project but not managed by the package manager).
 
 ### Go
@@ -1499,8 +1503,3 @@ Follow these best practices when you build projects that use CocoaPods for depen
 1. After you update your Podfile, run `pod install` to install dependencies and update your workspace.
 
 Remember to always run `pod install` after updating your Podfile to ensure all dependencies are properly installed and the workspace is updated.
-
-## Contributing to the vulnerability database
-
-To find a vulnerability, you can search the [`GitLab advisory database`](https://advisories.gitlab.com/).
-You can also [submit new vulnerabilities](https://gitlab.com/gitlab-org/security-products/gemnasium-db/blob/master/CONTRIBUTING.md).

@@ -1,3 +1,4 @@
+import { HTTP_STATUS_FORBIDDEN } from '@gitlab/frontend-utils';
 import { dateFormats } from '~/analytics/shared/constants';
 import { OVERVIEW_STAGE_ID } from '~/analytics/cycle_analytics/constants';
 import { filterStagesByHiddenStatus } from '~/analytics/cycle_analytics/utils';
@@ -7,7 +8,6 @@ import {
 } from '~/analytics/cycle_analytics/store/getters';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import dateFormat from '~/lib/dateformat';
-import { HTTP_STATUS_FORBIDDEN } from '~/lib/utils/http_status';
 import { filterToQueryObject } from '~/vue_shared/components/filtered_search_bar/filtered_search_utils';
 import { DEFAULT_VALUE_STREAM_ID, OVERVIEW_STAGE_CONFIG } from '../constants';
 import { NAMESPACE_TYPES } from '../../../vue_shared/components/runner_tags_dropdown/constants';

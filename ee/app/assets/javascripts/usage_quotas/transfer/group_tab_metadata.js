@@ -2,11 +2,11 @@ import { createAsyncTabContentWrapper } from '~/usage_quotas/components/async_ta
 import { getTransferTabMetadata } from './utils';
 
 export const getGroupTransferTabMetadata = () => {
-  const GroupTransferApp = () => {
+  const GroupTransferUsageApp = () => {
     const component = import(
-      /* webpackChunkName: 'uq_transfer_group' */ './components/group_transfer_app.vue'
+      /* webpackChunkName: 'uq_transfer_group' */ './components/group_transfer_usage_app.vue'
     );
     return createAsyncTabContentWrapper(component);
   };
-  return getTransferTabMetadata({ vueComponent: GroupTransferApp });
+  return getTransferTabMetadata({ vueComponent: GroupTransferUsageApp });
 };

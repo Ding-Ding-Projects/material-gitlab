@@ -1,7 +1,7 @@
 ---
 stage: AI Clients
 group: Duo Chat
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: GitLab Duo 에이전트 모드 채팅을 사용하여 복잡한 질문에 답변하고 파일을 자율적으로 생성하거나 편집합니다.
 title: GitLab Duo Agentic Chat
 ---
@@ -9,7 +9,7 @@ title: GitLab Duo Agentic Chat
 {{< details >}}
 
 - 티어: [Free](../../subscriptions/gitlab_credits.md#for-the-free-tier), Premium, Ultimate
-- 제공 서비스: GitLab.com, GitLab Self-Managed, GitLab Dedicated
+- 제공 서비스: GitLab.com, GitLab Self-Managed, GitLab Dedicated, GitLab Dedicated for Government
 
 {{< /details >}}
 
@@ -24,19 +24,19 @@ title: GitLab Duo Agentic Chat
 
 - VS Code가 `duo_agentic_chat` [플래그](../../administration/feature_flags/_index.md)의 [실험적 기능](../../policy/development_stages_support.md)으로 GitLab 18.1에서 [GitLab.com에 도입](https://gitlab.com/gitlab-org/gitlab/-/work_items/540917)되었습니다. 기본적으로 비활성화되었습니다.
 - GitLab 18.2의 [GitLab Self-Managed에서 VS Code가 활성화](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/196688)되었습니다.
-- GitLab UI는 GitLab 18.2에서 [GitLab.com 및 GitLab Self-Managed에 도입](https://gitlab.com/gitlab-org/gitlab/-/issues/546140)되었으며, `duo_workflow_workhorse` 및 `duo_workflow_web_chat_mutation_tools`이라는 [기능 플래그](../../administration/feature_flags/_index.md)를 사용합니다. 두 플래그 모두 기본적으로 활성화되었습니다.
+- GitLab UI가 GitLab 18.2에서 `duo_workflow_workhorse` 및 `duo_workflow_web_chat_mutation_tools` [기능 플래그](../../administration/feature_flags/_index.md)로 [GitLab.com 및 GitLab Self-Managed에 도입](https://gitlab.com/gitlab-org/gitlab/-/issues/546140)되었습니다. 두 플래그 모두 기본적으로 활성화되었습니다.
 - GitLab 18.2에서 `duo_agentic_chat` 기능 플래그가 기본적으로 활성화되었습니다.
 - GitLab 18.2에서 JetBrains IDE가 [도입](https://gitlab.com/gitlab-org/editor-extensions/gitlab-jetbrains-plugin/-/issues/1077)되었습니다.
 - GitLab 18.2에서 베타로 변경되었습니다.
 - GitLab 18.3에서 Visual Studio for Windows가 [도입](https://gitlab.com/gitlab-org/editor-extensions/gitlab-visual-studio-extension/-/issues/245)되었습니다.
 - GitLab 18.3에서 GitLab Duo Core에 [추가](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/201721)되었습니다.
-- GitLab 18.4에서 기능 플래그 `duo_workflow_workhorse` 및 `duo_workflow_web_chat_mutation_tools`가 [제거됨](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/198487).
-- GitLab 18.4에서 GitLab Duo Agent Platform이 `self_hosted_agent_platform` [기능 플래그](../../administration/feature_flags/_index.md)의 [실험적 기능](../../policy/development_stages_support.md#experiment)으로 GitLab Self-Managed에 [도입](https://gitlab.com/groups/gitlab-org/-/epics/19213)([자가 호스팅 모델](../../administration/gitlab_duo_self_hosted/_index.md) 및 클라우드 연결 GitLab 모델 포함)되었습니다. 기본적으로 비활성화되었습니다.
+- GitLab 18.4에서 `duo_workflow_workhorse` 및 `duo_workflow_web_chat_mutation_tools` 기능 플래그가 [제거](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/198487)되었습니다.
+- GitLab 18.4에서 GitLab Duo Agent Platform이 `self_hosted_agent_platform` [기능 플래그](../../administration/feature_flags/_index.md)의 [실험적 기능](../../policy/development_stages_support.md#experiment)으로 GitLab Self-Managed에 [도입](https://gitlab.com/groups/gitlab-org/-/work_items/19213)([자가 호스팅 모델](../../administration/gitlab_duo_self_hosted/_index.md) 및 클라우드 연결 GitLab 모델 포함)되었습니다. 기본적으로 비활성화되었습니다.
 - GitLab 18.5에서 GitLab Self-Managed의 GitLab Duo Agent Platform이 실험적 기능에서 [베타](https://gitlab.com/groups/gitlab-org/-/epics/19402)로 변경되었습니다.
 - GitLab 18.6에서 Claude Sonnet 4.5로 [기본 LLM이 업데이트](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/issues/1541)되었습니다.
 - GitLab 18.7에서 `self_hosted_agent_platform` 기능 플래그가 [활성화](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/208951)되었습니다.
 - GitLab 18.7에서 Claude Haiku 4.5로 [기본 LLM이 업데이트](https://gitlab.com/groups/gitlab-org/-/epics/19998)되었습니다.
-- GitLab 18.8에서 `agentic_chat_ga` 및 `ai_duo_agent_platform_ga_rollout_self_managed` [플래그](../../administration/feature_flags/_index.md)로 [일반적으로 사용 가능](https://gitlab.com/gitlab-org/gitlab/-/issues/581872)합니다. 두 플래그 모두 기본적으로 활성화되었습니다. `duo_agentic_chat` 기능 플래그가 제거되었습니다.
+- GitLab 18.8에서 `agentic_chat_ga` 및 `ai_duo_agent_platform_ga_rollout_self_managed` [플래그](../../administration/feature_flags/_index.md)로 [일반적으로 사용 가능](https://gitlab.com/gitlab-org/gitlab/-/issues/581872)하게 되었습니다. 두 플래그 모두 기본적으로 활성화되었습니다. `duo_agentic_chat` 기능 플래그가 제거되었습니다.
 - GitLab 18.10에서 [`self_hosted_agent_platform`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/218589), [`agentic_chat_ga`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/219679) 및 [`ai_duo_agent_platform_ga_rollout_self_managed`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/219679) 기능 플래그가 제거되었습니다.
 - GitLab 18.10부터 GitLab.com의 Free 티어에서 GitLab Credits를 사용하여 이용 가능합니다.
 
@@ -57,7 +57,10 @@ Agentic Chat은 다음을 수행할 수 있습니다.
 - GitLab UI에서 Chat을 사용할 때 커밋을 생성합니다.
 
 <i class="fa-youtube-play" aria-hidden="true"></i> 개요는 [GitLab Duo Chat(에이전트형)](https://youtu.be/uG9-QLAJrrg?si=c25SR7DoRAep7jvQ)을 참조하세요.
+
 <!-- Video published on 2025-06-02 -->
+
+[이슈 542198](https://gitlab.com/gitlab-org/gitlab/-/issues/542198)에서 피드백을 공유하세요.
 
 ## GitLab Duo Chat 사용 {#use-gitlab-duo-chat}
 
@@ -77,7 +80,9 @@ Agentic Chat은 다음을 수행할 수 있습니다.
 - Chat이 최근 대화를 기억하는 기능이 GitLab 18.4에 [추가](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/203653)되었습니다.
 - GitLab.com에서 새로운 탐색 및 GitLab Duo 사이드바가 GitLab 18.6에 `paneled_view` [플래그](../../administration/feature_flags/_index.md)로 도입되었습니다. 기본적으로 활성화되었습니다.
 - GitLab 18.7에서 이전 탐색 지침이 제거되었습니다.
-- GitLab 18.8에서 새로운 탐색 및 GitLab Duo 사이드바가 [일반적으로 사용 가능](https://gitlab.com/gitlab-org/gitlab/-/work_items/574049)합니다. `paneled_view` 기능 플래그가 제거되었습니다.
+- GitLab 18.8에서 새로운 탐색 및 GitLab Duo 사이드바가 [일반적으로 사용 가능](https://gitlab.com/gitlab-org/gitlab/-/work_items/574049)하게 되었습니다. `paneled_view` 기능 플래그가 제거되었습니다.
+- 이전 질문을 [재시도](https://gitlab.com/groups/gitlab-org/-/work_items/21289)할 수 있는 기능이 [플래그](../../administration/feature_flags/_index.md) `agentic_manual_retry_for_duo_chat_responses`가 있는 GitLab 19.5에서 도입되었습니다. 기본적으로 비활성화되었습니다.
+- 이전 질문을 [재시도](https://gitlab.com/gitlab-org/gitlab/-/work_items/601522)할 수 있는 기능이 GitLab 19.5에서 일반적으로 제공됩니다. 기능 플래그 `agentic_manual_retry_for_duo_chat_responses`가 제거되었습니다.
 
 {{< /history >}}
 
@@ -89,16 +94,18 @@ Agentic Chat은 다음을 수행할 수 있습니다.
 GitLab UI에서 Chat을 사용하려면:
 
 1. 상단 바에서 **검색 또는 이동**을 선택하고 프로젝트를 찾습니다.
-1. GitLab Duo 사이드바에서 **새 채팅 추가**({{< icon name="pencil-square" >}}) 또는 **현재 GitLab Duo Chat**({{< icon name="duo-chat" >}})을 선택합니다.
+1. GitLab Duo 사이드바에서 **새 채팅 추가**({{< icon name="pencil-square" >}}) 또는 **현재 GitLab Duo 채팅**({{< icon name="duo-chat" >}})을 선택하세요.
 
    새 채팅을 선택한 경우 드롭다운 목록에서 에이전트를 선택합니다.
 
    화면 오른쪽의 GitLab Duo 사이드바에서 Chat 대화창이 열립니다.
+
 1. Chat 텍스트 상자 아래에서 **Agentic** 토글이 켜져 있는지 확인합니다.
 1. 채팅 텍스트 상자에 질문을 입력하고 <kbd>Enter</kbd> 키를 누르거나 **보내기**를 선택합니다.
    - 채팅을 위해 추가 [컨텍스트](../duo_agent_platform/context.md#gitlab-duo-agentic-chat)를 제공할 수 있습니다.
    - 대화형 AI 채팅이 답변을 생성하는 데 몇 초가 걸릴 수 있습니다.
 1. 선택 사항. 다음을 수행할 수 있습니다.
+   - **재시도**({{< icon name="retry" >}})를 선택하여 질문에 대한 다른 답변을 시도하세요. 화살표를 사용하여 원래 답변 또는 재시도 답변을 선택하여 대화를 계속합니다.
    - 후속 질문을 합니다.
    - [다른 대화](#have-multiple-conversations)를 시작합니다.
 
@@ -108,18 +115,90 @@ GitLab UI에서 Chat을 사용하려면:
 
 {{< history >}}
 
-- GitLab Duo Agentic Chat 대화에서 기본 플로우 트리거링이 GitLab 19.2에서 [도입](https://gitlab.com/groups/gitlab-org/-/work_items/20484)되었으며, `agentic_foundational_flow_tool`이라는 [기능 플래그](../../administration/feature_flags/_index.md)를 사용합니다. 기본적으로 활성화되었습니다.
+- GitLab Duo Agentic Chat 대화에서 기본 플로우 트리거링이 GitLab 19.2에서 `agentic_foundational_flow_tool` [기능 플래그](../../administration/feature_flags/_index.md)로 [도입](https://gitlab.com/groups/gitlab-org/-/work_items/20484)되었습니다. 기본적으로 활성화되었습니다.
+- GitLab 19.5에서 [일반적으로 제공됩니다](https://gitlab.com/gitlab-org/gitlab/-/work_items/605446). 기능 플래그 `agentic_foundational_flow_tool`가 제거되었습니다.
+
+{{< /history >}}
+
+필요한 경우, 다음 기본 플로우를 Agentic Chat 대화에서 트리거하여 질문에 답하거나 목표를 달성할 수 있습니다.
+
+- [Developer 플로우](../project/merge_requests/developer.md#use-the-flow-in-agentic-chat)
+- [Code Review 플로우](../duo_agent_platform/flows/foundational_flows/code_review/_index.md#use-the-flow)
+- [Fix CI/CD Pipeline 플로우](../../ci/pipelines/fix_pipeline.md#fix-the-pipeline-in-a-merge-request)
+
+#### 슬래시 명령으로 플로우 트리거 {#trigger-a-flow-with-a-slash-command}
+
+{{< history >}}
+
+- GitLab 19.4에서 `duo_chat_flow_commands` [기능 플래그](../../administration/feature_flags/_index.md)로 [도입](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/252920)되었습니다. 기본적으로 비활성화되었습니다.
+- GitLab 19.4에서 [GitLab.com에서 활성화됨](https://gitlab.com/gitlab-org/gitlab/-/work_items/629298).
+- GitLab 19.5에서 [일반적으로 제공됩니다](https://gitlab.com/gitlab-org/gitlab/-/work_items/629298).
+
+{{< /history >}}
+
+GitLab Duo 에이전틱 채팅에서 슬래시 명령으로 플로우를 시작할 수 있습니다. 플로우에 구성된 트리거가 없거나 트리거를 기다리지 않고 플로우를 직접 시작하려는 경우 플로우 명령을 사용하세요.
+
+전제 조건:
+
+- 프로젝트에서 채팅을 열어야 합니다. 플로우 명령은 프로젝트 외부에서 사용할 수 없습니다.
+- 플로우가 [프로젝트에서 활성화](../duo_agent_platform/flows/custom.md#enable-a-flow)되어야 합니다.
+
+> [!warning]
+> 슬래시 명령으로 플로우를 트리거하면 GitLab API 및 Git에 대한 쓰기 액세스 권한이 있습니다. 플로우는 변경 사항을 커밋하고 푸시할 수 있으며, 이슈 및 머지 리퀘스트에 댓글을 게시할 수 있습니다. 채팅과 달리 플로우는 이러한 작업을 승인할 것을 요청하지 않습니다. [도구 승인](#tool-approvals)은 채팅 세션에만 적용되며, 세션이 시작하는 플로우에는 적용되지 않습니다. 각 플로우 실행도 [계산 시간](../../ci/pipelines/compute_minutes.md)을 사용합니다. GitLab UI에서 시작된 플로우는 CI/CD 파이프라인으로 실행되기 때문입니다.
+
+채팅에서 플로우를 트리거하려면:
+
+1. 상단 바에서 **검색 또는 이동**을 선택하고 프로젝트를 찾습니다.
+1. GitLab Duo 사이드바에서 새 채팅 또는 기존 채팅 대화를 엽니다.
+1. 채팅 메시지 상자에 `/`를 입력하면 메시지가 시작됩니다.
+1. **플로우** 섹션에서 플로우를 선택합니다. 명령은 플로우 이름을 슬러그 형식으로 표시하며, `/flow:` 접두사가 있습니다. 예를 들어 `Security scanner` 라는 이름의 플로우는 `/flow:security-scanner`가 됩니다. 프로젝트의 두 플로우에서 동일한 명령을 생성하는 이름을 가진 경우, 두 번째 명령에 숫자 ID가 추가됩니다.
+1. 선택 사항. 명령 뒤에 플로우의 목표를 입력합니다. 예를 들어, `/flow:security-scanner check the auth module`입니다.
+1. <kbd>Enter</kbd> 키를 누르거나 **전송**을 선택합니다.
+
+#### `/goal` 명령으로 장기 실행 작업 시작 {#start-a-long-running-task-with-the-goal-command}
+
+{{< history >}}
+
+- GitLab 19.5에서 [도입됨](https://gitlab.com/groups/gitlab-org/-/work_items/23107) [기능 플래그](../../administration/feature_flags/_index.md) `duo_chat_goal_command`. 기본적으로 비활성화되었습니다.
+- GitLab 19.5에서 [GitLab.com에서 활성화됨](https://gitlab.com/groups/gitlab-org/-/work_items/23107).
 
 {{< /history >}}
 
 > [!flag]
 > 이 기능의 사용 가능 여부는 기능 플래그에 의해 제어됩니다. 자세한 내용은 이력을 참조하세요.
 
-필요한 경우, 다음 기본 플로우를 Agentic Chat 대화에서 트리거하여 질문에 답하거나 목표를 달성할 수 있습니다.
+`/goal`를 사용하면 한 번에 한 번씩 답변하지 않고, 계속 작업하도록 요청할 때까지 기다리지 않고 작업이 완료될 때까지 GitLab Duo가 작업을 계속 처리하도록 할 수 있습니다.
 
-- [Developer 플로우](../duo_agent_platform/flows/foundational_flows/developer.md#use-the-flow-in-agentic-chat)
-- [Code Review 플로우](../duo_agent_platform/flows/foundational_flows/code_review.md#use-the-flow)
-- [Fix CI/CD Pipeline 플로우](../duo_agent_platform/flows/foundational_flows/fix_pipeline.md#fix-the-pipeline-in-a-merge-request)
+목표를 보낼 때 채팅은 [Developer 플로우](../project/merge_requests/developer.md) 세션을 시작하여 목표를 달성합니다. 목표는 명확한 최종 상태를 가진 구체적인 변경에 가장 적합합니다. 예를 들어 실패한 테스트 세트를 수정하거나 여러 파일에 걸쳐 변경을 만드는 경우입니다. 질문을 하려면 일반 채팅 메시지를 대신 사용하세요.
+
+전제 조건:
+
+- 프로젝트에서 [채팅 창을 엽니다](#use-gitlab-duo-chat-in-the-gitlab-ui). `/goal`은 프로젝트 외부에서 사용할 수 없습니다.
+- [Developer 플로우 필수 조건](../project/merge_requests/developer.md#prerequisites)을 충족하세요. 최상위 그룹에 대해 Developer 플로우를 켜는 것을 포함합니다.
+
+> [!warning]
+> 목표는 Developer 플로우를 실행합니다. 이것은 GitLab API 및 Git에 대한 쓰기 액세스 권한이 있습니다. 플로우는 변경 사항을 커밋하고 푸시할 수 있으며, 머지 리퀘스트를 생성하고, 이슈 및 머지 리퀘스트에 댓글을 게시할 수 있습니다. 채팅과 달리 플로우는 이러한 작업을 승인할 것을 요청하지 않습니다. [도구 승인](#tool-approvals)은 채팅 세션에만 적용되며, 세션이 시작하는 플로우에는 적용되지 않습니다. 각 목표도 [계산 시간](../../ci/pipelines/compute_minutes.md)을 사용합니다. GitLab UI에서 시작된 플로우는 CI/CD 파이프라인으로 실행되기 때문입니다.
+
+장기 실행 작업을 시작하려면:
+
+1. 상단 바에서 **검색 또는 이동**을 선택하고 프로젝트를 찾습니다.
+1. GitLab Duo 사이드바에서 새 채팅 또는 기존 채팅 대화를 엽니다.
+1. 채팅 메시지 상자에서 다음 중 하나를 수행합니다:
+   - 메시지 시작 부분에 `/goal`를 입력하고 목록에서 선택합니다.
+   - **추가 작업**({{< icon name="plus" >}}) > **목표**를 선택합니다.
+
+   **목표** 레이블이 메시지 상자에 나타납니다.
+1. 완료할 작업을 설명합니다. 예를 들어:
+
+   ```plaintext
+   Fix the failing tests in spec/models/user_spec.rb
+   ```
+
+1. <kbd>Enter</kbd> 키를 누르거나 **전송**을 선택합니다.
+
+대화에서 메시지는 **목표** 레이블을 표시합니다.
+
+메시지를 보내기 전에 목표를 제거하려면 **목표** 레이블에서 **목표 제거**({{< icon name="close" >}})를 선택합니다.
 
 ### VS Code에서 GitLab Duo Chat 사용 {#use-gitlab-duo-chat-in-vs-code}
 
@@ -139,8 +218,8 @@ GitLab Duo Chat 켜기:
 
 GitLab Duo Chat을 사용하려면:
 
-1. 왼쪽 사이드바에서 **GitLab Duo Agent Platform**({{< icon name="duo-agentic-chat" >}})을 선택합니다.
-1. **Chat** 탭을 선택합니다.
+1. 왼쪽 사이드바에서 **GitLab Duo 에이전트 플랫폼**({{< icon name="duo-agentic-chat" >}})을 선택합니다.
+1. [클래식 레이아웃](#change-the-layout-in-your-ide)을 사용하는 경우 **채팅** 탭을 선택합니다.
 1. 메시지가 표시되면 **페이지 새로 고침**을 선택합니다.
 1. 메시지 상자에 질문을 입력하고 <kbd>Enter</kbd> 키를 누르거나 **보내기**를 선택합니다.
 
@@ -160,8 +239,8 @@ GitLab Duo Chat 켜기:
 
 GitLab Duo Chat을 사용하려면:
 
-1. 오른쪽 도구 창 막대에서 **GitLab Duo Agent Platform**({{< icon name="duo-agentic-chat" >}})을 선택합니다.
-1. **Chat** 탭을 선택합니다.
+1. 오른쪽 도구 창 막대에서 **GitLab Duo 에이전트 플랫폼**({{< icon name="duo-agentic-chat" >}})을 선택합니다.
+1. [클래식 레이아웃](#change-the-layout-in-your-ide)을 사용하는 경우 **채팅** 탭을 선택합니다.
 1. 메시지 상자에 질문을 입력하고 <kbd>Enter</kbd> 키를 누르거나 **보내기**를 선택합니다.
 
 ### Visual Studio에서 GitLab Duo Chat 사용 {#use-gitlab-duo-chat-in-visual-studio}
@@ -183,6 +262,66 @@ GitLab Duo Chat을 사용하려면:
 1. **확장** > **GitLab** > **Agentic Chat 열기**를 선택합니다.
 1. 메시지 상자에 질문을 입력하고 **Enter**를 누릅니다.
 
+## IDE에서 레이아웃 변경 {#change-the-layout-in-your-ide}
+
+{{< history >}}
+
+- 새 레이아웃이 GitLab for VS Code 7.2.0 및 GitLab Duo plugin for JetBrains IDEs 3.50.0에서 [기본값으로 설정](https://gitlab.com/groups/gitlab-org/editor-extensions/-/epics/243)되었습니다.
+
+{{< /history >}}
+
+VS Code 및 JetBrains IDE에서 **GitLab Duo 에이전트 플랫폼** 패널은 기본적으로 새 레이아웃을 사용합니다. 새 레이아웃에는 탭이 없습니다. 대화를 시작하고, 채팅 이력을 보고, 동일한 보기에서 에이전트 및 모델을 선택합니다.
+
+클래식 레이아웃에는 별도의 **채팅** 및 **플로우** 탭이 있습니다. 클래식 레이아웃으로 전환하려면:
+
+- [Software Development 플로우](../../editor_extensions/software_development.md)를 사용합니다.
+- IDE에서 실행한 플로우를 봅니다.
+
+IDE가 선택한 레이아웃을 기억합니다. Visual Studio는 클래식 레이아웃만 사용합니다.
+
+### 클래식 레이아웃으로 전환 {#switch-to-the-classic-layout}
+
+레이아웃이 변경되기 전에, 선택 사항 설문 조사에서 전환하는 이유를 묻습니다. 다음을 수행할 수 있습니다.
+
+- 하나 이상의 이유를 선택한 다음 **피드백 공유**를 선택합니다.
+- **다시 표시하지 않음**을 선택하여 응답하지 않고 전환합니다.
+- **해지**({{< icon name="close" >}})를 선택하여 응답하지 않고 전환합니다. 다음번에 전환할 때 설문 조사가 다시 나타납니다.
+
+피드백을 공유하거나 **다시 표시하지 않음**을 선택한 후에는 설문 조사가 다시 나타나지 않습니다.
+
+{{< tabs >}}
+
+{{< tab title="VS Code" >}}
+
+클래식 레이아웃으로 전환하려면:
+
+1. 사이드바에서 **GitLab Duo 에이전트 플랫폼**({{< icon name="duo-agentic-chat" >}})을 선택합니다.
+1. 패널 제목 표시줄에서 **클래식 레이아웃 사용**을 선택합니다.
+1. 선택 사항. 설문 조사를 완료합니다.
+
+{{< /tab >}}
+
+{{< tab title="JetBrains IDE" >}}
+
+클래식 레이아웃으로 전환하려면:
+
+1. 도구 창 막대에서 **GitLab Duo 에이전트 플랫폼**({{< icon name="duo-agentic-chat" >}})을 선택합니다.
+1. 도구 창 제목 표시줄에서 **클래식 레이아웃 사용**을 선택합니다.
+1. 선택 사항. 설문 조사를 완료합니다.
+
+설정에서도 전환할 수 있습니다. **설정** > **도구** > **GitLab Duo**로 이동한 다음 **GitLab Duo 에이전트 플랫폼** 아래에서 **클래식 레이아웃 사용** 체크박스를 선택합니다.
+
+{{< /tab >}}
+
+{{< /tabs >}}
+
+### 새 레이아웃으로 전환 {#switch-to-the-new-layout}
+
+새 레이아웃으로 다시 전환하려면:
+
+- VS Code에서 **GitLab Duo 에이전트 플랫폼** 패널 제목 표시줄에서 **새 레이아웃 사용**을 선택합니다.
+- JetBrains IDE에서 **GitLab Duo 에이전트 플랫폼** 도구 창 제목 표시줄에서 **새 레이아웃 사용**을 선택합니다. **설정** > **도구** > **GitLab Duo**로 이동한 다음 **GitLab Duo 에이전트 플랫폼** 아래에서 **클래식 레이아웃 사용** 체크박스를 선택 해제할 수도 있습니다.
+
 ## 채팅 이력 보기 {#view-the-chat-history}
 
 {{< history >}}
@@ -194,13 +333,13 @@ GitLab Duo Chat을 사용하려면:
 
 채팅 이력을 보려면:
 
-- GitLab UI의 GitLab Duo 사이드바에서 **GitLab Duo Chat 이력**({{< icon name="history" >}})을 선택합니다.
+- GitLab UI의 GitLab Duo 사이드바에서 **GitLab Duo 채팅 이력**({{< icon name="history" >}})을 선택합니다.
 
-- IDE의 메시지 상자 오른쪽 위 모서리에서 **채팅 이력**({{< icon name="history" >}})을 선택합니다.
+- IDE의 패널 상단에서 **이력**({{< icon name="history" >}})을 선택합니다. [클래식 레이아웃](#change-the-layout-in-your-ide)에서 메시지 상자의 오른쪽 상단 모서리에 있는 **채팅 이력**({{< icon name="history" >}})을 선택합니다.
 
 GitLab UI에서는 채팅 이력의 모든 대화가 표시됩니다.
 
-IDE에서는 최근 20개의 대화가 표시됩니다. [이슈 1308](https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/issues/1308)은 이를 변경할 것을 제안합니다.
+IDE에서 채팅 이력을 아래로 스크롤하여 이전 대화를 로드합니다. 클래식 레이아웃에서는 마지막 20개의 대화만 표시됩니다.
 
 ## 여러 대화 진행 {#have-multiple-conversations}
 
@@ -218,23 +357,23 @@ GitLab Duo Chat을 사용하여 동시에 무제한으로 대화를 진행할 �
 1. GitLab UI 또는 IDE에서 GitLab Duo Chat을 엽니다.
 1. 질문을 입력하고 <kbd>Enter</kbd>를 누르거나 **보내기**를 선택합니다.
 1. 새 Chat 대화 생성:
-
    - GitLab UI에서 다음 중 하나를 수행할 수 있습니다.
-
      - 특정 에이전트와 새 대화를 생성하려면:
-       1. GitLab Duo 사이드바에서 **새 채팅 추가**({{< icon name="pencil-square" >}})를 선택합니다.
+       1. GitLab Duo 사이드바에서 **새 채팅 추가**({{< icon name="pencil-square" >}})을 선택합니다.
        1. 드롭다운 목록에서 에이전트를 선택합니다.
      - 기존 대화와 동일한 에이전트로 새 대화를 생성하려면 메시지 상자에 `/new`를 입력하고 <kbd>Enter</kbd>를 누르거나 **보내기**를 선택합니다.
 
      새 Chat 대화가 기존 대화를 대체합니다.
+
    - Chat 텍스트 상자 아래에서 **Agentic** 토글이 켜져 있는지 확인합니다.
-   - IDE의 메시지 상자 오른쪽 위 모서리에서 **새 채팅**({{< icon name="plus" >}})을 선택합니다.
+   - IDE의 패널 상단에서 **새 채팅**({{< icon name="plus" >}})을 선택합니다. 클래식 레이아웃에서 **새 채팅**은 메시지 상자의 오른쪽 상단 모서리에 있습니다.
+
 1. 질문을 입력하고 <kbd>Enter</kbd>를 누르거나 **보내기**를 선택합니다.
 1. 모든 대화를 보려면 [채팅 이력](#view-the-chat-history)을 확인합니다.
 1. 대화 간에 전환하려면 채팅 이력에서 해당 대화를 선택합니다.
 1. 채팅 이력에서 특정 대화를 검색하려면:
    - GitLab UI:  **스레드 검색** 텍스트 상자에 검색어를 입력합니다.
-   - IDE:  **채팅 검색** 텍스트 상자에 검색어를 입력합니다.
+   - IDE:  **검색 이력** 텍스트 상자에 검색어를 입력합니다. 클래식 레이아웃에서 **채팅 검색** 텍스트 상자를 사용합니다.
 
 LLM 컨텍스트 창의 제한으로 인해 각 대화는 200,000 토큰(대략 800,000자)으로 잘립니다.
 
@@ -279,7 +418,7 @@ GitLab Duo Chat은 두 가지 접근 방식을 지원합니다.
 - GitLab 18.6에서 [GitLab Self-Managed에서 사용 가능](https://gitlab.com/groups/gitlab-org/-/epics/19344)하게 되었습니다.
 - GitLab 18.6에서 VS Code 및 JetBrains IDE에 [추가](https://gitlab.com/groups/gitlab-org/-/epics/19345)되었습니다.
 - GitLab 18.7에서 `ai_user_model_switching` 기능 플래그가 [제거](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/214042)되었습니다.
-- GitLab 18.8에서 [일반적으로 사용 가능](https://gitlab.com/gitlab-org/gitlab/-/work_items/569140)합니다.
+- GitLab 18.8에서 [일반적으로 사용 가능](https://gitlab.com/gitlab-org/gitlab/-/work_items/569140)하게 되었습니다.
 
 {{< /history >}}
 
@@ -287,7 +426,7 @@ GitLab UI, VS Code 또는 JetBrains IDE에서 Chat을 사용할 때 대화에 �
 
 채팅 이력에서 이전 채팅을 열고 해당 대화를 계속 이어가면, Chat은 이전에 선택했던 모델을 사용합니다.
 
-기존 대화 중에 새 모델을 선택하면 Chat은 새 대화를 생성합니다.
+기존 대화에 있을 때 새 모델을 선택하면 채팅은 새로 선택한 모델로 현재 대화를 계속합니다.
 
 전제 조건:
 
@@ -295,14 +434,14 @@ GitLab UI, VS Code 또는 JetBrains IDE에서 Chat을 사용할 때 대화에 �
 
 {{< tab title=GitLab.com >}}
 
-- 최상위 그룹의 Owner가 GitLab Duo Agent Platform의 모델을 선택하지 않았습니다. [그룹에 대해 모델이 선택된 경우](../gitlab_duo/model_selection.md), Chat의 모델을 변경할 수 없습니다.
+- 최상위 그룹의 소유자 역할을 가진 사용자는 에이전틱 채팅에 대한 모델을 고정하지 않았습니다. 만약 그들이 [특정 모델에 에이전틱 채팅을 제한하지 않고 기본이 아닌 모델을 선택](../duo_agent_platform/model_selection.md#select-a-model-for-agentic-chat)했다면, 모델은 고정되고 변경할 수 없습니다. 그렇지 않으면 사용 가능한 모델 중에서 선택할 수 있습니다.
 - 최상위 그룹에서 Chat을 사용 중이어야 합니다. 조직에서 Chat에 액세스하는 경우 모델을 변경할 수 없습니다.
 
 {{< /tab >}}
 
-{{< tab title="Self-managed" >}}
+{{< tab title="GitLab Self-Managed" >}}
 
-- 관리자가 인스턴스에 대한 모델을 선택하지 않았습니다. 인스턴스에 대해 모델이 선택된 경우 Chat의 모델을 변경할 수 없습니다.
+- 관리자가 에이전틱 채팅에 대한 모델을 고정하지 않았습니다. 만약 그들이 [특정 모델에 에이전틱 채팅을 제한하지 않고 기본이 아닌 모델을 선택](../../administration/gitlab_duo/model_selection.md#select-a-model-for-agentic-chat)했다면, 모델은 고정되고 변경할 수 없습니다. 그렇지 않으면 사용 가능한 모델 중에서 선택할 수 있습니다.
 - 인스턴스가 GitLab AI Gateway에 연결되어 있어야 합니다.
 
 {{< /tab >}}
@@ -315,8 +454,8 @@ GitLab UI, VS Code 또는 JetBrains IDE에서 Chat을 사용할 때 대화에 �
   1. Chat 텍스트 상자 아래에서 **Agentic** 토글이 켜져 있는지 확인합니다.
   1. 드롭다운 목록에서 모델을 선택합니다.
 - IDE에서:
-  1. 사이드바에서 **GitLab Duo Agent Platform**({{< icon name="duo-agentic-chat" >}})을 선택합니다.
-  1. **Chat** 탭을 선택합니다.
+  1. 사이드바에서 **GitLab Duo 에이전트 플랫폼**({{< icon name="duo-agentic-chat" >}})을 선택합니다.
+  1. [클래식 레이아웃](#change-the-layout-in-your-ide)을 사용하는 경우 **채팅** 탭을 선택합니다.
   1. 드롭다운 목록에서 모델을 선택합니다.
 
 ## 에이전트 선택 {#select-an-agent}
@@ -346,7 +485,7 @@ GitLab UI, VS Code 또는 JetBrains IDE의 프로젝트에서 Chat을 사용할 
 
 에이전트와 대화를 생성한 후:
 
-- 대화는 사용자가 선택한 에이전트를 기억합니다. 해당 대화에 대해서는 다른 에이전트를 선택할 수 없습니다.
+- 대화는 사용자가 선택한 에이전트를 기억합니다. 해당 대화에 대해서는 다른 에이전트를 선택할 수 없습니다. 새 IDE 레이아웃에서 다른 에이전트를 선택하면 채팅이 확인을 요청한 다음 새 대화를 시작합니다.
 - 채팅 이력을 사용하여 동일한 대화로 돌아가면, 동일한 에이전트가 사용됩니다.
 - 대화로 돌아갔을 때 연결된 에이전트를 더 이상 사용할 수 없는 경우, 해당 대화를 이어갈 수 없습니다.
 
@@ -493,38 +632,26 @@ Owner와 관리자는 사용자가 세션 동안 도구를 승인할 수 있는�
 
 ## Chat 기능 비교 {#chat-feature-comparison}
 
-| 기능                                              | GitLab Duo Non-Agentic Chat |                                                         GitLab Duo Agentic Chat                                                                                                           |
-| ------------                                            |------|                                                         -------------                                                                                                          |
-| 일반적인 프로그래밍 질문하기 |                       예  |                                                          예                                                                                                                   |
-| 편집기에서 열린 파일에 대한 답변 얻기 |     예  |                                                          예. 질문에 파일 경로를 제공합니다.                                                                   |
-| 지정된 파일에 대한 컨텍스트 제공 |                   예. `/include`을 사용하여 대화에 파일을 추가합니다. <sup>1</sup> |        예. 질문에 파일 경로를 제공합니다.                                                                   |
-| 프로젝트 콘텐츠를 자율적으로 검색 |                    아니요 |                                                            예                                                                                                                   |
-| 파일을 자율적으로 생성하고 변경 |              아니요 |                                                            예. 파일 변경을 요청합니다. 참고: 사용자가 수동으로 변경했지만 아직 커밋하지 않은 변경 사항을 덮어쓸 수 있습니다.  |
-| ID를 지정하지 않고 이슈 및 머지 리퀘스트 검색 |          아니요 |                                                            예. 다른 기준으로 검색합니다. 예를 들어 머지 리퀘스트나 이슈의 제목 또는 담당자입니다.                                       |
-| 여러 소스의 정보 결합 |               아니요 |                                                            예                                                                                                                   |
-| 파이프라인 로그 분석 |                                   예. GitLab Duo Enterprise 추가 기능이 필요합니다. |                          예                                                                                                                   |
-| 대화 다시 시작 |                                  예. `/new` 또는 `/reset`을 사용합니다. |                             예. `/new`를 사용하거나, UI에서는 `/reset`을 사용합니다.                                                                                       |
-| 대화 삭제 |                                   예, 채팅 이력에서 가능합니다.|                                             예, 채팅 이력에서 가능합니다                                                                                                            |
-| 이슈 및 머지 리퀘스트 생성 |                                   아니요 |                                                            예                                                                                                                   |
-| Git 읽기 전용 명령 사용 |                                                 아니요 |                                                            예                                                  |
-| Git 쓰기 명령 사용 |                                                 아니요 |                                                            예, UI에서만 지원                                                  |
-| Shell 명령 실행 |                                      아니요 |                                                            예, IDE에서만 지원                                                                                                        |
-| MCP 도구 실행 |                                      아니요 |                                                            예, IDE에서만 지원                                                                                                          |
-| 세션 동안 도구 승인 |                        아니요 |                                                            예, IDE에서만 지원                                                                                                          |
+| 기능                                     | GitLab Duo Non-Agentic Chat                                              | GitLab Duo Agentic Chat                                                                                           |
+| ---------------------------------------------- | ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| 일반적인 프로그래밍 질문하기              | 예                                                                      | 예                                                                                                               |
+| 편집기에서 열린 파일에 대한 답변 얻기   | 예                                                                      | 예. 질문에 파일 경로를 제공합니다.                                                               |
+| 지정된 파일에 대한 컨텍스트 제공          | 예. `/include`를 사용하여 대화에 파일을 추가합니다.[^not-in-ide-chat] | 예. 질문에 파일 경로를 제공합니다. 새 IDE 레이아웃에서 `@`를 입력하여 파일을 추가할 수도 있습니다. |
+| 프로젝트 콘텐츠를 자율적으로 검색           | 아니요                                                                       | 예                                                                                                               |
+| 파일을 자율적으로 생성하고 변경     | 아니요                                                                       | 예. 파일 변경을 요청합니다. 아직 커밋하지 않은 수동으로 만든 변경 사항을 덮어쓸 수 있습니다.   |
+| ID를 지정하지 않고 이슈 및 머지 리퀘스트 검색 | 아니요                                                                       | 예. 다른 기준으로 검색합니다. 예를 들어 머지 리퀘스트나 이슈의 제목 또는 담당자입니다.                                   |
+| 여러 소스의 정보 결합      | 아니요                                                                       | 예                                                                                                               |
+| 파이프라인 로그 분석                          | 예. GitLab Duo Enterprise 추가 기능이 필요합니다.                              | 예                                                                                                               |
+| 대화 다시 시작                         | 예. `/new` 또는 `/reset`을 사용합니다.                                             | 예. `/new`를 사용하거나, UI에서는 `/reset`을 사용합니다.                                                                       |
+| 대화 삭제                          | 예, 채팅 이력에서 가능합니다.                                                | 예, 채팅 이력에서 가능합니다                                                                                          |
+| 이슈 및 머지 리퀘스트 생성                          | 아니요                                                                       | 예                                                                                                               |
+| Git 읽기 전용 명령 사용                     | 아니요                                                                       | 예                                                                                                               |
+| Git 쓰기 명령 사용                         | 아니요                                                                       | 예, UI에서만 지원                                                                                                      |
+| Shell 명령 실행                             | 아니요                                                                       | 예, IDE에서만 지원                                                                                                    |
+| MCP 도구 실행                                  | 아니요                                                                       | 예, IDE에서만 지원                                                                                                    |
+| 세션 동안 도구 승인                    | 아니요                                                                       | 예, IDE에서만 지원                                                                                                    |
 
-**각주**:
-
-1. Web IDE에서 GitLab Duo Non-Agentic Chat을 사용할 때는 사용할 수 없습니다.
-
-## 문제 해결 {#troubleshooting}
-
-GitLab Duo Chat을 작업할 때 이슈가 발생할 수 있습니다.
-
-이러한 이슈를 해결하는 방법에 대한 정보는 [문제 해결](troubleshooting.md)을 참조하세요.
-
-## 피드백 {#feedback}
-
-귀하의 피드백은 이 기능을 개선하는 데 소중한 도움이 됩니다. [이슈 542198](https://gitlab.com/gitlab-org/gitlab/-/issues/542198)에서 경험을 공유해 주세요.
+[^not-in-ide-chat]: Web IDE에서 GitLab Duo Non-Agentic Chat을 사용할 때는 사용할 수 없습니다.
 
 ## 관련 항목 {#related-topics}
 

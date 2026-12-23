@@ -54,7 +54,7 @@ RSpec.describe StatusPage::IncidentEntity, feature_category: :incident_managemen
 
   context 'with user notes' do
     let(:user_notes) do
-      create_list(:note, 1, noteable: issue, project: issue.project)
+      build_list(:note, 1, noteable: issue, project: issue.project)
     end
 
     subject { described_class.new(issue, user_notes: user_notes, issue_iid: issue.iid) }

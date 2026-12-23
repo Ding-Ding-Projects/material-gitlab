@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe CloudConnector::StatusChecks::Probes::TokenProbe, :freeze_time, feature_category: :duo_setting do
+RSpec.describe CloudConnector::StatusChecks::Probes::TokenProbe, :freeze_time, feature_category: :duo_service_infra do
   using RSpec::Parameterized::TableSyntax
 
   describe '#execute' do

@@ -1,7 +1,7 @@
 ---
 stage: Security Risk Management
-group: Security Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Vulnerability Management
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Security center
 description: Configurable space to view vulnerabilities across multiple projects.
 ---
@@ -67,7 +67,7 @@ After you remove projects, the security dashboard and vulnerability report no lo
 {{< history >}}
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/546219) in GitLab 18.2 [with a feature flag](../../../administration/feature_flags/_index.md) named `vulnerabilities_pdf_export`. Enabled by default.
-- Generally available in 18.5. Feature flag `vulnerabilities_pdf_export` removed.
+- [Generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/546220) in GitLab 18.4. Feature flag `vulnerabilities_pdf_export` removed.
 
 {{< /history >}}
 

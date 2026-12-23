@@ -6,7 +6,7 @@ module Projects::ErrorTrackingHelper
 
     {
       'index-path' => project_error_tracking_index_path(project, format: :json),
-      'user-can-enable-error-tracking' => can?(current_user, :admin_operations, project).to_s,
+      'user-can-enable-error-tracking' => Ability.allowed?(current_user, :update_error_tracking_setting, project).to_s,
       'enable-error-tracking-link' => project_settings_operations_path(project),
       'error-tracking-enabled' => error_tracking_enabled.to_s,
       'integrated-error-tracking-enabled' => integrated_tracking_enabled?(project).to_s,

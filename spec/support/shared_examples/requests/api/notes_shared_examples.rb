@@ -340,6 +340,48 @@ RSpec.shared_examples 'noteable API' do |parent_type, noteable_type, id_name|
 
       expect(response).to have_gitlab_http_status(:bad_request)
     end
+
+    context 'when the user is a developer and not the note author' do
+      let(:developer) { create(:user) }
+
+      before do
+        parent.add_developer(developer)
+      end
+
+      it 'returns a 403 error' do
+        expect do
+          put api("/#{parent_type}/#{parent.id}/#{noteable_type}/#{noteable[id_name]}/notes/#{note.id}", developer),
+            params: params
+        end.not_to change { note.reload.note }
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+      end
+    end
+
+    context 'when request exceeds the rate limit', :freeze_time, :clean_gitlab_redis_rate_limiting do
+      it 'prevents user from editing more notes' do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:notes_update, scope: anything, users_allowlist: anything).and_return(true)
+
+        expect { subject }.not_to change { note.reload.note }
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(response.headers).to include(
+          'Retry-After' => Gitlab::ApplicationRateLimiter.period_for(:notes_update)
+        )
+      end
+
+      it 'checks the limit against the notes_create allow-list' do
+        stub_application_setting(notes_create_limit_allowlist: [user.username])
+
+        expect(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:notes_update, scope: { user: user }, users_allowlist: [user.username]).and_call_original
+
+        subject
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+    end
   end
 
   describe "DELETE /#{parent_type}/:id/#{noteable_type}/:noteable_id/notes/:note_id", :aggregate_failures do
@@ -362,6 +404,21 @@ RSpec.shared_examples 'noteable API' do |parent_type, noteable_type, id_name|
 
     it_behaves_like '412 response' do
       let(:request) { api("/#{parent_type}/#{parent.id}/#{noteable_type}/#{noteable[id_name]}/notes/#{note.id}", user, admin_mode: user.admin?) }
+    end
+
+    context 'when the user is a developer and not the note author' do
+      let(:developer) { create(:user) }
+
+      before do
+        parent.add_developer(developer)
+      end
+
+      it 'returns a 403 error' do
+        delete api("/#{parent_type}/#{parent.id}/#{noteable_type}/#{noteable[id_name]}/notes/#{note.id}", developer)
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+        expect(Note.exists?(note.id)).to be(true)
+      end
     end
   end
 end
@@ -397,6 +454,31 @@ RSpec.shared_examples 'noteable API with confidential notes' do |parent_type, no
         expect(json_response['confidential']).to be_truthy
         expect(json_response['internal']).to be_truthy
         expect(json_response['author']['username']).to eq(user.username)
+      end
+    end
+
+    context 'with both internal and deprecated confidential params' do
+      it 'uses internal when it is false' do
+        post api("/#{parent_type}/#{parent.id}/#{noteable_type}/#{noteable[id_name]}/notes", user, admin_mode: user.admin?), params: params.merge(internal: false, confidential: true)
+
+        expect(response).to have_gitlab_http_status(:created)
+        expect(json_response['internal']).to be(false)
+      end
+
+      it 'uses confidential when internal is null' do
+        post api("/#{parent_type}/#{parent.id}/#{noteable_type}/#{noteable[id_name]}/notes", user, admin_mode: user.admin?), params: params.merge(internal: nil, confidential: true), as: :json
+
+        expect(response).to have_gitlab_http_status(:created)
+        expect(json_response['internal']).to be(true)
+      end
+    end
+
+    context 'without internal or confidential params' do
+      it 'creates a public note' do
+        subject
+
+        expect(response).to have_gitlab_http_status(:created)
+        expect(json_response['internal']).to be(false)
       end
     end
   end

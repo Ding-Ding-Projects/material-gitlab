@@ -37,12 +37,16 @@ describe('RunnerTagsList', () => {
   };
 
   describe('error handling', () => {
-    it('should emit event when tags list emits an error', async () => {
-      createComponent();
-      await switchTagsMode();
-      await findTagsList().vm.$emit('error');
+    describe('when tags list emits an error', () => {
+      beforeEach(async () => {
+        createComponent();
+        await switchTagsMode();
+        await findTagsList().vm.$emit('error');
+      });
 
-      expect(wrapper.emitted('error')).toHaveLength(1);
+      it('should emit event', () => {
+        expect(wrapper.emitted('error')).toHaveLength(1);
+      });
     });
   });
 
@@ -83,12 +87,16 @@ describe('RunnerTagsList', () => {
       expect(findTagsList().exists()).toBe(true);
     });
 
-    it('resets selected tags when switched to automatically mode', async () => {
-      createComponent({ selectedTags: ['macos'] });
+    describe('when switched to automatically mode', () => {
+      beforeEach(() => {
+        createComponent({ selectedTags: ['macos'] });
+      });
 
-      expect(findTagsList().props('value')).toMatchObject(['macos']);
-      await switchTagsMode('auto');
-      expect(wrapper.emitted('input')).toMatchObject([[[]]]);
+      it('resets selected tags', async () => {
+        expect(findTagsList().props('value')).toMatchObject(['macos']);
+        await switchTagsMode('auto');
+        expect(wrapper.emitted('input')).toMatchObject([[[]]]);
+      });
     });
   });
 
@@ -113,22 +121,29 @@ describe('RunnerTagsList', () => {
     });
 
     describe('popover', () => {
-      it.each`
+      describe.each`
         namespaceType              | expectedLink
         ${NAMESPACE_TYPES.PROJECT} | ${'/gitlab-org/testPath/-/runners'}
         ${NAMESPACE_TYPES.GROUP}   | ${'/groups/gitlab-org/testPath/-/runners'}
-      `('popover should exist when no tags exist', async ({ namespaceType, expectedLink }) => {
-        await createComponent({ namespaceType });
-        await switchTagsMode();
-        await findTagsList().vm.$emit('tags-loaded', []);
+      `(
+        'when no tags exist for namespace type $namespaceType',
+        ({ namespaceType, expectedLink }) => {
+          beforeEach(async () => {
+            createComponent({ namespaceType });
+            await switchTagsMode();
+            await findTagsList().vm.$emit('tags-loaded', []);
+          });
 
-        expect(findPopover().exists()).toBe(true);
-        expect(findPopover().props('href')).toBe(expectedLink);
-        expect(findPopover().props('title')).toBe('No tags available');
-        expect(findPopover().props('content')).toBe(
-          'Scan will automatically choose a runner to run on because there are no tags exist on runners. You can %{linkStart}create a new tag in settings%{linkEnd}.',
-        );
-      });
+          it('shows the popover', () => {
+            expect(findPopover().exists()).toBe(true);
+            expect(findPopover().props('href')).toBe(expectedLink);
+            expect(findPopover().props('title')).toBe('No tags available');
+            expect(findPopover().props('content')).toBe(
+              'Scan will automatically choose a runner to run on because there are no tags exist on runners. You can %{linkStart}create a new tag in settings%{linkEnd}.',
+            );
+          });
+        },
+      );
     });
   });
 });

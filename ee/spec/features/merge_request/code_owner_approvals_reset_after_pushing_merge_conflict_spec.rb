@@ -115,7 +115,7 @@ RSpec.describe "Code owner approvals reset after pushing merge conflict to sourc
 
       it 'is ready to merge' do
         page.within('.mr-widget-section') do
-          expect(page).to have_content('Ready to merge')
+          expect(page).to have_text('Ready to merge')
         end
       end
 
@@ -130,12 +130,12 @@ RSpec.describe "Code owner approvals reset after pushing merge conflict to sourc
           quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/9466' do
           expect(merge_request.reload.approvals).to be_empty
           page.within('.mr-widget-section') do
-            expect(page).not_to have_content('Ready to merge')
-            expect(page).to have_content('Merge blocked')
+            expect(page).to have_no_text('Ready to merge')
+            expect(page).to have_text('Merge blocked')
           end
 
           page.within('.js-mr-approvals') do
-            expect(page).to have_content('Requires 1 approval from Code Owners.')
+            expect(page).to have_text('Requires 1 approval from Code Owners.')
           end
         end
       end

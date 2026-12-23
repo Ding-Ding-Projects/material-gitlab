@@ -15,7 +15,7 @@ module Gitlab
             project:, source: nil, current_user: nil, ref: nil, sha_context: nil,
             variables_attributes: nil, scan_execution_policy_context_block: nil,
             pipeline_execution_policy_context_block: nil, chat_data: nil,
-            merge_request: nil, schedule: nil, bridge: nil, trigger: nil)
+            merge_request: nil, schedule: nil, bridge: nil, trigger: nil, lint_or_dry_run: true)
             # rubocop:enable Metrics/ParameterLists
             @project = project
             @source = source
@@ -30,6 +30,7 @@ module Gitlab
             @schedule = schedule
             @bridge = bridge
             @trigger = trigger
+            @lint_or_dry_run = lint_or_dry_run
           end
 
           def pipeline_execution_context
@@ -75,11 +76,44 @@ module Gitlab
             pipeline_execution_context.job_options || scan_execution_context(ref).job_options(job_name)
           end
 
+          def dependency_firewall_job_proxy_scripts
+            dependency_firewall_job_scripts(::Gitlab::Security::Orchestration::ProjectDependencyFirewallJobProxy)
+          end
+
+          # @note Reads what was built; never builds the scripts itself.
+          def built_dependency_firewall_job_proxy_scripts
+            dependency_firewall_job_scripts_by_builder[
+              ::Gitlab::Security::Orchestration::ProjectDependencyFirewallJobProxy
+            ]
+          end
+
+          # @note Built once per builder class for each pipeline.
+          def dependency_firewall_job_scripts(builder)
+            return if lint_or_dry_run || parent_pipeline_policy?
+            return if skip_for_policy_pipeline?
+
+            dependency_firewall_job_scripts_by_builder.fetch(builder) do
+              dependency_firewall_job_scripts_by_builder[builder] = builder.new(project).scripts
+            end
+          end
+
           private
 
           attr_reader :project, :source, :current_user, :ref, :sha_context, :variables_attributes,
             :scan_execution_policy_context_block, :pipeline_execution_policy_context_block,
-            :chat_data, :merge_request, :schedule, :bridge
+            :chat_data, :merge_request, :schedule, :bridge, :lint_or_dry_run
+
+          def dependency_firewall_job_scripts_by_builder
+            {}
+          end
+          strong_memoize_attr :dependency_firewall_job_scripts_by_builder
+
+          def skip_for_policy_pipeline?
+            # Skip policy pipelines, except override_project_ci: it replaces the project pipeline, so
+            # those jobs still need the firewall.
+            pipeline_execution_context.creating_any_policy_pipeline? &&
+              !pipeline_execution_context.creating_override_policy_pipeline?
+          end
 
           def parent_pipeline_policy?
             return false unless source&.to_sym == :parent_pipeline

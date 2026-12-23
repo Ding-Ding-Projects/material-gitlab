@@ -1,13 +1,8 @@
 <script>
 import { GlFormGroup } from '@gitlab/ui';
-import { s__ } from '~/locale';
 import RoleSelect from 'ee/security_orchestration/components/shared/role_select.vue';
 
 export default {
-  i18n: {
-    roleSelectorLabel: s__('ScanResultPolicy|Select role exceptions'),
-    roleSelectorDescription: s__('ScanResultPolicy|Choose which roles can bypass this policy'),
-  },
   name: 'RolesSelector',
   components: {
     GlFormGroup,
@@ -49,8 +44,8 @@ export default {
       id="roles-list"
       class="gl-w-full"
       label-for="roles-list"
-      :label="$options.i18n.roleSelectorLabel"
-      :description="$options.i18n.roleSelectorDescription"
+      :label="s__('ScanResultPolicy|Select role exceptions')"
+      :description="s__('ScanResultPolicy|Choose which roles can bypass this policy')"
     >
       <role-select
         class="gl-w-full"

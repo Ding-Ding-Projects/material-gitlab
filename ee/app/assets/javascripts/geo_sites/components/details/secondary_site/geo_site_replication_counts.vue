@@ -1,16 +1,10 @@
 <script>
 // eslint-disable-next-line no-restricted-imports
 import { mapGetters } from 'vuex';
-import { s__ } from '~/locale';
 import GeoSiteReplicationSyncPercentage from './geo_site_replication_sync_percentage.vue';
 
 export default {
   name: 'GeoSiteReplicationCounts',
-  i18n: {
-    dataType: s__('Geo|Data type'),
-    synchronization: s__('Geo|Synchronization'),
-    verification: s__('Geo|Verification'),
-  },
   components: {
     GeoSiteReplicationSyncPercentage,
   },
@@ -32,9 +26,9 @@ export default {
 <template>
   <div>
     <div class="geo-site-replication-counts-grid gl-mb-3 gl-grid gl-items-center">
-      <span>{{ $options.i18n.dataType }}</span>
-      <span class="gl-text-right">{{ $options.i18n.synchronization }}</span>
-      <span class="gl-text-right">{{ $options.i18n.verification }}</span>
+      <span>{{ s__('Geo|Data type') }}</span>
+      <span class="gl-text-right">{{ s__('Geo|Synchronization') }}</span>
+      <span class="gl-text-right">{{ s__('Geo|Verification') }}</span>
     </div>
     <div
       v-for="type in replicationOverview"

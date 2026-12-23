@@ -92,9 +92,16 @@ describe('DomainListCard', () => {
 
       expect(findCard().props()).toMatchObject({
         title: 'Allowlist',
+        titleTag: 'h2',
         showZeroCount: true,
         isCollapsible: true,
       });
+    });
+
+    it('passes titleTag to CrudComponent', async () => {
+      await createComponent({ props: { titleTag: 'h4' } });
+
+      expect(findCard().props('titleTag')).toBe('h4');
     });
   });
 
@@ -178,11 +185,13 @@ describe('DomainListCard', () => {
       await nextTick();
     });
 
-    it('does not show toast when input is empty', () => {
-      findDomainInput().vm.$emit('input', '');
-      findConfirmAddBtn().vm.$emit('click');
+    describe('when input is empty', () => {
+      it('does not show toast', () => {
+        findDomainInput().vm.$emit('input', '');
+        findConfirmAddBtn().vm.$emit('click');
 
-      expect(mockToastShow).not.toHaveBeenCalled();
+        expect(mockToastShow).not.toHaveBeenCalled();
+      });
     });
 
     it('shows toast on valid submit via button click', async () => {
@@ -258,11 +267,13 @@ describe('DomainListCard', () => {
   describe('remove domain', () => {
     beforeEach(() => createComponent());
 
-    it('shows toast when remove button is clicked', async () => {
-      findRemoveBtns().at(0).vm.$emit('click');
-      await waitForPromises();
+    describe('when remove button is clicked', () => {
+      it('shows toast', async () => {
+        findRemoveBtns().at(0).vm.$emit('click');
+        await waitForPromises();
 
-      expect(mockToastShow).toHaveBeenCalledWith('Domain removed.');
+        expect(mockToastShow).toHaveBeenCalledWith('Domain removed.');
+      });
     });
 
     it('ignores remove while a mutation is in-flight', async () => {
@@ -378,18 +389,25 @@ describe('DomainListCard', () => {
           expect(handler).toHaveBeenCalledTimes(2);
         });
 
-        it('shows error when trying to add an empty domain', async () => {
-          const mutationHandler = jest.fn().mockResolvedValue(addSuccess);
-          await createComponent({ props, mutationHandler });
-          findHeaderAddBtn().vm.$emit('click');
-          await nextTick();
+        describe('when trying to add an empty domain', () => {
+          let mutationHandler;
 
-          findDomainInput().vm.$emit('input', '   ');
-          findConfirmAddBtn().vm.$emit('click');
-          await nextTick();
+          beforeEach(async () => {
+            mutationHandler = jest.fn().mockResolvedValue(addSuccess);
+            await createComponent({ props, mutationHandler });
+          });
 
-          expect(findMutationError().text()).toContain('Domain cannot be empty.');
-          expect(mutationHandler).not.toHaveBeenCalled();
+          it('shows error', async () => {
+            findHeaderAddBtn().vm.$emit('click');
+            await nextTick();
+
+            findDomainInput().vm.$emit('input', '   ');
+            findConfirmAddBtn().vm.$emit('click');
+            await nextTick();
+
+            expect(findMutationError().text()).toContain('Domain cannot be empty.');
+            expect(mutationHandler).not.toHaveBeenCalled();
+          });
         });
 
         it('disables and shows loading state on add button while saving', async () => {
@@ -433,16 +451,24 @@ describe('DomainListCard', () => {
   });
 
   describe('search', () => {
-    it('hides search button when list is empty and no search term', async () => {
-      await createComponent({ queryHandler: jest.fn().mockResolvedValue(allowedEmptyFixture) });
+    describe('when list is empty and no search term', () => {
+      beforeEach(async () => {
+        await createComponent({ queryHandler: jest.fn().mockResolvedValue(allowedEmptyFixture) });
+      });
 
-      expect(findHeaderSearchBtn().exists()).toBe(false);
+      it('hides search button', () => {
+        expect(findHeaderSearchBtn().exists()).toBe(false);
+      });
     });
 
-    it('shows search button when list has entries', async () => {
-      await createComponent();
+    describe('when list has entries', () => {
+      beforeEach(async () => {
+        await createComponent();
+      });
 
-      expect(findHeaderSearchBtn().exists()).toBe(true);
+      it('shows search button', () => {
+        expect(findHeaderSearchBtn().exists()).toBe(true);
+      });
     });
 
     it('shows search input after clicking search button', async () => {
@@ -493,36 +519,51 @@ describe('DomainListCard', () => {
   });
 
   describe('toggleAdd', () => {
-    it('pre-populates domain input with search term when switching from search to add', async () => {
-      await createComponent();
-      findHeaderSearchBtn().vm.$emit('click');
-      await nextTick();
+    describe('when switching from search to add', () => {
+      beforeEach(async () => {
+        await createComponent();
+      });
 
-      findSearchInput().vm.$emit('input', 'my-domain.com');
-      await nextTick();
+      it('pre-populates domain input with search term', async () => {
+        findHeaderSearchBtn().vm.$emit('click');
+        await nextTick();
 
-      findHeaderAddBtn().vm.$emit('click');
-      await nextTick();
+        findSearchInput().vm.$emit('input', 'my-domain.com');
+        await nextTick();
 
-      expect(findDomainInput().attributes('value')).toBe('my-domain.com');
+        findHeaderAddBtn().vm.$emit('click');
+        await nextTick();
+
+        expect(findDomainInput().attributes('value')).toBe('my-domain.com');
+      });
     });
 
-    it('does not pre-populate domain input when not in search mode', async () => {
-      await createComponent();
-      findHeaderAddBtn().vm.$emit('click');
-      await nextTick();
+    describe('when not in search mode', () => {
+      beforeEach(async () => {
+        await createComponent();
+      });
 
-      expect(findDomainInput().attributes('value')).toBe('');
+      it('does not pre-populate domain input', async () => {
+        findHeaderAddBtn().vm.$emit('click');
+        await nextTick();
+
+        expect(findDomainInput().attributes('value')).toBe('');
+      });
     });
   });
 
   describe('empty state add button', () => {
-    it('opens add form when clicking empty state add button', async () => {
-      await createComponent({ queryHandler: jest.fn().mockResolvedValue(allowedEmptyFixture) });
-      findEmptyAddBtn().vm.$emit('click');
-      await nextTick();
+    describe('when clicking empty state add button', () => {
+      beforeEach(async () => {
+        await createComponent({ queryHandler: jest.fn().mockResolvedValue(allowedEmptyFixture) });
+      });
 
-      expect(findDomainInput().exists()).toBe(true);
+      it('opens add form', async () => {
+        findEmptyAddBtn().vm.$emit('click');
+        await nextTick();
+
+        expect(findDomainInput().exists()).toBe(true);
+      });
     });
   });
 
@@ -539,11 +580,13 @@ describe('DomainListCard', () => {
       expect(findPagination().props('hasNextPage')).toBe(true);
     });
 
-    it('passes count with "+" suffix when hasNextPage is true', () => {
-      expect(findCard().props('count')).toBe('20+');
+    describe('when hasNextPage is true', () => {
+      it('passes count with "+" suffix', () => {
+        expect(findCard().props('count')).toBe('20+');
+      });
     });
 
-    it('does not update count when navigating to subsequent pages', async () => {
+    describe('when navigating to subsequent pages', () => {
       const page2Fixture = {
         data: {
           aiDomainSettings: {
@@ -559,23 +602,28 @@ describe('DomainListCard', () => {
           },
         },
       };
-      const queryHandler = jest
-        .fn()
-        .mockResolvedValueOnce(allowedPaginatedFixture)
-        .mockResolvedValue(page2Fixture);
-      await createComponent({ queryHandler });
 
-      expect(findCard().props('count')).toBe('20+');
+      beforeEach(async () => {
+        const queryHandler = jest
+          .fn()
+          .mockResolvedValueOnce(allowedPaginatedFixture)
+          .mockResolvedValue(page2Fixture);
+        await createComponent({ queryHandler });
+      });
 
-      findPagination().vm.$emit('next');
-      await nextTick();
-      jest.advanceTimersByTime(DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
-      await waitForPromises();
+      it('does not update count', async () => {
+        expect(findCard().props('count')).toBe('20+');
 
-      expect(findCard().props('count')).toBe('20+');
+        findPagination().vm.$emit('next');
+        await nextTick();
+        jest.advanceTimersByTime(DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
+        await waitForPromises();
+
+        expect(findCard().props('count')).toBe('20+');
+      });
     });
 
-    it('recalculates count when search is cleared and results return to first page', async () => {
+    describe('when search is cleared and results return to first page', () => {
       const searchFixture = {
         data: {
           aiDomainSettings: {
@@ -591,31 +639,35 @@ describe('DomainListCard', () => {
           },
         },
       };
-      const queryHandler = jest
-        .fn()
-        .mockResolvedValueOnce(allowedPaginatedFixture)
-        .mockResolvedValueOnce(searchFixture)
-        .mockResolvedValue(allowedPaginatedFixture);
-      await createComponent({ queryHandler });
-      expect(findCard().props('count')).toBe('20+');
 
-      await findHeaderSearchBtn().vm.$emit('click');
-      await nextTick();
+      beforeEach(async () => {
+        const queryHandler = jest
+          .fn()
+          .mockResolvedValueOnce(allowedPaginatedFixture)
+          .mockResolvedValueOnce(searchFixture)
+          .mockResolvedValue(allowedPaginatedFixture);
+        await createComponent({ queryHandler });
+      });
 
-      findSearchInput().vm.$emit('input', 'domain1');
-      await nextTick();
-      jest.advanceTimersByTime(DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
-      await waitForPromises();
+      it('recalculates count', async () => {
+        expect(findCard().props('count')).toBe('20+');
 
-      // Count unchanged while searching (proves searchTerm guard works)
-      expect(findCard().props('count')).toBe('20+');
+        await findHeaderSearchBtn().vm.$emit('click');
+        await nextTick();
 
-      findSearchInput().vm.$emit('clear');
-      jest.advanceTimersByTime(DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
-      await waitForPromises();
+        findSearchInput().vm.$emit('input', 'domain1');
+        await nextTick();
+        jest.advanceTimersByTime(DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
+        await waitForPromises();
 
-      // After clear, recalculation re-runs against fresh first-page response
-      expect(findCard().props('count')).toBe('20+');
+        expect(findCard().props('count')).toBe('20+');
+
+        findSearchInput().vm.$emit('clear');
+        jest.advanceTimersByTime(DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
+        await waitForPromises();
+
+        expect(findCard().props('count')).toBe('20+');
+      });
     });
 
     it('re-queries with next cursor on @next', async () => {

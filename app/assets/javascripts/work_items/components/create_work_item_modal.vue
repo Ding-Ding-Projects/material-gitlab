@@ -10,9 +10,13 @@ import {
 import { visitUrl } from '~/lib/utils/url_utility';
 import { __, s__, sprintf } from '~/locale';
 import { isMetaClick } from '~/lib/utils/common_utils';
-import glFeatureFlagMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import { MR_WORK_ITEM_RELATIONSHIP_TYPES } from '~/sidebar/constants';
-import { newWorkItemPath, canRouterNav, getDraftWorkItemType } from '~/work_items/utils';
+import {
+  newWorkItemPath,
+  canRouterNav,
+  getDraftWorkItemType,
+  lowercaseWorkItemType,
+} from '~/work_items/utils';
 
 import {
   RELATED_ITEM_ID_URL_QUERY_PARAM,
@@ -36,9 +40,14 @@ export default {
   directives: {
     GlTooltip: GlTooltipDirective,
   },
-  mixins: [glFeatureFlagMixin(), GlToastMixin],
+  mixins: [GlToastMixin],
   props: {
-    alwaysShowWorkItemTypeSelect: {
+    buttonSize: {
+      type: String,
+      required: false,
+      default: 'medium',
+    },
+    confidential: {
       type: Boolean,
       required: false,
       default: false,
@@ -61,6 +70,16 @@ export default {
       required: false,
       default: false,
     },
+    hideNamespaceSelector: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
+    hideTypeSelector: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
     isGroup: {
       type: Boolean,
       required: false,
@@ -70,11 +89,6 @@ export default {
       type: String,
       required: false,
       default: '',
-    },
-    showProjectSelector: {
-      type: Boolean,
-      required: false,
-      default: false,
     },
     title: {
       type: String,
@@ -122,21 +136,6 @@ export default {
       required: false,
       default: '',
     },
-    namespaceFullName: {
-      type: String,
-      required: false,
-      default: '',
-    },
-    isEpicsList: {
-      type: Boolean,
-      required: false,
-      default: false,
-    },
-    allowAnyNamespace: {
-      type: Boolean,
-      required: false,
-      default: false,
-    },
     allowProjectsOnly: {
       type: Boolean,
       required: false,
@@ -164,7 +163,7 @@ export default {
     return {
       isCreateModalVisible: false,
       isConfirmationModalVisible: false,
-      selectedWorkItemTypeName: draftWorkItemType || this.preselectedWorkItemType,
+      selectedWorkItemTypeName: this.preselectedWorkItemType || draftWorkItemType,
       shouldDiscardDraft: false,
     };
   },
@@ -173,7 +172,7 @@ export default {
       return (
         !this.asDropdownItem &&
         this.$router &&
-        this.$router.options.routes.some((route) => route.name === 'workItem')
+        this.$router.options.routes?.some((route) => route.name === 'workItem')
       );
     },
     newWorkItemPathQuery() {
@@ -202,14 +201,9 @@ export default {
         query: this.newWorkItemPathQuery,
       });
     },
-    newWorkItemButtonText() {
-      return this.alwaysShowWorkItemTypeSelect && this.selectedWorkItemTypeName
-        ? s__('WorkItem|New item')
-        : this.newWorkItemText;
-    },
     newWorkItemText() {
       return sprintf(s__('WorkItem|New %{workItemType}'), {
-        workItemType: this.selectedWorkItemTypeName,
+        workItemType: lowercaseWorkItemType(this.selectedWorkItemTypeName),
       });
     },
     showMergeRequestRelationshipNote() {
@@ -370,10 +364,11 @@ export default {
         v-else
         category="primary"
         variant="confirm"
+        :size="buttonSize"
         data-testid="new-epic-button"
         :href="newWorkItemPath"
         @click="showCreateModal"
-        >{{ newWorkItemButtonText }}
+        >{{ s__('WorkItem|New item') }}
       </gl-button>
     </template>
     <gl-modal
@@ -386,6 +381,7 @@ export default {
       scrollable
       size="lg"
       hide-footer
+      no-focus-on-show
       @hide="hideCreateModal"
     >
       <template #modal-header>
@@ -404,53 +400,53 @@ export default {
           />
         </div>
       </template>
-      <div
-        v-if="showMergeRequestRelationshipNote"
-        class="gl-mb-5 gl-inline-block gl-rounded-base gl-bg-blue-50 gl-px-4 gl-py-3"
-        data-testid="merge-request-relationship-note"
-      >
-        <span class="gl-text-sm gl-text-subtle">{{ mergeRequestRelationshipIntro }}</span>
-        <div class="gl-flex gl-items-start gl-gap-2">
-          <gl-icon name="merge-request" class="gl-icon-subtle" />
-          <span class="gl-text-sm gl-font-bold">{{ mergeRequestTitle }}</span>
-          <span v-if="mergeRequestReference" class="gl-text-sm gl-text-subtle">{{
-            mergeRequestReference
-          }}</span>
+      <div class="gl-@container/panel" data-testid="create-work-item-modal-body">
+        <div
+          v-if="showMergeRequestRelationshipNote"
+          class="gl-mb-5 gl-inline-block gl-rounded-base gl-bg-blue-50 gl-px-4 gl-py-3"
+          data-testid="merge-request-relationship-note"
+        >
+          <span class="gl-text-sm gl-text-subtle">{{ mergeRequestRelationshipIntro }}</span>
+          <div class="gl-flex gl-items-start gl-gap-2">
+            <gl-icon name="merge-request" class="gl-icon-subtle" />
+            <span class="gl-text-sm gl-font-bold">{{ mergeRequestTitle }}</span>
+            <span v-if="mergeRequestReference" class="gl-text-sm gl-text-subtle">{{
+              mergeRequestReference
+            }}</span>
+          </div>
         </div>
+        <create-work-item
+          :creation-context="creationContext"
+          :confidential="confidential"
+          :description="description"
+          :full-path="fullPath"
+          hide-form-title
+          :hide-namespace-selector="hideNamespaceSelector"
+          :hide-type-selector="hideTypeSelector"
+          modal-button-alignment
+          :is-group="isGroup"
+          :parent-id="parentId"
+          :title="title"
+          :preselected-work-item-type="selectedWorkItemTypeName"
+          :related-item="relatedItem"
+          :merge-request-id="mergeRequestId"
+          :merge-request-link-type="mergeRequestLinkType"
+          :should-discard-draft="shouldDiscardDraft"
+          :is-modal="true"
+          :allow-projects-only="allowProjectsOnly"
+          :create-source="createSource"
+          @change-type="selectedWorkItemTypeName = $event"
+          @confirm-cancel="handleConfirmCancellation"
+          @discard-draft="handleDiscardDraft('createModal')"
+          @work-item-created="handleCreated"
+        />
       </div>
-      <create-work-item
-        :always-show-work-item-type-select="alwaysShowWorkItemTypeSelect"
-        :creation-context="creationContext"
-        :description="description"
-        :full-path="fullPath"
-        hide-form-title
-        modal-button-alignment
-        :is-group="isGroup"
-        :parent-id="parentId"
-        :show-project-selector="showProjectSelector"
-        :title="title"
-        :preselected-work-item-type="selectedWorkItemTypeName"
-        :related-item="relatedItem"
-        :merge-request-id="mergeRequestId"
-        :merge-request-link-type="mergeRequestLinkType"
-        :should-discard-draft="shouldDiscardDraft"
-        :namespace-full-name="namespaceFullName"
-        :is-modal="true"
-        :is-epics-list="isEpicsList"
-        :allow-any-namespace="allowAnyNamespace"
-        :allow-projects-only="allowProjectsOnly"
-        :create-source="createSource"
-        @changeType="selectedWorkItemTypeName = $event"
-        @confirmCancel="handleConfirmCancellation"
-        @discardDraft="handleDiscardDraft('createModal')"
-        @work-item-created="handleCreated"
-      />
     </gl-modal>
     <create-work-item-cancel-confirmation-modal
       :is-visible="isConfirmationModalVisible"
       :work-item-type="selectedWorkItemTypeName || ''"
-      @continueEditing="handleContinueEditing"
-      @discardDraft="handleDiscardDraft('confirmModal')"
+      @continue-editing="handleContinueEditing"
+      @discard-draft="handleDiscardDraft('confirmModal')"
     />
   </div>
 </template>

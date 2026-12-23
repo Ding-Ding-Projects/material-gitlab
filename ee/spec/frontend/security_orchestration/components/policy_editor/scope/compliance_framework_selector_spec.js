@@ -40,6 +40,7 @@ describe('ComplianceFrameworkSelector', () => {
       description: 'description 1',
       color: '#cd5b45',
       namespaceId: 'gid://gitlab/Group/1',
+      namespace: { id: 'gid://gitlab/Group/1' },
     },
     {
       id: convertToGraphQLId(TYPE_COMPLIANCE_FRAMEWORK, 2),
@@ -48,6 +49,7 @@ describe('ComplianceFrameworkSelector', () => {
       description: 'description 2',
       color: '#cd5b45',
       namespaceId: 'gid://gitlab/Group/1',
+      namespace: { id: 'gid://gitlab/Group/1' },
     },
     {
       id: convertToGraphQLId(TYPE_COMPLIANCE_FRAMEWORK, 3),
@@ -56,6 +58,7 @@ describe('ComplianceFrameworkSelector', () => {
       description: 'description 3',
       color: '#cd5b45',
       namespaceId: 'gid://gitlab/Group/1',
+      namespace: { id: 'gid://gitlab/Group/1' },
     },
   ];
 
@@ -68,6 +71,7 @@ describe('ComplianceFrameworkSelector', () => {
       description: 'description 4',
       color: '#cd5b45',
       namespaceId: 'gid://gitlab/Group/1',
+      namespace: { id: 'gid://gitlab/Group/1' },
     },
   ];
 
@@ -76,12 +80,12 @@ describe('ComplianceFrameworkSelector', () => {
   const mapItems = (items) =>
     items.map(({ id, name, ...framework }) => ({ value: id, text: name, ...framework }));
 
-  const mockApolloHandlers = (nodes = defaultNodes, hasNextPage = false) => {
+  const mockApolloHandlers = (nodes = defaultNodes, hasNextPage = false, namespaceId = 1) => {
     return {
       complianceFrameworks: jest.fn().mockResolvedValue({
         data: {
           namespace: {
-            id: 1,
+            id: namespaceId,
             name: 'name',
             complianceFrameworks: {
               count: nodes.length,
@@ -176,8 +180,10 @@ describe('ComplianceFrameworkSelector', () => {
       ]);
     });
 
-    it('renders default text when loading', () => {
-      expect(findDropdown().props('toggleText')).toBe('Select compliance frameworks');
+    describe('when loading', () => {
+      it('renders default text', () => {
+        expect(findDropdown().props('toggleText')).toBe('Select compliance frameworks');
+      });
     });
 
     it('does not render footer with count by default', () => {
@@ -222,24 +228,34 @@ describe('ComplianceFrameworkSelector', () => {
   });
 
   describe('create new framework', () => {
-    it('re-fetches compliance frameworks when a new one is created', async () => {
-      createComponent({});
-      expect(requestHandlers.complianceFrameworks).toHaveBeenCalledTimes(1);
+    describe('when a new one is created', () => {
+      beforeEach(() => {
+        createComponent({});
+      });
 
-      jest.spyOn(wrapper.vm.$apollo.queries.complianceFrameworks, 'refetch');
-      findComplianceFrameworkFormModal().vm.$emit('change');
-      await waitForPromises();
-      expect(wrapper.vm.$apollo.queries.complianceFrameworks.refetch).toHaveBeenCalled();
+      it('re-fetches compliance frameworks', async () => {
+        expect(requestHandlers.complianceFrameworks).toHaveBeenCalledTimes(1);
+
+        jest.spyOn(wrapper.vm.$apollo.queries.complianceFrameworks, 'refetch');
+        findComplianceFrameworkFormModal().vm.$emit('change');
+        await waitForPromises();
+        expect(wrapper.vm.$apollo.queries.complianceFrameworks.refetch).toHaveBeenCalled();
+      });
     });
   });
 
   describe('compliance framework list is empty', () => {
-    it('renders default text when no frameworks were fetched', async () => {
-      createComponent({
-        handlers: mockApolloHandlers([]),
+    describe('when no frameworks were fetched', () => {
+      beforeEach(async () => {
+        createComponent({
+          handlers: mockApolloHandlers([]),
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
-      expect(findDropdown().props('toggleText')).toBe('Select compliance frameworks');
+
+      it('renders default text', () => {
+        expect(findDropdown().props('toggleText')).toBe('Select compliance frameworks');
+      });
     });
   });
 
@@ -271,15 +287,19 @@ describe('ComplianceFrameworkSelector', () => {
   });
 
   describe('selected frameworks that does not exist', () => {
-    it('renders default placeholder when selected frameworks do not exist', async () => {
-      createComponent({
-        propsData: {
-          selectedFrameworkIds: ['one', 'two'],
-        },
+    describe('when selected frameworks do not exist', () => {
+      beforeEach(async () => {
+        createComponent({
+          propsData: {
+            selectedFrameworkIds: ['one', 'two'],
+          },
+        });
+        await waitForPromises();
       });
 
-      await waitForPromises();
-      expect(findDropdown().props('toggleText')).toBe('Select compliance frameworks');
+      it('renders default placeholder', () => {
+        expect(findDropdown().props('toggleText')).toBe('Select compliance frameworks');
+      });
     });
 
     it('filters selected frameworks that does not exist', async () => {
@@ -322,43 +342,49 @@ describe('ComplianceFrameworkSelector', () => {
   });
 
   describe('when query response has no frameworks', () => {
-    it('emits error when query does not return frameworks', async () => {
-      createComponent({
-        handlers: {
-          complianceFrameworks: jest.fn().mockResolvedValue({
-            data: {
-              namespace: {
-                id: 1,
-                name: 'name',
+    describe('when query does not return frameworks', () => {
+      beforeEach(async () => {
+        createComponent({
+          handlers: {
+            complianceFrameworks: jest.fn().mockResolvedValue({
+              data: {
+                namespace: {
+                  id: 1,
+                  name: 'name',
+                },
               },
-            },
-          }),
-        },
+            }),
+          },
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
-      expect(wrapper.emitted('framework-query-error')).toHaveLength(1);
+
+      it('emits error', () => {
+        expect(wrapper.emitted('framework-query-error')).toHaveLength(1);
+      });
     });
   });
 
   describe('error state', () => {
-    it.each`
+    describe.each`
       showError | variant      | category       | groupErrorAttribute
       ${false}  | ${'default'} | ${'primary'}   | ${'true'}
       ${true}   | ${'danger'}  | ${'secondary'} | ${null}
-    `(
-      `should render variant $variant and category $category when showError is $showError`,
-      ({ showError, variant, category, groupErrorAttribute }) => {
+    `('when showError is $showError', ({ showError, variant, category, groupErrorAttribute }) => {
+      beforeEach(() => {
         createComponent({
           propsData: {
             showError,
           },
         });
+      });
 
+      it(`should render variant ${variant} and category ${category}`, () => {
         expect(findGlFormGroup().element.getAttribute('state')).toBe(groupErrorAttribute);
         expect(findDropdown().props('variant')).toBe(variant);
         expect(findDropdown().props('category')).toBe(category);
-      },
-    );
+      });
+    });
   });
 
   describe('full id format', () => {
@@ -390,25 +416,28 @@ describe('ComplianceFrameworkSelector', () => {
   });
 
   describe('infinite scroll', () => {
-    it('fetches more frameworks when bottom is reached with correct cursor', async () => {
-      createComponent({
-        handlers: mockApolloHandlers(defaultNodes, true),
+    describe('when bottom is reached with correct cursor', () => {
+      beforeEach(async () => {
+        createComponent({
+          handlers: mockApolloHandlers(defaultNodes, true),
+        });
+        await waitForPromises();
       });
 
-      await waitForPromises();
+      it('fetches more frameworks', () => {
+        const initialItemCount = findDropdown().props('items').length;
+        expect(initialItemCount).toBe(3);
 
-      const initialItemCount = findDropdown().props('items').length;
-      expect(initialItemCount).toBe(3);
+        findDropdown().vm.$emit('bottom-reached');
 
-      findDropdown().vm.$emit('bottom-reached');
-
-      expect(requestHandlers.complianceFrameworks).toHaveBeenCalledTimes(2);
-      expect(requestHandlers.complianceFrameworks).toHaveBeenNthCalledWith(2, {
-        after: mockPageInfo().endCursor,
-        fullPath: 'gitlab-org',
-        ids: null,
-        search: '',
-        withCount: false,
+        expect(requestHandlers.complianceFrameworks).toHaveBeenCalledTimes(2);
+        expect(requestHandlers.complianceFrameworks).toHaveBeenNthCalledWith(2, {
+          after: mockPageInfo().endCursor,
+          fullPath: 'gitlab-org',
+          ids: null,
+          search: '',
+          withCount: false,
+        });
       });
     });
   });
@@ -481,5 +510,52 @@ describe('ComplianceFrameworkSelector', () => {
       expect(findProjectsCountMessage().props('infoText')).toBe('frameworks');
       expect(findProjectsCountMessage().props('showInfoIcon')).toBe(false);
     });
+  });
+
+  describe('CSP framework detection', () => {
+    describe.each`
+      description                                          | frameworkNamespace                    | frameworkNamespaceId        | currentNamespaceId        | expected
+      ${'framework is from same namespace'}                | ${{ id: 'gid://gitlab/Group/1' }}     | ${'gid://gitlab/Group/1'}   | ${1}                      | ${false}
+      ${'framework is from different namespace'}           | ${{ id: 'gid://gitlab/Group/999' }}   | ${'gid://gitlab/Group/999'} | ${1}                      | ${true}
+      ${'framework namespace is null (private CSP)'}       | ${null}                               | ${'gid://gitlab/Group/999'} | ${1}                      | ${true}
+      ${'framework namespace is null (rolling upgrade)'}   | ${null}                               | ${'gid://gitlab/Group/1'}   | ${1}                      | ${false}
+      ${'framework namespace and namespaceId are null'}    | ${null}                               | ${null}                     | ${1}                      | ${true}
+      ${'framework namespace ID matches under other type'} | ${{ id: 'gid://gitlab/Namespace/1' }} | ${null}                     | ${'gid://gitlab/Group/1'} | ${false}
+    `(
+      'when $description',
+      ({ frameworkNamespace, frameworkNamespaceId, currentNamespaceId, expected }) => {
+        beforeEach(async () => {
+          const nodes = [
+            {
+              id: convertToGraphQLId(TYPE_COMPLIANCE_FRAMEWORK, 1),
+              name: 'A1',
+              default: false,
+              description: 'description 1',
+              color: '#cd5b45',
+              namespaceId: frameworkNamespaceId,
+              namespace: frameworkNamespace,
+            },
+          ];
+
+          createComponent({
+            handlers: mockApolloHandlers(nodes, false, currentNamespaceId),
+            stubs: {
+              GlCollapsibleListbox,
+              GlPopover,
+            },
+          });
+          await waitForPromises();
+        });
+
+        it(`shows CSP message=${expected}`, () => {
+          const popover = wrapper.findComponent(GlPopover);
+          if (expected) {
+            expect(popover.text()).toContain('Instance level compliance framework');
+          } else {
+            expect(popover.text()).not.toContain('Instance level compliance framework');
+          }
+        });
+      },
+    );
   });
 });

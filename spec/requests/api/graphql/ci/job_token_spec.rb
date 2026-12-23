@@ -19,15 +19,11 @@ RSpec.describe 'Fetching Groups and Projects for CI_JOB_TOKEN', feature_category
   let_it_be(:project4) { create(:project, group: subgroup3, name: 'banana', path: 'banana') }
   let_it_be(:project5) { create(:project, group: subgroup4, name: 'banana', path: 'banana') }
 
-  let_it_be(:user) { create(:user) }
+  let_it_be(:user) { create(:user, maintainer_of: group) }
   let(:fetched_projects_data) { graphql_data['projects'] }
   let(:fetched_groups_data) { graphql_data['groups'] }
 
   describe 'Get groups and projects query for CI_JOB_TOKEN' do
-    before_all do
-      group.add_maintainer(user)
-    end
-
     context 'when searching project by name' do
       before do
         get_graphql(project_query('cabbage'), current_user: user)

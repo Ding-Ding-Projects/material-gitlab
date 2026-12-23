@@ -15,7 +15,7 @@ RSpec.describe TestSuiteComparerEntity do
   let(:test_case_error) { create_test_case_rspec_error }
 
   describe '#as_json' do
-    subject { entity.as_json }
+    subject(:json) { entity.as_json }
 
     context 'when head suite has a newly failed test case which does not exist in base' do
       before do
@@ -24,18 +24,18 @@ RSpec.describe TestSuiteComparerEntity do
       end
 
       it 'contains correct compared test suite details' do
-        expect(subject[:name]).to eq(name)
-        expect(subject[:status]).to eq('failed')
-        expect(subject[:summary]).to include(total: 1, resolved: 0, failed: 1, errored: 0)
-        subject[:new_failures].first.tap do |new_failure|
+        expect(json[:name]).to eq(name)
+        expect(json[:status]).to eq('failed')
+        expect(json[:summary]).to include(total: 1, resolved: 0, failed: 1, errored: 0)
+        json[:new_failures].first.tap do |new_failure|
           expect(new_failure[:status]).to eq(test_case_failed.status)
           expect(new_failure[:name]).to eq(test_case_failed.name)
           expect(new_failure[:execution_time]).to eq(test_case_failed.execution_time)
           expect(new_failure[:system_output]).to eq(test_case_failed.system_output)
         end
-        expect(subject[:resolved_failures]).to be_empty
-        expect(subject[:existing_failures]).to be_empty
-        expect(subject[:suite_errors]).to be_nil
+        expect(json[:resolved_failures]).to be_empty
+        expect(json[:existing_failures]).to be_empty
+        expect(json[:suite_errors]).to be_nil
       end
     end
 
@@ -46,18 +46,18 @@ RSpec.describe TestSuiteComparerEntity do
       end
 
       it 'contains correct compared test suite details' do
-        expect(subject[:name]).to eq(name)
-        expect(subject[:status]).to eq('failed')
-        expect(subject[:summary]).to include(total: 1, resolved: 0, failed: 0, errored: 1)
-        subject[:new_errors].first.tap do |new_error|
+        expect(json[:name]).to eq(name)
+        expect(json[:status]).to eq('failed')
+        expect(json[:summary]).to include(total: 1, resolved: 0, failed: 0, errored: 1)
+        json[:new_errors].first.tap do |new_error|
           expect(new_error[:status]).to eq(test_case_error.status)
           expect(new_error[:name]).to eq(test_case_error.name)
           expect(new_error[:execution_time]).to eq(test_case_error.execution_time)
           expect(new_error[:system_output]).to eq(test_case_error.system_output)
         end
-        expect(subject[:resolved_failures]).to be_empty
-        expect(subject[:existing_failures]).to be_empty
-        expect(subject[:suite_errors]).to be_nil
+        expect(json[:resolved_failures]).to be_empty
+        expect(json[:existing_failures]).to be_empty
+        expect(json[:suite_errors]).to be_nil
       end
     end
 
@@ -68,18 +68,18 @@ RSpec.describe TestSuiteComparerEntity do
       end
 
       it 'contains correct compared test suite details' do
-        expect(subject[:name]).to eq(name)
-        expect(subject[:status]).to eq('failed')
-        expect(subject[:summary]).to include(total: 1, resolved: 0, failed: 1, errored: 0)
-        expect(subject[:new_failures]).to be_empty
-        expect(subject[:resolved_failures]).to be_empty
-        subject[:existing_failures].first.tap do |existing_failure|
+        expect(json[:name]).to eq(name)
+        expect(json[:status]).to eq('failed')
+        expect(json[:summary]).to include(total: 1, resolved: 0, failed: 1, errored: 0)
+        expect(json[:new_failures]).to be_empty
+        expect(json[:resolved_failures]).to be_empty
+        json[:existing_failures].first.tap do |existing_failure|
           expect(existing_failure[:status]).to eq(test_case_failed.status)
           expect(existing_failure[:name]).to eq(test_case_failed.name)
           expect(existing_failure[:execution_time]).to eq(test_case_failed.execution_time)
           expect(existing_failure[:system_output]).to eq(test_case_failed.system_output)
         end
-        expect(subject[:suite_errors]).to be_nil
+        expect(json[:suite_errors]).to be_nil
       end
     end
 
@@ -90,18 +90,65 @@ RSpec.describe TestSuiteComparerEntity do
       end
 
       it 'contains correct compared test suite details' do
-        expect(subject[:name]).to eq(name)
-        expect(subject[:status]).to eq('success')
-        expect(subject[:summary]).to include(total: 1, resolved: 1, failed: 0, errored: 0)
-        expect(subject[:new_failures]).to be_empty
-        subject[:resolved_failures].first.tap do |resolved_failure|
+        expect(json[:name]).to eq(name)
+        expect(json[:status]).to eq('success')
+        expect(json[:summary]).to include(total: 1, resolved: 1, failed: 0, errored: 0)
+        expect(json[:new_failures]).to be_empty
+        json[:resolved_failures].first.tap do |resolved_failure|
           expect(resolved_failure[:status]).to eq(test_case_success.status)
           expect(resolved_failure[:name]).to eq(test_case_success.name)
           expect(resolved_failure[:execution_time]).to eq(test_case_success.execution_time)
           expect(resolved_failure[:system_output]).to eq(test_case_success.system_output)
         end
-        expect(subject[:existing_failures]).to be_empty
-        expect(subject[:suite_errors]).to be_nil
+        expect(json[:existing_failures]).to be_empty
+        expect(json[:suite_errors]).to be_nil
+      end
+    end
+
+    context 'when head suite still has an error test case which errored in base' do
+      before do
+        base_suite.add_test_case(test_case_error)
+        head_suite.add_test_case(test_case_error)
+      end
+
+      it 'contains correct compared test suite details' do
+        expect(json[:name]).to eq(name)
+        expect(json[:status]).to eq('failed')
+        expect(json[:summary]).to include(total: 1, resolved: 0, failed: 0, errored: 1)
+        expect(json[:new_errors]).to be_empty
+        expect(json[:resolved_errors]).to be_empty
+        json[:existing_errors].first.tap do |existing_error|
+          expect(existing_error[:status]).to eq(test_case_error.status)
+          expect(existing_error[:name]).to eq(test_case_error.name)
+          expect(existing_error[:execution_time]).to eq(test_case_error.execution_time)
+          expect(existing_error[:system_output]).to eq(test_case_error.system_output)
+        end
+        expect(json[:suite_errors]).to be_nil
+      end
+    end
+
+    context 'when head suite has a success test case which errored in base' do
+      let(:test_case_success) { create_test_case_java_success }
+      let(:test_case_error) { create_test_case_java_error }
+
+      before do
+        base_suite.add_test_case(test_case_error)
+        head_suite.add_test_case(test_case_success)
+      end
+
+      it 'contains correct compared test suite details' do
+        expect(json[:name]).to eq(name)
+        expect(json[:status]).to eq('success')
+        expect(json[:summary]).to include(total: 1, resolved: 1, failed: 0, errored: 0)
+        expect(json[:new_errors]).to be_empty
+        expect(json[:existing_errors]).to be_empty
+        json[:resolved_errors].first.tap do |resolved_error|
+          expect(resolved_error[:status]).to eq(test_case_success.status)
+          expect(resolved_error[:name]).to eq(test_case_success.name)
+          expect(resolved_error[:execution_time]).to eq(test_case_success.execution_time)
+          expect(resolved_error[:system_output]).to eq(test_case_success.system_output)
+        end
+        expect(json[:suite_errors]).to be_nil
       end
     end
 
@@ -111,7 +158,7 @@ RSpec.describe TestSuiteComparerEntity do
       end
 
       it 'contains suite error for head suite' do
-        expect(subject[:suite_errors]).to eq(
+        expect(json[:suite_errors]).to eq(
           head: 'some error',
           base: nil
         )
@@ -124,7 +171,7 @@ RSpec.describe TestSuiteComparerEntity do
       end
 
       it 'contains suite error for head suite' do
-        expect(subject[:suite_errors]).to eq(
+        expect(json[:suite_errors]).to eq(
           head: nil,
           base: 'some error'
         )
@@ -138,7 +185,7 @@ RSpec.describe TestSuiteComparerEntity do
       end
 
       it 'contains suite error for head suite' do
-        expect(subject[:suite_errors]).to eq(
+        expect(json[:suite_errors]).to eq(
           head: 'head error',
           base: 'base error'
         )

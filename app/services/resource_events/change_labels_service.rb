@@ -19,11 +19,18 @@ module ResourceEvents
         created_at: resource.system_note_timestamp
       }
 
+      references = ::Issuables::LabelEventReferencesService.new(resource.resource_parent)
+        .execute(added_labels + removed_labels)
+
       labels = added_labels.map do |label|
-        label_hash.merge(label_id: label.id, action: ResourceLabelEvent.actions['add'])
+        label_hash.merge(
+          label_id: label.id, action: ResourceLabelEvent.actions['add'], reference: references[label.id]
+        )
       end
       labels += removed_labels.map do |label|
-        label_hash.merge(label_id: label.id, action: ResourceLabelEvent.actions['remove'])
+        label_hash.merge(
+          label_id: label.id, action: ResourceLabelEvent.actions['remove'], reference: references[label.id]
+        )
       end
 
       ids = ApplicationRecord.legacy_bulk_insert(ResourceLabelEvent.table_name, labels, return_ids: true) # rubocop:disable Gitlab/BulkInsert
@@ -40,11 +47,21 @@ module ResourceEvents
 
       Gitlab::UsageDataCounters::IssueActivityUniqueCounter.track_issue_label_changed_action(
         author: user, project: resource.project)
+      track_software_factory_label_add(added_labels)
 
       events
     end
 
     private
+
+    def track_software_factory_label_add(added_labels)
+      Gitlab::WorkItems::Instrumentation::TrackingService.track_software_factory_event(
+        work_item: resource,
+        current_user: user,
+        event: Gitlab::WorkItems::Instrumentation::EventActions::SOFTWARE_FACTORY_LABEL_ADD,
+        labels: added_labels
+      )
+    end
 
     def resource_column(resource)
       case resource

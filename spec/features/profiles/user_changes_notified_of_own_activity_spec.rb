@@ -13,7 +13,7 @@ RSpec.describe 'Profile > Notifications > User changes notified_of_own_activity 
   it 'user opts into receiving notifications about their own activity' do
     visit profile_notifications_path
 
-    expect(page).not_to have_checked_field('user[notified_of_own_activity]')
+    expect(page).to have_no_checked_field('user[notified_of_own_activity]')
 
     check 'user[notified_of_own_activity]'
 
@@ -30,6 +30,6 @@ RSpec.describe 'Profile > Notifications > User changes notified_of_own_activity 
     uncheck 'user[notified_of_own_activity]'
 
     expect(page).to have_content('Notification settings saved')
-    expect(page).not_to have_checked_field('user[notified_of_own_activity]')
+    expect(page).to have_no_checked_field('user[notified_of_own_activity]')
   end
 end

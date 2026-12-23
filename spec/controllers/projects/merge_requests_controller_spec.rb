@@ -12,7 +12,15 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
   let_it_be_with_reload(:project_public_with_private_builds) { create(:project, :repository, :public, :builds_private) }
 
   let(:user) { project.first_owner }
-  let(:merge_request) { create(:merge_request_with_diffs, target_project: project, source_project: merge_request_source_project, allow_collaboration: false) }
+  let(:merge_request) do
+    create(
+      :merge_request_with_diffs,
+      target_project: project,
+      source_project: merge_request_source_project,
+      allow_collaboration: false
+    )
+  end
+
   let(:merge_request_source_project) { project }
 
   before do
@@ -91,7 +99,15 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
     end
 
     context 'when the merge request has auto merge enabled' do
-      let(:merge_request) { create(:merge_request_with_diffs, :merge_when_checks_pass, target_project: project, source_project: merge_request_source_project, allow_collaboration: false) }
+      let(:merge_request) do
+        create(
+          :merge_request_with_diffs,
+          :merge_when_checks_pass,
+          target_project: project,
+          source_project: merge_request_source_project,
+          allow_collaboration: false
+        )
+      end
 
       context 'when the merge request is mergeable' do
         let(:pipeline) { create(:ci_pipeline, :success) }
@@ -115,72 +131,15 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
     end
 
     describe 'as html' do
-      it 'sets the endpoint_metadata_url' do
+      it 'sets the suggestion commit message values' do
         go
 
-        expect(assigns["endpoint_metadata_url"]).to eq(
-          diffs_metadata_project_json_merge_request_path(
-            project,
-            merge_request,
-            'json',
-            diff_head: true,
-            view: 'inline',
-            w: '0'))
-      end
-
-      context 'when merge_head diff is present' do
-        before do
-          create(:merge_request_diff, :merge_head, merge_request: merge_request)
-        end
-
-        it 'sets the endpoint_diff_batch_url with ck' do
-          go
-
-          expect(assigns["endpoint_diff_batch_url"]).to eq(
-            diffs_batch_project_json_merge_request_path(
-              project,
-              merge_request,
-              'json',
-              diff_head: true,
-              view: 'inline',
-              w: '0',
-              page: '0',
-              per_page: '5',
-              ck: merge_request.diffs_batch_cache_key))
-        end
-
-        it 'sets diffs_batch_cache_key' do
-          go
-
-          expect(assigns['diffs_batch_cache_key']).to eq(merge_request.diffs_batch_cache_key)
-        end
-
-        context 'when diffs_batch_cache_with_max_age feature flag is disabled' do
-          before do
-            stub_feature_flags(diffs_batch_cache_with_max_age: false)
-          end
-
-          it 'sets the endpoint_diff_batch_url without ck param' do
-            go
-
-            expect(assigns['endpoint_diff_batch_url']).to eq(
-              diffs_batch_project_json_merge_request_path(
-                project,
-                merge_request,
-                'json',
-                diff_head: true,
-                view: 'inline',
-                w: '0',
-                page: '0',
-                per_page: '5'))
-          end
-
-          it 'does not set diffs_batch_cache_key' do
-            go
-
-            expect(assigns['diffs_batch_cache_key']).to be_nil
-          end
-        end
+        expect(assigns["suggestion_commit_message_values"]).to eq(
+          branch_name: merge_request.source_branch,
+          project_path: project.full_path,
+          project_name: project.name,
+          username: user.username,
+          user_full_name: user.name)
       end
 
       context 'when diff files were cleaned' do
@@ -220,7 +179,8 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
 
       it 'logs the view with Gitlab::Search::RecentMergeRequests' do
         recent_merge_requests_double = instance_double(::Gitlab::Search::RecentMergeRequests, log_view: nil)
-        expect(::Gitlab::Search::RecentMergeRequests).to receive(:new).with(user: user).and_return(recent_merge_requests_double)
+        expect(::Gitlab::Search::RecentMergeRequests).to receive(:new).with(user: user)
+          .and_return(recent_merge_requests_double)
 
         go(format: :html)
 
@@ -228,7 +188,7 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
         expect(recent_merge_requests_double).to have_received(:log_view).with(merge_request)
       end
 
-      context "that is invalid" do
+      context "when merge request is invalid" do
         let(:merge_request) { create(:invalid_merge_request, target_project: project, source_project: project) }
 
         it "renders merge request page" do
@@ -271,25 +231,6 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
         end
       end
 
-      context 'when has linked file' do
-        let(:file) { merge_request.merge_request_diff.diffs.diff_files.first }
-        let(:file_hash) { file.file_hash }
-
-        it 'adds linked file url' do
-          go(file: file_hash)
-
-          expect(assigns['linked_file_url']).to eq(
-            diff_by_file_hash_namespace_project_merge_request_path(
-              format: 'json',
-              id: merge_request.iid,
-              namespace_id: project.namespace.to_param,
-              project_id: project.path,
-              file_hash: file_hash,
-              diff_head: true
-            ))
-        end
-      end
-
       context 'with `commits_count`' do
         subject { assigns['commits_count'] }
 
@@ -304,7 +245,9 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
 
         context 'when `merge_request.commits_count` is nil' do
           before do
-            allow_any_instance_of(MergeRequest).to receive(:commits_count).and_return(nil)
+            allow_next_found_instance_of(MergeRequest) do |instance|
+              allow(instance).to receive(:commits_count).and_return(nil)
+            end
             go(format: :html)
           end
 
@@ -324,7 +267,10 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
     context 'when user is setting notes filters' do
       let(:issuable) { merge_request }
       let(:issuable_parent) { project }
-      let!(:discussion_note) { create(:discussion_note_on_merge_request, :system, noteable: issuable, project: project) }
+      let!(:discussion_note) do
+        create(:discussion_note_on_merge_request, :system, noteable: issuable, project: project)
+      end
+
       let!(:discussion_comment) { create(:discussion_note_on_merge_request, noteable: issuable, project: project) }
 
       it_behaves_like 'issuable notes filter'
@@ -332,13 +278,14 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
 
     describe 'as json' do
       before do
-        expect(::Gitlab::GitalyClient).to receive(:allow_ref_name_caching).and_call_original
+        allow(::Gitlab::GitalyClient).to receive(:allow_ref_name_caching).and_call_original
       end
 
       context 'with basic serializer param' do
         it 'renders basic MR entity as json' do
           go(serializer: 'basic', format: :json)
 
+          expect(::Gitlab::GitalyClient).to have_received(:allow_ref_name_caching)
           expect(response).to match_response_schema('entities/merge_request_basic')
         end
       end
@@ -347,6 +294,7 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
         it 'renders widget MR entity as json' do
           go(serializer: 'widget', format: :json)
 
+          expect(::Gitlab::GitalyClient).to have_received(:allow_ref_name_caching)
           expect(response).to match_response_schema('entities/merge_request_widget')
         end
       end
@@ -355,16 +303,18 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
         it 'renders widget MR entity as json' do
           go(serializer: nil, format: :json)
 
+          expect(::Gitlab::GitalyClient).to have_received(:allow_ref_name_caching)
           expect(response).to match_response_schema('entities/merge_request_widget')
         end
       end
 
-      context "that is invalid" do
+      context "when merge request is invalid" do
         let(:merge_request) { create(:invalid_merge_request, target_project: project, source_project: project) }
 
         it "renders merge request page" do
           go(format: :json)
 
+          expect(::Gitlab::GitalyClient).to have_received(:allow_ref_name_caching)
           expect(response).to be_successful
         end
       end
@@ -419,14 +369,12 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
         expect(controller.view_context.rapid_diffs_presenter).to be_lazy
       end
 
-      context 'on diffs action when rapid diffs is enabled' do
+      context 'on diffs action' do
         def go_rapid_diffs
-          stub_feature_flags(rapid_diffs_on_mr_show: true)
           get :diffs, params: {
             namespace_id: project.namespace.to_param,
             project_id: project,
-            id: merge_request.iid,
-            rapid_diffs: 'true'
+            id: merge_request.iid
           }
         end
 
@@ -434,6 +382,30 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
           go_rapid_diffs
 
           expect(controller.view_context.rapid_diffs_presenter).not_to be_lazy
+        end
+
+        # Guards the permitted list in #rapid_diff_params. A key dropped from it would
+        # stop reaching the presenter silently rather than raising.
+        it 'forwards every permitted key to the presenter', :aggregate_failures do
+          filters = {
+            diff_id: '1', start_sha: 'abc123', commit_id: 'def456', only_context_commits: 'true',
+            old_path: 'old.rb', new_path: 'new.rb', file_path: 'file.rb', line: 'line_abc_20'
+          }
+
+          captured = nil
+          allow(RapidDiffs::MergeRequestPresenter).to receive(:new).and_wrap_original do |original, *args, **kwargs|
+            captured = kwargs[:request_params]
+            original.call(*args, **kwargs)
+          end
+
+          get :diffs, params: {
+            namespace_id: project.namespace.to_param,
+            project_id: project,
+            id: merge_request.iid
+          }.merge(filters)
+
+          filters.each { |key, value| expect(captured[key]).to eq(value) }
+          expect(captured.keys).to match_array(filters.keys.map(&:to_s))
         end
       end
 
@@ -516,7 +488,7 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
       put :update, params: params
     end
 
-    context 'changing the assignee' do
+    context 'when changing the assignee' do
       it 'limits the attributes exposed on the assignee' do
         assignee = create(:user)
         project.add_developer(assignee)
@@ -524,6 +496,29 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
         update_merge_request({ assignee_ids: [assignee.id] }, format: :json)
 
         expect(json_response['assignees']).to all(include(*%w[name username avatar_url id state web_url]))
+      end
+    end
+
+    context 'when adding labels past the merge request labels limit' do
+      let(:label_ids) { create_list(:label, 2, project: project).map(&:id) }
+
+      before do
+        stub_const('Issuable::MAX_NUMBER_OF_LABELS', 1)
+      end
+
+      it 'responds with the error as JSON', :aggregate_failures do
+        update_merge_request({ label_ids: label_ids }, format: :json)
+
+        expect(response).to have_gitlab_http_status(:unprocessable_entity)
+        expect(json_response['errors']).to eq(['Cannot add more than 1 labels to a merge request.'])
+        expect(merge_request.reload.labels).to be_empty
+      end
+
+      it 'redirects back with the error as an alert', :aggregate_failures do
+        update_merge_request(label_ids: label_ids)
+
+        expect(response).to redirect_to(project_merge_requests_path(project))
+        expect(flash[:alert]).to eq('Cannot add more than 1 labels to a merge request.')
       end
     end
 
@@ -541,9 +536,17 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
       end
     end
 
-    context 'there is no source project' do
+    context 'when there is no source project' do
       let(:forked_project) { fork_project_with_submodules(project) }
-      let!(:merge_request) { create(:merge_request, source_project: forked_project, source_branch: 'add-submodule-version-bump', target_branch: 'master', target_project: project) }
+      let!(:merge_request) do
+        create(
+          :merge_request,
+          source_project: forked_project,
+          source_branch: 'add-submodule-version-bump',
+          target_branch: 'master',
+          target_project: project
+        )
+      end
 
       before do
         forked_project.destroy!
@@ -576,7 +579,7 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
       it_behaves_like 'update invalid issuable', MergeRequest
     end
 
-    context 'two merge requests with the same source branch' do
+    context 'with two merge requests with the same source branch' do
       it 'does not allow a closed merge request to be reopened if another one is open' do
         merge_request.close!
         create(:merge_request, source_project: merge_request.source_project, source_branch: merge_request.source_branch)
@@ -585,7 +588,8 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
 
         errors = assigns[:merge_request].errors
 
-        expect(errors[:validate_branches]).to include(/Another open merge request already exists for this source branch/)
+        expect(errors[:validate_branches])
+          .to include(/Another open merge request already exists for this source branch/)
         expect(merge_request.reload).to be_closed
       end
     end
@@ -603,10 +607,13 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
     end
 
     context 'when user cannot access' do
-      let(:user) { create(:user) }
+      let_it_be_with_reload(:user) { create(:user) }
+
+      before_all do
+        project.add_reporter(user)
+      end
 
       before do
-        project.add_reporter(user)
         post :merge, params: base_params, xhr: true
       end
 
@@ -671,7 +678,8 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
 
       it 'starts the merge immediately with permitted params' do
         allow(MergeWorker).to receive(:with_status).and_return(MergeWorker)
-        expect(MergeWorker).to receive(:perform_async).with(merge_request.id, anything, { 'sha' => merge_request.diff_head_sha })
+        expect(MergeWorker).to receive(:perform_async)
+          .with(merge_request.id, anything, { 'sha' => merge_request.diff_head_sha })
 
         merge_with_sha
       end
@@ -728,7 +736,13 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
 
       context 'when the merge when checks strategy is passed' do
         let!(:head_pipeline) do
-          create(:ci_empty_pipeline, project: project, sha: merge_request.diff_head_sha, ref: merge_request.source_branch, head_pipeline_of: merge_request)
+          create(
+            :ci_pipeline,
+            project: project,
+            sha: merge_request.diff_head_sha,
+            ref: merge_request.source_branch,
+            head_pipeline_of: merge_request
+          )
         end
 
         def set_auto_merge
@@ -749,7 +763,13 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
 
       context 'when merge when pipeline succeeds option is passed' do
         let!(:head_pipeline) do
-          create(:ci_empty_pipeline, project: project, sha: merge_request.diff_head_sha, ref: merge_request.source_branch, head_pipeline_of: merge_request)
+          create(
+            :ci_pipeline,
+            project: project,
+            sha: merge_request.diff_head_sha,
+            ref: merge_request.source_branch,
+            head_pipeline_of: merge_request
+          )
         end
 
         def set_auto_merge
@@ -772,11 +792,9 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
           end
 
           context 'with unresolved discussion' do
-            before do
-              expect(merge_request).not_to be_discussions_resolved
-            end
-
             it 'returns :failed' do
+              expect(merge_request).not_to be_discussions_resolved
+
               merge_with_sha
 
               expect(json_response).to eq('status' => 'failed')
@@ -786,10 +804,11 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
           context 'with all discussions resolved' do
             before do
               merge_request.discussions.each { |d| d.resolve!(user) }
-              expect(merge_request).to be_discussions_resolved
             end
 
             it 'returns :success' do
+              expect(merge_request).to be_discussions_resolved
+
               merge_with_sha
 
               expect(json_response).to eq('status' => 'success')
@@ -803,11 +822,9 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
           end
 
           context 'with unresolved discussion' do
-            before do
-              expect(merge_request).not_to be_discussions_resolved
-            end
-
             it 'returns :success' do
+              expect(merge_request).not_to be_discussions_resolved
+
               merge_with_sha
 
               expect(json_response).to eq('status' => 'success')
@@ -817,10 +834,11 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
           context 'with all discussions resolved' do
             before do
               merge_request.discussions.each { |d| d.resolve!(user) }
-              expect(merge_request).to be_discussions_resolved
             end
 
             it 'returns :success' do
+              expect(merge_request).to be_discussions_resolved
+
               merge_with_sha
 
               expect(json_response).to eq('status' => 'success')
@@ -850,7 +868,9 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
       end
 
       it "deletes the merge request" do
-        delete :destroy, params: { namespace_id: project.namespace, project_id: project, id: merge_request.iid, destroy_confirm: true }
+        delete :destroy, params: {
+          namespace_id: project.namespace, project_id: project, id: merge_request.iid, destroy_confirm: true
+        }
 
         expect(response).to have_gitlab_http_status(:see_other)
         expect(controller).to set_flash[:notice].to(/The merge request was successfully deleted\./)
@@ -868,7 +888,9 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
       it "prevents deletion in JSON format if destroy_confirm is not set" do
         expect(Gitlab::ErrorTracking).to receive(:track_exception).and_call_original
 
-        delete :destroy, params: { namespace_id: project.namespace, project_id: project, id: merge_request.iid, format: 'json' }
+        delete :destroy, params: {
+          namespace_id: project.namespace, project_id: project, id: merge_request.iid, format: 'json'
+        }
 
         expect(response).to have_gitlab_http_status(:unprocessable_entity)
         expect(json_response).to eq({ 'errors' => 'Destroy confirmation not provided for merge request' })
@@ -917,7 +939,7 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
   end
 
   describe 'GET pipelines' do
-    context 'while being on last page' do
+    context 'when on last page' do
       before do
         2.times do
           create(
@@ -932,14 +954,18 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
       it 'paginates the result and returns the correct amount of all pipelines' do
         allow(Ci::Pipeline).to receive(:default_per_page).and_return(1)
 
-        get :pipelines, params: { namespace_id: project.namespace.to_param, page: 2, project_id: project, id: merge_request.iid }, format: :json
+        get :pipelines,
+          params: {
+            namespace_id: project.namespace.to_param, page: 2, project_id: project, id: merge_request.iid
+          },
+          format: :json
 
         expect(json_response['pipelines'].count).to eq(1)
         expect(json_response['count']['all']).to eq(2)
       end
     end
 
-    context 'while being on first page' do
+    context 'when on first page' do
       before do
         create(
           :ci_pipeline,
@@ -998,10 +1024,13 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
           end
         end
 
-        context 'from a project fork' do
+        context 'for a project fork' do
           let(:fork_user)      { create :user }
-          let(:forked_project) { fork_project(project, fork_user, repository: true) } # Forked project carries over :builds_private
-          let(:merge_request)  { create(:merge_request_with_diffs, target_project: project, source_project: forked_project) }
+          # Forked project carries over :builds_private
+          let(:forked_project) { fork_project(project, fork_user, repository: true) }
+          let(:merge_request) do
+            create(:merge_request_with_diffs, target_project: project, source_project: forked_project)
+          end
 
           context 'with private builds' do
             context 'for the target project member' do
@@ -1066,6 +1095,35 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
       expect(response).to have_gitlab_http_status(:success)
       expect(json_response).to be_an Array
     end
+
+    # Guards the permitted list in #context_commits_params. A key dropped from it would
+    # widen the search instead of failing.
+    it 'passes every permitted filter through to the finder' do
+      expect(ContextCommitsFinder).to receive(:new).with(
+        project, merge_request, {
+          search: 'readme',
+          author: 'alice',
+          committed_before: Time.utc(2026, 1, 2).to_i,
+          committed_after: Time.utc(2026, 1, 1).to_i,
+          limit: '10'
+        }
+      ).and_call_original
+
+      get :context_commits,
+        params: {
+          namespace_id: project.namespace.to_param,
+          project_id: project,
+          id: merge_request.iid,
+          search: 'readme',
+          author: 'alice',
+          committed_before: '2026-01-02',
+          committed_after: '2026-01-01',
+          limit: '10'
+        },
+        format: 'json'
+
+      expect(response).to have_gitlab_http_status(:success)
+    end
   end
 
   describe 'GET exposed_artifacts' do
@@ -1088,16 +1146,16 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
     let!(:job_metadata) { create(:ci_job_artifact, :metadata, job: job) }
 
     before do
-      allow_any_instance_of(MergeRequest)
-        .to receive(:find_exposed_artifacts)
-        .and_return(report)
-
-      allow_any_instance_of(MergeRequest)
-        .to receive(:diff_head_pipeline)
-        .and_return(pipeline)
+      allow_next_found_instance_of(MergeRequest) do |instance|
+        allow(instance).to receive(:find_exposed_artifacts)
+          .with(user)
+          .and_return(report)
+        allow(instance).to receive(:diff_head_pipeline)
+          .and_return(pipeline)
+      end
     end
 
-    subject do
+    subject(:exposed_artifacts_request) do
       get :exposed_artifacts,
         params: {
           namespace_id: project.namespace.to_param,
@@ -1108,30 +1166,30 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
     end
 
     describe 'permissions on a public project with private CI/CD' do
-      let(:project) { create :project, :repository, :public, :builds_private }
+      let(:project) { project_public_with_private_builds }
       let(:report) { { status: :parsed, data: [] } }
       let(:job_options) { {} }
 
-      context 'while signed out' do
+      context 'when signed out' do
         before do
           sign_out(user)
         end
 
         it 'responds with a 404' do
-          subject
+          exposed_artifacts_request
 
           expect(response).to have_gitlab_http_status(:not_found)
           expect(response.body).to be_blank
         end
       end
 
-      context 'while signed in as an unrelated user' do
+      context 'when signed in as an unrelated user' do
         before do
           sign_in(create(:user))
         end
 
         it 'responds with a 404' do
-          subject
+          exposed_artifacts_request
 
           expect(response).to have_gitlab_http_status(:not_found)
           expect(response.body).to be_blank
@@ -1155,11 +1213,11 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
         it 'sends polling interval' do
           expect(Gitlab::PollingInterval).to receive(:set_header)
 
-          subject
+          exposed_artifacts_request
         end
 
         it 'returns 204 HTTP status' do
-          subject
+          exposed_artifacts_request
 
           expect(response).to have_gitlab_http_status(:no_content)
         end
@@ -1174,7 +1232,7 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
         let(:report) { { status: :parsed, data: data } }
 
         it 'returns exposed artifacts' do
-          subject
+          exposed_artifacts_request
 
           expect(response).to have_gitlab_http_status(:ok)
           expect(json_response['status']).to eq('parsed')
@@ -1189,7 +1247,7 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
     end
 
     context 'when pipeline does not have jobs with exposed artifacts' do
-      let(:report) { double }
+      let(:report) { {} }
       let(:job_options) do
         {
           artifacts: {
@@ -1199,7 +1257,7 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
       end
 
       it 'returns no content' do
-        subject
+        exposed_artifacts_request
 
         expect(response).to have_gitlab_http_status(:no_content)
         expect(response.body).to be_empty
@@ -1223,17 +1281,18 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
         sha: merge_request.diff_head_sha)
     end
 
-    before do
-      allow_any_instance_of(MergeRequest)
-        .to receive(:find_coverage_reports)
-        .and_return(report)
+    let(:extra_stubs) { {} }
 
-      allow_any_instance_of(MergeRequest)
-        .to receive(:diff_head_pipeline)
-        .and_return(pipeline)
+    before do
+      allow_next_found_instance_of(MergeRequest) do |instance|
+        allow(instance).to receive(:find_coverage_reports)
+          .with(user)
+          .and_return(report)
+        allow(instance).to receive_messages(diff_head_pipeline: pipeline, **extra_stubs)
+      end
     end
 
-    subject do
+    subject(:coverage_reports_request) do
       get :coverage_reports,
         params: {
           namespace_id: project.namespace.to_param,
@@ -1244,29 +1303,29 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
     end
 
     describe 'permissions on a public project with private CI/CD' do
-      let(:project) { create :project, :repository, :public, :builds_private }
+      let(:project) { project_public_with_private_builds }
       let(:report) { { status: :parsed, data: [] } }
 
-      context 'while signed out' do
+      context 'when signed out' do
         before do
           sign_out(user)
         end
 
         it 'responds with a 404' do
-          subject
+          coverage_reports_request
 
           expect(response).to have_gitlab_http_status(:not_found)
           expect(response.body).to be_blank
         end
       end
 
-      context 'while signed in as an unrelated user' do
+      context 'when signed in as an unrelated user' do
         before do
           sign_in(create(:user))
         end
 
         it 'responds with a 404' do
-          subject
+          coverage_reports_request
 
           expect(response).to have_gitlab_http_status(:not_found)
           expect(response.body).to be_blank
@@ -1275,11 +1334,7 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
     end
 
     context 'when pipeline has jobs with coverage reports' do
-      before do
-        allow_any_instance_of(MergeRequest)
-          .to receive(:has_coverage_reports?)
-          .and_return(true)
-      end
+      let(:extra_stubs) { { has_coverage_reports?: true } }
 
       context 'when processing coverage reports is in progress' do
         let(:report) { { status: :parsing } }
@@ -1287,11 +1342,11 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
         it 'sends polling interval' do
           expect(Gitlab::PollingInterval).to receive(:set_header)
 
-          subject
+          coverage_reports_request
         end
 
         it 'returns 204 HTTP status' do
-          subject
+          coverage_reports_request
 
           expect(response).to have_gitlab_http_status(:no_content)
         end
@@ -1301,7 +1356,7 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
         let(:report) { { status: :parsed, data: { 'files' => {} } } }
 
         it 'returns coverage reports' do
-          subject
+          coverage_reports_request
 
           expect(response).to have_gitlab_http_status(:ok)
           expect(json_response).to eq({ 'files' => {} })
@@ -1317,10 +1372,10 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
     end
 
     context 'when pipeline does not have jobs with coverage reports' do
-      let(:report) { double }
+      let(:report) { {} }
 
       it 'returns no content' do
-        subject
+        coverage_reports_request
 
         expect(response).to have_gitlab_http_status(:no_content)
         expect(response.body).to be_empty
@@ -1344,14 +1399,15 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
         sha: merge_request.diff_head_sha)
     end
 
-    before do
-      allow_any_instance_of(MergeRequest)
-        .to receive(:find_codequality_mr_diff_reports)
-        .and_return(report)
+    let(:extra_stubs) { {} }
 
-      allow_any_instance_of(MergeRequest)
-        .to receive(:diff_head_pipeline)
-        .and_return(pipeline)
+    before do
+      allow_next_found_instance_of(MergeRequest) do |instance|
+        allow(instance).to receive(:find_codequality_mr_diff_reports)
+          .with(user)
+          .and_return(report)
+        allow(instance).to receive_messages(diff_head_pipeline: pipeline, **extra_stubs)
+      end
     end
 
     subject(:get_codequality_mr_diff_reports) do
@@ -1364,11 +1420,11 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
         format: :json
     end
 
-    context 'permissions on a public project with private CI/CD' do
-      let(:project) { create :project, :repository, :public, :builds_private }
+    context 'for permissions on a public project with private CI/CD' do
+      let(:project) { project_public_with_private_builds }
       let(:report) { { status: :parsed, data: { 'files' => {} } } }
 
-      context 'while signed out' do
+      context 'when signed out' do
         before do
           sign_out(user)
         end
@@ -1381,7 +1437,7 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
         end
       end
 
-      context 'while signed in as an unrelated user' do
+      context 'when signed in as an unrelated user' do
         before do
           sign_in(create(:user))
         end
@@ -1396,11 +1452,7 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
     end
 
     context 'when pipeline has jobs with codequality mr diff report' do
-      before do
-        allow_any_instance_of(MergeRequest)
-          .to receive(:has_codequality_mr_diff_report?)
-          .and_return(true)
-      end
+      let(:extra_stubs) { { has_codequality_mr_diff_report?: true } }
 
       context 'when processing codequality mr diff report is in progress' do
         let(:report) { { status: :parsing } }
@@ -1449,16 +1501,12 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
     end
 
     before do
-      allow_any_instance_of(MergeRequest)
-        .to receive(:find_terraform_reports)
-        .and_return(report)
-
-      allow_any_instance_of(MergeRequest)
-        .to receive(:diff_head_pipeline)
-        .and_return(pipeline)
+      allow_next_found_instance_of(MergeRequest) do |instance|
+        allow(instance).to receive_messages(find_terraform_reports: report, diff_head_pipeline: pipeline)
+      end
     end
 
-    subject do
+    subject(:terraform_reports_request) do
       get :terraform_reports,
         params: {
           namespace_id: project.namespace.to_param,
@@ -1469,29 +1517,29 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
     end
 
     describe 'permissions on a public project with private CI/CD' do
-      let(:project) { create :project, :repository, :public, :builds_private }
+      let(:project) { project_public_with_private_builds }
       let(:report) { { status: :parsed, data: [] } }
 
-      context 'while signed out' do
+      context 'when signed out' do
         before do
           sign_out(user)
         end
 
         it 'responds with a 404' do
-          subject
+          terraform_reports_request
 
           expect(response).to have_gitlab_http_status(:not_found)
           expect(response.body).to be_blank
         end
       end
 
-      context 'while signed in as an unrelated user' do
+      context 'when signed in as an unrelated user' do
         before do
           sign_in(create(:user))
         end
 
         it 'responds with a 404' do
-          subject
+          terraform_reports_request
 
           expect(response).to have_gitlab_http_status(:not_found)
           expect(response.body).to be_blank
@@ -1512,11 +1560,11 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
         it 'sends polling interval' do
           expect(Gitlab::PollingInterval).to receive(:set_header)
 
-          subject
+          terraform_reports_request
         end
 
         it 'returns 204 HTTP status' do
-          subject
+          terraform_reports_request
 
           expect(response).to have_gitlab_http_status(:no_content)
         end
@@ -1526,7 +1574,7 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
         let(:report) { { status: :parsed, data: pipeline.terraform_reports.plans } }
 
         it 'returns terraform reports' do
-          subject
+          terraform_reports_request
 
           expect(response).to have_gitlab_http_status(:ok)
 
@@ -1563,7 +1611,7 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
       let(:report) { { status: :error } }
 
       it 'returns error' do
-        subject
+        terraform_reports_request
 
         expect(response).to have_gitlab_http_status(:bad_request)
       end
@@ -1579,7 +1627,7 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
       )
     end
 
-    subject do
+    subject(:test_reports_request) do
       get :test_reports,
         params: {
           namespace_id: project.namespace.to_param,
@@ -1590,39 +1638,38 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
     end
 
     before do
-      allow_any_instance_of(MergeRequest)
-        .to receive(:compare_test_reports)
-        .and_return(comparison_status)
-
-      allow_any_instance_of(MergeRequest)
-        .to receive(:diff_head_pipeline)
-        .and_return(merge_request.all_pipelines.take)
+      allow_next_found_instance_of(MergeRequest) do |instance|
+        allow(instance).to receive_messages(
+          compare_test_reports: comparison_status,
+          diff_head_pipeline: merge_request.all_pipelines.take
+        )
+      end
     end
 
     describe 'permissions on a public project with private CI/CD' do
-      let(:project) { create :project, :repository, :public, :builds_private }
+      let(:project) { project_public_with_private_builds }
       let(:comparison_status) { { status: :parsed, data: { summary: 1 } } }
 
-      context 'while signed out' do
+      context 'when signed out' do
         before do
           sign_out(user)
         end
 
         it 'responds with a 404' do
-          subject
+          test_reports_request
 
           expect(response).to have_gitlab_http_status(:not_found)
           expect(response.body).to be_blank
         end
       end
 
-      context 'while signed in as an unrelated user' do
+      context 'when signed in as an unrelated user' do
         before do
           sign_in(create(:user))
         end
 
         it 'responds with a 404' do
-          subject
+          test_reports_request
 
           expect(response).to have_gitlab_http_status(:not_found)
           expect(response.body).to be_blank
@@ -1636,11 +1683,11 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
       it 'sends polling interval' do
         expect(Gitlab::PollingInterval).to receive(:set_header)
 
-        subject
+        test_reports_request
       end
 
       it 'returns 204 HTTP status' do
-        subject
+        test_reports_request
 
         expect(response).to have_gitlab_http_status(:no_content)
       end
@@ -1652,11 +1699,11 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
       it 'does not send polling interval' do
         expect(Gitlab::PollingInterval).not_to receive(:set_header)
 
-        subject
+        test_reports_request
       end
 
       it 'returns 200 HTTP status' do
-        subject
+        test_reports_request
 
         expect(response).to have_gitlab_http_status(:ok)
         expect(json_response).to eq({ 'summary' => 1 })
@@ -1688,17 +1735,19 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
         sha: merge_request.diff_head_sha)
     end
 
-    before do
-      allow_any_instance_of(MergeRequest)
-        .to receive(:compare_accessibility_reports)
-        .and_return(accessibility_comparison)
+    let(:extra_stubs) { {} }
 
-      allow_any_instance_of(MergeRequest)
-        .to receive(:diff_head_pipeline)
-        .and_return(pipeline)
+    before do
+      allow_next_found_instance_of(MergeRequest) do |instance|
+        allow(instance).to receive_messages(
+          compare_accessibility_reports: accessibility_comparison,
+          diff_head_pipeline: pipeline,
+          **extra_stubs
+        )
+      end
     end
 
-    subject do
+    subject(:accessibility_reports_request) do
       get :accessibility_reports,
         params: {
           namespace_id: project.namespace.to_param,
@@ -1708,30 +1757,30 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
         format: :json
     end
 
-    context 'permissions on a public project with private CI/CD' do
+    context 'for permissions on a public project with private CI/CD' do
       let(:project) { project_public_with_private_builds }
       let(:accessibility_comparison) { { status: :parsed, data: { summary: 1 } } }
 
-      context 'while signed out' do
+      context 'when signed out' do
         before do
           sign_out(user)
         end
 
         it 'responds with a 404' do
-          subject
+          accessibility_reports_request
 
           expect(response).to have_gitlab_http_status(:not_found)
           expect(response.body).to be_blank
         end
       end
 
-      context 'while signed in as an unrelated user' do
+      context 'when signed in as an unrelated user' do
         before do
           sign_in(create(:user))
         end
 
         it 'responds with a 404' do
-          subject
+          accessibility_reports_request
 
           expect(response).to have_gitlab_http_status(:not_found)
           expect(response.body).to be_blank
@@ -1740,11 +1789,7 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
     end
 
     context 'when pipeline has jobs with accessibility reports' do
-      before do
-        allow_any_instance_of(MergeRequest)
-          .to receive(:has_accessibility_reports?)
-          .and_return(true)
-      end
+      let(:extra_stubs) { { has_accessibility_reports?: true } }
 
       context 'when processing accessibility reports is in progress' do
         let(:accessibility_comparison) { { status: :parsing } }
@@ -1752,11 +1797,11 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
         it 'sends polling interval' do
           expect(Gitlab::PollingInterval).to receive(:set_header)
 
-          subject
+          accessibility_reports_request
         end
 
         it 'returns 204 HTTP status' do
-          subject
+          accessibility_reports_request
 
           expect(response).to have_gitlab_http_status(:no_content)
         end
@@ -1766,10 +1811,25 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
         let(:accessibility_comparison) { { status: :parsed, data: { summary: 1 } } }
 
         it 'returns accessibility reports' do
-          subject
+          accessibility_reports_request
 
           expect(response).to have_gitlab_http_status(:ok)
           expect(json_response).to eq({ 'summary' => 1 })
+        end
+
+        # Regression for gitlab-org/gitlab#597328: the comparison must receive the
+        # current user so base and head report artifacts are authorized per viewer.
+        it 'passes the current user to the report comparison' do
+          expect_next_found_instance_of(MergeRequest) do |found_mr|
+            allow(found_mr).to receive_messages(diff_head_pipeline: pipeline, **extra_stubs)
+            expect(found_mr).to receive(:compare_accessibility_reports)
+              .with(user)
+              .and_return(accessibility_comparison)
+          end
+
+          accessibility_reports_request
+
+          expect(response).to have_gitlab_http_status(:ok)
         end
       end
 
@@ -1799,17 +1859,19 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
         sha: merge_request.diff_head_sha)
     end
 
-    before do
-      allow_any_instance_of(MergeRequest)
-        .to receive(:compare_codequality_reports)
-        .and_return(codequality_comparison)
+    let(:extra_stubs) { {} }
 
-      allow_any_instance_of(MergeRequest)
-        .to receive(:diff_head_pipeline)
-        .and_return(pipeline)
+    before do
+      allow_next_found_instance_of(MergeRequest) do |instance|
+        allow(instance).to receive_messages(
+          compare_codequality_reports: codequality_comparison,
+          diff_head_pipeline: pipeline,
+          **extra_stubs
+        )
+      end
     end
 
-    subject do
+    subject(:codequality_reports_request) do
       get :codequality_reports,
         params: {
           namespace_id: project.namespace.to_param,
@@ -1819,30 +1881,30 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
         format: :json
     end
 
-    context 'permissions on a public project with private CI/CD' do
+    context 'for permissions on a public project with private CI/CD' do
       let(:project) { project_public_with_private_builds }
       let(:codequality_comparison) { { status: :parsed, data: { summary: 1 } } }
 
-      context 'while signed out' do
+      context 'when signed out' do
         before do
           sign_out(user)
         end
 
         it 'responds with a 404' do
-          subject
+          codequality_reports_request
 
           expect(response).to have_gitlab_http_status(:not_found)
           expect(response.body).to be_blank
         end
       end
 
-      context 'while signed in as an unrelated user' do
+      context 'when signed in as an unrelated user' do
         before do
           sign_in(create(:user))
         end
 
         it 'responds with a 404' do
-          subject
+          codequality_reports_request
 
           expect(response).to have_gitlab_http_status(:not_found)
           expect(response.body).to be_blank
@@ -1851,11 +1913,7 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
     end
 
     context 'when pipeline has jobs with codequality reports' do
-      before do
-        allow_any_instance_of(MergeRequest)
-          .to receive(:has_codequality_reports?)
-          .and_return(true)
-      end
+      let(:extra_stubs) { { has_codequality_reports?: true } }
 
       context 'when processing codequality reports is in progress' do
         let(:codequality_comparison) { { status: :parsing } }
@@ -1863,11 +1921,11 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
         it 'sends polling interval' do
           expect(Gitlab::PollingInterval).to receive(:set_header)
 
-          subject
+          codequality_reports_request
         end
 
         it 'returns 204 HTTP status' do
-          subject
+          codequality_reports_request
 
           expect(response).to have_gitlab_http_status(:no_content)
         end
@@ -1877,10 +1935,25 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
         let(:codequality_comparison) { { status: :parsed, data: { summary: 1 } } }
 
         it 'returns codequality reports' do
-          subject
+          codequality_reports_request
 
           expect(response).to have_gitlab_http_status(:ok)
           expect(json_response).to eq({ 'summary' => 1 })
+        end
+
+        # Regression for gitlab-org/gitlab#597328: the comparison must receive the
+        # current user so base and head report artifacts are authorized per viewer.
+        it 'passes the current user to the report comparison' do
+          expect_next_found_instance_of(MergeRequest) do |found_mr|
+            allow(found_mr).to receive_messages(diff_head_pipeline: pipeline, **extra_stubs)
+            expect(found_mr).to receive(:compare_codequality_reports)
+              .with(user)
+              .and_return(codequality_comparison)
+          end
+
+          codequality_reports_request
+
+          expect(response).to have_gitlab_http_status(:ok)
         end
       end
     end
@@ -1918,7 +1991,7 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
   end
 
   describe 'POST cancel_auto_merge' do
-    subject do
+    subject(:cancel_auto_merge_request) do
       post :cancel_auto_merge,
         params: {
           format: :json,
@@ -1930,24 +2003,34 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
     end
 
     it 'calls AutoMergeService' do
-      auto_merge_service = double
+      auto_merge_service = instance_double(AutoMergeService)
 
       allow(AutoMergeService)
         .to receive(:new)
         .and_return(auto_merge_service)
 
       allow(auto_merge_service).to receive(:available_strategies).with(merge_request)
-      expect(auto_merge_service).to receive(:cancel).with(merge_request)
+      expect(auto_merge_service).to receive(:cancel).with(merge_request).and_return({ status: :success })
 
-      subject
+      cancel_auto_merge_request
     end
 
     it { is_expected.to have_gitlab_http_status(:success) }
 
     it 'renders MergeRequest as JSON' do
-      subject
+      cancel_auto_merge_request
 
       expect(json_response.keys).to include('id', 'iid', 'title', 'has_ci', 'current_user')
+    end
+
+    context 'when the user cannot cancel the auto-merge' do
+      let(:user) { create(:user, reporter_of: project) }
+
+      it 'does not cancel the auto-merge' do
+        expect(AutoMergeService).not_to receive(:new)
+
+        is_expected.to have_gitlab_http_status(:not_found)
+      end
     end
   end
 
@@ -1971,7 +2054,8 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
     end
 
     it 'displays an flash error message on fail' do
-      allow(MergeRequests::AssignIssuesService).to receive(:new).and_return(double(execute: { count: 0 }))
+      allow(MergeRequests::AssignIssuesService).to receive(:new)
+        .and_return(instance_double(MergeRequests::AssignIssuesService, execute: { count: 0 }))
 
       post_assign_issues
 
@@ -1995,7 +2079,7 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
     it 'calls MergeRequests::AssignIssuesService' do
       expect(MergeRequests::AssignIssuesService).to receive(:new)
         .with(project: project, current_user: user, params: { merge_request: merge_request })
-        .and_return(double(execute: { count: 1 }))
+        .and_return(instance_double(MergeRequests::AssignIssuesService, execute: { count: 1 }))
 
       post_assign_issues
     end
@@ -2011,7 +2095,7 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
   end
 
   describe 'GET ci_environments_status' do
-    context 'the environment is from a forked project' do
+    context 'when the environment is from a forked project' do
       let(:forked)      { fork_project(project, user, repository: true) }
       let(:sha)         { forked.commit.sha }
       let(:environment) { create(:environment, project: forked) }
@@ -2019,7 +2103,13 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
       let!(:build) { create(:ci_build, :with_deployment, environment: environment.name, pipeline: pipeline) }
 
       let(:merge_request) do
-        create(:merge_request, source_project: forked, target_project: project, target_branch: 'master', head_pipeline: pipeline)
+        create(
+          :merge_request,
+          source_project: forked,
+          target_project: project,
+          target_branch: 'master',
+          head_pipeline: pipeline
+        )
       end
 
       it 'links to the environment on that project' do
@@ -2037,10 +2127,15 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
         end
 
         context 'when is merged' do
-          let(:source_environment)  { create(:environment, project: project) }
-          let(:merge_commit_sha)    { project.repository.merge(user, forked.commit.id, merge_request, "merged in test") }
+          let(:source_environment) { create(:environment, project: project) }
+          let(:merge_commit_sha) do
+            project.repository.merge(user, forked.commit.id, merge_request, "merged in test")
+          end
+
           let(:post_merge_pipeline) { create(:ci_pipeline, sha: merge_commit_sha, project: project) }
-          let!(:post_merge_build)   { create(:ci_build, :with_deployment, environment: source_environment.name, pipeline: post_merge_pipeline) }
+          let!(:post_merge_build) do
+            create(:ci_build, :with_deployment, environment: source_environment.name, pipeline: post_merge_pipeline)
+          end
 
           before do
             merge_request.update!(merge_commit_sha: merge_commit_sha)
@@ -2073,7 +2168,8 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
         environment2 = create(:environment, project: forked)
         create(:deployment, :succeed, environment: environment2, sha: sha, ref: 'master', deployable: build)
 
-        expect { get_ci_environments_status }.not_to exceed_all_query_limit(control_count).allow_skip_cache_inconsistency
+        expect { get_ci_environments_status }
+          .not_to exceed_all_query_limit(control_count).allow_skip_cache_inconsistency
       end
     end
 
@@ -2107,9 +2203,10 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
 
       context 'when there is route map present in a project' do
         before do
-          allow_any_instance_of(EnvironmentStatus)
-            .to receive(:has_route_map?)
-            .and_return(true)
+          allow_next_instance_of(EnvironmentStatus) do |instance|
+            allow(instance).to receive(:has_route_map?)
+              .and_return(true)
+          end
         end
 
         it 'does not have N+1 Gitaly requests for diff files', :request_store do
@@ -2154,7 +2251,7 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
         )
       end
 
-      let(:status) { pipeline.detailed_status(double('user')) }
+      let(:status) { pipeline.detailed_status(build_stubbed(:user)) }
 
       it 'returns a detailed head_pipeline status in json' do
         get_pipeline_status
@@ -2231,7 +2328,7 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
       expect { post_rebase }.to start_user_experience(:ui_button_rebase)
     end
 
-    context 'successfully' do
+    context 'when successful' do
       shared_examples 'successful rebase scheduler' do
         it 'enqueues a RebaseWorker' do
           expect_rebase_worker_for(user, skip_ci: skip_ci)
@@ -2265,17 +2362,23 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
 
     context 'with NOWAIT lock' do
       it 'returns a 409' do
-        allow_any_instance_of(MergeRequest).to receive(:with_lock).with('FOR UPDATE NOWAIT').and_raise(ActiveRecord::LockWaitTimeout)
+        allow_next_found_instance_of(MergeRequest) do |instance|
+          allow(instance).to receive(:with_lock).with('FOR UPDATE NOWAIT').and_raise(ActiveRecord::LockWaitTimeout)
+        end
         expect(RebaseWorker).not_to receive(:perform_async)
 
         post_rebase
 
         expect(response).to have_gitlab_http_status(:conflict)
-        expect(json_response['merge_error']).to eq('Failed to enqueue the rebase operation, possibly due to a long-lived transaction. Try again later.')
+        expect(json_response['merge_error']).to eq(
+          'Failed to enqueue the rebase operation, possibly due to a long-lived transaction. Try again later.'
+        )
       end
 
       it 'completes the ui_button_rebase UX SLI with an error so it is not left in-flight' do
-        allow_any_instance_of(MergeRequest).to receive(:with_lock).with('FOR UPDATE NOWAIT').and_raise(ActiveRecord::LockWaitTimeout)
+        allow_next_found_instance_of(MergeRequest) do |instance|
+          allow(instance).to receive(:with_lock).with('FOR UPDATE NOWAIT').and_raise(ActiveRecord::LockWaitTimeout)
+        end
 
         expect { post_rebase }.to complete_user_experience(:ui_button_rebase, error: true)
       end
@@ -2294,17 +2397,44 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
         expect(response).to have_gitlab_http_status(:forbidden)
         expect(json_response['merge_error']).to eq('Source branch is protected from force push')
       end
+
+      it 'does not check the rate limit' do
+        expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled_request?)
+          .with(anything, anything, :merge_requests_rebase, any_args)
+
+        post_rebase
+      end
+    end
+
+    context 'when the user is over the rebase rate limit', :clean_gitlab_redis_cache do
+      before do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled_request?).and_call_original
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled_request?)
+          .with(anything, user, :merge_requests_rebase, scope: { user: user })
+          .and_return(true)
+      end
+
+      it 'returns 429 without enqueuing a rebase' do
+        expect_rebase_worker_for(user).never
+
+        post_rebase
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(json_response['merge_error']).to eq('Too many rebases have been requested. Try again later.')
+      end
     end
 
     context 'with a forked project' do
       let(:forked_project) { fork_project(project, fork_owner, repository: true) }
-      let(:fork_owner) { create(:user) }
+      let_it_be_with_reload(:fork_owner) { create(:user) }
       let(:merge_request_source_project) { forked_project }
 
-      context 'user cannot push to source branch' do
-        before do
+      context 'when user cannot push to source branch' do
+        before_all do
           project.add_developer(fork_owner)
+        end
 
+        before do
           forked_project.add_reporter(user)
         end
 
@@ -2318,10 +2448,12 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
         end
       end
 
-      context 'user can push to source branch' do
-        before do
+      context 'when user can push to source branch' do
+        before_all do
           project.add_reporter(fork_owner)
+        end
 
+        before do
           sign_in(fork_owner)
         end
 
@@ -2342,16 +2474,17 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
         project.add_developer(user)
         sign_in(user)
 
-        expect(::Gitlab::GitalyClient).to receive(:allow_ref_name_caching).and_call_original
+        allow(::Gitlab::GitalyClient).to receive(:allow_ref_name_caching).and_call_original
       end
 
       it 'returns 200' do
         get :discussions, params: { namespace_id: project.namespace, project_id: project, id: merge_request.iid }
 
+        expect(::Gitlab::GitalyClient).to have_received(:allow_ref_name_caching)
         expect(response).to have_gitlab_http_status(:ok)
       end
 
-      context 'highlight preloading' do
+      context 'for highlight preloading' do
         context 'with commit diff notes' do
           let!(:first_commit_diff_note) do
             create(:diff_note_on_commit, project: merge_request.project)
@@ -2366,13 +2499,16 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
               first_note_diff_file = first_commit_diff_note.note_diff_file
               second_note_diff_file = second_commit_diff_note.note_diff_file
 
-              expect(collection).to receive(:load_highlight).with(diff_note_ids: [first_commit_diff_note.id, second_commit_diff_note.id]).and_call_original
+              expect(collection).to receive(:load_highlight)
+                .with(diff_note_ids: [first_commit_diff_note.id, second_commit_diff_note.id]).and_call_original
               expect(collection).to receive(:find_by_id).with(first_note_diff_file.id).and_call_original
               expect(collection).to receive(:find_by_id).with(second_note_diff_file.id).and_call_original
             end
 
             get :discussions, params: { namespace_id: project.namespace, project_id: project, id: merge_request.iid,
                                         per_page: 2 }
+
+            expect(::Gitlab::GitalyClient).to have_received(:allow_ref_name_caching)
           end
 
           it 'preloads all of the notes diffs highlights when per_page is 1' do
@@ -2380,13 +2516,16 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
               first_note_diff_file = first_commit_diff_note.note_diff_file
               second_note_diff_file = second_commit_diff_note.note_diff_file
 
-              expect(collection).to receive(:load_highlight).with(diff_note_ids: [first_commit_diff_note.id]).and_call_original
+              expect(collection).to receive(:load_highlight)
+                .with(diff_note_ids: [first_commit_diff_note.id]).and_call_original
               expect(collection).to receive(:find_by_id).with(first_note_diff_file.id).and_call_original
               expect(collection).not_to receive(:find_by_id).with(second_note_diff_file.id)
             end
 
             get :discussions, params: { namespace_id: project.namespace, project_id: project, id: merge_request.iid,
                                         per_page: 1 }
+
+            expect(::Gitlab::GitalyClient).to have_received(:allow_ref_name_caching)
           end
         end
 
@@ -2404,11 +2543,13 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
             end
 
             get :discussions, params: { namespace_id: project.namespace, project_id: project, id: merge_request.iid }
+
+            expect(::Gitlab::GitalyClient).to have_received(:allow_ref_name_caching)
           end
         end
       end
 
-      context do
+      context 'with discussions on the merge request' do
         it_behaves_like 'discussions provider' do
           let!(:author) { create(:user) }
           let_it_be_with_refind(:project) { create(:project) }
@@ -2421,6 +2562,26 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
           let(:requested_iid) { merge_request.iid }
           let(:expected_discussion_count) { 2 }
           let(:expected_discussion_ids) { [mr_note1.discussion_id, mr_note2.discussion_id] }
+
+          it 'allows ref name caching' do
+            get :discussions, params: { namespace_id: project.namespace, project_id: project, id: requested_iid }
+
+            expect(::Gitlab::GitalyClient).to have_received(:allow_ref_name_caching)
+          end
+        end
+      end
+
+      context 'when sort is desc' do
+        let!(:older_note) { create(:discussion_note_on_merge_request, noteable: merge_request, project: project) }
+        let!(:newer_note) { create(:discussion_note_on_merge_request, noteable: merge_request, project: project) }
+
+        it 'returns the newest discussion on the first page' do
+          get :discussions, params: {
+            namespace_id: project.namespace, project_id: project, id: merge_request.iid, sort: 'desc', per_page: 1
+          }
+
+          expect(::Gitlab::GitalyClient).to have_received(:allow_ref_name_caching)
+          expect(json_response.pluck('id')).to eq([newer_note.discussion_id])
         end
       end
 
@@ -2430,13 +2591,16 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
         end
 
         before do
-          allow_any_instance_of(Project).to receive(:commit).and_call_original
-          allow_any_instance_of(Project).to receive(:commit).with(orphan_commit_note.commit_id).and_return(nil)
+          allow_next_found_instance_of(Project) do |instance|
+            allow(instance).to receive(:commit).and_call_original
+            allow(instance).to receive(:commit).with(orphan_commit_note.commit_id).and_return(nil)
+          end
         end
 
         it 'returns 200 instead of raising ActionController::UrlGenerationError' do
           get :discussions, params: { namespace_id: project.namespace, project_id: project, id: merge_request.iid }
 
+          expect(::Gitlab::GitalyClient).to have_received(:allow_ref_name_caching)
           expect(response).to have_gitlab_http_status(:ok)
         end
       end
@@ -2454,23 +2618,6 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
       get :edit, params: { namespace_id: project.namespace, project_id: project, id: merge_request }
 
       expect(assigns(:noteable)).not_to be_nil
-    end
-  end
-
-  describe 'POST export_csv' do
-    subject { post :export_csv, params: { namespace_id: project.namespace, project_id: project } }
-
-    it 'redirects to the merge request index' do
-      subject
-
-      expect(response).to redirect_to(project_merge_requests_path(project))
-      expect(controller).to set_flash[:notice].to match(/\AYour CSV export has started/i)
-    end
-
-    it 'enqueues an IssuableExportCsvWorker worker' do
-      expect(IssuableExportCsvWorker).to receive(:perform_async).with(:merge_request, user.id, project.id, anything)
-
-      subject
     end
   end
 

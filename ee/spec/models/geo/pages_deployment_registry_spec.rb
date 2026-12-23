@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Geo::PagesDeploymentRegistry, :geo, type: :model, feature_category: :geo_replication do
+RSpec.describe Geo::PagesDeploymentRegistry, :geo, feature_category: :geo_replication do
   let_it_be(:registry, freeze: true) { build(:geo_pages_deployment_registry) }
 
   specify 'factory is valid' do

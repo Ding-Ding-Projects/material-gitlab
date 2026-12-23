@@ -10,30 +10,24 @@ RSpec.describe Sidebars::UserSettings::Menus::ProfileBillingMenu, feature_catego
     active_routes: { controller: :billings }
 
   describe '#render?' do
-    subject { described_class.new(context) }
+    subject(:menu) { described_class.new(context) }
 
     let_it_be(:user) { build(:user) }
 
-    context 'when namespace check is required' do
-      before do
-        stub_saas_features(gitlab_com_subscriptions: true)
-      end
-
+    context 'when namespace check is required', :saas_gitlab_com_subscriptions do
       context 'when user is logged in' do
         let(:context) { Sidebars::Context.new(current_user: user, container: nil) }
 
-        it 'does not render' do
-          expect(subject.render?).to be true
+        it 'renders' do
+          expect(menu.render?).to be true
         end
       end
 
       context 'when user is not logged in' do
         let(:context) { Sidebars::Context.new(current_user: nil, container: nil) }
 
-        subject { described_class.new(context) }
-
         it 'does not render' do
-          expect(subject.render?).to be false
+          expect(menu.render?).to be false
         end
       end
     end
@@ -42,18 +36,16 @@ RSpec.describe Sidebars::UserSettings::Menus::ProfileBillingMenu, feature_catego
       context 'when user is logged in' do
         let(:context) { Sidebars::Context.new(current_user: user, container: nil) }
 
-        it 'renders' do
-          expect(subject.render?).to be false
+        it 'does not render' do
+          expect(menu.render?).to be false
         end
       end
 
       context 'when user is not logged in' do
         let(:context) { Sidebars::Context.new(current_user: nil, container: nil) }
 
-        subject { described_class.new(context) }
-
         it 'does not render' do
-          expect(subject.render?).to be false
+          expect(menu.render?).to be false
         end
       end
     end

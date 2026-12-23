@@ -15,19 +15,7 @@ module Security
         API_ENDPOINT = 'https://api.anthropic.com/v1/models'
         API_VERSION = '2023-06-01'
 
-        # Anthropic keys: sk-ant-<section>-<body> with base62/-/_ chars.
-        # The pattern mirrors the anthropic_key detection rule exactly, so the
-        # verifier only attempts strings the scanner would have flagged.
-        # Ref: https://gitlab.com/gitlab-org/security-products/secret-detection/secret-detection-rules
-        TOKEN_PATTERN = /\Ask-ant-[a-z]{3}\d{2}-[0-9A-Za-z_-]{94}[0-9A-Za-z_]\z/
-
         private
-
-        def valid_format?(token_value)
-          return false unless token_value
-
-          token_value.match?(TOKEN_PATTERN)
-        end
 
         def verify_partner_token(token_value)
           response = make_anthropic_request(token_value)

@@ -1,0 +1,10 @@
+---
+name: ci_record_coverage_not_found
+description: Skip repeated coverage scans of archived job logs that contain no matching value
+introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/256740
+feature_issue_url: https://gitlab.com/gitlab-org/gitlab/-/work_items/629937
+rollout_issue_url: https://gitlab.com/gitlab-org/gitlab/-/work_items/639709
+milestone: '19.8'
+group: group::pipeline execution
+type: gitlab_com_derisk
+default_enabled: false

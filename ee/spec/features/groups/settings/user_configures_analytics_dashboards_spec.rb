@@ -22,7 +22,7 @@ RSpec.describe 'Groups > Settings > Analytics > Analytics Dashboards', :js, feat
     end
 
     it 'does not show the Analytics Dashboards config' do
-      expect(page).not_to have_content 'Analytics Dashboards'
+      expect(page).to have_no_content 'Analytics Dashboards'
     end
   end
 

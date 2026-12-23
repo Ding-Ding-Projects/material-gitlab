@@ -3,8 +3,11 @@ import VueApollo from 'vue-apollo';
 import { GlBadge, GlLink, GlIcon } from '@gitlab/ui';
 import { shallowMount, RouterLinkStub } from '@vue/test-utils';
 import refQuery from '~/repository/queries/ref.query.graphql';
+import paginatedTreeQuery from 'shared_queries/repository/paginated_tree.query.graphql';
+import blobInfoQuery from 'shared_queries/repository/blob_info.query.graphql';
 import { createMockDirective, getBinding } from 'helpers/vue_mock_directive';
 import createMockApollo from 'helpers/mock_apollo_helper';
+import waitForPromises from 'helpers/wait_for_promises';
 import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_helper';
 import TableRow from '~/repository/components/table/row.vue';
 import FileIcon from '~/vue_shared/components/file_icon.vue';
@@ -17,9 +20,9 @@ const COMMIT_MOCK = { lockLabel: 'Locked by Root', committedDate: '2019-01-01' }
 let wrapper;
 let $router;
 
-const createMockApolloProvider = (mockData) => {
+const createMockApolloProvider = (mockData, handlers = []) => {
   Vue.use(VueApollo);
-  const apolloProver = createMockApollo([]);
+  const apolloProver = createMockApollo(handlers);
   apolloProver.clients.defaultClient.cache.writeQuery({ query: refQuery, data: { ...mockData } });
 
   return apolloProver;
@@ -29,13 +32,14 @@ function factory({
   mockData = { ref: 'main', escapedRef: 'main' },
   propsData = {},
   attrs = {},
+  handlers,
 } = {}) {
   $router = {
     push: jest.fn(),
   };
 
   wrapper = shallowMount(TableRow, {
-    apolloProvider: createMockApolloProvider(mockData),
+    apolloProvider: createMockApolloProvider(mockData, handlers),
     propsData: {
       sha: '0as4k',
       commitInfo: COMMIT_MOCK,
@@ -73,16 +77,24 @@ describe('Repository table row component', () => {
   const { bindInternalEventDocument } = useMockInternalEventsTracking();
 
   describe('skeleton loader', () => {
-    it('renders skeleton loaders when commitInfo is not provided', () => {
-      factory({ propsData: { commitInfo: null } });
+    describe('when commitInfo is not provided', () => {
+      beforeEach(() => {
+        factory({ propsData: { commitInfo: null } });
+      });
 
-      expect(findSkeletonLoaders()).toHaveLength(2);
+      it('renders skeleton loaders', () => {
+        expect(findSkeletonLoaders()).toHaveLength(2);
+      });
     });
 
-    it('does not render skeleton loaders when commitInfo is provided', () => {
-      factory(); // commitInfo is provided by default in factory
+    describe('when commitInfo is provided', () => {
+      beforeEach(() => {
+        factory(); // commitInfo is provided by default in factory
+      });
 
-      expect(findSkeletonLoaders()).toHaveLength(0);
+      it('does not render skeleton loaders', () => {
+        expect(findSkeletonLoaders()).toHaveLength(0);
+      });
     });
   });
 
@@ -140,6 +152,21 @@ describe('Repository table row component', () => {
 
     expect(hoverLoadDirective).not.toBeUndefined();
     expect(hoverLoadDirective.value).toBeInstanceOf(Function);
+  });
+
+  it.each(['tree', 'blob'])('ignores a failed %s preload', async (type) => {
+    const failedQuery = jest.fn().mockRejectedValue(new Error('fetch error'));
+    factory({
+      propsData: { sha: '123', path: 'test', type, currentPath: '/' },
+      handlers: [
+        [paginatedTreeQuery, failedQuery],
+        [blobInfoQuery, failedQuery],
+      ],
+    });
+    getBinding(findRouterLink().element, 'gl-hover-load').value();
+    await waitForPromises();
+
+    expect(failedQuery).toHaveBeenCalled();
   });
 
   it.each(['tree', 'blob'])('renders a RouterLink for type $type', (type) => {
@@ -274,103 +301,136 @@ describe('Repository table row component', () => {
     expect(findIcon().props('name')).toBe('lock');
   });
 
-  it('renders loading icon when path is loading', () => {
-    factory({
-      propsData: {
-        sha: '1',
-        path: 'test',
-        type: 'tree',
-        currentPath: '/',
-        loadingPath: 'test',
-      },
+  describe('when path is loading', () => {
+    beforeEach(() => {
+      factory({
+        propsData: {
+          sha: '1',
+          path: 'test',
+          type: 'tree',
+          currentPath: '/',
+          loadingPath: 'test',
+        },
+      });
     });
 
-    expect(findFileIcon().props('loading')).toBe(true);
+    it('renders loading icon', () => {
+      expect(findFileIcon().props('loading')).toBe(true);
+    });
   });
 
   describe('tracking events', () => {
-    it('tracks event when file link is clicked', () => {
-      factory({
-        propsData: {
-          sha: '123',
-          path: 'test/test',
-          type: 'file',
-          currentPath: 'tesf',
-        },
+    describe('when file link is clicked', () => {
+      let trackEventSpy;
+
+      beforeEach(() => {
+        factory({
+          propsData: {
+            sha: '123',
+            path: 'test/test',
+            type: 'file',
+            currentPath: 'tesf',
+          },
+        });
+
+        ({ trackEventSpy } = bindInternalEventDocument(wrapper.element));
+
+        wrapper.find('tr').trigger('click');
       });
-      const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
 
-      wrapper.find('tr').trigger('click');
-
-      expect(trackEventSpy).toHaveBeenCalledWith('click_file_list_on_repository_page', {});
+      it('tracks event', () => {
+        expect(trackEventSpy).toHaveBeenCalledWith('click_file_list_on_repository_page', {});
+      });
     });
 
-    it('tracks event when directory link is clicked', () => {
-      factory({
-        propsData: {
-          sha: '123',
-          path: 'src/components',
-          type: 'tree',
-          currentPath: '/',
-        },
+    describe('when directory link is clicked', () => {
+      let trackEventSpy;
+
+      beforeEach(() => {
+        factory({
+          propsData: {
+            sha: '123',
+            path: 'src/components',
+            type: 'tree',
+            currentPath: '/',
+          },
+        });
+
+        ({ trackEventSpy } = bindInternalEventDocument(wrapper.element));
+
+        wrapper.find('tr').trigger('click');
       });
-      const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
 
-      wrapper.find('tr').trigger('click');
-
-      expect(trackEventSpy).toHaveBeenCalledWith('click_file_list_on_repository_page', {});
+      it('tracks event', () => {
+        expect(trackEventSpy).toHaveBeenCalledWith('click_file_list_on_repository_page', {});
+      });
     });
 
-    it('tracks event when submodule link is clicked', () => {
-      factory({
-        propsData: {
-          sha: '123',
-          path: 'external-lib',
-          type: 'commit',
-          url: 'https://external-repo.com',
-          currentPath: '/',
-        },
+    describe('when submodule link is clicked', () => {
+      let trackEventSpy;
+
+      beforeEach(() => {
+        factory({
+          propsData: {
+            sha: '123',
+            path: 'external-lib',
+            type: 'commit',
+            url: 'https://external-repo.com',
+            currentPath: '/',
+          },
+        });
+
+        ({ trackEventSpy } = bindInternalEventDocument(wrapper.element));
+
+        wrapper.find('tr').trigger('click');
       });
-      const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
 
-      wrapper.find('tr').trigger('click');
-
-      expect(trackEventSpy).toHaveBeenCalledWith('click_file_list_on_repository_page', {});
+      it('tracks event', () => {
+        expect(trackEventSpy).toHaveBeenCalledWith('click_file_list_on_repository_page', {});
+      });
     });
   });
 
   describe('row visibility', () => {
     afterAll(() => jest.useRealTimers());
 
-    it('emits row-appear on mount when commitInfo is null', () => {
-      factory({
-        propsData: {
-          sha: '1',
-          path: 'test',
-          type: 'tree',
-          currentPath: '/',
-          commitInfo: null,
-        },
+    describe('when commitInfo is null', () => {
+      beforeEach(() => {
+        factory({
+          propsData: {
+            sha: '1',
+            path: 'test',
+            type: 'tree',
+            currentPath: '/',
+            commitInfo: null,
+          },
+        });
+
+        jest.advanceTimersByTime(ROW_APPEAR_DELAY);
       });
 
-      jest.advanceTimersByTime(ROW_APPEAR_DELAY);
-
-      expect(wrapper.emitted('row-appear')).toEqual([[123]]);
+      it('emits row-appear on mount', () => {
+        expect(wrapper.emitted('row-appear')).toEqual([[123]]);
+      });
     });
 
-    it('does not emit row-appear when commitInfo is provided', () => {
-      factory({
-        propsData: {
-          sha: '1',
-          path: 'test',
-          type: 'tree',
-          currentPath: '/',
-        },
+    describe('when commitInfo is provided', () => {
+      beforeEach(() => {
+        factory({
+          propsData: {
+            sha: '1',
+            path: 'test',
+            type: 'tree',
+            currentPath: '/',
+          },
+        });
+
+        jest.runAllTimers();
       });
 
-      jest.runAllTimers();
-
-      expect(wrapper.emitted('row-appear')).toBeUndefined();
+      it('does not emit row-appear', () => {
+        expect(wrapper.emitted('row-appear')).toBeUndefined();
+      });
     });
   });
 

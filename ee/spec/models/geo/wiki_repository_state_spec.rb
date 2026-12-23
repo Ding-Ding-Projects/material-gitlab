@@ -2,11 +2,11 @@
 
 require 'spec_helper'
 
-RSpec.describe Geo::WikiRepositoryState, type: :model, feature_category: :geo_replication do
+RSpec.describe Geo::WikiRepositoryState, feature_category: :geo_replication do
   subject { described_class.new(project_wiki_repository: build(:project_wiki_repository)) }
 
   describe 'associations' do
-    it do
+    it 'belongs to project_wiki_repository with the wiki_repository_state inverse' do
       is_expected
         .to belong_to(:project_wiki_repository)
               .class_name('Projects::WikiRepository')
@@ -34,4 +34,6 @@ RSpec.describe Geo::WikiRepositoryState, type: :model, feature_category: :geo_re
       let_it_be(:model, freeze: true) { create(:geo_wiki_repository_state, project_wiki_repository: parent) }
     end
   end
+
+  it_behaves_like 'a replica comparison state', :geo_wiki_repository_state
 end

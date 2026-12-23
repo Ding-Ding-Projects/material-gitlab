@@ -5,8 +5,8 @@ require 'spec_helper'
 RSpec.describe 'Expiring Subscription Message', :js, :freeze_time, feature_category: :subscription_management do
   shared_examples 'no expiration notification' do
     it 'loads the page without any subscription expiration notifications' do
-      expect(page).not_to have_content('Your Ultimate subscription expired!')
-      expect(page).not_to have_content('Your subscription will expire')
+      expect(page).to have_no_content('Your Ultimate subscription expired!')
+      expect(page).to have_no_content('Your subscription will expire')
     end
   end
 
@@ -15,11 +15,13 @@ RSpec.describe 'Expiring Subscription Message', :js, :freeze_time, feature_categ
       let_it_be(:admin) { create(:admin) }
 
       before do
-        license = if expires_at.present?
-                    create_current_license(plan: License::ULTIMATE_PLAN, expires_at: expires_at)
-                  else
-                    create_current_license_without_expiration(plan: License::ULTIMATE_PLAN)
-                  end
+        license =
+          case expires_at
+          when nil
+            create_current_license_without_expiration(plan: License::ULTIMATE_PLAN)
+          else
+            create_current_license(plan: License::ULTIMATE_PLAN, expires_at: expires_at)
+          end
 
         allow(License).to receive(:current).and_return(license)
         sign_in(admin)
@@ -40,16 +42,31 @@ RSpec.describe 'Expiring Subscription Message', :js, :freeze_time, feature_categ
         end
       end
 
-      context 'with a license expiring in 15 days' do
-        let(:expires_at) { Date.current + 15.days }
+      context 'with a license expiring in 30 days' do
+        let(:expires_at) { Date.current + 30.days }
 
         it 'notifies the admin of a soon expiring subscription' do
           expect(page).to have_content("Your Ultimate subscription will expire on #{expires_at.iso8601}")
         end
+
+        it 'says that only administrators can see the notification' do
+          within_testid('subscribable_banner') do
+            expect(page).to have_content(s_('SubscriptionBanner|Only administrators can see this message.'))
+          end
+        end
       end
 
-      context 'with a license expiring in more than 15 days' do
-        let(:expires_at) { Date.current + 16.days }
+      context 'with an expired license beyond the grace period' do
+        let(:expires_at) { Date.current - 15.days }
+
+        it 'notifies the admin without saying that only administrators can see the notification', :aggregate_failures do
+          expect(page).to have_content('Your subscription expired!')
+          expect(page).to have_no_content(s_('SubscriptionBanner|Only administrators can see this message.'))
+        end
+      end
+
+      context 'with a license expiring in more than 30 days' do
+        let(:expires_at) { Date.current + 31.days }
 
         include_examples 'no expiration notification'
       end
@@ -69,7 +86,7 @@ RSpec.describe 'Expiring Subscription Message', :js, :freeze_time, feature_categ
       end
 
       context 'with admin mode enabled', :enable_admin_mode do
-        let(:expires_at) { Date.current + 15.days }
+        let(:expires_at) { Date.current + 30.days }
 
         it 'notifies the admin of a soon expiring subscription' do
           expect(page).to have_content("Your Ultimate subscription will expire on #{expires_at.iso8601}")
@@ -81,14 +98,15 @@ RSpec.describe 'Expiring Subscription Message', :js, :freeze_time, feature_categ
       let_it_be(:user) { create(:user) }
 
       before do
-        if expires_at.present?
+        case expires_at
+        when nil
+          create_current_license_without_expiration(plan: License::ULTIMATE_PLAN, block_changes_at: block_changes_at)
+        else
           create_current_license(
             plan: License::ULTIMATE_PLAN,
             expires_at: expires_at,
             block_changes_at: block_changes_at
           )
-        else
-          create_current_license_without_expiration(plan: License::ULTIMATE_PLAN, block_changes_at: block_changes_at)
         end
 
         sign_in(user)
@@ -135,9 +153,11 @@ RSpec.describe 'Expiring Subscription Message', :js, :freeze_time, feature_categ
     end
 
     context 'when signed in user is a group owner' do
-      before do
+      before_all do
         group.add_owner(user)
+      end
 
+      before do
         sign_in(user)
         visit group_path(group)
       end
@@ -150,25 +170,35 @@ RSpec.describe 'Expiring Subscription Message', :js, :freeze_time, feature_categ
         end
       end
 
-      context 'with a license expiring in less than 15 days' do
-        let(:end_date) { Date.current + 14.days }
+      context 'with a license expiring in 30 days' do
+        let(:end_date) { Date.current + 30.days }
 
         it 'notifies the group owner of a soon expiring subscription' do
           expect(page).to have_content("Your Ultimate subscription will expire on #{end_date.iso8601}")
         end
+
+        it 'says that only Owners of the top-level group can see the notification' do
+          within_testid('subscribable_banner') do
+            expect(page).to have_content(
+              s_('SubscriptionBanner|Only Owners of the top-level group can see this message.')
+            )
+          end
+        end
       end
 
-      context 'with a license expiring in 30 or more days' do
-        let(:end_date) { Date.current + 30.days }
+      context 'with a license expiring in more than 30 days' do
+        let(:end_date) { Date.current + 31.days }
 
         include_examples 'no expiration notification'
       end
     end
 
     context 'when signed in user is not a group owner' do
-      before do
+      before_all do
         group.add_developer(user)
+      end
 
+      before do
         sign_in(user)
         visit group_path(group)
       end

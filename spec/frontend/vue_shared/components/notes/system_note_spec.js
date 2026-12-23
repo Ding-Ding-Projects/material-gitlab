@@ -3,14 +3,15 @@ import MockAdapter from 'axios-mock-adapter';
 import { mount } from '@vue/test-utils';
 import { PiniaVuePlugin } from 'pinia';
 import { createTestingPinia } from '@pinia/testing';
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import waitForPromises from 'helpers/wait_for_promises';
 import IssueSystemNote from '~/vue_shared/components/notes/system_note.vue';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import { renderGFM } from '~/behaviors/markdown/render_gfm';
 import { globalAccessorPlugin } from '~/pinia/plugins';
 import { useLegacyDiffs } from '~/diffs/stores/legacy_diffs';
 import { useNotes } from '~/notes/store/legacy_notes';
+import { AgentActorLineStub, mockRestAgentPresence } from 'jest/ai/mock_data';
 
 jest.mock('~/behaviors/markdown/render_gfm');
 
@@ -22,12 +23,14 @@ describe('system note component', () => {
   let props;
   let mock;
 
-  function createComponent(propsData = {}) {
+  function createComponent(propsData = {}, provide = {}) {
     useNotes().setTargetNoteHash(`note_${props.note.id}`);
 
     vm = mount(IssueSystemNote, {
-      pinia,
+      global: { plugins: [pinia] },
       propsData,
+      provide,
+      stubs: { AgentActorLine: AgentActorLineStub },
     });
   }
 
@@ -77,7 +80,7 @@ describe('system note component', () => {
       'merge',
       'merge-request-close',
       'issue-close',
-      'issues',
+      'work-item-issue',
       'error',
       'review-warning',
       'comment-lines',
@@ -92,6 +95,22 @@ describe('system note component', () => {
     });
   });
 
+  it.each`
+    noteableType      | icon
+    ${'Issue'}        | ${'issue-open-m'}
+    ${'MergeRequest'} | ${'merge-request-open'}
+  `('renders the $icon icon for reopened notes on $noteableType', ({ noteableType, icon }) => {
+    createComponent({
+      note: {
+        ...props.note,
+        system_note_icon_name: 'work-item-issue',
+        noteable_type: noteableType,
+      },
+    });
+
+    expect(vm.findComponent('[data-testid="timeline-icon"]').props('name')).toBe(icon);
+  });
+
   // Redcarpet Markdown renderer wraps text in `<p>` tags
   // we need to strip them because they break layout of commit lists in system notes:
   // https://gitlab.com/gitlab-org/gitlab-foss/uploads/b07a10670919254f0220d3ff5c1aa110/jqzI.png
@@ -99,6 +118,73 @@ describe('system note component', () => {
     createComponent(props);
 
     expect(vm.find('.system-note-message').html()).toContain('<span>closed</span>');
+  });
+
+  it('keeps the markup inside the wrapping paragraph', () => {
+    createComponent({
+      note: {
+        ...props.note,
+        note_html: '<p dir="auto">added <a href="/commit/1">1 commit</a></p>',
+      },
+    });
+
+    expect(vm.find('.system-note-message').html()).toContain(
+      '<span>added <a href="/commit/1">1 commit</a></span>',
+    );
+  });
+
+  describe('commit lists', () => {
+    const commitList = (count) =>
+      `<ul>${Array.from({ length: count }, (_, i) => `<li>commit ${i}</li>`).join('')}</ul>`;
+    const findToggle = () => vm.find('[data-testid="toggle-commit-list"]');
+    const findCommitList = () => vm.find('[data-testid="commit-list"]');
+
+    describe('with more commits than the visible limit', () => {
+      beforeEach(() => {
+        createComponent({
+          note: { ...props.note, note_html: `<p dir="auto">added 4 commits</p>${commitList(4)}` },
+        });
+      });
+
+      it('shows the toggle', () => {
+        expect(findToggle().exists()).toBe(true);
+      });
+
+      it('renders the toggle as a button that shows whether the list is expanded', async () => {
+        expect(findToggle().element.tagName).toBe('BUTTON');
+        expect(findToggle().attributes('type')).toBe('button');
+        expect(findToggle().attributes('aria-expanded')).toBe('false');
+        expect(findCommitList().classes()).toContain('system-note-commit-list');
+
+        await findToggle().trigger('click');
+
+        expect(findToggle().attributes('aria-expanded')).toBe('true');
+        expect(findCommitList().classes()).not.toContain('system-note-commit-list');
+      });
+    });
+
+    describe('with a list that fits the visible limit', () => {
+      beforeEach(() => {
+        createComponent({
+          note: { ...props.note, note_html: `<p dir="auto">added 3 commits</p>${commitList(3)}` },
+        });
+      });
+
+      it('does not show the toggle', () => {
+        expect(findToggle().exists()).toBe(false);
+      });
+    });
+
+    it('counts only the items of top level lists', () => {
+      createComponent({
+        note: {
+          ...props.note,
+          note_html: `<ul><li>${commitList(5)}</li></ul>`,
+        },
+      });
+
+      expect(findToggle().exists()).toBe(false);
+    });
   });
 
   it('should renderGFM onMount', () => {
@@ -122,5 +208,61 @@ describe('system note component', () => {
     await waitForPromises();
 
     expect(vm.find("[data-testid='outdated-lines']").exists()).toBe(true);
+  });
+
+  describe('agent actor line', () => {
+    const findAgentActorLine = () => vm.findComponent({ name: 'AgentActorLine' });
+    const findNoteHeader = () => vm.findComponent({ name: 'NoteHeader' });
+
+    const createSessionNote = (note = {}) =>
+      createComponent({
+        note: {
+          ...props.note,
+          note_html: '<p>started session <a href="http://gdk.test/s/42">42</a></p>',
+          agent_presence: mockRestAgentPresence,
+          ...note,
+        },
+      });
+
+    describe('when the note has no session action', () => {
+      beforeEach(() => {
+        createSessionNote();
+      });
+
+      it('renders the actor line in place of the note author', () => {
+        expect(findAgentActorLine().props()).toMatchObject({
+          agentName: 'Developer Agent',
+          agentCatalogPath: '/-/ai/catalog/agents/3',
+          sessionId: 'gid://gitlab/Ai::DuoWorkflows::Workflow/42',
+          triggerSource: 'HUMAN',
+          user: { id: 'gid://gitlab/User/7', username: 'nokafor', webPath: '/nokafor' },
+          canViewSession: true,
+          withAgentName: true,
+          boldAgentName: true,
+        });
+        expect(findNoteHeader().props('hideAuthor')).toBe(true);
+      });
+
+      it('keeps the stored text', () => {
+        expect(findNoteHeader().text()).toContain('started session 42');
+      });
+    });
+
+    describe('when the note has a session action', () => {
+      beforeEach(() => {
+        createSessionNote({
+          agent_session_action: 'failed',
+          agent_session_failure_reason: 'The CI job for the session failed',
+        });
+      });
+
+      it('passes what happened to the actor line and drops the stored text', () => {
+        expect(findAgentActorLine().props()).toMatchObject({
+          sessionAction: 'failed',
+          sessionFailureReason: 'The CI job for the session failed',
+        });
+        expect(findNoteHeader().text()).not.toContain('session 42');
+      });
+    });
   });
 });

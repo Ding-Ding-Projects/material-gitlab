@@ -164,7 +164,7 @@ RSpec.describe Sbom::ScheduleIngestReportsService, feature_category: :dependency
           context 'on the default branch' do
             context 'when the whole pipeline hierarchy has not completed' do
               before do
-                allow(child_pipeline_2).to receive(:all_security_jobs_complete?).and_return(false)
+                allow(parent_pipeline).to receive(:security_reports_ready_for_ingestion?).and_return(false)
               end
 
               it 'does not schedule Sbom::IngestReportsWorker' do

@@ -9,11 +9,10 @@ module Mutations
         include Gitlab::InternalEventsTracking
         include ::SecretsManagement::MutationErrorHandling
         include ::SecretsManagement::RequiresActiveNamespace
-        include ::SecretsManagement::EnforcesWriteEntitlement
-
-        enforces_write_entitlement_for :project_secret, find_by: :project_path
 
         authorize :delete_project_secrets
+        authorize_granular_token permissions: :delete_secret,
+          boundary_argument: :project_path, boundary_type: :project
 
         argument :project_path, GraphQL::Types::ID,
           required: true,

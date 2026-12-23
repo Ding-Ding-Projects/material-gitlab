@@ -40,9 +40,7 @@ module Geo
     end
 
     def prune!(relation, limit)
-      unless delete_all?
-        relation = relation.up_to_event(event_log_min_id - 1)
-      end
+      relation = relation.up_to_event(event_log_min_id - 1) unless delete_all?
 
       deleted = relation.delete_with_limit(limit)
 

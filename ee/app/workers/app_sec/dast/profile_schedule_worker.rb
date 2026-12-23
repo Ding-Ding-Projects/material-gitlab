@@ -44,9 +44,7 @@ module AppSec
           schedule.schedule_next_run!
 
           response = service(schedule).execute
-          if response.error?
-            logger.info(structured_payload(message: response.message))
-          end
+          logger.info(structured_payload(message: response.message)) if response.error?
         end
       end
     end

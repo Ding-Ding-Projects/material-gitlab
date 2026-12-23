@@ -34,6 +34,21 @@ RSpec.describe Achievements::AwardedAchievementsController, feature_category: :u
           expect(response).to have_gitlab_http_status(:ok)
         end
       end
+
+      context 'when the achievement has already been accepted' do
+        let_it_be(:user_achievement) { create(:user_achievement, user: user, show_on_profile: true) }
+
+        before do
+          sign_in(user)
+        end
+
+        it 'redirects to the profile with a notice' do
+          get accept_awarded_achievement_path(id: token)
+
+          expect(response).to redirect_to(user_path(user))
+          expect(flash[:notice]).to eq(_('This achievement has already been accepted.'))
+        end
+      end
     end
 
     context 'with an invalid token' do
@@ -89,6 +104,32 @@ RSpec.describe Achievements::AwardedAchievementsController, feature_category: :u
           expect(user_achievement.reload.show_on_profile).to be(true)
           expect(response).to redirect_to(new_user_session_path)
           expect(flash[:success]).to include('accepted')
+        end
+      end
+
+      context 'when the achievement has already been accepted' do
+        let_it_be(:user_achievement) { create(:user_achievement, user: user, show_on_profile: true) }
+
+        it 'redirects to the sign in page with a notice' do
+          post accept_awarded_achievement_path(id: token, force: true)
+
+          expect(response).to redirect_to(new_user_session_path)
+          expect(flash[:notice]).to eq(_('This achievement has already been accepted.'))
+          expect(flash[:success]).to be_nil
+        end
+
+        context 'when a different user is authenticated' do
+          let_it_be(:other_user) { create(:user) }
+
+          before do
+            sign_in(other_user)
+          end
+
+          it 'returns 404' do
+            post accept_awarded_achievement_path(id: token, force: true)
+
+            expect(response).to have_gitlab_http_status(:not_found)
+          end
         end
       end
     end

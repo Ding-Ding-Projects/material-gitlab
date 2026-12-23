@@ -164,6 +164,29 @@ RSpec.describe Gitlab::Pages::UrlBuilder, feature_category: :pages do
         it { is_expected.to eq('http://example.com/group/project/foo') }
       end
     end
+
+    context 'when the top-level group has an organization prefix in its route' do
+      where(:full_path, :namespace_in_path, :unique_domain_enabled, :result) do
+        'o/my-org/group/project'           | false | false | 'http://group.example.com/project'
+        'o/my-org/Group/project'           | false | false | 'http://group.example.com/project'
+        'o/my-org/group/subgroup/project'  | false | false | 'http://group.example.com/subgroup/project'
+        'o/my-org/group/group.example.com' | false | false | 'http://group.example.com'
+        'o/my-org/group/project'           | false | true  | 'http://unique-domain.example.com'
+        'o/my-org/group/project'           | true  | false | 'http://example.com/group/project'
+        'o/my-org/group/subgroup/project'  | true  | false | 'http://example.com/group/subgroup/project'
+        'o/my-org/group/project'           | true  | true  | 'http://example.com/unique-domain'
+      end
+
+      with_them do
+        it { is_expected.to eq(result) }
+      end
+    end
+
+    context 'when a subgroup is named o' do
+      let(:full_path) { 'group/o/subgroup/project' }
+
+      it { is_expected.to eq('http://group.example.com/o/subgroup/project') }
+    end
   end
 
   describe '#unique_host' do
@@ -214,6 +237,12 @@ RSpec.describe Gitlab::Pages::UrlBuilder, feature_category: :pages do
         let(:port) { 1234 }
 
         it { is_expected.to eq("http://group.example.com:1234/-/project/-/jobs/1/artifacts/path/file.txt") }
+      end
+
+      context 'when the top-level group has an organization prefix in its route' do
+        let(:full_path) { 'o/my-org/group/project' }
+
+        it { is_expected.to eq("http://group.example.com/-/project/-/jobs/1/artifacts/path/file.txt") }
       end
     end
 
@@ -323,10 +352,12 @@ RSpec.describe Gitlab::Pages::UrlBuilder, feature_category: :pages do
     subject { described_class.new(project).is_namespace_homepage? }
 
     where(:full_path, :result) do
-      'group/foo'               | false
-      'group/group.example.com' | true
-      'grOUP/group.example.com' | true
-      'group/Group.example.com' | true
+      'group/foo'                        | false
+      'group/group.example.com'          | true
+      'grOUP/group.example.com'          | true
+      'group/Group.example.com'          | true
+      'o/my-org/group/foo'               | false
+      'o/my-org/group/group.example.com' | true
     end
 
     with_them do

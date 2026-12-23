@@ -1,6 +1,6 @@
 // Jest Snapshot v1, https://goo.gl/fbAQLP
 
-exports[`Confidential merge request project form group component renders empty state when response is empty 1`] = `
+exports[`Confidential merge request project form group component when response is empty renders empty state 1`] = `
 <div
   class="confidential-merge-request-fork-group form-group"
 >

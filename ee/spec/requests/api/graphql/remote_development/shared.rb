@@ -19,7 +19,10 @@ end
 RSpec.shared_context 'with ids argument' do
   include_context 'with unauthorized workspace created'
 
-  let_it_be_with_reload(:workspace) { create(:workspace, name: 'matching-workspace') }
+  let_it_be_with_reload(:workspace) do
+    create(:workspace, name: 'matching-workspace',
+      agent: create(:ee_cluster_agent, :with_existing_workspaces_agent_config))
+  end
 
   # create workspace with different ID but still owned by the same user, to ensure isn't returned by the query
   let_it_be_with_reload(:non_matching_workspace) do

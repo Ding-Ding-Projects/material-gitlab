@@ -2,7 +2,7 @@ import MetadataItem from './metadata_item.vue';
 
 export default {
   component: MetadataItem,
-  title: 'vue_shared/registry/metadata-item',
+  title: 'vue_shared/components/registry/metadata_item',
   argTypes: {
     icon: {
       control: 'text',

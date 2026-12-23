@@ -2,6 +2,7 @@
 
 module AuditEvents
   module EnforcesValidDateParams
+    include Gitlab::Utils::StrongMemoize
     extend ActiveSupport::Concern
 
     included do
@@ -11,7 +12,7 @@ module AuditEvents
     private
 
     def validate_date_params
-      unless valid_utc_date?(params[:created_before]) && valid_utc_date?(params[:created_after])
+      unless valid_utc_date?(date_params[:created_before]) && valid_utc_date?(date_params[:created_after])
         respond_to do |format|
           format.html do
             flash[:alert] = _('Invalid date format. Please use UTC format as YYYY-MM-DD')
@@ -21,6 +22,11 @@ module AuditEvents
         end
       end
     end
+
+    def date_params
+      params.permit(:created_before, :created_after)
+    end
+    strong_memoize_attr :date_params
 
     def valid_utc_date?(date)
       return true if date.blank?

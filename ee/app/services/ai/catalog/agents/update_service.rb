@@ -20,6 +20,10 @@ module Ai
         def validate_before_save
           return ServiceResponse.success unless item.latest_version.definition_changed?
 
+          if ItemVersion.definition_too_large?(item.latest_version.definition)
+            return error(ItemVersion.definition_size_error_message)
+          end
+
           dws_result = validate_agent_config_with_dws(item.latest_version.definition)
           return error(dws_result.message) if dws_result.error?
 

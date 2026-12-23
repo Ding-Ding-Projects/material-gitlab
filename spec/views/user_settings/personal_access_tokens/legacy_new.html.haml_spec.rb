@@ -27,7 +27,7 @@ RSpec.describe 'user_settings/personal_access_tokens/legacy_new.html.haml', feat
     it 'shows the legacy personal access token form with pre-filled data' do
       render
 
-      expect(rendered).to have_selector('div#js-create-legacy-token-app') do |element|
+      expect(rendered).to have_css('div#js-create-legacy-token-app') do |element|
         expect(element['data-access-token-name']).to eq('My Token')
         expect(element['data-access-token-description']).to eq('My token description')
         expect(element['data-access-token-scopes']).to eq(%w[api read_user].to_json)
@@ -43,7 +43,7 @@ RSpec.describe 'user_settings/personal_access_tokens/legacy_new.html.haml', feat
     it 'shows the legacy personal access token form without pre-filled data' do
       render
 
-      expect(rendered).to have_selector('div#js-create-legacy-token-app')
+      expect(rendered).to have_css('div#js-create-legacy-token-app')
     end
   end
 end

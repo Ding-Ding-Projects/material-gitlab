@@ -4,7 +4,7 @@ import HealthCheckList from './health_check_list.vue';
 
 export default {
   component: HealthCheckList,
-  title: 'ee/usage_quotas/code_suggestions/health_check_list',
+  title: 'ee/usage_quotas/code_suggestions/components/health_check_list',
 };
 
 const template = `

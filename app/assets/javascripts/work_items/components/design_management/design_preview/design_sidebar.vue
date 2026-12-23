@@ -13,7 +13,6 @@ import DesignDescription from './design_description.vue';
 
 export default {
   name: 'DesignSidebar',
-  isLoggedIn: isLoggedIn(),
   components: {
     DesignDescription,
     DesignDisclosure,
@@ -55,19 +54,16 @@ export default {
       required: true,
     },
   },
-  emits: [
-    'deleteNoteError',
-    'onDesignDiscussionError',
-    'resolveDiscussionError',
-    'toggleResolvedComments',
-    'updateNoteError',
-  ],
+  emits: ['delete-note-error', 'resolve-discussion-error', 'toggle-resolved-comments'],
   data() {
     return {
       discussionWithOpenForm: '',
     };
   },
   computed: {
+    isLoggedIn() {
+      return isLoggedIn();
+    },
     showDescriptionForm() {
       // user either has permission to add or update description,
       // or the existing description should be shown read-only.
@@ -92,14 +88,14 @@ export default {
       return this.resolvedDiscussions.length > 0;
     },
     resolvedDiscussionsTitle() {
-      return `${this.$options.i18n.resolveCommentsToggleText} (${this.resolvedDiscussions.length})`;
+      return `${s__('DesignManagement|Resolved threads')} (${this.resolvedDiscussions.length})`;
     },
     isResolvedDiscussionsExpanded: {
       get() {
         return this.resolvedDiscussionsExpanded;
       },
       set(isExpanded) {
-        this.$emit('toggleResolvedComments', isExpanded);
+        this.$emit('toggle-resolved-comments', isExpanded);
       },
     },
   },
@@ -124,12 +120,6 @@ export default {
       this.discussionWithOpenForm = id;
     },
   },
-  i18n: {
-    resolveCommentsToggleText: s__('DesignManagement|Resolved threads'),
-    newDiscussionText: s__(
-      `DesignManagement|Click on the image where you'd like to add a new comment.`,
-    ),
-  },
   EMPTY_DISCUSSION_URL,
 };
 </script>
@@ -152,18 +142,18 @@ export default {
             {{ unresolvedDiscussionsCount }}
           </h3>
           <gl-empty-state
-            v-if="
-              $options.isLoggedIn && unresolvedDiscussions.length === 0 && !isCommentFormPresent
-            "
+            v-if="isLoggedIn && unresolvedDiscussions.length === 0 && !isCommentFormPresent"
             data-testid="new-discussion-disclaimer"
             :svg-path="$options.EMPTY_DISCUSSION_URL"
           >
             <template #description>
-              {{ $options.i18n.newDiscussionText }}
+              {{
+                s__("DesignManagement|Click on the image where you'd like to add a new comment.")
+              }}
             </template>
           </gl-empty-state>
           <design-note-signed-out
-            v-if="!$options.isLoggedIn"
+            v-if="!isLoggedIn"
             class="gl-mb-4"
             :register-path="registerPath"
             :sign-in-path="signInPath"
@@ -181,14 +171,12 @@ export default {
             :resolved-discussions-expanded="resolvedDiscussionsExpanded"
             :discussion-with-open-form="discussionWithOpenForm"
             data-testid="unresolved-discussion"
-            @create-note-error="$emit('onDesignDiscussionError', $event)"
-            @update-note-error="$emit('updateNoteError', $event)"
-            @delete-note-error="$emit('deleteNoteError', $event)"
-            @resolve-discussion-error="$emit('resolveDiscussionError', $event)"
+            @delete-note-error="$emit('delete-note-error', $event)"
+            @resolve-discussion-error="$emit('resolve-discussion-error', $event)"
             @update-active-discussion="updateActiveDesignDiscussion(discussion)"
             @open-form="updateDiscussionWithOpenForm"
           />
-          <slot name="reply-form"></slot>
+          <slot name="reply-form" />
           <gl-accordion v-if="hasResolvedDiscussions" :header-level="3" class="gl-my-5">
             <gl-accordion-item
               v-model="isResolvedDiscussionsExpanded"
@@ -207,9 +195,7 @@ export default {
                 :resolved-discussions-expanded="resolvedDiscussionsExpanded"
                 :discussion-with-open-form="discussionWithOpenForm"
                 data-testid="resolved-discussion"
-                @error="$emit('onDesignDiscussionError', $event)"
-                @update-note-error="$emit('updateNoteError', $event)"
-                @delete-note-error="$emit('deleteNoteError', $event)"
+                @delete-note-error="$emit('delete-note-error', $event)"
                 @update-active-discussion="updateActiveDesignDiscussion(discussion)"
                 @open-form="updateDiscussionWithOpenForm"
               />

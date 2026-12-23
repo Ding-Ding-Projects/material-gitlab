@@ -16,8 +16,11 @@ RSpec.describe 'User searches for code', :js, :disable_rate_limiter, feature_cat
   end
 
   context 'when signed in' do
-    before do
+    before_all do
       project.add_maintainer(user)
+    end
+
+    before do
       sign_in(user)
     end
 
@@ -30,9 +33,9 @@ RSpec.describe 'User searches for code', :js, :disable_rate_limiter, feature_cat
         submit_search('application.js')
         select_search_scope('Code')
 
-        expect(page).to have_selector('.results', text: 'application.js')
-        expect(page).to have_selector('.file-content .code')
-        expect(page).to have_selector("span.line[data-lang='javascript']")
+        expect(page).to have_css('.results', text: 'application.js')
+        expect(page).to have_css('.file-content .code')
+        expect(page).to have_css("span.line[data-lang='javascript']")
         expect(page).to have_link('application.js', href: %r{master/files/js/application.js})
         expect(page).to have_button('Copy file path')
       end
@@ -64,20 +67,21 @@ RSpec.describe 'User searches for code', :js, :disable_rate_limiter, feature_cat
         end
 
         it 'finds code and links to blob' do
-          expect(page).to have_selector('.results', text: expected_result)
+          expect(page).to have_css('.results', text: expected_result)
 
           find("#blob-L3").click
           expect(current_url).to match(%r{blob/master/.gitignore#L3})
         end
 
         it 'finds code and links to blame' do
-          # Disable inline_blame so the legacy blame URL is not redirected
-          stub_feature_flags(inline_blame: false)
-
-          expect(page).to have_selector('.results', text: expected_result)
+          expect(page).to have_css('.results', text: expected_result)
 
           find("#blame-L3").click
-          expect(current_url).to match(%r{blame/master/.gitignore#L3})
+
+          # /-/blame/* renders a client-side redirect to the blob viewer with blame open.
+          expect(page).to have_current_path(
+            %r{blob/master/\.gitignore\?blame=1&ref_type=heads#L3}, url: true
+          )
         end
 
         it_behaves_like 'code highlight' do
@@ -93,7 +97,7 @@ RSpec.describe 'User searches for code', :js, :disable_rate_limiter, feature_cat
 
           it 'shows scopes' do
             within_testid('search-filter') do
-              expect(page).to have_selector('[data-testid="nav-item"]', minimum: 5)
+              expect(page).to have_css('[data-testid="nav-item"]', minimum: 5)
             end
           end
         end
@@ -107,14 +111,14 @@ RSpec.describe 'User searches for code', :js, :disable_rate_limiter, feature_cat
         submit_dashboard_search(search)
         select_search_scope('Code')
 
-        expect(page).to have_selector('.results', text: expected_result)
+        expect(page).to have_css('.results', text: expected_result)
 
         click_button 'master'
         wait_for_requests
 
         select_listbox_item(ref_selector)
 
-        expect(page).to have_selector('.results', text: expected_result)
+        expect(page).to have_css('.results', text: expected_result)
 
         expect(find_field('dashboard_search').value).to eq(search)
         expect(find("#blob-L1502")[:href]).to match(%r{blob/v1.0.0/files/markdown/ruby-style-guide.md#L1502})
@@ -129,12 +133,12 @@ RSpec.describe 'User searches for code', :js, :disable_rate_limiter, feature_cat
       submit_search('test')
       select_search_scope('Code')
 
-      expect(page).to have_selector('.ref-selector')
+      expect(page).to have_css('.ref-selector')
 
       select_search_scope('Work items')
 
       expect(find(:css, '.results')).to have_link(issue.title)
-      expect(page).not_to have_selector('.ref-selector')
+      expect(page).to have_no_css('.ref-selector')
     end
   end
 

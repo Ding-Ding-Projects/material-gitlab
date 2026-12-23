@@ -42,7 +42,7 @@ module Gitlab
 
           Gitlab::Analytics::DateFiller.new(input,
             from: start_date,
-            to: Date.today,
+            to: Date.current,
             period: group_by.to_sym,
             default_value: DEFAULT_VALUES[metric],
             date_formatter: ->(date) { date.strftime(FORMATTERS[group_by]) }

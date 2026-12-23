@@ -331,16 +331,9 @@ RSpec.describe RemoteDevelopment::WorkspacesAgentConfig, feature_category: :work
 
   describe "when using 'with_overrides_for_all_possible_config_values' factory trait" do
     it "ensures that all possible config values are set", :unlimited_max_formatted_output_length do
-      # NOTE: If this spec fails while adding a new field or attribute to
-      #       the WorkspacesAgentConfig model, and it is a value that comes from
-      #       the agent config file then you need to update
-      #       `ee/spec/fixtures/remote_development/example.agent_config.yaml`
-      #       to include the new field or attribute with a non-default value,
-      #       then update the list below to include the attribute.
-      #
-      #       If it is a value that does not come from the agent config file, then you can just update the list.
-      #
-      #       And don't forget to update the example at `doc/user/workspace/settings.md` too!
+      # NOTE: When adding a new attribute, add it to the list below. If it comes from the agent config file, also add
+      #       it with a non-default value to `ee/spec/fixtures/remote_development/example.agent_config.yaml`.
+      #       Update the example in `doc/user/workspace/settings.md` too.
 
       known_attributes = %w[
         allow_privilege_escalation

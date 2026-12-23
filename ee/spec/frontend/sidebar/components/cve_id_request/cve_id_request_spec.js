@@ -23,7 +23,7 @@ describe('CveIdRequest', () => {
   const createComponent = () => {
     wrapper = shallowMount(CveIdRequest, {
       provide,
-      pinia,
+      global: { plugins: [pinia] },
     });
   };
 
@@ -41,6 +41,14 @@ describe('CveIdRequest', () => {
 
   it('Renders the main "Request CVE ID" button', () => {
     expect(getByTestId('request-button').exists()).toBe(true);
+  });
+
+  it('links the "Request CVE ID" button to a new confidential issue in the CVE project', () => {
+    const url = new URL(getByTestId('request-button').attributes('href'), 'https://gitlab.com');
+
+    expect(url.pathname).toBe('/gitlab-org/cves/-/issues/new');
+    expect(url.searchParams.get('issue[confidential]')).toBe('true');
+    expect(url.searchParams.get('issue[title]')).toBe('CVE ID Request - some/path');
   });
 
   it('Renders the "help-button" by default', () => {
@@ -61,7 +69,7 @@ describe('CveIdRequest', () => {
       expect(queryHelpPane()).toBe(null);
     });
 
-    it('should show the "Help" pane when help button is clicked', async () => {
+    it('should show the "Help" pane after the help button is clicked', async () => {
       findHelpButton().trigger('click');
 
       await nextTick();
@@ -73,16 +81,18 @@ describe('CveIdRequest', () => {
       expect(queryHelpPane()).not.toBe(null);
     });
 
-    it('should not show the "Help" pane when help button is clicked and then closed', async () => {
-      findHelpButton().trigger('click');
+    describe('when help button is clicked and then closed', () => {
+      beforeEach(async () => {
+        findHelpButton().trigger('click');
+        await nextTick();
+        findCloseHelpButton().trigger('click');
+        await nextTick();
+      });
 
-      await nextTick();
-
-      findCloseHelpButton().trigger('click');
-      await nextTick();
-
-      expect(wrapper.vm.showHelpState).toBe(false);
-      expect(queryHelpPane()).toBe(null);
+      it('should not show the "Help" pane', () => {
+        expect(wrapper.vm.showHelpState).toBe(false);
+        expect(queryHelpPane()).toBe(null);
+      });
     });
   });
 });

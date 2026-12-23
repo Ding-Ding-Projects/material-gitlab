@@ -5,10 +5,6 @@ module IncidentManagement
     class BaseService < ::BaseProjectService
       MAX_RULE_COUNT = 10
 
-      def allowed?
-        current_user&.can?(:admin_incident_management_escalation_policy, project)
-      end
-
       def too_many_rules?
         params[:rules_attributes] && params[:rules_attributes].size > MAX_RULE_COUNT
       end
@@ -19,7 +15,7 @@ module IncidentManagement
 
       def users_without_permissions?
         DeclarativePolicy.subject_scope do
-          params[:rules_attributes]&.any? { |attrs| attrs[:user] && !attrs[:user].can?(:read_project, project) }
+          params[:rules_attributes]&.any? { |attrs| attrs[:user] && !Ability.allowed?(attrs[:user], :read_project, project) }
         end
       end
 
@@ -40,7 +36,7 @@ module IncidentManagement
       end
 
       def error_too_many_rules
-        error(_('Escalation policies may not have more than %{rule_count} rules') % { rule_count: MAX_RULE_COUNT })
+        error(format(_('Escalation policies may not have more than %{rule_count} rules'), rule_count: MAX_RULE_COUNT))
       end
 
       def error_bad_schedules

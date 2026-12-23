@@ -29,6 +29,11 @@ export default {
       hasFieldBeenTouched: false,
     };
   },
+  computed: {
+    visibleReferences() {
+      return this.references.filter((ref) => !ref.isHiddenRef);
+    },
+  },
   methods: {
     onAddIssuable({ untouchedRawReferences, touchedReference }) {
       this.hasFieldBeenTouched = true;
@@ -54,17 +59,20 @@ export default {
       this.references.splice(idToRemove, 1);
     },
     onBlur(val) {
-      if (val) {
-        this.setReferences(this.references.concat(val));
+      const reference = val.trim();
+
+      if (reference) {
+        this.setReferences(this.references.concat(reference));
         this.inputValue = '';
       }
     },
     onKeyFinish({ value, event }) {
-      const isTab = event.key === TAB_KEY;
+      const hasValue = value.trim() !== '';
+      const isTabWithValue = event.key === TAB_KEY && hasValue;
       const isEnter = event.key === ENTER_KEY;
       const isUnmodifiedEnter = isEnter && !(event.metaKey || event.ctrlKey);
 
-      if (isTab || isUnmodifiedEnter) {
+      if (isTabWithValue || isUnmodifiedEnter) {
         event.preventDefault();
         event.stopPropagation();
 
@@ -89,7 +97,7 @@ export default {
       @add-issuable-finish-entry="onKeyFinish"
     />
     <input
-      v-for="ref in references"
+      v-for="ref in visibleReferences"
       :key="ref"
       :value="ref"
       type="hidden"

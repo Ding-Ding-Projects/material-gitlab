@@ -1,7 +1,5 @@
 <script>
 import CEBranchRule from '~/projects/settings/repository/branch_rules/components/branch_rule.vue';
-import DisabledByPolicyPopover from '~/projects/settings/branch_rules/components/disabled_by_policy_popover.vue';
-import PolicyBadge from '~/projects/settings/repository/branch_rules/components/policy_badge.vue';
 import { getAccessLevelsDeployKeysText } from '~/projects/settings/utils';
 import { getAccessLevels, getAccessLevelsRolesAndEEText } from 'ee/projects/settings/utils';
 
@@ -10,14 +8,7 @@ import { getAccessLevels, getAccessLevelsRolesAndEEText } from 'ee/projects/sett
 // eslint-disable-next-line @gitlab/no-runtime-template-compiler
 export default {
   name: 'BranchRuleEE',
-  components: {
-    DisabledByPolicyPopover,
-    PolicyBadge,
-  },
   extends: CEBranchRule,
-  inject: {
-    securityPoliciesPath: { default: '' },
-  },
   computed: {
     modificationBlockedByPolicy() {
       return Boolean(this.branchProtection?.modificationBlockedByPolicy);

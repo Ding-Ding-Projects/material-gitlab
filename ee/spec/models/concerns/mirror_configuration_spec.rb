@@ -9,7 +9,7 @@ RSpec.describe MirrorConfiguration do
 
   describe '#only_mirror_protected_branches_column?' do
     it 'raises NotImplementedError' do
-      expect { subject.only_mirror_protected_branches_column }.to raise_error(NotImplementedError)
+      expect { instance.only_mirror_protected_branches_column }.to raise_error(NotImplementedError)
     end
   end
 end

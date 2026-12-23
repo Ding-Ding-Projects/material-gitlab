@@ -2,8 +2,8 @@
 
 require_relative '../../../../tooling/lib/tooling/test_map_packer'
 
-RSpec.describe Tooling::TestMapPacker do
-  subject { described_class.new }
+RSpec.describe Tooling::TestMapPacker, feature_category: :tooling do
+  subject(:packer) { described_class.new }
 
   let(:map) do
     {
@@ -57,21 +57,21 @@ RSpec.describe Tooling::TestMapPacker do
 
   describe '#pack' do
     it 'compacts list of test files into a prefix tree' do
-      expect(subject.pack(map)).to eq(compact_map)
+      expect(packer.pack(map)).to eq(compact_map)
     end
 
     it 'does nothing to empty hash' do
-      expect(subject.pack({})).to eq({})
+      expect(packer.pack({})).to eq({})
     end
   end
 
   describe '#unpack' do
     it 'unpack prefix tree into list of test files' do
-      expect(subject.unpack(compact_map)).to eq(map)
+      expect(packer.unpack(compact_map)).to eq(map)
     end
 
     it 'does nothing to empty hash' do
-      expect(subject.unpack({})).to eq({})
+      expect(packer.unpack({})).to eq({})
     end
   end
 end

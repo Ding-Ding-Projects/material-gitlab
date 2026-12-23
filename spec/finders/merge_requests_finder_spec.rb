@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
-  context "multiple projects with merge requests" do
+  context "with multiple projects with merge requests" do
     include_context 'MergeRequestsFinder multiple projects with merge requests context'
 
     shared_examples 'scalar or array parameter' do
@@ -33,6 +33,15 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
         expect(merge_requests).to contain_exactly(merge_request1, merge_request4, merge_request5)
       end
 
+      it 'filters by subscription status given as a string' do
+        create(:subscription, subscribable: merge_request1, user: user, subscribed: true)
+        params = { scope: 'authored', state: 'opened', subscribed: 'explicitly_subscribed' }
+
+        merge_requests = described_class.new(user, params).execute
+
+        expect(merge_requests).to contain_exactly(merge_request1)
+      end
+
       it 'filters by project_id' do
         params = { project_id: project1.id, scope: 'authored', state: 'opened' }
 
@@ -41,10 +50,10 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
         expect(merge_requests).to contain_exactly(merge_request1)
       end
 
-      context 'filtering by author' do
+      context 'when filtering by author' do
         subject(:merge_requests) { described_class.new(user, params).execute }
 
-        context 'using OR' do
+        context 'when using OR' do
           let(:params) { { or: { author_username: [merge_request1.author.username, merge_request2.author.username] } } }
 
           before do
@@ -57,9 +66,12 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
           end
         end
 
-        context 'using a group handle' do
+        context 'when using a group handle' do
           let_it_be_with_reload(:issuable_parent) { create(:project) }
-          let_it_be(:issuable_attributes, freeze: false) { { source_project: issuable_parent, target_project: issuable_parent } }
+          let_it_be(:issuable_attributes, freeze: false) do
+            { source_project: issuable_parent, target_project: issuable_parent }
+          end
+
           let_it_be(:issuable_factory, freeze: false) { :merge_request }
           let_it_be(:factory_params, freeze: false) { [:simple, :unique_branches] }
           let_it_be(:search_params, freeze: false) { { project_id: issuable_parent.id } }
@@ -67,7 +79,7 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
           it_behaves_like 'filterable by group handle for', :author
         end
 
-        context 'filters by author or assignee' do
+        context 'when filtering by author or assignee' do
           let_it_be(:merge_request6, freeze: false) do
             create(
               :merge_request, :simple, :unique_branches, assignees: [user], reviewers: [create(:user)],
@@ -85,7 +97,10 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
           let(:params) { { author_id: user.id, include_assigned: true } }
 
           it 'returns merge requests the user is an author or an assignee of' do
-            expect(merge_requests).to contain_exactly(merge_request1, merge_request2, merge_request3, merge_request4, merge_request5, merge_request6, merge_request7)
+            expect(merge_requests).to contain_exactly(
+              merge_request1, merge_request2, merge_request3, merge_request4,
+              merge_request5, merge_request6, merge_request7
+            )
           end
 
           context 'with review_state' do
@@ -109,7 +124,7 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
           end
         end
 
-        context 'filtering by not author ID' do
+        context 'when filtering by not author ID' do
           let(:params) { { not: { author_id: user2.id } } }
 
           before do
@@ -131,7 +146,7 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
         expect(merge_requests).to contain_exactly(merge_request3, merge_request4)
       end
 
-      context 'filters by commit sha' do
+      context 'when filtering by commit sha' do
         subject(:merge_requests) { described_class.new(user, project_id: project_id, commit_sha: commit_sha).execute }
 
         context 'when commit belongs to the merge request' do
@@ -176,7 +191,12 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
               merged_commit_sha: 'unrelated',
               squash_commit_sha: 'unrelated'
             )
-            create(:merge_request_generated_ref_commit, commit_sha: commit_sha, merge_request: merge_request4, project: merge_request4.target_project)
+            create(
+              :merge_request_generated_ref_commit,
+              commit_sha: commit_sha,
+              merge_request: merge_request4,
+              project: merge_request4.target_project
+            )
           end
 
           let(:project_id) { merge_request4.project_id }
@@ -212,7 +232,7 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
         end
       end
 
-      context 'filters by merged_at date' do
+      context 'when filtering by merged_at date' do
         before do
           merge_request1.metrics.update!(merged_at: 5.days.ago)
           merge_request2.metrics.update!(merged_at: 10.days.ago)
@@ -237,17 +257,23 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
         end
 
         context 'when project_id is given' do
-          subject(:query) { described_class.new(user, merged_after: 15.days.ago, merged_before: 6.days.ago, project_id: merge_request2.project).execute }
+          subject(:query) do
+            described_class.new(
+              user, merged_after: 15.days.ago, merged_before: 6.days.ago, project_id: merge_request2.project
+            ).execute
+          end
 
           it { is_expected.to eq([merge_request2]) }
 
           it 'queries merge_request_metrics.target_project_id table' do
-            expect(query.to_sql).to include(%("merge_request_metrics"."target_project_id" = #{merge_request2.target_project_id}))
+            expect(query.to_sql).to include(
+              %("merge_request_metrics"."target_project_id" = #{merge_request2.target_project_id})
+            )
           end
         end
       end
 
-      context 'filters by latest_closed_at date' do
+      context 'when filtering by latest_closed_at date' do
         before do
           merge_request1.metrics.update!(latest_closed_at: 5.days.ago)
           merge_request2.metrics.update!(latest_closed_at: 10.days.ago)
@@ -272,7 +298,7 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
         end
       end
 
-      context 'merge_user filtering' do
+      context 'with merge_user filtering' do
         before do
           merge_request1.update!(state_id: MergeRequest.available_states[:merged])
           merge_request1.metrics.update!(merged_by_id: user.id)
@@ -290,14 +316,14 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
           let(:params) { { merge_user_id: user.id } }
           let(:expected_mr) { [merge_request1, merge_request2] }
 
-          it { is_expected.to contain_exactly(*expected_mr) }
+          it { is_expected.to match_array(expected_mr) }
         end
 
         describe 'by merge_user_username' do
           let(:params) { { merge_user_username: user.username } }
           let(:expected_mr) { [merge_request1, merge_request2] }
 
-          it { is_expected.to contain_exactly(*expected_mr) }
+          it { is_expected.to match_array(expected_mr) }
         end
 
         describe 'by merge_user_id with unknown user id' do
@@ -313,12 +339,15 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
         end
       end
 
-      context 'filtering by group' do
+      context 'when filtering by group' do
         shared_examples 'filtering by group' do
-          it 'includes all merge requests when user has access excluding merge requests from projects the user does not have access to' do
+          it 'includes all merge requests when user has access ' \
+            'excluding merge requests from projects the user does not have access to' do
             private_project = allow_gitaly_n_plus_1 { create(:project, :private, group: group) }
             private_project.add_guest(user)
-            create(:merge_request, :simple, author: user, source_project: private_project, target_project: private_project)
+            create(
+              :merge_request, :simple, author: user, source_project: private_project, target_project: private_project
+            )
             params = { group_id: group.id }
 
             merge_requests = described_class.new(user, params).execute
@@ -346,184 +375,6 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
         end
 
         it_behaves_like 'filtering by group'
-
-        context 'with group_mr_in_operator_optimization feature flag' do
-          # Minimal params that satisfy idx_mrs_on_target_id_and_created_at_and_state_id:
-          #   group + subgroups, created_at sort, single state, no extra filters.
-          let(:optimizable_params) do
-            { group_id: group.id, include_subgroups: true, sort: 'created_at_desc', state: 'opened', non_archived: true, with_labels_details: true }
-          end
-
-          before do
-            stub_feature_flags(group_mr_in_operator_optimization: true)
-          end
-
-          context 'before execute is called' do
-            it 'returns nil (falsy)' do
-              finder = described_class.new(user, optimizable_params)
-
-              expect(finder.group_mr_in_optimization_applied?).to be_nil
-            end
-          end
-
-          context 'when all conditions are met' do
-            it 'applies the optimization' do
-              finder = described_class.new(user, optimizable_params)
-              finder.execute
-
-              expect(finder.group_mr_in_optimization_applied?).to be(true)
-            end
-
-            it 'logs the optimization being applied' do
-              expect(Gitlab::AppLogger).to receive(:info).with(
-                hash_including(
-                  message: 'MergeRequestsFinder: in-operator optimization applied',
-                  group_id: group.id,
-                  sort: optimizable_params[:sort],
-                  state: optimizable_params[:state]
-                )
-              )
-
-              described_class.new(user, optimizable_params).execute
-            end
-
-            it 'uses the recursive keyset CTE in the generated SQL' do
-              expect(described_class.new(user, optimizable_params).execute.to_sql)
-                .to include('recursive_keyset_cte')
-            end
-
-            it 'returns results in descending order for created_at_desc' do
-              expect(described_class.new(user, optimizable_params).execute)
-                .to eq([merge_request1, merge_request5])
-            end
-
-            it 'returns results in ascending order for created_at_asc' do
-              current_time = Time.current
-              merge_request1.update_column(:created_at, current_time - 1.second)
-              merge_request5.update_column(:created_at, current_time - 2.seconds)
-              expect(described_class.new(user, optimizable_params.merge(sort: 'created_at_asc')).execute)
-                .to eq([merge_request5, merge_request1])
-            end
-          end
-
-          context 'when the feature flag is disabled' do
-            before do
-              stub_feature_flags(group_mr_in_operator_optimization: false)
-            end
-
-            it 'does not apply the optimization' do
-              finder = described_class.new(user, optimizable_params)
-              finder.execute
-
-              expect(finder.group_mr_in_optimization_applied?).to be(false)
-            end
-          end
-
-          context 'when the sort is not created_at' do
-            it 'does not apply the optimization' do
-              finder = described_class.new(user, optimizable_params.merge(sort: 'updated_at_desc'))
-              expect(Gitlab::AppLogger).to receive(:info).with(
-                hash_including(
-                  message: 'MergeRequestsFinder: in-operator optimization skipped')
-              )
-              finder.execute
-
-              expect(finder.group_mr_in_optimization_applied?).to be(false)
-            end
-          end
-
-          context 'when state is all' do
-            it 'does not apply the optimization' do
-              finder = described_class.new(user, optimizable_params.merge(state: 'all'))
-              expect(Gitlab::AppLogger).to receive(:info).with(
-                hash_including(
-                  message: 'MergeRequestsFinder: in-operator optimization skipped')
-              )
-              finder.execute
-
-              expect(finder.group_mr_in_optimization_applied?).to be(false)
-            end
-          end
-
-          context 'when state is absent' do
-            it 'does not apply the optimization' do
-              finder = described_class.new(user, optimizable_params.except(:state))
-              expect(Gitlab::AppLogger).to receive(:info).with(
-                hash_including(
-                  message: 'MergeRequestsFinder: in-operator optimization skipped')
-              )
-              finder.execute
-
-              expect(finder.group_mr_in_optimization_applied?).to be(false)
-            end
-          end
-
-          context 'when include_subgroups is false' do
-            it 'does not apply the optimization' do
-              finder = described_class.new(user, optimizable_params.merge(include_subgroups: false))
-              expect(Gitlab::AppLogger).to receive(:info).with(
-                hash_including(
-                  message: 'MergeRequestsFinder: in-operator optimization skipped')
-              )
-              finder.execute
-
-              expect(finder.group_mr_in_optimization_applied?).to be(false)
-            end
-          end
-
-          context 'when the query is not scoped to a group' do
-            it 'does not apply the optimization' do
-              finder = described_class.new(user, { project_id: project1.id, sort: 'created_at_desc', state: 'opened' })
-              expect(Gitlab::AppLogger).to receive(:info).with(
-                hash_including(
-                  message: 'MergeRequestsFinder: in-operator optimization skipped')
-              )
-              finder.execute
-
-              expect(finder.group_mr_in_optimization_applied?).to be(false)
-            end
-          end
-
-          context 'when an UNOPTIMIZABLE_FILTER_PARAMS is present' do
-            it 'does not apply the optimization' do
-              finder = described_class.new(user, optimizable_params.merge(author_id: 1))
-              expect(Gitlab::AppLogger).to receive(:info).with(
-                hash_including(
-                  message: 'MergeRequestsFinder: in-operator optimization skipped')
-              )
-              finder.execute
-              expect(finder.group_mr_in_optimization_applied?).to be(false)
-            end
-          end
-
-          context 'when UnsupportedScopeOrder is raised during optimization' do
-            before do
-              allow_next_instance_of(described_class) do |instance|
-                allow(instance).to receive(:execute_with_in_operator_optimization)
-                              .and_raise(Gitlab::Pagination::Keyset::UnsupportedScopeOrder)
-              end
-            end
-
-            it 'logs the fallback with the error message' do
-              expect(Gitlab::AppLogger).to receive(:info).with(
-                hash_including(
-                  message: 'MergeRequestsFinder: in-operator optimization fell back due to UnsupportedScopeOrder',
-                  group_id: group.id,
-                  Labkit::Fields::ERROR_MESSAGE => a_kind_of(String)
-                )
-              )
-
-              described_class.new(user, optimizable_params).execute
-            end
-
-            it 'falls back to the standard execution' do
-              finder = described_class.new(user, optimizable_params)
-              finder.execute
-
-              expect(finder.group_mr_in_optimization_applied?).to be(false)
-            end
-          end
-        end
       end
 
       it 'filters by non_archived' do
@@ -545,7 +396,12 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
 
       [:source_branch, :target_branch].each do |param|
         describe "#{param} parameter" do
-          let(:merge_requests) { create_list(:merge_request, 2, :unique_branches, source_project: project4, target_project: project4, author: user) }
+          let_it_be(:merge_requests) do
+            create_list(
+              :merge_request, 2, :unique_branches, source_project: project4, target_project: project4, author: user
+            )
+          end
+
           let(:attribute) { param }
 
           it_behaves_like 'scalar or array parameter'
@@ -586,26 +442,55 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
         end
       end
 
+      describe 'label filtering without a project or group scope' do
+        let_it_be(:label, freeze: false) { create(:label, project: project1) }
+
+        let!(:label_link) { create(:label_link, label: label, target: merge_request2) }
+        let!(:same_label_different_reviewer) { create(:label_link, label: label, target: merge_request3) }
+
+        let(:params) { { reviewer_id: user2.id, label_name: label.title } }
+
+        it 'returns only the merge requests matching the label and reviewer' do
+          expect(described_class.new(user, params).execute).to contain_exactly(merge_request2)
+        end
+
+        it 'fences only a query bounded by a specific reviewer', :aggregate_failures do
+          fenced = ->(extra) do
+            described_class
+              .new(user, { label_name: label.title }.merge(extra))
+              .execute.to_sql.include?('filtered_issuables')
+          end
+
+          expect(fenced.call(reviewer_id: user2.id)).to be(true)
+          expect(fenced.call(reviewer_username: user2.username)).to be(true)
+
+          expect(fenced.call(reviewer_id: 'None')).to be(false)
+          expect(fenced.call(reviewer_id: 'Any')).to be(false)
+
+          expect(
+            fenced.call(reviewer_id: user2.id, sort: 'created_desc', approved_by_usernames: [user.username])
+          ).to be(false)
+        end
+
+        it 'executes when approvals force a GROUP BY' do
+          approvals_params = params.merge(sort: 'created_desc', approved_by_usernames: [user.username])
+
+          expect { described_class.new(user, approvals_params).execute.to_a }.not_to raise_error
+        end
+
+        it 'executes when a vote sort forces a GROUP BY', :aggregate_failures do
+          %w[popularity upvotes_desc downvotes_desc].each do |sort|
+            expect { described_class.new(user, params.merge(sort: sort)).execute.to_a }.not_to raise_error
+          end
+        end
+      end
+
       it 'filters by source project id' do
         params = { source_project_id: merge_request2.source_project_id }
 
         merge_requests = described_class.new(user, params).execute
 
         expect(merge_requests).to contain_exactly(merge_request1, merge_request2, merge_request3)
-      end
-
-      context 'filter by state event source' do
-        let(:params) { { merged_without_event_source: true } }
-
-        before do
-          create(:resource_state_event, merge_request: merge_request1, state: :merged)
-        end
-
-        it 'filters by resource_state_event' do
-          merge_requests = described_class.new(user, params).execute
-
-          expect(merge_requests).to contain_exactly(merge_request1)
-        end
       end
 
       it 'filters by state' do
@@ -662,17 +547,19 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
         end
       end
 
-      context 'filter by deployment' do
+      context 'when filtering by deployment' do
         let_it_be(:project_with_repo) { create(:project, :small_repo) }
 
         it 'returns the relevant merge requests' do
           deployment1 = create(
             :deployment,
+            deployable: nil,
             project: project_with_repo,
             sha: project_with_repo.commit.id
           )
           deployment2 = create(
             :deployment,
+            deployable: nil,
             project: project_with_repo,
             sha: project_with_repo.commit.id
           )
@@ -687,7 +574,10 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
 
         context 'when a deployment does not contain any merge requests' do
           it 'returns an empty result' do
-            params = { deployment_id: create(:deployment, project: project_with_repo, sha: project_with_repo.commit.sha).id }
+            deployment = create(
+              :deployment, deployable: nil, project: project_with_repo, sha: project_with_repo.commit.sha
+            )
+            params = { deployment_id: deployment.id }
             merge_requests = described_class.new(user, params).execute
 
             expect(merge_requests).to be_empty
@@ -695,10 +585,16 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
         end
       end
 
-      context 'filter by blob path' do
+      context 'when filtering by blob path' do
         let(:params) { { project_id: project_id, blob_path: blob_path } }
 
-        let_it_be(:merge_request) { create(:merge_request, :opened, source_project: project1, target_project: project1, source_branch: 'feature', target_branch: 'master') }
+        let_it_be(:merge_request) do
+          create(
+            :merge_request, :opened, source_project: project1, target_project: project1,
+            source_branch: 'feature', target_branch: 'master'
+          )
+        end
+
         let_it_be(:merge_request_diff) { create(:merge_request_diff, merge_request: merge_request) }
         let_it_be(:merge_request_diff_file) { create(:merge_request_diff_file, merge_request_diff: merge_request_diff) }
 
@@ -741,7 +637,7 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
         end
       end
 
-      context 'assignee filtering' do
+      context 'with assignee filtering' do
         let_it_be(:user3) { create(:user) }
 
         let(:issuables) { described_class.new(user, params).execute }
@@ -783,25 +679,31 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
           let(:expected_issuables) { [merge_request1, merge_request2, merge_request3] }
         end
 
-        context 'filtering by multiple assignee usernames' do
-          let(:merge_request1) { create(:merge_request, source_project: project1, source_branch: 'feature_x', target_branch: 'master') }
-          let(:merge_request2) { create(:merge_request, source_project: project1, source_branch: 'feature_y', target_branch: 'master') }
+        context 'when filtering by multiple assignee usernames' do
+          let(:user1_merge_request) do
+            create(:merge_request, source_project: project1, source_branch: 'feature_x', target_branch: 'master')
+          end
+
+          let(:user2_merge_request) do
+            create(:merge_request, source_project: project1, source_branch: 'feature_y', target_branch: 'master')
+          end
+
           let(:user1) { create(:user) }
           let(:user2) { create(:user) }
 
           before do
             project1.add_developer(user1)
             project1.add_developer(user2)
-            merge_request1.assignees = [user1]
-            merge_request2.assignees = [user2]
+            user1_merge_request.assignees = [user1]
+            user2_merge_request.assignees = [user2]
           end
 
           it 'returns merge requests that are assigned to any of the users' do
-            params = { or: { assignee_usernames: [user1.username, user2.username] }, project_id: project1.id }
+            params = { or: { assignee_username: [user1.username, user2.username] }, project_id: project1.id }
 
             merge_requests = described_class.new(user1, params).execute
 
-            expect(merge_requests).to contain_exactly(merge_request1, merge_request2)
+            expect(merge_requests).to contain_exactly(user1_merge_request, user2_merge_request)
           end
 
           it 'returns no merge requests when users do not have any assignments' do
@@ -817,19 +719,21 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
           context 'when using NOT filter' do
             it 'excludes merge requests assigned to any of the specified users' do
               params = { not: { assignee_username: [user1.username, user2.username] }, project_id: project1.id }
-              merge_request3 = create(:merge_request, source_project: project1)
+              unassigned_merge_request = create(:merge_request, source_project: project1)
 
               merge_requests = described_class.new(user, params).execute
 
-              expect(merge_requests).to contain_exactly(merge_request3)
-              expect(merge_requests).not_to include(merge_request1, merge_request2)
+              expect(merge_requests).to contain_exactly(unassigned_merge_request, merge_request1, merge_request2)
             end
           end
         end
 
-        context 'using a group handle' do
+        context 'when using a group handle' do
           let_it_be_with_reload(:issuable_parent) { create(:project) }
-          let_it_be(:issuable_attributes, freeze: false) { { source_project: issuable_parent, target_project: issuable_parent } }
+          let_it_be(:issuable_attributes, freeze: false) do
+            { source_project: issuable_parent, target_project: issuable_parent }
+          end
+
           let_it_be(:issuable_factory, freeze: false) { :merge_request }
           let_it_be(:factory_params, freeze: false) { [:simple, :unique_branches] }
           let_it_be(:search_params, freeze: false) { { project_id: issuable_parent.id } }
@@ -838,14 +742,14 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
         end
       end
 
-      context 'reviewer filtering' do
+      context 'with reviewer filtering' do
         subject { described_class.new(user, params).execute }
 
-        context 'by reviewer_id' do
+        context 'when filtering by reviewer_id' do
           let(:params) { { reviewer_id: user2.id } }
           let(:expected_mr) { [merge_request1, merge_request2] }
 
-          it { is_expected.to contain_exactly(*expected_mr) }
+          it { is_expected.to match_array(expected_mr) }
 
           context 'with reviewer state' do
             let(:params) { { reviewer_id: user2.id, review_state: 'requested_changes' } }
@@ -855,22 +759,22 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
               merge_request1.merge_request_reviewers.update_all(state: :requested_changes)
             end
 
-            it { is_expected.to contain_exactly(*expected_mr) }
+            it { is_expected.to match_array(expected_mr) }
           end
         end
 
-        context 'by NOT reviewer_id' do
+        context 'when filtering by NOT reviewer_id' do
           let(:params) { { not: { reviewer_id: user2.id } } }
           let(:expected_mr) { [merge_request3, merge_request4, merge_request5] }
 
-          it { is_expected.to contain_exactly(*expected_mr) }
+          it { is_expected.to match_array(expected_mr) }
         end
 
-        context 'by reviewer_username' do
+        context 'when filtering by reviewer_username' do
           let(:params) { { reviewer_username: user2.username } }
           let(:expected_mr) { [merge_request1, merge_request2] }
 
-          it { is_expected.to contain_exactly(*expected_mr) }
+          it { is_expected.to match_array(expected_mr) }
 
           context 'with review state' do
             let(:params) { { reviewer_username: user2.username, review_state: 'requested_changes' } }
@@ -880,7 +784,7 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
               merge_request1.merge_request_reviewers.update_all(state: :requested_changes)
             end
 
-            it { is_expected.to contain_exactly(*expected_mr) }
+            it { is_expected.to match_array(expected_mr) }
           end
 
           context 'with multiple review state' do
@@ -892,58 +796,67 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
               merge_request2.merge_request_reviewers.update_all(state: :reviewed)
             end
 
-            it { is_expected.to contain_exactly(*expected_mr) }
+            it { is_expected.to match_array(expected_mr) }
           end
         end
 
-        context 'by NOT reviewer_username' do
+        context 'when filtering by NOT reviewer_username' do
           let(:params) { { not: { reviewer_username: user2.username } } }
           let(:expected_mr) { [merge_request3, merge_request4, merge_request5] }
 
-          it { is_expected.to contain_exactly(*expected_mr) }
+          it { is_expected.to match_array(expected_mr) }
         end
 
-        context 'by reviewer_id=None' do
+        context 'when filtering by reviewer_id=None' do
           let(:params) { { reviewer_id: 'None' } }
           let(:expected_mr) { [merge_request4, merge_request5] }
 
-          it { is_expected.to contain_exactly(*expected_mr) }
+          it { is_expected.to match_array(expected_mr) }
         end
 
-        context 'by reviewer_id=Any' do
+        context 'when filtering by reviewer_id=Any' do
           let(:params) { { reviewer_id: 'Any' } }
           let(:expected_mr) { [merge_request1, merge_request2, merge_request3] }
 
-          it { is_expected.to contain_exactly(*expected_mr) }
+          it { is_expected.to match_array(expected_mr) }
         end
 
-        context 'by reviewer_id with unknown user' do
+        context 'when filtering by reviewer_id with unknown user' do
           let(:params) { { reviewer_id: 99999 } }
 
           it { is_expected.to be_empty }
         end
 
-        context 'by NOT reviewer_id with unknown user' do
+        context 'when filtering by NOT reviewer_id with unknown user' do
           let(:params) { { not: { reviewer_id: 99999 } } }
 
           it { is_expected.to be_empty }
         end
 
-        context 'by no review requested OR only reviewer' do
+        context 'when filtering by no review requested OR only reviewer' do
           let(:params) { { or: { reviewer_wildcard: 'none', only_reviewer_username: user2.username } } }
           let(:expected_mr) { [merge_request1, merge_request2, merge_request4, merge_request5] }
 
-          it { is_expected.to contain_exactly(*expected_mr) }
+          it { is_expected.to match_array(expected_mr) }
         end
 
-        context 'by no review requested OR only reviewer OR reviewers with state' do
-          let(:params) { { or: { reviewer_wildcard: 'none', only_reviewer_username: user2.username, review_states: %w[requested_changes] } } }
+        context 'when filtering by no review requested OR only reviewer OR reviewers with state' do
+          let(:params) do
+            {
+              or: {
+                reviewer_wildcard: 'none',
+                only_reviewer_username: user2.username,
+                review_states: %w[requested_changes]
+              }
+            }
+          end
+
           let(:expected_mr) { [merge_request1, merge_request2, merge_request4, merge_request5] }
 
-          it { is_expected.to contain_exactly(*expected_mr) }
+          it { is_expected.to match_array(expected_mr) }
         end
 
-        context 'by no review requested OR with reviewer states' do
+        context 'when filtering by no review requested OR with reviewer states' do
           let(:params) { { or: { reviewer_wildcard: 'none', review_states: %w[requested_changes reviewed] } } }
           let(:expected_mr) { [merge_request1, merge_request2, merge_request4, merge_request5] }
 
@@ -952,10 +865,10 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
             merge_request2.merge_request_reviewers.update_all(state: :reviewed)
           end
 
-          it { is_expected.to contain_exactly(*expected_mr) }
+          it { is_expected.to match_array(expected_mr) }
         end
 
-        context 'by more than a single reviewer with username' do
+        context 'when filtering by more than a single reviewer with username' do
           let_it_be(:merge_request6, freeze: false) do
             create(
               :merge_request, assignees: [user], author: user, reviewers: [user2, create(:user)],
@@ -967,11 +880,11 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
           let(:params) { { not: { only_reviewer: true, reviewer_username: user2.username } } }
           let(:expected_mr) { [merge_request3, merge_request6] }
 
-          it { is_expected.to contain_exactly(*expected_mr) }
+          it { is_expected.to match_array(expected_mr) }
         end
       end
 
-      context 'review state filtering' do
+      context 'with review state filtering' do
         let(:params) { { review_state: 'requested_changes' } }
         let(:expected_mr) { [merge_request1, merge_request3] }
 
@@ -982,7 +895,7 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
           merge_request3.merge_request_reviewers.update_all(state: :requested_changes)
         end
 
-        it { is_expected.to contain_exactly(*expected_mr) }
+        it { is_expected.to match_array(expected_mr) }
 
         context 'when ignoring a reviewer' do
           let(:params) { { review_state: 'requested_changes', ignored_reviewer_username: user2.username } }
@@ -991,7 +904,7 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
         end
       end
 
-      context 'multiple review state filtering' do
+      context 'with multiple review state filtering' do
         let(:params) { { review_states: %w[requested_changes reviewed] } }
         let(:expected_mr) { [merge_request1, merge_request2] }
 
@@ -1002,9 +915,9 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
           merge_request2.merge_request_reviewers.update_all(state: :requested_changes)
         end
 
-        it { is_expected.to contain_exactly(*expected_mr) }
+        it { is_expected.to match_array(expected_mr) }
 
-        context 'by NOT review_states' do
+        context 'when filtering by NOT review_states' do
           let(:params) { { not: { review_states: %w[requested_changes reviewed] } } }
           let(:expected_mr) { [merge_request3] }
 
@@ -1012,26 +925,31 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
             merge_request2.merge_request_reviewers.update_all(state: :reviewed)
           end
 
-          it { is_expected.to contain_exactly(*expected_mr) }
+          it { is_expected.to match_array(expected_mr) }
 
           context 'when ignoring a reviewer' do
-            let(:params) { { not: { review_states: %w[requested_changes reviewed] }, ignored_reviewer_username: user2.username } }
+            let(:params) do
+              {
+                not: { review_states: %w[requested_changes reviewed] },
+                ignored_reviewer_username: user2.username
+              }
+            end
 
-            it { is_expected.to contain_exactly(*expected_mr) }
+            it { is_expected.to match_array(expected_mr) }
           end
         end
       end
 
-      context 'assignee or reviewer filtering' do
+      context 'with assignee or reviewer filtering' do
         let(:params) { { assigned_user_id: user.id } }
         let(:expected_mrs) { [merge_request1, merge_request2, merge_request3] }
 
         subject { described_class.new(user, params).execute }
 
-        it { is_expected.to contain_exactly(*expected_mrs) }
+        it { is_expected.to match_array(expected_mrs) }
       end
 
-      context 'assignee or reviewer filtering with assigned_review_states' do
+      context 'with assignee or reviewer filtering with assigned_review_states' do
         let(:params) { { assigned_user_id: user.id, assigned_review_states: [:reviewed] } }
         let(:expected_mr) { [merge_request1, merge_request3] }
 
@@ -1041,10 +959,10 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
           merge_request1.merge_request_reviewers.update_all(state: :reviewed)
         end
 
-        it { is_expected.to contain_exactly(*expected_mr) }
+        it { is_expected.to match_array(expected_mr) }
       end
 
-      context 'assignee or reviewer filtering with reviewer_review_states' do
+      context 'with assignee or reviewer filtering with reviewer_review_states' do
         let(:params) { { assigned_user_id: user2.id, reviewer_review_states: [:reviewed] } }
         let(:expected_mr) { [merge_request1, merge_request3] }
 
@@ -1054,11 +972,18 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
           merge_request1.merge_request_reviewers.update_all(state: :reviewed)
         end
 
-        it { is_expected.to contain_exactly(*expected_mr) }
+        it { is_expected.to match_array(expected_mr) }
       end
 
-      context 'assignee or reviewer filtering with assigned_review_states and reviewer_review_states' do
-        let(:params) { { assigned_user_id: user.id, assigned_review_states: [:requested_changes], reviewer_review_states: [:reviewed] } }
+      context 'with assignee or reviewer filtering with assigned_review_states and reviewer_review_states' do
+        let(:params) do
+          {
+            assigned_user_id: user.id,
+            assigned_review_states: [:requested_changes],
+            reviewer_review_states: [:reviewed]
+          }
+        end
+
         let(:expected_mr) { [merge_request1, merge_request3] }
 
         subject { described_class.new(user, params).execute }
@@ -1068,11 +993,11 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
           merge_request3.merge_request_reviewers.update_all(state: :reviewed)
         end
 
-        it { is_expected.to contain_exactly(*expected_mr) }
+        it { is_expected.to match_array(expected_mr) }
       end
 
-      context 'filtering by group milestone' do
-        let(:group_milestone) { create(:milestone, group: group) }
+      context 'when filtering by group milestone' do
+        let_it_be(:group_milestone) { create(:milestone, group: group) }
 
         before do
           merge_request1.update!(milestone: group_milestone)
@@ -1087,7 +1012,7 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
           expect(merge_requests).to contain_exactly(merge_request1, merge_request2)
         end
 
-        context 'using NOT' do
+        context 'when using NOT' do
           let(:params) { { not: { milestone_title: group_milestone.title } } }
 
           it 'returns MRs not assigned to that group milestone' do
@@ -1098,7 +1023,7 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
         end
       end
 
-      context 'filtering by approved by username' do
+      context 'when filtering by approved by username' do
         let(:params) { { approved_by_usernames: user2.username } }
 
         where(:sort) { [nil] + %w[milestone merged_at merged_at_desc closed_at closed_at_desc] }
@@ -1116,7 +1041,7 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
           end
         end
 
-        context 'not filter' do
+        context 'with not filter' do
           let(:params) { { not: { approved_by_usernames: user2.username } } }
 
           it 'returns merge requests not approved by that user' do
@@ -1141,7 +1066,7 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
         end
       end
 
-      context 'filtering by approved by user ID' do
+      context 'when filtering by approved by user ID' do
         let(:params) { { approved_by_ids: user2.id } }
 
         before do
@@ -1164,7 +1089,7 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
           end
         end
 
-        context 'combined with search and CTE optimisation' do
+        context 'when combined with search and CTE optimisation' do
           # Regression for PG::GroupingError when approved_by + search wraps the
           # relation in a CTE - the outer GROUP BY must cover every issuable column.
           it 'does not raise when approved_by_usernames=<username> and search are combined' do
@@ -1201,10 +1126,10 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
         end
       end
 
-      context 'filtering by created_at/updated_at' do
+      context 'when filtering by created_at/updated_at' do
         let_it_be(:new_project) { create(:project, forked_from_project: project1) }
 
-        let!(:new_merge_request) do
+        let_it_be(:new_merge_request) do
           create(
             :merge_request,
             :simple,
@@ -1216,7 +1141,7 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
           )
         end
 
-        let!(:old_merge_request) do
+        let_it_be(:old_merge_request) do
           create(
             :merge_request,
             :simple,
@@ -1290,7 +1215,7 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
         end
       end
 
-      context 'filtering by the merge request deployments' do
+      context 'when filtering by the merge request deployments' do
         let_it_be(:gstg) { create(:environment, project: project4, name: 'gstg') }
         let_it_be(:gprd) { create(:environment, project: project4, name: 'gprd') }
 
@@ -1414,8 +1339,13 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
         expect { merge_requests.load }.not_to raise_error
       end
 
-      context 'filtering by search text' do
-        let!(:merge_request6) { create(:merge_request, source_project: project1, target_project: project1, source_branch: 'tanuki-branch', title: 'tanuki') }
+      context 'when filtering by search text' do
+        let!(:merge_request6) do
+          create(
+            :merge_request, source_project: project1, target_project: project1, source_branch: 'tanuki-branch',
+            title: 'tanuki'
+          )
+        end
 
         let(:params) { { project_id: project1.id, search: 'tanuki' } }
 
@@ -1451,9 +1381,10 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
       end
     end
 
-    context 'external authorization' do
+    context 'with external authorization' do
       it_behaves_like 'a finder with external authorization service' do
-        let!(:subject) { create(:merge_request, source_project: project) }
+        subject! { create(:merge_request, source_project: project) }
+
         let(:execute) { described_class.new(user).execute }
         let(:project_execute) { described_class.new(user, project_id: project.id).execute }
       end
@@ -1471,11 +1402,11 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
 
     let(:merge_requests) { described_class.new(user, {}).execute }
 
-    let!(:mr_public) { create(:merge_request, source_project: public_project) }
-    let!(:mr_private) { create(:merge_request, source_project: private_project) }
-    let!(:mr_internal) { create(:merge_request, source_project: internal) }
-    let!(:mr_private_repo_access) { create(:merge_request, source_project: public_with_private_repo) }
-    let!(:mr_internal_private_repo_access) { create(:merge_request, source_project: internal_with_private_repo) }
+    let_it_be(:mr_public) { create(:merge_request, source_project: public_project) }
+    let_it_be(:mr_private) { create(:merge_request, source_project: private_project) }
+    let_it_be(:mr_internal) { create(:merge_request, source_project: internal) }
+    let_it_be(:mr_private_repo_access) { create(:merge_request, source_project: public_with_private_repo) }
+    let_it_be(:mr_internal_private_repo_access) { create(:merge_request, source_project: internal_with_private_repo) }
 
     context 'with admin user' do
       let_it_be_with_reload(:user) { create(:user, :admin) }
@@ -1516,6 +1447,16 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
       it 'returns only public merge requests' do
         expect(merge_requests).to eq([mr_public])
       end
+
+      context 'when added to the internal project as a planner' do
+        before do
+          internal.add_planner(user)
+        end
+
+        it 'returns merge requests from the internal project' do
+          expect(merge_requests).to eq([mr_internal, mr_public])
+        end
+      end
     end
 
     context 'with authenticated user' do
@@ -1523,12 +1464,20 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
         expect(merge_requests).to eq([mr_internal, mr_public])
       end
 
-      context 'being added to the private project' do
+      context 'when being added to the private project' do
         context 'as a guest' do
           before_all { private_project.add_guest(user) }
 
           it 'does not return merge requests from the private project' do
             expect(merge_requests).to eq([mr_internal, mr_public])
+          end
+        end
+
+        context 'as a planner' do
+          before_all { private_project.add_planner(user) }
+
+          it 'returns merge requests from the private project' do
+            expect(merge_requests).to eq([mr_internal, mr_private, mr_public])
           end
         end
 
@@ -1541,7 +1490,28 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
         end
       end
 
-      context 'being added to the public project with private repo access' do
+      context 'when being added to a private project that limits merge requests to members' do
+        let_it_be(:project_with_private_mrs) { create(:project, :private, :merge_requests_private) }
+        let_it_be(:mr_private_feature) { create(:merge_request, source_project: project_with_private_mrs) }
+
+        context 'as a planner' do
+          before_all { project_with_private_mrs.add_planner(user) }
+
+          it 'does not return merge requests from the project' do
+            expect(merge_requests).to eq([mr_internal, mr_public])
+          end
+        end
+
+        context 'as a reporter' do
+          before_all { project_with_private_mrs.add_reporter(user) }
+
+          it 'returns merge requests from the project' do
+            expect(merge_requests).to eq([mr_private_feature, mr_internal, mr_public])
+          end
+        end
+      end
+
+      context 'when being added to the public project with private repo access' do
         context 'as a guest' do
           before_all { public_with_private_repo.add_guest(user) }
 
@@ -1559,7 +1529,7 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
         end
       end
 
-      context 'being added to the internal project with private repo access' do
+      context 'when being added to the internal project with private repo access' do
         context 'as a guest' do
           before_all { internal_with_private_repo.add_guest(user) }
 
@@ -1582,7 +1552,12 @@ RSpec.describe MergeRequestsFinder, feature_category: :code_review_workflow do
       let_it_be_with_reload(:user) { create(:user) }
       let_it_be(:project) { create(:project, :small_repo) }
       let_it_be(:labels) { create_list(:label, 2, project: project) }
-      let_it_be(:merge_requests) { create_list(:merge_request, 4, :unique_branches, author: user, target_project: project, source_project: project, labels: labels) }
+      let_it_be(:merge_requests) do
+        create_list(
+          :merge_request, 4, :unique_branches, author: user, target_project: project, source_project: project,
+          labels: labels
+        )
+      end
 
       before_all do
         project.add_developer(user)

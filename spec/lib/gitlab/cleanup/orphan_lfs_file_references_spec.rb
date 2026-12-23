@@ -6,24 +6,26 @@ RSpec.describe Gitlab::Cleanup::OrphanLfsFileReferences, feature_category: :sour
   include ProjectForksHelper
 
   let(:null_logger) { Logger.new('/dev/null') }
-  let(:project) { create(:project, :repository, lfs_enabled: true) }
-  let(:lfs_object) { create(:lfs_object) }
 
-  let!(:invalid_reference) { create(:lfs_objects_project, project: project, lfs_object: lfs_object) }
+  let_it_be(:project) { create(:project, :repository, lfs_enabled: true) }
+  let_it_be(:lfs_object) { create(:lfs_object) }
+  let_it_be(:invalid_reference) { create(:lfs_objects_project, project: project, lfs_object: lfs_object) }
+
+  let_it_be(:valid_lfs_object) do
+    oid = project.repository.gitaly_blob_client.get_all_lfs_pointers.first.lfs_oid
+    create(:lfs_object, oid: oid)
+  end
+
+  let_it_be(:valid_reference) { create(:lfs_objects_project, project: project, lfs_object: valid_lfs_object) }
 
   subject(:service) { described_class.new(project, logger: null_logger, dry_run: dry_run) }
 
   before do
     allow(null_logger).to receive(:info)
-
     allow(Gitlab.config.lfs).to receive(:enabled).and_return(true)
-
-    oid = project.repository.gitaly_blob_client.get_all_lfs_pointers.first.lfs_oid
-    lfs_object2 = create(:lfs_object, oid: oid)
-    create(:lfs_objects_project, project: project, lfs_object: lfs_object2)
   end
 
-  context 'dry run' do
+  context 'with dry run' do
     let(:dry_run) { true }
 
     context 'when orphan OIDs span multiple slices' do
@@ -64,7 +66,7 @@ RSpec.describe Gitlab::Cleanup::OrphanLfsFileReferences, feature_category: :sour
     end
   end
 
-  context 'regular run' do
+  context 'with regular run' do
     let(:dry_run) { false }
 
     it 'prints messages and deletes invalid reference' do
@@ -80,10 +82,10 @@ RSpec.describe Gitlab::Cleanup::OrphanLfsFileReferences, feature_category: :sour
 
     context 'with multiple orphan OID slices' do
       let(:oid_batch_size) { 2 }
-      let(:additional_lfs_objects) { create_list(:lfs_object, 2) }
+      let_it_be(:additional_lfs_objects) { create_list(:lfs_object, 2) }
       let(:orphan_oids) { [lfs_object.oid, *additional_lfs_objects.map(&:oid)] }
 
-      let!(:additional_references) do
+      let_it_be(:additional_references) do
         additional_lfs_objects.map do |additional_lfs_object|
           create(:lfs_objects_project, project: project, lfs_object: additional_lfs_object)
         end
@@ -170,11 +172,11 @@ RSpec.describe Gitlab::Cleanup::OrphanLfsFileReferences, feature_category: :sour
       service.run!
     end
 
-    context 'LFS object is in design repository' do
+    context 'when LFS object is in design repository' do
       before do
-        expect(project.design_repository).to receive(:exists?).and_return(true)
+        expect(DesignManagement.repository_for(project)).to receive(:exists?).and_return(true)
 
-        stub_lfs_pointers(project.design_repository, lfs_object.oid)
+        stub_lfs_pointers(DesignManagement.repository_for(project), lfs_object.oid)
       end
 
       it 'is not removed', :aggregate_failures do
@@ -184,7 +186,7 @@ RSpec.describe Gitlab::Cleanup::OrphanLfsFileReferences, feature_category: :sour
       end
     end
 
-    context 'LFS object is in wiki repository' do
+    context 'when LFS object is in wiki repository' do
       before do
         expect(project.wiki.repository).to receive(:exists?).and_return(true)
 
@@ -199,8 +201,8 @@ RSpec.describe Gitlab::Cleanup::OrphanLfsFileReferences, feature_category: :sour
     end
   end
 
-  context 'LFS for project snippets' do
-    let(:snippet) { create(:project_snippet) }
+  context 'with LFS for project snippets' do
+    let(:snippet) { create(:project_snippet, project: project) }
 
     it 'is disabled' do
       # Support project snippets here before enabling LFS for them

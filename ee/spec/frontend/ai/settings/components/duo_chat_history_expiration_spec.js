@@ -73,14 +73,24 @@ describe('DuoChatHistoryExpirationForm', () => {
   });
 
   describe('computed properties', () => {
-    it('displays singular form when days is 1', () => {
-      wrapper = createComponent({ duoChatExpirationDays: 1 });
-      expect(findDaysText().text()).toBe('day');
+    describe('when days is 1', () => {
+      beforeEach(() => {
+        wrapper = createComponent({ duoChatExpirationDays: 1 });
+      });
+
+      it('displays singular form', () => {
+        expect(findDaysText().text()).toBe('day');
+      });
     });
 
-    it('displays plural form when days is greater than 1', () => {
-      wrapper = createComponent({ duoChatExpirationDays: 2 });
-      expect(findDaysText().text()).toBe('days');
+    describe('when days is greater than 1', () => {
+      beforeEach(() => {
+        wrapper = createComponent({ duoChatExpirationDays: 2 });
+      });
+
+      it('displays plural form', () => {
+        expect(findDaysText().text()).toBe('days');
+      });
     });
   });
 
@@ -89,14 +99,18 @@ describe('DuoChatHistoryExpirationForm', () => {
       wrapper = createComponent();
     });
 
-    it('emits the `change-expiration-days` event when days input changes correctly as a number', () => {
-      findFormInput().vm.$emit('change', '20');
-      expect(wrapper.emitted('change-expiration-days')[0][0]).toBe(20);
+    describe('when days input changes correctly as a number', () => {
+      it('emits the `change-expiration-days` event', () => {
+        findFormInput().vm.$emit('change', '20');
+        expect(wrapper.emitted('change-expiration-days')[0][0]).toBe(20);
+      });
     });
 
-    it('emits the `change-expiration-column` event when radio selection changes', () => {
-      findFormRadioGroup().vm.$emit('change', 'changed_at');
-      expect(wrapper.emitted('change-expiration-column')[0][0]).toBe('changed_at');
+    describe('when radio selection changes', () => {
+      it('emits the `change-expiration-column` event', () => {
+        findFormRadioGroup().vm.$emit('change', 'changed_at');
+        expect(wrapper.emitted('change-expiration-column')[0][0]).toBe('changed_at');
+      });
     });
   });
 });

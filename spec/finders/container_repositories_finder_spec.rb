@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe ContainerRepositoriesFinder do
+RSpec.describe ContainerRepositoriesFinder, feature_category: :container_registry do
   let_it_be(:reporter) { create(:user) }
   let_it_be(:guest) { create(:user) }
 
@@ -12,11 +12,13 @@ RSpec.describe ContainerRepositoriesFinder do
 
   let(:params) { {} }
 
-  before do
-    project.project_feature.update!(container_registry_access_level: ProjectFeature::PRIVATE)
-
+  before_all do
     group.add_reporter(reporter)
     project.add_reporter(reporter)
+  end
+
+  before do
+    project.project_feature.update!(container_registry_access_level: ProjectFeature::PRIVATE)
   end
 
   shared_examples 'with name search' do
@@ -46,6 +48,11 @@ RSpec.describe ContainerRepositoriesFinder do
       create(:container_repository, name: 'foo', project: project, created_at: 1.hour.ago, updated_at: 1.hour.ago)
     end
 
+    before_all do
+      group.add_reporter(reporter)
+      project.add_reporter(reporter)
+    end
+
     [:created_desc, :updated_asc, :name_desc].each do |order|
       context "with sort set to #{order}" do
         let(:params) { { sort: order } }
@@ -65,7 +72,7 @@ RSpec.describe ContainerRepositoriesFinder do
 
   describe '#execute' do
     context 'with authorized user' do
-      subject { described_class.new(user: reporter, subject: subject_object, params: params).execute }
+      subject(:result) { described_class.new(user: reporter, subject: subject_object, params: params).execute }
 
       context 'when subject_type is group' do
         let(:subject_object) { group }
@@ -109,7 +116,7 @@ RSpec.describe ContainerRepositoriesFinder do
       context 'with invalid subject_type' do
         let(:subject_object) { "invalid type" }
 
-        it { expect { subject }.to raise_exception('invalid subject_type') }
+        it { expect { result }.to raise_exception('invalid subject_type') }
       end
     end
 

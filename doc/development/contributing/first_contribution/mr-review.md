@@ -7,7 +7,8 @@ title: Create a merge request
 
 Now you're ready to push changes from the community fork to the main GitLab repository!
 
-[View an interactive demo of this step](https://gitlab.navattic.com/tu5n0haw).
+For a click-through demo, see [First contribution: creating a merge request](https://click-through-demo-generator-v-2-d63870.gitlab.io/demos/first-contribution-merge-request/).
+<!-- Demo published on 2026-12-17 -->
 
 1. Go to [the community fork on GitLab.com](https://gitlab.com/gitlab-community/gitlab-org/gitlab).
    You should see a message like this one:

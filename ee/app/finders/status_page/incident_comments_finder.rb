@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require_dependency 'gitlab/status_page'
-
 # Retrieves Notes specifically for the Status Page
 # which are rendered as comments.
 #

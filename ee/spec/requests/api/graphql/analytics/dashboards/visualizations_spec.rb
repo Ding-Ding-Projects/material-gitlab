@@ -3,7 +3,7 @@
 require 'spec_helper'
 require 'rspec-parameterized'
 
-RSpec.describe 'Query.project(id).dashboards.panels(id).visualization', feature_category: :product_analytics do
+RSpec.describe 'Query.project(id).dashboards.panels(id).visualization', feature_category: :custom_dashboards_foundation do
   include GraphqlHelpers
 
   let_it_be(:user) { create(:user) }
@@ -57,6 +57,8 @@ RSpec.describe 'Query.project(id).dashboards.panels(id).visualization', feature_
       using RSpec::Parameterized::TableSyntax
 
       before do
+        # These panels belong to the legacy copy, which Explore hides.
+        stub_feature_flags(explore_analytics_dashboards: false)
         allow(Gitlab::ClickHouse).to receive(:globally_enabled_for_analytics?).and_return(true)
         allow(Ability).to receive(:allowed?).and_call_original
         allow(Ability).to receive(:allowed?)

@@ -30,9 +30,9 @@ RSpec.describe Projects::Security::ConfigurationPresenter, feature_category: :so
         )
       end
 
-      let!(:build_sast) { create(:ci_build, :sast, name: 'semgrep-sast', pipeline: pipeline) }
-      let!(:build_dast) { create(:ci_build, :dast, pipeline: pipeline) }
-      let!(:build_license_scanning) { create(:ci_build, :license_scanning, pipeline: pipeline) }
+      let_it_be(:build_sast) { create(:ci_build, :sast, name: 'semgrep-sast', pipeline: pipeline) }
+      let_it_be(:build_dast) { create(:ci_build, :dast, pipeline: pipeline) }
+      let_it_be(:build_license_scanning) { create(:ci_build, :license_scanning, pipeline: pipeline) }
 
       it 'includes links to auto devops and secure product docs' do
         expect(html_data[:auto_devops_help_page_path]).to eq(help_page_path('topics/autodevops/_index.md'))
@@ -63,8 +63,8 @@ RSpec.describe Projects::Security::ConfigurationPresenter, feature_category: :so
 
       context 'with group_full_path value' do
         context 'when project has root group' do
-          let_it_be(:parent) { create(:group) }
-          let_it_be(:project) { create(:project, namespace: parent) }
+          let(:parent) { build_stubbed(:group) }
+          let(:project) { build_stubbed(:project, namespace: parent) }
 
           it 'includes a link to group_full_path' do
             expect(html_data[:group_full_path]).to eq(parent.full_path)
@@ -72,8 +72,8 @@ RSpec.describe Projects::Security::ConfigurationPresenter, feature_category: :so
         end
 
         context 'when project is under a user namespace' do
-          let_it_be(:parent) { create(:user_namespace) }
-          let_it_be(:project) { create(:project, namespace: parent) }
+          let(:parent) { build_stubbed(:user_namespace) }
+          let(:project) { build_stubbed(:project, namespace: parent) }
 
           it 'returns nil' do
             expect(html_data[:group_full_path]).to be_nil
@@ -83,8 +83,8 @@ RSpec.describe Projects::Security::ConfigurationPresenter, feature_category: :so
 
       context 'with scan profiles permissions' do
         context 'when project has root group' do
-          let_it_be(:parent) { create(:group) }
-          let_it_be(:project) { create(:project, namespace: parent) }
+          let(:parent) { build_stubbed(:group) }
+          let(:project) { build_stubbed(:project, namespace: parent) }
 
           where(:has_permission, :result) do
             true  | true
@@ -93,26 +93,22 @@ RSpec.describe Projects::Security::ConfigurationPresenter, feature_category: :so
 
           with_them do
             before do
-              allow_next_instance_of(described_class) do |presenter|
-                allow(presenter).to receive(:can?).and_return(false) # default stub for any other permission checks
-                allow(presenter).to receive(:can?).with(anything, :apply_security_scan_profiles, project).and_return(has_permission)
-              end
+              stub_ability(current_user, project, apply_security_scan_profiles: has_permission)
             end
 
+            # to_h holds the same value, without the EE data attributes that run real policy checks.
             it 'returns expected permission result for can_apply_profiles' do
-              expect(html_data[:can_apply_profiles]).to eq(result)
+              expect(presenter.to_h[:can_apply_profiles]).to eq(result)
             end
           end
         end
 
         context 'when project is under a user namespace' do
-          let_it_be(:parent) { create(:user_namespace) }
-          let_it_be(:project) { create(:project, namespace: parent) }
+          let(:parent) { build_stubbed(:user_namespace) }
+          let(:project) { build_stubbed(:project, namespace: parent) }
 
           before do
-            allow_next_instance_of(described_class) do |presenter|
-              allow(presenter).to receive(:can?).and_return(true)
-            end
+            stub_ability(current_user, project, apply_security_scan_profiles: true)
           end
 
           it 'always returns false' do
@@ -123,8 +119,8 @@ RSpec.describe Projects::Security::ConfigurationPresenter, feature_category: :so
 
       context 'with attributes permissions' do
         context 'when project has root group' do
-          let_it_be(:parent) { create(:group) }
-          let_it_be(:project) { create(:project, namespace: parent) }
+          let(:parent) { build_stubbed(:group) }
+          let(:project) { build_stubbed(:project, namespace: parent) }
 
           where(:permission, :field, :has_permission, :result) do
             :read_security_attribute   | :can_read_attributes   | true  | true
@@ -135,10 +131,7 @@ RSpec.describe Projects::Security::ConfigurationPresenter, feature_category: :so
 
           with_them do
             before do
-              allow_next_instance_of(described_class) do |presenter|
-                allow(presenter).to receive(:can?).and_return(false) # default stub for any other permission checks
-                allow(presenter).to receive(:can?).with(anything, permission, parent).and_return(has_permission)
-              end
+              stub_ability(current_user, project, permission => has_permission)
             end
 
             it 'returns expected permission result' do
@@ -148,16 +141,14 @@ RSpec.describe Projects::Security::ConfigurationPresenter, feature_category: :so
         end
 
         context 'when project is under a user namespace' do
-          let_it_be(:parent) { create(:user_namespace) }
-          let_it_be(:project) { create(:project, namespace: parent) }
+          let(:parent) { build_stubbed(:user_namespace) }
+          let(:project) { build_stubbed(:project, namespace: parent) }
 
           where(:field) { [:can_read_attributes, :can_manage_attributes] }
 
           with_them do
             before do
-              allow_next_instance_of(described_class) do |presenter|
-                allow(presenter).to receive(:can?).and_return(true)
-              end
+              stub_ability(current_user, project, read_security_attribute: true, admin_security_attributes: true)
             end
 
             it 'always returns false' do
@@ -181,11 +172,11 @@ RSpec.describe Projects::Security::ConfigurationPresenter, feature_category: :so
 
         with_them do
           before do
-            allow_next_instance_of(described_class) do |presenter|
-              allow(presenter).to receive(:can?).and_return(is_admin)
-              allow(presenter).to receive(:archived?).and_return(archived)
-              allow(presenter).to receive(:feature_available?).and_return(feature_available)
-            end
+            stub_ability(current_user, presenter, admin_security_testing: is_admin)
+            allow(presenter).to receive_messages(
+              self_or_ancestors_archived?: archived,
+              feature_available?: feature_available
+            )
           end
 
           it 'includes can_enable_auto_devops' do
@@ -237,10 +228,8 @@ RSpec.describe Projects::Security::ConfigurationPresenter, feature_category: :so
       end
 
       context 'when the job has more than one report' do
-        let(:features) { Gitlab::Json.parse(html_data[:features]) }
-        let(:project) { create(:project, :repository) }
-
-        let(:pipeline) do
+        let_it_be(:project) { create(:project, :repository) }
+        let_it_be(:pipeline) do
           create(
             :ci_pipeline,
             project: project,
@@ -249,11 +238,16 @@ RSpec.describe Projects::Security::ConfigurationPresenter, feature_category: :so
           )
         end
 
-        let!(:artifacts) do
+        let_it_be(:build_sast) { create(:ci_build, :sast, name: 'semgrep-sast', pipeline: pipeline) }
+        let_it_be(:build_dast) { create(:ci_build, :dast, pipeline: pipeline) }
+        let_it_be(:build_license_scanning) { create(:ci_build, :license_scanning, pipeline: pipeline) }
+
+        let(:features) { Gitlab::Json.parse(html_data[:features]) }
+        let(:artifacts) do
           { artifacts: { reports: { annotations: ['gl-other-report.json'], sast: ['gl-sast-report.json'] } } }
         end
 
-        let!(:complicated_job) { build_stubbed(:ci_build, name: 'semgrep-sast', options: artifacts) }
+        let(:complicated_job) { build_stubbed(:ci_build, name: 'semgrep-sast', options: artifacts) }
 
         before do
           allow_next_instance_of(::Security::SecurityJobsFinder) do |finder|
@@ -290,9 +284,9 @@ RSpec.describe Projects::Security::ConfigurationPresenter, feature_category: :so
       end
 
       context "while retrieving information about gitlab ci file" do
-        let(:project) { create(:project, :repository) }
-
         context 'when a .gitlab-ci.yml file exists' do
+          let(:project) { create(:project, :repository) }
+
           let!(:ci_config) do
             project.repository.create_file(
               project.creator,
@@ -320,7 +314,7 @@ RSpec.describe Projects::Security::ConfigurationPresenter, feature_category: :so
     end
 
     context 'when the project is empty' do
-      let(:project) { create(:project) }
+      let(:project) { build_stubbed(:project) }
 
       it 'includes a blank gitlab_ci history path' do
         expect(html_data[:gitlab_ci_history_path]).to eq('')
@@ -350,9 +344,9 @@ RSpec.describe Projects::Security::ConfigurationPresenter, feature_category: :so
         )
       end
 
-      let!(:build_sast) { create(:ci_build, :sast, name: 'semgrep-sast', pipeline: pipeline, status: 'success') }
-      let!(:build_dast) { create(:ci_build, :dast, pipeline: pipeline, status: 'success') }
-      let!(:ci_build) { create(:ci_build, :secret_detection, pipeline: pipeline, status: 'pending') }
+      let_it_be(:build_sast) { create(:ci_build, :sast, name: 'semgrep-sast', pipeline: pipeline, status: 'success') }
+      let_it_be(:build_dast) { create(:ci_build, :dast, pipeline: pipeline, status: 'success') }
+      let_it_be(:ci_build) { create(:ci_build, :secret_detection, pipeline: pipeline, status: 'pending') }
 
       it 'reports that auto devops is enabled' do
         expect(html_data[:auto_devops_enabled]).to be_truthy
@@ -426,7 +420,7 @@ RSpec.describe Projects::Security::ConfigurationPresenter, feature_category: :so
     end
 
     describe 'secret_push_protection' do
-      let_it_be(:project) { create(:project, :repository) }
+      let(:project) { build_stubbed(:project) }
       let(:features) { Gitlab::Json.parse(html_data[:features]) }
 
       it 'feature includes secret_push_protection' do
@@ -434,6 +428,15 @@ RSpec.describe Projects::Security::ConfigurationPresenter, feature_category: :so
 
         feature = features.find { |scan| scan["type"] == 'secret_push_protection' }
         expect(feature).not_to be_nil
+      end
+    end
+
+    context 'with flow-backed scanners' do
+      let(:project) { build_stubbed(:project) }
+
+      it 'does not list them, because scan profiles enable them' do
+        expect(Gitlab::Json.parse(html_data[:features]).pluck('type'))
+          .not_to include(*Enums::Security::FLOW_BACKED_SCAN_TYPES)
       end
     end
 

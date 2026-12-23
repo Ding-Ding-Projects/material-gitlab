@@ -2,17 +2,34 @@
 
 module Ci
   class RetryJobService < ::BaseService
-    include Gitlab::Utils::StrongMemoize
     include Gitlab::InternalEventsTracking
+    include Ci::JobRateLimitable
+
+    # @rate_limit - false for internal callers (auto-retry, auto-rollback, the play
+    #   fallback) so system-started retries are never throttled or double-counted
+    # @auto_retry - true when Ci::Build automatically retries a failed job
+    def initialize(project, user = nil, params = {})
+      super
+      @rate_limit = params.fetch(:rate_limit, true)
+      @auto_retry = params.fetch(:auto_retry, false)
+    end
 
     def execute(job, variables: [], inputs: {})
+      throttled_response = rate_limited_response(job)
+      return throttled_response if throttled_response
+
       if job.retryable?
+        limits_result = Ci::JobVariables::ValidateLimitsService.new(project, variables).execute
+        return limits_result if limits_result.error?
+
         processed_inputs = process_job_inputs(job, inputs)
         return processed_inputs if processed_inputs.error?
 
-        new_job = retry_job(job, variables: variables, inputs: processed_inputs.payload[:inputs])
+        filtered_inputs = processed_inputs.payload[:inputs]
+        new_inputs = filtered_inputs if inputs.present?
+        new_job = retry_job(job, variables: variables, inputs: new_inputs)
 
-        track_retry_with_new_input_values(processed_inputs.payload[:inputs])
+        track_retry_with_new_input_values(filtered_inputs)
 
         ServiceResponse.success(payload: { job: new_job })
       else
@@ -23,13 +40,16 @@ module Ci
       end
     end
 
-    def clone!(job, variables: [], inputs: {}, enqueue_if_actionable: false, start_pipeline: false)
+    def clone!(job, variables: [], inputs: nil, enqueue_if_actionable: false, start_pipeline: false)
       # Cloning a job requires a strict type check to ensure
       # the attributes being used for the clone are taken straight
       # from the model and not overridden by other abstractions.
       raise TypeError unless job.instance_of?(Ci::Build) || job.instance_of?(Ci::Bridge)
 
       pipeline = job.pipeline
+      # Without this, saving the clone loads a second project instance, and
+      # pipeline processing re-reads its settings, routes and namespace.
+      pipeline.project = job.project
 
       check_access!(job, variables: variables)
       variables = ensure_project_id!(variables)
@@ -43,9 +63,7 @@ module Ci
       # `new_job.reset` in `start_pipeline` drops that association cache.
       job_definition = new_job.association(:job_definition).target
 
-      if enqueue_if_actionable && new_job.action?
-        new_job.set_enqueue_immediately!
-      end
+      new_job.set_enqueue_immediately! if enqueue_if_actionable && new_job.action?
 
       start_pipeline_proc = -> { start_pipeline(pipeline, new_job, job_definition) } if start_pipeline
 
@@ -80,6 +98,20 @@ module Ci
 
     private
 
+    def rate_limit?
+      @rate_limit
+    end
+
+    def auto_retry?
+      @auto_retry
+    end
+
+    def rate_limited_response(job)
+      job_rate_limited_response(
+        job, key: :job_retry, per_project_key: :job_retry_per_project, log_message: 'Job retry rate limit exceeded'
+      )
+    end
+
     def ensure_project_id!(variables)
       variables.map do |variables|
         variables.merge(project_id: project.id)
@@ -88,7 +120,7 @@ module Ci
 
     def check_assignable_runners!(job); end
 
-    def retry_job(job, variables: [], inputs: {})
+    def retry_job(job, variables:, inputs:)
       clone!(job, variables: variables, inputs: inputs, enqueue_if_actionable: true,
         start_pipeline: true).tap do |new_job|
         check_assignable_runners!(new_job) if new_job.is_a?(Ci::Build)
@@ -104,13 +136,16 @@ module Ci
     end
 
     def check_access!(job, variables: [])
-      unless can?(current_user, :retry_job, job)
+      raise Gitlab::Access::AccessDeniedError, '403 Forbidden' unless Ability.allowed?(current_user, :retry_job, job)
+
+      # On a composite token request, the retried job would run as the scoped human alone, without the service account.
+      if ::Gitlab::Auth::Identity.scoped_by_composite_token?(current_user)
         raise Gitlab::Access::AccessDeniedError, '403 Forbidden'
       end
 
-      if variables.present? && !can?(current_user, :set_pipeline_variables, project)
-        raise Gitlab::Access::AccessDeniedError, '403 Forbidden'
-      end
+      return if variables.blank? || Ability.allowed?(current_user, :set_pipeline_variables, project)
+
+      raise Gitlab::Access::AccessDeniedError, '403 Forbidden'
     end
 
     def start_pipeline(pipeline, new_job, job_definition)
@@ -118,6 +153,7 @@ module Ci
       new_job.reset
       new_job.pipeline = pipeline
       new_job.project = project
+      new_job.user = current_user
       # The definition row is immutable and shared with the source job, so it
       # can be re-attached after the reset dropped the association cache.
       new_job.association(:job_definition).target = job_definition if job_definition

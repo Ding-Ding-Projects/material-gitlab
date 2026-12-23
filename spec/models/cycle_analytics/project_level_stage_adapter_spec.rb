@@ -2,10 +2,10 @@
 
 require 'spec_helper'
 
-RSpec.describe CycleAnalytics::ProjectLevelStageAdapter, type: :model do
+RSpec.describe CycleAnalytics::ProjectLevelStageAdapter, feature_category: :value_stream_management do
   let_it_be(:stage_name) { :review } # pre-defined, default stage
   let_it_be(:merge_request) do
-    create(:merge_request, created_at: 5.hours.ago).tap do |mr|
+    create(:merge_request, :skip_diff_creation, created_at: 5.hours.ago).tap do |mr|
       mr.metrics.update!(merged_at: mr.created_at + 1.hour)
     end
   end
@@ -24,18 +24,20 @@ RSpec.describe CycleAnalytics::ProjectLevelStageAdapter, type: :model do
     freeze_time { example.run }
   end
 
-  subject { described_class.new(stage, from: 1.month.ago, to: Time.zone.now, current_user: merge_request.author) }
+  subject(:adapter) do
+    described_class.new(stage, from: 1.month.ago, to: Time.zone.now, current_user: merge_request.author)
+  end
 
   it 'calculates median' do
-    expect(subject.median).to be_within(1.hour).of(0.5)
+    expect(adapter.median).to be_within(1.hour).of(0.5)
   end
 
   it 'lists events' do
-    expect(subject.events.size).to eq(1)
-    expect(subject.events.first[:title]).to eq(merge_request.title)
+    expect(adapter.events.size).to eq(1)
+    expect(adapter.events.first[:title]).to eq(merge_request.title)
   end
 
   it 'presents the data as json' do
-    expect(subject.as_json).to include({ title: 'Review', value: 1.hour })
+    expect(adapter.as_json).to include({ title: 'Review', value: 1.hour })
   end
 end

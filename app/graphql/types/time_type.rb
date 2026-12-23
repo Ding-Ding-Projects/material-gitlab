@@ -11,7 +11,7 @@ module Types
       See `https://www.iso.org/iso-8601-date-and-time-format.html`.
     DESC
 
-    def self.coerce_input(value, ctx)
+    def self.coerce_input(value, _ctx)
       # arguments can be nil, so don't raise an error
       return if value.nil?
 
@@ -20,7 +20,7 @@ module Types
       raise GraphQL::CoercionError, e.message
     end
 
-    def self.coerce_result(value, ctx)
+    def self.coerce_result(value, _ctx)
       value.iso8601
     end
   end

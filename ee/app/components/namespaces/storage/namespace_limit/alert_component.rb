@@ -77,7 +77,7 @@ module Namespaces
 
         def alert_message_cta
           manage_storage_link = help_page_path('user/storage_usage_quotas.md', anchor: 'manage-storage-usage')
-          group_member_link = group_group_members_path(root_namespace)
+          group_member_link = purchase_owners_link
           purchase_more_link = help_page_path('user/storage_usage_quotas.md', anchor: 'purchase-more-storage')
           text_args = {
             **tag_pair(link_to('', manage_storage_link), :manage_storage_link_start, :link_end),
@@ -86,7 +86,7 @@ module Namespaces
           }
 
           if root_storage_size.above_size_limit?
-            if Ability.allowed?(user, :admin_namespace, context)
+            if can_purchase_storage?
               return safe_format(
                 s_(
                   "NamespaceStorageSize|To remove the read-only state " \
@@ -107,7 +107,7 @@ module Namespaces
               text_args
             )
           else
-            if Ability.allowed?(user, :admin_namespace, context)
+            if can_purchase_storage?
               return safe_format(
                 s_(
                   "NamespaceStorageSize|To prevent your projects from being in a read-only state " \

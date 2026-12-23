@@ -19,11 +19,11 @@ RSpec.describe WikiPage::Slug, feature_category: :wiki do
     describe 'canonical' do
       subject { described_class.canonical }
 
-      context 'there are no slugs' do
+      context 'when there are no slugs' do
         it { is_expected.to be_empty }
       end
 
-      context 'there are some non-canonical slugs' do
+      context 'when there are some non-canonical slugs' do
         before do
           create(:wiki_page_slug)
         end
@@ -31,7 +31,7 @@ RSpec.describe WikiPage::Slug, feature_category: :wiki do
         it { is_expected.to be_empty }
       end
 
-      context 'there is at least one canonical slugs' do
+      context 'when there is at least one canonical slugs' do
         before do
           create(:wiki_page_slug, :canonical)
         end
@@ -53,38 +53,38 @@ RSpec.describe WikiPage::Slug, feature_category: :wiki do
     it { is_expected.not_to allow_value(nil).for(:slug) }
 
     describe 'only_one_slug_can_be_canonical_per_meta_record' do
-      context 'there are no other slugs' do
+      context 'when there are no other slugs' do
         it { is_expected.to be_valid }
 
-        context 'the current slug is canonical' do
+        context 'when the current slug is canonical' do
           let(:canonical) { true }
 
           it { is_expected.to be_valid }
         end
       end
 
-      context 'there are other slugs, but they are not canonical' do
+      context 'when there are other slugs, but they are not canonical' do
         before do
           create(:wiki_page_slug, wiki_page_meta: meta)
         end
 
         it { is_expected.to be_valid }
 
-        context 'the current slug is canonical' do
+        context 'when the current slug is canonical' do
           let(:canonical) { true }
 
           it { is_expected.to be_valid }
         end
       end
 
-      context 'there is already a canonical slug' do
+      context 'when there is already a canonical slug' do
         before do
           create(:wiki_page_slug, canonical: true, wiki_page_meta: meta)
         end
 
         it { is_expected.to be_valid }
 
-        context 'the current slug is canonical' do
+        context 'when the current slug is canonical' do
           let(:canonical) { true }
 
           it { is_expected.not_to be_valid }

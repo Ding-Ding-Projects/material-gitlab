@@ -65,6 +65,18 @@ RSpec.describe 'Mark snippet as spam', feature_category: :source_code_management
 
         expect(graphql_errors).to be_blank
       end
+
+      context 'without update_snippet' do
+        before do
+          allow(Ability).to receive(:allowed?).and_call_original
+          allow(Ability).to receive(:allowed?).with(admin, :update_snippet, snippet).and_return(false)
+        end
+
+        it_behaves_like 'a mutation that returns top-level errors',
+          errors: [Gitlab::Graphql::Authorize::AuthorizeResource::RESOURCE_ACCESS_ERROR]
+
+        it_behaves_like 'does not mark the snippet as spam'
+      end
     end
   end
 end

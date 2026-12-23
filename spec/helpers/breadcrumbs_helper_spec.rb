@@ -15,10 +15,10 @@ RSpec.describe BreadcrumbsHelper, feature_category: :navigation do
     let(:link) { 'http://test.host/foo' }
     let(:breadcrumb_list) { helper.instance_variable_get(:@schema_breadcrumb_list) }
 
-    subject { helper.push_to_schema_breadcrumb(element_name, link) }
+    subject(:push_breadcrumb) { helper.push_to_schema_breadcrumb(element_name, link) }
 
     it 'enqueues element name, link' do
-      subject
+      push_breadcrumb
 
       aggregate_failures do
         expect(breadcrumb_list[0][:text]).to eq element_name
@@ -28,7 +28,7 @@ RSpec.describe BreadcrumbsHelper, feature_category: :navigation do
   end
 
   describe '#schema_breadcrumb_json' do
-    subject { helper.schema_breadcrumb_json }
+    subject(:schema_breadcrumb_json) { helper.schema_breadcrumb_json }
 
     it 'returns the breadcrumb schema in json format' do
       enqueue_breadcrumb_elements
@@ -52,7 +52,7 @@ RSpec.describe BreadcrumbsHelper, feature_category: :navigation do
         ]
       }.to_json
 
-      expect(subject).to eq expected_result
+      expect(schema_breadcrumb_json).to eq expected_result
     end
 
     context 'when link is relative' do
@@ -60,7 +60,7 @@ RSpec.describe BreadcrumbsHelper, feature_category: :navigation do
 
       it 'converts the url into absolute' do
         add_to_breadcrumbs('no base', link)
-        expect(Gitlab::Json.parse(subject)['itemListElement'][0]['item']).to eq "http://test.host#{link}"
+        expect(Gitlab::Json.parse(schema_breadcrumb_json)['itemListElement'][0]['item']).to eq "http://test.host#{link}"
       end
     end
 
@@ -69,7 +69,7 @@ RSpec.describe BreadcrumbsHelper, feature_category: :navigation do
 
       it 'returns the current url' do
         add_to_breadcrumbs('invalid', link)
-        expect(Gitlab::Json.parse(subject)['itemListElement'][0]['item']).to eq 'http://test.host'
+        expect(Gitlab::Json.parse(schema_breadcrumb_json)['itemListElement'][0]['item']).to eq 'http://test.host'
       end
     end
 
@@ -78,7 +78,7 @@ RSpec.describe BreadcrumbsHelper, feature_category: :navigation do
 
       it 'returns the current url' do
         add_to_breadcrumbs('nil', link)
-        expect(Gitlab::Json.parse(subject)['itemListElement'][0]['item']).to eq 'http://test.host'
+        expect(Gitlab::Json.parse(schema_breadcrumb_json)['itemListElement'][0]['item']).to eq 'http://test.host'
       end
     end
 
@@ -128,13 +128,13 @@ RSpec.describe BreadcrumbsHelper, feature_category: :navigation do
           ]
         }.to_json
 
-        expect(subject).to eq expected_result
+        expect(schema_breadcrumb_json).to eq expected_result
       end
     end
   end
 
   describe '#breadcrumbs_as_json' do
-    subject { helper.breadcrumbs_as_json }
+    subject(:breadcrumbs_as_json) { helper.breadcrumbs_as_json }
 
     it 'is a JSON array of breadcrumb items incl their avatar' do
       enqueue_breadcrumb_elements
@@ -144,12 +144,12 @@ RSpec.describe BreadcrumbsHelper, feature_category: :navigation do
         { text: elements[1][0], href: elements[1][1], avatarPath: elements[1][2] }
       ].to_json
 
-      expect(subject).to eq expected_result
+      expect(breadcrumbs_as_json).to eq expected_result
     end
 
     context 'without breadcrumb elements' do
       it 'is an empty JSON array' do
-        expect(subject).to eq [].to_json
+        expect(breadcrumbs_as_json).to eq [].to_json
       end
     end
   end

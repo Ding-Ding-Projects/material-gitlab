@@ -11,7 +11,8 @@ RSpec.describe Subscriptions::Security::PolicyProjectCreated, feature_category: 
   let_it_be(:user) { create(:user) }
 
   let(:current_user) { nil }
-  let(:subscribe) { security_policy_project_created_subscription(project, current_user) }
+  let(:container) { project }
+  let(:subscribe) { security_policy_project_created_subscription(container, current_user) }
   let(:status) { :success }
   let(:errors) { [] }
 
@@ -32,7 +33,7 @@ RSpec.describe Subscriptions::Security::PolicyProjectCreated, feature_category: 
 
   subject(:response) do
     subscription_response do
-      GraphqlTriggers.security_policy_project_created(project, status, security_policy_project, errors)
+      GraphqlTriggers.security_policy_project_created(container, status, security_policy_project, errors)
     end
   end
 
@@ -81,6 +82,87 @@ RSpec.describe Subscriptions::Security::PolicyProjectCreated, feature_category: 
           expect(created_response['errors']).to contain_exactly('Error')
           expect(created_response['errorMessage']).to eq('Error')
           expect(created_response['status']).to eq('ERROR')
+        end
+      end
+    end
+  end
+
+  context 'when authenticated with a granular personal access token' do
+    let(:current_user) { user }
+    let(:boundary_object) { container }
+    let(:additional_scopes) { [] }
+    let(:access_token) do
+      create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(boundary_object), permissions: permissions,
+        additional_scopes: additional_scopes)
+    end
+
+    let(:subscribe) do
+      security_policy_project_created_subscription(container, current_user, access_token: access_token)
+    end
+
+    context 'with read_security_policy on the project' do
+      let(:permissions) { :read_security_policy }
+
+      it 'receives the status' do
+        expect(security_policy_project_created).to include('status' => 'SUCCESS', 'errors' => [], 'project' => nil)
+      end
+
+      context 'when the user can read the security policy project' do
+        before_all do
+          security_policy_project.add_owner(user)
+        end
+
+        it 'does not receive the security policy project' do
+          expect(security_policy_project_created).to include('status' => 'SUCCESS', 'project' => nil)
+        end
+
+        context 'with read_project on the security policy project' do
+          let(:additional_scopes) do
+            [{ boundary: ::Authz::Boundary.for(security_policy_project), permissions: :read_project }]
+          end
+
+          it 'receives the security policy project' do
+            expect(security_policy_project_created['project']).to eq('name' => security_policy_project.name)
+          end
+        end
+      end
+    end
+
+    context 'with read_security_policy on another project' do
+      let(:permissions) { :read_security_policy }
+      let(:boundary_object) { security_policy_project }
+
+      it 'does not receive any data' do
+        expect(response).to be_nil
+      end
+    end
+
+    context 'without read_security_policy' do
+      let(:permissions) { [:read_project, :update_security_policy] }
+
+      it 'does not receive any data' do
+        expect(response).to be_nil
+      end
+    end
+
+    context 'when the container is a group' do
+      let_it_be(:group) { create(:group, owners: user) }
+
+      let(:container) { group }
+
+      context 'with read_security_policy on the group' do
+        let(:permissions) { :read_security_policy }
+
+        it 'receives the status' do
+          expect(security_policy_project_created).to include('status' => 'SUCCESS', 'errors' => [])
+        end
+      end
+
+      context 'without read_security_policy' do
+        let(:permissions) { [:read_group, :update_security_policy] }
+
+        it 'does not receive any data' do
+          expect(response).to be_nil
         end
       end
     end

@@ -49,22 +49,22 @@ RSpec.describe Geo::ProjectImportExportRelationExportUploadUpload, feature_categ
       let_it_be(:project_2) { create(:project, group: nested_group_1) }
       let_it_be(:project_3) { create(:project, group: group_2) }
 
-      let!(:first_replicable_and_in_selective_sync) do
+      let_it_be(:first_replicable_and_in_selective_sync) do
         create(:geo_project_import_export_relation_export_upload_upload,
           parent_model: create(:project_import_export_relation_export_upload, project: project_1))
       end
 
-      let!(:second_replicable_and_in_selective_sync) do
+      let_it_be(:second_replicable_and_in_selective_sync) do
         create(:geo_project_import_export_relation_export_upload_upload,
           parent_model: create(:project_import_export_relation_export_upload, project: project_2))
       end
 
-      let!(:third_replicable_on_object_storage_and_in_selective_sync) do
+      let_it_be(:third_replicable_on_object_storage_and_in_selective_sync) do
         create(:geo_project_import_export_relation_export_upload_upload, :remote_store,
           parent_model: create(:project_import_export_relation_export_upload, project: project_1))
       end
 
-      let!(:last_replicable_and_not_in_selective_sync) do
+      let_it_be(:last_replicable_and_not_in_selective_sync) do
         create(:geo_project_import_export_relation_export_upload_upload,
           parent_model: create(:project_import_export_relation_export_upload, project: project_3))
       end

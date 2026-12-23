@@ -8,12 +8,8 @@ module Mutations
           ERROR_MESSAGE = 'You do not have access to this mutation.'
           DESTINATION_ERROR_MESSAGE = 'Please provide valid destination id.'
 
-          authorize :admin_instance_external_audit_events
-
           def ready?(**args)
-            unless current_user&.can?(:admin_instance_external_audit_events)
-              raise_resource_not_available_error! ERROR_MESSAGE
-            end
+            raise_resource_not_available_error! ERROR_MESSAGE unless authorized_resource?(:global)
 
             super
           end

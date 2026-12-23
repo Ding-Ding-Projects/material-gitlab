@@ -17,7 +17,7 @@ RSpec.describe ExternalStatusChecks::RetryService, feature_category: :groups_and
       status: status)
   end
 
-  subject do
+  subject(:retry_result) do
     described_class.new(
       container: project,
       current_user: user,
@@ -42,13 +42,13 @@ RSpec.describe ExternalStatusChecks::RetryService, feature_category: :groups_and
           it 'updates `retried_at` & `status` field for the last status check response and async executes with data' do
             expect_any_instance_of(::MergeRequests::ExternalStatusCheck).to receive(:async_execute).with(data) # rubocop:disable RSpec/AnyInstanceOf -- It's not the next instance
 
-            subject
+            retry_result
 
-            expect(subject.success?).to be true
+            expect(retry_result.success?).to be true
 
             status_check_response.reload
 
-            expect(status_check_response.status).to be('pending')
+            expect(status_check_response.status).to eq('pending')
             expect(status_check_response.retried_at).not_to be_nil
           end
 
@@ -66,13 +66,13 @@ RSpec.describe ExternalStatusChecks::RetryService, feature_category: :groups_and
               )
             )).once
 
-            subject
+            retry_result
           end
 
           it 'triggers the merge request merge status updated subscription' do
             expect(GraphqlTriggers).to receive(:merge_request_merge_status_updated).with(merge_request).once
 
-            subject
+            retry_result
           end
         end
 
@@ -84,11 +84,11 @@ RSpec.describe ExternalStatusChecks::RetryService, feature_category: :groups_and
           it 'does not update, does not trigger subscription, and has an appropriate error' do
             expect(GraphqlTriggers).not_to receive(:merge_request_merge_status_updated)
 
-            subject
+            retry_result
 
-            expect(subject.error?).to be true
-            expect(subject.reason).to be :unprocessable_entity
-            expect(subject.message).to be('Failed to retry external status check')
+            expect(retry_result.error?).to be true
+            expect(retry_result.reason).to be :unprocessable_entity
+            expect(retry_result.message).to be('Failed to retry external status check')
 
             status_check_response.reload
 
@@ -101,10 +101,10 @@ RSpec.describe ExternalStatusChecks::RetryService, feature_category: :groups_and
         let(:status) { 'passed' }
 
         it 'contains an appropriate response' do
-          expect(subject.error?).to be true
-          expect(subject.reason).to eq(:unprocessable_entity)
-          expect(subject.message).to eq('Failed to retry external status check')
-          expect(subject.payload[:errors]).to eq('External status check must be failed')
+          expect(retry_result.error?).to be true
+          expect(retry_result.reason).to eq(:unprocessable_entity)
+          expect(retry_result.message).to eq('Failed to retry external status check')
+          expect(retry_result.payload[:errors]).to eq('External status check must be failed')
         end
       end
     end
@@ -115,9 +115,9 @@ RSpec.describe ExternalStatusChecks::RetryService, feature_category: :groups_and
     let(:status) { 'failed' }
 
     it 'returns an unauthorized response' do
-      expect(subject.reason).to eq(:unauthorized)
-      expect(subject.message).to eq('Failed to retry external status check')
-      expect(subject.payload[:errors]).to eq('Not allowed')
+      expect(retry_result.reason).to eq(:unauthorized)
+      expect(retry_result.message).to eq('Failed to retry external status check')
+      expect(retry_result.payload[:errors]).to eq('Not allowed')
     end
   end
 end

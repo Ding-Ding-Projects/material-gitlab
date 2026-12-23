@@ -17,7 +17,9 @@ RSpec.describe Issues::CloseService, feature_category: :team_planning do
         let(:issue) { create(:issue, title: "My issue", project: project, author: project_bot) }
         let(:operation) { service.execute(issue) }
         let(:event_type) { 'issue_closed_by_project_bot' }
-        let(:fail_condition!) { expect(project_bot).to receive(:project_bot?).and_return(false) }
+        def fail_condition!
+          expect(project_bot).to receive(:project_bot?).and_return(false)
+        end
         let(:attributes) do
           {
             author_id: project_bot.id,
@@ -33,7 +35,7 @@ RSpec.describe Issues::CloseService, feature_category: :team_planning do
                 id: issue.id
               }.to_s,
               author_class: project_bot.class.name,
-              custom_message: "Closed issue #{issue.title}"
+              custom_message: "Closed Issue #{issue.title}"
             }
           }
         end
@@ -49,7 +51,9 @@ RSpec.describe Issues::CloseService, feature_category: :team_planning do
         let(:ticket) { create(:issue, :ticket, title: "My ticket", project: project, author: project_bot) }
         let(:operation) { service.execute(ticket) }
         let(:event_type) { 'ticket_closed_by_project_bot' }
-        let(:fail_condition!) { expect(project_bot).to receive(:project_bot?).and_return(false) }
+        def fail_condition!
+          expect(project_bot).to receive(:project_bot?).and_return(false)
+        end
         let(:attributes) do
           {
             author_id: project_bot.id,
@@ -65,7 +69,88 @@ RSpec.describe Issues::CloseService, feature_category: :team_planning do
                 id: ticket.id
               }.to_s,
               author_class: project_bot.class.name,
-              custom_message: "Closed ticket #{ticket.title}"
+              custom_message: "Closed Ticket #{ticket.title}"
+            }
+          }
+        end
+      end
+    end
+
+    context 'when project bot closes a work item with a converted custom type it logs audit events' do
+      let_it_be(:group) { create(:group) }
+      let_it_be(:project_bot) { create(:user, :project_bot, email: "bot@example.com", maintainer_of: group) }
+      let_it_be(:project) { create(:project, group: group, maintainers: project_bot) }
+      let_it_be(:story_type) do
+        create(:work_item_custom_type, :converted_from_task, namespace: group, name: 'Story')
+      end
+
+      let(:service) { described_class.new(container: project, current_user: project_bot) }
+
+      before do
+        stub_saas_features(namespace_scoped_work_item_types: true)
+      end
+
+      include_examples 'audit event logging' do
+        let(:story) do
+          create(:work_item, title: "My story", project: project, author: project_bot, work_item_type: story_type)
+        end
+
+        let(:operation) { service.execute(story) }
+        let(:event_type) { 'task_closed_by_project_bot' }
+        def fail_condition!
+          expect(project_bot).to receive(:project_bot?).and_return(false)
+        end
+        let(:attributes) do
+          {
+            author_id: project_bot.id,
+            entity_id: story.project.id,
+            entity_type: 'Project',
+            details: {
+              author_name: project_bot.name,
+              event_name: "task_closed_by_project_bot",
+              target_id: story.id,
+              target_type: 'WorkItem',
+              target_details: {
+                iid: story.iid,
+                id: story.id
+              }.to_s,
+              author_class: project_bot.class.name,
+              custom_message: "Closed Story #{story.title}"
+            }
+          }
+        end
+      end
+    end
+
+    context 'when project bot closes a group-level epic it logs audit events' do
+      let(:service) { described_class.new(container: group, current_user: project_bot) }
+      let_it_be(:project_bot) { create(:user, :project_bot, email: "bot@example.com") }
+      let_it_be(:group) { create(:group, maintainers: project_bot) }
+
+      include_examples 'audit event logging' do
+        let(:licensed_features_to_stub) { { epics: true } }
+        let(:work_item) { create(:work_item, :epic, title: "My epic", namespace: group, author: project_bot) }
+        let(:operation) { service.execute(work_item) }
+        let(:event_type) { 'epic_closed_by_project_bot' }
+        def fail_condition!
+          expect(project_bot).to receive(:project_bot?).and_return(false)
+        end
+        let(:attributes) do
+          {
+            author_id: project_bot.id,
+            entity_id: group.id,
+            entity_type: 'Group',
+            details: {
+              author_name: project_bot.name,
+              event_name: "epic_closed_by_project_bot",
+              target_id: work_item.id,
+              target_type: 'WorkItem',
+              target_details: {
+                iid: work_item.iid,
+                id: work_item.id
+              }.to_s,
+              author_class: project_bot.class.name,
+              custom_message: "Closed Epic #{work_item.title}"
             }
           }
         end
@@ -221,6 +306,18 @@ RSpec.describe Issues::CloseService, feature_category: :team_planning do
       end
     end
 
+    context 'when the issue has an SLA' do
+      let_it_be(:current_user) { create(:user) }
+      let_it_be(:project) { create(:project, developers: current_user) }
+      let_it_be_with_reload(:issue) { create(:issue, :opened, project: project) }
+      let_it_be_with_reload(:sla) { create(:issuable_sla, issue: issue) }
+
+      it 'sets issuable_closed on the SLA to true' do
+        expect { described_class.new(container: project, current_user: current_user).execute(issue) }
+          .to change { sla.reload.issuable_closed }.from(false).to(true)
+      end
+    end
+
     context "for current_status" do
       let_it_be_with_reload(:current_user) { create(:user) }
       let_it_be_with_reload(:group) { create(:group) }
@@ -347,6 +444,97 @@ RSpec.describe Issues::CloseService, feature_category: :team_planning do
           status_change = hook_data[:changes][:status]
           expect(status_change[:previous]).to include('name' => 'In progress', 'category' => :in_progress)
           expect(status_change[:current]).to include('name' => 'Done', 'category' => :done)
+        end
+      end
+
+      context 'when closed directly through the close service (merge request auto-close path)' do
+        let_it_be_with_reload(:work_item) { create(:work_item, :issue, project: project) }
+
+        def close_hook_status_change(work_item)
+          hook_changes = []
+
+          allow_next_found_instance_of(Project) do |found_project|
+            allow(found_project).to receive(:execute_hooks) do |data, scope|
+              hook_changes << data.dig(:changes, :status) if scope == :issue_hooks
+            end
+          end
+
+          described_class.new(container: project, current_user: current_user).execute(Issue.find(work_item.id))
+
+          hook_changes.sole
+        end
+
+        context 'with a current status record' do
+          before do
+            create(
+              :work_item_current_status,
+              work_item_id: work_item.id,
+              system_defined_status_id: build(:work_item_system_defined_status, :in_progress).id
+            )
+            work_item.association(:current_status).reset
+          end
+
+          it 'reports the status transition in the close webhook' do
+            expect(close_hook_status_change(work_item)).to match(
+              previous: include('name' => 'In progress', 'category' => :in_progress),
+              current: include('name' => 'Done', 'category' => :done)
+            )
+          end
+
+          it 'reports the transition only on the update hook when the status is set via the status widget' do
+            status_by_action = {}
+
+            allow_next_found_instance_of(Project) do |found_project|
+              allow(found_project).to receive(:execute_hooks) do |data, scope|
+                next unless scope == :issue_hooks
+
+                status_by_action[data[:object_attributes][:action]] = data.dig(:changes, :status)
+              end
+            end
+
+            ::WorkItems::UpdateService.new(
+              container: project,
+              current_user: current_user,
+              widget_params: { status_widget: { status: build(:work_item_system_defined_status, :done) } }
+            ).execute(work_item)
+
+            expect(status_by_action['close']).to be_nil
+            expect(status_by_action['update']).to match(
+              previous: include('name' => 'In progress', 'category' => :in_progress),
+              current: include('name' => 'Done', 'category' => :done)
+            )
+          end
+
+          context 'when the work_item_status feature is unlicensed' do
+            before do
+              stub_licensed_features(work_item_status: false)
+            end
+
+            it 'does not capture a status' do
+              service = described_class.new(container: project, current_user: current_user)
+              old_associations = nil
+
+              allow(service).to receive(:execute_hooks) do |_hook_issue, action, **kwargs|
+                old_associations = kwargs[:old_associations] if action == 'close'
+              end
+
+              service.execute(work_item)
+
+              expect(old_associations).to eq({})
+            end
+          end
+        end
+
+        context 'without a current status record' do
+          it 'does not report a status change' do
+            expect(close_hook_status_change(work_item)).to be_nil
+          end
+
+          it 'does not create a current status record' do
+            expect do
+              described_class.new(container: project, current_user: current_user).execute(work_item)
+            end.not_to change { ::WorkItems::Statuses::CurrentStatus.count }
+          end
         end
       end
     end

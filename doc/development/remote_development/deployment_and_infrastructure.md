@@ -1,6 +1,6 @@
 ---
 stage: Create
-group: Remote Development
+group: Agentic Preview
 info: Any user with at least the Maintainer role can merge updates to this content. For details, see <https://docs.gitlab.com/development/development_processes/#development-guidelines-review>.
 title: Install GitLab for workspace testing
 ---
@@ -71,7 +71,7 @@ are AWS-focused.
 1. Access your GitLab deployment.
 
 For other GitLab-specific configuration and setup, see the
-[CNG repository](https://gitlab.com/gitLab-org/charts/gitlab/-/blob/master/).
+[CNG repository](https://gitlab.com/gitlab-org/charts/gitlab/-/blob/master/).
 
 ### Verify the Helm deployment
 

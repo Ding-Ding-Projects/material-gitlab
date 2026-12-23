@@ -1,15 +1,17 @@
-import { GlAlert } from '@gitlab/ui';
+import { GlAlert, GlButton } from '@gitlab/ui';
 import { createWrapper } from '@vue/test-utils';
 import { initDuoAgentsPlatformVerificationAlert } from 'ee/ai/duo_agents_platform/init_verification_alert';
 import { setHTMLFixture, resetHTMLFixture } from 'helpers/fixtures';
+import { unmountVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 
 describe('initDuoAgentsPlatformVerificationAlert', () => {
   let app;
 
   const findAlert = () => createWrapper(app).findComponent(GlAlert);
+  const findActionButton = () => createWrapper(app).findComponent(GlButton);
 
   afterEach(() => {
-    app?.$destroy();
+    unmountVueApp(app);
     app = undefined;
     resetHTMLFixture();
   });
@@ -35,10 +37,11 @@ describe('initDuoAgentsPlatformVerificationAlert', () => {
     it('mounts the verification alert', () => {
       expect(app).not.toBe(null);
       expect(findAlert().exists()).toBe(true);
+      expect(findAlert().classes()).toContain('gl-mt-3');
     });
 
     it('links the verify button to the identity verification path', () => {
-      expect(findAlert().props('primaryButtonLink')).toBe('/-/identity_verification');
+      expect(findActionButton().attributes('href')).toBe('/-/identity_verification');
     });
   });
 

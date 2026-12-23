@@ -12,18 +12,18 @@ module API
       expose :author_id, documentation: { type: 'Integer', format: 'int64', example: 25 }
       expose :target_title, documentation: { type: 'String', example: 'Public project search field' }
       expose :created_at, documentation: { type: 'String', example: '2017-02-09T10:43:19.667Z' }
-      expose :note, using: Entities::Note, if: ->(event, options) { event.note? }
-      expose :author, using: Entities::UserBasic, if: ->(event, options) { event.author }
-      expose :wiki_page, using: Entities::WikiPageBasic, if: ->(event, _options) { event.wiki_page? }
+      expose :note, using: ::API::Entities::Note, if: ->(event, _options) { event.note? }
+      expose :author, using: ::API::Entities::UserBasic, if: ->(event, _options) { event.author }
+      expose :wiki_page, using: ::API::Entities::WikiPageBasic, if: ->(event, _options) { event.wiki_page? }
       expose :imported?, as: :imported, documentation: { type: 'Boolean', example: false }
       expose :imported_from, documentation: { type: 'String', example: 'none' }
 
       expose :push_event_payload,
         as: :push_data,
-        using: Entities::PushEventPayload,
+        using: ::API::Entities::PushEventPayload,
         if: ->(event, _) { event.push_action? }
 
-      expose :author_username, documentation: { type: 'String', example: 'root' } do |event, options|
+      expose :author_username, documentation: { type: 'String', example: 'root' } do |event, _options|
         event.author&.username
       end
     end

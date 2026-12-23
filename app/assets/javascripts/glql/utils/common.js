@@ -6,15 +6,30 @@ export const extractGroupOrProject = (url = window.location.href) => {
   /* eslint-disable @gitlab/no-hardcoded-urls */
   let fullPath = url
     .replace(window.location.origin, '')
+    .split(/[?#]/)[0]
     .split('/-/')[0]
     .replace(new RegExp(`^${gon.relative_url_root}/`), '/');
 
-  const isGroup = fullPath.startsWith('/groups');
+  // Only the reserved top-level `groups` route: a namespace such as `groupsio` is a project path.
+  const isGroup = fullPath.startsWith('/groups/');
   /* eslint-enable @gitlab/no-hardcoded-urls */
   fullPath = fullPath.replace(/^\/groups\//, '').replace(/^\//g, '');
   if (isGroup) return { group: fullPath };
   if (fullPath) return { project: fullPath };
   return {};
+};
+
+/**
+ * Labels an environment with its name and its project's full path, for example
+ * `production (gitlab-org/gitlab)`. Environment names repeat across projects (most have a
+ * `production`), so the name alone can't tell the environments of a group apart.
+ *
+ * @param {Object} environment - An `Environment` with `name` and `path` (its web path)
+ * @returns {string} The label, or the name alone when the path names no project
+ */
+export const environmentLabel = ({ name, path }) => {
+  const { project } = extractGroupOrProject(path ?? '');
+  return project ? `${name} (${project})` : name;
 };
 
 export const toSentenceCase = (str) => {

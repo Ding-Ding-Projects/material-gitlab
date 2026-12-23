@@ -307,137 +307,26 @@ RSpec.describe Gitlab::Ci::Config::Entry::GitlabSecretsManager::Secret, feature_
     end
   end
 
-  describe 'group accessibility validation' do
-    let(:entry) { described_class.new(config, project: project) }
+  describe 'group accessibility' do
+    subject(:composed_entry) { described_class.new(config, project: project).tap(&:compose!) }
 
-    before do
-      entry.compose!
+    let_it_be(:project) { create(:project, group: create(:group)) }
+    let_it_be(:unrelated_group) { create(:group) }
+
+    # The job is dropped when it is picked up, so the config stays valid.
+    context 'when the source group is not one the project can reach' do
+      let(:config) { { name: 'password', source: "group/#{unrelated_group.full_path}" } }
+
+      it { expect(composed_entry).to be_valid }
     end
 
-    context 'when project belongs to a group hierarchy' do
-      let_it_be(:root_group) { create(:group) }
-      let_it_be(:child_group) { create(:group, parent: root_group) }
-      let_it_be(:project) { create(:project, group: child_group) }
-      let_it_be(:unrelated_group) { create(:group) }
+    context 'when the entry has other validation errors' do
+      let(:config) { { name: 'invalid name!', source: "group/#{unrelated_group.full_path}" } }
 
-      context 'when source group is an ancestor of the project' do
-        let(:config) do
-          {
-            name: 'password',
-            source: "group/#{root_group.full_path}"
-          }
-        end
-
-        it { expect(entry).to be_valid }
-      end
-
-      context 'when source group is the direct parent of the project' do
-        let(:config) do
-          {
-            name: 'password',
-            source: "group/#{child_group.full_path}"
-          }
-        end
-
-        it { expect(entry).to be_valid }
-      end
-
-      context 'when source group is not accessible to the project' do
-        let(:config) do
-          {
-            name: 'password',
-            source: "group/#{unrelated_group.full_path}"
-          }
-        end
-
-        it { expect(entry).not_to be_valid }
-
-        it 'reports error' do
-          expect(entry.errors)
-            .to include "secret source group with path '#{unrelated_group.full_path}' not found"
-        end
-      end
-
-      context 'when source group does not exist' do
-        let(:config) do
-          {
-            name: 'password',
-            source: 'group/non_existent_group'
-          }
-        end
-
-        it { expect(entry).not_to be_valid }
-
-        it 'reports error' do
-          expect(entry.errors)
-            .to include "secret source group with path 'non_existent_group' not found"
-        end
-      end
-    end
-
-    context 'when project does not belong to a group' do
-      let_it_be(:project) { create(:project) }
-      let_it_be(:some_group) { create(:group) }
-
-      let(:config) do
-        {
-          name: 'password',
-          source: "group/#{some_group.full_path}"
-        }
-      end
-
-      it { expect(entry).not_to be_valid }
-
-      it 'reports error' do
-        expect(entry.errors)
-          .to include "secret source group with path '#{some_group.full_path}' not found"
-      end
-    end
-
-    context 'when project is not provided in metadata' do
-      let(:entry) { described_class.new(config) }
-      let(:config) do
-        {
-          name: 'password',
-          source: 'group/some_group'
-        }
-      end
-
-      it 'skips the validation' do
-        expect(entry).to be_valid
-      end
-    end
-
-    context 'when source is project' do
-      let_it_be(:project) { create(:project) }
-
-      let(:config) do
-        {
-          name: 'password',
-          source: 'project'
-        }
-      end
-
-      it 'does not run group accessibility validation' do
-        expect(entry).to be_valid
-      end
-    end
-
-    context 'when source is group/ with blank group path' do
-      let_it_be(:project) { create(:project, group: create(:group)) }
-
-      let(:config) do
-        {
-          name: 'password',
-          source: 'group/'
-        }
-      end
-
-      it { expect(entry).not_to be_valid }
-
-      it 'reports format error' do
-        expect(entry.errors)
-          .to include "secret source must follow the format group/group_full_path or 'project'"
+      it 'reports only the name error', :aggregate_failures do
+        expect(composed_entry).not_to be_valid
+        expect(composed_entry.errors).to include(a_string_including('secret name'))
+        expect(composed_entry.errors).not_to include(a_string_including('not found'))
       end
     end
   end

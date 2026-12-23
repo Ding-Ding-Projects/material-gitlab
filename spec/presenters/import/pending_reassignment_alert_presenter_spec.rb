@@ -27,7 +27,7 @@ RSpec.describe Import::PendingReassignmentAlertPresenter, :aggregate_failures, f
   describe '#body' do
     subject { presenter.body }
 
-    it do
+    it 'returns the placeholder reassignment message with no group names or links' do
       is_expected.to eq(
         safe_format(
           s_('UserMapping|Placeholder users were created in ' \

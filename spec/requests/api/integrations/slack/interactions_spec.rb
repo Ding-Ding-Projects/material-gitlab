@@ -28,6 +28,14 @@ RSpec.describe API::Integrations::Slack::Interactions, feature_category: :integr
 
     it_behaves_like 'Slack request verification'
 
+    it_behaves_like 'Slack per-workspace rate limited endpoint', rate_limit_key: :slack_app_interactions do
+      let(:team_id) { slack_installation.team_id }
+      let(:service_class) { ::Integrations::SlackInteractionService }
+      let(:payload) do
+        { type: 'view_closed', team: { id: team_id }, view: { id: 'V0123ABCDEF' }, user: { id: 'U0123ABCDEF' } }
+      end
+    end
+
     context 'when type param is unknown' do
       let(:payload) do
         { type: 'unknown_type' }

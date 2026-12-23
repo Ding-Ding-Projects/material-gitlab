@@ -9,7 +9,6 @@
 # calculate which report artifact to download and parse.
 module Security
   class Finding < ::SecApplicationRecord
-    include EachBatch
     include Presentable
     include PartitionedTable
     include ::Vulnerabilities::PolicyAutoDismissable
@@ -30,7 +29,8 @@ module Security
     partitioned_by :partition_number,
       strategy: :sliding_list,
       next_partition_if: ->(partition) { partition_full?(partition) || oldest_record_stale?(partition) },
-      detach_partition_if: ->(partition) { detach_partition?(partition.value) }
+      detach_partition_if: ->(partition) { detach_partition?(partition.value) },
+      analyze_interval: 1.day
 
     belongs_to :scan, inverse_of: :findings, optional: false
     belongs_to :scanner, class_name: 'Vulnerabilities::Scanner', inverse_of: :security_findings, optional: false
@@ -69,7 +69,7 @@ module Security
     has_many :cve_enrichments,
       through: :finding_enrichments,
       source: :cve_enrichment,
-      class_name: 'PackageMetadata::CveEnrichment'
+      class_name: 'PackageMetadata::CveEnrichment' # rubocop:todo Gitlab/PackageMetadataBoundary -- Association across the PMDB boundary, removed in https://gitlab.com/gitlab-org/gitlab/-/work_items/642137
 
     enum :severity, ::Enums::Vulnerability.severity_levels, prefix: :severity
     enum :scanner_reported_severity, ::Enums::Vulnerability.severity_levels, prefix: :scanner_reported
@@ -78,6 +78,13 @@ module Security
     validates :finding_data, json_schema: { filename: "security_finding_data" }
 
     scope :by_uuid, ->(uuids) { where(uuid: uuids) }
+    scope :by_context_unaware_uuid, ->(uuids) do
+      coalesced_uuid = Arel::Nodes::NamedFunction.new(
+        'COALESCE', [arel_table[:context_unaware_uuid], arel_table[:uuid]]
+      )
+
+      where(coalesced_uuid.in(uuids))
+    end
     scope :by_build_ids, ->(build_ids) {
                            joins(:scan).merge(Security::Scan.by_build_ids(build_ids))
                          }
@@ -146,9 +153,8 @@ module Security
     scope :with_scanner, -> { includes(:scanner) }
     scope :with_feedbacks, -> { includes(:feedbacks) }
     scope :with_vulnerability, -> { includes(:vulnerability) }
-    scope :with_state_transitions, -> { with_vulnerability.includes(:state_transitions) }
+    scope :with_state_transitions, -> { with_vulnerability.preload(state_transitions: :author) }
     scope :with_severity_overrides, -> { with_vulnerability.includes(:severity_overrides) }
-    scope :with_finding_enrichments, -> { includes(:finding_enrichments) }
     scope :with_issue_links, -> { with_vulnerability.includes(:issue_links) }
     scope :with_external_issue_links, -> { with_vulnerability.includes(:external_issue_links) }
     scope :with_merge_request_links, -> { with_vulnerability.includes(:merge_request_links) }
@@ -158,7 +164,6 @@ module Security
     scope :deduplicated, -> { where(deduplicated: true) }
     scope :latest_scan, -> { joins(:scan).where('security_scans.latest = true') }
     scope :grouped_by_scan_type, -> { joins(:scan).group('security_scans.scan_type') }
-    scope :left_joins_vulnerability_finding, -> { left_joins(:vulnerability_finding) }
 
     def unverified?
       name.to_s.lstrip.start_with?(::Vulnerability::UNVERIFIED_NAME_PREFIX)
@@ -170,10 +175,14 @@ module Security
     scope :non_false_positives, -> do
       where("COALESCE((finding_data -> 'false_positive?')::boolean, FALSE) IS FALSE")
     end
+    # A scanner placeholder solution ("Unfortunately, there is no solution available...")
+    # counts as no solution.
     scope :fix_available, -> do
       where(
         "jsonb_array_length(finding_data -> 'remediation_byte_offsets')::bigint > 0
-        OR COALESCE((finding_data->>'solution')::text, '') <> ''"
+        OR (COALESCE((finding_data->>'solution')::text, '') <> ''
+          AND (finding_data->>'solution')::text !~* :placeholder)",
+        placeholder: ::DependencyManagement::SecurityUpdate::Eligibility::UNKNOWN_SOLUTION_SQL_REGEX
       )
     end
 
@@ -181,7 +190,9 @@ module Security
       where(
         "(finding_data -> 'remediation_byte_offsets' IS NULL
         OR jsonb_array_length(finding_data -> 'remediation_byte_offsets')::bigint <= 0)
-        AND COALESCE((finding_data->>'solution')::text, '') = ''"
+        AND (COALESCE((finding_data->>'solution')::text, '') = ''
+          OR (finding_data->>'solution')::text ~* :placeholder)",
+        placeholder: ::DependencyManagement::SecurityUpdate::Eligibility::UNKNOWN_SOLUTION_SQL_REGEX
       )
     end
 
@@ -201,15 +212,26 @@ module Security
       SQL
     end
 
-    scope :except_scanners, ->(scanners) do
-      where.not(scanner: scanners)
-    end
-
     scope :with_api_scopes, -> do
       preload(scan: { project: { namespace: :namespace_settings_with_ancestors_inherited_settings } })
     end
+    scope :preload_report_associations, -> do
+      with_pipeline_entities
+        .with_scan
+        .with_scanner
+        .with_state_transitions
+        .with_issue_links
+        .with_external_issue_links
+        .with_merge_request_links
+        .with_feedbacks
+        .with_vulnerability
+    end
 
-    scope :distinct_by_uuid, -> { select('DISTINCT ON (uuid) *') }
+    scope :distinct_by_context_unaware_uuid, -> do
+      key = 'COALESCE(security_findings.context_unaware_uuid, security_findings.uuid)'
+
+      select("DISTINCT ON (#{key}) *").reorder(Arel.sql(key), Arel.sql('security_findings.id DESC'))
+    end
 
     delegate :scan_type, :project, :pipeline, :remediations_proxy, to: :scan, allow_nil: true
 
@@ -264,6 +286,10 @@ module Security
         distinct.pluck(Arel.sql("COALESCE(context_unaware_uuid, uuid)"))
       end
 
+      def distinct_context_unaware_uuids_with_location
+        distinct.pluck(Arel.sql("COALESCE(context_unaware_uuid, uuid)"), Arel.sql("finding_data->'location'"))
+      end
+
       private
 
       delegate :active_partition, to: :partitioning_strategy, private: true
@@ -302,11 +328,16 @@ module Security
     end
 
     def token_type
-      identifiers&.find { |id| id[:external_type] == 'gitleaks_rule_id' }&.dig(:external_id)
+      rule_identifier(::Security::SecretDetection::RuleIdentifiers::GSS_TYPE) ||
+        rule_identifier(::Security::SecretDetection::RuleIdentifiers::GITLEAKS_TYPE)
     end
 
     def token_value
       finding_data['raw_source_code_extract']
+    end
+
+    def identifier_types
+      Array.wrap(identifiers).filter_map { |identifier| identifier[:external_type] if identifier.is_a?(Hash) }
     end
 
     def policy_comparison_uuid
@@ -340,7 +371,7 @@ module Security
       return [] unless symbolized_finding_data[:remediation_byte_offsets]
 
       symbolized_finding_data[:remediation_byte_offsets].map { |offset| offset.values_at(:start_byte, :end_byte) }
-                                                        .then { remediations_proxy.by_byte_offsets(_1) }
+                                                        .then { |offsets| remediations_proxy.by_byte_offsets(offsets) }
     end
 
     def finding_details
@@ -381,6 +412,10 @@ module Security
     end
 
     private
+
+    def rule_identifier(type)
+      identifiers&.find { |identifier| identifier[:external_type] == type }&.dig(:external_id)
+    end
 
     def identifier_by_type(type)
       return if identifiers.blank?

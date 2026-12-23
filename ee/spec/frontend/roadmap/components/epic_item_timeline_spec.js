@@ -76,8 +76,8 @@ describe('EpicItemTimelineComponent', () => {
       expect(getEpicBar(wrapper).text()).toContain('60%');
     });
 
-    it('contains a link to the epic', () => {
-      expect(getEpicBar(wrapper).attributes('href')).toBe(mockFormattedEpic.webUrl);
+    it('contains a relative link to the epic', () => {
+      expect(getEpicBar(wrapper).attributes('href')).toBe('/groups/gitlab-org/marketing/-/epics/1');
     });
 
     it.each`
@@ -90,18 +90,19 @@ describe('EpicItemTimelineComponent', () => {
       expect(wrapper.findComponent(GlProgressBar).exists()).toBe(isProgressTrackingActive);
     });
 
-    it.each`
+    describe.each`
       progressTracking   | icon
       ${PROGRESS_WEIGHT} | ${'weight'}
       ${PROGRESS_COUNT}  | ${'issue-close'}
-    `(
-      'displays icon $icon when progressTracking equals $progressTracking',
-      ({ progressTracking, icon }) => {
+    `('when progressTracking equals $progressTracking', ({ progressTracking, icon }) => {
+      beforeEach(() => {
         wrapper = createComponent({ progressTracking });
+      });
 
+      it(`displays icon ${icon}`, () => {
         expect(wrapper.findComponent(GlIcon).props('name')).toBe(icon);
-      },
-    );
+      });
+    });
   });
 
   describe('popover', () => {
@@ -111,45 +112,50 @@ describe('EpicItemTimelineComponent', () => {
       expect(wrapper.findComponent(GlPopover).text()).toContain('Jun 26, 2017 – Mar 10, 2018');
     });
 
-    it.each`
+    describe.each`
       progressTracking   | option      | text
       ${PROGRESS_WEIGHT} | ${'weight'} | ${'3 of 5 weight completed'}
       ${PROGRESS_COUNT}  | ${'issues'} | ${'3 of 5 issues closed'}
-    `(
-      'shows $option completed when progressTracking equals $progressTracking',
-      ({ progressTracking, text }) => {
+    `('when progressTracking equals $progressTracking', ({ progressTracking, option, text }) => {
+      beforeEach(() => {
         wrapper = createComponent({ progressTracking });
+      });
 
+      it(`shows ${option} completed`, () => {
         expect(wrapper.findComponent(GlPopover).text()).toContain(text);
-      },
-    );
+      });
+    });
 
-    it.each`
+    describe.each`
       progressTracking   | option      | text
       ${PROGRESS_WEIGHT} | ${'weight'} | ${'- of - weight completed'}
       ${PROGRESS_COUNT}  | ${'issues'} | ${'- of - issues closed'}
     `(
-      'shows $option completed with no numbers when there is no $option information and progressTracking equals $progressTracking',
-      ({ progressTracking, text }) => {
-        wrapper = createComponent({
-          progressTracking,
-          epic: {
-            ...mockFormattedEpic,
-            descendantWeightSum: undefined,
-            descendantCounts: undefined,
-          },
+      'when there is no $option information and progressTracking equals $progressTracking',
+      ({ progressTracking, option, text }) => {
+        beforeEach(() => {
+          wrapper = createComponent({
+            progressTracking,
+            epic: {
+              ...mockFormattedEpic,
+              descendantWeightSum: undefined,
+              descendantCounts: undefined,
+            },
+          });
         });
 
-        expect(wrapper.findComponent(GlPopover).text()).toContain(text);
+        it(`shows ${option} completed with no numbers`, () => {
+          expect(wrapper.findComponent(GlPopover).text()).toContain(text);
+        });
       },
     );
   });
 
   describe.each`
     firstDayName  | firstDayOfWeek | timeframeItem           | expectedLeftOffset
-    ${'Saturday'} | ${6}           | ${new Date(2023, 4, 6)} | ${'left: 0px;'}
-    ${'Sunday'}   | ${0}           | ${new Date(2023, 4, 7)} | ${'left: 141.42'}
-    ${'Monday'}   | ${1}           | ${new Date(2023, 4, 8)} | ${'left: 115.71'}
+    ${'Saturday'} | ${6}           | ${new Date(2023, 4, 6)} | ${'left: 154.28'}
+    ${'Sunday'}   | ${0}           | ${new Date(2023, 4, 7)} | ${'left: 128.57'}
+    ${'Monday'}   | ${1}           | ${new Date(2023, 4, 8)} | ${'left: 102.85'}
   `(
     'with first day of week set to $firstDayName for presetType WEEKS',
     ({ firstDayOfWeek, timeframeItem, expectedLeftOffset }) => {

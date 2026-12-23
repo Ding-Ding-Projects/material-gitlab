@@ -14,6 +14,7 @@ RSpec.describe Cd::RolloutTransition, feature_category: :continuous_delivery do
   describe 'associations' do
     it { is_expected.to belong_to(:rollout).required }
     it { is_expected.to belong_to(:organization).required }
+    it { is_expected.to belong_to(:rollout_step).optional }
   end
 
   describe 'enums' do
@@ -61,6 +62,15 @@ RSpec.describe Cd::RolloutTransition, feature_category: :continuous_delivery do
         older = create(:cd_rollout_transition, rollout: rollout, created_at: 2.days.ago)
 
         expect(described_class.ordered).to eq([older, newer])
+      end
+    end
+
+    describe '.gate_events' do
+      it 'returns only request_approval/approve/reject transitions' do
+        gate_transition = create(:cd_rollout_transition, rollout: rollout, event: 'request_approval')
+        create(:cd_rollout_transition, rollout: rollout, event: 'start')
+
+        expect(described_class.gate_events).to contain_exactly(gate_transition)
       end
     end
   end
@@ -117,6 +127,52 @@ RSpec.describe Cd::RolloutTransition, feature_category: :continuous_delivery do
       transition = build(:cd_rollout_transition, rollout: rollout, principal: 'system:autoflow')
 
       expect(transition.principal_user_id).to be_nil
+    end
+  end
+
+  describe '.open_gate_rollout_ids' do
+    it 'returns the ids of rollouts whose latest gate event is an unresolved request_approval' do
+      open_rollout = create(:cd_rollout)
+      resolved_rollout = create(:cd_rollout)
+      never_gated_rollout = create(:cd_rollout)
+
+      create(:cd_rollout_transition, rollout: open_rollout, event: 'request_approval', created_at: 1.hour.ago)
+
+      create(:cd_rollout_transition, rollout: resolved_rollout, event: 'request_approval', created_at: 2.hours.ago)
+      create(:cd_rollout_transition, rollout: resolved_rollout, event: 'approve', created_at: 1.hour.ago)
+
+      create(:cd_rollout_transition, rollout: never_gated_rollout, event: 'start')
+
+      result = described_class.open_gate_rollout_ids([open_rollout.id, resolved_rollout.id, never_gated_rollout.id])
+
+      expect(result).to contain_exactly(open_rollout.id)
+    end
+
+    using RSpec::Parameterized::TableSyntax
+
+    where(:resolving_event) { %w[approve reject] }
+
+    with_them do
+      it 'excludes a rollout once its gate has been resolved' do
+        resolved_rollout = create(:cd_rollout)
+
+        create(:cd_rollout_transition, rollout: resolved_rollout, event: 'request_approval', created_at: 1.hour.ago)
+        create(:cd_rollout_transition, rollout: resolved_rollout, event: resolving_event)
+
+        expect(described_class.open_gate_rollout_ids([resolved_rollout.id])).to be_empty
+      end
+    end
+
+    it 'ignores non-gate events that happen after the latest gate event' do
+      rollout_with_later_non_gate_event = create(:cd_rollout)
+
+      create(:cd_rollout_transition,
+        rollout: rollout_with_later_non_gate_event, event: 'request_approval', created_at: 2.hours.ago)
+      create(:cd_rollout_transition, rollout: rollout_with_later_non_gate_event, event: 'start', created_at: 1.hour.ago)
+
+      result = described_class.open_gate_rollout_ids([rollout_with_later_non_gate_event.id])
+
+      expect(result).to contain_exactly(rollout_with_later_non_gate_event.id)
     end
   end
 

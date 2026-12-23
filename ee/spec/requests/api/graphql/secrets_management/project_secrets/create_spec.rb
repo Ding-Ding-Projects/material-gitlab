@@ -43,7 +43,7 @@ RSpec.describe 'Create project secret', :gitlab_secrets_manager, :freeze_time, f
 
   context 'when current user does not have write permissions in openbao' do
     before_all do
-      project.add_maintainer(current_user)
+      project.add_reporter(current_user)
     end
 
     it_behaves_like 'a mutation on an unauthorized resource'
@@ -87,6 +87,48 @@ RSpec.describe 'Create project secret', :gitlab_secrets_manager, :freeze_time, f
     end
   end
 
+  # Creation writes metadata twice, and the second write is an update as far as
+  # OpenBao is concerned. It runs as the application so `create` alone suffices.
+  context 'when current user was granted create but not write permissions in openbao' do
+    before_all do
+      project.add_maintainer(current_user)
+    end
+
+    before do
+      update_project_secrets_permission(
+        user: current_user, project: project, actions: %w[create read], principal: {
+          id: Gitlab::Access.sym_options[:maintainer], type: 'Role'
+        }
+      )
+    end
+
+    it_behaves_like 'a successful create request'
+  end
+
+  context 'when current user was granted update but not create permissions in openbao' do
+    before_all do
+      project.add_maintainer(current_user)
+    end
+
+    before do
+      update_project_secrets_permission(
+        user: current_user, project: project, actions: %w[update read], principal: {
+          id: Gitlab::Access.sym_options[:maintainer], type: 'Role'
+        }
+      )
+    end
+
+    it_behaves_like 'a mutation on an unauthorized resource'
+  end
+
+  context 'when current user is a developer relying on the default role grant' do
+    before_all do
+      project.add_developer(current_user)
+    end
+
+    it_behaves_like 'a successful create request'
+  end
+
   context 'when current user was granted write permissions in openbao' do
     before_all do
       project.add_maintainer(current_user)
@@ -125,14 +167,6 @@ RSpec.describe 'Create project secret', :gitlab_secrets_manager, :freeze_time, f
 
       it_behaves_like 'internal event not tracked'
     end
-
-    context 'and secrets_manager feature flag is disabled' do
-      before do
-        stub_feature_flags(secrets_manager: false)
-      end
-
-      it_behaves_like 'a mutation on an unauthorized resource'
-    end
   end
 
   context 'when current user is project owner' do
@@ -149,6 +183,18 @@ RSpec.describe 'Create project secret', :gitlab_secrets_manager, :freeze_time, f
     it_behaves_like 'a secrets manager mutation blocked on entitlement' do
       let(:payload_key) { 'projectSecret' }
       let(:service_class) { SecretsManagement::ProjectSecrets::CreateService }
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :create_secret do
+      let(:user) { current_user }
+      let(:boundary_object) { project }
+      let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+    end
+
+    it_behaves_like 'a secret mutation payload read with read_secret', :create_secret, :project_secret do
+      let(:user) { current_user }
+      let(:boundary_object) { project }
+      let(:secret_name) { params[:name] }
     end
   end
 end

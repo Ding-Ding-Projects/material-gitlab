@@ -1,6 +1,14 @@
 @use "sass:color";
 @use 'constants';
 
+// Registered so color-mix() gets a computed percentage: with a calc() percentage there, a relative color
+// using min() or max() on a channel keyword crashes Chromium 131 (Edge 131) while computing styles
+@property --rd-code-dark-theme-percentage {
+  syntax: '<percentage>';
+  inherits: true;
+  initial-value: 0%;
+}
+
 diff-file[data-with-discussion-toggle] {
   --rd-line-area-extend-left: 16px;
 }
@@ -37,6 +45,17 @@ diff-file[data-line-range-dragging] {
   --rd-line-removed-background-color: var(--custom-diff-deletion-color, var(--code-old-diff-background-color, $line-number-old));
   --rd-line-link-color: var(--code-line-number-color, #{$gl-color-neutral-400});
   --rd-line-theme-border-color: oklch(from var(--code-background) calc(l + var(--rd-code-border-adjust)) c h);
+  --rd-code-dark-theme-percentage: calc(var(--code-dark-theme, 0) * 100%);
+  // Follow the syntax theme's lightness rather than the UI color mode, since the two can differ
+  // Custom diff colors are often an accessibility choice, so the edges follow them
+  --rd-line-added-accent-color: rgb(from var(--custom-diff-addition-color,
+    color-mix(in srgb, var(--gl-color-green-300) var(--rd-code-dark-theme-percentage), var(--gl-color-green-600))) r g b / 1);
+  --rd-line-removed-accent-color: rgb(from var(--custom-diff-deletion-color,
+    color-mix(in srgb, var(--gl-color-red-300) var(--rd-code-dark-theme-percentage), var(--gl-color-red-600))) r g b / 1);
+  // Keep any accent, custom ones included, readable as text: darker on light code, lighter on dark code
+  --rd-line-number-lightness: calc(min(l, 0.5) * (1 - var(--code-dark-theme, 0)) + max(l, 0.75) * var(--code-dark-theme, 0));
+  --rd-line-added-number-color: oklch(from var(--rd-line-added-accent-color) var(--rd-line-number-lightness) c h);
+  --rd-line-removed-number-color: oklch(from var(--rd-line-removed-accent-color) var(--rd-line-number-lightness) c h);
   margin: 0 -1px;
   background-color: var(--code-background, $gl-color-neutral-0);
 }
@@ -45,16 +64,19 @@ diff-file[data-line-range-dragging] {
 // are skipped during rendering. Mirrors the file-level content-visibility setup.
 .rd-diff-file[data-virtual] .rd-text-view-content {
   content-visibility: var(--rd-content-visibility-auto, auto);
+  // lets a highlighted first or last row draw its edge just outside the hunk's paint containment
+  overflow-clip-margin: constants.$diff-file-border-width;
   contain-intrinsic-size:
     auto 0
     auto calc(var(--rd-row-intrinsic-height) * var(--virtual-total-rows));
 }
 
-// Disable per-tbody content-visibility when it hosts a discussion row or a
-// new-discussion toggle, since those extend beyond the tbody's paint container.
+// Disable per-tbody content-visibility when it hosts a discussion row, a new-discussion toggle
+// or an open dropdown (like inline findings), since those extend beyond the tbody's paint container.
 // stylelint-disable-next-line gitlab/no-has -- scoped to text view content within virtual diff files
 .rd-diff-file[data-virtual] .rd-text-view-content:has([data-discussion-row]),
-.rd-diff-file[data-virtual] .rd-text-view-content:has([data-has-new-discussion-toggle]) {
+.rd-diff-file[data-virtual] .rd-text-view-content:has([data-has-new-discussion-toggle]),
+.rd-diff-file[data-virtual] .rd-text-view-content:has([data-testid='base-dropdown-toggle'][aria-expanded='true'], [data-testid='base-dropdown-toggle'] > [aria-expanded='true']) {
   --rd-content-visibility-auto: visible;
 }
 
@@ -125,14 +147,13 @@ diff-file[data-line-range-dragging] {
   grid-template-columns: 50px 1fr 50px 1fr;
 }
 
-.rd-hunk-lines-inline td:nth-child(2),
-.rd-hunk-lines-parallel td:first-child {
+.rd-hunk-lines-inline > td:nth-child(2),
+.rd-hunk-lines-parallel > .rd-line-number {
   border-right: 1px solid var(--rd-line-border-color, var(--rd-line-theme-border-color));
 }
 
-.rd-hunk-lines-parallel .rd-line-number {
+.rd-hunk-lines-parallel > .rd-line-number[data-position=new] {
   border-left: 1px solid var(--rd-line-border-color, var(--rd-line-theme-border-color));
-  border-right: 1px solid var(--rd-line-border-color, var(--rd-line-theme-border-color));
 }
 
 .rd-hunk-header-parallel {
@@ -260,30 +281,45 @@ diff-file:where([data-with-discussion-toggle], [data-line-range-dragging]) .rd-l
 
 // child combinator improves performance of the selector
 // duplicate .rd-hunk-lines-inline selector to override highlighted color
+// stylelint-disable gitlab/no-has -- scoped to one diff row, matches the hover style on keyboard focus
 .rd-hunk-lines-parallel:hover > .rd-line-number:not(:empty),
-.rd-hunk-lines-inline.rd-hunk-lines-inline:hover > .rd-line-number {
+.rd-hunk-lines-parallel:has(> .rd-line-number > .rd-line-link:focus-visible) > .rd-line-number:not(:empty),
+.rd-hunk-lines-inline.rd-hunk-lines-inline:hover > .rd-line-number,
+.rd-hunk-lines-inline.rd-hunk-lines-inline:has(> .rd-line-number > .rd-line-link:focus-visible) > .rd-line-number {
   --rd-line-border-color: var(--code-line-number-hover-border-color, #{$gl-color-purple-200});
   --rd-adjacent-line-border-color: var(--rd-line-border-color);
   --rd-line-background-color: var(--code-line-number-hover-background-color, #{$gl-color-purple-100});
   background-color: var(--rd-line-background-color);
 }
+// stylelint-enable gitlab/no-has
 
-.rd-line-number:hover > .rd-line-link {
+.rd-line-number:hover > .rd-line-link,
+.rd-line-number > .rd-line-link:focus-visible {
   color: var(--code-line-number-hover-color, $gl-color-neutral-600);
 }
 
 .rd-line-number[data-change=removed] {
-  --rd-line-link-color: var(--code-old-diff-line-number-color, #{color.scale($gl-color-neutral-300, $red: -30%, $green: -30%, $blue: -30%)});
-  --rd-line-background-color: var(--custom-diff-deletion-color, var(--code-old-diff-line-number-background-color));
+  --rd-line-link-color: var(--rd-line-removed-number-color);
+  --rd-line-background-color: var(--rd-line-removed-background-color);
+  --rd-line-edge-color: var(--rd-line-removed-accent-color);
 }
 
 .rd-line-number[data-change=added] {
-  --rd-line-link-color: var(--code-new-diff-line-number-color, #{color.scale($gl-color-neutral-200, $red: -30%, $green: -30%, $blue: -30%)});
-  --rd-line-background-color: var(--custom-diff-addition-color, var(--code-new-diff-line-number-background-color));
+  --rd-line-link-color: var(--rd-line-added-number-color);
+  --rd-line-background-color: var(--rd-line-added-background-color);
+  --rd-line-edge-color: var(--rd-line-added-accent-color);
 }
 
 .rd-line-number[data-change=meta] {
   --rd-line-background-color: var(--code-meta-diff-background-color);
+}
+
+// Changed lines mark the file edge or the parallel divider in their accent color.
+// Hover and target states take it back via --rd-adjacent-line-border-color; highlight rules outrank it.
+// Outranks the td:first-child edge but ties the parallel divider rule, so keep it below that rule.
+.rd-hunk-lines > .rd-line-number[data-change=added],
+.rd-hunk-lines > .rd-line-number[data-change=removed] {
+  border-left-color: var(--rd-adjacent-line-border-color, var(--rd-line-edge-color));
 }
 
 // consistent border colors for changed lines
@@ -307,13 +343,13 @@ diff-file:where([data-with-discussion-toggle], [data-line-range-dragging]) .rd-l
   --rd-line-background-color: var(--code-empty-background);
 }
 
-.rd-line-content[data-change=removed] + .rd-line-number[data-change=added] {
-  border-left-color: var(--rd-adjacent-line-border-color,
-    oklch(
-      from color-mix(in lch, var(--rd-line-removed-background-color), var(--rd-line-added-background-color))
-      calc(l + var(--rd-code-border-adjust)) c h
-    )
-  );
+// 10px tiles divide the 50px number column and 20px rows, so stripes stay continuous across cells.
+// Keep in sync with the grid columns and constants.$code-font-size * $code-line-height.
+.rd-hunk-lines.rd-hunk-lines-parallel > .rd-line-number-empty {
+  --rd-line-hatch-color: var(--rd-line-theme-border-color);
+  background-image: linear-gradient(-45deg, var(--rd-line-hatch-color) 0 10%, transparent 10% 50%, var(--rd-line-hatch-color) 50% 60%, transparent 60%);
+  background-size: 10px 10px;
+  background-origin: border-box;
 }
 
 .rd-hunk-lines-parallel > .rd-line-number[data-position=new]:not([data-change=meta]):empty {
@@ -382,6 +418,7 @@ diff-file:where([data-with-discussion-toggle], [data-line-range-dragging]) .rd-l
 
 .rd-line-content {
   display: flex;
+  padding-left: calc(var(--rd-row-inline-padding) + var(--rd-line-gutter-width, 0px));
   white-space: break-spaces;
 
   &::before {
@@ -395,8 +432,7 @@ diff-file:where([data-with-discussion-toggle], [data-line-range-dragging]) .rd-l
   --rd-line-background-color: var(--rd-line-removed-background-color);
 
   &::before {
-    // / "" allows us to not announce this with screen readers
-    content: "−" / "";
+    content: "−";
     color: var(--code-old-diff-sign-color, color.scale($line-number-old, $red: -30%, $green: -30%, $blue: -30%));
   }
 }
@@ -405,8 +441,7 @@ diff-file:where([data-with-discussion-toggle], [data-line-range-dragging]) .rd-l
   --rd-line-background-color: var(--rd-line-added-background-color);
 
   &::before {
-    // / "" allows us to not announce this with screen readers
-    content: "+" / "";
+    content: "+";
     color: var(--code-new-diff-sign-color, color.scale($line-number-new, $red: -30%, $green: -30%, $blue: -30%));
   }
 }
@@ -440,7 +475,7 @@ diff-file:where([data-with-discussion-toggle], [data-line-range-dragging]) .rd-l
   width: var(--rd-line-coverage-size);
   margin-right: calc((var(--rd-line-coverage-size) + var(--rd-line-coverage-inline-padding) * 2) * -1);
   vertical-align: top;
-  transform: translateX(calc((var(--rd-row-inline-padding) + var(--rd-line-coverage-inline-padding)) * -1 - 1px));
+  transform: translateX(calc((var(--rd-row-inline-padding) + var(--rd-line-gutter-width, 0px) + var(--rd-line-coverage-inline-padding)) * -1 - 1px));
   background-clip: content-box;
   box-sizing: content-box;
 }
@@ -466,18 +501,16 @@ diff-file:where([data-with-discussion-toggle], [data-line-range-dragging]) .rd-l
 [data-inline-findings-loaded] {
   --rd-inline-findings-slot-width: 20px;
   --rd-inline-findings-slot-gap: calc(var(--rd-inline-findings-slot-width) / 1.5);
-  --rd-line-sign-offset: calc(var(--rd-inline-findings-slot-gap) - 9px);
+  --rd-line-gutter-width: calc(var(--rd-inline-findings-slot-gap) + 4px);
 }
 
 [data-inline-findings-loaded] [data-line-inline-findings] {
   display: flex;
-  position: relative;
-  flex: none;
+  position: absolute;
   align-items: flex-start;
   justify-content: center;
   width: var(--rd-inline-findings-slot-width);
-  margin-left: calc(var(--rd-inline-findings-slot-width) * -1 + 4px);
-  margin-right: var(--rd-inline-findings-slot-gap);
+  margin-left: calc((var(--rd-inline-findings-slot-width) + var(--rd-inline-findings-slot-gap)) * -1);
 }
 
 .rd-inline-findings-toggle {

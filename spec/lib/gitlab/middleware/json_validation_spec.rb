@@ -61,8 +61,8 @@ RSpec.describe Gitlab::Middleware::JsonValidation, feature_category: :api do
       middleware = described_class.new(app, custom_options)
 
       route_config_map = middleware.instance_variable_get(:@route_config_map)
-      # Should include default route configs (10) plus custom route limits (2)
-      expect(route_config_map.size).to eq(12)
+      # Should include default route configs (13) plus custom route limits (2)
+      expect(route_config_map.size).to eq(15)
       expect(route_config_map.first).to be_a(Hash)
       expect(route_config_map.first).to have_key(:regex)
       expect(route_config_map.first).to have_key(:methods)
@@ -254,7 +254,20 @@ RSpec.describe Gitlab::Middleware::JsonValidation, feature_category: :api do
 
       it 'passes through without validation' do
         expect(app).to receive(:call).with(env)
-        expect(::Oj).not_to receive(:validate!)
+        expect(::Gitlab::Json::StreamValidator).not_to receive(:new)
+
+        middleware.call(env)
+      end
+    end
+
+    context 'without rack.input' do
+      before do
+        env.delete('rack.input')
+      end
+
+      it 'passes through without validation' do
+        expect(app).to receive(:call).with(env)
+        expect(::Gitlab::Json::StreamValidator).not_to receive(:new)
 
         middleware.call(env)
       end
@@ -725,6 +738,71 @@ RSpec.describe Gitlab::Middleware::JsonValidation, feature_category: :api do
         end
       end
 
+      context 'for AI agent audit events endpoint' do
+        let(:path_info) { '/api/v4/projects/123/ai_agent/audit_events' }
+        let(:event) do
+          {
+            event_name: 'ai_tool_invoked',
+            cloud_event_id: SecureRandom.uuid,
+            occurred_at: Time.current.iso8601,
+            details: {
+              tool_name: 'Edit',
+              agent_initiated: true,
+              outcome: 'pending',
+              tool_call_id: 'toolu_01',
+              agent_name: 'claude_code',
+              arguments: { file_path: 'app/models/user.rb', old_string: 'a', new_string: 'b', replace_all: false }
+            }
+          }
+        end
+
+        context 'with a batch of 500 events' do
+          let(:body) { { session_id: 1, events: Array.new(500) { event } }.to_json }
+
+          it 'accepts the payload' do
+            expect(::Gitlab::Json::StreamValidator).to receive(:new).and_call_original
+            expect(app).to receive(:call).with(env)
+
+            expect(middleware.call(env)).to eq([200, {}, ['OK']])
+          end
+        end
+
+        context 'for a body exceeding 50,000 elements' do
+          let(:details) { Array.new(60) { |i| ["key_#{i}", i] }.to_h }
+          let(:body) { { session_id: 1, events: Array.new(500) { event.merge(details: details) } }.to_json }
+
+          it 'rejects the payload' do
+            expect(middleware.call(env)).to eq(
+              [400, { "Content-Type" => "application/json" }, ['{"error":"Too many total parameters"}']]
+            )
+          end
+        end
+      end
+
+      context 'for AI agent tool call evaluations endpoint' do
+        let(:path_info) { '/api/v4/projects/123/ai_agent/tool_call_evaluations' }
+
+        context 'for a body under 1 megabyte' do
+          let(:body) { { command: { raw: 'a' * 900_000 } }.to_json }
+
+          it 'accepts the payload' do
+            expect(app).to receive(:call).with(env)
+
+            expect(middleware.call(env)).to eq([200, {}, ['OK']])
+          end
+        end
+
+        context 'for a body exceeding 1 megabyte' do
+          let(:body) { { command: { raw: 'a' * 1_100_000 } }.to_json }
+
+          it 'rejects the large payload' do
+            expect(middleware.call(env)).to eq(
+              [400, { "Content-Type" => "application/json" }, ['{"error":"JSON body too large"}']]
+            )
+          end
+        end
+      end
+
       context 'for protected_branches endpoint' do
         where(:request_method, :description, :path_info) do
           [
@@ -777,6 +855,36 @@ RSpec.describe Gitlab::Middleware::JsonValidation, feature_category: :api do
             it 'rejects the large payload' do
               result = middleware.call(env)
               expect(result).to eq([400, { "Content-Type" => "application/json" }, ['{"error":"JSON body too large"}']])
+            end
+          end
+        end
+      end
+
+      context 'for github oauth webhooks endpoint' do
+        where(:description, :path_info) do
+          [
+            ['POST to github/webhooks', '/api/v4/projects/123/github/webhooks'],
+            ['POST with URL-encoded project ID', '/api/v4/projects/group%2Fproject/github/webhooks']
+          ]
+        end
+
+        with_them do
+          it 'validates payloads' do
+            expect(::Gitlab::Json::StreamValidator).to receive(:new).and_call_original
+            expect(app).to receive(:call).with(env)
+
+            result = middleware.call(env)
+            expect(result).to match_array([200, {}, ['OK']])
+          end
+
+          context 'for a body exceeding 25 megabytes' do
+            let(:body) { "{\"json\" : \"#{'a' * 27_000_000}\"}" }
+
+            it 'rejects the large payload before the project is looked up' do
+              result = middleware.call(env)
+              expect(result).to match_array(
+                [400, { "Content-Type" => "application/json" }, ['{"error":"JSON body too large"}']]
+              )
             end
           end
         end
@@ -1130,6 +1238,17 @@ RSpec.describe Gitlab::Middleware::JsonValidation, feature_category: :api do
           response_body = Gitlab::Json.parse(result[2].first)
           expect(response_body['error']).to eq('Invalid JSON format')
         end
+      end
+    end
+
+    context 'with a bare number' do
+      let(:body) { '123'.b }
+
+      it 'allows it' do
+        expect(app).to receive(:call).with(env)
+
+        result = middleware.call(env)
+        expect(result).to eq([200, {}, ['OK']])
       end
     end
   end

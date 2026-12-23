@@ -40,6 +40,12 @@ export const lineHighlightingAdapter = {
     highlightRows(this.diffElement, findLineRows(this.diffElement, lineRange));
   },
   [CLEAR_HIGHLIGHT]() {
-    clearHighlightedRows(this.diffElement);
+    const focused = document.activeElement?.closest('[data-focus-highlight]');
+    if (focused && this.diffElement.contains(focused)) {
+      const lineRange = JSON.parse(focused.dataset.focusHighlight);
+      highlightRows(this.diffElement, findLineRows(this.diffElement, lineRange));
+    } else {
+      clearHighlightedRows(this.diffElement);
+    }
   },
 };

@@ -1,5 +1,5 @@
 ---
-stage: Create
+stage: GitLab Dedicated
 group: Import
 info: Any user with at least the Maintainer role can merge updates to this content. For details, see <https://docs.gitlab.com/development/development_processes/#development-guidelines-review>.
 title: Import/Export development documentation
@@ -187,8 +187,8 @@ Customize the export order of the model relationships:
 
 ```yaml
 # Specify a custom export reordering for a given relationship
-# For example for issues we use a custom export reordering by relative_position, so that on import, we can reset the
-# relative position value, but still keep the issues order to the order in which issues were in the exported project.
+# Issues use the default order: import resets their positions and `Issues::PlacementWorker` places them by
+# creation date, so the export order doesn't restore the manual order.
 # By default the ordering of relations is done by PK.
 # column - specify the column by which to reorder, by default it is relation's PK
 # direction - specify the ordering direction :asc or :desc, default :asc
@@ -198,10 +198,31 @@ Customize the export order of the model relationships:
 
 export_reorders:
   project:
-    issues:
-      column: :relative_position
+    merge_requests:
+      column: :created_at
       direction: :asc
       nulls_position: :nulls_last
+```
+
+### Ignored exported attributes
+
+`lib/gitlab/import_export/project/ignored_exported_attributes.yml` lists the columns of exported models
+that are deliberately not exported. For each model in the file, `AttributeConfigurationSpec` fails when a column
+is not in `included_attributes`, `excluded_attributes`, or the file itself.
+
+Before you add a column to `included_attributes`, check [Security in the code](#security-in-the-code):
+users can edit an export file before they import it.
+
+When you add a column to one of these models, add it to `included_attributes` to export it, to `excluded_attributes`,
+or to the file with one of these keys:
+
+- `note`: Why the column must not be exported. For example, it holds sensitive data or is derived from other data.
+- `migrate_issue_url`: The issue to export the column later.
+
+```yaml
+ProjectCiCdSetting:
+  project_id:
+    note: "Set from the parent project on import"
 ```
 
 ### Conditional export

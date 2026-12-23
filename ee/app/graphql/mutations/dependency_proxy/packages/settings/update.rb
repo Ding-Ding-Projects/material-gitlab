@@ -16,6 +16,8 @@ module Mutations
           DESC
 
           authorize :admin_dependency_proxy_packages_settings
+          authorize_granular_token permissions: :update_dependency_proxy_package_setting,
+            boundary_argument: :project_path, boundary_type: :project
 
           argument :project_path,
             GraphQL::Types::ID,
@@ -47,8 +49,8 @@ module Mutations
             GraphQL::Types::String,
             required: false,
             description: 'Password for the external Maven packages registry. ' \
-                         'Introduced in 16.5: This feature is an Experiment. ' \
-                         'It can be changed or removed at any time.'
+              'Introduced in 16.5: This feature is an Experiment. ' \
+              'It can be changed or removed at any time.'
 
           field :dependency_proxy_packages_setting,
             ::Types::DependencyProxy::Packages::SettingType,

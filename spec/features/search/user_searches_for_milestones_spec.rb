@@ -6,12 +6,11 @@ RSpec.describe 'User searches for milestones', :js, :clean_gitlab_redis_rate_lim
   feature_category: :global_search do
   include ListboxHelpers
   let_it_be(:user) { create(:user) }
-  let_it_be(:project) { create(:project, namespace: user.namespace) }
+  let_it_be(:project) { create(:project, namespace: user.namespace, maintainers: user) }
   let_it_be(:milestone1) { create(:milestone, title: 'Foo', project: project) }
   let_it_be(:milestone2) { create(:milestone, title: 'Bar', project: project) }
 
   before do
-    project.add_maintainer(user)
     sign_in(user)
 
     visit(search_path)
@@ -24,7 +23,7 @@ RSpec.describe 'User searches for milestones', :js, :clean_gitlab_redis_rate_lim
     submit_dashboard_search('')
 
     within_testid('search-filter') do
-      expect(page).to have_selector('[data-testid="nav-item"]', minimum: 5)
+      expect(page).to have_css('[data-testid="nav-item"]', minimum: 5)
     end
   end
 
@@ -34,7 +33,7 @@ RSpec.describe 'User searches for milestones', :js, :clean_gitlab_redis_rate_lim
 
     page.within('.results') do
       expect(page).to have_link(milestone1.title)
-      expect(page).not_to have_link(milestone2.title)
+      expect(page).to have_no_link(milestone2.title)
     end
   end
 
@@ -53,7 +52,7 @@ RSpec.describe 'User searches for milestones', :js, :clean_gitlab_redis_rate_lim
 
       page.within('.results') do
         expect(page).to have_link(milestone1.title)
-        expect(page).not_to have_link(milestone2.title)
+        expect(page).to have_no_link(milestone2.title)
       end
     end
   end

@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: GitLabのGitリポジトリ管理のためのREST APIに関するドキュメント
 title: リポジトリファイルAPI
 ---
@@ -35,7 +35,7 @@ title: リポジトリファイルAPI
 GET /projects/:id/repository/files/:file_path
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性   | 型              | 必須 | 説明 |
 |-------------|-------------------|----------|-------------|
@@ -128,7 +128,7 @@ X-Gitlab-Execute-Filemode: false
 GET /projects/:id/repository/files/:file_path/blame
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性      | 型              | 必須 | 説明 |
 |----------------|-------------------|----------|-------------|
@@ -252,7 +252,7 @@ curl --head --header "PRIVATE-TOKEN: <your_access_token>" \
 GET /projects/:id/repository/files/:file_path/raw
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性   | 型              | 必須 | 説明 |
 |-------------|-------------------|----------|-------------|
@@ -286,7 +286,7 @@ POST /projects/:id/repository/files/:file_path
 > [!note]
 > このエンドポイントは、[リクエストサイズとレート制限](../administration/instance_limits.md#commits-and-files-api-limits)の対象となります。デフォルトの300 MBを超えるリクエストは拒否されます。20 MBを超えるリクエストは、30秒ごとに3リクエストにレート制限されます。
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性          | 型              | 必須 | 説明 |
 |--------------------|-------------------|----------|-------------|
@@ -343,7 +343,7 @@ PUT /projects/:id/repository/files/:file_path
 > [!note]
 > このエンドポイントは、[リクエストサイズとレート制限](../administration/instance_limits.md#commits-and-files-api-limits)の対象となります。デフォルトの300 MBを超えるリクエストは拒否されます。20 MBを超えるリクエストは、30秒ごとに3リクエストにレート制限されます。
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性        | 型              | 必須 | 説明 |
 | ---------------- | ----------------- | -------- | ----------- |
@@ -400,7 +400,7 @@ curl --request PUT \
 DELETE /projects/:id/repository/files/:file_path
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性        | 型              | 必須 | 説明 |
 |------------------|-------------------|----------|-------------|

@@ -2,11 +2,13 @@
 import { s__ } from '~/locale';
 import Draggable from '~/lib/utils/vue3compat/draggable_compat.vue';
 import { setCookie, getCookie } from '~/lib/utils/common_utils';
+import { saveSessionStorageValue } from '~/lib/utils/local_storage';
 import {
   PINNED_NAV_STORAGE_KEY,
   SIDEBAR_PINS_EXPANDED_COOKIE,
   SIDEBAR_COOKIE_EXPIRATION,
 } from '../constants';
+import { isPinnedGroupExpanded, pinnedGroupCollapseKey, setPinnedGroupExpanded } from '../utils';
 import MenuSection from './menu_section.vue';
 import NavItem from './nav_item.vue';
 
@@ -18,15 +20,15 @@ const AMBIGUOUS_SETTINGS = {
 };
 
 export default {
-  i18n: {
-    pinned: s__('Navigation|Pinned'),
-    emptyHint: s__('Navigation|Your pinned items appear here.'),
-  },
   name: 'PinnedSection',
   components: {
     Draggable,
     MenuSection,
     NavItem,
+  },
+  inject: {
+    isIconOnly: { default: false },
+    panelType: { default: '' },
   },
   props: {
     supportsPins: {
@@ -54,20 +56,41 @@ export default {
       required: false,
       default: false,
     },
+    // When set, this section renders a category grouping of pinned items: the
+    // category title as the header with no icon, and each pinned feature keeps
+    // its own icon (unlike the flat "Pinned" section).
+    groupItem: {
+      type: Object,
+      required: false,
+      default: null,
+    },
     asyncCount: {
       type: Object,
       required: false,
       default: () => ({}),
     },
+    // Pads below the items inside the collapse, so a collapsed section adds no gap.
+    gapBelow: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
   },
-  emits: ['pin-remove', 'pin-reorder'],
+  emits: ['collapse-toggle', 'pin-remove', 'pin-reorder'],
   data() {
+    const storedExpanded = this.groupItem
+      ? isPinnedGroupExpanded(this.pinnedGroupCollapseKey())
+      : getCookie(SIDEBAR_PINS_EXPANDED_COOKIE) !== 'false';
+
     return {
-      expanded: getCookie(SIDEBAR_PINS_EXPANDED_COOKIE) !== 'false' || this.wasPinnedNav,
+      expanded: storedExpanded || this.wasPinnedNav,
       draggableItems: this.renameSettings(this.items),
     };
   },
   computed: {
+    groupCollapseKey() {
+      return this.pinnedGroupCollapseKey();
+    },
     wrapperComponent() {
       return this.supportsPins ? Draggable : 'ul';
     },
@@ -91,8 +114,21 @@ export default {
       };
     },
     sectionItem() {
+      if (this.groupItem) {
+        return {
+          // Category grouping: label the section with the category title and no
+          // icon, so the feature icons on each pinned item stand out instead.
+          title: this.groupItem.title,
+          icon: null,
+          // Like the flat section, only a pinned-nav click force-expands, so the
+          // active category doesn't override the stored collapse state on reload.
+          is_active: this.wasPinnedNav,
+          items: this.draggableItems,
+        };
+      }
+
       return {
-        title: this.$options.i18n.pinned,
+        title: s__('Navigation|Pinned'),
         icon: 'thumbtack',
         is_active: this.wasPinnedNav,
         items: this.draggableItems,
@@ -101,15 +137,29 @@ export default {
   },
   watch: {
     expanded(newExpanded) {
-      setCookie(SIDEBAR_PINS_EXPANDED_COOKIE, newExpanded, {
-        expires: SIDEBAR_COOKIE_EXPIRATION,
-      });
+      // Groups use local storage to avoid sending cookies the server never reads;
+      // the flat section keeps its cookie to not change behavior outside the flag.
+      if (this.groupItem) {
+        setPinnedGroupExpanded(this.groupCollapseKey, newExpanded);
+      } else {
+        setCookie(SIDEBAR_PINS_EXPANDED_COOKIE, newExpanded, {
+          expires: SIDEBAR_COOKIE_EXPIRATION,
+        });
+      }
     },
-    items(newItems) {
-      this.draggableItems = this.renameSettings(newItems);
+    // Deep, so the copies pick up is_active when a client-side route change sets it.
+    items: {
+      handler(newItems) {
+        this.draggableItems = this.renameSettings(newItems);
+      },
+      deep: true,
     },
   },
   methods: {
+    // A method, not a computed, so data() can reuse it.
+    pinnedGroupCollapseKey() {
+      return this.groupItem ? pinnedGroupCollapseKey(this.panelType, this.groupItem.id) : null;
+    },
     updateDraggableItems(items) {
       this.draggableItems = items;
     },
@@ -128,11 +178,15 @@ export default {
         return { ...i, title };
       });
     },
+    onCollapseToggle(expanded) {
+      this.expanded = expanded;
+      this.$emit('collapse-toggle', expanded);
+    },
     onPinRemove(itemId, itemTitle) {
       this.$emit('pin-remove', itemId, itemTitle, { fromPinnedSection: true });
     },
     writePinnedClick() {
-      sessionStorage.setItem(PINNED_NAV_STORAGE_KEY, true);
+      saveSessionStorageValue(PINNED_NAV_STORAGE_KEY, true);
     },
   },
 };
@@ -144,7 +198,10 @@ export default {
     :expanded="expanded"
     :has-flyout="hasFlyout"
     :headerless="headerless"
-    @collapse-toggle="expanded = !expanded"
+    :bold-title="Boolean(groupItem)"
+    :reveal-chevron-on-hover="Boolean(groupItem)"
+    :async-count="asyncCount"
+    @collapse-toggle="onCollapseToggle"
     @pin-remove="onPinRemove"
     @nav-link-click="writePinnedClick"
   >
@@ -153,7 +210,8 @@ export default {
       v-if="items.length > 0"
       v-bind="wrapperOptions"
       class="gl-m-0 gl-list-none gl-p-0 gl-leading-normal"
-      :aria-label="$options.i18n.pinned"
+      :class="{ 'gl-pb-3': gapBelow }"
+      :aria-label="sectionItem.title"
       data-testid="pinned-nav-items"
       v-on="wrapperListeners"
     >
@@ -169,11 +227,10 @@ export default {
       />
     </component>
     <div
-      v-else
-      class="gl-py-3 gl-text-sm gl-text-subtle"
-      :class="{ 'gl-ml-[2.25rem]': !headerless }"
+      v-else-if="!headerless && !isIconOnly"
+      class="gl-ml-[2.25rem] gl-py-3 gl-text-sm gl-text-subtle"
     >
-      {{ $options.i18n.emptyHint }}
+      {{ s__('Navigation|Pin frequently used features for quick access.') }}
     </div>
   </menu-section>
 </template>

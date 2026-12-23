@@ -4,26 +4,26 @@ module Ai
   module ActiveContext
     module Code
       class RepositoryIndexService
-        PROCESS_PENDING_LIMIT = 1000
-        PROCESS_PENDING_DELETION_LIMIT = 100
+        BATCH_LIMIT = 1000
 
         def self.enqueue_pending_jobs
-          ::Ai::ActiveContext::Code::Repository
-            .pending.with_active_connection
-            .limit(PROCESS_PENDING_LIMIT)
-            .each do |repository|
-              RepositoryIndexWorker.perform_async(repository.id)
-            end
+          enqueue_jobs(::Ai::ActiveContext::Code::Repository.pending, RepositoryIndexWorker)
+        end
+
+        def self.enqueue_retry_jobs
+          enqueue_jobs(::Ai::ActiveContext::Code::Repository.pending_retry, RepositoryIndexWorker)
         end
 
         def self.enqueue_pending_deletion_jobs
-          ::Ai::ActiveContext::Code::Repository
-            .pending_deletion.with_active_connection
-            .limit(PROCESS_PENDING_DELETION_LIMIT)
-            .each do |repository|
-              RepositoryDeleteWorker.perform_async(repository.id)
-            end
+          enqueue_jobs(::Ai::ActiveContext::Code::Repository.pending_deletion, RepositoryDeleteWorker)
         end
+
+        def self.enqueue_jobs(relation, worker)
+          relation.with_active_connection.limit(BATCH_LIMIT).each do |repository|
+            worker.perform_async(repository.id)
+          end
+        end
+        private_class_method :enqueue_jobs
       end
     end
   end

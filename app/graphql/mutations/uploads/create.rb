@@ -41,12 +41,21 @@ module Mutations
 
       def resolve(file:, **args)
         parent = authorized_resource_parent_find!(args)
-
-        raise_resource_not_available_error! if parent.is_a?(Group) && Feature.disabled?(:group_uploads_api, parent)
+        check_rate_limit!(file)
 
         result = ::Uploads::CreateService.new(parent, current_user, file: file).execute
 
         result.payload.merge(errors: result.success? ? [] : [result.message])
+      end
+
+      private
+
+      def check_rate_limit!(file)
+        return unless ::Gitlab::ApplicationRateLimiter.throttled_request?(
+          context[:request], current_user, :markdown_upload_bytes, scope: { user: current_user }, cost: file.size
+        )
+
+        raise_resource_not_available_error!(::Gitlab::ApplicationRateLimiter.throttled_error_message)
       end
     end
   end

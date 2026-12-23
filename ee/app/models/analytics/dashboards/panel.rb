@@ -3,7 +3,7 @@
 module Analytics
   module Dashboards
     class Panel
-      attr_reader :title, :title_icon, :tooltip, :grid_attributes, :visualization,
+      attr_reader :title, :title_icon, :tooltip, :grid_attributes,
         :config_project, :query_overrides, :container
 
       def self.from_data(panel_yaml, config_project, container)
@@ -25,8 +25,13 @@ module Analytics
         @grid_attributes = panel['gridAttributes']
         @query_overrides = panel['queryOverrides']
         @views_config = panel['views']
+        @visualization_config = panel['visualization']
+      end
 
-        @visualization = build_visualization(panel['visualization'])
+      # Built on demand because custom visualizations are read from the repository,
+      # so constructing a panel must not hit Gitaly on its own.
+      def visualization
+        @visualization ||= build_visualization(@visualization_config)
       end
 
       def views

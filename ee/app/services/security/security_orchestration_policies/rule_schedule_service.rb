@@ -4,7 +4,8 @@ module Security
   module SecurityOrchestrationPolicies
     class RuleScheduleService < BaseProjectService
       def execute(schedule)
-        return ServiceResponse.error(message: "No rules") unless rules = schedule&.policy&.fetch(:rules, nil)
+        rules = schedule&.policy&.fetch(:rules, nil)
+        return ServiceResponse.error(message: "No rules") unless rules
 
         rule = rules[schedule.rule_index]
 
@@ -55,8 +56,8 @@ module Security
           return
         end
 
-        capped_time_window = schedule.effective_time_window
-        delay = capped_time_window ? Random.rand(capped_time_window) : 0
+        capped_time_window = schedule.effective_time_window(nil, defer_cap: true)
+        delay = capped_time_window&.positive? ? Random.rand(capped_time_window) : 0
 
         created = Security::ScanExecutionProjectSchedule.create_if_not_exists(
           policy_rule_schedule: schedule,
@@ -94,7 +95,9 @@ module Security
       end
 
       def enqueue_pipelines(branches, schedule)
-        if (capped_time_window = schedule.effective_time_window)
+        capped_time_window = schedule.effective_time_window
+
+        if capped_time_window&.positive?
           branches.map do |branch|
             ::Security::ScanExecutionPolicies::CreatePipelineWorker.perform_in(Random.rand(capped_time_window).seconds,
               project.id,

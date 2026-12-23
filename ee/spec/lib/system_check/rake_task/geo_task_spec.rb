@@ -54,7 +54,7 @@ RSpec.describe SystemCheck::RakeTask::GeoTask, feature_category: :geo_replicatio
         allow(GeoNode.connection).to receive(:table_exists?).with(:geo_nodes).and_return(true)
       end
 
-      context 'primary node' do
+      context 'when on a primary node' do
         it 'secondary checks is skipped' do
           primary = create(:geo_node, :primary)
           stub_current_geo_node(primary)
@@ -63,7 +63,7 @@ RSpec.describe SystemCheck::RakeTask::GeoTask, feature_category: :geo_replicatio
         end
       end
 
-      context 'secondary node' do
+      context 'when on a secondary node' do
         it 'secondary checks is called' do
           secondary = create(:geo_node)
           stub_current_geo_node(secondary)
@@ -72,7 +72,7 @@ RSpec.describe SystemCheck::RakeTask::GeoTask, feature_category: :geo_replicatio
         end
       end
 
-      context 'org migration target node' do
+      context 'when on an org migration target node' do
         it 'org migration target checks is called' do
           stub_org_migration_target_cell
 
@@ -83,13 +83,13 @@ RSpec.describe SystemCheck::RakeTask::GeoTask, feature_category: :geo_replicatio
         end
       end
 
-      context 'Geo disabled' do
+      context 'when Geo is disabled' do
         it 'secondary checks is skipped' do
           expect(described_class.checks).to eq(common_checks)
         end
       end
 
-      context 'Geo is enabled but node is not identified' do
+      context 'when Geo is enabled but the node is not identified' do
         it 'secondary checks is called' do
           create(:geo_node)
           stub_geo_nodes_exist_but_none_match_current_node

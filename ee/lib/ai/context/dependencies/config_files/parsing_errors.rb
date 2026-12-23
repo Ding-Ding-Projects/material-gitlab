@@ -14,6 +14,12 @@ module Ai
             end
           end
 
+          class DependenciesNotPresentError < BaseError
+            def initialize
+              super('dependencies not present')
+            end
+          end
+
           class UnexpectedFormatOrDependenciesNotPresentError < BaseError
             def initialize
               super('unexpected format or dependencies not present')

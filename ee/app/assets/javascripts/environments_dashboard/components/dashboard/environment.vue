@@ -104,9 +104,7 @@ export default {
       return Boolean(this.finishedTime);
     },
     buildName() {
-      return this.deployable
-        ? `${this.deployable.name} #${this.deployable.id}`
-        : s__('EnvironmentDashboard|API');
+      return this.deployable ? `${this.deployable.name} #${this.deployable.id}` : __('API');
     },
   },
 };

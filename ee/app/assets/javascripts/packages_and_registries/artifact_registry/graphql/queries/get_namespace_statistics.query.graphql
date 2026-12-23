@@ -1,0 +1,14 @@
+# @feature_category: artifact_registry
+
+query getArtifactRegistryNamespaceStatistics($organizationId: OrganizationsOrganizationID!) {
+  organization(id: $organizationId) {
+    id
+    artifactCentral {
+      id
+      statistics {
+        repositoriesCount
+        deduplicatedSizeBytes
+      }
+    }
+  }
+}

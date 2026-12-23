@@ -13,14 +13,14 @@ RSpec.describe ::JiraConnect::SyncDeploymentsWorker, feature_category: :integrat
     let(:sequence_id) { Random.random_number(1..10_000) }
     let(:object_id) { deployment.id }
 
-    subject { described_class.new.perform(object_id, sequence_id) }
+    subject(:perform_worker) { described_class.new.perform(object_id, sequence_id) }
 
     context 'when the object exists' do
       it 'calls the Jira sync service' do
         expect_next(::JiraConnect::SyncService, deployment.project)
           .to receive(:execute).with(deployments: contain_exactly(deployment), update_sequence_id: sequence_id)
 
-        subject
+        perform_worker
       end
     end
 
@@ -30,7 +30,7 @@ RSpec.describe ::JiraConnect::SyncDeploymentsWorker, feature_category: :integrat
       it 'does not call the sync service' do
         expect_next(::JiraConnect::SyncService).not_to receive(:execute)
 
-        subject
+        perform_worker
       end
     end
   end

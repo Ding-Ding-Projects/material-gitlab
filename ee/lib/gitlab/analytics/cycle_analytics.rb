@@ -3,8 +3,6 @@
 module Gitlab
   module Analytics
     module CycleAnalytics
-      extend Gitlab::Allowable
-
       class << self
         def licensed?(subject)
           case subject
@@ -26,7 +24,9 @@ module Gitlab
         end
 
         def allowed_to_edit?(user, subject)
-          ability_allowed?(:admin_value_stream, user, subject)
+          ability_allowed?(:create_value_stream, user, subject) ||
+            ability_allowed?(:update_value_stream, user, subject) ||
+            ability_allowed?(:delete_value_stream, user, subject)
         end
 
         def subject_for_access_check(subject)
@@ -41,7 +41,7 @@ module Gitlab
         def ability_allowed?(ability, user, subject)
           case subject
           when Namespaces::ProjectNamespace, Group
-            can?(user, ability, subject_for_access_check(subject))
+            Ability.allowed?(user, ability, subject_for_access_check(subject))
           else
             false
           end

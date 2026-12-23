@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: 'チュートリアル: プロジェクトRunnerを自分で作成、登録、実行する'
 ---
 
@@ -48,7 +48,7 @@ Runnerを作成、登録、実行する前に、ローカルコンピュータ�
 このファイルでは、以下を定義します:
 
 - Runnerが実行するジョブの構造と順序。
-- 特定の条件が発生した場合にRunnerが行う必要がある決定。
+- 特定の条件が発生した場合にRunnerが下すべき決定。
 
 1. 左側のサイドバーで、**検索または移動先**を選択して、プロジェクトまたはグループを見つけます。[新しいナビゲーションをオン](../../user/interface_redesign.md#turn-new-navigation-on-or-off)にしている場合、このフィールドは上部のバーに表示されます。
 1. **Project overview**（プロジェクトの概要）を選択します。

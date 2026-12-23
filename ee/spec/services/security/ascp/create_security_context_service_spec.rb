@@ -36,7 +36,8 @@ RSpec.describe Security::Ascp::CreateSecurityContextService, feature_category: :
       summary: 'Security analysis summary',
       authentication_model: 'OAuth 2.0',
       authorization_model: 'RBAC',
-      data_sensitivity: 'high'
+      data_sensitivity: 'high',
+      security_boundary: %w[NETWORK_ACCESS USER_INPUT]
     }
   end
 
@@ -101,6 +102,16 @@ RSpec.describe Security::Ascp::CreateSecurityContextService, feature_category: :
         expect(security_context.authentication_model).to eq('OAuth 2.0')
         expect(security_context.authorization_model).to eq('RBAC')
         expect(security_context.data_sensitivity).to eq('high')
+        expect(security_context.security_boundary).to eq(%w[NETWORK_ACCESS USER_INPUT])
+      end
+
+      it 'stores no boundaries when security_boundary is omitted' do
+        result = described_class.new(
+          current_user: user, project: project, params: params.except(:security_boundary)
+        ).execute
+
+        expect(result).to be_success
+        expect(result.payload[:security_context].security_boundary).to eq([])
       end
 
       it 'uses default severity when not specified' do
@@ -112,6 +123,36 @@ RSpec.describe Security::Ascp::CreateSecurityContextService, feature_category: :
         guideline = result.payload[:security_context].guidelines.first
 
         expect(guideline.severity_if_violated).to eq('medium')
+      end
+
+      context 'when Elasticsearch indexing is enabled' do
+        before do
+          stub_ee_application_setting(elasticsearch_indexing: true)
+        end
+
+        it "schedules a re-index of the component's vulnerabilities" do
+          # Calling the original raises if the job is enqueued inside the transaction.
+          expect(Vulnerabilities::ReindexAscpComponentVulnerabilitiesWorker)
+            .to receive(:perform_async).with(component.id).and_call_original
+
+          service.execute
+        end
+
+        it 'does not schedule a re-index when the transaction rolls back' do
+          allow(Security::Ascp::SecurityGuideline).to receive(:insert_all!).and_raise(ActiveRecord::StatementInvalid)
+
+          expect(Vulnerabilities::ReindexAscpComponentVulnerabilitiesWorker).not_to receive(:perform_async)
+
+          expect { service.execute }.to raise_error(ActiveRecord::StatementInvalid)
+        end
+      end
+
+      context 'when Elasticsearch indexing is disabled' do
+        it 'does not schedule a re-index' do
+          expect(Vulnerabilities::ReindexAscpComponentVulnerabilitiesWorker).not_to receive(:perform_async)
+
+          service.execute
+        end
       end
     end
 
@@ -229,6 +270,14 @@ RSpec.describe Security::Ascp::CreateSecurityContextService, feature_category: :
 
         expect(result).to be_error
         expect(result.message).to be_present
+      end
+
+      it 'does not schedule a re-index' do
+        stub_ee_application_setting(elasticsearch_indexing: true)
+
+        expect(Vulnerabilities::ReindexAscpComponentVulnerabilitiesWorker).not_to receive(:perform_async)
+
+        service.execute
       end
     end
   end

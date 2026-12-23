@@ -3,9 +3,6 @@
 require 'spec_helper'
 
 RSpec.describe PhoneVerification::TelesignClient::RiskScoreService, feature_category: :system_access do
-  let(:telesign_customer_xid) { 'foo' }
-  let(:telesign_api_key) { 'bar' }
-
   let(:user) { build(:user) }
   let(:ip_address) { '1.2.3.4' }
   let(:phone_number) { '555' }

@@ -1,18 +1,28 @@
 <script>
 import paginatedTreeQuery from 'shared_queries/repository/paginated_tree.query.graphql';
 import { createAlert } from '~/alert';
+import { performanceMarkAndMeasure } from '~/performance/utils';
+import {
+  REPO_TREE_LOAD_START,
+  REPO_TREE_FIRST_ROW_RENDERED,
+  REPO_TREE_FIRST_ROW,
+  REPO_TREE_ALL_ROWS_RENDERED,
+  REPO_TREE_ALL_ROWS,
+} from '~/performance/constants';
 import {
   TREE_PAGE_SIZE,
   TREE_PAGE_LIMIT,
   COMMIT_BATCH_SIZE,
   GITALY_UNAVAILABLE_CODE,
+  LOCK_UPDATED_EVENT,
   i18n,
 } from '../constants';
+import eventHub from '../event_hub';
 import getRefMixin from '../mixins/get_ref';
 import { getRefType } from '../utils/ref_type';
 import projectPathQuery from '../queries/project_path.query.graphql';
 import { readmeFile } from '../utils/readme';
-import { loadCommits, isRequested, resetRequestedCommits } from '../commits_service';
+import { loadCommits, reloadCommits, isRequested, resetRequestedCommits } from '../commits_service';
 import FilePreview from './preview/index.vue';
 import FileTable from './table/index.vue';
 
@@ -44,6 +54,10 @@ export default {
   },
   data() {
     return {
+      firstRowRecorded: false,
+      allRowsRecorded: false,
+      allRowsPending: false,
+      isDestroyed: false,
       commits: [],
       projectPath: '',
       nextPageCursor: '',
@@ -73,30 +87,68 @@ export default {
     },
   },
 
-  watch: {
-    path(newPath, oldPath) {
-      // Skip on initial mount
-      if (!oldPath) return;
-
-      // Refetch when path changes
-      if (newPath !== oldPath) {
-        this.entries.trees = [];
-        this.entries.submodules = [];
-        this.entries.blobs = [];
-        this.nextPageCursor = '';
-        resetRequestedCommits();
-        this.fetchFiles();
-      }
-    },
+  created() {
+    this.startContentTiming();
   },
   mounted() {
+    eventHub.$on(LOCK_UPDATED_EVENT, this.refreshCommitData);
+
     // We need to wait for `ref` and `projectPath` to be set
     this.$nextTick(() => {
+      if (this.isDestroyed) return;
       resetRequestedCommits();
       this.fetchFiles();
     });
   },
+  beforeUnmount() {
+    this.isDestroyed = true;
+    eventHub.$off(LOCK_UPDATED_EVENT, this.refreshCommitData);
+  },
   methods: {
+    startContentTiming() {
+      this.firstRowRecorded = false;
+      this.allRowsRecorded = false;
+      this.allRowsPending = false;
+      // Each folder visit gets its own timing.
+      performance.clearMarks(REPO_TREE_LOAD_START);
+      performance.clearMarks(REPO_TREE_FIRST_ROW_RENDERED);
+      performance.clearMarks(REPO_TREE_ALL_ROWS_RENDERED);
+      performanceMarkAndMeasure({ mark: REPO_TREE_LOAD_START, sync: true });
+    },
+    recordFirstRowRendered() {
+      if (this.isDestroyed || this.firstRowRecorded) return;
+      this.firstRowRecorded = true;
+
+      performanceMarkAndMeasure({
+        mark: REPO_TREE_FIRST_ROW_RENDERED,
+        measures: [{ name: REPO_TREE_FIRST_ROW, start: REPO_TREE_LOAD_START }],
+        // Measure the DOM update before paint, rather than waiting for an animation frame.
+        sync: true,
+      });
+      if (this.allRowsPending) this.markAllRows();
+    },
+    recordAllRowsRendered() {
+      // Only the automatic fetches count. Pages loaded with "Show more" are left out.
+      if (this.isDestroyed || this.allRowsRecorded) return;
+      this.allRowsRecorded = true;
+      const originalPath = this.path;
+
+      // Wait for the table to render the new entries.
+      this.$nextTick(() => {
+        if (this.isDestroyed || originalPath !== this.path) return;
+        // A nonempty list can still be showing placeholders for every row.
+        if (this.firstRowRecorded || this.totalEntries === 0) this.markAllRows();
+        else this.allRowsPending = true;
+      });
+    },
+    markAllRows() {
+      this.allRowsPending = false;
+      performanceMarkAndMeasure({
+        mark: REPO_TREE_ALL_ROWS_RENDERED,
+        measures: [{ name: REPO_TREE_ALL_ROWS, start: REPO_TREE_LOAD_START }],
+        sync: true,
+      });
+    },
     fetchFiles() {
       const originalPath = this.path;
       this.isLoadingFiles = true;
@@ -114,8 +166,9 @@ export default {
           },
         })
         .then(({ data }) => {
+          if (this.isDestroyed || originalPath !== this.path) return;
           if (data.errors) throw data.errors;
-          if (!data?.project?.repository || originalPath !== this.path) return;
+          if (!data?.project?.repository) return;
 
           const {
             project: {
@@ -140,10 +193,15 @@ export default {
             if (!this.pageLimitReached || this.clickedShowMore) {
               this.fetchFiles();
               this.clickedShowMore = false;
+              return;
             }
           }
+
+          // The last page loaded, or the page limit stopped fetching until "Show more".
+          this.recordAllRowsRendered();
         })
         .catch((error) => {
+          if (this.isDestroyed || originalPath !== this.path) return;
           let gitalyUnavailableError;
           if (error.graphQLErrors) {
             gitalyUnavailableError = error.graphQLErrors.find(
@@ -182,6 +240,13 @@ export default {
     setCommitData(data) {
       this.commits = this.commits.concat(data);
     },
+    async refreshCommitData() {
+      if (window.gon?.show_commit_columns === false) {
+        return;
+      }
+
+      this.commits = await reloadCommits(this.projectPath, this.path, this.ref, this.refType);
+    },
     handleShowMore() {
       this.clickedShowMore = true;
       this.pagesLoaded += 1;
@@ -202,6 +267,7 @@ export default {
       :commits="commits"
       @show-more="handleShowMore"
       @row-appear="handleRowAppear"
+      @row-rendered="recordFirstRowRendered"
     />
     <file-preview v-if="readme" :blob="readme" />
   </div>

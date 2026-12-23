@@ -7,11 +7,10 @@ module API
 
     after_validation do
       authenticate!
-      authorize_admin_package!
     end
 
     params do
-      requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the project'
+      requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.'
     end
     resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
       resource ':id/packages/protection/rules' do
@@ -28,6 +27,8 @@ module API
         end
         route_setting :authorization, permissions: :read_package_protection_rule, boundary_type: :project
         get do
+          authorize! :read_package_protection_rule, user_project
+
           present user_project.package_protection_rules, with: Entities::Projects::Packages::Protection::Rule
         end
 
@@ -39,33 +40,34 @@ module API
             { code: 401, message: 'Unauthorized' },
             { code: 403, message: 'Forbidden' },
             { code: 404, message: 'Not Found' },
-            { code: 422, message: 'Unprocessable Entity' }
+            { code: 422, message: 'Package protection rule could not be created, for example because the ' \
+                           '`package_name_pattern` is already taken' }
           ]
           tags %w[projects]
         end
         params do
           requires :package_name_pattern, type: String,
-            desc: 'Package name protected by the rule. For example @my-scope/my-package-*.
-            Wildcard character * allowed.'
+            desc: 'Package name protected by the protection rule, for example `@my-scope/my-package-*`. Wildcard ' \
+              'character `*` is allowed.'
           requires :package_type, type: String, values: Packages::Protection::Rule.package_types.keys,
-            desc: 'Package type protected by the rule. For example npm.'
+            desc: 'Package type protected by the protection rule, for example `npm`.'
           optional :minimum_access_level_for_delete, type: String,
             values: Packages::Protection::Rule.minimum_access_level_for_deletes.keys,
-            desc: 'Minimum GitLab access level required to delete a package. ' \
-              'Valid values include `null`, `owner` or `admin`. ' \
-              'If the value is `null`, the default minimum access level is `maintainer`. ' \
-              'Must be provided when `minimum_access_level_for_push` is not set. ' \
-              'Behind a feature flag named `packages_protected_packages_delete`. Disabled by default.'
+            desc: 'Minimum GitLab access level required to delete a package. If the value is `null`, the default ' \
+              'minimum access level is `maintainer`. Must be provided when `minimum_access_level_for_push` is ' \
+              'not set. Behind a feature flag named `packages_protected_packages_delete`. Disabled by ' \
+              'default.'
           optional :minimum_access_level_for_push, type: String,
             values: Packages::Protection::Rule.minimum_access_level_for_pushes.keys,
-            desc: 'Minimum GitLab access level required to push a package. ' \
-              'Valid values include `null`, `maintainer`, `owner` or `admin`. ' \
-              'If the value is `null`, the default minimum access level is `developer`. ' \
-              'Must be provided when `minimum_access_level_for_delete` is not set.'
+            desc: 'Minimum GitLab access level required to push a package. If the value is `null`, the default ' \
+              'minimum access level is `developer`. Must be provided when `minimum_access_level_for_delete` is ' \
+              'not set.'
           at_least_one_of :minimum_access_level_for_push, :minimum_access_level_for_delete
         end
         route_setting :authorization, permissions: :create_package_protection_rule, boundary_type: :project
         post do
+          authorize_admin_package!
+
           params = declared_params
           params.except!(:minimum_access_level_for_delete) if Feature.disabled?(:packages_protected_packages_delete,
             user_project)
@@ -81,7 +83,7 @@ module API
         end
 
         params do
-          requires :package_protection_rule_id, type: Integer, desc: 'The ID of the package protection rule'
+          requires :package_protection_rule_id, type: Integer, desc: 'ID of the package protection rule.'
         end
         resource ':package_protection_rule_id' do
           desc 'Update a package protection rule' do
@@ -92,32 +94,32 @@ module API
               { code: 401, message: 'Unauthorized' },
               { code: 403, message: 'Forbidden' },
               { code: 404, message: 'Not Found' },
-              { code: 422, message: 'Unprocessable Entity' }
+              { code: 422, message: 'Package protection rule could not be updated, for example because the ' \
+                             '`package_name_pattern` is already taken' }
             ]
             tags %w[projects]
           end
           params do
             optional :package_name_pattern, type: String,
-              desc: 'Package name protected by the rule. For example @my-scope/my-package-*.
-              Wildcard character * allowed.'
+              desc: 'Package name protected by the protection rule, for example `@my-scope/my-package-*`. Wildcard ' \
+                'character `*` is allowed.'
             optional :package_type, type: String, values: Packages::Protection::Rule.package_types.keys,
-              desc: 'Package type protected by the rule. For example npm.'
+              desc: 'Package type protected by the protection rule, for example `npm`.'
             optional :minimum_access_level_for_delete, type: String,
               values: Packages::Protection::Rule.minimum_access_level_for_deletes.keys,
-              desc: 'Minimum GitLab access level required to delete a package. ' \
-                'Valid values include `null`, `owner` or `admin`. ' \
-                'If the value is `null`, the default minimum access level is `maintainer`. ' \
-                'Must be provided when `minimum_access_level_for_push` is not set. ' \
-                'Behind a feature flag named `packages_protected_packages_delete`. Disabled by default.'
+              desc: 'Minimum GitLab access level required to delete a package. If the value is `null`, the default ' \
+                'minimum access level is `maintainer`. Must be provided when `minimum_access_level_for_push` is ' \
+                'not set. Behind a feature flag named `packages_protected_packages_delete`. Disabled by default.'
             optional :minimum_access_level_for_push, type: String,
               values: Packages::Protection::Rule.minimum_access_level_for_pushes.keys,
-              desc: 'Minimum GitLab access level required to push a package. ' \
-                'Valid values include `null`, `maintainer`, `owner` or `admin`. ' \
-                'If the value is `null`, the default minimum access level is `developer`. ' \
-                'Must be provided when `minimum_access_level_for_delete` is not set.'
+              desc: 'Minimum GitLab access level required to push a package. If the value is `null`, the default ' \
+                'minimum access level is `developer`. Must be provided when `minimum_access_level_for_delete` is ' \
+                'not set.'
           end
           route_setting :authorization, permissions: :update_package_protection_rule, boundary_type: :project
           patch do
+            authorize_admin_package!
+
             package_protection_rule = user_project.package_protection_rules.find(params[:package_protection_rule_id])
 
             params = declared_params(include_missing: false)
@@ -147,6 +149,8 @@ module API
           end
           route_setting :authorization, permissions: :delete_package_protection_rule, boundary_type: :project
           delete do
+            authorize_admin_package!
+
             package_protection_rule = user_project.package_protection_rules.find(params[:package_protection_rule_id])
 
             destroy_conditionally!(package_protection_rule) do |package_protection_rule|

@@ -119,12 +119,16 @@ describe('Details', () => {
       });
     });
 
-    it('hides the list table when resolve fails error', async () => {
-      const resolver = jest.fn().mockRejectedValue(new Error('error'));
-      createComponent({ resolver });
-      await waitForPromises();
+    describe('when resolve fails error', () => {
+      beforeEach(async () => {
+        const resolver = jest.fn().mockRejectedValue(new Error('error'));
+        createComponent({ resolver });
+        await waitForPromises();
+      });
 
-      expect(findImageDetails().exists()).toBe(false);
+      it('hides the list table', () => {
+        expect(findImageDetails().exists()).toBe(false);
+      });
     });
   });
 });

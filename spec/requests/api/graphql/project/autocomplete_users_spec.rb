@@ -58,10 +58,34 @@ RSpec.describe 'autocomplete users for a project', feature_category: :team_plann
 
       expect(response_user_ids).to contain_exactly(indirect_member.to_global_id.to_s)
     end
+
+    context 'when a granular token asks for the user permissions' do
+      def post_with_token(user_scopes)
+        pat = create(:granular_pat, user: direct_member, boundary: ::Authz::Boundary.for(project),
+          permissions: %w[read_project], additional_scopes: user_scopes)
+        query = graphql_query_for('project', { 'fullPath' => project.full_path },
+          query_graphql_field('autocompleteUsers', params, 'userPermissions { createSnippet }'))
+
+        post_graphql(query, token: { personal_access_token: pat })
+      end
+
+      it 'returns them to a token that can also read users', :aggregate_failures do
+        post_with_token([{ boundary: ::Authz::Boundary.for(:user), permissions: %w[read_user] }])
+
+        expect(graphql_errors).to be_nil
+        expect(graphql_data_at(:project, :autocomplete_users, 0, :user_permissions)).to be_present
+      end
+
+      it 'does not return them to a token that cannot read users' do
+        post_with_token([])
+
+        expect(graphql_data_at(:project, :autocomplete_users, 0, :user_permissions)).to be_nil
+      end
+    end
   end
 
   context 'with merge request interaction' do
-    let(:merge_request) { create(:merge_request, source_project: project) }
+    let(:merge_request) { create(:merge_request, :skip_diff_creation, source_project: project) }
     let(:fields) do
       <<~FIELDS
       id
@@ -94,6 +118,36 @@ RSpec.describe 'autocomplete users for a project', feature_category: :team_plann
           'mergeRequestInteraction' => { 'canMerge' => false }
         )
       )
+    end
+
+    # The field takes any merge request ID, so the granular boundary must come from
+    # that merge request rather than from the project the query is rooted at.
+    it 'does not return the interaction for a merge request outside the token boundary' do
+      other_project = create(:project, :private)
+      other_merge_request = create(:merge_request, :skip_diff_creation, source_project: other_project)
+      other_project.add_maintainer(direct_member)
+      assignable = ->(permission) { ::Authz::PermissionGroups::Assignable.for_permission(permission).first.name }
+      pat = create(:granular_pat, user: direct_member, boundary: ::Authz::Boundary.for(project),
+        permissions: [assignable.call(:read_project), assignable.call(:read_merge_request)],
+        additional_scopes: [{ boundary: ::Authz::Boundary.for(:user),
+                              permissions: [assignable.call(:read_user)] }])
+      query = graphql_query_for(
+        'project',
+        { 'fullPath' => project.full_path },
+        query_graphql_field('autocompleteUsers', params, <<~FIELDS)
+          id
+          mergeRequestInteraction(id: "#{other_merge_request.to_global_id}") {
+            canMerge
+          }
+        FIELDS
+      )
+
+      post_graphql(query, token: { personal_access_token: pat })
+
+      users = graphql_data.dig('project', 'autocompleteUsers')
+
+      expect(users).to be_present
+      expect(users).to all(a_hash_including('mergeRequestInteraction' => nil))
     end
   end
 end

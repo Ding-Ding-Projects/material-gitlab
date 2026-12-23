@@ -40,7 +40,7 @@ RSpec.describe Authz::AdminRoles::CreateService, feature_category: :permissions 
       context 'when creating an admin custom role' do
         it_behaves_like 'custom role creation' do
           let(:fail_condition!) do
-            allow(Ability).to receive(:allowed?).and_return(false)
+            stub_ability(user, :global, create_admin_role: false)
           end
 
           let(:audit_event_message) { 'Custom admin role was created' }

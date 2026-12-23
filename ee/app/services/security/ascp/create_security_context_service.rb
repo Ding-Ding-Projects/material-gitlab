@@ -15,7 +15,7 @@ module Security
         validation_error = validate
         return validation_error if validation_error
 
-        create_security_context
+        create_security_context.tap { reindex_linked_vulnerabilities }
       rescue ActiveRecord::RecordInvalid => e
         ServiceResponse.error(message: e.record.errors.full_messages.to_sentence)
       end
@@ -93,13 +93,22 @@ module Security
             summary: params[:summary],
             authentication_model: params[:authentication_model],
             authorization_model: params[:authorization_model],
-            data_sensitivity: params[:data_sensitivity]
+            data_sensitivity: params[:data_sensitivity],
+            security_boundary: params[:security_boundary] || []
           )
 
           bulk_insert_guidelines(security_context)
 
           ServiceResponse.success(payload: { security_context: security_context })
         end
+      end
+
+      def reindex_linked_vulnerabilities
+        return unless ::Search::Elastic::VulnerabilityIndexHelper.indexing_allowed?
+
+        # The newest context of a component is the indexed one, so vulnerabilities
+        # already linked to the component are stale until they are re-indexed.
+        ::Vulnerabilities::ReindexAscpComponentVulnerabilitiesWorker.perform_async(component.id)
       end
 
       def component

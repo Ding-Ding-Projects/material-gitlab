@@ -42,7 +42,8 @@ module Gitlab
           raise Loader::FormatError, e.message
         rescue Psych::Exception => e
           raise Loader::FormatError, e.message
-        rescue ArgumentError
+        rescue ArgumentError, TypeError
+          # Psych raises these for malformed tags, such as `!float ~` or `!str {a: 1}`.
           raise Loader::FormatError, 'Invalid YAML syntax'
         end
 

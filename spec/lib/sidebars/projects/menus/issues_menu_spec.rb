@@ -7,10 +7,9 @@ RSpec.describe Sidebars::Projects::Menus::IssuesMenu, feature_category: :navigat
   let_it_be(:user) { project.first_owner }
   let(:context) { Sidebars::Projects::Context.new(current_user: user, container: project) }
 
-  subject { described_class.new(context) }
+  subject(:menu) { described_class.new(context) }
 
   it_behaves_like 'serializable as super_sidebar_menu_args' do
-    let(:menu) { subject }
     let(:extra_attrs) do
       {
         item_id: :project_issue_list,
@@ -29,7 +28,7 @@ RSpec.describe Sidebars::Projects::Menus::IssuesMenu, feature_category: :navigat
   describe '#render?' do
     context 'when user can read issues' do
       it 'returns true' do
-        expect(subject.render?).to eq true
+        expect(menu.render?).to be true
       end
     end
 
@@ -37,7 +36,7 @@ RSpec.describe Sidebars::Projects::Menus::IssuesMenu, feature_category: :navigat
       let(:user) { nil }
 
       it 'returns false' do
-        expect(subject.render?).to eq false
+        expect(menu.render?).to be false
       end
     end
   end
@@ -45,7 +44,7 @@ RSpec.describe Sidebars::Projects::Menus::IssuesMenu, feature_category: :navigat
   describe '#has_pill?' do
     context 'when issues feature is enabled' do
       it 'returns true' do
-        expect(subject.has_pill?).to eq true
+        expect(menu.has_pill?).to be true
       end
     end
 
@@ -53,14 +52,20 @@ RSpec.describe Sidebars::Projects::Menus::IssuesMenu, feature_category: :navigat
       it 'returns false' do
         allow(project).to receive(:issues_enabled?).and_return(false)
 
-        expect(subject.has_pill?).to eq false
+        expect(menu.has_pill?).to be false
       end
+    end
+  end
+
+  describe '#sprite_icon' do
+    it 'returns the work item issue icon' do
+      expect(menu.sprite_icon).to eq('work-item-issue')
     end
   end
 
   describe '#pill_count_field' do
     it 'returns the correct GraphQL field name' do
-      expect(subject.pill_count_field).to eq('openIssuesCount')
+      expect(menu.pill_count_field).to eq('openIssuesCount')
     end
   end
 

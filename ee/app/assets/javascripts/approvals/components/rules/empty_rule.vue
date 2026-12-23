@@ -3,7 +3,6 @@ import { GlButton, GlTooltipDirective } from '@gitlab/ui';
 // eslint-disable-next-line no-restricted-imports
 import { mapActions } from 'vuex';
 import { __ } from '~/locale';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import { TABLE_HEADERS } from '../../constants';
 import RuleInput from './rule_input.vue';
 import EmptyRuleApprovers from './empty_rule_approvers.vue';
@@ -24,7 +23,6 @@ export default {
     addApprovalRule: __('Add approval rule'),
   },
   TABLE_HEADERS,
-  mixins: [glFeatureFlagsMixin()],
   props: {
     rule: {
       type: Object,
@@ -83,7 +81,7 @@ export default {
       <rule-branches :rule="rule" />
     </td>
     <td class="!gl-py-5" :data-label="$options.TABLE_HEADERS.approvalsRequired">
-      <rule-input :rule="rule" :is-branch-rules-edit="isBranchRulesEdit" />
+      <rule-input :rule="rule" :is-mr-edit="isMrEdit" :is-branch-rules-edit="isBranchRulesEdit" />
     </td>
     <td class="@md/panel:!gl-pl-0 @md/panel:!gl-pr-0" :data-label="$options.TABLE_HEADERS.actions">
       <div class="!-gl-my-3 gl-px-5 gl-text-right">

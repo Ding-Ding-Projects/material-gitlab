@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Optimize
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: コントリビュート分析
 ---
 
@@ -16,7 +16,7 @@ title: コントリビュート分析
 
 ![コントリビュート分析棒グラフ](img/contribution_analytics_push_v17_7.png)
 
-コントリビュート分析を利用して、チームのアクティビティーと個々のパフォーマンスに関するインサイトを得て、次のことに役立てます: 
+コントリビュート分析を利用して、チームのアクティビティと個々のパフォーマンスに関するインサイトを得て、次のことに役立てます: 
 
 - ワークロード分散: グループの一定期間のコントリビュートを分析し、パフォーマンスの高いグループメンバーや、追加のサポートからメリットを得られるグループメンバーを特定します。
 - チームコラボレーション: コードのプッシュとレビューまたは承認のバランスなど、コントリビュートのバランスを評価して、コラボレーション開発プラクティスを確保します。

@@ -6,21 +6,21 @@ RSpec.shared_examples 'renders model deprecation alert for multiple deprecated m
   it 'renders a deprecation alert with the correct title' do
     expected_title = n_('Model scheduled for removal', 'Models scheduled for removal', expected_models.count)
 
-    expect(page).to have_selector('[data-testid="ai-model-deprecation-alert"]')
-    expect(page).to have_content(expected_title)
+    expect(page).to have_css('[data-testid="ai-model-deprecation-alert"]')
+    expect(page).to have_text(expected_title)
   end
 
   it 'renders the multiple models deprecation message' do
-    expect(page).to have_content(
+    expect(page).to have_text(
       'The following models have been deprecated and will stop working after GitLab removes them'
     )
   end
 
   it 'renders a list with all deprecated models' do
-    expect(page).to have_selector('ul li', count: expected_models.count)
+    expect(page).to have_css('ul li', count: expected_models.count)
 
     expected_models.each do |model|
-      expect(page).to have_content(
+      expect(page).to have_text(
         "#{model['model_name']} (deprecated on #{model['deprecation_date']} - " \
           "Removal scheduled for: #{model['removal_version']})"
       )
@@ -36,11 +36,7 @@ RSpec.describe Namespaces::AiModelDeprecationsAlertComponent, :saas, feature_cat
 
   subject(:component) { described_class.new(group: group) }
 
-  context 'when on group settings' do
-    before do
-      stub_saas_features(gitlab_com_subscriptions: true)
-    end
-
+  context 'when on group settings', :saas_gitlab_com_subscriptions do
     context 'when group is a top-level group and user is owner of this group' do
       context 'when a single deprecated model is selected' do
         let_it_be(:namespace_setting) do
@@ -159,12 +155,12 @@ RSpec.describe Namespaces::AiModelDeprecationsAlertComponent, :saas, feature_cat
         end
 
         it 'renders the alert naming the affected feature', :aggregate_failures do
-          expect(page).to have_content('Model scheduled for removal')
-          expect(page).to have_selector('ul li', count: 1)
-          expect(page).to have_content(
+          expect(page).to have_text('Model scheduled for removal')
+          expect(page).to have_css('ul li', count: 1)
+          expect(page).to have_text(
             'GPT-4 (deprecated for Code Completion on 2026-08-05 - Removal scheduled for: 19.6)'
           )
-          expect(page).to have_selector('ul li strong', text: 'Code Completion')
+          expect(page).to have_css('ul li strong', text: 'Code Completion')
         end
       end
     end
@@ -187,7 +183,7 @@ RSpec.describe Namespaces::AiModelDeprecationsAlertComponent, :saas, feature_cat
       end
 
       it 'does not render the deprecation alert' do
-        expect(page).not_to have_selector('[data-testid="ai-model-deprecation-alert"]')
+        expect(page).to have_no_css('[data-testid="ai-model-deprecation-alert"]')
       end
     end
 
@@ -195,7 +191,7 @@ RSpec.describe Namespaces::AiModelDeprecationsAlertComponent, :saas, feature_cat
       it 'does not render the deprecation alert' do
         render_inline(component)
 
-        expect(page).not_to have_selector('[data-testid="ai-model-deprecation-alert"]')
+        expect(page).to have_no_css('[data-testid="ai-model-deprecation-alert"]')
       end
     end
 
@@ -205,7 +201,7 @@ RSpec.describe Namespaces::AiModelDeprecationsAlertComponent, :saas, feature_cat
       it 'does not render the deprecation alert' do
         render_inline(component)
 
-        expect(page).not_to have_selector('[data-testid="ai-model-deprecation-alert"]')
+        expect(page).to have_no_css('[data-testid="ai-model-deprecation-alert"]')
       end
     end
   end
@@ -305,7 +301,7 @@ RSpec.describe Namespaces::AiModelDeprecationsAlertComponent, :saas, feature_cat
       end
 
       it 'does not render the deprecation alert' do
-        expect(page).not_to have_selector('[data-testid="ai-model-deprecation-alert"]')
+        expect(page).to have_no_css('[data-testid="ai-model-deprecation-alert"]')
       end
     end
   end
@@ -313,9 +309,8 @@ RSpec.describe Namespaces::AiModelDeprecationsAlertComponent, :saas, feature_cat
   describe '#selected_deprecated_models' do
     subject(:selected_deprecated_models) { component.send(:selected_deprecated_models) }
 
-    context 'when deprecated_models_by_id is empty' do
+    context 'when deprecated_models_by_id is empty', :saas_gitlab_com_subscriptions do
       before do
-        stub_saas_features(gitlab_com_subscriptions: true)
         allow_next_instance_of(::Ai::ModelSelection::FetchModelDefinitionsService) do |service|
           allow(service).to receive(:execute).and_return(
             ServiceResponse.success(payload: { 'models' => [] })
@@ -340,9 +335,8 @@ RSpec.describe Namespaces::AiModelDeprecationsAlertComponent, :saas, feature_cat
       end
     end
 
-    context 'when deprecated_models is nil' do
+    context 'when deprecated_models is nil', :saas_gitlab_com_subscriptions do
       before do
-        stub_saas_features(gitlab_com_subscriptions: true)
         allow(component).to receive(:deprecated_models).and_return(nil)
       end
 

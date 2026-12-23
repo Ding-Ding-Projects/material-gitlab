@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::SidekiqVersioning::Middleware do
+RSpec.describe Gitlab::SidekiqVersioning::Middleware, feature_category: :scalability do
   let(:worker_class) do
     Class.new do
       def self.name

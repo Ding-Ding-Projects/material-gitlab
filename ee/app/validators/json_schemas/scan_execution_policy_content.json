@@ -19,7 +19,8 @@
               "cluster_image_scanning",
               "sast",
               "dependency_scanning",
-              "sast_iac"
+              "sast_iac",
+              "business_logic"
             ],
             "type": "string"
           },

@@ -35,6 +35,14 @@ RSpec.describe WebHooks::LogExecutionService, feature_category: :webhooks do
       )
     end
 
+    it 'logs the data without opening a transaction' do
+      allow(WebHookLog.connection).to receive(:transaction).and_call_original
+
+      expect { service.execute }.to change { ::WebHookLog.count }.by(1)
+
+      expect(WebHookLog.connection).not_to have_received(:transaction)
+    end
+
     context 'when data contains unsafe YAML properties' do
       before do
         data[:request_data] = { data: described_class }
@@ -47,12 +55,85 @@ RSpec.describe WebHooks::LogExecutionService, feature_category: :webhooks do
       end
     end
 
-    it 'updates the last failure' do
-      # Avoid pruning AR caches in `update_hook_failure_state` so the following expectation works.
-      allow(project_hook).to receive(:reset)
-      expect(project_hook.parent).to receive(:update_last_webhook_failure).with(project_hook)
+    context 'when the request data is not a JSON object' do
+      let(:response_category) { :error }
 
-      service.execute
+      before do
+        data[:request_data] = [{ 'key' => 'value' }]
+      end
+
+      it 'logs the request data and backs off the hook' do
+        expect { service.execute }
+          .to change { ::WebHookLog.count }.by(1)
+          .and change { project_hook.reload.recent_failures }.from(0).to(1)
+
+        expect(WebHookLog.recent.first.request_data).to eq([{ 'key' => 'value' }])
+      end
+
+      context 'when the web_hook_log_non_object_request_data flag is disabled' do
+        before do
+          stub_feature_flags(web_hook_log_non_object_request_data: false)
+        end
+
+        it 'logs a placeholder for the request data and backs off the hook' do
+          expect { service.execute }
+            .to change { ::WebHookLog.count }.by(1)
+            .and change { project_hook.reload.recent_failures }.from(0).to(1)
+
+          expect(WebHookLog.recent.first.request_data).to eq(WebHookLog::NON_OBJECT_REQUEST_DATA)
+        end
+      end
+    end
+
+    context 'when the hook does not log successful deliveries' do
+      before do
+        project_hook.update!(log_successful_deliveries: false, recent_failures: 2)
+      end
+
+      it 'does not log the data but updates the failure state' do
+        expect { service.execute }.not_to change { ::WebHookLog.count }
+        expect(project_hook.reload.recent_failures).to eq(0)
+      end
+
+      context 'when forced' do
+        subject(:service) do
+          described_class.new(hook: project_hook, log_data: data, response_category: response_category, force: true)
+        end
+
+        it 'logs the data' do
+          expect { service.execute }.to change { ::WebHookLog.count }.by(1)
+        end
+      end
+    end
+
+    context 'when log_data is empty' do
+      let(:data) { {} }
+
+      before do
+        project_hook.update!(recent_failures: 2)
+      end
+
+      it 'does not log the data but updates the failure state' do
+        expect { service.execute }
+          .to not_change { ::WebHookLog.count }
+          .and change { project_hook.reload.recent_failures }.from(2).to(0)
+      end
+    end
+
+    context 'when the hook does not log failed deliveries' do
+      let(:response_category) { :error }
+
+      before do
+        project_hook.update!(log_failed_deliveries: false)
+      end
+
+      it 'does not log the data but backs off the hook' do
+        expect(project_hook).to receive(:backoff!).and_call_original
+
+        expect { service.execute }
+          .to not_change { ::WebHookLog.count }
+          .and change { project_hook.reload.recent_failures }.from(0).to(1)
+      end
     end
 
     context 'obtaining an exclusive lease' do
@@ -61,10 +142,54 @@ RSpec.describe WebHooks::LogExecutionService, feature_category: :webhooks do
 
       it 'updates failure state using a lease that ensures fresh state is written' do
         lease = stub_exclusive_lease(lease_key, timeout: described_class::LOCK_TTL)
+        parent = project_hook.parent
+        allow(project_hook).to receive(:parent).and_return(parent)
 
         expect(lease).to receive(:try_obtain)
         expect(lease).to receive(:cancel)
+        expect(parent).to receive(:update_last_webhook_failure).with(project_hook)
         expect { service.execute }.to change { WebHook.find(project_hook.id).recent_failures }.to(1)
+      end
+
+      context 'when response_category is :ok' do
+        let(:response_category) { :ok }
+
+        it 'does not try to obtain a lease and updates the last failure' do
+          parent = project_hook.parent
+          allow(project_hook).to receive(:parent).and_return(parent)
+
+          expect(Gitlab::ExclusiveLease).not_to receive(:new)
+          expect(parent).to receive(:update_last_webhook_failure).with(project_hook)
+
+          service.execute
+        end
+
+        context 'when the hook had previously failed but was loaded from a stale replica' do
+          where(:recent_failures, :disabled_until) do
+            2 | nil
+            0 | 1.hour.from_now
+          end
+
+          with_them do
+            before do
+              project_hook.update!(recent_failures: recent_failures, disabled_until: disabled_until)
+              project_hook.assign_attributes(recent_failures: 0, disabled_until: nil)
+            end
+
+            it 'reads the hook from the primary and resets failure state using a lease' do
+              lb_session = ::Gitlab::Database::LoadBalancing::SessionMap.current(project_hook.load_balancer)
+              allow(::Gitlab::Database::LoadBalancing::SessionMap).to receive(:current).and_call_original
+              allow(::Gitlab::Database::LoadBalancing::SessionMap)
+                .to receive(:current).with(project_hook.load_balancer).and_return(lb_session)
+              lease = stub_exclusive_lease(lease_key, timeout: described_class::LOCK_TTL)
+
+              expect(lb_session).to receive(:use_primary).and_call_original
+              expect(lease).to receive(:try_obtain)
+              expect(lease).to receive(:cancel)
+              expect { service.execute }.to change { WebHook.find(project_hook.id).attributes.values_at('recent_failures', 'disabled_until') }.to([0, nil])
+            end
+          end
+        end
       end
 
       context 'when the hook does not have auto-disabling enabled' do
@@ -128,10 +253,41 @@ RSpec.describe WebHooks::LogExecutionService, feature_category: :webhooks do
       end
     end
 
+    context 'with a system hook' do
+      let(:response_category) { :error }
+
+      subject(:service) { described_class.new(hook: system_hook, log_data: data, response_category: response_category) }
+
+      context 'when the hook is in a non-default organization' do
+        let_it_be(:organization) { create(:organization) }
+        let_it_be_with_reload(:system_hook) { create(:system_hook, organization: organization) }
+
+        it 'backs off the hook without tracking an error' do
+          expect(Gitlab::ErrorTracking).not_to receive(:track_exception)
+
+          expect { service.execute }.to change { system_hook.reload.recent_failures }.from(0).to(1)
+        end
+      end
+
+      context 'when the hook is in the default organization' do
+        # rubocop:disable Gitlab/RSpec/AvoidCreateDefaultOrganization -- default organization hooks belong to instance admins
+        let_it_be(:organization) { create(:organization, :default) }
+        # rubocop:enable Gitlab/RSpec/AvoidCreateDefaultOrganization
+        let_it_be_with_reload(:system_hook) { create(:system_hook, organization: organization) }
+
+        it 'does not back off the hook' do
+          expect(system_hook).not_to receive(:backoff!)
+
+          expect { service.execute }.not_to change { system_hook.reload.recent_failures }.from(0)
+        end
+      end
+    end
+
     context 'when an unexpected error occurs while updating hook status' do
       let(:standard_error) { StandardError.new('Unexpected error') }
 
       before do
+        project_hook.update!(recent_failures: 1)
         allow(project_hook).to receive(:enable!).and_raise(standard_error)
       end
 

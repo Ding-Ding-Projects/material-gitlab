@@ -29,7 +29,7 @@ RSpec.describe Groups::ClustersController, feature_category: :deployment_managem
         end
 
         include_examples ':certificate_based_clusters feature flag index responses' do
-          let(:subject) { go }
+          subject { go }
         end
 
         it 'lists available clusters and renders html' do
@@ -129,7 +129,7 @@ RSpec.describe Groups::ClustersController, feature_category: :deployment_managem
     end
 
     include_examples ':certificate_based_clusters feature flag controller responses' do
-      let(:subject) { go }
+      subject { go }
     end
 
     describe 'functionality' do
@@ -249,7 +249,7 @@ RSpec.describe Groups::ClustersController, feature_category: :deployment_managem
     end
 
     include_examples ':certificate_based_clusters feature flag controller responses' do
-      let(:subject) { go }
+      subject { go }
     end
 
     it 'deletes the namespaces associated with the cluster' do
@@ -289,7 +289,7 @@ RSpec.describe Groups::ClustersController, feature_category: :deployment_managem
     end
 
     include_examples ':certificate_based_clusters feature flag controller responses' do
-      let(:subject) { go }
+      subject { go }
     end
 
     it 'calls the cluster migration service to create a new agent and token' do
@@ -351,7 +351,7 @@ RSpec.describe Groups::ClustersController, feature_category: :deployment_managem
     end
 
     include_examples ':certificate_based_clusters feature flag controller responses' do
-      let(:subject) { go }
+      subject { go }
     end
 
     describe 'functionality' do
@@ -389,7 +389,7 @@ RSpec.describe Groups::ClustersController, feature_category: :deployment_managem
     end
 
     include_examples ':certificate_based_clusters feature flag controller responses' do
-      let(:subject) { go }
+      subject { go }
     end
 
     describe 'security' do
@@ -429,7 +429,7 @@ RSpec.describe Groups::ClustersController, feature_category: :deployment_managem
     end
 
     include_examples ':certificate_based_clusters feature flag controller responses' do
-      let(:subject) { go }
+      subject { go }
     end
 
     it 'updates and redirects back to show page' do
@@ -530,7 +530,7 @@ RSpec.describe Groups::ClustersController, feature_category: :deployment_managem
     end
 
     include_examples ':certificate_based_clusters feature flag controller responses' do
-      let(:subject) { go }
+      subject { go }
     end
 
     describe 'functionality' do

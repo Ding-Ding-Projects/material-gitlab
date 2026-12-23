@@ -95,7 +95,7 @@ RSpec.describe Ai::FoundationalChatAgentsDefinitions, feature_category: :ai_abst
           version: 'v1',
           name: 'GitLab Duo',
           selectable_in_chat: false,
-          public: false
+          visibility: Ai::FoundationalChatAgentsDefinitions::PRIVATE_VISIBILITY
         )
       end
     end
@@ -124,6 +124,32 @@ RSpec.describe Ai::FoundationalChatAgentsDefinitions, feature_category: :ai_abst
         non_ultimate_agents.each do |item|
           expect(item[:ultimate_only]).to be_falsy
         end
+      end
+    end
+
+    describe 'suggested_questions attribute' do
+      let(:analytics_agent) { items.find { |item| item[:reference] == 'analytics_agent' } }
+
+      it 'defines suggested questions for the Data Analyst agent' do
+        expect(analytics_agent[:suggested_questions]).to all(be_a(String).and(be_present))
+      end
+
+      it 'defines more than the four questions chat samples at a time' do
+        expect(analytics_agent[:suggested_questions].size).to be > 4
+      end
+
+      it 'keeps every question short enough to render as a chip' do
+        too_long = analytics_agent[:suggested_questions].select { |question| question.length >= 70 }
+
+        expect(too_long).to be_empty
+      end
+
+      it 'avoids page context, because agent questions replace the URL-based ones' do
+        with_page_context = analytics_agent[:suggested_questions].select do |question|
+          question.match?(/\bthis (project|file|commit|merge request|issue)\b/i)
+        end
+
+        expect(with_page_context).to be_empty
       end
     end
 

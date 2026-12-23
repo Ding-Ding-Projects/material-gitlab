@@ -7,7 +7,11 @@ RSpec.describe Deployments::Approval, feature_category: :continuous_delivery do
     it { is_expected.to belong_to(:user) }
     it { is_expected.to belong_to(:deployment) }
     it { is_expected.to belong_to(:ci_build) }
-    it { is_expected.to belong_to(:approval_rule).class_name('ProtectedEnvironments::ApprovalRule').with_foreign_key(:approval_rule_id).inverse_of(:deployment_approvals) }
+    it { is_expected.to belong_to(:approval_rule).class_name('ProtectedEnvironments::ApprovalRule').inverse_of(:deployment_approvals) }
+  end
+
+  describe 'delegations' do
+    it { is_expected.to delegate_method(:project).to(:deployment).with_prefix.allow_nil }
   end
 
   describe 'validations' do

@@ -119,41 +119,56 @@ describe('WorkItemBulkMove', () => {
       });
 
       describe('without organization', () => {
-        it('fetches destination list using user projects query when opened', async () => {
-          createComponent();
-          findListbox().vm.$emit('shown');
-          await waitForPromises();
-          expect(destinationNamespacesResolver).toHaveBeenCalledWith({
-            search: '',
+        describe('when opened', () => {
+          beforeEach(async () => {
+            createComponent();
+            findListbox().vm.$emit('shown');
+            await waitForPromises();
           });
-          expect(organizationDestinationResolver).not.toHaveBeenCalled();
+
+          it('fetches destination list using user projects query', () => {
+            expect(destinationNamespacesResolver).toHaveBeenCalledWith({
+              search: '',
+            });
+            expect(organizationDestinationResolver).not.toHaveBeenCalled();
+          });
         });
       });
 
       describe('with organization', () => {
         const mockOrganization = { id: '1' };
 
-        it('fetches destination list using organization projects query when opened', async () => {
-          createComponent({ currentOrganization: mockOrganization });
-          findListbox().vm.$emit('shown');
-          await waitForPromises();
-          expect(organizationDestinationResolver).toHaveBeenCalledWith({
-            search: '',
-            organizationId: 'gid://gitlab/Organizations::Organization/1',
+        describe('when opened', () => {
+          beforeEach(async () => {
+            createComponent({ currentOrganization: mockOrganization });
+            findListbox().vm.$emit('shown');
+            await waitForPromises();
           });
-          expect(destinationNamespacesResolver).not.toHaveBeenCalled();
+
+          it('fetches destination list using organization projects query', () => {
+            expect(organizationDestinationResolver).toHaveBeenCalledWith({
+              search: '',
+              organizationId: 'gid://gitlab/Organizations::Organization/1',
+            });
+            expect(destinationNamespacesResolver).not.toHaveBeenCalled();
+          });
         });
       });
 
-      it('creates an alert when unable to fetch destinations', async () => {
-        const errorResolver = jest.fn().mockRejectedValue(new Error('uh oh!'));
-        createComponent({ destinationsResolver: errorResolver });
-        findListbox().vm.$emit('shown');
-        await waitForPromises();
-        expect(createAlert).toHaveBeenCalledWith({
-          captureError: true,
-          error: new Error('uh oh!'),
-          message: 'Unable to fetch destination projects.',
+      describe('when unable to fetch destinations', () => {
+        beforeEach(async () => {
+          const errorResolver = jest.fn().mockRejectedValue(new Error('uh oh!'));
+          createComponent({ destinationsResolver: errorResolver });
+          findListbox().vm.$emit('shown');
+          await waitForPromises();
+        });
+
+        it('creates an alert', () => {
+          expect(createAlert).toHaveBeenCalledWith({
+            captureError: true,
+            error: new Error('uh oh!'),
+            message: 'Unable to fetch destination projects.',
+          });
         });
       });
 
@@ -229,7 +244,7 @@ describe('WorkItemBulkMove', () => {
       findButton().vm.$emit('click');
     });
 
-    it('emits "move-start" event when the button is clicked', () => {
+    it('emits "move-start" event on button click', () => {
       expect(wrapper.emitted('move-start')).toHaveLength(1);
     });
 

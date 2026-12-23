@@ -38,7 +38,7 @@ export default {
 </script>
 
 <template>
-  <gl-accordion :header-level="3">
+  <gl-accordion :header-level="5">
     <gl-accordion-item :title="title">
       <ul v-if="hasAvailableTokens" class="gl-list-none gl-pl-4" data-testid="token-list">
         <li v-for="token in selectedTokens" :key="token.id" data-testid="token-item">

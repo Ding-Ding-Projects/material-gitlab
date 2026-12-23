@@ -8,10 +8,10 @@ RSpec.describe CustomProjectTemplatesFinder, feature_category: :groups_and_proje
   let(:base_params) { { current_user: user } }
   let(:params) { {} }
 
-  subject { described_class.new(**base_params.merge(params)) }
+  subject(:finder) { described_class.new(**base_params.merge(params)) }
 
   it 'returns an empty relation if group is not set' do
-    expect(subject.execute).to be_empty
+    expect(finder.execute).to be_empty
   end
 
   context 'when group with custom project templates is set' do
@@ -23,13 +23,13 @@ RSpec.describe CustomProjectTemplatesFinder, feature_category: :groups_and_proje
 
     it 'returns an empty relation if group has no available project templates' do
       expect(group.projects).to be_empty
-      expect(subject.execute).to be_empty
+      expect(finder.execute).to be_empty
     end
 
     it 'ignores pages permissions as they are not exported' do
       project = create(:project, :internal, :metrics_dashboard_enabled, namespace: group, pages_access_level: ProjectFeature::PRIVATE)
 
-      expect(subject.execute).to eq([project])
+      expect(finder.execute).to eq([project])
     end
 
     context 'when the group has projects' do
@@ -63,44 +63,42 @@ RSpec.describe CustomProjectTemplatesFinder, feature_category: :groups_and_proje
               private_project.add_member(user, minimal_user_access)
             end
 
-            expect(subject.execute.pluck(:name)).to match_array(available_templates)
+            expect(finder.execute.pluck(:name)).to match_array(available_templates)
           end
 
           it "returns #{params[:available_templates].join(', ')} projects to users with #{params[:minimal_user_access]} to the group" do
-            unless minimal_user_access == :no_access
-              group.add_member(user, minimal_user_access)
-            end
+            group.add_member(user, minimal_user_access) unless minimal_user_access == :no_access
 
-            expect(subject.execute.pluck(:name)).to match_array(available_templates)
+            expect(finder.execute.pluck(:name)).to match_array(available_templates)
           end
         end
       end
 
-      context 'filtering the results' do
+      context 'when filtering the results' do
         let_it_be(:other_public_project) { create :project, :metrics_dashboard_enabled, :public, namespace: group, name: 'other public' }
 
         it 'allows to search available project templates by name' do
           params[:search] = 'publi'
 
-          expect(subject.execute).to contain_exactly(public_project, other_public_project)
+          expect(finder.execute).to contain_exactly(public_project, other_public_project)
         end
 
         it 'filters by single project ID' do
           params[:project_id] = public_project.id
 
-          expect(subject.execute).to contain_exactly(public_project)
+          expect(finder.execute).to contain_exactly(public_project)
         end
 
         it 'filters by list of project IDs' do
           params[:project_id] = [public_project.id, other_public_project.id]
 
-          expect(subject.execute).to contain_exactly(public_project, other_public_project)
+          expect(finder.execute).to contain_exactly(public_project, other_public_project)
         end
 
         it 'does not return inaccessible projects' do
           params[:project_id] = private_project.id
 
-          expect(subject.execute).to be_empty
+          expect(finder.execute).to be_empty
         end
       end
     end

@@ -131,8 +131,8 @@ RSpec.describe Gitlab::UsageDataCounters::EpicActivityUniqueCounter, :snowplow, 
   end
 
   context 'for epic date modification events' do
-    context 'start date' do
-      context 'setting as fixed event' do
+    context 'for start date' do
+      context 'when setting as fixed event' do
         def track_action(params)
           described_class.track_epic_start_date_set_as_fixed_action(**params)
         end
@@ -142,7 +142,7 @@ RSpec.describe Gitlab::UsageDataCounters::EpicActivityUniqueCounter, :snowplow, 
         end
       end
 
-      context 'setting as fixed start date event' do
+      context 'when setting as fixed start date event' do
         def track_action(params)
           described_class.track_epic_fixed_start_date_updated_action(**params)
         end
@@ -152,7 +152,7 @@ RSpec.describe Gitlab::UsageDataCounters::EpicActivityUniqueCounter, :snowplow, 
         end
       end
 
-      context 'setting as inherited event' do
+      context 'when setting as inherited event' do
         def track_action(params)
           described_class.track_epic_start_date_set_as_inherited_action(**params)
         end
@@ -163,8 +163,8 @@ RSpec.describe Gitlab::UsageDataCounters::EpicActivityUniqueCounter, :snowplow, 
       end
     end
 
-    context 'due date' do
-      context 'setting as fixed event' do
+    context 'for due date' do
+      context 'when setting as fixed event' do
         def track_action(params)
           described_class.track_epic_due_date_set_as_fixed_action(**params)
         end
@@ -174,7 +174,7 @@ RSpec.describe Gitlab::UsageDataCounters::EpicActivityUniqueCounter, :snowplow, 
         end
       end
 
-      context 'setting as fixed due date event' do
+      context 'when setting as fixed due date event' do
         def track_action(params)
           described_class.track_epic_fixed_due_date_updated_action(**params)
         end
@@ -184,7 +184,7 @@ RSpec.describe Gitlab::UsageDataCounters::EpicActivityUniqueCounter, :snowplow, 
         end
       end
 
-      context 'setting as inherited event' do
+      context 'when setting as inherited event' do
         def track_action(params)
           described_class.track_epic_due_date_set_as_inherited_action(**params)
         end
@@ -236,7 +236,7 @@ RSpec.describe Gitlab::UsageDataCounters::EpicActivityUniqueCounter, :snowplow, 
     end
   end
 
-  context 'updating epic parent' do
+  context 'when updating the epic parent' do
     def track_action(params)
       described_class.track_epic_parent_updated_action(**params)
     end

@@ -48,8 +48,8 @@ RSpec.describe 'User updates feature flag', :js, feature_category: :feature_flag
     it 'does not link to a search page for code references' do
       visit(edit_project_feature_flag_path(project, feature_flag))
 
-      expect(page).not_to have_button _('More actions')
-      expect(page).not_to have_link s_('FeatureFlags|Search code references'), href: search_path(project_id: project.id, search: feature_flag.name, scope: :blobs)
+      expect(page).to have_no_button _('More actions')
+      expect(page).to have_no_link s_('FeatureFlags|Search code references'), href: search_path(project_id: project.id, search: feature_flag.name, scope: :blobs)
     end
   end
 end

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Arkose::BlockedUsersReportService do
+RSpec.describe Arkose::BlockedUsersReportService, feature_category: :instance_resiliency do
   let(:service) { described_class.new }
   let(:arkose_labs_public_api_key) { 'foo' }
   let(:arkose_labs_private_api_key) { 'bar' }

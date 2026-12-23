@@ -1,34 +1,33 @@
-import { GlButton, GlModal } from '@gitlab/ui';
+import { GlButton, GlCollapsibleListbox, GlModal } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
-import Vue from 'vue';
-// eslint-disable-next-line no-restricted-imports
-import Vuex from 'vuex';
-import Api from '~/api';
+import Vue, { nextTick } from 'vue';
+import { createTestingPinia } from '@pinia/testing';
+import { PiniaVuePlugin } from 'pinia';
+import { formatTimezone } from '~/lib/utils/datetime_utility';
 import DeployFreezeModal from '~/deploy_freeze/components/deploy_freeze_modal.vue';
-import createStore from '~/deploy_freeze/store';
+import { useDeployFreeze } from '~/deploy_freeze/store';
 import TimezoneDropdown from '~/vue_shared/components/timezone_dropdown/timezone_dropdown.vue';
 import { freezePeriodsFixture } from '../helpers';
 import { timezoneDataFixture } from '../../vue_shared/components/timezone_dropdown/helpers';
 
-jest.mock('~/api');
-
-Vue.use(Vuex);
+Vue.use(PiniaVuePlugin);
 
 describe('Deploy freeze modal', () => {
   let wrapper;
+  let pinia;
   let store;
 
   beforeEach(() => {
-    store = createStore({
-      projectId: '8',
-      timezoneData: timezoneDataFixture,
-    });
+    pinia = createTestingPinia();
+    store = useDeployFreeze();
+    store.projectId = '8';
+    store.timezoneData = timezoneDataFixture;
     wrapper = shallowMount(DeployFreezeModal, {
       attachTo: document.body,
       stubs: {
         GlModal,
       },
-      store,
+      global: { plugins: [pinia] },
     });
   });
 
@@ -37,11 +36,11 @@ describe('Deploy freeze modal', () => {
 
   // eslint-disable-next-line max-params
   const setInput = (freezeStartCron, freezeEndCron, selectedTimezone, id = '') => {
-    store.state.freezeStartCron = freezeStartCron;
-    store.state.freezeEndCron = freezeEndCron;
-    store.state.selectedTimezone = selectedTimezone;
-    store.state.selectedTimezoneIdentifier = selectedTimezone;
-    store.state.selectedId = id;
+    store.freezeStartCron = freezeStartCron;
+    store.freezeEndCron = freezeEndCron;
+    store.selectedTimezone = selectedTimezone;
+    store.selectedTimezoneIdentifier = selectedTimezone;
+    store.selectedId = id;
 
     wrapper.find('#deploy-freeze-start').trigger('input');
     wrapper.find('#deploy-freeze-end').trigger('input');
@@ -49,8 +48,31 @@ describe('Deploy freeze modal', () => {
   };
 
   describe('Basic interactions', () => {
-    it('button is disabled when freeze period is invalid', () => {
-      expect(submitDeployFreezeButton().attributes('disabled')).toBeDefined();
+    it.each`
+      index | stateKey
+      ${0}  | ${'freezeStartCron'}
+      ${1}  | ${'freezeEndCron'}
+    `('writes cron input $index to $stateKey in the store', async ({ index, stateKey }) => {
+      wrapper.findAllComponents({ name: 'GlFormInput' }).at(index).vm.$emit('input', '5 0 * 8 *');
+      await nextTick();
+
+      expect(store[stateKey]).toBe('5 0 * 8 *');
+    });
+
+    describe('when canceled', () => {
+      beforeEach(() => {
+        findModal().vm.$emit('canceled');
+      });
+
+      it('resets the modal', () => {
+        expect(store.resetModal).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    describe('when freeze period is invalid', () => {
+      it('disables the submit button', () => {
+        expect(submitDeployFreezeButton().attributes('disabled')).toBeDefined();
+      });
     });
   });
 
@@ -61,7 +83,7 @@ describe('Deploy freeze modal', () => {
       setInput(freeze_start, freeze_end, cron_timezone);
     });
 
-    it('button is enabled when valid freeze period settings are present', () => {
+    it('enables the submit button', () => {
       expect(submitDeployFreezeButton().attributes('disabled')).toBeUndefined();
     });
 
@@ -70,16 +92,11 @@ describe('Deploy freeze modal', () => {
       expect(submitDeployFreezeButton().text()).toBe('Add deploy freeze');
     });
 
-    it('should call the add deploy freze API', () => {
-      Api.createFreezePeriod.mockResolvedValue();
+    it('should call the addFreezePeriod action', () => {
       findModal().vm.$emit('primary');
 
-      expect(Api.createFreezePeriod).toHaveBeenCalledTimes(1);
-      expect(Api.createFreezePeriod).toHaveBeenCalledWith(store.state.projectId, {
-        freeze_start,
-        freeze_end,
-        cron_timezone,
-      });
+      expect(store.addFreezePeriod).toHaveBeenCalledTimes(1);
+      expect(store.updateFreezePeriod).not.toHaveBeenCalled();
     });
   });
 
@@ -108,6 +125,7 @@ describe('Deploy freeze modal', () => {
 
   describe('Editing an existing deploy freeze', () => {
     const { freeze_start, freeze_end, cron_timezone, id } = freezePeriodsFixture[0];
+
     beforeEach(() => {
       setInput(freeze_start, freeze_end, cron_timezone, id);
     });
@@ -117,16 +135,65 @@ describe('Deploy freeze modal', () => {
       expect(submitDeployFreezeButton().text()).toBe('Save deploy freeze');
     });
 
-    it('should call the update deploy freze API', () => {
-      Api.updateFreezePeriod.mockResolvedValue();
+    it('should call the updateFreezePeriod action', () => {
       findModal().vm.$emit('primary');
 
-      expect(Api.updateFreezePeriod).toHaveBeenCalledTimes(1);
-      expect(Api.updateFreezePeriod).toHaveBeenCalledWith(store.state.projectId, {
-        id,
-        freeze_start,
-        freeze_end,
-        cron_timezone,
+      expect(store.updateFreezePeriod).toHaveBeenCalledTimes(1);
+      expect(store.addFreezePeriod).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('Timezone dropdown', () => {
+    const [timezone] = timezoneDataFixture;
+    const formattedTimezone = formatTimezone(timezone);
+    const findTimezoneDropdown = () => wrapper.findComponent(TimezoneDropdown);
+    const findToggleText = () => wrapper.findComponent(GlCollapsibleListbox).props('toggleText');
+
+    beforeEach(() => {
+      pinia = createTestingPinia({ stubActions: false });
+      store = useDeployFreeze();
+      store.timezoneData = timezoneDataFixture;
+      wrapper = shallowMount(DeployFreezeModal, {
+        attachTo: document.body,
+        stubs: {
+          GlModal,
+          TimezoneDropdown,
+          GlCollapsibleListbox,
+        },
+        global: { plugins: [pinia] },
+      });
+    });
+
+    describe('when no timezone is saved', () => {
+      it('shows "Select timezone"', () => {
+        expect(findToggleText()).toBe('Select timezone');
+      });
+    });
+
+    describe('when a timezone is saved', () => {
+      beforeEach(async () => {
+        store.setSelectedTimezone({ formattedTimezone, identifier: timezone.identifier });
+        await nextTick();
+      });
+
+      it('shows the saved timezone', () => {
+        expect(findTimezoneDropdown().props('value')).toBe(timezone.identifier);
+        expect(findToggleText()).toBe(formattedTimezone);
+      });
+    });
+
+    describe('when a timezone is selected', () => {
+      beforeEach(async () => {
+        findTimezoneDropdown().vm.$emit('input', {
+          formattedTimezone,
+          identifier: timezone.identifier,
+        });
+        await nextTick();
+      });
+
+      it('keeps showing the timezone right after selecting it', () => {
+        expect(store.selectedTimezoneIdentifier).toBe(timezone.identifier);
+        expect(findToggleText()).toBe(formattedTimezone);
       });
     });
   });

@@ -23,7 +23,7 @@ RSpec.describe API::RemoteMirrors, feature_category: :source_code_management do
     end
 
     context 'with sufficient permissions' do
-      before do
+      before_all do
         project.add_maintainer(user)
       end
 
@@ -54,7 +54,7 @@ RSpec.describe API::RemoteMirrors, feature_category: :source_code_management do
     end
 
     context 'with sufficient permissions' do
-      before do
+      before_all do
         project.add_maintainer(user)
       end
 
@@ -101,7 +101,7 @@ RSpec.describe API::RemoteMirrors, feature_category: :source_code_management do
     end
 
     context 'with sufficient permissions' do
-      before do
+      before_all do
         project.add_maintainer(user)
       end
 
@@ -153,7 +153,7 @@ RSpec.describe API::RemoteMirrors, feature_category: :source_code_management do
     end
 
     context 'with sufficient permissions' do
-      before do
+      before_all do
         project.add_maintainer(user)
       end
 
@@ -170,20 +170,20 @@ RSpec.describe API::RemoteMirrors, feature_category: :source_code_management do
         end
       end
 
-      context 'creates a remote mirror' do
-        context 'disabled by default' do
+      context 'when creating a remote mirror' do
+        context 'when disabled by default' do
           let(:params) { { url: 'https://foo:bar@test.com' } }
 
           it_behaves_like 'creates a remote mirror'
         end
 
-        context 'enabled' do
+        context 'when enabled' do
           let(:params) { { url: 'https://foo:bar@test.com', enabled: true } }
 
           it_behaves_like 'creates a remote mirror'
         end
 
-        context 'auth method' do
+        context 'with auth method' do
           let(:params) { { url: 'https://foo:bar@test.com', enabled: true, auth_method: 'ssh_public_key' } }
 
           it_behaves_like 'creates a remote mirror'
@@ -342,7 +342,7 @@ RSpec.describe API::RemoteMirrors, feature_category: :source_code_management do
     end
 
     context 'with sufficient permissions' do
-      before do
+      before_all do
         project.add_maintainer(user)
       end
 
@@ -494,7 +494,7 @@ RSpec.describe API::RemoteMirrors, feature_category: :source_code_management do
     end
 
     context 'when the user is a maintainer' do
-      before do
+      before_all do
         project.add_maintainer(user)
       end
 
@@ -552,7 +552,7 @@ RSpec.describe API::RemoteMirrors, feature_category: :source_code_management do
     end
 
     context 'when auth_method is ssh_public_key' do
-      before do
+      before_all do
         project.add_maintainer(user)
       end
 

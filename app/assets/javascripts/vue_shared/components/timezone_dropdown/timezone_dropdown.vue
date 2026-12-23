@@ -31,7 +31,6 @@ export default {
     timezoneData: {
       type: Array,
       required: true,
-      default: () => [],
     },
     additionalClass: {
       type: Array,
@@ -61,9 +60,6 @@ export default {
       tzValue: this.initialTimezone(this.timezoneData, this.value),
     };
   },
-  translations: {
-    noResultsText: __('No matching results'),
-  },
   computed: {
     timezones() {
       return this.timezoneData.map((timezone) => ({
@@ -85,7 +81,8 @@ export default {
       return items;
     },
     selectedTimezoneLabel() {
-      return this.tzValue || __('Select timezone');
+      // Show an unrecognized initial value as is, so users can see what will be kept on save
+      return this.tzValue || this.value || __('Select timezone');
     },
     timezoneIdentifier() {
       if (!this.tzValue) {
@@ -154,7 +151,7 @@ export default {
       :items="filteredListboxItems"
       :toggle-text="selectedTimezoneLabel"
       :toggle-class="additionalClass"
-      :no-results-text="$options.translations.noResultsText"
+      :no-results-text="__('No matching results')"
       :disabled="disabled"
       :selected="tzValue"
       block

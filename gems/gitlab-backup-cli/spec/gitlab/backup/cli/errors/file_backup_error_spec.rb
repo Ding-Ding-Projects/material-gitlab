@@ -18,7 +18,7 @@ RSpec.describe Gitlab::Backup::Cli::Errors::FileBackupError do
   describe '#message' do
     it 'returns a formatted error message' do
       expected_message = "Failed to create compressed file '/path/to/backup.tar.gz' " \
-                         "when trying to backup the following paths: '/path/to/app/files' "
+        "when trying to backup the following paths: '/path/to/app/files' "
       expect(error.message).to eq(expected_message)
     end
 

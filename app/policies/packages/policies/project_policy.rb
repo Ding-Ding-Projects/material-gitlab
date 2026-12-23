@@ -6,8 +6,7 @@ module Packages
       delegate { @subject.project }
 
       condition(:packages_enabled_for_everyone, scope: :subject) do
-        @subject.package_registry_access_level == ProjectFeature::PUBLIC &&
-          Gitlab::CurrentSettings.package_registry_allow_anyone_to_pull_option
+        @subject.project_feature&.package_registry_open_to_everyone?
       end
 
       rule { packages_enabled_for_everyone }.policy do

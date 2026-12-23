@@ -47,7 +47,7 @@ describe('planning_view_state', () => {
       expect(getSavedViewSessionFilters('42')).toEqual(tokens);
     });
 
-    it('returns undefined when no tokens are stored for the view id', () => {
+    it('returns undefined for a view ID without stored tokens', () => {
       expect(getSavedViewSessionFilters('99')).toBeUndefined();
     });
   });

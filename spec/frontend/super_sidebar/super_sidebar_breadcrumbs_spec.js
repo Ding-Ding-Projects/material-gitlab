@@ -39,8 +39,10 @@ describe('Super sidebar breadcrumbs', () => {
   });
 
   describe('initPageBreadcrumbs', () => {
-    it('returns false when element does not exist', () => {
-      expect(initPageBreadcrumbs()).toBe(false);
+    describe('when element does not exist', () => {
+      it('returns false', () => {
+        expect(initPageBreadcrumbs()).toBe(false);
+      });
     });
 
     describe('when element exists', () => {
@@ -95,8 +97,10 @@ describe('Super sidebar breadcrumbs', () => {
   });
 
   describe('destroySuperSidebarBreadcrumbs', () => {
-    it('does not throw when no app has been mounted', () => {
-      expect(() => destroySuperSidebarBreadcrumbs()).not.toThrow();
+    describe('when no app has been mounted', () => {
+      it('does not throw', () => {
+        expect(() => destroySuperSidebarBreadcrumbs()).not.toThrow();
+      });
     });
 
     it('destroys a mounted app and removes its DOM element', () => {

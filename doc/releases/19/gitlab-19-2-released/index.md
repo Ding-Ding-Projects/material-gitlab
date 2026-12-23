@@ -12,3 +12,7 @@ We are excited to recognize [vivekshukl007](https://gitlab.com/vivekshukl007)
 as this month's [Notable Contributor](https://contributors.gitlab.com/notable-contributors)!
 
 Vivek is a Senior Data Engineer at Emirates who made a high-impact contribution to add Scala language support to GitLab Orbit. This change improves the code graph capabilities for developers who work in Scala codebases.
+
+Before you upgrade to GitLab 19.2, review the
+[upgrade notes](../../../update/versions/gitlab_19_changes.md#upgrade-to-192)
+and the [deprecations and removals for GitLab 19.2](../../../update/deprecations.md#gitlab-192).

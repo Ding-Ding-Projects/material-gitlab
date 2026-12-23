@@ -1,7 +1,7 @@
 ---
 stage: Developer Experience
 group: API Platform
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "Utilisez l'API REST GitLab pour interagir avec GitLab de manière programmatique. Inclut les requêtes, les limites de débit, la pagination, l'encodage, la gestion des versions et la gestion des réponses."
 title: API REST
 ---

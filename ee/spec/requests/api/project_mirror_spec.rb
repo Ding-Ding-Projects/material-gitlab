@@ -12,8 +12,8 @@ RSpec.describe API::ProjectMirror, feature_category: :source_code_management do
     let(:visibility) { Gitlab::VisibilityLevel::PUBLIC }
     let(:project_mirrored) { create(:project, :repository, :mirror, visibility: visibility) }
 
-    def do_post(user: nil, params: {}, headers: { 'X-Hub-Signature' => 'signature' })
-      api_path = api("/projects/#{project_mirrored.id}/mirror/pull", user)
+    def do_post(user: nil, params: {}, headers: { 'X-Hub-Signature' => 'signature' }, admin_mode: false)
+      api_path = api("/projects/#{project_mirrored.id}/mirror/pull", user, admin_mode: admin_mode)
 
       post api_path, params: params, headers: headers
     end
@@ -21,8 +21,7 @@ RSpec.describe API::ProjectMirror, feature_category: :source_code_management do
     context 'when authenticated via GitHub signature' do
       before do
         Grape::Endpoint.before_each do |endpoint|
-          allow(endpoint).to receive(:valid_github_signature?).and_return(true)
-          allow(endpoint).to receive(:project).and_return(project_mirrored)
+          allow(endpoint).to receive_messages(valid_github_signature?: true, project: project_mirrored)
         end
       end
 
@@ -300,7 +299,7 @@ RSpec.describe API::ProjectMirror, feature_category: :source_code_management do
           context 'when authenticated as user' do
             let(:user) { create(:user) }
 
-            context 'is authenticated as developer' do
+            context 'when authenticated as developer' do
               it 'returns forbidden error' do
                 project_member(project_mirrored, :developer, user)
 
@@ -310,7 +309,7 @@ RSpec.describe API::ProjectMirror, feature_category: :source_code_management do
               end
             end
 
-            context 'is authenticated as reporter' do
+            context 'when authenticated as reporter' do
               it 'returns forbidden error' do
                 project_member(project_mirrored, :reporter, user)
 
@@ -320,7 +319,7 @@ RSpec.describe API::ProjectMirror, feature_category: :source_code_management do
               end
             end
 
-            context 'is authenticated as guest' do
+            context 'when authenticated as guest' do
               it 'returns forbidden error' do
                 project_member(project_mirrored, :guest, user)
 
@@ -330,7 +329,7 @@ RSpec.describe API::ProjectMirror, feature_category: :source_code_management do
               end
             end
 
-            context 'is authenticated as maintainer' do
+            context 'when authenticated as maintainer' do
               it 'triggers the pull mirroring operation' do
                 project_member(project_mirrored, :maintainer, user)
 
@@ -344,7 +343,7 @@ RSpec.describe API::ProjectMirror, feature_category: :source_code_management do
               end
             end
 
-            context 'is authenticated as owner' do
+            context 'when authenticated as owner' do
               it 'triggers the pull mirroring operation' do
                 Sidekiq::Testing.fake! do
                   expect { do_post(user: project_mirrored.creator, headers: {}) }
@@ -363,6 +362,72 @@ RSpec.describe API::ProjectMirror, feature_category: :source_code_management do
             end
 
             it_behaves_like 'an API endpoint that does not trigger pull mirroring operation', :bad_request
+
+            context 'when authenticated as a maintainer' do
+              let(:user) { create(:user) }
+
+              before do
+                project_member(project_mirrored, :maintainer, user)
+              end
+
+              it 'returns forbidden error' do
+                do_post(user: user, headers: {})
+
+                expect(response).to have_gitlab_http_status(:forbidden)
+              end
+            end
+
+            context 'when authenticated as an admin' do
+              it 'returns forbidden error' do
+                do_post(user: create(:admin), headers: {}, admin_mode: true)
+
+                expect(response).to have_gitlab_http_status(:forbidden)
+              end
+            end
+          end
+
+          context 'when mirror_available is disabled' do
+            let(:user) { create(:user) }
+
+            before do
+              stub_ee_application_setting(mirror_available: false)
+            end
+
+            context 'when authenticated as a maintainer' do
+              before do
+                project_member(project_mirrored, :maintainer, user)
+              end
+
+              it 'returns forbidden error' do
+                do_post(user: user, headers: {})
+
+                expect(response).to have_gitlab_http_status(:forbidden)
+              end
+
+              context 'when pull_mirror_available_overridden is true' do
+                before do
+                  project_mirrored.update!(pull_mirror_available_overridden: true)
+                end
+
+                it 'triggers the pull mirroring operation' do
+                  Sidekiq::Testing.fake! do
+                    expect { do_post(user: user, headers: {}) }
+                      .to change { UpdateAllMirrorsWorker.jobs.size }
+                      .by(1)
+
+                    expect(response).to have_gitlab_http_status(:ok)
+                  end
+                end
+              end
+            end
+
+            context 'when authenticated as an admin' do
+              it 'returns bad request because the project is not mirrored' do
+                do_post(user: create(:admin), headers: {}, admin_mode: true)
+
+                expect(response).to have_gitlab_http_status(:bad_request)
+              end
+            end
           end
 
           context 'when repository_mirrors feature is available' do
@@ -486,7 +551,7 @@ RSpec.describe API::ProjectMirror, feature_category: :source_code_management do
     end
 
     context 'when user has no admin permissions' do
-      before do
+      before_all do
         project.add_developer(user)
       end
 
@@ -518,6 +583,71 @@ RSpec.describe API::ProjectMirror, feature_category: :source_code_management do
           expect(response).to have_gitlab_http_status(:bad_request)
         end
       end
+
+      context 'when repository_mirrors feature is not available' do
+        before do
+          stub_licensed_features(repository_mirrors: false)
+        end
+
+        it 'returns forbidden error' do
+          get api(route, user)
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+        end
+      end
+
+      context 'when mirror_available is disabled' do
+        before do
+          stub_ee_application_setting(mirror_available: false)
+        end
+
+        it 'returns forbidden error' do
+          get api(route, user)
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+        end
+
+        context 'when pull_mirror_available_overridden is true' do
+          before do
+            Project.id_in(project.id).update_all(pull_mirror_available_overridden: true)
+          end
+
+          it 'returns pull mirror details' do
+            get api(route, user)
+
+            expect(response).to have_gitlab_http_status(:success)
+            expect(response).to match_response_schema('project_mirror')
+          end
+        end
+      end
+    end
+
+    context 'when authenticated as an admin' do
+      let_it_be(:admin) { create(:admin) }
+
+      context 'when mirror_available is disabled' do
+        before do
+          stub_ee_application_setting(mirror_available: false)
+        end
+
+        it 'returns bad request because the project is not mirrored' do
+          get api(route, admin, admin_mode: true)
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+        end
+      end
+
+      context 'when repository_mirrors feature is not available' do
+        before do
+          stub_licensed_features(repository_mirrors: false)
+        end
+
+        it 'returns forbidden error' do
+          get api(route, admin, admin_mode: true)
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+        end
+      end
     end
 
     it_behaves_like 'authorizing granular token permissions', :read_pull_mirror do
@@ -535,8 +665,9 @@ RSpec.describe API::ProjectMirror, feature_category: :source_code_management do
     let_it_be(:project) { create(:project, :repository, :mirror) }
 
     let(:route) { "/projects/#{project.id}/mirror/pull" }
-    let(:request) { put api(route, current_user), params: params }
+    let(:request) { put api(route, current_user, admin_mode: admin_mode), params: params }
     let(:current_user) { user }
+    let(:admin_mode) { false }
     let(:params) { { enabled: true, url: mirror_url } }
     let(:mirror_url) { 'http://example.com' }
 
@@ -589,7 +720,31 @@ RSpec.describe API::ProjectMirror, feature_category: :source_code_management do
           it 'does not allow to update pull mirror' do
             request
 
-            expect(response).to have_gitlab_http_status(:bad_request)
+            expect(response).to have_gitlab_http_status(:forbidden)
+          end
+
+          context 'when pull_mirror_available_overridden is true' do
+            before do
+              Project.id_in(project.id).update_all(pull_mirror_available_overridden: true)
+            end
+
+            it 'does not allow to update pull mirror' do
+              request
+
+              expect(response).to have_gitlab_http_status(:forbidden)
+            end
+          end
+        end
+
+        context 'when repository_mirrors feature is not available' do
+          before do
+            stub_licensed_features(repository_mirrors: false)
+          end
+
+          it 'does not allow to update pull mirror' do
+            request
+
+            expect(response).to have_gitlab_http_status(:forbidden)
           end
         end
 
@@ -666,6 +821,60 @@ RSpec.describe API::ProjectMirror, feature_category: :source_code_management do
             end
           end
         end
+
+        context 'when mutually exclusive parameters are provided' do
+          let(:params) { { only_mirror_protected_branches: true, mirror_branch_regex: 'main' } }
+
+          it 'returns 400 response' do
+            request
+
+            expect(response).to have_gitlab_http_status(:bad_request)
+            expect(json_response['error']).to eq(
+              'only_mirror_protected_branches, mirror_branch_regex are mutually exclusive'
+            )
+          end
+        end
+
+        context 'when mirror_branch_regex is provided' do
+          let(:params) { { url: mirror_url, enabled: true, mirror_branch_regex: 'main' } }
+
+          it 'updates a pull mirror' do
+            request
+
+            expect(response).to have_gitlab_http_status(:success)
+            expect(json_response['mirror_branch_regex']).to eq('main')
+          end
+        end
+      end
+
+      context 'when authenticated as an admin' do
+        let(:current_user) { create(:admin) }
+        let(:admin_mode) { true }
+
+        context 'when pull mirroring is not available' do
+          before do
+            stub_ee_application_setting(mirror_available: false)
+          end
+
+          it 'returns pull mirror details' do
+            request
+
+            expect(response).to have_gitlab_http_status(:success)
+            expect(response).to match_response_schema('project_mirror')
+          end
+        end
+
+        context 'when repository_mirrors feature is not available' do
+          before do
+            stub_licensed_features(repository_mirrors: false)
+          end
+
+          it 'does not allow to update pull mirror' do
+            request
+
+            expect(response).to have_gitlab_http_status(:forbidden)
+          end
+        end
       end
     end
 
@@ -681,9 +890,11 @@ RSpec.describe API::ProjectMirror, feature_category: :source_code_management do
       it_behaves_like 'pull mirror configuration'
 
       context 'when only new user and password were provided' do
-        before do
+        before_all do
           project.add_maintainer(user)
+        end
 
+        before do
           project.build_or_assign_import_data(credentials: old_credentials)
           project.import_data.save!
         end
@@ -711,6 +922,130 @@ RSpec.describe API::ProjectMirror, feature_category: :source_code_management do
           updated_project = project.reload
           expect(updated_project.import_data.reload.credentials).to eq(user: auth_user, password: auth_password)
           expect(updated_project.import_data.auth_method).to eq('password')
+        end
+      end
+    end
+
+    context 'when auditing pull mirror changes' do
+      let_it_be_with_reload(:project) do
+        create(
+          :project, :mirror,
+          import_url: 'https://example.com/repo.git',
+          mirror_user_id: user.id,
+          maintainers: user
+        )
+      end
+
+      before do
+        stub_licensed_features(repository_mirrors: true, audit_events: true)
+
+        allow_next_instance_of(Import::ValidateRemoteGitEndpointService) do |service|
+          allow(service).to receive(:execute).and_return(ServiceResponse.success)
+        end
+      end
+
+      context 'when a setting and the credentials change' do
+        let(:params) { { mirror_trigger_builds: true, auth_user: 'new_user', auth_password: 'new_password' } }
+
+        it 'records an audit event for each change without the credentials', :aggregate_failures do
+          expect { request }.to change { AuditEventReader.count }.by(3)
+
+          expect(response).to have_gitlab_http_status(:success)
+
+          audit_events = AuditEventReader.last(3)
+
+          expect(audit_events).to all(
+            have_attributes(author_id: user.id, entity_id: project.id, entity_type: 'Project')
+          )
+          expect(audit_events.map(&:details)).to contain_exactly(
+            a_hash_including(
+              event_name: 'pull_mirror_updated',
+              target_id: project.id,
+              target_type: 'Project',
+              target_details: project.full_path,
+              change: 'url',
+              from: 'https://example.com/repo.git',
+              to: 'https://*****:*****@example.com/repo.git'
+            ),
+            a_hash_including(
+              event_name: 'pull_mirror_updated',
+              custom_message: 'Changed pull mirror mirror_trigger_builds from false to true',
+              change: 'mirror_trigger_builds',
+              from: false,
+              to: true
+            ),
+            a_hash_including(
+              event_name: 'pull_mirror_updated',
+              custom_message: 'Changed pull mirror credentials',
+              change: 'credentials'
+            )
+          )
+          expect(audit_events.map(&:details).to_s).not_to include('new_user', 'new_password')
+        end
+      end
+
+      context 'when pull mirroring is disabled' do
+        let(:params) { { enabled: false } }
+
+        it 'records an audit event', :aggregate_failures do
+          expect { request }.to change { AuditEventReader.count }.by(1)
+
+          expect(response).to have_gitlab_http_status(:success)
+          expect(AuditEventReader.last.details).to include(
+            event_name: 'pull_mirror_destroyed',
+            custom_message: 'Deleted pull mirror from https://example.com/repo.git',
+            url: 'https://example.com/repo.git',
+            mirror_user_id: user.id
+          )
+        end
+      end
+
+      context 'when no setting changes' do
+        let(:params) { { enabled: true, mirror_trigger_builds: false } }
+
+        it 'does not record an audit event', :aggregate_failures do
+          expect { request }.not_to change { AuditEventReader.count }
+
+          expect(response).to have_gitlab_http_status(:success)
+        end
+      end
+
+      context 'when the update fails' do
+        let(:params) { { url: 'wrong', mirror_trigger_builds: true } }
+
+        it 'does not record an audit event', :aggregate_failures do
+          expect { request }.not_to change { AuditEventReader.count }
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+        end
+      end
+
+      context 'when the project is not a pull mirror' do
+        let_it_be_with_reload(:project) { create(:project, maintainers: user) }
+
+        let(:params) do
+          { enabled: true, url: 'https://example.com/repo.git', auth_user: 'new_user', auth_password: 'new_password' }
+        end
+
+        it 'records an audit event without the credentials', :aggregate_failures do
+          expect { request }.to change { AuditEventReader.count }.by(1)
+
+          expect(response).to have_gitlab_http_status(:success)
+
+          audit_event = AuditEventReader.last
+
+          expect(audit_event.details).to include(
+            event_name: 'pull_mirror_created',
+            custom_message: 'Created pull mirror from https://*****:*****@example.com/repo.git',
+            url: 'https://*****:*****@example.com/repo.git',
+            mirror_user_id: user.id,
+            auth_method: 'password',
+            only_mirror_protected_branches: false,
+            mirror_branch_regex: nil,
+            mirror_overwrites_diverged_branches: false,
+            mirror_trigger_builds: false
+          )
+          expect(audit_event.details.to_s).not_to include('new_user', 'new_password')
         end
       end
     end

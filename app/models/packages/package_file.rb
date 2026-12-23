@@ -9,6 +9,11 @@ module Packages
     include Packages::Installable
     include Packages::Destructible
 
+    ignore_columns %i[
+      verification_state verification_started_at verification_retry_at verified_at
+      verification_retry_count verification_checksum verification_failure
+    ], remove_with: '19.9', remove_after: '2027-01-21'
+
     STORE_COLUMN = :file_store
     INSTALLABLE_STATUSES = [:default].freeze
     ENCODED_SLASH = "%2F"
@@ -19,7 +24,7 @@ module Packages
     FILE_SHA256_MAX_LENGTH = 64.bytes
 
     delegate :conan_file_type, to: :conan_file_metadatum
-    delegate :file_type, :dsc?, :component, :architecture, :fields, to: :debian_file_metadatum, prefix: :debian
+    delegate :dsc?, :fields, to: :debian_file_metadatum, prefix: :debian
     delegate :channel, :metadata, to: :helm_file_metadatum, prefix: :helm, allow_nil: true
 
     enum :status, { default: 0, pending_destruction: 1, processing: 2, error: 3 }
@@ -57,6 +62,7 @@ module Packages
     scope :limit_recent, ->(limit) { recent.limit(limit) }
     scope :for_package_ids, ->(ids) { where(package_id: ids) }
     scope :with_file_name, ->(file_name) { where(file_name: file_name) }
+    scope :created_before_id, ->(id) { where(arel_table[:id].lt(id)) }
     scope :with_file_name_like, ->(file_name) { where(arel_table[:file_name].matches(file_name)) }
     scope :with_format, ->(format) { where(::Packages::PackageFile.arel_table[:file_name].matches("%.#{format}")) }
     scope :with_nuget_format, -> {
@@ -69,6 +75,7 @@ module Packages
 
     scope :preload_package, -> { preload(:package) }
     scope :preload_project, -> { preload(:project) }
+    scope :preload_for_destruction, -> { preload(:package, :conan_file_metadatum, project: :statistics) }
     scope :preload_pipelines, -> { preload(pipelines: :user) }
 
     scope :preload_pipelines_with_user_project_namespace_route, -> do
@@ -170,6 +177,16 @@ module Packages
       recent.first!
     end
 
+    # @note The row locks last only for the transaction, so the claimed rows move to `processing`,
+    #   which other jobs skip.
+    def self.claim_pending_destruction_ids(limit:)
+      transaction do
+        ids = pending_destruction.order(:id).limit(limit).lock('FOR UPDATE SKIP LOCKED').pluck_primary_key
+        id_in(ids).update_all(status: :processing, updated_at: Time.current) if ids.any?
+        ids
+      end
+    end
+
     mount_file_store_uploader Packages::PackageFileUploader
 
     update_project_statistics project_statistics_name: :packages_size
@@ -185,16 +202,25 @@ module Packages
     # Returns the most recent installable package file for each package in the given set,
     # filtered by Helm channel.
     #
-    # Uses DISTINCT ON to select only the newest file per package (by package file ID).
+    # Uses LATERAL to read each package's files newest first and stop at the first one in the channel,
+    # so duplicate files of the same chart version are not all read.
     # Results are ordered by package_id descending.
     def self.most_recent_for_helm_with_channel(packages, channel)
-      ::Packages::PackageFile
+      packages = ::Packages::Package.id_in(packages) unless packages.is_a?(ActiveRecord::Relation)
+      packages_table = ::Packages::Package.arel_table
+
+      latest = ::Packages::PackageFile
         .installable
         .joins(:helm_file_metadatum)
         .where(packages_helm_file_metadata: { channel: channel })
-        .where(package_id: packages)
-        .select('DISTINCT ON (packages_package_files.package_id) packages_package_files.*')
-        .order('packages_package_files.package_id DESC, packages_package_files.id DESC')
+        .where(arel_table[:package_id].eq(packages_table[:id]))
+        .order(id: :desc)
+        .limit(1)
+
+      # A derived table keeps the conditions and any LIMIT of the packages relation as they are.
+      ::Packages::PackageFile
+        .from([packages.reselect(:id).arel.as(packages_table.name), latest.arel.lateral.as(table_name)])
+        .order(arel_table[:package_id].desc, arel_table[:id].desc)
     end
 
     def self.installable_statuses

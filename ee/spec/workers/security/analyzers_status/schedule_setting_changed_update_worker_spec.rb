@@ -62,7 +62,7 @@ RSpec.describe Security::AnalyzersStatus::ScheduleSettingChangedUpdateWorker, fe
 
         expect(update_worker).to have_received(:perform_in).exactly(3).times
         expect(update_worker).to have_received(:perform_in).with(described_class::DELAY * 0, [1, 2], analyzer_type)
-        expect(update_worker).to have_received(:perform_in).with(described_class::DELAY * 1, [3, 4], analyzer_type)
+        expect(update_worker).to have_received(:perform_in).with(described_class::DELAY, [3, 4], analyzer_type)
         expect(update_worker).to have_received(:perform_in).with(described_class::DELAY * 2, [5], analyzer_type)
       end
     end

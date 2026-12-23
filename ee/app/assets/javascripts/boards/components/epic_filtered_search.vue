@@ -6,7 +6,7 @@ import { TYPENAME_USER } from '~/graphql_shared/constants';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
 import { __ } from '~/locale';
 import {
-  OPERATORS_IS_NOT,
+  OPERATORS_IS_NOT_OR,
   TOKEN_TITLE_AUTHOR,
   TOKEN_TITLE_LABEL,
   TOKEN_TYPE_AUTHOR,
@@ -30,7 +30,7 @@ export default {
       required: true,
     },
   },
-  emits: ['set-filters'],
+  emits: ['set-filters', 'submit-filters'],
   computed: {
     tokens() {
       const { fetchLabels } = issueBoardFilters(this.$apollo, this.fullPath, this.isGroupBoard);
@@ -40,9 +40,10 @@ export default {
           icon: 'labels',
           title: TOKEN_TITLE_LABEL,
           type: TOKEN_TYPE_LABEL,
-          operators: OPERATORS_IS_NOT,
+          operators: OPERATORS_IS_NOT_OR,
           token: LabelToken,
           unique: false,
+          multiSelect: true,
           symbol: '~',
           defaultLabels: [{ value: __('No label'), text: __('No label') }],
           fetchLabels,
@@ -51,10 +52,11 @@ export default {
           icon: 'pencil',
           title: TOKEN_TITLE_AUTHOR,
           type: TOKEN_TYPE_AUTHOR,
-          operators: OPERATORS_IS_NOT,
+          operators: OPERATORS_IS_NOT_OR,
           symbol: '@',
           token: UserToken,
           unique: true,
+          multiSelect: true,
           isProject: !this.isGroupBoard,
           fullPath: this.fullPath,
           preloadedUsers: this.preloadedUsers(),
@@ -88,5 +90,6 @@ export default {
     :board="board"
     :filters="filters"
     @set-filters="$emit('set-filters', $event)"
+    @submit-filters="$emit('submit-filters', $event)"
   />
 </template>

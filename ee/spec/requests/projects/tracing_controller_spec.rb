@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Projects::TracingController, feature_category: :observability do
+RSpec.describe Projects::TracingController, feature_category: :incident_management do
   let_it_be(:group) { create(:group) }
   let_it_be(:project) { create(:project, group: group) }
   let_it_be(:user) { create(:user) }
@@ -23,7 +23,7 @@ RSpec.describe Projects::TracingController, feature_category: :observability do
     }
   end
 
-  subject do
+  subject(:tracing_response) do
     get path
     response
   end
@@ -41,7 +41,7 @@ RSpec.describe Projects::TracingController, feature_category: :observability do
       end
 
       it 'returns 404' do
-        expect(subject).to have_gitlab_http_status(:not_found)
+        expect(tracing_response).to have_gitlab_http_status(:not_found)
       end
     end
 
@@ -51,14 +51,14 @@ RSpec.describe Projects::TracingController, feature_category: :observability do
       end
 
       it 'returns 200' do
-        expect(subject).to have_gitlab_http_status(:ok)
+        expect(tracing_response).to have_gitlab_http_status(:ok)
       end
 
       context 'when feature is disabled' do
         let(:observability_ff) { false }
 
         it 'returns 404' do
-          expect(subject).to have_gitlab_http_status(:not_found)
+          expect(tracing_response).to have_gitlab_http_status(:not_found)
         end
       end
     end
@@ -75,7 +75,7 @@ RSpec.describe Projects::TracingController, feature_category: :observability do
       end
 
       it 'renders the js-tracing element correctly' do
-        element = Nokogiri::HTML.parse(subject.body).at_css('#js-tracing')
+        element = Nokogiri::HTML.parse(tracing_response.body).at_css('#js-tracing')
 
         expected_view_model = {
           apiConfig: expected_api_config,
@@ -98,7 +98,7 @@ RSpec.describe Projects::TracingController, feature_category: :observability do
       end
 
       it 'renders the js-tracing element correctly' do
-        element = Nokogiri::HTML.parse(subject.body).at_css('#js-tracing-details')
+        element = Nokogiri::HTML.parse(tracing_response.body).at_css('#js-tracing-details')
 
         expected_view_model = {
           apiConfig: expected_api_config,

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::ActiveContext::Migration, feature_category: :global_search do
+RSpec.describe Ai::ActiveContext::Migration, feature_category: :semantic_code_search do
   using RSpec::Parameterized::TableSyntax
 
   let_it_be(:connection) { create(:ai_active_context_connection) }

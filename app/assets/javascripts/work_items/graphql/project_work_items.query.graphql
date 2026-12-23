@@ -17,8 +17,9 @@ query projectWorkItems(
         iid
         title
         titleHtml
+        state
         confidential
-        webUrl
+        webPath
         namespace {
           id
           fullPath
@@ -37,8 +38,9 @@ query projectWorkItems(
         iid
         title
         titleHtml
+        state
         confidential
-        webUrl
+        webPath
         namespace {
           id
           fullPath

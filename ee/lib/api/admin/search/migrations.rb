@@ -22,6 +22,8 @@ module API
           resources 'search/migrations' do
             desc 'List all advanced search migrations' do
               detail 'Lists all advanced search migrations for the GitLab instance.'
+              success ::API::Entities::Search::Migration
+              is_array true
               failure [
                 { code: 401, message: '401 Unauthorized' },
                 { code: 403, message: '403 Forbidden' },
@@ -29,8 +31,10 @@ module API
               ]
               tags %w[search]
             end
-            route_setting :authorization, permissions: :read_search_migration, boundary_type: :instance
-            get do
+            route_setting :tier, :premium
+            route_setting :authorization, permissions: :read_search_migration, boundary_type: :instance,
+              assignable_when: [:admin]
+            get do # rubocop:disable API/ListEndpointPagination -- fixed list from code (migration files)
               migrations = Elastic::DataMigrationService.migrations
 
               present(migrations, with: ::API::Entities::Search::Migration)
@@ -40,7 +44,7 @@ module API
           params do
             requires :migration_id,
               types: [Integer, String],
-              desc: 'The version or name of the search migration'
+              desc: 'Version or name of the search migration.'
           end
           resources 'search/migrations/:migration_id' do
             desc 'Retrieve an advanced search migration' do
@@ -56,9 +60,11 @@ module API
             params do
               requires :migration_id,
                 types: [Integer, String],
-                desc: 'The version or name of the search migration'
+                desc: 'Version or name of the search migration.'
             end
-            route_setting :authorization, permissions: :read_search_migration, boundary_type: :instance
+            route_setting :tier, :premium
+            route_setting :authorization, permissions: :read_search_migration, boundary_type: :instance,
+              assignable_when: [:admin]
             get do
               name_or_version = params[:migration_id]
               migration = if name_or_version.is_a?(Numeric)

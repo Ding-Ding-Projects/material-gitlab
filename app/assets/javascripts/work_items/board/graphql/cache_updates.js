@@ -1,32 +1,36 @@
 import produce from 'immer';
 import { cloneDeep } from 'lodash-es';
 
-const getConnection = (data) => data?.namespace?.workItems;
-
-// Deep snapshot of the moved card so it can be reinserted into the target column;
-// null when the column or item is absent.
+// Clones the card so we have our own copy to reinsert into the target column,
+// instead of a reference into the cache we're about to remove it from.
 export const readWorkItemFromColumn = ({ cache, query, variables, workItemId }) => {
   const data = cache.readQuery({ query, variables });
-  const node = getConnection(data)?.nodes?.find((item) => item.id === workItemId);
+  const node = data?.restWorkItems?.nodes?.find((item) => item.id === workItemId);
   return node ? cloneDeep(node) : null;
 };
 
-// Pre-move snapshot of a column's ordered work items; empty when the column is
-// absent from the cache. Used to compute relative-position ids for a move.
-export const readWorkItemsFromColumn = ({ cache, query, variables }) => {
+// Full connection (nodes + pageInfo), for callers that need to know whether the
+// column has more pages left to load, not just its currently-cached nodes.
+export const readWorkItemConnectionFromColumn = ({ cache, query, variables }) => {
   const data = cache.readQuery({ query, variables });
-  return getConnection(data)?.nodes ?? [];
+  return data?.restWorkItems ?? null;
 };
 
-// No-op on a missing cache entry, so a move still works when a sibling column is unloaded.
+// Snapshot of a column's order before a move, used to work out the
+// moveBeforeId/moveAfterId for the card landing there.
+export const readWorkItemsFromColumn = (params) =>
+  readWorkItemConnectionFromColumn(params)?.nodes ?? [];
+
+// A column can be missing from the cache if it's collapsed or hasn't loaded
+// yet. When that happens we just do nothing, so the move still succeeds.
 export const removeWorkItemFromColumn = ({ cache, query, variables, workItemId }) => {
   cache.updateQuery({ query, variables }, (sourceData) => {
-    if (!getConnection(sourceData)) {
+    if (!sourceData?.restWorkItems) {
       return sourceData;
     }
 
     return produce(sourceData, (draftData) => {
-      const { nodes } = getConnection(draftData);
+      const { nodes } = draftData.restWorkItems;
       const index = nodes.findIndex((item) => item.id === workItemId);
       if (index !== -1) {
         nodes.splice(index, 1);
@@ -35,17 +39,17 @@ export const removeWorkItemFromColumn = ({ cache, query, variables, workItemId }
   });
 };
 
-// Inserts at index and runs the optional `patchCard` callback on the inserted
-// (cloned) node so its grouped attribute matches the target column during the
-// optimistic window. No-op on a missing cache entry.
+// Inserts the card at `index`. `patchCard`, if given, runs on the inserted
+// clone so its grouped attribute (e.g. status) already matches the target
+// column while the mutation is still in flight.
 export const addWorkItemToColumn = ({ cache, query, variables, workItem, index, patchCard }) => {
   cache.updateQuery({ query, variables }, (sourceData) => {
-    if (!getConnection(sourceData)) {
+    if (!sourceData?.restWorkItems) {
       return sourceData;
     }
 
     return produce(sourceData, (draftData) => {
-      const { nodes } = getConnection(draftData);
+      const { nodes } = draftData.restWorkItems;
       if (nodes.some((item) => item.id === workItem.id)) {
         return;
       }
@@ -60,18 +64,45 @@ export const addWorkItemToColumn = ({ cache, query, variables, workItem, index, 
   });
 };
 
-// Adjusts a column's total count (the count-only query lives in its own cache entry,
-// so card-move updates to the connection don't touch it). No-op on a missing entry.
-export const adjustWorkItemCountInColumn = ({ cache, query, variables, delta }) => {
+// The count-only query has its own cache entry, separate from the list query,
+// so moving a card doesn't update the count for free — we have to do it here.
+// With the totals query the count comes from `timeLimitedTotals`, alongside the weight.
+export const adjustWorkItemCountInColumn = ({
+  cache,
+  query,
+  variables,
+  delta,
+  weightDelta = 0,
+}) => {
   cache.updateQuery({ query, variables }, (sourceData) => {
-    const connection = getConnection(sourceData);
-    if (typeof connection?.count !== 'number') {
+    const connection = sourceData?.namespace?.workItems;
+    const totals = connection?.timeLimitedTotals;
+    const count = totals ? totals.count : connection?.timeLimitedCount;
+    if (typeof count !== 'number') {
+      return sourceData;
+    }
+
+    // A capped count (limit + 1) stays capped; the next refetch settles it.
+    if (variables?.countLimit && count > variables.countLimit) {
       return sourceData;
     }
 
     return produce(sourceData, (draftData) => {
-      const draft = getConnection(draftData);
-      draft.count = Math.max(0, draft.count + delta);
+      const draft = draftData.namespace.workItems;
+      const newCount = Math.max(0, count + delta);
+      if (!totals) {
+        draft.timeLimitedCount = newCount;
+        return;
+      }
+
+      draft.timeLimitedTotals.count = newCount;
+      // The server returns no weight past the limit, so the header must not show one either.
+      if (variables?.countLimit && newCount > variables.countLimit) {
+        draft.timeLimitedTotals.weight = null;
+      } else if (totals.weight !== null) {
+        // `weight` is a BigInt, which the API encodes as a string.
+        draft.timeLimitedTotals.weight = String(Math.max(0, Number(totals.weight) + weightDelta));
+      }
     });
   });
 };

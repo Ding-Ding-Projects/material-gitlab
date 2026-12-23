@@ -17,10 +17,19 @@ RSpec.describe 'getting a merge request list at root level', feature_category: :
   let_it_be(:project_c) { create(:project, :repository, :public, group: group2) }
   let_it_be(:inaccessible_project) { create(:project, :repository, :private, group: other_group) }
 
-  let_it_be_with_reload(:mr_a) { create(:merge_request, :unique_branches, :unique_author, source_project: project_a) }
-  let_it_be_with_reload(:mr_b) { create(:merge_request, :unique_branches, :unique_author, source_project: project_b) }
-  let_it_be_with_reload(:mr_c) { create(:merge_request, :unique_branches, :unique_author, source_project: project_c) }
-  let_it_be(:inaccessible_mr) { create(:merge_request, source_project: inaccessible_project) }
+  let_it_be_with_reload(:mr_a) do
+    create(:merge_request, :skip_diff_creation, :unique_branches, :unique_author, source_project: project_a)
+  end
+
+  let_it_be_with_reload(:mr_b) do
+    create(:merge_request, :skip_diff_creation, :unique_branches, :unique_author, source_project: project_b)
+  end
+
+  let_it_be_with_reload(:mr_c) do
+    create(:merge_request, :skip_diff_creation, :unique_branches, :unique_author, source_project: project_c)
+  end
+
+  let_it_be(:inaccessible_mr) { create(:merge_request, :skip_diff_creation, source_project: inaccessible_project) }
 
   let_it_be(:visible_mrs) { [mr_a, mr_b, mr_c] }
   let_it_be(:base_params) { { state: :opened } }
@@ -98,7 +107,7 @@ RSpec.describe 'getting a merge request list at root level', feature_category: :
         create(:project, :repository, :public, :merge_requests_private, group: group1)
       end
 
-      let_it_be(:restricted_mr) { create(:merge_request, source_project: restricted_project) }
+      let_it_be(:restricted_mr) { create(:merge_request, :skip_diff_creation, source_project: restricted_project) }
 
       it 'returns the merge request for a member' do
         post_query
@@ -153,7 +162,7 @@ RSpec.describe 'getting a merge request list at root level', feature_category: :
 
   describe 'includeArchived argument' do
     let_it_be(:archived_project) { create(:project, :repository, :public, :archived, group: group1) }
-    let_it_be(:archived_mr) { create(:merge_request, source_project: archived_project) }
+    let_it_be(:archived_mr) { create(:merge_request, :skip_diff_creation, source_project: archived_project) }
 
     it 'excludes merge requests from archived projects by default' do
       post_query
@@ -171,8 +180,12 @@ RSpec.describe 'getting a merge request list at root level', feature_category: :
   describe 'N+1 queries' do
     let(:fields) do
       <<~QUERY
-        nodes { id reference(full: true) author { username } project { fullPath } }
+        nodes { id reference(full: true) author { username } project { fullPath } mergeAfter mergeBefore }
       QUERY
+    end
+
+    before do
+      create(:merge_request_merge_schedule, merge_request: mr_a, merge_after: 1.hour.ago, merge_before: 1.hour.from_now)
     end
 
     it 'avoids N+1 queries', :use_sql_query_cache do
@@ -183,7 +196,8 @@ RSpec.describe 'getting a merge request list at root level', feature_category: :
 
       3.times do
         project = create(:project, :repository, :public, group: create(:group, developers: current_user))
-        create(:merge_request, :unique_branches, source_project: project)
+        mr = create(:merge_request, :skip_diff_creation, :unique_branches, source_project: project)
+        create(:merge_request_merge_schedule, merge_request: mr, merge_after: 1.hour.ago, merge_before: 1.hour.from_now)
       end
 
       expect { post_query }.not_to exceed_all_query_limit(control).with_threshold(0)

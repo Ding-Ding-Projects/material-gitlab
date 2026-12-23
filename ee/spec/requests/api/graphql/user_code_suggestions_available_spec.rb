@@ -34,7 +34,7 @@ RSpec.describe 'Querying user code suggestions access',
     before do
       allow(Ability).to receive(:allowed?).and_call_original
       allow(Ability).to receive(:allowed?)
-        .with(current_user, :access_code_suggestions, :global)
+        .with(current_user, :access_code_suggestions, any_args)
         .and_return(user_can_access_code_suggestions)
     end
 
@@ -56,6 +56,34 @@ RSpec.describe 'Querying user code suggestions access',
           post_graphql(query, current_user: current_user)
 
           expect(graphql_response).to be(false)
+        end
+      end
+
+      context 'when a namespace gives the user a seat', :use_clean_rails_redis_caching do
+        let_it_be(:purchase) { create(:gitlab_subscription_add_on_purchase, :duo_pro) }
+
+        before do
+          stub_saas_features(gitlab_com_subscriptions: true)
+          create(:gitlab_subscription_user_add_on_assignment, user: current_user, add_on_purchase: purchase)
+        end
+
+        it 'returns true' do
+          post_graphql(query, current_user: current_user)
+
+          expect(graphql_response).to be(true)
+        end
+
+        context 'when that namespace turned Code Suggestions off' do
+          before do
+            NamespaceSetting.find_by(namespace_id: purchase.namespace_id)
+              .update!(duo_code_suggestions_availability: false)
+          end
+
+          it 'returns false' do
+            post_graphql(query, current_user: current_user)
+
+            expect(graphql_response).to be(false)
+          end
         end
       end
     end

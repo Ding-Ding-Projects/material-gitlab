@@ -39,53 +39,92 @@ describe('WebhookFormTriggerItem', () => {
     });
   });
 
-  it('includes help subtext when passed', () => {
-    createComponent(mountExtended, { props: { helpText } });
+  describe('when help text is passed', () => {
+    beforeEach(() => {
+      createComponent(mountExtended, { props: { helpText } });
+    });
 
-    expect(findHelpText().text()).toBe(helpText);
+    it('includes help subtext', () => {
+      expect(findHelpText().text()).toBe(helpText);
+    });
   });
 
   describe('help link', () => {
-    it('includes link to docs when both link text and link path are passed', () => {
-      createComponent(mountExtended, { props: { helpText, helpLinkText, helpLinkPath } });
+    describe('when both link text and link path are passed', () => {
+      let link;
 
-      const link = findHelpLink();
-      expect(link.text()).toBe(helpLinkText);
-      expect(link.attributes('href')).toContain(helpLinkPath);
+      beforeEach(() => {
+        createComponent(mountExtended, { props: { helpText, helpLinkText, helpLinkPath } });
+
+        link = findHelpLink();
+      });
+
+      it('includes link to docs', () => {
+        expect(link.text()).toBe(helpLinkText);
+        expect(link.attributes('href')).toContain(helpLinkPath);
+      });
     });
 
-    it('does not render link when missing link text', () => {
-      createComponent(mountExtended, { props: { helpText, helpLinkPath } });
+    describe('when missing link text', () => {
+      beforeEach(() => {
+        createComponent(mountExtended, { props: { helpText, helpLinkPath } });
+      });
 
-      expect(findHelpLink().exists()).toBe(false);
+      it('does not render link', () => {
+        expect(findHelpLink().exists()).toBe(false);
+      });
     });
 
-    it('does not render link when missing link path', () => {
-      createComponent(mountExtended, { props: { helpText, helpLinkText } });
+    describe('when missing link path', () => {
+      beforeEach(() => {
+        createComponent(mountExtended, { props: { helpText, helpLinkText } });
+      });
 
-      expect(findHelpLink().exists()).toBe(false);
+      it('does not render link', () => {
+        expect(findHelpLink().exists()).toBe(false);
+      });
     });
   });
 
-  it('correctly sends value when checkbox is checked and unchecked', async () => {
-    createComponent();
-    const checkbox = findTriggerCheckbox();
+  describe('when checkbox is checked and unchecked', () => {
+    beforeEach(async () => {
+      createComponent();
+      const checkbox = findTriggerCheckbox();
 
-    await checkbox.vm.$emit('input', true);
-    await nextTick();
+      await checkbox.vm.$emit('input', true);
+      await nextTick();
 
-    await checkbox.vm.$emit('input', false);
-    expect(wrapper.emitted('input')).toEqual([[true], [false]]);
+      await checkbox.vm.$emit('input', false);
+    });
+
+    it('correctly sends value', () => {
+      expect(wrapper.emitted('input')).toEqual([[true], [false]]);
+    });
   });
 
-  it('hidden input correctly changes when the checkbox is unchecked', async () => {
-    createComponent(mountExtended, { props: { value: true } });
-    const hiddenInput = wrapper.find('input[type="hidden"]');
+  describe('when the checkbox is checked', () => {
+    beforeEach(() => {
+      createComponent(mountExtended, { props: { value: true } });
+    });
 
-    expect(hiddenInput.attributes('value')).toBe('1');
-    wrapper.setProps({ value: false });
-    await nextTick();
+    it('sets the hidden input value to 1', () => {
+      expect(wrapper.find('input[type="hidden"]').attributes('value')).toBe('1');
+    });
+  });
 
-    expect(hiddenInput.attributes('value')).toBe('0');
+  describe('when the checkbox is unchecked', () => {
+    let hiddenInput;
+
+    beforeEach(async () => {
+      createComponent(mountExtended, { props: { value: true } });
+      hiddenInput = wrapper.find('input[type="hidden"]');
+
+      wrapper.setProps({ value: false });
+      await nextTick();
+    });
+
+    it('hidden input correctly changes', () => {
+      expect(hiddenInput.attributes('value')).toBe('0');
+    });
   });
 });

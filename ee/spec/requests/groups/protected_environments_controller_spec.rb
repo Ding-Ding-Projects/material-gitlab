@@ -23,23 +23,23 @@ RSpec.describe Groups::ProtectedEnvironmentsController, feature_category: :conti
         deploy_access_levels_attributes: [{ group_id: subgroup_1.id }])
     end
 
-    subject do
+    subject(:create_protected_environment) do
       post group_protected_environments_path(group_id: group), params: { protected_environment: params }, as: :json
     end
 
     context 'with valid params' do
       it 'creates a new ProtectedEnvironment' do
-        expect { subject }.to change { ProtectedEnvironment.count }.by(1)
+        expect { create_protected_environment }.to change { ProtectedEnvironment.count }.by(1)
       end
 
       it 'sets a flash' do
-        subject
+        create_protected_environment
 
         expect(flash[:notice]).to match(/environment has been protected/)
       end
 
       it 'redirects to CI/CD settings' do
-        subject
+        create_protected_environment
 
         expect(response).to redirect_to group_settings_ci_cd_path(group, anchor: 'js-protected-environments-settings')
       end
@@ -55,11 +55,11 @@ RSpec.describe Groups::ProtectedEnvironmentsController, feature_category: :conti
       end
 
       it 'does not create a new ProtectedEnvironment' do
-        expect { subject }.not_to change { ProtectedEnvironment.count }
+        expect { create_protected_environment }.not_to change { ProtectedEnvironment.count }
       end
 
       it 'redirects to CI/CD settings' do
-        subject
+        create_protected_environment
 
         expect(response).to redirect_to group_settings_ci_cd_path(group, anchor: 'js-protected-environments-settings')
       end
@@ -69,7 +69,7 @@ RSpec.describe Groups::ProtectedEnvironmentsController, feature_category: :conti
       let(:current_user) { group_maintainer }
 
       it 'renders 404' do
-        subject
+        create_protected_environment
 
         expect(response).to have_gitlab_http_status(:not_found)
       end
@@ -92,13 +92,13 @@ RSpec.describe Groups::ProtectedEnvironmentsController, feature_category: :conti
       }
     end
 
-    subject do
+    subject(:update_protected_environment) do
       put group_protected_environment_path(group_id: group, id: protected_environment.id),
         params: { protected_environment: params }, as: :json
     end
 
     it 'updates the protected environment', :aggregate_failures do
-      subject
+      update_protected_environment
 
       expect(response).to have_gitlab_http_status(:ok)
 
@@ -111,7 +111,7 @@ RSpec.describe Groups::ProtectedEnvironmentsController, feature_category: :conti
       let(:params) { attributes_for(:protected_environment, name: '') }
 
       it 'returns unprocessable_entity' do
-        subject
+        update_protected_environment
 
         expect(response).to have_gitlab_http_status(:unprocessable_entity)
         expect(json_response['errors'])
@@ -124,7 +124,7 @@ RSpec.describe Groups::ProtectedEnvironmentsController, feature_category: :conti
       let(:current_user) { group_maintainer }
 
       it 'renders 404' do
-        subject
+        update_protected_environment
 
         expect(response).to have_gitlab_http_status(:not_found)
       end
@@ -134,22 +134,22 @@ RSpec.describe Groups::ProtectedEnvironmentsController, feature_category: :conti
   describe '#DELETE destroy' do
     let!(:protected_environment) { create(:protected_environment, :group_level, group: group) }
 
-    subject do
+    subject(:destroy_protected_environment) do
       delete group_protected_environment_path(group_id: group, id: protected_environment.id)
     end
 
     it 'finds the requested protected environment' do
-      subject
+      destroy_protected_environment
 
       expect(assigns(:protected_environment)).to eq(protected_environment)
     end
 
     it 'deletes the requested protected environment' do
-      expect { subject }.to change { ProtectedEnvironment.count }.from(1).to(0)
+      expect { destroy_protected_environment }.to change { ProtectedEnvironment.count }.from(1).to(0)
     end
 
     it 'redirects to CI/CD settings' do
-      subject
+      destroy_protected_environment
 
       expect(response).to redirect_to group_settings_ci_cd_path(group, anchor: 'js-protected-environments-settings')
     end
@@ -162,7 +162,7 @@ RSpec.describe Groups::ProtectedEnvironmentsController, feature_category: :conti
       end
 
       it 'sets a flash' do
-        expect { subject }.not_to change { ProtectedEnvironment.count }
+        expect { destroy_protected_environment }.not_to change { ProtectedEnvironment.count }
 
         expect(flash[:alert]).to match(/Your environment can't be unprotected/)
       end
@@ -172,7 +172,7 @@ RSpec.describe Groups::ProtectedEnvironmentsController, feature_category: :conti
       let(:current_user) { group_maintainer }
 
       it 'renders 404' do
-        expect { subject }.not_to change { ProtectedEnvironment.count }
+        expect { destroy_protected_environment }.not_to change { ProtectedEnvironment.count }
 
         expect(response).to have_gitlab_http_status(:not_found)
       end

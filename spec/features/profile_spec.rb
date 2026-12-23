@@ -60,7 +60,7 @@ RSpec.describe 'Profile account page', :js, feature_category: :user_profile do
 
       visit profile_account_path
 
-      expect(page).not_to have_button('Delete account')
+      expect(page).to have_no_button('Delete account')
       expect(page).to have_content("Your account is currently the sole owner in the following:")
       expect(page).to have_link(group.name, href: group.web_url)
     end
@@ -72,7 +72,7 @@ RSpec.describe 'Profile account page', :js, feature_category: :user_profile do
 
       visit profile_account_path
 
-      expect(page).not_to have_button('Delete account')
+      expect(page).to have_no_button('Delete account')
       expect(page).to have_content("Your account is currently the sole owner in the following:")
       expect(page).to have_link(organization.name, href: organization.web_url)
     end

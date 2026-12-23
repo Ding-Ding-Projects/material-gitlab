@@ -19,7 +19,7 @@ RSpec.describe IssueLinks::CreateService, feature_category: :team_planning do
       stub_licensed_features(blocked_issues: true)
     end
 
-    subject { described_class.new(issue, user, params).execute }
+    subject(:create_result) { described_class.new(issue, user, params).execute }
 
     context 'when there is an issue to relate' do
       let(:issue_a) { create :issue, project: project }
@@ -47,14 +47,14 @@ RSpec.describe IssueLinks::CreateService, feature_category: :team_planning do
         end
 
         it 'no relationship is created' do
-          expect { subject }.not_to change { IssueLink.count }
+          expect { create_result }.not_to change { IssueLink.count }
         end
       end
 
       it 'returns success status and created links', :aggregate_failures do
-        expect(subject.keys).to match_array([:status, :created_references])
-        expect(subject[:status]).to eq(:success)
-        expect(subject[:created_references]).not_to be_empty
+        expect(create_result.keys).to match_array([:status, :created_references])
+        expect(create_result[:status]).to eq(:success)
+        expect(create_result[:created_references]).not_to be_empty
       end
 
       it_behaves_like 'issuable link creation with blocking link_type' do
@@ -86,8 +86,8 @@ RSpec.describe IssueLinks::CreateService, feature_category: :team_planning do
       end
 
       it 'sets the same type of relation for selected references' do
-        expect(subject[:status]).to eq(:success)
-        expect(subject[:created_references].count).to eq(3)
+        expect(create_result[:status]).to eq(:success)
+        expect(create_result[:created_references].count).to eq(3)
         expect(IssueLink.where(target: [issue_a, issue_b, issue_c]).pluck(:link_type))
           .to eq([IssueLink::TYPE_BLOCKS, IssueLink::TYPE_BLOCKS, IssueLink::TYPE_BLOCKS])
       end

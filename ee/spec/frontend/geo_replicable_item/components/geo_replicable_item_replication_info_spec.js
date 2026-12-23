@@ -2,7 +2,7 @@ import { GlSprintf, GlBadge, GlPopover, GlCard, GlButton } from '@gitlab/ui';
 import { nextTick } from 'vue';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import GeoReplicableItemReplicationInfo from 'ee/geo_replicable_item/components/geo_replicable_item_replication_info.vue';
-import { REPLICATION_STATUS_STATES } from 'ee/geo_shared//constants';
+import { REPLICATION_STATUS_STATES } from 'ee/geo_domain/constants';
 import HelpIcon from '~/vue_shared/components/help_icon/help_icon.vue';
 import HelpPageLink from '~/vue_shared/components/help_page_link/help_page_link.vue';
 import { MOCK_REPLICABLE_WITH_VERIFICATION } from '../mock_data';
@@ -63,11 +63,15 @@ describe('GeoReplicableItemReplicationInfo', () => {
       expect(findResyncButton().exists()).toBe(true);
     });
 
-    it('emits resync event when the resync button is clicked', async () => {
-      findResyncButton().vm.$emit('click');
-      await nextTick();
+    describe('when the resync button is clicked', () => {
+      beforeEach(async () => {
+        findResyncButton().vm.$emit('click');
+        await nextTick();
+      });
 
-      expect(wrapper.emitted('resync')).toHaveLength(1);
+      it('emits resync event', () => {
+        expect(wrapper.emitted('resync')).toHaveLength(1);
+      });
     });
   });
 

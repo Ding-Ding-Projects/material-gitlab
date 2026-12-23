@@ -26,8 +26,6 @@ module GitlabSubscriptions
         # query the add on purchase immediately after this update that initiates from CustomersDot.
         # in-app trials that invoke this area via POST to CustomersDot:
         # - GitlabSubscriptions::TrialsController#create
-        # - GitlabSubscriptions::DuoProController#create
-        # - GitlabSubscriptions::DuoEnterpriseController#create
         # Stick to the primary database in order to make those requests aware that
         # an up to date replica or a primary database must be used to fetch the data.
         # Note: If changing the CustomersDot operation for creating add on purchases this may mean this sticking
@@ -55,7 +53,7 @@ module GitlabSubscriptions
 
       override :error_response
       def error_response
-        if add_on_purchase.errors.of_kind?(:subscription_add_on_id, :taken)
+        if add_on_purchase.errors.of_kind?(:subscription_add_on_uid, :taken)
           ServiceResponse.error(
             message: "Add-on purchase for #{add_on_human_reference} already exists, update the existing record"
           )

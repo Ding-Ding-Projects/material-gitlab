@@ -26,24 +26,6 @@ import NamespaceForm from './namespace_form.vue';
 
 export default {
   name: 'InboundTokenAccess',
-  i18n: {
-    radioGroupDescription: s__(
-      `CICD|Select the groups and projects authorized to use a CI/CD job token to authenticate requests to this project. %{linkStart}Learn more%{linkEnd}.`,
-    ),
-    cardHeaderTitle: s__('CICD|CI/CD job token allowlist'),
-    settingDisabledMessage: s__(
-      'CICD|Access unrestricted, so users with sufficient permissions in this project can authenticate with a job token generated in any other project.',
-    ),
-    add: __('Add'),
-    projectsFetchError: __('There was a problem fetching the projects'),
-    scopeFetchError: __('There was a problem fetching the job token scope value'),
-    saveButtonTitle: __('Save Changes'),
-    removeNamespaceModalTitle: __('Remove %{namespace}'),
-    removeNamespaceModalText: s__(
-      'CICD|Are you sure you want to remove %{namespace} from the job token allowlist?',
-    ),
-    removeNamespaceModalActionText: s__('CICD|Remove group or project'),
-  },
   inboundJobTokenScopeOptions: [
     {
       value: false,
@@ -85,7 +67,7 @@ export default {
         this.projectName = data?.project?.name;
       },
       error() {
-        createAlert({ message: this.$options.i18n.scopeFetchError });
+        createAlert({ message: __('There was a problem fetching the job token scope value') });
       },
     },
     groupsAndProjectsWithAccess: {
@@ -108,7 +90,7 @@ export default {
         return { projects, groups };
       },
       error() {
-        createAlert({ message: this.$options.i18n.projectsFetchError });
+        createAlert({ message: __('There was a problem fetching the projects') });
       },
     },
   },
@@ -164,7 +146,7 @@ export default {
       return n__('%d project has access', '%d projects have access', this.projectCount);
     },
     removeNamespaceModalTitle() {
-      return sprintf(this.$options.i18n.removeNamespaceModalTitle, {
+      return sprintf(__('Remove %{namespace}'), {
         namespace: this.namespaceToRemove?.fullPath,
       });
     },
@@ -268,7 +250,11 @@ export default {
       class="gl-my-3"
       :dismissible="false"
     >
-      {{ $options.i18n.settingDisabledMessage }}
+      {{
+        s__(
+          'CICD|Access unrestricted, so users with sufficient permissions in this project can authenticate with a job token generated in any other project.',
+        )
+      }}
     </gl-alert>
     <gl-button
       v-if="!enforceAllowlist"
@@ -278,10 +264,10 @@ export default {
       :loading="isUpdatingJobTokenScope"
       @click="updateCIJobTokenScope"
     >
-      {{ $options.i18n.saveButtonTitle }}
+      {{ __('Save Changes') }}
     </gl-button>
     <crud-component
-      :title="$options.i18n.cardHeaderTitle"
+      :title="s__('CICD|CI/CD job token allowlist')"
       class="gl-mt-5"
       @hide-form="hideSelectedAction"
     >
@@ -289,7 +275,7 @@ export default {
         <gl-collapsible-listbox
           v-model="selectedAction"
           :items="crudFormActions"
-          :toggle-text="$options.i18n.add"
+          :toggle-text="__('Add')"
           data-testid="form-selector"
           size="small"
           placement="bottom-end"
@@ -338,10 +324,14 @@ export default {
           modal-id="inbound-token-access-remove-confirm-modal"
           :title="removeNamespaceModalTitle"
           :action-fn="removeItem"
-          :action-text="$options.i18n.removeNamespaceModalActionText"
+          :action-text="s__('CICD|Remove group or project')"
           @close="namespaceToRemove = null"
         >
-          <gl-sprintf :message="$options.i18n.removeNamespaceModalText">
+          <gl-sprintf
+            :message="
+              s__('CICD|Are you sure you want to remove %{namespace} from the job token allowlist?')
+            "
+          >
             <template #namespace>
               <code>{{ namespaceToRemove.fullPath }}</code>
             </template>

@@ -116,13 +116,14 @@ Read more about [Gems development guidelines](gems.md).
 
    ```ruby
    if next?
-     gem 'rails', '~> 8.0.4', feature_category: :shared
+     gem 'rails', '~> 8.1.0', feature_category: :rails_platform
    else
-     gem 'rails', '~> 7.2.3', feature_category: :shared
+     gem 'rails', '~> 8.0.0', feature_category: :rails_platform
    end
    ```
 
    Also include `gems/activerecord-gitlab/Gemfile`, `gems/gitlab-backup-cli/Gemfile`, and `gems/gitlab-database-load_balancing/Gemfile`.
+   In the same merge request, update `Gitlab.next_rails?` to check for the next version.
 1. Ensure the `rails-next` [scheduled pipeline](https://gitlab.com/gitlab-org/gitlab/-/pipeline_schedules) is passing. You can also
    create a draft MR that upgrades the `Gemfile` to the next version to easily run new pipelines and test out fixes.
 

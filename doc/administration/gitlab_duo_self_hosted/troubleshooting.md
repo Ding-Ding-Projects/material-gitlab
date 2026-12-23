@@ -1,7 +1,7 @@
 ---
 stage: AI Platform
 group: AI Model Services
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Troubleshooting tips for deploying GitLab Duo Self-Hosted
 title: Troubleshooting self-hosted models
 ---
@@ -73,22 +73,25 @@ We provide two debugging scripts to help administrators verify their self-hosted
 
      The `troubleshoot` command supports the following options:
 
-     | Option               | Default          | Example                                                       | Description |
-     |----------------------|------------------|---------------------------------------------------------------|-------------|
-     | `--endpoint`         | `localhost:5052` | `--endpoint=localhost:5052`                                   | AI Gateway endpoint |
-     | `--model-family`     | -                | `--model-family=mistral`                                      | Model family to test. Possible values are `mistral`, `mixtral`, `gpt`, or `claude_3` |
-     | `--model-endpoint`   | -                | `--model-endpoint=http://localhost:4000/v1`                   | Model endpoint. For models hosted on vLLM, add the `/v1` suffix. |
-     | `--model-identifier` | -                | `--model-identifier=custom_openai/Mixtral-8x7B-Instruct-v0.1` | Model identifier. |
-     | `--api-key`          | -                | `--api-key=your-api-key`                                      | Model API key. |
+     | Option                    | Default                 | Example                                                       | Description |
+     |---------------------------|-------------------------|---------------------------------------------------------------|-------------|
+     | `--endpoint`              | `localhost:5052`        | `--endpoint=localhost:5052`                                   | AI Gateway endpoint |
+     | `--duo-workflow-endpoint` | `localhost:50052`       | `--duo-workflow-endpoint=localhost:50052`                     | GitLab Duo Workflow Service (GitLab Duo Agent Platform) gRPC endpoint |
+     | `--model-family`          | -                       | `--model-family=mistral`                                      | Model family to test. Possible values are `mistral`, `mixtral`, `gpt`, or `llama3`. |
+     | `--model-endpoint`        | `http://localhost:4000` | `--model-endpoint=http://localhost:4000/v1`                   | Model endpoint. For models hosted on vLLM, add the `/v1` suffix. |
+     | `--model-identifier`      | -                       | `--model-identifier=custom_openai/Mixtral-8x7B-Instruct-v0.1` | Model identifier. |
+     | `--api-key`               | -                       | `--api-key=your-api-key`                                      | Model API key. |
 
-     **Examples**:
+     Examples:
 
-     For a `claude_3` model running on AWS Bedrock:
+     For a `gpt` model running on Amazon Bedrock Mantle:
 
      ```shell
      poetry run troubleshoot \
-       --model-family=claude_3 \
-       --model-identifier=bedrock/anthropic.claude-3-5-sonnet-20240620-v1:0
+       --model-family=gpt \
+       --model-identifier=bedrock_mantle/openai.gpt-oss-120b \
+       --model-endpoint=https://bedrock-mantle.<region>.api.aws/v1 \
+       --api-key=your-api-key
      ```
 
      For a `mixtral` model running on vLLM:
@@ -101,7 +104,9 @@ We provide two debugging scripts to help administrators verify their self-hosted
        --model-endpoint=http://<your-model-endpoint>/v1
      ```
 
-After troubleshooting is complete, stop and restart the AI Gateway container **without** `AIGW_AUTH__BYPASS_EXTERNAL=true`.
+     The model access check sends a code generation request to the AI Gateway `/v4/code/suggestions` endpoint with the model details you provide.
+
+After troubleshooting is complete, stop and restart the AI Gateway container without `AIGW_AUTH__BYPASS_EXTERNAL=true`.
 
 > [!warning]
 > You must not bypass authentication in production.
@@ -121,35 +126,21 @@ If this does not work, the error might be because of a known issue with GitLab D
 
 ## Check if GitLab can make a request to the model
 
-From the GitLab Rails console, verify that GitLab can make a request to the model
-by running:
+From the GitLab Rails console, verify that GitLab can connect to your self-hosted
+model by running:
 
 ```ruby
-model_name = "<your_model_name>"
-model_endpoint = "<your_model_endpoint>"
-model_api_key = "<your_model_api_key>"
-body = {:prompt_components=>[{:type=>"prompt", :metadata=>{:source=>"GitLab EE", :version=>"17.3.0"}, :payload=>{:content=>[{:role=>:user, :content=>"Hello"}], :provider=>:litellm, :model=>model_name, :model_endpoint=>model_endpoint, :model_api_key=>model_api_key}}]}
-ai_gateway_url = ApplicationSetting.current.ai_gateway_url # Verify that the AI Gateway URL is set in the database
-client = Gitlab::Llm::AiGateway::Client.new(User.find_by_id(1), unit_primitive_name: :self_hosted_models)
-client.complete(url: "#{ai_gateway_url}/v1/chat/agent", body: body)
+self_hosted_model = Ai::SelfHostedModel.find_by(name: "<your_model_name>")
+user = User.find_by_id(1)
+Gitlab::Llm::AiGateway::SelfHostedModels::ConnectionTester.new(user, self_hosted_model).execute
 ```
 
-This should return a response from the model in the format:
+If GitLab can reach the model, the command returns `nil`. Otherwise, it returns a
+string that describes the error.
 
-```ruby
-{"response"=> "<Model response>",
- "metadata"=>
-  {"provider"=>"litellm",
-   "model"=>"<>",
-   "timestamp"=>1723448920}}
-```
+If that is not the case, this might mean one of the following:
 
-If that is not the case, this might means one of the following:
-
-- The user might not have access to Code Suggestions. To resolve,
-  [check if a user can request Code Suggestions](#check-if-a-user-can-request-code-suggestions).
 - The GitLab environment variables are not configured correctly. To resolve, [check that the GitLab environment variables are set up correctly](#check-that-the-ai-gateway-environment-variables-are-set-up-correctly).
-- The GitLab instance is not configured to use self-hosted models. To resolve, [check if the GitLab instance is configured to use self-hosted models](#check-if-gitlab-instance-is-configured-to-use-self-hosted-models).
 - The AI Gateway is not reachable. To resolve, [check if GitLab can make an HTTP request to the AI Gateway](#check-if-gitlab-can-make-an-http-request-to-the-ai-gateway).
 - When the LLM server is installed on the same instance as the AI Gateway container, local requests may not work. To resolve, [allow local requests from the Docker container](#llm-server-is-not-available-inside-the-ai-gateway-container).
 
@@ -158,7 +149,7 @@ If that is not the case, this might means one of the following:
 In the GitLab Rails console, check if a user can request Code Suggestions by running:
 
 ```ruby
-User.find_by_id("<user_id>").can?(:access_code_suggestions)
+Ability.allowed?(User.find_by_id("<user_id>"), :access_code_suggestions)
 ```
 
 If this returns `false`, it means some configuration is missing, and the user
@@ -220,27 +211,28 @@ If the response is not `200`, this means either of the following:
 
 ## Check if the AI Gateway can make a request to the model
 
-From the AI Gateway container, make an HTTP request to the AI Gateway API for a
-Code Suggestion. Replace:
+From the AI Gateway container, make an HTTP request to the AI Gateway API to check
+the self-hosted model connection. Replace:
 
-- `<your_model_name>` with the name of the model you are using. For example `mistral` or `codegemma`.
+- `<your_model_name>` with the model family of the model you are using. For example `mistral` or `codegemma`.
+- `<your_model_identifier>` with the identifier of your model deployment. For example `custom_openai/mistral:instruct`.
 - `<your_model_endpoint>` with the endpoint where the model is hosted.
 
 ```shell
 docker exec -it <ai-gateway-container> sh
-curl --request POST "http://localhost:5052/v1/chat/agent" \
+curl --request POST "http://localhost:5052/v1/prompts/model_configuration%2Fcheck" \
      --header 'accept: application/json' \
      --header 'Content-Type: application/json' \
-     --data '{ "prompt_components": [ { "type": "string", "metadata": { "source": "string", "version": "string" }, "payload": { "content": "Hello", "provider": "litellm", "model": "<your_model_name>", "model_endpoint": "<your_model_endpoint>" } } ], "stream": false }'
+     --data '{ "stream": false, "inputs": {}, "model_metadata": { "name": "<your_model_name>", "identifier": "<your_model_identifier>", "endpoint": "<your_model_endpoint>", "provider": "openai" } }'
 ```
 
 If the request fails, the:
 
 - AI Gateway might not be configured properly to use self-hosted models. To resolve this,
-  [check that the AI Gateway URL is set up correctly](#check-that-the-ai-gateway-url-is-set-up-correctly).
+  [check that the AI Gateway environment variables are set up correctly](#check-that-the-ai-gateway-environment-variables-are-set-up-correctly).
 - AI Gateway might not be able to access the model. To resolve,
   [check if the model is reachable from the AI Gateway](#check-if-the-model-is-reachable-from-ai-gateway).
-- Model name or endpoint might be incorrect. Check the values, and correct them
+- Model endpoint might be incorrect. Check the value, and correct it
   if necessary.
 
 ## Check if AI Gateway can process requests
@@ -250,7 +242,8 @@ docker exec -it <ai-gateway-container> sh
 curl '<your-aigateway-endpoint>/monitoring/healthz'
 ```
 
-If the response is not `200`, this means that AI Gateway is not installed correctly. To resolve, follow the [documentation on how to install the AI Gateway](../../install/install_ai_gateway.md).
+If the response is not `200`, the AI Gateway is not installed correctly.
+To resolve this issue, see [self-hosted AI Gateway](../../install/install_ai_gateway.md).
 
 ## Check that the AI Gateway environment variables are set up correctly
 
@@ -301,10 +294,16 @@ If not successful, verify your network configurations.
 
 ## The image's platform does not match the host
 
-When you [use an AI Gateway image](../../install/install_ai_gateway.md#ai-gateway-images),
-you might get an error that states `The requested image's platform (linux/amd64) does not match the detected host`.
+When you [use an AI Gateway image](../../install/install_ai_gateway.md#ai-gateway-images)
+on an Arm64 host, you might get an error that states
+`The requested image's platform (linux/amd64) does not match the detected host`.
 
-To work around this error, add `--platform linux/amd64` to the `docker run` command:
+AI Gateway images for GitLab 19.6 and later are available for `linux/amd64` and `linux/arm64`,
+and Docker pulls the image that matches your host.
+Images for GitLab 19.5 and earlier are available for `linux/amd64` only.
+
+If you use an image for GitLab 19.5 or earlier on an Arm64 host,
+add `--platform linux/amd64` to the `docker run` command:
 
 ```shell
 docker run --platform linux/amd64 -e AIGW_GITLAB_URL=<your-gitlab-endpoint> <image>
@@ -325,7 +324,7 @@ docker run --network host -e AIGW_GITLAB_URL=<your-gitlab-endpoint> -e AIGW_FAST
 
 ## vLLM 404 Error
 
-If you encounter a **404 error** while using vLLM, follow these steps to resolve the issue:
+If you encounter a `404` error while using vLLM, follow these steps to resolve the issue:
 
 1. Create a chat template file named `chat_template.jinja` with the following content:
 
@@ -480,6 +479,75 @@ Ensure your `model identifier` has the format `bedrock/<region>.<model-id>`, whe
 
 For example: `bedrock/us.meta.llama3-3-70b-instruct-v1:0`. Update your model configuration to use the correct format.
 
+## Azure OpenAI deployment rejects requests from the Chat Completions API
+
+Some Azure OpenAI deployments are available only through the [Responses API](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/responses).
+With a model identifier in the `azure/<deployment name>` format, the AI Gateway sends requests
+to the Chat Completions API. These deployments then reject the requests.
+
+To resolve this issue, change the model identifier to the `azure/responses/<deployment name>` format.
+For more information, see [use the Responses API](supported_llm_serving_platforms.md#use-the-responses-api).
+
+## Azure OpenAI endpoint with the `/openai/v1` suffix returns an error
+
+When you use an Azure OpenAI model, a flow or agent might fail with an error similar to:
+
+```plaintext
+ModelError: Invalid value: 'any'. Supported values are: 'none', 'auto', and 'required'.
+```
+
+This error occurs when the model endpoint includes the `/openai/v1` suffix
+(for example, `https://<resource-name>.openai.azure.com/openai/v1`).
+
+To resolve this issue:
+
+1. In the upper-right corner, select **Admin**.
+1. In the left sidebar, select **GitLab Duo**.
+1. Select **Configure models for GitLab Duo**.
+1. Edit the relevant self-hosted model.
+1. For **Endpoint**, use the `https://<resource-name>.openai.azure.com` format instead.
+1. For **Model identifier**, use the `azure/responses/<deployment name>` format
+   (for example, `azure/responses/gpt-5.3-codex`).
+1. Select **Save changes**.
+
+For more information, see [configure Azure OpenAI](supported_llm_serving_platforms.md#configure-azure-openai).
+
+## Model rejects the `reasoning_content` property
+
+A reasoning model served through an OpenAI-compatible API might fail
+after the first tool call of a flow or agent.
+For example, Groq might return an error similar to the following:
+
+```plaintext
+BadRequestError: 'messages.1' : for 'role:assistant' the following must be satisfied[('messages.1' : property 'reasoning_content' is unsupported)]
+```
+
+The AI Gateway sends the reasoning from earlier responses
+back to the model in the `reasoning_content` property.
+Some APIs do not accept this property.
+For a model served through Groq, the `groq/` prefix stops the AI Gateway from sending the property.
+
+Prerequisites:
+
+- Administrator access.
+- GitLab 19.6 or later, with the [matching AI Gateway image](../../install/install_ai_gateway.md#upgrade-the-ai-gateway-docker-image).
+  Earlier versions send the property for every prefix.
+
+To resolve this issue for a model served through Groq:
+
+1. In the upper-right corner, select {{< ui text="Admin" >}}.
+1. In the left sidebar, select {{< ui text="GitLab Duo" >}}.
+1. Select {{< ui text="AiPowered|Manage models" >}} or
+   {{< ui text="AiPowered|Configure GitLab Duo Self-Hosted" >}}.
+1. Select the {{< ui text="AdminSelfHostedModels|Self-hosted models" >}} tab.
+1. Next to the model, select the vertical ellipsis ({{< icon name="ellipsis_v" >}}),
+   then {{< ui text="Edit" >}}.
+1. For {{< ui text="AdminSelfHostedModels|Model identifier" >}}, replace the
+   `custom_openai/`, `openai/`, or `openai_like/` prefix with `groq/`.
+   For example, change `custom_openai/<model name>` to `groq/<model name>`.
+   Keep the same {{< ui text="AdminSelfHostedModels|Endpoint" >}}.
+1. Select {{< ui text="Save changes" >}}.
+
 ## Feature not accessible or feature button not visible
 
 If a feature is not working or a feature button (for example, **`/troubleshoot`**) is not visible:
@@ -496,10 +564,10 @@ If a feature is not working or a feature button (for example, **`/troubleshoot`*
 
    Then restart GitLab and check if the feature becomes accessible.
 
-   **Important**: After troubleshooting, restart GitLab **without** this flag set.
-
    > [!warning]
-   > **Do not use `CLOUD_CONNECTOR_SELF_SIGN_TOKENS=1` in production**. Development environments should closely mirror production, with no hidden flags or internal-only workarounds.
+   > Do not use `CLOUD_CONNECTOR_SELF_SIGN_TOKENS=1` in production. After troubleshooting,
+   > restart GitLab without this flag set. Development environments should closely mirror
+   > production, with no hidden flags or internal-only workarounds.
 
 1. To resolve this issue:
    - If you're a GitLab team member, contact the Custom Models team through the [`#g_custom_models` Slack channel](https://gitlab.enterprise.slack.com/archives/C06DCB3N96F).
@@ -537,3 +605,119 @@ Chat responses require a persistent WebSocket connection between your browser an
 - The GitLab Duo Chat UI appears to process the request but never displays a response.
 
 To resolve this issue, ensure your reverse proxy is configured to meet the [inbound connection requirements](../gitlab_duo/configure/_index.md#allow-inbound-connections-from-clients-to-the-gitlab-instance).
+
+## GitLab Duo health check or model-list requests time out behind an HTTP proxy
+
+When GitLab is deployed behind an HTTP or HTTPS proxy, outbound requests such as the
+GitLab Duo health check, GitLab Credits, and model-list calls might time out.
+
+This can happen when the proxy is required to resolve public hostnames, but GitLab
+performs a DNS lookup for the destination hostname before deciding whether to route
+the request through the proxy.
+On hosts where public DNS is only reachable through the proxy, that lookup stalls for
+the operating system DNS timeout (typically tens of seconds) on every outbound request.
+
+### Symptoms
+
+- The GitLab Duo health check fails or times out.
+- GitLab Credits or model-list API calls time out.
+- Slow outbound HTTP requests when a proxy is configured.
+
+### Resolution
+
+In GitLab 19.6 and later, set `GITLAB_PROXY_NO_DNS` to `1` on your GitLab instance.
+This affects all outbound HTTP requests from GitLab Rails and Sidekiq that use proxy environment variables.
+GitLab skips the DNS lookup for the destination hostname when it selects the proxy.
+
+> [!note]
+> When `GITLAB_PROXY_NO_DNS=1` is set, CIDR entries in `no_proxy` match only literal IP destinations
+> during proxy selection. They might no longer match hostnames that resolve into those ranges when URL validation
+> skips the DNS lookup. Domain and domain-suffix entries (for example, `.internal.corp`) continue to work.
+> If you rely on CIDR entries to bypass the proxy for internal hostnames, add the hostnames or domain suffixes
+> to `no_proxy` before you enable this variable. Hostnames other than `localhost` and
+> `*.localhost` that resolve to a loopback address (for example, entries in `/etc/hosts`) are sent through the
+> proxy unless you add them to `no_proxy`.
+
+Independently of this variable, GitLab skips the outbound URL validation lookup only when
+all of these settings apply in **Admin** > **Settings** > **Network** > **Outbound requests**:
+
+- [**Allow requests to the local network from webhooks and integrations**](../../security/webhooks.md#allow-requests-to-the-local-network-from-webhooks-and-integrations)
+  is enabled.
+- [**Enforce DNS-rebinding attack protection**](../../security/webhooks.md#enforce-dns-rebinding-attack-protection)
+  is disabled.
+- [**Block all requests, except for IP addresses, IP ranges, and domain names defined in the allowlist**](../../security/webhooks.md#filter-requests)
+  is disabled.
+
+If any of these settings does not apply, GitLab still resolves the hostname
+during validation, and requests can still time out. To remove the stall
+completely, set the variable and configure these settings.
+
+> [!warning]
+> With these settings, GitLab no longer checks the IP address that a hostname
+> resolves to. GitLab no longer blocks hostnames that resolve to local network
+> addresses or to cloud metadata (IMDS) endpoints, such as `169.254.169.254`.
+> GitLab still blocks requests that target a cloud metadata IP address or
+> hostname literally. For more information, see
+> [cloud metadata endpoints are always blocked](../../security/webhooks.md#cloud-metadata-endpoints-are-always-blocked).
+> Use these settings only if the proxy itself blocks access to internal networks
+> and cloud metadata endpoints.
+
+#### Set the variable for the Linux package
+
+1. Edit `/etc/gitlab/gitlab.rb`:
+
+   ```ruby
+   gitlab_rails['env'] = {
+     'http_proxy' => 'http://proxy.example.com:8080',
+     'https_proxy' => 'http://proxy.example.com:8080',
+     'no_proxy' => 'localhost,.internal.example.com',
+     # Keep your existing entries, and add:
+     'GITLAB_PROXY_NO_DNS' => '1'
+   }
+   ```
+
+1. Save the file and reconfigure GitLab:
+
+   ```shell
+   sudo gitlab-ctl reconfigure
+   ```
+
+#### Set the variable for Docker
+
+In `GITLAB_OMNIBUS_CONFIG`, add `'GITLAB_PROXY_NO_DNS' => '1'` to your existing
+`gitlab_rails['env']` hash, as shown for the Linux package. Keep the other entries in the hash.
+
+#### Set the variable for the Helm chart
+
+Add the variable to `global.extraEnv` in your values file:
+
+```yaml
+global:
+  extraEnv:
+    GITLAB_PROXY_NO_DNS: "1"
+```
+
+## Error: `... failed to open self-hosted tracking stream`
+
+With an online license, a flow that uses a self-hosted model requires
+a usage tracking stream to the cloud GitLab Duo Workflow service.
+GitLab Workhorse opens this stream when the flow starts.
+If outbound access to that service is blocked:
+
+- The flow fails before it runs any step.
+- The Workhorse log records a `duo workflow connection failed` entry,
+  with `error_stage` set to `runner_initialization`.
+  Its `error` contains the following message:
+
+  ```plaintext
+  failed to initialize stream manager: failed to initialize cloud service stream: failed to open self-hosted tracking stream
+  ```
+
+This error occurs even when your local Agent Platform service is reachable.
+
+To resolve this issue, allow outbound connections to the cloud GitLab Duo Workflow service.
+For more information, see [internet connectivity requirements for the Agent Platform](_index.md#internet-connectivity-requirements-for-the-agent-platform).
+
+To test the connection, [run a health check for GitLab Duo](../gitlab_duo/configure/_index.md#run-a-health-check-for-gitlab-duo).
+Under {{< ui text="HealthCheck|Self-hosted GitLab Duo usage billing prerequisites" >}},
+check whether the cloud GitLab Duo Agent Platform service is reachable for usage billing.

@@ -115,12 +115,6 @@ export default {
   TRACKING_LABEL_AI_CATALOG_HEADER,
   AI_IMPACT_DASHBOARD,
   AI_IMPACT_DASHBOARD_POPOVER_TARGET_ID: uniqueId('dashboard-link'),
-  i18n: {
-    legalDisclaimer: s__(
-      'AICatalog|This catalog contains third-party content that may be subject to additional terms. GitLab does not control or assume liability for third-party content.',
-    ),
-    aiImpactDashboardCTA: s__('AICatalog|Explore your GitLab Duo and SDLC trends'),
-  },
 };
 </script>
 
@@ -134,13 +128,13 @@ export default {
         </span>
       </template>
       <template v-if="glSlots().description" #description>
-        <slot name="description"></slot>
+        <slot name="description" />
       </template>
       <template #actions>
         <div
           data-testid="ai-catalog-list-header-actions"
           :class="{ 'gl-gap-5': hasDashboardLinkWithActions }"
-          class="gl-flex gl-flex-wrap gl-items-center"
+          class="gl-flex gl-flex-wrap gl-items-center gl-gap-3"
         >
           <template v-if="aiImpactDashboardEnabled">
             <div class="gl-flex gl-items-center gl-gap-3">
@@ -150,10 +144,10 @@ export default {
                 v-bind="aiImpactDashboardLinkAttrs"
                 variant="link"
               >
-                {{ $options.i18n.aiImpactDashboardCTA }}
+                {{ s__('AICatalog|Explore your GitLab Duo and SDLC trends') }}
               </gl-button>
               <gl-link v-else v-bind="aiImpactDashboardLinkAttrs" :href="aiImpactDashboardPath">{{
-                $options.i18n.aiImpactDashboardCTA
+                s__('AICatalog|Explore your GitLab Duo and SDLC trends')
               }}</gl-link>
               <gl-icon :id="$options.AI_IMPACT_DASHBOARD_POPOVER_TARGET_ID" name="information-o" />
               <gl-popover :target="$options.AI_IMPACT_DASHBOARD_POPOVER_TARGET_ID">
@@ -174,25 +168,27 @@ export default {
             </div>
           </template>
           <ai-catalog-nav-actions
-            v-if="!isGlobalNamespace"
             :can-admin="canAdmin"
             :can-create="canCreate"
             :new-button-variant="newButtonVariant"
           >
             <template v-if="glSlots()['nav-actions']" #default
-              ><slot name="nav-actions"></slot
-            ></template>
+              ><slot name="nav-actions"
+            /></template>
           </ai-catalog-nav-actions>
         </div>
       </template>
     </page-heading>
     <p v-if="showLegalDisclaimer" data-testid="legal-disclaimer" class="gl-text-sm gl-text-subtle">
-      {{ $options.i18n.legalDisclaimer }}
+      {{
+        s__(
+          'AICatalog|This catalog contains third-party content that may be subject to additional terms. GitLab does not control or assume liability for third-party content.',
+        )
+      }}
     </p>
 
     <div v-if="isGlobalNamespace" class="gl-border-b gl-flex">
       <ai-catalog-nav-tabs />
-      <ai-catalog-nav-actions can-admin />
     </div>
 
     <link-to-dashboard-modal

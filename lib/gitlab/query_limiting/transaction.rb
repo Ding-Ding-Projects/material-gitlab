@@ -79,6 +79,7 @@ module Gitlab
       # queries can be safely ignored if they are amoritized in regular usage
       # (i.e. only requested occasionally and otherwise cached).
       def ignorable?(sql)
+        return true if ::Gitlab::QueryLimiting.counting_skipped?
         return true if sql&.include?(GEO_NODES_LOAD)
         return true if sql&.include?(LICENSES_LOAD)
         return true if SCHEMA_INTROSPECTION.match?(sql)

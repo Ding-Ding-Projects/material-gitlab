@@ -14,6 +14,7 @@ RSpec.describe Analytics::AiAnalytics::DuoChatUsageService, feature_category: :v
   let_it_be(:user1) { create(:user, developer_of: group) }
   let_it_be(:user2) { create(:user, developer_of: subgroup) }
   let_it_be(:user3) { create(:user, developer_of: group) }
+  let_it_be(:late_contributor) { create(:user, developer_of: group) }
   let_it_be(:not_contributor_1) { create(:user) }
   let_it_be(:not_contributor_2) { create(:user) }
 
@@ -25,11 +26,11 @@ RSpec.describe Analytics::AiAnalytics::DuoChatUsageService, feature_category: :v
     allow(Gitlab::ClickHouse).to receive(:enabled_for_analytics?).and_return(true)
   end
 
-  shared_examples 'common chat usage service' do |flag_enabled|
+  shared_examples 'common chat usage service' do |siphon_enabled|
     # This shared examples requires the following variables
     # :expected_results
     before do
-      stub_feature_flags(fetch_contributions_data_from_new_tables: flag_enabled)
+      allow(Gitlab::ClickHouse).to receive(:siphon_enabled?).and_return(siphon_enabled)
     end
 
     context 'when the clickhouse is not available for analytics' do
@@ -87,27 +88,27 @@ RSpec.describe Analytics::AiAnalytics::DuoChatUsageService, feature_category: :v
       context 'with data' do
         before do
           clickhouse_fixture(:ai_usage_events, [
-            { user_id: user1.id, namespace_path: group.traversal_path(with_organization: false), event: 6,
+            { user_id: user1.id, traversal_path: group.traversal_path(with_organization: true), event: 6,
               timestamp: to - 3.days },
-            { user_id: user1.id, namespace_path: group.traversal_path(with_organization: false), event: 6,
+            { user_id: user1.id, traversal_path: group.traversal_path(with_organization: true), event: 6,
               timestamp: to - 4.days },
-            { user_id: user2.id, namespace_path: project_namespace.traversal_path(with_organization: false), event: 6,
+            { user_id: user2.id, traversal_path: project_namespace.traversal_path(with_organization: true), event: 6,
               timestamp: to - 2.days },
-            { user_id: user2.id, namespace_path: project_namespace.traversal_path(with_organization: false), event: 6,
+            { user_id: user2.id, traversal_path: project_namespace.traversal_path(with_organization: true), event: 6,
               timestamp: to - 2.days },
             # User is not contributor, included only when use_duo_chat_namespace_path_filter flag is enabled
-            { user_id: not_contributor_1.id, namespace_path: project_namespace.traversal_path(with_organization: false),
+            { user_id: not_contributor_1.id, traversal_path: project_namespace.traversal_path(with_organization: true),
               event: 6, timestamp: to - 2.days },
-            { user_id: not_contributor_2.id, namespace_path: group.traversal_path(with_organization: false), event: 6,
+            { user_id: not_contributor_2.id, traversal_path: group.traversal_path(with_organization: true), event: 6,
               timestamp: to - 1.day },
             # Not Duo Chat event
-            { user_id: user2.id, namespace_path: project_namespace.traversal_path(with_organization: false), event: 1,
+            { user_id: user2.id, traversal_path: project_namespace.traversal_path(with_organization: true), event: 1,
               timestamp: to - 2.days },
             # out of timeframe
-            { user_id: user3.id, namespace_path: project_namespace.traversal_path(with_organization: false), event: 6,
+            { user_id: user3.id, traversal_path: project_namespace.traversal_path(with_organization: true), event: 6,
               timestamp: to + 2.days },
             # out of timeframe
-            { user_id: user3.id, namespace_path: project_namespace.traversal_path(with_organization: false), event: 6,
+            { user_id: user3.id, traversal_path: project_namespace.traversal_path(with_organization: true), event: 6,
               timestamp: from - 2.days }
           ])
 
@@ -124,8 +125,25 @@ RSpec.describe Analytics::AiAnalytics::DuoChatUsageService, feature_category: :v
 
           expect(service_response.payload).to match(expected_results)
         end
+
+        context 'when a contribution is created at the end of the last day' do
+          before do
+            insert_events_into_click_house([
+              build_stubbed(:event, :commented, project: project, author: late_contributor, created_at: to.end_of_day)
+            ])
+          end
+
+          it 'counts the contributor' do
+            expect(service_response.payload[:contributors_count]).to eq(expected_results[:contributors_count] + 1)
+          end
+        end
       end
     end
+  end
+
+  it_behaves_like 'a reader that surfaces a failed Siphon probe' do
+    let(:container) { group }
+    let(:call_reader) { service_response }
   end
 
   context 'when use_duo_chat_namespace_path_filter feature flag is disabled' do
@@ -145,7 +163,7 @@ RSpec.describe Analytics::AiAnalytics::DuoChatUsageService, feature_category: :v
 
       it_behaves_like 'common chat usage service', true
 
-      context 'when fetch_contributions_data_from_new_tables feature flag is disabled' do
+      context 'when Siphon does not replicate events' do
         it_behaves_like 'common chat usage service', false
       end
     end
@@ -155,7 +173,7 @@ RSpec.describe Analytics::AiAnalytics::DuoChatUsageService, feature_category: :v
 
       it_behaves_like 'common chat usage service', true
 
-      context 'when fetch_contributions_data_from_new_tables feature flag is disabled' do
+      context 'when Siphon does not replicate events' do
         it_behaves_like 'common chat usage service', false
       end
     end
@@ -176,7 +194,11 @@ RSpec.describe Analytics::AiAnalytics::DuoChatUsageService, feature_category: :v
         }
       end
 
-      it_behaves_like 'common chat usage service', false
+      it_behaves_like 'common chat usage service', true
+
+      context 'when Siphon does not replicate events' do
+        it_behaves_like 'common chat usage service', false
+      end
     end
 
     context 'for project' do
@@ -189,7 +211,11 @@ RSpec.describe Analytics::AiAnalytics::DuoChatUsageService, feature_category: :v
         }
       end
 
-      it_behaves_like 'common chat usage service', false
+      it_behaves_like 'common chat usage service', true
+
+      context 'when Siphon does not replicate events' do
+        it_behaves_like 'common chat usage service', false
+      end
     end
   end
 end

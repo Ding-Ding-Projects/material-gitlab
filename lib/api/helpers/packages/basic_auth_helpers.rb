@@ -27,15 +27,17 @@ module API
 
           case action
           when :read_package
-            unless can?(current_user, :read_package, project&.packages_policy_subject)
+            unless Ability.allowed?(current_user, :read_package, project.packages_policy_subject)
               # guest users can have :read_project but not :read_package
-              return forbidden! if can?(current_user, :read_project, project)
+              return forbidden! if Ability.allowed?(current_user, :read_project, project)
 
               return unauthorized_or! { not_found! }
             end
           else
-            return unauthorized_or! { not_found! } unless can?(current_user, action, project)
+            return unauthorized_or! { not_found! } unless Ability.allowed?(current_user, action, project)
           end
+
+          check_organization_maintenance_mode_for!(project)
 
           project
         end
@@ -51,16 +53,16 @@ module API
                         group
                       end
 
-            unless group && can?(current_user, action, subject)
-              break unauthorized_or! { not_found! }
-            end
+            break unauthorized_or! { not_found! } unless group && Ability.allowed?(current_user, action, subject)
+
+            check_organization_maintenance_mode_for!(group)
 
             group
           end
         end
 
         def authorize!(action, subject = :global, reason = nil)
-          return if can?(current_user, action, subject)
+          return if Ability.allowed?(current_user, action, subject)
 
           unauthorized_or! { forbidden!(reason) }
         end
@@ -73,6 +75,16 @@ module API
         def unauthorized!
           header(AUTHENTICATE_REALM_HEADER, AUTHENTICATE_REALM_NAME)
           super
+        end
+
+        private
+
+        # @note Package clients authenticate with HTTP Basic, so a token GitLab can't find keeps
+        #   the Basic challenge of unauthorized! rather than the guard's Bearer invalid_token,
+        #   whatever the state of the api_invalid_token_for_unknown_token feature flag.
+        override :invalid_token_for_unknown_token?
+        def invalid_token_for_unknown_token?
+          false
         end
       end
     end

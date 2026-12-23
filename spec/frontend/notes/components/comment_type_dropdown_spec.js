@@ -34,67 +34,93 @@ describe('CommentTypeDropdown component', () => {
     expect(findCommentButton().attributes('type')).toBe('submit');
   });
 
-  it.each`
+  describe.each`
     isInternalNote | isReviewDropdown | buttonText
     ${false}       | ${false}         | ${COMMENT_FORM.comment}
     ${true}        | ${false}         | ${COMMENT_FORM.internalComment}
     ${false}       | ${true}          | ${COMMENT_FORM.addToReviewButton.saveComment}
     ${true}        | ${true}          | ${COMMENT_FORM.internalComment}
   `(
-    'Should label action button as "$buttonText" for comment when `isInternalNote` is $isInternalNote and `isReviewDropdown` is $isReviewDropdown',
+    'when the note type is comment, `isInternalNote` is $isInternalNote and `isReviewDropdown` is $isReviewDropdown',
     ({ isInternalNote, isReviewDropdown, buttonText }) => {
-      mountComponent({ props: { noteType: constants.COMMENT, isInternalNote, isReviewDropdown } });
+      beforeEach(() => {
+        mountComponent({
+          props: { noteType: constants.COMMENT, isInternalNote, isReviewDropdown },
+        });
+      });
 
-      expect(findCommentButton().text()).toBe(buttonText);
+      it(`labels the action button as "${buttonText}"`, () => {
+        expect(findCommentButton().text()).toBe(buttonText);
+      });
     },
   );
 
-  it('Should set correct dropdown item checked when comment is selected', () => {
-    mountComponent({ props: { noteType: constants.COMMENT } });
+  describe('when comment is selected', () => {
+    beforeEach(() => {
+      mountComponent({ props: { noteType: constants.COMMENT } });
+    });
 
-    expect(findCommentListboxOption().props('isSelected')).toBe(true);
-    expect(findDiscussionListboxOption().props('isSelected')).toBe(false);
+    it('Should set correct dropdown item checked', () => {
+      expect(findCommentListboxOption().props('isSelected')).toBe(true);
+      expect(findDiscussionListboxOption().props('isSelected')).toBe(false);
+    });
   });
 
-  it.each`
+  describe.each`
     isInternalNote | isReviewDropdown | buttonText
     ${false}       | ${false}         | ${COMMENT_FORM.startThread}
     ${true}        | ${false}         | ${COMMENT_FORM.startInternalThread}
     ${false}       | ${true}          | ${COMMENT_FORM.addToReviewButton.saveThread}
     ${true}        | ${true}          | ${COMMENT_FORM.startInternalThread}
   `(
-    'Should label action button as "$buttonText" for discussion when `isInternalNote` is $isInternalNote and `isReviewDropdown` is $isReviewDropdown',
+    'when the note type is discussion, `isInternalNote` is $isInternalNote and `isReviewDropdown` is $isReviewDropdown',
     ({ isInternalNote, isReviewDropdown, buttonText }) => {
-      mountComponent({
-        props: { noteType: constants.DISCUSSION, isInternalNote, isReviewDropdown },
+      beforeEach(() => {
+        mountComponent({
+          props: { noteType: constants.DISCUSSION, isInternalNote, isReviewDropdown },
+        });
       });
 
-      expect(findCommentButton().text()).toBe(buttonText);
+      it(`labels the action button as "${buttonText}"`, () => {
+        expect(findCommentButton().text()).toBe(buttonText);
+      });
     },
   );
 
-  it('Should set correct dropdown item option checked when discussion is selected', () => {
-    mountComponent({ props: { noteType: constants.DISCUSSION } });
+  describe('when discussion is selected', () => {
+    beforeEach(() => {
+      mountComponent({ props: { noteType: constants.DISCUSSION } });
+    });
 
-    expect(findCommentListboxOption().props('isSelected')).toBe(false);
-    expect(findDiscussionListboxOption().props('isSelected')).toBe(true);
+    it('Should set correct dropdown item option checked', () => {
+      expect(findCommentListboxOption().props('isSelected')).toBe(false);
+      expect(findDiscussionListboxOption().props('isSelected')).toBe(true);
+    });
   });
 
-  it('Should emit `change` event when clicking on an alternate dropdown option', () => {
-    mountComponent({ props: { noteType: constants.DISCUSSION } });
+  describe('when clicking on an alternate dropdown option', () => {
+    beforeEach(() => {
+      mountComponent({ props: { noteType: constants.DISCUSSION } });
+    });
 
-    findCommentListboxOption().trigger('click');
-    findDiscussionListboxOption().trigger('click');
+    it('Should emit `change` event', () => {
+      findCommentListboxOption().trigger('click');
+      findDiscussionListboxOption().trigger('click');
 
-    expect(wrapper.emitted('change')[0]).toEqual([constants.COMMENT]);
-    expect(wrapper.emitted('change')).toHaveLength(1);
+      expect(wrapper.emitted('change')[0]).toEqual([constants.COMMENT]);
+      expect(wrapper.emitted('change')).toHaveLength(1);
+    });
   });
 
-  it('Should emit `click` event when clicking on the action button', () => {
-    mountComponent({ props: { noteType: constants.DISCUSSION } });
+  describe('when clicking on the action button', () => {
+    beforeEach(() => {
+      mountComponent({ props: { noteType: constants.DISCUSSION } });
+    });
 
-    findCommentButton().vm.$emit('click');
+    it('Should emit `click` event', () => {
+      findCommentButton().vm.$emit('click');
 
-    expect(wrapper.emitted('click').length > 0).toBe(true);
+      expect(wrapper.emitted('click').length > 0).toBe(true);
+    });
   });
 });

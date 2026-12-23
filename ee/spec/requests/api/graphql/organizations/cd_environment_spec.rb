@@ -12,7 +12,7 @@ RSpec.describe 'Organization cd_environment', feature_category: :continuous_deli
   let_it_be(:driver_binding) do
     create(:cd_environment_driver_binding,
       environment: environment,
-      driver_config: { 'cluster_agent_id' => 'eks-eu-west-1' })
+      driver_config: { 'cluster_agent_id' => '42' })
   end
 
   let_it_be(:application) { create(:cd_application, organization: organization) }
@@ -71,6 +71,10 @@ RSpec.describe 'Organization cd_environment', feature_category: :continuous_deli
                 rollout { id }
               }
             }
+            latestFinishedRolloutEnvironment {
+              id
+              finishedAt
+            }
           }
         }
       }
@@ -127,6 +131,63 @@ RSpec.describe 'Organization cd_environment', feature_category: :continuous_deli
       )
     end
 
+    describe 'latestFinishedRolloutEnvironment' do
+      let(:query) do
+        <<~QUERY
+          query organizationCdEnvironment(
+            $id: OrganizationsOrganizationID!,
+            $environmentId: CdEnvironmentID!
+          ) {
+            organization(id: $id) {
+              cdEnvironment(id: $environmentId) {
+                id
+                latestFinishedRolloutEnvironment {
+                  id
+                  finishedAt
+                }
+              }
+            }
+          }
+        QUERY
+      end
+
+      context 'when the environment has no finished rollout environments' do
+        it 'returns nil' do
+          post_query
+
+          expect(environment_response['latestFinishedRolloutEnvironment']).to be_nil
+        end
+      end
+
+      context 'when the environment has finished rollout environments' do
+        let_it_be(:older_finished) do
+          older_rollout = create(:cd_rollout, version_set: version_set, application: application,
+            state: :completed, workflow_ref: 'ref1')
+          create(:cd_rollout_environment, rollout: older_rollout, environment: environment,
+            driver_binding: driver_binding, state: :completed).tap do |rollout_environment|
+            rollout_environment.update_column(:finished_at, 2.days.ago)
+          end
+        end
+
+        let_it_be(:newer_finished) do
+          other_rollout = create(:cd_rollout, version_set: version_set, application: application,
+            state: :completed, workflow_ref: 'ref2')
+          create(:cd_rollout_environment, rollout: other_rollout, environment: environment,
+            driver_binding: driver_binding, state: :completed).tap do |rollout_environment|
+            rollout_environment.update_column(:finished_at, 1.day.ago)
+          end
+        end
+
+        it 'returns the most recently finished rollout environment' do
+          post_query
+
+          expect(environment_response['latestFinishedRolloutEnvironment']).to(
+            a_graphql_entity_for(newer_finished)
+          )
+        end
+      end
+    end
+
     context 'when the environment belongs to a different organization' do
       let(:environment_gid) { other_org_environment.to_global_id.to_s }
 
@@ -143,6 +204,8 @@ RSpec.describe 'Organization cd_environment', feature_category: :continuous_deli
           variables: { id: organization.to_global_id.to_s, environmentId: environment_gid })
       end
 
+      create_completed_rollout_environment(finished_at: 4.days.ago)
+
       run_query.call # warm caches
 
       control = ActiveRecord::QueryRecorder.new { run_query.call }
@@ -153,13 +216,17 @@ RSpec.describe 'Organization cd_environment', feature_category: :continuous_deli
           service: create(:cd_service, application: application),
           environment: environment)
       end
-      3.times do
-        other_rollout = create(:cd_rollout, version_set: version_set, application: application,
-          state: :completed, workflow_ref: 'ref')
-        create(:cd_rollout_environment, rollout: other_rollout, environment: environment)
-      end
+      3.times { |i| create_completed_rollout_environment(finished_at: i.days.ago) }
 
       expect { run_query.call }.not_to exceed_query_limit(control)
+    end
+
+    def create_completed_rollout_environment(finished_at:)
+      other_rollout = create(:cd_rollout, version_set: version_set, application: application,
+        state: :completed, workflow_ref: 'ref')
+
+      create(:cd_rollout_environment, rollout: other_rollout, environment: environment,
+        state: :completed).update_column(:finished_at, finished_at)
     end
 
     it_behaves_like 'authorizing granular token permissions for GraphQL',

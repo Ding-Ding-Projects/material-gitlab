@@ -36,7 +36,7 @@ RSpec.describe 'Pages edits pages settings', :js, feature_category: :pages do
         it 'does not render access control warning' do
           visit_domains_tab(project)
 
-          expect(page).not_to have_content('Access Control is enabled for this Pages website')
+          expect(page).to have_no_content('Access Control is enabled for this Pages website')
         end
       end
 
@@ -104,7 +104,7 @@ RSpec.describe 'Pages edits pages settings', :js, feature_category: :pages do
 
             within_testid 'super-sidebar' do
               click_button 'Deploy'
-              expect(page).not_to have_link('Pages')
+              expect(page).to have_no_link('Pages')
             end
           end
         end
@@ -129,11 +129,11 @@ RSpec.describe 'Pages edits pages settings', :js, feature_category: :pages do
       click_button 'Save'
 
       expect(page).to have_text('Your changes have been saved')
-      expect(page).not_to have_checked_field('project_pages_https_only')
+      expect(page).to have_no_checked_field('project_pages_https_only')
     end
 
     context 'setting could not be updated' do
-      let(:service) { instance_double('Projects::UpdateService') }
+      let(:service) { instance_double(Projects::UpdateService) }
 
       before do
         allow(Projects::UpdateService).to receive(:new).and_return(service)
@@ -170,8 +170,8 @@ RSpec.describe 'Pages edits pages settings', :js, feature_category: :pages do
       it 'the setting is unavailable' do
         visit_domains_tab(project)
 
-        expect(page).not_to have_field(:project_pages_https_only)
-        expect(page).not_to have_content('Force HTTPS (requires valid certificates)')
+        expect(page).to have_no_field(:project_pages_https_only)
+        expect(page).to have_no_content('Force HTTPS (requires valid certificates)')
       end
     end
 
@@ -186,18 +186,22 @@ RSpec.describe 'Pages edits pages settings', :js, feature_category: :pages do
     end
   end
 
-  describe 'Remove page' do
+  describe 'Delete Pages' do
     context 'when pages are deployed' do
       before do
         create(:pages_deployment, project: project)
       end
 
-      it 'removes the pages', :sidekiq_inline do
+      it 'deletes the Pages deployments', :sidekiq_inline do
         visit_domains_tab(project)
 
-        expect(page).to have_link('Remove pages')
+        click_link s_('GitLabPages|Delete Pages')
 
-        accept_gl_confirm(button_text: 'Remove pages') { click_link 'Remove pages' }
+        within_modal do
+          expect(page).to have_css('h2', text: s_('GitLabPages|Delete Pages'))
+        end
+
+        accept_gl_confirm(button_text: s_('GitLabPages|Delete Pages'))
 
         expect(page).to have_content('Pages were scheduled for removal')
         expect(project.reload.pages_deployed?).to be_falsey

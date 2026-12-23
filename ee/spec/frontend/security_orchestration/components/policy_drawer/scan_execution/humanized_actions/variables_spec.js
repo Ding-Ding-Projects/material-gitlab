@@ -12,10 +12,14 @@ describe('PolicyDrawerVariables', () => {
     });
   };
 
-  it('renders nothing when action has no variables', () => {
-    createComponent([]);
+  describe('when action has no variables', () => {
+    beforeEach(() => {
+      createComponent([]);
+    });
 
-    expect(wrapper.text()).toEqual('');
+    it('renders nothing', () => {
+      expect(wrapper.text()).toEqual('');
+    });
   });
 
   it('renders each variable', () => {

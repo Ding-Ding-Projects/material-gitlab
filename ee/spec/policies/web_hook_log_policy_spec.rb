@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe WebHookLogPolicy, feature_category: :webhooks do
-  describe 'read_web_hook and admin_web_hook' do
+  describe 'read_webhook_event and resend_webhook_event' do
     context 'when the webhook log belongs to a group hook' do
       let_it_be(:web_hook) { create(:group_hook) }
       let_it_be(:authorized_user) { create(:user, owner_of: web_hook.group) }

@@ -9,6 +9,7 @@ class Projects::MattermostsController < Projects::ApplicationController
   before_action :authorize_admin_project!
   before_action :integration
   before_action :teams, only: [:new]
+  before_action :set_hide_search_settings
 
   feature_category :integrations
 
@@ -29,6 +30,10 @@ class Projects::MattermostsController < Projects::ApplicationController
   end
 
   private
+
+  def set_hide_search_settings
+    @hide_search_settings = true
+  end
 
   def configure_params
     params.require(:mattermost).permit(:trigger, :team_id).merge(

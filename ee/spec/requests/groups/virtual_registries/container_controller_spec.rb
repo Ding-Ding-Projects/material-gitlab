@@ -44,10 +44,10 @@ RSpec.describe Groups::VirtualRegistries::ContainerController, feature_category:
           expect(response.body).to have_pushed_frontend_ability(updateVirtualRegistry: false)
         end
 
-        it 'pushes adminVirtualRegistry: false ability to frontend' do
+        it 'pushes readVirtualRegistryCleanupPolicy: false ability to frontend' do
           get_index
 
-          expect(response.body).to have_pushed_frontend_ability(adminVirtualRegistry: false)
+          expect(response.body).to have_pushed_frontend_ability(readVirtualRegistryCleanupPolicy: false)
         end
       end
 
@@ -62,10 +62,10 @@ RSpec.describe Groups::VirtualRegistries::ContainerController, feature_category:
           expect(response.body).to have_pushed_frontend_ability(updateVirtualRegistry: true)
         end
 
-        it 'pushes adminVirtualRegistry: false ability to frontend' do
+        it 'pushes readVirtualRegistryCleanupPolicy: false ability to frontend' do
           get_index
 
-          expect(response.body).to have_pushed_frontend_ability(adminVirtualRegistry: false)
+          expect(response.body).to have_pushed_frontend_ability(readVirtualRegistryCleanupPolicy: false)
         end
       end
 
@@ -74,10 +74,10 @@ RSpec.describe Groups::VirtualRegistries::ContainerController, feature_category:
           group.add_owner(user)
         end
 
-        it 'pushes adminVirtualRegistry: true ability to frontend' do
+        it 'pushes readVirtualRegistryCleanupPolicy: true ability to frontend' do
           get_index
 
-          expect(response.body).to have_pushed_frontend_ability(adminVirtualRegistry: true)
+          expect(response.body).to have_pushed_frontend_ability(readVirtualRegistryCleanupPolicy: true)
         end
       end
     end

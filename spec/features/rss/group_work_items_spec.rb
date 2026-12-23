@@ -29,11 +29,11 @@ RSpec.describe 'Project Work Items RSS Feed', feature_category: :planning_views 
           sign_in user
           visit group_work_items_path(group, :atom)
 
-          expect(response_headers['Content-Type']).to have_content('application/atom+xml')
+          expect(response_headers['Content-Type']).to have_text('application/atom+xml')
           expect(body).to include('<?xml version="1.0" encoding="UTF-8"?>')
           expect(body).to include('<feed xmlns="http://www.w3.org/2005/Atom"')
-          expect(body).to have_selector('feed > title', text: "#{group.name} work items")
-          expect(body).to have_selector('entry title', text: work_item.title)
+          expect(body).to have_css('feed > title', text: "#{group.name} work items")
+          expect(body).to have_css('entry title', text: work_item.title)
         end
       end
 
@@ -43,10 +43,10 @@ RSpec.describe 'Project Work Items RSS Feed', feature_category: :planning_views 
           page.driver.header('Referer', group_work_items_url(group, host: Settings.gitlab.base_url))
           visit group_work_items_path(group, :atom)
 
-          expect(response_headers['Content-Type']).to have_content('application/atom+xml')
+          expect(response_headers['Content-Type']).to have_text('application/atom+xml')
           expect(body).to include('<feed xmlns="http://www.w3.org/2005/Atom"')
-          expect(body).to have_selector('feed > title', text: "#{group.name} work items")
-          expect(body).to have_selector('entry title', text: work_item.title)
+          expect(body).to have_css('feed > title', text: "#{group.name} work items")
+          expect(body).to have_css('entry title', text: work_item.title)
         end
       end
     end
@@ -57,10 +57,10 @@ RSpec.describe 'Project Work Items RSS Feed', feature_category: :planning_views 
 
         visit group_work_items_path(group, :atom, private_token: personal_access_token.token)
 
-        expect(response_headers['Content-Type']).to have_content('application/atom+xml')
+        expect(response_headers['Content-Type']).to have_text('application/atom+xml')
         expect(body).to include('<feed xmlns="http://www.w3.org/2005/Atom"')
-        expect(body).to have_selector('feed > title', text: "#{group.name} work items")
-        expect(body).to have_selector('entry title', text: work_item.title)
+        expect(body).to have_css('feed > title', text: "#{group.name} work items")
+        expect(body).to have_css('entry title', text: work_item.title)
       end
     end
 
@@ -68,10 +68,10 @@ RSpec.describe 'Project Work Items RSS Feed', feature_category: :planning_views 
       it 'renders RSS feed' do
         visit group_work_items_path(group, :atom, feed_token: user.feed_token)
 
-        expect(response_headers['Content-Type']).to have_content('application/atom+xml')
+        expect(response_headers['Content-Type']).to have_text('application/atom+xml')
         expect(body).to include('<feed xmlns="http://www.w3.org/2005/Atom"')
-        expect(body).to have_selector('feed > title', text: "#{group.name} work items")
-        expect(body).to have_selector('entry title', text: work_item.title)
+        expect(body).to have_css('feed > title', text: "#{group.name} work items")
+        expect(body).to have_css('entry title', text: work_item.title)
       end
     end
 
@@ -89,12 +89,12 @@ RSpec.describe 'Project Work Items RSS Feed', feature_category: :planning_views 
       it 'renders work item fields' do
         visit group_work_items_path(group, :atom, feed_token: user.feed_token)
 
-        expect(body).to have_selector('entry title', text: 'test work item title')
-        expect(body).to have_selector('entry summary', text: 'test work item title')
-        expect(body).to have_selector('entry content[type="html"]', text: 'test work item desc')
-        expect(body).to have_selector('feed > title', text: "#{group.name} work items")
-        expect(body).to have_selector('entry work_item_type', text: 'Issue')
-        expect(body).to have_selector('entry state', text: 'opened')
+        expect(body).to have_css('entry title', text: 'test work item title')
+        expect(body).to have_css('entry summary', text: 'test work item title')
+        expect(body).to have_css('entry content[type="html"]', text: 'test work item desc')
+        expect(body).to have_css('feed > title', text: "#{group.name} work items")
+        expect(body).to have_css('entry work_item_type', text: 'Issue')
+        expect(body).to have_css('entry state', text: 'opened')
       end
     end
 
@@ -127,9 +127,9 @@ RSpec.describe 'Project Work Items RSS Feed', feature_category: :planning_views 
         it 'renders both work items' do
           visit group_work_items_path(group, :atom, feed_token: user.feed_token)
 
-          expect(body).to have_selector('entry title', text: 'first work item')
-          expect(body).to have_selector('entry title', text: 'second work item')
-          expect(body).to have_selector('entry', count: 3)
+          expect(body).to have_css('entry title', text: 'first work item')
+          expect(body).to have_css('entry title', text: 'second work item')
+          expect(body).to have_css('entry', count: 3)
         end
       end
 
@@ -137,9 +137,9 @@ RSpec.describe 'Project Work Items RSS Feed', feature_category: :planning_views 
         it 'renders work items from the projects the user has visibility in' do
           visit group_work_items_path(group, :atom, feed_token: user.feed_token)
 
-          expect(body).to have_selector('entry title', text: 'first work item')
-          expect(body).not_to have_selector('entry title', text: 'second work item')
-          expect(body).to have_selector('entry', count: 2)
+          expect(body).to have_css('entry title', text: 'first work item')
+          expect(body).to have_no_css('entry title', text: 'second work item')
+          expect(body).to have_css('entry', count: 2)
         end
       end
     end
@@ -158,8 +158,8 @@ RSpec.describe 'Project Work Items RSS Feed', feature_category: :planning_views 
       it 'includes assignee information' do
         visit group_work_items_path(group, :atom, feed_token: user.feed_token)
 
-        expect(body).to have_selector('entry assignee name', text: assignee.name)
-        expect(body).to have_selector('entry assignee email', text: assignee.public_email)
+        expect(body).to have_css('entry assignee name', text: assignee.name)
+        expect(body).to have_css('entry assignee email', text: assignee.public_email)
       end
     end
 
@@ -178,7 +178,7 @@ RSpec.describe 'Project Work Items RSS Feed', feature_category: :planning_views 
       it 'includes label information' do
         visit group_work_items_path(group, :atom, feed_token: user.feed_token)
 
-        expect(body).to have_selector('entry label', text: 'bug')
+        expect(body).to have_css('entry label', text: 'bug')
       end
     end
 
@@ -197,7 +197,7 @@ RSpec.describe 'Project Work Items RSS Feed', feature_category: :planning_views 
       it 'includes milestone information' do
         visit group_work_items_path(group, :atom, feed_token: user.feed_token)
 
-        expect(body).to have_selector('entry milestone', text: 'v1.0')
+        expect(body).to have_css('entry milestone', text: 'v1.0')
       end
     end
 
@@ -215,7 +215,7 @@ RSpec.describe 'Project Work Items RSS Feed', feature_category: :planning_views 
       it 'includes due date' do
         visit group_work_items_path(group, :atom, feed_token: user.feed_token)
 
-        expect(body).to have_selector('entry due_date', text: Date.tomorrow.to_s)
+        expect(body).to have_css('entry due_date', text: Date.tomorrow.to_s)
       end
     end
 
@@ -223,10 +223,10 @@ RSpec.describe 'Project Work Items RSS Feed', feature_category: :planning_views 
       it 'renders RSS feed' do
         visit group_work_items_path(group, :atom, sort: 'priority', feed_token: user.feed_token)
 
-        expect(response_headers['Content-Type']).to have_content('application/atom+xml')
+        expect(response_headers['Content-Type']).to have_text('application/atom+xml')
         expect(body).to include('<feed xmlns="http://www.w3.org/2005/Atom"')
-        expect(body).to have_selector('feed > title', text: "#{group.name} work items")
-        expect(body).to have_selector('entry title', text: work_item.title)
+        expect(body).to have_css('feed > title', text: "#{group.name} work items")
+        expect(body).to have_css('entry title', text: work_item.title)
       end
     end
 

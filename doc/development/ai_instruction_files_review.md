@@ -23,25 +23,24 @@ to a distilled principle also changes the automated review feedback Duo posts
 on every merge request that matches the principle's file filters.
 
 Fence regeneration is decoupled from distillation. A distilled principle's
-merge request updates only the `.ai/principles/distilled/*.md` file. A separate
-daily scheduled job reconciles the fences from the merged `master` distilled
+merge request updates only the `.ai/principles/distilled/*.md` file. After it
+merges, a separate CI/CD job reconciles the fences from the merged `master` distilled
 files by pure projection (it copies each file's `distilled_at_sha` and
 `source_checksum` front matter and never re-runs distillation) and opens its
 own merge request. This keeps a team's distilled merge request and the fence
 update independently mergeable, so neither waits on the other to pass CI.
 
 Changes to `.ai/` files require approval from an AI harness directly
-responsible individual (DRI). This convention is encoded in
-[`.gitlab/CODEOWNERS`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/.gitlab/CODEOWNERS)
-under the "Monolith AI harness files" block: these files do not need the
-broad `*` rule approval, but each requires approval from a named DRI. The
-review convention is tracked in
+responsible individual (DRI). The review convention is tracked in
 [work item 20880](https://gitlab.com/groups/gitlab-org/-/work_items/20880).
 
-Distilled principle files carry an additional layer of routing: each is
-also owned by the team that owns its single source of truth (SSOT)
-documentation, so distillation changes are approved by the relevant
-domain team. See [Reviewing auto-generated sync merge requests](#reviewing-auto-generated-sync-merge-requests).
+The "Monolith AI harness files" block in
+[`.gitlab/CODEOWNERS`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/.gitlab/CODEOWNERS)
+routes `.ai/` changes to the AI harness group by default.
+The generated rules for distilled files take precedence and route each file to the team
+that owns its single source of truth (SSOT) documentation.
+If the generated rule does not require AI harness approval, request that approval separately.
+See [Reviewing auto-generated sync merge requests](#reviewing-auto-generated-sync-merge-requests).
 
 ## What the `.ai/` files are
 
@@ -51,11 +50,11 @@ differently:
 - Hand-authored modules: `.ai/README.md`, `.ai/ci-cd.md`,
   `.ai/git.md`, `.ai/merge-requests.md`, and `.ai/code-review.md`.
   Human-written instruction prose, referenced from the repository-root
-  `AGENTS.md` and `CLAUDE.md`.
+  `AGENTS.md`.
 - Distilled principles: `.ai/principles/distilled/*.md`.
   Auto-generated from SSOT documentation on `docs.gitlab.com` by the
   [AI principles distiller](https://gitlab.com/gitlab-org/gitlab/-/blob/master/gems/gitlab-ai-principles-distiller/README.md).
-  These files must not be edited by hand.
+  Do not edit these files by hand except as described in [Distilled principles](#distilled-principles).
 - Baselines: `.ai/principles/baselines/*.md`. Hand-curated review
   rules that are not yet covered by `docs.gitlab.com` and are merged into
   the distilled output during a sync.
@@ -73,20 +72,24 @@ Apply these to every `.ai/` change, regardless of file category:
 - Remember that every agent session is affected. There is no gradual
   rollout and no feature flag. A regression in an instruction file degrades
   every contributor's agent output immediately.
-- Keep instructions actionable. Favor concrete `Do X` / `Don't do Y`
-  rules over background prose. Vague guidance produces vague agent
+- Flag vague instructions. Ask for concrete `Do X` / `Don't do Y` rules
+  instead of background prose. Vague guidance produces vague agent
   behavior.
-- Mind the token budget. Instruction files are loaded into the agent's
-  context window. Redundant or verbose content displaces useful context
-  and increases cost. Prefer concise rules and cross-references over
-  duplication.
-- Keep `AGENTS.md` and `CLAUDE.md` identical. The repository-root
-  entry points must not diverge. `AGENTS.md` is the source of truth. When
-  a change references a new module, both entry points must be updated
-  together.
-- Avoid dual sources of truth. Prefer distilling a rule from SSOT
-  documentation over hand-authoring it in `.ai/`. Every hand-authored rule
-  is a rule that can drift from the docs it duplicates.
+- Flag redundant or verbose content. Instruction files load into the
+  context window of the agent, so this content displaces useful context
+  and increases cost. Ask for concise rules and cross-references instead
+  of duplication.
+- Flag a new module that the root `AGENTS.md` does not reference.
+- Flag agent instructions in a `CLAUDE.md`. They belong in `AGENTS.md`.
+- Flag an `AGENTS.md` that has no `CLAUDE.md` next to it, and a
+  `CLAUDE.md` that contains more than the `@AGENTS.md` import. Claude Code
+  skips `AGENTS.md` when a `CLAUDE.md` or `CLAUDE.local.md` exists, so the
+  import keeps one set of instructions for all tools. The exception is a
+  `CLAUDE.md` under `doc/`: it also keeps the `markdownlint-disable` and
+  `vale off` comments that the documentation linters need.
+- Flag a dual source of truth. Ask for a rule in SSOT documentation, so
+  the distiller can produce it, instead of a hand-authored rule in `.ai/`.
+  Every hand-authored rule can drift from the docs it duplicates.
 
 ## Checklist by file category
 
@@ -99,8 +102,9 @@ For `.ai/README.md`, `.ai/ci-cd.md`, `.ai/git.md`,
   describes.
 - Check for contradictions with other modules and with the distilled
   principles.
-- Confirm any new module is referenced from both `AGENTS.md` and
-  `CLAUDE.md`, and that the two entry points remain identical.
+- Confirm that the root `AGENTS.md` references any new module, and that
+  each `AGENTS.md` has a `CLAUDE.md` next to it with only the `@AGENTS.md`
+  import.
 - Confirm a new shared module was force-added (`git add --force`), because
   the `.ai/*` pattern is gitignored.
 - Prefer moving durable, broadly applicable guidance into SSOT
@@ -111,14 +115,13 @@ For `.ai/README.md`, `.ai/ci-cd.md`, `.ai/git.md`,
 
 For `.ai/principles/distilled/*.md`:
 
-- Never edit these files by hand. They are regenerated from SSOT
-  documentation and carry a
-  `<!-- Auto-generated ... do not edit manually -->` marker. A deliberate
-  hand-fix is acceptable only on a distiller service-account branch as a
-  stopgap, and must be called out explicitly in the merge request.
-- To change a distilled principle's content, change its SSOT
-  documentation (or the matching `baselines/<name>.md`) and re-run the
-  sync, rather than editing the distilled file.
+- To change what a principle teaches, update the source documentation or the matching baseline, then rerun the sync.
+  Edit a distilled file directly only to correct a localized mismatch with a source that is already correct,
+  and only through one of the workflows below.
+- If the source is already correct, make a targeted correction on the distiller service-account branch
+  for the owning team's open sync merge request.
+  If that team has no open sync merge request, see [Correct a merged principle](#correct-a-merged-principle).
+  In either case, disclose the hand-edit in the merge request description.
 - Verify the distilled changes faithfully reflect the source-doc updates
   and do not introduce, drop, or contradict rules that the source does not
   support.
@@ -133,6 +136,23 @@ For `.ai/principles/distilled/*.md`:
   re-distillation incorrectly.
 - Confirm the change is routed to the correct SSOT-owning team through the
   generated CODEOWNERS block.
+
+#### Correct a merged principle
+
+For a localized correction to an already merged principle, use a branch you create as a project maintainer.
+The source must already support the correction, and the owning team must have no open sync merge request.
+Obtain approval from the AI harness DRI before you edit the distilled file.
+
+1. Branch from the default branch and change only the affected rule.
+   Leave the generated front matter unchanged.
+1. In the merge request description, link to the source passage and the DRI's approval of the exception.
+   Explain why you used a maintainer branch.
+1. Add the AI harness DRI as a reviewer and wait for their approval as well as the source-owning team's approval.
+   The generated CODEOWNERS rule might require only the source-owning team's approval.
+1. Before merging, check again for an open sync merge request for the owning team.
+   If one has opened, move the correction to the sync branch and close the one-off merge request.
+1. If the distiller caused the mismatch, follow the same [distiller follow-up steps](#report-distiller-defects)
+   as for a sync-branch correction.
 
 ### Baselines
 
@@ -188,14 +208,33 @@ The weekly distillation sync opens merge requests automatically, labeled
 must verify that the distilled changes faithfully reflect the source-doc
 updates before merging.
 
+Each per-team merge request opens as Draft, and stays Draft while GitLab Duo
+reviews it: automatic GitLab Duo review skips drafts, so the sync explicitly
+requests one. Human reviewers are still assigned at creation, but the Draft
+state is their signal to wait. A later sync run that publishes new distilled
+content to an adopted merge request re-drafts it, even if a human had already
+marked it ready, because the new content needs a fresh GitLab Duo review.
+
 Each per-team merge request's approval is routed to the SSOT-owning team
 through generated per-file CODEOWNERS rules. When reviewing one:
 
-- Compare the distilled diff against the referenced SSOT documentation
-  changes.
-- Confirm no still-valid, SSOT-supported rule was dropped, and no
-  unsupported rule was added.
+- Get the output's `distilled_at_sha` from the distilled file's front matter.
+- Read the principle's entry in `.ai/principles/manifest.yml` at that SHA, including its sources
+  and optional baseline. Read the relevant source sections and baseline at the same SHA.
+- Compare source and manifest changes with the prior `distilled_at_sha` when needed to verify
+  deliberate removals. Check for omitted rules and exceptions as well as unsupported additions.
+- Support each content-loss finding with the source path, SHA, and relevant passage.
+  For an unsupported rule, cite the contradictory passage or identify the source sections and
+  baseline checked and explain the absence of support.
+  Do not report guidance deliberately removed from the source as lost content.
+- If a required source cannot be retrieved, state the limitation in the review summary instead
+  of raising a speculative inline defect.
 - Confirm the front matter checksums were updated by the tool, not by hand.
+
+Code Review Flow retrieves [referenced files](../user/duo_agent_platform/customize/review_instructions.md#reference-files-in-instructions)
+on a best-effort basis and summarizes their contents.
+Keep the source-verification procedure inline in the generated review instructions through
+distillation and fence reconciliation, rather than relying only on a reference link.
 
 ### Acting on automated review feedback
 
@@ -204,6 +243,36 @@ machine-generated from documentation prose rather than hand-written code, its
 findings are unusually high-signal. Treat them as a review queue to work
 through, not as noise to dismiss.
 
+If a weekly sync merge request has automated review findings, use the
+[`ai-principles-review-feedback` skill](https://gitlab.com/gitlab-org/gitlab/-/blob/master/.claude/skills/ai-principles-review-feedback/SKILL.md)
+to work through every finding before the merge request is merged.
+
+The maintainer running the skill marks the merge request ready only after a
+GitLab Duo review of the latest revision has succeeded with no outstanding
+actionable findings. Keep the merge request Draft when the review is still
+running, failed, or does not cover the latest revision. Human reviewers start
+after the merge request is ready.
+
+To authorize the weekly handoff in one request, send this prompt from the GitLab checkout:
+
+```plaintext
+Address this week's AI principles distillation MRs.
+```
+
+For that week's batch, the agent can push validated fixes and disclose manual
+edits in merge request descriptions.
+The agent can publish source-checked replies for the same batch and resolve
+GitLab Duo threads after verifying a pushed fix and published reply.
+The agent can request GitLab Duo reviews and retry once per revision.
+The agent can mark eligible merge requests ready for human review.
+Give separate approval before the agent revokes existing code owner approvals,
+resolves threads that a human reviewer started or replied to, resolves GitLab Duo
+threads where the agent declined to edit the file, merges, or force-pushes.
+Also give separate approval before the agent creates or updates issues or
+changes merge requests outside the batch.
+A review or status request does not authorize writes.
+For other prompts, explicitly authorize the writes you want the agent to make.
+
 Classify each finding into exactly one of four outcomes before acting on it:
 
 | Outcome          | Meaning                                                           | Action                                                  |
@@ -211,7 +280,7 @@ Classify each finding into exactly one of four outcomes before acting on it:
 | Content defect   | The distilled text misstates, garbles, or contradicts the source. | Fix it on the sync branch.                              |
 | Content gap      | The distillation dropped a rule the source supports.              | Restore it on the sync branch.                          |
 | Distiller defect | The root cause is the tooling, not this run's output.             | Fix the output and open an issue against the distiller. |
-| Judgment call    | The output is correct but could be closer to the source.          | Record it. It does not necessarily need action.         |
+| Judgment call    | The output is correct but could be closer to the source.          | Record it and reply in the thread with your reasoning. It does not necessarily need a file edit. |
 
 When fixing, the standard depends on where the rule came from:
 
@@ -234,8 +303,9 @@ selective code owner removals, pushing a file revokes that file's code owner
 approval, so an unbatched sequence of pushes can repeatedly invalidate a review
 that is already underway.
 
-Close the loop on any finding whose root cause is the tooling, because it
-otherwise recurs every week:
+#### Report distiller defects
+
+When the distiller causes a finding:
 
 - Open an issue against the distiller describing the mechanism, not only the
   symptom: which component produced the wrong output, and for what input.
@@ -244,7 +314,9 @@ otherwise recurs every week:
   tracks distillation content loss, so the failure rate is measurable rather
   than anecdotal.
 
-The daily fence-reconcile job opens a separate merge request that changes only
+### Review fence reconciliation
+
+The fence-reconcile job opens a separate merge request that changes only
 `.gitlab/duo/mr-review-instructions.yaml`. When reviewing one, confirm the
 fence directives match the front matter of the distilled files on `master`. The
 job runs no distillation, so the fence body should never diverge from the
@@ -259,8 +331,8 @@ regardless of the reconcile. Fence _staleness_ is treated by severity:
   guard script), where a stale fence is real drift the author can fix.
 - A non-blocking warning on `master` and on other merge requests caught by the
   broad manifest trigger (including a team's distilled merge request), where
-  staleness is expected transient state until the daily reconcile job catches
-  the fences up. So neither a team's distilled merge request nor an unrelated
+  staleness is expected transient state until the reconcile merge request
+  catches the fences up. So neither a team's distilled merge request nor an unrelated
   `doc/**/*.md` edit inherits a fence-stale failure it cannot fix on its own
   ref.
 

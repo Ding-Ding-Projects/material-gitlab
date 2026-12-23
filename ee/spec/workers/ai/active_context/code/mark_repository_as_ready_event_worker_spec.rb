@@ -2,8 +2,8 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::ActiveContext::Code::MarkRepositoryAsReadyEventWorker, feature_category: :global_search do
-  let(:event) { Ai::ActiveContext::Code::MarkRepositoryAsReadyEvent.new(data: {}) }
+RSpec.describe Ai::ActiveContext::Code::MarkRepositoryAsReadyEventWorker, feature_category: :semantic_code_search do
+  let(:event) { Ai::ActiveContext::Code::MarkRepositoryAsReadyEvent.build }
   let_it_be(:connection) { create(:ai_active_context_connection, :elasticsearch) }
   let_it_be(:collection) do
     create(:ai_active_context_collection, :code_collection, connection_id: connection.id)

@@ -14,9 +14,11 @@ module EE
 
       override :dependency_variables
       def dependency_variables
-        ::Security::ExecutionPolicy::VariablesOverride
-          .new(project: project, job_options: options)
-          .apply_variables_override(super, source: :dotenv)
+        variables_override = ::Security::ExecutionPolicy::VariablesOverride.new(project: project, job_options: options)
+
+        variables_override.apply_variables_override(
+          variables_override.reject_locked_scan_job_variables(super), source: :dotenv
+        )
       end
 
       override :retryable?

@@ -8,10 +8,9 @@ module Security
       TooManyProjectIdsError = Class.new(StandardError)
       MAX_PROJECT_IDS = Security::AnalyzersStatus::ScheduleSettingChangedUpdateWorker::BATCH_SIZE
 
-      PIPELINE_ONLY_TYPES = %i[sast dependency_scanning].freeze
+      PIPELINE_ONLY_TYPES = %i[sast dependency_scanning business_logic skillguard].freeze
       PROFILE_BASED_TYPES = %i[dependency_scanning_post_processing].freeze
       PROFILE_UPDATE_TYPES = (PIPELINE_ONLY_TYPES + PROFILE_BASED_TYPES).freeze
-      SETTINGS_BASED_TYPES = TYPE_MAPPINGS.keys.freeze
 
       def self.execute(project_ids, analyzer_type)
         new(project_ids, analyzer_type).execute
@@ -49,21 +48,22 @@ module Security
       def projects
         return [] unless project_ids.present?
 
-        @projects ||= build_projects_relation
+        @projects ||= Namespaces::Preloaders::ProjectArchivedAncestorsPreloader.new(build_projects_relation).execute
       end
 
       def build_projects_relation
         Project.id_in(project_ids)
           .with_namespaces
           .with_analyzer_statuses
-          .with_security_scan_profiles
+          .with_security_scan_profile_triggers
       end
 
-      def has_applicable_profile?(project)
+      def has_applicable_profile?(project, trigger_types = nil)
         # security_scan_profiles is preloaded via #build_projects_relation, so filter
         # soft-deleted profiles in memory to avoid an N+1 from a scoped query.
         project.security_scan_profiles.any? do |profile|
-          !profile.deleted? && profile.scan_type.to_sym == analyzer_type
+          !profile.deleted? && profile.scan_type.to_sym == analyzer_type &&
+            (trigger_types.nil? || profile.scan_profile_triggers.any? { |t| trigger_types.include?(t.trigger_type) })
         end
       end
 

@@ -25,6 +25,9 @@ module RuboCop
       class EeFeatureFlagInFoss < RuboCop::Cop::Base
         include RuboCop::CodeReuseHelpers
 
+        # No `external_dependency_checksum` on purpose: EE flag changes would reset the cache for every file.
+        # Cached results can go stale when a flag moves, so the uncached `feature-flags-usage` job also runs this cop.
+
         MSG = 'Feature flag `%{flag}` is defined in `ee/config/feature_flags/` but used in FOSS code. ' \
           'Move this code to the `ee/` directory or move the feature flag definition to `config/feature_flags/`.'
 
@@ -52,10 +55,6 @@ module RuboCop
           check_ee_feature_flag(node, feature_flag_name)
         end
         alias_method :on_csend, :on_send
-
-        def external_dependency_checksum
-          FeatureFlags.all_config_checksum
-        end
 
         private
 

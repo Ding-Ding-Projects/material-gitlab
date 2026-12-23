@@ -386,32 +386,42 @@ describe('EE Approvals RuleForm', () => {
           expect(actions.postRule).toHaveBeenCalledWith(expect.anything(), expected);
         });
 
-        it('when submitted with a duplicate name, shows the "taken name" validation', async () => {
-          store.state.settings.prefix = 'project-settings';
-          actions.postRule.mockRejectedValueOnce(nameTakenError);
+        describe('when submitted with a duplicate name', () => {
+          let nameGroup;
 
-          await findForm().trigger('submit');
-          await nextTick();
-          // We have to wait for two ticks because the promise needs to resolve
-          // AND the result has to update into the UI
-          await nextTick();
+          beforeEach(async () => {
+            store.state.settings.prefix = 'project-settings';
+            actions.postRule.mockRejectedValueOnce(nameTakenError);
+            await findForm().trigger('submit');
+            await nextTick();
+            // We have to wait for two ticks because the promise needs to resolve
+            // AND the result has to update into the UI
+            await nextTick();
+            nameGroup = findNameValidation();
+          });
 
-          const nameGroup = findNameValidation();
-          expect(nameGroup.props('state')).toBe(false);
-          expect(nameGroup.props('invalidFeedback')).toBe('Rule name is already taken.');
+          it('shows the "taken name" validation', () => {
+            expect(nameGroup.props('state')).toBe(false);
+            expect(nameGroup.props('invalidFeedback')).toBe('Rule name is already taken.');
+          });
         });
 
-        it('when submitted with a name too long, shows the "ruleNameTooLong" validation', async () => {
-          actions.postRule.mockRejectedValueOnce(nameTooLongError);
+        describe('when submitted with a name too long', () => {
+          let nameGroup;
 
-          await findForm().trigger('submit');
-          await waitForPromises();
+          beforeEach(async () => {
+            actions.postRule.mockRejectedValueOnce(nameTooLongError);
+            await findForm().trigger('submit');
+            await waitForPromises();
+            nameGroup = findNameValidation();
+          });
 
-          const nameGroup = findNameValidation();
-          expect(nameGroup.props('state')).toBe(false);
-          expect(nameGroup.props('invalidFeedback')).toBe(
-            'Please enter a name with less than 1024 characters.',
-          );
+          it('shows the "ruleNameTooLong" validation', () => {
+            expect(nameGroup.props('state')).toBe(false);
+            expect(nameGroup.props('invalidFeedback')).toBe(
+              'Please enter a name with less than 1024 characters.',
+            );
+          });
         });
       });
 
@@ -477,16 +487,21 @@ describe('EE Approvals RuleForm', () => {
           expect(actions.putRule).toHaveBeenCalledWith(expect.anything(), expected);
         });
 
-        it('when submitted with a duplicate name, shows the "taken name" validation', async () => {
-          store.state.settings.prefix = 'project-settings';
-          actions.putRule.mockRejectedValueOnce(nameTakenError);
+        describe('when submitted with a duplicate name', () => {
+          let nameGroup;
 
-          await findForm().trigger('submit');
-          await waitForPromises();
+          beforeEach(async () => {
+            store.state.settings.prefix = 'project-settings';
+            actions.putRule.mockRejectedValueOnce(nameTakenError);
+            await findForm().trigger('submit');
+            await waitForPromises();
+            nameGroup = findNameValidation();
+          });
 
-          const nameGroup = findNameValidation();
-          expect(nameGroup.props('state')).toBe(false);
-          expect(nameGroup.props('invalidFeedback')).toBe('Rule name is already taken.');
+          it('shows the "taken name" validation', () => {
+            expect(nameGroup.props('state')).toBe(false);
+            expect(nameGroup.props('invalidFeedback')).toBe('Rule name is already taken.');
+          });
         });
       });
     });

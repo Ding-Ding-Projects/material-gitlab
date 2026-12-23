@@ -17,6 +17,7 @@ FactoryBot.define do
 
     ref { pipeline.ref }
 
+    # Setting `runner_manager` also builds the `Ci::RunnerManagerBuild` record, so don't create one here.
     runner_manager { nil }
 
     transient do
@@ -39,10 +40,7 @@ FactoryBot.define do
     end
 
     after(:build) do |build, evaluator|
-      if evaluator.runner_manager
-        build.runner = evaluator.runner_manager.runner
-        create(:ci_runner_machine_build, build: build, runner_manager: evaluator.runner_manager)
-      end
+      build.runner = evaluator.runner_manager.runner if evaluator.runner_manager
     end
 
     after(:stub, :build) do |build, evaluator|
@@ -64,14 +62,14 @@ FactoryBot.define do
     end
 
     trait :with_build_name do
-      after(:create) do |build, _|
-        create(:ci_build_name, build: build)
+      after(:create) do |build, evaluator|
+        evaluator.association(:ci_build_name, build: build, strategy: :create)
       end
     end
 
     trait :with_job_source do
-      after(:create) do |build, _|
-        create(:ci_build_source, job: build)
+      after(:create) do |build, evaluator|
+        evaluator.association(:ci_build_source, job: build, strategy: :create)
       end
     end
 
@@ -105,7 +103,8 @@ FactoryBot.define do
       end
 
       after(:create) do |build, evaluator|
-        build.needs << create(:ci_build_need, build: build, name: evaluator.needed.name)
+        build.needs << evaluator.association(:ci_build_need, build: build, name: evaluator.needed.name,
+          strategy: :create)
       end
     end
 
@@ -251,7 +250,7 @@ FactoryBot.define do
     end
 
     trait :triggered do
-      pipeline factory: :ci_pipeline, traits: [:triggered]
+      pipeline { association(:ci_pipeline, :triggered, **@overrides.slice(:project).compact) }
     end
 
     trait :tag do
@@ -280,7 +279,7 @@ FactoryBot.define do
     end
 
     trait :trace_live do
-      after(:create) do |build, evaluator|
+      after(:create) do |build, _evaluator|
         Gitlab::ExclusiveLease.skipping_transaction_check do
           # We can skip calling `Ci::Build#hide_secrets` because this content is safe.
           # This allows not to call into potentialy unstubbed ApplicationSetting in specs.
@@ -292,18 +291,18 @@ FactoryBot.define do
 
     trait :trace_artifact do
       after(:create) do |build, evaluator|
-        create(:ci_job_artifact, :trace, job: build)
+        evaluator.association(:ci_job_artifact, :trace, job: build, strategy: :create)
       end
     end
 
     trait :unarchived_trace_artifact do
       after(:create) do |build, evaluator|
-        create(:ci_job_artifact, :unarchived_trace_artifact, job: build)
+        evaluator.association(:ci_job_artifact, :unarchived_trace_artifact, job: build, strategy: :create)
       end
     end
 
     trait :trace_with_duplicate_sections do
-      after(:create) do |build, evaluator|
+      after(:create) do |build, _evaluator|
         trace = File.binread(
           File.expand_path(
             Rails.root.join('spec/fixtures/trace/trace_with_duplicate_sections')))
@@ -315,7 +314,7 @@ FactoryBot.define do
     end
 
     trait :trace_with_sections do
-      after(:create) do |build, evaluator|
+      after(:create) do |build, _evaluator|
         trace = File.binread(
           File.expand_path(
             Rails.root.join('spec/fixtures/trace/trace_with_sections')))
@@ -327,7 +326,7 @@ FactoryBot.define do
     end
 
     trait :unicode_trace_live do
-      after(:create) do |build, evaluator|
+      after(:create) do |build, _evaluator|
         trace = File.binread(
           File.expand_path(
             Rails.root.join('spec/fixtures/trace/ansi-sequence-and-unicode')))
@@ -344,9 +343,7 @@ FactoryBot.define do
     trait :queued do
       queued_at { Time.now }
 
-      after(:create) do |build|
-        build.create_queuing_entry!
-      end
+      after(:create, &:create_queuing_entry!)
     end
 
     trait :picked do
@@ -363,130 +360,152 @@ FactoryBot.define do
       ref { "HEAD" }
       name { 'pages' }
 
-      after(:create) do |build, _evaluator|
+      after(:create) do |build, evaluator|
         file = fixture_file_upload("spec/fixtures/pages.zip")
         metadata = fixture_file_upload("spec/fixtures/pages.zip.meta")
 
-        create(:ci_job_artifact, :correct_checksum, file: file, job: build)
-        create(:ci_job_artifact, file_type: :metadata, file_format: :gzip, file: metadata, job: build)
+        evaluator.association(:ci_job_artifact, :correct_checksum, file: file, job: build, strategy: :create)
+        evaluator.association(:ci_job_artifact, file_type: :metadata, file_format: :gzip, file: metadata, job: build,
+          strategy: :create)
         build.reload
       end
     end
 
     trait :artifacts do
       after(:create) do |build, evaluator|
-        create(:ci_job_artifact, :mocked_checksum, :archive, :public, job: build, expire_at: build.artifacts_expire_at)
-        create(:ci_job_artifact, :mocked_checksum, :metadata, :public, job: build, expire_at: build.artifacts_expire_at)
+        evaluator.association(:ci_job_artifact, :mocked_checksum, :archive, :public, job: build,
+          expire_at: build.artifacts_expire_at, strategy: :create)
+        evaluator.association(:ci_job_artifact, :mocked_checksum, :metadata, :public, job: build,
+          expire_at: build.artifacts_expire_at, strategy: :create)
         build.reload
       end
     end
 
     trait :private_artifacts do
       after(:create) do |build, evaluator|
-        create(:ci_job_artifact, :archive, :private, job: build, expire_at: build.artifacts_expire_at)
-        create(:ci_job_artifact, :metadata, :private, job: build, expire_at: build.artifacts_expire_at)
+        evaluator.association(:ci_job_artifact, :archive, :private, job: build, expire_at: build.artifacts_expire_at,
+          strategy: :create)
+        evaluator.association(:ci_job_artifact, :metadata, :private, job: build, expire_at: build.artifacts_expire_at,
+          strategy: :create)
         build.reload
       end
     end
 
     trait :artifacts_with_maintainer_access do
       after(:create) do |build, evaluator|
-        create(:ci_job_artifact, :archive, :maintainer, job: build, expire_at: build.artifacts_expire_at)
-        create(:ci_job_artifact, :metadata, :maintainer, job: build, expire_at: build.artifacts_expire_at)
+        evaluator.association(:ci_job_artifact, :archive, :maintainer, job: build,
+          expire_at: build.artifacts_expire_at, strategy: :create)
+        evaluator.association(:ci_job_artifact, :metadata, :maintainer, job: build,
+          expire_at: build.artifacts_expire_at, strategy: :create)
         build.reload
       end
     end
 
     trait :no_access_artifacts do
       after(:create) do |build, evaluator|
-        create(:ci_job_artifact, :archive, :none, job: build, expire_at: build.artifacts_expire_at)
-        create(:ci_job_artifact, :metadata, :none, job: build, expire_at: build.artifacts_expire_at)
+        evaluator.association(:ci_job_artifact, :archive, :none, job: build, expire_at: build.artifacts_expire_at,
+          strategy: :create)
+        evaluator.association(:ci_job_artifact, :metadata, :none, job: build, expire_at: build.artifacts_expire_at,
+          strategy: :create)
         build.reload
       end
     end
 
     trait :report_results do
-      after(:build) do |build|
-        build.report_results << build(:ci_build_report_result)
-        build.job_artifacts << build(:ci_job_artifact, :junit, job: build)
+      after(:build) do |build, evaluator|
+        build.report_results << evaluator.association(:ci_build_report_result, build: build, project: build.project,
+          strategy: :build)
+        build.job_artifacts << evaluator.association(:ci_job_artifact, :junit, job: build, strategy: :build)
       end
     end
 
     trait :codequality_report do
-      after(:build) do |build|
-        build.job_artifacts << build(:ci_job_artifact, :codequality, job: build)
+      after(:build) do |build, evaluator|
+        build.job_artifacts << evaluator.association(:ci_job_artifact, :codequality, job: build, strategy: :build)
       end
     end
 
     trait :sast_report do
-      after(:build) do |build|
-        build.job_artifacts << build(:ci_job_artifact, :sast, job: build)
+      after(:build) do |build, evaluator|
+        build.job_artifacts << evaluator.association(:ci_job_artifact, :sast, job: build, strategy: :build)
       end
     end
 
     trait :secret_detection_report do
-      after(:build) do |build|
-        build.job_artifacts << build(:ci_job_artifact, :secret_detection, job: build)
+      after(:build) do |build, evaluator|
+        build.job_artifacts << evaluator.association(:ci_job_artifact, :secret_detection, job: build, strategy: :build)
       end
     end
 
     trait :test_reports do
-      after(:build) do |build|
-        build.job_artifacts << build(:ci_job_artifact, :junit, job: build)
+      after(:build) do |build, evaluator|
+        build.job_artifacts << evaluator.association(:ci_job_artifact, :junit, job: build, strategy: :build)
       end
     end
 
     trait :test_reports_with_attachment do
-      after(:build) do |build|
-        build.job_artifacts << build(:ci_job_artifact, :junit_with_attachment, job: build)
+      after(:build) do |build, evaluator|
+        build.job_artifacts << evaluator.association(:ci_job_artifact, :junit_with_attachment, job: build,
+          strategy: :build)
       end
     end
 
     trait :broken_test_reports do
-      after(:build) do |build|
-        build.job_artifacts << build(:ci_job_artifact, :junit_with_corrupted_data, job: build)
+      after(:build) do |build, evaluator|
+        build.job_artifacts << evaluator.association(:ci_job_artifact, :junit_with_corrupted_data, job: build,
+          strategy: :build)
       end
     end
 
     trait :test_reports_with_duplicate_failed_test_names do
-      after(:build) do |build|
-        build.job_artifacts << build(:ci_job_artifact, :junit_with_duplicate_failed_test_names, job: build)
+      after(:build) do |build, evaluator|
+        build.job_artifacts << evaluator.association(:ci_job_artifact, :junit_with_duplicate_failed_test_names,
+          job: build, strategy: :build)
       end
     end
 
     trait :test_reports_with_three_failures do
-      after(:build) do |build|
-        build.job_artifacts << build(:ci_job_artifact, :junit_with_three_failures, job: build)
+      after(:build) do |build, evaluator|
+        build.job_artifacts << evaluator.association(:ci_job_artifact, :junit_with_three_failures, job: build,
+          strategy: :build)
+      end
+    end
+
+    trait :test_reports_with_three_testsuites do
+      after(:build) do |build, evaluator|
+        build.job_artifacts << evaluator.association(:ci_job_artifact, :junit_with_three_testsuites, job: build,
+          strategy: :build)
       end
     end
 
     trait :accessibility_reports do
-      after(:build) do |build|
-        build.job_artifacts << build(:ci_job_artifact, :accessibility, job: build)
+      after(:build) do |build, evaluator|
+        build.job_artifacts << evaluator.association(:ci_job_artifact, :accessibility, job: build, strategy: :build)
       end
     end
 
     trait :coverage_reports do
-      after(:build) do |build|
-        build.job_artifacts << build(:ci_job_artifact, :cobertura, job: build)
+      after(:build) do |build, evaluator|
+        build.job_artifacts << evaluator.association(:ci_job_artifact, :cobertura, job: build, strategy: :build)
       end
     end
 
     trait :codequality_reports do
-      after(:build) do |build|
-        build.job_artifacts << build(:ci_job_artifact, :codequality, job: build)
+      after(:build) do |build, evaluator|
+        build.job_artifacts << evaluator.association(:ci_job_artifact, :codequality, job: build, strategy: :build)
       end
     end
 
     trait :codequality_reports_without_degradation do
-      after(:build) do |build|
-        build.job_artifacts << build(:ci_job_artifact, :codequality_without_errors, job: build)
+      after(:build) do |build, evaluator|
+        build.job_artifacts << evaluator.association(:ci_job_artifact, :codequality_without_errors, job: build,
+          strategy: :build)
       end
     end
 
     trait :terraform_reports do
-      after(:build) do |build|
-        build.job_artifacts << build(:ci_job_artifact, :terraform, job: build)
+      after(:build) do |build, evaluator|
+        build.job_artifacts << evaluator.association(:ci_job_artifact, :terraform, job: build, strategy: :build)
       end
     end
 
@@ -507,21 +526,21 @@ FactoryBot.define do
         }
       end
 
-      after(:build) do |build|
-        build.job_artifacts << build(:ci_job_artifact, :archive, job: build)
+      after(:build) do |build, evaluator|
+        build.job_artifacts << evaluator.association(:ci_job_artifact, :archive, job: build, strategy: :build)
       end
     end
 
     trait :with_commit do
-      after(:build) do |build|
-        commit = build(:commit, :without_author)
+      after(:build) do |build, evaluator|
+        commit = evaluator.association(:commit, :without_author, strategy: :build)
         stub_method(build, :commit) { commit }
       end
     end
 
     trait :with_commit_and_author do
-      after(:build) do |build|
-        commit = build(:commit)
+      after(:build) do |build, evaluator|
+        commit = evaluator.association(:commit, strategy: :build)
         stub_method(build, :commit) { commit }
       end
     end
@@ -778,10 +797,10 @@ FactoryBot.define do
 
     trait :slsa_artifacts do
       after(:create) do |build, evaluator|
-        create(:ci_job_artifact, :mocked_checksum, :slsa_archive, :public, job: build,
-          expire_at: build.artifacts_expire_at)
-        create(:ci_job_artifact, :mocked_checksum, :slsa_metadata, :public, job: build,
-          expire_at: build.artifacts_expire_at)
+        evaluator.association(:ci_job_artifact, :mocked_checksum, :slsa_archive, :public, job: build,
+          expire_at: build.artifacts_expire_at, strategy: :create)
+        evaluator.association(:ci_job_artifact, :mocked_checksum, :slsa_metadata, :public, job: build,
+          expire_at: build.artifacts_expire_at, strategy: :create)
         build.reload
       end
     end

@@ -13,7 +13,7 @@ module Types
         ::Types::Packages::Pypi::MetadatumType,
         ::Types::Packages::TerraformModule::MetadatumType
 
-      def self.resolve_type(object, context)
+      def self.resolve_type(object, _context)
         case object
         when ::Packages::Composer::Metadatum
           ::Types::Packages::Composer::MetadatumType

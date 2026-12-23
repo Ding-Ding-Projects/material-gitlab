@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 RSpec.shared_context 'container registry auth service context' do
-  let_it_be(:rsa_key, freeze: false) { OpenSSL::PKey::RSA.generate(3072) }
+  let_it_be_with_reload(:rsa_key) { OpenSSL::PKey::RSA.generate(3072) }
 
   let(:current_project) { nil }
   let(:current_user) { nil }
@@ -19,11 +19,20 @@ RSpec.shared_context 'container registry auth service context' do
       .execute(authentication_abilities: authentication_abilities)
   end
 
-  before do
-    allow(Gitlab.config.registry).to receive_messages(enabled: true, issuer: 'rspec', key: nil)
-    allow_next_instance_of(JSONWebToken::RSAToken) do |instance|
-      allow(instance).to receive(:key).and_return(rsa_key)
+  let(:key_file) do
+    Tempfile.create('registry-signing-key').tap do |file|
+      file.write(rsa_key.to_pem)
+      file.close
     end
+  end
+
+  before do
+    allow(Gitlab.config.registry).to receive_messages(enabled: true, issuer: 'rspec', key: key_file.path)
+  end
+
+  after do
+    ContainerRegistry::SigningToken::KEYS.delete(key_file.path)
+    FileUtils.rm_f(key_file.path)
   end
 end
 
@@ -35,6 +44,24 @@ end
 RSpec.shared_examples 'a valid token' do
   it { is_expected.to include(:token) }
   it { expect(payload).to include('access') }
+end
+
+RSpec.shared_examples 'a token with the cell claim' do
+  context 'when the instance has a cell ID' do
+    before do
+      stub_config(cell: { enabled: true, id: 36 })
+    end
+
+    it { expect(payload['c']).to eq('10') }
+  end
+
+  context 'when the instance has no cell ID' do
+    before do
+      stub_config(cell: { enabled: false, id: nil })
+    end
+
+    it { expect(payload).not_to include('c') }
+  end
 end
 
 RSpec.shared_examples 'an expirable token' do
@@ -92,7 +119,8 @@ RSpec.shared_examples 'an accessible' do
        'meta' => {
          'project_path' => project.full_path,
          'project_id' => project.id,
-         'root_namespace_id' => project.root_ancestor.id
+         'root_namespace_id' => project.root_ancestor.id,
+         'organization_id' => project.organization_id
        } }]
   end
 
@@ -173,7 +201,7 @@ RSpec.shared_examples 'logs an auth warning' do |requested_actions|
     }.compact
   end
 
-  it do
+  it 'logs a warning' do
     expect(Gitlab::AuthLogger).to receive(:warn).with(expected.merge!(log_data))
 
     subject
@@ -222,7 +250,7 @@ RSpec.shared_examples 'a container registry auth service' do
   end
 
   describe '.full_access_token' do
-    let_it_be(:project, freeze: false) { create(:project) }
+    let_it_be_with_reload(:project) { create(:project) }
 
     let(:token) { described_class.full_access_token(project.full_path) }
 
@@ -234,10 +262,11 @@ RSpec.shared_examples 'a container registry auth service' do
 
     it_behaves_like 'not a container repository factory'
     it_behaves_like 'an expirable token'
+    it_behaves_like 'a token with the cell claim'
   end
 
   describe '.pull_access_token' do
-    let_it_be(:project, freeze: false) { create(:project) }
+    let_it_be_with_reload(:project) { create(:project) }
 
     let(:token) { described_class.pull_access_token(project.full_path) }
 
@@ -248,10 +277,21 @@ RSpec.shared_examples 'a container registry auth service' do
     end
 
     it_behaves_like 'not a container repository factory'
+
+    context 'when the project belongs to its own organization' do
+      let_it_be(:organization) { create(:organization) }
+      let_it_be(:organization_project) { create(:project, organization: organization) }
+
+      let(:token) { described_class.pull_access_token(organization_project.full_path) }
+
+      it 'includes the organization id in the metadata' do
+        expect(payload['access'].first['meta']).to include('organization_id' => organization.id)
+      end
+    end
   end
 
   describe '.pull_nested_repositories_access_token' do
-    let_it_be(:project, freeze: false) { create(:project) }
+    let_it_be_with_reload(:project) { create(:project) }
     let(:name) { project.full_path }
     let(:token) { described_class.pull_nested_repositories_access_token(name) }
 
@@ -264,7 +304,8 @@ RSpec.shared_examples 'a container registry auth service' do
           'meta' => {
             'project_path' => project.full_path,
             'project_id' => project.id,
-            'root_namespace_id' => project.root_ancestor.id
+            'root_namespace_id' => project.root_ancestor.id,
+            'organization_id' => project.organization_id
           }
         },
         {
@@ -274,7 +315,8 @@ RSpec.shared_examples 'a container registry auth service' do
           'meta' => {
             'project_path' => project.full_path,
             'project_id' => project.id,
-            'root_namespace_id' => project.root_ancestor.id
+            'root_namespace_id' => project.root_ancestor.id,
+            'organization_id' => project.organization_id
           }
         }
       ]
@@ -296,7 +338,7 @@ RSpec.shared_examples 'a container registry auth service' do
   end
 
   describe '.push_pull_nested_repositories_access_token' do
-    let_it_be(:project, freeze: false) { create(:project) }
+    let_it_be_with_reload(:project) { create(:project) }
     let(:name) { project.full_path }
     let(:token) { described_class.push_pull_nested_repositories_access_token(name, project:) }
 
@@ -341,8 +383,8 @@ RSpec.shared_examples 'a container registry auth service' do
   end
 
   describe '.push_pull_move_repositories_access_token' do
-    let_it_be(:project, freeze: false) { create(:project) }
-    let_it_be(:group, freeze: false) { create(:group) }
+    let_it_be_with_reload(:project) { create(:project) }
+    let_it_be_with_reload(:group) { create(:group) }
     let(:name) { project.full_path }
     let(:token) { described_class.push_pull_move_repositories_access_token(name, group.full_path, project:) }
 
@@ -404,10 +446,11 @@ RSpec.shared_examples 'a container registry auth service' do
     it_behaves_like 'having the correct scope'
     it_behaves_like 'a valid token'
     it_behaves_like 'not a container repository factory'
+    it_behaves_like 'a token with the cell claim'
   end
 
   context 'user authorization' do
-    let_it_be(:current_user, freeze: false) { create(:user) }
+    let_it_be_with_reload(:current_user) { create(:user) }
 
     context 'for registry catalog' do
       let(:current_params) do
@@ -434,6 +477,7 @@ RSpec.shared_examples 'a container registry auth service' do
     shared_examples 'private project' do
       context 'allow to use scope-less authentication' do
         it_behaves_like 'a valid token'
+        it_behaves_like 'a token with the cell claim'
         it_behaves_like 'with auth_type'
       end
 
@@ -588,7 +632,7 @@ RSpec.shared_examples 'a container registry auth service' do
     end
 
     context 'for public project with container_registry `enabled`' do
-      let_it_be(:project, freeze: false) { create(:project, :public, :container_registry_enabled) }
+      let_it_be_with_reload(:project) { create(:project, :public, :container_registry_enabled) }
 
       context 'allow anyone to pull images' do
         let(:current_params) do
@@ -638,7 +682,7 @@ RSpec.shared_examples 'a container registry auth service' do
     end
 
     context 'for internal project with container_registry `enabled`' do
-      let_it_be(:project, freeze: false) { create(:project, :internal, :container_registry_enabled) }
+      let_it_be_with_reload(:project) { create(:project, :internal, :container_registry_enabled) }
 
       context 'for internal user' do
         context 'allow anyone to pull images' do
@@ -681,7 +725,7 @@ RSpec.shared_examples 'a container registry auth service' do
 
       context 'for external user' do
         context 'disallow anyone to pull or push images' do
-          let_it_be(:current_user, freeze: false) { create(:user, external: true) }
+          let_it_be_with_reload(:current_user) { create(:user, external: true) }
 
           let(:current_params) do
             { scopes: ["repository:#{project.full_path}:pull,push"] }
@@ -692,7 +736,7 @@ RSpec.shared_examples 'a container registry auth service' do
         end
 
         context 'disallow anyone to delete images' do
-          let_it_be(:current_user, freeze: false) { create(:user, external: true) }
+          let_it_be_with_reload(:current_user) { create(:user, external: true) }
 
           let(:current_params) do
             { scopes: ["repository:#{project.full_path}:*"] }
@@ -703,7 +747,7 @@ RSpec.shared_examples 'a container registry auth service' do
         end
 
         context 'disallow anyone to delete images since registry 2.7' do
-          let_it_be(:current_user, freeze: false) { create(:user, external: true) }
+          let_it_be_with_reload(:current_user) { create(:user, external: true) }
 
           let(:current_params) do
             { scopes: ["repository:#{project.full_path}:delete"] }
@@ -723,8 +767,8 @@ RSpec.shared_examples 'a container registry auth service' do
   end
 
   context 'delete authorized as maintainer' do
-    let_it_be(:project, freeze: false) { create(:project) }
-    let_it_be(:current_user, freeze: false) { create(:user) }
+    let_it_be_with_reload(:project) { create(:project) }
+    let_it_be_with_reload(:current_user) { create(:user) }
 
     before_all do
       project.add_maintainer(current_user)
@@ -734,8 +778,8 @@ RSpec.shared_examples 'a container registry auth service' do
   end
 
   context 'build authorized as user' do
-    let_it_be(:current_project, freeze: false) { create(:project) }
-    let_it_be(:current_user, freeze: false) { create(:user) }
+    let_it_be_with_reload(:current_project) { create(:project) }
+    let_it_be_with_reload(:current_user) { create(:user) }
 
     let(:authentication_abilities) do
       [:build_read_container_image, :build_create_container_image, :build_destroy_container_image]
@@ -798,7 +842,7 @@ RSpec.shared_examples 'a container registry auth service' do
         end
 
         context 'allow for public' do
-          let_it_be(:project, freeze: false) { create(:project, :public) }
+          let_it_be_with_reload(:project) { create(:project, :public) }
 
           it_behaves_like 'a pullable'
           it_behaves_like 'not a container repository factory'
@@ -820,7 +864,7 @@ RSpec.shared_examples 'a container registry auth service' do
           end
 
           context 'when you are owner' do
-            let_it_be(:project, freeze: false) { create(:project, namespace: current_user.namespace) }
+            let_it_be_with_reload(:project) { create(:project, namespace: current_user.namespace) }
 
             it_behaves_like 'a pullable'
             it_behaves_like 'not a container repository factory'
@@ -828,12 +872,12 @@ RSpec.shared_examples 'a container registry auth service' do
         end
 
         context 'for private' do
-          let_it_be(:project, freeze: false) { create(:project, :private) }
+          let_it_be_with_reload(:project) { create(:project, :private) }
 
           it_behaves_like 'pullable for being team member'
 
           context 'when you are admin' do
-            let_it_be(:current_user, freeze: false) { create(:admin) }
+            let_it_be_with_reload(:current_user) { create(:admin) }
 
             context 'when you are not member' do
               it_behaves_like 'an inaccessible'
@@ -850,7 +894,7 @@ RSpec.shared_examples 'a container registry auth service' do
             end
 
             context 'when you are owner' do
-              let_it_be(:project, freeze: false) { create(:project, namespace: current_user.namespace) }
+              let_it_be_with_reload(:project) { create(:project, namespace: current_user.namespace) }
 
               it_behaves_like 'a pullable'
               it_behaves_like 'not a container repository factory'
@@ -864,7 +908,7 @@ RSpec.shared_examples 'a container registry auth service' do
           it_behaves_like 'pullable for being team member'
 
           context 'when you are admin' do
-            let_it_be(:current_user, freeze: false) { create(:admin) }
+            let_it_be_with_reload(:current_user) { create(:admin) }
 
             it_behaves_like 'pullable for being team member'
           end
@@ -878,7 +922,7 @@ RSpec.shared_examples 'a container registry auth service' do
 
         context 'disallow for all' do
           context 'when you are member' do
-            let_it_be(:project, freeze: false) { create(:project, :public) }
+            let_it_be_with_reload(:project) { create(:project, :public) }
 
             before_all do
               project.add_developer(current_user)
@@ -889,7 +933,7 @@ RSpec.shared_examples 'a container registry auth service' do
           end
 
           context 'when you are owner' do
-            let_it_be(:project, freeze: false) { create(:project, :public, namespace: current_user.namespace) }
+            let_it_be_with_reload(:project) { create(:project, :public, namespace: current_user.namespace) }
 
             it_behaves_like 'an inaccessible'
             it_behaves_like 'not a container repository factory'
@@ -912,7 +956,7 @@ RSpec.shared_examples 'a container registry auth service' do
     end
 
     context 'for project that disables repository' do
-      let_it_be(:project, freeze: false) { create(:project, :public, :repository_disabled) }
+      let_it_be_with_reload(:project) { create(:project, :public, :repository_disabled) }
 
       context 'allow when pulling' do
         let(:current_params) do
@@ -926,8 +970,8 @@ RSpec.shared_examples 'a container registry auth service' do
   end
 
   context 'registry catalog browsing authorized as admin' do
-    let_it_be(:current_user, freeze: false) { create(:user, :admin) }
-    let_it_be(:project, freeze: false) { create(:project, :public) }
+    let_it_be_with_reload(:current_user) { create(:user, :admin) }
+    let_it_be_with_reload(:project) { create(:project, :public) }
 
     let(:current_params) do
       { scopes: ["registry:catalog:*"] }
@@ -937,8 +981,8 @@ RSpec.shared_examples 'a container registry auth service' do
   end
 
   context 'registry background-migrations authorized as admin' do
-    let_it_be(:current_user, freeze: false) { create(:user, :admin) }
-    let_it_be(:project, freeze: false) { create(:project, :public) }
+    let_it_be_with_reload(:current_user) { create(:user, :admin) }
+    let_it_be_with_reload(:project) { create(:project, :public) }
 
     let(:current_params) do
       { scopes: ["registry:background-migrations:*"] }
@@ -960,10 +1004,10 @@ RSpec.shared_examples 'a container registry auth service' do
   end
 
   context 'support for multiple scopes' do
-    let_it_be(:internal_project, freeze: false) { create(:project, :internal) }
-    let_it_be(:private_project, freeze: false) { create(:project, :private) }
+    let_it_be_with_reload(:internal_project) { create(:project, :internal) }
+    let_it_be_with_reload(:private_project) { create(:project, :private) }
     let_it_be_with_reload(:public_project) { create(:project, :public) }
-    let_it_be(:public_project_private_container_registry, freeze: false) do
+    let_it_be_with_reload(:public_project_private_container_registry) do
       create(:project, :public, :container_registry_private)
     end
 
@@ -979,7 +1023,7 @@ RSpec.shared_examples 'a container registry auth service' do
     end
 
     context 'user has access to all projects' do
-      let_it_be(:current_user, freeze: false) { create(:user, :admin) }
+      let_it_be_with_reload(:current_user) { create(:user, :admin) }
 
       before do
         enable_admin_mode!(current_user)
@@ -994,7 +1038,8 @@ RSpec.shared_examples 'a container registry auth service' do
               'meta' => {
                 'project_path' => internal_project.full_path,
                 'project_id' => internal_project.id,
-                'root_namespace_id' => internal_project.root_ancestor.id
+                'root_namespace_id' => internal_project.root_ancestor.id,
+                'organization_id' => internal_project.organization_id
               } },
             { 'type' => 'repository',
               'name' => private_project.full_path,
@@ -1002,7 +1047,8 @@ RSpec.shared_examples 'a container registry auth service' do
               'meta' => {
                 'project_path' => private_project.full_path,
                 'project_id' => private_project.id,
-                'root_namespace_id' => private_project.root_ancestor.id
+                'root_namespace_id' => private_project.root_ancestor.id,
+                'organization_id' => private_project.organization_id
               } },
             { 'type' => 'repository',
               'name' => public_project.full_path,
@@ -1010,7 +1056,8 @@ RSpec.shared_examples 'a container registry auth service' do
               'meta' => {
                 'project_path' => public_project.full_path,
                 'project_id' => public_project.id,
-                'root_namespace_id' => public_project.root_ancestor.id
+                'root_namespace_id' => public_project.root_ancestor.id,
+                'organization_id' => public_project.organization_id
               } },
             { 'type' => 'repository',
               'name' => public_project_private_container_registry.full_path,
@@ -1018,7 +1065,8 @@ RSpec.shared_examples 'a container registry auth service' do
               'meta' => {
                 'project_path' => public_project_private_container_registry.full_path,
                 'project_id' => public_project_private_container_registry.id,
-                'root_namespace_id' => public_project_private_container_registry.root_ancestor.id
+                'root_namespace_id' => public_project_private_container_registry.root_ancestor.id,
+                'organization_id' => public_project_private_container_registry.organization_id
               } }
           ]
         end
@@ -1026,7 +1074,7 @@ RSpec.shared_examples 'a container registry auth service' do
     end
 
     context 'user only has access to internal and public projects' do
-      let_it_be(:current_user, freeze: false) { create(:user) }
+      let_it_be_with_reload(:current_user) { create(:user) }
 
       it_behaves_like 'a browsable' do
         let(:access) do
@@ -1037,7 +1085,8 @@ RSpec.shared_examples 'a container registry auth service' do
               'meta' => {
                 'project_path' => internal_project.full_path,
                 'project_id' => internal_project.id,
-                'root_namespace_id' => internal_project.root_ancestor.id
+                'root_namespace_id' => internal_project.root_ancestor.id,
+                'organization_id' => internal_project.organization_id
               } },
             { 'type' => 'repository',
               'name' => public_project.full_path,
@@ -1045,7 +1094,8 @@ RSpec.shared_examples 'a container registry auth service' do
               'meta' => {
                 'project_path' => public_project.full_path,
                 'project_id' => public_project.id,
-                'root_namespace_id' => public_project.root_ancestor.id
+                'root_namespace_id' => public_project.root_ancestor.id,
+                'organization_id' => public_project.organization_id
               } }
           ]
         end
@@ -1064,7 +1114,8 @@ RSpec.shared_examples 'a container registry auth service' do
               'meta' => {
                 'project_path' => public_project.full_path,
                 'project_id' => public_project.id,
-                'root_namespace_id' => public_project.root_ancestor.id
+                'root_namespace_id' => public_project.root_ancestor.id,
+                'organization_id' => public_project.organization_id
               } }
           ]
         end
@@ -1096,7 +1147,7 @@ RSpec.shared_examples 'a container registry auth service' do
     end
 
     context 'for private project' do
-      let_it_be(:project, freeze: false) { create(:project, :private) }
+      let_it_be_with_reload(:project) { create(:project, :private) }
 
       let(:current_params) do
         { scopes: ["repository:#{project.full_path}:pull"] }
@@ -1187,8 +1238,8 @@ RSpec.shared_examples 'a container registry auth service' do
       end
 
       context 'for public project' do
-        let_it_be(:project, freeze: false) { create(:project, :public) }
-        let_it_be(:deploy_token, freeze: false) { create(:deploy_token, write_registry: true, projects: [project]) }
+        let_it_be_with_reload(:project) { create(:project, :public) }
+        let_it_be_with_reload(:deploy_token) { create(:deploy_token, write_registry: true, projects: [project]) }
 
         context 'when pulling' do
           it_behaves_like 'a pullable'
@@ -1206,8 +1257,8 @@ RSpec.shared_examples 'a container registry auth service' do
       end
 
       context 'for internal project' do
-        let_it_be(:project, freeze: false) { create(:project, :internal) }
-        let_it_be(:deploy_token, freeze: false) { create(:deploy_token, write_registry: true, projects: [project]) }
+        let_it_be_with_reload(:project) { create(:project, :internal) }
+        let_it_be_with_reload(:deploy_token) { create(:deploy_token, write_registry: true, projects: [project]) }
 
         context 'when pulling' do
           it_behaves_like 'a pullable'
@@ -1225,8 +1276,8 @@ RSpec.shared_examples 'a container registry auth service' do
       end
 
       context 'for private project' do
-        let_it_be(:project, freeze: false) { create(:project, :private) }
-        let_it_be(:deploy_token, freeze: false) { create(:deploy_token, write_registry: true, projects: [project]) }
+        let_it_be_with_reload(:project) { create(:project, :private) }
+        let_it_be_with_reload(:deploy_token) { create(:deploy_token, write_registry: true, projects: [project]) }
 
         context 'when pulling' do
           it_behaves_like 'a pullable'
@@ -1245,7 +1296,7 @@ RSpec.shared_examples 'a container registry auth service' do
 
       context 'for public project with private container registry' do
         let_it_be_with_reload(:project) { create(:project, :public, :container_registry_private) }
-        let_it_be(:deploy_token, freeze: false) { create(:deploy_token, write_registry: true, projects: [project]) }
+        let_it_be_with_reload(:deploy_token) { create(:deploy_token, write_registry: true, projects: [project]) }
 
         context 'when pulling' do
           it_behaves_like 'a pullable'
@@ -1263,8 +1314,8 @@ RSpec.shared_examples 'a container registry auth service' do
       end
 
       context 'for private project when the deploy key is restricted with external_authorization' do
-        let_it_be(:project, freeze: false) { create(:project, :private) }
-        let_it_be(:deploy_token, freeze: false) { create(:deploy_token, write_registry: true, projects: [project]) }
+        let_it_be_with_reload(:project) { create(:project, :private) }
+        let_it_be_with_reload(:deploy_token) { create(:deploy_token, write_registry: true, projects: [project]) }
 
         before do
           allow(Gitlab::ExternalAuthorization).to receive(:allow_deploy_tokens_and_deploy_keys?).and_return(false)
@@ -1305,7 +1356,7 @@ RSpec.shared_examples 'a container registry auth service' do
 
       context 'for public project with container registry `enabled`' do
         let_it_be_with_reload(:project) { create(:project, :public, :container_registry_enabled) }
-        let_it_be(:deploy_token, freeze: false) { create(:deploy_token, projects: [project], read_registry: false) }
+        let_it_be_with_reload(:deploy_token) { create(:deploy_token, projects: [project], read_registry: false) }
 
         context 'when pulling' do
           it_behaves_like 'a pullable'
@@ -1316,7 +1367,7 @@ RSpec.shared_examples 'a container registry auth service' do
 
       context 'for public project with container registry `private`' do
         let_it_be_with_reload(:project) { create(:project, :public, :container_registry_private) }
-        let_it_be(:deploy_token, freeze: false) { create(:deploy_token, projects: [project], read_registry: false) }
+        let_it_be_with_reload(:deploy_token) { create(:deploy_token, projects: [project], read_registry: false) }
 
         context 'when pulling' do
           it_behaves_like 'an inaccessible'
@@ -1326,8 +1377,8 @@ RSpec.shared_examples 'a container registry auth service' do
       end
 
       context 'for internal project' do
-        let_it_be(:project, freeze: false) { create(:project, :internal) }
-        let_it_be(:deploy_token, freeze: false) { create(:deploy_token, projects: [project], read_registry: false) }
+        let_it_be_with_reload(:project) { create(:project, :internal) }
+        let_it_be_with_reload(:deploy_token) { create(:deploy_token, projects: [project], read_registry: false) }
 
         context 'when pulling' do
           it_behaves_like 'an inaccessible'
@@ -1337,8 +1388,8 @@ RSpec.shared_examples 'a container registry auth service' do
       end
 
       context 'for private project' do
-        let_it_be(:project, freeze: false) { create(:project, :internal) }
-        let_it_be(:deploy_token, freeze: false) { create(:deploy_token, projects: [project], read_registry: false) }
+        let_it_be_with_reload(:project) { create(:project, :private) }
+        let_it_be_with_reload(:deploy_token) { create(:deploy_token, projects: [project], read_registry: false) }
 
         context 'when pulling' do
           it_behaves_like 'an inaccessible'
@@ -1356,7 +1407,7 @@ RSpec.shared_examples 'a container registry auth service' do
     end
 
     context 'when deploy token is not related to the project' do
-      let_it_be(:deploy_token, freeze: false) { create(:deploy_token, read_registry: false) }
+      let_it_be_with_reload(:deploy_token) { create(:deploy_token, read_registry: false) }
 
       context 'for public project with container registry `enabled`' do
         let_it_be_with_reload(:project) { create(:project, :public, :container_registry_enabled) }
@@ -1375,7 +1426,7 @@ RSpec.shared_examples 'a container registry auth service' do
       end
 
       context 'for internal project' do
-        let_it_be(:project, freeze: false) { create(:project, :internal) }
+        let_it_be_with_reload(:project) { create(:project, :internal) }
 
         context 'when pulling' do
           it_behaves_like 'an inaccessible'
@@ -1383,7 +1434,7 @@ RSpec.shared_examples 'a container registry auth service' do
       end
 
       context 'for private project' do
-        let_it_be(:project, freeze: false) { create(:project, :internal) }
+        let_it_be_with_reload(:project) { create(:project, :private) }
 
         context 'when pulling' do
           it_behaves_like 'an inaccessible'
@@ -1393,29 +1444,29 @@ RSpec.shared_examples 'a container registry auth service' do
 
     context 'when deploy token has been revoked' do
       context 'for public project with container registry `enabled`' do
-        let_it_be(:project, freeze: false) { create(:project, :public, :container_registry_enabled) }
-        let_it_be(:deploy_token, freeze: false) { create(:deploy_token, :revoked, projects: [project]) }
+        let_it_be_with_reload(:project) { create(:project, :public, :container_registry_enabled) }
+        let_it_be_with_reload(:deploy_token) { create(:deploy_token, :revoked, projects: [project]) }
 
         it_behaves_like 'a pullable'
       end
 
       context 'for public project with container registry `private`' do
-        let_it_be(:project, freeze: false) { create(:project, :public, :container_registry_private) }
-        let_it_be(:deploy_token, freeze: false) { create(:deploy_token, :revoked, projects: [project]) }
+        let_it_be_with_reload(:project) { create(:project, :public, :container_registry_private) }
+        let_it_be_with_reload(:deploy_token) { create(:deploy_token, :revoked, projects: [project]) }
 
         it_behaves_like 'an inaccessible'
       end
 
       context 'for internal project' do
-        let_it_be(:project, freeze: false) { create(:project, :internal) }
-        let_it_be(:deploy_token, freeze: false) { create(:deploy_token, :revoked, projects: [project]) }
+        let_it_be_with_reload(:project) { create(:project, :internal) }
+        let_it_be_with_reload(:deploy_token) { create(:deploy_token, :revoked, projects: [project]) }
 
         it_behaves_like 'an inaccessible'
       end
 
       context 'for private project' do
-        let_it_be(:project, freeze: false) { create(:project, :internal) }
-        let_it_be(:deploy_token, freeze: false) { create(:deploy_token, :revoked, projects: [project]) }
+        let_it_be_with_reload(:project) { create(:project, :private) }
+        let_it_be_with_reload(:deploy_token) { create(:deploy_token, :revoked, projects: [project]) }
 
         it_behaves_like 'an inaccessible'
       end
@@ -1424,12 +1475,12 @@ RSpec.shared_examples 'a container registry auth service' do
 
   context 'when the deploy token is restricted with external_authorization' do
     context 'when the authenticator is a regular user' do
-      let_it_be(:current_user, freeze: false) { create(:user) }
+      let_it_be_with_reload(:current_user) { create(:user) }
       let(:current_params) do
         { scopes: ["repository:#{project.full_path}:pull"] }
       end
 
-      let_it_be(:project, freeze: false) { create(:project, :private, :container_registry_enabled) }
+      let_it_be_with_reload(:project) { create(:project, :private, :container_registry_enabled) }
 
       before_all do
         project.add_developer(current_user)
@@ -1445,11 +1496,11 @@ RSpec.shared_examples 'a container registry auth service' do
     end
   end
 
-  context 'user authorization' do
-    let_it_be(:current_user, freeze: false) { create(:user) }
+  context 'user authorization for repository push' do
+    let_it_be_with_reload(:current_user) { create(:user) }
 
     context 'with multiple scopes' do
-      let_it_be(:project, freeze: false) { create(:project) }
+      let_it_be_with_reload(:project) { create(:project) }
 
       context 'allow developer to push images' do
         before_all do
@@ -1476,7 +1527,7 @@ RSpec.shared_examples 'a container registry auth service' do
   end
 
   context 'with a project with a path containing special characters' do
-    let_it_be(:bad_project, freeze: false) { create(:project) }
+    let_it_be_with_reload(:bad_project) { create(:project) }
 
     before_all do
       bad_project.update_attribute(:path, "#{bad_project.path}_")
@@ -1531,28 +1582,28 @@ RSpec.shared_examples 'a container registry auth service' do
   context 'with container registry protection rules' do
     using RSpec::Parameterized::TableSyntax
 
-    let_it_be(:current_project, freeze: false) { create(:project) }
-    let_it_be(:project, freeze: false) { current_project }
+    let_it_be_with_reload(:current_project) { create(:project) }
+    let_it_be_with_reload(:project) { current_project }
 
-    let_it_be(:container_repository_path, freeze: false) { current_project.full_path }
-    let_it_be(:container_repository_path_pattern_no_match, freeze: false) { "#{container_repository_path}_no_match" }
+    let_it_be_with_reload(:container_repository_path) { current_project.full_path }
+    let_it_be_with_reload(:container_repository_path_pattern_no_match) { "#{container_repository_path}_no_match" }
 
     let_it_be_with_reload(:container_registry_protection_rule) do
       create(:container_registry_protection_rule, project: current_project,
         repository_path_pattern: container_repository_path)
     end
 
-    let_it_be(:project_developer, freeze: false) { create(:user, developer_of: current_project) }
-    let_it_be(:project_maintainer, freeze: false) { create(:user, maintainer_of: current_project) }
-    let_it_be(:project_owner, freeze: false) { current_project.owner }
-    let_it_be(:instance_admin, freeze: false) { create(:admin) }
+    let_it_be_with_reload(:project_developer) { create(:user, developer_of: current_project) }
+    let_it_be_with_reload(:project_maintainer) { create(:user, maintainer_of: current_project) }
+    let_it_be_with_reload(:project_owner) { current_project.owner }
+    let_it_be_with_reload(:instance_admin) { create(:admin) }
 
     let(:current_params) { { scopes: ["repository:#{container_repository_path}:push"] } }
 
     shared_examples 'a protected container repository' do
       it_behaves_like 'a forbidden'
 
-      it do
+      it 'returns a denied error' do
         is_expected.to include errors: [include(code: "DENIED",
           message: 'Pushing to protected repository path forbidden')]
       end
@@ -1586,7 +1637,7 @@ RSpec.shared_examples 'a container registry auth service' do
     end
 
     context 'with different scopes and actions' do
-      let_it_be(:current_user, freeze: false) { project_maintainer }
+      let_it_be_with_reload(:current_user) { project_maintainer }
 
       before_all do
         container_registry_protection_rule.update!(minimum_access_level_for_push: :owner)
@@ -1607,7 +1658,7 @@ RSpec.shared_examples 'a container registry auth service' do
     end
 
     context 'for deploy tokens' do
-      let_it_be(:deploy_token, freeze: false) do
+      let_it_be_with_reload(:deploy_token) do
         create(:deploy_token, write_registry: true, projects: [current_project])
       end
 
@@ -1657,7 +1708,7 @@ RSpec.shared_examples 'a container registry auth service' do
       end
 
       context 'when current_user is a deploy token' do
-        let_it_be(:deploy_token, freeze: false) do
+        let_it_be_with_reload(:deploy_token) do
           create(:deploy_token, write_registry: true, projects: [current_project])
         end
 
@@ -1726,7 +1777,7 @@ RSpec.shared_examples 'a container registry auth service' do
       end
 
       context 'when current_user is a deploy token' do
-        let_it_be(:deploy_token, freeze: false) do
+        let_it_be_with_reload(:deploy_token) do
           create(:deploy_token, write_registry: true, projects: [current_project])
         end
 
@@ -1752,14 +1803,14 @@ RSpec.shared_examples 'a container registry auth service' do
   end
 
   context 'with protected tags' do
-    let_it_be(:current_project, freeze: false) { create(:project) }
-    let_it_be(:container_repository_path, freeze: false) { current_project.full_path }
-    let_it_be(:project_developer, freeze: false) { create(:user, developer_of: current_project) }
-    let_it_be(:project_maintainer, freeze: false) { create(:user, maintainer_of: current_project) }
-    let_it_be(:project_owner, freeze: false) { current_project.owner }
-    let_it_be(:instance_admin, freeze: false) { create(:admin) }
+    let_it_be_with_reload(:current_project) { create(:project) }
+    let_it_be_with_reload(:container_repository_path) { current_project.full_path }
+    let_it_be_with_reload(:project_developer) { create(:user, developer_of: current_project) }
+    let_it_be_with_reload(:project_maintainer) { create(:user, maintainer_of: current_project) }
+    let_it_be_with_reload(:project_owner) { current_project.owner }
+    let_it_be_with_reload(:instance_admin) { create(:admin) }
 
-    let_it_be(:rules, freeze: false) do
+    let_it_be_with_reload(:rules) do
       [
         create(:container_registry_protection_tag_rule,
           project: current_project,
@@ -1853,21 +1904,15 @@ RSpec.shared_examples 'a container registry auth service' do
     end
   end
 
-  context 'with organization read-only mode enforcement' do
-    let_it_be(:organization, freeze: false) { create(:organization) }
-    let_it_be(:project, freeze: false) { create(:project, organization: organization) }
-    let_it_be(:current_user, freeze: false) { create(:user, maintainer_of: project) }
+  context 'with organization maintenance mode enforcement' do
+    let_it_be_with_reload(:organization) { create(:organization) }
+    let_it_be_with_reload(:project) { create(:project, organization: organization) }
+    let_it_be_with_reload(:current_user) { create(:user, maintainer_of: project) }
 
     let(:current_params) { { scopes: ["repository:#{project.full_path}:push,pull"] } }
 
-    context 'when the organization_read_only_enforcement feature flag is disabled' do
-      before do
-        stub_feature_flags(organization_read_only_enforcement: false)
-        organization.reload.start_read_only(read_only_reason: 'migration')
-        organization.confirm_read_only
-      end
-
-      it 'allows write actions even when the organization is read-only' do
+    context 'when the organization is active' do
+      it 'allows both pull and push' do
         is_expected.to include(:token)
         expect(payload['access']).to contain_exactly(
           include('actions' => contain_exactly('pull', 'push'))
@@ -1875,181 +1920,98 @@ RSpec.shared_examples 'a container registry auth service' do
       end
     end
 
-    context 'when the organization_read_only_enforcement feature flag is enabled' do
+    context 'when the organization is in maintenance state' do
       before do
-        stub_feature_flags(organization_read_only_enforcement: true)
+        organization.reload.start_maintenance(maintenance_reason: 'migration')
+        organization.confirm_maintenance
       end
 
-      context 'when the organization is active' do
-        it 'allows both pull and push' do
-          is_expected.to include(:token)
-          expect(payload['access']).to contain_exactly(
-            include('actions' => contain_exactly('pull', 'push'))
-          )
-        end
+      it_behaves_like 'an inaccessible'
+      it_behaves_like 'logs an auth warning', %w[push pull]
+
+      context 'when requesting push only' do
+        let(:current_params) { { scopes: ["repository:#{project.full_path}:push"] } }
+
+        it_behaves_like 'an inaccessible'
+        it_behaves_like 'not a container repository factory'
+        it_behaves_like 'logs an auth warning', ['push']
       end
 
-      context 'when the organization is in read_only state' do
-        before do
-          organization.reload.start_read_only(read_only_reason: 'migration')
-          organization.confirm_read_only
-        end
+      context 'when requesting delete' do
+        let(:current_params) { { scopes: ["repository:#{project.full_path}:delete"] } }
 
-        it 'allows pull but denies push' do
-          is_expected.to include(:token)
-          expect(payload['access']).to contain_exactly(
-            include('actions' => ['pull'])
-          )
-        end
-
-        context 'when requesting push only' do
-          let(:current_params) { { scopes: ["repository:#{project.full_path}:push"] } }
-
-          it_behaves_like 'an inaccessible'
-          it_behaves_like 'not a container repository factory'
-          it_behaves_like 'logs an auth warning', ['push']
-        end
-
-        context 'when requesting delete' do
-          let(:current_params) { { scopes: ["repository:#{project.full_path}:delete"] } }
-
-          it_behaves_like 'an inaccessible'
-          it_behaves_like 'not a container repository factory'
-          it_behaves_like 'logs an auth warning', ['delete']
-        end
-
-        context 'when requesting wildcard (*)' do
-          let(:current_params) { { scopes: ["repository:#{project.full_path}:*"] } }
-
-          it_behaves_like 'an inaccessible'
-          it_behaves_like 'not a container repository factory'
-          it_behaves_like 'logs an auth warning', ['*']
-        end
-
-        context 'when requesting pull only' do
-          let(:current_params) { { scopes: ["repository:#{project.full_path}:pull"] } }
-
-          it_behaves_like 'a pullable'
-          it_behaves_like 'not a container repository factory'
-        end
+        it_behaves_like 'an inaccessible'
+        it_behaves_like 'not a container repository factory'
+        it_behaves_like 'logs an auth warning', ['delete']
       end
 
-      context 'when the organization is in read_only_initialization state' do
-        before do
-          organization.reload.start_read_only(read_only_reason: 'migration')
-        end
+      context 'when requesting wildcard (*)' do
+        let(:current_params) { { scopes: ["repository:#{project.full_path}:*"] } }
 
-        it 'allows pull but denies push' do
-          is_expected.to include(:token)
-          expect(payload['access']).to contain_exactly(
-            include('actions' => ['pull'])
-          )
-        end
-
-        context 'when requesting push only' do
-          let(:current_params) { { scopes: ["repository:#{project.full_path}:push"] } }
-
-          it_behaves_like 'an inaccessible'
-          it_behaves_like 'not a container repository factory'
-          it_behaves_like 'logs an auth warning', ['push']
-        end
-
-        context 'when requesting delete' do
-          let(:current_params) { { scopes: ["repository:#{project.full_path}:delete"] } }
-
-          it_behaves_like 'an inaccessible'
-          it_behaves_like 'not a container repository factory'
-          it_behaves_like 'logs an auth warning', ['delete']
-        end
-
-        context 'when requesting wildcard (*)' do
-          let(:current_params) { { scopes: ["repository:#{project.full_path}:*"] } }
-
-          it_behaves_like 'an inaccessible'
-          it_behaves_like 'not a container repository factory'
-          it_behaves_like 'logs an auth warning', ['*']
-        end
-
-        context 'when requesting pull only' do
-          let(:current_params) { { scopes: ["repository:#{project.full_path}:pull"] } }
-
-          it_behaves_like 'a pullable'
-          it_behaves_like 'not a container repository factory'
-        end
+        it_behaves_like 'an inaccessible'
+        it_behaves_like 'not a container repository factory'
+        it_behaves_like 'logs an auth warning', ['*']
       end
 
-      context 'when the project belongs to the default organization' do
-        let_it_be(:default_org) { create(:organization, :default) } # rubocop:disable Gitlab/RSpec/AvoidCreateDefaultOrganization -- required to test default organization is never read-only
-        let_it_be(:default_project, freeze: false) { create(:project, organization: default_org) }
-        let_it_be(:default_user, freeze: false) { create(:user, maintainer_of: default_project) }
+      context 'when requesting pull only' do
+        let(:current_params) { { scopes: ["repository:#{project.full_path}:pull"] } }
 
-        let(:current_user) { default_user }
-        let(:current_params) { { scopes: ["repository:#{default_project.full_path}:push,pull"] } }
-
-        it 'allows both pull and push (default org is never read-only)' do
-          is_expected.to include(:token)
-          expect(payload['access']).to contain_exactly(
-            include('actions' => contain_exactly('pull', 'push'))
-          )
-        end
-      end
-
-      context 'when the project has no organization' do
-        before do
-          allow_next_found_instance_of(Project) do |found_project|
-            allow(found_project).to receive(:organization).and_return(nil)
-          end
-        end
-
-        it 'allows pull but denies push (fails closed on unresolvable organization)' do
-          is_expected.to include(:token)
-          expect(payload['access']).to contain_exactly(
-            include('actions' => ['pull'])
-          )
-        end
-
-        context 'when requesting push only' do
-          let(:current_params) { { scopes: ["repository:#{project.full_path}:push"] } }
-
-          it_behaves_like 'an inaccessible'
-          it_behaves_like 'not a container repository factory'
-          it_behaves_like 'logs an auth warning', ['push']
-        end
-
-        context 'when requesting delete' do
-          let(:current_params) { { scopes: ["repository:#{project.full_path}:delete"] } }
-
-          it_behaves_like 'an inaccessible'
-          it_behaves_like 'not a container repository factory'
-          it_behaves_like 'logs an auth warning', ['delete']
-        end
-
-        context 'when requesting wildcard (*)' do
-          let(:current_params) { { scopes: ["repository:#{project.full_path}:*"] } }
-
-          it_behaves_like 'an inaccessible'
-          it_behaves_like 'not a container repository factory'
-          it_behaves_like 'logs an auth warning', ['*']
-        end
-
-        context 'when requesting pull only' do
-          let(:current_params) { { scopes: ["repository:#{project.full_path}:pull"] } }
-
-          it_behaves_like 'a pullable'
-          it_behaves_like 'not a container repository factory'
-        end
+        it_behaves_like 'an inaccessible'
+        it_behaves_like 'not a container repository factory'
+        it_behaves_like 'logs an auth warning', ['pull']
       end
     end
 
-    context 'when the project has no organization and the feature flag is disabled' do
+    context 'when the organization is in maintenance_initialization state' do
       before do
-        stub_feature_flags(organization_read_only_enforcement: false)
-        allow_next_found_instance_of(Project) do |found_project|
-          allow(found_project).to receive(:organization).and_return(nil)
-        end
+        organization.reload.start_maintenance(maintenance_reason: 'migration')
       end
 
-      it 'allows both pull and push (enforcement is a no-op)' do
+      it_behaves_like 'an inaccessible'
+      it_behaves_like 'logs an auth warning', %w[push pull]
+
+      context 'when requesting push only' do
+        let(:current_params) { { scopes: ["repository:#{project.full_path}:push"] } }
+
+        it_behaves_like 'an inaccessible'
+        it_behaves_like 'not a container repository factory'
+        it_behaves_like 'logs an auth warning', ['push']
+      end
+
+      context 'when requesting delete' do
+        let(:current_params) { { scopes: ["repository:#{project.full_path}:delete"] } }
+
+        it_behaves_like 'an inaccessible'
+        it_behaves_like 'not a container repository factory'
+        it_behaves_like 'logs an auth warning', ['delete']
+      end
+
+      context 'when requesting wildcard (*)' do
+        let(:current_params) { { scopes: ["repository:#{project.full_path}:*"] } }
+
+        it_behaves_like 'an inaccessible'
+        it_behaves_like 'not a container repository factory'
+        it_behaves_like 'logs an auth warning', ['*']
+      end
+
+      context 'when requesting pull only' do
+        let(:current_params) { { scopes: ["repository:#{project.full_path}:pull"] } }
+
+        it_behaves_like 'an inaccessible'
+        it_behaves_like 'not a container repository factory'
+        it_behaves_like 'logs an auth warning', ['pull']
+      end
+    end
+
+    context 'when the project belongs to the default organization' do
+      let_it_be(:default_org) { create(:organization, :default) } # rubocop:disable Gitlab/RSpec/AvoidCreateDefaultOrganization -- required to test default organization is never in maintenance
+      let_it_be_with_reload(:default_project) { create(:project, organization: default_org) }
+      let_it_be_with_reload(:default_user) { create(:user, maintainer_of: default_project) }
+
+      let(:current_user) { default_user }
+      let(:current_params) { { scopes: ["repository:#{default_project.full_path}:push,pull"] } }
+
+      it 'allows both pull and push (default org is never in maintenance)' do
         is_expected.to include(:token)
         expect(payload['access']).to contain_exactly(
           include('actions' => contain_exactly('pull', 'push'))

@@ -1,7 +1,7 @@
 ---
 stage: Security Risk Management
 group: Security Platform Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: GitLab에서 그룹 보안 설정을 업데이트합니다. 그룹 내의 모든 프로젝트에 대해 비밀 푸시 보호 및 기타 보안 정책을 구성합니다.
 title: 그룹 보안 설정 API
 ---

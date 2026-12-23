@@ -2,12 +2,11 @@ import $ from 'jquery';
 import { defer } from 'lodash-es';
 import { NO_SCROLL_TO_HASH_CLASS } from '~/lib/utils/constants';
 import { getScrollingElement } from '~/lib/utils/panels';
-import { contentTop } from './common_utils';
+import { contentTop, isModifierKey } from './common_utils';
 
-const getScrollBehavior = (behavior = 'smooth') => {
+/** Returns `auto` instead of `smooth` when the user prefers reduced motion. */
+export const getScrollBehavior = (behavior = 'smooth') => {
   if (behavior === 'smooth' && window.matchMedia(`(prefers-reduced-motion: reduce)`).matches) {
-    // Check if user prefers reduced motion, return 'auto' if true, otherwise return 'smooth'.
-    // This helps support accessibility preferences for users who experience motion sickness.
     return 'auto';
   }
   return behavior;
@@ -124,13 +123,19 @@ export const scrollToElement = (element, options = {}) => {
  * @param {PointerEvent} event Link click event
  */
 export const preventScrollToFragment = (event) => {
+  // Leave clicks that open the link elsewhere (new tab, new window, download) to the browser
+  if (event.button || isModifierKey(event)) return;
   const link = event.target.closest('a[href]');
   if (!link?.hash) return;
-  if (link.href.split('#')[0] !== window.location.href.split('#')[0]) return;
-  event.preventDefault();
+  const linkUrl = new URL(link.href);
+  // Query params are ignored on purpose: diff line links carry linked file params so that the
+  // copied URL opens that file, but the fragment still points at a row on the current page.
+  if (linkUrl.origin !== window.location.origin || linkUrl.pathname !== window.location.pathname)
+    return;
   const hash = link.hash.slice(1);
   const target = document.getElementById(hash);
   if (!target) return;
+  event.preventDefault();
   target.classList.add(NO_SCROLL_TO_HASH_CLASS);
   const { scrollLeft, scrollTop } = getScrollingElement(link);
   // replaceHistory won't highlight the element

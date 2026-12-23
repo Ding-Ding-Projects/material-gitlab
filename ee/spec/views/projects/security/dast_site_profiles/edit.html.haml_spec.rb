@@ -2,8 +2,8 @@
 
 require 'spec_helper'
 
-RSpec.describe "projects/security/dast_site_profiles/edit", type: :view do
-  let_it_be(:site_profile) { create(:dast_site_profile) }
+RSpec.describe "projects/security/dast_site_profiles/edit" do
+  let(:site_profile) { build_stubbed(:dast_site_profile) }
 
   before do
     assign(:project, site_profile.project)
@@ -12,7 +12,7 @@ RSpec.describe "projects/security/dast_site_profiles/edit", type: :view do
   end
 
   it 'renders Vue app root' do
-    expect(rendered).to have_selector('.js-dast-site-profile-form')
+    expect(rendered).to have_css('.js-dast-site-profile-form')
   end
 
   it 'passes project\'s full path' do

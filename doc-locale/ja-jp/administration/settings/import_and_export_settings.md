@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Import
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 gitlab_dedicated: yes
 title: インポートとエクスポートの設定
 description: "インポートソース、エクスポートの制限、ファイルサイズ、ユーザーマッピング、プレースホルダユーザーの設定を、GitLab Self-Managedインスタンスで構成します。"
@@ -156,7 +156,7 @@ GitLabでのエクスポート時の最大ファイルサイズを変更する�
 
 ## 最大インポートサイズ {#max-import-size}
 
-GitLabでのインポート時の最大ファイルサイズを変更するには、次の手順に従います。
+GitLabでのインポート時の最大ファイルサイズを変更するには、次の手順に従います:
 
 1. 右上隅で、**管理者**を選択します。
 1. **設定** > **一般**を選択します。
@@ -179,7 +179,7 @@ GitLab.comのリポジトリサイズの制限については、[アカウント
 
 デフォルトでは、外部オブジェクトストレージ（AWSなど）からインポートできるリモートファイルの最大サイズは10 GiBです。
 
-この設定を変更するには、次の手順に従います。
+この設定を変更するには、次の手順に従います:
 
 1. 右上隅で、**管理者**を選択します。
 1. **設定** > **一般**を選択します。
@@ -196,7 +196,7 @@ GitLab.comのリポジトリサイズの制限については、[アカウント
 
 デフォルトでは、直接転送によりインポートできるダウンロードファイルの最大サイズは5 GiBです。
 
-この設定を変更するには、次の手順に従います。
+この設定を変更するには、次の手順に従います:
 
 1. 右上隅で、**管理者**を選択します。
 1. **設定** > **一般**を選択します。
@@ -220,7 +220,7 @@ GitLab.comのリポジトリサイズの制限については、[アカウント
 Decompressed archive size validation failed.
 ```
 
-この設定を変更するには、次の手順に従います。
+この設定を変更するには、次の手順に従います:
 
 1. 右上隅で、**管理者**を選択します。
 1. **設定** > **一般**を選択します。
@@ -265,7 +265,7 @@ GitLabでのインポートの最大解凍ファイルサイズを変更する�
 - GitHubインポーター: 1,000
 - Bitbucket CloudおよびBitbucket Serverインポーター: 100。Bitbucketインポーターについては、適切なデフォルト値がまだ決定されていないため、制限が低めに設定されています。そのため、インスタンス管理者はより高い制限を試すことが推奨されます。
 
-この設定を変更するには、次の手順に従います。
+この設定を変更するには、次の手順に従います:
 
 1. 右上隅で、**管理者**を選択します。
 1. **設定** > **一般**を選択します。

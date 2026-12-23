@@ -67,11 +67,11 @@ RSpec.describe Groups::ProtectedBranchesController, feature_category: :source_co
     describe 'creates the protected branch rule' do
       let(:headers) { {} }
 
-      subject { post collection_path, params: create_params, headers: headers }
+      subject(:create_protected_branch) { post collection_path, params: create_params, headers: headers }
 
       context 'when format :html' do
         it 'added record and response :found' do
-          expect { subject }.to change { ProtectedBranch.count }.by(1)
+          expect { create_protected_branch }.to change { ProtectedBranch.count }.by(1)
           expect(response).to have_gitlab_http_status(:found)
         end
       end
@@ -80,9 +80,25 @@ RSpec.describe Groups::ProtectedBranchesController, feature_category: :source_co
         let(:headers) { { "ACCEPT" => "application/json" } }
 
         it 'added record and response :ok' do
-          expect { subject }.to change { ProtectedBranch.count }.by(1)
+          expect { create_protected_branch }.to change { ProtectedBranch.count }.by(1)
           expect(response).to have_gitlab_http_status(:ok)
         end
+      end
+    end
+
+    describe 'the HTML redirect target' do
+      it 'anchors on the section named by update_section' do
+        post collection_path, params: create_params.merge(update_section: 'js-protected-branches-settings')
+
+        expect(response).to redirect_to(
+          group_settings_repository_path(group, anchor: 'js-protected-branches-settings')
+        )
+      end
+
+      it 'omits the anchor when update_section is absent' do
+        post collection_path, params: create_params
+
+        expect(response).to redirect_to(group_settings_repository_path(group))
       end
     end
 
@@ -100,7 +116,7 @@ RSpec.describe Groups::ProtectedBranchesController, feature_category: :source_co
       end
     end
 
-    context 'with custom_roles_for_protected_branches feature flag enabled' do
+    context 'with custom roles licensed' do
       let_it_be(:member_role) { create(:member_role, namespace: group) }
 
       before do
@@ -123,6 +139,36 @@ RSpec.describe Groups::ProtectedBranchesController, feature_category: :source_co
         expect(branch.push_access_levels.first.member_role_id).to eq(member_role.id)
         expect(branch.merge_access_levels.first.member_role_id).to eq(member_role.id)
         expect(response).to have_gitlab_http_status(:found)
+      end
+    end
+
+    describe 'code_owner_approval_required' do
+      let(:create_params) do
+        {
+          protected_branch: { name: 'protected_branch', code_owner_approval_required: true }
+            .merge(access_level_params)
+        }
+      end
+
+      context 'when the group is licensed for it' do
+        before do
+          stub_licensed_features(group_protected_branches: true, code_owner_approval_required: true)
+        end
+
+        it 'persists the attribute' do
+          post collection_path, params: create_params
+
+          expect(ProtectedBranch.last.read_attribute(:code_owner_approval_required)).to be(true)
+        end
+      end
+
+      context 'when the group is not licensed for it' do
+        # The model getter masks the column while unlicensed, so assert on the raw value.
+        it 'filters the attribute out' do
+          post collection_path, params: create_params
+
+          expect(ProtectedBranch.last.read_attribute(:code_owner_approval_required)).to be(false)
+        end
       end
     end
   end
@@ -158,7 +204,7 @@ RSpec.describe Groups::ProtectedBranchesController, feature_category: :source_co
       end
     end
 
-    context 'with custom_roles_for_protected_branches feature flag enabled' do
+    context 'with custom roles licensed' do
       let_it_be(:member_role) { create(:member_role, namespace: group) }
 
       let(:protected_branch) do
@@ -221,6 +267,31 @@ RSpec.describe Groups::ProtectedBranchesController, feature_category: :source_co
         include_examples 'prevents update of protected branch'
       end
     end
+
+    describe 'code_owner_approval_required' do
+      let(:update_params) { { protected_branch: { code_owner_approval_required: true } } }
+
+      context 'when the group is licensed for it' do
+        before do
+          stub_licensed_features(group_protected_branches: true, code_owner_approval_required: true)
+        end
+
+        it 'persists the attribute' do
+          patch member_path, params: update_params
+
+          expect(protected_branch.reload.read_attribute(:code_owner_approval_required)).to be(true)
+        end
+      end
+
+      context 'when the group is not licensed for it' do
+        # The model getter masks the column while unlicensed, so assert on the raw value.
+        it 'filters the attribute out' do
+          patch member_path, params: update_params
+
+          expect(protected_branch.reload.read_attribute(:code_owner_approval_required)).to be(false)
+        end
+      end
+    end
   end
 
   describe "DELETE #destroy" do
@@ -233,7 +304,7 @@ RSpec.describe Groups::ProtectedBranchesController, feature_category: :source_co
 
     context 'when a policy restricts rule deletion' do
       before do
-        disallow(:destroy_protected_branch, an_instance_of(ProtectedBranch))
+        disallow(:delete_protected_branch, an_instance_of(ProtectedBranch))
       end
 
       it "prevents deletion of the protected branch rule" do

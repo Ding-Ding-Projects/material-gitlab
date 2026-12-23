@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Llm::Chain::Tools::IssueReader::Executor, feature_category: :duo_chat do
+RSpec.describe Gitlab::Llm::Chain::Tools::IssueReader::Executor, feature_category: :chat_engine do
   RSpec.shared_examples 'success response' do
     it 'returns success response' do
       ai_request = double
@@ -36,10 +36,6 @@ RSpec.describe Gitlab::Llm::Chain::Tools::IssueReader::Executor, feature_categor
   describe '#name' do
     it 'returns tool name' do
       expect(described_class::NAME).to eq('IssueReader')
-    end
-
-    it 'returns tool human name' do
-      expect(described_class::HUMAN_NAME).to eq('Issue Search')
     end
   end
 
@@ -158,7 +154,9 @@ RSpec.describe Gitlab::Llm::Chain::Tools::IssueReader::Executor, feature_categor
         end
 
         context 'when issue mistaken with an MR' do
-          let_it_be(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
+          let_it_be(:merge_request) do
+            create(:merge_request, :skip_diff_creation, source_project: project, target_project: project)
+          end
 
           let(:ai_response) { "current\", \"ResourceIdentifier\": \"current\"}" }
 

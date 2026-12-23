@@ -82,7 +82,7 @@ RSpec.describe Packages::Pypi::Package, :aggregate_failures, feature_category: :
 
   describe 'scopes' do
     describe '.with_normalized_pypi_name' do
-      let_it_be(:pypi_package) { create(:pypi_package, name: 'Foo.bAr---BAZ_buz') }
+      let_it_be(:pypi_package) { create(:pypi_package, without_package_files: true, name: 'Foo.bAr---BAZ_buz') }
 
       subject { described_class.with_normalized_pypi_name('foo-bar-baz-buz') }
 
@@ -90,7 +90,7 @@ RSpec.describe Packages::Pypi::Package, :aggregate_failures, feature_category: :
     end
 
     describe '.preload_pypi_metadatum' do
-      let_it_be(:pypi_package) { create(:pypi_package) }
+      let_it_be(:pypi_package) { create(:pypi_package, without_package_files: true) }
 
       subject(:packages) { described_class.preload_pypi_metadatum }
 
@@ -114,7 +114,7 @@ RSpec.describe Packages::Pypi::Package, :aggregate_failures, feature_category: :
   end
 
   describe '#normalized_pypi_name' do
-    let_it_be_with_reload(:package) { create(:pypi_package) }
+    let_it_be_with_reload(:package) { create(:pypi_package, without_package_files: true) }
 
     subject { package.normalized_pypi_name }
 

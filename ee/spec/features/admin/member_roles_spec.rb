@@ -28,7 +28,7 @@ RSpec.describe 'Instance-level Member Roles', feature_category: :permissions do
     page.find('label', text: 'Manage vulnerabilities').click
 
     click_button s_('MemberRole|Create role')
-    expect(page).to have_content(name)
+    expect(page).to have_text(name)
   end
 
   shared_examples 'creates a new custom role' do
@@ -39,7 +39,7 @@ RSpec.describe 'Instance-level Member Roles', feature_category: :permissions do
 
       expect(created_member_role).not_to be_nil
 
-      expect(page).to have_content("#{created_member_role.name} Custom member role #{created_member_role.description}")
+      expect(page).to have_text("#{created_member_role.name} Custom member role #{created_member_role.description}")
     end
   end
 
@@ -55,7 +55,7 @@ RSpec.describe 'Instance-level Member Roles', feature_category: :permissions do
 
         wait_for_requests
 
-        expect(page).to have_content(s_('MemberRole|Role successfully deleted.'))
+        expect(page).to have_text(s_('MemberRole|Role successfully deleted.'))
       end
     end
 
@@ -93,11 +93,7 @@ RSpec.describe 'Instance-level Member Roles', feature_category: :permissions do
       end
     end
 
-    context 'when on SaaS' do
-      before do
-        stub_saas_features(gitlab_com_subscriptions: true)
-      end
-
+    context 'when on SaaS', :saas_gitlab_com_subscriptions do
       it 'renders the page' do
         visit admin_application_settings_roles_and_permissions_path
 

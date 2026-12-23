@@ -5,6 +5,8 @@ module Mutations
     class RevertToDetected < BaseMutation
       graphql_name 'VulnerabilityRevertToDetected'
 
+      authorize :revert_vulnerability
+
       authorize_granular_token permissions: :revert_vulnerability,
         boundary_argument: :id, boundary: :project,
         boundary_type: :project

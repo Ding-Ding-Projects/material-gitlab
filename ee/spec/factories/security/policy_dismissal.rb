@@ -2,7 +2,7 @@
 
 FactoryBot.define do
   factory :policy_dismissal, class: 'Security::PolicyDismissal' do
-    project
+    project { merge_request&.project || association(:project) }
     merge_request
     security_policy
     user

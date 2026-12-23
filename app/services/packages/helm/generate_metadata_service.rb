@@ -42,7 +42,7 @@ module Packages
         result = Hash.new { |h, k| h[k] = [] }
 
         packages.each_batch(of: PACKAGES_BATCH_SIZE) do |chunk_packages|
-          most_recent_package_files(chunk_packages).each do |package_file|
+          most_recent_package_files(chunk_packages.helm.installable).each do |package_file|
             name = package_file.helm_metadata['name']
             result[name] << package_file.helm_metadata.merge({
               'created' => package_file.created_at.utc.strftime('%Y-%m-%dT%H:%M:%S.%NZ'),

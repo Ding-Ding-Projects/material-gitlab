@@ -1,6 +1,5 @@
 import { GlAlert } from '@gitlab/ui';
 import waitForPromises from 'helpers/wait_for_promises';
-import { SkipReason, itSkipVue3 } from 'helpers/vue3_conditional';
 import { visitUrl } from '~/lib/utils/url_utility';
 import AiCatalogItemShow from 'ee/ai/catalog/pages/ai_catalog_item_show.vue';
 import AiCatalogItemEdit from 'ee/ai/catalog/pages/ai_catalog_item_edit.vue';
@@ -41,6 +40,11 @@ const createVersionProp = ({
   setActiveVersionKey,
 });
 
+jest.mock('~/lib/utils/common_utils', () => ({
+  ...jest.requireActual('~/lib/utils/common_utils'),
+  isLoggedIn: jest.fn().mockReturnValue(true),
+}));
+
 describe('Agent — version pinning integration', () => {
   const LATEST_PROMPT = 'latest-version-prompt';
   const PINNED_PROMPT = 'pinned-version-prompt';
@@ -80,7 +84,11 @@ describe('Agent — version pinning integration', () => {
         activeVersionKey: VERSION_PINNED,
         baseVersionKey: VERSION_PINNED,
       });
-      const { wrapper } = mountShow({ provide: PROJECT_PROVIDE, agent: projectAgent, versionProp });
+      const { wrapper } = await mountShow({
+        provide: PROJECT_PROVIDE,
+        agent: projectAgent,
+        versionProp,
+      });
       await waitForPromises();
 
       expect(wrapper.text()).toContain(PINNED_PROMPT);
@@ -93,7 +101,11 @@ describe('Agent — version pinning integration', () => {
         activeVersionKey: VERSION_PINNED_GROUP,
         baseVersionKey: VERSION_PINNED_GROUP,
       });
-      const { wrapper } = mountShow({ provide: GROUP_PROVIDE, agent: groupAgent, versionProp });
+      const { wrapper } = await mountShow({
+        provide: GROUP_PROVIDE,
+        agent: groupAgent,
+        versionProp,
+      });
       await waitForPromises();
 
       expect(wrapper.text()).toContain(GROUP_PINNED_PROMPT);
@@ -106,7 +118,11 @@ describe('Agent — version pinning integration', () => {
         activeVersionKey: VERSION_LATEST,
         baseVersionKey: VERSION_LATEST,
       });
-      const { wrapper } = mountShow({ provide: EXPLORE_PROVIDE, agent: exploreAgent, versionProp });
+      const { wrapper } = await mountShow({
+        provide: EXPLORE_PROVIDE,
+        agent: exploreAgent,
+        versionProp,
+      });
       await waitForPromises();
 
       expect(wrapper.text()).toContain(LATEST_PROMPT);
@@ -137,8 +153,10 @@ describe('Agent — version pinning integration', () => {
         activeVersionKey: VERSION_PINNED,
         baseVersionKey: VERSION_PINNED,
       });
-      const { wrapper } = mountEdit({ versionProp });
+      const { wrapper, router } = await mountEdit({ versionProp });
       await waitForPromises();
+
+      expect(router.currentRoute.name).toBe(ROUTE_PRESETS.agentEdit.name);
 
       const alerts = findAlerts(wrapper);
       expect(alerts.wrappers.some((a) => a.text().includes('edit only the latest version'))).toBe(
@@ -152,7 +170,7 @@ describe('Agent — version pinning integration', () => {
         activeVersionKey: VERSION_LATEST,
         baseVersionKey: VERSION_LATEST,
       });
-      const { wrapper } = mountEdit({ versionProp });
+      const { wrapper } = await mountEdit({ versionProp });
       await waitForPromises();
 
       const alerts = findAlerts(wrapper);
@@ -177,63 +195,43 @@ describe('Agent — version pinning integration', () => {
     const findSystemPromptTextArea = (wrapper) =>
       wrapper.findByTestId('agent-form-textarea-system-prompt');
 
-    // Vue Router 4 navigation is async — $route.params.id is undefined
-    // in created() until the initial navigation completes. See linked issue.
-    const vue3Skip = (name) =>
-      new SkipReason({
-        name,
-        reason:
-          'Vue Router 4 resolves navigation async — $route.params.id is undefined in created()',
-        issue: 'https://gitlab.com/gitlab-org/gitlab/-/issues/593908',
+    it('pre-fills system prompt from project pinned version on project namespace', async () => {
+      const { wrapper, router } = await mountDuplicate({
+        provide: { ...PROJECT_PROVIDE, isGlobalNamespace: false },
+        agent: projectAgent,
       });
+      await waitForPromises();
 
-    itSkipVue3(
-      vue3Skip('pre-fills system prompt from project pinned version on project namespace'),
-      async () => {
-        const { wrapper } = mountDuplicate({
-          provide: { ...PROJECT_PROVIDE, isGlobalNamespace: false },
-          agent: projectAgent,
-        });
-        await waitForPromises();
+      expect(router.currentRoute.name).toBe(ROUTE_PRESETS.agentDuplicate.name);
 
-        const textarea = findSystemPromptTextArea(wrapper);
-        // eslint-disable-next-line jest/no-standalone-expect
-        expect(textarea.element.value).toBe(PINNED_PROMPT);
-      },
-    );
+      const textarea = findSystemPromptTextArea(wrapper);
+      expect(textarea.element.value).toBe(PINNED_PROMPT);
+    });
 
-    itSkipVue3(
-      vue3Skip('pre-fills system prompt from group pinned version on group namespace'),
-      async () => {
-        const { wrapper } = mountDuplicate({
-          provide: { ...GROUP_PROVIDE, isGlobalNamespace: false },
-          agent: groupAgent,
-        });
-        await waitForPromises();
+    it('pre-fills system prompt from group pinned version on group namespace', async () => {
+      const { wrapper } = await mountDuplicate({
+        provide: { ...GROUP_PROVIDE, isGlobalNamespace: false },
+        agent: groupAgent,
+      });
+      await waitForPromises();
 
-        const textarea = findSystemPromptTextArea(wrapper);
-        // eslint-disable-next-line jest/no-standalone-expect
-        expect(textarea.element.value).toBe(GROUP_PINNED_PROMPT);
-      },
-    );
+      const textarea = findSystemPromptTextArea(wrapper);
+      expect(textarea.element.value).toBe(GROUP_PINNED_PROMPT);
+    });
 
-    itSkipVue3(
-      vue3Skip('pre-fills system prompt from latest version on explore namespace'),
-      async () => {
-        const { wrapper } = mountDuplicate({
-          provide: { ...EXPLORE_PROVIDE, isGlobalNamespace: true },
-          agent: exploreAgent,
-        });
-        await waitForPromises();
+    it('pre-fills system prompt from latest version on explore namespace', async () => {
+      const { wrapper } = await mountDuplicate({
+        provide: { ...EXPLORE_PROVIDE, isGlobalNamespace: true },
+        agent: exploreAgent,
+      });
+      await waitForPromises();
 
-        const textarea = findSystemPromptTextArea(wrapper);
-        // eslint-disable-next-line jest/no-standalone-expect
-        expect(textarea.element.value).toBe(LATEST_PROMPT);
-      },
-    );
+      const textarea = findSystemPromptTextArea(wrapper);
+      expect(textarea.element.value).toBe(LATEST_PROMPT);
+    });
   });
 
-  describe('Version alert + mutation', () => {
+  describe('Version alert button interactions', () => {
     const findAlert = (wrapper) => wrapper.findComponent(GlAlert);
     const findAlertButton = (wrapper) => findAlert(wrapper).find('button');
 
@@ -244,10 +242,10 @@ describe('Agent — version pinning integration', () => {
         baseVersionKey: VERSION_PINNED,
       });
 
-      const { wrapper } = mountShow({ provide: PROJECT_PROVIDE, versionProp });
+      const { wrapper } = await mountShow({ provide: PROJECT_PROVIDE, versionProp });
       await waitForPromises();
 
-      findAlert(wrapper).vm.$emit('secondaryAction');
+      findAlert(wrapper).vm.$emit('secondary-action');
 
       expect(visitUrl).toHaveBeenCalledWith('/explore/ai-catalog/agents/1', true);
     });
@@ -260,7 +258,7 @@ describe('Agent — version pinning integration', () => {
         baseVersionKey: VERSION_PINNED,
       });
 
-      const { wrapper } = mountShow({
+      const { wrapper } = await mountShow({
         provide: PROJECT_PROVIDE,
         versionProp,
         apolloHandlers: [
@@ -291,7 +289,7 @@ describe('Agent — version pinning integration', () => {
         baseVersionKey: VERSION_PINNED,
       });
 
-      const { wrapper, apolloProvider } = mountShow({
+      const { wrapper, apolloProvider } = await mountShow({
         provide: PROJECT_PROVIDE,
         versionProp,
         apolloHandlers: [

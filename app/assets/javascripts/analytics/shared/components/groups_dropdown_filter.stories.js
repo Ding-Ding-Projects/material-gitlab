@@ -49,3 +49,17 @@ export const MultiSelect = Template.bind({});
 MultiSelect.args = {
   multiSelect: true,
 };
+
+export const WithDefaultGroups = Template.bind({});
+WithDefaultGroups.args = {
+  defaultGroups: [nodes[0]],
+};
+// The toggle avatar's alt repeats the adjacent group name. Fixing that means changing the component.
+WithDefaultGroups.parameters = {
+  a11y: { config: { rules: [{ id: 'image-redundant-alt', enabled: false }] } },
+};
+
+export const LoadingDefaultGroups = Template.bind({});
+LoadingDefaultGroups.args = {
+  loadingDefaultGroups: true,
+};

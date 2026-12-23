@@ -1,5 +1,5 @@
-import { safeDump } from 'js-yaml';
+import { stringifyPolicyYaml } from 'ee/security_orchestration/policy_yaml';
 
 export const toYaml = (yaml) => {
-  return safeDump(yaml);
+  return stringifyPolicyYaml(yaml);
 };

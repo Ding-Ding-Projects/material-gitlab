@@ -51,7 +51,7 @@ module Types
       end
 
       definition_methods do
-        def resolve_type(object, context)
+        def resolve_type(object, _context)
           if object.type_identifier == 'prometheus'
             Types::AlertManagement::PrometheusIntegrationType
           else

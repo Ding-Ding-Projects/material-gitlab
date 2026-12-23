@@ -7,7 +7,7 @@ RSpec.describe Git::ProcessRefChangesService, feature_category: :source_code_man
   let(:user) { project.first_owner }
   let(:params) { { changes: git_changes } }
 
-  subject { described_class.new(project, user, params) }
+  subject(:process_service) { described_class.new(project, user, params) }
 
   shared_examples_for 'service for processing ref changes' do |push_service_class|
     let(:service) { double(execute: true) }
@@ -30,10 +30,10 @@ RSpec.describe Git::ProcessRefChangesService, feature_category: :source_code_man
         .exactly(changes.count).times
         .and_return(service)
 
-      subject.execute
+      process_service.execute
     end
 
-    context 'changes exceed push_event_hooks_limit' do
+    context 'when changes exceed push_event_hooks_limit' do
       let(:push_event_hooks_limit) { 3 }
 
       let(:changes) do
@@ -54,11 +54,11 @@ RSpec.describe Git::ProcessRefChangesService, feature_category: :source_code_man
           .exactly(changes.count).times
           .and_return(service)
 
-        subject.execute
+        process_service.execute
       end
     end
 
-    context 'changes exceed push_event_activities_limit per action' do
+    context 'when changes exceed push_event_activities_limit per action' do
       let(:push_event_activities_limit) { 3 }
 
       let(:changes) do
@@ -82,45 +82,45 @@ RSpec.describe Git::ProcessRefChangesService, feature_category: :source_code_man
           .exactly(changes.count).times
           .and_return(service)
 
-        subject.execute
+        process_service.execute
       end
 
       it 'creates events per action' do
         allow(push_service_class).to receive(:new).and_return(service)
 
-        expect { subject.execute }.to change { Event.count }.by(3)
+        expect { process_service.execute }.to change { Event.count }.by(3)
       end
     end
 
-    context 'pipeline creation', :sidekiq_inline do
+    context 'for pipeline creation', :sidekiq_inline do
       context 'with valid .gitlab-ci.yml' do
         before do
           stub_ci_pipeline_to_return_yaml_file
 
-          allow_any_instance_of(Project)
-            .to receive(:commit)
-            .and_return(project.commit)
+          commit = project.commit
+          exists_method = changes_method == :branch_changes ? :branch_exists? : :tag_exists?
 
-          if changes_method == :branch_changes
-            allow_any_instance_of(Repository).to receive(:branch_exists?) { true }
+          allow(project).to receive(:commit).and_return(commit)
+          allow_next_found_instance_of(Project) do |found_project|
+            allow(found_project).to receive(:commit).and_return(commit)
           end
 
-          if changes_method == :tag_changes
-            allow_any_instance_of(Repository).to receive(:tag_exists?) { true }
+          allow(project.repository).to receive_messages(ref_exists?: true, exists_method => true)
+          allow_next_instance_of(Repository) do |repository|
+            allow(repository).to receive_messages(ref_exists?: true, exists_method => true)
           end
 
-          allow_any_instance_of(Repository).to receive(:ref_exists?) { true }
-          allow(Gitlab::Git::Commit).to receive(:between) { [] }
+          allow(Gitlab::Git::Commit).to receive_messages(between: [], find_commit: project.commit.raw.raw_commit)
         end
 
         context 'with a git_push_pipeline_limit value that has not reached the limit' do
           it 'creates all pipelines' do
             # We don't run a pipeline for a deletion
-            expect { subject.execute }.to change { Ci::Pipeline.count }.by(changes.count - 1)
+            expect { process_service.execute }.to change { Ci::Pipeline.count }.by(changes.count - 1)
           end
 
           it 'creates pipeline for branches and tags' do
-            subject.execute
+            process_service.execute
 
             # We don't run a pipeline for a deletion
             refs = changes.filter_map do |change|
@@ -138,7 +138,7 @@ RSpec.describe Git::ProcessRefChangesService, feature_category: :source_code_man
             ).twice
             expect(Gitlab::AppJsonLogger).not_to receive(:info).with(message: /ref count exceeded limit/)
 
-            expect { subject.execute }.to change { Ci::Pipeline.count }.by(changes.count - 1)
+            expect { process_service.execute }.to change { Ci::Pipeline.count }.by(changes.count - 1)
           end
         end
 
@@ -149,7 +149,7 @@ RSpec.describe Git::ProcessRefChangesService, feature_category: :source_code_man
 
           it 'creates all pipelines' do
             # We don't run a pipeline for a deletion
-            expect { subject.execute }.to change { Ci::Pipeline.count }.by(changes.count - 1)
+            expect { process_service.execute }.to change { Ci::Pipeline.count }.by(changes.count - 1)
           end
         end
 
@@ -161,7 +161,7 @@ RSpec.describe Git::ProcessRefChangesService, feature_category: :source_code_man
           end
 
           it 'creates pipelines until the limit is reached and logs the skipped refs' do
-            expect { subject.execute }.to change { Ci::Pipeline.count }.by(push_pipeline_limit)
+            expect { process_service.execute }.to change { Ci::Pipeline.count }.by(push_pipeline_limit)
           end
         end
       end
@@ -170,17 +170,74 @@ RSpec.describe Git::ProcessRefChangesService, feature_category: :source_code_man
         before do
           stub_ci_pipeline_yaml_file(nil)
 
-          allow_any_instance_of(Project)
-            .to receive(:commit)
-            .and_return(project.commit)
+          commit = project.commit
 
-          allow_any_instance_of(Repository).to receive(:ref_exists?) { true }
-          allow(Gitlab::Git::Commit).to receive(:between) { [] }
+          allow(project).to receive(:commit).and_return(commit)
+          allow_next_found_instance_of(Project) do |found_project|
+            allow(found_project).to receive(:commit).and_return(commit)
+          end
+
+          allow(project.repository).to receive(:ref_exists?).and_return(true)
+          allow_next_instance_of(Repository) do |repository|
+            allow(repository).to receive(:ref_exists?).and_return(true)
+          end
+
+          allow(Gitlab::Git::Commit).to receive_messages(between: [], find_commit: project.commit.raw.raw_commit)
         end
 
         it 'does not create a pipeline' do
-          expect { subject.execute }.not_to change { Ci::Pipeline.count }
+          expect { process_service.execute }.not_to change { Ci::Pipeline.count }
         end
+      end
+    end
+
+    context 'with pipeline_creation_requests param' do
+      let(:ref_under_limit) { changes.first[:ref] }
+      let(:ref_over_limit) { changes.second[:ref] }
+      let(:fake_request_under) { { 'key' => 'under_key', 'id' => 'under_id' } }
+      let(:fake_request_over) { { 'key' => 'over_key', 'id' => 'over_id' } }
+      let(:params) do
+        {
+          changes: git_changes,
+          pipeline_creation_requests: {
+            ref_under_limit => fake_request_under,
+            ref_over_limit => fake_request_over
+          }
+        }
+      end
+
+      before do
+        stub_application_setting(git_push_pipeline_limit: 1)
+        allow(push_service_class).to receive(:new).and_return(service)
+      end
+
+      it 'passes each ref its pipeline_creation_request and leaves the limit to the push service' do
+        expect(push_service_class)
+          .to receive(:new)
+          .with(project, user, hash_including(create_pipelines: true, pipeline_creation_request: fake_request_under))
+          .and_return(service)
+        expect(push_service_class)
+          .to receive(:new)
+          .with(project, user, hash_including(create_pipelines: false, pipeline_creation_request: fake_request_over))
+          .and_return(service)
+
+        process_service.execute
+      end
+    end
+
+    context 'without pipeline_creation_requests param' do
+      before do
+        allow(push_service_class).to receive(:new).and_return(service)
+      end
+
+      it 'does not include pipeline_creation_request in push service options' do
+        expect(push_service_class)
+          .to receive(:new)
+          .with(project, user, hash_not_including(:pipeline_creation_request))
+          .exactly(changes.count).times
+          .and_return(service)
+
+        process_service.execute
       end
     end
 
@@ -200,7 +257,7 @@ RSpec.describe Git::ProcessRefChangesService, feature_category: :source_code_man
       it 'does not perform housekeeping when not needed' do
         expect(housekeeping).not_to receive(:execute)
 
-        subject.execute
+        process_service.execute
       end
 
       context 'when housekeeping is needed' do
@@ -211,25 +268,25 @@ RSpec.describe Git::ProcessRefChangesService, feature_category: :source_code_man
         it 'performs housekeeping' do
           expect(housekeeping).to receive(:execute)
 
-          subject.execute
+          process_service.execute
         end
 
         it 'does not raise an exception' do
           allow(housekeeping).to receive(:try_obtain_lease).and_return(false)
 
-          subject.execute
+          expect { process_service.execute }.not_to raise_error
         end
       end
 
       it 'increments the push counter' do
         expect(housekeeping).to receive(:increment!)
 
-        subject.execute
+        process_service.execute
       end
     end
   end
 
-  context 'branch changes' do
+  context 'for branch changes' do
     it_behaves_like 'service for processing ref changes', Git::BranchPushService do
       let(:ref_prefix) { 'refs/heads' }
       let(:changes_method) { :branch_changes }
@@ -251,7 +308,7 @@ RSpec.describe Git::ProcessRefChangesService, feature_category: :source_code_man
             service
           end
 
-        subject.execute
+        process_service.execute
 
         expect(process_commit_worker_pools).to all(be_a(Gitlab::Git::ProcessCommitWorkerPool))
         expect(process_commit_worker_pools.uniq).to contain_exactly(process_commit_worker_pools.first)
@@ -324,7 +381,7 @@ RSpec.describe Git::ProcessRefChangesService, feature_category: :source_code_man
           "refs/heads/removed2",
           { 'gitaly_context' => nil, 'push_options' => nil }).ordered
 
-        subject.execute
+        process_service.execute
       end
 
       it 'passes merge_request_source_branches to push services' do
@@ -335,7 +392,7 @@ RSpec.describe Git::ProcessRefChangesService, feature_category: :source_code_man
           )).at_least(:once)
           .and_return(double(execute: true))
 
-        subject.execute
+        process_service.execute
       end
 
       context 'when git_push_pipeline_limit is reached' do
@@ -352,13 +409,13 @@ RSpec.describe Git::ProcessRefChangesService, feature_category: :source_code_man
             )
           )
 
-          subject.execute
+          process_service.execute
         end
       end
     end
   end
 
-  context 'tag changes' do
+  context 'for tag changes' do
     it_behaves_like 'service for processing ref changes', Git::TagPushService do
       let(:changes_method) { :tag_changes }
       let(:ref_prefix) { 'refs/tags' }
@@ -380,7 +437,7 @@ RSpec.describe Git::ProcessRefChangesService, feature_category: :source_code_man
           .exactly(changes.count).times
           .and_return(service)
 
-        subject.execute
+        process_service.execute
       end
     end
   end

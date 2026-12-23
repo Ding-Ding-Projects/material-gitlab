@@ -2,7 +2,7 @@
 data_category: standard
 key_path: duo_seats.amazon_q_purchased
 description: The number of Duo Amazon Q seats purchased
-product_group: provision
+product_group: entitlements
 product_categories:
 - add-on_provisioning
 - seat_cost_management

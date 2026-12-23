@@ -25,6 +25,10 @@ RSpec.describe GeoNodeStatus, :geo, feature_category: :geo_replication do
     stub_batch_counter_transaction_open_check
     stub_current_geo_node(secondary)
 
+    # The Geo health check runs needs_migration? for every database, which slows every status load.
+    # Gitlab::Geo::HealthCheck has its own spec.
+    allow(HealthCheck::Utils).to receive(:process_checks).and_return('')
+
     primary.reload_status
     secondary.reload_status
   end
@@ -158,7 +162,8 @@ RSpec.describe GeoNodeStatus, :geo, feature_category: :geo_replication do
 
       context 'when replication is enabled' do
         let(:geo_health_check) do
-          instance_double(Gitlab::Geo::HealthCheck, perform_checks: '', db_replication_lag_seconds: 1000)
+          instance_double(Gitlab::Geo::HealthCheck, perform_checks: '', db_replication_lag_seconds: 1000,
+            replication_status_fields: {}, logical_replication_mode?: false)
         end
 
         it 'returns the set replication lag' do
@@ -168,7 +173,8 @@ RSpec.describe GeoNodeStatus, :geo, feature_category: :geo_replication do
 
       context 'when replication is disabled' do
         let(:geo_health_check) do
-          instance_double(Gitlab::Geo::HealthCheck, perform_checks: '', db_replication_lag_seconds: nil)
+          instance_double(Gitlab::Geo::HealthCheck, perform_checks: '', db_replication_lag_seconds: nil,
+            replication_status_fields: {}, logical_replication_mode?: false)
         end
 
         before do
@@ -230,6 +236,190 @@ RSpec.describe GeoNodeStatus, :geo, feature_category: :geo_replication do
       allow(primary).to receive(:replication_slots_max_retained_wal_bytes).and_return(900.gigabytes)
 
       expect(status.replication_slots_max_retained_wal_bytes).to eq(900.gigabytes)
+    end
+  end
+
+  describe 'logical replication slots fields' do
+    let(:fields) { described_class::PUBLISHER_STATUS_FIELDS }
+    let(:summary) do
+      {
+        count: 5,
+        inactive_count: 2,
+        lost_count: 1,
+        unreserved_count: 3,
+        max_retained_wal_bytes: 2.megabytes
+      }
+    end
+
+    context 'on the primary' do
+      before do
+        stub_current_geo_node(primary)
+      end
+
+      it 'loads the fields from the logical slots summary' do
+        allow(primary).to receive(:logical_replication_slots_summary).and_return(summary)
+
+        expect(status).to have_attributes(
+          logical_replication_slots_count: 5,
+          logical_replication_slots_inactive_count: 2,
+          logical_replication_slots_lost_count: 1,
+          logical_replication_slots_unreserved_count: 3,
+          logical_replication_slots_max_retained_wal_bytes: 2.megabytes
+        )
+      end
+
+      it 'clears values from an earlier run when there is no summary' do
+        create(:geo_node_status, geo_node: primary, logical_replication_slots_lost_count: 1)
+        primary.reload_status
+        allow(primary).to receive(:logical_replication_slots_summary).and_return(nil)
+
+        expect(fields.map { |field| status[field] }).to all(be_nil)
+      end
+    end
+
+    context 'on a secondary' do
+      it 'leaves the fields nil' do
+        expect(fields.map { |field| status[field] }).to all(be_nil)
+      end
+    end
+
+    it 'converts string values to integers' do
+      status = described_class.new(logical_replication_slots_max_retained_wal_bytes: '1024')
+
+      expect(status.logical_replication_slots_max_retained_wal_bytes).to eq(1024)
+    end
+  end
+
+  describe 'logical replication subscriber fields' do
+    subject(:status) { described_class.new }
+
+    let(:fields) { described_class::SUBSCRIBER_STATUS_FIELDS }
+    let(:subscriber_fields) do
+      {
+        logical_replication_subscriptions_count: 2,
+        logical_replication_subscriptions_down_count: 1,
+        logical_replication_subscriptions_disabled_count: 1,
+        logical_replication_subscription_errors_count: 4,
+        logical_replication_relations_not_ready_count: 3
+      }
+    end
+
+    before do
+      stub_current_geo_node(secondary)
+      allow(status).to receive_messages(
+        load_secondary_ssf_replicable_data: nil, load_secondary_usage_data: nil, current_cursor_last_event_id: nil)
+    end
+
+    context 'when logical replication is in use' do
+      let(:subscriber_status) do
+        instance_double(Gitlab::Geo::LogicalReplication::SubscriberStatus,
+          status_fields: subscriber_fields, lag_seconds: 7)
+      end
+
+      before do
+        allow(Gitlab::Geo::LogicalReplication).to receive(:in_use?).and_return(true)
+        allow(Gitlab::Geo::LogicalReplication::SubscriberStatus).to receive(:new).and_return(subscriber_status)
+      end
+
+      it 'loads the fields from the subscriber status and keeps them in the status hash' do
+        status.send(:load_secondary_or_org_migration_target_data)
+
+        expect(status.db_replication_lag_seconds).to eq(7)
+        expect(status.logical_replication_enabled).to be(true)
+        expect(status).to have_attributes(subscriber_fields)
+        expect(status.status).to include(subscriber_fields.transform_keys(&:to_s))
+      end
+
+      context 'when reading the subscriber catalogs raises' do
+        let(:subscriber_status) { Gitlab::Geo::LogicalReplication::SubscriberStatus.new }
+        let(:error) { ActiveRecord::StatementInvalid.new('boom') }
+
+        before do
+          allow(subscriber_status).to receive(:subscriptions).and_raise(error)
+          allow(secondary).to receive(:find_or_build_status).and_return(status)
+        end
+
+        it 'tracks the error once, keeps the transport, leaves the lag and counts unset, and returns the status' do
+          status.assign_attributes(subscriber_fields.merge(db_replication_lag_seconds: 7))
+
+          expect(Gitlab::ErrorTracking).to receive(:track_exception).with(error).once
+
+          expect(described_class.current_node_status).to eq(status)
+          expect(status.db_replication_lag_seconds).to be_nil
+          expect(status.logical_replication_enabled).to be(true)
+          expect(status.status.keys).not_to include(*(fields - %w[logical_replication_enabled]))
+        end
+      end
+    end
+
+    context 'when logical replication is not in use' do
+      let(:health_check) { Gitlab::Geo::HealthCheck.new }
+
+      before do
+        stub_feature_flags(geo_postgresql_replication_agnostic: false)
+        allow(Gitlab::Geo::HealthCheck).to receive(:new).and_return(health_check)
+        allow(health_check).to receive(:db_replication_lag_seconds).and_return(7)
+      end
+
+      it 'reports streaming and clears the counts from an earlier run' do
+        status.assign_attributes(subscriber_fields.merge(logical_replication_enabled: true))
+
+        status.load_data_from_current_node
+
+        counts = fields - %w[logical_replication_enabled]
+        expect(status.logical_replication_enabled).to be(false)
+        expect(counts.map { |field| status[field] }).to all(be_nil)
+        expect(status.status.keys).not_to include(*counts)
+      end
+
+      it 'loads the lag without building a subscriber status' do
+        expect(Gitlab::Geo::LogicalReplication::SubscriberStatus).not_to receive(:new)
+
+        status.send(:load_secondary_or_org_migration_target_data)
+
+        expect(status.db_replication_lag_seconds).to eq(7)
+      end
+
+      it 'does not rescue a failed lag read' do
+        allow(health_check).to receive(:db_replication_lag_seconds).and_raise(ActiveRecord::StatementInvalid, 'boom')
+
+        expect(Gitlab::ErrorTracking).not_to receive(:track_exception)
+        expect { status.send(:load_secondary_or_org_migration_target_data) }
+          .to raise_error(ActiveRecord::StatementInvalid, 'boom')
+      end
+    end
+
+    context 'when the site was promoted from a secondary' do
+      before do
+        stub_current_geo_node(primary)
+        allow(status).to receive(:load_primary_data)
+      end
+
+      it 'clears the subscriber fields it stored as a secondary' do
+        status.assign_attributes(subscriber_fields.merge(logical_replication_enabled: true))
+
+        status.load_data_from_current_node
+
+        expect(fields.map { |field| status[field] }).to all(be_nil)
+        expect(status.status.keys).not_to include(*fields)
+      end
+    end
+
+    it 'converts string values to integers' do
+      status = described_class.new(logical_replication_subscriptions_down_count: '2')
+
+      expect(status.logical_replication_subscriptions_down_count).to eq(2)
+    end
+
+    it 'keeps a stored false instead of falling back to the legacy column' do
+      status = described_class.new(status: { 'logical_replication_enabled' => false })
+
+      expect(status.logical_replication_enabled).to be(false)
+    end
+
+    it 'converts the logical replication flag to a boolean' do
+      expect(described_class.new(logical_replication_enabled: 'true').logical_replication_enabled).to be(true)
+      expect(described_class.new(logical_replication_enabled: 'false').logical_replication_enabled).to be(false)
     end
   end
 
@@ -631,7 +821,7 @@ RSpec.describe GeoNodeStatus, :geo, feature_category: :geo_replication do
 
               context 'when there are replicables' do
                 before do
-                  create_list(model_factory, 2)
+                  allow(replicator).to receive(:primary_total_count).and_return(2)
                 end
 
                 it 'returns the number of available replicables on primary' do
@@ -658,7 +848,7 @@ RSpec.describe GeoNodeStatus, :geo, feature_category: :geo_replication do
 
                 context 'when there are replicables' do
                   before do
-                    create_list(model_factory, 2)
+                    allow(replicator).to receive(:primary_total_count).and_return(2)
                   end
 
                   it 'returns the number of available replicables on primary' do
@@ -676,8 +866,6 @@ RSpec.describe GeoNodeStatus, :geo, feature_category: :geo_replication do
               context 'and primary checksumming is disabled' do
                 before do
                   allow(replicator).to receive(:verification_enabled?).and_return(false)
-
-                  create_list(model_factory, 1)
                 end
 
                 it 'returns nil' do
@@ -702,9 +890,9 @@ RSpec.describe GeoNodeStatus, :geo, feature_category: :geo_replication do
           describe '#<replicable_name>_(registry|synced|failed)_count' do
             context 'when there are registries' do
               before do
-                create(registry_factory, :failed)
-                create(registry_factory, :failed)
-                create(registry_factory, :synced)
+                create_registry_without_model_record(:failed, registry_class: registry_class)
+                create_registry_without_model_record(:failed, registry_class: registry_class)
+                create_registry_without_model_record(:synced, registry_class: registry_class)
               end
 
               it 'returns the right counts', :aggregate_failures do
@@ -715,9 +903,16 @@ RSpec.describe GeoNodeStatus, :geo, feature_category: :geo_replication do
 
                 expect(status.send(synced_in_percentage_method)).to be_within(0.01).of(33.33)
               end
+            end
+
+            context 'when there is an unsynced registry' do
+              before do
+                # Uses a real model record, because the timestamps are read from the model table.
+                create(registry_factory, :failed)
+              end
 
               it 'sets the oldest_unsynced_time' do
-                expect(status.send(oldest_unsynced_time_method)).not_to be_nil
+                expect(status.send(oldest_unsynced_time_method)).to be_positive
               end
             end
 
@@ -739,6 +934,7 @@ RSpec.describe GeoNodeStatus, :geo, feature_category: :geo_replication do
       context 'for verification' do
         context 'on the primary' do
           let(:checksummed_count_method) { "#{replicable_name}_checksummed_count" }
+          let(:replicable_count_method) { "#{replicable_name}_count" }
           let(:checksum_failed_count_method) { "#{replicable_name}_checksum_failed_count" }
 
           before do
@@ -752,12 +948,13 @@ RSpec.describe GeoNodeStatus, :geo, feature_category: :geo_replication do
 
             context 'when there are replicables' do
               before do
-                create(model_factory, :verification_succeeded)
-                create(model_factory, :verification_succeeded)
+                create(model_factory) # rubocop:disable Rails/SaveBang -- FactoryBot create, not ActiveRecord
+                create_list(model_factory, 2, :verification_succeeded)
                 create(model_factory, :verification_failed)
               end
 
-              it 'returns the right checksum counts', :aggregate_failures do
+              it 'returns the right counts', :aggregate_failures do
+                expect(status.send(replicable_count_method)).to eq(4)
                 expect(status.send(checksummed_count_method)).to eq(2)
                 expect(status.send(checksum_failed_count_method)).to eq(1)
               end
@@ -799,9 +996,9 @@ RSpec.describe GeoNodeStatus, :geo, feature_category: :geo_replication do
 
             context 'when there are replicables' do
               before do
-                create(registry_factory, :verification_succeeded)
-                create(registry_factory, :verification_succeeded)
-                create(registry_factory, :verification_failed)
+                create_registry_without_model_record(:verification_succeeded, registry_class: registry_class)
+                create_registry_without_model_record(:verification_succeeded, registry_class: registry_class)
+                create_registry_without_model_record(:verification_failed, registry_class: registry_class)
               end
 
               it 'returns the right counts and percentage', :aggregate_failures do
@@ -871,6 +1068,208 @@ RSpec.describe GeoNodeStatus, :geo, feature_category: :geo_replication do
           expect(status.container_repositories_verified_count).to be_nil
           expect(status.container_repositories_verification_failed_count).to be_nil
           expect(status.container_repositories_registry_count).to be_nil
+        end
+      end
+    end
+  end
+
+  context 'for the uploads aggregate' do
+    let(:project_uploads) { Geo::ProjectUploadReplicator }
+    let(:user_uploads) { Geo::UserUploadReplicator }
+    let(:group_uploads) { Geo::GroupUploadReplicator }
+    let(:legacy_enabled) { false }
+
+    def stub_partition(replicator, enabled: true, **values)
+      counts = values.slice(:registry_count, :synced_count, :failed_count, :verified_count,
+        :verification_failed_count, :verification_total_count)
+      allow(replicator).to receive_messages(replication_enabled?: enabled, verification_enabled?: enabled,
+        registry_counts: counts, **values)
+    end
+
+    before do
+      stub_const('Gitlab::Geo::REPLICATOR_CLASSES',
+        [Geo::UploadReplicator, project_uploads, user_uploads, group_uploads])
+      allow(Geo::UploadReplicator).to receive_messages(replication_enabled?: legacy_enabled,
+        verification_enabled?: legacy_enabled)
+    end
+
+    context 'on the primary' do
+      before do
+        stub_current_geo_node(primary)
+
+        stub_partition(project_uploads, primary_total_count: 10, checksummed_count: 7, checksum_failed_count: 2,
+          checksum_total_count: 9)
+        stub_partition(user_uploads, primary_total_count: 5, checksummed_count: 3, checksum_failed_count: 1,
+          checksum_total_count: 4)
+        stub_partition(group_uploads, enabled: false, primary_total_count: 100, checksummed_count: 100,
+          checksum_failed_count: 100, checksum_total_count: 100)
+      end
+
+      it 'sums the enabled partition values', :aggregate_failures do
+        expect(status.uploads_count).to eq(15)
+        expect(status.uploads_checksummed_count).to eq(10)
+        expect(status.uploads_checksum_failed_count).to eq(3)
+        expect(status.uploads_checksum_total_count).to eq(13)
+      end
+
+      context 'when a partition value is nil because its query was canceled' do
+        before do
+          allow(user_uploads).to receive(:checksum_failed_count).and_raise(ActiveRecord::QueryCanceled)
+        end
+
+        it 'ignores the nil value', :aggregate_failures do
+          expect(status.uploads_checksum_failed_count).to eq(2)
+          expect(status.uploads_count).to eq(15)
+        end
+      end
+
+      context 'when the legacy replicator is enabled' do
+        let(:legacy_enabled) { true }
+
+        before do
+          allow(Geo::UploadReplicator).to receive_messages(primary_total_count: 1, checksummed_count: 1,
+            checksum_failed_count: 0, checksum_total_count: 1)
+        end
+
+        it 'keeps the legacy values', :aggregate_failures do
+          expect(status.uploads_count).to eq(1)
+          expect(status.uploads_checksummed_count).to eq(1)
+        end
+      end
+
+      context 'when only the legacy replicator verifies, through force primary checksumming' do
+        before do
+          allow(Geo::UploadReplicator).to receive_messages(verification_enabled?: true, primary_total_count: 21,
+            checksummed_count: 17, checksum_failed_count: 4, checksum_total_count: 19)
+        end
+
+        it 'keeps the legacy values', :aggregate_failures do
+          expect(status.uploads_count).to eq(21)
+          expect(status.uploads_checksummed_count).to eq(17)
+          expect(status.uploads_checksum_failed_count).to eq(4)
+          expect(status.uploads_checksum_total_count).to eq(19)
+        end
+      end
+
+      context 'when no partition is enabled' do
+        before do
+          stub_partition(project_uploads, enabled: false)
+          stub_partition(user_uploads, enabled: false)
+        end
+
+        it 'leaves the fields unset', :aggregate_failures do
+          expect(status.uploads_count).to be_nil
+          expect(status.uploads_checksummed_count).to be_nil
+        end
+      end
+    end
+
+    context 'on the secondary' do
+      let(:project_oldest_unsynced) { 1_700_000_200 }
+      let(:user_oldest_unsynced) { 1_700_000_100 }
+
+      before do
+        stub_current_geo_node(secondary)
+        create(:geo_node_status, geo_node: secondary, group_uploads_synced_count: 99,
+          group_uploads_registry_count: 99, group_uploads_oldest_unsynced_time: 1)
+        secondary.reload_status
+
+        stub_partition(project_uploads, registry_count: 10, synced_count: 6, failed_count: 2, verified_count: 4,
+          verification_failed_count: 1, verification_total_count: 8, oldest_unsynced: project_oldest_unsynced)
+        stub_partition(user_uploads, registry_count: 30, synced_count: 24, failed_count: 1, verified_count: 20,
+          verification_failed_count: 3, verification_total_count: 24, oldest_unsynced: user_oldest_unsynced)
+        stub_partition(group_uploads, enabled: false, registry_count: 100, synced_count: 100, failed_count: 100,
+          verified_count: 100, verification_failed_count: 100, verification_total_count: 100, oldest_unsynced: 1)
+      end
+
+      it 'sums the enabled partition values', :aggregate_failures do
+        expect(status.uploads_registry_count).to eq(40)
+        expect(status.uploads_count).to eq(40)
+        expect(status.uploads_synced_count).to eq(30)
+        expect(status.uploads_failed_count).to eq(3)
+        expect(status.uploads_verified_count).to eq(24)
+        expect(status.uploads_verification_failed_count).to eq(4)
+        expect(status.uploads_verification_total_count).to eq(32)
+      end
+
+      it 'derives the percentages from the sums', :aggregate_failures do
+        expect(status.uploads_synced_in_percentage).to eq(75.0)
+        expect(status.uploads_verified_in_percentage).to eq(60.0)
+      end
+
+      it 'reports the oldest unsynced time across partitions' do
+        expect(status.uploads_oldest_unsynced_time).to eq(user_oldest_unsynced)
+      end
+
+      context 'when one partition has nothing unsynced' do
+        let(:user_oldest_unsynced) { -1 }
+
+        it 'ignores the -1 sentinel' do
+          expect(status.uploads_oldest_unsynced_time).to eq(project_oldest_unsynced)
+        end
+      end
+
+      context 'when every partition has nothing unsynced' do
+        let(:project_oldest_unsynced) { -1 }
+        let(:user_oldest_unsynced) { -1 }
+
+        it 'reports -1' do
+          expect(status.uploads_oldest_unsynced_time).to eq(-1)
+        end
+      end
+
+      context 'when a partition query is canceled' do
+        before do
+          allow(user_uploads).to receive(:registry_counts).and_raise(ActiveRecord::QueryCanceled)
+        end
+
+        it "ignores all of that partition's counts", :aggregate_failures do
+          expect(status.uploads_registry_count).to eq(10)
+          expect(status.uploads_synced_count).to eq(6)
+          expect(status.uploads_failed_count).to eq(2)
+        end
+
+        context 'when geo_single_pass_registry_counts is disabled' do
+          before do
+            stub_feature_flags(geo_single_pass_registry_counts: false)
+            allow(user_uploads).to receive(:failed_count).and_raise(ActiveRecord::QueryCanceled)
+          end
+
+          it 'ignores only the canceled count', :aggregate_failures do
+            expect(status.uploads_failed_count).to eq(2)
+            expect(status.uploads_synced_count).to eq(30)
+          end
+        end
+      end
+
+      context 'when the legacy replicator is enabled' do
+        let(:legacy_enabled) { true }
+
+        before do
+          allow(Geo::UploadReplicator).to receive_messages(registry_count: 3, synced_count: 2, failed_count: 0,
+            verified_count: 2, verification_failed_count: 0, verification_total_count: 3, oldest_unsynced: -1)
+          allow(Geo::UploadReplicator).to receive(:registry_counts).and_return(
+            registry_count: 3, synced_count: 2, failed_count: 0, verified_count: 2,
+            verification_failed_count: 0, verification_total_count: 3)
+        end
+
+        it 'keeps the legacy values', :aggregate_failures do
+          expect(status.uploads_registry_count).to eq(3)
+          expect(status.uploads_synced_count).to eq(2)
+          expect(status.uploads_oldest_unsynced_time).to eq(-1)
+        end
+      end
+
+      context 'when no partition is enabled' do
+        before do
+          stub_partition(project_uploads, enabled: false)
+          stub_partition(user_uploads, enabled: false)
+        end
+
+        it 'leaves the fields unset', :aggregate_failures do
+          expect(status.uploads_registry_count).to be_nil
+          expect(status.uploads_synced_count).to be_nil
+          expect(status.uploads_oldest_unsynced_time).to be_nil
         end
       end
     end
@@ -995,6 +1394,7 @@ RSpec.describe GeoNodeStatus, :geo, feature_category: :geo_replication do
 
     context 'when a secondary metric query times out' do
       before do
+        stub_feature_flags(geo_single_pass_registry_counts: false)
         stub_current_geo_node(secondary)
         stub_secondary_site
         allow(Gitlab::Geo).to receive(:replication_enabled_replicator_classes)
@@ -1017,8 +1417,133 @@ RSpec.describe GeoNodeStatus, :geo, feature_category: :geo_replication do
       it 'calls ErrorTracking for query cancellation errors' do
         status # this triggers load_data_from_current_node
 
+        # registry_count backs both the registry_count and count fields, so a
+        # cancellation of that single query is reported for both field names.
         expect(Gitlab::ErrorTracking).to have_received(:track_exception)
-            .with(instance_of(ActiveRecord::QueryCanceled), extra: { metric: 'job_artifacts_count' }).once
+            .with(
+              instance_of(ActiveRecord::QueryCanceled),
+              extra: { metric: 'job_artifacts_registry_count, job_artifacts_count' }
+            ).once
+      end
+    end
+
+    context 'when collecting the secondary counts in a single pass' do
+      let(:replicator) { Geo::JobArtifactReplicator }
+      let(:counts) do
+        { registry_count: 9, synced_count: 5, failed_count: 2, verified_count: 3,
+          verification_failed_count: 1, verification_total_count: 4 }
+      end
+
+      before do
+        stub_current_geo_node(secondary)
+        stub_secondary_site
+        allow(Gitlab::Geo).to receive(:replication_enabled_replicator_classes).and_return([replicator])
+        allow(replicator).to receive(:registry_counts).and_return(counts)
+      end
+
+      it 'calls registry_counts once and sets all the fields', :aggregate_failures do
+        expect(replicator).to receive(:registry_counts).once.and_return(counts)
+        expect(replicator).not_to receive(:registry_count)
+        expect(replicator).not_to receive(:synced_count)
+
+        expect(status.job_artifacts_registry_count).to eq(9)
+        expect(status.job_artifacts_count).to eq(9)
+        expect(status.job_artifacts_synced_count).to eq(5)
+        expect(status.job_artifacts_failed_count).to eq(2)
+        expect(status.job_artifacts_verified_count).to eq(3)
+        expect(status.job_artifacts_verification_failed_count).to eq(1)
+        expect(status.job_artifacts_verification_total_count).to eq(4)
+      end
+
+      context 'when registry_counts is canceled by the statement timeout' do
+        before do
+          allow(replicator).to receive(:registry_counts)
+            .and_raise(ActiveRecord::QueryCanceled.new('ERROR: canceling statement due to statement timeout'))
+          allow(replicator).to receive(:oldest_unsynced).and_return(nil)
+          allow(Gitlab::ErrorTracking).to receive(:track_exception)
+        end
+
+        it 'fails gracefully and tracks the exception', :aggregate_failures do
+          expect(status.job_artifacts_count).to be_nil
+          expect(status.job_artifacts_synced_count).to be_nil
+          expect(Gitlab::ErrorTracking).to have_received(:track_exception).with(
+            instance_of(ActiveRecord::QueryCanceled),
+            extra: { metric: %w[count registry_count synced_count failed_count verified_count
+              verification_failed_count verification_total_count].map { |name| "job_artifacts_#{name}" }.join(', ') }
+          ).once
+        end
+      end
+
+      context 'when approaching the job TTL' do
+        it 'raises before running the grouped count' do
+          status = secondary.find_or_build_status
+          status.started_at = 55.minutes.ago
+          status.timeout = 1.hour
+
+          expect(replicator).not_to receive(:registry_counts)
+          expect { status.load_data_from_current_node }.to raise_error(Geo::Errors::StatusTimeoutError)
+        end
+      end
+
+      context 'when the feature flag is disabled' do
+        before do
+          stub_feature_flags(geo_single_pass_registry_counts: false)
+        end
+
+        it 'uses the individual count methods', :aggregate_failures do
+          create_list(registry_factory_name(Geo::JobArtifactRegistry), 2)
+
+          expect(replicator).not_to receive(:registry_counts)
+          %i[registry_count synced_count failed_count verified_count verification_failed_count
+            verification_total_count].each do |method|
+            expect(replicator).to receive(method).once.and_call_original
+          end
+
+          expect(status.job_artifacts_registry_count).to eq(2)
+          expect(status.job_artifacts_count).to eq(2)
+        end
+      end
+    end
+
+    context 'when collecting the secondary registry_count metric' do
+      before do
+        stub_feature_flags(geo_single_pass_registry_counts: false)
+        stub_current_geo_node(secondary)
+        stub_secondary_site
+        allow(Gitlab::Geo).to receive(:replication_enabled_replicator_classes)
+                                .and_return([Geo::JobArtifactReplicator])
+      end
+
+      it 'sets count to the same value as registry_count' do
+        create_list(registry_factory_name(Geo::JobArtifactRegistry), 2)
+
+        expect(Geo::JobArtifactReplicator).to receive(:registry_count).once.and_call_original
+
+        expect(status.job_artifacts_registry_count).to eq(2)
+        expect(status.job_artifacts_count).to eq(status.job_artifacts_registry_count)
+      end
+    end
+
+    describe '#collect_metric' do
+      let(:status) { described_class.new }
+
+      it 'assigns the metric to a single field' do
+        status.send(:collect_metric, Geo::JobArtifactReplicator, :registry_count) { 5 }
+
+        expect(status.job_artifacts_registry_count).to eq(5)
+      end
+
+      it 'assigns the same value to multiple fields, evaluating the block once' do
+        call_count = 0
+
+        status.send(:collect_metric, Geo::JobArtifactReplicator, :registry_count, :count) do
+          call_count += 1
+          5
+        end
+
+        expect(call_count).to eq(1)
+        expect(status.job_artifacts_registry_count).to eq(5)
+        expect(status.job_artifacts_count).to eq(5)
       end
     end
 

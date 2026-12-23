@@ -27,7 +27,6 @@ module Security
 
       scope :by_project, ->(project_id) { where(project_id: project_id) }
       scope :by_scan_type, ->(scan_type) { where(scan_type: scan_type) }
-      scope :full_scans, -> { full }
       scope :incremental_scans, -> { incremental }
       scope :ordered, -> { order(scan_sequence: :desc) }
       scope :latest, -> { ordered.limit(1) }

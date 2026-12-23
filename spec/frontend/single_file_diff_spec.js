@@ -1,9 +1,16 @@
 import MockAdapter from 'axios-mock-adapter';
 import $ from 'jquery';
+import {
+  HTTP_STATUS_BAD_REQUEST,
+  HTTP_STATUS_INTERNAL_SERVER_ERROR,
+  HTTP_STATUS_OK,
+} from '@gitlab/frontend-utils';
 import { setHTMLFixture, resetHTMLFixture } from 'helpers/fixtures';
+import { createAlert } from '~/alert';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_BAD_REQUEST, HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import SingleFileDiff from '~/single_file_diff';
+
+jest.mock('~/alert');
 
 describe('SingleFileDiff', () => {
   let mock = new MockAdapter(axios);
@@ -65,6 +72,47 @@ describe('SingleFileDiff', () => {
     expect(diff.content).not.toBeNull();
 
     expect(mock.history.get).toHaveLength(1);
+  });
+
+  describe('when loading a collapsed diff fails', () => {
+    let diff;
+
+    beforeEach(async () => {
+      mock.reset();
+      mock.onGet(blobDiffPath).replyOnce(HTTP_STATUS_INTERNAL_SERVER_ERROR);
+
+      setHTMLFixture(`
+      <div class="diff-file">
+        <div class="js-file-title">
+          MOCK TITLE
+        </div>
+
+        <div class="diff-content">
+          <div class="diff-viewer" data-type="simple">
+            <div
+              class="nothing-here-block diff-collapsed"
+              data-diff-for-path="${blobDiffPath}"
+            >
+              MOCK CONTENT
+            </div>
+          </div>
+        </div>
+      </div>
+`);
+
+      diff = new SingleFileDiff(document.querySelector('.diff-file'));
+      await diff.toggleDiff($(document.querySelector('.js-file-title')));
+    });
+
+    it('shows an alert', () => {
+      expect(createAlert).toHaveBeenCalledWith({
+        message: 'An error occurred while retrieving diff',
+      });
+    });
+
+    it('does not set the diff content', () => {
+      expect(diff.content).toBeNull();
+    });
   });
 
   it('ignores user-defined diff path attributes', () => {

@@ -1,15 +1,15 @@
 ---
-stage: AI-powered
-group: Agent Foundations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Security Governance
+group: AI Control Plane
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: GitLab Duo에 대한 액세스를 구성합니다.
 title: GitLab Duo에 대한 액세스 구성
 ---
 
 {{< details >}}
 
-- 계층:  [무료](../../../subscriptions/gitlab_credits.md#for-the-free-tier), Premium, Ultimate
-- 제공:  GitLab.com, GitLab Self-Managed, GitLab Dedicated
+- 티어:  [Free](../../../subscriptions/gitlab_credits.md#for-the-free-tier), Premium, Ultimate
+- 제공 서비스:  GitLab.com, GitLab Self-Managed, GitLab Dedicated
 
 {{< /details >}}
 
@@ -27,8 +27,12 @@ title: GitLab Duo에 대한 액세스 구성
 
 - 기본 **No group** 규칙이 GitLab 18.10에서 [도입되었습니다](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/225728).
 - **Member access** 섹션과 **No group** 규칙이 GitLab 18.11에서 [이름이 바뀌었습니다](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/229785).
+- GitLab Self-Managed 및 GitLab Dedicated에서 서브그룹 선택이 GitLab 19.5에서 [도입](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/255453)되었으며 [기능 플래그](../../feature_flags/_index.md) `duo_admin_access_rules_subgroups`로 이름이 지정되었습니다. 기본적으로 활성화되어 있습니다.
 
 {{< /history >}}
+
+> [!flag]
+> 이 기능의 가용성은 기능 플래그로 제어됩니다. 자세한 내용은 기록을 참조하세요.
 
 {{< tabs >}}
 
@@ -60,15 +64,15 @@ title: GitLab Duo에 대한 액세스 구성
 
 {{< /tab >}}
 
-{{< tab title="GitLab Self-Managed" >}}
+{{< tab title="GitLab Self-Managed 및 GitLab Dedicated" >}}
 
 전제 조건:
 
-- 관리자 액세스.
+- 관리자 액세스 권한이 있어야 합니다.
 
 인스턴스에 대해 GitLab Duo에 대한 액세스를 제한하려면:
 
-1. 우측 상단 모서리에서 **운영자**를 선택하세요.
+1. 오른쪽 위 모서리에서 **관리자**를 선택합니다.
 1. 왼쪽 사이드바에서 **GitLab Duo**를 선택합니다.
 1. **구성 변경**을 선택합니다.
 1. **Restrict access based on group membership** 아래:
@@ -83,7 +87,7 @@ title: GitLab Duo에 대한 액세스 구성
 
 이 설정은 **Restrict access based on group membership** 아래에 구성된 그룹 중 하나의 직접 멤버인 사용자에게 적용됩니다.
 
-액세스 제어를 구성할 때 최상위 그룹만 선택할 수 있습니다. 액세스 제어 규칙에서 하위 그룹을 사용할 수 없습니다.
+액세스 제어를 구성할 때 최상위 그룹 또는 서브그룹을 선택할 수 있습니다. 액세스 규칙 변경 사항이 적용되는 데 최대 5분이 소요될 수 있습니다. 액세스 결정이 각 사용자에 대해 캐시되기 때문입니다.
 
 {{< /tab >}}
 
@@ -124,7 +128,7 @@ title: GitLab Duo에 대한 액세스 구성
 
 GitLab Duo의 단계적 롤아웃을 구현하려면:
 
-1. 파일럿 사용자를 위한 그룹을 만듭니다(예: `pilot-users`).
+1. 파일럿 사용자를 위한 그룹을 만듭니다(예: `engineering/duo-pilot`).
 1. 사용자 하위 집합을 이 그룹에 추가합니다.
 1. 기능을 유효성 검사하고 사용자를 교육하면서 그룹에 사용자를 점진적으로 추가합니다.
 1. 전체 롤아웃을 준비할 때 모든 사용자를 그룹에 추가합니다.

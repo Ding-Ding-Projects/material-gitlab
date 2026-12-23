@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
-group: Static Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Code Scanning
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Infrastructure as Code scanning
 description: Vulnerability detection, configuration analysis, and pipeline integration.
 ---
@@ -134,6 +134,11 @@ For more details, see [Pipeline security report](../detect/security_scanning_res
 > Findings are generated on feature branches. When they are merged into the default branch, they
 > become vulnerabilities. This distinction is important when evaluating your security posture.
 
+GitLab tracks IaC scanning findings by file path and line number.
+When a finding moves to a different line, GitLab reports a new finding and no longer detects
+the original, so a dismissal does not carry over.
+For more information, see [advanced vulnerability tracking](../sast/_index.md#advanced-vulnerability-tracking).
+
 Additional ways to see IaC scanning results:
 
 - [Merge request reports](../../project/merge_requests/reports.md): Shows newly introduced or resolved findings.
@@ -164,6 +169,23 @@ Supported configuration formats:
 - OpenAPI
 - Terraform
 
+  KICS reports findings only for resource types it has queries for.
+  KICS has Terraform queries for these providers:
+
+  - Alibaba Cloud
+  - AWS
+  - Azure
+  - Databricks
+  - GitHub
+  - Google Cloud
+  - Kubernetes
+  - NIFCLOUD
+  - Tencent Cloud
+
+  KICS also has provider-independent checks.
+  For other providers, these checks are the only ones that apply.
+  For more information, see [KICS platforms](https://docs.kics.io/latest/platforms/).
+
   > [!note]
   > Terraform modules in a custom registry are not scanned for vulnerabilities.
   > For more information about the proposed feature, see [issue 357004](https://gitlab.com/gitlab-org/gitlab/-/issues/357004).
@@ -182,6 +204,9 @@ You can optimize IaC scanning to reduce noise and focus on relevant findings:
 - Disable specific rules by using a `sast-ruleset.toml` file.
 - Override rule attributes (like severity) by using a `sast-ruleset.toml` file.
 - Disable scanning of specific files by using KICS annotations in those files.
+
+IaC scanning does not support adding or replacing rules. For the options each analyzer
+supports, see [rule customization options](../sast/customize_rulesets.md#rule-customization-options).
 
 Use a `sast-ruleset.toml` file to disable rules or override rule attributes. This approach provides the following:
 
@@ -310,7 +335,7 @@ However, if no network connectivity is available, you must change the default Gi
 `pull_policy` variable.
 
 Configure the GitLab Runner CI/CD variable `pull_policy` to
-[`if-not-present`](https://docs.gitlab.com/runner/executors/docker/#using-the-if-not-present-pull-policy).
+[`if-not-present`](https://docs.gitlab.com/runner/executors/docker/#set-the-if-not-present-pull-policy).
 
 ### Use local IaC analyzer image
 
@@ -438,7 +463,7 @@ For more information see [Downloading artifacts](../../../ci/jobs/job_artifacts.
 
 After validating the IaC scanning results for one project, you can implement the same approach across additional projects.
 
-- Use [enforced scan execution](../detect/security_configuration.md#create-a-shared-configuration) to apply IaC scanning settings across groups.
+- Use a [shared configuration](../detect/security_configuration.md#create-a-shared-configuration) to apply IaC scanning settings across groups.
 - Share and reuse a central ruleset by [specifying a remote configuration file](../sast/customize_rulesets.md#use-a-remote-ruleset-file).
 
 ## Troubleshooting
@@ -454,5 +479,5 @@ be ineffective or false positives, and the findings are marked as `No longer det
 ### Message `exec /bin/sh: exec format error` in job log
 
 You might get an error in the job log that states `exec /bin/sh: exec format error`. This issue
-occurs when attempting to run the IaC scanning analyzer on an architecture other than AMD64
-architecture. For details of IaC scanning prerequisites, see the [prerequisites](#getting-started).
+occurs when attempting to run the IaC scanning analyzer on an architecture other than AMD64. For
+details of IaC scanning prerequisites, see the [prerequisites](#getting-started).

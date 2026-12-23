@@ -5,6 +5,7 @@ import { sprintf, n__, __ } from '~/locale';
 import { isSubGroup } from '../utils';
 
 export default {
+  name: 'NameCell',
   components: {
     GlIcon,
     GlLink,
@@ -34,16 +35,29 @@ export default {
       required: false,
       default: false,
     },
+    linkSubgroups: {
+      type: Boolean,
+      required: false,
+      default: true,
+    },
+    projectHref: {
+      type: String,
+      required: false,
+      default: '',
+    },
   },
   computed: {
+    isSubgroupLink() {
+      return this.linkSubgroups && isSubGroup(this.item);
+    },
     componentName() {
-      return isSubGroup(this.item) ? GlLink : 'div';
+      return this.isSubgroupLink ? GlLink : 'div';
     },
     pathComponent() {
       return this.subgroupHref ? GlLink : 'div';
     },
     linkHref() {
-      return isSubGroup(this.item) && this.item.fullPath ? `#${this.item.fullPath}` : undefined;
+      return this.isSubgroupLink && this.item.fullPath ? `#${this.item.fullPath}` : undefined;
     },
     fullPath() {
       const parentWithSpaces = this.parentPath.split('/').join(' / ');
@@ -55,6 +69,9 @@ export default {
     },
     showFullPath() {
       return this.showSearchParam && this.fullPath;
+    },
+    projectLink() {
+      return isSubGroup(this.item) ? '' : this.projectHref;
     },
   },
   methods: {
@@ -80,7 +97,7 @@ export default {
     :is="componentName"
     class="gl-flex gl-items-start !gl-text-default hover:gl-no-underline focus-visible:gl-no-underline focus-visible:gl-outline-none"
     :href="linkHref"
-    :aria-label="isSubGroup(item) ? `Open subgroup ${item.name}` : undefined"
+    :aria-label="isSubgroupLink ? `Open subgroup ${item.name}` : undefined"
   >
     <div class="gl-flex gl-items-center">
       <gl-icon
@@ -97,9 +114,19 @@ export default {
       />
     </div>
     <div class="gl-flex gl-flex-col gl-self-center gl-overflow-hidden">
-      <span class="gl-text-base gl-font-bold gl-wrap-anywhere" data-testid="name-cell-item-name">{{
-        item.name
-      }}</span>
+      <gl-link
+        v-if="projectLink"
+        :href="projectLink"
+        class="gl-text-base gl-font-bold gl-wrap-anywhere"
+        data-testid="name-cell-item-name"
+        >{{ item.name }}</gl-link
+      >
+      <span
+        v-else
+        class="gl-text-base gl-font-bold gl-wrap-anywhere"
+        data-testid="name-cell-item-name"
+        >{{ item.name }}</span
+      >
       <span v-if="isSubGroup(item)" class="gl-text-sm gl-font-normal gl-text-subtle">
         {{ projectAndSubgroupCountText(item) }}
       </span>

@@ -16,6 +16,9 @@ module Types
 
         field :failed, GraphQL::Types::Int,
           null: false, description: 'Count of failed requirements.'
+
+        field :not_applicable, GraphQL::Types::Int,
+          null: false, description: 'Count of requirements with only not applicable controls.'
       end
       # rubocop: enable Graphql/AuthorizeTypes
     end

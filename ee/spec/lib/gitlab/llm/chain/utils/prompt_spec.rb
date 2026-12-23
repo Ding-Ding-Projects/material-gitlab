@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
-RSpec.describe Gitlab::Llm::Chain::Utils::Prompt, feature_category: :duo_chat do
+RSpec.describe Gitlab::Llm::Chain::Utils::Prompt, feature_category: :chat_engine do
   let(:content) { ["multi", "line", "%<message>s"] }
 
   describe 'messages with roles' do

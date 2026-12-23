@@ -12,7 +12,7 @@ module IncidentManagement
       end
 
       def execute
-        return error_no_permissions unless allowed?
+        return error_no_permissions unless Ability.allowed?(current_user, :delete_escalation_policy, project)
 
         if escalation_policy.destroy
           success(escalation_policy)

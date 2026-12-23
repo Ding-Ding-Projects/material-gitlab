@@ -41,10 +41,14 @@ module EE
         end
 
         def self.any_shared_runners_with_enabled_cost_factor?(project)
-          if project.public?
-            instance_type.where('public_projects_minutes_cost_factor > 0').exists?
-          else
-            instance_type.where('private_projects_minutes_cost_factor > 0').exists?
+          public_project = project.public?
+
+          ::Gitlab::SafeRequestStore.fetch([:any_shared_runners_with_enabled_cost_factor, public_project]) do
+            if public_project
+              instance_type.where('public_projects_minutes_cost_factor > 0').exists?
+            else
+              instance_type.where('private_projects_minutes_cost_factor > 0').exists?
+            end
           end
         end
       end
@@ -71,10 +75,15 @@ module EE
       #   hosted_registration.present?
       override :dedicated_gitlab_hosted?
       def dedicated_gitlab_hosted?
-        return true if ::Gitlab::CurrentSettings.gitlab_dedicated_instance? &&
+        return true if ::Gitlab::Dedicated.feature_available?(:hosted_runners) &&
           creator&.admin_bot?
 
         super
+      end
+
+      # Only GitLab's runner provisioning writes a hosted registration.
+      def gitlab_operated_hosted_runner?
+        instance_type? && hosted_registration.present?
       end
 
       override :compute_token_expiration

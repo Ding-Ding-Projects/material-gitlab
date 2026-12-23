@@ -1,20 +1,9 @@
 import { registerSchema } from '~/ide/utils';
 import axios from '~/lib/utils/axios_utils';
-import { getBaseURL, joinPaths } from '~/lib/utils/url_utility';
+import { joinPaths } from '~/lib/utils/url_utility';
+import { getSecurityPolicyListUrl } from '~/lib/utils/security_policy_url_utility';
 
 const DEFAULT_FILENAME = '*.yaml';
-
-export const getSecurityPolicyListUrl = ({ namespacePath, namespaceType = 'group' }) => {
-  const isGroup = namespaceType === 'group';
-  return joinPaths(
-    getBaseURL(),
-    isGroup ? 'groups' : '',
-    namespacePath,
-    '-',
-    'security',
-    'policies',
-  );
-};
 
 export const getSecurityPolicySchemaUrl = ({ namespacePath, namespaceType }) => {
   const policyListUrl = getSecurityPolicyListUrl({ namespacePath, namespaceType });

@@ -3,7 +3,7 @@
 module SecretsManagement
   module Secrets
     module CreateServiceHelpers
-      MAX_SECRET_SIZE = 10000
+      include ValueSizeHelpers
 
       def secrets_limit_exceeded?
         return false if secrets_manager.nil?
@@ -28,7 +28,7 @@ module SecretsManagement
       end
 
       def execute_secret_creation(secret:, custom_metadata:, value:)
-        return secrets_manager_inactive_response unless secrets_manager&.active?
+        return secrets_manager_inactive_response unless secrets_manager&.usable_after_refresh?
         return secrets_limit_exceeded_response if secrets_limit_exceeded?
 
         result = store_secret(secret, value, custom_metadata)
@@ -41,14 +41,7 @@ module SecretsManagement
       def store_secret(secret, value, custom_metadata)
         return error_response(secret) unless secret.valid?
         return secret_exists_error(secret) if secret_exists?(secret)
-
-        # Before removing MAX_SECRET_SIZE from the above and sending value directly
-        # to OpenBao, ensure it has been updated with request parameter
-        # size limiting quotas.
-        if value.bytesize > MAX_SECRET_SIZE
-          secret.errors.add(:base, "Length of secret value exceeds allowed limits (10k bytes).")
-          return error_response(secret)
-        end
+        return error_response(secret) if secret_value_too_large?(secret, value)
 
         # Based on https://handbook.gitlab.com/handbook/engineering/architecture/design-documents/secret_manager/decisions/010_secret_rotation_metadata_storage/
         # we want to create the secret rotation info record first.
@@ -84,7 +77,7 @@ module SecretsManagement
 
       def secret_exists_error(secret)
         secret.errors.add(:base, 'Secret already exists.')
-        error_response(secret)
+        error_response(secret, reason: :secret_exists)
       end
 
       def kv_mount_path
@@ -106,12 +99,19 @@ module SecretsManagement
           create_completed_at: secret.create_completed_at
         )
 
-        user_client.update_kv_secret_metadata(
-          kv_mount_path,
-          kv_data_path(secret.name),
-          metadata,
-          metadata_cas: metadata_cas
-        )
+        # Runs as the application, not the user. A secret's data and metadata paths
+        # come into existence together, so whichever is written second is an update
+        # as far as OpenBao is concerned - meaning a `create` grant could never
+        # complete a creation. Keeping metadata on the app client leaves the value
+        # write as the user-authorized step and lets `create` withhold update.
+        base_secrets_manager_client
+          .with_namespace(secrets_manager.full_namespace_path)
+          .update_kv_secret_metadata(
+            kv_mount_path,
+            kv_data_path(secret.name),
+            metadata,
+            metadata_cas: metadata_cas
+          )
       end
 
       # NOTE: The current implementation makes two separate API calls (one for the value, one for metadata).
@@ -141,14 +141,16 @@ module SecretsManagement
         {
           description: secret.description,
           secret_rotation_info_id: secret.rotation_info&.id,
-          create_completed_at: create_completed_at
+          create_completed_at: create_completed_at,
+          migrated_from_variable_id: secret.migrated_from_variable_id
         }.merge(custom_metadata).compact
       end
 
-      def error_response(secret)
+      def error_response(secret, reason: nil)
         ServiceResponse.error(
           message: secret.errors.full_messages.to_sentence,
-          payload: { secret: secret }
+          payload: { secret: secret },
+          reason: reason
         )
       end
 

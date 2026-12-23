@@ -23,16 +23,11 @@ RSpec.describe Integrations::Propagation::BulkUpdateService, feature_category: :
       .where(id: group_integration.id..integration.id)
   end
 
-  # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-  # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-  # subject, or an in-memory mutation that survives reload/refind). Do not
-  # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-  # (see gitlab-org/gitlab#602925).
-  let_it_be(:group, freeze: false) { create(:group) }
-  let_it_be(:subgroup, freeze: false) { create(:group, parent: group) }
-  let_it_be(:group_integration, freeze: false) { create(:jira_integration, :group, group: group, url: 'http://group.jira.com') }
-  let_it_be(:excluded_integration, freeze: false) { create(:jira_integration, :group, group: create(:group), url: 'http://another.jira.com', push_events: false) }
-  let_it_be(:subgroup_integration, freeze: false) do
+  let_it_be(:group) { create(:group) }
+  let_it_be(:subgroup) { create(:group, parent: group) }
+  let_it_be_with_reload(:group_integration) { create(:jira_integration, :group, group: group, url: 'http://group.jira.com') }
+  let_it_be(:excluded_integration) { create(:jira_integration, :group, group: create(:group), url: 'http://another.jira.com', push_events: false) }
+  let_it_be_with_reload(:subgroup_integration) do
     create(:jira_integration, :group,
       group: subgroup,
       inherit_from_id: group_integration.id,
@@ -41,7 +36,7 @@ RSpec.describe Integrations::Propagation::BulkUpdateService, feature_category: :
     )
   end
 
-  let_it_be(:integration, freeze: false) do
+  let_it_be_with_reload(:integration) do
     create(:jira_integration,
       project: create(:project, group: subgroup),
       inherit_from_id: subgroup_integration.id,
@@ -116,13 +111,13 @@ RSpec.describe Integrations::Propagation::BulkUpdateService, feature_category: :
               { 'field' => 'user.id', 'operator' => 'eq', 'value' => 1 }
             ]
           },
-          'push' => {
+          'merge_request' => {
             'rules' => [
-              { 'field' => 'object_kind', 'operator' => 'eq', 'value' => 'work_item' }
+              { 'field' => 'user.username', 'operator' => 'eq', 'value' => 'alice' }
             ]
           }
         }
-        subgroup_integration.update!(filter: filter)
+        subgroup_integration.update_column(:filter, filter)
 
         described_class.new(subgroup_integration, batch).execute
 
@@ -161,14 +156,25 @@ RSpec.describe Integrations::Propagation::BulkUpdateService, feature_category: :
     end
   end
 
+  context 'with an integration that delivers through a webhook' do
+    let(:instance_integration) { create(:jenkins_integration, :instance, project_name: 'instance-project') }
+    let(:integration) { create(:jenkins_integration, inherit_from_id: instance_integration.id) }
+
+    it 'keeps the delivery logging settings of the hook', :aggregate_failures do
+      hook = integration.service_hook
+      hook.update!(log_successful_deliveries: true, log_failed_deliveries: false)
+
+      expect do
+        described_class.new(instance_integration, [integration]).execute
+      end.to change { integration.reload.project_name }.to('instance-project')
+
+      expect(hook.reload).to have_attributes(log_successful_deliveries: true, log_failed_deliveries: false)
+    end
+  end
+
   context 'with a GitLab for Slack app integration' do
-    let_it_be(:subgroup, freeze: false) { create(:group, parent: group) }
-    # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-    # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-    # subject, or an in-memory mutation that survives reload/refind). Do not
-    # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-    # (see gitlab-org/gitlab#602925).
-    let_it_be(:project, freeze: false) { create(:project, group: subgroup) }
+    let_it_be(:subgroup) { create(:group, parent: group) }
+    let_it_be(:project) { create(:project, group: subgroup) }
 
     let_it_be(:group_integration, freeze: false) do
       create(:gitlab_slack_application_integration, :group,
@@ -214,7 +220,7 @@ RSpec.describe Integrations::Propagation::BulkUpdateService, feature_category: :
       )
     end
 
-    let_it_be(:excluded_integration, freeze: false) do
+    let_it_be(:excluded_integration) do
       create(:gitlab_slack_application_integration,
         slack_integration: build(:slack_integration,
           :instance,
@@ -387,14 +393,9 @@ RSpec.describe Integrations::Propagation::BulkUpdateService, feature_category: :
     end
 
     describe 'propagation from instance integration' do
-      # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-      # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-      # subject, or an in-memory mutation that survives reload/refind). Do not
-      # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-      # (see gitlab-org/gitlab#602925).
-      let_it_be(:instance_integration, freeze: false) { create(:jira_integration, :instance) }
+      let_it_be(:instance_integration) { create(:jira_integration, :instance) }
 
-      let_it_be(:integration, freeze: false) do
+      let_it_be_with_reload(:integration) do
         create(:jira_integration, project: create(:project), inherit_from_id: instance_integration.id)
       end
 

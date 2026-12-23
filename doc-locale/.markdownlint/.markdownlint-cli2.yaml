@@ -1,6 +1,5 @@
 ---
 # Base Markdownlint configuration for Japanese documentation
-# Extended Markdownlint configuration in doc/.markdownlint/
 # See https://github.com/DavidAnson/markdownlint/blob/main/doc/Rules.md for explanations of each rule
 
 customRules:

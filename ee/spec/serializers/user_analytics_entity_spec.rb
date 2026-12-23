@@ -17,7 +17,7 @@ RSpec.describe UserAnalyticsEntity do
     }
   end
 
-  let(:request) { double('request', data_collector: instance_double(Gitlab::ContributionAnalytics::DataCollector, totals: events)) }
+  let(:request) { EntityRequest.new(data_collector: instance_double(Gitlab::ContributionAnalytics::DataCollector, totals: events)) }
 
   subject(:json) { described_class.new(user, request: request).as_json }
 

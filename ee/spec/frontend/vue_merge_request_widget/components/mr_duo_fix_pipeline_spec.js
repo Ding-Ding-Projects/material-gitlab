@@ -5,7 +5,7 @@ import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import DuoWorkflowAction from 'ee/ai/shared/widgets/duo_workflow_action.vue';
 import MrWidgetPipelineDuoAction from 'ee/vue_merge_request_widget/components/mr_duo_fix_pipeline.vue';
-import getFixPipelineWorkflowsQuery from 'ee/vue_merge_request_widget/queries/get_fix_pipeline_workflows.query.graphql';
+import getFixPipelineWorkflowsQuery from 'ee/ai/graphql/get_fix_pipeline_workflows.query.graphql';
 import { AGENT_PRIVILEGES } from '~/duo_agent_platform/constants';
 
 Vue.use(VueApollo);
@@ -58,15 +58,13 @@ describe('MrWidgetPipelineDuoAction', () => {
     return createMockApollo(requestHandlers);
   };
 
-  const createWrapper = ({ props = {}, requestHandlers } = {}) => {
+  const createWrapper = ({ requestHandlers, props } = {}) => {
     apolloProvider = createMockApolloProvider(requestHandlers);
 
     wrapper = shallowMount(MrWidgetPipelineDuoAction, {
-      propsData: {
-        ...defaultProps,
-        ...props,
-      },
+      propsData: { ...defaultProps, ...props },
       apolloProvider,
+      stubs: { FixPipelineAction: false },
     });
   };
 
@@ -132,6 +130,50 @@ describe('MrWidgetPipelineDuoAction', () => {
     });
   });
 
+  describe('when the pipeline has no path', () => {
+    beforeEach(async () => {
+      createWrapper({ props: { pipeline: { ...defaultProps.pipeline, path: null } } });
+      await waitForPromises();
+    });
+
+    it('does not render the DuoWorkflowAction component', () => {
+      expect(findDuoWorkflowAction().exists()).toBe(false);
+    });
+  });
+
+  describe('with a relative URL root', () => {
+    beforeEach(async () => {
+      window.gon = { gitlab_url: 'http://test.host/git' };
+      createWrapper({
+        props: {
+          pipeline: { ...defaultProps.pipeline, path: '/git/gitlab-org/gitlab/pipelines/172' },
+          mergeRequestPath: '/git/gitlab-org/gitlab/-/merge_requests/1',
+        },
+      });
+
+      await waitForPromises();
+    });
+
+    it('does not duplicate the root in the goal', () => {
+      expect(findDuoWorkflowAction().props('goal')).toBe(
+        'http://test.host/git/gitlab-org/gitlab/pipelines/172',
+      );
+    });
+
+    it('looks up existing sessions by the same URL', () => {
+      expect(emptyWorkflowsHandler).toHaveBeenCalledWith({
+        projectPath: 'gitlab-org/gitlab',
+        search: 'http://test.host/git/gitlab-org/gitlab/pipelines/172',
+      });
+    });
+
+    it('does not duplicate the root in the merge request context', () => {
+      expect(findDuoWorkflowAction().props('additionalContext')[0].Content).toBe(
+        JSON.stringify({ url: 'http://test.host/git/gitlab-org/gitlab/-/merge_requests/1' }),
+      );
+    });
+  });
+
   describe('workflows query', () => {
     it('queries duoWorkflowWorkflows with the project path and pipeline URL on mount', async () => {
       createWrapper();
@@ -177,7 +219,7 @@ describe('MrWidgetPipelineDuoAction', () => {
 
     it('passes the disabled state hover message', () => {
       expect(findDuoWorkflowAction().props('hoverMessage')).toBe(
-        'A Fix pipeline session is already running or completed for this pipeline. Push a new commit or re-run the pipeline to try again.',
+        'A Fix pipeline session is already running or completed for this pipeline. Push a new commit or run a new pipeline to try again.',
       );
     });
   });
@@ -193,12 +235,15 @@ describe('MrWidgetPipelineDuoAction', () => {
       expect(findDuoWorkflowAction().attributes('disabled')).toBeUndefined();
     });
 
-    it('disables the action immediately when agent-flow-started is emitted', async () => {
-      findDuoWorkflowAction().vm.$emit('agent-flow-started');
+    describe('when agent-flow-started is emitted', () => {
+      beforeEach(async () => {
+        findDuoWorkflowAction().vm.$emit('agent-flow-started', { id: 7 });
+        await nextTick();
+      });
 
-      await nextTick();
-
-      expect(findDuoWorkflowAction().attributes('disabled')).toBeDefined();
+      it('disables the action immediately', () => {
+        expect(findDuoWorkflowAction().attributes('disabled')).toBeDefined();
+      });
     });
   });
 });

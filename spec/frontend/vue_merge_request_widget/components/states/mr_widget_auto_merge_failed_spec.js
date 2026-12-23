@@ -36,15 +36,15 @@ describe('MRWidgetAutoMergeFailed', () => {
     expect(findButton().text()).toBe('Refresh');
   });
 
-  it('emits event and shows loading icon when button is clicked', async () => {
+  it('emits event and shows loading icon after the button is clicked', async () => {
     jest.spyOn(eventHub, '$emit');
     findButton().vm.$emit('click');
 
-    expect(eventHub.$emit.mock.calls[0][0]).toBe('MRWidgetUpdateRequested');
+    expect(eventHub.$emit.mock.calls[0][0]).toBe('mr-widget-update-requested');
 
     await nextTick();
 
-    expect(findButton().attributes('disabled')).toBeDefined();
+    expect(findButton().attributes('aria-disabled')).toBe('true');
     expect(wrapper.findComponent(GlLoadingIcon).exists()).toBe(true);
   });
 });

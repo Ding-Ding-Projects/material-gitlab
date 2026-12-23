@@ -18,7 +18,7 @@ RSpec.describe Gitlab::Llm::VertexAi::ModelConfigurations::CodeChat, feature_cat
 
   describe '#payload' do
     it 'returns default payload' do
-      expect(subject.payload('foo')).to eq(
+      expect(code_chat.payload('foo')).to eq(
         {
           instances: [
             {
@@ -40,7 +40,7 @@ RSpec.describe Gitlab::Llm::VertexAi::ModelConfigurations::CodeChat, feature_cat
 
   describe '#url' do
     it 'returns default codechat url from application settings' do
-      expect(subject.url).to eq(
+      expect(code_chat.url).to eq(
         'https://cloud.gitlab.com/ai/v1/proxy/vertex-ai/v1/projects/PROJECT/locations/LOCATION/publishers/google/models/codechat-bison:predict'
       )
     end
@@ -58,7 +58,7 @@ RSpec.describe Gitlab::Llm::VertexAi::ModelConfigurations::CodeChat, feature_cat
         topP: Gitlab::Llm::VertexAi::Configuration::DEFAULT_TOP_P
       }
 
-      expect(subject.as_json).to eq(attrs)
+      expect(code_chat.as_json).to eq(attrs)
     end
   end
 end

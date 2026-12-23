@@ -15,7 +15,6 @@ import { createNewMenuGroups, createNewMenuProjects } from '../mock_data';
 
 describe('CreateMenu component', () => {
   let wrapper;
-  const mockToast = jest.fn();
 
   const findGlDisclosureDropdown = () => wrapper.findComponent(GlDisclosureDropdown);
   const findGlDisclosureDropdownGroups = () => wrapper.findAllComponents(GlDisclosureDropdownGroup);
@@ -24,6 +23,13 @@ describe('CreateMenu component', () => {
   const findCreateWorkItemModalTrigger = () =>
     wrapper.findComponentByTestId('new-work-item-trigger');
   const findCreateWorkItemModal = () => wrapper.findComponentByTestId('new-work-item-modal');
+
+  const clickCreateWorkItemTrigger = async (eventInit = {}) => {
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true, ...eventInit });
+    findCreateWorkItemModalTrigger().element.dispatchEvent(event);
+    await nextTick();
+    return event;
+  };
 
   const createWrapper = ({ props = {}, provide = {}, stubs = {} } = {}) => {
     wrapper = shallowMountExtended(CreateMenu, {
@@ -41,14 +47,10 @@ describe('CreateMenu component', () => {
         InviteMembersTrigger,
         CreateWorkItemModal,
         GlDisclosureDropdown,
-        GlEmoji: { template: '<div/>' },
         ...stubs,
       },
       directives: {
         GlTooltip: createMockDirective('gl-tooltip'),
-      },
-      mocks: {
-        $toast: { show: mockToast },
       },
     });
   };
@@ -56,7 +58,6 @@ describe('CreateMenu component', () => {
   describe('default', () => {
     beforeEach(() => {
       createWrapper();
-      mockToast.mockReset();
     });
 
     it("sets the toggle's label", () => {
@@ -96,108 +97,159 @@ describe('CreateMenu component', () => {
         expect(findCreateWorkItemModal().exists()).toBe(false);
       });
 
-      it('shows modal when clicking work item dropdown item', async () => {
-        createWrapper({ props: { groups: createNewMenuProjects } });
+      describe('when clicking work item dropdown item', () => {
+        beforeEach(async () => {
+          createWrapper({ props: { groups: createNewMenuProjects } });
+          await clickCreateWorkItemTrigger();
+          await nextTick();
+        });
 
-        findCreateWorkItemModalTrigger().vm.$emit('action');
-        await nextTick();
-
-        expect(findCreateWorkItemModal().props()).toMatchObject({
-          creationContext: CREATION_CONTEXT_SUPER_SIDEBAR,
-          hideButton: true,
-          isGroup: false,
-          visible: true,
+        it('shows modal', () => {
+          expect(findCreateWorkItemModal().props()).toMatchObject({
+            creationContext: CREATION_CONTEXT_SUPER_SIDEBAR,
+            hideButton: true,
+            isGroup: false,
+            visible: true,
+          });
         });
       });
 
-      it('hides modal when hide-modal event is emitted', async () => {
-        createWrapper({ props: { groups: createNewMenuProjects } });
-
-        findCreateWorkItemModalTrigger().vm.$emit('action');
-        await nextTick();
-
-        expect(findCreateWorkItemModal().props('visible')).toBe(true);
-
-        findCreateWorkItemModal().vm.$emit('hide-modal');
-        await nextTick();
-
-        expect(findCreateWorkItemModal().props('visible')).toBe(false);
-      });
-
-      it('lazy loads CreateWorkItemModal but does not unmount it when hidden', async () => {
-        createWrapper({ props: { groups: createNewMenuProjects } });
-
-        expect(findCreateWorkItemModal().exists()).toBe(false);
-
-        findCreateWorkItemModalTrigger().vm.$emit('action');
-        await nextTick();
-
-        expect(findCreateWorkItemModal().exists()).toBe(true);
-
-        findCreateWorkItemModal().vm.$emit('hide-modal');
-        await nextTick();
-
-        expect(findCreateWorkItemModal().exists()).toBe(true);
-      });
-
-      it('does not include href on dropdown item, to prevent it being rendered as an `<a>`', () => {
-        createWrapper({
-          props: { groups: createNewMenuProjects },
-          stubs: { GlDisclosureDropdownItem },
+      describe('when the modal is open', () => {
+        beforeEach(async () => {
+          createWrapper({ props: { groups: createNewMenuProjects } });
+          await clickCreateWorkItemTrigger();
+          await nextTick();
         });
 
-        expect(findCreateWorkItemModalTrigger().props('item')).toMatchObject({
-          href: undefined,
+        it('hides modal', async () => {
+          expect(findCreateWorkItemModal().props('visible')).toBe(true);
+
+          findCreateWorkItemModal().vm.$emit('hide-modal');
+          await nextTick();
+
+          expect(findCreateWorkItemModal().props('visible')).toBe(false);
+        });
+      });
+
+      describe('when the modal has not been opened yet', () => {
+        beforeEach(() => {
+          createWrapper({ props: { groups: createNewMenuProjects } });
+        });
+
+        it('lazy loads CreateWorkItemModal but does not unmount it', async () => {
+          expect(findCreateWorkItemModal().exists()).toBe(false);
+
+          await clickCreateWorkItemTrigger();
+          await nextTick();
+
+          expect(findCreateWorkItemModal().exists()).toBe(true);
+
+          findCreateWorkItemModal().vm.$emit('hide-modal');
+          await nextTick();
+
+          expect(findCreateWorkItemModal().exists()).toBe(true);
         });
       });
 
       describe('link', () => {
-        it('does not render', () => {
+        beforeEach(() => {
           createWrapper({
             props: { groups: createNewMenuProjects },
             stubs: { GlDisclosureDropdownItem },
           });
+        });
 
-          expect(findCreateWorkItemModalTrigger().findComponent(GlLink).exists()).toBe(false);
+        it('renders a link with the work item href', () => {
+          expect(findCreateWorkItemModalTrigger().findComponent(GlLink).attributes('href')).toBe(
+            'issues/new',
+          );
+        });
+
+        it('prevents navigation and shows the modal on a plain click', async () => {
+          const event = await clickCreateWorkItemTrigger();
+
+          expect(event.defaultPrevented).toBe(true);
+          expect(findCreateWorkItemModal().props('visible')).toBe(true);
+        });
+
+        it('shows the modal on keyboard Enter', async () => {
+          findCreateWorkItemModalTrigger().trigger('keydown', { code: 'Enter' });
+          await nextTick();
+
+          expect(findCreateWorkItemModal().props('visible')).toBe(true);
+        });
+
+        it.each([{ metaKey: true }, { ctrlKey: true }, { shiftKey: true }])(
+          'does not prevent navigation or show the modal on click with %o',
+          async (eventInit) => {
+            const event = await clickCreateWorkItemTrigger(eventInit);
+
+            expect(event.defaultPrevented).toBe(false);
+            expect(findCreateWorkItemModal().exists()).toBe(false);
+          },
+        );
+
+        it('removes the click listener on unmount', () => {
+          const removeEventListenerSpy = jest.spyOn(wrapper.element, 'removeEventListener');
+
+          wrapper.destroy();
+
+          expect(removeEventListenerSpy).toHaveBeenCalledWith('click', expect.any(Function));
         });
       });
 
       describe('preselected work item type', () => {
-        it('does not preselect a work item type when in a group', async () => {
-          createWrapper({ provide: { isGroup: true } });
+        describe('when in a group', () => {
+          beforeEach(async () => {
+            createWrapper({ provide: { isGroup: true } });
+            await clickCreateWorkItemTrigger();
+            await nextTick();
+          });
 
-          findCreateWorkItemModalTrigger().vm.$emit('action');
-          await nextTick();
-
-          expect(findCreateWorkItemModal().props('preselectedWorkItemType')).toBe(null);
+          it('does not preselect a work item type', () => {
+            expect(findCreateWorkItemModal().props('preselectedWorkItemType')).toBe(null);
+          });
         });
 
-        it('does not preselect a work item type when not in a group', async () => {
-          createWrapper({ provide: { isGroup: false } });
+        describe('when not in a group', () => {
+          beforeEach(async () => {
+            createWrapper({ provide: { isGroup: false } });
+            await clickCreateWorkItemTrigger();
+            await nextTick();
+          });
 
-          findCreateWorkItemModalTrigger().vm.$emit('action');
-          await nextTick();
-
-          expect(findCreateWorkItemModal().props('preselectedWorkItemType')).toBe(null);
+          it('does not preselect a work item type', () => {
+            expect(findCreateWorkItemModal().props('preselectedWorkItemType')).toBe(null);
+          });
         });
       });
     });
 
-    it('hides the tooltip when the dropdown is opened', async () => {
-      findGlDisclosureDropdown().vm.$emit('shown');
-      await nextTick();
+    describe('when the dropdown is opened', () => {
+      let tooltip;
+      beforeEach(async () => {
+        findGlDisclosureDropdown().vm.$emit('shown');
+        await nextTick();
+        tooltip = getBinding(findGlDisclosureDropdown().element, 'gl-tooltip');
+      });
 
-      const tooltip = getBinding(findGlDisclosureDropdown().element, 'gl-tooltip');
-      expect(tooltip.value).toBe('');
+      it('hides the tooltip', () => {
+        expect(tooltip.value).toBe('');
+      });
     });
 
-    it('shows the tooltip when the dropdown is closed', async () => {
-      findGlDisclosureDropdown().vm.$emit('shown');
-      findGlDisclosureDropdown().vm.$emit('hidden');
-      await nextTick();
+    describe('when the dropdown is closed', () => {
+      let tooltip;
+      beforeEach(async () => {
+        findGlDisclosureDropdown().vm.$emit('shown');
+        findGlDisclosureDropdown().vm.$emit('hidden');
+        await nextTick();
+        tooltip = getBinding(findGlDisclosureDropdown().element, 'gl-tooltip');
+      });
 
-      const tooltip = getBinding(findGlDisclosureDropdown().element, 'gl-tooltip');
-      expect(tooltip.value).toBe('Create new…');
+      it('shows the tooltip', () => {
+        expect(tooltip.value).toBe('Create new…');
+      });
     });
   });
 });

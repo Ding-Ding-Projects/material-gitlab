@@ -92,11 +92,32 @@ RSpec.describe ::Search::Elastic::References::User, :elastic_helpers, feature_ca
 
     subject(:indexed_json) { user_reference.as_indexed_json.with_indifferent_access }
 
+    before do
+      set_elasticsearch_migration_to described_class::FIELDS_WITH_MIGRATIONS['organization_id'], including: true
+    end
+
     it 'contains the expected mappings' do
       user_proxy = Elastic::Latest::ApplicationClassProxy.new(User, use_separate_indices: true)
       expected_keys = user_proxy.mappings.to_hash[:properties].keys.map(&:to_s)
 
       expect(indexed_json.keys).to match_array(expected_keys)
+    end
+
+    describe 'organization data' do
+      it "indexes the user's home organization" do
+        expect(indexed_json).to include('organization_id' => user.organization_id)
+      end
+
+      context 'when the mapping migration has not finished' do
+        before do
+          set_elasticsearch_migration_to described_class::FIELDS_WITH_MIGRATIONS['organization_id'], including: false
+        end
+
+        it 'does not index the field and keeps the previous schema version' do
+          expect(indexed_json.keys).not_to include('organization_id')
+          expect(indexed_json['schema_version']).to eq(described_class::SCHEMA_VERSIONS.keys.min)
+        end
+      end
     end
 
     it 'serializes user as a hash' do

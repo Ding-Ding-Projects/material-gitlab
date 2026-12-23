@@ -1,6 +1,6 @@
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 import apolloProvider from 'ee/usage_quotas/shared/provider';
-import { parseBoolean } from '~/lib/utils/common_utils';
 import CodeSuggestionsUsage from './components/code_suggestions_usage.vue';
 
 export function initCodeSuggestionsUsage() {

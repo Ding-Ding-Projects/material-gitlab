@@ -1,14 +1,18 @@
 import { GlDisclosureDropdownGroup } from '@gitlab/ui';
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
+import { createAlert } from '~/alert';
 import EmojiPicker from '~/emoji/components/picker.vue';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import waitForPromises from 'helpers/wait_for_promises';
 import NoteActions from '~/wikis/wiki_notes/components/note_actions.vue';
 import AbuseCategorySelector from '~/abuse_reports/components/abuse_category_selector.vue';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import discussionToggleResolveMutation from '~/wikis/wiki_notes/graphql/discussion_toggle_resolve.mutation.graphql';
 
 Vue.use(VueApollo);
+
+jest.mock('~/alert');
 
 describe('WikiNoteActions', () => {
   let wrapper;
@@ -30,6 +34,9 @@ describe('WikiNoteActions', () => {
 
   const createWrapper = (propsData, injectData) => {
     mockApollo = createMockApollo();
+    mockApollo.defaultClient.mutate = jest
+      .fn()
+      .mockResolvedValue({ data: { discussionToggleResolve: { errors: [] } } });
     return shallowMountExtended(NoteActions, {
       apolloProvider: mockApollo,
       provide: {
@@ -60,9 +67,14 @@ describe('WikiNoteActions', () => {
           );
         });
 
-        it('should not render access level badge when author has no access on project', () => {
-          wrapper = createWrapper({ accessLevel: null });
-          expect(findUserAccessRoleBadge().exists()).toBe(false);
+        describe('when author has no access on project', () => {
+          beforeEach(() => {
+            wrapper = createWrapper({ accessLevel: null });
+          });
+
+          it('should not render access level badge', () => {
+            expect(findUserAccessRoleBadge().exists()).toBe(false);
+          });
         });
       });
 
@@ -123,36 +135,66 @@ describe('WikiNoteActions', () => {
         expect(findEmojiPicker().exists()).toBe(false);
       });
 
-      it('should render edit button when showEdit is true', () => {
-        wrapper = createWrapper({ showEdit: true });
-        expect(findEditButton().exists()).toBe(true);
+      describe('when showEdit is true', () => {
+        beforeEach(() => {
+          wrapper = createWrapper({ showEdit: true });
+        });
+
+        it('should render edit button', () => {
+          expect(findEditButton().exists()).toBe(true);
+        });
       });
 
-      it('should render reply button when showReply is true', () => {
-        wrapper = createWrapper({ showReply: true });
-        expect(findReplyButton().exists()).toBe(true);
+      describe('when showReply is true', () => {
+        beforeEach(() => {
+          wrapper = createWrapper({ showReply: true });
+        });
+
+        it('should render reply button', () => {
+          expect(findReplyButton().exists()).toBe(true);
+        });
       });
 
-      it('should render emoji picker when canAwardEmoji is true', () => {
-        wrapper = createWrapper({ canAwardEmoji: true });
-        expect(findEmojiPicker().exists()).toBe(true);
+      describe('when canAwardEmoji is true', () => {
+        beforeEach(() => {
+          wrapper = createWrapper({ canAwardEmoji: true });
+        });
+
+        it('should render emoji picker', () => {
+          expect(findEmojiPicker().exists()).toBe(true);
+        });
       });
 
-      it('should render a gray resolve button when canResolve is true', () => {
-        wrapper = createWrapper({ canResolve: true });
-        expect(findResolveButton().exists()).toBe(true);
-        expect(findResolveButton().classes('!gl-text-success')).toBe(false);
+      describe('when canResolve is true', () => {
+        beforeEach(() => {
+          wrapper = createWrapper({ canResolve: true });
+        });
+
+        it('should render a gray resolve button', () => {
+          expect(findResolveButton().exists()).toBe(true);
+          expect(findResolveButton().classes('!gl-text-success')).toBe(false);
+        });
       });
 
-      it('should not render resolve button when canResolve is false', () => {
-        wrapper = createWrapper({ canResolve: false });
-        expect(findResolveButton().exists()).toBe(false);
+      describe('when canResolve is false', () => {
+        beforeEach(() => {
+          wrapper = createWrapper({ canResolve: false });
+        });
+
+        it('should not render resolve button', () => {
+          expect(findResolveButton().exists()).toBe(false);
+        });
       });
 
-      it('should render a green resolve button when isResolved is true', () => {
-        wrapper = createWrapper({ canResolve: true, isResolved: true });
-        expect(findResolveButton().exists()).toBe(true);
-        expect(findResolveButton().classes('!gl-text-success')).toBe(true);
+      describe('when isResolved is true', () => {
+        beforeEach(() => {
+          wrapper = createWrapper({ canResolve: true, isResolved: true });
+        });
+
+        it('should render a green resolve button', () => {
+          expect(findResolveButton().exists()).toBe(true);
+          expect(findResolveButton().classes('!gl-text-success')).toBe(true);
+        });
       });
 
       it('should show the correct tooltip for the resolve button', () => {
@@ -164,14 +206,13 @@ describe('WikiNoteActions', () => {
         expect(findResolveButton().attributes('title')).toBe('Resolved by user1');
       });
 
-      it('resolves the discussion when resolve button is clicked', async () => {
+      it('resolves the discussion on a click of the resolve button', async () => {
         wrapper = createWrapper({ canResolve: true, discussionId: 'foo123' });
-        mockApollo.defaultClient.mutate = jest.fn();
 
         expect(findResolveButton().exists()).toBe(true);
 
-        await findResolveButton().vm.$emit('click');
-        await nextTick();
+        findResolveButton().vm.$emit('click');
+        await waitForPromises();
 
         expect(mockApollo.defaultClient.mutate).toHaveBeenCalledWith({
           mutation: discussionToggleResolveMutation,
@@ -180,16 +221,16 @@ describe('WikiNoteActions', () => {
             resolve: true,
           },
         });
+        expect(createAlert).not.toHaveBeenCalled();
       });
 
-      it('unresolves the discussion when discussion is resolved and resolve button is clicked', async () => {
+      it('unresolves a resolved discussion on a click of the resolve button', async () => {
         wrapper = createWrapper({ canResolve: true, isResolved: true, discussionId: 'foo123' });
-        mockApollo.defaultClient.mutate = jest.fn();
 
         expect(findResolveButton().exists()).toBe(true);
 
-        await findResolveButton().vm.$emit('click');
-        await nextTick();
+        findResolveButton().vm.$emit('click');
+        await waitForPromises();
 
         expect(mockApollo.defaultClient.mutate).toHaveBeenCalledWith({
           mutation: discussionToggleResolveMutation,
@@ -198,60 +239,161 @@ describe('WikiNoteActions', () => {
             resolve: false,
           },
         });
+        expect(createAlert).not.toHaveBeenCalled();
+      });
+
+      describe.each([
+        {
+          action: 'resolve',
+          isResolved: false,
+          message: 'Something went wrong while resolving this discussion. Please try again.',
+        },
+        {
+          action: 'reopen',
+          isResolved: true,
+          message: 'Something went wrong while reopening this discussion. Please try again.',
+        },
+      ])('when the mutation to $action is rejected', ({ isResolved, message }) => {
+        beforeEach(async () => {
+          wrapper = createWrapper({ canResolve: true, isResolved, discussionId: 'foo123' });
+          mockApollo.defaultClient.mutate.mockRejectedValue(new Error('Network error'));
+
+          findResolveButton().vm.$emit('click');
+          await waitForPromises();
+        });
+
+        it('shows an alert and resets loading', () => {
+          expect(createAlert).toHaveBeenCalledWith({
+            message,
+            error: expect.any(Error),
+            captureError: true,
+          });
+          expect(findResolveButton().props('loading')).toBe(false);
+        });
+      });
+
+      describe('when the mutation payload contains errors', () => {
+        beforeEach(async () => {
+          wrapper = createWrapper({ canResolve: true, isResolved: true, discussionId: 'foo123' });
+          mockApollo.defaultClient.mutate.mockResolvedValue({
+            data: { discussionToggleResolve: { errors: ['Could not reopen discussion'] } },
+          });
+          findResolveButton().vm.$emit('click');
+          await waitForPromises();
+        });
+
+        it('shows an alert and resets loading', () => {
+          expect(createAlert).toHaveBeenCalledWith({
+            message: 'Something went wrong while reopening this discussion. Please try again.',
+            error: expect.any(Error),
+            captureError: true,
+          });
+          expect(findResolveButton().props('loading')).toBe(false);
+        });
       });
     });
 
     describe('actions dropdown group', () => {
-      it('should render the dropdown group when canReportAsAbuse is true', () => {
-        wrapper = createWrapper({ canReportAsAbuse: true });
-        expect(findDisclosureDropdownGroup().exists()).toBe(true);
+      describe('when canReportAsAbuse is true', () => {
+        beforeEach(() => {
+          wrapper = createWrapper({ canReportAsAbuse: true });
+        });
+
+        it('should render the dropdown group', () => {
+          expect(findDisclosureDropdownGroup().exists()).toBe(true);
+        });
       });
 
-      it('should render the dropdown group when showEdit is true', () => {
-        wrapper = createWrapper({ showEdit: true });
-        expect(findDisclosureDropdownGroup().exists()).toBe(true);
+      describe('when showEdit is true', () => {
+        beforeEach(() => {
+          wrapper = createWrapper({ showEdit: true });
+        });
+
+        it('should render the dropdown group', () => {
+          expect(findDisclosureDropdownGroup().exists()).toBe(true);
+        });
       });
 
-      it('should render the dropdown group when both canReportAsAbuse and showEdit are true', () => {
-        wrapper = createWrapper({ canReportAsAbuse: true, showEdit: true });
-        expect(findDisclosureDropdownGroup().exists()).toBe(true);
+      describe('when both canReportAsAbuse and showEdit are true', () => {
+        beforeEach(() => {
+          wrapper = createWrapper({ canReportAsAbuse: true, showEdit: true });
+        });
+
+        it('should render the dropdown group', () => {
+          expect(findDisclosureDropdownGroup().exists()).toBe(true);
+        });
       });
 
-      it('should not render the dropdown group when neither canReportAsAbuse nor showEdit is true', () => {
-        wrapper = createWrapper({ canReportAsAbuse: false, showEdit: false });
-        expect(findDisclosureDropdownGroup().exists()).toBe(false);
+      describe('when neither canReportAsAbuse nor showEdit is true', () => {
+        beforeEach(() => {
+          wrapper = createWrapper({ canReportAsAbuse: false, showEdit: false });
+        });
+
+        it('should not render the dropdown group', () => {
+          expect(findDisclosureDropdownGroup().exists()).toBe(false);
+        });
       });
     });
 
     describe('actions dropdown', () => {
-      it('should not render copy link button when noteUrl is empty', () => {
-        wrapper = createWrapper({ canReportAsAbuse: true });
-        expect(findCopyNoteButton().exists()).toBe(false);
+      describe('when noteUrl is empty', () => {
+        beforeEach(() => {
+          wrapper = createWrapper({ canReportAsAbuse: true });
+        });
+
+        it('should not render copy link button', () => {
+          expect(findCopyNoteButton().exists()).toBe(false);
+        });
       });
 
-      it('should render copy link button when noteUrl is provided', () => {
-        wrapper = createWrapper({ canReportAsAbuse: true, noteUrl: 'example.com' });
-        expect(findCopyNoteButton().exists()).toBe(true);
+      describe('when noteUrl is provided', () => {
+        beforeEach(() => {
+          wrapper = createWrapper({ canReportAsAbuse: true, noteUrl: 'example.com' });
+        });
+
+        it('should render copy link button', () => {
+          expect(findCopyNoteButton().exists()).toBe(true);
+        });
       });
 
-      it('should not render delete button when showEdit is false', () => {
-        wrapper = createWrapper({ canReportAsAbuse: true, showEdit: false });
-        expect(findDeleteButton().exists()).toBe(false);
+      describe('when showEdit is false', () => {
+        beforeEach(() => {
+          wrapper = createWrapper({ canReportAsAbuse: true, showEdit: false });
+        });
+
+        it('should not render delete button', () => {
+          expect(findDeleteButton().exists()).toBe(false);
+        });
       });
 
-      it('should render delete button when showEdit is true', () => {
-        wrapper = createWrapper({ canReportAsAbuse: true, showEdit: true });
-        expect(findDeleteButton().exists()).toBe(true);
+      describe('when showEdit is true', () => {
+        beforeEach(() => {
+          wrapper = createWrapper({ canReportAsAbuse: true, showEdit: true });
+        });
+
+        it('should render delete button', () => {
+          expect(findDeleteButton().exists()).toBe(true);
+        });
       });
 
-      it('should not render report as abuse button when canReportAsAbuse is false', () => {
-        wrapper = createWrapper({ canReportAsAbuse: false, showEdit: true });
-        expect(findReportAbuseButton().exists()).toBe(false);
+      describe('when canReportAsAbuse is false', () => {
+        beforeEach(() => {
+          wrapper = createWrapper({ canReportAsAbuse: false, showEdit: true });
+        });
+
+        it('should not render report as abuse button', () => {
+          expect(findReportAbuseButton().exists()).toBe(false);
+        });
       });
 
-      it('should render report as abuse button when canReportAsAbuse is true', () => {
-        wrapper = createWrapper({ canReportAsAbuse: true });
-        expect(findReportAbuseButton().exists()).toBe(true);
+      describe('when canReportAsAbuse is true', () => {
+        beforeEach(() => {
+          wrapper = createWrapper({ canReportAsAbuse: true });
+        });
+
+        it('should render report as abuse button', () => {
+          expect(findReportAbuseButton().exists()).toBe(true);
+        });
       });
     });
   });
@@ -267,43 +409,71 @@ describe('WikiNoteActions', () => {
     });
 
     describe('note actions', () => {
-      it('emits reply event when reply is clicked', () => {
-        findReplyButton().vm.$emit('click');
-        expect(Boolean(wrapper.emitted('reply'))).toBe(true);
+      describe('when reply is clicked', () => {
+        beforeEach(() => {
+          findReplyButton().vm.$emit('click');
+        });
+
+        it('emits reply event', () => {
+          expect(Boolean(wrapper.emitted('reply'))).toBe(true);
+        });
       });
 
-      it('emits edit event when edit is clicked', () => {
-        findEditButton().vm.$emit('click');
-        expect(Boolean(wrapper.emitted('edit'))).toBe(true);
+      describe('when edit is clicked', () => {
+        beforeEach(() => {
+          findEditButton().vm.$emit('click');
+        });
+
+        it('emits edit event', () => {
+          expect(Boolean(wrapper.emitted('edit'))).toBe(true);
+        });
       });
 
-      it('emits award-emoji event with the correct emoji name when emoji picker emits click event', () => {
-        const emojiPicker = wrapper.findComponent(EmojiPicker);
-        emojiPicker.vm.$emit('click', 'test-emoji');
-        expect(wrapper.emitted('award-emoji')).toEqual([['test-emoji']]);
+      describe('when emoji picker emits click event', () => {
+        beforeEach(() => {
+          const emojiPicker = wrapper.findComponent(EmojiPicker);
+          emojiPicker.vm.$emit('click', 'test-emoji');
+        });
+
+        it('emits award-emoji event with the correct emoji name', () => {
+          expect(wrapper.emitted('award-emoji')).toEqual([['test-emoji']]);
+        });
       });
     });
 
     describe('actions dropdown', () => {
       const findAbuseCategorySelector = () => wrapper.findComponent(AbuseCategorySelector);
 
-      it('emits delete event when the delete button is clicked', () => {
-        findDeleteButton().vm.$emit('action');
-        expect(Boolean(wrapper.emitted('delete'))).toBe(true);
+      describe('when the delete button is clicked', () => {
+        beforeEach(() => {
+          findDeleteButton().vm.$emit('action');
+        });
+
+        it('emits delete event', () => {
+          expect(Boolean(wrapper.emitted('delete'))).toBe(true);
+        });
       });
 
-      it('shows report as abuse drawer when report as abuse', async () => {
-        await findReportAbuseButton().vm.$emit('action');
+      describe('when the report as abuse button is clicked', () => {
+        beforeEach(async () => {
+          await findReportAbuseButton().vm.$emit('action');
+        });
 
-        expect(findAbuseCategorySelector().props('showDrawer')).toEqual(true);
+        it('shows report as abuse drawer', () => {
+          expect(findAbuseCategorySelector().props('showDrawer')).toEqual(true);
+        });
       });
 
-      it('closes report as abuse drawer when it emits the close-drawer event', async () => {
-        await findReportAbuseButton().vm.$emit('action');
-        findAbuseCategorySelector().vm.$emit('close-drawer');
+      describe('when the abuse category selector emits the close-drawer event', () => {
+        beforeEach(async () => {
+          await findReportAbuseButton().vm.$emit('action');
+          findAbuseCategorySelector().vm.$emit('close-drawer');
+          await nextTick();
+        });
 
-        await nextTick();
-        expect(findAbuseCategorySelector().exists()).toEqual(false);
+        it('closes report as abuse drawer', () => {
+          expect(findAbuseCategorySelector().exists()).toEqual(false);
+        });
       });
     });
   });

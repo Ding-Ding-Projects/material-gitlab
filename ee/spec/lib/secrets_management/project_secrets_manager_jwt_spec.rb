@@ -39,7 +39,7 @@ RSpec.describe SecretsManagement::ProjectSecretsManagerJwt, feature_category: :s
         nbf: now,
         exp: now + SecretsManagement::GlobalSecretsManagerJwt::DEFAULT_TTL.to_i,
         jti: 'test-uuid',
-        aud: 'http://127.0.0.1:9800',
+        aud: SecretsManagement::OpenbaoTestSetup::SERVER_ADDRESS_WITH_HTTP,
         sub: 'gitlab_secrets_manager',
         correlation_id: 'test-correlation-id'
       )

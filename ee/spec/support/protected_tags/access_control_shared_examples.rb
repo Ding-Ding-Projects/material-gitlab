@@ -27,7 +27,7 @@ RSpec.shared_examples "protected tags > access control > EE" do
 
     click_on "Protect"
 
-    within(".protected-tags-list") { expect(page).to have_content('v1.0') }
+    within(".protected-tags-list") { expect(page).to have_text('v1.0') }
     expect(ProtectedTag.count).to eq(1)
 
     roles.each { |(access_type_id, _)| expect(access_levels.map(&:access_level)).to include(access_type_id) }
@@ -100,23 +100,25 @@ RSpec.shared_examples "protected tags > access control > EE" do
       find(".js-allowed-to-create:not([disabled])").click
       find(".gl-search-box-by-type-input", visible: true).set(users.last.name) # Find a user that is not loaded
 
-      expect(page).to have_selector('.dropdown-header', count: 3)
+      expect(page).to have_css('.dropdown-header', count: 3)
 
       %w[Roles Groups Users].each_with_index do |header, index|
-        expect(all('.dropdown-header')[index]).to have_content(header)
+        expect(all('.dropdown-header')[index]).to have_text(header)
       end
 
       wait_for_requests
 
       click_on users.last.name
-      find(".js-allowed-to-create:not([disabled])").click # close
+      send_keys :escape
+
+      expect(page).to have_no_css('.gl-dropdown-contents', visible: :visible)
     end
 
     wait_for_requests
 
     # Verify the user is appended in the dropdown
     find(".protected-tags-list .js-allowed-to-create:not([disabled])").click
-    expect(page).to have_selector '.gl-dropdown-contents .gl-dropdown-item', text: users.last.name
+    expect(page).to have_css '.gl-dropdown-contents .gl-dropdown-item', text: users.last.name
 
     expect(ProtectedTag.count).to eq(1)
     roles.each { |(access_type_id, _)| expect(access_levels.map(&:access_level)).to include(access_type_id) }

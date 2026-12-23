@@ -6,11 +6,9 @@ module SecretsManagement
 
     private
 
-    def validate_entitlement(action:)
+    def validate_entitlement(action:, cache_ttl: nil)
       namespace = entitlement_root_namespace
-      return unless ::Feature.enabled?(:secrets_manager_paid_experience, namespace)
-
-      entitlement = ::SecretsManagement::Entitlement.for(namespace, user: current_user)
+      entitlement = ::SecretsManagement::Entitlement.for(namespace, user: current_user, cache_ttl: cache_ttl)
       return if entitlement.permits_writes?
 
       log_entitlement_gate_rejection(namespace, entitlement)

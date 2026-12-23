@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require_relative '../../support/shared_contexts/code_suggestions/programming_language_shared_context'
 
 RSpec.describe CodeSuggestions::InstructionsExtractor, feature_category: :code_suggestions do
   shared_examples 'extracted instruction' do
@@ -131,6 +132,27 @@ RSpec.describe CodeSuggestions::InstructionsExtractor, feature_category: :code_s
       it_behaves_like 'extracted instruction' do
         let(:instruction) { user_instruction }
         let(:trigger_type) { nil }
+      end
+    end
+
+    context 'when spaces separate the comment sign from the instruction' do
+      let(:content_above_cursor) { "#   Generate me a function\n" }
+
+      it_behaves_like 'extracted instruction' do
+        let(:instruction) { '' }
+        let(:trigger_type) { 'comment' }
+      end
+    end
+
+    context 'when a long comment line ends with a stray carriage return' do
+      subject(:extraction) { described_class.new(file_content, intent, generation_type, user_instruction).extract }
+
+      let(:content_above_cursor) { "#{'#' * 400_000}\rX\n" }
+
+      # On master this input exhausts the global Regexp.timeout (40 seconds) and raises, so the
+      # example fails there without a wall-clock assertion that could flake on a slow runner.
+      it 'rejects the line without hitting the regexp timeout' do
+        expect(extraction.trigger_type).to eq('small_file')
       end
     end
 

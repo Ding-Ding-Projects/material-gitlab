@@ -1,7 +1,7 @@
 ---
-stage: Tenant Scale
+stage: GitLab Dedicated
 group: Geo
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Troubleshooting Geo client and HTTP response code errors
 ---
 
@@ -21,23 +21,6 @@ As noted in [this authentication issue](https://github.com/git-lfs/git-lfs/issue
 requests redirected from the secondary to the primary site do not properly send the
 Authorization header. This may result in either an infinite `Authorization <-> Redirect`
 loop, or Authorization error messages.
-
-### Error: `Net::ReadTimeout` when pushing through SSH on a Geo secondary
-
-When you push large repositories through SSH on a Geo secondary site, you may encounter a timeout.
-This is because Rails proxies the push to the primary and has a 60 second default timeout,
-[as described in this Geo issue](https://gitlab.com/gitlab-org/gitlab/-/issues/7405).
-
-Current workarounds are:
-
-- Push through HTTP instead, where Workhorse proxies the request to the primary (or redirects to the primary if Geo proxying is not enabled).
-- Push directly to the primary.
-
-Example log (`gitlab-shell.log`):
-
-```plaintext
-Failed to contact primary https://primary.domain.com/namespace/push_test.git\\nError: Net::ReadTimeout\",\"result\":null}" code=500 method=POST pid=5483 url="http://127.0.0.1:3000/api/v4/geo/proxy_git_push_ssh/push"
-```
 
 ### Repair OAuth authorization between Geo sites
 
@@ -70,7 +53,7 @@ Check the NGINX logs for errors similar to this example:
 
 To resolve this issue:
 
-1. Set `nginx['proxy_custom_buffer_size'] = '8k'` in `/etc/gitlab.rb` on all web nodes on the secondary site.
+1. Set `nginx['proxy_custom_buffer_size'] = '8k'` in `/etc/gitlab/gitlab.rb` on all web nodes on the secondary site.
 1. Reconfigure the secondary using `sudo gitlab-ctl reconfigure`.
 
 If you still get this error, you can further increase the buffer size by repeating the previous steps
@@ -112,19 +95,72 @@ To fix this issue, set the primary site's internal URL to a URL that is:
 1. Visit the primary site.
 1. [Set up the internal URLs](../../../geo_sites.md#set-up-the-internal-urls).
 
+### Asset requests return 404 errors on a secondary site
+
+If pages on a secondary site are blank or partially rendered, check for requests to
+`/assets/` that return 404 errors.
+A Geo secondary site proxies most pages from the primary site but serves `/assets/` locally.
+When the sites run different GitLab versions or revisions,
+the proxied pages can reference files that the secondary site doesn't have.
+
+To check for a mismatch, use either method:
+
+- On the primary site, go to **Admin** > **Geo** > **Sites**. The secondary site's
+  {{< ui text="GitLab version" >}} is red when its version or revision differs from the primary site's.
+- Run `sudo gitlab-rake gitlab:env:info` on an application node at each site and compare
+  the `Revision` lines.
+
+To resolve the mismatch, upgrade the secondary site to match the primary site's
+GitLab version and revision.
+On a secondary site that runs a version earlier than GitLab 19.8,
+[route traffic to the primary site during the upgrade](../upgrading_the_geo_sites.md#route-traffic-to-the-primary-site-during-upgrades)
+to avoid asset errors while the sites differ.
+
 ### Geo Admin area returns 404 error for a secondary site
 
-Sometimes `sudo gitlab-rake gitlab:geo:check` indicates that **Rails nodes of the secondary** sites are
+Sometimes `sudo gitlab-rake gitlab:geo:check` indicates that Rails nodes of the secondary sites are
 healthy, but a 404 Not Found error message for the secondary site is returned in the Geo **Admin** area on the web interface for
 the primary site.
 
 To resolve this issue:
 
-- Try restarting **each Rails, Sidekiq, and Gitaly nodes on your secondary site** using `sudo gitlab-ctl restart`.
+- Try restarting each Rails, Sidekiq, and Gitaly node on your secondary site using `sudo gitlab-ctl restart`.
 - Check `/var/log/gitlab/gitlab-rails/geo.log` on Sidekiq nodes to see if the secondary site is
   using IPv6 to send its status to the primary site. If it is, add an entry to
   the primary site using IPv4 in the `/etc/hosts` file. Alternatively, you should
   [enable IPv6 on the primary site](https://docs.gitlab.com/omnibus/settings/nginx/#setting-the-nginx-listen-address-or-addresses).
+
+### Error: `There was an error fetching the...`
+
+On the primary site, the {{< ui text="Geo|Replication Details" >}} of a secondary site lists the
+data types.
+When you select a data type, the page might show an empty list and an error similar to:
+
+```plaintext
+There was an error fetching the Project Repositories. The primary site might not be able to reach this secondary site. How do I troubleshoot this error?
+```
+
+This issue occurs when the GraphQL request from the primary site to the internal URL of the
+secondary site fails.
+Replication can still work while this error occurs.
+The [health check Rake task](common.md#health-check-rake-task) cannot detect this issue, because
+the task checks only the connection from secondary sites to the primary site.
+
+To find the cause, on each Rails node of the primary site, check
+`/var/log/gitlab/gitlab-rails/geo.log` for errors from `Geo::GraphqlRequestService`, and
+`/var/log/gitlab/gitlab-rails/exceptions_json.log` for related exceptions.
+These log messages mention the primary site, for example `Failed to Net::HTTP::Post to primary url`,
+even though the request goes to the secondary site.
+
+To resolve this issue, use the resolution for the cause you find:
+
+| Error in the logs                                                                     | Cause                                                                                                                                                                    | Resolution |
+|---------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------|
+| SSL errors that mention `SSL_connect`                                                 | The primary site does not trust the certificate of the secondary site, for example because the certificate is self-signed.                                               | On each Rails node of the primary site, [install the certificate of the secondary site](https://docs.gitlab.com/omnibus/settings/ssl/#install-custom-public-certificates) in `/etc/gitlab/trusted-certs`, then [reconfigure GitLab](../../../restart_gitlab.md#reconfigure-a-linux-package-installation). |
+| `URL is blocked: Host cannot be resolved or invalid`, or a `getaddrinfo` error        | The primary site cannot resolve the host name in the internal URL of the secondary site.                                                                                 | Make sure each Rails node of the primary site can resolve the host name. |
+| Connection refused errors                                                             | GitLab is not running on the secondary site, the internal URL of the secondary site has the wrong port or protocol, or a firewall blocks requests from the primary site. | Make sure GitLab runs on the secondary site and that its internal URL is correct. Allow HTTP and HTTPS traffic from the Rails nodes of the primary site to the internal URL of the secondary site. |
+| Timeout errors                                                                        | A firewall drops requests from the primary site to the secondary site, or the secondary site responds more slowly than the Geo connection timeout allows.                | Allow HTTP and HTTPS traffic from the Rails nodes of the primary site to the internal URL of the secondary site. If the secondary site is reachable but slow, increase {{< ui text="Geo\|Connection timeout" >}} in the Geo settings. |
+| `Could not connect to Geo primary node - HTTP Status Code:` followed by a status code | The secondary site returns an error for the request.                                                                                                                     | Check the logs on the secondary site for the failed request to `/api/v4/geo/graphql`. |
 
 ## WebSocket requests fail on Geo secondary sites
 

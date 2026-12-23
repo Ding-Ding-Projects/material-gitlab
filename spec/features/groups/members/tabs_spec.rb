@@ -7,13 +7,13 @@ RSpec.describe 'Groups > Members > Tabs', :js, feature_category: :groups_and_pro
 
   shared_examples 'active "Members" tab' do
     it 'displays "Members" tab' do
-      expect(page).to have_selector('.nav-link.active', text: 'Members')
+      expect(page).to have_css('.nav-link.active', text: 'Members')
     end
   end
 
   shared_examples 'active "Pending invitations" tab' do
     it 'displays "Pending invitations" tab' do
-      expect(page).to have_selector('.nav-link.active', text: 'Pending invitations')
+      expect(page).to have_css('.nav-link.active', text: 'Pending invitations')
     end
   end
 
@@ -44,7 +44,7 @@ RSpec.describe 'Groups > Members > Tabs', :js, feature_category: :groups_and_pro
     it "renders #{params[:tab]} tab" do
       visit group_group_members_path(group)
 
-      expect(page).to have_selector('.nav-link', text: "#{tab} #{count}")
+      expect(page).to have_css('.nav-link', text: "#{tab} #{count}")
     end
   end
 

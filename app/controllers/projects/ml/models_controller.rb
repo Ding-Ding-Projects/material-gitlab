@@ -4,11 +4,10 @@ module Projects
   module Ml
     class ModelsController < ::Projects::ApplicationController
       before_action :authorize_read_model_registry!
-      before_action :authorize_write_model_registry!, only: [:destroy, :new, :edit]
-      before_action :set_model, only: [:show, :destroy, :edit]
+      before_action :authorize_write_model_registry!, only: [:new, :edit]
+      before_action :set_model, only: [:show, :edit]
       feature_category :mlops
-
-      MAX_MODELS_PER_PAGE = 20
+      urgency :low, [:show]
 
       def index; end
 
@@ -17,14 +16,6 @@ module Projects
       def show; end
 
       def edit; end
-
-      def destroy
-        @model.destroy!
-
-        redirect_to project_ml_models_path(@project),
-          status: :found,
-          notice: s_("MlModelRegistry|Model removed")
-      end
 
       private
 

@@ -88,7 +88,7 @@ RSpec.shared_examples 'value stream analytics flow metrics leadTime examples' do
       'title' => _('Lead time'),
       'links' => [
         { 'label' => s_('ValueStreamAnalytics|Dashboard'), 'url' => match(/issues_analytics/) },
-        { 'label' => s_('ValueStreamAnalytics|Learn more'), 'url' => match(/definitions/) }
+        { 'label' => _('Learn more'), 'url' => match(/definitions/) }
       ]
     }))
   end
@@ -97,7 +97,7 @@ RSpec.shared_examples 'value stream analytics flow metrics leadTime examples' do
     let(:current_user) { create(:user) }
 
     it 'returns nil' do
-      expect(result).to eq(nil)
+      expect(result).to be_nil
     end
   end
 
@@ -235,7 +235,7 @@ RSpec.shared_examples 'value stream analytics flow metrics cycleTime examples' d
     let(:current_user) { create(:user) }
 
     it 'returns nil' do
-      expect(result).to eq(nil)
+      expect(result).to be_nil
     end
   end
 
@@ -357,7 +357,7 @@ RSpec.shared_examples 'value stream analytics flow metrics issuesCompleted examp
       'title' => _('Issues Completed'),
       'links' => [
         { 'label' => s_('ValueStreamAnalytics|Dashboard'), 'url' => match(/issues_analytics/) },
-        { 'label' => s_('ValueStreamAnalytics|Learn more'), 'url' => match(/definitions/) }
+        { 'label' => _('Learn more'), 'url' => match(/definitions/) }
       ]
     }))
   end
@@ -366,7 +366,7 @@ RSpec.shared_examples 'value stream analytics flow metrics issuesCompleted examp
     let(:current_user) { create(:user) }
 
     it 'returns nil' do
-      expect(result).to eq(nil)
+      expect(result).to be_nil
     end
   end
 

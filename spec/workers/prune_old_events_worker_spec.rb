@@ -4,6 +4,8 @@ require 'spec_helper'
 
 RSpec.describe PruneOldEventsWorker, feature_category: :user_profile do
   describe '#perform' do
+    subject(:worker) { described_class.new }
+
     let(:user) { create(:user) }
 
     let!(:expired_event) { create(:event, :closed, author: user, created_at: 37.months.ago) }
@@ -12,22 +14,22 @@ RSpec.describe PruneOldEventsWorker, feature_category: :user_profile do
     let!(:not_expired_3_years_event) { create(:event, :closed, author: user, created_at: 3.years.ago) }
 
     it 'prunes events older than 3 years' do
-      expect { subject.perform }.to change { Event.count }.by(-1)
+      expect { worker.perform }.to change { Event.count }.by(-1)
       expect(Event.find_by(id: expired_event.id)).to be_nil
     end
 
     it 'leaves fresh events' do
-      subject.perform
+      worker.perform
       expect(not_expired_1_day_event.reload).to be_present
     end
 
     it 'leaves events from 13 months ago' do
-      subject.perform
+      worker.perform
       expect(not_expired_13_month_event.reload).to be_present
     end
 
     it 'leaves events from 3 years ago' do
-      subject.perform
+      worker.perform
       expect(not_expired_3_years_event).to be_present
     end
 
@@ -37,7 +39,7 @@ RSpec.describe PruneOldEventsWorker, feature_category: :user_profile do
       end
 
       it 'does not delete' do
-        subject.perform
+        worker.perform
 
         expect(Event.find_by(id: expired_event.id)).to be_present
       end

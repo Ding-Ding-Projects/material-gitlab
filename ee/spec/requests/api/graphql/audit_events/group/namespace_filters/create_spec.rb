@@ -14,7 +14,7 @@ RSpec.describe 'Create a namespace filter for group level external audit event d
   subject { post_graphql_mutation(mutation, current_user: current_user) }
 
   shared_examples 'does not create any namespace filter' do
-    it do
+    it 'returns a GraphQL error and records no audit event' do
       expect(::Gitlab::Audit::Auditor).not_to receive(:audit)
 
       expect { subject }.not_to change { AuditEvents::Group::NamespaceFilter.count }
@@ -90,6 +90,31 @@ RSpec.describe 'Create a namespace filter for group level external audit event d
                 subject
                 expect_graphql_errors_to_be_empty
               end
+            end
+          end
+
+          it 'locks the destination so that concurrent creates cannot exceed the limit', :lock_recorder do
+            expect { subject }.to lock_rows(destination => 'FOR UPDATE')
+          end
+
+          context 'when the destination already has the maximum number of namespace filters' do
+            before do
+              5.times do
+                create(:audit_events_streaming_group_namespace_filters,
+                  external_streaming_destination: destination,
+                  namespace: create(:group, parent: group)
+                )
+              end
+            end
+
+            it 'returns error' do
+              expect(::Gitlab::Audit::Auditor).not_to receive(:audit)
+
+              expect { subject }.not_to change { AuditEvents::Group::NamespaceFilter.count }
+
+              expect(mutation_response['errors'])
+                .to match_array(['Namespace filters are limited to 5 per destination'])
+              expect(mutation_response['namespaceFilter']).to be_nil
             end
           end
 

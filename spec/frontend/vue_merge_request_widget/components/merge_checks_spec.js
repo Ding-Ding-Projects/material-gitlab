@@ -6,7 +6,9 @@ import waitForPromises from 'helpers/wait_for_promises';
 import MergeChecksComponent from '~/vue_merge_request_widget/components/merge_checks.vue';
 import StatusIcon from '~/vue_merge_request_widget/components/widget/status_icon.vue';
 import StateContainer from '~/vue_merge_request_widget/components/state_container.vue';
-import { COMPONENTS } from '~/vue_merge_request_widget/components/checks/constants';
+import Conflicts from '~/vue_merge_request_widget/components/checks/conflicts.vue';
+import Rebase from '~/vue_merge_request_widget/components/checks/rebase.vue';
+import UnresolvedDiscussions from '~/vue_merge_request_widget/components/checks/unresolved_discussions.vue';
 import conflictsStateQuery from '~/vue_merge_request_widget/queries/states/conflicts.query.graphql';
 import rebaseStateQuery from 'ee_else_ce/vue_merge_request_widget/queries/states/rebase.query.graphql';
 
@@ -55,16 +57,12 @@ function factory(
                 userPermissions: {
                   pushToSourceBranch: true,
                 },
-                pipelines: {
-                  nodes: [
-                    {
-                      id: '1',
-                      project: {
-                        id: '2',
-                        fullPath: 'gitlab/gitlab',
-                      },
-                    },
-                  ],
+                headPipeline: {
+                  id: '1',
+                  project: {
+                    id: '2',
+                    fullPath: 'gitlab/gitlab',
+                  },
                 },
               },
             },
@@ -99,6 +97,19 @@ describe('Merge request merge checks component', () => {
     shallowMountComponent({ isLoadingMergeChecks: true });
 
     expect(wrapper.findComponent(StateContainer).props('isLoading')).toBe(true);
+  });
+
+  describe('when the merge checks fail to load', () => {
+    beforeEach(async () => {
+      mountComponent({ mergeabilityChecks: null });
+
+      await waitForPromises();
+    });
+
+    it('renders an error', () => {
+      expect(wrapper.text()).toBe('Unable to load the merge checks. Try reloading the page.');
+      expect(wrapper.findComponent(StateContainer).props('status')).toBe('failed');
+    });
   });
 
   it('renders ready to merge text if user can merge', async () => {
@@ -144,31 +155,33 @@ describe('Merge request merge checks component', () => {
   });
 
   it.each`
-    identifier                    | componentName
-    ${'conflict'}                 | ${'conflict'}
-    ${'discussions_not_resolved'} | ${'discussions_not_resolved'}
-    ${'need_rebase'}              | ${'need_rebase'}
-  `('renders $identifier merge check', async ({ identifier, componentName }) => {
+    identifier                    | component
+    ${'conflict'}                 | ${Conflicts}
+    ${'discussions_not_resolved'} | ${UnresolvedDiscussions}
+    ${'need_rebase'}              | ${Rebase}
+  `('renders $identifier merge check', async ({ identifier, component }) => {
     shallowMountComponent({ mergeabilityChecks: [{ status: 'failed', identifier }] });
 
     wrapper.findComponent(StateContainer).vm.$emit('toggle');
 
     await waitForPromises();
 
-    const { default: component } = await COMPONENTS[componentName]();
-
     expect(wrapper.findComponent(component).exists()).toBe(true);
   });
 
-  it('renders ready to merge caution message when canMerge is false', async () => {
-    mountComponent({
-      canMerge: false,
-      mergeabilityChecks: [{ status: 'WARNING', identifier: 'discussions' }],
+  describe('when canMerge is false', () => {
+    beforeEach(async () => {
+      mountComponent({
+        canMerge: false,
+        mergeabilityChecks: [{ status: 'WARNING', identifier: 'discussions' }],
+      });
+
+      await waitForPromises();
     });
 
-    await waitForPromises();
-
-    expect(wrapper.text()).toBe('Ready to be merged with caution: Override added');
+    it('renders ready to merge caution message', () => {
+      expect(wrapper.text()).toBe('Ready to be merged with caution: Override added');
+    });
   });
 
   it('expands collapsed area', async () => {
@@ -237,13 +250,17 @@ describe('Merge request merge checks component', () => {
       expect(findMergeChecks()).toHaveLength(1);
     });
 
-    it('shows all checks when user expands section', async () => {
-      await wrapper.findByTestId('widget-toggle').trigger('click');
+    describe('when user expands section', () => {
+      beforeEach(async () => {
+        await wrapper.findByTestId('widget-toggle').trigger('click');
+      });
 
-      expect(findMergeChecks()).toHaveLength(2);
+      it('shows all checks', () => {
+        expect(findMergeChecks()).toHaveLength(2);
+      });
     });
 
-    it('shows failed checks when user collapses section', async () => {
+    it('shows only failed checks again after the user expands and collapses the section', async () => {
       await wrapper.findByTestId('widget-toggle').trigger('click');
 
       expect(findMergeChecks()).toHaveLength(2);

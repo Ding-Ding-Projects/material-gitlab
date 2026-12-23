@@ -15,6 +15,6 @@ RSpec.describe 'Creating a new project milestone', :js, feature_category: :team_
     find('#milestone_description').native.send_keys('')
     fill_in 'milestone_description', with: ':'
 
-    expect(page).to have_selector('.atwho-view')
+    expect(page).to have_css('.atwho-view')
   end
 end

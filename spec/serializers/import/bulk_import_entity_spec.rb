@@ -13,15 +13,15 @@ RSpec.describe Import::BulkImportEntity, feature_category: :importers do
     }
   end
 
-  subject { described_class.represent(importable_data).as_json }
+  subject(:json) { described_class.represent(importable_data).as_json }
 
   %w[id full_name full_path web_url].each do |attribute|
     it "exposes #{attribute}" do
-      expect(subject[attribute.to_sym]).to eq(importable_data[attribute])
+      expect(json[attribute.to_sym]).to eq(importable_data[attribute])
     end
   end
 
   it 'does not expose unspecified attributes' do
-    expect(subject[:foo]).to be_nil
+    expect(json[:foo]).to be_nil
   end
 end

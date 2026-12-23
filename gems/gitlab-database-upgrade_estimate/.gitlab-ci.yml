@@ -1,0 +1,24 @@
+include:
+  - local: gems/gem.gitlab-ci.yml
+    inputs:
+      gem_name: "gitlab-database-upgrade_estimate"
+      # The RubyGems name is not reserved yet:
+      # https://gitlab.com/gitlab-org/ruby/gitlab-rubygems-stubs/-/merge_requests/17
+      skip_gem_validation: true
+
+rspec:
+  services:
+    - name: postgres:${POSTGRES_VERSION}
+      command: ["postgres", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off"]
+  variables:
+    POSTGRES_USER: gitlab
+    POSTGRES_PASSWORD: password
+    POSTGRES_DB: ue_spec_test
+    PGHOST: postgres
+    PGUSER: gitlab
+    PGPASSWORD: password
+    PGDATABASE: ue_spec_test
+  parallel:
+    matrix:
+      - RUBY_VERSION: ["${RUBY_VERSION_DEFAULT}", "${RUBY_VERSION_NEXT}"]
+        POSTGRES_VERSION: ["17", "18"]

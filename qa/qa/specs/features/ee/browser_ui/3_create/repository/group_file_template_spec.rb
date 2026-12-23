@@ -7,7 +7,7 @@ module QA
 
       let(:api_client) { Runtime::API::Client.as_admin }
 
-      let(:group) { create(:group, path: 'template-group', api_client: api_client) }
+      let(:group) { create(:group, api_client: api_client) }
 
       let(:file_name) { 'Dockerfile' }
       let(:template) { 'custom_dockerfile' }
@@ -33,6 +33,10 @@ module QA
           api_client: api_client)
       end
 
+      after do
+        remove_group_file_template_if_set
+      end
+
       it "creates file via custom Dockerfile file template" do
         api_client.personal_access_token
 
@@ -50,7 +54,7 @@ module QA
 
         Flow::Login.sign_in_as_admin
 
-        set_file_template_if_not_already_set
+        set_file_template
 
         project.visit!
 
@@ -66,33 +70,36 @@ module QA
           form.commit_changes_through_modal
 
           aggregate_failures "indications of file created" do
-            expect(form).to have_content(file_name)
+            expect(form).to have_text(file_name)
             expect(form).to have_normalized_ws_text(content.chomp)
-            expect(form).to have_content('Add new file')
+            expect(form).to have_text('Add new file')
           end
         end
-
-        remove_group_file_template_if_set
       end
 
-      def set_file_template_if_not_already_set
-        response = get Runtime::API::Request.new(api_client, "/groups/#{group.id}").url
-
-        return if parse_body(response)[:file_template_project_id]
-
+      def set_file_template
         group.visit!
         Page::Group::Menu.perform(&:go_to_general_settings)
         Page::Group::Settings::General.perform do |general|
           general.choose_file_template_repository(file_template_project.name)
         end
+
+        Support::Waiter.wait_until(max_duration: 60, sleep_interval: 2,
+          message: 'Waiting for the group file template project to be saved') do
+          group_file_template_project_id == file_template_project.id
+        end
+      end
+
+      def group_file_template_project_id
+        response = get Runtime::API::Request.new(api_client, "/groups/#{group.id}").url
+
+        parse_body(response)[:file_template_project_id]
       end
 
       def remove_group_file_template_if_set
-        response = get Runtime::API::Request.new(api_client, "/groups/#{group.id}").url
+        return unless group_file_template_project_id
 
-        if parse_body(response)[:file_template_project_id]
-          put Runtime::API::Request.new(api_client, "/groups/#{group.id}").url, { file_template_project_id: nil }
-        end
+        put Runtime::API::Request.new(api_client, "/groups/#{group.id}").url, { file_template_project_id: nil }
       end
     end
   end

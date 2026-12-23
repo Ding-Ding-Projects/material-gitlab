@@ -65,18 +65,6 @@ module Gitlab
         response.size
       end
 
-      def migrate_reference_backend(to_reftable: false)
-        target = if to_reftable
-                   Gitaly::MigrateReferenceBackendRequest::ReferenceBackend::REFERENCE_BACKEND_REFTABLE
-                 else
-                   Gitaly::MigrateReferenceBackendRequest::ReferenceBackend::REFERENCE_BACKEND_FILES
-                 end
-
-        request = Gitaly::MigrateReferenceBackendRequest.new(repository: @gitaly_repo, target_reference_backend: target)
-
-        gitaly_client_call(@storage, :repository_service, :migrate_reference_backend, request, timeout: GitalyClient.medium_timeout)
-      end
-
       def info_attributes
         request = Gitaly::GetInfoAttributesRequest.new(repository: @gitaly_repo)
 
@@ -105,13 +93,9 @@ module Gitlab
         )
 
         if ssh_auth&.ssh_mirror_url?
-          if ssh_auth.ssh_key_auth? && ssh_auth.ssh_private_key.present?
-            request.ssh_key = ssh_auth.ssh_private_key
-          end
+          request.ssh_key = ssh_auth.ssh_private_key if ssh_auth.ssh_key_auth? && ssh_auth.ssh_private_key.present?
 
-          if ssh_auth.ssh_known_hosts.present?
-            request.known_hosts = ssh_auth.ssh_known_hosts
-          end
+          request.known_hosts = ssh_auth.ssh_known_hosts if ssh_auth.ssh_known_hosts.present?
         end
 
         gitaly_client_call(@storage, :repository_service, :fetch_remote, request, timeout: GitalyClient.long_timeout)
@@ -136,7 +120,7 @@ module Gitlab
           revisions: revisions.map { |r| encode_binary(r) }
         )
 
-        response = gitaly_client_call(@storage, :repository_service, :find_merge_base, request, timeout: GitalyClient.fast_timeout)
+        response = gitaly_client_call(@storage, :repository_service, :find_merge_base, request, timeout: GitalyClient.merge_base_timeout)
         response.base.presence
       end
 
@@ -263,14 +247,21 @@ module Gitlab
       end
 
       def search_files_by_content(ref, query, options = {})
-        request = Gitaly::SearchFilesByContentRequest.new(repository: @gitaly_repo, ref: encode_binary(ref), query: query)
+        request = Gitaly::SearchFilesByContentRequest.new(
+          repository: @gitaly_repo,
+          ref: encode_binary(ref),
+          query: query,
+          limit: options[:gitaly_limit].to_i,
+          max_match_bytes: options[:max_match_bytes].to_i,
+          pathspecs: Array(options[:pathspecs]).map { |pathspec| encode_binary(pathspec) }
+        )
         response = gitaly_client_call(@storage, :repository_service, :search_files_by_content, request, timeout: GitalyClient.default_timeout)
         search_results_from_response(response, options)
       end
 
-      def search_files_by_regexp(ref, filter, limit: 0, offset: 0)
+      def search_files_by_regexp(ref, filter, limit: 0, offset: 0, timeout: nil)
         request = Gitaly::SearchFilesByNameRequest.new(repository: @gitaly_repo, ref: encode_binary(ref), query: '.', filter: filter, limit: limit, offset: offset)
-        gitaly_client_call(@storage, :repository_service, :search_files_by_name, request, timeout: GitalyClient.fast_timeout).flat_map(&:files)
+        gitaly_client_call(@storage, :repository_service, :search_files_by_name, request, timeout: timeout || GitalyClient.fast_timeout).flat_map(&:files)
       end
 
       def disconnect_alternates
@@ -382,7 +373,10 @@ module Gitlab
         request = request_class.new(repository: @gitaly_repo)
         enum = Enumerator.new do |y|
           File.open(file_path, 'rb') do |f|
-            while data = f.read(MAX_MSG_SIZE)
+            loop do
+              data = f.read(MAX_MSG_SIZE)
+              break unless data
+
               request.data = data
 
               y.yield request
@@ -398,23 +392,6 @@ module Gitlab
           enum,
           timeout: timeout
         )
-      end
-
-      def build_set_config_entry(key, value)
-        entry = Gitaly::SetConfigRequest::Entry.new(key: key)
-
-        case value
-        when String
-          entry.value_str = value
-        when Integer
-          entry.value_int32 = value
-        when TrueClass, FalseClass
-          entry.value_bool = value
-        else
-          raise InvalidArgument, "invalid git config value: #{value.inspect}"
-        end
-
-        entry
       end
 
       def gitaly_object_format(format)

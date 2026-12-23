@@ -1,7 +1,6 @@
 <script>
 import { GlButton, GlSprintf, GlCollapsibleListbox } from '@gitlab/ui';
 import { s__, n__ } from '~/locale';
-import glFeatureFlagMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import {
   ALL_PROTECTED_BRANCHES,
   BRANCH_EXCEPTIONS_KEY,
@@ -25,9 +24,6 @@ export default {
   BRANCH_EXCEPTIONS_KEY,
   PIPELINE_SOURCES_KEY,
   SCAN_EXECUTION_RULES_LABELS,
-  i18n: {
-    selectedBranchesPlaceholder: s__('ScanExecutionPolicy|Select branches'),
-  },
   name: 'BaseRuleComponent',
   components: {
     BranchExceptionSelector,
@@ -37,8 +33,12 @@ export default {
     GlSprintf,
     PipelineSourceSelector,
   },
-  mixins: [glFeatureFlagMixin(), glSlotsMixin],
-  inject: ['namespaceType'],
+  mixins: [glSlotsMixin],
+  inject: {
+    scanExecutionBranchTypes: {
+      default: () => SCAN_EXECUTION_BRANCH_TYPE_OPTIONS,
+    },
+  },
   props: {
     initRule: {
       type: Object,
@@ -101,10 +101,7 @@ export default {
         : this.initRule.branches?.filter((element) => element?.trim()).join(',');
     },
     branchTypes() {
-      return SCAN_EXECUTION_BRANCH_TYPE_OPTIONS({
-        namespaceType: this.namespaceType,
-        includeTargetTypes: !this.isScheduleType,
-      });
+      return this.scanExecutionBranchTypes({ includeTargetTypes: !this.isScheduleType });
     },
     isScheduleType() {
       return this.initRule.type === SCAN_EXECUTION_RULES_SCHEDULE_KEY;
@@ -178,11 +175,11 @@ export default {
       <div class="gl-flex gl-w-full gl-flex-wrap gl-items-center gl-gap-3">
         <gl-sprintf :message="message">
           <template v-if="glSlots().period" #period>
-            <slot name="period"></slot>
+            <slot name="period" />
           </template>
 
           <template v-if="glSlots().scopes" #scopes>
-            <slot name="scopes"></slot>
+            <slot name="scopes" />
           </template>
 
           <template #rules>
@@ -226,11 +223,11 @@ export default {
           </template>
 
           <template v-if="glSlots().agents" #agents>
-            <slot name="agents"></slot>
+            <slot name="agents" />
           </template>
 
           <template v-if="glSlots().namespaces" #namespaces>
-            <slot name="namespaces"></slot>
+            <slot name="namespaces" />
           </template>
         </gl-sprintf>
       </div>

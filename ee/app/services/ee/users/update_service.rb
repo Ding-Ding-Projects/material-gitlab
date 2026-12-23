@@ -67,7 +67,7 @@ module EE
       end
 
       def name_updatable?
-        params.delete(:force_name_change) || can?(current_user, :update_name, model)
+        params.delete(:force_name_change) || Ability.allowed?(current_user, :update_name, model)
       end
 
       override :identity_params
@@ -91,7 +91,10 @@ module EE
 
       override :assign_attributes
       def assign_attributes
-        params.reject! { |key, _| SamlProvider::USER_ATTRIBUTES_LOCKED_FOR_MANAGED_ACCOUNTS.include?(key.to_sym) } if model.group_managed_account?
+        if model.group_managed_account?
+          params.reject! { |key, _| SamlProvider::USER_ATTRIBUTES_LOCKED_FOR_MANAGED_ACCOUNTS.include?(key.to_sym) }
+        end
+
         super
       end
 
@@ -113,7 +116,7 @@ module EE
       end
 
       def can_make_profile_private?
-        can?(current_user, :make_profile_private, model)
+        Ability.allowed?(current_user, :make_profile_private, model)
       end
     end
   end

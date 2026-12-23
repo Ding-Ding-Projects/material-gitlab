@@ -48,7 +48,7 @@ RSpec.describe Security::AnalyzersStatus::DiffsService, feature_category: :secur
       end
 
       context 'when project has existing statuses' do
-        let!(:existing_sast_status) do
+        let_it_be(:existing_sast_status) do
           create(:analyzer_project_status, project: project1, analyzer_type: :sast, status: :success)
         end
 
@@ -109,11 +109,11 @@ RSpec.describe Security::AnalyzersStatus::DiffsService, feature_category: :secur
 
     context 'with multiple projects in same namespace' do
       context 'when both projects have changes' do
-        let!(:existing_sast_status_p1) do
+        let_it_be(:existing_sast_status_p1) do
           create(:analyzer_project_status, project: project1, analyzer_type: :sast, status: :success)
         end
 
-        let!(:existing_dast_status_p2) do
+        let_it_be(:existing_dast_status_p2) do
           create(:analyzer_project_status, project: project2, analyzer_type: :dast, status: :not_configured)
         end
 
@@ -168,11 +168,11 @@ RSpec.describe Security::AnalyzersStatus::DiffsService, feature_category: :secur
       end
 
       context 'when projects have offsetting changes' do
-        let!(:existing_sast_status_p1) do
+        let_it_be(:existing_sast_status_p1) do
           create(:analyzer_project_status, project: project1, analyzer_type: :sast, status: :success)
         end
 
-        let!(:existing_sast_status_p2) do
+        let_it_be(:existing_sast_status_p2) do
           create(:analyzer_project_status, project: project2, analyzer_type: :sast, status: :failed)
         end
 
@@ -241,11 +241,11 @@ RSpec.describe Security::AnalyzersStatus::DiffsService, feature_category: :secur
     end
 
     context 'when projects have existing statuses that are not in new_analyzer_statuses' do
-      let!(:existing_sast_status_p1) do
+      let_it_be(:existing_sast_status_p1) do
         create(:analyzer_project_status, project: project1, analyzer_type: :sast, status: :success)
       end
 
-      let!(:existing_dast_status_p2) do
+      let_it_be(:existing_dast_status_p2) do
         create(:analyzer_project_status, project: project2, analyzer_type: :dast, status: :failed)
       end
 

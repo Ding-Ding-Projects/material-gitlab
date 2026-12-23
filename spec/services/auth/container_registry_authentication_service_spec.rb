@@ -7,11 +7,19 @@ RSpec.describe Auth::ContainerRegistryAuthenticationService, feature_category: :
 
   it_behaves_like 'a container registry auth service'
 
+  describe '.access_metadata' do
+    context 'when the path does not match an existing project' do
+      it 'returns no project metadata' do
+        expect(described_class.access_metadata(path: 'unknown-group/unknown-project')).to eq({})
+      end
+    end
+  end
+
   describe '#execute with a granular (fine-grained) personal access token' do
     let_it_be(:rsa_key) { OpenSSL::PKey::RSA.generate(3072) }
-    let_it_be(:user) { create(:user) }
     let_it_be(:project) { create(:project, :private) }
     let_it_be(:other_project) { create(:project, :private) }
+    let_it_be(:user) { create(:user, developer_of: [project, other_project]) }
 
     # Granular PATs carry no legacy authentication abilities; access is
     # authorized per-boundary via the token instead.
@@ -30,21 +38,25 @@ RSpec.describe Auth::ContainerRegistryAuthenticationService, feature_category: :
     let(:current_params) { { scopes: ["repository:#{requested_project.full_path}:#{action}"] } }
     let(:payload) { JWT.decode(result[:token], rsa_key, true, { algorithm: 'RS256' }).first }
 
+    let(:key_file) do
+      Tempfile.create('registry-signing-key').tap do |file|
+        file.write(rsa_key.to_pem)
+        file.close
+      end
+    end
+
     subject(:result) do
       described_class.new(requested_project, user, current_params)
         .execute(authentication_abilities: authentication_abilities, personal_access_token: granular_pat)
     end
 
-    before_all do
-      project.add_developer(user)
-      other_project.add_developer(user)
+    before do
+      stub_container_registry_config(enabled: true, issuer: 'rspec', key: key_file.path)
     end
 
-    before do
-      stub_container_registry_config(enabled: true, issuer: 'rspec', key: nil)
-      allow_next_instance_of(JSONWebToken::RSAToken) do |instance|
-        allow(instance).to receive(:key).and_return(rsa_key)
-      end
+    after do
+      ContainerRegistry::SigningToken::KEYS.delete(key_file.path)
+      FileUtils.rm_f(key_file.path)
     end
 
     context 'when pulling from a project within the token boundary' do
@@ -122,8 +134,8 @@ RSpec.describe Auth::ContainerRegistryAuthenticationService, feature_category: :
   describe '#execute with a legacy personal access token in an enforced namespace' do
     let_it_be(:rsa_key) { OpenSSL::PKey::RSA.generate(3072) }
     let_it_be(:group) { create(:group) }
-    let_it_be(:user) { create(:user) }
     let_it_be(:project) { create(:project, :private, group: group) }
+    let_it_be(:user) { create(:user, developer_of: project) }
 
     let(:authentication_abilities) { [:read_container_image] }
     let(:current_params) { { scopes: ["repository:#{project.full_path}:pull"] } }
@@ -134,26 +146,30 @@ RSpec.describe Auth::ContainerRegistryAuthenticationService, feature_category: :
     # also satisfy the granular boundary check, which it does not.
     let(:legacy_pat) { create(:personal_access_token, user: user, scopes: [:read_registry]) }
 
+    let(:key_file) do
+      Tempfile.create('registry-signing-key').tap do |file|
+        file.write(rsa_key.to_pem)
+        file.close
+      end
+    end
+
     subject(:result) do
       described_class.new(project, user, current_params)
         .execute(authentication_abilities: authentication_abilities, personal_access_token: legacy_pat)
     end
 
-    before_all do
-      project.add_developer(user)
-    end
-
     before do
-      stub_container_registry_config(enabled: true, issuer: 'rspec', key: nil)
-      allow_next_instance_of(JSONWebToken::RSAToken) do |instance|
-        allow(instance).to receive(:key).and_return(rsa_key)
-      end
+      stub_container_registry_config(enabled: true, issuer: 'rspec', key: key_file.path)
 
-      stub_feature_flags(granular_personal_access_tokens: true)
       ::NamespaceSetting.find_by!(namespace_id: group.id).update!(
         enforce_granular_tokens: true,
         granular_tokens_enforced_after: Date.current
       )
+    end
+
+    after do
+      ContainerRegistry::SigningToken::KEYS.delete(key_file.path)
+      FileUtils.rm_f(key_file.path)
     end
 
     it 'denies the pull because the legacy token holds no granular permission' do
@@ -164,8 +180,8 @@ RSpec.describe Auth::ContainerRegistryAuthenticationService, feature_category: :
   describe '#execute with a legacy personal access token in a non-enforced namespace' do
     let_it_be(:rsa_key) { OpenSSL::PKey::RSA.generate(3072) }
     let_it_be(:group) { create(:group) }
-    let_it_be(:user) { create(:user) }
     let_it_be(:project) { create(:project, :private, group: group) }
+    let_it_be(:user) { create(:user, developer_of: project) }
 
     let(:authentication_abilities) { [:read_container_image] }
     let(:current_params) { { scopes: ["repository:#{project.full_path}:pull"] } }
@@ -173,9 +189,49 @@ RSpec.describe Auth::ContainerRegistryAuthenticationService, feature_category: :
 
     let(:legacy_pat) { create(:personal_access_token, user: user, scopes: [:read_registry]) }
 
+    let(:key_file) do
+      Tempfile.create('registry-signing-key').tap do |file|
+        file.write(rsa_key.to_pem)
+        file.close
+      end
+    end
+
     subject(:result) do
       described_class.new(project, user, current_params)
         .execute(authentication_abilities: authentication_abilities, personal_access_token: legacy_pat)
+    end
+
+    before do
+      stub_container_registry_config(enabled: true, issuer: 'rspec', key: key_file.path)
+    end
+
+    after do
+      ContainerRegistry::SigningToken::KEYS.delete(key_file.path)
+      FileUtils.rm_f(key_file.path)
+    end
+
+    it 'authorizes the pull because granular tokens are not enforced' do
+      expect(payload['access']).to contain_exactly(
+        a_hash_including('type' => 'repository', 'name' => project.full_path, 'actions' => ['pull'])
+      )
+    end
+  end
+
+  describe '#execute with an ECDSA signing key' do
+    let_it_be(:ec_key) { OpenSSL::PKey::EC.generate('secp384r1') }
+    let_it_be(:user) { create(:user) }
+    let_it_be(:project) { create(:project, :private) }
+
+    let(:key_file) do
+      Tempfile.create('registry-ec-signing-key').tap do |file|
+        file.write(ec_key.to_pem)
+        file.close
+      end
+    end
+
+    subject(:result) do
+      described_class.new(project, user, { scopes: ["repository:#{project.full_path}:pull"] })
+        .execute(authentication_abilities: [:read_container_image])
     end
 
     before_all do
@@ -183,17 +239,19 @@ RSpec.describe Auth::ContainerRegistryAuthenticationService, feature_category: :
     end
 
     before do
-      stub_container_registry_config(enabled: true, issuer: 'rspec', key: nil)
-      allow_next_instance_of(JSONWebToken::RSAToken) do |instance|
-        allow(instance).to receive(:key).and_return(rsa_key)
-      end
-
-      # Granular tokens are enabled globally, but the namespace does not enforce
-      # them, so a legacy PAT must keep pulling as before (no regression).
-      stub_feature_flags(granular_personal_access_tokens: true)
+      stub_container_registry_config(enabled: true, issuer: 'rspec', key: key_file.path)
     end
 
-    it 'authorizes the pull because granular tokens are not enforced' do
+    after do
+      ContainerRegistry::SigningToken::KEYS.delete(key_file.path)
+      FileUtils.rm_f(key_file.path)
+    end
+
+    it 'signs the registry token using the ECDSA curve algorithm', :aggregate_failures do
+      public_key = OpenSSL::PKey.read(ec_key.public_to_der)
+      payload, headers = JWT.decode(result[:token], public_key, true, { algorithm: 'ES384' })
+
+      expect(headers['alg']).to eq('ES384')
       expect(payload['access']).to contain_exactly(
         a_hash_including('type' => 'repository', 'name' => project.full_path, 'actions' => ['pull'])
       )

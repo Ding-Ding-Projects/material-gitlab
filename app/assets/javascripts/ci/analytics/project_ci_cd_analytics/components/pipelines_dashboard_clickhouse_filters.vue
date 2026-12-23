@@ -1,6 +1,6 @@
 <script>
 import { GlCollapsibleListbox, GlFormGroup } from '@gitlab/ui';
-import { s__ } from '~/locale';
+import { __, s__ } from '~/locale';
 import {
   SOURCE_PUSH,
   SOURCE_SCHEDULE,
@@ -33,7 +33,7 @@ const sourcesItems = [
   { value: SOURCE_MERGE_REQUEST_EVENT, text: s__('PipelineSource|Merge Request Event') },
   { value: SOURCE_WEB, text: s__('PipelineSource|Web') },
   { value: SOURCE_TRIGGER, text: s__('PipelineSource|Trigger') },
-  { value: SOURCE_API, text: s__('PipelineSource|API') },
+  { value: SOURCE_API, text: __('API') },
   { value: SOURCE_EXTERNAL, text: s__('PipelineSource|External') },
   { value: SOURCE_PIPELINE, text: s__('PipelineSource|Pipeline') },
   { value: SOURCE_CHAT, text: s__('PipelineSource|Chat') },
@@ -87,7 +87,6 @@ export default {
     projectBranchCount: {
       type: Number,
       required: true,
-      default: 0,
     },
   },
   emits: ['input'],

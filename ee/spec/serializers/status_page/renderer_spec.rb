@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe StatusPage::Renderer do
+RSpec.describe StatusPage::Renderer, feature_category: :incident_management do
   describe '.markdown' do
     it 'delegates to MarkupHelper.markdown_field' do
       object = Object.new

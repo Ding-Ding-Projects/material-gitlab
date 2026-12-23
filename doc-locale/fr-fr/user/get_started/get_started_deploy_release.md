@@ -1,7 +1,7 @@
 ---
 stage: none
 group: none
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Déployer et gérer les dépendances.
 title: Premiers pas avec le déploiement et la mise en production de votre application
 ---

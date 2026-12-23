@@ -10,7 +10,6 @@ module ApprovalRuleLike
   include Security::ApprovalPolicyFiltering
 
   DEFAULT_NAME = 'Default'
-  DEFAULT_NAME_FOR_LICENSE_REPORT = 'License-Check'
   DEFAULT_NAME_FOR_COVERAGE = 'Coverage-Check'
   APPROVALS_REQUIRED_MAX = 100
   ALL_MEMBERS = 'All Members'
@@ -24,11 +23,13 @@ module ApprovalRuleLike
   SCAN_RESULT_POLICY_REPORT_TYPES = %w[scan_finding license_scanning any_merge_request].freeze
 
   included do
+    # rubocop:todo Rails/HasAndBelongsToMany -- https://gitlab.com/gitlab-org/gitlab/-/work_items/642960
     has_and_belongs_to_many :users,
       after_add: :audit_add, after_remove: :audit_remove
     has_and_belongs_to_many :groups,
-      class_name: 'Group', join_table: "#{self.table_name}_groups",
+      class_name: 'Group', join_table: "#{table_name}_groups",
       after_add: :audit_add, after_remove: :audit_remove
+    # rubocop:enable Rails/HasAndBelongsToMany
 
     has_many :group_members, through: :groups
     has_many :group_users, -> { distinct }, through: :groups, source: :users, disable_joins: true
@@ -66,6 +67,7 @@ module ApprovalRuleLike
     scope :including_scan_result_policy_read, -> { includes(:scan_result_policy_read) }
     scope :including_approval_policy_rule, -> { includes(approval_policy_rule: :security_policy) }
     scope :with_scan_result_policy_read, -> { where.not(scan_result_policy_id: nil) }
+    scope :for_scan_result_policy_read, ->(read) { where(scan_result_policy_id: read) }
     scope :with_approval_policy_rule, -> { where.not(approval_policy_rule_id: nil) }
     scope :for_policy_index, ->(policy_idx) { where(orchestration_policy_idx: policy_idx) }
     scope :exportable, -> { not_from_scan_result_policy } # We are not exporting approval rules that were created from Security Policies
@@ -145,6 +147,8 @@ module ApprovalRuleLike
     raise NotImplementedError
   end
 
+  def discard_queued_audit_events; end
+
   # Users who are eligible to approve, including specified group members.
   # @return [Array<User>]
   def approvers
@@ -195,6 +199,12 @@ module ApprovalRuleLike
 
   def from_scan_result_policy?
     scan_finding? || license_scanning? || any_merge_request?
+  end
+
+  # Mirrors the ID column SyncAnyMergeRequestRulesService#approval_rules_for_policies matches on,
+  # so a rule missing it isn't mistaken for a positively-matched one.
+  def policy_rule_id_present?
+    approval_policy_rule_id.present?
   end
 
   def policy_name

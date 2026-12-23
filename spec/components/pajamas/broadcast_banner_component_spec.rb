@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Pajamas::BroadcastBannerComponent, :aggregate_failures, type: :component, feature_category: :notifications do
+RSpec.describe Pajamas::BroadcastBannerComponent, :aggregate_failures, feature_category: :notifications do
   before do
     render_inline described_class.new(message: message,
       id: id,
@@ -27,32 +27,32 @@ RSpec.describe Pajamas::BroadcastBannerComponent, :aggregate_failures, type: :co
   let(:banner) { true }
 
   it 'sets the correct classes' do
-    expect(page).to have_selector(".js-broadcast-notification-#{id}")
-    expect(page).to have_selector(".#{theme}")
+    expect(page).to have_css(".js-broadcast-notification-#{id}")
+    expect(page).to have_css(".#{theme}")
   end
 
   it 'contains a screen reader message' do
-    expect(page).to have_selector('.gl-sr-only', text: _('Admin message'))
+    expect(page).to have_css('.gl-sr-only', text: _('Admin message'))
   end
 
   it 'sets the message' do
-    expect(page).to have_content(message)
+    expect(page).to have_text(message)
   end
 
   context 'when dismissable is true' do
     it 'display close button' do
-      expect(page).to have_selector('button.js-dismiss-current-broadcast-notification')
-      expect(page).to have_selector("button[data-id='#{id}']")
-      expect(page).to have_selector("button[data-expire-date='#{expire_date}']")
-      expect(page).to have_selector("button[data-dismissal-path='#{dismissal_path}']")
-      expect(page).to have_selector("button[data-cookie-key='#{cookie_key}']")
+      expect(page).to have_css('button.js-dismiss-current-broadcast-notification')
+      expect(page).to have_css("button[data-id='#{id}']")
+      expect(page).to have_css("button[data-expire-date='#{expire_date}']")
+      expect(page).to have_css("button[data-dismissal-path='#{dismissal_path}']")
+      expect(page).to have_css("button[data-cookie-key='#{cookie_key}']")
     end
 
     context 'when dismissal_path is no set' do
       let(:dismissal_path) { nil }
 
       it 'display close button' do
-        expect(page).not_to have_selector("button[data-dismissal-path='#{dismissal_path}']")
+        expect(page).to have_no_css("button[data-dismissal-path='#{dismissal_path}']")
       end
     end
   end
@@ -61,15 +61,15 @@ RSpec.describe Pajamas::BroadcastBannerComponent, :aggregate_failures, type: :co
     let(:dismissable) { false }
 
     it 'does not display close button' do
-      expect(page).not_to have_selector('button.js-dismiss-current-broadcast-notification')
+      expect(page).to have_no_css('button.js-dismiss-current-broadcast-notification')
     end
   end
 
   it 'sets the button testid' do
-    expect(page).to have_selector("button[data-testid='#{button_testid}']")
+    expect(page).to have_css("button[data-testid='#{button_testid}']")
   end
 
   it 'adds data-broadcast-banner when banner is true' do
-    expect(page).to have_selector("[data-broadcast-banner]")
+    expect(page).to have_css("[data-broadcast-banner]")
   end
 end

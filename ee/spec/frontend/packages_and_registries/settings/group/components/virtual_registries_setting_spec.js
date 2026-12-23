@@ -215,31 +215,38 @@ describe('VirtualRegistriesSetting', () => {
       expect(findCleanupPolicyDetails().exists()).toBe(true);
     });
 
-    it('passes virtualRegistriesSettingEnabled as true when virtual registry is enabled', async () => {
-      fillApolloCache();
-      await waitForPromises();
-
-      expect(findCleanupPolicyDetails().props('virtualRegistriesSettingEnabled')).toBe(true);
-    });
-
-    it('passes virtualRegistriesSettingEnabled as false when virtual registry is disabled', async () => {
-      queryResolver = jest.fn().mockResolvedValue({
-        data: {
-          group: {
-            id: 'gid://gitlab/Group/1',
-            __typename: 'Group',
-            virtualRegistriesSetting: {
-              __typename: 'VirtualRegistriesSetting',
-              enabled: false,
-            },
-          },
-        },
+    describe('when virtual registry is enabled', () => {
+      beforeEach(async () => {
+        fillApolloCache();
+        await waitForPromises();
       });
 
-      mountComponent();
-      await waitForPromises();
+      it('passes virtualRegistriesSettingEnabled as true', () => {
+        expect(findCleanupPolicyDetails().props('virtualRegistriesSettingEnabled')).toBe(true);
+      });
+    });
 
-      expect(findCleanupPolicyDetails().props('virtualRegistriesSettingEnabled')).toBe(false);
+    describe('when virtual registry is disabled', () => {
+      beforeEach(async () => {
+        queryResolver = jest.fn().mockResolvedValue({
+          data: {
+            group: {
+              id: 'gid://gitlab/Group/1',
+              __typename: 'Group',
+              virtualRegistriesSetting: {
+                __typename: 'VirtualRegistriesSetting',
+                enabled: false,
+              },
+            },
+          },
+        });
+        mountComponent();
+        await waitForPromises();
+      });
+
+      it('passes virtualRegistriesSettingEnabled as false', () => {
+        expect(findCleanupPolicyDetails().props('virtualRegistriesSettingEnabled')).toBe(false);
+      });
     });
   });
 });

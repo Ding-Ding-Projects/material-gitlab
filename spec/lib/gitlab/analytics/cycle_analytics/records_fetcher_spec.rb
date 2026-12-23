@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Analytics::CycleAnalytics::RecordsFetcher do
+RSpec.describe Gitlab::Analytics::CycleAnalytics::RecordsFetcher, feature_category: :value_stream_management do
   before_all do
     freeze_time
   end
@@ -18,7 +18,7 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::RecordsFetcher do
   let_it_be(:project) { create(:project, :empty_repo) }
   let_it_be(:user) { create(:user) }
 
-  subject do
+  subject(:serialized_records) do
     records_fetcher.serialized_records
   end
 
@@ -29,7 +29,7 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::RecordsFetcher do
       end
 
       it 'returns all records' do
-        expect(subject.size).to eq(2)
+        expect(serialized_records.size).to eq(2)
       end
 
       it 'passes a hash with all expected attributes to the serializer' do
@@ -49,7 +49,7 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::RecordsFetcher do
         allow(records_fetcher).to receive(:serializer).and_return(serializer)
         expect(serializer).to receive(:represent).twice.with(hash_including(*expected_attributes)).and_return({})
 
-        subject
+        serialized_records
       end
     end
 
@@ -76,8 +76,8 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::RecordsFetcher do
         end
 
         it 'filters out confidential issues' do
-          expect(subject.size).to eq(1)
-          expect(subject.first[:iid].to_s).to eq(issue1.iid.to_s)
+          expect(serialized_records.size).to eq(1)
+          expect(serialized_records.first[:iid].to_s).to eq(issue1.iid.to_s)
         end
       end
 
@@ -85,8 +85,14 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::RecordsFetcher do
     end
 
     describe 'for merge request based stage' do
-      let(:mr1) { create(:merge_request, created_at: 5.days.ago, source_project: project, allow_broken: true) }
-      let(:mr2) { create(:merge_request, created_at: 4.days.ago, source_project: project, allow_broken: true) }
+      let(:mr1) do
+        create(:merge_request, :skip_diff_creation, created_at: 5.days.ago, source_project: project, allow_broken: true)
+      end
+
+      let(:mr2) do
+        create(:merge_request, :skip_diff_creation, created_at: 4.days.ago, source_project: project, allow_broken: true)
+      end
+
       let(:stage) do
         build(:cycle_analytics_stage, {
           start_event_identifier: :merge_request_created,
@@ -130,13 +136,13 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::RecordsFetcher do
     end
 
     it 'limits the results' do
-      expect(subject.size).to eq(2)
+      expect(serialized_records.size).to eq(2)
     end
 
     it 'loads the record for the next page' do
       params[:page] = 2
 
-      expect(subject.size).to eq(1)
+      expect(serialized_records.size).to eq(1)
     end
   end
 end

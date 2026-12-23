@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Group release API
 ---
 
@@ -35,8 +35,9 @@ Parameters:
 | `simple`  | boolean        | no       | If `true`, only returns limited fields for each release. |
 
 ```shell
-curl --header "PRIVATE-TOKEN: <your_access_token>"
-   --url "https://gitlab.example.com/api/v4/groups/5/releases"
+curl --request GET \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
+  --url "https://gitlab.example.com/api/v4/groups/5/releases"
 ```
 
 Example response:

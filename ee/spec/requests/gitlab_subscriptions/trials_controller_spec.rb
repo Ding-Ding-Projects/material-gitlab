@@ -55,6 +55,32 @@ RSpec.describe GitlabSubscriptions::TrialsController, :saas, feature_category: :
 
       it { is_expected.to have_gitlab_http_status(:ok) }
 
+      it 'looks up eligible namespaces with fail_fast' do
+        expect(GitlabSubscriptions::Trials)
+          .to receive(:eligible_namespaces_for_user).with(user, fail_fast: true).and_call_original
+
+        get_new
+      end
+
+      context 'with an eligible namespace_id', :use_clean_rails_memory_store_caching do
+        let_it_be(:eligible_group) { create(:group_with_plan, plan: :free_plan, owners: user) }
+        let(:namespace_id) { { namespace_id: eligible_group.id } }
+
+        before do
+          stub_cdot_namespace_eligible_trials
+          Rails.cache.write("namespaces:eligible_trials:failed:#{eligible_group.id}", true)
+        end
+
+        it { is_expected.to have_gitlab_http_status(:ok) }
+
+        it 'looks up eligible namespaces without fail_fast' do
+          expect(GitlabSubscriptions::Trials)
+            .to receive(:eligible_namespaces_for_user).with(user, fail_fast: false).and_call_original
+
+          get_new
+        end
+      end
+
       it_behaves_like 'namespace_id is passed'
 
       context 'with tracking page render' do
@@ -87,7 +113,7 @@ RSpec.describe GitlabSubscriptions::TrialsController, :saas, feature_category: :
     end
   end
 
-  describe 'POST create' do
+  describe 'POST create', :clean_gitlab_redis_rate_limiting do
     let_it_be_with_reload(:group_for_trial) { create(:group_with_plan, plan: :free_plan, owners: user) }
     let(:step) { 'full' }
     let(:namespace_id) { { namespace_id: group_for_trial.id.to_s } }
@@ -161,9 +187,56 @@ RSpec.describe GitlabSubscriptions::TrialsController, :saas, feature_category: :
         end
       end
 
+      it 'looks up eligible namespaces once per request without fail_fast' do
+        allow_next_instance_of(GitlabSubscriptions::Trials::UltimateCreateService) do |instance|
+          allow(instance).to receive(:execute)
+            .and_return(ServiceResponse.error(message: '_message_', reason: :lead_failed))
+        end
+        expect(GitlabSubscriptions::Trials)
+          .to receive(:eligible_namespaces_for_user).with(user, fail_fast: false).once.and_call_original
+
+        post_create
+      end
+
+      context 'with the trial_create rate limit' do
+        before do
+          allow_next_instance_of(GitlabSubscriptions::Trials::UltimateCreateService) do |instance|
+            allow(instance).to receive(:execute)
+              .and_return(ServiceResponse.error(message: '_message_', reason: :lead_failed))
+          end
+        end
+
+        it_behaves_like 'rate limited endpoint', rate_limit_key: :trial_create do
+          let(:current_user) { user }
+          let(:other_user) { create(:user) }
+
+          def request
+            post trials_path, params: base_params
+          end
+
+          def request_with_second_scope
+            login_as(other_user)
+            post trials_path, params: base_params.merge(namespace_id: 0)
+          end
+        end
+
+        context 'when over the limit' do
+          before do
+            allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+            allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).with(:trial_create, any_args).and_return(true)
+          end
+
+          it 'does not create the lead or trial' do
+            expect(GitlabSubscriptions::Trials::UltimateCreateService).not_to receive(:new)
+
+            expect(post_create).to have_gitlab_http_status(:too_many_requests)
+          end
+        end
+      end
+
       context 'when successful' do
         let_it_be(:add_on) { create(:gitlab_subscription_add_on, :duo_enterprise) }
-        let_it_be(:ultimate_trial_plan) { create(:ultimate_trial_plan) }
+        let_it_be(:ultimate_trial_plan) { ::GitlabSubscriptions::SystemDefined::Plan.find_by(name: 'ultimate_trial') }
 
         context 'for basic success cases' do
           before do
@@ -190,7 +263,9 @@ RSpec.describe GitlabSubscriptions::TrialsController, :saas, feature_category: :
             create(:group_with_plan, plan: :premium_plan, owners: user)
           end
 
-          let_it_be(:ultimate_trial_paid_customer_plan) { create(:ultimate_trial_paid_customer_plan) }
+          let_it_be(:ultimate_trial_paid_customer_plan) do
+            ::GitlabSubscriptions::SystemDefined::Plan.find_by(name: 'ultimate_trial_paid_customer')
+          end
 
           context 'when trial is applied' do
             before do
@@ -239,6 +314,28 @@ RSpec.describe GitlabSubscriptions::TrialsController, :saas, feature_category: :
             post_create
 
             expect(flash[:success]).to eq(s_("BillingPlans|Congratulations, your free trial is activated."))
+          end
+        end
+
+        context 'when the group is assigned to the group_page_retrial_card experiment', :experiment do
+          before do
+            stub_experiments(group_page_retrial_card: { variant: :candidate, assigned: true })
+            stub_cdot_trial_lead
+            stub_cdot_trial
+          end
+
+          it 'tracks retrial_started through the trial form' do
+            expect(post_create).to redirect_to(group_path(group_for_trial))
+
+            expect_snowplow_event(
+              category: 'group_page_retrial_card',
+              action: :retrial_started,
+              namespace: group_for_trial,
+              context: [{
+                schema: 'iglu:com.gitlab/gitlab_experiment/jsonschema/1-0-3',
+                data: a_hash_including(experiment: 'group_page_retrial_card', variant: 'candidate')
+              }]
+            )
           end
         end
 

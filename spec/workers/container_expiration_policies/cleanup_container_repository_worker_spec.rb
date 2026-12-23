@@ -5,15 +5,22 @@ require 'spec_helper'
 RSpec.describe ContainerExpirationPolicies::CleanupContainerRepositoryWorker, feature_category: :container_registry do
   using RSpec::Parameterized::TableSyntax
 
-  let_it_be_with_refind(:repository) { create(:container_repository, :cleanup_scheduled, expiration_policy_started_at: 1.month.ago) }
+  let_it_be_with_refind(:repository) do
+    create(:container_repository, :cleanup_scheduled, expiration_policy_started_at: 1.month.ago)
+  end
+
   let_it_be_with_refind(:other_repository) { create(:container_repository, expiration_policy_started_at: 15.days.ago) }
 
   let(:project) { repository.project }
   let(:policy) { project.container_expiration_policy }
   let(:worker) { described_class.new }
 
+  def waiting_for_cleanup_count
+    ContainerRepository.where(expiration_policy_cleanup_status: %i[cleanup_scheduled cleanup_unfinished]).count
+  end
+
   describe '#perform_work' do
-    subject { worker.perform_work }
+    subject(:perform_work) { worker.perform_work }
 
     before do
       policy.update_column(:enabled, true)
@@ -25,7 +32,8 @@ RSpec.describe ContainerExpirationPolicies::CleanupContainerRepositoryWorker, fe
         expect(ContainerExpirationPolicies::CleanupService)
           .to receive(:new).with(repository).and_return(double(execute: service_response))
 
-        expect(Gitlab::Database::LoadBalancing::SessionMap).to receive(:with_sessions).with(Gitlab::Database::LoadBalancing.base_models).and_call_original
+        expect(Gitlab::Database::LoadBalancing::SessionMap)
+          .to receive(:with_sessions).with(Gitlab::Database::LoadBalancing.base_models).and_call_original
         expect_next_instance_of(Gitlab::Database::LoadBalancing::ScopedSessions) do |inst|
           expect(inst).to receive(:use_replicas_for_read_queries).and_call_original
         end
@@ -49,7 +57,10 @@ RSpec.describe ContainerExpirationPolicies::CleanupContainerRepositoryWorker, fe
 
         context 'with a truncated list of tags to delete' do
           it 'logs an unfinished cleanup' do
-            service_response = cleanup_service_response(status: :unfinished, repository: repository, cleanup_tags_service_after_truncate_size: 10, cleanup_tags_service_before_delete_size: 5)
+            service_response = cleanup_service_response(
+              status: :unfinished, repository: repository, cleanup_tags_service_after_truncate_size: 10,
+              cleanup_tags_service_before_delete_size: 5
+            )
             expect(ContainerExpirationPolicies::CleanupService)
               .to receive(:new).with(repository).and_return(double(execute: service_response))
             expect_log_extra_metadata(service_response: service_response, cleanup_status: :unfinished, truncated: true)
@@ -70,10 +81,16 @@ RSpec.describe ContainerExpirationPolicies::CleanupContainerRepositoryWorker, fe
 
           with_them do
             it 'is logged properly' do
-              service_response = cleanup_service_response(status: :unfinished, repository: repository, cleanup_tags_service_after_truncate_size: after_truncate_size, cleanup_tags_service_before_truncate_size: before_truncate_size)
+              service_response = cleanup_service_response(
+                status: :unfinished, repository: repository,
+                cleanup_tags_service_after_truncate_size: after_truncate_size,
+                cleanup_tags_service_before_truncate_size: before_truncate_size
+              )
               expect(ContainerExpirationPolicies::CleanupService)
                 .to receive(:new).with(repository).and_return(double(execute: service_response))
-              expect_log_extra_metadata(service_response: service_response, cleanup_status: :unfinished, truncated: truncated)
+              expect_log_extra_metadata(
+                service_response: service_response, cleanup_status: :unfinished, truncated: truncated
+              )
               expect_log_info(project_id: project.id, container_repository_id: repository.id)
 
               subject
@@ -95,10 +112,18 @@ RSpec.describe ContainerExpirationPolicies::CleanupContainerRepositoryWorker, fe
 
           with_them do
             it 'is logged properly' do
-              service_response = cleanup_service_response(status: :unfinished, repository: repository, cleanup_tags_service_before_truncate_size: after_truncate_size, cleanup_tags_service_after_truncate_size: after_truncate_size, cleanup_tags_service_cached_tags_count: cached_tags_count)
+              service_response = cleanup_service_response(
+                status: :unfinished, repository: repository,
+                cleanup_tags_service_before_truncate_size: after_truncate_size,
+                cleanup_tags_service_after_truncate_size: after_truncate_size,
+                cleanup_tags_service_cached_tags_count: cached_tags_count
+              )
               expect(ContainerExpirationPolicies::CleanupService)
                 .to receive(:new).with(repository).and_return(double(execute: service_response))
-              expect_log_extra_metadata(service_response: service_response, cleanup_status: :unfinished, truncated: false, cache_hit_ratio: ratio)
+              expect_log_extra_metadata(
+                service_response: service_response, cleanup_status: :unfinished, truncated: false,
+                cache_hit_ratio: ratio
+              )
               expect_log_info(project_id: project.id, container_repository_id: repository.id)
 
               subject
@@ -130,7 +155,7 @@ RSpec.describe ContainerExpirationPolicies::CleanupContainerRepositoryWorker, fe
           expect(worker).to receive(:log_extra_metadata_on_done).with(:container_repository_id, repository.id)
           expect(worker).to receive(:log_extra_metadata_on_done).with(:project_id, repository.project.id)
           expect(worker).to receive(:log_extra_metadata_on_done).with(:cleanup_status, :skipped)
-          expect { subject }.to change { ContainerRepository.waiting_for_cleanup.count }.from(1).to(0)
+          expect { subject }.to change { waiting_for_cleanup_count }.from(1).to(0)
 
           expect(repository.reload.cleanup_unscheduled?).to be_truthy
         end
@@ -145,7 +170,7 @@ RSpec.describe ContainerExpirationPolicies::CleanupContainerRepositoryWorker, fe
           expect(ContainerExpirationPolicies::CleanupService).not_to receive(:new)
 
           expect { subject }
-            .to not_change { ContainerRepository.waiting_for_cleanup.count }
+            .to not_change { waiting_for_cleanup_count }
             .and not_change { repository.reload.expiration_policy_cleanup_status }
         end
       end
@@ -168,7 +193,10 @@ RSpec.describe ContainerExpirationPolicies::CleanupContainerRepositoryWorker, fe
     end
 
     context 'when selecting container repository' do
-      where(:repository_cleanup_status, :repository_policy_status, :other_repository_cleanup_status, :other_repository_policy_status, :expected_selected_repository) do
+      where(
+        :repository_cleanup_status, :repository_policy_status, :other_repository_cleanup_status,
+        :other_repository_policy_status, :expected_selected_repository
+      ) do
         :unscheduled | :disabled     | :unscheduled | :disabled     | :none
         :unscheduled | :disabled     | :unscheduled | :runnable     | :other_repository
         :unscheduled | :disabled     | :unscheduled | :not_runnable | :none
@@ -352,20 +380,20 @@ RSpec.describe ContainerExpirationPolicies::CleanupContainerRepositoryWorker, fe
           update_container_repository(other_repository, other_repository_cleanup_status, other_repository_policy_status)
         end
 
-        subject { worker.send(:container_repository) }
+        subject(:selected_repository) { worker.send(:container_repository) }
 
         it 'selects the correct repository', :freeze_time do
           case expected_selected_repository
           when :none
-            expect(subject).to be_nil
+            expect(selected_repository).to be_nil
             next
           when :repository
-            expect(subject).to eq(repository)
+            expect(selected_repository).to eq(repository)
           when :other_repository
-            expect(subject).to eq(other_repository)
+            expect(selected_repository).to eq(other_repository)
           end
-          expect(subject).to be_cleanup_ongoing
-          expect(subject.expiration_policy_started_at).to eq(Time.zone.now)
+          expect(selected_repository).to be_cleanup_ongoing
+          expect(selected_repository.expiration_policy_started_at).to eq(Time.zone.now)
         end
 
         def update_container_repository(container_repository, cleanup_status, policy_status)
@@ -392,8 +420,12 @@ RSpec.describe ContainerExpirationPolicies::CleanupContainerRepositoryWorker, fe
 
       before do
         policy.update!(next_run_at: 5.minutes.ago)
-        repository.update!(expiration_policy_cleanup_status: :cleanup_unscheduled, expiration_policy_started_at: 1.hour.ago)
-        never_processed_repository.project.container_expiration_policy.update_columns(enabled: true, next_run_at: 5.minutes.ago)
+        repository.update!(
+          expiration_policy_cleanup_status: :cleanup_unscheduled, expiration_policy_started_at: 1.hour.ago
+        )
+        never_processed_repository.project.container_expiration_policy.update_columns(
+          enabled: true, next_run_at: 5.minutes.ago
+        )
       end
 
       it 'selects the repository with null started_at first' do
@@ -415,7 +447,7 @@ RSpec.describe ContainerExpirationPolicies::CleanupContainerRepositoryWorker, fe
         expect_log_extra_metadata(service_response: service_response)
         expect_log_info(project_id: project.id, container_repository_id: repository.id)
 
-        subject
+        perform_work
       end
     end
 
@@ -427,7 +459,6 @@ RSpec.describe ContainerExpirationPolicies::CleanupContainerRepositoryWorker, fe
       cleanup_tags_service_before_truncate_size: 80,
       cleanup_tags_service_after_truncate_size: 80,
       cleanup_tags_service_before_delete_size: 50,
-      cleanup_tags_service_deleted_size: 50,
       cleanup_tags_service_cached_tags_count: 0
     )
       ServiceResponse.success(
@@ -464,14 +495,15 @@ RSpec.describe ContainerExpirationPolicies::CleanupContainerRepositoryWorker, fe
 
       after_truncate_size = service_response.payload[:cleanup_tags_service_after_truncate_size]
       if cache_hit_ratio && after_truncate_size && after_truncate_size != 0
-        expect(worker).to receive(:log_extra_metadata_on_done).with(:cleanup_tags_service_cache_hit_ratio, cache_hit_ratio)
+        expect(worker)
+          .to receive(:log_extra_metadata_on_done).with(:cleanup_tags_service_cache_hit_ratio, cache_hit_ratio)
       end
 
       expect(worker).to receive(:log_extra_metadata_on_done).with(:running_jobs_count, 0)
 
-      if service_response.error?
-        expect(worker).to receive(:log_extra_metadata_on_done).with(:cleanup_error_message, service_response.message)
-      end
+      return unless service_response.error?
+
+      expect(worker).to receive(:log_extra_metadata_on_done).with(:cleanup_error_message, service_response.message)
     end
 
     def expect_log_info(structure)
@@ -485,7 +517,7 @@ RSpec.describe ContainerExpirationPolicies::CleanupContainerRepositoryWorker, fe
 
     let(:capacity) { 10 }
 
-    subject { worker.remaining_work_count }
+    subject(:remaining_work_count) { worker.remaining_work_count }
 
     before do
       stub_application_setting(container_registry_expiration_policies_worker_capacity: capacity)
@@ -507,8 +539,10 @@ RSpec.describe ContainerExpirationPolicies::CleanupContainerRepositoryWorker, fe
 
       with_them do
         before do
-          allow(worker).to receive(:cleanup_scheduled_count).and_return(scheduled_count)
-          allow(worker).to receive(:cleanup_unfinished_count).and_return(unfinished_count)
+          allow(worker).to receive_messages(
+            cleanup_scheduled_count: scheduled_count,
+            cleanup_unfinished_count: unfinished_count
+          )
         end
 
         it { is_expected.to eq(expected_count) }
@@ -532,7 +566,7 @@ RSpec.describe ContainerExpirationPolicies::CleanupContainerRepositoryWorker, fe
       it 'does not log a selected container' do
         expect(worker).not_to receive(:log_info)
 
-        subject
+        remaining_work_count
       end
     end
 

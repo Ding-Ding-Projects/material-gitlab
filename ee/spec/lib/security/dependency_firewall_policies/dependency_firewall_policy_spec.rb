@@ -15,12 +15,13 @@ RSpec.describe Security::DependencyFirewallPolicies::DependencyFirewallPolicy, f
           exceptions: [{ purl: 'pkg:npm/myinternallib' }]
         },
         {
-          type: 'license',
-          allowed: [{ name: 'MIT License' }, { name: 'Nokia Open Source License' }],
+          type: 'malicious',
+          denied: [{ is_malicious: true }],
           exceptions: [{ purl: 'pkg:npm/myexternallib' }]
         }
       ],
-      bypass_settings: { users: [{ id: 1222 }], access_tokens: [{ id: 222 }] }
+      bypass_settings: { users: [{ id: 1222 }], access_tokens: [{ id: 222 }] },
+      fallback_behavior: { version_unknown: 'warn' }
     }
   end
 
@@ -60,7 +61,7 @@ RSpec.describe Security::DependencyFirewallPolicies::DependencyFirewallPolicy, f
       it 'contains the correct rule data' do
         expect(rules[0].type).to eq('license')
 
-        expect(rules[1].type).to eq('license')
+        expect(rules[1].type).to eq('malicious')
       end
     end
 
@@ -77,6 +78,18 @@ RSpec.describe Security::DependencyFirewallPolicies::DependencyFirewallPolicy, f
 
       it 'contains the correct access token IDs' do
         expect(bypass_settings.access_token_ids).to eq([222])
+      end
+    end
+
+    describe '#fallback_behavior' do
+      subject(:fallback_behavior) { dependency_firewall_policy.fallback_behavior }
+
+      it 'returns the configured action for a case that is set' do
+        expect(fallback_behavior.action_for(:version_unknown)).to eq('warn')
+      end
+
+      it 'returns the default action for a case that is not set' do
+        expect(fallback_behavior.action_for(:license_unknown)).to eq('allow')
       end
     end
 

@@ -20,14 +20,19 @@ module Ai
           @old_definition = item.latest_version.definition.dup
 
           prepare_item_to_update
-          prepare_version_to_update
+          version_to_update = prepare_version_to_update
 
           validation = validate_before_save
           return validation if validation.error?
 
           item.latest_released_version = item.latest_version if item.latest_version.released?
 
-          save_item
+          saved = item.transaction do
+            item.lock_without_reload!
+            version_to_update.version = calculate_next_version if should_calculate_version?(version_to_update)
+            save_item || raise(ActiveRecord::Rollback)
+          end
+          return error(item.errors.full_messages) unless saved
 
           if item.saved_changes? || item.latest_version.saved_changes?
             track_ai_item_events('update_ai_catalog_item', tracking_properties_for(item, version: item.latest_version))
@@ -57,7 +62,6 @@ module Ai
           # A change to a version's definition will always cause its definition to match
           # the latest schema version, so ensure that it is set to the latest.
           version_to_update.schema_version = latest_schema_version if version_to_update.definition_changed?
-          version_to_update.version = calculate_next_version if should_calculate_version?(version_to_update)
           version_to_update.release_date ||= Time.zone.now
           version_to_update
         end

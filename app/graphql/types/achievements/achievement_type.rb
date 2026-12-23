@@ -9,6 +9,11 @@ module Types
 
       authorize :read_achievement
 
+      # A recipient can read an achievement without access to its group, and a group boundary here
+      # would always take precedence over a user one. Namespace.achievements, UserAchievement,
+      # UserAchievementCount and the achievement mutations authorize it instead.
+      authorize_granular_token parent_authorizes: :read_achievement
+
       field :id,
         ::Types::GlobalIDType[::Achievements::Achievement],
         null: false,

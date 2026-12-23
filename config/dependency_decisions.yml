@@ -383,6 +383,7 @@
       - 0.8.2
       - 0.9.1
       - 0.9.3
+      - 0.12.1
     :when: 2023-04-07 09:15:33.000040000 Z
 - - :permit
   - MIT AND (BSD-2-Clause OR GPL-2.0-or-later)
@@ -462,3 +463,125 @@
       Lead-rated; pre-approved per handbook 'Using open source software'.
     :versions: []
     :when: 2026-04-23 09:27:48.285066000 Z
+- - :license
+  - pg_ash
+  - Apache 2.0
+  - :who: Niko Belokolodov <nbelokolodov@gitlab.com>
+    :why: pg_ash is added as a vendored script and not checked by automatic testing
+    :versions: []
+    :when: 2026-08-12 03:41:57.777426000 Z
+- - :license
+  - "@vue/compiler-sfc"
+  - MIT
+  - :who: Paul Gascou-Vaillancourt <pgascouvaillancourt@gitlab.com>
+    :why: Yarn 4 reports no license because package.json has none; this is the license
+      in the package's LICENSE file
+    :versions: []
+    :when: 2026-10-20 23:05:25.691515000 Z
+- - :license
+  - eve-raphael
+  - Apache 2.0
+  - :who: Paul Gascou-Vaillancourt <pgascouvaillancourt@gitlab.com>
+    :why: Yarn 4 reports no license because package.json has none; this is the license
+      in the package's LICENSE file
+    :versions: []
+    :when: 2026-10-20 23:05:26.533579000 Z
+- - :license
+  - format-graphql
+  - New BSD
+  - :who: Paul Gascou-Vaillancourt <pgascouvaillancourt@gitlab.com>
+    :why: Yarn 4 reports no license because package.json has none; this is the license
+      in the package's LICENSE file
+    :versions: []
+    :when: 2026-10-20 23:05:27.388439000 Z
+- - :license
+  - khroma
+  - MIT
+  - :who: Paul Gascou-Vaillancourt <pgascouvaillancourt@gitlab.com>
+    :why: Yarn 4 reports no license because package.json has none; this is the license
+      in the package's LICENSE file
+    :versions: []
+    :when: 2026-10-20 23:05:28.228593000 Z
+- - :ignore
+  - "@gitlab-org/gitlab"
+  - :who: Paul Gascou-Vaillancourt <pgascouvaillancourt@gitlab.com>
+    :why: Yarn 4 lists the GitLab project itself as the root workspace. Its name is
+      scoped, because LicenseFinder ignores by name only and could match a gem
+    :versions: []
+    :when: 2026-10-20 23:05:29.066386000 Z
+- - :license
+  - cyclist
+  - MIT
+  - :who: Paul Gascou-Vaillancourt <pgascouvaillancourt@gitlab.com>
+    :why: https://github.com/mafintosh/cyclist/blob/master/LICENSE
+    :versions: []
+    :when: 2026-10-24 12:00:00.000000000 Z
+- - :license
+  - "@gitlab-mfe/context"
+  - MIT
+  - :who: Rafa Frederico <rfrederico@gitlab.com>
+    :why: GitLab-authored MFE package published from gitlab-org/frontend/gitlab-mfe.
+      MIT, like other GitLab frontend packages such as @gitlab/frontend-utils. The
+      registry package.json omits the license field, so record it here until the
+      package declares it.
+    :versions: []
+    :when: 2026-07-14 00:00:00.000000000 Z
+- - :license
+  - "@gitlab-mfe/duo-chat"
+  - MIT
+  - :who: Rafa Frederico <rfrederico@gitlab.com>
+    :why: GitLab-authored MFE package published from gitlab-org/frontend/gitlab-mfe.
+      MIT, like other GitLab frontend packages such as @gitlab/frontend-utils. The
+      registry package.json omits the license field, so record it here until the
+      package declares it.
+    :versions: []
+    :when: 2026-07-14 00:00:00.000000000 Z
+- - :license
+  - "@gitlab-mfe/apollo"
+  - MIT
+  - :who: Rafa Frederico <rfrederico@gitlab.com>
+    :why: GitLab-authored MFE package published from gitlab-org/frontend/gitlab-mfe.
+      MIT, like other GitLab frontend packages such as @gitlab/frontend-utils. The
+      registry package.json omits the license field, so record it here until the
+      package declares it.
+    :versions: []
+    :when: 2026-11-09 00:00:00.000000000 Z
+- - :license
+  - "@gitlab-mfe/duo-ui"
+  - MIT
+  - :who: Rafa Frederico <rfrederico@gitlab.com>
+    :why: GitLab-authored MFE package published from gitlab-org/frontend/gitlab-mfe.
+      MIT, like other GitLab frontend packages such as @gitlab/frontend-utils. The
+      registry package.json omits the license field, so record it here until the
+      package declares it.
+    :versions: []
+    :when: 2026-11-09 00:00:00.000000000 Z
+- - :license
+  - "@gitlab-mfe/i18n"
+  - MIT
+  - :who: Rafa Frederico <rfrederico@gitlab.com>
+    :why: GitLab-authored MFE package published from gitlab-org/frontend/gitlab-mfe.
+      MIT, like other GitLab frontend packages such as @gitlab/frontend-utils. The
+      registry package.json omits the license field, so record it here until the
+      package declares it.
+    :versions: []
+    :when: 2026-11-09 00:00:00.000000000 Z
+- - :license
+  - "@gitlab-mfe/safe-html"
+  - MIT
+  - :who: Rafa Frederico <rfrederico@gitlab.com>
+    :why: GitLab-authored MFE package published from gitlab-org/frontend/gitlab-mfe.
+      MIT, like other GitLab frontend packages such as @gitlab/frontend-utils. The
+      registry package.json omits the license field, so record it here until the
+      package declares it.
+    :versions: []
+    :when: 2026-11-09 00:00:00.000000000 Z
+- - :license
+  - pofile
+  - MIT
+  - :who: Stanislav Lashmanov <slashmanov@gitlab.com>
+    :why: Its LICENSE file is MIT, but its package.json omits the license field.
+      gettext-extractor depends on it, and is a production dependency because
+      gettext:compile runs it.
+    :versions: []
+    :when: 2026-12-01 00:00:00.000000000 Z

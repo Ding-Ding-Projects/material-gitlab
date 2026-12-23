@@ -7,6 +7,13 @@ RSpec.describe Emails::Pipelines do
   include EmailSpec::Matchers
 
   let_it_be(:project) { create(:project, :small_repo) }
+  let_it_be_with_reload(:pipeline) do
+    create(:ci_pipeline, project: project, ref: 'master', sha: project.commit('master').sha)
+  end
+
+  let(:recipient) { pipeline.user.try(:email) }
+  let(:ref) { 'master' }
+  let(:sha) { project.commit(ref).sha }
 
   shared_examples_for 'correct pipeline information' do
     let(:expected_email_subject) do
@@ -15,10 +22,29 @@ RSpec.describe Emails::Pipelines do
         "#{pipeline.short_sha}"
     end
 
+    let(:pipeline_link_text) { "##{pipeline.id}" }
+
+    let(:pipeline_link) do
+      %r{<a [^>]*href="#{Regexp.escape(pipeline_url(pipeline))}"[^>]*>#{Regexp.escape(pipeline_link_text)}</a>}
+    end
+
     it 'has a correct information' do
       expect(subject).to have_subject expected_email_subject
       expect(subject).to have_body_text pipeline.source_ref
       expect(subject).to have_body_text status_text
+    end
+
+    context 'when the pipeline has a name' do
+      let(:pipeline) { create(:ci_pipeline, project: project, ref: ref, sha: sha, name: '<b>nightly</b> & more') }
+      let(:pipeline_link_text) { '&lt;b&gt;nightly&lt;/b&gt; &amp; more' }
+
+      it 'links the HTML-escaped name instead of the ID' do
+        # have_body_text decodes HTML entities, so check the raw HTML part
+        html = subject.html_part.body.to_s
+
+        expect(html).to match(status_text)
+        expect(html).not_to include("##{pipeline.id}</a>")
+      end
     end
 
     context 'when pipeline on master branch has a merge request' do
@@ -27,6 +53,7 @@ RSpec.describe Emails::Pipelines do
       let!(:merge_request) do
         create(
           :merge_request,
+          :skip_diff_creation,
           source_branch: 'master',
           target_branch: 'feature',
           source_project: project,
@@ -45,7 +72,7 @@ RSpec.describe Emails::Pipelines do
       let(:pipeline) { merge_request.all_pipelines.first }
 
       let(:merge_request) do
-        create(:merge_request, :with_detached_merge_request_pipeline,
+        create(:merge_request, :skip_diff_creation, :with_detached_merge_request_pipeline,
           source_project: project,
           target_project: project)
       end
@@ -70,7 +97,7 @@ RSpec.describe Emails::Pipelines do
       end
 
       let(:merge_request) do
-        create(:merge_request, source_project: project, target_project: project)
+        create(:merge_request, :skip_diff_creation, source_project: project, target_project: project)
       end
 
       it 'has correct information that there is a merge request link' do
@@ -92,14 +119,9 @@ RSpec.describe Emails::Pipelines do
   describe '#pipeline_success_email' do
     subject { Notify.pipeline_success_email(pipeline, recipient) }
 
-    let(:pipeline) { create(:ci_pipeline, project: project, ref: ref, sha: sha) }
-    let(:recipient) { pipeline.user.try(:email) }
-    let(:ref) { 'master' }
-    let(:sha) { project.commit(ref).sha }
-
     it_behaves_like 'correct pipeline information' do
       let(:status) { 'Successful' }
-      let(:status_text) { "Pipeline ##{pipeline.id} has passed!" }
+      let(:status_text) { /Pipeline\s+#{pipeline_link}\s+has passed!/ }
       let(:email_subject_suffix) { 'A Nice Suffix' }
       let(:expected_email_subject) do
         "#{project.name} | " \
@@ -119,14 +141,9 @@ RSpec.describe Emails::Pipelines do
   describe '#pipeline_failed_email' do
     subject { Notify.pipeline_failed_email(pipeline, recipient) }
 
-    let(:pipeline) { create(:ci_pipeline, project: project, ref: ref, sha: sha) }
-    let(:recipient) { pipeline.user.try(:email) }
-    let(:ref) { 'master' }
-    let(:sha) { project.commit(ref).sha }
-
     it_behaves_like 'correct pipeline information' do
       let(:status) { 'Failed' }
-      let(:status_text) { "Pipeline ##{pipeline.id} has failed!" }
+      let(:status_text) { /Pipeline\s+#{pipeline_link}\s+has failed!/ }
     end
 
     it_behaves_like 'only accepts a single recipient'
@@ -135,14 +152,9 @@ RSpec.describe Emails::Pipelines do
   describe '#pipeline_fixed_email' do
     subject { Notify.pipeline_fixed_email(pipeline, pipeline.user.try(:email)) }
 
-    let(:pipeline) { create(:ci_pipeline, project: project, ref: ref, sha: sha) }
-    let(:recipient) { pipeline.user.try(:email) }
-    let(:ref) { 'master' }
-    let(:sha) { project.commit(ref).sha }
-
     it_behaves_like 'correct pipeline information' do
       let(:status) { 'Fixed' }
-      let(:status_text) { "Pipeline has been fixed and ##{pipeline.id} has passed!" }
+      let(:status_text) { /Pipeline has been fixed and\s+#{pipeline_link}\s+has passed!/ }
     end
 
     it_behaves_like 'only accepts a single recipient'

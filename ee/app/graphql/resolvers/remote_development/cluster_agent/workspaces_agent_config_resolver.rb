@@ -37,7 +37,7 @@ module Resolvers
         # @return [TrueClass, FalseClass]
         def can_read_workspaces_agent_config?
           # noinspection RubyNilAnalysis - This is because the superclass #current_user uses #[], which can return nil
-          current_user.can?(:read_cluster_agent, agent)
+          Ability.allowed?(current_user, :read_cluster_agent, agent)
         end
       end
     end

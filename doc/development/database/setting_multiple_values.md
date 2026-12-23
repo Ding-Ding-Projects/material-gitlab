@@ -94,10 +94,13 @@ end
 
 ## Caveats
 
-This tool is **very low level**, and operates directly on the raw column
-values. You should consider these issues if you implement it:
+This tool is very low level. Values are serialized with the model's attribute
+types, so `enum` values are mapped and encrypted or serialized attributes are
+encoded as they would be on save. Consider these issues if you use it:
 
-- Enumerations and state fields must be translated into their underlying
-  representations.
+- Pass values as you would assign them to the model. A value that is already
+  encrypted or serialized is encoded again.
+- State fields that are not declared as an `enum`, such as `state_id`, must
+  still be translated into their underlying representations.
 - Nested associations are not supported.
-- No validations or hooks are called.
+- No validations or callbacks are called.

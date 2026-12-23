@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe API::Chat, :saas, :with_current_organization, feature_category: :duo_chat do
+RSpec.describe API::Chat, :saas, :with_current_organization, feature_category: :chat_engine do
   let_it_be(:authorized_user) { create(:user, organizations: [current_organization]) }
   let_it_be(:tokens) do
     {
@@ -13,8 +13,15 @@ RSpec.describe API::Chat, :saas, :with_current_organization, feature_category: :
     }
   end
 
-  let_it_be(:group) { create(:group_with_plan, :public, plan: :ultimate_plan, organization: current_organization) }
-  let_it_be(:project) { create(:project, :repository,  group: group, organization: current_organization) }
+  let_it_be(:group) do
+    create(:group_with_plan, :public, plan: :ultimate_plan, organization: current_organization,
+      developers: authorized_user)
+  end
+
+  let_it_be(:project) do
+    create(:project, :repository, group: group, organization: current_organization, creator: authorized_user)
+  end
+
   let_it_be(:issue) { create(:issue, project: project) }
   let_it_be(:merge_request) { create(:merge_request, source_project: project) }
   let_it_be(:commit) { project.commit }
@@ -38,7 +45,6 @@ RSpec.describe API::Chat, :saas, :with_current_organization, feature_category: :
   let(:chat_response) { instance_double(Gitlab::Llm::Chain::ResponseModifier) }
 
   before do
-    group.add_member(authorized_user, :developer)
     stub_licensed_features(epics: true)
     allow(SecureRandom).to receive(:uuid).and_return('uuid')
 
@@ -191,6 +197,18 @@ RSpec.describe API::Chat, :saas, :with_current_organization, feature_category: :
           expect(thread.messages.reverse.find { |message| message.role == 'user' }.content).to eq(content)
         end
 
+        it_behaves_like 'an endpoint with the AI users per IP limit' do
+          let(:user) { authorized_user }
+        end
+
+        context 'when the resource is not found' do
+          let(:params) { super().merge(resource_id: non_existing_record_id) }
+
+          it_behaves_like 'an endpoint with the AI users per IP limit' do
+            let(:user) { authorized_user }
+          end
+        end
+
         context 'with a referer URL' do
           let(:content) { 'Explain this code' }
           let(:options) { { referer_url: referer_url } }
@@ -219,7 +237,7 @@ RSpec.describe API::Chat, :saas, :with_current_organization, feature_category: :
         end
 
         context 'with an epic' do
-          let(:epic) { create(:epic, group: group) }
+          let(:epic) { create(:epic, group: group, author: authorized_user) }
           let(:resource) { epic }
 
           before do
@@ -293,7 +311,10 @@ RSpec.describe API::Chat, :saas, :with_current_organization, feature_category: :
         end
 
         context 'with a build' do
-          let_it_be(:ci_build) { create(:ci_build, :failed, :trace_live, project: project) }
+          let_it_be(:ci_build) do
+            create(:ci_build, :failed, :trace_live, project: project, pipeline: create(:ci_pipeline, project: project))
+          end
+
           let!(:resource) { ci_build }
           let(:params) do
             { content: content, resource_type: "build", resource_id: resource.id, project_id: resource.project.id }
@@ -314,10 +335,6 @@ RSpec.describe API::Chat, :saas, :with_current_organization, feature_category: :
           let!(:resource) { work_item }
           let(:params) do
             { content: content, resource_type: "work_item", resource_id: resource.id }
-          end
-
-          before_all do
-            project.add_developer(authorized_user)
           end
 
           it 'sends resource to the chat' do

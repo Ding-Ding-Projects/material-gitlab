@@ -2,39 +2,36 @@
 import {
   GlAlert,
   GlBadge,
-  GlButton,
   GlKeysetPagination,
   GlLink,
   GlLoadingIcon,
   GlTable,
   GlTruncate,
-  GlTooltipDirective,
+  GlTruncateText,
 } from '@gitlab/ui';
 import { isAbsolute } from '~/lib/utils/url_utility';
 import { s__ } from '~/locale';
 import getMcpServersQuery from '../../graphql/queries/get_mcp_servers.query.graphql';
-import setMcpServerBlockMutation from '../../graphql/mutations/set_mcp_server_block.mutation.graphql';
+import { mcpServerScope } from '../../utils';
+import McpServerBlockButton from './mcp_server_block_button.vue';
 
 const DEFAULT_PAGE_SIZE = 20;
 
-// AiCatalogMcpServerBlockStatus GraphQL enum values.
+// AiCatalogMcpServerBlockStatus GraphQL enum value for an allowed server.
 const STATUS_ACTIVE = 'ACTIVE';
-const STATUS_BLOCKED_BY_ANCESTOR = 'BLOCKED_BY_ANCESTOR';
 
 export default {
   name: 'McpRegistryApp',
   components: {
     GlAlert,
     GlBadge,
-    GlButton,
     GlKeysetPagination,
     GlLink,
     GlLoadingIcon,
     GlTable,
     GlTruncate,
-  },
-  directives: {
-    GlTooltip: GlTooltipDirective,
+    GlTruncateText,
+    McpServerBlockButton,
   },
   inject: {
     groupFullPath: { default: '' },
@@ -66,19 +63,11 @@ export default {
       before: null,
       hasError: false,
       mutationError: false,
-      mutatingId: null,
     };
   },
   computed: {
-    isProject() {
-      return Boolean(this.projectFullPath);
-    },
-    // Block status and block/allow are scoped to the most-specific container: a project when on a
-    // project page, otherwise the group. Exactly one path is sent; the other is null.
     scopeVariables() {
-      return this.isProject
-        ? { projectFullPath: this.projectFullPath, groupFullPath: null }
-        : { groupFullPath: this.groupFullPath, projectFullPath: null };
+      return mcpServerScope(this.groupFullPath, this.projectFullPath);
     },
     queryVariables() {
       return {
@@ -103,37 +92,10 @@ export default {
     isBlocked(item) {
       return item.blockStatus !== STATUS_ACTIVE;
     },
-    isInherited(item) {
-      return item.blockStatus === STATUS_BLOCKED_BY_ANCESTOR;
-    },
     // The backend already restricts MCP server URLs to http/https (addressable_url validator); this
     // guards the href too so only http(s) links render, stripping any unsafe scheme as defense-in-depth.
     safeUrl(url) {
       return isAbsolute(url) ? url : '';
-    },
-    async toggleBlock(item) {
-      this.mutationError = false;
-      this.mutatingId = item.id;
-
-      try {
-        const { data } = await this.$apollo.mutate({
-          mutation: setMcpServerBlockMutation,
-          variables: {
-            id: item.id,
-            ...this.scopeVariables,
-            blocked: !this.isBlocked(item),
-          },
-        });
-
-        const errors = data?.aiCatalogMcpServerSetBlock?.errors || [];
-        if (errors.length) {
-          this.mutationError = true;
-        }
-      } catch {
-        this.mutationError = true;
-      } finally {
-        this.mutatingId = null;
-      }
     },
     handleNext(endCursor) {
       this.after = endCursor;
@@ -148,17 +110,7 @@ export default {
     {
       key: 'name',
       label: s__('AiGovernance|MCP server'),
-      thClass: 'gl-w-3/12',
-    },
-    {
-      key: 'description',
-      label: s__('AiGovernance|Description'),
-      thClass: 'gl-w-4/12',
-    },
-    {
-      key: 'url',
-      label: s__('AiGovernance|Connection'),
-      thClass: 'gl-w-2/12',
+      thClass: 'gl-w-9/12',
     },
     {
       key: 'type',
@@ -179,11 +131,7 @@ export default {
       tdClass: 'gl-whitespace-nowrap gl-text-right gl-align-middle',
     },
   ],
-  i18n: {
-    inheritedTooltip: s__('AiGovernance|Blocked by a parent group and cannot be changed here.'),
-    block: s__('AiGovernance|Block'),
-    allow: s__('AiGovernance|Allow'),
-  },
+  truncateTextToggleButtonProps: { class: '!gl-text-sm' },
 };
 </script>
 
@@ -208,7 +156,7 @@ export default {
       :items="items"
       :busy="isLoading"
       show-empty
-      stacked="sm"
+      stacked="md"
       class="gl-w-full"
       table-class="gl-table-fixed"
       :tbody-tr-attr="{ 'data-testid': 'mcp-server-row' }"
@@ -224,33 +172,36 @@ export default {
       </template>
 
       <template #cell(name)="{ item }">
-        <div class="gl-overflow-hidden">
+        <div class="gl-flex gl-flex-col gl-gap-1">
           <gl-truncate
             :text="item.name"
-            class="gl-min-w-0 gl-max-w-full gl-font-bold"
+            class="gl-font-bold"
             with-tooltip
             data-testid="mcp-server-name"
           />
-        </div>
-      </template>
-
-      <template #cell(description)="{ item }">
-        <div class="gl-overflow-hidden">
-          <gl-truncate
+          <gl-truncate-text
             v-if="item.description"
-            :text="item.description"
-            class="gl-min-w-0 gl-max-w-full"
-            with-tooltip
-            data-testid="mcp-server-description"
-          />
-          <span v-else class="gl-text-subtle">{{ s__('AiGovernance|None') }}</span>
-        </div>
-      </template>
-
-      <template #cell(url)="{ item }">
-        <div class="gl-overflow-hidden">
-          <gl-link :href="safeUrl(item.url)" class="gl-font-monospace" data-testid="mcp-server-url">
-            <gl-truncate :text="item.url" class="gl-min-w-0 gl-max-w-full" with-tooltip />
+            :lines="2"
+            :mobile-lines="2"
+            :show-more-text="__('Show more')"
+            :show-less-text="__('Show less')"
+            :toggle-button-props="$options.truncateTextToggleButtonProps"
+          >
+            <span
+              class="gl-whitespace-normal gl-text-sm gl-text-subtle"
+              data-testid="mcp-server-description"
+              >{{ item.description }}</span
+            >
+          </gl-truncate-text>
+          <span v-else class="gl-text-sm gl-text-subtle" data-testid="mcp-server-description">
+            {{ s__('AiGovernance|None') }}
+          </span>
+          <gl-link
+            :href="safeUrl(item.url)"
+            class="gl-min-w-0 gl-font-monospace"
+            data-testid="mcp-server-url"
+          >
+            <gl-truncate :text="item.url" position="middle" with-tooltip />
           </gl-link>
         </div>
       </template>
@@ -268,23 +219,11 @@ export default {
       </template>
 
       <template #cell(actions)="{ item }">
-        <span
-          v-if="isInherited(item)"
-          v-gl-tooltip="$options.i18n.inheritedTooltip"
-          data-testid="mcp-server-inherited"
-        >
-          <gl-button size="small" disabled>{{ $options.i18n.allow }}</gl-button>
-        </span>
-        <gl-button
-          v-else
-          size="small"
-          :variant="isBlocked(item) ? 'default' : 'danger'"
-          :loading="mutatingId === item.id"
-          data-testid="mcp-server-toggle-block"
-          @click="toggleBlock(item)"
-        >
-          {{ isBlocked(item) ? $options.i18n.allow : $options.i18n.block }}
-        </gl-button>
+        <mcp-server-block-button
+          :server="item"
+          @toggle="mutationError = false"
+          @error="mutationError = true"
+        />
       </template>
     </gl-table>
 

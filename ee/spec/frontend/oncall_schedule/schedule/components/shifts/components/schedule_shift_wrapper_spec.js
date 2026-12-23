@@ -18,7 +18,7 @@ const shift = mockRotations[0].shifts.nodes[0];
 describe('ee/oncall_schedules/components/schedule/components/shifts/components/schedule_shift_wrapper.vue', () => {
   let wrapper;
 
-  function createComponent({ props = { presetType: PRESET_TYPES.WEEKS }, data = {} } = {}) {
+  function createComponent({ props = { presetType: PRESET_TYPES.WEEKS } } = {}) {
     const apolloProvider = createMockApollo();
     apolloProvider.clients.defaultClient.cache.writeQuery({
       query: getTimelineWidthQuery,
@@ -35,7 +35,6 @@ describe('ee/oncall_schedules/components/schedule/components/shifts/components/s
       data() {
         return {
           timelineWidth: 0,
-          ...data,
         };
       },
       apolloProvider,
@@ -55,30 +54,33 @@ describe('ee/oncall_schedules/components/schedule/components/shifts/components/s
       expect(findShiftItems()).toHaveLength(2);
     });
 
-    it.each`
+    describe.each`
       reason                                            | setTimeframeItem         | startsAt                      | endsAt
       ${'timeframe is an invalid date'}                 | ${new Date(NaN)}         | ${shift.startsAt}             | ${shift.endsAt}
       ${'shift start date is an invalid date'}          | ${timeframeItem}         | ${'Invalid date string'}      | ${shift.endsAt}
       ${'shift end date is an invalid date'}            | ${timeframeItem}         | ${shift.startsAt}             | ${'Invalid date string'}
       ${'shift is not inside the timeframe'}            | ${timeframeItem}         | ${'2021-03-12T10:00:00.000Z'} | ${'2021-03-16T10:00:00.000Z'}
       ${'timeframe does not represent the shift times'} | ${new Date(2021, 3, 21)} | ${shift.startsAt}             | ${shift.endsAt}
-    `(`should not render a rotation item when $reason`, (data) => {
-      const { setTimeframeItem, startsAt, endsAt } = data;
-      const shifts = updateShifts(startsAt, endsAt);
-      createComponent({
-        props: {
-          presetType: PRESET_TYPES.WEEKS,
-          timeframeItem: setTimeframeItem,
-          rotation: {
-            ...mockRotations[0],
-            shifts: {
-              ...shifts,
+    `('when $reason', ({ setTimeframeItem, startsAt, endsAt }) => {
+      beforeEach(() => {
+        const shifts = updateShifts(startsAt, endsAt);
+        createComponent({
+          props: {
+            presetType: PRESET_TYPES.WEEKS,
+            timeframeItem: setTimeframeItem,
+            rotation: {
+              ...mockRotations[0],
+              shifts: {
+                ...shifts,
+              },
             },
           },
-        },
+        });
       });
 
-      expect(findShiftItems().exists()).toBe(false);
+      it('should not render a rotation item', () => {
+        expect(findShiftItems().exists()).toBe(false);
+      });
     });
   });
 
@@ -88,35 +90,38 @@ describe('ee/oncall_schedules/components/schedule/components/shifts/components/s
       expect(findShiftItems()).toHaveLength(2);
     });
 
-    it.each`
+    describe.each`
       reason                                            | setTimeframeItem         | startsAt                      | endsAt
       ${'timeframe is an invalid date'}                 | ${new Date(NaN)}         | ${shift.startsAt}             | ${shift.endsAt}
       ${'shift start date is an invalid date'}          | ${timeframeItem}         | ${'Invalid date string'}      | ${shift.endsAt}
       ${'shift end date is an invalid date'}            | ${timeframeItem}         | ${shift.startsAt}             | ${'Invalid date string'}
       ${'shift is not inside the timeframe'}            | ${timeframeItem}         | ${'2021-03-12T10:00:00.000Z'} | ${'2021-03-16T10:00:00.000Z'}
       ${'timeframe does not represent the shift times'} | ${new Date(2021, 3, 21)} | ${shift.startsAt}             | ${shift.endsAt}
-    `(`should not render a rotation item when $reason`, (data) => {
-      const { setTimeframeItem, startsAt, endsAt } = data;
-      const shifts = updateShifts(startsAt, endsAt);
-      createComponent({
-        props: {
-          presetType: PRESET_TYPES.DAYS,
-          timeframeItem: setTimeframeItem,
-          rotation: {
-            ...mockRotations[0],
-            shifts: {
-              ...shifts,
+    `('when $reason', ({ setTimeframeItem, startsAt, endsAt }) => {
+      beforeEach(() => {
+        const shifts = updateShifts(startsAt, endsAt);
+        createComponent({
+          props: {
+            presetType: PRESET_TYPES.DAYS,
+            timeframeItem: setTimeframeItem,
+            rotation: {
+              ...mockRotations[0],
+              shifts: {
+                ...shifts,
+              },
             },
           },
-        },
+        });
       });
 
-      expect(findShiftItems().exists()).toBe(false);
+      it('should not render a rotation item', () => {
+        expect(findShiftItems().exists()).toBe(false);
+      });
     });
   });
 
-  describe('when there are non-active participants in the rotation', () => {
-    it('should render when there are no active participants', () => {
+  describe('when there are no active participants in the rotation', () => {
+    beforeEach(() => {
       createComponent({
         props: {
           presetType: PRESET_TYPES.DAYS,
@@ -129,6 +134,9 @@ describe('ee/oncall_schedules/components/schedule/components/shifts/components/s
           },
         },
       });
+    });
+
+    it('should render the shifts', () => {
       expect(findShiftItems()).toHaveLength(2);
     });
   });

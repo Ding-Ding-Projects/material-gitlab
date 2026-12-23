@@ -1,13 +1,12 @@
 # frozen_string_literal: true
 
-# require 'fast_spec_helper' -- this no longer runs under fast_spec_helper
-require 'spec_helper'
+require 'fast_spec_helper'
 
 RSpec.describe Gitlab::Pagination::OffsetHeaderBuilder do
   let(:request) { double(url: 'http://localhost') }
   let(:request_context) { double(header: nil, params: { per_page: 5 }, request: request) }
 
-  subject do
+  subject(:builder) do
     described_class.new(
       request_context: request_context, per_page: 5, page: 2,
       next_page: 3, prev_page: 1, total: 10, total_pages: 3
@@ -40,7 +39,7 @@ RSpec.describe Gitlab::Pagination::OffsetHeaderBuilder do
       expect(request_context).to receive(:header).with('X-Total', '10')
       expect(request_context).to receive(:header).with('X-Total-Pages', '3')
 
-      subject.execute
+      builder.execute
     end
 
     context 'exclude total headers' do
@@ -48,7 +47,7 @@ RSpec.describe Gitlab::Pagination::OffsetHeaderBuilder do
         expect_basic_headers
         expect(request_context).not_to receive(:header)
 
-        subject.execute(exclude_total_headers: true)
+        builder.execute(exclude_total_headers: true)
       end
     end
 
@@ -59,7 +58,7 @@ RSpec.describe Gitlab::Pagination::OffsetHeaderBuilder do
         expect_basic_headers
         expect(request_context).not_to receive(:header)
 
-        subject.execute(data_without_counts: true)
+        builder.execute(data_without_counts: true)
       end
     end
   end

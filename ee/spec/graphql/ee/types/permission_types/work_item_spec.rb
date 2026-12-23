@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe Types::PermissionTypes::WorkItem, feature_category: :portfolio_management do
   it 'includes the ee specific permissions' do
-    expected_permissions = %i[blocked_work_items]
+    expected_permissions = %i[blocked_work_items create_work_item_decision generate_work_item_agent_plan]
 
     expect(described_class).to include_graphql_fields(*expected_permissions)
   end

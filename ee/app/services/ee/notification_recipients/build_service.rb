@@ -6,8 +6,9 @@
 module EE
   module NotificationRecipients # rubocop:disable Gitlab/BoundedContexts -- Existing module structure
     module BuildService
+      # @return [Array<NotificationRecipient>] users who opted in to this service account pipeline event
       def self.build_service_account_recipients(...)
-        ::NotificationRecipients::Builder::ServiceAccount.new(...).notification_recipients.map(&:user)
+        ::NotificationRecipients::Builder::ServiceAccount.new(...).notification_recipients
       end
     end
   end

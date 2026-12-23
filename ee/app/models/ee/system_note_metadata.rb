@@ -12,6 +12,7 @@ module EE
       vulnerability_confirmed vulnerability_dismissed vulnerability_resolved vulnerability_detected
       iteration paging_started progress checkin_reminder approvals_reset
       notify_service vulnerability_severity_changed work_item_status duo_code_review_started duo_mention_started
+      decision_recorded workplan merge_train
     ].freeze
 
     EE_TYPES_WITH_CROSS_REFERENCES = %w[

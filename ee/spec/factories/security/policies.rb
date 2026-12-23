@@ -129,6 +129,17 @@ FactoryBot.define do
       end
     end
 
+    trait :with_internal_bot_message do
+      content do
+        {
+          actions: [
+            { type: 'require_approval', approvals_required: 1, user_approvers: %w[owner] },
+            { type: 'send_bot_message', enabled: true, visibility: 'internal' }
+          ]
+        }
+      end
+    end
+
     trait :enforcement_type_warn do
       content do
         { enforcement_type: 'warn' }
@@ -250,6 +261,10 @@ FactoryBot.define do
     end
 
     trait :dependency_firewall_policy do
+      transient do
+        enforcement_type { 'enforced' }
+      end
+
       type { Security::Policy.types[:dependency_firewall_policy] }
       name { 'block copyleft licenses' }
       description { 'prevent copyleft-licensed packages from being downloaded' }
@@ -257,7 +272,7 @@ FactoryBot.define do
         {
           name: 'block copyleft licenses',
           enabled: true,
-          enforcement_type: 'enforced',
+          enforcement_type: enforcement_type,
           rules: [
             {
               type: 'license',
@@ -396,7 +411,7 @@ FactoryBot.define do
 
   factory :pipeline_execution_policy,
     class: Struct.new(:name, :description, :enabled, :pipeline_config_strategy, :content, :policy_scope, :metadata,
-      :suffix, :skip_ci, :variables_override, :no_pipeline) do
+      :suffix, :skip_ci, :variables_override, :no_pipeline, :enforce_on_child_pipelines) do
     skip_create
 
     initialize_with do
@@ -411,10 +426,12 @@ FactoryBot.define do
       skip_ci = attributes[:skip_ci]
       no_pipeline = attributes[:no_pipeline]
       variables_override = attributes[:variables_override]
+      enforce_on_child_pipelines = attributes[:enforce_on_child_pipelines]
 
       new(name, description, enabled, pipeline_config_strategy, content, policy_scope, metadata, suffix, skip_ci,
-        variables_override, no_pipeline).to_h.tap do |result|
+        variables_override, no_pipeline, enforce_on_child_pipelines).to_h.tap do |result|
         result.delete(:variables_override) if result[:variables_override].blank?
+        result.delete(:enforce_on_child_pipelines) if result[:enforce_on_child_pipelines].nil?
       end
     end
 
@@ -553,7 +570,8 @@ FactoryBot.define do
   end
 
   factory :dependency_firewall_policy,
-    class: Struct.new(:name, :description, :enforcement_type, :enabled, :rules, :bypass_settings, :policy_scope) do
+    class: Struct.new(:name, :description, :enforcement_type, :enabled, :rules, :bypass_settings, :policy_scope,
+      :fallback_behavior) do
     skip_create
 
     initialize_with do
@@ -564,8 +582,9 @@ FactoryBot.define do
       bypass_settings = attributes[:bypass_settings]
       enforcement_type = attributes[:enforcement_type]
       policy_scope = attributes[:policy_scope]
+      fallback_behavior = attributes[:fallback_behavior]
 
-      new(name, description, enforcement_type, enabled, rules, bypass_settings, policy_scope).to_h
+      new(name, description, enforcement_type, enabled, rules, bypass_settings, policy_scope, fallback_behavior).to_h
     end
 
     sequence(:name) { |n| "testdependencyfirewallpolicy#{n}" }
@@ -588,6 +607,19 @@ FactoryBot.define do
       }
     end
     policy_scope { {} }
+    fallback_behavior { {} }
+
+    trait :with_fallback_behavior do
+      fallback_behavior do
+        {
+          package_unknown: 'block',
+          version_unknown: 'warn',
+          license_unknown: 'allow',
+          age_unknown: 'warn',
+          evaluation_failed: 'warn'
+        }
+      end
+    end
   end
 
   factory :approval_policy,

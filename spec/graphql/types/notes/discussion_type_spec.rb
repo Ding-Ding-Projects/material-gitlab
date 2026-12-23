@@ -32,10 +32,8 @@ RSpec.describe GitlabSchema.types['Discussion'], feature_category: :code_review_
   end
 
   describe '#truncated_diff_lines' do
-    # rubocop:disable RSpec/FactoryBot/AvoidCreate -- a diff note needs a persisted note on a real repository
     let_it_be(:project) { create(:project, :public, :repository) }
     let_it_be(:diff_note) { create(:diff_note_on_merge_request, project: project) }
-    # rubocop:enable RSpec/FactoryBot/AvoidCreate
 
     it 'returns the highlighted diff lines above the note, up to the commented line', :aggregate_failures do
       lines = batch_sync do
@@ -47,11 +45,9 @@ RSpec.describe GitlabSchema.types['Discussion'], feature_category: :code_review_
     end
 
     context 'when the discussion is not a diff discussion' do
-      # rubocop:disable RSpec/FactoryBot/AvoidCreate -- to_discussion needs a persisted note
       # Reuse the diff note's merge request so a second MR isn't opened on the
       # same source branch (which the factory would reject).
       let_it_be(:note) { create(:note_on_merge_request, noteable: diff_note.noteable, project: project) }
-      # rubocop:enable RSpec/FactoryBot/AvoidCreate
 
       it 'returns nil' do
         lines = batch_sync do
@@ -63,7 +59,6 @@ RSpec.describe GitlabSchema.types['Discussion'], feature_category: :code_review_
     end
 
     context 'with several diff discussions resolved together' do
-      # rubocop:disable RSpec/FactoryBot/AvoidCreate -- diff notes need persisted notes on a real repository
       let_it_be(:merge_request) { create(:merge_request) }
       let_it_be(:note_a) do
         create(:diff_note_on_merge_request, noteable: merge_request, project: merge_request.project)
@@ -74,7 +69,6 @@ RSpec.describe GitlabSchema.types['Discussion'], feature_category: :code_review_
           position: build(:text_diff_position, :added, file: 'files/ruby/regex.rb', new_line: 22,
             diff_refs: merge_request.diff_refs))
       end
-      # rubocop:enable RSpec/FactoryBot/AvoidCreate
 
       # Reload so `discussions_diffs` is unmemoized and the batch preload builds a
       # fresh FileCollection we can assert against.
@@ -94,6 +88,25 @@ RSpec.describe GitlabSchema.types['Discussion'], feature_category: :code_review_
         end
 
         expect(lines).to all(be_present)
+      end
+
+      it 'highlights only the diffs of the discussions being resolved', :aggregate_failures,
+        :clean_gitlab_redis_cache do
+        discussion = discussions.find { |d| d.first_note.id == note_a.id }
+
+        expect_next_instance_of(Gitlab::DiscussionsDiff::FileCollection) do |collection|
+          expect(collection).to receive(:load_highlight).once.with(diff_note_ids: [note_a.id]).and_call_original
+        end
+
+        expect(Gitlab::DiscussionsDiff::HighlightCache).to receive(:write_multiple)
+          .with({ note_a.note_diff_file.id => kind_of(Array) })
+          .and_call_original
+
+        lines = batch_sync do
+          resolve_field(:truncated_diff_lines, discussion, current_user: merge_request.author)
+        end
+
+        expect(lines).to be_present
       end
     end
   end

@@ -125,11 +125,16 @@ describe('PipelineSecretDetectionFeatureCard component', () => {
   });
 
   describe('manage-via-mr', () => {
-    it('is shown when feature is available and ManageViaMr can render', () => {
-      feature = makeFeature({ available: true });
-      jest.spyOn(ManageViaMr, 'canRender').mockReturnValue(true);
-      createComponent();
-      expect(findManageViaMr().exists()).toBe(true);
+    describe('when feature is available and ManageViaMr can render', () => {
+      beforeEach(() => {
+        feature = makeFeature({ available: true });
+        jest.spyOn(ManageViaMr, 'canRender').mockReturnValue(true);
+        createComponent();
+      });
+
+      it('is shown', () => {
+        expect(findManageViaMr().exists()).toBe(true);
+      });
     });
 
     it('has the correct props', () => {
@@ -142,73 +147,96 @@ describe('PipelineSecretDetectionFeatureCard component', () => {
       });
     });
 
-    it('is not shown when feature is unavailable', () => {
-      feature = makeFeature({ available: false });
-      jest.spyOn(ManageViaMr, 'canRender').mockReturnValue(true);
-      createComponent();
-      expect(findManageViaMr().exists()).toBe(false);
+    describe('when feature is unavailable', () => {
+      beforeEach(() => {
+        feature = makeFeature({ available: false });
+        jest.spyOn(ManageViaMr, 'canRender').mockReturnValue(true);
+        createComponent();
+      });
+
+      it('is not shown', () => {
+        expect(findManageViaMr().exists()).toBe(false);
+      });
     });
 
-    it('is not shown when ManageViaMr cannot render', () => {
-      feature = makeFeature({ available: true });
-      jest.spyOn(ManageViaMr, 'canRender').mockReturnValue(false);
-      createComponent();
+    describe('when ManageViaMr cannot render', () => {
+      beforeEach(() => {
+        feature = makeFeature({ available: true });
+        jest.spyOn(ManageViaMr, 'canRender').mockReturnValue(false);
+        createComponent();
+      });
 
-      expect(findManageViaMr().exists()).toBe(false);
+      it('is not shown', () => {
+        expect(findManageViaMr().exists()).toBe(false);
+      });
     });
   });
 
   describe('configuration guide button', () => {
-    it('is shown when feature is available, ManageViaMr cannot render, and configurationHelpPath exists', () => {
-      feature = makeFeature({
-        available: true,
-        configurationHelpPath: '/help',
+    describe('when feature is available, ManageViaMr cannot render, and configurationHelpPath exists', () => {
+      beforeEach(() => {
+        feature = makeFeature({
+          available: true,
+          configurationHelpPath: '/help',
+        });
+        jest.spyOn(ManageViaMr, 'canRender').mockReturnValue(false);
+        createComponent();
       });
-      jest.spyOn(ManageViaMr, 'canRender').mockReturnValue(false);
-      createComponent();
-      expect(findConfigGuideButton().exists()).toBe(true);
+
+      it('is shown', () => {
+        expect(findConfigGuideButton().exists()).toBe(true);
+      });
+
+      it('has the correct props', () => {
+        const configGuideLink = findConfigGuideButton();
+        expect(configGuideLink.props('icon')).toBe('external-link');
+        expect(configGuideLink.attributes('href')).toBe('/help');
+      });
     });
 
-    it('has the correct props', () => {
-      feature = makeFeature({
-        available: true,
-        configurationHelpPath: '/help',
+    describe('when feature is unavailable', () => {
+      beforeEach(() => {
+        feature = makeFeature({
+          available: false,
+          configurationHelpPath: '/help',
+        });
+        jest.spyOn(ManageViaMr, 'canRender').mockReturnValue(false);
+        createComponent();
       });
-      jest.spyOn(ManageViaMr, 'canRender').mockReturnValue(false);
-      createComponent();
-      const configGuideLink = findConfigGuideButton();
-      expect(configGuideLink.props('icon')).toBe('external-link');
-      expect(configGuideLink.attributes('href')).toBe('/help');
+
+      it('is not shown', () => {
+        expect(findConfigGuideButton().exists()).toBe(false);
+      });
     });
 
-    it('is not shown when feature is unavailable', () => {
-      feature = makeFeature({
-        available: false,
-        configurationHelpPath: '/help',
+    describe('when configurationHelpPath is missing', () => {
+      beforeEach(() => {
+        feature = makeFeature({
+          available: true,
+          configurationHelpPath: null,
+        });
+        jest.spyOn(ManageViaMr, 'canRender').mockReturnValue(false);
+        createComponent();
       });
-      jest.spyOn(ManageViaMr, 'canRender').mockReturnValue(false);
-      createComponent();
-      expect(findConfigGuideButton().exists()).toBe(false);
+
+      it('is not shown', () => {
+        expect(findConfigGuideButton().exists()).toBe(false);
+      });
     });
 
-    it('is not shown when configurationHelpPath is missing', () => {
-      feature = makeFeature({
-        available: true,
-        configurationHelpPath: null,
+    describe('when ManageViaMr can render', () => {
+      beforeEach(() => {
+        feature = makeFeature({
+          available: true,
+          configurationHelpPath: '/help',
+        });
+        jest.spyOn(ManageViaMr, 'canRender').mockReturnValue(true);
+        createComponent();
       });
-      jest.spyOn(ManageViaMr, 'canRender').mockReturnValue(false);
-      createComponent();
-      expect(findConfigGuideButton().exists()).toBe(false);
-    });
 
-    it('is not shown when ManageViaMr can render', () => {
-      feature = makeFeature({
-        available: true,
-        configurationHelpPath: '/help',
+      it('is not shown', () => {
+        expect(findConfigGuideButton().exists()).toBe(false);
       });
-      jest.spyOn(ManageViaMr, 'canRender').mockReturnValue(true);
-      createComponent();
-      expect(findConfigGuideButton().exists()).toBe(false);
     });
   });
 
@@ -237,63 +265,79 @@ describe('PipelineSecretDetectionFeatureCard component', () => {
   });
 
   describe('validity checks section', () => {
-    it('should render when validityChecksAvailable=true', () => {
-      feature = makeFeature({ available: true });
-      createComponent({}, { validityChecksAvailable: true });
+    describe('when validityChecksAvailable=true', () => {
+      beforeEach(() => {
+        feature = makeFeature({ available: true });
+        createComponent({}, { validityChecksAvailable: true });
+      });
 
-      expect(findValidityChecksSection().exists()).toBe(true);
+      it('should render', () => {
+        expect(findValidityChecksSection().exists()).toBe(true);
+      });
     });
 
-    it('should not render when validityChecksAvailable=false', () => {
-      feature = makeFeature({ available: true });
-      createComponent({}, { validityChecksAvailable: false });
+    describe('when validityChecksAvailable=false', () => {
+      beforeEach(() => {
+        feature = makeFeature({ available: true });
+        createComponent({}, { validityChecksAvailable: false });
+      });
 
-      expect(findValidityChecksSection().exists()).toBe(false);
+      it('should not render', () => {
+        expect(findValidityChecksSection().exists()).toBe(false);
+      });
     });
 
     describe('toggle state', () => {
-      it.each`
+      describe.each`
         available | configured | userIsProjectAdmin | shouldBeDisabled
         ${true}   | ${true}    | ${true}            | ${false}
         ${true}   | ${false}   | ${true}            | ${true}
         ${true}   | ${true}    | ${false}           | ${true}
         ${true}   | ${false}   | ${false}           | ${true}
       `(
-        'disabled=$shouldBeDisabled when available=$available, configured=$configured, userIsProjectAdmin=$userIsProjectAdmin',
+        'with available=$available, configured=$configured, userIsProjectAdmin=$userIsProjectAdmin',
         ({ available, configured, userIsProjectAdmin, shouldBeDisabled }) => {
-          feature = makeFeature({ available, configured });
-          createComponent(
-            {},
-            {
-              validityChecksAvailable: true,
-              userIsProjectAdmin,
-            },
-          );
+          beforeEach(() => {
+            feature = makeFeature({ available, configured });
+            createComponent(
+              {},
+              {
+                validityChecksAvailable: true,
+                userIsProjectAdmin,
+              },
+            );
+          });
 
-          expect(findValidityChecksToggle().props('disabled')).toBe(shouldBeDisabled);
+          it(`has disabled=${shouldBeDisabled}`, () => {
+            expect(findValidityChecksToggle().props('disabled')).toBe(shouldBeDisabled);
+          });
         },
       );
     });
 
     describe('toggle value', () => {
-      it.each`
+      describe.each`
         validityChecksEnabled | expectedValue
         ${true}               | ${true}
         ${false}              | ${false}
       `(
-        'value is $expectedValue when validityChecksEnabled=$validityChecksEnabled',
+        'with validityChecksEnabled=$validityChecksEnabled',
         ({ validityChecksEnabled, expectedValue }) => {
-          feature = makeFeature({ available: true, configured: true });
-          createComponent(
-            {},
-            {
-              validityChecksAvailable: true,
-              validityChecksEnabled,
-              userIsProjectAdmin: true,
-            },
-          );
+          beforeEach(() => {
+            feature = makeFeature({ available: true, configured: true });
+            createComponent(
+              {},
+              {
+                validityChecksAvailable: true,
+                validityChecksEnabled,
+                userIsProjectAdmin: true,
+              },
+            );
+          });
 
-          expect(findValidityChecksToggle().props('value')).toBe(expectedValue);
+          it(`has value=${expectedValue}`, () => {
+            expect(findValidityChecksToggle().props('value')).toBe(expectedValue);
+          });
         },
       );
     });
@@ -318,48 +362,55 @@ describe('PipelineSecretDetectionFeatureCard component', () => {
       expect(wrapper.text()).toContain('Enabled');
     });
 
-    it('shows success toast when toggle succeeds', async () => {
-      feature = makeFeature({ available: true, configured: true });
-      createComponent();
+    describe('with the validity checks toggle', () => {
+      let toggle;
 
-      const toggle = findValidityChecksToggle();
-      expect(toggle.props('value')).toBe(false);
-
-      toggle.vm.$emit('change', true);
-
-      expect(requestHandlers.setMutationHandler).toHaveBeenCalledWith({
-        input: {
-          namespacePath: 'group/project',
-          enable: true,
-        },
+      beforeEach(() => {
+        feature = makeFeature({ available: true, configured: true });
+        createComponent();
+        toggle = findValidityChecksToggle();
       });
 
-      await waitForPromises();
+      it('shows a success toast after toggling', async () => {
+        expect(toggle.props('value')).toBe(false);
 
-      expect(toggle.props('value')).toBe(true);
-      expect(mockToastShow).toHaveBeenCalledWith('Validity checks enabled');
+        toggle.vm.$emit('change', true);
+
+        expect(requestHandlers.setMutationHandler).toHaveBeenCalledWith({
+          input: {
+            namespacePath: 'group/project',
+            enable: true,
+          },
+        });
+
+        await waitForPromises();
+
+        expect(toggle.props('value')).toBe(true);
+        expect(mockToastShow).toHaveBeenCalledWith('Validity checks enabled');
+      });
     });
 
-    it('shows error alert when an error message is set', async () => {
-      feature = makeFeature({ available: true, configured: true });
-      createComponent();
-
-      requestHandlers.setMutationHandler.mockReset();
-      requestHandlers.setMutationHandler.mockResolvedValue({
-        data: {
-          setValidityChecks: {
-            validityChecksEnabled: null,
-            errors: ['data response with errors'],
+    describe('when an error message is set', () => {
+      beforeEach(async () => {
+        feature = makeFeature({ available: true, configured: true });
+        createComponent();
+        requestHandlers.setMutationHandler.mockReset();
+        requestHandlers.setMutationHandler.mockResolvedValue({
+          data: {
+            setValidityChecks: {
+              validityChecksEnabled: null,
+              errors: ['data response with errors'],
+            },
           },
-        },
+        });
+        const toggle = findValidityChecksToggle();
+        toggle.vm.$emit('change', true);
+        await waitForPromises();
       });
 
-      const toggle = findValidityChecksToggle();
-      toggle.vm.$emit('change', true);
-
-      await waitForPromises();
-
-      expect(findValidityChecksAlert().exists()).toBe(true);
+      it('shows error alert', () => {
+        expect(findValidityChecksAlert().exists()).toBe(true);
+      });
     });
 
     it('handles GraphQL mutation errors', async () => {
@@ -392,13 +443,20 @@ describe('PipelineSecretDetectionFeatureCard component', () => {
       createComponent({}, {}, { ManageViaMr: false });
     });
 
-    it('emits error when ManageViaMr emits error', () => {
-      const errorMessage = 'Something went wrong';
-      const manageViaMr = findManageViaMr();
+    describe('with the ManageViaMr component', () => {
+      let errorMessage;
+      let manageViaMr;
 
-      expect(manageViaMr.exists()).toBe(true);
-      manageViaMr.vm.$emit('error', errorMessage);
-      expect(wrapper.emitted('error')).toEqual([[errorMessage]]);
+      beforeEach(() => {
+        errorMessage = 'Something went wrong';
+        manageViaMr = findManageViaMr();
+      });
+
+      it('passes on the error emitted by ManageViaMr', () => {
+        expect(manageViaMr.exists()).toBe(true);
+        manageViaMr.vm.$emit('error', errorMessage);
+        expect(wrapper.emitted('error')).toEqual([[errorMessage]]);
+      });
     });
   });
 });

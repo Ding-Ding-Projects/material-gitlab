@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: プルミラーリングAPI
 description: プロジェクトのプルミラーリングを管理します。ミラーの詳細表示、ミラーリングの設定、ミラーの更新を開始します。
 ---
@@ -29,7 +29,7 @@ description: プロジェクトのプルミラーリングを管理します。�
 GET /projects/:id/mirror/pull
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型              | 必須 | 説明 |
 |:----------|:------------------|:---------|:------------|
@@ -92,7 +92,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 PUT /projects/:id/mirror/pull
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性                             | 型              | 必須 | 説明 |
 |:--------------------------------------|:------------------|:---------|:------------|
@@ -168,7 +168,7 @@ curl --request PUT \
 
 HTTPリポジトリが公開されていない場合、認証情報をURLに追加できます。例えば、`https://username:token@gitlab.company.com/group/project.git`（ここで`token`は`api`スコープが有効になっている[パーソナルアクセストークン](../user/profile/personal_access_tokens.md)です）。
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性                        | 型    | 必須 | 説明 |
 |:---------------------------------|:--------|:---------|:------------|
@@ -219,7 +219,7 @@ curl --request PUT \
 POST /projects/:id/mirror/pull
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型              | 必須 | 説明 |
 |:----------|:------------------|:---------|:------------|

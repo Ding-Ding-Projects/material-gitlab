@@ -23,7 +23,7 @@ class GeoNode < ApplicationRecord
   # Skip outbound allowlist check - only URL parsing occurs here, no HTTP requests are made.
   # Actual Geo requests use Geo::RequestService with proper controls.
   validates :url, presence: true, addressable_url: { deny_all_requests_except_allowed: false }
-  validates :internal_url, addressable_url: { deny_all_requests_except_allowed: false }, allow_blank: true, allow_nil: true
+  validates :internal_url, addressable_url: { deny_all_requests_except_allowed: false }, allow_blank: true
 
   validates :primary, uniqueness: { message: 'node already exists' }, if: :primary
   validates :enabled, if: :primary, acceptance: { message: 'Geo primary node cannot be disabled' }
@@ -33,8 +33,7 @@ class GeoNode < ApplicationRecord
 
   validates :selective_sync_type, inclusion: {
     in: SELECTIVE_SYNC_TYPES,
-    allow_blank: true,
-    allow_nil: true
+    allow_blank: true
   }
 
   validates :repos_max_capacity, numericality: { greater_than_or_equal_to: 0 }
@@ -168,10 +167,6 @@ class GeoNode < ApplicationRecord
     !primary
   end
 
-  def uses_ssh_key?
-    secondary? && clone_protocol == 'ssh'
-  end
-
   def url
     read_with_ending_slash(:url)
   end
@@ -226,13 +221,6 @@ class GeoNode < ApplicationRecord
 
   def graphql_url
     geo_api_url('graphql')
-  end
-
-  def snapshot_url(repository)
-    url = api_url("projects/#{repository.project.id}/snapshot")
-    url += "?wiki=1" if repository.repo_type.wiki?
-
-    url
   end
 
   def repository_url(repository)
@@ -291,6 +279,12 @@ class GeoNode < ApplicationRecord
     return unless primary?
 
     Postgresql::ReplicationSlot.max_retained_wal
+  end
+
+  def logical_replication_slots_summary
+    return unless primary?
+
+    Postgresql::ReplicationSlot.logical_slots_summary
   end
 
   def find_or_build_status

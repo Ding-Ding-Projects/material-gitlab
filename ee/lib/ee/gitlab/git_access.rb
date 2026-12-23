@@ -105,9 +105,25 @@ module EE
       def check_valid_actor!
         super
 
-        if key? && actor.user.ssh_keys_disabled?
-          raise ::Gitlab::GitAccess::ForbiddenError, 'SSH keys are disabled for this user.'
+        return unless key? && actor.user.ssh_keys_disabled?
+
+        raise ::Gitlab::GitAccess::ForbiddenError, 'SSH keys are disabled for this user.'
+      end
+
+      override :check_read_only_push!
+      def check_read_only_push!
+        if ::Import::Sync::Projects::WritePolicy.read_only?(project)
+          raise ::Gitlab::GitAccess::ForbiddenError, github_updates_push_message
         end
+
+        super
+      end
+
+      def github_updates_push_message
+        s_(
+          'GithubUpdatesReadOnly|Git push is not allowed because updates from GitHub are on for this project. ' \
+            'Push to GitHub, or ask a project Maintainer or Owner to stop updates in project repository settings.'
+        )
       end
 
       override :check_change_access!
@@ -142,15 +158,15 @@ module EE
       end
 
       def check_geo_license!
-        if ::Gitlab::Geo.secondary? && !::Gitlab::Geo.license_allows?
-          raise ::Gitlab::GitAccess::ForbiddenError, 'Your current license does not have GitLab Geo add-on enabled.'
-        end
+        return unless ::Gitlab::Geo.secondary? && !::Gitlab::Geo.license_allows?
+
+        raise ::Gitlab::GitAccess::ForbiddenError, 'Your current license does not have GitLab Geo add-on enabled.'
       end
 
       def check_smartcard_access!
-        unless can_access_without_new_smartcard_login?
-          raise ::Gitlab::GitAccess::ForbiddenError, 'Project requires smartcard login. Please login to GitLab using a smartcard.'
-        end
+        return if can_access_without_new_smartcard_login?
+
+        raise ::Gitlab::GitAccess::ForbiddenError, 'Project requires smartcard login. Please login to GitLab using a smartcard.'
       end
 
       def check_otp_session!
@@ -160,12 +176,12 @@ module EE
         return unless key?
         return unless user.two_factor_enabled?
 
-        if ::Gitlab::Auth::Otp::SessionEnforcer.new(actor).access_restricted?
-          message = "OTP verification is required to access the repository.\n\n   "\
-          "Use: #{build_ssh_otp_verify_command}"
+        return unless ::Gitlab::Auth::Otp::SessionEnforcer.new(actor).access_restricted?
 
-          raise ::Gitlab::GitAccess::ForbiddenError, message
-        end
+        message = "OTP verification is required to access the repository.\n\n   "\
+        "Use: #{build_ssh_otp_verify_command}"
+
+        raise ::Gitlab::GitAccess::ForbiddenError, message
       end
 
       def check_sso_session!
@@ -208,10 +224,10 @@ module EE
       end
 
       def check_if_license_blocks_changes!
-        if ::License.block_changes?
-          message = license_message(signed_in: true, notify_as_admin: user && user.admin?, force_notification: true)
-          raise ::Gitlab::GitAccess::ForbiddenError, strip_tags(message)
-        end
+        return unless ::License.block_changes?
+
+        message = license_message(signed_in: true, notify_as_admin: user && user.admin?, force_notification: true)
+        raise ::Gitlab::GitAccess::ForbiddenError, strip_tags(message)
       end
 
       def strip_tags(html)

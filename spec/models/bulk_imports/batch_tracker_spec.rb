@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe BulkImports::BatchTracker, type: :model, feature_category: :importers do
+RSpec.describe BulkImports::BatchTracker, feature_category: :importers do
   describe 'associations' do
     it { is_expected.to belong_to(:tracker) }
   end
@@ -35,7 +35,22 @@ RSpec.describe BulkImports::BatchTracker, type: :model, feature_category: :impor
 
       batch.cancel!
 
-      expect(batch.reload.canceled?).to eq(true)
+      expect(batch.reload.canceled?).to be(true)
+    end
+
+    context 'when batch has already ended' do
+      where(state: %i[finished failed skipped timeout canceled])
+
+      with_them do
+        let(:batch) do
+          create(:bulk_import_batch_tracker, status: described_class.state_machines[:status].states[state].value)
+        end
+
+        it 'does not change the batch status' do
+          expect(batch.cancel).to be(false)
+          expect(batch.reload.status_name).to eq(state)
+        end
+      end
     end
   end
 end

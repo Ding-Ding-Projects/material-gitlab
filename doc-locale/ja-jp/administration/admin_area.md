@@ -1,7 +1,7 @@
 ---
 stage: None - Facilitated functionality, see <https://handbook.gitlab.com/handbook/product/categories/#facilitated-functionality>
 group: Unassigned - Facilitated functionality, see <https://handbook.gitlab.com/handbook/product/categories/#facilitated-functionality>
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: GitLabインスタンスを管理し、UIで機能を設定します。
 title: GitLab管理者エリア
 ---
@@ -171,7 +171,7 @@ GitLabインスタンス内のすべてのプロジェクトを管理するに�
 
 認証プロバイダーを使用している場合、管理者はユーザーのアイデンティティを確認できます。このページでは、SCIMアイデンティティを含むユーザーのアイデンティティが表示されます。この情報を使用して、SCIM関連の問題を解決したり、アカウントに使用されているアイデンティティを確認したりできます。
 
-これを行うには、次の手順を実行します:
+これを行うには:
 
 1. 右上隅で、**管理者**を選択します。
 1. **概要** > **ユーザー**を選択します。

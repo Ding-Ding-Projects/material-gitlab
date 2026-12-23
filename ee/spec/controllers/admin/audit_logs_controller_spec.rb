@@ -12,14 +12,14 @@ RSpec.describe Admin::AuditLogsController, feature_category: :audit_events do
       sign_in(admin)
     end
 
-    context 'licensed' do
+    context 'when licensed' do
       before do
         stub_licensed_features(admin_audit_log: true)
       end
 
-      context 'pagination' do
+      context 'for pagination' do
         it 'paginates audit events, without casting a count query' do
-          create(:user_audit_event, created_at: 5.days.ago)
+          create(:audit_events_user_audit_event, created_at: 5.days.ago)
 
           serializer = instance_spy(AuditEventSerializer)
           allow(AuditEventSerializer).to receive(:new).and_return(serializer)
@@ -64,7 +64,7 @@ RSpec.describe Admin::AuditLogsController, feature_category: :audit_events do
         end
       end
 
-      context 'govern usage tracking' do
+      context 'for govern usage tracking' do
         let(:index_request) { get :index }
 
         it 'tracks without frameworks' do
@@ -119,7 +119,7 @@ RSpec.describe Admin::AuditLogsController, feature_category: :audit_events do
       end
     end
 
-    context 'by user' do
+    context 'when filtering by user' do
       before do
         stub_licensed_features(admin_audit_log: true)
       end
@@ -148,7 +148,7 @@ RSpec.describe Admin::AuditLogsController, feature_category: :audit_events do
       end
 
       it 'uses CombinedAuditEventFinder' do
-        audit_event = create(:user_audit_event)
+        audit_event = create(:audit_events_user_audit_event)
         finder_instance = instance_double(::AuditEvents::CombinedAuditEventFinder)
         result = {
           records: [audit_event],
@@ -194,7 +194,7 @@ RSpec.describe Admin::AuditLogsController, feature_category: :audit_events do
 
       context 'when there are more pages' do
         it 'sets is_last_page to false' do
-          audit_events = create_list(:user_audit_event, 2)
+          audit_events = create_list(:audit_events_user_audit_event, 2)
           finder_instance = instance_double(::AuditEvents::CombinedAuditEventFinder)
           result = {
             records: audit_events,

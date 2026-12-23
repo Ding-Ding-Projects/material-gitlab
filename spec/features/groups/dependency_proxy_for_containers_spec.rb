@@ -20,11 +20,8 @@ RSpec.describe 'Group Dependency Proxy for containers', :js, feature_category: :
 
   let_it_be(:external_server) do
     handler = ->(env) do
-      if env['REQUEST_PATH'] == '/token'
-        [200, {}, [{ token: 'token' }.to_json]]
-      else
-        [200, {}, [content]]
-      end
+      responses = { '/token' => [200, {}, [{ token: 'token' }.to_json]] }
+      responses.fetch(env['REQUEST_PATH']) { [200, {}, [content]] }
     end
 
     run_server(handler)
@@ -34,10 +31,13 @@ RSpec.describe 'Group Dependency Proxy for containers', :js, feature_category: :
     HTTParty.get(url, headers: headers)
   end
 
+  before_all do
+    group.add_developer(user)
+  end
+
   before do
     stub_application_setting(allow_local_requests_from_web_hooks_and_services: true)
     stub_config(dependency_proxy: { enabled: true })
-    group.add_developer(user)
 
     stub_const("DependencyProxy::Registry::AUTH_URL", external_server.base_url)
     stub_const("DependencyProxy::Registry::LIBRARY_URL", external_server.base_url)
@@ -72,7 +72,7 @@ RSpec.describe 'Group Dependency Proxy for containers', :js, feature_category: :
     end
   end
 
-  context 'fetching a blob' do
+  context 'when fetching a blob' do
     context 'when the blob is cached for the group' do
       let!(:dependency_proxy_blob) { create(:dependency_proxy_blob, group: group) }
 

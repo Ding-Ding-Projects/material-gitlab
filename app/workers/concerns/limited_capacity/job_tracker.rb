@@ -2,8 +2,6 @@
 
 module LimitedCapacity
   class JobTracker # rubocop:disable Scalability/IdempotentWorker
-    include Gitlab::Utils::StrongMemoize
-
     LUA_REGISTER_SCRIPT = <<~LUA
       local set_key, element, max_elements = KEYS[1], ARGV[1], ARGV[2]
 

@@ -11,7 +11,7 @@ module CommitSignature
 
     enum :verification_status, Enums::CommitSignature.verification_statuses
 
-    belongs_to :project, class_name: 'Project', foreign_key: 'project_id', optional: false
+    belongs_to :project, class_name: 'Project', optional: false
 
     validates :commit_sha, presence: true
     validates :project_id, presence: true
@@ -35,8 +35,10 @@ module CommitSignature
     end
   end
 
+  attr_writer :commit
+
   def commit
-    project.commit(commit_sha)
+    @commit ||= project.commit(commit_sha)
   end
 
   def signed_by_user

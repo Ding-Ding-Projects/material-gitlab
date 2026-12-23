@@ -5,7 +5,7 @@ module API
     before { authenticate! }
 
     ERROR_TRACKING_PROJECT_SETTINGS_TAGS = %w[error_tracking].freeze
-    feature_category :observability
+    feature_category :incident_management
     urgency :low
 
     helpers do
@@ -16,22 +16,25 @@ module API
 
     params do
       requires :id, types: [String, Integer],
-        desc: 'The ID or URL-encoded path of the project owned by the authenticated user'
+        desc: 'ID or URL-encoded path of the project.'
     end
 
     resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
-      before do
-        authorize! :admin_operations, user_project
-      end
-
       desc 'Retrieve Error Tracking settings for a project' do
         detail 'Retrieves the Error Tracking settings for a specified project.'
         success Entities::ErrorTracking::ProjectSetting
+        failure [
+          { code: 401, message: 'Unauthorized' },
+          { code: 403, message: 'Forbidden' },
+          { code: 404, message: 'Not found' }
+        ]
         tags ERROR_TRACKING_PROJECT_SETTINGS_TAGS
       end
 
       route_setting :authorization, permissions: :read_error_tracking_setting, boundary_type: :project
       get ':id/error_tracking/settings' do
+        authorize! :read_error_tracking_setting, user_project
+
         not_found!('Error Tracking Setting') unless project_setting
         present project_setting, with: Entities::ErrorTracking::ProjectSetting
       end
@@ -50,15 +53,17 @@ module API
       params do
         requires :active,
           type: Boolean,
-          desc: 'Pass true to enable the already configured Error Tracking settings or false to disable it.',
+          desc: 'If `true`, enables the already configured error tracking settings. If `false`, disables them.',
           allow_blank: false
         optional :integrated,
           type: Boolean,
-          desc: 'Pass true to enable the integrated Error Tracking backend. Available in GitLab 14.2 and later.'
+          desc: 'If `true`, enables the integrated error tracking backend.'
       end
 
       route_setting :authorization, permissions: :update_error_tracking_setting, boundary_type: :project
       patch ':id/error_tracking/settings/' do
+        authorize! :update_error_tracking_setting, user_project
+
         not_found!('Error Tracking Setting') unless project_setting
         update_params = {
           error_tracking_setting_attributes: { enabled: params[:active] }
@@ -78,8 +83,8 @@ module API
       end
 
       desc 'Create Error Tracking settings for a project' do
-        detail 'Creates Error Tracking settings for a specified project. You must have the ' \
-          'Maintainer or Owner role for the project.'
+        detail 'Creates Error Tracking settings for a specified project. Available only with integrated error ' \
+          'tracking. You must have the Maintainer or Owner role for the project.'
         success Entities::ErrorTracking::ProjectSetting
         failure [
           { code: 400, message: 'Bad request' },
@@ -90,15 +95,17 @@ module API
       end
       params do
         requires :active, type: Boolean,
-          desc: 'Pass true to enable the configured Error Tracking settings or false to disable it.',
+          desc: 'If `true`, enables the configured error tracking settings. If `false`, disables them.',
           allow_blank: false
         requires :integrated,
           type: Boolean,
-          desc: 'Pass true to enable the integrated Error Tracking backend.'
+          desc: 'If `true`, enables the integrated error tracking backend.'
       end
 
       route_setting :authorization, permissions: :update_error_tracking_setting, boundary_type: :project
       put ':id/error_tracking/settings' do
+        authorize! :update_error_tracking_setting, user_project
+
         not_found! unless Feature.enabled?(:integrated_error_tracking, user_project)
         update_params = {
           error_tracking_setting_attributes: { enabled: params[:active] }

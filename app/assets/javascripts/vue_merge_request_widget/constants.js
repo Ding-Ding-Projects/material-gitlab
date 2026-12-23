@@ -1,4 +1,4 @@
-import { s__ } from '~/locale';
+import { __, s__ } from '~/locale';
 import { helpPagePath } from '~/helpers/help_page_helper';
 import { stateToComponentMap as classStateMap, stateKey } from './stores/state_maps';
 
@@ -142,6 +142,17 @@ export const EXTENSION_ICON_NAMES = {
   severityUnknown: 'severity-unknown',
 };
 
+// Severity icons have no label: every row that shows one also states the severity in its text.
+export const EXTENSION_ICON_LABELS = {
+  failed: __('Failed'),
+  warning: __('Warning'),
+  success: __('Success'),
+  neutral: __('Neutral'),
+  error: __('Error'),
+  notice: __('Notice'),
+  scheduled: __('Scheduled'),
+};
+
 export const EXTENSION_ICON_CLASS = {
   failed: {
     backgroundClass: 'gl-bg-status-danger',
@@ -180,11 +191,11 @@ export const EXTENSION_ICON_CLASS = {
     iconClass: 'gl-fill-red-600',
   },
   severityMedium: {
-    backgroundClass: 'gl-bg-orange-100',
+    backgroundClass: 'gl-bg-status-warning',
     iconClass: 'gl-fill-orange-400',
   },
   severityLow: {
-    backgroundClass: 'gl-bg-orange-100',
+    backgroundClass: 'gl-bg-status-warning',
     iconClass: 'gl-fill-orange-300',
   },
   severityInfo: {
@@ -213,20 +224,7 @@ export const INVALID_RULES_DOCS_PATH = helpPagePath(
   },
 );
 
-export const DETAILED_MERGE_STATUS = {
-  PREPARING: 'PREPARING',
-  MERGEABLE: 'MERGEABLE',
-  CHECKING: 'CHECKING',
-  NOT_OPEN: 'NOT_OPEN',
-  DISCUSSIONS_NOT_RESOLVED: 'DISCUSSIONS_NOT_RESOLVED',
-  NOT_APPROVED: 'NOT_APPROVED',
-  DRAFT_STATUS: 'DRAFT_STATUS',
-  BLOCKED_STATUS: 'BLOCKED_STATUS',
-  CI_MUST_PASS: 'CI_MUST_PASS',
-  TITLE_REGEX: 'TITLE_REGEX',
-  CI_STILL_RUNNING: 'CI_STILL_RUNNING',
-  EXTERNAL_STATUS_CHECKS: 'EXTERNAL_STATUS_CHECKS',
-};
+export const MERGEABILITY_CHECK_MERGE_REQUEST_BLOCKED = 'MERGE_REQUEST_BLOCKED';
 
 export const MT_SKIP_TRAIN = 'skip';
 export const MT_RESTART_TRAIN = 'restart';
@@ -271,3 +269,5 @@ export const SECURITY_SCAN_TO_REPORT_TYPE = {
   containerScanning: 'CONTAINER_SCANNING',
   clusterImageScanning: 'CLUSTER_IMAGE_SCANNING',
 };
+
+export const EVENT_PIPELINE_STATUS_UPDATED = 'mr-widget-pipeline-status-updated';

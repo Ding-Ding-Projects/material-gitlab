@@ -3,6 +3,12 @@
 module Resolvers
   module Security
     class DependencyFirewallRuleActivityResolver < BaseResolver
+      authorize_granular_token permissions: :read_security_policy,
+        boundaries: [
+          { boundary: :itself, boundary_type: :project },
+          { boundary: :itself, boundary_type: :group }
+        ]
+
       type [::Types::Security::DependencyFirewallRuleActivityType], null: true
 
       argument :from, ::Types::DateType, required: false,

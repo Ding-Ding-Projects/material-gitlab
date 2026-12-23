@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Customize pipeline configuration
 description: Configure pipeline settings for visibility, timeouts, Git strategy, auto-cancel behavior, and automatic cleanup.
 ---
@@ -22,29 +22,32 @@ For public and internal projects, you can change who can see your:
 - Pipelines
 - Job output logs
 - Job artifacts
-- [Pipeline security results](../../user/application_security/detect/security_scanning_results.md)
+
+The {{< ui text="Project-based pipeline visibility" >}} setting does not change who can view the
+[pipeline security report](../../user/application_security/detect/security_scanning_results.md#view-pipeline-security-report).
 
 To change the visibility of your pipelines and related features:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Settings** > **CI/CD**.
-1. Expand **General pipelines**.
-1. Select or clear the **Project-based pipeline visibility** checkbox.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="CI/CD" >}}.
+1. Expand {{< ui text="General pipelines" >}}.
+1. Select or clear the {{< ui text="Project-based pipeline visibility" >}} checkbox.
    When it is selected, pipelines and related features are visible:
 
-   - For [**Public**](../../user/public_access.md) projects, to everyone.
-   - For **Internal** projects, to all authenticated users except [external users](../../administration/external_users.md).
-   - For **Private** projects, to all project members (Guest or higher).
+   - For [{{< ui text="ProjectSettings|Public" >}}](../../user/public_access.md) projects, to everyone.
+   - For {{< ui text="ProjectSettings|Internal" >}} projects, to all authenticated users except [external users](../../administration/external_users.md).
+   - For {{< ui text="ProjectSettings|Private" >}} projects, to all project members (Guest or higher).
 
    When it is cleared:
 
-   - For **Public** projects, job logs, job artifacts, the pipeline security dashboard,
-     and the **CI/CD** menu items are visible only to project members (Reporter or higher).
+   - For {{< ui text="ProjectSettings|Public" >}} projects, job logs, job artifacts,
+     and the {{< ui text="Navigation|Build" >}} menu items are visible only to project members (Reporter or higher).
      Other users, including guest users, can only view the status of pipelines and jobs, and only
      when viewing merge requests or commits.
-   - For **Internal** projects, pipelines are visible to all authenticated users except [external users](../../administration/external_users.md).
-     Related features are visible only to project members (Reporter or higher).
-   - For **Private** projects, pipelines and related features are visible to project members (Reporter or higher) only.
+   - For {{< ui text="ProjectSettings|Internal" >}} projects, pipelines and related features are visible only to project members (Reporter or higher).
+     Other authenticated users, except [external users](../../administration/external_users.md),
+     can only view the status of pipelines and jobs, and only when viewing merge requests or commits.
+   - For {{< ui text="ProjectSettings|Private" >}} projects, pipelines and related features are visible to project members (Reporter or higher) only.
 
 ### Change pipeline visibility for non-project members in public projects
 
@@ -52,33 +55,33 @@ You can control the visibility of pipelines for non-project members in [public p
 
 This setting has no effect when:
 
-- Project visibility is set to [**Internal** or **Private**](../../user/public_access.md),
+- Project visibility is set to [{{< ui text="ProjectSettings|Internal" >}} or {{< ui text="ProjectSettings|Private" >}}](../../user/public_access.md),
   because non-project members cannot access internal or private projects.
-- The [**Project-based pipeline visibility**](#change-which-users-can-view-your-pipelines) setting is disabled.
+- The [{{< ui text="Project-based pipeline visibility" >}}](#change-which-users-can-view-your-pipelines) setting is disabled.
 
 To change the pipeline visibility for non-project members:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Settings** > **General**.
-1. Expand **Visibility, project features, permissions**.
-1. For **CI/CD**, choose:
-   - **Only project members**: Only project members can view pipelines.
-   - **Everyone With Access**: Non-project members can also view pipelines.
-1. Select **Save changes**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="General" >}}.
+1. Expand {{< ui text="Visibility, project features, permissions" >}}.
+1. For {{< ui text="CI/CD" >}}, choose:
+   - {{< ui text="Only Project Members" >}}: Only project members can view pipelines.
+   - {{< ui text="Everyone With Access" >}}: Non-project members can also view pipelines.
+1. Select {{< ui text="Save changes" >}}.
 
 The [CI/CD permissions table](../../user/permissions.md#project-cicd)
-lists the pipeline features non-project members can access when **Everyone With Access**
+lists the pipeline features non-project members can access when {{< ui text="Everyone With Access" >}}
 is selected.
 
 ## Auto-cancel redundant pipelines
 
 You can set pending or running pipelines to cancel automatically when a pipeline for new changes runs on the same branch. You can enable this in the project settings:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Settings** > **CI/CD**.
-1. Expand **General Pipelines**.
-1. Select the **Auto-cancel redundant pipelines** checkbox.
-1. Select **Save changes**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="CI/CD" >}}.
+1. Expand {{< ui text="General pipelines" >}}.
+1. Select the {{< ui text="Auto-cancel redundant pipelines" >}} checkbox.
+1. Select {{< ui text="Save changes" >}}.
 
 Use the [`interruptible`](../yaml/_index.md#interruptible) keyword to indicate if a
 running job can be canceled before it completes. After a job with
@@ -95,6 +98,7 @@ running job can be canceled before it completes. After a job with
 {{< history >}}
 
 - [Introduced](https://gitlab.com/groups/gitlab-org/-/work_items/6044) as a [beta](../../policy/development_stages_support.md#beta) in GitLab 19.2.
+- [Added](https://gitlab.com/gitlab-org/gitlab/-/issues/607869) to the projects REST API in GitLab 19.4.
 
 {{< /history >}}
 
@@ -109,11 +113,11 @@ For more information about this problem, see
 
 To create only a merge request pipeline when pushing to a branch with an open merge request:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Settings** > **CI/CD**.
-1. Expand **General pipelines**.
-1. Select the **Skip branch pipelines for merge requests** checkbox.
-1. Select **Save changes**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="CI/CD" >}}.
+1. Expand {{< ui text="General pipelines" >}}.
+1. Select the {{< ui text="CICD|Skip branch pipelines for merge requests" >}} checkbox.
+1. Select {{< ui text="Save changes" >}}.
 
 When this setting is enabled:
 
@@ -124,7 +128,7 @@ When this setting is enabled:
 - On the first push that creates a merge request, a branch pipeline is still created
   because the pipeline starts before the merge request is created.
   Starting from the next push, branch pipelines are skipped.
-- Mergeability checks, like [**Pipelines must succeed**](../../user/project/merge_requests/auto_merge.md#require-a-successful-pipeline-for-merge),
+- Mergeability checks, like [{{< ui text="MergeChecks|Pipelines must succeed" >}}](../../user/project/merge_requests/auto_merge.md#require-a-successful-pipeline-for-merge),
   only consider merge request pipelines. Branch pipelines
   do not affect merge readiness.
 - Jobs without explicit `rules`, `only`, or `except` sections are automatically
@@ -144,12 +148,12 @@ newer one, which may not be what you want.
 
 To avoid this scenario:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Settings** > **CI/CD**.
-1. Expand **General pipelines**.
-1. Select the **Prevent outdated deployment jobs** checkbox.
-1. Optional. Clear the **Allow job retries for rollback deployments** checkbox.
-1. Select **Save changes**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="CI/CD" >}}.
+1. Expand {{< ui text="General pipelines" >}}.
+1. Select the {{< ui text="Prevent outdated deployment jobs" >}} checkbox.
+1. Optional. Clear the {{< ui text="Allow job retries for rollback deployments" >}} checkbox.
+1. Select {{< ui text="Save changes" >}}.
 
 For more information, see [Deployment safety](../environments/deployment_safety.md#prevent-outdated-deployment-jobs).
 
@@ -170,11 +174,11 @@ or completely prevent cancellation of any pipelines or jobs.
 
 To change the permissions to cancel pipelines or jobs:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Settings** > **CI/CD**.
-1. Expand **General pipelines**.
-1. Select an option from **Minimum role required to cancel a pipeline or job**.
-1. Select **Save changes**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="CI/CD" >}}.
+1. Expand {{< ui text="General pipelines" >}}.
+1. Select an option from {{< ui text="Minimum role required to cancel a pipeline or job" >}}.
+1. Select {{< ui text="Save changes" >}}.
 
 ## Specify a custom CI/CD configuration file
 
@@ -183,14 +187,14 @@ directory. However, you can specify an alternate filename path, including locati
 
 To customize the path:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Settings** > **CI/CD**.
-1. Expand **General pipelines**.
-1. In the **CI/CD configuration file** field, enter the filename. If the file:
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="CI/CD" >}}.
+1. Expand {{< ui text="General pipelines" >}}.
+1. In the {{< ui text="CI/CD configuration file" >}} field, enter the filename. If the file:
    - Is not in the root directory, include the path.
    - Is in a different project, include the group and project name.
    - Is on an external site, enter the full URL.
-1. Select **Save changes**.
+1. Select {{< ui text="Save changes" >}}.
 
 > [!note]
 > You cannot use your project's [pipeline editor](../pipeline_editor/_index.md) to
@@ -231,10 +235,10 @@ Then other users and projects can access, but not edit, the configuration file.
 
 You can choose how your repository is fetched from GitLab when a job runs.
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Settings** > **CI/CD**.
-1. Expand **General pipelines**.
-1. Under **Git strategy**, select an option:
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="CI/CD" >}}.
+1. Expand {{< ui text="General pipelines" >}}.
+1. Under {{< ui text="Git strategy" >}}, select an option:
    - `git clone` is slower because it clones the repository from scratch
      for every job. However, the local working copy is always pristine.
    - `git fetch` is faster because it re-uses the local working copy (and falls
@@ -246,29 +250,35 @@ in the `.gitlab-ci.yml` file.
 
 ## Limit the number of changes fetched during clone
 
-You can limit the number of changes that GitLab CI/CD fetches when it clones
-a repository.
+You can limit how much Git history GitLab CI/CD fetches when it clones
+a repository by changing the Git depth:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Settings** > **CI/CD**.
-1. Expand **General pipelines**.
-1. Under **Git strategy**, under **Git shallow clone**, enter a value.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="CI/CD" >}}.
+1. Expand {{< ui text="General pipelines" >}}.
+1. Under {{< ui text="Git strategy" >}}, under {{< ui text="Git shallow clone" >}}, enter a value.
    The maximum value is `1000`. To disable shallow clone and make GitLab CI/CD
    fetch all branches and tags each time, keep the value empty or set to `0`.
 
 Newly created projects have a default `git depth` value of `20`.
 
-This value can be overridden by the [`GIT_DEPTH` variable](../../user/project/repository/monorepos/_index.md#use-shallow-clones-and-filters-in-cicd-processes)
+The value is a clone depth. It does not count commits.
+In a project that uses merge commits, a depth of `20` can fetch thousands of commits.
+If most of your jobs do not need history, set the value to `1`.
+Then set a higher value only in the jobs that need history.
+
+This value can be overridden by the [`GIT_DEPTH` variable](../runners/configure_runners.md#shallow-cloning)
 in the `.gitlab-ci.yml` file.
+For more information, see [how Git counts depth](../runners/configure_runners.md#how-git-counts-depth).
 
 ## Set a limit for how long jobs can run
 
 You can define how long a job can run before it times out.
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Settings** > **CI/CD**.
-1. Expand **General pipelines**.
-1. In the **Timeout** field, enter the number of minutes, or a human-readable value like `2 hours`.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="CI/CD" >}}.
+1. Expand {{< ui text="General pipelines" >}}.
+1. In the {{< ui text="Timeout" >}} field, enter the number of minutes, or a human-readable value like `2 hours`.
    Must be 10 minutes or more, and less than one month. Default is 60 minutes.
    Pending jobs are dropped after 24 hours of inactivity.
 
@@ -293,17 +303,18 @@ You can disable GitLab CI/CD per project or [for all new projects on an instance
 
 When you disable GitLab CI/CD:
 
-- The **CI/CD** item in the left sidebar is removed.
+- The left sidebar no longer shows the {{< ui text="Navigation|Build" >}} menu
+  or the {{< ui text="Settings" >}} > {{< ui text="CI/CD" >}} item.
 - The `/pipelines` and `/jobs` pages are no longer available.
 - Existing jobs and pipelines are hidden, not removed.
 
 To disable GitLab CI/CD in your project:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Settings** > **General**.
-1. Expand **Visibility, project features, permissions**.
-1. In the **Repository** section, turn off **CI/CD**.
-1. Select **Save changes**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="General" >}}.
+1. Expand {{< ui text="Visibility, project features, permissions" >}}.
+1. In the {{< ui text="ProjectSettings|Repository" >}} section, turn off {{< ui text="CI/CD" >}}.
+1. Select {{< ui text="Save changes" >}}.
 
 These changes do not apply to projects in an [external integration](../../user/project/integrations/_index.md#available-integrations).
 
@@ -337,12 +348,12 @@ Prerequisites:
 
 To configure automatic pipeline cleanup:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Settings** > **CI/CD**.
-1. Expand **General pipelines**.
-1. In the **Automatic pipeline cleanup** field, enter a duration, for example `2 weeks` or `30 days`.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="CI/CD" >}}.
+1. Expand {{< ui text="General pipelines" >}}.
+1. In the {{< ui text="CICD|Automatic pipeline cleanup" >}} field, enter a duration, for example `2 weeks` or `30 days`.
    The value must be at least one day, and no more than the instance maximum (1 year by default). Leave empty to never delete pipelines automatically.
-1. Select **Save changes**.
+1. Select {{< ui text="Save changes" >}}.
 
 For GitLab Self-Managed, administrators can increase the upper limit for
 [automatic pipeline cleanup](../../administration/cicd/limits.md#maximum-retention-period-for-automatic-pipeline-cleanup).

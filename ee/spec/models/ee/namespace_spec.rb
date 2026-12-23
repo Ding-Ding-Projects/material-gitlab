@@ -27,7 +27,7 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
   it { is_expected.to have_many(:ci_minutes_additional_packs) }
   it { is_expected.to have_many(:member_roles) }
   it { is_expected.to have_many(:subscription_add_on_purchases).class_name('GitlabSubscriptions::AddOnPurchase') }
-  it { is_expected.to have_one :onboarding_progress }
+  it { is_expected.to have_many(:trial_usages).class_name('::GitlabSubscriptions::TrialUsage') }
   it { is_expected.to have_one(:audit_event_http_namespace_filter) }
   it { is_expected.to have_one(:audit_event_http_instance_namespace_filter) }
   it { is_expected.to have_one(:zoekt_enabled_namespace) }
@@ -48,6 +48,10 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
 
   it 'has many foundational_agents_status_records' do
     is_expected.to have_many(:foundational_agents_status_records).class_name('Ai::NamespaceFoundationalAgentStatus')
+  end
+
+  it 'has many ai_user_memories' do
+    is_expected.to have_many(:ai_user_memories).class_name('Ai::NamespaceUserMemory').inverse_of(:namespace)
   end
 
   it { is_expected.to have_many(:custom_statuses).class_name('WorkItems::Statuses::Custom::Status') }
@@ -85,6 +89,16 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
   it { is_expected.to delegate_method(:lock_duo_features_enabled).to(:namespace_settings) }
   it { is_expected.to delegate_method(:ai_audit_events_storage_enabled).to(:namespace_settings) }
   it { is_expected.to delegate_method(:lock_ai_audit_events_storage_enabled).to(:namespace_settings) }
+  it { is_expected.to delegate_method(:ai_governance_enabled).to(:namespace_settings) }
+  it { is_expected.to delegate_method(:lock_ai_governance_enabled).to(:namespace_settings) }
+  it { is_expected.to delegate_method(:ai_governance_dap_dashboard_enabled).to(:namespace_settings) }
+  it { is_expected.to delegate_method(:lock_ai_governance_dap_dashboard_enabled).to(:namespace_settings) }
+  it { is_expected.to delegate_method(:ai_governance_external_agents_dashboard_enabled).to(:namespace_settings) }
+  it { is_expected.to delegate_method(:lock_ai_governance_external_agents_dashboard_enabled).to(:namespace_settings) }
+  it { is_expected.to delegate_method(:ai_governance_mcp_auditing_enabled).to(:namespace_settings) }
+  it { is_expected.to delegate_method(:lock_ai_governance_mcp_auditing_enabled).to(:namespace_settings) }
+  it { is_expected.to delegate_method(:ai_agent_governance_enforcement).to(:namespace_settings) }
+  it { is_expected.to delegate_method(:lock_ai_agent_governance_enforcement).to(:namespace_settings) }
   it { is_expected.to delegate_method(:duo_availability).to(:namespace_settings) }
   it { is_expected.to delegate_method(:auto_duo_code_review_enabled).to(:namespace_settings).allow_nil }
 
@@ -115,6 +129,42 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
 
   it { is_expected.to delegate_method(:enterprise_bypass_expires_at).to(:namespace_settings).allow_nil }
   it { is_expected.to delegate_method(:enterprise_bypass_expires_at=).to(:namespace_settings).with_arguments(:args) }
+
+  it 'delegates allow_non_enterprise_placeholder_reassignment to namespace_settings' do
+    is_expected.to delegate_method(:allow_non_enterprise_placeholder_reassignment).to(:namespace_settings).allow_nil
+  end
+
+  it 'delegates allow_non_enterprise_placeholder_reassignment= to namespace_settings' do
+    is_expected.to delegate_method(:allow_non_enterprise_placeholder_reassignment=).to(:namespace_settings)
+      .with_arguments(:args)
+  end
+
+  describe '#allow_non_enterprise_placeholder_reassignment?' do
+    let_it_be_with_reload(:group) { create(:group) }
+
+    subject { group.allow_non_enterprise_placeholder_reassignment? }
+
+    context 'when the group has opted in' do
+      before do
+        group.namespace_settings.update!(allow_non_enterprise_placeholder_reassignment: true)
+      end
+
+      it { is_expected.to be(true) }
+
+      context 'when the setting_allow_non_enterprise_placeholder_reassignment feature flag is disabled' do
+        before do
+          stub_feature_flags(setting_allow_non_enterprise_placeholder_reassignment: false)
+        end
+
+        it { is_expected.to be(false) }
+      end
+    end
+
+    context 'when the group has not opted in' do
+      it { is_expected.to be(false) }
+    end
+  end
+
   it { is_expected.to delegate_method(:foundational_agents_default_enabled).to(:ai_settings) }
   it { is_expected.to delegate_method(:foundational_agents_default_enabled=).to(:ai_settings).with_arguments(:args) }
   it { is_expected.to delegate_method(:prompt_injection_protection_level).to(:ai_settings) }
@@ -125,6 +175,10 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
   it { is_expected.to delegate_method(:duo_agent_platform_enabled=).to(:ai_settings).with_arguments(:args) }
   it { is_expected.to delegate_method(:ai_usage_data_collection_enabled).to(:ai_settings) }
   it { is_expected.to delegate_method(:ai_usage_data_collection_enabled=).to(:ai_settings).with_arguments(:args) }
+  it { is_expected.to delegate_method(:web_search_enabled).to(:ai_settings) }
+  it { is_expected.to delegate_method(:web_search_enabled=).to(:ai_settings).with_arguments(:args) }
+  it { is_expected.to delegate_method(:external_agent_audit_event_content_enabled).to(:ai_settings) }
+  it { is_expected.to delegate_method(:duo_workflow_file_attachments_enabled).to(:ai_settings) }
   it { is_expected.to delegate_method(:duo_remote_flows_enabled).to(:namespace_settings) }
   it { is_expected.to delegate_method(:lock_duo_remote_flows_enabled).to(:namespace_settings) }
   it { is_expected.to delegate_method(:duo_foundational_flows_enabled).to(:namespace_settings) }
@@ -137,6 +191,8 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
   it { is_expected.to delegate_method(:lock_built_in_project_templates_enabled).to(:namespace_settings) }
   it { is_expected.to delegate_method(:tool_approval_for_session_enabled).to(:namespace_settings) }
   it { is_expected.to delegate_method(:lock_tool_approval_for_session_enabled).to(:namespace_settings) }
+  it { is_expected.to delegate_method(:duo_auto_mode_enabled).to(:namespace_settings) }
+  it { is_expected.to delegate_method(:lock_duo_auto_mode_enabled).to(:namespace_settings) }
 
   shared_examples 'plan helper' do |namespace_plan|
     let(:namespace) { create(:namespace_with_plan, plan: "#{plan_name}_plan") }
@@ -248,6 +304,21 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
     end
   end
 
+  describe '#organization_namespace_ancestry', feature_category: :global_search do
+    let_it_be(:organization) { create(:organization) }
+    let_it_be(:group) { create(:group, organization: organization) }
+    let_it_be(:subgroup) { create(:group, parent: group, organization: organization) }
+
+    it 'prefixes the elastic namespace ancestry with the organization id for a top-level group' do
+      expect(group.organization_namespace_ancestry).to eq("#{organization.id}/#{group.elastic_namespace_ancestry}")
+    end
+
+    it 'prefixes the elastic namespace ancestry with the organization id for a subgroup' do
+      expect(subgroup.organization_namespace_ancestry)
+        .to eq("#{organization.id}/#{subgroup.elastic_namespace_ancestry}")
+    end
+  end
+
   describe '#invalidate_elasticsearch_indexes_cache!' do
     let(:namespace) { create :namespace }
 
@@ -271,6 +342,361 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
       end
 
       it { is_expected.to be(true) }
+    end
+
+    context 'when the group is in a billed Organization', :saas do
+      let_it_be(:billed_organization) { create(:organization) }
+      let_it_be(:nominated_group) { create(:group, organization: billed_organization) }
+      let_it_be_with_refind(:group_without_subscription) { create(:group, organization: billed_organization) }
+      let_it_be(:organization_subscription) { create(:gitlab_subscription, :ultimate, namespace: nominated_group) }
+
+      subject { group_without_subscription.has_subscription? }
+
+      before_all do
+        create(:organization_gitlab_subscription, organization: billed_organization,
+          gitlab_subscription: organization_subscription)
+      end
+
+      context 'when organization_billing is enabled for the Organization' do
+        before do
+          stub_feature_flags(organization_billing: billed_organization)
+        end
+
+        it { is_expected.to be(true) }
+      end
+
+      context 'when organization_billing is disabled' do
+        before do
+          stub_feature_flags(organization_billing: false)
+        end
+
+        it { is_expected.to be(false) }
+      end
+    end
+  end
+
+  describe '#upgradable?', :saas do
+    subject { namespace.upgradable? }
+
+    context 'when namespace does not have a subscription' do
+      it { is_expected.to be(false) }
+    end
+
+    context 'when namespace has a paid subscription below the top plan' do
+      before do
+        create(:gitlab_subscription, :premium, namespace: namespace)
+      end
+
+      it { is_expected.to be(true) }
+    end
+
+    context 'when the group is in a billed Organization' do
+      let_it_be(:billed_organization) { create(:organization) }
+      let_it_be_with_refind(:nominated_group) { create(:group, organization: billed_organization) }
+      let_it_be_with_refind(:group_without_subscription) { create(:group, organization: billed_organization) }
+      let_it_be(:organization_subscription) { create(:gitlab_subscription, :premium, namespace: nominated_group) }
+
+      before_all do
+        create(:organization_gitlab_subscription, organization: billed_organization,
+          gitlab_subscription: organization_subscription)
+      end
+
+      before do
+        stub_feature_flags(organization_billing: billed_organization)
+      end
+
+      it 'is upgradable on the nominated group, whose id CustomersDot knows the subscription by' do
+        expect(nominated_group.upgradable?).to be(true)
+      end
+
+      it 'is not upgradable on another group, so its upgrade URL never carries an id with no subscription' do
+        expect(group_without_subscription.upgradable?).to be(false)
+      end
+    end
+  end
+
+  describe '#organization_billing_namespace', :saas do
+    context 'when the namespace is in the default Organization' do
+      # rubocop:disable Gitlab/RSpec/AvoidCreateDefaultOrganization -- exercising the default Organization short-circuit
+      let_it_be(:default_organization) { create(:organization, :default) }
+      # rubocop:enable Gitlab/RSpec/AvoidCreateDefaultOrganization
+      let_it_be_with_refind(:default_organization_group) { create(:group, organization: default_organization) }
+
+      before do
+        stub_feature_flags(organization_billing: true)
+      end
+
+      it 'returns nil without querying' do
+        group = default_organization_group
+        result = :not_called
+
+        expect { result = group.organization_billing_namespace }.not_to exceed_query_limit(0)
+        expect(result).to be_nil
+      end
+    end
+
+    context 'when the namespace is in a billed Organization' do
+      let_it_be(:billed_organization) { create(:organization) }
+      let_it_be_with_refind(:nominated_group) { create(:group, organization: billed_organization) }
+      let_it_be_with_refind(:other_group) { create(:group, organization: billed_organization) }
+      let_it_be_with_refind(:subgroup) { create(:group, parent: other_group) }
+      let_it_be_with_refind(:personal_namespace) { create(:namespace, organization: billed_organization) }
+
+      before_all do
+        create(:organization_gitlab_subscription, organization: billed_organization,
+          gitlab_subscription: create(:gitlab_subscription, namespace: nominated_group))
+      end
+
+      context 'when organization_billing is enabled for the Organization' do
+        before do
+          stub_feature_flags(organization_billing: billed_organization)
+        end
+
+        it 'returns the nominated group for the nominated group itself' do
+          expect(nominated_group.organization_billing_namespace).to eq(nominated_group)
+        end
+
+        it 'returns the nominated group for another top-level group' do
+          expect(other_group.organization_billing_namespace).to eq(nominated_group)
+        end
+
+        it 'returns the nominated group for a subgroup of another top-level group' do
+          expect(subgroup.organization_billing_namespace).to eq(nominated_group)
+        end
+
+        it 'returns the nominated group for a subgroup with a stale organization_id' do
+          subgroup.update_column(:organization_id, create(:organization).id)
+
+          expect(subgroup.organization_billing_namespace).to eq(nominated_group)
+        end
+
+        it 'returns nil for a personal namespace in the Organization, without querying' do
+          namespace = personal_namespace
+          result = :not_called
+
+          expect { result = namespace.organization_billing_namespace }.not_to exceed_query_limit(0)
+          expect(result).to be_nil
+        end
+
+        it 'looks up the nominated group once per request for the whole Organization', :request_store do
+          group = other_group
+          nominated_group.organization_billing_namespace
+
+          expect { group.organization_billing_namespace }.not_to exceed_query_limit(0)
+        end
+      end
+
+      context 'when organization_billing is disabled' do
+        before do
+          stub_feature_flags(organization_billing: false)
+        end
+
+        it 'returns nil' do
+          expect(other_group.organization_billing_namespace).to be_nil
+        end
+      end
+    end
+
+    context 'when the namespace is in an Organization with no linked subscription' do
+      let_it_be(:unbilled_organization) { create(:organization) }
+      let_it_be_with_refind(:unbilled_group) { create(:group, organization: unbilled_organization) }
+
+      before do
+        stub_feature_flags(organization_billing: unbilled_organization)
+      end
+
+      it 'returns nil' do
+        expect(unbilled_group.organization_billing_namespace).to be_nil
+      end
+    end
+  end
+
+  describe '#actual_gitlab_subscription', :saas do
+    context 'when the namespace is in the default Organization' do
+      # rubocop:disable Gitlab/RSpec/AvoidCreateDefaultOrganization -- exercising the default Organization short-circuit
+      let_it_be(:default_organization) { create(:organization, :default) }
+      # rubocop:enable Gitlab/RSpec/AvoidCreateDefaultOrganization
+      let_it_be_with_refind(:default_organization_group) { create(:group, organization: default_organization) }
+      let_it_be(:own_subscription) { create(:gitlab_subscription, namespace: default_organization_group) }
+
+      before do
+        stub_feature_flags(organization_billing: true)
+      end
+
+      it 'returns the own subscription' do
+        expect(default_organization_group.actual_gitlab_subscription).to eq(own_subscription)
+      end
+
+      it 'runs no queries beyond reading the own subscription' do
+        control = ActiveRecord::QueryRecorder.new { Group.find(default_organization_group.id).gitlab_subscription }
+
+        expect { Group.find(default_organization_group.id).actual_gitlab_subscription }
+          .not_to exceed_query_limit(control)
+      end
+    end
+
+    context 'when the namespace is in a billed Organization' do
+      let_it_be(:billed_organization) { create(:organization) }
+      let_it_be_with_refind(:nominated_group) { create(:group, organization: billed_organization) }
+      let_it_be_with_refind(:other_group) { create(:group, organization: billed_organization) }
+      let_it_be_with_refind(:subgroup) { create(:group, parent: other_group) }
+      let_it_be_with_refind(:personal_namespace) { create(:namespace, organization: billed_organization) }
+      let_it_be(:organization_subscription) { create(:gitlab_subscription, :ultimate, namespace: nominated_group) }
+      let_it_be(:other_group_subscription) { create(:gitlab_subscription, :free, namespace: other_group) }
+      let_it_be(:personal_subscription) { create(:gitlab_subscription, :free, namespace: personal_namespace) }
+
+      before_all do
+        create(:organization_gitlab_subscription, organization: billed_organization,
+          gitlab_subscription: organization_subscription)
+      end
+
+      context 'when organization_billing is enabled for the Organization' do
+        before do
+          stub_feature_flags(organization_billing: billed_organization)
+        end
+
+        it 'returns the Organization subscription for the nominated group' do
+          expect(nominated_group.actual_gitlab_subscription).to eq(organization_subscription)
+        end
+
+        it 'returns the Organization subscription for another top-level group with a subscription of its own' do
+          expect(other_group.actual_gitlab_subscription).to eq(organization_subscription)
+        end
+
+        it 'returns nil for a subgroup, which has no subscription of its own' do
+          expect(subgroup.actual_gitlab_subscription).to be_nil
+        end
+
+        it 'returns the Organization subscription through the root of a subgroup' do
+          expect(subgroup.root_ancestor.actual_gitlab_subscription).to eq(organization_subscription)
+        end
+
+        it 'returns the own subscription for a personal namespace' do
+          expect(personal_namespace.actual_gitlab_subscription).to eq(personal_subscription)
+        end
+
+        it 'loads the Organization subscription once per request for the whole Organization', :request_store do
+          group = other_group
+          nominated_group.actual_gitlab_subscription
+
+          expect { group.actual_gitlab_subscription }.not_to exceed_query_limit(0)
+        end
+
+        it 'keeps gitlab_subscription as the own subscription' do
+          expect(other_group.gitlab_subscription).to eq(other_group_subscription)
+        end
+
+        it 'writes nested subscription attributes to the own subscription' do
+          expect { other_group.update!(gitlab_subscription_attributes: { seats: 42 }) }
+            .to change { other_group_subscription.reload.seats }.to(42)
+            .and not_change { organization_subscription.reload.seats }
+        end
+      end
+
+      context 'when organization_billing is disabled' do
+        before do
+          stub_feature_flags(organization_billing: false)
+        end
+
+        it 'returns the own subscription' do
+          expect(other_group.actual_gitlab_subscription).to eq(other_group_subscription)
+        end
+
+        it 'returns nil for a subgroup, which has no subscription of its own' do
+          expect(subgroup.actual_gitlab_subscription).to be_nil
+        end
+      end
+    end
+
+    context 'when the namespace is in an Organization with no linked subscription' do
+      let_it_be(:unbilled_organization) { create(:organization) }
+      let_it_be_with_refind(:unbilled_group) { create(:group, organization: unbilled_organization) }
+      let_it_be_with_refind(:group_without_subscription) { create(:group, organization: unbilled_organization) }
+      let_it_be(:own_subscription) { create(:gitlab_subscription, namespace: unbilled_group) }
+
+      before do
+        stub_feature_flags(organization_billing: unbilled_organization)
+      end
+
+      it 'returns the own subscription' do
+        expect(unbilled_group.actual_gitlab_subscription).to eq(own_subscription)
+      end
+
+      it 'returns nil when the group has no subscription of its own' do
+        expect(group_without_subscription.actual_gitlab_subscription).to be_nil
+      end
+    end
+  end
+
+  describe '#organization_billing_root_namespace_ids', :saas do
+    context 'when the namespace is in the default Organization' do
+      # rubocop:disable Gitlab/RSpec/AvoidCreateDefaultOrganization -- exercising the default Organization short-circuit
+      let_it_be(:default_organization) { create(:organization, :default) }
+      # rubocop:enable Gitlab/RSpec/AvoidCreateDefaultOrganization
+      let_it_be_with_refind(:default_organization_group) { create(:group, organization: default_organization) }
+
+      before do
+        stub_feature_flags(organization_billing: true)
+      end
+
+      it 'returns nil without querying' do
+        group = default_organization_group
+        result = :not_called
+
+        expect { result = group.organization_billing_root_namespace_ids }.not_to exceed_query_limit(0)
+        expect(result).to be_nil
+      end
+    end
+
+    context 'when the namespace is in a billed Organization' do
+      let_it_be(:billed_organization) { create(:organization) }
+      let_it_be_with_refind(:nominated_group) { create(:group, organization: billed_organization) }
+      let_it_be_with_refind(:other_group) { create(:group, organization: billed_organization) }
+      let_it_be_with_refind(:subgroup) { create(:group, parent: other_group) }
+      let_it_be(:unbilled_organization_group) { create(:group, organization: create(:organization)) }
+
+      before_all do
+        create(:organization_gitlab_subscription, organization: billed_organization,
+          gitlab_subscription: create(:gitlab_subscription, namespace: nominated_group))
+      end
+
+      context 'when organization_billing is enabled for the Organization' do
+        before do
+          stub_feature_flags(organization_billing: billed_organization)
+        end
+
+        it 'returns the top-level groups of the Organization for the nominated group' do
+          expect(nominated_group.organization_billing_root_namespace_ids)
+            .to match_array([nominated_group.id, other_group.id])
+        end
+
+        it 'returns the top-level groups of the Organization for another top-level group' do
+          expect(other_group.organization_billing_root_namespace_ids)
+            .to match_array([nominated_group.id, other_group.id])
+        end
+
+        it 'returns the top-level groups of the Organization for a subgroup' do
+          expect(subgroup.organization_billing_root_namespace_ids)
+            .to match_array([nominated_group.id, other_group.id])
+        end
+
+        it 'looks up the top-level groups once per request for the whole Organization', :request_store do
+          group = other_group
+          nominated_group.organization_billing_root_namespace_ids
+
+          expect { group.organization_billing_root_namespace_ids }.not_to exceed_query_limit(0)
+        end
+      end
+
+      context 'when organization_billing is disabled' do
+        before do
+          stub_feature_flags(organization_billing: false)
+        end
+
+        it 'returns nil' do
+          expect(other_group.organization_billing_root_namespace_ids).to be_nil
+        end
+      end
     end
   end
 
@@ -428,7 +854,8 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
       let_it_be(:namespace) { create(:namespace) }
 
       subject do
-        described_class.join_gitlab_subscription.select('gitlab_subscriptions.hosted_plan_id').first.hosted_plan_id
+        described_class.join_gitlab_subscription
+          .select('gitlab_subscriptions.hosted_plan_name_uid').first.hosted_plan_name_uid
       end
 
       context 'when there is no subscription' do
@@ -439,12 +866,165 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
 
       context 'when there is a subscription' do
         let_it_be(:subscription) do
-          create(:gitlab_subscription, namespace: namespace, hosted_plan_id: ultimate_plan.id)
+          create(:gitlab_subscription, namespace: namespace, hosted_plan: ultimate_plan)
         end
 
         it 'returns namespace with subscription set' do
-          is_expected.to eq(ultimate_plan.id)
+          is_expected.to eq(ultimate_plan.plan_name_uid_before_type_cast)
         end
+      end
+    end
+
+    describe '.join_actual_gitlab_subscription', :saas do
+      let_it_be(:billed_organization) { create(:organization) }
+      let_it_be(:nominated_group) { create(:group, organization: billed_organization) }
+      let_it_be(:billed_group) { create(:group, organization: billed_organization) }
+      let_it_be(:billed_subgroup) { create(:group, parent: billed_group) }
+      let_it_be(:own_subscription) { create(:gitlab_subscription, :premium, namespace: billed_group) }
+      let_it_be(:ultimate_uid) { ultimate_plan.plan_name_uid_before_type_cast }
+
+      before_all do
+        organization_subscription = create(:gitlab_subscription, namespace: nominated_group, hosted_plan: ultimate_plan)
+        create(:organization_gitlab_subscription, organization: billed_organization,
+          gitlab_subscription: organization_subscription)
+      end
+
+      def actual_uids(organization_ids)
+        described_class.id_in([billed_group, billed_subgroup]).order(:id)
+          .join_actual_gitlab_subscription(organization_ids)
+          .pluck(Arel.sql(described_class.actual_hosted_plan_name_uid_sql(organization_ids)))
+      end
+
+      it "resolves a root group in one of the given Organizations to the Organization's plan" do
+        expect(actual_uids([billed_organization.id])).to eq([ultimate_uid, nil])
+      end
+
+      it "resolves to the Organization's subscription even when it has no plan" do
+        nominated_group.gitlab_subscription.update_columns(hosted_plan_id: nil, hosted_plan_name_uid: nil)
+
+        expect(actual_uids([billed_organization.id])).to eq([nil, nil])
+      end
+
+      it 'resolves to the own plan when the Organization is not given' do
+        expect(actual_uids([])).to eq([own_subscription.hosted_plan_name_uid, nil])
+      end
+
+      it "resolves a root group in a linked Organization that is not given to its own plan" do
+        other_organization = create(:organization)
+        other_group = create(:group, organization: other_organization)
+        other_own_subscription = create(:gitlab_subscription, :premium, namespace: other_group)
+        other_organization_subscription = create(:gitlab_subscription,
+          namespace: create(:group, organization: other_organization), hosted_plan: ultimate_plan)
+        create(:organization_gitlab_subscription, organization: other_organization,
+          gitlab_subscription: other_organization_subscription)
+
+        uids = described_class.id_in([billed_group, other_group]).order(:id)
+          .join_actual_gitlab_subscription([billed_organization.id])
+          .pluck(Arel.sql(described_class.actual_hosted_plan_name_uid_sql([billed_organization.id])))
+
+        expect(uids).to eq([ultimate_uid, other_own_subscription.hosted_plan_name_uid])
+      end
+
+      it "resolves a personal namespace in one of the given Organizations to its own plan" do
+        personal_namespace = create(:user_namespace, organization: billed_organization)
+        personal_subscription = create(:gitlab_subscription, :premium, namespace: personal_namespace)
+
+        uid = described_class.id_in(personal_namespace)
+          .join_actual_gitlab_subscription([billed_organization.id])
+          .pick(Arel.sql(described_class.actual_hosted_plan_name_uid_sql([billed_organization.id])))
+
+        expect(uid).to eq(personal_subscription.hosted_plan_name_uid)
+      end
+
+      it 'is join_gitlab_subscription when no Organization is given' do
+        expect(described_class.join_actual_gitlab_subscription([]).to_sql)
+          .to eq(described_class.join_gitlab_subscription.to_sql)
+      end
+    end
+
+    describe '.joined_with_ids_from' do
+      it 'returns the namespaces the SQL selects' do
+        group = create(:group)
+        create(:group)
+
+        expect(described_class.joined_with_ids_from(described_class.id_in(group).select(:id).to_sql))
+          .to contain_exactly(group)
+      end
+    end
+
+    describe '.with_actual_plan_name_uids', :saas do
+      let_it_be(:billed_organization) { create(:organization) }
+      let_it_be(:nominated_group) { create(:group, organization: billed_organization) }
+      let_it_be(:billed_group) { create(:group, organization: billed_organization) }
+      let_it_be(:own_subscription) { create(:gitlab_subscription, :premium, namespace: billed_group) }
+      let_it_be(:own_uid) { own_subscription.hosted_plan_name_uid }
+      let_it_be(:ultimate_uid) { ultimate_plan.plan_name_uid_before_type_cast }
+
+      before_all do
+        organization_subscription = create(:gitlab_subscription, namespace: nominated_group, hosted_plan: ultimate_plan)
+        create(:organization_gitlab_subscription, organization: billed_organization,
+          gitlab_subscription: organization_subscription)
+      end
+
+      subject(:groups) { described_class.id_in(billed_group) }
+
+      it "matches a root group on the Organization's plan in one of the given Organizations", :aggregate_failures do
+        expect(groups.with_actual_plan_name_uids([ultimate_uid], [billed_organization.id]))
+          .to contain_exactly(billed_group)
+        expect(groups.with_actual_plan_name_uids([own_uid], [billed_organization.id])).to be_empty
+      end
+
+      it 'matches the own plan when the Organization is not given' do
+        expect(groups.with_actual_plan_name_uids([own_uid], [])).to contain_exactly(billed_group)
+      end
+
+      it "does not fall back to the own plan when the Organization's subscription has no plan" do
+        nominated_group.gitlab_subscription.update_columns(hosted_plan_id: nil, hosted_plan_name_uid: nil)
+
+        expect(groups.with_actual_plan_name_uids([own_uid], [billed_organization.id])).to be_empty
+      end
+    end
+
+    describe '.without_actual_active_trial', :saas do
+      let_it_be(:billed_organization) { create(:organization) }
+      let_it_be(:nominated_group) { create(:group, organization: billed_organization) }
+      let_it_be(:billed_group) { create(:group, organization: billed_organization) }
+      let_it_be_with_reload(:own_subscription) { create(:gitlab_subscription, :free, namespace: billed_group) }
+      let_it_be_with_reload(:organization_subscription) do
+        create(:gitlab_subscription, :ultimate, namespace: nominated_group)
+      end
+
+      before_all do
+        create(:organization_gitlab_subscription, organization: billed_organization,
+          gitlab_subscription: organization_subscription)
+      end
+
+      def without_trial(organization_ids)
+        described_class.id_in(billed_group)
+          .join_actual_gitlab_subscription(organization_ids)
+          .without_actual_active_trial(organization_ids)
+      end
+
+      it "reads the trial from the Organization's subscription in one of the given Organizations",
+        :aggregate_failures do
+        organization_subscription.update!(trial: true, trial_starts_on: Date.current, trial_ends_on: 1.day.from_now)
+
+        expect(without_trial([billed_organization.id])).to be_empty
+        expect(without_trial([])).to contain_exactly(billed_group)
+      end
+
+      it "reads the trial from the own subscription when the Organization is not given", :aggregate_failures do
+        own_subscription.update!(trial: true, trial_starts_on: Date.current, trial_ends_on: 1.day.from_now)
+
+        expect(without_trial([])).to be_empty
+        expect(without_trial([non_existing_record_id])).to be_empty
+        expect(without_trial([billed_organization.id])).to contain_exactly(billed_group)
+      end
+
+      it 'keeps a row whose trial has ended' do
+        organization_subscription.update!(trial: true, trial_starts_on: 1.month.ago, trial_ends_on: 2.days.ago)
+
+        expect(without_trial([billed_organization.id])).to contain_exactly(billed_group)
       end
     end
 
@@ -500,6 +1080,22 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
         result = described_class.in_specific_plans(%w[free ultimate premium])
 
         expect(result).not_to include(namespace_without_subscription)
+      end
+
+      it 'returns namespaces without subscriptions when nil is one of the plan names' do
+        namespace_without_subscription = create(:group)
+        result = described_class.in_specific_plans([nil, 'free'])
+
+        expect(result).to include(namespace_without_subscription, free_namespace)
+        expect(result).not_to include(premium_namespace, ultimate_namespace)
+      end
+
+      it 'returns namespaces without subscriptions when the plan names are nil' do
+        namespace_without_subscription = create(:group)
+        result = described_class.in_specific_plans(nil)
+
+        expect(result).to include(namespace_without_subscription)
+        expect(result).not_to include(free_namespace, premium_namespace, ultimate_namespace)
       end
 
       it 'allows chaining with other scopes' do
@@ -605,39 +1201,6 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
       end
     end
 
-    describe '.namespace_settings_with_experiment_duo_features_enabled' do
-      subject { described_class.namespace_settings_with_experiment_duo_features_enabled }
-
-      let_it_be_with_reload(:group) { create(:group) }
-
-      where(:experiment_features_enabled, :duo_features_enabled, :included_in_results) do
-        true  | true  | true
-        true  | false | false
-        false | true  | false
-        false | false | false
-        true  | nil   | false
-        false | nil   | false
-      end
-
-      with_them do
-        before do
-          allow(group.namespace_settings).to receive(:experiment_settings_allowed?).and_return(true)
-          group.namespace_settings.update!(
-            experiment_features_enabled: experiment_features_enabled,
-            duo_features_enabled: duo_features_enabled
-          )
-        end
-
-        it 'returns the correct namespaces' do
-          if included_in_results
-            is_expected.to contain_exactly(group)
-          else
-            is_expected.to be_empty
-          end
-        end
-      end
-    end
-
     describe '.with_ai_supported_plan', :saas do
       subject { described_class.with_ai_supported_plan }
 
@@ -672,6 +1235,22 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
 
         it 'does not include namespaces without eligible plan and without credits' do
           is_expected.not_to include(no_plan_group)
+        end
+      end
+
+      context 'when a subscription has hosted_plan_name_uid but no hosted_plan_id' do
+        let_it_be(:uid_only_namespace) do
+          ns = create(:namespace, :with_namespace_settings)
+          # A uid-only subscription is the permanent state once hosted_plan_id is
+          # dropped (https://gitlab.com/gitlab-org/gitlab/-/work_items/600315), so
+          # plans must resolve from hosted_plan_name_uid alone.
+          create(:gitlab_subscription, namespace: ns, hosted_plan: nil,
+            hosted_plan_name_uid: ::Plan::PLAN_NAME_UID_LIST[:ultimate])
+          ns
+        end
+
+        it 'matches via the uid without a plans join' do
+          is_expected.to include(uid_only_namespace)
         end
       end
     end
@@ -802,8 +1381,49 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
   end
 
   describe "foundational agents settings" do
-    it_behaves_like 'settings with foundational agents statuses' do
-      let_it_be(:instance) { create(:namespace, organization: organization) }
+    let_it_be(:instance) { create(:namespace, organization: organization) }
+
+    it_behaves_like 'settings with foundational agents statuses'
+    it_behaves_like 'foundational agents statuses gated by the switch'
+
+    context 'when the group readiness card is off' do
+      before do
+        stub_feature_flags(duo_group_agent_readiness_settings: false)
+      end
+
+      it_behaves_like 'foundational agents statuses overridden by records'
+    end
+
+    context 'on a subgroup whose top-level group has the card on' do
+      let_it_be(:root_group) { create(:group, organization: organization) }
+      let_it_be(:instance) { create(:group, parent: root_group) }
+
+      before do
+        stub_feature_flags(duo_group_agent_readiness_settings: root_group)
+      end
+
+      it_behaves_like 'foundational agents statuses gated by the switch'
+    end
+
+    context 'when agents appear after the last save' do
+      include_context 'with mocked Foundational Chat Agents'
+
+      let_it_be_with_reload(:instance) { create(:namespace, organization: organization) }
+
+      before do
+        allow(instance).to receive(:foundational_agents_default_enabled).and_return(true)
+        instance.ai_settings.update!(seen_foundational_agent_references: [foundational_chat_agent_1_ref])
+      end
+
+      it 'keeps a new agent off until a record turns it on', :aggregate_failures do
+        expect(instance.foundational_agent_enabled?(foundational_chat_agent_2_ref)).to be(false)
+        expect(instance.enabled_foundational_agents.map(&:reference))
+          .to contain_exactly('chat', foundational_chat_agent_1_ref)
+
+        instance.foundational_agents_statuses = [{ reference: foundational_chat_agent_2_ref, enabled: true }]
+
+        expect(instance.foundational_agent_enabled?(foundational_chat_agent_2_ref)).to be(true)
+      end
     end
   end
 
@@ -813,7 +1433,7 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
     end
   end
 
-  describe 'after_commit :sync_name_with_customers_dot', :request_store do
+  describe 'after_commit :sync_name_with_customers_dot', :request_store, :saas_gitlab_com_subscriptions do
     let(:owner) { create(:user) }
     let(:namespace) { create(:group, organization: organization) }
     let(:privatized_by_abuse_automation) { false }
@@ -822,12 +1442,11 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
     subject(:update_namespace) { namespace.update!(attributes) }
 
     before do
-      stub_saas_features(gitlab_com_subscriptions: true)
       allow(owner).to receive(:privatized_by_abuse_automation?)
         .and_return(privatized_by_abuse_automation)
       allow(::Gitlab::ApplicationRateLimiter).to receive(:peek).and_call_original
       allow(::Gitlab::ApplicationRateLimiter).to receive(:peek)
-        .with(:update_namespace_name, scope: namespace)
+        .with(:update_namespace_name, scope: { namespace: namespace })
         .and_return(block_namespace_name_update)
     end
 
@@ -904,6 +1523,14 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
           before do
             allow(namespace.actual_plan).to receive(:paid?).and_return(false)
             allow(namespace).to receive(:trial?).and_return(false)
+          end
+
+          include_examples 'no sync'
+        end
+
+        context 'when the root namespace has no actual plan and is not trial' do
+          before do
+            allow(namespace).to receive_messages(actual_plan: nil, trial?: false)
           end
 
           include_examples 'no sync'
@@ -1309,20 +1936,35 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
     end
   end
 
+  describe '#plan_tier' do
+    let_it_be(:root_group) { create(:group) }
+    let_it_be(:subgroup) { create(:group, parent: root_group) }
+
+    it 'delegates to the id-keyed cache' do
+      expect(::GitlabSubscriptions::CachedPlanTier)
+        .to receive(:for_root_namespace_id).with(root_group.id).and_return('ultimate')
+
+      expect(root_group.plan_tier).to eq('ultimate')
+    end
+
+    it 'resolves a subgroup to its root ancestor' do
+      expect(::GitlabSubscriptions::CachedPlanTier)
+        .to receive(:for_root_namespace_id).with(root_group.id).and_return('ultimate')
+
+      expect(subgroup.plan_tier).to eq('ultimate')
+    end
+  end
+
   describe '#actual_plan' do
     context 'when namespace does not have a subscription associated' do
       it 'generates a subscription and returns default plan' do
-        expect(namespace.actual_plan).to eq(Plan.default)
+        expect(namespace.actual_plan).to eq(::GitlabSubscriptions::SystemDefined::Plan.default)
 
         expect(namespace.gitlab_subscription).to be_nil
       end
     end
 
-    context 'when gitlab_com_subscriptions saas feature is available' do
-      before do
-        stub_saas_features(gitlab_com_subscriptions: true)
-      end
-
+    context 'when gitlab_com_subscriptions saas feature is available', :saas_gitlab_com_subscriptions do
       context 'for personal namespaces' do
         context 'when namespace has a subscription associated', :saas do
           before do
@@ -1330,23 +1972,27 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
           end
 
           it 'returns the plan from the subscription' do
-            expect(namespace.actual_plan).to eq(ultimate_plan)
+            expect(namespace.actual_plan).to eq(::GitlabSubscriptions::SystemDefined::Plan.find_by(name: 'ultimate'))
             expect(namespace.gitlab_subscription).to be_present
           end
         end
 
         context 'when namespace does not have a subscription associated' do
-          it 'generates a subscription and returns free plan' do
-            expect(namespace.actual_plan).to eq(Plan.free)
-            expect(namespace.gitlab_subscription).to be_present
+          it 'generates a subscription on the free plan and returns free plan' do
+            expect(namespace.actual_plan).to eq(::GitlabSubscriptions::SystemDefined::Plan.free)
+            expect(namespace.gitlab_subscription)
+              .to have_attributes(hosted_plan_name_uid: ::GitlabSubscriptions::SystemDefined::Plan.free.id)
           end
 
           context 'when free plan does exist' do
             let_it_be(:free_plan) { create(:free_plan) }
 
-            it 'generates a subscription' do
-              expect(namespace.actual_plan).to eq(free_plan)
-              expect(namespace.gitlab_subscription).to be_present
+            it 'generates a subscription with the synced hosted_plan_id' do
+              expect(namespace.actual_plan).to eq(::GitlabSubscriptions::SystemDefined::Plan.free)
+              expect(namespace.gitlab_subscription).to have_attributes(
+                hosted_plan_name_uid: ::GitlabSubscriptions::SystemDefined::Plan.free.id,
+                hosted_plan_id: free_plan.id
+              )
             end
           end
         end
@@ -1361,7 +2007,7 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
             let_it_be(:free_plan) { create(:free_plan) }
 
             it 'does not generates a subscription' do
-              expect(subgroup.actual_plan).to eq(free_plan)
+              expect(subgroup.actual_plan).to eq(::GitlabSubscriptions::SystemDefined::Plan.free)
               expect(subgroup.gitlab_subscription).not_to be_present
             end
           end
@@ -1372,8 +2018,60 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
             end
 
             it 'returns the plan from the subscription' do
-              expect(subgroup.actual_plan).to eq(ultimate_plan)
+              expect(subgroup.actual_plan).to eq(::GitlabSubscriptions::SystemDefined::Plan.find_by(name: 'ultimate'))
               expect(subgroup.gitlab_subscription).not_to be_present
+            end
+          end
+        end
+
+        context 'when the group is in a billed Organization', :saas do
+          let_it_be(:billed_organization) { create(:organization) }
+          let_it_be(:nominated_group) { create(:group, organization: billed_organization) }
+          let_it_be_with_refind(:group_with_subscription) { create(:group, organization: billed_organization) }
+          let_it_be_with_refind(:group_without_subscription) { create(:group, organization: billed_organization) }
+          let_it_be_with_refind(:subgroup) { create(:group, parent: group_without_subscription) }
+          let_it_be(:organization_subscription) { create(:gitlab_subscription, :ultimate, namespace: nominated_group) }
+
+          let(:ultimate) { ::GitlabSubscriptions::SystemDefined::Plan.find_by(name: 'ultimate') }
+
+          before_all do
+            create(:gitlab_subscription, :premium, namespace: group_with_subscription)
+            create(:organization_gitlab_subscription, organization: billed_organization,
+              gitlab_subscription: organization_subscription)
+          end
+
+          context 'when organization_billing is enabled for the Organization' do
+            before do
+              stub_feature_flags(organization_billing: billed_organization)
+            end
+
+            it "returns the Organization's plan for a group with a subscription of its own" do
+              expect(group_with_subscription.actual_plan).to eq(ultimate)
+            end
+
+            it "returns the Organization's plan without generating a Free subscription" do
+              expect(group_without_subscription.actual_plan).to eq(ultimate)
+              expect(GitlabSubscription.exists?(namespace_id: group_without_subscription.id)).to be(false)
+            end
+
+            it "returns the Organization's plan for a subgroup" do
+              expect(subgroup.actual_plan).to eq(ultimate)
+            end
+          end
+
+          context 'when organization_billing is disabled' do
+            before do
+              stub_feature_flags(organization_billing: false)
+            end
+
+            it 'returns the plan from the own subscription' do
+              expect(group_with_subscription.actual_plan)
+                .to eq(::GitlabSubscriptions::SystemDefined::Plan.find_by(name: 'premium'))
+            end
+
+            it 'generates a Free subscription for a group without one' do
+              expect(group_without_subscription.actual_plan).to eq(::GitlabSubscriptions::SystemDefined::Plan.free)
+              expect(GitlabSubscription.exists?(namespace_id: group_without_subscription.id)).to be(true)
             end
           end
         end
@@ -1454,14 +2152,10 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
     end
   end
 
-  describe '#has_active_gitlab_credits_add_on?' do
+  describe '#has_active_gitlab_credits_add_on?', :saas_gitlab_com_subscriptions do
     let_it_be(:namespace) { create(:group) }
 
     subject { namespace.has_active_gitlab_credits_add_on? }
-
-    before do
-      stub_saas_features(gitlab_com_subscriptions: true)
-    end
 
     context 'when namespace has an active gitlab_credits add-on' do
       before do
@@ -1560,379 +2254,6 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
     end
   end
 
-  describe '#auto_duo_code_review_settings_available?' do
-    let_it_be_with_reload(:namespace) { create(:group) }
-    let(:duo_enterprise_add_on) { create(:gitlab_subscription_add_on, :duo_enterprise) }
-    let(:duo_core_add_on) { create(:gitlab_subscription_add_on, :duo_core) }
-    let(:duo_pro_add_on) { create(:gitlab_subscription_add_on, :duo_pro) }
-    let_it_be(:code_review_foundational_flow) { create(:ai_catalog_item, :with_foundational_flow_reference) }
-
-    subject { namespace.auto_duo_code_review_settings_available? }
-
-    context 'when duo_features_enabled is false' do
-      before do
-        allow(namespace).to receive(:duo_features_enabled).and_return(false)
-      end
-
-      it { is_expected.to be_falsey }
-    end
-
-    context 'when duo_features_enabled is true' do
-      before do
-        allow(namespace).to receive(:duo_features_enabled).and_return(true)
-      end
-
-      context 'with duo_enterprise add-on (classic flow)' do
-        context 'on SaaS', :saas do
-          before do
-            stub_ee_application_setting(should_check_namespace_plan: true)
-          end
-
-          context 'when add-on is active' do
-            before do
-              create(:gitlab_subscription_add_on_purchase, namespace: namespace, add_on: duo_enterprise_add_on)
-            end
-
-            it { is_expected.to be_truthy }
-          end
-
-          context 'when add-on is expired' do
-            before do
-              create(:gitlab_subscription_add_on_purchase, :expired, namespace: namespace,
-                add_on: duo_enterprise_add_on)
-            end
-
-            it { is_expected.to be_falsey }
-          end
-
-          context 'for a subgroup' do
-            let_it_be(:parent) { create(:group) }
-            let_it_be(:subgroup) { create(:group, parent: parent) }
-
-            subject { subgroup.auto_duo_code_review_settings_available? }
-
-            before do
-              allow(subgroup).to receive(:duo_features_enabled).and_return(true)
-              create(:gitlab_subscription_add_on_purchase, namespace: parent, add_on: duo_enterprise_add_on)
-            end
-
-            it 'inherits from parent namespace' do
-              is_expected.to be_truthy
-            end
-          end
-        end
-
-        context 'on self-managed' do
-          context 'when instance has duo_enterprise add-on' do
-            before do
-              create(:gitlab_subscription_add_on_purchase, :self_managed, add_on: duo_enterprise_add_on)
-            end
-
-            it { is_expected.to be_truthy }
-          end
-
-          context 'when instance has expired duo_enterprise add-on' do
-            before do
-              create(:gitlab_subscription_add_on_purchase, :expired, :self_managed, add_on: duo_enterprise_add_on)
-            end
-
-            it { is_expected.to be_falsey }
-          end
-        end
-      end
-
-      context 'with DAP flow' do
-        before do
-          allow(::Ai::Catalog::FoundationalFlow).to receive(:[])
-            .with('code_review/v1')
-            .and_return(
-              instance_double(::Ai::Catalog::FoundationalFlow, catalog_item: code_review_foundational_flow)
-            )
-        end
-
-        context 'on SaaS', :saas do
-          before do
-            stub_ee_application_setting(should_check_namespace_plan: true)
-          end
-
-          context 'when duo_foundational_flows_enabled is false' do
-            before do
-              namespace.namespace_settings.update!(duo_foundational_flows_enabled: false)
-            end
-
-            context 'with duo_core add-on' do
-              before do
-                create(:gitlab_subscription_add_on_purchase, namespace: namespace, add_on: duo_core_add_on)
-              end
-
-              it { is_expected.to be_falsey }
-            end
-          end
-
-          context 'when code_review workflow definition is nil' do
-            before do
-              namespace.namespace_settings.update!(duo_foundational_flows_enabled: true)
-              allow(::Ai::Catalog::FoundationalFlow).to receive(:[])
-                .with('code_review/v1')
-                .and_return(nil)
-              create(:gitlab_subscription_add_on_purchase, namespace: namespace, add_on: duo_core_add_on)
-            end
-
-            it { is_expected.to be_falsey }
-          end
-
-          context 'when duo_foundational_flows_enabled is true' do
-            before do
-              namespace.namespace_settings.update!(duo_foundational_flows_enabled: true)
-            end
-
-            context 'when code_review flow is not enabled' do
-              before do
-                allow(::Gitlab::Llm::StageCheck).to receive(:available?)
-                  .with(namespace, :duo_workflow).and_return(true)
-              end
-
-              context 'with duo_core add-on' do
-                before do
-                  create(:gitlab_subscription_add_on_purchase, namespace: namespace, add_on: duo_core_add_on)
-                end
-
-                it { is_expected.to be_falsey }
-              end
-            end
-
-            context 'when code_review flow is enabled' do
-              before do
-                create(:ai_catalog_enabled_foundational_flow, :for_namespace, namespace: namespace,
-                  catalog_item: code_review_foundational_flow)
-              end
-
-              context 'when StageCheck returns false' do
-                before do
-                  allow(::Gitlab::Llm::StageCheck).to receive(:available?)
-                    .with(namespace, :duo_workflow).and_return(false)
-                end
-
-                context 'with duo_core add-on' do
-                  before do
-                    create(:gitlab_subscription_add_on_purchase, namespace: namespace, add_on: duo_core_add_on)
-                  end
-
-                  it { is_expected.to be_falsey }
-                end
-              end
-
-              context 'when StageCheck returns true' do
-                where(:add_on_type, :add_on_name) do
-                  [
-                    ['duo_pro',        :duo_pro],
-                    ['duo_core',       :duo_core],
-                    ['duo_enterprise', :duo_enterprise]
-                  ]
-                end
-
-                with_them do
-                  before do
-                    add_on = create(:gitlab_subscription_add_on, add_on_name)
-                    create(:gitlab_subscription_add_on_purchase, add_on_name, namespace: namespace, add_on: add_on)
-                    allow(::Gitlab::Llm::StageCheck).to receive(:available?)
-                      .with(namespace, :duo_workflow).and_return(true)
-                  end
-
-                  it "returns true for #{params[:add_on_type]}" do
-                    is_expected.to be_truthy
-                  end
-                end
-
-                context 'when StageCheck returns true without any paid add-on' do
-                  before do
-                    allow(::Gitlab::Llm::StageCheck).to receive(:available?)
-                      .with(namespace, :duo_workflow).and_return(true)
-                  end
-
-                  it 'returns true for Free tier when DAP code review is available' do
-                    is_expected.to be_truthy
-                  end
-                end
-
-                context 'for subgroups inheriting add-ons from parent' do
-                  let_it_be(:parent) { create(:group) }
-                  let_it_be_with_reload(:subgroup) { create(:group, parent: parent) }
-
-                  subject { subgroup.auto_duo_code_review_settings_available? }
-
-                  where(:add_on_type, :add_on_name) do
-                    [
-                      ['duo_core',       :duo_core],
-                      ['duo_enterprise', :duo_enterprise]
-                    ]
-                  end
-
-                  with_them do
-                    before do
-                      allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(subgroup,
-                        :duo_workflow).and_return(true)
-                      subgroup.namespace_settings.update!(duo_foundational_flows_enabled: true,
-                        duo_features_enabled: true)
-                      allow(subgroup).to receive(:enabled_flow_catalog_item_ids)
-                        .and_return([code_review_foundational_flow.id])
-
-                      add_on = create(:gitlab_subscription_add_on, add_on_name)
-                      create(:gitlab_subscription_add_on_purchase, add_on_name, namespace: parent, add_on: add_on)
-                    end
-
-                    it "inherits #{params[:add_on_type]} from parent namespace" do
-                      is_expected.to be_truthy
-                    end
-                  end
-                end
-              end
-            end
-          end
-        end
-
-        context 'on self-managed' do
-          context 'when duo_foundational_flows_enabled is false' do
-            before do
-              namespace.namespace_settings.update!(duo_foundational_flows_enabled: false)
-            end
-
-            context 'when instance has duo_core add-on' do
-              before do
-                create(:gitlab_subscription_add_on_purchase, :self_managed, :duo_core)
-              end
-
-              it { is_expected.to be_falsey }
-            end
-
-            context 'when instance has self_hosted_dap add-on' do
-              before do
-                create(:gitlab_subscription_add_on_purchase, :self_managed, :self_hosted_dap)
-              end
-
-              it { is_expected.to be_falsey }
-            end
-          end
-
-          context 'when code_review workflow definition is nil' do
-            where(:add_on_factory) do
-              [[:duo_core], [:self_hosted_dap]]
-            end
-
-            with_them do
-              before do
-                namespace.namespace_settings.update!(duo_foundational_flows_enabled: true)
-                allow(::Ai::Catalog::FoundationalFlow).to receive(:[]).with('code_review/v1').and_return(nil)
-                create(:gitlab_subscription_add_on_purchase, :self_managed, add_on_factory)
-              end
-
-              it "returns false for #{params[:add_on_factory]}" do
-                is_expected.to be_falsey
-              end
-            end
-          end
-
-          context 'when duo_foundational_flows_enabled is true' do
-            before do
-              namespace.namespace_settings.update!(duo_foundational_flows_enabled: true)
-            end
-
-            context 'when code_review flow is not enabled' do
-              before do
-                allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(namespace, :duo_workflow).and_return(true)
-              end
-
-              context 'when instance has duo_core add-on' do
-                before do
-                  create(:gitlab_subscription_add_on_purchase, :self_managed, :duo_core)
-                end
-
-                it { is_expected.to be_falsey }
-              end
-
-              context 'when instance has self_hosted_dap add-on' do
-                before do
-                  create(:gitlab_subscription_add_on_purchase, :self_managed, :self_hosted_dap)
-                end
-
-                it { is_expected.to be_falsey }
-              end
-            end
-
-            context 'when code_review flow is enabled' do
-              before do
-                create(:ai_catalog_enabled_foundational_flow, :for_namespace, namespace: namespace,
-                  catalog_item: code_review_foundational_flow)
-              end
-
-              context 'when instance has duo_enterprise add-on' do
-                before do
-                  allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(namespace,
-                    :duo_workflow).and_return(true)
-                  create(:gitlab_subscription_add_on_purchase, :self_managed, add_on: duo_enterprise_add_on)
-                end
-
-                it { is_expected.to be_truthy }
-              end
-
-              context 'when instance has expired duo_enterprise add-on' do
-                before do
-                  # An expired add-on without gitlab_credits means StageCheck returns false
-                  allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(namespace,
-                    :duo_workflow).and_return(false)
-                  create(:gitlab_subscription_add_on_purchase, :expired, :self_managed, add_on: duo_enterprise_add_on)
-                end
-
-                it { is_expected.to be_falsey }
-              end
-
-              context 'when StageCheck returns false' do
-                before do
-                  allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(namespace,
-                    :duo_workflow).and_return(false)
-                end
-
-                context 'when instance has duo_core add-on' do
-                  before do
-                    create(:gitlab_subscription_add_on_purchase, :self_managed, :duo_core)
-                  end
-
-                  it { is_expected.to be_falsey }
-                end
-
-                context 'when instance has self_hosted_dap add-on' do
-                  before do
-                    create(:gitlab_subscription_add_on_purchase, :self_managed, :self_hosted_dap)
-                  end
-
-                  it { is_expected.to be_falsey }
-                end
-              end
-
-              context 'when StageCheck returns true' do
-                where(:add_on_factory) do
-                  [[:duo_pro], [:duo_core], [:self_hosted_dap]]
-                end
-
-                with_them do
-                  before do
-                    create(:gitlab_subscription_add_on_purchase, :self_managed, add_on_factory)
-                    allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(namespace,
-                      :duo_workflow).and_return(true)
-                  end
-
-                  it "returns true for #{params[:add_on_factory]}" do
-                    is_expected.to be_truthy
-                  end
-                end
-              end
-            end
-          end
-        end
-      end
-    end
-  end
-
   describe '#duo_beta_flows_enabled?' do
     let(:namespace) { build_stubbed(:namespace) }
 
@@ -1953,43 +2274,6 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
       end
 
       it { is_expected.to be(expected) }
-    end
-  end
-
-  describe '#foundational_flows_available?' do
-    let_it_be_with_reload(:namespace) { create(:group) }
-
-    let(:stage_check_available) { true }
-
-    subject { namespace.foundational_flows_available? }
-
-    before do
-      allow(::Gitlab::Llm::StageCheck).to receive(:available?)
-        .with(namespace, :foundational_flows).and_return(stage_check_available)
-    end
-
-    context 'when duo_foundational_flows_enabled is false' do
-      before do
-        namespace.namespace_settings.update!(duo_foundational_flows_enabled: false)
-      end
-
-      it { is_expected.to be(false) }
-    end
-
-    context 'when duo_foundational_flows_enabled is true' do
-      before do
-        namespace.namespace_settings.update!(duo_foundational_flows_enabled: true)
-      end
-
-      context 'when StageCheck returns false' do
-        let(:stage_check_available) { false }
-
-        it { is_expected.to be(false) }
-      end
-
-      context 'when StageCheck returns true' do
-        it { is_expected.to be(true) }
-      end
     end
   end
 
@@ -2054,7 +2338,7 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
 
     before do
       allow(::GitlabSubscriptions::Trials)
-        .to receive(:namespace_add_on_eligible?).with(namespace).and_return(customers_dot_eligible)
+        .to receive(:namespace_add_on_eligible?).with(namespace, fail_fast: true).and_return(customers_dot_eligible)
     end
 
     context 'when the flag is enabled, the trial expired, and CustomersDot reports eligible' do
@@ -2322,6 +2606,221 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
     end
   end
 
+  shared_context 'with an Organization pooling repository storage' do
+    let_it_be(:billed_organization) { create(:organization) }
+    let_it_be_with_refind(:nominated_group) { create(:group, organization: billed_organization) }
+    let_it_be_with_refind(:other_group) { create(:group, organization: billed_organization) }
+    let_it_be_with_refind(:other_subgroup) { create(:group, parent: other_group) }
+
+    before_all do
+      create(:organization_gitlab_subscription, organization: billed_organization,
+        gitlab_subscription: create(:gitlab_subscription, namespace: nominated_group))
+
+      create(:project_statistics, project: create(:project, namespace: nominated_group),
+        repository_size: 15.gigabytes)
+      create(:project_statistics, project: create(:project, namespace: other_subgroup),
+        repository_size: 30.gigabytes)
+
+      create(:namespace_limit, namespace: nominated_group, additional_purchased_storage_size: 50.gigabytes / 1.megabyte)
+      create(:namespace_limit, namespace: other_group, additional_purchased_storage_size: 1.gigabyte / 1.megabyte)
+    end
+
+    before do
+      stub_ee_application_setting(repository_size_limit: 10.gigabytes)
+    end
+  end
+
+  shared_context 'with a group in the default Organization' do
+    # rubocop:disable Gitlab/RSpec/AvoidCreateDefaultOrganization -- exercising the default Organization short-circuit
+    let_it_be(:default_organization) { create(:organization, :default) }
+    # rubocop:enable Gitlab/RSpec/AvoidCreateDefaultOrganization
+    let_it_be(:default_organization_group) { create(:group, organization: default_organization) }
+
+    before_all do
+      create(:project_statistics, project: create(:project, namespace: default_organization_group),
+        repository_size: 15.gigabytes)
+      create(:namespace_limit, namespace: default_organization_group,
+        additional_purchased_storage_size: 1.gigabyte / 1.megabyte)
+    end
+
+    before do
+      stub_ee_application_setting(repository_size_limit: 10.gigabytes)
+    end
+  end
+
+  describe '#actual_additional_purchased_storage_size', :saas, feature_category: :consumables_cost_management do
+    context 'when the group is in a billed Organization' do
+      include_context 'with an Organization pooling repository storage'
+
+      context 'when organization_billing is enabled for the Organization' do
+        before do
+          stub_feature_flags(organization_billing: billed_organization)
+        end
+
+        it 'returns the purchased storage of every top-level group for every group in the Organization' do
+          pooled = 51.gigabytes / 1.megabyte
+
+          expect(nominated_group.actual_additional_purchased_storage_size).to eq(pooled)
+          expect(other_group.actual_additional_purchased_storage_size).to eq(pooled)
+          expect(other_subgroup.actual_additional_purchased_storage_size).to eq(pooled)
+        end
+
+        it 'does not count purchased storage of a group in another Organization' do
+          create(:namespace_limit, namespace: create(:group),
+            additional_purchased_storage_size: 10.gigabytes / 1.megabyte)
+
+          expect(Group.find(other_group.id).actual_additional_purchased_storage_size).to eq(51.gigabytes / 1.megabyte)
+        end
+
+        it 'does not count purchased storage that has expired, as outside Organization billing' do
+          other_group.namespace_limit.update!(additional_purchased_storage_ends_on: 1.day.ago.to_date)
+
+          expect(Group.find(other_group.id).actual_additional_purchased_storage_size).to eq(50.gigabytes / 1.megabyte)
+        end
+
+        it 'sums the purchased storage once per request for the whole Organization', :request_store do
+          Group.find(nominated_group.id).actual_additional_purchased_storage_size
+          group = Group.find(other_group.id)
+
+          expect { group.actual_additional_purchased_storage_size }.not_to exceed_query_limit(0)
+        end
+      end
+
+      context 'when organization_billing is disabled' do
+        before do
+          stub_feature_flags(organization_billing: false)
+        end
+
+        it 'returns the group own purchased storage' do
+          expect(other_group.actual_additional_purchased_storage_size).to eq(1.gigabyte / 1.megabyte)
+        end
+      end
+    end
+
+    context 'when the group is in the default Organization' do
+      include_context 'with a group in the default Organization'
+
+      it 'returns the group own purchased storage without extra queries' do
+        control_group = Group.find(default_organization_group.id)
+        group = Group.find(default_organization_group.id)
+        control = ActiveRecord::QueryRecorder.new { control_group.additional_purchased_storage_size }
+        result = nil
+
+        expect { result = group.actual_additional_purchased_storage_size }.not_to exceed_query_limit(control)
+        expect(result).to eq(1.gigabyte / 1.megabyte)
+      end
+    end
+  end
+
+  describe '#actual_repository_size_excess', :saas, feature_category: :consumables_cost_management do
+    context 'when the group is in a billed Organization' do
+      include_context 'with an Organization pooling repository storage'
+
+      context 'when organization_billing is enabled for the Organization' do
+        before do
+          stub_feature_flags(organization_billing: billed_organization)
+        end
+
+        it 'returns the excess of every project in the Organization for every group in it' do
+          expect(nominated_group.actual_repository_size_excess).to eq(25.gigabytes)
+          expect(other_group.actual_repository_size_excess).to eq(25.gigabytes)
+          expect(other_subgroup.actual_repository_size_excess).to eq(25.gigabytes)
+        end
+
+        it 'runs the pooled query once per request for the whole Organization', :request_store do
+          Group.find(nominated_group.id).actual_repository_size_excess
+          subgroup = Group.find(other_subgroup.id)
+
+          recorder = ActiveRecord::QueryRecorder.new { subgroup.actual_repository_size_excess }
+
+          expect(recorder.log).not_to include(a_string_including('"project_statistics"'))
+        end
+
+        context 'with the pooled excess cached across requests', :use_clean_rails_memory_store_caching do
+          let(:excess) { -> { Group.find(other_group.id).actual_repository_size_excess } }
+
+          before do
+            excess.call
+          end
+
+          it 'reuses the cached excess in a later request without the pooled query' do
+            group = Group.find(other_subgroup.id)
+
+            recorder = ActiveRecord::QueryRecorder.new { group.actual_repository_size_excess }
+
+            expect(recorder.log).not_to include(a_string_including('"project_statistics"'))
+          end
+
+          it 'starts a new key when a top-level group joins the Organization' do
+            joining_group = create(:group, organization: billed_organization)
+            create(:project_statistics, project: create(:project, namespace: joining_group),
+              repository_size: 12.gigabytes)
+
+            expect(excess.call).to eq(27.gigabytes)
+          end
+
+          it 'reads past the cache and refreshes it with fresh: true' do
+            ProjectStatistics.find_by(project: other_subgroup.projects.first)
+              .update_columns(repository_size: 40.gigabytes)
+
+            expect(excess.call).to eq(25.gigabytes)
+            expect(Group.find(other_group.id).actual_repository_size_excess(fresh: true)).to eq(35.gigabytes)
+            expect(excess.call).to eq(35.gigabytes)
+          end
+
+          it 'recomputes the excess after a minute' do
+            ProjectStatistics.find_by(project: other_subgroup.projects.first)
+              .update_columns(repository_size: 40.gigabytes)
+
+            expect(excess.call).to eq(25.gigabytes)
+
+            travel_to(2.minutes.from_now) do
+              expect(excess.call).to eq(35.gigabytes)
+            end
+          end
+        end
+
+        it 'ignores a repository_size_limit set on another top-level group' do
+          other_group.update!(repository_size_limit: 40.gigabytes)
+
+          expect(other_group.actual_repository_size_excess).to eq(25.gigabytes)
+        end
+
+        it 'applies a repository_size_limit set on the nominated group to every project in the Organization' do
+          nominated_group.update!(repository_size_limit: 20.gigabytes)
+
+          expect(other_group.actual_repository_size_excess).to eq(10.gigabytes)
+        end
+      end
+
+      context 'when organization_billing is disabled' do
+        before do
+          stub_feature_flags(organization_billing: false)
+        end
+
+        it 'returns the group own excess' do
+          expect(nominated_group.actual_repository_size_excess).to eq(5.gigabytes)
+          expect(other_group.actual_repository_size_excess).to eq(20.gigabytes)
+          expect(other_subgroup.actual_repository_size_excess).to eq(20.gigabytes)
+        end
+      end
+    end
+
+    context 'when the group is in the default Organization' do
+      include_context 'with a group in the default Organization'
+
+      it 'returns the group own excess without extra queries' do
+        control_group = Group.find(default_organization_group.id)
+        group = Group.find(default_organization_group.id)
+        control = ActiveRecord::QueryRecorder.new { control_group.total_repository_size_excess }
+        result = nil
+
+        expect { result = group.actual_repository_size_excess }.not_to exceed_query_limit(control)
+        expect(result).to eq(5.gigabytes)
+      end
+    end
+  end
+
   describe '#repository_size_excess_project_count', feature_category: :consumables_cost_management do
     let_it_be(:namespace) { create(:namespace) }
 
@@ -2487,6 +2986,26 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
         expect(namespace.contains_locked_projects?).to be result
       end
     end
+
+    context 'when the group is in a billed Organization', :saas do
+      include_context 'with an Organization pooling repository storage'
+
+      before do
+        stub_feature_flags(organization_billing: billed_organization)
+      end
+
+      it 'compares the Organization excess with the pooled purchased storage' do
+        expect(other_group.contains_locked_projects?).to be(false)
+        expect(other_subgroup.contains_locked_projects?).to be(false)
+      end
+
+      it 'returns true when the Organization excess is over the pooled purchased storage' do
+        nominated_group.namespace_limit.update!(additional_purchased_storage_size: 20.gigabytes / 1.megabyte)
+
+        expect(other_group.contains_locked_projects?).to be(true)
+        expect(nominated_group.contains_locked_projects?).to be(true)
+      end
+    end
   end
 
   describe '#actual_repository_size_limit', feature_category: :consumables_cost_management do
@@ -2531,6 +3050,58 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
           namespace.update_attribute(:repository_size_limit, 75)
 
           expect(namespace.actual_size_limit).to eq(75)
+        end
+      end
+    end
+
+    context 'when the group is in a billed Organization', :saas do
+      include_context 'with an Organization pooling repository storage'
+
+      before do
+        # Distinct from the 10 GiB instance setting, so only the Organization's limit can produce it.
+        nominated_group.update!(repository_size_limit: 20.gigabytes)
+        other_group.update!(repository_size_limit: 40.gigabytes)
+      end
+
+      context 'when organization_billing is enabled for the Organization' do
+        before do
+          stub_feature_flags(organization_billing: billed_organization)
+        end
+
+        it 'returns the nominated group limit for every group, ignoring their own overrides' do
+          expect(Group.find(nominated_group.id).actual_repository_size_limit).to eq(20.gigabytes)
+          expect(Group.find(other_group.id).actual_repository_size_limit).to eq(20.gigabytes)
+          expect(Group.find(other_subgroup.id).actual_repository_size_limit).to eq(20.gigabytes)
+        end
+
+        it 'still lets a project limit take precedence' do
+          project = create(:project, namespace: other_subgroup, repository_size_limit: 5.gigabytes)
+
+          expect(project.actual_repository_size_limit).to eq(5.gigabytes)
+          expect(create(:project, namespace: other_subgroup).actual_repository_size_limit).to eq(20.gigabytes)
+        end
+
+        context 'when the instance is not GitLab.com' do
+          before do
+            stub_saas_features(gitlab_com_subscriptions: false)
+          end
+
+          it 'returns the group own override without looking up the Organization' do
+            group = Group.find(other_group.id)
+
+            expect(group).not_to receive(:organization_billing_namespace)
+            expect(group.actual_repository_size_limit).to eq(40.gigabytes)
+          end
+        end
+      end
+
+      context 'when organization_billing is disabled' do
+        before do
+          stub_feature_flags(organization_billing: false)
+        end
+
+        it 'returns the group own override' do
+          expect(Group.find(other_group.id).actual_repository_size_limit).to eq(40.gigabytes)
         end
       end
     end
@@ -2893,7 +3464,7 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
     end
   end
 
-  describe '#block_overages_available?', :saas do
+  describe '#block_overages_available?', :saas, :saas_gitlab_com_subscriptions do
     let_it_be(:namespace) { create(:group) }
 
     let(:end_date) { 5.days.from_now }
@@ -2901,8 +3472,6 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
     subject(:block_overages_available?) { namespace.block_overages_available? }
 
     before do
-      stub_saas_features(gitlab_com_subscriptions: true)
-
       create(:gitlab_subscription, namespace: namespace, hosted_plan: ultimate_plan, end_date: end_date)
     end
 
@@ -2941,6 +3510,33 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
       let(:end_date) { 1.day.ago }
 
       it { is_expected.to be false }
+    end
+
+    context 'when the group is in a billed Organization' do
+      let_it_be(:billed_organization) { create(:organization) }
+      # The nominated group: the outer before block creates its subscription.
+      let_it_be(:namespace) { create(:group, organization: billed_organization) }
+      let_it_be_with_refind(:other_group) { create(:group, organization: billed_organization) }
+
+      before do
+        create(:organization_gitlab_subscription, organization: billed_organization,
+          gitlab_subscription: namespace.reload.gitlab_subscription)
+        stub_feature_flags(organization_billing: billed_organization)
+      end
+
+      it 'is available on the nominated group, whose own subscription is the Organization one' do
+        expect(namespace.block_overages_available?).to be true
+      end
+
+      it 'is not available on a group without a subscription of its own' do
+        expect(other_group.block_overages_available?).to be false
+      end
+
+      it 'is not available on a group that still has its own Free subscription' do
+        create(:gitlab_subscription, :free, namespace: other_group)
+
+        expect(other_group.reload.block_overages_available?).to be false
+      end
     end
 
     it { is_expected.to be true }
@@ -3022,6 +3618,14 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
             .to contain_exactly(group_project, subgroup_project, other_project, csp_policy_project)
         end
       end
+
+      context 'when a project belongs to a different organization' do
+        let_it_be(:other_organization_project) { create(:project, organization: create(:organization)) }
+
+        it 'excludes it' do
+          expect(yielded_projects(csp_group)).not_to include(other_organization_project)
+        end
+      end
     end
   end
 
@@ -3067,6 +3671,14 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
       it 'yields projects' do
         expect(yielded_projects(csp_group))
           .to contain_exactly(group_project, subgroup_project, other_project, csp_policy_project)
+      end
+
+      context 'when a project belongs to a different organization' do
+        let_it_be(:other_organization_project) { create(:project, organization: create(:organization)) }
+
+        it 'excludes it' do
+          expect(yielded_projects(csp_group)).not_to include(other_organization_project)
+        end
       end
     end
   end
@@ -3665,6 +4277,38 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
     end
   end
 
+  describe '#web_search_enabled' do
+    it 'defaults to false when no ai_settings record exists' do
+      expect(namespace.ai_settings).not_to be_persisted
+      expect(namespace.web_search_enabled).to be(false)
+    end
+  end
+
+  describe '#web_search_enabled=' do
+    let(:root_group) { create(:group) }
+
+    it 'persists ai_settings record via nested attributes' do
+      root_group.update!(ai_settings_attributes: { web_search_enabled: true })
+
+      expect(root_group.ai_settings.reload.web_search_enabled).to be(true)
+    end
+  end
+
+  describe '#duo_workflow_file_attachments_enabled' do
+    it 'defaults to true when no ai_settings record exists' do
+      expect(namespace.ai_settings).not_to be_persisted
+      expect(namespace.duo_workflow_file_attachments_enabled).to be(true)
+    end
+
+    it 'reads a value saved through ai_settings_attributes' do
+      root_group = create(:group)
+
+      root_group.update!(ai_settings_attributes: { duo_workflow_file_attachments_enabled: false })
+
+      expect(root_group.reload.duo_workflow_file_attachments_enabled).to be(false)
+    end
+  end
+
   describe '#foundational_agents_default_enabled' do
     it 'provides safe defaults when there is no ai_settings record exists' do
       expect(namespace.ai_settings).not_to be_persisted
@@ -3852,6 +4496,27 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
         expect(framework_ids_with_csp).to contain_exactly(direct_framework.id)
       end
     end
+
+    context 'when each organization designates a CSP group' do
+      let_it_be(:other_organization) { create(:organization) }
+      let_it_be(:own_csp_group) { create(:group, organization: namespace.organization) }
+      let_it_be(:other_csp_group) { create(:group, organization: other_organization) }
+      let_it_be(:own_csp_framework) { create(:compliance_framework, namespace: own_csp_group) }
+
+      before_all do
+        create(:security_policy_settings, organization: namespace.organization, csp_namespace: own_csp_group)
+        create(:security_policy_settings, organization: other_organization, csp_namespace: other_csp_group)
+        create(:compliance_framework, namespace: other_csp_group)
+      end
+
+      before do
+        allow(Security::PolicySetting).to receive(:in_organization).and_call_original
+      end
+
+      it 'only includes compliance framework IDs from the CSP group of its organization' do
+        expect(framework_ids_with_csp).to contain_exactly(direct_framework.id, own_csp_framework.id)
+      end
+    end
   end
 
   describe '#enabled_flow_catalog_item_ids' do
@@ -3896,6 +4561,21 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
 
       it 'returns only the limit of catalog item ids' do
         is_expected.to have_attributes(size: 3)
+      end
+    end
+
+    context 'when enabled_foundational_flow_records is preloaded' do
+      before do
+        create(:ai_catalog_enabled_foundational_flow, :for_namespace, namespace: namespace,
+          catalog_item: catalog_item_1)
+      end
+
+      it 'reads from the preloaded records instead of querying the database' do
+        preloaded_namespace = described_class.preload(:enabled_foundational_flow_records).find(namespace.id)
+        result = nil
+
+        expect { result = preloaded_namespace.enabled_flow_catalog_item_ids }.not_to exceed_query_limit(0)
+        expect(result).to contain_exactly(catalog_item_1.id)
       end
     end
 
@@ -3953,80 +4633,6 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
     end
   end
 
-  describe '#sync_enabled_foundational_flows!' do
-    let_it_be(:namespace) { create(:group) }
-    let_it_be(:flow1) { create(:ai_catalog_item, :with_foundational_flow_reference, :public) }
-    let_it_be(:flow2) { create(:ai_catalog_item, :with_foundational_flow_reference, :public) }
-    let_it_be(:flow3) { create(:ai_catalog_item, :with_foundational_flow_reference, :public) }
-
-    before do
-      namespace.enabled_foundational_flow_records.delete_all
-    end
-
-    it 'creates enabled foundational flow records for given IDs' do
-      namespace.sync_enabled_foundational_flows!([flow1.id, flow2.id])
-
-      expect(namespace.enabled_foundational_flow_records.reload.pluck(:catalog_item_id)).to match_array([flow1.id,
-        flow2.id])
-    end
-
-    it 'removes enabled foundational flow records not in target IDs' do
-      create(:ai_catalog_enabled_foundational_flow, :for_namespace, namespace: namespace, catalog_item: flow1)
-      create(:ai_catalog_enabled_foundational_flow, :for_namespace, namespace: namespace, catalog_item: flow2)
-
-      namespace.sync_enabled_foundational_flows!([flow1.id])
-
-      expect(namespace.enabled_foundational_flow_records.reload.pluck(:catalog_item_id)).to eq([flow1.id])
-    end
-
-    it 'deletes all records when target_ids is empty' do
-      create(:ai_catalog_enabled_foundational_flow, :for_namespace, namespace: namespace, catalog_item: flow1)
-
-      namespace.sync_enabled_foundational_flows!([])
-
-      expect(namespace.enabled_foundational_flow_records.reload).to be_empty
-    end
-
-    it 'handles duplicates idempotently' do
-      namespace.sync_enabled_foundational_flows!([flow1.id, flow2.id])
-
-      expect { namespace.sync_enabled_foundational_flows!([flow1.id, flow2.id]) }
-        .not_to change { namespace.enabled_foundational_flow_records.reload.count }
-    end
-
-    it 'tracks exceptions and raises when record is invalid' do
-      allow(Ai::Catalog::EnabledFoundationalFlow).to receive(:bulk_insert!)
-        .and_raise(ActiveRecord::RecordInvalid.new(Ai::Catalog::EnabledFoundationalFlow.new))
-
-      expect(Gitlab::ErrorTracking).to receive(:track_exception).with(
-        instance_of(ActiveRecord::RecordInvalid),
-        hash_including(namespace_id: namespace.id, target_ids: [flow1.id])
-      )
-
-      expect { namespace.sync_enabled_foundational_flows!([flow1.id]) }
-        .to raise_error(RuntimeError, /Validation failed/)
-    end
-  end
-
-  describe '#remove_foundational_flow_consumers' do
-    let_it_be(:namespace) { create(:group) }
-    let_it_be(:flow) do
-      create(:ai_catalog_item, :with_foundational_flow_reference, :public, organization: namespace.organization)
-    end
-
-    let_it_be(:consumer) { create(:ai_catalog_item_consumer, group: namespace, item: flow) }
-
-    it 'removes consumers for the given catalog item IDs' do
-      expect { namespace.remove_foundational_flow_consumers([flow.id]) }
-        .to change { namespace.configured_ai_catalog_items.count }.by(-1)
-    end
-
-    it 'does nothing when catalog_item_ids is empty' do
-      expect { namespace.remove_foundational_flow_consumers([]) }
-        .not_to change { namespace.configured_ai_catalog_items.count }
-    end
-  end
-
   describe '#selected_foundational_flow_references' do
     let_it_be(:namespace) { create(:group) }
     let_it_be(:flow1) { create(:ai_catalog_item, :with_foundational_flow_reference, :public) }
@@ -4045,6 +4651,206 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
     it 'returns empty array when no flows are enabled' do
       expect(namespace.selected_foundational_flow_references).to eq([])
     end
+
+    it 'returns the registered reference for a flow stored under an aliased reference' do
+      renamed_flow = create(:ai_catalog_item, :with_foundational_flow_reference, :public,
+        foundational_flow_reference: 'resolve_dependency_bump/experimental')
+      create(:ai_catalog_enabled_foundational_flow, :for_namespace, namespace: namespace, catalog_item: renamed_flow)
+
+      expect(namespace.selected_foundational_flow_references).to eq(['resolve_dependency_bump/v1'])
+    end
+  end
+
+  describe '#replace_ai_feature_rules' do
+    let_it_be_with_reload(:root_namespace) { create(:group) }
+    let_it_be(:through_namespace) { create(:group, parent: root_namespace) }
+    let_it_be(:through_namespace_2) { create(:group, parent: root_namespace) }
+    let_it_be(:grandchild) { create(:group, parent: through_namespace) }
+
+    let(:rules) do
+      [
+        { through_namespace: { id: through_namespace.id }, features: %w[duo_classic] },
+        { through_namespace: { id: through_namespace_2.id }, features: %w[duo_agent_platform] }
+      ]
+    end
+
+    let(:stored_pairs) do
+      Ai::NamespaceFeatureAccessRule.where(root_namespace_id: root_namespace.id)
+        .pluck(:through_namespace_id, :accessible_entity)
+    end
+
+    def stored_ids
+      Ai::NamespaceFeatureAccessRule.where(root_namespace_id: root_namespace.id).pluck(:id)
+    end
+
+    subject(:replace) { root_namespace.replace_ai_feature_rules(rules) }
+
+    before_all do
+      create(:ai_namespace_feature_access_rules, :duo_classic,
+        root_namespace: root_namespace, through_namespace: through_namespace)
+      create(:ai_namespace_feature_access_rules, :duo_agent_platform,
+        root_namespace: root_namespace, through_namespace: through_namespace_2)
+    end
+
+    context 'when not on SaaS' do
+      before do
+        stub_saas_features(gitlab_com_subscriptions: false)
+      end
+
+      it 'builds and writes nothing and returns :not_applicable', :aggregate_failures do
+        expect(root_namespace).not_to receive(:build_ai_feature_rules)
+        expect(root_namespace).not_to receive(:write_ai_feature_rules)
+
+        expect { replace }.not_to change { stored_ids }
+        expect(replace).to eq(:not_applicable)
+      end
+    end
+
+    context 'when on SaaS', :saas do
+      shared_examples 'leaves the rows unchanged' do
+        it 'returns :unchanged and does not rewrite the rows', :aggregate_failures do
+          ids = stored_ids
+
+          expect(root_namespace).not_to receive(:write_ai_feature_rules)
+          expect(replace).to eq(:unchanged)
+          expect(stored_ids).to match_array(ids)
+        end
+
+        it 'builds the rows once' do
+          expect(root_namespace).to receive(:build_ai_feature_rules).once.and_call_original
+
+          replace
+        end
+      end
+
+      it_behaves_like 'leaves the rows unchanged'
+
+      context 'when the entries are in another order' do
+        let(:rules) { super().reverse }
+
+        it_behaves_like 'leaves the rows unchanged'
+      end
+
+      context 'when a feature is repeated' do
+        before do
+          rules.first[:features] = %w[duo_classic duo_classic]
+        end
+
+        it_behaves_like 'leaves the rows unchanged'
+      end
+
+      context 'when there are blank entries and blank features' do
+        before do
+          rules.first[:features] << ''
+          rules << {}
+        end
+
+        it_behaves_like 'leaves the rows unchanged'
+      end
+
+      context 'when an entry is under a namespace that is not a direct child of the root' do
+        before do
+          rules << { through_namespace: { id: grandchild.id }, features: %w[duo_classic] }
+        end
+
+        it_behaves_like 'leaves the rows unchanged'
+      end
+
+      context 'when a default rule is stored and submitted' do
+        before do
+          create(:ai_namespace_feature_access_rules, :duo_classic,
+            root_namespace: root_namespace, through_namespace: nil)
+          rules << { through_namespace: nil, features: %w[duo_classic] }
+        end
+
+        it_behaves_like 'leaves the rows unchanged'
+      end
+
+      context 'when nothing is stored and the payload is empty' do
+        let_it_be(:empty_root) { create(:group) }
+
+        it 'returns :unchanged' do
+          expect(empty_root.replace_ai_feature_rules([])).to eq(:unchanged)
+        end
+      end
+
+      shared_examples 'replaces the rows' do |expected|
+        it 'returns :written and replaces the rows', :aggregate_failures do
+          expect(replace).to eq(:written)
+          expect(stored_pairs).to match_array(expected.call(self))
+        end
+
+        it 'builds the rows once' do
+          expect(root_namespace).to receive(:build_ai_feature_rules).once.and_call_original
+
+          replace
+        end
+      end
+
+      context 'when a feature differs' do
+        before do
+          rules.first[:features] = %w[duo_agent_platform]
+        end
+
+        it_behaves_like 'replaces the rows', ->(ctx) {
+          [[ctx.through_namespace.id, 'duo_agent_platform'], [ctx.through_namespace_2.id, 'duo_agent_platform']]
+        }
+      end
+
+      context 'when an entry is added' do
+        before do
+          rules << { through_namespace: nil, features: %w[duo_classic] }
+        end
+
+        it_behaves_like 'replaces the rows', ->(ctx) {
+          [
+            [ctx.through_namespace.id, 'duo_classic'],
+            [ctx.through_namespace_2.id, 'duo_agent_platform'],
+            [nil, 'duo_classic']
+          ]
+        }
+      end
+
+      context 'when an entry is missing' do
+        before do
+          rules.pop
+        end
+
+        it_behaves_like 'replaces the rows', ->(ctx) { [[ctx.through_namespace.id, 'duo_classic']] }
+      end
+
+      context 'when the payload is empty' do
+        let(:rules) { [] }
+
+        it_behaves_like 'replaces the rows', ->(_ctx) { [] }
+      end
+
+      context 'when the insert is rejected' do
+        before do
+          allow(root_namespace.ai_feature_rules).to receive(:bulk_insert!)
+            .and_raise(ActiveRecord::StatementInvalid, 'insert failed')
+          rules.first[:features] = %w[duo_agent_platform]
+        end
+
+        it 'raises, keeps the stored rows and resets the association', :aggregate_failures do
+          expect { replace }.to raise_error(ActiveRecord::StatementInvalid)
+
+          expect(stored_pairs).to match_array(
+            [[through_namespace.id, 'duo_classic'], [through_namespace_2.id, 'duo_agent_platform']]
+          )
+          expect(root_namespace.association(:ai_feature_rules)).not_to be_loaded
+        end
+      end
+
+      context 'when the namespace is a subgroup' do
+        it 'builds and writes nothing and returns :not_applicable', :aggregate_failures do
+          expect(through_namespace).not_to receive(:build_ai_feature_rules)
+          expect(through_namespace).not_to receive(:write_ai_feature_rules)
+
+          expect(through_namespace.replace_ai_feature_rules(rules)).to eq(:not_applicable)
+        end
+      end
+    end
   end
 
   describe '#ai_feature_rules=' do
@@ -4061,10 +4867,15 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
     context 'when not on SaaS' do
       before do
         stub_saas_features(gitlab_com_subscriptions: false)
+        create(:ai_namespace_feature_access_rules, :duo_agent_platform,
+          root_namespace: root_namespace, through_namespace: through_namespace)
       end
 
-      it 'does not create any rules' do
+      it 'does not create any rules and keeps the existing ones', :aggregate_failures do
         expect { update_rules }.not_to change { Ai::NamespaceFeatureAccessRule.count }
+
+        expect(Ai::NamespaceFeatureAccessRule.where(root_namespace_id: root_namespace.id)
+          .pluck(:accessible_entity)).to eq(['duo_agent_platform'])
       end
     end
 
@@ -4091,6 +4902,12 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
             root_namespace: root_namespace,
             through_namespace: through_namespace
           )
+        end
+
+        it 'builds the rows once' do
+          expect(root_namespace).to receive(:build_ai_feature_rules).once.and_call_original
+
+          update_rules
         end
 
         it 'creates ai feature rules and deletes existing ones' do
@@ -4138,6 +4955,91 @@ RSpec.describe Namespace, feature_category: :groups_and_projects do
           end
 
           it 'deletes existing rules and does not create new ones' do
+            expect { update_rules }.to change { Ai::NamespaceFeatureAccessRule.count }.from(1).to(0)
+          end
+        end
+
+        context 'when a rule is invalid' do
+          let(:rules) do
+            [{ through_namespace: { id: through_namespace.id }, features: ['invalid_entity'] }]
+          end
+
+          it 'raises and keeps the existing rules', :aggregate_failures do
+            expect { update_rules }.to raise_error(ActiveRecord::RecordInvalid)
+
+            expect(Ai::NamespaceFeatureAccessRule.where(root_namespace_id: root_namespace.id)
+              .pluck(:accessible_entity)).to eq(['duo_agent_platform'])
+            expect(root_namespace.ai_feature_rules.map(&:accessible_entity)).to eq(['duo_agent_platform'])
+          end
+        end
+
+        context 'when the insert fails' do
+          before do
+            allow(root_namespace.ai_feature_rules).to receive(:bulk_insert!)
+              .and_raise(ActiveRecord::StatementInvalid, 'insert failed')
+          end
+
+          it 'raises and keeps the existing rules', :aggregate_failures do
+            expect { update_rules }.to raise_error(ActiveRecord::StatementInvalid)
+
+            expect(Ai::NamespaceFeatureAccessRule.where(root_namespace_id: root_namespace.id)
+              .pluck(:accessible_entity)).to eq(['duo_agent_platform'])
+            expect(root_namespace.ai_feature_rules.map(&:accessible_entity)).to eq(['duo_agent_platform'])
+          end
+        end
+
+        context 'when the same namespace and feature pair is repeated' do
+          let(:rules) do
+            [{ through_namespace: { id: through_namespace_2.id }, features: %w[duo_classic duo_classic] }]
+          end
+
+          it 'raises and keeps the existing rules', :aggregate_failures do
+            expect { update_rules }.to raise_error(ActiveRecord::RecordNotUnique)
+
+            expect(Ai::NamespaceFeatureAccessRule.where(root_namespace_id: root_namespace.id)
+              .pluck(:accessible_entity)).to eq(['duo_agent_platform'])
+          end
+        end
+
+        context 'when one rule of a mixed payload is invalid' do
+          let(:rules) do
+            [
+              { through_namespace: { id: through_namespace_2.id }, features: ['duo_classic'] },
+              { through_namespace: { id: through_namespace.id }, features: ['invalid_entity'] }
+            ]
+          end
+
+          it 'inserts none of the new rules and keeps the existing ones', :aggregate_failures do
+            expect { update_rules }.to raise_error(ActiveRecord::RecordInvalid)
+
+            rows = Ai::NamespaceFeatureAccessRule.where(root_namespace_id: root_namespace.id)
+            expect(rows.pluck(:through_namespace_id, :accessible_entity))
+              .to match_array([[through_namespace.id, 'duo_agent_platform']])
+          end
+        end
+
+        context 'when an invalid default rule replaces an existing default rule' do
+          let(:rules) do
+            [{ through_namespace: nil, features: ['invalid_entity'] }]
+          end
+
+          before do
+            create(:ai_namespace_feature_access_rules, :duo_classic,
+              root_namespace: root_namespace, through_namespace: nil)
+          end
+
+          it 'raises and keeps the default rule', :aggregate_failures do
+            expect { update_rules }.to raise_error(ActiveRecord::RecordInvalid)
+
+            expect(Ai::NamespaceFeatureAccessRule.where(root_namespace_id: root_namespace.id, through_namespace_id: nil)
+              .pluck(:accessible_entity)).to eq(['duo_classic'])
+          end
+        end
+
+        context 'with an empty array' do
+          let(:rules) { [] }
+
+          it 'deletes the existing rules' do
             expect { update_rules }.to change { Ai::NamespaceFeatureAccessRule.count }.from(1).to(0)
           end
         end

@@ -7,7 +7,9 @@ module Ai
       include Gitlab::SQL::Pattern
 
       FOUNDATIONAL_FLOWS_LIMIT = 100
-      FOUNDATIONAL_EXTERNAL_AGENT_IDS = [2337, 2334].freeze
+      FOUNDATIONAL_EXTERNAL_AGENT_IDS = [2337, 2334, 2331, 2332].freeze
+      SKILL_NAME_FORMAT = /\A[a-z0-9]+(?:-[a-z0-9]+)*\z/
+      VERSIONS_LIMIT = 1000
 
       MINIMUM_ROLE_READ_PRIVATE_ITEMS = Gitlab::Access::GUEST
 
@@ -15,8 +17,25 @@ module Ai
 
       validates :organization, :latest_version, :item_type, :description, :name, :verification_level, presence: true
 
-      validates :name, length: { minimum: 3, maximum: 255 }, allow_nil: true
+      validates :name, length: { minimum: 3, maximum: 255 }, allow_nil: true, unless: :skill?
+
+      # A skill's name is its directory name, so it follows the Agent Skills specification rather
+      # than the general bounds, which would refuse a specification-valid skill on save.
+      # https://agentskills.io/specification
+      validates :name, length: { minimum: 1, maximum: 64 }, allow_nil: true, if: :skill?
+      validates :name, format: {
+        with: SKILL_NAME_FORMAT,
+        message: ->(*) { s_('AICatalog|may only contain lowercase letters, numbers, and single hyphens') }
+      }, allow_nil: true, if: :skill?
+      validates :project, presence: true, if: -> { skill? || software_factory? }
+      validate :skill_name_must_match_directory, if: :skill?
+
       validates :description, length: { maximum: 1_024 }, allow_nil: true
+
+      validates :visibility, inclusion: {
+        in: %w[private restricted],
+        message: ->(*) { s_('AICatalog|must be private or restricted for a Software Factory') }
+      }, if: -> { software_factory? && self.class.visibilities.key?(visibility.to_s) }
 
       validate :validate_visibility_cannot_be_reduced
       validate :validate_foundational_item_must_be_public
@@ -29,6 +48,8 @@ module Ai
       validate :organization_match
 
       validate :item_type_must_not_be_foundational
+      validate :validate_one_software_factory_per_project, on: :create, if: -> { software_factory? && project_id? }
+      validate :versions_limit_not_reached, if: :new_version_for_existing_item?
 
       has_many :versions, class_name: 'Ai::Catalog::ItemVersion', foreign_key: :ai_catalog_item_id, inverse_of: :item
       has_many :consumers, class_name: 'Ai::Catalog::ItemConsumer', foreign_key: :ai_catalog_item_id, inverse_of: :item
@@ -48,8 +69,8 @@ module Ai
       scope :public_only, -> { where(visibility: :public) }
       scope :without_restricted, -> { where.not(visibility: :restricted) }
       scope :restricted_only, -> { where(visibility: :restricted) }
-      scope :restricted_within_group_hierarchy, ->(project) {
-        restricted_only.within_group_hierarchy_or_foundational(project.root_ancestor)
+      scope :restricted_within_group_hierarchy, ->(container) {
+        restricted_only.within_group_hierarchy_or_foundational(container.root_ancestor)
       }
 
       scope :within_group_hierarchy_or_foundational, ->(top_level_group) {
@@ -59,9 +80,19 @@ module Ai
 
         where(project: top_level_group.all_projects).or(where(foundational_arel_predicate))
       }
-      scope :search, ->(query) { fuzzy_search(query, [:name, :description]) }
+      scope :search, ->(query) do
+        # Short terms match too much free text, so they only search the name.
+        if select_fuzzy_terms(query).empty?
+          fuzzy_search(query, [:name], use_minimum_char_limit: false)
+        else
+          fuzzy_search(query, [:name, :description])
+        end
+      end
       scope :with_ids, ->(ids) { where(id: ids) }
+      scope :with_name, ->(name) { where(name: name) }
       scope :with_item_type, ->(item_type) { where(item_type: item_type) }
+      scope :without_item_type, ->(item_type) { where.not(item_type: item_type) }
+      scope :preload_latest_version, -> { includes(:latest_version) }
 
       scope :without_consumers, -> { left_joins(:consumers).where(ai_catalog_item_consumers: { id: nil }) }
 
@@ -70,6 +101,8 @@ module Ai
 
       scope :order_by_star_count_desc, -> { reorder(star_count: :desc, id: :desc) }
       scope :order_by_star_count_asc, -> { reorder(star_count: :asc, id: :asc) }
+
+      scope :order_by_id_asc, -> { order(id: :asc) }
 
       SORT_SCOPES = {
         usage_count_desc: :order_by_last_30_day_usage_count_desc,
@@ -86,7 +119,9 @@ module Ai
       }
 
       scope :foundational_flows, -> { where.not(foundational_flow_reference: nil) }
-      scope :with_foundational_flow_reference, ->(reference) { where(foundational_flow_reference: reference) }
+      scope :with_foundational_flow_reference, ->(reference) {
+        where(foundational_flow_reference: ::Ai::Catalog::FoundationalFlow.stored_references(reference))
+      }
       scope :include_foundational_items, ->(organization_id) {
         columns = Ai::Catalog::Item.columns.to_h { |column| [column.name.to_sym, column.sql_type] }
 
@@ -101,54 +136,112 @@ module Ai
 
         foundational_items_relation = foundational_items_relation.select(*columns.keys, :reference)
 
+        # Explicit select keeps the union-only `reference` value if a column is ignored later,
+        # since `ignore_column` makes the default SELECT enumerate table columns
         union = from_union([custom_items, foundational_items_relation], remove_duplicates: false)
+          .select(*columns.keys, :reference)
         return union unless foundational_chat_agent_ids.present?
 
         union.where("(id NOT IN (?) OR id IS NULL)", foundational_chat_agent_ids)
       }
 
-      before_validation :sync_visibility_from_public, if: -> { public_changed? && !visibility_changed? }
-      before_validation :sync_public_from_visibility, if: -> { visibility_changed? && !public_changed? }
       before_destroy :prevent_deletion_if_consumers_exist
 
       AGENT_TYPE = :agent
       FLOW_TYPE = :flow
       THIRD_PARTY_FLOW_TYPE = :third_party_flow
       FOUNDATIONAL_AGENT_TYPE = :foundational_agent
+      SKILL_TYPE = :skill
+      SOFTWARE_FACTORY_TYPE = :software_factory
 
       enum :item_type, {
         AGENT_TYPE => 1,
         FLOW_TYPE => 2,
         THIRD_PARTY_FLOW_TYPE => 3,
-        FOUNDATIONAL_AGENT_TYPE => 4
+        FOUNDATIONAL_AGENT_TYPE => 4,
+        SKILL_TYPE => 5,
+        SOFTWARE_FACTORY_TYPE => 6
       }
 
-      enum :visibility, { private: 0, restricted: 1, public: 2 }, prefix: :visibility
+      # Validated, not raised, so an unknown value from a file is reported as an error.
+      enum :visibility, { private: 0, restricted: 1, public: 2 }, prefix: :visibility, validate: true
+
+      # Most restrictive first. The enum integers are persisted and cannot be
+      # reordered, so comparisons rank visibilities here instead.
+      VISIBILITY_ORDER = %w[private restricted public].freeze
 
       class << self
+        def visibility_rank(visibility)
+          VISIBILITY_ORDER.index(visibility.to_s) ||
+            raise(ArgumentError, "Unranked visibility: #{visibility}")
+        end
+
+        def software_factory_for(project)
+          for_project(project).with_item_type(SOFTWARE_FACTORY_TYPE).not_deleted.first
+        end
+
+        # Returns the IDs of the given items whose direct configuration in the group has a project configuration
+        # under it. Those are what replacing it with inheritance deletes (through the cascading foreign key on
+        # parent_item_consumer_id).
+        def ids_with_direct_project_configurations_in_group(group, item_ids)
+          return [] if item_ids.empty?
+
+          # LATERAL forces one index lookup per item. With an IN list, the planner can expect most of a large
+          # group's configurations to match the items, and scan them all.
+          item_ids_table = Arel::Table.new(:item_ids)
+          configurations_table = ItemConsumer.arel_table.alias(:configurations)
+          values = Arel::Nodes::ValuesList.new(item_ids.map { |id| [id] })
+          # LIMIT 1 keeps one row per item so the outer limit stays exact; uniqueness per group and item is a
+          # model validation only, and duplicate rows exist.
+          configuration = ItemConsumer.for_groups(group).direct.with_any_child_item_consumers
+            .where(ItemConsumer.arel_table[:ai_catalog_item_id].eq(item_ids_table[:id]))
+            .select(:ai_catalog_item_id).limit(1)
+
+          ItemConsumer
+            .from(Arel.sql("(#{values.to_sql}) AS item_ids(id), LATERAL (#{configuration.to_sql}) configurations"))
+            .limit(item_ids.size).pluck(configurations_table[:ai_catalog_item_id])
+        end
+
         def public_or_visible_to_user(current_user, allow_restricted: false)
           # Anonymous users always see public items only, regardless of allow_restricted
           return public_only if current_user.nil?
 
-          pa_table = ProjectAuthorization.arel_table
-          member_condition = pa_table
-            .project(1)
-            .where(pa_table[:project_id].eq(arel_table[:project_id]))
-            .where(pa_table[:user_id].eq(current_user.id))
-            .where(pa_table[:access_level].gteq(MINIMUM_ROLE_READ_PRIVATE_ITEMS))
-
           public_condition = arel_table[:visibility].eq(visibilities[:public])
-          member_exists = member_condition.exists
-          visibility_filter = public_condition.or(member_exists)
+          # A scalar subquery, not `EXISTS`, so PostgreSQL checks each row instead of hashing every
+          # project the user is authorized for before it reads any items.
+          member_condition = Arel::Nodes::Grouping.new(member_of_project_subquery(current_user).take(1).ast).not_eq(nil)
+          visibility_filter = public_condition.or(member_condition)
 
           result = where(visibility_filter)
           result = result.without_restricted unless allow_restricted
           result
         end
 
+        # @param items_table [Arel::Table] the items table, or a join alias such as `item` on item consumers
+        def member_of_project_condition(current_user, items_table: arel_table)
+          member_of_project_subquery(current_user, items_table: items_table).exists
+        end
+
+        def member_of_project_subquery(current_user, items_table: arel_table)
+          pa_table = ProjectAuthorization.arel_table
+          member_condition = pa_table
+            .project(1)
+            .where(pa_table[:project_id].eq(items_table[:project_id]))
+            .where(pa_table[:user_id].eq(current_user.id))
+            .where(pa_table[:access_level].gteq(MINIMUM_ROLE_READ_PRIVATE_ITEMS))
+
+          exclude_banned_root_namespaces(member_condition, current_user, items_table: items_table)
+        end
+
+        # @note Checks the item's own project, rather than listing every project in the hierarchy, which is slow
+        #   for large groups.
+        def in_root_namespace_condition(root_namespace, items_table: arel_table)
+          project_in_root_namespaces(root_namespace.id, items_table: items_table).exists
+        end
+
         def visible_to_user_with_priority_ordering(current_user, allow_restricted: false)
-          # Anonymous users always see public items only, regardless of allow_restricted
-          return public_only if current_user.nil?
+          # Anonymous users never see restricted items, regardless of allow_restricted
+          allow_restricted = false if current_user.nil?
 
           inner_query = build_inner_query_with_access_level(current_user)
           outer_relation = apply_visibility_filter(inner_query, allow_restricted: allow_restricted)
@@ -183,10 +276,11 @@ module Ai
           return {} if references.blank?
 
           foundational_flows
-            .where(foundational_flow_reference: references)
+            .with_foundational_flow_reference(references)
             .limit(FOUNDATIONAL_FLOWS_LIMIT)
             .pluck(:foundational_flow_reference, :id)
             .to_h
+            .transform_keys { |reference| ::Ai::Catalog::FoundationalFlow.canonical_reference(reference) }
         end
 
         # Arel predicate identifying database-bound foundational items
@@ -204,6 +298,9 @@ module Ai
         end
 
         def build_inner_query_with_access_level(current_user)
+          # Anonymous users have no memberships, so their access_level is always NULL
+          return reselect(Arel.star, Arel.sql('NULL::integer AS access_level')) if current_user.nil?
+
           items_table = arel_table
           pa_table = ProjectAuthorization.arel_table
 
@@ -212,10 +309,30 @@ module Ai
             .where(pa_table[:user_id].eq(current_user.id))
             .where(pa_table[:project_id].eq(items_table[:project_id]))
 
-          select(
+          access_level_subquery = exclude_banned_root_namespaces(access_level_subquery, current_user)
+
+          reselect(
             Arel.star,
             Arel::Nodes::As.new(access_level_subquery, Arel.sql('access_level'))
           )
+        end
+
+        def exclude_banned_root_namespaces(authorization_subquery, current_user, items_table: arel_table)
+          return authorization_subquery if current_user.can_admin_all_resources?
+
+          banned_root_ids = current_user.namespace_bans.filter_map do |ban|
+            ban.namespace_id if ban.namespace.unique_project_download_limit_enabled?
+          end
+          return authorization_subquery if banned_root_ids.empty?
+
+          authorization_subquery.where(project_in_root_namespaces(banned_root_ids, items_table: items_table).exists.not)
+        end
+
+        def project_in_root_namespaces(root_ids, items_table: arel_table)
+          ::Project.select(1).joins(:project_namespace)
+            .where(::Project.arel_table[:id].eq(items_table[:project_id]))
+            .where('namespaces.traversal_ids[1] IN (?)', Array(root_ids))
+            .arel
         end
 
         def apply_visibility_filter(inner_query, allow_restricted: false)
@@ -288,6 +405,10 @@ module Ai
         deleted_at.present?
       end
 
+      def at_least_as_visible_as?(other_visibility)
+        self.class.visibility_rank(visibility) >= self.class.visibility_rank(other_visibility)
+      end
+
       def soft_delete
         update(deleted_at: Time.zone.now)
       end
@@ -307,6 +428,7 @@ module Ai
 
       def human_item_type
         return 'external agent' if third_party_flow?
+        return 'Software Factory' if software_factory?
 
         item_type
       end
@@ -333,15 +455,19 @@ module Ai
           FlowDefinition.new(self, version)
         when THIRD_PARTY_FLOW_TYPE
           version.definition
+        when SKILL_TYPE
+          SkillDefinition.new(self, version)
         end
       end
 
-      def resolve_version(pinned_version_prefix = nil)
+      # Pass `track_missing: false` when the prefix is user input that the caller validates,
+      # so an unknown version is not reported as an error.
+      def resolve_version(pinned_version_prefix = nil, track_missing: true)
         return latest_version if pinned_version_prefix.nil?
 
         version = versions.find_by(version: pinned_version_prefix)
 
-        if version.nil?
+        if version.nil? && track_missing
           Gitlab::ErrorTracking.track_and_raise_for_dev_exception(
             StandardError.new('Ai::Catalog::Item#resolve_version did not resolve a version'),
             item_id: id, pinned_version_prefix: pinned_version_prefix
@@ -359,6 +485,10 @@ module Ai
         return BaseService::DEFAULT_VERSION unless latest_released
 
         latest_released.version_bump(bump_level)
+      end
+
+      def lock_without_reload!
+        self.class.lock.find(id)
       end
 
       def build_new_version(version_params)
@@ -387,6 +517,14 @@ module Ai
         project.root_ancestor != container.root_ancestor
       end
 
+      # @note Only isolated organizations are data boundaries, so items can be enabled across the others.
+      def within_organization_boundary?(container)
+        return true if organization_id == container.organization_id
+        return false unless organization && container.organization
+
+        organization.not_isolated? && container.organization.not_isolated?
+      end
+
       def foundational_chat_agent?
         agent? && id.present? &&
           ::Gitlab::Saas.feature_available?(:gitlab_duo_saas_only) &&
@@ -409,6 +547,10 @@ module Ai
         agent? && !foundational_chat_agent?
       end
 
+      def custom_agent_disabled_for?(root_ancestor)
+        custom_agent? && !root_ancestor.duo_custom_agents_enabled
+      end
+
       def custom_third_party_flow?
         third_party_flow? && !foundational_third_party_flow?
       end
@@ -417,6 +559,24 @@ module Ai
         return unless foundational_flow?
 
         ::Ai::Catalog::FoundationalFlow[foundational_flow_reference]
+      end
+
+      # Only a flow carries a trigger, and a foundational flow whose goal still holds
+      # resource identity refuses one. Opting one in also means relaxing its goal
+      # validator. https://gitlab.com/gitlab-org/gitlab/-/work_items/608242
+      def accepts_trigger_goal?
+        return false unless flow? || third_party_flow?
+
+        flow = foundational_flow
+
+        flow.nil? || flow.accepts_trigger_goal
+      end
+
+      def schedulable?
+        return false unless flow?
+        return true unless foundational_flow?
+
+        !!foundational_flow&.schedulable
       end
 
       def foundational_agent_reference
@@ -450,14 +610,34 @@ module Ai
         errors.add(:project, _("organization must match the agent or flow's organization"))
       end
 
+      def new_version_for_existing_item?
+        persisted? && latest_version&.new_record?
+      end
+
+      def versions_limit_not_reached
+        return if versions.limit(VERSIONS_LIMIT).count < VERSIONS_LIMIT
+
+        errors.add(:base, format(
+          s_('AICatalog|This item has reached the maximum of %{limit} versions. ' \
+            'To make more changes, create a new item.'),
+          limit: VERSIONS_LIMIT
+        ))
+      end
+
       def item_type_must_not_be_foundational
         return unless foundational_agent?
 
         errors.add(:item_type, 'Cannot store foundational item types in database')
       end
 
+      def validate_one_software_factory_per_project
+        return unless self.class.for_project(project).with_item_type(SOFTWARE_FACTORY_TYPE).not_deleted.exists?
+
+        errors.add(:base, s_('AICatalog|A project can have only one Software Factory'))
+      end
+
       def validate_visibility_cannot_be_reduced
-        return unless visibility_changed? && reducing_visibility?
+        return unless visibility_changed? && self.class.visibilities.key?(visibility.to_s) && reducing_visibility?
 
         if visibility_restricted?
           return unless has_consumers_outside_group_hierarchy?
@@ -475,8 +655,15 @@ module Ai
       end
 
       def reducing_visibility?
-        (visibility_private? && visibility_was.in?(%w[public restricted])) ||
-          (visibility_restricted? && visibility_was == 'public')
+        self.class.visibility_rank(visibility) < self.class.visibility_rank(visibility_was)
+      end
+
+      def skill_name_must_match_directory
+        path = latest_version&.def_path
+        return if name.blank? || !path.is_a?(String)
+        return if name == File.basename(File.dirname(path))
+
+        errors.add(:name, s_('AICatalog|must match the skill directory name'))
       end
 
       def validate_foundational_item_must_be_public
@@ -487,7 +674,12 @@ module Ai
       end
 
       def has_external_consumers?
-        project_id.present? && consumers.not_for_projects(project_id).any?
+        return false unless project_id.present?
+
+        external = consumers.not_for_projects(project_id)
+        root = project.root_ancestor
+        external = external.where.not(id: consumers.direct.for_groups(root).select(:id)) if root.is_a?(::Group)
+        external.exists?
       end
 
       def has_consumers_outside_group_hierarchy?
@@ -497,14 +689,6 @@ module Ai
         return has_external_consumers? unless root_group.is_a?(::Group)
 
         consumers.any_outside_group_hierarchy?(root_group)
-      end
-
-      def sync_visibility_from_public
-        self.visibility = public? ? :public : :private
-      end
-
-      def sync_public_from_visibility
-        self.public = visibility_public?
       end
     end
   end

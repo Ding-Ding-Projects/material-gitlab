@@ -10,8 +10,10 @@ exports[`packages_list_row renders 1`] = `
   >
     <div
       class="gl-flex gl-justify-start gl-pt-2 gl-w-7"
+      data-testid="left-action-container"
     >
       <gl-form-checkbox-stub
+        arialabel="Select package @gitlab-org/package-15"
         class="gl-m-0"
         value="true"
       />
@@ -50,6 +52,7 @@ exports[`packages_list_row renders 1`] = `
           >
             <gl-truncate-stub
               class="@md/panel:gl-max-w-26 gl-max-w-15"
+              lines="1"
               position="end"
               text="1.0.0"
               withtooltip="true"
@@ -77,7 +80,7 @@ exports[`packages_list_row renders 1`] = `
           <publish-message-stub
             author=""
             projectname=""
-            projecturl=""
+            projectpath=""
             publishdate="2020-05-17T14:23:32Z"
           />
         </div>

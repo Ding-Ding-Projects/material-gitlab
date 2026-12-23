@@ -6,7 +6,6 @@ import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import { createAlert } from '~/alert';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
-import { STREAM_ITEMS_I18N, UPDATE_STREAM_MESSAGE } from 'ee/audit_events/constants';
 import StreamItem from 'ee/audit_events/components/stream/stream_item.vue';
 import StreamDestinationEditor from 'ee/audit_events/components/stream/stream_destination_editor.vue';
 
@@ -170,18 +169,32 @@ describe('StreamItem', () => {
         expect(findToggle().props('label')).toBe('Inactive');
       });
 
-      it('applies opacity class when destination is inactive', () => {
-        createComponent({
-          props: {
-            item: { ...mockHttpTypeDestination[0], active: false },
-          },
+      describe('when destination is inactive', () => {
+        beforeEach(() => {
+          createComponent({
+            props: {
+              item: { ...mockHttpTypeDestination[0], active: false },
+            },
+          });
         });
 
-        expect(findToggleButton().classes()).toContain('gl-opacity-60');
+        it('applies opacity class', () => {
+          expect(findToggleButton().classes()).toContain('gl-opacity-60');
+        });
       });
 
-      it('does not apply opacity class when destination is active', () => {
-        expect(findToggleButton().classes()).not.toContain('gl-opacity-60');
+      describe('when destination is active', () => {
+        beforeEach(() => {
+          createComponent({
+            props: {
+              item: { ...mockHttpTypeDestination[0], active: true },
+            },
+          });
+        });
+
+        it('does not apply opacity class', () => {
+          expect(findToggleButton().classes()).not.toContain('gl-opacity-60');
+        });
       });
 
       it.each`
@@ -235,33 +248,49 @@ describe('StreamItem', () => {
         );
       });
 
-      it('should emit the updated event and show success message when the editor fires its update event', async () => {
-        await findStreamDestinationEditor().vm.$emit('updated');
+      describe('when the editor fires its update event', () => {
+        beforeEach(async () => {
+          await findStreamDestinationEditor().vm.$emit('updated');
+        });
 
-        expect(findAlert().text()).toBe(UPDATE_STREAM_MESSAGE);
-        expect(wrapper.emitted('updated')).toBeDefined();
-        expect(findStreamDestinationEditor().exists()).toBe(true);
+        it('should emit the updated event and show success message', () => {
+          expect(findAlert().text()).toBe('Stream updated successfully');
+          expect(wrapper.emitted('updated')).toBeDefined();
+          expect(findStreamDestinationEditor().exists()).toBe(true);
+        });
       });
 
-      it('should emit the error event when the editor fires its error event', () => {
-        findStreamDestinationEditor().vm.$emit('error');
+      describe('when the editor fires its error event', () => {
+        beforeEach(() => {
+          findStreamDestinationEditor().vm.$emit('error');
+        });
 
-        expect(wrapper.emitted('error')).toBeDefined();
-        expect(findStreamDestinationEditor().exists()).toBe(true);
+        it('should emit the error event', () => {
+          expect(wrapper.emitted('error')).toBeDefined();
+          expect(findStreamDestinationEditor().exists()).toBe(true);
+        });
       });
 
-      it('should close the editor when the editor fires its cancel event', async () => {
-        findStreamDestinationEditor().vm.$emit('cancel');
-        await waitForPromises();
+      describe('when the editor fires its cancel event', () => {
+        beforeEach(async () => {
+          findStreamDestinationEditor().vm.$emit('cancel');
+          await waitForPromises();
+        });
 
-        expect(findStreamDestinationEditor().isVisible()).toBe(false);
+        it('should close the editor', () => {
+          expect(findStreamDestinationEditor().isVisible()).toBe(false);
+        });
       });
 
-      it('clears success message when closing', async () => {
-        await findStreamDestinationEditor().vm.$emit('updated');
-        await findToggleButton().vm.$emit('click');
+      describe('when closing', () => {
+        beforeEach(async () => {
+          await findStreamDestinationEditor().vm.$emit('updated');
+          await findToggleButton().vm.$emit('click');
+        });
 
-        expect(findAlert().exists()).toBe(false);
+        it('clears success message', () => {
+          expect(findAlert().exists()).toBe(false);
+        });
       });
     });
 
@@ -273,7 +302,7 @@ describe('StreamItem', () => {
       });
 
       it('should show filter badge', () => {
-        expect(findFilterBadge().text()).toBe(STREAM_ITEMS_I18N.FILTER_BADGE_LABEL);
+        expect(findFilterBadge().text()).toBe('filtered');
         expect(findFilterBadge().attributes('id')).toBe(mockHttpTypeDestination[0].id);
       });
 
@@ -297,16 +326,20 @@ describe('StreamItem', () => {
     });
 
     describe('state synchronization', () => {
-      it('updates local state when item.active prop changes', async () => {
-        createComponent();
-
-        expect(findToggle().props('value')).toBe(true);
-
-        await wrapper.setProps({
-          item: { ...mockHttpTypeDestination[0], active: false },
+      describe('when item.active prop changes', () => {
+        beforeEach(() => {
+          createComponent();
         });
 
-        expect(findToggle().props('value')).toBe(false);
+        it('updates local state', async () => {
+          expect(findToggle().props('value')).toBe(true);
+
+          await wrapper.setProps({
+            item: { ...mockHttpTypeDestination[0], active: false },
+          });
+
+          expect(findToggle().props('value')).toBe(false);
+        });
       });
     });
   });

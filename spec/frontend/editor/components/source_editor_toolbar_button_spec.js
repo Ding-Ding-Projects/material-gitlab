@@ -70,21 +70,23 @@ describe('Source Editor Toolbar button', () => {
         blueprintClasses = findButton().element.classList;
       });
 
-      it.each`
+      describe.each`
         cssClass     | expectedExtraClasses
         ${undefined} | ${['']}
         ${''}        | ${['']}
         ${'foo'}     | ${['foo']}
         ${'foo bar'} | ${['foo', 'bar']}
-      `(
-        'does set CSS class correctly when `class` is "$cssClass"',
-        ({ cssClass, expectedExtraClasses }) => {
+      `('when `class` is "$cssClass"', ({ cssClass, expectedExtraClasses }) => {
+        beforeEach(() => {
           createComponent({
             button: {
               ...defaultBtn,
               class: cssClass,
             },
           });
+        });
+
+        it('does set CSS class correctly', () => {
           const btn = findButton().element;
           expectedExtraClasses.forEach((c) => {
             if (c) {
@@ -93,13 +95,13 @@ describe('Source Editor Toolbar button', () => {
               expect(btn.classList).toEqual(blueprintClasses);
             }
           });
-        },
-      );
+        });
+      });
     });
   });
 
   describe('data attributes', () => {
-    it.each`
+    describe.each`
       description                                 | data                                        | expectedDataset
       ${'does not set any attribute'}             | ${undefined}                                | ${{}}
       ${'does not set any attribute'}             | ${[]}                                       | ${{}}
@@ -107,32 +109,43 @@ describe('Source Editor Toolbar button', () => {
       ${'does not set any attribute'}             | ${'bar'}                                    | ${{}}
       ${'does set single attribute correctly'}    | ${{ qaSelector: 'foo' }}                    | ${{ qaSelector: 'foo' }}
       ${'does set multiple attributes correctly'} | ${{ qaSelector: 'foo', youCanSeeMe: true }} | ${{ qaSelector: 'foo', youCanSeeMe: 'true' }}
-    `('$description when data="$data"', ({ data, expectedDataset }) => {
-      createComponent({
-        button: {
-          data,
-        },
+    `('when data="$data"', ({ description, data, expectedDataset }) => {
+      beforeEach(() => {
+        createComponent({
+          button: {
+            data,
+          },
+        });
       });
-      expect(findButton().element.dataset).toEqual(expect.objectContaining(expectedDataset));
+
+      it(`${description}`, () => {
+        expect(findButton().element.dataset).toEqual(expect.objectContaining(expectedDataset));
+      });
     });
   });
 
   describe('click handler', () => {
-    it('fires the click handler on the button when available', async () => {
+    describe('when a click handler is available', () => {
       const clickSpy = jest.fn();
       const clickEvent = new Event('click');
-      createComponent({
-        button: {
-          onClick: clickSpy,
-        },
+
+      beforeEach(() => {
+        createComponent({
+          button: {
+            onClick: clickSpy,
+          },
+        });
       });
-      expect(wrapper.emitted('click')).toEqual(undefined);
-      findButton().vm.$emit('click', clickEvent);
 
-      await nextTick();
+      it('fires the click handler on the button', async () => {
+        expect(wrapper.emitted('click')).toEqual(undefined);
+        findButton().vm.$emit('click', clickEvent);
 
-      expect(wrapper.emitted('click')).toEqual([[clickEvent]]);
-      expect(clickSpy).toHaveBeenCalledWith(clickEvent);
+        await nextTick();
+
+        expect(wrapper.emitted('click')).toEqual([[clickEvent]]);
+        expect(clickSpy).toHaveBeenCalledWith(clickEvent);
+      });
     });
 
     it('emits the "click" event, passing the event itself', async () => {

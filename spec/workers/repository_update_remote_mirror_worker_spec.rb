@@ -19,12 +19,12 @@ RSpec.describe RepositoryUpdateRemoteMirrorWorker, :clean_gitlab_redis_shared_st
   end
 
   describe '#perform' do
-    subject { described_class.new }
+    subject(:worker) { described_class.new }
 
     it 'calls out to the service to perform the update' do
       expect_mirror_service_to_return(remote_mirror, status: :success)
 
-      subject.perform(remote_mirror.id, scheduled_time)
+      worker.perform(remote_mirror.id, scheduled_time)
     end
 
     it 'does not do anything if the mirror was already updated' do
@@ -32,7 +32,7 @@ RSpec.describe RepositoryUpdateRemoteMirrorWorker, :clean_gitlab_redis_shared_st
 
       expect(Projects::UpdateRemoteMirrorService).not_to receive(:new)
 
-      subject.perform(remote_mirror.id, scheduled_time)
+      worker.perform(remote_mirror.id, scheduled_time)
     end
 
     it 'schedules a retry when the mirror is marked for retrying' do
@@ -43,7 +43,7 @@ RSpec.describe RepositoryUpdateRemoteMirrorWorker, :clean_gitlab_redis_shared_st
         .to receive(:perform_in)
               .with(remote_mirror.backoff_delay, remote_mirror.id, kind_of(Time), 1)
 
-      subject.perform(remote_mirror.id, scheduled_time)
+      worker.perform(remote_mirror.id, scheduled_time)
     end
 
     it 'continues scheduling retries after successive failures' do
@@ -55,14 +55,14 @@ RSpec.describe RepositoryUpdateRemoteMirrorWorker, :clean_gitlab_redis_shared_st
         .to receive(:perform_in)
         .with(remote_mirror.backoff_delay, remote_mirror.id, retry_time, 2)
 
-      subject.perform(remote_mirror.id, Time.current, 1)
+      worker.perform(remote_mirror.id, Time.current, 1)
     end
 
     it 'clears the lease if there was an unexpected exception' do
       expect_next_instance_of(Projects::UpdateRemoteMirrorService) do |service|
         expect(service).to receive(:execute).with(remote_mirror, 1).and_raise('Unexpected!')
       end
-      expect { subject.perform(remote_mirror.id, Time.current, 1) }.to raise_error('Unexpected!')
+      expect { worker.perform(remote_mirror.id, Time.current, 1) }.to raise_error('Unexpected!')
 
       lease = Gitlab::ExclusiveLease.new("#{described_class.name}:#{remote_mirror.id}", timeout: 1.second)
 
@@ -70,7 +70,7 @@ RSpec.describe RepositoryUpdateRemoteMirrorWorker, :clean_gitlab_redis_shared_st
     end
 
     it 'retries 3 times for the worker to finish before rescheduling' do
-      expect(subject).to receive(:in_lock).with(
+      expect(worker).to receive(:in_lock).with(
         "#{described_class.name}:#{remote_mirror.id}",
         retries: 3,
         ttl: remote_mirror.max_runtime,
@@ -81,7 +81,20 @@ RSpec.describe RepositoryUpdateRemoteMirrorWorker, :clean_gitlab_redis_shared_st
         .to receive(:perform_in)
         .with(remote_mirror.backoff_delay, remote_mirror.id, scheduled_time, 0)
 
-      subject.perform(remote_mirror.id, scheduled_time)
+      worker.perform(remote_mirror.id, scheduled_time)
+    end
+  end
+
+  describe '#repository_mirroring_blocked?' do
+    subject(:worker) { described_class.new }
+
+    it 'returns false' do
+      # EE replaces this method entirely rather than calling super, so walk
+      # past the override to exercise the worker's own definition.
+      method = described_class.instance_method(:repository_mirroring_blocked?)
+      method = method.super_method until method.owner == described_class
+
+      expect(method.bind_call(worker, remote_mirror.project)).to be(false)
     end
   end
 

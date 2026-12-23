@@ -2,14 +2,14 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Kubernetes::DefaultNamespace do
+RSpec.describe Gitlab::Kubernetes::DefaultNamespace, feature_category: :deployment_management do
   let(:generator) { described_class.new(cluster, project: environment.project) }
 
   describe '#from_environment_name' do
     let(:cluster) { create(:cluster) }
     let(:environment) { create(:environment) }
 
-    subject { generator.from_environment_name(environment.name) }
+    subject(:namespace) { generator.from_environment_name(environment.name) }
 
     it 'generates a slug and passes it to #from_environment_slug' do
       expect(Gitlab::Slug::Environment).to receive(:new)
@@ -20,7 +20,7 @@ RSpec.describe Gitlab::Kubernetes::DefaultNamespace do
         .with(environment.slug)
         .and_return(:mock_namespace)
 
-      expect(subject).to eq :mock_namespace
+      expect(namespace).to eq :mock_namespace
     end
   end
 
@@ -30,7 +30,7 @@ RSpec.describe Gitlab::Kubernetes::DefaultNamespace do
     let(:project) { create(:project, path: "Path-With-Capitals") }
     let(:environment) { create(:environment, project: project) }
 
-    subject { generator.from_environment_slug(environment.slug) }
+    subject(:namespace) { generator.from_environment_slug(environment.slug) }
 
     shared_examples_for 'handles very long project paths' do
       before do
@@ -57,7 +57,7 @@ RSpec.describe Gitlab::Kubernetes::DefaultNamespace do
         let(:platform_namespace) { nil }
 
         it 'constructs a namespace from the project and environment slug' do
-          expect(subject).to eq "path-with-capitals-#{project.id}-#{environment.slug}"
+          expect(namespace).to eq "path-with-capitals-#{project.id}-#{environment.slug}"
         end
 
         it_behaves_like 'handles very long project paths'
@@ -77,7 +77,7 @@ RSpec.describe Gitlab::Kubernetes::DefaultNamespace do
         let(:platform_namespace) { nil }
 
         it 'constructs a namespace from just the project' do
-          expect(subject).to eq "path-with-capitals-#{project.id}"
+          expect(namespace).to eq "path-with-capitals-#{project.id}"
         end
 
         it_behaves_like 'handles very long project paths'

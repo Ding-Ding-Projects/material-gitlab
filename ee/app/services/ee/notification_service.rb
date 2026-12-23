@@ -113,9 +113,8 @@ module EE
       recipients = NotificationRecipients::BuildService
         .build_service_account_recipients(pipeline.project, pipeline.user, status)
 
-      recipients.uniq.map do |user|
-        recipient = user.notification_email_for(pipeline.project.group)
-        mailer.public_send(email_template, pipeline, recipient).deliver_later # rubocop:disable GitlabSecurity/PublicSend -- not a security issue
+      recipients.each do |recipient|
+        mailer.public_send(email_template, pipeline, recipient.notification_email).deliver_later # rubocop:disable GitlabSecurity/PublicSend -- not a security issue
       end
     end
 
@@ -143,6 +142,30 @@ module EE
           rotation_info.secret_name
         ).deliver_later
       end
+    end
+
+    def ai_flow_schedule_deactivated(schedule, cause: :failures)
+      return if schedule.project.emails_disabled?
+
+      # Failure emails keep the two-argument call so jobs enqueued here still run on nodes without `cause`.
+      mail_args = cause == :failures ? [] : [cause]
+
+      owners_and_maintainers_without_invites(schedule.project).preload_users.each do |recipient|
+        next unless Ability.allowed?(recipient.user, :receive_notifications)
+
+        mailer.ai_flow_schedule_deactivated_email(schedule, recipient.user, *mail_args).deliver_later
+      end
+    end
+
+    def ai_flow_schedule_recipients(project)
+      return [] if project.emails_disabled?
+
+      owners_and_maintainers_without_invites(project).preload_users.map(&:user)
+        .select { |user| Ability.allowed?(user, :receive_notifications) }
+    end
+
+    def ai_flow_schedule_quota_exhausted(project, recipient)
+      mailer.ai_flow_schedule_quota_exhausted_email(project, recipient).deliver_later
     end
 
     private

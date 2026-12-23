@@ -4,6 +4,8 @@ module BulkImports
   module Groups
     module Loaders
       class GroupLoader
+        include Gitlab::InternalEventsTracking
+
         TWO_FACTOR_KEY = 'require_two_factor_authentication'
 
         GroupCreationError = Class.new(StandardError)
@@ -16,7 +18,11 @@ module BulkImports
 
           raise(GroupCreationError, 'Path is missing') unless path.present?
           raise(GroupCreationError, 'Destination is not a group') if user_namespace_destination?(destination_namespace)
-          raise(GroupCreationError, 'User not allowed to create group') unless user_can_create_group?(current_user, data)
+
+          unless user_can_create_group?(current_user, data)
+            raise(GroupCreationError, 'User not allowed to create group')
+          end
+
           raise(GroupCreationError, 'Group exists') if group_exists?(organization, destination_namespace, path)
 
           unless two_factor_requirements_met?(current_user, data)
@@ -32,10 +38,16 @@ module BulkImports
 
           context.entity.update!(group: group, organization: nil)
 
+          track_start_group_import(context.entity)
+
           group
         end
 
         private
+
+        def track_start_group_import(entity)
+          track_internal_event('start_group_import', entity.start_group_import_event_attributes)
+        end
 
         def organization_id(organization, destination_namespace, user)
           dest = destination(organization, destination_namespace)

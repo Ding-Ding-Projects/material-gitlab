@@ -10,6 +10,7 @@ import ProjectAvatar from '~/vue_shared/components/project_avatar.vue';
 import TooltipOnTruncate from '~/vue_shared/components/tooltip_on_truncate/tooltip_on_truncate.vue';
 import userProjectsQuery from '~/homepage/graphql/queries/user_projects.query.graphql';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
+import { markHomepageWidgetLoaded } from '~/homepage/utils/performance';
 import {
   EVENT_USER_FOLLOWS_LINK_ON_HOMEPAGE,
   TRACKING_LABEL_PROJECTS,
@@ -21,6 +22,7 @@ Vue.use(VueApollo);
 jest.mock('~/sentry/sentry_browser_wrapper', () => ({
   captureException: jest.fn(),
 }));
+jest.mock('~/homepage/utils/performance');
 
 describe('ProjectsList', () => {
   let wrapper;
@@ -113,12 +115,25 @@ describe('ProjectsList', () => {
       expect(findProjectsList().exists()).toBe(false);
     });
 
+    it('does not mark the quick access widget as loaded while fetching data', () => {
+      createComponent();
+
+      expect(markHomepageWidgetLoaded).not.toHaveBeenCalled();
+    });
+
     it('hides skeleton loaders after data is fetched', async () => {
       createComponent();
       await waitForPromises();
 
       expect(findSkeletonLoaders()).toHaveLength(0);
       expect(findProjectsList().exists()).toBe(true);
+    });
+
+    it('marks the quick access widget as loaded after data is fetched', async () => {
+      createComponent();
+      await waitForPromises();
+
+      expect(markHomepageWidgetLoaded).toHaveBeenCalledWith('homepage-quick-access-loaded');
     });
   });
 
@@ -128,11 +143,11 @@ describe('ProjectsList', () => {
       await waitForPromises();
     });
 
-    it('shows error message when query fails', () => {
+    it('shows error message', () => {
       expect(findErrorMessage().exists()).toBe(true);
     });
 
-    it('captures error with Sentry when query fails', () => {
+    it('captures error with Sentry', () => {
       expect(Sentry.captureException).toHaveBeenCalledWith(
         expect.objectContaining({
           message: 'GraphQL Error',
@@ -143,34 +158,41 @@ describe('ProjectsList', () => {
     it('does not show projects list during error state', () => {
       expect(findProjectsList().exists()).toBe(false);
     });
+
+    it('marks the quick access widget as loaded', () => {
+      expect(markHomepageWidgetLoaded).toHaveBeenCalledWith('homepage-quick-access-loaded');
+    });
   });
 
   describe('empty state and footer message', () => {
-    it('shows empty state when there are no projects', async () => {
-      const emptyResponse = {
-        data: {
-          frecentProjects: [],
-          currentUser: {
-            id: 'gid://gitlab/User/1',
-            starredProjects: {
-              nodes: [],
-            },
-            namespace: {
-              id: 'gid://gitlab/Namespace/1',
-              projects: {
+    describe('when there are no projects', () => {
+      beforeEach(async () => {
+        const emptyResponse = {
+          data: {
+            frecentProjects: [],
+            currentUser: {
+              id: 'gid://gitlab/User/1',
+              starredProjects: {
                 nodes: [],
+              },
+              namespace: {
+                id: 'gid://gitlab/Namespace/1',
+                projects: {
+                  nodes: [],
+                },
               },
             },
           },
-        },
-      };
+        };
+        const emptyQueryHandler = jest.fn().mockResolvedValue(emptyResponse);
+        createComponent({ userProjectsHandler: emptyQueryHandler });
+        await waitForPromises();
+      });
 
-      const emptyQueryHandler = jest.fn().mockResolvedValue(emptyResponse);
-      createComponent({ userProjectsHandler: emptyQueryHandler });
-      await waitForPromises();
-
-      expect(findEmptyState().exists()).toBe(true);
-      expect(findProjectsList().exists()).toBe(false);
+      it('shows empty state', () => {
+        expect(findEmptyState().exists()).toBe(true);
+        expect(findProjectsList().exists()).toBe(false);
+      });
     });
 
     it('does not show footer message during error state', async () => {
@@ -226,56 +248,86 @@ describe('ProjectsList', () => {
   });
 
   describe('project source filtering', () => {
-    it('shows only frecent projects when selectedSources is FRECENT', async () => {
-      createComponent({ selectedSources: ['FRECENT'] });
-      await waitForPromises();
+    describe('when selectedSources is FRECENT', () => {
+      let links;
 
-      const links = findProjectLinks();
-      expect(links).toHaveLength(2);
-      expect(links.at(0).attributes('href')).toBe('/gitlab-org/gitlab');
-      expect(links.at(1).attributes('href')).toBe('/gitlab-org/gitlab-runner');
+      beforeEach(async () => {
+        createComponent({ selectedSources: ['FRECENT'] });
+        await waitForPromises();
+        links = findProjectLinks();
+      });
+
+      it('shows only frecent projects', () => {
+        expect(links).toHaveLength(2);
+        expect(links.at(0).attributes('href')).toBe('/gitlab-org/gitlab');
+        expect(links.at(1).attributes('href')).toBe('/gitlab-org/gitlab-runner');
+      });
     });
 
-    it('shows only starred projects when selectedSources is STARRED', async () => {
-      createComponent({ selectedSources: ['STARRED'] });
-      await waitForPromises();
+    describe('when selectedSources is STARRED', () => {
+      let links;
 
-      const links = findProjectLinks();
-      expect(links).toHaveLength(1);
-      expect(links.at(0).attributes('href')).toBe('/gitlab-org/gitaly');
+      beforeEach(async () => {
+        createComponent({ selectedSources: ['STARRED'] });
+        await waitForPromises();
+        links = findProjectLinks();
+      });
+
+      it('shows only starred projects', () => {
+        expect(links).toHaveLength(1);
+        expect(links.at(0).attributes('href')).toBe('/gitlab-org/gitaly');
+      });
     });
 
-    it('shows only personal projects when selectedSources is PERSONAL', async () => {
-      createComponent({ selectedSources: ['PERSONAL'] });
-      await waitForPromises();
+    describe('when selectedSources is PERSONAL', () => {
+      let links;
 
-      const links = findProjectLinks();
-      expect(links).toHaveLength(1);
-      expect(links.at(0).attributes('href')).toBe('/john/myproject');
-      expect(userProjectsQuerySuccessHandler).toHaveBeenCalledWith(
-        expect.objectContaining({
-          includePersonal: true,
-          includeFrecent: false,
-          includeStarred: false,
-          includeCurrentUser: true,
-        }),
-      );
+      beforeEach(async () => {
+        createComponent({ selectedSources: ['PERSONAL'] });
+        await waitForPromises();
+        links = findProjectLinks();
+      });
+
+      it('shows only personal projects', () => {
+        expect(links).toHaveLength(1);
+        expect(links.at(0).attributes('href')).toBe('/john/myproject');
+        expect(userProjectsQuerySuccessHandler).toHaveBeenCalledWith(
+          expect.objectContaining({
+            includePersonal: true,
+            includeFrecent: false,
+            includeStarred: false,
+            includeCurrentUser: true,
+          }),
+        );
+      });
     });
 
-    it('shows frecent, starred, and personal projects when all are selected', async () => {
-      createComponent({ selectedSources: ['FRECENT', 'STARRED', 'PERSONAL'] });
-      await waitForPromises();
+    describe('when all are selected', () => {
+      let links;
 
-      const links = findProjectLinks();
-      expect(links).toHaveLength(4);
+      beforeEach(async () => {
+        createComponent({ selectedSources: ['FRECENT', 'STARRED', 'PERSONAL'] });
+        await waitForPromises();
+        links = findProjectLinks();
+      });
+
+      it('shows frecent, starred, and personal projects', () => {
+        expect(links).toHaveLength(4);
+      });
     });
 
-    it('shows both frecent and starred projects when both are selected', async () => {
-      createComponent({ selectedSources: ['FRECENT', 'STARRED'] });
-      await waitForPromises();
+    describe('when both are selected', () => {
+      let links;
 
-      const links = findProjectLinks();
-      expect(links).toHaveLength(3);
+      beforeEach(async () => {
+        createComponent({ selectedSources: ['FRECENT', 'STARRED'] });
+        await waitForPromises();
+        links = findProjectLinks();
+      });
+
+      it('shows both frecent and starred projects', () => {
+        expect(links).toHaveLength(3);
+      });
     });
   });
 
@@ -312,66 +364,72 @@ describe('ProjectsList', () => {
   });
 
   describe('deduplication logic', () => {
-    it('removes duplicate projects when same project appears in both sources', async () => {
-      const deduplicateHandler = jest.fn().mockResolvedValue({
-        data: {
-          ...mockUserProjectsResponse.data,
-          currentUser: {
-            ...mockUserProjectsResponse.data.currentUser,
-            starredProjects: {
-              nodes: [
-                mockUserProjectsResponse.data.frecentProjects[0], // Duplicate
-                mockUserProjectsResponse.data.currentUser.starredProjects.nodes[0],
-              ],
-            },
-          },
-        },
-      });
-
-      createComponent({
-        userProjectsHandler: deduplicateHandler,
-        selectedSources: ['FRECENT', 'STARRED'],
-      });
-      await waitForPromises();
-
-      expect(findProjectLinks()).toHaveLength(3);
-    });
-
-    it('removes duplicate projects when same project appears across all sources', async () => {
-      const deduplicateHandler = jest.fn().mockResolvedValue({
-        data: {
-          frecentProjects: [
-            mockUserProjectsResponse.data.frecentProjects[0],
-            mockUserProjectsResponse.data.frecentProjects[1],
-          ],
-          currentUser: {
-            id: 'gid://gitlab/User/1',
-            starredProjects: {
-              nodes: [
-                mockUserProjectsResponse.data.frecentProjects[0], // Duplicate
-                mockUserProjectsResponse.data.currentUser.starredProjects.nodes[0],
-              ],
-            },
-            namespace: {
-              id: 'gid://gitlab/Namespace/1',
-              projects: {
+    describe('when same project appears in both sources', () => {
+      beforeEach(async () => {
+        const deduplicateHandler = jest.fn().mockResolvedValue({
+          data: {
+            ...mockUserProjectsResponse.data,
+            currentUser: {
+              ...mockUserProjectsResponse.data.currentUser,
+              starredProjects: {
                 nodes: [
                   mockUserProjectsResponse.data.frecentProjects[0], // Duplicate
-                  mockUserProjectsResponse.data.currentUser.namespace.projects.nodes[0],
+                  mockUserProjectsResponse.data.currentUser.starredProjects.nodes[0],
                 ],
               },
             },
           },
-        },
+        });
+        createComponent({
+          userProjectsHandler: deduplicateHandler,
+          selectedSources: ['FRECENT', 'STARRED'],
+        });
+        await waitForPromises();
       });
 
-      createComponent({
-        userProjectsHandler: deduplicateHandler,
-        selectedSources: ['FRECENT', 'STARRED', 'PERSONAL'],
+      it('removes duplicate projects', () => {
+        expect(findProjectLinks()).toHaveLength(3);
       });
-      await waitForPromises();
+    });
 
-      expect(findProjectLinks()).toHaveLength(4);
+    describe('when same project appears across all sources', () => {
+      beforeEach(async () => {
+        const deduplicateHandler = jest.fn().mockResolvedValue({
+          data: {
+            frecentProjects: [
+              mockUserProjectsResponse.data.frecentProjects[0],
+              mockUserProjectsResponse.data.frecentProjects[1],
+            ],
+            currentUser: {
+              id: 'gid://gitlab/User/1',
+              starredProjects: {
+                nodes: [
+                  mockUserProjectsResponse.data.frecentProjects[0], // Duplicate
+                  mockUserProjectsResponse.data.currentUser.starredProjects.nodes[0],
+                ],
+              },
+              namespace: {
+                id: 'gid://gitlab/Namespace/1',
+                projects: {
+                  nodes: [
+                    mockUserProjectsResponse.data.frecentProjects[0], // Duplicate
+                    mockUserProjectsResponse.data.currentUser.namespace.projects.nodes[0],
+                  ],
+                },
+              },
+            },
+          },
+        });
+        createComponent({
+          userProjectsHandler: deduplicateHandler,
+          selectedSources: ['FRECENT', 'STARRED', 'PERSONAL'],
+        });
+        await waitForPromises();
+      });
+
+      it('removes duplicate projects', () => {
+        expect(findProjectLinks()).toHaveLength(4);
+      });
     });
   });
 

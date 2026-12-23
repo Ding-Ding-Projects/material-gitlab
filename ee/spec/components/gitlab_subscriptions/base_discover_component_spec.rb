@@ -74,7 +74,7 @@ RSpec.describe GitlabSubscriptions::BaseDiscoverComponent, :aggregate_failures, 
       let(:no_method_name) { nil }
 
       it 'does not render hero tagline section by default' do
-        expect(component).not_to have_css('[data-testid="hero-tagline-text"]')
+        expect(component).to have_no_css('[data-testid="hero-tagline-text"]')
       end
 
       it 'renders hero tagline text when implementation returns a value' do
@@ -89,54 +89,12 @@ RSpec.describe GitlabSubscriptions::BaseDiscoverComponent, :aggregate_failures, 
       end
     end
 
-    context 'when core_section_two_card_collection is not empty' do
+    context 'with buy_now_link' do
       let(:no_method_name) { nil }
 
-      it 'renders another row of feature cards' do
-        allow_next_instance_of(test_discover_class) do |instance|
-          allow(instance).to receive(:core_section_two_card_collection).and_return(
-            [
-              {
-                header: 'Feature A',
-                body: 'This is feature A'
-              },
-              {
-                header: 'Feature B',
-                body: 'This is feature B'
-              }
-            ]
-          )
-        end
-
-        expect(component).to have_css('[data-testid="core-2-entry"]', count: 2)
-      end
-    end
-
-    context 'with buy_now_url' do
-      let(:no_method_name) { nil }
-
-      it 'renders the bare buy_now_link when buy_now_ref_source is nil' do
-        expect(component).to have_link('Buy now', href: 'some/link')
-      end
-
-      it 'buy_now_url returns nil when buy_now_link is blank' do
-        allow_next_instance_of(test_discover_class) do |instance|
-          allow(instance).to receive(:buy_now_link).and_return(nil)
-          expect(instance.send(:buy_now_url)).to be_nil
-        end
-        component
-      end
-
-      context 'when buy_now_ref_source is present' do
-        before do
-          allow_next_instance_of(test_discover_class) do |instance|
-            allow(instance).to receive(:buy_now_ref_source).and_return('some_source')
-          end
-        end
-
-        it 'appends ref_source query param to the link' do
-          expect(component).to have_link('Buy now', href: /ref_source=some_source/)
-        end
+      it 'renders the Buy now links' do
+        expect(component).to have_css('[data-testid="buy-now-top"][href="some/link"]')
+        expect(component).to have_css('[data-testid="buy-now-bottom"][href="some/link"]')
       end
 
       context 'when buy_now_link is blank' do
@@ -147,7 +105,7 @@ RSpec.describe GitlabSubscriptions::BaseDiscoverComponent, :aggregate_failures, 
         end
 
         it 'does not render a Buy now link' do
-          expect(component).not_to have_link('Buy now')
+          expect(component).to have_no_link('Buy now')
         end
       end
     end

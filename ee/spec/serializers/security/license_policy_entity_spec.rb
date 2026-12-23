@@ -11,9 +11,17 @@ RSpec.describe Security::LicensePolicyEntity, feature_category: :software_compos
     subject { entity.as_json }
 
     specify { expect(subject[:name]).to eql(policy.name) }
-    specify { expect(subject[:classification]).to eql({ id: policy.id, name: policy.name, approval_status: policy.approval_status }) }
+    specify { expect(subject[:classification]).to eql({ id: policy.id, name: policy.name, approval_status: policy.approval_status, reason: nil }) }
     specify { expect(subject[:dependencies]).to match_array([{ name: 'rails', package_manager: 'bundler', version: '6.0.3.4', blob_path: './Gemfile.lock' }]) }
     specify { expect(subject[:count]).to be(1) }
     specify { expect(subject[:url]).to eql(license.url) }
+
+    context 'when the policy has a classification_reason' do
+      let(:entity) do
+        described_class.new(SCA::LicensePolicy.new(license, policy, classification_reason: :license_types_unknown_fallback))
+      end
+
+      specify { expect(subject[:classification][:reason]).to eq(:license_types_unknown_fallback) }
+    end
   end
 end

@@ -7,7 +7,7 @@ import {
 
 function actionType(action) {
   let type;
-  if (action.removed === undefined && action.added === undefined) {
+  if (!action.removed && !action.added) {
     type = LINE_TYPES.NORMAL;
   } else if (action.removed) {
     type = LINE_TYPES.REMOVED;

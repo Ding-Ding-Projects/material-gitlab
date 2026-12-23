@@ -9,7 +9,7 @@ RSpec.describe Gitlab::Redis::Boolean do
   let(:label_section) { "#{described_class::LABEL}#{described_class::DELIMITER}" }
 
   describe "#to_s" do
-    subject { redis_boolean.to_s }
+    subject(:string_value) { redis_boolean.to_s }
 
     context "true" do
       let(:bool) { true }
@@ -25,7 +25,7 @@ RSpec.describe Gitlab::Redis::Boolean do
   end
 
   describe ".encode" do
-    subject { redis_boolean.class.encode(bool) }
+    subject(:encode) { redis_boolean.class.encode(bool) }
 
     context "true" do
       let(:bool) { true }
@@ -41,7 +41,7 @@ RSpec.describe Gitlab::Redis::Boolean do
   end
 
   describe ".decode" do
-    subject { redis_boolean.class.decode(str) }
+    subject(:decode) { redis_boolean.class.decode(str) }
 
     context "valid encoded bool" do
       let(:str) { "#{label_section}#{bool_str}" }
@@ -63,7 +63,7 @@ RSpec.describe Gitlab::Redis::Boolean do
       let(:str) { "#{label_section}whoops" }
 
       it "raises an error" do
-        expect { subject }.to raise_error(described_class::NotAnEncodedBooleanStringError)
+        expect { decode }.to raise_error(described_class::NotAnEncodedBooleanStringError)
       end
     end
 
@@ -71,13 +71,13 @@ RSpec.describe Gitlab::Redis::Boolean do
       let(:str) { "whoops" }
 
       it "raises an error" do
-        expect { subject }.to raise_error(described_class::NotAnEncodedBooleanStringError)
+        expect { decode }.to raise_error(described_class::NotAnEncodedBooleanStringError)
       end
     end
   end
 
   describe ".true?" do
-    subject { redis_boolean.class.true?(str) }
+    subject(:true_check) { redis_boolean.class.true?(str) }
 
     context "valid encoded bool" do
       let(:str) { "#{label_section}#{bool_str}" }
@@ -99,7 +99,7 @@ RSpec.describe Gitlab::Redis::Boolean do
       let(:str) { "#{label_section}whoops" }
 
       it "raises an error" do
-        expect { subject }.to raise_error(described_class::NotAnEncodedBooleanStringError)
+        expect { true_check }.to raise_error(described_class::NotAnEncodedBooleanStringError)
       end
     end
 
@@ -107,13 +107,13 @@ RSpec.describe Gitlab::Redis::Boolean do
       let(:str) { "whoops" }
 
       it "raises an error" do
-        expect { subject }.to raise_error(described_class::NotAnEncodedBooleanStringError)
+        expect { true_check }.to raise_error(described_class::NotAnEncodedBooleanStringError)
       end
     end
   end
 
   describe ".false?" do
-    subject { redis_boolean.class.false?(str) }
+    subject(:false_check) { redis_boolean.class.false?(str) }
 
     context "valid encoded bool" do
       let(:str) { "#{label_section}#{bool_str}" }
@@ -135,7 +135,7 @@ RSpec.describe Gitlab::Redis::Boolean do
       let(:str) { "#{label_section}whoops" }
 
       it "raises an error" do
-        expect { subject }.to raise_error(described_class::NotAnEncodedBooleanStringError)
+        expect { false_check }.to raise_error(described_class::NotAnEncodedBooleanStringError)
       end
     end
 
@@ -143,7 +143,7 @@ RSpec.describe Gitlab::Redis::Boolean do
       let(:str) { "whoops" }
 
       it "raises an error" do
-        expect { subject }.to raise_error(described_class::NotAnEncodedBooleanStringError)
+        expect { false_check }.to raise_error(described_class::NotAnEncodedBooleanStringError)
       end
     end
   end

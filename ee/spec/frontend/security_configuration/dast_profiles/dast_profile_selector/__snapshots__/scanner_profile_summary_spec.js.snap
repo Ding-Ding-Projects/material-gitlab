@@ -20,6 +20,7 @@ exports[`DastScannerProfileSummary renders properly 1`] = `
       class="gl-flex gl-gap-x-3"
     >
       <gl-button-stub
+        accessibledisabled="true"
         aria-label="Edit %{profileType} profile"
         buttontextclasses=""
         category="primary"

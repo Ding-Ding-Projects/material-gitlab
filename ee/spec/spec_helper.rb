@@ -6,8 +6,23 @@ Dir[Rails.root.join("ee/spec/support/helpers/*.rb")].each { |f| require f }
 Dir[Rails.root.join("ee/spec/support/shared_contexts/*.rb")].each { |f| require f }
 Dir[Rails.root.join("ee/spec/support/shared_examples/*.rb")].each { |f| require f }
 Dir[Rails.root.join("ee/spec/support/**/*.rb")].each { |f| require f }
+Dir[Rails.root.join("domains/*/ee/spec/support/helpers/*.rb")].each { |f| require f }
+Dir[Rails.root.join("domains/*/ee/spec/support/shared_contexts/*.rb")].each { |f| require f }
+Dir[Rails.root.join("domains/*/ee/spec/support/shared_examples/*.rb")].each { |f| require f }
+Dir[Rails.root.join("domains/*/ee/spec/support/**/*.rb")].each { |f| require f }
 
 RSpec.configure do |config|
+  # Same race as the Geo proxy exclusion in spec/spec_helper.rb, different
+  # caller: duo-workflow-service calls back into the API on its own schedule, so
+  # a callback for a workflow left over from the previous example can land
+  # between `sign_in` and `visit` and consume the one-shot Warden login.
+  #
+  # Deferred to :suite because `Warden.asset_paths` only exists once something
+  # has put Warden in test mode, which happens after this file is loaded.
+  config.before(:suite) do
+    ::Warden.asset_paths << %r{^/api/v4/ai/duo_workflows/} << %r{^/api/v4/mcp$}
+  end
+
   config.include EE::LicenseHelpers
 
   include StubSaasFeatures
@@ -83,6 +98,18 @@ RSpec.configure do |config|
       # Model/Table extraction will span multiple MRs and milestones, will remove this when we're
       # close to finished. See https://gitlab.com/groups/gitlab-org/-/epics/17390 for refactor plan.
       stub_feature_flags(extract_admin_roles_from_member_roles: false)
+
+      # Grants Orbit access as if every gated group had the orbit_promo add-on, so specs opt in.
+      stub_feature_flags(orbit_gitlab_com_access_override: false)
+
+      # Grants paid Secrets Manager access without asking CustomersDot, so specs opt in.
+      stub_feature_flags(secrets_manager_gitlab_com_access_override: false)
+
+      # Break-glass that lets undecided policy evaluations through, so specs opt in.
+      stub_feature_flags(policy_engine_fail_open_on_undecided_evaluation: false)
+
+      # Routes DAP workloads to the gitlab--duo--large fleet for a few projects, so specs opt in.
+      stub_feature_flags(large_workload_tag_for_dap: false)
     end
   end
 

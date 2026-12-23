@@ -1,3 +1,4 @@
+# @feature_category: team_planning
 query milestone($id: MilestoneID!) {
   milestone(id: $id) {
     id

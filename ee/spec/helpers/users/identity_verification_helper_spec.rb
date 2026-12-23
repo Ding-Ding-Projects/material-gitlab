@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe Users::IdentityVerificationHelper, feature_category: :instance_resiliency do
   using RSpec::Parameterized::TableSyntax
 
-  let_it_be_with_reload(:user) { create(:user) }
+  let(:user) { build_stubbed(:user) }
 
   describe '#*identity_verification_data' do
     let(:request_double) { instance_double(ActionDispatch::Request) }
@@ -20,7 +20,6 @@ RSpec.describe Users::IdentityVerificationHelper, feature_category: :instance_re
         phone_send_code_path: send_phone_verification_code_signup_identity_verification_path,
         phone_verify_code_path: verify_phone_verification_code_signup_identity_verification_path,
         credit_card_verify_path: verify_credit_card_signup_identity_verification_path,
-        email_verification_message: "Unverified accounts are deleted after 7 days.",
         credit_card_verify_captcha_path: verify_credit_card_captcha_signup_identity_verification_path
       }
     end
@@ -33,7 +32,6 @@ RSpec.describe Users::IdentityVerificationHelper, feature_category: :instance_re
         phone_send_code_path: send_phone_verification_code_identity_verification_path,
         phone_verify_code_path: verify_phone_verification_code_identity_verification_path,
         credit_card_verify_path: verify_credit_card_identity_verification_path,
-        email_verification_message: "Unverified accounts are deleted after 7 days.",
         credit_card_verify_captcha_path: verify_credit_card_captcha_identity_verification_path
       }
     end
@@ -82,18 +80,16 @@ RSpec.describe Users::IdentityVerificationHelper, feature_category: :instance_re
       let(:mock_offer_phone_number_exemption) { true }
 
       before do
-        allow(user).to receive(:required_identity_verification_methods).and_return(
-          mock_required_identity_verification_methods
-        )
-        allow(user).to receive(:identity_verification_state).and_return(
-          mock_identity_verification_state
-        )
-        allow(user).to receive(:offer_phone_number_exemption?).and_return(
-          mock_offer_phone_number_exemption
+        allow(user).to receive_messages(
+          required_identity_verification_methods: mock_required_identity_verification_methods,
+          identity_verification_state: mock_identity_verification_state,
+          offer_phone_number_exemption?: mock_offer_phone_number_exemption
         )
 
-        allow(::AntiAbuse::IdentityVerification::Settings).to receive(:arkose_public_api_key).and_return('api-key')
-        allow(::AntiAbuse::IdentityVerification::Settings).to receive(:arkose_labs_domain).and_return('domain')
+        allow(::AntiAbuse::IdentityVerification::Settings).to receive_messages(
+          arkose_public_api_key: 'api-key',
+          arkose_labs_domain: 'domain'
+        )
 
         allow(helper).to receive(:request).and_return(request_double)
         allow_next_instance_of(Arkose::DataExchangePayload, request_double,
@@ -116,7 +112,7 @@ RSpec.describe Users::IdentityVerificationHelper, feature_category: :instance_re
       end
 
       context 'when phone number for user exists' do
-        let_it_be(:record) { create(:phone_number_validation, user: user) }
+        let(:record) { build_stubbed(:phone_number_validation, user: user) }
 
         it 'returns the expected data' do
           phone_number_data = {

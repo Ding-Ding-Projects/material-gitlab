@@ -1,3 +1,4 @@
+import { visitUrlWithAlerts } from '@gitlab/frontend-utils';
 import { GlLoadingIcon, GlEmptyState, GlSprintf, GlButton } from '@gitlab/ui';
 import MetricsDetails from 'ee/metrics/details/metrics_details.vue';
 import RelatedTraces from 'ee/metrics/details/related_traces.vue';
@@ -26,6 +27,10 @@ import { uploadMetricsSnapshot } from 'ee/metrics/details/metrics_snapshot';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import { logError } from '~/lib/logger';
 
+jest.mock('@gitlab/frontend-utils', () => ({
+  ...jest.requireActual('@gitlab/frontend-utils'),
+  visitUrlWithAlerts: jest.fn(),
+}));
 jest.mock('ee/metrics/details/metrics_snapshot');
 
 jest.mock('~/alert');
@@ -356,22 +361,30 @@ describe('MetricsDetails', () => {
       beforeEach(() => {
         abortSpy = jest.spyOn(AbortController.prototype, 'abort');
       });
-      it('does not abort the api call when canceled if a search was not initiated', () => {
-        findFilteredSearch().vm.$emit('cancel');
 
-        expect(abortSpy).not.toHaveBeenCalled();
-      });
-
-      it('aborts the api call when canceled if a search was initiated', () => {
-        findFilteredSearch().vm.$emit('submit', {
-          attributes: [],
+      describe('when canceled if a search was not initiated', () => {
+        beforeEach(() => {
+          findFilteredSearch().vm.$emit('cancel');
         });
 
-        expect(abortSpy).not.toHaveBeenCalled();
+        it('does not abort the api call', () => {
+          expect(abortSpy).not.toHaveBeenCalled();
+        });
+      });
 
-        findFilteredSearch().vm.$emit('cancel');
+      describe('when canceled if a search was initiated', () => {
+        it('aborts the api call', () => {
+          // The submit stays in the test: the abort only applies while the request is pending.
+          findFilteredSearch().vm.$emit('submit', {
+            attributes: [],
+          });
 
-        expect(abortSpy).toHaveBeenCalled();
+          expect(abortSpy).not.toHaveBeenCalled();
+
+          findFilteredSearch().vm.$emit('cancel');
+
+          expect(abortSpy).toHaveBeenCalled();
+        });
       });
 
       describe('when cancelled', () => {
@@ -533,7 +546,7 @@ describe('MetricsDetails', () => {
     expect(findChart().props('chartInteractive')).toBe(true);
   });
 
-  it('sets the datapoints when the chart emits selected', async () => {
+  describe('when the chart emits selected', () => {
     const dataPoints = [
       {
         seriesName: 'Something',
@@ -544,9 +557,13 @@ describe('MetricsDetails', () => {
       },
     ];
 
-    await findChart().vm.$emit('selected', dataPoints);
+    beforeEach(async () => {
+      await findChart().vm.$emit('selected', dataPoints);
+    });
 
-    expect(findRelatedTraces().props()).toMatchObject({ dataPoints });
+    it('sets the datapoints', () => {
+      expect(findRelatedTraces().props()).toMatchObject({ dataPoints });
+    });
   });
 
   it('renders a line chart by default', () => {
@@ -579,11 +596,10 @@ describe('MetricsDetails', () => {
     };
 
     let visitUrlMock;
-    let visitUrlWithAlertsMock;
 
     beforeEach(() => {
       visitUrlMock = jest.spyOn(urlUtility, 'visitUrl').mockReturnValue({});
-      visitUrlWithAlertsMock = jest.spyOn(urlUtility, 'visitUrlWithAlerts').mockReturnValue({});
+      visitUrlWithAlerts.mockClear();
       uploadMetricsSnapshot.mockResolvedValue('http://test.host/share/url');
     });
 
@@ -611,8 +627,10 @@ describe('MetricsDetails', () => {
         );
       });
 
-      it('does not add the loading icon to the create issue button when done uploading the snapshot', () => {
-        expect(findButton().props('loading')).toBe(false);
+      describe('when done uploading the snapshot', () => {
+        it('does not add the loading icon to the create issue button', () => {
+          expect(findButton().props('loading')).toBe(false);
+        });
       });
 
       it('appends the share url to the create issue params if uploadMetricsSnapshot succeeds', () => {
@@ -660,7 +678,7 @@ describe('MetricsDetails', () => {
 
       expect(logError).toHaveBeenCalledWith('Unexpected error while uploading image', mockError);
       expect(Sentry.captureException).toHaveBeenCalledWith(mockError);
-      expect(visitUrlWithAlertsMock).toHaveBeenCalledWith(
+      expect(visitUrlWithAlerts).toHaveBeenCalledWith(
         `${createIssueUrl}?observability_metric_details=${encodeURIComponent(
           JSON.stringify(metricsDetails),
         )}&${encodeURIComponent('issue[confidential]')}=true`,

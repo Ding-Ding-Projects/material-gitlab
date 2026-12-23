@@ -56,14 +56,14 @@ RSpec.describe Ci::Refs::EnqueuePipelinesToUnlockService, :unlock_pipelines, :cl
           expect { execute }
             .to change { pipeline_ids_waiting_to_be_unlocked }
             .from([])
-            .to([
+            .to(match_array([
               old_locked_pipeline_1.id,
               old_locked_pipeline_2.id,
               old_locked_pipeline_3.id,
               old_locked_pipeline_3_child.id,
               old_locked_pipeline_5.id,
               old_locked_pipeline_5_child.id
-            ])
+            ]))
 
           expect(execute).to include(
             status: :success,
@@ -80,7 +80,7 @@ RSpec.describe Ci::Refs::EnqueuePipelinesToUnlockService, :unlock_pipelines, :cl
           expect { execute }
             .to change { pipeline_ids_waiting_to_be_unlocked }
             .from([])
-            .to([
+            .to(match_array([
               old_locked_pipeline_1.id,
               old_locked_pipeline_2.id,
               old_locked_pipeline_3.id,
@@ -92,7 +92,7 @@ RSpec.describe Ci::Refs::EnqueuePipelinesToUnlockService, :unlock_pipelines, :cl
               pipeline.id,
               child_pipeline.id,
               newer_pipeline.id
-            ])
+            ]))
 
           expect(execute).to include(
             status: :success,
@@ -103,16 +103,13 @@ RSpec.describe Ci::Refs::EnqueuePipelinesToUnlockService, :unlock_pipelines, :cl
       end
     end
 
-    context 'when ref is a tag', quarantine: 'https://gitlab.com/gitlab-org/gitlab/-/issues/451377' do
+    context 'when ref is a tag' do
       let_it_be(:target_ref) { ci_ref_tag }
 
       it_behaves_like 'unlocking pipelines'
     end
 
-    # Quarantining this spec as well, as when we quarantined the one above,
-    # this one started failing in the merge request:
-    #   https://gitlab.com/gitlab-org/gitlab/-/jobs/7424531351#L505
-    context 'when ref is a branch', quarantine: 'https://gitlab.com/gitlab-org/gitlab/-/issues/451377' do
+    context 'when ref is a branch' do
       let_it_be(:target_ref) { ci_ref_branch }
 
       it_behaves_like 'unlocking pipelines'

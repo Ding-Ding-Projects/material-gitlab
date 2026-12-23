@@ -71,6 +71,19 @@ describe('Repository URL utilities', () => {
       expect(encodeRepositoryPath('#/path')).toBe('%23/path');
     });
 
+    it.each([
+      ['feature/a', 'feature/a'],
+      ['feature/100%', 'feature/100%25'],
+      ['feature/#1', 'feature/%231'],
+      ['feature/a+b', 'feature/a+b'],
+      ['feat(x)', 'feat(x)'],
+      ['release-1.0', 'release-1.0'],
+      ['tag@1', 'tag@1'],
+      ['a&b', 'a&b'],
+    ])('encodes valid ref %s as %s', (ref, expected) => {
+      expect(encodeRepositoryPath(ref)).toBe(expected);
+    });
+
     it('works consistently with encodeURI for non-hash characters', () => {
       const testPaths = ['simple/path', 'path with spaces', 'file$name', 'path(1)/file[2].txt'];
 
@@ -103,15 +116,24 @@ describe('Repository URL utilities', () => {
       expect(result.searchParams.get('ref_type')).toBe('branch');
     });
 
-    it('generates correct URL when path is empty', () => {
-      const historyLink = '/-/commits';
-      const path = '';
-      const refType = 'tag';
+    describe('when path is empty', () => {
+      let result;
 
-      const result = generateHistoryUrl(historyLink, path, refType);
+      beforeEach(() => {
+        const historyLink = '/-/commits';
 
-      expect(result.pathname).toBe('/-/commits');
-      expect(result.searchParams.get('ref_type')).toBe('tag');
+        const path = '';
+
+        const refType = 'tag';
+
+        result = generateHistoryUrl(historyLink, path, refType);
+      });
+
+      it('generates correct URL', () => {
+        expect(result.pathname).toBe('/-/commits');
+
+        expect(result.searchParams.get('ref_type')).toBe('tag');
+      });
     });
 
     it('escapes special characters in path', () => {
@@ -125,15 +147,25 @@ describe('Repository URL utilities', () => {
       expect(result.searchParams.get('ref_type')).toBe('branch');
     });
 
-    it('skips refType when is undefined', () => {
-      const historyLink = '/-/commits';
-      const path = 'path/to/file.js';
-      const refType = undefined;
+    describe('when refType is undefined', () => {
+      let path;
+      let result;
 
-      const result = generateHistoryUrl(historyLink, path, refType);
+      beforeEach(() => {
+        const historyLink = '/-/commits';
 
-      expect(result.pathname).toBe('/-/commits/path/to/file.js');
-      expect(result.searchParams.get('ref_type')).toBe(null);
+        path = 'path/to/file.js';
+
+        const refType = undefined;
+
+        result = generateHistoryUrl(historyLink, path, refType);
+      });
+
+      it('skips refType', () => {
+        expect(result.pathname).toBe('/-/commits/path/to/file.js');
+
+        expect(result.searchParams.get('ref_type')).toBe(null);
+      });
     });
 
     it('does not assign refType twice if it is already present', () => {
@@ -147,15 +179,24 @@ describe('Repository URL utilities', () => {
       expect(result.searchParams.get('ref_type')).toBe('branch');
     });
 
-    it('returns URL without trailing slash when path is root (/)', () => {
-      const historyLink = '/-/commits';
-      const path = '/';
-      const refType = 'branch';
+    describe('when path is root (/)', () => {
+      let result;
 
-      const result = generateHistoryUrl(historyLink, path, refType);
+      beforeEach(() => {
+        const historyLink = '/-/commits';
 
-      expect(result.pathname).toBe('/-/commits');
-      expect(result.searchParams.get('ref_type')).toBe('branch');
+        const path = '/';
+
+        const refType = 'branch';
+
+        result = generateHistoryUrl(historyLink, path, refType);
+      });
+
+      it('returns URL without trailing slash', () => {
+        expect(result.pathname).toBe('/-/commits');
+
+        expect(result.searchParams.get('ref_type')).toBe('branch');
+      });
     });
   });
 });

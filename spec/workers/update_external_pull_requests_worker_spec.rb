@@ -25,7 +25,7 @@ RSpec.describe UpdateExternalPullRequestsWorker, feature_category: :continuous_i
         target_branch: 'develop')
     end
 
-    subject { worker.perform(project.id, user.id, ref) }
+    subject(:perform) { worker.perform(project.id, user.id, ref) }
 
     context 'when ref is a branch' do
       let(:ref) { 'refs/heads/feature-1' }
@@ -38,7 +38,7 @@ RSpec.describe UpdateExternalPullRequestsWorker, feature_category: :continuous_i
           .twice
         expect(create_pipeline_service).to receive(:execute).twice
 
-        subject
+        perform
       end
     end
 
@@ -48,7 +48,7 @@ RSpec.describe UpdateExternalPullRequestsWorker, feature_category: :continuous_i
       it 'does nothing' do
         expect(Ci::ExternalPullRequests::CreatePipelineService).not_to receive(:new)
 
-        subject
+        perform
       end
     end
   end

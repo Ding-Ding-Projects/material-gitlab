@@ -23,8 +23,7 @@ describe('StickyHeader component', () => {
   const findImportedBadge = () => wrapper.findComponent(ImportedBadge);
   const findLockedBadge = () => wrapper.findComponent(LockedBadge);
   const findTitle = () => wrapper.findComponent(GlLink);
-  const findClosedStatusLink = () =>
-    wrapper.find('[data-testid="sticky-header-closed-status-link"');
+  const findClosedStatusLink = () => wrapper.findByTestId('sticky-header-closed-status-link');
   const findIssuableHeader = () => wrapper.findComponent(StickyHeader);
 
   const createComponent = (props = {}) => {
@@ -47,7 +46,7 @@ describe('StickyHeader component', () => {
     });
   };
 
-  it.each`
+  describe.each`
     issuableType     | issuableState    | statusIcon
     ${TYPE_INCIDENT} | ${STATUS_OPEN}   | ${'issue-open-m'}
     ${TYPE_INCIDENT} | ${STATUS_CLOSED} | ${'issue-close'}
@@ -56,11 +55,15 @@ describe('StickyHeader component', () => {
     ${TYPE_EPIC}     | ${STATUS_OPEN}   | ${'issue-open-m'}
     ${TYPE_EPIC}     | ${STATUS_CLOSED} | ${'issue-close'}
   `(
-    'shows with state icon "$statusIcon" for $issuableType when status is $issuableState',
+    'for $issuableType when status is $issuableState',
     ({ issuableType, issuableState, statusIcon }) => {
-      createComponent({ issuableType, issuableState });
+      beforeEach(() => {
+        createComponent({ issuableType, issuableState });
+      });
 
-      expect(wrapper.findComponent(GlBadge).props('icon')).toBe(statusIcon);
+      it(`shows with state icon "${statusIcon}"`, () => {
+        expect(wrapper.findComponent(GlBadge).props('icon')).toBe(statusIcon);
+      });
     },
   );
 

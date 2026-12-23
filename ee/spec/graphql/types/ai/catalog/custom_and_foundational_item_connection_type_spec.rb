@@ -2,13 +2,11 @@
 
 require 'spec_helper'
 
-RSpec.describe Types::Ai::Catalog::CustomAndFoundationalItemConnectionType, :with_current_organization, feature_category: :workflow_catalog do
+RSpec.describe Types::Ai::Catalog::CustomAndFoundationalItemConnectionType, :with_current_organization, feature_category: :ai_catalog_curation do
   include Ai::Catalog::TestHelpers
 
   let_it_be(:project) { create(:project) }
   let_it_be(:ai_catalog_item) { create(:ai_catalog_agent, :public) }
-
-  let(:args) { {} }
 
   let(:query) do
     %(

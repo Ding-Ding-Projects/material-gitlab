@@ -12,7 +12,6 @@ import {
 import updateWorkItemCustomFieldsMutation from 'ee/work_items/graphql/update_work_item_custom_fields.mutation.graphql';
 import WorkItemSidebarDropdownWidget from '~/work_items/components/shared/work_item_sidebar_dropdown_widget.vue';
 import customFieldSelectOptionsQuery from 'ee/work_items/graphql/work_item_custom_field_select_options.query.graphql';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 
 export default {
   name: 'WorkItemCustomFieldsSingleSelect',
@@ -23,7 +22,6 @@ export default {
   directives: {
     GlTooltip: GlTooltipDirective,
   },
-  mixins: [glFeatureFlagsMixin()],
   inject: ['issuesListPath', 'epicsListPath', 'getWorkItemTypeConfiguration'],
   props: {
     workItemId: {
@@ -65,6 +63,13 @@ export default {
     customFieldName() {
       return this.customField.customField?.name;
     },
+    savedOptionsKey() {
+      // A string, so an update with the same options does not trigger the watcher.
+      if (!this.isValueValid) return '';
+      return (this.customField.selectedOptions ?? [])
+        .map(({ id, value }) => `${id}:${value}`)
+        .join();
+    },
     editingValueText() {
       return this.selectedOption?.text || __('None');
     },
@@ -97,7 +102,7 @@ export default {
       return this.selectedOption?.value;
     },
     defaultOptions() {
-      return this.selectOptions.map(formatSelectOptionForCustomField);
+      return this.selectOptions.map((option) => formatSelectOptionForCustomField(option));
     },
     displayWidget() {
       return this.customField.customField?.fieldType === CUSTOM_FIELDS_TYPE_SINGLE_SELECT;
@@ -115,14 +120,10 @@ export default {
     },
   },
   watch: {
-    customField: {
+    savedOptionsKey: {
       immediate: true,
-      handler(customField) {
-        if (this.isValueValid) {
-          this.selectedOption = customField.selectedOptions?.map(
-            formatSelectOptionForCustomField,
-          )?.[0];
-        }
+      handler() {
+        this.resetSelectedOption();
       },
     },
   },
@@ -164,6 +165,13 @@ export default {
       this.searchTerm = searchTerm;
       this.searchStarted = true;
     },
+    resetSelectedOption() {
+      if (this.isValueValid) {
+        this.selectedOption = this.customField.selectedOptions?.map((option) =>
+          formatSelectOptionForCustomField(option),
+        )?.[0];
+      }
+    },
     async updateSelectedOption(selectedOptionId) {
       if (!this.canUpdate) return;
 
@@ -203,7 +211,6 @@ export default {
                 },
               ],
             },
-            useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
           },
         })
         .then(({ data }) => {
@@ -215,6 +222,7 @@ export default {
           const msg = sprintf(I18N_WORK_ITEM_ERROR_UPDATING, {
             workItemType: this.workItemType,
           });
+          this.resetSelectedOption();
           this.$emit('error', msg);
           Sentry.captureException(error);
         })
@@ -248,9 +256,9 @@ export default {
     :header-text="s__('WorkItemCustomFields|Select one')"
     :update-in-progress="isUpdating"
     clear-search-on-item-select
-    @dropdownShown="onDropdownShown"
-    @searchStarted="search"
-    @updateValue="updateSelectedOption"
+    @dropdown-shown="onDropdownShown"
+    @search-started="search"
+    @update-value="updateSelectedOption"
   >
     <template #list-item="{ item }">
       <span class="gl-break-words">{{ item.text }}</span>

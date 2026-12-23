@@ -6,7 +6,9 @@ module PackageMetadata
     include CronjobQueue # rubocop:disable Scalability/CronWorkerContext -- there is no relevant metadata to add to logs
     include ExclusiveLeaseGuard
 
-    LEASE_TIMEOUT = 5.minutes
+    # Must match SyncService::CVE_ENRICHMENT_MAX_LEASE_LENGTH so StopSignal
+    # measures elapsed time correctly.
+    LEASE_TIMEOUT = SyncService::CVE_ENRICHMENT_MAX_LEASE_LENGTH
 
     data_consistency :always
     feature_category :software_composition_analysis

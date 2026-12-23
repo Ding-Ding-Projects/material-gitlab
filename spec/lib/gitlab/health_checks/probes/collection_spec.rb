@@ -6,7 +6,7 @@ RSpec.describe Gitlab::HealthChecks::Probes::Collection do
   let(:readiness) { described_class.new(*checks) }
 
   describe '#execute' do
-    subject { readiness.execute }
+    subject(:execute) { readiness.execute }
 
     context 'with all checks' do
       let(:checks) do
@@ -18,14 +18,14 @@ RSpec.describe Gitlab::HealthChecks::Probes::Collection do
       end
 
       it 'responds with readiness checks data' do
-        expect(subject.http_status).to eq(200)
+        expect(execute.http_status).to eq(200)
 
-        expect(subject.json[:status]).to eq('ok')
-        expect(subject.json['db_check']).to contain_exactly(status: 'ok')
-        expect(subject.json['cache_check']).to contain_exactly(status: 'ok')
-        expect(subject.json['queues_check']).to contain_exactly(status: 'ok')
-        expect(subject.json['shared_state_check']).to contain_exactly(status: 'ok')
-        expect(subject.json['gitaly_check']).to contain_exactly(
+        expect(execute.json[:status]).to eq('ok')
+        expect(execute.json['db_check']).to contain_exactly(status: 'ok')
+        expect(execute.json['cache_check']).to contain_exactly(status: 'ok')
+        expect(execute.json['queues_check']).to contain_exactly(status: 'ok')
+        expect(execute.json['shared_state_check']).to contain_exactly(status: 'ok')
+        expect(execute.json['gitaly_check']).to contain_exactly(
           status: 'ok', labels: { shard: 'default' })
       end
 
@@ -36,11 +36,11 @@ RSpec.describe Gitlab::HealthChecks::Probes::Collection do
         end
 
         it 'responds with failure' do
-          expect(subject.http_status).to eq(503)
+          expect(execute.http_status).to eq(503)
 
-          expect(subject.json[:status]).to eq('failed')
-          expect(subject.json['cache_check']).to contain_exactly(status: 'ok')
-          expect(subject.json['shared_state_check']).to contain_exactly(
+          expect(execute.json[:status]).to eq('failed')
+          expect(execute.json['cache_check']).to contain_exactly(status: 'ok')
+          expect(execute.json['shared_state_check']).to contain_exactly(
             status: 'failed', message: 'check error')
         end
       end
@@ -52,10 +52,10 @@ RSpec.describe Gitlab::HealthChecks::Probes::Collection do
         end
 
         it 'responds with failure including the exception info' do
-          expect(subject.http_status).to eq(500)
+          expect(execute.http_status).to eq(500)
 
-          expect(subject.json[:status]).to eq('failed')
-          expect(subject.json[:message]).to eq('Redis::CannotConnectError : Redis down')
+          expect(execute.json[:status]).to eq('failed')
+          expect(execute.json[:message]).to eq('Redis::CannotConnectError : Redis down')
         end
       end
 
@@ -73,18 +73,18 @@ RSpec.describe Gitlab::HealthChecks::Probes::Collection do
         it 'asks for check availability' do
           expect(Gitlab::HealthChecks::MasterCheck).to receive(:available?)
 
-          subject
+          execute
         end
 
         it 'does not call `readiness` on checks that are not available' do
           expect(Gitlab::HealthChecks::MasterCheck).not_to receive(:readiness)
 
-          subject
+          execute
         end
 
         it 'does not fail collection check' do
-          expect(subject.http_status).to eq(200)
-          expect(subject.json[:status]).to eq('ok')
+          expect(execute.http_status).to eq(200)
+          expect(execute.json[:status]).to eq('ok')
         end
       end
     end
@@ -93,9 +93,9 @@ RSpec.describe Gitlab::HealthChecks::Probes::Collection do
       let(:checks) { [] }
 
       it 'responds with success' do
-        expect(subject.http_status).to eq(200)
+        expect(execute.http_status).to eq(200)
 
-        expect(subject.json).to eq(status: 'ok')
+        expect(execute.json).to eq(status: 'ok')
       end
     end
   end

@@ -59,8 +59,7 @@ RSpec.shared_examples 'housekeeps repository' do
 
       context 'task type' do
         it 'goes through all three housekeeping tasks, executing only the highest task when there is overlap' do
-          allow(subject).to receive(:try_obtain_lease).and_return(:the_uuid)
-          allow(subject).to receive(:lease_key).and_return(:the_lease_key)
+          allow(subject).to receive_messages(try_obtain_lease: :the_uuid, lease_key: :the_lease_key)
 
           # At push 200
           expect(resource.git_garbage_collect_worker_klass).to receive(:perform_async).with(resource.id, :gc, :the_lease_key, :the_uuid)
@@ -81,8 +80,7 @@ RSpec.shared_examples 'housekeeps repository' do
       it 'runs the task specifically requested' do
         housekeeping = described_class.new(resource, :gc)
 
-        allow(housekeeping).to receive(:try_obtain_lease).and_return(:gc_uuid)
-        allow(housekeeping).to receive(:lease_key).and_return(:gc_lease_key)
+        allow(housekeeping).to receive_messages(try_obtain_lease: :gc_uuid, lease_key: :gc_lease_key)
 
         expect(resource.git_garbage_collect_worker_klass).to receive(:perform_async).with(resource.id, :gc, :gc_lease_key, :gc_uuid).twice
 
@@ -113,6 +111,63 @@ RSpec.shared_examples 'housekeeps repository' do
     describe '#increment!' do
       it 'increments the pushes_since_gc counter' do
         expect { subject.increment! }.to change { resource.pushes_since_gc }.by(1)
+      end
+    end
+
+    describe 'push counter round trips' do
+      def counter_commands(&block)
+        RedisCommands::Recorder.new(pattern: 'pushes_since_gc', &block).count
+      end
+
+      def arrange_push_needing_housekeeping
+        allow(subject).to receive_messages(try_obtain_lease: :the_uuid, lease_key: :the_lease_key)
+        allow(Gitlab::CurrentSettings).to receive(:housekeeping_incremental_repack_period).and_return(10)
+        allow(resource.git_garbage_collect_worker_klass).to receive(:perform_async)
+        9.times { resource.increment_pushes_since_gc }
+      end
+
+      it 'touches the counter key once for a push that does not need housekeeping' do
+        commands = counter_commands do
+          subject.increment!
+          subject.execute if subject.needed?
+        end
+
+        expect(commands).to eq(1)
+        expect(resource.pushes_since_gc).to eq(1)
+      end
+
+      it 'touches the counter key once for a push that needs housekeeping' do
+        arrange_push_needing_housekeeping
+
+        commands = counter_commands do
+          subject.increment!
+          subject.execute if subject.needed?
+        end
+
+        expect(commands).to eq(1)
+        expect(resource.pushes_since_gc).to eq(10)
+      end
+    end
+
+    describe 'task selection with a service instance per push' do
+      it 'picks the same task at every period boundary' do
+        allow(Gitlab::CurrentSettings).to receive(:housekeeping_incremental_repack_period).and_return(10)
+
+        tasks = []
+        allow(resource.git_garbage_collect_worker_klass).to receive(:perform_async) do |_id, task, *|
+          tasks << [resource.pushes_since_gc, task]
+        end
+
+        201.times do
+          service = described_class.new(resource)
+          allow(service).to receive_messages(try_obtain_lease: :the_uuid, lease_key: :the_lease_key)
+
+          service.increment!
+          service.execute if service.needed?
+        end
+
+        expect(tasks).to eq((10..190).step(10).map { |push| [push, :incremental_repack] } + [[200, :gc]])
+        expect(resource.pushes_since_gc).to eq(1)
       end
     end
   end

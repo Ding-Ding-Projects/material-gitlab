@@ -38,24 +38,24 @@ RSpec.describe ServiceDesk::CustomEmailCredential, feature_category: :service_de
   end
 
   describe 'encrypted #smtp_username' do
-    subject { build_stubbed(:service_desk_custom_email_credential, smtp_username: smtp_username) }
+    subject(:stored_credential) { build_stubbed(:service_desk_custom_email_credential, smtp_username: smtp_username) }
 
     it 'saves and retrieves the encrypted smtp username and iv correctly' do
-      expect(subject.encrypted_smtp_username).not_to be_nil
-      expect(subject.encrypted_smtp_username_iv).not_to be_nil
+      expect(stored_credential.encrypted_smtp_username).not_to be_nil
+      expect(stored_credential.encrypted_smtp_username_iv).not_to be_nil
 
-      expect(subject.smtp_username).to eq(smtp_username)
+      expect(stored_credential.smtp_username).to eq(smtp_username)
     end
   end
 
   describe 'encrypted #smtp_password' do
-    subject { build_stubbed(:service_desk_custom_email_credential, smtp_password: smtp_password) }
+    subject(:stored_credential) { build_stubbed(:service_desk_custom_email_credential, smtp_password: smtp_password) }
 
     it 'saves and retrieves the encrypted smtp password and iv correctly' do
-      expect(subject.encrypted_smtp_password).not_to be_nil
-      expect(subject.encrypted_smtp_password_iv).not_to be_nil
+      expect(stored_credential.encrypted_smtp_password).not_to be_nil
+      expect(stored_credential.encrypted_smtp_password_iv).not_to be_nil
 
-      expect(subject.smtp_password).to eq(smtp_password)
+      expect(stored_credential.smtp_password).to eq(smtp_password)
     end
   end
 

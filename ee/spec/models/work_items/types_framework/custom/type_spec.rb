@@ -6,6 +6,8 @@ RSpec.describe WorkItems::TypesFramework::Custom::Type, feature_category: :team_
   let_it_be(:organization) { create(:organization) }
   let_it_be(:namespace) { create(:group) }
 
+  let(:issue_system_type) { build(:work_item_system_defined_type, :issue) }
+
   describe 'validations' do
     subject(:work_item_custom_type) { build(:work_item_custom_type) }
 
@@ -33,13 +35,13 @@ RSpec.describe WorkItems::TypesFramework::Custom::Type, feature_category: :team_
       end
 
       context 'when only organization is set' do
-        subject { build(:work_item_custom_type, organization: create(:organization), namespace: nil) }
+        subject { build(:work_item_custom_type, organization: organization, namespace: nil) }
 
         it { is_expected.to be_valid }
       end
 
       context 'when only namespace is set' do
-        subject { build(:work_item_custom_type, organization: nil, namespace: create(:group)) }
+        subject { build(:work_item_custom_type, organization: nil, namespace: namespace) }
 
         it { is_expected.to be_valid }
       end
@@ -284,12 +286,60 @@ RSpec.describe WorkItems::TypesFramework::Custom::Type, feature_category: :team_
         end
       end
 
+      shared_examples 'validates new types at the exact limit' do |parent_attribute|
+        before do
+          stub_licensed_features(epics: true, requirements: true)
+          stub_feature_flags(okrs_mvc: true)
+          stub_const("#{described_class}::MAX_TYPE_PER_PARENT", available_types_count + 1)
+        end
+
+        it 'rejects an additional active non-converted type' do
+          type = build(:work_item_custom_type, **parent_params)
+
+          expect(type.send(:total_types_count)).to eq(described_class::MAX_TYPE_PER_PARENT)
+          expect(type).to be_invalid
+          expect(type.errors[parent_attribute]).to include(
+            "can only have a maximum of #{described_class::MAX_TYPE_PER_PARENT} work item types."
+          )
+        end
+
+        it 'allows converting a system-defined type' do
+          type = build(:work_item_custom_type, :converted_from_issue, name: 'Custom Issue', **parent_params)
+
+          expect(type.send(:total_types_count)).to eq(described_class::MAX_TYPE_PER_PARENT)
+          expect(type).to be_valid
+        end
+
+        it 'allows creating an archived non-converted type' do
+          type = build(:work_item_custom_type, :archived, **parent_params)
+
+          expect(type.send(:total_types_count)).to eq(described_class::MAX_TYPE_PER_PARENT)
+          expect(type).to be_valid
+        end
+
+        it 'allows creating a type after archiving an active type' do
+          existing_type.update!(archived: true)
+          type = build(:work_item_custom_type, **parent_params)
+
+          expect(type.send(:total_types_count)).to eq(described_class::MAX_TYPE_PER_PARENT - 1)
+          expect(type).to be_valid
+
+          type.save!
+
+          expect(type.send(:total_types_count)).to eq(described_class::MAX_TYPE_PER_PARENT)
+        end
+      end
+
       context 'for organization' do
-        let!(:existing_type) { create(:work_item_custom_type, :with_organization, organization: organization) }
+        let_it_be_with_reload(:existing_type) do
+          create(:work_item_custom_type, :with_organization, organization: organization)
+        end
+
         let(:parent_params) { { organization: organization, namespace: nil } }
         let(:parent_for_provider) { organization }
 
         it_behaves_like 'validates max types per parent limit', :organization
+        it_behaves_like 'validates new types at the exact limit', :organization
 
         context 'when some system-defined types are unavailable' do
           let(:all_types_count) { WorkItems::TypesFramework::Provider.new.all.count }
@@ -312,11 +362,12 @@ RSpec.describe WorkItems::TypesFramework::Custom::Type, feature_category: :team_
       end
 
       context 'for namespace' do
-        let!(:existing_type) { create(:work_item_custom_type, namespace: namespace) }
+        let_it_be_with_reload(:existing_type) { create(:work_item_custom_type, namespace: namespace) }
         let(:parent_params) { { namespace: namespace } }
         let(:parent_for_provider) { namespace }
 
         it_behaves_like 'validates max types per parent limit', :namespace
+        it_behaves_like 'validates new types at the exact limit', :namespace
       end
     end
 
@@ -327,14 +378,14 @@ RSpec.describe WorkItems::TypesFramework::Custom::Type, feature_category: :team_
       end
 
       shared_examples 'validates unarchiving within limit' do
+        let_it_be_with_reload(:archived_type) { create(:work_item_custom_type, :archived, **parent_params) }
+
         before do
           stub_licensed_features(epics: true, requirements: true)
           stub_feature_flags(okrs_mvc: true)
         end
 
         it 'prevents unarchiving when limit is reached' do
-          archived_type = create(:work_item_custom_type, :archived, **parent_params)
-
           stub_const("#{described_class}::MAX_TYPE_PER_PARENT", available_types_count)
           archived_type.archived = false
 
@@ -346,8 +397,6 @@ RSpec.describe WorkItems::TypesFramework::Custom::Type, feature_category: :team_
         end
 
         it 'allows unarchiving when under the limit' do
-          archived_type = create(:work_item_custom_type, :archived, **parent_params)
-
           stub_const("#{described_class}::MAX_TYPE_PER_PARENT", available_types_count + 1)
           archived_type.archived = false
 
@@ -355,9 +404,7 @@ RSpec.describe WorkItems::TypesFramework::Custom::Type, feature_category: :team_
         end
 
         it 'does not count archived types towards the limit' do
-          archived_type = create(:work_item_custom_type, :archived, **parent_params)
-
-          stub_const("#{described_class}::MAX_TYPE_PER_PARENT", available_types_count)
+          stub_const("#{described_class}::MAX_TYPE_PER_PARENT", available_types_count + 1)
           new_type = build(:work_item_custom_type, **parent_params.merge(organization: archived_type.organization))
 
           expect(new_type).to be_valid
@@ -374,14 +421,14 @@ RSpec.describe WorkItems::TypesFramework::Custom::Type, feature_category: :team_
       end
 
       context 'for organization' do
-        let(:parent_params) { { organization: organization, namespace: nil } }
+        let_it_be(:parent_params) { { organization: organization, namespace: nil } }
         let(:parent_for_provider) { organization }
 
         it_behaves_like 'validates unarchiving within limit'
       end
 
       context 'for namespace' do
-        let(:parent_params) { { namespace: namespace } }
+        let_it_be(:parent_params) { { namespace: namespace } }
         let(:parent_for_provider) { namespace }
 
         it_behaves_like 'validates unarchiving within limit'
@@ -446,7 +493,7 @@ RSpec.describe WorkItems::TypesFramework::Custom::Type, feature_category: :team_
 
   describe '#parent' do
     context 'when organization is set' do
-      let(:type) { create(:work_item_custom_type, :with_organization) }
+      let_it_be(:type) { create(:work_item_custom_type, :with_organization, organization: organization) }
 
       it 'returns the organization' do
         expect(type.parent).to eq(type.organization)
@@ -454,7 +501,7 @@ RSpec.describe WorkItems::TypesFramework::Custom::Type, feature_category: :team_
     end
 
     context 'when namespace is set' do
-      let(:type) { create(:work_item_custom_type, namespace: namespace) }
+      let_it_be(:type) { create(:work_item_custom_type, namespace: namespace) }
 
       it 'returns the namespace' do
         expect(type.parent).to eq(namespace)
@@ -464,9 +511,8 @@ RSpec.describe WorkItems::TypesFramework::Custom::Type, feature_category: :team_
 
   describe '#delegation_source' do
     context 'when converted from system-defined type' do
-      let(:type) do
-        create(:work_item_custom_type,
-          converted_from_system_defined_type_identifier: 2)
+      let_it_be(:type) do
+        create(:work_item_custom_type, converted_from_system_defined_type_identifier: 2, namespace: namespace)
       end
 
       it 'returns the system-defined type' do
@@ -475,7 +521,7 @@ RSpec.describe WorkItems::TypesFramework::Custom::Type, feature_category: :team_
     end
 
     context 'when new custom type' do
-      let(:type) { create(:work_item_custom_type) }
+      let_it_be(:type) { create(:work_item_custom_type, namespace: namespace) }
 
       it 'defaults to issue base type' do
         expect(type.base_type).to eq("issue")
@@ -495,8 +541,7 @@ RSpec.describe WorkItems::TypesFramework::Custom::Type, feature_category: :team_
 
   describe '#to_global_id' do
     context 'when converted from system-defined type' do
-      let(:issue_system_type) { ::WorkItems::TypesFramework::Provider.new.find_by_base_type(:issue) }
-      let(:type) { create(:work_item_custom_type, :converted_from_issue) }
+      let_it_be(:type) { create(:work_item_custom_type, :converted_from_issue, namespace: namespace) }
 
       it 'returns WorkItems::Type GID with the system-defined type ID' do
         gid = type.to_global_id
@@ -507,7 +552,7 @@ RSpec.describe WorkItems::TypesFramework::Custom::Type, feature_category: :team_
     end
 
     context 'when new custom type' do
-      let(:type) { create(:work_item_custom_type) }
+      let_it_be(:type) { create(:work_item_custom_type, namespace: namespace) }
 
       it 'returns WorkItems::Type GID with the custom type ID' do
         gid = type.to_global_id
@@ -518,7 +563,7 @@ RSpec.describe WorkItems::TypesFramework::Custom::Type, feature_category: :team_
   end
 
   describe 'base_type predicate methods' do
-    let(:custom_type) { create(:work_item_custom_type) }
+    let_it_be(:custom_type) { create(:work_item_custom_type, namespace: namespace) }
 
     it 'delegates all base_type predicates to the delegation source' do
       ::WorkItems::TypesFramework::Provider.new.all.each do |system_type| # rubocop:disable Rails/FindEach -- not an ActiveRecord::Relation
@@ -540,7 +585,7 @@ RSpec.describe WorkItems::TypesFramework::Custom::Type, feature_category: :team_
     end
 
     context 'when converted from incident' do
-      let(:converted_type) { create(:work_item_custom_type, :converted_from_incident) }
+      let_it_be(:converted_type) { create(:work_item_custom_type, :converted_from_incident, namespace: namespace) }
 
       it 'returns true for incident? and false for issue?' do
         expect(converted_type.incident?).to be(true)
@@ -551,13 +596,13 @@ RSpec.describe WorkItems::TypesFramework::Custom::Type, feature_category: :team_
 
   describe '#non_converted_custom_type?' do
     context 'when not converted from a system-defined type' do
-      let(:custom_type) { create(:work_item_custom_type) }
+      let_it_be(:custom_type) { create(:work_item_custom_type, namespace: namespace) }
 
       it { expect(custom_type.non_converted_custom_type?).to be(true) }
     end
 
     context 'when converted from a system-defined type' do
-      let(:converted_type) { create(:work_item_custom_type, :converted_from_incident) }
+      let_it_be(:converted_type) { create(:work_item_custom_type, :converted_from_incident, namespace: namespace) }
 
       it { expect(converted_type.non_converted_custom_type?).to be(false) }
     end
@@ -565,7 +610,7 @@ RSpec.describe WorkItems::TypesFramework::Custom::Type, feature_category: :team_
 
   describe '#persistable_id' do
     context 'when not converted from a system-defined type' do
-      let(:custom_type) { create(:work_item_custom_type) }
+      let_it_be(:custom_type) { create(:work_item_custom_type, namespace: namespace) }
 
       it 'returns the custom type id' do
         expect(custom_type.persistable_id).to eq(custom_type.id)
@@ -573,7 +618,7 @@ RSpec.describe WorkItems::TypesFramework::Custom::Type, feature_category: :team_
     end
 
     context 'when converted from a system-defined type' do
-      let(:converted_type) { create(:work_item_custom_type, :converted_from_issue) }
+      let_it_be(:converted_type) { create(:work_item_custom_type, :converted_from_issue, namespace: namespace) }
 
       it 'returns the converted_from_system_defined_type_identifier' do
         expect(converted_type.persistable_id).to eq(converted_type.converted_from_system_defined_type_identifier)
@@ -588,28 +633,28 @@ RSpec.describe WorkItems::TypesFramework::Custom::Type, feature_category: :team_
 
   describe '#system_defined_type_id' do
     context 'when not converted from a system-defined type' do
-      let(:custom_type) { create(:work_item_custom_type) }
+      let_it_be(:custom_type) { create(:work_item_custom_type, namespace: namespace) }
 
       it 'returns the default issue type id' do
         expect(custom_type.system_defined_type_id)
-          .to eq(::WorkItems::TypesFramework::Provider.new.default_issue_type.id)
+          .to eq(issue_system_type.id)
       end
     end
 
     context 'when converted from the Issue system-defined type' do
-      let(:converted_type) { create(:work_item_custom_type, :converted_from_issue) }
+      let_it_be(:converted_type) { create(:work_item_custom_type, :converted_from_issue, namespace: namespace) }
 
       it { expect(converted_type.system_defined_type_id).to eq(1) }
     end
 
     context 'when converted from the Incident system-defined type' do
-      let(:converted_type) { create(:work_item_custom_type, :converted_from_incident) }
+      let_it_be(:converted_type) { create(:work_item_custom_type, :converted_from_incident, namespace: namespace) }
 
       it { expect(converted_type.system_defined_type_id).to eq(2) }
     end
 
     context 'when converted from the Task system-defined type' do
-      let(:converted_type) { create(:work_item_custom_type, :converted_from_task) }
+      let_it_be(:converted_type) { create(:work_item_custom_type, :converted_from_task, namespace: namespace) }
 
       it { expect(converted_type.system_defined_type_id).to eq(5) }
     end
@@ -617,7 +662,7 @@ RSpec.describe WorkItems::TypesFramework::Custom::Type, feature_category: :team_
 
   describe 'enum' do
     it 'defines icon_name enum' do
-      type = create(:work_item_custom_type, icon_name: 'work-item-feature')
+      type = create(:work_item_custom_type, icon_name: 'work-item-feature', namespace: namespace)
       expect(type.icon_name).to eq('work-item-feature')
     end
   end
@@ -837,11 +882,8 @@ RSpec.describe WorkItems::TypesFramework::Custom::Type, feature_category: :team_
   end
 
   describe '#widget_definitions' do
-    let_it_be(:issue_system_type) { ::WorkItems::TypesFramework::Provider.new.find_by_base_type(:issue) }
-    let_it_be(:incident_system_type) { ::WorkItems::TypesFramework::Provider.new.find_by_base_type(:incident) }
-
     context 'when converted from system-defined type' do
-      let(:custom_type) { create(:work_item_custom_type, :converted_from_incident) }
+      let_it_be(:custom_type) { create(:work_item_custom_type, :converted_from_incident, namespace: namespace) }
 
       it 'returns widget definitions with converted_from_system_defined_type_identifier as work_item_type_id' do
         widget_definitions = custom_type.widget_definitions
@@ -859,7 +901,7 @@ RSpec.describe WorkItems::TypesFramework::Custom::Type, feature_category: :team_
     end
 
     context 'when not converted (new custom type)' do
-      let(:custom_type) { create(:work_item_custom_type) }
+      let_it_be(:custom_type) { create(:work_item_custom_type, namespace: namespace) }
 
       it 'returns widget definitions with the custom type id as work_item_type_id' do
         widget_definitions = custom_type.widget_definitions
@@ -875,8 +917,8 @@ RSpec.describe WorkItems::TypesFramework::Custom::Type, feature_category: :team_
     end
 
     context 'when multiple custom types share the same delegation source' do
-      let(:custom_type_1) { create(:work_item_custom_type, name: 'Feature') }
-      let(:custom_type_2) { create(:work_item_custom_type, name: 'Bug') }
+      let_it_be(:custom_type_1) { create(:work_item_custom_type, name: 'Feature', namespace: namespace) }
+      let_it_be(:custom_type_2) { create(:work_item_custom_type, name: 'Bug', namespace: namespace) }
 
       it 'generates unique IDs for each custom type widget definitions' do
         widgets_1 = custom_type_1.widget_definitions
@@ -910,7 +952,7 @@ RSpec.describe WorkItems::TypesFramework::Custom::Type, feature_category: :team_
     let_it_be(:resource_parent) { create(:group) }
 
     context 'when converted from system-defined type' do
-      let(:custom_type) { create(:work_item_custom_type, :converted_from_issue) }
+      let_it_be(:custom_type) { create(:work_item_custom_type, :converted_from_issue, namespace: namespace) }
 
       it 'returns widgets with widget_class' do
         widgets = custom_type.widgets(resource_parent)
@@ -938,7 +980,7 @@ RSpec.describe WorkItems::TypesFramework::Custom::Type, feature_category: :team_
     end
 
     context 'when not converted (new custom type)' do
-      let(:custom_type) { create(:work_item_custom_type) }
+      let_it_be(:custom_type) { create(:work_item_custom_type, namespace: namespace) }
 
       it 'returns widgets from the default issue delegation source' do
         widgets = custom_type.widgets(resource_parent)
@@ -974,13 +1016,13 @@ RSpec.describe WorkItems::TypesFramework::Custom::Type, feature_category: :team_
       end
 
       context 'when converted from system-defined type' do
-        let(:custom_type) { create(:work_item_custom_type, :converted_from_issue) }
+        let_it_be(:custom_type) { create(:work_item_custom_type, :converted_from_issue, namespace: namespace) }
 
         it_behaves_like 'gating the agent_plan widget behind the feature flag'
       end
 
       context 'when not converted (new custom type)' do
-        let(:custom_type) { create(:work_item_custom_type) }
+        let_it_be(:custom_type) { create(:work_item_custom_type, namespace: namespace) }
 
         it_behaves_like 'gating the agent_plan widget behind the feature flag'
       end
@@ -996,7 +1038,7 @@ RSpec.describe WorkItems::TypesFramework::Custom::Type, feature_category: :team_
     end
 
     context 'when converted from system-defined type' do
-      let(:custom_type) { create(:work_item_custom_type, :converted_from_issue, namespace: test_namespace) }
+      let_it_be(:custom_type) { create(:work_item_custom_type, :converted_from_issue, namespace: test_namespace) }
 
       context 'when TypeCustomLifecycle exists for converted_from_system_defined_type_identifier' do
         before do
@@ -1020,7 +1062,7 @@ RSpec.describe WorkItems::TypesFramework::Custom::Type, feature_category: :team_
     end
 
     context 'when not converted (new custom type)' do
-      let(:custom_type) { create(:work_item_custom_type, namespace: test_namespace) }
+      let_it_be(:custom_type) { create(:work_item_custom_type, namespace: test_namespace) }
 
       context 'when TypeCustomLifecycle exists for the custom type id' do
         before do
@@ -1044,7 +1086,7 @@ RSpec.describe WorkItems::TypesFramework::Custom::Type, feature_category: :team_
     end
 
     context 'when namespace_id is nil' do
-      let(:custom_type) { create(:work_item_custom_type, namespace: test_namespace) }
+      let_it_be(:custom_type) { create(:work_item_custom_type, namespace: test_namespace) }
 
       it 'returns false' do
         expect(custom_type.custom_status_enabled_for?(nil)).to be(false)
@@ -1056,7 +1098,7 @@ RSpec.describe WorkItems::TypesFramework::Custom::Type, feature_category: :team_
     let_it_be(:resource_parent) { create(:project) }
 
     context 'when not converted (delegates to issue type)' do
-      let(:custom_type) { create(:work_item_custom_type) }
+      let_it_be(:custom_type) { create(:work_item_custom_type, namespace: namespace) }
 
       it 'delegates to the delegation source' do
         expect(custom_type.supports_assignee?(resource_parent)).to eq(
@@ -1070,7 +1112,7 @@ RSpec.describe WorkItems::TypesFramework::Custom::Type, feature_category: :team_
     end
 
     context 'when converted from a system-defined type' do
-      let(:custom_type) { create(:work_item_custom_type, :converted_from_issue) }
+      let_it_be(:custom_type) { create(:work_item_custom_type, :converted_from_issue, namespace: namespace) }
 
       it 'delegates to the delegation source' do
         expect(custom_type.supports_assignee?(resource_parent)).to eq(
@@ -1084,7 +1126,7 @@ RSpec.describe WorkItems::TypesFramework::Custom::Type, feature_category: :team_
     let_it_be(:resource_parent) { create(:project) }
 
     context 'when not converted (delegates to issue type)' do
-      let(:custom_type) { create(:work_item_custom_type) }
+      let_it_be(:custom_type) { create(:work_item_custom_type, namespace: namespace) }
 
       it 'delegates to the delegation source' do
         expect(custom_type.supports_time_tracking?(resource_parent)).to eq(
@@ -1098,7 +1140,7 @@ RSpec.describe WorkItems::TypesFramework::Custom::Type, feature_category: :team_
     end
 
     context 'when converted from a system-defined type' do
-      let(:custom_type) { create(:work_item_custom_type, :converted_from_issue) }
+      let_it_be(:custom_type) { create(:work_item_custom_type, :converted_from_issue, namespace: namespace) }
 
       it 'delegates to the delegation source' do
         expect(custom_type.supports_time_tracking?(resource_parent)).to eq(
@@ -1133,7 +1175,6 @@ RSpec.describe WorkItems::TypesFramework::Custom::Type, feature_category: :team_
         create(:work_item_custom_type, :converted_from_task, namespace: descendant_namespace, name: 'Sub-task')
       end
 
-      let(:issue_system_type) { build(:work_item_system_defined_type, :issue) }
       let(:task_system_type) { build(:work_item_system_defined_type, :task) }
 
       it 'appends sibling non-converted custom types matching one of the system descendants' do

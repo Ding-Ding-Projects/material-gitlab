@@ -116,7 +116,7 @@ RSpec.describe Gitlab::Llm::AiGateway::Completions::GenerateDescription, feature
     end
 
     context 'for a merge request' do
-      let_it_be(:issuable) { create(:merge_request, source_project: project) }
+      let_it_be(:issuable) { create(:merge_request, :skip_diff_creation, source_project: project) }
 
       it_behaves_like 'description generation'
     end

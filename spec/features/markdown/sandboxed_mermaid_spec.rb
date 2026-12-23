@@ -20,18 +20,74 @@ RSpec.describe 'Sandboxed Mermaid rendering', :js, feature_category: :markdown d
 
   let_it_be(:issue) { create(:issue, project: project, description: description) }
 
-  let(:expected) do
-    src_prefix = "http://#{Capybara.current_session.server.host}:#{Capybara.current_session.server.port}#{sandbox_mermaid_v11_path}"
-    %r{<iframe src="#{Regexp.escape(src_prefix)}(?:\?darkMode=true)?" sandbox="allow-scripts allow-popups"}
+  let(:sandbox_path) { sandbox_mermaid_v12_path }
+
+  let(:mermaid_frame_selector) do
+    src_prefix = "http://#{Capybara.current_session.server.host}:#{Capybara.current_session.server.port}#{sandbox_path}"
+    "iframe[src^='#{src_prefix}'][sandbox='allow-scripts']"
   end
 
   context 'in an issue' do
-    it 'includes mermaid frame correctly', :with_license do
+    shared_examples 'renders flowchart layouts' do
+      after do
+        expect_page_to_have_no_console_errors
+      end
+
+      {
+        'default' => '',
+        'ELK' => "---\nconfig:\n  layout: elk\n---\n"
+      }.each do |layout, configuration|
+        context "with the #{layout} layout" do
+          let_it_be(:diagram_issue) do
+            create(:issue, project: project, description: <<~MERMAID)
+              ```mermaid
+              #{configuration}flowchart LR
+                A[Start] --> B{Review}
+                B -->|Yes| C[Done]
+                B -->|No| A
+              ```
+            MERMAID
+          end
+
+          it 'renders nodes and edges inside the sandbox', :with_license, :aggregate_failures do
+            visit project_issue_path(project, diagram_issue)
+
+            page.within_frame(find(mermaid_frame_selector)) do
+              within('#app > svg') do
+                expect(page).to have_css('.node', count: 3)
+                expect(page).to have_css('.flowchart-link', count: 3)
+
+                expect(page).to have_css('.nodeLabel', exact_text: 'Start')
+                expect(page).to have_css('.nodeLabel', exact_text: 'Review')
+                expect(page).to have_css('.nodeLabel', exact_text: 'Done')
+              end
+            end
+          end
+        end
+      end
+    end
+
+    it_behaves_like 'renders flowchart layouts'
+
+    it 'renders the last of two sources posted back to back' do
       visit project_issue_path(project, issue)
 
-      wait_for_requests
+      frame = find(mermaid_frame_selector)
 
-      expect(page.html).to match(expected)
+      page.within_frame(frame) do
+        expect(page).to have_css('#app > svg .nodeLabel', exact_text: 'D')
+      end
+
+      execute_script(<<~JS, mermaid_frame_selector, ["graph TD;\n  First --> Ready", "graph TD;\n  Second --> Done"])
+        const [selector, sources] = arguments;
+        const sandbox = document.querySelector(selector).contentWindow;
+        sources.forEach((source) => sandbox.postMessage({ source, proxiedUrls: null }, '*'));
+      JS
+
+      page.within_frame(frame) do
+        expect(page).to have_css('#app > svg .nodeLabel', exact_text: 'Second')
+        expect(page).to have_css('#app > svg .nodeLabel', exact_text: 'Done')
+      end
     end
   end
 
@@ -41,18 +97,14 @@ RSpec.describe 'Sandboxed Mermaid rendering', :js, feature_category: :markdown d
     it 'renders diffs and includes mermaid frame correctly' do
       visit(diffs_project_merge_request_path(project, merge_request))
 
-      wait_for_requests
-
       page.within('.tab-content') do
-        expect(page).to have_selector('.diffs')
+        expect(page).to have_css('.diffs')
       end
 
       visit(project_merge_request_path(project, merge_request))
 
-      wait_for_requests
-
       page.within('.merge-request') do
-        expect(page.html).to match(expected)
+        expect(page).to have_css(mermaid_frame_selector)
       end
     end
   end
@@ -60,17 +112,16 @@ RSpec.describe 'Sandboxed Mermaid rendering', :js, feature_category: :markdown d
   context 'in a project milestone' do
     let(:milestone) { create(:project_milestone, project: project, description: description) }
 
-    it 'includes mermaid frame correctly',
-      quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/9494' do
+    it 'includes mermaid frame correctly' do
       visit(project_milestone_path(project, milestone))
 
-      wait_for_requests
-
-      expect(page.html).to match(expected)
+      expect(page).to have_css(mermaid_frame_selector)
     end
   end
 
   context 'in a project home page' do
+    let_it_be_with_refind(:project) { create(:project, :public, :repository, group: subgroup) }
+
     let!(:wiki) { create(:project_wiki, project: project) }
     let!(:wiki_page) { create(:wiki_page, wiki: wiki, title: 'home', content: description) }
 
@@ -78,18 +129,11 @@ RSpec.describe 'Sandboxed Mermaid rendering', :js, feature_category: :markdown d
       project.project_feature.update_attribute(:repository_access_level, ProjectFeature::DISABLED)
     end
 
-    it 'includes mermaid frame correctly',
-      quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/9387' do
+    it 'includes mermaid frame correctly' do
       visit(project_path(project))
 
-      wait_for_all_requests
-
       page.within '.js-wiki-content' do
-        # the find is needed to ensure the lazy container is loaded, otherwise
-        # it can be a flaky test, similar to
-        # https://gitlab.com/gitlab-org/gitlab/-/merge_requests/25408
-        #
-        expect(page.html).to match(expected)
+        expect(page).to have_css(mermaid_frame_selector)
       end
     end
   end
@@ -100,9 +144,7 @@ RSpec.describe 'Sandboxed Mermaid rendering', :js, feature_category: :markdown d
     it 'includes mermaid frame correctly' do
       visit(group_milestone_path(group_milestone.group, group_milestone))
 
-      wait_for_requests
-
-      expect(page.html).to match(expected)
+      expect(page).to have_css(mermaid_frame_selector)
     end
   end
 end

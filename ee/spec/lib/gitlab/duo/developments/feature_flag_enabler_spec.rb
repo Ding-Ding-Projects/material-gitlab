@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Duo::Developments::FeatureFlagEnabler, feature_category: :duo_chat do
+RSpec.describe Gitlab::Duo::Developments::FeatureFlagEnabler, feature_category: :chat_engine do
   def definition(name:, group:, type: :development)
     Feature::Definition.new(nil, name: name.to_s, group: group, type: type)
   end

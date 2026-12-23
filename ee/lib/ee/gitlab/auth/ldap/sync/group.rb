@@ -7,9 +7,11 @@ module EE
         module Sync
           class Group < ::Gitlab::Auth::Ldap::Sync::Base
             include ::GitlabSubscriptions::MemberManagement::PromotionManagementUtils
-            include GitlabSubscriptions::MemberManagement::SeatAwareProvisioning
+            include ::GitlabSubscriptions::MemberManagement::SeatAwareProvisioning
 
-            attr_reader :provider, :group, :proxy
+            attr_reader :provider, :group, :proxy, :invalid_members
+
+            MAX_INVALID_MEMBER_DETAILS = 5
 
             class << self
               # Sync members across all providers for the given group.
@@ -24,14 +26,22 @@ module EE
                   # and only the first provider or two get synced. This shuffles the order
                   # so subsequent syncs should eventually get to all providers. Obviously
                   # we should avoid failure, but this is an additional safeguard.
+                  invalid_members = []
                   ::Gitlab::Auth::Ldap::Config.providers.shuffle.each do |provider|
                     Sync::Proxy.open(provider) do |proxy|
-                      new(group, proxy).update_permissions
+                      sync_group = new(group, proxy)
+                      sync_group.update_permissions
+                      invalid_members.concat(sync_group.invalid_members)
                     end
                   end
 
-                  group.finish_ldap_sync
-                  ::Gitlab::AppLogger.debug "Finished syncing all providers for '#{group.name}' group"
+                  if invalid_members.any?
+                    fail_due_to_invalid_group(group, invalid_members)
+                  elsif group.finish_ldap_sync
+                    ::Gitlab::AppLogger.debug "Successfully synced all providers for '#{group.name}' group"
+                  else
+                    fail_due_to_invalid_group(group)
+                  end
                 rescue ::Gitlab::Auth::Ldap::LdapConnectionError
                   ::Gitlab::AppLogger.warn("Error syncing all providers for '#{group.name}' group")
                   group.fail_ldap_sync
@@ -50,8 +60,13 @@ module EE
                   sync_group = new(group, proxy)
                   sync_group.update_permissions
 
-                  group.finish_ldap_sync
-                  ::Gitlab::AppLogger.debug "Finished syncing '#{proxy.provider}' provider for '#{group.name}' group"
+                  if sync_group.invalid_members.any?
+                    fail_due_to_invalid_group(group, sync_group.invalid_members)
+                  elsif group.finish_ldap_sync
+                    ::Gitlab::AppLogger.debug "Successfully synced '#{proxy.provider}' provider for '#{group.name}' group"
+                  else
+                    fail_due_to_invalid_group(group)
+                  end
                 rescue ::Gitlab::Auth::Ldap::LdapConnectionError
                   ::Gitlab::AppLogger.warn("Error syncing '#{proxy.provider}' provider for '#{group.name}' group")
                   group.fail_ldap_sync
@@ -84,10 +99,49 @@ module EE
                 # this group. Do some validation and bubble up the error.
                 details = group.errors.full_messages.join(', ') unless group.valid?
 
-                message = +'The sync failed because the group is an inconsistent state'
-                message += ": #{details}" if details
+                group.mark_ldap_sync_as_failed(invalid_group_message(details), skip_validation: true)
+              end
 
+              # `group.finish_ldap_sync` (the state machine's `save` action) can
+              # come back false if the group itself is invalid at that point --
+              # most commonly a synced member's email violates the group's
+              # domain restriction. `after_transition` callbacks never run in
+              # that case, so nothing gets persisted: the sync silently gets
+              # stuck in the `started` state forever with no error anywhere.
+              # See https://gitlab.com/gitlab-org/gitlab/-/issues/348226 and
+              # https://gitlab.com/gitlab-org/gitlab/-/issues/504298.
+              #
+              # `invalid_members` (formatted "user 'x': reason" strings, collected
+              # by `EE::Gitlab::Auth::Ldap::Sync::Group#register_invalid_member`
+              # while the sync ran) covers a case `group.errors` alone can't:
+              # Rails' has_many auto-validation (triggered by `finish_ldap_sync`'s
+              # `group.save`) only re-checks *new* records in a non-autosave
+              # association's target, so an existing member whose update failed
+              # validation doesn't make `group.valid?` fail at all -- see the
+              # `invalid_members.any?` short-circuit in `execute`/`execute_all_providers`,
+              # which is why this can be called with the group still fully valid.
+              def fail_due_to_invalid_group(group, invalid_members = [])
+                details = group.errors.full_messages.join(', ')
+                message = invalid_group_message(details, invalid_members)
+
+                ::Gitlab::AppLogger.warn("Failed to sync '#{group.name}' group: #{message}")
                 group.mark_ldap_sync_as_failed(message, skip_validation: true)
+                audit_ldap_sync_failure(group)
+              end
+
+              def invalid_group_message(details, invalid_members = [])
+                format_invalid_members(invalid_members).presence || details
+              end
+
+              def format_invalid_members(invalid_members)
+                return '' if invalid_members.blank?
+
+                details = invalid_members.first(MAX_INVALID_MEMBER_DETAILS)
+
+                remaining = invalid_members.size - details.size
+                details += ["(#{remaining} more)"] if remaining > 0
+
+                details.join('; ')
               end
 
               private
@@ -107,6 +161,7 @@ module EE
               @provider = proxy.provider
               @group = group
               @proxy = proxy
+              @invalid_members = []
             end
 
             def update_permissions
@@ -220,9 +275,7 @@ module EE
                   # Delete this entry from the hash now that we're acting on it
                   access_levels.delete(member_dn)
 
-                  # Don't do anything if the user already has the desired access level
-                  # and respect existing overrides
-                  next if member.access_level == desired_access || member.override?
+                  next if retain_existing_access?(member, desired_access)
 
                   add_or_update_user_membership(
                     user,
@@ -231,11 +284,16 @@ module EE
                   )
                 elsif group.last_owner?(user)
                   warn_cannot_remove_last_owner(user, group)
-                else
-                  group.all_group_members.destroy(member.id)
+                elsif destroy_group_member(group, member.id)
                   destroy_user_group_member_roles(user.id, group.id)
                 end
               end
+            end
+
+            def retain_existing_access?(member, desired_access)
+              return true if member.override?
+
+              member.access_level == desired_access[:base_access_level]
             end
 
             def add_new_members(group, access_levels)
@@ -287,6 +345,8 @@ module EE
                   ldap: true
                 )
 
+                register_invalid_member(member) if member&.errors&.any?
+
                 if member&.persisted? && access_level_adjustment.adjusted?
                   track_and_audit_minimal_access_provisioning(
                     group, member, access[:base_access_level], { ldap_provider: provider }
@@ -295,6 +355,23 @@ module EE
 
                 trigger_event_to_promote_pending_members!(member)
               end
+            end
+
+            # A failed `member.save` (e.g. a domain-restriction violation) leaves
+            # `member.errors` populated on this exact object, right now -- capture
+            # the formatted detail immediately rather than trying to re-derive it
+            # later from `group.members_and_requesters`. That association can't be
+            # relied on for this: `StandardMemberBuilder` only adds brand-new
+            # members to it (via `.build`); an existing member's failed update,
+            # via `Members::Groups::CreatorService`, is saved directly and never
+            # reaches it. Even where it is reachable, Rails' has_many
+            # auto-validation (triggered by `group.finish_ldap_sync`'s `group.save`)
+            # only re-checks *new* records in a non-autosave association's target,
+            # so `group.valid?` wouldn't fail for a persisted, merely-changed
+            # invalid member either way. See `invalid_members` and its use in
+            # `execute`/`execute_all_providers` for how this is actually detected.
+            def register_invalid_member(member)
+              invalid_members << "user '#{member.user&.username || member.user_id}': #{member.errors.full_messages.join(', ')}"
             end
 
             def warn_cannot_remove_last_owner(user, group)
@@ -307,10 +384,21 @@ module EE
               )
             end
 
+            def destroy_group_member(group, member_id)
+              group.all_group_members.find(member_id).destroy!
+              true
+            rescue ActiveRecord::RecordNotFound
+              false
+            rescue ActiveRecord::RecordNotDestroyed
+              logger.warn("#{self.class.name}: failed to remove member #{member_id} from group #{group.id}")
+              false
+            end
+
             # rubocop: disable CodeReuse/ActiveRecord
             def select_and_preload_group_members(group)
-              group.all_group_members.select(:id, :access_level, :user_id, :ldap, :override)
-                .with_identity_provider(provider).preload(:user)
+              group.all_group_members
+                .select(:id, :access_level, :user_id, :ldap, :override)
+                .with_identity_provider(provider).preload(:user).distinct
                 .allow_cross_joins_across_databases(url: "https://gitlab.com/gitlab-org/gitlab/-/issues/422405")
             end
             # rubocop: enable CodeReuse/ActiveRecord

@@ -236,6 +236,24 @@ RSpec.describe Gitlab::Ci::Config::Entry::Trigger, feature_category: :pipeline_c
       end
     end
 
+    context 'with component include' do
+      let(:config) do
+        { include: [{ component: 'gitlab.example.com/my-org/my-component@1.0.0', inputs: { stage: 'build' } }] }
+      end
+
+      before do
+        subject.compose!
+      end
+
+      it { is_expected.to be_valid }
+
+      it 'returns a trigger configuration hash' do
+        expect(subject.value).to eq(
+          include: [{ component: 'gitlab.example.com/my-org/my-component@1.0.0', inputs: { stage: 'build' } }]
+        )
+      end
+    end
+
     context 'with forward' do
       let(:config) { { include: 'path/to/config.yml', forward: { yaml_variables: false } } }
 

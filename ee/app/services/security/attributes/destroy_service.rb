@@ -66,6 +66,7 @@ module Security
           target: attribute,
           message: "Deleted security attribute #{attribute.name}",
           additional_details: {
+            organization_id: root_namespace.organization_id,
             attribute_name: attribute.name,
             attribute_description: attribute.description,
             category_name: attribute.security_category.name

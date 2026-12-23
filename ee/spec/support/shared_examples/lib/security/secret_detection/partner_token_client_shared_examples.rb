@@ -7,42 +7,22 @@
 # prove the client fails safe.
 #
 # Usage:
-#   it_behaves_like 'a partner token client', http_method: :get,
-#     malformed_tokens: ['nope', '', nil]
+#   it_behaves_like 'a partner token client', http_method: :get
 #
 #   The including spec must also define `let(:valid_token) { ... }` - a
 #   syntactically well-formed token for the vendor - since it's used by the
 #   "unmapped/unexpected HTTP status" and "when a response is returned"
 #   contexts to stub the HTTP call and drive `#verify_token`.
 #   Omitting it raises a NameError.
-RSpec.shared_examples 'a partner token client' do |http_method:, malformed_tokens:|
-  # Both keywords are required, so omitting them fails at load time. An empty
-  # list would not, and would silently drop the negative cases, so reject it.
-  raise ArgumentError, 'malformed_tokens must list at least one token' if malformed_tokens.blank?
-
+#
+#   Rejecting a shape is no longer part of this contract: the registry routes on
+#   the rule id, so only AWS and GCP still screen their input, and both cover
+#   that in their own specs.
+RSpec.shared_examples 'a partner token client' do |http_method:|
   let(:contract_client) { described_class.new }
   let(:contract_response) { instance_double(Net::HTTPResponse) }
 
   describe 'partner token client contract' do
-    context 'with a malformed token' do
-      before do
-        allow(Integrations::Clients::HTTP).to receive(http_method)
-        allow(Integrations::Clients::HTTP).to receive(:post)
-        allow(Integrations::Clients::HTTP).to receive(:get)
-      end
-
-      malformed_tokens.each do |bad_token|
-        it "returns unknown and makes no request for #{bad_token.inspect}" do
-          result = contract_client.verify_token(bad_token)
-
-          expect(result.unknown?).to be(true)
-          expect(result.inactive?).to be(false)
-          expect(Integrations::Clients::HTTP).not_to have_received(:get)
-          expect(Integrations::Clients::HTTP).not_to have_received(:post)
-        end
-      end
-    end
-
     context 'with an unmapped/unexpected HTTP status' do
       before do
         allow(contract_response).to receive_messages(code: '418', body: '')

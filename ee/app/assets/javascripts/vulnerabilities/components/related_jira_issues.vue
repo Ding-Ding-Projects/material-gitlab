@@ -1,8 +1,7 @@
 <script>
-import jiraLogo from '@gitlab/svgs/dist/illustrations/logos/jira.svg?raw';
+import jiraLogo from '@gitlab/svgs/dist/illustrations/logos/jira.svg?url';
 import { GlAlert, GlCard, GlIcon, GlLink, GlLoadingIcon, GlSprintf } from '@gitlab/ui';
-import SafeHtml from '~/vue_shared/directives/safe_html';
-import CreateJiraIssue from 'ee/vue_shared/security_reports/components/create_jira_issue.vue';
+import CreateJiraIssue from 'ee/vulnerabilities/components/create_jira_issue.vue';
 import HelpIcon from '~/vue_shared/components/help_icon/help_icon.vue';
 import axios from '~/lib/utils/axios_utils';
 import { s__ } from '~/locale';
@@ -29,9 +28,6 @@ export default {
     GlLoadingIcon,
     GlSprintf,
     HelpIcon,
-  },
-  directives: {
-    SafeHtml,
   },
   inject: {
     relatedJiraIssuesPath: {
@@ -153,7 +149,7 @@ export default {
           class="gl-ml-4 gl-inline-flex gl-items-center"
           data-testid="related-jira-issues-count"
         >
-          <gl-icon name="issues" class="gl-mr-2" variant="subtle" />
+          <gl-icon name="work-item-issue" class="gl-mr-2" variant="subtle" />
           {{ issuesCount }}
         </span>
         <create-jira-issue
@@ -189,10 +185,13 @@ export default {
                 issue !== lastIssue && ['gl-border-b-1', 'gl-border-b-default', 'gl-border-b-solid']
               "
             >
-              <span
-                v-safe-html="$options.jiraLogo"
-                class="gl-mr-5 gl-inline-flex gl-min-h-6 gl-items-center"
-              >
+              <span class="gl-mr-5 gl-inline-flex gl-min-h-6 gl-items-center">
+                <img
+                  :src="$options.jiraLogo"
+                  :alt="''"
+                  class="gl-h-5 gl-w-5"
+                  data-testid="jira-logo"
+                />
               </span>
               <gl-link
                 :href="issue.web_url"

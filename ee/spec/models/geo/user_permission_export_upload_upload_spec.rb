@@ -51,22 +51,22 @@ RSpec.describe Geo::UserPermissionExportUploadUpload, feature_category: :geo_rep
       let_it_be(:user_1) { create(:user, organizations: [organization_1]) }
       let_it_be(:user_2) { create(:user, organizations: [organization_2]) }
 
-      let!(:first_replicable_and_in_selective_sync) do
+      let_it_be(:first_replicable_and_in_selective_sync) do
         parent_model = create(:user_permission_export_upload, user: user_1)
         create(:geo_user_permission_export_upload_upload, parent_model: parent_model)
       end
 
-      let!(:second_replicable_and_in_selective_sync) do
+      let_it_be(:second_replicable_and_in_selective_sync) do
         parent_model = create(:user_permission_export_upload, user: user_1)
         create(:geo_user_permission_export_upload_upload, parent_model: parent_model)
       end
 
-      let!(:third_replicable_on_object_storage_and_in_selective_sync) do
+      let_it_be(:third_replicable_on_object_storage_and_in_selective_sync) do
         parent_model = create(:user_permission_export_upload, user: user_1)
         create(:geo_user_permission_export_upload_upload, :remote_store, parent_model: parent_model)
       end
 
-      let!(:last_replicable_and_not_in_selective_sync) do
+      let_it_be(:last_replicable_and_not_in_selective_sync) do
         parent_model = create(:user_permission_export_upload, user: user_2)
         create(:geo_user_permission_export_upload_upload, parent_model: parent_model)
       end

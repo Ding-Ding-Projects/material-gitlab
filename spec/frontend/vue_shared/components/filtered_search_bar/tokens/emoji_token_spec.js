@@ -23,7 +23,6 @@ import BaseToken from '~/vue_shared/components/filtered_search_bar/tokens/base_t
 import { mockReactionEmojiToken, mockEmojis } from '../mock_data';
 
 jest.mock('~/alert');
-const GlEmoji = { template: '<img/>' };
 const defaultStubs = {
   Portal: true,
   GlFilteredSearchSuggestionList: {
@@ -32,7 +31,6 @@ const defaultStubs = {
       getValue: () => '=',
     },
   },
-  GlEmoji,
 };
 
 function createComponent(options = {}) {
@@ -127,7 +125,7 @@ describe('EmojiToken', () => {
           });
         });
 
-        it('sets `loading` to false when request completes', () => {
+        it('sets `loading` to false after the request completes', () => {
           expect(findBaseToken().props('suggestionsLoading')).toBe(false);
         });
       });
@@ -150,20 +148,18 @@ describe('EmojiToken', () => {
       expect(wrapper.findComponent(GlFilteredSearchToken).exists()).toBe(true);
     });
 
-    it('renders token item when value is selected', () => {
+    it('renders the selected value as a token item', () => {
       const tokenSegments = wrapper.findAllComponents(GlFilteredSearchTokenSegment);
 
       expect(tokenSegments).toHaveLength(3); // My reaction, =, "thumbsup"
-      expect(tokenSegments.at(2).findComponent(GlEmoji).attributes('data-name')).toEqual(
-        EMOJI_THUMBS_UP,
-      );
+      expect(tokenSegments.at(2).find('gl-emoji').attributes('data-name')).toEqual(EMOJI_THUMBS_UP);
     });
 
     it('renders provided defaultEmojis as suggestions', async () => {
       wrapper = createComponent({
         active: true,
         config: { ...mockReactionEmojiToken, defaultEmojis },
-        stubs: { Portal: true, GlEmoji },
+        stubs: { Portal: true },
       });
       const tokenSegments = wrapper.findAllComponents(GlFilteredSearchTokenSegment);
       const suggestionsSegment = tokenSegments.at(2);
@@ -178,11 +174,11 @@ describe('EmojiToken', () => {
       });
     });
 
-    it('does not render divider when no defaultEmojis', async () => {
+    it('does not render divider without defaultEmojis', async () => {
       wrapper = createComponent({
         active: true,
         config: { ...mockReactionEmojiToken, defaultEmojis: [] },
-        stubs: { Portal: true, GlEmoji },
+        stubs: { Portal: true },
       });
       const tokenSegments = wrapper.findAllComponents(GlFilteredSearchTokenSegment);
       const suggestionsSegment = tokenSegments.at(2);
@@ -197,7 +193,7 @@ describe('EmojiToken', () => {
       wrapper = createComponent({
         active: true,
         config: { ...mockReactionEmojiToken },
-        stubs: { Portal: true, GlEmoji },
+        stubs: { Portal: true },
       });
       const tokenSegments = wrapper.findAllComponents(GlFilteredSearchTokenSegment);
       const suggestionsSegment = tokenSegments.at(2);

@@ -1,8 +1,7 @@
 <script>
 import { GlButton } from '@gitlab/ui';
-// eslint-disable-next-line no-restricted-imports
-import { mapActions } from 'vuex';
-import { s__ } from '~/locale';
+import { mapActions } from 'pinia';
+import { useStatusChecks } from '../store';
 import SharedModal from './shared_modal.vue';
 
 export default {
@@ -12,28 +11,24 @@ export default {
     SharedModal,
   },
   methods: {
-    ...mapActions(['postStatusCheck']),
+    ...mapActions(useStatusChecks, ['postStatusCheck']),
     show() {
       this.$refs.modal.show();
     },
   },
   modalId: 'status-checks-create-modal',
-  i18n: {
-    addButton: s__('StatusCheck|Add status check'),
-    title: s__('StatusCheck|Add status check'),
-  },
 };
 </script>
 
 <template>
   <div>
     <gl-button category="secondary" size="small" @click="show">
-      {{ $options.i18n.addButton }}
+      {{ s__('StatusCheck|Add status check') }}
     </gl-button>
     <shared-modal
       ref="modal"
       :modal-id="$options.modalId"
-      :title="$options.i18n.title"
+      :title="s__('StatusCheck|Add status check')"
       :action="postStatusCheck"
     />
   </div>

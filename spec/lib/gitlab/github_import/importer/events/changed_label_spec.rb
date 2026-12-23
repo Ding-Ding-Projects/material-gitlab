@@ -16,7 +16,7 @@ RSpec.describe Gitlab::GithubImport::Importer::Events::ChangedLabel, :clean_gitl
 
   let_it_be(:user) { create(:user) }
 
-  let(:client) { instance_double('Gitlab::GithubImport::Client') }
+  let(:client) { instance_double(Gitlab::GithubImport::Client) }
   let(:issuable) { create(:issue, project: project) }
   let(:label) { create(:label, project: project) }
   let(:label_title) { label.title }
@@ -120,7 +120,7 @@ RSpec.describe Gitlab::GithubImport::Importer::Events::ChangedLabel, :clean_gitl
     end
 
     context 'with MergeRequest' do
-      let(:issuable) { create(:merge_request, source_project: project, target_project: project) }
+      let(:issuable) { create(:merge_request, :skip_diff_creation, source_project: project, target_project: project) }
 
       context 'when importing event with associated label' do
         before do
@@ -206,7 +206,7 @@ RSpec.describe Gitlab::GithubImport::Importer::Events::ChangedLabel, :clean_gitl
       end
 
       context 'with MergeRequest' do
-        let(:issuable) { create(:merge_request, source_project: project, target_project: project) }
+        let(:issuable) { create(:merge_request, :skip_diff_creation, source_project: project, target_project: project) }
 
         context 'when importing event with associated label' do
           before do
@@ -243,103 +243,6 @@ RSpec.describe Gitlab::GithubImport::Importer::Events::ChangedLabel, :clean_gitl
           it_behaves_like 'new event'
           it_behaves_like 'do not push placeholder reference'
         end
-      end
-    end
-  end
-
-  context 'when user mapping is disabled' do
-    let(:mapped_author_id) { user.id }
-    let(:event_attrs) do
-      {
-        user_id: mapped_author_id,
-        label_id: label_id,
-        created_at: issue_event.created_at,
-        imported_from: 'github'
-      }.stringify_keys
-    end
-
-    before do
-      project.build_or_assign_import_data(data: { user_contribution_mapping_enabled: false }).save!
-      allow_next_instance_of(Gitlab::GithubImport::UserFinder) do |finder|
-        allow(finder).to receive(:find).with(1000, 'github_author').and_return(user.id)
-      end
-    end
-
-    context 'with Issue' do
-      context 'when importing event with associated label' do
-        before do
-          allow(Gitlab::Cache::Import::Caching).to receive(:read_integer).and_return(label.id)
-        end
-
-        context 'when importing a labeled event' do
-          let(:event_type) { 'labeled' }
-          let(:expected_event_attrs) { event_attrs.merge(issue_id: issuable.id, action: 'add') }
-
-          it_behaves_like 'new event'
-          it_behaves_like 'do not push placeholder reference'
-        end
-
-        context 'when importing an unlabeled event' do
-          let(:event_type) { 'unlabeled' }
-          let(:expected_event_attrs) { event_attrs.merge(issue_id: issuable.id, action: 'remove') }
-
-          it_behaves_like 'new event'
-          it_behaves_like 'do not push placeholder reference'
-        end
-      end
-
-      context 'when importing event without associated label' do
-        before do
-          allow(Gitlab::Cache::Import::Caching).to receive(:read_integer).and_return(nil)
-        end
-
-        let(:label_title) { 'deleted_label' }
-        let(:label_id) { nil }
-        let(:event_type) { 'labeled' }
-        let(:expected_event_attrs) { event_attrs.merge(issue_id: issuable.id, action: 'add') }
-
-        it_behaves_like 'new event'
-        it_behaves_like 'do not push placeholder reference'
-      end
-    end
-
-    context 'with MergeRequest' do
-      let(:issuable) { create(:merge_request, source_project: project, target_project: project) }
-
-      context 'when importing event with associated label' do
-        before do
-          allow(Gitlab::Cache::Import::Caching).to receive(:read_integer).and_return(label.id)
-        end
-
-        context 'when importing a labeled event' do
-          let(:event_type) { 'labeled' }
-          let(:expected_event_attrs) { event_attrs.merge(merge_request_id: issuable.id, action: 'add') }
-
-          it_behaves_like 'new event'
-          it_behaves_like 'do not push placeholder reference'
-        end
-
-        context 'when importing an unlabeled event' do
-          let(:event_type) { 'unlabeled' }
-          let(:expected_event_attrs) { event_attrs.merge(merge_request_id: issuable.id, action: 'remove') }
-
-          it_behaves_like 'new event'
-          it_behaves_like 'do not push placeholder reference'
-        end
-      end
-
-      context 'when importing event without associated label' do
-        before do
-          allow(Gitlab::Cache::Import::Caching).to receive(:read_integer).and_return(nil)
-        end
-
-        let(:label_title) { 'deleted_label' }
-        let(:label_id) { nil }
-        let(:event_type) { 'labeled' }
-        let(:expected_event_attrs) { event_attrs.merge(merge_request_id: issuable.id, action: 'add') }
-
-        it_behaves_like 'new event'
-        it_behaves_like 'do not push placeholder reference'
       end
     end
   end

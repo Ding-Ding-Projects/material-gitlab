@@ -31,6 +31,8 @@ RSpec.describe NamespaceSetting, feature_category: :groups_and_projects do
     subject(:setting) { described_class.new }
 
     it { expect(setting.default_branch_protection_defaults).to eq({}) }
+    it { expect(setting.seat_assignment_model_enabled).to be(false) }
+    it { expect(setting.mcp_server_enabled).to be(true) }
   end
 
   describe 'scopes' do
@@ -158,6 +160,26 @@ RSpec.describe NamespaceSetting, feature_category: :groups_and_projects do
           expect(results[other_child.id].archived).to be false
         end
       end
+
+      context 'when a namespace is scheduled for deletion' do
+        before do
+          create(:group_deletion_schedule, group: child_group)
+        end
+
+        it 'marks it and its descendants as self_or_ancestors_deletion_scheduled' do
+          results = namespaces_with_ancestors_inherited_settings.index_by(&:namespace_id)
+
+          expect(results[root_group.id].self_or_ancestors_deletion_scheduled).to be false
+          expect(results[child_group.id].self_or_ancestors_deletion_scheduled).to be true
+          expect(results[grandchild_group.id].self_or_ancestors_deletion_scheduled).to be true
+        end
+      end
+    end
+
+    describe '#self_or_ancestors_deletion_scheduled' do
+      it 'returns nil when not loaded through .with_ancestors_inherited_settings' do
+        expect(namespace_settings.self_or_ancestors_deletion_scheduled).to be_nil
+      end
     end
 
     describe '.next_namespace_ids' do
@@ -176,6 +198,11 @@ RSpec.describe NamespaceSetting, feature_category: :groups_and_projects do
   end
 
   describe "validations" do
+    it 'validates the length of ai_custom_instructions' do
+      is_expected.to validate_length_of(:ai_custom_instructions)
+        .is_at_most(NamespaceSetting::MAX_AI_CUSTOM_INSTRUCTIONS_LENGTH)
+    end
+
     describe "#default_branch_name_content" do
       shared_examples "doesn't return an error" do
         it "doesn't return an error" do
@@ -351,8 +378,8 @@ RSpec.describe NamespaceSetting, feature_category: :groups_and_projects do
   end
 
   describe '#prevent_sharing_groups_outside_hierarchy' do
-    let(:settings) { create(:namespace_settings, prevent_sharing_groups_outside_hierarchy: true) }
-    let!(:group) { create(:group, parent: parent, namespace_settings: settings) }
+    let(:settings) { build_stubbed(:namespace_settings, prevent_sharing_groups_outside_hierarchy: true) }
+    let!(:group) { build_stubbed(:group, parent: parent, namespace_settings: settings) }
 
     subject(:group_sharing_setting) { settings.prevent_sharing_groups_outside_hierarchy }
 
@@ -365,7 +392,7 @@ RSpec.describe NamespaceSetting, feature_category: :groups_and_projects do
     end
 
     context 'when this namespace is a descendant' do
-      let(:parent) { create(:group) }
+      let(:parent) { build_stubbed(:group, namespace_settings: build_stubbed(:namespace_settings)) }
 
       it 'returns the value stored for the parent settings' do
         expect(group_sharing_setting).to eq(parent.namespace_settings.prevent_sharing_groups_outside_hierarchy)
@@ -378,8 +405,8 @@ RSpec.describe NamespaceSetting, feature_category: :groups_and_projects do
     context 'when not a subgroup' do
       context 'when :show_diff_preview_in_email is false' do
         it 'returns false' do
-          settings = create(:namespace_settings, show_diff_preview_in_email: false)
-          group = create(:group, namespace_settings: settings)
+          settings = build_stubbed(:namespace_settings, show_diff_preview_in_email: false)
+          group = build_stubbed(:group, namespace_settings: settings)
 
           expect(group.show_diff_preview_in_email?).to be_falsey
         end
@@ -387,8 +414,8 @@ RSpec.describe NamespaceSetting, feature_category: :groups_and_projects do
 
       context 'when :show_diff_preview_in_email is true' do
         it 'returns true' do
-          settings = create(:namespace_settings, show_diff_preview_in_email: true)
-          group = create(:group, namespace_settings: settings)
+          settings = build_stubbed(:namespace_settings, show_diff_preview_in_email: true)
+          group = build_stubbed(:group, namespace_settings: settings)
 
           expect(group.show_diff_preview_in_email?).to be_truthy
         end
@@ -463,6 +490,31 @@ RSpec.describe NamespaceSetting, feature_category: :groups_and_projects do
           expect(group.emails_enabled?).to be_falsey
         end
       end
+    end
+  end
+
+  describe '#highest_ancestor_with_emails_disabled' do
+    let_it_be(:grandparent) { create(:group) }
+    let_it_be_with_refind(:parent) { create(:group, parent: grandparent) }
+    let_it_be_with_refind(:group) { create(:group, parent: parent) }
+
+    subject(:highest_ancestor) { group.namespace_settings.highest_ancestor_with_emails_disabled }
+
+    it 'returns nil when every group in the hierarchy has emails enabled' do
+      expect(highest_ancestor).to be_nil
+    end
+
+    it 'returns the group itself when only the group has emails disabled' do
+      group.update!(emails_enabled: false)
+
+      expect(highest_ancestor).to eq(group)
+    end
+
+    it 'returns the highest group when several groups have emails disabled' do
+      group.update!(emails_enabled: false)
+      parent.update!(emails_enabled: false)
+
+      expect(highest_ancestor).to eq(parent)
     end
   end
 
@@ -685,7 +737,7 @@ RSpec.describe NamespaceSetting, feature_category: :groups_and_projects do
       it 'raises an ArgumentError' do
         expect do
           namespace_settings.pipeline_variables_default_role = 'invalid_role'
-        end.to raise_error(ArgumentError, "'invalid_role' is not a valid pipeline_variables_default_role")
+        end.to raise_error(ArgumentError, /\A'invalid_role' is not a valid pipeline_variables_default_role\b/)
       end
     end
 
@@ -906,7 +958,7 @@ RSpec.describe NamespaceSetting, feature_category: :groups_and_projects do
       nil        | 'oidc' | nil    | ref(:subgroup)    | nil            | 'oidc'
 
       # Test root level (no inheritance possible)
-      'oidc_aad' | nil    | nil    | ref(:group)       | nil            | 'oidc_aad'
+      'oidc_aad' | nil    | nil | ref(:group) | nil | 'oidc_aad'
 
       # Test no providers anywhere
       nil        | nil    | nil    | ref(:subsubgroup) | nil            | nil
@@ -944,50 +996,28 @@ RSpec.describe NamespaceSetting, feature_category: :groups_and_projects do
       )
     end
 
-    context 'when `granular_personal_access_tokens_enforcement_saas` feature flag is disabled' do
+    context 'when enforce_granular_tokens is false' do
       before do
-        stub_feature_flags(granular_personal_access_tokens_enforcement_saas: false)
+        namespace_settings.enforce_granular_tokens = false
       end
 
       it { is_expected.to be false }
     end
 
-    context 'when `granular_personal_access_tokens_enforcement_saas` is enabled for a different namespace' do
-      before do
-        stub_feature_flags(granular_personal_access_tokens_enforcement_saas: create(:namespace))
-      end
+    context 'when granular_tokens_enforced_after is in the future' do
+      let(:enforced_after) { 1.day.from_now.to_date }
 
       it { is_expected.to be false }
     end
 
-    context 'when `granular_personal_access_tokens_enforcement_saas` feature flag is enabled' do
-      before do
-        stub_feature_flags(granular_personal_access_tokens_enforcement_saas: namespace_settings.namespace.root_ancestor)
-      end
+    context 'when granular_tokens_enforced_after is today' do
+      it { is_expected.to be true }
+    end
 
-      context 'when enforce_granular_tokens is false' do
-        before do
-          namespace_settings.enforce_granular_tokens = false
-        end
+    context 'when granular_tokens_enforced_after is in the past' do
+      let(:enforced_after) { 1.day.ago.to_date }
 
-        it { is_expected.to be false }
-      end
-
-      context 'when granular_tokens_enforced_after is in the future' do
-        let(:enforced_after) { 1.day.from_now.to_date }
-
-        it { is_expected.to be false }
-      end
-
-      context 'when granular_tokens_enforced_after is today' do
-        it { is_expected.to be true }
-      end
-
-      context 'when granular_tokens_enforced_after is in the past' do
-        let(:enforced_after) { 1.day.ago.to_date }
-
-        it { is_expected.to be true }
-      end
+      it { is_expected.to be true }
     end
   end
 

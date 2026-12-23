@@ -67,7 +67,9 @@ describe('parseNamespaceProvideData', () => {
     });
   });
 
-  it('returns empty object when no element provided', () => {
-    expect(parseNamespaceProvideData(null)).toEqual({});
+  describe('when no element provided', () => {
+    it('returns empty object', () => {
+      expect(parseNamespaceProvideData(null)).toEqual({});
+    });
   });
 });

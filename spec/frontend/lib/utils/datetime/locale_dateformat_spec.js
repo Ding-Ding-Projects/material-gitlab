@@ -1,4 +1,8 @@
-import { DATE_TIME_FORMATS, localeDateFormat } from '~/lib/utils/datetime/locale_dateformat';
+import {
+  DATE_TIME_FORMATS,
+  getPreferredHourCycle,
+  localeDateFormat,
+} from '~/lib/utils/datetime/locale_dateformat';
 import { setLanguage } from 'jest/__helpers__/locale_helper';
 // eslint-disable-next-line no-restricted-imports
 import * as localeFns from '~/locale';
@@ -128,6 +132,29 @@ describe('localeDateFormat (en-US)', () => {
     });
   });
 
+  describe('#asDateFullWithWeekday', () => {
+    it('exposes a working date formatter', () => {
+      expectDateString(localeDateFormat.asDateFullWithWeekday.format(date)).toBe(
+        'Saturday, July 9, 1983',
+      );
+      expectDateString(localeDateFormat.asDateFullWithWeekday.format(nextYear)).toBe(
+        'Tuesday, January 10, 1984',
+      );
+    });
+
+    it('exposes a working date range formatter', () => {
+      expectDateString(localeDateFormat.asDateFullWithWeekday.formatRange(date, nextYear)).toBe(
+        'Saturday, July 9, 1983 – Tuesday, January 10, 1984',
+      );
+      expectDateString(localeDateFormat.asDateFullWithWeekday.formatRange(date, sameMonth)).toBe(
+        'Saturday, July 9 – Tuesday, July 12, 1983',
+      );
+      expectDateString(localeDateFormat.asDateFullWithWeekday.formatRange(date, sameDay)).toBe(
+        'Saturday, July 9, 1983',
+      );
+    });
+  });
+
   describe('#asDate', () => {
     it('exposes a working date formatter', () => {
       expectDateString(localeDateFormat.asDate.format(date)).toBe('Jul 9, 1983');
@@ -225,5 +252,21 @@ describe('localeDateFormat (en-US)', () => {
         'Jul 1983 – Jan 1984',
       );
     });
+  });
+});
+
+describe('getPreferredHourCycle', () => {
+  afterEach(() => {
+    delete window.gon.time_display_format;
+  });
+
+  it.each([
+    ['the system setting', 0, undefined],
+    ['12-hour time', 1, 'h12'],
+    ['24-hour time', 2, 'h23'],
+  ])('returns the hour cycle for %s', (_, timeDisplayFormat, hourCycle) => {
+    window.gon.time_display_format = timeDisplayFormat;
+
+    expect(getPreferredHourCycle()).toBe(hourCycle);
   });
 });

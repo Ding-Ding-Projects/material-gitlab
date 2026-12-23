@@ -1,27 +1,27 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
-RSpec.describe Gitlab::Llm::BaseResponseModifier, feature_category: :duo_chat do
-  subject { described_class.new(response_json) }
+RSpec.describe Gitlab::Llm::BaseResponseModifier, feature_category: :chat_engine do
+  subject(:response_modifier) { described_class.new(response_json) }
 
   shared_examples 'handles the incoming ai_response' do
     describe '#ai_response' do
-      it 'parses the response symbolizes the keys with indifferent access' do
-        expect(subject.ai_response[:errors]).to eq ["an error"]
-        expect(subject.ai_response["errors"]).to eq ["an error"]
+      it 'parses the response symbolizes the keys with indifferent access', :aggregate_failures do
+        expect(response_modifier.ai_response[:errors]).to eq ["an error"]
+        expect(response_modifier.ai_response["errors"]).to eq ["an error"]
       end
     end
 
     describe '#response_body' do
       it 'raises NotImplementedError' do
-        expect { subject.response_body }.to raise_error(NotImplementedError)
+        expect { response_modifier.response_body }.to raise_error(NotImplementedError)
       end
     end
 
     describe '#errors' do
       it 'raises NotImplementedError' do
-        expect { subject.errors }.to raise_error(NotImplementedError)
+        expect { response_modifier.errors }.to raise_error(NotImplementedError)
       end
     end
   end
@@ -50,7 +50,7 @@ RSpec.describe Gitlab::Llm::BaseResponseModifier, feature_category: :duo_chat do
     let(:response_json) { nil }
 
     it 'is empty by default' do
-      expect(subject.extras).to be_nil
+      expect(response_modifier.extras).to be_nil
     end
   end
 end

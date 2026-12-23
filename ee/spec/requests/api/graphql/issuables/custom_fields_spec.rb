@@ -111,6 +111,29 @@ RSpec.describe 'Listing custom fields', feature_category: :team_planning do
     let(:namespace) { project.project_namespace }
 
     it_behaves_like 'returns configured custom fields'
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', [:read_namespace, :read_custom_field] do
+      let(:user) { guest }
+      let(:boundary_object) { project }
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+    end
+
+    it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_namespace do
+      let(:user) { guest }
+      let(:boundary_object) { project }
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+      let(:parent_data_path) { %i[namespace] }
+      let(:field_data_path) { %i[namespace custom_fields] }
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      [:read_namespace, :read_custom_field] do
+      let(:user) { guest }
+      let(:boundary_object) { project }
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+      let(:skipped_data_path) { %i[namespace custom_fields nodes id] }
+    end
   end
 
   context 'when querying from group field' do
@@ -167,6 +190,29 @@ RSpec.describe 'Listing custom fields', feature_category: :team_planning do
       expect(custom_fields[1]['workItemTypes']).to match_array([
         { 'id' => issue_type.to_global_id.to_s, 'name' => issue_type.name }
       ])
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', [:read_group, :read_custom_field] do
+      let(:user) { guest }
+      let(:boundary_object) { group }
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+    end
+
+    it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_group do
+      let(:user) { guest }
+      let(:boundary_object) { group }
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+      let(:parent_data_path) { %i[group] }
+      let(:field_data_path) { %i[group custom_fields] }
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      [:read_group, :read_custom_field] do
+      let(:user) { guest }
+      let(:boundary_object) { group }
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+      let(:skipped_data_path) { %i[group custom_fields nodes id] }
     end
   end
 
@@ -258,6 +304,24 @@ RSpec.describe 'Listing custom fields', feature_category: :team_planning do
 
       expect(response).to have_gitlab_http_status(:ok)
       expect(graphql_data_at(:namespace, :customFields, :nodes)).to be_blank
+    end
+  end
+
+  describe 'granular PAT authorization' do
+    let(:user) { guest }
+    let(:boundary_object) { group }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', [:read_namespace, :read_custom_field]
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      [:read_namespace, :read_custom_field] do
+      let(:skipped_data_path) { %i[namespace custom_fields nodes select_options id] }
+    end
+
+    it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_namespace do
+      let(:parent_data_path) { %i[namespace] }
+      let(:field_data_path) { %i[namespace custom_fields] }
     end
   end
 

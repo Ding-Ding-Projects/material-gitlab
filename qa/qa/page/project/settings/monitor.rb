@@ -15,7 +15,7 @@ module QA
             element 'alerts-settings-content'
           end
 
-          def expand_incidents(&block)
+          def expand_incidents
             expand_content('incidents-settings-content') do
               # Fill in with incidents settings
             end

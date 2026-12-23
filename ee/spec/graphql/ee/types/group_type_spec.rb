@@ -21,6 +21,23 @@ RSpec.describe GitlabSchema.types['Group'], feature_category: :groups_and_projec
     end
   end
 
+  describe 'duoWorkflowWorkflows' do
+    subject { described_class.fields['duoWorkflowWorkflows'] }
+
+    it { is_expected.to have_graphql_type(Types::Ai::DuoWorkflows::WorkflowType.connection_type) }
+    it { is_expected.to have_graphql_resolver(Resolvers::Ai::DuoWorkflows::WorkflowsResolver) }
+  end
+
+  describe 'policyStore' do
+    it { expect(described_class).to have_graphql_field(:policy_store) }
+
+    it 'is priced so it cannot be fanned out across a groups connection' do
+      # The resolver runs a per-group flag check, namespace_settings lookup, and
+      # root check, so pricing mirrors aiGovernanceMetrics above.
+      expect(described_class.fields['policyStore'].complexity).to eq(10)
+    end
+  end
+
   it { expect(described_class).to have_graphql_field(:iterations) }
   it { expect(described_class).to have_graphql_field(:iteration_cadences) }
   it { expect(described_class).to have_graphql_field(:vulnerabilities) }
@@ -30,13 +47,13 @@ RSpec.describe GitlabSchema.types['Group'], feature_category: :groups_and_projec
   it { expect(described_class).to have_graphql_field(:vulnerabilities_count_by_day) }
   it { expect(described_class).to have_graphql_field(:vulnerability_grades) }
   it { expect(described_class).to have_graphql_field(:analyzer_statuses) }
+  it { expect(described_class).to have_graphql_field(:security_posture_counters, complexity: 10) }
   it { expect(described_class).to have_graphql_field(:code_coverage_activities) }
   it { expect(described_class).to have_graphql_field(:stats) }
   it { expect(described_class).to have_graphql_field(:billable_members_count) }
   it { expect(described_class).to have_graphql_field(:external_audit_event_destinations) }
   it { expect(described_class).to have_graphql_field(:external_audit_event_streaming_destinations) }
   it { expect(described_class).to have_graphql_field(:google_cloud_logging_configurations) }
-  it { expect(described_class).to have_graphql_field(:merge_request_violations) }
   it { expect(described_class).to have_graphql_field(:allow_stale_runner_pruning) }
   it { expect(described_class).to have_graphql_field(:cluster_agents) }
   it { expect(described_class).to have_graphql_field(:enforce_free_user_cap) }
@@ -53,8 +70,10 @@ RSpec.describe GitlabSchema.types['Group'], feature_category: :groups_and_projec
   it { expect(described_class).to have_graphql_field(:duo_features_enabled) }
   it { expect(described_class).to have_graphql_field(:lock_duo_features_enabled) }
   it { expect(described_class).to have_graphql_field(:duo_settings_path) }
+  it { expect(described_class).to have_graphql_field(:duo_workflow_status_check) }
   it { expect(described_class).to have_graphql_field(:ai_metrics) }
   it { expect(described_class).to have_graphql_field(:ai_usage_data) }
+  it { expect(described_class).to have_graphql_field(:ai_catalog_items) }
   it { expect(described_class).to have_graphql_field(:ai_user_metrics) }
   it { expect(described_class).to have_graphql_field(:pending_member_approvals) }
   it { expect(described_class).to have_graphql_field(:compliance_framework_coverage_summary) }
@@ -73,12 +92,18 @@ RSpec.describe GitlabSchema.types['Group'], feature_category: :groups_and_projec
   it { expect(described_class).to have_graphql_field(:web_based_commit_signing_enabled) }
   it { expect(described_class).to have_graphql_field(:ai_audit_events_storage_enabled) }
   it { expect(described_class).to have_graphql_field(:lock_ai_audit_events_storage_enabled) }
+  it { expect(described_class).to have_graphql_field(:ai_governance_dap_dashboard_enabled) }
+  it { expect(described_class).to have_graphql_field(:lock_ai_governance_dap_dashboard_enabled) }
+  it { expect(described_class).to have_graphql_field(:ai_governance_external_agents_dashboard_enabled) }
+  it { expect(described_class).to have_graphql_field(:lock_ai_governance_external_agents_dashboard_enabled) }
+  it { expect(described_class).to have_graphql_field(:ai_governance_mcp_auditing_enabled) }
+  it { expect(described_class).to have_graphql_field(:lock_ai_governance_mcp_auditing_enabled) }
   it { expect(described_class).to have_graphql_field(:virtual_registries_packages_maven_upstreams) }
   it { expect(described_class).to have_graphql_field(:virtual_registries_container_upstreams) }
   it { expect(described_class).to have_graphql_field(:virtual_registries_cleanup_policy) }
   it { expect(described_class).to have_graphql_field(:webhook) }
-  it { expect(described_class).to have_graphql_field(:knowledge_graph_enabled) }
-  it { expect(described_class).to have_graphql_field(:knowledge_graph_available) }
+  it { expect(described_class).to have_graphql_field(:anthropic_compliance_integration) }
+  it { expect(described_class).to have_graphql_field(:gitlab_subscription) }
   it { expect(described_class).to have_graphql_field(:built_in_project_templates_enabled) }
   it { expect(described_class).to have_graphql_field(:lock_built_in_project_templates_enabled) }
 
@@ -221,10 +246,12 @@ RSpec.describe GitlabSchema.types['Group'], feature_category: :groups_and_projec
       )
     end
 
+    before_all do
+      group.add_developer(user)
+    end
+
     before do
       stub_licensed_features(security_dashboard: true)
-
-      group.add_developer(user)
     end
 
     subject(:results) { GitlabSchema.execute(query, context: { current_user: user }).as_json }
@@ -268,9 +295,12 @@ RSpec.describe GitlabSchema.types['Group'], feature_category: :groups_and_projec
       )
     end
 
+    before_all do
+      group.add_developer(user)
+    end
+
     before do
       stub_licensed_features(security_dashboard: true, dependency_scanning: true)
-      group.add_developer(user)
     end
 
     context 'when the user has access' do
@@ -312,7 +342,7 @@ RSpec.describe GitlabSchema.types['Group'], feature_category: :groups_and_projec
       GQL
     end
 
-    before do
+    before_all do
       group.add_maintainer(user)
     end
 
@@ -445,7 +475,7 @@ RSpec.describe GitlabSchema.types['Group'], feature_category: :groups_and_projec
       GQL
     end
 
-    before do
+    before_all do
       group.add_owner(group_owner)
       group.add_developer(group_developer)
       group.add_guest(group_guest)
@@ -501,6 +531,22 @@ RSpec.describe GitlabSchema.types['Group'], feature_category: :groups_and_projec
         expect(billable_members_count).to be_nil
       end
     end
+
+    context 'when the context has no request' do
+      it 'still counts against the limit, without logging the request' do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:billed_users_scan_per_minute, scope: { user: group_owner, namespace: group })
+          .and_return(true)
+        expect(Gitlab::AuthLogger).not_to receive(:error)
+
+        result = GitlabSchema.execute(query, context: { current_user: current_user, request: nil }).as_json
+
+        expect(result.dig('data', 'group', 'billableMembersCount')).to be_nil
+        expect(result['errors'].first['message'])
+          .to eq(_('This endpoint has been requested too many times. Try again later.'))
+      end
+    end
   end
 
   describe 'dora field' do
@@ -512,7 +558,7 @@ RSpec.describe GitlabSchema.types['Group'], feature_category: :groups_and_projec
   describe 'component_versions' do
     subject { described_class.fields['componentVersions'] }
 
-    it { is_expected.to have_non_null_graphql_type(::Types::Sbom::ComponentVersionType.connection_type) }
+    it { is_expected.to have_nullable_graphql_type(::Types::Sbom::ComponentVersionType.connection_type) }
     it { is_expected.to have_graphql_resolver(::Resolvers::Sbom::ComponentVersionResolver) }
 
     it { is_expected.to include_graphql_arguments(:component_name) }
@@ -572,6 +618,8 @@ RSpec.describe GitlabSchema.types['Group'], feature_category: :groups_and_projec
     end
 
     it { is_expected.to have_graphql_resolver(::Resolvers::VirtualRegistries::Cleanup::PolicyResolver) }
+
+    it { is_expected.to have_attributes(skip_type_authorization: [:read_virtual_registry_cleanup_policy]) }
   end
 
   describe 'virtual registries setting' do
@@ -599,7 +647,7 @@ RSpec.describe GitlabSchema.types['Group'], feature_category: :groups_and_projec
 
     context 'with authorization' do
       context 'when user is a maintainer' do
-        before do
+        before_all do
           group.add_maintainer(current_user)
         end
 
@@ -609,7 +657,7 @@ RSpec.describe GitlabSchema.types['Group'], feature_category: :groups_and_projec
       end
 
       context 'when user is an owner' do
-        before do
+        before_all do
           group.add_owner(current_user)
         end
 

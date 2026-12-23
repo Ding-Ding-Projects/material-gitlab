@@ -212,7 +212,7 @@ RSpec.describe 'Querying an Iteration', feature_category: :team_planning do
       end
     end
 
-    context 'inside a project context' do
+    context 'when inside a project context' do
       subject { graphql_data['project']['iterations']['nodes'].first }
 
       let(:query) do
@@ -230,7 +230,7 @@ RSpec.describe 'Querying an Iteration', feature_category: :team_planning do
       end
     end
 
-    context 'inside a group context' do
+    context 'when inside a group context' do
       subject { graphql_data['group']['iterations']['nodes'].first }
 
       let(:query) do
@@ -247,7 +247,7 @@ RSpec.describe 'Querying an Iteration', feature_category: :team_planning do
         end
       end
 
-      describe 'group-owned iteration' do
+      describe 'group-owned iteration queried through a subgroup' do
         let(:sub_group) { create(:group, :private, parent: group) }
         let(:query) do
           graphql_query_for('group', { full_path: sub_group.full_path }, iteration_nodes)
@@ -263,7 +263,7 @@ RSpec.describe 'Querying an Iteration', feature_category: :team_planning do
       end
     end
 
-    context 'root context' do
+    context 'in root context' do
       subject { graphql_data['iteration'] }
 
       let(:query) do

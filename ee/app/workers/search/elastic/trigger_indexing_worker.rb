@@ -55,7 +55,7 @@ module Search
       def initiate
         unless Gitlab::CurrentSettings.elasticsearch_indexing?
           ApplicationSettings::UpdateService.new(
-            Gitlab::CurrentSettings.current_application_settings,
+            Gitlab::CurrentSettings.reload_current_application_settings,
             nil,
             { elasticsearch_indexing: true }
           ).execute

@@ -16,12 +16,12 @@ RSpec.describe API::Ci::JobArtifacts, feature_category: :job_artifacts do
     create(:ci_pipeline, project: project, sha: project.commit.id, ref: project.default_branch)
   end
 
-  let(:user) { create(:user) }
+  let_it_be_with_reload(:user) { create(:user) }
   let(:api_user) { user }
   let(:guest) { create(:project_member, :guest, project: project).user }
   let!(:job) { create(:ci_build, :artifacts, pipeline: pipeline, project: project) }
 
-  before do
+  before_all do
     project.add_developer(user)
   end
 
@@ -55,6 +55,43 @@ RSpec.describe API::Ci::JobArtifacts, feature_category: :job_artifacts do
           )
 
           request_artifact
+        end
+
+        it 'audits the requested artifact rather than the archive' do
+          artifact = create(:ci_job_artifact, :junit, job: job)
+
+          expect(::Gitlab::Audit::Auditor).to receive(:audit).with(
+            hash_including(additional_details: hash_including(artifact_id: artifact.id))
+          ).and_call_original
+
+          get api("/projects/#{project.id}/jobs/#{job.id}/artifacts", api_user), params: { file_type: 'junit' }
+        end
+      end
+
+      context 'when the job has both a performance and a browser performance report' do
+        # The two reports share a report group, so only the file distinguishes
+        # them in the response.
+        let!(:performance) do
+          create(:ci_job_artifact, job: job, project: project, file_type: :performance, file_format: :raw,
+            file: fixture_file_upload('spec/fixtures/trace/sample_trace', 'text/plain'))
+        end
+
+        let!(:browser_performance) do
+          create(:ci_job_artifact, job: job, project: project, file_type: :browser_performance, file_format: :raw,
+            file: fixture_file_upload('spec/fixtures/trace/trace_with_sections', 'text/plain'))
+        end
+
+        it 'serves the requested report', :aggregate_failures do
+          get api("/projects/#{project.id}/jobs/#{job.id}/artifacts", api_user), params: { file_type: 'performance' }
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(response.header['Content-Disposition']).to include(performance.file.filename)
+
+          get api("/projects/#{project.id}/jobs/#{job.id}/artifacts", api_user),
+            params: { file_type: 'browser_performance' }
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(response.header['Content-Disposition']).to include(browser_performance.file.filename)
         end
       end
     end

@@ -27,7 +27,7 @@ RSpec.describe CloudConnector::ServiceAccessTokensStorageService, :freeze_time, 
 
     shared_examples 'generates_new_token' do
       it 'creates a new token' do
-        expect(service_token_storage_service.success?).to eq(true)
+        expect(service_token_storage_service.success?).to be(true)
 
         service_token = CloudConnector::ServiceAccessToken.last
         expect(service_token.token).to eq(token)
@@ -76,7 +76,7 @@ RSpec.describe CloudConnector::ServiceAccessTokensStorageService, :freeze_time, 
         it 'tracks the error' do
           expect(Gitlab::ErrorTracking).to receive(:track_exception).with(instance_of(ArgumentError))
 
-          expect(service_token_storage_service.success?).to eq(false)
+          expect(service_token_storage_service.success?).to be(false)
         end
       end
     end

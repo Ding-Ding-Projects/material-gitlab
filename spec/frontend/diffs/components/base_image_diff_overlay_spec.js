@@ -40,10 +40,14 @@ describe('BaseImageDiffOverlay', () => {
     expect(imageBadges.at(1).props('label')).toBe(2);
   });
 
-  it('sets empty label when showCommentIcon is true', () => {
-    createComponent({ showCommentIcon: true });
+  describe('when showCommentIcon is true', () => {
+    beforeEach(() => {
+      createComponent({ showCommentIcon: true });
+    });
 
-    expect(getAllImageBadges().at(0).props('label')).toBe(null);
+    it('sets empty label', () => {
+      expect(getAllImageBadges().at(0).props('label')).toBe(null);
+    });
   });
 
   it('sets badge comment positions', () => {
@@ -72,9 +76,14 @@ describe('BaseImageDiffOverlay', () => {
   });
 
   describe('toggle discussion', () => {
-    it('disables buttons when shouldToggleDiscussion is false', () => {
-      createComponent({ shouldToggleDiscussion: false });
-      expect(getAllImageBadges().at(0).attributes('disabled')).toBeDefined();
+    describe('when shouldToggleDiscussion is false', () => {
+      beforeEach(() => {
+        createComponent({ shouldToggleDiscussion: false });
+      });
+
+      it('disables buttons', () => {
+        expect(getAllImageBadges().at(0).attributes('disabled')).toBeDefined();
+      });
     });
 
     it('emits "pin-click" event', () => {

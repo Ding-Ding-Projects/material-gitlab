@@ -46,6 +46,15 @@ RSpec.describe DraftNotes::PublishService, feature_category: :code_review_workfl
       expect(DraftNote.count).to eq(1)
     end
 
+    it "notifies the author's open pages" do
+      allow(Noteable::NotesChannel).to receive(:broadcast_to)
+      expect(Noteable::NotesChannel).to receive(:broadcast_to).with(
+        [merge_request, user], event: 'drafts_updated', action: 'published', draft_ids: [drafts.first.id]
+      )
+
+      publish(draft: drafts.first)
+    end
+
     it 'propagates the draft line_code to the published note' do
       draft = drafts.first
 
@@ -73,8 +82,8 @@ RSpec.describe DraftNotes::PublishService, feature_category: :code_review_workfl
       publish(draft: drafts.first)
     end
 
-    it 'reports that review delivery is handled asynchronously' do
-      expect(publish(draft: drafts.first)[:async_notifications]).to be(true)
+    it 'reports that there are draft notes to publish' do
+      expect(service.publishes_draft_notes?(draft: drafts.first)).to be(true)
     end
 
     context 'commit_id is set' do
@@ -124,6 +133,13 @@ RSpec.describe DraftNotes::PublishService, feature_category: :code_review_workfl
         expect { publish }.not_to change { DraftNote.count }
       end
 
+      it 'does not notify the author' do
+        allow(Noteable::NotesChannel).to receive(:broadcast_to)
+        expect(Noteable::NotesChannel).not_to receive(:broadcast_to).with([merge_request, user], anything)
+
+        publish
+      end
+
       it 'does not track the publish event' do
         expect(Gitlab::UsageDataCounters::MergeRequestActivityUniqueCounter)
           .not_to receive(:track_publish_review_action)
@@ -149,8 +165,19 @@ RSpec.describe DraftNotes::PublishService, feature_category: :code_review_workfl
       expect(result[:status]).to eq(:success)
     end
 
-    it 'reports that review delivery is handled asynchronously' do
-      expect(publish[:async_notifications]).to be(true)
+    it "notifies the author's open pages" do
+      draft_ids = merge_request.draft_notes.authored_by(user).ids
+
+      allow(Noteable::NotesChannel).to receive(:broadcast_to)
+      expect(Noteable::NotesChannel).to receive(:broadcast_to).with(
+        [merge_request, user], event: 'drafts_updated', action: 'published', draft_ids: match_array(draft_ids)
+      )
+
+      publish
+    end
+
+    it 'reports that there are draft notes to publish' do
+      expect(service.publishes_draft_notes?).to be(true)
     end
 
     it 'publishes all draft notes for a user in a merge request' do
@@ -178,6 +205,34 @@ RSpec.describe DraftNotes::PublishService, feature_category: :code_review_workfl
       publish
     end
 
+    context 'with the state the review is submitted with' do
+      let(:params) { { reviewer_state: 'approved' } }
+
+      it 'adds it to the event' do
+        allow(::Gitlab::EventStore).to receive(:publish).and_call_original
+
+        publish
+
+        expect(::Gitlab::EventStore).to have_received(:publish)
+          .with(an_instance_of(MergeRequests::DraftNotePublishedEvent)
+            .and(having_attributes(data: hash_including(reviewer_state: 'approved'))))
+      end
+
+      context 'when it is not a state a review is submitted with' do
+        let(:params) { { reviewer_state: 'unapproved' } }
+
+        it 'leaves it out of the event' do
+          allow(::Gitlab::EventStore).to receive(:publish).and_call_original
+
+          publish
+
+          expect(::Gitlab::EventStore).to have_received(:publish)
+            .with(an_instance_of(MergeRequests::DraftNotePublishedEvent)
+              .and(having_attributes(data: hash_excluding(:reviewer_state))))
+        end
+      end
+    end
+
     it 'invalidates cache counts' do
       expect(merge_request.assignees).to all(receive(:invalidate_merge_request_cache_counts))
 
@@ -190,6 +245,115 @@ RSpec.describe DraftNotes::PublishService, feature_category: :code_review_workfl
 
       it 'publishes draft notes by ID' do
         expect { publish }.to change { DraftNote.count }.by(-1).and change { Note.count }.by(1)
+      end
+
+      context 'when none of the ids match a draft note of the user' do
+        let(:params) { { ids: [non_existing_record_id] } }
+
+        it 'reports that there are no draft notes to publish' do
+          expect(service.publishes_draft_notes?).to be(false)
+        end
+      end
+
+      context 'when ids is empty' do
+        let(:params) { { ids: [] } }
+
+        it 'publishes no draft notes', :aggregate_failures do
+          draft
+
+          expect { publish }.not_to change { DraftNote.count }
+          expect(service.publishes_draft_notes?).to be(false)
+        end
+      end
+    end
+
+    context 'with a summary note' do
+      let(:summary) { 'Review summary' }
+      let(:params) { { summary_note: { note: summary, noteable_type: 'MergeRequest', noteable_id: merge_request.id } } }
+
+      it 'adds the summary note to the review, the event and the response' do
+        allow(::Gitlab::EventStore).to receive(:publish).and_call_original
+
+        result = publish
+
+        summary_note = merge_request.notes.find_by(note: summary)
+        expect(summary_note.review).to eq(Review.last)
+        expect(result[:summary_note_id]).to eq(summary_note.id)
+        expect(::Gitlab::EventStore).to have_received(:publish)
+          .with(an_instance_of(MergeRequests::DraftNotePublishedEvent)
+            .and(having_attributes(data: hash_including(summary_note_id: summary_note.id))))
+      end
+
+      it 'sorts the summary note before the review notes' do
+        publish
+
+        expect(merge_request.notes.order_created_at_id_asc.map(&:note)).to eq([summary, 'first note', 'second note'])
+      end
+
+      context 'when the summary note only contains quick actions' do
+        let(:summary) { '/title New title' }
+
+        it 'does not add a summary note id to the event' do
+          allow(::Gitlab::EventStore).to receive(:publish).and_call_original
+
+          publish
+
+          expect(::Gitlab::EventStore).to have_received(:publish)
+            .with(an_instance_of(MergeRequests::DraftNotePublishedEvent)
+              .and(having_attributes(data: hash_excluding(:summary_note_id))))
+        end
+      end
+    end
+
+    context 'when deferring notifications' do
+      let(:params) { { defer_notifications: true } }
+
+      it 'does not publish a DraftNotePublishedEvent' do
+        allow(::Gitlab::EventStore).to receive(:publish).and_call_original
+        expect(::Gitlab::EventStore).not_to receive(:publish).with(an_instance_of(MergeRequests::DraftNotePublishedEvent))
+
+        publish
+      end
+    end
+
+    context 'when passing a review id' do
+      let(:review) { create(:review, merge_request: merge_request, project: project, author: user) }
+      let(:params) { { review_id: review.id } }
+
+      it 'publishes the draft notes into the existing review' do
+        expect { publish }.not_to change { Review.count }
+        expect(review.notes.count).to eq(2)
+      end
+
+      context 'when the review belongs to another user' do
+        let(:review) { create(:review, merge_request: merge_request, project: project) }
+
+        it 'returns an error without publishing' do
+          result = nil
+
+          expect { result = publish }.not_to change { Note.count }
+          expect(result[:message]).to eq('Review not found')
+        end
+      end
+
+      context 'when the review belongs to another merge request' do
+        let(:review) { create(:review, author: user) }
+
+        it 'returns an error' do
+          expect(publish[:message]).to eq('Review not found')
+        end
+      end
+
+      context 'when no draft notes are left to publish' do
+        let(:params) { { review_id: review.id, ids: [non_existing_record_id] } }
+
+        it 'returns the review and publishes the event for it' do
+          result = nil
+
+          expect { result = publish }.to publish_event(MergeRequests::DraftNotePublishedEvent)
+            .with(current_user_id: user.id, merge_request_id: merge_request.id, review_id: review.id)
+          expect(result[:review_id]).to eq(review.id)
+        end
       end
     end
 
@@ -244,7 +408,7 @@ RSpec.describe DraftNotes::PublishService, feature_category: :code_review_workfl
           # NOTE: This should be reduced as we work on reducing Gitaly calls.
           # Gitaly requests shouldn't go above this threshold as much as possible
           # as it may add more to the Gitaly N+1 issue we are experiencing.
-          expect { publish }.to change { Gitlab::GitalyClient.get_request_count }.by(18)
+          expect { publish }.to change { Gitlab::GitalyClient.get_request_count }.by_at_most(18)
         end
       end
     end
@@ -284,6 +448,21 @@ RSpec.describe DraftNotes::PublishService, feature_category: :code_review_workfl
     end
   end
 
+  context 'with a scope validator' do
+    let(:scope_validator) { instance_double(Gitlab::Auth::ScopeValidator) }
+    let(:params) { { scope_validator: scope_validator } }
+
+    it 'passes it to the notes created from drafts' do
+      create(:draft_note, merge_request: merge_request, author: user)
+
+      expect(Notes::CreateService).to receive(:new)
+        .with(project, user, hash_including(scope_validator: scope_validator))
+        .and_call_original
+
+      publish
+    end
+  end
+
   context 'with no draft notes' do
     let_it_be_with_reload(:merge_request) { create(:merge_request) }
 
@@ -293,8 +472,8 @@ RSpec.describe DraftNotes::PublishService, feature_category: :code_review_workfl
       publish
     end
 
-    it 'reports that review delivery is not handled asynchronously' do
-      expect(publish[:async_notifications]).to be(false)
+    it 'reports that there are no draft notes to publish' do
+      expect(service.publishes_draft_notes?).to be(false)
     end
 
     it 'does not track the publish event' do
@@ -456,6 +635,182 @@ RSpec.describe DraftNotes::PublishService, feature_category: :code_review_workfl
 
       publish
     end
+
+    context 'when the merge request is set to auto-merge' do
+      let(:merge_request) { create(:merge_request, :merge_when_checks_pass) }
+
+      it 'publishes the discussions resolved event' do
+        expect { publish }
+          .to publish_event(MergeRequests::DiscussionsResolvedEvent)
+          .with(current_user_id: user.id, merge_request_id: merge_request.id)
+      end
+
+      context 'when notifications are deferred' do
+        let(:params) { { defer_notifications: true } }
+
+        it 'does not publish the discussions resolved event' do
+          expect { publish }.not_to publish_event(MergeRequests::DiscussionsResolvedEvent)
+        end
+      end
+    end
+
+    it 'reports all threads as resolved when the review resolves the last open thread' do
+      expect { publish }
+        .to change { merge_request.notes.system.where(note: 'resolved all threads').count }.from(0).to(1)
+    end
+  end
+
+  context 'with drafts that reopen resolved threads' do
+    let!(:note) { create(:discussion_note_on_merge_request, noteable: merge_request, project: project) }
+    let!(:draft_note) do
+      create(
+        :draft_note,
+        merge_request: merge_request,
+        author: user,
+        resolve_discussion: false,
+        discussion_id: note.discussion.reply_id
+      )
+    end
+
+    before do
+      note.discussion.resolve!(user)
+    end
+
+    it 'unresolves the thread' do
+      publish(draft: draft_note)
+
+      # discussion is memoized and reload doesn't clear the memoization
+      expect(Note.find(note.id).discussion.resolved?).to be false
+    end
+
+    it 'sends a merge request webhook' do
+      expect_next_instance_of(MergeRequests::UnresolvedDiscussionNotificationService) do |instance|
+        expect(instance).to receive(:execute).with(merge_request, all_discussions_resolved_before: true)
+      end
+
+      publish(draft: draft_note)
+    end
+
+    context 'when the thread was not resolved' do
+      before do
+        note.discussion.unresolve!
+      end
+
+      it 'does not send a merge request webhook' do
+        expect(MergeRequests::UnresolvedDiscussionNotificationService).not_to receive(:new)
+
+        publish(draft: draft_note)
+      end
+    end
+
+    context 'when the publisher cannot resolve threads' do
+      let(:user) do
+        user = create(:user)
+        create(:project_member, :reporter, user: user, project: project)
+        user
+      end
+
+      let!(:draft_note) do
+        create(
+          :draft_note,
+          merge_request: merge_request,
+          author: user,
+          resolve_discussion: true,
+          discussion_id: note.discussion.reply_id
+        )
+      end
+
+      it 'sends a merge request webhook when the reply reopens the thread' do
+        expect_next_instance_of(MergeRequests::UnresolvedDiscussionNotificationService) do |instance|
+          expect(instance).to receive(:execute).with(merge_request, all_discussions_resolved_before: true)
+        end
+
+        publish(draft: draft_note)
+      end
+    end
+  end
+
+  context 'with a review that reopens a resolved thread alongside other drafts' do
+    let!(:resolved_note) { create(:discussion_note_on_merge_request, noteable: merge_request, project: project) }
+
+    before do
+      resolved_note.discussion.resolve!(user)
+    end
+
+    def create_reopen_draft(note)
+      create(
+        :draft_note,
+        merge_request: merge_request,
+        author: user,
+        resolve_discussion: false,
+        discussion_id: note.discussion.reply_id
+      )
+    end
+
+    def expect_webhook(all_discussions_resolved_before)
+      expect_next_instance_of(MergeRequests::UnresolvedDiscussionNotificationService) do |instance|
+        expect(instance).to receive(:execute)
+          .with(merge_request, all_discussions_resolved_before: all_discussions_resolved_before)
+      end
+    end
+
+    context 'when every thread was resolved beforehand' do
+      it 'reports the threads as resolved when the reopening draft is published first' do
+        create_reopen_draft(resolved_note)
+        create(:draft_note, merge_request: merge_request, author: user, position: position)
+
+        expect_webhook(true)
+
+        publish
+      end
+
+      it 'reports the threads as resolved when a draft starting a new thread is published first' do
+        create(:draft_note, merge_request: merge_request, author: user, position: position)
+        create_reopen_draft(resolved_note)
+
+        expect_webhook(true)
+
+        publish
+      end
+
+      context 'with a second resolved thread the review also reopens' do
+        let!(:other_resolved_note) do
+          create(:discussion_note_on_merge_request, noteable: merge_request, project: project)
+        end
+
+        before do
+          other_resolved_note.discussion.resolve!(user)
+        end
+
+        it 'sends the event once for the whole review' do
+          create_reopen_draft(resolved_note)
+          create_reopen_draft(other_resolved_note)
+
+          expect_webhook(true)
+
+          publish
+        end
+      end
+    end
+
+    context 'when another thread was still open beforehand' do
+      let!(:open_note) { create(:discussion_note_on_merge_request, noteable: merge_request, project: project) }
+
+      it 'does not report the threads as resolved, even when the review resolves that thread first' do
+        create(
+          :draft_note,
+          merge_request: merge_request,
+          author: user,
+          resolve_discussion: true,
+          discussion_id: open_note.discussion.reply_id
+        )
+        create_reopen_draft(resolved_note)
+
+        expect_webhook(false)
+
+        publish
+      end
+    end
   end
 
   context 'when a draft note fails to persist' do
@@ -483,6 +838,107 @@ RSpec.describe DraftNotes::PublishService, feature_category: :code_review_workfl
 
         publish(draft: draft)
       end
+
+      it 'returns an error and keeps the draft' do
+        result = publish(draft: draft)
+
+        expect(result[:status]).to eq(:error)
+        expect(result[:message]).to eq('Unable to publish draft note: Position is incomplete')
+        expect(DraftNote.exists?(draft.id)).to be(true)
+      end
+
+      it 'does not trigger notifications' do
+        expect(::Gitlab::EventStore).not_to receive(:publish)
+        expect(MergeRequests::ResolvedDiscussionNotificationService).not_to receive(:new)
+        publish(draft: draft)
+      end
+
+      context 'with a summary note' do
+        let(:params) { { summary_note: { note: 'Summary', noteable_type: 'MergeRequest', noteable_id: merge_request.id } } }
+
+        before do
+          allow(Notes::CreateService).to receive(:new).and_wrap_original do |original, project, user, params|
+            next original.call(project, user, params) if params[:note] == 'Summary'
+
+            instance_double(Notes::CreateService, execute: unpersisted_note)
+          end
+        end
+
+        it 'does not create the summary note' do
+          expect { publish(draft: draft) }.not_to change { merge_request.notes.where(note: 'Summary').count }
+        end
+      end
+    end
+
+    context 'when publishing a summary note' do
+      let(:params) { { summary_note: { note: 'Summary', noteable_type: 'MergeRequest', noteable_id: merge_request.id } } }
+
+      it 'logs a warning with details' do
+        expect(Gitlab::AppLogger).to receive(:warn).with(
+          hash_including(
+            message: 'Draft note publish: summary note not persisted',
+            merge_request_id: merge_request.id,
+            project_id: project.id,
+            errors: ['Position is incomplete']
+          )
+        )
+
+        publish
+      end
+    end
+  end
+
+  context 'when one draft note in a review fails to persist' do
+    let(:unpersisted_note) { DiffNote.new.tap { |n| n.errors.add(:line_code, "can't be blank") } }
+    let!(:failing_draft) { create(:draft_note_on_text_diff, merge_request: merge_request, author: user, note: 'broken', position: position) }
+    let!(:valid_draft) { create(:draft_note_on_text_diff, merge_request: merge_request, author: user, note: 'valid', position: position) }
+
+    before do
+      allow(Notes::CreateService).to receive(:new).and_wrap_original do |original, project, user, params|
+        next original.call(project, user, params) unless params[:note] == 'broken'
+
+        instance_double(Notes::CreateService, execute: unpersisted_note)
+      end
+    end
+
+    it 'publishes the valid draft, keeps the failing draft and returns a success' do
+      result = nil
+
+      expect { result = publish }.to change { DiffNote.count }.by(1)
+
+      expect(result[:status]).to eq(:success)
+      expect(result[:review_id]).to eq(merge_request.reviews.last.id)
+      expect(result[:unpublished_drafts]).to match_array([{ id: failing_draft.id, errors: ["Line code can't be blank"] }])
+      expect(merge_request.draft_notes.reload).to contain_exactly(failing_draft)
+    end
+
+    it "notifies the author's open pages of only the published draft" do
+      allow(Noteable::NotesChannel).to receive(:broadcast_to)
+      expect(Noteable::NotesChannel).to receive(:broadcast_to).with(
+        [merge_request, user], event: 'drafts_updated', action: 'published', draft_ids: [valid_draft.id]
+      )
+
+      publish
+    end
+
+    it 'only processes persisted notes after publishing' do
+      expect(project.repository).to receive(:keep_around).with(*valid_draft.shas.uniq, source: described_class.name)
+
+      publish
+    end
+
+    context 'when the author is a bot' do
+      let(:user) { create(:user, :duo_code_review_bot) }
+      let(:executing_user) { merge_request.author }
+
+      it 'publishes the valid draft and deletes the failing draft' do
+        result = nil
+
+        expect { result = publish }.to change { DiffNote.count }.by(1)
+
+        expect(result[:status]).to eq(:success)
+        expect(merge_request.draft_notes.reload).to be_empty
+      end
     end
   end
 
@@ -496,7 +952,7 @@ RSpec.describe DraftNotes::PublishService, feature_category: :code_review_workfl
     end
 
     context 'when executing_user is specified' do
-      let(:executing_user) { create(:user) }
+      let(:executing_user) { build_stubbed(:user) }
 
       context 'and executing_user can create notes' do
         before do

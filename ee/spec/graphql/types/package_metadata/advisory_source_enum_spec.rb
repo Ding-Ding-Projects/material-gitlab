@@ -12,7 +12,7 @@ RSpec.describe Types::PackageMetadata::AdvisorySourceEnum, feature_category: :so
   end
 
   it 'exposes all advisory sources from the backing enum' do
-    backing_enum = ::Enums::PackageMetadata.advisory_sources
+    backing_enum = ::PackageMetadata::Enums.advisory_sources
     graphql_enum = described_class.values
 
     # Verify each backing enum entry is exposed in GraphQL with the string key as value

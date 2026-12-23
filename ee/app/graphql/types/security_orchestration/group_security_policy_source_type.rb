@@ -9,6 +9,8 @@ module Types
       graphql_name 'GroupSecurityPolicySource'
       description 'Represents the source of a security policy belonging to a group'
 
+      authorize_granular_token parent_authorizes: :read_security_policy
+
       field :inherited, GraphQL::Types::Boolean,
         null: false,
         description: 'Indicates whether the policy is inherited from parent group.'

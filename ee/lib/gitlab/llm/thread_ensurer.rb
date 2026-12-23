@@ -5,8 +5,8 @@ module Gitlab
     class ThreadEnsurer
       LEGACY_CONVERSATION_TYPE = :duo_chat_legacy
 
-      def initialize(user, organization)
-        @base_thread_relation = user.ai_conversation_threads.in_organization(organization)
+      def initialize(user)
+        @base_thread_relation = user.ai_conversation_threads
       end
 
       def execute(thread_id: nil, conversation_type: nil, write_mode: false)

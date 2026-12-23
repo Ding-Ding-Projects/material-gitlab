@@ -35,7 +35,7 @@ module EE
           EE_META = {
             'throttle_incident_management_notification_web' => {
               limiter: INCIDENT_MANAGEMENT_LIMITER, characteristics: [:path], cohort: 1, claims: true,
-              match: { path: ALERTS_NOTIFY_PATH_REGEX, setting_incident_management_notification: true }
+              match: { setting_incident_management_notification: true, path: ALERTS_NOTIFY_PATH_REGEX }
             }
           }.freeze
 
@@ -54,8 +54,8 @@ module EE
             def skip_matches
               super.merge(
                 'skip_virtual_registries' => {
-                  path: ::EE::Gitlab::RackAttack::Request::VIRTUAL_REGISTRIES_API_ENDPOINTS_REGEX,
-                  requester_id: nil, runner_id: nil
+                  requester_id: nil, runner_id: nil,
+                  path: ::EE::Gitlab::RateLimit::RequestClassification::VIRTUAL_REGISTRIES_API_ENDPOINTS_REGEX
                 },
                 'skip_geo' => { verified_geo_request: true, requester_id: nil, runner_id: nil }
               )

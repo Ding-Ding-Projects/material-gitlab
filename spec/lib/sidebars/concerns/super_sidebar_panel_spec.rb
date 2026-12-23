@@ -21,7 +21,7 @@ RSpec.describe Sidebars::Concerns::SuperSidebarPanel, feature_category: :navigat
 
   let(:menu_bar) { menu_class_bar.new({}) }
 
-  subject do
+  subject(:panel) do
     Class.new(Sidebars::Panel) do
       include Sidebars::Concerns::SuperSidebarPanel
     end.new({})
@@ -36,13 +36,13 @@ RSpec.describe Sidebars::Concerns::SuperSidebarPanel, feature_category: :navigat
     it 'removes items with #pick_into_super_sidebar? from a list and adds them to the panel menus' do
       old_menus = [menu_foo, menu_bar]
 
-      subject.pick_from_old_menus(old_menus)
+      panel.pick_from_old_menus(old_menus)
 
       expect(old_menus).to include(menu_foo)
-      expect(subject.renderable_menus).not_to include(menu_foo)
+      expect(panel.renderable_menus).not_to include(menu_foo)
 
       expect(old_menus).not_to include(menu_bar)
-      expect(subject.renderable_menus).to include(menu_bar)
+      expect(panel.renderable_menus).to include(menu_bar)
     end
   end
 
@@ -78,7 +78,7 @@ RSpec.describe Sidebars::Concerns::SuperSidebarPanel, feature_category: :navigat
       end
 
       it 'adds Menu Items to defined super_sidebar_parent' do
-        subject.transform_old_menus(current_menus, menu_bar)
+        panel.transform_old_menus(current_menus, menu_bar)
 
         expect(menu_foo.renderable_items).to eq([existing_item, menu_item])
         expect(uncategorized_menu.renderable_items).to eq([])
@@ -88,7 +88,7 @@ RSpec.describe Sidebars::Concerns::SuperSidebarPanel, feature_category: :navigat
         menu_foo.insert_item_before(:exists, nil_menu_item)
         allow(menu_item).to receive(:item_id).and_return(:nil_item)
 
-        subject.transform_old_menus(current_menus, menu_bar)
+        panel.transform_old_menus(current_menus, menu_bar)
 
         expect(menu_foo.renderable_items).to eq([menu_item, existing_item])
         expect(uncategorized_menu.renderable_items).to eq([])
@@ -96,7 +96,7 @@ RSpec.describe Sidebars::Concerns::SuperSidebarPanel, feature_category: :navigat
 
       it 'considers Menu Items uncategorized if super_sidebar_parent is nil' do
         allow(menu_item).to receive(:super_sidebar_parent).and_return(nil)
-        subject.transform_old_menus(current_menus, menu_bar)
+        panel.transform_old_menus(current_menus, menu_bar)
 
         expect(menu_foo.renderable_items).to eq([existing_item])
         expect(uncategorized_menu.renderable_items).to eq([menu_item])
@@ -104,7 +104,7 @@ RSpec.describe Sidebars::Concerns::SuperSidebarPanel, feature_category: :navigat
 
       it 'considers Menu Items uncategorized if super_sidebar_parent cannot be found' do
         allow(menu_item).to receive(:super_sidebar_parent).and_return(menu_class_bar)
-        subject.transform_old_menus(current_menus, menu_bar)
+        panel.transform_old_menus(current_menus, menu_bar)
 
         expect(menu_foo.renderable_items).to eq([existing_item])
         expect(uncategorized_menu.renderable_items).to eq([menu_item])
@@ -112,7 +112,7 @@ RSpec.describe Sidebars::Concerns::SuperSidebarPanel, feature_category: :navigat
 
       it 'considers Menu Items deleted if super_sidebar_parent is Sidebars::NilMenuItem' do
         allow(menu_item).to receive(:super_sidebar_parent).and_return(::Sidebars::NilMenuItem)
-        subject.transform_old_menus(current_menus, menu_bar)
+        panel.transform_old_menus(current_menus, menu_bar)
 
         expect(menu_foo.renderable_items).to eq([existing_item])
         expect(uncategorized_menu.renderable_items).to eq([])
@@ -123,7 +123,7 @@ RSpec.describe Sidebars::Concerns::SuperSidebarPanel, feature_category: :navigat
       allow(Sidebars::MenuItem).to receive(:new).and_return(menu_item)
       allow(menu_bar).to receive(:serialize_as_menu_item_args).and_return({})
 
-      subject.transform_old_menus(current_menus, menu_bar)
+      panel.transform_old_menus(current_menus, menu_bar)
 
       expect(menu_foo.renderable_items).to eq([existing_item, menu_item])
       expect(uncategorized_menu.renderable_items).to eq([])
@@ -133,7 +133,7 @@ RSpec.describe Sidebars::Concerns::SuperSidebarPanel, feature_category: :navigat
       allow(Sidebars::MenuItem).to receive(:new).and_return(menu_item)
       allow(menu_bar).to receive(:serialize_as_menu_item_args).and_return(nil)
 
-      subject.transform_old_menus(current_menus, menu_bar)
+      panel.transform_old_menus(current_menus, menu_bar)
 
       expect(menu_foo.renderable_items).to eq([existing_item])
       expect(uncategorized_menu.renderable_items).to eq([])

@@ -22,6 +22,7 @@ module Ci
         Ci::JobDefinition
         Ci::JobDefinitionInstance
         Ci::JobInput
+        Ci::JobIntervention
         Ci::JobMessage
         Ci::JobVariable
         Ci::Pipeline
@@ -31,8 +32,8 @@ module Ci
         Ci::JobRuntimeEnvironment
         Ci::PipelineArtifact
         Ci::PipelineChatData
-        Ci::PipelineMessage
         Ci::PipelineMetadata
+        Ci::PipelineProcessingData
         Ci::PipelineVariable
         Ci::Sources::Pipeline
         Ci::Sources::Project

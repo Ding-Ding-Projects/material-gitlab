@@ -12,12 +12,13 @@ RSpec.describe Admin::ComponentsHelper, feature_category: :database do
       main[:ci] = { adapter_name: 'PostgreSQL', version: expected_version } if Gitlab::Database.has_config?(:ci)
       main[:geo] = { adapter_name: 'PostgreSQL', version: expected_version } if Gitlab::Database.has_config?(:geo)
       main[:jh] = { adapter_name: 'PostgreSQL', version: expected_version } if Gitlab::Database.has_config?(:jh)
+      main[:pm] = { adapter_name: 'PostgreSQL', version: expected_version } if Gitlab::Database.has_config?(:pm)
       main[:sec] = { adapter_name: 'PostgreSQL', version: expected_version } if Gitlab::Database.has_config?(:sec)
 
       main
     end
 
-    subject { helper.database_versions }
+    subject(:database_versions) { helper.database_versions }
 
     before do
       allow_next_instance_of(Gitlab::Database::Reflection) do |reflection|
@@ -26,7 +27,7 @@ RSpec.describe Admin::ComponentsHelper, feature_category: :database do
     end
 
     it 'returns expected database data' do
-      expect(subject).to eq(expected_hash)
+      expect(database_versions).to eq(expected_hash)
     end
   end
 end

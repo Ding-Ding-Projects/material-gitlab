@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Projects::Security::ScannedResourcesController, type: :request, feature_category: :dynamic_application_security_testing do
+RSpec.describe Projects::Security::ScannedResourcesController, feature_category: :dynamic_application_security_testing do
   describe 'GET #index' do
     let_it_be(:user) { create(:user) }
     let_it_be(:project) { create(:project, :repository) }
@@ -38,7 +38,7 @@ RSpec.describe Projects::Security::ScannedResourcesController, type: :request, f
     end
 
     context 'user has access to view vulnerabilities' do
-      before do
+      before_all do
         project.add_developer(user)
       end
 
@@ -107,8 +107,11 @@ RSpec.describe Projects::Security::ScannedResourcesController, type: :request, f
     end
 
     context 'user does not have access to view vulnerabilities' do
-      before do
+      before_all do
         project.add_guest(user)
+      end
+
+      before do
         create(:ci_build, :success, name: 'dast_job', pipeline: pipeline, project: project) do |job|
           create(:ee_ci_job_artifact, :dast, job: job, project: project)
         end

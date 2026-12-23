@@ -10,14 +10,13 @@ class Projects::RepositoriesController < Projects::ApplicationController
   prepend_before_action(only: [:archive]) { authenticate_sessionless_user!(:archive) }
 
   # Authorize
-  before_action :check_archive_rate_limiting!, only: :archive
   before_action :require_non_empty_project, except: :create
   before_action :intercept_hotlinking!, only: :archive
   before_action :assign_archive_vars, only: :archive
   before_action :assign_ref_vars, only: :archive
   before_action :assign_append_sha, only: :archive
   before_action :authorize_download_code!
-  before_action :authorize_admin_project!, only: :create
+  before_action :authorize_create_repository!, only: :create
   before_action :redirect_to_external_storage, only: :archive, if: :static_objects_external_storage_enabled?
 
   feature_category :source_code_management
@@ -35,15 +34,25 @@ class Projects::RepositoriesController < Projects::ApplicationController
   end
 
   def archive
+    check_archive_download_throttling!
+    return if performed?
+
+    check_archive_rate_limiting_peek!
+    return if performed?
+
     set_cache_headers
 
     return if archive_not_modified?
 
-    # Return early for HEAD requests to avoid generating archives.
     if request.head?
       set_archive_content_headers
       return head(:ok)
     end
+
+    check_archive_rate_limiting!
+    return if performed?
+
+    log_archive_audit_event
 
     send_git_archive @repository, **repo_params
   rescue Gitlab::Workhorse::ArchiveNotFoundError => e
@@ -53,6 +62,10 @@ class Projects::RepositoriesController < Projects::ApplicationController
 
   private
 
+  def permitted_params
+    params.permit(:append_sha, :format, :id, :path, :ref)
+  end
+
   def ref
     @fully_qualified_ref || @ref
   end
@@ -60,8 +73,8 @@ class Projects::RepositoriesController < Projects::ApplicationController
   def repo_params
     @repo_params ||= {
       ref: ref,
-      path: params[:path],
-      format: params[:format],
+      path: permitted_params[:path],
+      format: permitted_params[:format],
       append_sha: @append_sha,
       ref_type: @ref_type
     }
@@ -117,7 +130,7 @@ class Projects::RepositoriesController < Projects::ApplicationController
   end
 
   def assign_append_sha
-    @append_sha = params[:append_sha]
+    @append_sha = permitted_params[:append_sha]
 
     if @ref
       shortname = "#{@project.path}-#{@ref.tr('/', '-')}"
@@ -126,10 +139,10 @@ class Projects::RepositoriesController < Projects::ApplicationController
   end
 
   def assign_archive_vars
-    if params[:id]
-      @ref, @filename = extract_ref_and_filename(params[:id])
+    if permitted_params[:id]
+      @ref, @filename = extract_ref_and_filename(permitted_params[:id])
     else
-      @ref = params[:ref]
+      @ref = permitted_params[:ref]
       @filename = nil
     end
   rescue InvalidPathError
@@ -156,8 +169,22 @@ class Projects::RepositoriesController < Projects::ApplicationController
     end
   end
 
+  def check_archive_download_throttling!; end
+
+  def log_archive_audit_event; end
+
+  def check_archive_rate_limiting_peek!
+    return if request.head?
+    return unless archive_rate_limit_reached?(current_user, @project)
+
+    render(plain: _('This archive has been requested too many times. Try again later.'), status: :too_many_requests)
+  end
+
   def check_archive_rate_limiting!
     check_archive_rate_limit!(current_user, @project) do
+      no_store
+      response.delete_header('ETag')
+
       render(plain: _('This archive has been requested too many times. Try again later.'), status: :too_many_requests)
     end
   end

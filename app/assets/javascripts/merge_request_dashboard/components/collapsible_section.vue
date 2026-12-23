@@ -168,16 +168,16 @@ export default {
         <p class="gl-mt-5 gl-text-center gl-text-subtle">
           {{ __('No merge requests match this list.') }}
         </p>
-        <slot name="drafts"></slot>
+        <slot name="drafts" />
       </template>
 
       <template v-if="glSlots().default || glSlots().drafts" #default>
-        <slot></slot>
-        <slot name="drafts"></slot>
+        <slot />
+        <slot name="drafts" />
       </template>
 
       <template v-if="open" #pagination>
-        <slot name="pagination"></slot>
+        <slot name="pagination" />
       </template>
     </crud-component>
   </local-storage-sync>

@@ -1,9 +1,9 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
 import { isEqual } from 'lodash-es';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 import { __, s__ } from '~/locale';
-import { parseBoolean } from '~/lib/utils/common_utils';
 import createDefaultClient from '~/lib/graphql';
 import { ENTITY_GROUP } from 'ee/ci/secrets/constants';
 import SecretsManagerSettings from 'ee/pages/projects/shared/permissions/secrets_manager/secrets_manager_settings.vue';
@@ -123,9 +123,10 @@ export const initGroupSecretsManagerSettings = () => {
   const {
     canManageSecretsManager,
     canEnrollNamespace,
+    canStartTrial,
     fullPath,
-    groupPathRegex,
     isNamespaceEnrollable,
+    hideInlineText,
     topLevelGroupFullPath,
   } = el.dataset;
 
@@ -139,15 +140,18 @@ export const initGroupSecretsManagerSettings = () => {
     el,
     name: 'SecretsManagerSettingsRoot',
     apolloProvider,
-    provide: {
-      groupPathRegex: new RegExp(`^${groupPathRegex}$`),
-    },
     component: SecretsManagerSettings,
+    // The trial alert and enable add-on modal shared with the secrets page inject this.
+    provide: {
+      subscriptionsUrl: gon.subscriptions_url,
+    },
     props: {
       context: ENTITY_GROUP,
       canEnrollNamespace: parseBoolean(canEnrollNamespace),
+      canStartTrial: parseBoolean(canStartTrial),
       canManageSecretsManager: parseBoolean(canManageSecretsManager),
       isNamespaceEnrollable: parseBoolean(isNamespaceEnrollable),
+      hideInlineText: parseBoolean(hideInlineText),
       fullPath,
       topLevelGroupFullPath,
     },
@@ -165,6 +169,11 @@ export const initSetUserCapRadio = () => {
   const userCapRadioButton = section.querySelector('input[type="radio"][value="user_cap"]');
   const numberInput = section.querySelector('input[name="group[new_user_signups_cap]"]');
   const fieldError = section.querySelector('.gl-field-error');
+
+  // A subscription without contract overages renders the section with only a notice.
+  if (!numberInput) {
+    return;
+  }
 
   let savedInputValue = numberInput.value;
 

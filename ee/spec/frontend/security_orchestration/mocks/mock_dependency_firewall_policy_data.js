@@ -4,13 +4,13 @@ import {
 } from 'ee_jest/security_orchestration/mocks/mock_apollo';
 import { DEPENDENCY_FIREWALL_POLICY_TYPE } from 'ee/security_orchestration/components/constants';
 
-export const mockDependencyFirewallManifest = `name: Block known malicious packages
+const mockDependencyFirewallManifest = `name: Block known malicious packages
 description: Blocks packages with known vulnerabilities from being installed
 enabled: true
 type: dependency_firewall_policy
 `;
 
-export const mockEnforcedDfwManifest = `name: Block Copyleft Licenses
+const mockEnforcedDfwManifest = `name: Block Copyleft Licenses
 description: Block packages with copyleft licenses
 enabled: true
 type: dependency_firewall_policy
@@ -29,7 +29,7 @@ export const mockEnforcedDfwPolicy = {
   type: DEPENDENCY_FIREWALL_POLICY_TYPE,
 };
 
-export const mockAdvisoryDfwManifest = `name: Advisory Policy
+const mockAdvisoryDfwManifest = `name: Advisory Policy
 enabled: true
 type: dependency_firewall_policy
 enforcement_type: warn
@@ -45,7 +45,7 @@ export const mockAdvisoryDfwPolicy = {
   type: DEPENDENCY_FIREWALL_POLICY_TYPE,
 };
 
-export const mockAllowedDfwManifest = `name: Allow Known Licenses
+const mockAllowedDfwManifest = `name: Allow Known Licenses
 enabled: true
 type: dependency_firewall_policy
 rules:
@@ -60,7 +60,7 @@ export const mockAllowedDfwPolicy = {
   type: DEPENDENCY_FIREWALL_POLICY_TYPE,
 };
 
-export const mockEmptyRulesDfwManifest = `name: Empty Rules Policy
+const mockEmptyRulesDfwManifest = `name: Empty Rules Policy
 enabled: true
 type: dependency_firewall_policy
 rules: []
@@ -72,7 +72,7 @@ export const mockEmptyRulesDfwPolicy = {
   type: DEPENDENCY_FIREWALL_POLICY_TYPE,
 };
 
-export const mockWithExceptionsDfwManifest = `name: Policy With Exceptions
+const mockWithExceptionsDfwManifest = `name: Policy With Exceptions
 enabled: true
 type: dependency_firewall_policy
 enforcement_type: enforced
@@ -91,7 +91,7 @@ export const mockWithExceptionsDfwPolicy = {
   type: DEPENDENCY_FIREWALL_POLICY_TYPE,
 };
 
-export const mockMultipleRulesDfwManifest = `name: Multiple Rules Policy
+const mockMultipleRulesDfwManifest = `name: Multiple Rules Policy
 enabled: true
 type: dependency_firewall_policy
 enforcement_type: enforced
@@ -107,6 +107,174 @@ rules:
 
 export const mockMultipleRulesDfwPolicy = {
   yaml: mockMultipleRulesDfwManifest,
+  ...POLICY_SCOPE_MOCK,
+  type: DEPENDENCY_FIREWALL_POLICY_TYPE,
+};
+
+export const mockMaliciousDfwManifest = `name: Block Malicious Packages
+enabled: true
+type: dependency_firewall_policy
+enforcement_type: enforced
+rules:
+  - type: malicious
+    denied:
+      - is_malicious: true
+`;
+
+export const mockMaliciousDfwPolicy = {
+  yaml: mockMaliciousDfwManifest,
+  ...POLICY_SCOPE_MOCK,
+  type: DEPENDENCY_FIREWALL_POLICY_TYPE,
+};
+
+export const mockMaliciousWithExceptionsDfwManifest = `name: Block Malicious Packages
+enabled: true
+type: dependency_firewall_policy
+enforcement_type: enforced
+rules:
+  - type: malicious
+    denied:
+      - is_malicious: true
+    exceptions:
+      - purl: pkg:npm/known-safe-package@1.0.0
+`;
+
+export const mockMaliciousWithExceptionsDfwPolicy = {
+  yaml: mockMaliciousWithExceptionsDfwManifest,
+  ...POLICY_SCOPE_MOCK,
+  type: DEPENDENCY_FIREWALL_POLICY_TYPE,
+};
+
+export const mockRiskSeverityDfwManifest = `name: Block High Risk Dependencies
+enabled: true
+type: dependency_firewall_policy
+enforcement_type: enforced
+rules:
+  - type: risk_severity
+    denied:
+      - severity: high
+        threshold: 80
+`;
+
+export const mockRiskSeverityDfwPolicy = {
+  yaml: mockRiskSeverityDfwManifest,
+  ...POLICY_SCOPE_MOCK,
+  type: DEPENDENCY_FIREWALL_POLICY_TYPE,
+};
+
+const mockPackageVersionDeniedDfwManifest = `name: Deny known bad versions
+enabled: true
+type: dependency_firewall_policy
+enforcement_type: enforced
+rules:
+  - type: package_version
+    denied:
+      - name: lodash
+        version: 4.17.20
+        reason: Known CVE
+        reference_link: https://example.com/advisory
+      - name: left-pad
+        version: '>=1.0.0 <2.0.0'
+`;
+
+export const mockPackageVersionDeniedDfwPolicy = {
+  yaml: mockPackageVersionDeniedDfwManifest,
+  ...POLICY_SCOPE_MOCK,
+  type: DEPENDENCY_FIREWALL_POLICY_TYPE,
+};
+
+const mockPackageVersionAllowedDfwManifest = `name: Allow vetted versions
+enabled: true
+type: dependency_firewall_policy
+enforcement_type: enforced
+rules:
+  - type: package_version
+    allowed:
+      - name: lodash
+        version: 4.*
+        reason: Vetted
+      - name: react
+        version: '*'
+`;
+
+export const mockPackageVersionAllowedDfwPolicy = {
+  yaml: mockPackageVersionAllowedDfwManifest,
+  ...POLICY_SCOPE_MOCK,
+  type: DEPENDENCY_FIREWALL_POLICY_TYPE,
+};
+
+const mockPackageVersionDfwManifest = `name: Deny known bad versions
+enabled: true
+type: dependency_firewall_policy
+enforcement_type: enforced
+rules:
+  - type: package_version
+    denied:
+      - name: lodash
+        version: 4.17.20
+        reason: Known CVE
+        reference_link: https://example.com/advisory
+      - name: left-pad
+        version: '>=1.0.0 <2.0.0'
+    allowed:
+      - name: lodash
+        version: 4.*
+        reason: Vetted
+      - name: react
+        version: '*'
+`;
+
+export const mockPackageVersionDfwPolicy = {
+  yaml: mockPackageVersionDfwManifest,
+  ...POLICY_SCOPE_MOCK,
+  type: DEPENDENCY_FIREWALL_POLICY_TYPE,
+};
+
+const mockAgeDfwManifest = `name: Hold back new versions
+enabled: true
+type: dependency_firewall_policy
+enforcement_type: enforced
+rules:
+  - type: age
+    denied:
+      - newer_than: 3
+      - newer_than: 7
+        purl_type: maven
+      - newer_than: 7
+        purl_type: npm
+    exceptions:
+      - purl: pkg:npm/lodash@4.17.21
+`;
+
+export const mockAgeDfwPolicy = {
+  yaml: mockAgeDfwManifest,
+  ...POLICY_SCOPE_MOCK,
+  type: DEPENDENCY_FIREWALL_POLICY_TYPE,
+};
+
+const mockFallbackBehaviorYaml = `fallback_behavior:
+  license_unknown: warn
+  evaluation_failed: allow
+`;
+
+export const mockLicenseFallbackBehaviorDfwPolicy = {
+  yaml: `${mockEnforcedDfwManifest}${mockFallbackBehaviorYaml}`,
+  ...POLICY_SCOPE_MOCK,
+  type: DEPENDENCY_FIREWALL_POLICY_TYPE,
+};
+
+export const mockMaliciousLicenseUnknownDfwPolicy = {
+  yaml: `${mockMaliciousDfwManifest}fallback_behavior:
+  license_unknown: warn
+`,
+  ...POLICY_SCOPE_MOCK,
+  type: DEPENDENCY_FIREWALL_POLICY_TYPE,
+};
+
+export const mockMaliciousInvalidFallbackDfwPolicy = {
+  yaml: `${mockMaliciousDfwManifest}fallback_behavior:
+  version_unknown: deny
+`,
   ...POLICY_SCOPE_MOCK,
   type: DEPENDENCY_FIREWALL_POLICY_TYPE,
 };

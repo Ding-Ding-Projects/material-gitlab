@@ -2,12 +2,12 @@
 
 require 'spec_helper'
 
-RSpec.describe Ci::Lint::ResultSerializer, :aggregate_failures do
+RSpec.describe Ci::Lint::ResultSerializer, :aggregate_failures, feature_category: :pipeline_composition do
   let_it_be(:project) { create(:project, :repository) }
 
   let(:result) do
     Gitlab::Ci::Lint
-      .new(project: project, current_user: project.first_owner)
+      .new(project: project, current_user: project.first_owner, surface: :rest_post)
       .legacy_validate(yaml_content, dry_run: false)
   end
 
@@ -64,7 +64,7 @@ RSpec.describe Ci::Lint::ResultSerializer, :aggregate_failures do
     context 'when dry run is enabled' do
       let(:result) do
         Gitlab::Ci::Lint
-          .new(project: project, current_user: project.first_owner)
+          .new(project: project, current_user: project.first_owner, surface: :rest_post)
           .legacy_validate(yaml_content, dry_run: true)
       end
 

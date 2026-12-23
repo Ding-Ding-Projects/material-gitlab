@@ -15,7 +15,8 @@ module Types
           "on the #{Resolvers::Ci::RunnersJobsStatisticsResolver::JOBS_LIMIT} most recent jobs run " \
           "by the #{Resolvers::Ci::RunnersJobsStatisticsResolver::RUNNERS_LIMIT} most recently created runners " \
           "in context. If no filter is applied to runners, the calculation uses the " \
-          "#{Resolvers::Ci::RunnersJobsStatisticsResolver::JOBS_LIMIT} most recent jobs globally."
+          "#{Resolvers::Ci::RunnersJobsStatisticsResolver::JOBS_LIMIT} most recent jobs globally. " \
+          "Jobs from older CI partitions might be excluded."
 
       def queued_duration
         object.object[:queued_duration]

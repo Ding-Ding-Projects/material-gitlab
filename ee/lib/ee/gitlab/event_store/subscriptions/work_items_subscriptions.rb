@@ -54,6 +54,9 @@ module EE
               if: ->(event) {
                 ::WorkItems::RolledupDates::UpdateMilestoneRelatedWorkItemDatesEventHandler.can_handle?(event)
               }
+
+            store.subscribe ::WorkItems::Decisions::UpdateDescriptionWorker,
+              to: ::WorkItems::DecisionResolvedEvent
           end
         end
       end

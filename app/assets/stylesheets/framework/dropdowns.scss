@@ -181,14 +181,6 @@
   }
 }
 
-.gl-dropdown .dropdown-menu-toggle {
-  padding-right: $gl-padding-8;
-
-  .gl-dropdown-toggle-text {
-    min-height: $gl-line-height-20;
-  }
-}
-
 @mixin dropdown-item-hover {
   background-color: var(--gl-dropdown-option-background-color-unselected-hover);
   color: var(--gl-dropdown-option-text-color-hover);
@@ -444,7 +436,6 @@
 }
 
 .dropdown-menu-paging {
-  .dropdown-page-two,
   .dropdown-menu-back {
     display: none;
   }
@@ -454,7 +445,6 @@
       display: none;
     }
 
-    .dropdown-page-two,
     .dropdown-menu-back {
       display: block;
     }
@@ -859,36 +849,11 @@
   }
 }
 
-// This class won't be needed once we can directly add utility classes to the child
-// https://github.com/bootstrap-vue/bootstrap-vue/issues/5669
-.gl-dropdown-text-py-0 {
-  .b-dropdown-text {
-    padding-top: 0;
-    padding-bottom: 0;
-  }
-}
-
-// This class won't be needed once we can directly add utility classes to the child
-// https://github.com/bootstrap-vue/bootstrap-vue/issues/5669
-.gl-dropdown-text-block {
-  .b-dropdown-text {
-    display: block;
-  }
-}
-
 // This class won't be needed once we can add a prop for this in the GitLab UI component
 // https://gitlab.com/gitlab-org/gitlab-ui/-/issues/966 [CLOSED]
 .gl-dropdown {
   .gl-dropdown-menu-wide {
     width: $gl-dropdown-width-wide;
-  }
-}
-
-// This class won't be needed once we can add a prop for this in the GitLab UI component
-// https://gitlab.com/gitlab-org/gitlab-ui/-/issues/966 [CLOSED]
-.gl-dropdown.gl-dropdown-menu-full-width {
-  .dropdown-menu {
-    width: 100%;
   }
 }
 

@@ -30,7 +30,7 @@ RSpec.describe Resolvers::InstanceSecurityDashboard::ProjectsResolver, feature_c
     end
 
     context 'when search filter is provided' do
-      context 'search by name' do
+      context 'when searching by name' do
         let(:filters) { { search: project1.name } }
 
         it 'returns matching project' do
@@ -38,7 +38,7 @@ RSpec.describe Resolvers::InstanceSecurityDashboard::ProjectsResolver, feature_c
         end
       end
 
-      context 'search by path' do
+      context 'when searching by path' do
         let(:filters) { { search: project1.path } }
 
         it 'returns matching project' do
@@ -46,7 +46,7 @@ RSpec.describe Resolvers::InstanceSecurityDashboard::ProjectsResolver, feature_c
         end
       end
 
-      context 'search by description' do
+      context 'when searching by description' do
         let(:filters) { { search: project1.description } }
 
         it 'returns matching project' do

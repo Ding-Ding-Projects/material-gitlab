@@ -81,6 +81,19 @@ RSpec.describe 'Set project compliance framework', feature_category: :compliance
               project.reload.compliance_management_frameworks
             }.from([framework1]).to([framework])
           end
+
+          context 'when compliance_framework_id is omitted' do
+            let(:variables) { { project_id: GitlabSchema.id_from_object(project).to_s } }
+
+            it 'returns an error and keeps the framework' do
+              expect { post_graphql_mutation(mutation, current_user: current_user) }
+                .not_to change { project.reload.compliance_management_frameworks.to_a }
+
+              expect_graphql_errors_to_include(
+                'projectSetComplianceFramework must include the following argument: complianceFrameworkId.'
+              )
+            end
+          end
         end
       end
 

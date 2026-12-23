@@ -1,7 +1,7 @@
 ---
 stage: Create
-group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Repository Services
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Create a pull mirror to pull changes from a remote repository into GitLab, and keep your copy of it up-to-date.
 title: Pull from a remote repository
 ---
@@ -12,12 +12,6 @@ title: Pull from a remote repository
 - Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated
 
 {{< /details >}}
-
-{{< history >}}
-
-- Moved to GitLab Premium in 13.9.
-
-{{< /history >}}
 
 You can use the GitLab interface to browse the content and activity of a repository,
 even if it isn't hosted on GitLab. Create a pull [mirror](_index.md) to copy the
@@ -97,12 +91,6 @@ Prerequisites:
 
 ### Overwrite diverged branches
 
-{{< history >}}
-
-- Moved to GitLab Premium in 13.9.
-
-{{< /history >}}
-
 To always update your local branches with remote versions, even if they have
 diverged from the remote, select **Overwrite diverged branches** when you
 create a mirror.
@@ -112,19 +100,13 @@ create a mirror.
 
 ### Trigger pipelines for mirror updates
 
-{{< history >}}
-
-- Moved to GitLab Premium in 13.9.
-
-{{< /history >}}
-
 You can configure your mirror to automatically trigger pipelines when
 the remote repository updates branches or tags. Before you enable this feature:
 
 - Ensure your CI runners can handle the additional load from the remote repository activity.
 - Consider the security risks, because the pipelines use the credentials of the user that set up the pull mirroring. For example, a malicious maintainer could:
   - Make an update to the remote repository that attempts to fetch stored CI/CD variable values when the pipeline runs.
-  - Could push commits to your mirrored project if the [**Allow Git push requests to the repository**](../../../../ci/jobs/ci_job_token.md#allow-git-push-requests-to-your-project-repository) setting is enabled.
+  - Push commits to your mirrored project if the [**Allow Git push requests to the repository**](../../../../ci/jobs/ci_job_token.md#allow-git-push-requests-to-your-project-repository) setting is enabled.
 
 > [!warning]
 > Only enable this feature for your own projects or those with trusted maintainers.
@@ -140,12 +122,6 @@ or [personal access token](../../../profile/personal_access_tokens.md) for servi
 
 ## Trigger an update by using the API
 
-{{< history >}}
-
-- moved to GitLab Premium in 13.9.
-
-{{< /history >}}
-
 Pull mirroring uses polling to detect new branches and commits added upstream,
 often minutes afterwards. You can notify GitLab using an
 [API call](../../../../api/project_pull_mirroring.md#start-the-pull-mirroring-process-for-a-project),
@@ -155,12 +131,6 @@ For more information, see
 [start the pull mirroring process for a project](../../../../api/project_pull_mirroring.md#start-the-pull-mirroring-process-for-a-project).
 
 ## Fix hard failures when mirroring
-
-{{< history >}}
-
-- Moved to GitLab Premium in 13.9.
-
-{{< /history >}}
 
 After 14 consecutive unsuccessful retries, the mirroring process is marked as a hard failure
 and mirroring attempts stop. This failure is visible in either the:

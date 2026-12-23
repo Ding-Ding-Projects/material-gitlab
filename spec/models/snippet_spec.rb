@@ -9,7 +9,8 @@ RSpec.describe Snippet, feature_category: :source_code_management do
     subject_type: Cells::Claimable::CLAIMS_SUBJECT_TYPE::ORGANIZATION,
     subject_key: Proc,
     source_type: Cells::Claimable::CLAIMS_SOURCE_TYPE::RAILS_TABLE_SNIPPETS,
-    claiming_attributes: [:id]
+    claiming_attributes: [:id],
+    organization_key: Proc
 
   describe '#cells_claims_subject_key' do
     context 'with a personal snippet' do
@@ -26,6 +27,37 @@ RSpec.describe Snippet, feature_category: :source_code_management do
       it 'resolves the organization_id through the project' do
         expect(snippet.organization_id).to be_nil
         expect(snippet.__send__(:cells_claims_subject_key)).to eq(snippet.project.organization_id)
+      end
+    end
+  end
+
+  describe '#cells_claims_organization_id' do
+    context 'with a personal snippet' do
+      let(:snippet) { build(:personal_snippet) }
+
+      it 'returns the snippet organization_id' do
+        expect(snippet.send(:cells_claims_organization_id)).to eq(snippet.organization_id)
+      end
+    end
+
+    context 'with a project snippet' do
+      let(:snippet) { build(:project_snippet) }
+
+      it 'resolves the organization_id through the project' do
+        expect(snippet.organization_id).to be_nil
+        expect(snippet.send(:cells_claims_organization_id)).to eq(snippet.project.organization_id)
+      end
+    end
+
+    context 'with neither an organization nor a project' do
+      it 'reports an error and returns nil' do
+        expect(Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception)
+          .with(
+            an_instance_of(Cells::Claimable::MissingOrganizationError),
+            model: described_class.name, record_id: nil, feature_category: :cell
+          )
+
+        expect(described_class.new.send(:cells_claims_organization_id)).to be_nil
       end
     end
   end
@@ -56,7 +88,7 @@ RSpec.describe Snippet, feature_category: :source_code_management do
     describe '.with_repository_storage_moves' do
       subject { described_class.with_repository_storage_moves }
 
-      let_it_be_with_reload(:snippet) { create(:project_snippet) }
+      let_it_be(:snippet) { create(:project_snippet) }
 
       it { is_expected.to be_empty }
 
@@ -67,10 +99,21 @@ RSpec.describe Snippet, feature_category: :source_code_management do
       end
     end
 
+    describe '.for_projects' do
+      let_it_be(:project) { create(:project) }
+      let_it_be(:project_snippet) { create(:project_snippet, project: project) }
+      let_it_be(:other_project_snippet) { create(:project_snippet) }
+      let_it_be(:personal_snippet) { create(:personal_snippet) }
+
+      it 'returns snippets belonging to the given projects' do
+        expect(described_class.for_projects([project.id])).to contain_exactly(project_snippet)
+      end
+    end
+
     describe '.in_organization' do
       let_it_be(:organization) { create(:organization) }
       let_it_be(:other_organization) { create(:organization) }
-      let_it_be_with_reload(:project) { create(:project, organization: organization) }
+      let_it_be(:project) { create(:project, organization: organization) }
       let_it_be(:other_project) { create(:project, organization: other_organization) }
 
       # Personal snippets
@@ -81,26 +124,26 @@ RSpec.describe Snippet, feature_category: :source_code_management do
       let_it_be(:project_snippet) { create(:project_snippet, project: project) }
       let_it_be(:project_snippet_other_org) { create(:project_snippet, project: other_project) }
 
-      subject { described_class.in_organization(organization.id) }
+      subject(:org_snippets) { described_class.in_organization(organization.id) }
 
       it 'returns personal snippets for the specified organization' do
-        expect(subject).to include(personal_snippet_in_org)
+        expect(org_snippets).to include(personal_snippet_in_org)
       end
 
       it 'does not return personal snippets from other organizations' do
-        expect(subject).not_to include(personal_snippet_other_org)
+        expect(org_snippets).not_to include(personal_snippet_other_org)
       end
 
       it 'returns project snippets for the specified organization' do
-        expect(subject).to include(project_snippet)
+        expect(org_snippets).to include(project_snippet)
       end
 
       it 'does not return project snippets from other organizations' do
-        expect(subject).not_to include(project_snippet_other_org)
+        expect(org_snippets).not_to include(project_snippet_other_org)
       end
 
       it 'returns only snippets belonging to the organization' do
-        expect(subject).to contain_exactly(personal_snippet_in_org, project_snippet)
+        expect(org_snippets).to contain_exactly(personal_snippet_in_org, project_snippet)
       end
     end
   end
@@ -115,7 +158,7 @@ RSpec.describe Snippet, feature_category: :source_code_management do
 
     it { is_expected.to validate_presence_of(:content) }
 
-    it do
+    it 'limits the content length to the snippet size limit' do
       allow(Gitlab::CurrentSettings).to receive(:snippet_size_limit).and_return(1)
 
       is_expected
@@ -124,9 +167,9 @@ RSpec.describe Snippet, feature_category: :source_code_management do
         .with_message("is too long (2 B). The maximum size is 1 B.")
     end
 
-    context 'content validations' do
+    context 'for content validations' do
       context 'with existing snippets' do
-        let(:snippet) { create(:personal_snippet, content: 'This is a valid content at the time of creation') }
+        let_it_be_with_reload(:snippet) { create(:personal_snippet, content: 'This is a valid content at the time of creation') }
 
         before do
           expect(snippet).to be_valid
@@ -141,7 +184,7 @@ RSpec.describe Snippet, feature_category: :source_code_management do
         end
 
         it 'raises and error if the content is changed and the size is bigger than limit' do
-          snippet.content = snippet.content + "test"
+          snippet.content = "#{snippet.content}test"
 
           expect(snippet).not_to be_valid
         end
@@ -171,11 +214,11 @@ RSpec.describe Snippet, feature_category: :source_code_management do
       end
     end
 
-    context 'description validations' do
+    context 'for description validations' do
       let_it_be(:invalid_description) { 'a' * (described_class::DESCRIPTION_LENGTH_MAX * 2) }
 
       context 'with existing snippets' do
-        let(:snippet) { create(:personal_snippet, description: 'This is a valid content at the time of creation') }
+        let_it_be_with_reload(:snippet) { create(:personal_snippet, description: 'This is a valid content at the time of creation') }
 
         it 'does not raise a validation error if the description is not changed' do
           snippet.title = 'new title'
@@ -213,7 +256,7 @@ RSpec.describe Snippet, feature_category: :source_code_management do
     describe 'project or organization validation' do
       # Test using both subclasses to ensure the parent validation works
 
-      let_it_be_with_reload(:project) { create(:project) }
+      let_it_be(:project) { create(:project) }
       let_it_be(:organization) { create(:organization) }
 
       context 'with ProjectSnippet' do
@@ -285,6 +328,77 @@ RSpec.describe Snippet, feature_category: :source_code_management do
     end
   end
 
+  describe 'issuable reference expansion in the description' do
+    let_it_be(:user) { create(:user) }
+    let_it_be(:project) { create(:project, :public) }
+    let_it_be(:merge_request) do
+      create(:merge_request, :skip_diff_creation, source_project: project, target_project: project,
+        title: 'Expanded title')
+    end
+
+    let(:reference_link) do
+      url = Gitlab::Routing.url_helpers.project_merge_request_url(project, merge_request)
+
+      "[#{merge_request.to_reference}](#{url}+)"
+    end
+
+    def rendered_description(snippet, current_user)
+      MarkupHelper.markdown_field(snippet, :description, current_user: current_user)
+    end
+
+    context 'with a personal snippet' do
+      let(:snippet) { build(:personal_snippet, :public, author: user) }
+
+      it 'expands the reference with the issuable title' do
+        snippet.description = reference_link
+        snippet.save!
+
+        expect(rendered_description(snippet, user)).to include('Expanded title (!')
+      end
+
+      context 'when the viewer cannot read the referenced merge request' do
+        let_it_be(:private_project) { create(:project, :private) }
+        let_it_be(:private_merge_request) do
+          create(:merge_request, :skip_diff_creation, source_project: private_project,
+            target_project: private_project, title: 'Secret title')
+        end
+
+        it 'does not leak the title #security' do
+          url = Gitlab::Routing.url_helpers.project_merge_request_url(private_project, private_merge_request)
+          snippet.description = "[#{private_merge_request.to_reference}](#{url}+)"
+          snippet.save!
+
+          expect(rendered_description(snippet, user)).not_to include('Secret title')
+        end
+      end
+    end
+
+    context 'with a project snippet' do
+      let(:snippet) { build(:project_snippet, :public, project: project, author: user) }
+
+      it 'expands the reference with the issuable title' do
+        snippet.description = reference_link
+        snippet.save!
+
+        expect(rendered_description(snippet, user)).to include('Expanded title (!')
+      end
+
+      context 'with a plain reference to a merged merge request' do
+        let_it_be(:merged_merge_request) do
+          create(:merge_request, :merged, :skip_diff_creation, source_project: project, target_project: project,
+            source_branch: 'merged-branch')
+        end
+
+        it 'appends the state' do
+          snippet.description = merged_merge_request.to_reference(full: true)
+          snippet.save!
+
+          expect(rendered_description(snippet, user)).to include("#{merged_merge_request.to_reference} (merged)")
+        end
+      end
+    end
+  end
+
   describe '#to_reference' do
     context 'when snippet belongs to a project' do
       let(:project) { build(:project) }
@@ -325,7 +439,7 @@ RSpec.describe Snippet, feature_category: :source_code_management do
   describe '#file_name' do
     let(:snippet) { build(:personal_snippet, file_name: file_name) }
 
-    context 'file_name is nil' do
+    context 'when file_name is nil' do
       let(:file_name) { nil }
 
       it 'returns an empty string' do
@@ -333,7 +447,7 @@ RSpec.describe Snippet, feature_category: :source_code_management do
       end
     end
 
-    context 'file_name is not nil' do
+    context 'when file_name is not nil' do
       let(:file_name) { 'foo.txt' }
 
       it 'returns the file_name' do
@@ -350,8 +464,75 @@ RSpec.describe Snippet, feature_category: :source_code_management do
     end
   end
 
+  describe '#refresh_markdown_cache!' do
+    let(:file_name) { 'foo.txt' }
+    let(:content) { '# Monday' }
+    let!(:snippet) do
+      created = create(:project_snippet, file_name: file_name, content: content)
+      created.update_columns(cached_markdown_version: nil)
+
+      described_class.find(created.id)
+    end
+
+    def content_html_in_database
+      described_class.find(snippet.id).content_html
+    end
+
+    def heading_in_database
+      Nokogiri::HTML.fragment(content_html_in_database).at_css('h1')&.text
+    end
+
+    context 'when the file is not Markdown' do
+      let(:content) { 'unrendered snippet content' }
+
+      it 'does not send the content to the database' do
+        recorder = ActiveRecord::QueryRecorder.new { snippet.refresh_markdown_cache! }
+
+        expect(recorder.log).to all(exclude(content))
+      end
+    end
+
+    context 'when the file has been renamed to Markdown with new content since the record was loaded' do
+      before do
+        described_class.find(snippet.id).update!(file_name: 'foo.md', content: '# Tuesday')
+      end
+
+      it 'does not overwrite the newer HTML' do
+        expect(snippet.refresh_markdown_cache!).to be(false)
+
+        expect(heading_in_database).to eq('Tuesday')
+      end
+    end
+
+    context 'when the file has been renamed to Markdown since the record was loaded' do
+      before do
+        described_class.find(snippet.id).update!(file_name: 'foo.md')
+      end
+
+      it 'does not overwrite the newer HTML' do
+        expect(snippet.refresh_markdown_cache!).to be(false)
+
+        expect(heading_in_database).to eq('Monday')
+      end
+    end
+
+    context 'when the file has been renamed away from Markdown since the record was loaded' do
+      let(:file_name) { 'foo.md' }
+
+      before do
+        described_class.find(snippet.id).update!(file_name: 'foo.txt')
+      end
+
+      it 'does not overwrite the newer HTML' do
+        expect(snippet.refresh_markdown_cache!).to be(false)
+
+        expect(content_html_in_database).to be_nil
+      end
+    end
+  end
+
   describe '.search' do
-    let_it_be_with_reload(:snippet) { create(:project_snippet, title: 'test snippet', description: 'description') }
+    let_it_be(:snippet) { create(:project_snippet, title: 'test snippet', description: 'description') }
 
     it 'returns snippets with a matching title' do
       expect(described_class.search(snippet.title)).to eq([snippet])
@@ -593,7 +774,7 @@ RSpec.describe Snippet, feature_category: :source_code_management do
   end
 
   describe '.find_by_project_title_trunc_created_at' do
-    let_it_be_with_reload(:snippet) { create(:project_snippet) }
+    let_it_be(:snippet) { create(:project_snippet) }
     let_it_be(:created_at_without_ms) { snippet.created_at.change(usec: 0) }
 
     it 'returns a record if arguments match' do
@@ -641,7 +822,7 @@ RSpec.describe Snippet, feature_category: :source_code_management do
     let_it_be(:user) { create(:user) }
     let_it_be(:banned_user) { create(:user, :banned) }
 
-    let_it_be_with_reload(:snippet) { create(:project_snippet, author: user) }
+    let_it_be(:snippet) { create(:project_snippet, author: user) }
     let_it_be(:snippet_by_banned_user) { create(:project_snippet, author: banned_user) }
 
     subject(:without_created_by_banned_user) { described_class.without_created_by_banned_user }
@@ -659,10 +840,10 @@ RSpec.describe Snippet, feature_category: :source_code_management do
   end
 
   describe '#participants' do
-    let_it_be_with_reload(:project) { create(:project, :public) }
+    let_it_be(:project) { create(:project, :public) }
     let_it_be_with_reload(:snippet) { create(:project_snippet, content: 'foo', project: project) }
 
-    let_it_be_with_reload(:note1) do
+    let_it_be(:note1) do
       create(
         :note_on_project_snippet,
         noteable: snippet,
@@ -703,7 +884,8 @@ RSpec.describe Snippet, feature_category: :source_code_management do
     end
 
     context 'when private' do
-      let(:visibility_level) { Snippet::PRIVATE }
+      let_it_be(:visibility_level) { Snippet::PRIVATE }
+      let_it_be_with_reload(:snippet) { create(:project_snippet, visibility_level: visibility_level) }
       let(:title) { snippet.title }
 
       it 'returns false' do
@@ -742,7 +924,7 @@ RSpec.describe Snippet, feature_category: :source_code_management do
 
   describe '#all_files' do
     let(:snippet) { create(:project_snippet, :repository) }
-    let(:files) { double(:files) }
+    let(:files) { %w[file1.rb file2.rb] }
 
     subject(:all_files) { snippet.all_files }
 
@@ -765,10 +947,24 @@ RSpec.describe Snippet, feature_category: :source_code_management do
     end
 
     context 'when repository exists' do
-      let(:snippet) { create(:project_snippet, :repository) }
+      let_it_be_with_reload(:snippet) { create(:project_snippet, :repository) }
 
       it 'returns array of blobs' do
         expect(snippet.blobs).to all(be_a(Blob))
+      end
+
+      it 'loads the blob data up to the display limit by default' do
+        expect(snippet.repository).to receive(:blobs_at)
+          .with(anything, blob_size_limit: Gitlab::Git::Blob::MAX_DATA_DISPLAY_SIZE).and_call_original
+
+        snippet.blobs
+      end
+
+      it 'passes a custom blob size limit to the repository' do
+        expect(snippet.repository).to receive(:blobs_at)
+          .with(anything, blob_size_limit: 100).and_call_original
+
+        snippet.blobs(blob_size_limit: 100)
       end
 
       context 'when file does not exist' do
@@ -784,7 +980,7 @@ RSpec.describe Snippet, feature_category: :source_code_management do
 
     context 'when some blobs are not retrievable from repository' do
       let(:snippet) { create(:project_snippet, :repository) }
-      let(:container) { double(:container) }
+      let(:container) { instance_double(described_class) }
       let(:retrievable_filename) { 'retrievable_file' }
       let(:unretrievable_filename) { 'unretrievable_file' }
 
@@ -804,11 +1000,11 @@ RSpec.describe Snippet, feature_category: :source_code_management do
     let(:snippet) { build(:personal_snippet) }
 
     it 'excludes secret_token from generated json' do
-      expect(Gitlab::Json.parse(to_json).keys).not_to include("secret_token")
+      expect(Gitlab::Json::SafeParser.parse(to_json).keys).not_to include("secret_token")
     end
 
     it 'does not override existing exclude option value' do
-      expect(Gitlab::Json.parse(to_json(except: [:id])).keys).not_to include("secret_token", "id")
+      expect(Gitlab::Json::SafeParser.parse(to_json(except: [:id])).keys).not_to include("secret_token", "id")
     end
 
     def to_json(params = {})
@@ -825,18 +1021,18 @@ RSpec.describe Snippet, feature_category: :source_code_management do
   end
 
   describe '#track_snippet_repository' do
-    let(:snippet) { create(:project_snippet) }
+    let_it_be_with_reload(:snippet) { create(:project_snippet) }
     let(:shard_name) { 'foo' }
 
-    subject { snippet.track_snippet_repository(shard_name) }
+    subject(:track_result) { snippet.track_snippet_repository(shard_name) }
 
     context 'when a snippet repository entry does not exist' do
       it 'creates a new entry' do
-        expect { subject }.to change { snippet.snippet_repository }
+        expect { track_result }.to change { snippet.snippet_repository }
       end
 
       it 'tracks the snippet storage location' do
-        subject
+        track_result
 
         expect(snippet.snippet_repository).to have_attributes(
           disk_path: snippet.disk_path,
@@ -846,18 +1042,18 @@ RSpec.describe Snippet, feature_category: :source_code_management do
     end
 
     context 'when a tracking entry exists' do
-      let!(:snippet) { create(:project_snippet, :repository) }
+      let_it_be_with_reload(:snippet) { create(:project_snippet, :repository) }
       let(:snippet_repository) { snippet.snippet_repository }
       let(:shard_name) { 'bar' }
 
       it 'does not create a new entry in the database' do
-        expect { subject }.not_to change { snippet.snippet_repository }
+        expect { track_result }.not_to change { snippet.snippet_repository }
       end
 
       it 'updates the snippet storage location' do
         allow(snippet).to receive(:disk_path).and_return('fancy/new/path')
 
-        subject
+        track_result
 
         expect(snippet.snippet_repository).to have_attributes(
           disk_path: 'fancy/new/path',
@@ -870,18 +1066,18 @@ RSpec.describe Snippet, feature_category: :source_code_management do
   describe '#create_repository' do
     let(:snippet) { create(:project_snippet) }
 
-    subject { snippet.create_repository }
+    subject(:created_repository) { snippet.create_repository }
 
     it 'creates the repository' do
       expect(snippet.repository).to receive(:after_create).and_call_original
 
-      expect(subject).to be_truthy
+      expect(created_repository).to be_truthy
       expect(snippet.repository.exists?).to be_truthy
     end
 
     it 'sets the default branch' do
       expect(snippet).to receive(:default_branch).and_return('default-branch-1')
-      expect(subject).to be_truthy
+      expect(created_repository).to be_truthy
 
       snippet.repository.create_file(snippet.author, 'file', 'content', message: 'initial commit', branch_name: 'default-branch-1')
 
@@ -891,7 +1087,7 @@ RSpec.describe Snippet, feature_category: :source_code_management do
 
     it 'tracks snippet repository' do
       expect do
-        subject
+        created_repository
       end.to change { SnippetRepository.count }.by(1)
     end
 
@@ -901,7 +1097,7 @@ RSpec.describe Snippet, feature_category: :source_code_management do
       expect(snippet.repository).to receive(:create_if_not_exists)
       allow(snippet).to receive(:default_branch).and_return('picked')
 
-      subject
+      created_repository
 
       expect(snippet.snippet_repository.shard_name).to eq 'picked'
     end
@@ -939,14 +1135,14 @@ RSpec.describe Snippet, feature_category: :source_code_management do
   describe '#repository_storage' do
     let(:snippet) { create(:personal_snippet) }
 
-    subject { snippet.repository_storage }
+    subject(:storage_result) { snippet.repository_storage }
 
     before do
       expect(Repository).to receive(:pick_storage_shard).and_return('picked')
     end
 
     it 'returns repository storage from ApplicationSetting' do
-      expect(subject).to eq 'picked'
+      expect(storage_result).to eq 'picked'
     end
 
     context 'when snippet_project is already created' do
@@ -957,27 +1153,27 @@ RSpec.describe Snippet, feature_category: :source_code_management do
       end
 
       it 'returns repository_storage from snippet_project' do
-        expect(subject).to eq 'foo'
+        expect(storage_result).to eq 'foo'
       end
     end
   end
 
   describe '#repository_size_checker' do
-    subject { build(:personal_snippet) }
+    subject(:built_snippet) { build(:personal_snippet) }
 
-    let(:checker) { subject.repository_size_checker }
+    let(:checker) { built_snippet.repository_size_checker }
     let(:current_size) { 60 }
     let(:namespace) { nil }
 
     before do
-      allow(subject.repository).to receive(:size).and_return(current_size)
+      allow(built_snippet.repository).to receive(:size).and_return(current_size)
     end
 
     include_examples 'size checker for snippet'
   end
 
   describe '#hook_attrs' do
-    let_it_be_with_reload(:snippet) { create(:personal_snippet) }
+    let_it_be(:snippet) { create(:personal_snippet) }
 
     subject(:attrs) { snippet.hook_attrs }
 
@@ -999,7 +1195,7 @@ RSpec.describe Snippet, feature_category: :source_code_management do
     end
 
     context 'when snippet is for a project' do
-      let_it_be_with_reload(:snippet) { create(:project_snippet) }
+      let_it_be(:snippet) { create(:project_snippet) }
 
       it { is_expected.to include(project_id: snippet.project.id) }
     end
@@ -1027,6 +1223,62 @@ RSpec.describe Snippet, feature_category: :source_code_management do
     end
   end
 
+  describe '#full_path' do
+    subject { snippet.full_path }
+
+    context 'with a personal snippet' do
+      let_it_be(:organization) { create(:organization) }
+      let(:snippet) { create(:personal_snippet, organization: organization) }
+
+      it { is_expected.to eq("snippets/#{snippet.id}") }
+
+      context 'when organization_scoped_route_paths is enabled for the organization' do
+        before do
+          stub_feature_flags(organization_scoped_route_paths: organization)
+        end
+
+        it { is_expected.to eq("o/#{organization.path}/snippets/#{snippet.id}") }
+
+        it 'carries the prefix in the clone URLs', :aggregate_failures do
+          repository_path = "o/#{organization.path}/snippets/#{snippet.id}.git"
+
+          expect(snippet.http_url_to_repo).to eq("#{Gitlab.config.gitlab.url}/#{repository_path}")
+          expect(snippet.ssh_url_to_repo).to eq(Gitlab.config.gitlab_shell.ssh_path_prefix + repository_path)
+        end
+
+        it 'keeps the repository identity without the prefix', :aggregate_failures do
+          expect(snippet.repository_full_path).to eq("snippets/#{snippet.id}")
+          expect(snippet.repository.full_path).to eq("snippets/#{snippet.id}")
+          expect(snippet.repository.raw.gl_project_path).to eq("snippets/#{snippet.id}")
+        end
+
+        context 'when the organization does not scope its paths' do
+          # rubocop:disable Gitlab/RSpec/AvoidCreateDefaultOrganization -- the default organization never scopes paths
+          let_it_be(:default_organization) { create(:organization, :default) }
+          # rubocop:enable Gitlab/RSpec/AvoidCreateDefaultOrganization
+
+          let(:snippet) { create(:personal_snippet, organization: default_organization) }
+
+          before do
+            stub_feature_flags(organization_scoped_route_paths: true)
+          end
+
+          it { is_expected.to eq("snippets/#{snippet.id}") }
+        end
+      end
+    end
+
+    context 'with a project snippet' do
+      let(:snippet) { create(:project_snippet) }
+
+      before do
+        stub_feature_flags(organization_scoped_route_paths: true)
+      end
+
+      it { is_expected.to eq("#{snippet.project.full_path}/snippets/#{snippet.id}") }
+    end
+  end
+
   describe '#url_to_repo' do
     subject { snippet.url_to_repo }
 
@@ -1044,25 +1296,25 @@ RSpec.describe Snippet, feature_category: :source_code_management do
   end
 
   describe '.max_file_limit' do
-    subject { described_class.max_file_limit }
+    subject(:max_file_limit) { described_class.max_file_limit }
 
     it "returns #{Snippet::MAX_FILE_COUNT}" do
-      expect(subject).to eq Snippet::MAX_FILE_COUNT
+      expect(max_file_limit).to eq Snippet::MAX_FILE_COUNT
     end
   end
 
   describe '#list_files' do
-    let_it_be_with_reload(:snippet) { create(:project_snippet, :repository) }
+    let_it_be(:snippet) { create(:project_snippet, :repository) }
 
     let(:ref) { 'test-ref' }
 
-    subject { snippet.list_files(ref) }
+    subject(:file_list) { snippet.list_files(ref) }
 
     context 'when snippet has a repository' do
       it 'lists files from the repository with the ref' do
         expect(snippet.repository).to receive(:ls_files).with(ref)
 
-        subject
+        file_list
       end
 
       context 'when ref is nil' do
@@ -1071,7 +1323,7 @@ RSpec.describe Snippet, feature_category: :source_code_management do
         it 'lists files from the repository from the deafult_branch' do
           expect(snippet.repository).to receive(:ls_files).with(snippet.default_branch)
 
-          subject
+          file_list
         end
       end
     end
@@ -1082,7 +1334,7 @@ RSpec.describe Snippet, feature_category: :source_code_management do
       end
 
       it 'returns an empty array' do
-        expect(subject).to be_empty
+        expect(file_list).to be_empty
       end
     end
   end
@@ -1112,22 +1364,22 @@ RSpec.describe Snippet, feature_category: :source_code_management do
   describe '#git_transfer_in_progress?' do
     let(:snippet) { build(:personal_snippet) }
 
-    subject { snippet.git_transfer_in_progress? }
+    subject(:transfer_in_progress) { snippet.git_transfer_in_progress? }
 
     it 'returns true when there are git transfers' do
       allow(snippet).to receive(:reference_counter).with(type: Gitlab::GlRepository::SNIPPET) do
-        double(:reference_counter, value: 2)
+        instance_double(Gitlab::ReferenceCounter, value: 2)
       end
 
-      expect(subject).to be true
+      expect(transfer_in_progress).to be true
     end
 
     it 'returns false when there are not git transfers' do
       allow(snippet).to receive(:reference_counter).with(type: Gitlab::GlRepository::SNIPPET) do
-        double(:reference_counter, value: 0)
+        instance_double(Gitlab::ReferenceCounter, value: 0)
       end
 
-      expect(subject).to be false
+      expect(transfer_in_progress).to be false
     end
   end
 
@@ -1150,6 +1402,12 @@ RSpec.describe Snippet, feature_category: :source_code_management do
       let_it_be(:author) { build(:user, :banned) }
 
       it { is_expected.to be(true) }
+    end
+
+    context 'when the author cannot be found' do
+      let(:author) { nil }
+
+      it { is_expected.to be(false) }
     end
   end
 end

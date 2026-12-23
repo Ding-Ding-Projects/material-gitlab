@@ -32,14 +32,12 @@ describe('WorkItemProgress component', () => {
     progress = 0,
     workItemType = 'Objective',
     widgetDefinitions = [],
-    glFeatures = {},
   } = {}) => {
     getWorkItemTypeConfiguration.mockReturnValue({ widgetDefinitions });
     wrapper = shallowMountExtended(WorkItemProgress, {
       apolloProvider: createMockApollo([[updateWorkItemMutation, updateWorkItemMutationHandler]]),
       provide: {
         getWorkItemTypeConfiguration,
-        glFeatures,
       },
       propsData: {
         canUpdate,
@@ -53,7 +51,7 @@ describe('WorkItemProgress component', () => {
     });
   };
 
-  it.each`
+  describe.each`
     workItemType   | showPopover  | expected
     ${'Objective'} | ${true}      | ${true}
     ${'Task'}      | ${false}     | ${false}
@@ -61,15 +59,19 @@ describe('WorkItemProgress component', () => {
     ${'Objective'} | ${null}      | ${false}
     ${'Objective'} | ${undefined} | ${false}
   `(
-    'displays progress popover as $expected for $workItemType when showPopover is $showPopover',
+    'for $workItemType with showPopover $showPopover',
     ({ workItemType, showPopover, expected }) => {
-      createComponent({
-        workItemType,
-        widgetDefinitions:
-          showPopover !== undefined ? [{ type: WIDGET_TYPE_PROGRESS, showPopover }] : [],
+      beforeEach(() => {
+        createComponent({
+          workItemType,
+          widgetDefinitions:
+            showPopover !== undefined ? [{ type: WIDGET_TYPE_PROGRESS, showPopover }] : [],
+        });
       });
 
-      expect(findProgressPopover().exists()).toBe(expected);
+      it(`displays progress popover as ${expected}`, () => {
+        expect(findProgressPopover().exists()).toBe(expected);
+      });
     },
   );
 
@@ -86,12 +88,14 @@ describe('WorkItemProgress component', () => {
       expect(wrapper.text()).toContain('0%');
     });
 
-    it('updates displayed progress value when the progress prop changes', async () => {
-      expect(wrapper.text()).toContain('0%');
+    describe('changing the progress prop', () => {
+      it('updates displayed progress value', async () => {
+        expect(wrapper.text()).toContain('0%');
 
-      await wrapper.setProps({ progress: 20 });
+        await wrapper.setProps({ progress: 20 });
 
-      expect(wrapper.text()).toContain('20%');
+        expect(wrapper.text()).toContain('20%');
+      });
     });
   });
 
@@ -103,37 +107,44 @@ describe('WorkItemProgress component', () => {
         await nextTick();
       });
 
-      it('does not call the mutation and hides the input when the progress value is not changed', async () => {
-        findInput().vm.$emit('input', '10');
-        findInput().vm.$emit('keydown', new KeyboardEvent('keydown', { key: ENTER_KEY }));
-        await nextTick();
+      describe('when the progress value is not changed', () => {
+        beforeEach(async () => {
+          findInput().vm.$emit('input', '10');
+          findInput().vm.$emit('keydown', new KeyboardEvent('keydown', { key: ENTER_KEY }));
+          await nextTick();
+        });
 
-        expect(updateWorkItemMutationHandler).not.toHaveBeenCalled();
-        expect(findInput().exists()).toBe(false);
+        it('does not call the mutation and hides the input', () => {
+          expect(updateWorkItemMutationHandler).not.toHaveBeenCalled();
+          expect(findInput().exists()).toBe(false);
+        });
       });
 
-      it.each(['-1', '101', 'abc', '--70'])(
-        'does not call the mutation and closes the form when the progress value is not valid, e.g %s',
-        async (value) => {
+      describe.each(['-1', '101', 'abc', '--70'])('with the invalid progress value %s', (value) => {
+        beforeEach(async () => {
           findInput().vm.$emit('input', value);
           findInput().vm.$emit('keydown', new KeyboardEvent('keydown', { key: ENTER_KEY }));
           await nextTick();
+        });
 
+        it('does not call the mutation and closes the form', () => {
           expect(updateWorkItemMutationHandler).not.toHaveBeenCalled();
-        },
-      );
+        });
+      });
 
-      it('resets the progress value when pressing Escape key', async () => {
-        findInput().vm.$emit('input', '20');
-        await nextTick();
+      describe('pressing Escape key', () => {
+        it('resets the progress value', async () => {
+          findInput().vm.$emit('input', '20');
+          await nextTick();
 
-        expect(findInput().props('value')).toBe('20');
+          expect(findInput().props('value')).toBe('20');
 
-        findInput().vm.$emit('keydown', new KeyboardEvent('keydown', { key: ESC_KEY }));
-        await nextTick();
+          findInput().vm.$emit('keydown', new KeyboardEvent('keydown', { key: ESC_KEY }));
+          await nextTick();
 
-        expect(wrapper.text()).toContain('10%');
-        expect(wrapper.text()).not.toContain('20%');
+          expect(wrapper.text()).toContain('10%');
+          expect(wrapper.text()).not.toContain('20%');
+        });
       });
 
       describe('when the progress value is valid', () => {
@@ -146,32 +157,6 @@ describe('WorkItemProgress component', () => {
               id: 'gid://gitlab/WorkItem/1',
               progressWidget: { currentValue: 20 },
             },
-            useWorkItemFeatures: false,
-          });
-        });
-
-        describe('when the workItemFeaturesField feature flag is enabled', () => {
-          beforeEach(async () => {
-            createComponent({
-              canUpdate: true,
-              progress: 10,
-              glFeatures: { workItemFeaturesField: true },
-            });
-            findEditButton().vm.$emit('click');
-            await nextTick();
-          });
-
-          it('passes useWorkItemFeatures as true to the mutation', () => {
-            findInput().vm.$emit('input', '20');
-            findInput().vm.$emit('keydown', new KeyboardEvent('keydown', { key: ENTER_KEY }));
-
-            expect(updateWorkItemMutationHandler).toHaveBeenCalledWith({
-              input: {
-                id: 'gid://gitlab/WorkItem/1',
-                progressWidget: { currentValue: 20 },
-              },
-              useWorkItemFeatures: true,
-            });
           });
         });
 
@@ -189,12 +174,16 @@ describe('WorkItemProgress component', () => {
           });
         });
 
-        it('closes the form when the mutation is successful', async () => {
-          findInput().vm.$emit('input', '20');
-          findInput().vm.$emit('keydown', new KeyboardEvent('keydown', { key: ENTER_KEY }));
-          await nextTick();
+        describe('when the mutation is successful', () => {
+          beforeEach(async () => {
+            findInput().vm.$emit('input', '20');
+            findInput().vm.$emit('keydown', new KeyboardEvent('keydown', { key: ENTER_KEY }));
+            await nextTick();
+          });
 
-          expect(findInput().exists()).toBe(false);
+          it('closes the form', () => {
+            expect(findInput().exists()).toBe(false);
+          });
         });
 
         describe('when mutation throws an error', () => {

@@ -11,14 +11,19 @@ RSpec.describe MergeTrains::CreatePipelineService, feature_category: :continuous
 
     let(:service) { described_class.new(project, maintainer) }
     let(:previous_ref) { 'refs/heads/master' }
+    let(:timings) { MergeTrains::RefreshTimings.new }
 
     before do
       stub_licensed_features(merge_pipelines: true, merge_trains: true)
-      project.update!(merge_pipelines_enabled: true, merge_trains_enabled: true) unless project.merge_pipelines_enabled == true && project.merge_trains_enabled == true
+      allow(timings).to receive(:instrument).and_call_original
+
+      unless project.merge_pipelines_enabled == true && project.merge_trains_enabled == true
+        project.update!(merge_pipelines_enabled: true, merge_trains_enabled: true)
+      end
     end
 
     describe '#execute' do
-      subject { service.execute(merge_request, previous_ref, create_mergeable_ref) }
+      subject { service.execute(merge_request, previous_ref, create_mergeable_ref, timings: timings) }
 
       let!(:merge_request) do
         create(
@@ -46,7 +51,13 @@ RSpec.describe MergeTrains::CreatePipelineService, feature_category: :continuous
         end
 
         it_behaves_like 'returns an error' do
-          let(:expected_reason) { 'merge trains is disabled' }
+          let(:expected_reason) { 'merge trains are disabled.' }
+        end
+
+        it 'times nothing' do
+          subject
+
+          expect(timings).not_to have_received(:instrument)
         end
       end
 
@@ -82,6 +93,13 @@ RSpec.describe MergeTrains::CreatePipelineService, feature_category: :continuous
             expect { subject }
               .to change { merge_request.project.repository.ref_exists?(merge_request.train_ref_path) }
                     .from(false).to(true)
+          end
+
+          it 'times the train ref build and the pipeline creation' do
+            subject
+
+            expect(timings).to have_received(:instrument).with(:train_ref)
+            expect(timings).to have_received(:instrument).with(:pipeline_creation)
           end
 
           it 'calls Ci::CreatePipelineService for creating pipeline on train ref' do
@@ -161,6 +179,27 @@ RSpec.describe MergeTrains::CreatePipelineService, feature_category: :continuous
 
         it_behaves_like 'returns an error' do
           let(:expected_reason) { 'Merge ref was not found' }
+        end
+
+        it 'times the train ref build only' do
+          subject
+
+          expect(timings).to have_received(:instrument).with(:train_ref)
+          expect(timings).not_to have_received(:instrument).with(:pipeline_creation)
+        end
+      end
+
+      context 'when building the train ref raises' do
+        before do
+          allow_next_instance_of(expected_ref_creation_service) do |ref_service|
+            allow(ref_service).to receive(:execute).and_raise(GRPC::DeadlineExceeded)
+          end
+        end
+
+        it 'times the train ref build' do
+          expect { subject }.to raise_error(GRPC::DeadlineExceeded)
+
+          expect(timings).to have_received(:instrument).with(:train_ref)
         end
       end
     end

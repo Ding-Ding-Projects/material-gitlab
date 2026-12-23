@@ -19,13 +19,7 @@ RSpec.describe 'sharding key foreign key strength', feature_category: :cell do
   # is stronger than the parent's loose FK. Remove an entry once the child's direct FK is
   # dropped (relying on the parent chain) or aligned with the parent's mechanism.
   # DO NOT add new entries: the generator must not emit a hard FK when the parent carries the key.
-  allowed_hard_fk_stronger_than_parent = [
-    'packages_helm_metadata_cache_states.project_id',
-    'snippet_repositories.snippet_organization_id',
-    'snippet_repository_storage_moves.snippet_organization_id',
-    'snippet_statistics.snippet_organization_id',
-    'snippet_user_mentions.snippet_organization_id'
-  ].freeze
+  allowed_hard_fk_stronger_than_parent = [].freeze
 
   let_it_be(:offenders) { hard_over_loose_offenders(sharding_roots) }
   let(:offending_keys) { offenders.keys }
@@ -106,6 +100,8 @@ RSpec.describe 'sharding key foreign key strength', feature_category: :cell do
     Gitlab::Database::PostgresForeignKey.by_constrained_table_name(child).each do |fk|
       parent = fk.referenced_table_name
       next if parent == root
+      # A SET NULL reference does not make the referenced table the key-carrying parent.
+      next if fk.on_delete_nullify?
 
       parent_entry = Gitlab::Database::Dictionary.entries.find_by_table_name(parent)
       next if parent_entry.nil?

@@ -138,12 +138,9 @@ RSpec.describe ::RemoteDevelopment::DevfileOperations::RestrictionsEnforcer, fea
     end
 
     context "for multi-array-entry devfiles" do
-      # NOTE: This context guards against the incorrect usage of
-      #       `return Gitlab::Fp::Result.ok(context) unless condition`
-      #       guard clauses within iterator blocks in the validator logic.
-      #       Because the behavior of `return` in Ruby is to return from the entire containing method,
-      #       regardless of how many blocks you are nexted within, this would result in early returns
-      #       which do not process all entries which are being iterated over.
+      # NOTE: Guards against `return Gitlab::Fp::Result.ok(context) unless condition` inside iterator blocks:
+      #       `return` exits the whole method, so later entries would be skipped.
+      #       Every entry in the array must be checked.
 
       using RSpec::Parameterized::TableSyntax
 

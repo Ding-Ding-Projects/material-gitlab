@@ -36,7 +36,7 @@ module ListboxHelper
   def gl_redirect_listbox_tag(items, selected, html_options = {})
     # Add script tag for app/assets/javascripts/entrypoints/behaviors/redirect_listbox.js
     content_for :page_specific_javascripts do
-      webpack_bundle_tag 'redirect_listbox'
+      rspack_bundle_tag 'redirect_listbox'
     end
 
     selected_option = items.find { |opt| opt[:value] == selected }

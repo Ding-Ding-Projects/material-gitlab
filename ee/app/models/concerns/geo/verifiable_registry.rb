@@ -7,6 +7,25 @@ module Geo
     include ::Geo::VerificationState
     include ::Geo::VerificationStateDefinition
 
+    # Values a column may hold on a registry that Geo has never synced or verified. Shared by
+    # `brand_new_pending?` and the `brand_new_pending` scope, so both use one definition.
+    BRAND_NEW_SYNC_FIELDS = {
+      retry_at: [nil],
+      last_sync_failure: [nil, ''],
+      retry_count: [nil, 0]
+    }.freeze
+
+    BRAND_NEW_VERIFICATION_FIELDS = {
+      verified_at: [nil],
+      verification_started_at: [nil],
+      verification_retry_at: [nil],
+      verification_checksum: [nil],
+      verification_checksum_mismatched: [nil],
+      verification_failure: [nil, ''],
+      verification_retry_count: [nil, 0],
+      checksum_mismatch: [nil, false]
+    }.freeze
+
     class_methods do
       extend ::Gitlab::Utils::Override
 
@@ -19,6 +38,38 @@ module Geo
       def verification_state_model_key
         model_foreign_key
       end
+
+      # Registries store their verification state in their own table.
+      override :verification_state_table_class
+      def verification_state_table_class
+        self
+      end
+
+      # @note The column values the sync and verification state machines leave on a registry that was
+      #   synced and then verified at `time`, for bulk updates that bypass the state machines.
+      #   Geo::BlobDownloadService also sets blob_path and uploader_class, which callers add.
+      #
+      # @param [String] verification_checksum the checksum the registry was verified with
+      # @param [Time] time when the registry was synced and verified
+      # @return [Hash] attributes for update_all
+      def synced_and_verified_attributes(verification_checksum:, time:)
+        {
+          state: ::Geo::ReplicableRegistry::STATE_VALUES[:synced],
+          last_synced_at: time,
+          retry_count: 0,
+          retry_at: nil,
+          last_sync_failure: nil,
+          verification_state: verification_state_value(:verification_succeeded),
+          verification_checksum: verification_checksum,
+          verification_started_at: time,
+          verified_at: time,
+          verification_retry_count: 0,
+          verification_retry_at: nil,
+          verification_failure: nil,
+          checksum_mismatch: false,
+          verification_checksum_mismatched: nil
+        }
+      end
     end
 
     included do
@@ -27,6 +78,15 @@ module Geo
       sha_attribute :verification_checksum_mismatched
 
       scope :available_verifiables, -> { synced }
+
+      # Same rows as `brand_new_pending?`. A started row may be a download in progress,
+      # so a bulk update from outside the sync lease should chain `pending`.
+      scope :brand_new_pending, -> {
+        with_state(:pending).where(last_synced_at: nil).or(with_state(:started))
+          .where(verification_state: verification_state_value(:verification_pending))
+          .where(BRAND_NEW_SYNC_FIELDS)
+          .where(BRAND_NEW_VERIFICATION_FIELDS)
+      }
 
       # Registries that have failed verification due to a checksum mismatch at
       # least `threshold` times in a row. Used to detect resources whose
@@ -40,10 +100,12 @@ module Geo
       def clear_verification_failure_fields!
         super
 
-        # Note: If the return value of a `before_transition` block is `false`,
-        # then the transition is halted. Anything else, including `nil`, does not
-        # halt the transition.
+        # Force mismatch columns into UPDATE so a stale copy clears concurrent writes.
+        # https://gitlab.com/gitlab-org/gitlab/-/work_items/627715
+        checksum_mismatch_will_change!
         self.checksum_mismatch = false
+        verification_checksum_mismatched_will_change!
+        # Note: returning false from a before_transition callback halts the transition.
         self.verification_checksum_mismatched = nil
       end
 
@@ -62,6 +124,17 @@ module Geo
         self.checksum_mismatch = true
 
         verification_failed!
+      end
+
+      def resync_due_to_out_of_date_copy!(checksum, primary_checksum)
+        message = 'Checksum mismatch caused by primary update after sync, resyncing'
+        details = { checksum: checksum, primary_checksum: primary_checksum, registry_id: id }
+
+        log_info(message, details)
+
+        clear_verification_failure_fields!
+
+        pending!
       end
 
       override :track_checksum_attempt!
@@ -85,11 +158,23 @@ module Geo
 
       override :track_checksum_result!
       def track_checksum_result!(checksum, calculation_started_at)
-        unless replicator.matches_checksum?(checksum)
-          return verification_failed_due_to_mismatch!(checksum, replicator.primary_checksum)
+        current_replicator = replicator
+
+        unless current_replicator.matches_checksum?(checksum)
+          if primary_checksummed_after_last_sync?(current_replicator.primary_verified_at)
+            return resync_due_to_out_of_date_copy!(checksum, current_replicator.primary_checksum)
+          end
+
+          return verification_failed_due_to_mismatch!(checksum, current_replicator.primary_checksum)
         end
 
         verification_succeeded_with_checksum!(checksum, calculation_started_at)
+      end
+
+      def primary_checksummed_after_last_sync?(primary_verified_at)
+        primary_verified_at.present? &&
+          last_synced_at.present? &&
+          primary_verified_at > last_synced_at
       end
 
       def sync_fields_default_or_started?
@@ -98,21 +183,15 @@ module Geo
         # If pending, then last_synced_at must be nil
         return false if pending? && last_synced_at.present?
 
-        retry_at.nil? &&
-          last_sync_failure.blank? &&
-          retry_count.to_i == 0
+        brand_new_values?(BRAND_NEW_SYNC_FIELDS)
       end
 
       def verification_fields_default?
-        verification_pending? &&
-          verified_at.nil? &&
-          verification_started_at.nil? &&
-          verification_retry_at.nil? &&
-          verification_checksum.nil? &&
-          verification_checksum_mismatched.nil? &&
-          verification_failure.blank? &&
-          verification_retry_count.to_i == 0 &&
-          [nil, false].include?(checksum_mismatch)
+        verification_pending? && brand_new_values?(BRAND_NEW_VERIFICATION_FIELDS)
+      end
+
+      def brand_new_values?(fields)
+        fields.all? { |column, values| values.include?(self[column]) }
       end
     end
 

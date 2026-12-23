@@ -52,7 +52,6 @@ describe('Requirements section', () => {
 
   const createComponent = async ({
     controlsQueryHandlerMockResponse = controlsQueryHandler,
-    isNewFramework = true,
     requirements = mockRequirements,
     glLicensedFeatures = { groupLevelComplianceAdherenceReport: true },
     readonly = false,
@@ -62,7 +61,6 @@ describe('Requirements section', () => {
     wrapper = mountExtended(RequirementsSection, {
       propsData: {
         requirements,
-        isNewFramework,
         readonly,
       },
       apolloProvider: mockApollo,
@@ -83,7 +81,7 @@ describe('Requirements section', () => {
         },
       },
     });
-    await createComponent({ isNewFramework: false });
+    await createComponent();
     await waitForPromises();
     expect(controlsQueryHandler).toHaveBeenCalled();
   });
@@ -179,53 +177,47 @@ describe('Requirements section', () => {
         expect(findNewRequirementButton().text()).toBe('New requirement');
       });
 
-      it('disables the add requirement button when maximum requirements limit is reached', async () => {
-        const requirements = Array(maxRequirementsNumber).fill(mockRequirements[0]);
-        await createComponent({
-          controlsQueryHandlerMockResponse: controlsQueryHandler,
-          isNewFramework: true,
-          requirements,
+      describe('when maximum requirements limit is reached', () => {
+        beforeEach(async () => {
+          const requirements = Array(maxRequirementsNumber).fill(mockRequirements[0]);
+          await createComponent({
+            controlsQueryHandlerMockResponse: controlsQueryHandler,
+            requirements,
+          });
         });
 
-        expect(wrapper.vm.addingRequirementsDisabled).toBe(true);
-        expect(findNewRequirementButton().props('disabled')).toBe(true);
+        it('disables the add requirement button', () => {
+          expect(wrapper.vm.addingRequirementsDisabled).toBe(true);
+          expect(findNewRequirementButton().props('disabled')).toBe(true);
+        });
+
+        it('shows a tooltip with max limit message', () => {
+          const tooltip = wrapper.findComponent(GlTooltip);
+
+          expect(tooltip.exists()).toBe(true);
+          expect(tooltip.attributes('title')).toBe(
+            `You can create a maximum of ${maxRequirementsNumber} requirements`,
+          );
+        });
       });
 
-      it('shows a tooltip with max limit message when button is disabled', async () => {
-        const requirements = Array(maxRequirementsNumber).fill(mockRequirements[0]);
-        await createComponent({
-          controlsQueryHandlerMockResponse: controlsQueryHandler,
-          isNewFramework: true,
-          requirements,
+      describe('when below maximum requirements limit', () => {
+        beforeEach(async () => {
+          const requirements = Array(maxRequirementsNumber - 1).fill(mockRequirements[0]);
+          await createComponent({
+            controlsQueryHandlerMockResponse: controlsQueryHandler,
+            requirements,
+          });
         });
 
-        const tooltip = wrapper.findComponent(GlTooltip);
-        expect(tooltip.exists()).toBe(true);
-        expect(tooltip.attributes('title')).toBe(
-          `You can create a maximum of ${maxRequirementsNumber} requirements`,
-        );
-      });
-
-      it('enables the add requirement button when below maximum requirements limit', async () => {
-        const requirements = Array(maxRequirementsNumber - 1).fill(mockRequirements[0]);
-        await createComponent({
-          controlsQueryHandlerMockResponse: controlsQueryHandler,
-          isNewFramework: true,
-          requirements,
+        it('enables the add requirement button', () => {
+          expect(wrapper.vm.addingRequirementsDisabled).toBe(false);
+          expect(findNewRequirementButton().props('disabled')).toBe(false);
         });
 
-        expect(wrapper.vm.addingRequirementsDisabled).toBe(false);
-        expect(findNewRequirementButton().props('disabled')).toBe(false);
-      });
-
-      it('does not show the tooltip when button is enabled', async () => {
-        await createComponent({
-          requirements: Array(maxRequirementsNumber - 1).fill(mockRequirements[0]),
-          isNewFramework: true,
+        it('does not show the tooltip', () => {
+          expect(wrapper.findComponent(GlTooltip).exists()).toBe(false);
         });
-
-        const tooltip = wrapper.findComponent(GlTooltip);
-        expect(tooltip.exists()).toBe(false);
       });
     });
   });
@@ -282,20 +274,25 @@ describe('Requirements section', () => {
       });
     });
 
-    it('emits a create event with the correct data when the requirement is created', async () => {
-      await findNewRequirementButton().trigger('click');
+    describe('when the requirement is created', () => {
+      let newRequirement;
 
-      const newRequirement = {
-        ...mockRequirements[0],
-        name: 'New Requirement',
-      };
-
-      await findRequirementModal().vm.$emit(requirementEvents.create, {
-        requirement: newRequirement,
-        index: null,
+      beforeEach(async () => {
+        await findNewRequirementButton().trigger('click');
+        newRequirement = {
+          ...mockRequirements[0],
+          name: 'New Requirement',
+        };
+        await findRequirementModal().vm.$emit(requirementEvents.create, {
+          requirement: newRequirement,
+          index: null,
+        });
       });
-      expect(wrapper.emitted('create')).toEqual([[{ requirement: newRequirement, index: null }]]);
-      expect(findRequirementModal().exists()).toBe(false);
+
+      it('emits a create event with the correct data', () => {
+        expect(wrapper.emitted('create')).toEqual([[{ requirement: newRequirement, index: null }]]);
+        expect(findRequirementModal().exists()).toBe(false);
+      });
     });
   });
 
@@ -304,30 +301,36 @@ describe('Requirements section', () => {
       await createComponent();
     });
 
-    it('emits a delete event with the correct index when delete action is clicked', async () => {
-      await findDeleteAction().vm.$emit('action');
-      expect(wrapper.emitted(requirementEvents.delete)).toStrictEqual([[0]]);
-    });
-
-    it('emits a delete event with the correct absolute index when on page 2', async () => {
-      const generateRequirements = (count) => {
-        return Array(count)
-          .fill()
-          .map((_, i) => ({ ...mockRequirements[0], name: `Requirement ${i + 1}` }));
-      };
-
-      const manyRequirements = generateRequirements(15);
-      await createComponent({
-        requirements: manyRequirements,
+    describe('when delete action is clicked', () => {
+      beforeEach(async () => {
+        await findDeleteAction().vm.$emit('action');
       });
 
-      // Navigate to page 2
-      await findPagination().vm.$emit('input', 2);
-      await nextTick();
+      it('emits a delete event with the correct index', () => {
+        expect(wrapper.emitted(requirementEvents.delete)).toStrictEqual([[0]]);
+      });
+    });
 
-      // Click delete on the first item visible on page 2 (which is index 10 overall)
-      await findDeleteAction().vm.$emit('action');
-      expect(wrapper.emitted(requirementEvents.delete)).toStrictEqual([[10]]);
+    describe('when on page 2', () => {
+      beforeEach(async () => {
+        const generateRequirements = (count) => {
+          return Array(count)
+            .fill()
+            .map((_, i) => ({ ...mockRequirements[0], name: `Requirement ${i + 1}` }));
+        };
+        const manyRequirements = generateRequirements(15);
+        await createComponent({
+          requirements: manyRequirements,
+        });
+        await findPagination().vm.$emit('input', 2);
+        await nextTick();
+        // Click delete on the first item visible on page 2 (which is index 10 overall)
+        await findDeleteAction().vm.$emit('action');
+      });
+
+      it('emits a delete event with the correct absolute index', () => {
+        expect(wrapper.emitted(requirementEvents.delete)).toStrictEqual([[10]]);
+      });
     });
   });
 
@@ -345,20 +348,25 @@ describe('Requirements section', () => {
       });
     });
 
-    it('emits an update event with the correct data when the requirement is updated', async () => {
-      await findEditAction().vm.$emit('action');
+    describe('when the requirement is updated', () => {
+      let updatedRequirement;
 
-      const updatedRequirement = {
-        ...mockRequirements[index],
-        name: 'Updated SOC2 Requirement',
-      };
-
-      await findRequirementModal().vm.$emit(requirementEvents.update, {
-        requirement: updatedRequirement,
-        index,
+      beforeEach(async () => {
+        await findEditAction().vm.$emit('action');
+        updatedRequirement = {
+          ...mockRequirements[index],
+          name: 'Updated SOC2 Requirement',
+        };
+        await findRequirementModal().vm.$emit(requirementEvents.update, {
+          requirement: updatedRequirement,
+          index,
+        });
       });
-      expect(wrapper.emitted('update')).toEqual([[{ requirement: updatedRequirement, index }]]);
-      expect(findRequirementModal().exists()).toBe(false);
+
+      it('emits an update event with the correct data', () => {
+        expect(wrapper.emitted('update')).toEqual([[{ requirement: updatedRequirement, index }]]);
+        expect(findRequirementModal().exists()).toBe(false);
+      });
     });
   });
 
@@ -379,16 +387,26 @@ describe('Requirements section', () => {
       });
     });
 
-    it('does not render pagination when there are fewer items than per-page limit', async () => {
-      const fewRequirements = generateRequirements(10);
-      await createComponent({ requirements: fewRequirements });
-      expect(findPagination().exists()).toBe(false);
+    describe('when there are fewer items than per-page limit', () => {
+      beforeEach(async () => {
+        const fewRequirements = generateRequirements(10);
+        await createComponent({ requirements: fewRequirements });
+      });
+
+      it('does not render pagination', () => {
+        expect(findPagination().exists()).toBe(false);
+      });
     });
 
-    it('renders pagination when there are more items than per-page limit', async () => {
-      const manyRequirements = generateRequirements(15);
-      await createComponent({ requirements: manyRequirements });
-      expect(findPagination().exists()).toBe(true);
+    describe('when there are more items than per-page limit', () => {
+      beforeEach(async () => {
+        const manyRequirements = generateRequirements(15);
+        await createComponent({ requirements: manyRequirements });
+      });
+
+      it('renders pagination', () => {
+        expect(findPagination().exists()).toBe(true);
+      });
     });
 
     it('passes correct props to pagination component', async () => {
@@ -403,7 +421,7 @@ describe('Requirements section', () => {
       });
     });
 
-    it('updates currentPage when pagination is changed', async () => {
+    it('updates currentPage after pagination is changed', async () => {
       const manyRequirements = generateRequirements(25);
       await createComponent({ requirements: manyRequirements });
 
@@ -412,7 +430,7 @@ describe('Requirements section', () => {
       expect(wrapper.vm.currentPage).toBe(2);
     });
 
-    it('resets to page 1 when pagination is no longer needed', async () => {
+    it('resets to page 1 once pagination is no longer needed', async () => {
       const manyRequirements = generateRequirements(11);
       await createComponent({ requirements: manyRequirements });
 

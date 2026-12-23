@@ -21,7 +21,7 @@ RSpec.describe Ide::SchemasConfigService, feature_category: :web_ide do
       end
     end
 
-    subject { described_class.new(project, user, sha: sha, filename: filename).execute }
+    subject(:execute_service) { described_class.new(project, user, sha: sha, filename: filename).execute }
 
     context 'content is not valid' do
       let(:config_content) { 'invalid content' }
@@ -43,7 +43,7 @@ RSpec.describe Ide::SchemasConfigService, feature_category: :web_ide do
           expect(Gitlab::HTTP).to receive(:get).with('https://json.schemastore.org/gitlab-ci')
           expect(Gitlab::HTTP).not_to receive(:get).with('https://someurl.com')
 
-          expect(subject[:schema]['title']).to eq "Sample schema"
+          expect(execute_service[:schema]['title']).to eq "Sample schema"
         end
       end
 
@@ -53,7 +53,7 @@ RSpec.describe Ide::SchemasConfigService, feature_category: :web_ide do
         it 'uses predefined schema matches' do
           expect(Gitlab::HTTP).to receive(:get).with('https://json.schemastore.org/gitlab-ci')
 
-          expect(subject[:schema]['title']).to eq "Sample schema"
+          expect(execute_service[:schema]['title']).to eq "Sample schema"
         end
       end
     end
@@ -73,7 +73,7 @@ RSpec.describe Ide::SchemasConfigService, feature_category: :web_ide do
 
       it 'returns empty object, despite config being defined' do
         expect(Gitlab::HTTP).not_to receive(:get).with("https://someurl.com")
-        expect(subject[:schema]).to eq({})
+        expect(execute_service[:schema]).to eq({})
       end
     end
 
@@ -87,7 +87,7 @@ RSpec.describe Ide::SchemasConfigService, feature_category: :web_ide do
 
         it 'returns schema successfully' do
           expect(Gitlab::HTTP).to receive(:get).with("https://someurl.com")
-          expect(subject[:schema]['title']).to eq "Sample schema"
+          expect(execute_service[:schema]['title']).to eq "Sample schema"
         end
       end
 
@@ -97,8 +97,8 @@ RSpec.describe Ide::SchemasConfigService, feature_category: :web_ide do
 
         it 'returns schema successfully' do
           expect(Gitlab::HTTP).to receive(:get).with("https://someurl.com")
-          expect(subject[:status]).to eq(:error)
-          expect(subject[:message]).to include('unexpected character (after ) at line 1, column 1')
+          expect(execute_service[:status]).to eq(:error)
+          expect(execute_service[:message]).to include('unexpected character (after ) at line 1, column 1')
         end
       end
 
@@ -107,7 +107,7 @@ RSpec.describe Ide::SchemasConfigService, feature_category: :web_ide do
 
         it 'returns empty schema object' do
           expect(Gitlab::HTTP).not_to receive(:get).with("https://someurl.com")
-          expect(subject[:schema]).to eq({})
+          expect(execute_service[:schema]).to eq({})
         end
       end
 
@@ -117,7 +117,7 @@ RSpec.describe Ide::SchemasConfigService, feature_category: :web_ide do
 
         it 'returns schema successfully' do
           expect(Gitlab::HTTP).to receive(:get).with("https://someurl.com")
-          expect(subject[:schema]['title']).to eq "Sample schema"
+          expect(execute_service[:schema]['title']).to eq "Sample schema"
         end
       end
     end

@@ -43,7 +43,7 @@ module Sidebars
             active_routes: { path: 'projects#activity' },
             item_id: :activity,
             container_html_options: { class: 'shortcuts-project-activity' },
-            description: _('Track what your team is working on and stay informed of changes'),
+            description: _('See what your team is working on'),
             library_icon: 'history'
           )
         end
@@ -59,7 +59,7 @@ module Sidebars
             super_sidebar_parent: ::Sidebars::Projects::SuperSidebarMenus::ManageMenu,
             active_routes: { controller: :labels },
             item_id: :labels,
-            description: _('Organize and categorize work across your project with consistent labels'),
+            description: _('Categorize work with consistent labels'),
             library_icon: 'labels'
           )
         end
@@ -75,7 +75,7 @@ module Sidebars
             super_sidebar_parent: ::Sidebars::Projects::SuperSidebarMenus::ManageMenu,
             active_routes: { controller: :project_members },
             item_id: :members,
-            description: _('Control who has access to your project and what they can do'),
+            description: _('Manage who has access and what they can do'),
             library_icon: 'users'
           )
         end

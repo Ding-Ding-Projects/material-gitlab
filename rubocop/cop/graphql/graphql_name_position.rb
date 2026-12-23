@@ -3,7 +3,7 @@
 module RuboCop
   module Cop
     module Graphql
-      # This cop ensures that if a class uses `graphql_name`, then
+      # Ensures that if a class uses `graphql_name`, then
       # it's the first line of the class
       #
       # @example
@@ -21,7 +21,7 @@ module RuboCop
       #   end
       class GraphqlNamePosition < RuboCop::Cop::Base
         MSG = '`graphql_name` should be the first line of the class: '\
-              'https://docs.gitlab.com/ee/development/api_graphql_styleguide.html#naming-conventions'
+              'https://docs.gitlab.com/development/api_graphql_styleguide/#naming-conventions'
 
         # @!method graphql_name?(node)
         def_node_search :graphql_name?, <<~PATTERN

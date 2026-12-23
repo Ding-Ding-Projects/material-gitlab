@@ -99,7 +99,7 @@ RSpec.describe Integrations::JiraSerializers::IssueDetailEntity do
     end
 
     context 'when the user is logged in' do
-      let(:current_user) { create(:user) }
+      let_it_be(:current_user) { create(:user) }
 
       before do
         request_context[:current_user] = current_user

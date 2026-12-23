@@ -32,3 +32,12 @@ Gitlab/UseParamKeyForConvertingClassName:
   Enabled: true
   Exclude:
     - 'lib/gitlab/utils.rb'
+
+RSpec/ContextWording:
+  Exclude:
+    - 'spec/gitlab/untrusted_regexp_spec.rb'
+    - 'spec/gitlab/untrusted_regexp/ruby_syntax_spec.rb'
+
+Lint/UnusedMethodArgument:
+  Exclude:
+    - 'lib/gitlab/untrusted_regexp/ruby_syntax.rb'

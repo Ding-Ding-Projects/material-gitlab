@@ -1,10 +1,13 @@
 # frozen_string_literal: true
 
+require 'uri'
+
 module Gitlab
   module Redis
     class ConfigGenerator
       CommandExecutionError = Class.new(StandardError)
       InvalidPathError = Class.new(StandardError)
+      CredentialsProviderError = Class.new(StandardError)
 
       attr_reader :component
 
@@ -40,6 +43,77 @@ module Gitlab
         config
       end
 
+      # Transforms a `credentials_provider` config entry into a callable
+      # password that returns a fresh access token on every (re)connect, plus a
+      # marshallable descriptor (stashed under :credentials_provider_descriptor)
+      # that Wrapper#params moves into `custom` for the re-auth middleware.
+      #
+      # `credentials_provider` may be a String (the provider name, e.g.
+      # "azure") or a Hash of provider options. The AUTH username is taken from
+      # the connection's `username` (the managed identity / service principal
+      # object ID).
+      def self.parse_credentials_provider(config)
+        return config unless config
+
+        provider_config = config.delete(:credentials_provider)
+        return config unless provider_config
+
+        # Entra-style token auth targets managed Redis (Azure Cache for Redis /
+        # Azure Managed Redis), which is reached through a single endpoint. A
+        # client-visible multi-node topology (Sentinel or Cluster) means
+        # self-managed Redis, which does not validate these tokens, so the
+        # combination is not supported.
+        if config[:sentinels].present? || config[:cluster].present?
+          raise CredentialsProviderError,
+            'credentials_provider is not supported with Redis Sentinel or Cluster. Set the Redis ' \
+              'URL to the managed Redis endpoint instead of configuring sentinels or cluster.'
+        end
+
+        # The token is a bearer credential, so refuse to send it over a plaintext
+        # connection.
+        unless tls_enabled?(config)
+          raise CredentialsProviderError,
+            'credentials_provider requires a TLS connection. Use a rediss:// URL or enable ssl.'
+        end
+
+        descriptor = credentials_descriptor(provider_config, config[:username])
+        config[:password] = build_token_credential(descriptor)
+        config[:credentials_provider_descriptor] = descriptor
+        config
+      end
+
+      # mail_room loads this file without Bundler.require, so load the gem here.
+      # gitlab-mail_room depends on redis-cloud-auth.
+      def self.build_token_credential(descriptor)
+        require 'redis_cloud_auth' unless defined?(RedisCloudAuth)
+
+        RedisCloudAuth.credential(descriptor)
+      end
+
+      # Mirror how Wrapper#parse_redis_url resolves TLS: it derives `ssl` from a
+      # `rediss://` scheme but then lets an explicit `ssl` in the config win, so
+      # an explicit `ssl: false` still connects over plaintext. Match that here
+      # so the guard agrees with the connection that is actually made.
+      def self.tls_enabled?(config)
+        return !!config[:ssl] if config.key?(:ssl)
+
+        URI.parse(config[:url].to_s).scheme == 'rediss'
+      rescue URI::InvalidURIError
+        false
+      end
+
+      def self.credentials_descriptor(provider_config, username)
+        descriptor =
+          if provider_config.is_a?(Hash)
+            provider_config.symbolize_keys
+          else
+            { provider: provider_config }
+          end
+
+        descriptor[:username] ||= username
+        descriptor.freeze
+      end
+
       def initialize(component = 'Redis')
         @component = component
       end
@@ -53,7 +127,8 @@ module Gitlab
                    original_config
                  end
 
-        self.class.parse_client_tls_options(config)
+        config = self.class.parse_client_tls_options(config)
+        self.class.parse_credentials_provider(config)
       end
 
       private

@@ -2,6 +2,7 @@
 import { GlSkeletonLoader, GlSprintf, GlIcon, GlLink } from '@gitlab/ui';
 import vulnerabilityCountsQuery from 'ee/packages_and_registries/container_registry/explorer/graphql/queries/get_project_container_scanning.query.graphql';
 import { REPORT_TYPE_PRESETS } from 'ee/security_dashboard/components/shared/vulnerability_report/constants';
+import { SEVERITY_COUNT_LIMIT } from 'ee/vulnerability_management_domain/constants';
 import {
   VULNERABILITY_STATE_OBJECTS,
   CRITICAL,
@@ -10,7 +11,6 @@ import {
   LOW,
   INFO,
   UNKNOWN,
-  SEVERITY_COUNT_LIMIT,
 } from 'ee/vulnerabilities/constants';
 import { ERROR_POLICY_NONE } from '~/lib/graphql';
 import { s__, sprintf } from '~/locale';
@@ -26,13 +26,6 @@ export default {
     return {
       project: {},
     };
-  },
-  i18n: {
-    highlights: s__(
-      'ciReport|%{criticalStart}critical%{criticalEnd}, %{highStart}high%{highEnd} and %{otherStart}other%{otherEnd} vulnerabilities detected.',
-    ),
-    latestTagsOnly: s__('ciReport|Runs against latest tags only'),
-    viewVulnerabilities: s__('ciReport|View vulnerabilities'),
   },
   computed: {
     isEnabled() {
@@ -103,7 +96,13 @@ export default {
     <gl-skeleton-loader v-if="isLoadingCounts" :equal-width-lines="true" :lines="3" />
     <div v-else-if="isEnabled" class="gl-border gl-my-6 gl-p-5 gl-text-base">
       <div data-testid="counts">
-        <gl-sprintf :message="$options.i18n.highlights">
+        <gl-sprintf
+          :message="
+            s__(
+              'ciReport|%{criticalStart}critical%{criticalEnd}, %{highStart}high%{highEnd} and %{otherStart}other%{otherEnd} vulnerabilities detected.',
+            )
+          "
+        >
           <template #critical="{ content }"
             ><strong class="gl-text-red-800">{{ criticalSeverity }} {{ content }}</strong></template
           >
@@ -115,13 +114,13 @@ export default {
           >
         </gl-sprintf>
         <gl-link :href="config.vulnerabilityReportPath">{{
-          $options.i18n.viewVulnerabilities
+          s__('ciReport|View vulnerabilities')
         }}</gl-link>
       </div>
 
       <div class="gl-pt-2 gl-text-subtle">
         <gl-icon name="information-o" variant="info" />
-        {{ $options.i18n.latestTagsOnly }}
+        {{ s__('ciReport|Runs against latest tags only') }}
       </div>
     </div>
   </div>

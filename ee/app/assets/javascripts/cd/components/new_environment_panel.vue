@@ -7,10 +7,10 @@ import { __, s__, sprintf } from '~/locale';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import DynamicPanel from '~/vue_shared/components/dynamic_panel.vue';
 import { ENVIRONMENT_FILTERS, MAX_NAME_LENGTH, ENVIRONMENT_DRIVER_REF } from '../constants';
-import cdEnvironmentCreateMutation from '../graphql/cd_environment_create.mutation.graphql';
-import cdEnvironmentTiersQuery from '../graphql/cd_environment_tiers.query.graphql';
-import cdAvailableAgentsQuery from '../graphql/cd_available_agents.query.graphql';
-import cdEnvironmentsQuery from '../graphql/cd_environments.query.graphql';
+import cdEnvironmentCreateMutation from '../graphql/environments/cd_environment_create.mutation.graphql';
+import cdEnvironmentTiersQuery from '../graphql/environments/cd_environment_tiers.query.graphql';
+import cdAvailableAgentsQuery from '../graphql/environments/cd_available_agents.query.graphql';
+import cdEnvironmentsQuery from '../graphql/environments/cd_environments.query.graphql';
 import PanelFormField from './shared/panel_form_field.vue';
 import PanelFormGroup from './shared/panel_form_group.vue';
 
@@ -188,14 +188,7 @@ export default {
                 draftState.organization.cdEnvironments.nodes.push({
                   ...cdEnvironmentCreate.environment,
                   applicationsCount: 0,
-                  serviceEnvironmentHealths: {
-                    __typename: 'CdServiceEnvironmentHealthConnection',
-                    nodes: [],
-                  },
-                  rolloutEnvironments: {
-                    __typename: 'CdRolloutEnvironmentConnection',
-                    nodes: [],
-                  },
+                  latestFinishedRolloutEnvironment: null,
                 });
               }),
             });
@@ -340,7 +333,10 @@ export default {
       </gl-form>
 
       <template #footer>
-        <div class="gl-flex gl-justify-end gl-gap-3">
+        <div
+          class="gl-flex gl-justify-end gl-gap-3"
+          data-testid="register-environment-panel-footer"
+        >
           <gl-button data-testid="cancel-button" @click="handleClose">
             {{ __('Cancel') }}
           </gl-button>

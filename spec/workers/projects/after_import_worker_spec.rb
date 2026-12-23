@@ -3,13 +3,13 @@
 require 'spec_helper'
 
 RSpec.describe Projects::AfterImportWorker, feature_category: :importers do
-  subject { worker.perform(project.id) }
+  subject(:perform_worker) { worker.perform(project.id) }
 
   let(:worker) { described_class.new }
   let(:project) { create(:project, :small_repo) }
   let(:repository) { project.repository }
   let(:sha) { project.commit.sha }
-  let(:housekeeping_service) { double(:housekeeping_service) }
+  let(:housekeeping_service) { instance_double(::Repositories::HousekeepingService) }
 
   describe '#execute' do
     before do
@@ -23,7 +23,7 @@ RSpec.describe Projects::AfterImportWorker, feature_category: :importers do
     end
 
     it 'performs housekeeping' do
-      subject
+      perform_worker
 
       expect(housekeeping_service).to have_received(:execute)
     end
@@ -33,7 +33,7 @@ RSpec.describe Projects::AfterImportWorker, feature_category: :importers do
         repository.write_ref('refs/pull/1/head', sha)
         repository.write_ref('refs/pull/1/merge', sha)
 
-        subject
+        perform_worker
       end
 
       it 'removes refs/pull/**/*' do
@@ -46,7 +46,7 @@ RSpec.describe Projects::AfterImportWorker, feature_category: :importers do
         before do
           repository.write_ref("refs/#{name}/tmp", sha)
 
-          subject
+          perform_worker
         end
 
         it "does not remove refs/#{name}/tmp" do
@@ -66,7 +66,7 @@ RSpec.describe Projects::AfterImportWorker, feature_category: :importers do
       end
 
       it 'throws after import error' do
-        expect { subject }.to raise_exception('after import error')
+        expect { perform_worker }.to raise_exception('after import error')
       end
     end
 
@@ -86,7 +86,7 @@ RSpec.describe Projects::AfterImportWorker, feature_category: :importers do
             'exception.message' => exception.to_s
           }).and_call_original
 
-        subject
+        perform_worker
       end
     end
 
@@ -94,7 +94,7 @@ RSpec.describe Projects::AfterImportWorker, feature_category: :importers do
       let(:exception) { GRPC::DeadlineExceeded.new }
 
       it 'removes refs/pull/**/*' do
-        subject
+        perform_worker
 
         expect(repository.list_refs(['refs/pull/'])).to be_empty
       end
@@ -105,7 +105,7 @@ RSpec.describe Projects::AfterImportWorker, feature_category: :importers do
           expect(repository).to receive(:delete_all_refs_except).and_call_original
         end
 
-        subject
+        perform_worker
 
         import_failure = ImportFailure.last
 

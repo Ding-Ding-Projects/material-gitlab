@@ -189,8 +189,6 @@ export default {
   i18n: {
     weight: __('Weight'),
     noWeightLabel: __('None'),
-    removeWeight: __('remove weight'),
-    inputPlaceholder: __('Enter a number'),
   },
   maxDisplayWeight: MAX_DISPLAY_WEIGHT,
 };
@@ -202,7 +200,7 @@ export default {
     :title="$options.i18n.weight"
     :tracking="$options.tracking"
     :loading="isLoading"
-    class="block weight"
+    class="block gl-detail-layout-sidebar-item weight"
     data-testid="sidebar-weight"
     @open="oldIid = null"
     @close="setWeight()"
@@ -223,12 +221,12 @@ export default {
             :disabled="loading"
             @click="setWeight(true)"
           >
-            {{ $options.i18n.removeWeight }}
+            {{ __('remove weight') }}
           </gl-button>
         </div>
       </div>
       <div
-        v-gl-tooltip.left.viewport
+        v-gl-tooltip.left
         :title="tooltipTitle"
         class="sidebar-collapsed-icon js-weight-collapsed-block"
         @click="expandSidebar"
@@ -253,7 +251,7 @@ export default {
             v-autofocusonshow
             type="number"
             min="0"
-            :placeholder="$options.i18n.inputPlaceholder"
+            :placeholder="__('Enter a number')"
           />
         </gl-form-group>
       </gl-form>

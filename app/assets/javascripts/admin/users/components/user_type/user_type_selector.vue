@@ -99,7 +99,7 @@ export default {
           </gl-sprintf>
         </label>
 
-        <slot name="description"></slot>
+        <slot name="description" />
       </template>
 
       <slot>

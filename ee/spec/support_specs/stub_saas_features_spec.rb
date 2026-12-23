@@ -33,18 +33,18 @@ RSpec.describe StubSaasFeatures, feature_category: :shared do
     it 'subsequent run changes state' do
       # enable FF on all
       stub_saas_features({ feature_name => true })
-      expect(::Gitlab::Saas.feature_available?(feature_name)).to eq(true)
+      expect(::Gitlab::Saas.feature_available?(feature_name)).to be(true)
 
       # disable FF on all
       stub_saas_features({ feature_name => false })
-      expect(::Gitlab::Saas.feature_available?(feature_name)).to eq(false)
+      expect(::Gitlab::Saas.feature_available?(feature_name)).to be(false)
     end
 
     it 'handles multiple features' do
       stub_saas_features(feature_name => false, some_new_feature: true)
 
-      expect(::Gitlab::Saas.feature_available?(feature_name)).to eq(false)
-      expect(::Gitlab::Saas.feature_available?(:some_new_feature)).to eq(true)
+      expect(::Gitlab::Saas.feature_available?(feature_name)).to be(false)
+      expect(::Gitlab::Saas.feature_available?(:some_new_feature)).to be(true)
     end
 
     context 'when checking multiple features' do
@@ -57,9 +57,9 @@ RSpec.describe StubSaasFeatures, feature_category: :shared do
       it 'keeps the current value for other known features' do
         stub_saas_features(experimentation: true)
 
-        expect(::Gitlab::Saas.feature_available?(:experimentation)).to eq(true)
-        expect(::Gitlab::Saas.feature_available?(:onboarding)).to eq(false)
-        expect(::Gitlab::Saas.feature_available?(:purchases_additional_minutes)).to eq(true)
+        expect(::Gitlab::Saas.feature_available?(:experimentation)).to be(true)
+        expect(::Gitlab::Saas.feature_available?(:onboarding)).to be(false)
+        expect(::Gitlab::Saas.feature_available?(:purchases_additional_minutes)).to be(true)
       end
     end
   end

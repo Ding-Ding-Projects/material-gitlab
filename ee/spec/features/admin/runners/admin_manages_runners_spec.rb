@@ -15,7 +15,7 @@ RSpec.describe 'Admin manages runners in admin runner list', :js, feature_catego
 
   describe 'version management' do
     let_it_be(:runner) { create(:ci_runner) }
-    let_it_be(:runner_manager) { create(:ci_runner_machine, runner: runner, version: '15.0.0') }
+    let_it_be(:runner_manager) { create(:ci_runner_manager, runner: runner, version: '15.0.0') }
 
     let(:upgrade_status) { :unavailable }
     let!(:runner_version) { create(:ci_runner_version, version: '15.0.0', status: upgrade_status) }
@@ -23,7 +23,7 @@ RSpec.describe 'Admin manages runners in admin runner list', :js, feature_catego
     shared_examples 'upgrade is recommended' do
       it 'shows an orange upgrade recommended icon' do
         within_runner_row(runner.id) do
-          expect(page).to have_selector '.gl-text-warning[data-testid="upgrade-icon"]'
+          expect(page).to have_css '.gl-text-warning[data-testid="upgrade-icon"]'
         end
       end
     end
@@ -31,7 +31,7 @@ RSpec.describe 'Admin manages runners in admin runner list', :js, feature_catego
     shared_examples 'upgrade is available' do
       it 'shows a blue upgrade available icon' do
         within_runner_row(runner.id) do
-          expect(page).to have_selector '.gl-text-blue-500[data-testid="upgrade-icon"]'
+          expect(page).to have_css '.gl-text-blue-500[data-testid="upgrade-icon"]'
         end
       end
     end
@@ -39,7 +39,7 @@ RSpec.describe 'Admin manages runners in admin runner list', :js, feature_catego
     shared_examples 'no upgrade shown' do
       it 'shows no upgrade icon' do
         within_runner_row(runner.id) do
-          expect(page).not_to have_selector '[data-testid="upgrade-icon"]'
+          expect(page).to have_no_css '[data-testid="upgrade-icon"]'
         end
       end
     end
@@ -86,7 +86,7 @@ RSpec.describe 'Admin manages runners in admin runner list', :js, feature_catego
           focus_filtered_search
 
           page.within(search_bar_selector) do
-            expect(page).not_to have_link(s_('Runners|Upgrade Status'))
+            expect(page).to have_no_link(s_('Runners|Upgrade Status'))
           end
         end
       end
@@ -148,7 +148,7 @@ RSpec.describe 'Admin manages runners in admin runner list', :js, feature_catego
       end
 
       it 'shows no dashboard link' do
-        expect(page).not_to have_link(href: dashboard_admin_runners_path)
+        expect(page).to have_no_link(href: dashboard_admin_runners_path)
       end
     end
   end

@@ -28,9 +28,23 @@ module EE
         foreign_key: :note_id,
         inverse_of: :note
 
+      has_one :duo_code_review_finding,
+        class_name: '::Ai::DuoWorkflows::CodeReview::Finding',
+        inverse_of: :note
+
       scope :searchable, -> { where(system: false).includes(:noteable) }
       scope :by_humans, -> { user.joins(:author).merge(::User.human) }
+      scope :up_to_note, ->(note) { where('(notes.created_at, notes.id) <= (?, ?)', note.created_at, note.id) }
       scope :note_starting_with, ->(prefix) { where('note LIKE ?', "#{sanitize_sql_like(prefix)}%") }
+      scope :created_by_duo_workflows, ->(workflows) do
+        id_in(::Ai::DuoWorkflows::WorkflowNote.link_type_created.for_workflows(workflows).select(:note_id))
+      end
+      scope :decision_recorded, -> do
+        joins(:system_note_metadata).where(system_note_metadata: { action: 'decision_recorded' })
+      end
+      scope :with_agent_session, -> do
+        preload(duo_created_workflow_link: { workflow: :service_account })
+      end
       scope :count_for_vulnerability_id, ->(vulnerability_id) do
         where(noteable_type: ::Vulnerability.name, noteable_id: vulnerability_id)
           .group(:noteable_id)
@@ -53,8 +67,23 @@ module EE
 
       def inc_relations_for_view(noteable = nil)
         super.preload({ system_note_metadata: { description_version: [:epic] } })
-             .preload({ duo_metadata: :workflow })
-             .preload(:duo_created_workflow_link)
+      end
+
+      override :inc_duo_relations_for_view
+      def inc_duo_relations_for_view(noteable = nil)
+        workflow_preloads = { workflow: [:user, { ai_catalog_item_version: :item }] }
+
+        relation = super.preload({ duo_metadata: workflow_preloads })
+                        .preload(duo_workflow_links: workflow_preloads)
+                        .preload(duo_created_workflow_link: workflow_preloads)
+
+        # Findings only exist on merge request comments.
+        return relation unless noteable.is_a?(::MergeRequest)
+
+        relation.preload(
+          :duo_code_review_finding,
+          duo_created_workflow_link: { workflow: [:code_review_findings, { created_note_links: :note }] }
+        )
       end
     end
 
@@ -145,6 +174,8 @@ module EE
     override :system_note_visible_for?
     def system_note_visible_for?(user)
       return false unless super
+      return false if system_note_for_decision? && !decision_log_visible_for?(user)
+      return false if system_note_for_workplan? && !workplan_visible_for?(user)
 
       return true unless system_note_for_epic? && created_before_noteable?
 
@@ -215,6 +246,21 @@ module EE
       mentioned_users.any?(&:duo_code_review_bot?)
     end
 
+    def agent_session
+      workflow = duo_created_workflow_link&.workflow
+      workflow if workflow&.service_account_id
+    end
+
+    def posting_user
+      posted_by_session_account? ? agent_session.service_account : author
+    end
+
+    def posted_by_session_account?
+      session = agent_session
+
+      session.present? && author_id == session.user_id
+    end
+
     override :human_max_access
     def human_max_access
       return super unless project.blank? && for_group_wiki?
@@ -254,6 +300,30 @@ module EE
 
     def group_reporter?(user, group)
       group.max_member_access_for_user(user) >= ::Gitlab::Access::REPORTER
+    end
+
+    def system_note_for_decision?
+      system? && for_issue? && system_note_metadata&.action == 'decision_recorded'
+    end
+
+    # Decision notes are shown only to users who can see the decision log widget.
+    # A note loads its noteable as an Issue, but the ability exists only on WorkItemPolicy
+    def decision_log_visible_for?(user)
+      work_item = noteable.becomes(::WorkItem) # rubocop:disable Cop/AvoidBecomes -- ability is only on WorkItemPolicy
+      return false unless work_item.get_widget(:decision_log)
+
+      ::Ability.allowed?(user, ::WorkItems::Widgets::DecisionLog.required_user_ability, work_item)
+    end
+
+    def system_note_for_workplan?
+      system? && for_issue? && system_note_metadata&.action == 'workplan'
+    end
+
+    def workplan_visible_for?(user)
+      work_item = noteable.becomes(::WorkItem) # rubocop:disable Cop/AvoidBecomes -- ability is only on WorkItemPolicy
+      return false unless work_item.get_widget(:agent_plan)
+
+      ::Ability.allowed?(user, ::WorkItems::Widgets::AgentPlan.required_user_ability, work_item)
     end
 
     def banzai_epic_context_params

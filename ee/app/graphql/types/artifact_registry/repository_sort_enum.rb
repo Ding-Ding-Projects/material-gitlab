@@ -4,8 +4,8 @@ module Types
   module ArtifactRegistry
     # `artifacts_count` is a contract sort column left out because the list renders no such column.
     class RepositorySortEnum < BaseEnum
-      graphql_name 'ArtifactRegistryRepositorySort'
-      description 'Values for sorting Artifact Registry repositories.'
+      graphql_name 'ArtifactCentralRepositorySort'
+      description 'Values for sorting Artifact Central repositories.'
 
       value 'NAME_ASC', value: { sort: 'name', order: 'asc' },
         description: 'Name by ascending order.'

@@ -20,6 +20,62 @@ RSpec.describe API::FeatureFlagsUserLists, feature_category: :feature_flags do
     )
   end
 
+  shared_examples 'a write charged with its user_xids bytes' do
+    context 'with a per-user bytes limit', :clean_gitlab_redis_rate_limiting do
+      before do
+        stub_application_setting(feature_flag_user_list_write_bytes_limit_per_user: 10)
+      end
+
+      it 'rate limits writes past the bytes limit', :aggregate_failures do
+        write_list('user1')
+
+        expect(response).to have_gitlab_http_status(:success)
+
+        write_list('user22')
+
+        # 11 bytes in 2 requests: over a bytes limit of 10, but not a request limit
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(response.headers['RateLimit-Name']).to eq('feature_flag_user_list_write_bytes')
+        expect(project.operations_feature_flags_user_lists.pluck(:user_xids)).to eq(['user1'])
+      end
+
+      it 'rate limits a single write larger than the limit', :aggregate_failures do
+        # 11 bytes in the user's first request of the minute
+        expect { write_list('user1,user2') }
+          .not_to change { project.operations_feature_flags_user_lists.pluck(:user_xids) }
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(response.headers['RateLimit-Name']).to eq('feature_flag_user_list_write_bytes')
+      end
+
+      context 'when rate_limit_feature_flag_user_list_write_bytes is disabled' do
+        before do
+          stub_feature_flags(rate_limit_feature_flag_user_list_write_bytes: false)
+        end
+
+        it 'does not rate limit' do
+          write_list('user1')
+          write_list('user22')
+
+          expect(response).to have_gitlab_http_status(:success)
+        end
+      end
+
+      context 'when the limit is 0' do
+        before do
+          stub_application_setting(feature_flag_user_list_write_bytes_limit_per_user: 0)
+        end
+
+        it 'does not rate limit' do
+          write_list('user1')
+          write_list('user22')
+
+          expect(response).to have_gitlab_http_status(:success)
+        end
+      end
+    end
+  end
+
   describe 'GET /projects/:id/feature_flags_user_lists' do
     it_behaves_like 'authorizing granular token permissions', :read_feature_flag_user_list do
       let(:boundary_object) { project }
@@ -300,6 +356,14 @@ RSpec.describe API::FeatureFlagsUserLists, feature_category: :feature_flags do
       expect(other_project.operations_feature_flags_user_lists.count).to eq(0)
       expect(project.operations_feature_flags_user_lists.count).to eq(0)
     end
+
+    it_behaves_like 'a write charged with its user_xids bytes' do
+      def write_list(user_xids)
+        post api("/projects/#{project.id}/feature_flags_user_lists", developer), params: {
+          name: "list-#{user_xids}", user_xids: user_xids
+        }
+      end
+    end
   end
 
   describe 'PUT /projects/:id/feature_flags_user_lists/:iid' do
@@ -389,6 +453,34 @@ RSpec.describe API::FeatureFlagsUserLists, feature_category: :feature_flags do
       expect(response).to have_gitlab_http_status(:not_found)
       expect(json_response).to eq({ 'message' => '404 Not found' })
     end
+
+    it_behaves_like 'a write charged with its user_xids bytes' do
+      let_it_be(:list) { create_list(name: 'original_name') }
+
+      def write_list(user_xids)
+        put api("/projects/#{project.id}/feature_flags_user_lists/#{list.iid}", developer), params: {
+          user_xids: user_xids
+        }
+      end
+    end
+
+    context 'without user_xids', :clean_gitlab_redis_rate_limiting do
+      before do
+        stub_application_setting(feature_flag_user_list_write_bytes_limit_per_user: 1)
+      end
+
+      it 'does not charge the rate limit' do
+        list = create_list(name: 'original_name')
+
+        2.times do |i|
+          put api("/projects/#{project.id}/feature_flags_user_lists/#{list.iid}", developer), params: {
+            name: "name-#{i}"
+          }
+        end
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+    end
   end
 
   describe 'DELETE /projects/:id/feature_flags_user_lists/:iid' do
@@ -446,8 +538,67 @@ RSpec.describe API::FeatureFlagsUserLists, feature_category: :feature_flags do
       delete api("/projects/#{project.id}/feature_flags_user_lists/#{list.iid}", developer)
 
       expect(response).to have_gitlab_http_status(:conflict)
-      expect(json_response).to eq({ 'message' => ['User list is associated with a strategy'] })
+      expect(json_response).to eq({ 'message' => [::Operations::FeatureFlags::UserList::IN_USE_BY_STRATEGY_MESSAGE] })
       expect(list.reload).to be_persisted
+    end
+  end
+
+  describe 'per-route permissions' do
+    using RSpec::Parameterized::TableSyntax
+
+    let_it_be(:list) { create_list }
+
+    let(:all_permissions) do
+      %i[read_feature_flag_user_list create_feature_flag_user_list update_feature_flag_user_list
+        delete_feature_flag_user_list]
+    end
+
+    def request_route(http_method, with_iid, params)
+      path = "/projects/#{project.id}/feature_flags_user_lists"
+      path += "/#{list.iid}" if with_iid
+
+      public_send(http_method, api(path, developer), params: params)
+    end
+
+    where(:http_method, :with_iid, :params, :permission, :success_status) do
+      :get    | false | {}                                        | :read_feature_flag_user_list   | :ok
+      :get    | true  | {}                                        | :read_feature_flag_user_list   | :ok
+      :post   | false | { name: 'otherlist', user_xids: 'user2' } | :create_feature_flag_user_list | :created
+      :put    | true  | { name: 'renamed' }                       | :update_feature_flag_user_list | :ok
+      :delete | true  | {}                                        | :delete_feature_flag_user_list | :no_content
+    end
+
+    it 'lists user lists without read_feature_flag', :aggregate_failures do
+      stub_ability(developer, project, read_feature_flag: false)
+
+      get api("/projects/#{project.id}/feature_flags_user_lists", developer)
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(json_response.pluck('iid')).to contain_exactly(list.iid)
+    end
+
+    with_them do
+      it 'is forbidden without its permission' do
+        stub_ability(developer, project, permission => false)
+
+        request_route(http_method, with_iid, params)
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+      end
+
+      it 'succeeds with only its permission', :aggregate_failures do
+        stub_ability(developer, project, **(all_permissions - [permission]).index_with(false))
+
+        request_route(http_method, with_iid, params)
+
+        expect(response).to have_gitlab_http_status(success_status)
+
+        if http_method == :get && with_iid
+          expect(json_response['iid']).to eq(list.iid)
+        elsif http_method == :get
+          expect(json_response).to include(a_hash_including('iid' => list.iid))
+        end
+      end
     end
   end
 end

@@ -35,6 +35,11 @@ module Mutations
         required: false,
         description: copy_field_description(Types::MergeRequestType, :merge_after)
 
+      argument :merge_before, ::Types::TimeType,
+        required: false,
+        description: copy_field_description(Types::MergeRequestType, :merge_before),
+        experiment: { milestone: '19.6' }
+
       argument :remove_source_branch, GraphQL::Types::Boolean,
         required: false,
         description: copy_field_description(Types::MergeRequestType, :should_remove_source_branch)
@@ -64,6 +69,8 @@ module Mutations
           merge_request: merge_request.valid? ? merge_request : nil,
           errors: errors_on_object(merge_request)
         }
+      rescue ::Issuable::Callbacks::Base::Error => e
+        { merge_request: nil, errors: [e.message] }
       end
 
       private

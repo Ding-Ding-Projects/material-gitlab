@@ -17,7 +17,7 @@ describe('IssueBoardFilter', () => {
 
   const findBoardsFilteredSearch = () => wrapper.findComponent(BoardFilteredSearch);
 
-  const createComponent = ({ isSignedIn = false, workItemTasksOnBoardsEnabled = false } = {}) => {
+  const createComponent = ({ isSignedIn = false } = {}) => {
     wrapper = shallowMount(IssueBoardFilteredSpec, {
       propsData: {
         boardId: 'gid://gitlab/Board/1',
@@ -28,9 +28,6 @@ describe('IssueBoardFilter', () => {
         releasesFetchPath: '/releases',
         fullPath: 'gitlab-org',
         isGroupBoard: true,
-        glFeatures: {
-          workItemTasksOnBoards: workItemTasksOnBoardsEnabled,
-        },
       },
       apolloProvider: createMockApollo([]),
     });
@@ -54,24 +51,40 @@ describe('IssueBoardFilter', () => {
       expect(findBoardsFilteredSearch().exists()).toBe(true);
     });
 
-    it('emits set-filters when set-filters is emitted', () => {
-      findBoardsFilteredSearch().vm.$emit('set-filters');
-      expect(wrapper.emitted('set-filters')).toHaveLength(1);
+    describe('when set-filters is emitted', () => {
+      beforeEach(() => {
+        findBoardsFilteredSearch().vm.$emit('set-filters');
+      });
+
+      it('emits set-filters', () => {
+        expect(wrapper.emitted('set-filters')).toHaveLength(1);
+      });
     });
 
-    it.each`
+    describe('when submit-filters is emitted', () => {
+      beforeEach(() => {
+        findBoardsFilteredSearch().vm.$emit('submit-filters', { milestoneTitle: 'v1' });
+      });
+
+      it('emits submit-filters', () => {
+        expect(wrapper.emitted('submit-filters')).toEqual([[{ milestoneTitle: 'v1' }]]);
+      });
+    });
+
+    describe.each`
       isSignedIn
       ${true}
       ${false}
-    `(
-      'passes the correct tokens to BoardFilteredSearch when user sign in is $isSignedIn',
-      ({ isSignedIn }) => {
+    `('when user sign in is $isSignedIn', ({ isSignedIn }) => {
+      beforeEach(() => {
         createComponent({ isSignedIn });
+      });
 
+      it('passes the correct tokens to BoardFilteredSearch', () => {
         const tokens = mockTokens(fetchLabelsSpy, isSignedIn);
 
         expect(findBoardsFilteredSearch().props('tokens')).toEqual(orderBy(tokens, ['title']));
-      },
-    );
+      });
+    });
   });
 });

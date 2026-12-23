@@ -53,21 +53,28 @@ describe('AiCatalogItemDeleteModal', () => {
       expect(findRadioGroup().attributes('checked')).toBe('true');
     });
 
-    it('calls deleteFn with true when confirmed without changing the selection', async () => {
-      const actionFn = findConfirmModal().props('actionFn');
-      await actionFn();
+    describe('when confirmed without changing the selection', () => {
+      beforeEach(async () => {
+        const actionFn = findConfirmModal().props('actionFn');
+        await actionFn();
+      });
 
-      expect(deleteFn).toHaveBeenCalledWith(true);
+      it('calls deleteFn with true', () => {
+        expect(deleteFn).toHaveBeenCalledWith(true);
+      });
     });
 
-    it('calls deleteFn with false when soft delete is selected', async () => {
-      findRadioGroup().vm.$emit('input', false);
-      await nextTick();
+    describe('when soft delete is selected', () => {
+      beforeEach(async () => {
+        findRadioGroup().vm.$emit('input', false);
+        await nextTick();
+        const actionFn = findConfirmModal().props('actionFn');
+        await actionFn();
+      });
 
-      const actionFn = findConfirmModal().props('actionFn');
-      await actionFn();
-
-      expect(deleteFn).toHaveBeenCalledWith(false);
+      it('calls deleteFn with false', () => {
+        expect(deleteFn).toHaveBeenCalledWith(false);
+      });
     });
   });
 
@@ -92,19 +99,26 @@ describe('AiCatalogItemDeleteModal', () => {
       expect(findRadioGroup().exists()).toBe(false);
     });
 
-    it('calls deleteFn with false when confirmed', async () => {
-      const actionFn = findConfirmModal().props('actionFn');
-      await actionFn();
+    describe('when confirmed', () => {
+      beforeEach(async () => {
+        const actionFn = findConfirmModal().props('actionFn');
+        await actionFn();
+      });
 
-      expect(deleteFn).toHaveBeenCalledWith(false);
+      it('calls deleteFn with false', () => {
+        expect(deleteFn).toHaveBeenCalledWith(false);
+      });
     });
   });
 
-  it('emits close when the confirm modal emits close', () => {
-    createComponent();
+  describe('when the confirm modal emits close', () => {
+    beforeEach(() => {
+      createComponent();
+      findConfirmModal().vm.$emit('close');
+    });
 
-    findConfirmModal().vm.$emit('close');
-
-    expect(wrapper.emitted('close')).toHaveLength(1);
+    it('emits close', () => {
+      expect(wrapper.emitted('close')).toHaveLength(1);
+    });
   });
 });

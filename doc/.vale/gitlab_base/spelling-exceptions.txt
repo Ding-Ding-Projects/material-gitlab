@@ -43,6 +43,7 @@ Asana
 Asciidoctor
 asdf
 Assembla
+Astra
 Astro
 async
 Atlassian
@@ -60,6 +61,7 @@ autoloaded
 autoloader
 autoloading
 automatable
+automations
 autoscale
 autoscaled
 autoscaler
@@ -136,12 +138,14 @@ camelCased
 Camo
 canonicalization
 canonicalized
+Caproni
 captcha
 CAPTCHAs
 Capybara
 Casdoor
 Ccache
 CDNs
+cdxgen
 CE
 CentOS
 Ceph
@@ -207,6 +211,7 @@ Configs
 Consul
 containerd
 Contentful
+Corepack
 Corosync
 corpuses
 Cosign
@@ -308,6 +313,7 @@ discoverability
 dismissable
 Disqus
 distroless
+Distroless
 Divio
 DLE
 DNs
@@ -433,8 +439,10 @@ gitlabsos
 Gitleaks
 Gitpod
 Gitter
+Gitway
 glab
 GLab
+GLM
 globals
 globbing
 globstar
@@ -448,16 +456,19 @@ Goldmark
 golint
 Gollum
 Google
+goose
 goroutine
 goroutines
 Gosec
 govet
 GPUs
+gqlgen
 Gradle
 Grafana
 Grafonnet
 gravatar
 Grayson
+Groq
 Grype
 GUIs
 Gzip
@@ -553,6 +564,7 @@ kaniko
 Karma
 Kata
 KCachegrind
+Keela
 keepalive
 Kerberos
 KEV
@@ -567,6 +579,7 @@ keytabs
 Kibana
 kibibyte
 kibibytes
+Kimi
 Kinesis
 Kiro
 Klar
@@ -668,6 +681,7 @@ mitigations
 mitmproxy
 mixin
 mixins
+Mixtral
 MLflow
 MLOps
 Mmap
@@ -705,6 +719,7 @@ nosniff
 noteable
 noteables
 npm
+npx
 NTFSSecurity
 NuGet
 nullability
@@ -715,6 +730,7 @@ NVMe
 nyc
 OAuth
 OCP
+OCaml
 Octokit
 offboarded
 offboarding
@@ -745,6 +761,7 @@ packfile
 packfiles
 Packwerk
 paginator
+Pandoc
 parallelization
 parallelizations
 parsable
@@ -756,6 +773,7 @@ passwordless
 Patroni
 PDFs
 performant
+pg_ash
 PgBouncer
 pgFormatter
 pgLoader
@@ -819,6 +837,7 @@ Prometheus
 ProseMirror
 protobuf
 protobufs
+protovalidate
 proxied
 proxies
 proxyable
@@ -839,6 +858,7 @@ Python
 Qualys
 queryable
 Quicktime
+Qwen
 Rackspace
 railties
 Raspbian
@@ -926,6 +946,7 @@ rollouts
 Roslynator
 routable
 RPCs
+Rspack
 RSpec
 rsync
 rsynced
@@ -944,6 +965,7 @@ runbooks
 runit
 runtime
 runtimes
+safeopen
 Salesforce
 sandboxing
 sanitization
@@ -995,6 +1017,7 @@ Slack
 Slackbot
 SLAs
 SLIs
+slog
 Slony
 SLOs
 smartcard
@@ -1009,6 +1032,7 @@ Sobelow
 Solargraph
 Solarized
 Sourcegraph
+Sourcetree
 Spamcheck
 spammable
 sparkline
@@ -1018,6 +1042,7 @@ spidering
 Splunk
 SpotBugs
 Squarespace
+squawk
 SREs
 SSDs
 SSGs
@@ -1033,6 +1058,8 @@ strikethrough
 strikethroughs
 stunnel
 stylelint
+subagent
+subagents
 subchart
 subcharts
 subcommand
@@ -1089,6 +1116,7 @@ SVGs
 swappiness
 swimlane
 swimlanes
+Syft
 syncable
 syntaxes
 Sysbench
@@ -1107,6 +1135,7 @@ tcpdump
 teardown
 Telesign
 templated
+Tencent
 Thanos
 thoughtbot
 throughputs
@@ -1280,6 +1309,7 @@ URIs
 URL
 userland
 UUIDs
+uv
 Vagrantfile
 validator
 validators
@@ -1294,6 +1324,7 @@ virtualizing
 Vite
 VMs
 VPCs
+VRAM
 VSCodium
 Vue
 Vuex

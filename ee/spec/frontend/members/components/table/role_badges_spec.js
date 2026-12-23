@@ -29,18 +29,19 @@ describe('Role badges', () => {
       expect(findCustomRoleBadge().text()).toBe('Custom role');
     });
 
-    it.each`
+    describe.each`
       role                      | isBadgeShown
       ${{ memberRoleId: null }} | ${false}
       ${{ memberRoleId: 1 }}    | ${true}
-    `(
-      'shows/hides custom role badge when memberRoleId is $role.memberRoleId',
-      ({ role, isBadgeShown }) => {
+    `('when memberRoleId is $role.memberRoleId', ({ role, isBadgeShown }) => {
+      beforeEach(() => {
         createWrapper({ role });
+      });
 
+      it('shows/hides custom role badge', () => {
         expect(findCustomRoleBadge().exists()).toBe(isBadgeShown);
-      },
-    );
+      });
+    });
   });
 
   describe('overridden badge', () => {
@@ -51,16 +52,20 @@ describe('Role badges', () => {
       expect(findOverriddenBadge().props('variant')).toBe('warning');
     });
 
-    it.each`
+    describe.each`
       member                                         | isBadgeShown
       ${{ canOverride: false, isOverridden: false }} | ${false}
       ${{ canOverride: false, isOverridden: true }}  | ${false}
       ${{ canOverride: true, isOverridden: false }}  | ${false}
       ${{ canOverride: true, isOverridden: true }}   | ${true}
-    `('shows/hides overridden badge when member is $member', ({ member, isBadgeShown }) => {
-      createWrapper({ member });
+    `('when member is $member', ({ member, isBadgeShown }) => {
+      beforeEach(() => {
+        createWrapper({ member });
+      });
 
-      expect(findOverriddenBadge().exists()).toBe(isBadgeShown);
+      it('shows/hides overridden badge', () => {
+        expect(findOverriddenBadge().exists()).toBe(isBadgeShown);
+      });
     });
   });
 });

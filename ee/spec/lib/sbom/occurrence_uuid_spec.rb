@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
 RSpec.describe Sbom::OccurrenceUUID, feature_category: :dependency_management do
   describe '.generate' do

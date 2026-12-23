@@ -48,4 +48,29 @@ describe('Ordered Layout', () => {
     createComponent({ slotKeys });
     expect(verifyOrder()).toEqual(slotKeys);
   });
+
+  describe('when an earlier slot appears', () => {
+    let footer;
+
+    beforeEach(async () => {
+      wrapper = mount({
+        components: { OrderedLayout },
+        props: { showMain: { type: Boolean, default: false } },
+        template: `
+        <ordered-layout :slot-keys="['header', 'main', 'footer']">
+          <template #header><header></header></template>
+          <template v-if="showMain" #main><main></main></template>
+          <template #footer><footer></footer></template>
+        </ordered-layout>
+      `,
+      });
+      footer = wrapper.find('footer').element;
+      await wrapper.setProps({ showMain: true });
+    });
+
+    it('keeps later slots mounted', () => {
+      expect(verifyOrder()).toEqual(['header', 'main', 'footer']);
+      expect(wrapper.find('footer').element).toBe(footer);
+    });
+  });
 });

@@ -22,21 +22,13 @@ module EE
     private
 
     override :log_failed_login
-    def log_failed_login(author, provider)
-      unauth_author = ::Gitlab::Audit::UnauthenticatedAuthor.new(name: author)
-      user = ::User.new(id: unauth_author.id, name: author)
-      ::Gitlab::Audit::Auditor.audit({
-        name: "omniauth_login_failed",
-        author: unauth_author,
-        scope: user,
-        target: user,
-        additional_details: {
-          failed_login: provider.upcase,
-          author_name: user.name,
-          target_details: user.name
-        },
+    def log_failed_login(user_or_login, provider)
+      ::Authn::UnauthenticatedSecurityEventAuditor.new(
+        user_or_login,
+        provider.upcase,
+        event_name: 'omniauth_login_failed',
         message: "#{provider.upcase} login failed"
-      })
+      ).execute
     end
 
     override :perform_registration_tasks
@@ -55,7 +47,7 @@ module EE
 
         # We need to do this here since the subscription flow relies on what was set
         # in the stored_location_for(:user) that was set on initial redirect from
-        # the GitlabSubscriptions::SubscriptionsController#new and super will wipe that out.
+        # the ::GitlabSubscriptions::SubscriptionsController#new and super will wipe that out.
         # Then the RegistrationsIdentityVerificationController#success will get
         # whatever is set in super instead of the subscription path we desire.
         super unless onboarding_status_presenter.preserve_stored_location?
@@ -131,6 +123,30 @@ module EE
       end
 
       new_user
+    end
+
+    # SAML and OIDC can grant admin access through IdP groups (`admin_groups`). Persists the recomputed admin,
+    # auditor and external flags (and the SAML required-group block), but not the sign-in-only group membership
+    # and Duo seat sync.
+    override :admin_access_after_sync?
+    def admin_access_after_sync?(auth_user)
+      return super unless sync_user_on_admin_mode_entry?(auth_user)
+
+      auth_user.save
+      # As on sign-in, refuse when the save failed: a failed `system_block` leaves `gl_user` active in memory.
+      return false unless auth_user.valid_sign_in?
+
+      user = auth_user.gl_user
+      user.active? && user.can_access_admin_area?
+    rescue ::Gitlab::Auth::OAuth::User::SigninDisabledForProviderError,
+      ::Gitlab::Auth::OAuth::User::SignupDisabledError
+      # OIDC raises SignupDisabledError for a user outside `required_groups`. As on sign-in, nothing is
+      # persisted, so the admin flag is kept and only this entry is refused.
+      false
+    end
+
+    def sync_user_on_admin_mode_entry?(auth_user)
+      ::AuthHelper.saml_providers.include?(oauth['provider'].to_sym) || auth_user.is_a?(::Gitlab::Auth::Oidc::User)
     end
 
     override :set_session_active_since

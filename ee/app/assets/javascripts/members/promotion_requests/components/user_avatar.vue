@@ -46,7 +46,7 @@ export default {
   <gl-avatar-link
     v-if="user"
     class="js-user-link"
-    :href="user.webUrl"
+    :href="user.webPath"
     :data-user-id="userId"
     :data-username="user.username"
     :data-email="user.publicEmail"

@@ -1,17 +1,13 @@
 # frozen_string_literal: true
 
 module ArtifactRegistry
-  class Image
-    def initialize(attributes = {})
-      @attributes = attributes || {}
-    end
+  class Image < ValueObject
+    include TimeCoercion
 
-    def id
-      @attributes['id']
-    end
+    expose_attribute :id, :name
 
-    def name
-      @attributes['name']
+    def last_downloaded_at
+      parse_time(@attributes['last_downloaded_at'])
     end
   end
 end

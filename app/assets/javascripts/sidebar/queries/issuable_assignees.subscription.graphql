@@ -1,4 +1,5 @@
 #import "~/graphql_shared/fragments/user.fragment.graphql"
+# @feature_category: team_planning
 
 subscription issuableAssigneesUpdated($issuableId: IssuableID!) {
   issuableAssigneesUpdated(issuableId: $issuableId) {
@@ -7,7 +8,7 @@ subscription issuableAssigneesUpdated($issuableId: IssuableID!) {
       assignees {
         nodes {
           ...User
-          compositeIdentityEnforced @gl_introduced(version: "18.8.0")
+          compositeIdentityEnforced
           status {
             availability
           }

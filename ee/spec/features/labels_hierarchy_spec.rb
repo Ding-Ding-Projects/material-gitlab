@@ -24,12 +24,9 @@ RSpec.describe 'Labels Hierarchy', :js, feature_category: :team_planning do
     sign_in(user)
   end
 
-  shared_examples 'filter for scoped boards' do |project = false|
+  shared_examples 'filter for scoped boards' do
     it 'scopes board to ancestor and current group labels' do
-      labels = [grandparent_group_label, parent_group_label]
-      labels.push(project_label_1) if project
-
-      labels.each do |label|
+      scoped_labels.each do |label|
         find_by_testid('boards-config-button').click
 
         page.within('.block.labels') do
@@ -47,17 +44,18 @@ RSpec.describe 'Labels Hierarchy', :js, feature_category: :team_planning do
         wait_for_requests
 
         label.issues.each do |issue|
-          expect(page).to have_selector('a', text: issue.title)
+          expect(page).to have_css('a', text: issue.title)
         end
 
-        expect(page).to have_selector('.gl-label', text: label.title)
+        expect(page).to have_css('.gl-label', text: label.title)
       end
     end
   end
 
-  context 'scoped boards' do
+  context 'with scoped boards' do
     context 'for group boards' do
       let(:board) { create(:board, group: parent) }
+      let(:scoped_labels) { [grandparent_group_label, parent_group_label] }
 
       before do
         visit group_board_path(parent, board)
@@ -70,6 +68,7 @@ RSpec.describe 'Labels Hierarchy', :js, feature_category: :team_planning do
 
     context 'for project boards' do
       let(:board) { create(:board, project: project_1) }
+      let(:scoped_labels) { [grandparent_group_label, parent_group_label, project_label_1] }
 
       before do
         visit project_board_path(project_1, board)
@@ -77,7 +76,7 @@ RSpec.describe 'Labels Hierarchy', :js, feature_category: :team_planning do
         wait_for_requests
       end
 
-      it_behaves_like 'filter for scoped boards', true
+      it_behaves_like 'filter for scoped boards'
     end
   end
 end

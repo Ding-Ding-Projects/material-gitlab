@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Signed commits from the GitLab UI
 ---
 
@@ -127,7 +127,7 @@ GitLab UI. For signed commits that arrive as a regular Git push, for example fro
 
 ## Commits created using REST API
 
-[Commits created using the REST API](../../../../api/commits.md#create-a-commit).
+[Commits created using the REST API](../../../../api/commits.md#create-a-commit)
 are also considered as web-based commits.
 Using the REST API endpoint, you can set `author_name` and `author_email` fields of the commit,
 which makes it possible to create commits on behalf of other users.

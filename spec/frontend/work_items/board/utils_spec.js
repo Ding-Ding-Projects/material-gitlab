@@ -1,21 +1,19 @@
 import {
-  GROUP_NONE,
-  getGroupKey,
-  getGroupId,
   getMovePositionIds,
   boardColumnQueryVariables,
+  boardColumnCountVariables,
 } from '~/work_items/board/utils';
 
 describe('work item board utils', () => {
   describe('boardColumnQueryVariables', () => {
     const baseQueryVariables = { state: 'opened', sort: 'CREATED_DESC' };
 
-    it('merges the column filter over the base variables and adds paging', () => {
+    it('merges the group filter over the base variables and adds paging', () => {
       expect(
         boardColumnQueryVariables({
           rootPageFullPath: 'full/path',
           baseQueryVariables,
-          columnFilter: { status: { name: 'To do' } },
+          groupFilter: { status: { name: 'To do' } },
         }),
       ).toEqual({
         fullPath: 'full/path',
@@ -26,14 +24,102 @@ describe('work item board utils', () => {
       });
     });
 
-    it('lets the column filter override colliding base variables', () => {
+    it('lets the group filter override colliding base variables', () => {
       expect(
         boardColumnQueryVariables({
           rootPageFullPath: 'full/path',
           baseQueryVariables: { ...baseQueryVariables, status: { name: 'overridden' } },
-          columnFilter: { status: { name: 'To do' } },
+          groupFilter: { status: { name: 'To do' } },
         }),
       ).toMatchObject({ status: { name: 'To do' } });
+    });
+
+    describe('when includeAiSessions is true', () => {
+      it('adds includeAiSessions', () => {
+        expect(
+          boardColumnQueryVariables({
+            rootPageFullPath: 'full/path',
+            baseQueryVariables,
+            groupFilter: { status: { name: 'To do' } },
+            includeAiSessions: true,
+          }),
+        ).toMatchObject({ includeAiSessions: true });
+      });
+    });
+
+    describe('when includeAiSessions is false', () => {
+      it('omits includeAiSessions', () => {
+        expect(
+          boardColumnQueryVariables({
+            rootPageFullPath: 'full/path',
+            baseQueryVariables,
+            groupFilter: { status: { name: 'To do' } },
+            includeAiSessions: false,
+          }),
+        ).not.toHaveProperty('includeAiSessions');
+      });
+    });
+
+    describe('when the base variables carry List view pagination state', () => {
+      it('drops the list cursors and lastPageSize', () => {
+        expect(
+          boardColumnQueryVariables({
+            rootPageFullPath: 'full/path',
+            baseQueryVariables: {
+              ...baseQueryVariables,
+              afterCursor: 'eyJjcmVhdGVkX2F0IjoiMjAyNi0wOC0zMSJ9',
+              beforeCursor: 'eyJjcmVhdGVkX2F0IjoiMjAyNi0wOC0wMSJ9',
+              lastPageSize: 20,
+            },
+            groupFilter: { status: { name: 'To do' } },
+          }),
+        ).toEqual({
+          fullPath: 'full/path',
+          state: 'opened',
+          sort: 'CREATED_DESC',
+          firstPageSize: 20,
+          status: { name: 'To do' },
+        });
+      });
+    });
+  });
+
+  describe('boardColumnCountVariables', () => {
+    it('drops firstPageSize and sort along with the List view pagination state', () => {
+      expect(
+        boardColumnCountVariables({
+          rootPageFullPath: 'full/path',
+          baseQueryVariables: {
+            state: 'opened',
+            sort: 'CREATED_DESC',
+            afterCursor: 'eyJjcmVhdGVkX2F0IjoiMjAyNi0wOC0zMSJ9',
+            lastPageSize: 20,
+          },
+          groupFilter: { status: { name: 'To do' } },
+        }),
+      ).toEqual({
+        fullPath: 'full/path',
+        state: 'opened',
+        status: { name: 'To do' },
+        countLimit: 1000,
+      });
+    });
+
+    it('keeps sort while searching, since it changes the search matches', () => {
+      expect(
+        boardColumnCountVariables({
+          rootPageFullPath: 'full/path',
+          baseQueryVariables: { state: 'opened', search: 'bug', sort: 'RELATIVE_POSITION_ASC' },
+          groupFilter: { status: { name: 'To do' } },
+        }),
+      ).toEqual({
+        fullPath: 'full/path',
+        state: 'opened',
+        search: 'bug',
+        sort: 'RELATIVE_POSITION_ASC',
+        status: { name: 'To do' },
+        countLimit: 1000,
+      });
     });
   });
 
@@ -45,93 +131,71 @@ describe('work item board utils', () => {
     ];
 
     describe('within the same column', () => {
-      it('returns the card at the drop index as moveBeforeId when moving down', () => {
-        expect(getMovePositionIds({ nodes, sameColumn: true, oldIndex: 0, newIndex: 2 })).toEqual({
-          moveBeforeId: 'gid://gitlab/WorkItem/3',
+      describe('when moving down', () => {
+        it('returns the card at the drop index as moveBeforeId', () => {
+          expect(getMovePositionIds({ nodes, sameColumn: true, oldIndex: 0, newIndex: 2 })).toEqual(
+            {
+              moveBeforeId: 'gid://gitlab/WorkItem/3',
+            },
+          );
         });
       });
 
-      it('returns the card at the drop index as moveAfterId when moving up', () => {
-        expect(getMovePositionIds({ nodes, sameColumn: true, oldIndex: 2, newIndex: 0 })).toEqual({
-          moveAfterId: 'gid://gitlab/WorkItem/1',
+      describe('when moving up', () => {
+        it('returns the card at the drop index as moveAfterId', () => {
+          expect(getMovePositionIds({ nodes, sameColumn: true, oldIndex: 2, newIndex: 0 })).toEqual(
+            {
+              moveAfterId: 'gid://gitlab/WorkItem/1',
+            },
+          );
         });
       });
 
-      it('returns no ids when dropped in place', () => {
-        expect(getMovePositionIds({ nodes, sameColumn: true, oldIndex: 1, newIndex: 1 })).toEqual(
-          {},
-        );
+      describe('when dropped in place', () => {
+        it('returns no ids', () => {
+          expect(getMovePositionIds({ nodes, sameColumn: true, oldIndex: 1, newIndex: 1 })).toEqual(
+            {},
+          );
+        });
       });
     });
 
     describe('across columns', () => {
-      it('returns the surrounding cards when dropped between two cards', () => {
-        expect(getMovePositionIds({ nodes, sameColumn: false, newIndex: 1 })).toEqual({
-          moveBeforeId: 'gid://gitlab/WorkItem/1',
-          moveAfterId: 'gid://gitlab/WorkItem/2',
+      describe('when dropped between two cards', () => {
+        it('returns the surrounding cards', () => {
+          expect(getMovePositionIds({ nodes, sameColumn: false, newIndex: 1 })).toEqual({
+            moveBeforeId: 'gid://gitlab/WorkItem/1',
+            moveAfterId: 'gid://gitlab/WorkItem/2',
+          });
         });
       });
 
-      it('returns only moveAfterId when dropped at the start', () => {
-        expect(getMovePositionIds({ nodes, sameColumn: false, newIndex: 0 })).toEqual({
-          moveBeforeId: undefined,
-          moveAfterId: 'gid://gitlab/WorkItem/1',
+      describe('when dropped at the start', () => {
+        it('returns only moveAfterId', () => {
+          expect(getMovePositionIds({ nodes, sameColumn: false, newIndex: 0 })).toEqual({
+            moveBeforeId: undefined,
+            moveAfterId: 'gid://gitlab/WorkItem/1',
+          });
         });
       });
 
-      it('returns only moveBeforeId when dropped at the end', () => {
-        expect(getMovePositionIds({ nodes, sameColumn: false, newIndex: nodes.length })).toEqual({
-          moveBeforeId: 'gid://gitlab/WorkItem/3',
-          moveAfterId: undefined,
+      describe('when dropped at the end', () => {
+        it('returns only moveBeforeId', () => {
+          expect(getMovePositionIds({ nodes, sameColumn: false, newIndex: nodes.length })).toEqual({
+            moveBeforeId: 'gid://gitlab/WorkItem/3',
+            moveAfterId: undefined,
+          });
         });
       });
 
-      it('returns no ids when the target column is empty', () => {
-        expect(getMovePositionIds({ nodes: [], sameColumn: false, newIndex: 0 })).toEqual({
-          moveBeforeId: undefined,
-          moveAfterId: undefined,
+      describe('when the target column is empty', () => {
+        it('returns no ids', () => {
+          expect(getMovePositionIds({ nodes: [], sameColumn: false, newIndex: 0 })).toEqual({
+            moveBeforeId: undefined,
+            moveAfterId: undefined,
+          });
         });
       });
-    });
-  });
-
-  describe('getGroupKey', () => {
-    it('returns the grouping property when there is no sub-key', () => {
-      expect(getGroupKey({ property: 'status' })).toBe('status');
-    });
-
-    it('appends the sub-key for parameterized groupings (for example custom fields)', () => {
-      expect(getGroupKey({ property: 'custom_field', key: 'gid://gitlab/Field/7' })).toBe(
-        'custom_field.gid://gitlab/Field/7',
-      );
-    });
-  });
-
-  describe('getGroupId', () => {
-    const groupBy = { property: 'status' };
-
-    it('builds a grouping-scoped id from the value Global ID', () => {
-      const value = { id: 'gid://gitlab/WorkItems::Statuses::SystemDefined::Status/1' };
-
-      expect(getGroupId({ groupBy, value })).toBe(
-        'status:gid://gitlab/WorkItems::Statuses::SystemDefined::Status/1',
-      );
-    });
-
-    it('uses the none sentinel for the null/unassigned bucket', () => {
-      expect(getGroupId({ groupBy, value: null })).toBe(`status:${GROUP_NONE}`);
-      expect(getGroupId({ groupBy, value: {} })).toBe(`status:${GROUP_NONE}`);
-    });
-
-    it('scopes the id by grouping so the same value id differs across groupings', () => {
-      const value = { id: 'gid://gitlab/Label/5' };
-
-      expect(getGroupId({ groupBy: { property: 'label' }, value })).toBe(
-        'label:gid://gitlab/Label/5',
-      );
-      expect(getGroupId({ groupBy: { property: 'status' }, value })).toBe(
-        'status:gid://gitlab/Label/5',
-      );
     });
   });
 });

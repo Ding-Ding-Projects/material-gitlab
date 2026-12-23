@@ -49,7 +49,7 @@ FactoryBot.define do
 
     trait :with_synced_work_item do
       work_item do
-        association(:work_item,
+        @overrides[:sync_object] || association(:work_item,
           :epic,
           project: nil,
           namespace: group,
@@ -72,9 +72,9 @@ FactoryBot.define do
       if epic.work_item
         epic.work_item.update_columns(
           created_at: epic.created_at,
-          updated_at: epic.updated_at,
-          relative_position: epic.id
+          updated_at: epic.updated_at
         )
+        epic.work_item.work_item_position.update_columns(relative_position: epic.id)
         # work_item association is saved first so it gets the lower iid, so we want to use that.
         # we also want to avoid altering the updated_at value, while setting the IID,
         # so we use `update_columns` instead of `update!`

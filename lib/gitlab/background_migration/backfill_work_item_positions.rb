@@ -4,7 +4,7 @@ module Gitlab
   module BackgroundMigration
     class BackfillWorkItemPositions < BatchedMigrationJob
       operation_name :backfill_work_item_positions
-      feature_category :team_planning
+      feature_category :planning_views
 
       def perform
         each_sub_batch do |sub_batch|

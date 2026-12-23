@@ -52,12 +52,6 @@ export default {
     shouldRenderWorkspacesDropdownGroup() {
       return this.isWorkspacesDropdownGroupAvailable && this.isDropdownVisible;
     },
-    shouldRenderWorkspacesDropdownGroupBeforeActions() {
-      return this.shouldRenderWorkspacesDropdownGroup && this.supportsWorkspaces;
-    },
-    shouldRenderWorkspacesDropdownGroupAfterActions() {
-      return this.shouldRenderWorkspacesDropdownGroup && !this.supportsWorkspaces;
-    },
   },
   methods: {
     onDropdownShown() {

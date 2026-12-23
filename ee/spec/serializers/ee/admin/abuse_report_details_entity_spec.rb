@@ -24,7 +24,7 @@ RSpec.describe Admin::AbuseReportDetailsEntity, feature_category: :insider_threa
     end
 
     context 'when the user does have a verified credit card' do
-      before do
+      before_all do
         create(:credit_card_validation, user: user)
       end
 
@@ -72,9 +72,8 @@ RSpec.describe Admin::AbuseReportDetailsEntity, feature_category: :insider_threa
     end
   end
 
-  describe 'user\'s plan', :saas do
+  describe 'user\'s plan', :saas, :saas_gitlab_com_subscriptions do
     before do
-      stub_saas_features(gitlab_com_subscriptions: true)
       create(:gitlab_subscription, :bronze, namespace: user.namespace)
     end
 
@@ -87,7 +86,7 @@ RSpec.describe Admin::AbuseReportDetailsEntity, feature_category: :insider_threa
     subject { entity_hash[:user][:verification_state][:phone] }
 
     context 'when the user has no phone number validation attempts' do
-      it { is_expected.to eq false }
+      it { is_expected.to be false }
     end
 
     context 'when the user has a validated phone number' do
@@ -95,7 +94,7 @@ RSpec.describe Admin::AbuseReportDetailsEntity, feature_category: :insider_threa
         create(:phone_number_validation, :validated, user: user)
       end
 
-      it { is_expected.to eq true }
+      it { is_expected.to be true }
     end
 
     context 'when the user has an unvalidated phone number' do
@@ -103,7 +102,7 @@ RSpec.describe Admin::AbuseReportDetailsEntity, feature_category: :insider_threa
         create(:phone_number_validation, user: user)
       end
 
-      it { is_expected.to eq false }
+      it { is_expected.to be false }
     end
   end
 end

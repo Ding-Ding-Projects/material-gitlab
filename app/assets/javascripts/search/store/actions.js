@@ -1,19 +1,13 @@
 import { omitBy } from 'lodash-es';
 import { nextTick } from 'vue';
+import { HTTP_STATUS_REQUEST_TIMEOUT } from '@gitlab/frontend-utils';
 import Api from '~/api';
 import { createAlert } from '~/alert';
 import axios from '~/lib/utils/axios_utils';
-import {
-  visitUrl,
-  setUrlParams,
-  getNormalizedURL,
-  updateHistory,
-  queryToObject,
-} from '~/lib/utils/url_utility';
+import { visitUrl, setUrlParams, updateHistory, queryToObject } from '~/lib/utils/url_utility';
 import { logError } from '~/lib/logger';
 import { __ } from '~/locale';
 import {
-  SCOPE_BLOB,
   SEARCH_TYPE_ZOEKT,
   LABEL_FILTER_PARAM,
   LANGUAGE_FILTER_PARAM,
@@ -33,7 +27,6 @@ import {
   loadDataFromLS,
   setFrequentItemToLS,
   mergeById,
-  isSidebarDirty,
   prepareSearchAggregations,
   setDataToLS,
   buildDocumentTitle,
@@ -117,46 +110,9 @@ export const setFrequentProject = ({ state, commit }, item) => {
   commit(types.LOAD_FREQUENT_ITEMS, { key: PROJECTS_LOCAL_STORAGE_KEY, data: frequentItems });
 };
 
-const filterBlobs = (navigationItemScope, skipBlobs) => {
-  return navigationItemScope !== SCOPE_BLOB ? true : skipBlobs;
-};
-
-export const fetchSidebarCount = ({ commit, state }, skipBlobs) => {
-  const items = Object.values(state.navigation)
-    .filter(
-      (navigationItem) =>
-        !navigationItem.active &&
-        navigationItem.count_link &&
-        filterBlobs(navigationItem.scope, skipBlobs),
-    )
-    .map((navItem) => {
-      const navigationItem = { ...navItem };
-
-      const modifications = {
-        search: state.query?.search || '*',
-      };
-
-      if (navigationItem.scope === SCOPE_BLOB && loadDataFromLS(LS_REGEX_HANDLE)) {
-        modifications[REGEX_PARAM] = true;
-      }
-
-      navigationItem.count_link = setUrlParams(modifications, {
-        url: getNormalizedURL(navigationItem.count_link),
-      });
-      return navigationItem;
-    });
-
-  const promises = items.map((navigationItem) =>
-    axios
-      .get(navigationItem.count_link)
-      .then(({ data: { count } }) => {
-        commit(types.RECEIVE_NAVIGATION_COUNT, { key: navigationItem.scope, count });
-      })
-      .catch((e) => logError(e)),
-  );
-
-  return Promise.all(promises);
-};
+// Only SearchController#render_timeout answers 408 here. It already reports
+// the timeout to error tracking, so the client has nothing new to log.
+const isSearchTimeout = (error) => error?.response?.status === HTTP_STATUS_REQUEST_TIMEOUT;
 
 const syncZoektUrl = async ({ state, commit, dispatch }, { refetchAggregations = false } = {}) => {
   const shouldResetPage = state.query?.page > 1 || state.urlQuery?.page > 1;
@@ -174,7 +130,6 @@ const syncZoektUrl = async ({ state, commit, dispatch }, { refetchAggregations =
   }
 
   await nextTick();
-  dispatch('fetchSidebarCount');
   if (refetchAggregations) {
     dispatch('fetchAllAggregation');
   }
@@ -183,49 +138,40 @@ const syncZoektUrl = async ({ state, commit, dispatch }, { refetchAggregations =
 export const setQuery = async ({ state, commit, getters, dispatch }, { key, value }) => {
   commit(types.SET_QUERY, { key, value });
 
-  if (SIDEBAR_PARAMS.includes(key)) {
-    commit(types.SET_SIDEBAR_DIRTY, isSidebarDirty(state.query, state.urlQuery));
-  }
-
   if (key === REGEX_PARAM) {
     setDataToLS(LS_REGEX_HANDLE, value);
   }
 
-  const isZoektSearch =
-    state.searchType === SEARCH_TYPE_ZOEKT && getters.currentScope === SCOPE_BLOB;
+  const { isZoektCodeSearch } = getters;
 
-  if (isZoektSearch && key === 'search') {
+  if (isZoektCodeSearch && key === 'search') {
     document.title = buildDocumentTitle(state.query.search);
 
     // A new search term shifts the underlying result set, so the language
     // buckets must be recomputed. Skipping this leaves stale counts pinned
     // to the previous term until the user reloads the page.
-    await syncZoektUrl(
-      { state, commit, dispatch },
-      { refetchAggregations: state.zoektLanguageAggregationsEnabled },
-    );
+    await syncZoektUrl({ state, commit, dispatch }, { refetchAggregations: true });
   }
 
   // Language filter is applied live (without requiring an "Apply" click) for
-  // Zoekt code search: keep the URL in sync so refreshes preserve the filter,
-  // and refresh the sidebar counts. Aggregation buckets are intentionally NOT
-  // refetched here — they are faceted (computed against the language-stripped
+  // Zoekt code search: keep the URL in sync so refreshes preserve the filter.
+  // Aggregation buckets are intentionally NOT refetched here — they are faceted (computed against the language-stripped
   // result set) so they remain stable across language ticks.
-  if (isZoektSearch && key === LANGUAGE_FILTER_PARAM && state.zoektLanguageAggregationsEnabled) {
+  if (isZoektCodeSearch && key === LANGUAGE_FILTER_PARAM) {
     await syncZoektUrl({ state, commit, dispatch });
   }
 
   // Archived / Forks filters are applied live for Zoekt too. Sync the URL so
   // the aggregation endpoint (which reads window.location.search) sees the
-  // same filter values Apollo uses, then refetch counts and buckets — these
+  // same filter values Apollo uses, then refetch the buckets — these
   // filters DO shift bucket counts (unlike language ticks), so we re-fetch.
   const isArchivedOrForksFilter =
     key === INCLUDE_ARCHIVED_FILTER_PARAM || key === EXCLUDE_FORKS_FILTER_PARAM;
-  if (isZoektSearch && isArchivedOrForksFilter && state.zoektLanguageAggregationsEnabled) {
+  if (isZoektCodeSearch && isArchivedOrForksFilter) {
     await syncZoektUrl({ state, commit, dispatch }, { refetchAggregations: true });
   }
 
-  if (isZoektSearch && key === 'page') {
+  if (isZoektCodeSearch && key === 'page') {
     updateHistory({
       state: state.query,
       title: state.query.search,
@@ -282,8 +228,7 @@ export const fetchAllAggregation = ({ commit, state }) => {
   // the fetch so the sidebar can render a "refreshing" state (dimmed +
   // spinner) over the last-known buckets. Non-Zoekt paths (Elasticsearch)
   // keep the original loading behavior.
-  const preserveBuckets =
-    state.searchType === SEARCH_TYPE_ZOEKT && state.zoektLanguageAggregationsEnabled;
+  const preserveBuckets = state.searchType === SEARCH_TYPE_ZOEKT;
   commit(preserveBuckets ? types.REQUEST_AGGREGATIONS_LOADING : types.REQUEST_AGGREGATIONS);
 
   return axios
@@ -292,7 +237,8 @@ export const fetchAllAggregation = ({ commit, state }) => {
       commit(types.RECEIVE_AGGREGATIONS_SUCCESS, prepareSearchAggregations(state, data));
     })
     .catch((e) => {
-      logError(e);
+      if (!isSearchTimeout(e)) logError(e);
+
       commit(types.RECEIVE_AGGREGATIONS_ERROR);
     });
 };

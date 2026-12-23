@@ -130,6 +130,100 @@ RSpec.describe GroupChildEntity, feature_category: :groups_and_projects do
     it_behaves_like 'group child json'
   end
 
+  describe 'permission fields for a project' do
+    using RSpec::Parameterized::TableSyntax
+
+    let_it_be(:group) { create(:group) }
+    let_it_be(:object) { create(:project, group: group) }
+
+    where(:direct_level, :group_level, :expected_level, :expected_name) do
+      Gitlab::Access::MAINTAINER | nil                   | Gitlab::Access::MAINTAINER | 'Maintainer'
+      Gitlab::Access::MAINTAINER | Gitlab::Access::OWNER | Gitlab::Access::OWNER      | 'Owner'
+      nil                        | Gitlab::Access::OWNER | Gitlab::Access::OWNER      | 'Owner'
+      nil                        | nil                   | nil                        | nil
+      Gitlab::Access::MAINTAINER | Gitlab::Access::GUEST | Gitlab::Access::MAINTAINER | 'Maintainer'
+    end
+
+    with_them do
+      before do
+        object.add_member(user, direct_level) if direct_level
+        group.add_member(user, group_level) if group_level
+      end
+
+      it 'reports the effective access level and its role name' do
+        expect(json[:permission_integer]).to eq(expected_level)
+        expect(json[:permission]).to eq(expected_name)
+      end
+    end
+
+    context 'when an invited group is capped below the role held in it' do
+      let(:invited_group) { create(:group) }
+
+      before do
+        invited_group.add_owner(user)
+        create(:project_group_link, project: object, group: invited_group,
+          group_access: Gitlab::Access::GUEST)
+      end
+
+      it 'reports the capped level' do
+        expect(json[:permission_integer]).to eq(Gitlab::Access::GUEST)
+        expect(json[:permission]).to eq('Guest')
+      end
+    end
+
+    context 'when there is no current user' do
+      before do
+        allow(request).to receive(:current_user).and_return(nil)
+      end
+
+      it 'reports no role' do
+        expect(json[:permission_integer]).to be_nil
+        expect(json[:permission]).to be_nil
+      end
+    end
+
+    context 'when the user only has a pending access request' do
+      before do
+        create(:project_member, :developer, :access_request, project: object, user: user)
+      end
+
+      it 'reports no role, because the request grants no access yet' do
+        expect(json[:permission_integer]).to be_nil
+        expect(json[:permission]).to be_nil
+      end
+    end
+  end
+
+  # Group rows deliberately keep the direct membership, matching
+  # Types::GroupType#max_access_level. Changing them is a separate decision.
+  describe 'permission fields for a group' do
+    let(:parent) { create(:group) }
+    let(:object) { create(:group, parent: parent) }
+
+    context 'when the user is a member of the parent only' do
+      before do
+        parent.add_owner(user)
+      end
+
+      it 'does not report the role inherited from the parent' do
+        expect(json[:permission_integer]).to be_nil
+        expect(json[:permission]).to be_nil
+      end
+    end
+
+    context 'when the user is a direct member' do
+      before do
+        parent.add_guest(user)
+        object.add_owner(user)
+      end
+
+      it 'reports the direct role' do
+        expect(json[:permission_integer]).to eq(Gitlab::Access::OWNER)
+        expect(json[:permission]).to eq('Owner')
+      end
+    end
+  end
+
   describe 'for a group' do
     let(:description) { 'Awesomeness' }
     let(:object) do
@@ -175,99 +269,6 @@ RSpec.describe GroupChildEntity, feature_category: :groups_and_projects do
       expect(json[:is_linked_to_subscription]).to be(false)
     end
 
-    describe 'delayed deletion attributes' do
-      let_it_be(:deletion_adjourned_period) { 14 }
-
-      before do
-        stub_application_setting(deletion_adjourned_period: deletion_adjourned_period)
-      end
-
-      context 'when group is marked for deletion', :freeze_time do
-        let_it_be(:group) { create(:group_with_deletion_schedule, :deletion_scheduled) }
-        let_it_be(:subgroup) { create(:group, name: 'subgroup', parent: group) }
-        let_it_be(:sub_subgroup) { create(:group, name: 'subsubgroup', parent: subgroup) }
-        let_it_be(:project) { create(:project, name: 'project 1', group: group) }
-
-        it 'returns marked_for_deletion as true for child projects and groups' do
-          [group, subgroup, sub_subgroup, project].each do |item|
-            expect(described_class.new(item, request: request).as_json[:marked_for_deletion]).to be(true)
-          end
-        end
-
-        it 'returns marked_for_deletion_on as the correct Date' do
-          value = described_class.new(group, request: request).as_json[:marked_for_deletion_on]
-
-          expect(value).to be_a(Date)
-          expect(value).to eq(group.deletion_scheduled_at.to_date)
-        end
-
-        context 'when replace_group_deletion_schedule feature flag is disabled' do
-          before do
-            stub_feature_flags(replace_group_deletion_schedule: false)
-          end
-
-          it 'returns marked_for_deletion_on as the correct Date' do
-            value = described_class.new(group, request: request).as_json[:marked_for_deletion_on]
-
-            expect(value).to be_a(Date)
-            expect(value).to eq(group.marked_for_deletion_on)
-          end
-        end
-
-        it 'returns is_self_deletion_scheduled as true for top group' do
-          expect(described_class.new(group, request: request).as_json[:is_self_deletion_scheduled]).to be(true)
-        end
-
-        it 'returns is_self_deletion_scheduled as false for subgroups' do
-          expect(described_class.new(subgroup, request: request).as_json[:is_self_deletion_scheduled]).to be(false)
-        end
-
-        it 'returns permanent_deletion_date as the date the group will be deleted' do
-          expect(described_class.new(group, request: request).as_json[:permanent_deletion_date])
-            .to eq((Date.current + deletion_adjourned_period.days).strftime('%F'))
-        end
-      end
-
-      context 'when group is not marked for deletion' do
-        let_it_be(:group) { create(:group) }
-        let_it_be(:subgroup) { create(:group, name: 'subgroup', parent: group) }
-        let_it_be(:sub_subgroup) { create(:group, name: 'subsubgroup', parent: subgroup) }
-        let_it_be(:project) { create(:project, name: 'project 1', group: group) }
-
-        it 'returns marked_for_deletion as false for child projects and groups' do
-          [group, subgroup, sub_subgroup, project].each do |item|
-            expect(described_class.new(item, request: request).as_json[:marked_for_deletion]).to be(false)
-          end
-        end
-
-        it 'returns marked_for_deletion_on as nil' do
-          expect(described_class.new(group, request: request).as_json[:marked_for_deletion_on]).to be_nil
-        end
-
-        it 'returns permanent_deletion_date as the theoretical date the group will be deleted' do
-          expect(described_class.new(group, request: request).as_json[:permanent_deletion_date]).to eq((Date.current + deletion_adjourned_period.days).strftime('%F'))
-        end
-      end
-    end
-
-    describe 'is_self_deletion_in_progress' do
-      context 'when group is being deleted' do
-        let_it_be(:group) { create(:group, state: :deletion_in_progress) }
-
-        it 'returns true' do
-          expect(described_class.new(group, request: request).as_json[:is_self_deletion_in_progress]).to be true
-        end
-      end
-
-      context 'when group is not being deleted' do
-        let_it_be(:group) { create(:group) }
-
-        it 'returns false' do
-          expect(described_class.new(group, request: request).as_json[:is_self_deletion_in_progress]).to be false
-        end
-      end
-    end
-
     %w[children_count leave_path parent_id number_users_with_delimiter group_members_count project_count subgroup_count].each do |attribute|
       it "includes #{attribute}" do
         expect(json[attribute.to_sym]).to be_present
@@ -309,6 +310,111 @@ RSpec.describe GroupChildEntity, feature_category: :groups_and_projects do
     end
 
     it_behaves_like 'group child json'
+  end
+
+  describe 'delayed deletion attributes' do
+    let_it_be(:deletion_adjourned_period) { 14 }
+
+    before do
+      stub_application_setting(deletion_adjourned_period: deletion_adjourned_period)
+    end
+
+    context 'when group is not scheduled for deletion' do
+      let_it_be(:group) { create(:group) }
+      let_it_be(:subgroup) { create(:group, name: 'subgroup', parent: group) }
+      let_it_be(:sub_subgroup) { create(:group, name: 'subsubgroup', parent: subgroup) }
+      let_it_be(:project) { create(:project, name: 'project 1', group: group) }
+
+      it 'returns marked_for_deletion as false for child projects and groups' do
+        [group, subgroup, sub_subgroup, project].each do |item|
+          expect(described_class.new(item, request: request).as_json[:marked_for_deletion]).to be(false)
+        end
+      end
+
+      it 'returns marked_for_deletion_on as nil' do
+        expect(described_class.new(group, request: request).as_json[:marked_for_deletion_on]).to be_nil
+      end
+
+      it 'returns is_self_deletion_in_progress as false' do
+        expect(described_class.new(group, request: request).as_json[:is_self_deletion_in_progress]).to be(false)
+      end
+
+      it 'returns permanent_deletion_date as the theoretical date the group will be deleted' do
+        expect(described_class.new(group, request: request).as_json[:permanent_deletion_date]).to eq((Date.current + deletion_adjourned_period.days).strftime('%F'))
+      end
+    end
+
+    context 'when group is scheduled for deletion', :freeze_time do
+      let_it_be(:group) { create(:group_with_deletion_schedule, :deletion_scheduled) }
+      let_it_be(:subgroup) { create(:group, name: 'subgroup', parent: group) }
+      let_it_be(:sub_subgroup) { create(:group, name: 'subsubgroup', parent: subgroup) }
+      let_it_be(:project) { create(:project, name: 'project 1', group: group) }
+
+      it 'returns marked_for_deletion as true for child projects and groups' do
+        [group, subgroup, sub_subgroup, project].each do |item|
+          expect(described_class.new(item, request: request).as_json[:marked_for_deletion]).to be(true)
+        end
+      end
+
+      it 'returns marked_for_deletion_on as the correct Date' do
+        value = described_class.new(group, request: request).as_json[:marked_for_deletion_on]
+
+        expect(value).to be_a(Date)
+        expect(value).to eq(group.deletion_scheduled_at.to_date)
+      end
+
+      context 'when replace_group_deletion_schedule feature flag is disabled' do
+        before do
+          stub_feature_flags(replace_group_deletion_schedule: false)
+        end
+
+        it 'returns marked_for_deletion_on as the correct Date' do
+          value = described_class.new(group, request: request).as_json[:marked_for_deletion_on]
+
+          expect(value).to be_a(Date)
+          expect(value).to eq(group.marked_for_deletion_on)
+        end
+      end
+
+      it 'returns is_self_deletion_scheduled as true for top group' do
+        expect(described_class.new(group, request: request).as_json[:is_self_deletion_scheduled]).to be(true)
+      end
+
+      it 'returns is_self_deletion_scheduled as false for subgroups' do
+        expect(described_class.new(subgroup, request: request).as_json[:is_self_deletion_scheduled]).to be(false)
+      end
+
+      it 'returns permanent_deletion_date as the date the group will be deleted' do
+        expect(described_class.new(group, request: request).as_json[:permanent_deletion_date])
+          .to eq((Date.current + deletion_adjourned_period.days).strftime('%F'))
+      end
+    end
+
+    context 'when deletion is in progress', :freeze_time do
+      let_it_be(:group) do
+        create(:group_with_deletion_schedule, :deletion_scheduled).tap do |group|
+          group.start_deletion!(transition_user: create(:user))
+        end
+      end
+
+      let_it_be(:project) { create(:project, pending_delete: true) }
+
+      subject(:json) { described_class.new(group, request: request).as_json }
+
+      it 'returns marked_for_deletion as true for groups and projects' do
+        [group, project].each do |item|
+          expect(described_class.new(item, request: request).as_json[:marked_for_deletion]).to be(true)
+        end
+      end
+
+      it 'keeps marked_for_deletion_on set' do
+        expect(json[:marked_for_deletion_on]).to eq(group.deletion_scheduled_at.to_date)
+      end
+
+      it 'returns is_self_deletion_in_progress as true and is_self_deletion_scheduled as false' do
+        expect(json).to include(is_self_deletion_in_progress: true, is_self_deletion_scheduled: false)
+      end
+    end
   end
 
   describe 'for a private group' do

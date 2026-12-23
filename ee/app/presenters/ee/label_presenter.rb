@@ -6,7 +6,10 @@ module EE
 
     delegator_override :scoped_label?
     def scoped_label?
-      label.scoped_label? && context_subject && context_subject.feature_available?(:scoped_labels)
+      return false unless label.scoped_label?
+      return true unless context_subject
+
+      context_subject.feature_available?(:scoped_labels)
     end
   end
 end

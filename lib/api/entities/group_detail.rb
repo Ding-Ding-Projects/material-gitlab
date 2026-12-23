@@ -3,6 +3,25 @@
 module API
   module Entities
     class GroupDetail < Group
+      expose :require_sha_for_merge, documentation: { type: 'Boolean' }
+      expose :lock_require_sha_for_merge, documentation: { type: 'Boolean' }
+      expose :require_two_factor_authentication_from_ancestor?,
+        as: :require_two_factor_authentication_from_ancestor,
+        documentation: {
+          type: 'Boolean',
+          desc: 'Whether an ancestor group requires all users to set up two-factor authentication. ' \
+            'Members of this group must then set it up even when require_two_factor_authentication is false. ' \
+            '[Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/352728) in GitLab 19.6.'
+        }
+      expose :deletion_in_progress_or_scheduled_in_hierarchy_chain?,
+        as: :marked_for_deletion,
+        documentation: {
+          type: 'Boolean',
+          desc: 'Whether the group or one of its ancestors is scheduled for deletion, or the group is being deleted. ' \
+            '`marked_for_deletion_on` is set only when the group itself is scheduled for deletion. ' \
+            '[Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/277193) in GitLab 19.7.'
+        }
+
       expose :shared_with_groups, documentation: { is_array: true, type: 'Hash' } do |group, options|
         SharedGroupWithGroup.represent(group.shared_with_group_links_visible_to_user(options[:current_user]))
       end
@@ -13,7 +32,12 @@ module API
         group.root? && options[:user_can_admin_group]
       }, documentation: { type: 'String', example: 'ssh' }
       expose :prevent_sharing_groups_outside_hierarchy,
-        if: ->(group) { group.root? && group.namespace_settings.present? }, documentation: { type: 'Boolean' }
+        if: ->(group) { group.root? && group.namespace_settings.present? },
+        documentation: {
+          type: 'Boolean',
+          desc: 'If `true`, groups in this namespace cannot be shared with groups outside the namespace. ' \
+            'Returned only for top-level groups.'
+        }
       expose :step_up_auth_required_oauth_provider,
         documentation: {
           type: 'String',
@@ -29,7 +53,7 @@ module API
 
       expose :projects,
         if: ->(_, options) { options[:with_projects] },
-        using: ::API::Entities::Project do |group, options|
+        using: ::API::Entities::Project, documentation: { is_array: true } do |group, options|
         projects = GroupProjectsFinder.new(
           group: group,
           current_user: options[:current_user],
@@ -41,7 +65,7 @@ module API
 
       expose :shared_projects,
         if: ->(_, options) { options[:with_projects] },
-        using: ::API::Entities::Project do |group, options|
+        using: ::API::Entities::Project, documentation: { is_array: true } do |group, options|
         projects = GroupProjectsFinder.new(
           group: group,
           current_user: options[:current_user],

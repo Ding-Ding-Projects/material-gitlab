@@ -21,30 +21,46 @@ describe('FileByFileNavigation', () => {
 
   const createComponent = ({ singleFileMode = true, currentFileIndex = 0 } = {}) => {
     pinia = createTestingPinia();
-    useDiffsView().$patch({ singleFileMode, currentFileIndex });
+    const { old: oldPath, new: newPath } = files[currentFileIndex].filePaths;
+    useDiffsView().$patch({ singleFileMode, currentFile: { oldPath, newPath } });
     useFileBrowser().tree = files;
-    wrapper = shallowMountExtended(FileByFileNavigation, { pinia });
+    wrapper = shallowMountExtended(FileByFileNavigation, { global: { plugins: [pinia] } });
   };
 
   const findPagination = () => wrapper.findComponent(GlKeysetPagination);
   const findNavigation = () => wrapper.findByTestId('file-by-file-navigation');
 
-  it('renders when in single file mode with multiple files', () => {
-    createComponent();
-    expect(findNavigation().exists()).toBe(true);
+  describe('when in single file mode with multiple files', () => {
+    beforeEach(() => {
+      createComponent();
+    });
+
+    it('renders', () => {
+      expect(findNavigation().exists()).toBe(true);
+    });
   });
 
-  it('does not render when not in single file mode', () => {
-    createComponent({ singleFileMode: false });
-    expect(findNavigation().exists()).toBe(false);
+  describe('when not in single file mode', () => {
+    beforeEach(() => {
+      createComponent({ singleFileMode: false });
+    });
+
+    it('does not render', () => {
+      expect(findNavigation().exists()).toBe(false);
+    });
   });
 
-  it('does not render when there is only one file', () => {
-    pinia = createTestingPinia();
-    useDiffsView().$patch({ singleFileMode: true, currentFileIndex: 0 });
-    useFileBrowser().tree = [files[0]];
-    wrapper = shallowMountExtended(FileByFileNavigation, { pinia });
-    expect(findNavigation().exists()).toBe(false);
+  describe('when there is only one file', () => {
+    beforeEach(() => {
+      pinia = createTestingPinia();
+      useDiffsView().$patch({ singleFileMode: true });
+      useFileBrowser().tree = [files[0]];
+      wrapper = shallowMountExtended(FileByFileNavigation, { global: { plugins: [pinia] } });
+    });
+
+    it('does not render', () => {
+      expect(findNavigation().exists()).toBe(false);
+    });
   });
 
   it('passes file count message to GlSprintf', () => {

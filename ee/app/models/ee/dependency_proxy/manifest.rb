@@ -19,11 +19,6 @@ module EE
           class_name: 'Geo::DependencyProxyManifestState',
           foreign_key: :dependency_proxy_manifest_id
 
-        scope :with_verification_state, ->(state) do
-          joins(:dependency_proxy_manifest_state)
-            .where(dependency_proxy_manifest_states: { verification_state: verification_state_value(state) })
-        end
-
         scope :group_id_in, ->(ids) { joins(:group).merge(::Namespace.id_in(ids)) }
 
         def verification_state_object

@@ -7,7 +7,10 @@ namespace :gitlab do
       markdown = []
 
       puts "\nEnter markdown below, Ctrl-D to end (if you need blank lines, paste in the full text):"
-      while buf = Readline.readline('', true)
+      loop do
+        buf = Readline.readline('', true)
+        break unless buf
+
         markdown << buf
       end
 

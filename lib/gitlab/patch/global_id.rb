@@ -8,9 +8,8 @@ module Gitlab
       def initialize(gid, options = {})
         super
 
-        if deprecation = Gitlab::GlobalId::Deprecations.deprecation_for(model_name)
-          @new_model_name = deprecation.new_name
-        end
+        deprecation = Gitlab::GlobalId::Deprecations.deprecation_for(model_name)
+        @new_model_name = deprecation.new_name if deprecation
       end
 
       def model_name

@@ -3,22 +3,31 @@
 require 'spec_helper'
 
 RSpec.describe API::Releases, feature_category: :release_orchestration do
-  let(:project) { create(:project, :repository, :private) }
-  let(:maintainer) { create(:user) }
-  let(:reporter) { create(:user) }
-  let(:developer) { create(:user) }
-  let(:guest) { create(:user) }
-  let(:non_project_member) { create(:user) }
-  let(:commit) { create(:commit, project: project) }
+  let_it_be(:maintainer) { create(:user) }
+  let_it_be(:reporter) { create(:user) }
+  let_it_be(:developer) { create(:user) }
+  let_it_be(:guest) { create(:user) }
+  let_it_be(:non_project_member) { create(:user) }
+  let_it_be_with_reload(:project) do
+    create(:project, :repository, :private,
+      maintainers: maintainer, reporters: reporter, guests: guest, developers: developer)
+  end
 
-  before do
-    project.add_maintainer(maintainer)
-    project.add_reporter(reporter)
-    project.add_guest(guest)
-    project.add_developer(developer)
+  let_it_be(:commit) { create(:commit, project: project) }
 
+  before_all do
     project.repository.add_tag(maintainer, 'v0.1', commit.id)
     project.repository.add_tag(maintainer, 'v0.2', commit.id)
+  end
+
+  shared_context 'with a group-scoped project' do
+    let(:project) { create(:project, :repository, group: group, creator: maintainer, maintainers: maintainer) }
+    let(:group) { create(:group) }
+
+    before do
+      commit = create(:commit, project: project)
+      project.repository.add_tag(maintainer, 'v0.1', commit.id)
+    end
   end
 
   describe 'POST /projects/:id/releases' do
@@ -49,9 +58,9 @@ RSpec.describe API::Releases, feature_category: :release_orchestration do
       end
 
       context 'with milestone' do
-        let!(:milestone) { create(:milestone, project: project, title: 'v1.0') }
+        let_it_be(:milestone) { create(:milestone, project: project, title: 'v1.0') }
 
-        it do
+        it 'creates an audit event naming the release and its milestone' do
           expect do
             post api("/projects/#{project.id}/releases", maintainer), params: params.merge(milestones: ['v1.0'])
           end.to change { AuditEventReader.count }.by(1)
@@ -69,8 +78,8 @@ RSpec.describe API::Releases, feature_category: :release_orchestration do
     end
 
     context 'with a group milestone' do
-      let(:project) { create(:project, :repository, group: group) }
-      let(:group) { create(:group) }
+      include_context 'with a group-scoped project'
+
       let(:group_milestone) { create(:milestone, group: group, title: 'g1') }
 
       before do
@@ -160,7 +169,7 @@ RSpec.describe API::Releases, feature_category: :release_orchestration do
     end
 
     shared_examples 'update with milestones' do
-      it do
+      it 'creates audit events for the release update and the milestone change' do
         expect do
           put api("/projects/#{project.id}/releases/v0.1", maintainer), params: params.to_json, headers: { 'CONTENT_TYPE' => 'application/json' }
         end.to change { AuditEventReader.count }.by(2)
@@ -174,7 +183,7 @@ RSpec.describe API::Releases, feature_category: :release_orchestration do
 
     context 'with milestones' do
       context 'no existing milestones' do
-        let!(:milestone) { create(:milestone, project: project, title: 'v1.0') }
+        let_it_be(:milestone) { create(:milestone, project: project, title: 'v1.0') }
 
         context 'add single milestone' do
           let(:params) { { milestones: ['v1.0'] } }
@@ -184,7 +193,7 @@ RSpec.describe API::Releases, feature_category: :release_orchestration do
         end
 
         context 'add multiple milestones' do
-          let!(:milestone2) { create(:milestone, project: project, title: 'v2.0') }
+          let_it_be(:milestone2) { create(:milestone, project: project, title: 'v2.0') }
           let(:params) { { milestones: ['v1.0', 'v2.0'] } }
           let(:milestone_message) { "Milestones associated with release changed to v1.0, v2.0" }
 
@@ -193,8 +202,8 @@ RSpec.describe API::Releases, feature_category: :release_orchestration do
       end
 
       context 'existing milestone' do
-        let!(:existing_milestone) { create(:milestone, project: project, title: 'v0.1') }
-        let!(:milestone) { create(:milestone, project: project, title: 'v1.0') }
+        let_it_be(:existing_milestone) { create(:milestone, project: project, title: 'v0.1') }
+        let_it_be(:milestone) { create(:milestone, project: project, title: 'v1.0') }
 
         before do
           release.milestones << existing_milestone
@@ -224,8 +233,7 @@ RSpec.describe API::Releases, feature_category: :release_orchestration do
     end
 
     context 'with group milestones' do
-      let(:project) { create(:project, :repository, group: group) }
-      let(:group) { create(:group) }
+      include_context 'with a group-scoped project'
 
       before do
         stub_licensed_features(group_milestone_project_releases: true)
@@ -306,6 +314,106 @@ RSpec.describe API::Releases, feature_category: :release_orchestration do
       expect do
         post api("/projects/#{project.id}/releases/#{tag_name}/evidence", maintainer)
       end.to change { Releases::Evidence.count }.by(1)
+    end
+
+    it 'enqueues the evidence without looking up a pipeline' do
+      expect(Releases::EvidencePipelineFinder).not_to receive(:new)
+      expect(Releases::CreateEvidenceWorker).to receive(:perform_async).with(release.id)
+
+      post api("/projects/#{project.id}/releases/#{tag_name}/evidence", maintainer)
+    end
+
+    context 'when release_evidence_bounded_pipeline_lookup is disabled' do
+      let!(:pipeline) { create(:ci_pipeline, project: project, sha: commit.id) }
+
+      before do
+        stub_feature_flags(release_evidence_bounded_pipeline_lookup: false)
+      end
+
+      it 'enqueues the evidence with the pipeline it looked up' do
+        expect(Releases::CreateEvidenceWorker).to receive(:perform_async).with(release.id, pipeline)
+
+        post api("/projects/#{project.id}/releases/#{tag_name}/evidence", maintainer)
+      end
+    end
+
+    context 'when the evidence would exceed the size limit' do
+      before do
+        stub_application_setting(release_evidence_max_size_bytes: 1)
+      end
+
+      it 'returns a 422 that asks for an administrator, without queuing the evidence' do
+        expect do
+          post api("/projects/#{project.id}/releases/#{tag_name}/evidence", maintainer)
+        end.not_to change { Releases::CreateEvidenceWorker.jobs.size }
+
+        expect(response).to have_gitlab_http_status(:unprocessable_entity)
+        expect(json_response['message']).to eq(Releases::EvidenceSizeLimit.new(release).error_message)
+      end
+
+      context 'when the release_evidence_size_limit feature flag is disabled' do
+        before do
+          stub_feature_flags(release_evidence_size_limit: false)
+        end
+
+        it 'accepts the request' do
+          post api("/projects/#{project.id}/releases/#{tag_name}/evidence", maintainer)
+
+          expect(response).to have_gitlab_http_status(:accepted)
+        end
+      end
+    end
+
+    context 'with the release evidence collection limit', :clean_gitlab_redis_rate_limiting do
+      let(:path) { "/projects/#{project.id}/releases/#{tag_name}/evidence" }
+
+      before do
+        stub_application_setting(release_evidence_collections_limit_per_user: 1)
+      end
+
+      it 'rate limits requests past the limit', :aggregate_failures do
+        post api(path, maintainer)
+
+        expect(response).to have_gitlab_http_status(:accepted)
+
+        expect(Releases::CreateEvidenceWorker).not_to receive(:perform_async)
+
+        post api(path, maintainer)
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(response.headers['RateLimit-Name']).to eq('release_evidence_collections_per_user')
+      end
+
+      it 'rate limits before looking up the release' do
+        post api(path, maintainer)
+        post api("/projects/#{project.id}/releases/v9.5.0/evidence", maintainer)
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+      end
+
+      context 'when rate_limit_release_evidence_collections_per_user is disabled' do
+        before do
+          stub_feature_flags(rate_limit_release_evidence_collections_per_user: false)
+        end
+
+        it 'does not rate limit' do
+          2.times { post api(path, maintainer) }
+
+          expect(response).to have_gitlab_http_status(:accepted)
+        end
+      end
+
+      context 'when the limit is 0' do
+        before do
+          stub_application_setting(release_evidence_collections_limit_per_user: 0)
+        end
+
+        it 'does not rate limit' do
+          2.times { post api(path, maintainer) }
+
+          expect(response).to have_gitlab_http_status(:accepted)
+        end
+      end
     end
 
     context 'when tag_name is invalid' do

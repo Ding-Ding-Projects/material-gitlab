@@ -16,10 +16,6 @@ RSpec.describe Authz::Tokens::EnforcementCache, :request_store, feature_category
 
   let(:cache) { described_class.new }
 
-  before do
-    stub_feature_flags(granular_personal_access_tokens_enforcement_saas: enforced_group)
-  end
-
   describe '#any_enforced?' do
     let(:ids) { [enforced_group.id, unenforced_group.id] }
 

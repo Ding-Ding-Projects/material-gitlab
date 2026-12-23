@@ -15,7 +15,7 @@ RSpec.describe Dashboard::ProjectsController, :aggregate_failures, feature_categ
       let(:projects) { [project, project2] }
 
       before_all do
-        user.toggle_star(project2)
+        Projects::ToggleStarService.new(project: project2, current_user: user).execute
       end
 
       before do

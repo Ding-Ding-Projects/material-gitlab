@@ -36,7 +36,7 @@ describe('pipeline graph action component', () => {
     mock.restore();
   });
 
-  describe('render', () => {
+  describe('rendering', () => {
     beforeEach(() => {
       createComponent();
     });
@@ -45,16 +45,31 @@ describe('pipeline graph action component', () => {
       expect(findButton().attributes('title')).toBe('bar');
     });
 
-    it('should update bootstrap tooltip when title changes', async () => {
-      wrapper.setProps({ tooltipText: 'changed' });
+    describe('when title changes', () => {
+      beforeEach(async () => {
+        wrapper.setProps({ tooltipText: 'changed' });
 
-      await nextTick();
-      expect(findButton().attributes('title')).toBe('changed');
+        await nextTick();
+      });
+
+      it('should update bootstrap tooltip', () => {
+        expect(findButton().attributes('title')).toBe('changed');
+      });
     });
 
     it('should render an svg', () => {
       expect(wrapper.find('.ci-action-icon-wrapper').exists()).toBe(true);
       expect(wrapper.find('svg').exists()).toBe(true);
+    });
+
+    describe('when the button is focused', () => {
+      beforeEach(() => {
+        findButton().element.dispatchEvent(new FocusEvent('focus'));
+      });
+
+      it('emits `focus`', () => {
+        expect(wrapper.emitted('focus')).toHaveLength(1);
+      });
     });
   });
 
@@ -68,7 +83,7 @@ describe('pipeline graph action component', () => {
 
       await waitForPromises();
 
-      expect(wrapper.emitted()['pipeline-action-request-complete']).toHaveLength(1);
+      expect(wrapper.emitted('pipeline-action-request-complete')).toHaveLength(1);
     });
 
     it('displays a loading icon/disabled button while waiting for request', async () => {
@@ -102,11 +117,11 @@ describe('pipeline graph action component', () => {
       });
 
       it('emits `show-action-confirmation-modal` event', () => {
-        expect(wrapper.emitted()['show-action-confirmation-modal']).toHaveLength(1);
+        expect(wrapper.emitted('show-action-confirmation-modal')).toHaveLength(1);
       });
 
       it('does not emit `pipeline-action-request-complete` event', () => {
-        expect(wrapper.emitted()['pipeline-action-request-complete']).toBeUndefined();
+        expect(wrapper.emitted('pipeline-action-request-complete')).toBeUndefined();
       });
     });
 
@@ -116,11 +131,11 @@ describe('pipeline graph action component', () => {
       });
 
       it('does not emit `show-action-confirmation-modal` event', () => {
-        expect(wrapper.emitted()['show-action-confirmation-modal']).toBeUndefined();
+        expect(wrapper.emitted('show-action-confirmation-modal')).toBeUndefined();
       });
 
       it('emits `action-button-clicked` event', () => {
-        expect(wrapper.emitted()['action-button-clicked']).toHaveLength(1);
+        expect(wrapper.emitted('action-button-clicked')).toHaveLength(1);
       });
     });
   });

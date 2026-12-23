@@ -21,9 +21,9 @@ module Ci
       if can_read_pipeline_in_target_project? && can_read_pipeline_in_source_project?
         all
       elsif can_read_pipeline_in_source_project?
-        all.for_project(merge_request.source_project)
+        pipelines_for(source_project)
       elsif can_read_pipeline_in_target_project?
-        all.for_project(merge_request.target_project)
+        pipelines_for(target_project)
       else
         Ci::Pipeline.none
       end
@@ -31,37 +31,62 @@ module Ci
 
     # Fetch all pipelines without permission check.
     def all
-      strong_memoize(:all_pipelines) do
-        next Ci::Pipeline.none unless source_project
+      strong_memoize(:all_pipelines) { pipelines_for }
+    end
 
-        pipelines =
-          if merge_request.persisted?
-            all_pipelines_for_merge_request
-          else
-            triggered_for_branch.for_sha(commit_shas)
-          end
+    # `Ci::PipelinesFinder` returns no pipelines unless the user can read its
+    # project. Prefer the source project, and fall back to the target project.
+    def authorizing_project
+      return source_project if can_read_pipeline_in_source_project?
 
-        sort(pipelines)
-      end
+      target_project
     end
 
     private
 
-    def all_pipelines_for_merge_request
-      pipelines_for_merge_request = triggered_by_merge_request
-      pipelines_for_branch = triggered_for_branch.for_sha(recent_diff_head_shas(COMMITS_LIMIT))
+    # Build the readable pipelines, optionally scoped to a single authorized project.
+    # `#all` passes no project (both source and target); the fork partial-permission
+    # paths pass the one project the user can read.
+    def pipelines_for(project = nil)
+      return Ci::Pipeline.none unless source_project
 
+      pipelines =
+        if merge_request.persisted?
+          merge_request_pipelines(project)
+        elsif include_source_branch?(project)
+          triggered_for_branch.for_sha(commit_shas)
+        else
+          Ci::Pipeline.none
+        end
+
+      sort(pipelines)
+    end
+
+    def merge_request_pipelines(project)
+      # When a single project is given, scope by equality (`project_id = <project>`)
+      # so the planner picks the selective merge_request_id index instead of a broad
+      # project_id index scan with a large heap fetch, which timed out on fork MR pages.
+      projects = project || [source_project, target_project]
+      # `triggered_by_merge_request` matches only parent MR pipelines; child
+      # pipelines have a different source (`parent_pipeline`).
+      pipelines_for_merge_request = Ci::Pipeline.triggered_by_merge_request(merge_request, projects)
+
+      # Branch pipelines only ever belong to the source project, so skip that arm
+      # (and the union) when scoping to the target project.
+      return pipelines_for_merge_request unless include_source_branch?(project)
+
+      pipelines_for_branch = triggered_for_branch.for_sha(recent_diff_head_shas(COMMITS_LIMIT))
       Ci::Pipeline.from_union([pipelines_for_merge_request, pipelines_for_branch])
     end
 
-    # NOTE: this method returns only parent merge request pipelines.
-    # Child merge request pipelines have a different source.
-    def triggered_by_merge_request
-      Ci::Pipeline.triggered_by_merge_request(merge_request)
+    # A nil project means both projects (which include the source); a single project
+    # carries branch pipelines only when it is the source.
+    def include_source_branch?(project)
+      project.nil? || project == source_project
     end
 
     def triggered_for_branch
-      source_project.all_pipelines.ci_branch_sources.for_branch(source_branch)
+      ::Ci::ProjectPipelines.new(source_project).all_pipelines(branch: source_branch).ci_branch_sources
     end
 
     def sort(pipelines)

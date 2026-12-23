@@ -118,16 +118,20 @@ RSpec.describe WebHooks::HookActions, feature_category: :webhooks do
   end
 
   describe '#update' do
+    let(:update_service) { instance_double(WebHooks::UpdateService) }
+
     before do
+      allow(WebHooks::UpdateService).to receive(:new).with(user).and_return(update_service)
       allow(controller).to receive(:hook_params).and_return(valid_params[:hook])
     end
 
     context 'when update is successful' do
-      it 'updates webhook and sets success message' do
-        allow(webhook).to receive(:update).and_return(true)
+      it 'updates webhook through the service and sets success message' do
+        allow(update_service).to receive(:execute).and_return(ServiceResponse.success(payload: { hook: webhook }))
 
         controller.update
 
+        expect(update_service).to have_received(:execute).with(webhook, valid_params[:hook])
         expect(flash[:notice]).to eq('Webhook updated')
         expect(controller).to have_received(:redirect_to).with(action: :edit)
       end
@@ -135,10 +139,8 @@ RSpec.describe WebHooks::HookActions, feature_category: :webhooks do
 
     context 'when update fails with custom headers errors' do
       before do
-        allow(webhook).to receive_messages(
-          update: false,
-          errors: errors_mock
-        )
+        allow(update_service).to receive(:execute).and_return(ServiceResponse.error(message: 'failed'))
+        allow(webhook).to receive(:errors).and_return(errors_mock)
         allow(errors_mock).to receive(:[]).with(:custom_headers).and_return(instance_double(Array, present?: true,
           join: 'Invalid header'))
         allow(webhook).to receive(:custom_headers=)
@@ -161,10 +163,8 @@ RSpec.describe WebHooks::HookActions, feature_category: :webhooks do
 
     context 'when update fails with other errors' do
       it 'renders edit with general error message' do
-        allow(webhook).to receive_messages(
-          update: false,
-          errors: errors_mock
-        )
+        allow(update_service).to receive(:execute).and_return(ServiceResponse.error(message: 'failed'))
+        allow(webhook).to receive(:errors).and_return(errors_mock)
         allow(errors_mock).to receive(:[]).with(:custom_headers).and_return(instance_double(Array, present?: false))
         allow(errors_mock).to receive_messages(
           any?: true,
@@ -174,6 +174,18 @@ RSpec.describe WebHooks::HookActions, feature_category: :webhooks do
         controller.update
 
         expect(flash.now[:alert]).to include('Please fix the following errors: URL is invalid')
+        expect(controller).to have_received(:render).with('edit')
+      end
+    end
+
+    context 'when update is denied and the hook has no errors' do
+      it 'renders edit with the service message' do
+        allow(update_service).to receive(:execute)
+          .and_return(ServiceResponse.error(message: WebHooks::UpdateService::DENIED))
+
+        controller.update
+
+        expect(flash.now[:alert]).to eq(WebHooks::UpdateService::DENIED)
         expect(controller).to have_received(:render).with('edit')
       end
     end

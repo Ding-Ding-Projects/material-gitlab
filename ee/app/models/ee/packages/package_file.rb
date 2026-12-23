@@ -10,7 +10,6 @@ module EE
       prepended do
         include ::Geo::ReplicableModel
         include ::Geo::VerifiableModel
-        include ::Geo::VerificationStateDefinition
         include ::Gitlab::SQL::Pattern
 
         with_replicator ::Geo::PackageFileReplicator
@@ -23,14 +22,8 @@ module EE
 
         delegate(*::Geo::VerificationState::VERIFICATION_METHODS, to: :package_file_state)
 
-        scope :available_verifiables, -> { joins(:package_file_state) }
-        scope :with_verification_state, ->(state) {
-          joins(:package_file_state).where(
-            packages_package_file_states: {
-              verification_state: verification_state_value(state)
-            }
-          )
-        }
+        after_update :geo_verify_replaced_file, if: :saved_change_to_file?
+
         def verification_state_object
           package_file_state
         end
@@ -46,11 +39,6 @@ module EE
       class_methods do
         extend ::Gitlab::Utils::Override
 
-        # Search for a list of package_files based on the query given in `query`.
-        #
-        # @param [String] query term that will search over package_file :file_name
-        #
-        # @return [ActiveRecord::Relation<Packages::PackageFile>] a collection of package files
         def search(query)
           return all if query.empty?
 
@@ -77,6 +65,23 @@ module EE
         override :verification_state_model_key
         def verification_state_model_key
           :package_file_id
+        end
+      end
+
+      private
+
+      # @note A service can replace the file after its first checksum, as npm and Cargo do with
+      #   their temporary file. Checksum it again so that secondaries compare with the new file.
+      def geo_verify_replaced_file
+        return unless ::Gitlab::Geo.primary?
+        return unless replicator.class.verification_enabled?
+        return unless in_verifiables?
+
+        # After the commit, because a checksum that started earlier read the old file
+        run_after_commit do
+          replicator.verify_async
+        rescue StandardError => err
+          log_error('Geo could not mark the replaced package file for verification', err)
         end
       end
     end

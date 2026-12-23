@@ -6,8 +6,6 @@ RSpec.describe 'Clusterable > Show page', feature_category: :deployment_manageme
   include KubernetesHelpers
 
   let(:current_user) { create(:user) }
-  let(:cluster_ingress_help_text_selector) { '.js-ingress-domain-help-text' }
-  let(:hide_modifier_selector) { '.hide' }
 
   before do
     stub_licensed_features(cluster_deployments: true)
@@ -27,7 +25,7 @@ RSpec.describe 'Clusterable > Show page', feature_category: :deployment_manageme
     it 'does not show the environments tab' do
       visit cluster_path
 
-      expect(page).not_to have_selector('[data-testid="cluster-environments-tab"]')
+      expect(page).to have_no_css('[data-testid="cluster-environments-tab"]')
     end
   end
 
@@ -43,7 +41,7 @@ RSpec.describe 'Clusterable > Show page', feature_category: :deployment_manageme
     it 'shows the environments tab' do
       visit cluster_path
 
-      expect(page).to have_selector('[data-testid="cluster-environments-tab"]', text: 'Environments')
+      expect(page).to have_css('[data-testid="cluster-environments-tab"]', text: 'Environments')
     end
   end
 
@@ -59,7 +57,7 @@ RSpec.describe 'Clusterable > Show page', feature_category: :deployment_manageme
     it 'shows the environments tab' do
       visit cluster_path
 
-      expect(page).to have_selector('[data-testid="cluster-environments-tab"]', text: 'Environments')
+      expect(page).to have_css('[data-testid="cluster-environments-tab"]', text: 'Environments')
     end
   end
 end

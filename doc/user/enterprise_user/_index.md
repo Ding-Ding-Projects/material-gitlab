@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Enterprise users
 description: Manage organization users through domain verification and centralized enterprise controls.
 ---
@@ -53,8 +53,9 @@ Prerequisites:
 - You must have the Owner role for a top-level group.
 - You must control a custom domain `example.com` or subdomain `subdomain.example.com` that matches the email domain you want to verify.
 - You must be able to create DNS `TXT` records for your domain to prove ownership.
-- You must have a dedicated project in the top-level group that uses
-  [GitLab Pages](../project/pages/_index.md).
+- You must have a project in the top-level group with
+  [GitLab Pages](../project/pages/_index.md) enabled.
+  You do not have to deploy a site.
 
 To add a custom domain for a group:
 
@@ -67,6 +68,11 @@ To add a custom domain for a group:
    - **Certificate**: Select a certificate option:
      - If you do not have or do not want to use an SSL/TLS certificate, select
        **Automatic certificate management using Let's Encrypt**.
+       Let's Encrypt can issue a certificate only if the domain points to GitLab Pages.
+       Otherwise, the certificate request fails.
+       Users with the Maintainer or Owner role for the linked project might get a failure email.
+       The failure does not affect domain verification.
+       For more information, see [issue 416152](https://gitlab.com/gitlab-org/gitlab/-/issues/416152).
      - If you want to provide your own SSL/TLS certificate, select
        **Manually enter certificate information**.
 
@@ -117,6 +123,19 @@ From here, you can:
 - Retry verification.
 - Edit the certificate settings.
 
+You cannot edit a certificate that you entered manually.
+To replace the certificate, use the [Pages domains API](../../api/pages_domains.md#update-pages-domain)
+to update the domain in the linked project with the new certificate and key.
+You must have the Maintainer or Owner role for the linked project.
+
+On GitLab.com, projects force HTTPS for GitLab Pages by default.
+If the linked project does not force HTTPS, you can also replace the certificate in the UI:
+
+1. Next to the certificate, select {{< ui text="Remove" >}}.
+1. When prompted, select {{< ui text="DomainVerification|Remove certificate" >}}.
+1. Enter the new certificate and key.
+1. Select {{< ui text="Save changes" >}}.
+
 ### Delete group domains
 
 Deleting a group domain can impact enterprise users in your group. After you delete the domain:
@@ -155,7 +174,7 @@ automatically claimed by the group as enterprise users. No direct action is need
 group Owners.
 
 Any existing group members with an email address from a different domain retain their existing
-access, but can not be managed by group Owners. To claim these users, they must update their
+access, but cannot be managed by group Owners. To claim these users, they must update their
 primary email address to match your group domain.
 
 The claim process can take up to four days to trigger. You can immediately run this process by manually [re-verifying the group domain](#edit-group-domains).
@@ -187,6 +206,9 @@ reduce the security footprint of your users.
 - [Disable personal access tokens](../profile/personal_access_tokens.md#disable-personal-access-tokens-for-enterprise-users).
 - [Disable SSH Keys](../ssh_advanced.md#disable-ssh-keys-for-enterprise-users).
 - [Disable two-factor authentication](../../security/two_factor_authentication.md#enterprise-users).
+
+Before you disable password authentication, [set up emergency access](../group/saml_sso/_index.md#set-up-emergency-access-to-group-settings)
+so you can still change the SAML SSO settings if your identity provider becomes unavailable.
 
 ### Restrict personal snippets
 
@@ -249,7 +271,7 @@ Prerequisites:
 
 You can use the [group enterprise users API](../../api/group_enterprise_users.md#delete-an-enterprise-user)
 to delete an enterprise user and permanently remove the account from GitLab. This action is different from
-releasing the user which only removes the enterprise management features from the user. When you delete
+releasing the user, which only removes the enterprise management features from the user. When you delete
 the user, you can choose to either:
 
 - Permanently delete the user and their
@@ -318,12 +340,9 @@ To hide email addresses for enterprise users:
 {{< history >}}
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/241926) in GitLab 19.2 [with a flag](../../administration/feature_flags/_index.md) named `deleting_account_disabled_for_enterprise_users`. Disabled by default.
+- [Generally available](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/248605) in GitLab 19.4. Feature flag `deleting_account_disabled_for_enterprise_users` removed.
 
 {{< /history >}}
-
-> [!flag]
-> The availability of this feature is controlled by a feature flag.
-> For more information, see the history.
 
 Group Owners can prevent enterprise users in their group from deleting their own accounts.
 When this setting is disabled, enterprise users cannot delete their account from their user settings.
@@ -350,7 +369,7 @@ To prevent enterprise users from deleting their own account:
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/161819) as a [beta](../../policy/development_stages_support.md#beta) in GitLab 17.4 [with feature flags](../../administration/feature_flags/_index.md) named `web_ide_oauth` and `web_ide_extensions_marketplace`. Disabled by default.
 - `web_ide_oauth` [enabled on GitLab.com, GitLab Self-Managed, and GitLab Dedicated](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/163181) in GitLab 17.4.
 - `web_ide_extensions_marketplace` [enabled on GitLab.com](https://gitlab.com/gitlab-org/gitlab/-/issues/459028) in GitLab 17.4.
-- `web_ide_oauth` [removed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/167464) in GitLab 17.5.
+- Feature flag `web_ide_oauth` [removed](https://gitlab.com/gitlab-org/gitlab/-/work_items/433324) in GitLab 17.5.
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/508996) the `vscode_extension_marketplace_settings` [feature flag](../../administration/feature_flags/_index.md) in GitLab 17.10. Disabled by default.
 - `web_ide_extensions_marketplace` [enabled on GitLab Self-Managed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/184662), and `vscode_extension_marketplace_settings` [enabled on GitLab.com and GitLab Self-Managed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/184662) in GitLab 17.11.
 - [Generally available](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/192659) in GitLab 18.1. Feature flags `web_ide_extensions_marketplace` and `vscode_extension_marketplace_settings` removed.
@@ -380,6 +399,28 @@ To enable the Extension Marketplace for enterprise users:
 If a user does not have an **Enterprise** badge, a group Owner cannot disable or reset 2FA for their
 account. Instead, the Owner should tell the enterprise user to consider available
 [recovery options](../profile/account/two_factor_authentication_troubleshooting.md#recovery-options-and-2fa-reset).
+
+### Error: `Certificate must be present if HTTPS-only is enabled`
+
+When you remove a manually entered certificate from a group domain, you might get an error that states:
+
+```plaintext
+Certificate must be present if HTTPS-only is enabled, Key must be present if HTTPS-only is enabled
+```
+
+This issue occurs when the project linked to the domain forces HTTPS for GitLab Pages.
+For more information, see [issue 588685](https://gitlab.com/gitlab-org/gitlab/-/issues/588685).
+
+To resolve this issue, replace the certificate with the Pages domains API, as described in
+Edit group domains.
+
+If you cannot use the API:
+
+1. [Delete the group domain](#delete-group-domains).
+1. [Add the group domain](#add-group-domains) again with the new certificate.
+   GitLab generates a new verification code.
+1. In your domain provider DNS settings, replace the `TXT` record with the new verification code.
+1. Verify the domain.
 
 ## Related topics
 

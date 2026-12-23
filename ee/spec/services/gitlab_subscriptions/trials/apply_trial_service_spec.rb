@@ -6,7 +6,7 @@ RSpec.describe GitlabSubscriptions::Trials::ApplyTrialService, :saas, :use_clean
   let_it_be(:namespace) { create(:group_with_plan) }
   let_it_be(:user) { create(:user, owner_of: namespace) }
 
-  let(:trial_user_information) { { namespace_id: namespace.id } }
+  let(:trial_user_information) { { namespace_id: namespace.id, sync_to_gl: true } }
   let(:apply_trial_params) do
     {
       uid: user.id,
@@ -29,8 +29,6 @@ RSpec.describe GitlabSubscriptions::Trials::ApplyTrialService, :saas, :use_clean
       it 'returns success: true' do
         expect(execute).to be_success
       end
-
-      it_behaves_like 'records an onboarding progress action', :trial_started
     end
   end
 
@@ -41,6 +39,7 @@ RSpec.describe GitlabSubscriptions::Trials::ApplyTrialService, :saas, :use_clean
       let(:trial_user_information) do
         {
           namespace_id: namespace.id,
+          sync_to_gl: true,
           add_on_name: 'duo_enterprise'
         }
       end
@@ -61,7 +60,7 @@ RSpec.describe GitlabSubscriptions::Trials::ApplyTrialService, :saas, :use_clean
             trial_user_information.merge(trial_type: GitlabSubscriptions::Trials::FREE_TRIAL_TYPE_V2)
           )
 
-          expect(User).to receive(:clear_group_with_ai_available_cache).with(user.id)
+          expect(::Ai::UserAuthorizer).to receive(:clear_group_with_ai_available_cache).with(user.id)
 
           expect(execute).to be_success
         end
@@ -94,8 +93,6 @@ RSpec.describe GitlabSubscriptions::Trials::ApplyTrialService, :saas, :use_clean
           expect(execute).to be_success
         end
 
-        it_behaves_like 'records an onboarding progress action', :trial_started
-
         it 'does not auto-assign a duo seat' do
           expect { execute }.not_to change { user.assigned_add_ons.count }
         end
@@ -124,11 +121,49 @@ RSpec.describe GitlabSubscriptions::Trials::ApplyTrialService, :saas, :use_clean
 
         it 'returns success: false with errors and reason' do
           expect(execute).to be_error.and have_attributes(
-            message: ['some error'], reason: described_class::GENERIC_TRIAL_ERROR
+            message: ['some error'], reason: described_class::GENERIC_TRIAL_ERROR,
+            payload: { cdot_status: nil, cdot_unavailable: false }
           )
         end
 
-        it_behaves_like 'does not record an onboarding progress action'
+        context 'when CustomersDot is unavailable' do
+          before do
+            allow(Gitlab::SubscriptionPortal::Client)
+              .to receive(:generate_trial)
+              .and_return(success: false, data: { errors: ['some error'] }, status: 503, unavailable: true)
+          end
+
+          it 'passes the status and outage marker on' do
+            expect(execute.payload).to eq(cdot_status: 503, cdot_unavailable: true)
+          end
+        end
+      end
+    end
+
+    context 'when the params break the trial request contract' do
+      let(:trial_user_information) { super().except(:sync_to_gl).merge(unknown_param: true) }
+      let(:message) do
+        'Params do not match the CustomersDot trial request contract: ' \
+          'object at `/trial_user` is missing required properties: sync_to_gl; ' \
+          'object property at `/trial_user/unknown_param` is a disallowed additional property'
+      end
+
+      it 'raises in development and test without calling CustomersDot' do
+        expect(Gitlab::SubscriptionPortal::Client).not_to receive(:generate_trial)
+
+        expect { execute }.to raise_error(GitlabSubscriptions::PortalRequestParams::ViolationError, message)
+      end
+
+      it 'reports the violations and still applies the trial in production' do
+        allow(Gitlab::ErrorTracking).to receive(:should_raise_for_dev?).and_return(false)
+        expect(Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception).with(
+          an_instance_of(GitlabSubscriptions::PortalRequestParams::ViolationError)
+            .and(having_attributes(message: message)),
+          contract: :trial
+        ).and_call_original
+        allow_trial_creation(namespace, trial_user_information)
+
+        expect(execute).to be_success
       end
     end
 
@@ -164,6 +199,88 @@ RSpec.describe GitlabSubscriptions::Trials::ApplyTrialService, :saas, :use_clean
           expect(execute).to be_error.and have_attributes(message: /Not valid to generate a trial/)
         end
       end
+    end
+  end
+
+  describe 'group_page_retrial_card retrial_started tracking', :experiment do
+    subject(:execute) { described_class.new(**apply_trial_params).execute }
+
+    let(:trial_success) { true }
+
+    before do
+      allow(Gitlab::SubscriptionPortal::Client).to receive(:generate_trial).and_return(success: trial_success)
+    end
+
+    shared_examples 'does not track retrial_started' do
+      it 'does not track retrial_started' do
+        execute
+
+        expect_no_snowplow_event(
+          category: 'group_page_retrial_card', action: :retrial_started, namespace: anything, context: anything
+        )
+      end
+    end
+
+    def expect_retrial_started(variant)
+      expect_snowplow_event(
+        category: 'group_page_retrial_card',
+        action: :retrial_started,
+        namespace: namespace,
+        context: [{
+          schema: 'iglu:com.gitlab/gitlab_experiment/jsonschema/1-0-3',
+          data: a_hash_including(experiment: 'group_page_retrial_card', variant: variant.to_s)
+        }]
+      )
+    end
+
+    context 'when the trial is applied to an assigned group' do
+      where(:variant) { %i[candidate control] }
+
+      with_them do
+        before do
+          stub_experiments(group_page_retrial_card: { variant: variant, assigned: true })
+        end
+
+        it 'tracks retrial_started for the assigned variant' do
+          expect(execute).to be_success
+
+          expect_retrial_started(variant)
+        end
+      end
+    end
+
+    context 'with a real cached assignment', :clean_gitlab_redis_shared_state do
+      before do
+        stub_feature_flags(group_page_retrial_card: true)
+        allow(Gitlab::Experiment::Configuration).to receive(:cache).and_call_original
+        experiment(:group_page_retrial_card, namespace: namespace).cache.delete
+      end
+
+      context 'when the group page assigned the group' do
+        before do
+          experiment(:group_page_retrial_card, namespace: Group.find(namespace.id)).run(:candidate)
+        end
+
+        it 'tracks retrial_started with the cached variant' do
+          expect(execute).to be_success
+
+          expect_retrial_started(:candidate)
+        end
+      end
+
+      context 'when the group was never assigned' do
+        it_behaves_like 'does not track retrial_started'
+      end
+    end
+
+    context 'when the trial is not applied' do
+      let(:trial_success) { false }
+
+      before do
+        stub_experiments(group_page_retrial_card: { variant: :candidate, assigned: true })
+      end
+
+      it_behaves_like 'does not track retrial_started'
     end
   end
 
@@ -213,6 +330,6 @@ RSpec.describe GitlabSubscriptions::Trials::ApplyTrialService, :saas, :use_clean
 
   def allow_trial_creation(_namespace, trial_user)
     allow(Gitlab::SubscriptionPortal::Client)
-      .to receive(:generate_trial).with(uid: user.id, trial_user: trial_user).and_return(success: true)
+      .to receive(:generate_trial).with({ uid: user.id, trial_user: trial_user }).and_return(success: true)
   end
 end

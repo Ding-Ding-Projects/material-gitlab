@@ -25,10 +25,10 @@ RSpec.describe 'compliance_management/compliance_framework/_compliance_framework
 
     it 'renders the #js-compliance-info element with project dashboard path' do
       render('compliance_management/compliance_framework/compliance_frameworks_info', project: project)
-      expect(rendered).to have_selector('#js-compliance-info')
-      expect(rendered).to have_selector("[data-project-path='#{project.full_path}']")
-      expect(rendered).to have_selector("[data-compliance-center-path='#{compliance_center_path(project)}']")
-      expect(rendered).to have_selector("[data-can-view-dashboard='true']")
+      expect(rendered).to have_css('#js-compliance-info')
+      expect(rendered).to have_css("[data-project-path='#{project.full_path}']")
+      expect(rendered).to have_css("[data-compliance-center-path='#{compliance_center_path(project)}']")
+      expect(rendered).to have_css("[data-can-view-dashboard='true']")
     end
   end
 
@@ -39,10 +39,10 @@ RSpec.describe 'compliance_management/compliance_framework/_compliance_framework
 
     it 'renders the #js-compliance-info element with group dashboard path' do
       render('compliance_management/compliance_framework/compliance_frameworks_info', project: project)
-      expect(rendered).to have_selector('#js-compliance-info')
-      expect(rendered).to have_selector("[data-project-path='#{project.full_path}']")
-      expect(rendered).to have_selector("[data-compliance-center-path*='#{project.root_ancestor.full_path}']")
-      expect(rendered).to have_selector("[data-can-view-dashboard='true']")
+      expect(rendered).to have_css('#js-compliance-info')
+      expect(rendered).to have_css("[data-project-path='#{project.full_path}']")
+      expect(rendered).to have_css("[data-compliance-center-path*='#{project.root_ancestor.full_path}']")
+      expect(rendered).to have_css("[data-can-view-dashboard='true']")
     end
   end
 
@@ -53,10 +53,10 @@ RSpec.describe 'compliance_management/compliance_framework/_compliance_framework
 
     it 'renders the #js-compliance-info element with project dashboard path' do
       render('compliance_management/compliance_framework/compliance_frameworks_info', project: project)
-      expect(rendered).to have_selector('#js-compliance-info')
-      expect(rendered).to have_selector("[data-project-path='#{project.full_path}']")
-      expect(rendered).to have_selector("[data-compliance-center-path='#{compliance_center_path(project)}']")
-      expect(rendered).to have_selector("[data-can-view-dashboard='true']")
+      expect(rendered).to have_css('#js-compliance-info')
+      expect(rendered).to have_css("[data-project-path='#{project.full_path}']")
+      expect(rendered).to have_css("[data-compliance-center-path='#{compliance_center_path(project)}']")
+      expect(rendered).to have_css("[data-can-view-dashboard='true']")
     end
   end
 
@@ -67,9 +67,9 @@ RSpec.describe 'compliance_management/compliance_framework/_compliance_framework
 
     it 'renders the #js-compliance-info element without dashboard access' do
       render('compliance_management/compliance_framework/compliance_frameworks_info', project: project)
-      expect(rendered).to have_selector('#js-compliance-info')
-      expect(rendered).to have_selector("[data-project-path='#{project.full_path}']")
-      expect(rendered).to have_selector("[data-can-view-dashboard='false']")
+      expect(rendered).to have_css('#js-compliance-info')
+      expect(rendered).to have_css("[data-project-path='#{project.full_path}']")
+      expect(rendered).to have_css("[data-can-view-dashboard='false']")
     end
   end
 
@@ -81,7 +81,7 @@ RSpec.describe 'compliance_management/compliance_framework/_compliance_framework
     it 'does not render the #js-compliance-info element' do
       render('compliance_management/compliance_framework/compliance_frameworks_info', project: project)
 
-      expect(rendered).not_to have_selector('#js-compliance-info')
+      expect(rendered).to have_no_css('#js-compliance-info')
     end
   end
 
@@ -91,13 +91,15 @@ RSpec.describe 'compliance_management/compliance_framework/_compliance_framework
     let(:can_view_group_dashboard) { false }
 
     before do
+      stub_licensed_features(custom_compliance_frameworks: true)
       allow(project).to receive(:compliance_framework_settings).and_return([])
+      allow(view).to receive(:show_compliance_frameworks_info?).and_call_original
     end
 
     it 'does not render any compliance frameworks info' do
       render('compliance_management/compliance_framework/compliance_frameworks_info', project: project)
 
-      expect(rendered).not_to have_selector('[data-testid="compliance-frameworks-info"]')
+      expect(rendered).to have_no_css('#js-compliance-info')
     end
   end
 end

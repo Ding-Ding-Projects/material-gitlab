@@ -3,6 +3,8 @@
 module Security
   module SecurityOrchestrationPolicies
     class SyncPoliciesService
+      include Gitlab::Utils::StrongMemoize
+
       def initialize(configuration:, params: {})
         @configuration = configuration
         @params = params
@@ -22,29 +24,44 @@ module Security
 
         update_experiments_configuration!
 
-        unless force_resync? || configuration.policies_changed?
+        unless full_sync? || configuration.policies_changed?
           update_configuration_timestamp!
           return
         end
 
-        configuration.delete_all_schedules
-        configuration.active_scan_execution_policies.each_with_index do |policy, policy_index|
-          Security::SecurityOrchestrationPolicies::ProcessRuleService
-            .new(policy_configuration: configuration, policy_index: policy_index, policy: policy)
-            .execute
-        end
+        rebuild_rule_schedules if rebuild_rule_schedules?
 
         update_configuration_timestamp!
 
-        Security::PersistSecurityPoliciesWorker.perform_async(configuration.id, { 'force_resync' => force_resync? })
+        Security::PersistSecurityPoliciesWorker.perform_async(configuration.id, SyncReason.to_params(sync_reason))
       end
 
       private
 
       attr_reader :configuration, :params
 
-      def force_resync?
-        params[:force_resync] || false
+      def rebuild_rule_schedules
+        configuration.delete_all_schedules
+        configuration.active_scan_execution_policies.each_with_index do |policy, policy_index|
+          Security::SecurityOrchestrationPolicies::ProcessRuleService
+            .new(policy_configuration: configuration, policy_index: policy_index, policy: policy)
+            .execute
+        end
+      end
+
+      # Rebuilding cascades to per-project schedules, so keep them when only other policy types changed.
+      # `rule_schedules.none?` is needed because the sync after invalid YAML deleted all schedules.
+      def rebuild_rule_schedules?
+        full_sync? || configuration.rule_schedules.none? || configuration.scan_execution_policies_changed?
+      end
+
+      def sync_reason
+        Security::SecurityOrchestrationPolicies::SyncReason.from_params(params)
+      end
+      strong_memoize_attr :sync_reason
+
+      def full_sync?
+        sync_reason == :force_resync || sync_reason == :configuration_assigned
       end
 
       def update_experiments_configuration!

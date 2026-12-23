@@ -1,7 +1,7 @@
 ---
 stage: AI Platform
 group: AI Model Services
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Host your own AI Gateway and language models.
 title: Self-hosted models
 ---
@@ -37,7 +37,7 @@ You can use self-hosted models with different deployment options.
 
 ### GitLab Duo Agent Platform
 
-Use GitLab Duo Agent Platform Self-Hosted for on-premise models or private cloud-hosted models in the GitLab Duo Agent Platform.
+Use GitLab Duo Agent Platform Self-Hosted for on-premises models or private cloud-hosted models in the GitLab Duo Agent Platform.
 
 For customers with an offline license, billing uses an Enterprise License Agreement for GitLab Duo, and you must have the [GitLab Duo Agent Platform Self-Hosted](../../subscriptions/subscription-add-ons.md#gitlab-duo-agent-platform-self-hosted) add-on.
 
@@ -48,7 +48,7 @@ For customers with an online license, billing is [usage based](../../subscriptio
 GitLab Duo Self-Hosted is for customers with GitLab Duo Enterprise who are using GitLab Duo
 features. You can use:
 
-- On-premise models or private cloud-hosted models
+- On-premises models or private cloud-hosted models
 - GitLab-managed models in a hybrid deployment
 
 This option uses seat-based pricing.
@@ -98,11 +98,9 @@ For more information, see [offline deployment](offline_deployment.md).
 |-----------|----------|------|---------|
 | CustomersDot | `customers.gitlab.com` | `443` | Keep license and subscription information in sync. |
 | Cloud AI Gateway | `cloud.gitlab.com` | `443` | Perform usage quota checks for Agent Platform features. |
-| Cloud GitLab Duo Workflow Service <sup>1</sup> | `duo-workflow-svc.runway.gitlab.net` | `443` | Send usage billing metadata for GitLab Duo Agent Platform features. |
+| Cloud GitLab Duo Workflow Service[^requires-http2] | `duo-workflow-svc.runway.gitlab.net` | `443` | Send usage billing metadata for GitLab Duo Agent Platform features. |
 
-**Footnotes**:
-
-1. Requires HTTP/2
+[^requires-http2]: Requires HTTP/2
 
 Only billing metadata is sent to these components. Prompts, code inputs, and model responses
 do not leave your network.
@@ -140,7 +138,7 @@ GitLab does not capture which model or model provider the customer uses.
 After you choose a product option, configure how your AI Gateway connects to LLMs:
 
 - **Self-hosted AI Gateway and LLMs**: Use your own AI Gateway and models for full control over your AI infrastructure.
-- **Hybrid AI Gateway and model configuration**: For each feature, use either your self-hosted AI Gateway with self-hosted models, or the GitLab.com AI Gateway with GitLab-managed models.
+- **Hybrid AI Gateway and model configuration**: For each feature, use either your self-hosted AI Gateway with self-hosted models, or the GitLab.com AI Gateway with GitLab-managed models. GitLab-managed models are not available with an offline license.
 - **GitLab.com AI Gateway with default GitLab external vendor LLMs**: Use GitLab managed AI infrastructure.
 
 | Configuration               | Self-hosted AI Gateway                                                                    | Hybrid AI Gateway and model configuration                                                                                                        | GitLab.com AI Gateway                    |
@@ -157,7 +155,7 @@ In a fully self-hosted configuration, you deploy your own AI Gateway and use onl
 > [!note]
 > This configuration only includes models configured through your self-hosted AI Gateway. If you use [GitLab-managed models](configure_duo_features.md#select-a-gitlab-managed-model-for-a-feature) for any features, those features connect to the GitLab-hosted AI Gateway instead of your self-hosted gateway, making it a hybrid configuration rather than fully self-hosted.
 
-While you deploy your own AI Gateway, you can still use cloud-based LLM services like [AWS Bedrock](https://aws.amazon.com/bedrock/) or [Azure OpenAI](https://azure.microsoft.com/en-us/products/ai-services/openai-service) as your model backend and they will continue to connect through your self-hosted AI Gateway.
+While you deploy your own AI Gateway, you can still use cloud-based LLM services like [AWS Bedrock](https://aws.amazon.com/bedrock/) or [Azure OpenAI](https://azure.microsoft.com/en-us/products/ai-foundry/models/openai/) as your model backend and they will continue to connect through your self-hosted AI Gateway.
 
 If you have an offline environment with physical barriers or security policies that prevent or limit internet access, and comprehensive LLM controls, you should use this fully self-hosted configuration.
 
@@ -221,10 +219,10 @@ integrates with external vendor LLM providers, including:
 
 - [Anthropic](https://www.anthropic.com/)
 - [Fireworks AI](https://fireworks.ai/)
-- [Google Vertex](https://cloud.google.com/vertex-ai/)
+- [Gemini Enterprise Agent Platform](https://cloud.google.com/products/gemini-enterprise-agent-platform)
 
 These LLMs communicate through the GitLab Cloud Connector,
-offering a ready-to-use AI solution without the need for on-premise infrastructure.
+offering a ready-to-use AI solution without the need for on-premises infrastructure.
 
 For more information, see the [GitLab.com AI Gateway configuration diagram](configuration_types.md#gitlabcom-ai-gateway).
 
@@ -241,14 +239,14 @@ If you have an offline license, you can set up fully private infrastructure:
    - Check the [supported models and hardware requirements](supported_models_and_hardware_requirements.md)
      to confirm your model and hardware choices.
 
-1. [Install the AI Gateway](../../install/install_ai_gateway.md) to access GitLab Duo features.
+1. Install a [self-hosted AI Gateway](../../install/install_ai_gateway.md) to access GitLab Duo features.
 1. [Configure your GitLab instance](configure_duo_features.md) to use self-hosted models.
 1. [Enable logging](logging.md) to track and manage your system's performance.
 
 ## Related topics
 
 - [Troubleshooting](troubleshooting.md)
-- [Install the GitLab AI Gateway](../../install/install_ai_gateway.md)
+- [Self-hosted AI Gateway](../../install/install_ai_gateway.md)
 - [Supported models](supported_models_and_hardware_requirements.md)
 - [Supported platforms](supported_llm_serving_platforms.md)
 - [Tutorial: AWS Bedrock BYOM deployment guide](../../solutions/integrations/aws_bedrock_byom.md)

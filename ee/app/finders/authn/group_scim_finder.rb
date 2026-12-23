@@ -2,8 +2,6 @@
 
 module Authn
   class GroupScimFinder
-    include ::Gitlab::Utils::StrongMemoize
-
     attr_reader :group, :saml_provider
 
     UnsupportedFilter = Class.new(StandardError)

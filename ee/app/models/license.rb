@@ -17,7 +17,7 @@ class License < ApplicationRecord
   ALLOWED_PERCENTAGE_OF_USERS_OVERAGE = (10 / 100.0)
 
   NOTIFICATION_DAYS_BEFORE_TRIAL_EXPIRY = 1.week
-  ADMIN_NOTIFICATION_DAYS_BEFORE_EXPIRY = 15.days
+  ADMIN_NOTIFICATION_DAYS_BEFORE_EXPIRY = 30.days
   GRACE_PERIOD = 2.weeks
 
   EE_ALL_PLANS = [STARTER_PLAN, PREMIUM_PLAN, ULTIMATE_PLAN].freeze
@@ -33,6 +33,7 @@ class License < ApplicationRecord
   # is an expired license but we still want to be able to create it to reflect that the license is not active anymore.
   # That is why we skip the validation on this specific case.
   validate :not_expired, if: :new_record?, unless: :subscription_cancelled?
+  validate :not_replacing_credits_only_license, if: [:new_record?, :trial?]
 
   before_validation :reset_license, if: :data_changed?
 
@@ -46,11 +47,20 @@ class License < ApplicationRecord
   scope :last_hundred, -> { recent.limit(100) }
 
   CACHE_KEY = :current_license
+  # Short, so that a license uploaded through another process is seen soon.
+  NO_LICENSE_CACHE_TTL = 10.seconds
 
   class << self
     def current
       Gitlab::SafeRequestStore.fetch(:current_license) do
-        cache.fetch(CACHE_KEY, as: License, expires_in: 1.minute) { load_license }
+        cached = cache.read(CACHE_KEY, License)
+
+        # false marks a missing license; the JSON cache treats nil as a miss.
+        next cached || nil unless cached.nil?
+
+        license = load_license
+        cache.write(CACHE_KEY, license || false, expires_in: license ? 1.minute : NO_LICENSE_CACHE_TTL)
+        license
       end
     end
 
@@ -83,7 +93,7 @@ class License < ApplicationRecord
     end
 
     def load_license
-      return unless self.table_exists?
+      return unless table_exists?
 
       last_hundred = self.last_hundred
 
@@ -184,7 +194,7 @@ class License < ApplicationRecord
     private
 
     def load_future_dated
-      self.last_hundred.find { |license| license.valid? && license.future_dated? }
+      last_hundred.find { |license| license.valid? && license.future_dated? }
     end
   end
 
@@ -218,8 +228,12 @@ class License < ApplicationRecord
     false
   end
 
+  def trial_expired?
+    !!(trial? && expired?)
+  end
+
   def data_filename
-    company_name = self.licensee_company || self.licensee.each_value.first
+    company_name = licensee_company || licensee.each_value.first
     clean_company_name = company_name.gsub(/[^A-Za-z0-9]/, "")
     "#{clean_company_name}.gitlab-license"
   end
@@ -244,18 +258,18 @@ class License < ApplicationRecord
   alias_method :checksum, :sha256
 
   def license
-    return unless self.data
+    return unless data
 
     @license ||=
       begin
-        Gitlab::License.import(self.data)
+        Gitlab::License.import(data)
       rescue Gitlab::License::ImportError
         nil
       end
   end
 
   def license?
-    self.license && self.license.valid?
+    license && license.valid?
   end
 
   def method_missing(method_name, *arguments, &block)
@@ -304,7 +318,9 @@ class License < ApplicationRecord
   end
 
   def feature_available?(feature)
-    true
+    return false if trial_expired?
+
+    features.include?(feature)
   end
 
   def license_id
@@ -390,7 +406,7 @@ class License < ApplicationRecord
     return unless license.restrictions[:trial]
     return if license.expires_at.nil?
 
-    settings = ApplicationSetting.current
+    settings = ApplicationSetting.current_without_cache
     return if settings.nil?
     return if settings.license_trial_ends_on.present?
 
@@ -409,8 +425,19 @@ class License < ApplicationRecord
     )
   end
 
+  def schedule_add_on_purchases_provisioning
+    return if online_cloud_license?
+
+    ::GitlabSubscriptions::AddOnPurchases::OfflineCloudLicenseProvisionWorker.perform_async
+  end
+
   def paid?
     [License::STARTER_PLAN, License::PREMIUM_PLAN, License::ULTIMATE_PLAN].include?(plan)
+  end
+
+  # Purchased GitLab Credits with no Premium or Ultimate, and not a trial.
+  def credits_only?
+    !trial? && !paid? && GitlabSubscriptions::AddOnPurchase.purchased_gitlab_credits_exist?(:instance)
   end
 
   def active?
@@ -530,7 +557,7 @@ class License < ApplicationRecord
                       _('The license key is invalid. Make sure it is exactly as you received it from GitLab Inc.')
                     end
 
-    self.errors.add(:base, error_message)
+    errors.add(:base, error_message)
   end
 
   # This method, `previous_started_at` and `previous_expired_at` are
@@ -606,7 +633,7 @@ class License < ApplicationRecord
       message << "but you need one for #{expected_trueup_qty} #{'user'.pluralize(expected_trueup_qty)}."
       message << "Please contact sales at https://about.gitlab.com/sales/"
 
-      self.errors.add(:base, :check_trueup, message: message.join(' '))
+      errors.add(:base, :check_trueup, message: message.join(' '))
     end
   end
 
@@ -631,13 +658,23 @@ class License < ApplicationRecord
     message << "Please add a license for at least"
     message << "#{number_with_delimiter(user_count)} #{'user'.pluralize(user_count)} or contact sales at https://about.gitlab.com/sales/"
 
-    self.errors.add(:base, type, message: message.join(' '))
+    errors.add(:base, type, message: message.join(' '))
   end
 
   def not_expired
-    return unless self.license? && self.expired?
+    return unless license? && expired?
 
-    self.errors.add(:base, _('This license has already expired.'))
+    errors.add(:base, _('This license has already expired.'))
+  end
+
+  # A trial would become the current license and expire the paid GitLab Credits add-on.
+  def not_replacing_credits_only_license
+    return unless self.class.current&.credits_only?
+
+    errors.add(
+      :base,
+      s_("SuperSonics|Trial licenses can't be added to an instance with a GitLab Credits subscription.")
+    )
   end
 
   def starts_at_for_historical_data

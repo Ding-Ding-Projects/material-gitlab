@@ -22,7 +22,8 @@ module Ai
           return error_source_is_current_latest if source_version == current_latest_version
 
           Ai::Catalog::Item.transaction do
-            version_to_deprecate = current_latest_version
+            item.lock!
+            version_to_deprecate = item.latest_released_version_with_fallback
             build_restored_version
             deprecate_version!(version_to_deprecate) if deprecate_current
             save_item!

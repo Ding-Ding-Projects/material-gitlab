@@ -6,9 +6,9 @@ RSpec.describe Projects::Topic, feature_category: :groups_and_projects do
   let_it_be(:organization) { create(:organization) }
   let_it_be_with_reload(:topic) { create(:topic, name: 'topic', organization: organization) }
 
-  subject { topic }
+  subject(:topic_record) { topic }
 
-  it { expect(subject).to be_valid }
+  it { expect(topic_record).to be_valid }
 
   describe 'modules' do
     subject { described_class }

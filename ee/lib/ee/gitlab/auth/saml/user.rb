@@ -41,8 +41,27 @@ module EE
           protected
 
           def block_user(user, reason)
-            user.system_block
+            blocked = user.system_block
+
             log_user_changes(user, 'SAML', "#{reason}, blocking")
+            log_audit_event_for_block(user, reason) if blocked
+          end
+
+          def log_audit_event_for_block(user, reason)
+            ::Gitlab::Audit::Auditor.audit(
+              name: 'user_blocked_by_saml_required_group',
+              message: 'Blocked user by SAML required group',
+              author: ::Gitlab::Audit::UnauthenticatedAuthor.new(name: '(System)'),
+              scope: user,
+              target: user,
+              target_details: user.username,
+              additional_details: {
+                system_event: true,
+                reason: reason,
+                provider: auth_hash.provider,
+                extern_uid: auth_hash.uid
+              }
+            )
           end
 
           def unblock_user(user, reason)

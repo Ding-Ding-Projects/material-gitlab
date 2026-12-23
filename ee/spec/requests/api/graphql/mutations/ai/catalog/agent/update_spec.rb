@@ -2,7 +2,8 @@
 
 require 'spec_helper'
 
-RSpec.describe Mutations::Ai::Catalog::Agent::Update, feature_category: :workflow_catalog do
+RSpec.describe Mutations::Ai::Catalog::Agent::Update, :clean_gitlab_redis_rate_limiting,
+  feature_category: :ai_catalog_curation do
   include Ai::Catalog::TestHelpers
   include GraphqlHelpers
 
@@ -121,6 +122,16 @@ RSpec.describe Mutations::Ai::Catalog::Agent::Update, feature_category: :workflo
   end
 
   context 'when update succeeds', :freeze_time do
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :update_ai_catalog_agent do
+      let(:user) { maintainer }
+      let(:boundary_object) { project }
+      # `tools` is included on purpose: it loads BuiltInTool objects, and
+      # BuiltInToolType skips granular token authorization because its parents
+      # authorize.
+      let(:authz_mutation) { graphql_mutation(:ai_catalog_agent_update, params, 'errors') }
+      let(:request) { post_graphql_mutation(authz_mutation, token: { personal_access_token: pat }) }
+    end
+
     it 'updates the agent and its latest version, and returns a success response' do
       execute
 
@@ -175,6 +186,24 @@ RSpec.describe Mutations::Ai::Catalog::Agent::Update, feature_category: :workflo
       )
       expect(graphql_dig_at(mutation_response, :item, :latest_version)).to match(
         a_graphql_entity_for(agent.latest_version)
+      )
+    end
+  end
+
+  context 'when more MCP servers than the limit are given' do
+    let_it_be(:mcp_server) { create(:ai_catalog_mcp_server) }
+
+    let(:params) do
+      super().merge(
+        mcp_servers: Array.new(::Ai::Catalog::ItemVersion::MCP_SERVERS_LIMIT + 1) { global_id_of(mcp_server) }
+      )
+    end
+
+    it 'returns the validation error and updates nothing' do
+      expect { execute }.not_to change { latest_version.reload.attributes }
+
+      expect(graphql_errors.first['message']).to include(
+        "is too long (maximum is #{::Ai::Catalog::ItemVersion::MCP_SERVERS_LIMIT})"
       )
     end
   end
@@ -254,5 +283,9 @@ RSpec.describe Mutations::Ai::Catalog::Agent::Update, feature_category: :workflo
   it_behaves_like 'an AI catalog update mutation with a visibility argument' do
     let(:mutation_name) { :ai_catalog_agent_update }
     let(:visibility_item) { agent }
+  end
+
+  it_behaves_like 'an AI Catalog save rate limited mutation', :ai_catalog_agent_update, :item do
+    let(:service_class) { ::Ai::Catalog::Agents::UpdateService }
   end
 end

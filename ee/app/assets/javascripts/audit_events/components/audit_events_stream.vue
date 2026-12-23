@@ -182,10 +182,6 @@ export default {
   },
   i18n: {
     ADD_STREAM,
-    ADD_HTTP,
-    ADD_GCP_LOGGING,
-    ADD_AMAZON_S3,
-    FETCHING_ERROR,
     streamsLabel,
   },
   DESTINATION_TYPE_HTTP,

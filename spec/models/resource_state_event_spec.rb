@@ -2,11 +2,11 @@
 
 require 'spec_helper'
 
-RSpec.describe ResourceStateEvent, feature_category: :team_planning, type: :model do
-  subject { build(:resource_state_event, issue: issue) }
+RSpec.describe ResourceStateEvent, feature_category: :team_planning do
+  subject(:resource_state_event) { build(:resource_state_event, issue: issue) }
 
   let_it_be(:group) { create(:group) }
-  let_it_be_with_reload(:merge_request) { create(:merge_request) }
+  let_it_be_with_reload(:merge_request) { create(:merge_request, :skip_diff_creation) }
   let_it_be_with_reload(:project) { merge_request.target_project }
   let_it_be_with_reload(:issue) { create(:issue, project: project) }
 
@@ -19,32 +19,32 @@ RSpec.describe ResourceStateEvent, feature_category: :team_planning, type: :mode
   describe 'validations' do
     describe 'Issuable validation' do
       it 'is valid if an issue is set' do
-        subject.attributes = { issue: issue, merge_request: nil }
+        resource_state_event.attributes = { issue: issue, merge_request: nil }
 
-        expect(subject).to be_valid
+        expect(resource_state_event).to be_valid
       end
 
       it 'is valid if a merge request is set' do
-        subject.attributes = { issue: nil, merge_request: merge_request }
+        resource_state_event.attributes = { issue: nil, merge_request: merge_request }
 
-        expect(subject).to be_valid
+        expect(resource_state_event).to be_valid
       end
 
       it 'is invalid if both issue and merge request are set' do
-        subject.attributes = { issue: issue, merge_request: merge_request }
+        resource_state_event.attributes = { issue: issue, merge_request: merge_request }
 
-        expect(subject).not_to be_valid
+        expect(resource_state_event).not_to be_valid
       end
 
       it 'is invalid if there is no issuable set' do
-        subject.attributes = { issue: nil, merge_request: nil }
+        resource_state_event.attributes = { issue: nil, merge_request: nil }
 
-        expect(subject).not_to be_valid
+        expect(resource_state_event).not_to be_valid
       end
     end
   end
 
-  context 'callbacks' do
+  context 'for callbacks' do
     describe 'ensure_namespace_id' do
       context 'when state_event belongs to a project issue' do
         let(:state_event) { described_class.new(issue: issue) }
@@ -85,19 +85,24 @@ RSpec.describe ResourceStateEvent, feature_category: :team_planning, type: :mode
     end
   end
 
-  describe '.merged_with_no_event_source', feature_category: :code_review_workflow do
-    let!(:merged_event) { create(:resource_state_event, merge_request: merge_request, state: :merged) }
-
-    before do
-      create(:resource_state_event, merge_request: merge_request, state: :closed)
+  describe '.merged_with_event_source', feature_category: :code_review_workflow do
+    let!(:merged_from_merge_request) do
       create(:resource_state_event, merge_request: merge_request, state: :merged, source_merge_request: merge_request)
+    end
+
+    let!(:merged_from_commit) do
       create(:resource_state_event, merge_request: merge_request, state: :merged, source_commit: 'abcd1234')
     end
 
-    subject { described_class.merged_with_no_event_source }
+    before do
+      create(:resource_state_event, merge_request: merge_request, state: :closed, source_commit: 'abcd1234')
+      create(:resource_state_event, merge_request: merge_request, state: :merged)
+    end
+
+    subject(:events) { described_class.merged_with_event_source }
 
     it 'returns expected events' do
-      expect(subject).to contain_exactly(merged_event)
+      expect(events).to contain_exactly(merged_from_merge_request, merged_from_commit)
     end
   end
 end

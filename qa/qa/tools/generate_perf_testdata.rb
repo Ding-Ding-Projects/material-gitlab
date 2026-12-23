@@ -201,7 +201,7 @@ module QA
         create_a_new_file_api_req(file_name, branch_name, project_path, "Initial commit for new file", "Initial file content")
         create_mr_response = create_a_merge_request_api_req(project_path, branch_name, Runtime::Env.default_branch, "MR with many commits-#{SecureRandom.hex(8)}")
         @urls[:mr_with_many_commits] = JSON.parse(create_mr_response.body)["web_url"]
-        100.times do |i|
+        100.times do |_i|
           update_file_api_req(file_name, branch_name, project_path, Faker::Lorem.sentences(5).join(" "), Faker::Lorem.sentences(500).join("\n"))
         end
         puts "Using branch: #{branch_name}, created an MR with many commits: #{@urls[:mr_with_many_commits]}"
@@ -291,7 +291,9 @@ module QA
 
       def call_api(expected_response_code: 200)
         response = yield
-        raise "API call failed with response code: #{response.code} and body: #{response.body}" unless response.code == expected_response_code
+        unless response.code == expected_response_code
+          raise "API call failed with response code: #{response.code} and body: #{response.body}"
+        end
 
         response
       end

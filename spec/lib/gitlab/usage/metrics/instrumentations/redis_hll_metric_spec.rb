@@ -38,7 +38,7 @@ RSpec.describe Gitlab::Usage::Metrics::Instrumentations::RedisHLLMetric, :clean_
       Gitlab::UsageDataCounters::HLLRedisCounter.track_event(:g_project_management_issue_iteration_changed, values: 3, time: 2.weeks.ago, property_name: 'label')
     end
 
-    it_behaves_like 'a correct instrumented metric value', { time_frame: '28d', events: [name: 'g_project_management_issue_iteration_changed', unique: 'user.id'] }
+    it_behaves_like 'a correct instrumented metric value', { time_frame: '28d', events: [{ name: 'g_project_management_issue_iteration_changed', unique: 'user.id' }] }
 
     context "with events having different `unique` values" do
       let(:expected_value) { 3 }
@@ -58,14 +58,14 @@ RSpec.describe Gitlab::Usage::Metrics::Instrumentations::RedisHLLMetric, :clean_
     end
 
     context "with options attributes also defined" do
-      it_behaves_like 'a correct instrumented metric value', { time_frame: '28d', options: { events: ['i_quickactions_award'] }, events: [name: 'g_project_management_issue_iteration_changed', unique: 'user.id'] }
+      it_behaves_like 'a correct instrumented metric value', { time_frame: '28d', options: { events: ['i_quickactions_award'] }, events: [{ name: 'g_project_management_issue_iteration_changed', unique: 'user.id' }] }
     end
 
     context 'with property_name excluding ".id"' do
       let(:expected_value) { 1 }
 
       it_behaves_like 'a correct instrumented metric value',
-        { time_frame: '28d', events: [name: 'g_project_management_issue_iteration_changed', unique: 'label'] }
+        { time_frame: '28d', events: [{ name: 'g_project_management_issue_iteration_changed', unique: 'label' }] }
     end
   end
 
@@ -76,7 +76,7 @@ RSpec.describe Gitlab::Usage::Metrics::Instrumentations::RedisHLLMetric, :clean_
       subject { Class.new(described_class).new(time_frame: nil, options: options) }
 
       it 'returns default availability' do
-        expect(subject.available?).to eq(true)
+        expect(subject.available?).to be(true)
       end
     end
 
@@ -88,7 +88,7 @@ RSpec.describe Gitlab::Usage::Metrics::Instrumentations::RedisHLLMetric, :clean_
       end
 
       it 'returns defined availability' do
-        expect(subject.available?).to eq(false)
+        expect(subject.available?).to be(false)
       end
     end
   end

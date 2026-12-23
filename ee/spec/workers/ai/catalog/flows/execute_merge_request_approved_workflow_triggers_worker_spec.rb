@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::Catalog::Flows::ExecuteMergeRequestApprovedWorkflowTriggersWorker, feature_category: :code_suggestions do
+RSpec.describe Ai::Catalog::Flows::ExecuteMergeRequestApprovedWorkflowTriggersWorker, feature_category: :dap_triggers do
   let_it_be(:user) { create(:user) }
   let_it_be(:project) { create(:project) }
   let_it_be(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
@@ -63,18 +63,45 @@ RSpec.describe Ai::Catalog::Flows::ExecuteMergeRequestApprovedWorkflowTriggersWo
   end
 
   it_behaves_like 'subscribes to event'
-  it_behaves_like 'a cloud events flow trigger worker'
+  it_behaves_like 'a cloud events flow trigger worker' do
+    # Ai::MergeRequestFlowTriggerFilterData adds the merge request fields.
+    let(:filter_data) do
+      { 'action' => 'approved', 'created_by_flow' => false, 'draft' => false, 'closes_blocking_work_item' => false }
+    end
+  end
 
   describe '#handle_event' do
     subject(:handle_event) { described_class.new.handle_event(cloud_event) }
 
     let(:run_service) { instance_double(Ai::FlowTriggers::RunService) }
-    let(:filter_evaluator) { instance_double(Ai::FlowTriggers::FilterEvaluator, allowed?: true) }
+    let(:filter_evaluator) { instance_double(Ai::FlowTriggers::FilterEvaluator, rejection_reason: nil) }
 
     before do
       allow(Ai::FlowTriggers::FilterEvaluator).to receive(:new).and_return(filter_evaluator)
       allow(Ai::FlowTriggers::RunService).to receive(:new).and_return(run_service)
       allow(run_service).to receive(:execute)
+    end
+
+    context 'when the project has no trigger for merge request events' do
+      let_it_be(:other_project) { create(:project) }
+      let_it_be(:other_merge_request) do
+        create(:merge_request, source_project: other_project, target_project: other_project)
+      end
+
+      let(:cloud_event) do
+        MergeRequests::ApprovedCloudEvent.build(
+          merge_request: other_merge_request,
+          current_user: user,
+          approval: instance_double(Approval, created_at: approved_at)
+        )
+      end
+
+      it 'returns before computing the approval state', :aggregate_failures do
+        expect(approval_state).not_to receive(:approved?)
+        expect(run_service).not_to receive(:execute)
+
+        handle_event
+      end
     end
 
     context 'with approval-threshold checks' do

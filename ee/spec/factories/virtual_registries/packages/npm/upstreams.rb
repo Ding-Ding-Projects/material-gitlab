@@ -6,7 +6,7 @@ FactoryBot.define do
     description { 'description' }
     sequence(:url) { |n| "https://gitlab.com/npm/#{n}" }
     auth_token { 'token' }
-    registries { [association(:virtual_registries_packages_npm_registry)] }
+    registries { [association(:virtual_registries_packages_npm_registry, **@overrides.slice(:group).compact)] }
     group { registries.first.group }
     cache_validity_hours { 24 }
     metadata_cache_validity_hours { 24 }

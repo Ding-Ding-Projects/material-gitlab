@@ -4,14 +4,18 @@ module Ai
   module FlowTriggers
     class CreateNoteService
       include ::Ai::Catalog::Loggable
+      include ::Ai::DuoWorkflows::Concerns::LinkArtifact
+      include ::Gitlab::Utils::StrongMemoize
 
-      attr_reader :project, :resource, :author, :discussion
+      attr_reader :project, :resource, :author, :discussion, :session_user, :link_type
 
-      def initialize(project:, resource:, author:, discussion: nil)
+      def initialize(project:, resource:, author:, discussion: nil, session_user: nil, link_type: :created)
         @project = project
         @resource = resource
         @author = author
         @discussion = discussion
+        @session_user = session_user
+        @link_type = link_type
       end
 
       def execute(params)
@@ -35,22 +39,40 @@ module Ai
         end
 
         response
+      rescue StandardError
+        # Nothing restores the author if the flow start crashes, so hand the note back to the
+        # service account before the worker runs for it.
+        note.update(author: author) if note&.persisted?
+        raise
+      ensure
+        NewNoteWorker.perform_async(note.id) if note&.persisted?
       end
 
+      # @note {#execute} queues NewNoteWorker once the note text is final. {EE::Notes::CreateService} honours
+      #   skip_new_note_worker only for service accounts, and the author is always one: {Ai::FlowTrigger} and
+      #   {Ai::Catalog::ItemConsumer} validate it, and autonomous triggers provision a dedicated one.
       def create_note
         note_body = s_('AiFlowTriggers|🔄 Processing the request...')
 
-        ::Notes::CreateService.new(
-          project,
-          author,
-          note: note_body,
-          noteable: resource,
-          in_reply_to_discussion_id: discussion&.id
-        ).execute
+        # A trigger fired by another flow's API call inherits that flow's id through
+        # the Sidekiq context, which would link this note to the wrong session.
+        ::Gitlab::ApplicationContext.with_context(duo_workflow_id: nil) do
+          ::Notes::CreateService.new(
+            project,
+            author,
+            note: note_body,
+            noteable: resource,
+            in_reply_to_discussion_id: discussion&.id,
+            session_author: session_author,
+            skip_new_note_worker: true
+          ).execute
+        end
       end
 
       def mark_started(note, workflow)
         return unless note.persisted?
+
+        link_artifact(workflow, note, link_type: link_type)
 
         link_start = format('<a href="%{url}" target="_blank" rel="noopener noreferrer">'.html_safe,
           url: "#{Gitlab::Routing.url_helpers.project_automate_agent_sessions_url(project)}/#{workflow.id}")
@@ -71,12 +93,21 @@ module Ai
         updated_message = format(s_("AiFlowTriggers|❌ Could not start processing due to this error: %{error}"),
           error: sanitized_error)
 
-        return if note.update(note: updated_message)
+        return if note.update(note: updated_message, author: author)
 
         log_note_update_failure(note)
       end
 
       private
+
+      def session_author
+        return unless author && session_user
+
+        ::Ai::DuoWorkflows::AgentPresence.output_author(
+          author, service_account_id: author.id, session_user: session_user, root: project.root_ancestor
+        )
+      end
+      strong_memoize_attr :session_author
 
       def log_note_update_failure(note)
         ai_catalog_logger.error(

@@ -9,19 +9,19 @@ RSpec.describe PushRule, :saas, feature_category: :source_code_management do
   let_it_be(:user) { create(:user, organization: organization) }
   # Call CreateService directly so create_predefined_push_rule method can run
   let(:project) { Projects::CreateService.new(user, { name: 'test', namespace: user.namespace }).execute }
-  let(:global_push_rule) { create(:push_rule_sample) }
+  let(:global_push_rule) { build_stubbed(:organization_push_rule) }
 
   it_behaves_like 'a push ruleable model'
 
   describe "Associations" do
     it { is_expected.to belong_to(:project).inverse_of(:push_rule) }
-    it { is_expected.to belong_to(:organization) }
+    it { is_expected.to delegate_method(:organization).to(:project).allow_nil }
   end
 
   describe "Validations" do
     subject { build(:push_rule) }
 
-    context 'presence' do
+    context 'with presence' do
       it { is_expected.to validate_presence_of(:project_id) }
 
       it 'does not allow push rules with nil project_id' do
@@ -32,7 +32,7 @@ RSpec.describe PushRule, :saas, feature_category: :source_code_management do
       end
     end
 
-    context 'uniqueness' do
+    context 'with uniqueness' do
       it { is_expected.to validate_uniqueness_of(:project_id).on(:create) }
 
       it 'prevents creating duplicate push rules for the same project' do
@@ -78,17 +78,19 @@ RSpec.describe PushRule, :saas, feature_category: :source_code_management do
   end
 
   describe '#branch_name_allowed?' do
-    subject(:push_rule) { create(:push_rule, branch_name_regex: '\d+\-.*') }
+    subject(:push_rule) { build_stubbed(:push_rule, branch_name_regex: '\d+\-.*') }
 
     it 'always uses RE2 regex engine' do
-      expect_any_instance_of(Gitlab::UntrustedRegexp).to receive(:===)
+      expect_next_instance_of(Gitlab::UntrustedRegexp) do |instance|
+        expect(instance).to receive(:===)
+      end
 
-      subject.branch_name_allowed?('123-feature')
+      push_rule.branch_name_allowed?('123-feature')
     end
   end
 
   shared_examples 'commit validated push rule' do |factory_name|
-    let(:global_push_rule) { create(factory_name, organization_id: organization.id) }
+    let_it_be_with_reload(:global_push_rule) { create(factory_name, organization_id: organization.id) }
     let(:settings_with_global_default) { %i[reject_unsigned_commits] }
 
     where(:setting, :value, :result) do
@@ -114,9 +116,7 @@ RSpec.describe PushRule, :saas, feature_category: :source_code_management do
         it "returns the default value at project level" do
           rule = project.push_rule
 
-          if settings_with_global_default.include?(setting)
-            rule.update_column(setting, nil)
-          end
+          rule.update_column(setting, nil) if settings_with_global_default.include?(setting)
 
           expect(rule.commit_validation?).to eq(result)
         end
@@ -129,11 +129,11 @@ RSpec.describe PushRule, :saas, feature_category: :source_code_management do
   end
 
   shared_examples 'commit signature allowed push rule' do |factory_name|
-    let(:global_push_rule) { create(factory_name, organization_id: organization.id) }
-    let!(:premium_license) { create(:license, plan: License::PREMIUM_PLAN) }
+    let_it_be_with_refind(:global_push_rule) { create(factory_name, organization_id: organization.id) }
+    let_it_be(:premium_license) { create(:license, plan: License::PREMIUM_PLAN) }
     let(:signed_commit) { instance_double(Commit, has_signature?: true) }
     let(:unsigned_commit) { instance_double(Commit, has_signature?: false) }
-    let(:push_rule) { create(:push_rule, project: project) }
+    let_it_be_with_refind(:push_rule) { create(:push_rule, project: project) }
 
     context 'when feature is not licensed and it is enabled' do
       before do
@@ -181,7 +181,7 @@ RSpec.describe PushRule, :saas, feature_category: :source_code_management do
         expect(push_rule.commit_signature_allowed?(unsigned_commit)).to be(true)
       end
 
-      context 'but enabled at a Project level' do
+      context 'and enabled at a Project level' do
         before do
           push_rule.update_attribute(:reject_unsigned_commits, true)
         end
@@ -220,114 +220,117 @@ RSpec.describe PushRule, :saas, feature_category: :source_code_management do
   end
 
   describe '#commit_signature_allowed?' do
+    let_it_be(:project) { Projects::CreateService.new(user, { name: 'test', namespace: user.namespace }).execute }
+
     include_examples 'commit signature allowed push rule', :organization_push_rule
   end
 
-  describe '#committer_allowed?' do
-    let_it_be(:human_user) { create(:user) }
-    let_it_be(:service_account) { create(:user, :ai_service_account) }
-    let_it_be(:push_rule) { create(:push_rule, commit_committer_check: true) }
-
-    before do
-      stub_licensed_features(commit_committer_check: true)
-    end
-
-    context 'when current_user has the committer email verified' do
-      it 'returns true' do
-        expect(push_rule.committer_allowed?(human_user.email, human_user)).to be(true)
-      end
-    end
-
-    context 'when current_user is a composite identity service account', :request_store do
-      before do
-        ::Gitlab::Auth::Identity.new(service_account).link!(human_user)
-      end
-
-      it 'returns true when committer email is verified for the linked scope user' do
-        expect(push_rule.committer_allowed?(human_user.email, service_account)).to be(true)
-      end
-
-      it 'returns true when committer email is the scope user private_commit_email' do
-        expect(push_rule.committer_allowed?(human_user.private_commit_email, service_account)).to be(true)
-      end
-
-      it 'returns false when committer email is not verified for the scope user or the service account' do
-        expect(push_rule.committer_allowed?('unknown@example.com', service_account)).to be(false)
-      end
-    end
-
-    context 'when current_user is a service account without an active composite identity link' do
-      it 'returns false when committer email is not verified for the service account' do
-        expect(push_rule.committer_allowed?(human_user.email, service_account)).to be(false)
-      end
-    end
-  end
-
-  describe '#committer_name_allowed?' do
+  context 'with committer checks' do
     let_it_be(:human_user) { create(:user, name: 'John Doe') }
     let_it_be(:service_account) { create(:user, :ai_service_account) }
-    let_it_be(:push_rule) { create(:push_rule, commit_committer_name_check: true) }
 
-    before do
-      stub_licensed_features(commit_committer_name_check: true)
-    end
+    describe '#committer_allowed?' do
+      let_it_be(:push_rule) { build_stubbed(:push_rule, commit_committer_check: true) }
 
-    context 'when current_user matches the committer name' do
-      it 'returns true' do
-        expect(push_rule.committer_name_allowed?(human_user.name, human_user)).to be(true)
-      end
-    end
-
-    context 'when committer name differs only by Unicode normalization form' do
-      let_it_be(:accented_user) { create(:user, name: "Ségolène") }
-
-      it 'returns true when the committer name is the NFD form of the account name', :aggregate_failures do
-        nfd_name = "Ségolène".unicode_normalize(:nfd)
-
-        expect(nfd_name).not_to eq(accented_user.name)
-        expect(push_rule.committer_name_allowed?(nfd_name, accented_user)).to be(true)
+      before do
+        stub_licensed_features(commit_committer_check: true)
       end
 
-      context 'when the name does not match' do
-        where(:case_name, :committer_name) do
-          'a genuinely different name' | 'Someone Else'
-          'a nil name'                 | nil
-          'an invalid-encoding name'   | (+"foo\xC3").force_encoding("UTF-8")
-          'a binary-encoded name'      | "foo".b
+      context 'when current_user has the committer email verified' do
+        it 'returns true' do
+          expect(push_rule.committer_allowed?(human_user.email, human_user)).to be(true)
+        end
+      end
+
+      context 'when current_user is a composite identity service account', :request_store do
+        before do
+          ::Gitlab::Auth::Identity.new(service_account).link!(human_user)
         end
 
-        with_them do
-          it 'returns false' do
-            expect(push_rule.committer_name_allowed?(committer_name, accented_user)).to be(false)
+        it 'returns true when committer email is verified for the linked scope user' do
+          expect(push_rule.committer_allowed?(human_user.email, service_account)).to be(true)
+        end
+
+        it 'returns true when committer email is the scope user private_commit_email' do
+          expect(push_rule.committer_allowed?(human_user.private_commit_email, service_account)).to be(true)
+        end
+
+        it 'returns false when committer email is not verified for the scope user or the service account' do
+          expect(push_rule.committer_allowed?('unknown@example.com', service_account)).to be(false)
+        end
+      end
+
+      context 'when current_user is a service account without an active composite identity link' do
+        it 'returns false when committer email is not verified for the service account' do
+          expect(push_rule.committer_allowed?(human_user.email, service_account)).to be(false)
+        end
+      end
+    end
+
+    describe '#committer_name_allowed?' do
+      let_it_be(:push_rule) { build_stubbed(:push_rule, commit_committer_name_check: true) }
+
+      before do
+        stub_licensed_features(commit_committer_name_check: true)
+      end
+
+      context 'when current_user matches the committer name' do
+        it 'returns true' do
+          expect(push_rule.committer_name_allowed?(human_user.name, human_user)).to be(true)
+        end
+      end
+
+      context 'when committer name differs only by Unicode normalization form' do
+        let_it_be(:accented_user) { create(:user, name: "Ségolène") }
+
+        it 'returns true when the committer name is the NFD form of the account name', :aggregate_failures do
+          nfd_name = "Ségolène".unicode_normalize(:nfd)
+
+          expect(nfd_name).not_to eq(accented_user.name)
+          expect(push_rule.committer_name_allowed?(nfd_name, accented_user)).to be(true)
+        end
+
+        context 'when the name does not match' do
+          where(:case_name, :committer_name) do
+            'a genuinely different name' | 'Someone Else'
+            'a nil name'                 | nil
+            'an invalid-encoding name'   | (+"foo\xC3").force_encoding("UTF-8")
+            'a binary-encoded name'      | "foo".b
+          end
+
+          with_them do
+            it 'returns false' do
+              expect(push_rule.committer_name_allowed?(committer_name, accented_user)).to be(false)
+            end
           end
         end
       end
-    end
 
-    context 'when current_user is a composite identity service account', :request_store do
-      before do
-        ::Gitlab::Auth::Identity.new(service_account).link!(human_user)
+      context 'when current_user is a composite identity service account', :request_store do
+        before do
+          ::Gitlab::Auth::Identity.new(service_account).link!(human_user)
+        end
+
+        it 'returns true when committer name matches the linked scope user' do
+          expect(push_rule.committer_name_allowed?(human_user.name, service_account)).to be(true)
+        end
+
+        it 'returns false when committer name matches neither the service account nor the scope user' do
+          expect(push_rule.committer_name_allowed?('Some Other Name', service_account)).to be(false)
+        end
       end
 
-      it 'returns true when committer name matches the linked scope user' do
-        expect(push_rule.committer_name_allowed?(human_user.name, service_account)).to be(true)
-      end
-
-      it 'returns false when committer name matches neither the service account nor the scope user' do
-        expect(push_rule.committer_name_allowed?('Some Other Name', service_account)).to be(false)
-      end
-    end
-
-    context 'when current_user is a service account without an active composite identity link' do
-      it 'returns false when committer name is not the service account name' do
-        expect(push_rule.committer_name_allowed?(human_user.name, service_account)).to be(false)
+      context 'when current_user is a service account without an active composite identity link' do
+        it 'returns false when committer name is not the service account name' do
+          expect(push_rule.committer_name_allowed?(human_user.name, service_account)).to be(false)
+        end
       end
     end
   end
 
   context 'with caching', :request_store do
-    let(:push_rule) { create(:push_rule) }
-    let(:push_rule_second) { create(:push_rule) }
+    let(:push_rule) { build_stubbed(:push_rule) }
+    let(:push_rule_second) { build_stubbed(:push_rule) }
 
     it 'memoizes the right push rules' do
       finder_double = instance_double(OrganizationPushRuleFinder, execute: global_push_rule)
@@ -357,32 +360,25 @@ RSpec.describe PushRule, :saas, feature_category: :source_code_management do
       end
     end
 
-    describe 'reject_unsigned_commits' do
-      context 'with the global push_rule' do
-        let(:push_rule) { create(:push_rule_sample) }
-
-        context 'with a EE starter license' do
-          let!(:license) { create(:license, plan: License::STARTER_PLAN) }
-
-          it_behaves_like 'an unavailable push_rule'
-        end
-
-        context 'with a EE premium license' do
-          let!(:license) { create(:license, plan: License::PREMIUM_PLAN) }
-
-          it_behaves_like 'an available push_rule'
-        end
+    context 'without a project' do
+      it 'returns nil' do
+        expect(described_class.new.available?(:reject_unsigned_commits)).to be_nil
       end
+    end
 
+    describe 'reject_unsigned_commits' do
       context 'with GL.com plans' do
-        let(:group) { create(:group) }
+        let_it_be_with_refind(:group) { create(:group) }
+        let_it_be_with_refind(:project) { create(:project, namespace: group) }
+        let_it_be_with_refind(:push_rule) { create(:push_rule, project: project) }
         let(:plan) { :free }
         let!(:gitlab_subscription) { create(:gitlab_subscription, plan, namespace: group) }
-        let(:project) { create(:project, namespace: group) }
-        let(:push_rule) { create(:push_rule, project: project) }
+
+        before_all do
+          create(:license, plan: License::PREMIUM_PLAN)
+        end
 
         before do
-          create(:license, plan: License::PREMIUM_PLAN)
           stub_application_setting(check_namespace_plan: true)
         end
 

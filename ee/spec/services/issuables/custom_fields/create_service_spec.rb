@@ -133,6 +133,18 @@ RSpec.describe Issuables::CustomFields::CreateService, feature_category: :team_p
     end
   end
 
+  context 'when create_custom_field is denied' do
+    before do
+      allow(Ability).to receive(:allowed?).and_call_original
+      allow(Ability).to receive(:allowed?).with(user, :create_custom_field, group).and_return(false)
+    end
+
+    it 'returns an error' do
+      expect(response).to be_error
+      expect(response.message).to eq(described_class::NotAuthorizedError.message)
+    end
+  end
+
   context 'when user does not have access' do
     let(:user) { create(:user, guest_of: group) }
 

@@ -11,7 +11,26 @@ RSpec.describe PagesDomain, feature_category: :pages do
     subject_type: Cells::Claimable::CLAIMS_SUBJECT_TYPE::PROJECT,
     subject_key: :project_id,
     source_type: Cells::Claimable::CLAIMS_SOURCE_TYPE::RAILS_TABLE_PAGES_DOMAINS,
-    claiming_attributes: [:domain]
+    claiming_attributes: [:domain],
+    organization_key: Proc
+
+  describe '#cells_claims_organization_id' do
+    it "returns the project's organization_id" do
+      persisted_domain = create(:pages_domain)
+
+      expect(persisted_domain.send(:cells_claims_organization_id)).to eq(persisted_domain.project.organization_id)
+    end
+
+    it 'reports an error and returns nil when the project is missing' do
+      expect(Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception)
+        .with(
+          an_instance_of(Cells::Claimable::MissingOrganizationError),
+          model: described_class.name, record_id: nil, feature_category: :cell
+        )
+
+      expect(described_class.new.send(:cells_claims_organization_id)).to be_nil
+    end
+  end
 
   describe 'associations' do
     it { is_expected.to belong_to(:project) }
@@ -254,7 +273,7 @@ RSpec.describe PagesDomain, feature_category: :pages do
   end
 
   describe 'default values' do
-    it do
+    it 'has wildcard and auto SSL disabled, project scope, and pages usage' do
       is_expected.to have_attributes(
         wildcard: false,
         auto_ssl_enabled: false,
@@ -528,20 +547,6 @@ RSpec.describe PagesDomain, feature_category: :pages do
       it 'does not return domain' do
         is_expected.to be_empty
       end
-    end
-  end
-
-  describe '.instance_serverless' do
-    let_it_be(:domain_1) { create(:pages_domain, wildcard: true) }
-    let_it_be(:domain_2) { create(:pages_domain, :instance_serverless) }
-    let_it_be(:domain_3) { create(:pages_domain, scope: :instance) }
-    let_it_be(:domain_4) { create(:pages_domain, :instance_serverless) }
-    let_it_be(:domain_5) { create(:pages_domain, usage: :serverless) }
-
-    subject { described_class.instance_serverless }
-
-    it 'returns domains that are wildcard, instance-level, and serverless' do
-      is_expected.to match_array [domain_2, domain_4]
     end
   end
 

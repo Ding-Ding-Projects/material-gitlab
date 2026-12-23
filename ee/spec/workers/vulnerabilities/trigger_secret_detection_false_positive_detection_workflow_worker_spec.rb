@@ -30,7 +30,7 @@ RSpec.describe Vulnerabilities::TriggerSecretDetectionFalsePositiveDetectionWork
       allow(::Ai::Catalog::ItemConsumersFinder).to receive(:new).and_return(
         instance_double(::Ai::Catalog::ItemConsumersFinder, execute: [consumer])
       )
-      allow(worker).to receive(:find_service_account).and_return(service_account)
+      allow(consumer).to receive(:active_service_account).and_return(service_account)
       allow(::Ai::Catalog::Flows::ExecuteService).to receive(:new).and_return(execute_service)
       allow(execute_service).to receive(:execute).and_return(service_result)
     end
@@ -40,19 +40,6 @@ RSpec.describe Vulnerabilities::TriggerSecretDetectionFalsePositiveDetectionWork
     end
 
     context 'when vulnerability exist' do
-      context 'when feature flag is disabled' do
-        before do
-          stub_feature_flags(duo_secret_detection_false_positive: false)
-        end
-
-        it 'returns early without calling the workflow service' do
-          expect(::Ai::Catalog::Flows::ExecuteService).not_to receive(:new)
-          expect(Gitlab::AppLogger).not_to receive(:error)
-
-          worker.perform(vulnerability_id)
-        end
-      end
-
       context 'when the project has secret detection false positive detection disabled' do
         before do
           project.project_setting.update!(duo_secret_detection_fp_enabled: false)
@@ -86,13 +73,14 @@ RSpec.describe Vulnerabilities::TriggerSecretDetectionFalsePositiveDetectionWork
       end
 
       context 'when feature flag is enabled' do
-        it 'finds the consumer with the vulnerability author as current_user' do
+        it 'finds the consumer with the vulnerability author as current_user, excluding inherited consumers' do
           expect(::Ai::Catalog::ItemConsumersFinder).to receive(:new).with(
             user,
             params: {
               project_id: project.id,
               item_type: Ai::Catalog::Item::FLOW_TYPE,
-              foundational_flow_reference: workflow_definition
+              foundational_flow_reference: workflow_definition,
+              include_inherited: false
             }
           )
 
@@ -108,107 +96,15 @@ RSpec.describe Vulnerabilities::TriggerSecretDetectionFalsePositiveDetectionWork
               service_account: service_account,
               execute_workflow: true,
               event_type: 'sidekiq_worker',
+              source_type: :vulnerability_management,
               user_prompt: vulnerability_id.to_s,
-              additional_context: []
+              skip_title_generation: true,
+              trigger_source: :system,
+              workflow_attributes: { billing_subject: :service_account }
             }
           )
 
           worker.perform(vulnerability_id)
-        end
-
-        context 'when the finding has a raw secret value' do
-          let(:raw_secret) { 'sk_live_abc123' }
-          let(:vulnerability) do
-            create(:vulnerability, report_type: :secret_detection, project: project, author: user).tap do |v|
-              create(:vulnerabilities_finding, :identifier,
-                vulnerability: v,
-                report_type: :secret_detection,
-                project: project,
-                raw_metadata: { 'raw_source_code_extract' => raw_secret }.to_json)
-            end
-          end
-
-          it 'passes the raw secret via additional_context' do
-            expect(::Ai::Catalog::Flows::ExecuteService).to receive(:new).with(
-              project: project,
-              current_user: user,
-              params: hash_including(
-                additional_context: [{
-                  category: 'secret_detection_context',
-                  content: %({"secret_value":"#{raw_secret}"})
-                }]
-              )
-            )
-
-            worker.perform(vulnerability.id)
-          end
-        end
-
-        context 'when the finding has no token value' do
-          let(:vulnerability) do
-            create(:vulnerability, report_type: :secret_detection, project: project, author: user).tap do |v|
-              create(:vulnerabilities_finding, :identifier,
-                vulnerability: v,
-                report_type: :secret_detection,
-                project: project,
-                raw_metadata: {}.to_json)
-            end
-          end
-
-          it 'sends an empty additional_context' do
-            expect(::Ai::Catalog::Flows::ExecuteService).to receive(:new).with(
-              project: project,
-              current_user: user,
-              params: hash_including(additional_context: [])
-            )
-
-            worker.perform(vulnerability.id)
-          end
-        end
-
-        context 'when the finding has a blank token value' do
-          let(:vulnerability) do
-            create(:vulnerability, report_type: :secret_detection, project: project, author: user).tap do |v|
-              create(:vulnerabilities_finding, :identifier,
-                vulnerability: v,
-                report_type: :secret_detection,
-                project: project,
-                raw_metadata: { 'raw_source_code_extract' => '   ' }.to_json)
-            end
-          end
-
-          it 'sends an empty additional_context' do
-            expect(::Ai::Catalog::Flows::ExecuteService).to receive(:new).with(
-              project: project,
-              current_user: user,
-              params: hash_including(additional_context: [])
-            )
-
-            worker.perform(vulnerability.id)
-          end
-        end
-
-        context 'when the finding secret is redacted' do
-          let(:vulnerability) do
-            create(:vulnerability, report_type: :secret_detection, project: project, author: user).tap do |v|
-              create(:vulnerabilities_finding, :identifier,
-                vulnerability: v,
-                report_type: :secret_detection,
-                project: project,
-                raw_metadata: { 'raw_source_code_extract' => 'sk_live_secret123' }.to_json)
-              create(:vulnerability_representation_information, vulnerability: v, removed_from_code: true)
-            end
-          end
-
-          it 'sends an empty additional_context' do
-            expect(::Ai::Catalog::Flows::ExecuteService).to receive(:new).with(
-              project: project,
-              current_user: user,
-              params: hash_including(additional_context: [])
-            )
-
-            worker.perform(vulnerability.id)
-          end
         end
 
         context 'when no eligible user is found' do
@@ -245,12 +141,14 @@ RSpec.describe Vulnerabilities::TriggerSecretDetectionFalsePositiveDetectionWork
             Ai::Catalog::ItemConsumer.create!(
               project: project_with_group,
               item: flow_item,
-              parent_item_consumer: parent_consumer
+              parent_item_consumer: parent_consumer,
+              kind: :direct
             )
           end
 
           before do
             project_with_group.project_setting.update!(duo_secret_detection_fp_enabled: true)
+            allow(consumer).to receive(:active_service_account).and_call_original
           end
 
           it 'uses service account from parent consumer' do
@@ -262,8 +160,11 @@ RSpec.describe Vulnerabilities::TriggerSecretDetectionFalsePositiveDetectionWork
                 service_account: service_account,
                 execute_workflow: true,
                 event_type: 'sidekiq_worker',
+                source_type: :vulnerability_management,
                 user_prompt: vulnerability_with_group.id.to_s,
-                additional_context: []
+                skip_title_generation: true,
+                trigger_source: :system,
+                workflow_attributes: { billing_subject: :service_account }
               }
             )
 
@@ -299,7 +200,7 @@ RSpec.describe Vulnerabilities::TriggerSecretDetectionFalsePositiveDetectionWork
 
         context 'when service account is not found' do
           before do
-            allow(worker).to receive(:find_service_account).and_return(nil)
+            allow(consumer).to receive(:active_service_account).and_return(nil)
           end
 
           it 'logs an error' do
@@ -338,7 +239,7 @@ RSpec.describe Vulnerabilities::TriggerSecretDetectionFalsePositiveDetectionWork
               .to change { ::Vulnerabilities::TriggeredWorkflow.count }.by(1)
 
             triggered_workflow = ::Vulnerabilities::TriggeredWorkflow.last
-            expect(triggered_workflow.vulnerability_occurrence).to eq(vulnerability.finding)
+            expect(triggered_workflow.vulnerability_occurrence).to eq(vulnerability.vulnerability_finding)
             expect(triggered_workflow.workflow_id).to eq(workflow.id)
             expect(triggered_workflow.workflow_name).to eq('secrets_fp_detection')
           end
@@ -352,7 +253,8 @@ RSpec.describe Vulnerabilities::TriggerSecretDetectionFalsePositiveDetectionWork
                 additional_properties: {
                   label: 'automatic',
                   value: vulnerability_id,
-                  property: vulnerability.severity
+                  property: vulnerability.severity,
+                  ref_type: 'default_branch'
                 }
               )
           end
@@ -381,23 +283,6 @@ RSpec.describe Vulnerabilities::TriggerSecretDetectionFalsePositiveDetectionWork
               )
 
               worker.perform(vulnerability_id)
-            end
-          end
-
-          context 'when vulnerability has no finding' do
-            let_it_be(:vulnerability_without_finding) do
-              create(:vulnerability, report_type: :secret_detection, project: project, author: user)
-            end
-
-            it 'attempts to create a triggered workflow but fails validation due to missing finding' do
-              expect(Gitlab::ErrorTracking).to receive(:track_exception).with(
-                an_instance_of(ActiveRecord::RecordInvalid),
-                vulnerability_id: vulnerability_without_finding.id,
-                workflow_id: workflow.id
-              )
-
-              expect { worker.perform(vulnerability_without_finding.id) }
-                .not_to change { ::Vulnerabilities::TriggeredWorkflow.count }
             end
           end
         end
@@ -437,6 +322,33 @@ RSpec.describe Vulnerabilities::TriggerSecretDetectionFalsePositiveDetectionWork
               ).and not_trigger_internal_events(
                 'trigger_secret_detection_vulnerability_fp_detection_workflow'
               )
+          end
+
+          context 'when the session was created but its workload did not start' do
+            let(:failed_workflow) { create(:duo_workflows_workflow, :created, project: project) }
+            let(:service_result) do
+              ServiceResponse.error(message: 'Error in creating workload', payload: { workflow: failed_workflow })
+            end
+
+            it 'drops the session before raising' do
+              expect { worker.perform(vulnerability_id) }
+                .to raise_error(
+                  Vulnerabilities::TriggerSecretDetectionFalsePositiveDetectionWorkflowWorker::StartWorkflowServiceError
+                ).and change { failed_workflow.reload.status_name }.from(:created).to(:failed)
+            end
+          end
+
+          context 'when the start fails for a reason a retry cannot fix' do
+            let(:service_result) do
+              ServiceResponse.error(message: 'Usage quota exceeded', reason: :usage_quota_exceeded)
+            end
+
+            it 'raises an error that Sidekiq does not retry' do
+              expect { worker.perform(vulnerability_id) }
+                .to raise_error(Vulnerabilities::WorkflowTriggerable::NonRetryableStartError) { |error|
+                  expect(described_class.sidekiq_retry_in_block.call(1, error)).to eq(:kill)
+                }
+            end
           end
         end
       end

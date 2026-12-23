@@ -337,19 +337,23 @@ RSpec.describe DastSiteProfile, :dynamic_analysis,
     end
 
     describe '#referenced_in_security_policies' do
-      context 'there is no security_orchestration_policy_configuration assigned to project' do
+      context 'when there is no security_orchestration_policy_configuration assigned to project' do
         it 'returns empty array' do
           expect(dast_site_profile.referenced_in_security_policies).to eq([])
         end
       end
 
-      context 'there is security_orchestration_policy_configuration assigned to project' do
+      context 'when there is security_orchestration_policy_configuration assigned to project' do
         let(:group_security_policy_configuration) { instance_double(Security::OrchestrationPolicyConfiguration, present?: true, active_policy_names_with_dast_site_profile: Set.new) }
         let(:security_orchestration_policy_configuration) { instance_double(Security::OrchestrationPolicyConfiguration, present?: true, active_policy_names_with_dast_site_profile: ['Policy Name'].to_set) }
 
         before do
-          allow(dast_site_profile.project).to receive(:security_orchestration_policy_configuration).and_return(security_orchestration_policy_configuration)
-          allow(dast_site_profile.project).to receive(:all_security_orchestration_policy_configurations).and_return([group_security_policy_configuration, security_orchestration_policy_configuration])
+          allow(dast_site_profile.project).to receive_messages(
+            security_orchestration_policy_configuration: security_orchestration_policy_configuration,
+            all_security_orchestration_policy_configurations: [
+              group_security_policy_configuration, security_orchestration_policy_configuration
+            ]
+          )
         end
 
         it 'calls security_orchestration_policy_configuration.active_policy_names_with_dast_site_profile with profile name' do
@@ -370,7 +374,7 @@ RSpec.describe DastSiteProfile, :dynamic_analysis,
       let(:keys) { dast_site_profile.ci_variables.map { |variable| variable[:key] } }
       let(:excluded_urls) { dast_site_profile.excluded_urls.join(',') }
 
-      context 'without_dast_submit_field' do
+      context 'without dast submit field' do
         it 'returns a collection of variables' do
           expected_variables = [
             { key: 'DAST_WEBSITE', value: dast_site_profile.dast_site.url, public: true, masked: false },
@@ -386,7 +390,7 @@ RSpec.describe DastSiteProfile, :dynamic_analysis,
         end
       end
 
-      context 'with_dast_submit_field' do
+      context 'with dast submit field' do
         subject(:dast_site_profile) { create(:dast_site_profile, :with_dast_site_validation, :with_dast_submit_field, project: project) }
 
         it 'returns a collection of variables' do
@@ -723,7 +727,7 @@ RSpec.describe DastSiteProfile, :dynamic_analysis,
           stub_licensed_features(security_on_demand_scans: true)
         end
 
-        it do
+        it 'returns whether the user can push to the profile branch' do
           expect_next_instance_of(Gitlab::UserAccess) do |instance|
             expect(instance).to receive(:can_push_to_branch?).with('master').and_return(can_push_to_branch)
           end
@@ -734,7 +738,7 @@ RSpec.describe DastSiteProfile, :dynamic_analysis,
     end
 
     describe '#can_edit_profile? avoids N+1 queries' do
-      it do
+      it 'does not add queries when the site profile has another dast profile' do
         project = create(:project, :small_repo)
         user = create(:user, maintainer_of: project)
         dast_profile1 = create(:dast_profile, project: project, branch_name: 'master')

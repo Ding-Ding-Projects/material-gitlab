@@ -31,7 +31,7 @@ describe('UserAvatar', () => {
 
     expect(link.exists()).toBe(true);
     expect(link.attributes()).toMatchObject({
-      href: user.webUrl,
+      href: `/${user.username}`,
       'data-user-id': `${getIdFromGraphQLId(user.id)}`,
       'data-username': user.username,
     });
@@ -86,10 +86,14 @@ describe('UserAvatar', () => {
   });
 
   describe('Orphaned request', () => {
-    it('displays "Orphaned request" when user is null', () => {
-      createComponent({ user: null });
+    describe('when user is null', () => {
+      beforeEach(() => {
+        createComponent({ user: null });
+      });
 
-      expect(findAvatarLabeled().props('label')).toBe('Orphaned request');
+      it('displays "Orphaned request"', () => {
+        expect(findAvatarLabeled().props('label')).toBe('Orphaned request');
+      });
     });
   });
 });

@@ -2,8 +2,6 @@
 
 module Iterations
   class DeleteService
-    include Gitlab::Allowable
-
     def initialize(iteration, user)
       @iteration = iteration
       @group = iteration.group
@@ -12,7 +10,9 @@ module Iterations
 
     def execute
       response_payload = { group: @group }
-      return ::ServiceResponse.error(message: _('Operation not allowed'), payload: response_payload, http_status: 403) unless can_delete_iteration?
+      unless can_delete_iteration?
+        return ::ServiceResponse.error(message: _('Operation not allowed'), payload: response_payload, http_status: 403)
+      end
 
       if delete_and_remove_references
         ::ServiceResponse.success(payload: response_payload)
@@ -27,7 +27,7 @@ module Iterations
 
     def can_delete_iteration?
       group.licensed_feature_available?(:iterations) &&
-        can?(current_user, :admin_iteration, iteration)
+        Ability.allowed?(current_user, :delete_iteration, iteration)
     end
 
     def delete_and_remove_references

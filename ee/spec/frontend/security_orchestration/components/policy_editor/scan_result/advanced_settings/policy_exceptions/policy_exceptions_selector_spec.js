@@ -5,14 +5,8 @@ import PolicyExceptionsSelector from 'ee/security_orchestration/components/polic
 describe('PolicyExceptionsSelector', () => {
   let wrapper;
 
-  const createComponent = ({ glFeatures = {} } = {}) => {
-    wrapper = shallowMountExtended(PolicyExceptionsSelector, {
-      provide: {
-        glFeatures: {
-          ...glFeatures,
-        },
-      },
-    });
+  const createComponent = () => {
+    wrapper = shallowMountExtended(PolicyExceptionsSelector);
   };
 
   const findPolicyExceptionSelectors = () => wrapper.findAllByTestId('exception-type');

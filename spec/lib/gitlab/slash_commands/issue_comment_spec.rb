@@ -7,28 +7,28 @@ RSpec.describe Gitlab::SlashCommands::IssueComment, feature_category: :team_plan
     let(:project) { create(:project, :public) }
     let(:issue) { create(:issue, project: project) }
     let(:user) { issue.author }
-    let(:chat_name) { double(:chat_name, user: user) }
+    let(:chat_name) { instance_double(ChatName, user: user) }
     let(:regex_match) { described_class.match("issue comment #{issue.iid}\nComment body") }
 
-    subject { described_class.new(project, chat_name).execute(regex_match) }
+    subject(:response) { described_class.new(project, chat_name).execute(regex_match) }
 
     context 'when the issue exists' do
       context 'when project is private' do
         let(:project) { create(:project) }
 
         context 'when the user is not a member of the project' do
-          let(:chat_name) { double(:chat_name, user: create(:user)) }
+          let(:chat_name) { instance_double(ChatName, user: create(:user)) }
 
           it 'does not allow the user to comment' do
-            expect(subject[:response_type]).to be(:ephemeral)
-            expect(subject[:text]).to match('not found')
+            expect(response[:response_type]).to be(:ephemeral)
+            expect(response[:text]).to match('not found')
             expect(issue.reload.notes.count).to be_zero
           end
         end
       end
 
       context 'when the user is not a member of the project' do
-        let(:chat_name) { double(:chat_name, user: create(:user)) }
+        let(:chat_name) { instance_double(ChatName, user: create(:user)) }
 
         context 'when the discussion is locked in the issue' do
           before do
@@ -36,9 +36,15 @@ RSpec.describe Gitlab::SlashCommands::IssueComment, feature_category: :team_plan
           end
 
           it 'does not allow the user to comment' do
-            expect(subject[:response_type]).to be(:ephemeral)
-            expect(subject[:text]).to match('You are not allowed')
+            expect(response[:response_type]).to be(:ephemeral)
+            expect(response[:text]).to match('You are not allowed')
             expect(issue.reload.notes.count).to be_zero
+          end
+
+          it 'does not count the command against the note creation rate limit' do
+            expect(Notes::CreateRateLimiter).not_to receive(:new)
+
+            response
           end
         end
       end
@@ -46,17 +52,25 @@ RSpec.describe Gitlab::SlashCommands::IssueComment, feature_category: :team_plan
       context 'when the user can comment on the issue' do
         context 'when comment body exists' do
           it 'creates a new comment' do
-            expect { subject }.to change { issue.notes.count }.by(1)
+            expect { response }.to change { issue.notes.count }.by(1)
+          end
+
+          it 'creates it as a note the user did not send the request for' do
+            expect(Notes::CreateService).to receive(:new)
+              .with(project, user, hash_including(on_behalf_of_user: true))
+              .and_call_original
+
+            response
           end
 
           it 'generates correct note link' do
-            expect(subject[:attachments].first[:title_link]).to include(
+            expect(response[:attachments].first[:title_link]).to include(
               "#{issue.project.full_path}/-/issues/#{issue.iid}#note_#{issue.notes.last.id}"
             )
           end
 
           it 'a new comment has a correct body' do
-            subject
+            response
 
             expect(issue.notes.last.note).to eq('Comment body')
           end
@@ -66,12 +80,31 @@ RSpec.describe Gitlab::SlashCommands::IssueComment, feature_category: :team_plan
           let(:regex_match) { described_class.match("issue comment #{issue.iid}") }
 
           it 'does not create a new comment' do
-            expect { subject }.not_to change { issue.notes.count }
+            expect { response }.not_to change { issue.notes.count }
           end
 
           it 'displays the errors' do
-            expect(subject[:response_type]).to be(:ephemeral)
-            expect(subject[:text]).to match("- Note can't be blank")
+            expect(response[:response_type]).to be(:ephemeral)
+            expect(response[:text]).to match("- Note can't be blank")
+          end
+        end
+
+        context 'when over the note creation rate limit' do
+          before do
+            rate_limiter = instance_double(Notes::CreateRateLimiter, throttled?: true)
+
+            allow(Notes::CreateRateLimiter).to receive(:new)
+              .with(author: user, project: project)
+              .and_return(rate_limiter)
+          end
+
+          it 'does not create a new comment' do
+            expect { response }.not_to change { issue.notes.count }
+          end
+
+          it 'returns the rate limit error' do
+            expect(response[:response_type]).to be(:ephemeral)
+            expect(response[:text]).to eq('Comment limit reached. Wait a minute and try again.')
           end
         end
       end
@@ -81,8 +114,8 @@ RSpec.describe Gitlab::SlashCommands::IssueComment, feature_category: :team_plan
       let(:regex_match) { described_class.match("issue comment 2343242\nComment body") }
 
       it 'returns not found' do
-        expect(subject[:response_type]).to be(:ephemeral)
-        expect(subject[:text]).to match('not found')
+        expect(response[:response_type]).to be(:ephemeral)
+        expect(response[:text]).to match('not found')
       end
     end
   end

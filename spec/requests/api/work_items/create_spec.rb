@@ -5,16 +5,45 @@ require 'spec_helper'
 RSpec.describe API::WorkItems::Create, feature_category: :portfolio_management do
   let_it_be(:user) { create(:user) }
   let_it_be(:group) { create(:group, :private, reporters: user) }
-  let_it_be(:project) { create(:project, :private, :repository, group: group, reporters: user) }
+  let_it_be(:project) { create(:project, :private, group: group, reporters: user) }
 
-  let_it_be(:task_type) { ::WorkItems::TypesFramework::Provider.new.find_by_base_type(:task) }
-  let_it_be(:issue_type) { ::WorkItems::TypesFramework::Provider.new.find_by_base_type(:issue) }
+  let_it_be(:task_type) { build(:work_item_system_defined_type, :task) }
+  let_it_be(:label) { create(:label, project: project) }
+  let_it_be(:milestone) { create(:milestone, project: project) }
+  let_it_be_with_reload(:parent_work_item) { create(:work_item, :issue, project: project) }
+  let_it_be(:linked_work_item) { create(:work_item, project: project) }
 
   before do
     stub_feature_flags(work_item_rest_api: user)
   end
 
   shared_examples 'work item create endpoint' do
+    context 'with an unknown fields value' do
+      it 'returns 400 without creating a work item', :aggregate_failures do
+        expect do
+          post api(api_request_path, user), params: { title: 'New task', work_item_type_name: 'task', fields: 'bogus' }
+        end.not_to change { WorkItem.count }
+
+        expect(response).to have_gitlab_http_status(:bad_request)
+        expect(json_response['error']).to eq('fields does not have a valid value: bogus')
+      end
+    end
+
+    context 'with an unknown features value' do
+      it 'returns 400 without creating a work item', :aggregate_failures do
+        expect do
+          post api(api_request_path, user), params: {
+            title: 'New task',
+            work_item_type_name: 'task',
+            features: { bogus_feature: { anything: 1 } }
+          }
+        end.not_to change { WorkItem.count }
+
+        expect(response).to have_gitlab_http_status(:bad_request)
+        expect(json_response['error']).to eq('features does not have a valid value: bogus_feature')
+      end
+    end
+
     context 'with minimum required params' do
       it 'creates a work item and returns 201' do
         post api(api_request_path, user), params: {
@@ -53,6 +82,31 @@ RSpec.describe API::WorkItems::Create, feature_category: :portfolio_management d
         expect(response).to have_gitlab_http_status(:created)
         expect(json_response.dig('features', 'description', 'description')).to eq('Some description text')
         expect(WorkItem.find(json_response['id']).description).to eq('Some description text')
+      end
+
+      it 'ignores undeclared attributes nested in the feature #security' do
+        incident_type = build(:work_item_system_defined_type, :incident)
+
+        post api(api_request_path, user), as: :json, params: {
+          title: 'Described task',
+          work_item_type_name: 'task',
+          features: {
+            description: {
+              description: 'Some description text',
+              work_item_type_id: incident_type.id,
+              description_html: '<img src=x onerror="alert(1)">',
+              cached_markdown_version: 999_999_999,
+              skip_markdown_cache_validation: true
+            }
+          }
+        }
+
+        expect(response).to have_gitlab_http_status(:created)
+
+        work_item = WorkItem.find(json_response['id'])
+        expect(work_item.work_item_type).to eq(task_type)
+        expect(work_item.description_html).not_to include('onerror')
+        expect(work_item.cached_markdown_version).not_to eq(999_999_999)
       end
     end
 
@@ -135,6 +189,13 @@ RSpec.describe API::WorkItems::Create, feature_category: :portfolio_management d
     end
 
     context 'with hierarchy feature (parent work item)' do
+      before do
+        # Worst case (~107, including the throttled token and user activity writes) plus a
+        # 1-query buffer. Includes one query from the ProjectPolicy scheduled-for-deletion
+        # condition, which goes away with https://gitlab.com/groups/gitlab-org/-/work_items/21607.
+        allow(Gitlab::QueryLimiting::Transaction).to receive(:threshold).and_return(108)
+      end
+
       it 'creates a work item with a parent using the parent ID' do
         post api(api_request_path, user), params: {
           title: 'Child task',
@@ -185,7 +246,7 @@ RSpec.describe API::WorkItems::Create, feature_category: :portfolio_management d
       it 'returns 403' do
         post api(api_request_path, user), params: { title: 'New task', work_item_type_name: 'task' }
 
-        expect(response).to have_gitlab_http_status(:forbidden)
+        expect(response).to have_gitlab_http_status(:not_found)
       end
     end
 
@@ -253,10 +314,6 @@ RSpec.describe API::WorkItems::Create, feature_category: :portfolio_management d
   describe 'POST /namespaces/:id/-/work_items' do
     context 'when namespace is a project namespace' do
       let(:api_request_path) { "/namespaces/#{CGI.escape(project.project_namespace.full_path)}/-/work_items" }
-      let(:label) { create(:label, project: project) }
-      let(:milestone) { create(:milestone, project: project) }
-      let(:parent_work_item) { create(:work_item, :issue, project: project) }
-      let(:linked_work_item) { create(:work_item, project: project) }
 
       it_behaves_like 'work item create endpoint'
 
@@ -281,6 +338,28 @@ RSpec.describe API::WorkItems::Create, feature_category: :portfolio_management d
       end
     end
 
+    context 'when a granular token is scoped to a project whose ID matches a group path' do
+      # Existing groups can keep a 1-character path, so this collision is real for any project id.
+      let_it_be(:numeric_group) do
+        create(:group, :private, reporters: user).tap { |group| group.update_attribute(:path, project.id.to_s) }
+      end
+
+      let(:pat) do
+        create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(project),
+          permissions: [::Authz::PermissionGroups::Assignable.for_permission(:create_work_item).first.name])
+      end
+
+      it 'denies creating a work item in the group', :aggregate_failures do
+        post api("/namespaces/#{numeric_group.path}/-/work_items", personal_access_token: pat), params: {
+          title: 'New task',
+          work_item_type_name: 'task'
+        }
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+        expect(json_response['error']).to eq('insufficient_granular_scope')
+      end
+    end
+
     context 'when namespace is a user namespace' do
       let_it_be(:user_namespace) { create(:namespace, owner: user) }
 
@@ -297,10 +376,6 @@ RSpec.describe API::WorkItems::Create, feature_category: :portfolio_management d
 
   describe 'POST /projects/:id/-/work_items' do
     let(:api_request_path) { "/projects/#{project.id}/-/work_items" }
-    let(:label) { create(:label, project: project) }
-    let(:milestone) { create(:milestone, project: project) }
-    let(:parent_work_item) { create(:work_item, :issue, project: project) }
-    let(:linked_work_item) { create(:work_item, project: project) }
 
     it_behaves_like 'work item create endpoint'
 
@@ -312,12 +387,60 @@ RSpec.describe API::WorkItems::Create, feature_category: :portfolio_management d
       end
     end
 
-    context 'with created_at param' do
-      let_it_be(:owner) { create(:user) }
-
-      before_all do
-        project.add_owner(owner)
+    it_behaves_like 'allows access with the ai_workflows scope', :created do
+      let(:api_request) do
+        post api(api_request_path, oauth_access_token: oauth_token),
+          params: { title: 'New task', work_item_type_name: 'task' }
       end
+
+      it 'creates the work item' do
+        api_request
+
+        expect(json_response['title']).to eq('New task')
+      end
+    end
+
+    context 'when create_note_email is requested' do
+      let(:create_params) { { title: 'New task', work_item_type_name: 'task', fields: 'id,create_note_email' } }
+
+      # The address only renders when incoming email is enabled with a %{key} placeholder;
+      # without this, every example would get nil and the negative ones would pass without the fix.
+      before do
+        stub_incoming_email_setting(enabled: true, address: 'incoming+%{key}@example.com')
+      end
+
+      it 'renders the address for an api-scoped token' do
+        post api(api_request_path, user), params: create_params
+
+        expect(response).to have_gitlab_http_status(:created)
+        expect(json_response['create_note_email']).to include(user.incoming_email_token)
+      end
+
+      # The create_work_item permission group also grants create_issue_note, which the address requires.
+      it 'renders the address for a granular token that can add comments' do
+        create_and_comment_pat = create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(project),
+          permissions: [::Authz::PermissionGroups::Assignable.for_permission(:create_work_item).first.name])
+
+        post api(api_request_path, personal_access_token: create_and_comment_pat), params: create_params
+
+        expect(response).to have_gitlab_http_status(:created)
+        expect(json_response['create_note_email']).to include(user.incoming_email_token)
+      end
+
+      # The address embeds the user's incoming email token, which an ai_workflows-only token must not obtain.
+      it 'does not render the address for an ai_workflows-only token', :aggregate_failures do
+        oauth_token = create(:oauth_access_token, user: user, scopes: [:ai_workflows])
+
+        post api(api_request_path, oauth_access_token: oauth_token), params: create_params
+
+        expect(response).to have_gitlab_http_status(:created)
+        expect(json_response['create_note_email']).to be_nil
+        expect(response.body).not_to include(user.incoming_email_token)
+      end
+    end
+
+    context 'with created_at param' do
+      let_it_be(:owner) { create(:user, owner_of: project) }
 
       before do
         stub_feature_flags(work_item_rest_api: owner)
@@ -390,8 +513,8 @@ RSpec.describe API::WorkItems::Create, feature_category: :portfolio_management d
         }
 
         expect(response).to have_gitlab_http_status(:bad_request)
-        expect(json_response['error']).to include('not supported')
-        expect(json_response['unsupported_widgets']).to match_array(['description_widget'])
+        expect(json_response['error']).to eq('Following features are not supported by Task type: description')
+        expect(json_response['unsupported_features']).to match_array(['description'])
       end
     end
 
@@ -437,8 +560,6 @@ RSpec.describe API::WorkItems::Create, feature_category: :portfolio_management d
 
   describe 'POST /groups/:id/-/work_items' do
     let(:api_request_path) { "/groups/#{group.id}/-/work_items" }
-    let(:label) { create(:group_label, group: group) }
-    let(:milestone) { create(:milestone, group: group) }
 
     context 'when epics license is not enabled' do
       # We need to move just definitions of EE system defined types to CE and

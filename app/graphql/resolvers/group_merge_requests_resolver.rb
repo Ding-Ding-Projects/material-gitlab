@@ -16,6 +16,10 @@ module Resolvers
     accept_reviewer
     accept_author
 
+    before_connection_authorization do |merge_requests, current_user|
+      ::Preloaders::IssuablesPreloader.new(merge_requests, current_user, project_associations).preload_all
+    end
+
     def project
       nil
     end
@@ -26,6 +30,12 @@ module Resolvers
 
     def no_results_possible?(args)
       group.nil? || some_argument_is_empty?(args)
+    end
+
+    private
+
+    def unconditional_includes
+      super + [{ target_project: [:group] }]
     end
   end
 end

@@ -23,7 +23,7 @@ module Geo
 
         docs_link = Rails.application.routes.url_helpers.help_page_url(
           'administration/geo/disaster_recovery/_index.md',
-          anchor: 'step-6-removing-the-former-secondarys-tracking-database')
+          anchor: 'step-3-removing-the-former-secondarys-tracking-database')
         for_more_information(docs_link)
       end
     end

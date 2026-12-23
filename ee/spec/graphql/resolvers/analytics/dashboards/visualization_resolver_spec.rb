@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Resolvers::Analytics::Dashboards::VisualizationResolver, feature_category: :product_analytics do
+RSpec.describe Resolvers::Analytics::Dashboards::VisualizationResolver, feature_category: :custom_dashboards_foundation do
   include GraphqlHelpers
 
   describe '#resolve' do

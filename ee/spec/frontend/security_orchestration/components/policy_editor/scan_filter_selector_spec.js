@@ -67,10 +67,12 @@ describe('ScanFilterSelector', () => {
       expect(findListItemContent().classes()).not.toContain('!gl-pointer-events-auto');
     });
 
-    it('emits the "select" event when it has been selected', async () => {
-      expect(wrapper.emitted('select')).toBeUndefined();
-      await findDropdown().vm.$emit('action', FILTERS[0]);
-      expect(wrapper.emitted('select')).toEqual([[GOOD_FILTER]]);
+    describe('when it has been selected', () => {
+      it('emits the "select" event', async () => {
+        expect(wrapper.emitted('select')).toBeUndefined();
+        await findDropdown().vm.$emit('action', FILTERS[0]);
+        expect(wrapper.emitted('select')).toEqual([[GOOD_FILTER]]);
+      });
     });
   });
 

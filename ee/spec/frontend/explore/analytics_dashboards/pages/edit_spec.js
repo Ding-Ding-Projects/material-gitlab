@@ -8,7 +8,7 @@ import ExploreAnalyticsDashboardEdit from 'ee/explore/analytics_dashboards/pages
 import DashboardSettingsDrawer from 'ee/explore/analytics_dashboards/components/dashboard_settings_drawer.vue';
 import AddPanelDrawer from 'ee/explore/analytics_dashboards/components/add_panel_drawer.vue';
 import DashboardLoader from '~/explore/analytics_dashboards/components/dashboard_loader.vue';
-import AnalyticsDashboardPanel from '~/analytics/shared/components/analytics_dashboard_panel.vue';
+import AnalyticsDashboardPanel from '~/explore/analytics_dashboards/components/analytics_dashboard_panel.vue';
 import getDashboardQuery from '~/explore/analytics_dashboards/graphql/get_dashboard.query.graphql';
 import updateCustomDashboardMutation from 'ee/explore/analytics_dashboards/graphql/update_custom_dashboard.mutation.graphql';
 import { mockDashboardResponse } from '../mock_data';
@@ -65,7 +65,10 @@ describe('ExploreAnalyticsDashboardEdit', () => {
 
     wrapper = shallowMountExtended(ExploreAnalyticsDashboardEdit, {
       apolloProvider: mockApollo,
-      provide: { breadcrumbState: mockBreadcrumbState },
+      provide: {
+        breadcrumbState: mockBreadcrumbState,
+        exploreAnalyticsDashboardsPath: '/explore/analytics_dashboards',
+      },
       mocks: { $route: { params: { slug: '3' } }, $toast: { show: mockToastShow } },
       stubs: { DashboardLoader, ...stubs },
     });
@@ -76,10 +79,12 @@ describe('ExploreAnalyticsDashboardEdit', () => {
   const GlDashboardLayoutStub = {
     name: 'GlDashboardLayoutStub',
     props: ['config'],
+    // Like GlDashboardLayout, hands the slot a panel without its `gridAttributes`.
+    methods: { slotPanel: ({ gridAttributes, ...panel }) => panel },
     template: `
       <div>
         <div v-for="(panel, index) in config.panels" :key="index">
-          <slot name="panel" :panel="panel"></slot>
+          <slot name="panel" :panel="slotPanel(panel)"></slot>
         </div>
       </div>
     `,
@@ -96,6 +101,37 @@ describe('ExploreAnalyticsDashboardEdit', () => {
   const findAddPanelDrawer = () => wrapper.findComponent(AddPanelDrawer);
   const findDashboardLayout = () => wrapper.findComponent(GlDashboardLayout);
   const findPanels = () => wrapper.findAllComponents(AnalyticsDashboardPanel);
+
+  describe('when the dashboard has views', () => {
+    const viewsResponse = {
+      customDashboard: {
+        ...mockDashboardResponse.customDashboard,
+        config: {
+          ...mockDashboardResponse.customDashboard.config,
+          panels: [],
+          views: [
+            { title: 'Adoption', panels: mockDashboardResponse.customDashboard.config.panels },
+          ],
+        },
+      },
+    };
+
+    beforeEach(async () => {
+      createComponent({ requestHandlers: mockResolvedQuery(viewsResponse) });
+      await waitForPromises();
+    });
+
+    it('shows that the dashboard cannot be edited', () => {
+      expect(wrapper.findComponentByTestId('dashboard-views-unsupported').exists()).toBe(true);
+    });
+
+    it('does not render the editor', () => {
+      expect(findDashboardLayout().exists()).toBe(false);
+      expect(findSettingsDrawer().exists()).toBe(false);
+      expect(findAddPanelDrawer().exists()).toBe(false);
+      expect(findSaveButton().exists()).toBe(false);
+    });
+  });
 
   describe('actions', () => {
     beforeEach(async () => {
@@ -115,24 +151,32 @@ describe('ExploreAnalyticsDashboardEdit', () => {
   });
 
   describe('empty state', () => {
-    it('does not show when there are panels', async () => {
-      createComponent();
-      await waitForPromises();
+    describe('when there are panels', () => {
+      beforeEach(async () => {
+        createComponent();
+        await waitForPromises();
+      });
 
-      expect(findEmptyState().exists()).toBe(false);
+      it('does not show', () => {
+        expect(findEmptyState().exists()).toBe(false);
+      });
     });
 
-    it('shows when there are no panels', async () => {
-      createComponent({
-        requestHandlers: mockResolvedQuery(emptyDashboardResponse),
+    describe('when there are no panels', () => {
+      beforeEach(async () => {
+        createComponent({
+          requestHandlers: mockResolvedQuery(emptyDashboardResponse),
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      expect(findEmptyState().exists()).toBe(true);
-      expect(findEmptyState().props()).toMatchObject({
-        title: 'Start building your dashboard',
-        description: 'Add panels to this dashboard to visualize your analytics data.',
-        illustrationName: 'empty-epic-md',
+      it('shows', () => {
+        expect(findEmptyState().exists()).toBe(true);
+        expect(findEmptyState().props()).toMatchObject({
+          title: 'Start building your dashboard',
+          description: 'Add panels to this dashboard to visualize your analytics data.',
+          illustrationName: 'empty-epic-md',
+        });
       });
     });
   });
@@ -222,13 +266,19 @@ describe('ExploreAnalyticsDashboardEdit', () => {
         await waitForPromises();
       });
 
-      it('opens the add panel drawer when the empty state add panel button is clicked', async () => {
+      it('does not open the add panel drawer', () => {
         expect(findAddPanelDrawer().props('open')).toBe(false);
+      });
 
-        findEmptyStateAddPanelButton().vm.$emit('click');
-        await nextTick();
+      describe('when the empty state add panel button is clicked', () => {
+        beforeEach(async () => {
+          findEmptyStateAddPanelButton().vm.$emit('click');
+          await nextTick();
+        });
 
-        expect(findAddPanelDrawer().props('open')).toBe(true);
+        it('opens the add panel drawer', () => {
+          expect(findAddPanelDrawer().props('open')).toBe(true);
+        });
       });
     });
   });
@@ -239,28 +289,50 @@ describe('ExploreAnalyticsDashboardEdit', () => {
       await waitForPromises();
     });
 
-    it('closes the settings drawer when the add panel drawer is opened', async () => {
-      findSettingsButton().vm.$emit('click');
-      await nextTick();
-      expect(findSettingsDrawer().props('open')).toBe(true);
+    describe('when the settings drawer is open', () => {
+      beforeEach(async () => {
+        findSettingsButton().vm.$emit('click');
+        await nextTick();
+      });
 
-      findAddPanelButton().vm.$emit('click');
-      await nextTick();
+      it('opens the settings drawer', () => {
+        expect(findSettingsDrawer().props('open')).toBe(true);
+      });
 
-      expect(findAddPanelDrawer().props('open')).toBe(true);
-      expect(findSettingsDrawer().props('open')).toBe(false);
+      describe('when the add panel drawer is opened', () => {
+        beforeEach(async () => {
+          findAddPanelButton().vm.$emit('click');
+          await nextTick();
+        });
+
+        it('closes the settings drawer', () => {
+          expect(findAddPanelDrawer().props('open')).toBe(true);
+          expect(findSettingsDrawer().props('open')).toBe(false);
+        });
+      });
     });
 
-    it('closes the add panel drawer when the settings drawer is opened', async () => {
-      findAddPanelButton().vm.$emit('click');
-      await nextTick();
-      expect(findAddPanelDrawer().props('open')).toBe(true);
+    describe('when the add panel drawer is open', () => {
+      beforeEach(async () => {
+        findAddPanelButton().vm.$emit('click');
+        await nextTick();
+      });
 
-      findSettingsButton().vm.$emit('click');
-      await nextTick();
+      it('opens the add panel drawer', () => {
+        expect(findAddPanelDrawer().props('open')).toBe(true);
+      });
 
-      expect(findSettingsDrawer().props('open')).toBe(true);
-      expect(findAddPanelDrawer().props('open')).toBe(false);
+      describe('when the settings drawer is opened', () => {
+        beforeEach(async () => {
+          findSettingsButton().vm.$emit('click');
+          await nextTick();
+        });
+
+        it('closes the add panel drawer', () => {
+          expect(findSettingsDrawer().props('open')).toBe(true);
+          expect(findAddPanelDrawer().props('open')).toBe(false);
+        });
+      });
     });
   });
 
@@ -275,10 +347,11 @@ describe('ExploreAnalyticsDashboardEdit', () => {
 
       expect(findDashboardLayout().props('config')).toEqual({
         ...config,
-        // Each panel is assigned a unique id by the dashboard loader.
-        panels: config.panels.map((panel) => ({
+        // The dashboard loader gives each panel a unique id and its reading-order priority.
+        panels: config.panels.map((panel, index) => ({
           ...panel,
           id: expect.stringMatching(/^panel-\d+$/),
+          loadPriority: index,
         })),
       });
     });
@@ -304,6 +377,8 @@ describe('ExploreAnalyticsDashboardEdit', () => {
           expect(panel.props()).toMatchObject({
             title: panels[index].title,
             visualization: panels[index].visualization,
+            // The mock panels sit left to right on one row, so reading order is config order.
+            loadPriority: index,
           });
         });
       });
@@ -350,7 +425,7 @@ describe('ExploreAnalyticsDashboardEdit', () => {
         id: expect.stringMatching(/^panel-\d+$/),
         title,
         visualization,
-        gridAttributes: { width: 6, height: 3 },
+        gridAttributes: { width: 6, height: 41 },
       });
     });
 
@@ -362,8 +437,6 @@ describe('ExploreAnalyticsDashboardEdit', () => {
   describe('saving the dashboard', () => {
     const expectedInput = {
       id: dashboardId,
-      name: 'Custom dashboard',
-      description: 'A very much more specific description',
       config: expect.objectContaining({
         title: 'Custom dashboard',
         description: 'A very much more specific description',
@@ -402,7 +475,7 @@ describe('ExploreAnalyticsDashboardEdit', () => {
         expect(mockApollo.defaultClient.mutate).toHaveBeenCalledWith(
           expect.objectContaining({
             mutation: updateCustomDashboardMutation,
-            variables: { input: expect.objectContaining(expectedInput) },
+            variables: { input: expectedInput },
           }),
         );
       });
@@ -438,21 +511,56 @@ describe('ExploreAnalyticsDashboardEdit', () => {
         });
       });
 
-      it('sends the updated config when saving', async () => {
-        findSaveButton().vm.$emit('click');
-        await waitForPromises();
+      describe('when saving', () => {
+        beforeEach(async () => {
+          findSaveButton().vm.$emit('click');
+          await waitForPromises();
+        });
 
-        expect(mockApollo.defaultClient.mutate).toHaveBeenCalledWith(
-          expect.objectContaining({
-            variables: {
-              input: expect.objectContaining({
-                name: 'New title',
-                description: 'New description',
-              }),
-            },
-          }),
-        );
+        it('sends the updated config', () => {
+          expect(mockApollo.defaultClient.mutate).toHaveBeenCalledWith(
+            expect.objectContaining({
+              variables: {
+                input: expect.objectContaining({
+                  config: expect.objectContaining({
+                    title: 'New title',
+                    description: 'New description',
+                  }),
+                }),
+              },
+            }),
+          );
+        });
       });
+    });
+
+    it('keeps the config keys the editor does not change', async () => {
+      createComponent({
+        requestHandlers: mockResolvedQuery({
+          customDashboard: {
+            ...mockDashboardResponse.customDashboard,
+            config: {
+              ...mockDashboardResponse.customDashboard.config,
+              gridHeight: 'compact',
+              status: 'experiment',
+              filters: { dateRange: { enabled: true, defaultOption: '30d' } },
+            },
+          },
+        }),
+      });
+      await waitForPromises();
+
+      findSaveButton().vm.$emit('click');
+      await waitForPromises();
+
+      expect(mockApollo.defaultClient.mutate.mock.calls[0][0].variables.input.config).toMatchObject(
+        {
+          version: '2',
+          gridHeight: 'compact',
+          status: 'experiment',
+          filters: { dateRange: { enabled: true, defaultOption: '30d' } },
+        },
+      );
     });
 
     it('trims the title and description before sending the mutation', async () => {
@@ -470,8 +578,10 @@ describe('ExploreAnalyticsDashboardEdit', () => {
         expect.objectContaining({
           variables: {
             input: expect.objectContaining({
-              name: 'Custom dashboard',
-              description: 'A very much more specific description',
+              config: expect.objectContaining({
+                title: 'Custom dashboard',
+                description: 'A very much more specific description',
+              }),
             }),
           },
         }),
@@ -488,24 +598,17 @@ describe('ExploreAnalyticsDashboardEdit', () => {
 
         const { panels } = mockDashboardResponse.customDashboard.config;
 
-        // The client-only grid `id` is dropped and `visualization` becomes the
-        // JSON `visualizationConfig` field the mutation expects.
-        expect(findSavedPanels()).toEqual(
-          panels.map(({ visualization, ...panel }) => ({
-            ...panel,
-            visualizationConfig: visualization,
-          })),
-        );
+        expect(findSavedPanels()).toEqual(panels);
       });
 
-      it('sends visualizationConfig and drops the client-side visualization and id', async () => {
+      it('keeps visualization and drops the client-side id and loadPriority', async () => {
         findSaveButton().vm.$emit('click');
         await waitForPromises();
 
         findSavedPanels().forEach((panel) => {
-          expect(panel).toHaveProperty('visualizationConfig');
-          expect(panel).not.toHaveProperty('visualization');
+          expect(panel).toHaveProperty('visualization');
           expect(panel).not.toHaveProperty('id');
+          expect(panel).not.toHaveProperty('loadPriority');
         });
       });
 
@@ -522,8 +625,8 @@ describe('ExploreAnalyticsDashboardEdit', () => {
 
         expect(findSavedPanels()).toContainEqual({
           title: 'Open issues',
-          visualizationConfig: visualization,
-          gridAttributes: { width: 6, height: 3 },
+          visualization,
+          gridAttributes: { width: 6, height: 41 },
         });
       });
     });
@@ -602,11 +705,15 @@ describe('ExploreAnalyticsDashboardEdit', () => {
         expect(findSettingsDrawer().props('open')).toBe(true);
       });
 
-      it('clears the error when the alert is dismissed', async () => {
-        findSaveError().vm.$emit('dismiss');
-        await nextTick();
+      describe('when the alert is dismissed', () => {
+        beforeEach(async () => {
+          findSaveError().vm.$emit('dismiss');
+          await nextTick();
+        });
 
-        expect(findSaveError().exists()).toBe(false);
+        it('clears the error', () => {
+          expect(findSaveError().exists()).toBe(false);
+        });
       });
     });
 

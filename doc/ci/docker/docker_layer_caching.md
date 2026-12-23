@@ -2,7 +2,7 @@
 stage: Verify
 group: Pipeline Execution
 info: To determine the technical writer assigned to the Stage/Group associated with this page,
-  see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+  see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Speed up Docker-in-Docker builds by caching image layers across pipeline runs
   with inline or registry cache backends.
 title: Cache Docker layers in Docker-in-Docker builds

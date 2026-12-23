@@ -8,6 +8,8 @@ module Types
         graphql_name 'WorkItemWidgetDefinitionAssignees'
         description 'Represents an assignees widget definition'
 
+        authorize_granular_token skip_reason: :parent_authorizes
+
         implements ::Types::WorkItems::WidgetDefinitionInterface
 
         field :can_invite_members, GraphQL::Types::Boolean,

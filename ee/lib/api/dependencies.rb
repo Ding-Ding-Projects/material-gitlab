@@ -20,7 +20,7 @@ module API
     before { authenticate! }
 
     params do
-      requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the project'
+      requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.'
     end
 
     resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
@@ -29,6 +29,7 @@ module API
           'feature, which is available only for languages and package managers supported by Gemnasium. Responses are ' \
           'paginated and return 20 results by default.'
         success code: 200, model: ::API::Entities::Dependency
+        is_array true
         failure [{ code: 401, message: 'Unauthorized' }, { code: 404, message: 'Not found' }]
         tags ['dependency_management']
       end
@@ -37,17 +38,18 @@ module API
         optional :package_manager,
           type: Array[String],
           coerce_with: Validations::Types::CommaSeparatedToArray.coerce,
-          desc: "Returns dependencies belonging to specified package managers: #{::Sbom::DependenciesFinder::FILTER_PACKAGE_MANAGERS_VALUES.join(', ')}.",
+          desc: 'Filter results by the specified package manager.',
           values: ::Sbom::DependenciesFinder::FILTER_PACKAGE_MANAGERS_VALUES,
           documentation: { example: %w[maven yarn] }
         use :pagination
       end
 
+      route_setting :tier, :ultimate
       route_setting :authorization, permissions: :read_dependency, boundary_type: :project
       get ':id/dependencies' do
         authorize! :read_dependency, user_project
 
-        ::Gitlab::Tracking.event(self.options[:for].name, 'view_dependencies', project: user_project, user: current_user, namespace: user_project.namespace)
+        ::Gitlab::Tracking.event(options[:for].name, 'view_dependencies', project: user_project, user: current_user, namespace: user_project.namespace)
 
         can_read_vulnerabilities = Ability.allowed?(current_user, :read_vulnerability, user_project)
         dependency_params = declared_params(include_missing: false)
@@ -57,6 +59,12 @@ module API
           )
         dependencies = paginate(dependencies_by(dependency_params))
         dependencies = dependencies.with_vulnerabilities_vulnerability_reads_and_project if can_read_vulnerabilities
+
+        # Mirrors the conditions under which API::Entities::Dependency renders `malware`, so a
+        # response that omits the field does not pay for resolving it.
+        if Ability.allowed?(current_user, :read_security_resource, user_project)
+          ::Sbom::MalwareAdvisoriesPreloader.new(dependencies.to_a).execute
+        end
 
         present dependencies, with: ::API::Entities::Dependency, user: current_user, project: user_project
       end

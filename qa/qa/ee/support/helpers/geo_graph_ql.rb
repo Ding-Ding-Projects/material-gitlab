@@ -52,6 +52,8 @@ module QA
             }
           GRAPHQL
 
+          REGISTRY_DIAGNOSTICS_PAGE_SIZE = 100
+
           # Sends a GraphQL request to the secondary Geo node.
           #
           # Assumes there is only one secondary Geo node. Can be sent to any Geo
@@ -125,7 +127,7 @@ module QA
           # Polls the secondary's GraphQL API via the primary's geo/node_proxy endpoint
           # until the project appears in the synced registries.
           #
-          # registry_path is used to `dig` into the GraphQL registries query response
+          # The registry field selects the GraphQL registry connection
           # for the project ID.
           #
           # @param api_client [QA::Runtime::API::Client] API client with admin access
@@ -139,7 +141,7 @@ module QA
             wait_for_registry_replication(
               api_client: api_client,
               query: PROJECT_REPOSITORY_REGISTRIES_QUERY,
-              registry_path: [:data, :geoNode, :projectRepositoryRegistries, :nodes],
+              registry_field: :projectRepositoryRegistries,
               id_field: :projectId,
               expected_id: project_id,
               resource_name: "project repository",
@@ -152,7 +154,7 @@ module QA
           # Polls the secondary's GraphQL API via the primary's geo/node_proxy endpoint
           # until the LFS object appears in the synced registries.
           #
-          # registry_path is used to `dig` into the GraphQL registries query response
+          # The registry field selects the GraphQL registry connection
           # for the LFS object ID.
           #
           # @param api_client [QA::Runtime::API::Client] API client with admin access
@@ -166,7 +168,7 @@ module QA
             wait_for_registry_replication(
               api_client: api_client,
               query: LFS_OBJECT_REGISTRIES_QUERY,
-              registry_path: [:data, :geoNode, :lfsObjectRegistries, :nodes],
+              registry_field: :lfsObjectRegistries,
               id_field: :lfsObjectId,
               expected_id: lfs_object_id,
               resource_name: "LFS object",
@@ -190,7 +192,7 @@ module QA
             wait_for_registry_replication(
               api_client: api_client,
               query: JOB_ARTIFACT_REGISTRIES_QUERY,
-              registry_path: [:data, :geoNode, :jobArtifactRegistries, :nodes],
+              registry_field: :jobArtifactRegistries,
               id_field: :artifactId,
               expected_id: job_artifact_id,
               resource_name: "job artifact",
@@ -253,7 +255,7 @@ module QA
           private
 
           def wait_for_registry_replication(
-            api_client:, query:, registry_path:, id_field:, expected_id:, resource_name:, max_duration:
+            api_client:, query:, registry_field:, id_field:, expected_id:, resource_name:, max_duration:
           )
             QA::Runtime::Logger.info("Waiting for #{resource_name} #{expected_id} to replicate via Geo GraphQL...")
 
@@ -276,7 +278,7 @@ module QA
                 next false
               end
 
-              registries = body.dig(*registry_path) || []
+              registries = body.dig(:data, :geoNode, registry_field, :nodes) || []
               synced = registries.any? { |r| r[id_field].to_s == expected_id.to_s }
 
               if synced
@@ -288,6 +290,94 @@ module QA
 
               synced
             end
+          rescue QA::Support::Repeater::WaitExceededError
+            log_registry_timeout_diagnostics(
+              api_client: api_client,
+              registry_field: registry_field,
+              id_field: id_field,
+              expected_id: expected_id,
+              resource_name: resource_name
+            )
+            raise
+          end
+
+          # On timeout, inspect only the newest registries without the SYNCED filter.
+          # This best-effort request must not mask the original replication failure.
+          def log_registry_timeout_diagnostics(api_client:, registry_field:, id_field:, expected_id:, resource_name:)
+            query = registry_diagnostics_query(registry_field, id_field)
+            response = geo_graphql_request(api_client, query)
+
+            unless QA::Support::API.success?(response.code)
+              QA::Runtime::Logger.warn(
+                "Geo timeout diagnostics for #{resource_name} #{expected_id}: GraphQL HTTP #{response.code}"
+              )
+              return
+            end
+
+            body = QA::Support::API.parse_body(response)
+            if body[:errors].present?
+              QA::Runtime::Logger.warn(
+                "Geo timeout diagnostics for #{resource_name} #{expected_id}: GraphQL errors #{body[:errors].inspect}"
+              )
+              return
+            end
+
+            registry_connection = body.dig(:data, :geoNode, registry_field)
+            unless registry_connection
+              QA::Runtime::Logger.warn(
+                "Geo timeout diagnostics for #{resource_name} #{expected_id}: registry connection unavailable"
+              )
+              return
+            end
+
+            registries = registry_connection[:nodes] || []
+            registry = registries.find { |entry| entry[id_field].to_s == expected_id.to_s }
+
+            if registry
+              QA::Runtime::Logger.warn(
+                "Geo replication timed out for #{resource_name} #{expected_id}: " \
+                  "#{registry_diagnostic_details(registry).inspect}"
+              )
+            else
+              QA::Runtime::Logger.warn(
+                "Geo replication timed out for #{resource_name} #{expected_id}: " \
+                  "no matching registry in #{registries.size} most recent records " \
+                  "(requested #{REGISTRY_DIAGNOSTICS_PAGE_SIZE})"
+              )
+            end
+          rescue StandardError => e
+            QA::Runtime::Logger.warn(
+              "Geo timeout diagnostics unavailable for #{resource_name} #{expected_id}: #{e.class}: #{e.message}"
+            )
+          end
+
+          def registry_diagnostics_query(registry_field, id_field)
+            <<~GRAPHQL
+              query {
+                geoNode {
+                  #{registry_field}(first: #{REGISTRY_DIAGNOSTICS_PAGE_SIZE}, sort: ID_DESC) {
+                    nodes {
+                      #{id_field}
+                      state
+                      lastSyncFailure
+                      retryCount
+                      lastSyncedAt
+                      retryAt
+                    }
+                  }
+                }
+              }
+            GRAPHQL
+          end
+
+          def registry_diagnostic_details(registry)
+            {
+              state: registry[:state],
+              last_sync_failure: registry[:lastSyncFailure]&.gsub(/\s+/, ' ')&.slice(0, 500),
+              retry_count: registry[:retryCount],
+              last_synced_at: registry[:lastSyncedAt],
+              retry_at: registry[:retryAt]
+            }
           end
         end
       end

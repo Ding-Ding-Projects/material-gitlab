@@ -85,13 +85,12 @@ describe('JobDropdownItem', () => {
   });
 
   describe('job status', () => {
-    it.each`
+    describe.each`
       statusGroup  | shouldHaveFailedClass
       ${'success'} | ${false}
       ${'failed'}  | ${true}
-    `(
-      'when status is $statusGroup, failed class presence should be $shouldHaveFailedClass',
-      ({ statusGroup, shouldHaveFailedClass }) => {
+    `('when status is $statusGroup', ({ statusGroup, shouldHaveFailedClass }) => {
+      beforeEach(() => {
         const failedJob = {
           ...mockJobInfo,
           detailedStatus: {
@@ -101,10 +100,12 @@ describe('JobDropdownItem', () => {
         };
 
         createComponent({ props: { job: failedJob } });
+      });
 
+      it(`${shouldHaveFailedClass ? 'adds' : 'does not add'} the failed class`, () => {
         expect(wrapper.classes().includes('ci-job-item-failed')).toBe(shouldHaveFailedClass);
-      },
-    );
+      });
+    });
   });
 
   describe('details path', () => {
@@ -166,6 +167,37 @@ describe('JobDropdownItem', () => {
       it('provides the correct data for jobAction', () => {
         expect(findJobActionButton().props('jobAction')).toEqual({
           title: 'You are not authorized to run this manual job',
+          icon: 'play',
+          confirmationMessage: null,
+        });
+      });
+    });
+
+    describe('when a newer deployment blocks the manual job', () => {
+      beforeEach(() => {
+        createComponent({
+          props: {
+            job: {
+              ...mockJobInfo,
+              hasOutdatedDeployment: true,
+              detailedStatus: {
+                ...detailedStatus,
+                action: null,
+                group: 'manual',
+                label: 'manual play action (not allowed)',
+              },
+            },
+          },
+        });
+      });
+
+      it('renders a disabled job action button', () => {
+        expect(findJobActionButton().props('disabled')).toBe(true);
+      });
+
+      it('names the outdated deployment instead of the permission', () => {
+        expect(findJobActionButton().props('jobAction')).toEqual({
+          title: 'A newer deployment has already run.',
           icon: 'play',
           confirmationMessage: null,
         });

@@ -7,7 +7,9 @@ RSpec.describe Groups::FeatureSetting do
 
   # rubocop:disable Gitlab/FeatureAvailableUsage
   describe 'default values' do
-    it { expect(subject.wiki_access_level).to eq(20) }
+    subject(:feature_setting) { described_class.new }
+
+    it { expect(feature_setting.wiki_access_level).to eq(20) }
   end
 
   describe '#feature_available?' do

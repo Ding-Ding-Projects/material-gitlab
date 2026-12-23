@@ -85,7 +85,7 @@ RSpec.describe Resolvers::GroupLabelsResolver, feature_category: :team_planning 
       end
     end
 
-    context 'at group level' do
+    context 'when at group level' do
       before_all do
         group.add_developer(current_user)
       end

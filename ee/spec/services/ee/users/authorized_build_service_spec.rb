@@ -157,6 +157,16 @@ RSpec.describe Users::AuthorizedBuildService, feature_category: :user_management
                 end
 
                 it_behaves_like 'successful user domain matching'
+
+                context 'when created in a subgroup' do
+                  let(:subgroup) { create(:group, parent: group) }
+
+                  before do
+                    params[:group_id] = subgroup.id
+                  end
+
+                  it_behaves_like 'successful user domain matching'
+                end
               end
 
               context 'with various email address formats' do

@@ -27,7 +27,7 @@ text = "foo\nbar"
 p text.match /^bar$/
 ```
 
-The output of this example is `#<MatchData "bar">`, as Ruby treats the input `text` line by line. To match the whole **string**, the Regex anchors `\A` and `\z` should be used.
+The output of this example is `#<MatchData "bar">`, as Ruby treats the input `text` line by line. To match the whole string, the Regex anchors `\A` and `\z` should be used.
 
 #### Impact
 
@@ -128,7 +128,7 @@ Regexp.new('^a*b?a*()\1$', timeout: 1) # timeout in seconds
 
 #### Ruby before 3.2.0
 
-GitLab has [`Gitlab::UntrustedRegexp`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/lib/gitlab/untrusted_regexp.rb)
+GitLab has `Gitlab::UntrustedRegexp`
  which internally uses the [`re2`](https://github.com/google/re2/wiki/Syntax) library.
 `re2` does not support backtracking so we get constant execution time, and a smaller subset of available regex features.
 
@@ -206,11 +206,11 @@ the mitigations for a new feature.
 [`Gitlab::HTTP_V2::UrlBlocker`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/gems/gitlab-http/lib/gitlab/http_v2/url_blocker.rb) can be used to validate that a
 provided URL meets a set of constraints. Importantly, when `dns_rebind_protection` is `true`, the method returns a known-safe URI where the hostname
 has been replaced with an IP address. This prevents DNS rebinding attacks, because the DNS record has been resolved. However, if we ignore this returned
-value, we **will not** be protected against DNS rebinding.
+value, we will not be protected against DNS rebinding.
 
 This is the case with validators such as the `AddressableUrlValidator` (called with `validates :url, addressable_url: {opts}` or `public_url: {opts}`).
 Validation errors are only raised when validations are called, for example when a record is created or saved. If we ignore the value returned by the validation
-when persisting the record, **we need to recheck** its validity before using it. For more information, see [Time of check to time of use bugs](_index.md#time-of-check-to-time-of-use-bugs).
+when persisting the record, we need to recheck its validity before using it. For more information, see [Time of check to time of use bugs](_index.md#time-of-check-to-time-of-use-bugs).
 
 #### Feature-specific mitigations
 
@@ -261,6 +261,18 @@ user_supplied_host = URI.parse(user_supplied_url).host
 => "my-evil-site-my-safe-site.com"
 user_supplied_host.end_with?("my-safe-site.com")      # Don't trust with end_with?
 => true
+```
+
+Normalize a URL from the browser with `Addressable::URI` before you validate it and send it to another service.
+`URI.parse` keeps characters in the query string that [RFC 3986](https://www.rfc-editor.org/rfc/rfc3986#section-2)
+requires to be percent-encoded, such as `|`, which the other service might reject:
+
+```ruby
+user_supplied_url = "https://gitlab.example.com/users/sign_in?search=api|web"
+URI.parse(user_supplied_url).to_s                        # Keeps the raw |
+=> "https://gitlab.example.com/users/sign_in?search=api|web"
+Addressable::URI.parse(user_supplied_url).normalize.to_s # Percent-encodes | as %7C
+=> "https://gitlab.example.com/users/sign_in?search=api%7Cweb"
 ```
 
 ## XSS guidelines
@@ -639,6 +651,18 @@ Always expand the destination file path by resolving all potential directory tra
 ```ruby
 # tar.gz extraction example with protection against Zip Slip attacks.
 
+def safe_destination(filename, destination_dir)
+  raise "filename cannot start with '/'" if filename.start_with?("/")
+
+  destination_dir = File.realpath(destination_dir)
+  destination = File.expand_path(filename, destination_dir)
+
+  raise "filename is outside of destination directory" unless
+    destination.start_with?(destination_dir + "/")
+
+  destination
+end
+
 begin
   tar_extract = Gem::Package::TarReader.new(Zlib::GzipReader.open("/tmp/uploaded.tar.gz"))
 rescue Errno::ENOENT
@@ -656,18 +680,6 @@ tar_extract.each do |entry|
   File.open(destination, "wb") do |out|
     out.write(entry.read)
   end
-end
-
-def safe_destination(filename, destination_dir)
-  raise "filename cannot start with '/'" if filename.start_with?("/")
-
-  destination_dir = File.realpath(destination_dir)
-  destination = File.expand_path(filename, destination_dir)
-
-  raise "filename is outside of destination directory" unless
-    destination.start_with?(destination_dir + "/"))
-
-  destination
 end
 ```
 
@@ -857,7 +869,7 @@ This class of issue applies to more than just email; other examples might includ
 
 ## Guidelines when defining missing methods with metaprogramming
 
-Metaprogramming is a way to define methods **at runtime**, instead of at the time of writing and deploying the code. It is a powerful tool, but can be dangerous if we allow untrusted actors (like users) to define their own arbitrary methods. For example, imagine we accidentally let an attacker overwrite an access control method to always return true! It can lead to many classes of vulnerabilities such as access control bypass, information disclosure, arbitrary file reads, and remote code execution.
+Metaprogramming is a way to define methods at runtime, instead of at the time of writing and deploying the code. It is a powerful tool, but can be dangerous if we allow untrusted actors (like users) to define their own arbitrary methods. For example, imagine we accidentally let an attacker overwrite an access control method to always return true! It can lead to many classes of vulnerabilities such as access control bypass, information disclosure, arbitrary file reads, and remote code execution.
 
 Key methods to watch out for are `method_missing`, `define_method`, `delegate`, and similar methods.
 
@@ -919,7 +931,7 @@ class User
 end
 ```
 
-It might seem like this example has the same behavior as the first code example. However, there's one crucial difference: **because the delegators are meta-programmed after the class is loaded, it can overwrite existing methods**:
+It might seem like this example has the same behavior as the first code example. However, there's one crucial difference: because the delegators are meta-programmed after the class is loaded, it can overwrite existing methods:
 
 ```ruby
 User.new({name: "Jeeves"}).is_admin?
@@ -938,7 +950,7 @@ In the example above, the `is_admin?` method is overwritten when passing it to t
 ### Best practices
 
 - Never pass user-provided details into method-defining metaprogramming methods.
-  - If you must, be **very** confident that you've sanitized the values correctly.
+  - If you must, be very confident that you've sanitized the values correctly.
     Consider creating an allowlist of values, and validating the user input against that.
 - When extending classes that use metaprogramming, make sure you don't inadvertently override any method definition safety checks.
 

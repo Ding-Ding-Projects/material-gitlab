@@ -32,7 +32,7 @@ module AtomicInternalId
     def has_internal_id( # rubocop:disable Naming/PredicatePrefix
       column, scope:, init: :not_given, ensure_if: nil, track_if: nil, presence: true, hook_names: :create)
       raise "has_internal_id init must not be nil if given." if init.nil?
-      raise "has_internal_id needs to be defined on association." unless self.reflect_on_association(scope)
+      raise "has_internal_id needs to be defined on association." unless reflect_on_association(scope)
 
       init = infer_init(scope) if init == :not_given
       callback_names = Array.wrap(hook_names).map { |hook_name| :"before_#{hook_name}" }
@@ -105,22 +105,22 @@ module AtomicInternalId
 
         value = read_attribute(column)
 
-        if value.present?
-          # The value was set externally, e.g. by the user
-          # We update the InternalId record to keep track of the greatest value.
-          InternalId.track_greatest(
-            self,
-            internal_id_scope_attrs(scope),
-            internal_id_scope_usage,
-            value,
-            init)
+        return unless value.present?
 
-          @internal_id_needs_tracking = false
-        end
+        # The value was set externally, e.g. by the user
+        # We update the InternalId record to keep track of the greatest value.
+        InternalId.track_greatest(
+          self,
+          internal_id_scope_attrs(scope),
+          internal_id_scope_usage,
+          value,
+          init)
+
+        @internal_id_needs_tracking = false
       end
 
       define_method("#{column}=") do |value|
-        super(value).tap do |v|
+        super(value).tap do |_v|
           # Indicate the iid was set from externally
           @internal_id_needs_tracking = true
           @internal_id_set_manually = true
@@ -128,7 +128,8 @@ module AtomicInternalId
       end
 
       define_method("reset_#{scope}_#{column}") do
-        if value = read_attribute(column)
+        value = read_attribute(column)
+        if value
           did_reset = InternalId.reset(
             self,
             internal_id_scope_attrs(scope),

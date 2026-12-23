@@ -71,7 +71,7 @@ RSpec.describe Projects::DuoOtelWorkflowsController, feature_category: :duo_agen
       before do
         allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
         allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?)
-          .with(:create_duo_otel_workflow, scope: [user])
+          .with(:create_duo_otel_workflow, scope: { user: user })
           .and_return(true)
       end
 

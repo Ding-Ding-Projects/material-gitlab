@@ -73,6 +73,93 @@ RSpec.describe Observability::GroupO11ySettingsUpdateService, feature_category: 
       end
     end
 
+    context 'when o11y_service_name is provided' do
+      it 'builds the service url from a valid service name' do
+        params = { o11y_service_name: 'my-service' }
+
+        expect(settings).to receive(:update)
+                        .with({ o11y_service_url: 'https://my-service.gitlab-o11y.com' })
+                        .and_return(true)
+
+        result = service.execute(settings, params)
+        expect(result).to be_success
+      end
+
+      ['webhook.site#', 'attacker.com#', 'foo@bar', 'foo/bar', 'foo?bar', 'foo:bar', 'foo bar', 'foo.bar']
+        .each do |malicious_name|
+        it "rejects service name #{malicious_name.inspect} without updating" do
+          expect(settings).not_to receive(:update)
+
+          result = service.execute(settings, { o11y_service_name: malicious_name })
+
+          expect(result).to be_error
+          expect(result.message).to eq('O11y service name is invalid')
+        end
+      end
+
+      context 'when persisted setting has a non-gitlab-o11y.com url' do
+        it 'keeps the stored url when o11y_service_name is blank' do
+          params = {
+            o11y_service_name: '',
+            o11y_service_user_email: 'new@example.com'
+          }
+
+          expect(settings).to receive(:update)
+            .with({ o11y_service_user_email: 'new@example.com' })
+            .and_return(true)
+
+          result = service.execute(settings, params)
+          expect(result).to be_success
+        end
+      end
+    end
+
+    context 'when o11y_service_url is provided' do
+      it 'keeps the submitted url instead of deriving a gitlab-o11y.com host' do
+        params = { o11y_service_url: 'https://o11y.example.com:8080' }
+
+        expect(settings).to receive(:update)
+                        .with({ o11y_service_url: 'https://o11y.example.com:8080' })
+                        .and_return(true)
+
+        result = service.execute(settings, params)
+        expect(result).to be_success
+      end
+
+      it 'prefers the submitted url over a service name sent in the same request' do
+        params = { o11y_service_name: 'my-service', o11y_service_url: 'https://o11y.example.com:8080' }
+
+        expect(settings).to receive(:update)
+                        .with({ o11y_service_url: 'https://o11y.example.com:8080' })
+                        .and_return(true)
+
+        result = service.execute(settings, params)
+        expect(result).to be_success
+      end
+
+      it 'does not reject a service name that is unused because a url was submitted' do
+        params = { o11y_service_name: 'not.a.valid.name', o11y_service_url: 'https://o11y.example.com:8080' }
+
+        expect(settings).to receive(:update)
+                        .with({ o11y_service_url: 'https://o11y.example.com:8080' })
+                        .and_return(true)
+
+        result = service.execute(settings, params)
+        expect(result).to be_success
+      end
+
+      it 'falls back to the service name when the url is blank' do
+        params = { o11y_service_name: 'my-service', o11y_service_url: '' }
+
+        expect(settings).to receive(:update)
+                        .with({ o11y_service_url: 'https://my-service.gitlab-o11y.com' })
+                        .and_return(true)
+
+        result = service.execute(settings, params)
+        expect(result).to be_success
+      end
+    end
+
     context 'when update fails' do
       it 'returns error response when update fails' do
         error_message = "Validation failed"

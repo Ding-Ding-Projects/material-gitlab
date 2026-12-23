@@ -70,7 +70,7 @@ RSpec.describe Gitlab::Database::QueryAnalyzers::GitlabSchemasValidateConnection
     end
 
     with_them do
-      it do
+      it "validates the connection for the query" do
         instance_eval(&setup) if setup
 
         if expect_error

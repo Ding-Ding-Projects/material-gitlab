@@ -3,11 +3,18 @@
 module API
   module Internal
     class Shellhorse < ::API::Base
+      # gitlab-shell and workhorse authenticate via a shared secret, so the
+      # global organization hook has no user; derive from gl_repository instead.
+      skip_global_organization_setup!
+
       before { authenticate_by_gitlab_shell_or_workhorse_token! }
+      before { set_current_organization_from_repository }
 
       helpers ::API::Helpers::InternalHelpers
 
       COMMANDS_TO_AUDIT = %w[git-upload-pack git-receive-pack].freeze
+      CERTIFICATE_AUDIT_PARAMS = %i[ca_fingerprint certificate_identity certificate_trust_source].freeze
+      CERTIFICATE_IDENTITY_MAX_LENGTH = 1_024
 
       helpers do
         def check_clone_or_pull_or_push_verb(params)
@@ -23,6 +30,19 @@ module API
           end
 
           wants > 0 && haves == 0 ? 'clone' : 'pull'
+        end
+
+        def certificate_audit_details
+          details = {}
+          CERTIFICATE_AUDIT_PARAMS.each do |param|
+            details[param] = params[param] if params[param].present?
+          end
+
+          if details[:certificate_identity]
+            details[:certificate_identity] = details[:certificate_identity].truncate(CERTIFICATE_IDENTITY_MAX_LENGTH)
+          end
+
+          details
         end
       end
 
@@ -53,28 +73,29 @@ module API
               desc: 'Number of bytes received (from client) during the git operation.'
             optional :key_id, type: Integer,
               desc: 'ID of the SSH key used for authentication. Present when a deploy key authenticates via SSH.'
+            optional :identifier, type: String,
+              desc: 'GL_ID of the actor performing the git operation, such as `user-1` or `deploy-token-1`.
+              Sent by Workhorse for HTTP operations and takes precedence over `username` when resolving the actor.'
             optional :username, type: String,
               desc: 'Username of the user performing the git operation.'
             optional :namespace_path, type: String,
               desc: 'Namespace path for SSH certificate scoped access.'
+            optional :ca_fingerprint, type: String,
+              desc: 'Fingerprint, with the `SHA256:` prefix, of the CA that signed the authenticating SSH certificate.'
+            optional :certificate_identity, type: String,
+              desc: 'Key ID of the SSH certificate used for authentication, truncated to 1024 characters if longer.'
+            optional :certificate_trust_source, type: String,
+              desc: 'Where the certificate CA is trusted. GitLab Shell sends `file`, `group`, or `instance`.'
           end
 
           route_setting :authorization, skip_granular_token_authorization: :gitlab_shared_secret_auth
-          post '/git_audit_event', feature_category: :source_code_management do
+          post '/git_audit_event', feature_category: :repository_services do
             unless COMMANDS_TO_AUDIT.include?(params[:action])
               break response_with_status(code: 400, success: false, message: "No valid action specified")
             end
 
             unless need_git_audit_event?
               break response_with_status(code: 200, success: false, message: "No git audit event needed")
-            end
-
-            check_result = access_check_result
-            break check_result if unsuccessful_response?(check_result)
-
-            unless check_result.is_a?(::Gitlab::GitAccessResult::Success)
-              break response_with_status(code: 500, success: false,
-                message: ::API::Helpers::InternalHelpers::UNKNOWN_CHECK_RESULT_ERROR)
             end
 
             audit_message = {
@@ -85,6 +106,8 @@ module API
 
             audit_message[:written_bytes] = params[:written_bytes] if params[:written_bytes].present?
             audit_message[:received_bytes] = params[:received_bytes] if params[:received_bytes].present?
+
+            audit_message.merge!(certificate_audit_details)
 
             # Surface the SSH key used for the operation so that owners can
             # correlate Git-over-SSH activity with a specific credential.

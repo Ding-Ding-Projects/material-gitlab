@@ -45,7 +45,14 @@ module Sbom
         end
 
         def delete_not_present_occurrences
+          return if incomplete_graph?
+
           DeleteNotPresentOccurrencesService.execute(pipeline, ingested_ids)
+        end
+
+        # @note A dependency missing from an incomplete graph may still be in the project, so its occurrence is kept.
+        def incomplete_graph?
+          Feature.enabled?(:skip_resolving_for_partial_scans, project) && reports.any?(&:incomplete_graph?)
         end
 
         def publish_ingested_sbom_event

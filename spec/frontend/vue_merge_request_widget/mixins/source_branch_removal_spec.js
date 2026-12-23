@@ -13,7 +13,6 @@ function createMr(overrides = {}) {
   return {
     sourceBranchRemoved: false,
     canRemoveSourceBranch: true,
-    isRemovingSourceBranch: false,
     ...overrides,
   };
 }
@@ -40,31 +39,43 @@ describe('sourceBranchRemovalMixin', () => {
   });
 
   describe('shouldShowRemoveSourceBranch', () => {
-    it('is true when branch exists and user can remove it', () => {
-      const wrapper = createComponent({ mr, service });
+    describe('when branch exists and user can remove it', () => {
+      let wrapper;
 
-      expect(wrapper.vm.shouldShowRemoveSourceBranch).toBe(true);
-    });
-
-    it('is false when sourceBranchRemoved is true', () => {
-      const wrapper = createComponent({ mr: createMr({ sourceBranchRemoved: true }), service });
-
-      expect(wrapper.vm.shouldShowRemoveSourceBranch).toBe(false);
-    });
-
-    it('is false when canRemoveSourceBranch is false', () => {
-      const wrapper = createComponent({ mr: createMr({ canRemoveSourceBranch: false }), service });
-
-      expect(wrapper.vm.shouldShowRemoveSourceBranch).toBe(false);
-    });
-
-    it('is false when isRemovingSourceBranch is true', () => {
-      const wrapper = createComponent({
-        mr: createMr({ isRemovingSourceBranch: true }),
-        service,
+      beforeEach(() => {
+        wrapper = createComponent({ mr, service });
       });
 
-      expect(wrapper.vm.shouldShowRemoveSourceBranch).toBe(false);
+      it('is true', () => {
+        expect(wrapper.vm.shouldShowRemoveSourceBranch).toBe(true);
+      });
+    });
+
+    describe('when sourceBranchRemoved is true', () => {
+      let wrapper;
+
+      beforeEach(() => {
+        wrapper = createComponent({ mr: createMr({ sourceBranchRemoved: true }), service });
+      });
+
+      it('is false', () => {
+        expect(wrapper.vm.shouldShowRemoveSourceBranch).toBe(false);
+      });
+    });
+
+    describe('when canRemoveSourceBranch is false', () => {
+      let wrapper;
+
+      beforeEach(() => {
+        wrapper = createComponent({
+          mr: createMr({ canRemoveSourceBranch: false }),
+          service,
+        });
+      });
+
+      it('is false', () => {
+        expect(wrapper.vm.shouldShowRemoveSourceBranch).toBe(false);
+      });
     });
   });
 

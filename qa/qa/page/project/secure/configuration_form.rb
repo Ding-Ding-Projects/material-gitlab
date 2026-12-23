@@ -58,14 +58,6 @@ module QA
             has_element?('feature-status', feature: 'dependency_scanning_false_status')
           end
 
-          def has_true_secret_detection_status?
-            has_element?('feature-status', feature: 'secret_push_protection_true_status')
-          end
-
-          def has_false_secret_detection_status?
-            has_element?('feature-status', feature: 'secret_push_protection_false_status')
-          end
-
           def has_auto_devops_container?
             has_element?('autodevops-container')
           end
@@ -82,13 +74,6 @@ module QA
 
           def go_to_compliance_tab
             go_to_tab('Compliance')
-          end
-
-          def enable_secret_detection
-            card = find_security_testing_card('Secret push protection')
-            within(card) do
-              find('button.gl-toggle').click
-            end
           end
 
           def enable_reg_scan
@@ -118,5 +103,3 @@ module QA
     end
   end
 end
-
-QA::Page::Project::Secure::ConfigurationForm.prepend_mod_with('Page::Project::Secure::ConfigurationForm', namespace: QA)

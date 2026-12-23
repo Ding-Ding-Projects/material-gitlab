@@ -5,9 +5,9 @@ module Gitlab
     module Partitioning
       PARTITION_EXCLUDED_DATABASES = %w[embedding jh geo].freeze
 
-      class TableWithoutModel < Gitlab::Database::SharedModel
-        include PartitionedTable
-      end
+      # ANALYZE recurses into every partition inside one transaction, 12 to 48 minutes on GitLab.com for the
+      # live ones until PostgreSQL 18's ANALYZE ONLY; nothing reads the statistics of the legacy audit_events.
+      TABLES_WITHOUT_SCHEDULED_ANALYZE = %w[audit_events issue_search_data p_ci_pipeline_iids].freeze
 
       class << self
         def register_models(models)
@@ -32,41 +32,52 @@ module Gitlab
 
         def sync_partitions_ignore_db_error(analyze: false)
           sync_partitions(analyze: analyze) unless ENV['DISABLE_POSTGRES_PARTITION_CREATION_ON_STARTUP']
-        rescue ActiveRecord::ActiveRecordError, PG::Error
-          # ignore - happens when Rake tasks yet have to create a database, e.g. for testing
+        rescue ActiveRecord::ActiveRecordError, PG::Error, ::Redis::BaseError, ::RedisClient::Error
+          # ignore - happens when Rake tasks yet have to create a database or Redis is not up, e.g. for testing
         end
 
+        # Returns [blocking_flags, synced]: the feature flags that blocked the
+        # sync, and whether every requested database was synced
         def sync_partitions(
           models_to_sync = registered_for_sync,
           only_on: nil,
           analyze: true,
+          analyze_tables_with_default_interval: false,
           owner_db_only: Rails.env.production?
         )
-          return if Feature.enabled?(:disallow_database_ddl_feature_flags, type: :ops)
+          blocking_flag = FeatureFlags.blocking_feature_flag(only_on)
 
-          return unless Feature.enabled?(:partition_manager_sync_partitions, type: :ops)
+          if blocking_flag
+            Gitlab::AppLogger.warn(
+              message: 'Skipping sync of dynamic postgres partitions', feature_flag: blocking_flag
+            )
+            return [[blocking_flag], false]
+          end
 
           Gitlab::AppLogger.info(message: 'Syncing dynamic postgres partitions')
 
-          Gitlab::Database::EachDatabase.each_model_connection(models_to_sync, only_on: only_on) do |model|
-            PartitionManager.new(model).sync_partitions(analyze: analyze)
+          skipped_flags = database_names(only_on).filter_map do |database_name|
+            sync_database(
+              database_name, models_to_sync,
+              analyze: analyze, analyze_tables_with_default_interval: analyze_tables_with_default_interval
+            )
           end
 
           unless owner_db_only || only_on
-            models_to_sync.each do |model|
-              # Skip because Gitlab::Database::EachDatabase already synced this to all dbs
-              next if model < ::Gitlab::Database::SharedModel && !(model < TableWithoutModel)
+            sync_other_databases(
+              models_to_sync,
+              analyze: analyze, analyze_tables_with_default_interval: analyze_tables_with_default_interval
+            )
+          end
 
-              model_connection_name = model.connection_db_config.name
-              Gitlab::Database::EachDatabase.each_connection(include_shared: false) do |connection, connection_name|
-                if connection_name != model_connection_name
-                  PartitionManager.new(model, connection: connection).sync_partitions(analyze: analyze)
-                end
-              end
-            end
+          # Last, so a long ANALYZE here never delays the partition creation of another database
+          if analyze && analyze_tables_with_default_interval
+            database_names(only_on).each { |database_name| analyze_unregistered_tables(database_name, models_to_sync) }
           end
 
           Gitlab::AppLogger.info(message: 'Finished sync of dynamic postgres partitions')
+
+          [skipped_flags, skipped_flags.empty?]
         end
 
         def report_metrics(models_to_monitor = registered_models)
@@ -78,17 +89,41 @@ module Gitlab
         end
 
         def drop_detached_partitions
-          return if Feature.enabled?(:disallow_database_ddl_feature_flags, type: :ops)
+          blocking_flag = FeatureFlags.blocking_feature_flag
 
-          return unless Feature.enabled?(:partition_manager_sync_partitions, type: :ops)
+          if blocking_flag
+            Gitlab::AppLogger.warn(
+              message: 'Skipping drop of detached postgres partitions', feature_flag: blocking_flag
+            )
+            return blocking_flag
+          end
 
           Gitlab::AppLogger.info(message: 'Dropping detached postgres partitions')
 
-          Gitlab::Database::EachDatabase.each_connection do
-            DetachedPartitionDropper.new.perform
+          Gitlab::Database::EachDatabase.each_connection do |_connection, database_name|
+            FeatureFlags.unless_ff_gated(database_name, 'Skipping drop of detached postgres partitions') do
+              DetachedPartitionDropper.new.perform
+            end
           end
 
           Gitlab::AppLogger.info(message: 'Finished dropping detached postgres partitions')
+        end
+
+        def finalize_pending_detach_partitions
+          blocking_flag = FeatureFlags.blocking_feature_flag
+
+          if blocking_flag
+            Gitlab::AppLogger.warn(
+              message: 'Skipping finalizing pending detach postgres partitions', feature_flag: blocking_flag
+            )
+            return blocking_flag
+          end
+
+          Gitlab::Database::EachDatabase.each_connection do |_connection, database_name|
+            FeatureFlags.unless_ff_gated(database_name, 'Skipping finalizing pending detach postgres partitions') do
+              PendingDetachPartitionFinalizer.new.perform
+            end
+          end
         end
 
         def registered_models
@@ -99,21 +134,110 @@ module Gitlab
           @registered_tables ||= Set.new
         end
 
-        private
-
         def registered_for_sync
           registered_models + registered_tables.map do |table|
-            table_without_model(**table)
+            TableWithoutModel.for_table(**table)
           end
         end
 
-        def table_without_model(
-          table_name:, partitioned_column:, strategy:, limit_connection_names: nil,
-          **strategy_args)
-          Class.new(TableWithoutModel).tap do |klass|
-            klass.table_name = table_name
-            klass.partitioned_by(partitioned_column, strategy: strategy, **strategy_args)
-            klass.limit_connection_names = limit_connection_names
+        private
+
+        def sync_database(database_name, models, analyze:, analyze_tables_with_default_interval:)
+          FeatureFlags.unless_ff_gated(database_name, 'Skipping sync of dynamic postgres partitions') do
+            lease = DatabaseSyncLease.new(database_name)
+            synced = lease.try_obtain_lease { sync_models_under_lease(database_name, models, lease) }
+            next unless analyze && synced
+
+            synced.each do |manager, created_partitions|
+              manager.analyze_partitions(
+                created_partitions, analyze_tables_with_default_interval: analyze_tables_with_default_interval
+              )
+            end
+          end
+        end
+
+        # @note Autovacuum never analyzes a partitioned table and only the registered ones go through the
+        #   manager, so the rest get its analyze pass with the default interval, on the database that owns them.
+        #   The models this sync covers are left alone.
+        def analyze_unregistered_tables(database_name, models)
+          return if FeatureFlags.blocking_feature_flag(database_name)
+
+          Gitlab::Database::EachDatabase.each_connection(only: database_name, include_shared: false) do |connection|
+            unregistered_partitioned_tables(connection, models).each do |table_name|
+              table = TableWithoutModel.for_table(
+                table_name: table_name, partitioned_column: nil, strategy: :analyze_only
+              )
+
+              PartitionManager.new(table, connection: connection)
+                .analyze_partitions([], analyze_tables_with_default_interval: true)
+            end
+          end
+        end
+
+        def unregistered_partitioned_tables(connection, models)
+          known = (registered_for_sync + models).to_set { |model| model.table_name.to_s }
+          schemas = Gitlab::Database.gitlab_schemas_for_connection(connection)
+
+          PartitionedTableNames.for(connection).reject do |name|
+            known.include?(name) ||
+              TABLES_WITHOUT_SCHEDULED_ANALYZE.include?(name) ||
+              schemas.exclude?(GitlabSchema.table_schema(name))
+          end
+        end
+
+        def sync_other_databases(models, analyze:, analyze_tables_with_default_interval:)
+          partitioned = Hash.new { |cache, connection| cache[connection] = PartitionedTableNames.for(connection) }
+
+          models.each do |model|
+            # Skip because Gitlab::Database::EachDatabase already synced this to all dbs
+            next if model < ::Gitlab::Database::SharedModel && !(model < TableWithoutModel)
+
+            model_connection_name = model.connection_db_config.name
+            Gitlab::Database::EachDatabase.each_connection(include_shared: false) do |connection, connection_name|
+              next if connection_name == model_connection_name
+              next if FeatureFlags.blocking_feature_flag(connection_name)
+              next skip_sync(model, connection) unless partitioned[connection].include?(model.table_name.to_s)
+
+              PartitionManager.new(model, connection: connection).sync_partitions(
+                analyze: analyze,
+                analyze_tables_with_default_interval: analyze_tables_with_default_interval
+              )
+            end
+          end
+        end
+
+        def sync_models_under_lease(database_name, models, lease)
+          synced = []
+          partitioned = nil
+
+          Gitlab::Database::EachDatabase.each_model_connection(models, only_on: database_name) do |model|
+            # Every model of the loop uses the connection of this database
+            partitioned ||= PartitionedTableNames.for(model.connection)
+            next skip_sync(model, model.connection) unless partitioned.include?(model.table_name.to_s)
+
+            manager = PartitionManager.new(model)
+            created_partitions = manager.create_and_detach_partitions
+            synced << [manager, created_partitions] if created_partitions
+            break unless lease.renew
+          end
+
+          synced
+        end
+
+        def skip_sync(model, connection)
+          Gitlab::AppLogger.warn(
+            Labkit::Fields::CLASS_NAME => PartitionManager.name,
+            message: 'Skipping syncing partitions',
+            table_name: model.table_name,
+            connection_name: connection.pool.db_config.name
+          )
+        end
+
+        def database_names(only_on)
+          selected_names = Array.wrap(only_on).map(&:to_s)
+
+          Gitlab::Database.database_base_models_with_gitlab_shared.keys.select do |name|
+            selected_names.empty? || selected_names.include?(name)
           end
         end
       end

@@ -3,10 +3,11 @@
 require 'fast_spec_helper'
 require 'httparty'
 
-RSpec.describe Gitlab::Llm::Embeddings::CodeEmbeddings, :aggregate_failures, feature_category: :code_suggestions do
+RSpec.describe Gitlab::Llm::Embeddings::CodeEmbeddings, :aggregate_failures, feature_category: :semantic_code_search do
   let(:model_definition) do
     instance_double(
       Gitlab::Llm::Embeddings::ModelDefinition,
+      identifier: 'test-model-definition',
       catch_token_limit_exceeded_errors?: false,
       token_limit_exceeded_message_pattern: nil
     )
@@ -209,6 +210,76 @@ RSpec.describe Gitlab::Llm::Embeddings::CodeEmbeddings, :aggregate_failures, fea
 
         result = code_embeddings.execute
         expect(result).to eq([[0.1, 0.2], [0.3, 0.4], [0.5, 0.6]])
+      end
+    end
+
+    context 'when the response returns an invalid set of embeddings' do
+      using RSpec::Parameterized::TableSyntax
+
+      where(:case_name, :returned_embeddings, :expected_message) do
+        'fewer embeddings than contents sent' | [[0.1, 0.2], [0.3, 0.4]]      | 'expected 3, got 2 (2 non-blank)'
+        'nil instead of an array'             | nil                           | 'expected 3, got 0 (0 non-blank)'
+        'more embeddings than contents sent'  | ([[0.1, 0.2]] * 4)            | 'expected 3, got 4 (4 non-blank)'
+        'a nil embedding in place'            | [[0.1, 0.2], nil, [0.5, 0.6]] | 'expected 3, got 3 (2 non-blank)'
+        'an empty embedding in place'         | [[0.1, 0.2], [], [0.5, 0.6]]  | 'expected 3, got 3 (2 non-blank)'
+      end
+
+      with_them do
+        let(:embeddings) { returned_embeddings }
+
+        it 'raises an EmbeddingsGenerationError instead of returning the invalid array' do
+          expect { code_embeddings.execute }.to raise_error(
+            described_class::EmbeddingsGenerationError,
+            "invalid embeddings for test-model-definition: #{expected_message}"
+          )
+        end
+      end
+    end
+
+    context 'when a later sub-batch returns fewer embeddings than sent' do
+      let(:batch_size) { 2 }
+
+      let(:first_batch_response) do
+        instance_double(
+          Gitlab::Llm::Embeddings::Response,
+          success?: true,
+          embeddings: [[0.1, 0.2], [0.3, 0.4]],
+          http_response: nil,
+          error: nil
+        )
+      end
+
+      let(:short_second_batch_response) do
+        instance_double(
+          Gitlab::Llm::Embeddings::Response,
+          success?: true,
+          embeddings: [],
+          http_response: nil,
+          error: nil
+        )
+      end
+
+      before do
+        allow(client).to receive(:code_embeddings).with(
+          contents: ['content one', 'content two'],
+          model_definition: model_definition,
+          search: false,
+          dimensions: nil
+        ).and_return(first_batch_response)
+
+        allow(client).to receive(:code_embeddings).with(
+          contents: ['content three'],
+          model_definition: model_definition,
+          search: false,
+          dimensions: nil
+        ).and_return(short_second_batch_response)
+      end
+
+      it 'raises an EmbeddingsGenerationError instead of silently accumulating a short result' do
+        expect { code_embeddings.execute }.to raise_error(
+          described_class::EmbeddingsGenerationError,
+          'invalid embeddings for test-model-definition: expected 1, got 0 (0 non-blank)'
+        )
       end
     end
 

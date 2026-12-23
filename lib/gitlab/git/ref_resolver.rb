@@ -5,15 +5,18 @@ module Gitlab
     class RefResolver
       include Gitlab::Utils::StrongMemoize
 
-      def initialize(repository, origin_ref)
+      # skip_existence_check: when origin_ref is a supported full ref path, return it without asking Gitaly
+      # whether the ref exists.
+      def initialize(repository, origin_ref, skip_existence_check: false)
         @repository = repository
         @origin_ref = origin_ref
+        @skip_existence_check = skip_existence_check
         @ref_name = Gitlab::Git.ref_name(origin_ref) if origin_ref
       end
 
       def resolved_ref
         if full_branch_or_tag_path? || merge_request_or_workload_path?
-          @origin_ref if @repository.ref_exists?(@origin_ref)
+          @origin_ref if @skip_existence_check || @repository.ref_exists?(@origin_ref)
         elsif ambiguous?
           nil
         elsif branch_exists?

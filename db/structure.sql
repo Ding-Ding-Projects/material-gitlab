@@ -205,6 +205,188 @@ RETURN NEW;
 END
 $$;
 
+CREATE FUNCTION authz_refresh_on_group_group_links_delete() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+INSERT INTO authz_refresh_events (target_type, target_id)
+SELECT DISTINCT 5, l.shared_group_id FROM (SELECT * FROM (SELECT shared_group_id, shared_with_group_id FROM changed_rows) r (shared_group_id, shared_with_group_id) WHERE EXISTS (SELECT 1 FROM namespaces n WHERE n.id = r.shared_group_id)) l
+WHERE NOT EXISTS (SELECT 1 FROM namespaces n WHERE n.id = l.shared_with_group_id);
+IF (SELECT count(*) FROM (SELECT 1 FROM (SELECT * FROM (SELECT shared_group_id, shared_with_group_id FROM changed_rows) r (shared_group_id, shared_with_group_id) WHERE EXISTS (SELECT 1 FROM namespaces n WHERE n.id = r.shared_group_id)) l CROSS JOIN LATERAL (SELECT m.user_id FROM members m WHERE m.source_type = 'Namespace' AND m.source_id = l.shared_with_group_id AND m.user_id IS NOT NULL AND m.requested_at IS NULL AND m.state = 0 AND m.access_level > 5 UNION ALL SELECT e.target_id FROM authz_refresh_events e WHERE e.target_type = 3 AND e.scope_id = l.shared_with_group_id AND e.status = 1) c
+    LIMIT 10001) capped) > 10000 THEN
+  INSERT INTO authz_refresh_events (target_type, target_id)
+  SELECT DISTINCT 5, l.shared_group_id FROM (SELECT * FROM (SELECT shared_group_id, shared_with_group_id FROM changed_rows) r (shared_group_id, shared_with_group_id) WHERE EXISTS (SELECT 1 FROM namespaces n WHERE n.id = r.shared_group_id)) l;
+ELSE
+  INSERT INTO authz_refresh_events (target_type, target_id, scope_id)
+  SELECT DISTINCT 3, captured.user_id, l.shared_group_id
+  FROM (SELECT * FROM (SELECT shared_group_id, shared_with_group_id FROM changed_rows) r (shared_group_id, shared_with_group_id) WHERE EXISTS (SELECT 1 FROM namespaces n WHERE n.id = r.shared_group_id)) l CROSS JOIN LATERAL (SELECT m.user_id FROM members m WHERE m.source_type = 'Namespace' AND m.source_id = l.shared_with_group_id AND m.user_id IS NOT NULL AND m.requested_at IS NULL AND m.state = 0 AND m.access_level > 5 UNION SELECT e.target_id FROM authz_refresh_events e WHERE e.target_type = 3 AND e.scope_id = l.shared_with_group_id AND e.status = 1) captured;
+  INSERT INTO authz_refresh_events (target_type, target_id, scope_id)
+  SELECT DISTINCT 7, l.shared_with_group_id, l.shared_group_id FROM (SELECT * FROM (SELECT shared_group_id, shared_with_group_id FROM changed_rows) r (shared_group_id, shared_with_group_id) WHERE EXISTS (SELECT 1 FROM namespaces n WHERE n.id = r.shared_group_id)) l;
+END IF;
+RETURN NULL;
+
+END
+$$;
+
+CREATE FUNCTION authz_refresh_on_group_group_links_insert() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+INSERT INTO authz_refresh_events (target_type, target_id, scope_id)
+SELECT DISTINCT 7, l.shared_with_group_id, l.shared_group_id FROM changed_rows l;
+RETURN NULL;
+
+END
+$$;
+
+CREATE FUNCTION authz_refresh_on_group_group_links_update() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+IF OLD.shared_group_id IS DISTINCT FROM NEW.shared_group_id
+  OR OLD.shared_with_group_id IS DISTINCT FROM NEW.shared_with_group_id THEN
+  INSERT INTO authz_refresh_events (target_type, target_id)
+SELECT DISTINCT 5, l.shared_group_id FROM (SELECT * FROM (SELECT OLD.shared_group_id, OLD.shared_with_group_id) r (shared_group_id, shared_with_group_id) WHERE EXISTS (SELECT 1 FROM namespaces n WHERE n.id = r.shared_group_id)) l
+WHERE NOT EXISTS (SELECT 1 FROM namespaces n WHERE n.id = l.shared_with_group_id);
+IF (SELECT count(*) FROM (SELECT 1 FROM (SELECT * FROM (SELECT OLD.shared_group_id, OLD.shared_with_group_id) r (shared_group_id, shared_with_group_id) WHERE EXISTS (SELECT 1 FROM namespaces n WHERE n.id = r.shared_group_id)) l CROSS JOIN LATERAL (SELECT m.user_id FROM members m WHERE m.source_type = 'Namespace' AND m.source_id = l.shared_with_group_id AND m.user_id IS NOT NULL AND m.requested_at IS NULL AND m.state = 0 AND m.access_level > 5 UNION ALL SELECT e.target_id FROM authz_refresh_events e WHERE e.target_type = 3 AND e.scope_id = l.shared_with_group_id AND e.status = 1) c
+    LIMIT 10001) capped) > 10000 THEN
+  INSERT INTO authz_refresh_events (target_type, target_id)
+  SELECT DISTINCT 5, l.shared_group_id FROM (SELECT * FROM (SELECT OLD.shared_group_id, OLD.shared_with_group_id) r (shared_group_id, shared_with_group_id) WHERE EXISTS (SELECT 1 FROM namespaces n WHERE n.id = r.shared_group_id)) l;
+ELSE
+  INSERT INTO authz_refresh_events (target_type, target_id, scope_id)
+  SELECT DISTINCT 3, captured.user_id, l.shared_group_id
+  FROM (SELECT * FROM (SELECT OLD.shared_group_id, OLD.shared_with_group_id) r (shared_group_id, shared_with_group_id) WHERE EXISTS (SELECT 1 FROM namespaces n WHERE n.id = r.shared_group_id)) l CROSS JOIN LATERAL (SELECT m.user_id FROM members m WHERE m.source_type = 'Namespace' AND m.source_id = l.shared_with_group_id AND m.user_id IS NOT NULL AND m.requested_at IS NULL AND m.state = 0 AND m.access_level > 5 UNION SELECT e.target_id FROM authz_refresh_events e WHERE e.target_type = 3 AND e.scope_id = l.shared_with_group_id AND e.status = 1) captured;
+  INSERT INTO authz_refresh_events (target_type, target_id, scope_id)
+  SELECT DISTINCT 7, l.shared_with_group_id, l.shared_group_id FROM (SELECT * FROM (SELECT OLD.shared_group_id, OLD.shared_with_group_id) r (shared_group_id, shared_with_group_id) WHERE EXISTS (SELECT 1 FROM namespaces n WHERE n.id = r.shared_group_id)) l;
+END IF;
+END IF;
+INSERT INTO authz_refresh_events (target_type, target_id, scope_id)
+VALUES (7, NEW.shared_with_group_id, NEW.shared_group_id);
+RETURN NULL;
+
+END
+$$;
+
+CREATE FUNCTION authz_refresh_on_members_delete() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+INSERT INTO authz_refresh_events (target_type, target_id, scope_id)
+SELECT DISTINCT CASE WHEN m.source_type = 'Project' THEN 2 ELSE 3 END,
+  m.user_id, m.source_id
+FROM changed_rows m
+WHERE m.user_id IS NOT NULL AND m.requested_at IS NULL AND m.state = 0 AND m.access_level > 5
+  AND (m.source_type <> 'Project' OR EXISTS (SELECT 1 FROM namespaces n WHERE n.id = m.member_namespace_id))
+  AND EXISTS (SELECT 1 FROM users u WHERE u.id = m.user_id);
+RETURN NULL;
+
+END
+$$;
+
+CREATE FUNCTION authz_refresh_on_members_statement() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+INSERT INTO authz_refresh_events (target_type, target_id, scope_id)
+SELECT DISTINCT CASE WHEN m.source_type = 'Project' THEN 2 ELSE 3 END,
+  m.user_id, m.source_id
+FROM changed_rows m
+WHERE m.user_id IS NOT NULL AND m.requested_at IS NULL AND m.state = 0 AND m.access_level > 5;
+RETURN NULL;
+
+END
+$$;
+
+CREATE FUNCTION authz_refresh_on_members_update() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+INSERT INTO authz_refresh_events (target_type, target_id, scope_id)
+SELECT DISTINCT CASE WHEN m.source_type = 'Project' THEN 2 ELSE 3 END,
+  m.user_id, m.source_id
+FROM (VALUES
+    (OLD.user_id, OLD.source_id, OLD.source_type, OLD.requested_at, OLD.state, OLD.access_level),
+    (NEW.user_id, NEW.source_id, NEW.source_type, NEW.requested_at, NEW.state, NEW.access_level))
+  AS m (user_id, source_id, source_type, requested_at, state, access_level)
+WHERE m.user_id IS NOT NULL AND m.requested_at IS NULL AND m.state = 0 AND m.access_level > 5;
+RETURN NULL;
+
+END
+$$;
+
+CREATE FUNCTION authz_refresh_on_namespaces_share_lock() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+INSERT INTO authz_refresh_events (target_type, target_id) VALUES (6, NEW.id);
+RETURN NULL;
+
+END
+$$;
+
+CREATE FUNCTION authz_refresh_on_namespaces_subtree() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+INSERT INTO authz_refresh_events (target_type, target_id) VALUES (5, NEW.id);
+RETURN NULL;
+
+END
+$$;
+
+CREATE FUNCTION authz_refresh_on_project_group_links_statement() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+INSERT INTO authz_refresh_events (target_type, target_id)
+SELECT DISTINCT 1, l.project_id FROM changed_rows l;
+RETURN NULL;
+
+END
+$$;
+
+CREATE FUNCTION authz_refresh_on_project_group_links_update() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+INSERT INTO authz_refresh_events (target_type, target_id)
+SELECT DISTINCT 1, p.id FROM (VALUES (OLD.project_id), (NEW.project_id)) AS p (id);
+RETURN NULL;
+
+END
+$$;
+
+CREATE FUNCTION authz_refresh_on_projects_insert() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+INSERT INTO authz_refresh_events (target_type, target_id)
+SELECT 1, p.id FROM changed_rows p;
+RETURN NULL;
+
+END
+$$;
+
+CREATE FUNCTION authz_refresh_on_projects_update() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+INSERT INTO authz_refresh_events (target_type, target_id) VALUES (1, NEW.id);
+RETURN NULL;
+
+END
+$$;
+
+CREATE FUNCTION authz_refresh_on_users_activated() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+INSERT INTO authz_refresh_events (target_type, target_id) VALUES (4, NEW.id);
+RETURN NULL;
+
+END
+$$;
+
 CREATE FUNCTION bulk_import_batch_trackers_sharding_key() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
@@ -373,6 +555,16 @@ WHERE id = OLD.granular_scope_id
 AND NOT EXISTS (
   SELECT 1
   FROM personal_access_token_granular_scopes
+  WHERE granular_scope_id = OLD.granular_scope_id
+)
+AND NOT EXISTS (
+  SELECT 1
+  FROM oauth_consent_grant_granular_scopes
+  WHERE granular_scope_id = OLD.granular_scope_id
+)
+AND NOT EXISTS (
+  SELECT 1
+  FROM oauth_application_granular_scopes
   WHERE granular_scope_id = OLD.granular_scope_id
 );
 RETURN OLD;
@@ -546,10 +738,8 @@ CREATE TABLE namespaces (
     two_factor_grace_period integer DEFAULT 48 NOT NULL,
     project_creation_level integer,
     runners_token character varying,
-    file_template_project_id bigint,
     saml_discovery_token character varying,
     runners_token_encrypted character varying,
-    custom_project_templates_group_id bigint,
     auto_devops_enabled boolean,
     extra_shared_runners_minutes_limit integer,
     last_ci_minutes_notification_at timestamp with time zone,
@@ -758,7 +948,6 @@ CREATE TABLE users (
     managing_group_id bigint,
     first_name character varying(255),
     last_name character varying(255),
-    static_object_token character varying(255),
     user_type smallint DEFAULT 0,
     static_object_token_encrypted text,
     otp_secret_expires_at timestamp with time zone,
@@ -1349,6 +1538,40 @@ RETURN OLD;
 END
 $$;
 
+CREATE FUNCTION prevent_delete_of_home_organization_user() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+IF TG_OP = 'DELETE'
+  AND current_setting('organizations.skip_home_organization_user_check', true) = 'true' THEN
+  RETURN OLD;
+END IF;
+IF TG_OP = 'UPDATE'
+  AND (NEW.organization_id, NEW.user_id) IS NOT DISTINCT FROM (OLD.organization_id, OLD.user_id) THEN
+  RETURN NEW;
+END IF;
+IF (SELECT organization_id FROM users WHERE id = OLD.user_id FOR SHARE) = OLD.organization_id THEN
+  RAISE EXCEPTION 'Removing a user''s home Organization membership is not allowed.';
+END IF;
+IF TG_OP = 'DELETE' THEN
+  RETURN OLD;
+END IF;
+RETURN NEW;
+
+END
+$$;
+
+CREATE FUNCTION repair_dual_sharding_key_on_notes() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+NEW.namespace_id := NULL;
+
+RETURN NEW;
+
+END
+$$;
+
 CREATE FUNCTION set_has_external_issue_tracker() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
@@ -1426,7 +1649,54 @@ SET
   start_date = NEW.start_date,
   due_date = NEW.due_date
 WHERE
-  issues.id = NEW.issue_id;
+  issues.id = NEW.issue_id
+  AND (issues.start_date IS DISTINCT FROM NEW.start_date
+    OR issues.due_date IS DISTINCT FROM NEW.due_date);
+
+RETURN NULL;
+
+END
+$$;
+
+CREATE FUNCTION sync_ldap_admin_role_links_admin_role_id() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+IF NEW.member_role_id IS NOT NULL THEN
+  NEW.admin_role_id := (SELECT id FROM admin_roles WHERE id = NEW.member_role_id);
+END IF;
+
+RETURN NEW;
+
+END
+$$;
+
+CREATE FUNCTION sync_member_roles_to_admin_roles() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+IF (TG_OP = 'INSERT' OR TG_OP = 'UPDATE') THEN
+  IF (NEW.base_access_level IS NULL AND NEW.organization_id IS NOT NULL) THEN
+    INSERT INTO admin_roles (id, uuid, name, description, permissions, organization_id, created_at, updated_at)
+    VALUES (NEW.id, NEW.uuid, NEW.name, NEW.description, NEW.permissions, NEW.organization_id, NEW.created_at, NEW.updated_at)
+    ON CONFLICT (id) DO UPDATE SET
+      uuid = EXCLUDED.uuid,
+      name = EXCLUDED.name,
+      description = EXCLUDED.description,
+      permissions = EXCLUDED.permissions,
+      organization_id = EXCLUDED.organization_id,
+      updated_at = EXCLUDED.updated_at;
+  ELSIF (TG_OP = 'UPDATE' AND OLD.base_access_level IS NULL AND OLD.organization_id IS NOT NULL) THEN
+    DELETE FROM admin_roles WHERE id = OLD.id;
+  END IF;
+  RETURN NEW;
+
+ELSIF (TG_OP = 'DELETE') THEN
+  IF (OLD.base_access_level IS NULL AND OLD.organization_id IS NOT NULL) THEN
+    DELETE FROM admin_roles WHERE id = OLD.id;
+  END IF;
+  RETURN OLD;
+END IF;
 
 RETURN NULL;
 
@@ -1569,41 +1839,27 @@ BEGIN
 END
 $$;
 
-CREATE FUNCTION sync_work_item_positions_from_issues() RETURNS trigger
+CREATE FUNCTION sync_user_member_roles_to_user_admin_roles() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 BEGIN
-INSERT INTO work_item_positions (
-  work_item_id,
-  namespace_id,
-  relative_positioning_namespace_id,
-  relative_position,
-  created_at,
-  updated_at
-)
-VALUES (
-  NEW.id,
-  NEW.namespace_id,
-  (
-    SELECT CASE
-      WHEN p.type = 'User' OR p.type IS NULL THEN n.id
-      ELSE COALESCE(n.traversal_ids[1], n.id)
-    END
-    FROM namespaces n
-    LEFT JOIN namespaces p ON p.id = n.parent_id
-    WHERE n.id = NEW.namespace_id
-  ),
-  NEW.relative_position,
-  NOW(),
-  NOW()
-)
-ON CONFLICT (work_item_id)
-DO UPDATE SET
-  relative_position = EXCLUDED.relative_position,
-  namespace_id = EXCLUDED.namespace_id,
-  relative_positioning_namespace_id = EXCLUDED.relative_positioning_namespace_id,
-  updated_at = NOW();
-RETURN NULL;
+IF (TG_OP = 'UPDATE' OR TG_OP = 'DELETE') THEN
+  DELETE FROM user_admin_roles WHERE user_id = OLD.user_id AND admin_role_id = OLD.member_role_id;
+END IF;
+
+IF (TG_OP = 'INSERT' OR TG_OP = 'UPDATE') THEN
+  INSERT INTO user_admin_roles (user_id, admin_role_id, ldap, created_at, updated_at)
+  SELECT NEW.user_id, NEW.member_role_id, NEW.ldap, NEW.created_at, NEW.updated_at
+  WHERE EXISTS (SELECT 1 FROM admin_roles WHERE id = NEW.member_role_id)
+  ON CONFLICT (user_id) DO UPDATE SET
+    admin_role_id = EXCLUDED.admin_role_id,
+    ldap = EXCLUDED.ldap,
+    created_at = EXCLUDED.created_at,
+    updated_at = EXCLUDED.updated_at;
+  RETURN NEW;
+END IF;
+
+RETURN OLD;
 
 END
 $$;
@@ -1675,73 +1931,6 @@ RETURN NULL;
 
 END
 $$;
-
-CREATE FUNCTION table_sync_function_3f39f64fc3() RETURNS trigger
-    LANGUAGE plpgsql
-    AS $$
-BEGIN
-IF (TG_OP = 'DELETE') THEN
-  DELETE FROM merge_request_diff_files_99208b8fac where "merge_request_diff_id" = OLD."merge_request_diff_id" AND "relative_order" = OLD."relative_order";
-ELSIF (TG_OP = 'UPDATE') THEN
-  UPDATE merge_request_diff_files_99208b8fac
-  SET "new_file" = NEW."new_file",
-    "renamed_file" = NEW."renamed_file",
-    "deleted_file" = NEW."deleted_file",
-    "too_large" = NEW."too_large",
-    "a_mode" = NEW."a_mode",
-    "b_mode" = NEW."b_mode",
-    "new_path" = NULLIF(NEW."new_path", NEW."old_path"),
-    "old_path" = NEW."old_path",
-    "diff" = NEW."diff",
-    "binary" = NEW."binary",
-    "external_diff_offset" = NEW."external_diff_offset",
-    "external_diff_size" = NEW."external_diff_size",
-    "generated" = NEW."generated",
-    "encoded_file_path" = NEW."encoded_file_path",
-    "project_id" = COALESCE(NEW."project_id", (SELECT mrd.project_id FROM merge_request_diffs mrd WHERE mrd.id = NEW."merge_request_diff_id"))
-  WHERE merge_request_diff_files_99208b8fac."merge_request_diff_id" = NEW."merge_request_diff_id" AND merge_request_diff_files_99208b8fac."relative_order" = NEW."relative_order";
-ELSIF (TG_OP = 'INSERT') THEN
-  INSERT INTO merge_request_diff_files_99208b8fac ("new_file",
-    "renamed_file",
-    "deleted_file",
-    "too_large",
-    "a_mode",
-    "b_mode",
-    "new_path",
-    "old_path",
-    "diff",
-    "binary",
-    "external_diff_offset",
-    "external_diff_size",
-    "generated",
-    "encoded_file_path",
-    "project_id",
-    "merge_request_diff_id",
-    "relative_order")
-  VALUES (NEW."new_file",
-    NEW."renamed_file",
-    NEW."deleted_file",
-    NEW."too_large",
-    NEW."a_mode",
-    NEW."b_mode",
-    NULLIF(NEW."new_path", NEW."old_path"),
-    NEW."old_path",
-    NEW."diff",
-    NEW."binary",
-    NEW."external_diff_offset",
-    NEW."external_diff_size",
-    NEW."generated",
-    NEW."encoded_file_path",
-    COALESCE(NEW."project_id", (SELECT mrd.project_id FROM merge_request_diffs mrd WHERE mrd.id = NEW."merge_request_diff_id")),
-    NEW."merge_request_diff_id",
-    NEW."relative_order");
-END IF;
-RETURN NULL;
-
-END
-$$;
-
-COMMENT ON FUNCTION table_sync_function_3f39f64fc3() IS 'Partitioning migration: table sync for merge_request_diff_files table';
 
 CREATE FUNCTION timestamp_coalesce(t1 timestamp with time zone, t2 anyelement) RETURNS timestamp without time zone
     LANGUAGE plpgsql IMMUTABLE
@@ -4348,6 +4537,22 @@ RETURN NEW;
 END
 $$;
 
+CREATE FUNCTION trigger_965022e69ca9() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+IF NEW."namespace_id" IS NULL THEN
+  SELECT "namespace_id"
+  INTO NEW."namespace_id"
+  FROM "bulk_import_export_upload_uploads"
+  WHERE "bulk_import_export_upload_uploads"."id" = NEW."bulk_import_export_upload_upload_id";
+END IF;
+
+RETURN NEW;
+
+END
+$$;
+
 CREATE FUNCTION trigger_9699ea03bb37() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
@@ -4812,6 +5017,22 @@ RETURN NEW;
 END
 $$;
 
+CREATE FUNCTION trigger_b5790969cf65() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+IF NEW."project_id" IS NULL THEN
+  SELECT "project_id"
+  INTO NEW."project_id"
+  FROM "duo_workflows_session_files"
+  WHERE "duo_workflows_session_files"."id" = NEW."duo_workflows_session_file_id";
+END IF;
+
+RETURN NEW;
+
+END
+$$;
+
 CREATE FUNCTION trigger_b75e5731e305() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
@@ -4848,7 +5069,9 @@ CREATE FUNCTION trigger_b83b7e51e2f5() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 BEGIN
-IF NEW."namespace_id" IS NULL AND NEW."project_id" IS NULL THEN
+IF NEW."project_id" IS NOT NULL THEN
+  NEW."namespace_id" = NULL;
+ELSIF NEW."namespace_id" IS NULL THEN
   SELECT "namespace_id"
   INTO NEW."namespace_id"
   FROM "security_orchestration_policy_configurations"
@@ -4876,6 +5099,22 @@ RETURN NEW;
 END
 $$;
 
+CREATE FUNCTION trigger_c0cb869a9f81() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+IF NEW."abuse_report_id" IS NULL THEN
+  SELECT "model_id"
+  INTO NEW."abuse_report_id"
+  FROM "abuse_report_uploads"
+  WHERE "abuse_report_uploads"."id" = NEW."abuse_report_upload_id";
+END IF;
+
+RETURN NEW;
+
+END
+$$;
+
 CREATE FUNCTION trigger_c17a166692a2() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
@@ -4885,6 +5124,22 @@ IF NEW."group_id" IS NULL THEN
   INTO NEW."group_id"
   FROM "audit_events_external_audit_event_destinations"
   WHERE "audit_events_external_audit_event_destinations"."id" = NEW."external_audit_event_destination_id";
+END IF;
+
+RETURN NEW;
+
+END
+$$;
+
+CREATE FUNCTION trigger_c23607f75851() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+IF NEW."namespace_id" IS NULL THEN
+  SELECT "namespace_id"
+  INTO NEW."namespace_id"
+  FROM "duo_workflows_session_files"
+  WHERE "duo_workflows_session_files"."id" = NEW."duo_workflows_session_file_id";
 END IF;
 
 RETURN NEW;
@@ -5990,21 +6245,32 @@ CREATE TABLE ai_audit_events (
     ip_address inet,
     workflow_id bigint,
     details text,
+    ai_governance_session_id bigint,
     CONSTRAINT check_3e009d5357 CHECK ((char_length(event_name) <= 255)),
-    CONSTRAINT check_547b01c40f CHECK ((num_nonnulls(namespace_id, project_id) = 1))
+    CONSTRAINT check_547b01c40f CHECK ((num_nonnulls(namespace_id, project_id) = 1)),
+    CONSTRAINT check_ai_audit_event_has_workflow_or_session CHECK ((num_nonnulls(ai_governance_session_id, workflow_id) >= 1))
 )
 PARTITION BY RANGE (created_at);
 
-CREATE TABLE ai_events_counts (
+CREATE TABLE ai_token_daily_usages (
     id bigint NOT NULL,
-    events_date date NOT NULL,
-    namespace_id bigint,
-    user_id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
     organization_id bigint NOT NULL,
-    event smallint NOT NULL,
-    total_occurrences integer DEFAULT 0 NOT NULL
+    user_id bigint NOT NULL,
+    input_tokens bigint DEFAULT 0 NOT NULL,
+    output_tokens bigint DEFAULT 0 NOT NULL,
+    events_count bigint DEFAULT 0 NOT NULL,
+    usage_date date NOT NULL,
+    feature smallint NOT NULL,
+    traversal_ids bigint[] DEFAULT '{}'::bigint[] NOT NULL,
+    model text NOT NULL,
+    CONSTRAINT check_31ee165ca5 CHECK ((char_length(model) <= 255)),
+    CONSTRAINT check_ai_token_daily_usages_events_count_non_negative CHECK ((events_count >= 0)),
+    CONSTRAINT check_ai_token_daily_usages_input_tokens_non_negative CHECK ((input_tokens >= 0)),
+    CONSTRAINT check_ai_token_daily_usages_output_tokens_non_negative CHECK ((output_tokens >= 0))
 )
-PARTITION BY RANGE (events_date);
+PARTITION BY RANGE (usage_date);
 
 CREATE TABLE ai_usage_events (
     id bigint NOT NULL,
@@ -6018,32 +6284,21 @@ CREATE TABLE ai_usage_events (
 )
 PARTITION BY RANGE ("timestamp");
 
-CREATE SEQUENCE audit_events_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-CREATE TABLE audit_events (
-    id bigint DEFAULT nextval('audit_events_id_seq'::regclass) NOT NULL,
-    author_id bigint NOT NULL,
-    entity_id bigint NOT NULL,
-    entity_type character varying NOT NULL,
-    details text,
-    ip_address inet,
-    author_name text,
-    entity_path text,
-    target_details text,
-    created_at timestamp without time zone NOT NULL,
-    target_type text,
-    target_id bigint,
-    CONSTRAINT check_492aaa021d CHECK ((char_length(entity_path) <= 5500)),
-    CONSTRAINT check_83ff8406e2 CHECK ((char_length(author_name) <= 255)),
-    CONSTRAINT check_97a8c868e7 CHECK ((char_length(target_type) <= 255)),
-    CONSTRAINT check_d493ec90b5 CHECK ((char_length(target_details) <= 5500))
+CREATE TABLE authz_refresh_events (
+    id bigint NOT NULL,
+    partition bigint DEFAULT 1 NOT NULL,
+    target_id bigint NOT NULL,
+    scope_id bigint,
+    cursor bigint,
+    visible_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    first_queued_at timestamp with time zone DEFAULT now() NOT NULL,
+    target_type smallint NOT NULL,
+    attempts smallint DEFAULT 0 NOT NULL,
+    status smallint DEFAULT 1 NOT NULL,
+    CONSTRAINT check_authz_refresh_events_scope_id CHECK (((target_type = ANY (ARRAY[2, 3, 7])) = (scope_id IS NOT NULL)))
 )
-PARTITION BY RANGE (created_at);
+PARTITION BY LIST (partition);
 
 CREATE TABLE background_operation_jobs (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
@@ -6341,6 +6596,29 @@ CREATE TABLE batched_background_migration_job_transition_logs (
 )
 PARTITION BY RANGE (created_at);
 
+CREATE TABLE billable_usage_daily_namespace_aggregates (
+    id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    events_count bigint DEFAULT 0 NOT NULL,
+    root_namespace_id bigint,
+    usage_date date NOT NULL,
+    schema_version smallint DEFAULT 1 NOT NULL,
+    quantity numeric(14,4) NOT NULL,
+    event_type text NOT NULL,
+    unit_of_measure text NOT NULL,
+    feature_qualified_name text NOT NULL,
+    operation_type text,
+    CONSTRAINT check_03eb4b1779 CHECK ((char_length(unit_of_measure) <= 64)),
+    CONSTRAINT check_50c42afec3 CHECK ((char_length(event_type) <= 255)),
+    CONSTRAINT check_7e089db731 CHECK ((char_length(feature_qualified_name) <= 255)),
+    CONSTRAINT check_891608b0a7 CHECK ((char_length(operation_type) <= 64)),
+    CONSTRAINT check_billable_usage_daily_ns_aggs_events_count_non_negative CHECK ((events_count >= 0)),
+    CONSTRAINT check_billable_usage_daily_ns_aggs_quantity_non_negative CHECK ((quantity >= (0)::numeric)),
+    CONSTRAINT check_billable_usage_daily_ns_aggs_quantity_within_ceiling CHECK ((quantity <= (2147483647)::numeric))
+)
+PARTITION BY RANGE (usage_date);
+
 CREATE TABLE p_ci_build_names (
     build_id bigint NOT NULL,
     partition_id bigint NOT NULL,
@@ -6458,6 +6736,7 @@ CREATE TABLE p_ci_job_artifact_reports (
     project_id bigint NOT NULL,
     status smallint NOT NULL,
     validation_error text,
+    decompressed_size bigint,
     CONSTRAINT check_1c55aee894 CHECK ((char_length(validation_error) <= 255))
 )
 PARTITION BY LIST (partition_id);
@@ -6519,6 +6798,20 @@ CREATE TABLE p_ci_job_inputs (
 )
 PARTITION BY LIST (partition_id);
 
+CREATE TABLE p_ci_job_interventions (
+    partition_id bigint NOT NULL,
+    job_id bigint NOT NULL,
+    project_id bigint NOT NULL,
+    user_id bigint,
+    erased_by_id bigint,
+    auto_canceled_by_id bigint,
+    auto_canceled_by_partition_id bigint,
+    canceled_at timestamp with time zone,
+    erased_at timestamp with time zone,
+    cancellation_reason smallint
+)
+PARTITION BY LIST (partition_id);
+
 CREATE TABLE p_ci_job_messages (
     id bigint NOT NULL,
     job_id bigint NOT NULL,
@@ -6554,6 +6847,14 @@ CREATE TABLE p_ci_pipeline_artifact_states (
     project_id bigint,
     CONSTRAINT check_cfca6ea0df CHECK ((project_id IS NOT NULL)),
     CONSTRAINT check_ee83b93f85 CHECK ((char_length(verification_failure) <= 255))
+)
+PARTITION BY LIST (partition_id);
+
+CREATE TABLE p_ci_pipeline_processing_data (
+    pipeline_id bigint NOT NULL,
+    partition_id bigint NOT NULL,
+    project_id bigint NOT NULL,
+    interruptible_protected boolean DEFAULT false NOT NULL
 )
 PARTITION BY LIST (partition_id);
 
@@ -6635,6 +6936,17 @@ CREATE TABLE p_ci_stages (
 )
 PARTITION BY LIST (partition_id);
 
+CREATE TABLE ci_test_balancing_assignments (
+    pipeline_created_at timestamp with time zone NOT NULL,
+    project_id bigint NOT NULL,
+    pipeline_id bigint NOT NULL,
+    job_group_id bigint NOT NULL,
+    test_split_id bigint NOT NULL,
+    expected_duration double precision,
+    node_index integer NOT NULL
+)
+PARTITION BY RANGE (pipeline_created_at);
+
 CREATE TABLE p_ci_workload_variable_inclusions (
     id bigint NOT NULL,
     workload_id bigint,
@@ -6659,6 +6971,13 @@ CREATE TABLE p_ci_workloads (
     CONSTRAINT check_f2fe503728 CHECK ((char_length(branch_name) <= 255))
 )
 PARTITION BY LIST (partition_id);
+
+CREATE SEQUENCE audit_events_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
 
 CREATE TABLE group_audit_events (
     id bigint DEFAULT nextval('audit_events_id_seq'::regclass) NOT NULL,
@@ -6818,11 +7137,18 @@ CREATE TABLE merge_request_diff_commits_b5377a7a34 (
     merge_request_commits_metadata_id bigint NOT NULL,
     merge_request_diff_id bigint NOT NULL,
     project_id bigint NOT NULL,
-    relative_order integer NOT NULL
+    relative_order integer NOT NULL,
+    sha bytea,
+    message text,
+    commit_author_id bigint,
+    committer_id bigint,
+    authored_date timestamp without time zone,
+    committed_date timestamp without time zone,
+    trailers jsonb DEFAULT '{}'::jsonb
 )
 PARTITION BY RANGE (project_id);
 
-CREATE TABLE merge_request_diff_files_99208b8fac (
+CREATE TABLE merge_request_diff_files (
     new_file boolean NOT NULL,
     renamed_file boolean NOT NULL,
     deleted_file boolean NOT NULL,
@@ -6889,6 +7215,35 @@ CREATE TABLE p_ai_active_context_code_repositories (
     CONSTRAINT check_b253d453c7 CHECK ((char_length(last_commit) <= 64))
 )
 PARTITION BY RANGE (project_id);
+
+CREATE TABLE p_ai_project_memories (
+    id bigint NOT NULL,
+    project_id bigint NOT NULL,
+    user_id bigint NOT NULL,
+    source_workflow_id bigint,
+    created_at timestamp with time zone NOT NULL,
+    confidential boolean DEFAULT false NOT NULL,
+    summary text NOT NULL,
+    content text NOT NULL,
+    CONSTRAINT check_008d67b087 CHECK ((char_length(content) <= 2048)),
+    CONSTRAINT check_b7f0563696 CHECK ((char_length(summary) <= 200))
+)
+PARTITION BY RANGE (created_at);
+
+CREATE TABLE p_ai_suggested_reviewers (
+    id bigint NOT NULL,
+    project_id bigint NOT NULL,
+    merge_request_id bigint NOT NULL,
+    user_id bigint NOT NULL,
+    approval_merge_request_rule_id bigint,
+    approval_project_rule_id bigint,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    reason text,
+    CONSTRAINT check_1f35a1c038 CHECK ((char_length(reason) <= 2048)),
+    CONSTRAINT check_p_ai_suggested_reviewers_one_approval_rule CHECK ((num_nonnulls(approval_merge_request_rule_id, approval_project_rule_id) <= 1))
+)
+PARTITION BY RANGE (created_at);
 
 CREATE TABLE p_batched_git_ref_updates_deletions (
     id bigint NOT NULL,
@@ -6981,8 +7336,10 @@ CREATE TABLE p_duo_workflows_checkpoint_headers (
     thread_ts text NOT NULL,
     parent_ts text,
     checkpoint_ns text,
+    channel_keys text[],
     CONSTRAINT check_71babcae59 CHECK ((char_length(thread_ts) <= 255)),
     CONSTRAINT check_8fe91401d3 CHECK ((char_length(parent_ts) <= 255)),
+    CONSTRAINT check_duo_wf_checkpoint_headers_channel_keys_cardinality CHECK ((cardinality(channel_keys) <= 100)),
     CONSTRAINT check_duo_wf_checkpoint_headers_checkpoint_ns_limit CHECK ((char_length(checkpoint_ns) <= 4096)),
     CONSTRAINT check_duo_wf_checkpoint_headers_sharding_key CHECK ((num_nonnulls(namespace_id, project_id) = 1))
 )
@@ -7027,11 +7384,67 @@ CREATE TABLE p_knowledge_graph_code_indexing_tasks (
     ref text NOT NULL,
     commit_sha text NOT NULL,
     traversal_path text NOT NULL,
+    repository_storage text,
     CONSTRAINT check_291fb206ad CHECK ((char_length(ref) <= 255)),
+    CONSTRAINT check_88cc3c82c2 CHECK ((char_length(commit_sha) <= 64)),
     CONSTRAINT check_c9cdc501a3 CHECK ((char_length(traversal_path) <= 1024)),
-    CONSTRAINT check_d66fc905af CHECK ((char_length(commit_sha) <= 40))
+    CONSTRAINT check_kg_code_indexing_tasks_repository_storage_limit CHECK ((char_length(repository_storage) <= 255))
 )
 PARTITION BY RANGE (created_at);
+
+CREATE TABLE p_merge_requests_final_risk_assessments (
+    merge_request_id bigint NOT NULL,
+    project_id bigint NOT NULL,
+    duo_workflow_id bigint,
+    merged_at timestamp with time zone NOT NULL,
+    assessed_at timestamp with time zone NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    changed_files_count integer NOT NULL,
+    assessed_files_count integer NOT NULL,
+    risk_level smallint,
+    schema_version smallint NOT NULL,
+    head_sha bytea NOT NULL,
+    patch_id_sha bytea NOT NULL,
+    criteria_digest bytea NOT NULL,
+    criteria bytea NOT NULL,
+    results bytea NOT NULL,
+    CONSTRAINT check_p_mr_final_risk_assessments_criteria_digest_size CHECK ((octet_length(criteria_digest) <= 32)),
+    CONSTRAINT check_p_mr_final_risk_assessments_criteria_size CHECK ((octet_length(criteria) <= 65536)),
+    CONSTRAINT check_p_mr_final_risk_assessments_head_sha_size CHECK ((octet_length(head_sha) <= 32)),
+    CONSTRAINT check_p_mr_final_risk_assessments_patch_id_sha_size CHECK ((octet_length(patch_id_sha) <= 32)),
+    CONSTRAINT check_p_mr_final_risk_assessments_results_size CHECK ((octet_length(results) <= 65536))
+)
+PARTITION BY RANGE (merged_at);
+
+CREATE TABLE p_merge_requests_risk_assessments (
+    id bigint NOT NULL,
+    merge_request_id bigint NOT NULL,
+    project_id bigint NOT NULL,
+    duo_workflow_id bigint,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    completed_at timestamp with time zone,
+    partition_month date NOT NULL,
+    changed_files_count integer,
+    assessed_files_count integer,
+    status smallint DEFAULT 0 NOT NULL,
+    risk_level smallint,
+    schema_version smallint NOT NULL,
+    head_sha bytea NOT NULL,
+    patch_id_sha bytea,
+    criteria_digest bytea NOT NULL,
+    criteria bytea NOT NULL,
+    results bytea,
+    failure_reason smallint,
+    CONSTRAINT check_p_mr_risk_assessments_criteria_digest_size CHECK ((octet_length(criteria_digest) <= 32)),
+    CONSTRAINT check_p_mr_risk_assessments_criteria_size CHECK ((octet_length(criteria) <= 65536)),
+    CONSTRAINT check_p_mr_risk_assessments_failure_reason_when_failed CHECK (((status = 2) = (failure_reason IS NOT NULL))),
+    CONSTRAINT check_p_mr_risk_assessments_head_sha_size CHECK ((octet_length(head_sha) <= 32)),
+    CONSTRAINT check_p_mr_risk_assessments_partition_month_first_day CHECK ((EXTRACT(day FROM partition_month) = (1)::numeric)),
+    CONSTRAINT check_p_mr_risk_assessments_patch_id_sha_size CHECK ((octet_length(patch_id_sha) <= 32)),
+    CONSTRAINT check_p_mr_risk_assessments_results_size CHECK ((octet_length(results) <= 65536))
+)
+PARTITION BY RANGE (partition_month);
 
 CREATE SEQUENCE sent_notifications_id_seq
     START WITH 1
@@ -7114,6 +7527,26 @@ CREATE TABLE security_findings (
     CONSTRAINT check_9c3ba4d6f2 CHECK ((project_id IS NOT NULL))
 )
 PARTITION BY LIST (partition_number);
+
+CREATE TABLE trial_usages (
+    id bigint NOT NULL,
+    namespace_id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    trial_starts_on date NOT NULL,
+    trial_ends_on date NOT NULL,
+    compute_minutes_month date NOT NULL,
+    max_seats_used integer DEFAULT 0 NOT NULL,
+    compute_minutes_used integer DEFAULT 0 NOT NULL,
+    credits_used numeric(14,4),
+    trial_type text,
+    CONSTRAINT check_d41680de84 CHECK ((char_length(trial_type) <= 255)),
+    CONSTRAINT check_trial_usages_compute_minutes_used_non_negative CHECK ((compute_minutes_used >= 0)),
+    CONSTRAINT check_trial_usages_credits_used_non_negative CHECK ((credits_used >= (0)::numeric)),
+    CONSTRAINT check_trial_usages_max_seats_used_non_negative CHECK ((max_seats_used >= 0)),
+    CONSTRAINT check_trial_usages_trial_ends_on_after_starts_on CHECK ((trial_ends_on > trial_starts_on))
+)
+PARTITION BY RANGE (trial_ends_on);
 
 CREATE TABLE user_audit_events (
     id bigint DEFAULT nextval('audit_events_id_seq'::regclass) NOT NULL,
@@ -7218,6 +7651,7 @@ CREATE TABLE web_hook_logs_daily (
     organization_id bigint,
     group_id bigint,
     project_id bigint,
+    CONSTRAINT check_19dc80d658 CHECK ((num_nonnulls(group_id, organization_id, project_id) = 1)),
     CONSTRAINT check_df72cb58f5 CHECK ((char_length(url_hash) <= 44))
 )
 PARTITION BY RANGE (created_at);
@@ -7234,6 +7668,7 @@ CREATE TABLE zoekt_tasks (
     state smallint DEFAULT 0 NOT NULL,
     task_type smallint NOT NULL,
     retries_left smallint DEFAULT 5 NOT NULL,
+    claimed_until timestamp with time zone,
     CONSTRAINT c_zoekt_tasks_on_retries_left CHECK (((retries_left > 0) OR ((retries_left = 0) AND (state = 255))))
 )
 PARTITION BY LIST (partition_id);
@@ -9180,31 +9615,6 @@ CREATE TABLE gitlab_partitions_static.namespace_descendants_31 (
     CONSTRAINT check_60ae9ef706 CHECK ((all_unarchived_project_ids IS NOT NULL))
 );
 
-CREATE TABLE p_ci_builds_partition_overrides (
-    build_id bigint NOT NULL,
-    partition_id bigint NOT NULL,
-    project_id bigint NOT NULL
-)
-PARTITION BY HASH (build_id);
-
-CREATE TABLE gitlab_partitions_static.p_ci_builds_partition_overrides_0 (
-    build_id bigint NOT NULL,
-    partition_id bigint NOT NULL,
-    project_id bigint NOT NULL
-);
-
-CREATE TABLE gitlab_partitions_static.p_ci_builds_partition_overrides_1 (
-    build_id bigint NOT NULL,
-    partition_id bigint NOT NULL,
-    project_id bigint NOT NULL
-);
-
-CREATE TABLE gitlab_partitions_static.p_ci_builds_partition_overrides_2 (
-    build_id bigint NOT NULL,
-    partition_id bigint NOT NULL,
-    project_id bigint NOT NULL
-);
-
 CREATE TABLE p_ci_pipeline_iids (
     project_id bigint NOT NULL,
     iid integer NOT NULL
@@ -9529,6 +9939,76 @@ CREATE TABLE gitlab_partitions_static.p_ci_pipeline_iids_62 (
 CREATE TABLE gitlab_partitions_static.p_ci_pipeline_iids_63 (
     project_id bigint NOT NULL,
     iid integer NOT NULL
+);
+
+CREATE TABLE pm_published_versions (
+    id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    published_at timestamp with time zone,
+    purl_type smallint NOT NULL,
+    name text NOT NULL,
+    version text NOT NULL,
+    CONSTRAINT check_6785d0b984 CHECK ((char_length(version) <= 512)),
+    CONSTRAINT check_eec5d0e91a CHECK ((char_length(name) <= 512))
+)
+PARTITION BY LIST (purl_type);
+
+CREATE SEQUENCE pm_published_versions_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE pm_published_versions_id_seq OWNED BY pm_published_versions.id;
+
+CREATE TABLE gitlab_partitions_static.pm_published_versions_3 (
+    id bigint DEFAULT nextval('pm_published_versions_id_seq'::regclass) NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    published_at timestamp with time zone,
+    purl_type smallint NOT NULL,
+    name text NOT NULL,
+    version text NOT NULL,
+    CONSTRAINT check_6785d0b984 CHECK ((char_length(version) <= 512)),
+    CONSTRAINT check_eec5d0e91a CHECK ((char_length(name) <= 512))
+);
+
+CREATE TABLE gitlab_partitions_static.pm_published_versions_5 (
+    id bigint DEFAULT nextval('pm_published_versions_id_seq'::regclass) NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    published_at timestamp with time zone,
+    purl_type smallint NOT NULL,
+    name text NOT NULL,
+    version text NOT NULL,
+    CONSTRAINT check_6785d0b984 CHECK ((char_length(version) <= 512)),
+    CONSTRAINT check_eec5d0e91a CHECK ((char_length(name) <= 512))
+);
+
+CREATE TABLE gitlab_partitions_static.pm_published_versions_6 (
+    id bigint DEFAULT nextval('pm_published_versions_id_seq'::regclass) NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    published_at timestamp with time zone,
+    purl_type smallint NOT NULL,
+    name text NOT NULL,
+    version text NOT NULL,
+    CONSTRAINT check_6785d0b984 CHECK ((char_length(version) <= 512)),
+    CONSTRAINT check_eec5d0e91a CHECK ((char_length(name) <= 512))
+);
+
+CREATE TABLE gitlab_partitions_static.pm_published_versions_8 (
+    id bigint DEFAULT nextval('pm_published_versions_id_seq'::regclass) NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    published_at timestamp with time zone,
+    purl_type smallint NOT NULL,
+    name text NOT NULL,
+    version text NOT NULL,
+    CONSTRAINT check_6785d0b984 CHECK ((char_length(version) <= 512)),
+    CONSTRAINT check_eec5d0e91a CHECK ((char_length(name) <= 512))
 );
 
 CREATE TABLE virtual_registries_container_cache_entries (
@@ -10475,466 +10955,6 @@ CREATE TABLE gitlab_partitions_static.virtual_registries_container_cache_remote_
     CONSTRAINT chk_rails_2ababf8b58 CHECK ((octet_length(file_sha1) = 20))
 );
 
-CREATE TABLE virtual_registries_packages_maven_cache_entries (
-    group_id bigint NOT NULL,
-    upstream_id bigint NOT NULL,
-    upstream_checked_at timestamp with time zone DEFAULT now() NOT NULL,
-    created_at timestamp with time zone NOT NULL,
-    updated_at timestamp with time zone NOT NULL,
-    file_store integer DEFAULT 1 NOT NULL,
-    size integer NOT NULL,
-    status smallint DEFAULT 0 NOT NULL,
-    relative_path text NOT NULL,
-    file text NOT NULL,
-    object_storage_key text NOT NULL,
-    upstream_etag text,
-    content_type text DEFAULT 'application/octet-stream'::text NOT NULL,
-    file_md5 bytea,
-    file_sha1 bytea NOT NULL,
-    downloads_count bigint DEFAULT 0 NOT NULL,
-    downloaded_at timestamp with time zone,
-    CONSTRAINT check_215f531366 CHECK ((char_length(content_type) <= 255)),
-    CONSTRAINT check_2a52b4e0fc CHECK ((char_length(file) <= 1024)),
-    CONSTRAINT check_36391449ea CHECK ((char_length(object_storage_key) <= 1024)),
-    CONSTRAINT check_45d3174f8a CHECK ((char_length(relative_path) <= 1024)),
-    CONSTRAINT check_cc222855d6 CHECK (((file_md5 IS NULL) OR (octet_length(file_md5) = 16))),
-    CONSTRAINT check_f2ea43b900 CHECK ((octet_length(file_sha1) = 20)),
-    CONSTRAINT check_fd9fc90696 CHECK ((char_length(upstream_etag) <= 255))
-)
-PARTITION BY HASH (relative_path);
-
-CREATE TABLE gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_00 (
-    group_id bigint NOT NULL,
-    upstream_id bigint NOT NULL,
-    upstream_checked_at timestamp with time zone DEFAULT now() NOT NULL,
-    created_at timestamp with time zone NOT NULL,
-    updated_at timestamp with time zone NOT NULL,
-    file_store integer DEFAULT 1 NOT NULL,
-    size integer NOT NULL,
-    status smallint DEFAULT 0 NOT NULL,
-    relative_path text NOT NULL,
-    file text NOT NULL,
-    object_storage_key text NOT NULL,
-    upstream_etag text,
-    content_type text DEFAULT 'application/octet-stream'::text NOT NULL,
-    file_md5 bytea,
-    file_sha1 bytea NOT NULL,
-    downloads_count bigint DEFAULT 0 NOT NULL,
-    downloaded_at timestamp with time zone,
-    CONSTRAINT check_215f531366 CHECK ((char_length(content_type) <= 255)),
-    CONSTRAINT check_2a52b4e0fc CHECK ((char_length(file) <= 1024)),
-    CONSTRAINT check_36391449ea CHECK ((char_length(object_storage_key) <= 1024)),
-    CONSTRAINT check_45d3174f8a CHECK ((char_length(relative_path) <= 1024)),
-    CONSTRAINT check_cc222855d6 CHECK (((file_md5 IS NULL) OR (octet_length(file_md5) = 16))),
-    CONSTRAINT check_f2ea43b900 CHECK ((octet_length(file_sha1) = 20)),
-    CONSTRAINT check_fd9fc90696 CHECK ((char_length(upstream_etag) <= 255))
-);
-
-CREATE TABLE gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_01 (
-    group_id bigint NOT NULL,
-    upstream_id bigint NOT NULL,
-    upstream_checked_at timestamp with time zone DEFAULT now() NOT NULL,
-    created_at timestamp with time zone NOT NULL,
-    updated_at timestamp with time zone NOT NULL,
-    file_store integer DEFAULT 1 NOT NULL,
-    size integer NOT NULL,
-    status smallint DEFAULT 0 NOT NULL,
-    relative_path text NOT NULL,
-    file text NOT NULL,
-    object_storage_key text NOT NULL,
-    upstream_etag text,
-    content_type text DEFAULT 'application/octet-stream'::text NOT NULL,
-    file_md5 bytea,
-    file_sha1 bytea NOT NULL,
-    downloads_count bigint DEFAULT 0 NOT NULL,
-    downloaded_at timestamp with time zone,
-    CONSTRAINT check_215f531366 CHECK ((char_length(content_type) <= 255)),
-    CONSTRAINT check_2a52b4e0fc CHECK ((char_length(file) <= 1024)),
-    CONSTRAINT check_36391449ea CHECK ((char_length(object_storage_key) <= 1024)),
-    CONSTRAINT check_45d3174f8a CHECK ((char_length(relative_path) <= 1024)),
-    CONSTRAINT check_cc222855d6 CHECK (((file_md5 IS NULL) OR (octet_length(file_md5) = 16))),
-    CONSTRAINT check_f2ea43b900 CHECK ((octet_length(file_sha1) = 20)),
-    CONSTRAINT check_fd9fc90696 CHECK ((char_length(upstream_etag) <= 255))
-);
-
-CREATE TABLE gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_02 (
-    group_id bigint NOT NULL,
-    upstream_id bigint NOT NULL,
-    upstream_checked_at timestamp with time zone DEFAULT now() NOT NULL,
-    created_at timestamp with time zone NOT NULL,
-    updated_at timestamp with time zone NOT NULL,
-    file_store integer DEFAULT 1 NOT NULL,
-    size integer NOT NULL,
-    status smallint DEFAULT 0 NOT NULL,
-    relative_path text NOT NULL,
-    file text NOT NULL,
-    object_storage_key text NOT NULL,
-    upstream_etag text,
-    content_type text DEFAULT 'application/octet-stream'::text NOT NULL,
-    file_md5 bytea,
-    file_sha1 bytea NOT NULL,
-    downloads_count bigint DEFAULT 0 NOT NULL,
-    downloaded_at timestamp with time zone,
-    CONSTRAINT check_215f531366 CHECK ((char_length(content_type) <= 255)),
-    CONSTRAINT check_2a52b4e0fc CHECK ((char_length(file) <= 1024)),
-    CONSTRAINT check_36391449ea CHECK ((char_length(object_storage_key) <= 1024)),
-    CONSTRAINT check_45d3174f8a CHECK ((char_length(relative_path) <= 1024)),
-    CONSTRAINT check_cc222855d6 CHECK (((file_md5 IS NULL) OR (octet_length(file_md5) = 16))),
-    CONSTRAINT check_f2ea43b900 CHECK ((octet_length(file_sha1) = 20)),
-    CONSTRAINT check_fd9fc90696 CHECK ((char_length(upstream_etag) <= 255))
-);
-
-CREATE TABLE gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_03 (
-    group_id bigint NOT NULL,
-    upstream_id bigint NOT NULL,
-    upstream_checked_at timestamp with time zone DEFAULT now() NOT NULL,
-    created_at timestamp with time zone NOT NULL,
-    updated_at timestamp with time zone NOT NULL,
-    file_store integer DEFAULT 1 NOT NULL,
-    size integer NOT NULL,
-    status smallint DEFAULT 0 NOT NULL,
-    relative_path text NOT NULL,
-    file text NOT NULL,
-    object_storage_key text NOT NULL,
-    upstream_etag text,
-    content_type text DEFAULT 'application/octet-stream'::text NOT NULL,
-    file_md5 bytea,
-    file_sha1 bytea NOT NULL,
-    downloads_count bigint DEFAULT 0 NOT NULL,
-    downloaded_at timestamp with time zone,
-    CONSTRAINT check_215f531366 CHECK ((char_length(content_type) <= 255)),
-    CONSTRAINT check_2a52b4e0fc CHECK ((char_length(file) <= 1024)),
-    CONSTRAINT check_36391449ea CHECK ((char_length(object_storage_key) <= 1024)),
-    CONSTRAINT check_45d3174f8a CHECK ((char_length(relative_path) <= 1024)),
-    CONSTRAINT check_cc222855d6 CHECK (((file_md5 IS NULL) OR (octet_length(file_md5) = 16))),
-    CONSTRAINT check_f2ea43b900 CHECK ((octet_length(file_sha1) = 20)),
-    CONSTRAINT check_fd9fc90696 CHECK ((char_length(upstream_etag) <= 255))
-);
-
-CREATE TABLE gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_04 (
-    group_id bigint NOT NULL,
-    upstream_id bigint NOT NULL,
-    upstream_checked_at timestamp with time zone DEFAULT now() NOT NULL,
-    created_at timestamp with time zone NOT NULL,
-    updated_at timestamp with time zone NOT NULL,
-    file_store integer DEFAULT 1 NOT NULL,
-    size integer NOT NULL,
-    status smallint DEFAULT 0 NOT NULL,
-    relative_path text NOT NULL,
-    file text NOT NULL,
-    object_storage_key text NOT NULL,
-    upstream_etag text,
-    content_type text DEFAULT 'application/octet-stream'::text NOT NULL,
-    file_md5 bytea,
-    file_sha1 bytea NOT NULL,
-    downloads_count bigint DEFAULT 0 NOT NULL,
-    downloaded_at timestamp with time zone,
-    CONSTRAINT check_215f531366 CHECK ((char_length(content_type) <= 255)),
-    CONSTRAINT check_2a52b4e0fc CHECK ((char_length(file) <= 1024)),
-    CONSTRAINT check_36391449ea CHECK ((char_length(object_storage_key) <= 1024)),
-    CONSTRAINT check_45d3174f8a CHECK ((char_length(relative_path) <= 1024)),
-    CONSTRAINT check_cc222855d6 CHECK (((file_md5 IS NULL) OR (octet_length(file_md5) = 16))),
-    CONSTRAINT check_f2ea43b900 CHECK ((octet_length(file_sha1) = 20)),
-    CONSTRAINT check_fd9fc90696 CHECK ((char_length(upstream_etag) <= 255))
-);
-
-CREATE TABLE gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_05 (
-    group_id bigint NOT NULL,
-    upstream_id bigint NOT NULL,
-    upstream_checked_at timestamp with time zone DEFAULT now() NOT NULL,
-    created_at timestamp with time zone NOT NULL,
-    updated_at timestamp with time zone NOT NULL,
-    file_store integer DEFAULT 1 NOT NULL,
-    size integer NOT NULL,
-    status smallint DEFAULT 0 NOT NULL,
-    relative_path text NOT NULL,
-    file text NOT NULL,
-    object_storage_key text NOT NULL,
-    upstream_etag text,
-    content_type text DEFAULT 'application/octet-stream'::text NOT NULL,
-    file_md5 bytea,
-    file_sha1 bytea NOT NULL,
-    downloads_count bigint DEFAULT 0 NOT NULL,
-    downloaded_at timestamp with time zone,
-    CONSTRAINT check_215f531366 CHECK ((char_length(content_type) <= 255)),
-    CONSTRAINT check_2a52b4e0fc CHECK ((char_length(file) <= 1024)),
-    CONSTRAINT check_36391449ea CHECK ((char_length(object_storage_key) <= 1024)),
-    CONSTRAINT check_45d3174f8a CHECK ((char_length(relative_path) <= 1024)),
-    CONSTRAINT check_cc222855d6 CHECK (((file_md5 IS NULL) OR (octet_length(file_md5) = 16))),
-    CONSTRAINT check_f2ea43b900 CHECK ((octet_length(file_sha1) = 20)),
-    CONSTRAINT check_fd9fc90696 CHECK ((char_length(upstream_etag) <= 255))
-);
-
-CREATE TABLE gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_06 (
-    group_id bigint NOT NULL,
-    upstream_id bigint NOT NULL,
-    upstream_checked_at timestamp with time zone DEFAULT now() NOT NULL,
-    created_at timestamp with time zone NOT NULL,
-    updated_at timestamp with time zone NOT NULL,
-    file_store integer DEFAULT 1 NOT NULL,
-    size integer NOT NULL,
-    status smallint DEFAULT 0 NOT NULL,
-    relative_path text NOT NULL,
-    file text NOT NULL,
-    object_storage_key text NOT NULL,
-    upstream_etag text,
-    content_type text DEFAULT 'application/octet-stream'::text NOT NULL,
-    file_md5 bytea,
-    file_sha1 bytea NOT NULL,
-    downloads_count bigint DEFAULT 0 NOT NULL,
-    downloaded_at timestamp with time zone,
-    CONSTRAINT check_215f531366 CHECK ((char_length(content_type) <= 255)),
-    CONSTRAINT check_2a52b4e0fc CHECK ((char_length(file) <= 1024)),
-    CONSTRAINT check_36391449ea CHECK ((char_length(object_storage_key) <= 1024)),
-    CONSTRAINT check_45d3174f8a CHECK ((char_length(relative_path) <= 1024)),
-    CONSTRAINT check_cc222855d6 CHECK (((file_md5 IS NULL) OR (octet_length(file_md5) = 16))),
-    CONSTRAINT check_f2ea43b900 CHECK ((octet_length(file_sha1) = 20)),
-    CONSTRAINT check_fd9fc90696 CHECK ((char_length(upstream_etag) <= 255))
-);
-
-CREATE TABLE gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_07 (
-    group_id bigint NOT NULL,
-    upstream_id bigint NOT NULL,
-    upstream_checked_at timestamp with time zone DEFAULT now() NOT NULL,
-    created_at timestamp with time zone NOT NULL,
-    updated_at timestamp with time zone NOT NULL,
-    file_store integer DEFAULT 1 NOT NULL,
-    size integer NOT NULL,
-    status smallint DEFAULT 0 NOT NULL,
-    relative_path text NOT NULL,
-    file text NOT NULL,
-    object_storage_key text NOT NULL,
-    upstream_etag text,
-    content_type text DEFAULT 'application/octet-stream'::text NOT NULL,
-    file_md5 bytea,
-    file_sha1 bytea NOT NULL,
-    downloads_count bigint DEFAULT 0 NOT NULL,
-    downloaded_at timestamp with time zone,
-    CONSTRAINT check_215f531366 CHECK ((char_length(content_type) <= 255)),
-    CONSTRAINT check_2a52b4e0fc CHECK ((char_length(file) <= 1024)),
-    CONSTRAINT check_36391449ea CHECK ((char_length(object_storage_key) <= 1024)),
-    CONSTRAINT check_45d3174f8a CHECK ((char_length(relative_path) <= 1024)),
-    CONSTRAINT check_cc222855d6 CHECK (((file_md5 IS NULL) OR (octet_length(file_md5) = 16))),
-    CONSTRAINT check_f2ea43b900 CHECK ((octet_length(file_sha1) = 20)),
-    CONSTRAINT check_fd9fc90696 CHECK ((char_length(upstream_etag) <= 255))
-);
-
-CREATE TABLE gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_08 (
-    group_id bigint NOT NULL,
-    upstream_id bigint NOT NULL,
-    upstream_checked_at timestamp with time zone DEFAULT now() NOT NULL,
-    created_at timestamp with time zone NOT NULL,
-    updated_at timestamp with time zone NOT NULL,
-    file_store integer DEFAULT 1 NOT NULL,
-    size integer NOT NULL,
-    status smallint DEFAULT 0 NOT NULL,
-    relative_path text NOT NULL,
-    file text NOT NULL,
-    object_storage_key text NOT NULL,
-    upstream_etag text,
-    content_type text DEFAULT 'application/octet-stream'::text NOT NULL,
-    file_md5 bytea,
-    file_sha1 bytea NOT NULL,
-    downloads_count bigint DEFAULT 0 NOT NULL,
-    downloaded_at timestamp with time zone,
-    CONSTRAINT check_215f531366 CHECK ((char_length(content_type) <= 255)),
-    CONSTRAINT check_2a52b4e0fc CHECK ((char_length(file) <= 1024)),
-    CONSTRAINT check_36391449ea CHECK ((char_length(object_storage_key) <= 1024)),
-    CONSTRAINT check_45d3174f8a CHECK ((char_length(relative_path) <= 1024)),
-    CONSTRAINT check_cc222855d6 CHECK (((file_md5 IS NULL) OR (octet_length(file_md5) = 16))),
-    CONSTRAINT check_f2ea43b900 CHECK ((octet_length(file_sha1) = 20)),
-    CONSTRAINT check_fd9fc90696 CHECK ((char_length(upstream_etag) <= 255))
-);
-
-CREATE TABLE gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_09 (
-    group_id bigint NOT NULL,
-    upstream_id bigint NOT NULL,
-    upstream_checked_at timestamp with time zone DEFAULT now() NOT NULL,
-    created_at timestamp with time zone NOT NULL,
-    updated_at timestamp with time zone NOT NULL,
-    file_store integer DEFAULT 1 NOT NULL,
-    size integer NOT NULL,
-    status smallint DEFAULT 0 NOT NULL,
-    relative_path text NOT NULL,
-    file text NOT NULL,
-    object_storage_key text NOT NULL,
-    upstream_etag text,
-    content_type text DEFAULT 'application/octet-stream'::text NOT NULL,
-    file_md5 bytea,
-    file_sha1 bytea NOT NULL,
-    downloads_count bigint DEFAULT 0 NOT NULL,
-    downloaded_at timestamp with time zone,
-    CONSTRAINT check_215f531366 CHECK ((char_length(content_type) <= 255)),
-    CONSTRAINT check_2a52b4e0fc CHECK ((char_length(file) <= 1024)),
-    CONSTRAINT check_36391449ea CHECK ((char_length(object_storage_key) <= 1024)),
-    CONSTRAINT check_45d3174f8a CHECK ((char_length(relative_path) <= 1024)),
-    CONSTRAINT check_cc222855d6 CHECK (((file_md5 IS NULL) OR (octet_length(file_md5) = 16))),
-    CONSTRAINT check_f2ea43b900 CHECK ((octet_length(file_sha1) = 20)),
-    CONSTRAINT check_fd9fc90696 CHECK ((char_length(upstream_etag) <= 255))
-);
-
-CREATE TABLE gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_10 (
-    group_id bigint NOT NULL,
-    upstream_id bigint NOT NULL,
-    upstream_checked_at timestamp with time zone DEFAULT now() NOT NULL,
-    created_at timestamp with time zone NOT NULL,
-    updated_at timestamp with time zone NOT NULL,
-    file_store integer DEFAULT 1 NOT NULL,
-    size integer NOT NULL,
-    status smallint DEFAULT 0 NOT NULL,
-    relative_path text NOT NULL,
-    file text NOT NULL,
-    object_storage_key text NOT NULL,
-    upstream_etag text,
-    content_type text DEFAULT 'application/octet-stream'::text NOT NULL,
-    file_md5 bytea,
-    file_sha1 bytea NOT NULL,
-    downloads_count bigint DEFAULT 0 NOT NULL,
-    downloaded_at timestamp with time zone,
-    CONSTRAINT check_215f531366 CHECK ((char_length(content_type) <= 255)),
-    CONSTRAINT check_2a52b4e0fc CHECK ((char_length(file) <= 1024)),
-    CONSTRAINT check_36391449ea CHECK ((char_length(object_storage_key) <= 1024)),
-    CONSTRAINT check_45d3174f8a CHECK ((char_length(relative_path) <= 1024)),
-    CONSTRAINT check_cc222855d6 CHECK (((file_md5 IS NULL) OR (octet_length(file_md5) = 16))),
-    CONSTRAINT check_f2ea43b900 CHECK ((octet_length(file_sha1) = 20)),
-    CONSTRAINT check_fd9fc90696 CHECK ((char_length(upstream_etag) <= 255))
-);
-
-CREATE TABLE gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_11 (
-    group_id bigint NOT NULL,
-    upstream_id bigint NOT NULL,
-    upstream_checked_at timestamp with time zone DEFAULT now() NOT NULL,
-    created_at timestamp with time zone NOT NULL,
-    updated_at timestamp with time zone NOT NULL,
-    file_store integer DEFAULT 1 NOT NULL,
-    size integer NOT NULL,
-    status smallint DEFAULT 0 NOT NULL,
-    relative_path text NOT NULL,
-    file text NOT NULL,
-    object_storage_key text NOT NULL,
-    upstream_etag text,
-    content_type text DEFAULT 'application/octet-stream'::text NOT NULL,
-    file_md5 bytea,
-    file_sha1 bytea NOT NULL,
-    downloads_count bigint DEFAULT 0 NOT NULL,
-    downloaded_at timestamp with time zone,
-    CONSTRAINT check_215f531366 CHECK ((char_length(content_type) <= 255)),
-    CONSTRAINT check_2a52b4e0fc CHECK ((char_length(file) <= 1024)),
-    CONSTRAINT check_36391449ea CHECK ((char_length(object_storage_key) <= 1024)),
-    CONSTRAINT check_45d3174f8a CHECK ((char_length(relative_path) <= 1024)),
-    CONSTRAINT check_cc222855d6 CHECK (((file_md5 IS NULL) OR (octet_length(file_md5) = 16))),
-    CONSTRAINT check_f2ea43b900 CHECK ((octet_length(file_sha1) = 20)),
-    CONSTRAINT check_fd9fc90696 CHECK ((char_length(upstream_etag) <= 255))
-);
-
-CREATE TABLE gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_12 (
-    group_id bigint NOT NULL,
-    upstream_id bigint NOT NULL,
-    upstream_checked_at timestamp with time zone DEFAULT now() NOT NULL,
-    created_at timestamp with time zone NOT NULL,
-    updated_at timestamp with time zone NOT NULL,
-    file_store integer DEFAULT 1 NOT NULL,
-    size integer NOT NULL,
-    status smallint DEFAULT 0 NOT NULL,
-    relative_path text NOT NULL,
-    file text NOT NULL,
-    object_storage_key text NOT NULL,
-    upstream_etag text,
-    content_type text DEFAULT 'application/octet-stream'::text NOT NULL,
-    file_md5 bytea,
-    file_sha1 bytea NOT NULL,
-    downloads_count bigint DEFAULT 0 NOT NULL,
-    downloaded_at timestamp with time zone,
-    CONSTRAINT check_215f531366 CHECK ((char_length(content_type) <= 255)),
-    CONSTRAINT check_2a52b4e0fc CHECK ((char_length(file) <= 1024)),
-    CONSTRAINT check_36391449ea CHECK ((char_length(object_storage_key) <= 1024)),
-    CONSTRAINT check_45d3174f8a CHECK ((char_length(relative_path) <= 1024)),
-    CONSTRAINT check_cc222855d6 CHECK (((file_md5 IS NULL) OR (octet_length(file_md5) = 16))),
-    CONSTRAINT check_f2ea43b900 CHECK ((octet_length(file_sha1) = 20)),
-    CONSTRAINT check_fd9fc90696 CHECK ((char_length(upstream_etag) <= 255))
-);
-
-CREATE TABLE gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_13 (
-    group_id bigint NOT NULL,
-    upstream_id bigint NOT NULL,
-    upstream_checked_at timestamp with time zone DEFAULT now() NOT NULL,
-    created_at timestamp with time zone NOT NULL,
-    updated_at timestamp with time zone NOT NULL,
-    file_store integer DEFAULT 1 NOT NULL,
-    size integer NOT NULL,
-    status smallint DEFAULT 0 NOT NULL,
-    relative_path text NOT NULL,
-    file text NOT NULL,
-    object_storage_key text NOT NULL,
-    upstream_etag text,
-    content_type text DEFAULT 'application/octet-stream'::text NOT NULL,
-    file_md5 bytea,
-    file_sha1 bytea NOT NULL,
-    downloads_count bigint DEFAULT 0 NOT NULL,
-    downloaded_at timestamp with time zone,
-    CONSTRAINT check_215f531366 CHECK ((char_length(content_type) <= 255)),
-    CONSTRAINT check_2a52b4e0fc CHECK ((char_length(file) <= 1024)),
-    CONSTRAINT check_36391449ea CHECK ((char_length(object_storage_key) <= 1024)),
-    CONSTRAINT check_45d3174f8a CHECK ((char_length(relative_path) <= 1024)),
-    CONSTRAINT check_cc222855d6 CHECK (((file_md5 IS NULL) OR (octet_length(file_md5) = 16))),
-    CONSTRAINT check_f2ea43b900 CHECK ((octet_length(file_sha1) = 20)),
-    CONSTRAINT check_fd9fc90696 CHECK ((char_length(upstream_etag) <= 255))
-);
-
-CREATE TABLE gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_14 (
-    group_id bigint NOT NULL,
-    upstream_id bigint NOT NULL,
-    upstream_checked_at timestamp with time zone DEFAULT now() NOT NULL,
-    created_at timestamp with time zone NOT NULL,
-    updated_at timestamp with time zone NOT NULL,
-    file_store integer DEFAULT 1 NOT NULL,
-    size integer NOT NULL,
-    status smallint DEFAULT 0 NOT NULL,
-    relative_path text NOT NULL,
-    file text NOT NULL,
-    object_storage_key text NOT NULL,
-    upstream_etag text,
-    content_type text DEFAULT 'application/octet-stream'::text NOT NULL,
-    file_md5 bytea,
-    file_sha1 bytea NOT NULL,
-    downloads_count bigint DEFAULT 0 NOT NULL,
-    downloaded_at timestamp with time zone,
-    CONSTRAINT check_215f531366 CHECK ((char_length(content_type) <= 255)),
-    CONSTRAINT check_2a52b4e0fc CHECK ((char_length(file) <= 1024)),
-    CONSTRAINT check_36391449ea CHECK ((char_length(object_storage_key) <= 1024)),
-    CONSTRAINT check_45d3174f8a CHECK ((char_length(relative_path) <= 1024)),
-    CONSTRAINT check_cc222855d6 CHECK (((file_md5 IS NULL) OR (octet_length(file_md5) = 16))),
-    CONSTRAINT check_f2ea43b900 CHECK ((octet_length(file_sha1) = 20)),
-    CONSTRAINT check_fd9fc90696 CHECK ((char_length(upstream_etag) <= 255))
-);
-
-CREATE TABLE gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_15 (
-    group_id bigint NOT NULL,
-    upstream_id bigint NOT NULL,
-    upstream_checked_at timestamp with time zone DEFAULT now() NOT NULL,
-    created_at timestamp with time zone NOT NULL,
-    updated_at timestamp with time zone NOT NULL,
-    file_store integer DEFAULT 1 NOT NULL,
-    size integer NOT NULL,
-    status smallint DEFAULT 0 NOT NULL,
-    relative_path text NOT NULL,
-    file text NOT NULL,
-    object_storage_key text NOT NULL,
-    upstream_etag text,
-    content_type text DEFAULT 'application/octet-stream'::text NOT NULL,
-    file_md5 bytea,
-    file_sha1 bytea NOT NULL,
-    downloads_count bigint DEFAULT 0 NOT NULL,
-    downloaded_at timestamp with time zone,
-    CONSTRAINT check_215f531366 CHECK ((char_length(content_type) <= 255)),
-    CONSTRAINT check_2a52b4e0fc CHECK ((char_length(file) <= 1024)),
-    CONSTRAINT check_36391449ea CHECK ((char_length(object_storage_key) <= 1024)),
-    CONSTRAINT check_45d3174f8a CHECK ((char_length(relative_path) <= 1024)),
-    CONSTRAINT check_cc222855d6 CHECK (((file_md5 IS NULL) OR (octet_length(file_md5) = 16))),
-    CONSTRAINT check_f2ea43b900 CHECK ((octet_length(file_sha1) = 20)),
-    CONSTRAINT check_fd9fc90696 CHECK ((char_length(upstream_etag) <= 255))
-);
-
 CREATE SEQUENCE virtual_registries_packages_maven_cache_local_entries_iid_seq
     START WITH 1
     INCREMENT BY 1
@@ -11173,6 +11193,7 @@ CREATE TABLE virtual_registries_packages_maven_cache_remote_entries (
     upstream_etag text,
     content_type text DEFAULT 'application/octet-stream'::text NOT NULL,
     file text NOT NULL,
+    upstream_last_modified_at timestamp with time zone,
     CONSTRAINT check_3b002d9c70 CHECK ((char_length(relative_path) <= 1024)),
     CONSTRAINT check_3c247dc29d CHECK ((char_length(file) <= 1024)),
     CONSTRAINT check_8d84955388 CHECK ((char_length(upstream_etag) <= 255)),
@@ -11202,6 +11223,7 @@ CREATE TABLE gitlab_partitions_static.virtual_registries_packages_maven_cache_re
     upstream_etag text,
     content_type text DEFAULT 'application/octet-stream'::text NOT NULL,
     file text NOT NULL,
+    upstream_last_modified_at timestamp with time zone,
     CONSTRAINT check_3b002d9c70 CHECK ((char_length(relative_path) <= 1024)),
     CONSTRAINT check_3c247dc29d CHECK ((char_length(file) <= 1024)),
     CONSTRAINT check_8d84955388 CHECK ((char_length(upstream_etag) <= 255)),
@@ -11230,6 +11252,7 @@ CREATE TABLE gitlab_partitions_static.virtual_registries_packages_maven_cache_re
     upstream_etag text,
     content_type text DEFAULT 'application/octet-stream'::text NOT NULL,
     file text NOT NULL,
+    upstream_last_modified_at timestamp with time zone,
     CONSTRAINT check_3b002d9c70 CHECK ((char_length(relative_path) <= 1024)),
     CONSTRAINT check_3c247dc29d CHECK ((char_length(file) <= 1024)),
     CONSTRAINT check_8d84955388 CHECK ((char_length(upstream_etag) <= 255)),
@@ -11258,6 +11281,7 @@ CREATE TABLE gitlab_partitions_static.virtual_registries_packages_maven_cache_re
     upstream_etag text,
     content_type text DEFAULT 'application/octet-stream'::text NOT NULL,
     file text NOT NULL,
+    upstream_last_modified_at timestamp with time zone,
     CONSTRAINT check_3b002d9c70 CHECK ((char_length(relative_path) <= 1024)),
     CONSTRAINT check_3c247dc29d CHECK ((char_length(file) <= 1024)),
     CONSTRAINT check_8d84955388 CHECK ((char_length(upstream_etag) <= 255)),
@@ -11286,6 +11310,7 @@ CREATE TABLE gitlab_partitions_static.virtual_registries_packages_maven_cache_re
     upstream_etag text,
     content_type text DEFAULT 'application/octet-stream'::text NOT NULL,
     file text NOT NULL,
+    upstream_last_modified_at timestamp with time zone,
     CONSTRAINT check_3b002d9c70 CHECK ((char_length(relative_path) <= 1024)),
     CONSTRAINT check_3c247dc29d CHECK ((char_length(file) <= 1024)),
     CONSTRAINT check_8d84955388 CHECK ((char_length(upstream_etag) <= 255)),
@@ -11314,6 +11339,7 @@ CREATE TABLE gitlab_partitions_static.virtual_registries_packages_maven_cache_re
     upstream_etag text,
     content_type text DEFAULT 'application/octet-stream'::text NOT NULL,
     file text NOT NULL,
+    upstream_last_modified_at timestamp with time zone,
     CONSTRAINT check_3b002d9c70 CHECK ((char_length(relative_path) <= 1024)),
     CONSTRAINT check_3c247dc29d CHECK ((char_length(file) <= 1024)),
     CONSTRAINT check_8d84955388 CHECK ((char_length(upstream_etag) <= 255)),
@@ -11342,6 +11368,7 @@ CREATE TABLE gitlab_partitions_static.virtual_registries_packages_maven_cache_re
     upstream_etag text,
     content_type text DEFAULT 'application/octet-stream'::text NOT NULL,
     file text NOT NULL,
+    upstream_last_modified_at timestamp with time zone,
     CONSTRAINT check_3b002d9c70 CHECK ((char_length(relative_path) <= 1024)),
     CONSTRAINT check_3c247dc29d CHECK ((char_length(file) <= 1024)),
     CONSTRAINT check_8d84955388 CHECK ((char_length(upstream_etag) <= 255)),
@@ -11370,6 +11397,7 @@ CREATE TABLE gitlab_partitions_static.virtual_registries_packages_maven_cache_re
     upstream_etag text,
     content_type text DEFAULT 'application/octet-stream'::text NOT NULL,
     file text NOT NULL,
+    upstream_last_modified_at timestamp with time zone,
     CONSTRAINT check_3b002d9c70 CHECK ((char_length(relative_path) <= 1024)),
     CONSTRAINT check_3c247dc29d CHECK ((char_length(file) <= 1024)),
     CONSTRAINT check_8d84955388 CHECK ((char_length(upstream_etag) <= 255)),
@@ -11398,6 +11426,7 @@ CREATE TABLE gitlab_partitions_static.virtual_registries_packages_maven_cache_re
     upstream_etag text,
     content_type text DEFAULT 'application/octet-stream'::text NOT NULL,
     file text NOT NULL,
+    upstream_last_modified_at timestamp with time zone,
     CONSTRAINT check_3b002d9c70 CHECK ((char_length(relative_path) <= 1024)),
     CONSTRAINT check_3c247dc29d CHECK ((char_length(file) <= 1024)),
     CONSTRAINT check_8d84955388 CHECK ((char_length(upstream_etag) <= 255)),
@@ -11426,6 +11455,7 @@ CREATE TABLE gitlab_partitions_static.virtual_registries_packages_maven_cache_re
     upstream_etag text,
     content_type text DEFAULT 'application/octet-stream'::text NOT NULL,
     file text NOT NULL,
+    upstream_last_modified_at timestamp with time zone,
     CONSTRAINT check_3b002d9c70 CHECK ((char_length(relative_path) <= 1024)),
     CONSTRAINT check_3c247dc29d CHECK ((char_length(file) <= 1024)),
     CONSTRAINT check_8d84955388 CHECK ((char_length(upstream_etag) <= 255)),
@@ -11454,6 +11484,7 @@ CREATE TABLE gitlab_partitions_static.virtual_registries_packages_maven_cache_re
     upstream_etag text,
     content_type text DEFAULT 'application/octet-stream'::text NOT NULL,
     file text NOT NULL,
+    upstream_last_modified_at timestamp with time zone,
     CONSTRAINT check_3b002d9c70 CHECK ((char_length(relative_path) <= 1024)),
     CONSTRAINT check_3c247dc29d CHECK ((char_length(file) <= 1024)),
     CONSTRAINT check_8d84955388 CHECK ((char_length(upstream_etag) <= 255)),
@@ -11482,6 +11513,7 @@ CREATE TABLE gitlab_partitions_static.virtual_registries_packages_maven_cache_re
     upstream_etag text,
     content_type text DEFAULT 'application/octet-stream'::text NOT NULL,
     file text NOT NULL,
+    upstream_last_modified_at timestamp with time zone,
     CONSTRAINT check_3b002d9c70 CHECK ((char_length(relative_path) <= 1024)),
     CONSTRAINT check_3c247dc29d CHECK ((char_length(file) <= 1024)),
     CONSTRAINT check_8d84955388 CHECK ((char_length(upstream_etag) <= 255)),
@@ -11510,6 +11542,7 @@ CREATE TABLE gitlab_partitions_static.virtual_registries_packages_maven_cache_re
     upstream_etag text,
     content_type text DEFAULT 'application/octet-stream'::text NOT NULL,
     file text NOT NULL,
+    upstream_last_modified_at timestamp with time zone,
     CONSTRAINT check_3b002d9c70 CHECK ((char_length(relative_path) <= 1024)),
     CONSTRAINT check_3c247dc29d CHECK ((char_length(file) <= 1024)),
     CONSTRAINT check_8d84955388 CHECK ((char_length(upstream_etag) <= 255)),
@@ -11538,6 +11571,7 @@ CREATE TABLE gitlab_partitions_static.virtual_registries_packages_maven_cache_re
     upstream_etag text,
     content_type text DEFAULT 'application/octet-stream'::text NOT NULL,
     file text NOT NULL,
+    upstream_last_modified_at timestamp with time zone,
     CONSTRAINT check_3b002d9c70 CHECK ((char_length(relative_path) <= 1024)),
     CONSTRAINT check_3c247dc29d CHECK ((char_length(file) <= 1024)),
     CONSTRAINT check_8d84955388 CHECK ((char_length(upstream_etag) <= 255)),
@@ -11566,6 +11600,7 @@ CREATE TABLE gitlab_partitions_static.virtual_registries_packages_maven_cache_re
     upstream_etag text,
     content_type text DEFAULT 'application/octet-stream'::text NOT NULL,
     file text NOT NULL,
+    upstream_last_modified_at timestamp with time zone,
     CONSTRAINT check_3b002d9c70 CHECK ((char_length(relative_path) <= 1024)),
     CONSTRAINT check_3c247dc29d CHECK ((char_length(file) <= 1024)),
     CONSTRAINT check_8d84955388 CHECK ((char_length(upstream_etag) <= 255)),
@@ -11594,6 +11629,7 @@ CREATE TABLE gitlab_partitions_static.virtual_registries_packages_maven_cache_re
     upstream_etag text,
     content_type text DEFAULT 'application/octet-stream'::text NOT NULL,
     file text NOT NULL,
+    upstream_last_modified_at timestamp with time zone,
     CONSTRAINT check_3b002d9c70 CHECK ((char_length(relative_path) <= 1024)),
     CONSTRAINT check_3c247dc29d CHECK ((char_length(file) <= 1024)),
     CONSTRAINT check_8d84955388 CHECK ((char_length(upstream_etag) <= 255)),
@@ -11622,6 +11658,7 @@ CREATE TABLE gitlab_partitions_static.virtual_registries_packages_maven_cache_re
     upstream_etag text,
     content_type text DEFAULT 'application/octet-stream'::text NOT NULL,
     file text NOT NULL,
+    upstream_last_modified_at timestamp with time zone,
     CONSTRAINT check_3b002d9c70 CHECK ((char_length(relative_path) <= 1024)),
     CONSTRAINT check_3c247dc29d CHECK ((char_length(file) <= 1024)),
     CONSTRAINT check_8d84955388 CHECK ((char_length(upstream_etag) <= 255)),
@@ -12320,6 +12357,7 @@ CREATE TABLE abuse_events (
     category smallint,
     metadata jsonb,
     organization_id bigint,
+    CONSTRAINT check_883737b25b CHECK ((abuse_report_id IS NOT NULL)),
     CONSTRAINT check_9b41e64a86 CHECK ((organization_id IS NOT NULL))
 );
 
@@ -12331,6 +12369,14 @@ CREATE SEQUENCE abuse_events_id_seq
     CACHE 1;
 
 ALTER SEQUENCE abuse_events_id_seq OWNED BY abuse_events.id;
+
+CREATE TABLE abuse_metadata (
+    user_id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    metadata jsonb DEFAULT '{}'::jsonb NOT NULL,
+    CONSTRAINT check_abuse_metadata_metadata_size CHECK ((octet_length((metadata)::text) <= 65536))
+);
 
 CREATE TABLE abuse_report_events (
     id bigint NOT NULL,
@@ -12365,6 +12411,8 @@ CREATE TABLE abuse_report_upload_states (
     verification_retry_count smallint DEFAULT 0 NOT NULL,
     verification_checksum bytea,
     verification_failure text,
+    abuse_report_id bigint,
+    CONSTRAINT check_3daf370068 CHECK ((abuse_report_id IS NOT NULL)),
     CONSTRAINT check_b90a7e1a24 CHECK ((char_length(verification_failure) <= 255))
 );
 
@@ -12581,17 +12629,46 @@ CREATE SEQUENCE activity_pub_releases_subscriptions_id_seq
 
 ALTER SEQUENCE activity_pub_releases_subscriptions_id_seq OWNED BY activity_pub_releases_subscriptions.id;
 
-CREATE TABLE admin_roles (
+CREATE TABLE member_roles (
     id bigint NOT NULL,
+    namespace_id bigint,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    base_access_level integer,
+    name text DEFAULT 'Custom'::text NOT NULL,
+    description text,
+    occupies_seat boolean DEFAULT false NOT NULL,
+    permissions jsonb DEFAULT '{}'::jsonb NOT NULL,
+    organization_id bigint,
+    uuid uuid DEFAULT gen_random_uuid_v7(),
+    CONSTRAINT check_4364846f58 CHECK ((char_length(description) <= 255)),
+    CONSTRAINT check_8dd54bfd3b CHECK ((uuid IS NOT NULL)),
+    CONSTRAINT check_9907916995 CHECK ((char_length(name) <= 255)),
+    CONSTRAINT check_ae96d7c575 CHECK ((num_nonnulls(namespace_id, organization_id) = 1))
+);
+
+CREATE SEQUENCE member_roles_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE member_roles_id_seq OWNED BY member_roles.id;
+
+CREATE TABLE admin_roles (
+    id bigint DEFAULT nextval('member_roles_id_seq'::regclass) NOT NULL,
     name text NOT NULL,
     description text,
     permissions jsonb DEFAULT '{}'::jsonb NOT NULL,
     created_at timestamp with time zone NOT NULL,
     updated_at timestamp with time zone NOT NULL,
     organization_id bigint,
+    uuid uuid DEFAULT gen_random_uuid_v7(),
     CONSTRAINT check_1c6a3bcca1 CHECK ((organization_id IS NOT NULL)),
     CONSTRAINT check_89a2f4f799 CHECK ((char_length(name) <= 255)),
-    CONSTRAINT check_a8c6d1de58 CHECK ((char_length(description) <= 255))
+    CONSTRAINT check_a8c6d1de58 CHECK ((char_length(description) <= 255)),
+    CONSTRAINT check_e7e46b0306 CHECK ((uuid IS NOT NULL))
 );
 
 CREATE SEQUENCE admin_roles_id_seq
@@ -12815,6 +12892,7 @@ CREATE TABLE ai_agent_identities (
     updated_at timestamp with time zone NOT NULL,
     agent_type text NOT NULL,
     machine_fingerprint text NOT NULL,
+    last_synced_at timestamp with time zone,
     CONSTRAINT check_0dd47fa572 CHECK ((char_length(machine_fingerprint) <= 64)),
     CONSTRAINT check_4648ea2626 CHECK ((char_length(agent_type) <= 50))
 );
@@ -12837,10 +12915,54 @@ CREATE SEQUENCE ai_audit_events_id_seq
 
 ALTER SEQUENCE ai_audit_events_id_seq OWNED BY ai_audit_events.id;
 
+CREATE TABLE ai_catalog_external_mcp_server_tools (
+    id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    namespace_id bigint NOT NULL,
+    ai_catalog_mcp_server_id bigint NOT NULL,
+    name text NOT NULL,
+    description text,
+    CONSTRAINT check_1ac60281a4 CHECK ((char_length(name) <= 255)),
+    CONSTRAINT check_aea685d0a0 CHECK ((char_length(description) <= 2048))
+);
+
+CREATE SEQUENCE ai_catalog_external_mcp_server_tools_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE ai_catalog_external_mcp_server_tools_id_seq OWNED BY ai_catalog_external_mcp_server_tools.id;
+
+CREATE TABLE ai_catalog_item_consumer_variables (
+    id bigint NOT NULL,
+    ai_catalog_item_consumer_id bigint NOT NULL,
+    project_id bigint,
+    group_id bigint,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    masked boolean DEFAULT true NOT NULL,
+    key text NOT NULL,
+    value jsonb NOT NULL,
+    CONSTRAINT check_5f434d33ae CHECK ((char_length(key) <= 255)),
+    CONSTRAINT check_ai_catalog_item_consumer_variables_sharding_key CHECK ((num_nonnulls(group_id, project_id) = 1)),
+    CONSTRAINT check_ai_catalog_item_consumer_variables_value_size CHECK ((octet_length((value)::text) <= 32768))
+);
+
+CREATE SEQUENCE ai_catalog_item_consumer_variables_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE ai_catalog_item_consumer_variables_id_seq OWNED BY ai_catalog_item_consumer_variables.id;
+
 CREATE TABLE ai_catalog_item_consumers (
     id bigint NOT NULL,
     ai_catalog_item_id bigint NOT NULL,
-    organization_id bigint,
     group_id bigint,
     project_id bigint,
     created_at timestamp with time zone NOT NULL,
@@ -12850,6 +12972,8 @@ CREATE TABLE ai_catalog_item_consumers (
     pinned_version_prefix text,
     service_account_id bigint,
     parent_item_consumer_id bigint,
+    kind smallint NOT NULL,
+    software_factory boolean DEFAULT false NOT NULL,
     CONSTRAINT check_0acef721fa CHECK ((num_nonnulls(group_id, project_id) = 1)),
     CONSTRAINT check_a788d1fdfa CHECK ((char_length(pinned_version_prefix) <= 50))
 );
@@ -12885,7 +13009,8 @@ CREATE TABLE ai_catalog_item_version_dependencies (
     id bigint NOT NULL,
     ai_catalog_item_version_id bigint NOT NULL,
     dependency_id bigint NOT NULL,
-    organization_id bigint NOT NULL
+    organization_id bigint NOT NULL,
+    dependency_version_id bigint
 );
 
 CREATE SEQUENCE ai_catalog_item_version_dependencies_id_seq
@@ -12933,7 +13058,6 @@ CREATE TABLE ai_catalog_items (
     item_type smallint NOT NULL,
     description text NOT NULL,
     name text NOT NULL,
-    public boolean DEFAULT false NOT NULL,
     deleted_at timestamp with time zone,
     latest_version_id bigint,
     latest_released_version_id bigint,
@@ -13030,6 +13154,57 @@ CREATE SEQUENCE ai_catalog_mcp_servers_users_id_seq
 
 ALTER SEQUENCE ai_catalog_mcp_servers_users_id_seq OWNED BY ai_catalog_mcp_servers_users.id;
 
+CREATE TABLE ai_compliance_anthropic_integrations (
+    id bigint NOT NULL,
+    namespace_id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    consecutive_failure_count smallint DEFAULT 0 NOT NULL,
+    disabled_reason smallint,
+    enabled boolean DEFAULT false NOT NULL,
+    api_key jsonb NOT NULL,
+    anthropic_organization_uuid text,
+    list_cursor text,
+    last_error text,
+    last_successful_sync_at timestamp with time zone,
+    ingestion_paused_at timestamp with time zone,
+    CONSTRAINT check_2e187077af CHECK ((char_length(last_error) <= 1024)),
+    CONSTRAINT check_666622dd6b CHECK ((char_length(list_cursor) <= 2048)),
+    CONSTRAINT check_d965b76f22 CHECK ((char_length(anthropic_organization_uuid) <= 255))
+);
+
+CREATE SEQUENCE ai_compliance_anthropic_integrations_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE ai_compliance_anthropic_integrations_id_seq OWNED BY ai_compliance_anthropic_integrations.id;
+
+CREATE TABLE ai_compliance_anthropic_sessions (
+    id bigint NOT NULL,
+    namespace_id bigint NOT NULL,
+    anthropic_integration_id bigint NOT NULL,
+    ai_governance_session_id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    walk_started_at timestamp with time zone,
+    session_xid text NOT NULL,
+    message_watermark text,
+    CONSTRAINT check_007a6c7d91 CHECK ((char_length(message_watermark) <= 255)),
+    CONSTRAINT check_7179bbd21d CHECK ((char_length(session_xid) <= 255))
+);
+
+CREATE SEQUENCE ai_compliance_anthropic_sessions_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE ai_compliance_anthropic_sessions_id_seq OWNED BY ai_compliance_anthropic_sessions.id;
+
 CREATE TABLE ai_conversation_messages (
     id bigint NOT NULL,
     thread_id bigint NOT NULL,
@@ -13078,15 +13253,6 @@ CREATE SEQUENCE ai_conversation_threads_id_seq
 
 ALTER SEQUENCE ai_conversation_threads_id_seq OWNED BY ai_conversation_threads.id;
 
-CREATE SEQUENCE ai_events_counts_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-ALTER SEQUENCE ai_events_counts_id_seq OWNED BY ai_events_counts.id;
-
 CREATE TABLE ai_feature_settings (
     id bigint NOT NULL,
     created_at timestamp with time zone NOT NULL,
@@ -13105,9 +13271,59 @@ CREATE SEQUENCE ai_feature_settings_id_seq
 
 ALTER SEQUENCE ai_feature_settings_id_seq OWNED BY ai_feature_settings.id;
 
-CREATE TABLE ai_flow_triggers (
+CREATE TABLE ai_flow_schedule_runs (
     id bigint NOT NULL,
     project_id bigint NOT NULL,
+    ai_flow_trigger_id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    reason smallint NOT NULL
+);
+
+CREATE SEQUENCE ai_flow_schedule_runs_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE ai_flow_schedule_runs_id_seq OWNED BY ai_flow_schedule_runs.id;
+
+CREATE TABLE ai_flow_schedules (
+    id bigint NOT NULL,
+    project_id bigint NOT NULL,
+    ai_flow_trigger_id bigint NOT NULL,
+    next_run_at timestamp with time zone,
+    last_run_at timestamp with time zone,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    consecutive_failure_count smallint DEFAULT 0 NOT NULL,
+    last_run_status smallint,
+    active boolean DEFAULT true NOT NULL,
+    cron text NOT NULL,
+    cron_timezone text NOT NULL,
+    last_run_error text,
+    description text NOT NULL,
+    consecutive_skip_count smallint DEFAULT 0 NOT NULL,
+    failing_since timestamp with time zone,
+    consecutive_transient_failure_count smallint DEFAULT 0 NOT NULL,
+    CONSTRAINT check_75e1d8e04a CHECK ((char_length(cron) <= 255)),
+    CONSTRAINT check_a107d3c003 CHECK ((char_length(last_run_error) <= 1024)),
+    CONSTRAINT check_abad4b026d CHECK ((char_length(description) <= 255)),
+    CONSTRAINT check_d178a86e7f CHECK ((char_length(cron_timezone) <= 255))
+);
+
+CREATE SEQUENCE ai_flow_schedules_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE ai_flow_schedules_id_seq OWNED BY ai_flow_schedules.id;
+
+CREATE TABLE ai_flow_triggers (
+    id bigint NOT NULL,
+    project_id bigint,
     user_id bigint,
     config_path text,
     description text NOT NULL,
@@ -13116,9 +13332,24 @@ CREATE TABLE ai_flow_triggers (
     updated_at timestamp with time zone NOT NULL,
     ai_catalog_item_consumer_id bigint,
     filter jsonb DEFAULT '{}'::jsonb NOT NULL,
+    active boolean DEFAULT true NOT NULL,
+    autonomous_service_account_id bigint,
+    group_id bigint,
+    goals jsonb DEFAULT '{}'::jsonb NOT NULL,
+    status_on_finish text,
+    ready_merge_requests_on_finish boolean DEFAULT false NOT NULL,
+    factory_stage smallint,
+    factory_key text,
+    factory_definition_version smallint,
+    factory_consumer_id bigint,
+    CONSTRAINT check_10d36e7094 CHECK ((char_length(factory_key) <= 64)),
     CONSTRAINT check_87b77d9d54 CHECK ((char_length(description) <= 255)),
+    CONSTRAINT check_ai_flow_triggers_factory_fields_all_or_none CHECK ((num_nonnulls(factory_consumer_id, factory_key, factory_definition_version) = ANY (ARRAY[0, 3]))),
     CONSTRAINT check_ai_flow_triggers_filter_is_hash CHECK ((jsonb_typeof(filter) = 'object'::text)),
+    CONSTRAINT check_ai_flow_triggers_goals_is_hash CHECK ((jsonb_typeof(goals) = 'object'::text)),
+    CONSTRAINT check_ai_flow_triggers_project_or_group CHECK ((num_nonnulls(group_id, project_id) = 1)),
     CONSTRAINT check_ai_flow_triggers_user_consumer_mutually_exclusive CHECK ((num_nonnulls(ai_catalog_item_consumer_id, user_id) <= 1)),
+    CONSTRAINT check_bdfe4dd722 CHECK ((char_length(status_on_finish) <= 255)),
     CONSTRAINT check_f3a5b0bd6e CHECK ((char_length(config_path) <= 255))
 );
 
@@ -13130,6 +13361,84 @@ CREATE SEQUENCE ai_flow_triggers_id_seq
     CACHE 1;
 
 ALTER SEQUENCE ai_flow_triggers_id_seq OWNED BY ai_flow_triggers.id;
+
+CREATE TABLE ai_governance_sessions (
+    id bigint NOT NULL,
+    namespace_id bigint NOT NULL,
+    project_id bigint,
+    user_id bigint NOT NULL,
+    workflow_id bigint,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    session_started_at timestamp with time zone NOT NULL,
+    session_finished_at timestamp with time zone,
+    source smallint DEFAULT 0 NOT NULL,
+    status smallint DEFAULT 0 NOT NULL,
+    external_xid text,
+    agent_type text,
+    flow_type text,
+    agent_identity_id bigint,
+    glab_version text,
+    agent_version text,
+    sync_type smallint,
+    environment smallint,
+    private_messaging boolean DEFAULT false NOT NULL,
+    trigger_event_type smallint,
+    parent_external_xid text,
+    CONSTRAINT check_41f35a4745 CHECK ((char_length(agent_version) <= 255)),
+    CONSTRAINT check_9a68a35540 CHECK ((char_length(flow_type) <= 255)),
+    CONSTRAINT check_9ceb097d60 CHECK ((char_length(external_xid) <= 255)),
+    CONSTRAINT check_aaebd6889a CHECK ((char_length(agent_type) <= 50)),
+    CONSTRAINT check_ai_session_is_duo_or_external CHECK ((num_nonnulls(workflow_id, external_xid) = 1)),
+    CONSTRAINT check_c5107d2ece CHECK ((char_length(parent_external_xid) <= 255)),
+    CONSTRAINT check_e5536276dc CHECK ((char_length(glab_version) <= 255))
+);
+
+CREATE SEQUENCE ai_governance_sessions_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE ai_governance_sessions_id_seq OWNED BY ai_governance_sessions.id;
+
+CREATE TABLE ai_group_allowed_oauth_applications (
+    id bigint NOT NULL,
+    group_id bigint NOT NULL,
+    oauth_application_id bigint,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    cimd_url text,
+    CONSTRAINT check_75a2d77bab CHECK ((char_length(cimd_url) <= 2048)),
+    CONSTRAINT check_ai_group_allowed_oauth_apps_cimd_url_bytes CHECK ((octet_length(cimd_url) <= 2048)),
+    CONSTRAINT check_ai_group_allowed_oauth_apps_one_match_key CHECK ((num_nonnulls(oauth_application_id, cimd_url) = 1))
+);
+
+CREATE SEQUENCE ai_group_allowed_oauth_applications_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE ai_group_allowed_oauth_applications_id_seq OWNED BY ai_group_allowed_oauth_applications.id;
+
+CREATE TABLE ai_group_oauth_app_disabled_users (
+    id bigint NOT NULL,
+    group_id bigint NOT NULL,
+    user_id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL
+);
+
+CREATE SEQUENCE ai_group_oauth_app_disabled_users_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE ai_group_oauth_app_disabled_users_id_seq OWNED BY ai_group_oauth_app_disabled_users.id;
 
 CREATE TABLE ai_instance_accessible_entity_rules (
     id bigint NOT NULL,
@@ -13148,6 +13457,60 @@ CREATE SEQUENCE ai_instance_accessible_entity_rules_id_seq
     CACHE 1;
 
 ALTER SEQUENCE ai_instance_accessible_entity_rules_id_seq OWNED BY ai_instance_accessible_entity_rules.id;
+
+CREATE TABLE ai_model_boundaries (
+    id bigint NOT NULL,
+    namespace_id bigint,
+    project_id bigint,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    policy_version integer DEFAULT 0 NOT NULL,
+    excluded_developer_countries text[] DEFAULT '{}'::text[] NOT NULL,
+    blocked_families text[] DEFAULT '{}'::text[] NOT NULL,
+    blocked_providers text[] DEFAULT '{}'::text[] NOT NULL,
+    blocked_models jsonb DEFAULT '[]'::jsonb NOT NULL,
+    CONSTRAINT check_ai_model_boundaries_blocked_families_size CHECK ((cardinality(blocked_families) <= 100)),
+    CONSTRAINT check_ai_model_boundaries_blocked_models_is_array CHECK ((jsonb_typeof(blocked_models) = 'array'::text)),
+    CONSTRAINT check_ai_model_boundaries_blocked_models_size CHECK ((octet_length((blocked_models)::text) <= 65536)),
+    CONSTRAINT check_ai_model_boundaries_blocked_providers_size CHECK ((cardinality(blocked_providers) <= 100)),
+    CONSTRAINT check_ai_model_boundaries_excluded_developer_countries_size CHECK ((cardinality(excluded_developer_countries) <= 100)),
+    CONSTRAINT check_ai_model_boundaries_sharding_key CHECK ((num_nonnulls(namespace_id, project_id) = 1))
+);
+
+CREATE SEQUENCE ai_model_boundaries_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE ai_model_boundaries_id_seq OWNED BY ai_model_boundaries.id;
+
+CREATE TABLE ai_model_instance_boundaries (
+    id bigint NOT NULL,
+    organization_id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    policy_version integer DEFAULT 0 NOT NULL,
+    excluded_developer_countries text[] DEFAULT '{}'::text[] NOT NULL,
+    blocked_families text[] DEFAULT '{}'::text[] NOT NULL,
+    blocked_providers text[] DEFAULT '{}'::text[] NOT NULL,
+    blocked_models jsonb DEFAULT '[]'::jsonb NOT NULL,
+    CONSTRAINT check_ai_model_instance_boundaries_blocked_families_size CHECK ((cardinality(blocked_families) <= 100)),
+    CONSTRAINT check_ai_model_instance_boundaries_blocked_models_is_array CHECK ((jsonb_typeof(blocked_models) = 'array'::text)),
+    CONSTRAINT check_ai_model_instance_boundaries_blocked_models_size CHECK ((octet_length((blocked_models)::text) <= 65536)),
+    CONSTRAINT check_ai_model_instance_boundaries_blocked_providers_size CHECK ((cardinality(blocked_providers) <= 100)),
+    CONSTRAINT check_ai_model_instance_boundaries_excluded_countries_size CHECK ((cardinality(excluded_developer_countries) <= 100))
+);
+
+CREATE SEQUENCE ai_model_instance_boundaries_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE ai_model_instance_boundaries_id_seq OWNED BY ai_model_instance_boundaries.id;
 
 CREATE TABLE ai_namespace_feature_access_rules (
     id bigint NOT NULL,
@@ -13203,8 +13566,10 @@ CREATE TABLE ai_self_hosted_models (
     encrypted_api_token_iv bytea,
     identifier text,
     provider smallint DEFAULT 0 NOT NULL,
+    iam_role text,
     CONSTRAINT check_a28005edb2 CHECK ((char_length(endpoint) <= 2048)),
     CONSTRAINT check_cccb37e0de CHECK ((char_length(name) <= 255)),
+    CONSTRAINT check_cf16972fab CHECK ((char_length(iam_role) <= 2048)),
     CONSTRAINT check_d1e593d04d CHECK ((char_length(identifier) <= 255))
 );
 
@@ -13219,7 +13584,6 @@ ALTER SEQUENCE ai_self_hosted_models_id_seq OWNED BY ai_self_hosted_models.id;
 
 CREATE TABLE ai_settings (
     id bigint NOT NULL,
-    ai_gateway_url text,
     singleton boolean DEFAULT true NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
@@ -13229,17 +13593,13 @@ CREATE TABLE ai_settings (
     amazon_q_role_arn text,
     duo_workflow_service_account_user_id bigint,
     duo_workflow_oauth_application_id bigint,
-    enabled_instance_verbose_ai_logs boolean,
     duo_core_features_enabled boolean,
-    duo_agent_platform_service_url text,
     foundational_agents_default_enabled boolean DEFAULT true,
-    ai_gateway_timeout_seconds integer DEFAULT 60,
     minimum_access_level_execute smallint,
     minimum_access_level_manage smallint,
     minimum_access_level_enable_on_projects smallint,
     minimum_access_level_execute_async smallint,
     feature_settings jsonb DEFAULT '{}'::jsonb NOT NULL,
-    self_hosted_duo_agent_platform_service_secure boolean DEFAULT true NOT NULL,
     include_recommended_allowed boolean DEFAULT false NOT NULL,
     allow_all_unix_sockets boolean DEFAULT false NOT NULL,
     enforce_on_local_clients boolean DEFAULT false NOT NULL,
@@ -13247,11 +13607,13 @@ CREATE TABLE ai_settings (
     allowed_domains text[] DEFAULT '{}'::text[] NOT NULL,
     denied_domains text[] DEFAULT '{}'::text[] NOT NULL,
     organization_id bigint,
-    CONSTRAINT check_3cf9826589 CHECK ((char_length(ai_gateway_url) <= 2048)),
+    require_sandbox boolean DEFAULT false NOT NULL,
+    web_search_denied_domains text[] DEFAULT '{}'::text[] NOT NULL,
+    claude_oauth_application_id bigint,
     CONSTRAINT check_6e16f4d23e CHECK ((organization_id IS NOT NULL)),
-    CONSTRAINT check_900d7a89b3 CHECK ((char_length(duo_agent_platform_service_url) <= 2048)),
     CONSTRAINT check_a02bd8868c CHECK ((char_length(amazon_q_role_arn) <= 2048)),
-    CONSTRAINT check_ai_settings_feature_settings_is_hash CHECK ((jsonb_typeof(feature_settings) = 'object'::text))
+    CONSTRAINT check_ai_settings_feature_settings_is_hash CHECK ((jsonb_typeof(feature_settings) = 'object'::text)),
+    CONSTRAINT check_ai_settings_web_search_denied_domains_size CHECK ((cardinality(web_search_denied_domains) <= 100))
 );
 
 COMMENT ON COLUMN ai_settings.singleton IS 'Always true, used for singleton enforcement';
@@ -13265,12 +13627,63 @@ CREATE SEQUENCE ai_settings_id_seq
 
 ALTER SEQUENCE ai_settings_id_seq OWNED BY ai_settings.id;
 
+CREATE TABLE ai_software_factory_runs (
+    id bigint NOT NULL,
+    project_id bigint NOT NULL,
+    user_id bigint,
+    ai_catalog_item_version_id bigint,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    factory_definition_version smallint
+);
+
+CREATE SEQUENCE ai_software_factory_runs_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE ai_software_factory_runs_id_seq OWNED BY ai_software_factory_runs.id;
+
+CREATE TABLE ai_suggested_reviewers (
+    id bigint NOT NULL,
+    project_id bigint NOT NULL,
+    merge_request_id bigint NOT NULL,
+    user_id bigint NOT NULL,
+    approval_merge_request_rule_id bigint,
+    approval_project_rule_id bigint,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    reason text,
+    CONSTRAINT check_7972d82d0e CHECK ((char_length(reason) <= 2048)),
+    CONSTRAINT check_d0fb89b32a CHECK ((num_nonnulls(approval_merge_request_rule_id, approval_project_rule_id) <= 1))
+);
+
+CREATE SEQUENCE ai_suggested_reviewers_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE ai_suggested_reviewers_id_seq OWNED BY ai_suggested_reviewers.id;
+
 CREATE TABLE ai_testing_terms_acceptances (
     created_at timestamp with time zone NOT NULL,
     user_id bigint NOT NULL,
     user_email text NOT NULL,
     CONSTRAINT check_5efe98894e CHECK ((char_length(user_email) <= 255))
 );
+
+CREATE SEQUENCE ai_token_daily_usages_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE ai_token_daily_usages_id_seq OWNED BY ai_token_daily_usages.id;
 
 CREATE TABLE ai_tool_rules (
     id bigint NOT NULL,
@@ -13284,11 +13697,13 @@ CREATE TABLE ai_tool_rules (
     tool_arguments jsonb,
     project_id bigint,
     background_access smallint,
+    messaging_access smallint,
     CONSTRAINT check_72f465d750 CHECK ((char_length(tool_source) <= 255)),
     CONSTRAINT check_d7f656466e CHECK ((char_length(tool_name) <= 255)),
     CONSTRAINT chk_ai_tool_rules_background_access_enum CHECK (((background_access IS NULL) OR (background_access = ANY (ARRAY[0, 2])))),
-    CONSTRAINT chk_ai_tool_rules_has_permission CHECK (((web_access IS NOT NULL) OR (local_access IS NOT NULL) OR (background_access IS NOT NULL))),
+    CONSTRAINT chk_ai_tool_rules_has_access CHECK (((web_access IS NOT NULL) OR (local_access IS NOT NULL) OR (background_access IS NOT NULL) OR (messaging_access IS NOT NULL))),
     CONSTRAINT chk_ai_tool_rules_local_access_enum CHECK (((local_access IS NULL) OR (local_access = ANY (ARRAY[0, 1, 2])))),
+    CONSTRAINT chk_ai_tool_rules_messaging_access_enum CHECK (((messaging_access IS NULL) OR (messaging_access = ANY (ARRAY[0, 1, 2])))),
     CONSTRAINT chk_ai_tool_rules_web_access_enum CHECK (((web_access IS NULL) OR (web_access = ANY (ARRAY[0, 1, 2]))))
 );
 
@@ -13797,7 +14212,8 @@ CREATE TABLE analyzer_project_statuses (
     traversal_ids bigint[] DEFAULT '{}'::bigint[] NOT NULL,
     build_id bigint,
     archived boolean DEFAULT false NOT NULL,
-    consecutive_absence_count integer DEFAULT 0 NOT NULL
+    consecutive_absence_count integer DEFAULT 0 NOT NULL,
+    refusal_reason smallint
 );
 
 CREATE SEQUENCE analyzer_project_statuses_id_seq
@@ -13905,7 +14321,9 @@ CREATE TABLE application_setting_terms (
     id bigint NOT NULL,
     cached_markdown_version integer,
     terms text NOT NULL,
-    terms_html text
+    terms_html text,
+    uuid uuid DEFAULT gen_random_uuid_v7(),
+    CONSTRAINT check_68a107075d CHECK ((uuid IS NOT NULL))
 );
 
 CREATE SEQUENCE application_setting_terms_id_seq
@@ -14495,13 +14913,48 @@ CREATE TABLE application_settings (
     ai_audit_events_storage_enabled boolean DEFAULT false NOT NULL,
     lock_ai_audit_events_storage_enabled boolean DEFAULT false NOT NULL,
     ai_gateway_url text,
-    ai_gateway_timeout_seconds integer DEFAULT 60,
+    ai_gateway_timeout_seconds integer DEFAULT 120,
     enabled_instance_verbose_ai_logs boolean DEFAULT false NOT NULL,
     duo_agent_platform_service_url text,
     self_hosted_duo_agent_platform_service_secure boolean DEFAULT true NOT NULL,
     sidekiq_timezone_override text,
     nats_settings jsonb DEFAULT '{}'::jsonb NOT NULL,
     o11y_oauth_application_id bigint,
+    code_dropdown_custom_clients jsonb DEFAULT '[]'::jsonb NOT NULL,
+    secrets_manager_instance_beta_enrolled boolean DEFAULT false NOT NULL,
+    secrets_manager_instance_add_on_requested_at timestamp with time zone,
+    orbit_settings jsonb DEFAULT '{}'::jsonb NOT NULL,
+    auto_duo_code_review_on_push_enabled boolean DEFAULT true NOT NULL,
+    lock_auto_duo_code_review_on_push_enabled boolean DEFAULT false NOT NULL,
+    duo_auto_mode_enabled boolean DEFAULT true NOT NULL,
+    lock_duo_auto_mode_enabled boolean DEFAULT false NOT NULL,
+    duo_code_review_decisions_enabled boolean DEFAULT true NOT NULL,
+    lock_duo_code_review_decisions_enabled boolean DEFAULT false NOT NULL,
+    duo_code_review_approval_counts_enabled boolean DEFAULT false NOT NULL,
+    lock_duo_code_review_approval_counts_enabled boolean DEFAULT false NOT NULL,
+    project_defaults jsonb DEFAULT '{}'::jsonb NOT NULL,
+    o11y_settings jsonb DEFAULT '{}'::jsonb NOT NULL,
+    o11y_provisioner_api_key jsonb,
+    ai_governance_enabled boolean DEFAULT false NOT NULL,
+    lock_ai_governance_enabled boolean DEFAULT false NOT NULL,
+    duo_scheduled_triggers_enabled boolean DEFAULT true NOT NULL,
+    lock_duo_scheduled_triggers_enabled boolean DEFAULT false NOT NULL,
+    duo_code_review_depth_allowed boolean DEFAULT true NOT NULL,
+    lock_duo_code_review_depth_allowed boolean DEFAULT false NOT NULL,
+    duo_code_review_default_depth smallint DEFAULT 0 NOT NULL,
+    lock_duo_code_review_default_depth boolean DEFAULT false NOT NULL,
+    ml_settings jsonb DEFAULT '{}'::jsonb NOT NULL,
+    duo_code_suggestions_enabled boolean DEFAULT true NOT NULL,
+    lock_duo_code_suggestions_enabled boolean DEFAULT false NOT NULL,
+    git_push_settings jsonb DEFAULT '{}'::jsonb NOT NULL,
+    ai_governance_dap_dashboard_enabled boolean DEFAULT false NOT NULL,
+    lock_ai_governance_dap_dashboard_enabled boolean DEFAULT false NOT NULL,
+    ai_governance_external_agents_dashboard_enabled boolean DEFAULT false NOT NULL,
+    lock_ai_governance_external_agents_dashboard_enabled boolean DEFAULT false NOT NULL,
+    ai_governance_mcp_auditing_enabled boolean DEFAULT false NOT NULL,
+    lock_ai_governance_mcp_auditing_enabled boolean DEFAULT false NOT NULL,
+    mldsa44_ed25519_key_restriction integer,
+    instance_uuid jsonb,
     CONSTRAINT app_settings_container_reg_cleanup_tags_max_list_size_positive CHECK ((container_registry_cleanup_tags_service_max_list_size >= 0)),
     CONSTRAINT app_settings_dep_proxy_ttl_policies_worker_capacity_positive CHECK ((dependency_proxy_ttl_group_policy_worker_capacity >= 0)),
     CONSTRAINT app_settings_ext_pipeline_validation_service_url_text_limit CHECK ((char_length(external_pipeline_validation_service_url) <= 255)),
@@ -14559,6 +15012,7 @@ CREATE TABLE application_settings (
     CONSTRAINT check_application_settings_clickhouse_is_hash CHECK ((jsonb_typeof(clickhouse) = 'object'::text)),
     CONSTRAINT check_application_settings_cluster_agents_is_hash CHECK ((jsonb_typeof(cluster_agents) = 'object'::text)),
     CONSTRAINT check_application_settings_code_creation_is_hash CHECK ((jsonb_typeof(code_creation) = 'object'::text)),
+    CONSTRAINT check_application_settings_current_o11y_settings_is_hash CHECK ((jsonb_typeof(o11y_settings) = 'object'::text)),
     CONSTRAINT check_application_settings_database_reindexing_is_hash CHECK ((jsonb_typeof(database_reindexing) = 'object'::text)),
     CONSTRAINT check_application_settings_database_settings_is_hash CHECK ((jsonb_typeof(database_settings) = 'object'::text)),
     CONSTRAINT check_application_settings_diagram_proxy_is_hash CHECK ((jsonb_typeof(diagram_proxy) = 'object'::text)),
@@ -14567,16 +15021,23 @@ CREATE TABLE application_settings (
     CONSTRAINT check_application_settings_duo_workflow_is_hash CHECK ((jsonb_typeof(duo_workflow) = 'object'::text)),
     CONSTRAINT check_application_settings_editor_extensions_is_hash CHECK ((jsonb_typeof(editor_extensions) = 'object'::text)),
     CONSTRAINT check_application_settings_elasticsearch_is_hash CHECK ((jsonb_typeof(elasticsearch) = 'object'::text)),
+    CONSTRAINT check_application_settings_git_push_settings_is_hash CHECK ((jsonb_typeof(git_push_settings) = 'object'::text)),
+    CONSTRAINT check_application_settings_git_push_settings_size CHECK ((octet_length((git_push_settings)::text) <= 65536)),
     CONSTRAINT check_application_settings_group_settings_is_hash CHECK ((jsonb_typeof(group_settings) = 'object'::text)),
     CONSTRAINT check_application_settings_importers_is_hash CHECK ((jsonb_typeof(importers) = 'object'::text)),
+    CONSTRAINT check_application_settings_instance_uuid_size CHECK ((octet_length((instance_uuid)::text) <= 1024)),
     CONSTRAINT check_application_settings_integrations_is_hash CHECK ((jsonb_typeof(integrations) = 'object'::text)),
     CONSTRAINT check_application_settings_markdown_settings_is_hash CHECK ((jsonb_typeof(markdown_settings) = 'object'::text)),
     CONSTRAINT check_application_settings_mcp_server_settings_is_hash CHECK ((jsonb_typeof(mcp_server_settings) = 'object'::text)),
+    CONSTRAINT check_application_settings_ml_settings_is_hash CHECK ((jsonb_typeof(ml_settings) = 'object'::text)),
+    CONSTRAINT check_application_settings_ml_settings_size CHECK ((octet_length((ml_settings)::text) <= 65536)),
     CONSTRAINT check_application_settings_nats_settings_is_hash CHECK ((jsonb_typeof(nats_settings) = 'object'::text)),
     CONSTRAINT check_application_settings_o11y_settings_is_hash CHECK ((jsonb_typeof(observability_settings) = 'object'::text)),
     CONSTRAINT check_application_settings_oauth_settings_is_hash CHECK ((jsonb_typeof(oauth_settings) = 'object'::text)),
+    CONSTRAINT check_application_settings_orbit_settings_is_hash CHECK ((jsonb_typeof(orbit_settings) = 'object'::text)),
     CONSTRAINT check_application_settings_package_registry_is_hash CHECK ((jsonb_typeof(package_registry) = 'object'::text)),
     CONSTRAINT check_application_settings_pat_settings_is_hash CHECK ((jsonb_typeof(personal_access_token_settings) = 'object'::text)),
+    CONSTRAINT check_application_settings_project_defaults_is_hash CHECK ((jsonb_typeof(project_defaults) = 'object'::text)),
     CONSTRAINT check_application_settings_rate_limits_is_hash CHECK ((jsonb_typeof(rate_limits) = 'object'::text)),
     CONSTRAINT check_application_settings_rate_limits_unauth_git_http_is_hash CHECK ((jsonb_typeof(rate_limits_unauthenticated_git_http) = 'object'::text)),
     CONSTRAINT check_application_settings_secrets_manager_settings_is_hash CHECK ((jsonb_typeof(secrets_manager_settings) = 'object'::text)),
@@ -14843,6 +15304,7 @@ CREATE TABLE approval_policy_merge_request_bypass_events (
     created_at timestamp with time zone NOT NULL,
     updated_at timestamp with time zone NOT NULL,
     reason text NOT NULL,
+    merge_request_diff_id bigint,
     CONSTRAINT check_3169f0d109 CHECK (((length(TRIM(BOTH FROM reason)) >= 1) AND (length(TRIM(BOTH FROM reason)) <= 1024)))
 );
 
@@ -15044,6 +15506,44 @@ CREATE SEQUENCE arkose_sessions_id_seq
 
 ALTER SEQUENCE arkose_sessions_id_seq OWNED BY arkose_sessions.id;
 
+CREATE TABLE artifact_registry_connected_usage_bounds (
+    id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    last_run_started_at timestamp with time zone NOT NULL,
+    CONSTRAINT check_artifact_registry_connected_usage_bounds_id_one_row CHECK ((id = 1))
+);
+
+CREATE SEQUENCE artifact_registry_connected_usage_bounds_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE artifact_registry_connected_usage_bounds_id_seq OWNED BY artifact_registry_connected_usage_bounds.id;
+
+CREATE TABLE artifact_registry_namespace_mappings (
+    id bigint NOT NULL,
+    organization_id bigint NOT NULL,
+    ar_namespace_id uuid NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    suspension_date date,
+    lapse_notice_sent_at timestamp with time zone,
+    suspension_notice_sent_at timestamp with time zone,
+    limit_block_recorded_at timestamp with time zone
+);
+
+CREATE SEQUENCE artifact_registry_namespace_mappings_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE artifact_registry_namespace_mappings_id_seq OWNED BY artifact_registry_namespace_mappings.id;
+
 CREATE TABLE ascp_component_dependencies (
     id bigint NOT NULL,
     created_at timestamp with time zone NOT NULL,
@@ -15121,6 +15621,7 @@ CREATE TABLE ascp_security_contexts (
     authentication_model text,
     authorization_model text,
     data_sensitivity text,
+    security_boundary text[] DEFAULT '{}'::text[] NOT NULL,
     CONSTRAINT check_341adadf79 CHECK ((char_length(authentication_model) <= 1024)),
     CONSTRAINT check_551286ee26 CHECK ((char_length(summary) <= 4096)),
     CONSTRAINT check_75ecfb66c4 CHECK ((char_length(data_sensitivity) <= 255)),
@@ -15190,6 +15691,26 @@ CREATE SEQUENCE atlassian_identities_user_id_seq
     CACHE 1;
 
 ALTER SEQUENCE atlassian_identities_user_id_seq OWNED BY atlassian_identities.user_id;
+
+CREATE TABLE audit_events (
+    id bigint DEFAULT nextval('audit_events_id_seq'::regclass) NOT NULL,
+    author_id bigint NOT NULL,
+    entity_id bigint NOT NULL,
+    entity_type character varying NOT NULL,
+    details text,
+    ip_address inet,
+    author_name text,
+    entity_path text,
+    target_details text,
+    created_at timestamp without time zone NOT NULL,
+    target_type text,
+    target_id bigint,
+    CONSTRAINT check_492aaa021d CHECK ((char_length(entity_path) <= 5500)),
+    CONSTRAINT check_83ff8406e2 CHECK ((char_length(author_name) <= 255)),
+    CONSTRAINT check_97a8c868e7 CHECK ((char_length(target_type) <= 255)),
+    CONSTRAINT check_d493ec90b5 CHECK ((char_length(target_details) <= 5500))
+)
+PARTITION BY RANGE (created_at);
 
 CREATE TABLE audit_events_amazon_s3_configurations (
     id bigint NOT NULL,
@@ -15423,6 +15944,7 @@ CREATE TABLE audit_events_instance_streaming_event_type_filters (
     updated_at timestamp with time zone NOT NULL,
     external_streaming_destination_id bigint NOT NULL,
     audit_event_type text NOT NULL,
+    kind smallint DEFAULT 0 NOT NULL,
     CONSTRAINT check_4a5e8e01b5 CHECK ((char_length(audit_event_type) <= 255))
 );
 
@@ -15585,6 +16107,15 @@ CREATE SEQUENCE authentication_events_id_seq
     CACHE 1;
 
 ALTER SEQUENCE authentication_events_id_seq OWNED BY authentication_events.id;
+
+CREATE SEQUENCE authz_refresh_events_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE authz_refresh_events_id_seq OWNED BY authz_refresh_events.id;
 
 CREATE TABLE automation_rules (
     id bigint NOT NULL,
@@ -15778,6 +16309,70 @@ CREATE SEQUENCE batched_background_migrations_id_seq
     CACHE 1;
 
 ALTER SEQUENCE batched_background_migrations_id_seq OWNED BY batched_background_migrations.id;
+
+CREATE SEQUENCE billable_usage_daily_namespace_aggregates_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE billable_usage_daily_namespace_aggregates_id_seq OWNED BY billable_usage_daily_namespace_aggregates.id;
+
+CREATE TABLE billable_usage_daily_totals (
+    id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    source_updated_at timestamp with time zone NOT NULL,
+    events_count bigint DEFAULT 0 NOT NULL,
+    usage_date date NOT NULL,
+    schema_version smallint DEFAULT 1 NOT NULL,
+    quantity numeric(20,4) NOT NULL,
+    event_type text NOT NULL,
+    unit_of_measure text NOT NULL,
+    feature_qualified_name text NOT NULL,
+    operation_type text,
+    CONSTRAINT check_286cfe22d4 CHECK ((char_length(feature_qualified_name) <= 255)),
+    CONSTRAINT check_3c8af706a2 CHECK ((char_length(unit_of_measure) <= 64)),
+    CONSTRAINT check_54332a476e CHECK ((char_length(operation_type) <= 64)),
+    CONSTRAINT check_a29e5a60b3 CHECK ((char_length(event_type) <= 255)),
+    CONSTRAINT check_billable_usage_daily_totals_events_count_non_negative CHECK ((events_count >= 0)),
+    CONSTRAINT check_billable_usage_daily_totals_quantity_non_negative CHECK ((quantity >= (0)::numeric))
+);
+
+CREATE SEQUENCE billable_usage_daily_totals_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE billable_usage_daily_totals_id_seq OWNED BY billable_usage_daily_totals.id;
+
+CREATE TABLE billable_usage_export_logs (
+    id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    generated_at timestamp with time zone NOT NULL,
+    generated_by_id bigint,
+    period_start date NOT NULL,
+    period_end date NOT NULL,
+    record_count integer DEFAULT 0 NOT NULL,
+    payload_checksum text NOT NULL,
+    CONSTRAINT check_7214279a93 CHECK ((char_length(payload_checksum) <= 64)),
+    CONSTRAINT check_billable_usage_export_logs_payload_checksum_format CHECK ((payload_checksum ~ '^[0-9a-f]{64}$'::text)),
+    CONSTRAINT check_billable_usage_export_logs_period_end_after_start CHECK ((period_end >= period_start)),
+    CONSTRAINT check_billable_usage_export_logs_record_count_non_negative CHECK ((record_count >= 0))
+);
+
+CREATE SEQUENCE billable_usage_export_logs_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE billable_usage_export_logs_id_seq OWNED BY billable_usage_export_logs.id;
 
 CREATE TABLE board_assignees (
     id bigint NOT NULL,
@@ -16181,12 +16776,14 @@ CREATE TABLE bulk_import_export_upload_upload_states (
     verification_retry_at timestamp with time zone,
     verified_at timestamp with time zone,
     bulk_import_export_upload_upload_id bigint NOT NULL,
-    project_id bigint NOT NULL,
+    project_id bigint,
     verification_state smallint DEFAULT 0 NOT NULL,
     verification_retry_count smallint DEFAULT 0 NOT NULL,
     verification_checksum bytea,
     verification_failure text,
-    CONSTRAINT check_318f88ee90 CHECK ((char_length(verification_failure) <= 255))
+    namespace_id bigint,
+    CONSTRAINT check_318f88ee90 CHECK ((char_length(verification_failure) <= 255)),
+    CONSTRAINT check_edce9d32e7 CHECK ((num_nonnulls(namespace_id, project_id) = 1))
 );
 
 CREATE SEQUENCE bulk_import_export_upload_upload_states_id_seq
@@ -16256,7 +16853,6 @@ CREATE TABLE bulk_import_exports (
     total_objects_count integer DEFAULT 0 NOT NULL,
     user_id bigint,
     offline_export_id bigint,
-    organization_id bigint,
     CONSTRAINT check_24cb010672 CHECK ((char_length(relation) <= 255)),
     CONSTRAINT check_8f0f357334 CHECK ((char_length(error) <= 255)),
     CONSTRAINT check_9ee6d14d33 CHECK ((char_length(jid) <= 255)),
@@ -16392,7 +16988,9 @@ CREATE TABLE catalog_bundled_resource_components (
     spec jsonb DEFAULT '{}'::jsonb NOT NULL,
     file_store smallint DEFAULT 1 NOT NULL,
     file text,
+    file_sha256 bytea,
     CONSTRAINT check_79dda5d4b6 CHECK ((char_length(file) <= 1024)),
+    CONSTRAINT check_83b055c0e5 CHECK ((octet_length(file_sha256) <= 32)),
     CONSTRAINT check_da609233da CHECK ((char_length(name) <= 255))
 );
 
@@ -16416,8 +17014,11 @@ CREATE TABLE catalog_bundled_resource_versions (
     semver_patch integer NOT NULL,
     semver_prefixed boolean DEFAULT false NOT NULL,
     semver_prerelease text,
-    readme text,
-    readme_html text,
+    cached_markdown_version integer,
+    file_store smallint DEFAULT 1 NOT NULL,
+    readme_file text,
+    readme_file_store smallint DEFAULT 1 NOT NULL,
+    CONSTRAINT check_3a00fc0a48 CHECK ((char_length(readme_file) <= 255)),
     CONSTRAINT check_82c917cc60 CHECK ((char_length(semver_prerelease) <= 255))
 );
 
@@ -16634,7 +17235,6 @@ ALTER SEQUENCE cd_applications_id_seq OWNED BY cd_applications.id;
 
 CREATE TABLE cd_artifact_sources (
     id bigint NOT NULL,
-    group_id bigint,
     service_id bigint NOT NULL,
     created_at timestamp with time zone NOT NULL,
     updated_at timestamp with time zone NOT NULL,
@@ -16662,7 +17262,6 @@ CREATE TABLE cd_deployment_transitions (
     id bigint NOT NULL,
     organization_id bigint NOT NULL,
     deployment_id bigint NOT NULL,
-    principal_id bigint,
     created_at timestamp with time zone NOT NULL,
     from_state smallint NOT NULL,
     to_state smallint NOT NULL,
@@ -16690,7 +17289,6 @@ ALTER SEQUENCE cd_deployment_transitions_id_seq OWNED BY cd_deployment_transitio
 
 CREATE TABLE cd_deployments (
     id bigint NOT NULL,
-    group_id bigint,
     created_at timestamp with time zone NOT NULL,
     updated_at timestamp with time zone NOT NULL,
     started_at timestamp with time zone,
@@ -16757,6 +17355,27 @@ CREATE SEQUENCE cd_environments_id_seq
 
 ALTER SEQUENCE cd_environments_id_seq OWNED BY cd_environments.id;
 
+CREATE TABLE cd_rollout_channel_tokens (
+    id bigint NOT NULL,
+    organization_id bigint NOT NULL,
+    rollout_id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    channel_name text NOT NULL,
+    token jsonb NOT NULL,
+    rollout_step_id bigint,
+    CONSTRAINT check_c3804916de CHECK ((char_length(channel_name) <= 255))
+);
+
+CREATE SEQUENCE cd_rollout_channel_tokens_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE cd_rollout_channel_tokens_id_seq OWNED BY cd_rollout_channel_tokens.id;
+
 CREATE TABLE cd_rollout_environments (
     id bigint NOT NULL,
     organization_id bigint NOT NULL,
@@ -16780,6 +17399,26 @@ CREATE SEQUENCE cd_rollout_environments_id_seq
     CACHE 1;
 
 ALTER SEQUENCE cd_rollout_environments_id_seq OWNED BY cd_rollout_environments.id;
+
+CREATE TABLE cd_rollout_incoming_events (
+    id bigint NOT NULL,
+    organization_id bigint NOT NULL,
+    rollout_id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    status smallint DEFAULT 0 NOT NULL,
+    idempotency_key text NOT NULL,
+    CONSTRAINT check_ebf712bb97 CHECK ((char_length(idempotency_key) <= 255))
+);
+
+CREATE SEQUENCE cd_rollout_incoming_events_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE cd_rollout_incoming_events_id_seq OWNED BY cd_rollout_incoming_events.id;
 
 CREATE TABLE cd_rollout_steps (
     id bigint NOT NULL,
@@ -16818,7 +17457,6 @@ CREATE TABLE cd_rollout_transitions (
     id bigint NOT NULL,
     organization_id bigint NOT NULL,
     rollout_id bigint NOT NULL,
-    principal_id bigint,
     created_at timestamp with time zone NOT NULL,
     from_state smallint NOT NULL,
     to_state smallint NOT NULL,
@@ -16827,11 +17465,14 @@ CREATE TABLE cd_rollout_transitions (
     triggered_by text,
     principal text,
     on_behalf_of text,
+    rollout_step_id bigint,
+    resolution_reason text,
     CONSTRAINT check_2d1ed89919 CHECK ((char_length(on_behalf_of) <= 255)),
     CONSTRAINT check_3707175af1 CHECK ((char_length(reason) <= 2000)),
     CONSTRAINT check_4e3a0df636 CHECK ((char_length(triggered_by) <= 255)),
     CONSTRAINT check_4ee4e030f4 CHECK ((principal IS NOT NULL)),
     CONSTRAINT check_6a2d564a87 CHECK ((char_length(principal) <= 255)),
+    CONSTRAINT check_703b3b43c5 CHECK ((char_length(resolution_reason) <= 2000)),
     CONSTRAINT check_adc54d280e CHECK ((char_length(event) <= 72))
 );
 
@@ -16844,9 +17485,27 @@ CREATE SEQUENCE cd_rollout_transitions_id_seq
 
 ALTER SEQUENCE cd_rollout_transitions_id_seq OWNED BY cd_rollout_transitions.id;
 
+CREATE TABLE cd_rollout_workflow_tokens (
+    id bigint NOT NULL,
+    organization_id bigint NOT NULL,
+    rollout_id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    token_binding jsonb NOT NULL,
+    token jsonb
+);
+
+CREATE SEQUENCE cd_rollout_workflow_tokens_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE cd_rollout_workflow_tokens_id_seq OWNED BY cd_rollout_workflow_tokens.id;
+
 CREATE TABLE cd_rollouts (
     id bigint NOT NULL,
-    group_id bigint,
     version_set_id bigint NOT NULL,
     created_at timestamp with time zone NOT NULL,
     updated_at timestamp with time zone NOT NULL,
@@ -16894,7 +17553,6 @@ ALTER SEQUENCE cd_service_environment_healths_id_seq OWNED BY cd_service_environ
 
 CREATE TABLE cd_services (
     id bigint NOT NULL,
-    group_id bigint,
     application_id bigint NOT NULL,
     created_at timestamp with time zone NOT NULL,
     updated_at timestamp with time zone NOT NULL,
@@ -16917,7 +17575,6 @@ ALTER SEQUENCE cd_services_id_seq OWNED BY cd_services.id;
 
 CREATE TABLE cd_version_set_entries (
     id bigint NOT NULL,
-    group_id bigint,
     version_set_id bigint NOT NULL,
     version_id bigint NOT NULL,
     service_id bigint NOT NULL,
@@ -16940,7 +17597,6 @@ ALTER SEQUENCE cd_version_set_entries_id_seq OWNED BY cd_version_set_entries.id;
 
 CREATE TABLE cd_version_sets (
     id bigint NOT NULL,
-    group_id bigint,
     application_id bigint NOT NULL,
     created_at timestamp with time zone NOT NULL,
     updated_at timestamp with time zone NOT NULL,
@@ -16966,7 +17622,6 @@ ALTER SEQUENCE cd_version_sets_id_seq OWNED BY cd_version_sets.id;
 
 CREATE TABLE cd_versions (
     id bigint NOT NULL,
-    group_id bigint,
     artifact_source_id bigint NOT NULL,
     created_at timestamp with time zone NOT NULL,
     updated_at timestamp with time zone NOT NULL,
@@ -16974,6 +17629,7 @@ CREATE TABLE cd_versions (
     digest text,
     reference text,
     organization_id bigint,
+    verified boolean DEFAULT true NOT NULL,
     CONSTRAINT check_152b375e60 CHECK ((char_length(reference) <= 1024)),
     CONSTRAINT check_92155129f3 CHECK ((organization_id IS NOT NULL)),
     CONSTRAINT check_c338b24516 CHECK ((char_length(name) <= 255)),
@@ -17074,16 +17730,6 @@ CREATE TABLE ci_build_report_results (
     project_id bigint NOT NULL,
     data jsonb DEFAULT '{}'::jsonb NOT NULL,
     partition_id bigint NOT NULL
-);
-
-CREATE TABLE ci_build_runtime_environments (
-    build_id bigint NOT NULL,
-    partition_id bigint NOT NULL,
-    runtime_environment_id bigint,
-    runner_machine_id bigint,
-    project_id bigint NOT NULL,
-    suspend_on_success boolean DEFAULT false NOT NULL,
-    suspend_on_failure boolean DEFAULT false NOT NULL
 );
 
 CREATE TABLE ci_build_trace_chunks (
@@ -17443,7 +18089,9 @@ ALTER SEQUENCE ci_minutes_additional_packs_id_seq OWNED BY ci_minutes_additional
 CREATE TABLE ci_namespace_mirrors (
     id bigint NOT NULL,
     namespace_id bigint NOT NULL,
-    traversal_ids bigint[] DEFAULT '{}'::bigint[] NOT NULL
+    traversal_ids bigint[] DEFAULT '{}'::bigint[] NOT NULL,
+    organization_id bigint,
+    CONSTRAINT check_f051ac59d0 CHECK ((organization_id IS NOT NULL))
 );
 
 CREATE SEQUENCE ci_namespace_mirrors_id_seq
@@ -17483,7 +18131,6 @@ CREATE TABLE ci_partitions (
     status smallint DEFAULT 0 NOT NULL,
     current_from timestamp with time zone,
     current_until timestamp with time zone,
-    builds_id_range int8range,
     pipelines_id_range int8range
 );
 
@@ -17555,6 +18202,12 @@ CREATE TABLE ci_pipeline_chat_data (
     pipeline_id bigint NOT NULL,
     partition_id bigint NOT NULL,
     project_id bigint,
+    channel_xid text,
+    thread_ts text,
+    chat_input text,
+    CONSTRAINT check_1340009d59 CHECK ((char_length(thread_ts) <= 255)),
+    CONSTRAINT check_3a3134e379 CHECK ((char_length(chat_input) <= 500)),
+    CONSTRAINT check_e1852f31ad CHECK ((char_length(channel_xid) <= 255)),
     CONSTRAINT check_f6412eda6f CHECK ((project_id IS NOT NULL))
 );
 
@@ -17706,7 +18359,9 @@ ALTER SEQUENCE ci_project_metrics_id_seq OWNED BY ci_project_metrics.id;
 CREATE TABLE ci_project_mirrors (
     id bigint NOT NULL,
     project_id bigint NOT NULL,
-    namespace_id bigint NOT NULL
+    namespace_id bigint NOT NULL,
+    organization_id bigint,
+    CONSTRAINT check_eee95b5a5d CHECK ((organization_id IS NOT NULL))
 );
 
 CREATE SEQUENCE ci_project_mirrors_id_seq
@@ -18041,6 +18696,7 @@ CREATE TABLE ci_runners (
     CONSTRAINT check_030ad0773d CHECK ((char_length(token_encrypted) <= 512)),
     CONSTRAINT check_1f8618ab23 CHECK ((char_length(name) <= 256)),
     CONSTRAINT check_24b281f5bf CHECK ((char_length(maintainer_note) <= 1024)),
+    CONSTRAINT check_55f3874e19 CHECK ((uuid IS NOT NULL)),
     CONSTRAINT check_5db8ae9d30 CHECK ((char_length(description) <= 1024))
 )
 PARTITION BY LIST (runner_type);
@@ -18184,6 +18840,40 @@ CREATE SEQUENCE ci_subscriptions_projects_id_seq
     CACHE 1;
 
 ALTER SEQUENCE ci_subscriptions_projects_id_seq OWNED BY ci_subscriptions_projects.id;
+
+CREATE TABLE ci_test_balancing_job_groups (
+    id bigint NOT NULL,
+    project_id bigint NOT NULL,
+    last_seen_at timestamp with time zone DEFAULT now() NOT NULL,
+    name text NOT NULL,
+    CONSTRAINT check_9122c62b6a CHECK ((char_length(name) <= 255))
+);
+
+CREATE SEQUENCE ci_test_balancing_job_groups_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE ci_test_balancing_job_groups_id_seq OWNED BY ci_test_balancing_job_groups.id;
+
+CREATE TABLE ci_test_balancing_test_splits (
+    id bigint NOT NULL,
+    project_id bigint NOT NULL,
+    last_seen_at timestamp with time zone DEFAULT now() NOT NULL,
+    path text NOT NULL,
+    CONSTRAINT check_1501e720f8 CHECK ((char_length(path) <= 1024))
+);
+
+CREATE SEQUENCE ci_test_balancing_test_splits_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE ci_test_balancing_test_splits_id_seq OWNED BY ci_test_balancing_test_splits.id;
 
 CREATE TABLE ci_triggers (
     id bigint NOT NULL,
@@ -19515,6 +20205,106 @@ CREATE SEQUENCE dependency_firewall_activity_stats_id_seq
 
 ALTER SEQUENCE dependency_firewall_activity_stats_id_seq OWNED BY dependency_firewall_activity_stats.id;
 
+CREATE TABLE dependency_firewall_enforcement_periods (
+    id bigint NOT NULL,
+    namespace_id bigint NOT NULL,
+    changed_by_id bigint,
+    started_at timestamp with time zone NOT NULL,
+    ended_at timestamp with time zone,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    state smallint NOT NULL,
+    reason smallint,
+    CONSTRAINT check_dfw_enforcement_periods_reason_state CHECK (((reason IS NULL) = (state = 0)))
+);
+
+CREATE SEQUENCE dependency_firewall_enforcement_periods_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE dependency_firewall_enforcement_periods_id_seq OWNED BY dependency_firewall_enforcement_periods.id;
+
+CREATE TABLE dependency_firewall_monitored_packages (
+    id bigint NOT NULL,
+    project_id bigint NOT NULL,
+    namespace_id bigint NOT NULL,
+    events_count bigint DEFAULT 0 NOT NULL,
+    first_seen_at timestamp with time zone NOT NULL,
+    last_seen_at timestamp with time zone NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    category smallint NOT NULL,
+    severity smallint,
+    identifier text NOT NULL,
+    CONSTRAINT check_c7bf39aab0 CHECK ((char_length(identifier) <= 512)),
+    CONSTRAINT check_dep_fw_monitored_packages_severity_category CHECK (((severity IS NULL) OR (category = 1)))
+);
+
+CREATE SEQUENCE dependency_firewall_monitored_packages_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE dependency_firewall_monitored_packages_id_seq OWNED BY dependency_firewall_monitored_packages.id;
+
+CREATE TABLE dependency_firewall_namespace_monitor_stats (
+    id bigint NOT NULL,
+    namespace_id bigint NOT NULL,
+    malicious_events bigint DEFAULT 0 NOT NULL,
+    vulnerability_events bigint DEFAULT 0 NOT NULL,
+    license_events bigint DEFAULT 0 NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    malicious_packages integer DEFAULT 0 NOT NULL,
+    vulnerability_packages integer DEFAULT 0 NOT NULL,
+    license_packages integer DEFAULT 0 NOT NULL,
+    ledger_rows integer DEFAULT 0 NOT NULL
+);
+
+CREATE SEQUENCE dependency_firewall_namespace_monitor_stats_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE dependency_firewall_namespace_monitor_stats_id_seq OWNED BY dependency_firewall_namespace_monitor_stats.id;
+
+CREATE TABLE dependency_firewall_namespace_prevented_stats (
+    id bigint NOT NULL,
+    namespace_id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    window_start date NOT NULL,
+    vulnerabilities_prevented integer DEFAULT 0 NOT NULL,
+    malicious_packages_prevented integer DEFAULT 0 NOT NULL,
+    malicious_packages_warned_only integer DEFAULT 0 NOT NULL,
+    license_risks_prevented integer DEFAULT 0 NOT NULL,
+    license_risks_warned_only integer DEFAULT 0 NOT NULL,
+    severity_critical integer DEFAULT 0 NOT NULL,
+    severity_high integer DEFAULT 0 NOT NULL,
+    severity_medium integer DEFAULT 0 NOT NULL,
+    severity_low integer DEFAULT 0 NOT NULL,
+    severity_info integer DEFAULT 0 NOT NULL,
+    severity_unknown integer DEFAULT 0 NOT NULL,
+    window_days smallint NOT NULL,
+    CONSTRAINT check_dep_fw_ns_prevented_stats_window_days CHECK ((window_days = ANY (ARRAY[7, 30])))
+);
+
+CREATE SEQUENCE dependency_firewall_namespace_prevented_stats_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE dependency_firewall_namespace_prevented_stats_id_seq OWNED BY dependency_firewall_namespace_prevented_stats.id;
+
 CREATE TABLE dependency_firewall_policy_rules (
     id bigint NOT NULL,
     security_policy_id bigint NOT NULL,
@@ -19534,6 +20324,31 @@ CREATE SEQUENCE dependency_firewall_policy_rules_id_seq
     CACHE 1;
 
 ALTER SEQUENCE dependency_firewall_policy_rules_id_seq OWNED BY dependency_firewall_policy_rules.id;
+
+CREATE TABLE dependency_firewall_prevented_packages (
+    id bigint NOT NULL,
+    project_id bigint NOT NULL,
+    first_seen_at timestamp with time zone NOT NULL,
+    last_blocked_at timestamp with time zone,
+    last_warned_at timestamp with time zone,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    rule_type smallint NOT NULL,
+    severity smallint,
+    identifier text NOT NULL,
+    CONSTRAINT check_59b3d4e571 CHECK ((char_length(identifier) <= 512)),
+    CONSTRAINT check_dep_fw_prevented_packages_severity_rule_type CHECK (((severity IS NULL) OR (rule_type = ANY (ARRAY[1, 4])))),
+    CONSTRAINT check_dep_fw_prevented_packages_timestamps CHECK ((num_nonnulls(last_blocked_at, last_warned_at) >= 1))
+);
+
+CREATE SEQUENCE dependency_firewall_prevented_packages_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE dependency_firewall_prevented_packages_id_seq OWNED BY dependency_firewall_prevented_packages.id;
 
 CREATE TABLE dependency_list_export_part_upload_states (
     id bigint NOT NULL,
@@ -19665,6 +20480,7 @@ CREATE TABLE dependency_list_exports (
     organization_id bigint,
     expires_at timestamp with time zone,
     send_email boolean DEFAULT false NOT NULL,
+    separate_component_group_and_name boolean DEFAULT false NOT NULL,
     CONSTRAINT check_dependency_list_exports_sharding_key_eq_1 CHECK ((num_nonnulls(group_id, organization_id, project_id) = 1)),
     CONSTRAINT check_fff6fc9b2f CHECK ((char_length(file) <= 255))
 );
@@ -19677,6 +20493,55 @@ CREATE SEQUENCE dependency_list_exports_id_seq
     CACHE 1;
 
 ALTER SEQUENCE dependency_list_exports_id_seq OWNED BY dependency_list_exports.id;
+
+CREATE TABLE dependency_management_remediation_dismissals (
+    id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    dismissed_at timestamp with time zone NOT NULL,
+    project_id bigint NOT NULL,
+    remediation_id bigint NOT NULL,
+    merge_request_id bigint,
+    version text NOT NULL,
+    CONSTRAINT check_7b3e01f249 CHECK ((char_length(version) <= 255))
+);
+
+CREATE SEQUENCE dependency_management_remediation_dismissals_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE dependency_management_remediation_dismissals_id_seq OWNED BY dependency_management_remediation_dismissals.id;
+
+CREATE TABLE dependency_management_remediations (
+    id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    project_id bigint NOT NULL,
+    merge_request_id bigint,
+    purl_type smallint NOT NULL,
+    state smallint NOT NULL,
+    package_name text NOT NULL,
+    input_file_path text DEFAULT ''::text NOT NULL,
+    current_version text NOT NULL,
+    target_version text NOT NULL,
+    dismissed_at timestamp with time zone,
+    CONSTRAINT check_36c467f56d CHECK ((char_length(current_version) <= 255)),
+    CONSTRAINT check_4c7e31aeee CHECK ((char_length(package_name) <= 255)),
+    CONSTRAINT check_6f97a871af CHECK ((char_length(target_version) <= 255)),
+    CONSTRAINT check_dae4fdd62c CHECK ((char_length(input_file_path) <= 1024))
+);
+
+CREATE SEQUENCE dependency_management_remediations_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE dependency_management_remediations_id_seq OWNED BY dependency_management_remediations.id;
 
 CREATE TABLE dependency_proxy_blob_states (
     verification_started_at timestamp with time zone,
@@ -20054,6 +20919,7 @@ CREATE TABLE design_management_repositories (
     created_at timestamp with time zone NOT NULL,
     updated_at timestamp with time zone NOT NULL,
     namespace_id bigint,
+    repository_uuid uuid,
     CONSTRAINT check_4f95da7ef9 CHECK ((namespace_id IS NOT NULL))
 );
 
@@ -20076,6 +20942,9 @@ CREATE TABLE design_management_repository_states (
     verification_checksum bytea,
     verification_failure text,
     namespace_id bigint,
+    replica_comparison_state smallint DEFAULT 0 NOT NULL,
+    replica_comparison_incomplete_count smallint DEFAULT 0 NOT NULL,
+    replica_compared_at timestamp with time zone,
     CONSTRAINT check_380bdde342 CHECK ((namespace_id IS NOT NULL)),
     CONSTRAINT check_bf1387c28b CHECK ((char_length(verification_failure) <= 255))
 );
@@ -20295,6 +21164,40 @@ CREATE SEQUENCE draft_notes_id_seq
 
 ALTER SEQUENCE draft_notes_id_seq OWNED BY draft_notes.id;
 
+CREATE TABLE duo_agent_platform_functional_verification_runs (
+    id bigint NOT NULL,
+    workflow_id bigint,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    check_type smallint NOT NULL,
+    status smallint,
+    message text,
+    CONSTRAINT check_0e32de5b7a CHECK ((char_length(message) <= 1024))
+);
+
+CREATE SEQUENCE duo_agent_platform_functional_verification_runs_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE duo_agent_platform_functional_verification_runs_id_seq OWNED BY duo_agent_platform_functional_verification_runs.id;
+
+CREATE TABLE duo_code_review_findings (
+    note_id bigint NOT NULL,
+    project_id bigint NOT NULL,
+    merge_request_id bigint NOT NULL,
+    workflow_id bigint,
+    created_at timestamp with time zone NOT NULL,
+    severity smallint NOT NULL,
+    depth smallint NOT NULL,
+    confidence smallint,
+    category text NOT NULL,
+    CONSTRAINT check_43b3417b48 CHECK ((char_length(category) <= 255)),
+    CONSTRAINT chk_duo_code_review_findings_confidence CHECK (((confidence >= 0) AND (confidence <= 10)))
+);
+
 CREATE TABLE duo_workflow_session_artifacts (
     id bigint NOT NULL,
     created_at timestamp with time zone NOT NULL,
@@ -20309,6 +21212,8 @@ CREATE TABLE duo_workflow_session_artifacts (
     model_used text DEFAULT ''::text NOT NULL,
     workflow_created_at timestamp with time zone NOT NULL,
     workflow_updated_at timestamp with time zone NOT NULL,
+    agent_type text,
+    CONSTRAINT check_4d534409f3 CHECK ((char_length(agent_type) <= 50)),
     CONSTRAINT check_6928cf5db3 CHECK ((char_length(workflow_definition) <= 255)),
     CONSTRAINT check_7b8006375a CHECK ((char_length(model_used) <= 255)),
     CONSTRAINT check_8610fce682 CHECK ((namespace_id IS NOT NULL))
@@ -20362,9 +21267,11 @@ CREATE TABLE duo_workflows_events (
     message text,
     correlation_id_value text,
     namespace_id bigint,
-    CONSTRAINT check_125840165c CHECK ((char_length(message) <= 16384)),
+    delivery smallint,
     CONSTRAINT check_5e35596b00 CHECK ((char_length(correlation_id_value) <= 128)),
-    CONSTRAINT check_9014d33202 CHECK ((num_nonnulls(namespace_id, project_id) = 1))
+    CONSTRAINT check_9014d33202 CHECK ((num_nonnulls(namespace_id, project_id) = 1)),
+    CONSTRAINT check_duo_workflows_events_mailbox_correlation_id CHECK (((event_type <> 6) OR ((correlation_id_value IS NOT NULL) AND (correlation_id_value = lower(correlation_id_value))))),
+    CONSTRAINT check_fd7ff678a3 CHECK ((char_length(message) <= 65536))
 );
 
 CREATE SEQUENCE duo_workflows_events_id_seq
@@ -20376,6 +21283,103 @@ CREATE SEQUENCE duo_workflows_events_id_seq
 
 ALTER SEQUENCE duo_workflows_events_id_seq OWNED BY duo_workflows_events.id;
 
+CREATE TABLE duo_workflows_session_capsules (
+    id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    expire_at timestamp with time zone NOT NULL,
+    workflow_id bigint NOT NULL,
+    namespace_id bigint NOT NULL,
+    size bigint NOT NULL,
+    file_store smallint DEFAULT 1 NOT NULL,
+    status smallint DEFAULT 0 NOT NULL,
+    thread_ts text,
+    file text NOT NULL,
+    CONSTRAINT check_0448b42b95 CHECK ((char_length(thread_ts) <= 255)),
+    CONSTRAINT check_b8c17e316e CHECK ((char_length(file) <= 255))
+);
+
+CREATE SEQUENCE duo_workflows_session_capsules_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE duo_workflows_session_capsules_id_seq OWNED BY duo_workflows_session_capsules.id;
+
+CREATE TABLE duo_workflows_session_file_states (
+    id bigint NOT NULL,
+    verification_started_at timestamp with time zone,
+    verification_retry_at timestamp with time zone,
+    verified_at timestamp with time zone,
+    duo_workflows_session_file_id bigint NOT NULL,
+    project_id bigint,
+    namespace_id bigint,
+    verification_state smallint DEFAULT 0 NOT NULL,
+    verification_retry_count smallint DEFAULT 0 NOT NULL,
+    verification_checksum bytea,
+    verification_failure text,
+    CONSTRAINT check_b5709d2d20 CHECK ((num_nonnulls(namespace_id, project_id) = 1)),
+    CONSTRAINT check_duo_workflows_session_file_states_checksum_size CHECK ((octet_length(verification_checksum) <= 64)),
+    CONSTRAINT check_fb0414371e CHECK ((char_length(verification_failure) <= 255))
+);
+
+CREATE SEQUENCE duo_workflows_session_file_states_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE duo_workflows_session_file_states_id_seq OWNED BY duo_workflows_session_file_states.id;
+
+CREATE TABLE duo_workflows_session_files (
+    id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    workflow_id bigint,
+    project_id bigint,
+    namespace_id bigint,
+    size bigint NOT NULL,
+    file_store smallint DEFAULT 1 NOT NULL,
+    file text NOT NULL,
+    content_type text NOT NULL,
+    CONSTRAINT check_667443b25a CHECK ((char_length(content_type) <= 255)),
+    CONSTRAINT check_duo_workflows_session_files_sharding_key CHECK ((num_nonnulls(namespace_id, project_id) = 1)),
+    CONSTRAINT check_fcb20f18ac CHECK ((char_length(file) <= 255))
+);
+
+CREATE SEQUENCE duo_workflows_session_files_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE duo_workflows_session_files_id_seq OWNED BY duo_workflows_session_files.id;
+
+CREATE TABLE duo_workflows_workflow_activity_events (
+    id bigint NOT NULL,
+    workflow_id bigint NOT NULL,
+    event_id bigint NOT NULL,
+    project_id bigint,
+    namespace_id bigint,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    link_type smallint NOT NULL,
+    CONSTRAINT check_aebc5da70f CHECK ((num_nonnulls(namespace_id, project_id) = 1))
+);
+
+CREATE SEQUENCE duo_workflows_workflow_activity_events_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE duo_workflows_workflow_activity_events_id_seq OWNED BY duo_workflows_workflow_activity_events.id;
+
 CREATE TABLE duo_workflows_workflow_merge_requests (
     id bigint NOT NULL,
     workflow_id bigint NOT NULL,
@@ -20385,7 +21389,9 @@ CREATE TABLE duo_workflows_workflow_merge_requests (
     created_at timestamp with time zone NOT NULL,
     updated_at timestamp with time zone NOT NULL,
     link_type smallint NOT NULL,
-    CONSTRAINT check_33722876a7 CHECK ((num_nonnulls(namespace_id, project_id) = 1))
+    idempotency_key text,
+    CONSTRAINT check_33722876a7 CHECK ((num_nonnulls(namespace_id, project_id) = 1)),
+    CONSTRAINT check_duo_wf_wf_mrs_idempotency_key_limit CHECK ((char_length(idempotency_key) <= 255))
 );
 
 CREATE SEQUENCE duo_workflows_workflow_merge_requests_id_seq
@@ -20460,6 +21466,28 @@ CREATE SEQUENCE duo_workflows_workflow_work_items_id_seq
 
 ALTER SEQUENCE duo_workflows_workflow_work_items_id_seq OWNED BY duo_workflows_workflow_work_items.id;
 
+CREATE TABLE duo_workflows_workflow_workflows (
+    id bigint NOT NULL,
+    workflow_id bigint NOT NULL,
+    linked_workflow_id bigint NOT NULL,
+    project_id bigint,
+    namespace_id bigint,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    link_type smallint NOT NULL,
+    CONSTRAINT check_c8fe093d47 CHECK ((num_nonnulls(namespace_id, project_id) = 1)),
+    CONSTRAINT check_duo_wf_wf_wf_no_self_link CHECK ((workflow_id <> linked_workflow_id))
+);
+
+CREATE SEQUENCE duo_workflows_workflow_workflows_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE duo_workflows_workflow_workflows_id_seq OWNED BY duo_workflows_workflow_workflows.id;
+
 CREATE TABLE duo_workflows_workflows (
     id bigint NOT NULL,
     user_id bigint NOT NULL,
@@ -20495,15 +21523,36 @@ CREATE TABLE duo_workflows_workflows (
     web_search_enabled boolean DEFAULT false NOT NULL,
     trigger_source smallint DEFAULT 0 NOT NULL,
     trigger_flow_trigger_id bigint,
+    execution_mode smallint,
+    source_type smallint,
+    source_link text,
+    trigger_flow_schedule_id bigint,
+    trigger_event_type smallint,
+    parent_workflow_id bigint,
+    drop_reason text,
+    source_client_name text,
+    source_client_version text,
+    dismissed boolean DEFAULT false NOT NULL,
+    billing_subject smallint DEFAULT 0 NOT NULL,
+    software_factory_stage smallint,
+    software_factory_trigger_key text,
+    trigger_event_action text,
+    CONSTRAINT check_0579e43dc9 CHECK ((char_length(drop_reason) <= 64)),
+    CONSTRAINT check_0aac9b8402 CHECK ((char_length(software_factory_trigger_key) <= 64)),
     CONSTRAINT check_1033e7a455 CHECK ((char_length(title) <= 40)),
     CONSTRAINT check_13bb5688db CHECK ((char_length(summary) <= 1024)),
-    CONSTRAINT check_30ca07a4ef CHECK ((char_length(goal) <= 16384)),
+    CONSTRAINT check_17f8560b62 CHECK ((char_length(trigger_event_action) <= 255)),
     CONSTRAINT check_3a9162f1ae CHECK ((char_length(image) <= 2048)),
+    CONSTRAINT check_6b3ca83ad7 CHECK ((char_length(goal) <= 65536)),
     CONSTRAINT check_6d4d79a907 CHECK ((char_length(flow_metadata_json) <= 1024)),
     CONSTRAINT check_733b5742d3 CHECK ((char_length(agent_type) <= 50)),
+    CONSTRAINT check_736ade1aab CHECK ((char_length(source_client_name) <= 64)),
     CONSTRAINT check_73884a5839 CHECK ((num_nonnulls(namespace_id, project_id) = 1)),
+    CONSTRAINT check_85dd049387 CHECK ((char_length(source_client_version) <= 64)),
     CONSTRAINT check_9903236764 CHECK ((char_length(idempotency_key) <= 255)),
     CONSTRAINT check_9c1be2907a CHECK ((char_length(jsonl_sha256) <= 64)),
+    CONSTRAINT check_dd9b64c4fb CHECK ((char_length(source_link) <= 2048)),
+    CONSTRAINT check_duo_workflows_workflows_parent_workflow_id_flow CHECK (((parent_workflow_id IS NULL) OR (trigger_source = 4))),
     CONSTRAINT check_e39af3a04c CHECK ((char_length(model_metadata_json) <= 1024)),
     CONSTRAINT check_ec723e2a1a CHECK ((char_length(workflow_definition) <= 255)),
     CONSTRAINT check_workflows_single_noteable CHECK ((num_nonnulls(issue_id, merge_request_id) <= 1))
@@ -20676,6 +21725,7 @@ CREATE TABLE emails (
     confirmed_at timestamp without time zone,
     confirmation_sent_at timestamp without time zone,
     detumbled_email text,
+    organization_id bigint,
     CONSTRAINT check_319f6999dc CHECK ((char_length(detumbled_email) <= 255))
 );
 
@@ -20687,27 +21737,6 @@ CREATE SEQUENCE emails_id_seq
     CACHE 1;
 
 ALTER SEQUENCE emails_id_seq OWNED BY emails.id;
-
-CREATE TABLE enabled_foundational_flow_check_results (
-    id bigint NOT NULL,
-    organization_id bigint NOT NULL,
-    enabled_foundational_flow_id bigint NOT NULL,
-    check_id smallint NOT NULL,
-    status smallint NOT NULL,
-    message text,
-    created_at timestamp with time zone NOT NULL,
-    updated_at timestamp with time zone NOT NULL,
-    CONSTRAINT check_270d2ebc3c CHECK ((char_length(message) <= 4096))
-);
-
-CREATE SEQUENCE enabled_foundational_flow_check_results_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-ALTER SEQUENCE enabled_foundational_flow_check_results_id_seq OWNED BY enabled_foundational_flow_check_results.id;
 
 CREATE TABLE enabled_foundational_flows (
     id bigint NOT NULL,
@@ -20727,6 +21756,47 @@ CREATE SEQUENCE enabled_foundational_flows_id_seq
     CACHE 1;
 
 ALTER SEQUENCE enabled_foundational_flows_id_seq OWNED BY enabled_foundational_flows.id;
+
+CREATE TABLE encryption_key_rotation_tables (
+    id bigint NOT NULL,
+    encryption_key_rotation_id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    last_finished_pass smallint,
+    status smallint,
+    passes_with_rows smallint[] DEFAULT '{}'::smallint[] NOT NULL,
+    table_name text NOT NULL,
+    passes_with_rejected_rows smallint[] DEFAULT '{}'::smallint[] NOT NULL,
+    CONSTRAINT check_7420bb9b8b CHECK ((char_length(table_name) <= 63))
+);
+
+CREATE SEQUENCE encryption_key_rotation_tables_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE encryption_key_rotation_tables_id_seq OWNED BY encryption_key_rotation_tables.id;
+
+CREATE TABLE encryption_key_rotations (
+    id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    completed_at timestamp with time zone,
+    key_family smallint NOT NULL,
+    rotation_id text NOT NULL,
+    CONSTRAINT check_7c15951aec CHECK ((char_length(rotation_id) <= 64))
+);
+
+CREATE SEQUENCE encryption_key_rotations_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE encryption_key_rotations_id_seq OWNED BY encryption_key_rotations.id;
 
 CREATE TABLE environments (
     id bigint NOT NULL,
@@ -20946,8 +22016,8 @@ CREATE TABLE events (
     target_id bigint,
     imported_from smallint DEFAULT 0 NOT NULL,
     personal_namespace_id bigint,
-    CONSTRAINT check_97e06e05ad CHECK ((octet_length(fingerprint) <= 128)),
-    CONSTRAINT check_events_sharding_key_is_not_null CHECK (((group_id IS NOT NULL) OR (project_id IS NOT NULL) OR (personal_namespace_id IS NOT NULL)))
+    CONSTRAINT check_5766fc2949 CHECK ((num_nonnulls(group_id, personal_namespace_id, project_id) = 1)),
+    CONSTRAINT check_97e06e05ad CHECK ((octet_length(fingerprint) <= 128))
 );
 
 CREATE SEQUENCE events_id_seq
@@ -20978,20 +22048,6 @@ CREATE SEQUENCE evidences_id_seq
     CACHE 1;
 
 ALTER SEQUENCE evidences_id_seq OWNED BY evidences.id;
-
-CREATE TABLE excluded_merge_requests (
-    id bigint NOT NULL,
-    merge_request_id bigint NOT NULL
-);
-
-CREATE SEQUENCE excluded_merge_requests_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-ALTER SEQUENCE excluded_merge_requests_id_seq OWNED BY excluded_merge_requests.id;
 
 CREATE TABLE external_approval_rules (
     id bigint NOT NULL,
@@ -21142,6 +22198,22 @@ CREATE SEQUENCE fork_networks_id_seq
 
 ALTER SEQUENCE fork_networks_id_seq OWNED BY fork_networks.id;
 
+CREATE TABLE foundational_flow_opt_outs (
+    id bigint NOT NULL,
+    project_id bigint NOT NULL,
+    catalog_item_id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL
+);
+
+CREATE SEQUENCE foundational_flow_opt_outs_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE foundational_flow_opt_outs_id_seq OWNED BY foundational_flow_opt_outs.id;
+
 CREATE TABLE geo_cache_invalidation_events (
     id bigint NOT NULL,
     key character varying NOT NULL
@@ -21210,6 +22282,12 @@ CREATE SEQUENCE geo_events_id_seq
     CACHE 1;
 
 ALTER SEQUENCE geo_events_id_seq OWNED BY geo_events.id;
+
+CREATE TABLE geo_logical_replication_heartbeats (
+    id bigint DEFAULT 1 NOT NULL,
+    beat_at timestamp with time zone NOT NULL,
+    CONSTRAINT check_geo_logical_replication_heartbeats_singleton CHECK ((id = 1))
+);
 
 CREATE TABLE geo_node_namespace_links (
     id bigint NOT NULL,
@@ -21406,7 +22484,7 @@ CREATE TABLE govern_policies (
     updated_at timestamp with time zone NOT NULL,
     version integer DEFAULT 1 NOT NULL,
     trigger_type smallint NOT NULL,
-    mode smallint DEFAULT 2 NOT NULL,
+    mode smallint DEFAULT 1 NOT NULL,
     lifecycle_state smallint DEFAULT 0 NOT NULL,
     name text NOT NULL,
     description text,
@@ -21414,9 +22492,13 @@ CREATE TABLE govern_policies (
     policy_scope jsonb,
     rules jsonb DEFAULT '[]'::jsonb NOT NULL,
     actions jsonb DEFAULT '[]'::jsonb NOT NULL,
+    scope_dimensions jsonb,
+    violation_details jsonb,
     CONSTRAINT check_26b266355c CHECK ((char_length(description) <= 4096)),
     CONSTRAINT check_6ed8686a5b CHECK ((char_length(scope_rego) <= 4096)),
-    CONSTRAINT check_dc911ab262 CHECK ((char_length(name) <= 255))
+    CONSTRAINT check_dc911ab262 CHECK ((char_length(name) <= 255)),
+    CONSTRAINT check_govern_policies_rules_is_array CHECK ((jsonb_typeof(rules) = 'array'::text)),
+    CONSTRAINT check_govern_policies_violation_details_size CHECK ((octet_length((violation_details)::text) <= 65536))
 );
 
 CREATE SEQUENCE govern_policies_id_seq
@@ -21447,6 +22529,50 @@ CREATE SEQUENCE govern_policy_enforcements_id_seq
     CACHE 1;
 
 ALTER SEQUENCE govern_policy_enforcements_id_seq OWNED BY govern_policy_enforcements.id;
+
+CREATE TABLE govern_policy_evaluations (
+    id bigint NOT NULL,
+    organization_id bigint NOT NULL,
+    govern_policy_id bigint NOT NULL,
+    project_id bigint,
+    environment_id bigint,
+    user_id bigint,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    evaluated_at timestamp with time zone NOT NULL,
+    policy_version integer NOT NULL,
+    trigger_type smallint NOT NULL,
+    mode smallint NOT NULL,
+    verdict smallint NOT NULL
+);
+
+CREATE SEQUENCE govern_policy_evaluations_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE govern_policy_evaluations_id_seq OWNED BY govern_policy_evaluations.id;
+
+CREATE TABLE govern_policy_violations (
+    id bigint NOT NULL,
+    organization_id bigint NOT NULL,
+    govern_policy_evaluation_id bigint NOT NULL,
+    govern_policy_id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    details jsonb
+);
+
+CREATE SEQUENCE govern_policy_violations_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE govern_policy_violations_id_seq OWNED BY govern_policy_violations.id;
 
 CREATE TABLE gpg_key_subkeys (
     id bigint NOT NULL,
@@ -21691,6 +22817,7 @@ CREATE TABLE group_push_rules (
     commit_message_negative_regex text,
     author_email_regex text,
     file_name_regex text,
+    reject_unverified_commits boolean,
     CONSTRAINT check_0bba2c16da CHECK ((char_length(commit_message_negative_regex) <= 2047)),
     CONSTRAINT check_41c1a11ab8 CHECK ((char_length(file_name_regex) <= 511)),
     CONSTRAINT check_6f0da85c6c CHECK ((char_length(commit_message_regex) <= 511)),
@@ -21835,14 +22962,10 @@ CREATE TABLE group_secrets_managers (
     updated_at timestamp with time zone NOT NULL,
     group_id bigint,
     status smallint DEFAULT 0 NOT NULL,
-    group_path text,
-    root_namespace_path text,
     organization_id bigint,
     root_namespace_id bigint,
     CONSTRAINT check_06b6f117ae CHECK ((root_namespace_id IS NOT NULL)),
-    CONSTRAINT check_7ea8ce3f98 CHECK ((char_length(root_namespace_path) <= 64)),
     CONSTRAINT check_e16c32e4c1 CHECK ((group_id IS NOT NULL)),
-    CONSTRAINT check_f88f28737e CHECK ((char_length(group_path) <= 64)),
     CONSTRAINT check_fc46e746ca CHECK ((organization_id IS NOT NULL))
 );
 
@@ -21956,6 +23079,7 @@ CREATE TABLE group_type_ci_runners (
     CONSTRAINT check_030ad0773d CHECK ((char_length(token_encrypted) <= 512)),
     CONSTRAINT check_1f8618ab23 CHECK ((char_length(name) <= 256)),
     CONSTRAINT check_24b281f5bf CHECK ((char_length(maintainer_note) <= 1024)),
+    CONSTRAINT check_55f3874e19 CHECK ((uuid IS NOT NULL)),
     CONSTRAINT check_5db8ae9d30 CHECK ((char_length(description) <= 1024)),
     CONSTRAINT check_organization_id_nullness CHECK ((organization_id IS NOT NULL))
 );
@@ -21988,6 +23112,7 @@ CREATE TABLE group_wiki_repositories (
     group_id bigint NOT NULL,
     disk_path text NOT NULL,
     last_repository_updated_at timestamp with time zone,
+    repository_uuid uuid,
     CONSTRAINT check_07f1c81806 CHECK ((char_length(disk_path) <= 80))
 );
 
@@ -22002,6 +23127,9 @@ CREATE TABLE group_wiki_repository_states (
     verification_checksum bytea,
     verification_failure text,
     group_id bigint,
+    replica_comparison_state smallint DEFAULT 0 NOT NULL,
+    replica_comparison_incomplete_count smallint DEFAULT 0 NOT NULL,
+    replica_compared_at timestamp with time zone,
     CONSTRAINT check_14d288436d CHECK ((char_length(verification_failure) <= 255)),
     CONSTRAINT check_f3475eb85e CHECK ((group_id IS NOT NULL))
 );
@@ -22274,7 +23402,8 @@ CREATE TABLE import_placeholder_memberships (
     project_id bigint,
     created_at timestamp with time zone NOT NULL,
     expires_at date,
-    access_level smallint NOT NULL
+    access_level smallint NOT NULL,
+    retention_expires_at timestamp with time zone
 );
 
 CREATE SEQUENCE import_placeholder_memberships_id_seq
@@ -22316,6 +23445,7 @@ CREATE TABLE import_source_user_placeholder_references (
     user_reference_column text NOT NULL,
     composite_key jsonb,
     alias_version smallint NOT NULL,
+    expires_at timestamp with time zone,
     CONSTRAINT check_782140eb9d CHECK ((char_length(user_reference_column) <= 50)),
     CONSTRAINT check_d17bd9dd4d CHECK ((char_length(model) <= 150))
 );
@@ -22345,6 +23475,7 @@ CREATE TABLE import_source_users (
     reassigned_by_user_id bigint,
     reassignment_error text,
     reassignment_token text,
+    reassignment_expires_at timestamp with time zone,
     CONSTRAINT check_05708218cd CHECK ((char_length(reassignment_error) <= 255)),
     CONSTRAINT check_0d7295a307 CHECK ((char_length(import_type) <= 255)),
     CONSTRAINT check_199c28ec54 CHECK ((char_length(source_username) <= 255)),
@@ -22362,6 +23493,159 @@ CREATE SEQUENCE import_source_users_id_seq
     CACHE 1;
 
 ALTER SEQUENCE import_source_users_id_seq OWNED BY import_source_users.id;
+
+CREATE TABLE import_sync_attachment_uploads (
+    id bigint NOT NULL,
+    project_id bigint NOT NULL,
+    import_sync_repository_id bigint NOT NULL,
+    upload_id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    url_digest bytea NOT NULL,
+    CONSTRAINT check_import_sync_attachment_uploads_url_digest_size CHECK ((octet_length(url_digest) <= 32))
+);
+
+CREATE SEQUENCE import_sync_attachment_uploads_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE import_sync_attachment_uploads_id_seq OWNED BY import_sync_attachment_uploads.id;
+
+CREATE TABLE import_sync_external_objects (
+    id bigint NOT NULL,
+    project_id bigint NOT NULL,
+    import_sync_repository_id bigint NOT NULL,
+    issue_id bigint,
+    merge_request_id bigint,
+    note_id bigint,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    provider_updated_at timestamp with time zone,
+    provider_object_xid bigint NOT NULL,
+    kind smallint NOT NULL,
+    release_id bigint,
+    CONSTRAINT chk_import_sync_external_objects_one_local_record CHECK ((num_nonnulls(issue_id, merge_request_id, note_id, release_id) = 1)),
+    CONSTRAINT chk_import_sync_external_objects_provider_xid CHECK ((provider_object_xid > 0))
+);
+
+CREATE SEQUENCE import_sync_external_objects_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE import_sync_external_objects_id_seq OWNED BY import_sync_external_objects.id;
+
+CREATE TABLE import_sync_repositories (
+    id bigint NOT NULL,
+    project_id bigint NOT NULL,
+    connected_by_user_id bigint,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    cutover_requested_at timestamp with time zone,
+    cutover_completed_at timestamp with time zone,
+    provider_installation_xid bigint,
+    provider_account_xid bigint NOT NULL,
+    provider_repository_xid bigint NOT NULL,
+    application_generation bigint DEFAULT 0 NOT NULL,
+    authority_state smallint DEFAULT 0 NOT NULL,
+    disconnect_reason smallint,
+    restore_authority_state smallint,
+    provider smallint DEFAULT 0 NOT NULL,
+    provider_account_login text NOT NULL,
+    provider_repository_node_id text NOT NULL,
+    provider_full_name text NOT NULL,
+    provider_default_branch text,
+    provider_webhook_xid bigint,
+    webhook_secret jsonb,
+    consecutive_auth_failures smallint DEFAULT 0 NOT NULL,
+    webhook_deliveries_checked_at timestamp with time zone,
+    credential_type smallint DEFAULT 0 NOT NULL,
+    CONSTRAINT check_40e5f3d631 CHECK ((char_length(provider_default_branch) <= 255)),
+    CONSTRAINT check_6e9da9633d CHECK ((char_length(provider_account_login) <= 255)),
+    CONSTRAINT check_94a7426e52 CHECK ((char_length(provider_repository_node_id) <= 255)),
+    CONSTRAINT check_dd03f3c714 CHECK ((char_length(provider_full_name) <= 255)),
+    CONSTRAINT chk_import_sync_repositories_account_xid CHECK ((provider_account_xid > 0)),
+    CONSTRAINT chk_import_sync_repositories_application_gen CHECK ((application_generation >= 0)),
+    CONSTRAINT chk_import_sync_repositories_auth_failures CHECK ((consecutive_auth_failures >= 0)),
+    CONSTRAINT chk_import_sync_repositories_installation_xid CHECK (((provider_installation_xid IS NULL) OR (provider_installation_xid > 0))),
+    CONSTRAINT chk_import_sync_repositories_provider_repo_xid CHECK ((provider_repository_xid > 0)),
+    CONSTRAINT chk_import_sync_repositories_restore_authority CHECK (((restore_authority_state IS NULL) OR (restore_authority_state = ANY (ARRAY[0, 2])))),
+    CONSTRAINT chk_import_sync_repositories_webhook_xid CHECK (((provider_webhook_xid IS NULL) OR (provider_webhook_xid > 0)))
+);
+
+CREATE SEQUENCE import_sync_repositories_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE import_sync_repositories_id_seq OWNED BY import_sync_repositories.id;
+
+CREATE TABLE import_sync_repository_states (
+    id bigint NOT NULL,
+    project_id bigint NOT NULL,
+    import_sync_repository_id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    bootstrap_started_at timestamp with time zone,
+    last_event_at timestamp with time zone,
+    last_sync_started_at timestamp with time zone,
+    last_successful_sync_at timestamp with time zone,
+    desired_generation bigint DEFAULT 0 NOT NULL,
+    synced_generation bigint DEFAULT 0 NOT NULL,
+    domain smallint NOT NULL,
+    state smallint DEFAULT 0 NOT NULL,
+    cursor text,
+    last_error_code text,
+    last_error_message text,
+    CONSTRAINT check_09aa783812 CHECK ((char_length(cursor) <= 2048)),
+    CONSTRAINT check_9f3e735cf1 CHECK ((char_length(last_error_code) <= 255)),
+    CONSTRAINT check_ca97abcbda CHECK ((char_length(last_error_message) <= 1024)),
+    CONSTRAINT chk_import_sync_repository_states_desired_gen CHECK ((desired_generation >= 0)),
+    CONSTRAINT chk_import_sync_repository_states_generation_order CHECK ((synced_generation <= desired_generation)),
+    CONSTRAINT chk_import_sync_repository_states_synced_gen CHECK ((synced_generation >= 0))
+);
+
+CREATE SEQUENCE import_sync_repository_states_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE import_sync_repository_states_id_seq OWNED BY import_sync_repository_states.id;
+
+CREATE TABLE import_user_credentials (
+    id bigint NOT NULL,
+    user_id bigint NOT NULL,
+    provider_account_xid bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    expires_at timestamp with time zone,
+    refresh_token_expires_at timestamp with time zone,
+    provider smallint NOT NULL,
+    access_token jsonb NOT NULL,
+    refresh_token jsonb,
+    provider_host text NOT NULL,
+    scopes text,
+    CONSTRAINT check_306f23f9ad CHECK ((char_length(scopes) <= 255)),
+    CONSTRAINT check_56aa5c3349 CHECK ((char_length(provider_host) <= 255))
+);
+
+CREATE SEQUENCE import_user_credentials_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE import_user_credentials_id_seq OWNED BY import_user_credentials.id;
 
 CREATE TABLE incident_management_escalation_policies (
     id bigint NOT NULL,
@@ -22676,6 +23960,26 @@ CREATE SEQUENCE instance_model_selection_feature_settings_id_seq
 
 ALTER SEQUENCE instance_model_selection_feature_settings_id_seq OWNED BY instance_model_selection_feature_settings.id;
 
+CREATE TABLE instance_ssh_certificates (
+    id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    fingerprint bytea NOT NULL,
+    title text NOT NULL,
+    key text NOT NULL,
+    CONSTRAINT check_570c971a4b CHECK ((char_length(title) <= 255)),
+    CONSTRAINT check_a267a967fb CHECK ((char_length(key) <= 5000))
+);
+
+CREATE SEQUENCE instance_ssh_certificates_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE instance_ssh_certificates_id_seq OWNED BY instance_ssh_certificates.id;
+
 CREATE TABLE instance_type_ci_runner_machines (
     id bigint NOT NULL,
     runner_id bigint NOT NULL,
@@ -22734,6 +24038,7 @@ CREATE TABLE instance_type_ci_runners (
     CONSTRAINT check_030ad0773d CHECK ((char_length(token_encrypted) <= 512)),
     CONSTRAINT check_1f8618ab23 CHECK ((char_length(name) <= 256)),
     CONSTRAINT check_24b281f5bf CHECK ((char_length(maintainer_note) <= 1024)),
+    CONSTRAINT check_55f3874e19 CHECK ((uuid IS NOT NULL)),
     CONSTRAINT check_5db8ae9d30 CHECK ((char_length(description) <= 1024)),
     CONSTRAINT check_organization_id_nullness CHECK ((organization_id IS NULL))
 );
@@ -23213,8 +24518,11 @@ CREATE TABLE jira_connect_installations (
     jira_api_base_url text,
     encrypted_forge_system_token text,
     encrypted_forge_system_token_iv text,
+    forge_installation_xid text,
+    updated_at timestamp with time zone,
     CONSTRAINT check_063517862b CHECK ((char_length(cloud_id) <= 255)),
     CONSTRAINT check_1fc8a8132b CHECK ((char_length(jira_api_base_url) <= 512)),
+    CONSTRAINT check_290e4c5650 CHECK ((char_length(forge_installation_xid) <= 255)),
     CONSTRAINT check_4c6abed669 CHECK ((char_length(instance_url) <= 255)),
     CONSTRAINT check_5c01235545 CHECK ((char_length(encrypted_forge_system_token) <= 8192)),
     CONSTRAINT check_dc0d039821 CHECK ((organization_id IS NOT NULL)),
@@ -23394,6 +24702,12 @@ CREATE SEQUENCE knowledge_graph_enabled_namespaces_id_seq
 
 ALTER SEQUENCE knowledge_graph_enabled_namespaces_id_seq OWNED BY knowledge_graph_enabled_namespaces.id;
 
+CREATE TABLE knowledge_graph_excluded_namespaces (
+    root_namespace_id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL
+);
+
 CREATE TABLE label_links (
     id bigint NOT NULL,
     label_id bigint,
@@ -23462,7 +24776,7 @@ ALTER SEQUENCE labels_id_seq OWNED BY labels.id;
 
 CREATE TABLE ldap_admin_role_links (
     id bigint NOT NULL,
-    member_role_id bigint NOT NULL,
+    member_role_id bigint,
     created_at timestamp with time zone NOT NULL,
     updated_at timestamp with time zone NOT NULL,
     provider text NOT NULL,
@@ -23474,9 +24788,11 @@ CREATE TABLE ldap_admin_role_links (
     last_successful_sync_at timestamp with time zone,
     sync_error text,
     organization_id bigint,
+    admin_role_id bigint,
     CONSTRAINT check_044d783383 CHECK ((char_length(sync_error) <= 255)),
     CONSTRAINT check_7f4c5b8292 CHECK ((char_length(filter) <= 255)),
     CONSTRAINT check_db3fe65cb5 CHECK ((char_length(cn) <= 255)),
+    CONSTRAINT check_dd0d928d51 CHECK ((num_nonnulls(admin_role_id, member_role_id) >= 1)),
     CONSTRAINT check_ee9eb87da0 CHECK ((organization_id IS NOT NULL)),
     CONSTRAINT check_f2efc15b43 CHECK ((char_length(provider) <= 255))
 );
@@ -23691,31 +25007,6 @@ CREATE SEQUENCE member_approvals_id_seq
 
 ALTER SEQUENCE member_approvals_id_seq OWNED BY member_approvals.id;
 
-CREATE TABLE member_roles (
-    id bigint NOT NULL,
-    namespace_id bigint,
-    created_at timestamp with time zone NOT NULL,
-    updated_at timestamp with time zone NOT NULL,
-    base_access_level integer,
-    name text DEFAULT 'Custom'::text NOT NULL,
-    description text,
-    occupies_seat boolean DEFAULT false NOT NULL,
-    permissions jsonb DEFAULT '{}'::jsonb NOT NULL,
-    organization_id bigint,
-    CONSTRAINT check_4364846f58 CHECK ((char_length(description) <= 255)),
-    CONSTRAINT check_9907916995 CHECK ((char_length(name) <= 255)),
-    CONSTRAINT check_ae96d7c575 CHECK ((num_nonnulls(namespace_id, organization_id) = 1))
-);
-
-CREATE SEQUENCE member_roles_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-ALTER SEQUENCE member_roles_id_seq OWNED BY member_roles.id;
-
 CREATE TABLE members (
     id bigint NOT NULL,
     access_level integer NOT NULL,
@@ -23750,7 +25041,8 @@ CREATE TABLE members_deletion_schedules (
     scheduled_by_id bigint NOT NULL,
     created_at timestamp with time zone NOT NULL,
     updated_at timestamp with time zone NOT NULL,
-    ip_address inet
+    ip_address inet,
+    reason smallint DEFAULT 0 NOT NULL
 );
 
 CREATE SEQUENCE members_deletion_schedules_id_seq
@@ -23770,6 +25062,23 @@ CREATE SEQUENCE members_id_seq
     CACHE 1;
 
 ALTER SEQUENCE members_id_seq OWNED BY members.id;
+
+CREATE TABLE merge_request_agent_attributions (
+    id bigint NOT NULL,
+    merge_request_id bigint NOT NULL,
+    project_id bigint NOT NULL,
+    agent_user_id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL
+);
+
+CREATE SEQUENCE merge_request_agent_attributions_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE merge_request_agent_attributions_id_seq OWNED BY merge_request_agent_attributions.id;
 
 CREATE TABLE merge_request_approval_metrics (
     merge_request_id bigint NOT NULL,
@@ -23853,6 +25162,14 @@ CREATE SEQUENCE merge_request_cleanup_schedules_merge_request_id_seq
     CACHE 1;
 
 ALTER SEQUENCE merge_request_cleanup_schedules_merge_request_id_seq OWNED BY merge_request_cleanup_schedules.merge_request_id;
+
+CREATE TABLE merge_request_code_owner_rule_syncs (
+    merge_request_id bigint NOT NULL,
+    project_id bigint NOT NULL,
+    merge_request_diff_id bigint,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL
+);
 
 CREATE SEQUENCE merge_request_commits_metadata_id_seq
     START WITH 1
@@ -23966,7 +25283,7 @@ CREATE SEQUENCE merge_request_diff_details_merge_request_diff_id_seq
 
 ALTER SEQUENCE merge_request_diff_details_merge_request_diff_id_seq OWNED BY merge_request_diff_details.merge_request_diff_id;
 
-CREATE TABLE merge_request_diff_files (
+CREATE TABLE merge_request_diff_files_archived (
     merge_request_diff_id bigint NOT NULL,
     relative_order integer NOT NULL,
     new_file boolean NOT NULL,
@@ -24025,7 +25342,9 @@ CREATE TABLE merge_request_merge_schedules (
     id bigint NOT NULL,
     merge_request_id bigint NOT NULL,
     merge_after timestamp with time zone,
-    project_id bigint NOT NULL
+    project_id bigint NOT NULL,
+    merge_before timestamp with time zone,
+    CONSTRAINT check_39780e2606 CHECK ((merge_after IS NOT NULL))
 );
 
 CREATE SEQUENCE merge_request_merge_schedules_id_seq
@@ -24386,6 +25705,58 @@ CREATE SEQUENCE merge_requests_id_seq
 
 ALTER SEQUENCE merge_requests_id_seq OWNED BY merge_requests.id;
 
+CREATE TABLE merge_requests_risk_assessments (
+    id bigint NOT NULL,
+    merge_request_id bigint NOT NULL,
+    project_id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    assessed_at timestamp with time zone,
+    score smallint,
+    confidence smallint,
+    status smallint DEFAULT 0 NOT NULL,
+    diff_sha bytea NOT NULL,
+    scoring_function_version text,
+    rationale text,
+    domain_tags text[] DEFAULT '{}'::text[] NOT NULL,
+    missing_signals text[] DEFAULT '{}'::text[] NOT NULL,
+    signal_breakdown jsonb DEFAULT '[]'::jsonb NOT NULL,
+    classification jsonb DEFAULT '{}'::jsonb NOT NULL,
+    duo_workflow_id bigint,
+    CONSTRAINT check_26da91615e CHECK ((char_length(scoring_function_version) <= 20)),
+    CONSTRAINT check_5f46ad8e07 CHECK ((char_length(rationale) <= 2048))
+);
+
+CREATE SEQUENCE merge_requests_risk_assessments_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE merge_requests_risk_assessments_id_seq OWNED BY merge_requests_risk_assessments.id;
+
+CREATE TABLE merge_requests_risk_outcomes (
+    id bigint NOT NULL,
+    risk_assessment_id bigint NOT NULL,
+    project_id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    observed_at timestamp with time zone NOT NULL,
+    signal_type smallint NOT NULL,
+    confidence smallint NOT NULL,
+    evidence jsonb DEFAULT '{}'::jsonb NOT NULL
+);
+
+CREATE SEQUENCE merge_requests_risk_outcomes_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE merge_requests_risk_outcomes_id_seq OWNED BY merge_requests_risk_outcomes.id;
+
 CREATE TABLE merge_trains (
     id bigint NOT NULL,
     merge_request_id bigint NOT NULL,
@@ -24443,6 +25814,30 @@ CREATE SEQUENCE milestones_id_seq
     CACHE 1;
 
 ALTER SEQUENCE milestones_id_seq OWNED BY milestones.id;
+
+CREATE TABLE ml_candidate_latest_metrics (
+    id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    candidate_id bigint NOT NULL,
+    project_id bigint NOT NULL,
+    experiment_id bigint NOT NULL,
+    metric_id bigint NOT NULL,
+    tracked_at bigint,
+    value double precision NOT NULL,
+    step integer,
+    name text NOT NULL,
+    CONSTRAINT check_d1c939effb CHECK ((char_length(name) <= 250))
+);
+
+CREATE SEQUENCE ml_candidate_latest_metrics_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE ml_candidate_latest_metrics_id_seq OWNED BY ml_candidate_latest_metrics.id;
 
 CREATE TABLE ml_candidate_metadata (
     id bigint NOT NULL,
@@ -24671,6 +26066,7 @@ CREATE TABLE ml_models (
     user_id bigint,
     cached_markdown_version integer,
     description_html text,
+    deleted_on timestamp with time zone,
     CONSTRAINT check_1fd2cc7d93 CHECK ((char_length(name) <= 255)),
     CONSTRAINT check_51a38acdaa CHECK ((char_length(description_html) <= 50000)),
     CONSTRAINT check_f8df2fefc5 CHECK ((char_length(description) <= 10000))
@@ -24699,10 +26095,17 @@ CREATE TABLE mobile_device_push_subscriptions (
     device_name text,
     app_version text,
     locale text,
+    device_token_digest text,
+    content_key jsonb,
+    content_key_registered_at timestamp with time zone,
+    kind smallint DEFAULT 0 NOT NULL,
     CONSTRAINT check_2a42d22870 CHECK ((char_length(locale) <= 32)),
+    CONSTRAINT check_45b8a139b8 CHECK ((device_token_digest IS NOT NULL)),
     CONSTRAINT check_7822aaa873 CHECK ((char_length(app_version) <= 64)),
     CONSTRAINT check_b73b87a4a0 CHECK ((char_length(bundle_identifier) <= 255)),
-    CONSTRAINT check_d597db7547 CHECK ((char_length(device_name) <= 255))
+    CONSTRAINT check_cc61754e48 CHECK ((char_length(device_token_digest) <= 64)),
+    CONSTRAINT check_d597db7547 CHECK ((char_length(device_name) <= 255)),
+    CONSTRAINT check_mobile_device_push_subscriptions_content_key_size CHECK ((octet_length((content_key)::text) <= 1024))
 );
 
 CREATE SEQUENCE mobile_device_push_subscriptions_id_seq
@@ -24754,8 +26157,39 @@ CREATE TABLE namespace_ai_settings (
     allowed_domains text[] DEFAULT '{}'::text[] NOT NULL,
     denied_domains text[] DEFAULT '{}'::text[] NOT NULL,
     ai_catalog_restricted_to_group_hierarchy boolean DEFAULT false NOT NULL,
-    CONSTRAINT check_namespace_ai_settings_feature_settings_is_hash CHECK ((jsonb_typeof(feature_settings) = 'object'::text))
+    web_search_enabled boolean DEFAULT false NOT NULL,
+    configured_at jsonb DEFAULT '{}'::jsonb NOT NULL,
+    require_sandbox boolean DEFAULT false NOT NULL,
+    duo_workflow_file_attachments_enabled boolean DEFAULT true NOT NULL,
+    external_agent_service_account_id bigint,
+    external_agent_audit_event_content_enabled boolean DEFAULT true NOT NULL,
+    auto_model_routing_enabled boolean,
+    web_search_denied_domains text[] DEFAULT '{}'::text[] NOT NULL,
+    ai_policies_enabled boolean DEFAULT false NOT NULL,
+    auto_mode_classifier_enabled boolean,
+    CONSTRAINT check_namespace_ai_settings_configured_at_is_hash CHECK ((jsonb_typeof(configured_at) = 'object'::text)),
+    CONSTRAINT check_namespace_ai_settings_feature_settings_is_hash CHECK ((jsonb_typeof(feature_settings) = 'object'::text)),
+    CONSTRAINT check_namespace_ai_settings_web_search_denied_domains_size CHECK ((cardinality(web_search_denied_domains) <= 100))
 );
+
+CREATE TABLE namespace_ai_user_memories (
+    id bigint NOT NULL,
+    namespace_id bigint NOT NULL,
+    user_id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    content text NOT NULL,
+    CONSTRAINT check_89f2fa259e CHECK ((char_length(content) <= 4000))
+);
+
+CREATE SEQUENCE namespace_ai_user_memories_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE namespace_ai_user_memories_id_seq OWNED BY namespace_ai_user_memories.id;
 
 CREATE TABLE namespace_bans (
     id bigint NOT NULL,
@@ -24922,7 +26356,10 @@ CREATE TABLE namespace_package_settings (
     audit_events_enabled boolean DEFAULT false NOT NULL,
     rubygems_package_requests_forwarding boolean,
     lock_rubygems_package_requests_forwarding boolean DEFAULT false NOT NULL,
+    rubygems_duplicates_allowed boolean DEFAULT false NOT NULL,
+    rubygems_duplicate_exception_regex text DEFAULT ''::text NOT NULL,
     CONSTRAINT check_31340211b1 CHECK ((char_length(generic_duplicate_exception_regex) <= 255)),
+    CONSTRAINT check_44831f930f CHECK ((char_length(rubygems_duplicate_exception_regex) <= 255)),
     CONSTRAINT check_d63274b2b6 CHECK ((char_length(maven_duplicate_exception_regex) <= 255)),
     CONSTRAINT check_eedcf85c48 CHECK ((char_length(nuget_duplicate_exception_regex) <= 255)),
     CONSTRAINT check_f10503f1ad CHECK ((char_length(terraform_module_duplicate_exception_regex) <= 255))
@@ -25046,7 +26483,7 @@ CREATE TABLE namespace_settings (
     lock_duo_custom_flows_enabled boolean DEFAULT false NOT NULL,
     duo_custom_agents_enabled boolean,
     lock_duo_custom_agents_enabled boolean DEFAULT false NOT NULL,
-    mcp_server_enabled boolean,
+    mcp_server_enabled boolean DEFAULT true,
     duo_external_agents_enabled boolean,
     lock_duo_external_agents_enabled boolean DEFAULT false NOT NULL,
     enable_duo_code_review_by_default smallint DEFAULT 0 NOT NULL,
@@ -25059,6 +26496,35 @@ CREATE TABLE namespace_settings (
     dependency_firewall_enabled boolean DEFAULT false NOT NULL,
     policy_store_experiment_enabled boolean DEFAULT false NOT NULL,
     enterprise_user_settings jsonb DEFAULT '{}'::jsonb NOT NULL,
+    seat_assignment_model_enabled boolean DEFAULT false NOT NULL,
+    ai_custom_instructions text,
+    auto_duo_code_review_on_push_enabled boolean,
+    lock_auto_duo_code_review_on_push_enabled boolean DEFAULT false NOT NULL,
+    duo_auto_mode_enabled boolean,
+    lock_duo_auto_mode_enabled boolean DEFAULT false NOT NULL,
+    duo_code_review_decisions_enabled boolean,
+    lock_duo_code_review_decisions_enabled boolean DEFAULT false NOT NULL,
+    duo_code_review_approval_counts_enabled boolean,
+    lock_duo_code_review_approval_counts_enabled boolean DEFAULT false NOT NULL,
+    ai_governance_enabled boolean,
+    lock_ai_governance_enabled boolean DEFAULT false NOT NULL,
+    ai_agent_governance_enforcement smallint,
+    lock_ai_agent_governance_enforcement boolean DEFAULT false NOT NULL,
+    duo_scheduled_triggers_enabled boolean,
+    lock_duo_scheduled_triggers_enabled boolean DEFAULT false NOT NULL,
+    duo_code_review_depth_allowed boolean,
+    lock_duo_code_review_depth_allowed boolean DEFAULT false NOT NULL,
+    duo_code_review_default_depth smallint,
+    lock_duo_code_review_default_depth boolean DEFAULT false NOT NULL,
+    duo_code_suggestions_enabled boolean,
+    lock_duo_code_suggestions_enabled boolean DEFAULT false NOT NULL,
+    ai_governance_dap_dashboard_enabled boolean,
+    lock_ai_governance_dap_dashboard_enabled boolean DEFAULT false NOT NULL,
+    ai_governance_external_agents_dashboard_enabled boolean,
+    lock_ai_governance_external_agents_dashboard_enabled boolean DEFAULT false NOT NULL,
+    ai_governance_mcp_auditing_enabled boolean,
+    lock_ai_governance_mcp_auditing_enabled boolean DEFAULT false NOT NULL,
+    restrict_oauth_applications boolean DEFAULT false NOT NULL,
     CONSTRAINT check_0ba93c78c7 CHECK ((char_length(default_branch_name) <= 255)),
     CONSTRAINT check_d9644d516f CHECK ((char_length(step_up_auth_required_oauth_provider) <= 255)),
     CONSTRAINT check_namespace_settings_enterprise_user_settings_is_hash CHECK ((jsonb_typeof(enterprise_user_settings) = 'object'::text)),
@@ -25077,7 +26543,8 @@ CREATE TABLE namespace_state_propagations (
     updated_at timestamp with time zone NOT NULL,
     source_state smallint NOT NULL,
     target_state smallint NOT NULL,
-    status smallint DEFAULT 0 NOT NULL
+    status smallint DEFAULT 0 NOT NULL,
+    traversal_ids bigint[] NOT NULL
 );
 
 CREATE SEQUENCE namespace_state_propagations_id_seq
@@ -25186,7 +26653,9 @@ ALTER SEQUENCE namespaces_storage_limit_exclusions_id_seq OWNED BY namespaces_st
 
 CREATE TABLE namespaces_sync_events (
     id bigint NOT NULL,
-    namespace_id bigint NOT NULL
+    namespace_id bigint NOT NULL,
+    ci_synced boolean DEFAULT false NOT NULL,
+    sec_synced boolean DEFAULT false NOT NULL
 );
 
 CREATE SEQUENCE namespaces_sync_events_id_seq
@@ -25414,6 +26883,22 @@ CREATE SEQUENCE oauth_access_tokens_id_seq
 
 ALTER SEQUENCE oauth_access_tokens_id_seq OWNED BY oauth_access_tokens.id;
 
+CREATE TABLE oauth_application_granular_scopes (
+    id bigint NOT NULL,
+    application_id bigint NOT NULL,
+    granular_scope_id bigint NOT NULL,
+    organization_id bigint NOT NULL
+);
+
+CREATE SEQUENCE oauth_application_granular_scopes_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE oauth_application_granular_scopes_id_seq OWNED BY oauth_application_granular_scopes.id;
+
 CREATE TABLE oauth_applications (
     id bigint NOT NULL,
     name character varying NOT NULL,
@@ -25432,6 +26917,8 @@ CREATE TABLE oauth_applications (
     dynamic boolean DEFAULT false NOT NULL,
     organization_id bigint,
     device_code_enabled boolean DEFAULT true NOT NULL,
+    cimd_url text,
+    CONSTRAINT check_2e90b7f264 CHECK ((char_length(cimd_url) <= 2048)),
     CONSTRAINT check_75750847b8 CHECK ((char_length(scopes) <= 2048)),
     CONSTRAINT check_77eda6baaa CHECK ((organization_id IS NOT NULL))
 );
@@ -25444,6 +26931,42 @@ CREATE SEQUENCE oauth_applications_id_seq
     CACHE 1;
 
 ALTER SEQUENCE oauth_applications_id_seq OWNED BY oauth_applications.id;
+
+CREATE TABLE oauth_consent_grant_granular_scopes (
+    id bigint NOT NULL,
+    oauth_consent_grant_id bigint NOT NULL,
+    granular_scope_id bigint NOT NULL,
+    organization_id bigint NOT NULL
+);
+
+CREATE SEQUENCE oauth_consent_grant_granular_scopes_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE oauth_consent_grant_granular_scopes_id_seq OWNED BY oauth_consent_grant_granular_scopes.id;
+
+CREATE TABLE oauth_consent_grants (
+    id bigint NOT NULL,
+    user_id bigint NOT NULL,
+    application_id bigint NOT NULL,
+    organization_id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    status smallint DEFAULT 0 NOT NULL,
+    source smallint NOT NULL
+);
+
+CREATE SEQUENCE oauth_consent_grants_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE oauth_consent_grants_id_seq OWNED BY oauth_consent_grants.id;
 
 CREATE TABLE oauth_consents (
     id bigint NOT NULL,
@@ -25498,7 +27021,8 @@ CREATE TABLE oauth_openid_requests (
     id bigint NOT NULL,
     access_grant_id bigint NOT NULL,
     nonce character varying NOT NULL,
-    organization_id bigint NOT NULL
+    organization_id bigint NOT NULL,
+    resource_owner_id bigint
 );
 
 CREATE SEQUENCE oauth_openid_requests_id_seq
@@ -25519,7 +27043,11 @@ CREATE TABLE observability_group_o11y_settings (
     o11y_service_post_message_encryption_key jsonb NOT NULL,
     created_at timestamp with time zone NOT NULL,
     updated_at timestamp with time zone NOT NULL,
+    o11y_otel_url text,
+    o11y_mcp_url text,
     CONSTRAINT check_470a188df1 CHECK ((char_length(o11y_service_user_email) <= 255)),
+    CONSTRAINT check_4f0120e56d CHECK ((char_length(o11y_mcp_url) <= 255)),
+    CONSTRAINT check_5b6fcbe506 CHECK ((char_length(o11y_otel_url) <= 255)),
     CONSTRAINT check_9a69bf69bb CHECK ((char_length(o11y_service_url) <= 255))
 );
 
@@ -25578,6 +27106,25 @@ CREATE SEQUENCE observability_metrics_issues_connections_id_seq
 
 ALTER SEQUENCE observability_metrics_issues_connections_id_seq OWNED BY observability_metrics_issues_connections.id;
 
+CREATE TABLE observability_project_o11y_settings (
+    id bigint NOT NULL,
+    project_id bigint NOT NULL,
+    namespace_id bigint NOT NULL,
+    created_by_id bigint,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    enabled boolean DEFAULT true NOT NULL
+);
+
+CREATE SEQUENCE observability_project_o11y_settings_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE observability_project_o11y_settings_id_seq OWNED BY observability_project_o11y_settings.id;
+
 CREATE TABLE observability_traces_issues_connections (
     id bigint NOT NULL,
     issue_id bigint NOT NULL,
@@ -25596,35 +27143,6 @@ CREATE SEQUENCE observability_traces_issues_connections_id_seq
     CACHE 1;
 
 ALTER SEQUENCE observability_traces_issues_connections_id_seq OWNED BY observability_traces_issues_connections.id;
-
-CREATE TABLE onboarding_progresses (
-    id bigint NOT NULL,
-    namespace_id bigint NOT NULL,
-    created_at timestamp with time zone NOT NULL,
-    updated_at timestamp with time zone NOT NULL,
-    merge_request_created_at timestamp with time zone,
-    pipeline_created_at timestamp with time zone,
-    user_added_at timestamp with time zone,
-    trial_started_at timestamp with time zone,
-    required_mr_approvals_enabled_at timestamp with time zone,
-    code_owners_enabled_at timestamp with time zone,
-    issue_created_at timestamp with time zone,
-    secure_dependency_scanning_run_at timestamp with time zone,
-    secure_dast_run_at timestamp with time zone,
-    license_scanning_run_at timestamp with time zone,
-    code_added_at timestamp with time zone,
-    ended_at timestamp with time zone,
-    duo_seat_assigned_at timestamp with time zone
-);
-
-CREATE SEQUENCE onboarding_progresses_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-ALTER SEQUENCE onboarding_progresses_id_seq OWNED BY onboarding_progresses.id;
 
 CREATE TABLE operations_feature_flags (
     id bigint NOT NULL,
@@ -25751,6 +27269,33 @@ CREATE SEQUENCE operations_user_lists_id_seq
 
 ALTER SEQUENCE operations_user_lists_id_seq OWNED BY operations_user_lists.id;
 
+CREATE TABLE orbit_namespace_enrollments (
+    namespace_id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    trial_ended_at timestamp with time zone,
+    source smallint NOT NULL
+);
+
+CREATE TABLE organization_ai_user_memories (
+    id bigint NOT NULL,
+    organization_id bigint NOT NULL,
+    user_id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    content text NOT NULL,
+    CONSTRAINT check_d7293896da CHECK ((char_length(content) <= 4000))
+);
+
+CREATE SEQUENCE organization_ai_user_memories_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE organization_ai_user_memories_id_seq OWNED BY organization_ai_user_memories.id;
+
 CREATE TABLE organization_cluster_agent_mappings (
     id bigint NOT NULL,
     organization_id bigint NOT NULL,
@@ -25847,6 +27392,23 @@ CREATE SEQUENCE organization_foundational_agent_statuses_id_seq
 
 ALTER SEQUENCE organization_foundational_agent_statuses_id_seq OWNED BY organization_foundational_agent_statuses.id;
 
+CREATE TABLE organization_gitlab_subscriptions (
+    id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    organization_id bigint NOT NULL,
+    gitlab_subscription_id bigint NOT NULL
+);
+
+CREATE SEQUENCE organization_gitlab_subscriptions_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE organization_gitlab_subscriptions_id_seq OWNED BY organization_gitlab_subscriptions.id;
+
 CREATE TABLE organization_isolations (
     id bigint NOT NULL,
     organization_id bigint NOT NULL,
@@ -25863,6 +27425,23 @@ CREATE SEQUENCE organization_isolations_id_seq
     CACHE 1;
 
 ALTER SEQUENCE organization_isolations_id_seq OWNED BY organization_isolations.id;
+
+CREATE TABLE organization_linked_groups (
+    id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    organization_id bigint NOT NULL,
+    group_id bigint NOT NULL
+);
+
+CREATE SEQUENCE organization_linked_groups_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE organization_linked_groups_id_seq OWNED BY organization_linked_groups.id;
 
 CREATE TABLE organization_push_rules (
     id bigint NOT NULL,
@@ -25882,6 +27461,7 @@ CREATE TABLE organization_push_rules (
     commit_message_negative_regex text,
     author_email_regex text,
     file_name_regex text,
+    reject_unverified_commits boolean,
     CONSTRAINT author_email_regex_size_constraint CHECK ((char_length(author_email_regex) <= 511)),
     CONSTRAINT branch_name_regex_size_constraint CHECK ((char_length(branch_name_regex) <= 511)),
     CONSTRAINT commit_message_negative_regex_size_constraint CHECK ((char_length(commit_message_negative_regex) <= 2047)),
@@ -25904,6 +27484,28 @@ CREATE TABLE organization_settings (
     updated_at timestamp with time zone NOT NULL,
     settings jsonb DEFAULT '{}'::jsonb NOT NULL
 );
+
+CREATE TABLE organization_teams (
+    id bigint NOT NULL,
+    organization_id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    name text NOT NULL,
+    path text NOT NULL,
+    description text,
+    CONSTRAINT check_4babe3cf9d CHECK ((char_length(path) <= 255)),
+    CONSTRAINT check_8cd9bd8cc3 CHECK ((char_length(description) <= 2048)),
+    CONSTRAINT check_dc3f3c2b43 CHECK ((char_length(name) <= 255))
+);
+
+CREATE SEQUENCE organization_teams_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE organization_teams_id_seq OWNED BY organization_teams.id;
 
 CREATE TABLE organization_user_details (
     id bigint NOT NULL,
@@ -25983,6 +27585,24 @@ CREATE SEQUENCE p_ai_active_context_code_repositories_id_seq
     CACHE 1;
 
 ALTER SEQUENCE p_ai_active_context_code_repositories_id_seq OWNED BY p_ai_active_context_code_repositories.id;
+
+CREATE SEQUENCE p_ai_project_memories_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE p_ai_project_memories_id_seq OWNED BY p_ai_project_memories.id;
+
+CREATE SEQUENCE p_ai_suggested_reviewers_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE p_ai_suggested_reviewers_id_seq OWNED BY p_ai_suggested_reviewers.id;
 
 CREATE SEQUENCE p_batched_git_ref_updates_deletions_id_seq
     START WITH 1
@@ -26110,6 +27730,15 @@ CREATE SEQUENCE p_knowledge_graph_code_indexing_tasks_id_seq
 
 ALTER SEQUENCE p_knowledge_graph_code_indexing_tasks_id_seq OWNED BY p_knowledge_graph_code_indexing_tasks.id;
 
+CREATE SEQUENCE p_merge_requests_risk_assessments_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE p_merge_requests_risk_assessments_id_seq OWNED BY p_merge_requests_risk_assessments.id;
+
 CREATE SEQUENCE p_sent_notifications_id_seq
     START WITH 1
     INCREMENT BY 1
@@ -26154,7 +27783,9 @@ CREATE TABLE packages_cleanup_policies (
     project_id bigint NOT NULL,
     next_run_at timestamp with time zone,
     keep_n_duplicated_package_files text DEFAULT 'all'::text NOT NULL,
-    CONSTRAINT check_e53f35ab7b CHECK ((char_length(keep_n_duplicated_package_files) <= 255))
+    delete_generic_packages_not_downloaded_in_days integer,
+    CONSTRAINT check_e53f35ab7b CHECK ((char_length(keep_n_duplicated_package_files) <= 255)),
+    CONSTRAINT check_packages_cleanup_policies_generic_not_downloaded_days CHECK (((delete_generic_packages_not_downloaded_in_days > 0) AND (delete_generic_packages_not_downloaded_in_days <= 3650)))
 );
 
 CREATE TABLE packages_composer_metadata (
@@ -26781,6 +28412,7 @@ CREATE TABLE packages_npm_metadata_caches (
     package_name text NOT NULL,
     object_storage_key text NOT NULL,
     status smallint DEFAULT 0 NOT NULL,
+    metadata_version smallint DEFAULT 1 NOT NULL,
     CONSTRAINT check_57aa07a4b2 CHECK ((char_length(file) <= 255)),
     CONSTRAINT check_734454a615 CHECK ((project_id IS NOT NULL)),
     CONSTRAINT check_f97c15aa60 CHECK ((char_length(object_storage_key) <= 255))
@@ -27132,6 +28764,17 @@ CREATE SEQUENCE packages_rubygems_spec_files_id_seq
 
 ALTER SEQUENCE packages_rubygems_spec_files_id_seq OWNED BY packages_rubygems_spec_files.id;
 
+CREATE TABLE packages_swift_metadata (
+    package_id bigint NOT NULL,
+    project_id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    identifier text NOT NULL,
+    version text NOT NULL,
+    CONSTRAINT check_34b306b702 CHECK ((char_length(identifier) <= 255)),
+    CONSTRAINT check_8f0ea83a01 CHECK ((char_length(version) <= 255))
+);
+
 CREATE TABLE packages_tags (
     id bigint NOT NULL,
     package_id bigint NOT NULL,
@@ -27404,6 +29047,7 @@ CREATE TABLE snippet_repositories (
     verification_started_at timestamp with time zone,
     snippet_project_id bigint,
     snippet_organization_id bigint,
+    repository_uuid uuid,
     CONSTRAINT check_0d1a38de4c CHECK ((num_nonnulls(snippet_organization_id, snippet_project_id) = 1)),
     CONSTRAINT snippet_repositories_verification_failure_text_limit CHECK ((char_length(verification_failure) <= 255))
 );
@@ -27553,7 +29197,27 @@ CREATE TABLE plan_limits (
     cargo_max_file_size bigint DEFAULT '5368709120'::bigint NOT NULL,
     plan_name_uid smallint,
     ci_max_artifact_size_sarif integer DEFAULT 10 NOT NULL,
-    max_pipelines_per_merge_train smallint DEFAULT 20 NOT NULL
+    max_pipelines_per_merge_train smallint DEFAULT 20 NOT NULL,
+    ai_flow_schedules integer DEFAULT 100 NOT NULL,
+    service_desk_outbound_emails_per_hour integer DEFAULT 0 NOT NULL,
+    service_desk_outbound_emails_per_day integer DEFAULT 0 NOT NULL,
+    organization_hooks integer DEFAULT 50 NOT NULL,
+    ci_pipeline_variables_count integer DEFAULT 0 NOT NULL,
+    ci_variable_value_size integer DEFAULT 0 NOT NULL,
+    ci_variable_file_value_size integer DEFAULT 0 NOT NULL,
+    integration_executions integer DEFAULT 0 NOT NULL,
+    integration_executions_datadog integer DEFAULT 0 NOT NULL,
+    swift_max_file_size bigint DEFAULT 104857600 NOT NULL,
+    ci_job_variables_count integer DEFAULT 0 NOT NULL,
+    draft_notes_per_merge_request integer DEFAULT 200 NOT NULL,
+    ci_project_variables_count integer DEFAULT 0 NOT NULL,
+    ci_group_variables_count integer DEFAULT 0 NOT NULL,
+    ci_pipeline_schedule_variables_count integer DEFAULT 0 NOT NULL,
+    ci_pipeline_inputs_count integer DEFAULT 20 NOT NULL,
+    git_egress_bytes_per_month bigint DEFAULT 0 NOT NULL,
+    git_egress_limit_mode smallint DEFAULT 0 NOT NULL,
+    ai_project_memories_per_user integer DEFAULT 50 NOT NULL,
+    dap_concurrent_sessions integer DEFAULT 0 NOT NULL
 );
 
 CREATE SEQUENCE plan_limits_id_seq
@@ -27599,6 +29263,7 @@ CREATE TABLE pm_advisories (
     identifiers jsonb NOT NULL,
     cve text,
     cvss_v4 text,
+    scan_queued_at timestamp with time zone,
     CONSTRAINT check_152def3868 CHECK ((char_length(cvss_v2) <= 128)),
     CONSTRAINT check_19cbd06439 CHECK ((char_length(advisory_xid) <= 36)),
     CONSTRAINT check_b1c980b212 CHECK ((char_length(cve) <= 24)),
@@ -27631,8 +29296,8 @@ CREATE TABLE pm_affected_packages (
     overridden_advisory_fields jsonb DEFAULT '{}'::jsonb NOT NULL,
     versions jsonb DEFAULT '[]'::jsonb NOT NULL,
     CONSTRAINT check_5dd528a2be CHECK ((char_length(package_name) <= 256)),
-    CONSTRAINT check_80dea16c7b CHECK ((char_length(affected_range) <= 512)),
     CONSTRAINT check_d1d4646298 CHECK ((char_length(solution) <= 2048)),
+    CONSTRAINT check_e77c8ef7de CHECK ((char_length(affected_range) <= 1024)),
     CONSTRAINT check_ec4c8efb5e CHECK ((char_length(distro_version) <= 256)),
     CONSTRAINT chk_rails_a0f80d74e0 CHECK ((cardinality(fixed_versions) <= 10))
 );
@@ -27650,12 +29315,13 @@ CREATE TABLE pm_checkpoints (
     sequence integer NOT NULL,
     created_at timestamp with time zone NOT NULL,
     updated_at timestamp with time zone NOT NULL,
-    purl_type smallint NOT NULL,
+    purl_type smallint,
     chunk smallint NOT NULL,
     data_type smallint DEFAULT 1 NOT NULL,
     version_format smallint DEFAULT 1 NOT NULL,
     id bigint NOT NULL,
-    full_sync_target_sequence integer
+    full_sync_target_sequence integer,
+    CONSTRAINT check_pm_checkpoints_data_type_and_purl_type CHECK (((data_type = 3) OR (purl_type IS NOT NULL)))
 );
 
 CREATE SEQUENCE pm_checkpoints_id_seq
@@ -27688,9 +29354,12 @@ ALTER SEQUENCE pm_cve_enrichment_id_seq OWNED BY pm_cve_enrichment.id;
 
 CREATE TABLE pm_licenses (
     id bigint NOT NULL,
-    spdx_identifier text NOT NULL,
+    spdx_identifier text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    spdx_expression text,
+    CONSTRAINT check_59a1ddda07 CHECK ((num_nonnulls(spdx_expression, spdx_identifier) = 1)),
+    CONSTRAINT check_909f232c9d CHECK ((char_length(spdx_expression) <= 1024)),
     CONSTRAINT check_c1eb81d1ba CHECK ((char_length(spdx_identifier) <= 50))
 );
 
@@ -27750,41 +29419,6 @@ CREATE SEQUENCE pm_malware_affected_packages_id_seq
 
 ALTER SEQUENCE pm_malware_affected_packages_id_seq OWNED BY pm_malware_affected_packages.id;
 
-CREATE TABLE pm_package_version_licenses (
-    pm_package_version_id bigint NOT NULL,
-    pm_license_id bigint NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    id bigint NOT NULL
-);
-
-CREATE SEQUENCE pm_package_version_licenses_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-ALTER SEQUENCE pm_package_version_licenses_id_seq OWNED BY pm_package_version_licenses.id;
-
-CREATE TABLE pm_package_versions (
-    id bigint NOT NULL,
-    pm_package_id bigint NOT NULL,
-    version text NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT check_2d8a88cfcc CHECK ((char_length(version) <= 255))
-);
-
-CREATE SEQUENCE pm_package_versions_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-ALTER SEQUENCE pm_package_versions_id_seq OWNED BY pm_package_versions.id;
-
 CREATE TABLE pm_packages (
     id bigint NOT NULL,
     purl_type smallint NOT NULL,
@@ -27804,6 +29438,33 @@ CREATE SEQUENCE pm_packages_id_seq
 
 ALTER SEQUENCE pm_packages_id_seq OWNED BY pm_packages.id;
 
+CREATE TABLE pm_snapshot_years (
+    id bigint NOT NULL,
+    snapshot_until bigint,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    next_retry_at timestamp with time zone,
+    completed_at timestamp with time zone,
+    purl_type smallint NOT NULL,
+    data_type smallint NOT NULL,
+    year smallint NOT NULL,
+    state smallint DEFAULT 0 NOT NULL,
+    chunk smallint,
+    shard_count smallint,
+    CONSTRAINT check_pm_snapshot_years_chunk CHECK ((chunk >= 0)),
+    CONSTRAINT check_pm_snapshot_years_shard_count CHECK ((shard_count > 0)),
+    CONSTRAINT check_pm_snapshot_years_year CHECK (((year >= 2000) AND (year <= 9999)))
+);
+
+CREATE SEQUENCE pm_snapshot_years_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE pm_snapshot_years_id_seq OWNED BY pm_snapshot_years.id;
+
 CREATE TABLE pool_repositories (
     id bigint NOT NULL,
     shard_id bigint NOT NULL,
@@ -27811,6 +29472,7 @@ CREATE TABLE pool_repositories (
     state character varying,
     source_project_id bigint,
     organization_id bigint,
+    repository_uuid uuid,
     CONSTRAINT check_96233d37c0 CHECK ((organization_id IS NOT NULL))
 );
 
@@ -28108,7 +29770,10 @@ CREATE VIEW postgres_partitions AS
     pg_namespace.nspname AS schema,
     pg_class.relname AS name,
     (((parent_namespace.nspname)::text || '.'::text) || (parent_class.relname)::text) AS parent_identifier,
-    pg_get_expr(pg_class.relpartbound, pg_inherits.inhrelid) AS condition
+    pg_get_expr(pg_class.relpartbound, pg_inherits.inhrelid) AS condition,
+    pg_inherits.inhdetachpending AS pending_detach,
+    parent_namespace.nspname AS parent_schema,
+    parent_class.relname AS parent_name
    FROM ((((pg_class
      JOIN pg_namespace ON ((pg_namespace.oid = pg_class.relnamespace)))
      JOIN pg_inherits ON ((pg_class.oid = pg_inherits.inhrelid)))
@@ -28207,7 +29872,8 @@ CREATE TABLE programming_languages (
     name character varying NOT NULL,
     color character varying NOT NULL,
     created_at timestamp with time zone NOT NULL,
-    language_id bigint
+    language_id bigint,
+    CONSTRAINT check_4e6f0ff707 CHECK ((language_id IS NOT NULL))
 );
 
 CREATE SEQUENCE programming_languages_id_seq
@@ -28247,11 +29913,28 @@ CREATE SEQUENCE project_aliases_id_seq
 
 ALTER SEQUENCE project_aliases_id_seq OWNED BY project_aliases.id;
 
+CREATE TABLE project_authorization_reverifications (
+    id bigint NOT NULL,
+    user_id bigint NOT NULL,
+    enqueued_at timestamp with time zone NOT NULL,
+    refresh_started_at timestamp with time zone,
+    status smallint DEFAULT 0 NOT NULL
+);
+
+CREATE SEQUENCE project_authorization_reverifications_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE project_authorization_reverifications_id_seq OWNED BY project_authorization_reverifications.id;
+
 CREATE TABLE project_authorizations (
     user_id bigint NOT NULL,
     project_id bigint NOT NULL,
     access_level integer NOT NULL,
-    is_unique boolean
+    is_unique boolean DEFAULT true
 );
 
 CREATE TABLE project_authorizations_for_migration (
@@ -28326,7 +30009,8 @@ CREATE TABLE project_ci_cd_settings (
     max_pipelines_per_merge_train smallint,
     cross_project_push_for_job_token_allowed boolean DEFAULT false NOT NULL,
     merge_train_enforcement smallint DEFAULT 0 NOT NULL,
-    skip_branch_pipelines_for_mrs boolean DEFAULT false NOT NULL
+    skip_branch_pipelines_for_mrs boolean DEFAULT false NOT NULL,
+    push_pipelines_for_job_token_allowed boolean DEFAULT false NOT NULL
 );
 
 CREATE SEQUENCE project_ci_cd_settings_id_seq
@@ -28397,10 +30081,18 @@ CREATE TABLE project_compliance_violations (
     updated_at timestamp with time zone NOT NULL,
     namespace_id bigint NOT NULL,
     project_id bigint NOT NULL,
-    audit_event_id bigint NOT NULL,
+    audit_event_id bigint,
     compliance_requirements_control_id bigint NOT NULL,
     status smallint NOT NULL,
-    audit_event_table_name smallint NOT NULL
+    audit_event_table_name smallint NOT NULL,
+    workflow_id bigint,
+    audit_event_created_at timestamp with time zone,
+    audit_event_cloud_id uuid,
+    ai_governance_session_id bigint,
+    CONSTRAINT check_project_compliance_violations_ai_event_has_cloud_id CHECK (((audit_event_table_name = 4) = (audit_event_cloud_id IS NOT NULL))),
+    CONSTRAINT check_project_compliance_violations_ai_event_has_one_session CHECK (((audit_event_cloud_id IS NULL) OR (num_nonnulls(workflow_id, ai_governance_session_id) = 1))),
+    CONSTRAINT check_project_compliance_violations_cloud_event_has_created_at CHECK (((audit_event_cloud_id IS NULL) = (audit_event_created_at IS NULL))),
+    CONSTRAINT check_project_compliance_violations_one_audit_event_source CHECK ((num_nonnulls(audit_event_cloud_id, audit_event_id) = 1))
 );
 
 CREATE SEQUENCE project_compliance_violations_id_seq
@@ -28733,40 +30425,6 @@ CREATE TABLE project_pages_metadata (
     onboarding_complete boolean DEFAULT false NOT NULL
 );
 
-CREATE TABLE project_push_rules (
-    id bigint NOT NULL,
-    created_at timestamp with time zone NOT NULL,
-    updated_at timestamp with time zone NOT NULL,
-    project_id bigint NOT NULL,
-    max_file_size integer DEFAULT 0 NOT NULL,
-    member_check boolean DEFAULT false NOT NULL,
-    prevent_secrets boolean DEFAULT false NOT NULL,
-    commit_committer_name_check boolean DEFAULT false NOT NULL,
-    deny_delete_tag boolean,
-    reject_unsigned_commits boolean,
-    commit_committer_check boolean,
-    reject_non_dco_commits boolean,
-    commit_message_regex text,
-    branch_name_regex text,
-    commit_message_negative_regex text,
-    author_email_regex text,
-    file_name_regex text,
-    CONSTRAINT check_02434ac6ef CHECK ((char_length(author_email_regex) <= 511)),
-    CONSTRAINT check_295b330afd CHECK ((char_length(commit_message_regex) <= 511)),
-    CONSTRAINT check_5423d3cb99 CHECK ((char_length(commit_message_negative_regex) <= 2047)),
-    CONSTRAINT check_b99be14656 CHECK ((char_length(file_name_regex) <= 511)),
-    CONSTRAINT check_c0e6f89741 CHECK ((char_length(branch_name_regex) <= 511))
-);
-
-CREATE SEQUENCE project_push_rules_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-ALTER SEQUENCE project_push_rules_id_seq OWNED BY project_push_rules.id;
-
 CREATE TABLE project_relation_export_uploads (
     id bigint NOT NULL,
     project_relation_export_id bigint NOT NULL,
@@ -28817,7 +30475,8 @@ CREATE TABLE project_repositories (
     shard_id bigint,
     disk_path character varying NOT NULL,
     project_id bigint NOT NULL,
-    object_format smallint DEFAULT 0 NOT NULL
+    object_format smallint DEFAULT 0 NOT NULL,
+    repository_uuid uuid
 );
 
 CREATE SEQUENCE project_repositories_id_seq
@@ -28885,7 +30544,8 @@ CREATE TABLE project_requirement_compliance_statuses (
     compliance_framework_id bigint NOT NULL,
     pass_count integer DEFAULT 0 NOT NULL,
     fail_count integer DEFAULT 0 NOT NULL,
-    pending_count integer DEFAULT 0 NOT NULL
+    pending_count integer DEFAULT 0 NOT NULL,
+    not_applicable_count integer DEFAULT 0 NOT NULL
 );
 
 CREATE SEQUENCE project_requirement_compliance_statuses_id_seq
@@ -28956,14 +30616,10 @@ CREATE TABLE project_secrets_managers (
     updated_at timestamp with time zone NOT NULL,
     project_id bigint,
     status smallint DEFAULT 0 NOT NULL,
-    namespace_path text,
-    project_path text,
     organization_id bigint,
     root_namespace_id bigint,
-    CONSTRAINT check_36f529abba CHECK ((char_length(project_path) <= 64)),
     CONSTRAINT check_3b4b1e0e65 CHECK ((project_id IS NOT NULL)),
     CONSTRAINT check_b225d5174f CHECK ((organization_id IS NOT NULL)),
-    CONSTRAINT check_bbdf5d083f CHECK ((char_length(namespace_path) <= 64)),
     CONSTRAINT check_be490407a7 CHECK ((root_namespace_id IS NOT NULL))
 );
 
@@ -29106,6 +30762,25 @@ CREATE TABLE project_settings (
     ai_audit_events_storage_enabled boolean DEFAULT false NOT NULL,
     duo_dependency_bump_breaking_changes_enabled_by_id bigint,
     feature_flags_minimum_role smallint DEFAULT 2 NOT NULL,
+    duo_vulnerability_context_analysis_enabled boolean DEFAULT false NOT NULL,
+    auto_duo_code_review_on_push_enabled boolean,
+    duo_auto_mode_enabled boolean DEFAULT false NOT NULL,
+    duo_code_review_decisions_enabled boolean,
+    duo_code_review_approval_counts_enabled boolean,
+    ai_governance_enabled boolean DEFAULT false NOT NULL,
+    ai_agent_governance_enforcement smallint DEFAULT 0 NOT NULL,
+    duo_scheduled_triggers_enabled boolean DEFAULT true NOT NULL,
+    duo_code_review_depth_allowed boolean DEFAULT true NOT NULL,
+    duo_code_review_default_depth smallint DEFAULT 0 NOT NULL,
+    throttle_unauthenticated_git_http_requests_per_period integer,
+    throttle_authenticated_git_http_requests_per_period integer,
+    throttle_authenticated_git_lfs_requests_per_period integer,
+    duo_code_suggestions_enabled boolean DEFAULT true NOT NULL,
+    ai_governance_dap_dashboard_enabled boolean DEFAULT false NOT NULL,
+    ai_governance_external_agents_dashboard_enabled boolean DEFAULT false NOT NULL,
+    ai_governance_mcp_auditing_enabled boolean DEFAULT false NOT NULL,
+    ignore_negated_closing_keywords boolean DEFAULT false NOT NULL,
+    prevent_merge_without_work_item boolean DEFAULT false NOT NULL,
     CONSTRAINT check_1a30456322 CHECK ((char_length(pages_unique_domain) <= 63)),
     CONSTRAINT check_237486989c CHECK ((char_length(merge_request_title_regex_description) <= 255)),
     CONSTRAINT check_3a03e7557a CHECK ((char_length(previous_default_branch) <= 4096)),
@@ -29144,6 +30819,9 @@ CREATE TABLE project_states (
     verification_retry_count smallint DEFAULT 0 NOT NULL,
     verification_checksum bytea,
     verification_failure text,
+    replica_comparison_state smallint DEFAULT 0 NOT NULL,
+    replica_comparison_incomplete_count smallint DEFAULT 0 NOT NULL,
+    replica_compared_at timestamp with time zone,
     CONSTRAINT check_0d5a9e7bde CHECK ((char_length(verification_failure) <= 255))
 );
 
@@ -29325,6 +31003,7 @@ CREATE TABLE project_type_ci_runners (
     CONSTRAINT check_030ad0773d CHECK ((char_length(token_encrypted) <= 512)),
     CONSTRAINT check_1f8618ab23 CHECK ((char_length(name) <= 256)),
     CONSTRAINT check_24b281f5bf CHECK ((char_length(maintainer_note) <= 1024)),
+    CONSTRAINT check_55f3874e19 CHECK ((uuid IS NOT NULL)),
     CONSTRAINT check_5db8ae9d30 CHECK ((char_length(description) <= 1024)),
     CONSTRAINT check_organization_id_nullness CHECK ((organization_id IS NOT NULL))
 );
@@ -29378,7 +31057,8 @@ CREATE TABLE project_wiki_repositories (
     id bigint NOT NULL,
     project_id bigint NOT NULL,
     created_at timestamp with time zone NOT NULL,
-    updated_at timestamp with time zone NOT NULL
+    updated_at timestamp with time zone NOT NULL,
+    repository_uuid uuid
 );
 
 CREATE SEQUENCE project_wiki_repositories_id_seq
@@ -29441,7 +31121,9 @@ ALTER SEQUENCE projects_id_seq OWNED BY projects.id;
 
 CREATE TABLE projects_sync_events (
     id bigint NOT NULL,
-    project_id bigint NOT NULL
+    project_id bigint NOT NULL,
+    ci_synced boolean DEFAULT false NOT NULL,
+    sec_synced boolean DEFAULT false NOT NULL
 );
 
 CREATE SEQUENCE projects_sync_events_id_seq
@@ -29689,7 +31371,6 @@ CREATE TABLE push_rules (
     author_email_regex character varying,
     member_check boolean DEFAULT false NOT NULL,
     file_name_regex character varying,
-    is_sample boolean DEFAULT false,
     max_file_size integer DEFAULT 0 NOT NULL,
     prevent_secrets boolean DEFAULT false NOT NULL,
     branch_name_regex character varying,
@@ -29699,9 +31380,10 @@ CREATE TABLE push_rules (
     commit_message_negative_regex character varying,
     reject_non_dco_commits boolean,
     commit_committer_name_check boolean DEFAULT false NOT NULL,
-    organization_id bigint,
+    reject_unverified_commits boolean,
     CONSTRAINT author_email_regex_size_constraint CHECK ((char_length((author_email_regex)::text) <= 511)),
     CONSTRAINT branch_name_regex_size_constraint CHECK ((char_length((branch_name_regex)::text) <= 511)),
+    CONSTRAINT check_1d23f0a102 CHECK ((project_id IS NOT NULL)),
     CONSTRAINT commit_message_negative_regex_size_constraint CHECK ((char_length((commit_message_negative_regex)::text) <= 2047)),
     CONSTRAINT commit_message_regex_size_constraint CHECK ((char_length((commit_message_regex)::text) <= 511)),
     CONSTRAINT file_name_regex_size_constraint CHECK ((char_length((file_name_regex)::text) <= 511))
@@ -29898,7 +31580,8 @@ CREATE TABLE repository_languages (
     project_id bigint NOT NULL,
     programming_language_id bigint NOT NULL,
     share double precision NOT NULL,
-    language_id bigint
+    language_id bigint,
+    CONSTRAINT check_732edd0c38 CHECK ((language_id IS NOT NULL))
 );
 
 CREATE TABLE required_code_owners_sections (
@@ -30063,8 +31746,7 @@ CREATE TABLE resource_state_events (
     source_merge_request_id bigint,
     imported_from smallint DEFAULT 0 NOT NULL,
     namespace_id bigint NOT NULL,
-    CONSTRAINT check_465d337634 CHECK ((num_nonnulls(epic_id, issue_id, merge_request_id) = 1)),
-    CONSTRAINT check_f0bcfaa3a2 CHECK ((char_length(source_commit) <= 40))
+    CONSTRAINT check_465d337634 CHECK ((num_nonnulls(epic_id, issue_id, merge_request_id) = 1))
 );
 
 CREATE SEQUENCE resource_state_events_id_seq
@@ -30285,7 +31967,8 @@ CREATE TABLE sbom_occurrence_refs (
     sbom_occurrence_id bigint NOT NULL,
     security_project_tracked_context_id bigint NOT NULL,
     commit_sha bytea NOT NULL,
-    pipeline_id bigint
+    pipeline_id bigint,
+    reachability smallint
 );
 
 CREATE SEQUENCE sbom_occurrence_refs_id_seq
@@ -30611,6 +32294,18 @@ CREATE SEQUENCE scim_oauth_access_tokens_id_seq
 
 ALTER SEQUENCE scim_oauth_access_tokens_id_seq OWNED BY scim_oauth_access_tokens.id;
 
+CREATE TABLE sec_namespace_mirrors (
+    namespace_id bigint NOT NULL,
+    organization_id bigint NOT NULL,
+    traversal_ids bigint[] DEFAULT '{}'::bigint[] NOT NULL
+);
+
+CREATE TABLE sec_project_mirrors (
+    project_id bigint NOT NULL,
+    namespace_id bigint NOT NULL,
+    organization_id bigint NOT NULL
+);
+
 CREATE TABLE secret_detection_token_statuses (
     vulnerability_occurrence_id bigint NOT NULL,
     project_id bigint NOT NULL,
@@ -30664,7 +32359,9 @@ CREATE TABLE secrets_manager_namespace_enrollments (
     namespace_id bigint NOT NULL,
     created_at timestamp with time zone NOT NULL,
     updated_at timestamp with time zone NOT NULL,
-    beta boolean DEFAULT true NOT NULL
+    beta boolean DEFAULT true NOT NULL,
+    disabled_at timestamp with time zone,
+    add_on_requested_at timestamp with time zone
 );
 
 CREATE SEQUENCE secrets_manager_namespace_enrollments_id_seq
@@ -30675,6 +32372,53 @@ CREATE SEQUENCE secrets_manager_namespace_enrollments_id_seq
     CACHE 1;
 
 ALTER SEQUENCE secrets_manager_namespace_enrollments_id_seq OWNED BY secrets_manager_namespace_enrollments.id;
+
+CREATE TABLE secrets_manager_variable_migration_items (
+    id bigint NOT NULL,
+    run_id bigint NOT NULL,
+    namespace_id bigint NOT NULL,
+    variable_id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    state smallint DEFAULT 0 NOT NULL,
+    failure_reason smallint,
+    variable_type smallint DEFAULT 1 NOT NULL,
+    variable_key text NOT NULL,
+    variable_environment_scope text NOT NULL,
+    secret_name text NOT NULL,
+    secret_branch text NOT NULL,
+    CONSTRAINT check_2bf512ee01 CHECK ((char_length(variable_key) <= 255)),
+    CONSTRAINT check_a9b84785a6 CHECK ((char_length(variable_environment_scope) <= 512)),
+    CONSTRAINT check_bd2c583187 CHECK ((char_length(secret_name) <= 255)),
+    CONSTRAINT check_d0f46ca49d CHECK ((char_length(secret_branch) <= 512))
+);
+
+CREATE SEQUENCE secrets_manager_variable_migration_items_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE secrets_manager_variable_migration_items_id_seq OWNED BY secrets_manager_variable_migration_items.id;
+
+CREATE TABLE secrets_manager_variable_migration_runs (
+    id bigint NOT NULL,
+    namespace_id bigint NOT NULL,
+    user_id bigint,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    state smallint DEFAULT 0 NOT NULL
+);
+
+CREATE SEQUENCE secrets_manager_variable_migration_runs_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE secrets_manager_variable_migration_runs_id_seq OWNED BY secrets_manager_variable_migration_runs.id;
 
 CREATE TABLE security_attributes (
     id bigint NOT NULL,
@@ -30799,6 +32543,10 @@ CREATE TABLE security_inventory_filters (
     has_scanners boolean DEFAULT false NOT NULL,
     has_failed_or_warning boolean DEFAULT false NOT NULL,
     has_stale boolean DEFAULT false NOT NULL,
+    business_logic smallint DEFAULT 0 NOT NULL,
+    triage_capabilities_on smallint DEFAULT 0 NOT NULL,
+    triage_capabilities_auto smallint DEFAULT 0 NOT NULL,
+    skillguard smallint DEFAULT 0 NOT NULL,
     CONSTRAINT check_aeacee81ba CHECK ((char_length(project_name) <= 255))
 );
 
@@ -31156,7 +32904,9 @@ CREATE TABLE security_scan_profiles_projects (
     created_at timestamp with time zone NOT NULL,
     updated_at timestamp with time zone NOT NULL,
     project_id bigint NOT NULL,
-    security_scan_profile_id bigint NOT NULL
+    security_scan_profile_id bigint NOT NULL,
+    archived boolean DEFAULT false NOT NULL,
+    traversal_ids bigint[] DEFAULT '{}'::bigint[] NOT NULL
 );
 
 CREATE SEQUENCE security_scan_profiles_projects_id_seq
@@ -31395,6 +33145,24 @@ CREATE SEQUENCE slack_integrations_scopes_id_seq
 
 ALTER SEQUENCE slack_integrations_scopes_id_seq OWNED BY slack_integrations_scopes.id;
 
+CREATE TABLE slack_workspaces (
+    id bigint NOT NULL,
+    duo_namespace_id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    team_id text NOT NULL,
+    CONSTRAINT check_7636608815 CHECK ((char_length(team_id) <= 255))
+);
+
+CREATE SEQUENCE slack_workspaces_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE slack_workspaces_id_seq OWNED BY slack_workspaces.id;
+
 CREATE TABLE slsa_attestations (
     id bigint NOT NULL,
     created_at timestamp with time zone NOT NULL,
@@ -31411,6 +33179,8 @@ CREATE TABLE slsa_attestations (
     iid integer,
     predicate_file text,
     predicate_file_store smallint DEFAULT 1 NOT NULL,
+    signing_certificate_id bigint,
+    signing_method smallint DEFAULT 0 NOT NULL,
     CONSTRAINT check_3575e9121e CHECK ((char_length(file) <= 255)),
     CONSTRAINT check_dec11b603a CHECK ((char_length(subject_digest) <= 255)),
     CONSTRAINT check_ea0d61030d CHECK ((char_length(predicate_type) <= 255)),
@@ -31454,6 +33224,9 @@ CREATE TABLE snippet_repository_states (
     verification_failure text,
     snippet_project_id bigint,
     snippet_organization_id bigint,
+    replica_comparison_state smallint DEFAULT 0 NOT NULL,
+    replica_comparison_incomplete_count smallint DEFAULT 0 NOT NULL,
+    replica_compared_at timestamp with time zone,
     CONSTRAINT check_0dabaefb7f CHECK ((char_length(verification_failure) <= 255)),
     CONSTRAINT check_234506f573 CHECK ((num_nonnulls(snippet_organization_id, snippet_project_id) = 1))
 );
@@ -31725,7 +33498,7 @@ CREATE TABLE subscription_add_on_purchases (
     id bigint NOT NULL,
     created_at timestamp with time zone NOT NULL,
     updated_at timestamp with time zone NOT NULL,
-    subscription_add_on_id bigint NOT NULL,
+    subscription_add_on_id bigint,
     namespace_id bigint,
     quantity integer NOT NULL,
     expires_on date NOT NULL,
@@ -31903,6 +33676,28 @@ CREATE SEQUENCE supply_chain_attestation_states_id_seq
     CACHE 1;
 
 ALTER SEQUENCE supply_chain_attestation_states_id_seq OWNED BY supply_chain_attestation_states.id;
+
+CREATE TABLE supply_chain_signing_certificates (
+    id bigint NOT NULL,
+    project_id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    active boolean DEFAULT false NOT NULL,
+    private_key jsonb NOT NULL,
+    certificate text NOT NULL,
+    CONSTRAINT check_16020ac919 CHECK ((char_length(certificate) <= 3072)),
+    CONSTRAINT check_signing_certificates_private_key_size CHECK ((char_length((private_key)::text) <= 12288))
+);
+
+CREATE SEQUENCE supply_chain_signing_certificates_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE supply_chain_signing_certificates_id_seq OWNED BY supply_chain_signing_certificates.id;
 
 CREATE TABLE system_access_group_microsoft_applications (
     id bigint NOT NULL,
@@ -32116,68 +33911,14 @@ CREATE SEQUENCE target_branch_rules_id_seq
 
 ALTER SEQUENCE target_branch_rules_id_seq OWNED BY target_branch_rules.id;
 
-CREATE TABLE targeted_message_dismissals (
-    id bigint NOT NULL,
-    targeted_message_id bigint NOT NULL,
-    user_id bigint NOT NULL,
-    namespace_id bigint NOT NULL,
-    created_at timestamp with time zone NOT NULL,
-    updated_at timestamp with time zone NOT NULL
-);
-
-CREATE SEQUENCE targeted_message_dismissals_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-ALTER SEQUENCE targeted_message_dismissals_id_seq OWNED BY targeted_message_dismissals.id;
-
-CREATE TABLE targeted_message_namespaces (
-    id bigint NOT NULL,
-    targeted_message_id bigint NOT NULL,
-    namespace_id bigint NOT NULL,
-    created_at timestamp with time zone NOT NULL,
-    updated_at timestamp with time zone NOT NULL
-);
-
-CREATE SEQUENCE targeted_message_namespaces_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-ALTER SEQUENCE targeted_message_namespaces_id_seq OWNED BY targeted_message_namespaces.id;
-
-CREATE TABLE targeted_messages (
-    id bigint NOT NULL,
-    created_at timestamp with time zone NOT NULL,
-    updated_at timestamp with time zone NOT NULL,
-    target_type smallint DEFAULT 0 NOT NULL,
-    starts_at timestamp with time zone NOT NULL,
-    ends_at timestamp with time zone NOT NULL,
-    roles smallint[] DEFAULT '{}'::smallint[] NOT NULL,
-    CONSTRAINT check_targeted_messages_starts_at_before_ends_at CHECK ((starts_at < ends_at))
-);
-
-CREATE SEQUENCE targeted_messages_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-ALTER SEQUENCE targeted_messages_id_seq OWNED BY targeted_messages.id;
-
 CREATE TABLE term_agreements (
     id bigint NOT NULL,
     term_id bigint NOT NULL,
     user_id bigint NOT NULL,
     accepted boolean DEFAULT false NOT NULL,
     created_at timestamp with time zone NOT NULL,
-    updated_at timestamp with time zone NOT NULL
+    updated_at timestamp with time zone NOT NULL,
+    term_uuid uuid
 );
 
 CREATE SEQUENCE term_agreements_id_seq
@@ -32342,6 +34083,18 @@ CREATE SEQUENCE timelogs_id_seq
 
 ALTER SEQUENCE timelogs_id_seq OWNED BY timelogs.id;
 
+CREATE TABLE todo_pipeline_links (
+    todo_id bigint NOT NULL,
+    project_id bigint NOT NULL,
+    pipeline_id bigint NOT NULL
+);
+
+CREATE TABLE todo_review_links (
+    todo_id bigint NOT NULL,
+    project_id bigint NOT NULL,
+    review_id bigint NOT NULL
+);
+
 CREATE TABLE todos (
     id bigint NOT NULL,
     user_id bigint NOT NULL,
@@ -32401,6 +34154,15 @@ CREATE SEQUENCE topics_id_seq
     CACHE 1;
 
 ALTER SEQUENCE topics_id_seq OWNED BY topics.id;
+
+CREATE SEQUENCE trial_usages_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE trial_usages_id_seq OWNED BY trial_usages.id;
 
 CREATE TABLE upcoming_reconciliations (
     id bigint NOT NULL,
@@ -32604,6 +34366,8 @@ CREATE TABLE user_details (
     email_otp_required_after timestamp with time zone,
     company text DEFAULT ''::text NOT NULL,
     provisioned_by_project_id bigint,
+    provisioned_by_user_id bigint,
+    deactivated_with_owner boolean DEFAULT false NOT NULL,
     CONSTRAINT check_18a53381cd CHECK ((char_length(bluesky) <= 256)),
     CONSTRAINT check_245664af82 CHECK ((char_length(webauthn_xid) <= 100)),
     CONSTRAINT check_466a25be35 CHECK ((char_length(twitter) <= 500)),
@@ -32619,7 +34383,7 @@ CREATE TABLE user_details (
     CONSTRAINT check_eeeaf8d4f0 CHECK ((char_length(pronouns) <= 50)),
     CONSTRAINT check_f1a8a05b9a CHECK ((char_length(mastodon) <= 500)),
     CONSTRAINT check_f932ed37db CHECK ((char_length(pronunciation) <= 255)),
-    CONSTRAINT check_user_details_provisioned_by_mutually_exclusive CHECK ((num_nonnulls(provisioned_by_group_id, provisioned_by_project_id) <= 1))
+    CONSTRAINT check_user_details_single_provisioning_source CHECK ((num_nonnulls(provisioned_by_group_id, provisioned_by_project_id, provisioned_by_user_id) <= 1))
 );
 
 COMMENT ON COLUMN user_details.phone IS 'JiHu-specific column';
@@ -32846,7 +34610,6 @@ CREATE TABLE user_preferences (
     organization_groups_projects_sort text,
     organization_groups_projects_display smallint DEFAULT 1 NOT NULL,
     dpop_enabled boolean DEFAULT false NOT NULL,
-    use_work_items_view boolean DEFAULT false NOT NULL,
     text_editor_type smallint DEFAULT 2 NOT NULL,
     merge_request_dashboard_list_type smallint DEFAULT 0 NOT NULL,
     extensions_marketplace_opt_in_url text,
@@ -32857,10 +34620,15 @@ CREATE TABLE user_preferences (
     merge_request_dashboard_show_drafts boolean DEFAULT true NOT NULL,
     duo_default_namespace_id bigint,
     policy_advanced_editor boolean DEFAULT false NOT NULL,
-    early_access_studio_participant boolean DEFAULT false NOT NULL,
     wiki_use_auto_commit_message boolean DEFAULT false NOT NULL,
     orbit_settings jsonb DEFAULT '{}'::jsonb NOT NULL,
     knowledge_graph_governing_namespace_id bigint,
+    emoji_autocomplete_enabled boolean DEFAULT true NOT NULL,
+    emoji_skin_tone smallint DEFAULT 0 NOT NULL,
+    sidebar_navigation_mode smallint,
+    mobile_push_working_hours jsonb DEFAULT '{}'::jsonb NOT NULL,
+    markdown_shift_enter_line_break boolean DEFAULT false NOT NULL,
+    include_agent_contributions boolean DEFAULT false NOT NULL,
     CONSTRAINT check_1d670edc68 CHECK ((time_display_relative IS NOT NULL)),
     CONSTRAINT check_89bf269f41 CHECK ((char_length(diffs_deletion_color) <= 7)),
     CONSTRAINT check_9b50d9f942 CHECK ((char_length(extensions_marketplace_opt_in_url) <= 512)),
@@ -32950,7 +34718,10 @@ CREATE TABLE user_synced_attributes_metadata (
     user_id bigint NOT NULL,
     provider character varying,
     organization_synced boolean DEFAULT false,
-    job_title_synced boolean DEFAULT false
+    job_title_synced boolean DEFAULT false,
+    avatar_synced boolean DEFAULT false,
+    avatar_ldap_checksum text,
+    CONSTRAINT check_78437cade1 CHECK ((char_length(avatar_ldap_checksum) <= 64))
 );
 
 CREATE SEQUENCE user_synced_attributes_metadata_id_seq
@@ -33715,7 +35486,8 @@ CREATE TABLE vulnerability_exports (
     organization_id bigint NOT NULL,
     expires_at timestamp with time zone,
     send_email boolean DEFAULT false NOT NULL,
-    report_data jsonb DEFAULT '{}'::jsonb NOT NULL
+    report_data jsonb DEFAULT '{}'::jsonb NOT NULL,
+    filters jsonb DEFAULT '{}'::jsonb NOT NULL
 );
 
 CREATE SEQUENCE vulnerability_exports_id_seq
@@ -33798,6 +35570,25 @@ CREATE SEQUENCE vulnerability_finding_ascp_component_links_id_seq
     CACHE 1;
 
 ALTER SEQUENCE vulnerability_finding_ascp_component_links_id_seq OWNED BY vulnerability_finding_ascp_component_links.id;
+
+CREATE TABLE vulnerability_finding_custom_risk_scores (
+    id bigint NOT NULL,
+    vulnerability_occurrence_id bigint NOT NULL,
+    project_id bigint NOT NULL,
+    risk_score double precision NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    CONSTRAINT check_vuln_finding_custom_risk_scores_risk_score_range CHECK (((risk_score >= (0.0)::double precision) AND (risk_score <= (1.0)::double precision)))
+);
+
+CREATE SEQUENCE vulnerability_finding_custom_risk_scores_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE vulnerability_finding_custom_risk_scores_id_seq OWNED BY vulnerability_finding_custom_risk_scores.id;
 
 CREATE TABLE vulnerability_finding_due_dates (
     id bigint NOT NULL,
@@ -33979,7 +35770,8 @@ CREATE TABLE vulnerability_identifiers (
     external_id character varying NOT NULL,
     name character varying NOT NULL,
     url text,
-    partition_id bigint DEFAULT 1
+    partition_id bigint DEFAULT 1 NOT NULL,
+    CONSTRAINT check_e0c2cd4f3e CHECK ((partition_id IS NOT NULL))
 );
 
 CREATE SEQUENCE vulnerability_identifiers_id_seq
@@ -34012,6 +35804,13 @@ CREATE SEQUENCE vulnerability_issue_links_id_seq
 
 ALTER SEQUENCE vulnerability_issue_links_id_seq OWNED BY vulnerability_issue_links.id;
 
+CREATE TABLE vulnerability_label_links (
+    vulnerability_id bigint NOT NULL,
+    label_id bigint NOT NULL,
+    project_id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL
+);
+
 CREATE TABLE vulnerability_management_policy_rules (
     id bigint NOT NULL,
     security_policy_id bigint NOT NULL,
@@ -34042,6 +35841,7 @@ CREATE TABLE vulnerability_merge_request_links (
     vulnerability_occurrence_id bigint,
     readiness_score double precision,
     created_by_ai_workflow boolean DEFAULT false NOT NULL,
+    source smallint DEFAULT 0 NOT NULL,
     CONSTRAINT check_341035683b CHECK ((project_id IS NOT NULL)),
     CONSTRAINT check_7350959ecc CHECK (((readiness_score >= (0)::double precision) AND (readiness_score <= (1)::double precision)))
 );
@@ -34401,7 +36201,9 @@ CREATE TABLE vulnerability_triggered_workflows (
     vulnerability_occurrence_id bigint NOT NULL,
     workflow_id bigint NOT NULL,
     project_id bigint NOT NULL,
-    workflow_name smallint DEFAULT 0 NOT NULL
+    workflow_name smallint DEFAULT 0 NOT NULL,
+    commit_sha text,
+    CONSTRAINT check_c7415bd3f3 CHECK ((char_length(commit_sha) <= 64))
 );
 
 CREATE SEQUENCE vulnerability_triggered_workflows_id_seq
@@ -34493,6 +36295,9 @@ CREATE TABLE web_hooks (
     resource_deploy_token_events boolean DEFAULT false NOT NULL,
     filter jsonb DEFAULT '{}'::jsonb NOT NULL,
     signing_token jsonb,
+    duo_flow_callback_enabled boolean DEFAULT false NOT NULL,
+    log_successful_deliveries boolean,
+    log_failed_deliveries boolean,
     CONSTRAINT check_1e4d5cbdc5 CHECK ((char_length(name) <= 255)),
     CONSTRAINT check_23a96ad211 CHECK ((char_length(description) <= 2048)),
     CONSTRAINT check_69ef76ee0c CHECK ((char_length(custom_webhook_template) <= 4096)),
@@ -34605,6 +36410,9 @@ CREATE TABLE wiki_repository_states (
     verification_checksum bytea,
     verification_failure text,
     project_id bigint,
+    replica_comparison_state smallint DEFAULT 0 NOT NULL,
+    replica_comparison_incomplete_count smallint DEFAULT 0 NOT NULL,
+    replica_compared_at timestamp with time zone,
     CONSTRAINT check_2933ff60dc CHECK ((char_length(verification_failure) <= 255)),
     CONSTRAINT check_69aed91301 CHECK ((project_id IS NOT NULL))
 );
@@ -34618,6 +36426,27 @@ CREATE SEQUENCE wiki_repository_states_id_seq
 
 ALTER SEQUENCE wiki_repository_states_id_seq OWNED BY wiki_repository_states.id;
 
+CREATE TABLE work_item_agent_plan_versions (
+    id bigint NOT NULL,
+    work_item_id bigint NOT NULL,
+    namespace_id bigint NOT NULL,
+    author_id bigint,
+    workflow_id bigint,
+    created_at timestamp with time zone NOT NULL,
+    content_file_store smallint DEFAULT 1 NOT NULL,
+    content_file text,
+    CONSTRAINT check_a41f7d5637 CHECK ((char_length(content_file) <= 255))
+);
+
+CREATE SEQUENCE work_item_agent_plan_versions_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE work_item_agent_plan_versions_id_seq OWNED BY work_item_agent_plan_versions.id;
+
 CREATE TABLE work_item_agent_plans (
     work_item_id bigint NOT NULL,
     namespace_id bigint NOT NULL,
@@ -34625,7 +36454,15 @@ CREATE TABLE work_item_agent_plans (
     updated_at timestamp with time zone NOT NULL,
     cached_markdown_version integer,
     file_store smallint DEFAULT 1 NOT NULL,
-    readiness_score smallint
+    readiness_score smallint,
+    ai_planning_enabled boolean DEFAULT false NOT NULL,
+    content_file text,
+    content_file_store smallint DEFAULT 1 NOT NULL,
+    readiness_score_feedback_file text,
+    readiness_score_feedback_file_store smallint DEFAULT 1 NOT NULL,
+    current_version_id bigint,
+    CONSTRAINT check_a37d3fb04f CHECK ((char_length(content_file) <= 255)),
+    CONSTRAINT check_e4b136466b CHECK ((char_length(readiness_score_feedback_file) <= 255))
 );
 
 CREATE TABLE work_item_colors (
@@ -34644,7 +36481,7 @@ CREATE TABLE work_item_current_statuses (
     system_defined_status_id bigint,
     custom_status_id bigint,
     updated_at timestamp with time zone NOT NULL,
-    CONSTRAINT check_0734284d2c CHECK ((num_nonnulls(custom_status_id, system_defined_status_id) > 0))
+    CONSTRAINT check_wi_current_statuses_single_status CHECK ((num_nonnulls(custom_status_id, system_defined_status_id) = 1))
 );
 
 CREATE SEQUENCE work_item_current_statuses_id_seq
@@ -34809,6 +36646,63 @@ CREATE TABLE work_item_dates_sources (
     start_date_fixed date,
     due_date_fixed date
 );
+
+CREATE TABLE work_item_decision_options (
+    id bigint NOT NULL,
+    work_item_decision_id bigint NOT NULL,
+    namespace_id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    recommended boolean DEFAULT false NOT NULL,
+    selected boolean DEFAULT false NOT NULL,
+    content text NOT NULL,
+    description text,
+    CONSTRAINT check_1f92c8ad89 CHECK ((char_length(content) <= 1024)),
+    CONSTRAINT check_9019e30ad4 CHECK ((char_length(description) <= 2048))
+);
+
+CREATE SEQUENCE work_item_decision_options_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE work_item_decision_options_id_seq OWNED BY work_item_decision_options.id;
+
+CREATE TABLE work_item_decisions (
+    id bigint NOT NULL,
+    work_item_id bigint NOT NULL,
+    namespace_id bigint NOT NULL,
+    author_id bigint,
+    resolved_by_id bigint,
+    resolving_note_id bigint,
+    workflow_id bigint,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    resolved_at timestamp with time zone,
+    title text,
+    description text,
+    resolution_rationale text,
+    discussion_id text,
+    source_link text,
+    archived_at timestamp with time zone,
+    description_version_id bigint,
+    CONSTRAINT check_5a3ddf5181 CHECK ((char_length(discussion_id) <= 255)),
+    CONSTRAINT check_8e46bf5aec CHECK ((char_length(description) <= 3000)),
+    CONSTRAINT check_ac996a3be7 CHECK ((char_length(title) <= 255)),
+    CONSTRAINT check_cff0d4bd51 CHECK ((char_length(resolution_rationale) <= 3000)),
+    CONSTRAINT check_fe83b99171 CHECK ((char_length(source_link) <= 2048))
+);
+
+CREATE SEQUENCE work_item_decisions_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE work_item_decisions_id_seq OWNED BY work_item_decisions.id;
 
 CREATE TABLE work_item_number_field_values (
     id bigint NOT NULL,
@@ -35044,6 +36938,133 @@ CREATE TABLE work_item_weights_sources (
     created_at timestamp with time zone NOT NULL,
     updated_at timestamp with time zone NOT NULL
 );
+
+CREATE TABLE workforce_hierarchies (
+    id bigint NOT NULL,
+    integration_id bigint,
+    group_id bigint,
+    organization_id bigint,
+    last_successful_sync_at timestamp with time zone,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    last_sync_status smallint DEFAULT 0 NOT NULL,
+    last_sync_failure_reason smallint,
+    CONSTRAINT check_6b0e9dc810 CHECK ((integration_id IS NOT NULL)),
+    CONSTRAINT check_workforce_hierarchies_sharding_key CHECK ((num_nonnulls(group_id, organization_id) = 1))
+);
+
+CREATE SEQUENCE workforce_hierarchies_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE workforce_hierarchies_id_seq OWNED BY workforce_hierarchies.id;
+
+CREATE TABLE workforce_hierarchy_sync_defects (
+    id bigint NOT NULL,
+    workforce_hierarchy_id bigint NOT NULL,
+    group_id bigint,
+    organization_id bigint,
+    created_at timestamp with time zone NOT NULL,
+    row_number integer,
+    subject_kind smallint NOT NULL,
+    reason smallint NOT NULL,
+    external_xid text,
+    related_xid text,
+    CONSTRAINT check_c4c56f1bb3 CHECK ((char_length(related_xid) <= 255)),
+    CONSTRAINT check_ef63ec3267 CHECK ((char_length(external_xid) <= 255)),
+    CONSTRAINT check_workforce_hierarchy_sync_defects_locator CHECK ((num_nonnulls(external_xid, row_number) >= 1)),
+    CONSTRAINT check_workforce_hierarchy_sync_defects_sharding_key CHECK ((num_nonnulls(group_id, organization_id) = 1))
+);
+
+CREATE SEQUENCE workforce_hierarchy_sync_defects_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE workforce_hierarchy_sync_defects_id_seq OWNED BY workforce_hierarchy_sync_defects.id;
+
+CREATE TABLE workforce_people (
+    id bigint NOT NULL,
+    workforce_hierarchy_id bigint NOT NULL,
+    user_id bigint,
+    group_id bigint,
+    organization_id bigint,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    traversal_ids bigint[] DEFAULT '{}'::bigint[] NOT NULL,
+    external_xid text NOT NULL,
+    manager_external_xid text,
+    CONSTRAINT check_000d4de668 CHECK ((char_length(external_xid) <= 255)),
+    CONSTRAINT check_27aa3ad0bb CHECK ((char_length(manager_external_xid) <= 255)),
+    CONSTRAINT check_workforce_people_sharding_key CHECK ((num_nonnulls(group_id, organization_id) = 1))
+);
+
+CREATE SEQUENCE workforce_people_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE workforce_people_id_seq OWNED BY workforce_people.id;
+
+CREATE TABLE workforce_unit_memberships (
+    id bigint NOT NULL,
+    workforce_hierarchy_id bigint NOT NULL,
+    workforce_person_id bigint NOT NULL,
+    workforce_unit_id bigint NOT NULL,
+    group_id bigint,
+    organization_id bigint,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    unit_type text NOT NULL,
+    CONSTRAINT check_c70c00d1a3 CHECK ((char_length(unit_type) <= 255)),
+    CONSTRAINT check_workforce_unit_memberships_sharding_key CHECK ((num_nonnulls(group_id, organization_id) = 1))
+);
+
+CREATE SEQUENCE workforce_unit_memberships_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE workforce_unit_memberships_id_seq OWNED BY workforce_unit_memberships.id;
+
+CREATE TABLE workforce_units (
+    id bigint NOT NULL,
+    workforce_hierarchy_id bigint NOT NULL,
+    group_id bigint,
+    organization_id bigint,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    traversal_ids bigint[] DEFAULT '{}'::bigint[] NOT NULL,
+    external_xid text NOT NULL,
+    parent_external_xid text,
+    manager_external_xid text,
+    unit_type text NOT NULL,
+    name text NOT NULL,
+    CONSTRAINT check_258f2ab2b6 CHECK ((char_length(manager_external_xid) <= 255)),
+    CONSTRAINT check_2e0dad5b1e CHECK ((char_length(unit_type) <= 255)),
+    CONSTRAINT check_360ae99e11 CHECK ((char_length(external_xid) <= 255)),
+    CONSTRAINT check_884485d8af CHECK ((char_length(parent_external_xid) <= 255)),
+    CONSTRAINT check_93bece24e8 CHECK ((char_length(name) <= 255)),
+    CONSTRAINT check_workforce_units_sharding_key CHECK ((num_nonnulls(group_id, organization_id) = 1))
+);
+
+CREATE SEQUENCE workforce_units_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE workforce_units_id_seq OWNED BY workforce_units.id;
 
 CREATE TABLE workspace_agentk_states (
     id bigint NOT NULL,
@@ -35417,7 +37438,8 @@ CREATE TABLE zoekt_replicas (
     namespace_id bigint NOT NULL,
     created_at timestamp with time zone NOT NULL,
     updated_at timestamp with time zone NOT NULL,
-    state smallint DEFAULT 0 NOT NULL
+    state smallint DEFAULT 0 NOT NULL,
+    retiring_at timestamp with time zone
 );
 
 CREATE SEQUENCE zoekt_replicas_id_seq
@@ -35803,12 +37825,6 @@ ALTER TABLE ONLY namespace_descendants ATTACH PARTITION gitlab_partitions_static
 
 ALTER TABLE ONLY namespace_descendants ATTACH PARTITION gitlab_partitions_static.namespace_descendants_31 FOR VALUES WITH (modulus 32, remainder 31);
 
-ALTER TABLE ONLY p_ci_builds_partition_overrides ATTACH PARTITION gitlab_partitions_static.p_ci_builds_partition_overrides_0 FOR VALUES WITH (modulus 3, remainder 0);
-
-ALTER TABLE ONLY p_ci_builds_partition_overrides ATTACH PARTITION gitlab_partitions_static.p_ci_builds_partition_overrides_1 FOR VALUES WITH (modulus 3, remainder 1);
-
-ALTER TABLE ONLY p_ci_builds_partition_overrides ATTACH PARTITION gitlab_partitions_static.p_ci_builds_partition_overrides_2 FOR VALUES WITH (modulus 3, remainder 2);
-
 ALTER TABLE ONLY p_ci_pipeline_iids ATTACH PARTITION gitlab_partitions_static.p_ci_pipeline_iids_00 FOR VALUES WITH (modulus 64, remainder 0);
 
 ALTER TABLE ONLY p_ci_pipeline_iids ATTACH PARTITION gitlab_partitions_static.p_ci_pipeline_iids_01 FOR VALUES WITH (modulus 64, remainder 1);
@@ -35937,6 +37953,14 @@ ALTER TABLE ONLY p_ci_pipeline_iids ATTACH PARTITION gitlab_partitions_static.p_
 
 ALTER TABLE ONLY p_ci_pipeline_iids ATTACH PARTITION gitlab_partitions_static.p_ci_pipeline_iids_63 FOR VALUES WITH (modulus 64, remainder 63);
 
+ALTER TABLE ONLY pm_published_versions ATTACH PARTITION gitlab_partitions_static.pm_published_versions_3 FOR VALUES IN ('3');
+
+ALTER TABLE ONLY pm_published_versions ATTACH PARTITION gitlab_partitions_static.pm_published_versions_5 FOR VALUES IN ('5');
+
+ALTER TABLE ONLY pm_published_versions ATTACH PARTITION gitlab_partitions_static.pm_published_versions_6 FOR VALUES IN ('6');
+
+ALTER TABLE ONLY pm_published_versions ATTACH PARTITION gitlab_partitions_static.pm_published_versions_8 FOR VALUES IN ('8');
+
 ALTER TABLE ONLY virtual_registries_container_cache_entries ATTACH PARTITION gitlab_partitions_static.virtual_registries_container_cache_entries_00 FOR VALUES WITH (modulus 16, remainder 0);
 
 ALTER TABLE ONLY virtual_registries_container_cache_entries ATTACH PARTITION gitlab_partitions_static.virtual_registries_container_cache_entries_01 FOR VALUES WITH (modulus 16, remainder 1);
@@ -36000,38 +38024,6 @@ ALTER TABLE ONLY virtual_registries_container_cache_remote_entries ATTACH PARTIT
 ALTER TABLE ONLY virtual_registries_container_cache_remote_entries ATTACH PARTITION gitlab_partitions_static.virtual_registries_container_cache_remote_entries_14 FOR VALUES WITH (modulus 16, remainder 14);
 
 ALTER TABLE ONLY virtual_registries_container_cache_remote_entries ATTACH PARTITION gitlab_partitions_static.virtual_registries_container_cache_remote_entries_15 FOR VALUES WITH (modulus 16, remainder 15);
-
-ALTER TABLE ONLY virtual_registries_packages_maven_cache_entries ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_00 FOR VALUES WITH (modulus 16, remainder 0);
-
-ALTER TABLE ONLY virtual_registries_packages_maven_cache_entries ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_01 FOR VALUES WITH (modulus 16, remainder 1);
-
-ALTER TABLE ONLY virtual_registries_packages_maven_cache_entries ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_02 FOR VALUES WITH (modulus 16, remainder 2);
-
-ALTER TABLE ONLY virtual_registries_packages_maven_cache_entries ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_03 FOR VALUES WITH (modulus 16, remainder 3);
-
-ALTER TABLE ONLY virtual_registries_packages_maven_cache_entries ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_04 FOR VALUES WITH (modulus 16, remainder 4);
-
-ALTER TABLE ONLY virtual_registries_packages_maven_cache_entries ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_05 FOR VALUES WITH (modulus 16, remainder 5);
-
-ALTER TABLE ONLY virtual_registries_packages_maven_cache_entries ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_06 FOR VALUES WITH (modulus 16, remainder 6);
-
-ALTER TABLE ONLY virtual_registries_packages_maven_cache_entries ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_07 FOR VALUES WITH (modulus 16, remainder 7);
-
-ALTER TABLE ONLY virtual_registries_packages_maven_cache_entries ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_08 FOR VALUES WITH (modulus 16, remainder 8);
-
-ALTER TABLE ONLY virtual_registries_packages_maven_cache_entries ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_09 FOR VALUES WITH (modulus 16, remainder 9);
-
-ALTER TABLE ONLY virtual_registries_packages_maven_cache_entries ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_10 FOR VALUES WITH (modulus 16, remainder 10);
-
-ALTER TABLE ONLY virtual_registries_packages_maven_cache_entries ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_11 FOR VALUES WITH (modulus 16, remainder 11);
-
-ALTER TABLE ONLY virtual_registries_packages_maven_cache_entries ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_12 FOR VALUES WITH (modulus 16, remainder 12);
-
-ALTER TABLE ONLY virtual_registries_packages_maven_cache_entries ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_13 FOR VALUES WITH (modulus 16, remainder 13);
-
-ALTER TABLE ONLY virtual_registries_packages_maven_cache_entries ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_14 FOR VALUES WITH (modulus 16, remainder 14);
-
-ALTER TABLE ONLY virtual_registries_packages_maven_cache_entries ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_15 FOR VALUES WITH (modulus 16, remainder 15);
 
 ALTER TABLE ONLY virtual_registries_packages_maven_cache_local_entries ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_local_entries_00 FOR VALUES WITH (modulus 16, remainder 0);
 
@@ -36243,8 +38235,6 @@ ALTER TABLE ONLY activation_metrics ALTER COLUMN id SET DEFAULT nextval('activat
 
 ALTER TABLE ONLY activity_pub_releases_subscriptions ALTER COLUMN id SET DEFAULT nextval('activity_pub_releases_subscriptions_id_seq'::regclass);
 
-ALTER TABLE ONLY admin_roles ALTER COLUMN id SET DEFAULT nextval('admin_roles_id_seq'::regclass);
-
 ALTER TABLE ONLY agent_activity_events ALTER COLUMN id SET DEFAULT nextval('agent_activity_events_id_seq'::regclass);
 
 ALTER TABLE ONLY agent_group_authorizations ALTER COLUMN id SET DEFAULT nextval('agent_group_authorizations_id_seq'::regclass);
@@ -36269,6 +38259,10 @@ ALTER TABLE ONLY ai_agent_identities ALTER COLUMN id SET DEFAULT nextval('ai_age
 
 ALTER TABLE ONLY ai_audit_events ALTER COLUMN id SET DEFAULT nextval('ai_audit_events_id_seq'::regclass);
 
+ALTER TABLE ONLY ai_catalog_external_mcp_server_tools ALTER COLUMN id SET DEFAULT nextval('ai_catalog_external_mcp_server_tools_id_seq'::regclass);
+
+ALTER TABLE ONLY ai_catalog_item_consumer_variables ALTER COLUMN id SET DEFAULT nextval('ai_catalog_item_consumer_variables_id_seq'::regclass);
+
 ALTER TABLE ONLY ai_catalog_item_consumers ALTER COLUMN id SET DEFAULT nextval('ai_catalog_item_consumers_id_seq'::regclass);
 
 ALTER TABLE ONLY ai_catalog_item_stars ALTER COLUMN id SET DEFAULT nextval('ai_catalog_item_stars_id_seq'::regclass);
@@ -36285,17 +38279,33 @@ ALTER TABLE ONLY ai_catalog_mcp_servers ALTER COLUMN id SET DEFAULT nextval('ai_
 
 ALTER TABLE ONLY ai_catalog_mcp_servers_users ALTER COLUMN id SET DEFAULT nextval('ai_catalog_mcp_servers_users_id_seq'::regclass);
 
+ALTER TABLE ONLY ai_compliance_anthropic_integrations ALTER COLUMN id SET DEFAULT nextval('ai_compliance_anthropic_integrations_id_seq'::regclass);
+
+ALTER TABLE ONLY ai_compliance_anthropic_sessions ALTER COLUMN id SET DEFAULT nextval('ai_compliance_anthropic_sessions_id_seq'::regclass);
+
 ALTER TABLE ONLY ai_conversation_messages ALTER COLUMN id SET DEFAULT nextval('ai_conversation_messages_id_seq'::regclass);
 
 ALTER TABLE ONLY ai_conversation_threads ALTER COLUMN id SET DEFAULT nextval('ai_conversation_threads_id_seq'::regclass);
 
-ALTER TABLE ONLY ai_events_counts ALTER COLUMN id SET DEFAULT nextval('ai_events_counts_id_seq'::regclass);
-
 ALTER TABLE ONLY ai_feature_settings ALTER COLUMN id SET DEFAULT nextval('ai_feature_settings_id_seq'::regclass);
+
+ALTER TABLE ONLY ai_flow_schedule_runs ALTER COLUMN id SET DEFAULT nextval('ai_flow_schedule_runs_id_seq'::regclass);
+
+ALTER TABLE ONLY ai_flow_schedules ALTER COLUMN id SET DEFAULT nextval('ai_flow_schedules_id_seq'::regclass);
 
 ALTER TABLE ONLY ai_flow_triggers ALTER COLUMN id SET DEFAULT nextval('ai_flow_triggers_id_seq'::regclass);
 
+ALTER TABLE ONLY ai_governance_sessions ALTER COLUMN id SET DEFAULT nextval('ai_governance_sessions_id_seq'::regclass);
+
+ALTER TABLE ONLY ai_group_allowed_oauth_applications ALTER COLUMN id SET DEFAULT nextval('ai_group_allowed_oauth_applications_id_seq'::regclass);
+
+ALTER TABLE ONLY ai_group_oauth_app_disabled_users ALTER COLUMN id SET DEFAULT nextval('ai_group_oauth_app_disabled_users_id_seq'::regclass);
+
 ALTER TABLE ONLY ai_instance_accessible_entity_rules ALTER COLUMN id SET DEFAULT nextval('ai_instance_accessible_entity_rules_id_seq'::regclass);
+
+ALTER TABLE ONLY ai_model_boundaries ALTER COLUMN id SET DEFAULT nextval('ai_model_boundaries_id_seq'::regclass);
+
+ALTER TABLE ONLY ai_model_instance_boundaries ALTER COLUMN id SET DEFAULT nextval('ai_model_instance_boundaries_id_seq'::regclass);
 
 ALTER TABLE ONLY ai_namespace_feature_access_rules ALTER COLUMN id SET DEFAULT nextval('ai_namespace_feature_access_rules_id_seq'::regclass);
 
@@ -36304,6 +38314,12 @@ ALTER TABLE ONLY ai_namespace_feature_settings ALTER COLUMN id SET DEFAULT nextv
 ALTER TABLE ONLY ai_self_hosted_models ALTER COLUMN id SET DEFAULT nextval('ai_self_hosted_models_id_seq'::regclass);
 
 ALTER TABLE ONLY ai_settings ALTER COLUMN id SET DEFAULT nextval('ai_settings_id_seq'::regclass);
+
+ALTER TABLE ONLY ai_software_factory_runs ALTER COLUMN id SET DEFAULT nextval('ai_software_factory_runs_id_seq'::regclass);
+
+ALTER TABLE ONLY ai_suggested_reviewers ALTER COLUMN id SET DEFAULT nextval('ai_suggested_reviewers_id_seq'::regclass);
+
+ALTER TABLE ONLY ai_token_daily_usages ALTER COLUMN id SET DEFAULT nextval('ai_token_daily_usages_id_seq'::regclass);
 
 ALTER TABLE ONLY ai_tool_rules ALTER COLUMN id SET DEFAULT nextval('ai_tool_rules_id_seq'::regclass);
 
@@ -36387,6 +38403,10 @@ ALTER TABLE ONLY approvals ALTER COLUMN id SET DEFAULT nextval('approvals_id_seq
 
 ALTER TABLE ONLY arkose_sessions ALTER COLUMN id SET DEFAULT nextval('arkose_sessions_id_seq'::regclass);
 
+ALTER TABLE ONLY artifact_registry_connected_usage_bounds ALTER COLUMN id SET DEFAULT nextval('artifact_registry_connected_usage_bounds_id_seq'::regclass);
+
+ALTER TABLE ONLY artifact_registry_namespace_mappings ALTER COLUMN id SET DEFAULT nextval('artifact_registry_namespace_mappings_id_seq'::regclass);
+
 ALTER TABLE ONLY ascp_component_dependencies ALTER COLUMN id SET DEFAULT nextval('ascp_component_dependencies_id_seq'::regclass);
 
 ALTER TABLE ONLY ascp_components ALTER COLUMN id SET DEFAULT nextval('ascp_components_id_seq'::regclass);
@@ -36435,6 +38455,8 @@ ALTER TABLE ONLY audit_events_streaming_instance_namespace_filters ALTER COLUMN 
 
 ALTER TABLE ONLY authentication_events ALTER COLUMN id SET DEFAULT nextval('authentication_events_id_seq'::regclass);
 
+ALTER TABLE ONLY authz_refresh_events ALTER COLUMN id SET DEFAULT nextval('authz_refresh_events_id_seq'::regclass);
+
 ALTER TABLE ONLY automation_rules ALTER COLUMN id SET DEFAULT nextval('automation_rules_id_seq'::regclass);
 
 ALTER TABLE ONLY award_emoji ALTER COLUMN id SET DEFAULT nextval('award_emoji_id_seq'::regclass);
@@ -36450,6 +38472,12 @@ ALTER TABLE ONLY batched_background_migration_job_transition_logs ALTER COLUMN i
 ALTER TABLE ONLY batched_background_migration_jobs ALTER COLUMN id SET DEFAULT nextval('batched_background_migration_jobs_id_seq'::regclass);
 
 ALTER TABLE ONLY batched_background_migrations ALTER COLUMN id SET DEFAULT nextval('batched_background_migrations_id_seq'::regclass);
+
+ALTER TABLE ONLY billable_usage_daily_namespace_aggregates ALTER COLUMN id SET DEFAULT nextval('billable_usage_daily_namespace_aggregates_id_seq'::regclass);
+
+ALTER TABLE ONLY billable_usage_daily_totals ALTER COLUMN id SET DEFAULT nextval('billable_usage_daily_totals_id_seq'::regclass);
+
+ALTER TABLE ONLY billable_usage_export_logs ALTER COLUMN id SET DEFAULT nextval('billable_usage_export_logs_id_seq'::regclass);
 
 ALTER TABLE ONLY board_assignees ALTER COLUMN id SET DEFAULT nextval('board_assignees_id_seq'::regclass);
 
@@ -36533,11 +38561,17 @@ ALTER TABLE ONLY cd_environment_driver_bindings ALTER COLUMN id SET DEFAULT next
 
 ALTER TABLE ONLY cd_environments ALTER COLUMN id SET DEFAULT nextval('cd_environments_id_seq'::regclass);
 
+ALTER TABLE ONLY cd_rollout_channel_tokens ALTER COLUMN id SET DEFAULT nextval('cd_rollout_channel_tokens_id_seq'::regclass);
+
 ALTER TABLE ONLY cd_rollout_environments ALTER COLUMN id SET DEFAULT nextval('cd_rollout_environments_id_seq'::regclass);
+
+ALTER TABLE ONLY cd_rollout_incoming_events ALTER COLUMN id SET DEFAULT nextval('cd_rollout_incoming_events_id_seq'::regclass);
 
 ALTER TABLE ONLY cd_rollout_steps ALTER COLUMN id SET DEFAULT nextval('cd_rollout_steps_id_seq'::regclass);
 
 ALTER TABLE ONLY cd_rollout_transitions ALTER COLUMN id SET DEFAULT nextval('cd_rollout_transitions_id_seq'::regclass);
+
+ALTER TABLE ONLY cd_rollout_workflow_tokens ALTER COLUMN id SET DEFAULT nextval('cd_rollout_workflow_tokens_id_seq'::regclass);
 
 ALTER TABLE ONLY cd_rollouts ALTER COLUMN id SET DEFAULT nextval('cd_rollouts_id_seq'::regclass);
 
@@ -36636,6 +38670,10 @@ ALTER TABLE ONLY ci_sources_pipelines ALTER COLUMN id SET DEFAULT nextval('ci_so
 ALTER TABLE ONLY ci_sources_projects ALTER COLUMN id SET DEFAULT nextval('ci_sources_projects_id_seq'::regclass);
 
 ALTER TABLE ONLY ci_subscriptions_projects ALTER COLUMN id SET DEFAULT nextval('ci_subscriptions_projects_id_seq'::regclass);
+
+ALTER TABLE ONLY ci_test_balancing_job_groups ALTER COLUMN id SET DEFAULT nextval('ci_test_balancing_job_groups_id_seq'::regclass);
+
+ALTER TABLE ONLY ci_test_balancing_test_splits ALTER COLUMN id SET DEFAULT nextval('ci_test_balancing_test_splits_id_seq'::regclass);
 
 ALTER TABLE ONLY ci_triggers ALTER COLUMN id SET DEFAULT nextval('ci_triggers_id_seq'::regclass);
 
@@ -36745,7 +38783,17 @@ ALTER TABLE ONLY dast_sites ALTER COLUMN id SET DEFAULT nextval('dast_sites_id_s
 
 ALTER TABLE ONLY dependency_firewall_activity_stats ALTER COLUMN id SET DEFAULT nextval('dependency_firewall_activity_stats_id_seq'::regclass);
 
+ALTER TABLE ONLY dependency_firewall_enforcement_periods ALTER COLUMN id SET DEFAULT nextval('dependency_firewall_enforcement_periods_id_seq'::regclass);
+
+ALTER TABLE ONLY dependency_firewall_monitored_packages ALTER COLUMN id SET DEFAULT nextval('dependency_firewall_monitored_packages_id_seq'::regclass);
+
+ALTER TABLE ONLY dependency_firewall_namespace_monitor_stats ALTER COLUMN id SET DEFAULT nextval('dependency_firewall_namespace_monitor_stats_id_seq'::regclass);
+
+ALTER TABLE ONLY dependency_firewall_namespace_prevented_stats ALTER COLUMN id SET DEFAULT nextval('dependency_firewall_namespace_prevented_stats_id_seq'::regclass);
+
 ALTER TABLE ONLY dependency_firewall_policy_rules ALTER COLUMN id SET DEFAULT nextval('dependency_firewall_policy_rules_id_seq'::regclass);
+
+ALTER TABLE ONLY dependency_firewall_prevented_packages ALTER COLUMN id SET DEFAULT nextval('dependency_firewall_prevented_packages_id_seq'::regclass);
 
 ALTER TABLE ONLY dependency_list_export_part_upload_states ALTER COLUMN id SET DEFAULT nextval('dependency_list_export_part_upload_states_id_seq'::regclass);
 
@@ -36754,6 +38802,10 @@ ALTER TABLE ONLY dependency_list_export_parts ALTER COLUMN id SET DEFAULT nextva
 ALTER TABLE ONLY dependency_list_export_upload_states ALTER COLUMN id SET DEFAULT nextval('dependency_list_export_upload_states_id_seq'::regclass);
 
 ALTER TABLE ONLY dependency_list_exports ALTER COLUMN id SET DEFAULT nextval('dependency_list_exports_id_seq'::regclass);
+
+ALTER TABLE ONLY dependency_management_remediation_dismissals ALTER COLUMN id SET DEFAULT nextval('dependency_management_remediation_dismissals_id_seq'::regclass);
+
+ALTER TABLE ONLY dependency_management_remediations ALTER COLUMN id SET DEFAULT nextval('dependency_management_remediations_id_seq'::regclass);
 
 ALTER TABLE ONLY dependency_proxy_blobs ALTER COLUMN id SET DEFAULT nextval('dependency_proxy_blobs_id_seq'::regclass);
 
@@ -36799,11 +38851,21 @@ ALTER TABLE ONLY dora_performance_scores ALTER COLUMN id SET DEFAULT nextval('do
 
 ALTER TABLE ONLY draft_notes ALTER COLUMN id SET DEFAULT nextval('draft_notes_id_seq'::regclass);
 
+ALTER TABLE ONLY duo_agent_platform_functional_verification_runs ALTER COLUMN id SET DEFAULT nextval('duo_agent_platform_functional_verification_runs_id_seq'::regclass);
+
 ALTER TABLE ONLY duo_workflow_session_artifacts ALTER COLUMN id SET DEFAULT nextval('duo_workflow_session_artifacts_id_seq'::regclass);
 
 ALTER TABLE ONLY duo_workflows_checkpoint_writes ALTER COLUMN id SET DEFAULT nextval('duo_workflows_checkpoint_writes_id_seq'::regclass);
 
 ALTER TABLE ONLY duo_workflows_events ALTER COLUMN id SET DEFAULT nextval('duo_workflows_events_id_seq'::regclass);
+
+ALTER TABLE ONLY duo_workflows_session_capsules ALTER COLUMN id SET DEFAULT nextval('duo_workflows_session_capsules_id_seq'::regclass);
+
+ALTER TABLE ONLY duo_workflows_session_file_states ALTER COLUMN id SET DEFAULT nextval('duo_workflows_session_file_states_id_seq'::regclass);
+
+ALTER TABLE ONLY duo_workflows_session_files ALTER COLUMN id SET DEFAULT nextval('duo_workflows_session_files_id_seq'::regclass);
+
+ALTER TABLE ONLY duo_workflows_workflow_activity_events ALTER COLUMN id SET DEFAULT nextval('duo_workflows_workflow_activity_events_id_seq'::regclass);
 
 ALTER TABLE ONLY duo_workflows_workflow_merge_requests ALTER COLUMN id SET DEFAULT nextval('duo_workflows_workflow_merge_requests_id_seq'::regclass);
 
@@ -36812,6 +38874,8 @@ ALTER TABLE ONLY duo_workflows_workflow_notes ALTER COLUMN id SET DEFAULT nextva
 ALTER TABLE ONLY duo_workflows_workflow_pipelines ALTER COLUMN id SET DEFAULT nextval('duo_workflows_workflow_pipelines_id_seq'::regclass);
 
 ALTER TABLE ONLY duo_workflows_workflow_work_items ALTER COLUMN id SET DEFAULT nextval('duo_workflows_workflow_work_items_id_seq'::regclass);
+
+ALTER TABLE ONLY duo_workflows_workflow_workflows ALTER COLUMN id SET DEFAULT nextval('duo_workflows_workflow_workflows_id_seq'::regclass);
 
 ALTER TABLE ONLY duo_workflows_workflows ALTER COLUMN id SET DEFAULT nextval('duo_workflows_workflows_id_seq'::regclass);
 
@@ -36829,9 +38893,11 @@ ALTER TABLE ONLY elastic_reindexing_tasks ALTER COLUMN id SET DEFAULT nextval('e
 
 ALTER TABLE ONLY emails ALTER COLUMN id SET DEFAULT nextval('emails_id_seq'::regclass);
 
-ALTER TABLE ONLY enabled_foundational_flow_check_results ALTER COLUMN id SET DEFAULT nextval('enabled_foundational_flow_check_results_id_seq'::regclass);
-
 ALTER TABLE ONLY enabled_foundational_flows ALTER COLUMN id SET DEFAULT nextval('enabled_foundational_flows_id_seq'::regclass);
+
+ALTER TABLE ONLY encryption_key_rotation_tables ALTER COLUMN id SET DEFAULT nextval('encryption_key_rotation_tables_id_seq'::regclass);
+
+ALTER TABLE ONLY encryption_key_rotations ALTER COLUMN id SET DEFAULT nextval('encryption_key_rotations_id_seq'::regclass);
 
 ALTER TABLE ONLY environments ALTER COLUMN id SET DEFAULT nextval('environments_id_seq'::regclass);
 
@@ -36851,8 +38917,6 @@ ALTER TABLE ONLY events ALTER COLUMN id SET DEFAULT nextval('events_id_seq'::reg
 
 ALTER TABLE ONLY evidences ALTER COLUMN id SET DEFAULT nextval('evidences_id_seq'::regclass);
 
-ALTER TABLE ONLY excluded_merge_requests ALTER COLUMN id SET DEFAULT nextval('excluded_merge_requests_id_seq'::regclass);
-
 ALTER TABLE ONLY external_approval_rules ALTER COLUMN id SET DEFAULT nextval('external_approval_rules_id_seq'::regclass);
 
 ALTER TABLE ONLY external_pull_requests ALTER COLUMN id SET DEFAULT nextval('external_pull_requests_id_seq'::regclass);
@@ -36868,6 +38932,8 @@ ALTER TABLE ONLY features ALTER COLUMN id SET DEFAULT nextval('features_id_seq':
 ALTER TABLE ONLY fork_network_members ALTER COLUMN id SET DEFAULT nextval('fork_network_members_id_seq'::regclass);
 
 ALTER TABLE ONLY fork_networks ALTER COLUMN id SET DEFAULT nextval('fork_networks_id_seq'::regclass);
+
+ALTER TABLE ONLY foundational_flow_opt_outs ALTER COLUMN id SET DEFAULT nextval('foundational_flow_opt_outs_id_seq'::regclass);
 
 ALTER TABLE ONLY geo_cache_invalidation_events ALTER COLUMN id SET DEFAULT nextval('geo_cache_invalidation_events_id_seq'::regclass);
 
@@ -36894,6 +38960,10 @@ ALTER TABLE ONLY gitlab_subscriptions ALTER COLUMN id SET DEFAULT nextval('gitla
 ALTER TABLE ONLY govern_policies ALTER COLUMN id SET DEFAULT nextval('govern_policies_id_seq'::regclass);
 
 ALTER TABLE ONLY govern_policy_enforcements ALTER COLUMN id SET DEFAULT nextval('govern_policy_enforcements_id_seq'::regclass);
+
+ALTER TABLE ONLY govern_policy_evaluations ALTER COLUMN id SET DEFAULT nextval('govern_policy_evaluations_id_seq'::regclass);
+
+ALTER TABLE ONLY govern_policy_violations ALTER COLUMN id SET DEFAULT nextval('govern_policy_violations_id_seq'::regclass);
 
 ALTER TABLE ONLY gpg_key_subkeys ALTER COLUMN id SET DEFAULT nextval('gpg_key_subkeys_id_seq'::regclass);
 
@@ -36965,6 +39035,16 @@ ALTER TABLE ONLY import_source_user_placeholder_references ALTER COLUMN id SET D
 
 ALTER TABLE ONLY import_source_users ALTER COLUMN id SET DEFAULT nextval('import_source_users_id_seq'::regclass);
 
+ALTER TABLE ONLY import_sync_attachment_uploads ALTER COLUMN id SET DEFAULT nextval('import_sync_attachment_uploads_id_seq'::regclass);
+
+ALTER TABLE ONLY import_sync_external_objects ALTER COLUMN id SET DEFAULT nextval('import_sync_external_objects_id_seq'::regclass);
+
+ALTER TABLE ONLY import_sync_repositories ALTER COLUMN id SET DEFAULT nextval('import_sync_repositories_id_seq'::regclass);
+
+ALTER TABLE ONLY import_sync_repository_states ALTER COLUMN id SET DEFAULT nextval('import_sync_repository_states_id_seq'::regclass);
+
+ALTER TABLE ONLY import_user_credentials ALTER COLUMN id SET DEFAULT nextval('import_user_credentials_id_seq'::regclass);
+
 ALTER TABLE ONLY incident_management_escalation_policies ALTER COLUMN id SET DEFAULT nextval('incident_management_escalation_policies_id_seq'::regclass);
 
 ALTER TABLE ONLY incident_management_escalation_rules ALTER COLUMN id SET DEFAULT nextval('incident_management_escalation_rules_id_seq'::regclass);
@@ -36996,6 +39076,8 @@ ALTER TABLE ONLY insights ALTER COLUMN id SET DEFAULT nextval('insights_id_seq':
 ALTER TABLE ONLY instance_audit_events_streaming_headers ALTER COLUMN id SET DEFAULT nextval('instance_audit_events_streaming_headers_id_seq'::regclass);
 
 ALTER TABLE ONLY instance_model_selection_feature_settings ALTER COLUMN id SET DEFAULT nextval('instance_model_selection_feature_settings_id_seq'::regclass);
+
+ALTER TABLE ONLY instance_ssh_certificates ALTER COLUMN id SET DEFAULT nextval('instance_ssh_certificates_id_seq'::regclass);
 
 ALTER TABLE ONLY integrations ALTER COLUMN id SET DEFAULT nextval('integrations_id_seq'::regclass);
 
@@ -37081,6 +39163,8 @@ ALTER TABLE ONLY members ALTER COLUMN id SET DEFAULT nextval('members_id_seq'::r
 
 ALTER TABLE ONLY members_deletion_schedules ALTER COLUMN id SET DEFAULT nextval('members_deletion_schedules_id_seq'::regclass);
 
+ALTER TABLE ONLY merge_request_agent_attributions ALTER COLUMN id SET DEFAULT nextval('merge_request_agent_attributions_id_seq'::regclass);
+
 ALTER TABLE ONLY merge_request_assignees ALTER COLUMN id SET DEFAULT nextval('merge_request_assignees_id_seq'::regclass);
 
 ALTER TABLE ONLY merge_request_assignment_events ALTER COLUMN id SET DEFAULT nextval('merge_request_assignment_events_id_seq'::regclass);
@@ -37131,9 +39215,15 @@ ALTER TABLE ONLY merge_requests_closing_issues ALTER COLUMN id SET DEFAULT nextv
 
 ALTER TABLE ONLY merge_requests_compliance_violations ALTER COLUMN id SET DEFAULT nextval('merge_requests_compliance_violations_id_seq'::regclass);
 
+ALTER TABLE ONLY merge_requests_risk_assessments ALTER COLUMN id SET DEFAULT nextval('merge_requests_risk_assessments_id_seq'::regclass);
+
+ALTER TABLE ONLY merge_requests_risk_outcomes ALTER COLUMN id SET DEFAULT nextval('merge_requests_risk_outcomes_id_seq'::regclass);
+
 ALTER TABLE ONLY merge_trains ALTER COLUMN id SET DEFAULT nextval('merge_trains_id_seq'::regclass);
 
 ALTER TABLE ONLY milestones ALTER COLUMN id SET DEFAULT nextval('milestones_id_seq'::regclass);
+
+ALTER TABLE ONLY ml_candidate_latest_metrics ALTER COLUMN id SET DEFAULT nextval('ml_candidate_latest_metrics_id_seq'::regclass);
 
 ALTER TABLE ONLY ml_candidate_metadata ALTER COLUMN id SET DEFAULT nextval('ml_candidate_metadata_id_seq'::regclass);
 
@@ -37158,6 +39248,8 @@ ALTER TABLE ONLY ml_models ALTER COLUMN id SET DEFAULT nextval('ml_models_id_seq
 ALTER TABLE ONLY mobile_device_push_subscriptions ALTER COLUMN id SET DEFAULT nextval('mobile_device_push_subscriptions_id_seq'::regclass);
 
 ALTER TABLE ONLY namespace_admin_notes ALTER COLUMN id SET DEFAULT nextval('namespace_admin_notes_id_seq'::regclass);
+
+ALTER TABLE ONLY namespace_ai_user_memories ALTER COLUMN id SET DEFAULT nextval('namespace_ai_user_memories_id_seq'::regclass);
 
 ALTER TABLE ONLY namespace_bans ALTER COLUMN id SET DEFAULT nextval('namespace_bans_id_seq'::regclass);
 
@@ -37199,7 +39291,13 @@ ALTER TABLE ONLY oauth_access_grants ALTER COLUMN id SET DEFAULT nextval('oauth_
 
 ALTER TABLE ONLY oauth_access_tokens ALTER COLUMN id SET DEFAULT nextval('oauth_access_tokens_id_seq'::regclass);
 
+ALTER TABLE ONLY oauth_application_granular_scopes ALTER COLUMN id SET DEFAULT nextval('oauth_application_granular_scopes_id_seq'::regclass);
+
 ALTER TABLE ONLY oauth_applications ALTER COLUMN id SET DEFAULT nextval('oauth_applications_id_seq'::regclass);
+
+ALTER TABLE ONLY oauth_consent_grant_granular_scopes ALTER COLUMN id SET DEFAULT nextval('oauth_consent_grant_granular_scopes_id_seq'::regclass);
+
+ALTER TABLE ONLY oauth_consent_grants ALTER COLUMN id SET DEFAULT nextval('oauth_consent_grants_id_seq'::regclass);
 
 ALTER TABLE ONLY oauth_consents ALTER COLUMN id SET DEFAULT nextval('oauth_consents_id_seq'::regclass);
 
@@ -37213,9 +39311,9 @@ ALTER TABLE ONLY observability_logs_issues_connections ALTER COLUMN id SET DEFAU
 
 ALTER TABLE ONLY observability_metrics_issues_connections ALTER COLUMN id SET DEFAULT nextval('observability_metrics_issues_connections_id_seq'::regclass);
 
-ALTER TABLE ONLY observability_traces_issues_connections ALTER COLUMN id SET DEFAULT nextval('observability_traces_issues_connections_id_seq'::regclass);
+ALTER TABLE ONLY observability_project_o11y_settings ALTER COLUMN id SET DEFAULT nextval('observability_project_o11y_settings_id_seq'::regclass);
 
-ALTER TABLE ONLY onboarding_progresses ALTER COLUMN id SET DEFAULT nextval('onboarding_progresses_id_seq'::regclass);
+ALTER TABLE ONLY observability_traces_issues_connections ALTER COLUMN id SET DEFAULT nextval('observability_traces_issues_connections_id_seq'::regclass);
 
 ALTER TABLE ONLY operations_feature_flags ALTER COLUMN id SET DEFAULT nextval('operations_feature_flags_id_seq'::regclass);
 
@@ -37231,15 +39329,23 @@ ALTER TABLE ONLY operations_strategies_user_lists ALTER COLUMN id SET DEFAULT ne
 
 ALTER TABLE ONLY operations_user_lists ALTER COLUMN id SET DEFAULT nextval('operations_user_lists_id_seq'::regclass);
 
+ALTER TABLE ONLY organization_ai_user_memories ALTER COLUMN id SET DEFAULT nextval('organization_ai_user_memories_id_seq'::regclass);
+
 ALTER TABLE ONLY organization_cluster_agent_mappings ALTER COLUMN id SET DEFAULT nextval('organization_cluster_agent_mappings_id_seq'::regclass);
 
 ALTER TABLE ONLY organization_detail_upload_states ALTER COLUMN id SET DEFAULT nextval('organization_detail_upload_states_id_seq'::regclass);
 
 ALTER TABLE ONLY organization_foundational_agent_statuses ALTER COLUMN id SET DEFAULT nextval('organization_foundational_agent_statuses_id_seq'::regclass);
 
+ALTER TABLE ONLY organization_gitlab_subscriptions ALTER COLUMN id SET DEFAULT nextval('organization_gitlab_subscriptions_id_seq'::regclass);
+
 ALTER TABLE ONLY organization_isolations ALTER COLUMN id SET DEFAULT nextval('organization_isolations_id_seq'::regclass);
 
+ALTER TABLE ONLY organization_linked_groups ALTER COLUMN id SET DEFAULT nextval('organization_linked_groups_id_seq'::regclass);
+
 ALTER TABLE ONLY organization_push_rules ALTER COLUMN id SET DEFAULT nextval('organization_push_rules_id_seq'::regclass);
+
+ALTER TABLE ONLY organization_teams ALTER COLUMN id SET DEFAULT nextval('organization_teams_id_seq'::regclass);
 
 ALTER TABLE ONLY organization_user_details ALTER COLUMN id SET DEFAULT nextval('organization_user_details_id_seq'::regclass);
 
@@ -37250,6 +39356,10 @@ ALTER TABLE ONLY organizations ALTER COLUMN id SET DEFAULT nextval('organization
 ALTER TABLE ONLY p_ai_active_context_code_enabled_namespaces ALTER COLUMN id SET DEFAULT nextval('p_ai_active_context_code_enabled_namespaces_id_seq'::regclass);
 
 ALTER TABLE ONLY p_ai_active_context_code_repositories ALTER COLUMN id SET DEFAULT nextval('p_ai_active_context_code_repositories_id_seq'::regclass);
+
+ALTER TABLE ONLY p_ai_project_memories ALTER COLUMN id SET DEFAULT nextval('p_ai_project_memories_id_seq'::regclass);
+
+ALTER TABLE ONLY p_ai_suggested_reviewers ALTER COLUMN id SET DEFAULT nextval('p_ai_suggested_reviewers_id_seq'::regclass);
 
 ALTER TABLE ONLY p_batched_git_ref_updates_deletions ALTER COLUMN id SET DEFAULT nextval('p_batched_git_ref_updates_deletions_id_seq'::regclass);
 
@@ -37270,6 +39380,8 @@ ALTER TABLE ONLY p_ci_workload_variable_inclusions ALTER COLUMN id SET DEFAULT n
 ALTER TABLE ONLY p_ci_workloads ALTER COLUMN id SET DEFAULT nextval('p_ci_workloads_id_seq'::regclass);
 
 ALTER TABLE ONLY p_generated_ref_commits ALTER COLUMN id SET DEFAULT nextval('p_generated_ref_commits_id_seq'::regclass);
+
+ALTER TABLE ONLY p_merge_requests_risk_assessments ALTER COLUMN id SET DEFAULT nextval('p_merge_requests_risk_assessments_id_seq'::regclass);
 
 ALTER TABLE ONLY packages_build_infos ALTER COLUMN id SET DEFAULT nextval('packages_build_infos_id_seq'::regclass);
 
@@ -37377,11 +39489,11 @@ ALTER TABLE ONLY pm_malware_advisories ALTER COLUMN id SET DEFAULT nextval('pm_m
 
 ALTER TABLE ONLY pm_malware_affected_packages ALTER COLUMN id SET DEFAULT nextval('pm_malware_affected_packages_id_seq'::regclass);
 
-ALTER TABLE ONLY pm_package_version_licenses ALTER COLUMN id SET DEFAULT nextval('pm_package_version_licenses_id_seq'::regclass);
-
-ALTER TABLE ONLY pm_package_versions ALTER COLUMN id SET DEFAULT nextval('pm_package_versions_id_seq'::regclass);
-
 ALTER TABLE ONLY pm_packages ALTER COLUMN id SET DEFAULT nextval('pm_packages_id_seq'::regclass);
+
+ALTER TABLE ONLY pm_published_versions ALTER COLUMN id SET DEFAULT nextval('pm_published_versions_id_seq'::regclass);
+
+ALTER TABLE ONLY pm_snapshot_years ALTER COLUMN id SET DEFAULT nextval('pm_snapshot_years_id_seq'::regclass);
 
 ALTER TABLE ONLY pool_repositories ALTER COLUMN id SET DEFAULT nextval('pool_repositories_id_seq'::regclass);
 
@@ -37396,6 +39508,8 @@ ALTER TABLE ONLY postgres_reindex_queued_actions ALTER COLUMN id SET DEFAULT nex
 ALTER TABLE ONLY programming_languages ALTER COLUMN id SET DEFAULT nextval('programming_languages_id_seq'::regclass);
 
 ALTER TABLE ONLY project_aliases ALTER COLUMN id SET DEFAULT nextval('project_aliases_id_seq'::regclass);
+
+ALTER TABLE ONLY project_authorization_reverifications ALTER COLUMN id SET DEFAULT nextval('project_authorization_reverifications_id_seq'::regclass);
 
 ALTER TABLE ONLY project_auto_devops ALTER COLUMN id SET DEFAULT nextval('project_auto_devops_id_seq'::regclass);
 
@@ -37434,8 +39548,6 @@ ALTER TABLE ONLY project_import_data ALTER COLUMN id SET DEFAULT nextval('projec
 ALTER TABLE ONLY project_import_export_relation_export_upload_upload_states ALTER COLUMN id SET DEFAULT nextval('project_import_export_relation_export_upload_upload_stat_id_seq'::regclass);
 
 ALTER TABLE ONLY project_mirror_data ALTER COLUMN id SET DEFAULT nextval('project_mirror_data_id_seq'::regclass);
-
-ALTER TABLE ONLY project_push_rules ALTER COLUMN id SET DEFAULT nextval('project_push_rules_id_seq'::regclass);
 
 ALTER TABLE ONLY project_relation_export_uploads ALTER COLUMN id SET DEFAULT nextval('project_relation_export_uploads_id_seq'::regclass);
 
@@ -37589,6 +39701,10 @@ ALTER TABLE ONLY secrets_management_recovery_keys ALTER COLUMN id SET DEFAULT ne
 
 ALTER TABLE ONLY secrets_manager_namespace_enrollments ALTER COLUMN id SET DEFAULT nextval('secrets_manager_namespace_enrollments_id_seq'::regclass);
 
+ALTER TABLE ONLY secrets_manager_variable_migration_items ALTER COLUMN id SET DEFAULT nextval('secrets_manager_variable_migration_items_id_seq'::regclass);
+
+ALTER TABLE ONLY secrets_manager_variable_migration_runs ALTER COLUMN id SET DEFAULT nextval('secrets_manager_variable_migration_runs_id_seq'::regclass);
+
 ALTER TABLE ONLY security_attributes ALTER COLUMN id SET DEFAULT nextval('security_attributes_id_seq'::regclass);
 
 ALTER TABLE ONLY security_categories ALTER COLUMN id SET DEFAULT nextval('security_categories_id_seq'::regclass);
@@ -37651,6 +39767,8 @@ ALTER TABLE ONLY slack_integrations ALTER COLUMN id SET DEFAULT nextval('slack_i
 
 ALTER TABLE ONLY slack_integrations_scopes ALTER COLUMN id SET DEFAULT nextval('slack_integrations_scopes_id_seq'::regclass);
 
+ALTER TABLE ONLY slack_workspaces ALTER COLUMN id SET DEFAULT nextval('slack_workspaces_id_seq'::regclass);
+
 ALTER TABLE ONLY slsa_attestations ALTER COLUMN id SET DEFAULT nextval('slsa_attestations_id_seq'::regclass);
 
 ALTER TABLE ONLY smartcard_identities ALTER COLUMN id SET DEFAULT nextval('smartcard_identities_id_seq'::regclass);
@@ -37693,6 +39811,8 @@ ALTER TABLE ONLY suggestions ALTER COLUMN id SET DEFAULT nextval('suggestions_id
 
 ALTER TABLE ONLY supply_chain_attestation_states ALTER COLUMN id SET DEFAULT nextval('supply_chain_attestation_states_id_seq'::regclass);
 
+ALTER TABLE ONLY supply_chain_signing_certificates ALTER COLUMN id SET DEFAULT nextval('supply_chain_signing_certificates_id_seq'::regclass);
+
 ALTER TABLE ONLY system_access_group_microsoft_applications ALTER COLUMN id SET DEFAULT nextval('system_access_group_microsoft_applications_id_seq'::regclass);
 
 ALTER TABLE ONLY system_access_group_microsoft_graph_access_tokens ALTER COLUMN id SET DEFAULT nextval('system_access_group_microsoft_graph_access_tokens_id_seq'::regclass);
@@ -37713,12 +39833,6 @@ ALTER TABLE ONLY tags ALTER COLUMN id SET DEFAULT nextval('tags_id_seq'::regclas
 
 ALTER TABLE ONLY target_branch_rules ALTER COLUMN id SET DEFAULT nextval('target_branch_rules_id_seq'::regclass);
 
-ALTER TABLE ONLY targeted_message_dismissals ALTER COLUMN id SET DEFAULT nextval('targeted_message_dismissals_id_seq'::regclass);
-
-ALTER TABLE ONLY targeted_message_namespaces ALTER COLUMN id SET DEFAULT nextval('targeted_message_namespaces_id_seq'::regclass);
-
-ALTER TABLE ONLY targeted_messages ALTER COLUMN id SET DEFAULT nextval('targeted_messages_id_seq'::regclass);
-
 ALTER TABLE ONLY term_agreements ALTER COLUMN id SET DEFAULT nextval('term_agreements_id_seq'::regclass);
 
 ALTER TABLE ONLY terraform_state_protection_rules ALTER COLUMN id SET DEFAULT nextval('terraform_state_protection_rules_id_seq'::regclass);
@@ -37736,6 +39850,8 @@ ALTER TABLE ONLY timelogs ALTER COLUMN id SET DEFAULT nextval('timelogs_id_seq':
 ALTER TABLE ONLY todos ALTER COLUMN id SET DEFAULT nextval('todos_id_seq'::regclass);
 
 ALTER TABLE ONLY topics ALTER COLUMN id SET DEFAULT nextval('topics_id_seq'::regclass);
+
+ALTER TABLE ONLY trial_usages ALTER COLUMN id SET DEFAULT nextval('trial_usages_id_seq'::regclass);
 
 ALTER TABLE ONLY upcoming_reconciliations ALTER COLUMN id SET DEFAULT nextval('upcoming_reconciliations_id_seq'::regclass);
 
@@ -37845,6 +39961,8 @@ ALTER TABLE ONLY vulnerability_feedback ALTER COLUMN id SET DEFAULT nextval('vul
 
 ALTER TABLE ONLY vulnerability_finding_ascp_component_links ALTER COLUMN id SET DEFAULT nextval('vulnerability_finding_ascp_component_links_id_seq'::regclass);
 
+ALTER TABLE ONLY vulnerability_finding_custom_risk_scores ALTER COLUMN id SET DEFAULT nextval('vulnerability_finding_custom_risk_scores_id_seq'::regclass);
+
 ALTER TABLE ONLY vulnerability_finding_due_dates ALTER COLUMN id SET DEFAULT nextval('vulnerability_finding_due_dates_id_seq'::regclass);
 
 ALTER TABLE ONLY vulnerability_finding_evidences ALTER COLUMN id SET DEFAULT nextval('vulnerability_finding_evidences_id_seq'::regclass);
@@ -37907,6 +40025,8 @@ ALTER TABLE ONLY wiki_page_slugs ALTER COLUMN id SET DEFAULT nextval('wiki_page_
 
 ALTER TABLE ONLY wiki_repository_states ALTER COLUMN id SET DEFAULT nextval('wiki_repository_states_id_seq'::regclass);
 
+ALTER TABLE ONLY work_item_agent_plan_versions ALTER COLUMN id SET DEFAULT nextval('work_item_agent_plan_versions_id_seq'::regclass);
+
 ALTER TABLE ONLY work_item_current_statuses ALTER COLUMN id SET DEFAULT nextval('work_item_current_statuses_id_seq'::regclass);
 
 ALTER TABLE ONLY work_item_custom_lifecycle_statuses ALTER COLUMN id SET DEFAULT nextval('work_item_custom_lifecycle_statuses_id_seq'::regclass);
@@ -37920,6 +40040,10 @@ ALTER TABLE ONLY work_item_custom_statuses ALTER COLUMN id SET DEFAULT nextval('
 ALTER TABLE ONLY work_item_custom_types ALTER COLUMN id SET DEFAULT nextval('work_item_custom_types_id_seq'::regclass);
 
 ALTER TABLE ONLY work_item_date_field_values ALTER COLUMN id SET DEFAULT nextval('work_item_date_field_values_id_seq'::regclass);
+
+ALTER TABLE ONLY work_item_decision_options ALTER COLUMN id SET DEFAULT nextval('work_item_decision_options_id_seq'::regclass);
+
+ALTER TABLE ONLY work_item_decisions ALTER COLUMN id SET DEFAULT nextval('work_item_decisions_id_seq'::regclass);
 
 ALTER TABLE ONLY work_item_number_field_values ALTER COLUMN id SET DEFAULT nextval('work_item_number_field_values_id_seq'::regclass);
 
@@ -37940,6 +40064,16 @@ ALTER TABLE ONLY work_item_type_user_preferences ALTER COLUMN id SET DEFAULT nex
 ALTER TABLE ONLY work_item_type_visibilities ALTER COLUMN id SET DEFAULT nextval('work_item_type_visibilities_id_seq'::regclass);
 
 ALTER TABLE ONLY work_item_type_visibility_defaults ALTER COLUMN id SET DEFAULT nextval('work_item_type_visibility_defaults_id_seq'::regclass);
+
+ALTER TABLE ONLY workforce_hierarchies ALTER COLUMN id SET DEFAULT nextval('workforce_hierarchies_id_seq'::regclass);
+
+ALTER TABLE ONLY workforce_hierarchy_sync_defects ALTER COLUMN id SET DEFAULT nextval('workforce_hierarchy_sync_defects_id_seq'::regclass);
+
+ALTER TABLE ONLY workforce_people ALTER COLUMN id SET DEFAULT nextval('workforce_people_id_seq'::regclass);
+
+ALTER TABLE ONLY workforce_unit_memberships ALTER COLUMN id SET DEFAULT nextval('workforce_unit_memberships_id_seq'::regclass);
+
+ALTER TABLE ONLY workforce_units ALTER COLUMN id SET DEFAULT nextval('workforce_units_id_seq'::regclass);
 
 ALTER TABLE ONLY workspace_agentk_states ALTER COLUMN id SET DEFAULT nextval('workspace_agentk_states_id_seq'::regclass);
 
@@ -38467,18 +40601,6 @@ ALTER TABLE ONLY gitlab_partitions_static.namespace_descendants_30
 ALTER TABLE ONLY gitlab_partitions_static.namespace_descendants_31
     ADD CONSTRAINT namespace_descendants_31_pkey PRIMARY KEY (namespace_id);
 
-ALTER TABLE ONLY p_ci_builds_partition_overrides
-    ADD CONSTRAINT p_ci_builds_partition_overrides_pkey PRIMARY KEY (build_id);
-
-ALTER TABLE ONLY gitlab_partitions_static.p_ci_builds_partition_overrides_0
-    ADD CONSTRAINT p_ci_builds_partition_overrides_0_pkey PRIMARY KEY (build_id);
-
-ALTER TABLE ONLY gitlab_partitions_static.p_ci_builds_partition_overrides_1
-    ADD CONSTRAINT p_ci_builds_partition_overrides_1_pkey PRIMARY KEY (build_id);
-
-ALTER TABLE ONLY gitlab_partitions_static.p_ci_builds_partition_overrides_2
-    ADD CONSTRAINT p_ci_builds_partition_overrides_2_pkey PRIMARY KEY (build_id);
-
 ALTER TABLE ONLY p_ci_pipeline_iids
     ADD CONSTRAINT p_ci_pipeline_iids_pkey PRIMARY KEY (project_id, iid);
 
@@ -38674,6 +40796,21 @@ ALTER TABLE ONLY gitlab_partitions_static.p_ci_pipeline_iids_62
 ALTER TABLE ONLY gitlab_partitions_static.p_ci_pipeline_iids_63
     ADD CONSTRAINT p_ci_pipeline_iids_63_pkey PRIMARY KEY (project_id, iid);
 
+ALTER TABLE ONLY pm_published_versions
+    ADD CONSTRAINT pm_published_versions_pkey PRIMARY KEY (purl_type, name, version);
+
+ALTER TABLE ONLY gitlab_partitions_static.pm_published_versions_3
+    ADD CONSTRAINT pm_published_versions_3_pkey PRIMARY KEY (purl_type, name, version);
+
+ALTER TABLE ONLY gitlab_partitions_static.pm_published_versions_5
+    ADD CONSTRAINT pm_published_versions_5_pkey PRIMARY KEY (purl_type, name, version);
+
+ALTER TABLE ONLY gitlab_partitions_static.pm_published_versions_6
+    ADD CONSTRAINT pm_published_versions_6_pkey PRIMARY KEY (purl_type, name, version);
+
+ALTER TABLE ONLY gitlab_partitions_static.pm_published_versions_8
+    ADD CONSTRAINT pm_published_versions_8_pkey PRIMARY KEY (purl_type, name, version);
+
 ALTER TABLE ONLY virtual_registries_container_cache_entries
     ADD CONSTRAINT virtual_registries_container_cache_entries_pkey PRIMARY KEY (upstream_id, relative_path, status);
 
@@ -38775,57 +40912,6 @@ ALTER TABLE ONLY gitlab_partitions_static.virtual_registries_container_cache_rem
 
 ALTER TABLE ONLY gitlab_partitions_static.virtual_registries_container_cache_remote_entries_15
     ADD CONSTRAINT virtual_registries_container_cache_remote_entries_15_pkey PRIMARY KEY (group_id, iid);
-
-ALTER TABLE ONLY virtual_registries_packages_maven_cache_entries
-    ADD CONSTRAINT virtual_registries_packages_maven_cache_entries_pkey PRIMARY KEY (upstream_id, relative_path, status);
-
-ALTER TABLE ONLY gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_00
-    ADD CONSTRAINT virtual_registries_packages_maven_cache_entries_00_pkey PRIMARY KEY (upstream_id, relative_path, status);
-
-ALTER TABLE ONLY gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_01
-    ADD CONSTRAINT virtual_registries_packages_maven_cache_entries_01_pkey PRIMARY KEY (upstream_id, relative_path, status);
-
-ALTER TABLE ONLY gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_02
-    ADD CONSTRAINT virtual_registries_packages_maven_cache_entries_02_pkey PRIMARY KEY (upstream_id, relative_path, status);
-
-ALTER TABLE ONLY gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_03
-    ADD CONSTRAINT virtual_registries_packages_maven_cache_entries_03_pkey PRIMARY KEY (upstream_id, relative_path, status);
-
-ALTER TABLE ONLY gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_04
-    ADD CONSTRAINT virtual_registries_packages_maven_cache_entries_04_pkey PRIMARY KEY (upstream_id, relative_path, status);
-
-ALTER TABLE ONLY gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_05
-    ADD CONSTRAINT virtual_registries_packages_maven_cache_entries_05_pkey PRIMARY KEY (upstream_id, relative_path, status);
-
-ALTER TABLE ONLY gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_06
-    ADD CONSTRAINT virtual_registries_packages_maven_cache_entries_06_pkey PRIMARY KEY (upstream_id, relative_path, status);
-
-ALTER TABLE ONLY gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_07
-    ADD CONSTRAINT virtual_registries_packages_maven_cache_entries_07_pkey PRIMARY KEY (upstream_id, relative_path, status);
-
-ALTER TABLE ONLY gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_08
-    ADD CONSTRAINT virtual_registries_packages_maven_cache_entries_08_pkey PRIMARY KEY (upstream_id, relative_path, status);
-
-ALTER TABLE ONLY gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_09
-    ADD CONSTRAINT virtual_registries_packages_maven_cache_entries_09_pkey PRIMARY KEY (upstream_id, relative_path, status);
-
-ALTER TABLE ONLY gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_10
-    ADD CONSTRAINT virtual_registries_packages_maven_cache_entries_10_pkey PRIMARY KEY (upstream_id, relative_path, status);
-
-ALTER TABLE ONLY gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_11
-    ADD CONSTRAINT virtual_registries_packages_maven_cache_entries_11_pkey PRIMARY KEY (upstream_id, relative_path, status);
-
-ALTER TABLE ONLY gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_12
-    ADD CONSTRAINT virtual_registries_packages_maven_cache_entries_12_pkey PRIMARY KEY (upstream_id, relative_path, status);
-
-ALTER TABLE ONLY gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_13
-    ADD CONSTRAINT virtual_registries_packages_maven_cache_entries_13_pkey PRIMARY KEY (upstream_id, relative_path, status);
-
-ALTER TABLE ONLY gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_14
-    ADD CONSTRAINT virtual_registries_packages_maven_cache_entries_14_pkey PRIMARY KEY (upstream_id, relative_path, status);
-
-ALTER TABLE ONLY gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_15
-    ADD CONSTRAINT virtual_registries_packages_maven_cache_entries_15_pkey PRIMARY KEY (upstream_id, relative_path, status);
 
 ALTER TABLE ONLY virtual_registries_packages_maven_cache_local_entries
     ADD CONSTRAINT virtual_registries_packages_maven_cache_local_entries_pkey PRIMARY KEY (group_id, iid);
@@ -39034,6 +41120,9 @@ ALTER TABLE ONLY gitlab_partitions_static.virtual_registries_packages_npm_cache_
 ALTER TABLE ONLY abuse_events
     ADD CONSTRAINT abuse_events_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY abuse_metadata
+    ADD CONSTRAINT abuse_metadata_pkey PRIMARY KEY (user_id);
+
 ALTER TABLE ONLY abuse_report_events
     ADD CONSTRAINT abuse_report_events_pkey PRIMARY KEY (id);
 
@@ -39103,6 +41192,12 @@ ALTER TABLE ONLY ai_agent_identities
 ALTER TABLE ONLY ai_audit_events
     ADD CONSTRAINT ai_audit_events_pkey PRIMARY KEY (id, created_at);
 
+ALTER TABLE ONLY ai_catalog_external_mcp_server_tools
+    ADD CONSTRAINT ai_catalog_external_mcp_server_tools_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY ai_catalog_item_consumer_variables
+    ADD CONSTRAINT ai_catalog_item_consumer_variables_pkey PRIMARY KEY (id);
+
 ALTER TABLE ONLY ai_catalog_item_consumers
     ADD CONSTRAINT ai_catalog_item_consumers_pkey PRIMARY KEY (id);
 
@@ -39127,23 +41222,47 @@ ALTER TABLE ONLY ai_catalog_mcp_servers
 ALTER TABLE ONLY ai_catalog_mcp_servers_users
     ADD CONSTRAINT ai_catalog_mcp_servers_users_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY ai_compliance_anthropic_integrations
+    ADD CONSTRAINT ai_compliance_anthropic_integrations_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY ai_compliance_anthropic_sessions
+    ADD CONSTRAINT ai_compliance_anthropic_sessions_pkey PRIMARY KEY (id);
+
 ALTER TABLE ONLY ai_conversation_messages
     ADD CONSTRAINT ai_conversation_messages_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY ai_conversation_threads
     ADD CONSTRAINT ai_conversation_threads_pkey PRIMARY KEY (id);
 
-ALTER TABLE ONLY ai_events_counts
-    ADD CONSTRAINT ai_events_counts_pkey PRIMARY KEY (id, events_date);
-
 ALTER TABLE ONLY ai_feature_settings
     ADD CONSTRAINT ai_feature_settings_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY ai_flow_schedule_runs
+    ADD CONSTRAINT ai_flow_schedule_runs_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY ai_flow_schedules
+    ADD CONSTRAINT ai_flow_schedules_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY ai_flow_triggers
     ADD CONSTRAINT ai_flow_triggers_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY ai_governance_sessions
+    ADD CONSTRAINT ai_governance_sessions_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY ai_group_allowed_oauth_applications
+    ADD CONSTRAINT ai_group_allowed_oauth_applications_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY ai_group_oauth_app_disabled_users
+    ADD CONSTRAINT ai_group_oauth_app_disabled_users_pkey PRIMARY KEY (id);
+
 ALTER TABLE ONLY ai_instance_accessible_entity_rules
     ADD CONSTRAINT ai_instance_accessible_entity_rules_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY ai_model_boundaries
+    ADD CONSTRAINT ai_model_boundaries_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY ai_model_instance_boundaries
+    ADD CONSTRAINT ai_model_instance_boundaries_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY ai_namespace_feature_access_rules
     ADD CONSTRAINT ai_namespace_feature_access_rules_pkey PRIMARY KEY (id);
@@ -39157,8 +41276,17 @@ ALTER TABLE ONLY ai_self_hosted_models
 ALTER TABLE ONLY ai_settings
     ADD CONSTRAINT ai_settings_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY ai_software_factory_runs
+    ADD CONSTRAINT ai_software_factory_runs_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY ai_suggested_reviewers
+    ADD CONSTRAINT ai_suggested_reviewers_pkey PRIMARY KEY (id);
+
 ALTER TABLE ONLY ai_testing_terms_acceptances
     ADD CONSTRAINT ai_testing_terms_acceptances_pkey PRIMARY KEY (user_id);
+
+ALTER TABLE ONLY ai_token_daily_usages
+    ADD CONSTRAINT ai_token_daily_usages_pkey PRIMARY KEY (id, usage_date);
 
 ALTER TABLE ONLY ai_tool_rules
     ADD CONSTRAINT ai_tool_rules_pkey PRIMARY KEY (id);
@@ -39310,6 +41438,12 @@ ALTER TABLE ONLY ar_internal_metadata
 ALTER TABLE ONLY arkose_sessions
     ADD CONSTRAINT arkose_sessions_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY artifact_registry_connected_usage_bounds
+    ADD CONSTRAINT artifact_registry_connected_usage_bounds_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY artifact_registry_namespace_mappings
+    ADD CONSTRAINT artifact_registry_namespace_mappings_pkey PRIMARY KEY (id);
+
 ALTER TABLE ONLY ascp_component_dependencies
     ADD CONSTRAINT ascp_component_dependencies_pkey PRIMARY KEY (id);
 
@@ -39384,6 +41518,9 @@ ALTER TABLE ONLY audit_events_streaming_instance_namespace_filters
 
 ALTER TABLE ONLY authentication_events
     ADD CONSTRAINT authentication_events_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY authz_refresh_events
+    ADD CONSTRAINT authz_refresh_events_pkey PRIMARY KEY (id, partition);
 
 ALTER TABLE ONLY automation_rules
     ADD CONSTRAINT automation_rules_pkey PRIMARY KEY (id);
@@ -39465,6 +41602,15 @@ ALTER TABLE ONLY batched_background_migration_jobs
 
 ALTER TABLE ONLY batched_background_migrations
     ADD CONSTRAINT batched_background_migrations_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY billable_usage_daily_namespace_aggregates
+    ADD CONSTRAINT billable_usage_daily_namespace_aggregates_pkey PRIMARY KEY (id, usage_date);
+
+ALTER TABLE ONLY billable_usage_daily_totals
+    ADD CONSTRAINT billable_usage_daily_totals_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY billable_usage_export_logs
+    ADD CONSTRAINT billable_usage_export_logs_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY board_assignees
     ADD CONSTRAINT board_assignees_pkey PRIMARY KEY (id);
@@ -39592,14 +41738,23 @@ ALTER TABLE ONLY cd_environment_driver_bindings
 ALTER TABLE ONLY cd_environments
     ADD CONSTRAINT cd_environments_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY cd_rollout_channel_tokens
+    ADD CONSTRAINT cd_rollout_channel_tokens_pkey PRIMARY KEY (id);
+
 ALTER TABLE ONLY cd_rollout_environments
     ADD CONSTRAINT cd_rollout_environments_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY cd_rollout_incoming_events
+    ADD CONSTRAINT cd_rollout_incoming_events_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY cd_rollout_steps
     ADD CONSTRAINT cd_rollout_steps_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY cd_rollout_transitions
     ADD CONSTRAINT cd_rollout_transitions_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY cd_rollout_workflow_tokens
+    ADD CONSTRAINT cd_rollout_workflow_tokens_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY cd_rollouts
     ADD CONSTRAINT cd_rollouts_pkey PRIMARY KEY (id);
@@ -39634,11 +41789,8 @@ ALTER TABLE pm_advisories
 ALTER TABLE epic_issues
     ADD CONSTRAINT check_048dce81f3 CHECK ((work_item_parent_link_id IS NOT NULL)) NOT VALID;
 
-ALTER TABLE web_hook_logs_daily
-    ADD CONSTRAINT check_19dc80d658 CHECK ((num_nonnulls(group_id, organization_id, project_id) = 1)) NOT VALID;
-
-ALTER TABLE push_rules
-    ADD CONSTRAINT check_1d23f0a102 CHECK ((project_id IS NOT NULL)) NOT VALID;
+ALTER TABLE resource_state_events
+    ADD CONSTRAINT check_21ec11e1d8 CHECK ((char_length(source_commit) <= 64)) NOT VALID;
 
 ALTER TABLE workspaces
     ADD CONSTRAINT check_2a89035b04 CHECK ((personal_access_token_id IS NOT NULL)) NOT VALID;
@@ -39658,6 +41810,9 @@ ALTER TABLE ONLY project_type_ci_runners
 ALTER TABLE ONLY group_type_ci_runners
     ADD CONSTRAINT check_81b90172a6 UNIQUE (id);
 
+ALTER TABLE namespace_settings
+    ADD CONSTRAINT check_939de199cb CHECK ((char_length(ai_custom_instructions) <= 2000)) NOT VALID;
+
 ALTER TABLE abuse_reports
     ADD CONSTRAINT check_95e5f0c300 CHECK ((char_length(message) <= 2048)) NOT VALID;
 
@@ -39671,13 +41826,13 @@ ALTER TABLE group_import_states
     ADD CONSTRAINT check_cda75c7c3f CHECK ((user_id IS NOT NULL)) NOT VALID;
 
 ALTER TABLE ONLY ci_partitions
-    ADD CONSTRAINT check_ci_partitions_builds_id_range_no_overlap EXCLUDE USING gist (builds_id_range WITH &&) WHERE ((builds_id_range IS NOT NULL));
-
-ALTER TABLE ONLY ci_partitions
     ADD CONSTRAINT check_ci_partitions_pipelines_id_range_no_overlap EXCLUDE USING gist (pipelines_id_range WITH &&) WHERE ((pipelines_id_range IS NOT NULL));
 
 ALTER TABLE work_item_custom_statuses
     ADD CONSTRAINT check_custom_status_name_characters CHECK ((name !~ '^["''`]|["''`]$|[\x00-\x1F\x7F]'::text)) NOT VALID;
+
+ALTER TABLE namespaces
+    ADD CONSTRAINT check_d0940a6e6c CHECK ((share_with_group_lock IS NOT NULL)) NOT VALID;
 
 ALTER TABLE packages_packages
     ADD CONSTRAINT check_d6301aedeb CHECK ((char_length(status_message) <= 255)) NOT VALID;
@@ -39739,6 +41894,9 @@ ALTER TABLE packages_conan_package_revisions
 ALTER TABLE packages_conan_recipe_revisions
     ADD CONSTRAINT check_revision_length CHECK ((octet_length(revision) <= 20)) NOT VALID;
 
+ALTER TABLE scan_result_policies
+    ADD CONSTRAINT check_scan_result_policies_sharding_key_eq_one CHECK ((num_nonnulls(namespace_id, project_id) = 1)) NOT VALID;
+
 ALTER TABLE vulnerability_statistics
     ADD CONSTRAINT check_vulnerability_statistics_traversal_ids_not_empty CHECK ((cardinality(traversal_ids) > 0)) NOT VALID;
 
@@ -39750,9 +41908,6 @@ ALTER TABLE ONLY ci_build_pending_states
 
 ALTER TABLE ONLY ci_build_report_results
     ADD CONSTRAINT ci_build_report_results_pkey PRIMARY KEY (build_id, partition_id);
-
-ALTER TABLE ONLY ci_build_runtime_environments
-    ADD CONSTRAINT ci_build_runtime_environments_pkey PRIMARY KEY (build_id, partition_id);
 
 ALTER TABLE ONLY ci_build_trace_chunks
     ADD CONSTRAINT ci_build_trace_chunks_pkey PRIMARY KEY (id);
@@ -39915,6 +42070,15 @@ ALTER TABLE ONLY ci_sources_projects
 
 ALTER TABLE ONLY ci_subscriptions_projects
     ADD CONSTRAINT ci_subscriptions_projects_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY ci_test_balancing_assignments
+    ADD CONSTRAINT ci_test_balancing_assignments_pkey PRIMARY KEY (pipeline_created_at, pipeline_id, job_group_id, test_split_id);
+
+ALTER TABLE ONLY ci_test_balancing_job_groups
+    ADD CONSTRAINT ci_test_balancing_job_groups_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY ci_test_balancing_test_splits
+    ADD CONSTRAINT ci_test_balancing_test_splits_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY ci_triggers
     ADD CONSTRAINT ci_triggers_pkey PRIMARY KEY (id);
@@ -40108,8 +42272,23 @@ ALTER TABLE namespace_settings
 ALTER TABLE ONLY dependency_firewall_activity_stats
     ADD CONSTRAINT dependency_firewall_activity_stats_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY dependency_firewall_enforcement_periods
+    ADD CONSTRAINT dependency_firewall_enforcement_periods_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY dependency_firewall_monitored_packages
+    ADD CONSTRAINT dependency_firewall_monitored_packages_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY dependency_firewall_namespace_monitor_stats
+    ADD CONSTRAINT dependency_firewall_namespace_monitor_stats_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY dependency_firewall_namespace_prevented_stats
+    ADD CONSTRAINT dependency_firewall_namespace_prevented_stats_pkey PRIMARY KEY (id);
+
 ALTER TABLE ONLY dependency_firewall_policy_rules
     ADD CONSTRAINT dependency_firewall_policy_rules_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY dependency_firewall_prevented_packages
+    ADD CONSTRAINT dependency_firewall_prevented_packages_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY dependency_list_export_part_upload_states
     ADD CONSTRAINT dependency_list_export_part_upload_states_pkey PRIMARY KEY (id);
@@ -40128,6 +42307,12 @@ ALTER TABLE ONLY dependency_list_export_uploads
 
 ALTER TABLE ONLY dependency_list_exports
     ADD CONSTRAINT dependency_list_exports_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY dependency_management_remediation_dismissals
+    ADD CONSTRAINT dependency_management_remediation_dismissals_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY dependency_management_remediations
+    ADD CONSTRAINT dependency_management_remediations_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY dependency_proxy_blob_states
     ADD CONSTRAINT dependency_proxy_blob_states_pkey PRIMARY KEY (dependency_proxy_blob_id);
@@ -40219,6 +42404,12 @@ ALTER TABLE ONLY dora_performance_scores
 ALTER TABLE ONLY draft_notes
     ADD CONSTRAINT draft_notes_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY duo_agent_platform_functional_verification_runs
+    ADD CONSTRAINT duo_agent_platform_functional_verification_runs_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY duo_code_review_findings
+    ADD CONSTRAINT duo_code_review_findings_pkey PRIMARY KEY (note_id);
+
 ALTER TABLE ONLY duo_workflow_session_artifacts
     ADD CONSTRAINT duo_workflow_session_artifacts_pkey PRIMARY KEY (id);
 
@@ -40227,6 +42418,18 @@ ALTER TABLE ONLY duo_workflows_checkpoint_writes
 
 ALTER TABLE ONLY duo_workflows_events
     ADD CONSTRAINT duo_workflows_events_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY duo_workflows_session_capsules
+    ADD CONSTRAINT duo_workflows_session_capsules_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY duo_workflows_session_file_states
+    ADD CONSTRAINT duo_workflows_session_file_states_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY duo_workflows_session_files
+    ADD CONSTRAINT duo_workflows_session_files_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY duo_workflows_workflow_activity_events
+    ADD CONSTRAINT duo_workflows_workflow_activity_events_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY duo_workflows_workflow_merge_requests
     ADD CONSTRAINT duo_workflows_workflow_merge_requests_pkey PRIMARY KEY (id);
@@ -40239,6 +42442,9 @@ ALTER TABLE ONLY duo_workflows_workflow_pipelines
 
 ALTER TABLE ONLY duo_workflows_workflow_work_items
     ADD CONSTRAINT duo_workflows_workflow_work_items_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY duo_workflows_workflow_workflows
+    ADD CONSTRAINT duo_workflows_workflow_workflows_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY duo_workflows_workflows
     ADD CONSTRAINT duo_workflows_workflows_pkey PRIMARY KEY (id);
@@ -40273,11 +42479,14 @@ ALTER TABLE ONLY elasticsearch_indexed_projects
 ALTER TABLE ONLY emails
     ADD CONSTRAINT emails_pkey PRIMARY KEY (id);
 
-ALTER TABLE ONLY enabled_foundational_flow_check_results
-    ADD CONSTRAINT enabled_foundational_flow_check_results_pkey PRIMARY KEY (id);
-
 ALTER TABLE ONLY enabled_foundational_flows
     ADD CONSTRAINT enabled_foundational_flows_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY encryption_key_rotation_tables
+    ADD CONSTRAINT encryption_key_rotation_tables_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY encryption_key_rotations
+    ADD CONSTRAINT encryption_key_rotations_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY environments
     ADD CONSTRAINT environments_pkey PRIMARY KEY (id);
@@ -40306,9 +42515,6 @@ ALTER TABLE ONLY events
 ALTER TABLE ONLY evidences
     ADD CONSTRAINT evidences_pkey PRIMARY KEY (id);
 
-ALTER TABLE ONLY excluded_merge_requests
-    ADD CONSTRAINT excluded_merge_requests_pkey PRIMARY KEY (id);
-
 ALTER TABLE ONLY external_approval_rules
     ADD CONSTRAINT external_approval_rules_pkey PRIMARY KEY (id);
 
@@ -40333,6 +42539,9 @@ ALTER TABLE ONLY fork_network_members
 ALTER TABLE ONLY fork_networks
     ADD CONSTRAINT fork_networks_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY foundational_flow_opt_outs
+    ADD CONSTRAINT foundational_flow_opt_outs_pkey PRIMARY KEY (id);
+
 ALTER TABLE ONLY geo_cache_invalidation_events
     ADD CONSTRAINT geo_cache_invalidation_events_pkey PRIMARY KEY (id);
 
@@ -40344,6 +42553,9 @@ ALTER TABLE ONLY geo_event_log
 
 ALTER TABLE ONLY geo_events
     ADD CONSTRAINT geo_events_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY geo_logical_replication_heartbeats
+    ADD CONSTRAINT geo_logical_replication_heartbeats_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY geo_node_namespace_links
     ADD CONSTRAINT geo_node_namespace_links_pkey PRIMARY KEY (id);
@@ -40371,6 +42583,12 @@ ALTER TABLE ONLY govern_policies
 
 ALTER TABLE ONLY govern_policy_enforcements
     ADD CONSTRAINT govern_policy_enforcements_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY govern_policy_evaluations
+    ADD CONSTRAINT govern_policy_evaluations_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY govern_policy_violations
+    ADD CONSTRAINT govern_policy_violations_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY gpg_key_subkeys
     ADD CONSTRAINT gpg_key_subkeys_pkey PRIMARY KEY (id);
@@ -40501,6 +42719,21 @@ ALTER TABLE ONLY import_source_user_placeholder_references
 ALTER TABLE ONLY import_source_users
     ADD CONSTRAINT import_source_users_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY import_sync_attachment_uploads
+    ADD CONSTRAINT import_sync_attachment_uploads_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY import_sync_external_objects
+    ADD CONSTRAINT import_sync_external_objects_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY import_sync_repositories
+    ADD CONSTRAINT import_sync_repositories_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY import_sync_repository_states
+    ADD CONSTRAINT import_sync_repository_states_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY import_user_credentials
+    ADD CONSTRAINT import_user_credentials_pkey PRIMARY KEY (id);
+
 ALTER TABLE ONLY incident_management_oncall_shifts
     ADD CONSTRAINT inc_mgmnt_no_overlapping_oncall_shifts EXCLUDE USING gist (rotation_id WITH =, tstzrange(starts_at, ends_at, '[)'::text) WITH &&);
 
@@ -40554,6 +42787,9 @@ ALTER TABLE ONLY instance_audit_events_streaming_headers
 
 ALTER TABLE ONLY instance_model_selection_feature_settings
     ADD CONSTRAINT instance_model_selection_feature_settings_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY instance_ssh_certificates
+    ADD CONSTRAINT instance_ssh_certificates_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY instance_type_ci_runner_machines
     ADD CONSTRAINT instance_type_ci_runner_machines_pkey PRIMARY KEY (id, runner_type);
@@ -40645,6 +42881,9 @@ ALTER TABLE ONLY keys
 ALTER TABLE ONLY knowledge_graph_enabled_namespaces
     ADD CONSTRAINT knowledge_graph_enabled_namespaces_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY knowledge_graph_excluded_namespaces
+    ADD CONSTRAINT knowledge_graph_excluded_namespaces_pkey PRIMARY KEY (root_namespace_id);
+
 ALTER TABLE ONLY label_links
     ADD CONSTRAINT label_links_pkey PRIMARY KEY (id);
 
@@ -40708,6 +42947,9 @@ ALTER TABLE ONLY members_deletion_schedules
 ALTER TABLE ONLY members
     ADD CONSTRAINT members_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY merge_request_agent_attributions
+    ADD CONSTRAINT merge_request_agent_attributions_pkey PRIMARY KEY (id);
+
 ALTER TABLE ONLY merge_request_approval_metrics
     ADD CONSTRAINT merge_request_approval_metrics_pkey PRIMARY KEY (merge_request_id);
 
@@ -40722,6 +42964,9 @@ ALTER TABLE ONLY merge_request_blocks
 
 ALTER TABLE ONLY merge_request_cleanup_schedules
     ADD CONSTRAINT merge_request_cleanup_schedules_pkey PRIMARY KEY (merge_request_id);
+
+ALTER TABLE ONLY merge_request_code_owner_rule_syncs
+    ADD CONSTRAINT merge_request_code_owner_rule_syncs_pkey PRIMARY KEY (merge_request_id);
 
 ALTER TABLE ONLY merge_request_commits_metadata
     ADD CONSTRAINT merge_request_commits_metadata_pkey PRIMARY KEY (id, project_id);
@@ -40744,8 +42989,8 @@ ALTER TABLE ONLY merge_request_diff_commits
 ALTER TABLE ONLY merge_request_diff_details
     ADD CONSTRAINT merge_request_diff_details_pkey PRIMARY KEY (merge_request_diff_id);
 
-ALTER TABLE ONLY merge_request_diff_files_99208b8fac
-    ADD CONSTRAINT merge_request_diff_files_99208b8fac_pkey PRIMARY KEY (merge_request_diff_id, relative_order);
+ALTER TABLE ONLY merge_request_diff_files_archived
+    ADD CONSTRAINT merge_request_diff_files_archived_pkey PRIMARY KEY (merge_request_diff_id, relative_order);
 
 ALTER TABLE ONLY merge_request_diff_files
     ADD CONSTRAINT merge_request_diff_files_pkey PRIMARY KEY (merge_request_diff_id, relative_order);
@@ -40804,6 +43049,12 @@ ALTER TABLE ONLY merge_requests_merge_data
 ALTER TABLE ONLY merge_requests
     ADD CONSTRAINT merge_requests_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY merge_requests_risk_assessments
+    ADD CONSTRAINT merge_requests_risk_assessments_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY merge_requests_risk_outcomes
+    ADD CONSTRAINT merge_requests_risk_outcomes_pkey PRIMARY KEY (id);
+
 ALTER TABLE ONLY merge_trains
     ADD CONSTRAINT merge_trains_pkey PRIMARY KEY (id);
 
@@ -40812,6 +43063,9 @@ ALTER TABLE ONLY milestone_releases
 
 ALTER TABLE ONLY milestones
     ADD CONSTRAINT milestones_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY ml_candidate_latest_metrics
+    ADD CONSTRAINT ml_candidate_latest_metrics_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY ml_candidate_metadata
     ADD CONSTRAINT ml_candidate_metadata_pkey PRIMARY KEY (id);
@@ -40854,6 +43108,9 @@ ALTER TABLE ONLY namespace_aggregation_schedules
 
 ALTER TABLE ONLY namespace_ai_settings
     ADD CONSTRAINT namespace_ai_settings_pkey PRIMARY KEY (namespace_id);
+
+ALTER TABLE ONLY namespace_ai_user_memories
+    ADD CONSTRAINT namespace_ai_user_memories_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY namespace_bans
     ADD CONSTRAINT namespace_bans_pkey PRIMARY KEY (id);
@@ -40945,8 +43202,17 @@ ALTER TABLE ONLY oauth_access_grants
 ALTER TABLE ONLY oauth_access_tokens
     ADD CONSTRAINT oauth_access_tokens_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY oauth_application_granular_scopes
+    ADD CONSTRAINT oauth_application_granular_scopes_pkey PRIMARY KEY (id);
+
 ALTER TABLE ONLY oauth_applications
     ADD CONSTRAINT oauth_applications_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY oauth_consent_grant_granular_scopes
+    ADD CONSTRAINT oauth_consent_grant_granular_scopes_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY oauth_consent_grants
+    ADD CONSTRAINT oauth_consent_grants_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY oauth_consents
     ADD CONSTRAINT oauth_consents_pkey PRIMARY KEY (id);
@@ -40966,11 +43232,11 @@ ALTER TABLE ONLY observability_logs_issues_connections
 ALTER TABLE ONLY observability_metrics_issues_connections
     ADD CONSTRAINT observability_metrics_issues_connections_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY observability_project_o11y_settings
+    ADD CONSTRAINT observability_project_o11y_settings_pkey PRIMARY KEY (id);
+
 ALTER TABLE ONLY observability_traces_issues_connections
     ADD CONSTRAINT observability_traces_issues_connections_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY onboarding_progresses
-    ADD CONSTRAINT onboarding_progresses_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY operations_feature_flags_clients
     ADD CONSTRAINT operations_feature_flags_clients_pkey PRIMARY KEY (id);
@@ -40993,6 +43259,12 @@ ALTER TABLE ONLY operations_strategies_user_lists
 ALTER TABLE ONLY operations_user_lists
     ADD CONSTRAINT operations_user_lists_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY orbit_namespace_enrollments
+    ADD CONSTRAINT orbit_namespace_enrollments_pkey PRIMARY KEY (namespace_id);
+
+ALTER TABLE ONLY organization_ai_user_memories
+    ADD CONSTRAINT organization_ai_user_memories_pkey PRIMARY KEY (id);
+
 ALTER TABLE ONLY organization_cluster_agent_mappings
     ADD CONSTRAINT organization_cluster_agent_mappings_pkey PRIMARY KEY (id);
 
@@ -41008,14 +43280,23 @@ ALTER TABLE ONLY organization_details
 ALTER TABLE ONLY organization_foundational_agent_statuses
     ADD CONSTRAINT organization_foundational_agent_statuses_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY organization_gitlab_subscriptions
+    ADD CONSTRAINT organization_gitlab_subscriptions_pkey PRIMARY KEY (id);
+
 ALTER TABLE ONLY organization_isolations
     ADD CONSTRAINT organization_isolations_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY organization_linked_groups
+    ADD CONSTRAINT organization_linked_groups_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY organization_push_rules
     ADD CONSTRAINT organization_push_rules_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY organization_settings
     ADD CONSTRAINT organization_settings_pkey PRIMARY KEY (organization_id);
+
+ALTER TABLE ONLY organization_teams
+    ADD CONSTRAINT organization_teams_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY organization_user_details
     ADD CONSTRAINT organization_user_details_pkey PRIMARY KEY (id);
@@ -41031,6 +43312,12 @@ ALTER TABLE ONLY p_ai_active_context_code_enabled_namespaces
 
 ALTER TABLE ONLY p_ai_active_context_code_repositories
     ADD CONSTRAINT p_ai_active_context_code_repositories_pkey PRIMARY KEY (id, project_id);
+
+ALTER TABLE ONLY p_ai_project_memories
+    ADD CONSTRAINT p_ai_project_memories_pkey PRIMARY KEY (id, created_at);
+
+ALTER TABLE ONLY p_ai_suggested_reviewers
+    ADD CONSTRAINT p_ai_suggested_reviewers_pkey PRIMARY KEY (id, created_at);
 
 ALTER TABLE ONLY p_batched_git_ref_updates_deletions
     ADD CONSTRAINT p_batched_git_ref_updates_deletions_pkey PRIMARY KEY (id, partition_id);
@@ -41077,6 +43364,9 @@ ALTER TABLE ONLY p_ci_job_definitions
 ALTER TABLE ONLY p_ci_job_inputs
     ADD CONSTRAINT p_ci_job_inputs_pkey PRIMARY KEY (id, partition_id);
 
+ALTER TABLE ONLY p_ci_job_interventions
+    ADD CONSTRAINT p_ci_job_interventions_pkey PRIMARY KEY (job_id, partition_id);
+
 ALTER TABLE ONLY p_ci_job_messages
     ADD CONSTRAINT p_ci_job_messages_pkey PRIMARY KEY (id, partition_id);
 
@@ -41085,6 +43375,9 @@ ALTER TABLE ONLY p_ci_job_runtime_environments
 
 ALTER TABLE ONLY p_ci_pipeline_artifact_states
     ADD CONSTRAINT p_ci_pipeline_artifact_states_pkey PRIMARY KEY (pipeline_artifact_id, partition_id);
+
+ALTER TABLE ONLY p_ci_pipeline_processing_data
+    ADD CONSTRAINT p_ci_pipeline_processing_data_pkey PRIMARY KEY (pipeline_id, partition_id);
 
 ALTER TABLE ONLY p_ci_pipeline_variables
     ADD CONSTRAINT p_ci_pipeline_variables_pkey PRIMARY KEY (id, partition_id);
@@ -41121,6 +43414,12 @@ ALTER TABLE ONLY p_generated_ref_commits
 
 ALTER TABLE ONLY p_knowledge_graph_code_indexing_tasks
     ADD CONSTRAINT p_knowledge_graph_code_indexing_tasks_pkey PRIMARY KEY (id, created_at);
+
+ALTER TABLE ONLY p_merge_requests_final_risk_assessments
+    ADD CONSTRAINT p_merge_requests_final_risk_assessments_pkey PRIMARY KEY (merge_request_id, merged_at);
+
+ALTER TABLE ONLY p_merge_requests_risk_assessments
+    ADD CONSTRAINT p_merge_requests_risk_assessments_pkey PRIMARY KEY (id, partition_month);
 
 ALTER TABLE ONLY p_sent_notifications
     ADD CONSTRAINT p_sent_notifications_pkey PRIMARY KEY (id, partition);
@@ -41266,6 +43565,9 @@ ALTER TABLE ONLY packages_rubygems_metadata
 ALTER TABLE ONLY packages_rubygems_spec_files
     ADD CONSTRAINT packages_rubygems_spec_files_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY packages_swift_metadata
+    ADD CONSTRAINT packages_swift_metadata_pkey PRIMARY KEY (package_id);
+
 ALTER TABLE ONLY packages_tags
     ADD CONSTRAINT packages_tags_pkey PRIMARY KEY (id);
 
@@ -41329,14 +43631,11 @@ ALTER TABLE ONLY pm_malware_advisories
 ALTER TABLE ONLY pm_malware_affected_packages
     ADD CONSTRAINT pm_malware_affected_packages_pkey PRIMARY KEY (id);
 
-ALTER TABLE ONLY pm_package_version_licenses
-    ADD CONSTRAINT pm_package_version_licenses_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY pm_package_versions
-    ADD CONSTRAINT pm_package_versions_pkey PRIMARY KEY (id);
-
 ALTER TABLE ONLY pm_packages
     ADD CONSTRAINT pm_packages_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY pm_snapshot_years
+    ADD CONSTRAINT pm_snapshot_years_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY pool_repositories
     ADD CONSTRAINT pool_repositories_pkey PRIMARY KEY (id);
@@ -41367,6 +43666,9 @@ ALTER TABLE ONLY project_aliases
 
 ALTER TABLE ONLY project_audit_events
     ADD CONSTRAINT project_audit_events_pkey PRIMARY KEY (id, created_at);
+
+ALTER TABLE ONLY project_authorization_reverifications
+    ADD CONSTRAINT project_authorization_reverifications_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY project_authorizations_for_migration
     ADD CONSTRAINT project_authorizations_for_migration_pkey PRIMARY KEY (user_id, project_id);
@@ -41448,9 +43750,6 @@ ALTER TABLE ONLY project_mirror_data
 
 ALTER TABLE ONLY project_pages_metadata
     ADD CONSTRAINT project_pages_metadata_pkey PRIMARY KEY (project_id);
-
-ALTER TABLE ONLY project_push_rules
-    ADD CONSTRAINT project_push_rules_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY project_relation_export_uploads
     ADD CONSTRAINT project_relation_export_uploads_pkey PRIMARY KEY (id);
@@ -41707,6 +44006,12 @@ ALTER TABLE ONLY scim_identities
 ALTER TABLE ONLY scim_oauth_access_tokens
     ADD CONSTRAINT scim_oauth_access_tokens_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY sec_namespace_mirrors
+    ADD CONSTRAINT sec_namespace_mirrors_pkey PRIMARY KEY (namespace_id);
+
+ALTER TABLE ONLY sec_project_mirrors
+    ADD CONSTRAINT sec_project_mirrors_pkey PRIMARY KEY (project_id);
+
 ALTER TABLE ONLY secret_detection_token_statuses
     ADD CONSTRAINT secret_detection_token_statuses_pkey PRIMARY KEY (vulnerability_occurrence_id);
 
@@ -41718,6 +44023,12 @@ ALTER TABLE ONLY secrets_management_recovery_keys
 
 ALTER TABLE ONLY secrets_manager_namespace_enrollments
     ADD CONSTRAINT secrets_manager_namespace_enrollments_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY secrets_manager_variable_migration_items
+    ADD CONSTRAINT secrets_manager_variable_migration_items_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY secrets_manager_variable_migration_runs
+    ADD CONSTRAINT secrets_manager_variable_migration_runs_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY security_attributes
     ADD CONSTRAINT security_attributes_pkey PRIMARY KEY (id);
@@ -41830,6 +44141,9 @@ ALTER TABLE ONLY slack_integrations
 ALTER TABLE ONLY slack_integrations_scopes
     ADD CONSTRAINT slack_integrations_scopes_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY slack_workspaces
+    ADD CONSTRAINT slack_workspaces_pkey PRIMARY KEY (id);
+
 ALTER TABLE ONLY slsa_attestations
     ADD CONSTRAINT slsa_attestations_pkey PRIMARY KEY (id);
 
@@ -41902,6 +44216,9 @@ ALTER TABLE ONLY suggestions
 ALTER TABLE ONLY supply_chain_attestation_states
     ADD CONSTRAINT supply_chain_attestation_states_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY supply_chain_signing_certificates
+    ADD CONSTRAINT supply_chain_signing_certificates_pkey PRIMARY KEY (id);
+
 ALTER TABLE ONLY system_access_group_microsoft_applications
     ADD CONSTRAINT system_access_group_microsoft_applications_pkey PRIMARY KEY (id);
 
@@ -41932,15 +44249,6 @@ ALTER TABLE ONLY tags
 ALTER TABLE ONLY target_branch_rules
     ADD CONSTRAINT target_branch_rules_pkey PRIMARY KEY (id);
 
-ALTER TABLE ONLY targeted_message_dismissals
-    ADD CONSTRAINT targeted_message_dismissals_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY targeted_message_namespaces
-    ADD CONSTRAINT targeted_message_namespaces_pkey PRIMARY KEY (id);
-
-ALTER TABLE ONLY targeted_messages
-    ADD CONSTRAINT targeted_messages_pkey PRIMARY KEY (id);
-
 ALTER TABLE ONLY term_agreements
     ADD CONSTRAINT term_agreements_pkey PRIMARY KEY (id);
 
@@ -41962,11 +44270,20 @@ ALTER TABLE ONLY timelog_categories
 ALTER TABLE ONLY timelogs
     ADD CONSTRAINT timelogs_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY todo_pipeline_links
+    ADD CONSTRAINT todo_pipeline_links_pkey PRIMARY KEY (todo_id);
+
+ALTER TABLE ONLY todo_review_links
+    ADD CONSTRAINT todo_review_links_pkey PRIMARY KEY (todo_id);
+
 ALTER TABLE ONLY todos
     ADD CONSTRAINT todos_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY topics
     ADD CONSTRAINT topics_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY trial_usages
+    ADD CONSTRAINT trial_usages_pkey PRIMARY KEY (id, trial_ends_on);
 
 ALTER TABLE ONLY upcoming_reconciliations
     ADD CONSTRAINT upcoming_reconciliations_pkey PRIMARY KEY (id);
@@ -42172,6 +44489,9 @@ ALTER TABLE ONLY vulnerability_feedback
 ALTER TABLE ONLY vulnerability_finding_ascp_component_links
     ADD CONSTRAINT vulnerability_finding_ascp_component_links_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY vulnerability_finding_custom_risk_scores
+    ADD CONSTRAINT vulnerability_finding_custom_risk_scores_pkey PRIMARY KEY (id);
+
 ALTER TABLE ONLY vulnerability_finding_due_dates
     ADD CONSTRAINT vulnerability_finding_due_dates_pkey PRIMARY KEY (id);
 
@@ -42200,10 +44520,13 @@ ALTER TABLE ONLY vulnerability_historical_statistics
     ADD CONSTRAINT vulnerability_historical_statistics_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY vulnerability_identifiers
-    ADD CONSTRAINT vulnerability_identifiers_pkey PRIMARY KEY (id);
+    ADD CONSTRAINT vulnerability_identifiers_pkey PRIMARY KEY (id, partition_id);
 
 ALTER TABLE ONLY vulnerability_issue_links
     ADD CONSTRAINT vulnerability_issue_links_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY vulnerability_label_links
+    ADD CONSTRAINT vulnerability_label_links_pkey PRIMARY KEY (vulnerability_id, label_id);
 
 ALTER TABLE ONLY vulnerability_management_policy_rules
     ADD CONSTRAINT vulnerability_management_policy_rules_pkey PRIMARY KEY (id);
@@ -42280,6 +44603,9 @@ ALTER TABLE ONLY wiki_page_slugs
 ALTER TABLE ONLY wiki_repository_states
     ADD CONSTRAINT wiki_repository_states_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY work_item_agent_plan_versions
+    ADD CONSTRAINT work_item_agent_plan_versions_pkey PRIMARY KEY (id);
+
 ALTER TABLE ONLY work_item_agent_plans
     ADD CONSTRAINT work_item_agent_plans_pkey PRIMARY KEY (work_item_id);
 
@@ -42309,6 +44635,12 @@ ALTER TABLE ONLY work_item_date_field_values
 
 ALTER TABLE ONLY work_item_dates_sources
     ADD CONSTRAINT work_item_dates_sources_pkey PRIMARY KEY (issue_id);
+
+ALTER TABLE ONLY work_item_decision_options
+    ADD CONSTRAINT work_item_decision_options_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY work_item_decisions
+    ADD CONSTRAINT work_item_decisions_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY work_item_number_field_values
     ADD CONSTRAINT work_item_number_field_values_pkey PRIMARY KEY (id);
@@ -42351,6 +44683,21 @@ ALTER TABLE ONLY work_item_type_visibility_defaults
 
 ALTER TABLE ONLY work_item_weights_sources
     ADD CONSTRAINT work_item_weights_sources_pkey PRIMARY KEY (work_item_id);
+
+ALTER TABLE ONLY workforce_hierarchies
+    ADD CONSTRAINT workforce_hierarchies_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY workforce_hierarchy_sync_defects
+    ADD CONSTRAINT workforce_hierarchy_sync_defects_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY workforce_people
+    ADD CONSTRAINT workforce_people_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY workforce_unit_memberships
+    ADD CONSTRAINT workforce_unit_memberships_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY workforce_units
+    ADD CONSTRAINT workforce_units_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY workspace_agentk_states
     ADD CONSTRAINT workspace_agentk_states_pkey PRIMARY KEY (id);
@@ -42418,17 +44765,11 @@ CREATE INDEX index_issue_stage_events_for_consistency_check ON ONLY analytics_cy
 
 CREATE INDEX index_009e6c1133 ON gitlab_partitions_static.analytics_cycle_analytics_issue_stage_events_26 USING btree (stage_event_hash_id, group_id, end_event_timestamp, issue_id);
 
-CREATE INDEX idx_maven_cache_entries_requiring_cleanup_columns ON ONLY virtual_registries_packages_maven_cache_entries USING btree (upstream_id, status, relative_path, downloaded_at);
-
-CREATE INDEX index_00ee0cafc3 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_11 USING btree (upstream_id, status, relative_path, downloaded_at);
-
 CREATE INDEX index_02749b504c ON gitlab_partitions_static.analytics_cycle_analytics_merge_request_stage_events_11 USING btree (stage_event_hash_id, project_id, end_event_timestamp, merge_request_id, start_event_timestamp) WHERE (end_event_timestamp IS NOT NULL);
 
 CREATE INDEX index_merge_request_stage_events_group_duration ON ONLY analytics_cycle_analytics_merge_request_stage_events USING btree (stage_event_hash_id, group_id, end_event_timestamp, merge_request_id, start_event_timestamp) WHERE (end_event_timestamp IS NOT NULL);
 
 CREATE INDEX index_0287f5ba09 ON gitlab_partitions_static.analytics_cycle_analytics_merge_request_stage_events_29 USING btree (stage_event_hash_id, group_id, end_event_timestamp, merge_request_id, start_event_timestamp) WHERE (end_event_timestamp IS NOT NULL);
-
-CREATE INDEX index_037bb33380 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_03 USING btree (upstream_id, status, relative_path, downloaded_at);
 
 CREATE INDEX index_03aa30a758 ON gitlab_partitions_static.analytics_cycle_analytics_merge_request_stage_events_23 USING btree (stage_event_hash_id, project_id, end_event_timestamp, merge_request_id, start_event_timestamp) WHERE (end_event_timestamp IS NOT NULL);
 
@@ -42520,17 +44861,11 @@ CREATE INDEX index_1718fc2cc6 ON gitlab_partitions_static.virtual_registries_pac
 
 CREATE INDEX index_17fa2812c5 ON gitlab_partitions_static.analytics_cycle_analytics_issue_stage_events_17 USING btree (stage_event_hash_id, group_id, end_event_timestamp, issue_id);
 
-CREATE INDEX index_187704fbce ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_07 USING btree (upstream_id, status, relative_path, downloaded_at);
-
 CREATE INDEX index_19aa18ccc9 ON gitlab_partitions_static.issue_search_data_45 USING btree (namespace_id);
 
 CREATE INDEX index_19f4ed8614 ON gitlab_partitions_static.issue_search_data_33 USING btree (namespace_id);
 
 CREATE INDEX index_1a0388713a ON gitlab_partitions_static.analytics_cycle_analytics_merge_request_stage_events_22 USING btree (stage_event_hash_id, group_id, end_event_timestamp, merge_request_id, start_event_timestamp) WHERE (end_event_timestamp IS NOT NULL);
-
-CREATE UNIQUE INDEX i_v_pkgs_mvn_cache_entries_on_uniq_object_storage_key_group_id ON ONLY virtual_registries_packages_maven_cache_entries USING btree (relative_path, object_storage_key, group_id);
-
-CREATE UNIQUE INDEX index_1a1e457d1b ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_01 USING btree (relative_path, object_storage_key, group_id);
 
 CREATE INDEX index_1a349ed064 ON gitlab_partitions_static.analytics_cycle_analytics_merge_request_stage_events_24 USING btree (stage_event_hash_id, project_id, start_event_timestamp, merge_request_id) WHERE ((end_event_timestamp IS NULL) AND (state_id = 1));
 
@@ -42545,8 +44880,6 @@ CREATE INDEX index_1b7c5225c3 ON gitlab_partitions_static.virtual_registries_con
 CREATE INDEX index_1f6c3faabe ON gitlab_partitions_static.analytics_cycle_analytics_issue_stage_events_00 USING btree (stage_event_hash_id, project_id, start_event_timestamp, issue_id) WHERE ((end_event_timestamp IS NULL) AND (state_id = 1));
 
 CREATE INDEX index_1f8af04ed1 ON gitlab_partitions_static.analytics_cycle_analytics_issue_stage_events_19 USING btree (stage_event_hash_id, group_id, start_event_timestamp, issue_id) WHERE ((end_event_timestamp IS NULL) AND (state_id = 1));
-
-CREATE INDEX index_1fcb51adf9 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_14 USING btree (upstream_id, status, relative_path, downloaded_at);
 
 CREATE INDEX index_201c5ddbe9 ON gitlab_partitions_static.analytics_cycle_analytics_merge_request_stage_events_00 USING btree (stage_event_hash_id, group_id, start_event_timestamp, merge_request_id) WHERE ((end_event_timestamp IS NULL) AND (state_id = 1));
 
@@ -42572,6 +44905,10 @@ CREATE INDEX index_2208bd7d7f ON gitlab_partitions_static.analytics_cycle_analyt
 
 CREATE INDEX index_223592b4a1 ON gitlab_partitions_static.analytics_cycle_analytics_merge_request_stage_events_07 USING btree (stage_event_hash_id, group_id, end_event_timestamp, merge_request_id, start_event_timestamp) WHERE (end_event_timestamp IS NOT NULL);
 
+CREATE INDEX index_pm_published_versions_on_id ON ONLY pm_published_versions USING btree (id);
+
+CREATE INDEX index_22aaafde24 ON gitlab_partitions_static.pm_published_versions_5 USING btree (id);
+
 CREATE INDEX index_22acc9ab11 ON gitlab_partitions_static.analytics_cycle_analytics_issue_stage_events_27 USING btree (stage_event_hash_id, group_id, end_event_timestamp, issue_id, start_event_timestamp) WHERE (end_event_timestamp IS NOT NULL);
 
 CREATE INDEX index_22ed8f01dd ON gitlab_partitions_static.analytics_cycle_analytics_merge_request_stage_events_10 USING btree (stage_event_hash_id, project_id, start_event_timestamp, merge_request_id) WHERE ((end_event_timestamp IS NULL) AND (state_id = 1));
@@ -42590,6 +44927,8 @@ CREATE INDEX index_24ac321751 ON gitlab_partitions_static.analytics_cycle_analyt
 
 CREATE INDEX index_25e2aaee9b ON gitlab_partitions_static.analytics_cycle_analytics_issue_stage_events_12 USING btree (stage_event_hash_id, group_id, end_event_timestamp, issue_id, start_event_timestamp) WHERE (end_event_timestamp IS NOT NULL);
 
+CREATE INDEX index_260e94895d ON gitlab_partitions_static.pm_published_versions_6 USING btree (id);
+
 CREATE INDEX index_2653e7eeb8 ON gitlab_partitions_static.analytics_cycle_analytics_merge_request_stage_events_06 USING btree (stage_event_hash_id, project_id, end_event_timestamp, merge_request_id, start_event_timestamp) WHERE (end_event_timestamp IS NOT NULL);
 
 CREATE INDEX index_2669d36368 ON gitlab_partitions_static.virtual_registries_container_cache_remote_entries_06 USING btree (group_id, iid, downloaded_at) WHERE (status = 0);
@@ -42602,10 +44941,6 @@ CREATE INDEX index_2745f5a388 ON gitlab_partitions_static.analytics_cycle_analyt
 
 CREATE INDEX index_27759556bc ON gitlab_partitions_static.analytics_cycle_analytics_issue_stage_events_01 USING btree (stage_event_hash_id, project_id, end_event_timestamp, issue_id, start_event_timestamp) WHERE (end_event_timestamp IS NOT NULL);
 
-CREATE UNIQUE INDEX index_279f94d0b8 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_02 USING btree (relative_path, object_storage_key, group_id);
-
-CREATE INDEX index_27b89bcb0e ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_09 USING btree (upstream_id, status, relative_path, downloaded_at);
-
 CREATE INDEX index_27d7ad78d8 ON gitlab_partitions_static.analytics_cycle_analytics_issue_stage_events_31 USING btree (stage_event_hash_id, group_id, start_event_timestamp, issue_id) WHERE ((end_event_timestamp IS NULL) AND (state_id = 1));
 
 CREATE INDEX index_281840d2d1 ON gitlab_partitions_static.analytics_cycle_analytics_merge_request_stage_events_06 USING btree (stage_event_hash_id, project_id, start_event_timestamp, merge_request_id) WHERE ((end_event_timestamp IS NULL) AND (state_id = 1));
@@ -42613,8 +44948,6 @@ CREATE INDEX index_281840d2d1 ON gitlab_partitions_static.analytics_cycle_analyt
 CREATE INDEX index_284ac91299 ON gitlab_partitions_static.virtual_registries_container_cache_remote_entries_01 USING btree (digest);
 
 CREATE INDEX index_2945cf4c6d ON gitlab_partitions_static.analytics_cycle_analytics_merge_request_stage_events_27 USING btree (stage_event_hash_id, group_id, end_event_timestamp, merge_request_id);
-
-CREATE UNIQUE INDEX index_2947f5803e ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_05 USING btree (relative_path, object_storage_key, group_id);
 
 CREATE INDEX index_296f64df5c ON gitlab_partitions_static.analytics_cycle_analytics_merge_request_stage_events_01 USING btree (stage_event_hash_id, group_id, end_event_timestamp, merge_request_id, start_event_timestamp) WHERE (end_event_timestamp IS NOT NULL);
 
@@ -42682,8 +45015,6 @@ CREATE INDEX index_399dc06649 ON gitlab_partitions_static.analytics_cycle_analyt
 
 CREATE INDEX index_3a10b315c0 ON gitlab_partitions_static.analytics_cycle_analytics_merge_request_stage_events_28 USING btree (stage_event_hash_id, project_id, end_event_timestamp, merge_request_id, start_event_timestamp) WHERE (end_event_timestamp IS NOT NULL);
 
-CREATE UNIQUE INDEX index_3a131ac229 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_12 USING btree (relative_path, object_storage_key, group_id);
-
 CREATE INDEX index_3a7d21a6ee ON gitlab_partitions_static.issue_search_data_19 USING btree (namespace_id);
 
 CREATE INDEX index_3a8848c00b ON gitlab_partitions_static.analytics_cycle_analytics_issue_stage_events_28 USING btree (stage_event_hash_id, group_id, end_event_timestamp, issue_id);
@@ -42718,8 +45049,6 @@ CREATE INDEX index_435802dd01 ON gitlab_partitions_static.analytics_cycle_analyt
 
 CREATE INDEX index_436fa9ad5f ON gitlab_partitions_static.analytics_cycle_analytics_issue_stage_events_13 USING btree (stage_event_hash_id, project_id, end_event_timestamp, issue_id, start_event_timestamp) WHERE (end_event_timestamp IS NOT NULL);
 
-CREATE INDEX index_4537e7023a ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_00 USING btree (upstream_id, status, relative_path, downloaded_at);
-
 CREATE INDEX index_453a659cb6 ON gitlab_partitions_static.analytics_cycle_analytics_merge_request_stage_events_16 USING btree (stage_event_hash_id, project_id, start_event_timestamp, merge_request_id) WHERE ((end_event_timestamp IS NULL) AND (state_id = 1));
 
 CREATE INDEX index_4585d1a955 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_remote_entries_07 USING btree (group_id, iid, downloaded_at) WHERE (status = 0);
@@ -42733,8 +45062,6 @@ CREATE INDEX index_47638677a3 ON gitlab_partitions_static.analytics_cycle_analyt
 CREATE INDEX index_4810ac88f5 ON gitlab_partitions_static.analytics_cycle_analytics_issue_stage_events_24 USING btree (stage_event_hash_id, group_id, start_event_timestamp, issue_id) WHERE ((end_event_timestamp IS NULL) AND (state_id = 1));
 
 CREATE INDEX index_482a09e0ee ON gitlab_partitions_static.analytics_cycle_analytics_merge_request_stage_events_04 USING btree (stage_event_hash_id, group_id, end_event_timestamp, merge_request_id);
-
-CREATE UNIQUE INDEX index_48e60d4565 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_10 USING btree (relative_path, object_storage_key, group_id);
 
 CREATE INDEX index_491b4b749e ON gitlab_partitions_static.analytics_cycle_analytics_issue_stage_events_20 USING btree (stage_event_hash_id, group_id, start_event_timestamp, issue_id) WHERE ((end_event_timestamp IS NULL) AND (state_id = 1));
 
@@ -42793,8 +45120,6 @@ CREATE INDEX index_551676e972 ON gitlab_partitions_static.analytics_cycle_analyt
 CREATE INDEX index_56281bfb73 ON gitlab_partitions_static.analytics_cycle_analytics_issue_stage_events_21 USING btree (stage_event_hash_id, group_id, end_event_timestamp, issue_id, start_event_timestamp) WHERE (end_event_timestamp IS NOT NULL);
 
 CREATE INDEX index_5660b1b38e ON gitlab_partitions_static.analytics_cycle_analytics_merge_request_stage_events_24 USING btree (stage_event_hash_id, project_id, end_event_timestamp, merge_request_id, start_event_timestamp) WHERE (end_event_timestamp IS NOT NULL);
-
-CREATE UNIQUE INDEX index_56f47ebb4d ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_15 USING btree (relative_path, object_storage_key, group_id);
 
 CREATE INDEX index_584c1e6fb0 ON gitlab_partitions_static.analytics_cycle_analytics_merge_request_stage_events_11 USING btree (stage_event_hash_id, group_id, end_event_timestamp, merge_request_id);
 
@@ -42864,11 +45189,7 @@ CREATE INDEX index_6578d04baa ON gitlab_partitions_static.analytics_cycle_analyt
 
 CREATE INDEX index_6580ecb2db ON gitlab_partitions_static.analytics_cycle_analytics_issue_stage_events_18 USING btree (stage_event_hash_id, group_id, start_event_timestamp, issue_id) WHERE ((end_event_timestamp IS NULL) AND (state_id = 1));
 
-CREATE INDEX index_66023186f7 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_15 USING btree (upstream_id, status, relative_path, downloaded_at);
-
 CREATE INDEX index_66a736da09 ON gitlab_partitions_static.analytics_cycle_analytics_issue_stage_events_06 USING btree (stage_event_hash_id, group_id, end_event_timestamp, issue_id);
-
-CREATE UNIQUE INDEX index_67a713b7f9 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_07 USING btree (relative_path, object_storage_key, group_id);
 
 CREATE INDEX index_680d7ab4a6 ON gitlab_partitions_static.issue_search_data_06 USING btree (namespace_id);
 
@@ -42930,8 +45251,6 @@ CREATE INDEX index_737197bd05 ON gitlab_partitions_static.virtual_registries_con
 
 CREATE INDEX index_739845f617 ON gitlab_partitions_static.analytics_cycle_analytics_merge_request_stage_events_31 USING btree (stage_event_hash_id, project_id, start_event_timestamp, merge_request_id) WHERE ((end_event_timestamp IS NULL) AND (state_id = 1));
 
-CREATE UNIQUE INDEX index_73c6743a62 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_00 USING btree (relative_path, object_storage_key, group_id);
-
 CREATE INDEX index_74addd1240 ON gitlab_partitions_static.analytics_cycle_analytics_issue_stage_events_12 USING btree (stage_event_hash_id, group_id, start_event_timestamp, issue_id) WHERE ((end_event_timestamp IS NULL) AND (state_id = 1));
 
 CREATE INDEX index_75dc81d1d7 ON gitlab_partitions_static.analytics_cycle_analytics_issue_stage_events_14 USING btree (stage_event_hash_id, group_id, end_event_timestamp, issue_id, start_event_timestamp) WHERE (end_event_timestamp IS NOT NULL);
@@ -42948,15 +45267,11 @@ CREATE INDEX index_77f67bf238 ON gitlab_partitions_static.issue_search_data_02 U
 
 CREATE INDEX index_7822759674 ON gitlab_partitions_static.issue_search_data_56 USING btree (namespace_id);
 
-CREATE INDEX index_787bb61f6f ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_13 USING btree (upstream_id, status, relative_path, downloaded_at);
-
 CREATE INDEX index_788d2c6465 ON gitlab_partitions_static.virtual_registries_container_cache_remote_entries_12 USING btree (upstream_id, group_id, created_at DESC) WHERE (status = 0);
 
 CREATE INDEX index_7a0b7ffadf ON gitlab_partitions_static.issue_search_data_07 USING btree (namespace_id);
 
 CREATE INDEX index_7b7c85eceb ON gitlab_partitions_static.analytics_cycle_analytics_issue_stage_events_05 USING btree (stage_event_hash_id, group_id, end_event_timestamp, issue_id, start_event_timestamp) WHERE (end_event_timestamp IS NOT NULL);
-
-CREATE INDEX index_7c0398954a ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_05 USING btree (upstream_id, status, relative_path, downloaded_at);
 
 CREATE INDEX index_7c115bb7b7 ON gitlab_partitions_static.virtual_registries_container_cache_remote_entries_07 USING btree (digest);
 
@@ -42978,8 +45293,6 @@ CREATE INDEX index_7f543eed8d ON gitlab_partitions_static.analytics_cycle_analyt
 
 CREATE UNIQUE INDEX index_7f5fb2e7be ON gitlab_partitions_static.virtual_registries_container_cache_entries_12 USING btree (relative_path, object_storage_key, group_id);
 
-CREATE INDEX index_7f637a7968 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_08 USING btree (upstream_id, status, relative_path, downloaded_at);
-
 CREATE INDEX index_7f8a80dd47 ON gitlab_partitions_static.issue_search_data_49 USING btree (namespace_id);
 
 CREATE INDEX index_80305b1eed ON gitlab_partitions_static.issue_search_data_42 USING btree (namespace_id);
@@ -42998,9 +45311,9 @@ CREATE INDEX index_81b9cf594f ON gitlab_partitions_static.analytics_cycle_analyt
 
 CREATE INDEX index_820ee4d83a ON gitlab_partitions_static.virtual_registries_container_cache_entries_03 USING btree (group_id, upstream_etag);
 
-CREATE UNIQUE INDEX index_8236aea2c0 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_13 USING btree (relative_path, object_storage_key, group_id);
-
 CREATE INDEX index_82c675952c ON gitlab_partitions_static.analytics_cycle_analytics_issue_stage_events_14 USING btree (stage_event_hash_id, group_id, start_event_timestamp, issue_id) WHERE ((end_event_timestamp IS NULL) AND (state_id = 1));
+
+CREATE INDEX index_82e2946b0b ON gitlab_partitions_static.pm_published_versions_8 USING btree (id);
 
 CREATE INDEX index_831e7f124f ON gitlab_partitions_static.issue_search_data_43 USING btree (namespace_id);
 
@@ -43030,8 +45343,6 @@ CREATE INDEX index_87d40fb9f9 ON gitlab_partitions_static.analytics_cycle_analyt
 
 CREATE INDEX index_88b40d6740 ON gitlab_partitions_static.analytics_cycle_analytics_issue_stage_events_23 USING btree (stage_event_hash_id, group_id, end_event_timestamp, issue_id, start_event_timestamp) WHERE (end_event_timestamp IS NOT NULL);
 
-CREATE UNIQUE INDEX index_89972e21ab ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_06 USING btree (relative_path, object_storage_key, group_id);
-
 CREATE INDEX index_89c49cf697 ON gitlab_partitions_static.analytics_cycle_analytics_issue_stage_events_10 USING btree (stage_event_hash_id, group_id, end_event_timestamp, issue_id);
 
 CREATE INDEX index_89c79afe5c ON gitlab_partitions_static.analytics_cycle_analytics_issue_stage_events_28 USING btree (stage_event_hash_id, group_id, end_event_timestamp, issue_id, start_event_timestamp) WHERE (end_event_timestamp IS NOT NULL);
@@ -43043,8 +45354,6 @@ CREATE INDEX index_8a35052565 ON gitlab_partitions_static.virtual_registries_con
 CREATE INDEX index_8a8eb06b9a ON gitlab_partitions_static.analytics_cycle_analytics_merge_request_stage_events_29 USING btree (stage_event_hash_id, group_id, end_event_timestamp, merge_request_id);
 
 CREATE INDEX index_8b1b6b03b4 ON gitlab_partitions_static.analytics_cycle_analytics_merge_request_stage_events_28 USING btree (stage_event_hash_id, group_id, end_event_timestamp, merge_request_id);
-
-CREATE INDEX index_8b2b4831b9 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_10 USING btree (upstream_id, status, relative_path, downloaded_at);
 
 CREATE INDEX index_8b9f9a19a4 ON gitlab_partitions_static.analytics_cycle_analytics_merge_request_stage_events_18 USING btree (stage_event_hash_id, group_id, end_event_timestamp, merge_request_id, start_event_timestamp) WHERE (end_event_timestamp IS NOT NULL);
 
@@ -43120,10 +45429,6 @@ CREATE INDEX index_a6999c65c9 ON gitlab_partitions_static.analytics_cycle_analyt
 
 CREATE INDEX index_a6c68d16b2 ON gitlab_partitions_static.analytics_cycle_analytics_merge_request_stage_events_14 USING btree (stage_event_hash_id, group_id, end_event_timestamp, merge_request_id, start_event_timestamp) WHERE (end_event_timestamp IS NOT NULL);
 
-CREATE UNIQUE INDEX index_a739a82eb4 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_04 USING btree (relative_path, object_storage_key, group_id);
-
-CREATE UNIQUE INDEX index_a7b7e68ef5 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_03 USING btree (relative_path, object_storage_key, group_id);
-
 CREATE INDEX index_a8276a450f ON gitlab_partitions_static.analytics_cycle_analytics_merge_request_stage_events_05 USING btree (stage_event_hash_id, project_id, end_event_timestamp, merge_request_id, start_event_timestamp) WHERE (end_event_timestamp IS NOT NULL);
 
 CREATE INDEX index_a849f1bbcc ON gitlab_partitions_static.issue_search_data_62 USING btree (namespace_id);
@@ -43166,8 +45471,6 @@ CREATE INDEX index_aed7f7b10c ON gitlab_partitions_static.analytics_cycle_analyt
 
 CREATE INDEX index_aee84adb5b ON gitlab_partitions_static.analytics_cycle_analytics_merge_request_stage_events_15 USING btree (stage_event_hash_id, group_id, end_event_timestamp, merge_request_id, start_event_timestamp) WHERE (end_event_timestamp IS NOT NULL);
 
-CREATE INDEX index_aef9b335d9 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_01 USING btree (upstream_id, status, relative_path, downloaded_at);
-
 CREATE INDEX index_af8368d587 ON gitlab_partitions_static.issue_search_data_31 USING btree (namespace_id);
 
 CREATE INDEX index_b1835b5295 ON gitlab_partitions_static.virtual_registries_container_cache_entries_10 USING btree (upstream_id, created_at) WHERE (status = 0);
@@ -43205,8 +45508,6 @@ CREATE INDEX index_b7f21460bb ON gitlab_partitions_static.analytics_cycle_analyt
 CREATE INDEX index_b83fe1306b ON gitlab_partitions_static.analytics_cycle_analytics_merge_request_stage_events_03 USING btree (stage_event_hash_id, group_id, end_event_timestamp, merge_request_id, start_event_timestamp) WHERE (end_event_timestamp IS NOT NULL);
 
 CREATE INDEX index_b88fe7a7c4 ON gitlab_partitions_static.virtual_registries_container_cache_entries_04 USING btree (upstream_id, created_at) WHERE (status = 0);
-
-CREATE INDEX index_b8d2e51e2a ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_04 USING btree (upstream_id, status, relative_path, downloaded_at);
 
 CREATE INDEX index_bb0abfe72f ON gitlab_partitions_static.virtual_registries_container_cache_entries_03 USING btree (upstream_id, created_at) WHERE (status = 0);
 
@@ -43271,8 +45572,6 @@ CREATE INDEX index_c42b2e7eae ON gitlab_partitions_static.analytics_cycle_analyt
 CREATE INDEX index_c435d904ce ON gitlab_partitions_static.analytics_cycle_analytics_merge_request_stage_events_08 USING btree (stage_event_hash_id, project_id, start_event_timestamp, merge_request_id) WHERE ((end_event_timestamp IS NULL) AND (state_id = 1));
 
 CREATE INDEX index_c473921734 ON gitlab_partitions_static.analytics_cycle_analytics_issue_stage_events_30 USING btree (stage_event_hash_id, project_id, end_event_timestamp, issue_id, start_event_timestamp) WHERE (end_event_timestamp IS NOT NULL);
-
-CREATE INDEX index_c5456b9b5a ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_02 USING btree (upstream_id, status, relative_path, downloaded_at);
 
 CREATE INDEX index_c546bb0736 ON gitlab_partitions_static.analytics_cycle_analytics_issue_stage_events_00 USING btree (stage_event_hash_id, project_id, end_event_timestamp, issue_id, start_event_timestamp) WHERE (end_event_timestamp IS NOT NULL);
 
@@ -43348,6 +45647,8 @@ CREATE INDEX index_d6047ee813 ON gitlab_partitions_static.analytics_cycle_analyt
 
 CREATE INDEX index_d69c2485f4 ON gitlab_partitions_static.analytics_cycle_analytics_merge_request_stage_events_29 USING btree (stage_event_hash_id, group_id, start_event_timestamp, merge_request_id) WHERE ((end_event_timestamp IS NULL) AND (state_id = 1));
 
+CREATE INDEX index_d6cd510cc2 ON gitlab_partitions_static.pm_published_versions_3 USING btree (id);
+
 CREATE INDEX index_d70379e22c ON gitlab_partitions_static.analytics_cycle_analytics_merge_request_stage_events_24 USING btree (stage_event_hash_id, group_id, end_event_timestamp, merge_request_id);
 
 CREATE INDEX index_d7a5d3faf2 ON gitlab_partitions_static.virtual_registries_container_cache_remote_entries_09 USING btree (upstream_id, group_id, created_at DESC) WHERE (status = 0);
@@ -43357,8 +45658,6 @@ CREATE INDEX index_d87775b2e7 ON gitlab_partitions_static.issue_search_data_35 U
 CREATE INDEX index_d8fa9793ad ON gitlab_partitions_static.analytics_cycle_analytics_issue_stage_events_00 USING btree (stage_event_hash_id, group_id, end_event_timestamp, issue_id, start_event_timestamp) WHERE (end_event_timestamp IS NOT NULL);
 
 CREATE INDEX index_d9384b768d ON gitlab_partitions_static.analytics_cycle_analytics_issue_stage_events_15 USING btree (stage_event_hash_id, project_id, start_event_timestamp, issue_id) WHERE ((end_event_timestamp IS NULL) AND (state_id = 1));
-
-CREATE UNIQUE INDEX index_d995318a2f ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_08 USING btree (relative_path, object_storage_key, group_id);
 
 CREATE INDEX index_db2753330c ON gitlab_partitions_static.analytics_cycle_analytics_issue_stage_events_19 USING btree (stage_event_hash_id, group_id, end_event_timestamp, issue_id);
 
@@ -43377,8 +45676,6 @@ CREATE UNIQUE INDEX index_de3cae661c ON gitlab_partitions_static.virtual_registr
 CREATE INDEX index_df62a8c50e ON gitlab_partitions_static.analytics_cycle_analytics_issue_stage_events_07 USING btree (stage_event_hash_id, project_id, start_event_timestamp, issue_id) WHERE ((end_event_timestamp IS NULL) AND (state_id = 1));
 
 CREATE INDEX index_e12e0bea20 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_remote_entries_10 USING btree (group_id, iid, downloaded_at) WHERE (status = 0);
-
-CREATE INDEX index_e184323900 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_12 USING btree (upstream_id, status, relative_path, downloaded_at);
 
 CREATE INDEX index_e1a4f994d8 ON gitlab_partitions_static.analytics_cycle_analytics_issue_stage_events_06 USING btree (stage_event_hash_id, group_id, end_event_timestamp, issue_id, start_event_timestamp) WHERE (end_event_timestamp IS NOT NULL);
 
@@ -43406,8 +45703,6 @@ CREATE INDEX index_ea0c2d3361 ON gitlab_partitions_static.analytics_cycle_analyt
 
 CREATE INDEX index_ea1b583157 ON gitlab_partitions_static.analytics_cycle_analytics_issue_stage_events_31 USING btree (stage_event_hash_id, group_id, end_event_timestamp, issue_id);
 
-CREATE UNIQUE INDEX index_ead39ac5ee ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_09 USING btree (relative_path, object_storage_key, group_id);
-
 CREATE INDEX index_eadcc94c4e ON gitlab_partitions_static.issue_search_data_03 USING btree (namespace_id);
 
 CREATE INDEX index_eb558957f0 ON gitlab_partitions_static.analytics_cycle_analytics_issue_stage_events_31 USING btree (stage_event_hash_id, project_id, start_event_timestamp, issue_id) WHERE ((end_event_timestamp IS NULL) AND (state_id = 1));
@@ -43424,8 +45719,6 @@ CREATE INDEX index_ed5ccdc4cd ON gitlab_partitions_static.virtual_registries_con
 
 CREATE INDEX index_ed6dbac8c0 ON gitlab_partitions_static.analytics_cycle_analytics_issue_stage_events_30 USING btree (stage_event_hash_id, group_id, end_event_timestamp, issue_id);
 
-CREATE UNIQUE INDEX index_eda8228089 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_11 USING btree (relative_path, object_storage_key, group_id);
-
 CREATE INDEX index_ee4c549a2d ON gitlab_partitions_static.analytics_cycle_analytics_merge_request_stage_events_20 USING btree (stage_event_hash_id, project_id, end_event_timestamp, merge_request_id, start_event_timestamp) WHERE (end_event_timestamp IS NOT NULL);
 
 CREATE INDEX index_ef6a48bd29 ON gitlab_partitions_static.analytics_cycle_analytics_issue_stage_events_06 USING btree (stage_event_hash_id, group_id, start_event_timestamp, issue_id) WHERE ((end_event_timestamp IS NULL) AND (state_id = 1));
@@ -43435,8 +45728,6 @@ CREATE INDEX index_ef7be2ae94 ON gitlab_partitions_static.analytics_cycle_analyt
 CREATE INDEX index_efa25b26bd ON gitlab_partitions_static.issue_search_data_25 USING btree (namespace_id);
 
 CREATE INDEX index_f06b4c7a23 ON gitlab_partitions_static.issue_search_data_30 USING btree (namespace_id);
-
-CREATE UNIQUE INDEX index_f0b2f2ff30 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_14 USING btree (relative_path, object_storage_key, group_id);
 
 CREATE INDEX index_f0cdd09a5e ON gitlab_partitions_static.analytics_cycle_analytics_issue_stage_events_13 USING btree (stage_event_hash_id, project_id, start_event_timestamp, issue_id) WHERE ((end_event_timestamp IS NULL) AND (state_id = 1));
 
@@ -43497,8 +45788,6 @@ CREATE INDEX index_ff00c038cc ON gitlab_partitions_static.analytics_cycle_analyt
 CREATE INDEX index_ff39be5400 ON gitlab_partitions_static.analytics_cycle_analytics_issue_stage_events_04 USING btree (stage_event_hash_id, project_id, end_event_timestamp, issue_id, start_event_timestamp) WHERE (end_event_timestamp IS NOT NULL);
 
 CREATE INDEX index_ff3e09d808 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_remote_entries_00 USING btree (group_id, iid, downloaded_at) WHERE (status = 0);
-
-CREATE INDEX index_ff740d3db5 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_06 USING btree (upstream_id, status, relative_path, downloaded_at);
 
 CREATE INDEX index_ff8741d8d7 ON gitlab_partitions_static.analytics_cycle_analytics_issue_stage_events_28 USING btree (stage_event_hash_id, group_id, start_event_timestamp, issue_id) WHERE ((end_event_timestamp IS NULL) AND (state_id = 1));
 
@@ -43828,13 +46117,15 @@ CREATE INDEX namespace_descendants_30_namespace_id_idx ON gitlab_partitions_stat
 
 CREATE INDEX namespace_descendants_31_namespace_id_idx ON gitlab_partitions_static.namespace_descendants_31 USING btree (namespace_id) WHERE (outdated_at IS NOT NULL);
 
-CREATE INDEX index_p_ci_builds_partition_overrides_on_project_id ON ONLY p_ci_builds_partition_overrides USING btree (project_id);
+CREATE INDEX index_pm_published_versions_on_published_at ON ONLY pm_published_versions USING btree (published_at) WHERE (published_at IS NOT NULL);
 
-CREATE INDEX p_ci_builds_partition_overrides_0_project_id_idx ON gitlab_partitions_static.p_ci_builds_partition_overrides_0 USING btree (project_id);
+CREATE INDEX pm_published_versions_3_published_at_idx ON gitlab_partitions_static.pm_published_versions_3 USING btree (published_at) WHERE (published_at IS NOT NULL);
 
-CREATE INDEX p_ci_builds_partition_overrides_1_project_id_idx ON gitlab_partitions_static.p_ci_builds_partition_overrides_1 USING btree (project_id);
+CREATE INDEX pm_published_versions_5_published_at_idx ON gitlab_partitions_static.pm_published_versions_5 USING btree (published_at) WHERE (published_at IS NOT NULL);
 
-CREATE INDEX p_ci_builds_partition_overrides_2_project_id_idx ON gitlab_partitions_static.p_ci_builds_partition_overrides_2 USING btree (project_id);
+CREATE INDEX pm_published_versions_6_published_at_idx ON gitlab_partitions_static.pm_published_versions_6 USING btree (published_at) WHERE (published_at IS NOT NULL);
+
+CREATE INDEX pm_published_versions_8_published_at_idx ON gitlab_partitions_static.pm_published_versions_8 USING btree (published_at) WHERE (published_at IS NOT NULL);
 
 CREATE UNIQUE INDEX idx_uniq_vreg_cont_cache_remote_rel_path_key ON ONLY virtual_registries_container_cache_remote_entries USING btree (group_id, relative_path, object_storage_key);
 
@@ -44204,72 +46495,6 @@ CREATE UNIQUE INDEX virtual_registries_packages_m_upstream_id_group_id_relativ_i
 
 CREATE UNIQUE INDEX virtual_registries_packages_m_upstream_id_group_id_relative_idx ON gitlab_partitions_static.virtual_registries_packages_maven_cache_remote_entries_00 USING btree (upstream_id, group_id, relative_path) WHERE (status = 0);
 
-CREATE INDEX idx_vregs_pkgs_mvn_cache_entries_on_pending_upt_id_relpath ON ONLY virtual_registries_packages_maven_cache_entries USING btree (upstream_id, relative_path) WHERE (status = 2);
-
-CREATE INDEX virtual_registries_packages_mav_upstream_id_relative_path_idx10 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_10 USING btree (upstream_id, relative_path) WHERE (status = 2);
-
-CREATE INDEX virtual_registries_packages_mav_upstream_id_relative_path_idx11 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_11 USING btree (upstream_id, relative_path) WHERE (status = 2);
-
-CREATE INDEX virtual_registries_packages_mav_upstream_id_relative_path_idx12 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_12 USING btree (upstream_id, relative_path) WHERE (status = 2);
-
-CREATE INDEX virtual_registries_packages_mav_upstream_id_relative_path_idx13 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_13 USING btree (upstream_id, relative_path) WHERE (status = 2);
-
-CREATE INDEX virtual_registries_packages_mav_upstream_id_relative_path_idx14 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_14 USING btree (upstream_id, relative_path) WHERE (status = 2);
-
-CREATE INDEX virtual_registries_packages_mav_upstream_id_relative_path_idx15 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_15 USING btree (upstream_id, relative_path) WHERE (status = 2);
-
-CREATE INDEX virtual_registries_packages_mave_upstream_id_relative_path_idx1 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_01 USING btree (upstream_id, relative_path) WHERE (status = 2);
-
-CREATE INDEX virtual_registries_packages_mave_upstream_id_relative_path_idx2 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_02 USING btree (upstream_id, relative_path) WHERE (status = 2);
-
-CREATE INDEX virtual_registries_packages_mave_upstream_id_relative_path_idx3 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_03 USING btree (upstream_id, relative_path) WHERE (status = 2);
-
-CREATE INDEX virtual_registries_packages_mave_upstream_id_relative_path_idx4 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_04 USING btree (upstream_id, relative_path) WHERE (status = 2);
-
-CREATE INDEX virtual_registries_packages_mave_upstream_id_relative_path_idx5 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_05 USING btree (upstream_id, relative_path) WHERE (status = 2);
-
-CREATE INDEX virtual_registries_packages_mave_upstream_id_relative_path_idx6 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_06 USING btree (upstream_id, relative_path) WHERE (status = 2);
-
-CREATE INDEX virtual_registries_packages_mave_upstream_id_relative_path_idx7 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_07 USING btree (upstream_id, relative_path) WHERE (status = 2);
-
-CREATE INDEX virtual_registries_packages_mave_upstream_id_relative_path_idx8 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_08 USING btree (upstream_id, relative_path) WHERE (status = 2);
-
-CREATE INDEX virtual_registries_packages_mave_upstream_id_relative_path_idx9 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_09 USING btree (upstream_id, relative_path) WHERE (status = 2);
-
-CREATE INDEX idx_vregs_pkgs_mvn_cache_entries_on_pending_upt_id_created_at ON ONLY virtual_registries_packages_maven_cache_entries USING btree (upstream_id, created_at) WHERE (status = 0);
-
-CREATE INDEX virtual_registries_packages_maven__upstream_id_created_at_idx10 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_10 USING btree (upstream_id, created_at) WHERE (status = 0);
-
-CREATE INDEX virtual_registries_packages_maven__upstream_id_created_at_idx11 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_11 USING btree (upstream_id, created_at) WHERE (status = 0);
-
-CREATE INDEX virtual_registries_packages_maven__upstream_id_created_at_idx12 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_12 USING btree (upstream_id, created_at) WHERE (status = 0);
-
-CREATE INDEX virtual_registries_packages_maven__upstream_id_created_at_idx13 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_13 USING btree (upstream_id, created_at) WHERE (status = 0);
-
-CREATE INDEX virtual_registries_packages_maven__upstream_id_created_at_idx14 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_14 USING btree (upstream_id, created_at) WHERE (status = 0);
-
-CREATE INDEX virtual_registries_packages_maven__upstream_id_created_at_idx15 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_15 USING btree (upstream_id, created_at) WHERE (status = 0);
-
-CREATE INDEX virtual_registries_packages_maven_c_upstream_id_created_at_idx1 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_01 USING btree (upstream_id, created_at) WHERE (status = 0);
-
-CREATE INDEX virtual_registries_packages_maven_c_upstream_id_created_at_idx2 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_02 USING btree (upstream_id, created_at) WHERE (status = 0);
-
-CREATE INDEX virtual_registries_packages_maven_c_upstream_id_created_at_idx3 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_03 USING btree (upstream_id, created_at) WHERE (status = 0);
-
-CREATE INDEX virtual_registries_packages_maven_c_upstream_id_created_at_idx4 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_04 USING btree (upstream_id, created_at) WHERE (status = 0);
-
-CREATE INDEX virtual_registries_packages_maven_c_upstream_id_created_at_idx5 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_05 USING btree (upstream_id, created_at) WHERE (status = 0);
-
-CREATE INDEX virtual_registries_packages_maven_c_upstream_id_created_at_idx6 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_06 USING btree (upstream_id, created_at) WHERE (status = 0);
-
-CREATE INDEX virtual_registries_packages_maven_c_upstream_id_created_at_idx7 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_07 USING btree (upstream_id, created_at) WHERE (status = 0);
-
-CREATE INDEX virtual_registries_packages_maven_c_upstream_id_created_at_idx8 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_08 USING btree (upstream_id, created_at) WHERE (status = 0);
-
-CREATE INDEX virtual_registries_packages_maven_c_upstream_id_created_at_idx9 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_09 USING btree (upstream_id, created_at) WHERE (status = 0);
-
-CREATE INDEX virtual_registries_packages_maven_ca_upstream_id_created_at_idx ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_00 USING btree (upstream_id, created_at) WHERE (status = 0);
-
 CREATE INDEX idx_vreg_pkgs_mvn_cache_remote_entries_upstream_id_and_status ON ONLY virtual_registries_packages_maven_cache_remote_entries USING btree (upstream_id, status);
 
 CREATE INDEX virtual_registries_packages_maven_cach_upstream_id_status_idx10 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_remote_entries_10 USING btree (upstream_id, status);
@@ -44285,74 +46510,6 @@ CREATE INDEX virtual_registries_packages_maven_cach_upstream_id_status_idx14 ON 
 CREATE INDEX virtual_registries_packages_maven_cach_upstream_id_status_idx15 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_remote_entries_15 USING btree (upstream_id, status);
 
 CREATE INDEX virtual_registries_packages_maven_cache__upstream_id_status_idx ON gitlab_partitions_static.virtual_registries_packages_maven_cache_remote_entries_00 USING btree (upstream_id, status);
-
-CREATE INDEX idx_vreg_pkgs_maven_cache_entries_on_group_id_status ON ONLY virtual_registries_packages_maven_cache_entries USING btree (group_id, status);
-
-CREATE INDEX virtual_registries_packages_maven_cache_e_group_id_status_idx10 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_10 USING btree (group_id, status);
-
-CREATE INDEX virtual_registries_packages_maven_cache_e_group_id_status_idx11 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_11 USING btree (group_id, status);
-
-CREATE INDEX virtual_registries_packages_maven_cache_e_group_id_status_idx12 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_12 USING btree (group_id, status);
-
-CREATE INDEX virtual_registries_packages_maven_cache_e_group_id_status_idx13 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_13 USING btree (group_id, status);
-
-CREATE INDEX virtual_registries_packages_maven_cache_e_group_id_status_idx14 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_14 USING btree (group_id, status);
-
-CREATE INDEX virtual_registries_packages_maven_cache_e_group_id_status_idx15 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_15 USING btree (group_id, status);
-
-CREATE INDEX virtual_registries_packages_maven_cache_en_group_id_status_idx1 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_01 USING btree (group_id, status);
-
-CREATE INDEX virtual_registries_packages_maven_cache_en_group_id_status_idx2 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_02 USING btree (group_id, status);
-
-CREATE INDEX virtual_registries_packages_maven_cache_en_group_id_status_idx3 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_03 USING btree (group_id, status);
-
-CREATE INDEX virtual_registries_packages_maven_cache_en_group_id_status_idx4 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_04 USING btree (group_id, status);
-
-CREATE INDEX virtual_registries_packages_maven_cache_en_group_id_status_idx5 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_05 USING btree (group_id, status);
-
-CREATE INDEX virtual_registries_packages_maven_cache_en_group_id_status_idx6 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_06 USING btree (group_id, status);
-
-CREATE INDEX virtual_registries_packages_maven_cache_en_group_id_status_idx7 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_07 USING btree (group_id, status);
-
-CREATE INDEX virtual_registries_packages_maven_cache_en_group_id_status_idx8 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_08 USING btree (group_id, status);
-
-CREATE INDEX virtual_registries_packages_maven_cache_en_group_id_status_idx9 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_09 USING btree (group_id, status);
-
-CREATE INDEX virtual_registries_packages_maven_cache_ent_group_id_status_idx ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_00 USING btree (group_id, status);
-
-CREATE INDEX idx_vreg_pkgs_maven_cache_entries_on_relative_path_trigram ON ONLY virtual_registries_packages_maven_cache_entries USING gin (relative_path gin_trgm_ops);
-
-CREATE INDEX virtual_registries_packages_maven_cache_ent_relative_path_idx10 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_10 USING gin (relative_path gin_trgm_ops);
-
-CREATE INDEX virtual_registries_packages_maven_cache_ent_relative_path_idx11 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_11 USING gin (relative_path gin_trgm_ops);
-
-CREATE INDEX virtual_registries_packages_maven_cache_ent_relative_path_idx12 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_12 USING gin (relative_path gin_trgm_ops);
-
-CREATE INDEX virtual_registries_packages_maven_cache_ent_relative_path_idx13 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_13 USING gin (relative_path gin_trgm_ops);
-
-CREATE INDEX virtual_registries_packages_maven_cache_ent_relative_path_idx14 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_14 USING gin (relative_path gin_trgm_ops);
-
-CREATE INDEX virtual_registries_packages_maven_cache_ent_relative_path_idx15 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_15 USING gin (relative_path gin_trgm_ops);
-
-CREATE INDEX virtual_registries_packages_maven_cache_entr_relative_path_idx1 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_01 USING gin (relative_path gin_trgm_ops);
-
-CREATE INDEX virtual_registries_packages_maven_cache_entr_relative_path_idx2 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_02 USING gin (relative_path gin_trgm_ops);
-
-CREATE INDEX virtual_registries_packages_maven_cache_entr_relative_path_idx3 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_03 USING gin (relative_path gin_trgm_ops);
-
-CREATE INDEX virtual_registries_packages_maven_cache_entr_relative_path_idx4 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_04 USING gin (relative_path gin_trgm_ops);
-
-CREATE INDEX virtual_registries_packages_maven_cache_entr_relative_path_idx5 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_05 USING gin (relative_path gin_trgm_ops);
-
-CREATE INDEX virtual_registries_packages_maven_cache_entr_relative_path_idx6 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_06 USING gin (relative_path gin_trgm_ops);
-
-CREATE INDEX virtual_registries_packages_maven_cache_entr_relative_path_idx7 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_07 USING gin (relative_path gin_trgm_ops);
-
-CREATE INDEX virtual_registries_packages_maven_cache_entr_relative_path_idx8 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_08 USING gin (relative_path gin_trgm_ops);
-
-CREATE INDEX virtual_registries_packages_maven_cache_entr_relative_path_idx9 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_09 USING gin (relative_path gin_trgm_ops);
-
-CREATE INDEX virtual_registries_packages_maven_cache_entri_relative_path_idx ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_00 USING gin (relative_path gin_trgm_ops);
 
 CREATE INDEX idx_vreg_pkgs_maven_cache_local_entries_on_package_file_id ON ONLY virtual_registries_packages_maven_cache_local_entries USING btree (package_file_id);
 
@@ -44439,8 +46596,6 @@ CREATE INDEX virtual_registries_packages_maven_cache_upstream_id_status_idx7 ON 
 CREATE INDEX virtual_registries_packages_maven_cache_upstream_id_status_idx8 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_remote_entries_08 USING btree (upstream_id, status);
 
 CREATE INDEX virtual_registries_packages_maven_cache_upstream_id_status_idx9 ON gitlab_partitions_static.virtual_registries_packages_maven_cache_remote_entries_09 USING btree (upstream_id, status);
-
-CREATE INDEX virtual_registries_packages_maven_upstream_id_relative_path_idx ON gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_00 USING btree (upstream_id, relative_path) WHERE (status = 2);
 
 CREATE UNIQUE INDEX virtual_registries_packages_n_relative_path_object_storage__idx ON gitlab_partitions_static.virtual_registries_packages_npm_cache_remote_entries_00 USING btree (relative_path, object_storage_key, group_id);
 
@@ -44798,6 +46953,22 @@ CREATE UNIQUE INDEX finding_link_occurrence_id_name_url_idx ON vulnerability_fin
 
 CREATE UNIQUE INDEX i_affected_packages_unique_for_upsert ON pm_affected_packages USING btree (pm_advisory_id, purl_type, package_name, distro_version);
 
+CREATE INDEX i_ai_catalog_items_on_usage_count_and_id_not_deleted ON ai_catalog_items USING btree (last_30_day_usage_count, id) WHERE (deleted_at IS NULL);
+
+CREATE UNIQUE INDEX i_ai_governance_sessions_on_namespace_source_external_xid ON ai_governance_sessions USING btree (namespace_id, source, external_xid) WHERE (external_xid IS NOT NULL);
+
+CREATE INDEX i_ai_governance_sessions_on_namespace_started_at_id ON ai_governance_sessions USING btree (namespace_id, session_started_at, id);
+
+CREATE UNIQUE INDEX i_ai_governance_sessions_on_namespace_workflow ON ai_governance_sessions USING btree (namespace_id, workflow_id) WHERE (workflow_id IS NOT NULL);
+
+CREATE INDEX i_ai_governance_sessions_triggered_on_namespace_started_at_id ON ai_governance_sessions USING btree (namespace_id, session_started_at, id, trigger_event_type) WHERE (trigger_event_type IS NOT NULL);
+
+CREATE UNIQUE INDEX i_anthropic_sessions_on_ai_governance_session_id ON ai_compliance_anthropic_sessions USING btree (ai_governance_session_id);
+
+CREATE INDEX i_anthropic_sessions_on_anthropic_integration_id ON ai_compliance_anthropic_sessions USING btree (anthropic_integration_id);
+
+CREATE INDEX i_anthropic_sessions_on_namespace_id ON ai_compliance_anthropic_sessions USING btree (namespace_id);
+
 CREATE INDEX i_batched_background_migration_job_transition_logs_on_job_id ON ONLY batched_background_migration_job_transition_logs USING btree (batched_background_migration_job_id);
 
 CREATE UNIQUE INDEX i_bulk_import_export_batches_id_batch_number ON bulk_import_export_batches USING btree (export_id, batch_number);
@@ -44830,11 +47001,31 @@ CREATE INDEX i_dep_fw_activity_stats_project_time ON dependency_firewall_activit
 
 CREATE UNIQUE INDEX i_dep_fw_activity_stats_unique ON dependency_firewall_activity_stats USING btree (dependency_firewall_policy_rule_id, project_id, stat_time, outcome) NULLS NOT DISTINCT;
 
+CREATE INDEX i_dep_fw_monitored_packages_namespace_identifier ON dependency_firewall_monitored_packages USING btree (namespace_id, category, identifier);
+
+CREATE INDEX i_dep_fw_monitored_packages_namespace_last_seen ON dependency_firewall_monitored_packages USING btree (namespace_id, category, last_seen_at, id);
+
+CREATE UNIQUE INDEX i_dep_fw_monitored_packages_unique ON dependency_firewall_monitored_packages USING btree (project_id, category, identifier);
+
+CREATE UNIQUE INDEX i_dep_fw_namespace_monitor_stats_unique ON dependency_firewall_namespace_monitor_stats USING btree (namespace_id);
+
+CREATE UNIQUE INDEX i_dep_fw_ns_prevented_stats_on_namespace_and_window ON dependency_firewall_namespace_prevented_stats USING btree (namespace_id, window_days);
+
+CREATE INDEX i_dep_fw_prevented_packages_blocked ON dependency_firewall_prevented_packages USING btree (project_id, rule_type, last_blocked_at);
+
+CREATE UNIQUE INDEX i_dep_fw_prevented_packages_unique ON dependency_firewall_prevented_packages USING btree (project_id, rule_type, identifier);
+
+CREATE INDEX i_dep_fw_prevented_packages_warned ON dependency_firewall_prevented_packages USING btree (project_id, rule_type, last_warned_at);
+
 CREATE INDEX i_dep_fw_rules_pol_mgmt_proj_id ON dependency_firewall_policy_rules USING btree (security_policy_management_project_id);
 
 CREATE UNIQUE INDEX i_dep_fw_rules_uniq_rule_idx ON dependency_firewall_policy_rules USING btree (security_policy_id, rule_index);
 
+CREATE UNIQUE INDEX i_duo_workflows_events_mailbox_on_workflow_id_correlation_id ON duo_workflows_events USING btree (workflow_id, correlation_id_value) WHERE (event_type = 6);
+
 CREATE UNIQUE INDEX i_duo_workflows_events_on_correlation_id_project_id ON duo_workflows_events USING btree (correlation_id_value, project_id);
+
+CREATE INDEX i_duo_workflows_events_queued_mailbox_on_workflow_id_id ON duo_workflows_events USING btree (workflow_id, id) WHERE ((event_type = 6) AND (event_status = 0));
 
 CREATE INDEX i_gitlab_subscription_histories_on_namespace_change_type_plan ON gitlab_subscription_histories USING btree (namespace_id, change_type, hosted_plan_id);
 
@@ -44856,6 +47047,8 @@ CREATE INDEX i_pkgs_deb_file_meta_on_updated_at_package_file_id_when_unknown ON 
 
 CREATE UNIQUE INDEX i_pkgs_rubygems_spec_files_on_obj_stor_key_and_project_id ON packages_rubygems_spec_files USING btree (object_storage_key, project_id);
 
+CREATE UNIQUE INDEX i_pm_licenses_on_spdx_expression ON pm_licenses USING btree (spdx_expression);
+
 CREATE UNIQUE INDEX i_pm_licenses_on_spdx_identifier ON pm_licenses USING btree (spdx_identifier);
 
 CREATE UNIQUE INDEX i_pm_malware_advisories_xid_source ON pm_malware_advisories USING btree (advisory_xid, source_xid);
@@ -44863,10 +47056,6 @@ CREATE UNIQUE INDEX i_pm_malware_advisories_xid_source ON pm_malware_advisories 
 CREATE INDEX i_pm_malware_affected_packages_on_purl_type_and_package_name ON pm_malware_affected_packages USING btree (purl_type, package_name);
 
 CREATE UNIQUE INDEX i_pm_malware_affected_packages_unique_for_upsert ON pm_malware_affected_packages USING btree (pm_malware_advisory_id, purl_type, package_name);
-
-CREATE UNIQUE INDEX i_pm_package_version_licenses_join_ids ON pm_package_version_licenses USING btree (pm_package_version_id, pm_license_id);
-
-CREATE UNIQUE INDEX i_pm_package_versions_on_package_id_and_version ON pm_package_versions USING btree (pm_package_id, version);
 
 CREATE UNIQUE INDEX i_pm_packages_purl_type_and_name ON pm_packages USING btree (purl_type, name);
 
@@ -44894,11 +47083,17 @@ CREATE INDEX i_software_license_policies_on_custom_software_license_id ON softwa
 
 CREATE UNIQUE INDEX i_uniq_external_control_name_per_requirement ON compliance_requirements_controls USING btree (compliance_requirement_id, external_control_name) WHERE ((external_control_name IS NOT NULL) AND (external_control_name <> ''::text));
 
+CREATE UNIQUE INDEX i_vuln_finding_custom_risk_scores_on_occurrence_id ON vulnerability_finding_custom_risk_scores USING btree (vulnerability_occurrence_id);
+
+CREATE INDEX i_vuln_finding_custom_risk_scores_on_project_id ON vulnerability_finding_custom_risk_scores USING btree (project_id);
+
 CREATE INDEX i_vuln_occurrences_on_proj_report_loc_dep_pkg_ver_file_img ON vulnerability_occurrences USING btree (project_id, report_type, ((((location -> 'dependency'::text) -> 'package'::text) ->> 'name'::text)), (((location -> 'dependency'::text) ->> 'version'::text)), COALESCE((location ->> 'file'::text), (location ->> 'image'::text))) WHERE (report_type = ANY (ARRAY[2, 1]));
 
 CREATE UNIQUE INDEX i_wi_date_values_on_work_item_id_custom_field_id ON work_item_date_field_values USING btree (work_item_id, custom_field_id);
 
 CREATE INDEX idx_abuse_reports_user_id_status_and_category ON abuse_reports USING btree (user_id, status, category);
+
+CREATE INDEX idx_active_pkgs_cleanup_policies_on_next_run_at_project_id ON packages_cleanup_policies USING btree (next_run_at, project_id) WHERE ((keep_n_duplicated_package_files <> 'all'::text) OR (delete_generic_packages_not_downloaded_in_days IS NOT NULL));
 
 CREATE INDEX idx_addon_purchases_on_last_refreshed_at_desc_nulls_last ON subscription_add_on_purchases USING btree (last_assigned_users_refreshed_at DESC NULLS LAST);
 
@@ -44908,6 +47103,8 @@ CREATE INDEX idx_ai_agent_identities_on_project_id ON ai_agent_identities USING 
 
 CREATE UNIQUE INDEX idx_ai_agent_identities_unique_identity ON ai_agent_identities USING btree (user_id, project_id, agent_type, machine_fingerprint);
 
+CREATE INDEX idx_ai_audit_events_on_ai_governance_session_id_created_at_id ON ONLY ai_audit_events USING btree (ai_governance_session_id, created_at DESC, id DESC) WHERE (ai_governance_session_id IS NOT NULL);
+
 CREATE UNIQUE INDEX idx_ai_audit_events_on_cloud_event_id_created_at_unique ON ONLY ai_audit_events USING btree (cloud_event_id, created_at);
 
 CREATE INDEX idx_ai_audit_events_on_namespace_id_created_at ON ONLY ai_audit_events USING btree (namespace_id, created_at DESC);
@@ -44915,6 +47112,14 @@ CREATE INDEX idx_ai_audit_events_on_namespace_id_created_at ON ONLY ai_audit_eve
 CREATE INDEX idx_ai_audit_events_on_project_id_created_at ON ONLY ai_audit_events USING btree (project_id, created_at DESC);
 
 CREATE INDEX idx_ai_audit_events_on_workflow_id_created_at_id ON ONLY ai_audit_events USING btree (workflow_id, created_at DESC, id DESC);
+
+CREATE INDEX idx_ai_catalog_dependencies_on_dep_version_id_and_dep_id ON ai_catalog_item_version_dependencies USING btree (dependency_version_id, dependency_id);
+
+CREATE UNIQUE INDEX idx_ai_catalog_ext_mcp_server_tools_on_ns_server_and_name ON ai_catalog_external_mcp_server_tools USING btree (namespace_id, ai_catalog_mcp_server_id, name);
+
+CREATE INDEX idx_ai_catalog_ext_mcp_server_tools_on_server_id ON ai_catalog_external_mcp_server_tools USING btree (ai_catalog_mcp_server_id);
+
+CREATE UNIQUE INDEX idx_ai_catalog_item_consumers_on_project_id_software_factory ON ai_catalog_item_consumers USING btree (project_id) WHERE software_factory;
 
 CREATE INDEX idx_ai_catalog_item_stars_on_organization_id ON ai_catalog_item_stars USING btree (organization_id);
 
@@ -44934,7 +47139,13 @@ CREATE INDEX idx_ai_catalog_mcp_servers_users_on_organization_id ON ai_catalog_m
 
 CREATE INDEX idx_ai_code_repository_project_id_state ON ONLY p_ai_active_context_code_repositories USING btree (project_id, state);
 
-CREATE UNIQUE INDEX idx_ai_events_counts_unique_tuple ON ONLY ai_events_counts USING btree (events_date, namespace_id, event, user_id) INCLUDE (total_occurrences) NULLS NOT DISTINCT;
+CREATE UNIQUE INDEX idx_ai_group_allowed_oauth_apps_on_group_id_and_app_id ON ai_group_allowed_oauth_applications USING btree (group_id, oauth_application_id);
+
+CREATE UNIQUE INDEX idx_ai_group_allowed_oauth_apps_on_group_id_and_cimd_url ON ai_group_allowed_oauth_applications USING btree (group_id, cimd_url);
+
+CREATE INDEX idx_ai_group_allowed_oauth_apps_on_oauth_application_id ON ai_group_allowed_oauth_applications USING btree (oauth_application_id);
+
+CREATE UNIQUE INDEX idx_ai_group_oauth_app_disabled_users_on_group_and_user ON ai_group_oauth_app_disabled_users USING btree (group_id, user_id);
 
 CREATE UNIQUE INDEX idx_ai_iaer_default_rule_on_accessible_entity ON ai_instance_accessible_entity_rules USING btree (accessible_entity) WHERE (through_namespace_id IS NULL);
 
@@ -44942,7 +47153,7 @@ CREATE UNIQUE INDEX idx_ai_nfar_default_rule_on_root_ns_accessible_entity ON ai_
 
 CREATE UNIQUE INDEX idx_ai_tool_rules_ns_proj_tool_unique ON ai_tool_rules USING btree (namespace_id, project_id, tool_name) NULLS NOT DISTINCT;
 
-CREATE UNIQUE INDEX idx_ai_usage_events_uniqueness ON ONLY ai_usage_events USING btree (namespace_id, user_id, event, "timestamp") NULLS NOT DISTINCT;
+CREATE UNIQUE INDEX idx_ai_usage_events_org_uniqueness ON ONLY ai_usage_events USING btree (namespace_id, user_id, event, "timestamp", organization_id) NULLS NOT DISTINCT;
 
 CREATE UNIQUE INDEX idx_ai_vec_file_upl_on_id_unique ON ai_vectorizable_file_uploads USING btree (id);
 
@@ -44977,8 +47188,6 @@ CREATE INDEX idx_amm_upload_states_pending_verification ON alert_management_metr
 CREATE INDEX idx_amm_upload_states_verification_started ON alert_management_metric_image_upload_states USING btree (alert_management_metric_image_upload_id, verification_started_at) WHERE (verification_state = 1);
 
 CREATE INDEX idx_analytics_devops_adoption_segments_on_namespace_id ON analytics_devops_adoption_segments USING btree (namespace_id);
-
-CREATE INDEX idx_analytics_devops_adoption_snapshots_finalized ON analytics_devops_adoption_snapshots USING btree (namespace_id, end_time) WHERE (recorded_at >= end_time);
 
 CREATE UNIQUE INDEX idx_appearance_uploads_on_id ON appearance_uploads USING btree (id);
 
@@ -45128,6 +47337,10 @@ CREATE UNIQUE INDEX idx_custom_fields_on_namespace_id_and_lower_name ON custom_f
 
 CREATE INDEX idx_custom_software_licenses_lower_name ON custom_software_licenses USING btree (lower(name));
 
+CREATE UNIQUE INDEX idx_dap_functional_verification_runs_on_check_type ON duo_agent_platform_functional_verification_runs USING btree (check_type);
+
+CREATE UNIQUE INDEX idx_dap_functional_verification_runs_on_workflow_id ON duo_agent_platform_functional_verification_runs USING btree (workflow_id);
+
 CREATE INDEX idx_deletions_on_project_id_and_id_where_pending ON ONLY p_batched_git_ref_updates_deletions USING btree (project_id, id) WHERE (status = 1);
 
 CREATE INDEX idx_dep_proxy_pkgs_settings_enabled_maven_on_project_id ON dependency_proxy_packages_settings USING btree (project_id) WHERE ((enabled = true) AND (maven_external_registry_url IS NOT NULL));
@@ -45151,8 +47364,6 @@ CREATE INDEX idx_design_management_action_upload_states_verification_id ON desig
 CREATE INDEX idx_design_management_action_upload_states_verification_started ON design_management_action_upload_states USING btree (design_management_action_upload_id, verification_started_at) WHERE (verification_state = 1);
 
 CREATE INDEX idx_design_management_action_upload_states_verification_state ON design_management_action_upload_states USING btree (verification_state);
-
-CREATE INDEX idx_devops_adoption_segments_namespace_end_time ON analytics_devops_adoption_snapshots USING btree (namespace_id, end_time);
 
 CREATE INDEX idx_devops_adoption_segments_namespace_recorded_at ON analytics_devops_adoption_snapshots USING btree (namespace_id, recorded_at);
 
@@ -45184,7 +47395,21 @@ CREATE INDEX idx_dlep_upl_states_on_verification_state ON dependency_list_export
 
 CREATE INDEX idx_dlep_upl_states_pending_verification ON dependency_list_export_part_upload_states USING btree (verified_at NULLS FIRST) WHERE (verification_state = 0);
 
+CREATE INDEX idx_dm_remediation_dismissals_on_merge_request_id ON dependency_management_remediation_dismissals USING btree (merge_request_id);
+
+CREATE INDEX idx_dm_remediation_dismissals_on_project_id ON dependency_management_remediation_dismissals USING btree (project_id);
+
+CREATE UNIQUE INDEX idx_dm_remediation_dismissals_on_remediation_and_version ON dependency_management_remediation_dismissals USING btree (remediation_id, version);
+
+CREATE UNIQUE INDEX idx_dm_remediations_on_project_purl_package_path_and_version ON dependency_management_remediations USING btree (project_id, purl_type, package_name, input_file_path, current_version);
+
 CREATE UNIQUE INDEX idx_duo_wf_checkpoint_blobs_dedup ON ONLY p_duo_workflows_checkpoint_blobs USING btree (project_id, workflow_id, thread_ts, channel, version, step_action, workflow_created_at) NULLS NOT DISTINCT;
+
+CREATE INDEX idx_duo_wf_checkpoint_blobs_on_workflow_channel_id ON ONLY p_duo_workflows_checkpoint_blobs USING btree (workflow_id, channel, id);
+
+CREATE INDEX idx_duo_wf_checkpoint_headers_on_wf_id_thread_ts_id_covering ON ONLY p_duo_workflows_checkpoint_headers USING btree (workflow_id, thread_ts, id) INCLUDE (workflow_created_at, parent_ts, current_thread);
+
+CREATE INDEX idx_duo_workflows_on_service_account_trigger_and_id ON duo_workflows_workflows USING btree (service_account_id, trigger_flow_trigger_id, id) WHERE (service_account_id IS NOT NULL);
 
 CREATE INDEX idx_elastic_reindexing_slices_on_elastic_reindexing_subtask_id ON elastic_reindexing_slices USING btree (elastic_reindexing_subtask_id);
 
@@ -45192,17 +47417,15 @@ CREATE UNIQUE INDEX idx_enabled_flows_on_namespace_catalog_item ON enabled_found
 
 CREATE UNIQUE INDEX idx_enabled_flows_on_project_catalog_item ON enabled_foundational_flows USING btree (project_id, catalog_item_id) WHERE (project_id IS NOT NULL);
 
-CREATE UNIQUE INDEX idx_enabled_foundational_flow_check_results_on_flow_and_check ON enabled_foundational_flow_check_results USING btree (enabled_foundational_flow_id, check_id);
-
-CREATE INDEX idx_enabled_foundational_flow_check_results_on_organization ON enabled_foundational_flow_check_results USING btree (organization_id);
-
-CREATE INDEX idx_enabled_pkgs_cleanup_policies_on_next_run_at_project_id ON packages_cleanup_policies USING btree (next_run_at, project_id) WHERE (keep_n_duplicated_package_files <> 'all'::text);
-
 CREATE UNIQUE INDEX idx_environment_merge_requests_unique_index ON deployment_merge_requests USING btree (environment_id, merge_request_id);
 
 CREATE UNIQUE INDEX idx_external_audit_event_destination_id_key_uniq ON audit_events_streaming_headers USING btree (key, external_audit_event_destination_id);
 
 CREATE INDEX idx_external_status_checks_on_id_and_project_id ON external_status_checks USING btree (id, project_id);
+
+CREATE INDEX idx_foundational_flow_opt_outs_on_catalog_item_id ON foundational_flow_opt_outs USING btree (catalog_item_id);
+
+CREATE UNIQUE INDEX idx_foundational_flow_opt_outs_on_project_and_catalog_item ON foundational_flow_opt_outs USING btree (project_id, catalog_item_id);
 
 CREATE UNIQUE INDEX idx_geo_ci_job_artifact_verification_summaries_on_bucket ON geo_ci_job_artifact_verification_summaries USING btree (bucket_number);
 
@@ -45286,7 +47509,27 @@ CREATE INDEX idx_import_placeholder_memberships_on_source_user_id_and_id ON impo
 
 CREATE UNIQUE INDEX idx_import_placeholder_memberships_on_source_user_project_id ON import_placeholder_memberships USING btree (source_user_id, project_id);
 
+CREATE INDEX idx_import_placeholder_refs_on_model_composite_key ON import_source_user_placeholder_references USING btree (model, composite_key) WHERE (composite_key IS NOT NULL);
+
+CREATE INDEX idx_import_placeholder_refs_on_mr_assignee_numeric_key ON import_source_user_placeholder_references USING btree (numeric_key) WHERE (model = 'MergeRequestAssignee'::text);
+
 CREATE INDEX idx_import_source_user_placeholder_references_on_user_model_id ON import_source_user_placeholder_references USING btree (source_user_id, model, user_reference_column, alias_version, id);
+
+CREATE UNIQUE INDEX idx_import_sync_attachment_uploads_on_repository_url_digest ON import_sync_attachment_uploads USING btree (import_sync_repository_id, url_digest);
+
+CREATE UNIQUE INDEX idx_import_sync_external_objects_on_issue_id ON import_sync_external_objects USING btree (issue_id) WHERE (issue_id IS NOT NULL);
+
+CREATE UNIQUE INDEX idx_import_sync_external_objects_on_merge_request_id ON import_sync_external_objects USING btree (merge_request_id) WHERE (merge_request_id IS NOT NULL);
+
+CREATE UNIQUE INDEX idx_import_sync_external_objects_on_note_id ON import_sync_external_objects USING btree (note_id) WHERE (note_id IS NOT NULL);
+
+CREATE UNIQUE INDEX idx_import_sync_external_objects_on_release_id ON import_sync_external_objects USING btree (release_id) WHERE (release_id IS NOT NULL);
+
+CREATE UNIQUE INDEX idx_import_sync_external_objects_on_repository_kind_provider ON import_sync_external_objects USING btree (import_sync_repository_id, kind, provider_object_xid);
+
+CREATE UNIQUE INDEX idx_import_sync_repository_states_on_repository_and_domain ON import_sync_repository_states USING btree (import_sync_repository_id, domain);
+
+CREATE UNIQUE INDEX idx_import_user_credentials_on_user_provider_host_account ON import_user_credentials USING btree (user_id, provider, provider_host, provider_account_xid);
 
 CREATE INDEX idx_incident_management_pending_alert_escalations_on_project_id ON ONLY incident_management_pending_alert_escalations USING btree (project_id);
 
@@ -45386,19 +47629,25 @@ CREATE INDEX idx_merge_requests_on_source_project_and_branch_state_opened ON mer
 
 CREATE INDEX idx_merge_requests_on_unmerged_state_id ON merge_requests USING btree (id) WHERE (state_id <> 3);
 
-CREATE UNIQUE INDEX idx_mobile_push_subscriptions_on_token_and_environment ON mobile_device_push_subscriptions USING btree (device_token, apns_environment);
+CREATE UNIQUE INDEX idx_mobile_push_subscriptions_on_token_digest_and_environment ON mobile_device_push_subscriptions USING btree (device_token_digest, apns_environment);
 
 CREATE INDEX idx_mr_cc_diff_files_on_mr_cc_id_and_sha ON merge_request_context_commit_diff_files USING btree (merge_request_context_commit_id, sha);
+
+CREATE INDEX idx_mr_cleanup_schedules_failed_on_failed_count_updated_at ON merge_request_cleanup_schedules USING btree (failed_count, updated_at) WHERE (status = 3);
 
 CREATE INDEX idx_mr_closing_issues_on_mr_link_issue_from ON merge_requests_closing_issues USING btree (merge_request_id, link_type, issue_id, from_mr_description);
 
 CREATE INDEX idx_mr_metrics_on_project_closed_at_with_mr_id ON merge_request_metrics USING btree (target_project_id, latest_closed_at, merge_request_id) WHERE (latest_closed_at IS NOT NULL);
+
+CREATE UNIQUE INDEX idx_mr_risk_outcomes_on_assessment_and_signal ON merge_requests_risk_outcomes USING btree (risk_assessment_id, signal_type);
 
 CREATE INDEX idx_mrs_on_target_id_and_created_at_and_state_id ON merge_requests USING btree (target_project_id, state_id, created_at, id);
 
 CREATE UNIQUE INDEX idx_mvn_reg_upstreams_on_local_upstream_and_registry_ids ON virtual_registries_packages_maven_registry_upstreams USING btree (local_upstream_id, registry_id) WHERE (local_upstream_id IS NOT NULL);
 
 CREATE UNIQUE INDEX idx_mvn_reg_upstreams_on_upstream_and_registry_ids ON virtual_registries_packages_maven_registry_upstreams USING btree (upstream_id, registry_id) WHERE (upstream_id IS NOT NULL);
+
+CREATE INDEX idx_namespace_ai_settings_on_external_agent_service_account_id ON namespace_ai_settings USING btree (external_agent_service_account_id) WHERE (external_agent_service_account_id IS NOT NULL);
 
 CREATE INDEX idx_namespace_ai_settings_on_prompt_injection_protection_level ON namespace_ai_settings USING btree (prompt_injection_protection_level);
 
@@ -45410,11 +47659,19 @@ CREATE UNIQUE INDEX idx_namespace_settings_on_default_compliance_framework_id ON
 
 CREATE INDEX idx_namespace_settings_on_last_dormant_members_review_at ON namespace_settings USING btree (last_dormant_member_review_at) WHERE (remove_dormant_members = true);
 
+CREATE INDEX idx_namespace_settings_on_ns_id_where_ai_audit_storage_enabled ON namespace_settings USING btree (namespace_id) WHERE (ai_audit_events_storage_enabled = true);
+
+CREATE INDEX idx_namespace_settings_on_ns_id_where_policy_store_experiment ON namespace_settings USING btree (namespace_id) WHERE (policy_store_experiment_enabled = true);
+
 CREATE INDEX idx_namespace_state_propagations_on_namespace_id ON namespace_state_propagations USING btree (namespace_id);
+
+CREATE INDEX idx_namespace_state_propagations_on_root_id_and_id ON namespace_state_propagations USING btree ((traversal_ids[1]), id);
 
 CREATE INDEX idx_namespace_state_propagations_on_status_created_at ON namespace_state_propagations USING btree (status, created_at);
 
-CREATE UNIQUE INDEX idx_namespace_state_propagations_unique_pending_processing ON namespace_state_propagations USING btree (namespace_id, target_state) WHERE (status = ANY (ARRAY[0, 1]));
+CREATE INDEX idx_namespace_state_propagations_on_status_id ON namespace_state_propagations USING btree (status, id);
+
+CREATE UNIQUE INDEX idx_namespace_state_propagations_unique_processing ON namespace_state_propagations USING btree (namespace_id) WHERE (status = 1);
 
 CREATE UNIQUE INDEX idx_note_duo_metadata_note_and_workflow ON note_duo_metadata USING btree (note_id, workflow_id);
 
@@ -45428,9 +47685,15 @@ CREATE INDEX idx_oauth_access_grants_on_organization_id ON oauth_access_grants U
 
 CREATE INDEX idx_oauth_access_tokens_on_organization_id ON oauth_access_tokens USING btree (organization_id);
 
+CREATE UNIQUE INDEX idx_oauth_application_granular_scopes_on_app_id_scope_id ON oauth_application_granular_scopes USING btree (application_id, granular_scope_id);
+
 CREATE INDEX idx_oauth_applications_dynamic_and_id ON oauth_applications USING btree (dynamic, id);
 
 CREATE INDEX idx_oauth_applications_organization_id ON oauth_applications USING btree (organization_id);
+
+CREATE UNIQUE INDEX idx_oauth_consent_grant_granular_scopes_on_grant_id_scope_id ON oauth_consent_grant_granular_scopes USING btree (oauth_consent_grant_id, granular_scope_id);
+
+CREATE UNIQUE INDEX idx_oauth_consent_grants_on_user_id_and_application_id_active ON oauth_consent_grants USING btree (user_id, application_id) WHERE ((status = 0) AND (source <> 3));
 
 CREATE INDEX idx_oauth_device_grants_on_organization_id ON oauth_device_grants USING btree (organization_id);
 
@@ -45478,7 +47741,11 @@ CREATE INDEX idx_on_protected_branch ON approval_group_rules_protected_branches 
 
 CREATE INDEX idx_open_issues_on_project_and_confidential_and_author_and_id ON issues USING btree (project_id, confidential, author_id, id) WHERE (state_id = 1);
 
+CREATE UNIQUE INDEX idx_org_ai_user_memories_on_org_id_and_user_id ON organization_ai_user_memories USING btree (organization_id, user_id);
+
 CREATE UNIQUE INDEX idx_organization_detail_uploads_on_id ON organization_detail_uploads USING btree (id);
+
+CREATE UNIQUE INDEX idx_organization_gitlab_subscriptions_on_gitlab_subscription_id ON organization_gitlab_subscriptions USING btree (gitlab_subscription_id);
 
 CREATE INDEX idx_p_ai_active_context_code_repositories_enabled_namespace_id ON ONLY p_ai_active_context_code_repositories USING btree (enabled_namespace_id);
 
@@ -45490,7 +47757,11 @@ CREATE INDEX idx_p_ci_job_runtime_envs_on_runner_machine_id ON ONLY p_ci_job_run
 
 CREATE INDEX idx_p_ci_job_runtime_envs_on_runtime_environment_id ON ONLY p_ci_job_runtime_environments USING btree (runtime_environment_id, build_id, runner_machine_id);
 
+CREATE INDEX idx_p_ci_pipeline_processing_data_on_project_id ON ONLY p_ci_pipeline_processing_data USING btree (project_id);
+
 CREATE INDEX idx_p_ci_runtime_environments_on_project_id_environment_key ON ONLY p_ci_runtime_environments USING btree (project_id, environment_key);
+
+CREATE UNIQUE INDEX idx_p_mr_risk_assessments_on_mr_patch_id_criteria_and_month ON ONLY p_merge_requests_risk_assessments USING btree (merge_request_id, patch_id_sha, criteria_digest, partition_month);
 
 CREATE INDEX idx_p_project_daily_statistics_on_date_and_id ON ONLY project_daily_statistics USING btree (date, id);
 
@@ -45582,7 +47853,7 @@ CREATE INDEX idx_pkgs_debian_group_distribution_keys_on_distribution_id ON packa
 
 CREATE INDEX idx_pkgs_debian_project_distribution_keys_on_distribution_id ON packages_debian_project_distribution_keys USING btree (distribution_id);
 
-CREATE UNIQUE INDEX idx_pkgs_dep_links_on_pkg_id_dependency_id_dependency_type ON packages_dependency_links USING btree (package_id, dependency_id, dependency_type);
+CREATE UNIQUE INDEX idx_pkgs_dep_links_on_pkg_dep_type_and_project_id ON packages_dependency_links USING btree (package_id, dependency_id, dependency_type, project_id);
 
 CREATE UNIQUE INDEX idx_pkgs_helm_metadata_cache_states_on_helm_metadata_cache_id ON packages_helm_metadata_cache_states USING btree (packages_helm_metadata_cache_id);
 
@@ -45616,6 +47887,14 @@ CREATE INDEX idx_project_audit_events_on_project_created_at_id ON ONLY project_a
 
 CREATE INDEX idx_project_audit_events_on_project_id_author_created_at_id ON ONLY project_audit_events USING btree (project_id, author_id, created_at, id DESC);
 
+CREATE INDEX idx_project_authz_reverifications_on_enqueued_at ON project_authorization_reverifications USING btree (enqueued_at) WHERE (status = ANY (ARRAY[0, 2]));
+
+CREATE INDEX idx_project_authz_reverifications_on_refresh_started_at ON project_authorization_reverifications USING btree (refresh_started_at) WHERE (status = 1);
+
+CREATE UNIQUE INDEX idx_project_authz_reverifications_on_user_id ON project_authorization_reverifications USING btree (user_id);
+
+CREATE UNIQUE INDEX idx_project_compliance_violations_on_cloud_id_and_control_id ON project_compliance_violations USING btree (audit_event_cloud_id, compliance_requirements_control_id) WHERE (audit_event_cloud_id IS NOT NULL);
+
 CREATE INDEX idx_project_compliance_violations_on_control_id ON project_compliance_violations USING btree (compliance_requirements_control_id);
 
 CREATE INDEX idx_project_compliance_violations_on_project_id ON project_compliance_violations USING btree (project_id);
@@ -45637,6 +47916,8 @@ CREATE INDEX idx_project_requirement_statuses_on_framework_id ON project_require
 CREATE INDEX idx_project_settings_on_duo_dep_bump_bc_enabled_by_id ON project_settings USING btree (duo_dependency_bump_breaking_changes_enabled_by_id);
 
 CREATE INDEX idx_project_settings_on_pep_bot_access_group_id ON project_settings USING btree (pipeline_execution_policy_bot_access_group_id);
+
+CREATE INDEX idx_project_settings_on_project_id_where_ai_audit_storage ON project_settings USING btree (project_id) WHERE (ai_audit_events_storage_enabled = true);
 
 CREATE UNIQUE INDEX idx_project_topic_uploads_on_id ON project_topic_uploads USING btree (id);
 
@@ -45714,11 +47995,25 @@ CREATE INDEX idx_sbom_occurrence_refs_on_sec_prj_trck_cnxt_id ON sbom_occurrence
 
 CREATE INDEX idx_sbom_occurrences_on_project_id_and_source_id ON sbom_occurrences USING btree (project_id, source_id);
 
+CREATE INDEX idx_scan_profiles_projects_on_profile_id_and_archived ON security_scan_profiles_projects USING btree (security_scan_profile_id, archived);
+
+CREATE INDEX idx_scan_profiles_projects_on_profile_traversal_unarchived ON security_scan_profiles_projects USING btree (security_scan_profile_id, traversal_ids, project_id) WHERE (archived = false);
+
 CREATE INDEX idx_scan_result_policies_on_configuration_id_id_updated_at ON scan_result_policies USING btree (security_orchestration_policy_configuration_id, id, updated_at);
 
 CREATE INDEX idx_scan_result_policy_violations_on_policy_id_and_id ON scan_result_policy_violations USING btree (scan_result_policy_id, id);
 
-CREATE INDEX idx_sec_inv_filters_traversal_proj_covering ON security_inventory_filters USING btree (traversal_ids, project_id) INCLUDE (has_scanners, has_failed_or_warning, has_stale, sast, dependency_scanning, secret_detection) WHERE (NOT archived);
+CREATE INDEX idx_scan_result_policy_violations_running_updated_at_id ON scan_result_policy_violations USING btree (updated_at, id) WHERE (status = 0);
+
+CREATE INDEX idx_sec_inv_filters_traversal_proj_covering_triage ON security_inventory_filters USING btree (traversal_ids, project_id) INCLUDE (has_scanners, has_failed_or_warning, has_stale, sast, dependency_scanning, secret_detection, triage_capabilities_on, triage_capabilities_auto) WHERE (NOT archived);
+
+CREATE INDEX idx_sec_inv_filters_traversal_proj_sast_fp_on ON security_inventory_filters USING btree (traversal_ids, project_id) INCLUDE (triage_capabilities_on, triage_capabilities_auto) WHERE ((NOT archived) AND (((triage_capabilities_on)::integer & 2) > 0));
+
+CREATE INDEX idx_sec_inv_filters_traversal_proj_sbom_ingested_on ON security_inventory_filters USING btree (traversal_ids, project_id) INCLUDE (triage_capabilities_on, triage_capabilities_auto) WHERE ((NOT archived) AND (((triage_capabilities_on)::integer & 1) > 0));
+
+CREATE INDEX idx_sec_inv_filters_traversal_proj_secret_fp_on ON security_inventory_filters USING btree (traversal_ids, project_id) INCLUDE (triage_capabilities_on, triage_capabilities_auto) WHERE ((NOT archived) AND (((triage_capabilities_on)::integer & 8) > 0));
+
+CREATE INDEX idx_sec_inv_filters_traversal_proj_triage_covered_v2 ON security_inventory_filters USING btree (traversal_ids, project_id) INCLUDE (triage_capabilities_on, triage_capabilities_auto, sast, secret_detection_pipeline_based, dependency_scanning) WHERE ((NOT archived) AND (triage_capabilities_on <> 0));
 
 CREATE INDEX idx_sec_inv_filters_traversals_unarchived_proj_severities_sort ON security_inventory_filters USING btree (traversal_ids, project_id, id DESC) WHERE ((NOT archived) AND ((critical > 0) OR (high > 0)));
 
@@ -45753,8 +48048,6 @@ CREATE INDEX idx_security_scan_profile_proj_statuses_on_build_id ON security_sca
 CREATE INDEX idx_security_scan_profile_proj_statuses_on_profile_id ON security_scan_profile_project_statuses USING btree (security_scan_profile_id);
 
 CREATE UNIQUE INDEX idx_security_scan_profile_proj_statuses_on_project_and_profile ON security_scan_profile_project_statuses USING btree (project_id, security_scan_profile_id);
-
-CREATE INDEX idx_security_scan_profiles_projects_on_security_scan_profile_id ON security_scan_profiles_projects USING btree (security_scan_profile_id);
 
 CREATE UNIQUE INDEX idx_security_scans_on_build_scan_type_and_scanner ON security_scans USING btree (build_id, scan_type, scanner_external_id) NULLS NOT DISTINCT;
 
@@ -45795,8 +48088,6 @@ CREATE INDEX idx_streaming_instance_namespace_filters_on_namespace_id ON audit_e
 CREATE INDEX idx_subaoa_versions_on_org_id_purchase_id_and_id ON subscription_user_add_on_assignment_versions USING btree (organization_id, purchase_id, id);
 
 CREATE INDEX idx_subscription_add_on_purchases_on_started_on_and_expires_on ON subscription_add_on_purchases USING btree (started_at, expires_on);
-
-CREATE INDEX idx_subscription_add_on_purchases_on_subscription_add_on_id ON subscription_add_on_purchases USING btree (subscription_add_on_id);
 
 CREATE INDEX idx_subscription_seat_assignments_namespace_last_activity_on ON subscription_seat_assignments USING btree (namespace_id, last_activity_on, created_at);
 
@@ -45936,6 +48227,8 @@ CREATE UNIQUE INDEX idx_vuln_ns_stats_on_traversal_ids_and_namespace_id ON vulne
 
 CREATE INDEX idx_vuln_occurrence_identifiers_on_partition_id_identifier_id ON vulnerability_occurrence_identifiers USING btree (partition_id, identifier_id);
 
+CREATE UNIQUE INDEX idx_vuln_occurrence_identifiers_on_unique_keys_and_partition ON vulnerability_occurrence_identifiers USING btree (occurrence_id, identifier_id, partition_id);
+
 CREATE INDEX idx_vuln_occurrences_on_partition_id_primary_identifier_id ON vulnerability_occurrences USING btree (partition_id, primary_identifier_id);
 
 CREATE INDEX idx_vuln_reads_for_filtering ON vulnerability_reads USING btree (project_id, state, dismissal_reason, severity DESC, vulnerability_id DESC NULLS LAST);
@@ -46050,6 +48343,8 @@ CREATE INDEX index_abuse_report_upload_states_failed_verification ON abuse_repor
 
 CREATE INDEX index_abuse_report_upload_states_needs_verification_id ON abuse_report_upload_states USING btree (abuse_report_upload_id) WHERE ((verification_state = 0) OR (verification_state = 3));
 
+CREATE INDEX index_abuse_report_upload_states_on_abuse_report_id ON abuse_report_upload_states USING btree (abuse_report_id);
+
 CREATE UNIQUE INDEX index_abuse_report_upload_states_on_abuse_report_upload_id ON abuse_report_upload_states USING btree (abuse_report_upload_id);
 
 CREATE INDEX index_abuse_report_upload_states_on_organization_id ON abuse_report_upload_states USING btree (organization_id);
@@ -46106,15 +48401,13 @@ CREATE UNIQUE INDEX index_activity_pub_releases_sub_on_project_id_inbox_url ON a
 
 CREATE UNIQUE INDEX index_activity_pub_releases_sub_on_project_id_sub_url ON activity_pub_releases_subscriptions USING btree (project_id, lower(subscriber_url));
 
-CREATE UNIQUE INDEX index_add_on_purchases_on_add_on_id_and_namespace_id_not_null ON subscription_add_on_purchases USING btree (subscription_add_on_id, namespace_id) WHERE (namespace_id IS NOT NULL);
-
-CREATE UNIQUE INDEX index_add_on_purchases_on_add_on_id_and_namespace_id_null ON subscription_add_on_purchases USING btree (subscription_add_on_id) WHERE (namespace_id IS NULL);
-
 CREATE UNIQUE INDEX index_add_on_purchases_on_add_on_uid_and_namespace_id_not_null ON subscription_add_on_purchases USING btree (subscription_add_on_uid, namespace_id) NULLS NOT DISTINCT WHERE (subscription_add_on_uid IS NOT NULL);
 
 CREATE INDEX index_add_on_purchases_on_organization_id ON subscription_add_on_purchases USING btree (organization_id);
 
 CREATE UNIQUE INDEX index_admin_roles_on_organization_id_and_name ON admin_roles USING btree (organization_id, name);
+
+CREATE UNIQUE INDEX index_admin_roles_on_uuid ON admin_roles USING btree (uuid);
 
 CREATE INDEX index_agent_activity_events_on_agent_id_and_recorded_at_and_id ON agent_activity_events USING btree (agent_id, recorded_at, id);
 
@@ -46158,15 +48451,21 @@ CREATE INDEX index_ai_active_context_tasks_on_connection_id ON ai_active_context
 
 CREATE INDEX index_ai_active_context_tasks_on_depends_on_id ON ai_active_context_tasks USING btree (depends_on_id);
 
+CREATE UNIQUE INDEX index_ai_catalog_item_consumer_variables_on_consumer_id_and_key ON ai_catalog_item_consumer_variables USING btree (ai_catalog_item_consumer_id, key);
+
+CREATE INDEX index_ai_catalog_item_consumer_variables_on_group_id ON ai_catalog_item_consumer_variables USING btree (group_id) WHERE (group_id IS NOT NULL);
+
+CREATE INDEX index_ai_catalog_item_consumer_variables_on_project_id ON ai_catalog_item_consumer_variables USING btree (project_id);
+
 CREATE INDEX index_ai_catalog_item_consumers_on_ai_catalog_item_id ON ai_catalog_item_consumers USING btree (ai_catalog_item_id);
 
-CREATE INDEX index_ai_catalog_item_consumers_on_group_id ON ai_catalog_item_consumers USING btree (group_id);
+CREATE INDEX index_ai_catalog_item_consumers_on_group_id_and_item_id ON ai_catalog_item_consumers USING btree (group_id, ai_catalog_item_id);
 
-CREATE INDEX index_ai_catalog_item_consumers_on_organization_id ON ai_catalog_item_consumers USING btree (organization_id);
+CREATE INDEX index_ai_catalog_item_consumers_on_group_id_kind_sa ON ai_catalog_item_consumers USING btree (group_id, kind, service_account_id);
 
 CREATE INDEX index_ai_catalog_item_consumers_on_parent_item_consumer_id ON ai_catalog_item_consumers USING btree (parent_item_consumer_id);
 
-CREATE INDEX index_ai_catalog_item_consumers_on_project_id ON ai_catalog_item_consumers USING btree (project_id);
+CREATE INDEX index_ai_catalog_item_consumers_on_project_id_and_item_id ON ai_catalog_item_consumers USING btree (project_id, ai_catalog_item_id) INCLUDE (enabled);
 
 CREATE UNIQUE INDEX index_ai_catalog_item_consumers_on_service_account_id_unique ON ai_catalog_item_consumers USING btree (service_account_id);
 
@@ -46177,6 +48476,8 @@ CREATE INDEX index_ai_catalog_item_stars_on_user_id ON ai_catalog_item_stars USI
 CREATE INDEX index_ai_catalog_item_version_dependencies_on_dependency_id ON ai_catalog_item_version_dependencies USING btree (dependency_id);
 
 CREATE INDEX index_ai_catalog_item_version_dependencies_on_organization_id ON ai_catalog_item_version_dependencies USING btree (organization_id);
+
+CREATE UNIQUE INDEX index_ai_catalog_item_versions_on_ai_catalog_item_id_and_id ON ai_catalog_item_versions USING btree (ai_catalog_item_id, id);
 
 CREATE INDEX index_ai_catalog_item_versions_on_created_by_id ON ai_catalog_item_versions USING btree (created_by_id);
 
@@ -46196,7 +48497,9 @@ CREATE INDEX index_ai_catalog_items_on_org_id_and_visibility_not_deleted ON ai_c
 
 CREATE INDEX index_ai_catalog_items_on_project_id ON ai_catalog_items USING btree (project_id);
 
-CREATE INDEX index_ai_catalog_items_on_public ON ai_catalog_items USING btree (public);
+CREATE UNIQUE INDEX index_ai_catalog_items_on_project_id_software_factory_unique ON ai_catalog_items USING btree (project_id) WHERE ((item_type = 6) AND (deleted_at IS NULL));
+
+CREATE INDEX index_ai_catalog_items_on_star_count_and_id_not_deleted ON ai_catalog_items USING btree (star_count, id) WHERE (deleted_at IS NULL);
 
 CREATE INDEX index_ai_catalog_items_on_verification_level ON ai_catalog_items USING btree (verification_level);
 
@@ -46209,6 +48512,8 @@ CREATE INDEX index_ai_catalog_mcp_server_blocks_on_created_by_id ON ai_catalog_m
 CREATE INDEX index_ai_catalog_mcp_servers_on_created_by_id ON ai_catalog_mcp_servers USING btree (created_by_id);
 
 CREATE INDEX index_ai_catalog_mcp_servers_users_on_user_id ON ai_catalog_mcp_servers_users USING btree (user_id);
+
+CREATE UNIQUE INDEX index_ai_compliance_anthropic_integrations_on_namespace_id ON ai_compliance_anthropic_integrations USING btree (namespace_id);
 
 CREATE INDEX index_ai_conversation_messages_on_message_xid ON ai_conversation_messages USING btree (message_xid);
 
@@ -46224,21 +48529,51 @@ CREATE INDEX index_ai_conversation_threads_on_organization_id ON ai_conversation
 
 CREATE INDEX index_ai_conversation_threads_on_user_id_and_last_updated_at ON ai_conversation_threads USING btree (user_id, last_updated_at);
 
-CREATE INDEX index_ai_events_counts_on_organization_id ON ONLY ai_events_counts USING btree (organization_id);
-
-CREATE INDEX index_ai_events_counts_on_user_id ON ONLY ai_events_counts USING btree (user_id);
-
 CREATE INDEX index_ai_feature_settings_on_ai_self_hosted_model_id ON ai_feature_settings USING btree (ai_self_hosted_model_id);
 
 CREATE UNIQUE INDEX index_ai_feature_settings_on_feature ON ai_feature_settings USING btree (feature);
 
+CREATE INDEX index_ai_flow_schedule_runs_on_trigger_id_created_at_id ON ai_flow_schedule_runs USING btree (ai_flow_trigger_id, created_at, id);
+
+CREATE INDEX index_ai_flow_schedules_on_ai_flow_trigger_id ON ai_flow_schedules USING btree (ai_flow_trigger_id);
+
+CREATE INDEX index_ai_flow_schedules_on_next_run_at_and_id_active ON ai_flow_schedules USING btree (next_run_at, id) WHERE (active = true);
+
+CREATE INDEX index_ai_flow_schedules_on_project_id ON ai_flow_schedules USING btree (project_id);
+
 CREATE INDEX index_ai_flow_triggers_on_ai_catalog_item_consumer_id ON ai_flow_triggers USING btree (ai_catalog_item_consumer_id);
+
+CREATE INDEX index_ai_flow_triggers_on_autonomous_service_account_id ON ai_flow_triggers USING btree (autonomous_service_account_id) WHERE (autonomous_service_account_id IS NOT NULL);
+
+CREATE UNIQUE INDEX index_ai_flow_triggers_on_factory_consumer_id_and_factory_key ON ai_flow_triggers USING btree (factory_consumer_id, factory_key) WHERE (factory_consumer_id IS NOT NULL);
+
+CREATE INDEX index_ai_flow_triggers_on_group_id ON ai_flow_triggers USING btree (group_id);
 
 CREATE INDEX index_ai_flow_triggers_on_project_id ON ai_flow_triggers USING btree (project_id);
 
+CREATE UNIQUE INDEX index_ai_flow_triggers_on_project_id_and_stage_without_factory ON ai_flow_triggers USING btree (project_id, factory_stage) WHERE ((factory_stage IS NOT NULL) AND (factory_consumer_id IS NULL));
+
 CREATE INDEX index_ai_flow_triggers_on_user_id_and_project_id ON ai_flow_triggers USING btree (user_id, project_id);
 
+CREATE INDEX index_ai_governance_sessions_on_agent_identity_id ON ai_governance_sessions USING btree (agent_identity_id) WHERE (agent_identity_id IS NOT NULL);
+
+CREATE INDEX index_ai_governance_sessions_on_project_id ON ai_governance_sessions USING btree (project_id);
+
+CREATE INDEX index_ai_governance_sessions_on_started_at_mcp_running ON ai_governance_sessions USING btree (session_started_at) WHERE ((source = 3) AND (status = 1));
+
+CREATE INDEX index_ai_governance_sessions_on_updated_at_glab_running ON ai_governance_sessions USING btree (updated_at, id) WHERE ((source = 2) AND (status = 1));
+
+CREATE INDEX index_ai_governance_sessions_on_user_id ON ai_governance_sessions USING btree (user_id);
+
+CREATE INDEX index_ai_group_oauth_app_disabled_users_on_user_id ON ai_group_oauth_app_disabled_users USING btree (user_id);
+
 CREATE UNIQUE INDEX index_ai_iaer_on_through_namespace_on_accessible_entity ON ai_instance_accessible_entity_rules USING btree (through_namespace_id, accessible_entity);
+
+CREATE UNIQUE INDEX index_ai_model_boundaries_on_namespace_id ON ai_model_boundaries USING btree (namespace_id) WHERE (namespace_id IS NOT NULL);
+
+CREATE UNIQUE INDEX index_ai_model_boundaries_on_project_id ON ai_model_boundaries USING btree (project_id) WHERE (project_id IS NOT NULL);
+
+CREATE UNIQUE INDEX index_ai_model_instance_boundaries_on_organization_id ON ai_model_instance_boundaries USING btree (organization_id);
 
 CREATE INDEX index_ai_nfar_on_root_namespace_on_accessible_entity ON ai_namespace_feature_access_rules USING btree (root_namespace_id, accessible_entity);
 
@@ -46250,11 +48585,33 @@ CREATE INDEX index_ai_settings_on_amazon_q_oauth_application_id ON ai_settings U
 
 CREATE INDEX index_ai_settings_on_amazon_q_service_account_user_id ON ai_settings USING btree (amazon_q_service_account_user_id);
 
+CREATE INDEX index_ai_settings_on_claude_oauth_application_id ON ai_settings USING btree (claude_oauth_application_id);
+
 CREATE INDEX index_ai_settings_on_duo_workflow_oauth_application_id ON ai_settings USING btree (duo_workflow_oauth_application_id);
 
 CREATE INDEX index_ai_settings_on_duo_workflow_service_account_user_id ON ai_settings USING btree (duo_workflow_service_account_user_id);
 
 CREATE UNIQUE INDEX index_ai_settings_on_organization_id ON ai_settings USING btree (organization_id);
+
+CREATE INDEX index_ai_software_factory_runs_on_catalog_item_version_id ON ai_software_factory_runs USING btree (ai_catalog_item_version_id);
+
+CREATE INDEX index_ai_software_factory_runs_on_project_id ON ai_software_factory_runs USING btree (project_id);
+
+CREATE INDEX index_ai_software_factory_runs_on_user_id ON ai_software_factory_runs USING btree (user_id);
+
+CREATE INDEX index_ai_suggested_reviewers_on_approval_merge_request_rule_id ON ai_suggested_reviewers USING btree (approval_merge_request_rule_id);
+
+CREATE INDEX index_ai_suggested_reviewers_on_approval_project_rule_id ON ai_suggested_reviewers USING btree (approval_project_rule_id);
+
+CREATE UNIQUE INDEX index_ai_suggested_reviewers_on_merge_request_id_and_user_id ON ai_suggested_reviewers USING btree (merge_request_id, user_id);
+
+CREATE INDEX index_ai_suggested_reviewers_on_project_id ON ai_suggested_reviewers USING btree (project_id);
+
+CREATE INDEX index_ai_suggested_reviewers_on_user_id ON ai_suggested_reviewers USING btree (user_id);
+
+CREATE UNIQUE INDEX index_ai_token_daily_usages_on_unique_tuple ON ONLY ai_token_daily_usages USING btree (organization_id, traversal_ids, user_id, feature, model, usage_date);
+
+CREATE INDEX index_ai_token_daily_usages_on_user_id_and_usage_date ON ONLY ai_token_daily_usages USING btree (user_id, usage_date);
 
 CREATE INDEX index_ai_tool_rules_on_project_id ON ai_tool_rules USING btree (project_id);
 
@@ -46340,6 +48697,8 @@ CREATE INDEX index_appearance_upload_states_on_verification_state ON appearance_
 
 CREATE INDEX index_appearance_upload_states_pending_verification ON appearance_upload_states USING btree (verified_at NULLS FIRST) WHERE (verification_state = 0);
 
+CREATE UNIQUE INDEX index_application_setting_terms_on_uuid ON application_setting_terms USING btree (uuid);
+
 CREATE INDEX index_application_settings_on_custom_project_templates_group_id ON application_settings USING btree (custom_project_templates_group_id);
 
 CREATE INDEX index_application_settings_on_file_template_project_id ON application_settings USING btree (file_template_project_id);
@@ -46396,6 +48755,8 @@ CREATE INDEX index_approval_policy_merge_request_bypass_events_on_policy_id ON a
 
 CREATE INDEX index_approval_policy_merge_request_bypass_events_on_user_id ON approval_policy_merge_request_bypass_events USING btree (user_id);
 
+CREATE INDEX index_approval_policy_mr_bypass_events_on_mr_diff_id ON approval_policy_merge_request_bypass_events USING btree (merge_request_diff_id);
+
 CREATE UNIQUE INDEX index_approval_policy_rule_on_project_and_rule ON approval_policy_rule_project_links USING btree (approval_policy_rule_id, project_id);
 
 CREATE INDEX index_approval_policy_rules_on_policy_management_project_id ON approval_policy_rules USING btree (security_policy_management_project_id);
@@ -46448,6 +48809,8 @@ CREATE INDEX index_arkose_sessions_on_user_id ON arkose_sessions USING btree (us
 
 CREATE INDEX index_arkose_sessions_on_verified_at ON arkose_sessions USING btree (verified_at);
 
+CREATE UNIQUE INDEX index_artifact_registry_namespace_mappings_on_organization_id ON artifact_registry_namespace_mappings USING btree (organization_id);
+
 CREATE INDEX index_ascp_component_dependencies_on_component_id ON ascp_component_dependencies USING btree (component_id);
 
 CREATE INDEX index_ascp_component_dependencies_on_dependency_id ON ascp_component_dependencies USING btree (dependency_id);
@@ -46487,6 +48850,22 @@ CREATE INDEX index_authentication_events_on_organization_id ON authentication_ev
 CREATE INDEX index_authentication_events_on_provider ON authentication_events USING btree (provider);
 
 CREATE INDEX index_authentication_events_on_user_and_ip_address_and_result ON authentication_events USING btree (user_id, ip_address, result);
+
+CREATE INDEX index_authz_refresh_events_leased_first_attempts ON ONLY authz_refresh_events USING btree (visible_at) WHERE ((status = 1) AND (attempts = 0) AND (visible_at IS NOT NULL));
+
+CREATE INDEX index_authz_refresh_events_pending ON ONLY authz_refresh_events USING btree (id) WHERE (status = 1);
+
+CREATE INDEX index_authz_refresh_events_pending_membership_scope ON ONLY authz_refresh_events USING btree (scope_id) WHERE ((target_type = 3) AND (status = 1));
+
+CREATE INDEX index_authz_refresh_events_pending_on_scope ON ONLY authz_refresh_events USING btree (target_type, scope_id, id) WHERE ((status = 1) AND (scope_id IS NOT NULL));
+
+CREATE INDEX index_authz_refresh_events_pending_on_target ON ONLY authz_refresh_events USING btree (target_type, target_id, scope_id) WHERE (status = 1);
+
+CREATE INDEX index_authz_refresh_events_pending_share_change_scope ON ONLY authz_refresh_events USING btree (scope_id) WHERE ((target_type = 7) AND (status = 1));
+
+CREATE INDEX index_authz_refresh_events_pending_unscoped ON ONLY authz_refresh_events USING btree (id) WHERE ((status = 1) AND (scope_id IS NULL));
+
+CREATE INDEX index_authz_refresh_events_pending_unscoped_queued ON ONLY authz_refresh_events USING btree (first_queued_at) WHERE ((status = 1) AND (scope_id IS NULL));
 
 CREATE UNIQUE INDEX index_automation_rules_namespace_id_name ON automation_rules USING btree (namespace_id, lower(name));
 
@@ -46591,6 +48970,18 @@ CREATE INDEX index_batched_jobs_by_batched_migration_id_and_id ON batched_backgr
 CREATE INDEX index_batched_jobs_on_batched_migration_id_and_status ON batched_background_migration_jobs USING btree (batched_background_migration_id, status);
 
 CREATE UNIQUE INDEX index_batched_migrations_on_gl_schema_and_unique_configuration ON batched_background_migrations USING btree (gitlab_schema, job_class_name, table_name, column_name, job_arguments);
+
+CREATE UNIQUE INDEX index_billable_usage_daily_ns_aggs_on_unique_tuple ON ONLY billable_usage_daily_namespace_aggregates USING btree (usage_date, event_type, feature_qualified_name, operation_type, root_namespace_id) NULLS NOT DISTINCT;
+
+CREATE INDEX index_billable_usage_daily_ns_aggs_on_updated_at ON ONLY billable_usage_daily_namespace_aggregates USING btree (updated_at);
+
+CREATE UNIQUE INDEX index_billable_usage_daily_totals_on_unique_tuple ON billable_usage_daily_totals USING btree (usage_date, event_type, feature_qualified_name, operation_type) NULLS NOT DISTINCT;
+
+CREATE INDEX index_billable_usage_export_logs_on_generated_at ON billable_usage_export_logs USING btree (generated_at);
+
+CREATE INDEX index_billable_usage_export_logs_on_generated_by_id ON billable_usage_export_logs USING btree (generated_by_id);
+
+CREATE INDEX index_billable_usage_export_logs_on_payload_checksum ON billable_usage_export_logs USING btree (payload_checksum);
 
 CREATE INDEX index_bj_cell_local_by_status ON ONLY background_operation_jobs_cell_local USING btree (status);
 
@@ -46700,6 +49091,8 @@ CREATE INDEX index_bulk_import_configurations_on_organization_id ON bulk_import_
 
 CREATE INDEX index_bulk_import_entities_for_stale_status ON bulk_import_entities USING btree (updated_at, id) WHERE (status = ANY (ARRAY[0, 1]));
 
+CREATE INDEX index_bulk_import_entities_on_bulk_import_id_and_id ON bulk_import_entities USING btree (bulk_import_id, id);
+
 CREATE INDEX index_bulk_import_entities_on_bulk_import_id_and_status ON bulk_import_entities USING btree (bulk_import_id, status);
 
 CREATE INDEX index_bulk_import_entities_on_namespace_id ON bulk_import_entities USING btree (namespace_id);
@@ -46713,6 +49106,8 @@ CREATE INDEX index_bulk_import_entities_on_project_id ON bulk_import_entities US
 CREATE INDEX index_bulk_import_export_batches_on_group_id ON bulk_import_export_batches USING btree (group_id);
 
 CREATE INDEX index_bulk_import_export_batches_on_project_id ON bulk_import_export_batches USING btree (project_id);
+
+CREATE INDEX index_bulk_import_export_upload_upload_states_on_namespace_id ON bulk_import_export_upload_upload_states USING btree (namespace_id);
 
 CREATE INDEX index_bulk_import_export_upload_upload_states_on_project_id ON bulk_import_export_upload_upload_states USING btree (project_id);
 
@@ -46758,6 +49153,8 @@ CREATE INDEX index_bulk_imports_on_user_id ON bulk_imports USING btree (user_id)
 
 CREATE UNIQUE INDEX index_burned_project_routes_on_org_id_lower_path ON burned_project_routes USING btree (organization_id, lower(path));
 
+CREATE INDEX index_burned_project_routes_on_org_id_lower_path_pattern ON burned_project_routes USING btree (organization_id, lower(path) text_pattern_ops);
+
 CREATE INDEX index_ca_enabled_incomplete_aggregation_stages_on_last_run_at ON analytics_cycle_analytics_stage_aggregations USING btree (last_run_at NULLS FIRST) WHERE ((last_completed_at IS NULL) AND (enabled = true));
 
 CREATE UNIQUE INDEX index_cargo_metadata_on_project_normalized_name_version ON packages_cargo_metadata USING btree (project_id, normalized_name, normalized_version);
@@ -46800,8 +49197,6 @@ CREATE UNIQUE INDEX index_cd_application_links_on_application_id_and_url ON cd_a
 
 CREATE INDEX index_cd_application_links_on_organization_id ON cd_application_links USING btree (organization_id);
 
-CREATE INDEX index_cd_artifact_sources_on_group_id ON cd_artifact_sources USING btree (group_id);
-
 CREATE INDEX index_cd_artifact_sources_on_organization_id ON cd_artifact_sources USING btree (organization_id);
 
 CREATE INDEX index_cd_artifact_sources_on_service_id ON cd_artifact_sources USING btree (service_id);
@@ -46809,8 +49204,6 @@ CREATE INDEX index_cd_artifact_sources_on_service_id ON cd_artifact_sources USIN
 CREATE INDEX index_cd_deployment_transitions_on_deployment_and_created_at ON cd_deployment_transitions USING btree (deployment_id, created_at);
 
 CREATE INDEX index_cd_deployment_transitions_on_organization_id ON cd_deployment_transitions USING btree (organization_id);
-
-CREATE INDEX index_cd_deployments_on_group_id ON cd_deployments USING btree (group_id);
 
 CREATE INDEX index_cd_deployments_on_organization_id ON cd_deployments USING btree (organization_id);
 
@@ -46822,15 +49215,27 @@ CREATE UNIQUE INDEX index_cd_env_driver_bindings_on_environment_id_and_version O
 
 CREATE INDEX index_cd_env_driver_bindings_on_organization_id ON cd_environment_driver_bindings USING btree (organization_id);
 
+CREATE INDEX index_cd_rollout_channel_tokens_on_organization_id ON cd_rollout_channel_tokens USING btree (organization_id);
+
+CREATE UNIQUE INDEX index_cd_rollout_channel_tokens_on_rollout_id_and_channel_name ON cd_rollout_channel_tokens USING btree (rollout_id, channel_name);
+
+CREATE INDEX index_cd_rollout_channel_tokens_on_rollout_step_id ON cd_rollout_channel_tokens USING btree (rollout_step_id);
+
 CREATE INDEX index_cd_rollout_environments_on_driver_binding_id ON cd_rollout_environments USING btree (driver_binding_id);
 
-CREATE INDEX index_cd_rollout_environments_on_environment_id ON cd_rollout_environments USING btree (environment_id);
+CREATE INDEX index_cd_rollout_environments_on_environment_state_finished_at ON cd_rollout_environments USING btree (environment_id, state, finished_at DESC, id DESC);
 
 CREATE INDEX index_cd_rollout_environments_on_organization_id ON cd_rollout_environments USING btree (organization_id);
 
 CREATE INDEX index_cd_rollout_environments_on_previous_version_set_id ON cd_rollout_environments USING btree (previous_version_set_id);
 
 CREATE UNIQUE INDEX index_cd_rollout_environments_on_rollout_and_environment ON cd_rollout_environments USING btree (rollout_id, environment_id);
+
+CREATE INDEX index_cd_rollout_incoming_events_on_created_at ON cd_rollout_incoming_events USING btree (created_at);
+
+CREATE INDEX index_cd_rollout_incoming_events_on_organization_id ON cd_rollout_incoming_events USING btree (organization_id);
+
+CREATE UNIQUE INDEX index_cd_rollout_incoming_events_on_rollout_id_and_idem_key ON cd_rollout_incoming_events USING btree (rollout_id, idempotency_key);
 
 CREATE INDEX index_cd_rollout_steps_on_organization_id ON cd_rollout_steps USING btree (organization_id);
 
@@ -46842,13 +49247,17 @@ CREATE INDEX index_cd_rollout_transitions_on_organization_id ON cd_rollout_trans
 
 CREATE INDEX index_cd_rollout_transitions_on_rollout_id_and_created_at ON cd_rollout_transitions USING btree (rollout_id, created_at);
 
+CREATE INDEX index_cd_rollout_transitions_on_rollout_step_id ON cd_rollout_transitions USING btree (rollout_step_id);
+
+CREATE INDEX index_cd_rollout_workflow_tokens_on_organization_id ON cd_rollout_workflow_tokens USING btree (organization_id);
+
+CREATE UNIQUE INDEX index_cd_rollout_workflow_tokens_on_rollout_id ON cd_rollout_workflow_tokens USING btree (rollout_id);
+
 CREATE INDEX index_cd_rollouts_on_application_flow_definition_id ON cd_rollouts USING btree (application_flow_definition_id);
 
 CREATE UNIQUE INDEX index_cd_rollouts_on_application_id_and_iid ON cd_rollouts USING btree (application_id, iid);
 
 CREATE UNIQUE INDEX index_cd_rollouts_on_application_id_non_terminal ON cd_rollouts USING btree (application_id) WHERE (state = ANY (ARRAY[0, 1, 2]));
-
-CREATE INDEX index_cd_rollouts_on_group_id ON cd_rollouts USING btree (group_id);
 
 CREATE INDEX index_cd_rollouts_on_organization_id ON cd_rollouts USING btree (organization_id);
 
@@ -46862,13 +49271,9 @@ CREATE UNIQUE INDEX index_cd_service_env_healths_on_service_and_environment ON c
 
 CREATE UNIQUE INDEX index_cd_services_on_application_id_and_name ON cd_services USING btree (application_id, name);
 
-CREATE INDEX index_cd_services_on_group_id ON cd_services USING btree (group_id);
-
 CREATE INDEX index_cd_services_on_organization_id ON cd_services USING btree (organization_id);
 
 CREATE INDEX index_cd_version_set_entries_on_artifact_source_id ON cd_version_set_entries USING btree (artifact_source_id);
-
-CREATE INDEX index_cd_version_set_entries_on_group_id ON cd_version_set_entries USING btree (group_id);
 
 CREATE INDEX index_cd_version_set_entries_on_organization_id ON cd_version_set_entries USING btree (organization_id);
 
@@ -46884,13 +49289,9 @@ CREATE UNIQUE INDEX index_cd_version_sets_on_application_id_and_name ON cd_versi
 
 CREATE INDEX index_cd_version_sets_on_created_by_id ON cd_version_sets USING btree (created_by_id);
 
-CREATE INDEX index_cd_version_sets_on_group_id ON cd_version_sets USING btree (group_id);
-
 CREATE INDEX index_cd_version_sets_on_organization_id ON cd_version_sets USING btree (organization_id);
 
 CREATE UNIQUE INDEX index_cd_versions_on_artifact_source_id_and_name ON cd_versions USING btree (artifact_source_id, name);
-
-CREATE INDEX index_cd_versions_on_group_id ON cd_versions USING btree (group_id);
 
 CREATE INDEX index_cd_versions_on_organization_id ON cd_versions USING btree (organization_id);
 
@@ -46907,12 +49308,6 @@ CREATE UNIQUE INDEX index_ci_build_pending_states_on_build_id ON ci_build_pendin
 CREATE INDEX index_ci_build_pending_states_on_project_id ON ci_build_pending_states USING btree (project_id);
 
 CREATE INDEX index_ci_build_report_results_on_project_id ON ci_build_report_results USING btree (project_id);
-
-CREATE INDEX index_ci_build_runtime_envs_on_project_id ON ci_build_runtime_environments USING btree (project_id);
-
-CREATE INDEX index_ci_build_runtime_envs_on_runner_machine_id ON ci_build_runtime_environments USING btree (runner_machine_id);
-
-CREATE INDEX index_ci_build_runtime_envs_on_runtime_environment_id ON ci_build_runtime_environments USING btree (runtime_environment_id);
 
 CREATE UNIQUE INDEX index_ci_build_trace_chunks_on_build_id_and_chunk_index ON ci_build_trace_chunks USING btree (build_id, chunk_index);
 
@@ -46950,6 +49345,14 @@ CREATE UNIQUE INDEX index_ci_instance_variables_on_key ON ci_instance_variables 
 
 CREATE INDEX index_ci_job_artifact_states_on_bucket_number ON ci_job_artifact_states USING btree (((job_artifact_id % (100000)::bigint)));
 
+CREATE INDEX index_ci_job_interventions_on_auto_canceled_by_id ON ONLY p_ci_job_interventions USING btree (auto_canceled_by_id) WHERE (auto_canceled_by_id IS NOT NULL);
+
+CREATE INDEX index_ci_job_interventions_on_erased_by_id ON ONLY p_ci_job_interventions USING btree (erased_by_id) WHERE (erased_by_id IS NOT NULL);
+
+CREATE INDEX index_ci_job_interventions_on_project_id ON ONLY p_ci_job_interventions USING btree (project_id);
+
+CREATE INDEX index_ci_job_interventions_on_user_id ON ONLY p_ci_job_interventions USING btree (user_id);
+
 CREATE INDEX index_ci_job_token_authorizations_on_origin_project_id ON ci_job_token_authorizations USING btree (origin_project_id);
 
 CREATE INDEX index_ci_job_token_group_scope_links_on_added_by_id ON ci_job_token_group_scope_links USING btree (added_by_id);
@@ -46969,6 +49372,8 @@ CREATE INDEX index_ci_job_variables_on_project_id ON ci_job_variables USING btre
 CREATE INDEX index_ci_minutes_additional_packs_on_namespace_id_purchase_xid ON ci_minutes_additional_packs USING btree (namespace_id, purchase_xid);
 
 CREATE UNIQUE INDEX index_ci_namespace_mirrors_on_namespace_id ON ci_namespace_mirrors USING btree (namespace_id);
+
+CREATE INDEX index_ci_namespace_mirrors_on_organization_id_and_namespace_id ON ci_namespace_mirrors USING btree (organization_id, namespace_id);
 
 CREATE INDEX index_ci_namespace_mirrors_on_traversal_ids_unnest ON ci_namespace_mirrors USING btree ((traversal_ids[1]), (traversal_ids[2]), (traversal_ids[3]), (traversal_ids[4])) INCLUDE (traversal_ids, namespace_id);
 
@@ -46990,6 +49395,8 @@ CREATE INDEX index_ci_pending_builds_on_plan_name_uid ON ci_pending_builds USING
 
 CREATE INDEX index_ci_pending_builds_on_project_id ON ci_pending_builds USING btree (project_id);
 
+CREATE INDEX index_ci_pending_builds_on_runner_machine_id ON ci_pending_builds USING btree (runner_machine_id) WHERE (runner_machine_id IS NOT NULL);
+
 CREATE INDEX index_ci_pending_builds_on_tag_ids ON ci_pending_builds USING btree (tag_ids) WHERE (cardinality(tag_ids) > 0);
 
 CREATE INDEX index_ci_pipeline_artifact_states_failed_verification ON ONLY p_ci_pipeline_artifact_states USING btree (verification_retry_at NULLS FIRST) WHERE (verification_state = 3);
@@ -47002,10 +49409,6 @@ CREATE INDEX index_ci_pipeline_artifact_states_on_verification_started ON ONLY p
 
 CREATE INDEX index_ci_pipeline_artifact_states_pending_verification ON ONLY p_ci_pipeline_artifact_states USING btree (verified_at NULLS FIRST) WHERE (verification_state = 0);
 
-CREATE INDEX index_ci_pipeline_artifacts_failed_verification ON ci_pipeline_artifacts USING btree (verification_retry_at NULLS FIRST) WHERE (verification_state = 3);
-
-CREATE INDEX index_ci_pipeline_artifacts_needs_verification ON ci_pipeline_artifacts USING btree (verification_state) WHERE ((verification_state = 0) OR (verification_state = 3));
-
 CREATE INDEX index_ci_pipeline_artifacts_on_expire_at ON ci_pipeline_artifacts USING btree (expire_at);
 
 CREATE UNIQUE INDEX index_ci_pipeline_artifacts_on_id_and_partition_id ON ci_pipeline_artifacts USING btree (id, partition_id);
@@ -47013,10 +49416,6 @@ CREATE UNIQUE INDEX index_ci_pipeline_artifacts_on_id_and_partition_id ON ci_pip
 CREATE UNIQUE INDEX index_ci_pipeline_artifacts_on_pipeline_id_and_file_type ON ci_pipeline_artifacts USING btree (pipeline_id, file_type);
 
 CREATE INDEX index_ci_pipeline_artifacts_on_project_id ON ci_pipeline_artifacts USING btree (project_id);
-
-CREATE INDEX index_ci_pipeline_artifacts_pending_verification ON ci_pipeline_artifacts USING btree (verified_at NULLS FIRST) WHERE (verification_state = 0);
-
-CREATE INDEX index_ci_pipeline_artifacts_verification_state ON ci_pipeline_artifacts USING btree (verification_state);
 
 CREATE INDEX index_ci_pipeline_chat_data_on_chat_name_id ON ci_pipeline_chat_data USING btree (chat_name_id);
 
@@ -47052,6 +49451,8 @@ CREATE UNIQUE INDEX index_ci_project_metrics_on_project_id ON ci_project_metrics
 
 CREATE INDEX index_ci_project_mirrors_on_namespace_id ON ci_project_mirrors USING btree (namespace_id);
 
+CREATE INDEX index_ci_project_mirrors_on_organization_id_and_project_id ON ci_project_mirrors USING btree (organization_id, project_id);
+
 CREATE UNIQUE INDEX index_ci_project_mirrors_on_project_id ON ci_project_mirrors USING btree (project_id);
 
 CREATE UNIQUE INDEX index_ci_project_monthly_usages_on_project_id_and_date ON ci_project_monthly_usages USING btree (project_id, date);
@@ -47059,6 +49460,8 @@ CREATE UNIQUE INDEX index_ci_project_monthly_usages_on_project_id_and_date ON ci
 CREATE UNIQUE INDEX index_ci_rc_instance_level_scopings_on_runner_controller_id ON ci_runner_controller_instance_level_scopings USING btree (runner_controller_id);
 
 CREATE UNIQUE INDEX index_ci_refs_on_project_id_and_ref_path ON ci_refs USING btree (project_id, ref_path);
+
+CREATE INDEX index_ci_resource_groups_on_project_id_and_id ON ci_resource_groups USING btree (project_id, id);
 
 CREATE UNIQUE INDEX index_ci_resource_groups_on_project_id_and_key ON ci_resource_groups USING btree (project_id, key);
 
@@ -47089,6 +49492,8 @@ CREATE INDEX index_ci_runner_namespaces_on_namespace_id ON ci_runner_namespaces 
 CREATE UNIQUE INDEX index_ci_runner_namespaces_on_runner_id_and_namespace_id ON ci_runner_namespaces USING btree (runner_id, namespace_id);
 
 CREATE INDEX index_ci_runner_projects_on_project_id ON ci_runner_projects USING btree (project_id);
+
+CREATE INDEX index_ci_runner_projects_on_runner_id_and_id ON ci_runner_projects USING btree (runner_id, id);
 
 CREATE INDEX index_ci_runner_taggings_on_organization_id ON ONLY ci_runner_taggings USING btree (organization_id);
 
@@ -47153,6 +49558,12 @@ CREATE INDEX index_ci_subscriptions_projects_author_id ON ci_subscriptions_proje
 CREATE INDEX index_ci_subscriptions_projects_on_upstream_project_id ON ci_subscriptions_projects USING btree (upstream_project_id);
 
 CREATE UNIQUE INDEX index_ci_subscriptions_projects_unique_subscription ON ci_subscriptions_projects USING btree (downstream_project_id, upstream_project_id);
+
+CREATE INDEX index_ci_test_balancing_claimed_tests ON ONLY ci_test_balancing_assignments USING btree (pipeline_id, job_group_id, node_index);
+
+CREATE UNIQUE INDEX index_ci_test_balancing_job_groups_on_project_id_and_name ON ci_test_balancing_job_groups USING btree (project_id, name);
+
+CREATE UNIQUE INDEX index_ci_test_balancing_test_splits_on_project_id_and_path ON ci_test_balancing_test_splits USING btree (project_id, path);
 
 CREATE INDEX index_ci_triggers_on_expires_at ON ci_triggers USING btree (expires_at);
 
@@ -47344,6 +49755,8 @@ CREATE INDEX index_customer_relations_contacts_on_organization_id ON customer_re
 
 CREATE UNIQUE INDEX index_customer_relations_contacts_on_unique_email_per_group ON customer_relations_contacts USING btree (group_id, lower(email), id);
 
+CREATE INDEX index_cycle_analytics_stage_event_hashes_on_org_id_and_id ON analytics_cycle_analytics_stage_event_hashes USING btree (organization_id, id);
+
 CREATE UNIQUE INDEX index_cycle_analytics_stage_event_hashes_on_org_id_sha_256 ON analytics_cycle_analytics_stage_event_hashes USING btree (organization_id, hash_sha256);
 
 CREATE UNIQUE INDEX index_d555ba74c1 ON group_type_ci_runners USING btree (uuid, runner_type);
@@ -47396,7 +49809,7 @@ CREATE UNIQUE INDEX index_dast_site_profiles_on_project_id_and_name ON dast_site
 
 CREATE UNIQUE INDEX index_dast_site_token_on_project_id_and_url ON dast_site_tokens USING btree (project_id, url);
 
-CREATE UNIQUE INDEX index_dast_site_token_on_token ON dast_site_tokens USING btree (token);
+CREATE UNIQUE INDEX index_dast_site_token_on_token_and_project_id ON dast_site_tokens USING btree (token, project_id);
 
 CREATE INDEX index_dast_site_tokens_on_project_id ON dast_site_tokens USING btree (project_id);
 
@@ -47411,6 +49824,8 @@ CREATE INDEX index_dast_sites_on_dast_site_validation_id ON dast_sites USING btr
 CREATE UNIQUE INDEX index_dast_sites_on_project_id_and_url ON dast_sites USING btree (project_id, url);
 
 CREATE UNIQUE INDEX index_dep_prox_manifests_on_group_id_file_name_and_status ON dependency_proxy_manifests USING btree (group_id, file_name, status);
+
+CREATE INDEX index_dependency_firewall_enforcement_periods_on_changed_by_id ON dependency_firewall_enforcement_periods USING btree (changed_by_id);
 
 CREATE INDEX index_dependency_list_export_parts_on_dependency_list_export_id ON dependency_list_export_parts USING btree (dependency_list_export_id);
 
@@ -47431,6 +49846,8 @@ CREATE INDEX index_dependency_list_exports_on_pipeline_id ON dependency_list_exp
 CREATE INDEX index_dependency_list_exports_on_project_id ON dependency_list_exports USING btree (project_id);
 
 CREATE INDEX index_dependency_list_exports_on_user_id ON dependency_list_exports USING btree (user_id);
+
+CREATE INDEX index_dependency_management_remediations_on_merge_request_id ON dependency_management_remediations USING btree (merge_request_id);
 
 CREATE INDEX index_dependency_proxy_blob_states_failed_verification ON dependency_proxy_blob_states USING btree (verification_retry_at NULLS FIRST) WHERE (verification_state = 3);
 
@@ -47558,6 +49975,8 @@ CREATE INDEX index_design_management_repositories_on_namespace_id ON design_mana
 
 CREATE UNIQUE INDEX index_design_management_repositories_on_project_id ON design_management_repositories USING btree (project_id);
 
+CREATE UNIQUE INDEX index_design_management_repositories_on_repository_uuid ON design_management_repositories USING btree (repository_uuid) WHERE (repository_uuid IS NOT NULL);
+
 CREATE INDEX index_design_management_repository_states_failed_verification ON design_management_repository_states USING btree (verification_retry_at NULLS FIRST) WHERE (verification_state = 3);
 
 CREATE INDEX index_design_management_repository_states_needs_verification ON design_management_repository_states USING btree (verification_state) WHERE ((verification_state = 0) OR (verification_state = 3));
@@ -47581,6 +50000,10 @@ CREATE INDEX index_design_user_mentions_on_namespace_id ON design_user_mentions 
 CREATE UNIQUE INDEX index_design_user_mentions_on_note_id ON design_user_mentions USING btree (note_id);
 
 CREATE INDEX index_designated_beneficiaries_on_user_id ON designated_beneficiaries USING btree (user_id);
+
+CREATE UNIQUE INDEX index_devops_adoption_snapshots_on_namespace_id_and_end_time ON analytics_devops_adoption_snapshots USING btree (namespace_id, end_time);
+
+CREATE INDEX index_dfw_enforcement_periods_on_namespace_id_started_at ON dependency_firewall_enforcement_periods USING btree (namespace_id, started_at);
 
 CREATE INDEX index_diff_note_positions_on_namespace_id ON diff_note_positions USING btree (namespace_id);
 
@@ -47610,13 +50033,15 @@ CREATE INDEX index_dts_on_expiring_at_sixty_days_notification_sent_at ON deploy_
 
 CREATE INDEX index_dts_on_expiring_at_thirty_days_notification_sent_at ON deploy_tokens USING btree (expires_at, id) WHERE ((revoked = false) AND (thirty_days_notification_sent_at IS NULL));
 
+CREATE INDEX index_duo_code_review_findings_on_merge_request_id ON duo_code_review_findings USING btree (merge_request_id);
+
+CREATE INDEX index_duo_code_review_findings_on_project_id ON duo_code_review_findings USING btree (project_id);
+
+CREATE INDEX index_duo_code_review_findings_on_workflow_id ON duo_code_review_findings USING btree (workflow_id);
+
 CREATE INDEX index_duo_wf_checkpoint_blobs_on_namespace_id ON ONLY p_duo_workflows_checkpoint_blobs USING btree (namespace_id);
 
-CREATE INDEX index_duo_wf_checkpoint_blobs_on_workflow_id ON ONLY p_duo_workflows_checkpoint_blobs USING btree (workflow_id);
-
 CREATE INDEX index_duo_wf_checkpoint_headers_on_namespace_id ON ONLY p_duo_workflows_checkpoint_headers USING btree (namespace_id);
-
-CREATE INDEX index_duo_wf_checkpoint_headers_on_workflow_id ON ONLY p_duo_workflows_checkpoint_headers USING btree (workflow_id);
 
 CREATE INDEX index_duo_wf_session_artifacts_on_ns_wf_updated_wf_id ON duo_workflow_session_artifacts USING btree (namespace_id, workflow_updated_at DESC, workflow_id DESC);
 
@@ -47626,11 +50051,25 @@ CREATE INDEX index_duo_wf_session_artifacts_on_user_id ON duo_workflow_session_a
 
 CREATE UNIQUE INDEX index_duo_wf_session_artifacts_on_workflow_id ON duo_workflow_session_artifacts USING btree (workflow_id);
 
+CREATE INDEX index_duo_wf_session_capsules_on_id_pending_destruction ON duo_workflows_session_capsules USING btree (id) WHERE (status = 1);
+
+CREATE INDEX index_duo_wf_session_capsules_on_workflow_id_created_at_id ON duo_workflows_session_capsules USING btree (workflow_id, created_at DESC, id DESC);
+
+CREATE INDEX index_duo_wf_wf_act_events_on_event_id ON duo_workflows_workflow_activity_events USING btree (event_id);
+
+CREATE INDEX index_duo_wf_wf_act_events_on_namespace_id ON duo_workflows_workflow_activity_events USING btree (namespace_id);
+
+CREATE INDEX index_duo_wf_wf_act_events_on_project_id ON duo_workflows_workflow_activity_events USING btree (project_id);
+
+CREATE UNIQUE INDEX index_duo_wf_wf_act_events_on_workflow_id_and_event_id ON duo_workflows_workflow_activity_events USING btree (workflow_id, event_id, link_type);
+
 CREATE INDEX index_duo_wf_wf_mrs_on_merge_request_id ON duo_workflows_workflow_merge_requests USING btree (merge_request_id);
 
 CREATE INDEX index_duo_wf_wf_mrs_on_namespace_id ON duo_workflows_workflow_merge_requests USING btree (namespace_id);
 
 CREATE INDEX index_duo_wf_wf_mrs_on_project_id ON duo_workflows_workflow_merge_requests USING btree (project_id);
+
+CREATE INDEX index_duo_wf_wf_mrs_on_project_id_and_idempotency_key ON duo_workflows_workflow_merge_requests USING btree (project_id, idempotency_key) WHERE (idempotency_key IS NOT NULL);
 
 CREATE UNIQUE INDEX index_duo_wf_wf_mrs_on_workflow_id_and_merge_request_id ON duo_workflows_workflow_merge_requests USING btree (workflow_id, merge_request_id, link_type);
 
@@ -47650,11 +50089,21 @@ CREATE INDEX index_duo_wf_wf_pipelines_on_project_id ON duo_workflows_workflow_p
 
 CREATE UNIQUE INDEX index_duo_wf_wf_pipelines_on_workflow_id_and_pipeline_id ON duo_workflows_workflow_pipelines USING btree (workflow_id, pipeline_id, link_type);
 
+CREATE INDEX index_duo_wf_wf_wf_on_linked_workflow_id ON duo_workflows_workflow_workflows USING btree (linked_workflow_id);
+
+CREATE INDEX index_duo_wf_wf_wf_on_namespace_id ON duo_workflows_workflow_workflows USING btree (namespace_id);
+
+CREATE INDEX index_duo_wf_wf_wf_on_project_id ON duo_workflows_workflow_workflows USING btree (project_id);
+
+CREATE UNIQUE INDEX index_duo_wf_wf_wf_on_workflow_id_and_linked_workflow_id ON duo_workflows_workflow_workflows USING btree (workflow_id, linked_workflow_id, link_type);
+
 CREATE INDEX index_duo_wf_wf_wi_on_namespace_id ON duo_workflows_workflow_work_items USING btree (namespace_id);
 
 CREATE INDEX index_duo_wf_wf_wi_on_project_id ON duo_workflows_workflow_work_items USING btree (project_id);
 
 CREATE INDEX index_duo_wf_wf_wi_on_work_item_id ON duo_workflows_workflow_work_items USING btree (work_item_id);
+
+CREATE INDEX index_duo_wf_wf_wi_on_work_item_id_created ON duo_workflows_workflow_work_items USING btree (work_item_id) WHERE (link_type = 1);
 
 CREATE UNIQUE INDEX index_duo_wf_wf_wi_on_workflow_id_and_work_item_id ON duo_workflows_workflow_work_items USING btree (workflow_id, work_item_id, link_type);
 
@@ -47670,31 +50119,67 @@ CREATE INDEX index_duo_workflows_events_on_project_id ON duo_workflows_events US
 
 CREATE INDEX index_duo_workflows_events_on_workflow_id ON duo_workflows_events USING btree (workflow_id);
 
+CREATE INDEX index_duo_workflows_on_merge_request_definition_and_id ON duo_workflows_workflows USING btree (merge_request_id, workflow_definition, id) WHERE (merge_request_id IS NOT NULL);
+
 CREATE INDEX index_duo_workflows_on_user_id_and_updated_at ON duo_workflows_workflows USING btree (user_id, updated_at DESC) WHERE (workflow_definition <> 'chat'::text);
+
+CREATE INDEX index_duo_workflows_session_capsules_on_expire_at ON duo_workflows_session_capsules USING btree (expire_at);
+
+CREATE INDEX index_duo_workflows_session_capsules_on_namespace_id ON duo_workflows_session_capsules USING btree (namespace_id);
+
+CREATE INDEX index_duo_workflows_session_file_states_failed_verification ON duo_workflows_session_file_states USING btree (verification_retry_at NULLS FIRST) WHERE (verification_state = 3);
+
+CREATE INDEX index_duo_workflows_session_file_states_needs_verification_id ON duo_workflows_session_file_states USING btree (duo_workflows_session_file_id) WHERE ((verification_state = 0) OR (verification_state = 3));
+
+CREATE INDEX index_duo_workflows_session_file_states_on_namespace_id ON duo_workflows_session_file_states USING btree (namespace_id);
+
+CREATE INDEX index_duo_workflows_session_file_states_on_project_id ON duo_workflows_session_file_states USING btree (project_id);
+
+CREATE UNIQUE INDEX index_duo_workflows_session_file_states_on_session_file_id ON duo_workflows_session_file_states USING btree (duo_workflows_session_file_id);
+
+CREATE INDEX index_duo_workflows_session_file_states_on_verification_started ON duo_workflows_session_file_states USING btree (duo_workflows_session_file_id, verification_started_at) WHERE (verification_state = 1);
+
+CREATE INDEX index_duo_workflows_session_file_states_on_verification_state ON duo_workflows_session_file_states USING btree (verification_state);
+
+CREATE INDEX index_duo_workflows_session_file_states_pending_verification ON duo_workflows_session_file_states USING btree (verified_at NULLS FIRST) WHERE (verification_state = 0);
+
+CREATE INDEX index_duo_workflows_session_files_on_namespace_id ON duo_workflows_session_files USING btree (namespace_id);
+
+CREATE INDEX index_duo_workflows_session_files_on_project_id ON duo_workflows_session_files USING btree (project_id);
+
+CREATE INDEX index_duo_workflows_session_files_on_workflow_id ON duo_workflows_session_files USING btree (workflow_id);
 
 CREATE INDEX index_duo_workflows_workflows_on_agent_identity_id ON duo_workflows_workflows USING btree (agent_identity_id) WHERE (agent_identity_id IS NOT NULL);
 
 CREATE INDEX index_duo_workflows_workflows_on_ai_catalog_item_id ON duo_workflows_workflows USING btree (ai_catalog_item_id);
 
-CREATE INDEX index_duo_workflows_workflows_on_ai_catalog_item_version_id ON duo_workflows_workflows USING btree (ai_catalog_item_version_id);
-
 CREATE INDEX index_duo_workflows_workflows_on_issue_id ON duo_workflows_workflows USING btree (issue_id);
 
-CREATE INDEX index_duo_workflows_workflows_on_merge_request_id ON duo_workflows_workflows USING btree (merge_request_id);
+CREATE INDEX index_duo_workflows_workflows_on_item_version_id_created_at ON duo_workflows_workflows USING btree (ai_catalog_item_version_id, created_at) INCLUDE (project_id);
 
-CREATE INDEX index_duo_workflows_workflows_on_namespace_id ON duo_workflows_workflows USING btree (namespace_id);
+CREATE INDEX index_duo_workflows_workflows_on_namespace_created_at ON duo_workflows_workflows USING btree (namespace_id, created_at DESC) WHERE (namespace_id IS NOT NULL);
 
-CREATE INDEX index_duo_workflows_workflows_on_namespace_id_created_at ON duo_workflows_workflows USING btree (namespace_id, created_at DESC) WHERE (workflow_definition <> 'chat'::text);
+CREATE INDEX index_duo_workflows_workflows_on_parent_workflow_id ON duo_workflows_workflows USING btree (parent_workflow_id) WHERE (parent_workflow_id IS NOT NULL);
 
-CREATE INDEX index_duo_workflows_workflows_on_project_id ON duo_workflows_workflows USING btree (project_id);
+CREATE INDEX index_duo_workflows_workflows_on_project_created_at ON duo_workflows_workflows USING btree (project_id, created_at DESC) WHERE (project_id IS NOT NULL);
 
 CREATE UNIQUE INDEX index_duo_workflows_workflows_on_project_user_idempotency_key ON duo_workflows_workflows USING btree (project_id, user_id, idempotency_key) WHERE ((idempotency_key IS NOT NULL) AND (project_id IS NOT NULL));
 
-CREATE INDEX index_duo_workflows_workflows_on_service_account_id ON duo_workflows_workflows USING btree (service_account_id);
+CREATE INDEX index_duo_workflows_workflows_on_user_id_and_created_at ON duo_workflows_workflows USING btree (user_id, created_at DESC);
 
-CREATE INDEX index_duo_workflows_workflows_on_user_id ON duo_workflows_workflows USING btree (user_id);
+CREATE INDEX index_duo_workflows_workflows_project_created_at_id ON duo_workflows_workflows USING btree (project_id, created_at DESC, id DESC) WHERE ((environment = ANY (ARRAY[2, 5])) AND (workflow_definition <> 'chat'::text));
+
+CREATE INDEX index_duo_workflows_workflows_project_definition_updated_at_id ON duo_workflows_workflows USING btree (project_id, workflow_definition, updated_at DESC, id DESC) WHERE ((environment = ANY (ARRAY[2, 5])) AND (workflow_definition <> 'chat'::text));
 
 CREATE INDEX index_duo_workflows_workflows_project_environment_created_at ON duo_workflows_workflows USING btree (project_id, environment, created_at DESC) WHERE (workflow_definition <> 'chat'::text);
+
+CREATE INDEX index_duo_workflows_workflows_project_status_created_at_id ON duo_workflows_workflows USING btree (project_id, status, created_at DESC, id DESC) WHERE ((environment = ANY (ARRAY[2, 5])) AND (workflow_definition <> 'chat'::text));
+
+CREATE INDEX index_duo_workflows_workflows_project_status_updated_at_id ON duo_workflows_workflows USING btree (project_id, status, updated_at DESC, id DESC) WHERE ((environment = ANY (ARRAY[2, 5])) AND (workflow_definition <> 'chat'::text));
+
+CREATE INDEX index_duo_workflows_workflows_project_updated_at_id ON duo_workflows_workflows USING btree (project_id, updated_at DESC, id DESC) WHERE ((environment = ANY (ARRAY[2, 5])) AND (workflow_definition <> 'chat'::text));
+
+CREATE INDEX index_duo_workflows_workflows_remote_namespace_id ON duo_workflows_workflows USING btree (namespace_id) WHERE ((namespace_id IS NOT NULL) AND (environment = ANY (ARRAY[2, 5])) AND (workflow_definition <> 'chat'::text));
 
 CREATE INDEX index_duo_workflows_workloads_on_project_id ON duo_workflows_workloads USING btree (project_id);
 
@@ -47734,6 +50219,8 @@ CREATE UNIQUE INDEX index_emails_on_email ON emails USING btree (email);
 
 CREATE INDEX index_emails_on_email_trigram ON emails USING gin (email gin_trgm_ops);
 
+CREATE INDEX index_emails_on_organization_id ON emails USING btree (organization_id);
+
 CREATE INDEX index_emails_on_user_id ON emails USING btree (user_id);
 
 CREATE UNIQUE INDEX index_emails_on_user_id_and_confirmation_token ON emails USING btree (user_id, confirmation_token);
@@ -47745,6 +50232,10 @@ CREATE INDEX index_enabled_foundational_flows_on_catalog_item_id ON enabled_foun
 CREATE INDEX index_enabled_foundational_flows_on_namespace_id ON enabled_foundational_flows USING btree (namespace_id);
 
 CREATE INDEX index_enabled_foundational_flows_on_project_id ON enabled_foundational_flows USING btree (project_id);
+
+CREATE UNIQUE INDEX index_encryption_key_rotation_tables_on_rotation_and_table ON encryption_key_rotation_tables USING btree (encryption_key_rotation_id, table_name);
+
+CREATE UNIQUE INDEX index_encryption_key_rotations_on_key_family_and_rotation_id ON encryption_key_rotations USING btree (key_family, rotation_id);
 
 CREATE INDEX index_environments_cluster_agent_id ON environments USING btree (cluster_agent_id) WHERE (cluster_agent_id IS NOT NULL);
 
@@ -47874,8 +50365,6 @@ CREATE INDEX index_evidences_on_project_id ON evidences USING btree (project_id)
 
 CREATE INDEX index_evidences_on_release_id ON evidences USING btree (release_id);
 
-CREATE INDEX index_excluded_merge_requests_on_merge_request_id ON excluded_merge_requests USING btree (merge_request_id);
-
 CREATE UNIQUE INDEX index_external_audit_event_destinations_on_namespace_id ON audit_events_external_audit_event_destinations USING btree (namespace_id, destination_url);
 
 CREATE UNIQUE INDEX index_external_pull_requests_on_project_and_branches ON external_pull_requests USING btree (project_id, source_branch, target_branch);
@@ -47888,6 +50377,8 @@ CREATE UNIQUE INDEX index_feature_gates_on_feature_key_and_key_and_value ON feat
 
 CREATE UNIQUE INDEX index_features_on_key ON features USING btree (key);
 
+CREATE INDEX index_fnm_on_forked_from_project_id_and_project_id ON fork_network_members USING btree (forked_from_project_id, project_id);
+
 CREATE INDEX index_for_protected_environment_group_id_of_protected_environme ON protected_environment_deploy_access_levels USING btree (protected_environment_group_id);
 
 CREATE INDEX index_for_protected_environment_project_id_of_protected_environ ON protected_environment_deploy_access_levels USING btree (protected_environment_project_id);
@@ -47897,8 +50388,6 @@ CREATE INDEX index_for_security_scans_scan_type ON security_scans USING btree (s
 CREATE INDEX index_for_status_per_branch_per_project ON merge_trains USING btree (target_project_id, target_branch, status);
 
 CREATE INDEX index_fork_network_members_on_fork_network_id ON fork_network_members USING btree (fork_network_id);
-
-CREATE INDEX index_fork_network_members_on_forked_from_project_id ON fork_network_members USING btree (forked_from_project_id);
 
 CREATE UNIQUE INDEX index_fork_network_members_on_project_id ON fork_network_members USING btree (project_id);
 
@@ -47938,11 +50427,15 @@ CREATE INDEX index_gin_ci_namespace_mirrors_on_traversal_ids ON ci_namespace_mir
 
 CREATE INDEX index_gin_ci_pending_builds_on_namespace_traversal_ids ON ci_pending_builds USING gin (namespace_traversal_ids);
 
+CREATE INDEX index_gin_sec_namespace_mirrors_on_traversal_ids ON sec_namespace_mirrors USING gin (traversal_ids);
+
 CREATE INDEX index_gitlab_subscription_histories_on_end_date ON gitlab_subscription_histories USING btree (end_date);
 
 CREATE INDEX index_gitlab_subscription_histories_on_gitlab_subscription_id ON gitlab_subscription_histories USING btree (gitlab_subscription_id);
 
 CREATE INDEX index_gitlab_subscription_histories_on_hosted_plan_name_uid ON gitlab_subscription_histories USING btree (hosted_plan_name_uid);
+
+CREATE INDEX index_gitlab_subscription_histories_on_namespace_id_and_id ON gitlab_subscription_histories USING btree (namespace_id, id);
 
 CREATE INDEX index_gitlab_subscriptions_on_end_date_and_namespace_id ON gitlab_subscriptions USING btree (end_date, namespace_id);
 
@@ -47956,6 +50449,8 @@ CREATE UNIQUE INDEX index_gitlab_subscriptions_on_namespace_id ON gitlab_subscri
 
 CREATE INDEX index_gitlab_subscriptions_on_trial_and_trial_starts_on ON gitlab_subscriptions USING btree (trial, trial_starts_on);
 
+CREATE INDEX index_gitlab_subscriptions_on_trial_ends_on_and_id_where_trial ON gitlab_subscriptions USING btree (trial_ends_on, id) WHERE (trial = true);
+
 CREATE INDEX index_govern_policies_on_namespace_id ON govern_policies USING btree (namespace_id);
 
 CREATE INDEX index_govern_policies_on_org_trigger_lifecycle_and_id ON govern_policies USING btree (organization_id, trigger_type, lifecycle_state, id);
@@ -47965,6 +50460,18 @@ CREATE INDEX index_govern_policy_enforcements_on_govern_policy_id ON govern_poli
 CREATE INDEX index_govern_policy_enforcements_on_organization_id ON govern_policy_enforcements USING btree (organization_id);
 
 CREATE INDEX index_govern_policy_enforcements_on_project_id ON govern_policy_enforcements USING btree (project_id);
+
+CREATE INDEX index_govern_policy_evaluations_on_org_and_evaluated_at ON govern_policy_evaluations USING btree (organization_id, evaluated_at);
+
+CREATE INDEX index_govern_policy_evaluations_on_policy_and_evaluated_at ON govern_policy_evaluations USING btree (govern_policy_id, evaluated_at);
+
+CREATE INDEX index_govern_policy_evaluations_on_project_id ON govern_policy_evaluations USING btree (project_id);
+
+CREATE INDEX index_govern_policy_violations_on_evaluation_id ON govern_policy_violations USING btree (govern_policy_evaluation_id);
+
+CREATE INDEX index_govern_policy_violations_on_organization_id ON govern_policy_violations USING btree (organization_id);
+
+CREATE INDEX index_govern_policy_violations_on_policy_and_created_at ON govern_policy_violations USING btree (govern_policy_id, created_at);
 
 CREATE UNIQUE INDEX index_gpg_key_subkeys_on_fingerprint ON gpg_key_subkeys USING btree (fingerprint);
 
@@ -48017,6 +50524,8 @@ CREATE UNIQUE INDEX index_group_group_links_on_shared_group_and_shared_with_grou
 CREATE INDEX index_group_group_links_on_shared_with_group_and_group_access ON group_group_links USING btree (shared_with_group_id, group_access);
 
 CREATE INDEX index_group_group_links_on_shared_with_group_and_shared_group ON group_group_links USING btree (shared_with_group_id, shared_group_id);
+
+CREATE INDEX index_group_group_links_on_shared_with_group_with_member_role ON group_group_links USING btree (shared_with_group_id) WHERE (member_role_id IS NOT NULL);
 
 CREATE INDEX index_group_id_on_group_microsoft_access_tokens ON system_access_group_microsoft_graph_access_tokens USING btree (group_id);
 
@@ -48102,6 +50611,8 @@ CREATE UNIQUE INDEX index_group_user_callouts_feature ON user_group_callouts USI
 
 CREATE UNIQUE INDEX index_group_wiki_repositories_on_disk_path ON group_wiki_repositories USING btree (disk_path);
 
+CREATE UNIQUE INDEX index_group_wiki_repositories_on_repository_uuid ON group_wiki_repositories USING btree (repository_uuid) WHERE (repository_uuid IS NOT NULL);
+
 CREATE INDEX index_group_wiki_repositories_on_shard_id ON group_wiki_repositories USING btree (shard_id);
 
 CREATE INDEX index_group_wiki_repository_states_failed_verification ON group_wiki_repository_states USING btree (verification_retry_at NULLS FIRST) WHERE (verification_state = 3);
@@ -48130,9 +50641,9 @@ CREATE UNIQUE INDEX index_http_integrations_on_project_and_endpoint ON alert_man
 
 CREATE INDEX index_iam_outbox_l0_undelivered_lookup ON iam_outbox USING btree (entity_type, entity_id, event_type) WHERE (l0_delivered_at IS NULL);
 
-CREATE INDEX index_iam_outbox_l2_undelivered_lookup ON iam_outbox USING btree (entity_type, entity_id, event_type) WHERE (l2_delivered_at IS NULL);
-
 CREATE INDEX index_iam_outbox_on_organization_id ON iam_outbox USING btree (organization_id);
+
+CREATE INDEX index_identities_on_provider_and_id ON identities USING btree (provider, id);
 
 CREATE INDEX index_identities_on_saml_provider_id ON identities USING btree (saml_provider_id) WHERE (saml_provider_id IS NOT NULL);
 
@@ -48170,7 +50681,7 @@ CREATE INDEX index_import_export_uploads_on_updated_at ON import_export_uploads 
 
 CREATE INDEX index_import_export_uploads_on_user_id ON import_export_uploads USING btree (user_id);
 
-CREATE INDEX index_import_failures_on_correlation_id_value ON import_failures USING btree (correlation_id_value);
+CREATE INDEX index_import_failures_on_correlation_id_value_and_id ON import_failures USING btree (correlation_id_value, id);
 
 CREATE INDEX index_import_failures_on_external_identifiers ON import_failures USING btree (external_identifiers) WHERE (external_identifiers <> '{}'::jsonb);
 
@@ -48179,6 +50690,8 @@ CREATE INDEX index_import_failures_on_group_id_not_null ON import_failures USING
 CREATE INDEX index_import_failures_on_organization_id ON import_failures USING btree (organization_id);
 
 CREATE INDEX index_import_failures_on_project_id_and_correlation_id_value ON import_failures USING btree (project_id, correlation_id_value) WHERE (retry_count = 0);
+
+CREATE INDEX index_import_failures_on_project_id_for_github_sync_skips ON import_failures USING btree (project_id) WHERE ((source)::text = 'Import::Sync::Repositories::WorkItems::RejectedObjectSkipper'::text);
 
 CREATE INDEX index_import_failures_on_project_id_not_null ON import_failures USING btree (project_id) WHERE (project_id IS NOT NULL);
 
@@ -48200,6 +50713,8 @@ CREATE INDEX index_import_placeholder_memberships_on_namespace_id ON import_plac
 
 CREATE INDEX index_import_placeholder_memberships_on_project_id ON import_placeholder_memberships USING btree (project_id);
 
+CREATE INDEX index_import_placeholder_memberships_on_retention_expires_at ON import_placeholder_memberships USING btree (retention_expires_at);
+
 CREATE INDEX index_import_placeholder_user_details_on_eligible_for_deletion ON import_placeholder_user_details USING btree (deletion_attempts, last_deletion_attempt_at, id) WHERE (namespace_id IS NULL);
 
 CREATE INDEX index_import_placeholder_user_details_on_namespace_id ON import_placeholder_user_details USING btree (namespace_id);
@@ -48219,6 +50734,26 @@ CREATE UNIQUE INDEX index_import_source_users_on_namespace_id_reassignment_token
 CREATE INDEX index_import_source_users_on_placeholder_user_id ON import_source_users USING btree (placeholder_user_id);
 
 CREATE INDEX index_import_source_users_on_reassigned_by_user_id ON import_source_users USING btree (reassigned_by_user_id);
+
+CREATE INDEX index_import_source_users_on_reassignment_expires_at ON import_source_users USING btree (reassignment_expires_at);
+
+CREATE INDEX index_import_sync_attachment_uploads_on_project_id ON import_sync_attachment_uploads USING btree (project_id);
+
+CREATE INDEX index_import_sync_attachment_uploads_on_upload_id ON import_sync_attachment_uploads USING btree (upload_id);
+
+CREATE INDEX index_import_sync_external_objects_on_project_id ON import_sync_external_objects USING btree (project_id);
+
+CREATE INDEX index_import_sync_repositories_on_authority_state_and_id ON import_sync_repositories USING btree (authority_state, id);
+
+CREATE INDEX index_import_sync_repositories_on_connected_by_user_id ON import_sync_repositories USING btree (connected_by_user_id);
+
+CREATE UNIQUE INDEX index_import_sync_repositories_on_project_id ON import_sync_repositories USING btree (project_id);
+
+CREATE INDEX index_import_sync_repositories_on_provider_installation_xid ON import_sync_repositories USING btree (provider_installation_xid);
+
+CREATE INDEX index_import_sync_repositories_on_provider_repository_xid ON import_sync_repositories USING btree (provider_repository_xid);
+
+CREATE INDEX index_import_sync_repository_states_on_project_id ON import_sync_repository_states USING btree (project_id);
 
 CREATE INDEX index_imported_projects_on_import_type_creator_id_created_at ON projects USING btree (import_type, creator_id, created_at) WHERE (import_type IS NOT NULL);
 
@@ -48268,6 +50803,8 @@ CREATE UNIQUE INDEX index_inst_type_ci_runner_machines_on_runner_id_type_system_
 
 CREATE UNIQUE INDEX index_instance_model_selection_feature_settings_on_feature ON instance_model_selection_feature_settings USING btree (feature);
 
+CREATE UNIQUE INDEX index_instance_ssh_certificates_on_fingerprint ON instance_ssh_certificates USING btree (fingerprint);
+
 CREATE INDEX index_instance_type_ci_runner_machines_on_executor_type ON instance_type_ci_runner_machines USING btree (executor_type);
 
 CREATE INDEX index_instance_type_ci_runner_machines_on_major_version ON instance_type_ci_runner_machines USING btree ("substring"(version, '^\d+\.'::text), version, runner_id);
@@ -48309,6 +50846,8 @@ CREATE UNIQUE INDEX index_integrations_on_project_id_and_type_new_unique ON inte
 CREATE INDEX index_integrations_on_type_new ON integrations USING btree (type_new);
 
 CREATE INDEX index_integrations_on_type_new_and_instance_partial ON integrations USING btree (type_new, instance) WHERE (instance = true);
+
+CREATE UNIQUE INDEX index_integrations_on_type_new_and_organization_id_unique ON integrations USING btree (type_new, organization_id) WHERE (instance = true);
 
 CREATE INDEX index_integrations_on_type_new_id_when_active_and_has_group ON integrations USING btree (type_new, id, inherit_from_id) WHERE ((active = true) AND (group_id IS NOT NULL));
 
@@ -48438,6 +50977,8 @@ CREATE INDEX index_issues_on_work_item_type_id_project_id_created_at_state ON is
 
 CREATE INDEX index_iterations_cadences_on_group_id ON iterations_cadences USING btree (group_id);
 
+CREATE UNIQUE INDEX index_jira_connect_installations_on_forge_installation_xid ON jira_connect_installations USING btree (forge_installation_xid) WHERE (forge_installation_xid IS NOT NULL);
+
 CREATE INDEX index_jira_connect_installations_on_instance_url ON jira_connect_installations USING btree (instance_url);
 
 CREATE INDEX index_jira_connect_installations_on_org_id_cloud_id ON jira_connect_installations USING btree (organization_id, cloud_id);
@@ -48463,6 +51004,8 @@ CREATE INDEX index_job_artifact_states_failed_verification ON ci_job_artifact_st
 CREATE INDEX index_job_artifact_states_needs_verification ON ci_job_artifact_states USING btree (verification_state) WHERE ((verification_state = 0) OR (verification_state = 3));
 
 CREATE INDEX index_job_artifact_states_pending_verification ON ci_job_artifact_states USING btree (verified_at NULLS FIRST) WHERE (verification_state = 0);
+
+CREATE INDEX index_job_artifact_states_reverification ON ci_job_artifact_states USING btree (verified_at) WHERE (verification_state = 2);
 
 CREATE UNIQUE INDEX index_job_environments_on_ci_job_id_and_environment_id ON job_environments USING btree (ci_job_id, environment_id);
 
@@ -48525,6 +51068,8 @@ CREATE INDEX index_labels_on_type_project_id_and_id ON labels USING btree (type,
 CREATE INDEX index_last_usages_on_last_used_date ON catalog_resource_component_last_usages USING btree (last_used_date);
 
 CREATE INDEX index_last_usages_on_resource_id_date_and_used_by_project ON catalog_resource_component_last_usages USING btree (catalog_resource_id, last_used_date, used_by_project_id);
+
+CREATE INDEX index_ldap_admin_role_links_on_admin_role_id ON ldap_admin_role_links USING btree (admin_role_id);
 
 CREATE INDEX index_ldap_admin_role_links_on_member_role_id ON ldap_admin_role_links USING btree (member_role_id);
 
@@ -48638,11 +51183,11 @@ CREATE INDEX index_member_roles_on_organization_id ON member_roles USING btree (
 
 CREATE INDEX index_member_roles_on_permissions ON member_roles USING gin (permissions);
 
+CREATE UNIQUE INDEX index_member_roles_on_uuid ON member_roles USING btree (uuid);
+
 CREATE INDEX index_members_deletion_schedules_on_scheduled_by_id ON members_deletion_schedules USING btree (scheduled_by_id);
 
 CREATE INDEX index_members_deletion_schedules_on_user_id ON members_deletion_schedules USING btree (user_id);
-
-CREATE INDEX index_members_on_access_level ON members USING btree (access_level);
 
 CREATE INDEX index_members_on_expires_at ON members USING btree (expires_at);
 
@@ -48666,11 +51211,19 @@ CREATE INDEX index_members_on_source_and_type_and_access_level ON members USING 
 
 CREATE INDEX index_members_on_source_and_type_and_id ON members USING btree (source_id, source_type, type, id) WHERE (invite_token IS NULL);
 
+CREATE INDEX index_members_on_source_awaiting_or_invited ON members USING btree (source_id, source_type) WHERE ((state = 1) OR (invite_token IS NOT NULL));
+
 CREATE INDEX index_members_on_source_state_type_access_level_and_user_id ON members USING btree (source_id, source_type, state, type, access_level, user_id) WHERE ((requested_at IS NULL) AND (invite_token IS NULL));
 
 CREATE INDEX index_members_on_user_id_and_access_level_requested_at_is_null ON members USING btree (user_id, access_level) WHERE (requested_at IS NULL);
 
 CREATE INDEX index_members_on_user_id_created_at ON members USING btree (user_id, created_at) WHERE ((ldap = true) AND ((type)::text = 'GroupMember'::text) AND ((source_type)::text = 'Namespace'::text));
+
+CREATE INDEX index_merge_request_agent_attributions_on_agent_user_id ON merge_request_agent_attributions USING btree (agent_user_id);
+
+CREATE UNIQUE INDEX index_merge_request_agent_attributions_on_merge_request_id ON merge_request_agent_attributions USING btree (merge_request_id);
+
+CREATE INDEX index_merge_request_agent_attributions_on_project_id ON merge_request_agent_attributions USING btree (project_id);
 
 CREATE INDEX index_merge_request_approval_metrics_on_merge_request_id ON merge_request_approval_metrics USING btree (merge_request_id);
 
@@ -48680,6 +51233,8 @@ CREATE INDEX index_merge_request_assignees_on_project_id ON merge_request_assign
 
 CREATE INDEX index_merge_request_assignees_on_user_id ON merge_request_assignees USING btree (user_id);
 
+CREATE INDEX index_merge_request_assignees_on_user_id_project_id_and_mr_id ON merge_request_assignees USING btree (user_id, project_id, merge_request_id);
+
 CREATE INDEX index_merge_request_assignment_events_on_project_id ON merge_request_assignment_events USING btree (project_id);
 
 CREATE INDEX index_merge_request_assignment_events_on_user_id ON merge_request_assignment_events USING btree (user_id);
@@ -48688,11 +51243,11 @@ CREATE INDEX index_merge_request_blocks_on_blocked_merge_request_id ON merge_req
 
 CREATE INDEX index_merge_request_blocks_on_project_id ON merge_request_blocks USING btree (project_id);
 
-CREATE UNIQUE INDEX index_merge_request_cleanup_schedules_on_merge_request_id ON merge_request_cleanup_schedules USING btree (merge_request_id);
-
 CREATE INDEX index_merge_request_cleanup_schedules_on_project_id ON merge_request_cleanup_schedules USING btree (project_id);
 
 CREATE INDEX index_merge_request_cleanup_schedules_on_status ON merge_request_cleanup_schedules USING btree (status);
+
+CREATE INDEX index_merge_request_code_owner_rule_syncs_on_project_id ON merge_request_code_owner_rule_syncs USING btree (project_id);
 
 CREATE UNIQUE INDEX index_merge_request_commits_metadata_on_project_id_and_sha ON ONLY merge_request_commits_metadata USING btree (project_id, sha);
 
@@ -48720,11 +51275,11 @@ CREATE INDEX index_merge_request_diff_details_on_verification_state ON merge_req
 
 CREATE INDEX index_merge_request_diff_details_pending_verification ON merge_request_diff_details USING btree (verified_at NULLS FIRST) WHERE (verification_state = 0);
 
-CREATE INDEX index_merge_request_diff_files_99208b8fac_on_mr_diff_id ON ONLY merge_request_diff_files_99208b8fac USING btree (merge_request_diff_id);
+CREATE INDEX index_merge_request_diff_files_99208b8fac_on_mr_diff_id ON ONLY merge_request_diff_files USING btree (merge_request_diff_id);
 
-CREATE INDEX index_merge_request_diff_files_99208b8fac_on_project_id ON ONLY merge_request_diff_files_99208b8fac USING btree (project_id);
+CREATE INDEX index_merge_request_diff_files_99208b8fac_on_project_id ON ONLY merge_request_diff_files USING btree (project_id);
 
-CREATE INDEX index_merge_request_diff_files_on_project_id ON merge_request_diff_files USING btree (project_id);
+CREATE INDEX index_merge_request_diff_files_on_project_id ON merge_request_diff_files_archived USING btree (project_id);
 
 CREATE INDEX index_merge_request_diffs_by_id_partial ON merge_request_diffs USING btree (id) WHERE ((files_count > 0) AND ((NOT stored_externally) OR (stored_externally IS NULL)));
 
@@ -48768,7 +51323,7 @@ CREATE UNIQUE INDEX index_merge_request_reviewers_on_merge_request_id_and_user_i
 
 CREATE INDEX index_merge_request_reviewers_on_project_id ON merge_request_reviewers USING btree (project_id);
 
-CREATE INDEX index_merge_request_reviewers_on_user_id ON merge_request_reviewers USING btree (user_id);
+CREATE INDEX index_merge_request_reviewers_on_user_id_and_created_at ON merge_request_reviewers USING btree (user_id, created_at);
 
 CREATE UNIQUE INDEX index_merge_request_saved_views_on_user_id_and_name ON merge_request_saved_views USING btree (user_id, name);
 
@@ -48844,6 +51399,12 @@ CREATE INDEX index_merge_requests_on_tp_id_and_merge_commit_sha_and_id ON merge_
 
 CREATE INDEX index_merge_requests_on_updated_by_id ON merge_requests USING btree (updated_by_id) WHERE (updated_by_id IS NOT NULL);
 
+CREATE UNIQUE INDEX index_merge_requests_risk_assessments_on_merge_request_id ON merge_requests_risk_assessments USING btree (merge_request_id);
+
+CREATE INDEX index_merge_requests_risk_assessments_on_project_id ON merge_requests_risk_assessments USING btree (project_id);
+
+CREATE INDEX index_merge_requests_risk_outcomes_on_project_id ON merge_requests_risk_outcomes USING btree (project_id);
+
 CREATE UNIQUE INDEX index_merge_trains_on_merge_request_id ON merge_trains USING btree (merge_request_id);
 
 CREATE INDEX index_merge_trains_on_pipeline_id ON merge_trains USING btree (pipeline_id);
@@ -48876,6 +51437,12 @@ CREATE INDEX index_milestones_on_title_trigram ON milestones USING gin (title gi
 
 CREATE INDEX index_mirror_data_non_scheduled_or_started ON project_mirror_data USING btree (next_execution_timestamp, retry_count) WHERE ((status)::text <> ALL ('{scheduled,started}'::text[]));
 
+CREATE UNIQUE INDEX index_ml_candidate_latest_metrics_on_candidate_id_and_name ON ml_candidate_latest_metrics USING btree (candidate_id, name);
+
+CREATE INDEX index_ml_candidate_latest_metrics_on_experiment_name_value ON ml_candidate_latest_metrics USING btree (experiment_id, name, value DESC, candidate_id DESC);
+
+CREATE INDEX index_ml_candidate_latest_metrics_on_project_id ON ml_candidate_latest_metrics USING btree (project_id);
+
 CREATE UNIQUE INDEX index_ml_candidate_metadata_on_candidate_id_and_name ON ml_candidate_metadata USING btree (candidate_id, name);
 
 CREATE INDEX index_ml_candidate_metadata_on_name ON ml_candidate_metadata USING btree (name);
@@ -48883,6 +51450,10 @@ CREATE INDEX index_ml_candidate_metadata_on_name ON ml_candidate_metadata USING 
 CREATE INDEX index_ml_candidate_metadata_on_project_id ON ml_candidate_metadata USING btree (project_id);
 
 CREATE INDEX index_ml_candidate_metrics_on_candidate_id ON ml_candidate_metrics USING btree (candidate_id);
+
+CREATE INDEX index_ml_candidate_metrics_on_candidate_id_and_id ON ml_candidate_metrics USING btree (candidate_id, id);
+
+CREATE INDEX index_ml_candidate_metrics_on_candidate_id_name_id_desc ON ml_candidate_metrics USING btree (candidate_id, name, id DESC);
 
 CREATE INDEX index_ml_candidate_metrics_on_project_id ON ml_candidate_metrics USING btree (project_id);
 
@@ -48894,13 +51465,19 @@ CREATE INDEX index_ml_candidate_params_on_project_id ON ml_candidate_params USIN
 
 CREATE INDEX index_ml_candidates_on_ci_build_id ON ml_candidates USING btree (ci_build_id);
 
+CREATE INDEX index_ml_candidates_on_created_at_id_without_model_version ON ml_candidates USING btree (created_at, id) WHERE (model_version_id IS NULL);
+
 CREATE UNIQUE INDEX index_ml_candidates_on_experiment_id_and_eid ON ml_candidates USING btree (experiment_id, eid);
+
+CREATE INDEX index_ml_candidates_on_experiment_id_created_at_id_desc ON ml_candidates USING btree (experiment_id, created_at DESC, id DESC);
+
+CREATE INDEX index_ml_candidates_on_id_without_model_version ON ml_candidates USING btree (id) WHERE (model_version_id IS NULL);
 
 CREATE UNIQUE INDEX index_ml_candidates_on_model_version_id ON ml_candidates USING btree (model_version_id);
 
 CREATE INDEX index_ml_candidates_on_package_id ON ml_candidates USING btree (package_id);
 
-CREATE INDEX index_ml_candidates_on_project_id ON ml_candidates USING btree (project_id);
+CREATE INDEX index_ml_candidates_on_project_id_and_eid ON ml_candidates USING btree (project_id, eid);
 
 CREATE INDEX index_ml_candidates_on_project_id_on_internal_id ON ml_candidates USING btree (project_id, internal_id);
 
@@ -48910,7 +51487,11 @@ CREATE UNIQUE INDEX index_ml_experiment_metadata_on_experiment_id_and_name ON ml
 
 CREATE INDEX index_ml_experiment_metadata_on_project_id ON ml_experiment_metadata USING btree (project_id);
 
+CREATE INDEX index_ml_experiments_on_deleted_on_and_id ON ml_experiments USING btree (deleted_on, id) WHERE (deleted_on IS NOT NULL);
+
 CREATE INDEX index_ml_experiments_on_model_id ON ml_experiments USING btree (model_id);
+
+CREATE INDEX index_ml_experiments_on_project_id_and_id ON ml_experiments USING btree (project_id, id);
 
 CREATE UNIQUE INDEX index_ml_experiments_on_project_id_and_iid ON ml_experiments USING btree (project_id, iid);
 
@@ -48929,6 +51510,8 @@ CREATE INDEX index_ml_model_versions_on_package_id ON ml_model_versions USING bt
 CREATE INDEX index_ml_model_versions_on_project_id ON ml_model_versions USING btree (project_id);
 
 CREATE UNIQUE INDEX index_ml_model_versions_on_project_id_and_model_id_and_version ON ml_model_versions USING btree (project_id, model_id, version);
+
+CREATE INDEX index_ml_models_on_deleted_on_and_id ON ml_models USING btree (deleted_on, id) WHERE (deleted_on IS NOT NULL);
 
 CREATE INDEX index_ml_models_on_project_id ON ml_models USING btree (project_id);
 
@@ -48956,6 +51539,8 @@ CREATE INDEX index_mr_metrics_on_target_project_id_merged_at_nulls_last ON merge
 
 CREATE INDEX index_mr_metrics_on_target_project_id_merged_at_time_to_merge ON merge_request_metrics USING btree (target_project_id, merged_at, created_at) WHERE (merged_at > created_at);
 
+CREATE INDEX index_mr_risk_assessments_on_duo_workflow_id ON merge_requests_risk_assessments USING btree (duo_workflow_id);
+
 CREATE INDEX index_mrdc_on_merge_request_commits_metadata_id ON merge_request_diff_commits USING btree (merge_request_commits_metadata_id) WHERE (merge_request_commits_metadata_id IS NOT NULL);
 
 CREATE INDEX index_mrs_approval_rules_approver_users_on_project_id ON merge_requests_approval_rules_approver_users USING btree (project_id);
@@ -48982,6 +51567,10 @@ CREATE UNIQUE INDEX index_namespace_aggregation_schedules_on_namespace_id ON nam
 
 CREATE UNIQUE INDEX index_namespace_ai_settings_on_namespace_id ON namespace_ai_settings USING btree (namespace_id);
 
+CREATE UNIQUE INDEX index_namespace_ai_user_memories_on_namespace_id_and_user_id ON namespace_ai_user_memories USING btree (namespace_id, user_id);
+
+CREATE INDEX index_namespace_ai_user_memories_on_user_id ON namespace_ai_user_memories USING btree (user_id);
+
 CREATE UNIQUE INDEX index_namespace_bans_on_namespace_id_and_user_id ON namespace_bans USING btree (namespace_id, user_id);
 
 CREATE INDEX index_namespace_bans_on_user_id ON namespace_bans USING btree (user_id);
@@ -48993,6 +51582,8 @@ CREATE INDEX index_namespace_commit_emails_on_namespace_id ON namespace_commit_e
 CREATE UNIQUE INDEX index_namespace_commit_emails_on_user_id_and_namespace_id ON namespace_commit_emails USING btree (user_id, namespace_id);
 
 CREATE INDEX index_namespace_details_on_creator_id ON namespace_details USING btree (creator_id);
+
+CREATE INDEX index_namespace_details_on_deletion_scheduled_at ON namespace_details USING btree (deletion_scheduled_at) WHERE (deletion_scheduled_at IS NOT NULL);
 
 CREATE INDEX index_namespace_details_on_id_and_deletion_scheduled_at ON namespace_details USING btree (namespace_id, deletion_scheduled_at) WHERE (deletion_scheduled_at IS NOT NULL);
 
@@ -49007,6 +51598,8 @@ CREATE UNIQUE INDEX index_namespace_root_storage_statistics_on_namespace_id ON n
 CREATE INDEX index_namespace_secret_counts_on_root_namespace_id ON namespace_secret_counts USING btree (root_namespace_id);
 
 CREATE INDEX index_namespace_settings_on_duo_features ON namespace_settings USING btree (duo_features_enabled, lock_duo_features_enabled) INCLUDE (namespace_id) WHERE (duo_features_enabled IS NOT NULL);
+
+CREATE INDEX index_namespace_settings_on_namespace_id_lock_duo_features ON namespace_settings USING btree (namespace_id) WHERE lock_duo_features_enabled;
 
 CREATE INDEX index_namespace_settings_on_namespace_id_where_archived_true ON namespace_settings USING btree (namespace_id) WHERE (archived = true);
 
@@ -49053,6 +51646,10 @@ CREATE INDEX index_namespaces_on_traversal_ids_for_groups_btree ON namespaces US
 CREATE INDEX index_namespaces_on_type_and_id ON namespaces USING btree (type, id);
 
 CREATE INDEX index_namespaces_public_groups_name_id ON namespaces USING btree (name, id) WHERE (((type)::text = 'Group'::text) AND (visibility_level = 20));
+
+CREATE INDEX index_namespaces_sync_events_on_id_where_not_ci_synced ON namespaces_sync_events USING btree (id) WHERE (ci_synced = false);
+
+CREATE INDEX index_namespaces_sync_events_on_id_where_not_sec_synced ON namespaces_sync_events USING btree (id) WHERE (sec_synced = false);
 
 CREATE INDEX index_namespaces_sync_events_on_namespace_id ON namespaces_sync_events USING btree (namespace_id);
 
@@ -49134,11 +51731,27 @@ CREATE UNIQUE INDEX index_oauth_access_tokens_on_refresh_token ON oauth_access_t
 
 CREATE UNIQUE INDEX index_oauth_access_tokens_on_token ON oauth_access_tokens USING btree (token);
 
+CREATE INDEX index_oauth_application_granular_scopes_on_granular_scope_id ON oauth_application_granular_scopes USING btree (granular_scope_id);
+
+CREATE INDEX index_oauth_application_granular_scopes_on_organization_id ON oauth_application_granular_scopes USING btree (organization_id);
+
+CREATE UNIQUE INDEX index_oauth_applications_on_organization_id_and_cimd_url ON oauth_applications USING btree (organization_id, cimd_url) WHERE (cimd_url IS NOT NULL);
+
 CREATE INDEX index_oauth_applications_on_owner_id_and_owner_type ON oauth_applications USING btree (owner_id, owner_type);
 
 CREATE INDEX index_oauth_applications_on_secret ON oauth_applications USING btree (secret);
 
 CREATE UNIQUE INDEX index_oauth_applications_on_uid ON oauth_applications USING btree (uid);
+
+CREATE INDEX index_oauth_consent_grant_granular_scopes_on_granular_scope_id ON oauth_consent_grant_granular_scopes USING btree (granular_scope_id);
+
+CREATE INDEX index_oauth_consent_grant_granular_scopes_on_organization_id ON oauth_consent_grant_granular_scopes USING btree (organization_id);
+
+CREATE INDEX index_oauth_consent_grants_on_application_id_and_id ON oauth_consent_grants USING btree (application_id, id);
+
+CREATE INDEX index_oauth_consent_grants_on_organization_id ON oauth_consent_grants USING btree (organization_id);
+
+CREATE INDEX index_oauth_consent_grants_on_user_id ON oauth_consent_grants USING btree (user_id);
 
 CREATE INDEX index_oauth_consents_on_client_id ON oauth_consents USING btree (client_id);
 
@@ -49154,6 +51767,8 @@ CREATE UNIQUE INDEX index_oauth_device_grants_on_user_code ON oauth_device_grant
 
 CREATE INDEX index_oauth_openid_requests_on_access_grant_id ON oauth_openid_requests USING btree (access_grant_id);
 
+CREATE INDEX index_oauth_openid_requests_on_resource_owner_id ON oauth_openid_requests USING btree (resource_owner_id);
+
 CREATE INDEX index_observability_group_o11y_settings_on_group_id ON observability_group_o11y_settings USING btree (group_id);
 
 CREATE INDEX index_observability_logs_issues_connections_on_project_id ON observability_logs_issues_connections USING btree (project_id);
@@ -49161,6 +51776,12 @@ CREATE INDEX index_observability_logs_issues_connections_on_project_id ON observ
 CREATE INDEX index_observability_metrics_issues_connections_on_namespace_id ON observability_metrics_issues_connections USING btree (namespace_id);
 
 CREATE INDEX index_observability_metrics_issues_connections_on_project_id ON observability_metrics_issues_connections USING btree (project_id);
+
+CREATE INDEX index_observability_project_o11y_settings_on_created_by_id ON observability_project_o11y_settings USING btree (created_by_id);
+
+CREATE INDEX index_observability_project_o11y_settings_on_namespace_id ON observability_project_o11y_settings USING btree (namespace_id);
+
+CREATE UNIQUE INDEX index_observability_project_o11y_settings_on_project_id ON observability_project_o11y_settings USING btree (project_id);
 
 CREATE INDEX index_observability_traces_issues_connections_on_project_id ON observability_traces_issues_connections USING btree (project_id);
 
@@ -49224,8 +51845,6 @@ CREATE INDEX index_on_users_name_lower ON users USING btree (lower((name)::text)
 
 CREATE INDEX index_on_value_stream_dashboard_aggregations_last_run_at_and_id ON value_stream_dashboard_aggregations USING btree (last_run_at NULLS FIRST, namespace_id) WHERE (enabled IS TRUE);
 
-CREATE UNIQUE INDEX index_onboarding_progresses_on_namespace_id ON onboarding_progresses USING btree (namespace_id);
-
 CREATE INDEX index_oncall_shifts_on_rotation_id_and_starts_at_and_ends_at ON incident_management_oncall_shifts USING btree (rotation_id, starts_at, ends_at);
 
 CREATE INDEX index_open_issues_on_namespace_id_confidential_author_id_id ON issues USING btree (namespace_id, confidential, author_id, id) WHERE (state_id = 1);
@@ -49258,9 +51877,17 @@ CREATE UNIQUE INDEX index_ops_feature_flags_issues_on_feature_flag_id_and_issue_
 
 CREATE UNIQUE INDEX index_ops_strategies_user_lists_on_strategy_id_and_user_list_id ON operations_strategies_user_lists USING btree (strategy_id, user_list_id);
 
+CREATE INDEX index_organization_ai_user_memories_on_user_id ON organization_ai_user_memories USING btree (user_id);
+
 CREATE INDEX index_organization_detail_upload_states_on_organization_id ON organization_detail_upload_states USING btree (organization_id);
 
+CREATE UNIQUE INDEX index_organization_gitlab_subscriptions_on_organization_id ON organization_gitlab_subscriptions USING btree (organization_id);
+
 CREATE UNIQUE INDEX index_organization_isolations_on_organization_id ON organization_isolations USING btree (organization_id);
+
+CREATE UNIQUE INDEX index_organization_linked_groups_on_group_id ON organization_linked_groups USING btree (group_id);
+
+CREATE UNIQUE INDEX index_organization_linked_groups_on_organization_id ON organization_linked_groups USING btree (organization_id);
 
 CREATE UNIQUE INDEX index_organization_push_rules_on_organization_id ON organization_push_rules USING btree (organization_id);
 
@@ -49288,13 +51915,27 @@ CREATE UNIQUE INDEX index_organizations_on_uuid ON organizations USING btree (uu
 
 CREATE INDEX index_p_ai_active_context_code_repositories_on_last_queried_at ON ONLY p_ai_active_context_code_repositories USING btree (last_queried_at);
 
+CREATE INDEX index_p_ai_project_memories_on_project_id_and_created_at ON ONLY p_ai_project_memories USING btree (project_id, created_at);
+
+CREATE INDEX index_p_ai_project_memories_on_source_workflow_id ON ONLY p_ai_project_memories USING btree (source_workflow_id) WHERE (source_workflow_id IS NOT NULL);
+
+CREATE INDEX index_p_ai_project_memories_on_user_id_project_id_created_at ON ONLY p_ai_project_memories USING btree (user_id, project_id, created_at);
+
+CREATE INDEX index_p_ai_suggested_reviewers_on_approval_mr_rule_id ON ONLY p_ai_suggested_reviewers USING btree (approval_merge_request_rule_id);
+
+CREATE INDEX index_p_ai_suggested_reviewers_on_approval_project_rule_id ON ONLY p_ai_suggested_reviewers USING btree (approval_project_rule_id);
+
+CREATE UNIQUE INDEX index_p_ai_suggested_reviewers_on_mr_id_user_id_created_at ON ONLY p_ai_suggested_reviewers USING btree (merge_request_id, user_id, created_at);
+
+CREATE INDEX index_p_ai_suggested_reviewers_on_project_id ON ONLY p_ai_suggested_reviewers USING btree (project_id);
+
+CREATE INDEX index_p_ai_suggested_reviewers_on_user_id ON ONLY p_ai_suggested_reviewers USING btree (user_id);
+
 CREATE INDEX index_p_catalog_resource_sync_events_on_id_where_pending ON ONLY p_catalog_resource_sync_events USING btree (id) WHERE (status = 1);
 
 CREATE INDEX index_p_ci_build_names_on_project_id_and_build_id ON ONLY p_ci_build_names USING btree (project_id, build_id);
 
 CREATE INDEX index_p_ci_build_names_on_search_vector ON ONLY p_ci_build_names USING gin (search_vector);
-
-CREATE INDEX index_p_ci_build_sources_on_pipeline_source ON ONLY p_ci_build_sources USING btree (pipeline_source);
 
 CREATE INDEX index_p_ci_build_sources_on_project_id_and_build_id ON ONLY p_ci_build_sources USING btree (project_id, build_id);
 
@@ -49351,6 +51992,14 @@ CREATE INDEX index_p_duo_workflows_checkpoints_on_project_id ON ONLY p_duo_workf
 CREATE INDEX index_p_duo_workflows_checkpoints_thread ON ONLY p_duo_workflows_checkpoints USING btree (workflow_id, thread_ts);
 
 CREATE INDEX index_p_knowledge_graph_code_indexing_tasks_on_project_id ON ONLY p_knowledge_graph_code_indexing_tasks USING btree (project_id);
+
+CREATE INDEX index_p_mr_final_risk_assessments_on_duo_workflow_id ON ONLY p_merge_requests_final_risk_assessments USING btree (duo_workflow_id);
+
+CREATE INDEX index_p_mr_final_risk_assessments_on_project_id ON ONLY p_merge_requests_final_risk_assessments USING btree (project_id);
+
+CREATE INDEX index_p_mr_risk_assessments_on_duo_workflow_id ON ONLY p_merge_requests_risk_assessments USING btree (duo_workflow_id);
+
+CREATE INDEX index_p_mr_risk_assessments_on_project_id ON ONLY p_merge_requests_risk_assessments USING btree (project_id);
 
 CREATE INDEX index_p_sent_notifications_on_issue_email_participant_id ON ONLY p_sent_notifications USING btree (issue_email_participant_id);
 
@@ -49558,6 +52207,10 @@ CREATE UNIQUE INDEX index_packages_rubygems_spec_files_on_project_id_and_file_na
 
 CREATE INDEX index_packages_rubygems_spec_files_on_project_id_and_status ON packages_rubygems_spec_files USING btree (project_id, status);
 
+CREATE INDEX index_packages_swift_metadata_on_project_identifier_package_id ON packages_swift_metadata USING btree (project_id, identifier, package_id);
+
+CREATE UNIQUE INDEX index_packages_swift_metadata_on_project_identifier_version ON packages_swift_metadata USING btree (project_id, identifier, version);
+
 CREATE INDEX index_packages_tags_on_package_id_and_updated_at ON packages_tags USING btree (package_id, updated_at DESC);
 
 CREATE INDEX index_packages_tags_on_project_id ON packages_tags USING btree (project_id);
@@ -49638,6 +52291,12 @@ CREATE INDEX index_pats_on_group_id_and_user_type_and_expires_at_and_id ON perso
 
 CREATE INDEX index_pats_on_group_id_and_user_type_and_last_used_at_and_id ON personal_access_tokens USING btree (group_id, user_type, last_used_at, id) WHERE (impersonation = false);
 
+CREATE INDEX index_pb_merge_access_levels_on_user_id_and_id ON protected_branch_merge_access_levels USING btree (user_id, id) WHERE (user_id IS NOT NULL);
+
+CREATE INDEX index_pb_push_access_levels_on_user_id_and_id ON protected_branch_push_access_levels USING btree (user_id, id) WHERE (user_id IS NOT NULL);
+
+CREATE INDEX index_pb_unprotect_access_levels_on_user_id_and_id ON protected_branch_unprotect_access_levels USING btree (user_id, id) WHERE (user_id IS NOT NULL);
+
 CREATE INDEX index_pe_approval_rules_on_required_approvals_and_created_at ON protected_environment_approval_rules USING btree (required_approvals, created_at);
 
 CREATE INDEX index_pep_policy_config_links_security_policy_id ON security_pipeline_execution_policy_config_links USING btree (security_policy_id);
@@ -49702,17 +52361,17 @@ CREATE INDEX index_pm_affected_packages_on_pm_advisory_id ON pm_affected_package
 
 CREATE INDEX index_pm_affected_packages_on_purl_type_and_package_name ON pm_affected_packages USING btree (purl_type, package_name);
 
+CREATE UNIQUE INDEX index_pm_checkpoints_on_path_components ON pm_checkpoints USING btree (purl_type, data_type, version_format) NULLS NOT DISTINCT;
+
 CREATE UNIQUE INDEX index_pm_cve_enrichment_on_cve ON pm_cve_enrichment USING btree (cve);
 
 CREATE INDEX index_pm_cve_enrichment_on_updated_at_and_id ON pm_cve_enrichment USING btree (updated_at, id);
 
-CREATE INDEX index_pm_package_version_licenses_on_pm_license_id ON pm_package_version_licenses USING btree (pm_license_id);
-
-CREATE INDEX index_pm_package_version_licenses_on_pm_package_version_id ON pm_package_version_licenses USING btree (pm_package_version_id);
-
-CREATE INDEX index_pm_package_versions_on_pm_package_id ON pm_package_versions USING btree (pm_package_id);
+CREATE UNIQUE INDEX index_pm_snapshot_years_on_purl_type_data_type_year ON pm_snapshot_years USING btree (purl_type, data_type, year);
 
 CREATE INDEX index_pool_repositories_on_organization_id ON pool_repositories USING btree (organization_id);
+
+CREATE UNIQUE INDEX index_pool_repositories_on_repository_uuid ON pool_repositories USING btree (repository_uuid) WHERE (repository_uuid IS NOT NULL);
 
 CREATE INDEX index_pool_repositories_on_shard_id ON pool_repositories USING btree (shard_id);
 
@@ -49818,8 +52477,6 @@ CREATE UNIQUE INDEX index_project_mirror_data_on_project_id ON project_mirror_da
 
 CREATE INDEX index_project_mirror_data_on_status ON project_mirror_data USING btree (status);
 
-CREATE UNIQUE INDEX index_project_push_rules_on_project_id ON project_push_rules USING btree (project_id);
-
 CREATE INDEX index_project_relation_export_upload_id ON project_relation_export_uploads USING btree (project_relation_export_id);
 
 CREATE INDEX index_project_relation_export_uploads_on_project_id ON project_relation_export_uploads USING btree (project_id);
@@ -49829,6 +52486,8 @@ CREATE INDEX index_project_relation_exports_on_project_id ON project_relation_ex
 CREATE UNIQUE INDEX index_project_repositories_on_disk_path ON project_repositories USING btree (disk_path);
 
 CREATE UNIQUE INDEX index_project_repositories_on_project_id ON project_repositories USING btree (project_id);
+
+CREATE UNIQUE INDEX index_project_repositories_on_repository_uuid ON project_repositories USING btree (repository_uuid) WHERE (repository_uuid IS NOT NULL);
 
 CREATE INDEX index_project_repositories_on_shard_id_and_project_id ON project_repositories USING btree (shard_id, project_id);
 
@@ -49855,6 +52514,8 @@ CREATE UNIQUE INDEX index_project_security_attributes_project_id_unique ON proje
 CREATE INDEX index_project_security_attributes_traversal_ids ON project_to_security_attributes USING btree (traversal_ids);
 
 CREATE INDEX index_project_security_exclusions_on_project_id ON project_security_exclusions USING btree (project_id);
+
+CREATE INDEX index_project_settings_on_git_throttle_overrides ON project_settings USING btree (project_id) WHERE ((throttle_unauthenticated_git_http_requests_per_period IS NOT NULL) OR (throttle_authenticated_git_http_requests_per_period IS NOT NULL) OR (throttle_authenticated_git_lfs_requests_per_period IS NOT NULL));
 
 CREATE INDEX index_project_settings_on_legacy_os_license_project_id ON project_settings USING btree (project_id) WHERE (legacy_open_source_license_available = true);
 
@@ -49954,6 +52615,8 @@ CREATE UNIQUE INDEX index_project_user_callouts_feature ON user_project_callouts
 
 CREATE UNIQUE INDEX index_project_wiki_repositories_on_project_id ON project_wiki_repositories USING btree (project_id);
 
+CREATE UNIQUE INDEX index_project_wiki_repositories_on_repository_uuid ON project_wiki_repositories USING btree (repository_uuid) WHERE (repository_uuid IS NOT NULL);
+
 CREATE INDEX index_projects_api_created_at_id_desc ON projects USING btree (created_at, id DESC);
 
 CREATE INDEX index_projects_api_last_activity_at_id_desc ON projects USING btree (last_activity_at, id DESC);
@@ -50034,6 +52697,10 @@ CREATE INDEX index_projects_on_star_count ON projects USING btree (star_count);
 
 CREATE INDEX index_projects_on_updated_at_and_id ON projects USING btree (updated_at, id);
 
+CREATE INDEX index_projects_sync_events_on_id_where_not_ci_synced ON projects_sync_events USING btree (id) WHERE (ci_synced = false);
+
+CREATE INDEX index_projects_sync_events_on_id_where_not_sec_synced ON projects_sync_events USING btree (id) WHERE (sec_synced = false);
+
 CREATE INDEX index_projects_sync_events_on_project_id ON projects_sync_events USING btree (project_id);
 
 CREATE INDEX index_projects_visits_on_entity_id ON ONLY projects_visits USING btree (entity_id);
@@ -50046,8 +52713,6 @@ CREATE INDEX index_protected_branch_merge_access_levels_on_group_id ON protected
 
 CREATE INDEX index_protected_branch_merge_access_levels_on_member_role_id ON protected_branch_merge_access_levels USING btree (member_role_id);
 
-CREATE INDEX index_protected_branch_merge_access_levels_on_user_id ON protected_branch_merge_access_levels USING btree (user_id);
-
 CREATE INDEX index_protected_branch_push_access ON protected_branch_push_access_levels USING btree (protected_branch_id);
 
 CREATE INDEX index_protected_branch_push_access_levels_on_group_id ON protected_branch_push_access_levels USING btree (group_id);
@@ -50058,13 +52723,9 @@ CREATE INDEX index_protected_branch_push_access_levels_on_protected_branch_n ON 
 
 CREATE INDEX index_protected_branch_push_access_levels_on_protected_branch_p ON protected_branch_push_access_levels USING btree (protected_branch_project_id);
 
-CREATE INDEX index_protected_branch_push_access_levels_on_user_id ON protected_branch_push_access_levels USING btree (user_id);
-
 CREATE INDEX index_protected_branch_unprotect_access ON protected_branch_unprotect_access_levels USING btree (protected_branch_id);
 
 CREATE INDEX index_protected_branch_unprotect_access_levels_on_group_id ON protected_branch_unprotect_access_levels USING btree (group_id);
-
-CREATE INDEX index_protected_branch_unprotect_access_levels_on_user_id ON protected_branch_unprotect_access_levels USING btree (user_id);
 
 CREATE INDEX index_protected_branches_namespace_id ON protected_branches USING btree (namespace_id) WHERE (namespace_id IS NOT NULL);
 
@@ -50103,10 +52764,6 @@ CREATE INDEX index_protected_tag_create_access_levels_on_user_id ON protected_ta
 CREATE UNIQUE INDEX index_protected_tags_on_project_id_and_name ON protected_tags USING btree (project_id, name);
 
 CREATE INDEX index_push_event_payloads_on_project_id ON push_event_payloads USING btree (project_id);
-
-CREATE INDEX index_push_rules_on_is_sample ON push_rules USING btree (is_sample) WHERE is_sample;
-
-CREATE INDEX index_push_rules_on_organization_id ON push_rules USING btree (organization_id);
 
 CREATE INDEX index_push_rules_on_project_id ON push_rules USING btree (project_id);
 
@@ -50250,6 +52907,8 @@ CREATE INDEX index_reviews_on_project_id ON reviews USING btree (project_id);
 
 CREATE INDEX index_route_on_name_trigram ON routes USING gin (name gin_trgm_ops);
 
+CREATE INDEX index_routes_on_id_for_root_paths ON routes USING btree (id) WHERE ((path)::text ~ '^(o/[^/]+/)?[^/]+$'::text);
+
 CREATE INDEX index_routes_on_id_for_top_level_paths ON routes USING btree (id) WHERE (strpos((path)::text, '/'::text) = 0);
 
 CREATE UNIQUE INDEX index_routes_on_namespace_id ON routes USING btree (namespace_id);
@@ -50308,7 +52967,7 @@ CREATE INDEX index_sbom_occurr_on_project_id_and_component_version_id_and_id ON 
 
 CREATE INDEX index_sbom_occurrence_refs_on_pipeline_id ON sbom_occurrence_refs USING btree (pipeline_id);
 
-CREATE INDEX index_sbom_occurrence_refs_on_project_id ON sbom_occurrence_refs USING btree (project_id);
+CREATE INDEX index_sbom_occurrence_refs_on_project_id_and_id ON sbom_occurrence_refs USING btree (project_id, id);
 
 CREATE INDEX index_sbom_occurrences_on_component_id_and_id ON sbom_occurrences USING btree (component_id, id);
 
@@ -50401,6 +53060,14 @@ CREATE UNIQUE INDEX index_sec_finding_enrichments_on_finding_and_cve ON security
 CREATE INDEX index_sec_finding_enrichments_on_project_id ON security_finding_enrichments USING btree (project_id);
 
 CREATE INDEX index_sec_finding_enrichments_on_vulnerability_id ON security_finding_enrichments USING btree (vulnerability_id);
+
+CREATE INDEX index_sec_namespace_mirrors_on_organization_id_and_namespace_id ON sec_namespace_mirrors USING btree (organization_id, namespace_id);
+
+CREATE INDEX index_sec_namespace_mirrors_on_traversal_ids_unnest ON sec_namespace_mirrors USING btree ((traversal_ids[1]), (traversal_ids[2]), (traversal_ids[3]), (traversal_ids[4])) INCLUDE (traversal_ids, namespace_id);
+
+CREATE INDEX index_sec_project_mirrors_on_namespace_id ON sec_project_mirrors USING btree (namespace_id);
+
+CREATE INDEX index_sec_project_mirrors_on_organization_id_and_project_id ON sec_project_mirrors USING btree (organization_id, project_id);
 
 CREATE INDEX index_secret_rotation_infos_on_next_reminder_at ON secret_rotation_infos USING btree (next_reminder_at);
 
@@ -50522,11 +53189,19 @@ CREATE UNIQUE INDEX index_slack_integrations_on_team_id_alias_organization_id ON
 
 CREATE UNIQUE INDEX index_slack_integrations_on_team_id_alias_project_id ON slack_integrations USING btree (team_id, alias, project_id);
 
+CREATE INDEX index_slack_integrations_on_team_id_and_group_id_with_bot ON slack_integrations USING btree (team_id, group_id) WHERE (bot_user_id IS NOT NULL);
+
+CREATE INDEX index_slack_integrations_on_team_id_and_project_id_with_bot ON slack_integrations USING btree (team_id, project_id) WHERE (bot_user_id IS NOT NULL);
+
 CREATE INDEX index_slack_integrations_scopes_on_group_id ON slack_integrations_scopes USING btree (group_id);
 
 CREATE INDEX index_slack_integrations_scopes_on_organization_id ON slack_integrations_scopes USING btree (organization_id);
 
 CREATE INDEX index_slack_integrations_scopes_on_project_id ON slack_integrations_scopes USING btree (project_id);
+
+CREATE INDEX index_slack_workspaces_on_duo_namespace_id ON slack_workspaces USING btree (duo_namespace_id);
+
+CREATE UNIQUE INDEX index_slack_workspaces_on_team_id ON slack_workspaces USING btree (team_id);
 
 CREATE INDEX index_slsa_attestations_on_build_id ON slsa_attestations USING btree (build_id);
 
@@ -50534,27 +53209,29 @@ CREATE UNIQUE INDEX index_slsa_attestations_on_digest_project_predicate_uniq ON 
 
 CREATE UNIQUE INDEX index_slsa_attestations_on_project_id_iid ON slsa_attestations USING btree (project_id, iid);
 
+CREATE INDEX index_slsa_attestations_on_signing_certificate_id ON slsa_attestations USING btree (signing_certificate_id);
+
+CREATE INDEX index_sm_variable_migration_items_on_namespace_id ON secrets_manager_variable_migration_items USING btree (namespace_id);
+
+CREATE INDEX index_sm_variable_migration_items_on_run_id_and_id ON secrets_manager_variable_migration_items USING btree (run_id, id);
+
+CREATE INDEX index_sm_variable_migration_runs_on_user_id ON secrets_manager_variable_migration_runs USING btree (user_id);
+
 CREATE UNIQUE INDEX index_smartcard_identities_on_subject_and_issuer ON smartcard_identities USING btree (subject, issuer);
 
 CREATE INDEX index_smartcard_identities_on_user_id ON smartcard_identities USING btree (user_id);
 
 CREATE INDEX index_snippet_on_id_and_project_id ON snippets USING btree (id, project_id);
 
-CREATE INDEX index_snippet_repositories_failed_verification ON snippet_repositories USING btree (verification_retry_at NULLS FIRST) WHERE (verification_state = 3);
-
-CREATE INDEX index_snippet_repositories_needs_verification ON snippet_repositories USING btree (verification_state) WHERE ((verification_state = 0) OR (verification_state = 3));
-
 CREATE UNIQUE INDEX index_snippet_repositories_on_disk_path ON snippet_repositories USING btree (disk_path);
+
+CREATE UNIQUE INDEX index_snippet_repositories_on_repository_uuid ON snippet_repositories USING btree (repository_uuid) WHERE (repository_uuid IS NOT NULL);
 
 CREATE INDEX index_snippet_repositories_on_shard_id ON snippet_repositories USING btree (shard_id);
 
 CREATE INDEX index_snippet_repositories_on_snippet_organization_id ON snippet_repositories USING btree (snippet_organization_id);
 
 CREATE INDEX index_snippet_repositories_on_snippet_project_id ON snippet_repositories USING btree (snippet_project_id);
-
-CREATE INDEX index_snippet_repositories_pending_verification ON snippet_repositories USING btree (verified_at NULLS FIRST) WHERE (verification_state = 0);
-
-CREATE INDEX index_snippet_repositories_verification_state ON snippet_repositories USING btree (verification_state);
 
 CREATE INDEX index_snippet_repository_states_failed_verification ON snippet_repository_states USING btree (verification_retry_at NULLS FIRST) WHERE (verification_state = 3);
 
@@ -50704,6 +53381,8 @@ CREATE INDEX index_supply_chain_attestation_states_on_verification_state ON supp
 
 CREATE INDEX index_supply_chain_attestation_states_pending_verification ON supply_chain_attestation_states USING btree (verified_at NULLS FIRST) WHERE (verification_state = 0);
 
+CREATE INDEX index_supply_chain_signing_certificates_on_project_id ON supply_chain_signing_certificates USING btree (project_id);
+
 CREATE UNIQUE INDEX index_system_access_group_microsoft_applications_on_group_id ON system_access_group_microsoft_applications USING btree (group_id);
 
 CREATE UNIQUE INDEX index_system_access_microsoft_applications_on_namespace_id ON system_access_microsoft_applications USING btree (namespace_id);
@@ -50734,19 +53413,7 @@ CREATE INDEX index_tags_on_name_trigram ON tags USING gin (name gin_trgm_ops);
 
 CREATE INDEX index_target_branch_rules_on_project_id ON target_branch_rules USING btree (project_id);
 
-CREATE INDEX index_targeted_message_dismissals_on_namespace_id ON targeted_message_dismissals USING btree (namespace_id);
-
-CREATE INDEX index_targeted_message_dismissals_on_targeted_message_id ON targeted_message_dismissals USING btree (targeted_message_id);
-
-CREATE UNIQUE INDEX index_targeted_message_dismissals_on_user_ns_targeted_message ON targeted_message_dismissals USING btree (user_id, namespace_id, targeted_message_id);
-
-CREATE UNIQUE INDEX index_targeted_message_namespaces_on_message_and_namespace ON targeted_message_namespaces USING btree (targeted_message_id, namespace_id);
-
-CREATE INDEX index_targeted_message_namespaces_on_namespace_id ON targeted_message_namespaces USING btree (namespace_id);
-
 CREATE INDEX index_term_agreements_on_term_id ON term_agreements USING btree (term_id);
-
-CREATE INDEX index_term_agreements_on_user_id ON term_agreements USING btree (user_id);
 
 CREATE INDEX index_terraform_state_version_states_failed_verification ON terraform_state_version_states USING btree (verification_retry_at NULLS FIRST) WHERE (verification_state = 3);
 
@@ -50762,10 +53429,6 @@ CREATE INDEX index_terraform_state_version_states_pending_verification ON terraf
 
 CREATE UNIQUE INDEX index_terraform_state_version_states_state_version_id ON terraform_state_version_states USING btree (terraform_state_version_id);
 
-CREATE INDEX index_terraform_state_versions_failed_verification ON terraform_state_versions USING btree (verification_retry_at NULLS FIRST) WHERE (verification_state = 3);
-
-CREATE INDEX index_terraform_state_versions_needs_verification ON terraform_state_versions USING btree (verification_state) WHERE ((verification_state = 0) OR (verification_state = 3));
-
 CREATE INDEX index_terraform_state_versions_on_ci_build_id ON terraform_state_versions USING btree (ci_build_id);
 
 CREATE INDEX index_terraform_state_versions_on_created_by_user_id ON terraform_state_versions USING btree (created_by_user_id);
@@ -50774,9 +53437,7 @@ CREATE INDEX index_terraform_state_versions_on_project_id ON terraform_state_ver
 
 CREATE UNIQUE INDEX index_terraform_state_versions_on_state_id_and_version ON terraform_state_versions USING btree (terraform_state_id, version);
 
-CREATE INDEX index_terraform_state_versions_on_verification_state ON terraform_state_versions USING btree (verification_state);
-
-CREATE INDEX index_terraform_state_versions_pending_verification ON terraform_state_versions USING btree (verified_at NULLS FIRST) WHERE (verification_state = 0);
+CREATE INDEX index_terraform_states_on_deleted_at ON terraform_states USING btree (deleted_at) WHERE (deleted_at IS NOT NULL);
 
 CREATE INDEX index_terraform_states_on_file_store ON terraform_states USING btree (file_store);
 
@@ -50803,6 +53464,14 @@ CREATE INDEX index_timelogs_on_spent_at ON timelogs USING btree (spent_at) WHERE
 CREATE INDEX index_timelogs_on_timelog_category_id ON timelogs USING btree (timelog_category_id);
 
 CREATE INDEX index_timelogs_on_user_id ON timelogs USING btree (user_id);
+
+CREATE INDEX index_todo_pipeline_links_on_pipeline_id ON todo_pipeline_links USING btree (pipeline_id);
+
+CREATE INDEX index_todo_pipeline_links_on_project_id ON todo_pipeline_links USING btree (project_id);
+
+CREATE INDEX index_todo_review_links_on_project_id ON todo_review_links USING btree (project_id);
+
+CREATE INDEX index_todo_review_links_on_review_id ON todo_review_links USING btree (review_id);
 
 CREATE INDEX index_todos_coalesced_snoozed_until_created_at ON todos USING btree (user_id, state, timestamp_coalesce(snoozed_until, created_at));
 
@@ -50832,6 +53501,8 @@ CREATE INDEX index_topics_on_name_trigram ON topics USING gin (name gin_trgm_ops
 
 CREATE INDEX index_topics_on_org_id_and_lower_name_and_projects_count ON topics USING btree (organization_id, lower(name), total_projects_count DESC);
 
+CREATE INDEX index_topics_on_organization_id_and_lower_slug ON topics USING btree (organization_id, lower(slug)) WHERE (slug IS NOT NULL);
+
 CREATE UNIQUE INDEX index_topics_on_organization_id_and_name ON topics USING btree (organization_id, name);
 
 CREATE INDEX index_topics_on_organization_id_and_non_private_projects_count ON topics USING btree (organization_id, non_private_projects_count DESC);
@@ -50839,6 +53510,8 @@ CREATE INDEX index_topics_on_organization_id_and_non_private_projects_count ON t
 CREATE UNIQUE INDEX index_topics_on_organization_id_slug_and ON topics USING btree (organization_id, slug) WHERE (slug IS NOT NULL);
 
 CREATE INDEX index_topics_total_projects_count ON topics USING btree (total_projects_count DESC, id);
+
+CREATE UNIQUE INDEX index_trial_usages_on_namespace_id_and_trial_ends_on ON ONLY trial_usages USING btree (namespace_id, trial_ends_on);
 
 CREATE INDEX index_unarchived_occurrences_for_aggregations_component_name ON sbom_occurrences USING btree (traversal_ids, component_name, component_id, component_version_id) WHERE (archived = false);
 
@@ -50936,6 +53609,8 @@ COMMENT ON INDEX index_user_details_on_phone IS 'JiHu-specific index';
 
 CREATE INDEX index_user_details_on_provisioned_by_project_id ON user_details USING btree (provisioned_by_project_id);
 
+CREATE INDEX index_user_details_on_provisioned_by_user_id ON user_details USING btree (provisioned_by_user_id) WHERE (provisioned_by_user_id IS NOT NULL);
+
 CREATE UNIQUE INDEX index_user_details_on_user_id ON user_details USING btree (user_id);
 
 CREATE INDEX index_user_group_callouts_on_group_id ON user_group_callouts USING btree (group_id);
@@ -50967,6 +53642,8 @@ CREATE INDEX index_user_preferences_on_gitpod_enabled ON user_preferences USING 
 CREATE INDEX index_user_preferences_on_policy_advanced_editor ON user_preferences USING btree (policy_advanced_editor) WHERE (policy_advanced_editor = true);
 
 CREATE UNIQUE INDEX index_user_preferences_on_user_id ON user_preferences USING btree (user_id);
+
+CREATE INDEX index_user_preferences_on_user_id_emoji_autocomplete_disabled ON user_preferences USING btree (user_id) WHERE (emoji_autocomplete_enabled = false);
 
 CREATE INDEX index_user_project_callouts_on_project_id ON user_project_callouts USING btree (project_id);
 
@@ -51050,8 +53727,6 @@ CREATE INDEX index_users_on_public_email_trigram ON users USING gin (public_emai
 
 CREATE INDEX index_users_on_state_and_user_type ON users USING btree (state, user_type);
 
-CREATE UNIQUE INDEX index_users_on_static_object_token ON users USING btree (static_object_token);
-
 CREATE INDEX index_users_on_unconfirmed_created_at_active_type_sign_in_count ON users USING btree (created_at, id) WHERE ((confirmed_at IS NULL) AND ((state)::text = 'active'::text) AND (user_type = 0) AND (sign_in_count = 0));
 
 CREATE INDEX index_users_on_unconfirmed_email ON users USING btree (unconfirmed_email) WHERE (unconfirmed_email IS NOT NULL);
@@ -51096,7 +53771,7 @@ CREATE UNIQUE INDEX index_virtual_registries_settings_on_group_id ON virtual_reg
 
 CREATE UNIQUE INDEX index_vuln_archived_records_on_unique_attrs_and_project_id ON ONLY vulnerability_archived_records USING btree (vulnerability_identifier, date, project_id);
 
-CREATE INDEX index_vuln_finding_ascp_comp_links_on_ascp_component_id ON vulnerability_finding_ascp_component_links USING btree (ascp_component_id);
+CREATE INDEX index_vuln_finding_ascp_comp_links_on_ascp_component_id_and_id ON vulnerability_finding_ascp_component_links USING btree (ascp_component_id, id);
 
 CREATE UNIQUE INDEX index_vuln_finding_ascp_comp_links_on_occurrence_id ON vulnerability_finding_ascp_component_links USING btree (vulnerability_occurrence_id);
 
@@ -51111,6 +53786,8 @@ CREATE UNIQUE INDEX index_vuln_historical_statistics_on_project_id_and_date ON v
 CREATE INDEX index_vuln_mgmt_policy_rules_on_policy_mgmt_project_id ON vulnerability_management_policy_rules USING btree (security_policy_management_project_id);
 
 CREATE UNIQUE INDEX index_vuln_mgmt_policy_rules_on_unique_policy_rule_index ON vulnerability_management_policy_rules USING btree (security_policy_id, rule_index);
+
+CREATE INDEX index_vuln_mr_links_on_merge_request_id_and_id ON vulnerability_merge_request_links USING btree (merge_request_id, id);
 
 CREATE INDEX index_vuln_mr_links_on_vuln_id_where_ai_created ON vulnerability_merge_request_links USING btree (vulnerability_id) WHERE (created_by_ai_workflow = true);
 
@@ -51248,9 +53925,11 @@ CREATE INDEX index_vulnerability_flags_on_workflow_id ON vulnerability_flags USI
 
 CREATE INDEX index_vulnerability_historical_statistics_on_date_and_id ON vulnerability_historical_statistics USING btree (date, id);
 
-CREATE UNIQUE INDEX index_vulnerability_identifiers_on_id_partition_id ON vulnerability_identifiers USING btree (id, partition_id);
-
 CREATE INDEX index_vulnerability_identifiers_on_id_where_external_type_cve ON vulnerability_identifiers USING btree (id) WHERE (lower((external_type)::text) = 'cve'::text);
+
+CREATE INDEX index_vulnerability_identifiers_on_name_and_id ON vulnerability_identifiers USING btree (name, id);
+
+CREATE INDEX index_vulnerability_identifiers_on_name_where_cve ON vulnerability_identifiers USING btree (name) WHERE (lower((external_type)::text) = 'cve'::text);
 
 CREATE UNIQUE INDEX index_vulnerability_identifiers_on_project_id_and_fingerprint ON vulnerability_identifiers USING btree (project_id, fingerprint);
 
@@ -51260,9 +53939,13 @@ CREATE INDEX index_vulnerability_issue_links_on_issue_id ON vulnerability_issue_
 
 CREATE INDEX index_vulnerability_issue_links_on_project_id ON vulnerability_issue_links USING btree (project_id);
 
-CREATE INDEX index_vulnerability_merge_request_links_on_merge_request_id ON vulnerability_merge_request_links USING btree (merge_request_id);
+CREATE INDEX index_vulnerability_label_links_on_label_id ON vulnerability_label_links USING btree (label_id);
+
+CREATE INDEX index_vulnerability_label_links_on_project_id_and_label_id ON vulnerability_label_links USING btree (project_id, label_id);
 
 CREATE INDEX index_vulnerability_merge_request_links_on_project_id ON vulnerability_merge_request_links USING btree (project_id);
+
+CREATE UNIQUE INDEX index_vulnerability_occurrence_identifiers_on_id_partition_id ON vulnerability_occurrence_identifiers USING btree (id, partition_id);
 
 CREATE INDEX index_vulnerability_occurrence_identifiers_on_identifier_id ON vulnerability_occurrence_identifiers USING btree (identifier_id);
 
@@ -51424,7 +54107,17 @@ CREATE INDEX index_wiki_repository_states_on_verification_state ON wiki_reposito
 
 CREATE INDEX index_wiki_repository_states_pending_verification ON wiki_repository_states USING btree (verified_at NULLS FIRST) WHERE (verification_state = 0);
 
+CREATE INDEX index_work_item_agent_plan_versions_on_author_id ON work_item_agent_plan_versions USING btree (author_id);
+
+CREATE INDEX index_work_item_agent_plan_versions_on_namespace_id ON work_item_agent_plan_versions USING btree (namespace_id);
+
+CREATE UNIQUE INDEX index_work_item_agent_plan_versions_on_work_item_id_and_id ON work_item_agent_plan_versions USING btree (work_item_id, id);
+
+CREATE INDEX index_work_item_agent_plan_versions_on_workflow_id ON work_item_agent_plan_versions USING btree (workflow_id);
+
 CREATE INDEX index_work_item_agent_plans_on_namespace_id ON work_item_agent_plans USING btree (namespace_id);
+
+CREATE INDEX index_work_item_agent_plans_on_work_item_id_current_version ON work_item_agent_plans USING btree (work_item_id, current_version_id);
 
 CREATE INDEX index_work_item_current_statuses_on_custom_status_id ON work_item_current_statuses USING btree (custom_status_id);
 
@@ -51455,6 +54148,26 @@ CREATE INDEX index_work_item_custom_statuses_on_updated_by_id ON work_item_custo
 CREATE INDEX index_work_item_date_field_values_on_custom_field_id ON work_item_date_field_values USING btree (custom_field_id);
 
 CREATE INDEX index_work_item_date_field_values_on_namespace_id ON work_item_date_field_values USING btree (namespace_id);
+
+CREATE INDEX index_work_item_dates_sources_on_namespace_id_and_start_date ON work_item_dates_sources USING btree (namespace_id, start_date) WHERE (start_date IS NOT NULL);
+
+CREATE INDEX index_work_item_decision_options_on_namespace_id ON work_item_decision_options USING btree (namespace_id);
+
+CREATE INDEX index_work_item_decision_options_on_work_item_decision_id ON work_item_decision_options USING btree (work_item_decision_id);
+
+CREATE INDEX index_work_item_decisions_on_author_id ON work_item_decisions USING btree (author_id);
+
+CREATE INDEX index_work_item_decisions_on_description_version_id ON work_item_decisions USING btree (description_version_id);
+
+CREATE INDEX index_work_item_decisions_on_namespace_id ON work_item_decisions USING btree (namespace_id);
+
+CREATE INDEX index_work_item_decisions_on_resolved_by_id ON work_item_decisions USING btree (resolved_by_id);
+
+CREATE INDEX index_work_item_decisions_on_resolving_note_id ON work_item_decisions USING btree (resolving_note_id);
+
+CREATE INDEX index_work_item_decisions_on_work_item_id_and_id ON work_item_decisions USING btree (work_item_id, id);
+
+CREATE INDEX index_work_item_decisions_on_workflow_id ON work_item_decisions USING btree (workflow_id);
 
 CREATE INDEX index_work_item_number_field_values_on_custom_field_id ON work_item_number_field_values USING btree (custom_field_id);
 
@@ -51501,6 +54214,58 @@ CREATE INDEX index_work_item_type_visibility_defaults_on_work_item_type_id ON wo
 CREATE INDEX index_work_item_weights_sources_on_namespace_id ON work_item_weights_sources USING btree (namespace_id);
 
 CREATE INDEX index_work_item_weights_sources_on_work_item_id ON work_item_weights_sources USING btree (work_item_id);
+
+CREATE UNIQUE INDEX index_workforce_hierarchies_on_group_id ON workforce_hierarchies USING btree (group_id);
+
+CREATE UNIQUE INDEX index_workforce_hierarchies_on_integration_id ON workforce_hierarchies USING btree (integration_id);
+
+CREATE UNIQUE INDEX index_workforce_hierarchies_on_organization_id ON workforce_hierarchies USING btree (organization_id);
+
+CREATE INDEX index_workforce_hierarchy_sync_defects_on_group_id ON workforce_hierarchy_sync_defects USING btree (group_id);
+
+CREATE INDEX index_workforce_hierarchy_sync_defects_on_hierarchy_and_id ON workforce_hierarchy_sync_defects USING btree (workforce_hierarchy_id, id);
+
+CREATE INDEX index_workforce_hierarchy_sync_defects_on_hierarchy_kind_and_id ON workforce_hierarchy_sync_defects USING btree (workforce_hierarchy_id, subject_kind, id);
+
+CREATE INDEX index_workforce_hierarchy_sync_defects_on_organization_id ON workforce_hierarchy_sync_defects USING btree (organization_id);
+
+CREATE INDEX index_workforce_people_on_group_id ON workforce_people USING btree (group_id);
+
+CREATE UNIQUE INDEX index_workforce_people_on_hierarchy_id_and_external_xid ON workforce_people USING btree (workforce_hierarchy_id, external_xid);
+
+CREATE INDEX index_workforce_people_on_hierarchy_id_and_manager_xid ON workforce_people USING btree (workforce_hierarchy_id, manager_external_xid);
+
+CREATE INDEX index_workforce_people_on_hierarchy_id_and_traversal_ids ON workforce_people USING btree (workforce_hierarchy_id, traversal_ids);
+
+CREATE UNIQUE INDEX index_workforce_people_on_hierarchy_id_and_user_id ON workforce_people USING btree (workforce_hierarchy_id, user_id) WHERE (user_id IS NOT NULL);
+
+CREATE INDEX index_workforce_people_on_organization_id ON workforce_people USING btree (organization_id);
+
+CREATE INDEX index_workforce_people_on_user_id ON workforce_people USING btree (user_id);
+
+CREATE INDEX index_workforce_unit_memberships_on_group_id ON workforce_unit_memberships USING btree (group_id);
+
+CREATE INDEX index_workforce_unit_memberships_on_organization_id ON workforce_unit_memberships USING btree (organization_id);
+
+CREATE UNIQUE INDEX index_workforce_unit_memberships_on_person_id_and_unit_type ON workforce_unit_memberships USING btree (workforce_person_id, unit_type);
+
+CREATE INDEX index_workforce_unit_memberships_on_unit_id_and_unit_type ON workforce_unit_memberships USING btree (workforce_unit_id, unit_type);
+
+CREATE INDEX index_workforce_unit_memberships_on_workforce_hierarchy_id ON workforce_unit_memberships USING btree (workforce_hierarchy_id);
+
+CREATE INDEX index_workforce_units_on_group_id ON workforce_units USING btree (group_id);
+
+CREATE INDEX index_workforce_units_on_hierarchy_id_and_traversal_ids ON workforce_units USING btree (workforce_hierarchy_id, traversal_ids);
+
+CREATE UNIQUE INDEX index_workforce_units_on_hierarchy_id_type_and_external_xid ON workforce_units USING btree (workforce_hierarchy_id, unit_type, external_xid);
+
+CREATE INDEX index_workforce_units_on_hierarchy_id_type_and_id ON workforce_units USING btree (workforce_hierarchy_id, unit_type, id);
+
+CREATE INDEX index_workforce_units_on_hierarchy_id_type_and_parent_xid ON workforce_units USING btree (workforce_hierarchy_id, unit_type, parent_external_xid);
+
+CREATE UNIQUE INDEX index_workforce_units_on_id_and_unit_type ON workforce_units USING btree (id, unit_type);
+
+CREATE INDEX index_workforce_units_on_organization_id ON workforce_units USING btree (organization_id);
 
 CREATE INDEX index_workspace_agentk_states_on_project_id ON workspace_agentk_states USING btree (project_id);
 
@@ -51578,11 +54343,17 @@ CREATE INDEX index_zoekt_indices_on_watermark_level_reserved_storage_bytes ON zo
 
 CREATE UNIQUE INDEX index_zoekt_indices_on_zoekt_node_id_and_id ON zoekt_indices USING btree (zoekt_node_id, id);
 
+CREATE INDEX index_zoekt_indices_on_zoekt_node_id_and_last_indexed_at ON zoekt_indices USING btree (zoekt_node_id, last_indexed_at);
+
+CREATE INDEX index_zoekt_indices_on_zoekt_node_id_include_reserved_bytes ON zoekt_indices USING btree (zoekt_node_id) INCLUDE (reserved_storage_bytes);
+
 CREATE INDEX index_zoekt_nodes_on_last_seen_at ON zoekt_nodes USING btree (last_seen_at);
 
 CREATE UNIQUE INDEX index_zoekt_nodes_on_uuid ON zoekt_nodes USING btree (uuid);
 
 CREATE INDEX index_zoekt_replicas_on_enabled_namespace_id ON zoekt_replicas USING btree (zoekt_enabled_namespace_id);
+
+CREATE INDEX index_zoekt_replicas_on_enabled_namespace_id_retiring ON zoekt_replicas USING btree (zoekt_enabled_namespace_id) WHERE (retiring_at IS NOT NULL);
 
 CREATE INDEX index_zoekt_replicas_on_namespace_id_enabled_namespace_id ON zoekt_replicas USING btree (namespace_id, zoekt_enabled_namespace_id);
 
@@ -51595,6 +54366,12 @@ CREATE INDEX index_zoekt_repositories_on_project_id ON zoekt_repositories USING 
 CREATE INDEX index_zoekt_repositories_on_schema_version ON zoekt_repositories USING btree (schema_version);
 
 CREATE INDEX index_zoekt_repositories_on_state ON zoekt_repositories USING btree (state);
+
+CREATE INDEX index_zoekt_tasks_on_claimed_until_for_processing ON ONLY zoekt_tasks USING btree (claimed_until) WHERE (state = 1);
+
+CREATE INDEX index_zoekt_tasks_on_node_id_pending_force_index ON ONLY zoekt_tasks USING btree (zoekt_node_id) WHERE ((state = 0) AND (task_type = 1));
+
+CREATE INDEX index_zoekt_tasks_on_node_id_perform_at_id_open_delete ON ONLY zoekt_tasks USING btree (zoekt_node_id, perform_at, id) WHERE ((task_type = 50) AND (state = ANY (ARRAY[0, 1])));
 
 CREATE INDEX index_zoekt_tasks_on_state ON ONLY zoekt_tasks USING btree (state);
 
@@ -51832,8 +54609,6 @@ CREATE UNIQUE INDEX partial_index_sop_configs_on_project_id ON security_orchestr
 
 CREATE INDEX partial_index_user_id_app_id_created_at_token_not_revoked ON oauth_access_tokens USING btree (resource_owner_id, application_id, created_at) WHERE (revoked_at IS NULL);
 
-CREATE UNIQUE INDEX pm_checkpoints_path_components ON pm_checkpoints USING btree (purl_type, data_type, version_format);
-
 CREATE INDEX project_import_export_relatio_model_id_model_type_uploader__idx ON project_import_export_relation_export_upload_uploads USING btree (model_id, model_type, uploader, created_at);
 
 CREATE INDEX project_import_export_relation_export_u_uploaded_by_user_id_idx ON project_import_export_relation_export_upload_uploads USING btree (uploaded_by_user_id);
@@ -51928,7 +54703,7 @@ CREATE INDEX temp_index_on_users_where_dark_theme ON users USING btree (id) WHER
 
 CREATE UNIQUE INDEX term_agreements_unique_index ON term_agreements USING btree (user_id, term_id);
 
-CREATE INDEX tmp_idx_members_on_access_level_source_type_requested_at_id ON members USING btree (id) WHERE ((access_level = 5) AND ((source_type)::text = 'Namespace'::text) AND (requested_at IS NULL));
+CREATE INDEX tmp_idx_award_emoji_on_id_where_awardable_type_issue ON award_emoji USING btree (id) WHERE ((awardable_type)::text = 'Issue'::text);
 
 CREATE INDEX tmp_idx_orphaned_approval_project_rules ON approval_project_rules USING btree (id) WHERE ((report_type = ANY (ARRAY[2, 4])) AND (security_orchestration_policy_configuration_id IS NULL));
 
@@ -51937,8 +54712,6 @@ CREATE INDEX tmp_idx_p_sent_notifications_on_noteable_id_for_epics ON ONLY p_sen
 CREATE INDEX tmp_idx_redirect_routes_on_source_type_id_where_namespace_null ON redirect_routes USING btree (source_type, id) WHERE (namespace_id IS NULL);
 
 CREATE INDEX tmp_idx_repository_languages_on_programming_language_id ON repository_languages USING btree (programming_language_id);
-
-CREATE INDEX tmp_idx_sbom_occurrence_refs_on_project_id_id ON sbom_occurrence_refs USING btree (project_id, id);
 
 CREATE INDEX tmp_idx_vuln_occurrences_on_project_id_sec_prj_trck_cnxt_id_id ON vulnerability_occurrences USING btree (project_id, security_project_tracked_context_id, id);
 
@@ -52002,13 +54775,21 @@ CREATE UNIQUE INDEX uniq_idx_on_packages_conan_package_references_package_refere
 
 CREATE UNIQUE INDEX uniq_idx_on_packages_conan_package_revisions_revision ON packages_conan_package_revisions USING btree (package_id, package_reference_id, revision);
 
+CREATE UNIQUE INDEX uniq_idx_organization_teams_on_org_id_and_lower_name ON organization_teams USING btree (organization_id, lower(name));
+
+CREATE UNIQUE INDEX uniq_idx_organization_teams_on_org_id_and_lower_path ON organization_teams USING btree (organization_id, lower(path));
+
 CREATE UNIQUE INDEX uniq_idx_packages_packages_on_project_id_name_version_ml_model ON packages_packages USING btree (project_id, name, version) WHERE ((package_type = 14) AND (status <> 4));
 
 CREATE UNIQUE INDEX uniq_idx_project_compliance_framework_on_project_framework ON project_compliance_framework_settings USING btree (project_id, framework_id);
 
 CREATE UNIQUE INDEX uniq_idx_security_policy_requirements_on_requirement_and_policy ON security_policy_requirements USING btree (compliance_framework_security_policy_id, compliance_requirement_id);
 
+CREATE UNIQUE INDEX uniq_idx_signing_certificates_on_project_id_when_active ON supply_chain_signing_certificates USING btree (project_id) WHERE (active = true);
+
 CREATE UNIQUE INDEX uniq_idx_sm_namespace_enrollments_on_namespace_id ON secrets_manager_namespace_enrollments USING btree (namespace_id);
+
+CREATE UNIQUE INDEX uniq_idx_sm_variable_migration_runs_on_namespace_id ON secrets_manager_variable_migration_runs USING btree (namespace_id);
 
 CREATE UNIQUE INDEX uniq_idx_streaming_destination_id_and_namespace_id ON audit_events_streaming_instance_namespace_filters USING btree (external_streaming_destination_id, namespace_id);
 
@@ -52070,11 +54851,13 @@ CREATE UNIQUE INDEX unique_compliance_security_policies_framework_id_policy_inde
 
 CREATE UNIQUE INDEX unique_compliance_security_policies_security_policy_id ON compliance_framework_security_policies USING btree (security_policy_id, framework_id) WHERE (security_policy_id IS NOT NULL);
 
+CREATE UNIQUE INDEX unique_dfw_enforcement_periods_open_namespace_id ON dependency_firewall_enforcement_periods USING btree (namespace_id) WHERE (ended_at IS NULL);
+
 CREATE UNIQUE INDEX unique_external_audit_event_destination_namespace_id_and_name ON audit_events_external_audit_event_destinations USING btree (namespace_id, name);
 
 CREATE UNIQUE INDEX unique_google_cloud_logging_configurations_on_namespace_id ON audit_events_google_cloud_logging_configurations USING btree (namespace_id, google_project_id_name, log_id_name);
 
-CREATE UNIQUE INDEX unique_govern_policies_organization_id_and_name ON govern_policies USING btree (organization_id, name);
+CREATE UNIQUE INDEX unique_govern_policies_org_namespace_and_name ON govern_policies USING btree (organization_id, namespace_id, name) NULLS NOT DISTINCT;
 
 CREATE UNIQUE INDEX unique_govern_policy_enforcements_org_policy_and_project ON govern_policy_enforcements USING btree (organization_id, govern_policy_id, project_id) WHERE (project_id IS NOT NULL);
 
@@ -52424,13 +55207,9 @@ ALTER INDEX index_merge_request_stage_events_project_duration ATTACH PARTITION g
 
 ALTER INDEX index_issue_stage_events_for_consistency_check ATTACH PARTITION gitlab_partitions_static.index_009e6c1133;
 
-ALTER INDEX idx_maven_cache_entries_requiring_cleanup_columns ATTACH PARTITION gitlab_partitions_static.index_00ee0cafc3;
-
 ALTER INDEX index_merge_request_stage_events_project_duration ATTACH PARTITION gitlab_partitions_static.index_02749b504c;
 
 ALTER INDEX index_merge_request_stage_events_group_duration ATTACH PARTITION gitlab_partitions_static.index_0287f5ba09;
-
-ALTER INDEX idx_maven_cache_entries_requiring_cleanup_columns ATTACH PARTITION gitlab_partitions_static.index_037bb33380;
 
 ALTER INDEX index_merge_request_stage_events_project_duration ATTACH PARTITION gitlab_partitions_static.index_03aa30a758;
 
@@ -52498,15 +55277,11 @@ ALTER INDEX index_vr_pkg_maven_cache_rem_entries_on_requiring_cleanup ATTACH PAR
 
 ALTER INDEX index_issue_stage_events_for_consistency_check ATTACH PARTITION gitlab_partitions_static.index_17fa2812c5;
 
-ALTER INDEX idx_maven_cache_entries_requiring_cleanup_columns ATTACH PARTITION gitlab_partitions_static.index_187704fbce;
-
 ALTER INDEX index_issue_search_data_on_namespace_id ATTACH PARTITION gitlab_partitions_static.index_19aa18ccc9;
 
 ALTER INDEX index_issue_search_data_on_namespace_id ATTACH PARTITION gitlab_partitions_static.index_19f4ed8614;
 
 ALTER INDEX index_merge_request_stage_events_group_duration ATTACH PARTITION gitlab_partitions_static.index_1a0388713a;
-
-ALTER INDEX i_v_pkgs_mvn_cache_entries_on_uniq_object_storage_key_group_id ATTACH PARTITION gitlab_partitions_static.index_1a1e457d1b;
 
 ALTER INDEX index_merge_request_stage_events_project_in_progress_duration ATTACH PARTITION gitlab_partitions_static.index_1a349ed064;
 
@@ -52521,8 +55296,6 @@ ALTER INDEX idx_vreg_cont_cache_remote_lookup ATTACH PARTITION gitlab_partitions
 ALTER INDEX index_issue_stage_events_project_in_progress_duration ATTACH PARTITION gitlab_partitions_static.index_1f6c3faabe;
 
 ALTER INDEX index_issue_stage_events_group_in_progress_duration ATTACH PARTITION gitlab_partitions_static.index_1f8af04ed1;
-
-ALTER INDEX idx_maven_cache_entries_requiring_cleanup_columns ATTACH PARTITION gitlab_partitions_static.index_1fcb51adf9;
 
 ALTER INDEX index_merge_request_stage_events_group_in_progress_duration ATTACH PARTITION gitlab_partitions_static.index_201c5ddbe9;
 
@@ -52546,6 +55319,8 @@ ALTER INDEX index_issue_stage_events_project_duration ATTACH PARTITION gitlab_pa
 
 ALTER INDEX index_merge_request_stage_events_group_duration ATTACH PARTITION gitlab_partitions_static.index_223592b4a1;
 
+ALTER INDEX index_pm_published_versions_on_id ATTACH PARTITION gitlab_partitions_static.index_22aaafde24;
+
 ALTER INDEX index_issue_stage_events_group_duration ATTACH PARTITION gitlab_partitions_static.index_22acc9ab11;
 
 ALTER INDEX index_merge_request_stage_events_project_in_progress_duration ATTACH PARTITION gitlab_partitions_static.index_22ed8f01dd;
@@ -52562,6 +55337,8 @@ ALTER INDEX index_merge_request_stage_events_project_in_progress_duration ATTACH
 
 ALTER INDEX index_issue_stage_events_group_duration ATTACH PARTITION gitlab_partitions_static.index_25e2aaee9b;
 
+ALTER INDEX index_pm_published_versions_on_id ATTACH PARTITION gitlab_partitions_static.index_260e94895d;
+
 ALTER INDEX index_merge_request_stage_events_project_duration ATTACH PARTITION gitlab_partitions_static.index_2653e7eeb8;
 
 ALTER INDEX index_vr_cont_cache_rem_entries_on_requiring_cleanup ATTACH PARTITION gitlab_partitions_static.index_2669d36368;
@@ -52574,10 +55351,6 @@ ALTER INDEX index_merge_request_stage_events_group_duration ATTACH PARTITION git
 
 ALTER INDEX index_issue_stage_events_project_duration ATTACH PARTITION gitlab_partitions_static.index_27759556bc;
 
-ALTER INDEX i_v_pkgs_mvn_cache_entries_on_uniq_object_storage_key_group_id ATTACH PARTITION gitlab_partitions_static.index_279f94d0b8;
-
-ALTER INDEX idx_maven_cache_entries_requiring_cleanup_columns ATTACH PARTITION gitlab_partitions_static.index_27b89bcb0e;
-
 ALTER INDEX index_issue_stage_events_group_in_progress_duration ATTACH PARTITION gitlab_partitions_static.index_27d7ad78d8;
 
 ALTER INDEX index_merge_request_stage_events_project_in_progress_duration ATTACH PARTITION gitlab_partitions_static.index_281840d2d1;
@@ -52585,8 +55358,6 @@ ALTER INDEX index_merge_request_stage_events_project_in_progress_duration ATTACH
 ALTER INDEX idx_vregs_container_cache_remote_entries_on_digest ATTACH PARTITION gitlab_partitions_static.index_284ac91299;
 
 ALTER INDEX index_mr_stage_events_for_consistency_check ATTACH PARTITION gitlab_partitions_static.index_2945cf4c6d;
-
-ALTER INDEX i_v_pkgs_mvn_cache_entries_on_uniq_object_storage_key_group_id ATTACH PARTITION gitlab_partitions_static.index_2947f5803e;
 
 ALTER INDEX index_merge_request_stage_events_group_duration ATTACH PARTITION gitlab_partitions_static.index_296f64df5c;
 
@@ -52654,8 +55425,6 @@ ALTER INDEX index_issue_stage_events_group_duration ATTACH PARTITION gitlab_part
 
 ALTER INDEX index_merge_request_stage_events_project_duration ATTACH PARTITION gitlab_partitions_static.index_3a10b315c0;
 
-ALTER INDEX i_v_pkgs_mvn_cache_entries_on_uniq_object_storage_key_group_id ATTACH PARTITION gitlab_partitions_static.index_3a131ac229;
-
 ALTER INDEX index_issue_search_data_on_namespace_id ATTACH PARTITION gitlab_partitions_static.index_3a7d21a6ee;
 
 ALTER INDEX index_issue_stage_events_for_consistency_check ATTACH PARTITION gitlab_partitions_static.index_3a8848c00b;
@@ -52690,8 +55459,6 @@ ALTER INDEX index_issue_stage_events_group_in_progress_duration ATTACH PARTITION
 
 ALTER INDEX index_issue_stage_events_project_duration ATTACH PARTITION gitlab_partitions_static.index_436fa9ad5f;
 
-ALTER INDEX idx_maven_cache_entries_requiring_cleanup_columns ATTACH PARTITION gitlab_partitions_static.index_4537e7023a;
-
 ALTER INDEX index_merge_request_stage_events_project_in_progress_duration ATTACH PARTITION gitlab_partitions_static.index_453a659cb6;
 
 ALTER INDEX index_vr_pkg_maven_cache_rem_entries_on_requiring_cleanup ATTACH PARTITION gitlab_partitions_static.index_4585d1a955;
@@ -52705,8 +55472,6 @@ ALTER INDEX index_merge_request_stage_events_project_duration ATTACH PARTITION g
 ALTER INDEX index_issue_stage_events_group_in_progress_duration ATTACH PARTITION gitlab_partitions_static.index_4810ac88f5;
 
 ALTER INDEX index_mr_stage_events_for_consistency_check ATTACH PARTITION gitlab_partitions_static.index_482a09e0ee;
-
-ALTER INDEX i_v_pkgs_mvn_cache_entries_on_uniq_object_storage_key_group_id ATTACH PARTITION gitlab_partitions_static.index_48e60d4565;
 
 ALTER INDEX index_issue_stage_events_group_in_progress_duration ATTACH PARTITION gitlab_partitions_static.index_491b4b749e;
 
@@ -52765,8 +55530,6 @@ ALTER INDEX index_merge_request_stage_events_project_in_progress_duration ATTACH
 ALTER INDEX index_issue_stage_events_group_duration ATTACH PARTITION gitlab_partitions_static.index_56281bfb73;
 
 ALTER INDEX index_merge_request_stage_events_project_duration ATTACH PARTITION gitlab_partitions_static.index_5660b1b38e;
-
-ALTER INDEX i_v_pkgs_mvn_cache_entries_on_uniq_object_storage_key_group_id ATTACH PARTITION gitlab_partitions_static.index_56f47ebb4d;
 
 ALTER INDEX index_mr_stage_events_for_consistency_check ATTACH PARTITION gitlab_partitions_static.index_584c1e6fb0;
 
@@ -52836,11 +55599,7 @@ ALTER INDEX index_issue_stage_events_for_consistency_check ATTACH PARTITION gitl
 
 ALTER INDEX index_issue_stage_events_group_in_progress_duration ATTACH PARTITION gitlab_partitions_static.index_6580ecb2db;
 
-ALTER INDEX idx_maven_cache_entries_requiring_cleanup_columns ATTACH PARTITION gitlab_partitions_static.index_66023186f7;
-
 ALTER INDEX index_issue_stage_events_for_consistency_check ATTACH PARTITION gitlab_partitions_static.index_66a736da09;
-
-ALTER INDEX i_v_pkgs_mvn_cache_entries_on_uniq_object_storage_key_group_id ATTACH PARTITION gitlab_partitions_static.index_67a713b7f9;
 
 ALTER INDEX index_issue_search_data_on_namespace_id ATTACH PARTITION gitlab_partitions_static.index_680d7ab4a6;
 
@@ -52902,8 +55661,6 @@ ALTER INDEX idx_vregs_container_cache_entries_on_group_id_upstream_etag ATTACH P
 
 ALTER INDEX index_merge_request_stage_events_project_in_progress_duration ATTACH PARTITION gitlab_partitions_static.index_739845f617;
 
-ALTER INDEX i_v_pkgs_mvn_cache_entries_on_uniq_object_storage_key_group_id ATTACH PARTITION gitlab_partitions_static.index_73c6743a62;
-
 ALTER INDEX index_issue_stage_events_group_in_progress_duration ATTACH PARTITION gitlab_partitions_static.index_74addd1240;
 
 ALTER INDEX index_issue_stage_events_group_duration ATTACH PARTITION gitlab_partitions_static.index_75dc81d1d7;
@@ -52920,15 +55677,11 @@ ALTER INDEX index_issue_search_data_on_namespace_id ATTACH PARTITION gitlab_part
 
 ALTER INDEX index_issue_search_data_on_namespace_id ATTACH PARTITION gitlab_partitions_static.index_7822759674;
 
-ALTER INDEX idx_maven_cache_entries_requiring_cleanup_columns ATTACH PARTITION gitlab_partitions_static.index_787bb61f6f;
-
 ALTER INDEX idx_vreg_cont_cache_remote_lookup ATTACH PARTITION gitlab_partitions_static.index_788d2c6465;
 
 ALTER INDEX index_issue_search_data_on_namespace_id ATTACH PARTITION gitlab_partitions_static.index_7a0b7ffadf;
 
 ALTER INDEX index_issue_stage_events_group_duration ATTACH PARTITION gitlab_partitions_static.index_7b7c85eceb;
-
-ALTER INDEX idx_maven_cache_entries_requiring_cleanup_columns ATTACH PARTITION gitlab_partitions_static.index_7c0398954a;
 
 ALTER INDEX idx_vregs_container_cache_remote_entries_on_digest ATTACH PARTITION gitlab_partitions_static.index_7c115bb7b7;
 
@@ -52950,8 +55703,6 @@ ALTER INDEX index_mr_stage_events_for_consistency_check ATTACH PARTITION gitlab_
 
 ALTER INDEX i_v_container_cache_entries_on_uniq_object_storage_key_group_id ATTACH PARTITION gitlab_partitions_static.index_7f5fb2e7be;
 
-ALTER INDEX idx_maven_cache_entries_requiring_cleanup_columns ATTACH PARTITION gitlab_partitions_static.index_7f637a7968;
-
 ALTER INDEX index_issue_search_data_on_namespace_id ATTACH PARTITION gitlab_partitions_static.index_7f8a80dd47;
 
 ALTER INDEX index_issue_search_data_on_namespace_id ATTACH PARTITION gitlab_partitions_static.index_80305b1eed;
@@ -52970,9 +55721,9 @@ ALTER INDEX index_issue_stage_events_group_in_progress_duration ATTACH PARTITION
 
 ALTER INDEX idx_vregs_container_cache_entries_on_group_id_upstream_etag ATTACH PARTITION gitlab_partitions_static.index_820ee4d83a;
 
-ALTER INDEX i_v_pkgs_mvn_cache_entries_on_uniq_object_storage_key_group_id ATTACH PARTITION gitlab_partitions_static.index_8236aea2c0;
-
 ALTER INDEX index_issue_stage_events_group_in_progress_duration ATTACH PARTITION gitlab_partitions_static.index_82c675952c;
+
+ALTER INDEX index_pm_published_versions_on_id ATTACH PARTITION gitlab_partitions_static.index_82e2946b0b;
 
 ALTER INDEX index_issue_search_data_on_namespace_id ATTACH PARTITION gitlab_partitions_static.index_831e7f124f;
 
@@ -53002,8 +55753,6 @@ ALTER INDEX index_merge_request_stage_events_project_duration ATTACH PARTITION g
 
 ALTER INDEX index_issue_stage_events_group_duration ATTACH PARTITION gitlab_partitions_static.index_88b40d6740;
 
-ALTER INDEX i_v_pkgs_mvn_cache_entries_on_uniq_object_storage_key_group_id ATTACH PARTITION gitlab_partitions_static.index_89972e21ab;
-
 ALTER INDEX index_issue_stage_events_for_consistency_check ATTACH PARTITION gitlab_partitions_static.index_89c49cf697;
 
 ALTER INDEX index_issue_stage_events_group_duration ATTACH PARTITION gitlab_partitions_static.index_89c79afe5c;
@@ -53015,8 +55764,6 @@ ALTER INDEX idx_vregs_container_cache_entries_on_group_id_upstream_etag ATTACH P
 ALTER INDEX index_mr_stage_events_for_consistency_check ATTACH PARTITION gitlab_partitions_static.index_8a8eb06b9a;
 
 ALTER INDEX index_mr_stage_events_for_consistency_check ATTACH PARTITION gitlab_partitions_static.index_8b1b6b03b4;
-
-ALTER INDEX idx_maven_cache_entries_requiring_cleanup_columns ATTACH PARTITION gitlab_partitions_static.index_8b2b4831b9;
 
 ALTER INDEX index_merge_request_stage_events_group_duration ATTACH PARTITION gitlab_partitions_static.index_8b9f9a19a4;
 
@@ -53092,10 +55839,6 @@ ALTER INDEX index_issue_stage_events_group_in_progress_duration ATTACH PARTITION
 
 ALTER INDEX index_merge_request_stage_events_group_duration ATTACH PARTITION gitlab_partitions_static.index_a6c68d16b2;
 
-ALTER INDEX i_v_pkgs_mvn_cache_entries_on_uniq_object_storage_key_group_id ATTACH PARTITION gitlab_partitions_static.index_a739a82eb4;
-
-ALTER INDEX i_v_pkgs_mvn_cache_entries_on_uniq_object_storage_key_group_id ATTACH PARTITION gitlab_partitions_static.index_a7b7e68ef5;
-
 ALTER INDEX index_merge_request_stage_events_project_duration ATTACH PARTITION gitlab_partitions_static.index_a8276a450f;
 
 ALTER INDEX index_issue_search_data_on_namespace_id ATTACH PARTITION gitlab_partitions_static.index_a849f1bbcc;
@@ -53138,8 +55881,6 @@ ALTER INDEX index_merge_request_stage_events_project_duration ATTACH PARTITION g
 
 ALTER INDEX index_merge_request_stage_events_group_duration ATTACH PARTITION gitlab_partitions_static.index_aee84adb5b;
 
-ALTER INDEX idx_maven_cache_entries_requiring_cleanup_columns ATTACH PARTITION gitlab_partitions_static.index_aef9b335d9;
-
 ALTER INDEX index_issue_search_data_on_namespace_id ATTACH PARTITION gitlab_partitions_static.index_af8368d587;
 
 ALTER INDEX idx_vregs_container_cache_entries_on_pending_upt_id_created_at ATTACH PARTITION gitlab_partitions_static.index_b1835b5295;
@@ -53177,8 +55918,6 @@ ALTER INDEX index_issue_stage_events_group_in_progress_duration ATTACH PARTITION
 ALTER INDEX index_merge_request_stage_events_group_duration ATTACH PARTITION gitlab_partitions_static.index_b83fe1306b;
 
 ALTER INDEX idx_vregs_container_cache_entries_on_pending_upt_id_created_at ATTACH PARTITION gitlab_partitions_static.index_b88fe7a7c4;
-
-ALTER INDEX idx_maven_cache_entries_requiring_cleanup_columns ATTACH PARTITION gitlab_partitions_static.index_b8d2e51e2a;
 
 ALTER INDEX idx_vregs_container_cache_entries_on_pending_upt_id_created_at ATTACH PARTITION gitlab_partitions_static.index_bb0abfe72f;
 
@@ -53243,8 +55982,6 @@ ALTER INDEX index_merge_request_stage_events_group_in_progress_duration ATTACH P
 ALTER INDEX index_merge_request_stage_events_project_in_progress_duration ATTACH PARTITION gitlab_partitions_static.index_c435d904ce;
 
 ALTER INDEX index_issue_stage_events_project_duration ATTACH PARTITION gitlab_partitions_static.index_c473921734;
-
-ALTER INDEX idx_maven_cache_entries_requiring_cleanup_columns ATTACH PARTITION gitlab_partitions_static.index_c5456b9b5a;
 
 ALTER INDEX index_issue_stage_events_project_duration ATTACH PARTITION gitlab_partitions_static.index_c546bb0736;
 
@@ -53320,6 +56057,8 @@ ALTER INDEX index_merge_request_stage_events_group_in_progress_duration ATTACH P
 
 ALTER INDEX index_merge_request_stage_events_group_in_progress_duration ATTACH PARTITION gitlab_partitions_static.index_d69c2485f4;
 
+ALTER INDEX index_pm_published_versions_on_id ATTACH PARTITION gitlab_partitions_static.index_d6cd510cc2;
+
 ALTER INDEX index_mr_stage_events_for_consistency_check ATTACH PARTITION gitlab_partitions_static.index_d70379e22c;
 
 ALTER INDEX idx_vreg_cont_cache_remote_lookup ATTACH PARTITION gitlab_partitions_static.index_d7a5d3faf2;
@@ -53329,8 +56068,6 @@ ALTER INDEX index_issue_search_data_on_namespace_id ATTACH PARTITION gitlab_part
 ALTER INDEX index_issue_stage_events_group_duration ATTACH PARTITION gitlab_partitions_static.index_d8fa9793ad;
 
 ALTER INDEX index_issue_stage_events_project_in_progress_duration ATTACH PARTITION gitlab_partitions_static.index_d9384b768d;
-
-ALTER INDEX i_v_pkgs_mvn_cache_entries_on_uniq_object_storage_key_group_id ATTACH PARTITION gitlab_partitions_static.index_d995318a2f;
 
 ALTER INDEX index_issue_stage_events_for_consistency_check ATTACH PARTITION gitlab_partitions_static.index_db2753330c;
 
@@ -53349,8 +56086,6 @@ ALTER INDEX i_v_container_cache_entries_on_uniq_object_storage_key_group_id ATTA
 ALTER INDEX index_issue_stage_events_project_in_progress_duration ATTACH PARTITION gitlab_partitions_static.index_df62a8c50e;
 
 ALTER INDEX index_vr_pkg_maven_cache_rem_entries_on_requiring_cleanup ATTACH PARTITION gitlab_partitions_static.index_e12e0bea20;
-
-ALTER INDEX idx_maven_cache_entries_requiring_cleanup_columns ATTACH PARTITION gitlab_partitions_static.index_e184323900;
 
 ALTER INDEX index_issue_stage_events_group_duration ATTACH PARTITION gitlab_partitions_static.index_e1a4f994d8;
 
@@ -53378,8 +56113,6 @@ ALTER INDEX index_issue_stage_events_project_duration ATTACH PARTITION gitlab_pa
 
 ALTER INDEX index_issue_stage_events_for_consistency_check ATTACH PARTITION gitlab_partitions_static.index_ea1b583157;
 
-ALTER INDEX i_v_pkgs_mvn_cache_entries_on_uniq_object_storage_key_group_id ATTACH PARTITION gitlab_partitions_static.index_ead39ac5ee;
-
 ALTER INDEX index_issue_search_data_on_namespace_id ATTACH PARTITION gitlab_partitions_static.index_eadcc94c4e;
 
 ALTER INDEX index_issue_stage_events_project_in_progress_duration ATTACH PARTITION gitlab_partitions_static.index_eb558957f0;
@@ -53396,8 +56129,6 @@ ALTER INDEX idx_vreg_cont_cache_remote_lookup ATTACH PARTITION gitlab_partitions
 
 ALTER INDEX index_issue_stage_events_for_consistency_check ATTACH PARTITION gitlab_partitions_static.index_ed6dbac8c0;
 
-ALTER INDEX i_v_pkgs_mvn_cache_entries_on_uniq_object_storage_key_group_id ATTACH PARTITION gitlab_partitions_static.index_eda8228089;
-
 ALTER INDEX index_merge_request_stage_events_project_duration ATTACH PARTITION gitlab_partitions_static.index_ee4c549a2d;
 
 ALTER INDEX index_issue_stage_events_group_in_progress_duration ATTACH PARTITION gitlab_partitions_static.index_ef6a48bd29;
@@ -53407,8 +56138,6 @@ ALTER INDEX index_issue_stage_events_group_duration ATTACH PARTITION gitlab_part
 ALTER INDEX index_issue_search_data_on_namespace_id ATTACH PARTITION gitlab_partitions_static.index_efa25b26bd;
 
 ALTER INDEX index_issue_search_data_on_namespace_id ATTACH PARTITION gitlab_partitions_static.index_f06b4c7a23;
-
-ALTER INDEX i_v_pkgs_mvn_cache_entries_on_uniq_object_storage_key_group_id ATTACH PARTITION gitlab_partitions_static.index_f0b2f2ff30;
 
 ALTER INDEX index_issue_stage_events_project_in_progress_duration ATTACH PARTITION gitlab_partitions_static.index_f0cdd09a5e;
 
@@ -53469,8 +56198,6 @@ ALTER INDEX index_merge_request_stage_events_project_in_progress_duration ATTACH
 ALTER INDEX index_issue_stage_events_project_duration ATTACH PARTITION gitlab_partitions_static.index_ff39be5400;
 
 ALTER INDEX index_vr_pkg_maven_cache_rem_entries_on_requiring_cleanup ATTACH PARTITION gitlab_partitions_static.index_ff3e09d808;
-
-ALTER INDEX idx_maven_cache_entries_requiring_cleanup_columns ATTACH PARTITION gitlab_partitions_static.index_ff740d3db5;
 
 ALTER INDEX index_issue_stage_events_group_in_progress_duration ATTACH PARTITION gitlab_partitions_static.index_ff8741d8d7;
 
@@ -53986,18 +56713,6 @@ ALTER INDEX index_on_namespace_descendants_outdated ATTACH PARTITION gitlab_part
 
 ALTER INDEX namespace_descendants_pkey ATTACH PARTITION gitlab_partitions_static.namespace_descendants_31_pkey;
 
-ALTER INDEX p_ci_builds_partition_overrides_pkey ATTACH PARTITION gitlab_partitions_static.p_ci_builds_partition_overrides_0_pkey;
-
-ALTER INDEX index_p_ci_builds_partition_overrides_on_project_id ATTACH PARTITION gitlab_partitions_static.p_ci_builds_partition_overrides_0_project_id_idx;
-
-ALTER INDEX p_ci_builds_partition_overrides_pkey ATTACH PARTITION gitlab_partitions_static.p_ci_builds_partition_overrides_1_pkey;
-
-ALTER INDEX index_p_ci_builds_partition_overrides_on_project_id ATTACH PARTITION gitlab_partitions_static.p_ci_builds_partition_overrides_1_project_id_idx;
-
-ALTER INDEX p_ci_builds_partition_overrides_pkey ATTACH PARTITION gitlab_partitions_static.p_ci_builds_partition_overrides_2_pkey;
-
-ALTER INDEX index_p_ci_builds_partition_overrides_on_project_id ATTACH PARTITION gitlab_partitions_static.p_ci_builds_partition_overrides_2_project_id_idx;
-
 ALTER INDEX p_ci_pipeline_iids_pkey ATTACH PARTITION gitlab_partitions_static.p_ci_pipeline_iids_00_pkey;
 
 ALTER INDEX p_ci_pipeline_iids_pkey ATTACH PARTITION gitlab_partitions_static.p_ci_pipeline_iids_01_pkey;
@@ -54125,6 +56840,22 @@ ALTER INDEX p_ci_pipeline_iids_pkey ATTACH PARTITION gitlab_partitions_static.p_
 ALTER INDEX p_ci_pipeline_iids_pkey ATTACH PARTITION gitlab_partitions_static.p_ci_pipeline_iids_62_pkey;
 
 ALTER INDEX p_ci_pipeline_iids_pkey ATTACH PARTITION gitlab_partitions_static.p_ci_pipeline_iids_63_pkey;
+
+ALTER INDEX pm_published_versions_pkey ATTACH PARTITION gitlab_partitions_static.pm_published_versions_3_pkey;
+
+ALTER INDEX index_pm_published_versions_on_published_at ATTACH PARTITION gitlab_partitions_static.pm_published_versions_3_published_at_idx;
+
+ALTER INDEX pm_published_versions_pkey ATTACH PARTITION gitlab_partitions_static.pm_published_versions_5_pkey;
+
+ALTER INDEX index_pm_published_versions_on_published_at ATTACH PARTITION gitlab_partitions_static.pm_published_versions_5_published_at_idx;
+
+ALTER INDEX pm_published_versions_pkey ATTACH PARTITION gitlab_partitions_static.pm_published_versions_6_pkey;
+
+ALTER INDEX index_pm_published_versions_on_published_at ATTACH PARTITION gitlab_partitions_static.pm_published_versions_6_published_at_idx;
+
+ALTER INDEX pm_published_versions_pkey ATTACH PARTITION gitlab_partitions_static.pm_published_versions_8_pkey;
+
+ALTER INDEX index_pm_published_versions_on_published_at ATTACH PARTITION gitlab_partitions_static.pm_published_versions_8_published_at_idx;
 
 ALTER INDEX idx_uniq_vreg_cont_cache_remote_rel_path_key ATTACH PARTITION gitlab_partitions_static.virtual_registries_container__group_id_relative_path_objec_idx1;
 
@@ -54534,68 +57265,6 @@ ALTER INDEX idx_uniq_vreg_mvn_cache_remote_entries_on_upstream_id_rel_path ATTAC
 
 ALTER INDEX idx_uniq_vreg_mvn_cache_remote_entries_on_upstream_id_rel_path ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_m_upstream_id_group_id_relative_idx;
 
-ALTER INDEX idx_vregs_pkgs_mvn_cache_entries_on_pending_upt_id_relpath ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_mav_upstream_id_relative_path_idx10;
-
-ALTER INDEX idx_vregs_pkgs_mvn_cache_entries_on_pending_upt_id_relpath ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_mav_upstream_id_relative_path_idx11;
-
-ALTER INDEX idx_vregs_pkgs_mvn_cache_entries_on_pending_upt_id_relpath ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_mav_upstream_id_relative_path_idx12;
-
-ALTER INDEX idx_vregs_pkgs_mvn_cache_entries_on_pending_upt_id_relpath ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_mav_upstream_id_relative_path_idx13;
-
-ALTER INDEX idx_vregs_pkgs_mvn_cache_entries_on_pending_upt_id_relpath ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_mav_upstream_id_relative_path_idx14;
-
-ALTER INDEX idx_vregs_pkgs_mvn_cache_entries_on_pending_upt_id_relpath ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_mav_upstream_id_relative_path_idx15;
-
-ALTER INDEX idx_vregs_pkgs_mvn_cache_entries_on_pending_upt_id_relpath ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_mave_upstream_id_relative_path_idx1;
-
-ALTER INDEX idx_vregs_pkgs_mvn_cache_entries_on_pending_upt_id_relpath ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_mave_upstream_id_relative_path_idx2;
-
-ALTER INDEX idx_vregs_pkgs_mvn_cache_entries_on_pending_upt_id_relpath ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_mave_upstream_id_relative_path_idx3;
-
-ALTER INDEX idx_vregs_pkgs_mvn_cache_entries_on_pending_upt_id_relpath ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_mave_upstream_id_relative_path_idx4;
-
-ALTER INDEX idx_vregs_pkgs_mvn_cache_entries_on_pending_upt_id_relpath ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_mave_upstream_id_relative_path_idx5;
-
-ALTER INDEX idx_vregs_pkgs_mvn_cache_entries_on_pending_upt_id_relpath ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_mave_upstream_id_relative_path_idx6;
-
-ALTER INDEX idx_vregs_pkgs_mvn_cache_entries_on_pending_upt_id_relpath ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_mave_upstream_id_relative_path_idx7;
-
-ALTER INDEX idx_vregs_pkgs_mvn_cache_entries_on_pending_upt_id_relpath ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_mave_upstream_id_relative_path_idx8;
-
-ALTER INDEX idx_vregs_pkgs_mvn_cache_entries_on_pending_upt_id_relpath ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_mave_upstream_id_relative_path_idx9;
-
-ALTER INDEX idx_vregs_pkgs_mvn_cache_entries_on_pending_upt_id_created_at ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven__upstream_id_created_at_idx10;
-
-ALTER INDEX idx_vregs_pkgs_mvn_cache_entries_on_pending_upt_id_created_at ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven__upstream_id_created_at_idx11;
-
-ALTER INDEX idx_vregs_pkgs_mvn_cache_entries_on_pending_upt_id_created_at ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven__upstream_id_created_at_idx12;
-
-ALTER INDEX idx_vregs_pkgs_mvn_cache_entries_on_pending_upt_id_created_at ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven__upstream_id_created_at_idx13;
-
-ALTER INDEX idx_vregs_pkgs_mvn_cache_entries_on_pending_upt_id_created_at ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven__upstream_id_created_at_idx14;
-
-ALTER INDEX idx_vregs_pkgs_mvn_cache_entries_on_pending_upt_id_created_at ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven__upstream_id_created_at_idx15;
-
-ALTER INDEX idx_vregs_pkgs_mvn_cache_entries_on_pending_upt_id_created_at ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_c_upstream_id_created_at_idx1;
-
-ALTER INDEX idx_vregs_pkgs_mvn_cache_entries_on_pending_upt_id_created_at ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_c_upstream_id_created_at_idx2;
-
-ALTER INDEX idx_vregs_pkgs_mvn_cache_entries_on_pending_upt_id_created_at ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_c_upstream_id_created_at_idx3;
-
-ALTER INDEX idx_vregs_pkgs_mvn_cache_entries_on_pending_upt_id_created_at ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_c_upstream_id_created_at_idx4;
-
-ALTER INDEX idx_vregs_pkgs_mvn_cache_entries_on_pending_upt_id_created_at ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_c_upstream_id_created_at_idx5;
-
-ALTER INDEX idx_vregs_pkgs_mvn_cache_entries_on_pending_upt_id_created_at ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_c_upstream_id_created_at_idx6;
-
-ALTER INDEX idx_vregs_pkgs_mvn_cache_entries_on_pending_upt_id_created_at ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_c_upstream_id_created_at_idx7;
-
-ALTER INDEX idx_vregs_pkgs_mvn_cache_entries_on_pending_upt_id_created_at ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_c_upstream_id_created_at_idx8;
-
-ALTER INDEX idx_vregs_pkgs_mvn_cache_entries_on_pending_upt_id_created_at ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_c_upstream_id_created_at_idx9;
-
-ALTER INDEX idx_vregs_pkgs_mvn_cache_entries_on_pending_upt_id_created_at ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_ca_upstream_id_created_at_idx;
-
 ALTER INDEX idx_vreg_pkgs_mvn_cache_remote_entries_upstream_id_and_status ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cach_upstream_id_status_idx10;
 
 ALTER INDEX idx_vreg_pkgs_mvn_cache_remote_entries_upstream_id_and_status ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cach_upstream_id_status_idx11;
@@ -54609,102 +57278,6 @@ ALTER INDEX idx_vreg_pkgs_mvn_cache_remote_entries_upstream_id_and_status ATTACH
 ALTER INDEX idx_vreg_pkgs_mvn_cache_remote_entries_upstream_id_and_status ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cach_upstream_id_status_idx15;
 
 ALTER INDEX idx_vreg_pkgs_mvn_cache_remote_entries_upstream_id_and_status ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache__upstream_id_status_idx;
-
-ALTER INDEX idx_vreg_pkgs_maven_cache_entries_on_group_id_status ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_e_group_id_status_idx10;
-
-ALTER INDEX idx_vreg_pkgs_maven_cache_entries_on_group_id_status ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_e_group_id_status_idx11;
-
-ALTER INDEX idx_vreg_pkgs_maven_cache_entries_on_group_id_status ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_e_group_id_status_idx12;
-
-ALTER INDEX idx_vreg_pkgs_maven_cache_entries_on_group_id_status ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_e_group_id_status_idx13;
-
-ALTER INDEX idx_vreg_pkgs_maven_cache_entries_on_group_id_status ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_e_group_id_status_idx14;
-
-ALTER INDEX idx_vreg_pkgs_maven_cache_entries_on_group_id_status ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_e_group_id_status_idx15;
-
-ALTER INDEX idx_vreg_pkgs_maven_cache_entries_on_group_id_status ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_en_group_id_status_idx1;
-
-ALTER INDEX idx_vreg_pkgs_maven_cache_entries_on_group_id_status ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_en_group_id_status_idx2;
-
-ALTER INDEX idx_vreg_pkgs_maven_cache_entries_on_group_id_status ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_en_group_id_status_idx3;
-
-ALTER INDEX idx_vreg_pkgs_maven_cache_entries_on_group_id_status ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_en_group_id_status_idx4;
-
-ALTER INDEX idx_vreg_pkgs_maven_cache_entries_on_group_id_status ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_en_group_id_status_idx5;
-
-ALTER INDEX idx_vreg_pkgs_maven_cache_entries_on_group_id_status ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_en_group_id_status_idx6;
-
-ALTER INDEX idx_vreg_pkgs_maven_cache_entries_on_group_id_status ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_en_group_id_status_idx7;
-
-ALTER INDEX idx_vreg_pkgs_maven_cache_entries_on_group_id_status ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_en_group_id_status_idx8;
-
-ALTER INDEX idx_vreg_pkgs_maven_cache_entries_on_group_id_status ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_en_group_id_status_idx9;
-
-ALTER INDEX idx_vreg_pkgs_maven_cache_entries_on_group_id_status ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_ent_group_id_status_idx;
-
-ALTER INDEX idx_vreg_pkgs_maven_cache_entries_on_relative_path_trigram ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_ent_relative_path_idx10;
-
-ALTER INDEX idx_vreg_pkgs_maven_cache_entries_on_relative_path_trigram ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_ent_relative_path_idx11;
-
-ALTER INDEX idx_vreg_pkgs_maven_cache_entries_on_relative_path_trigram ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_ent_relative_path_idx12;
-
-ALTER INDEX idx_vreg_pkgs_maven_cache_entries_on_relative_path_trigram ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_ent_relative_path_idx13;
-
-ALTER INDEX idx_vreg_pkgs_maven_cache_entries_on_relative_path_trigram ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_ent_relative_path_idx14;
-
-ALTER INDEX idx_vreg_pkgs_maven_cache_entries_on_relative_path_trigram ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_ent_relative_path_idx15;
-
-ALTER INDEX idx_vreg_pkgs_maven_cache_entries_on_relative_path_trigram ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_entr_relative_path_idx1;
-
-ALTER INDEX idx_vreg_pkgs_maven_cache_entries_on_relative_path_trigram ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_entr_relative_path_idx2;
-
-ALTER INDEX idx_vreg_pkgs_maven_cache_entries_on_relative_path_trigram ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_entr_relative_path_idx3;
-
-ALTER INDEX idx_vreg_pkgs_maven_cache_entries_on_relative_path_trigram ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_entr_relative_path_idx4;
-
-ALTER INDEX idx_vreg_pkgs_maven_cache_entries_on_relative_path_trigram ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_entr_relative_path_idx5;
-
-ALTER INDEX idx_vreg_pkgs_maven_cache_entries_on_relative_path_trigram ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_entr_relative_path_idx6;
-
-ALTER INDEX idx_vreg_pkgs_maven_cache_entries_on_relative_path_trigram ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_entr_relative_path_idx7;
-
-ALTER INDEX idx_vreg_pkgs_maven_cache_entries_on_relative_path_trigram ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_entr_relative_path_idx8;
-
-ALTER INDEX idx_vreg_pkgs_maven_cache_entries_on_relative_path_trigram ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_entr_relative_path_idx9;
-
-ALTER INDEX idx_vreg_pkgs_maven_cache_entries_on_relative_path_trigram ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_entri_relative_path_idx;
-
-ALTER INDEX virtual_registries_packages_maven_cache_entries_pkey ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_00_pkey;
-
-ALTER INDEX virtual_registries_packages_maven_cache_entries_pkey ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_01_pkey;
-
-ALTER INDEX virtual_registries_packages_maven_cache_entries_pkey ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_02_pkey;
-
-ALTER INDEX virtual_registries_packages_maven_cache_entries_pkey ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_03_pkey;
-
-ALTER INDEX virtual_registries_packages_maven_cache_entries_pkey ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_04_pkey;
-
-ALTER INDEX virtual_registries_packages_maven_cache_entries_pkey ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_05_pkey;
-
-ALTER INDEX virtual_registries_packages_maven_cache_entries_pkey ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_06_pkey;
-
-ALTER INDEX virtual_registries_packages_maven_cache_entries_pkey ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_07_pkey;
-
-ALTER INDEX virtual_registries_packages_maven_cache_entries_pkey ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_08_pkey;
-
-ALTER INDEX virtual_registries_packages_maven_cache_entries_pkey ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_09_pkey;
-
-ALTER INDEX virtual_registries_packages_maven_cache_entries_pkey ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_10_pkey;
-
-ALTER INDEX virtual_registries_packages_maven_cache_entries_pkey ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_11_pkey;
-
-ALTER INDEX virtual_registries_packages_maven_cache_entries_pkey ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_12_pkey;
-
-ALTER INDEX virtual_registries_packages_maven_cache_entries_pkey ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_13_pkey;
-
-ALTER INDEX virtual_registries_packages_maven_cache_entries_pkey ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_14_pkey;
-
-ALTER INDEX virtual_registries_packages_maven_cache_entries_pkey ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_entries_15_pkey;
 
 ALTER INDEX idx_vreg_pkgs_maven_cache_local_entries_on_package_file_id ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_l_package_file_id_idx10;
 
@@ -54851,8 +57424,6 @@ ALTER INDEX idx_vreg_pkgs_mvn_cache_remote_entries_upstream_id_and_status ATTACH
 ALTER INDEX idx_vreg_pkgs_mvn_cache_remote_entries_upstream_id_and_status ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_upstream_id_status_idx8;
 
 ALTER INDEX idx_vreg_pkgs_mvn_cache_remote_entries_upstream_id_and_status ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_cache_upstream_id_status_idx9;
-
-ALTER INDEX idx_vregs_pkgs_mvn_cache_entries_on_pending_upt_id_relpath ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_maven_upstream_id_relative_path_idx;
 
 ALTER INDEX i_uniq_v_pkgs_npm_cache_rem_entrs_on_rel_path_obj_key_group_id ATTACH PARTITION gitlab_partitions_static.virtual_registries_packages_n_relative_path_object_storage__idx;
 
@@ -55656,9 +58227,9 @@ ALTER INDEX index_uploads_9ba88c4165_on_uploader_and_path ATTACH PARTITION vulne
 
 CREATE TRIGGER ai_active_context_connections_loose_fk_trigger AFTER DELETE ON ai_active_context_connections REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records();
 
-CREATE TRIGGER ai_conversation_threads_loose_fk_trigger AFTER DELETE ON ai_conversation_threads REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records();
+CREATE TRIGGER ai_conversation_threads_loose_fk_trigger AFTER DELETE ON ai_conversation_threads REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records('[{"table":"loose_foreign_keys_organization_deleted_records","column":"organization_id","source":"organization_id"}]');
 
-CREATE TRIGGER approval_policy_rules_loose_fk_trigger AFTER DELETE ON approval_policy_rules REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records();
+CREATE TRIGGER approval_policy_rules_loose_fk_trigger AFTER DELETE ON approval_policy_rules REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records('[{"table":"loose_foreign_keys_project_deleted_records","column":"project_id","source":"security_policy_management_project_id"}]');
 
 CREATE TRIGGER ascp_scans_loose_fk_trigger AFTER DELETE ON ascp_scans REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records();
 
@@ -55692,9 +58263,9 @@ CREATE TRIGGER assign_p_knowledge_graph_code_indexing_tasks_id_trigger BEFORE IN
 
 CREATE TRIGGER assign_zoekt_tasks_id_trigger BEFORE INSERT ON zoekt_tasks FOR EACH ROW EXECUTE FUNCTION assign_zoekt_tasks_id_value();
 
-CREATE TRIGGER chat_names_loose_fk_trigger AFTER DELETE ON chat_names REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records();
+CREATE TRIGGER chat_names_loose_fk_trigger AFTER DELETE ON chat_names REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records('[{"table":"loose_foreign_keys_user_deleted_records","column":"user_id","source":"user_id"}]');
 
-CREATE TRIGGER ci_pipeline_artifacts_loose_fk_trigger AFTER DELETE ON ci_pipeline_artifacts REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records();
+CREATE TRIGGER ci_pipeline_artifacts_loose_fk_trigger AFTER DELETE ON ci_pipeline_artifacts REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records('[{"table":"loose_foreign_keys_project_deleted_records","column":"project_id","source":"project_id"}]');
 
 CREATE TRIGGER ci_runner_machines_loose_fk_trigger AFTER DELETE ON ci_runner_machines REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records_override_table('ci_runner_machines');
 
@@ -55704,19 +58275,19 @@ ALTER TABLE ci_runner_taggings ENABLE ALWAYS TRIGGER ci_runner_taggings_heal_tag
 
 CREATE TRIGGER ci_runners_loose_fk_trigger AFTER DELETE ON ci_runners REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records_override_table('ci_runners');
 
-CREATE TRIGGER ci_secure_files_loose_fk_trigger AFTER DELETE ON ci_secure_files REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records();
+CREATE TRIGGER ci_secure_files_loose_fk_trigger AFTER DELETE ON ci_secure_files REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records('[{"table":"loose_foreign_keys_project_deleted_records","column":"project_id","source":"project_id"}]');
 
-CREATE TRIGGER ci_triggers_loose_fk_trigger AFTER DELETE ON ci_triggers REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records();
+CREATE TRIGGER ci_triggers_loose_fk_trigger AFTER DELETE ON ci_triggers REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records('[{"table":"loose_foreign_keys_project_deleted_records","column":"project_id","source":"project_id"}]');
 
-CREATE TRIGGER cluster_agents_loose_fk_trigger AFTER DELETE ON cluster_agents REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records();
+CREATE TRIGGER cluster_agents_loose_fk_trigger AFTER DELETE ON cluster_agents REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records('[{"table":"loose_foreign_keys_project_deleted_records","column":"project_id","source":"project_id"}]');
 
-CREATE TRIGGER clusters_loose_fk_trigger AFTER DELETE ON clusters REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records();
+CREATE TRIGGER clusters_loose_fk_trigger AFTER DELETE ON clusters REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records('[{"table":"loose_foreign_keys_project_deleted_records","column":"project_id","source":"project_id"},{"table":"loose_foreign_keys_namespace_deleted_records","column":"namespace_id","source":"group_id"},{"table":"loose_foreign_keys_organization_deleted_records","column":"organization_id","source":"organization_id"}]');
 
 CREATE TRIGGER custom_dashboard_search_vector_trigger AFTER INSERT OR UPDATE OF name, description ON custom_dashboards FOR EACH ROW EXECUTE FUNCTION custom_dashboard_search_vector_update();
 
-CREATE TRIGGER dependency_proxy_blobs_loose_fk_trigger AFTER DELETE ON dependency_proxy_blobs REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records();
+CREATE TRIGGER dependency_proxy_blobs_loose_fk_trigger AFTER DELETE ON dependency_proxy_blobs REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records('[{"table":"loose_foreign_keys_namespace_deleted_records","column":"namespace_id","source":"group_id"}]');
 
-CREATE TRIGGER duo_workflows_workflows_loose_fk_trigger AFTER DELETE ON duo_workflows_workflows REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records();
+CREATE TRIGGER duo_workflows_workflows_loose_fk_trigger AFTER DELETE ON duo_workflows_workflows REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records('[{"table":"loose_foreign_keys_project_deleted_records","column":"project_id","source":"project_id"},{"table":"loose_foreign_keys_namespace_deleted_records","column":"namespace_id","source":"namespace_id"}]');
 
 CREATE TRIGGER enqueue_gsm_deprovision_task_after_delete AFTER DELETE ON group_secrets_managers FOR EACH ROW EXECUTE FUNCTION enqueue_gsm_deprovision_task();
 
@@ -55730,7 +58301,7 @@ CREATE TRIGGER instance_type_ci_runner_machines_loose_fk_trigger AFTER DELETE ON
 
 CREATE TRIGGER instance_type_ci_runners_loose_fk_trigger AFTER DELETE ON instance_type_ci_runners REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records_override_table('ci_runners');
 
-CREATE TRIGGER issues_loose_fk_trigger AFTER DELETE ON issues REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records();
+CREATE TRIGGER issues_loose_fk_trigger AFTER DELETE ON issues REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records('[{"table":"loose_foreign_keys_namespace_deleted_records","column":"namespace_id","source":"namespace_id"}]');
 
 CREATE TRIGGER lfs_objects_loose_fk_trigger AFTER DELETE ON lfs_objects REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records();
 
@@ -55740,7 +58311,7 @@ CREATE TRIGGER merge_request_diffs_sync_bytea_sha_on_insert BEFORE INSERT ON mer
 
 CREATE TRIGGER merge_request_diffs_sync_bytea_sha_on_update BEFORE UPDATE OF base_commit_sha, base_commit_sha_bytea, start_commit_sha, start_commit_sha_bytea, head_commit_sha, head_commit_sha_bytea ON merge_request_diffs FOR EACH ROW EXECUTE FUNCTION merge_request_diffs_sync_bytea_sha_on_update();
 
-CREATE TRIGGER merge_requests_loose_fk_trigger AFTER DELETE ON merge_requests REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records();
+CREATE TRIGGER merge_requests_loose_fk_trigger AFTER DELETE ON merge_requests REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records('[{"table":"loose_foreign_keys_project_deleted_records","column":"project_id","source":"target_project_id"}]');
 
 CREATE TRIGGER namespaces_loose_fk_trigger AFTER DELETE ON namespaces REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records();
 
@@ -55750,41 +58321,43 @@ CREATE TRIGGER nullify_merge_request_metrics_build_data_on_update BEFORE UPDATE 
 
 CREATE TRIGGER organizations_loose_fk_trigger AFTER DELETE ON organizations REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records();
 
-CREATE TRIGGER p_ai_active_context_code_enabled_namespaces_loose_fk_trigger AFTER DELETE ON p_ai_active_context_code_enabled_namespaces REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records();
+CREATE TRIGGER p_ai_active_context_code_enabled_namespaces_loose_fk_trigger AFTER DELETE ON p_ai_active_context_code_enabled_namespaces REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records_override_table('p_ai_active_context_code_enabled_namespaces', '[{"table":"loose_foreign_keys_namespace_deleted_records","column":"namespace_id","source":"namespace_id"}]');
 
 CREATE TRIGGER p_ci_builds_loose_fk_trigger AFTER DELETE ON p_ci_builds REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records_override_table('p_ci_builds');
 
 CREATE TRIGGER p_ci_pipelines_loose_fk_trigger AFTER DELETE ON p_ci_pipelines REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records_override_table('p_ci_pipelines');
 
-CREATE TRIGGER p_ci_workloads_loose_fk_trigger AFTER DELETE ON p_ci_workloads REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records_override_table('p_ci_workloads');
+CREATE TRIGGER p_ci_workloads_loose_fk_trigger AFTER DELETE ON p_ci_workloads REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records_override_table('p_ci_workloads', '[{"table":"loose_foreign_keys_project_deleted_records","column":"project_id","source":"project_id"}]');
 
-CREATE TRIGGER packages_debian_project_component_files_loose_fk_trigger AFTER DELETE ON packages_debian_project_component_files REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records();
+CREATE TRIGGER packages_debian_project_component_files_loose_fk_trigger AFTER DELETE ON packages_debian_project_component_files REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records('[{"table":"loose_foreign_keys_project_deleted_records","column":"project_id","source":"project_id"}]');
 
-CREATE TRIGGER packages_nuget_symbols_loose_fk_trigger AFTER DELETE ON packages_nuget_symbols REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records();
+CREATE TRIGGER packages_nuget_symbols_loose_fk_trigger AFTER DELETE ON packages_nuget_symbols REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records('[{"table":"loose_foreign_keys_project_deleted_records","column":"project_id","source":"project_id"}]');
 
-CREATE TRIGGER packages_package_files_loose_fk_trigger AFTER DELETE ON packages_package_files REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records();
+CREATE TRIGGER packages_package_files_loose_fk_trigger AFTER DELETE ON packages_package_files REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records('[{"table":"loose_foreign_keys_project_deleted_records","column":"project_id","source":"project_id"}]');
 
 CREATE TRIGGER plans_loose_fk_trigger AFTER DELETE ON plans REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records();
 
-CREATE TRIGGER pool_repositories_loose_fk_trigger AFTER DELETE ON pool_repositories REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records();
+CREATE TRIGGER pool_repositories_loose_fk_trigger AFTER DELETE ON pool_repositories REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records('[{"table":"loose_foreign_keys_organization_deleted_records","column":"organization_id","source":"organization_id"}]');
 
 CREATE TRIGGER prevent_custom_work_item_type_deletion_if_referenced BEFORE DELETE ON work_item_custom_types FOR EACH ROW EXECUTE FUNCTION work_item_custom_types_integrity_children_check();
 
 CREATE TRIGGER prevent_delete_of_default_organization_before_destroy BEFORE DELETE ON organizations FOR EACH ROW EXECUTE FUNCTION prevent_delete_of_default_organization();
 
-CREATE TRIGGER project_repositories_loose_fk_trigger AFTER DELETE ON project_repositories REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records();
+CREATE TRIGGER prevent_delete_of_home_organization_user_before_destroy BEFORE DELETE OR UPDATE OF organization_id, user_id ON organization_users FOR EACH ROW EXECUTE FUNCTION prevent_delete_of_home_organization_user();
+
+CREATE TRIGGER project_repositories_loose_fk_trigger AFTER DELETE ON project_repositories REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records('[{"table":"loose_foreign_keys_project_deleted_records","column":"project_id","source":"project_id"}]');
 
 CREATE TRIGGER project_type_ci_runner_machines_loose_fk_trigger AFTER DELETE ON project_type_ci_runner_machines REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records_override_table('ci_runner_machines');
 
 CREATE TRIGGER project_type_ci_runners_loose_fk_trigger AFTER DELETE ON project_type_ci_runners REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records_override_table('ci_runners');
 
-CREATE TRIGGER project_wiki_repositories_loose_fk_trigger AFTER DELETE ON project_wiki_repositories REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records();
+CREATE TRIGGER project_wiki_repositories_loose_fk_trigger AFTER DELETE ON project_wiki_repositories REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records('[{"table":"loose_foreign_keys_project_deleted_records","column":"project_id","source":"project_id"}]');
 
 CREATE TRIGGER projects_loose_fk_trigger AFTER DELETE ON projects REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records();
 
-CREATE TRIGGER push_rules_loose_fk_trigger AFTER DELETE ON push_rules REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records();
+CREATE TRIGGER push_rules_loose_fk_trigger AFTER DELETE ON push_rules REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records('[{"table":"loose_foreign_keys_project_deleted_records","column":"project_id","source":"project_id"}]');
 
-CREATE TRIGGER security_policies_loose_fk_trigger AFTER DELETE ON security_policies REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records();
+CREATE TRIGGER security_policies_loose_fk_trigger AFTER DELETE ON security_policies REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records('[{"table":"loose_foreign_keys_project_deleted_records","column":"project_id","source":"security_policy_management_project_id"}]');
 
 CREATE TRIGGER set_namespace_for_system_note_metadata_on_insert BEFORE INSERT ON system_note_metadata FOR EACH ROW EXECUTE FUNCTION sync_sharding_key_with_notes_table();
 
@@ -55800,7 +58373,7 @@ CREATE TRIGGER set_user_id_for_gpg_key_subkeys_on_insert_and_update BEFORE INSER
 
 CREATE TRIGGER shards_loose_fk_trigger AFTER DELETE ON shards REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records();
 
-CREATE TRIGGER slsa_attestations_loose_fk_trigger AFTER DELETE ON slsa_attestations REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records();
+CREATE TRIGGER slsa_attestations_loose_fk_trigger AFTER DELETE ON slsa_attestations REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records('[{"table":"loose_foreign_keys_project_deleted_records","column":"project_id","source":"project_id"}]');
 
 CREATE TRIGGER sync_project_authorizations_to_migration AFTER INSERT OR DELETE OR UPDATE ON project_authorizations FOR EACH ROW EXECUTE FUNCTION sync_project_authorizations_to_migration_table();
 
@@ -55808,11 +58381,9 @@ CREATE TRIGGER table_sync_trigger_57c8465cd7_delete AFTER DELETE ON merge_reques
 
 CREATE TRIGGER table_sync_trigger_57c8465cd7_insert AFTER INSERT ON merge_request_diff_commits REFERENCING NEW TABLE AS new_table FOR EACH STATEMENT EXECUTE FUNCTION table_sync_function_0992e728d3_insert();
 
-CREATE TRIGGER table_sync_trigger_cd362c20e2 AFTER INSERT OR DELETE OR UPDATE ON merge_request_diff_files FOR EACH ROW EXECUTE FUNCTION table_sync_function_3f39f64fc3();
-
 CREATE TRIGGER tags_loose_fk_trigger AFTER DELETE ON tags REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records();
 
-CREATE TRIGGER terraform_state_versions_loose_fk_trigger AFTER DELETE ON terraform_state_versions REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records();
+CREATE TRIGGER terraform_state_versions_loose_fk_trigger AFTER DELETE ON terraform_state_versions REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records('[{"table":"loose_foreign_keys_project_deleted_records","column":"project_id","source":"project_id"}]');
 
 CREATE TRIGGER trigger_009314eae986 BEFORE INSERT OR UPDATE ON protected_branch_push_access_levels FOR EACH ROW EXECUTE FUNCTION trigger_009314eae986();
 
@@ -56088,6 +58659,8 @@ CREATE TRIGGER trigger_7e2eed79e46e BEFORE INSERT OR UPDATE ON abuse_reports FOR
 
 CREATE TRIGGER trigger_80578cfbdaf9 BEFORE INSERT OR UPDATE ON push_event_payloads FOR EACH ROW EXECUTE FUNCTION trigger_80578cfbdaf9();
 
+CREATE TRIGGER trigger_817aa51bc4f2 BEFORE UPDATE ON notes FOR EACH ROW WHEN (((new.namespace_id IS NOT NULL) AND (new.project_id IS NOT NULL))) EXECUTE FUNCTION repair_dual_sharding_key_on_notes();
+
 CREATE TRIGGER trigger_81b4c93e7133 BEFORE INSERT OR UPDATE ON pages_deployment_states FOR EACH ROW EXECUTE FUNCTION trigger_81b4c93e7133();
 
 CREATE TRIGGER trigger_81b53b626109 BEFORE INSERT OR UPDATE ON packages_debian_file_metadata FOR EACH ROW EXECUTE FUNCTION trigger_81b53b626109();
@@ -56138,6 +58711,8 @@ CREATE TRIGGER trigger_951ac22c24d7 BEFORE INSERT OR UPDATE ON required_code_own
 
 CREATE TRIGGER trigger_96298f7da5d3 BEFORE INSERT OR UPDATE ON protected_branch_unprotect_access_levels FOR EACH ROW EXECUTE FUNCTION trigger_96298f7da5d3();
 
+CREATE TRIGGER trigger_965022e69ca9 BEFORE INSERT OR UPDATE ON bulk_import_export_upload_upload_states FOR EACH ROW EXECUTE FUNCTION trigger_965022e69ca9();
+
 CREATE TRIGGER trigger_9699ea03bb37 BEFORE INSERT OR UPDATE ON related_epic_links FOR EACH ROW EXECUTE FUNCTION trigger_9699ea03bb37();
 
 CREATE TRIGGER trigger_96a76ee9f147 BEFORE INSERT OR UPDATE ON design_management_versions FOR EACH ROW EXECUTE FUNCTION trigger_96a76ee9f147();
@@ -56182,6 +58757,34 @@ CREATE TRIGGER trigger_ad05b7ebe49b BEFORE INSERT OR UPDATE ON deployment_cluste
 
 CREATE TRIGGER trigger_af3f17817e4d BEFORE INSERT OR UPDATE ON protected_tag_create_access_levels FOR EACH ROW EXECUTE FUNCTION trigger_af3f17817e4d();
 
+CREATE TRIGGER trigger_authz_refresh_on_group_group_links_delete AFTER DELETE ON group_group_links REFERENCING OLD TABLE AS changed_rows FOR EACH STATEMENT EXECUTE FUNCTION authz_refresh_on_group_group_links_delete();
+
+CREATE TRIGGER trigger_authz_refresh_on_group_group_links_insert AFTER INSERT ON group_group_links REFERENCING NEW TABLE AS changed_rows FOR EACH STATEMENT EXECUTE FUNCTION authz_refresh_on_group_group_links_insert();
+
+CREATE TRIGGER trigger_authz_refresh_on_group_group_links_update AFTER UPDATE ON group_group_links FOR EACH ROW WHEN (((old.shared_group_id IS DISTINCT FROM new.shared_group_id) OR (old.shared_with_group_id IS DISTINCT FROM new.shared_with_group_id) OR (old.group_access IS DISTINCT FROM new.group_access))) EXECUTE FUNCTION authz_refresh_on_group_group_links_update();
+
+CREATE TRIGGER trigger_authz_refresh_on_members_delete AFTER DELETE ON members REFERENCING OLD TABLE AS changed_rows FOR EACH STATEMENT EXECUTE FUNCTION authz_refresh_on_members_delete();
+
+CREATE TRIGGER trigger_authz_refresh_on_members_insert AFTER INSERT ON members REFERENCING NEW TABLE AS changed_rows FOR EACH STATEMENT EXECUTE FUNCTION authz_refresh_on_members_statement();
+
+CREATE TRIGGER trigger_authz_refresh_on_members_update AFTER UPDATE ON members FOR EACH ROW WHEN (((old.user_id IS DISTINCT FROM new.user_id) OR (old.source_id IS DISTINCT FROM new.source_id) OR ((old.source_type)::text IS DISTINCT FROM (new.source_type)::text) OR (old.access_level IS DISTINCT FROM new.access_level) OR (old.state IS DISTINCT FROM new.state) OR (old.requested_at IS DISTINCT FROM new.requested_at))) EXECUTE FUNCTION authz_refresh_on_members_update();
+
+CREATE TRIGGER trigger_authz_refresh_on_namespaces_share_lock_update AFTER UPDATE ON namespaces FOR EACH ROW WHEN (((((new.type)::text = 'Group'::text) OR ((new.type)::text = 'User'::text)) AND (old.share_with_group_lock IS DISTINCT FROM new.share_with_group_lock))) EXECUTE FUNCTION authz_refresh_on_namespaces_share_lock();
+
+CREATE TRIGGER trigger_authz_refresh_on_namespaces_subtree_update AFTER UPDATE ON namespaces FOR EACH ROW WHEN (((((new.type)::text = 'Group'::text) AND (old.parent_id IS DISTINCT FROM new.parent_id)) OR (((new.type)::text = 'User'::text) AND (old.owner_id IS DISTINCT FROM new.owner_id)))) EXECUTE FUNCTION authz_refresh_on_namespaces_subtree();
+
+CREATE TRIGGER trigger_authz_refresh_on_project_group_links_delete AFTER DELETE ON project_group_links REFERENCING OLD TABLE AS changed_rows FOR EACH STATEMENT EXECUTE FUNCTION authz_refresh_on_project_group_links_statement();
+
+CREATE TRIGGER trigger_authz_refresh_on_project_group_links_insert AFTER INSERT ON project_group_links REFERENCING NEW TABLE AS changed_rows FOR EACH STATEMENT EXECUTE FUNCTION authz_refresh_on_project_group_links_statement();
+
+CREATE TRIGGER trigger_authz_refresh_on_project_group_links_update AFTER UPDATE ON project_group_links FOR EACH ROW WHEN (((old.project_id IS DISTINCT FROM new.project_id) OR (old.group_id IS DISTINCT FROM new.group_id) OR (old.group_access IS DISTINCT FROM new.group_access))) EXECUTE FUNCTION authz_refresh_on_project_group_links_update();
+
+CREATE TRIGGER trigger_authz_refresh_on_projects_insert AFTER INSERT ON projects REFERENCING NEW TABLE AS changed_rows FOR EACH STATEMENT EXECUTE FUNCTION authz_refresh_on_projects_insert();
+
+CREATE TRIGGER trigger_authz_refresh_on_projects_update AFTER UPDATE ON projects FOR EACH ROW WHEN ((old.namespace_id IS DISTINCT FROM new.namespace_id)) EXECUTE FUNCTION authz_refresh_on_projects_update();
+
+CREATE TRIGGER trigger_authz_refresh_on_users_activated AFTER UPDATE ON users FOR EACH ROW WHEN ((((new.state)::text = 'active'::text) AND ((old.state)::text IS DISTINCT FROM 'active'::text))) EXECUTE FUNCTION authz_refresh_on_users_activated();
+
 CREATE TRIGGER trigger_b046dd50c711 BEFORE INSERT OR UPDATE ON incident_management_oncall_rotations FOR EACH ROW EXECUTE FUNCTION trigger_b046dd50c711();
 
 CREATE TRIGGER trigger_b04dea279493 BEFORE INSERT OR UPDATE ON project_topic_upload_states FOR EACH ROW EXECUTE FUNCTION trigger_b04dea279493();
@@ -56193,6 +58796,8 @@ CREATE TRIGGER trigger_b2612138515d BEFORE INSERT OR UPDATE ON project_relation_
 CREATE TRIGGER trigger_b4520c29ea74 BEFORE INSERT OR UPDATE ON approval_merge_request_rule_sources FOR EACH ROW EXECUTE FUNCTION trigger_b4520c29ea74();
 
 CREATE TRIGGER trigger_b56b0ea1c259 BEFORE INSERT OR UPDATE ON design_management_action_upload_states FOR EACH ROW EXECUTE FUNCTION trigger_b56b0ea1c259();
+
+CREATE TRIGGER trigger_b5790969cf65 BEFORE INSERT OR UPDATE ON duo_workflows_session_file_states FOR EACH ROW EXECUTE FUNCTION trigger_b5790969cf65();
 
 CREATE TRIGGER trigger_b75e5731e305 BEFORE INSERT OR UPDATE ON dast_profiles_pipelines FOR EACH ROW EXECUTE FUNCTION trigger_b75e5731e305();
 
@@ -56206,7 +58811,11 @@ CREATE TRIGGER trigger_bulk_import_batch_trackers_sharding_key BEFORE INSERT OR 
 
 CREATE TRIGGER trigger_bulk_import_trackers_sharding_key BEFORE INSERT OR UPDATE ON bulk_import_trackers FOR EACH ROW EXECUTE FUNCTION bulk_import_trackers_sharding_key();
 
+CREATE TRIGGER trigger_c0cb869a9f81 BEFORE INSERT OR UPDATE ON abuse_report_upload_states FOR EACH ROW EXECUTE FUNCTION trigger_c0cb869a9f81();
+
 CREATE TRIGGER trigger_c17a166692a2 BEFORE INSERT OR UPDATE ON audit_events_streaming_headers FOR EACH ROW EXECUTE FUNCTION trigger_c17a166692a2();
+
+CREATE TRIGGER trigger_c23607f75851 BEFORE INSERT OR UPDATE ON duo_workflows_session_file_states FOR EACH ROW EXECUTE FUNCTION trigger_c23607f75851();
 
 CREATE TRIGGER trigger_c24a252f7b04 BEFORE INSERT OR UPDATE ON design_management_action_uploads FOR EACH ROW EXECUTE FUNCTION trigger_c24a252f7b04();
 
@@ -56286,6 +58895,10 @@ CREATE TRIGGER trigger_decac6b7c511 BEFORE INSERT OR UPDATE ON snippet_repositor
 
 CREATE TRIGGER trigger_delete_orphaned_granular_scopes AFTER DELETE ON personal_access_token_granular_scopes FOR EACH ROW EXECUTE FUNCTION delete_orphaned_granular_scopes();
 
+CREATE TRIGGER trigger_delete_orphaned_granular_scopes_for_oauth_apps AFTER DELETE ON oauth_application_granular_scopes FOR EACH ROW EXECUTE FUNCTION delete_orphaned_granular_scopes();
+
+CREATE TRIGGER trigger_delete_orphaned_granular_scopes_for_oauth_grants AFTER DELETE ON oauth_consent_grant_granular_scopes FOR EACH ROW EXECUTE FUNCTION delete_orphaned_granular_scopes();
+
 CREATE TRIGGER trigger_delete_project_namespace_on_project_delete AFTER DELETE ON projects FOR EACH ROW WHEN ((old.project_namespace_id IS NOT NULL)) EXECUTE FUNCTION delete_associated_project_namespace();
 
 CREATE TRIGGER trigger_dfad97659d5f BEFORE INSERT OR UPDATE ON issuable_severities FOR EACH ROW EXECUTE FUNCTION trigger_dfad97659d5f();
@@ -56364,7 +58977,11 @@ CREATE TRIGGER trigger_jira_tracker_data_sharding_key_on_insert BEFORE INSERT ON
 
 CREATE TRIGGER trigger_mark_geo_ci_job_artifact_summary_dirty AFTER INSERT OR DELETE OR UPDATE OF verification_state ON ci_job_artifact_states FOR EACH ROW EXECUTE FUNCTION mark_geo_ci_job_artifact_verification_summary_dirty();
 
+CREATE TRIGGER trigger_namespaces_organization_id_on_update AFTER UPDATE ON namespaces FOR EACH ROW WHEN ((old.organization_id IS DISTINCT FROM new.organization_id)) EXECUTE FUNCTION insert_namespaces_sync_event();
+
 CREATE TRIGGER trigger_namespaces_traversal_ids_on_update AFTER UPDATE ON namespaces FOR EACH ROW WHEN ((old.traversal_ids IS DISTINCT FROM new.traversal_ids)) EXECUTE FUNCTION insert_namespaces_sync_event();
+
+CREATE TRIGGER trigger_projects_organization_id_on_update AFTER UPDATE ON projects FOR EACH ROW WHEN ((old.organization_id IS DISTINCT FROM new.organization_id)) EXECUTE FUNCTION insert_projects_sync_event();
 
 CREATE TRIGGER trigger_projects_parent_id_on_insert AFTER INSERT ON projects FOR EACH ROW EXECUTE FUNCTION insert_projects_sync_event();
 
@@ -56372,13 +58989,17 @@ CREATE TRIGGER trigger_projects_parent_id_on_update AFTER UPDATE ON projects FOR
 
 CREATE TRIGGER trigger_sync_issues_dates_with_work_item_dates_sources AFTER INSERT OR UPDATE OF start_date, due_date ON work_item_dates_sources FOR EACH ROW EXECUTE FUNCTION sync_issues_dates_with_work_item_dates_sources();
 
+CREATE TRIGGER trigger_sync_ldap_admin_role_links_admin_role_id BEFORE INSERT OR UPDATE OF member_role_id ON ldap_admin_role_links FOR EACH ROW EXECUTE FUNCTION sync_ldap_admin_role_links_admin_role_id();
+
+CREATE TRIGGER trigger_sync_member_roles_to_admin_roles AFTER INSERT OR DELETE OR UPDATE ON member_roles FOR EACH ROW EXECUTE FUNCTION sync_member_roles_to_admin_roles();
+
 CREATE TRIGGER trigger_sync_packages_composer_with_composer_metadata AFTER INSERT OR UPDATE ON packages_composer_metadata FOR EACH ROW EXECUTE FUNCTION sync_packages_composer_with_composer_metadata();
 
 CREATE TRIGGER trigger_sync_packages_composer_with_packages AFTER INSERT OR DELETE OR UPDATE ON packages_packages FOR EACH ROW EXECUTE FUNCTION sync_packages_composer_with_packages();
 
 CREATE TRIGGER trigger_sync_redirect_routes_namespace_id BEFORE INSERT OR UPDATE ON redirect_routes FOR EACH ROW WHEN ((new.namespace_id IS NULL)) EXECUTE FUNCTION sync_redirect_routes_namespace_id();
 
-CREATE TRIGGER trigger_sync_work_item_positions_from_issues AFTER INSERT OR UPDATE OF relative_position, namespace_id ON issues FOR EACH ROW EXECUTE FUNCTION sync_work_item_positions_from_issues();
+CREATE TRIGGER trigger_sync_user_member_roles_to_user_admin_roles AFTER INSERT OR DELETE OR UPDATE ON user_member_roles FOR EACH ROW EXECUTE FUNCTION sync_user_member_roles_to_user_admin_roles();
 
 CREATE TRIGGER trigger_sync_work_item_transitions_from_issues AFTER INSERT OR UPDATE OF moved_to_id, duplicated_to_id, promoted_to_epic_id, namespace_id ON issues FOR EACH ROW EXECUTE FUNCTION sync_work_item_transitions_from_issues();
 
@@ -56402,8 +59023,6 @@ CREATE TRIGGER trigger_update_vulnerability_reads_on_vulnerability_update AFTER 
 
 CREATE TRIGGER trigger_web_hook_logs_daily_assign_sharding_keys BEFORE INSERT OR UPDATE ON web_hook_logs_daily FOR EACH ROW EXECUTE FUNCTION trigger_web_hook_logs_daily_assign_sharding_keys();
 
-CREATE TRIGGER uploads_loose_fk_trigger AFTER DELETE ON uploads REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records_override_table('uploads');
-
 CREATE TRIGGER users_loose_fk_trigger AFTER DELETE ON users REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records();
 
 CREATE TRIGGER validate_work_item_type_on_insert_or_update_custom_fields BEFORE INSERT OR UPDATE OF work_item_type_id ON work_item_type_custom_fields FOR EACH ROW EXECUTE FUNCTION validate_work_item_type_id_is_valid();
@@ -56420,18 +59039,21 @@ CREATE TRIGGER validate_work_item_type_on_insert_or_update_type_visibility_def B
 
 CREATE TRIGGER validate_work_item_type_on_insert_or_update_work_item_user_pref BEFORE INSERT OR UPDATE OF work_item_type_id ON work_item_type_user_preferences FOR EACH ROW EXECUTE FUNCTION validate_work_item_type_id_is_valid();
 
-CREATE TRIGGER virtual_registries_container_upstreams_loose_fk_trigger AFTER DELETE ON virtual_registries_container_upstreams REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records();
+CREATE TRIGGER virtual_registries_container_upstreams_loose_fk_trigger AFTER DELETE ON virtual_registries_container_upstreams REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records('[{"table":"loose_foreign_keys_namespace_deleted_records","column":"namespace_id","source":"group_id"}]');
 
-CREATE TRIGGER virtual_registries_packages_maven_upstreams_loose_fk_trigger AFTER DELETE ON virtual_registries_packages_maven_upstreams REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records();
+CREATE TRIGGER virtual_registries_packages_maven_upstreams_loose_fk_trigger AFTER DELETE ON virtual_registries_packages_maven_upstreams REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records('[{"table":"loose_foreign_keys_namespace_deleted_records","column":"namespace_id","source":"group_id"}]');
 
-CREATE TRIGGER virtual_registries_packages_npm_upstreams_loose_fk_trigger AFTER DELETE ON virtual_registries_packages_npm_upstreams REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records();
+CREATE TRIGGER virtual_registries_packages_npm_upstreams_loose_fk_trigger AFTER DELETE ON virtual_registries_packages_npm_upstreams REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records('[{"table":"loose_foreign_keys_namespace_deleted_records","column":"namespace_id","source":"group_id"}]');
 
-CREATE TRIGGER vulnerabilities_loose_fk_trigger AFTER DELETE ON vulnerabilities REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records();
+CREATE TRIGGER vulnerabilities_loose_fk_trigger AFTER DELETE ON vulnerabilities REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records('[{"table":"loose_foreign_keys_project_deleted_records","column":"project_id","source":"project_id"}]');
 
-CREATE TRIGGER work_item_custom_types_loose_fk_trigger AFTER DELETE ON work_item_custom_types REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records();
+CREATE TRIGGER work_item_custom_types_loose_fk_trigger AFTER DELETE ON work_item_custom_types REFERENCING OLD TABLE AS old_table FOR EACH STATEMENT EXECUTE FUNCTION insert_into_loose_foreign_keys_deleted_records('[{"table":"loose_foreign_keys_namespace_deleted_records","column":"namespace_id","source":"namespace_id"},{"table":"loose_foreign_keys_organization_deleted_records","column":"organization_id","source":"organization_id"}]');
 
 ALTER TABLE ONLY ai_conversation_threads
     ADD CONSTRAINT fk_00234c7444 FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY packages_swift_metadata
+    ADD CONSTRAINT fk_003318e31b FOREIGN KEY (package_id) REFERENCES packages_packages(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY ai_active_context_collections
     ADD CONSTRAINT fk_008426fce1 FOREIGN KEY (connection_id) REFERENCES ai_active_context_connections(id) ON DELETE CASCADE;
@@ -56457,6 +59079,9 @@ ALTER TABLE ONLY epics
 ALTER TABLE ONLY ascp_component_dependencies
     ADD CONSTRAINT fk_01477aca8a FOREIGN KEY (component_id) REFERENCES ascp_components(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY namespace_ai_user_memories
+    ADD CONSTRAINT fk_0154edf7bf FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY activation_metrics
     ADD CONSTRAINT fk_0156a10bb0 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
 
@@ -56471,6 +59096,9 @@ ALTER TABLE ONLY ai_catalog_items
 
 ALTER TABLE ONLY work_item_transitions
     ADD CONSTRAINT fk_01ba2355cd FOREIGN KEY (promoted_to_epic_id) REFERENCES epics(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY oauth_application_granular_scopes
+    ADD CONSTRAINT fk_024fc4aa00 FOREIGN KEY (granular_scope_id) REFERENCES granular_scopes(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY agent_user_access_project_authorizations
     ADD CONSTRAINT fk_0250c0ad51 FOREIGN KEY (agent_id) REFERENCES cluster_agents(id) ON DELETE CASCADE;
@@ -56505,6 +59133,9 @@ ALTER TABLE ONLY work_item_type_custom_lifecycles
 ALTER TABLE ONLY work_item_type_custom_lifecycles
     ADD CONSTRAINT fk_0425cd8e8b FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY oauth_application_granular_scopes
+    ADD CONSTRAINT fk_0449ba4e98 FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY external_status_checks_protected_branches
     ADD CONSTRAINT fk_0480f2308c FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
@@ -56531,9 +59162,6 @@ ALTER TABLE ONLY issues
 
 ALTER TABLE ONLY ai_settings
     ADD CONSTRAINT fk_05f695565a FOREIGN KEY (amazon_q_oauth_application_id) REFERENCES oauth_applications(id) ON DELETE SET NULL;
-
-ALTER TABLE ONLY merge_requests
-    ADD CONSTRAINT fk_06067f5644 FOREIGN KEY (latest_merge_request_diff_id) REFERENCES merge_request_diffs(id) ON DELETE SET NULL;
 
 ALTER TABLE ONLY work_item_positions
     ADD CONSTRAINT fk_0626c1ce18 FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
@@ -56571,9 +59199,6 @@ ALTER TABLE ONLY merge_request_assignees
 ALTER TABLE ONLY observability_traces_issues_connections
     ADD CONSTRAINT fk_08c2664321 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY targeted_message_dismissals
-    ADD CONSTRAINT fk_08c30af7ff FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
-
 ALTER TABLE ONLY work_item_custom_lifecycle_statuses
     ADD CONSTRAINT fk_08e006a1a3 FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
 
@@ -56591,6 +59216,9 @@ ALTER TABLE ONLY merge_requests_approval_rules_groups
 
 ALTER TABLE ONLY catalog_resource_component_last_usages
     ADD CONSTRAINT fk_094c686785 FOREIGN KEY (component_project_id) REFERENCES projects(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY duo_workflows_workflow_activity_events
+    ADD CONSTRAINT fk_0a122feda2 FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY dast_sites
     ADD CONSTRAINT fk_0a57f2271b FOREIGN KEY (dast_site_validation_id) REFERENCES dast_site_validations(id) ON DELETE SET NULL;
@@ -56615,6 +59243,9 @@ ALTER TABLE ONLY approval_group_rules_protected_branches
 
 ALTER TABLE ONLY vulnerability_flip_guards
     ADD CONSTRAINT fk_0bbe7b420c FOREIGN KEY (vulnerability_finding_id) REFERENCES vulnerability_occurrences(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY workforce_units
+    ADD CONSTRAINT fk_0bbe82c17a FOREIGN KEY (group_id) REFERENCES namespaces(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY audit_events_amazon_s3_configurations
     ADD CONSTRAINT fk_0bcc22194d FOREIGN KEY (stream_destination_id) REFERENCES audit_events_group_external_streaming_destinations(id) ON DELETE SET NULL;
@@ -56643,6 +59274,9 @@ ALTER TABLE ONLY web_hooks
 ALTER TABLE ONLY lists
     ADD CONSTRAINT fk_0d3f677137 FOREIGN KEY (board_id) REFERENCES boards(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY workforce_hierarchy_sync_defects
+    ADD CONSTRAINT fk_0d57559ea3 FOREIGN KEY (group_id) REFERENCES namespaces(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY subscription_user_add_on_assignments
     ADD CONSTRAINT fk_0d89020c49 FOREIGN KEY (add_on_purchase_id) REFERENCES subscription_add_on_purchases(id) ON DELETE CASCADE;
 
@@ -56651,9 +59285,6 @@ ALTER TABLE ONLY vulnerability_detection_transitions
 
 ALTER TABLE ONLY approval_project_rules_users
     ADD CONSTRAINT fk_0dfcd9e339 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY merge_request_diff_files
-    ADD CONSTRAINT fk_0e3ba01603 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE NOT VALID;
 
 ALTER TABLE ONLY security_policy_project_links
     ADD CONSTRAINT fk_0eba4d5d71 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
@@ -56675,6 +59306,9 @@ ALTER TABLE ONLY project_relation_export_uploads
 
 ALTER TABLE ONLY approval_policy_merge_request_bypass_events
     ADD CONSTRAINT fk_0fae251483 FOREIGN KEY (security_policy_id) REFERENCES security_policies(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY import_sync_attachment_uploads
+    ADD CONSTRAINT fk_0fe6c00f49 FOREIGN KEY (import_sync_repository_id) REFERENCES import_sync_repositories(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY deployment_merge_requests
     ADD CONSTRAINT fk_10059fbe96 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
@@ -56748,6 +59382,9 @@ ALTER TABLE ONLY ldap_group_links
 ALTER TABLE ONLY ci_runner_namespaces
     ADD CONSTRAINT fk_14d16929fa FOREIGN KEY (runner_id) REFERENCES group_type_ci_runners(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY merge_request_agent_attributions
+    ADD CONSTRAINT fk_15047eae42 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY incident_management_timeline_event_tag_links
     ADD CONSTRAINT fk_152216ca4f FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
@@ -56759,6 +59396,9 @@ ALTER TABLE ONLY catalog_resource_versions
 
 ALTER TABLE ONLY merge_request_blocks
     ADD CONSTRAINT fk_1551efdd17 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY workforce_people
+    ADD CONSTRAINT fk_1565c05629 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL;
 
 ALTER TABLE ONLY ascp_security_contexts
     ADD CONSTRAINT fk_157154ac67 FOREIGN KEY (component_id) REFERENCES ascp_components(id) ON DELETE CASCADE;
@@ -56832,6 +59472,9 @@ ALTER TABLE ONLY virtual_registries_packages_maven_cache_remote_entry_states
 ALTER TABLE ONLY project_statistics
     ADD CONSTRAINT fk_198ad46fdc FOREIGN KEY (root_namespace_id) REFERENCES namespaces(id) ON DELETE SET NULL;
 
+ALTER TABLE ONLY workforce_people
+    ADD CONSTRAINT fk_19d5f9fea3 FOREIGN KEY (workforce_hierarchy_id) REFERENCES workforce_hierarchies(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY abuse_report_events
     ADD CONSTRAINT fk_1bb749b148 FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
 
@@ -56847,6 +59490,9 @@ ALTER TABLE ONLY project_topic_upload_states
 ALTER TABLE ONLY approval_policy_rule_project_links
     ADD CONSTRAINT fk_1c78796d52 FOREIGN KEY (approval_policy_rule_id) REFERENCES approval_policy_rules(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY ldap_admin_role_links
+    ADD CONSTRAINT fk_1c812cbdfa FOREIGN KEY (admin_role_id) REFERENCES admin_roles(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY ai_settings
     ADD CONSTRAINT fk_1ca0081d1a FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
 
@@ -56856,11 +59502,17 @@ ALTER TABLE ONLY spam_logs
 ALTER TABLE ONLY issue_links
     ADD CONSTRAINT fk_1cce06b868 FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY workforce_unit_memberships
+    ADD CONSTRAINT fk_1d185037d5 FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY agent_project_authorizations
     ADD CONSTRAINT fk_1d30bb4987 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY merge_requests_approval_rules_merge_requests
     ADD CONSTRAINT fk_1d49645a27 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY ai_group_oauth_app_disabled_users
+    ADD CONSTRAINT fk_1d677d56db FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY design_management_versions
     ADD CONSTRAINT fk_1dccb304f8 FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
@@ -56919,6 +59571,9 @@ ALTER TABLE ONLY sbom_occurrence_refs
 ALTER TABLE ONLY security_pipeline_execution_project_schedules
     ADD CONSTRAINT fk_21a3dca413 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY import_sync_attachment_uploads
+    ADD CONSTRAINT fk_21a875d832 FOREIGN KEY (upload_id) REFERENCES project_uploads(id) ON DELETE CASCADE;
+
 ALTER TABLE p_ci_build_trace_metadata
     ADD CONSTRAINT fk_21d25cac1a_p FOREIGN KEY (partition_id, trace_artifact_id) REFERENCES p_ci_job_artifacts(partition_id, id) ON UPDATE CASCADE ON DELETE CASCADE;
 
@@ -56937,8 +59592,14 @@ ALTER TABLE ONLY cluster_providers_aws
 ALTER TABLE ONLY users_star_projects
     ADD CONSTRAINT fk_22cd27ddfc FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY merge_request_code_owner_rule_syncs
+    ADD CONSTRAINT fk_22d5ab4f83 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY dependency_list_export_upload_states
     ADD CONSTRAINT fk_232fc50378 FOREIGN KEY (dependency_list_export_upload_id) REFERENCES dependency_list_export_uploads(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY import_sync_external_objects
+    ADD CONSTRAINT fk_23420d47c1 FOREIGN KEY (issue_id) REFERENCES issues(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY alert_management_alerts
     ADD CONSTRAINT fk_2358b75436 FOREIGN KEY (issue_id) REFERENCES issues(id) ON DELETE SET NULL;
@@ -56961,8 +59622,14 @@ ALTER TABLE ONLY audit_events_streaming_http_instance_namespace_filters
 ALTER TABLE ONLY zentao_tracker_data
     ADD CONSTRAINT fk_2417fd4262 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE NOT VALID;
 
+ALTER TABLE ONLY ai_model_boundaries
+    ADD CONSTRAINT fk_244088ef8d FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY custom_dashboards
     ADD CONSTRAINT fk_24479e649c FOREIGN KEY (created_by_id) REFERENCES users(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY workforce_unit_memberships
+    ADD CONSTRAINT fk_2459d6a5fd FOREIGN KEY (workforce_person_id) REFERENCES workforce_people(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY work_item_transitions
     ADD CONSTRAINT fk_247358ddff FOREIGN KEY (work_item_id) REFERENCES issues(id) ON DELETE CASCADE;
@@ -56972,6 +59639,9 @@ ALTER TABLE ONLY import_failures
 
 ALTER TABLE ONLY project_ci_cd_settings
     ADD CONSTRAINT fk_24c15d2f2e FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY work_item_decisions
+    ADD CONSTRAINT fk_24d05b7e66 FOREIGN KEY (resolving_note_id) REFERENCES notes(id) ON DELETE SET NULL;
 
 ALTER TABLE ONLY snippet_repository_storage_moves
     ADD CONSTRAINT fk_2522a20cfb FOREIGN KEY (snippet_project_id) REFERENCES projects(id) ON DELETE CASCADE;
@@ -56984,6 +59654,9 @@ ALTER TABLE ONLY security_pipeline_execution_policy_config_links
 
 ALTER TABLE ONLY agent_activity_events
     ADD CONSTRAINT fk_256c631779 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY work_item_decisions
+    ADD CONSTRAINT fk_257396b79c FOREIGN KEY (description_version_id) REFERENCES description_versions(id) ON DELETE SET NULL;
 
 ALTER TABLE ONLY user_group_member_roles
     ADD CONSTRAINT fk_257d7c48b8 FOREIGN KEY (member_role_id) REFERENCES member_roles(id) ON DELETE CASCADE;
@@ -57027,9 +59700,6 @@ ALTER TABLE ONLY resource_milestone_events
 ALTER TABLE ONLY project_group_links
     ADD CONSTRAINT fk_28a1244b01 FOREIGN KEY (group_id) REFERENCES namespaces(id) ON DELETE CASCADE NOT VALID;
 
-ALTER TABLE ONLY packages_helm_metadata_cache_states
-    ADD CONSTRAINT fk_2902beee34 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
-
 ALTER TABLE ONLY duo_workflows_workflow_work_items
     ADD CONSTRAINT fk_290dc77821 FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
 
@@ -57044,6 +59714,9 @@ ALTER TABLE ONLY system_access_group_microsoft_graph_access_tokens
 
 ALTER TABLE ONLY cd_rollout_environments
     ADD CONSTRAINT fk_295e6e178e FOREIGN KEY (environment_id) REFERENCES cd_environments(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY import_sync_repositories
+    ADD CONSTRAINT fk_29e9138408 FOREIGN KEY (connected_by_user_id) REFERENCES users(id) ON DELETE SET NULL;
 
 ALTER TABLE ONLY coverage_fuzzing_corpuses
     ADD CONSTRAINT fk_29f6f15f82 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
@@ -57068,6 +59741,9 @@ ALTER TABLE ONLY approval_group_rules
 
 ALTER TABLE ONLY board_labels
     ADD CONSTRAINT fk_2adb910a2e FOREIGN KEY (group_id) REFERENCES namespaces(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY ai_compliance_anthropic_sessions
+    ADD CONSTRAINT fk_2b8b35da36 FOREIGN KEY (anthropic_integration_id) REFERENCES ai_compliance_anthropic_integrations(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY achievement_upload_states
     ADD CONSTRAINT fk_2bcbb55ad6 FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
@@ -57096,8 +59772,14 @@ ALTER TABLE ONLY work_item_type_user_preferences
 ALTER TABLE ONLY notes
     ADD CONSTRAINT fk_2e82291620 FOREIGN KEY (review_id) REFERENCES reviews(id) ON DELETE SET NULL;
 
+ALTER TABLE ONLY work_item_decisions
+    ADD CONSTRAINT fk_2e926f047e FOREIGN KEY (work_item_id) REFERENCES issues(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY lfs_objects_projects
     ADD CONSTRAINT fk_2eb33f7a78 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE NOT VALID;
+
+ALTER TABLE ONLY organization_gitlab_subscriptions
+    ADD CONSTRAINT fk_2ee82747fb FOREIGN KEY (gitlab_subscription_id) REFERENCES gitlab_subscriptions(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY vulnerability_merge_request_links
     ADD CONSTRAINT fk_2ef3954596 FOREIGN KEY (vulnerability_id) REFERENCES vulnerabilities(id) ON DELETE CASCADE;
@@ -57122,6 +59804,9 @@ ALTER TABLE ONLY members
 
 ALTER TABLE ONLY push_event_payloads
     ADD CONSTRAINT fk_2f8fdf5cac FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY user_details
+    ADD CONSTRAINT fk_2f9689d471 FOREIGN KEY (provisioned_by_user_id) REFERENCES users(id);
 
 ALTER TABLE ONLY group_group_links
     ADD CONSTRAINT fk_2fbc7071a3 FOREIGN KEY (member_role_id) REFERENCES member_roles(id) ON DELETE SET NULL;
@@ -57153,9 +59838,6 @@ ALTER TABLE ONLY approvals
 ALTER TABLE ONLY packages_debian_file_metadata
     ADD CONSTRAINT fk_31440cf2d5 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY snippet_repository_storage_moves
-    ADD CONSTRAINT fk_321e6c6235 FOREIGN KEY (snippet_organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
-
 ALTER TABLE ONLY merge_request_approval_metrics
     ADD CONSTRAINT fk_324639fb86 FOREIGN KEY (target_project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
@@ -57182,6 +59864,9 @@ ALTER TABLE ONLY design_management_repositories
 
 ALTER TABLE ONLY issue_tracker_data
     ADD CONSTRAINT fk_33921c0ee1 FOREIGN KEY (integration_id) REFERENCES integrations(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY ai_model_boundaries
+    ADD CONSTRAINT fk_3392a15ae7 FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY user_project_callouts
     ADD CONSTRAINT fk_33b4814f6b FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
@@ -57291,6 +59976,9 @@ ALTER TABLE ONLY agent_activity_events
 ALTER TABLE ONLY protected_environment_approval_rules
     ADD CONSTRAINT fk_3b3f2f0470 FOREIGN KEY (protected_environment_group_id) REFERENCES namespaces(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY import_sync_external_objects
+    ADD CONSTRAINT fk_3b67b4de12 FOREIGN KEY (import_sync_repository_id) REFERENCES import_sync_repositories(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY issues
     ADD CONSTRAINT fk_3b8c72ea56 FOREIGN KEY (sprint_id) REFERENCES sprints(id) ON DELETE SET NULL;
 
@@ -57308,6 +59996,9 @@ ALTER TABLE ONLY bulk_import_export_uploads
 
 ALTER TABLE ONLY compliance_framework_security_policies
     ADD CONSTRAINT fk_3ce58167f1 FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY workforce_hierarchies
+    ADD CONSTRAINT fk_3d0c8ddf20 FOREIGN KEY (group_id) REFERENCES namespaces(id) ON DELETE CASCADE;
 
 ALTER TABLE p_ci_pipelines
     ADD CONSTRAINT fk_3d34ab2e06 FOREIGN KEY (pipeline_schedule_id) REFERENCES ci_pipeline_schedules(id) ON DELETE SET NULL;
@@ -57330,23 +60021,29 @@ ALTER TABLE ONLY security_scheduled_pipeline_execution_policy_test_runs
 ALTER TABLE ONLY work_item_custom_types
     ADD CONSTRAINT fk_3eb8ff21e3 FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY import_sync_external_objects
+    ADD CONSTRAINT fk_3f49aae4b8 FOREIGN KEY (merge_request_id) REFERENCES merge_requests(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY abuse_reports
     ADD CONSTRAINT fk_3fe6467b93 FOREIGN KEY (assignee_id) REFERENCES users(id) ON DELETE SET NULL;
 
 ALTER TABLE ONLY merge_requests_approval_rules_approver_users
     ADD CONSTRAINT fk_4025feea5b FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY merge_requests_risk_assessments
+    ADD CONSTRAINT fk_402fb1100a FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY protected_environment_approval_rules
     ADD CONSTRAINT fk_405568b491 FOREIGN KEY (group_id) REFERENCES namespaces(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY ai_governance_sessions
+    ADD CONSTRAINT fk_4090b6612a FOREIGN KEY (agent_identity_id) REFERENCES ai_agent_identities(id) ON DELETE SET NULL;
 
 ALTER TABLE ONLY security_pipeline_execution_policy_config_links
     ADD CONSTRAINT fk_40c1d0c74a FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY vulnerability_reads
     ADD CONSTRAINT fk_40ff14947c FOREIGN KEY (vulnerability_occurrence_id) REFERENCES vulnerability_occurrences(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY subscription_add_on_purchases
-    ADD CONSTRAINT fk_410004d68b FOREIGN KEY (subscription_add_on_id) REFERENCES subscription_add_ons(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY duo_workflows_workflow_work_items
     ADD CONSTRAINT fk_410c403c45 FOREIGN KEY (work_item_id) REFERENCES issues(id) ON DELETE CASCADE;
@@ -57359,6 +60056,9 @@ ALTER TABLE ONLY ci_pipeline_schedule_variables
 
 ALTER TABLE ONLY clusters_kubernetes_namespaces
     ADD CONSTRAINT fk_41cea9ce28 FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY ai_flow_triggers
+    ADD CONSTRAINT fk_42144e6f1b FOREIGN KEY (factory_consumer_id) REFERENCES ai_catalog_item_consumers(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY namespace_bans
     ADD CONSTRAINT fk_4275fbb1d7 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
@@ -57387,9 +60087,6 @@ ALTER TABLE ONLY merge_requests_approval_rules_projects
 ALTER TABLE ONLY organization_user_details
     ADD CONSTRAINT fk_4533918f8e FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY cd_deployments
-    ADD CONSTRAINT fk_454afcb5d3 FOREIGN KEY (group_id) REFERENCES namespaces(id) ON DELETE CASCADE;
-
 ALTER TABLE ONLY ai_settings
     ADD CONSTRAINT fk_4571bb0ccc FOREIGN KEY (duo_workflow_oauth_application_id) REFERENCES oauth_applications(id) ON DELETE SET NULL;
 
@@ -57402,8 +60099,14 @@ ALTER TABLE ONLY audit_events_google_cloud_logging_configurations
 ALTER TABLE ONLY cd_service_environment_healths
     ADD CONSTRAINT fk_465b9ae2c4 FOREIGN KEY (service_id) REFERENCES cd_services(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY organization_gitlab_subscriptions
+    ADD CONSTRAINT fk_4737abd299 FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY cd_rollout_steps
     ADD CONSTRAINT fk_47761ddbef FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY workforce_unit_memberships
+    ADD CONSTRAINT fk_477cabfad2 FOREIGN KEY (workforce_hierarchy_id) REFERENCES workforce_hierarchies(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY user_permission_export_upload_upload_states
     ADD CONSTRAINT fk_47faf4aabf FOREIGN KEY (user_permission_export_upload_upload_id) REFERENCES user_permission_export_upload_uploads(id) ON DELETE CASCADE;
@@ -57431,6 +60134,9 @@ ALTER TABLE ONLY x509_issuers
 
 ALTER TABLE ONLY incident_management_issuable_escalation_statuses
     ADD CONSTRAINT fk_4a05518b10 FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY observability_project_o11y_settings
+    ADD CONSTRAINT fk_4a56b73e6c FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY agent_organization_authorizations
     ADD CONSTRAINT fk_4a86e6225d FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
@@ -57471,6 +60177,9 @@ ALTER TABLE ONLY work_item_custom_types
 ALTER TABLE ONLY import_offline_configurations
     ADD CONSTRAINT fk_4c2f23efc7 FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY work_item_agent_plan_versions
+    ADD CONSTRAINT fk_4c7b566211 FOREIGN KEY (work_item_id) REFERENCES work_item_agent_plans(work_item_id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY saved_views
     ADD CONSTRAINT fk_4cae7d2cb4 FOREIGN KEY (updated_by_id) REFERENCES users(id) ON DELETE SET NULL;
 
@@ -57510,6 +60219,9 @@ ALTER TABLE ONLY group_secret_rotation_infos
 ALTER TABLE ONLY project_compliance_standards_adherence
     ADD CONSTRAINT fk_4fd1d9d9b0 FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE SET NULL;
 
+ALTER TABLE ONLY ai_catalog_item_consumer_variables
+    ADD CONSTRAINT fk_4fe37fab8b FOREIGN KEY (group_id) REFERENCES namespaces(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY board_assignees
     ADD CONSTRAINT fk_50159bc755 FOREIGN KEY (group_id) REFERENCES namespaces(id) ON DELETE CASCADE;
 
@@ -57519,6 +60231,12 @@ ALTER TABLE ONLY approval_group_rules_groups
 ALTER TABLE ONLY approval_group_rules_protected_branches
     ADD CONSTRAINT fk_514003db08 FOREIGN KEY (group_id) REFERENCES namespaces(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY ai_flow_triggers
+    ADD CONSTRAINT fk_514c473335 FOREIGN KEY (group_id) REFERENCES namespaces(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY ai_group_allowed_oauth_applications
+    ADD CONSTRAINT fk_518142503b FOREIGN KEY (group_id) REFERENCES namespaces(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY design_management_action_upload_states
     ADD CONSTRAINT fk_518cd96118 FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
 
@@ -57527,6 +60245,9 @@ ALTER TABLE ONLY deploy_tokens
 
 ALTER TABLE ONLY namespace_template_settings
     ADD CONSTRAINT fk_51da239f1a FOREIGN KEY (file_template_project_id) REFERENCES projects(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY import_user_credentials
+    ADD CONSTRAINT fk_51e0d06e65 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY ml_models
     ADD CONSTRAINT fk_51e87f7c50_new FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
@@ -57540,11 +60261,17 @@ ALTER TABLE ONLY path_locks
 ALTER TABLE ONLY cd_deployments
     ADD CONSTRAINT fk_527d6fec3e FOREIGN KEY (rollout_environment_id) REFERENCES cd_rollout_environments(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY merge_requests_risk_assessments
+    ADD CONSTRAINT fk_530a615669 FOREIGN KEY (merge_request_id) REFERENCES merge_requests(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY jira_connect_installations
     ADD CONSTRAINT fk_5326fc7be6 FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE NOT VALID;
 
 ALTER TABLE ONLY identities
     ADD CONSTRAINT fk_5373344100 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY todo_pipeline_links
+    ADD CONSTRAINT fk_53bde0f6c7 FOREIGN KEY (todo_id) REFERENCES todos(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY agent_user_access_group_authorizations
     ADD CONSTRAINT fk_53fd98ccbf FOREIGN KEY (group_id) REFERENCES namespaces(id) ON DELETE CASCADE;
@@ -57554,6 +60281,9 @@ ALTER TABLE ONLY group_crm_settings
 
 ALTER TABLE ONLY epic_issues
     ADD CONSTRAINT fk_54dd5d38a7 FOREIGN KEY (work_item_parent_link_id) REFERENCES work_item_parent_links(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY abuse_events
+    ADD CONSTRAINT fk_55101e588c FOREIGN KEY (abuse_report_id) REFERENCES abuse_reports(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY project_compliance_violations_issues
     ADD CONSTRAINT fk_5580918168 FOREIGN KEY (project_compliance_violation_id) REFERENCES project_compliance_violations(id) ON DELETE CASCADE;
@@ -57600,11 +60330,17 @@ ALTER TABLE ONLY projects_branch_rules_squash_options
 ALTER TABLE ONLY approval_merge_request_rules
     ADD CONSTRAINT fk_5822f009ea FOREIGN KEY (security_orchestration_policy_configuration_id) REFERENCES security_orchestration_policy_configurations(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY work_item_decisions
+    ADD CONSTRAINT fk_5824d0d3f8 FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY merge_requests_approval_rules_approver_users
     ADD CONSTRAINT fk_582e5f36e8 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY incident_management_oncall_participants
     ADD CONSTRAINT fk_587217e733 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY oauth_consent_grant_granular_scopes
+    ADD CONSTRAINT fk_587ca14c9c FOREIGN KEY (granular_scope_id) REFERENCES granular_scopes(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY deploy_keys_projects
     ADD CONSTRAINT fk_58a901ca7e FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
@@ -57630,8 +60366,14 @@ ALTER TABLE ONLY security_policy_project_links
 ALTER TABLE ONLY zentao_tracker_data
     ADD CONSTRAINT fk_5a5f50a792 FOREIGN KEY (group_id) REFERENCES namespaces(id) ON DELETE CASCADE NOT VALID;
 
+ALTER TABLE ONLY secrets_manager_variable_migration_items
+    ADD CONSTRAINT fk_5a745ef1b0 FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY project_export_jobs
     ADD CONSTRAINT fk_5ab0242530 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY ai_software_factory_runs
+    ADD CONSTRAINT fk_5af37770c6 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL;
 
 ALTER TABLE ONLY security_policy_requirements
     ADD CONSTRAINT fk_5b4fae9635 FOREIGN KEY (compliance_requirement_id) REFERENCES compliance_requirements(id) ON DELETE CASCADE;
@@ -57648,6 +60390,9 @@ ALTER TABLE ONLY packages_conan_file_metadata
 ALTER TABLE ONLY user_broadcast_message_dismissals
     ADD CONSTRAINT fk_5c0cfb74ce FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY workforce_unit_memberships
+    ADD CONSTRAINT fk_5cb4fb06d0 FOREIGN KEY (group_id) REFERENCES namespaces(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY issue_email_participants
     ADD CONSTRAINT fk_5cb5a5b4f0 FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
 
@@ -57660,11 +60405,17 @@ ALTER TABLE ONLY project_import_export_relation_export_upload_upload_states
 ALTER TABLE ONLY dast_scanner_profiles_builds
     ADD CONSTRAINT fk_5d46286ad3 FOREIGN KEY (dast_scanner_profile_id) REFERENCES dast_scanner_profiles(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY ml_candidate_latest_metrics
+    ADD CONSTRAINT fk_5d974accd8 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY protected_environment_deploy_access_levels
     ADD CONSTRAINT fk_5d9b05a7e9 FOREIGN KEY (protected_environment_project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY application_settings
     ADD CONSTRAINT fk_5d9b886930 FOREIGN KEY (workspaces_oauth_application_id) REFERENCES oauth_applications(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY merge_requests_risk_outcomes
+    ADD CONSTRAINT fk_5da6e00c8d FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY merge_requests_approval_rules_merge_requests
     ADD CONSTRAINT fk_5ddc4a2f7b FOREIGN KEY (approval_rule_id) REFERENCES merge_requests_approval_rules(id) ON DELETE CASCADE;
@@ -57681,6 +60432,9 @@ ALTER TABLE ONLY csv_issue_imports
 ALTER TABLE ONLY cd_version_sets
     ADD CONSTRAINT fk_5e1f7c4094 FOREIGN KEY (created_by_id) REFERENCES users(id) ON DELETE SET NULL;
 
+ALTER TABLE ONLY ai_flow_schedules
+    ADD CONSTRAINT fk_5e3b25ebf2 FOREIGN KEY (ai_flow_trigger_id) REFERENCES ai_flow_triggers(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY abuse_events
     ADD CONSTRAINT fk_5e51d70fab FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
 
@@ -57689,6 +60443,9 @@ ALTER TABLE ONLY milestone_releases
 
 ALTER TABLE ONLY supply_chain_attestation_states
     ADD CONSTRAINT fk_5eb250e61f FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY emails
+    ADD CONSTRAINT fk_5f7164ec3d FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE NOT VALID;
 
 ALTER TABLE ONLY snippet_repository_states
     ADD CONSTRAINT fk_5f750f3182 FOREIGN KEY (snippet_repository_id) REFERENCES snippet_repositories(snippet_id) ON DELETE CASCADE;
@@ -57711,8 +60468,14 @@ ALTER TABLE ONLY bulk_import_batch_trackers
 ALTER TABLE ONLY resource_label_events
     ADD CONSTRAINT fk_60a3881b58 FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY ai_settings
+    ADD CONSTRAINT fk_60a9357e4c FOREIGN KEY (claude_oauth_application_id) REFERENCES oauth_applications(id) ON DELETE SET NULL;
+
 ALTER TABLE ONLY user_achievements
     ADD CONSTRAINT fk_60b12fcda3 FOREIGN KEY (awarded_by_user_id) REFERENCES users(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY ai_suggested_reviewers
+    ADD CONSTRAINT fk_60f1fd2d30 FOREIGN KEY (approval_project_rule_id) REFERENCES approval_project_rules(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY merge_requests
     ADD CONSTRAINT fk_6149611a04 FOREIGN KEY (assignee_id) REFERENCES users(id) ON DELETE SET NULL;
@@ -57744,12 +60507,6 @@ ALTER TABLE ONLY ai_catalog_item_consumers
 ALTER TABLE ONLY user_admin_roles
     ADD CONSTRAINT fk_62ce6c86fd FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY cd_artifact_sources
-    ADD CONSTRAINT fk_62fa175638 FOREIGN KEY (group_id) REFERENCES namespaces(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY merge_request_diff_details
-    ADD CONSTRAINT fk_63097c0adc FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
-
 ALTER TABLE ONLY ai_catalog_mcp_server_blocks
     ADD CONSTRAINT fk_6323ec3250 FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
 
@@ -57759,14 +60516,8 @@ ALTER TABLE ONLY saml_group_links
 ALTER TABLE ONLY duo_workflows_workflow_merge_requests
     ADD CONSTRAINT fk_6338e34638 FOREIGN KEY (workflow_id) REFERENCES duo_workflows_workflows(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY snippet_repository_states
-    ADD CONSTRAINT fk_634bc9f2e3 FOREIGN KEY (snippet_organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
-
 ALTER TABLE ONLY deployment_approvals
     ADD CONSTRAINT fk_63920ba071 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY cd_services
-    ADD CONSTRAINT fk_64133ceb23 FOREIGN KEY (group_id) REFERENCES namespaces(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY merge_requests
     ADD CONSTRAINT fk_641731faff FOREIGN KEY (updated_by_id) REFERENCES users(id) ON DELETE SET NULL;
@@ -57776,6 +60527,9 @@ ALTER TABLE ONLY approval_group_rules
 
 ALTER TABLE ONLY organization_detail_upload_states
     ADD CONSTRAINT fk_64983a3c33 FOREIGN KEY (organization_detail_upload_id) REFERENCES organization_detail_uploads(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY cd_rollout_channel_tokens
+    ADD CONSTRAINT fk_64a3b62436 FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY ci_pipeline_chat_data
     ADD CONSTRAINT fk_64ebfab6b3_p FOREIGN KEY (partition_id, pipeline_id) REFERENCES p_ci_pipelines(partition_id, id) ON UPDATE CASCADE ON DELETE CASCADE;
@@ -57804,6 +60558,9 @@ ALTER TABLE ONLY duo_workflows_events
 ALTER TABLE ONLY routes
     ADD CONSTRAINT fk_679ff8213d FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY organization_linked_groups
+    ADD CONSTRAINT fk_67ca5a3920 FOREIGN KEY (group_id) REFERENCES namespaces(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY ai_vectorizable_file_upload_states
     ADD CONSTRAINT fk_67ce8e7b4d FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
@@ -57822,8 +60579,20 @@ ALTER TABLE ONLY ai_conversation_messages
 ALTER TABLE ONLY merge_requests
     ADD CONSTRAINT fk_6a5165a692 FOREIGN KEY (milestone_id) REFERENCES milestones(id) ON DELETE SET NULL;
 
+ALTER TABLE ONLY duo_workflows_workflow_workflows
+    ADD CONSTRAINT fk_6ab757d7b9 FOREIGN KEY (workflow_id) REFERENCES duo_workflows_workflows(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY custom_dashboard_versions
     ADD CONSTRAINT fk_6b53f240d7 FOREIGN KEY (updated_by_id) REFERENCES users(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY observability_project_o11y_settings
+    ADD CONSTRAINT fk_6b996fb6f9 FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY vulnerability_label_links
+    ADD CONSTRAINT fk_6b9e0472be FOREIGN KEY (vulnerability_id) REFERENCES vulnerabilities(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY import_sync_repository_states
+    ADD CONSTRAINT fk_6be0a2f5d6 FOREIGN KEY (import_sync_repository_id) REFERENCES import_sync_repositories(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY ml_models
     ADD CONSTRAINT fk_6c95e61a6e FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL;
@@ -57867,11 +60636,17 @@ ALTER TABLE ONLY protected_environment_approval_rules
 ALTER TABLE ONLY scim_oauth_access_tokens
     ADD CONSTRAINT fk_6f24f34b0d FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY observability_project_o11y_settings
+    ADD CONSTRAINT fk_6f83dc40b9 FOREIGN KEY (created_by_id) REFERENCES users(id) ON DELETE SET NULL;
+
 ALTER TABLE ONLY ascp_security_contexts
     ADD CONSTRAINT fk_6fb0a2b15c FOREIGN KEY (scan_id) REFERENCES ascp_scans(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY protected_branch_unprotect_access_levels
     ADD CONSTRAINT fk_6fd290f6a3 FOREIGN KEY (member_role_id) REFERENCES member_roles(id) ON DELETE RESTRICT;
+
+ALTER TABLE ONLY oauth_consent_grant_granular_scopes
+    ADD CONSTRAINT fk_702c5b20a3 FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY issuable_metric_image_upload_states
     ADD CONSTRAINT fk_70533d871e FOREIGN KEY (issuable_metric_image_upload_id) REFERENCES issuable_metric_image_uploads(id) ON DELETE CASCADE;
@@ -57891,11 +60666,17 @@ ALTER TABLE ONLY bulk_import_failures
 ALTER TABLE ONLY ai_catalog_item_consumers
     ADD CONSTRAINT fk_70fabda179 FOREIGN KEY (service_account_id) REFERENCES users(id) ON DELETE SET NULL;
 
+ALTER TABLE ONLY merge_request_agent_attributions
+    ADD CONSTRAINT fk_7104a21140 FOREIGN KEY (merge_request_id) REFERENCES merge_requests(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY protected_branch_push_access_levels
     ADD CONSTRAINT fk_7111b68cdb FOREIGN KEY (group_id) REFERENCES namespaces(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY duo_workflow_session_artifacts
     ADD CONSTRAINT fk_7177a5d143 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY slack_workspaces
+    ADD CONSTRAINT fk_717a4fd17f FOREIGN KEY (duo_namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY import_source_users
     ADD CONSTRAINT fk_719b74231d FOREIGN KEY (reassigned_by_user_id) REFERENCES users(id) ON DELETE SET NULL;
@@ -57909,6 +60690,9 @@ ALTER TABLE ONLY user_saved_views
 ALTER TABLE ONLY integrations
     ADD CONSTRAINT fk_71cce407f9 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY govern_policy_violations
+    ADD CONSTRAINT fk_71f0ac856a FOREIGN KEY (govern_policy_id) REFERENCES govern_policies(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY packages_conan_package_references
     ADD CONSTRAINT fk_7210467bfc FOREIGN KEY (package_id) REFERENCES packages_packages(id) ON DELETE CASCADE;
 
@@ -57920,6 +60704,12 @@ ALTER TABLE ONLY merge_requests_approval_rules_approver_users
 
 ALTER TABLE ONLY snippet_user_mentions
     ADD CONSTRAINT fk_7280faac49 FOREIGN KEY (snippet_project_id) REFERENCES projects(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY workforce_hierarchies
+    ADD CONSTRAINT fk_728e93a143 FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY merge_requests_risk_outcomes
+    ADD CONSTRAINT fk_729d895c35 FOREIGN KEY (risk_assessment_id) REFERENCES merge_requests_risk_assessments(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY work_item_number_field_values
     ADD CONSTRAINT fk_72d475d3cd FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
@@ -57936,14 +60726,8 @@ ALTER TABLE ONLY cd_deployments
 ALTER TABLE ONLY project_compliance_violations_issues
     ADD CONSTRAINT fk_735afdd8a7 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY snippet_statistics
-    ADD CONSTRAINT fk_73a34da7d8 FOREIGN KEY (snippet_organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
-
 ALTER TABLE ONLY granular_scopes
     ADD CONSTRAINT fk_73a513f489 FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY cd_version_set_entries
-    ADD CONSTRAINT fk_73d2ab5ec1 FOREIGN KEY (group_id) REFERENCES namespaces(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY authentication_events
     ADD CONSTRAINT fk_73fdb1f630 FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
@@ -57978,6 +60762,9 @@ ALTER TABLE ONLY security_finding_enrichments
 ALTER TABLE ONLY integrations
     ADD CONSTRAINT fk_755d734f25 FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE NOT VALID;
 
+ALTER TABLE ONLY cd_rollout_workflow_tokens
+    ADD CONSTRAINT fk_756dea1a5a FOREIGN KEY (rollout_id) REFERENCES cd_rollouts(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY resource_link_events
     ADD CONSTRAINT fk_75961aea6b FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
 
@@ -57999,6 +60786,9 @@ ALTER TABLE ONLY notes
 ALTER TABLE ONLY oauth_openid_requests
     ADD CONSTRAINT fk_77114b3b09 FOREIGN KEY (access_grant_id) REFERENCES oauth_access_grants(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY duo_workflows_session_files
+    ADD CONSTRAINT fk_771bb0d16f FOREIGN KEY (workflow_id) REFERENCES duo_workflows_workflows(id) ON DELETE SET NULL;
+
 ALTER TABLE ONLY scan_result_policy_violations
     ADD CONSTRAINT fk_77251168f1 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
@@ -58011,11 +60801,17 @@ ALTER TABLE ONLY pool_repositories
 ALTER TABLE ONLY dependency_list_export_upload_states
     ADD CONSTRAINT fk_77d466c760 FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY ml_candidate_latest_metrics
+    ADD CONSTRAINT fk_77edf21d43 FOREIGN KEY (experiment_id) REFERENCES ml_experiments(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY agent_user_access_project_authorizations
     ADD CONSTRAINT fk_78034b05d8 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY system_note_metadata
     ADD CONSTRAINT fk_7836f9b848 FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY work_item_agent_plan_versions
+    ADD CONSTRAINT fk_78537d4df3 FOREIGN KEY (workflow_id) REFERENCES duo_workflows_workflows(id) ON DELETE SET NULL;
 
 ALTER TABLE ONLY todos
     ADD CONSTRAINT fk_78558e5d74 FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
@@ -58053,6 +60849,9 @@ ALTER TABLE ONLY packages_maven_metadata
 ALTER TABLE ONLY project_relation_exports
     ADD CONSTRAINT fk_7a4d3d5c0f FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY cd_rollout_workflow_tokens
+    ADD CONSTRAINT fk_7a5447c3ca FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY lists
     ADD CONSTRAINT fk_7a5553d60f FOREIGN KEY (label_id) REFERENCES labels(id) ON DELETE CASCADE;
 
@@ -58064,6 +60863,12 @@ ALTER TABLE ONLY protected_branches
 
 ALTER TABLE ONLY scan_result_policies
     ADD CONSTRAINT fk_7aa24439f1 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY duo_workflows_workflow_activity_events
+    ADD CONSTRAINT fk_7aa37ce31f FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY ai_suggested_reviewers
+    ADD CONSTRAINT fk_7aaf7f1cba FOREIGN KEY (approval_merge_request_rule_id) REFERENCES approval_merge_request_rules(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY catalog_resource_versions
     ADD CONSTRAINT fk_7ad8849db4 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
@@ -58085,6 +60890,9 @@ ALTER TABLE ONLY import_offline_exports
 
 ALTER TABLE ONLY issue_customer_relations_contacts
     ADD CONSTRAINT fk_7b92f835bb FOREIGN KEY (contact_id) REFERENCES customer_relations_contacts(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY ai_compliance_anthropic_integrations
+    ADD CONSTRAINT fk_7c49efedf4 FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY dependency_firewall_activity_stats
     ADD CONSTRAINT fk_7c65cd34fb FOREIGN KEY (dependency_firewall_policy_rule_id) REFERENCES dependency_firewall_policy_rules(id) ON DELETE CASCADE;
@@ -58113,8 +60921,14 @@ ALTER TABLE ONLY resource_iteration_events
 ALTER TABLE ONLY labels
     ADD CONSTRAINT fk_7de4989a69 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY oauth_consent_grant_granular_scopes
+    ADD CONSTRAINT fk_7df61fcaa3 FOREIGN KEY (oauth_consent_grant_id) REFERENCES oauth_consent_grants(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY bulk_import_export_uploads
     ADD CONSTRAINT fk_7e03e410b4 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY import_sync_repository_states
+    ADD CONSTRAINT fk_7eeaef28d7 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY merge_request_metrics
     ADD CONSTRAINT fk_7f28d925f3 FOREIGN KEY (merged_by_id) REFERENCES users(id) ON DELETE SET NULL;
@@ -58176,6 +60990,9 @@ ALTER TABLE ONLY related_epic_links
 ALTER TABLE ONLY project_settings
     ADD CONSTRAINT fk_8264eab4ae FOREIGN KEY (pipeline_execution_policy_bot_access_group_id) REFERENCES namespaces(id) ON DELETE SET NULL;
 
+ALTER TABLE ONLY ai_catalog_external_mcp_server_tools
+    ADD CONSTRAINT fk_827c66dd68 FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY catalog_bundled_resource_components
     ADD CONSTRAINT fk_82ac455980 FOREIGN KEY (catalog_bundled_version_id) REFERENCES catalog_bundled_resource_versions(id) ON DELETE CASCADE;
 
@@ -58233,11 +61050,11 @@ ALTER TABLE ONLY packages_package_files
 ALTER TABLE ONLY job_environments
     ADD CONSTRAINT fk_8729424205 FOREIGN KEY (deployment_id) REFERENCES deployments(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY merge_request_diff_commit_users
-    ADD CONSTRAINT fk_87f203759e FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
-
 ALTER TABLE ONLY packages_pypi_metadata
     ADD CONSTRAINT fk_884056a10f FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY workforce_units
+    ADD CONSTRAINT fk_887d24b73a FOREIGN KEY (workforce_hierarchy_id) REFERENCES workforce_hierarchies(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY ai_tool_rules
     ADD CONSTRAINT fk_8889cd56bd FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
@@ -58251,8 +61068,14 @@ ALTER TABLE ONLY enabled_foundational_flows
 ALTER TABLE ONLY bulk_import_entities
     ADD CONSTRAINT fk_88c725229f FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY ai_group_allowed_oauth_applications
+    ADD CONSTRAINT fk_88cdc1d295 FOREIGN KEY (oauth_application_id) REFERENCES oauth_applications(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY requirements_management_test_reports
     ADD CONSTRAINT fk_88f30752fc FOREIGN KEY (issue_id) REFERENCES issues(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY work_item_agent_plans
+    ADD CONSTRAINT fk_89187e3b4e FOREIGN KEY (work_item_id, current_version_id) REFERENCES work_item_agent_plan_versions(work_item_id, id) ON DELETE SET NULL (current_version_id);
 
 ALTER TABLE ONLY ml_candidate_params
     ADD CONSTRAINT fk_8972b35c25 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
@@ -58281,8 +61104,11 @@ ALTER TABLE ONLY work_item_custom_lifecycle_statuses
 ALTER TABLE ONLY note_duo_metadata
     ADD CONSTRAINT fk_8a960d1aeb FOREIGN KEY (workflow_id) REFERENCES duo_workflows_workflows(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY targeted_message_namespaces
-    ADD CONSTRAINT fk_8ba73cd32a FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
+ALTER TABLE ONLY todo_review_links
+    ADD CONSTRAINT fk_8aef1a2c49 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY duo_workflows_workflow_activity_events
+    ADD CONSTRAINT fk_8b7ab3187e FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY bulk_import_failures
     ADD CONSTRAINT fk_8c0911e763 FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
@@ -58292,6 +61118,9 @@ ALTER TABLE ONLY bulk_import_exports
 
 ALTER TABLE ONLY ai_settings
     ADD CONSTRAINT fk_8c711443b0 FOREIGN KEY (duo_workflow_service_account_user_id) REFERENCES users(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY workforce_hierarchy_sync_defects
+    ADD CONSTRAINT fk_8cf82bed5d FOREIGN KEY (workforce_hierarchy_id) REFERENCES workforce_hierarchies(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY subscription_seat_assignments
     ADD CONSTRAINT fk_8d214f4142 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
@@ -58320,6 +61149,12 @@ ALTER TABLE ONLY observability_metrics_issues_connections
 ALTER TABLE ONLY audit_events_streaming_group_namespace_filters
     ADD CONSTRAINT fk_8ed182d7da FOREIGN KEY (external_streaming_destination_id) REFERENCES audit_events_group_external_streaming_destinations(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY packages_swift_metadata
+    ADD CONSTRAINT fk_8efbfa5cc2 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY ai_catalog_external_mcp_server_tools
+    ADD CONSTRAINT fk_8f30ae75f7 FOREIGN KEY (ai_catalog_mcp_server_id) REFERENCES ai_catalog_mcp_servers(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY user_preferences
     ADD CONSTRAINT fk_8f5100f91c FOREIGN KEY (knowledge_graph_governing_namespace_id) REFERENCES namespaces(id) ON DELETE SET NULL;
 
@@ -58328,6 +61163,9 @@ ALTER TABLE ONLY vulnerability_finding_ascp_component_links
 
 ALTER TABLE ONLY compliance_requirements
     ADD CONSTRAINT fk_8f5fb77fc7 FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY oauth_application_granular_scopes
+    ADD CONSTRAINT fk_8f7ef73b30 FOREIGN KEY (application_id) REFERENCES oauth_applications(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY project_secrets_managers
     ADD CONSTRAINT fk_8f88850d11 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
@@ -58346,6 +61184,9 @@ ALTER TABLE ONLY work_item_type_visibilities
 
 ALTER TABLE ONLY todos
     ADD CONSTRAINT fk_91d1f47b13 FOREIGN KEY (note_id) REFERENCES notes(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY import_sync_external_objects
+    ADD CONSTRAINT fk_9208212b58 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY labels
     ADD CONSTRAINT fk_9227dc44c3 FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
@@ -58368,6 +61209,12 @@ ALTER TABLE ONLY clusters_kubernetes_namespaces
 ALTER TABLE ONLY subscriptions
     ADD CONSTRAINT fk_933bdff476 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY cd_rollout_channel_tokens
+    ADD CONSTRAINT fk_93c7b60be5 FOREIGN KEY (rollout_id) REFERENCES cd_rollouts(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY dependency_firewall_prevented_packages
+    ADD CONSTRAINT fk_94075635ff FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY workspaces_agent_configs
     ADD CONSTRAINT fk_94660551c8 FOREIGN KEY (cluster_agent_id) REFERENCES cluster_agents(id) ON DELETE CASCADE;
 
@@ -58386,17 +61233,20 @@ ALTER TABLE ONLY import_offline_configurations
 ALTER TABLE ONLY boards_epic_list_user_preferences
     ADD CONSTRAINT fk_95eac55851 FOREIGN KEY (epic_list_id) REFERENCES boards_epic_lists(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY import_sync_repositories
+    ADD CONSTRAINT fk_9624a1126c FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY issues
     ADD CONSTRAINT fk_96b1dd429c FOREIGN KEY (milestone_id) REFERENCES milestones(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY foundational_flow_opt_outs
+    ADD CONSTRAINT fk_974e187f97 FOREIGN KEY (catalog_item_id) REFERENCES ai_catalog_items(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY protected_branch_push_access_levels
     ADD CONSTRAINT fk_9778b2c1bb FOREIGN KEY (member_role_id) REFERENCES member_roles(id) ON DELETE RESTRICT;
 
 ALTER TABLE ONLY namespace_state_propagations
     ADD CONSTRAINT fk_9798d3f752 FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY enabled_foundational_flow_check_results
-    ADD CONSTRAINT fk_97ace560fa FOREIGN KEY (enabled_foundational_flow_id) REFERENCES enabled_foundational_flows(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY resource_weight_events
     ADD CONSTRAINT fk_97c7849ca4 FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
@@ -58413,11 +61263,17 @@ ALTER TABLE ONLY vulnerability_occurrences
 ALTER TABLE ONLY project_control_compliance_statuses
     ADD CONSTRAINT fk_9826fbb4a6 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY abuse_report_upload_states
+    ADD CONSTRAINT fk_98ba01092f FOREIGN KEY (abuse_report_id) REFERENCES abuse_reports(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY required_code_owners_sections
     ADD CONSTRAINT fk_98c3f48741 FOREIGN KEY (protected_branch_namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY ci_runner_projects
     ADD CONSTRAINT fk_98f08fcaf7 FOREIGN KEY (runner_id) REFERENCES project_type_ci_runners(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY todo_review_links
+    ADD CONSTRAINT fk_98f226aa3e FOREIGN KEY (review_id) REFERENCES reviews(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY protected_branch_merge_access_levels
     ADD CONSTRAINT fk_98f3d044fe FOREIGN KEY (group_id) REFERENCES namespaces(id) ON DELETE CASCADE;
@@ -58509,9 +61365,6 @@ ALTER TABLE ONLY ci_unit_test_failures
 ALTER TABLE ONLY protected_environments
     ADD CONSTRAINT fk_9e112565b7 FOREIGN KEY (group_id) REFERENCES namespaces(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY ai_catalog_item_consumers
-    ADD CONSTRAINT fk_9e3abe6238 FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
-
 ALTER TABLE ONLY alert_management_alerts
     ADD CONSTRAINT fk_9e49e5c2b7 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
@@ -58521,11 +61374,11 @@ ALTER TABLE ONLY ci_cost_settings
 ALTER TABLE ONLY approval_policy_rule_project_links
     ADD CONSTRAINT fk_9ed5cf0600 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY project_push_rules
-    ADD CONSTRAINT fk_9ed8a48c44 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
-
 ALTER TABLE ONLY packages_rpm_metadata
     ADD CONSTRAINT fk_9f1814eb36 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY cd_rollout_transitions
+    ADD CONSTRAINT fk_9f7daf6476 FOREIGN KEY (rollout_step_id) REFERENCES cd_rollout_steps(id) ON DELETE SET NULL;
 
 ALTER TABLE ONLY protected_branch_push_access_levels
     ADD CONSTRAINT fk_9ffc86a3d9 FOREIGN KEY (protected_branch_id) REFERENCES protected_branches(id) ON DELETE CASCADE;
@@ -58551,6 +61404,12 @@ ALTER TABLE ONLY subscription_add_on_purchases
 ALTER TABLE ONLY approval_policy_merge_request_bypass_events
     ADD CONSTRAINT fk_a24f768758 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL;
 
+ALTER TABLE ONLY workforce_people
+    ADD CONSTRAINT fk_a34bf87383 FOREIGN KEY (group_id) REFERENCES namespaces(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY ai_suggested_reviewers
+    ADD CONSTRAINT fk_a38a732b2a FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY project_topic_upload_states
     ADD CONSTRAINT fk_a3987fd19e FOREIGN KEY (project_topic_upload_id) REFERENCES project_topic_uploads(id) ON DELETE CASCADE;
 
@@ -58571,6 +61430,9 @@ ALTER TABLE ONLY bulk_import_entities
 
 ALTER TABLE ONLY namespace_import_users
     ADD CONSTRAINT fk_a49233ca5d FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY ai_group_oauth_app_disabled_users
+    ADD CONSTRAINT fk_a4ef076d0d FOREIGN KEY (group_id) REFERENCES namespaces(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY security_orchestration_policy_configurations
     ADD CONSTRAINT fk_a50430b375 FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
@@ -58602,6 +61464,12 @@ ALTER TABLE ONLY merge_request_merge_schedules
 ALTER TABLE ONLY merge_requests
     ADD CONSTRAINT fk_a6963e8447 FOREIGN KEY (target_project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY bulk_import_export_upload_upload_states
+    ADD CONSTRAINT fk_a6ed564b23 FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY ai_compliance_anthropic_sessions
+    ADD CONSTRAINT fk_a6ee74a7af FOREIGN KEY (ai_governance_session_id) REFERENCES ai_governance_sessions(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY cd_deployment_transitions
     ADD CONSTRAINT fk_a7149bdef2 FOREIGN KEY (deployment_id) REFERENCES cd_deployments(id) ON DELETE CASCADE;
 
@@ -58614,14 +61482,17 @@ ALTER TABLE ONLY security_pipeline_execution_project_schedules
 ALTER TABLE ONLY security_policy_settings
     ADD CONSTRAINT fk_a79f0f4501 FOREIGN KEY (csp_namespace_id) REFERENCES namespaces(id) ON DELETE SET NULL;
 
-ALTER TABLE ONLY cd_version_sets
-    ADD CONSTRAINT fk_a7c314342d FOREIGN KEY (group_id) REFERENCES namespaces(id) ON DELETE CASCADE;
+ALTER TABLE ONLY work_item_decisions
+    ADD CONSTRAINT fk_a7cacab499 FOREIGN KEY (resolved_by_id) REFERENCES users(id) ON DELETE SET NULL;
 
 ALTER TABLE ONLY snippet_statistics
     ADD CONSTRAINT fk_a8031c4c3e FOREIGN KEY (snippet_project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY merge_requests_closing_issues
     ADD CONSTRAINT fk_a8703820ae FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY project_authorization_reverifications
+    ADD CONSTRAINT fk_a888e588b6 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY ai_catalog_item_versions
     ADD CONSTRAINT fk_a98456de32 FOREIGN KEY (ai_catalog_item_id) REFERENCES ai_catalog_items(id) ON DELETE CASCADE;
@@ -58643,6 +61514,9 @@ ALTER TABLE ONLY tag_gpg_signatures
 
 ALTER TABLE ONLY epics
     ADD CONSTRAINT fk_aa5798e761 FOREIGN KEY (closed_by_id) REFERENCES users(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY ai_suggested_reviewers
+    ADD CONSTRAINT fk_aa68376196 FOREIGN KEY (merge_request_id) REFERENCES merge_requests(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY alert_management_alerts
     ADD CONSTRAINT fk_aad61aedca FOREIGN KEY (environment_id) REFERENCES environments(id) ON DELETE SET NULL;
@@ -58668,6 +61542,9 @@ ALTER TABLE ONLY audit_events_streaming_http_instance_namespace_filters
 ALTER TABLE ONLY audit_events_streaming_instance_namespace_filters
     ADD CONSTRAINT fk_ac20a85a68 FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY organization_ai_user_memories
+    ADD CONSTRAINT fk_ac410de105 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY work_item_transitions
     ADD CONSTRAINT fk_ac61084d25 FOREIGN KEY (moved_to_id) REFERENCES issues(id) ON DELETE SET NULL;
 
@@ -58689,6 +61566,9 @@ ALTER TABLE ONLY merge_request_metrics
 ALTER TABLE ONLY packages_nuget_dependency_link_metadata
     ADD CONSTRAINT fk_ae9b989220 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY cd_rollout_incoming_events
+    ADD CONSTRAINT fk_aed5d1966b FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY cd_rollout_steps
     ADD CONSTRAINT fk_aee7ef2ca4 FOREIGN KEY (rollout_id) REFERENCES cd_rollouts(id) ON DELETE CASCADE;
 
@@ -58701,6 +61581,12 @@ ALTER TABLE ONLY merge_requests_approval_rules_projects
 ALTER TABLE ONLY abuse_report_upload_states
     ADD CONSTRAINT fk_af411f8958 FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY import_sync_attachment_uploads
+    ADD CONSTRAINT fk_af70304308 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY ai_catalog_item_version_dependencies
+    ADD CONSTRAINT fk_ai_catalog_dependency_pinned_version FOREIGN KEY (dependency_id, dependency_version_id) REFERENCES ai_catalog_item_versions(ai_catalog_item_id, id);
+
 ALTER TABLE ONLY analytics_cycle_analytics_group_stages
     ADD CONSTRAINT fk_analytics_cycle_analytics_group_stages_group_value_stream_id FOREIGN KEY (group_value_stream_id) REFERENCES analytics_cycle_analytics_group_value_streams(id) ON DELETE CASCADE;
 
@@ -58709,6 +61595,9 @@ ALTER TABLE ONLY approval_merge_request_rules
 
 ALTER TABLE ONLY fork_network_members
     ADD CONSTRAINT fk_b01280dae4 FOREIGN KEY (forked_from_project_id) REFERENCES projects(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY namespace_ai_settings
+    ADD CONSTRAINT fk_b036f3625a FOREIGN KEY (external_agent_service_account_id) REFERENCES users(id) ON DELETE SET NULL;
 
 ALTER TABLE ONLY ml_candidate_metadata
     ADD CONSTRAINT fk_b044692715 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
@@ -58721,6 +61610,9 @@ ALTER TABLE ONLY custom_field_select_options
 
 ALTER TABLE ONLY sbom_occurrences
     ADD CONSTRAINT fk_b1b65d8d17 FOREIGN KEY (source_package_id) REFERENCES sbom_source_packages(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY ai_suggested_reviewers
+    ADD CONSTRAINT fk_b20f09c400 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY work_item_text_field_values
     ADD CONSTRAINT fk_b22fe079a2 FOREIGN KEY (work_item_id) REFERENCES issues(id) ON DELETE CASCADE;
@@ -58752,6 +61644,9 @@ ALTER TABLE ONLY projects_branch_rules_merge_request_approval_settings
 ALTER TABLE ONLY issue_tracker_data
     ADD CONSTRAINT fk_b33e816ada FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE NOT VALID;
 
+ALTER TABLE ONLY supply_chain_signing_certificates
+    ADD CONSTRAINT fk_b3cf7b6582 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY packages_conan_package_revisions
     ADD CONSTRAINT fk_b482b1a2f8 FOREIGN KEY (package_reference_id) REFERENCES packages_conan_package_references(id) ON DELETE CASCADE;
 
@@ -58761,8 +61656,14 @@ ALTER TABLE ONLY subscription_seat_assignments
 ALTER TABLE ONLY protected_tag_create_access_levels
     ADD CONSTRAINT fk_b4eb82fe3c FOREIGN KEY (group_id) REFERENCES namespaces(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY work_item_decision_options
+    ADD CONSTRAINT fk_b501ec7be1 FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY status_check_responses
     ADD CONSTRAINT fk_b53bf31a72 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY duo_workflows_workflow_workflows
+    ADD CONSTRAINT fk_b57557c3fa FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY packages_dependency_links
     ADD CONSTRAINT fk_b5c56b6ede FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
@@ -58793,6 +61694,9 @@ ALTER TABLE ONLY compliance_management_frameworks
 
 ALTER TABLE ONLY ml_experiment_metadata
     ADD CONSTRAINT fk_b764e76c6c FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY oauth_consent_grants
+    ADD CONSTRAINT fk_b7affd7ecf FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY slack_integrations_scopes
     ADD CONSTRAINT fk_b7bd6dc444 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
@@ -58836,6 +61740,9 @@ ALTER TABLE ONLY work_item_select_field_values
 ALTER TABLE ONLY wiki_page_meta_user_mentions
     ADD CONSTRAINT fk_ba8a9d7f95 FOREIGN KEY (note_id) REFERENCES notes(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY ai_flow_schedule_runs
+    ADD CONSTRAINT fk_bad1d8c7f9 FOREIGN KEY (ai_flow_trigger_id) REFERENCES ai_flow_triggers(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY project_compliance_standards_adherence
     ADD CONSTRAINT fk_baf6f6f878 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
@@ -58863,6 +61770,9 @@ ALTER TABLE ONLY security_orchestration_policy_rule_schedules
 ALTER TABLE ONLY namespace_bans
     ADD CONSTRAINT fk_bcc024eef2 FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY import_sync_external_objects
+    ADD CONSTRAINT fk_bcd404d0e1 FOREIGN KEY (note_id) REFERENCES notes(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY gitlab_subscriptions
     ADD CONSTRAINT fk_bd0c4019c3 FOREIGN KEY (hosted_plan_id) REFERENCES plans(id) ON DELETE CASCADE;
 
@@ -58871,6 +61781,9 @@ ALTER TABLE ONLY catalog_resource_versions
 
 ALTER TABLE ONLY resource_link_events
     ADD CONSTRAINT fk_bd4ae15ce4 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY vulnerability_finding_custom_risk_scores
+    ADD CONSTRAINT fk_bda9679a9c FOREIGN KEY (vulnerability_occurrence_id) REFERENCES vulnerability_occurrences(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY workspaces
     ADD CONSTRAINT fk_bdb0b31131 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
@@ -58938,9 +61851,6 @@ ALTER TABLE ONLY sbom_occurrences
 ALTER TABLE ONLY user_group_callouts
     ADD CONSTRAINT fk_c366e12ec3 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY targeted_message_dismissals
-    ADD CONSTRAINT fk_c3ccbe51e2 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
-
 ALTER TABLE ONLY dependency_list_export_part_upload_states
     ADD CONSTRAINT fk_c4038b8586 FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
 
@@ -58952,9 +61862,6 @@ ALTER TABLE ONLY sbom_graph_paths
 
 ALTER TABLE ONLY clusters_kubernetes_namespaces
     ADD CONSTRAINT fk_c4feab64ff FOREIGN KEY (sharding_project_id) REFERENCES projects(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY oauth_consents
-    ADD CONSTRAINT fk_c5f142ff4b FOREIGN KEY (client_id) REFERENCES oauth_applications(uid) ON DELETE CASCADE;
 
 ALTER TABLE ONLY issues
     ADD CONSTRAINT fk_c63cbf6c25 FOREIGN KEY (closed_by_id) REFERENCES users(id) ON DELETE SET NULL;
@@ -59007,6 +61914,15 @@ ALTER TABLE ONLY jira_tracker_data
 ALTER TABLE ONLY evidences
     ADD CONSTRAINT fk_ca4bbc114d FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY foundational_flow_opt_outs
+    ADD CONSTRAINT fk_ca709ba006 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY duo_workflows_workflow_workflows
+    ADD CONSTRAINT fk_ca85eb899a FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY todo_review_links
+    ADD CONSTRAINT fk_cacb85f086 FOREIGN KEY (todo_id) REFERENCES todos(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY subscription_add_on_purchases
     ADD CONSTRAINT fk_caed789645 FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
 
@@ -59025,6 +61941,9 @@ ALTER TABLE ONLY approvals
 ALTER TABLE ONLY slack_integrations
     ADD CONSTRAINT fk_cbe270434e FOREIGN KEY (integration_id) REFERENCES integrations(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY workforce_units
+    ADD CONSTRAINT fk_cbfa0429c2 FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY external_status_checks_protected_branches
     ADD CONSTRAINT fk_cc0dcc36d1 FOREIGN KEY (external_status_check_id) REFERENCES external_status_checks(id) ON DELETE CASCADE;
 
@@ -59033,6 +61952,9 @@ ALTER TABLE ONLY dast_profiles_pipelines
 
 ALTER TABLE ONLY tag_ssh_signatures
     ADD CONSTRAINT fk_cc24b85c89 FOREIGN KEY (key_id) REFERENCES keys(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY ai_software_factory_runs
+    ADD CONSTRAINT fk_cc32d6aa80 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY cd_versions
     ADD CONSTRAINT fk_cc81bfeaee FOREIGN KEY (artifact_source_id) REFERENCES cd_artifact_sources(id) ON DELETE CASCADE;
@@ -59061,8 +61983,14 @@ ALTER TABLE ONLY cluster_providers_aws
 ALTER TABLE ONLY incident_management_escalation_rules
     ADD CONSTRAINT fk_cdfc40b861 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY duo_workflows_workflow_workflows
+    ADD CONSTRAINT fk_ce0416f6b6 FOREIGN KEY (linked_workflow_id) REFERENCES duo_workflows_workflows(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY mobile_device_push_subscriptions
     ADD CONSTRAINT fk_ce6837f03a FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY duo_code_review_findings
+    ADD CONSTRAINT fk_ce82967001 FOREIGN KEY (merge_request_id) REFERENCES merge_requests(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY packages_dependencies
     ADD CONSTRAINT fk_cea1124da7 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
@@ -59091,6 +62019,9 @@ ALTER TABLE ONLY work_item_type_custom_fields
 ALTER TABLE ONLY issue_assignment_events
     ADD CONSTRAINT fk_cfd2073177 FOREIGN KEY (issue_id) REFERENCES issues(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY oauth_consent_grants
+    ADD CONSTRAINT fk_cfd903d87d FOREIGN KEY (application_id) REFERENCES oauth_applications(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY duo_workflows_workflow_notes
     ADD CONSTRAINT fk_cffdf714a4 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
@@ -59105,6 +62036,9 @@ ALTER TABLE ONLY wiki_page_meta
 
 ALTER TABLE ONLY bulk_import_entities
     ADD CONSTRAINT fk_d06d023c30 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY workforce_hierarchies
+    ADD CONSTRAINT fk_d09a310eeb FOREIGN KEY (integration_id) REFERENCES integrations(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY vulnerability_archive_export_upload_states
     ADD CONSTRAINT fk_d0a059bf5d FOREIGN KEY (vulnerability_archive_export_upload_id) REFERENCES vulnerability_archive_export_uploads(id) ON DELETE CASCADE;
@@ -59124,9 +62058,6 @@ ALTER TABLE ONLY environments
 ALTER TABLE ONLY issue_user_mentions
     ADD CONSTRAINT fk_d1f967521a FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY cd_rollouts
-    ADD CONSTRAINT fk_d20f4cff9b FOREIGN KEY (group_id) REFERENCES namespaces(id) ON DELETE CASCADE;
-
 ALTER TABLE ONLY user_group_member_roles
     ADD CONSTRAINT fk_d222d57eec FOREIGN KEY (group_id) REFERENCES namespaces(id) ON DELETE CASCADE;
 
@@ -59144,6 +62075,9 @@ ALTER TABLE ONLY user_admin_roles
 
 ALTER TABLE ONLY resource_iteration_events
     ADD CONSTRAINT fk_d405f1c11a FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY cd_rollout_channel_tokens
+    ADD CONSTRAINT fk_d42ca501ad FOREIGN KEY (rollout_step_id) REFERENCES cd_rollout_steps(id) ON DELETE SET NULL;
 
 ALTER TABLE ONLY ci_sources_pipelines
     ADD CONSTRAINT fk_d4e29af7d7_p FOREIGN KEY (source_partition_id, source_pipeline_id) REFERENCES p_ci_pipelines(partition_id, id) ON UPDATE CASCADE ON DELETE CASCADE;
@@ -59165,6 +62099,9 @@ ALTER TABLE ONLY lists
 
 ALTER TABLE ONLY agent_activity_events
     ADD CONSTRAINT fk_d6f785c9fc FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY merge_request_code_owner_rule_syncs
+    ADD CONSTRAINT fk_d72a0c2518 FOREIGN KEY (merge_request_id) REFERENCES merge_requests(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY vulnerability_partial_scans
     ADD CONSTRAINT fk_d7311920a8 FOREIGN KEY (scan_id) REFERENCES security_scans(id) ON DELETE CASCADE;
@@ -59271,9 +62208,6 @@ ALTER TABLE ONLY packages_composer_packages
 ALTER TABLE ONLY cluster_platforms_kubernetes
     ADD CONSTRAINT fk_deca307b23 FOREIGN KEY (group_id) REFERENCES namespaces(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY snippet_user_mentions
-    ADD CONSTRAINT fk_def441dfc3 FOREIGN KEY (snippet_organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
-
 ALTER TABLE ONLY cd_environment_driver_bindings
     ADD CONSTRAINT fk_def58488b9 FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
 
@@ -59293,7 +62227,13 @@ ALTER TABLE ONLY duo_workflows_workflows
     ADD CONSTRAINT fk_duo_workflows_workflows_ai_catalog_item_id FOREIGN KEY (ai_catalog_item_id) REFERENCES ai_catalog_items(id) ON DELETE SET NULL;
 
 ALTER TABLE ONLY duo_workflows_workflows
+    ADD CONSTRAINT fk_duo_workflows_workflows_parent_workflow_id FOREIGN KEY (parent_workflow_id) REFERENCES duo_workflows_workflows(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY duo_workflows_workflows
     ADD CONSTRAINT fk_duo_workflows_workflows_service_account_id FOREIGN KEY (service_account_id) REFERENCES users(id) ON DELETE SET NULL NOT VALID;
+
+ALTER TABLE ONLY ai_catalog_item_consumer_variables
+    ADD CONSTRAINT fk_e04a23df31 FOREIGN KEY (ai_catalog_item_consumer_id) REFERENCES ai_catalog_item_consumers(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY vulnerability_finding_due_dates
     ADD CONSTRAINT fk_e05139745e FOREIGN KEY (vulnerability_occurrence_id) REFERENCES vulnerability_occurrences(id) ON DELETE CASCADE;
@@ -59313,6 +62253,9 @@ ALTER TABLE ONLY ci_sources_pipelines
 ALTER TABLE ONLY cd_rollouts
     ADD CONSTRAINT fk_e1c7f6029e FOREIGN KEY (version_set_id) REFERENCES cd_version_sets(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY workforce_people
+    ADD CONSTRAINT fk_e201946ae7 FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY protected_branch_push_access_levels
     ADD CONSTRAINT fk_e23067f9e1 FOREIGN KEY (protected_branch_project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
@@ -59323,7 +62266,7 @@ ALTER TABLE ONLY ml_candidate_metrics
     ADD CONSTRAINT fk_e2684c8ffc FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY web_hooks
-    ADD CONSTRAINT fk_e295b26646 FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE NOT VALID;
+    ADD CONSTRAINT fk_e295b26646 FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY oauth_applications
     ADD CONSTRAINT fk_e2fdb31d70 FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
@@ -59343,11 +62286,17 @@ ALTER TABLE ONLY duo_workflows_workflow_notes
 ALTER TABLE ONLY duo_workflows_workflow_pipelines
     ADD CONSTRAINT fk_e472f74490 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY ai_software_factory_runs
+    ADD CONSTRAINT fk_e4f185b017 FOREIGN KEY (ai_catalog_item_version_id) REFERENCES ai_catalog_item_versions(id) ON DELETE SET NULL;
+
 ALTER TABLE ONLY packages_debian_project_component_files
     ADD CONSTRAINT fk_e4ff7d8a8b FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY abuse_events
     ADD CONSTRAINT fk_e5ce49c215 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY slsa_attestations
+    ADD CONSTRAINT fk_e5e5fd9ffd FOREIGN KEY (signing_certificate_id) REFERENCES supply_chain_signing_certificates(id) ON DELETE SET NULL;
 
 ALTER TABLE ONLY duo_workflows_workloads
     ADD CONSTRAINT fk_e62ee9a85e FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
@@ -59412,11 +62361,17 @@ ALTER TABLE ONLY project_requirement_compliance_statuses
 ALTER TABLE ONLY integrations
     ADD CONSTRAINT fk_e8fe908a34 FOREIGN KEY (group_id) REFERENCES namespaces(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY duo_workflows_workflow_activity_events
+    ADD CONSTRAINT fk_e9dc6f0aac FOREIGN KEY (workflow_id) REFERENCES duo_workflows_workflows(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY pages_domains
     ADD CONSTRAINT fk_ea2f6dfc6f FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY vulnerability_representation_information
     ADD CONSTRAINT fk_ea478b7da6 FOREIGN KEY (vulnerability_id) REFERENCES vulnerabilities(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY workforce_hierarchy_sync_defects
+    ADD CONSTRAINT fk_eac9db1b92 FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY board_labels
     ADD CONSTRAINT fk_eae737023c FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
@@ -59428,7 +62383,7 @@ ALTER TABLE ONLY cluster_platforms_kubernetes
     ADD CONSTRAINT fk_eb81334270 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY tag_gpg_signatures
-    ADD CONSTRAINT fk_ebf091e1c4 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE NOT VALID;
+    ADD CONSTRAINT fk_ebf091e1c4 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY cd_version_sets
     ADD CONSTRAINT fk_ebf4f69024 FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
@@ -59441,6 +62396,9 @@ ALTER TABLE ONLY scan_result_policy_violation_details
 
 ALTER TABLE ONLY catalog_resource_components
     ADD CONSTRAINT fk_ec417536da FOREIGN KEY (catalog_resource_id) REFERENCES catalog_resources(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY work_item_decisions
+    ADD CONSTRAINT fk_ec62753609 FOREIGN KEY (author_id) REFERENCES users(id) ON DELETE SET NULL;
 
 ALTER TABLE ONLY workspaces
     ADD CONSTRAINT fk_ec70695b2c FOREIGN KEY (personal_access_token_id) REFERENCES personal_access_tokens(id) ON DELETE RESTRICT;
@@ -59456,6 +62414,9 @@ ALTER TABLE ONLY duo_workflows_workflows
 
 ALTER TABLE ONLY issue_emails
     ADD CONSTRAINT fk_ed0f4c4b51 FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY oauth_consent_grants
+    ADD CONSTRAINT fk_ed104bb27a FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY dependency_firewall_policy_rules
     ADD CONSTRAINT fk_ed43da2c1c FOREIGN KEY (security_policy_id) REFERENCES security_policies(id) ON DELETE CASCADE;
@@ -59495,9 +62456,6 @@ ALTER TABLE ONLY approval_project_rules
 
 ALTER TABLE ONLY vulnerability_archive_export_upload_states
     ADD CONSTRAINT fk_efa6852077 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY snippet_repositories
-    ADD CONSTRAINT fk_efaf4ac269 FOREIGN KEY (snippet_organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY dora_daily_metrics
     ADD CONSTRAINT fk_efc32a39fa FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
@@ -59577,6 +62535,9 @@ ALTER TABLE ONLY bulk_import_export_batches
 ALTER TABLE ONLY work_item_select_field_values
     ADD CONSTRAINT fk_f2d308e706 FOREIGN KEY (custom_field_select_option_id) REFERENCES custom_field_select_options(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY organization_linked_groups
+    ADD CONSTRAINT fk_f32cf34600 FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY zoekt_indices
     ADD CONSTRAINT fk_f34800a202 FOREIGN KEY (zoekt_node_id) REFERENCES zoekt_nodes(id) ON DELETE CASCADE;
 
@@ -59592,11 +62553,11 @@ ALTER TABLE ONLY duo_workflow_session_artifacts
 ALTER TABLE ONLY user_group_member_roles
     ADD CONSTRAINT fk_f3b8fc5e4e FOREIGN KEY (shared_with_group_id) REFERENCES namespaces(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY duo_code_review_findings
+    ADD CONSTRAINT fk_f42dc67814 FOREIGN KEY (workflow_id) REFERENCES duo_workflows_workflows(id) ON DELETE SET NULL;
+
 ALTER TABLE ONLY cd_service_environment_healths
     ADD CONSTRAINT fk_f4b06c9df6 FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY cd_versions
-    ADD CONSTRAINT fk_f4b428461e FOREIGN KEY (group_id) REFERENCES namespaces(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY alert_management_metric_image_upload_states
     ADD CONSTRAINT fk_f507f261df FOREIGN KEY (alert_management_metric_image_upload_id) REFERENCES alert_management_alert_metric_image_uploads(id) ON DELETE CASCADE;
@@ -59622,6 +62583,12 @@ ALTER TABLE ONLY ml_model_metadata
 ALTER TABLE ONLY cd_rollouts
     ADD CONSTRAINT fk_f6a73cac85 FOREIGN KEY (application_id) REFERENCES cd_applications(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY work_item_decisions
+    ADD CONSTRAINT fk_f6e83592b4 FOREIGN KEY (workflow_id) REFERENCES duo_workflows_workflows(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY cd_rollout_incoming_events
+    ADD CONSTRAINT fk_f72c8a9f27 FOREIGN KEY (rollout_id) REFERENCES cd_rollouts(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY abuse_reports
     ADD CONSTRAINT fk_f748646298 FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
 
@@ -59633,9 +62600,6 @@ ALTER TABLE ONLY workspaces
 
 ALTER TABLE ONLY packages_conan_file_metadata
     ADD CONSTRAINT fk_f7aacd483c FOREIGN KEY (recipe_revision_id) REFERENCES packages_conan_recipe_revisions(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY enabled_foundational_flow_check_results
-    ADD CONSTRAINT fk_f7acffc5d7 FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY work_item_transitions
     ADD CONSTRAINT fk_f7c401aeb4 FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
@@ -59658,6 +62622,12 @@ ALTER TABLE ONLY project_requirement_compliance_statuses
 ALTER TABLE ONLY bulk_import_export_upload_upload_states
     ADD CONSTRAINT fk_f937c3987a FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY ai_catalog_item_consumer_variables
+    ADD CONSTRAINT fk_f96cb7131a FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY import_sync_external_objects
+    ADD CONSTRAINT fk_f975f3cdce FOREIGN KEY (release_id) REFERENCES releases(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY application_settings
     ADD CONSTRAINT fk_f9867b3540 FOREIGN KEY (web_ide_oauth_application_id) REFERENCES oauth_applications(id) ON DELETE SET NULL;
 
@@ -59666,6 +62636,9 @@ ALTER TABLE ONLY clusters
 
 ALTER TABLE ONLY custom_dashboard_search_data
     ADD CONSTRAINT fk_f9b264b416 FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY duo_code_review_findings
+    ADD CONSTRAINT fk_f9cbcdf939 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY issuable_severities
     ADD CONSTRAINT fk_f9df19ecb6 FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
@@ -59687,6 +62660,12 @@ ALTER TABLE ONLY agent_group_authorizations
 
 ALTER TABLE ONLY compliance_requirements_controls
     ADD CONSTRAINT fk_fbad5ced4f FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY work_item_agent_plan_versions
+    ADD CONSTRAINT fk_fbc642fdd9 FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY ai_model_instance_boundaries
+    ADD CONSTRAINT fk_fbd056678c FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY system_note_metadata
     ADD CONSTRAINT fk_fbd87415c9 FOREIGN KEY (description_version_id) REFERENCES description_versions(id) ON DELETE SET NULL;
@@ -59748,6 +62727,9 @@ ALTER TABLE ONLY ml_candidates
 ALTER TABLE ONLY ml_experiments
     ADD CONSTRAINT fk_ml_experiments_on_user_id FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL;
 
+ALTER TABLE ONLY merge_requests_risk_assessments
+    ADD CONSTRAINT fk_mr_risk_assessments_on_duo_workflow_id FOREIGN KEY (duo_workflow_id) REFERENCES duo_workflows_workflows(id) ON DELETE SET NULL;
+
 ALTER TABLE ONLY path_locks
     ADD CONSTRAINT fk_path_locks_user_id FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
 
@@ -59784,6 +62766,9 @@ ALTER TABLE ONLY work_item_number_field_values
 ALTER TABLE p_ci_build_sources
     ADD CONSTRAINT fk_rails_023578ae70 FOREIGN KEY (partition_id, build_id) REFERENCES p_ci_builds(partition_id, id) ON UPDATE CASCADE ON DELETE CASCADE;
 
+ALTER TABLE ONLY organization_teams
+    ADD CONSTRAINT fk_rails_0252e16b5d FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY automation_rules
     ADD CONSTRAINT fk_rails_025b519b8d FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
 
@@ -59807,6 +62792,9 @@ ALTER TABLE ONLY ip_restrictions
 
 ALTER TABLE ONLY terraform_state_versions
     ADD CONSTRAINT fk_rails_04f176e239 FOREIGN KEY (terraform_state_id) REFERENCES terraform_states(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY secrets_manager_variable_migration_runs
+    ADD CONSTRAINT fk_rails_06046dd498 FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
 
 ALTER TABLE p_duo_workflows_checkpoints
     ADD CONSTRAINT fk_rails_0679151c27 FOREIGN KEY (workflow_id) REFERENCES duo_workflows_workflows(id) ON DELETE CASCADE;
@@ -59873,9 +62861,6 @@ ALTER TABLE ONLY user_synced_attributes_metadata
 
 ALTER TABLE p_ci_job_definition_instances
     ADD CONSTRAINT fk_rails_0f67af8ad0_p FOREIGN KEY (partition_id, job_definition_id) REFERENCES p_ci_job_definitions(partition_id, id) ON UPDATE RESTRICT ON DELETE RESTRICT;
-
-ALTER TABLE ONLY project_authorizations
-    ADD CONSTRAINT fk_rails_0f84bb11f3 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY boards_epic_lists
     ADD CONSTRAINT fk_rails_0f9c7f646f FOREIGN KEY (epic_board_id) REFERENCES boards_epic_boards(id) ON DELETE CASCADE;
@@ -60159,9 +63144,6 @@ ALTER TABLE ONLY error_tracking_error_events
 ALTER TABLE ONLY work_item_colors
     ADD CONSTRAINT fk_rails_2c2032206e FOREIGN KEY (issue_id) REFERENCES issues(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY onboarding_progresses
-    ADD CONSTRAINT fk_rails_2ccfd420cc FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
-
 ALTER TABLE ONLY protected_branch_unprotect_access_levels
     ADD CONSTRAINT fk_rails_2d2aba21ef FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
 
@@ -60176,9 +63158,6 @@ ALTER TABLE ONLY bulk_import_batch_trackers
 
 ALTER TABLE p_ci_job_inputs
     ADD CONSTRAINT fk_rails_30a46abefe_p FOREIGN KEY (partition_id, job_id) REFERENCES p_ci_builds(partition_id, id) ON UPDATE CASCADE ON DELETE CASCADE;
-
-ALTER TABLE ONLY pm_package_version_licenses
-    ADD CONSTRAINT fk_rails_30ddb7f837 FOREIGN KEY (pm_package_version_id) REFERENCES pm_package_versions(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY resource_state_events
     ADD CONSTRAINT fk_rails_3112bba7dc FOREIGN KEY (merge_request_id) REFERENCES merge_requests(id) ON DELETE CASCADE;
@@ -60285,6 +63264,9 @@ ALTER TABLE ONLY snippet_user_mentions
 ALTER TABLE ONLY group_scim_identities
     ADD CONSTRAINT fk_rails_3e0678e2d9 FOREIGN KEY (group_id) REFERENCES namespaces(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY ml_candidate_latest_metrics
+    ADD CONSTRAINT fk_rails_3e574fa3d1 FOREIGN KEY (candidate_id) REFERENCES ml_candidates(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY early_access_program_tracking_events
     ADD CONSTRAINT fk_rails_3e8c32b3dd FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
 
@@ -60321,8 +63303,14 @@ ALTER TABLE ONLY description_versions
 ALTER TABLE ONLY clusters_kubernetes_namespaces
     ADD CONSTRAINT fk_rails_40cc7ccbc3 FOREIGN KEY (cluster_project_id) REFERENCES cluster_projects(id) ON DELETE SET NULL;
 
+ALTER TABLE ONLY duo_workflows_session_file_states
+    ADD CONSTRAINT fk_rails_41c44430d6 FOREIGN KEY (duo_workflows_session_file_id) REFERENCES duo_workflows_session_files(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY epic_issues
     ADD CONSTRAINT fk_rails_4209981af6 FOREIGN KEY (issue_id) REFERENCES issues(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY govern_policy_violations
+    ADD CONSTRAINT fk_rails_422206d823 FOREIGN KEY (govern_policy_evaluation_id) REFERENCES govern_policy_evaluations(id) ON DELETE CASCADE;
 
 ALTER TABLE p_ai_active_context_code_enabled_namespaces
     ADD CONSTRAINT fk_rails_42b1b86224 FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
@@ -60387,6 +63375,9 @@ ALTER TABLE ONLY merge_requests_closing_issues
 ALTER TABLE ONLY protected_environment_deploy_access_levels
     ADD CONSTRAINT fk_rails_45cc02a931 FOREIGN KEY (group_id) REFERENCES namespaces(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY govern_policy_evaluations
+    ADD CONSTRAINT fk_rails_45f534eb6b FOREIGN KEY (govern_policy_id) REFERENCES govern_policies(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY namespace_secret_counts
     ADD CONSTRAINT fk_rails_46733a5656 FOREIGN KEY (root_namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
 
@@ -60407,9 +63398,6 @@ ALTER TABLE ONLY upcoming_reconciliations
 
 ALTER TABLE ONLY custom_fields
     ADD CONSTRAINT fk_rails_4a74c8558e FOREIGN KEY (created_by_id) REFERENCES users(id) ON DELETE SET NULL;
-
-ALTER TABLE p_ci_builds_partition_overrides
-    ADD CONSTRAINT fk_rails_4b774ba747 FOREIGN KEY (partition_id, build_id) REFERENCES p_ci_builds(partition_id, id) ON UPDATE CASCADE ON DELETE CASCADE;
 
 ALTER TABLE ONLY group_deletion_schedules
     ADD CONSTRAINT fk_rails_4b8c694a6c FOREIGN KEY (group_id) REFERENCES namespaces(id) ON DELETE CASCADE;
@@ -60452,9 +63440,6 @@ ALTER TABLE ONLY packages_debian_publications
 
 ALTER TABLE merge_requests_merge_data
     ADD CONSTRAINT fk_rails_4fd2676ef4 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY merge_request_diff_files
-    ADD CONSTRAINT fk_rails_501aa0a391 FOREIGN KEY (merge_request_diff_id) REFERENCES merge_request_diffs(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY resource_iteration_events
     ADD CONSTRAINT fk_rails_501fa15d69 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL;
@@ -60506,9 +63491,6 @@ ALTER TABLE p_sent_notifications
 
 ALTER TABLE ONLY geo_node_namespace_links
     ADD CONSTRAINT fk_rails_546bf08d3e FOREIGN KEY (geo_node_id) REFERENCES geo_nodes(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY abuse_events
-    ADD CONSTRAINT fk_rails_55101e588c FOREIGN KEY (abuse_report_id) REFERENCES abuse_reports(id);
 
 ALTER TABLE ONLY virtual_registries_packages_maven_registries
     ADD CONSTRAINT fk_rails_555e85e52c FOREIGN KEY (group_id) REFERENCES namespaces(id) ON DELETE CASCADE;
@@ -60587,9 +63569,6 @@ ALTER TABLE ONLY ldap_admin_role_links
 
 ALTER TABLE p_ci_stages
     ADD CONSTRAINT fk_rails_5d4d96d44b_p FOREIGN KEY (partition_id, pipeline_id) REFERENCES p_ci_pipelines(partition_id, id) ON UPDATE CASCADE ON DELETE CASCADE;
-
-ALTER TABLE ONLY targeted_message_namespaces
-    ADD CONSTRAINT fk_rails_5d78dba870 FOREIGN KEY (targeted_message_id) REFERENCES targeted_messages(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY epic_issues
     ADD CONSTRAINT fk_rails_5d942936b4 FOREIGN KEY (epic_id) REFERENCES epics(id) ON DELETE CASCADE;
@@ -60711,6 +63690,9 @@ ALTER TABLE ONLY operations_feature_flags_clients
 ALTER TABLE ONLY namespace_admin_notes
     ADD CONSTRAINT fk_rails_666166ea7b FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
 
+ALTER TABLE p_ci_pipeline_processing_data
+    ADD CONSTRAINT fk_rails_66d29d2dcb FOREIGN KEY (partition_id, pipeline_id) REFERENCES p_ci_pipelines(partition_id, id) ON UPDATE CASCADE ON DELETE CASCADE;
+
 ALTER TABLE ONLY approval_group_rules
     ADD CONSTRAINT fk_rails_6727675176 FOREIGN KEY (group_id) REFERENCES namespaces(id) ON DELETE CASCADE;
 
@@ -60747,6 +63729,9 @@ ALTER TABLE p_ci_job_definition_instances
 ALTER TABLE ONLY ml_experiment_metadata
     ADD CONSTRAINT fk_rails_6b39844d44 FOREIGN KEY (experiment_id) REFERENCES ml_experiments(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY artifact_registry_namespace_mappings
+    ADD CONSTRAINT fk_rails_6b39bd2ff6 FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY error_tracking_errors
     ADD CONSTRAINT fk_rails_6b41f837ba FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
@@ -60756,6 +63741,9 @@ ALTER TABLE ONLY vulnerability_management_policy_rules
 ALTER TABLE ONLY ml_model_version_metadata
     ADD CONSTRAINT fk_rails_6b8fcb2af1 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY namespace_ai_user_memories
+    ADD CONSTRAINT fk_rails_6c0ed2fde1 FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY term_agreements
     ADD CONSTRAINT fk_rails_6ea6520e4a FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
 
@@ -60764,6 +63752,9 @@ ALTER TABLE ONLY project_compliance_framework_settings
 
 ALTER TABLE ONLY users_security_dashboard_projects
     ADD CONSTRAINT fk_rails_6f6cf8e66e FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
+
+ALTER TABLE merge_request_diff_files
+    ADD CONSTRAINT fk_rails_6fff895059 FOREIGN KEY (merge_request_diff_id) REFERENCES merge_request_diffs(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY analytics_dashboards_pointers
     ADD CONSTRAINT fk_rails_7027b7eaa9 FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
@@ -60815,9 +63806,6 @@ ALTER TABLE p_ci_workloads
 
 ALTER TABLE ONLY group_crm_settings
     ADD CONSTRAINT fk_rails_74fdf2f13d FOREIGN KEY (group_id) REFERENCES namespaces(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY pm_package_version_licenses
-    ADD CONSTRAINT fk_rails_7520ea026d FOREIGN KEY (pm_license_id) REFERENCES pm_licenses(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY incident_management_timeline_event_tag_links
     ADD CONSTRAINT fk_rails_753b8b6ee3 FOREIGN KEY (timeline_event_tag_id) REFERENCES incident_management_timeline_event_tags(id) ON DELETE CASCADE;
@@ -61023,9 +64011,6 @@ ALTER TABLE ONLY work_item_progresses
 ALTER TABLE ONLY packages_conan_metadata
     ADD CONSTRAINT fk_rails_8c68cfec8b FOREIGN KEY (package_id) REFERENCES packages_packages(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY excluded_merge_requests
-    ADD CONSTRAINT fk_rails_8c973feffa FOREIGN KEY (merge_request_id) REFERENCES merge_requests(id) ON DELETE CASCADE;
-
 ALTER TABLE ONLY import_placeholder_memberships
     ADD CONSTRAINT fk_rails_8cdeffd260 FOREIGN KEY (source_user_id) REFERENCES import_source_users(id) ON DELETE CASCADE;
 
@@ -61095,6 +64080,9 @@ ALTER TABLE ONLY personal_access_token_last_used_ips
 ALTER TABLE ONLY packages_rubygems_metadata
     ADD CONSTRAINT fk_rails_95a3f5ce78 FOREIGN KEY (package_id) REFERENCES packages_packages(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY dependency_firewall_namespace_prevented_stats
+    ADD CONSTRAINT fk_rails_95b888f15d FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY packages_pypi_metadata
     ADD CONSTRAINT fk_rails_9698717cdd FOREIGN KEY (package_id) REFERENCES packages_packages(id) ON DELETE CASCADE;
 
@@ -61137,9 +64125,6 @@ ALTER TABLE ONLY pages_deployments
 ALTER TABLE ONLY dast_pre_scan_verification_steps
     ADD CONSTRAINT fk_rails_9990fc2adf FOREIGN KEY (dast_pre_scan_verification_id) REFERENCES dast_pre_scan_verifications(id) ON DELETE CASCADE;
 
-ALTER TABLE ai_events_counts
-    ADD CONSTRAINT fk_rails_99a3f4a8f1 FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
-
 ALTER TABLE ONLY members_deletion_schedules
     ADD CONSTRAINT fk_rails_9af19961f8 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
 
@@ -61157,6 +64142,9 @@ ALTER TABLE ONLY gpg_keys
 
 ALTER TABLE ONLY namespaces_sync_events
     ADD CONSTRAINT fk_rails_9da32a0431 FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
+
+ALTER TABLE p_ci_job_interventions
+    ADD CONSTRAINT fk_rails_9da4a5b608 FOREIGN KEY (auto_canceled_by_partition_id, auto_canceled_by_id) REFERENCES p_ci_pipelines(partition_id, id) ON UPDATE CASCADE ON DELETE SET NULL;
 
 ALTER TABLE ONLY badges
     ADD CONSTRAINT fk_rails_9df4a56538 FOREIGN KEY (group_id) REFERENCES namespaces(id) ON DELETE CASCADE;
@@ -61233,6 +64221,9 @@ ALTER TABLE ONLY user_preferences
 ALTER TABLE ONLY sentry_issues
     ADD CONSTRAINT fk_rails_a6a9612965 FOREIGN KEY (issue_id) REFERENCES issues(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY orbit_namespace_enrollments
+    ADD CONSTRAINT fk_rails_a6d86bcfb1 FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY user_permission_export_uploads
     ADD CONSTRAINT fk_rails_a7130085e3 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
 
@@ -61290,11 +64281,11 @@ ALTER TABLE ONLY user_phone_number_validations
 ALTER TABLE ONLY duo_workflows_events
     ADD CONSTRAINT fk_rails_ae183590f0 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY dependency_management_remediation_dismissals
+    ADD CONSTRAINT fk_rails_ae47034e26 FOREIGN KEY (remediation_id) REFERENCES dependency_management_remediations(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY analytics_cycle_analytics_group_stages
     ADD CONSTRAINT fk_rails_ae5da3409b FOREIGN KEY (group_id) REFERENCES namespaces(id) ON DELETE CASCADE;
-
-ALTER TABLE p_ci_build_trace_metadata
-    ADD CONSTRAINT fk_rails_aebc78111f_p FOREIGN KEY (partition_id, build_id) REFERENCES p_ci_builds(partition_id, id) ON UPDATE CASCADE ON DELETE CASCADE;
 
 ALTER TABLE ONLY bulk_import_trackers
     ADD CONSTRAINT fk_rails_aed566d3f3 FOREIGN KEY (bulk_import_entity_id) REFERENCES bulk_import_entities(id) ON DELETE CASCADE;
@@ -61352,9 +64343,6 @@ ALTER TABLE ONLY approval_project_rules_protected_branches
 
 ALTER TABLE ONLY virtual_registries_packages_maven_registry_upstreams
     ADD CONSTRAINT fk_rails_b8744c7031 FOREIGN KEY (local_upstream_id) REFERENCES virtual_registries_packages_maven_local_upstreams(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY project_authorizations_for_migration
-    ADD CONSTRAINT fk_rails_b91fc9995e FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY virtual_registries_packages_maven_registry_upstreams
     ADD CONSTRAINT fk_rails_b991fff0be FOREIGN KEY (registry_id) REFERENCES virtual_registries_packages_maven_registries(id) ON DELETE CASCADE;
@@ -61437,8 +64425,17 @@ ALTER TABLE ONLY labels
 ALTER TABLE ONLY project_feature_usages
     ADD CONSTRAINT fk_rails_c22a50024b FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY encryption_key_rotation_tables
+    ADD CONSTRAINT fk_rails_c32357d95d FOREIGN KEY (encryption_key_rotation_id) REFERENCES encryption_key_rotations(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY packages_nuget_dependency_link_metadata
     ADD CONSTRAINT fk_rails_c3313ee2e4 FOREIGN KEY (dependency_link_id) REFERENCES packages_dependency_links(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY knowledge_graph_excluded_namespaces
+    ADD CONSTRAINT fk_rails_c36a52edca FOREIGN KEY (root_namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY secrets_manager_variable_migration_items
+    ADD CONSTRAINT fk_rails_c39f5c1889 FOREIGN KEY (run_id) REFERENCES secrets_manager_variable_migration_runs(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY project_wiki_repositories
     ADD CONSTRAINT fk_rails_c3dd796199 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
@@ -61486,10 +64483,7 @@ ALTER TABLE ONLY scim_oauth_access_tokens
     ADD CONSTRAINT fk_rails_c84404fb6c FOREIGN KEY (group_id) REFERENCES namespaces(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY vulnerability_occurrences
-    ADD CONSTRAINT fk_rails_c8661a61eb FOREIGN KEY (primary_identifier_id) REFERENCES vulnerability_identifiers(id) ON DELETE CASCADE;
-
-ALTER TABLE ONLY vulnerability_occurrences
-    ADD CONSTRAINT fk_rails_c8661a61eb_p FOREIGN KEY (partition_id, primary_identifier_id) REFERENCES vulnerability_identifiers(partition_id, id) ON UPDATE CASCADE ON DELETE CASCADE NOT VALID;
+    ADD CONSTRAINT fk_rails_c8661a61eb_p FOREIGN KEY (partition_id, primary_identifier_id) REFERENCES vulnerability_identifiers(partition_id, id) ON UPDATE CASCADE ON DELETE CASCADE;
 
 ALTER TABLE ONLY project_export_jobs
     ADD CONSTRAINT fk_rails_c88d8db2e1 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
@@ -61554,9 +64548,6 @@ ALTER TABLE ONLY resource_iteration_events
 ALTER TABLE ONLY member_roles
     ADD CONSTRAINT fk_rails_cf0ee35814 FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY pm_package_versions
-    ADD CONSTRAINT fk_rails_cf94c3e601 FOREIGN KEY (pm_package_id) REFERENCES pm_packages(id) ON DELETE CASCADE;
-
 ALTER TABLE ONLY import_source_user_placeholder_references
     ADD CONSTRAINT fk_rails_d0b75c434e FOREIGN KEY (source_user_id) REFERENCES import_source_users(id) ON DELETE CASCADE;
 
@@ -61598,6 +64589,9 @@ ALTER TABLE ONLY ai_tool_rules
 
 ALTER TABLE p_ci_job_annotations
     ADD CONSTRAINT fk_rails_d4d0c0fa0f FOREIGN KEY (partition_id, job_id) REFERENCES p_ci_builds(partition_id, id) ON UPDATE CASCADE ON DELETE CASCADE;
+
+ALTER TABLE trial_usages
+    ADD CONSTRAINT fk_rails_d516bed82b FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY packages_rpm_repository_files
     ADD CONSTRAINT fk_rails_d545cfaed2 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
@@ -61646,6 +64640,9 @@ ALTER TABLE uploads
 
 ALTER TABLE ONLY instance_audit_events_streaming_headers
     ADD CONSTRAINT fk_rails_dc933c1f3c FOREIGN KEY (instance_external_audit_event_destination_id) REFERENCES audit_events_instance_external_audit_event_destinations(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY organization_ai_user_memories
+    ADD CONSTRAINT fk_rails_dca917e34b FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY deployment_merge_requests
     ADD CONSTRAINT fk_rails_dcbce9f4df FOREIGN KEY (deployment_id) REFERENCES deployments(id) ON DELETE CASCADE;
@@ -61712,6 +64709,9 @@ ALTER TABLE ONLY approval_policy_rules
 
 ALTER TABLE ONLY work_item_select_field_values
     ADD CONSTRAINT fk_rails_e3ecc2c14e FOREIGN KEY (custom_field_id) REFERENCES custom_fields(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY work_item_decision_options
+    ADD CONSTRAINT fk_rails_e4603fd02d FOREIGN KEY (work_item_decision_id) REFERENCES work_item_decisions(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY vulnerability_occurrence_identifiers
     ADD CONSTRAINT fk_rails_e4ef6d027c FOREIGN KEY (occurrence_id) REFERENCES vulnerability_occurrences(id) ON DELETE CASCADE;
@@ -61851,6 +64851,9 @@ ALTER TABLE ONLY import_export_uploads
 ALTER TABLE ONLY jira_connect_subscriptions
     ADD CONSTRAINT fk_rails_f1d617343f FOREIGN KEY (jira_connect_installation_id) REFERENCES jira_connect_installations(id) ON DELETE CASCADE;
 
+ALTER TABLE ai_token_daily_usages
+    ADD CONSTRAINT fk_rails_f1e54061f3 FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY requirements
     ADD CONSTRAINT fk_rails_f212e67e63 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
@@ -61911,9 +64914,6 @@ ALTER TABLE p_ci_job_artifact_reports
 ALTER TABLE ONLY banned_users
     ADD CONSTRAINT fk_rails_fa5bb598e5 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY targeted_message_dismissals
-    ADD CONSTRAINT fk_rails_fa9d2df3f9 FOREIGN KEY (targeted_message_id) REFERENCES targeted_messages(id) ON DELETE CASCADE;
-
 ALTER TABLE ci_runner_controller_runner_level_scopings
     ADD CONSTRAINT fk_rails_fb0d2ffed1 FOREIGN KEY (runner_controller_id) REFERENCES ci_runner_controllers(id) ON DELETE CASCADE;
 
@@ -61946,6 +64946,9 @@ ALTER TABLE ONLY project_control_compliance_statuses
 
 ALTER TABLE ONLY resource_label_events
     ADD CONSTRAINT fk_rails_fe91ece594 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY abuse_metadata
+    ADD CONSTRAINT fk_rails_feadcf576e FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY pages_deployment_states
     ADD CONSTRAINT fk_rails_ff6ca551a4 FOREIGN KEY (pages_deployment_id) REFERENCES pages_deployments(id) ON DELETE CASCADE;
@@ -61985,6 +64988,9 @@ ALTER TABLE ONLY work_item_colors
 
 ALTER TABLE ONLY work_item_dates_sources
     ADD CONSTRAINT fk_work_item_dates_sources_on_namespace_id FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY workforce_unit_memberships
+    ADD CONSTRAINT fk_workforce_unit_memberships_unit_id_and_unit_type FOREIGN KEY (workforce_unit_id, unit_type) REFERENCES workforce_units(id, unit_type) ON DELETE CASCADE;
 
 ALTER TABLE ONLY zoekt_indices
     ADD CONSTRAINT fk_zoekt_indices_on_zoekt_replica_id FOREIGN KEY (zoekt_replica_id) REFERENCES zoekt_replicas(id) ON DELETE SET NULL;

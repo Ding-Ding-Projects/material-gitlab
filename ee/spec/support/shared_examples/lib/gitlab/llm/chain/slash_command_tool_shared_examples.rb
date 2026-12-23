@@ -7,6 +7,7 @@
 # * input
 # * extra_params
 # * command_name
+# * blank_input_action and blank_input_tool_name (words in the message for a command without code)
 RSpec.shared_examples 'slash command tool' do
   let(:filename) { 'test.py' }
   let(:expected_params) do
@@ -15,7 +16,7 @@ RSpec.shared_examples 'slash command tool' do
       selected_text: 'selected text',
       language_info: 'The code is written in Python and stored as test.py',
       file_content: "Here is the content of the file user is working with:\n" \
-                    "<file>\n  code aboveselected textcode below\n</file>\n"
+        "<file>\n  code aboveselected textcode below\n</file>\n"
     }.merge(extra_params)
   end
 
@@ -44,11 +45,11 @@ RSpec.shared_examples 'slash command tool' do
     let(:platform_origin) { platform_origin }
     let(:user_input) { nil }
     let(:input_blank_message) do
-      "Your request does not seem to contain code to #{described_class::ACTION}. " \
-        "To #{described_class::HUMAN_NAME.downcase} select the lines of code in your #{platform} " \
+      "Your request does not seem to contain code to #{blank_input_action}. " \
+        "To #{blank_input_tool_name}, select the lines of code in your #{platform} " \
         "and then type the command #{command.name} in the chat. " \
-        "You may add additional instructions after this command. If you have no code to select, " \
-        "you can also simply add the code after the command."
+        "You can add more instructions after this command. If you have no code to select, " \
+        "you can also add the code after the command."
     end
 
     context 'when selected text is present' do
@@ -131,7 +132,7 @@ RSpec.shared_examples 'slash command tool' do
 
     it 'trims the content' do
       trimmed_content = "Here is a part of the content of the file user is working with:\n" \
-                        "<file>\n  code aboveselected textcode \n</file>\n"
+        "<file>\n  code aboveselected textcode \n</file>\n"
       expect(prompt_class).to receive(:prompt).with(a_hash_including(file_content: trimmed_content))
 
       tool.execute

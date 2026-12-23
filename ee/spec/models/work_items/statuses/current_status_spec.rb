@@ -179,10 +179,18 @@ RSpec.describe WorkItems::Statuses::CurrentStatus, feature_category: :team_plann
           end
         end
 
-        context 'when work item type does not have a lifecycle assigned' do
+        context 'with epic work item' do
           let(:work_item) { epic_work_item }
 
-          it_behaves_like 'an invalid object'
+          it_behaves_like 'a valid object'
+
+          context 'when the epic status feature flag is disabled' do
+            before do
+              stub_feature_flags(work_item_status_for_epics: false)
+            end
+
+            it_behaves_like 'an invalid object'
+          end
         end
       end
 
@@ -239,7 +247,6 @@ RSpec.describe WorkItems::Statuses::CurrentStatus, feature_category: :team_plann
         before do
           create(:work_item_type_custom_lifecycle, lifecycle: lifecycle, work_item_type: work_item_type,
             namespace: namespace)
-
           allow(current_status).to receive(:custom_status_enabled?).and_call_original
         end
 
@@ -296,11 +303,13 @@ RSpec.describe WorkItems::Statuses::CurrentStatus, feature_category: :team_plann
 
     context 'when both system_defined_status_id and custom_status_id are present' do
       subject(:current_status) do
-        build(:work_item_current_status, :custom, system_defined_status_id: 1, work_item: work_item)
+        build(:work_item_current_status, :custom, work_item: work_item).tap do |status|
+          status.system_defined_status_id = 1
+        end
       end
 
-      it 'saves record' do
-        expect { current_status.save!(validate: false) }.not_to raise_error
+      it 'raises error' do
+        expect { current_status.save!(validate: false) }.to raise_error(ActiveRecord::StatementInvalid)
       end
     end
 
@@ -398,6 +407,16 @@ RSpec.describe WorkItems::Statuses::CurrentStatus, feature_category: :team_plann
 
           it 'returns the mapped status' do
             expect(current_status.status).to eq(new_custom_status)
+          end
+
+          context 'when the current status is the fallback for an item without a record' do
+            before do
+              current_status.fallback = true
+            end
+
+            it 'returns the original custom status' do
+              expect(current_status.status).to eq(old_custom_status)
+            end
           end
 
           context 'when current status has converted system-defined status' do
@@ -618,7 +637,7 @@ RSpec.describe WorkItems::Statuses::CurrentStatus, feature_category: :team_plann
   end
 
   describe '#status=' do
-    let_it_be(:custom_status) { create(:work_item_custom_status) }
+    let_it_be(:custom_status) { create(:work_item_custom_status, namespace: group) }
 
     subject(:current_status) do
       build_stubbed(:work_item_current_status, system_defined_status: nil, custom_status: nil)

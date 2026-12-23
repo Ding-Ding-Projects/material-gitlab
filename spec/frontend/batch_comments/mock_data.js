@@ -20,6 +20,7 @@ export const createDraft = () => ({
   noteable_type: 'MergeRequest',
   references: { users: [], commands: '' },
   resolve_discussion: false,
+  suggestions: [],
   isDraft: true,
   position: null,
 });

@@ -1,14 +1,13 @@
-import '~/webpack';
-
 import setConfigs from '@gitlab/ui/src/config';
 import Vue from 'vue';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 import { pinia } from '~/pinia/instance';
 import Translate from '~/vue_shared/translate';
 
 import JiraConnectApp from './components/app.vue';
 import { useJiraConnectSubscriptions } from './store';
-import { sizeToParent } from './utils';
+import { setContextJwt, sizeToParent } from './utils';
 
 export function initJiraConnect() {
   const el = document.querySelector('.js-jira-connect-app');
@@ -26,7 +25,10 @@ export function initJiraConnect() {
     gitlabUserPath,
     oauthMetadata,
     publicKeyStorageEnabled,
+    showForgeUpdateNotice,
+    contextJwt,
   } = el.dataset;
+  setContextJwt(contextJwt);
   sizeToParent();
 
   useJiraConnectSubscriptions(pinia).$patch({ subscriptions: JSON.parse(subscriptions) });
@@ -41,9 +43,9 @@ export function initJiraConnect() {
       gitlabUserPath,
       oauthMetadata: oauthMetadata ? JSON.parse(oauthMetadata) : null,
       publicKeyStorageEnabled,
+      showForgeUpdateNotice: parseBoolean(showForgeUpdateNotice),
+      hasContextJwt: Boolean(contextJwt),
     },
     component: JiraConnectApp,
   });
 }
-
-initJiraConnect();

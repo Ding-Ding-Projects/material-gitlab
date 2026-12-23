@@ -5,7 +5,6 @@ import {
   GlFormGroup,
   GlButton,
   GlIcon,
-  GlTooltipDirective,
   GlFormInput,
   GlFormSelect,
 } from '@gitlab/ui';
@@ -27,7 +26,6 @@ export default {
     GlFormSelect,
     CrudComponent,
   },
-  directives: { GlTooltip: GlTooltipDirective },
   computed: {
     ...mapState('editNew', ['release', 'releaseAssetsDocsPath']),
     ...mapGetters('editNew', ['validationErrors']),

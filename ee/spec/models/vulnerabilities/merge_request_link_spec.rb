@@ -20,6 +20,38 @@ RSpec.describe Vulnerabilities::MergeRequestLink, feature_category: :vulnerabili
     it 'defaults to false' do
       expect(described_class.new.created_by_ai_workflow).to be(false)
     end
+
+    context 'when saving' do
+      using RSpec::Parameterized::TableSyntax
+
+      where(:source, :initial_value, :expected_value) do
+        :ai_workflow      | false | true
+        :auto_remediation | true  | false
+        :unknown          | true  | true
+        :unknown          | false | false
+      end
+
+      with_them do
+        it 'is copied from a known source and kept for an unknown one' do
+          link = create(:vulnerabilities_merge_request_link, source: source, created_by_ai_workflow: initial_value)
+
+          expect(link.created_by_ai_workflow).to be(expected_value)
+        end
+      end
+    end
+  end
+
+  describe 'source' do
+    it 'defines the sources' do
+      is_expected.to define_enum_for(:source)
+        .with_values(unknown: 0, ai_workflow: 1, auto_remediation: 2)
+        .with_prefix
+        .validating
+    end
+
+    it 'defaults to unknown' do
+      expect(described_class.new).to be_source_unknown
+    end
   end
 
   describe '#merge_request_merged?' do
@@ -44,7 +76,7 @@ RSpec.describe Vulnerabilities::MergeRequestLink, feature_category: :vulnerabili
 
   describe 'validations' do
     let_it_be(:vulnerability) { create(:vulnerability) }
-    let_it_be(:merge_request) { create(:merge_request) }
+    let_it_be(:merge_request) { create(:merge_request, :skip_diff_creation) }
 
     it { is_expected.to validate_presence_of(:vulnerability) }
     it { is_expected.to validate_presence_of(:merge_request) }
@@ -121,14 +153,14 @@ RSpec.describe Vulnerabilities::MergeRequestLink, feature_category: :vulnerabili
 
       subject(:merged_ids) { described_class.merged_vulnerability_ids(candidate_vulnerability_ids) }
 
-      def create_link(merge_request:, created_by_ai_workflow: true, vulnerability: read.vulnerability)
+      def create_link(merge_request:, source: :ai_workflow, vulnerability: read.vulnerability)
         create(:vulnerabilities_merge_request_link, vulnerability: vulnerability,
-          merge_request: merge_request, created_by_ai_workflow: created_by_ai_workflow)
+          merge_request: merge_request, source: source)
       end
 
       context 'when a candidate vulnerability has a merged AI-created merge request' do
         before do
-          create_link(merge_request: create(:merge_request, :merged))
+          create_link(merge_request: create(:merge_request, :skip_diff_creation, :merged))
         end
 
         it { is_expected.to contain_exactly(read.vulnerability_id) }
@@ -136,7 +168,7 @@ RSpec.describe Vulnerabilities::MergeRequestLink, feature_category: :vulnerabili
 
       context 'when the AI-created merge request has not merged' do
         before do
-          create_link(merge_request: create(:merge_request))
+          create_link(merge_request: create(:merge_request, :skip_diff_creation))
         end
 
         it { is_expected.to be_empty }
@@ -144,7 +176,10 @@ RSpec.describe Vulnerabilities::MergeRequestLink, feature_category: :vulnerabili
 
       context 'when the merged merge request was not created by the AI workflow' do
         before do
-          create_link(merge_request: create(:merge_request, :merged), created_by_ai_workflow: false)
+          create_link(
+            merge_request: create(:merge_request, :skip_diff_creation, :merged),
+            source: :unknown
+          )
         end
 
         it { is_expected.to be_empty }
@@ -152,8 +187,8 @@ RSpec.describe Vulnerabilities::MergeRequestLink, feature_category: :vulnerabili
 
       context 'when a vulnerability has several AI-created merge requests and one has merged' do
         before do
-          create_link(merge_request: create(:merge_request))
-          create_link(merge_request: create(:merge_request, :merged))
+          create_link(merge_request: create(:merge_request, :skip_diff_creation))
+          create_link(merge_request: create(:merge_request, :skip_diff_creation, :merged))
         end
 
         it 'returns the vulnerability once' do
@@ -167,9 +202,9 @@ RSpec.describe Vulnerabilities::MergeRequestLink, feature_category: :vulnerabili
           second_occurrence = create(:vulnerabilities_finding, vulnerability: read.vulnerability)
 
           create(:vulnerabilities_merge_request_link, vulnerability: read.vulnerability, finding: first_occurrence,
-            merge_request: create(:merge_request, :merged), created_by_ai_workflow: true)
+            merge_request: create(:merge_request, :skip_diff_creation, :merged), source: :ai_workflow)
           create(:vulnerabilities_merge_request_link, vulnerability: read.vulnerability, finding: second_occurrence,
-            merge_request: create(:merge_request, :merged), created_by_ai_workflow: true)
+            merge_request: create(:merge_request, :skip_diff_creation, :merged), source: :ai_workflow)
         end
 
         it 'counts the vulnerability once, not once per occurrence' do
@@ -186,8 +221,11 @@ RSpec.describe Vulnerabilities::MergeRequestLink, feature_category: :vulnerabili
         end
 
         before do
-          create_link(merge_request: create(:merge_request, :merged))
-          create_link(merge_request: create(:merge_request, :merged), vulnerability: other_read.vulnerability)
+          create_link(merge_request: create(:merge_request, :skip_diff_creation, :merged))
+          create_link(
+            merge_request: create(:merge_request, :skip_diff_creation, :merged),
+            vulnerability: other_read.vulnerability
+          )
         end
 
         it 'returns each distinct vulnerability id' do
@@ -197,7 +235,10 @@ RSpec.describe Vulnerabilities::MergeRequestLink, feature_category: :vulnerabili
 
       context 'when the merged AI-created merge request is for a vulnerability outside the candidate set' do
         before do
-          create_link(merge_request: create(:merge_request, :merged), vulnerability: create(:vulnerability))
+          create_link(
+            merge_request: create(:merge_request, :skip_diff_creation, :merged),
+            vulnerability: create(:vulnerability)
+          )
         end
 
         it { is_expected.to be_empty }
@@ -207,10 +248,28 @@ RSpec.describe Vulnerabilities::MergeRequestLink, feature_category: :vulnerabili
         let(:candidate_vulnerability_ids) { Vulnerabilities::Read.none.select(:vulnerability_id) }
 
         before do
-          create_link(merge_request: create(:merge_request, :merged))
+          create_link(merge_request: create(:merge_request, :skip_diff_creation, :merged))
         end
 
         it { is_expected.to be_empty }
+      end
+    end
+
+    describe '.select_merge_request_status_attributes' do
+      let_it_be(:link) do
+        create(:vulnerabilities_merge_request_link, vulnerability: vulnerability, source: :auto_remediation,
+          created_by_ai_workflow: false)
+      end
+
+      it 'selects only the attributes that decide the merge request statuses' do
+        loaded = described_class.by_vulnerability(vulnerability.id).select_merge_request_status_attributes.first
+
+        expect(loaded.attributes.compact).to eq(
+          'vulnerability_id' => vulnerability.id,
+          'merge_request_id' => link.merge_request_id,
+          'source' => 'auto_remediation',
+          'created_by_ai_workflow' => false
+        )
       end
     end
 
@@ -262,8 +321,8 @@ RSpec.describe Vulnerabilities::MergeRequestLink, feature_category: :vulnerabili
     end
 
     describe '.find_by_vulnerability_and_merge_request' do
-      let_it_be(:merge_request) { create(:merge_request) }
-      let_it_be(:other_merge_request) { create(:merge_request) }
+      let_it_be(:merge_request) { create(:merge_request, :skip_diff_creation) }
+      let_it_be(:other_merge_request) { create(:merge_request, :skip_diff_creation) }
       let_it_be(:merge_request_link) do
         create(:vulnerabilities_merge_request_link, vulnerability: vulnerability, merge_request: merge_request)
       end
@@ -296,7 +355,7 @@ RSpec.describe Vulnerabilities::MergeRequestLink, feature_category: :vulnerabili
 
       it 'returns nil when no links exist' do
         new_vulnerability = create(:vulnerability)
-        new_merge_request = create(:merge_request)
+        new_merge_request = create(:merge_request, :skip_diff_creation)
 
         result = described_class.find_by_vulnerability_and_merge_request(new_vulnerability, new_merge_request)
 
@@ -314,7 +373,7 @@ RSpec.describe Vulnerabilities::MergeRequestLink, feature_category: :vulnerabili
 
   context 'with loose foreign key on vulnerability_merge_request_links.merge_request_id' do
     it_behaves_like 'cleanup by a loose foreign key' do
-      let_it_be(:parent) { create(:merge_request) }
+      let_it_be(:parent) { create(:merge_request, :skip_diff_creation) }
       let_it_be(:model) { create(:vulnerabilities_merge_request_link, merge_request: parent) }
     end
   end

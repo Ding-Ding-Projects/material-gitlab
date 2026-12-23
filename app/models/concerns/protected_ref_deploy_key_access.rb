@@ -27,7 +27,13 @@ module ProtectedRefDeployKeyAccess
 
   private
 
-  def humanize_deploy_key
+  def humanize_deploy_key(current_user)
+    return 'Deploy key' unless deploy_key && Ability.allowed?(current_user, :read_deploy_key, deploy_key)
+
+    deploy_key.title
+  end
+
+  def humanize_deploy_key_for_audit
     deploy_key&.title || 'Deploy key'
   end
 
@@ -59,7 +65,7 @@ module ProtectedRefDeployKeyAccess
   end
 
   def valid_deploy_key_status?
-    deploy_key.user.can?(:read_project, protected_ref_project) &&
+    Ability.allowed?(deploy_key.user, :read_project, protected_ref_project) &&
       deploy_key_owner_project_member? &&
       deploy_key_has_write_access_to_project?
   end

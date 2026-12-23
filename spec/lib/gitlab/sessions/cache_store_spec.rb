@@ -77,6 +77,14 @@ RSpec.describe Gitlab::Sessions::CacheStore, feature_category: :cell do
       expect(write_session).to eq(session_id)
     end
 
+    it 'records the written last_write_at on the request env' do
+      allow(redis_cache_store).to receive(:write)
+
+      write_session
+
+      expect(env.get_header(described_class::COMMITTED_LAST_WRITE_AT_KEY)).to eq(Time.now.to_i)
+    end
+
     context 'when session is nil' do
       let(:session_data) { nil }
 
@@ -103,6 +111,12 @@ RSpec.describe Gitlab::Sessions::CacheStore, feature_category: :cell do
             expect(redis_cache_store).not_to receive(:write)
 
             expect(write_session).to eq(session_id)
+          end
+
+          it 'does not store a committed last_write_at' do
+            expect(write_session).to eq(session_id)
+
+            expect(env.get_header(described_class::COMMITTED_LAST_WRITE_AT_KEY)).to be_nil
           end
         end
 
@@ -226,6 +240,83 @@ RSpec.describe Gitlab::Sessions::CacheStore, feature_category: :cell do
         )
 
         expect(write_session).to eq(session_id)
+      end
+    end
+
+    context 'when the request loaded the session from Redis', :clean_gitlab_redis_sessions do
+      let(:redis_cache_store) do
+        ActiveSupport::Cache::RedisCacheStore.new(
+          namespace: Gitlab::Redis::Sessions::SESSION_NAMESPACE,
+          redis: Gitlab::Redis::Sessions,
+          coder: Gitlab::Sessions::CacheStoreCoder
+        )
+      end
+
+      before do
+        redis_cache_store.write(session_id.private_id, { 'some_key' => 'old_value' })
+        cache_store.find_session(env, session_id)
+      end
+
+      it 'writes the session' do
+        expect(write_session).to eq(session_id)
+        expect(redis_cache_store.read(session_id.private_id)).to include('some_key' => 'some_value')
+      end
+
+      context 'when another request destroyed the session in the meantime' do
+        before do
+          redis_cache_store.delete(session_id.private_id)
+        end
+
+        it 'does not restore the session' do
+          expect(write_session).to be(false)
+          expect(redis_cache_store.exist?(session_id.private_id)).to be(false)
+        end
+
+        it 'writes a session with a new ID' do
+          new_session_id = Rack::Session::SessionId.new(SecureRandom.hex(16))
+
+          result = cache_store.write_session(env, new_session_id, session_data, { redis_expiry: redis_expiry })
+
+          expect(result).to eq(new_session_id)
+          expect(redis_cache_store.read(new_session_id.private_id)).to include('some_key' => 'some_value')
+          expect(redis_cache_store.exist?(session_id.private_id)).to be(false)
+        end
+      end
+    end
+  end
+
+  describe '.write_throttle_interval' do
+    where(:redis_expiry, :interval) do
+      nil             | 1.hour.to_i
+      1.week.to_i     | 1.hour.to_i
+      2.hours.to_i    | 12.minutes.to_i
+      30.minutes.to_i | 3.minutes.to_i
+    end
+
+    with_them do
+      it { expect(described_class.write_throttle_interval(redis_expiry)).to eq(interval) }
+    end
+  end
+
+  describe '.last_write_at_after_commit', :freeze_time do
+    subject(:predicted) { described_class.last_write_at_after_commit(session, redis_expiry) }
+
+    let(:redis_expiry) { 30.minutes.to_i }
+    let(:window) { described_class.write_throttle_interval(redis_expiry) }
+    let(:now) { Time.now.to_i }
+    let(:last_write_at) { now - (window + offset) if offset }
+    let(:session) { { described_class::LAST_WRITE_AT_KEY => last_write_at }.compact }
+
+    where(:case_name, :offset, :predicts) do
+      'no previous write'        | nil | :now
+      'write inside the window'  | -1  | :stored
+      'write at the window edge' | 0   | :now
+      'write outside the window' | 1   | :now
+    end
+
+    with_them do
+      it 'predicts the timestamp write_session leaves' do
+        expect(predicted).to eq(predicts == :now ? now : last_write_at)
       end
     end
   end

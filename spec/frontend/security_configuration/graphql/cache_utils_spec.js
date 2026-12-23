@@ -46,65 +46,75 @@ describe('EE - Security configuration graphQL cache utils', () => {
       };
     });
 
-    it('does not update the cache when the primary provider is not getting disabled', () => {
-      const providerAfterUpdate = {
-        id: 2,
-        isEnabled: true,
-        isPrimary: false,
-      };
+    describe('when the primary provider is not getting disabled', () => {
+      beforeEach(() => {
+        const providerAfterUpdate = {
+          id: 2,
+          isEnabled: true,
+          isPrimary: false,
+        };
 
-      updateSecurityTrainingCache({
-        query: 'GraphQL query',
-        variables: { fullPath: 'gitlab/project' },
-      })(mockCache, {
-        data: {
-          securityTrainingUpdate: {
-            training: {
-              ...providerAfterUpdate,
+        updateSecurityTrainingCache({
+          query: 'GraphQL query',
+          variables: { fullPath: 'gitlab/project' },
+        })(mockCache, {
+          data: {
+            securityTrainingUpdate: {
+              training: {
+                ...providerAfterUpdate,
+              },
             },
           },
-        },
+        });
       });
 
-      expect(mockCache.writeQuery).not.toHaveBeenCalled();
+      it('does not update the cache', () => {
+        expect(mockCache.writeQuery).not.toHaveBeenCalled();
+      });
     });
 
-    it('sets the previous primary provider to be non-primary when another provider gets set as primary', () => {
-      const providerAfterUpdate = {
-        id: 2,
-        isEnabled: true,
-        isPrimary: true,
-      };
+    describe('when another provider gets set as primary', () => {
+      let expectedTrainingProvidersWrittenToCache;
 
-      const expectedTrainingProvidersWrittenToCache = [
-        // this was the previous primary primary provider and it should not be primary any longer
-        { id: 1, isEnabled: true, isPrimary: false },
-        { id: 2, isEnabled: true, isPrimary: true },
-        { id: 3, isEnabled: false, isPrimary: false },
-      ];
+      beforeEach(() => {
+        const providerAfterUpdate = {
+          id: 2,
+          isEnabled: true,
+          isPrimary: true,
+        };
 
-      updateSecurityTrainingCache({
-        query: 'GraphQL query',
-        variables: { fullPath: 'gitlab/project' },
-      })(mockCache, {
-        data: {
-          securityTrainingUpdate: {
-            training: {
-              ...providerAfterUpdate,
+        expectedTrainingProvidersWrittenToCache = [
+          // this was the previous primary primary provider and it should not be primary any longer
+          { id: 1, isEnabled: true, isPrimary: false },
+          { id: 2, isEnabled: true, isPrimary: true },
+          { id: 3, isEnabled: false, isPrimary: false },
+        ];
+
+        updateSecurityTrainingCache({
+          query: 'GraphQL query',
+          variables: { fullPath: 'gitlab/project' },
+        })(mockCache, {
+          data: {
+            securityTrainingUpdate: {
+              training: {
+                ...providerAfterUpdate,
+              },
             },
           },
-        },
+        });
       });
 
-      expect(mockCache.writeQuery).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: {
-            project: {
-              securityTrainingProviders: expectedTrainingProvidersWrittenToCache,
+      it('sets the previous primary provider to be non-primary', () => {
+        expect(mockCache.writeQuery).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: {
+              project: {
+                securityTrainingProviders: expectedTrainingProvidersWrittenToCache,
+              },
             },
-          },
-        }),
-      );
+          }),
+        );
+      });
     });
   });
 

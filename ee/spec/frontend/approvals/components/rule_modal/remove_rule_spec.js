@@ -91,15 +91,17 @@ describe('Approvals ModalRuleRemove', () => {
     expect(findModal().text()).toContain(expectedText);
   });
 
-  it('calls deleteRule when the modal is submitted', () => {
-    deleteModalState.data = TEST_RULE;
-    factory();
+  describe('when the modal is submitted', () => {
+    it('calls deleteRule', () => {
+      deleteModalState.data = TEST_RULE;
+      factory();
 
-    expect(actions.deleteRule).not.toHaveBeenCalled();
+      expect(actions.deleteRule).not.toHaveBeenCalled();
 
-    const modal = findModal();
-    modal.vm.$emit('ok', new Event('submit'));
+      const modal = findModal();
+      modal.vm.$emit('ok', new Event('submit'));
 
-    expect(actions.deleteRule).toHaveBeenCalledWith(expect.anything(), TEST_RULE.id);
+      expect(actions.deleteRule).toHaveBeenCalledWith(expect.anything(), TEST_RULE.id);
+    });
   });
 });

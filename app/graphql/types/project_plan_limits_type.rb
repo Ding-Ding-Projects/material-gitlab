@@ -6,6 +6,8 @@ module Types
     graphql_name 'ProjectPlanLimits'
     description 'Plan limits for the current project.'
 
+    authorize_granular_token parent_authorizes: :read_project
+
     field :ci_pipeline_schedules, GraphQL::Types::Int, null: true,
       description: 'Maximum number of pipeline schedules allowed per project.'
   end

@@ -1,30 +1,14 @@
+#import "./work_item_current_user_todos.fragment.graphql"
+
 # @feature_category: team_planning
-mutation workItemUpdateCurrentUserTodos(
-  $input: WorkItemUpdateInput!
-  $useWorkItemFeatures: Boolean = false
-) {
+mutation workItemUpdateCurrentUserTodos($input: WorkItemUpdateInput!) {
   workItemUpdate(input: $input) {
     workItem {
       id
-      widgets @skip(if: $useWorkItemFeatures) {
-        ... on WorkItemWidgetCurrentUserTodos {
-          type
-          currentUserTodos {
-            nodes {
-              id
-              state
-            }
-          }
-        }
-      }
-      features @include(if: $useWorkItemFeatures) {
+
+      features {
         currentUserTodos {
-          currentUserTodos(state: pending) {
-            nodes {
-              id
-              state
-            }
-          }
+          ...WorkItemCurrentUserTodos
         }
       }
     }

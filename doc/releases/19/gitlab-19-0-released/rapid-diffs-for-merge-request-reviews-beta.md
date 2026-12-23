@@ -1,5 +1,5 @@
 ---
-title: Rapid Diffs for merge request reviews (Beta)
+title: Rapid Diffs for merge request reviews (beta)
 stage: create
 level: secondary
 tier: [ Free, Premium, Ultimate ]
@@ -16,7 +16,7 @@ Now you can use Rapid Diffs to review merge requests with faster initial load, s
 scrolling, and more responsive interactions across files. Rapid Diffs uses the same
 technology that already powers the commits page.
 
-Rapid Diffs is in beta. Some features from the classic diff experience aren't yet available. You can switch back at any time.
+Some features from the classic diff experience aren't yet available. You can switch back at any time.
 
 [Watch the overview video](https://www.youtube.com/watch?v=S-IzJnhoH6U) and share your
 experience in the [feedback issue](https://gitlab.com/gitlab-org/gitlab/-/issues/596236).

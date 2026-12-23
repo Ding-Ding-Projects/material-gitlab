@@ -2,18 +2,11 @@
 
 module Groups
   class ObservabilityController < Groups::ApplicationController
-    include Gitlab::Utils::StrongMemoize
+    include ::Observability::ShowActions
     include Gitlab::InternalEventsTracking
 
-    before_action :authenticate_user!
-    before_action :authorize_read_observability!
-    before_action :reject_path_traversal!
-
-    feature_category :observability
-    urgency :low
-
-    content_security_policy_with_context do |p|
-      o11y_url = group.observability_group_o11y_setting&.o11y_service_url
+    content_security_policy do |p|
+      o11y_url = observability_setting&.o11y_service_url
       next unless o11y_url.present?
 
       existing_frame_src = p.directives['frame-src']
@@ -25,7 +18,10 @@ module Groups
       path = observability_path
       return render_404 unless ::Observability::ObservabilityPresenter.valid_path?(path)
 
-      @data = ::Observability::ObservabilityPresenter.new(group, path, query_params: filtered_query_params)
+      @session_endpoint = bff_session_endpoint
+      @data = ::Observability::ObservabilityPresenter.new(
+        setting_group, path, query_params: filtered_query_params, include_auth_tokens: @session_endpoint.nil?
+      )
 
       track_internal_event(
         'visit_group_observability_dashboard',
@@ -42,44 +38,25 @@ module Groups
 
     private
 
-    # Returns the sub-path from the request, normalising single-segment (:id)
-    # and multi-segment (*sub_path) parameters to a plain string.
-    def observability_path
-      permitted_params[:sub_path] || permitted_params[:id].to_s
+    def observability_setting
+      ::Observability::GroupO11ySetting.observability_setting_for(group)
     end
-    strong_memoize_attr :observability_path
+    strong_memoize_attr :observability_setting
 
-    def permitted_params
-      params.permit(:id, :sub_path)
+    def setting_group
+      observability_setting&.group || group
     end
 
-    def reject_path_traversal!
-      Gitlab::PathTraversal.check_path_traversal!(observability_path)
-    rescue Gitlab::PathTraversal::PathTraversalAttackError
-      render_404
+    def bff_session_endpoint
+      return unless ::Feature.enabled?(:observability_per_user_bff_auth, setting_group)
+
+      group_observability_session_path(group)
     end
 
     def authorize_read_observability!
-      return render_404 unless ::Feature.enabled?(:observability_sass_features, group)
+      return render_404 unless ::Feature.enabled?(:observability_sass_features, setting_group)
 
-      render_404 unless Ability.allowed?(current_user, :read_observability_portal, group)
-    end
-
-    # Filters the incoming query string according to the allowlist and size limit
-    # defined in the presenter.  Returns a plain Hash of permitted key/value pairs.
-    #
-    # We use request.query_parameters (bypassing strong params) intentionally: this
-    # is read-only forwarding to the iframe, not a model-mutating operation.
-    def filtered_query_params
-      raw_qs = request.query_string
-
-      return {} if raw_qs.bytesize > ::Observability::ObservabilityPresenter::QUERY_STRING_MAX_BYTES
-
-      allowed_keys = ::Observability::ObservabilityPresenter::ALLOWED_QUERY_PARAMS
-
-      request.query_parameters
-        .slice(*allowed_keys)
-        .select { |_k, v| v.is_a?(String) }
+      render_404 unless Ability.allowed?(current_user, :read_observability_portal, setting_group)
     end
   end
 end

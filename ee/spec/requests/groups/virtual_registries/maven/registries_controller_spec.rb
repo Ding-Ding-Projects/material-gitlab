@@ -91,9 +91,12 @@ RSpec.describe Groups::VirtualRegistries::Maven::RegistriesController, feature_c
         context 'with invalid parameters' do
           let(:params) { { maven_registry: { name: '' } } }
 
-          it 'renders the new template with errors' do
-            expect(create_request).to render_template(:new)
-            expect(assigns(:maven_registry).errors[:name]).to be_present
+          it 'renders the new page with errors' do
+            create_request
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(response.body).to have_css('h1', text: s_('VirtualRegistry|New maven virtual registry'))
+            expect(response.body).to have_css('#error_explanation li', text: I18n.t('errors.messages.blank'))
           end
         end
       end
@@ -127,11 +130,18 @@ RSpec.describe Groups::VirtualRegistries::Maven::RegistriesController, feature_c
 
         it_behaves_like 'returning response status', :ok
 
-        it 'assigns the registry to @maven_registry' do
+        it 'renders the show page with the registry data' do
           get_show
 
-          expect(assigns(:maven_registry)).to eq(maven_registry)
-          expect(response).to render_template(:show)
+          registry_data = Gitlab::Json::SafeParser.parse(
+            Nokogiri::HTML.parse(response.body).at_css('#js-vue-maven-registry-details')['data-provide']
+          )
+
+          expect(registry_data['initialRegistry']).to include(
+            'id' => maven_registry.id,
+            'name' => maven_registry.name,
+            'description' => maven_registry.description
+          )
         end
 
         context 'when the registry does not exist' do
@@ -159,10 +169,10 @@ RSpec.describe Groups::VirtualRegistries::Maven::RegistriesController, feature_c
           expect(response.body).to have_pushed_frontend_ability(updateVirtualRegistry: false)
         end
 
-        it 'pushes destroyVirtualRegistry: false ability to frontend' do
+        it 'pushes deleteVirtualRegistry: false ability to frontend' do
           get_show
 
-          expect(response.body).to have_pushed_frontend_ability(destroyVirtualRegistry: false)
+          expect(response.body).to have_pushed_frontend_ability(deleteVirtualRegistry: false)
         end
       end
 
@@ -183,10 +193,10 @@ RSpec.describe Groups::VirtualRegistries::Maven::RegistriesController, feature_c
           expect(response.body).to have_pushed_frontend_ability(updateVirtualRegistry: true)
         end
 
-        it 'pushes destroyVirtualRegistry: true ability to frontend' do
+        it 'pushes deleteVirtualRegistry: true ability to frontend' do
           get_show
 
-          expect(response.body).to have_pushed_frontend_ability(destroyVirtualRegistry: true)
+          expect(response.body).to have_pushed_frontend_ability(deleteVirtualRegistry: true)
         end
       end
     end
@@ -229,11 +239,12 @@ RSpec.describe Groups::VirtualRegistries::Maven::RegistriesController, feature_c
 
         it_behaves_like 'disallowed access to maven virtual registry'
 
-        it 'assigns the registry to @maven_registry' do
+        it 'renders the edit page with the registry data' do
           get_edit
 
-          expect(assigns(:maven_registry)).to eq(maven_registry)
-          expect(response).to render_template(:edit)
+          expect(response.body).to have_css('h1', text: s_('VirtualRegistry|Edit registry'))
+          expect(response.body).to have_field('Name', with: maven_registry.name)
+          expect(response.body).to have_field(_('Description (optional)'), with: maven_registry.description)
         end
 
         context 'when the registry does not exist' do
@@ -292,15 +303,18 @@ RSpec.describe Groups::VirtualRegistries::Maven::RegistriesController, feature_c
         it 'redirects to show with success message' do
           expect(update_request).to redirect_to(group_virtual_registries_maven_registry_path(group, maven_registry))
           expect(flash[:notice]).to eq('Maven virtual registry was updated')
-          expect(assigns(:maven_registry)).to have_attributes(params[:maven_registry])
+          expect(maven_registry.reload).to have_attributes(params[:maven_registry])
         end
 
         context 'with invalid parameters' do
           let(:params) { { maven_registry: { name: '' } } }
 
-          it 'renders the new template with errors' do
-            expect(update_request).to render_template(:edit)
-            expect(assigns(:maven_registry).errors[:name]).to be_present
+          it 'renders the edit page with errors' do
+            update_request
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(response.body).to have_css('h1', text: s_('VirtualRegistry|Edit registry'))
+            expect(response.body).to have_css('#error_explanation li', text: I18n.t('errors.messages.blank'))
           end
         end
 
@@ -372,10 +386,10 @@ RSpec.describe Groups::VirtualRegistries::Maven::RegistriesController, feature_c
             end
           end
 
-          it 'does not delete the maven registry and renders edit template with error message' do
+          it 'does not delete the maven registry and renders edit page with error message' do
             expect { destroy_request }.not_to change { VirtualRegistries::Packages::Maven::Registry.count }
             expect(flash[:alert]).to eq('Cannot delete registry')
-            expect(response).to render_template(:edit)
+            expect(response.body).to have_css('h1', text: s_('VirtualRegistry|Edit registry'))
           end
         end
 

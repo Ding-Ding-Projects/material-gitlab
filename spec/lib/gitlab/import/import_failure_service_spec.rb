@@ -10,7 +10,8 @@ RSpec.describe Gitlab::Import::ImportFailureService, :aggregate_failures, featur
   let(:import_state) { nil }
   let(:fail_import) { false }
   let(:metrics) { false }
-  let(:external_identifiers) { { foo: 'bar' } }
+  let(:external_identifiers) { { iid: 1, title: 'Secret title' } }
+  let(:logged_external_identifiers) { { iid: 1 } }
   let(:project_id) { project.id }
 
   let(:arguments) do
@@ -26,7 +27,7 @@ RSpec.describe Gitlab::Import::ImportFailureService, :aggregate_failures, featur
   end
 
   describe '.track' do
-    let(:instance) { double(:failure_service) }
+    let(:instance) { instance_double(described_class) }
 
     context 'with all arguments provided' do
       let(:arguments) do
@@ -76,7 +77,7 @@ RSpec.describe Gitlab::Import::ImportFailureService, :aggregate_failures, featur
               project_id: project.id,
               import_type: import_type,
               source: 'SomeImporter',
-              external_identifiers: external_identifiers
+              external_identifiers: logged_external_identifiers
             }
           )
 
@@ -90,7 +91,7 @@ RSpec.describe Gitlab::Import::ImportFailureService, :aggregate_failures, featur
               project_id: project.id,
               import_type: import_type,
               source: 'SomeImporter',
-              external_identifiers: external_identifiers
+              external_identifiers: logged_external_identifiers
             }
           )
 
@@ -122,7 +123,7 @@ RSpec.describe Gitlab::Import::ImportFailureService, :aggregate_failures, featur
               project_id: project.id,
               import_type: import_type,
               source: 'SomeImporter',
-              external_identifiers: external_identifiers
+              external_identifiers: logged_external_identifiers
             }
           )
 
@@ -136,7 +137,7 @@ RSpec.describe Gitlab::Import::ImportFailureService, :aggregate_failures, featur
               project_id: project.id,
               import_type: import_type,
               source: 'SomeImporter',
-              external_identifiers: external_identifiers
+              external_identifiers: logged_external_identifiers
             }
           )
 
@@ -188,6 +189,26 @@ RSpec.describe Gitlab::Import::ImportFailureService, :aggregate_failures, featur
       end
     end
 
+    context 'when the exception is a validation failure' do
+      let(:exception) do
+        label = build(:label, title: 'Secret title')
+        label.errors.add(:base, 'Secret title is already taken')
+
+        ActiveRecord::RecordInvalid.new(label)
+      end
+
+      it 'logs the sanitized validation errors and stores the full message #security' do
+        expect(::Import::Framework::Logger)
+          .to receive(:error)
+          .with(hash_including('exception.message': 'Validation failed: base: invalid'))
+
+        service.execute
+
+        expect(project.import_failures.last.exception_message)
+          .to eq('Validation failed: Secret title is already taken')
+      end
+    end
+
     context 'when capture_exception is false' do
       subject(:service) { described_class.new(**arguments.merge(capture_exception: false)) }
 
@@ -203,7 +224,7 @@ RSpec.describe Gitlab::Import::ImportFailureService, :aggregate_failures, featur
       let(:metrics) { true }
 
       it 'tracks the failed import' do
-        metrics_double = double(:metrics)
+        metrics_double = instance_double(Gitlab::Import::Metrics)
 
         expect(Gitlab::Import::Metrics)
           .to receive(:new)

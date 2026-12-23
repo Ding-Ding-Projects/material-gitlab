@@ -12,9 +12,12 @@ RSpec.describe 'Group navbar', :js, feature_category: :groups_and_projects do
   let_it_be(:user) { create(:user) }
   let_it_be(:group) { create(:group, :crm_disabled) }
 
+  before do
+    stub_feature_flags(ai_catalog_unified_views: false)
+  end
+
   context 'for maintainers' do
     before do
-      stub_feature_flags(ai_catalog_public_explore: false)
       group.add_maintainer(user)
       stub_group_wikis(false)
       stub_config(registry: { enabled: false })
@@ -254,35 +257,25 @@ RSpec.describe 'Group navbar', :js, feature_category: :groups_and_projects do
     end
   end
 
-  context 'when ai_catalog_public_explore is enabled' do
-    before do
-      group.add_maintainer(user)
-      stub_group_wikis(false)
-      stub_config(registry: { enabled: false })
-      sign_in(user)
+  context 'for owners', :saas do
+    # The ai_governance_settings_page flag makes the Secure settings page available to every group.
+    let(:settings_nav_item) do
+      sub_items = super()[:nav_sub_items].dup
+      sub_items.insert(sub_items.index(_('Packages and registries')) + 1, s_('GroupSettings|Secure'))
 
-      create_package_nav(_('Operate'))
-      insert_after_nav_item(_('Observe'), new_nav_item: settings_for_maintainer_nav_item)
-      insert_dependency_proxy_nav
-      insert_infrastructure_registry_nav(_('Kubernetes'))
-      insert_after_nav_item(
-        _('Plan'),
-        new_nav_item: {
-          nav_item: s_('DuoAgentsPlatform|AI'),
-          nav_sub_items: [s_('AICatalog|Agents')]
-        }
-      )
-
-      visit group_path(group)
+      super().merge(nav_sub_items: sub_items)
     end
 
-    it_behaves_like 'verified navigation bar'
-  end
+    # Owners reach AI > Integrations through the Claude integration, which needs no license.
+    let(:duo_agents_nav_item) do
+      super().merge(nav_sub_items: [s_('AICatalog|Agents'), s_('AiGovernance|Integrations'), _('Governance')])
+    end
 
-  context 'for owners', :saas do
-    before do
-      stub_feature_flags(ai_catalog_public_explore: false)
+    before_all do
       group.add_owner(user)
+    end
+
+    before do
       stub_config(registry: { enabled: false })
       stub_group_wikis(false)
       stub_licensed_features(domain_verification: true)
@@ -309,7 +302,7 @@ RSpec.describe 'Group navbar', :js, feature_category: :groups_and_projects do
 
         insert_after_nav_item(_('Observe'), new_nav_item: settings_nav_item)
         insert_after_sub_nav_item(
-          s_('UsageQuota|Usage quotas'),
+          s_('Orbit|GitLab Orbit'),
           within: _('Settings'),
           new_sub_nav_item_name: _('SAML SSO')
         )

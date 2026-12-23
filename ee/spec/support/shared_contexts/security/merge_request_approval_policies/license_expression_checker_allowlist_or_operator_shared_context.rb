@@ -132,7 +132,7 @@ RSpec.shared_context 'for license_expression_checker allowlist OR operator' do
     ref(:empty_report) | ref(:mit_or_apache_or_gpl) | ['newly_detected'] | ['GNU General Public License v3.0 only']                                          | nil
     ref(:empty_report) | ref(:mit_or_apache_or_gpl) | ['newly_detected'] | ['BSD 2-Clause "Simplified" License']                                             | ref(:violation_mit_or_apache_or_gpl)
 
-    ref(:mit_or_apache_or_gpl) | ref(:empty_report) | ['detected']       | ['BSD 2-Clause "Simplified" License']                                             | ref(:violation_mit_or_apache_or_gpl)
+    ref(:mit_or_apache_or_gpl) | ref(:empty_report)         | ['detected'] | ['BSD 2-Clause "Simplified" License'] | ref(:violation_mit_or_apache_or_gpl)
     ref(:empty_report)         | ref(:mit_or_apache_or_gpl) | ['detected'] | ['BSD 2-Clause "Simplified" License'] | nil
 
     # -------------------------------------------------------------------------

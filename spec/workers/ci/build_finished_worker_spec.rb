@@ -5,7 +5,10 @@ require 'spec_helper'
 RSpec.describe Ci::BuildFinishedWorker, feature_category: :continuous_integration do
   include AfterNextHelpers
 
-  subject { described_class.new.perform(build.id) }
+  subject(:perform_worker) { described_class.new.perform(build.id) }
+
+  it_behaves_like 'a worker with a concurrency limit scope',
+    type: :root_namespace, max_percentage: 0.3, feature_flag: :ci_pipeline_execution_concurrency_limit_scope_wave_two
 
   describe '#perform' do
     context 'when build exists' do
@@ -26,7 +29,7 @@ RSpec.describe Ci::BuildFinishedWorker, feature_category: :continuous_integratio
         expect(ChatNotificationWorker).not_to receive(:perform_async)
         expect(Ci::ArchiveTraceWorker).to receive(:perform_in)
 
-        subject
+        perform_worker
       end
 
       context 'when build is failed' do
@@ -37,7 +40,7 @@ RSpec.describe Ci::BuildFinishedWorker, feature_category: :continuous_integratio
         it 'adds a todo' do
           expect(::Ci::MergeRequests::AddTodoWhenBuildFailsWorker).to receive(:perform_async)
 
-          subject
+          perform_worker
         end
 
         context 'when a build can be auto-retried' do
@@ -51,7 +54,7 @@ RSpec.describe Ci::BuildFinishedWorker, feature_category: :continuous_integratio
             expect(::Ci::MergeRequests::AddTodoWhenBuildFailsWorker)
               .not_to receive(:perform_async)
 
-            subject
+            perform_worker
           end
         end
       end
@@ -64,7 +67,7 @@ RSpec.describe Ci::BuildFinishedWorker, feature_category: :continuous_integratio
         it 'schedules a ChatNotification job' do
           expect(ChatNotificationWorker).to receive(:perform_async).with(build.id)
 
-          subject
+          perform_worker
         end
       end
 
@@ -76,7 +79,7 @@ RSpec.describe Ci::BuildFinishedWorker, feature_category: :continuous_integratio
         it 'does not raise an error and does not schedule ChatNotificationWorker' do
           expect(ChatNotificationWorker).not_to receive(:perform_async)
 
-          expect { subject }.not_to raise_error
+          expect { perform_worker }.not_to raise_error
         end
       end
 
@@ -86,7 +89,7 @@ RSpec.describe Ci::BuildFinishedWorker, feature_category: :continuous_integratio
         end
 
         it 'removes the token' do
-          expect { subject }.to change { build.reload.token }.to(nil)
+          expect { perform_worker }.to change { build.reload.token_encrypted }.from(be_present).to(nil)
         end
       end
 
@@ -96,7 +99,7 @@ RSpec.describe Ci::BuildFinishedWorker, feature_category: :continuous_integratio
         it 'calls PublishProvenanceWorker when build is successful' do
           expect(Ci::Slsa::PublishProvenanceWorker).to receive(:perform_async).with(build.id)
 
-          subject
+          perform_worker
         end
 
         context 'and the build fails' do
@@ -105,7 +108,7 @@ RSpec.describe Ci::BuildFinishedWorker, feature_category: :continuous_integratio
           it 'still calls PublishProvenanceWorker' do
             expect(Ci::Slsa::PublishProvenanceWorker).to receive(:perform_async).with(build.id)
 
-            subject
+            perform_worker
           end
         end
       end
@@ -117,7 +120,7 @@ RSpec.describe Ci::BuildFinishedWorker, feature_category: :continuous_integratio
 
           expect(Ci::Slsa::PublishProvenanceWorker).not_to receive(:perform_async)
 
-          subject
+          perform_worker
         end
       end
     end

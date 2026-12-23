@@ -1,11 +1,10 @@
 <script>
-import { GlButton, GlLink, GlTooltip, GlTooltipDirective } from '@gitlab/ui';
+import { GlButton, GlLink, GlTooltipDirective } from '@gitlab/ui';
 import { createAlert } from '~/alert';
 import { reportToSentry } from '~/ci/utils';
 import { __, s__ } from '~/locale';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import CiIcon from '~/vue_shared/components/ci_icon/ci_icon.vue';
-import SafeHtml from '~/vue_shared/directives/safe_html';
 import { BRIDGE_KIND, BUILD_KIND } from '~/ci/pipeline_details/graph/constants';
 import RetryMrFailedJobMutation from '~/ci/merge_requests/graphql/mutations/retry_mr_failed_job.mutation.graphql';
 import RootCauseAnalysisButton from 'ee_else_ce/ci/job_details/components/root_cause_analysis_button.vue';
@@ -16,12 +15,10 @@ export default {
     CiIcon,
     GlButton,
     GlLink,
-    GlTooltip,
     RootCauseAnalysisButton,
   },
   directives: {
     GlTooltip: GlTooltipDirective,
-    SafeHtml,
   },
   props: {
     job: {
@@ -58,10 +55,20 @@ export default {
     parsedJobId() {
       return getIdFromGraphQLId(this.job.id);
     },
-    tooltipErrorText() {
-      return this.isBridgeJob
-        ? this.$options.i18n.cannotRetryTrigger
-        : this.$options.i18n.cannotRetry;
+    retryTooltip() {
+      if (this.canRetryJob) {
+        return this.$options.i18n.retry;
+      }
+
+      if (!this.job.retryable) {
+        return s__('Job|This job cannot be retried.');
+      }
+
+      if (this.isBridgeJob) {
+        return s__('Job|You cannot rerun trigger jobs from this list.');
+      }
+
+      return s__('Job|You do not have permission to run this job again.');
     },
     isBuildJob() {
       return this.job.kind === BUILD_KIND;
@@ -87,7 +94,9 @@ export default {
 
         this.$emit('job-retried', this.job.name);
       } catch (error) {
-        createAlert({ message: error?.message || this.$options.i18n.retryError });
+        createAlert({
+          message: error?.message || __('There was an error while running this job again'),
+        });
         reportToSentry(this.$options.name, error);
       } finally {
         this.isLoadingAction = false;
@@ -95,11 +104,7 @@ export default {
     },
   },
   i18n: {
-    cannotReadBuild: s__("Job|You do not have permission to read this job's log."),
-    cannotRetry: s__('Job|You do not have permission to run this job again.'),
-    cannotRetryTrigger: s__('Job|You cannot rerun trigger jobs from this list.'),
     retry: __('Run again'),
-    retryError: __('There was an error while running this job again'),
   },
 };
 </script>
@@ -124,9 +129,6 @@ export default {
       <div class="gl-col-2 gl-flex gl-items-center">
         <gl-link :href="detailsPath" data-testid="job-id-link">#{{ parsedJobId }}</gl-link>
       </div>
-      <gl-tooltip v-if="!canRetryJob" :target="() => $refs.retryBtn" placement="top">
-        {{ tooltipErrorText }}
-      </gl-tooltip>
       <div class="gl-col-4 gl-flex gl-max-w-full gl-flex-grow gl-justify-end gl-gap-3">
         <root-cause-analysis-button
           :job-gid="job.id"
@@ -135,19 +137,17 @@ export default {
           :is-build="isBuildJob"
         />
 
-        <span ref="retryBtn">
-          <gl-button
-            v-gl-tooltip
-            :disabled="!canRetryJob"
-            icon="retry"
-            category="secondary"
-            :loading="isLoadingAction"
-            :title="$options.i18n.retry"
-            :aria-label="$options.i18n.retry"
-            data-testid="retry-button"
-            @click.stop="retryJob"
-          />
-        </span>
+        <gl-button
+          v-gl-tooltip
+          :disabled="!canRetryJob"
+          icon="retry"
+          category="secondary"
+          :loading="isLoadingAction"
+          :title="retryTooltip"
+          :aria-label="$options.i18n.retry"
+          data-testid="retry-button"
+          @click.stop="retryJob"
+        />
       </div>
     </div>
   </div>

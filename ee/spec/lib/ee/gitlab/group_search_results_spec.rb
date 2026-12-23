@@ -50,6 +50,19 @@ RSpec.describe Gitlab::GroupSearchResults, feature_category: :global_search do
           described_class.new(user, 'updated', Project.order(:id), group: group, sort: sort, filters: filters)
         end
       end
+
+      context 'when sorting by title' do
+        # Title order here is neither created_at order nor its reverse, so the assertion
+        # cannot pass by accident if the scope gate stops working.
+        let(:created_at_desc) { [new_result.id, old_result.id, very_old_result.id] }
+
+        it 'falls back to the default sort because epics are outside the title scopes' do
+          results = described_class.new(user, 'sorted', Project.order(:id), group: group, order_by: 'title',
+            sort: 'asc', filters: filters)
+
+          expect(results.objects(scope).map(&:id)).to eq(created_at_desc)
+        end
+      end
     end
   end
 
@@ -137,6 +150,48 @@ RSpec.describe Gitlab::GroupSearchResults, feature_category: :global_search do
         include_examples 'search results sorted by popularity' do
           let(:results_popular) { described_class.new(user, 'popular', group: group, sort: sort) }
         end
+      end
+    end
+  end
+
+  describe 'milestones' do
+    let_it_be(:minimal_access_user) { create(:user) }
+    let_it_be(:top_group) { create(:group, :private) }
+    let_it_be(:subgroup) { create(:group, :private, parent: top_group) }
+    let_it_be(:top_group_milestone) { create(:milestone, group: top_group, title: 'foo top') }
+    let_it_be(:subgroup_milestone) { create(:milestone, group: subgroup, title: 'foo subgroup') }
+
+    subject(:milestones) do
+      described_class.new(minimal_access_user, 'foo', Project.none, group: top_group).objects('milestones')
+    end
+
+    before_all do
+      create(:group_member, :minimal_access, group: top_group, user: minimal_access_user)
+    end
+
+    context 'when the minimal access role is available' do
+      before do
+        stub_licensed_features(minimal_access_role: true)
+      end
+
+      it 'includes the group with minimal access but not its subgroups' do
+        expect(milestones).to contain_exactly(top_group_milestone)
+      end
+
+      it 'returns milestones of the same groups as self_and_hierarchy.public_or_visible_to_user' do
+        visible_groups = top_group.self_and_hierarchy.public_or_visible_to_user(minimal_access_user)
+
+        expect(milestones.map(&:group)).to match_array(visible_groups)
+      end
+    end
+
+    context 'when the minimal access role is not available' do
+      before do
+        stub_licensed_features(minimal_access_role: false)
+      end
+
+      it 'includes no groups' do
+        expect(milestones).to be_empty
       end
     end
   end

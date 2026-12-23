@@ -16,7 +16,7 @@ RSpec.describe 'viewing participants of an issue', :js, feature_category: :servi
     visit project_issue_path(project, issue)
 
     within_testid('work-item-participants') do
-      expect(page).to have_content('1 Participant')
+      expect(page).to have_text('1 Participant')
     end
   end
 
@@ -36,7 +36,7 @@ RSpec.describe 'viewing participants of an issue', :js, feature_category: :servi
       visit project_issue_path(project, issue)
 
       within_testid('work-item-participants') do
-        expect(page).to have_content('3 Participants')
+        expect(page).to have_text('3 Participants')
       end
     end
   end

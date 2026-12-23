@@ -26,9 +26,9 @@ RSpec.describe 'groups/edit.html.haml', feature_category: :system_access do
       expect(rendered).to have_content(
         _('Expiry notification emails about group and project access tokens within this group should be sent to:')
       )
-      expect(rendered).to have_selector('#group_resource_access_token_notify_inherited_true:not([disabled])')
-      expect(rendered).to have_selector('#group_resource_access_token_notify_inherited_false:not([disabled])')
-      expect(rendered).not_to have_content(
+      expect(rendered).to have_css('#group_resource_access_token_notify_inherited_true:not([disabled])')
+      expect(rendered).to have_css('#group_resource_access_token_notify_inherited_false:not([disabled])')
+      expect(rendered).to have_no_content(
         _('A parent group has selected "Only direct members." It cannot be overridden by this group.')
       )
     end
@@ -44,9 +44,9 @@ RSpec.describe 'groups/edit.html.haml', feature_category: :system_access do
       it 'renders disabled fields' do
         render
 
-        expect(rendered).to have_selector('#group_resource_access_token_notify_inherited_false[disabled]')
-        expect(rendered).to have_selector('#group_resource_access_token_notify_inherited_true[disabled]')
-        expect(rendered).to have_selector('.js-cascading-settings-lock-tooltip-target')
+        expect(rendered).to have_css('#group_resource_access_token_notify_inherited_false[disabled]')
+        expect(rendered).to have_css('#group_resource_access_token_notify_inherited_true[disabled]')
+        expect(rendered).to have_css('.js-cascading-settings-lock-popover-target')
       end
     end
   end

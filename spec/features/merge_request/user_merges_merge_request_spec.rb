@@ -11,18 +11,18 @@ RSpec.describe "User merges a merge request", :js, feature_category: :code_revie
 
   shared_examples "fast forward merge a merge request" do
     it "merges a merge request", :sidekiq_inline do
-      expect(page).to have_content("Fast-forward merge without a merge commit").and have_button("Merge")
+      expect(page).to have_text("Fast-forward merge without a merge commit").and have_button("Merge")
 
       page.within(".mr-state-widget") do
         click_button("Merge")
       end
 
-      expect(page).to have_selector('.gl-badge', text: 'Merged')
+      expect(page).to have_css('.gl-badge', text: 'Merged')
     end
   end
 
   # Pending re-implementation: https://gitlab.com/gitlab-org/gitlab/-/issues/429268
-  xcontext 'sidebar merge requests counter' do
+  describe 'sidebar merge requests counter', skip: 'Pending re-implementation' do
     let_it_be(:project) { create(:project, :public, :repository, namespace: user.namespace) }
     let!(:merge_request) { create(:merge_request, source_project: project) }
 

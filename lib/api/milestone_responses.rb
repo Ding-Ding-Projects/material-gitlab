@@ -10,20 +10,31 @@ module API
 
         params :optional_params do
           optional :description, type: String, desc: 'The description of the milestone'
-          optional :due_date, type: String, desc: 'The due date of the milestone. The ISO 8601 date format (%Y-%m-%d)'
-          optional :start_date, type: String, desc: 'The start date of the milestone. The ISO 8601 date format (%Y-%m-%d)'
+          optional :due_date, type: String, desc: 'Due date of the milestone, in ISO 8601 format (`YYYY-MM-DD`).'
+          optional :start_date, type: String, desc: 'Start date of the milestone, in ISO 8601 format (`YYYY-MM-DD`).'
         end
 
         params :list_params do
           optional :state, type: String, values: %w[active closed all], default: 'all',
             desc: 'Return "active", "closed", or "all" milestones'
-          optional :iids, type: Array[Integer], coerce_with: ::API::Validations::Types::CommaSeparatedToIntegerArray.coerce, desc: 'The IIDs of the milestones'
-          optional :title, type: String, desc: 'The title of the milestones'
-          optional :search, type: String, desc: 'The search criteria for the title or description of the milestone'
-          optional :include_parent_milestones, type: Grape::API::Boolean, desc: 'Deprecated: see `include_ancestors`'
+          optional :iids, type: Array[Integer], coerce_with: ::API::Validations::Types::CommaSeparatedToIntegerArray.coerce, desc: 'Return only the milestones having the given `iid`. Ignored if `include_ancestors` is `true`.'
+          optional :title, type: String, desc: 'Return only the milestones that have the given `title`. The match is case-sensitive.'
+          optional :search, type: String, desc: 'The search criteria for the title or description of the milestone. The match is case-insensitive.'
+          optional :search_title, type: String, desc: 'The search criteria for the title of the milestone. The match is case-insensitive. To search for multiple terms, separate them with an escaped space, either `+` or `%20`. Results must match all terms.'
+          optional :include_parent_milestones, type: Grape::API::Boolean, desc: 'If `true`, includes milestones from all parent groups. [Deprecated](https://gitlab.com/gitlab-org/gitlab/-/issues/433298). Use `include_ancestors` instead.'
           optional :include_ancestors, type: Grape::API::Boolean, desc: 'Include milestones from all parent groups'
           optional :updated_before, type: DateTime, desc: 'Return milestones updated before the specified datetime. Format: ISO 8601 YYYY-MM-DDTHH:MM:SSZ'
           optional :updated_after, type: DateTime, desc: 'Return milestones updated after the specified datetime. Format: ISO 8601 YYYY-MM-DDTHH:MM:SSZ'
+          optional :containing_date, type: DateTime, desc: 'Return milestones where start_date <= containing_date <= due_date. Format: ISO 8601 YYYY-MM-DDTHH:MM:SSZ'
+          optional :start_date, type: DateTime, desc: 'Return milestones where due_date >= start_date. Requires end_date. Format: ISO 8601 YYYY-MM-DDTHH:MM:SSZ'
+          optional :end_date, type: DateTime, desc: 'Return milestones where start_date <= end_date. Requires start_date. Format: ISO 8601 YYYY-MM-DDTHH:MM:SSZ'
+          optional :sort, type: String,
+            values: %w[
+              due_date_asc due_date_desc start_date_asc start_date_desc name_asc name_desc
+              created_asc created_desc updated_asc updated_desc
+            ],
+            default: 'due_date_asc',
+            desc: 'Return milestones sorted in the given order'
           mutually_exclusive :include_ancestors, :include_parent_milestones
           use :pagination
         end
@@ -32,7 +43,7 @@ module API
           requires :milestone_id, type: Integer, desc: 'The milestone ID number'
           optional :title, type: String, desc: 'The title of the milestone'
           optional :state_event, type: String, values: %w[close activate],
-            desc: 'The state event of the milestone '
+            desc: 'State event of the milestone.'
           use :optional_params
           at_least_one_of :title, :description, :start_date, :due_date, :state_event
         end
@@ -46,7 +57,7 @@ module API
           end
 
           milestones = MilestonesFinder.new(
-            params.merge(parent_finder_params(parent))
+            declared_params(include_missing: false).merge(parent_finder_params(parent))
           ).execute
 
           present paginate(milestones), with: Entities::Milestone

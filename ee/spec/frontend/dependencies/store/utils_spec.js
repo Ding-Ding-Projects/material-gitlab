@@ -2,9 +2,11 @@ import { extractGroupNamespace, filterPathBySearchTerm } from 'ee/dependencies/s
 
 describe('Dependencies store utils', () => {
   describe('extractGroupNamespace', () => {
-    it('returns empty string when source endpoint does not match', () => {
-      const invalidEndpoint = '/my-group/my-project/-/dependencies.json';
-      expect(extractGroupNamespace(invalidEndpoint)).toBe('');
+    describe('when source endpoint does not match', () => {
+      it('returns empty string', () => {
+        const invalidEndpoint = '/my-group/my-project/-/dependencies.json';
+        expect(extractGroupNamespace(invalidEndpoint)).toBe('');
+      });
     });
 
     it('returns group namespace for a valid endpoint', () => {

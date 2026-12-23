@@ -7,6 +7,10 @@ module Search
     class Pagination
       include Search::Elastic::Concerns::FilterUtils
 
+      # `_last` matches the Elasticsearch default, so forward ordering is unchanged.
+      MISSING_LAST = '_last'
+      MISSING_FIRST = '_first'
+
       attr_reader :query_hash
 
       def initialize(query_hash, default_tie_breaker_property = :id)
@@ -75,8 +79,7 @@ module Search
 
       def pagination_filter_for_null_cursor
         # Cursor is [nil, tie_breaker_value], meaning we've reached null values in the sort field.
-        # We only need to filter by the tie breaker (ID) since all remaining records have null sort values.
-        {
+        null_sort_values = {
           bool: {
             must: [
               { bool: { must_not: { exists: { field: sort_property } } } },
@@ -88,6 +91,18 @@ module Search
                 }
               }
             ]
+          }
+        }
+
+        # Paginating forward, only the remaining null-sort documents follow the cursor.
+        return null_sort_values if is_after
+
+        # Paginating backward, every non-null document precedes the cursor because Elasticsearch
+        # sorts nulls last, so filtering to null-sort documents alone would drop the previous page.
+        {
+          bool: {
+            should: [null_sort_values, { exists: { field: sort_property } }],
+            minimum_should_match: 1
           }
         }
       end
@@ -162,15 +177,21 @@ module Search
 
       def order
         query_hash[:sort] = [
-          { sort_property => sort_value.merge(order: sort_direction) },
-          { tie_breaker_property => { order: tie_breaker_sort_direction } }
+          { sort_property => sort_value.merge(order: sort_direction, missing: MISSING_LAST) },
+          { tie_breaker_property => { order: tie_breaker_sort_direction, missing: MISSING_LAST } }
         ]
       end
 
+      # Elasticsearch defaults `missing` to last in *both* directions, which makes reversing the sort
+      # not a true reversal: ascending [1, 2, nil] would reverse to [2, 1, nil] instead of
+      # [nil, 2, 1], so `#last` could never reach the missing bucket. Flipping `missing` alongside
+      # the order is what lets a backward page span the boundary between present and missing values.
       def reverse_order
         query_hash[:sort] = [
-          { sort_property => sort_value.merge(order: reverse_sort_direction(sort_direction)) },
-          { tie_breaker_property => { order: reverse_sort_direction(tie_breaker_sort_direction) } }
+          { sort_property => sort_value.merge(order: reverse_sort_direction(sort_direction),
+            missing: MISSING_FIRST) },
+          { tie_breaker_property => { order: reverse_sort_direction(tie_breaker_sort_direction),
+                                      missing: MISSING_FIRST } }
         ]
       end
 

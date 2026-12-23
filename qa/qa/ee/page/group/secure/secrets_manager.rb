@@ -6,8 +6,12 @@ module QA
       module Group
         module Secure
           class SecretsManager < QA::EE::Page::Project::Secure::SecretsManager
-            view 'ee/app/assets/javascripts/ci/secrets/components/secrets_table/secrets_table.vue' do
+            view 'ee/app/assets/javascripts/ci/secrets/components/secrets_empty_state.vue' do
               element 'empty-state-new-secret-button'
+              element 'no-read-access-alert'
+            end
+
+            view 'ee/app/assets/javascripts/ci/secrets/components/secrets_table/secrets_table.vue' do
               element 'new-secret-button'
               element 'secret-details-link'
               element 'secret-created-at'

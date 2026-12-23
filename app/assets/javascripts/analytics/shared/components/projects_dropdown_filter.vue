@@ -104,10 +104,10 @@ export default {
       return this.availableProjects.filter(({ id }) => !this.selectedProjectIds.includes(id));
     },
     selectedGroupOptions() {
-      return this.selectedItems.map(mapItemToListboxFormat);
+      return this.selectedItems.map((item) => mapItemToListboxFormat(item));
     },
     unSelectedGroupOptions() {
-      return this.unselectedItems.map(mapItemToListboxFormat);
+      return this.unselectedItems.map((item) => mapItemToListboxFormat(item));
     },
     listBoxItems() {
       if (this.selectedGroupOptions.length === 0) {

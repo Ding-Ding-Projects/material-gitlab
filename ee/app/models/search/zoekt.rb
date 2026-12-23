@@ -8,8 +8,6 @@ module Search
     MAX_INDICES_PER_REPLICA = 10
 
     class << self
-      include Gitlab::Utils::StrongMemoize
-
       def search?(container)
         return false unless search_enabled?
         return Node.for_search.searchable.exists? if container.nil?
@@ -80,16 +78,13 @@ module Search
         end
       end
 
-      def delete_in(delay, project_id, root_namespace_id:, node_id: nil)
-        return false unless licensed_and_indexing_enabled?
+      # @param project [Project, nil]
+      # @return [Object] the block's return value
+      def with_project_context(project, &block)
+        # ApplicationContext reads the root namespace ID and plan only from a loaded namespace.
+        project&.namespace
 
-        Router.fetch_nodes_for_indexing(project_id, root_namespace_id: root_namespace_id,
-          node_ids: [node_id]).map do |node|
-          options = {
-            root_namespace_id: root_namespace_id, node_id: node.id, delay: delay
-          }
-          IndexingTaskWorker.perform_async(project_id, 'delete_repo', options)
-        end
+        ::Gitlab::ApplicationContext.with_context(project: project, organization: project&.organization, &block)
       end
 
       def bin_path

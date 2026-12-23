@@ -42,13 +42,14 @@ module API
 
             params do
               requires :package_name, type: String, regexp: SharedEndpoints::PACKAGE_COMPONENT_REGEX,
-                desc: 'Package name', documentation: { example: 'my-package' }
+                desc: 'Name of the package.', documentation: { example: 'my-package' }
               requires :package_version, type: String, regexp: SharedEndpoints::PACKAGE_COMPONENT_REGEX,
-                desc: 'Package version', documentation: { example: '1.0' }
+                desc: 'Version of the package.', documentation: { example: '1.0' }
               requires :package_username, type: String, regexp: SharedEndpoints::CONAN_REVISION_USER_CHANNEL_REGEX,
-                desc: 'Package username', documentation: { example: 'my-group+my-project' }
+                desc: 'Conan username of the package. This is the `+`-separated full path of the ' \
+                  'project.', documentation: { example: 'my-group+my-project' }
               requires :package_channel, type: String, regexp: SharedEndpoints::CONAN_REVISION_USER_CHANNEL_REGEX,
-                desc: 'Package channel', documentation: { example: 'stable' }
+                desc: 'Channel of the package.', documentation: { example: 'stable' }
             end
             namespace 'conans/:package_name/:package_version/:package_username/:package_channel',
               requirements: SharedEndpoints::PACKAGE_REQUIREMENTS do
@@ -56,8 +57,6 @@ module API
                 check_username_channel
               end
 
-              # Get the snapshot
-              #
               # the snapshot is a hash of { filename: md5 hash }
               # md5 hash is the hash of that file. This hash is used to diff the files existing on the client
               # to determine which client files need to be uploaded if no recipe exists the snapshot is empty
@@ -74,7 +73,8 @@ module API
               end
 
               params do
-                requires :conan_package_reference, type: String, desc: 'Conan package ID',
+                requires :conan_package_reference, type: String, desc: 'Reference hash of the Conan package. Conan ' \
+                                                                   'generates this value.',
                   documentation: { example: '103f6067a947f366ef91fc1b7da351c588d1827f' }
               end
 
@@ -121,7 +121,6 @@ module API
                 present presenter, with: ::API::Entities::Packages::Conan::RecipeSnapshot
               end
 
-              # Get the manifest
               # returns the download urls for the existing recipe in the registry
               #
               # the manifest is a hash of { filename: url }
@@ -138,7 +137,8 @@ module API
                 tags %w[packages_conan]
               end
               params do
-                requires :conan_package_reference, type: String, desc: 'Conan package ID',
+                requires :conan_package_reference, type: String, desc: 'Reference hash of the Conan package. Conan ' \
+                                                                   'generates this value.',
                   documentation: { example: '103f6067a947f366ef91fc1b7da351c588d1827f' }
               end
 
@@ -172,8 +172,6 @@ module API
                 present_recipe_download_urls
               end
 
-              # Get the download urls
-              #
               # returns the download urls for the existing recipe or package in the registry
               #
               # the manifest is a hash of { filename: url }
@@ -191,7 +189,8 @@ module API
               end
 
               params do
-                requires :conan_package_reference, type: String, desc: 'Conan package ID',
+                requires :conan_package_reference, type: String, desc: 'Reference hash of the Conan package. Conan ' \
+                                                                   'generates this value.',
                   documentation: { example: '103f6067a947f366ef91fc1b7da351c588d1827f' }
               end
 
@@ -225,16 +224,13 @@ module API
                 present_recipe_download_urls
               end
 
-              # Get the upload urls
+              # request body contains { filename: filesize } where filename is the file the conan client wants to upload
               #
-              # request body contains { filename: filesize } where the filename is the
-              # name of the file the conan client is requesting to upload
-              #
-              # returns { filename: url }
-              # where the url is the upload url for the file that the conan client will use
+              # returns { filename: url } where url is the upload url the conan client will use for the file
               desc 'List all package upload URLs' do
                 detail 'Lists all the upload URLs for a specified collection of package files. The request must ' \
-                  'include a JSON object with the name and size of the individual files.'
+                  'include a JSON object with the name and size of the individual files. The response maps each ' \
+                  'file name to its upload URL.'
                 success code: 200, model: ::API::Entities::Packages::Conan::UploadUrls
                 failure [
                   { code: 400, message: 'Bad Request' },
@@ -245,7 +241,8 @@ module API
               end
 
               params do
-                requires :conan_package_reference, type: String, desc: 'Conan package ID',
+                requires :conan_package_reference, type: String, desc: 'Reference hash of the Conan package. Conan ' \
+                                                                   'generates this value.',
                   documentation: { example: '103f6067a947f366ef91fc1b7da351c588d1827f' }
               end
 
@@ -263,7 +260,8 @@ module API
 
               desc 'List all recipe upload URLs' do
                 detail 'Lists all the upload URLs for a specified collection of recipe files. The request must ' \
-                  'include a JSON object with the name and size of the individual files.'
+                  'include a JSON object with the name and size of the individual files. The response maps each ' \
+                  'file name to its upload URL.'
                 success code: 200, model: ::API::Entities::Packages::Conan::UploadUrls
                 failure [
                   { code: 400, message: 'Bad Request' },
@@ -302,7 +300,7 @@ module API
                 permissions: :delete_conan_package, boundary_type: :project
 
               delete urgency: :low do
-                authorize!(:destroy_package, project)
+                authorize!(:delete_package, project)
 
                 track_package_event('delete_package', :conan, category: 'API::ConanPackages', project: project,
                   namespace: project.namespace)
@@ -313,15 +311,17 @@ module API
 
             params do
               requires :package_name, type: String, regexp: SharedEndpoints::PACKAGE_COMPONENT_REGEX,
-                desc: 'Package name', documentation: { example: 'my-package' }
+                desc: 'Name of the package.', documentation: { example: 'my-package' }
               requires :package_version, type: String, regexp: SharedEndpoints::PACKAGE_COMPONENT_REGEX,
-                desc: 'Package version', documentation: { example: '1.0' }
+                desc: 'Version of the package.', documentation: { example: '1.0' }
               requires :package_username, type: String, regexp: SharedEndpoints::CONAN_REVISION_USER_CHANNEL_REGEX,
-                desc: 'Package username', documentation: { example: 'my-group+my-project' }
+                desc: 'Conan username of the package. This is the `+`-separated full path of the ' \
+                  'project.', documentation: { example: 'my-group+my-project' }
               requires :package_channel, type: String, regexp: SharedEndpoints::CONAN_REVISION_USER_CHANNEL_REGEX,
-                desc: 'Package channel', documentation: { example: 'stable' }
+                desc: 'Channel of the package.', documentation: { example: 'stable' }
               requires :recipe_revision, type: String, regexp: Gitlab::Regex.conan_revision_regex,
-                desc: 'Conan Recipe Revision', documentation: { example: '0' }
+                desc: 'Revision of the recipe. GitLab does not yet support Conan revisions, so the default value of ' \
+                  '`0` is always used.', documentation: { example: '0' }
             end
             namespace 'files/:package_name/:package_version/:package_username/:package_channel/:recipe_revision',
               requirements: SharedEndpoints::PACKAGE_REQUIREMENTS do
@@ -334,7 +334,8 @@ module API
               end
 
               params do
-                requires :file_name, type: String, desc: 'Package file name', values: SharedEndpoints::CONAN_FILES,
+                requires :file_name, type: String, desc: 'Name of the package ' \
+                                                     'file.', values: SharedEndpoints::CONAN_FILES,
                   documentation: { example: 'conanfile.py' }
               end
 
@@ -412,11 +413,15 @@ module API
               end
 
               params do
-                requires :conan_package_reference, type: String, desc: 'Conan Package ID',
+                requires :conan_package_reference, type: String, desc: 'Reference hash of the Conan package. Conan ' \
+                                                                   'generates this value.',
                   documentation: { example: '103f6067a947f366ef91fc1b7da351c588d1827f' }
-                requires :package_revision, type: String, desc: 'Conan Package Revision',
+                requires :package_revision, type: String, desc: 'Revision of the package. GitLab does not yet ' \
+                                                            'support Conan revisions, so the default value of ' \
+                                                            '`0` is always used.',
                   documentation: { example: '0' }
-                requires :file_name, type: String, desc: 'Package file name', values: SharedEndpoints::CONAN_FILES,
+                requires :file_name, type: String, desc: 'Name of the package ' \
+                                                     'file.', values: SharedEndpoints::CONAN_FILES,
                   documentation: { example: 'conaninfo.txt' }
               end
               namespace 'package/:conan_package_reference/:package_revision/:file_name',

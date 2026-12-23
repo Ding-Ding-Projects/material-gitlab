@@ -5,17 +5,17 @@ module Security
     include ApplicationWorker
 
     data_consistency :always
-    # rubocop:disable Scalability/CronWorkerContext
-    # This worker does not perform work scoped to a context
-    include CronjobQueue
-    # rubocop:enable Scalability/CronWorkerContext
+    include CronjobQueue # rubocop:disable Scalability/CronWorkerContext -- This worker does not perform work scoped to a context
 
     feature_category :security_policy_management
 
     def perform
-      Security::OrchestrationPolicyConfiguration.with_outdated_configuration.each_batch do |configurations|
+      Security::OrchestrationPolicyConfiguration
+        .with_outdated_configuration
+        .with_source_namespace
+        .each_batch do |configurations|
         configurations.each do |configuration|
-          Security::SyncScanPoliciesWorker.perform_async(configuration.id)
+          Security::SyncScanPoliciesWorker.perform_debounced(configuration)
         end
       end
     end

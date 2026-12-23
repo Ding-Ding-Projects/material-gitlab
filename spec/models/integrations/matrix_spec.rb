@@ -45,13 +45,20 @@ RSpec.describe Integrations::Matrix, feature_category: :integrations do
     end
 
     context 'with custom hostname' do
-      before do
-        integration.hostname = 'https://gitlab.example.com'
+      where(:hostname) do
+        ['https://gitlab.example.com', 'https://gitlab.example.com/']
       end
 
-      it 'sets webhook value with custom hostname' do
-        expect(integration).to be_valid
-        expect(integration.webhook).to start_with("https://gitlab.example.com/_matrix/client/v3/rooms/")
+      with_them do
+        before do
+          integration.hostname = hostname
+        end
+
+        it 'sets webhook value with custom hostname', :aggregate_failures do
+          expect(integration).to be_valid
+          expect(integration.webhook)
+            .to eq("https://gitlab.example.com/_matrix/client/v3/rooms/#{integration.room}/send/m.room.message/")
+        end
       end
     end
   end
@@ -80,7 +87,8 @@ RSpec.describe Integrations::Matrix, feature_category: :integrations do
     end
 
     context 'with project-level integration' do
-      let(:subject) { create(:matrix_integration) }
+      subject { create(:matrix_integration) }
+
       let(:context) { { project: subject.project, no_sourcepos: true } }
 
       it 'sends PUT request with `project` context' do
@@ -92,7 +100,8 @@ RSpec.describe Integrations::Matrix, feature_category: :integrations do
     end
 
     context 'without project-level integration' do
-      let(:subject) { create(:matrix_integration, :instance) }
+      subject { create(:matrix_integration, :instance) }
+
       let(:context) { { skip_project_check: true, no_sourcepos: true } }
 
       it 'sends PUT request with `skip_project_check` context' do

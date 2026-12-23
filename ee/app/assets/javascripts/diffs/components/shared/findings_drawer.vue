@@ -8,7 +8,6 @@ import {
   GlTabs,
   GlTab,
 } from '@gitlab/ui';
-import { mapState } from 'pinia';
 import { VULNERABILITY_TAB_NAMES } from 'ee/vulnerabilities/constants';
 import { VULNERABILITY_DETAIL_CODE_FLOWS } from 'ee/security_dashboard/constants';
 import { DRAWER_Z_INDEX } from '~/lib/utils/constants';
@@ -17,7 +16,6 @@ import { CODE_QUALITY_SCALE_KEY } from '~/ci/reports/constants';
 import { getContentWrapperHeight } from '~/lib/utils/dom_utils';
 import { s__ } from '~/locale';
 import VulnerabilityCodeFlow from 'ee/vue_shared/components/code_flow/vulnerability_code_flow.vue';
-import { useLegacyDiffs } from '~/diffs/stores/legacy_diffs';
 import FindingsDrawerDetails from './findings_drawer_details.vue';
 
 export const i18n = {
@@ -57,6 +55,11 @@ export default {
       required: false,
       default: () => {},
     },
+    branchRef: {
+      type: String,
+      required: false,
+      default: '',
+    },
   },
   emits: ['close'],
   data() {
@@ -66,7 +69,6 @@ export default {
     };
   },
   computed: {
-    ...mapState(useLegacyDiffs, ['branchName']),
     getDrawerHeaderHeight() {
       return getContentWrapperHeight();
     },
@@ -125,7 +127,7 @@ export default {
     @close="$emit('close')"
   >
     <template #title>
-      <h2 class="drawer-heading gl-mb-0 gl-mt-0 gl-w-28 gl-text-base">
+      <h2 class="drawer-heading gl-heading-scale-500 gl-my-0">
         <gl-icon
           :size="12"
           :name="getSeverity(activeElement).name"
@@ -135,7 +137,7 @@ export default {
         <span class="drawer-heading-severity">{{ activeElement.severity }}</span>
         {{ isCodeQuality ? $options.i18n.codeQualityFinding : $options.i18n.sastFinding }}
       </h2>
-      <div v-if="drawer.findings.length > 1">
+      <div v-if="drawer.findings.length > 1" class="gl-ml-auto gl-mr-2 gl-self-start">
         <gl-button-group>
           <gl-button
             v-gl-tooltip.bottom
@@ -179,7 +181,7 @@ export default {
 
         <gl-tab :title="$options.i18n.VULNERABILITY_TAB_NAMES.CODE_FLOW">
           <vulnerability-code-flow
-            :branch-ref="branchName"
+            :branch-ref="branchRef"
             :details="activeElement.details[0]"
             :project-full-path="projectFullPath"
             :show-code-flow-file-viewer="false"

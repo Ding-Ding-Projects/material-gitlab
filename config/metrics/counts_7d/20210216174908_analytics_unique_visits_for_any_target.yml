@@ -4,7 +4,7 @@ key_path: analytics_unique_visits.analytics_unique_visits_for_any_target
 description: Unique visitors to any analytics feature by week
 product_group: optimize
 product_categories:
-- product_analytics
+- value_stream_management
 value_type: number
 status: active
 time_frame: 7d

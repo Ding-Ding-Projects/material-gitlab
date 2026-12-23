@@ -3,7 +3,7 @@
 // To regenerate, run: bin/rake gitlab:js:routes
 
 import { __jsr } from '~/lib/utils/path_helpers/core';
-import { hasOrganizationScopedPaths } from '~/lib/utils/path_helpers/utils';
+import { resolveOrganizationScope } from '~/lib/utils/path_helpers/utils';
 
 
 /**
@@ -15,17 +15,20 @@ import { hasOrganizationScopedPaths } from '~/lib/utils/path_helpers/utils';
  * - controller#action: `smartcard#auth`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const authSmartcardPath = /*#__PURE__*/ (...args) => {
   const _authOrganizationSmartcardPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"smartcard"],[2,[7,"/"],[2,[6,"auth"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
   const _authSmartcardPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"smartcard"],[2,[7,"/"],[2,[6,"auth"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _authOrganizationSmartcardPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _authOrganizationSmartcardPath(organizationPath, ...routeArgs);
   }
 
-  return _authSmartcardPath(...args);
+  return _authSmartcardPath(...routeArgs);
 };
 
 /**
@@ -37,17 +40,20 @@ export const authSmartcardPath = /*#__PURE__*/ (...args) => {
  * - controller#action: `smartcard#extract_certificate`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const extractCertificateSmartcardPath = /*#__PURE__*/ (...args) => {
   const _extractCertificateOrganizationSmartcardPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"smartcard"],[2,[7,"/"],[2,[6,"extract_certificate"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
   const _extractCertificateSmartcardPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"smartcard"],[2,[7,"/"],[2,[6,"extract_certificate"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _extractCertificateOrganizationSmartcardPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _extractCertificateOrganizationSmartcardPath(organizationPath, ...routeArgs);
   }
 
-  return _extractCertificateSmartcardPath(...args);
+  return _extractCertificateSmartcardPath(...routeArgs);
 };
 
 /**
@@ -59,16 +65,19 @@ export const extractCertificateSmartcardPath = /*#__PURE__*/ (...args) => {
  * - controller#action: `smartcard#verify_certificate`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const verifyCertificateSmartcardPath = /*#__PURE__*/ (...args) => {
   const _verifyCertificateOrganizationSmartcardPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"smartcard"],[2,[7,"/"],[2,[6,"verify_certificate"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
   const _verifyCertificateSmartcardPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"smartcard"],[2,[7,"/"],[2,[6,"verify_certificate"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _verifyCertificateOrganizationSmartcardPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _verifyCertificateOrganizationSmartcardPath(organizationPath, ...routeArgs);
   }
 
-  return _verifyCertificateSmartcardPath(...args);
+  return _verifyCertificateSmartcardPath(...routeArgs);
 };
 

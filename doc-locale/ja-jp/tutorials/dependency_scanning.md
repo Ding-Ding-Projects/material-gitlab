@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
 group: Composition Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: 依存関係スキャンを設定し、プロジェクトの依存関係の脆弱性を検出し、実践的なステップごとのガイダンスを通じてそれらを解決する方法を学びます。
 title: 'チュートリアル: 依存関係スキャンをセットアップする'
 ---

@@ -6,6 +6,8 @@ module Mutations
       class Update < BaseMutation
         graphql_name 'SecurityAttributeUpdate'
 
+        include Gitlab::InternalEventsTracking
+
         authorize :admin_security_attributes
         authorize_granular_token permissions: :update_security_attribute,
           boundary_argument: :id, boundary: :namespace, boundary_type: :group
@@ -38,6 +40,15 @@ module Mutations
             current_user: current_user,
             params: params
           ).execute
+
+          if result.success?
+            track_internal_event(
+              'update_security_attribute',
+              user: current_user,
+              namespace: attribute.namespace,
+              additional_properties: { label: attribute.template_type || 'custom' }
+            )
+          end
 
           {
             security_attribute: result.success? ? result.payload[:attribute] : nil,

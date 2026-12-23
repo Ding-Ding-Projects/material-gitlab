@@ -172,7 +172,7 @@ describe('WebhookFormApp', () => {
     const findSecretTokenFormGroup = () =>
       wrapper
         .findAllComponents(GlFormGroup)
-        .filter((c) => c.attributes('label-for') === 'webhook-secret-token')
+        .filter((c) => c.props('labelFor') === 'webhook-secret-token')
         .at(0);
     const findSecretTokenAlert = () => wrapper.findByTestId('secret-token-not-recommended-alert');
 
@@ -200,14 +200,20 @@ describe('WebhookFormApp', () => {
       expect(findSecretTokenFormGroup().attributes('label')).toBe('Secret token (not recommended)');
     });
 
-    it('does not show the secret token alert when no initial secret token', () => {
-      expect(findSecretTokenAlert().exists()).toBe(false);
+    describe('when no initial secret token', () => {
+      it('does not show the secret token alert', () => {
+        expect(findSecretTokenAlert().exists()).toBe(false);
+      });
     });
 
-    it('shows the secret token not-recommended alert when initial secret token exists', () => {
-      createComponent({ props: { initialSecretToken: '************' } });
+    describe('when initial secret token exists', () => {
+      beforeEach(() => {
+        createComponent({ props: { initialSecretToken: '************' } });
+      });
 
-      expect(findSecretTokenAlert().exists()).toBe(true);
+      it('shows the secret token not-recommended alert', () => {
+        expect(findSecretTokenAlert().exists()).toBe(true);
+      });
     });
   });
 

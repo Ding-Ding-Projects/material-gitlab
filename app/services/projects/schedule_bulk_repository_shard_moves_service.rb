@@ -8,6 +8,10 @@ module Projects
 
     private
 
+    def self.schedule_bulk_worker_klass
+      ::Projects::ScheduleBulkRepositoryShardMovesWorker
+    end
+
     override :repository_klass
     def repository_klass
       ProjectRepository
@@ -21,11 +25,6 @@ module Projects
     override :container_column
     def container_column
       :project_id
-    end
-
-    override :schedule_bulk_worker_klass
-    def self.schedule_bulk_worker_klass
-      ::Projects::ScheduleBulkRepositoryShardMovesWorker
     end
   end
 end

@@ -121,13 +121,8 @@ RSpec.describe Gitlab::Ci::Charts, :freeze_time, feature_category: :fleet_visibi
   end
 
   context 'weekchart_utc' do
-    # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-    # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-    # subject, or an in-memory mutation that survives reload/refind). Do not
-    # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-    # (see gitlab-org/gitlab#602925).
-    let_it_be(:today, freeze: false) { Date.today }
-    let_it_be(:end_of_today) do
+    let(:today) { Date.today }
+    let(:end_of_today) do
       Time.use_zone(Time.find_zone('UTC')) { today.end_of_day }
     end
 
@@ -139,7 +134,7 @@ RSpec.describe Gitlab::Ci::Charts, :freeze_time, feature_category: :fleet_visibi
       # objects created above, and cause the queried counts to
       # go to zero when the test executes close to midnight on the
       # CI system, so we explicitly set it to a day earlier
-      create(:ci_pipeline, project: project, duration: 120, created_at: 1.day.before(today))
+      create(:ci_pipeline, project: project, duration: 120, created_at: 1.day.before(Date.today))
     end
 
     before do
@@ -158,8 +153,8 @@ RSpec.describe Gitlab::Ci::Charts, :freeze_time, feature_category: :fleet_visibi
   end
 
   context 'weekchart_non_utc' do
-    let_it_be(:today, freeze: false) { Date.today }
-    let_it_be(:end_of_today) do
+    let(:today) { Date.today }
+    let(:end_of_today) do
       Time.use_zone(Time.find_zone('Asia/Dubai')) { today.end_of_day }
     end
 
@@ -172,7 +167,7 @@ RSpec.describe Gitlab::Ci::Charts, :freeze_time, feature_category: :fleet_visibi
       # can cause the creation date of the pipeline to go unmatched depending
       # on the offset. We can work around this by requesting the pipeline be
       # created a with the `created_at` field set to a day ago in the same week.
-      create(:ci_pipeline, project: project, duration: 120, created_at: 1.day.before(today))
+      create(:ci_pipeline, project: project, duration: 120, created_at: 1.day.before(Date.today))
     end
 
     before do

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'AI Catalog', :js, feature_category: :workflow_catalog do
+RSpec.describe 'AI Catalog', :js, feature_category: :ai_catalog_curation do
   include Ai::Catalog::TestHelpers
 
   let_it_be(:project) { create(:project, :public, :in_group) }
@@ -24,9 +24,10 @@ RSpec.describe 'AI Catalog', :js, feature_category: :workflow_catalog do
     it('navigates to Edit agent form from show page, updates values and submit') do
       click_link(agent1.name)
 
-      expect(page).to have_content('Agent Description')
-      expect(page).to have_content('Talk like a pirate!')
+      expect(page).to have_text('Agent Description')
+      expect(page).to have_text('Talk like a pirate!')
 
+      click_more_actions_dropdown
       click_link('Edit')
 
       fill_edit_form_and_submit
@@ -44,10 +45,10 @@ RSpec.describe 'AI Catalog', :js, feature_category: :workflow_catalog do
 
     expect(page).to have_css('h1', text: 'Updated agent name')
 
-    expect(page).not_to have_content('Agent Description')
-    expect(page).to have_content('Updated agent description')
+    expect(page).to have_no_text('Agent Description')
+    expect(page).to have_text('Updated agent description')
 
-    expect(page).not_to have_content('Talk like a pirate!')
-    expect(page).to have_content('Updated system prompt')
+    expect(page).to have_no_text('Talk like a pirate!')
+    expect(page).to have_text('Updated system prompt')
   end
 end

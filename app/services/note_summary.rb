@@ -1,8 +1,7 @@
 # frozen_string_literal: true
 
 class NoteSummary
-  attr_reader :note
-  attr_reader :metadata
+  attr_reader :note, :metadata
 
   def initialize(noteable, project, author, body, action: nil, commit_count: nil, created_at: nil)
     @note = { noteable: noteable,

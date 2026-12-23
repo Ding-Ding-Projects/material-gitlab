@@ -2,21 +2,21 @@
 
 module Vulnerabilities
   class Identifier < ::SecApplicationRecord
-    include EachBatch
     include ShaAttribute
 
     self.table_name = "vulnerability_identifiers"
+    self.primary_key = :id
 
     sha_attribute :fingerprint
 
     SEARCH_RESULTS_LIMIT = 50
 
-    has_many :finding_identifiers, class_name: 'Vulnerabilities::FindingIdentifier', inverse_of: :identifier, foreign_key: 'identifier_id'
+    has_many :finding_identifiers, class_name: 'Vulnerabilities::FindingIdentifier', inverse_of: :identifier
     has_many :findings, through: :finding_identifiers, class_name: 'Vulnerabilities::Finding'
 
     has_many :primary_findings, class_name: 'Vulnerabilities::Finding', inverse_of: :primary_identifier, foreign_key: 'primary_identifier_id'
 
-    belongs_to :cve_enrichment, class_name: 'PackageMetadata::CveEnrichment', foreign_key: :name, primary_key: :cve, inverse_of: :identifiers
+    belongs_to :cve_enrichment, class_name: 'PackageMetadata::CveEnrichment', foreign_key: :name, primary_key: :cve, inverse_of: :identifiers # rubocop:todo Gitlab/PackageMetadataBoundary -- Association across the PMDB boundary, removed in https://gitlab.com/gitlab-org/gitlab/-/work_items/642137
 
     belongs_to :project
 
@@ -32,7 +32,6 @@ module Vulnerabilities
 
     scope :by_projects, ->(values) { where(project_id: values) }
     scope :with_fingerprint, ->(fingerprints) { where(fingerprint: fingerprints) }
-    scope :with_external_type, ->(external_type) { where('LOWER(external_type) = LOWER(?)', external_type) }
 
     def cve?
       external_type.casecmp?('cve')

@@ -13,6 +13,10 @@ import { mergeRequestApprovalSettingsMappers } from 'ee/approvals/mappers';
 import createStore from 'ee/approvals/stores';
 import approvalSettingsModule from 'ee/approvals/stores/modules/approval_settings/';
 import projectSettingsModule from 'ee/approvals/stores/modules/project_settings/';
+import {
+  REMOVE_APPROVALS_WITH_NEW_COMMIT,
+  REMOVE_CODE_OWNER_APPROVALS_WITH_NEW_COMMIT,
+} from 'ee/security_orchestration/components/policy_editor/scan_result/lib';
 import { extendedWrapper } from 'helpers/vue_test_utils_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import { sprintf } from '~/locale';
@@ -51,7 +55,7 @@ describe('ApprovalSettings', () => {
     },
   };
 
-  const createWrapper = (props = {}) => {
+  const createWrapper = (props = {}, glFeatures = {}) => {
     wrapper = extendedWrapper(
       shallowMount(ApprovalSettings, {
         store,
@@ -60,6 +64,7 @@ describe('ApprovalSettings', () => {
           settingsLabels: PROJECT_APPROVAL_SETTINGS_LABELS_I18N,
           ...props,
         },
+        provide: { glFeatures },
         stubs: { GlButton },
         mocks,
       }),
@@ -132,43 +137,57 @@ describe('ApprovalSettings', () => {
       expect(findForm().exists()).toBe(true);
     });
 
-    it('renders the button as not loading when loaded', async () => {
-      createWrapper();
-      await waitForPromises();
+    describe('when loaded', () => {
+      beforeEach(async () => {
+        createWrapper();
+        await waitForPromises();
+      });
 
-      expect(findSaveButton().props('loading')).toBe(false);
+      it('renders the button as not loading', () => {
+        expect(findSaveButton().props('loading')).toBe(false);
+      });
     });
 
-    it('renders the button as loading when updating', async () => {
-      createWrapper();
-      await waitForPromises();
-      await store.commit('REQUEST_UPDATE_SETTINGS');
+    describe('when updating', () => {
+      beforeEach(async () => {
+        createWrapper();
+        await waitForPromises();
+        await store.commit('REQUEST_UPDATE_SETTINGS');
+      });
 
-      expect(findSaveButton().props('loading')).toBe(true);
+      it('renders the button as loading', () => {
+        expect(findSaveButton().props('loading')).toBe(true);
+      });
     });
 
-    it('renders the button as disabled when setting are unchanged', async () => {
-      createWrapper();
-      await waitForPromises();
+    describe('when settings are unchanged', () => {
+      beforeEach(async () => {
+        createWrapper();
+        await waitForPromises();
+      });
 
-      expect(findSaveButton().attributes('disabled')).toBeDefined();
+      it('renders the button as disabled', () => {
+        expect(findSaveButton().props('disabled')).toBe(true);
+      });
     });
 
-    it('renders the button as enabled when a setting was changed', async () => {
-      const changedSettings = {
-        ...settings,
-        preventAuthorApproval: {
-          ...settings.preventAuthorApproval,
-          value: true,
-        },
-      };
+    describe('when a setting was changed', () => {
+      beforeEach(async () => {
+        const changedSettings = {
+          ...settings,
+          preventAuthorApproval: {
+            ...settings.preventAuthorApproval,
+            value: true,
+          },
+        };
+        setupStore(changedSettings, settings);
+        createWrapper();
+        await waitForPromises();
+      });
 
-      setupStore(changedSettings, settings);
-
-      createWrapper();
-      await waitForPromises();
-
-      expect(findSaveButton().attributes('disabled')).toBeUndefined();
+      it('renders the button as enabled', () => {
+        expect(findSaveButton().props('disabled')).toBe(false);
+      });
     });
 
     it('renders the approval settings heading', async () => {
@@ -197,6 +216,66 @@ describe('ApprovalSettings', () => {
 
       expect(findApprovalSettingsWarningIcon().exists()).toBe(true);
       expect(findCommitSettingsWarningIcon().exists()).toBe(true);
+    });
+
+    describe('Code Owner approval removal policy override', () => {
+      const findCommitSettings = () =>
+        wrapper.findComponentByTestId('commit-settings-warning-icon').props('settings');
+
+      const setupProjectSettings = ({ removeAll, selective }) => {
+        setupStore({
+          ...settings,
+          removeApprovalsOnPush: { ...settings.removeApprovalsOnPush, value: removeAll },
+          selectiveCodeOwnerRemovals: {
+            ...settings.selectiveCodeOwnerRemovals,
+            value: selective,
+          },
+        });
+      };
+
+      describe('when the project keeps approvals', () => {
+        beforeEach(() => {
+          setupProjectSettings({ removeAll: false, selective: false });
+          createWrapper({}, { approvalPolicySelectiveCodeOwnerRemovals: true });
+        });
+
+        it('flags the override', () => {
+          expect(findCommitSettings()).toContain(REMOVE_CODE_OWNER_APPROVALS_WITH_NEW_COMMIT);
+        });
+      });
+
+      describe.each`
+        description                          | removeAll | selective
+        ${'already removes all approvals'}   | ${true}   | ${false}
+        ${'already removes Code Owner ones'} | ${false}  | ${true}
+      `('when the project $description', ({ removeAll, selective }) => {
+        beforeEach(() => {
+          setupProjectSettings({ removeAll, selective });
+          createWrapper({}, { approvalPolicySelectiveCodeOwnerRemovals: true });
+        });
+
+        it('does not flag the override', () => {
+          expect(findCommitSettings()).not.toContain(REMOVE_CODE_OWNER_APPROVALS_WITH_NEW_COMMIT);
+        });
+      });
+
+      describe('when the feature flag is disabled', () => {
+        beforeEach(() => {
+          setupProjectSettings({ removeAll: false, selective: false });
+          createWrapper();
+        });
+
+        it('does not flag the override', () => {
+          expect(findCommitSettings()).not.toContain(REMOVE_CODE_OWNER_APPROVALS_WITH_NEW_COMMIT);
+        });
+      });
+
+      it('always flags remove_approvals_with_new_commit', () => {
+        setupProjectSettings({ removeAll: false, selective: false });
+        createWrapper();
+
+        expect(findCommitSettings()).toContain(REMOVE_APPROVALS_WITH_NEW_COMMIT);
+      });
     });
 
     describe('selective code owner removals', () => {
@@ -263,11 +342,15 @@ describe('ApprovalSettings', () => {
         expect(checkbox.props('lockedText')).toBe(expectedText);
       });
 
-      it(`triggers the action ${action} when the checkbox value is changed`, async () => {
-        await checkbox.vm.$emit('input', true);
-        await waitForPromises();
+      describe('when the checkbox value is changed', () => {
+        beforeEach(async () => {
+          await checkbox.vm.$emit('input', true);
+          await waitForPromises();
+        });
 
-        expect(store.dispatch).toHaveBeenLastCalledWith(action, true);
+        it(`triggers the action ${action}`, () => {
+          expect(store.dispatch).toHaveBeenLastCalledWith(action, true);
+        });
       });
     });
 
@@ -346,7 +429,7 @@ describe('ApprovalSettings', () => {
       ${'keep-approvals'}
       ${'remove-approvals-on-push'}
       ${'selective-code-owner-removals'}
-    `('with the $testid radio', ({ value }) => {
+    `('with the $value value', ({ value }) => {
       let radios = null;
 
       beforeEach(async () => {
@@ -360,17 +443,21 @@ describe('ApprovalSettings', () => {
         radios = null;
       });
 
-      it(`triggers the relevant actions with the relevant values when the value is changed`, () => {
-        radios.vm.$emit('input', value);
+      describe('when the value is changed', () => {
+        beforeEach(() => {
+          radios.vm.$emit('input', value);
+        });
 
-        expect(store.dispatch).toHaveBeenCalledWith(
-          'setRemoveApprovalsOnPush',
-          value === 'remove-approvals-on-push',
-        );
-        expect(store.dispatch).toHaveBeenCalledWith(
-          'setSelectiveCodeOwnerRemovals',
-          value === 'selective-code-owner-removals',
-        );
+        it('triggers the relevant actions with the relevant values', () => {
+          expect(store.dispatch).toHaveBeenCalledWith(
+            'setRemoveApprovalsOnPush',
+            value === 'remove-approvals-on-push',
+          );
+          expect(store.dispatch).toHaveBeenCalledWith(
+            'setSelectiveCodeOwnerRemovals',
+            value === 'selective-code-owner-removals',
+          );
+        });
       });
     });
 
@@ -427,7 +514,7 @@ describe('ApprovalSettings', () => {
         setupStore(createGroupApprovalsState(false).settings);
       });
 
-      it.each`
+      describe.each`
         property                          | value    | locked   | testid
         ${'canPreventAuthorApproval'}     | ${true}  | ${false} | ${'prevent-author-approval'}
         ${'canPreventMrApprovalRuleEdit'} | ${true}  | ${false} | ${'prevent-mr-approval-rule-edit'}
@@ -435,14 +522,15 @@ describe('ApprovalSettings', () => {
         ${'canPreventAuthorApproval'}     | ${false} | ${true}  | ${'prevent-author-approval'}
         ${'canPreventMrApprovalRuleEdit'} | ${false} | ${true}  | ${'prevent-mr-approval-rule-edit'}
         ${'canPreventCommittersApproval'} | ${false} | ${true}  | ${'prevent-committers-approval'}
-      `(
-        `when $property is $value, then $testid has "locked" set to $locked`,
-        ({ property, value, locked, testid }) => {
+      `('when $property is $value', ({ property, value, locked, testid }) => {
+        beforeEach(() => {
           createWrapper({ [property]: value });
+        });
 
+        it(`sets "locked" to ${locked} on ${testid}`, () => {
           expect(wrapper.findComponentByTestId(testid).props('locked')).toBe(locked);
-        },
-      );
+        });
+      });
     });
   });
 });

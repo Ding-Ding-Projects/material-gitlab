@@ -25,6 +25,7 @@ describe('Protected Branches Selector', () => {
       .props('items')
       .map((item) => item.name);
   const findAllBranchesOption = () => wrapper.findComponentByTestId('all-branches-option');
+  const findFooterDivider = () => wrapper.findByTestId('footer-divider');
   const findAllProtectedBranchesOption = () =>
     wrapper.findComponentByTestId('all-protected-branches-option');
 
@@ -34,10 +35,7 @@ describe('Protected Branches Selector', () => {
         projectId: '1',
         ...props,
       },
-      stubs: {
-        GlDropdownItem: true,
-        ...stubs,
-      },
+      stubs,
     });
   };
 
@@ -137,21 +135,29 @@ describe('Protected Branches Selector', () => {
     ${ALL_BRANCHES}           | ${findAllBranchesOption}          | ${'allowAllBranchesOption'}
     ${ALL_PROTECTED_BRANCHES} | ${findAllProtectedBranchesOption} | ${'allowAllProtectedBranchesOption'}
   `('$prop', ({ ALL_OPTION, findFn, prop }) => {
-    it('does show the option when $prop is true', () => {
-      createComponent({
-        [prop]: true,
+    describe(`when ${prop} is true`, () => {
+      beforeEach(() => {
+        createComponent({
+          [prop]: true,
+        });
       });
 
-      expect(findFn().exists()).toBe(true);
-      expect(findFn().text()).toEqual(ALL_OPTION.name);
+      it('does show the option', () => {
+        expect(findFn().exists()).toBe(true);
+        expect(findFn().text()).toEqual(ALL_OPTION.name);
+      });
     });
 
-    it('does not show the option when $prop is false', () => {
-      createComponent({
-        [prop]: false,
+    describe(`when ${prop} is false`, () => {
+      beforeEach(() => {
+        createComponent({
+          [prop]: false,
+        });
       });
 
-      expect(findFn().exists()).toBe(false);
+      it('does not show the option', () => {
+        expect(findFn().exists()).toBe(false);
+      });
     });
 
     it('selects the all branches option if passed in', async () => {
@@ -164,25 +170,32 @@ describe('Protected Branches Selector', () => {
       expect(findListbox().props('toggleText')).toBe(ALL_OPTION.name);
     });
 
-    it('closes the dropdown when clicked', async () => {
-      const closeMock = jest.fn();
-      createComponent(
-        {
-          [prop]: true,
-        },
-        {
-          stubs: {
-            GlCollapsibleListbox: stubComponent(GlCollapsibleListbox, {
-              template: `<div><slot name="footer"></slot></div>`,
-              methods: {
-                close: closeMock,
-              },
-            }),
+    describe('when the option is clicked', () => {
+      let closeMock;
+
+      beforeEach(async () => {
+        closeMock = jest.fn();
+        createComponent(
+          {
+            [prop]: true,
           },
-        },
-      );
-      await findFn().vm.$emit('select');
-      expect(closeMock).toHaveBeenCalled();
+          {
+            stubs: {
+              GlCollapsibleListbox: stubComponent(GlCollapsibleListbox, {
+                template: `<div><slot name="footer"></slot></div>`,
+                methods: {
+                  close: closeMock,
+                },
+              }),
+            },
+          },
+        );
+        await findFn().vm.$emit('select');
+      });
+
+      it('closes the dropdown', () => {
+        expect(closeMock).toHaveBeenCalled();
+      });
     });
   });
 
@@ -192,24 +205,26 @@ describe('Protected Branches Selector', () => {
       await waitForPromises();
     });
 
-    it('emits the correct branch when selected', async () => {
-      findListbox().vm.$emit('select', TEST_PROTECTED_BRANCHES[0].name);
-      await nextTick();
+    describe('when a branch is selected', () => {
+      beforeEach(async () => {
+        findListbox().vm.$emit('select', TEST_PROTECTED_BRANCHES[0].name);
+        await nextTick();
+      });
 
-      expect(wrapper.emitted('input')[1]).toStrictEqual(
-        addValueToBranches([TEST_PROTECTED_BRANCHES[0]]),
-      );
-    });
+      it('emits the correct branch', () => {
+        expect(wrapper.emitted('input')[1]).toStrictEqual(
+          addValueToBranches([TEST_PROTECTED_BRANCHES[0]]),
+        );
+      });
 
-    it('emits the new branch when selected', async () => {
-      findListbox().vm.$emit('select', TEST_PROTECTED_BRANCHES[0].name);
-      await nextTick();
-      findListbox().vm.$emit('select', TEST_PROTECTED_BRANCHES[1].name);
-      await nextTick();
+      it('emits the new branch after another branch is selected', async () => {
+        findListbox().vm.$emit('select', TEST_PROTECTED_BRANCHES[1].name);
+        await nextTick();
 
-      expect(wrapper.emitted('input')[2]).toStrictEqual(
-        addValueToBranches([TEST_PROTECTED_BRANCHES[1]]),
-      );
+        expect(wrapper.emitted('input')[2]).toStrictEqual(
+          addValueToBranches([TEST_PROTECTED_BRANCHES[1]]),
+        );
+      });
     });
   });
 
@@ -219,36 +234,63 @@ describe('Protected Branches Selector', () => {
       await waitForPromises();
     });
 
-    it('emits the correct branch when selected', async () => {
-      findListbox().vm.$emit('select', [TEST_PROTECTED_BRANCHES[0].name]);
-      await nextTick();
+    describe('when one branch is selected', () => {
+      beforeEach(async () => {
+        findListbox().vm.$emit('select', [TEST_PROTECTED_BRANCHES[0].name]);
+        await nextTick();
+      });
 
-      expect(wrapper.emitted('input')).toStrictEqual([
-        [addValueToBranches([TEST_PROTECTED_BRANCHES[0]])],
-      ]);
+      it('emits the correct branch', () => {
+        expect(wrapper.emitted('input')).toStrictEqual([
+          [addValueToBranches([TEST_PROTECTED_BRANCHES[0]])],
+        ]);
+      });
     });
 
-    it('emits multiple branches when selected', async () => {
-      findListbox().vm.$emit('select', [
-        TEST_PROTECTED_BRANCHES[0].name,
-        TEST_PROTECTED_BRANCHES[1].name,
-      ]);
-      await nextTick();
+    describe('when two branches are selected', () => {
+      beforeEach(async () => {
+        findListbox().vm.$emit('select', [
+          TEST_PROTECTED_BRANCHES[0].name,
+          TEST_PROTECTED_BRANCHES[1].name,
+        ]);
+        await nextTick();
+      });
 
-      expect(wrapper.emitted('input')[0]).toStrictEqual([
-        addValueToBranches([TEST_PROTECTED_BRANCHES[0], TEST_PROTECTED_BRANCHES[1]]),
-      ]);
+      it('emits multiple branches', () => {
+        expect(wrapper.emitted('input')[0]).toStrictEqual([
+          addValueToBranches([TEST_PROTECTED_BRANCHES[0], TEST_PROTECTED_BRANCHES[1]]),
+        ]);
+      });
     });
 
-    it('emits one branch when a branch is deselected', async () => {
-      findListbox().vm.$emit('select', []);
-      await nextTick();
+    describe('when a branch is deselected', () => {
+      beforeEach(async () => {
+        findListbox().vm.$emit('select', []);
+        await nextTick();
+      });
 
-      expect(wrapper.emitted('input')[0]).toStrictEqual([addValueToBranches([])]);
+      it('emits an empty selection', () => {
+        expect(wrapper.emitted('input')[0]).toStrictEqual([addValueToBranches([])]);
+      });
     });
   });
 
   describe('footer', () => {
+    it.each`
+      allowAllBranchesOption | allowAllProtectedBranchesOption | exists
+      ${true}                | ${false}                        | ${true}
+      ${false}               | ${true}                         | ${true}
+      ${true}                | ${true}                         | ${true}
+      ${false}               | ${false}                        | ${false}
+    `(
+      'footer divider exists is $exists with allowAllBranchesOption=$allowAllBranchesOption and allowAllProtectedBranchesOption=$allowAllProtectedBranchesOption',
+      ({ allowAllBranchesOption, allowAllProtectedBranchesOption, exists }) => {
+        createComponent({ allowAllBranchesOption, allowAllProtectedBranchesOption });
+
+        expect(findFooterDivider().exists()).toBe(exists);
+      },
+    );
+
     it('emits "null" if it is already selected', async () => {
       createComponent();
       await waitForPromises();
@@ -257,24 +299,32 @@ describe('Protected Branches Selector', () => {
       expect(wrapper.emitted('input')[1]).toStrictEqual([null]);
     });
 
-    it('emits the correct branch when the footer is clicked for single branches', async () => {
-      createComponent({ allowAllProtectedBranchesOption: true });
-      await waitForPromises();
-      await findAllProtectedBranchesOption().vm.$emit('select');
+    describe('when the footer is clicked for single branches', () => {
+      beforeEach(async () => {
+        createComponent({ allowAllProtectedBranchesOption: true });
+        await waitForPromises();
+        await findAllProtectedBranchesOption().vm.$emit('select');
+      });
 
-      expect(wrapper.emitted('input')[1]).toStrictEqual(
-        addValueToBranches([ALL_PROTECTED_BRANCHES]),
-      );
+      it('emits the correct branch', () => {
+        expect(wrapper.emitted('input')[1]).toStrictEqual(
+          addValueToBranches([ALL_PROTECTED_BRANCHES]),
+        );
+      });
     });
 
-    it('emits the correct branch when the footer is clicked for multiple branches', async () => {
-      createComponent({ allowAllProtectedBranchesOption: true, multiple: true });
-      await waitForPromises();
-      await findAllProtectedBranchesOption().vm.$emit('select');
+    describe('when the footer is clicked for multiple branches', () => {
+      beforeEach(async () => {
+        createComponent({ allowAllProtectedBranchesOption: true, multiple: true });
+        await waitForPromises();
+        await findAllProtectedBranchesOption().vm.$emit('select');
+      });
 
-      expect(wrapper.emitted('input')).toStrictEqual([
-        [addValueToBranches([ALL_PROTECTED_BRANCHES])],
-      ]);
+      it('emits the correct branch', () => {
+        expect(wrapper.emitted('input')).toStrictEqual([
+          [addValueToBranches([ALL_PROTECTED_BRANCHES])],
+        ]);
+      });
     });
   });
 

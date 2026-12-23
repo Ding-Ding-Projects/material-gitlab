@@ -4,8 +4,8 @@ require 'spec_helper'
 
 RSpec.describe Projects::ClusterAgentsHelper, feature_category: :deployment_management do
   describe '#js_cluster_agent_details_data' do
-    let_it_be(:project) { create(:project) }
-    let_it_be(:current_user) { create(:user) }
+    let(:project) { build_stubbed(:project) }
+    let(:current_user) { build_stubbed(:user) }
 
     let(:user_can_admin_vulerability) { true }
     let(:user_can_admin_cluster) { false }
@@ -13,19 +13,16 @@ RSpec.describe Projects::ClusterAgentsHelper, feature_category: :deployment_mana
 
     before do
       allow(helper).to receive(:current_user).and_return(current_user)
-      allow(helper)
-        .to receive(:can?)
-        .with(current_user, :admin_vulnerability, project)
-        .and_return(user_can_admin_vulerability)
-      allow(helper)
-        .to receive(:can?)
-        .with(current_user, :admin_cluster, project)
-        .and_return(user_can_admin_cluster)
+      stub_ability(
+        current_user, project,
+        admin_vulnerability: user_can_admin_vulerability,
+        admin_cluster: user_can_admin_cluster
+      )
     end
 
-    subject { helper.js_cluster_agent_details_data(agent_name, project) }
+    subject(:agent_data) { helper.js_cluster_agent_details_data(agent_name, project) }
 
-    it do
+    it 'returns the agent details data with stringified permissions' do
       is_expected.to match({
         agent_name: agent_name,
         project_path: project.full_path,
@@ -42,7 +39,15 @@ RSpec.describe Projects::ClusterAgentsHelper, feature_category: :deployment_mana
       let(:user_can_admin_cluster) { true }
 
       it 'displays that the user can admin cluster' do
-        expect(subject[:can_admin_cluster]).to eq("true")
+        expect(agent_data[:can_admin_cluster]).to eq("true")
+      end
+    end
+
+    context 'user does not have admin vulnerability permissions' do
+      let(:user_can_admin_vulerability) { false }
+
+      it 'displays that the user cannot admin vulnerability' do
+        expect(agent_data[:can_admin_vulnerability]).to eq("false")
       end
     end
   end

@@ -3,6 +3,7 @@
 module AuditEvents
   class AiAuditEventStreamingWorker
     include ApplicationWorker
+    include ::Gitlab::InternalEventsTracking
 
     # AI audit events contain a `cloud_event_id` UUID; ingesting systems should
     # deduplicate based on that to make this job safely retryable.
@@ -29,6 +30,7 @@ module AuditEvents
       begin
         streamer.stream_to_destinations
         STREAMING_COUNTER.increment(streamable: streamable, status: :success)
+        track_streamed_event(ai_audit_event) if streamable
       rescue StandardError
         STREAMING_COUNTER.increment(streamable: streamable, status: :error)
         raise
@@ -36,6 +38,19 @@ module AuditEvents
     end
 
     private
+
+    def track_streamed_event(ai_audit_event)
+      root_group = ai_audit_event.root_group_entity
+      return unless root_group
+
+      entity = ai_audit_event.entity
+
+      track_internal_event(
+        'stream_ai_audit_event_to_external_destination',
+        project: entity.is_a?(::Project) ? entity : nil,
+        namespace: root_group
+      )
+    end
 
     def build_audit_event(audit_event_json)
       payload = ::Gitlab::Json.safe_parse(audit_event_json).with_indifferent_access

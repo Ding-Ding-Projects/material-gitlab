@@ -1,3 +1,4 @@
+# @feature_category: incident_management
 mutation UpdateTimelineEvent($input: TimelineEventUpdateInput!) {
   timelineEventUpdate(input: $input) {
     timelineEvent {

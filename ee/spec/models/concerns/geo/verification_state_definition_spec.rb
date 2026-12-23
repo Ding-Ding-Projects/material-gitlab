@@ -217,11 +217,11 @@ RSpec.describe Geo::VerificationStateDefinition, feature_category: :geo_replicat
   end
 
   describe '.verified_after' do
-    let(:cutoff) { 2.days.ago.change(usec: 0) }
+    let_it_be(:cutoff) { 2.days.ago.change(usec: 0) }
 
-    let!(:verified_before_cutoff) { dummy_model_class.create!(verified_at: cutoff - 1.day) }
-    let!(:verified_at_cutoff) { dummy_model_class.create!(verified_at: cutoff) }
-    let!(:verified_after_cutoff) { dummy_model_class.create!(verified_at: cutoff + 1.day) }
+    let_it_be(:verified_before_cutoff, freeze: true) { dummy_model_class.create!(verified_at: cutoff - 1.day) }
+    let_it_be(:verified_at_cutoff, freeze: true) { dummy_model_class.create!(verified_at: cutoff) }
+    let_it_be_with_reload(:verified_after_cutoff) { dummy_model_class.create!(verified_at: cutoff + 1.day) }
 
     it 'returns records verified at or after the cutoff' do
       expect(dummy_model_class.verified_after(cutoff)).to contain_exactly(

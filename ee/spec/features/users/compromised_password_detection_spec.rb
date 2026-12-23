@@ -34,9 +34,9 @@ RSpec.describe 'Compromised Password Detection', :js, feature_category: :system_
 
       visit dashboard_projects_path
 
-      expect(page).not_to have_content('Security Alert: Change your GitLab password')
-      expect(page).not_to have_content('Your GitLab.com account password may be compromised')
-      expect(page).not_to have_button(_('Change GitLab Password'))
+      expect(page).to have_no_content('Security Alert: Change your GitLab password')
+      expect(page).to have_no_content('Your GitLab.com account password may be compromised')
+      expect(page).to have_no_button(_('Change GitLab Password'))
     end
   end
 
@@ -44,9 +44,9 @@ RSpec.describe 'Compromised Password Detection', :js, feature_category: :system_
     it 'does not show compromised password alert' do
       gitlab_sign_in(user)
 
-      expect(page).not_to have_content('Security Alert: Change Your GitLab Password')
-      expect(page).not_to have_content('Your GitLab.com account password may be compromised')
-      expect(page).not_to have_link(_('Change GitLab Password'))
+      expect(page).to have_no_content('Security Alert: Change Your GitLab Password')
+      expect(page).to have_no_content('Your GitLab.com account password may be compromised')
+      expect(page).to have_no_link(_('Change GitLab Password'))
     end
   end
 

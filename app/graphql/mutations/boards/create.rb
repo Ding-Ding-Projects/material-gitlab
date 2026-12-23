@@ -4,6 +4,7 @@ module Mutations
   module Boards
     class Create < ::Mutations::BaseMutation
       graphql_name 'CreateBoard'
+      feature_category :planning_views
 
       include Mutations::ResolvesResourceParent
       include Mutations::Boards::CommonMutationArguments
@@ -14,6 +15,11 @@ module Mutations
         description: 'Board after mutation.'
 
       authorize :admin_issue_board
+      authorize_granular_token permissions: :create_issue_board,
+        boundaries: [
+          { boundary_argument: :project_path, boundary_type: :project },
+          { boundary_argument: :group_path, boundary_type: :group }
+        ]
 
       def resolve(args)
         board_parent = authorized_resource_parent_find!(args)

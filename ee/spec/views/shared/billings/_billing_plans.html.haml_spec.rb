@@ -7,10 +7,8 @@ RSpec.describe 'shared/billings/_billing_plans.html.haml', feature_category: :su
   let(:subscription) { instance_double(GitlabSubscription, has_a_paid_hosted_plan?: true) }
 
   before do
-    allow(view).to receive(:show_plans?).and_return(true)
-    allow(view).to receive(:billing_available_plans).and_return({})
     allow(view).to receive(:plans_data)
-    allow(view).to receive(:namespace).and_return(namespace)
+    allow(view).to receive_messages(show_plans?: true, billing_available_plans: {}, namespace: namespace)
     allow(view).to receive(:current_plan)
     allow(namespace).to receive(:gitlab_subscription).and_return(subscription)
   end

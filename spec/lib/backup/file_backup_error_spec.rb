@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Backup::FileBackupError do
+RSpec.describe Backup::FileBackupError, feature_category: :backup_restore do
   let_it_be(:lfs) { create(:lfs_object) }
   let_it_be(:upload) { create(:upload) }
 

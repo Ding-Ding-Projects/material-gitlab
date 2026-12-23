@@ -8,17 +8,17 @@ RSpec.describe Gitlab::SlashCommands::IssueSearch do
     let!(:confidential) { create(:issue, :confidential, project: project, title: 'mepmep find') }
     let(:project) { create(:project) }
     let(:user) { create(:user) }
-    let(:chat_name) { double(:chat_name, user: user) }
+    let(:chat_name) { instance_double(ChatName, user: user) }
     let(:regex_match) { described_class.match("issue search find") }
 
-    subject do
+    subject(:execute) do
       described_class.new(project, chat_name).execute(regex_match)
     end
 
     context 'when the user has no access' do
       it 'only returns the open issues' do
-        expect(subject[:response_type]).to be(:ephemeral)
-        expect(subject[:text]).to match("not found")
+        expect(execute[:response_type]).to be(:ephemeral)
+        expect(execute[:text]).to match("not found")
       end
     end
 
@@ -28,14 +28,14 @@ RSpec.describe Gitlab::SlashCommands::IssueSearch do
       end
 
       it 'returns all results' do
-        expect(subject).to have_key(:attachments)
-        expect(subject[:text]).to eq("Here are the 2 issues I found:")
+        expect(execute).to have_key(:attachments)
+        expect(execute[:text]).to eq("Here are the 2 issues I found:")
       end
     end
 
     context 'without hits on the query' do
       it 'returns an empty collection' do
-        expect(subject[:text]).to match("not found")
+        expect(execute[:text]).to match("not found")
       end
     end
   end

@@ -11,13 +11,11 @@ module Namespaces
     urgency :low
     defer_on_database_health_signal :gitlab_main, [:namespaces], 1.minute
     idempotent!
-    deduplicate :until_executed, including_scheduled: true
+    deduplicate :until_executed, if_deduplicated: :reschedule_once, including_scheduled: true
     concurrency_limit -> { 200 }
 
-    loggable_arguments 1
-
-    def perform(namespace_id, target_state)
-      Namespaces::StatePropagationService.new(namespace_id, target_state).execute
+    def perform(namespace_id)
+      Namespaces::StatePropagationService.new(namespace_id).execute
     end
   end
 end

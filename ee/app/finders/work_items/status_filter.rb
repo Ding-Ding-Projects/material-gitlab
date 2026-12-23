@@ -97,10 +97,12 @@ module WorkItems
       combined_relation = statuses_for_filtering.reduce(issuables.none) do |relation, status_mapping|
         # When it's the requested custom status, figure out whether it's a default status for
         # work item types, so we can also include items without a current status record.
-        status_roles = status_mapping[:mapping].nil? ? build_status_roles(status_mapping[:status]) : []
+        status_roles = status_mapping[:mapping].nil? ? build_status_roles(issuables, status_mapping[:status]) : []
 
         relation.or(
-          issuables.with_status(status_mapping[:status], status_mapping[:mapping], status_roles: status_roles)
+          issuables.with_status(
+            status_mapping[:status], status_mapping[:mapping], status_roles: status_roles, namespace: root_ancestor
+          )
         )
       end
 
@@ -108,28 +110,17 @@ module WorkItems
       exclude_items_mapped_away_from_direct_matches(combined_relation, statuses_for_filtering)
     end
 
-    def build_status_roles(status)
-      requested_work_item_types.filter_map do |work_item_type|
-        build_status_role(work_item_type, status)
-      end
+    def build_status_roles(issuables, status)
+      issuables.default_status_roles_for(status, root_ancestor, requested_work_item_types)
     end
 
     def requested_work_item_types
-      # We don't have to lookup default types if the param doesn't exist because
-      # the frontend provides all supported types if we don't filter by type explicitly.
-      return [] unless params[:issue_types].present?
+      provider = ::WorkItems::TypesFramework::Provider.new(parent)
+      return provider.by_ids(params[:work_item_type_ids]) if params[:work_item_type_ids].present?
+      return provider.by_base_types(params[:issue_types]) if params[:issue_types].present?
 
-      ::WorkItems::TypesFramework::Provider.new(parent).by_base_types(params[:issue_types])
-    end
-
-    def build_status_role(work_item_type, status)
-      lifecycle = work_item_type.custom_lifecycle_for(root_ancestor&.id)
-      return unless lifecycle
-
-      role = lifecycle.role_for_status(status)
-      return unless role.present?
-
-      { role: role, work_item_type_id: work_item_type.id }
+      # Without a type filter every status-enabled type can contribute items without a status record.
+      ::WorkItems::Statuses::SystemDefined::Lifecycle.all.first.work_item_types(root_ancestor)
     end
 
     def exclude_items_mapped_away_from_direct_matches(relation, statuses_for_filtering)
@@ -190,24 +181,39 @@ module WorkItems
 
     # rubocop:disable CodeReuse/ActiveRecord -- context-specific dynamic logic
     def apply_mapping_exclusion_condition(relation, mapping, target_status)
-      base_condition = { work_item_type_id: mapping.work_item_type_id }
       time_condition = mapping.time_constrained? ? { updated_at: mapping.time_range } : {}
 
-      custom_condition = base_condition.merge(
-        work_item_current_statuses: { custom_status_id: target_status.id }.merge(time_condition)
-      )
-      relation = relation.where.not(custom_condition)
+      relation = exclude_items_with_current_status(relation, mapping.work_item_type_id,
+        { custom_status_id: target_status.id }.merge(time_condition))
 
       if target_status.converted_from_system_defined_status_identifier.present?
-        system_condition = base_condition.merge(
-          work_item_current_statuses: {
-            system_defined_status_id: target_status.converted_from_system_defined_status_identifier
-          }.merge(time_condition)
-        )
-        relation = relation.where.not(system_condition)
+        relation = exclude_items_with_current_status(relation, mapping.work_item_type_id,
+          { system_defined_status_id: target_status.converted_from_system_defined_status_identifier }
+            .merge(time_condition))
       end
 
       relation
+    end
+
+    def exclude_items_with_current_status(relation, work_item_type_id, status_condition)
+      time_range = status_condition[:updated_at]
+      status_column, status_value = status_condition.except(:updated_at).first
+
+      work_items = relation.klass.arel_table
+      current_status = ::WorkItems::Statuses::CurrentStatus.arel_table
+
+      # Keep rows whose status column is NULL: a plain where.not drops them because
+      # NOT(type = X AND column = value) is NULL when the column is NULL.
+      keep = work_items[:work_item_type_id].not_eq(work_item_type_id)
+        .or(current_status[status_column].eq(nil))
+        .or(current_status[status_column].not_eq(status_value))
+
+      if time_range
+        keep = keep.or(current_status[:updated_at].lt(time_range.begin)) if time_range.begin
+        keep = keep.or(current_status[:updated_at].gt(time_range.end)) if time_range.end
+      end
+
+      relation.where(keep)
     end
     # rubocop:enable CodeReuse/ActiveRecord
 

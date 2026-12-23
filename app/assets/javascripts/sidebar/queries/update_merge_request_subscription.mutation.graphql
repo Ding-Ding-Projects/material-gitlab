@@ -1,3 +1,4 @@
+# @feature_category: code_review_workflow
 mutation mergeRequestSetSubscription($fullPath: ID!, $iid: String!, $subscribedState: Boolean!) {
   updateIssuableSubscription: mergeRequestSetSubscription(
     input: { projectPath: $fullPath, iid: $iid, subscribedState: $subscribedState }

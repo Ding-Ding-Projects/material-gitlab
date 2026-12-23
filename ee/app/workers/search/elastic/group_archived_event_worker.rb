@@ -12,7 +12,8 @@ module Search
       pause_control :advanced_search
       idempotent!
       deduplicate :until_executed, if_deduplicated: :reschedule_once
-      defer_on_database_health_signal :gitlab_main, [:namespaces, :projects, :project_namespaces], 10.minutes
+      defer_on_database_health_signal :gitlab_main,
+        [:namespaces, :projects, :project_namespaces, :milestones], 10.minutes
 
       def handle_event(event)
         return true unless Gitlab::CurrentSettings.elasticsearch_indexing?
@@ -27,6 +28,21 @@ module Search
           Project.by_project_namespace(ids).with_namespace.find_each do |project|
             project.maintain_elasticsearch_update(updated_attributes: ['archived']) if project.use_elasticsearch?
           end
+
+          track_group_milestones(ids)
+        end
+      end
+
+      private
+
+      def track_group_milestones(namespace_ids)
+        indexed_group_ids = ::Group.id_in(namespace_ids).select(:id, :traversal_ids)
+                                   .select(&:use_elasticsearch?).map(&:id)
+        return if indexed_group_ids.empty?
+
+        milestones = ::Milestone.of_groups(indexed_group_ids).with_group.order_by_group_and_id
+        ::Gitlab::Pagination::Keyset::Iterator.new(scope: milestones).each_batch do |batch|
+          ::Elastic::ProcessBookkeepingService.track!(*batch)
         end
       end
     end

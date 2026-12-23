@@ -7,6 +7,8 @@ module Types
       description 'Represents a test run for a scheduled pipeline execution policy.'
 
       authorize :read_policy_schedule_test_run
+      authorize_granular_token permissions: :read_policy_schedule_test_run, boundary: :project,
+        boundary_type: :project
 
       field :id, ::Types::GlobalIDType[::Security::ScheduledPipelineExecutionPolicyTestRun],
         null: false,

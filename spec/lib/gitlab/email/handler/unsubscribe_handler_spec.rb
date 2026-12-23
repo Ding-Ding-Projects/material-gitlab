@@ -6,13 +6,25 @@ RSpec.describe Gitlab::Email::Handler::UnsubscribeHandler do
   include_context 'email shared context'
 
   before do
-    stub_incoming_email_setting(enabled: true, address: 'reply+%{key}@appmail.adventuretime.ooo')
+    stub_incoming_email_setting(enabled: true, address: 'reply+%{key}@incoming.example.com')
     stub_config_setting(host: 'localhost')
   end
 
   let_it_be(:project) { create(:project, :public, :repository) }
-  let(:email_raw) { fixture_file('emails/valid_reply.eml').gsub(mail_key, "#{mail_key}#{Gitlab::Email::Common::UNSUBSCRIBE_SUFFIX}") }
-  let(:user) { create(:user) }
+  let_it_be(:user) { create(:user) }
+  let(:recipient_key) { "#{mail_key}#{Gitlab::Email::Common::UNSUBSCRIBE_SUFFIX}" }
+  let(:to_address) { "reply+#{recipient_key}@incoming.example.com" }
+  let(:email_raw) do
+    <<~EMAIL
+      From: Jake the Dog <jake@example.com>
+      To: #{to_address}
+      Subject: Unsubscribe
+      Message-ID: <some-id@example.com>
+
+      Unsubscribe me from this thread.
+    EMAIL
+  end
+
   let(:noteable) { create(:issue, project: project) }
 
   let!(:sent_notification) { SentNotification.record(noteable, user.id, { reply_key: mail_key }) }
@@ -69,7 +81,7 @@ RSpec.describe Gitlab::Email::Handler::UnsubscribeHandler do
     end
 
     context 'when using old style unsubscribe link' do
-      let(:email_raw) { fixture_file('emails/valid_reply.eml').gsub(mail_key, "#{mail_key}#{Gitlab::Email::Common::UNSUBSCRIBE_SUFFIX_LEGACY}") }
+      let(:recipient_key) { "#{mail_key}#{Gitlab::Email::Common::UNSUBSCRIBE_SUFFIX_LEGACY}" }
 
       it 'unsubscribes user from notable' do
         expect { receiver.execute }.to change { noteable.subscribed?(user, noteable.project) }.from(true).to(false)
@@ -79,7 +91,7 @@ RSpec.describe Gitlab::Email::Handler::UnsubscribeHandler do
     context 'when using the partitioned reply key format' do
       let!(:sent_notification) { SentNotification.record(noteable, user.id) }
       let(:partitioned_key) { sent_notification.partitioned_reply_key }
-      let(:email_raw) { fixture_file('emails/valid_reply.eml').gsub(mail_key, "#{partitioned_key}#{Gitlab::Email::Common::UNSUBSCRIBE_SUFFIX}") }
+      let(:recipient_key) { "#{partitioned_key}#{Gitlab::Email::Common::UNSUBSCRIBE_SUFFIX}" }
 
       it 'unsubscribes user from notable' do
         expect { receiver.execute }.to change { noteable.subscribed?(user, noteable.project) }.from(true).to(false)
@@ -98,7 +110,7 @@ RSpec.describe Gitlab::Email::Handler::UnsubscribeHandler do
   end
 
   context 'when mail key has the wrong format' do
-    let(:email_raw) { fixture_file('emails/wrong_mail_key.eml') }
+    let(:recipient_key) { "QQ#{mail_key[2..]}" }
 
     it 'raises a UnknownIncomingEmail' do
       expect { receiver.execute }.to raise_error(Gitlab::Email::UnknownIncomingEmail)
@@ -106,7 +118,6 @@ RSpec.describe Gitlab::Email::Handler::UnsubscribeHandler do
   end
 
   context 'when no sent notification for the mail key could be found' do
-    let(:email_raw) { fixture_file('emails/valid_reply.eml') }
     let(:sent_notification) { nil }
 
     it 'raises a SentNotificationNotFoundError' do

@@ -22,7 +22,7 @@ describe('AccessTokenForm', () => {
 
   const createComponent = (provide = {}) => {
     wrapper = mountExtended(AccessTokenForm, {
-      pinia,
+      global: { plugins: [pinia] },
       provide: {
         accessTokenMaxDate,
         accessTokenMinDate,

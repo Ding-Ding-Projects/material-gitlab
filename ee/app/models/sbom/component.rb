@@ -2,6 +2,8 @@
 
 module Sbom
   class Component < ::SecApplicationRecord
+    NAME_MAX_LENGTH = 255
+
     has_many :occurrences, inverse_of: :component
 
     enum :component_type, ::Enums::Sbom.component_types
@@ -10,7 +12,7 @@ module Sbom
     belongs_to :organization, class_name: 'Organizations::Organization'
 
     validates :component_type, presence: true
-    validates :name, presence: true, length: { maximum: 255 }
+    validates :name, presence: true, length: { maximum: NAME_MAX_LENGTH }
 
     scope :libraries, -> { where(component_type: :library) }
     scope :for_project, ->(project) { joins(:occurrences).where(sbom_occurrences: { project: project }) }

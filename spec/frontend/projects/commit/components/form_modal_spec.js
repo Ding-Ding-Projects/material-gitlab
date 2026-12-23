@@ -42,7 +42,7 @@ describe('CommitFormModal', () => {
         ...provide,
       },
       propsData: { ...mockData.modalPropsData, ...propsData },
-      pinia,
+      global: { plugins: [pinia] },
       attrs: {
         static: true,
         visible: true,
@@ -105,6 +105,38 @@ describe('CommitFormModal', () => {
       createComponent();
 
       expect(findCheckBox().exists()).toBe(true);
+    });
+
+    describe('copy description checkbox', () => {
+      const findCopyDescriptionCheckbox = () => wrapper.findByTestId('copy-description-checkbox');
+
+      it('is offered on a cherry-pick, unticked', () => {
+        createComponent({ propsData: { isCherryPick: true } });
+
+        expect(findCopyDescriptionCheckbox().exists()).toBe(true);
+        expect(findCopyDescriptionCheckbox().attributes('checked')).not.toBe('true');
+        expect(findCopyDescriptionCheckbox().attributes('name')).toBe(
+          'copy_merge_request_description',
+        );
+      });
+
+      it('is not offered on a revert', () => {
+        createComponent();
+
+        expect(findCopyDescriptionCheckbox().exists()).toBe(false);
+      });
+
+      describe('when no new merge request is being started', () => {
+        beforeEach(async () => {
+          createComponent({ propsData: { isCherryPick: true } });
+          findCheckBox().vm.$emit('input', false);
+          await nextTick();
+        });
+
+        it('goes away', () => {
+          expect(findCopyDescriptionCheckbox().exists()).toBe(false);
+        });
+      });
     });
 
     it('Shows the prepended text', () => {

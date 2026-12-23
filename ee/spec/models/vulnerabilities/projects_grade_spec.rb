@@ -64,6 +64,17 @@ RSpec.describe Vulnerabilities::ProjectsGrade, feature_category: :vulnerability_
       expect(projects.map(&:id)).to match_array(grade_a.project_ids)
       expect(projects).to all(satisfy { |project| !project.archived? })
     end
+
+    describe 'loading the counts' do
+      let(:result) { described_class.grades_for([vulnerable]) }
+      let(:grade_a) { result[vulnerable].find { |g| g.grade == 'a' } }
+
+      it 'loads the projects only once' do
+        grade_a.projects
+
+        expect { grade_a.count }.not_to exceed_query_limit(0)
+      end
+    end
   end
 
   describe '.grades_for' do

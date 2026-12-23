@@ -1,11 +1,11 @@
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import * as actions from 'ee/geo_sites/store/actions';
 import * as types from 'ee/geo_sites/store/mutation_types';
 import createState from 'ee/geo_sites/store/state';
 import testAction from 'helpers/vuex_action_helper';
 import { createAlert } from '~/alert';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import {
   MOCK_SORTED_REPLICABLE_TYPES,
   MOCK_SITES,

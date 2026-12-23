@@ -29,13 +29,6 @@ module EE
       delegate(*::Geo::VerificationState::VERIFICATION_METHODS,
         to: :project_repository_state)
 
-      scope :with_verification_state, ->(state) do
-        joins(:project_repository_state)
-          .where(project_repository_states: {
-            verification_state: verification_state_value(state)
-          })
-      end
-
       def verification_state_object
         project_repository_state
       end

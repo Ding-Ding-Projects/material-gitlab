@@ -5,25 +5,28 @@ import ProjectsToggleList from 'ee/security_orchestration/components/scope/proje
 import GroupsToggleList from 'ee/security_orchestration/components/scope/groups_toggle_list.vue';
 import ScopeDefaultLabel from 'ee/security_orchestration/components/scope/scope_default_label.vue';
 import LoaderWithMessage from 'ee/security_orchestration/components/loader_with_message.vue';
-import { NAMESPACE_TYPES } from 'ee/security_orchestration/constants';
 
 describe('PolicyScopeRenderer', () => {
   let wrapper;
 
-  const createComponent = ({ propsData = {}, provide = {} } = {}) => {
+  const createComponent = ({ propsData = {} } = {}) => {
     wrapper = shallowMountExtended(PolicyScopeRenderer, {
-      propsData: { variant: 'drawer', ...propsData },
-      provide: { namespaceType: NAMESPACE_TYPES.GROUP, ...provide },
+      propsData: { variant: 'drawer', isGroup: true, ...propsData },
     });
   };
 
-  it('shows loader when loading=true and does not render scope component', () => {
-    createComponent({ propsData: { variant: 'drawer', loading: true } });
-    expect(wrapper.findComponent(LoaderWithMessage).exists()).toBe(true);
-    expect(wrapper.findComponent(ScopeDefaultLabel).exists()).toBe(false);
-    expect(wrapper.findComponent(ComplianceFrameworksToggleList).exists()).toBe(false);
-    expect(wrapper.findComponent(ProjectsToggleList).exists()).toBe(false);
-    expect(wrapper.findComponent(GroupsToggleList).exists()).toBe(false);
+  describe('when loading=true', () => {
+    beforeEach(() => {
+      createComponent({ propsData: { variant: 'drawer', loading: true } });
+    });
+
+    it('shows loader and does not render scope component', () => {
+      expect(wrapper.findComponent(LoaderWithMessage).exists()).toBe(true);
+      expect(wrapper.findComponent(ScopeDefaultLabel).exists()).toBe(false);
+      expect(wrapper.findComponent(ComplianceFrameworksToggleList).exists()).toBe(false);
+      expect(wrapper.findComponent(ProjectsToggleList).exists()).toBe(false);
+      expect(wrapper.findComponent(GroupsToggleList).exists()).toBe(false);
+    });
   });
 
   it('renders ComplianceFrameworksToggleList for compliance frameworks scope', () => {
@@ -79,6 +82,35 @@ describe('PolicyScopeRenderer', () => {
   it('renders ScopeDefaultLabel for empty scope', () => {
     createComponent({ propsData: { variant: 'drawer', policyScope: {} } });
     expect(wrapper.findComponent(ScopeDefaultLabel).exists()).toBe(true);
+  });
+
+  describe('isGroup', () => {
+    const groupsScope = { includingGroups: { nodes: [{ id: 1 }] } };
+    const projectsScope = { includingProjects: { nodes: [{ id: 1 }] } };
+
+    it.each`
+      isGroup  | variant
+      ${true}  | ${'drawer'}
+      ${false} | ${'drawer'}
+      ${true}  | ${'list'}
+      ${false} | ${'list'}
+    `('passes isGroup=$isGroup to the $variant scope components', ({ isGroup, variant }) => {
+      createComponent({ propsData: { variant, isGroup, policyScope: groupsScope } });
+      expect(wrapper.findComponent(GroupsToggleList).props('isLink')).toBe(isGroup);
+
+      createComponent({ propsData: { variant, isGroup, policyScope: projectsScope } });
+      expect(wrapper.findComponent(ProjectsToggleList).props('isGroup')).toBe(isGroup);
+
+      createComponent({ propsData: { variant, isGroup, policyScope: {} } });
+      expect(wrapper.findComponent(ScopeDefaultLabel).props('isGroup')).toBe(isGroup);
+    });
+
+    it('defaults to the project-level rendering without the prop', () => {
+      wrapper = shallowMountExtended(PolicyScopeRenderer, {
+        propsData: { variant: 'drawer', policyScope: groupsScope },
+      });
+      expect(wrapper.findComponent(GroupsToggleList).props('isLink')).toBe(false);
+    });
   });
 
   it('passes labelsToShow=2 to ComplianceFrameworksToggleList for list variant', () => {

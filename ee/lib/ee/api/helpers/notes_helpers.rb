@@ -13,9 +13,16 @@ module EE
           override :noteable_types
           def noteable_types
             super.append(
-              ::API::Helpers::NotesHelpers::NoteableType.new(::Epic, :portfolio_management),
-              ::API::Helpers::NotesHelpers::NoteableType.new(::Vulnerability, :vulnerability_management),
-              ::API::Helpers::NotesHelpers::NoteableType.new(::WikiPage::Meta, :wiki, 'wiki_pages', 'group')
+              ::API::Helpers::NotesHelpers::NoteableType.new(
+                noteable_class: ::Epic, feature_category: :portfolio_management, tier: :premium
+              ),
+              ::API::Helpers::NotesHelpers::NoteableType.new(
+                noteable_class: ::Vulnerability, feature_category: :vulnerability_management, tier: :ultimate
+              ),
+              ::API::Helpers::NotesHelpers::NoteableType.new(
+                noteable_class: ::WikiPage::Meta, feature_category: :wiki, noteables_str: 'wiki_pages',
+                parent_type: 'group', tier: :premium
+              )
             )
           end
         end

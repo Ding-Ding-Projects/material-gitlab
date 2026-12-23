@@ -1,90 +1,40 @@
-import { getGroupId } from '../utils';
+import { orderByIds, reorderIds } from '~/work_items/utils/ordering';
+import { getGroupId } from './identity';
 
-// Column order is persisted as its own `groupOrder` array in `displaySettings`,
-// separate from `visibleGroups`/`collapsedGroups`, because order is an
-// independent concern from visibility and collapse:
-//   - `visibleGroups` is null when every group is shown, so it carries no order
-//     to piggyback on — you must be able to reorder a board with no visibility
-//     filter set at all.
-//   - hiding/showing or collapsing a column shouldn't disturb the saved order.
-// Since board columns are derived live from the namespace (statuses today), the
-// stored order and the live set can drift; the functions below reconcile the two
-// rather than treating either as authoritative — see orderGroups for the rules.
+export const GROUP_SORT = { ASC: 'asc', DESC: 'desc', MANUAL: 'manual' };
 
-// Applies a persisted `groupOrder` (an array of group identifiers from
-// `displaySettings`) to the live list of group values, reconciling on read:
+// Column order lives in its own `groupOrder` array, separate from `visibleGroups`/
+// `collapsedGroups` — `visibleGroups` is null when everything is shown, so it can't
+// double as a place to store order, and hiding a column shouldn't reorder it.
 //
-//   - groups present in `groupOrder` keep that relative order,
-//   - groups absent from `groupOrder` (e.g. a newly-added status) are appended
-//     after them in their incoming default order,
-//   - identifiers in `groupOrder` that no longer match a value are ignored.
+// Columns come from the namespace live (statuses today), so the stored order
+// can drift out of sync with the real set over time. The functions below
+// reconcile the two rather than trusting either one blindly.
 //
-// This means the stored order never has to be rewritten when the underlying
-// groups change — it degrades gracefully as statuses are added/removed/renamed.
-export const orderGroups = ({ groupOrder = [], groupBy, values = [] }) => {
-  if (!Array.isArray(groupOrder) || groupOrder.length === 0) {
-    return values;
-  }
+// The id-based logic lives in ~/work_items/utils/ordering, shared with the table view. These
+// wrappers turn board group values into ids with getGroupId.
 
-  const rank = new Map(groupOrder.map((id, index) => [id, index]));
-  const known = [];
-  const unknown = [];
+export const orderGroups = ({ groupOrder = [], groupBy, values = [] }) =>
+  orderByIds({ order: groupOrder, values, getId: (value) => getGroupId({ groupBy, value }) });
 
-  values.forEach((value) => {
-    (rank.has(getGroupId({ groupBy, value })) ? known : unknown).push(value);
+export const reorderGroupIds = ({ visibleValues, groupBy, currentOrder = [] }) =>
+  reorderIds({
+    visibleIds: visibleValues.map((value) => getGroupId({ groupBy, value })),
+    currentOrder,
   });
 
-  known.sort(
-    (a, b) =>
-      rank.get(getGroupId({ groupBy, value: a })) - rank.get(getGroupId({ groupBy, value: b })),
-  );
+// A saved groupOrder predates groupSort existing, so treat it as manual rather than
+// silently dropping the column order a user already dragged into place.
+export const effectiveGroupSort = ({ groupSort, groupOrder = [] } = {}) =>
+  groupSort ?? (groupOrder.length > 0 ? GROUP_SORT.MANUAL : GROUP_SORT.ASC);
 
-  return [...known, ...unknown];
-};
-
-// Produces the `groupOrder` to persist after the visible columns have been
-// reordered. Merges the new visible order back into `currentOrder` (the
-// previously stored order) so that columns hidden at reorder time keep their
-// stored position instead of being pushed to the end:
-//   - each slot in `currentOrder` holding a visible column takes the next id
-//     from the new visible order; slots holding a hidden (but still existing)
-//     column stay put; stale ids are dropped,
-//   - visible columns absent from `currentOrder` (newly added) come next,
-//   - any remaining known columns are appended in default (query) order.
-export const reorderGroupIds = ({ visibleValues, allValues, groupBy, currentOrder = [] }) => {
-  const visibleIds = visibleValues.map((value) => getGroupId({ groupBy, value }));
-  const visibleSet = new Set(visibleIds);
-  const allSet = new Set(allValues.map((value) => getGroupId({ groupBy, value })));
-
-  const result = [];
-  const placed = new Set();
-  const push = (id) => {
-    if (id !== undefined && !placed.has(id)) {
-      result.push(id);
-      placed.add(id);
-    }
-  };
-
-  let nextVisible = 0;
-  currentOrder.forEach((id) => {
-    if (visibleSet.has(id)) {
-      push(visibleIds[nextVisible]);
-      nextVisible += 1;
-    } else if (allSet.has(id)) {
-      // Hidden column that still exists: keep it where it was stored.
-      push(id);
-    }
-    // Stale id (no longer a real column): drop it.
-  });
-
-  // Visible columns that weren't in the stored order yet (newly added).
-  while (nextVisible < visibleIds.length) {
-    push(visibleIds[nextVisible]);
-    nextVisible += 1;
+export const applyGroupSort = ({ values = [], groupSort, groupOrder, groupBy }) => {
+  switch (effectiveGroupSort({ groupSort, groupOrder })) {
+    case GROUP_SORT.MANUAL:
+      return orderGroups({ groupOrder, groupBy, values });
+    case GROUP_SORT.DESC:
+      return [...values].reverse();
+    default:
+      return values;
   }
-
-  // Any remaining known columns (e.g. newly-added hidden ones) in default order.
-  allValues.forEach((value) => push(getGroupId({ groupBy, value })));
-
-  return result;
 };

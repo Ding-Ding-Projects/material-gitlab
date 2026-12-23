@@ -25,10 +25,16 @@ module Search
           ))
         end
 
+        tasks = zoekt_tasks(delete_only)
+        processed_identifiers = Set.new
+
         [].tap do |payload|
-          zoekt_tasks(delete_only).each_task_for_processing(limit: concurrency_limit - payload.size) do |task|
-            payload << TaskSerializerService.execute(task, node)
+          if !delete_only && Feature.enabled?(:zoekt_prioritize_delete_tasks, :instance)
+            present_tasks(tasks.delete_repo, payload, processed_identifiers)
+            tasks = tasks.not_delete_repo
           end
+
+          present_tasks(tasks, payload, processed_identifiers)
         end
       end
 
@@ -38,6 +44,18 @@ module Search
         return rel.delete_repo if delete_only
 
         rel
+      end
+
+      private
+
+      def present_tasks(tasks, payload, processed_identifiers)
+        return if payload.size >= concurrency_limit
+
+        tasks.each_task_for_processing(
+          limit: concurrency_limit - payload.size, processed_identifiers: processed_identifiers
+        ) do |task|
+          payload << TaskSerializerService.execute(task, node)
+        end
       end
 
       def logger

@@ -1,7 +1,7 @@
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
 import { GlAlert } from '@gitlab/ui';
-import VueDraggable from 'vuedraggable';
+import VueDraggable from '~/lib/utils/vue3compat/draggable_compat.vue';
 import { stubComponent } from 'helpers/stub_component';
 import { hasTouchCapability } from '~/lib/utils/touch_detection';
 import { createAlert } from '~/alert';
@@ -26,14 +26,12 @@ import {
 } from '~/work_items/components/design_management/constants';
 
 import {
-  designCollectionResponse,
   designCollectionFeaturesResponse,
   mockDesign,
   mockDesign2,
   mockArchiveDesignMutationResponse,
   mockMoveDesignMutationResponse,
   mockMoveDesignMutationErrorResponse,
-  allDesignsArchivedResponse,
 } from './mock_data';
 
 jest.mock('~/lib/utils/common_utils');
@@ -60,15 +58,17 @@ describe('DesignWidget', () => {
   let wrapper;
   const workItemId = 'gid://gitlab/WorkItem/1';
 
-  const oneDesignQueryHandler = jest.fn().mockResolvedValue(designCollectionResponse());
+  const oneDesignQueryHandler = jest.fn().mockResolvedValue(designCollectionFeaturesResponse());
   const twoDesignsQueryHandler = jest
     .fn()
-    .mockResolvedValue(designCollectionResponse([mockDesign, mockDesign2]));
+    .mockResolvedValue(designCollectionFeaturesResponse([mockDesign, mockDesign2]));
   const archiveDesignSuccessMutationHandler = jest
     .fn()
     .mockResolvedValue(mockArchiveDesignMutationResponse);
   const archiveDesignMutationError = jest.fn().mockRejectedValue(new Error('Mutation failed'));
-  const allDesignsArchivedQueryHandler = jest.fn().mockResolvedValue(allDesignsArchivedResponse());
+  const allDesignsArchivedQueryHandler = jest
+    .fn()
+    .mockResolvedValue(designCollectionFeaturesResponse([]));
   const moveDesignSuccessMutationHandler = jest
     .fn()
     .mockResolvedValue(mockMoveDesignMutationResponse);
@@ -113,7 +113,6 @@ describe('DesignWidget', () => {
     canAddDesign = true,
     canUpdateDesign = true,
     canPasteDesign = false,
-    glFeatures = {},
     stubs = {},
   } = {}) {
     wrapper = shallowMountExtended(DesignWidget, {
@@ -143,7 +142,6 @@ describe('DesignWidget', () => {
       },
       provide: {
         fullPath: 'gitlab-org/gitlab-shell',
-        glFeatures,
       },
       stubs: {
         RouterView: true,
@@ -187,7 +185,6 @@ describe('DesignWidget', () => {
       expect(oneDesignQueryHandler).toHaveBeenCalledWith({
         id: workItemId,
         atVersion: null,
-        useWorkItemFeatures: false,
       });
     });
 
@@ -200,11 +197,15 @@ describe('DesignWidget', () => {
       expect(findVueDraggable().attributes('disabled')).toBeUndefined();
     });
 
-    it('renders VueDraggable component with dragging disabled when canReorderDesign prop is false', async () => {
-      createComponent({ canReorderDesign: false });
-      await waitForPromises();
+    describe('when canReorderDesign prop is false', () => {
+      beforeEach(async () => {
+        createComponent({ canReorderDesign: false });
+        await waitForPromises();
+      });
 
-      expect(findVueDraggable().attributes('disabled')).toBe('disabled');
+      it('renders VueDraggable component with dragging disabled', () => {
+        expect(findVueDraggable().attributes('disabled')).toBe('disabled');
+      });
     });
 
     it('disables drag and drop on mobile devices', async () => {
@@ -255,12 +256,17 @@ describe('DesignWidget', () => {
       expect(findSelectAllButton().exists()).toBe(false);
     });
 
-    it('adds all designs to selected designs when Select All button is clicked', async () => {
-      findSelectAllButton().vm.$emit('click');
+    describe('when Select All button is clicked', () => {
+      beforeEach(async () => {
+        findSelectAllButton().vm.$emit('click');
 
-      await nextTick();
-      expect(findArchiveButton().props().hasSelectedDesigns).toBe(true);
-      expect(findSelectAllButton().text()).toBe('Deselect all');
+        await nextTick();
+      });
+
+      it('adds all designs to selected designs', () => {
+        expect(findArchiveButton().props().hasSelectedDesigns).toBe(true);
+        expect(findSelectAllButton().text()).toBe('Deselect all');
+      });
     });
 
     it('archives a design', async () => {
@@ -305,7 +311,6 @@ describe('DesignWidget', () => {
     expect(oneDesignQueryHandler).toHaveBeenCalledWith({
       id: workItemId,
       atVersion: `gid://gitlab/DesignManagement::Version/${PREVIOUS_VERSION_ID}`,
-      useWorkItemFeatures: false,
     });
   });
 
@@ -407,68 +412,84 @@ describe('DesignWidget', () => {
         expect(wrapper.emitted('upload')).toBeUndefined();
       });
 
-      it('enables paste listener on mouseenter when there are no designs', async () => {
-        const addEventListenerSpy = jest.spyOn(document, 'addEventListener');
+      describe('when there are no designs', () => {
+        let addEventListenerSpy;
 
-        createComponent({
-          canPasteDesign: true,
-          canAddDesign: true,
-          designCollectionQueryHandler: allDesignsArchivedQueryHandler,
-          routeArg: MOCK_ROUTE,
+        beforeEach(async () => {
+          addEventListenerSpy = jest.spyOn(document, 'addEventListener');
+
+          createComponent({
+            canPasteDesign: true,
+            canAddDesign: true,
+            designCollectionQueryHandler: allDesignsArchivedQueryHandler,
+            routeArg: MOCK_ROUTE,
+          });
+
+          await waitForPromises();
+          addEventListenerSpy.mockClear();
+
+          wrapper.trigger('mouseenter');
+          await nextTick();
         });
 
-        await waitForPromises();
-        addEventListenerSpy.mockClear();
-
-        wrapper.trigger('mouseenter');
-        await nextTick();
-
-        expect(addEventListenerSpy).toHaveBeenCalledWith('paste', expect.any(Function));
+        it('enables paste listener on mouseenter', () => {
+          expect(addEventListenerSpy).toHaveBeenCalledWith('paste', expect.any(Function));
+        });
       });
 
-      it('does not upload designs when pasting in design detail view', async () => {
-        createComponent({
-          canPasteDesign: true,
-          canAddDesign: true,
-          designCollectionQueryHandler: oneDesignQueryHandler,
-          routeArg: {
-            path: '/designs/1',
-            query: {},
-          },
+      describe('when pasting in design detail view', () => {
+        beforeEach(async () => {
+          createComponent({
+            canPasteDesign: true,
+            canAddDesign: true,
+            designCollectionQueryHandler: oneDesignQueryHandler,
+            routeArg: {
+              path: '/designs/1',
+              query: {},
+            },
+          });
+
+          await waitForPromises();
+          await hoverWidget();
+
+          const event = new Event('paste');
+          event.clipboardData = defaultClipboardData;
+          event.preventDefault = jest.fn();
+
+          document.dispatchEvent(event);
         });
 
-        await waitForPromises();
-        await hoverWidget();
-
-        const event = new Event('paste');
-        event.clipboardData = defaultClipboardData;
-        event.preventDefault = jest.fn();
-
-        document.dispatchEvent(event);
-
-        expect(wrapper.emitted('upload')).toBeUndefined();
+        it('does not upload designs', () => {
+          expect(wrapper.emitted('upload')).toBeUndefined();
+        });
       });
 
-      it('does not enable paste on mouseenter when in design detail view', async () => {
-        const addEventListenerSpy = jest.spyOn(document, 'addEventListener');
+      describe('when in design detail view', () => {
+        let addEventListenerSpy;
 
-        createComponent({
-          canPasteDesign: true,
-          canAddDesign: true,
-          routeArg: {
-            path: '/designs/1',
-            query: {},
-          },
+        beforeEach(async () => {
+          addEventListenerSpy = jest.spyOn(document, 'addEventListener');
+
+          createComponent({
+            canPasteDesign: true,
+            canAddDesign: true,
+            routeArg: {
+              path: '/designs/1',
+              query: {},
+            },
+          });
+
+          await waitForPromises();
+
+          addEventListenerSpy.mockClear();
+
+          wrapper.trigger('mouseenter');
+          await nextTick();
         });
 
-        await waitForPromises();
-
-        addEventListenerSpy.mockClear();
-
-        wrapper.trigger('mouseenter');
-        await nextTick();
-
-        expect(addEventListenerSpy).not.toHaveBeenCalledWith('paste', expect.any(Function));
+        it('does not enable paste on mouseenter', () => {
+          expect(addEventListenerSpy).not.toHaveBeenCalledWith('paste', expect.any(Function));
+        });
       });
     });
 
@@ -505,27 +526,39 @@ describe('DesignWidget', () => {
         await nextTick();
       });
 
-      it('does not upload designs when pasting into a textarea', () => {
-        pasteFrom(document.createElement('textarea'));
+      describe('when pasting into a textarea', () => {
+        beforeEach(() => {
+          pasteFrom(document.createElement('textarea'));
+        });
 
-        expect(wrapper.emitted('upload')).toBeUndefined();
+        it('does not upload designs', () => {
+          expect(wrapper.emitted('upload')).toBeUndefined();
+        });
       });
 
-      it('does not upload designs when pasting into an input', () => {
-        pasteFrom(document.createElement('input'));
+      describe('when pasting into an input', () => {
+        beforeEach(() => {
+          pasteFrom(document.createElement('input'));
+        });
 
-        expect(wrapper.emitted('upload')).toBeUndefined();
+        it('does not upload designs', () => {
+          expect(wrapper.emitted('upload')).toBeUndefined();
+        });
       });
 
-      it('does not upload designs when pasting into a contenteditable element', () => {
-        const div = document.createElement('div');
-        div.contentEditable = 'true';
-        // jsdom does not implement isContentEditable, so it is defined explicitly here.
-        Object.defineProperty(div, 'isContentEditable', { value: true });
+      describe('when pasting into a contenteditable element', () => {
+        beforeEach(() => {
+          const div = document.createElement('div');
+          div.contentEditable = 'true';
+          // jsdom does not implement isContentEditable, so it is defined explicitly here.
+          Object.defineProperty(div, 'isContentEditable', { value: true });
 
-        pasteFrom(div);
+          pasteFrom(div);
+        });
 
-        expect(wrapper.emitted('upload')).toBeUndefined();
+        it('does not upload designs', () => {
+          expect(wrapper.emitted('upload')).toBeUndefined();
+        });
       });
     });
 
@@ -629,6 +662,25 @@ describe('DesignWidget', () => {
         expect(wrapper.emitted('upload')[0][0][0].name).toBe('custom.png');
       });
 
+      it.each`
+        name             | type
+        ${'custom.webp'} | ${'image/webp'}
+        ${'custom.avif'} | ${'image/avif'}
+      `('uploads a pasted $type image', async ({ name, type }) => {
+        await waitForPromises();
+
+        const event = new Event('paste');
+        event.clipboardData = {
+          files: [new File([new Blob()], name, { type })],
+          getData: () => name,
+        };
+        event.preventDefault = jest.fn();
+
+        document.dispatchEvent(event);
+
+        expect(wrapper.emitted('upload')[0][0][0].name).toBe(name);
+      });
+
       it('renames a design with timestamp if it has default image.png filename', async () => {
         await waitForPromises();
 
@@ -713,14 +765,18 @@ describe('DesignWidget', () => {
       localStorage.removeItem(localStorageKey);
     });
 
-    it('collapses when there is no saved preference', async () => {
-      createComponent({
-        designCollectionQueryHandler: allDesignsArchivedQueryHandler,
-        stubs: { CrudComponent },
+    describe('when there is no saved preference', () => {
+      beforeEach(async () => {
+        createComponent({
+          designCollectionQueryHandler: allDesignsArchivedQueryHandler,
+          stubs: { CrudComponent },
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      expect(wrapper.findByTestId('crud-body').isVisible()).toBe(false);
+      it('collapses', () => {
+        expect(wrapper.findByTestId('crud-body').isVisible()).toBe(false);
+      });
     });
 
     it('respects a previously expanded preference', async () => {
@@ -734,64 +790,15 @@ describe('DesignWidget', () => {
       expect(wrapper.findByTestId('crud-body').isVisible()).toBe(true);
     });
 
-    it('does not collapse when there are non-archived designs', async () => {
-      localStorage.setItem(localStorageKey, 'false');
-      createComponent({ stubs: { CrudComponent } });
-      await waitForPromises();
-
-      expect(wrapper.findByTestId('crud-body').isVisible()).toBe(true);
-    });
-  });
-
-  describe('workItemFeaturesField feature flag', () => {
-    describe('when the feature flag is disabled', () => {
-      let queryHandler;
-
+    describe('when there are non-archived designs', () => {
       beforeEach(async () => {
-        queryHandler = jest.fn().mockResolvedValue(designCollectionResponse([mockDesign]));
-        createComponent({ designCollectionQueryHandler: queryHandler });
+        localStorage.setItem(localStorageKey, 'false');
+        createComponent({ stubs: { CrudComponent } });
         await waitForPromises();
       });
 
-      it('passes useWorkItemFeatures as false to the query', () => {
-        expect(queryHandler).toHaveBeenCalledWith({
-          id: workItemId,
-          atVersion: null,
-          useWorkItemFeatures: false,
-        });
-      });
-
-      it('renders designs from the widgets field', () => {
-        expect(findAllDesignItems()).toHaveLength(1);
-        expect(findAllDesignItems().at(0).props('id')).toBe(mockDesign.id);
-      });
-    });
-
-    describe('when the feature flag is enabled', () => {
-      let queryHandler;
-
-      beforeEach(async () => {
-        // Use a distinct design so the assertion proves the rendered data comes
-        // from the features field rather than the widgets field.
-        queryHandler = jest.fn().mockResolvedValue(designCollectionFeaturesResponse([mockDesign2]));
-        createComponent({
-          designCollectionQueryHandler: queryHandler,
-          glFeatures: { workItemFeaturesField: true },
-        });
-        await waitForPromises();
-      });
-
-      it('passes useWorkItemFeatures as true to the query', () => {
-        expect(queryHandler).toHaveBeenCalledWith({
-          id: workItemId,
-          atVersion: null,
-          useWorkItemFeatures: true,
-        });
-      });
-
-      it('renders designs from the features field', () => {
-        expect(findAllDesignItems()).toHaveLength(1);
-        expect(findAllDesignItems().at(0).props('id')).toBe(mockDesign2.id);
+      it('does not collapse', () => {
+        expect(wrapper.findByTestId('crud-body').isVisible()).toBe(true);
       });
     });
   });

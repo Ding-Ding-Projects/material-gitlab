@@ -1,0 +1,36 @@
+# @feature_category: organization
+query getOrganizationAccessResourceMembers(
+  $resourceId: String!
+  $roles: [ArtifactCentralRole!]
+  $first: Int!
+  $after: String
+) {
+  artifactCentralRoleAssignments(
+    resourceIds: [$resourceId]
+    roles: $roles
+    first: $first
+    after: $after
+  ) {
+    nodes {
+      resourceId
+      role
+      createdAt
+      assignee {
+        id
+        name
+        username
+        webPath
+        avatarUrl
+      }
+      userPermissions {
+        updateRole
+        removeMember
+        leave
+      }
+    }
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+  }
+}

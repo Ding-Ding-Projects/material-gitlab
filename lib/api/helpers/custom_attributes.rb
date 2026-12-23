@@ -8,17 +8,20 @@ module API
       included do
         helpers do
           params :with_custom_attributes do
-            optional :with_custom_attributes, type: ::Grape::API::Boolean, default: false, desc: 'Include custom attributes in the response'
+            optional :with_custom_attributes, type: ::Grape::API::Boolean, default: false,
+              desc: 'If `true`, includes [custom attributes](https://docs.gitlab.com/api/custom_attributes/) ' \
+                'in the response. Administrators only.'
 
             optional :custom_attributes, type: Hash,
-              desc: 'Filter with custom attributes'
+              desc: 'Filter by [custom attributes](https://docs.gitlab.com/api/custom_attributes/) that match ' \
+                'all of the specified key and value pairs. Administrators only.'
           end
 
           # rubocop: disable CodeReuse/ActiveRecord
           def with_custom_attributes(collection_or_resource, options = {})
             options = options.merge(
               with_custom_attributes: params[:with_custom_attributes] &&
-                can?(current_user, :read_custom_attribute)
+                Ability.allowed?(current_user, :read_custom_attribute)
             )
 
             if options[:with_custom_attributes] && collection_or_resource.is_a?(ActiveRecord::Relation)

@@ -2,6 +2,9 @@
 
 module Authz
   module UserProjectMemberRoles
+    # No-op: nothing reads user_project_member_roles and nothing enqueues this anymore. The class
+    # stays until the job removal migration has shipped, so already-queued jobs drain harmlessly.
+    # See https://gitlab.com/gitlab-org/gitlab/-/issues/572176
     class DestroyForSharedProjectWorker
       include ApplicationWorker
 
@@ -12,14 +15,7 @@ module Authz
 
       feature_category :permissions
 
-      def perform(project_id, group_id)
-        shared_project = ::Project.find_by_id(project_id)
-        shared_with_group = ::Group.find_by_id(group_id)
-
-        return unless shared_project && shared_with_group
-
-        DestroyForSharedProjectService.new(shared_project, shared_with_group).execute
-      end
+      def perform(project_id, group_id); end
     end
   end
 end

@@ -14,7 +14,7 @@ RSpec.describe Gitlab::Backup::Cli::Metadata::BackupMetadata do
     let(:metadata_hash) { metadata.to_hash }
 
     it 'returns a hash with the required keys' do
-      expect(metadata_hash.keys).to contain_exactly(*expected_keys)
+      expect(metadata_hash.keys).to match_array(expected_keys)
     end
 
     it 'created_at data is formatted as iso8601' do
@@ -31,7 +31,7 @@ RSpec.describe Gitlab::Backup::Cli::Metadata::BackupMetadata do
 
       expect(json).to be_a String
       expect(json).not_to be_empty
-      expect(parsed_json.keys).to contain_exactly(*expected_keys)
+      expect(parsed_json.keys).to match_array(expected_keys)
     end
   end
 
@@ -84,7 +84,7 @@ RSpec.describe Gitlab::Backup::Cli::Metadata::BackupMetadata do
       expect(json_content).not_to be_empty
 
       parsed_json = JSON.parse(json_content, symbolize_names: true)
-      expect(parsed_json.keys).to contain_exactly(*expected_keys)
+      expect(parsed_json.keys).to match_array(expected_keys)
     end
 
     context 'when basepath doesnt exist', :silence_output do

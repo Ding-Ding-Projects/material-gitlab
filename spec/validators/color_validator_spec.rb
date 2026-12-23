@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe ColorValidator, feature_category: :tooling do
   using RSpec::Parameterized::TableSyntax
 
-  subject do
+  subject(:validated_model) do
     Class.new do
       include ActiveModel::Model
       include ActiveModel::Validations
@@ -33,22 +33,22 @@ RSpec.describe ColorValidator, feature_category: :tooling do
 
   with_them do
     it 'only accepts valid colors' do
-      subject.color = color
+      validated_model.color = color
 
-      expect(subject.valid?).to eq(is_valid)
+      expect(validated_model.valid?).to eq(is_valid)
     end
   end
 
   it 'fails fast for long invalid string' do
-    subject.color = '#' + ('0' * 50_000) + 'xxx'
+    validated_model.color = '#' + ('0' * 50_000) + 'xxx'
 
     expect do
-      Timeout.timeout(5.seconds) { subject.valid? }
+      Timeout.timeout(5.seconds) { validated_model.valid? }
     end.not_to raise_error
   end
 
   context 'when color must be present' do
-    subject do
+    subject(:validated_model) do
       Class.new do
         include ActiveModel::Model
         include ActiveModel::Validations
@@ -59,9 +59,9 @@ RSpec.describe ColorValidator, feature_category: :tooling do
     end
 
     it 'rejects nil' do
-      subject.color = nil
+      validated_model.color = nil
 
-      expect(subject).not_to be_valid
+      expect(validated_model).not_to be_valid
     end
   end
 end

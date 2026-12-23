@@ -73,7 +73,8 @@ RSpec.describe WorkerAttributes, feature_category: :sidekiq do
       :get_concurrency_limit                  | :concurrency_limit                 | 0                | [-> { 0 }]   | {} | 0
 
       :get_deduplication_options              | :deduplicate                       | {}               | [:none, { including_scheduled: true }] | {} | { including_scheduled: true }
-      :database_health_check_attrs            | :defer_on_database_health_signal   | nil              | [:gitlab_main, [:users], 1.minute]     | {} | { gitlab_schema: :gitlab_main, tables: [:users], delay_by: 1.minute, block: nil }
+      :database_health_check_attrs            | :defer_on_database_health_signal   | nil              | [:gitlab_main, [:users], 1.minute]     | {} | { gitlab_schema: :gitlab_main, tables: [:users], delay_by: 1.minute, indicators: nil, block: nil }
+      :database_health_check_attrs            | :defer_on_database_health_signal   | nil              | [:gitlab_main, [:users], 1.minute]     | { indicators: [:foo] } | { gitlab_schema: :gitlab_main, tables: [:users], delay_by: 1.minute, indicators: [:foo], block: nil }
     end
     # rubocop: enable Layout/LineLength
 
@@ -87,12 +88,14 @@ RSpec.describe WorkerAttributes, feature_category: :sidekiq do
         skip_if_shared_database(:sec)
       end
 
+      pm_consistency = ->(value) { Gitlab::Database.has_config?(:pm) ? { pm: value } : {} }
+
       # rubocop: disable Layout/LineLength -- using table synxax
       where(:getter, :setter, :default, :values, :kwargs, :expected) do
         :get_least_restrictive_data_consistency | :data_consistency | :always | [:always] | { overrides: { ci: :delayed, main: :sticky } } | :delayed
         :get_least_restrictive_data_consistency | :data_consistency | :always | [:always] | {} | :always
-        :get_data_consistency_per_database      | :data_consistency | { main: :always, ci: :always, sec: :always } | [:sticky] | { overrides: { ci: :delayed } } | { ci: :delayed, main: :sticky, sec: :sticky }
-        :get_data_consistency_per_database      | :data_consistency | { main: :always, ci: :always, sec: :always } | [:sticky] | {} | { ci: :sticky, main: :sticky, sec: :sticky }
+        :get_data_consistency_per_database      | :data_consistency | { main: :always, ci: :always, sec: :always, **pm_consistency.call(:always) } | [:sticky] | { overrides: { ci: :delayed } } | { ci: :delayed, main: :sticky, sec: :sticky, **pm_consistency.call(:sticky) }
+        :get_data_consistency_per_database      | :data_consistency | { main: :always, ci: :always, sec: :always, **pm_consistency.call(:always) } | [:sticky] | {} | { ci: :sticky, main: :sticky, sec: :sticky, **pm_consistency.call(:sticky) }
       end
       # rubocop: enable Layout/LineLength
 
@@ -261,10 +264,13 @@ RSpec.describe WorkerAttributes, feature_category: :sidekiq do
         skip_if_multiple_databases_not_setup(:sec)
       end
 
+      let(:pm_always) { Gitlab::Database.has_config?(:pm) ? { pm: :always } : {} }
+
       it 'returns correct feature flag value' do
         worker.data_consistency(:always, overrides: { ci: :delayed })
 
-        expect(worker.get_data_consistency_per_database).to eq({ ci: :delayed, main: :always, sec: :always })
+        expect(worker.get_data_consistency_per_database)
+          .to eq({ ci: :delayed, main: :always, sec: :always, **pm_always })
       end
 
       context 'when feature_flag is provided' do
@@ -280,7 +286,8 @@ RSpec.describe WorkerAttributes, feature_category: :sidekiq do
           it 'returns correct feature flag value' do
             worker.data_consistency(:always, feature_flag: :test_feature_flag, overrides: { ci: :delayed })
 
-            expect(worker.get_data_consistency_per_database).to eq({ main: :always, ci: :always, sec: :always })
+            expect(worker.get_data_consistency_per_database)
+              .to eq({ main: :always, ci: :always, sec: :always, **pm_always })
             expect(worker.get_least_restrictive_data_consistency).to eq(:always)
           end
         end
@@ -288,7 +295,8 @@ RSpec.describe WorkerAttributes, feature_category: :sidekiq do
         it 'returns correct feature flag value' do
           worker.data_consistency(:always, feature_flag: :test_feature_flag, overrides: { ci: :delayed })
 
-          expect(worker.get_data_consistency_per_database).to eq({ ci: :delayed, main: :always, sec: :always })
+          expect(worker.get_data_consistency_per_database)
+            .to eq({ ci: :delayed, main: :always, sec: :always, **pm_always })
           expect(worker.get_least_restrictive_data_consistency).to eq(:delayed)
         end
       end
@@ -386,6 +394,84 @@ RSpec.describe WorkerAttributes, feature_category: :sidekiq do
     end
   end
 
+  describe '.env_concurrency_limit' do
+    let(:env_var) { 'GITLAB_SIDEKIQ_CONCURRENCY_LIMIT_Example__LimitedWorker' }
+    let(:limited_worker) { stub_const('Example::LimitedWorker', Class.new) }
+
+    subject(:limit) { described_class.env_concurrency_limit(limited_worker, 200) }
+
+    before do
+      described_class::ENV_CONCURRENCY_LIMITS.clear
+    end
+
+    after do
+      described_class::ENV_CONCURRENCY_LIMITS.clear
+    end
+
+    context 'when the variable is not set' do
+      it { is_expected.to eq(200) }
+    end
+
+    context 'when the variable is a positive integer' do
+      before do
+        stub_env(env_var, '30')
+      end
+
+      it { is_expected.to eq(30) }
+
+      it 'parses a leading zero as decimal' do
+        stub_env(env_var, '010')
+
+        expect(limit).to eq(10)
+      end
+
+      it 'does not read the variable for a different worker' do
+        expect(described_class.env_concurrency_limit(Class.new do
+          def self.name
+            'Example::OtherWorker'
+          end
+        end, 200)).to eq(200)
+      end
+    end
+
+    context 'when the variable is invalid' do
+      where(:raw) { ['abc', '0', '-5', '1.5', '0x10'] }
+
+      with_them do
+        before do
+          stub_env(env_var, raw)
+        end
+
+        it { is_expected.to eq(200) }
+      end
+
+      it 'logs a warning once per process' do
+        stub_env(env_var, 'abc')
+
+        expect(Gitlab::AppLogger).to receive(:warn).once.with(
+          message: 'Invalid Sidekiq concurrency limit override, using default', env_var: env_var, raw_value: 'abc')
+
+        2.times { described_class.env_concurrency_limit(limited_worker, 200) }
+      end
+    end
+
+    it 'does not log for an unset or empty variable' do
+      stub_env(env_var, '')
+
+      expect(Gitlab::AppLogger).not_to receive(:warn)
+
+      limit
+    end
+
+    it 'caches the parsed value for the process' do
+      stub_env(env_var, '30')
+      described_class.env_concurrency_limit(limited_worker, 200)
+      stub_env(env_var, '50')
+
+      expect(limit).to eq(30)
+    end
+  end
+
   describe '.concurrency_limit' do
     subject(:concurrency_limit) { worker.concurrency_limit(max_jobs) }
 
@@ -398,8 +484,281 @@ RSpec.describe WorkerAttributes, feature_category: :sidekiq do
     end
   end
 
+  describe '.opportunistic_concurrency_limit' do
+    let(:worker) do
+      Class.new do
+        def self.name
+          "TestWorker"
+        end
+
+        include ApplicationWorker
+        include LimitedCapacity::Worker
+      end
+    end
+
+    it 'raises ArgumentError for a worker that does not enforce its own limit' do
+      plain_worker = Class.new do
+        def self.name
+          "PlainWorker"
+        end
+
+        include ApplicationWorker
+      end
+
+      expect { plain_worker.opportunistic_concurrency_limit(min: 50, max: 150) }
+        .to raise_error(ArgumentError, /LimitedCapacity::Worker/)
+    end
+
+    it 'raises ArgumentError when the worker declares a concurrency limit' do
+      worker.concurrency_limit -> { 3 }
+
+      expect { worker.opportunistic_concurrency_limit(min: 50, max: 150) }
+        .to raise_error(ArgumentError, /concurrency_limit/)
+    end
+
+    it 'makes a later concurrency limit raise ArgumentError' do
+      worker.opportunistic_concurrency_limit(min: 50, max: 150)
+
+      expect { worker.concurrency_limit -> { 3 } }.to raise_error(ArgumentError, /opportunistic_concurrency_limit/)
+    end
+
+    it 'stores the range, which child workers inherit' do
+      worker.opportunistic_concurrency_limit(min: 50, max: 150)
+
+      expect(worker.get_opportunistic_concurrency_limit).to eq(50..150)
+      expect(child_worker.get_opportunistic_concurrency_limit).to eq(50..150)
+    end
+
+    it 'returns nil when not declared' do
+      expect(worker.get_opportunistic_concurrency_limit).to be_nil
+    end
+
+    describe '.opportunistic_concurrency_limit_enabled?' do
+      it 'is false when the worker does not declare a limit' do
+        expect(worker.opportunistic_concurrency_limit_enabled?).to be(false)
+      end
+
+      it 'is true when the worker declares a limit' do
+        worker.opportunistic_concurrency_limit(min: 50, max: 150)
+
+        expect(worker.opportunistic_concurrency_limit_enabled?).to be(true)
+      end
+
+      it 'is false when the feature flag is off' do
+        worker.opportunistic_concurrency_limit(min: 50, max: 150)
+        stub_feature_flags(sidekiq_opportunistic_concurrency_limit: false)
+
+        expect(worker.opportunistic_concurrency_limit_enabled?).to be(false)
+      end
+    end
+
+    where(:min, :max) do
+      0    | 10
+      -1   | 10
+      10   | 5
+      1.5  | 10
+      '1'  | 10
+      nil  | 10
+      1    | nil
+    end
+
+    with_them do
+      it 'raises ArgumentError' do
+        expect { worker.opportunistic_concurrency_limit(min: min, max: max) }
+          .to raise_error(ArgumentError, /min and max must be integers/)
+      end
+    end
+  end
+
+  describe '.concurrency_limit_scope' do
+    let(:limit) { -> { 5 } }
+    let(:enabled) { -> { true } }
+
+    it 'stores the scope' do
+      worker.concurrency_limit_scope(:root_namespace, enabled: enabled, max_percentage: 0.2, limit: limit)
+
+      expect(worker.get_concurrency_limit_scope).to eq(type: :root_namespace, enabled: enabled, max_percentage: 0.2,
+        limit: limit)
+      expect(child_worker.get_concurrency_limit_scope).to eq(worker.get_concurrency_limit_scope)
+    end
+
+    it 'returns nil when not declared' do
+      expect(worker.get_concurrency_limit_scope).to be_nil
+    end
+
+    it 'accepts a user scope without an enabled lambda' do
+      worker.concurrency_limit_scope(:user, limit: limit)
+
+      expect(worker.get_concurrency_limit_scope).to include(type: :user, enabled: nil)
+    end
+
+    it 'accepts a project scope' do
+      worker.concurrency_limit_scope(:project, max_percentage: 0.2)
+
+      expect(worker.get_concurrency_limit_scope).to include(type: :project, max_percentage: 0.2)
+    end
+
+    where(:scope, :kwargs, :error) do
+      :root_namespace   | { enabled: true }         | /enabled must be a Proc/
+      :group            | { max_percentage: 0.2 }   | /Invalid concurrency limit scope/
+      'root_namespace'  | { max_percentage: 0.2 }   | /Invalid concurrency limit scope/
+      :root_namespace   | {}                        | /max_percentage or limit is required/
+      :root_namespace   | { max_percentage: 0 }     | /max_percentage must be/
+      :root_namespace   | { max_percentage: 1.1 }   | /max_percentage must be/
+      :root_namespace   | { max_percentage: '0.2' } | /max_percentage must be/
+      :root_namespace   | { limit: 5 }              | /limit must be a Proc/
+    end
+
+    with_them do
+      it 'raises ArgumentError' do
+        expect { worker.concurrency_limit_scope(scope, enabled: enabled, **kwargs) }
+          .to raise_error(ArgumentError, error)
+      end
+    end
+  end
+
+  describe '.declared_concurrency_limit' do
+    it 'returns the configured limit' do
+      worker.concurrency_limit(-> { 7 })
+
+      expect(worker.declared_concurrency_limit).to eq(7)
+    end
+
+    it 'returns nil without a limit' do
+      expect(worker.declared_concurrency_limit).to be_nil
+    end
+
+    context 'with an opportunistic concurrency limit' do
+      before do
+        worker.include(LimitedCapacity::Worker)
+        worker.opportunistic_concurrency_limit(min: 50, max: 150)
+      end
+
+      it 'returns the minimum' do
+        expect(worker.declared_concurrency_limit).to eq(50)
+      end
+
+      it 'returns nil when the feature flag is off' do
+        stub_feature_flags(sidekiq_opportunistic_concurrency_limit: false)
+
+        expect(worker.declared_concurrency_limit).to be_nil
+      end
+    end
+  end
+
   describe '.get_concurrency_limit' do
     subject(:get_concurrency_limit) { worker.get_concurrency_limit }
+
+    context 'with an opportunistic concurrency limit' do
+      let(:worker) do
+        Class.new do
+          def self.name
+            "TestWorker"
+          end
+
+          include ApplicationWorker
+          include LimitedCapacity::Worker
+        end
+      end
+
+      before do
+        worker.opportunistic_concurrency_limit(min: 50, max: 150)
+      end
+
+      it 'starts at the minimum, without the fleet capacity' do
+        expect(get_concurrency_limit).to eq(50)
+      end
+
+      it 'is unlimited when the middleware is disabled' do
+        stub_feature_flags(sidekiq_concurrency_limit_middleware: false)
+
+        expect(get_concurrency_limit).to eq(0)
+      end
+
+      it 'is calculated like for any other worker when the feature flag is off' do
+        stub_feature_flags(sidekiq_opportunistic_concurrency_limit: false)
+
+        expect(get_concurrency_limit).to eq(0)
+      end
+    end
+
+    context 'with a lazy calculated default' do
+      let(:calculated_default) { instance_double(Proc) }
+
+      subject(:get_concurrency_limit) { worker.get_concurrency_limit(calculated_default: calculated_default) }
+
+      before do
+        stub_env('GITLAB_SIDEKIQ_MAX_REPLICAS', 10)
+        stub_env('SIDEKIQ_CONCURRENCY', 10)
+        worker.max_concurrency_limit_percentage 0.4
+      end
+
+      it 'uses the supplied default instead of local capacity' do
+        expect(calculated_default).to receive(:call).and_return(5)
+
+        expect(get_concurrency_limit).to eq(5)
+      end
+
+      it 'preserves a supplied unlimited default' do
+        expect(calculated_default).to receive(:call).and_return(0)
+
+        expect(get_concurrency_limit).to eq(0)
+      end
+
+      it 'falls back to local capacity when the supplied default is missing' do
+        expect(calculated_default).to receive(:call).and_return(nil)
+
+        expect(get_concurrency_limit).to eq(40)
+      end
+
+      context 'with an explicit limit' do
+        before do
+          worker.concurrency_limit -> { 3 }
+        end
+
+        it 'does not evaluate the supplied default' do
+          expect(calculated_default).not_to receive(:call)
+
+          expect(get_concurrency_limit).to eq(3)
+        end
+      end
+
+      context 'with an explicit pause' do
+        before do
+          worker.concurrency_limit -> { -1 }
+        end
+
+        it 'does not evaluate the supplied default' do
+          expect(calculated_default).not_to receive(:call)
+
+          expect(get_concurrency_limit).to eq(-1)
+        end
+      end
+
+      context 'when the middleware is disabled' do
+        before do
+          stub_feature_flags(sidekiq_concurrency_limit_middleware: false)
+        end
+
+        it 'returns unlimited without evaluating the supplied default' do
+          expect(calculated_default).not_to receive(:call)
+
+          expect(get_concurrency_limit).to eq(0)
+        end
+      end
+
+      context 'when default calculation is disabled' do
+        before do
+          stub_feature_flags(sidekiq_concurrency_limit_default_calculation: false)
+        end
+
+        it 'returns unlimited without evaluating the supplied default' do
+          expect(calculated_default).not_to receive(:call)
+
+          expect(get_concurrency_limit).to eq(0)
+        end
+      end
+    end
 
     context 'with concurrency_limit attribute defined' do
       before do
@@ -503,6 +862,20 @@ RSpec.describe WorkerAttributes, feature_category: :sidekiq do
 
         it 'returns 0' do
           expect(get_concurrency_limit).to eq(0)
+        end
+      end
+
+      context 'when the worker queue is not served by the default capsule' do
+        before do
+          stub_env("GITLAB_SIDEKIQ_MAX_REPLICAS", 10)
+          stub_env("SIDEKIQ_CONCURRENCY", 10)
+          worker.max_concurrency_limit_percentage 0.4
+        end
+
+        it 'preserves execution-time capacity calculation' do
+          allow(Sidekiq.default_configuration).to receive(:queues).and_return(['other_queue'])
+
+          expect(get_concurrency_limit).to eq(40)
         end
       end
     end

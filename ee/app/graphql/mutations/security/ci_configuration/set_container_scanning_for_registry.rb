@@ -26,6 +26,9 @@ module Mutations
 
         authorize :enable_container_scanning_for_registry
 
+        authorize_granular_token permissions: :update_security_setting,
+          boundary_argument: :namespace_path, boundary_type: :project
+
         def resolve(namespace_path:, enable:)
           namespace = find_namespace(namespace_path)
           raise_resource_not_available_error! if namespace.self_or_ancestors_archived?

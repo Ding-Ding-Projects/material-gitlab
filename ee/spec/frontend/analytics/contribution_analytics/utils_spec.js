@@ -108,41 +108,48 @@ describe('utils', () => {
   });
 
   describe('mergeContributions', () => {
-    it('takes the value from the second array when there is no user match', () => {
-      expect(mergeContributions([], MOCK_CONTRIBUTIONS)).toEqual(MOCK_CONTRIBUTIONS);
+    describe('when there is no user match', () => {
+      it('takes the value from the second array', () => {
+        expect(mergeContributions([], MOCK_CONTRIBUTIONS)).toEqual(MOCK_CONTRIBUTIONS);
+      });
+
+      it('takes the value from the first array', () => {
+        expect(mergeContributions(MOCK_CONTRIBUTIONS, [])).toEqual(MOCK_CONTRIBUTIONS);
+      });
     });
 
-    it('takes the value from the first array when there is no user match', () => {
-      expect(mergeContributions(MOCK_CONTRIBUTIONS, [])).toEqual(MOCK_CONTRIBUTIONS);
-    });
+    describe('when there is a user match', () => {
+      let match;
+      beforeEach(() => {
+        match = {
+          repoPushed: 100,
+          mergeRequestsCreated: 100,
+          mergeRequestsMerged: 100,
+          mergeRequestsClosed: 100,
+          mergeRequestsApproved: 100,
+          issuesCreated: 100,
+          issuesClosed: 100,
+          totalEvents: 100,
+          user: MOCK_CONTRIBUTIONS[0].user,
+        };
+      });
 
-    it('combines the metric values when there is a user match', () => {
-      const match = {
-        repoPushed: 100,
-        mergeRequestsCreated: 100,
-        mergeRequestsMerged: 100,
-        mergeRequestsClosed: 100,
-        mergeRequestsApproved: 100,
-        issuesCreated: 100,
-        issuesClosed: 100,
-        totalEvents: 100,
-        user: MOCK_CONTRIBUTIONS[0].user,
-      };
-
-      expect(mergeContributions(MOCK_CONTRIBUTIONS, [match])).toEqual([
-        {
-          repoPushed: 101,
-          mergeRequestsCreated: 101,
-          mergeRequestsMerged: 101,
-          mergeRequestsClosed: 101,
-          mergeRequestsApproved: 101,
-          issuesCreated: 101,
-          issuesClosed: 101,
-          totalEvents: 107,
-          user: match.user,
-        },
-        ...MOCK_CONTRIBUTIONS.slice(1),
-      ]);
+      it('combines the metric values', () => {
+        expect(mergeContributions(MOCK_CONTRIBUTIONS, [match])).toEqual([
+          {
+            repoPushed: 101,
+            mergeRequestsCreated: 101,
+            mergeRequestsMerged: 101,
+            mergeRequestsClosed: 101,
+            mergeRequestsApproved: 101,
+            issuesCreated: 101,
+            issuesClosed: 101,
+            totalEvents: 107,
+            user: match.user,
+          },
+          ...MOCK_CONTRIBUTIONS.slice(1),
+        ]);
+      });
     });
   });
 });

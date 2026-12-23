@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Runners API
 ---
 
@@ -50,6 +50,12 @@ GitLab and the runner are then connected.
 
 ## List all available runners
 
+{{< history >}}
+
+- `uuid` attribute [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/266813) in GitLab 19.6.
+
+{{< /history >}}
+
 Lists all runners available to the user.
 
 Prerequisites:
@@ -76,7 +82,8 @@ GET /runners?tag_list=tag1,tag2
 | `version_prefix` | string       | no       | The prefix of the version of the runners to return. For example, `15.0`, `14`, `16.1.241` |
 
 ```shell
-curl --header "PRIVATE-TOKEN: <your_access_token>" \
+curl --request GET \
+     --header "PRIVATE-TOKEN: <your_access_token>" \
      --url "https://gitlab.example.com/api/v4/runners"
 ```
 
@@ -95,7 +102,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 >   In GitLab 17.0, this attribute returns an empty string.
 >   The `ipAddress` attribute can be found inside the respective runner manager.
 >   It is only available through the GraphQL
->   [`CiRunnerManager` type](graphql/reference/_index.md#cirunnermanager).
+>   [`CiRunnerManager` type](graphql/reference/objects.md#cirunnermanager).
 
 Example response:
 
@@ -106,6 +113,7 @@ Example response:
         "paused": false,
         "description": "test-1-20150125",
         "id": 6,
+        "uuid": "0199d6a2-3c41-7e8b-9f2a-6b5c4d3e2f06",
         "ip_address": "",
         "is_shared": false,
         "runner_type": "project_type",
@@ -119,6 +127,7 @@ Example response:
         "paused": false,
         "description": "test-2-20150125",
         "id": 8,
+        "uuid": "0199d6a2-3c41-7e8b-9f2a-6b5c4d3e2f08",
         "ip_address": "",
         "is_shared": false,
         "runner_type": "group_type",
@@ -138,6 +147,12 @@ Example response:
 - Offering: GitLab Self-Managed, GitLab Dedicated
 
 {{< /details >}}
+
+{{< history >}}
+
+- `uuid` attribute [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/266813) in GitLab 19.6.
+
+{{< /history >}}
 
 Lists all runners in the GitLab instance (project and shared).
 
@@ -164,7 +179,8 @@ GET /runners/all?tag_list=tag1,tag2
 | `version_prefix` | string       | no       | The prefix of the version of the runners to return. For example, `15.0`, `16.1.241` |
 
 ```shell
-curl --header "PRIVATE-TOKEN: <your_access_token>" \
+curl --request GET \
+     --header "PRIVATE-TOKEN: <your_access_token>" \
      --url "https://gitlab.example.com/api/v4/runners/all"
 ```
 
@@ -183,7 +199,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 >   In GitLab 17.0, this attribute returns an empty string.
 >   The `ipAddress` attribute can be found inside the respective runner manager.
 >   It is only available through the GraphQL
->   [`CiRunnerManager` type](graphql/reference/_index.md#cirunnermanager).
+>   [`CiRunnerManager` type](graphql/reference/objects.md#cirunnermanager).
 
 Example response:
 
@@ -194,6 +210,7 @@ Example response:
         "paused": false,
         "description": "shared-runner-1",
         "id": 1,
+        "uuid": "0199d6a2-3c41-7e8b-9f2a-6b5c4d3e2f01",
         "ip_address": "",
         "is_shared": true,
         "runner_type": "instance_type",
@@ -207,6 +224,7 @@ Example response:
         "paused": false,
         "description": "shared-runner-2",
         "id": 3,
+        "uuid": "0199d6a2-3c41-7e8b-9f2a-6b5c4d3e2f03",
         "ip_address": "",
         "is_shared": true,
         "runner_type": "instance_type",
@@ -220,6 +238,7 @@ Example response:
         "paused": false,
         "description": "test-1-20150125",
         "id": 6,
+        "uuid": "0199d6a2-3c41-7e8b-9f2a-6b5c4d3e2f06",
         "ip_address": "",
         "is_shared": false,
         "runner_type": "project_type",
@@ -233,6 +252,7 @@ Example response:
         "paused": false,
         "description": "test-2-20150125",
         "id": 8,
+        "uuid": "0199d6a2-3c41-7e8b-9f2a-6b5c4d3e2f08",
         "ip_address": "",
         "is_shared": false,
         "runner_type": "group_type",
@@ -247,6 +267,12 @@ Example response:
 To view more than the first 20 runners, use [pagination](rest/_index.md#pagination).
 
 ## Retrieve runner's details
+
+{{< history >}}
+
+- `uuid` attribute [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/266813) in GitLab 19.6.
+
+{{< /history >}}
 
 Retrieves details of a runner.
 
@@ -269,7 +295,8 @@ GET /runners/:id
 | `id`      | integer | yes      | The ID of a runner |
 
 ```shell
-curl --header "PRIVATE-TOKEN: <your_access_token>" \
+curl --request GET \
+     --header "PRIVATE-TOKEN: <your_access_token>" \
      --url "https://gitlab.example.com/api/v4/runners/6"
 ```
 
@@ -285,13 +312,13 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 >   In GitLab 17.0, this attribute returns an empty string.
 >   The `ipAddress` attribute can be found inside the respective runner manager.
 >   It is only available through the GraphQL
->   [`CiRunnerManager` type](graphql/reference/_index.md#cirunnermanager).
+>   [`CiRunnerManager` type](graphql/reference/objects.md#cirunnermanager).
 > - The `version`, `revision`, `platform`, and `architecture` attributes in the response are deprecated
 >   [in GitLab 17.0](https://gitlab.com/gitlab-org/gitlab/-/issues/457128) and are scheduled for removal in
 >   [a future version of the REST API](https://gitlab.com/gitlab-org/gitlab/-/issues/351109).
 >   The same attributes can be found inside the respective runner manager.
 >   It is only available through the GraphQL
->   [`CiRunnerManager` type](graphql/reference/_index.md#cirunnermanager).
+>   [`CiRunnerManager` type](graphql/reference/objects.md#cirunnermanager).
 
 Example response:
 
@@ -302,6 +329,7 @@ Example response:
     "architecture": null,
     "description": "test-1-20150125",
     "id": 6,
+    "uuid": "0199d6a2-3c41-7e8b-9f2a-6b5c4d3e2f06",
     "ip_address": "",
     "is_shared": false,
     "runner_type": "project_type",
@@ -328,11 +356,20 @@ Example response:
     ],
     "version": null,
     "access_level": "ref_protected",
-    "maximum_timeout": 3600
+    "maximum_timeout": 3600,
+    "token_expires_at": "2025-01-01T00:00:00.000Z"
 }
 ```
 
+`token_expires_at` is returned only to users who can view the runner's sensitive data. For instance runners, that's administrators with admin mode enabled. The value is `null` if the runner's token has no expiry.
+
 ## Update runner's details
+
+{{< history >}}
+
+- `uuid` attribute [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/266813) in GitLab 19.6.
+
+{{< /history >}}
 
 Updates details of a runner.
 
@@ -382,7 +419,7 @@ curl --request PUT \
 >   In GitLab 17.0, this attribute returns an empty string.
 >   The `ipAddress` attribute can be found inside the respective runner manager.
 >   It is only available through the GraphQL
->   [`CiRunnerManager` type](graphql/reference/_index.md#cirunnermanager).
+>   [`CiRunnerManager` type](graphql/reference/objects.md#cirunnermanager).
 
 Example response:
 
@@ -392,6 +429,7 @@ Example response:
     "architecture": null,
     "description": "test-1-20150125-test",
     "id": 6,
+    "uuid": "0199d6a2-3c41-7e8b-9f2a-6b5c4d3e2f06",
     "ip_address": "",
     "is_shared": false,
     "runner_type": "group_type",
@@ -442,7 +480,6 @@ PUT --form "paused=true" /runners/:runner_id
 
 # --or--
 
-# Deprecated: removal planned in 16.0
 PUT --form "active=false" /runners/:runner_id
 ```
 
@@ -458,7 +495,6 @@ curl --request PUT \
 
 # --or--
 
-# Deprecated: removal planned in 16.0
 curl --request PUT \
      --header "PRIVATE-TOKEN: <your_access_token>" \
      --form "active=false"  \
@@ -472,8 +508,25 @@ curl --request PUT \
 
 ## List all jobs processed by a runner
 
+{{< history >}}
+
+- Ascending keyset pagination [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/252032) in GitLab 19.4.
+- Rate limit and status filter changes [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/268904) in GitLab 19.6 [with a feature flag](../administration/feature_flags/_index.md) named `ci_rate_limit_rest_runner_job_list_completed_statuses`. Disabled by default.
+- Enforcement of the rate limit [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/268904) in GitLab 19.6 [with a feature flag](../administration/feature_flags/_index.md) named `ci_enforce_runner_job_list_completed_statuses_limit`. Disabled by default.
+- Rate limit for user projects [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/268997) in GitLab 19.6 [with a feature flag](../administration/feature_flags/_index.md) named `ci_rate_limit_rest_runner_job_list_project_filtered`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag. For more information, see the history.
+
 Lists all jobs that are being processed or were processed by the specified runner. The list of jobs is limited
 to projects where the user has the Reporter, Developer, Maintainer, or Owner role.
+Requests filtered by the `success`, `failed`, or `canceled` status can be
+[rate limited](../administration/cicd/limits.md#runner-job-list-rate-limits).
+Statuses that a runner's jobs cannot have, such as pending, match no jobs.
+Lists filtered to the user's projects can also be
+[rate limited](../administration/cicd/limits.md#runner-job-list-rate-limits-for-user-projects).
 
 ```plaintext
 GET /runners/:id/jobs
@@ -487,8 +540,22 @@ GET /runners/:id/jobs
 | `order_by`  | string  | no       | Order jobs by `id` |
 | `sort`      | string  | no       | Sort jobs in `asc` or `desc` order (default: `desc`). If `sort` is specified, `order_by` must be specified as well |
 
+This endpoint also supports [keyset pagination](rest/_index.md#keyset-based-pagination), which is the preferred
+pagination method.
+Keyset pagination supports ordering by `id` in ascending or descending order, and does not return the `X-Total` or
+`X-Total-Pages` headers.
+
 ```shell
-curl --header "PRIVATE-TOKEN: <your_access_token>" \
+curl --request GET \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
+  --url "https://gitlab.example.com/api/v4/runners/1/jobs?status=success&pagination=keyset&per_page=20&order_by=id&sort=desc"
+```
+
+Follow the `Link` response header with `rel="next"` to retrieve the next page.
+
+```shell
+curl --request GET \
+     --header "PRIVATE-TOKEN: <your_access_token>" \
      --url "https://gitlab.example.com/api/v4/runners/1/jobs?status=running"
 ```
 
@@ -563,7 +630,15 @@ Example response:
 
 ## List all runner's managers
 
+{{< history >}}
+
+- Rate limit [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/269229) in GitLab 19.6 [with a feature flag](../administration/feature_flags/_index.md) named `ci_rate_limit_rest_runner_manager_list`. Disabled by default.
+
+{{< /history >}}
+
 Lists all the managers of a runner.
+The managers listed count toward a per-user
+[rate limit](../administration/cicd/limits.md#runner-manager-list-rate-limits).
 
 ```plaintext
 GET /runners/:id/managers
@@ -574,7 +649,8 @@ GET /runners/:id/managers
 | `id`      | integer | yes      | The ID of a runner |
 
 ```shell
-curl --header "PRIVATE-TOKEN: <your_access_token>" \
+curl --request GET \
+     --header "PRIVATE-TOKEN: <your_access_token>" \
      --url "https://gitlab.example.com/api/v4/runners/1/managers"
 ```
 
@@ -613,6 +689,12 @@ Example response:
 
 ## List all of a project's runners
 
+{{< history >}}
+
+- `uuid` attribute [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/266813) in GitLab 19.6.
+
+{{< /history >}}
+
 Lists all runners available in the project, including from ancestor groups and [any allowed instance runners](../ci/runners/runners_scope.md#enable-instance-runners-for-a-project).
 
 Prerequisites:
@@ -639,7 +721,8 @@ GET /projects/:id/runners?tag_list=tag1,tag2
 | `version_prefix` | string         | no       | The prefix of the version of the runners to return. For example, `15.0`, `14`, `16.1.241` |
 
 ```shell
-curl --header "PRIVATE-TOKEN: <your_access_token>" \
+curl --request GET \
+     --header "PRIVATE-TOKEN: <your_access_token>" \
      --url "https://gitlab.example.com/api/v4/projects/9/runners"
 ```
 
@@ -658,7 +741,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 >   In GitLab 17.0, this attribute returns an empty string in GitLab 17.0.
 >   The `ipAddress` attribute can be found inside the respective runner manager.
 >   It is only available through the GraphQL
->   [`CiRunnerManager` type](graphql/reference/_index.md#cirunnermanager).
+>   [`CiRunnerManager` type](graphql/reference/objects.md#cirunnermanager).
 
 Example response:
 
@@ -669,6 +752,7 @@ Example response:
         "paused": false,
         "description": "test-2-20150125",
         "id": 8,
+        "uuid": "0199d6a2-3c41-7e8b-9f2a-6b5c4d3e2f08",
         "ip_address": "",
         "is_shared": false,
         "runner_type": "project_type",
@@ -682,6 +766,7 @@ Example response:
         "paused": false,
         "description": "development_runner",
         "id": 5,
+        "uuid": "0199d6a2-3c41-7e8b-9f2a-6b5c4d3e2f05",
         "ip_address": "",
         "is_shared": true,
         "runner_type": "instance_type",
@@ -694,6 +779,12 @@ Example response:
 ```
 
 ## Assign a runner to project
+
+{{< history >}}
+
+- `uuid` attribute [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/266813) in GitLab 19.6.
+
+{{< /history >}}
 
 Assign an available project runner to the project.
 
@@ -726,7 +817,7 @@ curl --request POST \
 > [a future version of the REST API](https://gitlab.com/gitlab-org/gitlab/-/issues/351109).
 > In GitLab 17.0, this attribute returns an empty string.
 > The `ipAddress` attribute can be found inside the respective runner manager. It is only available through the GraphQL
-> [`CiRunnerManager` type](graphql/reference/_index.md#cirunnermanager).
+> [`CiRunnerManager` type](graphql/reference/objects.md#cirunnermanager).
 
 Example response:
 
@@ -735,6 +826,7 @@ Example response:
     "active": true,
     "description": "test-2016-02-01",
     "id": 9,
+    "uuid": "0199d6a2-3c41-7e8b-9f2a-6b5c4d3e2f09",
     "ip_address": "",
     "is_shared": false,
     "runner_type": "project_type",
@@ -776,6 +868,12 @@ curl --request DELETE \
 
 ## List all of a group's runners
 
+{{< history >}}
+
+- `uuid` attribute [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/266813) in GitLab 19.6.
+
+{{< /history >}}
+
 Lists all runners available in the group and its ancestor groups, including [any allowed instance runners](../ci/runners/runners_scope.md#enable-instance-runners-for-a-group).
 
 Prerequisites:
@@ -814,7 +912,8 @@ GET /groups/:id/runners?tag_list=tag1,tag2
 >   Use the `paused` attribute instead.
 
 ```shell
-curl --header "PRIVATE-TOKEN: <your_access_token>" \
+curl --request GET \
+     --header "PRIVATE-TOKEN: <your_access_token>" \
      --url "https://gitlab.example.com/api/v4/groups/9/runners"
 ```
 
@@ -824,7 +923,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 > [a future version of the REST API](https://gitlab.com/gitlab-org/gitlab/-/issues/351109).
 > In GitLab, the attribute returns an empty string.
 > The `ipAddress` attribute can be found inside the respective runner manager. It is only available through the GraphQL
-> [`CiRunnerManager` type](graphql/reference/_index.md#cirunnermanager).
+> [`CiRunnerManager` type](graphql/reference/objects.md#cirunnermanager).
 
 Example response:
 
@@ -832,6 +931,7 @@ Example response:
 [
   {
     "id": 3,
+    "uuid": "0199d6a2-3c41-7e8b-9f2a-6b5c4d3e2f03",
     "description": "Shared",
     "ip_address": "",
     "active": true,
@@ -845,6 +945,7 @@ Example response:
   },
   {
     "id": 6,
+    "uuid": "0199d6a2-3c41-7e8b-9f2a-6b5c4d3e2f06",
     "description": "Test",
     "ip_address": "",
     "active": true,
@@ -858,6 +959,7 @@ Example response:
   },
   {
     "id": 8,
+    "uuid": "0199d6a2-3c41-7e8b-9f2a-6b5c4d3e2f08",
     "description": "Test 2",
     "ip_address": "",
     "active": true,
@@ -896,11 +998,11 @@ POST /runners
 | `description`      | string       | no       | Description of the runner |
 | `info`             | hash         | no       | Runner's metadata. You can include `name`, `version`, `revision`, `platform`, and `architecture`, but only `version`, `platform`, and `architecture` are displayed in the **Admin** area of the UI |
 | `active`           | boolean      | no       | Deprecated: Use `paused` instead. Specifies if the runner is allowed to receive new jobs |
-| `paused`           | boolean      | no       | Specifies if the runner should ignore new jobs |
-| `locked`           | boolean      | no       | Specifies if the runner should be locked for the current project |
-| `run_untagged`     | boolean      | no       | Specifies if the runner should handle untagged jobs |
+| `paused`           | boolean      | no       | Specifies if the runner should ignore new jobs. Default is `false`. |
+| `locked`           | boolean      | no       | Specifies if the runner should be locked for the current project. Default is `false`. |
+| `run_untagged`     | boolean      | no       | Specifies if the runner should handle untagged jobs. Default is `true`, even when you set `tag_list`. To run only tagged jobs, set to `false`. |
 | `tag_list`         | string array | no       | A list of runner tags |
-| `access_level`     | string       | no       | The access level of the runner; `not_protected` or `ref_protected` |
+| `access_level`     | string       | no       | The access level of the runner. Possible values: `not_protected` or `ref_protected`. Default is `not_protected`. |
 | `maximum_timeout`  | integer      | no       | Maximum timeout that limits the amount of time (in seconds) that runners can run jobs |
 | `maintainer_note`  | string       | no       | [Deprecated](https://gitlab.com/gitlab-org/gitlab/-/issues/350730), see `maintenance_note` |
 | `maintenance_note` | string       | no       | Free-form maintenance notes for the runner (1024 characters) |
@@ -908,7 +1010,8 @@ POST /runners
 ```shell
 curl --request POST \
      --url "https://gitlab.example.com/api/v4/runners" \
-     --form "token=<registration_token>" --form "description=test-1-20150125-test" \
+     --form "token=<registration_token>" \
+     --form "description=test-1-20150125-test" \
      --form "tag_list=ruby,mysql,tag1,tag2"
 ```
 
@@ -1000,6 +1103,7 @@ POST /runners/verify
 |-------------|--------|----------|-------------|
 | `token`     | string | yes      | The runner's [authentication token](#registration-and-authentication-tokens). |
 | `system_id` | string | no       | The runner's system identifier. This attribute is required if the `token` starts with `glrt-`. |
+| `info`      | hash   | no       | The runner's metadata. You can include `name`, `version`, `revision`, `platform`, `architecture`, `executor`, `features`, `config`, and `labels`. `version` can be at most 2048 characters, and `revision`, `platform`, and `architecture` at most 255. |
 
 ```shell
 curl --request POST \
@@ -1176,7 +1280,8 @@ GET /runners/router/discovery
 ```
 
 ```shell
-curl --header "Runner-Token: <runner_authentication_token>" \
+curl --request GET \
+     --header "Runner-Token: <runner_authentication_token>" \
      --url "https://gitlab.example.com/api/v4/runners/router/discovery"
 ```
 

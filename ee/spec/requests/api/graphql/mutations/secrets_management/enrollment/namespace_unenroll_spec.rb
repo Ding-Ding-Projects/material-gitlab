@@ -49,8 +49,15 @@ RSpec.describe 'Unenroll a namespace from secrets manager', feature_category: :s
       end
 
       context 'when namespace is enrolled' do
-        before do
+        before_all do
           create(:secrets_manager_namespace_enrollment, namespace: group)
+        end
+
+        it_behaves_like 'authorizing granular token permissions for GraphQL',
+          :delete_secrets_manager_enrollment do
+          let(:user) { current_user }
+          let(:boundary_object) { group }
+          let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
         end
 
         it 'unenrolls the namespace', :aggregate_failures do
@@ -71,11 +78,24 @@ RSpec.describe 'Unenroll a namespace from secrets manager', feature_category: :s
         end
       end
 
-      context 'when namespace is not enrolled' do
-        it 'returns an error', :aggregate_failures do
+      context 'when namespace was never enrolled' do
+        it 'records the opt-out', :aggregate_failures do
           post_mutation
 
-          expect(mutation_response['errors']).to include('Enrollment not found.')
+          expect(mutation_response['errors']).to be_empty
+          expect(SecretsManagement::NamespaceEnrollment.opted_out?(group)).to be true
+        end
+      end
+
+      context 'when namespace already opted out' do
+        before_all do
+          create(:secrets_manager_namespace_enrollment, :disabled, namespace: group)
+        end
+
+        it 'returns an error' do
+          post_mutation
+
+          expect(mutation_response['errors']).to include('Namespace is already unenrolled.')
         end
 
         it 'does not trigger an internal event' do
@@ -96,14 +116,6 @@ RSpec.describe 'Unenroll a namespace from secrets manager', feature_category: :s
 
           expect(mutation_response['errors']).to include('some error')
         end
-      end
-
-      context 'when the namespace enrollment feature flag is disabled' do
-        before do
-          stub_feature_flags(secrets_manager_namespace_enrollment: false)
-        end
-
-        it_behaves_like 'a mutation on an unauthorized resource'
       end
 
       context 'when license is not available' do

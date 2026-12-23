@@ -11,14 +11,12 @@ module Labels
     end
 
     def find_or_create_by_titles(key = :labels, find_only: false)
-      labels = params.delete(key)
+      labels = extract_titles!(key)
+      return [] if labels.empty?
 
-      return [] unless labels
-
-      labels = labels.split(',').map(&:strip) if labels.is_a?(String)
       existing_labels = LabelsFinder.new(current_user, finder_params(labels)).execute.index_by(&:title)
 
-      labels.map do |label_name|
+      labels = labels.map do |label_name|
         label = Labels::FindOrCreateService.new(
           current_user,
           parent,
@@ -29,6 +27,34 @@ module Labels
 
         label
       end.compact
+
+      record_assignable_label_ids(labels.filter_map { |label| label.id unless label.archived? })
+      labels
+    end
+
+    # @note A project label and an ancestor group label can share a title, so
+    #   this keeps every match instead of one label per title.
+    # @return [Array<Label>]
+    def find_all_by_titles(key = :labels)
+      titles = extract_titles!(key)
+      return [] if titles.empty?
+
+      LabelsFinder.new(current_user, finder_params(titles)).execute.to_a
+    end
+
+    # @note Leaves params[key] in place, unlike find_or_create_by_titles and find_all_by_titles.
+    def titles_in(key)
+      titles_from(params[key]).uniq.reject(&:blank?)
+    end
+
+    # @note Leaves params[key] in place so find_or_create_by_titles can still create these labels.
+    def missing_titles(key)
+      titles = titles_in(key)
+      return [] if titles.empty?
+
+      lookup_params = finder_params(titles).merge(preload_parent_association: false)
+
+      titles - LabelsFinder.new(current_user, lookup_params).execute.map(&:title)
     end
 
     def filter_labels_ids_in_param(key)
@@ -36,9 +62,19 @@ module Labels
       return [] if ids.empty?
 
       # rubocop:disable CodeReuse/ActiveRecord
-      existing_ids = available_labels.id_in(ids).pluck(:id)
+      label_states = available_labels.id_in(ids).pluck(:id, :archived)
       # rubocop:enable CodeReuse/ActiveRecord
+
+      existing_ids = label_states.map(&:first)
+      record_assignable_label_ids(label_states.filter_map { |id, archived| id unless archived })
       ids.map(&:to_i) & existing_ids
+    end
+
+    def filter_assignable_label_ids(ids)
+      # Reuse IDs recorded during the authorized resolution above to avoid
+      # rebuilding the available-label scope for every issuable update.
+      ids = Array.wrap(ids).map(&:to_i)
+      ids & assignable_label_ids
     end
 
     def filter_locked_label_ids(ids)
@@ -50,6 +86,22 @@ module Labels
     end
 
     private
+
+    def extract_titles!(key)
+      titles_from(params.delete(key))
+    end
+
+    def titles_from(value)
+      value.is_a?(String) ? value.split(',').map(&:strip) : Array.wrap(value)
+    end
+
+    def record_assignable_label_ids(ids)
+      @assignable_label_ids = assignable_label_ids | ids
+    end
+
+    def assignable_label_ids
+      @assignable_label_ids ||= []
+    end
 
     def finder_params(titles = nil)
       finder_params = { include_ancestor_groups: true }

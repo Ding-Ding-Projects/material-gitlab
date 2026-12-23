@@ -12,7 +12,8 @@ module ReactiveCaching
   WORK_TYPE = {
     no_dependency: ReactiveCachingWorker,
     no_dependency_low_urgency: ReactiveCaching::LowUrgencyWorker,
-    external_dependency: ExternalServiceReactiveCachingWorker
+    external_dependency: ExternalServiceReactiveCachingWorker,
+    error_tracking: Observability::ErrorTrackingReactiveCachingWorker
   }.freeze
 
   included do
@@ -167,7 +168,7 @@ module ReactiveCaching
     end
 
     def reactive_cache_limit_enabled?
-      !!self.reactive_cache_hard_limit
+      !!reactive_cache_hard_limit
     end
 
     def check_exceeded_reactive_cache_limit!(data)

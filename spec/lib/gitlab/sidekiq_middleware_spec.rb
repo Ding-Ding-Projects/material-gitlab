@@ -17,7 +17,7 @@ RSpec.describe Gitlab::SidekiqMiddleware, feature_category: :shared do
 
       include ApplicationWorker
 
-      def perform(*args)
+      def perform(*_args)
         Gitlab::SafeRequestStore['gitaly_call_actual'] = 1
         Gitlab::SafeRequestStore[:gitaly_query_time] = 5
       end
@@ -92,6 +92,124 @@ RSpec.describe Gitlab::SidekiqMiddleware, feature_category: :shared do
       it_behaves_like "a middleware chain for mailer"
     end
 
+    context 'with an ActiveJob that logs extra metadata on done' do
+      let(:active_job_class) do
+        Class.new(ActiveJob::Base) do # rubocop:disable Rails/ApplicationJob -- tests extending ActiveJob::Base directly
+          include Gitlab::SidekiqLogging::ActiveJobLoggingExtras::Job
+
+          def perform
+            log_extra_metadata_on_done(:key, 'value')
+          end
+        end
+      end
+
+      let(:wrapper) { ActiveJob::QueueAdapters::SidekiqAdapter::JobWrapper.new }
+      let(:job) do
+        {
+          'class' => wrapper.class.name,
+          'wrapped' => 'TestActiveJob',
+          'jid' => 'abc123',
+          'args' => [active_job_class.new.serialize]
+        }
+      end
+
+      before do
+        stub_const('TestActiveJob', active_job_class)
+        stub_feature_flags(drop_sidekiq_jobs_TestActiveJob: false)
+        configurator.call(chain)
+      end
+
+      it 'merges the extras into the job for the done log line' do
+        chain.invoke(wrapper, job, queue) { wrapper.perform(job['args'].first) }
+
+        expect(job).to include('extra.test_active_job.key' => 'value')
+      end
+    end
+
+    context 'when handling Silent Mode errors' do
+      let(:failed_total_metric) { instance_spy(Prometheus::Client::Counter) }
+
+      before do
+        allow(Gitlab::Metrics).to receive(:counter).and_call_original
+        allow(Gitlab::Metrics).to receive(:counter)
+          .with(:sidekiq_jobs_failed_total, anything).and_return(failed_total_metric)
+        allow(Gitlab::Metrics::SidekiqSlis).to receive(:record_execution_error)
+        allow(Sidekiq.logger).to receive(:warn)
+        stub_feature_flags("drop_sidekiq_jobs_#{worker_class.name}": false)
+        configurator.call(chain)
+      end
+
+      context 'in production' do
+        before do
+          allow(Rails.env).to receive(:production?).and_return(true)
+        end
+
+        it 'does not record a failed job or an execution error' do
+          expect do
+            chain.invoke(*worker_args) { raise Gitlab::HTTP_V2::SilentModeBlockedError }
+          end.not_to raise_error
+
+          expect(failed_total_metric).not_to have_received(:increment)
+          expect(Gitlab::Metrics::SidekiqSlis).to have_received(:record_execution_error)
+            .with(hash_including(worker: 'TestWorker'), false)
+        end
+
+        it 'does not record an execution error when a Silent Mode block is wrapped' do
+          expect do
+            chain.invoke(*worker_args) do
+              raise StandardError, 'wrapped', cause: Gitlab::HTTP_V2::SilentModeBlockedError.new
+            end
+          end.not_to raise_error
+
+          expect(failed_total_metric).not_to have_received(:increment)
+          expect(Gitlab::Metrics::SidekiqSlis).to have_received(:record_execution_error)
+            .with(hash_including(worker: 'TestWorker'), false)
+        end
+
+        context 'with metrics disabled' do
+          let(:configurator) { described_class::Server.configurator(metrics: false) }
+
+          it 'still suppresses the error' do
+            expect do
+              chain.invoke(*worker_args) { raise Gitlab::HTTP_V2::SilentModeBlockedError }
+            end.not_to raise_error
+          end
+        end
+
+        it 'still records failures for unrelated exceptions' do
+          expect do
+            chain.invoke(*worker_args) { raise StandardError, 'unexpected failure' }
+          end.to raise_error(StandardError, 'unexpected failure')
+
+          expect(failed_total_metric).to have_received(:increment)
+          expect(Gitlab::Metrics::SidekiqSlis).to have_received(:record_execution_error)
+            .with(hash_including(worker: 'TestWorker'), true)
+        end
+      end
+
+      it 'propagates the error and records a failure outside production' do
+        expect do
+          chain.invoke(*worker_args) { raise Gitlab::HTTP_V2::SilentModeBlockedError }
+        end.to raise_error(Gitlab::HTTP_V2::SilentModeBlockedError)
+
+        expect(failed_total_metric).to have_received(:increment)
+        expect(Gitlab::Metrics::SidekiqSlis).to have_received(:record_execution_error)
+          .with(hash_including(worker: 'TestWorker'), true)
+      end
+
+      it 'propagates a wrapped error and records a failure outside production' do
+        expect do
+          chain.invoke(*worker_args) do
+            raise StandardError, 'wrapped', cause: Gitlab::HTTP_V2::SilentModeBlockedError.new
+          end
+        end.to raise_error(StandardError, 'wrapped')
+
+        expect(failed_total_metric).to have_received(:increment)
+        expect(Gitlab::Metrics::SidekiqSlis).to have_received(:record_execution_error)
+          .with(hash_including(worker: 'TestWorker'), true)
+      end
+    end
+
     context "all optional middlewares off" do
       let(:configurator) do
         described_class::Server.configurator(
@@ -105,7 +223,8 @@ RSpec.describe Gitlab::SidekiqMiddleware, feature_category: :shared do
         [
           Gitlab::SidekiqMiddleware::ServerMetrics,
           Gitlab::SidekiqMiddleware::ArgumentsLogger,
-          Gitlab::SidekiqMiddleware::SkipJobs
+          Gitlab::SidekiqMiddleware::SkipJobs,
+          Gitlab::SidekiqMiddleware::EventStoreMetrics
         ]
       end
 
@@ -328,6 +447,21 @@ RSpec.describe Gitlab::SidekiqMiddleware, feature_category: :shared do
         expect(::Gitlab::SidekiqMiddleware::PauseControl::Server)
           .not_to come_before(::Gitlab::SidekiqMiddleware::DuplicateJobs::Server)
                 .in(middlewares)
+      end
+    end
+
+    context 'EventStoreMetrics' do
+      it 'comes after every middleware that can defer, drop, or block a job' do
+        expect([
+          ::Gitlab::SidekiqMiddleware::ConcurrencyLimit::Server,
+          ::Gitlab::SidekiqMiddleware::DuplicateJobs::Server,
+          ::Gitlab::SidekiqMiddleware::PauseControl::Server,
+          ::Gitlab::SidekiqMiddleware::Throttling::Server,
+          ::Gitlab::SidekiqMiddleware::SkipJobs,
+          ::Gitlab::Database::LoadBalancing::SidekiqServerMiddleware,
+          ::Gitlab::SidekiqMiddleware::ResourceUsageLimit::Server,
+          ::Gitlab::SidekiqMiddleware::SilentMode
+        ]).to all(come_before(::Gitlab::SidekiqMiddleware::EventStoreMetrics).in(middlewares))
       end
     end
   end

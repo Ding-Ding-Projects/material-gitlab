@@ -155,7 +155,7 @@ describe('Virtual registries upstreams table', () => {
       expect(findMetadataCacheValidityHoursElement().text()).toBe('Metadata cache: 12 hours');
     });
 
-    it('renders clear cache button when user has permission', () => {
+    it('renders clear cache button for a user with permission', () => {
       const clearCacheButtons = findClearCacheButtons();
 
       expect(clearCacheButtons).toHaveLength(2);
@@ -166,7 +166,7 @@ describe('Virtual registries upstreams table', () => {
       expect(clearCacheButtons.at(0).text()).toBe('Clear cache');
     });
 
-    it('renders edit button link when user has permission with router navigation', () => {
+    it('renders edit button link with router navigation for a user with permission', () => {
       const editButtons = findEditButtons();
 
       expect(editButtons).toHaveLength(2);
@@ -285,7 +285,7 @@ describe('Virtual registries upstreams table', () => {
         showToastSpy.mockReset();
       });
 
-      it('shows modal when clear cache button is clicked', async () => {
+      it('shows modal on clear cache button click', async () => {
         createComponent();
 
         await findClearCacheButtons().at(0).vm.$emit('click');
@@ -296,7 +296,7 @@ describe('Virtual registries upstreams table', () => {
         });
       });
 
-      it('hides modal when canceled', async () => {
+      it('hides modal on cancel', async () => {
         createComponent();
 
         await findClearCacheButtons().at(0).vm.$emit('click');
@@ -358,7 +358,7 @@ describe('Virtual registries upstreams table', () => {
         showToastSpy.mockReset();
       });
 
-      it('shows modal when clear cache button is clicked', async () => {
+      it('shows modal on clear cache button click', async () => {
         createComponent({ provide: { deleteUpstreamCacheMutation }, deleteCacheHandler });
 
         await findClearCacheButtons().at(0).vm.$emit('click');
@@ -369,7 +369,7 @@ describe('Virtual registries upstreams table', () => {
         });
       });
 
-      it('hides modal when canceled', async () => {
+      it('hides modal on cancel', async () => {
         createComponent({ provide: { deleteUpstreamCacheMutation }, deleteCacheHandler });
 
         await findClearCacheButtons().at(0).vm.$emit('click');
@@ -455,7 +455,7 @@ describe('Virtual registries upstreams table', () => {
     const findDropdownItem = () =>
       findMoreActionDropdowns().at(0).findComponent(GlDisclosureDropdownItem);
 
-    it('shows modal when `Delete upstream` dropdown item is clicked', async () => {
+    it('shows modal on `Delete upstream` dropdown item click', async () => {
       await findDropdownItem().vm.$emit('action');
 
       expect(findUpstreamDeleteModal().props()).toStrictEqual({
@@ -465,7 +465,7 @@ describe('Virtual registries upstreams table', () => {
       });
     });
 
-    it('hides modal when canceled', async () => {
+    it('hides modal on cancel', async () => {
       await findDropdownItem().vm.$emit('action');
       await findUpstreamDeleteModal().vm.$emit('canceled');
 

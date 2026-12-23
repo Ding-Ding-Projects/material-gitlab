@@ -1,8 +1,8 @@
 <script>
-import GeoListTopBar from 'ee/geo_shared/list/components/geo_list_top_bar.vue';
-import GeoList from 'ee/geo_shared/list/components/geo_list.vue';
-import replicableTypeUpdateMutation from 'ee/geo_shared/graphql/replicable_type_update_mutation.graphql';
-import replicableTypeBulkUpdateMutation from 'ee/geo_shared/graphql/replicable_type_bulk_update_mutation.graphql';
+import GeoListTopBar from 'ee/geo_domain/list/components/geo_list_top_bar.vue';
+import GeoList from 'ee/geo_domain/list/components/geo_list.vue';
+import replicableTypeUpdateMutation from 'ee/geo_domain/graphql/replicable_type_update_mutation.graphql';
+import replicableTypeBulkUpdateMutation from 'ee/geo_domain/graphql/replicable_type_bulk_update_mutation.graphql';
 import { sprintf, s__, n__ } from '~/locale';
 import { createAlert } from '~/alert';
 import toast from '~/vue_shared/plugins/global_toast';
@@ -31,6 +31,7 @@ import {
   TOKEN_TYPES,
   BULK_ACTIONS,
   GEO_TROUBLESHOOTING_LINK,
+  GEO_REPLICABLE_FETCH_ERROR_LINK,
   DEFAULT_PAGE_SIZE,
   DEFAULT_CURSOR,
   DEFAULT_SORT,
@@ -51,6 +52,9 @@ export default {
     },
     siteName: {
       default: '',
+    },
+    usesSiteProxy: {
+      default: false,
     },
     replicableClass: {
       default: {},
@@ -95,13 +99,23 @@ export default {
         return res;
       },
       error(error) {
+        const { message, link } = this.usesSiteProxy
+          ? {
+              message: s__(
+                'Geo|There was an error fetching the %{replicableType}. The primary site might not be able to reach this secondary site. %{linkStart}How do I troubleshoot this error%{linkEnd}?',
+              ),
+              link: GEO_REPLICABLE_FETCH_ERROR_LINK,
+            }
+          : {
+              message: s__(
+                'Geo|There was an error fetching the %{replicableType}. %{linkStart}How do I troubleshoot this error%{linkEnd}?',
+              ),
+              link: GEO_TROUBLESHOOTING_LINK,
+            };
+
         createAlert({
-          message: sprintf(
-            s__(
-              'Geo|There was an error fetching the %{replicableType}. The GraphQL API call to the secondary may have failed.',
-            ),
-            { replicableType: this.itemTitle },
-          ),
+          message: sprintf(message, { replicableType: this.itemTitle }),
+          messageLinks: { link },
           error,
           captureError: true,
         });

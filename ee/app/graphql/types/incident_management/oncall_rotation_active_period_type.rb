@@ -7,6 +7,8 @@ module Types
       graphql_name 'OncallRotationActivePeriodType'
       description 'Active period time range for on-call rotation'
 
+      authorize_granular_token parent_authorizes: :read_incident_management_oncall_schedule
+
       field :start_time, GraphQL::Types::String,
         null: true,
         description: 'Start of the rotation active period.'

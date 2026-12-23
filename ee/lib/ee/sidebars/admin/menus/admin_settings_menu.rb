@@ -49,7 +49,7 @@ module EE
           end
 
           def roles_and_permissions_available?
-            can?(current_user, :view_member_roles)
+            Ability.allowed?(current_user, :view_member_roles)
           end
 
           override :service_accounts_available?
@@ -72,7 +72,9 @@ module EE
           end
 
           def security_and_compliance_menu_item
-            unless ::License.feature_available?(:license_scanning)
+            unless ::License.feature_available?(:license_scanning) ||
+                ::Gitlab::CurrentSettings.ai_governance_setting_available? ||
+                ::Gitlab::CurrentSettings.dependency_firewall_setting_available?
               return ::Sidebars::NilMenuItem.new(item_id: :admin_security_and_compliance)
             end
 
@@ -98,7 +100,7 @@ module EE
           end
 
           def dedicated?
-            ::Gitlab::CurrentSettings.gitlab_dedicated_instance?
+            ::Gitlab::Dedicated.feature_available?(:usage_quotas_admin_menu_on_dedicated)
           end
         end
       end

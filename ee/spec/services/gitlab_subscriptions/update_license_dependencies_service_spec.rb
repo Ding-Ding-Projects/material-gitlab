@@ -46,7 +46,7 @@ RSpec.describe GitlabSubscriptions::UpdateLicenseDependenciesService, feature_ca
   before do
     stub_env('IN_MEMORY_APPLICATION_SETTINGS', 'false')
 
-    allow(Gitlab::CurrentSettings).to receive(:current_application_settings).and_return(application_settings)
+    allow(Gitlab::CurrentSettings).to receive(:writable_application_settings).and_return(application_settings)
   end
 
   context 'when there are no future subscriptions' do
@@ -100,7 +100,7 @@ RSpec.describe GitlabSubscriptions::UpdateLicenseDependenciesService, feature_ca
       it 'logs error and returns an empty future_subscriptions array' do
         result = nil
 
-        allow(Gitlab::CurrentSettings.current_application_settings).to receive(:update!)
+        allow(Gitlab::CurrentSettings.writable_application_settings).to receive(:update!)
           .and_raise(ActiveRecord::ActiveRecordError)
 
         expect(application_settings.future_subscriptions).to eq([])
@@ -246,14 +246,6 @@ RSpec.describe GitlabSubscriptions::UpdateLicenseDependenciesService, feature_ca
       end
     end
 
-    context 'when auto_enable_restricted_access_on_self_managed feature flag is disabled' do
-      before do
-        stub_feature_flags(auto_enable_restricted_access_on_self_managed: false)
-      end
-
-      it_behaves_like 'unchanged application settings'
-    end
-
     context 'when license is nil' do
       let(:license) { nil }
 
@@ -309,6 +301,64 @@ RSpec.describe GitlabSubscriptions::UpdateLicenseDependenciesService, feature_ca
         execute_service
 
         expect(application_settings.reload.seat_control).to eq ApplicationSetting::SEAT_CONTROL_BLOCK_OVERAGES
+      end
+    end
+  end
+
+  context 'when the row was changed after the settings were cached' do
+    let(:application_settings_row) { ApplicationSetting.find(application_settings.id) }
+
+    context 'with future subscriptions' do
+      let(:future_subscriptions) { [] }
+
+      before do
+        application_settings_row.update!(future_subscriptions: [{ 'plan' => 'ultimate' }])
+      end
+
+      it 'saves the future subscriptions over the newer saved value' do
+        expect { execute_service }
+          .to change { application_settings_row.reload.future_subscriptions }.from([{ 'plan' => 'ultimate' }]).to([])
+      end
+    end
+
+    context 'with restricted access' do
+      let(:contract_overages_allowed) { false }
+      let!(:application_settings) do
+        create(:application_setting, seat_control: ApplicationSetting::SEAT_CONTROL_BLOCK_OVERAGES)
+      end
+
+      before do
+        allow(license).to receive(:feature_available?).with(:seat_control).and_return(true)
+        application_settings_row.update!(seat_control: ApplicationSetting::SEAT_CONTROL_OFF)
+      end
+
+      it 'enables the restricted access setting over the newer saved value' do
+        expect { execute_service }
+          .to change { application_settings_row.reload.seat_control }
+          .from(ApplicationSetting::SEAT_CONTROL_OFF).to(ApplicationSetting::SEAT_CONTROL_BLOCK_OVERAGES)
+      end
+    end
+
+    context 'with restricted access saved between the two writes' do
+      let(:contract_overages_allowed) { false }
+      let!(:application_settings) do
+        create(:application_setting, seat_control: ApplicationSetting::SEAT_CONTROL_BLOCK_OVERAGES)
+      end
+
+      before do
+        allow(license).to receive(:feature_available?).with(:seat_control).and_return(true)
+        add_ons_service = ::GitlabSubscriptions::AddOnPurchases::SelfManaged::ProvisionServices::AddOns
+        allow_next_instance_of(add_ons_service) do |add_ons|
+          allow(add_ons).to receive(:execute) do
+            application_settings_row.update!(seat_control: ApplicationSetting::SEAT_CONTROL_OFF)
+          end
+        end
+      end
+
+      it 'enables the restricted access setting over the value saved after the first write' do
+        execute_service
+
+        expect(application_settings_row.reload.seat_control).to eq ApplicationSetting::SEAT_CONTROL_BLOCK_OVERAGES
       end
     end
   end

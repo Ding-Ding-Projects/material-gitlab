@@ -4,6 +4,8 @@ module Gitlab
   module PackageMetadata
     module Connector
       class Offline < BaseConnector
+        include Gitlab::Utils::StrongMemoize
+
         def data_after(checkpoint = nil)
           filepaths = Dir.glob("*/*.#{file_suffix}", base: file_prefix).sort!
 
@@ -14,9 +16,20 @@ module Gitlab
 
         private
 
+        # CVE enrichment is synced without a purl_type, and its export nests the
+        # data type a level deeper than a registry-partitioned one:
+        # v2/cve_enrichment/<sequence>/<chunk>.ndjson. Read that layout as well
+        # as the flattened one operators built while it was unreadable. The
+        # resolved prefix is memoized: it is read once per file in
+        # fetch_pending_files and again by sequence_and_chunk_from.
         def file_prefix
-          File.join(sync_config.base_uri, super)
+          base = File.join(sync_config.base_uri, super)
+          return base unless sync_config.cve_enrichment?
+
+          nested = File.join(base, sync_config.data_type)
+          Dir.exist?(nested) ? nested : base
         end
+        strong_memoize_attr :file_prefix
 
         def file_separator
           File::SEPARATOR
@@ -45,11 +58,20 @@ module Gitlab
         def fetch_pending_files(filepaths)
           filepaths.lazy.map do |filepath|
             path = File.absolute_path(filepath, file_prefix)
-            io = File.open(path, 'r')
 
             sequence, chunk = sequence_and_chunk_from(filepath)
 
-            data_file_class.new(io, sequence, chunk)
+            data_file_class.new(OfflineFileWrapper.new(path), sequence, chunk)
+          end
+        end
+
+        class OfflineFileWrapper
+          def initialize(path)
+            @path = path
+          end
+
+          def each_line(&block)
+            File.foreach(@path, &block)
           end
         end
       end

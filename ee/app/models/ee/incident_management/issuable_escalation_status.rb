@@ -20,9 +20,9 @@ module EE
         private
 
         def presence_or_absence_of_policy_attrs
-          if policy_id.present? ^ escalations_started_at.present?
-            errors.add(:policy, 'must be set with escalations_started_at')
-          end
+          return if policy_id.present? == escalations_started_at.present?
+
+          errors.add(:policy, 'must be set with escalations_started_at')
         end
       end
 

@@ -3,7 +3,6 @@
 module Iterations
   class Cadence < ApplicationRecord
     include Gitlab::SQL::Pattern
-    include EachBatch
     include Importable
     include FromUnion
     include Referable
@@ -42,7 +41,7 @@ module Iterations
     scope :ordered_by_title, -> { order(:title) }
     scope :next_to_auto_schedule, -> do
       is_automatic(true)
-        .where("DATE (COALESCE(iterations_cadences.next_run_date, DATE('01-01-1970'))) <= CURRENT_DATE")
+        .where("DATE (COALESCE(iterations_cadences.next_run_date, DATE('1970-01-01'))) <= CURRENT_DATE")
     end
 
     class << self
@@ -60,8 +59,8 @@ module Iterations
               \d{1,20} # Integer-based cadence id, or
             ) |
             (?<cadence_title>
-              [^"\s\<]{1,255}\b |  # String-based single-word cadence title, or
-              "[^"]{1,255}"        # String-based multi-word cadence surrounded in quotes
+              [^"\s<]{1,255}\b |  # String-based single-word cadence title, or
+              "[^"]{1,255}"       # String-based multi-word cadence surrounded in quotes
             )
           )
           #{Regexp.escape(reference_postfix)}
@@ -118,7 +117,7 @@ module Iterations
     end
 
     def ensure_iterations_in_advance
-      ::Iterations::Cadences::CreateIterationsWorker.perform_async(self.id) if self.can_be_automated?
+      ::Iterations::Cadences::CreateIterationsWorker.perform_async(id) if can_be_automated?
     end
 
     def changed_iterations_automation_fields?
@@ -266,19 +265,19 @@ module Iterations
     def start_date_comes_later_than_current_iteration
       return unless current_iteration && start_date <= current_iteration.due_date
 
-      errors.add(:base, s_('IterationsCadence|The automation start date must come after the active iteration %{iteration_dates}.') % { iteration_dates: current_iteration.period })
+      errors.add(:base, format(s_('IterationsCadence|The automation start date must come after the active iteration %{iteration_dates}.'), iteration_dates: current_iteration.period))
     end
 
     def start_date_comes_later_than_past_iteration
       return unless past_iterations.any? && start_date <= past_iterations.last.due_date
 
-      errors.add(:base, s_('IterationsCadence|The automation start date must come after the past iteration %{iteration_dates}.') % { iteration_dates: past_iterations.last.period })
+      errors.add(:base, format(s_('IterationsCadence|The automation start date must come after the past iteration %{iteration_dates}.'), iteration_dates: past_iterations.last.period))
     end
 
     def start_date_would_not_create_past_iteration
       return unless start_date < earliest_possible_start_date
 
-      errors.add(:base, s_('IterationsCadence|The automation start date would retroactively create a past iteration. %{start_date} is the earliest possible start date.') % { start_date: earliest_possible_start_date })
+      errors.add(:base, format(s_('IterationsCadence|The automation start date would retroactively create a past iteration. %{start_date} is the earliest possible start date.'), start_date: earliest_possible_start_date))
     end
 
     def earliest_possible_start_date

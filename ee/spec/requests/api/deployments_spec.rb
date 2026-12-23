@@ -6,27 +6,27 @@ RSpec.describe API::Deployments, feature_category: :continuous_delivery do
   let_it_be_with_refind(:organization) { create(:group) }
   let_it_be_with_refind(:project) { create(:project, :repository, group: organization) }
 
-  let(:user) { create(:user) }
-  let!(:environment) { create(:environment, project: project) }
+  let_it_be(:user) { create(:user) }
+  let_it_be(:environment) { create(:environment, project: project) }
 
   before do
     stub_licensed_features(protected_environments: true)
   end
 
-  shared_context 'group-level protected environments with multiple approval rules' do
-    let!(:security_group) { create(:group, name: 'security-group', parent: organization) }
-    let!(:security_user) { create(:user) }
+  shared_context 'with group-level protected environments with multiple approval rules' do
+    let_it_be(:security_group) { create(:group, name: 'security-group', parent: organization) }
+    let_it_be(:security_user) { create(:user) }
 
-    before do
+    before_all do
       security_group.add_developer(security_user)
       organization.add_reporter(security_user)
     end
 
-    let!(:group_protected_environment) do
+    let_it_be(:group_protected_environment) do
       create(:protected_environment, :group_level, group: organization, name: environment.tier)
     end
 
-    let!(:approval_rule) do
+    let_it_be(:approval_rule) do
       create(
         :protected_environment_approval_rule,
         group: security_group,
@@ -37,9 +37,11 @@ RSpec.describe API::Deployments, feature_category: :continuous_delivery do
   end
 
   describe 'GET /projects/:id/deployments/:id' do
-    let(:deployment) { create(:deployment, :blocked, project: project, environment: environment) }
+    let_it_be(:deployment) do
+      create(:deployment, :blocked, project: project, environment: environment, deployable: nil)
+    end
 
-    before do
+    before_all do
       create(:deployment_approval, :approved, deployment: deployment)
       project.add_developer(user)
     end
@@ -51,10 +53,15 @@ RSpec.describe API::Deployments, feature_category: :continuous_delivery do
       expect(response).to match_response_schema('public_api/v4/deployment_extended', dir: 'ee')
     end
 
-    context 'with multiple approval rules' do
-      include_context 'group-level protected environments with multiple approval rules'
+    it 'declares every MCP response field in the extended deployment schema' do
+      expect(API::Deployments::MCP_DEPLOYMENT_DETAIL_FIELDS)
+        .to all(be_in_response_schema('public_api/v4/deployment_extended', dir: 'ee'))
+    end
 
-      let!(:deployment_approval) do
+    context 'with multiple approval rules' do
+      include_context 'with group-level protected environments with multiple approval rules'
+
+      let_it_be(:deployment_approval) do
         create(:deployment_approval, :approved,
           user: security_user, approval_rule: approval_rule, deployment: deployment)
       end
@@ -68,6 +75,70 @@ RSpec.describe API::Deployments, feature_category: :continuous_delivery do
         expect(json_response['approval_summary']['rules'].first['deployment_approvals'].count).to eq(1)
         expect(json_response['approval_summary']['rules'].first['deployment_approvals'].first["user"]["id"])
           .to eq(security_user.id)
+      end
+
+      context 'when a deployment in a project the user cannot read has approvals on the same rule' do
+        let_it_be(:other_project) { create(:project, :repository, group: organization) }
+        let_it_be(:other_environment) { create(:environment, project: other_project, tier: environment.tier) }
+        let_it_be(:other_deployment) do
+          create(:deployment, :blocked, project: other_project, environment: other_environment, deployable: nil)
+        end
+
+        before_all do
+          create(:deployment_approval, :approved, approval_rule: approval_rule, deployment: other_deployment)
+        end
+
+        it 'lists only the approvals of the requested deployment' do
+          get api("/projects/#{project.id}/deployments/#{deployment.id}", user)
+
+          rule = json_response['approval_summary']['rules'].first
+          expect(rule['deployment_approvals'].map { |approval| approval['user']['id'] })
+            .to contain_exactly(security_user.id)
+        end
+
+        it 'does not run more queries as approvals on the rule grow' do
+          get api("/projects/#{project.id}/deployments/#{deployment.id}", user) # warm caches
+
+          control = ActiveRecord::QueryRecorder.new do
+            get api("/projects/#{project.id}/deployments/#{deployment.id}", user)
+          end
+
+          # Distinct users, so rendering other deployments' approvals would add a user query per approval.
+          create_list(:deployment_approval, 2, :approved, approval_rule: approval_rule, deployment: other_deployment)
+
+          expect { get api("/projects/#{project.id}/deployments/#{deployment.id}", user) }
+            .not_to exceed_query_limit(control)
+        end
+      end
+
+      context 'when a rule names a private group the user cannot read' do
+        let_it_be(:private_group) { create(:group, :private, parent: organization) }
+        let_it_be(:private_group_rule) do
+          create(:protected_environment_approval_rule,
+            group: private_group, protected_environment: group_protected_environment)
+        end
+
+        it 'hides that group and shows the groups the user can read' do
+          get api("/projects/#{project.id}/deployments/#{deployment.id}", user)
+
+          rules = json_response['approval_summary']['rules'].index_by { |rule| rule['id'] }
+          expect(rules[private_group_rule.id]).to include('group_id' => nil, 'access_level_description' => nil)
+          expect(rules[approval_rule.id])
+            .to include('group_id' => security_group.id, 'access_level_description' => security_group.name)
+        end
+
+        context 'when the user can read the group' do
+          before_all do
+            private_group.add_guest(user)
+          end
+
+          it 'shows the group' do
+            get api("/projects/#{project.id}/deployments/#{deployment.id}", user)
+
+            rule = json_response['approval_summary']['rules'].find { |r| r['id'] == private_group_rule.id }
+            expect(rule).to include('group_id' => private_group.id, 'access_level_description' => private_group.name)
+          end
+        end
       end
     end
   end
@@ -92,7 +163,7 @@ RSpec.describe API::Deployments, feature_category: :continuous_delivery do
     end
 
     context 'when deploying to a protected environment that requires maintainer access' do
-      before do
+      before_all do
         create(
           :protected_environment,
           :maintainers_can_deploy,
@@ -137,7 +208,7 @@ RSpec.describe API::Deployments, feature_category: :continuous_delivery do
     end
 
     context 'when deploying to a protected environment that requires developer access' do
-      before do
+      before_all do
         create(
           :protected_environment,
           :developers_can_deploy,
@@ -183,7 +254,7 @@ RSpec.describe API::Deployments, feature_category: :continuous_delivery do
   end
 
   describe 'PUT /projects/:id/deployments/:deployment_id' do
-    let(:deploy) do
+    let_it_be(:deploy) do
       create(
         :deployment,
         :running,
@@ -206,7 +277,7 @@ RSpec.describe API::Deployments, feature_category: :continuous_delivery do
     end
 
     context 'when updating a deployment for a protected environment that requires maintainer access' do
-      before do
+      before_all do
         create(
           :protected_environment,
           :maintainers_can_deploy,
@@ -239,7 +310,7 @@ RSpec.describe API::Deployments, feature_category: :continuous_delivery do
     end
 
     context 'when updating a deployment for a protected environment that requires developer access' do
-      before do
+      before_all do
         create(
           :protected_environment,
           :developers_can_deploy,
@@ -273,8 +344,8 @@ RSpec.describe API::Deployments, feature_category: :continuous_delivery do
   end
 
   describe 'DELETE /projects/:id/deployments/:deployment_id' do
-    let(:commits) { environment.project.repository.commits(nil, { limit: 2 }) }
-    let!(:deploy) do
+    let_it_be(:commits) { environment.project.repository.commits(nil, { limit: 2 }) }
+    let_it_be(:deploy) do
       create(
         :deployment,
         :success,
@@ -285,7 +356,7 @@ RSpec.describe API::Deployments, feature_category: :continuous_delivery do
       )
     end
 
-    let!(:old_deploy) do
+    let_it_be(:old_deploy) do
       create(
         :deployment,
         :success,
@@ -351,21 +422,13 @@ RSpec.describe API::Deployments, feature_category: :continuous_delivery do
     let(:deployment) { create(:deployment, :blocked, project: project, environment: environment, deployable: create(:ci_build, :manual, project: project)) }
     let(:path) { "/projects/#{project.id}/deployments/#{deployment.id}/approval" }
 
-    let!(:approval_rules) do
-      [create(
-        :protected_environment_approval_rule,
-        :maintainer_access,
-        required_approvals: 2
-      )]
-    end
-
-    before do
+    before_all do
       create(
         :protected_environment,
         :maintainers_can_deploy,
         project: environment.project,
         name: environment.name,
-        approval_rules: approval_rules
+        approval_rules: [build(:protected_environment_approval_rule, :maintainer_access, required_approvals: 2)]
       )
     end
 
@@ -378,17 +441,13 @@ RSpec.describe API::Deployments, feature_category: :continuous_delivery do
     end
 
     context 'when user is authorized to read project' do
-      before do
+      before_all do
         project.add_developer(user)
       end
 
       context 'and Protected Environments feature is available' do
-        before do
-          stub_licensed_features(protected_environments: true)
-        end
-
         context 'and user is authorized to update deployment' do
-          before do
+          before_all do
             project.add_maintainer(user)
           end
 
@@ -419,10 +478,22 @@ RSpec.describe API::Deployments, feature_category: :continuous_delivery do
             expect(response).to have_gitlab_http_status(:success)
             expect(json_response['comment']).to eq('LGTM!')
           end
+
+          context 'with an ai_workflows OAuth token' do
+            let(:token) { create(:oauth_access_token, user: user, scopes: [:ai_workflows]) }
+
+            it 'rejects the approval with insufficient_scope and creates nothing' do
+              expect { post api(path, oauth_access_token: token), params: { status: 'approved' } }
+                .not_to change { Deployments::Approval.count }
+
+              expect(response).to have_gitlab_http_status(:forbidden)
+              expect(json_response['error']).to eq('insufficient_scope')
+            end
+          end
         end
 
         context 'with multiple approval rules' do
-          include_context 'group-level protected environments with multiple approval rules'
+          include_context 'with group-level protected environments with multiple approval rules'
 
           it 'creates an approval' do
             expect { post(api(path, security_user), params: { status: 'approved' }) }
@@ -458,7 +529,7 @@ RSpec.describe API::Deployments, feature_category: :continuous_delivery do
         end
 
         context 'with a deployment that does not belong to the project' do
-          let(:other_project) { create(:project, :repository) }
+          let(:other_project) { create(:project, :small_repo) }
 
           let(:user) { other_project.creator }
           let(:path) { "/projects/#{other_project.id}/deployments/#{deployment.id}/approval" }
@@ -483,7 +554,7 @@ RSpec.describe API::Deployments, feature_category: :continuous_delivery do
     end
 
     context 'when user is Guest' do
-      before do
+      before_all do
         project.add_guest(user)
       end
 

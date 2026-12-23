@@ -1,19 +1,26 @@
 import { mount } from '@vue/test-utils';
-import Vue from 'vue';
+import Vue, { nextTick } from 'vue';
 // eslint-disable-next-line no-restricted-imports
 import Vuex from 'vuex';
 import waitForPromises from 'helpers/wait_for_promises';
+import { getScrollingElement } from '~/lib/utils/panels';
 import { scrollToElement } from '~/lib/utils/scroll_utils';
 import Log from '~/ci/job_details/components/log/log.vue';
 import LogLine from '~/ci/job_details/components/log/line.vue';
 import LogLineHeader from '~/ci/job_details/components/log/line_header.vue';
 import LineNumber from '~/ci/job_details/components/log/line_number.vue';
 import { logLinesParser } from '~/ci/job_details/store/utils';
-import { mockJobLog, mockJobLogLineCount } from './mock_data';
+import {
+  mockJobLog,
+  mockJobLogLineCount,
+  mockContentSubsection,
+  mockTruncatedBottomSection,
+} from './mock_data';
 
 const mockPagePath = 'project/-/jobs/99';
 
 jest.mock('~/lib/utils/scroll_utils');
+jest.mock('~/lib/utils/panels');
 
 describe('Job Log', () => {
   let wrapper;
@@ -149,6 +156,84 @@ describe('Job Log', () => {
         ]);
       });
     });
+
+    describe('when a section is collapsed after the log renders', () => {
+      beforeEach(() => {
+        createComponent();
+      });
+
+      it('hides lines in section', async () => {
+        store.state.jobLogSections['prepare-executor'].isClosed = true;
+        await nextTick();
+
+        expect(findLineNumbers().wrappers.map((w) => w.text())).toEqual(['1', '2', '3', '4', '7']);
+      });
+    });
+
+    describe('when lines are added after the log renders', () => {
+      beforeEach(() => {
+        const { lines, sections } = logLinesParser(mockJobLog.slice(0, -1));
+        initialState = { jobLog: lines, jobLogSections: sections, isJobLogComplete: false };
+        createComponent();
+      });
+
+      it('shows the added lines', async () => {
+        const countBefore = findLineNumbers().length;
+        const { lines, sections } = logLinesParser(mockJobLog, {
+          currentLines: store.state.jobLog,
+          currentSections: store.state.jobLogSections,
+        });
+        store.state.jobLog = lines;
+        store.state.jobLogSections = sections;
+        await nextTick();
+
+        expect(countBefore).toBeLessThan(mockJobLogLineCount);
+        expect(findLineNumbers()).toHaveLength(mockJobLogLineCount);
+      });
+    });
+
+    describe('with nested sections', () => {
+      const createWithClosedSection = (sectionName) => {
+        const { lines, sections } = logLinesParser(mockContentSubsection);
+        sections[sectionName].isClosed = true;
+        initialState = { jobLog: lines, jobLogSections: sections, isJobLogComplete: true };
+        createComponent();
+      };
+      const visibleLineNumbers = () => findLineNumbers().wrappers.map((w) => w.text());
+
+      describe('when the outer section is closed', () => {
+        beforeEach(() => {
+          createWithClosedSection('mock-section');
+        });
+
+        it('hides the lines of its open sub sections', () => {
+          expect(visibleLineNumbers()).toEqual(['1', '8']);
+        });
+      });
+
+      describe('when a sub section is closed', () => {
+        beforeEach(() => {
+          createWithClosedSection('sub-section');
+        });
+
+        it('hides only the lines of that sub section', () => {
+          expect(visibleLineNumbers()).toEqual(['1', '2', '3', '7', '8']);
+        });
+      });
+    });
+
+    describe('when a closed section has no end', () => {
+      beforeEach(() => {
+        const { lines, sections } = logLinesParser(mockTruncatedBottomSection);
+        sections['mock-section'].isClosed = true;
+        initialState = { jobLog: lines, jobLogSections: sections, isJobLogComplete: true };
+        createComponent();
+      });
+
+      it('hides every line after the section header', () => {
+        expect(findLineNumbers().wrappers.map((w) => w.text())).toEqual(['1']);
+      });
+    });
   });
 
   describe('anchor scrolling', () => {
@@ -185,6 +270,26 @@ describe('Job Log', () => {
         await waitForPromises();
 
         expect(scrollToElement).toHaveBeenCalledTimes(1);
+      });
+
+      it('offsets the scroll by the sticky top bar bottom so the line is not hidden behind it', async () => {
+        const topBar = document.createElement('div');
+        topBar.className = 'js-job-log-top-bar';
+        jest.spyOn(topBar, 'getBoundingClientRect').mockReturnValue({ bottom: 139 });
+        jest.spyOn(document, 'querySelector').mockImplementation((selector) => {
+          return selector === '.js-job-log-top-bar' ? topBar : null;
+        });
+        getScrollingElement.mockReturnValue({
+          getBoundingClientRect: () => ({ top: 57 }),
+        });
+
+        createComponent();
+        await waitForPromises();
+
+        wrapper.vm.$store.state.jobLog = logLinesParser(mockJobLog, [], '#L6').lines;
+        await waitForPromises();
+
+        expect(scrollToElement).toHaveBeenCalledWith(null, { offset: -82 });
       });
 
       it('line number within collapsed section is visible', () => {

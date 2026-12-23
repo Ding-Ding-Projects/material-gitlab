@@ -59,10 +59,12 @@ describe('DefaultRuleBadge', () => {
       expect(findResetButton().text()).toBe('Apply recommended selections');
     });
 
-    it('emits reset event when reset button is clicked', async () => {
-      await findResetButton().vm.$emit('click');
+    describe('when reset button is clicked', () => {
+      it('emits reset event', async () => {
+        await findResetButton().vm.$emit('click');
 
-      expect(wrapper.emitted('reset')).toHaveLength(1);
+        expect(wrapper.emitted('reset')).toHaveLength(1);
+      });
     });
   });
 });

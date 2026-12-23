@@ -14,10 +14,10 @@ RSpec.describe Ci::TrackFailedBuildService, feature_category: :continuous_integr
     context 'when a build has failed' do
       let_it_be(:build) { create(:ci_build, :failed, :sast_report, pipeline: pipeline, user: user) }
 
-      subject { described_class.new(build: build, exit_code: exit_code, failure_reason: failure_reason) }
+      subject(:service) { described_class.new(build: build, exit_code: exit_code, failure_reason: failure_reason) }
 
       it 'tracks the build failed event', :snowplow do
-        response = subject.execute
+        response = service.execute
 
         expect(response.success?).to be true
 
@@ -45,10 +45,10 @@ RSpec.describe Ci::TrackFailedBuildService, feature_category: :continuous_integr
     context 'when a build has not failed' do
       let_it_be(:build) { create(:ci_build, :success, :sast_report, pipeline: pipeline, user: user) }
 
-      subject { described_class.new(build: build, exit_code: nil, failure_reason: nil) }
+      subject(:service) { described_class.new(build: build, exit_code: nil, failure_reason: nil) }
 
       it 'does not track the build failed event', :snowplow do
-        response = subject.execute
+        response = service.execute
 
         expect(response.error?).to be true
 

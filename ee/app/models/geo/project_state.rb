@@ -3,6 +3,7 @@
 module Geo
   class ProjectState < ApplicationRecord
     include ::Geo::VerificationStateDefinition
+    include ::Geo::ReplicaComparisonState
 
     belongs_to :project, inverse_of: :project_state
 

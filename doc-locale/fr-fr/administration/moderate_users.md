@@ -1,7 +1,7 @@
 ---
 stage: Fulfillment
 group: Provision
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "Bloquer, désactiver, bannir ou faire confiance aux utilisateurs pour contrôler l'accès à l'instance et son activité."
 gitlab_dedicated: yes
 title: Modérer les utilisateurs
@@ -9,8 +9,8 @@ title: Modérer les utilisateurs
 
 {{< details >}}
 
-- Édition : Gratuite, GitLab Premium, GitLab Ultimate
-- Offre : GitLab Self-Managed, GitLab Dedicated
+- Édition : Gratuite, GitLab Premium, GitLab Ultimate
+- Offre : GitLab Self-Managed, GitLab Dedicated
 
 {{< /details >}}
 
@@ -88,11 +88,11 @@ Pour déclencher une mise à jour manuelle des utilisateurs facturables quotidie
 
 ## Utilisateurs en attente d'approbation {#users-pending-approval}
 
-Un utilisateur en état d'attente d'approbation nécessite une action de la part d'un administrateur. L'inscription d'un utilisateur peut être en état d'attente d'approbation parce qu'un administrateur a activé l'une des options suivantes :
+Un utilisateur en état d'attente d'approbation nécessite une action de la part d'un administrateur. Un nouveau compte utilisateur peut être en attente d'approbation parce qu'un administrateur a activé l'une des options suivantes :
 
 - Paramètre [Exiger l'approbation de l'administrateur pour la création de nouveaux comptes utilisateur](settings/sign_up_restrictions.md#require-administrator-approval-for-new-user-accounts).
-- [Limite d'utilisateurs](settings/sign_up_restrictions.md#user-cap).
-- [Accès restreint](settings/sign_up_restrictions.md#restricted-access) sans siège sous licence disponible, lorsqu'un [utilisateur inactif](settings/sign_up_restrictions.md#dormant-user-reactivation) tente de se reconnecter.
+- [Plafond d'utilisateurs](../subscriptions/manage_seats.md#user-cap).
+- [Accès restreint](../subscriptions/manage_seats.md#restricted-access) sans sièges sous licence disponibles, lorsqu'un [utilisateur dormant](../subscriptions/manage_seats.md#dormant-user-reactivation) tente de se reconnecter.
 - [Bloquer les utilisateurs créés automatiquement (OmniAuth)](../integration/omniauth.md#configure-common-settings)
 - [Bloquer les utilisateurs créés automatiquement (LDAP)](auth/ldap/_index.md#basic-configuration-settings)
 
@@ -109,9 +109,9 @@ Un utilisateur en attente d'approbation :
 - Ne reçoit aucune notification de GitLab.
 - Ne consomme pas de [siège](../subscriptions/manage_seats.md#billable-users).
 
-Un administrateur doit [approuver leur inscription](#approve-or-reject-a-new-user-account) pour leur permettre de se connecter.
+Un administrateur doit [approuver le nouveau compte utilisateur](#approve-or-reject-a-new-user-account) pour lui permettre de se connecter.
 
-### Afficher les inscriptions d'utilisateurs en attente d'approbation {#view-user-sign-ups-pending-approval}
+### Afficher les nouveaux comptes utilisateurs en attente d'approbation {#view-new-user-accounts-pending-approval}
 
 {{< history >}}
 
@@ -119,7 +119,7 @@ Un administrateur doit [approuver leur inscription](#approve-or-reject-a-new-use
 
 {{< /history >}}
 
-Pour afficher les inscriptions d'utilisateurs en attente d'approbation :
+Pour afficher les nouveaux comptes utilisateurs en attente d'approbation :
 
 1. Dans le coin supérieur droit, sélectionnez **Admin**.
 1. Dans la barre latérale gauche, sélectionnez **Vue d'ensemble** > **Utilisateurs**.
@@ -133,14 +133,14 @@ Pour afficher les inscriptions d'utilisateurs en attente d'approbation :
 
 {{< /history >}}
 
-Une inscription d'utilisateur en attente d'approbation peut être approuvée ou rejetée depuis la zone **Admin**.
+Un nouveau compte utilisateur en attente d'approbation peut être approuvé ou rejeté depuis la zone **Admin**.
 
-Pour approuver ou rejeter une inscription d'utilisateur :
+Pour approuver ou rejeter un nouveau compte utilisateur :
 
 1. Dans le coin supérieur droit, sélectionnez **Admin**.
 1. Dans la barre latérale gauche, sélectionnez **Vue d'ensemble** > **Utilisateurs**.
 1. Dans la zone de recherche, filtrez par **State=Pending approval** et appuyez sur <kbd>Entrée</kbd>.
-1. Pour l'inscription d'utilisateur que vous souhaitez approuver ou rejeter, sélectionnez les points de suspension verticaux ({{< icon name="ellipsis_v" >}}), puis **Approuver** ou **Rejeter**.
+1. Pour le nouveau compte utilisateur que vous souhaitez approuver ou rejeter, sélectionnez les points de suspension verticaux ({{< icon name="ellipsis_v" >}}), puis **Approuver** ou **Rejeter**.
 
 Approuver un utilisateur :
 
@@ -178,7 +178,7 @@ Un utilisateur bloqué :
 
 ### Bloquer un utilisateur {#block-a-user}
 
-Prérequis :
+Prérequis :
 
 - Vous devez être un administrateur de l'instance.
 
@@ -214,7 +214,9 @@ L'état de l'utilisateur est défini sur actif et il consomme un [siège](../sub
 > [!note]
 > Les utilisateurs peuvent également être débloqués à l'aide de l'[API GitLab](../api/user_moderation.md#unblock-access-to-a-user).
 
-L'option de déblocage peut être indisponible pour les utilisateurs LDAP. Pour activer l'option de déblocage, l'identité LDAP doit d'abord être supprimée :
+L'option de déblocage n'est pas disponible pour les utilisateurs bloqués par LDAP. Pour resynchroniser l'utilisateur avec LDAP et le débloquer uniquement si la vérification réussit, consultez [Resynchroniser un utilisateur bloqué par LDAP](#resync-a-user-blocked-by-ldap).
+
+Pour débloquer l'utilisateur indépendamment de ce qu'indique LDAP, supprimez l'identité LDAP :
 
 1. Dans le coin supérieur droit, sélectionnez **Admin**.
 1. Dans la barre latérale gauche, sélectionnez **Vue d'ensemble** > **Utilisateurs**.
@@ -222,6 +224,31 @@ L'option de déblocage peut être indisponible pour les utilisateurs LDAP. Pour 
 1. Sélectionnez un utilisateur.
 1. Sélectionnez l'onglet **Identités**.
 1. Trouvez le fournisseur LDAP et sélectionnez **Supprimer**.
+
+### Resynchroniser un utilisateur bloqué par LDAP {#resync-a-user-blocked-by-ldap}
+
+{{< history >}}
+
+- La resynchronisation d'un utilisateur bloqué par LDAP a été [introduite](https://gitlab.com/gitlab-org/gitlab/-/work_items/210576) dans GitLab 19.5.
+
+{{< /history >}}
+
+Prérequis :
+
+- Vous devez être un administrateur de l'instance.
+- LDAP doit être configuré pour l'instance.
+
+Vous pouvez resynchroniser un seul utilisateur bloqué par LDAP sans attendre que l'utilisateur se connecte ni la prochaine synchronisation LDAP planifiée des utilisateurs.
+
+Pour resynchroniser un utilisateur bloqué par LDAP :
+
+1. Dans le coin supérieur droit, sélectionnez **Admin**.
+1. Dans la barre latérale gauche, sélectionnez **Vue d'ensemble** > **Utilisateurs**.
+1. Dans la zone de recherche, filtrez par **State=Blocked** et appuyez sur <kbd>Entrée</kbd>.
+1. Pour l'utilisateur que vous souhaitez resynchroniser, sélectionnez les points de suspension verticaux ({{< icon name="ellipsis_v" >}}), puis **Resynchroniser avec LDAP**.
+1. Dans la boîte de dialogue de confirmation, sélectionnez **Resynchroniser avec LDAP**.
+
+Si la vérification réussit, GitLab débloque l'utilisateur. Si la vérification échoue, l'utilisateur reste bloqué.
 
 ## Désactiver et réactiver des utilisateurs {#deactivate-and-reactivate-users}
 
@@ -246,7 +273,7 @@ Lorsque vous désactivez un utilisateur, ses projets, groupes et historique sont
 
 ### Désactiver un utilisateur {#deactivate-a-user}
 
-Prérequis :
+Prérequis :
 
 - L'utilisateur n'a eu aucune activité au cours des 90 derniers jours.
 
@@ -264,13 +291,6 @@ Pour désactiver des utilisateurs avec l'API GitLab, consultez [désactiver un u
 Pour supprimer un utilisateur d'un abonnement GitLab.com, consultez [Supprimer des utilisateurs de votre abonnement](../subscriptions/manage_seats.md#remove-users-from-subscription).
 
 ### Désactiver automatiquement les utilisateurs inactifs {#automatically-deactivate-dormant-users}
-
-{{< history >}}
-
-- Période de temps personnalisable [introduite](https://gitlab.com/gitlab-org/gitlab/-/issues/336747) dans GitLab 15.4
-- La limite inférieure de la période d'inactivité fixée à 90 jours [introduite](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/100793) dans GitLab 15.5
-
-{{< /history >}}
 
 Les administrateurs peuvent activer la désactivation automatique des utilisateurs qui :
 
@@ -299,19 +319,12 @@ Par défaut, les utilisateurs reçoivent une notification par e-mail lorsque leu
 
 {{< details >}}
 
-- Édition : GitLab Premium, GitLab Ultimate
-- Offre : GitLab Self-Managed
+- Édition : GitLab Premium, GitLab Ultimate
+- Offre : GitLab Self-Managed
 
 {{< /details >}}
 
-{{< history >}}
-
-- [Introduit](https://gitlab.com/gitlab-org/gitlab/-/issues/352514) dans GitLab 16.1 [avec un indicateur](feature_flags/_index.md) nommé `delete_unconfirmed_users_setting`. Désactivé par défaut.
-- [Activé par défaut](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/124982) dans GitLab 16.2.
-
-{{< /history >}}
-
-Prérequis :
+Prérequis :
 
 - Vous devez être administrateur.
 
@@ -333,6 +346,8 @@ Ce job ne s'exécute que lorsque `email_confirmation_setting` est défini sur `s
 
 Un maximum de 240 000 utilisateurs peut être supprimé par jour.
 
+Ce job supprime également les utilisateurs dont les adresses e-mail non confirmées ont été provisionnées via SAML ou SCIM.
+
 ### Réactiver un utilisateur {#reactivate-a-user}
 
 {{< history >}}
@@ -353,16 +368,14 @@ L'état de l'utilisateur est défini sur actif et il consomme un [siège](../sub
 > [!note]
 > Un utilisateur désactivé peut également réactiver son compte lui-même en se reconnectant via l'interface utilisateur. Les utilisateurs peuvent également être réactivés à l'aide de l'[API GitLab](../api/user_moderation.md#reactivate-a-user).
 >
-> Lorsque l'[accès restreint](settings/sign_up_restrictions.md#restricted-access) est actif et qu'aucun siège sous licence n'est disponible, les utilisateurs inactifs qui tentent de se reconnecter sont mis en attente d'approbation au lieu d'être réactivés.
+> Lorsque l'accès restreint est actif et qu'aucun siège sous licence n'est disponible, les utilisateurs dormants qui tentent de se reconnecter sont définis comme en attente d'approbation au lieu d'être réactivés.
 
 ## Bannir et débannir des utilisateurs {#ban-and-unban-users}
 
 {{< history >}}
 
-- Le masquage des merge requests des utilisateurs bannis a été [introduit](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/107836) dans GitLab 15.8 [avec un indicateur](feature_flags/_index.md) nommé `hide_merge_requests_from_banned_users`. Désactivé par défaut.
-- Le masquage des commentaires des utilisateurs bannis a été [introduit](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/112973) dans GitLab 15.11 [avec un indicateur](feature_flags/_index.md) nommé `hidden_notes`. Désactivé par défaut.
-- Le masquage des projets des utilisateurs bannis a été [introduit](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/121488) dans GitLab 16.2 [avec un indicateur](feature_flags/_index.md) nommé `hide_projects_of_banned_users`. Désactivé par défaut.
-- Le masquage des merge requests des utilisateurs bannis est [généralement disponible](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/188770) dans GitLab 18.0. Indicateur de feature flag `hide_merge_requests_from_banned_users` supprimé.
+- Le masquage des merge requests des utilisateurs bannis a été [introduit](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/107836) dans GitLab 15.8 [avec un feature flag](feature_flags/_index.md) nommé `hide_merge_requests_from_banned_users`. Fonctionnalité désactivée par défaut.
+- Le masquage des merge requests des utilisateurs bannis est [généralement disponible](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/188770) dans GitLab 18.0. Le feature flag `hide_merge_requests_from_banned_users` a été supprimé.
 
 {{< /history >}}
 
@@ -423,7 +436,6 @@ Pour supprimer un utilisateur :
 
 {{< history >}}
 
-- [Introduit](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/132402) dans GitLab 16.5.
 - Le filtrage des utilisateurs par état a été [introduit](https://gitlab.com/gitlab-org/gitlab/-/issues/238183) dans GitLab 17.0.
 
 {{< /history >}}
@@ -455,7 +467,7 @@ Pour ne plus faire confiance à un utilisateur :
 
 {{< details >}}
 
-- Offre : GitLab Self-Managed
+- Offre : GitLab Self-Managed
 
 {{< /details >}}
 

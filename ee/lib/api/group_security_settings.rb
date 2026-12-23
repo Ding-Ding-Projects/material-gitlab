@@ -16,24 +16,33 @@ module API
     end
 
     params do
-      requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the group'
+      requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the group.'
     end
 
     resource :groups, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
       segment ':id/security_settings' do
         desc 'Update group security settings' do
           detail 'Updates group security settings for a specified group. You must have the Security Manager, ' \
-            'Maintainer, or Owner role for the group.'
+            'Maintainer, or Owner role for the group. This feature was introduced in GitLab 17.7.'
+          success code: 200
           tags %w[groups]
+          failure [
+            { code: 400, message: 'Bad request' },
+            { code: 401, message: 'Unauthorized' },
+            { code: 403, message: 'Forbidden' },
+            { code: 404, message: 'Not found' }
+          ]
         end
         params do
           requires :secret_push_protection_enabled, type: Boolean,
-            desc: 'Whether to enable the feature'
-          optional :projects_to_exclude, type: Array[Integer], desc: 'IDs of projects to exclude from the feature'
+            desc: 'If `true`, enables secret push protection for projects in the group.'
+          optional :projects_to_exclude, type: Array[Integer], desc: 'IDs of projects to exclude from secret push ' \
+                                                                 'protection.'
         end
+        route_setting :tier, :ultimate
         route_setting :authorization, permissions: :update_security_setting, boundary_type: :group
         put do
-          unauthorized! unless can?(current_user, :enable_secret_push_protection, user_group)
+          unauthorized! unless Ability.allowed?(current_user, :enable_secret_push_protection, user_group)
 
           enabled = params[:secret_push_protection_enabled]
           projects_to_exclude = params[:projects_to_exclude]

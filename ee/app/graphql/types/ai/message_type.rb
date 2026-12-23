@@ -2,10 +2,12 @@
 
 module Types
   module Ai
-    # rubocop: disable Graphql/AuthorizeTypes
+    # rubocop: disable Graphql/AuthorizeTypes -- its resolver and subscription scope messages to the current user
     class MessageType < Types::BaseObject
       graphql_name 'AiMessage'
       description "AI features communication message"
+
+      authorize_granular_token permissions: :read_duo_conversation, boundary: :user, boundary_type: :user
 
       def self.authorization_scopes
         [:api, :read_api, :ai_features]

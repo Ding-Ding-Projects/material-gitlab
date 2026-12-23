@@ -100,41 +100,51 @@ describe('Metadata Container Scanning', () => {
     expect(wrapper.text()).toContain('Container scanning for registry: Off');
   });
 
-  it('does not render when disabled', async () => {
-    const requestHandlers = [
-      [
-        getProjectContainerScanning,
-        jest.fn().mockResolvedValue(graphQLProjectContainerScanningForRegistryHiddenMock),
-      ],
-    ];
+  describe('when disabled', () => {
+    let requestHandlers;
+    let containerScanningForRegistryMock;
 
-    const containerScanningForRegistryMock =
-      graphQLProjectContainerScanningForRegistryHiddenMock.data.project
-        .containerScanningForRegistry;
+    beforeEach(() => {
+      requestHandlers = [
+        [
+          getProjectContainerScanning,
+          jest.fn().mockResolvedValue(graphQLProjectContainerScanningForRegistryHiddenMock),
+        ],
+      ];
+      containerScanningForRegistryMock =
+        graphQLProjectContainerScanningForRegistryHiddenMock.data.project
+          .containerScanningForRegistry;
+      mountComponent({ requestHandlers, containerScanningForRegistryMock });
+    });
 
-    mountComponent({ requestHandlers, containerScanningForRegistryMock });
+    it('does not render', async () => {
+      await waitForApolloRequestRender();
 
-    await waitForApolloRequestRender();
-
-    expect(wrapper.text()).toBe('');
+      expect(wrapper.text()).toBe('');
+    });
   });
 
-  it('does not render when feature flag disabled', async () => {
-    const requestHandlers = [
-      [
-        getProjectContainerScanning,
-        jest.fn().mockResolvedValue(graphQLProjectContainerScanningForRegistryHiddenMock),
-      ],
-    ];
+  describe('when feature flag disabled', () => {
+    let requestHandlers;
+    let containerScanningForRegistryMock;
 
-    const containerScanningForRegistryMock =
-      graphQLProjectContainerScanningForRegistryHiddenMock.data.project
-        .containerScanningForRegistry;
+    beforeEach(() => {
+      requestHandlers = [
+        [
+          getProjectContainerScanning,
+          jest.fn().mockResolvedValue(graphQLProjectContainerScanningForRegistryHiddenMock),
+        ],
+      ];
+      containerScanningForRegistryMock =
+        graphQLProjectContainerScanningForRegistryHiddenMock.data.project
+          .containerScanningForRegistry;
+      mountComponent({ requestHandlers, containerScanningForRegistryMock });
+    });
 
-    mountComponent({ requestHandlers, containerScanningForRegistryMock });
+    it('does not render', async () => {
+      await waitForApolloRequestRender();
 
-    await waitForApolloRequestRender();
-
-    expect(wrapper.text()).toBe('');
+      expect(wrapper.text()).toBe('');
+    });
   });
 });

@@ -11,14 +11,14 @@ RSpec.describe Banzai::ReferenceParser::WorkItemParser, feature_category: :markd
   let_it_be(:work_item) { create(:work_item, project: project) }
   let_it_be(:link) { empty_html_link }
 
-  subject { described_class.new(Banzai::RenderContext.new(project, user)) }
+  subject(:parser) { described_class.new(Banzai::RenderContext.new(project, user)) }
 
   describe '#records_for_nodes' do
     it 'returns a Hash containing the work items for a list of nodes' do
       link['data-work-item'] = work_item.id.to_s
       nodes = [link]
 
-      expect(subject.records_for_nodes(nodes)).to eq({ link => work_item })
+      expect(parser.records_for_nodes(nodes)).to eq({ link => work_item })
     end
   end
 

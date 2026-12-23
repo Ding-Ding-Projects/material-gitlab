@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Analytics::CycleAnalytics::StageEvents::IssueLabelRemoved do
+RSpec.describe Gitlab::Analytics::CycleAnalytics::StageEvents::IssueLabelRemoved, feature_category: :value_stream_management do
   it_behaves_like 'value stream analytics event' do
     let(:label_id) { 10 }
     let(:params) { { label: GroupLabel.new(id: label_id) } }

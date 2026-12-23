@@ -9,6 +9,9 @@ module Types
       graphql_name 'ApprovalPolicyAttributesType'
       description 'Represents policy fields related to the approval policy.'
 
+      # Inherited by the policy types that subclass this one.
+      authorize_granular_token parent_authorizes: :read_security_policy
+
       field :action_approvers, [::Types::SecurityOrchestration::PolicyApproversType], null: true,
         description: 'Multiple approvers action.'
       field :all_group_approvers, [::Types::SecurityOrchestration::ApprovalGroupType],

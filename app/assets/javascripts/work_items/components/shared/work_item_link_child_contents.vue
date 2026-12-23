@@ -14,7 +14,6 @@ import SafeHtml from '~/vue_shared/directives/safe_html';
 import { titleInLinkSafeHtmlConfig } from '~/lib/dompurify';
 import UserLinkWithTooltip from '~/vue_shared/components/user_link_with_tooltip.vue';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
-import glFeatureFlagMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import {
   STATE_OPEN,
   WIDGET_TYPE_ASSIGNEES,
@@ -39,10 +38,7 @@ export default {
   name: 'WorkItemLinkChildContents',
   i18n: {
     confidential: __('Confidential'),
-    created: __('Created'),
-    closed: __('Closed'),
     remove: s__('WorkItem|Remove'),
-    assignee: s__('WorkItem|Assignee'),
   },
   components: {
     GlLabel,
@@ -63,7 +59,6 @@ export default {
     SafeHtml,
   },
   titleInLinkSafeHtmlConfig,
-  mixins: [glFeatureFlagMixin()],
   inject: {
     preventRouterNav: {
       default: false,
@@ -150,7 +145,7 @@ export default {
       return this.isChildItemOpen ? this.childItem.createdAt : this.childItem.closedAt;
     },
     stateTimestampTypeText() {
-      return this.isChildItemOpen ? this.$options.i18n.created : this.$options.i18n.closed;
+      return this.isChildItemOpen ? __('Created') : __('Closed');
     },
     childItemTypeIconVariant() {
       return this.isChildItemOpen ? 'default' : 'subtle';
@@ -180,10 +175,10 @@ export default {
       return findLinkedItemsWidget(this.childItem);
     },
     blockingCount() {
-      return this.linkedItemsWidget?.blockingCount || 0;
+      return this.childItem.blockingCount ?? this.linkedItemsWidget?.blockingCount ?? 0;
     },
     blockedByCount() {
-      return this.linkedItemsWidget?.blockedByCount || 0;
+      return this.childItem.blockedByCount ?? this.linkedItemsWidget?.blockedByCount ?? 0;
     },
     childItemUniqueId() {
       return `listItem-${this.childItemFullPath}/${getIdFromGraphQLId(this.childItem.id)}`;
@@ -290,7 +285,7 @@ export default {
             :badge-sr-only-text="assigneesCollapsedTooltip"
           >
             <template #avatar="{ avatar }">
-              <user-link-with-tooltip :label="$options.i18n.assignee" :avatar="avatar" />
+              <user-link-with-tooltip :label="s__('WorkItem|Assignee')" :avatar="avatar" />
             </template>
           </gl-avatars-inline>
           <work-item-relationship-icons
@@ -302,14 +297,14 @@ export default {
             :blocking-count="blockingCount"
             :blocked-by-count="blockedByCount"
           />
-          <slot name="child-contents"></slot>
+          <slot name="child-contents" />
           <span
             v-if="showState"
             :id="`statusIcon-${childItem.id}`"
             class="gl-cursor-help"
             data-testid="item-status-icon"
           >
-            <work-item-state-badge :work-item-state="childItem.state" :show-icon="false" />
+            <work-item-state-badge :work-item-state="childItem.state" />
           </span>
           <rich-timestamp-tooltip
             :target="`statusIcon-${childItem.id}`"

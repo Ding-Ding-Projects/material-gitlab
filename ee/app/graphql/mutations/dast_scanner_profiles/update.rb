@@ -40,17 +40,17 @@ module Mutations
       argument :scan_type, Types::DastScanTypeEnum,
         required: false,
         description: 'Indicates the type of DAST scan that will run. ' \
-                     'Either a Passive Scan or an Active Scan.'
+          'Either a Passive Scan or an Active Scan.'
 
       argument :use_ajax_spider, GraphQL::Types::Boolean,
         required: false,
         description: 'Indicates if the AJAX spider should be used to crawl the target site. ' \
-                     'True to run the AJAX spider in addition to the traditional spider, and false to run only the traditional spider.'
+          'True to run the AJAX spider in addition to the traditional spider, and false to run only the traditional spider.'
 
       argument :show_debug_messages, GraphQL::Types::Boolean,
         required: false,
         description: 'Indicates if debug messages should be included in DAST console output. ' \
-                     'True to include the debug messages.'
+          'True to include the debug messages.'
 
       argument :tag_list, [GraphQL::Types::String],
         required: false,
@@ -58,6 +58,9 @@ module Mutations
         deprecated: { reason: 'Moved to DastProfile', milestone: '15.8' }
 
       authorize :create_on_demand_dast_scan
+
+      authorize_granular_token permissions: :update_dast_scanner_profile,
+        boundary_argument: :id, boundary: :project, boundary_type: :project
 
       def resolve(id:, full_path: nil, **service_args)
         dast_scanner_profile = authorized_find!(id: id)

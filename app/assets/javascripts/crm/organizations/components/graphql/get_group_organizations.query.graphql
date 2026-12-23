@@ -1,5 +1,6 @@
 #import "./crm_organization_fields.fragment.graphql"
 
+# @feature_category: team_planning
 query organizations(
   $groupFullPath: ID!
   $state: CustomerRelationsOrganizationState

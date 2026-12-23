@@ -2,7 +2,7 @@ import { GlCollapsibleListbox, GlIcon, GlSprintf } from '@gitlab/ui';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import ScheduleForm from 'ee/security_orchestration/components/policy_editor/pipeline_execution/rule/schedule_form.vue';
 import SnoozeForm from 'ee/security_orchestration/components/policy_editor/pipeline_execution/rule/snooze_form.vue';
-import TimezoneDropdown from '~/vue_shared/components/timezone_dropdown/timezone_dropdown.vue';
+import TimezoneDropdown from 'ee/security_orchestration/vendor/timezone_dropdown/timezone_dropdown.vue';
 import DurationSelector from 'ee/security_orchestration/components/policy_editor/shared/duration_selector/duration_selector.vue';
 import { MAX_SCHEDULE_BRANCHES } from 'ee/security_orchestration/components/policy_editor/pipeline_execution/rule/constants';
 

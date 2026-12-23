@@ -13,6 +13,49 @@ RSpec.describe GitlabSchema.types['NamespaceSidebar'], feature_category: :naviga
 
   specify { expect(described_class).to have_graphql_fields(fields).at_least }
 
+  describe '#open_merge_requests_count' do
+    let_it_be(:user) { create(:user) }
+
+    context 'when namespace is a Group' do
+      let_it_be(:group) { create(:group) }
+
+      it 'delegates to Groups::MergeRequestsCountService with fast_timeout' do
+        service = instance_double(Groups::MergeRequestsCountService, count: 5)
+        expect(Groups::MergeRequestsCountService)
+          .to receive(:new).with(group, user, fast_timeout: true).and_return(service)
+
+        expect(resolve_field(:open_merge_requests_count, group, current_user: user)).to eq(5)
+      end
+
+      it 'returns nil when the query times out' do
+        service = instance_double(Groups::MergeRequestsCountService)
+        allow(Groups::MergeRequestsCountService)
+          .to receive(:new).with(group, user, fast_timeout: true).and_return(service)
+        allow(service).to receive(:count).and_raise(ActiveRecord::QueryCanceled)
+
+        expect(Gitlab::ErrorTracking).to receive(:log_exception).with(
+          an_instance_of(ActiveRecord::QueryCanceled),
+          group_id: group.id,
+          query: 'group_sidebar_merge_requests_count'
+        )
+
+        expect(resolve_field(:open_merge_requests_count, group, current_user: user)).to be_nil
+      end
+    end
+
+    context 'when namespace is a ProjectNamespace' do
+      let_it_be(:project) { create(:project) }
+
+      it 'delegates to Projects::OpenMergeRequestsCountService' do
+        service = instance_double(Projects::OpenMergeRequestsCountService, count: 3)
+        expect(Projects::OpenMergeRequestsCountService)
+          .to receive(:new).with(project).and_return(service)
+
+        expect(resolve_field(:open_merge_requests_count, project.project_namespace, current_user: user)).to eq(3)
+      end
+    end
+  end
+
   describe '#open_work_items_count' do
     let_it_be(:user) { create(:user) }
 

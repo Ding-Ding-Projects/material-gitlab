@@ -3,20 +3,21 @@
 module Groups
   module Settings
     class GitlabCreditsDashboardController < Groups::ApplicationController
+      include GitlabSubscriptions::OrganizationCreditsRedirect
+
       before_action :authorize_read_usage_quotas!
+      before_action :redirect_organization_billed_group!
       before_action :ensure_feature_available!
       before_action do
         push_namespace_setting(:display_gitlab_credits_user_data, @group)
       end
 
-      feature_category :consumables_cost_management
+      feature_category :usage_visibility
 
       def index
         @plans_data = GitlabSubscriptions::FetchSubscriptionPlansService
           .new(plan: @group.plan_name_for_upgrading, namespace_id: @group.id)
           .execute
-
-        push_frontend_feature_flag(:wallet_agnostic_credits_dashboard, @group)
       end
 
       private

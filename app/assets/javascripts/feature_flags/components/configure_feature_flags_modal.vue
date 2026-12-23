@@ -4,14 +4,13 @@ import {
   GlFormInput,
   GlFormInputGroup,
   GlModal,
-  GlTooltipDirective,
   GlLoadingIcon,
   GlSprintf,
   GlLink,
   GlIcon,
   GlAlert,
 } from '@gitlab/ui';
-import { s__, __ } from '~/locale';
+import { __ } from '~/locale';
 import SimpleCopyButton from '~/vue_shared/components/simple_copy_button.vue';
 
 export default {
@@ -29,9 +28,6 @@ export default {
     GlAlert,
   },
 
-  directives: {
-    GlTooltip: GlTooltipDirective,
-  },
   inject: [
     'projectName',
     'featureFlagsHelpPagePath',
@@ -64,19 +60,6 @@ export default {
     },
   },
   emits: ['token'],
-  translations: {
-    cancelActionLabel: __('Close'),
-    modalTitle: s__('FeatureFlags|Configure feature flags'),
-    apiUrlLabelText: s__('FeatureFlags|API URL'),
-    apiUrlCopyText: __('Copy URL'),
-    instanceIdLabelText: s__('FeatureFlags|Instance ID'),
-    instanceIdCopyText: __('Copy ID'),
-    instanceIdRegenerateError: __('Unable to generate new instance ID'),
-    instanceIdRegenerateText: __(
-      'Regenerating the instance ID can break integration depending on the client you are using.',
-    ),
-    instanceIdRegenerateActionLabel: __('Regenerate instance ID'),
-  },
   data() {
     return {
       enteredProjectName: '',
@@ -85,7 +68,7 @@ export default {
   computed: {
     cancelActionProps() {
       return {
-        text: this.$options.translations.cancelActionLabel,
+        text: __('Close'),
         attributes: {
           category: 'secondary',
         },
@@ -97,7 +80,7 @@ export default {
     regenerateInstanceIdActionProps() {
       return this.canUserRotateToken
         ? {
-            text: this.$options.translations.instanceIdRegenerateActionLabel,
+            text: __('Regenerate instance ID'),
             attributes: {
               category: 'secondary',
               disabled: !this.canRegenerateInstanceId,
@@ -130,7 +113,7 @@ export default {
     @primary="clearState"
   >
     <template #modal-title>
-      {{ $options.translations.modalTitle }}
+      {{ s__('FeatureFlags|Configure feature flags') }}
     </template>
     <p>
       <gl-sprintf
@@ -171,14 +154,14 @@ export default {
         </template>
       </gl-sprintf>
     </gl-alert>
-    <gl-form-group :label="$options.translations.apiUrlLabelText" label-for="api-url">
+    <gl-form-group :label="s__('FeatureFlags|API URL')" label-for="api-url">
       <gl-form-input-group id="api-url" :value="unleashApiUrl" readonly type="text" name="api-url">
         <template #append>
-          <simple-copy-button :text="unleashApiUrl" :title="$options.translations.apiUrlCopyText" />
+          <simple-copy-button :text="unleashApiUrl" :title="__('Copy URL')" />
         </template>
       </gl-form-input-group>
     </gl-form-group>
-    <gl-form-group :label="$options.translations.instanceIdLabelText" label-for="instance_id">
+    <gl-form-group :label="s__('FeatureFlags|Instance ID')" label-for="instance_id">
       <gl-form-input-group>
         <gl-form-input
           id="instance_id"
@@ -195,11 +178,7 @@ export default {
         />
 
         <template #append>
-          <simple-copy-button
-            :text="instanceId"
-            :title="$options.translations.instanceIdCopyText"
-            :disabled="isRotating"
-          />
+          <simple-copy-button :text="instanceId" :title="__('Copy ID')" :disabled="isRotating" />
         </template>
       </gl-form-input-group>
     </gl-form-group>
@@ -209,10 +188,14 @@ export default {
       data-testid="rotate-error"
     >
       <gl-icon name="warning" class="gl-mr-2" />
-      <span>{{ $options.translations.instanceIdRegenerateError }}</span>
+      <span>{{ __('Unable to generate new instance ID') }}</span>
     </div>
     <gl-alert v-if="canUserRotateToken" variant="danger" class="gl-mb-5" :dismissible="false">
-      {{ $options.translations.instanceIdRegenerateText }}
+      {{
+        __(
+          'Regenerating the instance ID can break integration depending on the client you are using.',
+        )
+      }}
     </gl-alert>
     <p v-if="canUserRotateToken" data-testid="prevent-accident-text">
       <gl-sprintf

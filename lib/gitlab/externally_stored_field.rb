@@ -5,181 +5,191 @@ module Gitlab
     extend ActiveSupport::Concern
 
     included do
-      class_attribute :externally_stored_fields, default: Set.new
-      class_attribute :external_storage_uploader_class
+      include FileStoreMounter
 
-      before_save :set_file_store_from_uploader_config
-      after_commit :persist_externally_stored_fields, on: [:create, :update]
-      after_commit :remove_externally_stored_fields, on: :destroy
+      class_attribute :externally_stored_payloads, default: {}.freeze
+      class_attribute :externally_stored_field_payloads, default: {}.freeze
+
+      after_commit :store_external_payloads, on: [:create, :update]
     end
 
     class_methods do
-      def externally_stored_field(field)
-        self.externally_stored_fields |= [field.to_sym]
+      def mount_external_storage(klass)
+        if externally_stored_payloads.empty?
+          raise ArgumentError, 'no externally stored fields declared yet; mount_external_storage must come last'
+        end
 
-        # Currently strings only; expand the signature if other types are needed.
+        externally_stored_payloads.each_key do |payload|
+          mount_file_store_uploader klass, skip_store_file: true, file_field: :"#{payload}_file"
+          skip_callback :commit, :after, :"remove_#{payload}_file!"
+        end
+
+        after_commit :remove_external_payloads, on: :destroy
+      end
+
+      def externally_stored_field(field, payload: field)
+        field = field.to_sym
+        payload = payload.to_sym
+
+        fields = externally_stored_payloads.fetch(payload, Set.new) | [field]
+        self.externally_stored_payloads = externally_stored_payloads.merge(payload => fields).freeze
+        self.externally_stored_field_payloads = externally_stored_field_payloads.merge(field => payload).freeze
+
         attribute field, :string
 
-        # Rails' generated writer compares the new value against the in-memory "original" to decide
-        # whether to mark the attribute as dirty. For virtual attributes that original starts as
-        # nil, so without forcing a lazy load here, `record.content = nil` on a record with stored
-        # content would not register as a change.
+        # Without loading first, the generated writer compares against an in-memory original of
+        # nil, so clearing a field that has stored content would not register as a change.
         define_method(:"#{field}=") do |value|
-          load_externally_stored_fields
+          load_external_payload(payload)
           super(value)
         end
       end
     end
 
+    def external_payload_filename(payload)
+      "#{payload}.json"
+    end
+
+    def external_payload_stored?(payload)
+      self[:"#{payload}_file"].present?
+    end
+
     def externally_stored_field?(field_name)
-      self.class.externally_stored_fields.include?(field_name.to_sym)
+      externally_stored_field_payloads.key?(field_name.to_sym)
     end
 
     def reload(*)
-      self.external_fields_loaded = false
-
-      # The uploader caches the storage backend too, so we re-init it on next access.
-      clear_cached_uploader
+      self.loaded_external_payloads = nil
 
       super
     end
 
-    # `read_attribute` is the public API called by `[]`, while `_read_attribute` is called by AR's
-    # generated readers (e.g. `record.content`) and by internal dirty-tracking comparisons. They
-    # independently call `@attributes.fetch_value` so we must hook both to ensure lazy loading
-    # fires on every path.
+    # `[]` goes through `read_attribute` and AR's generated readers through `_read_attribute`,
+    # and the two do not call each other, so lazy loading has to hook both.
     def read_attribute(attr_name)
-      ensure_externally_stored_fields_loaded(attr_name)
+      ensure_external_payload_loaded(attr_name)
       super
     end
 
     def _read_attribute(attr_name)
-      ensure_externally_stored_fields_loaded(attr_name)
+      ensure_external_payload_loaded(attr_name)
       super
     end
 
     private
 
-    attr_accessor :external_fields_loaded
+    attr_accessor :loaded_external_payloads
 
-    def ensure_externally_stored_fields_loaded(attr_name)
-      load_externally_stored_fields if externally_stored_field?(attr_name)
+    def ensure_external_payload_loaded(attr_name)
+      payload = externally_stored_field_payloads[attr_name.to_sym]
+      load_external_payload(payload) if payload
     end
 
-    def load_externally_stored_fields
-      return if external_fields_loaded
-
-      self.external_fields_loaded = true
+    def load_external_payload(payload)
+      self.loaded_external_payloads ||= Set.new
+      return unless loaded_external_payloads.add?(payload)
       return unless persisted?
 
-      payload = read_external_payload
-      return unless payload
+      document = read_external_payload(payload)
+      return unless document
 
-      # `@attributes.write_from_database` is the same internal API that AR uses to populate
-      # attributes from query results, and is the only API with the right semantics: setting values
-      # this way records them as the "original" values, so subsequent user writes are correctly
-      # tracked as changes and round-trip writes are correctly de-tracked. If the internals change
-      # in a future AR version, spec breakages will notify us.
-      self.class.externally_stored_fields.each do |field|
+      # `write_from_database` records these as the original values, so later writes are dirty
+      # tracked against them. No public API has those semantics.
+      externally_stored_payloads.fetch(payload).each do |field|
         # rubocop:disable Gitlab/ModuleWithInstanceVariables -- interacting with AR internals
-        @attributes.write_from_database(field.to_s, payload[field.to_s])
+        @attributes.write_from_database(field.to_s, document[field.to_s])
         # rubocop:enable Gitlab/ModuleWithInstanceVariables
       end
     end
 
-    def external_storage_uploader
-      @external_storage_uploader ||= begin
-        klass = self.class.external_storage_uploader_class
-        raise "#{self.class.name} must set external_storage_uploader_class" unless klass
-
-        # Because we avoid using CarrierWave's `mount_uploader` -- it wants to store a filename
-        # in our ActiveRecord record, but our filenames are deterministic so that's wasteful --
-        # we have to manually instantiate the uploader. We pass `:file` as `mounted_as` so that
-        # `ObjectStorage::Concern`'s `store_serialization_column` resolves to `:file_store`
-        # (matching the convention used by `FileStoreMounter`), letting the uploader read its
-        # target store from our column.
-        uploader = klass.new(self, :file)
-
-        # `retrieve_from_store!` doesn't *actually* fetch anything from the store: it just sets
-        # up the CarrierWave::Storage::Whatever instance so it's ready to be used.
-        # `mount_uploader` would call this automatically if we were using it.
-        uploader.retrieve_from_store!(uploader.filename) if persisted?
-
-        uploader
-      end
+    def payload_uploader(payload)
+      public_send(:"#{payload}_file") # rubocop:disable GitlabSecurity/PublicSend -- mount_uploader reader
     end
 
-    def read_external_payload
-      # The Fog backend will fail with NoMethodError (!) if it doesn't exist.
-      return unless external_storage_uploader.file&.exists?
+    def read_external_payload(payload)
+      uploader = payload_uploader(payload)
 
-      Gitlab::Json.safe_parse(external_storage_uploader.read)
+      # The mounted uploader is nil until a payload has been stored, and the Fog backend
+      # fails with NoMethodError (!) rather than returning false when the object is missing.
+      return unless uploader&.file&.exists?
+
+      Gitlab::Json.safe_parse(uploader.read)
     rescue JSON::ParserError
       nil
     end
 
-    def build_external_payload
-      self.class.externally_stored_fields.each_with_object({}) do |field, payload|
-        payload[field.to_s] = read_attribute(field)
+    def build_external_payload(payload)
+      externally_stored_payloads.fetch(payload).each_with_object({}) do |field, document|
+        document[field.to_s] = read_attribute(field)
       end
     end
 
-    # When called with `updates:`, performs a read-merge-write against the stored payload.
-    # This path is only reachable from `ExternalStorage::Extension#save_markdown` (i.e.
-    # `refresh_markdown_cache!`), which is rare. Concurrent calls updating different fields
-    # on the same record could clobber each other; there is no locking.
-    def persist_external_payload(updates: nil)
-      payload = if updates && persisted?
-                  (read_external_payload || {}).merge(updates)
-                else
-                  build_external_payload
-                end
+    # The `updates:` path is a read-merge-write. Concurrent calls touching different fields of
+    # one payload can clobber each other; there is no locking.
+    def persist_external_payload(payload, updates: nil)
+      merging = updates && persisted?
+      # Read only to merge, which makes the comparison below free. The other path has nothing
+      # read to compare against and only runs when a field changed, so it writes unconditionally.
+      stored = read_external_payload(payload) if merging
+      document = merging ? (stored || {}).merge(updates) : build_external_payload(payload)
 
-      external_storage_uploader.store!(
-        CarrierWaveStringFile.new(Gitlab::Json.dump(payload))
-      )
-
-      # The cached uploader was built before the DB commit; its `@file` was created using
-      # whatever store was in effect at instantiation. Discard it so the next read
-      # re-instantiates against the now-current `file_store`.
-      clear_cached_uploader
+      if document.values.all?(&:blank?)
+        remove_external_payload(payload)
+      elsif !merging || document != stored
+        write_external_payload(payload, document)
+      end
     end
 
-    # Set `file_store` as part of the normal AR save so it's committed atomically with
-    # the rest of the record. The actual blob is written later in `after_commit`, so if
-    # the process crashes between the DB commit and the blob upload, `file_store` will
-    # reflect the intended storage backend even though the blob doesn't exist yet.
-    #
-    # We use the same predicate `ObjectStorage::Concern#store!` uses to decide where the
-    # blob will land (`direct_upload_to_object_store?`). Reading `object_store` from the
-    # uploader instead would defeat the point of this callback on first save, since
-    # `object_store` defaults to `LOCAL` when the column hasn't been set yet.
-    def set_file_store_from_uploader_config
-      return unless has_attribute?(:file_store)
-
-      return unless new_record? || self.class.externally_stored_fields.any? { |f| attribute_changed?(f) }
-
-      self.file_store = if self.class.external_storage_uploader_class.direct_upload_to_object_store?
-                          ObjectStorage::Store::REMOTE
-                        else
-                          ObjectStorage::Store::LOCAL
-                        end
+    def persist_external_payload_updates(updates)
+      updates
+        .group_by { |field, _| externally_stored_field_payloads.fetch(field.to_sym) }
+        .each { |payload, pairs| persist_external_payload(payload, updates: pairs.to_h) }
     end
 
-    def persist_externally_stored_fields
-      return unless self.class.externally_stored_fields.any? { |f| saved_change_to_attribute?(f) }
+    def write_external_payload(payload, document)
+      file_field = :"#{payload}_file"
+      filename = self[file_field].presence || external_payload_filename(payload)
 
-      persist_external_payload
+      # rubocop:disable GitlabSecurity/PublicSend -- mount_file_store_uploader writer and store hook
+      public_send(:"#{file_field}=", CarrierWaveStringFile.new_file(
+        file_content: Gitlab::Json.dump(document),
+        filename: filename,
+        content_type: 'application/json'
+      ))
+      public_send(:"store_#{file_field}_now!")
+      # rubocop:enable GitlabSecurity/PublicSend
+
+      update_column(file_field, payload_uploader(payload).identifier)
     end
 
-    def remove_externally_stored_fields
-      external_storage_uploader.remove!
+    def remove_external_payload(payload)
+      file_field = :"#{payload}_file"
+      return if self[file_field].blank?
+
+      # The column can name a document that was never written, and Fog raises on a missing
+      # object rather than reporting it.
+      uploader = payload_uploader(payload)
+      public_send(:"remove_#{file_field}!") if uploader&.file&.exists? # rubocop:disable GitlabSecurity/PublicSend -- mount_uploader remover
+
+      update_column(file_field, nil)
+    end
+
+    def store_external_payloads
+      externally_stored_payloads.each do |payload, fields|
+        next unless fields.any? { |field| saved_change_to_attribute?(field) }
+
+        persist_external_payload(payload)
+      end
+    end
+
+    def remove_external_payloads
+      externally_stored_payloads.each_key { |payload| remove_external_payload_on_destroy(payload) }
+    end
+
+    def remove_external_payload_on_destroy(payload)
+      public_send(:"remove_#{payload}_file!") # rubocop:disable GitlabSecurity/PublicSend -- mount_uploader remover
     rescue StandardError => e
       Gitlab::ErrorTracking.track_exception(e)
-    end
-
-    def clear_cached_uploader
-      remove_instance_variable(:@external_storage_uploader) if instance_variable_defined?(:@external_storage_uploader)
     end
   end
 end

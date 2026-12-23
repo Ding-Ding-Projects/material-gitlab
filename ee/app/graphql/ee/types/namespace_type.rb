@@ -12,7 +12,7 @@ module EE
           ::Types::GitlabSubscriptions::AddOnUserType.connection_type,
           null: true,
           description: 'Users in the namespace hierarchy that add-ons are applicable for. This only applies to ' \
-                       'root namespaces.',
+            'root namespaces.',
           resolver: ::Resolvers::GitlabSubscriptions::AddOnEligibleUsersResolver,
           experiment: { milestone: '16.5' }
 
@@ -26,7 +26,7 @@ module EE
           GraphQL::Types::Float,
           null: true,
           description: 'Total excess repository size of all projects in the root namespace in bytes. ' \
-                       'This only applies to namespaces under Project limit enforcement.',
+            'This only applies to namespaces under Project limit enforcement.',
           authorize: :read_namespace_via_membership
 
         field :total_repository_size,
@@ -39,7 +39,7 @@ module EE
           GraphQL::Types::Boolean,
           null: true,
           description: 'Includes at least one project where the repository size exceeds the limit. ' \
-                       'This only applies to namespaces under Project limit enforcement.',
+            'This only applies to namespaces under Project limit enforcement.',
           method: :contains_locked_projects?,
           authorize: :read_namespace_via_membership
 
@@ -47,28 +47,28 @@ module EE
           GraphQL::Types::Int,
           null: true,
           description: 'Number of projects in the root namespace where the repository size exceeds the limit. ' \
-                       'This only applies to namespaces under Project limit enforcement.',
+            'This only applies to namespaces under Project limit enforcement.',
           authorize: :read_namespace_via_membership
 
         field :actual_repository_size_limit,
           GraphQL::Types::Float,
           null: true,
           description: 'Size limit for repositories in the namespace in bytes. ' \
-                       'This limit only applies to namespaces under Project limit enforcement.',
+            'This limit only applies to namespaces under Project limit enforcement.',
           authorize: :read_namespace_via_membership
 
         field :actual_size_limit,
           GraphQL::Types::Float,
           null: true,
           description: 'The actual storage size limit (in bytes) based on the enforcement type ' \
-                       'of either repository or namespace. This limit is agnostic of enforcement type.',
+            'of either repository or namespace. This limit is agnostic of enforcement type.',
           authorize: :read_namespace_via_membership
 
         field :storage_size_limit,
           GraphQL::Types::Float,
           null: true,
           description: 'The storage limit (in bytes) included with the root namespace plan. ' \
-                       'This limit only applies to namespaces under namespace limit enforcement.',
+            'This limit only applies to namespaces under namespace limit enforcement.',
           authorize: :read_namespace_via_membership
 
         field :compliance_frameworks,
@@ -130,18 +130,36 @@ module EE
           description: 'Vulnerability Management Policies of the project.',
           resolver: ::Resolvers::Security::VulnerabilityManagementPolicyResolver
 
+        field :security_policy_limits,
+          ::Types::SecurityOrchestration::SecurityPolicyLimitsType,
+          calls_gitaly: true,
+          null: true,
+          complexity: 10,
+          experiment: { milestone: '19.7' },
+          description: 'Limits that apply to security policies of the group or project. ' \
+            'Returns `null` for a personal namespace, or when the user cannot read security policies ' \
+            'of the group or project. This field can be resolved for only one namespace in any single request.',
+          resolver: ::Resolvers::SecurityOrchestration::SecurityPolicyLimitsResolver do
+          extension(::Gitlab::Graphql::Limit::FieldCallCount, limit: 1)
+        end
+
         field :security_policy_project,
           ::Types::ProjectType,
           null: true,
           method: :security_policy_management_project,
           description: 'Security policy project assigned to the namespace.'
 
-        field :product_analytics_stored_events_limit,
-          ::GraphQL::Types::Int,
+        field :policy_store, ::Types::Govern::PolicyStoreType,
           null: true,
-          description: 'Number of product analytics events namespace is permitted to store per cycle.',
-          experiment: { milestone: '16.9' },
-          authorize: :update_product_analytics_settings
+          resolver: ::Resolvers::Govern::NamespacePolicyStoreResolver,
+          complexity: 10,
+          experiment: { milestone: '19.7' },
+          description: 'Policy store catalogs and policies for the group or project. ' \
+            'Returns `null` for a personal namespace, or when the policy store experiment is not active ' \
+            "for the group or the project's top-level group. " \
+            'This field can be resolved for only one namespace in any single request.' do
+          extension(::Gitlab::Graphql::Limit::FieldCallCount, limit: 1)
+        end
 
         field :remote_development_cluster_agents,
           ::Types::Clusters::AgentType.connection_type,
@@ -170,7 +188,14 @@ module EE
           null: true,
           description: 'Custom fields configured for the namespace.',
           resolver: ::Resolvers::Issuables::CustomFieldsResolver,
-          experiment: { milestone: '17.10' }
+          experiment: { milestone: '17.10' },
+          directives: granular_scope_directive(
+            permissions: :read_custom_field,
+            boundaries: [
+              { boundary: :project, boundary_type: :project },
+              { boundary: :itself, boundary_type: :group }
+            ]
+          )
 
         field :lifecycles, ::Types::WorkItems::LifecycleType.connection_type,
           null: true,
@@ -190,7 +215,14 @@ module EE
           null: true,
           description: 'Statuses of work items available to the namespace.',
           experiment: { milestone: '18.1' },
-          resolver: ::Resolvers::WorkItems::StatusesResolver
+          resolver: ::Resolvers::WorkItems::StatusesResolver,
+          directives: granular_scope_directive(
+            permissions: :read_work_item,
+            boundaries: [
+              { boundary: :project, boundary_type: :project },
+              { boundary: :itself, boundary_type: :group }
+            ]
+          )
 
         field :lifecycle_templates, [::Types::WorkItems::LifecycleType],
           null: true,
@@ -212,14 +244,6 @@ module EE
           scopes: [:api, :read_api, :ai_workflows],
           experiment: { milestone: '18.8' },
           description: 'AI settings for the namespace.'
-
-        field :targeted_messages,
-          [::Types::Notifications::TargetedMessageType],
-          null: true,
-          description: 'Targeted messages for the namespace.',
-          resolver: ::Resolvers::Notifications::TargetedMessageResolver,
-          skip_type_authorization: :read_namespace,
-          experiment: { milestone: '18.7' }
 
         field :licensed_feature_availability,
           ::Types::GitlabSubscriptions::LicensedFeatureAvailabilityType,
@@ -245,12 +269,12 @@ module EE
           experiment: { milestone: '19.0' },
           description: 'Work item settings for the namespace.'
 
-        def product_analytics_stored_events_limit
-          object.root_ancestor.product_analytics_stored_events_limit
+        def additional_purchased_storage_size
+          object.actual_additional_purchased_storage_size.megabytes
         end
 
-        def additional_purchased_storage_size
-          object.additional_purchased_storage_size.megabytes
+        def total_repository_size_excess
+          object.actual_repository_size_excess
         end
 
         def storage_size_limit

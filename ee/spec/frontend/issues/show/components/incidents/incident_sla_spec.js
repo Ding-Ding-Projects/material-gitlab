@@ -28,31 +28,43 @@ describe('Incident SLA', () => {
 
   const findSLA = () => wrapper.findComponent(ServiceLevelAgreement);
 
-  it('renders a blank component when there is no data', () => {
-    mountComponent({
-      data() {
-        return { hasData: false };
-      },
+  describe('when there is no data', () => {
+    beforeEach(() => {
+      mountComponent({
+        data() {
+          return { hasData: false };
+        },
+      });
     });
 
-    expect(wrapper.isVisible()).toBe(false);
+    it('renders a blank component', () => {
+      expect(wrapper.isVisible()).toBe(false);
+    });
   });
 
-  it('renders a blank component when feature is not available', () => {
-    mountComponent({
-      provide: {
-        ...defaultProvide,
-        slaFeatureAvailable: false,
-      },
+  describe('when feature is not available', () => {
+    beforeEach(() => {
+      mountComponent({
+        provide: {
+          ...defaultProvide,
+          slaFeatureAvailable: false,
+        },
+      });
     });
 
-    expect(wrapper.isVisible()).toBe(false);
+    it('renders a blank component', () => {
+      expect(wrapper.isVisible()).toBe(false);
+    });
   });
 
-  it('renders an incident SLA when sla is present and feature is available', () => {
-    mountComponent();
+  describe('when sla is present and feature is available', () => {
+    beforeEach(() => {
+      mountComponent();
+    });
 
-    expect(wrapper.isVisible()).toBe(true);
-    expect(findSLA().attributes('sladueat')).toBe(mockSlaDueAt);
+    it('renders an incident SLA', () => {
+      expect(wrapper.isVisible()).toBe(true);
+      expect(findSLA().attributes('sladueat')).toBe(mockSlaDueAt);
+    });
   });
 });

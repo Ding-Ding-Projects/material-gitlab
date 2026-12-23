@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Learn how to run your CI/CD jobs in Docker containers hosted on dedicated CI/CD build servers or your local machine.
 title: Run your CI/CD jobs in Docker containers
 ---
@@ -63,7 +63,7 @@ uses to run CI/CD jobs.
 
 By default, the executor pulls images from [Docker Hub](https://hub.docker.com/).
 However, you can configure the registry location in the `gitlab-runner/config.toml` file.
-For example, you can set the [Docker pull policy](https://docs.gitlab.com/runner/executors/docker/#how-pull-policies-work)
+For example, you can set the [Docker pull policy](https://docs.gitlab.com/runner/executors/docker/#configure-how-runners-pull-images)
 to use local images.
 
 For more information about images and Docker Hub, see
@@ -140,6 +140,9 @@ When a CI job runs in a Docker container, the `before_script`, `script`, and `af
 
 ### Override the entrypoint of an image
 
+These instructions apply to the Docker executor.
+For the Kubernetes executor, see [container entrypoint behavior](https://docs.gitlab.com/runner/executors/kubernetes/#container-entrypoint-known-issues).
+
 Before explaining the available entrypoint override methods, let's describe
 how the runner starts. It uses a Docker image for the containers used in the
 CI/CD jobs:
@@ -157,7 +160,7 @@ CI/CD jobs:
 To override the [entrypoint](https://docs.gitlab.com/runner/executors/docker/#configure-a-docker-entrypoint) of a Docker image,
 in the `.gitlab-ci.yml` file:
 
-- For Docker 17.06 and later, set `entrypoint` to an empty value.
+- For Docker 17.06 and later, set `entrypoint` to `[""]`, an array containing an empty string.
 - For Docker 17.03 and earlier, set `entrypoint` to
   `/bin/sh -c`, `/bin/bash -c`, or an equivalent shell available in the image.
 
@@ -199,9 +202,9 @@ image:
 
 In the `config.toml` file, you can define:
 
-- In the [`[runners.docker]`](https://docs.gitlab.com/runner/configuration/advanced-configuration#the-runnersdocker-section) section,
+- In the [`[runners.docker]`](https://docs.gitlab.com/runner/configuration/advanced-configuration/#the-runnersdocker-section) section,
   the container image used to run CI/CD jobs
-- In the [`[[runners.docker.services]]`](https://docs.gitlab.com/runner/configuration/advanced-configuration#the-runnersdockerservices-section) section,
+- In the [`[[runners.docker.services]]`](https://docs.gitlab.com/runner/configuration/advanced-configuration/#the-runnersdockerservices-section) section,
   the [services](../services/_index.md) container
 
 ```toml
@@ -406,9 +409,9 @@ To configure a Credentials Store:
      `${GITLAB_RUNNER_HOME}/.docker/config.json`. GitLab Runner reads this configuration file
      and uses the needed helper for this specific repository.
 
-`credsStore` is used to access **all** the registries.
+`credsStore` is used to access all the registries.
 If you use both images from a private registry and public images from Docker Hub,
-pulling from Docker Hub fails. The Docker daemon tries to use the same credentials for **all** the registries.
+pulling from Docker Hub fails. The Docker daemon tries to use the same credentials for all the registries.
 
 ### Use Credential Helpers
 
@@ -567,4 +570,4 @@ and manual credential management.
            - Dockerfile
    ```
 
-1. [Register the runner](https://docs.gitlab.com/runner/register/#docker).
+1. [Register the runner](https://docs.gitlab.com/runner/register/#register-with-a-runner-authentication-token).

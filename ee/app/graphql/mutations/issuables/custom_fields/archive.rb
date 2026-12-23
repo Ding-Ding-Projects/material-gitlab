@@ -6,7 +6,9 @@ module Mutations
       class Archive < BaseMutation
         graphql_name 'CustomFieldArchive'
 
-        authorize :admin_custom_field
+        authorize :archive_custom_field
+        authorize_granular_token permissions: :archive_custom_field, boundary_argument: :id,
+          boundary: :namespace, boundary_type: :group
 
         field :custom_field, Types::Issuables::CustomFieldType,
           null: true,

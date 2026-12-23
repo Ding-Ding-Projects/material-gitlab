@@ -75,7 +75,7 @@ RSpec.describe Gitlab::Auth::Smartcard::LdapCertificate, feature_category: :syst
       described_class.new(ldap_provider, certificate_header, organization).find_or_create_user
     end
 
-    context 'user not found on ldap server' do
+    context 'when user is not found on ldap server' do
       before do
         allow(ldap_connection).to receive(:search).and_return([])
       end
@@ -83,7 +83,7 @@ RSpec.describe Gitlab::Auth::Smartcard::LdapCertificate, feature_category: :syst
       it { is_expected.to be_nil }
     end
 
-    context 'user and smartcard ldap certificate already exists' do
+    context 'when user and smartcard ldap certificate already exist' do
       let(:user) { create(:user) }
 
       before do
@@ -101,7 +101,7 @@ RSpec.describe Gitlab::Auth::Smartcard::LdapCertificate, feature_category: :syst
       end
     end
 
-    context 'user exists but it is using a new ldap certificate' do
+    context 'when user exists but is using a new ldap certificate' do
       let(:ldap_person_email) { user.email }
 
       let_it_be(:user) { create(:user) }
@@ -114,7 +114,7 @@ RSpec.describe Gitlab::Auth::Smartcard::LdapCertificate, feature_category: :syst
         expect { find_or_create_user }.to change { user.identities.count }.by(1)
       end
 
-      context 'user already has a different ldap certificate identity' do
+      context 'when user already has a different ldap certificate identity' do
         before do
           create(:identity, { provider: 'ldapmain',
                               extern_uid: 'old_subject_ldap_dn',
@@ -131,11 +131,11 @@ RSpec.describe Gitlab::Auth::Smartcard::LdapCertificate, feature_category: :syst
       end
     end
 
-    context 'user does not exist' do
+    context 'when user does not exist' do
       let(:user) { create(:user) }
 
       shared_examples_for 'creates user' do
-        it do
+        it 'creates a new user' do
           expect { find_or_create_user }.to change { User.count }.from(0).to(1)
         end
       end
@@ -225,7 +225,7 @@ RSpec.describe Gitlab::Auth::Smartcard::LdapCertificate, feature_category: :syst
           end
 
           with_them do
-            it do
+            it 'searches the certificate field for the value in that format and creates the user' do
               stub_ldap_config(
                 active_directory: true,
                 smartcard_ad_cert_field: smartcard_ad_cert_field,
@@ -243,6 +243,25 @@ RSpec.describe Gitlab::Auth::Smartcard::LdapCertificate, feature_category: :syst
           end
         end
         # rubocop:enable RSpec/MultipleMemoizedHelpers
+
+        context 'when the certificate subject contains LDAP filter metacharacters' do
+          let(:smartcard_ad_cert_format) { 'principal_name' }
+          let(:subject_ldap_dn_string_raw) { 'CN=*/OU=authority_department/O=authority_name' }
+          let(:alt_security_id) { "X509:<PN>#{subject_ldap_dn_string_raw}" }
+
+          it 'escapes the subject before the LDAP search' do
+            find_or_create_user
+
+            expect(ldap_connection).to have_received(:search).with(
+              a_hash_including(
+                filter: Net::LDAP::Filter.eq(smartcard_ad_cert_field, Net::LDAP::Filter.escape(alt_security_id))
+              )
+            ).at_least(:once)
+            expect(ldap_connection).not_to have_received(:search).with(
+              a_hash_including(filter: Net::LDAP::Filter.eq(smartcard_ad_cert_field, alt_security_id))
+            )
+          end
+        end
 
         context 'with unknown cert format' do
           let(:smartcard_ad_cert_format) { 'not a real format' }
@@ -327,8 +346,8 @@ RSpec.describe Gitlab::Auth::Smartcard::LdapCertificate, feature_category: :syst
         find_or_create_user
       end
 
-      context 'username generation' do
-        context 'uses LDAP uid' do
+      context 'for username generation' do
+        context 'when using LDAP uid' do
           it 'creates user with correct username' do
             find_or_create_user
 
@@ -337,7 +356,7 @@ RSpec.describe Gitlab::Auth::Smartcard::LdapCertificate, feature_category: :syst
           end
         end
 
-        context 'avoids conflicting namespaces' do
+        context 'when avoiding conflicting namespaces' do
           let!(:existing_user) { create(:user, username: 'johndoe') }
 
           it 'creates user with correct username' do

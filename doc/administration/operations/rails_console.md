@@ -1,7 +1,7 @@
 ---
-stage: GitLab Delivery
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Rails console
 description: Interact with your GitLab instance from the command line.
 ---
@@ -63,11 +63,8 @@ sudo -u git -H bundle exec rails console -e production
 {{< tab title="Helm chart (Kubernetes)" >}}
 
 ```shell
-# find the pod
-kubectl get pods --namespace <namespace> -lapp=toolbox
-
-# open the Rails console
-kubectl exec -it -c toolbox <toolbox-pod-name> -- gitlab-rails console
+namespace=<namespace>
+kubectl exec -it --namespace "$namespace" -c toolbox "$(kubectl get pods --namespace "$namespace" -lapp=toolbox -o jsonpath='{.items[0].metadata.name}')" -- gitlab-rails console
 ```
 
 {{< /tab >}}
@@ -312,7 +309,7 @@ user = User.find(1)
 
 Which would return:
 
-```ruby
+```plaintext
 D, [2020-03-05T16:46:25.571238 #910] DEBUG -- :   User Load (1.8ms)  SELECT "users".* FROM "users" WHERE "users"."id" = 1 LIMIT 1
 => #<User id:1 @root>
 ```
@@ -344,7 +341,7 @@ user = User.find_by(username: 'root')
 
 Which would return:
 
-```ruby
+```plaintext
 D, [2020-03-05T17:03:24.696493 #910] DEBUG -- :   User Load (2.1ms)  SELECT "users".* FROM "users" WHERE "users"."username" = 'root' LIMIT 1
 => #<User id:1 @root>
 ```
@@ -370,7 +367,7 @@ users = User.where.not(admin: true)
 
 Which would return:
 
-```ruby
+```plaintext
 D, [2020-03-05T17:11:16.845387 #910] DEBUG -- :   User Load (2.8ms)  SELECT "users".* FROM "users" WHERE "users"."admin" != TRUE LIMIT 11
 => #<ActiveRecord::Relation [#<User id:3 @support-bot>, #<User id:7 @alert-bot>, #<User id:5 @carrie>, #<User id:4 @bernice>, #<User id:2 @anne>]>
 ```
@@ -391,7 +388,7 @@ users.where(username: 'support-bot').username
 
 Which would return:
 
-```ruby
+```plaintext
 Traceback (most recent call last):
         1: from (irb):37
 D, [2020-03-05T17:18:25.637607 #910] DEBUG -- :   User Load (1.6ms)  SELECT "users".* FROM "users" WHERE "users"."admin" != TRUE AND "users"."username" = 'support-bot' LIMIT 11
@@ -408,7 +405,7 @@ users.where(username: 'support-bot').first.username
 
 We now get the result we wanted:
 
-```ruby
+```plaintext
 D, [2020-03-05T17:18:30.406047 #910] DEBUG -- :   User Load (2.6ms)  SELECT "users".* FROM "users" WHERE "users"."admin" != TRUE AND "users"."username" = 'support-bot' ORDER BY "users"."id" ASC LIMIT 1
 => "support-bot"
 ```
@@ -445,7 +442,7 @@ user.save
 
 Which would return:
 
-```ruby
+```plaintext
 Enqueued ActionMailer::MailDeliveryJob (Job ID: 05915c4e-c849-4e14-80bb-696d5ae22065) to Sidekiq(mailers) with arguments: "DeviseMailer", "password_change", "deliver_now", #<GlobalID:0x00007f42d8ccebe8 @uri=#<URI::GID gid://gitlab/User/1>>
 => true
 ```
@@ -458,7 +455,7 @@ a background job to deliver an email notification. This is an example of an
 [Active Record callback](https://guides.rubyonrails.org/active_record_callbacks.html)
 -- code which is designated to run in response to events in the Active Record
 object lifecycle. This is also why using the Rails console is preferred when
-direct changes to data is necessary as changes made via direct database queries
+direct changes to data are necessary as changes made via direct database queries
 do not trigger these callbacks.
 
 It's also possible to update attributes in a single line:
@@ -492,7 +489,7 @@ user.save!
 
 This should return:
 
-```ruby
+```plaintext
 Traceback (most recent call last):
         1: from (irb):64
 ActiveRecord::RecordInvalid (Validation failed: Password confirmation doesn't match Password)
@@ -619,7 +616,7 @@ user.block!
 
 Which would return:
 
-```ruby
+```plaintext
 Traceback (most recent call last):
         1: from (irb):87
 StateMachines::InvalidTransition (Cannot transition state via :block from :active (Reason(s): Password confirmation doesn't match Password))

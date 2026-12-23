@@ -9,8 +9,10 @@ RSpec.describe Security::ScanExecutionPolicy::Config, feature_category: :securit
     create(:security_orchestration_policy_configuration, security_policy_management_project: security_policy_project)
   end
 
+  let_it_be(:project) { create(:project) }
+
   let(:config) { described_class.new(**params) }
-  let(:params) { { policy: policy, configuration: security_orchestration_policy_configuration } }
+  let(:params) { { policy: policy, project: project, configuration: security_orchestration_policy_configuration } }
 
   describe '#actions' do
     subject(:actions) { config.actions }
@@ -25,14 +27,43 @@ RSpec.describe Security::ScanExecutionPolicy::Config, feature_category: :securit
       }
     end
 
+    context 'when scan type has no preconfigured restricted variables and action has no custom variables' do
+      let(:policy_actions) { [{ scan: 'container_scanning' }] }
+
+      it 'returns metadata with variables_override allowing all overrides' do
+        expect(actions).to match_array([{
+          scan: 'container_scanning',
+          metadata: expected_base_metadata.merge(
+            variables_override: { allowed: true }
+          )
+        }])
+      end
+    end
+
+    context 'when action has no scan type' do
+      let(:policy_actions) { [{ variables: { 'SAST_DISABLED' => 'false' } }] }
+
+      it 'lists only custom variable keys as exceptions' do
+        expect(actions).to match_array([{
+          variables: { 'SAST_DISABLED' => 'false' },
+          metadata: expected_base_metadata.merge(
+            variables_override: { allowed: true, exceptions: ['SAST_DISABLED'] }
+          )
+        }])
+      end
+    end
+
     context 'when action has no custom variables' do
       let(:policy_actions) { [{ scan: 'secret_detection' }] }
 
-      it 'returns metadata with variables_override allowing all overrides' do
-        expect(actions).to eq([{
+      it 'denylists the scan type preconfigured restricted variables' do
+        expect(actions).to match_array([{
           scan: 'secret_detection',
           metadata: expected_base_metadata.merge(
-            variables_override: { allowed: true }
+            variables_override: {
+              allowed: true,
+              exceptions: %w[SECRET_DETECTION_HISTORIC_SCAN SECRET_DETECTION_EXCLUDED_PATHS]
+            }
           )
         }])
       end
@@ -41,12 +72,18 @@ RSpec.describe Security::ScanExecutionPolicy::Config, feature_category: :securit
     context 'when action defines custom variables' do
       let(:policy_actions) { [{ scan: 'sast', variables: { 'SAST_DISABLED' => 'false' } }] }
 
-      it 'returns metadata with variables_override listing variable keys as exceptions' do
-        expect(actions).to eq([{
+      it 'lists custom variable keys as exceptions alongside preconfigured restricted variables' do
+        expect(actions).to match_array([{
           scan: 'sast',
           variables: { 'SAST_DISABLED' => 'false' },
           metadata: expected_base_metadata.merge(
-            variables_override: { allowed: true, exceptions: ['SAST_DISABLED'] }
+            variables_override: {
+              allowed: true,
+              exceptions: %w[
+                DEFAULT_SAST_EXCLUDED_PATHS SAST_EXCLUDED_PATHS SAST_EXCLUDED_ANALYZERS
+                ADVANCED_SAST_PARTIAL_SCAN SAST_DISABLED
+              ]
+            }
           )
         }])
       end
@@ -57,12 +94,15 @@ RSpec.describe Security::ScanExecutionPolicy::Config, feature_category: :securit
         [{ scan: 'dependency_scanning', variables: { 'DS_EXCLUDED_PATHS' => 'vendor', 'DS_MAX_DEPTH' => '2' } }]
       end
 
-      it 'includes all variable keys as exceptions' do
-        expect(actions).to eq([{
+      it 'includes all variable keys as exceptions without duplicating preconfigured ones' do
+        expect(actions).to match_array([{
           scan: 'dependency_scanning',
           variables: { 'DS_EXCLUDED_PATHS' => 'vendor', 'DS_MAX_DEPTH' => '2' },
           metadata: expected_base_metadata.merge(
-            variables_override: { allowed: true, exceptions: %w[DS_EXCLUDED_PATHS DS_MAX_DEPTH] }
+            variables_override: {
+              allowed: true,
+              exceptions: %w[DS_EXCLUDED_PATHS DS_EXCLUDED_ANALYZERS DS_MAX_DEPTH]
+            }
           )
         }])
       end
@@ -77,18 +117,27 @@ RSpec.describe Security::ScanExecutionPolicy::Config, feature_category: :securit
       end
 
       it 'builds independent metadata for each action' do
-        expect(actions).to eq([
+        expect(actions).to match_array([
           {
             scan: 'sast',
             variables: { 'SAST_DISABLED' => 'false' },
             metadata: expected_base_metadata.merge(
-              variables_override: { allowed: true, exceptions: ['SAST_DISABLED'] }
+              variables_override: {
+                allowed: true,
+                exceptions: %w[
+                  DEFAULT_SAST_EXCLUDED_PATHS SAST_EXCLUDED_PATHS SAST_EXCLUDED_ANALYZERS
+                  ADVANCED_SAST_PARTIAL_SCAN SAST_DISABLED
+                ]
+              }
             )
           },
           {
             scan: 'secret_detection',
             metadata: expected_base_metadata.merge(
-              variables_override: { allowed: true }
+              variables_override: {
+                allowed: true,
+                exceptions: %w[SECRET_DETECTION_HISTORIC_SCAN SECRET_DETECTION_EXCLUDED_PATHS]
+              }
             )
           }
         ])
@@ -96,16 +145,22 @@ RSpec.describe Security::ScanExecutionPolicy::Config, feature_category: :securit
     end
 
     context 'when configuration is nil' do
-      let(:params) { { policy: policy, configuration: nil } }
+      let(:params) { { policy: policy, project: project, configuration: nil } }
       let(:policy_actions) { [{ scan: 'sast', variables: { 'SAST_DISABLED' => 'false' } }] }
 
       it 'returns metadata with only name and variables_override' do
-        expect(actions).to eq([{
+        expect(actions).to match_array([{
           scan: 'sast',
           variables: { 'SAST_DISABLED' => 'false' },
           metadata: {
             name: 'Policy name',
-            variables_override: { allowed: true, exceptions: ['SAST_DISABLED'] }
+            variables_override: {
+              allowed: true,
+              exceptions: %w[
+                DEFAULT_SAST_EXCLUDED_PATHS SAST_EXCLUDED_PATHS SAST_EXCLUDED_ANALYZERS
+                ADVANCED_SAST_PARTIAL_SCAN SAST_DISABLED
+              ]
+            }
           }
         }])
       end

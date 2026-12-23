@@ -100,7 +100,7 @@ export const corpuses = [
   },
 ];
 
-export const generateCorpusesList = (quantity = pageSize) =>
+const generateCorpusesList = (quantity = pageSize) =>
   [...Array(quantity).keys()].map((index) => ({
     id: `gid://gitlab/AppSec::Fuzzing::Coverage::Corpus/${index + 1}`,
     package: {

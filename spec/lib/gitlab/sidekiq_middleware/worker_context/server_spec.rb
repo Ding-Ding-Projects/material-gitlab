@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::SidekiqMiddleware::WorkerContext::Server do
+RSpec.describe Gitlab::SidekiqMiddleware::WorkerContext::Server, feature_category: :scalability do
   let(:test_worker) do
     Class.new do
       def self.name
@@ -17,7 +17,7 @@ RSpec.describe Gitlab::SidekiqMiddleware::WorkerContext::Server do
       feature_category :foo
       worker_context user: nil
 
-      def perform(identifier, *args)
+      def perform(identifier, *_args)
         self.class.contexts.merge!(identifier => Gitlab::ApplicationContext.current)
       end
     end

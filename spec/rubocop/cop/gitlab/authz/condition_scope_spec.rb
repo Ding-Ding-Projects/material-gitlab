@@ -202,6 +202,30 @@ RSpec.describe RuboCop::Cop::Gitlab::Authz::ConditionScope, feature_category: :s
       RUBY
     end
 
+    it 'keeps the with_options scope across with_score and desc' do
+      expect_offense(<<~RUBY)
+        class ExamplePolicy
+          with_options scope: :subject, score: 0
+                              ^^^^^^^^ Scope `subject` caches per-subject but `@user` was referenced. This causes cache bugs. Remove the scope or the disallowed references. See https://docs.gitlab.com/development/policies/#scope
+
+          with_score 0
+          desc 'User owns the record'
+          condition(:is_owner) { @user && @subject.owner_id == @user.id }
+        end
+      RUBY
+    end
+
+    it 'keeps the with_options scope across a with_options call without a scope' do
+      expect_offense(<<~RUBY)
+        class ExamplePolicy
+          with_options scope: :subject
+                              ^^^^^^^^ Scope `subject` caches per-subject but `@user` was referenced. This causes cache bugs. Remove the scope or the disallowed references. See https://docs.gitlab.com/development/policies/#scope
+          with_options score: 0
+          condition(:is_owner) { @user && @subject.owner_id == @user.id }
+        end
+      RUBY
+    end
+
     it 'applies with_options only to the immediately following condition' do
       expect_no_offenses(<<~RUBY)
         class ExamplePolicy
@@ -345,6 +369,44 @@ RSpec.describe RuboCop::Cop::Gitlab::Authz::ConditionScope, feature_category: :s
 
           with_scope :subject
           condition(:open) { project.open? }
+        end
+      RUBY
+    end
+  end
+
+  context 'when alias is defined in a parent class in a domain' do
+    let(:parent_path) { 'domains/cd/ee/app/policies/cd/base_policy.rb' }
+
+    before do
+      parent_processed_source = RuboCop::ProcessedSource.new(
+        <<~RUBY,
+          module Cd
+            class BasePolicy
+              alias_method :project, :subject
+            end
+          end
+        RUBY
+        RUBY_VERSION.to_f,
+        parent_path
+      )
+
+      allow(Dir).to receive(:pwd).and_return('/project')
+      allow(Dir).to receive(:[]).and_call_original
+      allow(Dir).to receive(:[]).with('domains/*/{,ee/}app/policies').and_return(['domains/cd/ee/app/policies'])
+      allow(File).to receive(:exist?).and_call_original
+      allow(File).to receive(:exist?).with("/project/#{parent_path}").and_return(true)
+      allow(RuboCop::ProcessedSource).to receive(:from_file)
+        .with("/project/#{parent_path}", RUBY_VERSION.to_f)
+        .and_return(parent_processed_source)
+    end
+
+    it 'respects subject alias from a parent policy in a domain' do
+      expect_no_offenses(<<~RUBY)
+        module Cd
+          class ApplicationPolicy < Cd::BasePolicy
+            with_scope :subject
+            condition(:open) { project.open? }
+          end
         end
       RUBY
     end

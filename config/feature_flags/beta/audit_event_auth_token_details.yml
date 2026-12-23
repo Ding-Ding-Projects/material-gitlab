@@ -1,0 +1,11 @@
+---
+name: audit_event_auth_token_details
+description: Record the ID and type of the access token that authenticated a request
+  in the details of the audit events the request creates
+feature_issue_url: https://gitlab.com/gitlab-org/gitlab/-/issues/458125
+introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/278025
+rollout_issue_url: https://gitlab.com/gitlab-org/gitlab/-/issues/647984
+milestone: '19.8'
+group: group::compliance
+type: beta
+default_enabled: false

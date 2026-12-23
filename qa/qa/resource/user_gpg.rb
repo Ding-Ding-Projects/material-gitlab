@@ -18,7 +18,7 @@ module QA
         if error.message.include? 'has already been taken'
           self
         else
-          raise ResourceFabricationFailedError error
+          raise
         end
       end
 

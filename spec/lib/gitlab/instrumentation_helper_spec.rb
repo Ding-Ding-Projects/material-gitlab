@@ -92,6 +92,115 @@ RSpec.describe Gitlab::InstrumentationHelper, :clean_gitlab_redis_repository_cac
       end
     end
 
+    context 'when OpenBao calls are made' do
+      it 'adds the call count and duration to the payload' do
+        Gitlab::Instrumentation::Openbao.add_call(
+          duration: 0.25, path: 'sys/mounts/some_mount', method: :post, outcome: :success
+        )
+
+        subject
+
+        expect(payload[:openbao_calls]).to eq(1)
+        expect(payload[:openbao_duration_s]).to eq(0.25)
+      end
+    end
+
+    context 'when no OpenBao calls are made' do
+      it 'does not add the keys to the payload' do
+        subject
+
+        expect(payload).not_to have_key(:openbao_calls)
+        expect(payload).not_to have_key(:openbao_duration_s)
+      end
+    end
+
+    context 'when ClickHouse queries are made' do
+      let(:subscriber) { Gitlab::Metrics::Subscribers::ClickHouse.new }
+
+      def click_house_event(duration_ms, statistics)
+        instance_double(ActiveSupport::Notifications::Event, duration: duration_ms, payload: { statistics: statistics })
+      end
+
+      it 'adds the query count, rows, bytes and duration to the payload' do
+        allow(ClickHouse::ReadOnlyMarker).to receive(:active?).and_return(true, false)
+
+        subscriber.sql(click_house_event(200.0, { elapsed: 0.1, rows_read: 500, bytes_read: 8192 }))
+        subscriber.sql(click_house_event(50.0, nil))
+
+        subject
+
+        expect(payload[:clickhouse_queries_count]).to eq(2)
+        expect(payload[:clickhouse_rows_read]).to eq(500)
+        expect(payload[:clickhouse_bytes_read]).to eq(8192)
+        expect(payload[:clickhouse_duration_s]).to eq(0.25)
+        expect(payload[:clickhouse_read_duration_s]).to eq(0.2)
+        expect(payload[:clickhouse_execute_duration_s]).to eq(0.05)
+      end
+    end
+
+    context 'when no ClickHouse queries are made' do
+      it 'does not add the keys to the payload' do
+        subject
+
+        expect(payload).not_to have_key(:clickhouse_queries_count)
+        expect(payload).not_to have_key(:clickhouse_rows_read)
+        expect(payload).not_to have_key(:clickhouse_bytes_read)
+        expect(payload).not_to have_key(:clickhouse_duration_s)
+        expect(payload).not_to have_key(:clickhouse_read_duration_s)
+        expect(payload).not_to have_key(:clickhouse_execute_duration_s)
+      end
+    end
+
+    context 'when Topology Service calls are made' do
+      it 'adds the call count, duration, and BeginUpdate records to the payload' do
+        Gitlab::Instrumentation::TopologyService.add_call(
+          request: Gitlab::Cells::TopologyService::Claims::V1::BeginUpdateRequest.new(
+            create_records: [Gitlab::Cells::TopologyService::Claims::V1::Metadata.new]
+          ),
+          duration: 0.25
+        )
+
+        subject
+
+        expect(payload).to include(
+          topology_service_calls: 1,
+          topology_service_duration_s: 0.25,
+          topology_service_begin_update_calls: 1,
+          topology_service_begin_update_duration_s: 0.25,
+          topology_service_begin_update_create_records: 1,
+          topology_service_begin_update_destroy_records: 0
+        )
+      end
+    end
+
+    context 'when no Topology Service calls are made' do
+      it 'does not add the keys to the payload' do
+        subject
+
+        expect(payload).not_to have_key(:topology_service_calls)
+        expect(payload).not_to have_key(:topology_service_duration_s)
+      end
+    end
+
+    context 'when IAM service calls are made' do
+      it 'adds the call count and duration to the payload' do
+        Gitlab::Instrumentation::IamService.add_call(duration: 0.25)
+
+        subject
+
+        expect(payload).to include(iam_service_calls: 1, iam_service_duration_s: 0.25)
+      end
+    end
+
+    context 'when no IAM service calls are made' do
+      it 'does not add the keys to the payload' do
+        subject
+
+        expect(payload).not_to have_key(:iam_service_calls)
+        expect(payload).not_to have_key(:iam_service_duration_s)
+      end
+    end
+
     context 'when LDAP requests are made' do
       let(:provider) { 'ldapmain' }
       let(:adapter) { Gitlab::Auth::Ldap::Adapter.new(provider) }
@@ -170,6 +279,41 @@ RSpec.describe Gitlab::InstrumentationHelper, :clean_gitlab_redis_repository_cac
           subject
 
           expect(payload[:rate_limiting_gates]).to contain_exactly(:foo, :bar)
+        end
+      end
+    end
+
+    context 'rate limit state' do
+      let(:rule) do
+        Labkit::RateLimit::Rule.new(
+          name: 'unauthenticated_web', limit: 100, period: 60, characteristics: [:ip]
+        )
+      end
+
+      let(:info) do
+        Labkit::RateLimit::Result::Info.new(
+          resolved_limit: 100, resolved_period: 60, count: 101, remaining: 0, reset_at: Time.current
+        )
+      end
+
+      context 'when no limiter reported a rule' do
+        it 'logs no field' do
+          subject
+
+          expect(payload).not_to have_key(:rate_limit_state)
+        end
+      end
+
+      context 'when a limiter reported a rule' do
+        it 'logs the limiter, the rule and its result' do
+          evaluation = Labkit::RateLimit::Result::Evaluation.new(rule: rule, exceeded: true, info: info)
+          Gitlab::Instrumentation::RateLimitState.track(
+            'rack_request' => Labkit::RateLimit::Result.new.add_evaluation(evaluation)
+          )
+
+          subject
+
+          expect(payload[:rate_limit_state]).to eq(['rack_request:unauthenticated_web:block'])
         end
       end
     end
@@ -291,6 +435,22 @@ RSpec.describe Gitlab::InstrumentationHelper, :clean_gitlab_redis_repository_cac
       end
     end
 
+    describe 'the Elasticsearch fallback reason' do
+      it 'is added when a finder declined' do
+        Gitlab::Instrumentation::GlobalSearchApi.set_fallback_reason(:no_hits)
+
+        subject
+
+        expect(payload).to include({ 'meta.search.fallback_reason' => :no_hits })
+      end
+
+      it 'is omitted when no finder declined' do
+        subject
+
+        expect(payload).not_to include('meta.search.fallback_reason')
+      end
+    end
+
     context 'when an excluside lock is made' do
       before do
         Gitlab::SafeRequestStore[:exclusive_lock_requested_count] = 1
@@ -323,6 +483,34 @@ RSpec.describe Gitlab::InstrumentationHelper, :clean_gitlab_redis_repository_cac
       end
     end
 
+    context 'when permission checks were measured' do
+      before do
+        Gitlab::Instrumentation::Authz.measure { nil }
+      end
+
+      it 'adds permission check data' do
+        subject
+
+        expect(payload).to include(
+          authz_call_count: 1,
+          authz_duration_s: be_a(Float),
+          authz_db_count: 0,
+          authz_db_cached_count: 0,
+          authz_db_duration_s: 0.0
+        )
+      end
+    end
+
+    context 'when no permission checks were measured' do
+      it 'does not add permission check data' do
+        subject
+
+        expect(payload.keys).not_to include(
+          :authz_call_count, :authz_duration_s, :authz_db_count, :authz_db_cached_count, :authz_db_duration_s
+        )
+      end
+    end
+
     context 'for middleware path traversal check' do
       let(:duration) { 0.123456789 }
       let(:expected_logged_duration) { 0.123457 }
@@ -348,54 +536,51 @@ RSpec.describe Gitlab::InstrumentationHelper, :clean_gitlab_redis_repository_cac
       end
     end
 
-    context 'when GVL timers are enabled' do
+    context 'when the GVL timer is enabled' do
       before do
         allow(GVLTools::LocalTimer).to receive(:monotonic_time).and_return(1_000_000_000, 2_500_000_000)
-        allow(GVLTools::GlobalTimer).to receive(:monotonic_time).and_return(3_000_000_000, 5_000_000_000)
         allow(GVLTools::LocalTimer).to receive(:enabled?).and_return(true)
-        allow(GVLTools::GlobalTimer).to receive(:enabled?).and_return(true)
         described_class.init_instrumentation_data
       end
 
-      it 'adds GVL data to payload' do
+      it 'adds the thread GVL wait time to the payload' do
         subject
 
         expect(payload[:gvl_thread_wait_s]).to eq(1.5)
-        expect(payload[:gvl_process_wait_s]).to eq(2.0)
+      end
+
+      it 'does not add a process-wide GVL wait time, which is not attributable to one unit of work' do
+        subject
+
+        expect(payload).not_to include(:gvl_process_wait_s)
       end
     end
 
-    context 'when GVL timers are not enabled' do
+    context 'when the GVL timer is not enabled' do
       before do
         allow(GVLTools::LocalTimer).to receive(:enabled?).and_return(false)
-        allow(GVLTools::GlobalTimer).to receive(:enabled?).and_return(false)
       end
 
       it 'does not add GVL data to payload' do
         subject
 
         expect(payload).not_to include(:gvl_thread_wait_s)
-        expect(payload).not_to include(:gvl_process_wait_s)
       end
     end
 
-    context 'when GVL timers are disabled by another thread after initialization' do
+    context 'when the GVL timer is disabled by another thread after initialization' do
       before do
         allow(GVLTools::LocalTimer).to receive(:monotonic_time).and_return(1_000_000_000)
-        allow(GVLTools::GlobalTimer).to receive(:monotonic_time).and_return(3_000_000_000)
         allow(GVLTools::LocalTimer).to receive(:enabled?).and_return(true)
-        allow(GVLTools::GlobalTimer).to receive(:enabled?).and_return(true)
         described_class.init_instrumentation_data
 
         allow(GVLTools::LocalTimer).to receive(:enabled?).and_return(false)
-        allow(GVLTools::GlobalTimer).to receive(:enabled?).and_return(false)
       end
 
       it 'does not add GVL data to payload' do
         subject
 
         expect(payload).not_to include(:gvl_thread_wait_s)
-        expect(payload).not_to include(:gvl_process_wait_s)
       end
     end
   end
@@ -475,6 +660,81 @@ RSpec.describe Gitlab::InstrumentationHelper, :clean_gitlab_redis_repository_cac
       it "returns the correct duration" do
         expect(described_class.buffering_duration_for_job(job)).to eq(expected_duration)
       end
+    end
+  end
+
+  describe '.correlation_duration_for_job' do
+    where(:root_started_at, :time_now, :expected_duration) do
+      "2019-06-01T00:00:00.000+0000" | "2019-06-01T02:00:00.000+0000" | 2.hours.to_f
+      1559347200.0                   | "2019-06-01T02:00:00.000+0000" | 2.hours.to_f
+      1559347200                     | "2019-06-01T00:00:27.000+0000" | 27
+      "2019-06-01T02:00:00.000+0000" | "2019-06-01T00:00:00.000+0000" | 0
+      nil                            | "2019-06-01T02:00:00.000+0000" | nil
+      ""                             | "2019-06-01T02:00:00.000+0000" | nil
+      "invalid_date"                 | "2019-06-01T02:00:00.000+0000" | nil
+      0                              | "2019-06-01T02:00:00.000+0000" | nil
+      -1                             | "2019-06-01T02:00:00.000+0000" | nil
+    end
+
+    with_them do
+      let(:job) { { 'meta.root_started_at' => root_started_at } }
+
+      it "returns the correct duration" do
+        travel_to(Time.iso8601(time_now)) do
+          expect(described_class.correlation_duration_for_job(job)).to eq(expected_duration)
+        end
+      end
+    end
+
+    it 'returns nil when the job has no root start time' do
+      expect(described_class.correlation_duration_for_job({})).to be_nil
+    end
+  end
+
+  describe '.root_started_at_for_job' do
+    where(:root_started_at, :expected_start) do
+      1559347200.5           | 1559347200.5
+      1559347200             | 1559347200
+      0                      | nil
+      -1                     | nil
+      '2019-06-01T00:00:00Z' | nil
+      nil                    | nil
+    end
+
+    with_them do
+      let(:job) { { 'meta.root_started_at' => root_started_at } }
+
+      it 'returns the start only when it is a positive number' do
+        expect(described_class.root_started_at_for_job(job)).to eq(expected_start)
+      end
+    end
+
+    it 'returns nil when the job has no root start time' do
+      expect(described_class.root_started_at_for_job({})).to be_nil
+    end
+  end
+
+  describe '.correlation_depth_for_job' do
+    where(:correlation_depth, :expected_depth) do
+      1   | 1
+      42  | 42
+      0   | nil
+      -1  | nil
+      1.5 | nil
+      '3' | nil
+      nil | nil
+    end
+
+    with_them do
+      let(:job) { { 'meta.correlation_depth' => correlation_depth } }
+
+      it 'returns the depth only when it is a positive integer' do
+        expect(described_class.correlation_depth_for_job(job)).to eq(expected_depth)
+      end
+    end
+
+    it 'returns nil when the job has no depth' do
+      expect(described_class.correlation_depth_for_job({})).to be_nil
     end
   end
 

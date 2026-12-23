@@ -8,7 +8,6 @@ module Vulnerabilities
     include ::Gitlab::Utils::StrongMemoize
     include Presentable
     include ::VulnerabilityFindingHelpers
-    include EachBatch
     include PolicyAutoDismissable
     include PolicySeverityOverridable
     include Security::CveEnrichmentFilterable
@@ -18,6 +17,7 @@ module Vulnerabilities
     # https://gitlab.com/groups/gitlab-org/-/epics/3148
     # https://gitlab.com/gitlab-org/gitlab/-/issues/214563#note_370782508 is why the table names are not renamed
     self.table_name = 'vulnerability_occurrences'
+    self.primary_key = :id # Pinned to single column ahead of composite key migration
 
     FINDINGS_PER_PAGE = 20
     MAX_NUMBER_OF_IDENTIFIERS = 20
@@ -83,8 +83,8 @@ module Vulnerabilities
 
     belongs_to :project, inverse_of: :vulnerability_findings
     belongs_to :scanner, class_name: 'Vulnerabilities::Scanner'
-    belongs_to :primary_identifier, class_name: 'Vulnerabilities::Identifier', inverse_of: :primary_findings, foreign_key: 'primary_identifier_id'
-    belongs_to :vulnerability, class_name: 'Vulnerability', inverse_of: :findings, foreign_key: 'vulnerability_id'
+    belongs_to :primary_identifier, class_name: 'Vulnerabilities::Identifier', inverse_of: :primary_findings
+    belongs_to :vulnerability, class_name: 'Vulnerability', inverse_of: :findings
     has_one :one_vulnerability, class_name: 'Vulnerability', inverse_of: :vulnerability_finding
     has_many :state_transitions, through: :vulnerability
     has_many :issue_links, through: :vulnerability
@@ -148,6 +148,11 @@ module Vulnerabilities
       foreign_key: :vulnerability_occurrence_id,
       inverse_of: :finding
 
+    has_one :finding_custom_risk_score,
+      class_name: 'Vulnerabilities::FindingCustomRiskScore',
+      foreign_key: :vulnerability_occurrence_id,
+      inverse_of: :finding
+
     belongs_to :project_tracked_context,
       class_name: 'Security::ProjectTrackedContext',
       foreign_key: 'security_project_tracked_context_id',
@@ -198,7 +203,9 @@ module Vulnerabilities
 
     scope :active, -> { joins(:vulnerability).merge(Vulnerability.active) }
     scope :by_vulnerability, ->(vulnerability_id) { where(vulnerability: vulnerability_id) }
-    scope :ids_by_vulnerability, ->(vulnerability_id) { by_vulnerability(vulnerability_id).pluck(:id) }
+    # Only the columns DetectionTransitions::InsertService reads. Loading raw_metadata
+    # for a full-row batch can exceed the statement timeout.
+    scope :select_detection_transition_columns, -> { select(:id, :project_id, :vulnerability_id) }
     scope :by_report_types, ->(values) { where(report_type: values) }
     scope :by_projects, ->(values) { where(project_id: values) }
     scope :by_scanners, ->(values) { where(scanner_id: values) }
@@ -206,7 +213,8 @@ module Vulnerabilities
     scope :by_location_fingerprints, ->(values) { where(location_fingerprint: values) }
     scope :by_uuid, ->(uuids) { where(uuid: uuids) }
     scope :excluding_uuids, ->(uuids) { where.not(uuid: uuids) }
-    scope :eager_load_comparison_entities, -> { includes(:scanner, :primary_identifier) }
+    scope :attached_to_vulnerability, -> { where.not(vulnerability_id: nil) }
+    scope :eager_load_comparison_entities, -> { includes(:scanner, :primary_identifier, :project_tracked_context) }
     scope :by_primary_identifiers, ->(identifier_ids) { where(primary_identifier: identifier_ids) }
     scope :by_latest_pipeline, ->(pipeline_id) { where(latest_pipeline_id: pipeline_id) }
     scope :with_project, -> { includes(:project) }
@@ -257,9 +265,24 @@ module Vulnerabilities
         .with_stale_detection_transition
     end
 
+    def self.lock_for_confirmation!(project:, id:)
+      project.vulnerability_findings.where(vulnerability_id: nil).lock.find(id)
+    end
+
+    # A scanner placeholder solution ("Unfortunately, there is no solution available...")
+    # counts as no solution.
     scope :with_fix_available, ->(fix_available) do
       remediation = ::Vulnerabilities::FindingRemediation.arel_table
-      solution_query = where(fix_available ? 'vulnerability_occurrences.solution IS NOT NULL' : 'vulnerability_occurrences.solution IS NULL')
+      placeholder = ::DependencyManagement::SecurityUpdate::Eligibility::UNKNOWN_SOLUTION_SQL_REGEX
+
+      solution_query = if fix_available
+                         where("vulnerability_occurrences.solution IS NOT NULL AND vulnerability_occurrences.solution <> ''")
+                           .where('vulnerability_occurrences.solution !~* ?', placeholder)
+                       else
+                         where("(vulnerability_occurrences.solution IS NULL OR vulnerability_occurrences.solution = '')")
+                           .or(where('vulnerability_occurrences.solution ~* ?', placeholder))
+                       end
+
       exist_query = where(
         fix_available ? 'EXISTS (?)' : 'NOT EXISTS (?)',
         ::Vulnerabilities::FindingRemediation.select(1).where(remediation[:vulnerability_occurrence_id].eq(arel_table[:id]))
@@ -268,15 +291,9 @@ module Vulnerabilities
       fix_available ? solution_query.or(exist_query) : solution_query.and(exist_query)
     end
 
-    scope :scoped_project, -> { where('vulnerability_occurrences.project_id = projects.id') }
-    scope :eager_load_vulnerability_flags, -> { includes(:vulnerability_flags) }
     scope :by_location_image, ->(images) do
       where(report_type: REPORT_TYPES_WITH_LOCATION_IMAGE)
         .where("vulnerability_occurrences.location -> 'image' ?| array[:images]", images: images)
-    end
-    scope :by_location_cluster, ->(cluster_ids) do
-      where(report_type: 'cluster_image_scanning')
-        .where("vulnerability_occurrences.location -> 'kubernetes_resource' -> 'cluster_id' ?| array[:cluster_ids]", cluster_ids: cluster_ids)
     end
     scope :by_location_cluster_agent, ->(agent_ids) do
       where(report_type: 'cluster_image_scanning')
@@ -295,12 +312,6 @@ module Vulnerabilities
     alias_method :declarative_policy_subject, :project
     alias_attribute :finding_details, :details
     alias_attribute :context_unaware_uuid, :new_uuid
-
-    def self.counted_by_severity
-      group(:severity).count.transform_keys do |severity|
-        severities[severity]
-      end
-    end
 
     # sha can be sourced from a joined pipeline or set from the report
     def sha
@@ -354,10 +365,6 @@ module Vulnerabilities
       where('EXISTS (?)', related_dismissal_feedback.select(1))
     end
 
-    def self.undismissed
-      where('NOT EXISTS (?)', related_dismissal_feedback.select(1))
-    end
-
     def feedback(feedback_type:)
       load_feedback.find { |f| f.feedback_type == feedback_type }
     end
@@ -405,7 +412,7 @@ module Vulnerabilities
     end
 
     def solution
-      super.presence || metadata['solution'] || remediations&.first&.dig('summary')
+      super.presence || metadata['solution'] || remediations_as_json&.first&.dig('summary')
     end
 
     def location
@@ -426,20 +433,25 @@ module Vulnerabilities
       finding_links.as_json(only: [:name, :url])
     end
 
-    def remediations
-      return metadata['remediations'] unless super.present?
+    def remediations_as_json
+      return metadata['remediations'] unless remediations.present?
 
-      super.as_json(only: [:summary], methods: [:diff])
+      remediations.as_json(only: [:summary], methods: [:diff])
     end
 
     def token_type
       return unless metadata['identifiers']
 
-      metadata['identifiers'].find { |hash| hash['type'] == 'gitleaks_rule_id' }&.dig('value')
+      rule_identifier(::Security::SecretDetection::RuleIdentifiers::GSS_TYPE) ||
+        rule_identifier(::Security::SecretDetection::RuleIdentifiers::GITLEAKS_TYPE)
     end
 
     def token_value
       metadata['raw_source_code_extract']
+    end
+
+    def identifier_types
+      Array.wrap(metadata['identifiers']).filter_map { |identifier| identifier['type'] if identifier.is_a?(Hash) }
     end
 
     def secret_redacted?
@@ -566,6 +578,13 @@ module Vulnerabilities
       }
     end
 
+    # @note `identifiers` has no order, so a secondary identifier linked before the primary one would otherwise come first.
+    # @return [Array<Vulnerabilities::Identifier>]
+    def identifiers_with_primary_first
+      primary, secondary = identifiers.partition { |identifier| identifier.id == primary_identifier_id }
+      primary + secondary
+    end
+
     def cve_value
       identifiers.find(&:cve?)&.name
     end
@@ -600,6 +619,7 @@ module Vulnerabilities
 
     def eql?(other)
       return false unless other.is_a?(self.class)
+      return super if compares_by_identity? || other.compares_by_identity?
 
       unless other.report_type == report_type && other.primary_identifier_fingerprint == primary_identifier_fingerprint
         return false
@@ -612,21 +632,11 @@ module Vulnerabilities
       end
     end
 
-    # Array.difference (-) method uses hash and eql? methods to do comparison
-    # Note: Removing this method was investigated, but it is still being used in production.
-    #       See https://gitlab.com/gitlab-org/gitlab/-/work_items/576423#note_3248222352 for more details
+    # @note `Array#-` and `#uniq` use `hash` and `eql?`.
     def hash
-      # This is causing N+1 queries whenever we are calling findings, ActiveRecord uses #hash method to make sure the
-      # array with findings is uniq before preloading. This method is used only in Gitlab::Ci::Reports::Security::VulnerabilityReportsComparer
-      # where we are normalizing security report findings into instances of Vulnerabilities::Finding, this is why we are using original implementation
-      # when Finding is persisted and identifiers are not preloaded.
-      return super if persisted? && !identifiers.loaded?
+      return super if compares_by_identity?
 
       [report_type, location_fingerprint, primary_identifier_fingerprint].hash
-    end
-
-    def severity_value
-      self.class.severities[self.severity]
     end
 
     def self.pluck_uuids
@@ -643,6 +653,14 @@ module Vulnerabilities
 
     def pipeline_branch
       last_finding_pipeline&.sha || project.default_branch
+    end
+
+    # @note A merged results pipeline scans a temporary merge commit, so this returns the real source branch commit.
+    def scanned_commit_sha
+      pipeline = last_finding_pipeline
+      return unless pipeline
+
+      pipeline.merge_request_diff_sha || pipeline.sha
     end
 
     def latest_flag
@@ -708,11 +726,8 @@ module Vulnerabilities
     end
 
     def ai_resolution_supported_cwe?
-      if ::Feature.enabled?(:ignore_supported_cwe_list_check, project)
-        true
-      else
+      ::Feature.enabled?(:ignore_supported_cwe_list_check, project) ||
         HIGH_CONFIDENCE_AI_RESOLUTION_CWES.include?(cwe_value&.upcase)
-      end
     end
 
     def latest_detection_transition
@@ -720,10 +735,19 @@ module Vulnerabilities
     end
 
     def eligible_for_resolution_workflow?
-      vulnerability&.high_or_critical_severity? && sast_fp_detection_workflow_exists?
+      sast_fp_detection_workflow_exists?
+    end
+
+    def resolution_workflow_enabled?
+      project.duo_sast_vr_workflow_enabled ||
+        ::Vulnerabilities::AiTriage::Eligibility.enabled?(project, :sast_vulnerability_resolution)
     end
 
     private
+
+    def rule_identifier(type)
+      metadata['identifiers'].find { |identifier| identifier['type'] == type }&.dig('value')
+    end
 
     def sanitize_details
       return if details.blank?
@@ -736,7 +760,13 @@ module Vulnerabilities
     protected
 
     def primary_identifier_fingerprint
-      identifiers.first&.fingerprint
+      primary_identifier&.fingerprint
+    end
+
+    # @note Preloading `has_many :through` associations keys owners by #hash/#eql?, so content-based comparison of persisted findings
+    #   collides and runs N+1 queries. Only unsaved report findings compare by content.
+    def compares_by_identity?
+      persisted?
     end
 
     def sast_fp_detection_workflow_exists?

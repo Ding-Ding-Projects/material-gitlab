@@ -24,7 +24,7 @@ export default {
   <span>
     <gl-icon ref="glIcon" name="warning" class="gl-ml-2" variant="subtle" />
     <gl-popover v-if="mounted" :target="$refs.glIcon" triggers="hover focus" placement="top">
-      <template v-if="glSlots().default" #default><slot></slot></template>
+      <template v-if="glSlots().default" #default><slot /></template>
     </gl-popover>
   </span>
 </template>

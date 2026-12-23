@@ -36,6 +36,7 @@ module PushRules
         container.push_rule || container.build_push_rule
       end
     end
+    strong_memoize_attr :push_rule
 
     def group_push_rule
       GroupPushRuleFinder.new(group).execute || group.build_group_push_rule
@@ -59,13 +60,15 @@ module PushRules
     def audit_changes(push_rule)
       ::Repositories::GroupPushRulesChangesAuditor.new(current_user, push_rule).execute if group_container?
       ::Repositories::ProjectPushRulesChangesAuditor.new(current_user, push_rule).execute if project_container?
+      return unless organization_container?
+
+      ::Repositories::OrganizationPushRulesChangesAuditor.new(current_user, push_rule).execute
     end
 
     def returned_push_rule
       return group_push_rule if group_container?
-      return push_rule unless organization_container?
 
-      OrganizationPushRuleFinder.new(container).execute
+      push_rule
     end
   end
 end

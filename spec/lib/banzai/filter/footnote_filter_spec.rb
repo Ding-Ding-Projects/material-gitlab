@@ -3,73 +3,28 @@
 require 'spec_helper'
 
 RSpec.describe Banzai::Filter::FootnoteFilter, feature_category: :markdown do
-  include FilterSpecHelper
   using RSpec::Parameterized::TableSyntax
 
-  # rubocop:disable Style/AsciiComments
-  # first[^1] and second[^second] and third[^_😄_]
-  # [^1]: one
-  # [^second]: two
-  # [^_😄_]: three
-  # rubocop:enable Style/AsciiComments
-  let(:footnote) do
-    <<~HTML
-      <p>first<sup><a href="#fn-1" id="fnref-1" data-footnote-ref>1</a></sup> and second<sup><a href="#fn-second" id="fnref-second" data-footnote-ref>2</a></sup> and third<sup><a href="#fn-_%F0%9F%98%84_" id="fnref-_%F0%9F%98%84_" data-footnote-ref>3</a></sup></p>
-      <p>missing id<sup><a href="#fn-10" data-footnote-ref>1</a></sup></p>
-      <section data-footnotes>
-      <ol>
-      <li id="fn-1">
-      <p>one <a href="#fnref-1" data-footnote-backref data-footnote-backref-idx="1" aria-label="Back to reference 1" title="Back to reference 1">↩</a></p>
-      </li>
-      <li id="fn-second">
-      <p>two <a href="#fnref-second" data-footnote-backref data-footnote-backref-idx="2" aria-label="Back to reference 2" title="Back to reference 2">↩</a></p>
-      </li>\n<li id="fn-_%F0%9F%98%84_">
-      <p>three <a href="#fnref-_%F0%9F%98%84_" data-footnote-backref data-footnote-backref-idx="3" aria-label="Back to reference 3" title="Back to reference 3">↩</a></p>
-      </li>
-      </ol>
-    HTML
-  end
-
-  let(:filtered_footnote) do
-    <<~HTML
-      <p>first<sup class="footnote-ref"><a href="#fn-1-#{identifier}" id="fnref-1-#{identifier}" data-footnote-ref>1</a></sup> and second<sup class="footnote-ref"><a href="#fn-second-#{identifier}" id="fnref-second-#{identifier}" data-footnote-ref>2</a></sup> and third<sup class="footnote-ref"><a href="#fn-_%F0%9F%98%84_-#{identifier}" id="fnref-_%F0%9F%98%84_-#{identifier}" data-footnote-ref>3</a></sup></p>
-      <p>missing id<sup><a href="#fn-10" data-footnote-ref>1</a></sup></p>
-      <section data-footnotes class=\"footnotes\">
-      <ol>
-      <li id="fn-1-#{identifier}">
-      <p>one <a href="#fnref-1-#{identifier}" data-footnote-backref data-footnote-backref-idx="1" aria-label="Back to reference 1" title="Back to reference 1" class="footnote-backref">↩</a></p>
-      </li>
-      <li id="fn-second-#{identifier}">
-      <p>two <a href="#fnref-second-#{identifier}" data-footnote-backref data-footnote-backref-idx="2" aria-label="Back to reference 2" title="Back to reference 2" class="footnote-backref">↩</a></p>
-      </li>
-      <li id="fn-_%F0%9F%98%84_-#{identifier}">
-      <p>three <a href="#fnref-_%F0%9F%98%84_-#{identifier}" data-footnote-backref data-footnote-backref-idx="3" aria-label="Back to reference 3" title="Back to reference 3" class="footnote-backref">↩</a></p>
-      </li>
-      </ol>
-      </section>
-    HTML
-  end
-
-  context 'when footnotes exist' do
-    let(:doc)        { filter(footnote) }
-    let(:link_node)  { doc.css('sup > a').first }
-    let(:identifier) { link_node[:id].delete_prefix('fnref-1-') }
-
-    it 'properly adds the necessary ids and classes' do
-      expect(doc.to_html).to eq_html filtered_footnote.strip
+  context 'when a footnote is referenced more than once' do
+    before do
+      stub_env('GITLAB_TEST_FOOTNOTE_ID', '42')
     end
 
-    context 'when GITLAB_TEST_FOOTNOTE_ID is set' do
-      let(:test_footnote_id) { '42' }
-      let(:identifier) { test_footnote_id }
+    it 'links every reference rendered from Markdown to its footnote and back', :aggregate_failures do
+      markdown = "a[^1] b[^1]\n\nx[^my-note] y[^my-note]\n\n[^1]: one\n[^my-note]: two"
+      doc = Banzai::Pipeline::FullPipeline.call(markdown, project: nil)[:output]
 
-      before do
-        stub_env('GITLAB_TEST_FOOTNOTE_ID', test_footnote_id)
-      end
+      ids = doc.css('[id]').map { |node| node[:id] }
+      refs = doc.css('sup > a[data-footnote-ref]')
+      backrefs = doc.css('section.footnotes a[data-footnote-backref]')
+      targets = (refs + backrefs).map { |node| node[:href].delete_prefix('#') }
 
-      it 'uses the test footnote ID instead of a random number' do
-        expect(doc.to_html).to eq_html filtered_footnote.strip
-      end
+      expect(refs.size).to eq(4)
+      expect(backrefs.size).to eq(4)
+      expect(targets - ids).to be_empty
+      expect(refs.map { |node| node[:id] }).to all(end_with('-42'))
+      expect(refs.map { |node| node.parent[:class] }).to all(eq('footnote-ref'))
+      expect(backrefs.map { |node| node[:class] }).to all(eq('footnote-backref'))
     end
   end
 
@@ -98,6 +53,4 @@ RSpec.describe Banzai::Filter::FootnoteFilter, feature_category: :markdown do
       expect(result[:output].at_css('section.footnotes').present?).to be_falsey
     end
   end
-
-  it_behaves_like 'pipeline timing check'
 end

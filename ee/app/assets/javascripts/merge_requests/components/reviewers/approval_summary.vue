@@ -34,6 +34,8 @@ export default {
             },
           },
         ) {
+          // TODO: Remove this null check. Subscriptions no longer start with a null payload.
+          // https://gitlab.com/gitlab-org/gitlab/-/work_items/629373
           if (queryResult) {
             this.mergeRequest = queryResult;
           }
@@ -114,10 +116,13 @@ export default {
   <div class="gl-flex gl-items-center">
     <div v-if="isLoading" class="gl-animate-skeleton-loader gl-h-4 gl-w-full gl-rounded-base"></div>
     <template v-else-if="mergeRequest && multipleApprovalRulesAvailable">
-      <p class="gl-mb-0 gl-inline-block gl-text-sm gl-text-subtle">
+      <p
+        class="gl-mb-0 gl-inline-block gl-min-w-0 gl-text-sm gl-text-subtle gl-wrap-anywhere"
+        data-testid="approvals-left-message"
+      >
         {{ approvalsLeftMessage }}
       </p>
-      <slot></slot>
+      <slot />
     </template>
   </div>
 </template>

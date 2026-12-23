@@ -25,7 +25,7 @@ RSpec.describe Backup::Targets::Repositories, feature_category: :backup_restore 
       expect(strategy).to have_received(:start).with(:create, destination, backup_id: backup_id)
       expect(strategy).to have_received(:enqueue).with(project, Gitlab::GlRepository::PROJECT)
       groups.each do |group|
-        expect(strategy).to have_received(:enqueue).with(group, Gitlab::GlRepository::WIKI)
+        expect(strategy).to have_received(:enqueue).with(group.wiki, Gitlab::GlRepository::WIKI)
       end
       expect(strategy).to have_received(:finish!)
     end
@@ -45,11 +45,21 @@ RSpec.describe Backup::Targets::Repositories, feature_category: :backup_restore 
     end
 
     it 'avoids N+1 database queries' do
+      allow(strategy).to receive(:enqueue) do |container, repo_type|
+        repository = repo_type.repository_for(container)
+        [repository.storage, repository.relative_path, repository.gl_project_path]
+      end
+
+      create(:group, :wiki_repo, owners: create(:user))
+      create(:group, :wiki_repo, parent: groups.first)
+
       control = ActiveRecord::QueryRecorder.new do
         repositories.dump(destination, backup_id)
       end
 
-      create_list(:group, 2, :wiki_repo)
+      create_list(:group, 2, :wiki_repo, owners: create(:user))
+      create_list(:group, 2, :wiki_repo, parent: groups.first)
+      create(:project, :small_repo)
 
       expect do
         repositories.dump(destination, backup_id)
@@ -71,9 +81,9 @@ RSpec.describe Backup::Targets::Repositories, feature_category: :backup_restore 
 
         expect(strategy).to have_received(:start).with(:create, destination, backup_id: backup_id)
         expect(strategy).to have_received(:enqueue).with(project, Gitlab::GlRepository::PROJECT)
-        expect(strategy).not_to have_received(:enqueue).with(excluded_group, Gitlab::GlRepository::WIKI)
+        expect(strategy).not_to have_received(:enqueue).with(excluded_group.wiki, Gitlab::GlRepository::WIKI)
         groups.each do |group|
-          expect(strategy).to have_received(:enqueue).with(group, Gitlab::GlRepository::WIKI)
+          expect(strategy).to have_received(:enqueue).with(group.wiki, Gitlab::GlRepository::WIKI)
         end
         expect(strategy).to have_received(:finish!)
       end
@@ -94,7 +104,7 @@ RSpec.describe Backup::Targets::Repositories, feature_category: :backup_restore 
         backup_id: backup_id
       )
       expect(strategy).to have_received(:enqueue).with(project, Gitlab::GlRepository::PROJECT)
-      expect(strategy).to have_received(:enqueue).with(group, Gitlab::GlRepository::WIKI)
+      expect(strategy).to have_received(:enqueue).with(group.wiki, Gitlab::GlRepository::WIKI)
       expect(strategy).to have_received(:finish!)
     end
 
@@ -117,9 +127,9 @@ RSpec.describe Backup::Targets::Repositories, feature_category: :backup_restore 
           remove_all_repositories: %w[default],
           backup_id: backup_id
         )
-        expect(strategy).not_to have_received(:enqueue).with(excluded_group, Gitlab::GlRepository::WIKI)
+        expect(strategy).not_to have_received(:enqueue).with(excluded_group.wiki, Gitlab::GlRepository::WIKI)
         expect(strategy).to have_received(:enqueue).with(project, Gitlab::GlRepository::PROJECT)
-        expect(strategy).to have_received(:enqueue).with(group, Gitlab::GlRepository::WIKI)
+        expect(strategy).to have_received(:enqueue).with(group.wiki, Gitlab::GlRepository::WIKI)
         expect(strategy).to have_received(:finish!)
       end
     end
@@ -137,7 +147,7 @@ RSpec.describe Backup::Targets::Repositories, feature_category: :backup_restore 
           backup_id: backup_id
         )
         expect(strategy).not_to have_received(:enqueue).with(project, Gitlab::GlRepository::PROJECT)
-        expect(strategy).to have_received(:enqueue).with(group, Gitlab::GlRepository::WIKI)
+        expect(strategy).to have_received(:enqueue).with(group.wiki, Gitlab::GlRepository::WIKI)
         expect(strategy).to have_received(:finish!)
       end
     end

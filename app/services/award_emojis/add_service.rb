@@ -13,10 +13,15 @@ module AwardEmojis
         return error('Awardable cannot add emoji reactions', status: :unprocessable_entity)
       end
 
+      if award_emoji_limit_reached?
+        return error(_('This item has the maximum number of emoji reactions.'), status: :unprocessable_entity)
+      end
+
       award = awardable.award_emoji.create(name: name, user: current_user)
 
       if award.persisted?
         after_create(award)
+        remove_other_skin_tones
         success(award: award)
       else
         error(award.errors.full_messages, award: award)
@@ -24,6 +29,34 @@ module AwardEmojis
     end
 
     private
+
+    # A user holds at most one tone of an emoji per awardable, whichever path adds the reaction.
+    # Runs only after the add succeeded, so a failed add keeps the user's existing reaction.
+    def remove_other_skin_tones
+      names = other_skin_tone_names
+      return if names.empty?
+
+      AwardEmojisFinder.new(awardable, name: names, awarded_by: current_user).execute.each do |award|
+        DestroyService.new(awardable, award.name, current_user).execute
+      end
+    end
+
+    # A skin tone swap replaces the user's existing tone, so it skips the per-user cap.
+    # It can still add a name, so the names cap applies.
+    def award_emoji_limit_reached?
+      (awardable.award_emoji_user_limit_reached?(current_user) && !skin_tone_swap?) ||
+        awardable.award_emoji_names_limit_reached?(name)
+    end
+
+    def skin_tone_swap?
+      awardable.awarded_emoji?(other_skin_tone_names, current_user)
+    end
+
+    def other_skin_tone_names
+      skin_tones = Gitlab::Emoji::SkinTones
+
+      [skin_tones.base_name(name), *skin_tones.variants_for(name)] - [name]
+    end
 
     def after_create(award)
       TodoService.new.new_award_emoji(todoable, current_user) if todoable
@@ -42,9 +75,6 @@ module AwardEmojis
           awardable.noteable unless awardable.for_personal_snippet?
         when MergeRequest, Issue
           awardable
-        else
-          # No todos for all other awardables
-          nil
         end
       end
     end

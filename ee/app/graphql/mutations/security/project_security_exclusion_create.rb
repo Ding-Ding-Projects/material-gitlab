@@ -7,7 +7,10 @@ module Mutations
 
       include FindsProject
 
-      authorize :manage_project_security_exclusions
+      authorize :create_security_exclusion
+
+      authorize_granular_token permissions: :create_security_exclusion,
+        boundary_argument: :project_path, boundary_type: :project
 
       argument :project_path, GraphQL::Types::ID,
         required: true,

@@ -50,6 +50,16 @@ RSpec.describe ApprovalRules::MergeRequestRuleDestroyService, feature_category: 
 
         result
       end
+
+      it_behaves_like 'triggers GraphQL subscription mergeRequestApprovalStateUpdated' do
+        let(:merge_request) { rule.merge_request }
+        let(:action) { result }
+      end
+
+      it_behaves_like 'triggers GraphQL subscription mergeRequestMergeStatusUpdated' do
+        let(:merge_request) { rule.merge_request }
+        let(:action) { result }
+      end
     end
 
     context 'when rule not successfully deleted' do

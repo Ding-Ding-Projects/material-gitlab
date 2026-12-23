@@ -7,6 +7,8 @@ module Types
       graphql_name 'EscalationRuleType'
       description 'Represents an escalation rule for an escalation policy'
 
+      authorize_granular_token parent_authorizes: :read_incident_management_escalation_policy
+
       field :id, Types::GlobalIDType[::IncidentManagement::EscalationRule],
         null: true,
         description: 'ID of the escalation policy.'

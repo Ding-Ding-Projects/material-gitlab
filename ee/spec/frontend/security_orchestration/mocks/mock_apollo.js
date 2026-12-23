@@ -10,19 +10,6 @@ export const defaultPageInfo = {
   endCursor: null,
 };
 
-const mockPolicyResponse = ({ nodes = [], namespaceType, policyType }) =>
-  jest.fn().mockResolvedValue({
-    data: {
-      namespace: {
-        id: '3',
-        __typename: namespaceType,
-        [policyType]: {
-          nodes,
-        },
-      },
-    },
-  });
-
 const mockPoliciesResponse = ({ nodes = [], pageInfo = defaultPageInfo }) =>
   jest.fn().mockResolvedValue({
     data: {
@@ -39,51 +26,10 @@ const mockPoliciesResponse = ({ nodes = [], pageInfo = defaultPageInfo }) =>
     },
   });
 
-export const projectScanExecutionPolicies = (nodes) =>
-  mockPolicyResponse({ nodes, namespaceType: 'Project', policyType: 'scanExecutionPolicies' });
-export const groupScanExecutionPolicies = (nodes) =>
-  mockPolicyResponse({ nodes, namespaceType: 'Group', policyType: 'scanExecutionPolicies' });
-
-export const projectScanResultPolicies = (nodes) =>
-  mockPolicyResponse({ nodes, namespaceType: 'Project', policyType: 'scanResultPolicies' });
-export const groupScanResultPolicies = (nodes) =>
-  mockPolicyResponse({ nodes, namespaceType: 'Group', policyType: 'scanResultPolicies' });
-
-export const projectPipelineResultPolicies = (nodes) =>
-  mockPolicyResponse({ nodes, namespaceType: 'Project', policyType: 'pipelineExecutionPolicies' });
-export const groupPipelineResultPolicies = (nodes) =>
-  mockPolicyResponse({ nodes, namespaceType: 'Group', policyType: 'pipelineExecutionPolicies' });
-
 export const projectSecurityPolicies = (nodes, pageInfo = defaultPageInfo) =>
   mockPoliciesResponse({ nodes, pageInfo });
 export const groupSecurityPolicies = (nodes, pageInfo = defaultPageInfo) =>
   mockPoliciesResponse({ nodes, pageInfo });
-
-export const projectPipelineExecutionSchedulePolicies = (nodes) =>
-  mockPolicyResponse({
-    nodes,
-    namespaceType: 'Project',
-    policyType: 'pipelineExecutionSchedulePolicies',
-  });
-export const groupPipelineExecutionSchedulePolicies = (nodes) =>
-  mockPolicyResponse({
-    nodes,
-    namespaceType: 'Group',
-    policyType: 'pipelineExecutionSchedulePolicies',
-  });
-
-export const projectVulnerabilityManagementPolicies = (nodes) =>
-  mockPolicyResponse({
-    nodes,
-    namespaceType: 'Project',
-    policyType: 'vulnerabilityManagementPolicies',
-  });
-export const groupVulnerabilityManagementPolicies = (nodes) =>
-  mockPolicyResponse({
-    nodes,
-    namespaceType: 'Group',
-    policyType: 'vulnerabilityManagementPolicies',
-  });
 
 export const mockLinkSecurityPolicyProjectResponses = {
   success: jest.fn().mockResolvedValue({

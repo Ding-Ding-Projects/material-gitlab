@@ -30,7 +30,6 @@ describe('TestConnectionButton', () => {
 
   const createComponent = ({
     apolloHandlers = [[testSelfHostedModelConnectionMutation, modelTestConnectionSuccessHandler]],
-    props = {},
   } = {}) => {
     const mockApollo = createMockApollo([...apolloHandlers]);
 
@@ -39,7 +38,6 @@ describe('TestConnectionButton', () => {
       propsData: {
         connectionTestInput: mockModelConnectionTestInput,
         disabled: false,
-        ...props,
       },
     });
   };

@@ -4,6 +4,7 @@ module Types
   module Namespaces
     module LinkPaths
       include ::Types::BaseInterface
+      include ::Gitlab::Utils::StrongMemoize
 
       graphql_name 'NamespacesLinkPaths'
 
@@ -84,7 +85,10 @@ module Types
         null: true,
         description: 'Namespace contribution guide path.',
         fallback_value: nil,
-        calls_gitaly: true
+        calls_gitaly: true,
+        # Interfaces do not include AuthorizeGranularToken, so the helper is called on BaseObject.
+        directives: ::Types::BaseObject.granular_scope_directive(
+          permissions: :read_code, boundary: :project, boundary_type: :project)
 
       field :emails_help_page_path,
         GraphQL::Types::String,
@@ -106,21 +110,38 @@ module Types
         null: true,
         description: 'User email for export CSV. Returns `null` for user namespaces.',
         fallback_value: nil,
-        experiment: { milestone: '18.3' }
+        experiment: { milestone: '18.3' },
+        directives: ::Types::BaseObject.granular_scope_directive(
+          permissions: :read_user_email, boundary: :user, boundary_type: :user)
 
+      # The feed paths carry a feed token that reads the work items of the namespace.
       field :rss_path,
         GraphQL::Types::String,
         null: true,
         description: 'RSS path for work items.',
         fallback_value: nil,
-        experiment: { milestone: '18.4' }
+        experiment: { milestone: '18.4' },
+        directives: ::Types::BaseObject.granular_scope_directive(
+          permissions: :read_work_item,
+          boundaries: [
+            { boundary: :project, boundary_type: :project },
+            { boundary: :itself, boundary_type: :group }
+          ]
+        )
 
       field :calendar_path,
         GraphQL::Types::String,
         null: true,
         description: 'Calendar path for work items.',
         fallback_value: nil,
-        experiment: { milestone: '18.4' }
+        experiment: { milestone: '18.4' },
+        directives: ::Types::BaseObject.granular_scope_directive(
+          permissions: :read_work_item,
+          boundaries: [
+            { boundary: :project, boundary_type: :project },
+            { boundary: :itself, boundary_type: :group }
+          ]
+        )
 
       field :autocomplete_award_emojis_path,
         GraphQL::Types::String,
@@ -213,8 +234,10 @@ module Types
 
       private
 
+      # Built per current_user: a granular scope directive can scope it to nil for one field
+      # (the feed paths sign their token with it) while a sibling field resolves as the user.
       def url_helpers
-        @url_helpers ||= UrlHelpers.new(current_user)
+        strong_memoize_with(:url_helpers, current_user&.id) { UrlHelpers.new(current_user) }
       end
 
       def group

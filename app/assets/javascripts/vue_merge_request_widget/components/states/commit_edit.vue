@@ -35,7 +35,7 @@ export default {
         <label class="col-form-label" :for="inputId">
           <strong>{{ label }}</strong>
         </label>
-        <slot name="header"></slot>
+        <slot name="header" />
       </div>
       <gl-form-textarea
         :id="inputId"

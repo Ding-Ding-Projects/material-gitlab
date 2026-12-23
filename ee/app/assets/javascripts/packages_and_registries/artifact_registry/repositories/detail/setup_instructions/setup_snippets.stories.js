@@ -4,7 +4,8 @@ import ToolSelector from './tool_selector.vue';
 
 export default {
   component: SetupSnippets,
-  title: 'ee/artifact_registry/repositories/detail/setup_instructions/setup_snippets',
+  title:
+    'ee/packages_and_registries/artifact_registry/repositories/detail/setup_instructions/setup_snippets',
 };
 
 const Template = (format, section) => () => ({

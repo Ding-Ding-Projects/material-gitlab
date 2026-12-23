@@ -150,8 +150,7 @@ RSpec.describe Analytics::ValueStreamDashboard::TopLevelGroupCounterService, fea
       stub_const("#{described_class}::COUNT_BATCH_SIZE", 1)
 
       original_cursor = raw_cursor.clone
-      allow(runtime_limiter).to receive(:over_time?).and_return(true)
-      allow(runtime_limiter).to receive(:was_over_time?).and_return(true)
+      allow(runtime_limiter).to receive_messages(over_time?: true, was_over_time?: true)
 
       service_response = run_service
 
@@ -160,8 +159,7 @@ RSpec.describe Analytics::ValueStreamDashboard::TopLevelGroupCounterService, fea
     end
 
     it 'does not update the last_run_at' do
-      allow(runtime_limiter).to receive(:over_time?).and_return(true)
-      allow(runtime_limiter).to receive(:was_over_time?).and_return(true)
+      allow(runtime_limiter).to receive_messages(over_time?: true, was_over_time?: true)
 
       expect { run_service }.not_to change { aggregation.reload.last_run_at }
     end

@@ -1,7 +1,7 @@
 ---
 stage: Create
-group: Remote Development
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Agentic Preview
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Configure your GitLab workspaces to manage your GitLab development environments.
 title: Configure workspaces
 ---
@@ -59,42 +59,42 @@ Prerequisites:
 
 {{< tab title="From a project" >}}
 
-1. In the top bar, select **Search or go to** and find your project.
-1. Select **Code** > **New workspace**.
-1. From the **Cluster agent** dropdown list, select a cluster agent owned by the group the project belongs to.
-1. From the **Git reference** dropdown list, select the branch, tag, or commit hash
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. On the project page, select the {{< ui text="Code" >}} dropdown in the upper-right corner, then in the {{< ui text="Workspaces|Your workspaces" >}} section, select {{< ui text="Workspaces|New workspace" >}}.
+1. From the {{< ui text="Workspaces|Cluster agent" >}} dropdown list, select a cluster agent owned by the group the project belongs to.
+1. From the {{< ui text="Workspaces|Project reference" >}} dropdown list, select the branch, tag, or commit hash
    GitLab uses to create the workspace. By default, this is the branch you're viewing.
-1. From the **Devfile** dropdown list, select one of the following:
+1. From the {{< ui text="Workspaces|Devfile" >}} dropdown list, select one of the following:
    - [GitLab default devfile](_index.md#gitlab-default-devfile).
    - [Custom devfile](_index.md#custom-devfile).
-1. In **Variables**, enter the keys and values of the environment variables you want to inject into the workspace.
-   To add a new variable, select **Add variable**.
-1. Select **Create workspace**.
+1. In {{< ui text="Variables" >}}, enter the keys and values of the environment variables you want to inject into the workspace.
+   To add a new variable, select {{< ui text="Add variable" >}}.
+1. Select {{< ui text="Workspaces|Create workspace" >}}.
 
 {{< /tab >}}
 
 {{< tab title="From a merge request" >}}
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Code** > **Merge requests**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Code" >}} > {{< ui text="Merge requests" >}}.
 1. Select the merge request you want to create a workspace for.
-1. Select **Code** > **Open in Workspace**.
-1. From the **Cluster agent** dropdown list, select a cluster agent owned by the group the project belongs to.
-1. From the **Git reference** dropdown list, select the branch, tag, or commit hash
+1. Select {{< ui text="Code" >}} > {{< ui text="Open in Workspace" >}}.
+1. From the {{< ui text="Workspaces|Cluster agent" >}} dropdown list, select a cluster agent owned by the group the project belongs to.
+1. From the {{< ui text="Workspaces|Project reference" >}} dropdown list, select the branch, tag, or commit hash
    GitLab uses to create the workspace. By default, this is the source branch of the merge request.
-1. From the **Devfile** dropdown list, select one of the following:
+1. From the {{< ui text="Workspaces|Devfile" >}} dropdown list, select one of the following:
    - [GitLab default devfile](_index.md#gitlab-default-devfile).
    - [Custom devfile](_index.md#custom-devfile).
-1. In **Variables**, enter the keys and values of the environment variables you want to inject into the workspace.
-   To add a new variable, select **Add variable**.
-1. Select **Create workspace**.
+1. In {{< ui text="Variables" >}}, enter the keys and values of the environment variables you want to inject into the workspace.
+   To add a new variable, select {{< ui text="Add variable" >}}.
+1. Select {{< ui text="Workspaces|Create workspace" >}}.
 
 {{< /tab >}}
 
 {{< /tabs >}}
 
 The workspace might take a few minutes to start.
-To open the workspace, under **Preview**, select the workspace.
+To open the workspace, select {{< ui text="Workspaces|Open workspace" >}}.
 You also have access to the terminal and can install any necessary dependencies.
 
 ### Monitor workspace startup progress
@@ -107,7 +107,7 @@ For more information, see the [workspace logs directory](_index.md#workspace-log
 
 The platform requirements for workspaces depend on your development needs.
 
-For basic workspace functionality, workspaces run on any `linux/amd64` Kubernetes cluster that supports
+For basic workspace functionality, workspaces run on any `linux/amd64` or `linux/arm64` Kubernetes cluster that supports
 the GitLab agent for Kubernetes, regardless of the underlying operating system.
 
 To choose a method that fits your platform requirements, see [configure sudo access for a workspace](#configure-sudo-access-for-a-workspace).
@@ -227,9 +227,9 @@ To connect to a workspace with an SSH client:
 
 1. Get the name of the workspace:
 
-   1. In the top bar, select **Search or go to**.
-   1. Select **Your work**.
-   1. Select **Workspaces**.
+   1. In the top bar, select {{< ui text="Search or go to" >}}.
+   1. Select {{< ui text="GlobalSearch|Your work" >}}.
+   1. Select {{< ui text="Workspaces" >}}.
    1. Copy the name of the workspace you want to connect to.
 
 1. Run this command:
@@ -300,5 +300,5 @@ USER gitlab-workspaces
 - [Tutorial: Set up the GitLab agent for Kubernetes](set_up_gitlab_agent_and_proxies.md)
 - [Workspace settings](settings.md)
 - [Troubleshooting Workspaces](workspaces_troubleshooting.md)
-- [Quickstart guide for GitLab remote development workspaces](https://go.gitlab.com/AVKFvy)
-- [Set up your infrastructure for on-demand, cloud-based development environments in GitLab](https://go.gitlab.com/dp75xo)
+- [Quickstart guide for GitLab remote development workspaces](https://about.gitlab.com/blog/quick-start-guide-for-gitlab-workspaces/)
+- [Set up your infrastructure for on-demand, cloud-based development environments in GitLab](https://about.gitlab.com/blog/set-up-infrastructure-for-cloud-development-environments/)

@@ -60,8 +60,6 @@ RSpec.describe API::Internal::Kubernetes, feature_category: :deployment_manageme
     include_examples 'authorization'
 
     context 'is authenticated for an agent' do
-      let!(:agent_token) { create(:cluster_agent_token) }
-
       it 'returns no_content for valid events' do
         counters = { k8s_api_proxy_request: 5 }
         unique_counters = { k8s_api_proxy_requests_unique_users_via_ci_access: [10] }
@@ -239,8 +237,6 @@ RSpec.describe API::Internal::Kubernetes, feature_category: :deployment_manageme
     include_examples 'authorization'
 
     context 'is authenticated for an agent' do
-      let!(:agent_token) { create(:cluster_agent_token) }
-
       context 'when events are valid' do
         let(:request_count) { 2 }
         let(:users) { create_list(:user, 3).index_by(&:id) }
@@ -496,6 +492,24 @@ RSpec.describe API::Internal::Kubernetes, feature_category: :deployment_manageme
         expect(response).to have_gitlab_http_status(:not_found)
       end
     end
+
+    context 'when the agent belongs to another organization' do
+      let_it_be(:agent_organization) { create(:organization) }
+      let_it_be(:organization_agent) do
+        create(:cluster_agent, project: create(:project, organization: agent_organization))
+      end
+
+      it 'sets Current.organization from the agent project', :aggregate_failures do
+        expect(::Current).to receive(:organization=).with(agent_organization).and_call_original
+        expect(::API::API::LOG_FORMATTER).to receive(:call) do |_severity, _datetime, _, data|
+          expect(data.stringify_keys).to include('meta.organization_id' => agent_organization.id)
+        end
+
+        send_request(params: { agent_id: organization_agent.id, agent_config: config })
+
+        expect(response).to have_gitlab_http_status(:no_content)
+      end
+    end
   end
 
   describe 'GET /internal/agents/agentk/agent_info' do
@@ -513,6 +527,28 @@ RSpec.describe API::Internal::Kubernetes, feature_category: :deployment_manageme
       let(:project) { agent.project }
 
       include_examples 'agent token tracking'
+
+      context 'when the project is routed through gitway' do
+        let(:storage_settings) { Gitlab.config.repositories.storages[project.repository_storage].to_h }
+        # The same Gitaly, named differently: the request's own Gitaly calls for the project are routed there too.
+        let(:gitway_address) { storage_settings['gitaly_address'].sub(%r{([^/:]+)\z}, './\1') }
+
+        before do
+          stub_storage_settings(project.repository_storage => storage_settings.merge('gitway_address' => gitway_address))
+          stub_feature_flags(route_gitaly_through_gitway: false, route_gitaly_through_gitway_for_project: project)
+        end
+
+        it 'names the same Gitaly differently' do
+          expect(gitway_address).not_to eq(storage_settings['gitaly_address'])
+        end
+
+        it 'hands KAS the gitway_address' do
+          send_request(headers: agent_token_headers)
+
+          expect(response).to have_gitlab_http_status(:success)
+          expect(json_response.dig('gitaly_info', 'address')).to eq(gitway_address)
+        end
+      end
 
       it 'returns expected data', :aggregate_failures do
         send_request(headers: agent_token_headers)
@@ -538,6 +574,20 @@ RSpec.describe API::Internal::Kubernetes, feature_category: :deployment_manageme
           )
         )
       end
+    end
+
+    context 'when the agent organization is in maintenance mode' do
+      let_it_be_with_reload(:organization) { create(:organization) }
+      let_it_be(:project) { create(:project, organization: organization) }
+      let_it_be(:agent_token) do
+        create(:cluster_agent_token, agent: create(:cluster_agent, project: project))
+      end
+
+      def request
+        send_request(headers: agent_token_headers)
+      end
+
+      it_behaves_like 'an API request enforcing organization maintenance mode'
     end
   end
 
@@ -611,6 +661,30 @@ RSpec.describe API::Internal::Kubernetes, feature_category: :deployment_manageme
         let(:project_id) { non_existing_record_id }
 
         it_behaves_like 'access is denied'
+      end
+    end
+
+    context 'when the agent organization is in maintenance mode' do
+      let_it_be_with_reload(:organization) { create(:organization) }
+      let_it_be(:project) { create(:project, :public, organization: organization) }
+      let_it_be(:agent_token) do
+        create(:cluster_agent_token, agent: create(:cluster_agent, project: project))
+      end
+
+      let(:project_id) { project.id }
+
+      def request
+        send_request(params: { id: project_id }, headers: agent_token_headers)
+      end
+
+      it_behaves_like 'an API request enforcing organization maintenance mode'
+
+      context 'when the organization is active' do
+        it 'allows the request' do
+          request
+
+          expect(response).to have_gitlab_http_status(:no_content)
+        end
       end
     end
   end
@@ -717,6 +791,77 @@ RSpec.describe API::Internal::Kubernetes, feature_category: :deployment_manageme
 
         expect(response).to have_gitlab_http_status(:not_found)
       end
+
+      context 'with a granular token' do
+        let(:token_boundary) { configuration_project }
+        let(:personal_access_token) do
+          create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(token_boundary),
+            permissions: [:use_kubernetes_api_proxy])
+        end
+
+        before do
+          deployment_project.add_member(user, :developer)
+        end
+
+        it 'returns 200 when the token is scoped to the agent project' do
+          send_request(params: { agent_id: agent.id, access_type: 'personal_access_token', access_key: personal_access_token.token })
+
+          expect(response).to have_gitlab_http_status(:success)
+        end
+
+        context 'when the token is scoped to a different project' do
+          let(:token_boundary) { deployment_project }
+
+          it 'returns 404 when the user cannot read the agent project' do
+            send_request(params: { agent_id: agent.id, access_type: 'personal_access_token', access_key: personal_access_token.token })
+
+            expect(response).to have_gitlab_http_status(:not_found)
+          end
+
+          it 'returns 403 when the user can read the agent project', :aggregate_failures do
+            configuration_project.add_member(user, :guest)
+
+            send_request(params: { agent_id: agent.id, access_type: 'personal_access_token', access_key: personal_access_token.token })
+
+            expect(response).to have_gitlab_http_status(:forbidden)
+            expect(json_response['message']).to include('Kubernetes API Proxy: Use')
+          end
+        end
+      end
+
+      context 'when the agent belongs to a different organization than the user' do
+        let_it_be(:agent_organization) { create(:organization) }
+        let_it_be(:agent_project) { create(:project, organization: agent_organization) }
+        let_it_be(:organization_agent) { create(:cluster_agent, project: agent_project) }
+
+        before do
+          Clusters::Agents::Authorizations::UserAccess::RefreshService.new(
+            organization_agent,
+            config: {
+              'user_access' => { 'access_as' => { 'agent' => {} }, 'projects' => [{ 'id' => agent_project.full_path }] }
+            }
+          ).execute
+        end
+
+        it 'sets Current.organization from the agent project', :aggregate_failures do
+          agent_project.add_member(user, :developer)
+
+          expect(::Current).to receive(:organization=).with(agent_organization).and_call_original
+          expect(::API::API::LOG_FORMATTER).to receive(:call) do |_severity, _datetime, _, data|
+            expect(data.stringify_keys).to include('meta.organization_id' => agent_organization.id)
+          end
+
+          send_request(
+            params: {
+              agent_id: organization_agent.id,
+              access_type: 'personal_access_token',
+              access_key: personal_access_token.token
+            }
+          )
+
+          expect(response).to have_gitlab_http_status(:success)
+        end
+      end
     end
 
     context 'when the access type is session_cookie' do
@@ -804,7 +949,7 @@ RSpec.describe API::Internal::Kubernetes, feature_category: :deployment_manageme
         access_key = Gitlab::Kas::UserAccess.encrypt_public_session_id(public_id)
         send_request(params: { agent_id: agent.id, access_type: 'session_cookie', access_key: access_key, csrf_token: mask_token(token) })
 
-        expect(response.headers.to_h).to include({ 'Gitlab-Feature-Flag' => 'feature_flag_a=true, feature_flag_b=false' })
+        expect(response.headers).to include({ 'Gitlab-Feature-Flag' => 'feature_flag_a=true, feature_flag_b=false' })
       end
     end
   end

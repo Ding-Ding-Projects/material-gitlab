@@ -8,14 +8,11 @@ RSpec.describe 'Resolving all open threads in a merge request from an issue', :j
   let(:merge_request) { create(:merge_request, source_project: project) }
   let!(:discussion) { create(:diff_note_on_merge_request, noteable: merge_request, project: project).to_discussion }
 
-  def resolve_all_discussions_link_selector(title: "")
-    url = new_project_issue_path(project, merge_request_to_resolve_discussions_of: merge_request.iid, merge_request_id: merge_request.id)
+  def resolve_all_discussions_link_selector
+    url = new_project_issue_path(project, merge_request_to_resolve_discussions_of: merge_request.iid,
+      merge_request_id: merge_request.id)
 
-    if title.empty?
-      %(a[href="#{url}"])
-    else
-      %(a[title="#{title}"][href="#{url}"])
-    end
+    %(a[href="#{url}"])
   end
 
   describe 'as a user with access to the project' do
@@ -29,39 +26,43 @@ RSpec.describe 'Resolving all open threads in a merge request from an issue', :j
       within_testid('discussions-counter-text') do
         click_button 'Thread options'
 
-        expect(page).to have_link(_("Resolve all with new issue"), href: new_project_issue_path(project, merge_request_to_resolve_discussions_of: merge_request.iid, merge_request_id: merge_request.id))
+        expect(page).to have_link(_("Resolve all with new issue"),
+          href: new_project_issue_path(project, merge_request_to_resolve_discussions_of: merge_request.iid,
+            merge_request_id: merge_request.id))
       end
     end
 
-    context 'resolving the thread' do
+    context 'when resolving the thread' do
       it 'hides the link for creating a new issue' do
         within_testid('reply-wrapper') do
           click_button 'Resolve thread'
         end
 
-        expect(page).not_to have_selector resolve_all_discussions_link_selector
+        expect(page).to have_no_selector resolve_all_discussions_link_selector
       end
     end
 
-    context 'creating an issue for threads' do
+    context 'when creating an issue for threads' do
       before do
         allow(Gitlab::QueryLimiting::Transaction).to receive(:threshold).and_return(200)
       end
 
       it 'creates an issue' do
         click_button 'Thread options'
-        send_keys :down, :down, :enter # Select "Resolve all with new issue". For some reason, there's a glitch on CI which prevents us from clicking it normally
+        # Select "Resolve all with new issue". For some reason, there's a glitch on CI which prevents us from
+        # clicking it normally
+        send_keys :down, :down, :enter
 
         expect(find_field('Title').value).to include(merge_request.title)
         expect(find_field('Description').value).to include(discussion.first_note.note)
-        expect(page).to have_text("Creating this Issue will resolve all threads in !#{merge_request.iid}")
+        expect(page).to have_text("Creating this issue will resolve all threads in !#{merge_request.iid}")
 
         expect do
           # Actually creates an issue for the project
-          click_button 'Create Issue'
+          click_button 'Create issue'
 
           # Issue title includes MR title
-          expect(page).to have_content(%(Follow-up from "#{merge_request.title}"))
+          expect(page).to have_text(%(Follow-up from "#{merge_request.title}"))
         end.to change { project.issues.reload.size }.by(1)
 
         # Resolves the discussion in the merge request
@@ -84,11 +85,11 @@ RSpec.describe 'Resolving all open threads in a merge request from an issue', :j
         it 'does not show a link to create a new issue' do
           click_button 'Thread options'
 
-          expect(page).not_to have_link 'Resolve all with new issue'
+          expect(page).to have_no_link 'Resolve all with new issue'
         end
       end
 
-      context 'merge request has threads that need to be resolved' do
+      context 'when merge request has threads that need to be resolved' do
         before do
           visit project_merge_request_path(project, merge_request)
         end
@@ -96,7 +97,7 @@ RSpec.describe 'Resolving all open threads in a merge request from an issue', :j
         it 'shows a warning that the merge request contains unresolved threads' do
           click_button 'Expand merge checks'
 
-          expect(page).to have_content 'Open threads must be resolved'
+          expect(page).to have_text 'Open threads must be resolved'
         end
       end
     end
@@ -112,8 +113,8 @@ RSpec.describe 'Resolving all open threads in a merge request from an issue', :j
     it 'does not allow reporter to resolve threads' do
       click_button 'Thread options'
 
-      expect(page).not_to have_link 'Resolve all with new issue'
-      expect(page).not_to have_button 'Resolve thread'
+      expect(page).to have_no_link 'Resolve all with new issue'
+      expect(page).to have_no_button 'Resolve thread'
     end
   end
 end

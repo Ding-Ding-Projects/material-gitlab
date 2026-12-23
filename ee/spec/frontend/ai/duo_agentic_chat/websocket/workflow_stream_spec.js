@@ -4,6 +4,10 @@ import {
 } from 'ee/ai/duo_agentic_chat/websocket/workflow_stream';
 import StreamWorker from 'ee/ai/duo_agentic_chat/websocket/stream_worker';
 import { captureExceptionForDuoChat } from 'ee/ai/duo_agentic_chat/observability/sentry_utils';
+import {
+  logStreamClose,
+  reportStreamClose,
+} from 'ee/ai/duo_agentic_chat/observability/stream_close_reporting';
 
 const mockPostMessage = jest.fn();
 const mockTerminate = jest.fn();
@@ -23,6 +27,13 @@ jest.mock('ee/ai/duo_agentic_chat/observability/sentry_utils', () => ({
   captureExceptionForDuoChat: jest.fn(),
 }));
 
+// Mocked rather than asserted through the console, so these tests pin who reports
+// what and when; the messages themselves are covered by its own spec.
+jest.mock('ee/ai/duo_agentic_chat/observability/stream_close_reporting', () => ({
+  logStreamClose: jest.fn(),
+  reportStreamClose: jest.fn(),
+}));
+
 describe('WorkflowStream', () => {
   const TEST_URL = 'ws://localhost/api/v4/ai/duo_workflows/ws';
   const TEST_INITIAL_MESSAGE = { startRequest: { workflowID: '123' } };
@@ -40,6 +51,8 @@ describe('WorkflowStream', () => {
     mockAddEventListener.mockClear();
     mockRemoveEventListener.mockClear();
     captureExceptionForDuoChat.mockClear();
+    logStreamClose.mockClear();
+    reportStreamClose.mockClear();
 
     stream = new WorkflowStream();
     stream.connect(TEST_URL, TEST_INITIAL_MESSAGE);
@@ -125,6 +138,8 @@ describe('WorkflowStream', () => {
       [1008, 'policy_violation', false],
       [1013, 'try_again_later', false],
       [4400, 'invalid_request', false],
+      [4403, 'permission_denied', false],
+      [4429, 'rate_limited', false],
       [9999, 'error', true],
     ])('code %i → category %s, retryable %s', (code, category, retryable) => {
       const callback = jest.fn();
@@ -216,7 +231,7 @@ describe('WorkflowStream', () => {
       expect(callback).toHaveBeenCalledWith({ type: 'error', origin: 'decode', message: 'oops' });
     });
 
-    it('receives enriched close events with category and retryable fields', () => {
+    it('receives enriched close events with the categorised descriptor', () => {
       const callback = jest.fn();
       stream.subscribe('close', callback);
 
@@ -228,6 +243,7 @@ describe('WorkflowStream', () => {
         reason: 'flow locked',
         category: 'try_again_later',
         retryable: false,
+        expected: true,
       });
     });
 
@@ -341,7 +357,10 @@ describe('WorkflowStream', () => {
       expect(() => stream.subscribe('message', throwingCallback)).not.toThrow();
       expect(throwingCallback).toHaveBeenCalledWith(msg);
       expect(stream.getStatus().bufferedCount).toBe(1);
-      expect(captureExceptionForDuoChat).toHaveBeenCalledWith(error);
+      expect(captureExceptionForDuoChat).toHaveBeenCalledWith(error, {
+        tags: undefined,
+        extra: undefined,
+      });
     });
 
     // The hub refuses to overflow rather than truncating silently. Clearing on
@@ -428,7 +447,10 @@ describe('WorkflowStream', () => {
 
       simulateWorkerMessage({ type: 'message', data: '{}' });
 
-      expect(captureExceptionForDuoChat).toHaveBeenCalledWith(error);
+      expect(captureExceptionForDuoChat).toHaveBeenCalledWith(error, {
+        tags: undefined,
+        extra: undefined,
+      });
     });
 
     it('continues delivering to remaining subscribers when one throws', () => {
@@ -457,7 +479,10 @@ describe('WorkflowStream', () => {
       );
 
       expect(() => simulateWorkerMessage({ type: 'open' })).not.toThrow();
-      expect(captureExceptionForDuoChat).toHaveBeenCalledWith(error);
+      expect(captureExceptionForDuoChat).toHaveBeenCalledWith(error, {
+        tags: undefined,
+        extra: undefined,
+      });
     });
   });
 
@@ -497,6 +522,79 @@ describe('WorkflowStream', () => {
       simulateWorkerMessage(makeMessageEvent('RUNNING'));
       stream.terminate();
       expect(stream.getStatus().workflowStatus).toBeNull();
+    });
+  });
+
+  // The workflow a socket belongs to is what separates a stream this consumer
+  // may adopt from another thread's in-flight turn, which it must leave alone.
+  describe('workflow ownership', () => {
+    it('is unowned before any connect', () => {
+      const fresh = new WorkflowStream();
+
+      expect(fresh.getStatus().workflowId).toBeNull();
+      expect(fresh.isFor('123')).toBe(false);
+    });
+
+    it('records the workflow the stream was connected for', () => {
+      expect(stream.getStatus().workflowId).toBe('123');
+      expect(stream.isFor('123')).toBe(true);
+    });
+
+    it('compares ids across types, since callers hold them in both', () => {
+      expect(stream.isFor(123)).toBe(true);
+    });
+
+    it('does not claim another workflow', () => {
+      expect(stream.isFor('456')).toBe(false);
+    });
+
+    it('is not owned by a null or undefined id', () => {
+      expect(stream.isFor(null)).toBe(false);
+      expect(stream.isFor(undefined)).toBe(false);
+    });
+
+    it('is unowned when the start request carries no workflow id', () => {
+      stream.connect(TEST_URL, null);
+
+      expect(stream.getStatus().workflowId).toBeNull();
+      expect(stream.isFor('123')).toBe(false);
+    });
+
+    it('is replaced by a connect for another workflow', () => {
+      stream.connect(TEST_URL, { startRequest: { workflowID: '456' } });
+
+      expect(stream.getStatus().workflowId).toBe('456');
+      expect(stream.isFor('123')).toBe(false);
+    });
+
+    // Ownership outlives the socket, so a consumer asking "is this mine?"
+    // between a retryable close and its reconnect still gets yes.
+    it('survives a retryable close awaiting reconnect', () => {
+      simulateWorkerMessage({ type: 'close', code: 1001 });
+
+      expect(stream.getStatus().state).toBe(WORKFLOW_STREAM_STATES.ERROR);
+      expect(stream.isFor('123')).toBe(true);
+    });
+
+    it('ends on a close nobody will retry', () => {
+      simulateWorkerMessage({ type: 'close', code: 1000 });
+
+      expect(stream.getStatus().workflowId).toBeNull();
+      expect(stream.isFor('123')).toBe(false);
+    });
+
+    it('ends on disconnect()', () => {
+      stream.disconnect();
+
+      expect(stream.getStatus().workflowId).toBeNull();
+      expect(stream.isFor('123')).toBe(false);
+    });
+
+    it('ends on terminate()', () => {
+      stream.terminate();
+
+      expect(stream.getStatus().workflowId).toBeNull();
+      expect(stream.isFor('123')).toBe(false);
     });
   });
 
@@ -569,6 +667,92 @@ describe('WorkflowStream', () => {
       stream.terminate();
       const disconnectCall = mockPostMessage.mock.calls.find(([msg]) => msg.type === 'disconnect');
       expect(disconnectCall).toHaveLength(1);
+    });
+  });
+
+  describe('close observability', () => {
+    it.each([
+      ['a normal close', { code: 1000, category: 'normal', expected: true }],
+      ['a server restart', { code: 1001, category: 'going_away', expected: true }],
+      ['being out of credits', { code: 1008, category: 'policy_violation', expected: true }],
+      ['another tab streaming', { code: 1013, category: 'try_again_later', expected: true }],
+      ['a rejected request', { code: 4400, category: 'invalid_request', expected: false }],
+      ['an unrecognised code', { code: 1006, category: 'error', expected: false }],
+    ])('logs %s', (_, descriptor) => {
+      simulateWorkerMessage({ type: 'close', code: descriptor.code, reason: '' });
+
+      expect(logStreamClose).toHaveBeenCalledWith(expect.objectContaining(descriptor));
+    });
+
+    it('leaves the reporting decision to reportStreamClose', () => {
+      simulateWorkerMessage({ type: 'close', code: 1000, reason: '' });
+
+      expect(reportStreamClose).toHaveBeenCalledWith(
+        expect.objectContaining({ code: 1000, expected: true }),
+      );
+    });
+
+    // The handler took the close over, and what to make of it comes with it: a
+    // retryable close about to be retried should not be reported twice, or at all.
+    describe('when a close handler is installed', () => {
+      beforeEach(() => {
+        stream.interceptClose(jest.fn());
+        simulateWorkerMessage({ type: 'close', code: 4400, reason: '' });
+      });
+
+      it('still logs the close', () => {
+        expect(logStreamClose).toHaveBeenCalledWith(expect.objectContaining({ code: 4400 }));
+      });
+
+      it('does not report it', () => {
+        expect(reportStreamClose).not.toHaveBeenCalled();
+      });
+    });
+  });
+
+  describe('interceptClose', () => {
+    it('routes closes to the handler instead of emitting them', () => {
+      const handler = jest.fn();
+      const subscriber = jest.fn();
+      stream.interceptClose(handler);
+      stream.subscribe('close', subscriber);
+
+      simulateWorkerMessage({ type: 'close', code: 1001, reason: '' });
+
+      expect(handler).toHaveBeenCalledWith(
+        expect.objectContaining({ code: 1001, category: 'going_away', retryable: true }),
+      );
+      expect(subscriber).not.toHaveBeenCalled();
+    });
+
+    // The handler decides whether the close is seen, and emitting on the hub is
+    // how it says yes.
+    it('lets the handler forward the close on the hub', () => {
+      const subscriber = jest.fn();
+      stream.interceptClose((event) => stream.hub.$emit('close', event));
+      stream.subscribe('close', subscriber);
+
+      simulateWorkerMessage({ type: 'close', code: 1000, reason: '' });
+
+      expect(subscriber).toHaveBeenCalledWith(expect.objectContaining({ code: 1000 }));
+    });
+
+    it('still moves the state on, whether or not the close is forwarded', () => {
+      stream.interceptClose(jest.fn());
+
+      simulateWorkerMessage({ type: 'close', code: 1000, reason: '' });
+
+      expect(stream.state).toBe(WORKFLOW_STREAM_STATES.CLOSED);
+    });
+
+    it('still clears the buffer before the handler runs', () => {
+      simulateWorkerMessage({ type: 'message', data: '{"id": 1}' });
+      stream.interceptClose(() => {
+        expect(stream.getStatus().bufferedCount).toBe(0);
+      });
+
+      expect.hasAssertions();
+      simulateWorkerMessage({ type: 'close', code: 1001, reason: '' });
     });
   });
 

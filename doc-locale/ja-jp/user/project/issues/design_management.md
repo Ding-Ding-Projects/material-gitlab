@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Product Planning
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: 設計管理
 ---
 
@@ -57,7 +57,7 @@ PDFファイルのサポートは、[イシュー32811](https://gitlab.com/gitla
 
 **デザイン**セクションはイシューの説明にあります。
 
-前提要件: 
+前提条件: 
 
 - プロジェクトのゲストロール以上が必要です。
 
@@ -101,7 +101,7 @@ PDFファイルのサポートは、[イシュー32811](https://gitlab.com/gitla
 
 {{< /history >}}
 
-前提要件:
+前提条件:
 
 - プロジェクトのプランナーロール以上が必要です。
 - アップロードするファイルの名前は255文字以下にする必要があります。
@@ -138,7 +138,7 @@ PDFファイルのサポートは、[イシュー32811](https://gitlab.com/gitla
 
 デザインに関するディスカッションが続くと、デザインの新しいバージョンをアップロードしたくなる場合があります。
 
-前提要件: 
+前提条件: 
 
 - プロジェクトのプランナーロール以上が必要です。
 
@@ -165,7 +165,7 @@ PDFファイルのサポートは、[イシュー32811](https://gitlab.com/gitla
 
 デザインをアーカイブすると、そのURLが変更されます。デザインが最新バージョンで利用できない場合は、URL内のバージョンでのみリンクできます。
 
-前提要件: 
+前提条件: 
 
 - プロジェクトのプランナーロール以上が必要です。
 - デザインの最新バージョンのみをアーカイブできます。
@@ -235,7 +235,7 @@ PDFファイルのサポートは、[イシュー32811](https://gitlab.com/gitla
 
 {{< /history >}}
 
-前提要件:
+前提条件:
 
 - プロジェクトのプランナーロール以上が必要です。
 

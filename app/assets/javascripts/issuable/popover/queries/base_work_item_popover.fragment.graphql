@@ -1,5 +1,3 @@
-#import "~/graphql_shared/fragments/user.fragment.graphql"
-
 fragment BaseWorkItemPopover on WorkItem {
   id
   iid
@@ -13,29 +11,5 @@ fragment BaseWorkItemPopover on WorkItem {
     id
     name
     iconName
-  }
-  widgets @skip(if: $useWorkItemFeatures) {
-    ... on WorkItemWidgetAssignees {
-      type
-      assignees {
-        nodes {
-          ...User
-        }
-      }
-    }
-    ... on WorkItemWidgetMilestone {
-      type
-      milestone {
-        id
-        dueDate
-        startDate
-        title
-      }
-    }
-    ... on WorkItemWidgetStartAndDueDate {
-      type
-      dueDate
-      startDate
-    }
   }
 }

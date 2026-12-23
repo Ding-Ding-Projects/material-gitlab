@@ -22,6 +22,16 @@ function canCallFunction(base, functionName, ...args) {
   return safe;
 }
 
+function canUseStorage(storageName, testKey) {
+  if (!canAccessProperty(window, storageName)) return false;
+
+  const safe = canCallFunction(window[storageName], 'setItem', testKey, 'true');
+
+  if (safe) window[storageName].removeItem(testKey);
+
+  return safe;
+}
+
 /**
  * Determines if `window.localStorage` is available and
  * can be written to and read from.
@@ -35,19 +45,16 @@ function canCallFunction(base, functionName, ...args) {
  * See: https://developer.mozilla.org/en-US/docs/Web/API/Storage/setItem#exceptions
  */
 function canUseLocalStorage() {
-  let safe;
+  return canUseStorage('localStorage', 'canUseLocalStorage');
+}
 
-  const TEST_KEY = 'canUseLocalStorage';
-  const TEST_VALUE = 'true';
-
-  safe = canAccessProperty(window, 'localStorage');
-  if (!safe) return safe;
-
-  safe = canCallFunction(window.localStorage, 'setItem', TEST_KEY, TEST_VALUE);
-
-  if (safe) window.localStorage.removeItem(TEST_KEY);
-
-  return safe;
+/**
+ * Determines if `window.sessionStorage` is available and
+ * can be written to and read from. The same caveats as
+ * `canUseLocalStorage` apply.
+ */
+function canUseSessionStorage() {
+  return canUseStorage('sessionStorage', 'canUseSessionStorage');
 }
 
 /**
@@ -59,6 +66,7 @@ function canUseCrypto() {
 
 const AccessorUtilities = {
   canUseLocalStorage,
+  canUseSessionStorage,
   canUseCrypto,
 };
 

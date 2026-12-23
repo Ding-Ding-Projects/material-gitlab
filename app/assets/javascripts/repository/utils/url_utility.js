@@ -25,14 +25,12 @@ export function extractFirstPathSegment(path) {
 }
 
 /**
- * Encodes a repository path for use in URLs, handling special characters that could
- * interfere with URL parsing while preserving path separators and commonly used characters.
+ * Encodes a ref for Rails tree/blob and full-page commits URLs with encodeURI plus `#` escaping.
+ * Literal `/` is required by Rails glob routes; the commits SPA instead uses
+ * encodeURIComponent so its `/:ref/:path*` wildcard captures one path segment.
  *
- * This method works like encodeURI() but also encodes the '#' character which
- * can cause issues in GitLab repository URLs by being interpreted as a fragment identifier.
- *
- * @param {string} path - The file path to encode
- * @returns {string} The encoded path safe for use in URLs
+ * @param {string} path - The ref to encode
+ * @returns {string} The encoded ref, with slashes preserved
  */
 export function encodeRepositoryPath(path) {
   if (!path) return '';

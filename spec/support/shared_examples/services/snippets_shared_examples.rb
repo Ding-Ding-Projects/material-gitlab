@@ -14,7 +14,8 @@ RSpec.shared_examples 'checking spam' do
         spammable: kind_of(Snippet),
         user: an_instance_of(User),
         action: action,
-        extra_features: { files: an_instance_of(Array) }
+        extra_features: { files: an_instance_of(Array) },
+        skip_rate_limit: false
       }
     ) do |instance|
       expect(instance).to receive(:execute)

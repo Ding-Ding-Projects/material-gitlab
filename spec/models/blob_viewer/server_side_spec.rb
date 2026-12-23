@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe BlobViewer::ServerSide do
+RSpec.describe BlobViewer::ServerSide, feature_category: :source_code_management do
   include FakeBlobHelpers
 
   let(:project) { build(:project) }
@@ -13,7 +13,7 @@ RSpec.describe BlobViewer::ServerSide do
     end
   end
 
-  subject { viewer_class.new(blob) }
+  subject(:viewer) { viewer_class.new(blob) }
 
   describe '#prepare!' do
     let(:blob) { fake_blob(path: 'file.txt') }
@@ -21,7 +21,7 @@ RSpec.describe BlobViewer::ServerSide do
     it 'loads all blob data' do
       expect(blob).to receive(:load_all_data!)
 
-      subject.prepare!
+      viewer.prepare!
     end
   end
 
@@ -36,7 +36,7 @@ RSpec.describe BlobViewer::ServerSide do
       end
 
       it 'return :server_side_but_stored_externally' do
-        expect(subject.render_error).to eq(:server_side_but_stored_externally)
+        expect(viewer.render_error).to eq(:server_side_but_stored_externally)
       end
     end
   end

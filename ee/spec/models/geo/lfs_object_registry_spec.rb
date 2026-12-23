@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Geo::LfsObjectRegistry, :geo, type: :model, feature_category: :geo_replication do
+RSpec.describe Geo::LfsObjectRegistry, :geo, feature_category: :geo_replication do
   let_it_be(:registry, freeze: true) { build(:geo_lfs_object_registry) }
 
   specify 'factory is valid' do

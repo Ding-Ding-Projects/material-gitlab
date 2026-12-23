@@ -33,30 +33,30 @@ RSpec.describe Gitlab::Graphql::Aggregations::Epics::EpicNode, feature_category:
   end
 
   describe 'recursive totals' do
-    subject { described_class.new(epic_id, [{ parent_id: nil, epic_state_id: CLOSED_EPIC_STATE }]) }
+    subject(:epic_node) { described_class.new(epic_id, [{ parent_id: nil, epic_state_id: CLOSED_EPIC_STATE }]) }
 
     before do
-      allow(subject).to receive(:epic_info_flat_list).and_return(flat_info)
+      allow(epic_node).to receive(:epic_info_flat_list).and_return(flat_info)
     end
 
     shared_examples 'has_issues?' do |expected_result|
       it "returns #{expected_result}" do
-        expect(subject.has_issues?).to eq expected_result
+        expect(epic_node.has_issues?).to eq expected_result
       end
     end
 
-    context 'an epic with no child epics' do
+    context 'when epic has no child epics' do
       context 'with no child issues', :aggregate_failures do
         let(:flat_info) { [] }
 
         it 'has the correct aggregates', :aggregate_failures do
-          expect(subject).to have_aggregate(ISSUE_TYPE, COUNT, OPENED_ISSUE_STATE, 0)
-          expect(subject).to have_aggregate(ISSUE_TYPE, COUNT, CLOSED_ISSUE_STATE, 0)
-          expect(subject).to have_aggregate(ISSUE_TYPE, WEIGHT_SUM, OPENED_ISSUE_STATE, 0)
-          expect(subject).to have_aggregate(ISSUE_TYPE, WEIGHT_SUM, CLOSED_ISSUE_STATE, 0)
+          expect(epic_node).to have_aggregate(ISSUE_TYPE, COUNT, OPENED_ISSUE_STATE, 0)
+          expect(epic_node).to have_aggregate(ISSUE_TYPE, COUNT, CLOSED_ISSUE_STATE, 0)
+          expect(epic_node).to have_aggregate(ISSUE_TYPE, WEIGHT_SUM, OPENED_ISSUE_STATE, 0)
+          expect(epic_node).to have_aggregate(ISSUE_TYPE, WEIGHT_SUM, CLOSED_ISSUE_STATE, 0)
 
-          expect(subject).to have_aggregate(EPIC_TYPE, COUNT, OPENED_EPIC_STATE, 0)
-          expect(subject).to have_aggregate(EPIC_TYPE, COUNT, CLOSED_EPIC_STATE, 0)
+          expect(epic_node).to have_aggregate(EPIC_TYPE, COUNT, OPENED_EPIC_STATE, 0)
+          expect(epic_node).to have_aggregate(EPIC_TYPE, COUNT, CLOSED_EPIC_STATE, 0)
         end
 
         it_behaves_like 'has_issues?', false
@@ -70,13 +70,13 @@ RSpec.describe Gitlab::Graphql::Aggregations::Epics::EpicNode, feature_category:
         end
 
         it 'has the correct aggregates', :aggregate_failures do
-          expect(subject).to have_aggregate(ISSUE_TYPE, COUNT, OPENED_ISSUE_STATE, 1)
-          expect(subject).to have_aggregate(ISSUE_TYPE, COUNT, CLOSED_ISSUE_STATE, 0)
-          expect(subject).to have_aggregate(ISSUE_TYPE, WEIGHT_SUM, OPENED_ISSUE_STATE, 0)
-          expect(subject).to have_aggregate(ISSUE_TYPE, WEIGHT_SUM, CLOSED_ISSUE_STATE, 0)
+          expect(epic_node).to have_aggregate(ISSUE_TYPE, COUNT, OPENED_ISSUE_STATE, 1)
+          expect(epic_node).to have_aggregate(ISSUE_TYPE, COUNT, CLOSED_ISSUE_STATE, 0)
+          expect(epic_node).to have_aggregate(ISSUE_TYPE, WEIGHT_SUM, OPENED_ISSUE_STATE, 0)
+          expect(epic_node).to have_aggregate(ISSUE_TYPE, WEIGHT_SUM, CLOSED_ISSUE_STATE, 0)
 
-          expect(subject).to have_aggregate(EPIC_TYPE, COUNT, OPENED_EPIC_STATE, 0)
-          expect(subject).to have_aggregate(EPIC_TYPE, COUNT, CLOSED_EPIC_STATE, 0)
+          expect(epic_node).to have_aggregate(EPIC_TYPE, COUNT, OPENED_EPIC_STATE, 0)
+          expect(epic_node).to have_aggregate(EPIC_TYPE, COUNT, CLOSED_EPIC_STATE, 0)
         end
 
         it_behaves_like 'has_issues?', true
@@ -90,13 +90,13 @@ RSpec.describe Gitlab::Graphql::Aggregations::Epics::EpicNode, feature_category:
         end
 
         it 'has the correct aggregates', :aggregate_failures do
-          expect(subject).to have_aggregate(ISSUE_TYPE, COUNT, OPENED_ISSUE_STATE, 1)
-          expect(subject).to have_aggregate(ISSUE_TYPE, COUNT, CLOSED_ISSUE_STATE, 0)
-          expect(subject).to have_aggregate(ISSUE_TYPE, WEIGHT_SUM, OPENED_ISSUE_STATE, 2)
-          expect(subject).to have_aggregate(ISSUE_TYPE, WEIGHT_SUM, CLOSED_ISSUE_STATE, 0)
+          expect(epic_node).to have_aggregate(ISSUE_TYPE, COUNT, OPENED_ISSUE_STATE, 1)
+          expect(epic_node).to have_aggregate(ISSUE_TYPE, COUNT, CLOSED_ISSUE_STATE, 0)
+          expect(epic_node).to have_aggregate(ISSUE_TYPE, WEIGHT_SUM, OPENED_ISSUE_STATE, 2)
+          expect(epic_node).to have_aggregate(ISSUE_TYPE, WEIGHT_SUM, CLOSED_ISSUE_STATE, 0)
 
-          expect(subject).to have_aggregate(EPIC_TYPE, COUNT, OPENED_EPIC_STATE, 0)
-          expect(subject).to have_aggregate(EPIC_TYPE, COUNT, CLOSED_EPIC_STATE, 0)
+          expect(epic_node).to have_aggregate(EPIC_TYPE, COUNT, OPENED_EPIC_STATE, 0)
+          expect(epic_node).to have_aggregate(EPIC_TYPE, COUNT, CLOSED_EPIC_STATE, 0)
         end
 
         it_behaves_like 'has_issues?', true
@@ -113,7 +113,7 @@ RSpec.describe Gitlab::Graphql::Aggregations::Epics::EpicNode, feature_category:
       end
     end
 
-    context 'an epic with child epics' do
+    context 'when epic has child epics' do
       let(:child_epic_id) { 45 }
       let(:child_epic_node) { described_class.new(child_epic_id, child_flat_info) }
       let(:flat_info) do
@@ -123,7 +123,7 @@ RSpec.describe Gitlab::Graphql::Aggregations::Epics::EpicNode, feature_category:
       end
 
       before do
-        subject.children << child_epic_node
+        epic_node.children << child_epic_node
       end
 
       context 'with a child that has issues of nonzero weight' do
@@ -134,12 +134,12 @@ RSpec.describe Gitlab::Graphql::Aggregations::Epics::EpicNode, feature_category:
         end
 
         it 'has the correct aggregates', :aggregate_failures do
-          expect(subject).to have_aggregate(ISSUE_TYPE, COUNT, OPENED_ISSUE_STATE, 1)
-          expect(subject).to have_aggregate(ISSUE_TYPE, COUNT, CLOSED_ISSUE_STATE, 0)
-          expect(subject).to have_aggregate(ISSUE_TYPE, WEIGHT_SUM, OPENED_ISSUE_STATE, 2)
-          expect(subject).to have_aggregate(ISSUE_TYPE, WEIGHT_SUM, CLOSED_ISSUE_STATE, 0)
-          expect(subject).to have_aggregate(EPIC_TYPE, COUNT, OPENED_EPIC_STATE, 1)
-          expect(subject).to have_aggregate(EPIC_TYPE, COUNT, CLOSED_EPIC_STATE, 0)
+          expect(epic_node).to have_aggregate(ISSUE_TYPE, COUNT, OPENED_ISSUE_STATE, 1)
+          expect(epic_node).to have_aggregate(ISSUE_TYPE, COUNT, CLOSED_ISSUE_STATE, 0)
+          expect(epic_node).to have_aggregate(ISSUE_TYPE, WEIGHT_SUM, OPENED_ISSUE_STATE, 2)
+          expect(epic_node).to have_aggregate(ISSUE_TYPE, WEIGHT_SUM, CLOSED_ISSUE_STATE, 0)
+          expect(epic_node).to have_aggregate(EPIC_TYPE, COUNT, OPENED_EPIC_STATE, 1)
+          expect(epic_node).to have_aggregate(EPIC_TYPE, COUNT, CLOSED_EPIC_STATE, 0)
         end
 
         it_behaves_like 'has_issues?', false
@@ -194,7 +194,7 @@ RSpec.describe Gitlab::Graphql::Aggregations::Epics::EpicNode, feature_category:
       ]
     end
 
-    subject { described_class.new(parent_epic_id, parent_flat_info) }
+    subject(:parent_node) { described_class.new(parent_epic_id, parent_flat_info) }
 
     where(:parent_start_date, :parent_end_date, :child_start_date, :child_end_date, :result) do
       Date.new(2023, 1, 1) | Date.new(2023, 12, 31) | Date.new(2023, 6, 1) | Date.new(2023, 6, 30)  | true   # Child within parent range
@@ -214,10 +214,10 @@ RSpec.describe Gitlab::Graphql::Aggregations::Epics::EpicNode, feature_category:
     end
 
     before do
-      allow(subject).to receive(:epic_info_flat_list).and_return(parent_flat_info)
+      allow(parent_node).to receive(:epic_info_flat_list).and_return(parent_flat_info)
       child_node = described_class.new(child_epic_id, child_flat_info)
       allow(child_node).to receive(:epic_info_flat_list).and_return(child_flat_info)
-      subject.children << child_node
+      parent_node.children << child_node
 
       # Setting parent and child dates
       parent_flat_info.first[:start_date] = parent_start_date
@@ -228,7 +228,7 @@ RSpec.describe Gitlab::Graphql::Aggregations::Epics::EpicNode, feature_category:
 
     with_them do
       it 'returns the correct result' do
-        expect(subject.has_children_within_timeframe?).to eq(result)
+        expect(parent_node.has_children_within_timeframe?).to eq(result)
       end
     end
   end

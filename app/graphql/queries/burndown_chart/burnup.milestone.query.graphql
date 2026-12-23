@@ -5,6 +5,11 @@ query BurnupTimesSeriesMilestoneData($milestoneId: MilestoneID!, $weight: Boolea
     title
     report {
       __typename
+      error {
+        __typename
+        code
+        message
+      }
       burnupTimeSeries {
         __typename
         date

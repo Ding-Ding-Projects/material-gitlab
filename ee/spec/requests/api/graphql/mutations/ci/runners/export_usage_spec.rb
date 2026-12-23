@@ -13,14 +13,15 @@ RSpec.describe 'RunnersExportUsage', :click_house, :enable_admin_mode, :sidekiq_
   let_it_be(:group) { create(:group, maintainers: maintainer, developers: developer) }
   let_it_be(:group_runner) { create(:ci_runner, :group, groups: [group]) }
   let_it_be(:start_time) { DateTime.new(2023, 11, 15) }
+  let_it_be(:pipeline) { create(:ci_pipeline) }
   let_it_be(:build1) do
     build(:ci_build, :success, created_at: start_time, queued_at: start_time, started_at: start_time,
-      finished_at: start_time + 10.minutes, runner: instance_runner)
+      finished_at: start_time + 10.minutes, runner: instance_runner, pipeline: pipeline)
   end
 
   let_it_be(:build2) do
     build(:ci_build, :success, created_at: start_time, queued_at: start_time, started_at: start_time,
-      finished_at: start_time + 10.minutes, runner: group_runner)
+      finished_at: start_time + 10.minutes, runner: group_runner, pipeline: pipeline)
   end
 
   let(:current_user) { admin }
@@ -224,6 +225,55 @@ RSpec.describe 'RunnersExportUsage', :click_house, :enable_admin_mode, :sidekiq_
 
       expect_graphql_errors_to_include("The resource that you are attempting to access does " \
                                        "not exist or you don't have permission to perform this action")
+    end
+  end
+
+  context 'with instance granular token authorization' do
+    let(:current_user) { admin }
+    let(:full_path) { nil }
+
+    before do
+      allow(::Ci::Runners::ExportUsageCsvWorker).to receive(:perform_async)
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :read_runner_usage do
+      let(:user) { admin }
+      let(:boundary_object) { :instance }
+      let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+    end
+  end
+
+  context 'with group granular token authorization' do
+    let(:current_user) { maintainer }
+    let(:full_path) { group.full_path }
+
+    before do
+      stub_licensed_features(runner_performance_insights_for_namespace: true)
+      allow(::Ci::Runners::ExportUsageCsvWorker).to receive(:perform_async)
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :read_runner_usage do
+      let(:user) { maintainer }
+      let(:boundary_object) { group }
+      let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+    end
+  end
+
+  context 'with project granular token authorization' do
+    let_it_be(:project) { create(:project, group: group) }
+
+    let(:current_user) { maintainer }
+    let(:full_path) { project.full_path }
+
+    before do
+      stub_licensed_features(runner_performance_insights_for_namespace: true)
+      allow(::Ci::Runners::ExportUsageCsvWorker).to receive(:perform_async)
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :read_runner_usage do
+      let(:user) { maintainer }
+      let(:boundary_object) { project }
+      let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
     end
   end
 end

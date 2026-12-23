@@ -6,7 +6,7 @@ query getDuoAgentSessionsOnPipeline($projectPath: ID!, $iid: ID!, $first: Int = 
     id
     pipeline(iid: $iid) {
       id
-      duoWorkflows(first: $first) @gl_introduced(version: "19.3.0") {
+      duoWorkflows(first: $first) {
         nodes {
           id
           title
@@ -15,7 +15,8 @@ query getDuoAgentSessionsOnPipeline($projectPath: ID!, $iid: ID!, $first: Int = 
           createdAt
           updatedAt
           workflowDefinition
-          user @gl_introduced(version: "19.1.0") {
+          webPath
+          user {
             ...User
           }
           project {

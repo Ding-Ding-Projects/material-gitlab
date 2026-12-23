@@ -7,7 +7,7 @@ RSpec.describe 'Setting the escalation policy of an issue', feature_category: :t
 
   let_it_be(:project) { create(:project) }
   let_it_be(:issue) { create(:incident, project: project) }
-  let_it_be(:escalation_status) { create(:incident_management_issuable_escalation_status, issue: issue) }
+  let_it_be_with_reload(:escalation_status) { create(:incident_management_issuable_escalation_status, issue: issue) }
   let_it_be(:escalation_policy) { create(:incident_management_escalation_policy, project: project) }
   let_it_be(:user) { create(:user) }
 
@@ -58,6 +58,13 @@ RSpec.describe 'Setting the escalation policy of an issue', feature_category: :t
   end
 
   it 'sets given escalation_policy to the escalation status for the issue' do
+    # Was the default 100. The request IP is now set before rate limiting
+    # resolves the user, so the token's last-used IP is recorded; CI measures 102.
+    # See https://gitlab.com/gitlab-com/gl-infra/production-engineering/-/work_items/29728
+    # 102 -> 103: extra work_item_positions read from the position write-cutover (MR !254713).
+    # 103 -> 104: resolving project access looks up memberships and shares (!263759).
+    allow(Gitlab::QueryLimiting::Transaction).to receive(:threshold).and_return(104)
+
     post_graphql_mutation(mutation, current_user: current_user)
 
     expect(response).to have_gitlab_http_status(:success)
@@ -76,6 +83,10 @@ RSpec.describe 'Setting the escalation policy of an issue', feature_category: :t
     end
 
     it 'removes existing escalation policy' do
+      # See the threshold note above.
+      # 102 -> 103: extra work_item_positions read from the position write-cutover (MR !254713).
+      allow(Gitlab::QueryLimiting::Transaction).to receive(:threshold).and_return(103)
+
       post_graphql_mutation(mutation, current_user: current_user)
 
       expect(response).to have_gitlab_http_status(:success)

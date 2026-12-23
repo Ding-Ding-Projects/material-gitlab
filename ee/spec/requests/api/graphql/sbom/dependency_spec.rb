@@ -92,6 +92,116 @@ RSpec.describe 'Query.dependency(id)', feature_category: :dependency_management 
     expect(vulnerability_nodes.length).to eq(vulnerabilities.length + 3)
   end
 
+  describe 'vulnerabilities pagination' do
+    let_it_be(:more_vulnerabilities) do
+      create_list(:vulnerability, 2, :with_findings, project: project).each do |vulnerability|
+        create(:sbom_occurrences_vulnerability, occurrence: occurrence, vulnerability: vulnerability, project: project)
+      end
+    end
+
+    let(:all_ids) { (vulnerabilities + more_vulnerabilities).map(&:id).sort }
+
+    def vulnerabilities_page(**args)
+      page_info = 'pageInfo { hasNextPage hasPreviousPage startCursor endCursor }'
+      field = args.compact.empty? ? 'vulnerabilities' : "vulnerabilities(#{attributes_to_graphql(args.compact)})"
+      fields = "#{field} { #{page_info} nodes { id } }"
+
+      post_graphql(graphql_query_for(:dependency, variables, fields), current_user: current_user)
+
+      graphql_data_at(:dependency, :vulnerabilities)
+    end
+
+    def ids_of(page)
+      page['nodes'].map { |node| GlobalID.parse(node['id']).model_id.to_i }
+    end
+
+    def instantiated_records
+      counts = Hash.new(0)
+      callback = ->(*, payload) { counts[payload[:class_name]] += payload[:record_count] }
+
+      ActiveSupport::Notifications.subscribed(callback, 'instantiation.active_record') { yield }
+
+      counts
+    end
+
+    it 'returns every vulnerability in id order when paging forward' do
+      ids = []
+      cursor = nil
+
+      loop do
+        page = vulnerabilities_page(first: 2, after: cursor)
+        ids.concat(ids_of(page))
+        break unless page.dig('pageInfo', 'hasNextPage')
+
+        cursor = page.dig('pageInfo', 'endCursor')
+      end
+
+      expect(ids).to eq(all_ids)
+    end
+
+    it 'returns every vulnerability in id order when paging backward' do
+      ids = []
+      cursor = nil
+
+      loop do
+        page = vulnerabilities_page(last: 2, before: cursor)
+        ids.unshift(*ids_of(page))
+        break unless page.dig('pageInfo', 'hasPreviousPage')
+
+        cursor = page.dig('pageInfo', 'startCursor')
+      end
+
+      expect(ids).to eq(all_ids)
+    end
+
+    it 'returns the first page when no page size is given' do
+      expect(ids_of(vulnerabilities_page)).to eq(all_ids)
+    end
+
+    it 'loads only the vulnerabilities on the requested page', :aggregate_failures do
+      vulnerabilities_page(first: 2)
+
+      counts = instantiated_records { vulnerabilities_page(first: 2) }
+
+      expect(counts['Vulnerability']).to eq(2)
+      expect(counts['Vulnerabilities::Finding'])
+        .to eq(Vulnerabilities::Finding.where(vulnerability_id: all_ids.first(2)).count)
+    end
+
+    it 'continues from an offset cursor' do
+      page = vulnerabilities_page(first: 2, after: GitlabSchema.cursor_encoder.encode('2', nonce: true))
+
+      expect(ids_of(page)).to eq(all_ids[2..3])
+    end
+
+    it 'returns the page for each alias of the field', :aggregate_failures do
+      fields = 'a: vulnerabilities(first: 1) { nodes { id } } b: vulnerabilities(first: 3) { nodes { id } }'
+
+      post_graphql(graphql_query_for(:dependency, variables, fields), current_user: current_user)
+
+      expect(ids_of(graphql_data_at(:dependency, :a))).to eq(all_ids.first(1))
+      expect(ids_of(graphql_data_at(:dependency, :b))).to eq(all_ids.first(3))
+    end
+
+    context 'with an invalid cursor' do
+      where(:cursor) do
+        [
+          [GitlabSchema.cursor_encoder.encode('-1', nonce: true)],
+          [GitlabSchema.cursor_encoder.encode((2**63).to_s, nonce: true)],
+          [GitlabSchema.cursor_encoder.encode({ id: '1' }.to_json, nonce: true)]
+        ]
+      end
+
+      with_them do
+        it 'returns an error' do
+          vulnerabilities_page(first: 2, after: cursor)
+
+          expect_graphql_errors_to_include('Please provide a valid cursor')
+        end
+      end
+    end
+  end
+
   context 'when the user does not have permission to read dependencies' do
     let_it_be(:unauthorized_user) { create(:user) }
 

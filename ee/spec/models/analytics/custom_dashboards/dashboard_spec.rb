@@ -15,7 +15,7 @@ RSpec.describe Analytics::CustomDashboards::Dashboard, feature_category: :custom
       panels: [
         {
           title: "Test Panel",
-          visualization: "number",
+          visualization: { type: 'SingleStat', data: { type: 'glql', query: { glql: 'type = Issue' } }, options: {} },
           gridAttributes: { width: 4, height: 2 }
         }
       ]
@@ -39,10 +39,152 @@ RSpec.describe Analytics::CustomDashboards::Dashboard, feature_category: :custom
     it { is_expected.to validate_length_of(:description).is_at_most(2048) }
     it { is_expected.to validate_presence_of(:config) }
 
+    it 'adds the schema version when it is missing' do
+      dashboard = build(:dashboard, created_by: user, config: valid_config.except(:version))
+      dashboard.valid?
+
+      expect(dashboard.config['version']).to eq('2')
+    end
+
+    it 'does not add a version row when only the name changes on a config without version' do
+      dashboard = create(:dashboard, created_by: user, config: valid_config)
+      dashboard.update_column(:config, valid_config.except(:version).deep_stringify_keys)
+
+      expect { dashboard.reload.update!(name: 'Renamed') }.not_to change { dashboard.dashboard_versions.count }
+      expect(dashboard.reload.config).not_to have_key('version')
+    end
+
+    it 'does not overwrite an explicit version and rejects a wrong one' do
+      dashboard = build(:dashboard, created_by: user, config: valid_config.merge(version: 2))
+
+      expect(dashboard).not_to be_valid
+      expect(dashboard.config['version']).to eq(2)
+      expect(dashboard.errors[:config]).to include(a_string_matching(%r{/version}))
+    end
+
+    it 'is invalid when the config includes constraints' do
+      dashboard = build(:dashboard, created_by: user, config: valid_config.merge(constraints: { data: [] }))
+
+      expect(dashboard).not_to be_valid
+      expect(dashboard.errors[:config]).to include('must not include constraints')
+    end
+
     it 'validates config is a JSON object' do
       dashboard = build(:dashboard, created_by: user, config: 'not a hash')
       expect(dashboard).not_to be_valid
       expect(dashboard.errors[:config]).to include('must be a JSON object')
+    end
+
+    describe 'descriptionLink url #security' do
+      let(:dashboard) do
+        build(:dashboard, created_by: user, config: valid_config.merge(descriptionLink: { text: 'Docs', url: url }))
+      end
+
+      context 'with a root-relative path or an http(s) URL' do
+        where(:url) do
+          %w[/help/user/analytics/dap_impact_dashboard https://docs.gitlab.com http://docs.gitlab.com]
+        end
+
+        with_them do
+          it 'is valid' do
+            expect(dashboard).to be_valid
+          end
+        end
+      end
+
+      context 'with a URL the browser would not treat as a safe link' do
+        where(:url) do
+          ['//evil.example', 'javascript:alert(1)', 'help/x', 'https://', 'https:///evil.example']
+        end
+
+        with_them do
+          it 'is invalid' do
+            expect(dashboard).not_to be_valid
+            expect(dashboard.errors[:description_link]).not_to be_empty
+          end
+        end
+      end
+
+      context 'with a malformed URL' do
+        let(:url) { '/\\evil.example' }
+
+        it 'is invalid' do
+          expect(dashboard).not_to be_valid
+        end
+      end
+
+      context 'when the outbound allowlist denies all requests' do
+        let(:url) { 'https://docs.gitlab.com' }
+
+        before do
+          stub_application_setting(deny_all_requests_except_allowed: true)
+        end
+
+        it 'is still valid' do
+          expect(dashboard).to be_valid
+        end
+      end
+    end
+
+    describe '#description_link' do
+      let(:dashboard) { build(:dashboard, created_by: user, config: config) }
+
+      context 'with a root-relative path' do
+        let(:config) { valid_config.merge(descriptionLink: { text: 'Docs', url: '/help/x' }) }
+
+        it 'expands it with the instance URL' do
+          expect(dashboard.description_link).to eq("#{Gitlab.config.gitlab.url}/help/x")
+        end
+      end
+
+      context 'with a protocol-relative URL' do
+        let(:config) { valid_config.merge(descriptionLink: { text: 'Docs', url: '//evil.example' }) }
+
+        it 'does not expand it' do
+          expect(dashboard.description_link).to eq('//evil.example')
+        end
+      end
+
+      context 'without a descriptionLink' do
+        let(:config) { valid_config }
+
+        it 'returns nil' do
+          expect(dashboard.description_link).to be_nil
+        end
+      end
+    end
+
+    describe 'duoPrompts' do
+      def build_with_config(extra)
+        build(:dashboard, created_by: user, config: valid_config.merge(extra))
+      end
+
+      it 'is valid at the dashboard level' do
+        expect(build_with_config(duoPrompts: ['Who are the top users in %{namespace}?'])).to be_valid
+      end
+
+      it 'is valid at the view level' do
+        config = valid_config.except(:panels).merge(
+          panels: [],
+          views: [{ title: 'Adoption', panels: [], duoPrompts: ['Summarize adoption.'] }]
+        )
+
+        expect(build(:dashboard, created_by: user, config: config)).to be_valid
+      end
+
+      it 'is invalid when a prompt is not a string' do
+        dashboard = build_with_config(duoPrompts: [42])
+
+        expect(dashboard).not_to be_valid
+        expect(dashboard.errors[:config]).to include(a_string_matching(%r{/duoPrompts/0}))
+      end
+
+      it 'is invalid with more than six prompts' do
+        dashboard = build_with_config(duoPrompts: Array.new(7) { 'Prompt' })
+
+        expect(dashboard).not_to be_valid
+        expect(dashboard.errors[:config]).to include(a_string_matching(%r{/duoPrompts}))
+      end
     end
 
     describe 'inline panel visualizations' do
@@ -67,8 +209,11 @@ RSpec.describe Analytics::CustomDashboards::Dashboard, feature_category: :custom
         build(:dashboard, created_by: user, config: config)
       end
 
-      it 'is valid when the visualization is a string reference' do
-        expect(build_with_visualization("number")).to be_valid
+      it 'is invalid when the visualization is a string reference' do
+        dashboard = build_with_visualization("number")
+
+        expect(dashboard).not_to be_valid
+        expect(dashboard.errors[:config]).to include(a_string_matching(%r{/panels/0/visualization}))
       end
 
       it 'is valid when the visualization is a schema-compliant config object' do
@@ -79,14 +224,14 @@ RSpec.describe Analytics::CustomDashboards::Dashboard, feature_category: :custom
         dashboard = build_with_visualization(valid_visualization.merge(type: "NotAChartType"))
 
         expect(dashboard).not_to be_valid
-        expect(dashboard.errors[:config].join).to match(/must be a valid json schema/)
+        expect(dashboard.errors[:config]).to include(a_string_matching(%r{/panels/0/visualization/type}))
       end
 
       it 'is invalid when the visualization config object has unknown keys' do
         dashboard = build_with_visualization(valid_visualization.merge(unexpected: "value"))
 
         expect(dashboard).not_to be_valid
-        expect(dashboard.errors[:config].join).to match(/must be a valid json schema/)
+        expect(dashboard.errors[:config]).to include(a_string_matching(%r{/panels/0/visualization/unexpected}))
       end
 
       it 'is valid when all inline visualizations nested within panel views are schema-compliant' do
@@ -96,7 +241,7 @@ RSpec.describe Analytics::CustomDashboards::Dashboard, feature_category: :custom
           panels: [
             {
               title: "Panel",
-              visualization: "number",
+              visualization: valid_visualization,
               gridAttributes: { width: 4, height: 2 },
               views: [
                 { text: "A", visualization: valid_visualization },
@@ -118,7 +263,7 @@ RSpec.describe Analytics::CustomDashboards::Dashboard, feature_category: :custom
           panels: [
             {
               title: "Panel",
-              visualization: "number",
+              visualization: valid_visualization,
               gridAttributes: { width: 4, height: 2 },
               views: [
                 { text: "A", visualization: valid_visualization },
@@ -131,7 +276,54 @@ RSpec.describe Analytics::CustomDashboards::Dashboard, feature_category: :custom
         dashboard = build(:dashboard, created_by: user, config: config)
 
         expect(dashboard).not_to be_valid
-        expect(dashboard.errors[:config].join).to match(/must be a valid json schema/)
+        expect(dashboard.errors[:config]).to include(a_string_matching(%r{/panels/0/views/1/visualization/type}))
+      end
+    end
+
+    describe 'panel footers' do
+      def build_with_footer(footer)
+        config = {
+          version: "2",
+          title: "Test Dashboard",
+          panels: [
+            {
+              title: "Panel",
+              visualization: {
+                type: 'SingleStat',
+                data: { type: 'glql', query: { glql: 'type = Issue' } },
+                options: {}
+              },
+              gridAttributes: { width: 4, height: 2 },
+              footer: footer
+            }
+          ]
+        }
+
+        build(:dashboard, created_by: user, config: config)
+      end
+
+      it 'is valid with a view link' do
+        expect(build_with_footer({ dashboardViewLink: { text: "View adoption", view: 1 } })).to be_valid
+      end
+
+      [
+        ['the footer is empty', {}],
+        ['the view link has no text', { dashboardViewLink: { view: 1 } }],
+        ['the view link has no view', { dashboardViewLink: { text: "View adoption" } }],
+        ['the text is empty', { dashboardViewLink: { text: "", view: 1 } }],
+        ['the view is negative', { dashboardViewLink: { text: "View adoption", view: -1 } }],
+        ['the view is not an integer', { dashboardViewLink: { text: "View adoption", view: "Adoption" } }],
+        ['the view link has unknown keys', { dashboardViewLink: { text: "A", view: 1, url: "/" } }],
+        ['the footer holds more than one content type',
+          { dashboardViewLink: { text: "A", view: 1 }, link: { text: "B", url: "/" } }],
+        ['the footer holds an unknown content type', { progressBar: { value: 1 } }]
+      ].each do |case_name, footer|
+        it "is invalid when #{case_name}" do
+          dashboard = build_with_footer(footer)
+
+          expect(dashboard).not_to be_valid
+          expect(dashboard.errors[:config]).to include(a_string_matching(%r{/panels/0/footer}))
+        end
       end
     end
   end
@@ -313,7 +505,7 @@ RSpec.describe Analytics::CustomDashboards::Dashboard, feature_category: :custom
         panels: [
           {
             title: "Updated Panel",
-            visualization: "chart",
+            visualization: { type: 'SingleStat', data: { type: 'glql', query: { glql: 'type = Issue' } }, options: {} },
             gridAttributes: { width: 6, height: 3 }
           }
         ]

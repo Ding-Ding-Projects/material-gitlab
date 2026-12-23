@@ -17,7 +17,7 @@ const agentToken = 'agent-token';
 const kasInstallVersion = '15.0.0';
 const modalId = INSTALL_AGENT_MODAL_ID;
 
-describe('InstallAgentModal', () => {
+describe('AgentToken', () => {
   let wrapper;
 
   const findAlert = () => wrapper.findComponent(GlAlert);

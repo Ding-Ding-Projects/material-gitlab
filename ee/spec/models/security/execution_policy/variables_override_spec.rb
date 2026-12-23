@@ -42,6 +42,39 @@ RSpec.describe Security::ExecutionPolicy::VariablesOverride, feature_category: :
     end
   end
 
+  describe '#reject_locked_scan_job_variables' do
+    subject { variables_override.reject_locked_scan_job_variables(variables).to_hash.keys }
+
+    let(:git_keys) { %w[GIT_STRATEGY GIT_CHECKOUT GIT_WORK_TREE GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0] }
+    let(:kept_keys) { %w[OTHER GITLAB_CUSTOM_SETTING MY_GIT_STRATEGY] }
+    let(:all_keys) { described_class::ANALYZER_IMAGE_VARIABLES.to_a + git_keys + kept_keys }
+    let(:variables) { ::Gitlab::Ci::Variables::Collection.new(all_keys.map { |key| { key: key, value: 'value' } }) }
+
+    context 'for scan execution policy job' do
+      let(:job_options) { { policy: { name: 'Policy', variables_override: { allowed: true } } } }
+
+      it { is_expected.to match_array(kept_keys) }
+
+      context 'without variables_override' do
+        let(:job_options) { { policy: { name: 'Policy' } } }
+
+        it { is_expected.to match_array(kept_keys) }
+      end
+    end
+
+    context 'for pipeline execution policy job' do
+      let(:job_options) { { policy: { name: 'Policy', pipeline_execution_policy_job: true } } }
+
+      it { is_expected.to match_array(all_keys) }
+    end
+
+    context 'for job without policy option' do
+      let(:job_options) { {} }
+
+      it { is_expected.to match_array(all_keys) }
+    end
+  end
+
   describe '#apply_highest_precedence' do
     subject { variables_override.apply_highest_precedence(variables, yaml_variables).to_runner_variables }
 

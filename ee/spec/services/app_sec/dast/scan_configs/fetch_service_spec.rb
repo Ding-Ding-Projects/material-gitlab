@@ -23,13 +23,13 @@ RSpec.describe AppSec::Dast::ScanConfigs::FetchService, feature_category: :dynam
 
   shared_examples 'an error occurred' do
     it 'communicates failure', :aggregate_failures do
-      expect(subject).to be_error
-      expect(subject.errors).to include(error_message)
+      expect(result).to be_error
+      expect(result.errors).to include(error_message)
     end
   end
 
   describe '#execute' do
-    subject { described_class.new(project: project, current_user: user).execute }
+    subject(:result) { described_class.new(project: project, current_user: user).execute }
 
     context 'when site profile and scanner profile is not configured in ci yml file' do
       let_it_be(:project) do
@@ -63,7 +63,7 @@ RSpec.describe AppSec::Dast::ScanConfigs::FetchService, feature_category: :dynam
         end
 
         it 'returns configured profile values' do
-          expect(subject.payload).to eq payload
+          expect(result.payload).to eq payload
         end
       end
     end
@@ -104,7 +104,7 @@ RSpec.describe AppSec::Dast::ScanConfigs::FetchService, feature_category: :dynam
 
       context 'and site profile and scanner profile is configured in ci yml file' do
         it 'returns configured profile values from policy' do
-          expect(subject.payload).to eq payload
+          expect(result.payload).to eq payload
         end
       end
 
@@ -116,7 +116,7 @@ RSpec.describe AppSec::Dast::ScanConfigs::FetchService, feature_category: :dynam
         end
 
         it 'returns configured profile values from policy' do
-          expect(subject.payload).to eq payload
+          expect(result.payload).to eq payload
         end
 
         context 'and when profile data is missing' do
@@ -147,7 +147,7 @@ RSpec.describe AppSec::Dast::ScanConfigs::FetchService, feature_category: :dynam
           end
 
           it 'returns the correct action' do
-            expect(subject.payload).to eq payload
+            expect(result.payload).to eq payload
           end
         end
       end

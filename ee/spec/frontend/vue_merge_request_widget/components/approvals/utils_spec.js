@@ -34,9 +34,15 @@ describe('convertRulesToStrings', () => {
     expect(convertRulesToStrings(['new-rule'])).toEqual('a security policy has been violated');
   });
 
+  it('returns correct string for two rules', () => {
+    expect(convertRulesToStrings([securityScanRule, licenseScanRule])).toEqual(
+      'a security scanner found vulnerabilities matching the criteria and a license scanner found license violations',
+    );
+  });
+
   it('returns correct string for multiple rules', () => {
     expect(convertRulesToStrings([securityScanRule, licenseScanRule, mergeRequestRule])).toEqual(
-      'a security scanner found vulnerabilities matching the criteria, a license scanner found license violations and a merge request has been opened against a protected branch',
+      'a security scanner found vulnerabilities matching the criteria, a license scanner found license violations, and a merge request has been opened against a protected branch',
     );
   });
 
@@ -48,8 +54,10 @@ describe('convertRulesToStrings', () => {
 });
 
 describe('createSecurityPolicyRuleHelpText', () => {
-  it('returns an empty string when there are no rules', () => {
-    expect(createSecurityPolicyRuleHelpText([])).toEqual('');
+  describe('when there are no rules', () => {
+    it('returns an empty string', () => {
+      expect(createSecurityPolicyRuleHelpText([])).toEqual('');
+    });
   });
 
   it('filters out rules with 0 approvals required', () => {

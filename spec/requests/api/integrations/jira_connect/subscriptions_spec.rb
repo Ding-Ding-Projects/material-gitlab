@@ -153,6 +153,28 @@ RSpec.describe API::Integrations::JiraConnect::Subscriptions, :with_current_orga
 
             expect(response).to have_gitlab_http_status(:created)
           end
+
+          context 'with a GitLab-minted context token' do
+            let(:jwt) { Integrations::JiraConnect::SessionToken.new(installation, '1234').for_context }
+
+            it 'returns 201' do
+              post_subscriptions
+
+              expect(response).to have_gitlab_http_status(:created)
+            end
+
+            context 'when jira_connect_accept_forge_invocation_tokens is disabled' do
+              before do
+                stub_feature_flags(jira_connect_accept_forge_invocation_tokens: false)
+              end
+
+              it 'returns 401 and links nothing', :aggregate_failures do
+                expect { post_subscriptions }.not_to change { installation.subscriptions.count }
+
+                expect(response).to have_gitlab_http_status(:unauthorized)
+              end
+            end
+          end
         end
       end
     end

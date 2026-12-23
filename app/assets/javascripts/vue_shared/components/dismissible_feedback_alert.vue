@@ -42,7 +42,7 @@ export default {
   <div v-show="showAlert">
     <local-storage-sync v-model="isDismissed" :storage-key="storageKey" />
     <gl-alert v-if="showAlert" v-bind="$attrs" @dismiss="dismissFeedbackAlert">
-      <template v-if="glSlots().default" #default><slot></slot></template>
+      <template v-if="glSlots().default" #default><slot /></template>
     </gl-alert>
   </div>
 </template>

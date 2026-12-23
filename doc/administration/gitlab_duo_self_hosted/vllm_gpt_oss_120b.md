@@ -1,7 +1,7 @@
 ---
 stage: AI Platform
 group: AI Model Services
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: An example deployment of a model with vLLM, using GPT OSS 120B, from GPU selection through production monitoring.
 title: Example model deployment with vLLM
 ---
@@ -145,7 +145,7 @@ sudo apt-get install -y \
 echo 'export PATH=/usr/local/cuda/bin:$PATH' >> ~/.bashrc
 echo 'export LD_LIBRARY_PATH=/usr/local/cuda/lib64:$LD_LIBRARY_PATH' >> ~/.bashrc
 
-# Keep GPU initialised between jobs (reduces cold-start latency)
+# Keep GPU initialized between jobs (reduces cold-start latency)
 sudo systemctl enable nvidia-persistenced
 
 echo "Rebooting to load NVIDIA kernel modules..."
@@ -355,7 +355,7 @@ Incoming requests exceed KV cache capacity. vLLM queues new requests until cache
 To resolve this issue:
 
 1. Check `kv_cache_usage_perc`. Sustained values above 0.85 confirm you're memory-bound.
-1. Reduce `--max-model-len` to lower per-request KV allocation, this frees slots for more concurrent requests.
+1. Reduce `--max-model-len` to lower per-request KV allocation. This frees slots for more concurrent requests.
 1. Reduce `--max-num-seqs` to limit how many requests compete for cache simultaneously.
 1. If you've exhausted single-node tuning, scale horizontally: add GPUs or nodes and load-balance across multiple vLLM instances.
 
@@ -376,4 +376,4 @@ To resolve this issue, make these adjustments in the following order:
 To resolve this issue:
 
 1. Increase `--max-num-batched-tokens` to let vLLM process more tokens per iteration.
-1. Increase `--max-num-seqs` so more requests batch together, this improves GPU utilization.
+1. Increase `--max-num-seqs` so more requests batch together. This improves GPU utilization.

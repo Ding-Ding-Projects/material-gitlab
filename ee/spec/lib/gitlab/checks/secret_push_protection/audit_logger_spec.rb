@@ -69,6 +69,7 @@ RSpec.describe Gitlab::Checks::SecretPushProtection::AuditLogger, feature_catego
           let(:namespace) { project.namespace }
           let(:label) { skip_method.to_s }
           let(:category) { "Gitlab::Checks::SecretPushProtection::AuditLogger" }
+
           subject { audit_logger.track_spp_skipped(skip_method.to_s) }
         end
 
@@ -89,6 +90,83 @@ RSpec.describe Gitlab::Checks::SecretPushProtection::AuditLogger, feature_catego
 
     it_behaves_like 'audit event logging', 'commit message'
     it_behaves_like 'audit event logging', 'push option'
+  end
+
+  describe '#log_spp_push_blocked' do
+    let(:findings) do
+      [
+        { commit_id: new_commit, file_path: '.env', secret_type: 'gitlab_personal_access_token' }
+      ]
+    end
+
+    it_behaves_like 'respects audit event licensing' do
+      let(:perform_action) { audit_logger.log_spp_push_blocked(findings) }
+      let(:expected_audit_event_count) { 1 }
+    end
+
+    context 'with licensed audit events' do
+      before do
+        stub_licensed_features(audit_events: true)
+      end
+
+      it 'creates an audit event for the blocked push', :aggregate_failures do
+        expect { audit_logger.log_spp_push_blocked(findings) }
+          .to change { AuditEventReader.count }.by(1)
+
+        audit_event = AuditEventReader.order(:id).last
+        expect(audit_event.details[:custom_message]).to eq('Secret push protection blocked the push.')
+        expect(audit_event.details[:event_name]).to eq('spp_push_blocked')
+        expect(audit_event.details[:refs]).to eq(['refs/heads/master'])
+        expect(audit_event.details[:findings]).to eq(findings)
+        expect(audit_event.details[:findings_truncated]).to be(false)
+        expect(audit_event.details[:target_details]).to eq(project.name)
+        expect(audit_event.author_id).to eq(user.id)
+        expect(audit_event.entity_id).to eq(project.id)
+      end
+
+      context 'when the push updates several refs' do
+        let(:changes) do
+          [
+            { oldrev: initial_commit, newrev: new_commit, ref: 'refs/heads/master' },
+            { oldrev: initial_commit, newrev: new_commit, ref: 'refs/heads/other' },
+            { oldrev: initial_commit, newrev: new_commit, ref: 'refs/tags/v1.0.0' }
+          ]
+        end
+
+        it 'records every ref in the push, not just the first', :aggregate_failures do
+          audit_logger.log_spp_push_blocked(findings)
+
+          audit_event = AuditEventReader.order(:id).last
+          expect(audit_event.details[:refs]).to eq(
+            [
+              'refs/heads/master',
+              'refs/heads/other',
+              'refs/tags/v1.0.0'
+            ]
+          )
+        end
+      end
+
+      context 'when the push holds more findings than the cap' do
+        before do
+          stub_const("#{described_class}::MAX_AUDITED_BLOCKED_PUSH_FINDINGS", 1)
+        end
+
+        let(:findings) do
+          Array.new(described_class::MAX_AUDITED_BLOCKED_PUSH_FINDINGS + 1) do |index|
+            { commit_id: new_commit, file_path: "secret-#{index}.env", secret_type: 'gitlab_personal_access_token' }
+          end
+        end
+
+        it 'caps the list and flags the truncation', :aggregate_failures do
+          audit_logger.log_spp_push_blocked(findings)
+
+          audit_event = AuditEventReader.order(:id).last
+          expect(audit_event.details[:findings].size).to eq(described_class::MAX_AUDITED_BLOCKED_PUSH_FINDINGS)
+          expect(audit_event.details[:findings_truncated]).to be(true)
+        end
+      end
+    end
   end
 
   describe '#log_spp_too_many_changed_paths' do
@@ -369,7 +447,7 @@ RSpec.describe Gitlab::Checks::SecretPushProtection::AuditLogger, feature_catego
     end
 
     let(:exclusion2) do
-      create(:project_security_exclusion, :active, :with_rule, project: project, value: "gitlab_personal_access_token")
+      create(:project_security_exclusion, :active, :with_rule, project: project, value: "gl_pat")
     end
 
     let(:applied_exclusions) { [exclusion1, exclusion2] }
@@ -389,6 +467,42 @@ RSpec.describe Gitlab::Checks::SecretPushProtection::AuditLogger, feature_catego
           AuditEventReader.count
         }.by(2)
       end
+
+      context 'when the exclusions come from the secret detection service' do
+        let!(:applied_exclusions) do
+          [exclusion1, exclusion2].map do |exclusion|
+            Gitlab::SecretDetection::GRPC::Exclusion.new(
+              exclusion_type: Gitlab::SecretDetection::GRPC::ExclusionType::EXCLUSION_TYPE_RULE,
+              value: exclusion.value
+            )
+          end
+        end
+
+        subject(:log_applied_exclusions) { audit_logger.log_applied_exclusions_audit_events(applied_exclusions) }
+
+        it 'logs audit events for all applied exclusions' do
+          expect { log_applied_exclusions }.to change { AuditEventReader.count }.by(2)
+        end
+
+        it 'logs audit events with correct messages' do
+          log_applied_exclusions
+
+          recently_created_event_messages = AuditEventReader.last(2).pluck(:details).map { |d| d[:custom_message] }
+
+          expect(recently_created_event_messages).to contain_exactly(
+            'An exclusion of type (path) with value (file-exclusion-1.rb) was applied in Secret push protection',
+            'An exclusion of type (rule) with value (gl_pat) was applied in Secret push protection'
+          )
+        end
+
+        it 'loads the project exclusions once', :aggregate_failures do
+          recorder = ActiveRecord::QueryRecorder.new { log_applied_exclusions }
+
+          exclusion_queries = recorder.log.grep(/FROM "project_security_exclusions"/)
+
+          expect(exclusion_queries.size).to eq(1)
+        end
+      end
     end
   end
 
@@ -398,6 +512,7 @@ RSpec.describe Gitlab::Checks::SecretPushProtection::AuditLogger, feature_catego
       let(:namespace) { project.namespace }
       let(:label) { "gitlab_personal_access_token" }
       let(:category) { "Gitlab::Checks::SecretPushProtection::AuditLogger" }
+
       subject { super().track_secret_found('gitlab_personal_access_token') }
     end
 
@@ -412,27 +527,6 @@ RSpec.describe Gitlab::Checks::SecretPushProtection::AuditLogger, feature_catego
           .with(user: user, project: project, namespace: project.namespace,
             additional_properties: { label: 'gitlab_personal_access_token' })
       end
-    end
-  end
-
-  describe '#get_project_security_exclusion_from_sds_exclusion' do
-    let(:exclusion) { create(:project_security_exclusion, :with_rule, project: project) }
-
-    let(:sds_exclusion) do
-      Gitlab::SecretDetection::GRPC::Exclusion.new(
-        exclusion_type: Gitlab::SecretDetection::GRPC::ExclusionType::EXCLUSION_TYPE_RULE,
-        value: exclusion.value
-      )
-    end
-
-    it 'returns the same object if it is a ProjectSecurityExclusion' do
-      result = audit_logger.send(:get_project_security_exclusion_from_sds_exclusion, exclusion)
-      expect(result).to be exclusion
-    end
-
-    it 'returns the ProjectSecurityExclusion with the same value' do
-      result = audit_logger.send(:get_project_security_exclusion_from_sds_exclusion, sds_exclusion)
-      expect(result).to eq exclusion
     end
   end
 

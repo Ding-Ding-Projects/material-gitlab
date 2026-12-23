@@ -5,7 +5,7 @@ import { ENTITY_TYPE_COLORS } from '../constants';
 /**
  * Builds a lookup table from schema node definitions to visual style properties.
  * Called after schema fetch; the returned map is used during graph rendering.
- * @param {import('../api/schema_types').SchemaNode[]} schemaNodes
+ * @param {Array<{name: string, domain: string, label_field?: string, primary_key?: string, style?: {color?: string, size?: number}}>} schemaNodes
  * @returns {Object<string, {name: string, domain: string, labelField: string, primaryKey: string, color: string, size: number}>}
  */
 export function buildNodeStyleMap(schemaNodes) {

@@ -19,11 +19,19 @@ module EE
         private
 
         def custom_branch_rules(args)
-          build_missing = args[:build_missing]
-
           super.tap do |rules|
-            rules.append(all_protected_branches_rule) if all_protected_branches_rule.persisted? || build_missing
+            # Custom rules have different permission requirements to regular branch
+            # rules. GraphQL's after_resolve logic silently filters out unauthorized
+            # objects but pagination is built during resolution, so we pre-filter
+            # here to keep page sizes correct.
+            rules.append(all_protected_branches_rule) if include_all_protected_branches_rule?(args[:build_missing])
           end
+        end
+
+        def include_all_protected_branches_rule?(build_missing)
+          return false unless Ability.allowed?(current_user, :read_branch_rule, all_protected_branches_rule)
+
+          all_protected_branches_rule.persisted? || build_missing
         end
 
         def all_protected_branches_rule

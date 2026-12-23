@@ -22,20 +22,20 @@ RSpec.describe Banzai::Filter::MathFilter, feature_category: :markdown do
 
     doc = pipeline_filter(markdown)
 
-    expect(doc.search('.js-render-math').count).to eq(6)
+    expect(doc.search('.js-render-math').count).to eq(5)
   end
 
   context 'when limiting how many elements can be marked as math' do
     let_it_be(:context) { {} }
 
-    subject { pipeline_filter('$`2+2`$ + $3+3$ + $$4+4$$', context) }
+    subject(:result) { pipeline_filter('$`2+2`$ + $3+3$ + $$4+4$$', context) }
 
     before do
       stub_const('Banzai::Filter::MathFilter::RENDER_NODES_LIMIT', 2)
     end
 
     it 'enforces limits by default' do
-      expect(subject.search('.js-render-math').count).to eq(2)
+      expect(result.search('.js-render-math').count).to eq(2)
     end
 
     context 'when project with user namespace (no group)' do
@@ -43,7 +43,7 @@ RSpec.describe Banzai::Filter::MathFilter, feature_category: :markdown do
       let_it_be(:context) { { project: project } }
 
       it 'limits' do
-        expect(subject.search('.js-render-math').count).to eq(2)
+        expect(result.search('.js-render-math').count).to eq(2)
       end
     end
 
@@ -53,7 +53,7 @@ RSpec.describe Banzai::Filter::MathFilter, feature_category: :markdown do
       let_it_be(:context) { { project: project } }
 
       it 'limits' do
-        expect(subject.search('.js-render-math').count).to eq(2)
+        expect(result.search('.js-render-math').count).to eq(2)
       end
     end
 
@@ -64,7 +64,7 @@ RSpec.describe Banzai::Filter::MathFilter, feature_category: :markdown do
       let_it_be(:context) { { project: project } }
 
       it 'limits' do
-        expect(subject.search('.js-render-math').count).to eq(2)
+        expect(result.search('.js-render-math').count).to eq(2)
       end
     end
 
@@ -78,7 +78,7 @@ RSpec.describe Banzai::Filter::MathFilter, feature_category: :markdown do
       let_it_be(:context) { { project: project } }
 
       it 'does not limit' do
-        expect(subject.search('.js-render-math').count).to eq(3)
+        expect(result.search('.js-render-math').count).to eq(3)
       end
     end
 
@@ -86,7 +86,7 @@ RSpec.describe Banzai::Filter::MathFilter, feature_category: :markdown do
       let_it_be(:context) { { wiki: true } }
 
       it 'does limit' do
-        expect(subject.search('.js-render-math').count).to eq(2)
+        expect(result.search('.js-render-math').count).to eq(2)
       end
     end
 
@@ -94,7 +94,7 @@ RSpec.describe Banzai::Filter::MathFilter, feature_category: :markdown do
       let_it_be(:context) { { text_source: :blob } }
 
       it 'does limit for blobs' do
-        expect(subject.search('.js-render-math').count).to eq(2)
+        expect(result.search('.js-render-math').count).to eq(2)
       end
     end
   end
@@ -109,6 +109,25 @@ RSpec.describe Banzai::Filter::MathFilter, feature_category: :markdown do
       it 'sets the math style attribute' do
         expect(pre['data-math-style']).to eq('display')
         expect(pre[:class]).to eq('js-render-math')
+      end
+    end
+
+    context 'when the <code> inside a math <pre> also has data-math-style' do
+      let(:html) { '<pre data-canonical-lang="math"><code data-math-style="display">\sqrt{2}</code></pre>' }
+      let(:code) { doc.at_css('pre > code') }
+
+      it 'marks only the <pre> for rendering', :aggregate_failures do
+        expect(pre[:class]).to eq('js-render-math')
+        expect(code[:class]).to be_nil
+        expect(code['data-math-style']).to be_nil
+      end
+
+      it 'counts the block once towards the render limit' do
+        stub_const('Banzai::Filter::MathFilter::RENDER_NODES_LIMIT', 2)
+
+        result = filter("#{html}<p><code data-math-style=\"inline\">2+2</code></p>", {})
+
+        expect(result.at_css('p > code')[:class]).to eq('js-render-math')
       end
     end
 

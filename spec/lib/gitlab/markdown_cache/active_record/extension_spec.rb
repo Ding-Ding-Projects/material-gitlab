@@ -4,19 +4,24 @@ require 'spec_helper'
 
 RSpec.describe Gitlab::MarkdownCache::ActiveRecord::Extension, feature_category: :wiki do
   let_it_be(:project) { create(:project) }
+  let_it_be(:other_project) { create(:project) }
+  let_it_be(:other_author) { create(:user) }
 
   let(:klass) do
     type_id = build(:work_item_system_defined_type, :issue).id
     Class.new(ActiveRecord::Base) do
       self.table_name = 'issues'
       include CacheMarkdownField
-      cache_markdown_field :title, whitelisted: true
+      cache_markdown_field :title, allowlisted: true
       cache_markdown_field :description, pipeline: :single_line
 
-      attribute :author
-      attribute :project
-
       before_validation -> { self.work_item_type_id = type_id }
+
+      private
+
+      def refresh_stale_markdown_cache_async?
+        false
+      end
     end
   end
 
@@ -35,6 +40,7 @@ RSpec.describe Gitlab::MarkdownCache::ActiveRecord::Extension, feature_category:
   let(:updated_html) { '<p dir="auto"><code>Bar</code></p>' }
 
   let(:rollout_flag) { :"markdown_cache_stochastic_rollout_#{Gitlab::MarkdownCache::CACHE_COMMONMARK_VERSION}" }
+  let(:previous_cache_version) { (Gitlab::MarkdownCache::CACHE_COMMONMARK_VERSION - 1) << 16 }
 
   # Build a persisted row with a chosen cached_markdown_version without
   # going through the before_create callback, which would overwrite it
@@ -71,7 +77,7 @@ RSpec.describe Gitlab::MarkdownCache::ActiveRecord::Extension, feature_category:
     end
   end
 
-  context 'an unchanged markdown field' do
+  context 'with an unchanged markdown field' do
     let(:thing) { klass.new(project_id: project.id, namespace_id: project.project_namespace_id, title: markdown) }
 
     before do
@@ -85,7 +91,7 @@ RSpec.describe Gitlab::MarkdownCache::ActiveRecord::Extension, feature_category:
     it { expect(thing.cached_markdown_version).to eq(cache_version) }
   end
 
-  context 'a changed markdown field' do
+  context 'with a changed markdown field' do
     let(:thing) do
       klass.create!(
         project_id: project.id, namespace_id: project.project_namespace_id,
@@ -103,7 +109,7 @@ RSpec.describe Gitlab::MarkdownCache::ActiveRecord::Extension, feature_category:
   end
 
   context 'when a markdown field is set repeatedly to an empty string' do
-    it do
+    it 'refreshes the markdown cache only once' do
       expect(thing).to receive(:refresh_markdown_cache).once
       thing.title = ''
       thing.save!
@@ -113,7 +119,7 @@ RSpec.describe Gitlab::MarkdownCache::ActiveRecord::Extension, feature_category:
   end
 
   context 'when a markdown field is set repeatedly to a string which renders as empty html' do
-    it do
+    it 'refreshes the markdown cache only once' do
       expect(thing).to receive(:refresh_markdown_cache).once
       thing.title = '[//]: # (This is also a comment.)'
       thing.save!
@@ -122,7 +128,7 @@ RSpec.describe Gitlab::MarkdownCache::ActiveRecord::Extension, feature_category:
     end
   end
 
-  context 'a non-markdown field changed' do
+  context 'with a non-markdown field changed' do
     let(:thing) do
       klass.new(
         project_id: project.id, namespace_id: project.project_namespace_id, title: markdown,
@@ -141,7 +147,7 @@ RSpec.describe Gitlab::MarkdownCache::ActiveRecord::Extension, feature_category:
     it { expect(thing.cached_markdown_version).to eq(cache_version) }
   end
 
-  context 'version is out of date' do
+  context 'when version is out of date' do
     let(:thing) do
       klass.new(
         project_id: project.id, namespace_id: project.project_namespace_id,
@@ -159,7 +165,7 @@ RSpec.describe Gitlab::MarkdownCache::ActiveRecord::Extension, feature_category:
 
   context 'when an invalidating field is changed' do
     it 'invalidates the cache when project changes' do
-      thing.project = :new_project
+      thing.project_id = other_project.id
       allow(Banzai::Renderer).to receive(:cacheless_render_field).and_return(updated_html)
 
       thing.save!
@@ -170,7 +176,7 @@ RSpec.describe Gitlab::MarkdownCache::ActiveRecord::Extension, feature_category:
     end
 
     it 'invalidates the cache when author changes' do
-      thing.author = :new_author
+      thing.author_id = other_author.id
       allow(Banzai::Renderer).to receive(:cacheless_render_field).and_return(updated_html)
 
       thing.save!
@@ -224,26 +230,392 @@ RSpec.describe Gitlab::MarkdownCache::ActiveRecord::Extension, feature_category:
   end
 
   describe '#refresh_markdown_cache!' do
-    before do
-      thing.title = updated_markdown
+    let(:thing) { persisted_row_at_version(nil) }
+
+    def row_in_database
+      klass.find(thing.id)
     end
 
     it 'skips saving if not persisted' do
-      expect(thing).to receive(:persisted?).and_return(false)
-      expect(thing).not_to receive(:update_columns)
+      allow(thing).to receive(:persisted?).and_return(false)
+      expect(thing).not_to receive(:save_markdown)
 
       thing.refresh_markdown_cache!
     end
 
     it 'saves the changes' do
-      expect(thing).to receive(:persisted?).and_return(true)
+      expect(thing.refresh_markdown_cache!).to be(true)
 
-      expect(thing).to receive(:update_columns)
-                         .with({ "title_html" => updated_html,
-                                 "description_html" => "",
-                                 "cached_markdown_version" => cache_version })
+      expect(row_in_database).to have_attributes(
+        title_html: html,
+        description_html: '',
+        cached_markdown_version: cache_version
+      )
+    end
 
+    it 'leaves the record without pending changes' do
       thing.refresh_markdown_cache!
+
+      expect(thing.changed?).to be(false)
+    end
+
+    context 'when the markdown has changed in the database since the record was loaded' do
+      before do
+        klass.where(id: thing.id).update_all(title: updated_markdown, title_html: updated_html)
+      end
+
+      it 'does not overwrite the newer HTML' do
+        expect(thing.refresh_markdown_cache!).to be(false)
+
+        expect(row_in_database).to have_attributes(
+          title: updated_markdown,
+          title_html: updated_html,
+          cached_markdown_version: nil
+        )
+      end
+
+      context 'for the version upgrade counter' do
+        let(:perform_upgrade) { thing.refresh_markdown_cache! }
+
+        it_behaves_like 'a version upgrade count', expected_kind: nil
+      end
+    end
+
+    context 'when an invalidating column has changed in the database since the record was loaded' do
+      before do
+        klass.where(id: thing.id).update_all(project_id: other_project.id)
+      end
+
+      it 'does not overwrite the newer HTML' do
+        expect(thing.refresh_markdown_cache!).to be(false)
+
+        expect(row_in_database.cached_markdown_version).to be_nil
+      end
+    end
+
+    context 'when an invalidating column has unsaved changes' do
+      before do
+        thing.project_id = other_project.id
+      end
+
+      it 'does not persist HTML rendered from the unsaved column' do
+        expect(thing).not_to receive(:save_markdown)
+
+        thing.refresh_markdown_cache!
+
+        expect(row_in_database.cached_markdown_version).to be_nil
+      end
+    end
+
+    context 'when the row has moved past the write version since the record was loaded' do
+      before do
+        klass.where(id: thing.id).update_all(cached_markdown_version: cache_version + 1)
+      end
+
+      it 'does not regress the cached_markdown_version' do
+        expect(thing.refresh_markdown_cache!).to be(false)
+
+        expect(row_in_database.cached_markdown_version).to eq(cache_version + 1)
+      end
+    end
+
+    context 'when the row is at the write version with its HTML cleared' do
+      let(:thing) { persisted_row_at_version(cache_version).tap { |row| row.update_columns(title_html: nil) } }
+
+      it 'rewrites the HTML' do
+        expect(thing.refresh_markdown_cache!).to be(true)
+
+        expect(row_in_database.title_html).to eq(html)
+      end
+    end
+
+    context 'when the markdown has unsaved changes' do
+      before do
+        thing.title = updated_markdown
+      end
+
+      it 'does not persist HTML rendered from the unsaved markdown' do
+        expect(thing).not_to receive(:save_markdown)
+
+        thing.refresh_markdown_cache!
+
+        expect(row_in_database).to have_attributes(title_html: html, cached_markdown_version: nil)
+      end
+
+      it 'persists the rendered HTML with the markdown when the record is saved' do
+        thing.refresh_markdown_cache!
+        thing.save!
+
+        expect(row_in_database).to have_attributes(
+          title: updated_markdown,
+          title_html: updated_html,
+          cached_markdown_version: cache_version
+        )
+      end
+    end
+
+    context 'when another markdown field has unsaved changes' do
+      before do
+        thing.description = updated_markdown
+      end
+
+      it 'persists every rendered field with the markdown when the record is saved' do
+        Banzai::Renderer.render_field(thing, :title)
+        thing.save!
+
+        row = row_in_database
+
+        expect(row).to have_attributes(
+          description: updated_markdown,
+          description_html: Banzai::Renderer.cacheless_render_field(row, :description),
+          cached_markdown_version: cache_version
+        )
+      end
+    end
+  end
+
+  describe '#refresh_stale_markdown_cache' do
+    let(:note) do
+      created = create(:note_on_issue, project: project)
+      created.update_columns(cached_markdown_version: nil)
+
+      Note.find(created.id)
+    end
+
+    def version_in_database
+      Note.find(note.id).cached_markdown_version
+    end
+
+    it 'refreshes the HTML in memory and leaves persisting it to the worker' do
+      expect(Gitlab::MarkdownCache::RefreshWorker).to receive(:perform_async).with('Note', [note.id])
+
+      note.refresh_stale_markdown_cache
+
+      expect(note.cached_markdown_version).to eq(cache_version)
+      expect(version_in_database).to be_nil
+    end
+
+    it 'persists the HTML when the worker runs' do
+      Sidekiq::Testing.inline! { note.refresh_stale_markdown_cache }
+
+      expect(version_in_database).to eq(cache_version)
+    end
+
+    it 'leaves the record without unsaved changes' do
+      note.refresh_stale_markdown_cache
+
+      expect(note).not_to be_changed
+    end
+
+    it 'does not overwrite a concurrent edit when the record is saved afterwards' do
+      note.update_columns(note_html: nil)
+      note.refresh_stale_markdown_cache
+      Note.find(note.id).update!(note: 'Tuesday')
+
+      note.update!(resolved_at: Time.current, resolved_by: note.author)
+
+      html = Nokogiri::HTML.fragment(Note.find(note.id).note_html)
+      expect(html.at_css('p').text).to eq('Tuesday')
+    end
+
+    context 'when the database is read-only' do
+      before do
+        allow(Gitlab::Database).to receive(:read_write?).and_return(false)
+      end
+
+      it 'refreshes the HTML in memory without enqueueing the worker' do
+        expect(Gitlab::MarkdownCache::RefreshWorker).not_to receive(:perform_async)
+
+        note.refresh_stale_markdown_cache
+
+        expect(note.cached_markdown_version).to eq(cache_version)
+      end
+    end
+
+    context 'when a rollout is in progress' do
+      before do
+        stub_const('Gitlab::MarkdownCache::CACHE_COMMONMARK_VERSION_PREVIOUS_SHIFTED', previous_cache_version)
+        note.update_columns(cached_markdown_version: previous_cache_version)
+      end
+
+      shared_examples 'renders the HTML in the request' do
+        it 'renders the HTML and enqueues the worker' do
+          expect(Banzai::Renderer).to receive(:cacheless_render_field).and_call_original
+          expect(Gitlab::MarkdownCache::RefreshWorker).to receive(:perform_async).with('Note', [note.id])
+
+          note.refresh_stale_markdown_cache
+        end
+      end
+
+      it 'keeps the previous HTML without rendering and leaves the upgrade to the worker' do
+        expect(Banzai::Renderer).not_to receive(:cacheless_render_field)
+        expect(Gitlab::MarkdownCache::RefreshWorker).to receive(:perform_async).with('Note', [note.id])
+
+        note.refresh_stale_markdown_cache
+
+        expect(note.cached_markdown_version).to eq(previous_cache_version)
+      end
+
+      it 'upgrades the row when the worker runs' do
+        Sidekiq::Testing.inline! { note.refresh_stale_markdown_cache }
+
+        expect(version_in_database).to eq(cache_version)
+      end
+
+      it 'does not overwrite a concurrent edit when the record is saved afterwards' do
+        stub_feature_flags(rollout_flag => true)
+        note.update_columns(note_html: '<p data-previous-version="">Monday</p>')
+        note.updated_cached_html_for(:note)
+        Note.find(note.id).update!(note: 'Tuesday')
+
+        note.update!(resolved_at: Time.current, resolved_by: note.author)
+
+        html = Nokogiri::HTML.fragment(Note.find(note.id).note_html)
+        expect(html.at_css('p').text).to eq('Tuesday')
+      end
+
+      it 'keeps the previous HTML on a render_field read that rolls the current version' do
+        stub_feature_flags(rollout_flag => true)
+
+        expect(Banzai::Renderer).not_to receive(:cacheless_render_field)
+        expect(Gitlab::MarkdownCache::RefreshWorker).to receive(:perform_async).with('Note', [note.id])
+
+        Banzai::Renderer.render_field(note, :note)
+      end
+
+      context 'when the row is older than the previous version' do
+        before do
+          note.update_columns(cached_markdown_version: previous_cache_version - (1 << 16))
+        end
+
+        it_behaves_like 'renders the HTML in the request'
+      end
+
+      context 'when the row is missing its HTML' do
+        before do
+          note.update_columns(note_html: nil)
+        end
+
+        it_behaves_like 'renders the HTML in the request'
+      end
+
+      context 'when the record has unsaved changes' do
+        before do
+          note.updated_at = 1.minute.from_now
+        end
+
+        it_behaves_like 'renders the HTML in the request'
+      end
+
+      context 'when an unsaved non-Markdown attribute changes the HTML' do
+        let(:snippet) do
+          created = create(:project_snippet, project: project, file_name: 'a.md', content: '# Monday')
+          created.update_columns(cached_markdown_version: previous_cache_version)
+
+          Snippet.find(created.id)
+        end
+
+        it 'renders the HTML from the unsaved attribute' do
+          stub_feature_flags(rollout_flag => true)
+          snippet.file_name = 'a.rb'
+
+          expect(snippet.updated_cached_html_for(:content)).to be_nil
+        end
+
+        it 'leaves persisting the HTML to the save' do
+          stub_feature_flags(rollout_flag => true)
+          snippet.file_name = 'a.rb'
+
+          expect(Gitlab::MarkdownCache::RefreshWorker).not_to receive(:perform_async)
+
+          snippet.updated_cached_html_for(:content)
+        end
+
+        it 'does not treat the cache as stale' do
+          stub_feature_flags(rollout_flag => true)
+          snippet.file_name = 'a.rb'
+
+          expect(snippet).not_to receive(:refresh_stale_markdown_cache)
+
+          snippet.updated_cached_html_for(:content)
+        end
+      end
+
+      context 'when the local markdown version has been bumped' do
+        before do
+          stub_application_setting(local_markdown_version: 1)
+        end
+
+        it_behaves_like 'renders the HTML in the request'
+      end
+    end
+  end
+
+  describe '#markdown_cache_current?' do
+    it 'is true for a row at the write version' do
+      expect(persisted_row_at_version(cache_version).markdown_cache_current?).to be(true)
+    end
+
+    it 'is true for a row past the write version' do
+      expect(persisted_row_at_version(cache_version + 1).markdown_cache_current?).to be(true)
+    end
+
+    it 'is false for a row before the write version' do
+      expect(persisted_row_at_version(cache_version - 1).markdown_cache_current?).to be(false)
+    end
+
+    it 'is false for a row without a version' do
+      expect(persisted_row_at_version(nil).markdown_cache_current?).to be(false)
+    end
+
+    it 'is false for a row at the write version with its HTML cleared' do
+      row = persisted_row_at_version(cache_version)
+      row.update_columns(title_html: nil)
+
+      expect(row.markdown_cache_current?).to be(false)
+    end
+  end
+
+  describe 'storing mentions on #refresh_markdown_cache!' do
+    let_it_be(:user) { create(:user, :with_namespace) }
+    let_it_be(:other_user) { create(:user, :with_namespace) }
+
+    let(:note) do
+      created = create(:note_on_issue, project: project, note: "hey @#{user.username}")
+      created.update_columns(cached_markdown_version: nil)
+
+      Note.find(created.id)
+    end
+
+    def mentioned_users_ids
+      IssueUserMention.where(note_id: note.id).pick(:mentioned_users_ids)
+    end
+
+    it 'writes the mentions in the same transaction as the cached HTML' do
+      IssueUserMention.where(note_id: note.id).delete_all
+      open_transactions = Note.connection.open_transactions
+
+      expect(note).to receive(:write_mentions!).and_wrap_original do |original, *args|
+        expect(Note.connection.open_transactions).to be > open_transactions
+
+        original.call(*args)
+      end
+
+      note.refresh_markdown_cache!
+
+      expect(mentioned_users_ids).to eq([user.id])
+    end
+
+    context 'when the note has been edited since it was loaded' do
+      before do
+        Note.find(note.id).update!(note: "hey @#{other_user.username}")
+      end
+
+      it 'keeps the mentions from the edit' do
+        note.refresh_markdown_cache!
+
+        expect(mentioned_users_ids).to eq([other_user.id])
+      end
     end
   end
 
@@ -273,7 +645,7 @@ RSpec.describe Gitlab::MarkdownCache::ActiveRecord::Extension, feature_category:
       thing.save!
     end
 
-    context 'during import' do
+    context 'when importing' do
       before do
         thing.importing = true
       end
@@ -304,10 +676,10 @@ RSpec.describe Gitlab::MarkdownCache::ActiveRecord::Extension, feature_category:
       thing.update_column(:cached_markdown_version, nil)
     end
 
-    it 'does not save the generated HTML' do
-      expect(thing).to receive(:update_columns)
-
+    it 'saves the generated HTML' do
       thing.refresh_markdown_cache!
+
+      expect(thing.reload.cached_markdown_version).to eq(cache_version)
     end
 
     # A persisted row with a nil version is a rare anomaly (legacy/imported/
@@ -322,8 +694,6 @@ RSpec.describe Gitlab::MarkdownCache::ActiveRecord::Extension, feature_category:
   end
 
   describe 'stochastic version rollout' do
-    let(:previous_cache_version) { (Gitlab::MarkdownCache::CACHE_COMMONMARK_VERSION - 1) << 16 }
-
     # Simulate a rollout in progress by setting CACHE_COMMONMARK_VERSION_PREVIOUS_SHIFTED
     # to the version we're rolling from.
     before do
@@ -420,7 +790,7 @@ RSpec.describe Gitlab::MarkdownCache::ActiveRecord::Extension, feature_category:
       end
     end
 
-    context 'counter is not incremented when the version is not advancing' do
+    context 'for counter not incremented when the version is not advancing' do
       context 'for a row already at the current version under a "previous" roll' do
         let(:perform_upgrade) { Banzai::Renderer.render_field(persisted_row_at_version(cache_version), :title) }
 

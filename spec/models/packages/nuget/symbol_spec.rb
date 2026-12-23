@@ -2,8 +2,8 @@
 
 require 'spec_helper'
 
-RSpec.describe Packages::Nuget::Symbol, type: :model, feature_category: :package_registry do
-  subject(:symbol) { create(:nuget_symbol) }
+RSpec.describe Packages::Nuget::Symbol, feature_category: :package_registry do
+  subject(:symbol) { build_stubbed(:nuget_symbol) }
 
   it { is_expected.to be_a FileStoreMounter }
   it { is_expected.to be_a ShaAttribute }
@@ -26,8 +26,13 @@ RSpec.describe Packages::Nuget::Symbol, type: :model, feature_category: :package
     it { is_expected.to validate_presence_of(:signature) }
     it { is_expected.to validate_presence_of(:object_storage_key) }
     it { is_expected.to validate_presence_of(:size) }
-    it { is_expected.to validate_uniqueness_of(:object_storage_key).scoped_to(:project_id).case_insensitive }
     it { is_expected.to validate_presence_of(:project) }
+
+    describe 'object_storage_key uniqueness' do
+      subject(:symbol) { create(:nuget_symbol) }
+
+      it { is_expected.to validate_uniqueness_of(:object_storage_key).scoped_to(:project_id).case_insensitive }
+    end
 
     describe 'bytesize validations' do
       it { is_expected.to allow_value('A' * described_class::FILE_SHA256_MAX_LENGTH).for(:file_sha256) }
@@ -35,6 +40,8 @@ RSpec.describe Packages::Nuget::Symbol, type: :model, feature_category: :package
     end
 
     context 'for signature & file_path uniqueness' do
+      subject(:symbol) { create(:nuget_symbol) }
+
       let(:package) { build_stubbed(:nuget_package) }
 
       let(:new_symbol) do
@@ -238,6 +245,8 @@ RSpec.describe Packages::Nuget::Symbol, type: :model, feature_category: :package
     describe 'before_validation' do
       describe '#set_object_storage_key' do
         context 'when signature and project_id are present' do
+          subject(:symbol) { build(:nuget_symbol, package: build_stubbed(:nuget_package)) }
+
           it 'sets the object_storage_key' do
             expected_key = Gitlab::HashedPath.new(
               'packages', 'nuget', symbol.package_id, 'symbols', OpenSSL::Digest::SHA256.hexdigest(symbol.signature),
@@ -278,7 +287,7 @@ RSpec.describe Packages::Nuget::Symbol, type: :model, feature_category: :package
   end
 
   context 'for project statistics' do
-    let_it_be_with_reload(:package) { create(:nuget_package) }
+    let_it_be_with_reload(:package) { create(:nuget_package, without_package_files: true) }
 
     it_behaves_like 'UpdateProjectStatistics', :packages_size do
       subject { build(:nuget_symbol, package: package) }

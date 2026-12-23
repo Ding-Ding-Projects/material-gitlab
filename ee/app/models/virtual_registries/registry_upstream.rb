@@ -27,9 +27,11 @@ module VirtualRegistries
     def self.sync_higher_positions(registry_upstreams)
       subquery = registry_upstreams.select(:registry_id, :position)
 
+      # The column must be table-qualified: the relation joins a subquery, so
+      # Rails 8.1 aliases the updated table and a bare column name is ambiguous.
       joins("INNER JOIN (#{subquery.to_sql}) AS subquery ON #{table_name}.registry_id = subquery.registry_id")
         .where("#{table_name}.position > subquery.position")
-        .update_all(position: Arel.sql('position - 1'))
+        .update_all(position: arel_table[:position] - 1)
     end
 
     def self.registries_count_by_upstream_ids(upstream_ids)

@@ -24,7 +24,8 @@ RSpec.describe Branches::DeleteService, feature_category: :source_code_managemen
     end
 
     it 'calls the RefDeleteUnlockArtifactsWorker' do
-      expect(Ci::RefDeleteUnlockArtifactsWorker).to receive(:perform_async).with(project.id, user.id, "refs/heads/#{branch_name}")
+      expect(Ci::RefDeleteUnlockArtifactsWorker)
+        .to receive(:perform_async).with(project.id, user.id, "refs/heads/#{branch_name}")
 
       service.execute(branch_name)
     end

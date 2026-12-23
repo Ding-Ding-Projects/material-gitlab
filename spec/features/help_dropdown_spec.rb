@@ -17,10 +17,10 @@ RSpec.describe "Help Dropdown", :js, feature_category: :shared do
       within_testid('super-sidebar') do
         click_on 'Help'
 
-        expect(page).not_to have_text('Your GitLab version')
-        expect(page).not_to have_text("#{Gitlab.version_info.major}.#{Gitlab.version_info.minor}")
-        expect(page).not_to have_selector('[data-testid="check-version-badge"]')
-        expect(page).not_to have_text('Up to date')
+        expect(page).to have_no_text('Your GitLab version')
+        expect(page).to have_no_text("#{Gitlab.version_info.major}.#{Gitlab.version_info.minor}")
+        expect(page).to have_no_css('[data-testid="check-version-badge"]')
+        expect(page).to have_no_text('Up to date')
       end
     end
   end
@@ -43,7 +43,7 @@ RSpec.describe "Help Dropdown", :js, feature_category: :shared do
           expect(page).to have_text("#{Gitlab.version_info.major}.#{Gitlab.version_info.minor}")
 
           within page.find_link(href: help_page_path('update/_index.md')) do
-            expect(page).to have_selector(".badge-#{severity}", text: ui_text)
+            expect(page).to have_css(".badge-#{severity}", text: ui_text)
           end
         end
       end

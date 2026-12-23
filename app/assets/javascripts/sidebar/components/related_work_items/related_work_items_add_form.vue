@@ -1,11 +1,14 @@
 <script>
-import { GlModal, GlFormGroup, GlButton, GlCollapsibleListbox, GlIcon } from '@gitlab/ui';
+import { GlAlert, GlModal, GlFormGroup, GlButton, GlCollapsibleListbox, GlIcon } from '@gitlab/ui';
 import { createAlert } from '~/alert';
 import { __, s__ } from '~/locale';
+import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import CreateWorkItemModal from '~/work_items/components/create_work_item_modal.vue';
 import WorkItemTokenInput from '~/work_items/components/shared/work_item_token_input.vue';
 import { CREATION_CONTEXT_RELATED_ITEM } from '~/work_items/constants';
 import recentlyViewedWorkItemsQuery from '~/sidebar/queries/recently_viewed_work_items.query.graphql';
+import mergeRequestRelatedWorkItemsQuery from '~/sidebar/queries/merge_request_related_work_items.query.graphql';
+import createMergeRequestWorkItemRelationMutation from '~/sidebar/queries/create_merge_request_work_item_relation.mutation.graphql';
 import {
   MR_WORK_ITEM_RELATIONSHIP_TYPES,
   MR_WORK_ITEM_RELATIONSHIP_OPTIONS,
@@ -14,6 +17,7 @@ import {
 export default {
   name: 'RelatedWorkItemsAddForm',
   components: {
+    GlAlert,
     GlModal,
     GlFormGroup,
     GlButton,
@@ -33,6 +37,10 @@ export default {
       required: true,
     },
     mergeRequestId: {
+      type: String,
+      required: true,
+    },
+    mergeRequestIid: {
       type: String,
       required: true,
     },
@@ -57,18 +65,9 @@ export default {
       default: () => MR_WORK_ITEM_RELATIONSHIP_OPTIONS,
     },
   },
-  emits: ['hide', 'link', 'created'],
+  emits: ['hide', 'linked', 'created'],
   modalId: 'add-related-work-item-modal',
   creationContext: CREATION_CONTEXT_RELATED_ITEM,
-  i18n: {
-    title: s__('WorkItem|Link work item'),
-    relationshipLabel: s__('WorkItem|Relationship'),
-    recentlyVisited: s__('WorkItem|Recently visited'),
-    createNewItem: s__('WorkItem|Create new item'),
-    add: __('Add'),
-    cancel: __('Cancel'),
-    fetchError: s__('WorkItem|Something went wrong while fetching recently viewed items.'),
-  },
   data() {
     return {
       workItemsToAdd: [],
@@ -76,6 +75,8 @@ export default {
       selectedRelationship: MR_WORK_ITEM_RELATIONSHIP_TYPES.closing,
       selectedNamespace: null,
       recentlyViewedItems: [],
+      error: null,
+      isSubmitting: false,
     };
   },
   apollo: {
@@ -94,7 +95,7 @@ export default {
       },
       error(error) {
         createAlert({
-          message: this.$options.i18n.fetchError,
+          message: s__('WorkItem|Something went wrong while fetching recently viewed items.'),
           error,
           captureError: true,
         });
@@ -113,7 +114,14 @@ export default {
     },
   },
   watch: {
+    /**
+     * The form outlives a single open/close cycle, so the error is cleared in
+     * both directions. A request that fails after the user closes the modal
+     * must not greet them the next time they open it.
+     */
     visible(newVal) {
+      this.error = null;
+
       if (!newVal) {
         this.workItemsToAdd = [];
       }
@@ -124,15 +132,80 @@ export default {
       this.$emit('hide');
     },
     handleAdd() {
-      this.$emit('link', {
-        workItems: this.workItemsToAdd,
-        linkType: this.selectedRelationship,
-      });
+      this.linkWorkItems(this.workItemsToAdd);
     },
     handleSelectItem(item) {
-      this.$emit('link', {
-        workItems: [item],
-        linkType: this.selectedRelationship,
+      this.linkWorkItems([item]);
+    },
+    /**
+     * The error is shown in the modal rather than in a page alert, so it stays
+     * next to the selection the user has to correct before they retry.
+     */
+    async linkWorkItems(workItems) {
+      if (this.isSubmitting) {
+        return;
+      }
+
+      this.error = null;
+      this.isSubmitting = true;
+
+      try {
+        const { data } = await this.$apollo.mutate({
+          mutation: createMergeRequestWorkItemRelationMutation,
+          variables: {
+            projectPath: this.fullPath,
+            iid: this.mergeRequestIid,
+            workItemIds: workItems.map((item) => item.id),
+            linkType: this.selectedRelationship,
+          },
+          update: (cache, { data: result }) => this.updateRelationsCache(cache, result),
+        });
+
+        const errors = data?.mergeRequestCreateWorkItemRelations?.errors || [];
+        if (errors.length) {
+          this.error = errors.join(' ');
+          return;
+        }
+
+        this.$emit('linked', { count: workItems.length });
+      } catch (error) {
+        this.error = __('Something went wrong while linking the work item.');
+        Sentry.captureException(error);
+      } finally {
+        this.isSubmitting = false;
+      }
+    },
+    updateRelationsCache(cache, result) {
+      const created = result?.mergeRequestCreateWorkItemRelations?.workItemRelations || [];
+      if (!created.length) {
+        return;
+      }
+
+      const variables = { id: this.mergeRequestId };
+
+      const existing = cache.readQuery({ query: mergeRequestRelatedWorkItemsQuery, variables });
+      if (!existing?.mergeRequest) {
+        return;
+      }
+
+      const existingNodes = existing.mergeRequest.workItemRelations?.nodes || [];
+      const existingIds = new Set(existingNodes.map((node) => node.workItem?.id));
+      const newNodes = created.filter(
+        (relation) => relation.workItem && !existingIds.has(relation.workItem.id),
+      );
+
+      cache.writeQuery({
+        query: mergeRequestRelatedWorkItemsQuery,
+        variables,
+        data: {
+          mergeRequest: {
+            ...existing.mergeRequest,
+            workItemRelations: {
+              __typename: 'MergeRequestWorkItemRelationConnection',
+              nodes: [...existingNodes, ...newNodes],
+            },
+          },
+        },
       });
     },
     openCreateModal() {
@@ -154,13 +227,23 @@ export default {
     <gl-modal
       :modal-id="$options.modalId"
       :visible="visible"
-      :title="$options.i18n.title"
+      :title="s__('WorkItem|Link work item')"
       size="md"
       hide-footer
       @hide="handleHide"
     >
+      <gl-alert
+        v-if="error"
+        variant="danger"
+        class="gl-mb-4"
+        data-testid="link-error"
+        @dismiss="error = null"
+      >
+        {{ error }}
+      </gl-alert>
+
       <!-- Relationship selector -->
-      <gl-form-group :label="$options.i18n.relationshipLabel" class="gl-w-1/3">
+      <gl-form-group :label="s__('WorkItem|Relationship')" class="gl-w-1/3">
         <gl-collapsible-listbox
           v-model="selectedRelationship"
           block
@@ -189,7 +272,7 @@ export default {
       <!-- Recently visited items -->
       <div v-if="recentlyViewedItems.length" class="gl-mb-2">
         <p class="gl-mb-2 gl-text-sm gl-font-bold">
-          {{ $options.i18n.recentlyVisited }}
+          {{ s__('WorkItem|Recently visited') }}
         </p>
         <ul class="gl-m-0 gl-list-none gl-p-0">
           <li
@@ -217,23 +300,24 @@ export default {
       <div class="gl-border-t gl-flex gl-items-center gl-pt-3">
         <gl-button
           variant="link"
-          icon="issue-new"
+          icon="work-item-new"
           data-testid="add-work-item-create"
           @click="openCreateModal"
         >
-          {{ $options.i18n.createNewItem }}
+          {{ s__('WorkItem|Create new item') }}
         </gl-button>
         <div class="gl-ml-auto gl-flex gl-gap-3">
           <gl-button data-testid="add-work-item-cancel" @click="handleHide">
-            {{ $options.i18n.cancel }}
+            {{ __('Cancel') }}
           </gl-button>
           <gl-button
             variant="confirm"
             :disabled="!hasSelection"
+            :loading="isSubmitting"
             data-testid="add-work-item-confirm"
             @click="handleAdd"
           >
-            {{ $options.i18n.add }}
+            {{ __('Add') }}
           </gl-button>
         </div>
       </div>
@@ -243,8 +327,6 @@ export default {
       :full-path="fullPath"
       :visible="isCreateModalVisible"
       :creation-context="$options.creationContext"
-      always-show-work-item-type-select
-      allow-any-namespace
       allow-projects-only
       :merge-request-id="mergeRequestId"
       :merge-request-title="mergeRequestTitle"

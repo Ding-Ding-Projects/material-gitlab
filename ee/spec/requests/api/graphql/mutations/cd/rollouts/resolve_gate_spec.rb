@@ -11,7 +11,7 @@ RSpec.describe 'Resolve a continuous deployment rollout approval gate', feature_
   let_it_be(:application) { create(:cd_application, organization: organization) }
   let_it_be(:version_set) { create(:cd_version_set, application: application) }
   let_it_be_with_reload(:rollout) do
-    create(:cd_rollout, version_set: version_set, application: application, state: :paused, workflow_ref: 'wf-1')
+    create(:cd_rollout, version_set: version_set, application: application, state: :in_progress, workflow_ref: 'wf-1')
   end
 
   let(:current_user) { organization_owner }
@@ -19,22 +19,30 @@ RSpec.describe 'Resolve a continuous deployment rollout approval gate', feature_
     {
       id: rollout.to_global_id.to_s,
       status: 'APPROVED',
-      reason: 'Ship it'
+      resolution_reason: 'Ship it'
     }
   end
 
   let(:mutation) { graphql_mutation(:cd_rollout_gate_resolve, input) }
   let(:mutation_response) { graphql_mutation_response(:cd_rollout_gate_resolve) }
 
+  before_all do
+    create(:cd_rollout_transition, rollout: rollout, event: 'request_approval',
+      from_state: 'in_progress', to_state: 'in_progress')
+  end
+
   context 'when the user is an organization owner' do
-    it 'records an approve transition' do
+    it 'records an approve transition and enqueues a job to push the decision to the workflow' do
+      expect(Gitlab::Kas::Client).not_to receive(:new)
+
       expect { post_graphql_mutation(mutation, current_user: current_user) }
         .to change { ::Cd::RolloutTransition.count }.by(1)
+        .and change { Cd::Rollouts::PushGateDecisionWorker.jobs.size }.by(1)
 
       expect(mutation_response['errors']).to be_empty
       expect(mutation_response['rolloutTransition']).to include(
         'event' => 'approve',
-        'reason' => 'Ship it'
+        'resolutionReason' => 'Ship it'
       )
       expect(::Cd::RolloutTransition.order(:id).last).to have_attributes(
         rollout: rollout,
@@ -44,7 +52,7 @@ RSpec.describe 'Resolve a continuous deployment rollout approval gate', feature_
     end
 
     context 'when rejecting' do
-      let(:input) { super().merge(status: 'REJECTED', reason: nil) }
+      let(:input) { super().merge(status: 'REJECTED', resolution_reason: nil) }
 
       it 'records a reject transition' do
         expect { post_graphql_mutation(mutation, current_user: current_user) }
@@ -61,9 +69,9 @@ RSpec.describe 'Resolve a continuous deployment rollout approval gate', feature_
       let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
     end
 
-    context 'when the rollout is not awaiting approval' do
+    context 'when the rollout has no open approval gate' do
       before do
-        rollout.update!(state: :in_progress)
+        create(:cd_rollout_transition, rollout: rollout, event: 'approve')
       end
 
       it 'returns errors and does not create a transition' do
@@ -71,7 +79,7 @@ RSpec.describe 'Resolve a continuous deployment rollout approval gate', feature_
           .not_to change { ::Cd::RolloutTransition.count }
 
         expect(mutation_response['rolloutTransition']).to be_nil
-        expect(mutation_response['errors']).to include(a_string_matching(/not awaiting approval/i))
+        expect(mutation_response['errors']).to include(a_string_matching(/no open approval gate/i))
       end
     end
   end

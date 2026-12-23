@@ -10,6 +10,7 @@ import SearchSuggestion from '../components/search_suggestion.vue';
 const MIN_CHARS = 3;
 
 export default {
+  name: 'IdentifierToken',
   components: {
     GlFilteredSearchToken,
     GlLoadingIcon,
@@ -71,7 +72,9 @@ export default {
         this.isLoadingIdentifiers = false;
 
         createAlert({
-          message: this.$options.i18n.fetchErrorMessage,
+          message: s__(
+            'SecurityReports|There was an error fetching the identifiers for this project. Please try again later.',
+          ),
         });
       },
       skip() {
@@ -146,14 +149,6 @@ export default {
       this.selectedIdentifier = identifier;
     },
   },
-  i18n: {
-    label: s__('SecurityReports|Identifier'),
-    fetchErrorMessage: s__(
-      'SecurityReports|There was an error fetching the identifiers for this project. Please try again later.',
-    ),
-    placeholder: s__('SecurityReports|Enter at least 3 characters to view available identifiers.'),
-    noResult: s__('SecurityReports|No identifiers found.'),
-  },
 };
 </script>
 
@@ -182,10 +177,10 @@ export default {
           :data-testid="`suggestion-${identifier}`"
         />
         <div v-if="shouldShowPlaceholder" class="gl-p-2 gl-text-subtle">
-          {{ $options.i18n.placeholder }}
+          {{ s__('SecurityReports|Enter at least 3 characters to view available identifiers.') }}
         </div>
         <div v-else-if="!identifiers.length" class="gl-p-2 gl-text-subtle">
-          {{ $options.i18n.noResult }}
+          {{ s__('SecurityReports|No identifiers found.') }}
         </div>
       </template>
     </template>

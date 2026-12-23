@@ -1,7 +1,7 @@
 ---
 table_name: p_ci_job_definitions
 classes:
-  - Ci::JobDefinition
+- Ci::JobDefinition
 feature_categories:
 - continuous_integration
 description: Unique job configurations across pipelines
@@ -10,4 +10,4 @@ milestone: '18.3'
 gitlab_schema: gitlab_ci
 sharding_key:
   project_id: projects
-table_size: small
+table_size: over_limit

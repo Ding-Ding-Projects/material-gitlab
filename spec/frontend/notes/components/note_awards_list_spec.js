@@ -2,16 +2,20 @@ import AxiosMockAdapter from 'axios-mock-adapter';
 import Vue from 'vue';
 import { PiniaVuePlugin } from 'pinia';
 import { createTestingPinia } from '@pinia/testing';
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import { TEST_HOST } from 'helpers/test_constants';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
 import { userDataMock } from 'jest/notes/mock_data';
 import EmojiPicker from '~/emoji/components/picker.vue';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import awardsNote from '~/notes/components/note_awards_list.vue';
 import { globalAccessorPlugin } from '~/pinia/plugins';
 import { useLegacyDiffs } from '~/diffs/stores/legacy_diffs';
 import { useNotes } from '~/notes/store/legacy_notes';
+import { createAlert } from '~/alert';
+import waitForPromises from 'helpers/wait_for_promises';
+
+jest.mock('~/alert');
 
 Vue.use(PiniaVuePlugin);
 
@@ -47,7 +51,7 @@ describe('Note Awards List', () => {
 
   const createComponent = (props = defaultProps) => {
     wrapper = mountExtended(awardsNote, {
-      pinia,
+      global: { plugins: [pinia] },
       propsData: {
         ...props,
       },
@@ -101,6 +105,21 @@ describe('Note Awards List', () => {
         noteId,
       });
     });
+
+    describe('when the toggle fails', () => {
+      const message = 'This item has the maximum number of emoji reactions.';
+
+      beforeEach(async () => {
+        useNotes().toggleAwardRequest.mockRejectedValue({ response: { data: { message } } });
+
+        await findAwardButton().vm.$emit('click');
+        await waitForPromises();
+      });
+
+      it('shows the error message from the server', () => {
+        expect(createAlert).toHaveBeenCalledWith({ message });
+      });
+    });
   });
 
   describe('when the user name contains special HTML characters', () => {
@@ -117,40 +136,58 @@ describe('Note Awards List', () => {
       toggleAwardPath: '/gitlab-org/gitlab-foss/notes/545/toggle_award_emoji',
     };
 
-    it('should not escape special HTML characters twice when only 1 person awarded', () => {
-      const awardsCopy = [...new Array(1)].map(createAwardEmoji);
-      createComponent({
-        ...customProps,
-        awards: awardsCopy,
+    describe('when only 1 person awarded', () => {
+      let awardsCopy;
+
+      beforeEach(() => {
+        awardsCopy = [...new Array(1)].map((_, index) => createAwardEmoji(_, index));
+        createComponent({
+          ...customProps,
+          awards: awardsCopy,
+        });
       });
 
-      awardsCopy.forEach((award) => {
-        expect(findAwardButton().attributes('title')).toContain(award.user.name);
-      });
-    });
-
-    it('should not escape special HTML characters twice when 2 people awarded', () => {
-      const awardsCopy = [...new Array(2)].map(createAwardEmoji);
-      createComponent({
-        ...customProps,
-        awards: awardsCopy,
-      });
-
-      awardsCopy.forEach((award) => {
-        expect(findAwardButton().attributes('title')).toContain(award.user.name);
+      it('should not escape special HTML characters twice', () => {
+        awardsCopy.forEach((award) => {
+          expect(findAwardButton().attributes('title')).toContain(award.user.name);
+        });
       });
     });
 
-    it('should not escape special HTML characters twice when more than 10 people awarded', () => {
-      const awardsCopy = [...new Array(11)].map(createAwardEmoji);
-      createComponent({
-        ...customProps,
-        awards: awardsCopy,
+    describe('when 2 people awarded', () => {
+      let awardsCopy;
+
+      beforeEach(() => {
+        awardsCopy = [...new Array(2)].map((_, index) => createAwardEmoji(_, index));
+        createComponent({
+          ...customProps,
+          awards: awardsCopy,
+        });
       });
 
-      // Testing only the first 10 awards since 11 onward will not be displayed.
-      awardsCopy.slice(0, 10).forEach((award) => {
-        expect(findAwardButton().attributes('title')).toContain(award.user.name);
+      it('should not escape special HTML characters twice', () => {
+        awardsCopy.forEach((award) => {
+          expect(findAwardButton().attributes('title')).toContain(award.user.name);
+        });
+      });
+    });
+
+    describe('when more than 10 people awarded', () => {
+      let awardsCopy;
+
+      beforeEach(() => {
+        awardsCopy = [...new Array(11)].map((_, index) => createAwardEmoji(_, index));
+        createComponent({
+          ...customProps,
+          awards: awardsCopy,
+        });
+      });
+
+      it('should not escape special HTML characters twice', () => {
+        // Testing only the first 10 awards since 11 onward will not be displayed.
+        awardsCopy.slice(0, 10).forEach((award) => {
+          expect(findAwardButton().attributes('title')).toContain(award.user.name);
+        });
       });
     });
   });

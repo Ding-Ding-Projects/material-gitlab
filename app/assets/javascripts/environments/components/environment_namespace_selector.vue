@@ -7,7 +7,7 @@ import {
   GlSprintf,
   GlLink,
 } from '@gitlab/ui';
-import { __, s__ } from '~/locale';
+import { s__ } from '~/locale';
 import { helpPagePath } from '~/helpers/help_page_helper';
 import getNamespacesQuery from '../graphql/queries/k8s_namespaces.query.graphql';
 
@@ -35,13 +35,7 @@ export default {
   emits: ['change'],
   clustersHelpPagePath: helpPagePath('user/clusters/agent/_index.md'),
   i18n: {
-    namespaceLabel: s__('Environments|Kubernetes namespace (optional)'),
     namespaceHelpText: s__('Environments|Select namespace'),
-    selectButton: s__('Environments|Or select namespace: %{searchTerm}'),
-    namespaceSelectorDescription: s__(
-      'Environments|No selection shows all authorized resources in the cluster. %{linkStart}Learn more.%{linkEnd}',
-    ),
-    reset: __('Reset'),
   },
   data() {
     return {
@@ -114,7 +108,10 @@ export default {
 };
 </script>
 <template>
-  <gl-form-group :label="$options.i18n.namespaceLabel" label-for="environment_namespace">
+  <gl-form-group
+    :label="s__('Environments|Kubernetes namespace (optional)')"
+    label-for="environment_namespace"
+  >
     <gl-alert v-if="kubernetesError" variant="warning" :dismissible="false" class="gl-mb-5">
       {{ kubernetesError }}
     </gl-alert>
@@ -128,7 +125,7 @@ export default {
       :loading="loadingNamespacesList"
       :toggle-text="namespaceDropdownToggleText"
       :header-text="$options.i18n.namespaceHelpText"
-      :reset-button-label="$options.i18n.reset"
+      :reset-button-label="__('Reset')"
       :searchable="true"
       @search="onNamespaceSearch"
       @select="onChange"
@@ -141,14 +138,20 @@ export default {
           :class="{ 'gl-mt-3': !filteredNamespacesList.length }"
           @click="onSelect(searchTerm)"
         >
-          <gl-sprintf :message="$options.i18n.selectButton">
+          <gl-sprintf :message="s__('Environments|Or select namespace: %{searchTerm}')">
             <template #searchTerm>{{ searchTerm }}</template>
           </gl-sprintf>
         </gl-button>
       </template>
     </gl-collapsible-listbox>
     <template #description>
-      <gl-sprintf :message="$options.i18n.namespaceSelectorDescription">
+      <gl-sprintf
+        :message="
+          s__(
+            'Environments|No selection shows all authorized resources in the cluster. %{linkStart}Learn more.%{linkEnd}',
+          )
+        "
+      >
         <template #link="{ content }">
           <gl-link :href="$options.clustersHelpPagePath" target="_blank">{{ content }}</gl-link>
         </template>

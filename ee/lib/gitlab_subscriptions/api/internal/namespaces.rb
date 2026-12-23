@@ -4,12 +4,24 @@ module GitlabSubscriptions
   module API
     module Internal
       class Namespaces < ::API::Base
+        skip_global_organization_setup!
+
+        helpers ::GitlabSubscriptions::API::Internal::Helpers
+
         feature_category :plan_provisioning
         urgency :low
 
         namespace :internal do
           namespace :gitlab_subscriptions do
             resource :namespaces do
+              before do
+                @namespace = find_namespace(params[:id])
+
+                not_found!('Namespace') unless @namespace.present?
+
+                set_current_organization_from_namespace(@namespace)
+              end
+
               helpers do
                 params :gitlab_subscription_optional_attributes do
                   optional :start_date, type: Date, desc: 'Start date of subscription'
@@ -46,27 +58,28 @@ module GitlabSubscriptions
               end
 
               desc 'Get namespace by ID' do
+                detail 'Returns a namespace by ID.'
                 success Entities::Internal::Namespace
                 failure [
                   { code: 401, message: 'Unauthorized' },
                   { code: 404, message: 'Not found' }
                 ]
+                tags %w[namespaces]
               end
               route_setting :authorization, skip_granular_token_authorization: :subscription_portal_jwt_auth
               get ':id', requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
-                namespace = find_namespace(params[:id])
-
-                not_found!('Namespace') unless namespace.present?
-
-                present namespace, with: Entities::Internal::Namespace
+                present @namespace, with: Entities::Internal::Namespace
               end
 
               desc 'Update a namespace by ID' do
+                detail "Updates a namespace's compute-minutes quotas, storage purchase information, " \
+                  'and GitLab subscription attributes.'
                 success Entities::Internal::Namespace
                 failure [
                   { code: 401, message: 'Unauthorized' },
                   { code: 404, message: 'Not found' }
                 ]
+                tags %w[namespaces]
               end
               params do
                 optional :shared_runners_minutes_limit, type: Integer, desc: "Compute minutes quota"
@@ -80,14 +93,10 @@ module GitlabSubscriptions
 
               route_setting :authorization, skip_granular_token_authorization: :subscription_portal_jwt_auth
               put ':id', requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
-                namespace = find_namespace(params[:id])
-
-                break not_found!('Namespace') unless namespace
-
-                if update_namespace(namespace)
-                  present namespace, with: Entities::Internal::Namespace
+                if update_namespace(@namespace)
+                  present @namespace, with: Entities::Internal::Namespace
                 else
-                  render_validation_error!(namespace)
+                  render_validation_error!(@namespace)
                 end
               end
             end

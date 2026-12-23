@@ -1,7 +1,7 @@
 ---
 stage: Security Risk Management
-group: Security Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Vulnerability Management
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLab CycloneDX property taxonomy
 ---
 
@@ -46,6 +46,7 @@ different input files.
 | Property                                 | Description | Example values | Property of |
 | ---------------------------------------- | ----------- | -------------- | ----------- |
 | `gitlab:dependency_scanning:category`    | The name of the category or dependency group that the dependency belongs to. If no category is specified, `production` is used by default. | `production`, `development`, `test` | `components` |
+| `gitlab:dependency_scanning:incomplete_graph` | Set to `true` when the dependency graph is missing dependencies that the package manager could not resolve. Omitted when the dependency graph is complete. | `true` | `metadata` |
 
 ### Namespaces
 

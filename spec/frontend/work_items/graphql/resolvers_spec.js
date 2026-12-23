@@ -1,3 +1,4 @@
+import { camelCase } from 'lodash-es';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import { updateNewWorkItemCache } from '~/work_items/graphql/resolvers';
 import workItemByIidQuery from '~/work_items/graphql/work_item_by_iid.query.graphql';
@@ -10,10 +11,7 @@ import {
   WIDGET_TYPE_DESCRIPTION,
   WIDGET_TYPE_HIERARCHY,
 } from '~/work_items/constants';
-import {
-  createWorkItemQueryResponse,
-  createWorkItemQueryResponseWithFeatures,
-} from 'ee_else_ce_jest/work_items/mock_data';
+import { createWorkItemQueryResponseWithFeatures } from 'ee_else_ce_jest/work_items/mock_data';
 
 describe('work items graphql resolvers', () => {
   describe('updateNewWorkItemCache', () => {
@@ -41,23 +39,12 @@ describe('work items graphql resolvers', () => {
     const query = async (widgetName = null) => {
       const queryResult = await mockApolloClient.query({
         query: workItemByIidQuery,
-        variables: { fullPath: fullPathWithId, iid, useWorkItemFeatures: false },
+        variables: { fullPath: fullPathWithId, iid },
       });
 
       if (widgetName == null) return queryResult.data.namespace.workItem;
 
-      return queryResult.data.namespace.workItem.widgets.find(({ type }) => type === widgetName);
-    };
-
-    const queryWithFeatures = async (featureName = null) => {
-      const queryResult = await mockApolloClient.query({
-        query: workItemByIidQuery,
-        variables: { fullPath: fullPathWithId, iid, useWorkItemFeatures: true },
-      });
-
-      if (featureName == null) return queryResult.data.namespace.workItem;
-
-      return queryResult.data.namespace.workItem.features[featureName];
+      return queryResult.data.namespace.workItem.features[camelCase(widgetName)];
     };
 
     beforeEach(() => {
@@ -71,15 +58,10 @@ describe('work items graphql resolvers', () => {
 
       mockApollo.clients.defaultClient.cache.writeQuery({
         query: workItemByIidQuery,
-        variables: { fullPath: fullPathWithId, iid, useWorkItemFeatures: true },
+        variables: { fullPath: fullPathWithId, iid },
         data: createWorkItemQueryResponseWithFeatures().data,
       });
 
-      mockApollo.clients.defaultClient.cache.writeQuery({
-        query: workItemByIidQuery,
-        variables: { fullPath: fullPathWithId, iid, useWorkItemFeatures: false },
-        data: createWorkItemQueryResponse().data,
-      });
       mockApolloClient = mockApollo.clients.defaultClient;
     });
 
@@ -181,7 +163,7 @@ describe('work items graphql resolvers', () => {
               fullPath: 'test-project-path',
               __typename: 'Namespace',
             },
-            webUrl: 'http://127.0.0.1:3000/groups/flightjs/-/epics/56',
+            webPath: '/groups/flightjs/-/epics/56',
             workItemType: {
               id: 'gid://gitlab/WorkItems::Type/8',
               name: 'Epic',
@@ -204,7 +186,7 @@ describe('work items graphql resolvers', () => {
               fullPath: 'test-project-path',
               __typename: 'Namespace',
             },
-            webUrl: 'http://127.0.0.1:3000/groups/flightjs/-/epics/56',
+            webPath: '/groups/flightjs/-/epics/56',
             workItemType: {
               id: 'gid://gitlab/WorkItems::Type/8',
               name: 'Epic',
@@ -242,15 +224,6 @@ describe('work items graphql resolvers', () => {
         },
       };
 
-      const widgets = {};
-      for (const widget of queryResult.widgets || []) {
-        if (widget.type) {
-          widgets[widget.type] = widget;
-        }
-      }
-      widgets.TITLE = queryResult.title;
-      widgets.TYPE = queryResult.workItemType;
-
       expect(localStorage.setItem).toHaveBeenCalledTimes(2);
       expect(localStorage.setItem).toHaveBeenNthCalledWith(
         1,
@@ -260,86 +233,15 @@ describe('work items graphql resolvers', () => {
       expect(localStorage.setItem).toHaveBeenNthCalledWith(
         2,
         sharedWidgetsAutosaveKey,
-        JSON.stringify(widgets),
+        expect.any(String),
       );
-    });
-
-    describe('with useWorkItemFeatures enabled', () => {
-      const mutateWithFeatures = (input) => {
-        return mutate({ useWorkItemFeatures: true, ...input });
-      };
-
-      describe('with assignees input', () => {
-        it('updates assignees via features', async () => {
-          const assigneeNodes = [
-            {
-              __typename: 'UserCore',
-              id: 'gid://gitlab/User/1',
-              avatarUrl: 'https://example.com/avatar1',
-              name: 'Administrator',
-              username: 'root',
-              webUrl: 'http://gdk.local:3000/root',
-              webPath: '/root',
-            },
-          ];
-
-          await mutateWithFeatures({ assignees: assigneeNodes });
-
-          const result = await queryWithFeatures('assignees');
-          expect(result).toMatchObject({
-            assignees: { nodes: assigneeNodes },
-          });
-        });
-      });
-
-      describe('with hierarchy input', () => {
-        it('updates parent via features', async () => {
-          const parent = {
-            confidential: false,
-            id: 'gid://gitlab/WorkItem/1259',
-            iid: '56',
-            title: 'PARENT',
-            titleHtml: 'PARENT',
-            namespace: {
-              id: 'gid://gitlab/Group/1',
-              fullPath: 'test-project-path',
-              __typename: 'Namespace',
-            },
-            webUrl: 'http://127.0.0.1:3000/groups/flightjs/-/epics/56',
-            workItemType: {
-              id: 'gid://gitlab/WorkItems::Type/8',
-              name: 'Epic',
-              iconName: 'work-item-epic',
-              __typename: 'WorkItemType',
-            },
-            __typename: 'WorkItem',
-          };
-
-          await mutateWithFeatures({ parent });
-
-          const result = await queryWithFeatures('hierarchy');
-          expect(result).toMatchObject({
-            parent: { id: 'gid://gitlab/WorkItem/1259' },
-          });
-        });
-      });
-
-      describe('with title input', () => {
-        it('updates title directly on workItem', async () => {
-          await mutateWithFeatures({ title: 'Features Title' });
-
-          const result = await queryWithFeatures();
-          expect(result).toMatchObject({ title: 'Features Title' });
-        });
-      });
-
-      describe('with confidential input', () => {
-        it('updates confidential directly on workItem', async () => {
-          await mutateWithFeatures({ confidential: true });
-
-          const result = await queryWithFeatures();
-          expect(result).toMatchObject({ confidential: true });
-        });
+      expect(JSON.parse(localStorage.setItem.mock.calls[1][1])).toMatchObject({
+        TITLE: 'Title',
+        TYPE: queryResult.workItemType,
+        [WIDGET_TYPE_ASSIGNEES]: queryResult.features.assignees,
+        [WIDGET_TYPE_DESCRIPTION]: queryResult.features.description,
+        [WIDGET_TYPE_HIERARCHY]: queryResult.features.hierarchy,
+        [WIDGET_TYPE_LABELS]: queryResult.features.labels,
       });
     });
   });

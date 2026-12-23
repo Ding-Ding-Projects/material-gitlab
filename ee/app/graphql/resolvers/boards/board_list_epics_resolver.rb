@@ -3,6 +3,8 @@
 module Resolvers
   module Boards
     class BoardListEpicsResolver < BaseResolver
+      include ::BoardItemFilterable
+
       type Types::EpicType.connection_type, null: true
 
       alias_method :list, :object
@@ -11,8 +13,8 @@ module Resolvers
         required: false,
         description: 'Filters applied when selecting epics in the board list.'
 
-      def resolve(filters: {}, **args)
-        filter_params = { board: list.epic_board, list: list }.merge(filters)
+      def resolve(filters: {}, **_args)
+        filter_params = { board: list.epic_board, list: list }.merge(item_filters(filters))
 
         service = ::Boards::Epics::ListService.new(
           list.epic_board.group,

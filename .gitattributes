@@ -5,3 +5,4 @@ workhorse/testdata/*.pdf -filter -diff -merge
 # Files copied into the Linux container image must keep LF endings on every checkout,
 # including Windows clones with core.autocrlf=true, or their shebangs fail with "not found".
 deploy/docker/** text eol=lf
+fixtures/emojis/skin_tones.json gitlab-generated

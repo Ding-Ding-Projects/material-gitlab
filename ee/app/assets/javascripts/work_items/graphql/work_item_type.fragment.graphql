@@ -45,6 +45,9 @@ fragment WorkItemTypeFragment on WorkItemType {
         ... on WorkItemTextFieldValue {
           value
         }
+        ... on WorkItemDateFieldValue {
+          value
+        }
         ... on WorkItemSelectFieldValue {
           selectedOptions {
             id

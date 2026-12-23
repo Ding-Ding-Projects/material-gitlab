@@ -72,9 +72,6 @@ export default {
     epicGroupId() {
       return getIdFromGraphQLId(this.epic.group.id);
     },
-    epicWebUrl() {
-      return this.epic.webUrl || this.epic.webPath;
-    },
     workItemFullPath() {
       return (
         this.epic.namespace?.fullPath || this.epic.reference?.split(this.$options.epicSymbol)[0]
@@ -207,16 +204,15 @@ export default {
         ref="expandIconTooltip"
         triggers="hover"
         :target="() => $refs.expandCollapseInfo"
-        boundary="viewport"
         offset="15"
-        placement="topright"
+        placement="top"
         data-testid="expand-icon-tooltip"
       >
         {{ expandIconLabel }}
       </gl-tooltip>
       <div class="!gl-mx-2 gl-w-13 gl-grow">
         <a
-          :href="epic.webUrl"
+          :href="epic.webPath"
           :title="epic.title"
           class="epic-title gl-mt-1 gl-text-wrap gl-font-bold gl-text-default"
           data-testid="epic-title"
@@ -258,7 +254,7 @@ export default {
             class="gl-mb-2 gl-flex gl-justify-end !gl-whitespace-nowrap"
             data-testid="child-epics-count"
           >
-            <gl-icon name="epic" class="!gl-mr-2 !gl-align-text-bottom" />
+            <gl-icon name="work-item-epic" class="!gl-mr-2 !gl-align-text-bottom" />
             <p class="!gl-m-0" :aria-label="childEpicsCountText">{{ childEpicsCount }}</p>
           </div>
           <gl-tooltip
@@ -275,7 +271,7 @@ export default {
           work-item-type="epic"
           :work-item-full-path="workItemFullPath"
           :work-item-iid="epicIid"
-          :work-item-web-url="epicWebUrl"
+          :work-item-web-url="epic.webPath"
           :blocking-count="blockingCount"
           :blocked-by-count="blockedByCount"
         />

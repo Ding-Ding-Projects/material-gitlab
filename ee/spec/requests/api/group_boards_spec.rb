@@ -53,6 +53,8 @@ RSpec.describe API::GroupBoards, feature_category: :planning_views do
     it_behaves_like 'iteration board list' do
       let_it_be(:iteration) { create(:iteration, iterations_cadence: create(:iterations_cadence, group: board_parent)) }
     end
+
+    it_behaves_like 'status board list'
   end
 
   describe 'POST /groups/:id/boards' do
@@ -60,6 +62,40 @@ RSpec.describe API::GroupBoards, feature_category: :planning_views do
 
     before do
       stub_licensed_features(multiple_group_issue_boards: true)
+    end
+
+    context 'when the name is not valid' do
+      using RSpec::Parameterized::TableSyntax
+
+      where(:board_name, :name_error) do
+        ('a' * 256) | 'is too long (maximum is 255 characters)'
+        ''          | "can't be blank"
+      end
+
+      with_them do
+        it 'returns the validation errors and creates nothing', :aggregate_failures do
+          expect { post api(url, user), params: { name: board_name } }.not_to change { board_parent.boards.count }
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(json_response['message']['name']).to contain_exactly(name_error)
+        end
+      end
+    end
+
+    it 'returns a 400 when the service fails without validation errors', :aggregate_failures do
+      allow_next_instance_of(Boards::CreateService) do |service|
+        allow(service).to receive(:execute).and_return(
+          ServiceResponse.error(
+            message: 'There was an error when creating a board.',
+            payload: { board: build(:board, group: board_parent, name: 'New Board') }
+          )
+        )
+      end
+
+      post api(url, user), params: { name: 'New Board' }
+
+      expect(response).to have_gitlab_http_status(:bad_request)
+      expect(json_response['message']).to eq('400 Bad request - There was an error when creating a board.')
     end
 
     it_behaves_like 'authorizing granular token permissions', :create_issue_board do

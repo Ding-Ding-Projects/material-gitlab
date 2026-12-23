@@ -29,11 +29,14 @@ module Banzai
             target_project: [{ namespace: :route }, :project_feature, :route]
           }
         ]
-        node_includes << :milestone if context.options[:extended_preload]
+        # The milestone's parent is loaded for the read_milestone check in IssuableReferenceExpansionFilter
+        if context.options[:extended_preload]
+          node_includes << { milestone: [:group, { project: [:namespace, :project_feature] }] }
+        end
 
         @merge_requests_for_nodes ||= grouped_objects_for_nodes(
           nodes,
-          MergeRequest.includes(node_includes),
+          reference_resolver.records(MergeRequest).includes(node_includes),
           self.class.data_attribute
         )
       end
@@ -50,7 +53,8 @@ module Banzai
 
       def projects_for_nodes(nodes)
         @projects_for_nodes ||=
-          grouped_objects_for_nodes(nodes, Project.includes(:project_feature, :group, :namespace), 'data-project')
+          grouped_objects_for_nodes(nodes, reference_resolver.projects.includes(:project_feature, :group, :namespace),
+            'data-project')
       end
     end
   end

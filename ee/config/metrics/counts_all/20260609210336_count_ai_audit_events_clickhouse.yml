@@ -11,9 +11,10 @@ introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/239886
 time_frame:
 - 28d
 - all
-data_source: database
+data_source: clickhouse
 data_category: optional
 instrumentation_class: CountAiAuditEventsClickhouseMetric
 performance_indicator_type: []
 tiers:
+- premium
 - ultimate

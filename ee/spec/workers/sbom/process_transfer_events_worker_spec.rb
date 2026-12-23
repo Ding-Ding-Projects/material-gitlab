@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Sbom::ProcessTransferEventsWorker, feature_category: :dependency_management, type: :worker do
+RSpec.describe Sbom::ProcessTransferEventsWorker, feature_category: :dependency_management do
   let_it_be(:old_namespace) { create(:group) }
   let_it_be(:new_namespace) { create(:group) }
   let_it_be(:project) { create(:project, namespace: new_namespace) }
@@ -34,6 +34,10 @@ RSpec.describe Sbom::ProcessTransferEventsWorker, feature_category: :dependency_
   end
 
   it_behaves_like 'worker with data consistency', described_class, data_consistency: :always
+
+  it 'has a concurrency limit' do
+    expect(described_class.get_concurrency_limit).to eq(10)
+  end
 
   subject(:use_event) { consume_event(subscriber: described_class, event: event) }
 

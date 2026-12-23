@@ -53,6 +53,7 @@ export default {
     v-if="jobs.length > 0"
     :items="jobs"
     :fields="tableFields"
+    primary-key="id"
     :tbody-tr-attr="{ 'data-testid': 'jobs-table-row' }"
     data-testid="jobs-table"
     stacked="md"

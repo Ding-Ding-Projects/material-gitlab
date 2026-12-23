@@ -23,6 +23,7 @@ exports[`RotationsListSectionComponent when the timeframe includes today renders
           data-testid="rotation-edit-button-group"
         >
           <gl-button-stub
+            accessibledisabled="true"
             aria-label="Edit rotation"
             buttontextclasses=""
             category="tertiary"
@@ -36,6 +37,7 @@ exports[`RotationsListSectionComponent when the timeframe includes today renders
             variant="default"
           />
           <gl-button-stub
+            accessibledisabled="true"
             aria-label="Delete rotation"
             buttontextclasses=""
             category="tertiary"

@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Product Planning
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: リンクされたエピックAPI (非推奨)
 ---
 
@@ -32,7 +32,7 @@ GitLabプランで関連エピック機能が利用できない場合、`403`ス
 GET /groups/:id/related_epic_links
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性  | 型           | 必須               | 説明                                                               |
 | ---------- | -------------- | ---------------------- | ------------------------------------------------------------------------- |
@@ -155,7 +155,7 @@ curl --request GET \
 GET /groups/:id/epics/:epic_iid/related_epics
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性  | 型           | 必須               | 説明                                                               |
 | ---------- | -------------- | ---------------------- | ------------------------------------------------------------------------- |
@@ -239,7 +239,7 @@ curl --request GET \
 POST /groups/:id/epics/:epic_iid/related_epics
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性           | 型           | 必須                    | 説明                           |
 |---------------------|----------------|-----------------------------|---------------------------------------|
@@ -366,7 +366,7 @@ curl --request POST \
 DELETE /groups/:id/epics/:epic_iid/related_epics/:related_epic_link_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性                | 型           | 必須                    | 説明                           |
 |--------------------------|----------------|-----------------------------|---------------------------------------|

@@ -16,7 +16,7 @@ RSpec.describe Import::Github::CancelProjectImportService, feature_category: :im
         end
 
         it 'tracks canceled imports' do
-          metrics_double = instance_double('Gitlab::Import::Metrics')
+          metrics_double = instance_double(Gitlab::Import::Metrics)
 
           expect(Gitlab::Import::Metrics)
             .to receive(:new)

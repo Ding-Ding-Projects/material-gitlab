@@ -21,6 +21,12 @@ export default {
       sortDesc: false,
     };
   },
+  methods: {
+    onSortChanged({ sortBy, sortDesc }) {
+      this.sortBy = sortBy;
+      this.sortDesc = sortDesc;
+    },
+  },
 };
 </script>
 
@@ -29,9 +35,10 @@ export default {
     <gl-table
       :items="contributions"
       :fields="$options.columns"
-      :sort-by.sync="sortBy"
-      :sort-desc.sync="sortDesc"
+      :sort-by="sortBy"
+      :sort-desc="sortDesc"
       stacked="lg"
+      @sort-changed="onSortChanged"
     >
       <template
         #cell(user)="{

@@ -15,4 +15,11 @@ describe('External URL Component', () => {
     expect(button.attributes('href')).toEqual(externalUrl);
     expect(button.props('isUnsafeLink')).toBe(true);
   });
+
+  it('announces that the link opens in a new tab', () => {
+    const button = wrapper.findComponent(GlButton);
+
+    expect(button.attributes('aria-label')).toBe('Open live environment (opens in a new tab)');
+    expect(button.attributes('target')).toBe('_blank');
+  });
 });

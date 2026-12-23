@@ -16,9 +16,9 @@ module Gitlab
                 value.all? { |_key, count| count.respond_to?(:to_i) }
             end
 
-            unless valid
-              raise WrongInsightsFormatError, "Expected `input` to be of the form `Hash[Symbol|String, Hash[Symbol|String, Integer]]`, #{input} given!"
-            end
+            return if valid
+
+            raise WrongInsightsFormatError, "Expected `input` to be of the form `Hash[Symbol|String, Hash[Symbol|String, Integer]]`, #{input} given!"
           end
 
           # input - A hash of the form `Hash[Symbol|String, Hash[Symbol|String, Integer]]`, e.g.

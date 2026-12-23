@@ -4,17 +4,17 @@ import {
   GlLoadingIcon,
   GlTable,
   GlLink,
-  GlToast,
   GlKeysetPagination,
   GlToastMixin,
 } from '@gitlab/ui';
-import Vue from 'vue';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import { __, s__, sprintf } from '~/locale';
-import { formatDate } from '~/lib/utils/datetime/date_format_utility';
-import { LONG_DATE_FORMAT_WITH_TZ } from '~/vue_shared/constants';
+import { localeDateFormat } from '~/lib/utils/datetime/locale_dateformat';
+import { newDate } from '~/lib/utils/datetime/date_calculation_utility';
 import { ComplianceViolationStatusDropdown } from 'ee/vue_shared/compliance';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
+import { projectSecurityComplianceViolationPath } from 'ee/lib/utils/path_helpers/project';
+import { SESSION_TARGET_TYPE } from 'ee/agent_artifacts/constants';
 import ComplianceFrameworkBadge from 'ee/compliance_dashboard/components/shared/framework_badge.vue';
 import groupComplianceViolationsQuery from 'ee/compliance_violations/graphql/compliance_violations.query.graphql';
 import updateProjectComplianceViolation from 'ee/compliance_violations/graphql/mutations/update_project_compliance_violation.mutation.graphql';
@@ -22,8 +22,6 @@ import complianceRequirementControlsQuery from 'ee/compliance_dashboard/graphql/
 import { humanize } from '~/lib/utils/text_utility';
 import { statusesInfo } from '../standards_adherence_report/components/details_drawer/statuses_info';
 import FiltersBar from './components/filters_bar.vue';
-
-Vue.use(GlToast);
 
 export const VIOLATION_PAGE_SIZE = 20;
 
@@ -64,7 +62,7 @@ export default {
       return this.$apollo.queries.violations.loading;
     },
     emptyText() {
-      return this.$options.i18n.noViolationsFound;
+      return s__('ComplianceReport|No violations found');
     },
     graphqlFilters() {
       const { projectId, controlId, status, createdAfter, createdBefore } = this.filters;
@@ -118,19 +116,22 @@ export default {
           throw new Error(result.data.updateProjectComplianceViolation.errors.join(', '));
         }
 
-        this.$toast.show(this.$options.i18n.statusUpdateSuccess, {
+        this.$toast.show(s__('ComplianceReport|Violation status updated successfully.'), {
           variant: 'success',
         });
       } catch (error) {
-        this.$toast.show(this.$options.i18n.statusUpdateError, {
-          variant: 'danger',
-        });
+        this.$toast.show(
+          s__('ComplianceReport|Failed to update violation status. Please try again.'),
+          {
+            variant: 'danger',
+          },
+        );
       } finally {
         this.isStatusUpdating = false;
       }
     },
     getFormattedDate(dateString) {
-      return formatDate(dateString, LONG_DATE_FORMAT_WITH_TZ, true);
+      return localeDateFormat.asDateTimeWithTimezone.format(newDate(dateString));
     },
     getViolationDetailsPath(violation) {
       if (!violation || !violation.id) {
@@ -152,7 +153,7 @@ export default {
           return '#';
         }
 
-        return `/${projectPath}/-/security/compliance_violations/${violationId}`;
+        return projectSecurityComplianceViolationPath(projectPath, violationId);
       } catch (error) {
         return '#';
       }
@@ -194,7 +195,18 @@ export default {
         return `${targetDetails} : ${customMessage || eventName}`;
       }
 
-      return this.$options.i18n.auditEventGeneric;
+      return s__('ComplianceReport|Generic Audit event');
+    },
+    // A violation raised from an AI audit event records only the event's session, not its author.
+    // An external session's own ID is not recorded, so the row names its kind instead.
+    getAgentSessionText(auditEvent) {
+      if (auditEvent.targetType === SESSION_TARGET_TYPE) {
+        return s__('ComplianceReport|External agent session');
+      }
+
+      return sprintf(s__('ComplianceReport|Agent session %{sessionId}'), {
+        sessionId: auditEvent.targetId,
+      });
     },
     getAuditEventAuthor(auditEvent) {
       if (!auditEvent) {
@@ -204,14 +216,14 @@ export default {
       const name = auditEvent.author?.name || auditEvent.author?.username;
 
       if (name) {
-        return sprintf(this.$options.i18n.auditEventAuthor, { name });
+        return sprintf(s__('ComplianceReport|By %{name}'), { name });
       }
 
-      return this.$options.i18n.auditEventUnknownAuthor;
+      return s__('ComplianceReport|Unknown author');
     },
     getComplianceControlTitle(control) {
       if (!control || !control.name || control.name === '') {
-        return this.$options.i18n.invalidControl;
+        return s__('ComplianceReport|Invalid control');
       }
 
       // First try statusesInfo for standards adherence display names
@@ -303,28 +315,17 @@ export default {
       sortable: false,
     },
   ],
-  i18n: {
-    queryError: s__(
-      'ComplianceReport|Unable to load the compliance violations report. Refresh the page and try again.',
-    ),
-    noViolationsFound: s__('ComplianceReport|No violations found'),
-    statusUpdateError: s__('ComplianceReport|Failed to update violation status. Please try again.'),
-    statusUpdateSuccess: s__('ComplianceReport|Violation status updated successfully.'),
-    viewDetails: s__('ComplianceReport|Details'),
-    changeStatus: s__('ComplianceReport|Change status'),
-    noAuditEvent: s__('ComplianceReport|No audit event available'),
-    auditEventGeneric: s__('ComplianceReport|Generic Audit event'),
-    auditEventAuthor: s__('ComplianceReport|By %{name}'),
-    auditEventUnknownAuthor: s__('ComplianceReport|Unknown author'),
-    invalidControl: s__('ComplianceReport|Invalid control'),
-  },
 };
 </script>
 
 <template>
   <section class="gl-flex gl-flex-col">
     <gl-alert v-if="queryError" variant="danger" class="gl-mt-3" :dismissible="false">
-      {{ $options.i18n.queryError }}
+      {{
+        s__(
+          'ComplianceReport|Unable to load the compliance violations report. Refresh the page and try again.',
+        )
+      }}
     </gl-alert>
 
     <filters-bar :group-path="groupPath" class="gl-mb-5" @update:filters="handleFiltersChange" />
@@ -367,7 +368,15 @@ export default {
       </template>
 
       <template #cell(auditEvent)="{ item }">
-        <div v-if="item.auditEvent">
+        <div v-if="item.aiAuditEventId" data-testid="ai-audit-event-cell">
+          <div class="gl-font-weight-semibold gl-mb-2">
+            {{ s__('ComplianceReport|AI audit event') }}
+          </div>
+          <div v-if="item.auditEvent && item.auditEvent.targetId" class="gl-text-sm gl-text-subtle">
+            {{ getAgentSessionText(item.auditEvent) }}
+          </div>
+        </div>
+        <div v-else-if="item.auditEvent">
           <div class="gl-font-weight-semibold gl-mb-2">
             {{ getAuditEventTitle(item.auditEvent) }}
           </div>
@@ -376,7 +385,7 @@ export default {
           </div>
         </div>
         <div v-else class="gl-text-sm gl-text-subtle">
-          {{ $options.i18n.noAuditEvent }}
+          {{ s__('ComplianceReport|No audit event available') }}
         </div>
       </template>
 
@@ -392,7 +401,7 @@ export default {
 
       <template #cell(actions)="{ item }">
         <gl-link class="gl-cursor-pointer gl-text-blue-500" :href="getViolationDetailsPath(item)">
-          {{ $options.i18n.viewDetails }}
+          {{ s__('ComplianceReport|Details') }}
         </gl-link>
       </template>
 

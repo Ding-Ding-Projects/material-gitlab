@@ -15,7 +15,7 @@ tiers:
   - ultimate
 additional_properties:
   label:
-    description: The outcome enum. Either 'allowed', 'blocked-license', 'blocked-vulnerability', 'blocked-malicious', 'warn-license', 'warn-vulnerability', or 'warn-malicious'
+    description: "The outcome enum. Either 'allowed', 'blocked-<rule>' or 'warn-<rule>', where <rule> is the type of the rule that caused the outcome: 'license', 'vulnerability' (risk severity rule), 'malicious', 'age' or 'package-version'"
   property:
     description: The cache status (1 for hit, 0 for miss)
   value:

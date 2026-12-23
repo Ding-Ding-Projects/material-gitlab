@@ -4,7 +4,6 @@ class LabelLink < ApplicationRecord
   include BulkInsertSafe
   include Importable
   include FromUnion
-  include EachBatch
 
   belongs_to :target, polymorphic: true, inverse_of: :label_links # rubocop:disable Cop/PolymorphicAssociations
   belongs_to :label
@@ -15,7 +14,7 @@ class LabelLink < ApplicationRecord
 
   validates :target, presence: true
   validates :label, presence: true
-  validates :namespace, presence: true
+  validates :namespace_id, presence: true
 
   before_validation :ensure_namespace_id
 

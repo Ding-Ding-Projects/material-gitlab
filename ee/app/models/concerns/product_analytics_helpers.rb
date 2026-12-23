@@ -3,9 +3,6 @@
 module ProductAnalyticsHelpers
   extend ActiveSupport::Concern
 
-  EVENTS_PER_ADD_ON_PURCHASE = 1_000_000
-  GITLAB_PRODUCT_ANALYTICS_DOMAIN = 'gl-product-analytics.com'
-
   def self.ai_impact_dashboard_globally_available?
     Gitlab::ClickHouse.globally_enabled_for_analytics?
   end
@@ -21,18 +18,6 @@ module ProductAnalyticsHelpers
     return false unless root_group.present?
 
     true
-  end
-
-  def product_analytics_stored_events_limit
-    return unless product_analytics_billing_enabled?
-
-    analytics_addon_quantity = GitlabSubscriptions::AddOnPurchase
-                                 .active
-                                 .for_product_analytics
-                                 .by_namespace(self)
-                                 .sum(:quantity)
-
-    analytics_addon_quantity * EVENTS_PER_ADD_ON_PURCHASE
   end
 
   def value_streams_dashboard_available?
@@ -70,42 +55,10 @@ module ProductAnalyticsHelpers
   end
 
   def product_analytics_dashboard(slug, user)
-    product_analytics_dashboards(user).find { |dashboard| dashboard&.slug == slug }
+    ::Analytics::Dashboards::Dashboard.find_by_slug(container: self, user: user, slug: slug)
   end
 
   def default_dashboards_configuration_source
     is_a?(Project) ? self : nil
-  end
-
-  def product_analytics_billing_enabled?
-    root_ancestor.present? &&
-      ::Feature.enabled?(:product_analytics_billing, root_ancestor, type: :development)
-  end
-
-  def connected_to_cluster?
-    return false unless is_a?(Project)
-
-    return true unless product_analytics_billing_enabled?
-
-    self_managed_product_analytics_cluster? || product_analytics_add_on_purchased?
-  end
-
-  def has_self_managed_collector?(collector_host)
-    collector_host.present? && collector_host.exclude?(GITLAB_PRODUCT_ANALYTICS_DOMAIN)
-  end
-
-  private
-
-  def product_analytics_add_on_purchased?
-    ::Feature.enabled?(:product_analytics_billing_override, root_ancestor) ||
-      ::GitlabSubscriptions::AddOnPurchase.active.for_product_analytics.by_namespace(root_ancestor).any?
-  end
-
-  def self_managed_product_analytics_cluster?
-    collector_host.present? && has_self_managed_collector?(collector_host)
-  end
-
-  def collector_host
-    ::ProductAnalytics::Settings.for_project(self).product_analytics_data_collector_host
   end
 end

@@ -1,9 +1,9 @@
 import MockAdapter from 'axios-mock-adapter';
 import { createTestingPinia } from '@pinia/testing';
+import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import waitForPromises from 'helpers/wait_for_promises';
 import { createAlert } from '~/alert';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import { useWhatsNew } from '~/whats_new/store';
 
 jest.mock('~/alert');
@@ -86,21 +86,25 @@ describe('whats new store', () => {
       expect(axiosMock.history.get).toHaveLength(0);
     });
 
-    it('shows an alert and resets state when the request errors', async () => {
-      axiosMock.onGet('/-/whats_new').replyOnce(HTTP_STATUS_INTERNAL_SERVER_ERROR);
-      store.pageInfo = { nextPage: 2 };
+    describe('when the request errors', () => {
+      beforeEach(async () => {
+        axiosMock.onGet('/-/whats_new').replyOnce(HTTP_STATUS_INTERNAL_SERVER_ERROR);
+        store.pageInfo = { nextPage: 2 };
 
-      await store.fetchItems();
+        await store.fetchItems();
+      });
 
-      expect(createAlert).toHaveBeenCalledWith(
-        expect.objectContaining({
-          message: expect.stringContaining("Failed to load What's new features"),
-          captureError: true,
-        }),
-      );
-      expect(store.features).toEqual([]);
-      expect(store.fetching).toBe(false);
-      expect(store.pageInfo).toEqual({ nextPage: null });
+      it('shows an alert and resets state', () => {
+        expect(createAlert).toHaveBeenCalledWith(
+          expect.objectContaining({
+            message: expect.stringContaining("Failed to load What's new features"),
+            captureError: true,
+          }),
+        );
+        expect(store.features).toEqual([]);
+        expect(store.fetching).toBe(false);
+        expect(store.pageInfo).toEqual({ nextPage: null });
+      });
     });
 
     it('should set fetching, add features, and set page info', async () => {
@@ -140,6 +144,11 @@ describe('whats new store', () => {
     it('sets readArticles', () => {
       store.setReadArticles([1]);
       expect(store.readArticles).toEqual([1]);
+    });
+
+    it('removes duplicate articles', () => {
+      store.setReadArticles([2, 1, 2]);
+      expect(store.readArticles).toEqual([2, 1]);
     });
   });
 });

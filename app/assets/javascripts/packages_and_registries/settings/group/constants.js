@@ -13,6 +13,7 @@ export const PYPI_PACKAGE_FORMAT = s__('PackageRegistry|PyPI');
 export const GENERIC_PACKAGE_FORMAT = s__('PackageRegistry|Generic');
 export const NUGET_PACKAGE_FORMAT = s__('PackageRegistry|NuGet');
 export const TERRAFORM_MODULE_PACKAGE_FORMAT = s__('PackageRegistry|Terraform module');
+export const RUBYGEMS_PACKAGE_FORMAT = s__('PackageRegistry|RubyGems');
 
 export const DUPLICATES_TOGGLE_LABEL = s__('PackageRegistry|Allow duplicates');
 export const DUPLICATES_SETTING_EXCEPTION_TITLE = __('Exceptions');

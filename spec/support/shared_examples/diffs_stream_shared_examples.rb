@@ -49,10 +49,67 @@ RSpec.shared_examples 'diffs stream tests' do
         .to receive(:new).and_raise(StandardError.new('something went wrong'))
     end
 
-    it 'prints out error message' do
+    it 'renders the error class without the error message', :aggregate_failures do
       go
 
-      expect(response.body).to include('something went wrong')
+      expect(response.body).to include('<streaming-error message="StandardError">')
+      expect(response.body).not_to include('something went wrong')
     end
+  end
+end
+
+RSpec.shared_examples 'diffs stream tests for anonymous users' do |controller_class|
+  before do
+    sign_out(user)
+
+    allow_next_instance_of(controller_class) do |controller|
+      allow(controller).to receive(:stream_diff_files).and_wrap_original do |method, *args|
+        # ReleaseEnv is mounted in config.ru, which request specs never boot, so drop
+        # Warden by hand to stand in for the env the committed response no longer owns.
+        controller.request.env.delete('warden')
+
+        method.call(*args)
+      end
+    end
+  end
+
+  it 'streams every diff file', :aggregate_failures do
+    go
+
+    expect(response.body).not_to include('streaming-error')
+
+    diff_files.each do |diff_file|
+      expect(response.body).to include(diff_file.new_path)
+    end
+  end
+end
+
+RSpec.shared_examples 'diffs stream tests with a relative URL root' do |controller_class|
+  let(:relative_url_root) { '/gitlab' }
+
+  before do
+    allow_next_instance_of(controller_class) do |controller|
+      allow(controller).to receive(:stream_diff_files).and_wrap_original do |method, *args|
+        # Rack::URLMap clears the relative URL root from SCRIPT_NAME once the committed response
+        # returns through it. Request specs run ActionController::Live inline, so do that by hand.
+        controller.request.script_name = ''
+
+        method.call(*args)
+      end
+    end
+  end
+
+  # Request specs call Rails.application directly, so set the SCRIPT_NAME that config.ru's Rack::URLMap would
+  def get(path, **options)
+    super(path, **options, env: options.fetch(:env, {}).merge('SCRIPT_NAME' => relative_url_root))
+  end
+
+  it 'keeps the relative URL root in the paths of every diff file', :aggregate_failures do
+    go
+
+    project_path = "/#{project.full_path}/-/"
+
+    expect(response.body).to include("#{relative_url_root}#{project_path}blob/")
+    expect(response.body).not_to match(/(?<!#{relative_url_root})#{Regexp.escape(project_path)}/)
   end
 end

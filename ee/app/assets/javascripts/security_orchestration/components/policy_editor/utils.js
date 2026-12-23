@@ -1,8 +1,8 @@
 import { intersection, isNumber, isObject, uniqBy, isEmpty } from 'lodash-es';
 import { isValidCron } from 'cron-validator';
-import { safeDump } from 'js-yaml';
+import { visitUrl, visitUrlWithAlerts } from '@gitlab/frontend-utils';
+import { stringifyPolicyYaml } from 'ee/security_orchestration/policy_yaml';
 import { sprintf, s__, __ } from '~/locale';
-import { visitUrl } from '~/lib/utils/url_utility';
 import { projectMergeRequestPath } from '~/lib/utils/path_helpers/merge_requests';
 import { groupSecurityComplianceDashboardFrameworkPath } from 'ee/lib/utils/path_helpers/group';
 import createPolicyProjectAsync from 'ee/security_orchestration/graphql/mutations/create_policy_project_async.mutation.graphql';
@@ -16,7 +16,7 @@ import {
   DENIED,
 } from 'ee/security_orchestration/components/policy_editor/scan_result/rule/scan_filters/constants';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
-import { captureException } from '~/sentry/sentry_browser_wrapper';
+import { reportError } from 'ee/security_orchestration/services';
 import {
   BRANCHES_KEY,
   BRANCH_TYPE_KEY,
@@ -141,8 +141,18 @@ export const modifyPolicy = async ({
   return mergeRequest;
 };
 
-export const redirectToMergeRequest = ({ mergeRequestId, assignedPolicyProjectFullPath }) => {
-  visitUrl(projectMergeRequestPath(assignedPolicyProjectFullPath, mergeRequestId));
+export const redirectToMergeRequest = ({
+  mergeRequestId,
+  assignedPolicyProjectFullPath,
+  alerts = [],
+}) => {
+  const mergeRequestPath = projectMergeRequestPath(assignedPolicyProjectFullPath, mergeRequestId);
+
+  if (alerts.length) {
+    visitUrlWithAlerts(mergeRequestPath, alerts);
+  } else {
+    visitUrl(mergeRequestPath);
+  }
 };
 
 export const goToPolicyMR = async ({
@@ -152,6 +162,7 @@ export const goToPolicyMR = async ({
   namespacePath,
   yamlEditorValue,
   extraMergeRequestInput,
+  alerts,
 }) => {
   const mergeRequest = await modifyPolicy({
     action,
@@ -165,6 +176,7 @@ export const goToPolicyMR = async ({
   redirectToMergeRequest({
     mergeRequestId: mergeRequest.id,
     assignedPolicyProjectFullPath: assignedPolicyProject.fullPath,
+    alerts,
   });
 };
 
@@ -688,7 +700,7 @@ export const getMergeRequestConfig = (params = {}, context = {}) => {
 };
 
 export const policyBodyToYaml = (policy) => {
-  return safeDump(removeIdsFromPolicy(policy), { noRefs: true });
+  return stringifyPolicyYaml(removeIdsFromPolicy(policy));
 };
 
 /**
@@ -708,9 +720,9 @@ export const policyToYaml = (policy, type) => {
   const payload = { [type]: [policyWithoutIds] };
 
   try {
-    return safeDump(payload, { noRefs: true });
+    return stringifyPolicyYaml(payload);
   } catch (error) {
-    captureException(error);
+    reportError(error);
     return '';
   }
 };

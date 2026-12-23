@@ -15,6 +15,8 @@ module Vulnerabilities
       validates :start_id, presence: true
       validates :end_id, presence: true
 
+      scope :for_exports, ->(exports) { where(vulnerability_export_id: exports) }
+
       def retrieve_upload(_identifier, paths)
         Upload.find_by(model: self, path: paths)
       end

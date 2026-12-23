@@ -16,9 +16,9 @@ RSpec.describe SpammableActions::CaptchaCheck::JsonFormatActionsSupport do
   end
 
   describe '#with_captcha_check_json_format' do
-    subject { post :some_action }
+    subject(:request) { post :some_action }
 
-    let(:spammable) { double(:spammable) }
+    let(:spammable) { instance_double(Issue) }
 
     before do
       routes.draw { get 'some_action' => 'anonymous#some_action' }
@@ -28,8 +28,8 @@ RSpec.describe SpammableActions::CaptchaCheck::JsonFormatActionsSupport do
 
     context 'when spammable.render_recaptcha? is true' do
       let(:render_recaptcha) { true }
-      let(:spam_log) { double(:spam_log, id: 1) }
-      let(:spammable) { double(:spammable, spam?: true, render_recaptcha?: render_recaptcha, spam_log: spam_log) }
+      let(:spam_log) { instance_double(SpamLog, id: 1) }
+      let(:spammable) { instance_double(Issue, spam?: true, render_recaptcha?: render_recaptcha, spam_log: spam_log) }
       let(:recaptcha_site_key) { 'abc123' }
       let(:spam_action_response_fields) do
         {
@@ -43,7 +43,7 @@ RSpec.describe SpammableActions::CaptchaCheck::JsonFormatActionsSupport do
       it 'renders json containing spam_action_response_fields' do
         expect(controller).to receive(:render).with(json: spam_action_response_fields, status: :conflict)
         allow(Gitlab::CurrentSettings).to receive(:recaptcha_site_key) { recaptcha_site_key }
-        subject
+        request
       end
     end
 
@@ -53,7 +53,7 @@ RSpec.describe SpammableActions::CaptchaCheck::JsonFormatActionsSupport do
       it 'yields to block' do
         expect(controller).to receive(:render).with(:some_rendered_view)
 
-        subject
+        request
       end
     end
   end

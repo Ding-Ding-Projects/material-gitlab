@@ -70,7 +70,7 @@ const mockRunnerUsageByProject = [
       name: 'Project1',
       nameWithNamespace: 'Group1 / Project1',
       avatarUrl: '/project1.png',
-      webUrl: '/group1/project1',
+      webPath: '/group1/project1',
       __typename: 'Project',
     },
     ciDuration: 1002,
@@ -82,7 +82,7 @@ const mockRunnerUsageByProject = [
       name: 'Project2',
       nameWithNamespace: 'Group1 / Project2',
       avatarUrl: '/project2.png',
-      webUrl: '/group1/project2',
+      webPath: '/group1/project2',
       __typename: 'Project',
     },
     ciDuration: 1001,
@@ -225,11 +225,13 @@ describe('RunnerUsage', () => {
       expect(row1.findComponent(GlAvatar).attributes('label')).toBe('Project1');
       expect(row1.text()).toContain('Project1');
       expect(row1.text()).toContain('1,002');
+      expect(row1.findComponent(GlLink).attributes('href')).toBe('/group1/project1');
 
       expect(row2.findComponent(GlAvatar).props('src')).toBe('/project2.png');
       expect(row2.findComponent(GlAvatar).attributes('label')).toBe('Project2');
       expect(row2.text()).toContain('Project2');
       expect(row2.text()).toContain('1,001');
+      expect(row2.findComponent(GlLink).attributes('href')).toBe('/group1/project2');
 
       expect(row3.text()).toContain('Other projects');
       expect(row3.text()).toContain('1,000');

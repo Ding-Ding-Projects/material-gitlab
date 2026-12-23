@@ -3,8 +3,10 @@
 module Types
   class ReleaseLinksType < BaseObject
     graphql_name 'ReleaseLinks'
+    feature_category :release_orchestration
 
     authorize :read_release
+    authorize_granular_token parent_authorizes: :read_release
 
     alias_method :release, :object
 

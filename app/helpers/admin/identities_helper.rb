@@ -7,19 +7,19 @@ module Admin
       "#{Gitlab::Auth::OAuth::Provider.label_for(provider)} (#{provider})"
     end
 
-    def provider_id_cell_testid(identity)
+    def provider_id_cell_testid(_identity)
       'provider_id_blank'
     end
 
-    def provider_id(identity)
+    def provider_id(_identity)
       '-'
     end
 
-    def saml_group_cell_testid(identity)
+    def saml_group_cell_testid(_identity)
       'saml_group_blank'
     end
 
-    def saml_group_link(identity)
+    def saml_group_link(_identity)
       '-'
     end
 

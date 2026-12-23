@@ -2,38 +2,38 @@
 
 require "spec_helper"
 
-RSpec.describe Pajamas::ToggleComponent, type: :component, feature_category: :design_system do
+RSpec.describe Pajamas::ToggleComponent, feature_category: :design_system do
   context 'with defaults' do
     before do
       render_inline described_class.new(classes: 'js-feature-toggle')
     end
 
     it 'renders a toggle container with provided class' do
-      expect(page).to have_selector "[class='js-feature-toggle']"
+      expect(page).to have_css "[class='js-feature-toggle']"
     end
 
     it 'does not set a name' do
-      expect(page).not_to have_selector('[data-name]')
+      expect(page).to have_no_css('[data-name]')
     end
 
     it 'sets default is-checked attributes' do
-      expect(page).to have_selector('[data-is-checked="false"]')
+      expect(page).to have_css('[data-is-checked="false"]')
     end
 
     it 'sets default disabled attributes' do
-      expect(page).to have_selector('[data-disabled="false"]')
+      expect(page).to have_css('[data-disabled="false"]')
     end
 
     it 'sets default is-loading attributes' do
-      expect(page).to have_selector('[data-is-loading="false"]')
+      expect(page).to have_css('[data-is-loading="false"]')
     end
 
     it 'does not set a label' do
-      expect(page).not_to have_selector('[data-label]')
+      expect(page).to have_no_css('[data-label]')
     end
 
     it 'does not set a label position' do
-      expect(page).not_to have_selector('[data-label-position]')
+      expect(page).to have_no_css('[data-label-position]')
     end
   end
 
@@ -53,35 +53,35 @@ RSpec.describe Pajamas::ToggleComponent, type: :component, feature_category: :de
     end
 
     it 'sets the custom class' do
-      expect(page).to have_selector('.js-custom-gl-toggle')
+      expect(page).to have_css('.js-custom-gl-toggle')
     end
 
     it 'sets the custom name' do
-      expect(page).to have_selector('[data-name="toggle-name"]')
+      expect(page).to have_css('[data-name="toggle-name"]')
     end
 
     it 'sets the custom is-checked attributes' do
-      expect(page).to have_selector('[data-is-checked="true"]')
+      expect(page).to have_css('[data-is-checked="true"]')
     end
 
     it 'sets the custom disabled attributes' do
-      expect(page).to have_selector('[data-disabled="true"]')
+      expect(page).to have_css('[data-disabled="true"]')
     end
 
     it 'sets the custom is-loading attributes' do
-      expect(page).to have_selector('[data-is-loading="true"]')
+      expect(page).to have_css('[data-is-loading="true"]')
     end
 
     it 'sets the custom label' do
-      expect(page).to have_selector('[data-label="Custom label"]')
+      expect(page).to have_css('[data-label="Custom label"]')
     end
 
     it 'sets the custom label position' do
-      expect(page).to have_selector('[data-label-position="top"]')
+      expect(page).to have_css('[data-label-position="top"]')
     end
 
     it 'sets custom data attributes' do
-      expect(page).to have_selector('[data-foo="bar"]')
+      expect(page).to have_css('[data-foo="bar"]')
     end
   end
 
@@ -102,7 +102,7 @@ RSpec.describe Pajamas::ToggleComponent, type: :component, feature_category: :de
     end
 
     with_them do
-      it { expect(page).to have_selector("[data-label-position='#{position}']", count: count) }
+      it { expect(page).to have_css("[data-label-position='#{position}']", count: count) }
     end
   end
 end

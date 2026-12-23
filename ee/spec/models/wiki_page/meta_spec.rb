@@ -15,6 +15,21 @@ RSpec.describe WikiPage::Meta, feature_category: :wiki do
     let(:other_container) { other_group }
   end
 
+  describe '.find_or_create_for_pages' do
+    it_behaves_like 'finding or creating wiki page meta records for a list of pages' do
+      let(:container) { group }
+      let(:other_container) { other_group }
+    end
+  end
+
+  describe '.find_for_pages' do
+    it_behaves_like 'finding wiki page meta records for a list of pages' do
+      let(:container) { group }
+      let(:other_container) { other_group }
+      let(:sharding_key) { :namespace_id }
+    end
+  end
+
   describe '#resource_parent' do
     subject(:meta) { described_class.new(title: 'some title', namespace: group) }
 

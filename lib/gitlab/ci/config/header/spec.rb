@@ -19,10 +19,9 @@ module Gitlab
             validates :config_description, type: String, length: { maximum: 256 }, allow_nil: true
           end
 
-          entry :inputs, ::Gitlab::Config::Entry::ComposableHash,
+          entry :inputs, ::Gitlab::Ci::Config::Header::Inputs,
             description: 'Allowed input parameters used for interpolation.',
-            inherit: false,
-            metadata: { composable_class: ::Gitlab::Ci::Config::Header::Input }
+            inherit: false
 
           entry :include, ::Gitlab::Ci::Config::Header::Includes,
             description: 'List of input files to include.',

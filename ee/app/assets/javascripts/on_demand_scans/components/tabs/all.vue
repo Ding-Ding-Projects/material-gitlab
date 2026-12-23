@@ -1,5 +1,4 @@
 <script>
-import { __ } from '~/locale';
 import onDemandScansQuery from '../../graphql/on_demand_scans.query.graphql';
 import { BASE_TABS_TABLE_FIELDS } from '../../constants';
 import BaseTab from './base_tab.vue';
@@ -11,9 +10,6 @@ export default {
     BaseTab,
   },
   tableFields: BASE_TABS_TABLE_FIELDS,
-  i18n: {
-    title: __('All'),
-  },
 };
 </script>
 
@@ -21,7 +17,7 @@ export default {
   <base-tab
     v-bind="$attrs"
     :query="$options.query"
-    :title="$options.i18n.title"
+    :title="__('All')"
     :fields="$options.tableFields"
   />
 </template>

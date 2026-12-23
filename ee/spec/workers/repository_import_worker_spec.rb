@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe RepositoryImportWorker, feature_category: :importers do
+  subject(:worker) { described_class.new }
+
   let_it_be_with_reload(:project) { create(:project) }
 
   it 'updates the error on custom project template Import/Export' do
@@ -17,7 +19,7 @@ RSpec.describe RepositoryImportWorker, feature_category: :importers do
       expect(service).to receive(:execute).and_return({ status: :error, message: error })
     end
 
-    subject.perform(project.id)
+    worker.perform(project.id)
 
     expect(project.import_state.reload.last_error).to include('remote: Not Found fatal')
   end
@@ -34,7 +36,7 @@ RSpec.describe RepositoryImportWorker, feature_category: :importers do
 
       expect_any_instance_of(EE::ProjectImportState).to receive(:force_import_job!)
 
-      subject.perform(project.id)
+      worker.perform(project.id)
     end
 
     context 'when import failed' do
@@ -45,7 +47,7 @@ RSpec.describe RepositoryImportWorker, feature_category: :importers do
 
         expect_any_instance_of(EE::ProjectImportState).not_to receive(:force_import_job!)
 
-        subject.perform(project.id)
+        worker.perform(project.id)
       end
     end
   end
@@ -56,17 +58,17 @@ RSpec.describe RepositoryImportWorker, feature_category: :importers do
     end
 
     it 'does not raise any exception' do
-      expect { subject.perform(project.id) }.not_to raise_error
+      expect { worker.perform(project.id) }.not_to raise_error
     end
   end
 
   describe 'sidekiq options' do
     it 'disables retry' do
-      expect(described_class.sidekiq_options['retry']).to eq(false)
+      expect(described_class.sidekiq_options['retry']).to be(false)
     end
 
     it 'disables dead' do
-      expect(described_class.sidekiq_options['dead']).to eq(false)
+      expect(described_class.sidekiq_options['dead']).to be(false)
     end
 
     it 'sets default status expiration' do

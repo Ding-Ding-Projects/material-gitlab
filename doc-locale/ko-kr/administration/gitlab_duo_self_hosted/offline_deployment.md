@@ -1,7 +1,7 @@
 ---
 stage: AI-powered
 group: Custom Models
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: 오프라인 환경에서 GitLab Duo 에이전트 플랫폼 자체 호스팅 배포
 description: 컨테이너 이미지 및 LLM 모델 가중치를 내부 인프라로 전송하여 인터넷 접속 없이 GitLab Duo 자체 호스팅 실행
 ---

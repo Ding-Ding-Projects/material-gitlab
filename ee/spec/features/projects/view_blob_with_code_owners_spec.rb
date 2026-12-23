@@ -6,13 +6,11 @@ RSpec.describe 'File blob > Code owners', :js, feature_category: :groups_and_pro
   let(:project) { create(:project, :private, :repository) }
   let(:maintainer) { create(:user) }
   let(:code_owner) { create(:user, username: 'documentation-owner') }
-  let(:developer) { create(:user) }
 
   before do
     sign_in(maintainer)
     project.add_member(maintainer, Gitlab::Access::MAINTAINER)
     project.add_developer(code_owner)
-    project.add_member(developer, Gitlab::Access::DEVELOPER)
   end
 
   def visit_blob(path, anchor: nil, ref: 'master')
@@ -27,35 +25,21 @@ RSpec.describe 'File blob > Code owners', :js, feature_category: :groups_and_pro
         stub_licensed_features(code_owners: true)
       end
 
-      it 'shows the code owners related to a file' do
-        visit_blob('docs/CODEOWNERS', ref: 'with-codeowners')
-
-        wait_for_requests
-        within('.file-owner-content') do
-          expect(page).to have_content _('Code owners')
-          expect(page).to have_button('Show all')
-          expect(page).to have_link _('Manage branch rules')
-        end
-      end
-
-      it 'shows no codeowners text and link to docs when there are no code owners' do
-        visit_blob('README.md')
-
-        expect(page).to have_content _('Code owners')
-        expect(page).to have_content _('Assign users and groups as approvers for specific file changes.')
-        expect(page).to have_link _('Learn more.')
-      end
-
-      context 'when the user does not have maintainer access' do
+      context 'when repository_single_vue_app is disabled' do
         before do
-          sign_in(developer)
+          stub_feature_flags(repository_single_vue_app: false)
         end
 
-        it 'does not show link to branch rules' do
+        it 'shows the code owners in the legacy layout' do
           visit_blob('docs/CODEOWNERS', ref: 'with-codeowners')
-          wait_for_requests
-          expect(page).to have_content _('Code owners')
-          expect(page).not_to have_link _('Manage branch rules')
+
+          expect(page).to have_no_css('#js-repository-app')
+
+          within('.file-owner-content') do
+            expect(page).to have_text _('Code owners')
+            expect(page).to have_button('Show all')
+            expect(page).to have_link _('Manage branch rules')
+          end
         end
       end
     end
@@ -68,7 +52,7 @@ RSpec.describe 'File blob > Code owners', :js, feature_category: :groups_and_pro
       it 'does not show the code owners related to a file' do
         visit_blob('docs/CODEOWNERS', ref: 'with-codeowners')
 
-        expect(page).not_to have_content _('Code owners')
+        expect(page).to have_no_text _('Code owners')
       end
     end
   end

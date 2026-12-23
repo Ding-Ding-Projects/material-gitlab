@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Compliance
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: 外部コントロールAPI
 ---
 
@@ -51,7 +51,7 @@ HMAC-SHA256署名を計算するには:
    - `status`属性の値を、`status=<status>`の形式で指定します。
 1. 連結された文字列のHMAC-SHA256を、シークレットキーを使用して計算します。
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性                | 型    | 必須 | 説明                                                                                       |
 | ------------------------ | ------- | -------- |---------------------------------------------------------------------------------------------------|

@@ -15,6 +15,7 @@ constraints(Namespaces::GroupUrlConstraint.new) do
       get :details, as: :details_group
       get :activity, as: :activity_group
       put :transfer, as: :transfer_group
+      post :create_organization_from_group, as: :create_organization_from_group
       post :export, as: :export_group
       get :download_export, as: :download_export_group
       get :unfoldered_environment_names, as: :unfoldered_environment_names_group
@@ -48,7 +49,7 @@ constraints(Namespaces::GroupUrlConstraint.new) do
         put :reset_registration_token
         patch :update_auto_devops
         post :create_deploy_token, path: 'deploy_token/create', to: 'repository#create_deploy_token'
-        get :runner_setup_scripts, format: :json
+        get :runner_setup_scripts
       end
 
       resource :issues, param: :work_item_type do
@@ -68,7 +69,7 @@ constraints(Namespaces::GroupUrlConstraint.new) do
         end
 
         collection do
-          get :inactive, format: :json
+          get :inactive
         end
       end
 
@@ -102,7 +103,7 @@ constraints(Namespaces::GroupUrlConstraint.new) do
       post :toggle_subscription, on: :member
     end
 
-    resources :custom_emoji, only: [:index, :new], action: :index
+    resources :custom_emoji, only: [:index, :new]
 
     resources :packages, only: [:index, :show]
 
@@ -141,7 +142,7 @@ constraints(Namespaces::GroupUrlConstraint.new) do
 
         delete :leave
 
-        get :invite_search, format: :json
+        get :invite_search
       end
     end
 
@@ -168,7 +169,7 @@ constraints(Namespaces::GroupUrlConstraint.new) do
     resource :dependency_proxy, only: [:show, :update]
 
     namespace :harbor do
-      resources :repositories, only: [:index, :show], constraints: { id: %r{[a-zA-Z./:0-9_\-]+} } do
+      resources :repositories, only: [:index, :show], constraints: { id: %r{[a-zA-Z./:0-9_-]+} } do
         resources :artifacts, only: [:index] do
           resources :tags, only: [:index]
         end
@@ -199,9 +200,11 @@ constraints(Namespaces::GroupUrlConstraint.new) do
     resource :import_history, only: [:show]
 
     namespace :observability do
-      resource :o11y_service_settings, only: [:update, :edit, :destroy]
       resource :setup, only: [:show], controller: 'setup'
       resource :access_requests, only: [:create]
+      # Backend-for-frontend per-user SigNoz session exchange (gated by the
+      # observability_per_user_bff_auth feature flag).
+      resource :session, only: [:create], controller: 'sessions'
     end
     resources :observability, only: [:show], constraints: { id: %r{[a-zA-Z0-9._-]+} }, format: false
     get 'observability/*sub_path', to: 'observability#show', as: :observability_sub_path, format: false,

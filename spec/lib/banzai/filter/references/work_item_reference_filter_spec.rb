@@ -164,6 +164,33 @@ RSpec.describe Banzai::Filter::References::WorkItemReferenceFilter, feature_cate
     it_behaves_like 'a work item reference'
   end
 
+  context 'when group level work item absolute reference' do
+    let_it_be_with_reload(:work_item) { create(:work_item, :group_level, namespace: group) }
+    let_it_be(:work_item_link_reference)  { item_url(work_item) }
+    let_it_be(:work_item_url)             { work_item_link_reference }
+    let_it_be(:reference)                 { "/#{work_item.to_reference(full: true)}" }
+    let_it_be(:written_reference)         { reference }
+    let_it_be(:inner_text)                { written_reference }
+
+    it_behaves_like 'a work item reference'
+
+    it 'consumes the leading slash without leaving it in the rendered text' do
+      doc = reference_filter("added #{written_reference} as parent item")
+
+      expect(doc.text).to eq("added #{group.full_path}##{work_item.iid} as parent item")
+    end
+
+    it 'renders an absolute subgroup work item reference without leaving the slash' do
+      subgroup = create(:group, :public, parent: group, path: 'sub-abs')
+      subgroup_item = create(:work_item, :group_level, namespace: subgroup)
+      doc = reference_filter("added /#{subgroup.full_path}##{subgroup_item.iid} as parent item")
+
+      expect(doc.text).to eq("added #{subgroup.full_path}##{subgroup_item.iid} as parent item")
+      expect(doc.at_css('a')['href'])
+        .to eq("http://#{Gitlab.config.gitlab.host}/groups/#{subgroup.full_path}/-/work_items/#{subgroup_item.iid}")
+    end
+  end
+
   context 'on [work_item:XXX] reference' do
     let_it_be(:written_reference)         { "[work_item:#{work_item.iid}]" }
     let_it_be(:reference)                 { written_reference }

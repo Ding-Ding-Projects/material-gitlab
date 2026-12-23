@@ -14,7 +14,7 @@ jest.mock('~/sentry/sentry_browser_wrapper');
 const mockRunner = runnerData.data.runner;
 const mockRunnerManagers = runnerData.data.runner.managers.nodes;
 
-describe('RunnerJobs', () => {
+describe('RunnerManagers', () => {
   let wrapper;
 
   const findCrudComponent = () => wrapper.findComponent(CrudComponent);

@@ -1,3 +1,4 @@
+# @feature_category: continuous_delivery
 mutation updateFluxResource(
   $configuration: LocalConfiguration
   $fluxResourcePath: String

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Ci::Reports::CodequalityReports do
+RSpec.describe Gitlab::Ci::Reports::CodequalityReports, feature_category: :code_quality do
   let(:codequality_report) { described_class.new }
   let(:degradation_major) { build(:codequality_degradation, :major) }
   let(:degradation_minor) { build(:codequality_degradation, :minor) }
@@ -41,6 +41,52 @@ RSpec.describe Gitlab::Ci::Reports::CodequalityReports do
       it 'sets location as an error' do
         codequality_report.add_degradation(invalid_degradation)
       end
+    end
+  end
+
+  describe '#valid_degradation?' do
+    subject(:valid_degradation) { codequality_report.valid_degradation?(degradation) }
+
+    context 'when the degradation matches the Code Climate schema' do
+      let(:degradation) { degradation_major }
+
+      it { is_expected.to be(true) }
+    end
+
+    context 'when a required property is missing' do
+      let(:degradation) { degradation_major.except(:location) }
+
+      it { is_expected.to be(false) }
+    end
+
+    it 'reuses the parsed schema instead of building it for every degradation' do
+      codequality_report.valid_degradation?(degradation_major)
+
+      expect(JSONSchemer).not_to receive(:schema)
+
+      codequality_report.valid_degradation?(degradation_minor)
+      described_class.new.valid_degradation?(degradation_blocker)
+    end
+
+    it 'builds a separate schema for each thread' do
+      codequality_report.valid_degradation?(degradation_major)
+
+      expect(JSONSchemer).to receive(:schema).once.and_call_original
+
+      Thread.new { described_class.new.valid_degradation?(degradation_minor) }.join
+    end
+
+    it 'retries building the schema after a failed build', :aggregate_failures do
+      expect(JSONSchemer).to receive(:schema).and_raise(StandardError).ordered
+      expect(JSONSchemer).to receive(:schema).and_call_original.ordered
+
+      first, second = Thread.new do
+        report = described_class.new
+        [report.valid_degradation?(degradation_major), report.valid_degradation?(degradation_major)]
+      end.value
+
+      expect(first).to be(false)
+      expect(second).to be(true)
     end
   end
 
@@ -136,7 +182,7 @@ RSpec.describe Gitlab::Ci::Reports::CodequalityReports do
   describe '#code_quality_report_summary' do
     context "when there is no degradation" do
       it 'return nil' do
-        expect(codequality_report.code_quality_report_summary).to eq(nil)
+        expect(codequality_report.code_quality_report_summary).to be_nil
       end
     end
 

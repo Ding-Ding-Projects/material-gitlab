@@ -37,7 +37,7 @@ function findShortcutElement(selector) {
  *
  * @param  {String} selector
  */
-export default function findAndFollowLink(selector) {
+export function findAndFollowLink(selector) {
   const element = findShortcutElement(selector);
   const link = element && element.getAttribute('href');
 

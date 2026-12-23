@@ -1,4 +1,5 @@
 # frozen_string_literal: true
+
 module Enums
   module Ci
     module CommitStatus
@@ -40,6 +41,8 @@ module Enums
           runner_configuration_error: 31,
           runner_external_dependency_failure: 32,
           runner_interrupted: 33,
+          runtime_environment_unavailable: 34,
+          rules_parse_failure: 35,
           protected_environment_failure: 1_000,
           insufficient_bridge_permissions: 1_001,
           downstream_bridge_project_not_found: 1_002,
@@ -57,7 +60,12 @@ module Enums
           job_router_failure: 1_014,
           job_token_expired: 1_015,
           id_token_burned_project_path: 1_016,
-          downstream_project_trigger_resolved_to_empty: 1_017
+          downstream_project_trigger_resolved_to_empty: 1_017,
+          secrets_manager_access_denied: 1_018,
+          duo_workflow_connection_failure: 1_019,
+          pipeline_variables_file_missing: 1_020,
+          secrets_manager_source_not_accessible: 1_021,
+          id_token_target_audience_not_allowed: 1_022
         }
       end
 

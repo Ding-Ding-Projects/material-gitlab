@@ -4,6 +4,7 @@ fragment IterationFragment on Iteration {
   startDate
   dueDate
   webUrl
+  webPath
   iterationCadence {
     id
     title

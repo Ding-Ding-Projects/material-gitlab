@@ -4,10 +4,10 @@ require 'spec_helper'
 
 RSpec.describe Clusters::Cleanup::ProjectNamespaceService, feature_category: :deployment_management do
   describe '#execute' do
-    subject { service.execute }
+    subject(:execute) { service.execute }
 
     let!(:service) { described_class.new(cluster) }
-    let!(:cluster) { create(:cluster, :with_environments, :cleanup_removing_project_namespaces) }
+    let_it_be_with_reload(:cluster) { create(:cluster, :with_environments, :cleanup_removing_project_namespaces) }
     let!(:logger) { service.send(:logger) }
     let(:log_meta) do
       {
@@ -32,16 +32,16 @@ RSpec.describe Clusters::Cleanup::ProjectNamespaceService, feature_category: :de
         expect(kubeclient_instance_double).to receive(:delete_namespace)
           .with(cluster.kubernetes_namespaces[1].namespace)
 
-        subject
+        execute
       end
 
       it 'deletes namespaces from database' do
-        expect { subject }.to change { cluster.kubernetes_namespaces.exists? }.from(true).to(false)
+        expect { execute }.to change { cluster.kubernetes_namespaces.exists? }.from(true).to(false)
       end
 
       it 'schedules ::ServiceAccountWorker' do
         expect(Clusters::Cleanup::ServiceAccountWorker).to receive(:perform_async).with(cluster.id)
-        subject
+        execute
       end
 
       it 'logs all events' do
@@ -56,7 +56,7 @@ RSpec.describe Clusters::Cleanup::ProjectNamespaceService, feature_category: :de
               event: :deleting_project_namespace,
               namespace: cluster.kubernetes_namespaces[1].namespace))
 
-        subject
+        execute
       end
 
       context 'when cluster.kubeclient is nil' do
@@ -64,26 +64,26 @@ RSpec.describe Clusters::Cleanup::ProjectNamespaceService, feature_category: :de
 
         it 'schedules ::ServiceAccountWorker' do
           expect(Clusters::Cleanup::ServiceAccountWorker).to receive(:perform_async).with(cluster.id)
-          subject
+          execute
         end
 
         it 'deletes namespaces from database' do
-          expect { subject }.to change { cluster.kubernetes_namespaces.exists? }.from(true).to(false)
+          expect { execute }.to change { cluster.kubernetes_namespaces.exists? }.from(true).to(false)
         end
       end
     end
 
     context 'when cluster has no namespaces' do
-      let!(:cluster) { create(:cluster, :cleanup_removing_project_namespaces) }
+      let_it_be_with_reload(:cluster) { create(:cluster, :cleanup_removing_project_namespaces) }
 
       it 'schedules Clusters::Cleanup::ServiceAccountWorker' do
         expect(Clusters::Cleanup::ServiceAccountWorker).to receive(:perform_async).with(cluster.id)
 
-        subject
+        execute
       end
 
       it 'transitions to cleanup_removing_service_account' do
-        expect { subject }
+        expect { execute }
           .to change { cluster.reload.cleanup_status_name }
           .from(:cleanup_removing_project_namespaces)
           .to(:cleanup_removing_service_account)
@@ -92,7 +92,7 @@ RSpec.describe Clusters::Cleanup::ProjectNamespaceService, feature_category: :de
       it 'does not try to delete namespaces' do
         expect(kubeclient_instance_double).not_to receive(:delete_namespace)
 
-        subject
+        execute
       end
     end
 
@@ -109,7 +109,7 @@ RSpec.describe Clusters::Cleanup::ProjectNamespaceService, feature_category: :de
 
           expect(Clusters::Cleanup::ServiceAccountWorker).to receive(:perform_async).with(cluster.id)
 
-          subject
+          execute
         end
       end
 
@@ -118,7 +118,7 @@ RSpec.describe Clusters::Cleanup::ProjectNamespaceService, feature_category: :de
           .to receive(:delete_namespace)
           .and_raise(Kubeclient::HttpError.new(401, 'unexpected message', nil))
 
-        expect { subject }.to raise_error(Kubeclient::HttpError)
+        expect { execute }.to raise_error(Kubeclient::HttpError)
       end
     end
   end

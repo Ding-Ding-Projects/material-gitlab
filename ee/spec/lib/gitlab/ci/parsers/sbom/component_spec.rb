@@ -31,7 +31,7 @@ RSpec.describe Gitlab::Ci::Parsers::Sbom::Component, feature_category: :dependen
       end
 
       context "with license information" do
-        let(:license_info) { { "licenses" => ["license" => { "id" => "card-verifier" }] } }
+        let(:license_info) { { "licenses" => [{ "license" => { "id" => "card-verifier" } }] } }
 
         before do
           data.merge!(license_info)

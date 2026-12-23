@@ -54,12 +54,21 @@ class AddExtendedTitleToSprints < Gitlab::Database::Migration[2.1]
 end
 ```
 
+The default is required for a `NOT NULL` column: without a default, PostgreSQL rejects the `ALTER TABLE` statement
+on every instance where the table already has rows.
+A table that is empty on GitLab.com can have rows on a self-managed instance, so do not disable the
+`Rails/NotNullColumn` RuboCop rule for that reason.
+To add a `NOT NULL` column without a default, add the column as nullable and follow
+[Add a `NOT NULL` constraint to an existing column](#add-a-not-null-constraint-to-an-existing-column),
+or add the default and
+[remove the default in a post-deployment migration](../migration_style_guide.md#removing-the-column-default-for-non-nullable-columns).
+
 ## Add a `NOT NULL` constraint to an existing column
 
 Adding `NOT NULL` to existing database columns usually requires multiple steps split into at least two
 different releases. If your table is small enough that you don't need to
 use a background migration, you can include all these in the same merge
-request. We recommend to use separate migrations to reduce
+request. We recommend using separate migrations to reduce
 transaction durations.
 
 The steps required are:
@@ -69,7 +78,7 @@ The steps required are:
    1. Ensure $ATTRIBUTE value is being set at the application level.
       1. If the attribute has a default value, add the default value to the model so the default value is set for new records.
       1. Update all places in the code where the attribute would be set to `nil`, if any, for new and existing records. Note that
-         using ActiveRecord callbacks such as `before_save` and `before_validation` may not be sufficient, as some processes
+         using ActiveRecord callbacks such as `before_save` and `before_validation` might not be sufficient, as some processes
          skip these callbacks. `update_column`, `update_columns`, and bulk operations such as `insert_all` and `update_all` are some
          examples of methods to look out for.
    1. Add a post-deployment migration to fix the existing records.
@@ -201,7 +210,7 @@ end
 
 #### Add the `NOT NULL` constraint (next release)
 
-Adding the `NOT NULL` constraint scans the whole table and make sure that each record is correct.
+Adding the `NOT NULL` constraint scans the whole table and makes sure that each record is correct.
 
 Still in our example, for the 13.1 milestone (next), we run the `add_not_null_constraint`
 migration helper in a final post-deployment migration:
@@ -260,7 +269,6 @@ scheduled after the background migration has completed, which could be several r
 
 1. Release `N.M+X`, where `X` is the number of releases the migration was running:
    - [Verify that all existing records are fixed](#check-if-all-records-are-fixed-next-release).
-
    - Cleanup the background migration:
 
      ```ruby
@@ -288,7 +296,7 @@ scheduled after the background migration has completed, which could be several r
      end
      ```
 
-   - Then, **after the finalization**, add the `NOT NULL` constraint:
+   - Then, after the finalization, add the `NOT NULL` constraint:
 
      ```ruby
      # db/post_migrate/
@@ -306,7 +314,7 @@ scheduled after the background migration has completed, which could be several r
      end
      ```
 
-   - **Optional.** For very large tables, add an invalid `NOT NULL` constraint and schedule asynchronous validation:
+   - Optional. For very large tables, add an invalid `NOT NULL` constraint and schedule asynchronous validation:
 
      ```ruby
      # db/post_migrate/
@@ -341,7 +349,7 @@ scheduled after the background migration has completed, which could be several r
      end
      ```
 
-   - **Optional.** For partitioned table, use:
+   - Optional. For partitioned table, use:
 
      ```ruby
      # db/post_migrate/
@@ -363,7 +371,7 @@ scheduled after the background migration has completed, which could be several r
      > `prepare_partitioned_async_check_constraint_validation` only validates the existing `NOT VALID` check constraint asynchronously for all the partitions.
      > It doesn't create or validate the check constraint for the partitioned table.
 
-1. **Optional.** If the constraint was validated asynchronously, validate the `NOT NULL` constraint once validation is complete:
+1. Optional. If the constraint was validated asynchronously, validate the `NOT NULL` constraint once validation is complete:
    - Use [Database Lab](database_lab.md) to check if the validation was successful.
      Run the command `\d+ table_name` and ensure that `NOT VALID` has been removed from the check constraint definition.
    - Add the migration to validate the `NOT NULL` constraint:
@@ -384,7 +392,7 @@ scheduled after the background migration has completed, which could be several r
      ```
 
 For these cases, consult the database team early in the update cycle. The `NOT NULL`
-constraint may not be required or other options could exist that do not affect really large
+constraint might not be required or other options could exist that do not affect really large
 or frequently accessed tables.
 
 ## `NOT NULL` constraints for multiple columns
@@ -458,7 +466,7 @@ CREATE TABLE labels (
 Dropping a `NOT NULL` constraint from an existing database column requires a multistep migration process:
 
 1. A schema migration to drop the `NOT NULL` constraint.
-1. A separate data migration to ensure data integrity after a potential rollback. This migration may:
+1. A separate data migration to ensure data integrity after a potential rollback. This migration might:
    - Remove invalid records.
    - Update invalid records with a default value.
 

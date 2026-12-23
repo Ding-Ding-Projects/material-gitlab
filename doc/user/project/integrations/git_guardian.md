@@ -1,7 +1,7 @@
 ---
 stage: Create
-group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Repository Services
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Integrate GitLab with GitGuardian to get alerts for policy violations and security issues before they can be exploited.
 title: GitGuardian
 ---
@@ -44,7 +44,7 @@ To create an API token:
 
 1. Sign in to your GitGuardian account.
 1. Go to the **API** section in the sidebar.
-1. In the API section sidebar go to **Personal access tokens** page.
+1. In the API section sidebar, go to the **Personal access tokens** page.
 1. Select **Create token**. The token creation dialog opens.
 1. Provide your token information:
    - Give your API token a meaningful name to identify its purpose.
@@ -56,7 +56,7 @@ To create an API token:
 1. After you've generated a token, copy it to your clipboard.
    This token is sensitive information, so keep it secure.
 
-Now you have successfully created a GitGuardian API token that you can use to for our integration.
+Now you have successfully created a GitGuardian API token that you can use for our integration.
 
 ## Set up the GitGuardian integration for your project
 
@@ -76,7 +76,7 @@ To enable the integration for your project:
    - For GitGuardian EU SaaS, enter `https://api.eu1.gitguardian.com`.
    - For self-hosted GitGuardian, enter your instance URL (for example, `https://gitguardian.example.com`).
 
-   If you leave this blank, GitLab uses the default US SaaS endpoint ( `https://api.gitguardian.com`).
+   If you leave this blank, GitLab uses the default US SaaS endpoint (`https://api.gitguardian.com`).
 
 1. In **API token**, [paste the token value from GitGuardian](#create-a-gitguardian-api-token).
 1. Optional. Select **Test settings**.
@@ -118,7 +118,7 @@ When working with the GitGuardian integration, you might encounter the following
 
 You might get an HTTP `500` error.
 
-This issue occurs for when requests time out for commits with a lot of changed files.
+This issue occurs when requests time out for commits with a lot of changed files.
 
 If this issue happens when you change more than 50 files in a commit:
 
@@ -129,7 +129,7 @@ If this issue happens when you change more than 50 files in a commit:
 
 You might get an HTTP `400` error that states `Filename: ensure this value has at most 256 characters`.
 
-This issue occurs when some of the changed files you are pushing in that commit have the filename (not the path) longer then 256 characters.
+This issue occurs when some of the changed files you are pushing in that commit have the filename (not the path) longer than 256 characters.
 
 The workaround is to shorten the filename if possible.
 For example, if the filename cannot be shortened because it was automatically

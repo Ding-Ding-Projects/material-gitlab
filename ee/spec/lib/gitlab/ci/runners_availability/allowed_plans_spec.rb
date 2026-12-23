@@ -53,7 +53,9 @@ RSpec.describe Gitlab::Ci::RunnersAvailability::AllowedPlans, :saas, feature_cat
         end
 
         before do
-          namespace.gitlab_subscription.update!(hosted_plan: Plan.find_by_name(plan_name))
+          namespace.gitlab_subscription.update!(
+            hosted_plan: ::GitlabSubscriptions::SystemDefined::Plan.find_by(name: plan_name.to_s)
+          )
           project.update!(shared_runners_enabled: shared_runners_enabled)
         end
 

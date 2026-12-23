@@ -12,4 +12,5 @@ module Types
     field :scans, ::Types::ScanType.connection_type, null: false, description: 'List of security scans ran for the type.'
     field :vulnerabilities_count, GraphQL::Types::Int, null: true, description: 'Total number of vulnerabilities.'
   end
+  # rubocop: enable Graphql/AuthorizeTypes
 end

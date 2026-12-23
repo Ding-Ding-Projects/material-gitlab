@@ -1,12 +1,12 @@
 ---
-title: "GitLab 19.3 (not yet released)"
-description: "Release notes for the upcoming version of GitLab."
+title: "GitLab 19.3 release notes"
+description: GitLab 19.3 released with Flow Creator foundational agent
 group: Monthly Release
+date: 2026-08-20
 stage: Release Notes
 ---
 
-The following features are being delivered for GitLab 19.3.
-These features are now available on GitLab.com.
+On August 20, 2026, GitLab 19.3 was released with the following features.
 
 We are excited to recognize [gkepas](https://gitlab.com/gkepas)
 as this month's [Notable Contributor](https://contributors.gitlab.com/notable-contributors)!
@@ -14,3 +14,7 @@ as this month's [Notable Contributor](https://contributors.gitlab.com/notable-co
 Giannis has made sustained contributions across the GitLab codebase, the contributor
 platform, `client-go`, the Terraform provider, and GitLab Orbit.
 He is also an active translator and a member of the GitLab Community Discord.
+
+Before you upgrade to GitLab 19.3, review the
+[upgrade notes](../../../update/versions/gitlab_19_changes.md#upgrade-to-193)
+and the [deprecations and removals for GitLab 19.3](../../../update/deprecations.md#gitlab-193).

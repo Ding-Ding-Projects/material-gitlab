@@ -28,7 +28,7 @@ describe('RolesSelector', () => {
 
       expect(formGroup.exists()).toBe(true);
       expect(formGroup.attributes('id')).toBe('roles-list');
-      expect(formGroup.attributes('label-for')).toBe('roles-list');
+      expect(formGroup.props('labelFor')).toBe('roles-list');
       expect(formGroup.classes()).toContain('gl-w-full');
       expect(formGroup.attributes('label')).toBe('Select role exceptions');
       expect(formGroup.attributes('description')).toBe('Choose which roles can bypass this policy');
@@ -42,9 +42,14 @@ describe('RolesSelector', () => {
   });
 
   describe('props handling', () => {
-    it('passes empty array as selected when no selectedRoles provided', () => {
-      createComponent();
-      expect(findRoleSelect().props('selected')).toEqual([]);
+    describe('when no selectedRoles provided', () => {
+      beforeEach(() => {
+        createComponent();
+      });
+
+      it('passes empty array as selected', () => {
+        expect(findRoleSelect().props('selected')).toEqual([]);
+      });
     });
 
     it('converts selectedUsers to user IDs and passes to UserSelect', () => {
@@ -80,22 +85,30 @@ describe('RolesSelector', () => {
       createComponent();
     });
 
-    it('emits set-roles event when RoleSelect select-items event is triggered', async () => {
+    describe('when RoleSelect select-items event is triggered', () => {
       const roleApproversData = { role_approvers: ['maintainer', 1] };
 
-      await findRoleSelect().vm.$emit('select-items', roleApproversData);
+      beforeEach(async () => {
+        await findRoleSelect().vm.$emit('select-items', roleApproversData);
+      });
 
-      expect(wrapper.emitted('set-roles')).toEqual([
-        [{ custom_roles: [{ id: 1 }], roles: ['maintainer'] }],
-      ]);
+      it('emits set-roles event', () => {
+        expect(wrapper.emitted('set-roles')).toEqual([
+          [{ custom_roles: [{ id: 1 }], roles: ['maintainer'] }],
+        ]);
+      });
     });
 
-    it('emits set-users event with empty array when no users are selected', async () => {
+    describe('when no roles are selected', () => {
       const roleApproversData = { role_approvers: [] };
 
-      await findRoleSelect().vm.$emit('select-items', roleApproversData);
+      beforeEach(async () => {
+        await findRoleSelect().vm.$emit('select-items', roleApproversData);
+      });
 
-      expect(wrapper.emitted('set-roles')).toEqual([[{ custom_roles: [], roles: [] }]]);
+      it('emits set-roles event with empty arrays', () => {
+        expect(wrapper.emitted('set-roles')).toEqual([[{ custom_roles: [], roles: [] }]]);
+      });
     });
 
     it('handles select-items event with undefined role_approvers', async () => {

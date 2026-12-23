@@ -58,6 +58,53 @@ RSpec.describe 'Mutation.securityAttributeCreate', feature_category: :security_a
       let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
     end
 
+    it 'triggers an internal event', :clean_gitlab_redis_shared_state do
+      expect { post_graphql_mutation(mutation, current_user: current_user) }
+        .to trigger_internal_events('create_security_attribute').with(
+          category: 'Mutations::Security::Attributes::Create',
+          user: current_user,
+          namespace: namespace
+        ).and increment_usage_metrics(
+          'redis_hll_counters.count_distinct_user_id_from_create_security_attribute_monthly',
+          'redis_hll_counters.count_distinct_user_id_from_create_security_attribute_weekly',
+          'redis_hll_counters.count_distinct_namespace_id_from_create_security_attribute_monthly',
+          'redis_hll_counters.count_distinct_namespace_id_from_create_security_attribute_weekly'
+        )
+    end
+
+    context 'when authenticated with a granular personal access token' do
+      let(:mutation) { graphql_mutation(:security_attribute_create, arguments, 'errors securityAttributes { name }') }
+      let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+      let(:pat) do
+        create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(namespace),
+          permissions: permissions.map do |permission|
+            ::Authz::PermissionGroups::Assignable.preferred_for_permission(permission).name
+          end)
+      end
+
+      context 'with create_security_attribute and read_security_attribute' do
+        let(:permissions) { %i[create_security_attribute read_security_attribute] }
+
+        it 'returns the created attributes', :aggregate_failures do
+          request
+
+          expect_graphql_errors_to_be_empty
+          expect(mutation_response['securityAttributes'].pluck('name')).to contain_exactly('Critical', 'High')
+        end
+      end
+
+      context 'with only create_security_attribute' do
+        let(:permissions) { %i[create_security_attribute] }
+
+        it 'creates the attributes without returning them', :aggregate_failures do
+          expect { request }.to change { Security::Attribute.count }.by(2)
+
+          expect(mutation_response['securityAttributes']).to be_nil
+          expect(graphql_errors.pluck('path')).to contain_exactly(['securityAttributeCreate', 'securityAttributes', 0])
+        end
+      end
+    end
+
     context 'when the category belongs to a different namespace than the boundary argument' do
       let_it_be(:other_namespace) { create(:group) }
       let_it_be(:other_category) do
@@ -242,6 +289,11 @@ RSpec.describe 'Mutation.securityAttributeCreate', feature_category: :security_a
           expect(mutation_response['securityAttributes']).to be_nil
           expect(mutation_response['errors']).to include(/Failed to create security attributes/)
           expect(mutation_response['errors'].join).to include('has already been taken')
+        end
+
+        it 'does not trigger an internal event' do
+          expect { post_graphql_mutation(mutation, current_user: current_user) }
+            .not_to trigger_internal_events('create_security_attribute')
         end
       end
 

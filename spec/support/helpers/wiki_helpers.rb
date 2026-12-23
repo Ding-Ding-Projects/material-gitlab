@@ -19,6 +19,14 @@ module WikiHelpers
     ).execute.dig(:result, :file_path)
   end
 
+  def wiki_page_versions(wiki_page)
+    wiki_page.wiki.repository.commits(
+      wiki_page.wiki.default_branch,
+      path: wiki_page.path,
+      limit: Kaminari.config.default_per_page
+    )
+  end
+
   def save_changes(commit_message = nil)
     submit_form("Save changes", commit_message)
   end
@@ -29,6 +37,10 @@ module WikiHelpers
 
   def create_sidebar(commit_message = nil)
     submit_form("Create sidebar", commit_message)
+  end
+
+  def open_wiki_sidebar
+    click_button('Open sidebar')
   end
 
   def submit_form(save_button_text, commit_message = nil)

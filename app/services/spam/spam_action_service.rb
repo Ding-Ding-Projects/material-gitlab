@@ -4,11 +4,12 @@ module Spam
   class SpamActionService
     include SpamConstants
 
-    def initialize(spammable:, user:, action:, extra_features: {})
+    def initialize(spammable:, user:, action:, extra_features: {}, skip_rate_limit: false)
       @target = spammable
       @user = user
       @action = action
       @extra_features = extra_features
+      @skip_rate_limit = skip_rate_limit
     end
 
     def execute
@@ -25,7 +26,7 @@ module Spam
 
     private
 
-    attr_reader :user, :action, :target, :spam_log, :extra_features
+    attr_reader :user, :action, :target, :spam_log, :extra_features, :skip_rate_limit
 
     def spam_params
       Gitlab::RequestContext.instance.spam_params
@@ -46,7 +47,15 @@ module Spam
 
     def execute_spam_check
       return ServiceResponse.success(message: 'Skipped spam check because user was allowlisted') if allowlisted?(user)
-      return ServiceResponse.success(message: 'Skipped spam check because it was not required') unless check_for_spam?(user: user)
+
+      unless check_for_spam?(user: user)
+        return ServiceResponse.success(message: 'Skipped spam check because it was not required')
+      end
+
+      if spam_check_throttled?
+        target.spam_check_throttled = true
+        return ServiceResponse.error(message: 'Spam check rate limit exceeded')
+      end
 
       perform_spam_service_check
       ServiceResponse.success(message: "Spam check performed. Check #{target.class.name} spammable model for any errors or CAPTCHA requirement")
@@ -59,6 +68,13 @@ module Spam
     def ensure_target_is_dirty
       msg = "Target instance of #{target.class.name} must be dirty (must have changes to save)"
       raise(msg) unless target.has_changes_to_save?
+    end
+
+    def spam_check_throttled?
+      return false if skip_rate_limit
+      return false unless Gitlab::CurrentSettings.spam_check_endpoint_enabled || Gitlab::CurrentSettings.akismet_enabled
+
+      Gitlab::ApplicationRateLimiter.throttled?(:spam_check, scope: { user: user })
     end
 
     def allowlisted?(user)
@@ -124,13 +140,13 @@ module Spam
 
     def create_spam_abuse_event(result)
       params = {
-        user_id: user.id,
-        title: target.spam_title,
-        description: target.spam_description,
-        source_ip: spam_params&.ip_address,
-        user_agent: spam_params&.user_agent,
-        noteable_type: noteable_type,
-        verdict: result
+        'user_id' => user.id,
+        'title' => target.spam_title,
+        'description' => target.spam_description,
+        'source_ip' => spam_params&.ip_address,
+        'user_agent' => spam_params&.user_agent,
+        'noteable_type' => noteable_type,
+        'verdict' => result
       }
 
       target.run_after_commit_or_now do

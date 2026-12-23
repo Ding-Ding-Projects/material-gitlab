@@ -1,7 +1,7 @@
 ---
 stage: none
 group: Documentation Guidelines
-info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments-to-other-projects-and-subjects>.
+info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments-to-other-projects-and-subjects>.
 title: Reference topic type
 ---
 
@@ -18,8 +18,8 @@ title: Title (a noun, like "Pipeline settings" or "Administrator options")
 
 Introductory sentence.
 
-| Setting | Description |
-|---------|-------------|
+| Setting  | Description |
+|:---------|:------------|
 | **Name** | Descriptive sentence about the setting. |
 ```
 

@@ -3,6 +3,7 @@
 module Banzai
   module CrossNamespaceReference
     include Banzai::Filter::Concerns::ContextAccessors
+    include Banzai::Filter::Concerns::ReferenceResolving
 
     # Given a cross-namespace reference string, get the Namespace record.
     #
@@ -22,7 +23,7 @@ module Banzai
         # optimization to reuse the parent_per_reference query information
         reference_cache.parent_per_reference[ref || reference_cache.current_parent_path]
       else
-        Namespace.find_by_full_path(ref) || Project.find_by_full_path(ref)
+        reference_resolver.namespaces.find_by_full_path(ref) || reference_resolver.projects.find_by_full_path(ref)
       end
     end
   end

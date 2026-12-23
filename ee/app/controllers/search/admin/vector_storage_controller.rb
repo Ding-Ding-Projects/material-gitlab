@@ -5,7 +5,7 @@ module Search
     class VectorStorageController < ::Admin::ApplicationController
       include Gitlab::Utils::StrongMemoize
 
-      feature_category :global_search
+      feature_category :semantic_code_search
       urgency :low
 
       before_action :set_vector_storage,

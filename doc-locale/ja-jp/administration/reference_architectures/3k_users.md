@@ -1,7 +1,7 @@
 ---
 stage: GitLab Delivery
 group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "3,000ユーザーまたは60RPSまでの高可用性コンポーネントと推奨サイジングを備えたGitLab Self-Managedインスタンスをデプロイします。"
 title: 'リファレンスアーキテクチャ: 最大60 RPSまたは3,000ユーザー'
 ---
@@ -375,7 +375,7 @@ backend praefect
 - `10.6.0.12`: Consul 2
 - `10.6.0.13`: Consul 3
 
-Consulを設定するには、次の手順に従います。
+Consulを設定するには、次の手順に従います:
 
 1. ConsulをホスティングするサーバーにSSHで接続します。
 1. 利用したいLinuxパッケージを[ダウンロードしてインストール](../../install/package/_index.md#supported-platforms)します。必ずGitLabパッケージリポジトリのみを追加し、選択したオペレーティングシステム用にGitLabをインストールしてください。現在のインストールと同じバージョンとタイプ（Community EditionまたはEnterprise Edition）を選択します。

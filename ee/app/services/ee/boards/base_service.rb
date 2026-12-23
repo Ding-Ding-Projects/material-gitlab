@@ -79,7 +79,9 @@ module EE
         cadence = Iterations::CadencesFinder.new(current_user, group, { include_ancestor_groups: true }).execute.first
 
         wildcard_iteration_title = ::Iteration::Predefined.by_id(params[:iteration_id].to_i)&.name&.upcase
-        raise ArgumentError, "No cadence could be found to scope board to #{wildcard_iteration_title} iteration." unless cadence
+        return if cadence
+
+        raise ArgumentError, "No cadence could be found to scope board to #{wildcard_iteration_title} iteration."
       end
 
       def wildcard_iteration_id?

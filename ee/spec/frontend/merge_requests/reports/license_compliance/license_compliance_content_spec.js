@@ -70,32 +70,48 @@ describe('LicenseComplianceContent', () => {
       expect(findReportSection().props('summary').title).toContain('3');
     });
 
-    it('shows "no new licenses" when existing licenses exist', () => {
-      createComponent({ provide: { newLicensesCount: 0, existingLicensesCount: 5 } });
-
-      expect(findReportSection().props('summary').title).toContain('detected no new licenses');
-    });
-
-    it('shows "no licenses for the source branch only" when no existing licenses', () => {
-      createComponent({ provide: { newLicensesCount: 0, existingLicensesCount: 0 } });
-
-      expect(findReportSection().props('summary').title).toContain(
-        'detected no licenses for the source branch only',
-      );
-    });
-
-    it('shows policy violation when denied', () => {
-      createComponent({ provide: { newLicensesCount: 1, hasDeniedLicense: true } });
-
-      expect(findReportSection().props('summary').title).toContain('policy violation');
-    });
-
-    it('shows approval required when denied and approval required', () => {
-      createComponent({
-        provide: { newLicensesCount: 1, hasDeniedLicense: true, hasApprovalRequired: true },
+    describe('when existing licenses exist', () => {
+      beforeEach(() => {
+        createComponent({ provide: { newLicensesCount: 0, existingLicensesCount: 5 } });
       });
 
-      expect(findReportSection().props('summary').title).toContain('approval required');
+      it('shows "no new licenses"', () => {
+        expect(findReportSection().props('summary').title).toContain('detected no new licenses');
+      });
+    });
+
+    describe('when no existing licenses', () => {
+      beforeEach(() => {
+        createComponent({ provide: { newLicensesCount: 0, existingLicensesCount: 0 } });
+      });
+
+      it('shows "no licenses for the source branch only"', () => {
+        expect(findReportSection().props('summary').title).toContain(
+          'detected no licenses for the source branch only',
+        );
+      });
+    });
+
+    describe('when denied', () => {
+      beforeEach(() => {
+        createComponent({ provide: { newLicensesCount: 1, hasDeniedLicense: true } });
+      });
+
+      it('shows policy violation', () => {
+        expect(findReportSection().props('summary').title).toContain('policy violation');
+      });
+    });
+
+    describe('when denied and approval required', () => {
+      beforeEach(() => {
+        createComponent({
+          provide: { newLicensesCount: 1, hasDeniedLicense: true, hasApprovalRequired: true },
+        });
+      });
+
+      it('shows approval required', () => {
+        expect(findReportSection().props('summary').title).toContain('approval required');
+      });
     });
   });
 
@@ -120,21 +136,32 @@ describe('LicenseComplianceContent', () => {
       const { helpPopover } = findReportSection().props();
 
       expect(helpPopover.options.title).toContain('License scan results');
+      expect(helpPopover.content.text).toBe(
+        'Compares the licenses of your dependencies in this merge request with the target branch.',
+      );
       expect(helpPopover.content.learnMorePath).toContain('license_approval_policies');
     });
 
-    it('passes null for help popover when statusMessage is set', () => {
-      createComponent({
-        provide: { statusMessage: LICENSE_REPORT_STATUS_MESSAGE },
+    describe('when statusMessage is set', () => {
+      beforeEach(() => {
+        createComponent({
+          provide: { statusMessage: LICENSE_REPORT_STATUS_MESSAGE },
+        });
       });
 
-      expect(findReportSection().props('helpPopover')).toBeNull();
+      it('passes null for help popover', () => {
+        expect(findReportSection().props('helpPopover')).toBeNull();
+      });
     });
 
-    it('passes null for help popover when fullReportPath is missing', () => {
-      createComponent({ mr: {} });
+    describe('when fullReportPath is missing', () => {
+      beforeEach(() => {
+        createComponent({ mr: {} });
+      });
 
-      expect(findReportSection().props('helpPopover')).toBeNull();
+      it('passes null for help popover', () => {
+        expect(findReportSection().props('helpPopover')).toBeNull();
+      });
     });
   });
 
@@ -150,31 +177,43 @@ describe('LicenseComplianceContent', () => {
       ]);
     });
 
-    it('passes empty action buttons when statusMessage is set', () => {
-      createComponent({
-        provide: { statusMessage: LICENSE_REPORT_STATUS_MESSAGE },
+    describe('when statusMessage is set', () => {
+      beforeEach(() => {
+        createComponent({
+          provide: { statusMessage: LICENSE_REPORT_STATUS_MESSAGE },
+        });
       });
 
-      expect(findReportSection().props('actionButtons')).toEqual([]);
+      it('passes empty action buttons', () => {
+        expect(findReportSection().props('actionButtons')).toEqual([]);
+      });
     });
 
-    it('passes empty action buttons when fullReportPath is missing', () => {
-      createComponent({ mr: {} });
-
-      expect(findReportSection().props('actionButtons')).toEqual([]);
-    });
-
-    it('passes action buttons when errorMessage is set but no statusMessage', () => {
-      createComponent({
-        provide: { errorMessage: LICENSE_REPORT_ERROR_MESSAGE },
+    describe('when fullReportPath is missing', () => {
+      beforeEach(() => {
+        createComponent({ mr: {} });
       });
 
-      expect(findReportSection().props('actionButtons')).toEqual([
-        expect.objectContaining({
-          text: expect.stringContaining('Full report'),
-          href: '/full-report',
-        }),
-      ]);
+      it('passes empty action buttons', () => {
+        expect(findReportSection().props('actionButtons')).toEqual([]);
+      });
+    });
+
+    describe('when errorMessage is set but no statusMessage', () => {
+      beforeEach(() => {
+        createComponent({
+          provide: { errorMessage: LICENSE_REPORT_ERROR_MESSAGE },
+        });
+      });
+
+      it('passes action buttons', () => {
+        expect(findReportSection().props('actionButtons')).toEqual([
+          expect.objectContaining({
+            text: expect.stringContaining('Full report'),
+            href: '/full-report',
+          }),
+        ]);
+      });
     });
   });
 
@@ -185,40 +224,56 @@ describe('LicenseComplianceContent', () => {
       expect(findReportSection().props('sections')).toEqual(MOCK_SECTIONS);
     });
 
-    it('passes empty sections when none provided', () => {
-      createComponent({ provide: { sections: [] } });
+    describe('when the sections list is empty', () => {
+      beforeEach(() => {
+        createComponent({ provide: { sections: [] } });
+      });
 
-      expect(findReportSection().props('sections')).toEqual([]);
+      it('passes empty sections', () => {
+        expect(findReportSection().props('sections')).toEqual([]);
+      });
     });
   });
 
   describe('error handling', () => {
-    it('shows error message as summary text when errorMessage is set', () => {
-      createComponent({
-        provide: { errorMessage: LICENSE_REPORT_ERROR_MESSAGE, statusIconName: 'error' },
+    describe('when errorMessage is set', () => {
+      beforeEach(() => {
+        createComponent({
+          provide: { errorMessage: LICENSE_REPORT_ERROR_MESSAGE, statusIconName: 'error' },
+        });
       });
 
-      expect(findReportSection().props('summary').title).toBe(LICENSE_REPORT_ERROR_MESSAGE);
+      it('shows error message as summary text', () => {
+        expect(findReportSection().props('summary').title).toBe(LICENSE_REPORT_ERROR_MESSAGE);
+      });
     });
 
-    it('shows status message as summary text when statusMessage is set', () => {
-      createComponent({
-        provide: { statusMessage: LICENSE_REPORT_STATUS_MESSAGE, statusIconName: 'warning' },
+    describe('when statusMessage is set', () => {
+      beforeEach(() => {
+        createComponent({
+          provide: { statusMessage: LICENSE_REPORT_STATUS_MESSAGE, statusIconName: 'warning' },
+        });
       });
 
-      expect(findReportSection().props('summary').title).toBe(LICENSE_REPORT_STATUS_MESSAGE);
+      it('shows status message as summary text', () => {
+        expect(findReportSection().props('summary').title).toBe(LICENSE_REPORT_STATUS_MESSAGE);
+      });
     });
 
-    it('shows statusMessage over errorMessage when both are set', () => {
-      createComponent({
-        provide: {
-          statusMessage: LICENSE_REPORT_STATUS_MESSAGE,
-          errorMessage: LICENSE_REPORT_ERROR_MESSAGE,
-          statusIconName: 'warning',
-        },
+    describe('when both statusMessage and errorMessage are set', () => {
+      beforeEach(() => {
+        createComponent({
+          provide: {
+            statusMessage: LICENSE_REPORT_STATUS_MESSAGE,
+            errorMessage: LICENSE_REPORT_ERROR_MESSAGE,
+            statusIconName: 'warning',
+          },
+        });
       });
 
-      expect(findReportSection().props('summary').title).toBe(LICENSE_REPORT_STATUS_MESSAGE);
+      it('shows statusMessage over errorMessage', () => {
+        expect(findReportSection().props('summary').title).toBe(LICENSE_REPORT_STATUS_MESSAGE);
+      });
     });
   });
 });

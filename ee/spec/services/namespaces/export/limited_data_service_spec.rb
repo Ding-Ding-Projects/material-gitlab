@@ -19,6 +19,9 @@ RSpec.describe Namespaces::Export::LimitedDataService, feature_category: :groups
 
   describe '#execute' do
     context 'when unlicensed' do
+      let(:group) { build_stubbed(:group) }
+      let(:owner_member) { build_stubbed(:group_member, :owner, group: group) }
+
       before do
         stub_licensed_features(export_user_permissions: false)
       end
@@ -75,7 +78,7 @@ RSpec.describe Namespaces::Export::LimitedDataService, feature_category: :groups
       end
 
       context 'when current user is a group owner' do
-        let(:expiry_date) { Date.today + 1.month }
+        let(:expiry_date) { Date.current + 1.month }
         let(:csv) { CSV.parse(service.execute.payload, headers: true) }
 
         before do
@@ -100,12 +103,7 @@ RSpec.describe Namespaces::Export::LimitedDataService, feature_category: :groups
         end
 
         describe 'checking data' do
-          # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-          # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-          # subject, or an in-memory mutation that survives reload/refind). Do not
-          # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-          # (see gitlab-org/gitlab#602925).
-          let_it_be(:group, freeze: false) { create(:group) }
+          let_it_be(:group) { create(:group) }
           let_it_be(:sub_group) { create(:group, parent: group) }
           let_it_be(:descendant_group) { create(:group, parent: sub_group) }
 
@@ -115,12 +113,7 @@ RSpec.describe Namespaces::Export::LimitedDataService, feature_category: :groups
 
           let_it_be(:member_role) { create(:member_role, :developer, name: 'Incident Manager') }
 
-          # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-          # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-          # subject, or an in-memory mutation that survives reload/refind). Do not
-          # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-          # (see gitlab-org/gitlab#602925).
-          let_it_be(:subgroup_service, freeze: false) do
+          let(:subgroup_service) do
             described_class.new(container: sub_group, current_user: direct_user)
           end
 

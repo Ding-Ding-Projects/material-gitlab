@@ -1,7 +1,7 @@
 ---
 stage: Create
-group: Remote Development
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Agentic Preview
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Use Ona to build and configure prebuilt development environments for your GitLab project.
 title: Ona
 ---
@@ -37,9 +37,9 @@ For more information about Ona, see the Ona [features](https://ona.com/) and
 With the Ona integration enabled for your GitLab instance, to enable it for yourself:
 
 1. In the upper-right corner, select your avatar.
-1. Select **Preferences**.
-1. Under **Preferences**, locate the **Integrations** section.
-1. Select the **Enable Ona integration** checkbox and select **Save changes**.
+1. Select {{< ui text="CurrentUser|Preferences" >}}.
+1. Under {{< ui text="Preferences" >}}, locate the {{< ui text="Preferences|Integrations" >}} section.
+1. Select the {{< ui text="Preferences|Enable Ona integration" >}} checkbox and select {{< ui text="Save changes" >}}.
 
 ## Configure a GitLab Self-Managed instance
 
@@ -53,12 +53,12 @@ With the Ona integration enabled for your GitLab instance, to enable it for your
 For GitLab Self-Managed, a GitLab administrator must:
 
 1. Enable the Ona integration in GitLab:
-   1. In the upper-right corner, select **Admin**.
-   1. In the left sidebar, select **Settings** > **General**.
-   1. Expand the **Ona** configuration section.
-   1. Select the **Enable Ona integration** checkbox.
+   1. In the upper-right corner, select {{< ui text="Navigation|Admin" >}}.
+   1. In the left sidebar, select {{< ui text="Admin|Settings" >}} > {{< ui text="General" >}}.
+   1. Expand the {{< ui text="Ona" >}} configuration section.
+   1. Select the {{< ui text="Gitpod|Enable Ona integration" >}} checkbox.
    1. Enter the Ona instance URL (for example, `https://app.ona.com`).
-   1. Select **Save changes**.
+   1. Select {{< ui text="Save changes" >}}.
 1. Register the instance in Ona. For more information, see the [Ona documentation](https://ona.com/docs/ona/source-control/gitlab).
 
 GitLab users can then [enable the Ona integration for themselves](#enable-ona-in-your-user-preferences).
@@ -69,10 +69,10 @@ After you [enable Ona](#enable-ona-in-your-user-preferences),
 you can launch it from GitLab in one of these ways:
 
 - From a project repository:
-  1. In the top bar, select **Search or go to** and find your project.
-  1. In the upper right, select **Code** > **Ona**.
+  1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+  1. In the upper right, select {{< ui text="Code" >}} > {{< ui text="Ona" >}}.
 - From a merge request:
   1. Go to your merge request.
-  1. In the upper-right corner, select **Code** > **Open in Ona**.
+  1. In the upper-right corner, select {{< ui text="Code" >}} > {{< ui text="Open in Ona" >}}.
 
 Ona builds your development environment for your branch.

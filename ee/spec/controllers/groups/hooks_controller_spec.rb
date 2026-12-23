@@ -24,6 +24,10 @@ RSpec.describe Groups::HooksController, feature_category: :webhooks do
 
         expect(response).to have_gitlab_http_status(:ok)
       end
+
+      it_behaves_like 'hides the settings search bar' do
+        subject { get :index, params: { group_id: group.to_param } }
+      end
     end
 
     describe 'POST #create' do
@@ -85,6 +89,10 @@ RSpec.describe Groups::HooksController, feature_category: :webhooks do
 
       render_views
 
+      it_behaves_like 'hides the settings search bar' do
+        subject { get :edit, params: params }
+      end
+
       it 'assigns hook_logs' do
         get :edit, params: params
 
@@ -129,7 +137,7 @@ RSpec.describe Groups::HooksController, feature_category: :webhooks do
     describe 'PATCH #update' do
       let_it_be_with_reload(:hook) { create(:group_hook, group: group) }
 
-      context 'valid params' do
+      context 'with valid params' do
         let(:hook_params) do
           {
             job_events: true,
@@ -173,7 +181,7 @@ RSpec.describe Groups::HooksController, feature_category: :webhooks do
         end
       end
 
-      context 'invalid params' do
+      context 'with invalid params' do
         let(:hook_params) do
           {
             url: ''
@@ -190,6 +198,20 @@ RSpec.describe Groups::HooksController, feature_category: :webhooks do
           expect(group.hooks.first).not_to have_attributes(hook_params)
         end
       end
+
+      context 'with delivery logging params' do
+        def update_hook
+          patch :update, params: {
+            group_id: group.to_param, id: hook, hook: { url: hook.url, log_failed_deliveries: '0' }
+          }
+        end
+
+        it 'stores the value' do
+          update_hook
+
+          expect(hook.reload.read_attribute(:log_failed_deliveries)).to be(false)
+        end
+      end
     end
 
     describe 'POST #test', :clean_gitlab_redis_shared_state do
@@ -203,7 +225,7 @@ RSpec.describe Groups::HooksController, feature_category: :webhooks do
           create(:project, :small_repo, group: group)
         end
 
-        context 'where there are no jobs' do
+        context 'when there are no jobs' do
           it 'reports the error' do
             post :test, params: { group_id: group.to_param, id: hook, trigger: trigger }
 
@@ -274,6 +296,85 @@ RSpec.describe Groups::HooksController, feature_category: :webhooks do
     end
   end
 
+  describe 'permission checks' do
+    let_it_be(:hook) { create(:group_hook, group: group) }
+
+    let(:group_params) { { group_id: group.to_param } }
+    let(:hook_params) { group_params.merge(id: hook.id) }
+
+    before do
+      stub_licensed_features(group_webhooks: true)
+    end
+
+    context 'when the user is a maintainer' do
+      let(:user) { group_maintainer }
+
+      it 'returns 404 for index' do
+        get :index, params: group_params
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+
+      it 'returns 404 for create and does not create a hook' do
+        expect do
+          post :create, params: group_params.merge(hook: { url: 'http://example.com' })
+        end.not_to change { GroupHook.count }
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+
+      it 'returns 404 for edit' do
+        get :edit, params: hook_params
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+
+      it 'returns 404 for update and does not change the hook' do
+        expect do
+          patch :update, params: hook_params.merge(hook: { url: 'http://example.org' })
+        end.not_to change { hook.reload.url }
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+
+      it 'returns 404 for destroy and does not delete the hook' do
+        expect { delete :destroy, params: hook_params }.not_to change { GroupHook.count }
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+
+      it 'returns 404 for test and does not execute the hook' do
+        expect(TestHooks::GroupService).not_to receive(:new)
+
+        post :test, params: hook_params
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
+
+    context 'when the user is an auditor' do
+      let_it_be(:auditor) { create(:auditor) }
+
+      let(:user) { auditor }
+
+      before do
+        stub_licensed_features(group_webhooks: true, auditor_user: true)
+      end
+
+      it 'returns 200 for index' do
+        get :index, params: group_params
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+
+      it 'returns 404 for edit' do
+        get :edit, params: hook_params
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
+  end
+
   context 'with group_webhooks enabled through usage ping features' do
     before do
       stub_usage_ping_features(true)
@@ -297,7 +398,17 @@ RSpec.describe Groups::HooksController, feature_category: :webhooks do
 
     it_behaves_like 'Web hook destroyer'
 
-    context 'When user is not logged in' do
+    context 'when the group is archived' do
+      let_it_be(:archived_group) { create(:group, :archived, owners: group_owner) }
+      let(:hook) { create(:group_hook, group: archived_group) }
+      let(:params) { { group_id: archived_group.to_param, id: hook } }
+
+      it 'deletes the hook' do
+        expect { delete :destroy, params: params }.to change { archived_group.hooks.count }.by(-1)
+      end
+    end
+
+    context 'when user is not logged in' do
       let(:user) { group_maintainer }
 
       it 'renders a 404' do
@@ -318,6 +429,16 @@ RSpec.describe Groups::HooksController, feature_category: :webhooks do
         get :index, params: { group_id: group.to_param }
 
         expect(response).to have_gitlab_http_status(:not_found)
+      end
+
+      context 'when promotions are shown' do
+        before do
+          allow(License).to receive(:current).and_return(nil)
+        end
+
+        it_behaves_like 'hides the settings search bar' do
+          subject { get :index, params: { group_id: group.to_param } }
+        end
       end
     end
   end

@@ -4,8 +4,8 @@ module API
   module Entities
     module InternalPostReceive
       class Message < Grape::Entity
-        expose :message
-        expose :type
+        expose :message, documentation: { type: 'String' }
+        expose :type, documentation: { type: 'String' }
       end
     end
   end

@@ -1,0 +1,21 @@
+---
+description: Click the View session link on a Duo session bar in a note
+internal_events: true
+status: active
+action: click_view_session_link_in_note_session_bar
+identifiers:
+- project
+- namespace
+- user
+additional_properties:
+  label:
+    description: Status of the session when the link was clicked
+product_group: agent_execution
+product_categories:
+- duo_agent_platform
+milestone: '19.8'
+introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/285015
+tiers:
+- premium
+- ultimate
+classification: duo

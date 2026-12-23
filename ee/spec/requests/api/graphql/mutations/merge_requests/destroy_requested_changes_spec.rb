@@ -8,7 +8,7 @@ RSpec.describe 'Destroy merge request change request', feature_category: :code_r
   let_it_be(:current_user) { create(:user) }
   let_it_be(:project) { create(:project) }
   let_it_be(:merge_request) do
-    create(:merge_request, target_project: project, source_project: project)
+    create(:merge_request, :skip_diff_creation, target_project: project, source_project: project)
   end
 
   let_it_be(:requested_change) do
@@ -58,7 +58,7 @@ RSpec.describe 'Destroy merge request change request', feature_category: :code_r
       }.from(1).to(0)
     end
 
-    it_behaves_like 'authorizing granular token permissions for GraphQL', :update_merge_request do
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :create_merge_request_review do
       let(:user) { current_user }
       let(:boundary_object) { project }
       let(:mutation) do
@@ -70,6 +70,23 @@ RSpec.describe 'Destroy merge request change request', feature_category: :code_r
       end
 
       let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+    end
+  end
+
+  context 'when the user can review but not update the merge request' do
+    let_it_be(:reporter) { create(:user, reporter_of: project) }
+    let_it_be(:reporter_requested_change) do
+      create(:merge_request_requested_changes, merge_request: merge_request, project: project, user: reporter)
+    end
+
+    before do
+      stub_licensed_features(requested_changes_block_merge_request: true)
+    end
+
+    it 'destroys their change request' do
+      expect { post_graphql_mutation(mutation, current_user: reporter) }.to change {
+        merge_request.requested_changes.where(user: reporter).count
+      }.from(1).to(0)
     end
   end
 end

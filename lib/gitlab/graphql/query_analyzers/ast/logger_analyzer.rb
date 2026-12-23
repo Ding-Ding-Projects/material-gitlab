@@ -8,8 +8,14 @@ module Gitlab
           COMPLEXITY_ANALYZER = GraphQL::Analysis::AST::QueryComplexity
           DEPTH_ANALYZER = GraphQL::Analysis::AST::QueryDepth
           FIELD_USAGE_ANALYZER = GraphQL::Analysis::AST::FieldUsage
-          ALL_ANALYZERS = [COMPLEXITY_ANALYZER, DEPTH_ANALYZER, FIELD_USAGE_ANALYZER].freeze
-          FILTER_PARAMETERS = (::Rails.application.config.filter_parameters + [/password/i]).freeze
+          ROOT_FIELD_FEATURE_CATEGORY_ANALYZER = RootFieldFeatureCategoryAnalyzer
+          ALL_ANALYZERS = [
+            COMPLEXITY_ANALYZER, DEPTH_ANALYZER, FIELD_USAGE_ANALYZER, ROOT_FIELD_FEATURE_CATEGORY_ANALYZER
+          ].freeze
+          SHADOW_COMPLEXITY = Gitlab::Graphql::Complexity::ShadowScore.new
+          FILTER_PARAMETERS = (
+            ::Rails.application.config.filter_parameters + [/password/i, /^username$/, /^url$/, /Key\z/]
+          ).freeze
 
           def initialize(query)
             super
@@ -35,15 +41,19 @@ module Gitlab
             # - [] if an authorization error is raised
             #
             # For our analyzers, #analyze? is always true, so we can assume that
-            # there are always three valid results, one error, no results at all
+            # there are always four valid results, one error, no results at all
             # (we probably always have results, but we might as well be robust
             # to that case).
-            complexity_or_error, depth, field_usages =
+            complexity_or_error, depth, field_usages, root_field_feature_categories =
               GraphQL::Analysis::AST.analyze_query(@subject, ALL_ANALYZERS, multiplex_analyzers: [])
 
             case complexity_or_error
-            when Integer
-              results[:complexity] = complexity_or_error
+            when Numeric
+              # `__typename` costs 0.2, so the total can be a Float. `complexity` floors it
+              # to match `Types::QueryComplexityType#score`; the raw field keeps the exact
+              # score, as a Float so the log field's type never changes.
+              results[:complexity] = complexity_or_error.floor
+              results[Labkit::Fields::GRAPHQL_COMPLEXITY_RAW] = complexity_or_error.to_f
             when GraphQL::AnalysisError
               results[:analysis_error] = complexity_or_error.message
             end
@@ -54,9 +64,11 @@ module Gitlab
             # This duration is not the execution time of the
             # query but the execution time of the analyzer.
             results[:duration_s] = duration(results[:time_started])
+            results.merge!(shadow_complexity_fields) if complexity_or_error.is_a?(Numeric)
             results[:used_fields] = field_usages[:used_fields]
             results[:used_deprecated_fields] = field_usages[:used_deprecated_fields]
             results[:used_deprecated_arguments] = field_usages[:used_deprecated_arguments]
+            results[Labkit::Fields::GRAPHQL_ROOT_FIELD_FEATURE_CATEGORIES] = root_field_feature_categories
 
             push_to_request_store(results)
 
@@ -70,6 +82,15 @@ module Gitlab
 
           attr_reader :results
 
+          # @note A separate walk with its own rescue, so that a failure or timeout in the shadow
+          #   score can't take today's fields with it.
+          def shadow_complexity_fields
+            SHADOW_COMPLEXITY.log_fields(@subject)
+          rescue StandardError => e
+            Gitlab::ErrorTracking.track_and_raise_for_dev_exception(e)
+            {}
+          end
+
           def push_to_request_store(results)
             query = @subject
 
@@ -78,11 +99,17 @@ module Gitlab
             # or in a separate tracer.
             # https://gitlab.com/gitlab-org/gitlab/-/issues/343802
 
-            RequestStore.store[:graphql_logs] ||= []
-            RequestStore.store[:graphql_logs] << results.except(:time_started, :duration_s).merge({
+            request_log = results.except(:time_started, :duration_s).merge({
               variables: process_variables(query.provided_variables, query.operation_name),
               operation_name: query.operation_name
             })
+
+            # The tracer adds fields known only after execution. Multiplexed queries
+            # share context values, so use a namespace, which is per query.
+            query.context.namespace(:gl_logging)[:request_log] = request_log
+
+            RequestStore.store[:graphql_logs] ||= []
+            RequestStore.store[:graphql_logs] << request_log
           end
 
           def process_variables(variables, operation_name)

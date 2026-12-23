@@ -37,9 +37,18 @@ RSpec.describe WebHookService, :request_store, :clean_gitlab_redis_shared_state,
       end
     end
 
-    context 'when SystemHook' do
+    context 'when SystemHook in the default organization' do
       let(:setting_name) { :allow_local_requests_from_system_hooks }
-      let(:hook) { described_class.new(build(:system_hook), data, :system_hook) }
+      let(:organization) { build_stubbed(:organization, :default) } # rubocop:disable Gitlab/RSpec/AvoidCreateDefaultOrganization -- instance admin hooks live in the default organization
+      let(:hook) { described_class.new(build(:system_hook, organization: organization), data, :system_hook) }
+
+      include_examples 'respects outbound network setting'
+    end
+
+    context 'when SystemHook in another organization' do
+      let(:setting_name) { :allow_local_requests_from_web_hooks_and_services }
+      let(:organization) { build_stubbed(:organization) }
+      let(:hook) { described_class.new(build(:system_hook, organization: organization), data, :system_hook) }
 
       include_examples 'respects outbound network setting'
     end
@@ -392,7 +401,7 @@ RSpec.describe WebHookService, :request_store, :clean_gitlab_redis_shared_state,
       stub_full_request(project_hook.url, method: :post)
       stub_const("#{Gitlab::WebHooks::RecursionDetection.name}::COUNT_LIMIT", 3)
       previous_hooks = create_list(:project_hook, 3)
-      previous_hooks.each { Gitlab::WebHooks::RecursionDetection.register!(_1) }
+      previous_hooks.each { |hook| Gitlab::WebHooks::RecursionDetection.register!(hook) }
 
       expect(Gitlab::AuthLogger).to receive(:error).with(
         include(
@@ -446,6 +455,23 @@ RSpec.describe WebHookService, :request_store, :clean_gitlab_redis_shared_state,
           payload: { Labkit::Fields::ERROR_TYPE.to_sym => exception_class.name }
         )
       end
+    end
+
+    it 'logs exceptions with the hook ID, duration and error message' do
+      exception = Net::ReadTimeout.new
+      project_hook.enable!
+
+      allow(Gitlab::WebHooks::RecursionDetection).to receive(:block?).and_return(false)
+      stub_full_request(project_hook.url, method: :post).to_raise(exception)
+
+      expect(Gitlab::AppLogger).to receive(:error).with(
+        message: 'WebHook Error',
+        hook_id: project_hook.id,
+        execution_duration_s: kind_of(Float),
+        error_message: exception.to_s
+      )
+
+      service_instance.execute
     end
 
     context 'when url is not encoded' do
@@ -563,6 +589,31 @@ RSpec.describe WebHookService, :request_store, :clean_gitlab_redis_shared_state,
             .once
         end
 
+        context 'when skip_custom_template is true' do
+          let(:data) { { 'after' => 'rendered' } }
+          let(:service_instance) { described_class.new(project_hook, data, :push_hooks, skip_custom_template: true) }
+
+          it 'sends the data without rendering the template' do
+            service_instance.execute
+
+            expect(WebMock).to have_requested(:post, stubbed_hostname(project_hook.url))
+              .with(headers: headers, body: '{"after":"rendered"}')
+              .once
+          end
+
+          context 'when the data is not a JSON object' do
+            let(:data) { [{ 'after' => 'rendered' }] }
+
+            it 'sends the data unchanged' do
+              service_instance.execute
+
+              expect(WebMock).to have_requested(:post, stubbed_hostname(project_hook.url))
+                .with(headers: headers, body: '[{"after":"rendered"}]')
+                .once
+            end
+          end
+        end
+
         context 'when using nested values' do
           let(:data) do
             { before: 'before', nested: { key: 'value' } }
@@ -600,6 +651,36 @@ RSpec.describe WebHookService, :request_store, :clean_gitlab_redis_shared_state,
                 body: '{"created_at":"2026-04-23T12:30:45.123Z","due_on":"2026-04-23"}'
               )
               .once
+          end
+        end
+      end
+
+      context 'when template renders a JSON array and the hook is tested' do
+        let(:service_instance) { described_class.new(project_hook, data, :push_hooks, force: true) }
+
+        before do
+          project_hook.custom_webhook_template = '[{"before":"{{before}}"}]'
+        end
+
+        it 'sends the array and logs the delivery', :aggregate_failures do
+          expect { service_instance.execute }.to change { WebHookLog.count }.by(1)
+
+          expect(WebMock).to have_requested(:post, stubbed_hostname(project_hook.url))
+            .with(body: '[{"before":"oldrev"}]').once
+          expect(WebHookLog.last.request_data).to eq([{ 'before' => 'oldrev' }])
+        end
+
+        context 'when the web_hook_log_non_object_request_data flag is disabled' do
+          before do
+            stub_feature_flags(web_hook_log_non_object_request_data: false)
+          end
+
+          it 'sends the array and logs the delivery with a placeholder for the request data', :aggregate_failures do
+            expect { service_instance.execute }.to change { WebHookLog.count }.by(1)
+
+            expect(WebMock).to have_requested(:post, stubbed_hostname(project_hook.url))
+              .with(body: '[{"before":"oldrev"}]').once
+            expect(WebHookLog.last.request_data).to eq(WebHookLog::NON_OBJECT_REQUEST_DATA)
           end
         end
       end
@@ -820,7 +901,7 @@ RSpec.describe WebHookService, :request_store, :clean_gitlab_redis_shared_state,
 
       expect(service_instance.execute).to have_attributes(
         status: :success,
-        payload: { http_status: 200 },
+        payload: { http_status: 200, response_category: :ok },
         message: 'Success'
       )
     end
@@ -830,8 +911,28 @@ RSpec.describe WebHookService, :request_store, :clean_gitlab_redis_shared_state,
 
       expect(service_instance.execute).to have_attributes(
         status: :success,
-        payload: { http_status: 201 },
+        payload: { http_status: 201, response_category: :ok },
         message: 'Success'
+      )
+    end
+
+    it 'categorises a redirection as accepted' do
+      stub_full_request(project_hook.url, method: :post).to_return(status: 301, body: 'Moved')
+
+      expect(service_instance.execute).to have_attributes(
+        status: :success,
+        payload: { http_status: 301, response_category: :ok }
+      )
+    end
+
+    # The ServiceResponse stays successful because the request itself completed.
+    # Only response_category tells the caller the receiver rejected the delivery.
+    it 'categorises a rejected response as an error' do
+      stub_full_request(project_hook.url, method: :post).to_return(status: 503, body: 'Unavailable')
+
+      expect(service_instance.execute).to have_attributes(
+        status: :success,
+        payload: { http_status: 503, response_category: :error }
       )
     end
 
@@ -863,7 +964,7 @@ RSpec.describe WebHookService, :request_store, :clean_gitlab_redis_shared_state,
             expect(::WebHooks::LogExecutionWorker).not_to receive(:perform_async)
             expect(::WebHooks::LogExecutionService)
               .to receive(:new)
-              .with(hook: project_hook, log_data: default_log_data, response_category: :ok)
+              .with(hook: project_hook, log_data: default_log_data, response_category: :ok, force: true)
               .and_return(double(execute: nil))
 
             service_instance.execute
@@ -889,6 +990,106 @@ RSpec.describe WebHookService, :request_store, :clean_gitlab_redis_shared_state,
         it 'does not log in the service itself' do
           expect { service_instance.execute }.not_to change { ::WebHookLog.count }
         end
+
+        context 'when the hook does not log successful deliveries' do
+          before do
+            project_hook.update!(log_successful_deliveries: false)
+          end
+
+          it 'queues LogExecutionWorker without the payload' do
+            expect(WebHooks::LogExecutionWorker).to receive(:perform_async)
+              .with(project_hook.id, {}, 'ok', uuid)
+
+            service_instance.execute
+          end
+
+          it 'updates the failure state without writing a log record', :sidekiq_inline do
+            project_hook.update!(recent_failures: 2)
+
+            expect { service_instance.execute }
+              .to not_change { ::WebHookLog.count }
+              .and change { project_hook.reload.recent_failures }.from(2).to(0)
+          end
+
+          context 'with a uniqueness token' do
+            let(:service_instance) { described_class.new(project_hook, data, :push_hooks, 'parent-jid') }
+
+            it 'passes the uniqueness token to LogExecutionWorker' do
+              expect(WebHooks::LogExecutionWorker).to receive(:perform_async)
+                .with(project_hook.id, {}, 'ok', 'parent-jid')
+
+              service_instance.execute
+            end
+          end
+
+          context 'when auto-disabling is not enabled' do
+            before do
+              stub_feature_flags(auto_disabling_web_hooks: false)
+            end
+
+            it 'does not queue LogExecutionWorker' do
+              expect(WebHooks::LogExecutionWorker).not_to receive(:perform_async)
+
+              service_instance.execute
+            end
+          end
+
+          context 'when the webhook_log_job_without_payload feature flag is disabled' do
+            before do
+              stub_feature_flags(webhook_log_job_without_payload: false)
+            end
+
+            it 'queues LogExecutionWorker with the payload' do
+              expect(WebHooks::LogExecutionWorker).to receive(:perform_async)
+                .with(project_hook.id, hash_including(default_log_data.deep_stringify_keys), 'ok', '')
+
+              service_instance.execute
+            end
+          end
+
+          context 'when forced' do
+            let(:service_instance) { described_class.new(project_hook, data, :push_hooks, force: true) }
+
+            it 'logs execution inline' do
+              expect(WebHooks::LogExecutionWorker).not_to receive(:perform_async)
+
+              expect { service_instance.execute }.to change { ::WebHookLog.count }.by(1)
+            end
+          end
+        end
+      end
+
+      context 'with a system hook that does not log successful deliveries' do
+        let(:system_hook) do
+          build_stubbed(:system_hook, organization: organization, log_successful_deliveries: false)
+        end
+
+        let(:service_instance) { described_class.new(system_hook, data, :system_hook) }
+
+        before do
+          stub_full_request(system_hook.url, method: :post).to_return(status: 200, body: 'Success')
+        end
+
+        context 'in the default organization' do
+          let(:organization) { build_stubbed(:organization, :default) } # rubocop:disable Gitlab/RSpec/AvoidCreateDefaultOrganization -- instance admin hooks live in the default organization
+
+          it 'does not queue LogExecutionWorker' do
+            expect(WebHooks::LogExecutionWorker).not_to receive(:perform_async)
+
+            service_instance.execute
+          end
+        end
+
+        context 'in another organization' do
+          let(:organization) { build_stubbed(:organization) }
+
+          it 'queues LogExecutionWorker without the payload' do
+            expect(WebHooks::LogExecutionWorker).to receive(:perform_async)
+              .with(system_hook.id, {}, 'ok', uuid)
+
+            service_instance.execute
+          end
+        end
       end
 
       context 'with bad request' do
@@ -911,6 +1112,38 @@ RSpec.describe WebHookService, :request_store, :clean_gitlab_redis_shared_state,
             )
 
           service_instance.execute
+        end
+
+        context 'when the hook does not log failed deliveries' do
+          before do
+            project_hook.update!(log_failed_deliveries: false)
+          end
+
+          it 'queues LogExecutionWorker without the payload' do
+            expect(WebHooks::LogExecutionWorker).to receive(:perform_async)
+              .with(project_hook.id, {}, 'error', uuid)
+
+            service_instance.execute
+          end
+
+          it 'backs off the hook without writing a log record', :sidekiq_inline do
+            expect { service_instance.execute }
+              .to not_change { ::WebHookLog.count }
+              .and change { project_hook.reload.recent_failures }.from(0).to(1)
+          end
+
+          it 'gives retries that reuse an idempotency_key distinct jobs, so none are deduplicated' do
+            allow(SecureRandom).to receive(:uuid).and_call_original
+            # Without this, recursion detection blocks the second delivery to the same hook.
+            Gitlab::WebHooks::RecursionDetection.set_request_uuid(nil)
+            tokens = []
+            allow(WebHooks::LogExecutionWorker).to receive(:perform_async) { |*args| tokens << args.last }
+
+            2.times { described_class.new(project_hook, data, :push_hooks, idempotency_key: 'same-event').execute }
+
+            expect(tokens).to all(be_present)
+            expect(tokens.uniq.size).to eq(2)
+          end
         end
       end
 
@@ -935,6 +1168,25 @@ RSpec.describe WebHookService, :request_store, :clean_gitlab_redis_shared_state,
             )
 
           service_instance.execute
+        end
+
+        context 'when the hook does not log failed deliveries' do
+          before do
+            project_hook.update!(log_failed_deliveries: false)
+          end
+
+          it 'queues LogExecutionWorker without the payload' do
+            expect(WebHooks::LogExecutionWorker).to receive(:perform_async)
+              .with(project_hook.id, {}, 'error', uuid)
+
+            service_instance.execute
+          end
+
+          it 'backs off the hook without writing a log record', :sidekiq_inline do
+            expect { service_instance.execute }
+              .to not_change { ::WebHookLog.count }
+              .and change { project_hook.reload.recent_failures }.from(0).to(1)
+          end
         end
       end
 
@@ -979,7 +1231,7 @@ RSpec.describe WebHookService, :request_store, :clean_gitlab_redis_shared_state,
 
       context 'with massive amount of headers' do
         let(:response_headers) do
-          (1..described_class::RESPONSE_HEADERS_COUNT_LIMIT + 1).to_a.to_h do |num|
+          (1..(described_class::RESPONSE_HEADERS_COUNT_LIMIT + 1)).to_a.to_h do |num|
             ["header-#{num}", SecureRandom.hex(num)]
           end
         end
@@ -1107,7 +1359,7 @@ RSpec.describe WebHookService, :request_store, :clean_gitlab_redis_shared_state,
 
     def expect_to_rate_limit(hook, threshold:, throttled: false)
       expect(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
-        .with(:web_hook_calls, scope: [hook.parent.root_namespace], threshold: threshold)
+        .with(:web_hook_calls, scope: { namespace: hook.parent.root_namespace }, threshold: threshold)
         .and_return(throttled)
     end
 
@@ -1181,6 +1433,24 @@ RSpec.describe WebHookService, :request_store, :clean_gitlab_redis_shared_state,
           described_class.new(other_hook, data, :push_hooks).async_execute
         end
       end
+
+      context 'with a system hook' do
+        let_it_be(:organization) { create(:organization) }
+
+        it 'does not queue a worker when the organization is throttled' do
+          system_hook = create(:system_hook, organization: organization)
+
+          expect(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+            .with(:organization_web_hook_calls, scope: { organization: organization }, threshold: threshold)
+            .and_return(true)
+          expect(WebHookWorker).not_to receive(:perform_async)
+          expect(Gitlab::AuthLogger).to receive(:error).with(
+            include(message: 'Webhook rate limit exceeded', hook_id: system_hook.id, hook_type: 'SystemHook')
+          )
+
+          described_class.new(system_hook, data, :push_hooks).async_execute
+        end
+      end
     end
 
     context 'recursion detection' do
@@ -1192,7 +1462,7 @@ RSpec.describe WebHookService, :request_store, :clean_gitlab_redis_shared_state,
       it 'does not queue a worker and logs an error if the call chain limit would be exceeded' do
         stub_const("#{Gitlab::WebHooks::RecursionDetection.name}::COUNT_LIMIT", 3)
         previous_hooks = create_list(:project_hook, 3)
-        previous_hooks.each { Gitlab::WebHooks::RecursionDetection.register!(_1) }
+        previous_hooks.each { |hook| Gitlab::WebHooks::RecursionDetection.register!(hook) }
 
         expect(WebHookWorker).not_to receive(:perform_async)
         expect(Gitlab::AuthLogger).to receive(:error).with(

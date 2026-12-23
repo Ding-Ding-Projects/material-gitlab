@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative '../../../tooling/quality/es_service_tags'
+
 module Elastic
   class TestHelpers
     include ElasticsearchHelpers
@@ -112,6 +114,7 @@ RSpec.configure do |config|
   config.define_derived_metadata do |meta|
     meta[:clean_gitlab_redis_cache] = true if meta[:elastic] || meta[:elastic_delete_by_query] || meta[:elastic_clean]
     meta[:clean_gitlab_redis_cache] = true if meta[:zoekt]
+    meta[:es_service] = true if Quality::EsServiceTags::ALL.any? { |tag| meta[tag] }
   end
 
   config.before(:each, :elasticsearch_settings_enabled) do

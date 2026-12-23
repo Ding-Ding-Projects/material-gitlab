@@ -7,8 +7,8 @@ RSpec.describe 'Updating work item settings', feature_category: :team_planning d
 
   let_it_be(:group) { create(:group) }
   let_it_be(:subgroup) { create(:group, parent: group) }
-  let_it_be(:project) { create(:project, group: group) }
   let_it_be(:group_owner) { create(:user, maintainer_of: group, owner_of: group.organization) }
+  let_it_be(:project) { create(:project, group: group, creator: group_owner) }
 
   let(:full_path) { group.full_path }
   let(:current_user) { group_owner }
@@ -28,6 +28,16 @@ RSpec.describe 'Updating work item settings', feature_category: :team_planning d
 
   before do
     stub_licensed_features(configurable_work_item_types: true)
+  end
+
+  it_behaves_like 'authorizing granular token permissions for GraphQL', :update_work_item_setting do
+    let(:user) { group_owner }
+    let(:boundary_object) { group }
+    let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+
+    before do
+      stub_saas_features(namespace_scoped_work_item_types: true)
+    end
   end
 
   context 'when on SaaS' do
@@ -225,10 +235,46 @@ RSpec.describe 'Updating work item settings', feature_category: :team_planning d
         expect(settings.namespace_id).to be_nil
       end
 
+      context 'when disabling customizable type visibility' do
+        let(:customizable_type_visibility) { false }
+
+        it 'creates an organization-scoped record with customizable_type_visibility: false' do
+          post_graphql_mutation(mutation, current_user: current_user)
+
+          expect(response).to have_gitlab_http_status(:success)
+          expect_graphql_errors_to_be_empty
+          expect(mutation_response['errors']).to be_empty
+
+          settings = WorkItems::Settings.last
+          expect(settings.organization_id).to eq(group.organization_id)
+          expect(settings.customizable_type_visibility).to be false
+        end
+      end
+
+      context 'when a namespace-scoped settings record exists' do
+        let!(:namespace_settings) do
+          create(:work_item_settings, namespace: group, customizable_type_visibility: false)
+        end
+
+        it 'ignores it and creates an organization-scoped record' do
+          expect do
+            post_graphql_mutation(mutation, current_user: current_user)
+          end.to change { WorkItems::Settings.count }.by(1)
+
+          expect(response).to have_gitlab_http_status(:success)
+          expect_graphql_errors_to_be_empty
+          expect(mutation_response['errors']).to be_empty
+          expect(namespace_settings.reload.customizable_type_visibility).to be false
+
+          settings = WorkItems::Settings.last
+          expect(settings.organization_id).to eq(group.organization_id)
+          expect(settings.customizable_type_visibility).to be true
+        end
+      end
+
       context 'when a settings record already exists' do
         let!(:existing_settings) do
-          create(:work_item_settings,
-            namespace: nil,
+          create(:work_item_settings, :for_organization,
             organization: group.organization,
             customizable_type_visibility: false
           )
@@ -279,6 +325,23 @@ RSpec.describe 'Updating work item settings', feature_category: :team_planning d
       settings = WorkItems::Settings.last
       expect(settings.organization_id).to eq(current_organization.id)
       expect(settings.namespace_id).to be_nil
+    end
+
+    context 'with a granular token' do
+      let(:pat) do
+        create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(group),
+          permissions: %w[update_work_item])
+      end
+
+      it 'returns an error and does not create a settings record' do
+        expect do
+          post_graphql_mutation(mutation, token: { personal_access_token: pat })
+        end.not_to change { WorkItems::Settings.count }
+
+        expect_graphql_errors_to_include(
+          'fullPath is required when authenticating with a fine-grained personal access token'
+        )
+      end
     end
   end
 

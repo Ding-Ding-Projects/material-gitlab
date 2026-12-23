@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Peek::Views::ExternalHttp, :request_store, feature_category: :tooling do
-  subject { described_class.new }
+  subject(:view) { described_class.new }
 
   let(:subscriber) { Gitlab::Metrics::Subscribers::ExternalHttp.new }
 
@@ -42,17 +42,17 @@ RSpec.describe Peek::Views::ExternalHttp, :request_store, feature_category: :too
   end
 
   it 'returns no results' do
-    expect(subject.results).to eq(
+    expect(view.results).to eq(
       calls: 0, details: [], duration: "0ms", warnings: []
     )
   end
 
   it 'returns aggregated results' do
-    subscriber.request(double(:event, payload: event_1, time: Time.current))
-    subscriber.request(double(:event, payload: event_2, time: Time.current))
-    subscriber.request(double(:event, payload: event_3, time: Time.current))
+    subscriber.request(instance_double(ActiveSupport::Notifications::Event, payload: event_1, time: Time.current))
+    subscriber.request(instance_double(ActiveSupport::Notifications::Event, payload: event_2, time: Time.current))
+    subscriber.request(instance_double(ActiveSupport::Notifications::Event, payload: event_3, time: Time.current))
 
-    results = subject.results
+    results = view.results
     expect(results[:calls]).to eq(3)
     expect(results[:duration]).to eq("1335.00ms")
     expect(results[:details].count).to eq(3)
@@ -92,15 +92,21 @@ RSpec.describe Peek::Views::ExternalHttp, :request_store, feature_category: :too
     ).to match_array(expected)
   end
 
+  describe '#format_call_details' do
+    it 'shows the proxy host and port when the call includes them' do
+      expect(view.format_call_details(event_3)[:proxy]).to eq('Proxied via proxy.gitlab.com:8080')
+    end
+  end
+
   context 'when the host is in IPv4 format' do
     before do
       event_1[:host] = '1.2.3.4'
     end
 
     it 'displays IPv4 in the label' do
-      subscriber.request(double(:event, payload: event_1, time: Time.current))
+      subscriber.request(instance_double(ActiveSupport::Notifications::Event, payload: event_1, time: Time.current))
 
-      expect(subject.results[:details]).to contain_exactly(
+      expect(view.results[:details]).to contain_exactly(
         a_hash_including(
           start: be_like_time(Time.current),
           duration: 30.0,
@@ -120,9 +126,9 @@ RSpec.describe Peek::Views::ExternalHttp, :request_store, feature_category: :too
     end
 
     it 'displays IPv6 in the label' do
-      subscriber.request(double(:event, payload: event_1, time: Time.current))
+      subscriber.request(instance_double(ActiveSupport::Notifications::Event, payload: event_1, time: Time.current))
 
-      expect(subject.results[:details]).to contain_exactly(
+      expect(view.results[:details]).to contain_exactly(
         a_hash_including(
           start: be_like_time(Time.current),
           duration: 30.0,
@@ -142,9 +148,9 @@ RSpec.describe Peek::Views::ExternalHttp, :request_store, feature_category: :too
     end
 
     it 'converts query hash into a query string' do
-      subscriber.request(double(:event, payload: event_1, time: Time.current))
+      subscriber.request(instance_double(ActiveSupport::Notifications::Event, payload: event_1, time: Time.current))
 
-      expect(subject.results[:details]).to contain_exactly(
+      expect(view.results[:details]).to contain_exactly(
         a_hash_including(
           start: be_like_time(Time.current),
           duration: 30.0,
@@ -164,9 +170,9 @@ RSpec.describe Peek::Views::ExternalHttp, :request_store, feature_category: :too
     end
 
     it 'displays unknown in the label' do
-      subscriber.request(double(:event, payload: event_1, time: Time.current))
+      subscriber.request(instance_double(ActiveSupport::Notifications::Event, payload: event_1, time: Time.current))
 
-      expect(subject.results[:details]).to contain_exactly(
+      expect(view.results[:details]).to contain_exactly(
         a_hash_including(
           start: be_like_time(Time.current),
           duration: 30.0,
@@ -187,9 +193,9 @@ RSpec.describe Peek::Views::ExternalHttp, :request_store, feature_category: :too
     end
 
     it 'displays unknown in the label' do
-      subscriber.request(double(:event, payload: event_1, time: Time.current))
+      subscriber.request(instance_double(ActiveSupport::Notifications::Event, payload: event_1, time: Time.current))
 
-      expect(subject.results[:details]).to contain_exactly(
+      expect(view.results[:details]).to contain_exactly(
         a_hash_including(
           start: be_like_time(Time.current),
           duration: 30.0,
@@ -210,9 +216,9 @@ RSpec.describe Peek::Views::ExternalHttp, :request_store, feature_category: :too
     end
 
     it 'displays unknown in the label' do
-      subscriber.request(double(:event, payload: event_1, time: Time.current))
+      subscriber.request(instance_double(ActiveSupport::Notifications::Event, payload: event_1, time: Time.current))
 
-      expect(subject.results[:details]).to contain_exactly(
+      expect(view.results[:details]).to contain_exactly(
         a_hash_including(
           start: be_like_time(Time.current),
           duration: 30.0,

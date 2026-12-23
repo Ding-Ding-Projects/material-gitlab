@@ -21,6 +21,7 @@ export default {
       },
     }),
     banPath() {
+      // eslint-disable-next-line @gitlab/no-hardcoded-urls -- Acceptable since memberPath is a polymorphic path that is generated in Rails
       return this.memberPath.replace(/:id$/, `${this.member.id}/ban`);
     },
     csrfToken() {
@@ -41,7 +42,7 @@ export default {
         <input :value="csrfToken" type="hidden" name="authenticity_token" />
         <input type="hidden" name="_method" value="put" />
       </form>
-      <slot></slot>
+      <slot />
     </template>
   </gl-disclosure-dropdown-item>
 </template>

@@ -3,7 +3,7 @@ key_path: redis_hll_counters.count_distinct_user_id_from_user_submitted_gitlab_d
 description: Count of unique users who submitted a GitLab Duo natural language query from the data explorer.
 product_group: platform_insights
 product_categories:
-- duo_chat
+- chat_engine
 performance_indicator_type: []
 value_type: number
 status: active

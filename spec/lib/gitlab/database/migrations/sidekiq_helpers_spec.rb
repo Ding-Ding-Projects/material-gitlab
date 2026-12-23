@@ -203,7 +203,7 @@ RSpec.describe Gitlab::Database::Migrations::SidekiqHelpers do
         context "when job fails to be deleted", :allow_unrouted_sidekiq_calls do
           let(:job_double) do
             instance_double(
-              "Sidekiq::JobRecord",
+              Sidekiq::JobRecord,
               klass: worker.name
             )
           end

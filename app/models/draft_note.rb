@@ -1,10 +1,16 @@
 # frozen_string_literal: true
+
 class DraftNote < ApplicationRecord
   include DiffPositionableNote
   include Gitlab::Utils::StrongMemoize
   include Sortable
   include ShaAttribute
   include BulkInsertSafe
+  include Limitable
+
+  self.limit_name = 'draft_notes_per_merge_request'
+  self.limit_scope = :project
+  self.limit_relation = :author_drafts_on_merge_request
 
   PUBLISH_ATTRS = %i[noteable type note internal].freeze
   DIFF_ATTRS = %i[position original_position change_position commit_id line_code].freeze
@@ -17,6 +23,9 @@ class DraftNote < ApplicationRecord
 
   # Text with quick actions filtered out
   attr_accessor :rendered_note
+
+  # Set per request by DraftNotes::TraceMergeHeadPositionService, never persisted. Serialized as `positions`.
+  attr_accessor :merge_head_position
 
   belongs_to :author, class_name: 'User'
   belongs_to :merge_request
@@ -32,6 +41,7 @@ class DraftNote < ApplicationRecord
   validates :position, :original_position, :change_position,
     'notes/position_serialized_size': { max_bytesize: 100.kilobytes }
   validate :valid_commit_id
+  validate :ensure_note_type_can_be_internal, if: :internal?
 
   enum :note_type, {
     Note: 0,
@@ -131,7 +141,6 @@ class DraftNote < ApplicationRecord
     params = slice(*attrs)
     params[:in_reply_to_discussion_id] = discussion_id if discussion_id.present?
     params[:review_id] = review.id if review.present?
-    params.except("internal") if on_diff?
 
     params
   end
@@ -154,6 +163,11 @@ class DraftNote < ApplicationRecord
     @commit ||= project.commit(commit_id) if commit_id.present?
   end
 
+  # Public because Limitable reads it with public_send.
+  def author_drafts_on_merge_request
+    self.class.where(merge_request_id: merge_request_id, author_id: author_id)
+  end
+
   private
 
   def valid_commit_id
@@ -161,6 +175,12 @@ class DraftNote < ApplicationRecord
     return if project&.commit(commit_id)
 
     errors.add(:commit_id, 'is not a valid commit')
+  end
+
+  def ensure_note_type_can_be_internal
+    return if Note.internal_supported_for_type?(type)
+
+    errors.add(:internal, _('can not be set for this type of note'))
   end
 
   def set_project

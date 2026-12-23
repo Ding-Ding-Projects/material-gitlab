@@ -81,16 +81,24 @@ describe('ComplianceViolationStatusDropdown', () => {
       createComponent();
     });
 
-    it('emits change event when a different value is selected', () => {
-      findListbox().vm.$emit('select', 'dismissed');
+    describe('when a different value is selected', () => {
+      beforeEach(() => {
+        findListbox().vm.$emit('select', 'dismissed');
+      });
 
-      expect(wrapper.emitted('change')).toEqual([['dismissed']]);
+      it('emits change event', () => {
+        expect(wrapper.emitted('change')).toEqual([['dismissed']]);
+      });
     });
 
-    it('does not emit change event when the same value is selected', () => {
-      findListbox().vm.$emit('select', 'detected');
+    describe('when the same value is selected', () => {
+      beforeEach(() => {
+        findListbox().vm.$emit('select', 'detected');
+      });
 
-      expect(wrapper.emitted('change')).toBeUndefined();
+      it('does not emit change event', () => {
+        expect(wrapper.emitted('change')).toBeUndefined();
+      });
     });
   });
 
@@ -99,10 +107,14 @@ describe('ComplianceViolationStatusDropdown', () => {
       createComponent();
     });
 
-    it('calls handleSelect when listbox emits select event', () => {
-      findListbox().vm.$emit('select', 'in_review');
+    describe('when listbox emits select event', () => {
+      beforeEach(() => {
+        findListbox().vm.$emit('select', 'in_review');
+      });
 
-      expect(wrapper.emitted('change')).toEqual([['in_review']]);
+      it('calls handleSelect', () => {
+        expect(wrapper.emitted('change')).toEqual([['in_review']]);
+      });
     });
   });
 });

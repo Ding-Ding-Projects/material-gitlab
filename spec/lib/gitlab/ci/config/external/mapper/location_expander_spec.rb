@@ -107,6 +107,58 @@ RSpec.describe Gitlab::Ci::Config::External::Mapper::LocationExpander, feature_c
       end
     end
 
+    context 'when searching for the wildcard path fails in Gitaly' do
+      let(:locations) { [{ local: 'builds/*.yml' }] }
+
+      before do
+        allow(project.repository).to receive(:search_files_by_wildcard_path).and_raise(error)
+      end
+
+      context 'with GRPC::DeadlineExceeded' do
+        let(:error) { GRPC::DeadlineExceeded.new }
+
+        it 'logs the fast timeout and raises the same timeout error as File::Local' do
+          allow(Gitlab::GitalyClient).to receive(:fast_timeout).and_return(12)
+
+          expect(Gitlab::AppJsonLogger).to receive(:warn)
+            .with(a_hash_including(
+              :message => 'CI config Gitaly wildcard search timed out',
+              Labkit::Fields::GL_PROJECT_ID => project.id,
+              Labkit::Fields::ADDITIONAL_DETAILS => 'timeout_s: 12, location: builds/*.yml'
+            ))
+
+          expect { process }.to raise_error(
+            Gitlab::Ci::Config::External::Context::TimeoutError, Gitlab::Ci::Config::GITALY_TIMEOUT_MESSAGE
+          )
+        end
+      end
+
+      context 'with GRPC::Unavailable' do
+        let(:error) { GRPC::Unavailable.new }
+
+        it 'does not rescue the error' do
+          expect { process }.to raise_error(GRPC::Unavailable)
+        end
+      end
+    end
+
+    context 'when the local location is not a string' do
+      let(:locations) { [{ local: true }, { local: ['*.yml'] }] }
+
+      it 'returns the same location' do
+        is_expected.to eq(locations)
+      end
+    end
+
+    context 'when the context has no project' do
+      let(:context) { Gitlab::Ci::Config::External::Context.new(user: user) }
+      let(:locations) { [{ local: 'builds/*.yml' }] }
+
+      it 'returns the same location' do
+        is_expected.to eq(locations)
+      end
+    end
+
     context 'when there are other files' do
       let(:locations) do
         [{ remote: 'https://gitlab.com/gitlab-org/gitlab-ce/raw/master/.gitlab-ci.yml' }]

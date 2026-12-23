@@ -34,7 +34,7 @@ module CustomAttributes
     attr_reader :resource, :current_user, :key, :value
 
     def authorized?
-      current_user.can?(:update_custom_attribute, resource)
+      Ability.allowed?(current_user, :update_custom_attribute, resource)
     end
 
     def validate_resource_type!

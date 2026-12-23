@@ -45,6 +45,7 @@ module Security
     validates :context_type, presence: true
     validates :context_name, uniqueness: { scope: [:project_id, :context_type] }
     validate :tracked_refs_limit
+    validate :organization_quota_not_exceeded, if: :transitioning_to_tracked?
     validate :default_ref_cannot_be_untracked, if: :is_default?
     validate :only_branch_refs_can_be_default, if: :is_default?
 
@@ -79,25 +80,53 @@ module Security
 
     scope :for_project, ->(project_id) { where(project: project_id) }
     scope :default_refs, -> { where(is_default: true) }
+    scope :non_default_refs, -> { where(is_default: false) }
     scope :for_context_name, ->(context_name) { where(context_name: context_name) }
     scope :for_context_type, ->(context_type) { where(context_type: context_type) }
     scope :default_branch, -> { for_context_type(:branch).default_refs }
     scope :code_refs, -> { for_context_type([:branch, :tag]) }
     scope :for_ref, ->(ref_name) { for_context_name(ref_name).code_refs }
+    scope :with_traversal_ids_other_than, ->(traversal_ids) { where.not(traversal_ids: traversal_ids) }
 
     scope :for_pipeline, ->(pipeline) do
       context_type = pipeline.tag? ? :tag : :branch
 
       where(
         project: pipeline.project,
-        context_name: pipeline.ref,
+        context_name: pipeline.tracked_context_ref,
         context_type: context_type
       )
+    end
+
+    # Scopes records to the given root namespace ids using the denormalized
+    # `traversal_ids` column. Used for organization-scoped counting without
+    # cross-database joins, since this table lives on the `sec` database.
+    #
+    # Each root namespace is matched with a half-open range on the whole
+    # `traversal_ids` array (`traversal_ids >= '{id}' AND traversal_ids < '{id + 1}'`),
+    # mirroring `Namespaces::Traversal::Traversable#within`. This lets the query
+    # use the btree index on `traversal_ids` instead of an unindexable
+    # `traversal_ids[1]` element-subscript predicate (which forces a sequential
+    # scan). The array-literal bounds are built as quoted Arel values rather than
+    # interpolated into a SQL string, so there is no raw-string injection surface.
+    scope :for_root_namespaces, ->(root_namespace_ids) do
+      validated_ids = Array(root_namespace_ids).map { |id| Integer(id) }
+      next if validated_ids.empty?
+
+      column = arel_table[:traversal_ids]
+      ranges = validated_ids.map do |id|
+        column.gteq(Arel::Nodes.build_quoted("{#{id}}"))
+          .and(column.lt(Arel::Nodes.build_quoted("{#{id + 1}}")))
+      end
+
+      where(ranges.reduce(:or))
     end
 
     STATES.each do |state_name, value|
       scope state_name, -> { where(state: value) }
     end
+
+    scope :not_deleting, -> { where.not(state: STATES[:deleting]) }
 
     # Maximum number of tracked refs per project (default branch + 3 additional refs)
     MAX_TRACKED_REFS_PER_PROJECT = 4
@@ -172,7 +201,7 @@ module Security
       return unless qualified_ref
 
       project.repository.commit(qualified_ref)
-    rescue Gitlab::Git::Repository::NoRepository, Gitlab::Git::ReferenceNotFoundError, Rugged::ReferenceError => e
+    rescue Gitlab::Git::Repository::NoRepository, Gitlab::Git::ReferenceNotFoundError => e
       Gitlab::ErrorTracking.track_exception(e, project_id: project.id, ref_name: context_name)
       nil
     end
@@ -192,6 +221,12 @@ module Security
 
     def tracked_refs_limit
       return unless tracked?
+      # The per-project ref cap is superseded by the organization-level quota
+      # once quota enforcement is active for the project. When enforcement is
+      # on, org quota is the single source of truth for how many contexts can
+      # be tracked (see organization_quota_not_exceeded); the per-project cap
+      # only applies while enforcement is off.
+      return if organization_quota_enforced?
 
       tracked_query = self.class.for_project(project_id).tracked
       tracked_query = tracked_query.where.not(id: id) if persisted?
@@ -213,14 +248,44 @@ module Security
       end
     end
 
+    def transitioning_to_tracked?
+      tracked? && (new_record? || state_changed?)
+    end
+
+    def organization_quota_not_exceeded
+      organization = project&.organization
+      return unless organization
+
+      # rubocop:disable CodeReuse/ServiceClass -- quota logic is centralised in the service and shared with the API/UI; duplicating it in the model would risk divergence
+      quota_service = Security::TrackedContextQuotaService.new(organization)
+      # rubocop:enable CodeReuse/ServiceClass
+      # The project is the VAC enablement actor (VAC is gated per-project during
+      # the closed-beta rollout).
+      return if quota_service.quota_available?(project)
+
+      errors.add(:base, quota_service.quota_exceeded_error_message)
+    end
+
+    # Whether the organization-level quota is being enforced for this project.
+    # When true, the org quota replaces the per-project tracked-refs cap. Reuses
+    # the service's flag gate so the model and service stay in lockstep.
+    def organization_quota_enforced?
+      organization = project&.organization
+      return false unless organization
+
+      # rubocop:disable CodeReuse/ServiceClass -- reuse the service's enforcement gate so model and service can't diverge
+      Security::TrackedContextQuotaService.new(organization).quota_enforcement_enabled?(project)
+      # rubocop:enable CodeReuse/ServiceClass
+    end
+
     def default_ref_cannot_be_untracked
-      return unless is_default? && !tracked?
+      return if tracked?
 
       errors.add(:base, 'default ref must be tracked')
     end
 
     def only_branch_refs_can_be_default
-      return if is_default? && branch?
+      return if branch?
 
       errors.add(:base, 'only branch refs can be default')
     end

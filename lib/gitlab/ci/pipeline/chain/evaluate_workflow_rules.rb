@@ -69,12 +69,12 @@ module Gitlab
           strong_memoize_attr :workflow_rules_config
 
           # rubocop:disable Gitlab/NoCodeCoverageComment -- method is tested in EE
-          # :nocov:
+          # simplecov:disable
           # Overridden in EE
           def force_pipeline_creation_to_continue?
             false
           end
-          # :nocov:
+          # simplecov:enable
           # rubocop:enable Gitlab/NoCodeCoverageComment
         end
       end

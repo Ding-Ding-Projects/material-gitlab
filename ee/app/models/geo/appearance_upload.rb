@@ -42,11 +42,6 @@ module Geo
       inverse_of: :appearance_upload,
       class_name: 'Geo::AppearanceUploadState'
 
-    scope :with_verification_state, ->(state) {
-      joins(:appearance_upload_state)
-        .where(appearance_upload_states: { verification_state: verification_state_value(state) })
-    }
-
     def verification_state_object
       appearance_upload_state
     end

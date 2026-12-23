@@ -43,13 +43,14 @@ RSpec.describe MergeRequests::Mergeability::CheckBlockedByOtherMrsService, featu
 
       context "when there are blocking MRs" do
         before do
-          expect(merge_request).to receive(:blocking_merge_requests).and_return([blocking_merge_request])
+          allow(merge_request).to receive(:blocking_merge_requests).and_return([blocking_merge_request])
         end
 
-        it "returns a check result with status success" do
+        it "returns a check result with status failed" do
           expect(result.status)
             .to eq Gitlab::MergeRequests::Mergeability::CheckResult::FAILED_STATUS
           expect(result.payload[:identifier]).to eq(:merge_request_blocked)
+          expect(merge_request).to have_received(:blocking_merge_requests).once
         end
       end
     end

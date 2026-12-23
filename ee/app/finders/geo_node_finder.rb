@@ -1,15 +1,13 @@
 # frozen_string_literal: true
 
 class GeoNodeFinder
-  include Gitlab::Allowable
-
   def initialize(current_user, params = {})
     @current_user = current_user
     @params = params
   end
 
   def execute
-    return GeoNode.none unless can?(current_user, :read_all_geo)
+    return GeoNode.none unless Ability.allowed?(current_user, :read_all_geo)
 
     geo_nodes = init_collection
 

@@ -123,17 +123,158 @@ RSpec.describe Vulnerabilities::AutoResolveService, :elastic, feature_category: 
       expect(result.payload[:count]).to eq(1)
     end
 
-    context 'when project has active hooks' do
+    context 'when no vulnerability is resolved' do
+      let(:vulnerability_ids) { [resolved_vulnerability.id] }
+
+      it 'does not schedule a statistics adjustment' do
+        expect(Vulnerabilities::Statistics::AdjustmentWorker).not_to receive(:perform_async)
+
+        expect(service.execute.payload[:count]).to eq(0)
+      end
+    end
+
+    describe 'triggering webhooks' do
+      let(:triggered_vulnerabilities) { [] }
+      let(:has_active_hooks?) { false }
+
       before do
-        allow(project).to receive(:has_active_hooks?).with(:vulnerability_hooks).and_return(true)
+        allow(project).to receive(:has_active_hooks?).with(:vulnerability_hooks).and_return(has_active_hooks?)
+
+        allow_next_found_instance_of(Vulnerability) do |vulnerability|
+          allow(vulnerability).to receive(:trigger_webhook_event) do
+            triggered_vulnerabilities << vulnerability
+          end
+        end
       end
 
-      it 'triggers webhook events for resolved vulnerabilities' do
-        expect_any_instance_of(Vulnerability) do |vulnerability|
-          expect(vulnerability).to receive(:trigger_webhook_event)
+      context 'when the project does not have active hooks' do
+        it 'does not trigger webhook events for resolved vulnerabilities' do
+          service.execute
+
+          expect(triggered_vulnerabilities).to be_empty
         end
+      end
+
+      context 'when the project has active hooks' do
+        let(:has_active_hooks?) { true }
+
+        it 'triggers webhook events for resolved vulnerabilities' do
+          service.execute
+
+          expect(triggered_vulnerabilities).to contain_exactly(vulnerability)
+        end
+      end
+    end
+
+    it 'does not log that policy evaluation was skipped' do
+      expect(Gitlab::AppJsonLogger).not_to receive(:info).with(
+        hash_including('message' => 'Skipping vulnerability management policy evaluation: no linked policy')
+      )
+
+      service.execute
+    end
+
+    context 'when the project has no linked auto-resolve policy' do
+      let_it_be(:unlinked_project) { create(:project, namespace: namespace) }
+      let_it_be(:unlinked_pipeline) { create(:ci_pipeline, project: unlinked_project) }
+      let_it_be(:unlinked_vulnerability) do
+        create(:vulnerability, :with_findings, :detected, project: unlinked_project)
+      end
+
+      let(:vulnerability_ids) { [unlinked_vulnerability.id] }
+
+      subject(:service) { described_class.new(unlinked_pipeline, vulnerability_ids, budget) }
+
+      before do
+        stub_licensed_features(security_dashboard: true, security_orchestration_policies: true)
+      end
+
+      it 'returns success with count 0' do
+        result = service.execute
+
+        expect(result).to be_success
+        expect(result.payload[:count]).to eq(0)
+      end
+
+      it 'does not log when no security policy project is linked' do
+        expect(Gitlab::AppJsonLogger).not_to receive(:info).with(
+          hash_including('message' => 'Skipping vulnerability management policy evaluation: no linked policy')
+        )
 
         service.execute
+      end
+
+      context 'when a security policy project is linked' do
+        before_all do
+          create(:security_orchestration_policy_configuration, project: unlinked_project)
+        end
+
+        it 'logs that policy evaluation was skipped' do
+          expect(Gitlab::AppJsonLogger).to receive(:info).with({
+            'class_name' => described_class.name,
+            'gl_project_id' => unlinked_project.id,
+            'gl_pipeline_id' => unlinked_pipeline.id,
+            'message' => 'Skipping vulnerability management policy evaluation: no linked policy',
+            'policy_action' => 'auto_resolve',
+            'vulnerabilities_count' => 1
+          })
+
+          service.execute
+        end
+
+        context 'when vulnerability_ids is empty' do
+          let(:vulnerability_ids) { [] }
+
+          it 'does not log' do
+            expect(Gitlab::AppJsonLogger).not_to receive(:info).with(
+              hash_including('message' => 'Skipping vulnerability management policy evaluation: no linked policy')
+            )
+
+            service.execute
+          end
+        end
+
+        context 'when the policies feature is not available' do
+          before do
+            stub_licensed_features(security_dashboard: true, security_orchestration_policies: false)
+          end
+
+          it 'does not log' do
+            expect(Gitlab::AppJsonLogger).not_to receive(:info).with(
+              hash_including('message' => 'Skipping vulnerability management policy evaluation: no linked policy')
+            )
+
+            service.execute
+          end
+        end
+      end
+
+      context 'when a security policy project is linked to a parent group' do
+        let_it_be(:parent_group) { create(:group) }
+        let_it_be(:group_project) { create(:project, group: create(:group, parent: parent_group)) }
+        let_it_be(:group_pipeline) { create(:ci_pipeline, project: group_project) }
+        let_it_be(:group_vulnerability) do
+          create(:vulnerability, :with_findings, :detected, project: group_project)
+        end
+
+        let(:vulnerability_ids) { [group_vulnerability.id] }
+
+        subject(:service) { described_class.new(group_pipeline, vulnerability_ids, budget) }
+
+        before_all do
+          create(:security_orchestration_policy_configuration, :namespace, namespace: parent_group)
+        end
+
+        it 'logs that policy evaluation was skipped' do
+          expect(Gitlab::AppJsonLogger).to receive(:info).with(
+            hash_including(
+              'gl_project_id' => group_project.id,
+              'message' => 'Skipping vulnerability management policy evaluation: no linked policy'
+            )
+          )
+
+          service.execute
+        end
       end
     end
 

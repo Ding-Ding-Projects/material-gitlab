@@ -2,7 +2,7 @@ import CiCatalogBadge from './ci_catalog_badge.vue';
 
 export default {
   component: CiCatalogBadge,
-  title: 'vue_shared/projects_list/ci-catalog-badge',
+  title: 'vue_shared/components/projects_list/ci_catalog_badge',
   argTypes: {
     isPublished: {
       control: 'boolean',

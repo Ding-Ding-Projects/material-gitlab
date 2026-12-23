@@ -3,8 +3,6 @@
 module Iterations
   module Cadences
     class DestroyService
-      include Gitlab::Allowable
-
       def initialize(iteration_cadence, user)
         @iteration_cadence = iteration_cadence
         @group = iteration_cadence.group
@@ -13,7 +11,9 @@ module Iterations
 
       def execute
         response_payload = { group: @group }
-        return ::ServiceResponse.error(message: _('Operation not allowed'), payload: response_payload, http_status: 403) unless can_destroy_iteration_cadence?
+        unless can_destroy_iteration_cadence?
+          return ::ServiceResponse.error(message: _('Operation not allowed'), payload: response_payload, http_status: 403)
+        end
 
         if destroy_and_remove_references
           ::ServiceResponse.success(payload: response_payload.merge(iteration_cadence: iteration_cadence))
@@ -28,7 +28,7 @@ module Iterations
 
       def can_destroy_iteration_cadence?
         group.licensed_feature_available?(:iterations) &&
-          can?(current_user, :admin_iteration_cadence, iteration_cadence)
+          Ability.allowed?(current_user, :admin_iteration_cadence, iteration_cadence)
       end
 
       def destroy_and_remove_references

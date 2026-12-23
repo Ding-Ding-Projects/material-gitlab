@@ -98,6 +98,10 @@ describe('BulkAttributesUpdateDrawer', () => {
       expect(findForm().exists()).toBe(true);
       expect(findSkeleton().exists()).toBe(false);
     });
+
+    it('passes h4 as the form heading tag', () => {
+      expect(findForm().props('headingTag')).toBe('h4');
+    });
   });
 
   describe('actions', () => {
@@ -161,8 +165,10 @@ describe('BulkAttributesUpdateDrawer', () => {
       expect(findCancelButton().exists()).toBe(true);
     });
 
-    it('disables Save button when no changes are made', () => {
-      expect(findSubmitButton().props('disabled')).toBe(true);
+    describe('when no changes are made', () => {
+      it('disables Save button', () => {
+        expect(findSubmitButton().props('disabled')).toBe(true);
+      });
     });
 
     it('enables Save button once form is valid', async () => {
@@ -174,9 +180,14 @@ describe('BulkAttributesUpdateDrawer', () => {
       expect(findSubmitButton().props('disabled')).toBe(false);
     });
 
-    it('closes drawer when Cancel button is clicked', async () => {
-      await findCancelButton().vm.$emit('click');
-      expect(findDrawer().props('open')).toBe(false);
+    describe('when Cancel button is clicked', () => {
+      beforeEach(async () => {
+        await findCancelButton().vm.$emit('click');
+      });
+
+      it('closes drawer', () => {
+        expect(findDrawer().props('open')).toBe(false);
+      });
     });
   });
 });

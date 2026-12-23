@@ -5,17 +5,12 @@ require 'spec_helper'
 RSpec.describe ResourceAccessTokens::CreateService, feature_category: :system_access do
   subject { described_class.new(user, resource, params).execute }
 
-  # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-  # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-  # subject, or an in-memory mutation that survives reload/refind). Do not
-  # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-  # (see gitlab-org/gitlab#602925).
-  let_it_be(:organization, freeze: false) { create(:organization) }
-  let_it_be(:user, freeze: false) { create(:user, organization: organization) }
-  let_it_be(:project, freeze: false) { create(:project, :private, organization: organization) }
-  let_it_be(:group, freeze: false) { create(:group, :private, organization: organization) }
+  let_it_be(:organization) { create(:organization) }
+  let_it_be_with_reload(:user) { create(:user, organization: organization) }
+  let_it_be(:project) { create(:project, :private, organization: organization) }
+  let_it_be(:group) { create(:group, :private, organization: organization) }
 
-  let(:params) { { expires_at: Date.today + 1.month } }
+  let(:params) { { expires_at: Date.current + 1.month } }
   let(:max_pat_access_token_lifetime) do
     PersonalAccessToken::MAX_PERSONAL_ACCESS_TOKEN_LIFETIME_IN_DAYS.days.from_now.to_date.freeze
   end
@@ -26,12 +21,7 @@ RSpec.describe ResourceAccessTokens::CreateService, feature_category: :system_ac
 
   describe '#execute' do
     shared_examples 'token creation fails' do
-      # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-      # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-      # subject, or an in-memory mutation that survives reload/refind). Do not
-      # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-      # (see gitlab-org/gitlab#602925).
-      let_it_be(:resource, freeze: false) { create(:project, organization: organization) }
+      let_it_be(:resource) { create(:project, organization: organization) }
 
       it 'does not add the project bot as a member' do
         expect { subject }.not_to change { resource.members.count }
@@ -117,7 +107,7 @@ RSpec.describe ResourceAccessTokens::CreateService, feature_category: :system_ac
         end
 
         context 'when user provides name' do
-          let(:params) { { name: 'Random bot', expires_at: Date.today + 1.month } }
+          let(:params) { { name: 'Random bot', expires_at: Date.current + 1.month } }
 
           it 'overrides the default name value' do
             response = subject
@@ -136,7 +126,7 @@ RSpec.describe ResourceAccessTokens::CreateService, feature_category: :system_ac
         end
 
         context 'when description is passed' do
-          let(:params) { { description: 'Test token', expires_at: Date.today + 1.month } }
+          let(:params) { { description: 'Test token', expires_at: Date.current + 1.month } }
 
           it 'set the description value' do
             expect(subject.payload[:access_token].description).to eq("Test token")
@@ -183,13 +173,13 @@ RSpec.describe ResourceAccessTokens::CreateService, feature_category: :system_ac
         end
 
         context 'when user specifies an access level' do
-          let(:params) { { access_level: Gitlab::Access::DEVELOPER, expires_at: Date.today + 1.month } }
+          let(:params) { { access_level: Gitlab::Access::DEVELOPER, expires_at: Date.current + 1.month } }
 
           it_behaves_like 'bot with access level'
         end
 
         context 'with DEVELOPER access_level, in string format' do
-          let(:params) { { access_level: Gitlab::Access::DEVELOPER.to_s, expires_at: Date.today + 1.month } }
+          let(:params) { { access_level: Gitlab::Access::DEVELOPER.to_s, expires_at: Date.current + 1.month } }
 
           it_behaves_like 'bot with access level'
         end
@@ -218,7 +208,7 @@ RSpec.describe ResourceAccessTokens::CreateService, feature_category: :system_ac
         end
 
         context 'when user provides scope explicitly' do
-          let(:params) { { scopes: Gitlab::Auth::REPOSITORY_SCOPES, expires_at: Date.today + 1.month } }
+          let(:params) { { scopes: Gitlab::Auth::REPOSITORY_SCOPES, expires_at: Date.current + 1.month } }
 
           it 'overrides the default scope value' do
             response = subject
@@ -302,7 +292,7 @@ RSpec.describe ResourceAccessTokens::CreateService, feature_category: :system_ac
           end
 
           context 'when user provides expiration value' do
-            let(:params) { { expires_at: Date.today + 1.month } }
+            let(:params) { { expires_at: Date.current + 1.month } }
 
             it 'overrides the default expiration value' do
               response = subject
@@ -340,7 +330,7 @@ RSpec.describe ResourceAccessTokens::CreateService, feature_category: :system_ac
 
         context 'when invalid scope is passed' do
           let(:error_message) { 'Scopes can only contain available scopes' }
-          let(:params) { { scopes: [:invalid_scope], expires_at: Date.today + 1.month } }
+          let(:params) { { scopes: [:invalid_scope], expires_at: Date.current + 1.month } }
 
           it_behaves_like 'token creation fails'
           it_behaves_like 'correct error message'
@@ -362,7 +352,7 @@ RSpec.describe ResourceAccessTokens::CreateService, feature_category: :system_ac
         end
 
         context 'with MAINTAINER access_level, in integer format' do
-          let(:params) { { access_level: Gitlab::Access::MAINTAINER, expires_at: Date.today + 1.month } }
+          let(:params) { { access_level: Gitlab::Access::MAINTAINER, expires_at: Date.current + 1.month } }
 
           it_behaves_like 'token creation fails'
           it_behaves_like 'correct error message'
@@ -370,7 +360,7 @@ RSpec.describe ResourceAccessTokens::CreateService, feature_category: :system_ac
         end
 
         context 'with MAINTAINER access_level, in string format' do
-          let(:params) { { access_level: Gitlab::Access::MAINTAINER.to_s, expires_at: Date.today + 1.month } }
+          let(:params) { { access_level: Gitlab::Access::MAINTAINER.to_s, expires_at: Date.current + 1.month } }
 
           it_behaves_like 'token creation fails'
           it_behaves_like 'correct error message'
@@ -395,12 +385,8 @@ RSpec.describe ResourceAccessTokens::CreateService, feature_category: :system_ac
     end
 
     context 'when resource is a project' do
-      # `freeze: false` is kept here because this `let_it_be` subject is not an
-      # ActiveRecord record, so freezing gives no cross-example isolation benefit
-      # and `let_it_be_with_reload`/`refind` are no-ops on it. Keep as-is (see
-      # gitlab-org/gitlab#602925).
-      let_it_be(:resource_type, freeze: false) { 'project' }
-      let_it_be(:resource, freeze: false) { project }
+      let_it_be(:resource_type) { 'project' }
+      let_it_be(:resource) { project }
 
       it_behaves_like 'when user does not have permission to create a resource bot'
 
@@ -421,7 +407,7 @@ RSpec.describe ResourceAccessTokens::CreateService, feature_category: :system_ac
         end
 
         context 'when user specifies an access level of OWNER for the bot' do
-          let(:params) { { access_level: Gitlab::Access::OWNER, expires_at: Date.today + 1.month } }
+          let(:params) { { access_level: Gitlab::Access::OWNER, expires_at: Date.current + 1.month } }
 
           context 'when the executor is a MAINTAINER' do
             let(:error_message) { 'Access level of the token contains permissions not held by the creating user' }
@@ -433,7 +419,7 @@ RSpec.describe ResourceAccessTokens::CreateService, feature_category: :system_ac
 
             context 'with OWNER access_level, in string format' do
               let(:error_message) { 'Access level of the token contains permissions not held by the creating user' }
-              let(:params) { { access_level: Gitlab::Access::OWNER.to_s, expires_at: Date.today + 1.month } }
+              let(:params) { { access_level: Gitlab::Access::OWNER.to_s, expires_at: Date.current + 1.month } }
 
               it_behaves_like 'token creation fails'
               it_behaves_like 'correct error message'
@@ -441,7 +427,7 @@ RSpec.describe ResourceAccessTokens::CreateService, feature_category: :system_ac
           end
 
           context 'when the executor is an OWNER' do
-            let_it_be(:user, freeze: false) { project.first_owner }
+            let_it_be(:user) { project.first_owner }
 
             it 'adds the bot user with the specified access level in the resource' do
               response = subject
@@ -457,8 +443,8 @@ RSpec.describe ResourceAccessTokens::CreateService, feature_category: :system_ac
     end
 
     context 'when resource is a group' do
-      let_it_be(:resource_type, freeze: false) { 'group' }
-      let_it_be(:resource, freeze: false) { group }
+      let_it_be(:resource_type) { 'group' }
+      let_it_be(:resource) { group }
 
       it_behaves_like 'when user does not have permission to create a resource bot'
 
@@ -470,7 +456,7 @@ RSpec.describe ResourceAccessTokens::CreateService, feature_category: :system_ac
         it_behaves_like 'allows creation of bot with valid params'
 
         context 'when user specifies an access level of OWNER for the bot' do
-          let(:params) { { access_level: Gitlab::Access::OWNER, expires_at: Date.today + 1.month } }
+          let(:params) { { access_level: Gitlab::Access::OWNER, expires_at: Date.current + 1.month } }
 
           it 'adds the bot user with the specified access level in the resource' do
             response = subject
@@ -484,15 +470,10 @@ RSpec.describe ResourceAccessTokens::CreateService, feature_category: :system_ac
     end
 
     context 'when resource is a sub-group' do
-      let_it_be(:resource_type, freeze: false) { 'group' }
-      # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-      # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-      # subject, or an in-memory mutation that survives reload/refind). Do not
-      # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-      # (see gitlab-org/gitlab#602925).
-      let_it_be(:parent_group, freeze: false) { create(:group, :private, organization: organization) }
-      let_it_be(:child_group, freeze: false) { create(:group, :private, organization: organization, parent: parent_group) }
-      let_it_be(:resource, freeze: false) { child_group }
+      let_it_be(:resource_type) { 'group' }
+      let_it_be(:parent_group) { create(:group, :private, organization: organization) }
+      let_it_be(:child_group) { create(:group, :private, organization: organization, parent: parent_group) }
+      let_it_be(:resource) { child_group }
 
       it_behaves_like 'when user does not have permission to create a resource bot'
 
@@ -506,16 +487,11 @@ RSpec.describe ResourceAccessTokens::CreateService, feature_category: :system_ac
     end
 
     context 'when resource is a project inside a sub-group' do
-      let_it_be(:resource_type, freeze: false) { 'project' }
-      let_it_be(:parent_group, freeze: false) { create(:group, :private, organization: organization) }
-      let_it_be(:child_group, freeze: false) { create(:group, :private, organization: organization, parent: parent_group) }
-      # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-      # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-      # subject, or an in-memory mutation that survives reload/refind). Do not
-      # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-      # (see gitlab-org/gitlab#602925).
-      let_it_be(:child_project, freeze: false) { create(:project, :private, organization: organization, namespace: child_group) }
-      let_it_be(:resource, freeze: false) { child_project }
+      let_it_be(:resource_type) { 'project' }
+      let_it_be(:parent_group) { create(:group, :private, organization: organization) }
+      let_it_be(:child_group) { create(:group, :private, organization: organization, parent: parent_group) }
+      let_it_be(:child_project) { create(:project, :private, organization: organization, namespace: child_group) }
+      let_it_be(:resource) { child_project }
 
       it_behaves_like 'when user does not have permission to create a resource bot'
 

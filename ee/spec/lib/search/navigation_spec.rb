@@ -19,6 +19,46 @@ RSpec.describe Search::Navigation, feature_category: :global_search do
 
     subject(:tabs) { search_navigation.tabs }
 
+    context 'for groups tab' do
+      let(:project) { nil }
+      let(:group) { group_double }
+
+      def stub_backfill_migration(finished:)
+        allow(::Elastic::DataMigrationService)
+          .to receive(:migration_has_finished?).with(:backfill_groups_to_elasticsearch).and_return(finished)
+      end
+
+      context 'when advanced search is enabled' do
+        before do
+          stub_ee_application_setting(elasticsearch_search: true)
+        end
+
+        it 'shows the tab when the backfill migration has finished' do
+          stub_backfill_migration(finished: true)
+
+          expect(tabs[:groups][:condition]).to be(true)
+        end
+
+        it 'hides the tab when the backfill migration has not finished' do
+          stub_backfill_migration(finished: false)
+
+          expect(tabs[:groups][:condition]).to be(false)
+        end
+      end
+
+      context 'when advanced search is disabled' do
+        before do
+          stub_ee_application_setting(elasticsearch_search: false)
+        end
+
+        it 'shows the tab without requiring the backfill migration' do
+          stub_backfill_migration(finished: false)
+
+          expect(tabs[:groups][:condition]).to be(true)
+        end
+      end
+    end
+
     context 'for commits tab' do
       context 'when project search' do
         let(:project) { project_double }

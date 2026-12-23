@@ -39,7 +39,7 @@ RSpec.describe Sbom::Ingestion::IngestReportSliceService, feature_category: :dep
 
       expect(tasks).to all(receive(:execute).with(pipeline, occurrence_maps).ordered)
       expect(::Sbom::Ingestion::TrackOccurrenceRefsEsService).to receive(:execute)
-        .with(pipeline.project, occurrence_maps).ordered
+        .with(occurrence_maps).ordered
 
       result = execute
       all_occurrence_ids = result[:occurrence_ids]

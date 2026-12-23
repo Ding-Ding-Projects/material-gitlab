@@ -12,7 +12,7 @@ RSpec.describe SystemCheck::App::TableTruncateCheck, feature_category: :cell do
     describe '#skip?' do
       subject { described_class.new.skip? }
 
-      it { is_expected.to eq(true) }
+      it { is_expected.to be(true) }
     end
   end
 
@@ -26,7 +26,8 @@ RSpec.describe SystemCheck::App::TableTruncateCheck, feature_category: :cell do
       instance_count = [
         database_exists?(:main),
         database_exists?(:ci),
-        database_exists?(:sec)
+        database_exists?(:sec),
+        Gitlab::Database.has_config?(:pm)
       ].count(&:itself)
 
       allow_next_instances_of(Gitlab::Database::TablesTruncate, instance_count) do |instance|
@@ -37,7 +38,7 @@ RSpec.describe SystemCheck::App::TableTruncateCheck, feature_category: :cell do
     describe '#skip?' do
       subject { described_class.new.skip? }
 
-      it { is_expected.to eq(false) }
+      it { is_expected.to be(false) }
     end
 
     describe '#check?' do
@@ -46,13 +47,13 @@ RSpec.describe SystemCheck::App::TableTruncateCheck, feature_category: :cell do
       context 'when TableTruncate returns false' do
         let(:needs_truncation) { false }
 
-        it { is_expected.to eq(true) }
+        it { is_expected.to be(true) }
       end
 
       context 'when TableTruncate returns true' do
         let(:needs_truncation) { true }
 
-        it { is_expected.to eq(false) }
+        it { is_expected.to be(false) }
       end
     end
 
@@ -69,6 +70,10 @@ RSpec.describe SystemCheck::App::TableTruncateCheck, feature_category: :cell do
       it 'outputs error information' do
         truncate_tasks = %r{gitlab:db:truncate_legacy_tables:main\sgitlab:db:truncate_legacy_tables:ci\s+}
         truncate_tasks = %r{#{truncate_tasks}gitlab:db:truncate_legacy_tables:sec\s+} if database_exists?(:sec)
+
+        if Gitlab::Database.has_config?(:pm)
+          truncate_tasks = %r{#{truncate_tasks}gitlab:db:truncate_legacy_tables:pm\s+}
+        end
 
         expected = %r{
           Try\sfixing\sit:\s+

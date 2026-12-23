@@ -2,7 +2,7 @@ import ListItemDescription from '~/vue_shared/components/resource_lists/list_ite
 
 export default {
   component: ListItemDescription,
-  title: 'vue_shared/resource_lists/list_item_description',
+  title: 'vue_shared/components/resource_lists/list_item_description',
   argTypes: {
     resource: {
       control: { type: 'object' },

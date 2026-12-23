@@ -14,6 +14,13 @@ module EE
         )
       end
 
+      override :codes
+      def codes
+        super
+
+        ::Users::TwoFactorRecoveryCodesAuditor.new(current_user, source: :web).execute
+      end
+
       override :notify_on_success
       def notify_on_success(type, options = {})
         log_audit_event(type, options)

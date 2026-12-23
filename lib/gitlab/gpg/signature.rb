@@ -74,9 +74,11 @@ module Gitlab
       strong_memoize_attr :keychain_attributes
 
       def gpg_signatures
+        return [] unless binary_signature
+
         signatures = []
 
-        GPGME::Crypto.new.verify(signature_text, signed_text: signed_text) do |verified_signature|
+        GPGME::Crypto.new.verify(binary_signature, signed_text: signed_text) do |verified_signature|
           signatures << verified_signature
         end
 
@@ -84,6 +86,11 @@ module Gitlab
       rescue GPGME::Error
         []
       end
+
+      def binary_signature
+        PacketGuard.dearmor_signature(signature_text)
+      end
+      strong_memoize_attr :binary_signature
 
       def calculate_verification_status(signatures, key)
         return :verified_system if verified_by_gitlab?

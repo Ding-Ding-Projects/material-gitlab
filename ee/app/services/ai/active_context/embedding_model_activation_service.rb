@@ -5,15 +5,14 @@ module Ai
     class EmbeddingModelActivationService
       include Gitlab::Utils::StrongMemoize
 
-      Error = Class.new(StandardError)
-      InvalidError = Class.new(Error)
-      UpdateFailed = Class.new(Error)
+      BatchSizeOnlyUpdateError = Class.new(ServiceErrors::InvalidError)
 
-      def initialize(
+      def initialize( # rubocop: disable Metrics/ParameterLists -- TODO: https://gitlab.com/gitlab-org/gitlab/-/work_items/611754
         collection_class:,
         model_ref:,
         dimensions:,
         model_type: nil,
+        embeddings_request_batch_size: nil,
         chunk_strategy: nil,
         chunk_strategy_size: nil,
         skip_embeddings_request_test: false,
@@ -23,6 +22,7 @@ module Ai
         @model_ref = model_ref
         @dimensions = dimensions
         @model_type = model_type
+        @embeddings_request_batch_size = embeddings_request_batch_size
         @chunk_strategy = chunk_strategy
         @chunk_strategy_size = chunk_strategy_size
         @skip_embeddings_request_test = skip_embeddings_request_test
@@ -40,21 +40,42 @@ module Ai
         end
       rescue ActiveRecord::RecordInvalid => e
         error_message_details = [e.record&.class, e.message].compact
-        raise UpdateFailed, error_message_details.join(" - ")
+        raise ServiceErrors::UpdateFailed, error_message_details.join(" - ")
       end
 
       private
 
-      attr_reader :collection_class, :model_ref, :dimensions, :model_type, :chunk_strategy,
-        :chunk_strategy_size, :skip_embeddings_request_test, :user
+      attr_reader :collection_class,
+        :model_ref, :dimensions, :model_type, :embeddings_request_batch_size,
+        :chunk_strategy, :chunk_strategy_size,
+        :skip_embeddings_request_test, :user
 
       def pre_flight_checks!
         validate_by_model_selection_mode!
 
-        raise InvalidError, "next_indexing_embedding_model is already set" if next_indexing_embedding_model.present?
-        raise InvalidError, "the given model metadata is the same as the current model" unless has_changes?
+        if next_indexing_embedding_model.present?
+          raise(
+            ServiceErrors::InvalidError,
+            "next_indexing_embedding_model is already set"
+          )
+        end
+
+        unless embedding_model_changed?
+          if embeddings_request_batch_size_changed?
+            raise(
+              BatchSizeOnlyUpdateError,
+              "you cannot update the batch size only"
+            )
+          end
+
+          raise(
+            ServiceErrors::InvalidError,
+            "the given model metadata is the same as the current model"
+          )
+        end
 
         validate_model_type!
+        ensure_embeddings_request_batch_size_within_limit!
         validate_feature_settings_sync!
       end
 
@@ -63,21 +84,38 @@ module Ai
 
         if Ai::ActiveContext::Embedding.self_hosted?(model_type)
           raise(
-            InvalidError,
+            ServiceErrors::InvalidError,
             "Self-hosted embedding model with ID '#{model_ref}' cannot be found, " \
               "please ensure it is an existing embedding model and " \
               "turn on self-hosted beta models and features"
           )
         end
 
-        raise InvalidError, "the given model '#{model_ref}' is not offered by GitLab"
+        raise ServiceErrors::InvalidError, "the given model '#{model_ref}' is not offered by GitLab"
       end
 
-      def has_changes?
+      def ensure_embeddings_request_batch_size_within_limit!
+        return unless embeddings_request_batch_size
+
+        Ai::ActiveContext::Embedding.ensure_embeddings_request_batch_size_within_limit!(
+          embeddings_request_batch_size,
+          model_type: model_type,
+          model_ref: model_ref
+        )
+      rescue Ai::ActiveContext::Embedding::BatchSizeError => e
+        raise ServiceErrors::InvalidError, e.message
+      end
+
+      def embedding_model_changed?
         current_indexing_embedding_model.nil? ||
           model_type&.to_sym != current_indexing_embedding_model[:model_type]&.to_sym ||
           model_ref.to_s != current_indexing_embedding_model[:model_ref].to_s ||
           dimensions.to_i != current_indexing_embedding_model[:dimensions].to_i
+      end
+
+      def embeddings_request_batch_size_changed?
+        embeddings_request_batch_size&.to_i !=
+          current_indexing_embedding_model&.fetch(:embeddings_request_batch_size, nil)&.to_i
       end
 
       def should_sync_feature_settings?
@@ -88,11 +126,11 @@ module Ai
       def validate_by_model_selection_mode!
         if Ai::ActiveContext.gitlab_selects_embedding_model?
           if Ai::ActiveContext::Embedding.self_hosted?(model_type)
-            raise InvalidError, "model_type 'self_hosted' is not supported in the instance"
+            raise ServiceErrors::InvalidError, "model_type 'self_hosted' is not supported in the instance"
           end
         else
-          raise InvalidError, "user is required for user model selection" if user.blank?
-          raise InvalidError, "model_type is required for user model selection" if model_type.blank?
+          raise ServiceErrors::InvalidError, "user is required for user model selection" if user.blank?
+          raise ServiceErrors::InvalidError, "model_type is required for user model selection" if model_type.blank?
         end
       end
 
@@ -101,7 +139,7 @@ module Ai
         return if Ai::ActiveContext::Embedding.feature_setting_allowed?(collection_name)
 
         raise(
-          InvalidError,
+          ServiceErrors::InvalidError,
           'this AI feature is in BETA, please turn on self-hosted beta models and features'
         )
       end
@@ -113,12 +151,13 @@ module Ai
           collection_class: collection_class,
           model_ref: model_ref,
           dimensions: dimensions,
-          model_type: model_type
+          model_type: model_type,
+          user: user
         ).execute
 
         return if validation_result.success?
 
-        raise InvalidError, "test embeddings request failed: #{validation_result.message}"
+        raise ServiceErrors::InvalidError, "test embeddings request failed: #{validation_result.message}"
       end
 
       def update_chunk_strategy
@@ -130,7 +169,7 @@ module Ai
         )
 
       rescue Ai::ActiveContext::Collection::ChunkStrategyLocked => e
-        raise UpdateFailed, e.message
+        raise ServiceErrors::UpdateFailed, e.message
       end
 
       def build_task_chain
@@ -212,7 +251,7 @@ module Ai
 
       def collection_record
         record = collection_class.collection_record
-        raise InvalidError, "collection_record not found" if record.blank?
+        raise ServiceErrors::InvalidError, "collection_record not found" if record.blank?
 
         record
       end
@@ -246,7 +285,8 @@ module Ai
           'model_type' => model_type,
           'model_ref' => model_ref,
           'field' => new_field_name,
-          'dimensions' => dimensions
+          'dimensions' => dimensions,
+          'embeddings_request_batch_size' => embeddings_request_batch_size
         }
       end
       strong_memoize_attr :metadata

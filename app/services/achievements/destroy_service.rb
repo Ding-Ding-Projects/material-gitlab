@@ -12,18 +12,25 @@ module Achievements
     def execute
       return error_no_permissions unless allowed?
 
-      achievement.delete
-      ServiceResponse.success(payload: achievement)
+      if achievement.destroy
+        ServiceResponse.success(payload: achievement)
+      else
+        error_deleting
+      end
     end
 
     private
 
     def allowed?
-      current_user&.can?(:admin_achievement, achievement)
+      Ability.allowed?(current_user, :delete_achievement, achievement)
     end
 
     def error_no_permissions
       error('You have insufficient permissions to delete this achievement')
+    end
+
+    def error_deleting
+      error(achievement.errors.full_messages.presence || 'Failed to delete achievement')
     end
 
     def error(message)

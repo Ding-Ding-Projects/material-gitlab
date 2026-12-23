@@ -4,6 +4,7 @@ module Geo
   class DesignManagementActionUploadRegistry < Geo::BaseRegistry
     include ::Geo::ReplicableRegistry
     include ::Geo::VerifiableRegistry
+    include ::Geo::PartitionUploadRegistry
 
     belongs_to :design_management_action_upload, class_name: 'Geo::DesignManagementActionUpload'
 

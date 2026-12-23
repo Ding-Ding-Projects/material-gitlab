@@ -21,7 +21,7 @@ export default {
       required: false,
       default: '',
     },
-    projectUrl: {
+    projectPath: {
       type: String,
       required: false,
       default: '#',
@@ -54,7 +54,7 @@ export default {
   <span>
     <gl-sprintf :message="publishedMessage">
       <template v-if="projectName" #projectName>
-        <gl-link class="gl-underline" :href="projectUrl">{{ projectName }}</gl-link>
+        <gl-link class="gl-underline" :href="projectPath">{{ projectName }}</gl-link>
       </template>
       <template #date>
         <time-ago-tooltip :time="publishDate" />

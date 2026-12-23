@@ -50,14 +50,17 @@ module Banzai
         # have `gfm` and `gfm-project_member` class names attached for styling.
         #
         # Returns nil if no replacements were made.
-        def object_link_filter(text, pattern, link_content_html: nil, link_reference: false)
+        def object_link_filter(text, pattern, link_content_html: nil)
           references_in(text, pattern) do |match_text, username|
             cached_call(:banzai_url_for_object, link_content_html ? nil : match_text, path: [User, username]) do
               # order is important: per-organization usernames should be checked before global namespace
-              if org_user_detail = org_user_details[username.downcase]
+              org_user_detail = org_user_details[username.downcase]
+
+              if org_user_detail
                 link_to_org_user_detail(org_user_detail, match_text:, link_content_html:)
-              elsif namespace = namespaces[username.downcase]
-                link_to_namespace(namespace, match_text:, link_content_html:)
+              else
+                namespace = namespaces[username.downcase]
+                link_to_namespace(namespace, match_text:, link_content_html:) if namespace
               end
             end
           end
@@ -69,21 +72,21 @@ module Banzai
         # The keys of this Hash are the namespace paths, the values the
         # corresponding Namespace objects.
         def namespaces
-          Namespace.preload(:owner, :route)
-                   .where_full_path_in(usernames)
-                   .index_by(&:full_path)
-                   .transform_keys(&:downcase)
+          reference_resolver.namespaces
+                            .preload(:owner, :route)
+                            .where_full_path_in(usernames)
+                            .index_by(&:full_path)
+                            .transform_keys(&:downcase)
         end
         strong_memoize_attr :namespaces
 
         # check for users that have an aliased name within an organization,
         # for example the bot users created by Users::Internal
         def org_user_details
-          Organizations::OrganizationUserDetail.for_references
-                                               .in_organization(organization)
-                                               .with_usernames(usernames)
-                                               .index_by(&:username)
-                                               .transform_keys(&:downcase)
+          reference_resolver.organization_user_details
+                            .with_usernames(usernames)
+                            .index_by(&:username)
+                            .transform_keys(&:downcase)
         end
         strong_memoize_attr :org_user_details
 
@@ -158,13 +161,6 @@ module Banzai
             **data
           }) << link_content_html << "</a>"
         end
-
-        def organization
-          parent&.organization ||
-            author&.organizations&.first ||
-            Organizations::Organization.first
-        end
-        strong_memoize_attr :organization
 
         def parent
           project || group

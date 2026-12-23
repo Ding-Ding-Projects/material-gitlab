@@ -1,110 +1,13 @@
 import {
-  formatEpic,
-  formatListEpics,
-  formatEpicListsPageInfo,
   transformBoardConfig,
   formatIssueInput,
-  formatEpicInput,
+  formatListIssuesForLanes,
 } from 'ee/boards/boards_util';
 import { IterationIDs } from 'ee/boards/constants';
+import { ListType } from '~/boards/constants';
 import setWindowLocation from 'helpers/set_window_location_helper';
-import { mockLabel } from './mock_data';
 
 const listId = 'gid://gitlab/Boards::EpicList/3';
-const epicId = 'gid://gitlab/Epic/1';
-
-describe('formatEpic', () => {
-  it('formats raw epic object for state', () => {
-    const labels = [
-      {
-        id: 1,
-        title: 'bug',
-      },
-    ];
-
-    const rawEpic = {
-      id: epicId,
-      title: 'Foo',
-      labels: {
-        nodes: labels,
-      },
-    };
-
-    expect(formatEpic(rawEpic)).toEqual({
-      ...rawEpic,
-      labels,
-      // Until we add support for assignees within Epics,
-      // we need to pass it as an empty array.
-      assignees: [],
-    });
-  });
-});
-
-describe('formatListEpics', () => {
-  it('formats raw response from list epics for state', () => {
-    const rawEpicsInLists = {
-      nodes: [
-        {
-          id: 'gid://gitlab/Boards::EpicList/3',
-          epicsCount: 1,
-          epics: {
-            nodes: [
-              {
-                title: 'epic title',
-                id: epicId,
-                labels: {
-                  nodes: [mockLabel],
-                },
-              },
-            ],
-          },
-        },
-      ],
-    };
-
-    const result = formatListEpics(rawEpicsInLists);
-
-    expect(result).toEqual({
-      boardItems: {
-        [epicId]: {
-          assignees: [],
-          id: epicId,
-          labels: [mockLabel],
-          title: 'epic title',
-        },
-      },
-      listData: { [listId]: [epicId] },
-      listItemsCount: 1,
-    });
-  });
-});
-
-describe('formatEpicListsPageInfo', () => {
-  it('formats raw pageInfo response from epics for state', () => {
-    const rawEpicsInListsPageInfo = {
-      nodes: [
-        {
-          id: listId,
-          epics: {
-            pageInfo: {
-              endCursor: 'MjA',
-              hasNextPage: true,
-            },
-          },
-        },
-      ],
-    };
-
-    const result = formatEpicListsPageInfo(rawEpicsInListsPageInfo);
-
-    expect(result).toEqual({
-      [listId]: {
-        endCursor: 'MjA',
-        hasNextPage: true,
-      },
-    });
-  });
-});
 
 describe('formatIssueInput', () => {
   const issueInput = {
@@ -121,17 +24,23 @@ describe('formatIssueInput', () => {
     milestoneId: undefined,
   };
 
-  it('adds iterationWildcardId to when current iteration selected', () => {
-    const boardConfig = {
-      iterationId: IterationIDs.CURRENT,
-    };
+  describe('when current iteration is selected', () => {
+    let result;
 
-    const result = formatIssueInput(issueInput, boardConfig);
+    beforeEach(() => {
+      const boardConfig = {
+        iterationId: IterationIDs.CURRENT,
+      };
 
-    expect(result).toEqual({
-      ...expected,
-      iterationWildcardId: 'CURRENT',
-      iterationCadenceId: null,
+      result = formatIssueInput(issueInput, boardConfig);
+    });
+
+    it('adds iterationWildcardId', () => {
+      expect(result).toEqual({
+        ...expected,
+        iterationWildcardId: 'CURRENT',
+        iterationCadenceId: null,
+      });
     });
   });
 
@@ -181,52 +90,51 @@ describe('transformBoardConfig', () => {
     );
   });
 
-  it('adds iteration_cadence_id when iteration param is any', () => {
-    const boardConfigWithCadence = {
-      iterationId: IterationIDs.ANY,
-      iterationCadenceId: 'gid://gitlab/Iteration::Cadence/1',
-    };
+  describe('when iteration param is any', () => {
+    let result;
 
-    const result = transformBoardConfig(boardConfigWithCadence);
+    beforeEach(() => {
+      const boardConfigWithCadence = {
+        iterationId: IterationIDs.ANY,
+        iterationCadenceId: 'gid://gitlab/Iteration::Cadence/1',
+      };
+      result = transformBoardConfig(boardConfigWithCadence);
+    });
 
-    expect(result).toBe('iteration_id=Any&iteration_cadence_id=1');
+    it('adds iteration_cadence_id', () => {
+      expect(result).toBe('iteration_id=Any&iteration_cadence_id=1');
+    });
   });
 
-  it('adds iteration_cadence_id when iteration param is current', () => {
-    const boardConfigWithCadence = {
-      iterationId: IterationIDs.CURRENT,
-      iterationCadenceId: 'gid://gitlab/Iteration::Cadence/1',
-    };
+  describe('when iteration param is current', () => {
+    let result;
 
-    const result = transformBoardConfig(boardConfigWithCadence);
+    beforeEach(() => {
+      const boardConfigWithCadence = {
+        iterationId: IterationIDs.CURRENT,
+        iterationCadenceId: 'gid://gitlab/Iteration::Cadence/1',
+      };
+      result = transformBoardConfig(boardConfigWithCadence);
+    });
 
-    expect(result).toBe('iteration_id=Current&iteration_cadence_id=1');
+    it('adds iteration_cadence_id', () => {
+      expect(result).toBe('iteration_id=Current&iteration_cadence_id=1');
+    });
   });
 });
 
-describe('formatEpicInput', () => {
-  const epicInput = {
-    groupPath: 'gitlab-org',
-    id: 'gid://gitlab/Epic/11',
-    title: 'Epic',
-    labelIds: [6],
-  };
-  const expected = {
-    groupPath: 'gitlab-org',
-    id: 'gid://gitlab/Epic/11',
-    title: 'Epic',
-  };
+describe('formatListIssuesForLanes', () => {
+  it('keeps the server order of each list, including issues without a position', () => {
+    const issues = [
+      { id: 'gid://gitlab/Issue/1', relativePosition: 20 },
+      { id: 'gid://gitlab/Issue/2', relativePosition: null },
+      { id: 'gid://gitlab/Issue/3', relativePosition: 10 },
+    ];
 
-  const boardConfig = {
-    labelIds: ['gid://gitlab/GroupLabel/5'],
-  };
-
-  it('adds labelsIds to input', () => {
-    const result = formatEpicInput(epicInput, boardConfig);
-
-    expect(result).toEqual({
-      addLabelIds: [6, 5],
-      ...expected,
-    });
+    expect(
+      formatListIssuesForLanes([
+        { id: listId, listType: ListType.label, issues: { nodes: issues } },
+      ]),
+    ).toEqual({ [listId]: issues });
   });
 });

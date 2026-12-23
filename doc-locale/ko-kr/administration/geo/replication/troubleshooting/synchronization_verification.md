@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Geo
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Geo 동기화 및 검증 오류 문제 해결
 description: "Geo 동기화 및 검증 실패를 문제 해결하고, 수동 재시도 절차, 대량 작업, 오류 진단 및 데이터 일관성 복원을 다룹니다."
 ---

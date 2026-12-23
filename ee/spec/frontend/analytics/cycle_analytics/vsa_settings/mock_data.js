@@ -1,10 +1,5 @@
 import { groupLabels } from '../mock_data';
 
-export const MERGE_REQUEST_CREATED = 'merge_request_created';
-export const ISSUE_CREATED = 'issue_created';
-export const MERGE_REQUEST_CLOSED = 'merge_request_closed';
-export const ISSUE_CLOSED = 'issue_closed';
-
 export const emptyState = {
   id: null,
   name: null,
@@ -140,7 +135,7 @@ export const mockValueStream = {
   __typename: 'ValueStream',
 };
 
-export const createMockValueStreamResponse = (valueStream) => ({
+const createMockValueStreamResponse = (valueStream) => ({
   data: {
     group: {
       id: 'gid://gitlab/Group/1',

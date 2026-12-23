@@ -34,7 +34,6 @@ module Gitlab
         ci_component_usages_in_projects
         redirect_sign_in_when_login_not_found
         deduplicate_ci_tags
-        targeted_messages
         instance_push_limit
         hide_project_instance_tab
         cloud_connector_self_signed_tokens
@@ -43,6 +42,7 @@ module Gitlab
         notify_compromised_passwords
         repositories_web_based_commit_signing
         security_scans_api
+        scheduled_scan_default_time_window
         admin_homepage
         allow_personal_snippets
         prevent_enterprise_user_account_deletion
@@ -54,7 +54,18 @@ module Gitlab
         disable_partial_email_search
         namespace_scoped_work_item_types
         mcp_server_saas_only
+        observability_hosted_service
+        skip_dynamic_oauth_app_user_stamp
         dependency_firewall
+        siphon_clickhouse_analytics
+        policy_store_default_organization_isolation
+        arcade
+        workday_group_integration
+        workforce_hierarchies
+        artifact_registry_group_billing_anchor
+        rebased_2026_promo
+        organization_admin_cohorts
+        duo_stateless_access_tokens
       ].freeze
 
     CONFIG_FILE_ROOT = 'ee/config/saas_features'
@@ -81,10 +92,6 @@ module Gitlab
 
       def gitlab_com_status_url
         'https://status.gitlab.com'
-      end
-
-      def customer_license_support_url
-        'https://support.gitlab.com/hc/en-us/requests/new?ticket_form_id=360000071293'
       end
 
       def customer_support_url

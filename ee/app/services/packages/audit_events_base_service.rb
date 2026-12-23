@@ -15,7 +15,7 @@ module Packages
     private
 
     def audit_events_enabled?
-      raise NotImplementedError
+      raise ::Gitlab::AbstractMethodError
     end
 
     def auth_token_type

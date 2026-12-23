@@ -3,40 +3,37 @@
 require 'spec_helper'
 
 RSpec.describe ContainerTagEntity, feature_category: :container_registry do
-  let_it_be(:project) { create(:project) }
-  let_it_be(:user) { create(:user) }
-  let_it_be(:repository) { create(:container_repository, name: 'image', project: project) }
-
+  let(:project) { build_stubbed(:project) }
+  let(:user) { build_stubbed(:user) }
+  let(:repository) { build_stubbed(:container_repository, name: 'image', project: project) }
   let(:entity) { described_class.new(tag, request: request) }
-  let(:request) { double('request') }
+  let(:request) { EntityRequest.new(project: project, current_user: user) }
   let(:tag) { repository.tag('test') }
 
-  subject { entity.as_json }
+  subject(:serialized_tag) { entity.as_json }
 
   before do
     stub_container_registry_config(enabled: true)
     stub_container_registry_tags(repository: /image/, tags: %w[test], with_manifest: true)
-    allow(request).to receive(:project).and_return(project)
-    allow(request).to receive(:current_user).and_return(user)
   end
 
-  it 'exposes required informations'  do
-    expect(subject).to include(:name, :location, :revision, :short_revision, :total_size, :created_at)
+  it 'exposes required informations' do
+    expect(serialized_tag).to include(:name, :location, :revision, :short_revision, :total_size, :created_at)
   end
 
   context 'when user can manage repositories' do
-    before_all do
-      project.add_developer(user)
+    before do
+      stub_member_access_level(project, developer: user)
     end
 
     it 'exposes destroy_path' do
-      expect(subject).to include(:destroy_path)
+      expect(serialized_tag).to include(:destroy_path)
     end
   end
 
   context 'when user cannot manage repositories' do
     it 'does not expose destroy_path' do
-      expect(subject).not_to include(:destroy_path)
+      expect(serialized_tag).not_to include(:destroy_path)
     end
   end
 end

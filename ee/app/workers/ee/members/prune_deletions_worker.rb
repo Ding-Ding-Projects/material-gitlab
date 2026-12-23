@@ -5,6 +5,11 @@ module EE
     module PruneDeletionsWorker
       extend ::Gitlab::Utils::Override
 
+      AUDIT_REASONS = {
+        'scim_deprovisioning' => 'SCIM',
+        'dormant_member_removal' => 'Dormant member removal'
+      }.freeze
+
       private
 
       override :destroy_member
@@ -16,8 +21,10 @@ module EE
           member,
           current_user: scheduled_by,
           skip_subresources: true,
+          skip_authorized_projects_refresh: true,
           skip_saml_identity: true,
-          ip_address: ip_address
+          ip_address: ip_address,
+          audit_reason: AUDIT_REASONS[member_deletion_schedule.reason]
         ).execute
       end
     end

@@ -77,7 +77,7 @@ RSpec.describe Gitlab::RepositorySetCache, :clean_gitlab_redis_repository_cache,
   end
 
   describe '#expire' do
-    subject { cache.expire(*keys) }
+    subject(:result) { cache.expire(*keys) }
 
     before do
       cache.write(:foo, ['value'])
@@ -89,32 +89,32 @@ RSpec.describe Gitlab::RepositorySetCache, :clean_gitlab_redis_repository_cache,
       expect(cache.read(:bar)).to contain_exactly('value2')
     end
 
-    context 'single key' do
+    context 'for a single key' do
       let(:keys) { %w[foo] }
 
       it { is_expected.to eq(1) }
 
       it 'deletes the given key from the cache' do
-        subject
+        result
 
         expect(cache.read(:foo)).to be_empty
       end
     end
 
-    context 'multiple keys' do
+    context 'with multiple keys' do
       let(:keys) { %w[foo bar] }
 
       it { is_expected.to eq(2) }
 
       it 'deletes the given keys from the cache' do
-        subject
+        result
 
         expect(cache.read(:foo)).to be_empty
         expect(cache.read(:bar)).to be_empty
       end
     end
 
-    context 'no keys' do
+    context 'with no keys' do
       let(:keys) { [] }
 
       it { is_expected.to eq(0) }
@@ -132,7 +132,7 @@ RSpec.describe Gitlab::RepositorySetCache, :clean_gitlab_redis_repository_cache,
           end
         end
 
-        cache.expire(*(Array.new(1001) { |i| i }))
+        cache.expire(*Array.new(1001) { |i| i })
       end
     end
   end

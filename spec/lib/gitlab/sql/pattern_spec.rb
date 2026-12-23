@@ -186,7 +186,7 @@ RSpec.describe Gitlab::SQL::Pattern, feature_category: :database do
       end
     end
 
-    context 'with a multi-word surrounded by double quote missing a spece before the first double quote' do
+    context 'with a multi-word surrounded by double quote missing a space before the first double quote' do
       let(:query) { 'foo"really bar"' }
 
       it 'returns array containing two words with double quote' do
@@ -194,7 +194,7 @@ RSpec.describe Gitlab::SQL::Pattern, feature_category: :database do
       end
     end
 
-    context 'with a multi-word surrounded by double quote missing a spece after the second double quote' do
+    context 'with a multi-word surrounded by double quote missing a space after the second double quote' do
       let(:query) { '"really bar"baz' }
 
       it 'returns array containing two words with double quote' do

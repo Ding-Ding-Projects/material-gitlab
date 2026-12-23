@@ -54,22 +54,34 @@ describe('Pagination component', () => {
       );
     });
 
-    it('emits event when going to next page', () => {
-      findNextButton().trigger('click');
+    describe('when going to next page', () => {
+      beforeEach(() => {
+        findNextButton().trigger('click');
+      });
 
-      expect(wrapper.emitted('next')).toHaveLength(1);
+      it('emits event', () => {
+        expect(wrapper.emitted('next')).toHaveLength(1);
+      });
     });
 
-    it('emits event when going to prev page', () => {
-      findPrevButton().trigger('click');
+    describe('when going to prev page', () => {
+      beforeEach(() => {
+        findPrevButton().trigger('click');
+      });
 
-      expect(wrapper.emitted('prev')).toHaveLength(1);
+      it('emits event', () => {
+        expect(wrapper.emitted('prev')).toHaveLength(1);
+      });
     });
 
-    it('emits even when changing page size', () => {
-      findPageSizeSelector().vm.$emit('input');
+    describe('when changing page size', () => {
+      beforeEach(() => {
+        findPageSizeSelector().vm.$emit('input');
+      });
 
-      expect(wrapper.emitted('page-size-change')).toHaveLength(1);
+      it('emits event', () => {
+        expect(wrapper.emitted('page-size-change')).toHaveLength(1);
+      });
     });
   });
 });

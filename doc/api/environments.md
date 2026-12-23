@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: API endpoints for managing GitLab environments including listing, creating, updating, stopping, and deleting environments.
 title: Environments API
 ---
@@ -33,11 +33,12 @@ GET /projects/:id/environments
 |-----------|----------------|----------|-------------|
 | `id`      | integer or string | yes      | The ID or [URL-encoded](rest/_index.md#namespaced-paths) path of the project. |
 | `name`    | string         | no       | Return the environment with this name. Mutually exclusive with `search`. |
-| `search`  | string         | no       | Return list of environments matching the search criteria. Mutually exclusive with `name`. Must be at least 3 characters long. |
+| `search`  | string         | no       | Return environments with a name that starts with this value. The match is case-insensitive. For environments in a folder, also match the name without the folder prefix. Characters such as `%`, `_`, and `*` match only themselves. Mutually exclusive with `name`. Must be at least 3 characters long. |
 | `states`  | string         | no       | List all environments that match a specific state. Accepted values: `available`, `stopping`, or `stopped`. If no state value given, returns all environments. |
 
 ```shell
-curl --header "PRIVATE-TOKEN: <your_access_token>" \
+curl --request GET \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/projects/1/environments?name=review%2Ffix-foo"
 ```
 
@@ -79,7 +80,8 @@ GET /projects/:id/environments/:environment_id
 | `environment_id` | integer        | yes      | The ID of the environment. |
 
 ```shell
-curl --header "PRIVATE-TOKEN: <your_access_token>" \
+curl --request GET \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/projects/1/environments/1"
 ```
 
@@ -225,7 +227,8 @@ POST /projects/:id/environments
 If successful, returns `201`. Returns `400` for wrong parameters.
 
 ```shell
-curl --data "name=deploy&external_url=https://deploy.gitlab.example.com" \
+curl --request POST \
+  --data "name=deploy&external_url=https://deploy.gitlab.example.com" \
   --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/projects/1/environments"
 ```
@@ -299,7 +302,23 @@ Example response:
 
 ## Delete an environment
 
+{{< history >}}
+
+- Deleting an environment over several requests [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/269154) in GitLab 19.6 [with a feature flag](../administration/feature_flags/_index.md) named `environment_delete_in_batches`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
 Deletes an environment from a project. The environment must be stopped first.
+
+A large environment can take several requests to delete.
+Each request deletes part of the environment and keeps what it deleted.
+Until the environment is deleted, the request returns `409` and you can retry it.
+The rows each request deletes count toward a per-user
+[rate limit](../rate_limits/api/environments.md).
 
 ```plaintext
 DELETE /projects/:id/environments/:environment_id
@@ -311,6 +330,8 @@ DELETE /projects/:id/environments/:environment_id
 | `environment_id` | integer        | yes      | The ID of the environment. |
 
 If successful, returns `204`. Returns `404` if the environment does not exist. Returns `403` if the environment is not stopped.
+Returns `409` if the environment was partially deleted and the request must be retried.
+Returns `429` if the rate limit is exceeded.
 
 ```shell
 curl --request DELETE \

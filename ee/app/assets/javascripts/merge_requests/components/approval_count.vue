@@ -1,6 +1,6 @@
 <script>
-import { GlBadge, GlTooltipDirective } from '@gitlab/ui';
-import { __, sprintf } from '~/locale';
+import { GlBadge, GlIcon, GlTooltipDirective } from '@gitlab/ui';
+import { __, s__, sprintf } from '~/locale';
 import ApprovalsCountCe from '~/merge_requests/components/approval_count.vue';
 import { TYPENAME_USER } from '~/graphql_shared/constants';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
@@ -9,6 +9,7 @@ export default {
   name: 'ApprovalCount',
   components: {
     GlBadge,
+    GlIcon,
     ApprovalsCountCe,
   },
   directives: {
@@ -24,8 +25,23 @@ export default {
       required: false,
       default: false,
     },
+    /**
+     * Renders a subtle icon and count instead of the badge, for dense lists where a
+     * coloured pill would compete with the merge request title for attention.
+     */
+    neutral: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
   },
   computed: {
+    neutralText() {
+      return sprintf(s__('Approvals|%{count} of %{total}'), {
+        count: this.mergeRequest.approvalsRequired - this.mergeRequest.approvalsLeft,
+        total: this.mergeRequest.approvalsRequired,
+      });
+    },
     approvedByCurrentUser() {
       const userID = convertToGraphQLId(TYPENAME_USER, gon.current_user_id || '');
 
@@ -76,12 +92,16 @@ export default {
 <template>
   <button
     v-if="mergeRequest.approvalsRequired"
-    v-gl-tooltip.viewport.top="tooltipTitle"
+    v-gl-tooltip.top="tooltipTitle"
     :aria-label="tooltipTitle"
     class="!gl-cursor-default gl-rounded-pill gl-border-none gl-bg-transparent gl-p-0"
     data-testid="mr-approvals"
   >
+    <span v-if="neutral" class="gl-flex gl-items-center gl-gap-2 gl-text-sm gl-text-subtle">
+      <gl-icon name="approval" :size="12" variant="subtle" />{{ neutralText }}
+    </span>
     <gl-badge
+      v-else
       :icon="badgeIcon"
       :icon-optically-aligned="badgeIcon !== 'approval-solid'"
       :variant="badgeVariant"
@@ -90,5 +110,10 @@ export default {
     </gl-badge>
   </button>
 
-  <approvals-count-ce v-else :merge-request="mergeRequest" :full-text="fullText" />
+  <approvals-count-ce
+    v-else
+    :merge-request="mergeRequest"
+    :full-text="fullText"
+    :neutral="neutral"
+  />
 </template>

@@ -12,25 +12,6 @@ import GeoSitesEmptyState from './geo_sites_empty_state.vue';
 
 export default {
   name: 'GeoSitesApp',
-  i18n: {
-    geoSites: s__('Geo|Geo sites'),
-    helpText: s__(
-      'Geo|With GitLab Geo, you can install a special read-only and replicated instance anywhere.',
-    ),
-    addSite: s__('Geo|Add site'),
-    modalTitle: s__('Geo|Remove site'),
-    modalBody: s__(
-      'Geo|Removing a Geo site stops the synchronization to and from that site. Are you sure?',
-    ),
-    primarySite: s__('Geo|Primary site'),
-    secondarySite: s__('Geo|Secondary site'),
-    notConfiguredTitle: s__('Geo|Discover GitLab Geo'),
-    notConfiguredDescription: s__(
-      'Geo|Help your team work faster from any location. GitLab Geo creates read-only mirrors of your instance to clone and fetch large repositories quicker.',
-    ),
-    noResultsTitle: s__('Geo|No Geo site found'),
-    noResultsDescription: s__('Geo|Edit your search and try again.'),
-  },
   components: {
     PageHeading,
     GlButton,
@@ -66,16 +47,18 @@ export default {
       // Geo isn't configured
       if (!this.hasSites) {
         return {
-          title: this.$options.i18n.notConfiguredTitle,
-          description: this.$options.i18n.notConfiguredDescription,
+          title: s__('Geo|Discover GitLab Geo'),
+          description: s__(
+            'Geo|Help your team work faster from any location. GitLab Geo creates read-only mirrors of your instance to clone and fetch large repositories quicker.',
+          ),
           showLearnMoreButton: true,
         };
         // User has searched and returned nothing
       }
       if (this.filteredSites.length === 0) {
         return {
-          title: this.$options.i18n.noResultsTitle,
-          description: this.$options.i18n.noResultsDescription,
+          title: s__('Geo|No Geo site found'),
+          description: s__('Geo|Edit your search and try again.'),
           showLearnMoreButton: false,
         };
       }
@@ -108,18 +91,22 @@ export default {
 
 <template>
   <section>
-    <page-heading v-if="hasSites" :heading="$options.i18n.geoSites">
+    <page-heading v-if="hasSites" :heading="s__('Geo|Geo sites')">
       <template #actions>
         <gl-button
           variant="confirm"
           :href="newSiteUrl"
           target="_blank"
           data-testid="add-site-button"
-          >{{ $options.i18n.addSite }}
+          >{{ s__('Geo|Add site') }}
         </gl-button>
       </template>
       <template #description>
-        {{ $options.i18n.helpText }}
+        {{
+          s__(
+            'Geo|With GitLab Geo, you can install a special read-only and replicated instance anywhere.',
+          )
+        }}
       </template>
     </page-heading>
     <gl-loading-icon v-if="isLoading" size="xl" class="gl-mt-5" />
@@ -127,7 +114,7 @@ export default {
       <div v-if="hasSites">
         <geo-sites-filters :total-sites="sites.length" />
         <h4 v-if="primarySites.length" class="gl-my-5 gl-text-lg">
-          {{ $options.i18n.primarySite }}
+          {{ s__('Geo|Primary site') }}
         </h4>
         <geo-sites
           v-for="site in primarySites"
@@ -136,7 +123,7 @@ export default {
           data-testid="primary-sites"
         />
         <h4 v-if="secondarySites.length" class="gl-my-5 gl-text-lg">
-          {{ $options.i18n.secondarySite }}
+          {{ s__('Geo|Secondary site') }}
         </h4>
         <geo-sites
           v-for="site in secondarySites"
@@ -154,13 +141,17 @@ export default {
     </template>
     <gl-modal
       :modal-id="$options.REMOVE_SITE_MODAL_ID"
-      :title="$options.i18n.modalTitle"
+      :title="s__('Geo|Remove site')"
       :action-primary="$options.MODAL_PRIMARY_ACTION"
       :action-cancel="$options.MODAL_CANCEL_ACTION"
       @primary="removeSite"
       @cancel="cancelSiteRemoval"
     >
-      {{ $options.i18n.modalBody }}
+      {{
+        s__(
+          'Geo|Removing a Geo site stops the synchronization to and from that site. Are you sure?',
+        )
+      }}
     </gl-modal>
   </section>
 </template>

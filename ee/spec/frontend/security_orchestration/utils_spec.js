@@ -10,7 +10,7 @@ import {
 } from './mocks/mock_scan_execution_policy_data';
 
 describe('getPolicyType', () => {
-  it.each`
+  describe.each`
     typeName                                     | field             | output                                               | useLegacy
     ${''}                                        | ${undefined}      | ${undefined}                                         | ${true}
     ${'UnknownPolicyType'}                       | ${undefined}      | ${undefined}                                         | ${true}
@@ -18,21 +18,25 @@ describe('getPolicyType', () => {
     ${mockProjectScanExecutionPolicy.__typename} | ${'urlParameter'} | ${SCAN_EXECUTION_POLICY_TYPE}                        | ${true}
     ${mockProjectScanExecutionPolicyList.type}   | ${'urlParameter'} | ${SCAN_EXECUTION_POLICY_TYPE}                        | ${false}
   `(
-    'returns $output when used on typeName: $typeName and field: $field',
+    'when used on typeName: $typeName and field: $field',
     ({ typeName, field, output, useLegacy }) => {
-      expect(getPolicyType(typeName, field, useLegacy)).toBe(output);
+      it('returns the expected policy type', () => {
+        expect(getPolicyType(typeName, field, useLegacy)).toBe(output);
+      });
     },
   );
 });
 
 describe('removeUnnecessaryDashes', () => {
-  it.each`
+  describe.each`
     input          | output
     ${'---\none'}  | ${'one'}
     ${'two'}       | ${'two'}
     ${'--\nthree'} | ${'--\nthree'}
     ${'four---\n'} | ${'four'}
-  `('returns $output when used on $input', ({ input, output }) => {
-    expect(removeUnnecessaryDashes(input)).toBe(output);
+  `('when used on $input', ({ input, output }) => {
+    it('removes the unnecessary dashes', () => {
+      expect(removeUnnecessaryDashes(input)).toBe(output);
+    });
   });
 });

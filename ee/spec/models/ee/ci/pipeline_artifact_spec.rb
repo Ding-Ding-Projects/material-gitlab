@@ -82,8 +82,23 @@ RSpec.describe Ci::PipelineArtifact, feature_category: :job_artifacts do
         is_expected
           .to have_one(:pipeline_artifact_state)
                 .class_name('Geo::PipelineArtifactState')
+                .with_query_constraints([:pipeline_artifact_id, :partition_id])
+                .with_primary_key([:id, :partition_id])
                 .inverse_of(:pipeline_artifact)
                 .autosave(false)
+      end
+    end
+
+    describe 'destroy' do
+      it 'creates a Geo deleted event without modifying two databases in one transaction' do
+        stub_current_geo_node(create(:geo_node, :primary))
+        create(:geo_node)
+        artifact = create(:ci_pipeline_artifact)
+        blob_path = artifact.file.relative_path.to_s
+
+        expect { artifact.destroy! }.to change { Geo::Event.where(event_name: 'deleted').count }.by(1)
+        expect(Geo::Event.where(event_name: 'deleted').last.payload)
+          .to include('model_record_id' => artifact.id, 'blob_path' => blob_path)
       end
     end
 
@@ -131,8 +146,11 @@ RSpec.describe Ci::PipelineArtifact, feature_category: :job_artifacts do
       end
 
       # Pipeline artifact for a subgroup and on object storage
-      let!(:third_replicable_on_object_storage_and_in_selective_sync) do
-        create(:ci_pipeline_artifact, :remote_store, pipeline: pipeline_4)
+      let_it_be(:third_replicable_on_object_storage_and_in_selective_sync) do
+        RSpec::Mocks.with_temporary_scope do
+          stub_artifacts_object_storage
+          create(:ci_pipeline_artifact, :remote_store, pipeline: pipeline_4)
+        end
       end
 
       # Pipeline artifact for a group not in selective sync

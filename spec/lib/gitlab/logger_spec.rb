@@ -1,25 +1,26 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require 'gitlab/safe_request_store'
 
-RSpec.describe Gitlab::Logger, feature_category: :observability do
+RSpec.describe Gitlab::Logger, feature_category: :scalability do
   describe '.build' do
     before do
       allow(described_class).to receive(:file_name_noext).and_return('log')
     end
 
-    subject { described_class.build }
+    subject(:logger) { described_class.build }
 
     it 'builds logger using Gitlab::Logger.log_level' do
       expect(described_class).to receive(:log_level).and_return(:warn)
 
-      expect(subject.level).to eq(described_class::WARN)
+      expect(logger.level).to eq(described_class::WARN)
     end
 
     it 'raises ArgumentError if invalid log level' do
       allow(described_class).to receive(:log_level).and_return(:invalid)
 
-      expect { subject.level }.to raise_error(ArgumentError, 'invalid log level: invalid')
+      expect { logger.level }.to raise_error(ArgumentError, 'invalid log level: invalid')
     end
 
     using RSpec::Parameterized::TableSyntax
@@ -49,7 +50,7 @@ RSpec.describe Gitlab::Logger, feature_category: :observability do
       it 'builds logger if valid log level is provided' do
         stub_env('GITLAB_LOG_LEVEL', env_value)
 
-        expect(subject.level).to eq(resulting_level)
+        expect(logger.level).to eq(resulting_level)
       end
     end
   end

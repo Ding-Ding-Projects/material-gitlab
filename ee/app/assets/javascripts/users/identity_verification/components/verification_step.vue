@@ -28,10 +28,10 @@ export default {
       required: false,
       default: 0,
     },
-    subhead: {
-      type: String,
+    framed: {
+      type: Boolean,
       required: false,
-      default: null,
+      default: true,
     },
   },
   computed: {
@@ -51,7 +51,17 @@ export default {
 };
 </script>
 <template>
-  <div class="gl-border gl-mt-6 gl-rounded-lg gl-p-5">
+  <div v-if="!framed">
+    <!-- Always rendered so screen readers announce "Completed" when it is inserted -->
+    <div role="status">
+      <p v-if="completed" class="gl-mb-0 gl-mt-3 gl-text-subtle">
+        <gl-icon name="check" />
+        <span>{{ $options.i18n.completed }}</span>
+      </p>
+    </div>
+    <slot v-if="isActive" />
+  </div>
+  <div v-else class="gl-border gl-mt-6 gl-rounded-lg gl-p-5">
     <div class="gl-flex gl-justify-between">
       <h3 class="gl-m-0 gl-text-lg">{{ title }}</h3>
       <span v-if="completed" class="gl-text-subtle">
@@ -61,10 +71,6 @@ export default {
       <span v-else class="gl-text-subtle">{{ stepHelpText }}</span>
     </div>
 
-    <p v-if="!completed && subhead" class="gl-m-0 gl-text-subtle" data-testid="subhead">
-      {{ subhead }}
-    </p>
-
-    <slot v-if="isActive"></slot>
+    <slot v-if="isActive" />
   </div>
 </template>

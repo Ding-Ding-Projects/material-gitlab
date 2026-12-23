@@ -1,6 +1,5 @@
 <script>
 import { GlLink, GlButton, GlModalDirective, GlSkeletonLoader } from '@gitlab/ui';
-import { s__ } from '~/locale';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import { getSubscriptionPermissionsData } from 'ee/fulfillment/shared_queries/subscription_actions_reason.customer.query.graphql';
 import {
@@ -35,7 +34,6 @@ export default {
     seatsOwedText,
     seatsOwedHelpText,
     addSeatsText,
-    explorePlansText: s__('Billing|Explore plans'),
   },
   mixins: [Tracking.mixin()],
   inject: ['explorePlansPath', 'namespaceId'],
@@ -127,9 +125,7 @@ export default {
       }),
       error: (error) => {
         const { networkError } = error;
-        if (networkError?.result?.errors.length) {
-          networkError?.result?.errors.forEach(({ message }) => Sentry.captureException(message));
-        }
+        networkError?.result?.errors?.forEach(({ message }) => Sentry.captureException(message));
         Sentry.captureException(error);
       },
     },
@@ -215,7 +211,7 @@ export default {
       data-testid="explore-plans"
       @click="trackExplorePlans"
     >
-      {{ $options.i18n.explorePlansText }}
+      {{ s__('Billing|Explore plans') }}
     </gl-button>
     <limited-access-modal
       v-if="shouldShowModal"

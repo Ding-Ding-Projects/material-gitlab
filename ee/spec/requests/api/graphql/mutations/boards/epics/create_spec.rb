@@ -22,7 +22,7 @@ RSpec.describe Mutations::Boards::Epics::Create, feature_category: :planning_vie
   let(:title) { 'The Odyssey' }
   let(:mutation) { graphql_mutation(:board_epic_create, params) }
 
-  subject { post_graphql_mutation(mutation, current_user: current_user) }
+  subject(:create_epic) { post_graphql_mutation(mutation, current_user: current_user) }
 
   def mutation_response
     graphql_mutation_response(:board_epic_create)
@@ -30,7 +30,7 @@ RSpec.describe Mutations::Boards::Epics::Create, feature_category: :planning_vie
 
   shared_examples 'does not create an epic' do
     specify do
-      expect { subject }.not_to change { Board.count }
+      expect { create_epic }.not_to change { Board.count }
     end
   end
 
@@ -48,14 +48,21 @@ RSpec.describe Mutations::Boards::Epics::Create, feature_category: :planning_vie
     context 'when all arguments are given' do
       context 'when everything is ok' do
         it 'creates the epic' do
-          expect { subject }.to change { Epic.count }.from(0).to(1)
+          expect { create_epic }.to change { Epic.count }.from(0).to(1)
         end
 
         it 'returns the created epic' do
-          subject
+          create_epic
 
           expect(mutation_response).to have_key('epic')
           expect(mutation_response['epic']['title']).to eq(title)
+        end
+
+        it_behaves_like 'authorizing granular token permissions for GraphQL', :create_epic do
+          let(:user) { current_user }
+          let(:boundary_object) { group }
+          let(:mutation) { graphql_mutation(:board_epic_create, params, 'errors') }
+          let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
         end
       end
 
@@ -79,7 +86,7 @@ RSpec.describe Mutations::Boards::Epics::Create, feature_category: :planning_vie
         it_behaves_like 'does not create an epic'
 
         it 'returns an error' do
-          subject
+          create_epic
 
           expect(mutation_response['epic']).to be_nil
           expect(mutation_response['errors'].first).to eq("Title can't be blank")

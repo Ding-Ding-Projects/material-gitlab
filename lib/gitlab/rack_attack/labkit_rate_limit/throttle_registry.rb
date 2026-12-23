@@ -26,6 +26,17 @@ module Gitlab
       #                   evaluation, exactly as Rack::Attack's hand-written
       #                   `!throttle_packages? && ...` exclusions do. A predicate's
       #                   raw-fact negation is matched directly (frontend: false).
+      #
+      #                   Key order inside a :match is load-bearing for cost, not for
+      #                   correctness. Labkit tests conditions with Hash#all?, which
+      #                   walks them in insertion order and stops at the first false, so
+      #                   a `path:` regex is written last and the boolean and presence
+      #                   gates before it. Those gates are free: every fact is computed
+      #                   once per request in ClassifiedRequest#labkit_facts, so matching
+      #                   one is a comparison, while a path regex on a deep namespace is
+      #                   the expensive part of an evaluation (see #29581). Putting
+      #                   `path:` first makes every request that reaches a rule pay for
+      #                   the regex before anything cheap can rule the rule out.
       #   :characteristics the identifier slots the rule counts by, as the array the
       #                   SDK's Rule expects. Labkit joins them in order into the redis
       #                   counter key, so an authenticated rule counts by the
@@ -35,8 +46,8 @@ module Gitlab
       #                   resolved once with [:api, :rss, :ics] and shared by the api
       #                   and web rules (they agree on api paths, where rss/ics auth is
       #                   inert). :ip and :path are always present; :requester_id and
-      #                   :aid are nil for an unauthenticated (or non-collector, or
-      #                   allowlisted) request, so a rule that counts by one carries a
+      #                   :aid are nil for an unauthenticated (or non-collector)
+      #                   request, so a rule that counts by one carries a
       #                   presence gate on the id ({ requester_id => /./ }, { aid => /./ })
       #                   in its :match, which suppresses it when the value is absent -
       #                   mirroring the Rack::Attack lambda returning nil.
@@ -74,6 +85,13 @@ module Gitlab
       module ThrottleRegistry
         GENERAL = 'rack_request'
         PROTECTED = 'rack_request_protected_paths'
+        MCP = 'rack_request_mcp'
+
+        # The per-project Git override. Its own limiter because it deliberately
+        # overlaps the git rules in GENERAL and both must count: a claim inside one
+        # limiter expresses an exclusion, so a second counter is bought with a
+        # second limiter, as protected paths already does.
+        GIT_PROJECT = 'rack_request_git_project'
 
         COLLECTOR_PATH_REGEX = %r{^/-/collector/i}
 
@@ -90,7 +108,7 @@ module Gitlab
         # header name); :rule_name is the unique Labkit rule / counter name, derived
         # from the throttle name.
         Entry = Struct.new(
-          :name, :limiter, :rule_name, :characteristics, :match, :cohort, :definition, :claims,
+          :name, :limiter, :rule_name, :characteristics, :match, :cohort, :options, :claims,
           keyword_init: true
         ) do
           alias_method :claims?, :claims
@@ -107,17 +125,28 @@ module Gitlab
             @meta ||= build_meta
           end
 
-          # name => Entry, merging the static metadata with the live Rack::Attack
-          # definition (options for limit/period). Built per call so
-          # admin-setting-driven limits and test stubs of the throttle source
-          # propagate, mirroring how Stage 2a rebuilds rules per check.
+          # name => Entry, resolving each entry's limit/period options. Built per
+          # call so admin-setting-driven limits and test stubs of the throttle
+          # source propagate, mirroring how Stage 2a rebuilds rules per check.
+          #
+          # A throttle that Rack::Attack also runs reads its options from the same
+          # Rack::Attack definition, so the two stacks cannot drift apart while
+          # both are live. One declaring :options is Labkit-only, and owns them.
           def all
             definitions = ::Gitlab::RackAttack.all_throttle_definitions
 
             meta.each_with_object({}) do |(throttle_name, attrs), entries|
-              definition = definitions.fetch(throttle_name) do
-                raise KeyError, "LabkitRateLimit registry references unknown throttle #{throttle_name.inspect}"
-              end
+              attrs = attrs.dup
+              options_source = attrs.delete(:options)
+
+              options =
+                if options_source
+                  options_source.call
+                else
+                  definitions.fetch(throttle_name) do
+                    raise KeyError, "LabkitRateLimit registry references unknown throttle #{throttle_name.inspect}"
+                  end.options
+                end
 
               unless attrs.key?(:claims)
                 raise KeyError, "LabkitRateLimit registry entry #{throttle_name.inspect} must declare :claims"
@@ -126,10 +155,17 @@ module Gitlab
               entries[throttle_name] = Entry.new(
                 name: throttle_name,
                 rule_name: rule_name_for(throttle_name),
-                definition: definition,
+                options: options,
                 **attrs
               )
             end
+          end
+
+          # The throttles this registry serves on its own, with no Rack::Attack
+          # counterpart. Their names still follow the throttle_* convention, so
+          # dry-run and the 429 headers name them the same way.
+          def labkit_only
+            meta.select { |_name, attrs| attrs.key?(:options) }.keys
           end
 
           # The distinct cohorts, ascending. Read from the static metadata so the
@@ -164,18 +200,18 @@ module Gitlab
 
           # Determines whether a single cohort's shadow flag is on
           def shadow_enabled?(cohort)
-            # rubocop:disable Gitlab/FeatureFlagKeyDynamic -- bases enumerated in ThrottleRegistry, with matching YAMLs in config/feature_flags/wip/
+            # rubocop:disable Gitlab/FeatureFlagKeyDynamic -- bases enumerated in ThrottleRegistry, with matching YAMLs in config/feature_flags/beta/
             ::Feature.enabled?(
-              :"rate_limiter_use_labkit_#{flag_basis(cohort)}", ::Feature.current_request, type: :wip
+              :"rate_limiter_use_labkit_#{flag_basis(cohort)}", ::Feature.current_request, type: :beta
             )
             # rubocop:enable Gitlab/FeatureFlagKeyDynamic
           end
 
           # Determines whether a single cohort's enforce flag is on
           def enforce_enabled?(cohort)
-            # rubocop:disable Gitlab/FeatureFlagKeyDynamic -- bases enumerated in ThrottleRegistry, with matching YAMLs in config/feature_flags/wip/
+            # rubocop:disable Gitlab/FeatureFlagKeyDynamic -- bases enumerated in ThrottleRegistry, with matching YAMLs in config/feature_flags/beta/
             ::Feature.enabled?(
-              :"rate_limiter_use_labkit_#{flag_basis(cohort)}_enforce", ::Feature.current_request, type: :wip
+              :"rate_limiter_use_labkit_#{flag_basis(cohort)}_enforce", ::Feature.current_request, type: :beta
             )
             # rubocop:enable Gitlab/FeatureFlagKeyDynamic
           end
@@ -203,13 +239,13 @@ module Gitlab
           # adds a verified_geo_request skip for the JWT-gated geo requests, which cannot
           # be a path matcher.
           def skip_matches
-            request = ::Gitlab::RackAttack::Request
+            request = ::Gitlab::RateLimit::RequestClassification
 
             {
-              'skip_internal_api' => { path: request::API_INTERNAL_PATH_REGEX, requester_id: nil, runner_id: nil },
-              'skip_health_checks' => { path: request::HEALTH_CHECK_PATH_REGEX, requester_id: nil, runner_id: nil },
+              'skip_internal_api' => { requester_id: nil, runner_id: nil, path: request::API_INTERNAL_PATH_REGEX },
+              'skip_health_checks' => { requester_id: nil, runner_id: nil, path: request::HEALTH_CHECK_PATH_REGEX },
               'container_registry_event_path' => {
-                path: request::CONTAINER_REGISTRY_EVENT_PATH_REGEX, requester_id: nil, runner_id: nil
+                requester_id: nil, runner_id: nil, path: request::CONTAINER_REGISTRY_EVENT_PATH_REGEX
               }
             }
           end
@@ -217,11 +253,11 @@ module Gitlab
           private
 
           def build_meta
-            request = ::Gitlab::RackAttack::Request
+            request = ::Gitlab::RateLimit::RequestClassification
             api = request::API_PATH_REGEX
             files = request::FILES_PATH_REGEX
-            packages = ::Gitlab::Regex::Packages::API_PATH_REGEX
-            git = ::Gitlab::PathRegex.repository_git_route_regex
+            mcp = request::MCP_PATH_REGEX
+            git = ::Gitlab::PathRegex.repository_git_http_route_regex
             git_lfs = ::Gitlab::PathRegex.repository_git_lfs_route_regex
 
             {
@@ -230,23 +266,32 @@ module Gitlab
               # general API rule. Lowest risk.
               'throttle_product_analytics_collector' => {
                 limiter: GENERAL, characteristics: [:aid], cohort: 1, claims: true,
-                match: { path: COLLECTOR_PATH_REGEX, aid: /./ }
+                match: { aid: /./, path: COLLECTOR_PATH_REGEX }
               },
               'throttle_unauthenticated_packages_api' => {
                 limiter: GENERAL, characteristics: [:ip], cohort: 1, claims: true,
-                match: { path: packages, requester_id: nil, runner_id: nil, setting_unauthenticated_packages: true }
+                match: { requester_id: nil, runner_id: nil, setting_unauthenticated_packages: true, packages_api: true }
               },
               'throttle_authenticated_packages_api' => {
                 limiter: GENERAL, characteristics: [:requester_type, :requester_id], cohort: 1, claims: true,
-                match: { path: packages, setting_authenticated_packages: true, requester_id: /./ }
+                match: { setting_authenticated_packages: true, requester_id: /./, packages_api: true }
+              },
+              # Ordered ahead of the cohort 2 web rules: while the setting is off this
+              # rule never matches, so the request falls through to the web rule below
+              # it instead of escaping both.
+              'throttle_authenticated_dependency_proxy' => {
+                limiter: GENERAL, characteristics: [:requester_type, :requester_id], cohort: 1, claims: true,
+                match: { setting_authenticated_dependency_proxy: true, requester_id: /./, dependency_proxy: true }
               },
               'throttle_unauthenticated_files_api' => {
                 limiter: GENERAL, characteristics: [:ip], cohort: 1, claims: true,
-                match: { path: files, requester_id: nil, runner_id: nil, setting_unauthenticated_files: true }
+                match: { requester_id: nil, runner_id: nil, setting_unauthenticated_files: true,
+                         enforce_files_api_rate_limit: true, path: files }
               },
               'throttle_authenticated_files_api' => {
                 limiter: GENERAL, characteristics: [:requester_type, :requester_id], cohort: 1, claims: true,
-                match: { path: files, setting_authenticated_files: true, requester_id: /./ }
+                match: { setting_authenticated_files: true, enforce_files_api_rate_limit: true,
+                         requester_id: /./, path: files }
               },
               'throttle_unauthenticated_deprecated_api' => {
                 limiter: GENERAL, characteristics: [:ip], cohort: 1, claims: true,
@@ -257,37 +302,87 @@ module Gitlab
                 match: { deprecated: true, setting_authenticated_deprecated: true, requester_id: /./ }
               },
 
+              # Counts every request to the endpoint, not only tools/call: the
+              # middleware runs before routing and cannot read the JSON-RPC body.
+              'throttle_authenticated_mcp' => {
+                limiter: MCP, characteristics: [:requester_type, :requester_id], cohort: 1, claims: true,
+                match: { setting_authenticated_mcp: true, requester_id: /./, path: mcp }
+              },
+
               # Cohort 3: git over HTTP / LFS. Ordered before the web rules because a
               # git request is also a web request, and git_lfs before git_http so a
               # non-LFS git request falls through to git_http. Promoted last (cohort
               # 3) alongside protected paths.
+              #
+              # These three carry the instance-wide limit only. The per-project
+              # override runs alongside them in the GIT_PROJECT limiter below.
               'throttle_authenticated_git_lfs' => {
                 limiter: GENERAL, characteristics: [:requester_type, :requester_id], cohort: 3, claims: true,
-                match: { path: git_lfs, setting_authenticated_git_lfs: true, requester_id: /./ }
+                match: { setting_authenticated_git_lfs: true, requester_id: /./, path: git_lfs }
               },
               'throttle_authenticated_git_http' => {
                 limiter: GENERAL, characteristics: [:requester_type, :requester_id], cohort: 3, claims: true,
-                match: { path: git, setting_authenticated_git_http: true, requester_id: /./ }
+                match: { setting_authenticated_git_http: true, requester_id: /./, git_http_non_lfs: true }
               },
               'throttle_unauthenticated_git_http' => {
                 limiter: GENERAL, characteristics: [:ip], cohort: 3, claims: true,
-                match: { path: git, requester_id: nil, runner_id: nil, setting_unauthenticated_git_http: true }
+                match: { requester_id: nil, runner_id: nil, setting_unauthenticated_git_http: true, path: git }
+              },
+
+              # The per-project override, in its own limiter so it counts alongside
+              # the three rules above rather than instead of one of them. Each
+              # presence-gates on its own override fact, so it is inert for a project
+              # with no override of that throttle -- which is almost every request.
+              # Same match as its GENERAL counterpart otherwise, so the two stay in
+              # step, plus the override fact it counts by.
+              'throttle_authenticated_git_lfs_project' => {
+                limiter: GIT_PROJECT, cohort: 3, claims: true,
+                options: -> { ::Gitlab::Throttle.throttle_authenticated_git_lfs_project_options },
+                characteristics: [:requester_type, :requester_id, :authenticated_git_lfs_project],
+                match: {
+                  setting_authenticated_git_lfs: true, requester_id: /./,
+                  authenticated_git_lfs_project: /./, path: git_lfs
+                }
+              },
+              'throttle_authenticated_git_http_project' => {
+                limiter: GIT_PROJECT, cohort: 3, claims: true,
+                options: -> { ::Gitlab::Throttle.throttle_authenticated_git_http_project_options },
+                characteristics: [:requester_type, :requester_id, :authenticated_git_http_project],
+                match: {
+                  setting_authenticated_git_http: true, requester_id: /./,
+                  authenticated_git_http_project: /./, git_http_non_lfs: true
+                }
+              },
+              'throttle_unauthenticated_git_http_project' => {
+                limiter: GIT_PROJECT, cohort: 3, claims: true,
+                options: -> { ::Gitlab::Throttle.throttle_unauthenticated_git_http_project_options },
+                characteristics: [:ip, :unauthenticated_git_http_project],
+                match: {
+                  requester_id: nil, runner_id: nil, setting_unauthenticated_git_http: true,
+                  unauthenticated_git_http_project: /./, path: git
+                }
               },
 
               # Cohort 2: general web. Each web throttle is a single rule matching the
               # web_or_frontend fact, so it keeps the one Redis counter (keyed by rule
               # name) Rack::Attack keeps; two rules would split the counter and an IP
               # mixing web pages with frontend API calls would trip the limit late.
-              # The predicates' git exclusions are the claiming git rules above.
+              # The git exclusions are stated here, not inherited from the claiming
+              # git rules: those claims carry their own setting_*_git_http fact, so
+              # they stop excluding when that throttle is off. The predicates do not.
               'throttle_unauthenticated_web' => {
                 limiter: GENERAL, characteristics: [:ip], cohort: 2, claims: true,
                 match: {
-                  web_or_frontend: true, requester_id: nil, runner_id: nil, setting_unauthenticated_web: true
+                  web_or_frontend: true, requester_id: nil, runner_id: nil,
+                  setting_unauthenticated_web: true, path: { nre: git }
                 }
               },
               'throttle_authenticated_web' => {
                 limiter: GENERAL, characteristics: [:requester_type, :requester_id], cohort: 2, claims: true,
-                match: { web_or_frontend: true, setting_authenticated_web: true, requester_id: /./ }
+                match: {
+                  web_or_frontend: true, requester_id: /./, git_http_non_lfs: false,
+                  setting_authenticated_web: true
+                }
               },
 
               # Cohort 2: general API. frontend: false is the predicates'
@@ -296,12 +391,12 @@ module Gitlab
               'throttle_unauthenticated_api' => {
                 limiter: GENERAL, characteristics: [:ip], cohort: 2, claims: true,
                 match: {
-                  path: api, frontend: false, requester_id: nil, runner_id: nil, setting_unauthenticated_api: true
+                  frontend: false, requester_id: nil, runner_id: nil, setting_unauthenticated_api: true, path: api
                 }
               },
               'throttle_authenticated_api' => {
                 limiter: GENERAL, characteristics: [:requester_type, :requester_id], cohort: 2, claims: true,
-                match: { path: api, frontend: false, setting_authenticated_api: true, requester_id: /./ }
+                match: { frontend: false, setting_authenticated_api: true, requester_id: /./, path: api }
               },
 
               # Cohort 3: protected paths. Their own limiter (they overlap the general
@@ -318,14 +413,14 @@ module Gitlab
               'throttle_authenticated_protected_paths_api' => {
                 limiter: PROTECTED, characteristics: [:requester_type, :requester_id], cohort: 3, claims: true,
                 match: {
-                  method: 'POST', path: api, protected_path: true, setting_protected_paths: true, requester_id: /./
+                  method: 'POST', protected_path: true, setting_protected_paths: true, requester_id: /./, path: api
                 }
               },
               'throttle_authenticated_protected_paths_web' => {
                 limiter: PROTECTED, characteristics: [:requester_type, :requester_id], cohort: 3, claims: true,
                 match: {
-                  method: 'POST', path: WEB_PATH_REGEX, protected_path: true, setting_protected_paths: true,
-                  requester_id: /./
+                  method: 'POST', protected_path: true, setting_protected_paths: true, requester_id: /./,
+                  path: WEB_PATH_REGEX
                 }
               },
               'throttle_unauthenticated_get_protected_paths' => {
@@ -338,15 +433,15 @@ module Gitlab
               'throttle_authenticated_get_protected_paths_api' => {
                 limiter: PROTECTED, characteristics: [:requester_type, :requester_id], cohort: 3, claims: true,
                 match: {
-                  method: 'GET', path: api, protected_path: true, setting_protected_paths: true,
-                  requester_id: /./
+                  method: 'GET', protected_path: true, setting_protected_paths: true, requester_id: /./,
+                  path: api
                 }
               },
               'throttle_authenticated_get_protected_paths_web' => {
                 limiter: PROTECTED, characteristics: [:requester_type, :requester_id], cohort: 3, claims: true,
                 match: {
-                  method: 'GET', path: WEB_PATH_REGEX, protected_path: true, setting_protected_paths: true,
-                  requester_id: /./
+                  method: 'GET', protected_path: true, setting_protected_paths: true, requester_id: /./,
+                  path: WEB_PATH_REGEX
                 }
               }
             }.freeze

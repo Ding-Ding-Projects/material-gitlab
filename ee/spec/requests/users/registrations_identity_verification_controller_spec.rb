@@ -51,7 +51,7 @@ RSpec.describe Users::RegistrationsIdentityVerificationController, :clean_gitlab
       end
     end
 
-    it_behaves_like 'it requires a signed-in verified user'
+    it_behaves_like 'it requires a signed-in verified user', redirects_before_release: false
   end
 
   shared_examples 'it requires an unconfirmed user' do |expected_response_code|
@@ -87,10 +87,13 @@ RSpec.describe Users::RegistrationsIdentityVerificationController, :clean_gitlab
   shared_examples 'it requires oauth users to go through ArkoseLabs challenge' do
     let(:user) { create(:omniauth_user, :unconfirmed) }
     let(:arkose_enabled) { true }
+    let(:arkose_fallback_required) { false }
 
     before do
-      allow(::AntiAbuse::IdentityVerification::Settings).to receive(:arkose_enabled?)
-        .with(user: user, user_agent: 'test-ua').and_return(arkose_enabled)
+      allow(::AntiAbuse::IdentityVerification::Settings).to receive_messages(
+        arkose_challenge_required?: arkose_enabled,
+        arkose_fallback_required?: arkose_fallback_required
+      )
 
       stub_session(session_data: { verification_user_id: user.id })
 
@@ -111,6 +114,25 @@ RSpec.describe Users::RegistrationsIdentityVerificationController, :clean_gitlab
       let(:arkose_enabled) { false }
 
       it { is_expected.not_to redirect_to(arkose_labs_challenge_signup_identity_verification_path) }
+
+      it 'does not assume a risk level for the user' do
+        expect(User.find(user.id).arkose_verified?).to be(false)
+      end
+    end
+
+    context 'when Arkose is enabled but unavailable' do
+      let(:arkose_enabled) { false }
+      let(:arkose_fallback_required) { true }
+
+      it { is_expected.not_to redirect_to(arkose_labs_challenge_signup_identity_verification_path) }
+
+      it 'assumes low risk for the user' do
+        expect(User.find(user.id).custom_attributes)
+          .to contain_exactly(
+            have_attributes(key: IdentityVerification::UserRiskProfile::ASSUMED_LOW_RISK_ATTR_KEY,
+              value: 'Arkose is unavailable')
+          )
+      end
     end
   end
 
@@ -192,7 +214,7 @@ RSpec.describe Users::RegistrationsIdentityVerificationController, :clean_gitlab
 
       before do
         stub_session(session_data: { verification_user_id: user.id })
-        allow(::AntiAbuse::IdentityVerification::Settings).to receive(:arkose_enabled?).and_return(true)
+        allow(::AntiAbuse::IdentityVerification::Settings).to receive(:arkose_challenge_required?).and_return(true)
       end
 
       it 'returns verification methods and state', quarantine: 'https://gitlab.com/gitlab-org/gitlab/-/issues/463198' do
@@ -237,7 +259,8 @@ RSpec.describe Users::RegistrationsIdentityVerificationController, :clean_gitlab
 
           context 'when Arkose is disabled' do
             before do
-              allow(::AntiAbuse::IdentityVerification::Settings).to receive(:arkose_enabled?).and_return(false)
+              allow(::AntiAbuse::IdentityVerification::Settings).to receive(:arkose_challenge_required?)
+                .and_return(false)
             end
 
             it { is_expected.to be_empty }
@@ -267,14 +290,6 @@ RSpec.describe Users::RegistrationsIdentityVerificationController, :clean_gitlab
     it_behaves_like 'it requires a signed-in user'
     it_behaves_like 'it requires an unconfirmed user'
     it_behaves_like 'it requires oauth users to go through ArkoseLabs challenge'
-
-    it 'does not run read-only organization enforcement' do
-      expect_next_instance_of(described_class) do |instance|
-        expect(instance).not_to receive(:enforce_read_only_organization)
-      end
-
-      do_request
-    end
 
     context 'when validation was successful' do
       it 'confirms the user', :freeze_time do
@@ -328,8 +343,8 @@ RSpec.describe Users::RegistrationsIdentityVerificationController, :clean_gitlab
 
     context 'when rate limited' do
       before do
-        mock_rate_limit(:soft_phone_verification_transactions_limit, :peek, false)
-        mock_rate_limit(:email_verification_code_send, :throttled?, true, scope: user)
+        mock_rate_limit(:soft_phone_verification_transactions_limit, :peek, false, scope: { scope: :global })
+        mock_rate_limit(:email_verification_code_send, :throttled?, true, scope: { user: user })
 
         stub_session(session_data: { verification_user_id: user.id })
 
@@ -492,9 +507,9 @@ RSpec.describe Users::RegistrationsIdentityVerificationController, :clean_gitlab
     it_behaves_like 'it requires an unconfirmed user', :redirect
 
     describe 'token verification' do
-      context 'when it fails' do
+      context 'when the challenge is not solved' do
         it 'renders arkose_labs_challenge with the correct alert flash' do
-          stub_arkose_token_verification(token_verification_response: :failed)
+          stub_arkose_token_verification(token_verification_response: :unsolved)
 
           do_request
 
@@ -502,9 +517,17 @@ RSpec.describe Users::RegistrationsIdentityVerificationController, :clean_gitlab
           expect(response).to render_template('arkose_labs_challenge')
         end
 
+        it 'does not mark the user as Arkose-verified' do
+          stub_arkose_token_verification(token_verification_response: :unsolved)
+
+          do_request
+
+          expect(User.find(user.id).arkose_verified?).to be(false)
+        end
+
         context 'with tracking' do
           before do
-            stub_arkose_token_verification(token_verification_response: :failed)
+            stub_arkose_token_verification(token_verification_response: :unsolved)
           end
 
           it_behaves_like 'internal event tracking' do
@@ -517,13 +540,47 @@ RSpec.describe Users::RegistrationsIdentityVerificationController, :clean_gitlab
 
         context 'when Arkose is down' do
           before do
-            stub_arkose_token_verification(token_verification_response: :failed, service_down: true)
+            stub_arkose_token_verification(token_verification_response: :unsolved, service_down: true)
           end
 
           it 'marks the user as Arkose-verified', :aggregate_failures do
             expect { do_request }.to change { User.find(user.id).arkose_verified? }.from(false).to(true)
 
             expect(response).to redirect_to(signup_identity_verification_path)
+          end
+
+          it 'assumes low risk for the user' do
+            do_request
+
+            expect(User.find(user.id).custom_attributes.find_by(
+              key: IdentityVerification::UserRiskProfile::ASSUMED_LOW_RISK_ATTR_KEY
+            )).to have_attributes(value: 'Arkose is down')
+          end
+        end
+      end
+
+      context 'when Arkose denies token verification' do
+        it 'renders arkose_labs_challenge with the correct alert flash', :aggregate_failures do
+          stub_arkose_token_verification(token_verification_response: :failed)
+
+          do_request
+
+          expect(flash[:alert]).to include(s_('IdentityVerification|Complete verification to sign up.'))
+          expect(response).to render_template('arkose_labs_challenge')
+          expect(User.find(user.id).arkose_verified?).to be(false)
+        end
+
+        context 'when Arkose is down' do
+          before do
+            stub_arkose_token_verification(token_verification_response: :failed, service_down: true)
+          end
+
+          it 'assumes low risk for the user', :aggregate_failures do
+            do_request
+
+            expect(response).to redirect_to(signup_identity_verification_path)
+            expect(user.custom_attributes.find_by(key: IdentityVerification::UserRiskProfile::ASSUMED_LOW_RISK_ATTR_KEY))
+              .to have_attributes(value: 'Arkose is down')
           end
         end
       end
@@ -773,14 +830,6 @@ RSpec.describe Users::RegistrationsIdentityVerificationController, :clean_gitlab
     end
 
     it_behaves_like 'it verifies arkose token', 'credit_card'
-
-    it 'does not run read-only organization enforcement' do
-      expect_next_instance_of(described_class) do |instance|
-        expect(instance).not_to receive(:enforce_read_only_organization)
-      end
-
-      do_request
-    end
   end
 
   describe 'PATCH toggle_phone_exemption' do

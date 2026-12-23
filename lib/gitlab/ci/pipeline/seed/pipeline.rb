@@ -16,6 +16,10 @@ module Gitlab
             stage_seeds.flat_map(&:errors).compact.presence
           end
 
+          def rules_parse_failure_seeds
+            stage_seeds.flat_map(&:seeds).select(&:rules_parse_failure?)
+          end
+
           def stages
             stage_seeds.map(&:to_resource)
           end
@@ -39,10 +43,13 @@ module Gitlab
 
           def stage_seeds
             logger.instrument(:pipeline_seed_stage_seeds) do
-              seeds = @stages_attributes.inject([]) do |previous_stages, attributes|
-                seed = Gitlab::Ci::Pipeline::Seed::Stage.new(@context, attributes, previous_stages)
-                previous_stages + [seed]
+              job_lookup = Gitlab::Ci::Pipeline::Seed::JobLookup.new
+
+              seeds = @stages_attributes.map do |attributes|
+                Gitlab::Ci::Pipeline::Seed::Stage.new(@context, attributes, job_lookup)
               end
+
+              job_lookup.stages = seeds
 
               seeds.select(&:included?)
             end

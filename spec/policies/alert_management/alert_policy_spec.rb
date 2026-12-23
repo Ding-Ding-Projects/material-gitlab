@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe AlertManagement::AlertPolicy, :models do
+RSpec.describe AlertManagement::AlertPolicy, :models, feature_category: :incident_management do
   let_it_be(:user) { create(:user) }
   let_it_be(:project) { create(:project) }
   let_it_be(:alert) { create(:alert_management_alert, project: project, issue: incident) }
@@ -10,39 +10,23 @@ RSpec.describe AlertManagement::AlertPolicy, :models do
 
   subject(:policy) { described_class.new(user, alert) }
 
+  it { is_expected.to delegate_to(ProjectPolicy) }
+
   describe 'rules' do
-    it { is_expected.to be_disallowed :read_alert_management_alert }
-    it { is_expected.to be_disallowed :update_alert_management_alert }
-
-    context 'when developer' do
-      before_all do
-        project.add_developer(user)
-      end
-
-      it { is_expected.to be_allowed :read_alert_management_alert }
-      it { is_expected.to be_allowed :update_alert_management_alert }
-    end
-
     shared_examples 'does not allow metric image reads' do
-      it { expect(policy).to be_disallowed(:read_alert_management_metric_image) }
+      it { expect_disallowed(:read_alert_metric_image) }
     end
 
     shared_examples 'does not allow metric image updates' do
-      specify do
-        expect(policy).to be_disallowed(:upload_alert_management_metric_image)
-        expect(policy).to be_disallowed(:destroy_alert_management_metric_image)
-      end
+      it { expect_disallowed(:create_alert_metric_image, :delete_alert_metric_image) }
     end
 
     shared_examples 'allows metric image reads' do
-      it { expect(policy).to be_allowed(:read_alert_management_metric_image) }
+      it { expect_allowed(:read_alert_metric_image) }
     end
 
     shared_examples 'allows metric image updates' do
-      specify do
-        expect(policy).to be_allowed(:upload_alert_management_metric_image)
-        expect(policy).to be_allowed(:destroy_alert_management_metric_image)
-      end
+      it { expect_allowed(:create_alert_metric_image, :delete_alert_metric_image) }
     end
 
     context 'when user is not a member' do

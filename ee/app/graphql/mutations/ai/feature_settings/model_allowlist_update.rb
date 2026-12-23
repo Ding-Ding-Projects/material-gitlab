@@ -10,7 +10,8 @@ module Mutations
         include ::Mutations::Ai::ModelSelection::AllowListPayload
 
         authorize_granular_token permissions: :update_model_selection_allowlist, boundary: :instance,
-          boundary_type: :instance
+          boundary_type: :instance,
+          assignable_when: [:admin]
 
         argument :feature, ::Types::Ai::FeatureSettings::FeaturesEnum,
           required: true,
@@ -34,6 +35,7 @@ module Mutations
           raise_resource_not_available_error! unless allowed?
 
           result = ::Ai::ModelSelection::UpdateInstanceAllowlistService.new(
+            user: current_user,
             feature: feature,
             enabled: allowlist_enabled,
             model_refs: allowlist_model_refs

@@ -18,10 +18,13 @@ RSpec.describe Analytics::KnowledgeGraph::InfoService, :silence_stdout, feature_
     allow(Gitlab).to receive(:version_info).and_return(Gitlab::VersionInfo.new(17, 8, 0))
     allow(Gitlab::Saas).to receive(:feature_available?).with(:gitlab_com_subscriptions).and_return(false)
     allow(Gitlab::CurrentSettings).to receive(:gitlab_dedicated_instance?).and_return(false)
+    allow(Gitlab::CurrentSettings).to receive(:[]).with(:orbit_auto_index_root_namespace).and_return(false)
+    allow(Gitlab::CurrentSettings).to receive(:[]).with(:orbit_dap_enabled_by_default).and_return(true)
     stub_knowledge_graph_config(enabled: false)
     allow(License).to receive(:feature_available?).and_return(false)
     allow(Group).to receive_message_chain(:top_level, :count).and_return(0)
     allow(Analytics::KnowledgeGraph::EnabledNamespace).to receive(:count).and_return(0)
+    allow(Analytics::KnowledgeGraph::ExcludedNamespace).to receive(:count).and_return(0)
     allow(Analytics::KnowledgeGraph::CodeIndexingTask).to receive_message_chain(:where, :count).and_return(0)
     stub_env('ORBIT_INFO_USER', nil)
     allow(Feature).to receive(:persisted_names).and_return([])
@@ -44,6 +47,16 @@ RSpec.describe Analytics::KnowledgeGraph::InfoService, :silence_stdout, feature_
         expect(logger).to have_received(:info).with(/knowledge_graph\.enabled:.+#{Rainbow('yes').green}/)
         expect(logger).to have_received(:info).with(/gRPC endpoint:.+gkg\.example\.com:50054/).at_least(:once)
         expect(logger).to have_received(:info).with(/License :orbit available:.+#{Rainbow('yes').green}/)
+        expect(logger).to have_received(:info).with(/Turn on GitLab Orbit for all top-level groups automatically:.+no/)
+        expect(logger).to have_received(:info).with(/Turn on GitLab Orbit in GitLab Duo:.+yes/)
+      end
+
+      it 'displays unknown when the instance access cannot be read' do
+        allow(::Analytics::Orbit::Billing).to receive(:instance_account).and_raise(StandardError)
+
+        service.execute
+
+        expect(logger).to have_received(:info).with(/Orbit instance access:.+unknown/)
       end
 
       context 'when on SaaS' do
@@ -115,9 +128,10 @@ RSpec.describe Analytics::KnowledgeGraph::InfoService, :silence_stdout, feature_
 
         it 'resolves by ID and probes cluster health', :aggregate_failures do
           client = instance_double(Analytics::KnowledgeGraph::GrpcClient)
-          allow(Analytics::KnowledgeGraph::GrpcClient).to receive(:new).and_return(client)
+          allow(Analytics::KnowledgeGraph::GrpcClient).to receive(:new)
+            .with(user: user, request_context: rest_context).and_return(client)
           allow(client).to receive(:get_cluster_health)
-            .with(user: user, request_context: rest_context).and_return(
+            .and_return(
               {
                 status: 'healthy',
                 version: '1.2.3',
@@ -144,16 +158,16 @@ RSpec.describe Analytics::KnowledgeGraph::InfoService, :silence_stdout, feature_
 
           service.execute
 
-          expect(client).to have_received(:get_cluster_health)
+          expect(Analytics::KnowledgeGraph::GrpcClient).to have_received(:new)
             .with(user: user, request_context: rest_context)
         end
 
         context 'when the GKG client returns an error hash' do
           it 'displays the gracefully degraded response', :aggregate_failures do
             client = instance_double(Analytics::KnowledgeGraph::GrpcClient)
-            allow(Analytics::KnowledgeGraph::GrpcClient).to receive(:new).and_return(client)
+            allow(Analytics::KnowledgeGraph::GrpcClient).to receive(:new)
+              .with(user: user, request_context: rest_context).and_return(client)
             allow(client).to receive(:get_cluster_health)
-              .with(user: user, request_context: rest_context)
               .and_return({ status: 'unknown', error: 'Service unreachable' })
 
             service.execute
@@ -166,9 +180,9 @@ RSpec.describe Analytics::KnowledgeGraph::InfoService, :silence_stdout, feature_
         context 'when the gRPC client raises AuthorizationError' do
           it 'logs the error and continues', :aggregate_failures do
             client = instance_double(Analytics::KnowledgeGraph::GrpcClient)
-            allow(Analytics::KnowledgeGraph::GrpcClient).to receive(:new).and_return(client)
+            allow(Analytics::KnowledgeGraph::GrpcClient).to receive(:new)
+              .with(user: user, request_context: rest_context).and_return(client)
             allow(client).to receive(:get_cluster_health)
-              .with(user: user, request_context: rest_context)
               .and_raise(Analytics::KnowledgeGraph::GrpcClient::AuthorizationError,
                 'Failed to generate authorization header')
 
@@ -185,9 +199,9 @@ RSpec.describe Analytics::KnowledgeGraph::InfoService, :silence_stdout, feature_
         context 'when the gRPC client raises ConnectionError' do
           it 'logs the error and continues', :aggregate_failures do
             client = instance_double(Analytics::KnowledgeGraph::GrpcClient)
-            allow(Analytics::KnowledgeGraph::GrpcClient).to receive(:new).and_return(client)
+            allow(Analytics::KnowledgeGraph::GrpcClient).to receive(:new)
+              .with(user: user, request_context: rest_context).and_return(client)
             allow(client).to receive(:get_cluster_health)
-              .with(user: user, request_context: rest_context)
               .and_raise(Analytics::KnowledgeGraph::GrpcClient::ConnectionError,
                 'Connection refused')
 
@@ -210,9 +224,9 @@ RSpec.describe Analytics::KnowledgeGraph::InfoService, :silence_stdout, feature_
 
         it 'resolves by username and probes cluster health', :aggregate_failures do
           client = instance_double(Analytics::KnowledgeGraph::GrpcClient)
-          allow(Analytics::KnowledgeGraph::GrpcClient).to receive(:new).and_return(client)
+          allow(Analytics::KnowledgeGraph::GrpcClient).to receive(:new)
+            .with(user: user, request_context: rest_context).and_return(client)
           allow(client).to receive(:get_cluster_health)
-            .with(user: user, request_context: rest_context)
             .and_return({ status: 'healthy', version: '2.0.0', components: [] })
 
           service.execute
@@ -251,6 +265,7 @@ RSpec.describe Analytics::KnowledgeGraph::InfoService, :silence_stdout, feature_
       before do
         allow(Group).to receive_message_chain(:top_level, :count).and_return(42)
         allow(Analytics::KnowledgeGraph::EnabledNamespace).to receive(:count).and_return(5)
+        allow(Analytics::KnowledgeGraph::ExcludedNamespace).to receive(:count).and_return(3)
         allow(Analytics::KnowledgeGraph::CodeIndexingTask).to receive_message_chain(:where, :count).and_return(100)
       end
 
@@ -261,6 +276,7 @@ RSpec.describe Analytics::KnowledgeGraph::InfoService, :silence_stdout, feature_
           .with("\n#{Rainbow('Indexing status').bright.yellow.underline}")
         expect(logger).to have_received(:info).with(/Group count \(top-level\):.+42/)
         expect(logger).to have_received(:info).with(/EnabledNamespace count:.+5/)
+        expect(logger).to have_received(:info).with(/ExcludedNamespace count:.+3/)
         expect(logger).to have_received(:info).with(/CodeIndexingTask count \(last 24h\):.+100/)
       end
     end
@@ -268,10 +284,10 @@ RSpec.describe Analytics::KnowledgeGraph::InfoService, :silence_stdout, feature_
     context 'when displaying feature flags sections' do
       context 'with persisted orbit flags' do
         before do
-          persisted = %w[knowledge_graph orbit_foundational_agent other_flag]
+          persisted = %w[knowledge_graph orbit_trial other_flag]
           allow(Feature).to receive(:persisted_names).and_return(persisted)
           allow(Feature).to receive(:persisted_name?) do |name|
-            %w[knowledge_graph orbit_foundational_agent].include?(name)
+            %w[knowledge_graph orbit_trial].include?(name)
           end
           allow(Feature::Definition).to receive_messages(
             definitions: {},
@@ -280,11 +296,11 @@ RSpec.describe Analytics::KnowledgeGraph::InfoService, :silence_stdout, feature_
           allow(Feature::Definition).to receive(:has_definition?)
             .with(:knowledge_graph).and_return(true)
           allow(Feature::Definition).to receive(:has_definition?)
-            .with(:orbit_foundational_agent).and_return(true)
+            .with(:orbit_trial).and_return(true)
           allow(Feature).to receive(:enabled?)
             .with(:knowledge_graph, nil).and_return(true)
           allow(Feature).to receive(:enabled?)
-            .with(:orbit_foundational_agent, nil).and_return(false)
+            .with(:orbit_trial, nil).and_return(false)
         end
 
         it 'displays non-default feature flags with color-coded states', :aggregate_failures do
@@ -294,7 +310,7 @@ RSpec.describe Analytics::KnowledgeGraph::InfoService, :silence_stdout, feature_
             .with("\n#{Rainbow('Feature Flags (Non-Default Values)').bright.yellow.underline}")
           expect(logger).to have_received(:info).with(/knowledge_graph:.+enabled/)
           expect(logger).to have_received(:info)
-            .with(/orbit_foundational_agent:.+disabled/)
+            .with(/orbit_trial:.+disabled/)
         end
       end
 
@@ -313,7 +329,7 @@ RSpec.describe Analytics::KnowledgeGraph::InfoService, :silence_stdout, feature_
           allow(Feature::Definition).to receive_messages(
             definitions: {
               knowledge_graph: instance_double(Feature::Definition),
-              orbit_user_preference: instance_double(Feature::Definition),
+              orbit_trial: instance_double(Feature::Definition),
               unrelated_flag: instance_double(Feature::Definition)
             },
             has_definition?: true
@@ -321,7 +337,7 @@ RSpec.describe Analytics::KnowledgeGraph::InfoService, :silence_stdout, feature_
           allow(Feature).to receive(:enabled?)
             .with(:knowledge_graph, nil).and_return(false)
           allow(Feature).to receive(:enabled?)
-            .with(:orbit_user_preference, nil).and_return(true)
+            .with(:orbit_trial, nil).and_return(true)
         end
 
         it 'displays default feature flags', :aggregate_failures do
@@ -330,7 +346,7 @@ RSpec.describe Analytics::KnowledgeGraph::InfoService, :silence_stdout, feature_
           expect(logger).to have_received(:info)
             .with("\n#{Rainbow('Feature Flags (Default Values)').bright.yellow.underline}")
           expect(logger).to have_received(:info).with(/knowledge_graph:.+disabled/)
-          expect(logger).to have_received(:info).with(/orbit_user_preference:.+enabled/)
+          expect(logger).to have_received(:info).with(/orbit_trial:.+enabled/)
         end
       end
     end

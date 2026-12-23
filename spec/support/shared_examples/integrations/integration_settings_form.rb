@@ -35,9 +35,9 @@ RSpec.shared_examples 'integration settings form' do
             end
           end
 
-          api_only_fields = integration.fields.select { _1[:api_only] }
+          api_only_fields = integration.fields.select { |field| field[:api_only] }
           api_only_fields.each do |field|
-            expect(page).not_to have_field("service[#{field.name}]", wait: 0)
+            expect(page).to have_no_field("service[#{field.name}]", wait: 0)
           end
 
           sections = integration.sections
@@ -88,7 +88,7 @@ RSpec.shared_examples 'integration settings form' do
       push_events: s_('IntegrationEvents|A push is made to the repository'),
       issues_events: s_('IntegrationEvents|A work item is created, closed, or reopened'),
       confidential_issues_events: _('A confidential work item is created, closed, or reopened'),
-      merge_requests_events: s_('IntegrationEvents|A merge request is created, merged, closed, or reopened'),
+      merge_requests_events: s_('IntegrationEvents|A merge request is created, merged, approved, closed, or reopened'),
       note_events: s_('IntegrationEvents|A comment is added'),
       confidential_note_events: s_(
         'IntegrationEvents|An internal note or comment on a confidential work item is added'

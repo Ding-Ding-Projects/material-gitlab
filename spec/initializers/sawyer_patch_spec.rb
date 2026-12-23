@@ -6,7 +6,7 @@ require 'sawyer'
 require_relative '../../config/initializers/sawyer_patch'
 
 RSpec.describe 'sawyer_patch' do
-  it 'raises error when acessing Sawyer Resource dynamic methods' do
+  it 'raises error when accessing Sawyer Resource dynamic methods' do
     sawyer_resource = Sawyer::Resource.new(
       Sawyer::Agent.new(''),
       {
@@ -30,7 +30,7 @@ RSpec.describe 'sawyer_patch' do
     expect { sawyer_resource.user.name = 'New value' }.to raise_error(Sawyer::Error)
   end
 
-  it 'raises error when acessing a method that expects an argument' do
+  it 'raises error when accessing a method that expects an argument' do
     sawyer_resource = Sawyer::Resource.new(
       Sawyer::Agent.new(''),
       {

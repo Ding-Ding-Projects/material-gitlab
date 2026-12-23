@@ -3,7 +3,6 @@
 RSpec.shared_examples 'gets registries for' do |args|
   let(:field_name) { args[:field_name] }
   let(:registry_class_name) { args[:registry_class_name] }
-  let(:registry_factory) { args[:registry_factory] }
   let(:registry_foreign_key_field_name) { args[:registry_foreign_key_field_name] }
   let(:replicator_class) { Geo.const_get(registry_class_name, false).replicator_class }
   let(:feature_flag) { replicator_class.replication_enabled_feature_key }
@@ -15,11 +14,12 @@ RSpec.shared_examples 'gets registries for' do |args|
   include EE::GeoHelpers
 
   let_it_be(:secondary, freeze: false) { create(:geo_node) }
-  let!(:registry1) { create(registry_factory) } # rubocop:disable Rails/SaveBang
-  let!(:registry2) { create(registry_factory) } # rubocop:disable Rails/SaveBang
+  let_it_be(:registry1) { create_registry(args[:registry_factory]) }
+  let_it_be(:registry2) { create_registry(args[:registry_factory]) }
 
   let(:query) do
-    excluded = verification_enabled ? [] : %w[verifiedAt verificationRetryAt]
+    excluded = %w[links]
+    excluded += %w[verifiedAt verificationRetryAt] unless verification_enabled
 
     <<~QUERY
       {
@@ -34,7 +34,7 @@ RSpec.shared_examples 'gets registries for' do |args|
     QUERY
   end
 
-  let(:current_user) { create(:user, :admin) }
+  let_it_be(:current_user) { create(:user, :admin) }
 
   before do
     stub_current_geo_node(secondary)
@@ -59,7 +59,7 @@ RSpec.shared_examples 'gets registries for' do |args|
   end
 
   context 'with count limit' do
-    let!(:expected_registry3) { create(registry_factory, :failed) }
+    let_it_be(:expected_registry3) { create_registry(args[:registry_factory], :failed) }
 
     def query_count(limit: '', params: '')
       <<~QUERY
@@ -102,8 +102,8 @@ RSpec.shared_examples 'gets registries for' do |args|
   end
 
   context 'when paginating' do
-    let!(:expected_registry1) { create(registry_factory) } # rubocop:disable Rails/SaveBang
-    let!(:expected_registry2) { create(registry_factory) } # rubocop:disable Rails/SaveBang
+    let_it_be(:expected_registry1) { create_registry(args[:registry_factory]) }
+    let_it_be(:expected_registry2) { create_registry(args[:registry_factory]) }
 
     def query(registries_params)
       <<~QUERY
@@ -135,7 +135,7 @@ RSpec.shared_examples 'gets registries for' do |args|
 
       expect(edges.size).to eq(2)
       expect(page_info).to be_present
-      expect(has_next_page).to eq(true)
+      expect(has_next_page).to be(true)
     end
 
     it 'returns the correct page of registries' do
@@ -204,7 +204,70 @@ RSpec.shared_examples 'gets registries for' do |args|
     end
   end
 
+  context 'for links field' do
+    def query_with_links(ids)
+      <<~QUERY
+        {
+          geoNode {
+            #{field_name}(ids: #{ids.to_json}) {
+              nodes {
+                id
+                links {
+                  type
+                  text
+                  path
+                }
+              }
+            }
+          }
+        }
+      QUERY
+    end
+
+    it 'returns the links of the model record as paths' do
+      post_graphql(query_with_links([registry1.to_global_id.to_s]), current_user: current_user)
+
+      expected = ::Gitlab::Geo::ModelLinks.new(replicator_class.model.find(registry1.model_record_id),
+        current_user: current_user, only_path: true).links
+        .map { |link| { 'type' => link[:type].upcase, 'text' => link[:text], 'path' => link[:link] } }
+
+      expect(graphql_data_at(:geo_node, field_name_sym, :nodes, :links)).to eq(expected)
+    end
+
+    it 'returns an error when links are requested for more than one registry' do
+      post_graphql(query_with_links([registry1, registry2].map { |r| r.to_global_id.to_s }), current_user: current_user)
+
+      expect(graphql_errors).to include(a_hash_including('message' => /"links" field can be requested only for 1/))
+    end
+
+    context 'when the model record does not exist' do
+      before do
+        allow_next_found_instance_of(registry1.class) do |instance|
+          allow(instance).to receive(:model_record_id).and_return(non_existing_record_id)
+        end
+      end
+
+      it 'returns only the troubleshooting link' do
+        post_graphql(query_with_links([registry1.to_global_id.to_s]), current_user: current_user)
+
+        expect(graphql_data_at(:geo_node, field_name_sym, :nodes).first['links']).to eq([{
+          'type' => 'TROUBLESHOOTING',
+          'text' => s_('Geo|View troubleshooting docs'),
+          'path' => '/help/administration/geo/replication/troubleshooting/common.md'
+        }])
+      end
+    end
+  end
+
   private
+
+  # before_all runs before the per-example block_dns! stub, and some factories validate public URLs.
+  def create_registry(factory, *traits, **attributes)
+    RSpec::Mocks.with_temporary_scope do
+      block_dns!
+      create(factory, *traits, **attributes)
+    end
+  end
 
   def registry_to_graphql_data_hash(registry)
     data = {

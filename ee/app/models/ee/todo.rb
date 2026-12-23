@@ -12,14 +12,16 @@ module EE
       ::Todo::DUO_PRO_ACCESS_GRANTED => :duo_pro_access_granted,
       ::Todo::DUO_ENTERPRISE_ACCESS_GRANTED => :duo_enterprise_access_granted,
       ::Todo::DUO_CORE_ACCESS_GRANTED => :duo_core_access_granted,
-      ::Todo::DUO_WORKFLOW_INPUT_REQUIRED => :duo_workflow_input_required
+      ::Todo::DUO_WORKFLOW_INPUT_REQUIRED => :duo_workflow_input_required,
+      ::Todo::ORBIT_ACCESS_GRANTED => :orbit_access_granted
     }.freeze
     private_constant :EE_ACTION_NAMES
 
     EE_PARENTLESS_ACTION_TYPES = [
       ::Todo::DUO_PRO_ACCESS_GRANTED,
       ::Todo::DUO_ENTERPRISE_ACCESS_GRANTED,
-      ::Todo::DUO_CORE_ACCESS_GRANTED
+      ::Todo::DUO_CORE_ACCESS_GRANTED,
+      ::Todo::ORBIT_ACCESS_GRANTED
     ].freeze
     private_constant :EE_PARENTLESS_ACTION_TYPES
 
@@ -44,6 +46,7 @@ module EE
     override :body
     def body
       return ::GitlabSubscriptions::Duo.todo_message if for_duo_access_granted?
+      return orbit_access_granted_message if for_orbit_access_granted?
       return target.workflow_definition if for_duo_workflow_input_required?
 
       super
@@ -53,6 +56,7 @@ module EE
     def target_url
       return if target.nil?
       return build_duo_getting_started_url if for_duo_access_granted?
+      return ::Gitlab::Routing.url_helpers.dashboard_orbit_path(quickstart: true) if for_orbit_access_granted?
       return target.web_url if for_duo_workflow_input_required?
 
       case target
@@ -70,6 +74,14 @@ module EE
 
     def build_duo_getting_started_url
       ::Gitlab::Routing.url_helpers.help_page_path('user/get_started/getting_started_gitlab_duo.md')
+    end
+
+    def orbit_access_granted_message
+      s_('Todos|GitLab Orbit is on for your group. Open the GitLab Orbit page to connect GitLab Duo or your own agent.')
+    end
+
+    def for_orbit_access_granted?
+      action == self.class::ORBIT_ACCESS_GRANTED
     end
 
     def for_duo_workflow_input_required?

@@ -11,19 +11,17 @@
 # `project_feature_setup` can be provided to not run the project feature access setup
 #
 # requires the following to be defined in test context
-#  - `user` - user built with access to the projects
-#  - `user_in_group` - user built with access to the groups
+#  - the `with search visibility users` shared context
 #  - `shared_with_group` - group shared with the project/group under test
-#  - `user_in_shared_group` - user built with access to shared_with_group
 #  - `group` - group to check access through
 #  - `projects` - list of projects to update `feature_access_level`
 #  - `project_level` - project visibility level
-#  - `admin_mode` - whether admin mode is enabled
 #  - `feature_access_level` - a single value or an array of feature access level changes to update
 #  - `search_level` - used for Search::GroupService
 #  - `search` - the search term
 #  - `scope` - the scope of the search results
-#  - `expected_count` - the expected search result count
+#  - either `access_cases` - `[membership, admin_mode, expected_count]` cases from `access_cases_by_setting`,
+#    or `membership`, `admin_mode` and `expected_count` for a single case
 RSpec.shared_examples 'search respects visibility' do |group_access: true,
   project_access: true, group_access_shared_group: true, project_access_shared_group: true, project_feature_setup: true|
   before do
@@ -35,97 +33,66 @@ RSpec.shared_examples 'search respects visibility' do |group_access: true,
   end
 
   # sidekiq needed for ElasticAssociationIndexerWorker
-  # :aggregate_failures metadata wraps the entire example; the nested aggregate_failures blocks
-  # are purely for labeling failures with which access path broke.
+  # :aggregate_failures metadata wraps the entire example, so every failing case is reported;
+  # each failure message names the access path, membership and admin mode.
   it 'respects visibility across access levels', :sidekiq_inline, :aggregate_failures do
+    cases = respond_to?(:access_cases) ? access_cases : [[membership, admin_mode, expected_count]]
+
     # ensure that at least 1 check is run to avoid risk of a silent pass if no check is hit
+    checks_run = cases.sum { |access_case| check_search_visibility(*access_case) }
+
+    expect(checks_run).to be > 0, "No access level was checked — verify the permission table row flags"
+  end
+
+  define_method(:check_search_visibility) do |membership, admin_mode, expected_count|
+    access = [membership, admin_mode, expected_count]
     checks_run = 0
 
     # Check access at project level
     if project_access
       checks_run += 1
-      enable_admin_mode!(user) if admin_mode
-
-      expect_search_results(user, scope, expected_count: expected_count, context: 'project level') do |u|
-        execute_search(u)
-      end
+      expect_search_visibility(:project, *access, context: 'project level')
     end
 
     # Check access at group level
     if group_access
       checks_run += 1
-      enable_admin_mode!(user_in_group) if admin_mode
-
-      expect_search_results(user_in_group, scope, expected_count: expected_count, context: 'group level') do |u|
-        execute_search(u)
-      end
+      expect_search_visibility(:group, *access, context: 'group level')
     end
 
     # Check access at project level through a shared group
     if project_access_shared_group
       checks_run += 1
-      project_group_link = nil
-      begin
-        project_group_link = if Gitlab::Access.sym_options_with_owner.key?(membership)
-                               create(:project_group_link,
-                                 group_access: Gitlab::Access.sym_options_with_owner[membership],
-                                 project: project,
-                                 group: shared_with_group
-                               )
-                             end
-
-        zoekt_ensure_namespace_indexed!(shared_with_group) if ::Gitlab::CurrentSettings.zoekt_indexing_enabled?
-
-        enable_admin_mode!(user_in_shared_group) if admin_mode
-
-        expect_search_results(user_in_shared_group, scope, expected_count: expected_count,
-          context: 'project level through shared group') do |u|
-          execute_search(u)
-        end
-      ensure
-        project_group_link&.destroy!
+      with_shared_group_link(:project_group_link, membership, project: project, group: shared_with_group) do
+        expect_search_visibility(:shared_with_group, *access, context: 'project level through shared group')
       end
     end
 
     # Check access at group level through a shared group
     if group_access_shared_group
       checks_run += 1
-      group_group_link = nil
-      begin
-        group_group_link = if Gitlab::Access.sym_options_with_owner.key?(membership)
-                             create(:group_group_link,
-                               group_access: Gitlab::Access.sym_options_with_owner[membership],
-                               shared_group: group,
-                               shared_with_group: shared_with_group
-                             )
-                           end
-
-        zoekt_ensure_namespace_indexed!(shared_with_group) if ::Gitlab::CurrentSettings.zoekt_indexing_enabled?
-
-        enable_admin_mode!(user_in_shared_group) if admin_mode
-
-        # ensure project authorizations are updated
-        group.refresh_members_authorized_projects
-
-        expect_search_results(user_in_shared_group, scope, expected_count: expected_count,
-          context: 'group level through shared group') do |u|
-          execute_search(u)
-        end
-      ensure
-        group_group_link&.destroy!
+      with_shared_group_link(:group_group_link, membership,
+        shared_group: group, shared_with_group: shared_with_group) do
+        expect_search_visibility(:shared_with_group, *access, context: 'group level through shared group',
+          refresh_authorizations: true)
       end
     end
 
-    expect(checks_run).to be > 0, "No access level was checked — verify the permission table row flags"
+    checks_run
   end
 
   private
 
-  def execute_search(user)
-    if described_class.eql?(Search::GlobalService)
-      described_class.new(user, search: search, scope: scope).execute
-    else
-      described_class.new(user, search_level, search: search, scope: scope).execute
+  def expect_search_visibility(target, membership, admin_mode, expected_count, context:, refresh_authorizations: false)
+    user = search_visibility_user(target, membership, admin_mode)
+    enable_admin_mode!(user) if admin_mode
+
+    # ensure project authorizations are updated for the user
+    user&.refresh_authorized_projects if refresh_authorizations
+
+    expect_search_results([user], scope, expected_count: expected_count,
+      context: "#{context}, membership: #{membership}, admin_mode: #{admin_mode.inspect}") do |u|
+      execute_search(u)
     end
   end
 
@@ -141,6 +108,50 @@ RSpec.shared_examples 'search respects visibility' do |group_access: true,
         visibility_level: Gitlab::VisibilityLevel.level_value(project_level.to_s)
       )
     end
+  end
+end
+
+RSpec.shared_context 'with search visibility users' do
+  include UserHelpers
+
+  # Users depend only on membership, not on the row's project or group settings, so create
+  # one per membership and target once. Store IDs so each example loads a fresh record.
+  let_it_be(:search_visibility_user_ids) do
+    { project: project, group: group, shared_with_group: shared_with_group }.transform_values do |target|
+      %i[admin planner reporter guest non_member].index_with do |membership|
+        create_user_from_membership(target, membership).id
+      end.merge(admin_in_admin_mode: create_user_from_membership(target, :admin).id)
+    end
+  end
+
+  let(:user) { search_visibility_user(:project, membership, admin_mode) }
+
+  # Admin mode stays enabled for the rest of an example, so cases that check an admin in
+  # admin mode use a different admin than cases that check one without it.
+  def search_visibility_user(target, membership, admin_mode)
+    return if membership == :anonymous
+
+    key = membership == :admin && admin_mode ? :admin_in_admin_mode : membership
+    User.find(search_visibility_user_ids.fetch(target).fetch(key))
+  end
+
+  def execute_search(user)
+    if described_class.eql?(Search::GlobalService)
+      described_class.new(user, search: search, scope: scope).execute
+    else
+      described_class.new(user, search_level, search: search, scope: scope).execute
+    end
+  end
+
+  def with_shared_group_link(factory, membership, **attributes)
+    group_access = Gitlab::Access.sym_options_with_owner[membership]
+    link = create(factory, group_access: group_access, **attributes) if group_access
+
+    zoekt_ensure_namespace_indexed!(shared_with_group) if ::Gitlab::CurrentSettings.zoekt_indexing_enabled?
+
+    yield
+  ensure
+    link&.destroy!
   end
 end
 
@@ -375,129 +386,86 @@ RSpec.shared_examples 'can search by title for miscellaneous cases' do |type|
   # rubocop:enable RSpec/InstanceVariable
 end
 
+# check access to confidential work items for search using
+# spec/support/shared_contexts/work_items/confidentiality_shared_context.rb
+#
+# requires the `with search visibility users` shared context, `shared_with_group`, `group`, `projects`,
+# `project_level`, `feature_access_level`, `search_level`, `search`, `scope`, the work items `confidential`,
+# `non_confidential`, `confidential_user_as_assignee` and `confidential_user_as_author`, and either
+# `access_cases` from `access_cases_by_setting` or `membership`, `admin_mode` and `expected_count`
 RSpec.shared_examples 'search respects confidentiality' do |group_access: true, project_access: true,
   group_access_shared_group: true, project_access_shared_group: true, project_feature_setup: true|
   include ProjectHelpers
-  include UserHelpers
 
   before do
     set_project_visibility_and_feature_access_level if project_feature_setup && project_access
     set_group_visibility_level if group_access
-
-    ensure_elasticsearch_index! if ::Gitlab::CurrentSettings.elasticsearch_indexing?
   end
 
   # sidekiq needed for ElasticAssociationIndexerWorker
-  it 'respects visibility with access at project level', :sidekiq_inline do
-    skip unless project_access
+  it 'respects confidentiality across access levels', :sidekiq_inline, :aggregate_failures do
+    cases = respond_to?(:access_cases) ? access_cases : [[membership, admin_mode, expected_count]]
 
-    user = create_user_from_membership(project, membership)
-    confidential_user_as_assignee.update!(assignees: [user]) if user
-    confidential_user_as_author.update!(author: user) if user
+    # ensure that at least 1 check is run to avoid risk of a silent pass if no check is hit
+    checks_run = cases.sum { |access_case| check_search_confidentiality(*access_case) }
 
-    enable_admin_mode!(user) if admin_mode
-
-    items = [confidential, non_confidential, confidential_user_as_assignee]
-    Elastic::ProcessInitialBookkeepingService.track!(*items)
-    ensure_elasticsearch_index!
-
-    expect_search_results(user, scope, expected_count: expected_count) do |user|
-      if described_class.eql?(Search::GlobalService)
-        described_class.new(user, search: search, scope: scope).execute
-      else
-        described_class.new(user, search_level, search: search, scope: scope).execute
-      end
-    end
+    expect(checks_run).to be > 0, "No access level was checked — verify the permission table row flags"
   end
 
-  it 'respects visibility with access at group level', :sidekiq_inline do
-    skip unless group_access
+  define_method(:check_search_confidentiality) do |membership, admin_mode, expected_count|
+    access = [membership, admin_mode, expected_count]
+    checks_run = 0
 
-    user_in_group = create_user_from_membership(group, membership)
-    confidential_user_as_assignee.update!(assignees: [user_in_group]) if user_in_group
-    confidential_user_as_author.update!(author: user_in_group) if user_in_group
+    if project_access
+      checks_run += 1
+      expect_search_confidentiality(:project, *access, context: 'project level')
+    end
 
-    enable_admin_mode!(user_in_group) if admin_mode
+    if group_access
+      checks_run += 1
+      expect_search_confidentiality(:group, *access, context: 'group level')
+    end
 
-    items = [confidential, non_confidential, confidential_user_as_assignee]
-    Elastic::ProcessInitialBookkeepingService.track!(*items)
-    ensure_elasticsearch_index!
-
-    expect_search_results(user_in_group, scope, expected_count: expected_count) do |user|
-      if described_class.eql?(Search::GlobalService)
-        described_class.new(user, search: search, scope: scope).execute
-      else
-        described_class.new(user, search_level, search: search, scope: scope).execute
+    if project_access_shared_group
+      checks_run += 1
+      with_shared_group_link(:project_group_link, membership, project: project, group: shared_with_group) do
+        expect_search_confidentiality(:shared_with_group, *access, context: 'project level through shared group')
       end
     end
-  end
 
-  it 'respects visibility with access at project level through a shared group', :sidekiq_inline do
-    skip unless project_access_shared_group
-
-    shared_with_group = create(:group)
-    user_in_shared_group = create_user_from_membership(shared_with_group, membership)
-    confidential_user_as_assignee.update!(assignees: [user_in_shared_group]) if user_in_shared_group
-    confidential_user_as_author.update!(author: user_in_shared_group) if user_in_shared_group
-
-    items = [confidential, non_confidential, confidential_user_as_assignee]
-    Elastic::ProcessInitialBookkeepingService.track!(*items)
-    ensure_elasticsearch_index!
-
-    if Gitlab::Access.sym_options_with_owner.key?(membership)
-      create(:project_group_link,
-        group_access: Gitlab::Access.sym_options_with_owner[membership],
-        project: project,
-        group: shared_with_group
-      )
-    end
-
-    enable_admin_mode!(user_in_shared_group) if admin_mode
-
-    expect_search_results(user_in_shared_group, scope, expected_count: expected_count) do |u|
-      if described_class.eql?(Search::GlobalService)
-        described_class.new(u, search: search, scope: scope).execute
-      else
-        described_class.new(u, search_level, search: search, scope: scope).execute
+    if group_access_shared_group
+      checks_run += 1
+      with_shared_group_link(:group_group_link, membership,
+        shared_group: group, shared_with_group: shared_with_group) do
+        expect_search_confidentiality(:shared_with_group, *access, context: 'group level through shared group',
+          refresh_authorizations: true)
       end
     end
-  end
 
-  it 'respects visibility with access at group level through a shared group', :sidekiq_inline do
-    skip unless group_access_shared_group
-
-    shared_with_group = create(:group)
-    user_in_shared_group = create_user_from_membership(shared_with_group, membership)
-    confidential_user_as_assignee.update!(assignees: [user_in_shared_group]) if user_in_shared_group
-    confidential_user_as_author.update!(author: user_in_shared_group) if user_in_shared_group
-
-    items = [confidential, non_confidential, confidential_user_as_assignee]
-    Elastic::ProcessInitialBookkeepingService.track!(*items)
-    ensure_elasticsearch_index!
-
-    if Gitlab::Access.sym_options_with_owner.key?(membership)
-      create(:group_group_link,
-        group_access: Gitlab::Access.sym_options_with_owner[membership],
-        shared_group: group,
-        shared_with_group: shared_with_group
-      )
-    end
-
-    enable_admin_mode!(user_in_shared_group) if admin_mode
-
-    # ensure project authorizations are updated
-    group.refresh_members_authorized_projects
-
-    expect_search_results(user_in_shared_group, scope, expected_count: expected_count) do |u|
-      if described_class.eql?(Search::GlobalService)
-        described_class.new(u, search: search, scope: scope).execute
-      else
-        described_class.new(u, search_level, search: search, scope: scope).execute
-      end
-    end
+    checks_run
   end
 
   private
+
+  def expect_search_confidentiality(
+    target, membership, admin_mode, expected_count, context:, refresh_authorizations: false)
+    user = search_visibility_user(target, membership, admin_mode)
+    confidential_user_as_assignee.update!(assignees: Array(user))
+    confidential_user_as_author.update!(author: user) if user
+
+    Elastic::ProcessInitialBookkeepingService.track!(confidential, non_confidential, confidential_user_as_assignee)
+    ensure_elasticsearch_index!
+
+    enable_admin_mode!(user) if admin_mode
+
+    # ensure project authorizations are updated for the user
+    user&.refresh_authorized_projects if refresh_authorizations
+
+    expect_search_results([user], scope, expected_count: expected_count,
+      context: "#{context}, membership: #{membership}, admin_mode: #{admin_mode.inspect}") do |u|
+      execute_search(u)
+    end
+  end
 
   def set_group_visibility_level
     group.update!(visibility_level: Gitlab::VisibilityLevel.level_value(project_level.to_s))

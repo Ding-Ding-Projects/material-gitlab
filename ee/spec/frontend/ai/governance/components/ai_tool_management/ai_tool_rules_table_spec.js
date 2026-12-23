@@ -1,11 +1,12 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
-import { GlAlert, GlKeysetPagination, GlLoadingIcon, GlTruncate } from '@gitlab/ui';
+import { GlAlert, GlKeysetPagination, GlLink, GlLoadingIcon, GlTruncate } from '@gitlab/ui';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import AiToolRulesTable from 'ee/ai/governance/components/ai_tool_management/ai_tool_rules_table.vue';
 import AiToolRulesFilteredSearch from 'ee/ai/governance/components/ai_tool_management/ai_tool_rules_filtered_search.vue';
+import HelpPopover from '~/vue_shared/components/help_popover.vue';
 import getAiToolRulesQuery from 'ee/ai/governance/graphql/queries/get_ai_tool_rules.query.graphql';
 
 Vue.use(VueApollo);
@@ -18,28 +19,61 @@ const mockPageInfo = {
   __typename: 'PageInfo',
 };
 
+const accessValues = ({
+  webAccess = null,
+  localAccess = null,
+  backgroundAccess = null,
+  externalSurfaceAccess = null,
+} = {}) => ({
+  webAccess,
+  localAccess,
+  backgroundAccess,
+  externalSurfaceAccess,
+  __typename: 'AiToolRuleAccess',
+});
+
+const mockDefaultAccess = accessValues({
+  webAccess: 'ASK',
+  localAccess: 'ASK',
+  backgroundAccess: 'ALLOW',
+  externalSurfaceAccess: 'ASK',
+});
+
 const mockToolRules = {
   nodes: [
     {
       id: 'list_issues',
-      name: 'list_issues',
+      name: 'List Issues',
+      description: 'List issues in a project.',
       actionType: 'READ',
       category: 'GitLab Read',
-      source: 'gitlab',
+      source: 'GITLAB',
       webAccess: 'ALLOW',
       localAccess: null,
       backgroundAccess: null,
+      externalSurfaceAccess: 'ALLOW',
+      configuredAccess: accessValues({ webAccess: 'ALLOW' }),
+      defaultAccess: mockDefaultAccess,
       __typename: 'AiToolRule',
     },
     {
       id: 'run_command',
-      name: 'run_command',
+      name: 'Run Command',
+      description: null,
       actionType: 'DESTROY',
       category: 'Commands',
-      source: 'gitlab',
+      source: 'MCP',
       webAccess: 'DENY',
       localAccess: 'ASK',
       backgroundAccess: 'DENY',
+      externalSurfaceAccess: 'DENY',
+      configuredAccess: accessValues({
+        webAccess: 'DENY',
+        localAccess: 'ASK',
+        backgroundAccess: 'DENY',
+        externalSurfaceAccess: 'DENY',
+      }),
+      defaultAccess: mockDefaultAccess,
       __typename: 'AiToolRule',
     },
   ],
@@ -58,6 +92,7 @@ describe('AiToolRulesTable', () => {
   const createComponent = ({
     queryHandlerImpl = jest.fn().mockResolvedValue(mockQueryResponse()),
     provide = {},
+    messagingSurface = true,
   } = {}) => {
     queryHandler = queryHandlerImpl;
 
@@ -67,6 +102,7 @@ describe('AiToolRulesTable', () => {
       apolloProvider,
       provide: {
         groupFullPath: 'gitlab-org',
+        glFeatures: { duoToolGovernanceMessagingSurface: messagingSurface },
         ...provide,
       },
       stubs: {
@@ -108,8 +144,35 @@ describe('AiToolRulesTable', () => {
 
     it('renders tool names', () => {
       const names = wrapper.findAllByTestId('tool-name');
-      expect(names.at(0).text()).toBe('list_issues');
-      expect(names.at(1).text()).toBe('run_command');
+      expect(names.at(0).text()).toBe('List Issues');
+      expect(names.at(1).text()).toBe('Run Command');
+    });
+
+    describe('tool name tooltip', () => {
+      const findTooltips = () => wrapper.findAllComponentsByTestId('tool-name-tooltip');
+
+      it('shows the display name, the tool ID and the description', () => {
+        const tooltip = findTooltips().at(0);
+
+        expect(tooltip.props('target')).toBe('ai-tool-rule-name-list_issues');
+        expect(tooltip.find('[data-testid="tool-name-tooltip-name"]').text()).toBe('List Issues');
+        expect(tooltip.find('[data-testid="tool-name-tooltip-id"]').text()).toBe('list_issues');
+        expect(tooltip.find('[data-testid="tool-name-tooltip-description"]').text()).toBe(
+          'List issues in a project.',
+        );
+      });
+
+      it('shows only the display name and tool ID for a tool without a description', () => {
+        const tooltip = findTooltips().at(1);
+
+        expect(tooltip.find('[data-testid="tool-name-tooltip-name"]').text()).toBe('Run Command');
+        expect(tooltip.find('[data-testid="tool-name-tooltip-id"]').text()).toBe('run_command');
+        expect(tooltip.find('[data-testid="tool-name-tooltip-description"]').exists()).toBe(false);
+      });
+
+      it('makes the tool name focusable so the tooltip opens from the keyboard', () => {
+        expect(wrapper.find('#ai-tool-rule-name-list_issues').attributes('tabindex')).toBe('0');
+      });
     });
 
     it('renders tool categories', () => {
@@ -118,9 +181,15 @@ describe('AiToolRulesTable', () => {
       expect(categories.at(1).text()).toBe('Commands');
     });
 
-    it('renders tool sources', () => {
-      const sources = wrapper.findAllByTestId('tool-source');
-      expect(sources.at(0).text()).toBe('gitlab');
+    it('renders the GitLab source with its logo', () => {
+      expect(wrapper.findAllByTestId('tool-source').at(0).text()).toBe('GitLab');
+      expect(wrapper.findAllByTestId('tool-source-logo')).toHaveLength(1);
+      expect(wrapper.findByTestId('tool-source-logo').element.src).toContain('gitlab_logo.svg');
+    });
+
+    it('renders the MCP source with its label and a fallback icon', () => {
+      expect(wrapper.findAllByTestId('tool-source').at(1).text()).toBe('MCP');
+      expect(wrapper.findComponentByTestId('tool-source-fallback-icon').props('name')).toBe('api');
     });
 
     it('renders action type badges', () => {
@@ -128,7 +197,7 @@ describe('AiToolRulesTable', () => {
       expect(wrapper.findAllByTestId('tool-action-type').at(1).text()).toBe('DESTROY');
     });
 
-    it('renders a web access control per row', () => {
+    it('renders a cloud access control per row', () => {
       expect(findAccessControls('tool-web-access-control')).toHaveLength(2);
     });
 
@@ -136,12 +205,106 @@ describe('AiToolRulesTable', () => {
       expect(findAccessControls('tool-local-access-control')).toHaveLength(2);
     });
 
-    it('renders a Runner access control per row', () => {
+    it('renders a background access control per row', () => {
       expect(findAccessControls('tool-background-access-control')).toHaveLength(2);
     });
 
-    it('renders a "Runner access" column header', () => {
-      expect(wrapper.text()).toContain('Runner access');
+    it('scrolls horizontally to fit all the columns', () => {
+      expect(wrapper.find('.table-responsive').exists()).toBe(true);
+    });
+
+    it('pins the tool name column while the table scrolls', () => {
+      expect(wrapper.findAll('th').at(0).classes()).toContain('gl-sticky');
+      expect(findRows().at(0).findAll('td').at(0).classes()).toContain('gl-sticky');
+    });
+
+    it('fits the four access columns in the table width', () => {
+      const accessHeaders = wrapper.findAll('th').filter((th) => th.classes('gl-w-1/8'));
+
+      expect(accessHeaders).toHaveLength(4);
+      expect(wrapper.findAll('th').filter((th) => th.classes('gl-w-2/12'))).toHaveLength(0);
+    });
+
+    it('renders an External surfaces for GitLab Duo access control per row that falls back to On GitLab', () => {
+      const controls = wrapper.findAllComponentsByTestId('tool-messaging-access-control');
+
+      expect(controls).toHaveLength(2);
+      expect(controls.at(0).props()).toMatchObject({
+        accessType: 'externalSurfaceAccess',
+        fallbackAccessType: 'webAccess',
+        columnLabel: 'External surfaces for GitLab Duo',
+      });
+      expect(
+        wrapper.findAllComponentsByTestId('tool-web-access-control').at(0).props('columnLabel'),
+      ).toBe('On GitLab');
+    });
+
+    it.each`
+      key                        | label                                 | description                                                                                                                                                                       | anchor
+      ${'webAccess'}             | ${'On GitLab'}                        | ${'Applies to agents that run on GitLab, including Agentic Chat and flows such as code review. Also applies to External surfaces for GitLab Duo when it has no rule of its own.'} | ${'on-gitlab'}
+      ${'localAccess'}           | ${'IDE, CLI and MCP'}                 | ${"Calls to the GitLab MCP server from the user's machine: IDE extensions, GitLab Duo CLI, and clients such as Claude Code or Cursor. Doesn't cover their built-in tools."}       | ${'ide-cli-and-mcp'}
+      ${'backgroundAccess'}      | ${'Automated DAP flows'}              | ${"The Developer Flow runs as a service account with no one there to approve, so Ask isn't available. If not set, it uses the default shown in the cell."}                        | ${'automated-dap-flows'}
+      ${'externalSurfaceAccess'} | ${'External surfaces for GitLab Duo'} | ${'GitLab Duo conversations in the GitLab for Slack app. Tools with no mode set here use the On GitLab rule.'}                                                                    | ${'external-surfaces-for-gitlab-duo'}
+    `(
+      'renders a help popover for the "$label" column header',
+      ({ key, label, description, anchor }) => {
+        const popover = wrapper.findComponentByTestId(`${key}-help-popover`);
+        const link = popover.findComponent(GlLink);
+
+        expect(popover.props()).toMatchObject({
+          ariaLabel: `About ${label}`,
+          icon: 'information-o',
+          options: { container: `ai-tool-rules-${key}-header` },
+        });
+        expect(popover.element.closest(`#ai-tool-rules-${key}-header`)).not.toBeNull();
+        expect(popover.element.parentElement.classList).toContain('gl-whitespace-nowrap');
+        expect(popover.element.parentElement.textContent.trim()).toMatch(
+          new RegExp(`^${label.split(' ').at(-1)}`),
+        );
+        expect(popover.text()).toContain(label);
+        expect(
+          wrapper.findAll('th').filter((th) => th.text().replace(/\s+/g, ' ').startsWith(label)),
+        ).toHaveLength(1);
+        expect(popover.text()).toContain(description);
+        expect(link.text()).toBe('Learn more');
+        expect(link.attributes('href')).toBe(`/help/user/ai-governance/tool-governance#${anchor}`);
+      },
+    );
+
+    it.each(['Tool name', 'Source', 'Action', 'Category'])(
+      'renders the "%s" column header with only its label',
+      (label) => {
+        const header = wrapper.findAll('th').filter((th) => th.text() === label);
+
+        expect(header).toHaveLength(1);
+        expect(header.at(0).findComponent(HelpPopover).exists()).toBe(false);
+      },
+    );
+  });
+
+  describe('when the duo_tool_governance_messaging_surface flag is disabled', () => {
+    beforeEach(async () => {
+      createComponent({ messagingSurface: false });
+      await waitForPromises();
+    });
+
+    it('does not render the External surfaces for GitLab Duo column', () => {
+      expect(findAccessControls('tool-messaging-access-control')).toHaveLength(0);
+      expect(wrapper.findByTestId('externalSurfaceAccess-help-popover').exists()).toBe(false);
+      expect(
+        wrapper
+          .findAll('th')
+          .filter((th) => th.text().startsWith('External surfaces for GitLab Duo')),
+      ).toHaveLength(0);
+    });
+
+    it('still renders the other access columns', () => {
+      expect(findAccessControls('tool-web-access-control')).toHaveLength(2);
+      expect(findAccessControls('tool-background-access-control')).toHaveLength(2);
+    });
+
+    it('keeps the three access columns at 2/12 each', () => {
+      expect(wrapper.findAll('th').filter((th) => th.classes('gl-w-2/12'))).toHaveLength(3);
     });
   });
 
@@ -156,7 +319,7 @@ describe('AiToolRulesTable', () => {
         expect(findPagination().exists()).toBe(true);
       });
 
-      it('fetches next page when pagination emits next', async () => {
+      it('fetches the next page after pagination emits next', async () => {
         findPagination().vm.$emit('next', mockPageInfo.endCursor);
         await waitForPromises();
 
@@ -166,7 +329,7 @@ describe('AiToolRulesTable', () => {
         );
       });
 
-      it('fetches previous page when pagination emits prev', async () => {
+      it('fetches the previous page after pagination emits prev', async () => {
         findPagination().vm.$emit('prev', mockPageInfo.startCursor);
         await waitForPromises();
 
@@ -206,40 +369,48 @@ describe('AiToolRulesTable', () => {
 
     it('requests with null filters initially', () => {
       expect(queryHandler).toHaveBeenLastCalledWith(
-        expect.objectContaining({ search: null, actionType: null }),
+        expect.objectContaining({ search: null, actionType: null, source: null }),
       );
     });
 
     it('maps emitted filters to query variables', async () => {
-      findFilteredSearch().vm.$emit('filter', { search: 'issues', actionType: 'READ' });
+      findFilteredSearch().vm.$emit('filter', {
+        search: 'issues',
+        actionType: 'READ',
+        source: 'MCP',
+      });
       await waitForPromises();
 
       expect(queryHandler).toHaveBeenLastCalledWith(
-        expect.objectContaining({ search: 'issues', actionType: 'READ' }),
+        expect.objectContaining({ search: 'issues', actionType: 'READ', source: 'MCP' }),
       );
     });
 
-    it('resets keyset pagination when filters change', async () => {
+    it('resets keyset pagination on a filter change', async () => {
       findPagination().vm.$emit('next', mockPageInfo.endCursor);
       await waitForPromises();
       expect(queryHandler).toHaveBeenLastCalledWith(
         expect.objectContaining({ after: mockPageInfo.endCursor }),
       );
 
-      findFilteredSearch().vm.$emit('filter', { search: 'issues', actionType: null });
+      findFilteredSearch().vm.$emit('filter', {
+        search: 'issues',
+        actionType: null,
+        source: 'MCP',
+      });
       await waitForPromises();
 
       expect(queryHandler).toHaveBeenLastCalledWith(
-        expect.objectContaining({ after: null, before: null, search: 'issues' }),
+        expect.objectContaining({ after: null, before: null, search: 'issues', source: 'MCP' }),
       );
     });
 
-    it('sends null when filters are cleared', async () => {
-      findFilteredSearch().vm.$emit('filter', { search: '', actionType: null });
+    it('sends null filters after the filters are cleared', async () => {
+      findFilteredSearch().vm.$emit('filter', { search: '', actionType: null, source: null });
       await waitForPromises();
 
       expect(queryHandler).toHaveBeenLastCalledWith(
-        expect.objectContaining({ search: null, actionType: null }),
+        expect.objectContaining({ search: null, actionType: null, source: null }),
       );
     });
   });
@@ -280,12 +451,16 @@ describe('AiToolRulesTable', () => {
 
   describe('bypass warnings', () => {
     const baseToolRule = {
+      description: null,
       actionType: 'READ',
       category: 'GitLab Read',
       source: 'gitlab',
       webAccess: 'ALLOW',
       localAccess: null,
       backgroundAccess: null,
+      externalSurfaceAccess: 'ALLOW',
+      configuredAccess: accessValues(),
+      defaultAccess: mockDefaultAccess,
       __typename: 'AiToolRule',
     };
 
@@ -389,12 +564,15 @@ describe('AiToolRulesTable', () => {
           webAccess: 'ALLOW',
           localAccess: null,
           backgroundAccess: null,
+          externalSurfaceAccess: 'ALLOW',
         },
         {
           ...mockToolRules.nodes[1],
           webAccess: 'ASK',
           localAccess: 'ASK',
           backgroundAccess: 'ALLOW',
+          externalSurfaceAccess: 'ASK',
+          configuredAccess: accessValues({ webAccess: 'ASK' }),
         },
       ],
       pageInfo: mockPageInfo,
@@ -429,6 +607,26 @@ describe('AiToolRulesTable', () => {
       );
     });
 
+    it('applies the source filter to both the effective and floor queries', async () => {
+      createComponent({
+        queryHandlerImpl: scopedHandler(),
+        provide: { projectFullPath: PROJECT_PATH },
+      });
+      await waitForPromises();
+
+      findFilteredSearch().vm.$emit('filter', { search: null, actionType: null, source: 'MCP' });
+      await waitForPromises();
+
+      expect(queryHandler).toHaveBeenLastCalledWith(expect.objectContaining({ source: 'MCP' }));
+      expect(queryHandler).toHaveBeenCalledWith(
+        expect.objectContaining({ projectPath: PROJECT_PATH, source: 'MCP' }),
+      );
+      const floorCalls = queryHandler.mock.calls.filter(
+        ([variables]) => !('projectPath' in variables) && variables.source === 'MCP',
+      );
+      expect(floorCalls).toHaveLength(1);
+    });
+
     it('passes projectFullPath and the per-tool floor value to each access control', async () => {
       createComponent({
         queryHandlerImpl: scopedHandler(),
@@ -452,7 +650,7 @@ describe('AiToolRulesTable', () => {
       expect(findBackgroundControls().at(1).props('floorValue')).toBe('ALLOW');
     });
 
-    it('shows "Inherited from group" when effective matches floor and "Overrides group" otherwise', async () => {
+    it('shows "Inherited from group" for an effective value that matches the floor and "Overrides group" otherwise', async () => {
       createComponent({
         queryHandlerImpl: scopedHandler(),
         provide: { projectFullPath: PROJECT_PATH },
@@ -474,34 +672,84 @@ describe('AiToolRulesTable', () => {
       expect(findBackgroundBadges().at(1).text()).toBe('Overrides group');
     });
 
-    it('renders access controls as disabled when not editable', async () => {
+    it('passes the group floor and inheritance badge to each External surfaces for GitLab Duo control', async () => {
       createComponent({
         queryHandlerImpl: scopedHandler(),
-        provide: { projectFullPath: PROJECT_PATH, aiToolRulesEditable: false },
-      });
-      await waitForPromises();
-
-      expect(findWebControls().at(0).props('disabled')).toBe(true);
-    });
-
-    it('shows a warning and falls back gracefully when the floor query fails', async () => {
-      // The floor query is the one without projectPath (see scopedHandler above), so the
-      // reject branch fails only the floor read while the effective read keeps resolving.
-      const handler = jest.fn((variables) =>
-        variables.projectPath
-          ? Promise.resolve(mockQueryResponse(mockToolRules))
-          : Promise.reject(new Error('floor error')),
-      );
-      createComponent({
-        queryHandlerImpl: handler,
         provide: { projectFullPath: PROJECT_PATH },
       });
       await waitForPromises();
 
-      expect(wrapper.findByTestId('floor-load-error').exists()).toBe(true);
-      // Effective rows still render; floor unavailable -> no floor value enforced.
-      expect(findRows()).toHaveLength(2);
-      expect(findWebControls().at(0).props('floorValue')).toBe(null);
+      const controls = wrapper.findAllComponentsByTestId('tool-messaging-access-control');
+      const badges = wrapper.findAllByTestId('tool-messaging-access-inheritance');
+
+      expect(controls.at(0).props('floorValue')).toBe('ALLOW');
+      expect(controls.at(1).props('floorValue')).toBe('ASK');
+      expect(badges.at(0).text()).toBe('Inherited from group');
+      expect(badges.at(1).text()).toBe('Overrides group');
+    });
+
+    describe('when only the project On GitLab rule changes External surfaces for GitLab Duo', () => {
+      beforeEach(async () => {
+        const effective = {
+          ...mockToolRules,
+          nodes: [
+            mockToolRules.nodes[0],
+            {
+              ...mockToolRules.nodes[1],
+              externalSurfaceAccess: 'DENY',
+              configuredAccess: accessValues({ webAccess: 'DENY' }),
+            },
+          ],
+        };
+        createComponent({
+          queryHandlerImpl: scopedHandler({ effective }),
+          provide: { projectFullPath: PROJECT_PATH },
+        });
+        await waitForPromises();
+      });
+
+      it('shows "Follows project On GitLab rule"', () => {
+        expect(wrapper.findAllByTestId('tool-messaging-access-inheritance').at(1).text()).toBe(
+          'Follows project On GitLab rule',
+        );
+      });
+    });
+
+    describe('when not editable', () => {
+      beforeEach(async () => {
+        createComponent({
+          queryHandlerImpl: scopedHandler(),
+          provide: { projectFullPath: PROJECT_PATH, aiToolRulesEditable: false },
+        });
+        await waitForPromises();
+      });
+
+      it('renders access controls as disabled', () => {
+        expect(findWebControls().at(0).props('disabled')).toBe(true);
+      });
+    });
+
+    describe('when the floor query fails', () => {
+      beforeEach(async () => {
+        // The floor query is the one without projectPath (see scopedHandler above), so the
+        // reject branch fails only the floor read while the effective read keeps resolving.
+        const handler = jest.fn((variables) =>
+          variables.projectPath
+            ? Promise.resolve(mockQueryResponse(mockToolRules))
+            : Promise.reject(new Error('floor error')),
+        );
+        createComponent({
+          queryHandlerImpl: handler,
+          provide: { projectFullPath: PROJECT_PATH },
+        });
+        await waitForPromises();
+      });
+
+      it('shows a warning, keeps the rows, and enforces no floor value', () => {
+        expect(wrapper.findByTestId('floor-load-error').exists()).toBe(true);
+        expect(findRows()).toHaveLength(2);
+        expect(findWebControls().at(0).props('floorValue')).toBe(null);
+      });
     });
   });
 });

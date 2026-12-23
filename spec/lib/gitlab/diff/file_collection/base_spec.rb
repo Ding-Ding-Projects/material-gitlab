@@ -8,11 +8,13 @@ RSpec.describe Gitlab::Diff::FileCollection::Base, feature_category: :code_revie
   let(:diff_options) { {} }
 
   describe '#overflow?' do
-    subject(:overflown) { described_class.new(diffable, project: merge_request.project, diff_options: diff_options).overflow? }
+    subject(:overflown) do
+      described_class.new(diffable, project: merge_request.project, diff_options: diff_options).overflow?
+    end
 
     context 'when it is not overflown' do
       it 'returns false' do
-        expect(overflown).to eq(false)
+        expect(overflown).to be(false)
       end
     end
 
@@ -20,7 +22,7 @@ RSpec.describe Gitlab::Diff::FileCollection::Base, feature_category: :code_revie
       let(:diff_options) { { max_files: 1 } }
 
       it 'returns true' do
-        expect(overflown).to eq(true)
+        expect(overflown).to be(true)
       end
     end
   end
@@ -31,7 +33,145 @@ RSpec.describe Gitlab::Diff::FileCollection::Base, feature_category: :code_revie
     it 'returns diffs that contain a maximum of max_blob_size of data' do
       allow(described_class).to receive(:max_blob_size).and_return(max_blob_size)
 
-      expect(described_class.new(diffable, project: merge_request.project).raw_diff_files.all? { |file| file.max_blob_size == max_blob_size }).to be_truthy
+      raw_diff_files = described_class.new(diffable, project: merge_request.project).raw_diff_files
+
+      expect(raw_diff_files.all? { |file| file.max_blob_size == max_blob_size }).to be_truthy
+    end
+
+    it 'uses the max_blob_size diff option over the class limit' do
+      allow(described_class).to receive(:max_blob_size).and_return(max_blob_size)
+      expect(diffable).to receive(:raw_diffs).with(hash_excluding(:max_blob_size)).and_call_original
+
+      collection = described_class.new(diffable, project: merge_request.project, diff_options: { max_blob_size: 0 })
+
+      expect(collection.raw_diff_files.map(&:max_blob_size)).to be_present.and all(eq(0))
+    end
+
+    context 'when the diffs contain notebooks', :use_clean_rails_redis_caching, :request_store do
+      let_it_be(:project) { create(:project, :repository) }
+      # Changes, adds and deletes a notebook.
+      let(:commit) { project.commit('5d6ed1503801ca9dc28e95eeb85a7cf863527aee') }
+      let(:diff_options) { { use_extra_viewer_as_main: true } }
+      let(:keys) do
+        commit.raw_diffs.map do |diff|
+          [
+            'notebook_diff', Gitlab::Diff::Rendered::Notebook::DiffCache::VERSION, project.id, diff.from_id, diff.to_id
+          ].join(':')
+        end
+      end
+
+      def collection(**options)
+        described_class.new(
+          commit, project: project, diff_options: diff_options.merge(options), diff_refs: commit.diff_refs
+        )
+      end
+
+      def rendered_output(diff_files)
+        diff_files.map { |file| [file.class, file.diff.diff, file.highlighted_diff_lines.map(&:to_hash)] }
+      end
+
+      before do
+        allow(IpynbDiff).to receive(:diff).and_call_original
+      end
+
+      it 'reads the render cache entries of all notebooks in one call' do
+        expect(Rails.cache).to receive(:read_multi).with(*keys).once.and_call_original
+        expect(Rails.cache).not_to receive(:read)
+
+        diff_files = collection.raw_diff_files
+
+        expect(diff_files).to all(be_a(Gitlab::Diff::Rendered::Notebook::DiffFile))
+        expect(IpynbDiff).to have_received(:diff).exactly(keys.size).times
+      end
+
+      it 'renders the same files as single cache reads' do
+        allow(Rails.cache).to receive(:read).and_call_original
+        expect(Rails.cache).to receive(:read).with(satisfy { |key| keys.include?(key) })
+          .exactly(keys.size).times.and_call_original
+
+        single_reads = rendered_output(collection(use_extra_viewer_as_main: false).raw_diff_files.map(&:rendered))
+        batched = rendered_output(collection.raw_diff_files)
+
+        expect(batched).to eq(single_reads)
+        expect(IpynbDiff).to have_received(:diff).exactly(keys.size).times
+      end
+
+      it 'renders the same files as without the cache when every entry misses' do
+        batched = rendered_output(collection.raw_diff_files)
+
+        allow_next_instance_of(Gitlab::Diff::Rendered::Notebook::DiffCache) do |cache|
+          allow(cache).to receive(:fetch).and_yield
+        end
+        uncached = rendered_output(collection.raw_diff_files)
+
+        expect(batched).to eq(uncached)
+        expect(IpynbDiff).to have_received(:diff).exactly(keys.size * 2).times
+      end
+
+      context 'when the diffs also contain a text file' do
+        let_it_be(:sha) do
+          notebook = Gitlab::Json.generate(
+            cells: [{ cell_type: 'code', execution_count: 1, metadata: {}, outputs: [], source: ['1 + 1'] }],
+            metadata: {}, nbformat: 4, nbformat_minor: 5
+          )
+
+          project.repository.commit_files(
+            project.first_owner, branch_name: 'notebook-and-text', start_branch_name: 'master', message: 'Add files',
+            actions: [
+              { action: :create, file_path: 'notebook.ipynb', content: notebook },
+              { action: :create, file_path: 'notes.txt', content: "plain text\n" }
+            ]
+          )
+        end
+
+        # Commit memoizes its diff stats, so a frozen let_it_be commit cannot be reused.
+        let(:commit) { project.commit(sha) }
+
+        it 'prefetches only the notebook key, and swaps only the notebook for its rendered file' do
+          notebook_diff = commit.raw_diffs.find { |diff| diff.new_path == 'notebook.ipynb' }
+          notebook_key = ['notebook_diff', Gitlab::Diff::Rendered::Notebook::DiffCache::VERSION, project.id, nil,
+            notebook_diff.to_id].join(':')
+          expect(Rails.cache).to receive(:read_multi).with(notebook_key).once.and_call_original
+
+          diff_files = collection.raw_diff_files.index_by(&:file_path)
+
+          expect(diff_files['notebook.ipynb']).to be_a(Gitlab::Diff::Rendered::Notebook::DiffFile)
+          expect(diff_files['notes.txt']).to be_an_instance_of(Gitlab::Diff::File)
+          expect(diff_files.values.map(&:rendered?)).to contain_exactly(true, false)
+        end
+
+        context 'when use_extra_viewer_as_main is off' do
+          let(:diff_options) { { use_extra_viewer_as_main: false } }
+
+          it 'does not prefetch or render' do
+            expect(Gitlab::Diff::Rendered::Notebook::DiffCache).not_to receive(:prefetch)
+
+            expect(collection.raw_diff_files).to all(be_an_instance_of(Gitlab::Diff::File))
+            expect(IpynbDiff).not_to have_received(:diff)
+          end
+        end
+      end
+    end
+  end
+
+  describe '#diff_paths' do
+    subject(:diff_paths) { described_class.new(diffable, project: merge_request.project).diff_paths }
+
+    let(:diffable) { instance_double(MergeRequestDiff, raw_diffs: Gitlab::Git::DiffCollection.new(raw_diffs)) }
+    let(:raw_diffs) do
+      [
+        { old_path: 'old.ipynb', new_path: 'new.ipynb', renamed_file: true, diff: '' },
+        { old_path: 'added.rb', new_path: 'added.rb', new_file: true, diff: "@@ -0,0 +1 @@\n+a\n" },
+        { old_path: 'deleted.rb', new_path: 'deleted.rb', deleted_file: true, diff: "@@ -1 +0,0 @@\n-a\n" }
+      ]
+    end
+
+    let(:expected_paths) { %w[old.ipynb new.ipynb added.rb deleted.rb] }
+
+    it 'returns the old and new paths without decorating the diff files' do
+      expect(Gitlab::Diff::File).not_to receive(:new)
+
+      expect(diff_paths).to eq(expected_paths)
     end
   end
 

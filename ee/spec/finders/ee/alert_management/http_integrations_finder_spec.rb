@@ -20,8 +20,8 @@ RSpec.describe AlertManagement::HttpIntegrationsFinder, feature_category: :incid
 
     subject(:execute) { described_class.new(project, params).execute }
 
-    context 'empty params' do
-      it do
+    context 'with empty params' do
+      it 'returns all integrations of the project regardless of status or type' do
         is_expected.to contain_exactly(
           active_integration,
           inactive_integration,
@@ -32,19 +32,19 @@ RSpec.describe AlertManagement::HttpIntegrationsFinder, feature_category: :incid
       end
     end
 
-    context 'endpoint_identifier given' do
+    context 'with endpoint_identifier' do
       let(:params) { { endpoint_identifier: active_integration.endpoint_identifier } }
 
       it { is_expected.to contain_exactly(active_integration) }
     end
 
-    context 'active param given' do
+    context 'with active param' do
       let(:params) { { active: true } }
 
       it { is_expected.to contain_exactly(active_integration, alt_identifier_integration, extra_prometheus_integration) }
     end
 
-    context 'type_identifier param given' do
+    context 'with type_identifier param' do
       let(:params) { { type_identifier: :prometheus } }
 
       it { is_expected.to contain_exactly(prometheus_integration, extra_prometheus_integration) }

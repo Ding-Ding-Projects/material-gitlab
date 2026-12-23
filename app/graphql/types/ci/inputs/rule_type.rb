@@ -6,7 +6,10 @@ module Types
       # rubocop:disable Graphql/AuthorizeTypes -- authorized by parent Ci::Inputs::SpecType
       class RuleType < BaseObject
         graphql_name 'CiInputsRule'
+        feature_category :pipeline_composition
         description 'Conditional rule for dynamic input options'
+
+        authorize_granular_token skip_reason: :parent_authorizes
 
         field :condition_tree, Types::Ci::Inputs::ConditionType,
           null: true,

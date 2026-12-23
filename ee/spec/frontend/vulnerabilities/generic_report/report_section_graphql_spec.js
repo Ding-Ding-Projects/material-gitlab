@@ -1,7 +1,7 @@
 import { within } from '@testing-library/dom';
 import { GlIcon, GlCollapse } from '@gitlab/ui';
 import ReportSection from 'ee/vulnerabilities/components/generic_report/report_section_graphql.vue';
-import { vulnerabilityDetails } from 'ee_jest/security_dashboard/components/pipeline/mock_data';
+import { vulnerabilityDetails } from 'ee_jest/vulnerability_report/components/pipeline/mock_data';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 
 const keysToExclude = ['codeFlows'];
@@ -56,12 +56,14 @@ describe('ee/vulnerabilities/components/generic_report/report_section_graphql.vu
         expect(findHeader().findComponent(GlIcon).exists()).toBe(true);
       });
 
-      it('collapses when the header is clicked', async () => {
-        expect(findCollapsible().props('visible')).toBe(true);
+      describe('when the header is clicked', () => {
+        it('collapses', async () => {
+          expect(findCollapsible().props('visible')).toBe(true);
 
-        await findHeader().trigger('click');
+          await findHeader().trigger('click');
 
-        expect(findCollapsible().props('visible')).toBe(false);
+          expect(findCollapsible().props('visible')).toBe(false);
+        });
       });
     });
 

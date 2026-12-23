@@ -29,8 +29,8 @@ export default {
   computed: {
     formFieldProps() {
       return {
-        'aria-label': this.$options.i18n.addCommentText,
-        placeholder: this.$options.i18n.placeholderText,
+        'aria-label': s__('ComplianceViolation|Add a comment'),
+        placeholder: s__('ComplianceViolation|Write a comment or drag your files here…'),
         id: 'compliance-violation-add-comment',
         name: 'compliance-violation-add-comment',
       };
@@ -111,8 +111,6 @@ export default {
     },
   },
   i18n: {
-    addCommentText: s__('ComplianceViolation|Add a comment'),
-    placeholderText: s__('ComplianceViolation|Write a comment or drag your files here…'),
     createCommentError: s__(
       'ComplianceViolation|Something went wrong when creating the comment. Please try again.',
     ),

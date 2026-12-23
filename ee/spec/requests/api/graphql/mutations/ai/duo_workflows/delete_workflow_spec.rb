@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Delete an AI Duo Workflow', feature_category: :duo_chat do
+RSpec.describe 'Delete an AI Duo Workflow', feature_category: :chat_engine do
   include GraphqlHelpers
 
   let_it_be(:user) { create(:user) }
@@ -15,6 +15,15 @@ RSpec.describe 'Delete an AI Duo Workflow', feature_category: :duo_chat do
   let(:mutation_response) { graphql_mutation_response(:delete_duo_workflows_workflow) }
 
   context 'when the user owns the workflow' do
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :delete_duo_workflow do
+      let(:boundary_object) { :user }
+      let(:authz_mutation) do
+        graphql_mutation(:delete_duo_workflows_workflow, { workflow_id: workflow.to_global_id.to_s }, 'errors')
+      end
+
+      let(:request) { post_graphql_mutation(authz_mutation, token: { personal_access_token: pat }) }
+    end
+
     it 'deletes the workflow' do
       expect do
         post_graphql_mutation(mutation, current_user: current_user)

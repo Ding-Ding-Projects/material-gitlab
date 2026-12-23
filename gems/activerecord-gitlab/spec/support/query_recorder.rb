@@ -3,6 +3,10 @@
 class QueryRecorder
   attr_reader :log
 
+  def self.log(&block)
+    new(&block).log
+  end
+
   def initialize(&block)
     @log = []
 
@@ -13,9 +17,5 @@ class QueryRecorder
 
   def callback(_name, _start, _finish, _message_id, values)
     @log << values[:sql]
-  end
-
-  def self.log(&block)
-    new(&block).log
   end
 end

@@ -30,9 +30,9 @@ Vue.use(VueApollo);
 
 jest.mock('~/alert');
 jest.mock('~/lib/utils/url_utility', () => ({
+  ...jest.requireActual('~/lib/utils/url_utility'),
   visitUrl: jest.fn(),
   joinPaths: jest.fn().mockReturnValue(''),
-  queryToObject: jest.fn().mockReturnValue({ id: '1' }),
 }));
 
 const { bindInternalEventDocument } = useMockInternalEventsTracking();
@@ -84,6 +84,7 @@ describe('Pipeline schedules form', () => {
 
   const createComponent = ({
     editing = false,
+    scheduleId = editing ? '1' : null,
     requestHandlers,
     canSetPipelineVariables = true,
   } = {}) => {
@@ -92,6 +93,7 @@ describe('Pipeline schedules form', () => {
         timezoneData: timezoneDataFixture,
         editing,
         canSetPipelineVariables,
+        scheduleId,
       },
       provide: {
         ...defaultProvide,
@@ -188,25 +190,33 @@ describe('Pipeline schedules form', () => {
       });
     });
 
-    it('displays variable list when the user has permissions', () => {
-      createComponent();
-
-      expect(findPipelineVariables().exists()).toBe(true);
-      expect(findPipelineVariables().props()).toMatchObject({
-        initialVariables: [],
-        editing: false,
-        readOnly: false,
+    describe('when the user has permissions', () => {
+      beforeEach(() => {
+        createComponent();
       });
-      expect(findReadOnlyVariablesAlert().exists()).toBe(false);
+
+      it('displays variable list', () => {
+        expect(findPipelineVariables().exists()).toBe(true);
+        expect(findPipelineVariables().props()).toMatchObject({
+          initialVariables: [],
+          editing: false,
+          readOnly: false,
+        });
+        expect(findReadOnlyVariablesAlert().exists()).toBe(false);
+      });
     });
 
-    it('does not display variable list when creating a new schedule and the user has no permissions', () => {
-      createComponent({
-        canSetPipelineVariables: false,
+    describe('when creating a new schedule and the user has no permissions', () => {
+      beforeEach(() => {
+        createComponent({
+          canSetPipelineVariables: false,
+        });
       });
 
-      expect(findPipelineVariables().exists()).toBe(false);
-      expect(findReadOnlyVariablesAlert().exists()).toBe(false);
+      it('does not display variable list', () => {
+        expect(findPipelineVariables().exists()).toBe(false);
+        expect(findReadOnlyVariablesAlert().exists()).toBe(false);
+      });
     });
 
     it('displays the submit and cancel buttons', () => {
@@ -219,36 +229,41 @@ describe('Pipeline schedules form', () => {
   });
 
   describe('Button text', () => {
-    it.each`
+    describe.each`
       editing  | expectedText
       ${true}  | ${'Save changes'}
       ${false} | ${'Create pipeline schedule'}
-    `(
-      'button text is $expectedText when editing is $editing',
-      async ({ editing, expectedText }) => {
+    `('with editing set to $editing', ({ editing, expectedText }) => {
+      beforeEach(async () => {
         createComponent({
           editing,
           requestHandlers: [[getPipelineSchedulesQuery, querySuccessHandler]],
         });
 
         await waitForPromises();
+      });
 
+      it(`shows ${expectedText} as the button text`, () => {
         expect(findSubmitButton().text()).toBe(expectedText);
-      },
-    );
+      });
+    });
   });
 
   describe('Schedule creation', () => {
-    it('when creating a schedule the query is not called', () => {
+    it('does not call the query', () => {
       createComponent();
 
       expect(querySuccessHandler).not.toHaveBeenCalled();
     });
 
-    it('does not show loading state when creating new schedule', () => {
-      createComponent();
+    describe('when creating new schedule', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(findLoadingIcon().exists()).toBe(false);
+      it('does not show loading state', () => {
+        expect(findLoadingIcon().exists()).toBe(false);
+      });
     });
 
     it('displays empty variable list', () => {
@@ -367,17 +382,19 @@ describe('Pipeline schedules form', () => {
   });
 
   describe('Schedule editing', () => {
-    it('shows loading state when editing', async () => {
-      createComponent({
-        editing: true,
-        requestHandlers: [[getPipelineSchedulesQuery, querySuccessHandler]],
+    describe('when editing', () => {
+      it('shows loading state', async () => {
+        createComponent({
+          editing: true,
+          requestHandlers: [[getPipelineSchedulesQuery, querySuccessHandler]],
+        });
+
+        expect(findLoadingIcon().exists()).toBe(true);
+
+        await waitForPromises();
+
+        expect(findLoadingIcon().exists()).toBe(false);
       });
-
-      expect(findLoadingIcon().exists()).toBe(true);
-
-      await waitForPromises();
-
-      expect(findLoadingIcon().exists()).toBe(false);
     });
 
     it('provides variables to the variable list', async () => {
@@ -408,6 +425,67 @@ describe('Pipeline schedules form', () => {
       expect(findPipelineVariables().props('initialVariables')).toHaveLength(2);
       expect(findPipelineVariables().props('initialVariables')[0].key).toBe(variables[0].key);
       expect(findPipelineVariables().props('initialVariables')[1].key).toBe(variables[1].key);
+    });
+
+    it('fetches the schedule identified by scheduleId', async () => {
+      createComponent({
+        editing: true,
+        scheduleId: '2',
+        requestHandlers: [[getPipelineSchedulesQuery, querySuccessHandler]],
+      });
+
+      await waitForPromises();
+
+      expect(querySuccessHandler).toHaveBeenCalledWith(expect.objectContaining({ ids: ['2'] }));
+    });
+
+    describe('when editing without a scheduleId', () => {
+      beforeEach(async () => {
+        createComponent({
+          editing: true,
+          scheduleId: null,
+          requestHandlers: [[getPipelineSchedulesQuery, querySuccessHandler]],
+        });
+
+        await waitForPromises();
+      });
+
+      it('does not fetch any schedule', () => {
+        expect(querySuccessHandler).not.toHaveBeenCalled();
+        expect(findDescription().props('value')).toBe('');
+      });
+    });
+
+    describe('when the schedule is not found', () => {
+      beforeEach(async () => {
+        const notFoundHandler = jest.fn().mockResolvedValue({
+          data: {
+            ...mockSinglePipelineScheduleNode.data,
+            project: {
+              ...mockSinglePipelineScheduleNode.data.project,
+              pipelineSchedules: {
+                ...mockSinglePipelineScheduleNode.data.project.pipelineSchedules,
+                count: 0,
+                nodes: [],
+              },
+            },
+          },
+        });
+
+        createComponent({
+          editing: true,
+          requestHandlers: [[getPipelineSchedulesQuery, notFoundHandler]],
+        });
+
+        await waitForPromises();
+      });
+
+      it('shows an error', () => {
+        expect(createAlert).toHaveBeenCalledWith({
+          message: 'An error occurred while trying to fetch the pipeline schedule.',
+        });
+        expect(findDescription().props('value')).toBe('');
+      });
     });
 
     it('schedule fetch failure', async () => {
@@ -553,12 +631,14 @@ describe('Pipeline schedules form', () => {
   });
 
   describe.each([false, true])('when `validity-change` event is emitted with %s', (state) => {
-    it(`sets Create pipeline schedule button disabled state to ${!state}`, async () => {
+    beforeEach(async () => {
       createComponent();
 
       findPipelineVariables().vm.$emit('validity-change', state);
       await nextTick();
+    });
 
+    it(`sets Create pipeline schedule button disabled state to ${!state}`, () => {
       expect(findSubmitButton().props('disabled')).toBe(!state);
     });
   });
@@ -566,19 +646,23 @@ describe('Pipeline schedules form', () => {
   describe('when the user cannot set pipeline variables on an existing schedule', () => {
     const noVarsQueryHandler = jest.fn().mockResolvedValue(mockSinglePipelineScheduleNodeNoVars);
 
-    it('renders a read-only variables form with a banner when variables exist', async () => {
-      createComponent({
-        editing: true,
-        canSetPipelineVariables: false,
-        requestHandlers: [[getPipelineSchedulesQuery, querySuccessHandler]],
+    describe('when variables exist', () => {
+      beforeEach(async () => {
+        createComponent({
+          editing: true,
+          canSetPipelineVariables: false,
+          requestHandlers: [[getPipelineSchedulesQuery, querySuccessHandler]],
+        });
+
+        await waitForPromises();
       });
 
-      await waitForPromises();
-
-      expect(findPipelineVariables().exists()).toBe(true);
-      expect(findPipelineVariables().props('readOnly')).toBe(true);
-      expect(findPipelineVariables().props('initialVariables')).toHaveLength(variables.length);
-      expect(findReadOnlyVariablesAlert().exists()).toBe(true);
+      it('renders a read-only variables form with a banner', () => {
+        expect(findPipelineVariables().exists()).toBe(true);
+        expect(findPipelineVariables().props('readOnly')).toBe(true);
+        expect(findPipelineVariables().props('initialVariables')).toHaveLength(variables.length);
+        expect(findReadOnlyVariablesAlert().exists()).toBe(true);
+      });
     });
 
     it('omits variables from the update mutation payload', async () => {
@@ -611,17 +695,21 @@ describe('Pipeline schedules form', () => {
       });
     });
 
-    it('does not render the variables form when the schedule has no variables', async () => {
-      createComponent({
-        editing: true,
-        canSetPipelineVariables: false,
-        requestHandlers: [[getPipelineSchedulesQuery, noVarsQueryHandler]],
+    describe('when the schedule has no variables', () => {
+      beforeEach(async () => {
+        createComponent({
+          editing: true,
+          canSetPipelineVariables: false,
+          requestHandlers: [[getPipelineSchedulesQuery, noVarsQueryHandler]],
+        });
+
+        await waitForPromises();
       });
 
-      await waitForPromises();
-
-      expect(findPipelineVariables().exists()).toBe(false);
-      expect(findReadOnlyVariablesAlert().exists()).toBe(false);
+      it('does not render the variables form', () => {
+        expect(findPipelineVariables().exists()).toBe(false);
+        expect(findReadOnlyVariablesAlert().exists()).toBe(false);
+      });
     });
   });
 });

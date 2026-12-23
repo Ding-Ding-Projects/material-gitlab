@@ -35,6 +35,22 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::SelfManaged::LicenseAddOns::
       )
     end
 
+    it 'does not exclude classic Duo by default' do
+      expect(pack.exclude_classic_duo?).to be(false)
+    end
+
+    context 'when exclude_classic_duo is true' do
+      let(:attributes) { super().merge(exclude_classic_duo: true) }
+
+      it { expect(pack.exclude_classic_duo?).to be(true) }
+    end
+
+    context 'when exclude_classic_duo is not the boolean true' do
+      let(:attributes) { super().merge(exclude_classic_duo: 'true') }
+
+      it { expect(pack.exclude_classic_duo?).to be(false) }
+    end
+
     context 'when quantity is not an integer' do
       let(:attributes) do
         super().merge(quantity: quantity.to_s)

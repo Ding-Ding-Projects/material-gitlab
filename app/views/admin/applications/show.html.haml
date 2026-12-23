@@ -8,4 +8,5 @@
   delete_path: admin_application_path(@application),
   index_path: admin_applications_path,
   renew_path: renew_admin_application_path(@application),
-  show_trusted_row: true
+  show_trusted_row: true,
+  show_granular_scopes_row: Feature.enabled?(:granular_oauth_tokens, current_user)

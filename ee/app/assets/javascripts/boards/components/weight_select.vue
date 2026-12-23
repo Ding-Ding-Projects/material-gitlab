@@ -2,8 +2,10 @@
 import { GlCollapsibleListbox, GlButton } from '@gitlab/ui';
 import { s__ } from '~/locale';
 
-const ANY_WEIGHT = 'Any weight';
-const NO_WEIGHT = 'None';
+// Values from the backend (Issue::WEIGHT_ANY and Issue::WEIGHT_NONE), not display text
+const ANY_WEIGHT_VALUE = 'Any';
+const NO_WEIGHT_VALUE = 'None';
+const NO_WEIGHT = -2;
 
 export default {
   name: 'WeightSelect',
@@ -35,19 +37,16 @@ export default {
   },
   computed: {
     listBoxItems() {
-      return this.weights.map((item) => ({ value: item, text: item }));
+      return this.weights.map((item) => ({ value: item, text: this.weightItemText(item) }));
     },
     valueClass() {
-      if (this.valueText === ANY_WEIGHT) {
-        return 'gl-text-subtle';
-      }
-      return 'bold';
+      return this.valueText === this.$options.i18n.anyWeight ? 'gl-text-subtle' : 'bold';
     },
     valueText() {
       const weight = this.selected;
       if (weight > 0 || weight === 0) return weight.toString();
-      if (weight === -2) return NO_WEIGHT;
-      return ANY_WEIGHT;
+      if (weight === NO_WEIGHT) return this.$options.i18n.noWeight;
+      return this.$options.i18n.anyWeight;
     },
   },
   methods: {
@@ -64,12 +63,17 @@ export default {
       this.dropdownHidden = true;
       this.$emit('set-weight', weight);
     },
+    weightItemText(item) {
+      if (item === NO_WEIGHT_VALUE) return this.$options.i18n.noWeight;
+      if (item === ANY_WEIGHT_VALUE) return s__('BoardScope|Any');
+      return String(item);
+    },
     weightInt(weight) {
       if (weight >= 0) {
         return weight;
       }
-      if (weight === NO_WEIGHT) {
-        return -2;
+      if (weight === NO_WEIGHT_VALUE) {
+        return NO_WEIGHT;
       }
       return null;
     },
@@ -82,8 +86,8 @@ export default {
     },
   },
   i18n: {
-    label: s__('BoardScope|Weight'),
-    edit: s__('BoardScope|Edit'),
+    anyWeight: s__('BoardScope|Any weight'),
+    noWeight: s__('BoardScope|None'),
   },
 };
 </script>
@@ -91,7 +95,7 @@ export default {
 <template>
   <div class="block weight">
     <div class="title gl-mb-3">
-      {{ $options.i18n.label }}
+      {{ s__('BoardScope|Weight') }}
       <gl-button
         v-if="canEdit"
         category="tertiary"
@@ -99,7 +103,7 @@ export default {
         class="edit-link gl-float-right"
         @click="toggleEdit"
       >
-        {{ $options.i18n.edit }}
+        {{ s__('BoardScope|Edit') }}
       </gl-button>
     </div>
     <div v-if="dropdownHidden" :class="valueClass" data-testid="selected-weight">

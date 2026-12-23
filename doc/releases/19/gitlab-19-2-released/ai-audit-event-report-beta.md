@@ -12,7 +12,7 @@ ignore_in_report: true
 
 <!-- categories: Compliance Management, Audit Events -->
 
-AI audit event reports are now available in beta, giving security and compliance teams a unified,
+AI audit event reports are now available, giving security and compliance teams a unified,
 downloadable record of GitLab Duo agent activity.
 
 Previously, agent activity was scattered across pipeline jobs and event histories, making it

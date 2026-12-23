@@ -44,9 +44,12 @@ RSpec.describe 'Getting ancestors of an epic', feature_category: :portfolio_mana
   end
 
   context 'when epics are enabled' do
+    before_all do
+      group.add_developer(user)
+    end
+
     before do
       stub_licensed_features(epics: true)
-      group.add_developer(user)
     end
 
     it 'finds ancestors from group' do
@@ -57,7 +60,7 @@ RSpec.describe 'Getting ancestors of an epic', feature_category: :portfolio_mana
     end
 
     context 'when user has access to the parent group epics' do
-      before do
+      before_all do
         parent_group.add_developer(user)
       end
 
@@ -74,8 +77,11 @@ RSpec.describe 'Getting ancestors of an epic', feature_category: :portfolio_mana
   end
 
   context 'when epics are disabled' do
-    before do
+    before_all do
       group.add_developer(user)
+    end
+
+    before do
       stub_licensed_features(epics: false)
     end
 

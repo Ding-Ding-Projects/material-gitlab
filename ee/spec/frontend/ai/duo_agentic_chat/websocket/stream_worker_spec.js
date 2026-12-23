@@ -7,6 +7,7 @@ describe('stream_worker', () => {
   let worker;
   let mockSocket;
   let messages;
+  let sockets;
   let OriginalWebSocket;
 
   beforeEach(() => {
@@ -24,6 +25,7 @@ describe('stream_worker', () => {
 
     OriginalWebSocket = global.WebSocket;
     global.WebSocket = jest.fn(() => mockSocket);
+    sockets = [];
     global.WebSocket.OPEN = 1;
     global.WebSocket.CONNECTING = 0;
 
@@ -116,55 +118,52 @@ describe('stream_worker', () => {
       // Should NOT receive a close event from the old socket
       expect(messages).not.toContainEqual(expect.objectContaining({ type: 'close', code: 1000 }));
     });
-
-    it('ignores error event from a replaced socket', () => {
-      worker.postMessage({ type: 'connect', url: TEST_URL });
-      const firstSocket = mockSocket;
-      firstSocket.readyState = WebSocket.OPEN;
-
-      const secondSocket = {
-        readyState: WebSocket.CONNECTING,
-        send: jest.fn(),
-        close: jest.fn(),
-        onopen: null,
-        onmessage: null,
-        onclose: null,
-        onerror: null,
-      };
-      global.WebSocket = jest.fn(() => secondSocket);
-      global.WebSocket.OPEN = 1;
-      global.WebSocket.CONNECTING = 0;
-
-      worker.postMessage({ type: 'connect', url: 'ws://other' });
-
-      // Old socket fires error event asynchronously after being replaced
-      firstSocket.onerror(new Error('old socket error'));
-
-      // Should NOT receive an error event from the old socket
-      expect(messages).not.toContainEqual(expect.objectContaining({ type: 'error' }));
-    });
   });
 
   describe('message forwarding', () => {
-    it('forwards string messages', () => {
+    it('parses string messages as JSON', () => {
       worker.postMessage({ type: 'connect', url: TEST_URL });
 
-      const payload = JSON.stringify({ newCheckpoint: { status: 'RUNNING' } });
-      mockSocket.onmessage({ data: payload });
+      const action = { newCheckpoint: { status: 'RUNNING' } };
+      mockSocket.onmessage({ data: JSON.stringify(action) });
 
-      expect(messages).toContainEqual({ type: 'message', data: payload });
+      expect(messages).toContainEqual({ type: 'message', data: action });
     });
 
-    it('forwards Blob messages as text', async () => {
+    it('parses the nested checkpoint string inside newCheckpoint', () => {
       worker.postMessage({ type: 'connect', url: TEST_URL });
 
-      const payload = JSON.stringify({ newCheckpoint: { status: 'RUNNING' } });
-      const blob = { text: () => Promise.resolve(payload) };
+      const checkpoint = { channel_values: { ui_chat_log: [] } };
+      const action = {
+        newCheckpoint: { status: 'RUNNING', checkpoint: JSON.stringify(checkpoint) },
+      };
+      mockSocket.onmessage({ data: JSON.stringify(action) });
+
+      expect(messages).toContainEqual({
+        type: 'message',
+        data: { newCheckpoint: { status: 'RUNNING', checkpoint } },
+      });
+    });
+
+    it('posts an error event for non-parseable messages', () => {
+      worker.postMessage({ type: 'connect', url: TEST_URL });
+
+      mockSocket.onmessage({ data: 'not valid json{{{' });
+
+      expect(messages).toContainEqual(expect.objectContaining({ type: 'error', origin: 'decode' }));
+      expect(messages).not.toContainEqual(expect.objectContaining({ type: 'message' }));
+    });
+
+    it('parses Blob messages as JSON', async () => {
+      worker.postMessage({ type: 'connect', url: TEST_URL });
+
+      const action = { newCheckpoint: { status: 'RUNNING' } };
+      const blob = { text: () => Promise.resolve(JSON.stringify(action)) };
       mockSocket.onmessage({ data: blob });
 
       await new Promise(process.nextTick);
 
-      expect(messages).toContainEqual({ type: 'message', data: payload });
+      expect(messages).toContainEqual({ type: 'message', data: action });
     });
 
     it('posts error with decode origin and details when Blob text() rejects', async () => {
@@ -181,17 +180,17 @@ describe('stream_worker', () => {
       expect(messages).not.toContainEqual(expect.objectContaining({ type: 'message' }));
     });
 
-    it('forwards ArrayBuffer messages as decoded text', async () => {
+    it('parses ArrayBuffer messages as JSON', async () => {
       worker.postMessage({ type: 'connect', url: TEST_URL });
 
-      const payload = JSON.stringify({ newCheckpoint: { status: 'RUNNING' } });
-      const { buffer } = new TextEncoder().encode(payload);
+      const action = { newCheckpoint: { status: 'RUNNING' } };
+      const { buffer } = new TextEncoder().encode(JSON.stringify(action));
       mockSocket.onmessage({ data: buffer });
 
       await new Promise(process.nextTick);
       await new Promise(process.nextTick);
 
-      expect(messages).toContainEqual({ type: 'message', data: payload });
+      expect(messages).toContainEqual({ type: 'message', data: action });
     });
 
     it('falls back to String() for unknown payload types', async () => {
@@ -202,7 +201,8 @@ describe('stream_worker', () => {
       await new Promise(process.nextTick);
       await new Promise(process.nextTick);
 
-      expect(messages).toContainEqual({ type: 'message', data: '42' });
+      // String(42) → '42', which JSON.parse yields the number 42
+      expect(messages).toContainEqual({ type: 'message', data: 42 });
     });
   });
 
@@ -212,30 +212,6 @@ describe('stream_worker', () => {
       mockSocket.onclose({ code: 1013, reason: 'flow locked' });
 
       expect(messages).toContainEqual({ type: 'close', code: 1013, reason: 'flow locked' });
-    });
-  });
-
-  describe('error event', () => {
-    it('posts error event with socket_error origin and readyState', () => {
-      worker.postMessage({ type: 'connect', url: TEST_URL });
-      mockSocket.readyState = WebSocket.OPEN;
-      mockSocket.onerror(new Error('connection failed'));
-
-      expect(messages).toContainEqual({
-        type: 'error',
-        origin: 'socket_error',
-        readyState: WebSocket.OPEN,
-      });
-    });
-
-    it('posts error with connect origin when WebSocket constructor throws', () => {
-      global.WebSocket = jest.fn(() => {
-        throw new Error('blocked');
-      });
-
-      worker.postMessage({ type: 'connect', url: TEST_URL });
-
-      expect(messages).toContainEqual({ type: 'error', origin: 'connect', message: 'blocked' });
     });
   });
 
@@ -303,15 +279,16 @@ describe('stream_worker', () => {
       expect(mockSocket.close).toHaveBeenCalled();
     });
 
-    it('posts an error event', () => {
+    // This worker no longer assigns `ws.onerror`, so there is nothing for a synthetic
+    // error to invoke. Asserted rather than dropped so the gap stays visible: reaching
+    // the client's error path currently means an unclean close (1006), not `error()`.
+    it('posts nothing for a synthetic error, because onerror is not handled', () => {
       worker.postMessage({ type: 'mockEvent', event: 'error' });
 
-      expect(messages).toEqual([
-        expect.objectContaining({ type: 'error', origin: 'socket_error' }),
-      ]);
+      expect(messages).toEqual([]);
     });
 
-    it('posts a message event with the given data', () => {
+    it('posts a message event, parsed like any other incoming frame', () => {
       worker.postMessage({
         type: 'mockEvent',
         event: 'message',
@@ -319,7 +296,7 @@ describe('stream_worker', () => {
       });
 
       expect(messages).toEqual([
-        { type: 'message', data: '{"newCheckpoint":{"status":"running"}}' },
+        { type: 'message', data: { newCheckpoint: { status: 'running' } } },
       ]);
     });
 
@@ -331,6 +308,75 @@ describe('stream_worker', () => {
         worker.postMessage({ type: 'mockEvent', event: 'close' });
       }).not.toThrow();
       expect(messages).toEqual([]);
+    });
+  });
+
+  // Queued responses answer connections that do not exist yet, which is the only
+  // way to fail a reconnect: one that reaches the real service gets a real reply,
+  // and RetryableWorkflowStream treats any frame as progress and resets its count.
+  describe('mockQueue command', () => {
+    // Each connect() wraps its own socket, so a reconnect must be given a new one.
+    const reconnect = () => {
+      const next = {
+        readyState: WebSocket.OPEN,
+        send: jest.fn(),
+        close: jest.fn(),
+        onopen: null,
+        onmessage: null,
+        onclose: null,
+        onerror: null,
+      };
+      sockets.push(next);
+      global.WebSocket.mockReturnValueOnce(next);
+
+      worker.postMessage({ type: 'connect', url: TEST_URL });
+      next.onopen();
+
+      return next;
+    };
+
+    beforeEach(() => {
+      worker.postMessage({ type: 'mockQueue', entries: { close: 1006, times: 2 } });
+      messages.length = 0;
+    });
+
+    afterEach(() => {
+      worker.postMessage({ type: 'mockQueueClear' });
+    });
+
+    it('closes the reconnect that follows, after reporting it open', () => {
+      reconnect();
+
+      expect(messages).toEqual([{ type: 'open' }, { type: 'close', code: 1006, reason: '' }]);
+    });
+
+    it('spends one entry per connection', () => {
+      reconnect();
+      reconnect();
+      const third = reconnect();
+
+      const closes = messages.filter(({ type }) => type === 'close');
+      expect(closes).toHaveLength(2);
+      // The queue is empty by now, so this connection is left to the real server.
+      expect(third.onmessage).not.toBeNull();
+    });
+
+    // Without this the server's reply would still arrive and count as progress.
+    it('detaches the socket, so a reply after the scripted close cannot land', () => {
+      const socket = reconnect();
+      messages.length = 0;
+
+      expect(socket.onmessage).toBeNull();
+      expect(socket.close).toHaveBeenCalled();
+      expect(messages).toEqual([]);
+    });
+
+    it('leaves the reconnect alone once the queue is cleared', () => {
+      worker.postMessage({ type: 'mockQueueClear' });
+
+      reconnect();
+
+      expect(messages).toEqual([{ type: 'open' }]);
     });
   });
 });

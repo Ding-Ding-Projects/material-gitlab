@@ -64,116 +64,6 @@ end
 RSpec.shared_examples 'a verifiable replicator' do
   include EE::GeoHelpers
 
-  describe 'events' do
-    it 'has checksum_succeeded event' do
-      expect(described_class.supported_events).to include(:checksum_succeeded)
-    end
-  end
-
-  describe '.verification_enabled?' do
-    let(:replicable_name) { described_class.replicable_name }
-
-    context 'on a Geo primary site' do
-      before do
-        stub_primary_site
-      end
-
-      context 'when replication feature flag is enabled' do
-        before do
-          stub_feature_flags("geo_#{replicable_name}_replication" => true)
-        end
-
-        context 'when force primary checksumming feature flag is enabled' do
-          it 'returns true' do
-            stub_feature_flags("geo_#{replicable_name}_force_primary_checksumming" => true)
-
-            expect(described_class.verification_enabled?).to be_truthy
-          end
-        end
-
-        context 'when the force primary checksumming feature flag is disabled' do
-          it 'returns true' do
-            stub_feature_flags("geo_#{replicable_name}_force_primary_checksumming" => false)
-
-            expect(described_class.verification_enabled?).to be_truthy
-          end
-        end
-      end
-
-      context 'when replication feature flag is disabled' do
-        before do
-          stub_feature_flags("geo_#{replicable_name}_replication" => false)
-        end
-
-        context 'when force primary checksumming feature flag is enabled' do
-          it 'returns true' do
-            stub_feature_flags("geo_#{replicable_name}_force_primary_checksumming" => true)
-
-            expect(described_class.verification_enabled?).to be_truthy
-          end
-        end
-
-        context 'when the force primary checksumming feature flag is disabled' do
-          it 'returns false' do
-            stub_feature_flags("geo_#{replicable_name}_force_primary_checksumming" => false)
-
-            expect(described_class.verification_enabled?).to be_falsey
-          end
-        end
-      end
-    end
-
-    context 'on a Geo secondary site' do
-      before do
-        stub_secondary_site
-      end
-
-      context 'when replication feature flag is enabled' do
-        before do
-          stub_feature_flags("geo_#{replicable_name}_replication" => true)
-        end
-
-        context 'when force primary checksumming feature flag is enabled' do
-          it 'returns true' do
-            stub_feature_flags("geo_#{replicable_name}_force_primary_checksumming" => true)
-
-            expect(described_class.verification_enabled?).to be_truthy
-          end
-        end
-
-        context 'when the force primary checksumming feature flag is disabled' do
-          it 'returns true' do
-            stub_feature_flags("geo_#{replicable_name}_force_primary_checksumming" => false)
-
-            expect(described_class.verification_enabled?).to be_truthy
-          end
-        end
-      end
-
-      context 'when replication feature flag is disabled' do
-        before do
-          stub_feature_flags("geo_#{replicable_name}_replication" => false)
-        end
-
-        context 'when force primary checksumming feature flag is enabled' do
-          it 'returns false' do
-            stub_feature_flags("geo_#{replicable_name}_force_primary_checksumming" => true)
-
-            expect(described_class.verification_enabled?).to be_falsey
-          end
-        end
-
-        context 'when the force primary checksumming feature flag is disabled' do
-          it 'returns false' do
-            stub_feature_flags("geo_#{replicable_name}_force_primary_checksumming" => false)
-
-            expect(described_class.verification_enabled?).to be_falsey
-          end
-        end
-      end
-    end
-  end
-
   describe '.checksummed_count' do
     before do
       stub_primary_node
@@ -417,201 +307,14 @@ RSpec.shared_examples 'a verifiable replicator' do
     end
   end
 
-  describe '.trigger_background_verification' do
-    context 'when verification is enabled' do
-      before do
-        allow(described_class).to receive(:verification_enabled?).and_return(true)
-      end
-
-      shared_examples 'enqueues verification workers' do
-        it 'enqueues VerificationBatchWorker' do
-          expect(::Geo::VerificationBatchWorker).to receive(:perform_with_capacity).with(described_class.replicable_name)
-
-          described_class.trigger_background_verification
-        end
-
-        it 'enqueues VerificationTimeoutWorker' do
-          expect(::Geo::VerificationTimeoutWorker).to receive(:perform_async).with(described_class.replicable_name)
-
-          described_class.trigger_background_verification
-        end
-      end
-
-      context 'for a Geo secondary' do
-        before do
-          stub_current_geo_node(secondary)
-        end
-
-        it 'does not enqueue ReverificationBatchWorker' do
-          expect(::Geo::ReverificationBatchWorker).not_to receive(:perform_with_capacity)
-
-          described_class.trigger_background_verification
-        end
-
-        include_examples 'enqueues verification workers'
-      end
-
-      context 'for a Geo primary' do
-        before do
-          stub_current_geo_node(primary)
-        end
-
-        it 'enqueues ReverificationBatchWorker' do
-          expect(::Geo::ReverificationBatchWorker).to receive(:perform_with_capacity).with(described_class.replicable_name)
-
-          described_class.trigger_background_verification
-        end
-
-        it 'enqueues VerificationStateBackfillWorker' do
-          expect(described_class.model).to receive(:separate_verification_state_table?).and_return(true)
-          expect(::Geo::VerificationStateBackfillWorker).to receive(:perform_async).with(described_class.replicable_name)
-
-          described_class.trigger_background_verification
-        end
-
-        include_examples 'enqueues verification workers'
-      end
-    end
-
-    context 'when verification is disabled' do
-      before do
-        allow(described_class).to receive(:verification_enabled?).and_return(false)
-      end
-
-      it 'does not enqueue VerificationBatchWorker' do
-        expect(::Geo::VerificationBatchWorker).not_to receive(:perform_with_capacity)
-
-        described_class.trigger_background_verification
-      end
-
-      it 'does not enqueue VerificationTimeoutWorker' do
-        expect(::Geo::VerificationTimeoutWorker).not_to receive(:perform_async)
-
-        described_class.trigger_background_verification
-      end
-    end
-  end
-
-  describe '.backfill_verification_state_table' do
-    context 'on a Geo secondary site' do
-      before do
-        stub_secondary_node
-      end
-
-      it 'returns false' do
-        expect(described_class.backfill_verification_state_table).to be_falsy
-      end
-    end
-
-    context 'on a Geo primary site' do
-      let(:replication_feature_flag) { "geo_#{replicator.replicable_name}_replication" }
-      let(:force_primary_checksumming_feature_flag) { "geo_#{replicator.replicable_name}_force_primary_checksumming" }
-
-      before do
-        stub_primary_node
-      end
-
-      context 'when replication feature flag is enabled' do
-        before do
-          stub_feature_flags(replication_feature_flag => true)
-        end
-
-        context 'when force primary checksumming feature flag is enabled' do
-          it 'calls Geo::VerificationStateBackfillService' do
-            stub_feature_flags(force_primary_checksumming_feature_flag => true)
-
-            expect_next_instance_of(Geo::VerificationStateBackfillService) do |service|
-              expect(service).to receive(:execute).and_return(true)
-            end
-
-            described_class.backfill_verification_state_table
-          end
-        end
-
-        context 'when force primary checksumming feature flag is disabled' do
-          it 'calls Geo::VerificationStateBackfillService' do
-            stub_feature_flags(force_primary_checksumming_feature_flag => false)
-
-            expect_next_instance_of(Geo::VerificationStateBackfillService) do |service|
-              expect(service).to receive(:execute).and_return(true)
-            end
-
-            described_class.backfill_verification_state_table
-          end
-        end
-      end
-
-      context 'when replication feature flag is disabled' do
-        before do
-          stub_feature_flags(replication_feature_flag => false)
-        end
-
-        context 'when force primary checksumming feature flag is enabled' do
-          it 'calls Geo::VerificationStateBackfillService' do
-            stub_feature_flags(force_primary_checksumming_feature_flag => true)
-
-            expect_next_instance_of(Geo::VerificationStateBackfillService) do |service|
-              expect(service).to receive(:execute).and_return(true)
-            end
-
-            described_class.backfill_verification_state_table
-          end
-        end
-
-        context 'when force primary checksumming feature flag is disabled' do
-          it 'does not call Geo::VerificationStateBackfillService' do
-            stub_feature_flags(force_primary_checksumming_feature_flag => false)
-
-            expect(Geo::VerificationStateBackfillService).not_to receive(:new)
-
-            described_class.backfill_verification_state_table
-          end
-        end
-      end
-    end
-  end
-
-  describe '.verify_batch' do
-    context 'when there are records needing verification' do
-      let(:another_replicator) { double('another_replicator', verify: true) }
-      let(:replicators) { [replicator, another_replicator] }
-
-      before do
-        allow(described_class).to receive(:replicator_batch_to_verify).and_return(replicators)
-      end
-
-      it 'calls #verify on each replicator' do
-        expect(replicator).to receive(:verify)
-        expect(another_replicator).to receive(:verify)
-
-        described_class.verify_batch
-      end
-    end
-  end
-
-  describe '.remaining_verification_batch_count' do
-    it 'converts needs_verification_count to number of batches' do
-      expected_limit = 40
-      expect(described_class).to receive(:needs_verification_count).with(limit: expected_limit).and_return(21)
-
-      expect(described_class.remaining_verification_batch_count(max_batch_count: 4)).to eq(3)
-    end
-  end
-
-  describe '.remaining_reverification_batch_count' do
-    it 'converts needs_reverification_count to number of batches' do
-      expected_limit = 4000
-      expect(described_class).to receive(:needs_reverification_count).with(limit: expected_limit).and_return(1500)
-
-      expect(described_class.remaining_reverification_batch_count(max_batch_count: 4)).to eq(2)
-    end
-  end
-
   describe '.reverify_batch!' do
-    it 'calls #reverify_batch' do
-      allow(described_class).to receive(:reverify_batch).with(batch_size: described_class::DEFAULT_REVERIFICATION_BATCH_SIZE)
+    # Runs the real SQL (stubbed in ee/spec/models/concerns/geo/verifiable_replicator_spec.rb).
+    # An unqualified column raises PG::AmbiguousColumn when the model table and its state table
+    # share a column name.
+    it 'runs the reverification query on a primary site' do
+      stub_current_geo_node(primary)
 
-      described_class.reverify_batch!
+      expect(described_class.reverify_batch!).to eq(0)
     end
   end
 
@@ -628,108 +331,43 @@ RSpec.shared_examples 'a verifiable replicator' do
     end
   end
 
-  describe '.model_record_id_batch_to_verify' do
-    let(:pending_ids) { [1, 2] }
-
-    before do
-      allow(described_class).to receive(:verification_batch_size).and_return(verification_batch_size)
-      allow(described_class).to receive(:verification_pending_batch).with(batch_size: verification_batch_size).and_return(pending_ids)
-    end
-
-    context 'when the batch is filled by pending rows' do
-      let(:verification_batch_size) { 2 }
-
-      it 'returns IDs of pending rows' do
-        expect(described_class.model_record_id_batch_to_verify).to eq(pending_ids)
-      end
-
-      it 'does not call .verification_failed_batch' do
-        expect(described_class).not_to receive(:verification_failed_batch)
-
-        described_class.model_record_id_batch_to_verify
-      end
-    end
-
-    context 'when that batch is not filled by pending rows' do
-      let(:failed_ids) { [3, 4, 5] }
-      let(:verification_batch_size) { 5 }
-
-      it 'includes IDs of failed rows' do
-        remaining_capacity = verification_batch_size - pending_ids.size
-
-        allow(described_class).to receive(:verification_failed_batch).with(batch_size: remaining_capacity).and_return(failed_ids)
-
-        result = described_class.model_record_id_batch_to_verify
-
-        expect(result).to include(*pending_ids)
-        expect(result).to include(*failed_ids)
-      end
-    end
-  end
-
-  describe '.verification_pending_batch' do
-    context 'when current node is a primary' do
-      it 'delegates to the model class of the replicator' do
-        expect(described_class.model).to receive(:verification_pending_batch)
-
-        described_class.verification_pending_batch
-      end
-    end
-
-    context 'when current node is a secondary' do
-      it 'delegates to the registry class of the replicator' do
-        stub_current_geo_node(secondary)
-
-        expect(described_class.registry_class).to receive(:verification_pending_batch)
-
-        described_class.verification_pending_batch
-      end
-    end
-  end
-
-  describe '.verification_failed_batch' do
-    context 'when current node is a primary' do
-      it 'delegates to the model class of the replicator' do
-        expect(described_class.model).to receive(:verification_failed_batch)
-
-        described_class.verification_failed_batch
-      end
-    end
-
-    context 'when current node is a secondary' do
-      it 'delegates to the registry class of the replicator' do
-        stub_current_geo_node(secondary)
-
-        expect(described_class.registry_class).to receive(:verification_failed_batch)
-
-        described_class.verification_failed_batch
-      end
-    end
-  end
-
-  describe '.fail_verification_timeouts' do
-    context 'when current node is a primary' do
-      it 'delegates to the model class of the replicator' do
-        expect(described_class.model).to receive(:fail_verification_timeouts)
-
-        described_class.fail_verification_timeouts
-      end
-    end
-
-    context 'when current node is a secondary' do
-      it 'delegates to the registry class of the replicator' do
-        stub_current_geo_node(secondary)
-
-        expect(described_class.registry_class).to receive(:fail_verification_timeouts)
-
-        described_class.fail_verification_timeouts
-      end
-    end
-  end
-
   describe '#verify_async' do
+    def find_as_running_worker(record)
+      record.class.find(record.id).tap(&:verification_state)
+    end
+
     before do
       model_record.save!
+    end
+
+    context 'on a Geo secondary' do
+      let(:secondary_replicator) { described_class.new(model_record_id: model_record.id) }
+      let(:registry) { secondary_replicator.registry }
+
+      before do
+        stub_secondary_node
+        registry.start
+        registry.synced!
+      end
+
+      it 'sends a checksum that is still running back to pending' do
+        registry.verification_started!
+        running_verification = find_as_running_worker(registry)
+        calculation_started_at = Time.current
+
+        travel(1.second) { secondary_replicator.verify_async }
+        running_verification.verification_succeeded_with_checksum!('stale', calculation_started_at)
+
+        expect(registry.reset).to be_verification_pending
+      end
+
+      it 'marks the registry pending when the model record is removed' do
+        allow(described_class.model).to receive(:find).and_raise(ActiveRecord::RecordNotFound)
+
+        secondary_replicator.verify_async
+
+        expect(registry.reset).to be_verification_pending
+      end
     end
 
     context 'on a Geo primary' do
@@ -742,43 +380,71 @@ RSpec.shared_examples 'a verifiable replicator' do
 
         replicator.verify_async
       end
-    end
-  end
 
-  describe '#verify' do
-    it 'wraps the checksum calculation in track_checksum_attempt!' do
-      tracker = double('tracker')
-      allow(replicator).to receive(:verification_state_tracker).and_return(tracker)
-      allow(replicator).to receive(:calculate_checksum).and_return('abc123')
-      allow(tracker).to receive(:verification_started!).and_return(true)
+      it 'does not reload the state of a record that was just created' do
+        created_record = model_record.class.find(model_record.id)
+        expect(created_record.verification_state_object).not_to receive(:reset)
 
-      expect(tracker).to receive(:track_checksum_attempt!).and_yield
+        created_record.replicator.verify_async(created: true)
 
-      replicator.verify
-    end
-  end
-
-  describe '#verification_state_tracker' do
-    context 'on a Geo primary' do
-      before do
-        stub_primary_node
+        expect(created_record).to be_verification_pending
       end
 
-      it 'returns model_record' do
-        expect(replicator.verification_state_tracker).to eq(model_record)
-      end
-    end
+      context 'when the record was saved before' do
+        before do
+          model_record.reset
+        end
 
-    context 'on a Geo secondary' do
-      before do
-        stub_current_geo_node(secondary)
-      end
+        it 'sends a checksum that is still running back to pending' do
+          model_record.verification_started!
+          running_verification = find_as_running_worker(model_record)
+          calculation_started_at = Time.current
 
-      it 'returns registry' do
-        registry = double('registry')
-        allow(replicator).to receive(:registry).and_return(registry)
+          travel(1.second) { replicator.verify_async }
+          running_verification.verification_succeeded_with_checksum!('stale', calculation_started_at)
 
-        expect(replicator.verification_state_tracker).to eq(registry)
+          expect(model_record.class.find(model_record.id)).to be_verification_pending
+        end
+
+        it 'sends a running checksum back to pending when the state is already pending' do
+          model_record.verification_started!
+          running_verification = find_as_running_worker(model_record)
+          calculation_started_at = Time.current
+          model_record.class.find(model_record.id).verification_pending!
+
+          travel(1.second) { replicator.verify_async }
+          running_verification.verification_succeeded_with_checksum!('stale', calculation_started_at)
+
+          expect(model_record.class.find(model_record.id)).to be_verification_pending
+        end
+
+        it 'marks the record pending when a checksum finished after the state was loaded' do
+          model_record.verification_pending!
+          other_worker = model_record.class.find(model_record.id)
+          other_worker.verification_started!
+          other_worker.verification_succeeded_with_checksum!('stale', Time.current)
+
+          replicator.verify_async
+
+          expect(model_record.class.find(model_record.id)).to be_verification_pending
+        end
+
+        it 'does not reload the model record' do
+          allow(model_record).to receive(:reset).and_raise('the model record must not be reloaded')
+          allow(model_record).to receive(:reload).and_raise('the model record must not be reloaded')
+
+          replicator.verify_async
+
+          expect(model_record).to be_verification_pending
+        end
+
+        it 'does not raise when its state was removed' do
+          model_record.verification_pending!
+          model_record.class.verification_state_table_class
+            .where(model_record.class.verification_state_model_key => model_record.id).delete_all
+
+          expect { replicator.verify_async }.not_to raise_error
+        end
       end
     end
   end
@@ -895,49 +561,25 @@ RSpec.shared_examples 'a verifiable replicator' do
     end
   end
 
-  describe '#mutable?' do
-    it 'returns the opposite of immutable?' do
-      expect(replicator.mutable?).to eq(!replicator.immutable?)
-    end
-  end
-
-  describe '#primary_verification_succeeded?' do
-    context 'when the model record is verification_succeeded' do
-      it 'returns true' do
-        allow(model_record).to receive(:verification_succeeded?).and_return(true)
-
-        expect(replicator.primary_verification_succeeded?).to be_truthy
-      end
-    end
-
-    context 'when the model record is not verification_succeeded' do
-      it 'returns false' do
-        allow(model_record).to receive(:verification_succeeded?).and_return(false)
-
-        expect(replicator.primary_verification_succeeded?).to be_falsey
-      end
-    end
-  end
-
   describe '#ok_to_skip_download?' do
     subject(:ok_to_skip_download?) { replicator.ok_to_skip_download? }
 
+    # The skip guards below only use `described_class`, and `replicator` is first used after them,
+    # so skipped contexts do not build the (possibly expensive) model record.
     context 'when the registry is brand new' do
       context 'when the model is immutable' do
         before do
-          skip 'this context does not apply to mutable models' unless replicator.immutable?
+          skip 'this context does not apply to mutable models' unless described_class.new.immutable?
         end
 
         context 'when the resource already exists on this site' do
-          before do
-            allow(replicator).to receive(:resource_exists?).and_return(true)
-          end
-
           context 'when verification is enabled for this model' do
             before do
-              unless replicator.class.verification_enabled?
+              unless described_class.verification_enabled?
                 skip 'this context does not apply to models that are not verified'
               end
+
+              allow(replicator).to receive(:resource_exists?).and_return(true)
             end
 
             context 'when the resource is in verifiables' do
@@ -959,7 +601,9 @@ RSpec.shared_examples 'a verifiable replicator' do
 
           context 'when verification is disabled for this model' do
             before do
-              skip 'this context does not apply to models that are verified' if replicator.class.verification_enabled?
+              skip 'this context does not apply to models that are verified' if described_class.verification_enabled?
+
+              allow(replicator).to receive(:resource_exists?).and_return(true)
             end
 
             it { is_expected.to be_falsey }
@@ -977,7 +621,7 @@ RSpec.shared_examples 'a verifiable replicator' do
 
       context 'when the model is mutable' do
         before do
-          skip 'this context does not apply to immutable models' if replicator.immutable?
+          skip 'this context does not apply to immutable models' if described_class.new.immutable?
         end
 
         it { is_expected.to be_falsey }

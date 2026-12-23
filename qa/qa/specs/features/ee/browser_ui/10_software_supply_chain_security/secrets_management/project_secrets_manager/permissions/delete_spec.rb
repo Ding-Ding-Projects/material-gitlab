@@ -5,6 +5,7 @@ module QA
     'Software Supply Chain Security',
     :secrets_manager,
     :orchestrated,
+    :requires_admin,
     feature_category: :secrets_management
   ) do
     include_context 'secrets manager base'

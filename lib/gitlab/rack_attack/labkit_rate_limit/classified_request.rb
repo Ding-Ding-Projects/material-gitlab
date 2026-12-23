@@ -4,13 +4,14 @@ module Gitlab
   module RackAttack
     module LabkitRateLimit
       # A request that classifies itself for Labkit::RateLimit independently of
-      # Rack::Attack. It is the same shape as Rack::Attack::Request (a Rack::Request
-      # with Gitlab::RackAttack::Request mixed in), so the low-level request
-      # primitives (logical_path, frontend_request?, unauthenticated?,
-      # authenticated_identifier, ...) and the auth path behave identically to the
-      # legacy stack, but it carries no dependency on the Rack::Attack gem. It does
-      # not call throttled_identifer: the requester discriminator is computed here
-      # from the auth primitive and exposed as explicit (id, type) facts.
+      # Rack::Attack. It is a Rack::Request with the shared
+      # Gitlab::RateLimit::RequestClassification primitives (logical_path,
+      # frontend_request?, authenticated_identifier, ...) mixed in - the same
+      # primitives the legacy Gitlab::RackAttack::Request predicates build on, so
+      # the auth path behaves identically to the legacy stack, with no dependency
+      # on Rack::Attack. It does not call the legacy throttled_identifer: the
+      # requester discriminator is computed here from the auth primitive and
+      # exposed as explicit (id, type) facts.
       #
       # #labkit_facts exposes the request as a flat context the Labkit rules match
       # on (see Limiters / ThrottleRegistry). It deliberately does not call the
@@ -18,9 +19,10 @@ module Gitlab
       # as an ordered Labkit rule whose matcher operates on these facts, not echoed
       # from the predicate. The facts are the raw building blocks the rules combine:
       #
-      #   - identity values (ip, requester_id/type, runner_id, aid, path, method) are
-      #     what a rule counts by, what path/method matchers compare, and the auth-state
-      #     presence facts rules gate on; never coerced.
+      #   - identity values (ip, requester_id/type, runner_id, aid, path, method, and
+      #     the per-throttle Git override keys) are what a rule counts by, what
+      #     path/method matchers compare, and the auth-state presence facts rules gate
+      #     on; never coerced, except aid (see #identity_facts).
       #   - classification facts are booleans a rule matches on (the handful of
       #     conditions that cannot be a static path matcher), coerced to strict
       #     true/false.
@@ -29,27 +31,64 @@ module Gitlab
       #     (the rule stops matching and the request falls through to the next rule
       #     in order), without rebuilding the limiter.
       #
-      # Most throttle conditions that used to be derived booleans (api/git/packages/
-      # files paths) are now expressed directly as { path: { re: REGEX } } matchers
+      # Most throttle conditions that used to be derived booleans (api/git/files
+      # paths) are now expressed directly as { path: { re: REGEX } } matchers
       # in the registry, so they do not appear here. Auth state is the requester_id /
       # runner_id presence facts. What remains as classification facts are the
       # conditions a matcher cannot express: the web/frontend disjunction, the
       # admin-dynamic protected-path match, the param-derived deprecated condition,
-      # and the auth-method-dependent runner-jobs condition.
+      # the auth-method-dependent runner-jobs condition, and the flag-gated
+      # packages path. EE adds path-class facts (see
+      # EE::Gitlab::RackAttack::LabkitRateLimit::ClassifiedRequest#path_class_facts).
       class ClassifiedRequest < ::Rack::Request
         include ::Gitlab::Utils::StrongMemoize
-        include ::Gitlab::RackAttack::Request
+        include ::Gitlab::RateLimit::RequestClassification
 
+        # Fact name => the throttle whose override it carries. The names mirror the
+        # per-project rules in ThrottleRegistry, so a redis counter key names
+        # the throttle it belongs to.
+        GIT_OVERRIDE_FACTS = {
+          unauthenticated_git_http_project: :unauthenticated_git_http,
+          authenticated_git_http_project: :authenticated_git_http,
+          authenticated_git_lfs_project: :authenticated_git_lfs
+        }.freeze
+
+        # Every non-git request takes this, so the common case allocates nothing.
+        NO_GIT_OVERRIDES = GIT_OVERRIDE_FACTS.keys.index_with(nil).freeze
+
+        # Memoized and frozen so the request exposes one immutable set of facts.
         def labkit_facts
-          identity_facts.merge(classification_facts.transform_values { |value| !!value })
+          identity_facts.merge(classification_facts.transform_values { |value| !!value }).freeze
         end
+        strong_memoize_attr :labkit_facts
 
         private
 
-        # Identity / discriminator and matcher-input values. Never coerced: a rule
-        # counts by the identity values and the path/method matchers compare them as
-        # String. `path` is the logical path (relative-URL-root prefix stripped, as
-        # Gitlab::RackAttack::Request#matches? does), so the registry path regexes
+        # The per-project Git rate limit override, as one fact per throttle: the
+        # project's override key when that throttle is overridden for it, nil
+        # otherwise. The rules counting by these presence-gate on them, so nil
+        # leaves a request on the instance-wide counter alone.
+        #
+        # One fact per throttle, not one shared fact: a project that overrides only
+        # LFS must keep sharing the instance-wide counters for the two HTTP
+        # throttles. A shared fact would partition those too, handing the actor a
+        # second full-size HTTP counter on that project.
+        #
+        # Not coerced to a boolean, so these belong outside classification_facts.
+        def git_override_facts
+          return NO_GIT_OVERRIDES unless git_path?
+
+          GIT_OVERRIDE_FACTS.transform_values do |throttle|
+            ::Gitlab::RateLimit::ProjectThrottleLimits.override_key_for(throttle, path: logical_path, env: env)
+          end
+        end
+
+        # Identity / discriminator and matcher-input values. Never coerced, except
+        # aid: stringified so a Hash-shaped param (?aid[x]=1) can't vary the logged
+        # shape of identifier.aid (work item 642252). A rule counts by the identity
+        # values and the path/method matchers compare them as String. `path` is the
+        # logical path (relative-URL-root prefix stripped, as
+        # RequestClassification#matches? does), so the registry path regexes
         # match correctly on a self-managed install mounted under a relative URL.
         #
         # The requester is resolved once with the widest format list ([:api, :rss,
@@ -60,71 +99,52 @@ module Gitlab
         # facts: requester_id present is an authenticated user/deploy/job-user,
         # runner_id present is a runner, and both nil is unauthenticated? (see the
         # unauthenticated rules' `requester_id: nil, runner_id: nil` guard).
+        #
+        # `ip` is what the IP-keyed rules count by, so it can be an IPv6 network
+        # (see Gitlab::RateLimit::IpBucket). `remote_ip` is the exact address, for logs.
         def identity_facts
-          requester = requester([:api, :rss, :ics])
-
           {
-            ip: ip,
+            ip: ::Gitlab::RateLimit::IpBucket.for(ip),
+            remote_ip: ip,
             requester_id: requester[:id],
             requester_type: requester[:type],
             runner_id: runner_id,
-            aid: params['aid'],
+            aid: params['aid']&.to_s,
             path: logical_path,
             method: request_method
-          }
+          }.merge(git_override_facts)
         end
 
         # The requester discriminator as an explicit { id:, type: } pair, computed
-        # without Gitlab::RackAttack::Request#throttled_identifer so this classifier
-        # carries no dependency on the throttle-identifier-string method. It reuses
+        # without the legacy Gitlab::RackAttack::Request#throttled_identifer so this
+        # classifier carries no dependency on the throttle-identifier-string method. It reuses
         # the lower-level auth primitive #authenticated_identifier (a pure auth
-        # lookup with no throttle semantics and no side effects), then applies the
-        # one throttle concern that lives in throttled_identifer and must be
-        # preserved: an allowlisted user is exempt from the identity throttles.
+        # lookup with no throttle semantics and no side effects).
         #
-        # requester_id is tri-state, so allowlisted is distinct from anonymous:
-        #   - a real id  -> counted by the authenticated rules (requester_id: /./);
-        #   - nil        -> anonymous, matched by the unauthenticated rules
-        #                   (requester_id: nil), which throttle by IP;
-        #   - '' (blank) -> allowlisted: matches neither the presence gate (/./ needs a
-        #                   character) nor the nil gate (nil == '' is false), so no
-        #                   identity throttle counts it. A still-nil id here would make
-        #                   the allowlisted user look anonymous and be IP-throttled,
-        #                   because unauthenticated? is false for them (they ARE
-        #                   authenticated). Collector-style throttles that key off aid,
-        #                   not the requester, still apply, mirroring Rack::Attack
-        #                   (whose allowlist only nils throttled_identifer, leaving the
-        #                   aid-keyed collector to fire).
+        # An allowlisted user keeps their real id here: the exemption is the
+        # user_allowlist :skip rule in Limiters, not a classifier concern.
         #
         # The id is stringified: requester.id is an Integer, but the presence gate
         # (requester_id: /./) and Labkit's redis-key encoding compare it as a
-        # String, and Regexp#match? raises a TypeError on an Integer (which the
-        # Labkit evaluator catches and then fails open), so an unstringified id would
-        # silently stop authenticated requests being throttled.
+        # String, and the user_allowlist rule's { oneOf: [...] } membership test is
+        # an exact String comparison, so an unstringified id would silently stop
+        # allowlisted users being skipped.
         #
         # The (type, id) pair is counted by as two ordered characteristics, which
         # Labkit joins into one redis key - equivalent to the old "type:id" string,
         # and keeping a DeployToken and a User with the same numeric id on distinct
         # counters via the type segment.
         #
-        # Unlike throttled_identifer, this deliberately does NOT set
-        # Gitlab::Instrumentation::Throttle.safelist for an allowlisted user: that is
-        # throttle-instrumentation coupling (the thing being decoupled), and the real
-        # Rack::Attack stack sets the safelist itself on the same request, so the
-        # observable behavior is unchanged.
-        def requester(request_formats)
-          identifier = authenticated_identifier(request_formats)
+        def requester
+          identifier = authenticated_identifier(REQUESTER_FORMATS)
           return {} unless identifier
 
-          identifier_type = identifier[:identifier_type]
-          identifier_id = identifier[:identifier_id]
-
-          if identifier_type == :user && ::Gitlab::RackAttack.user_allowlist.include?(identifier_id)
-            return { id: '', type: '' }
-          end
-
-          { id: identifier_id.to_s, type: identifier_type.to_s }
+          {
+            id: identifier[:identifier_id].to_s,
+            type: identifier[:identifier_type].to_s
+          }
         end
+        strong_memoize_attr :requester
 
         # Boolean facts a rule matches on, coerced to strict true/false in
         # #labkit_facts. EE extends this (incident management, Geo). These are only
@@ -145,6 +165,16 @@ module Gitlab
         #   - deprecated: a path match plus the with_projects param default;
         #   - runner_jobs: a path match plus the auth method (runner or job token),
         #     which no path matcher or presence fact can see (see #runner_jobs?);
+        #   - dependency_proxy: a path match plus, on EE, the virtual-registry
+        #     exclusion (see EE's #dependency_proxy_path? override), which a static
+        #     path matcher cannot see;
+        #   - packages_api: a path match whose regex depends on the
+        #     packages_api_throttle_extended_paths flag, which a static path matcher cannot
+        #     see. Becomes a path matcher again when the flag is removed:
+        #     https://gitlab.com/gitlab-org/gitlab/-/work_items/638312;
+        #   - git_http_non_lfs: for predicates that treat LFS as web rather than git.
+        #     Rack::Attack spells it `git_path? && !git_lfs_path?`, whose negation is an
+        #     OR that no list of path matchers expresses under AND;
         #   - bypass: the safelist header, matched by the bypass rule.
         def classification_facts
           settings = ::Gitlab::Throttle.settings
@@ -155,6 +185,9 @@ module Gitlab
             protected_path: protected_path?,
             deprecated: deprecated_api_request?, # TODO use path matchers for deprecated API requests: https://gitlab.com/gitlab-org/ruby/gems/labkit-ruby/-/work_items/71
             runner_jobs: runner_jobs?,
+            dependency_proxy: dependency_proxy_path?,
+            packages_api: packages_api_path?,
+            git_http_non_lfs: git_path? && !git_lfs_path?,
             bypass: labkit_bypassed?,
 
             # per-throttle enable settings each rule matches on (option 2: matched
@@ -168,26 +201,32 @@ module Gitlab
             setting_authenticated_packages: settings.throttle_authenticated_packages_api_enabled,
             setting_unauthenticated_files: settings.throttle_unauthenticated_files_api_enabled,
             setting_authenticated_files: settings.throttle_authenticated_files_api_enabled,
+            enforce_files_api_rate_limit: !::Gitlab.com? || # rubocop:disable Gitlab/AvoidGitlabInstanceChecks -- flag gates .com rollout; self-managed uses the admin setting alone
+              ::Feature.enabled?(
+                :enforce_files_api_rate_limit, ::Feature.current_request, type: :gitlab_com_derisk
+              ),
             setting_unauthenticated_deprecated: settings.throttle_unauthenticated_deprecated_api_enabled,
             setting_authenticated_deprecated: settings.throttle_authenticated_deprecated_api_enabled,
             setting_unauthenticated_git_http: settings.throttle_unauthenticated_git_http_enabled,
             setting_authenticated_git_http: settings.throttle_authenticated_git_http_enabled,
             setting_authenticated_git_lfs: settings.throttle_authenticated_git_lfs_enabled,
+            setting_authenticated_dependency_proxy: settings.throttle_authenticated_dependency_proxy_enabled,
+            setting_authenticated_mcp: settings.throttle_authenticated_mcp_enabled,
             setting_protected_paths: ::Gitlab::Throttle.protected_paths_enabled?
           }
         end
 
         # The runner registration id (stringified, so a rule comparing it never trips
         # Regexp#match?'s TypeError-on-Integer and fails open), or nil when the request
-        # is not runner-authenticated. Signifies only the runner itself: a job token is
-        # deliberately not folded in, so it never enters a redis counter identifier.
-        # Used purely as a presence fact: a runner-authenticated request has no
-        # requester, so the unauthenticated rules' `runner_id: nil` guard is what keeps
-        # it out of the IP throttles (mirroring unauthenticated? accounting for runners).
+        # is not runner-authenticated: by the runner token, or by a job-scoped runner token
+        # on the job update and trace paths. A job token is deliberately not folded in.
+        # A request authenticated only as a runner has no requester, so the unauthenticated
+        # rules' `runner_id: nil` guard keeps it out of the IP throttles (mirroring
+        # unauthenticated? accounting for runners), and the cost budget charges it per runner.
         # Memoized because #runner_jobs? reads it too and the underlying runner lookup
         # is a token query the authenticator does not cache.
         def runner_id
-          request_authenticator.runner&.id&.to_s
+          (request_authenticator.runner&.id || job_scoped_runner_id)&.to_s
         end
         strong_memoize_attr :runner_id
 
@@ -201,9 +240,15 @@ module Gitlab
         # requester_id alone, yet Rack::Attack skips the former and counts the
         # latter (a PAT-driven bot polling job status is real API usage).
         def runner_jobs?
-          runner_jobs_api_path? &&
-            (runner_id.present? || request_authenticator.job_from_token.present?)
+          runner_jobs_api_path? && (runner_id.present? || job_from_token.present?)
         end
+
+        # Memoized for the same reason as runner_id: the authenticator re-runs the
+        # job lookup on every call, and EE's plan facts read it too.
+        def job_from_token
+          request_authenticator.job_from_token
+        end
+        strong_memoize_attr :job_from_token
 
         # Combines the module's protected_path? (POST list) and
         # get_request_protected_path? (GET list) into one method-aware predicate: it
@@ -213,7 +258,7 @@ module Gitlab
         # post? and get_request_protected_path? with get?; here each registry rule's own
         # `method:` gate provides that pairing, so the fact is only read against the
         # list its rule's method selected. protected_paths / protected_paths_for_get_request
-        # and matches_protected_path? come from the Gitlab::RackAttack::Request mixin.
+        # and matches_protected_path? come from the RequestClassification mixin.
         def protected_path?
           matches_protected_path?(get? ? protected_paths_for_get_request : protected_paths)
         end

@@ -2,7 +2,9 @@
 
 require 'spec_helper'
 
-RSpec.describe IncidentManagement::OncallShiftGenerator do
+RSpec.describe IncidentManagement::OncallShiftGenerator, feature_category: :incident_management do
+  using RSpec::Parameterized::TableSyntax
+
   let_it_be(:schedule) { create(:incident_management_oncall_schedule, timezone: 'Etc/UTC') }
   let_it_be(:rotation_start_time) { Time.parse('2020-12-08 00:00:00 UTC').utc }
   let_it_be_with_reload(:rotation) { create(:incident_management_oncall_rotation, starts_at: rotation_start_time, length: 5, length_unit: :days, schedule: schedule) }
@@ -83,6 +85,47 @@ RSpec.describe IncidentManagement::OncallShiftGenerator do
       end
     end
 
+    context 'when the rotation length is not positive' do
+      include_context 'with three participants'
+
+      let(:ends_at) { starts_at + 10.days }
+
+      where(:length) do
+        [-1, 0]
+      end
+
+      with_them do
+        before do
+          # Bypasses validation to mimic rows persisted before the length bounds existed.
+          rotation.update_columns(length: length)
+        end
+
+        it { is_expected.to be_empty }
+      end
+    end
+
+    context 'when the rotation length exceeds the one-year maximum' do
+      include_context 'with three participants'
+
+      let(:ends_at) { starts_at + 10.days }
+
+      before do
+        rotation.update_columns(length: 60, length_unit: IncidentManagement::OncallRotation.length_units[:weeks])
+      end
+
+      it 'still generates shifts' do
+        expect(shifts).to contain_exactly(an_object_having_attributes(participant: participant1))
+      end
+
+      context 'with an active period' do
+        before do
+          rotation.update_columns(active_period_start: '08:00', active_period_end: '17:00')
+        end
+
+        it { is_expected.to be_empty }
+      end
+    end
+
     context 'with many participants' do
       include_context 'with three participants'
 
@@ -150,7 +193,7 @@ RSpec.describe IncidentManagement::OncallShiftGenerator do
               [:participant2, '2020-12-21 08:00:00 UTC', '2020-12-21 17:00:00 UTC']]
         end
 
-        context 'rotation start time is in middle of active period' do
+        context 'when the rotation start time is in the middle of the active period' do
           before do
             rotation.update!(starts_at: rotation_start_time.change(hour: 10))
           end
@@ -169,7 +212,7 @@ RSpec.describe IncidentManagement::OncallShiftGenerator do
               [:participant2, '2020-12-17 08:00:00 UTC', '2020-12-17 17:00:00 UTC']]
         end
 
-        context 'active period is overnight' do
+        context 'when the active period is overnight' do
           let(:active_period_start) { "17:00" }
           let(:active_period_end) { "08:00" }
 
@@ -308,7 +351,7 @@ RSpec.describe IncidentManagement::OncallShiftGenerator do
         let_it_be(:schedule) { create(:incident_management_oncall_schedule, timezone: 'Pacific/Auckland') }
 
         context 'with rotation in hours' do
-          context 'switching to daylight savings time' do
+          context 'when switching to daylight savings time' do
             let_it_be(:rotation_start_time) { Time.find_zone('Pacific/Auckland').parse('2020-09-27').beginning_of_day }
             let_it_be(:rotation) { create(:incident_management_oncall_rotation, starts_at: rotation_start_time, length_unit: :hours, length: 1, schedule: schedule) }
 
@@ -327,7 +370,7 @@ RSpec.describe IncidentManagement::OncallShiftGenerator do
                   [:participant2, '2020-09-27 05:00:00 +1300', '2020-09-27 06:00:00 +1300']]
             end
 
-            context 'starting after switch' do
+            context 'when starting after the switch' do
               let(:starts_at) { rotation_start_time + 4.hours }
               let(:ends_at) { starts_at + 3.hours }
 
@@ -338,7 +381,7 @@ RSpec.describe IncidentManagement::OncallShiftGenerator do
                   [:participant1, '2020-09-27 07:00:00 +1300', '2020-09-27 08:00:00 +1300']]
             end
 
-            context 'starting after multiple switches' do
+            context 'when starting after multiple switches' do
               let(:starts_at) { Time.find_zone('Pacific/Auckland').parse('2021-04-06').beginning_of_day }
               let(:ends_at) { starts_at + 3.hours }
 
@@ -350,7 +393,7 @@ RSpec.describe IncidentManagement::OncallShiftGenerator do
             end
           end
 
-          context 'switching off daylight savings time' do
+          context 'when switching off daylight savings time' do
             let_it_be(:rotation_start_time) { Time.find_zone('Pacific/Auckland').parse('2021-04-04').beginning_of_day }
             let_it_be(:rotation) { create(:incident_management_oncall_rotation, starts_at: rotation_start_time, length_unit: :hours, length: 1, schedule: schedule) }
 
@@ -369,7 +412,7 @@ RSpec.describe IncidentManagement::OncallShiftGenerator do
                   [:participant2, '2021-04-04 03:00:00 +1200', '2021-04-04 04:00:00 +1200']]
             end
 
-            context 'starting after switch' do
+            context 'when starting after the switch' do
               let(:starts_at) { rotation_start_time + 4.hours }
               let(:ends_at) { starts_at + 3.hours }
 
@@ -380,7 +423,7 @@ RSpec.describe IncidentManagement::OncallShiftGenerator do
                   [:participant1, '2021-04-04 05:00:00 +1200', '2021-04-04 06:00:00 +1200']]
             end
 
-            context 'starting after multiple switches' do
+            context 'when starting after multiple switches' do
               let(:starts_at) { Time.find_zone('Pacific/Auckland').parse('2021-09-27').beginning_of_day }
               let(:ends_at) { starts_at + 3.hours }
 
@@ -394,7 +437,7 @@ RSpec.describe IncidentManagement::OncallShiftGenerator do
         end
 
         context 'with rotation in days' do
-          context 'switching to daylight savings time' do
+          context 'when switching to daylight savings time' do
             let_it_be(:rotation_start_time) { Time.find_zone('Pacific/Auckland').parse('2020-09-26').beginning_of_day }
             let_it_be(:rotation) { create(:incident_management_oncall_rotation, starts_at: rotation_start_time, length_unit: :days, length: 1, schedule: schedule) }
 
@@ -412,7 +455,7 @@ RSpec.describe IncidentManagement::OncallShiftGenerator do
                   [:participant1, '2020-09-29 00:00:00 +1300', '2020-09-30 00:00:00 +1300']]
             end
 
-            context 'starting after switch' do
+            context 'when starting after the switch' do
               let(:starts_at) { rotation_start_time + 3.days }
               let(:ends_at) { starts_at + 3.days }
 
@@ -423,7 +466,7 @@ RSpec.describe IncidentManagement::OncallShiftGenerator do
                   [:participant3, '2020-10-01 00:00:00 +1300', '2020-10-02 00:00:00 +1300']]
             end
 
-            context 'starting after multiple switches' do
+            context 'when starting after multiple switches' do
               let(:starts_at) { Time.find_zone('Pacific/Auckland').parse('2021-04-07').beginning_of_day }
               let(:ends_at) { starts_at + 3.days }
 
@@ -435,7 +478,7 @@ RSpec.describe IncidentManagement::OncallShiftGenerator do
             end
           end
 
-          context 'switching off daylight savings time' do
+          context 'when switching off daylight savings time' do
             let_it_be(:rotation_start_time) { Time.find_zone('Pacific/Auckland').parse('2021-04-03').beginning_of_day }
             let_it_be(:rotation) { create(:incident_management_oncall_rotation, starts_at: rotation_start_time, length_unit: :days, length: 1, schedule: schedule) }
 
@@ -453,7 +496,7 @@ RSpec.describe IncidentManagement::OncallShiftGenerator do
                   [:participant1, '2021-04-06 00:00:00 +1200', '2021-04-07 00:00:00 +1200']]
             end
 
-            context 'starting after switch' do
+            context 'when starting after the switch' do
               let(:starts_at) { rotation_start_time + 3.days }
               let(:ends_at) { starts_at + 3.days }
 
@@ -464,7 +507,7 @@ RSpec.describe IncidentManagement::OncallShiftGenerator do
                   [:participant3, '2021-04-08 00:00:00 +1200', '2021-04-09 00:00:00 +1200']]
             end
 
-            context 'starting after multiple switches' do
+            context 'when starting after multiple switches' do
               let(:starts_at) { Time.find_zone('Pacific/Auckland').parse('2021-09-28').beginning_of_day }
               let(:ends_at) { starts_at + 3.days }
 
@@ -478,7 +521,7 @@ RSpec.describe IncidentManagement::OncallShiftGenerator do
         end
 
         context 'with rotation in weeks' do
-          context 'switching to daylight savings time' do
+          context 'when switching to daylight savings time' do
             let_it_be(:rotation_start_time) { Time.find_zone('Pacific/Auckland').parse('2020-09-01').at_noon }
             let_it_be(:rotation) { create(:incident_management_oncall_rotation, starts_at: rotation_start_time, length_unit: :weeks, length: 2, schedule: schedule) }
 
@@ -495,7 +538,7 @@ RSpec.describe IncidentManagement::OncallShiftGenerator do
                   [:participant3, '2020-09-29 12:00:00 +1300', '2020-10-13 12:00:00 +1300']]
             end
 
-            context 'starting after switch' do
+            context 'when starting after the switch' do
               let(:starts_at) { rotation_start_time + 4.weeks }
               let(:ends_at) { starts_at + 4.weeks }
 
@@ -505,7 +548,7 @@ RSpec.describe IncidentManagement::OncallShiftGenerator do
                   [:participant1, '2020-10-13 12:00:00 +1300', '2020-10-27 12:00:00 +1300']]
             end
 
-            context 'starting after multiple switches' do
+            context 'when starting after multiple switches' do
               let(:starts_at) { Time.find_zone('Pacific/Auckland').parse('2021-04-18').at_noon }
               let(:ends_at) { starts_at + 5.weeks }
 
@@ -517,7 +560,7 @@ RSpec.describe IncidentManagement::OncallShiftGenerator do
             end
           end
 
-          context 'switching off daylight savings time' do
+          context 'when switching off daylight savings time' do
             let_it_be(:rotation_start_time) { Time.find_zone('Pacific/Auckland').parse('2021-03-21').at_noon }
             let_it_be(:rotation) { create(:incident_management_oncall_rotation, starts_at: rotation_start_time, length_unit: :weeks, length: 2, schedule: schedule) }
 
@@ -534,7 +577,7 @@ RSpec.describe IncidentManagement::OncallShiftGenerator do
                   [:participant3, '2021-04-18 12:00:00 +1200', '2021-05-02 12:00:00 +1200']]
             end
 
-            context 'starting after switch' do
+            context 'when starting after the switch' do
               let(:starts_at) { rotation_start_time + 4.weeks }
               let(:ends_at) { starts_at + 4.weeks }
 
@@ -544,7 +587,7 @@ RSpec.describe IncidentManagement::OncallShiftGenerator do
                   [:participant1, '2021-05-02 12:00:00 +1200', '2021-05-16 12:00:00 +1200']]
             end
 
-            context 'starting after multiple switches' do
+            context 'when starting after multiple switches' do
               let(:starts_at) { Time.find_zone('Pacific/Auckland').parse('2021-09-30').at_noon }
               let(:ends_at) { starts_at + 5.weeks }
 
@@ -563,7 +606,7 @@ RSpec.describe IncidentManagement::OncallShiftGenerator do
         let_it_be(:schedule) { create(:incident_management_oncall_schedule, timezone: 'America/New_York') }
 
         context 'with rotation in hours' do
-          context 'switching to daylight savings time' do
+          context 'when switching to daylight savings time' do
             let_it_be(:rotation_start_time) { Time.find_zone('America/New_York').parse('2021-03-14').beginning_of_day }
             let_it_be(:rotation) { create(:incident_management_oncall_rotation, starts_at: rotation_start_time, length_unit: :hours, length: 1, schedule: schedule) }
 
@@ -582,7 +625,7 @@ RSpec.describe IncidentManagement::OncallShiftGenerator do
                   [:participant2, '2021-03-14 05:00:00 -0400', '2021-03-14 06:00:00 -0400']]
             end
 
-            context 'starting after switch' do
+            context 'when starting after the switch' do
               let(:starts_at) { rotation_start_time + 4.hours }
               let(:ends_at) { starts_at + 3.hours }
 
@@ -593,7 +636,7 @@ RSpec.describe IncidentManagement::OncallShiftGenerator do
                   [:participant1, '2021-03-14 07:00:00 -0400', '2021-03-14 08:00:00 -0400']]
             end
 
-            context 'starting after multiple switches' do
+            context 'when starting after multiple switches' do
               let(:starts_at) { Time.find_zone('America/New_York').parse('2021-11-08').beginning_of_day }
               let(:ends_at) { starts_at + 3.hours }
 
@@ -605,7 +648,7 @@ RSpec.describe IncidentManagement::OncallShiftGenerator do
             end
           end
 
-          context 'switching off daylight savings time' do
+          context 'when switching off daylight savings time' do
             let_it_be(:rotation_start_time) { Time.find_zone('America/New_York').parse('2021-11-07').beginning_of_day }
             let_it_be(:rotation) { create(:incident_management_oncall_rotation, starts_at: rotation_start_time, length_unit: :hours, length: 1, schedule: schedule) }
 
@@ -624,7 +667,7 @@ RSpec.describe IncidentManagement::OncallShiftGenerator do
                   [:participant2, '2021-11-07 03:00:00 -0500', '2021-11-07 04:00:00 -0500']]
             end
 
-            context 'starting after switch' do
+            context 'when starting after the switch' do
               let(:starts_at) { rotation_start_time + 4.hours }
               let(:ends_at) { starts_at + 3.hours }
 
@@ -635,7 +678,7 @@ RSpec.describe IncidentManagement::OncallShiftGenerator do
                   [:participant1, '2021-11-07 05:00:00 -0500', '2021-11-07 06:00:00 -0500']]
             end
 
-            context 'starting after multiple switches' do
+            context 'when starting after multiple switches' do
               let(:starts_at) { Time.find_zone('America/New_York').parse('2022-03-14').beginning_of_day }
               let(:ends_at) { starts_at + 3.hours }
 
@@ -649,7 +692,7 @@ RSpec.describe IncidentManagement::OncallShiftGenerator do
         end
 
         context 'with rotation in days' do
-          context 'switching to daylight savings time' do
+          context 'when switching to daylight savings time' do
             let_it_be(:rotation_start_time) { Time.find_zone('America/New_York').parse('2021-03-13').beginning_of_day }
             let_it_be(:rotation) { create(:incident_management_oncall_rotation, starts_at: rotation_start_time, length_unit: :days, length: 1, schedule: schedule) }
 
@@ -667,7 +710,7 @@ RSpec.describe IncidentManagement::OncallShiftGenerator do
                   [:participant1, '2021-03-16 00:00:00 -0400', '2021-03-17 00:00:00 -0400']]
             end
 
-            context 'starting after switch' do
+            context 'when starting after the switch' do
               let(:starts_at) { rotation_start_time + 3.days }
               let(:ends_at) { starts_at + 3.days }
 
@@ -678,7 +721,7 @@ RSpec.describe IncidentManagement::OncallShiftGenerator do
                   [:participant3, '2021-03-18 00:00:00 -0400', '2021-03-19 00:00:00 -0400']]
             end
 
-            context 'starting after multiple switches' do
+            context 'when starting after multiple switches' do
               let(:starts_at) { Time.find_zone('America/New_York').parse('2021-11-10').beginning_of_day }
               let(:ends_at) { starts_at + 3.days }
 
@@ -690,7 +733,7 @@ RSpec.describe IncidentManagement::OncallShiftGenerator do
             end
           end
 
-          context 'switching off daylight savings time' do
+          context 'when switching off daylight savings time' do
             let_it_be(:rotation_start_time) { Time.find_zone('America/New_York').parse('2021-11-06').beginning_of_day }
             let_it_be(:rotation) { create(:incident_management_oncall_rotation, starts_at: rotation_start_time, length_unit: :days, length: 1, schedule: schedule) }
 
@@ -708,7 +751,7 @@ RSpec.describe IncidentManagement::OncallShiftGenerator do
                   [:participant1, '2021-11-09 00:00:00 -0500', '2021-11-10 00:00:00 -0500']]
             end
 
-            context 'starting after switch' do
+            context 'when starting after the switch' do
               let(:starts_at) { rotation_start_time + 3.days }
               let(:ends_at) { starts_at + 3.days }
 
@@ -719,7 +762,7 @@ RSpec.describe IncidentManagement::OncallShiftGenerator do
                   [:participant3, '2021-11-11 00:00:00 -0500', '2021-11-12 00:00:00 -0500']]
             end
 
-            context 'starting after multiple switches' do
+            context 'when starting after multiple switches' do
               let(:starts_at) { Time.find_zone('America/New_York').parse('2022-03-15').beginning_of_day }
               let(:ends_at) { starts_at + 3.days }
 
@@ -733,7 +776,7 @@ RSpec.describe IncidentManagement::OncallShiftGenerator do
         end
 
         context 'with rotation in weeks' do
-          context 'switching to daylight savings time' do
+          context 'when switching to daylight savings time' do
             let_it_be(:rotation_start_time) { Time.find_zone('America/New_York').parse('2021-02-25').at_noon }
             let_it_be(:rotation) { create(:incident_management_oncall_rotation, starts_at: rotation_start_time, length_unit: :weeks, length: 2, schedule: schedule) }
 
@@ -750,7 +793,7 @@ RSpec.describe IncidentManagement::OncallShiftGenerator do
                   [:participant3, '2021-03-25 12:00:00 -0400', '2021-04-08 12:00:00 -0400']]
             end
 
-            context 'starting after switch' do
+            context 'when starting after the switch' do
               let(:starts_at) { rotation_start_time + 4.weeks }
               let(:ends_at) { starts_at + 4.weeks }
 
@@ -760,7 +803,7 @@ RSpec.describe IncidentManagement::OncallShiftGenerator do
                   [:participant1, '2021-04-08 12:00:00 -0400', '2021-04-22 12:00:00 -0400']]
             end
 
-            context 'starting after multiple switches' do
+            context 'when starting after multiple switches' do
               let(:starts_at) { Time.find_zone('America/New_York').parse('2021-11-23').at_noon }
               let(:ends_at) { starts_at + 5.weeks }
 
@@ -772,7 +815,7 @@ RSpec.describe IncidentManagement::OncallShiftGenerator do
             end
           end
 
-          context 'switching off daylight savings time' do
+          context 'when switching off daylight savings time' do
             let_it_be(:rotation_start_time) { Time.find_zone('America/New_York').parse('2021-10-26').at_noon }
             let_it_be(:rotation) { create(:incident_management_oncall_rotation, starts_at: rotation_start_time, length_unit: :weeks, length: 2, schedule: schedule) }
 
@@ -789,7 +832,7 @@ RSpec.describe IncidentManagement::OncallShiftGenerator do
                   [:participant3, '2021-11-23 12:00:00 -0500', '2021-12-07 12:00:00 -0500']]
             end
 
-            context 'starting after switch' do
+            context 'when starting after the switch' do
               let(:starts_at) { rotation_start_time + 4.weeks }
               let(:ends_at) { starts_at + 4.weeks }
 
@@ -799,7 +842,7 @@ RSpec.describe IncidentManagement::OncallShiftGenerator do
                   [:participant1, '2021-12-07 12:00:00 -0500', '2021-12-21 12:00:00 -0500']]
             end
 
-            context 'starting after multiple switches' do
+            context 'when starting after multiple switches' do
               let(:starts_at) { Time.find_zone('America/New_York').parse('2022-03-17').at_noon }
               let(:ends_at) { starts_at + 5.weeks }
 
@@ -822,6 +865,40 @@ RSpec.describe IncidentManagement::OncallShiftGenerator do
 
     context 'with no participants' do
       it { is_expected.to be_nil }
+    end
+
+    context 'when the rotation length is not positive' do
+      include_context 'with three participants'
+
+      where(:length) do
+        [-1, 0]
+      end
+
+      with_them do
+        before do
+          rotation.update_columns(length: length)
+        end
+
+        it { is_expected.to be_nil }
+      end
+    end
+
+    context 'when the rotation length exceeds the one-year maximum' do
+      include_context 'with three participants'
+
+      before do
+        rotation.update_columns(length: 60, length_unit: IncidentManagement::OncallRotation.length_units[:weeks])
+      end
+
+      it { is_expected.to have_attributes(participant: participant1) }
+
+      context 'with an active period' do
+        before do
+          rotation.update_columns(active_period_start: '08:00', active_period_end: '17:00')
+        end
+
+        it { is_expected.to be_nil }
+      end
     end
 
     context 'with participants' do

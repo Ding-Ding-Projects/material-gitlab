@@ -10,7 +10,7 @@ module Llm
 
     def valid?
       options[:prompt].size < INPUT_CONTENT_LIMIT &&
-        user.can?(:access_glab_ask_git_command)
+        Ability.allowed?(user, :access_glab_ask_git_command)
     end
 
     private
@@ -37,6 +37,8 @@ module Llm
       Gitlab::Tracking::AiTracking.track_user_activity(user)
 
       success(response_modifier.response_body)
+    rescue ::Gitlab::AiGateway::NoCloudConnectorTokenError => e
+      error(e.message)
     end
   end
 end

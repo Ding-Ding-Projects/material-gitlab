@@ -45,7 +45,7 @@ export default {
     >
       <slot name="heading-wrapper">
         <component :is="computedHeadingTag" class="gl-heading-1 !gl-m-0" data-testid="page-heading">
-          <slot name="heading"></slot>
+          <slot name="heading" />
           <template v-if="!glSlots().heading">{{ heading }}</template>
         </component>
       </slot>
@@ -55,7 +55,7 @@ export default {
         :class="{ 'gl-w-full @sm/panel:gl-w-auto': !inlineActions, 'gl-w-auto': inlineActions }"
         data-testid="page-heading-actions"
       >
-        <slot name="actions"></slot>
+        <slot name="actions" />
       </div>
     </div>
     <div
@@ -63,7 +63,7 @@ export default {
       class="gl-w-full gl-text-subtle"
       data-testid="page-heading-description"
     >
-      <slot name="description"></slot>
+      <slot name="description" />
     </div>
   </header>
 </template>

@@ -7,6 +7,8 @@ module Types
 
       included do
         authorize :read_geo_registry
+        authorize_granular_token permissions: :read_geo_registry, boundary: :instance, boundary_type: :instance,
+          assignable_when: [:admin]
         connection_type_class Types::LimitedCountableConnectionType
 
         field :checksum_mismatch, GraphQL::Types::Boolean, null: true, description: "Indicate if the checksums of the #{graphql_name} do not match on the primary and secondary."
@@ -21,6 +23,12 @@ module Types
         field :id, GraphQL::Types::ID, null: false, description: "ID of the #{graphql_name}"
         field :last_sync_failure, GraphQL::Types::String, null: true, description: "Error message during sync of the #{graphql_name}"
         field :last_synced_at, Types::TimeType, null: true, description: "Timestamp of the most recent successful sync of the #{graphql_name}"
+        field :links, [Types::Geo::RegistryLinkType],
+          null: true,
+          extensions: [{ ::Gitlab::Graphql::Limit::FieldCallCount => { limit: 1 } }],
+          description: "Links related to the model record of the #{graphql_name}. " \
+            "Can be requested for only one #{graphql_name} per request. " \
+            'Only the troubleshooting link is returned if the model record does not exist.'
         field :missing_on_primary, GraphQL::Types::Boolean, null: true, fallback_value: nil, description: "Indicate if the #{graphql_name} is missing on primary."
         field :model_record_id, GraphQL::Types::Int, null: true, description: "ID of the #{graphql_name}'s model record."
         field :retry_at, Types::TimeType, null: true, description: "Timestamp after which the #{graphql_name} is resynced"
@@ -43,9 +51,25 @@ module Types
           return unless object.model_record_id
 
           ::Gitlab::Routing.url_helpers.details_admin_data_management_path(
-            model_name: object.class.replicator_class.model_name_plural,
+            model_name: replicator_class.model_name_plural,
             id: object.model_record_id
           )
+        end
+
+        def links
+          ::Gitlab::Geo::ModelLinks.new(model_record, current_user: current_user, only_path: true).links
+        end
+
+        private
+
+        def model_record
+          return unless object.model_record_id
+
+          replicator_class.model.find_by_primary_key(object.model_record_id)
+        end
+
+        def replicator_class
+          object.class.replicator_class
         end
       end
     end

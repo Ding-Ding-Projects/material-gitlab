@@ -53,19 +53,31 @@ describe('SettingPopover', () => {
       expect(findPopover().exists()).toBe(false);
     });
 
-    it('navigates the user to the policies page when they click the popover link', () => {
-      const link = helpPagePath(
-        '/user/application_security/policies/merge_request_approval_policies.html',
-      );
-      createComponent({ propsData: { description, link, showPopover: true } });
-      expect(findLink().text()).toContain('Learn more.');
-      expect(findLink().attributes('href')).toBe(link);
+    describe('when a link is provided', () => {
+      let link;
+
+      beforeEach(() => {
+        link = helpPagePath(
+          '/user/application_security/policies/merge_request_approval_policies.html',
+        );
+        createComponent({ propsData: { description, link, showPopover: true } });
+      });
+
+      it('navigates the user to the policies page', () => {
+        expect(findLink().text()).toContain('Learn more.');
+        expect(findLink().attributes('href')).toBe(link);
+      });
     });
 
-    it('permanently dismisses the popover when the popover button is clicked', async () => {
-      createComponent({ propsData: { showPopover: true } });
-      await findButton().vm.$emit('click');
-      expect(userCalloutDismissSpy).toHaveBeenCalled();
+    describe('when the popover button is clicked', () => {
+      beforeEach(() => {
+        createComponent({ propsData: { showPopover: true } });
+      });
+
+      it('permanently dismisses the popover', async () => {
+        await findButton().vm.$emit('click');
+        expect(userCalloutDismissSpy).toHaveBeenCalled();
+      });
     });
   });
 });

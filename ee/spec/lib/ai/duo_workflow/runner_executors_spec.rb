@@ -10,7 +10,7 @@ RSpec.describe Ai::DuoWorkflow::RunnerExecutors, feature_category: :duo_agent_pl
   describe '.docker_compatible?' do
     it 'accepts every executor able to run the Linux workload image' do
       compatible.each do |executor|
-        manager = build(:ci_runner_machine, executor_type: executor)
+        manager = build(:ci_runner_manager, executor_type: executor)
 
         expect(described_class.docker_compatible?(manager)).to be(true), "expected #{executor} to be compatible"
       end
@@ -18,7 +18,7 @@ RSpec.describe Ai::DuoWorkflow::RunnerExecutors, feature_category: :duo_agent_pl
 
     it 'rejects executors that cannot host a Duo workload' do
       incompatible.each do |executor|
-        manager = build(:ci_runner_machine, executor_type: executor)
+        manager = build(:ci_runner_manager, executor_type: executor)
 
         expect(described_class.docker_compatible?(manager)).to be(false), "expected #{executor} to be incompatible"
       end

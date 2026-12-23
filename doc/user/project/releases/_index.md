@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Releases
 description: Releases, versioning, assets, tags, milestones, and evidence.
 ---
@@ -49,6 +49,12 @@ To view a list of releases:
   - On private projects, this number is visible to users with at least the Reporter
     [role](../../permissions.md#project-permissions).
 
+### Download release assets
+
+Open the release and scroll to {{< ui text="Assets" >}}.
+When the release has notes, this section appears below {{< ui text="Release notes" >}}.
+If {{< ui text="Assets" >}} is collapsed, expand it to see the download links.
+
 ### Sort releases
 
 To sort releases by **Released date** or **Created date**, select from the sort order dropdown list. To
@@ -87,7 +93,20 @@ By default, GitLab fetches the release using `released_at` time. The use of the 
 
 ### Track releases with an RSS feed
 
-GitLab provides an RSS feed of a project's releases, in Atom format. To view the feed:
+{{< history >}}
+
+- [Changed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/269594) in GitLab 19.6 to list only the newest 100 releases [with a feature flag](../../../administration/feature_flags/_index.md) named `project_releases_atom_limit`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
+GitLab provides an RSS feed of a project's releases. The feed lists the newest 100 releases.
+To list all releases of a project, use the [Releases API](../../../api/releases/_index.md#list-releases).
+
+To view the feed:
 
 1. For projects you are a member of:
    1. In the top bar, select **Search or go to** and find your project.
@@ -236,7 +255,7 @@ release tag. When the `released_at` date and time has passed, the badge is autom
 
 You can create a release in the past using either the
 [Releases API](../../../api/releases/_index.md#historical-releases) or the UI. When you set
-a past `released_at` date, an **Historical release** badge is displayed next to
+a past `released_at` date, a **Historical release** badge is displayed next to
 the release tag. Due to being released in the past, [release evidence](release_evidence.md)
 is not available.
 
@@ -363,7 +382,7 @@ deploy_to_production:
 
 This configuration blocks deployment jobs conditionally and maintains pipeline continuity. When a freeze period is defined, the job fails and the pipeline can proceed without deployment. Manual deployment is possible after the freeze period.
 
-This approach offers deployment control during critical maintenance, and ensures the uninterrupted flow of the CI/CD pipeline.
+This approach offers deployment control during critical maintenance and ensures the uninterrupted flow of the CI/CD pipeline.
 
 To set a deploy freeze window in the UI, complete these steps:
 
@@ -391,9 +410,9 @@ For more information, see [Deployment safety](../../../ci/environments/deploymen
   have read and download access to the project releases.
 - Users with the Guest role
   have read and download access to the project releases.
-  This includes associated Git-tag-names, release description, author information of the releases.
+  This includes associated Git-tag-names, release description, and author information of the releases.
   However, other repository-related information, such as [source code](release_fields.md#source-code) and
-  [release evidence](release_evidence.md) are redacted.
+  [release evidence](release_evidence.md) is redacted.
 
 ### Publish releases without giving access to source code
 
@@ -427,12 +446,6 @@ and set **Maintainer** in the **Allowed to create** column.
 
 {{< /details >}}
 
-{{< history >}}
-
-- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/259703) in GitLab Premium 13.9.
-
-{{< /history >}}
-
 Group-level release metrics are available by navigating to **Group** > **Analytics** > **CI/CD**.
 These metrics include:
 
@@ -444,19 +457,19 @@ These metrics include:
 The Guided Exploration project [Utterly Automated Software and Artifact Versioning with GitVersion](https://gitlab.com/guided-explorations/devops-patterns/utterly-automated-versioning) demonstrates:
 
 - Using GitLab releases.
-- Using the [GitLab CLI](../../../editor_extensions/gitlab_cli/_index.md).
+- Using the [GitLab CLI](https://docs.gitlab.com/cli/).
 - Creating a generic package.
 - Linking the package to the release.
 - Using a tool called [GitVersion](https://gitversion.net/) to automatically determine and increment versions for complex repositories.
 
-You can copy the example project to your own group or instance for testing. More details on what other GitLab CI patterns are demonstrated are available at the project page.
+You can copy the example project to your own group or instance for testing. More details on what other GitLab CI patterns are demonstrated are available on the project page.
 
 ## Troubleshooting
 
 ### Errors when creating, updating, or deleting releases and their assets
 
 If the release is associated with a [protected tag](../protected_tags.md),
-the UI/API request might result in an authorization failures, such as:
+the UI/API request might result in authorization failures, such as:
 
 - `403 Forbidden`
 - `Something went wrong while creating a new release`
@@ -468,7 +481,7 @@ See [the release permissions](#release-permissions) for more information.
 
 ### Note about storage
 
-This feature is built on top of Git tags, so virtually no extra data is needed besides to create the release itself. Additional assets and the release evidence that is automatically generated consume storage.
+This feature is built on top of Git tags, so virtually no extra data is needed besides what's required to create the release itself. Additional assets and the release evidence that is automatically generated consume storage.
 
 ### GitLab CLI version requirement
 
@@ -479,7 +492,7 @@ You must use GitLab CLI tool `v1.58.0` or higher, or you could receive one of th
 
 - `Error: glab command not found. Please install glab v1.58.0 or higher.`
 - `Error: Please use glab v1.58.0 or higher.`
-- `Warning: release-cli will not be supported after 20.0. Please use glab version >= 1.58.0.`
+- `Warning: release-cli may be removed in the future. Please use glab version >= 1.58.0.`
 
 There are two ways to have the GitLab CLI tool:
 

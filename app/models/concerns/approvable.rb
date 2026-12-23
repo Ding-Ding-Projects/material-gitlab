@@ -61,11 +61,11 @@ module Approvable
   end
 
   def eligible_for_approval_by?(user)
-    user.present? && !approved_by?(user) && user.can?(:approve_merge_request, self)
+    user.present? && !approved_by?(user) && Ability.allowed?(user, :approve_merge_request, self)
   end
 
   def eligible_for_unapproval_by?(user)
-    user && approved_by?(user) && user.can?(:approve_merge_request, self)
+    user && approved_by?(user) && Ability.allowed?(user, :approve_merge_request, self)
   end
 
   def approvals_for_user_ids(user_ids)

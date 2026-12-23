@@ -18,7 +18,7 @@ RSpec.describe Notes::CreateService, feature_category: :team_planning do
       group.add_maintainer(user)
     end
 
-    context "valid params" do
+    context 'with valid params' do
       context 'when noteable is an issue that belongs directly to a group' do
         it 'creates a note without a project and correct namespace', :aggregate_failures do
           group_issue = create(:issue, :group_level, namespace: group)
@@ -125,6 +125,102 @@ RSpec.describe Notes::CreateService, feature_category: :team_planning do
         end
       end
 
+      context 'with a quick action in the note' do
+        let(:opts) { base_opts.merge(note: "Awesome comment\n/close") }
+
+        context 'when the author is a regular user' do
+          it 'executes the quick action', :aggregate_failures do
+            expect(note).to be_persisted
+            expect(note.note).to eq('Awesome comment')
+            expect(issue.reload).to be_closed
+          end
+        end
+
+        context 'when the author is the Support Bot' do
+          let_it_be(:support_bot) { Users::Internal.in_organization(project.organization_id).support_bot }
+
+          subject(:note) { described_class.new(project, support_bot, opts).execute }
+
+          before do
+            allow(::ServiceDesk).to receive(:enabled?).with(project).and_return(true)
+          end
+
+          it 'creates the note with the command text and does not execute it', :aggregate_failures do
+            expect(note).to be_persisted
+            expect(note.note).to eq("Awesome comment\n/close")
+            expect(issue.reload).to be_opened
+          end
+        end
+      end
+
+      context 'with /internal_note quick action' do
+        let(:opts) { base_opts.merge(note: "Awesome comment\n/internal_note") }
+
+        it 'creates an internal note without changing the noteable', :aggregate_failures do
+          expect(note).to be_persisted
+          expect(note).to be_confidential
+          expect(note.note).to eq('Awesome comment')
+          expect(issue.reload).not_to be_confidential
+        end
+
+        context 'when the user cannot mark notes as internal' do
+          let_it_be(:guest) { create(:user, guest_of: project) }
+
+          subject(:note) { described_class.new(project, guest, opts).execute }
+
+          it 'does not mark the note as internal', :aggregate_failures do
+            expect(note).to be_persisted
+            expect(note).not_to be_confidential
+          end
+        end
+
+        context 'when the note contains only the quick action' do
+          let(:opts) { base_opts.merge(note: '/internal_note') }
+
+          it 'does not report a false success and surfaces a clear error', :aggregate_failures do
+            expect { note }.not_to change { Note.count }
+
+            expect(note.quick_actions_status).to be_nil
+            expect(note.errors[:base]).to include(_('Cannot make an empty comment internal'))
+          end
+        end
+
+        context 'when replying to a discussion that is not internal' do
+          let_it_be(:discussion_note) { create(:note_on_issue, project: project, noteable: issue) }
+
+          let(:opts) do
+            base_opts.merge(
+              note: "Awesome reply\n/internal_note",
+              in_reply_to_discussion_id: discussion_note.discussion_id
+            )
+          end
+
+          it 'does not create the note and surfaces a clear error', :aggregate_failures do
+            expect(note).not_to be_persisted
+            expect(note.errors[:base])
+              .to include(_('Cannot make this reply internal unless the thread is already internal'))
+          end
+        end
+
+        context 'when replying to an internal discussion' do
+          let_it_be(:internal_discussion_note) do
+            create(:note_on_issue, project: project, noteable: issue, confidential: true)
+          end
+
+          let(:opts) do
+            base_opts.merge(
+              note: "Awesome reply\n/internal_note",
+              in_reply_to_discussion_id: internal_discussion_note.discussion_id
+            )
+          end
+
+          it 'creates an internal reply', :aggregate_failures do
+            expect(note).to be_persisted
+            expect(note).to be_confidential
+          end
+        end
+      end
+
       it 'note has valid content' do
         expect(note.note).to eq(opts[:note])
       end
@@ -137,7 +233,9 @@ RSpec.describe Notes::CreateService, feature_category: :team_planning do
         note = build(:note, project: project, noteable: issue)
         allow(Note).to receive(:new).with(opts) { note }
 
-        expect_any_instance_of(TodoService).to receive(:new_note).with(note, user)
+        expect_next_instance_of(TodoService) do |instance|
+          expect(instance).to receive(:new_note).with(note, user)
+        end
 
         described_class.new(project, user, opts).execute
       end
@@ -159,7 +257,7 @@ RSpec.describe Notes::CreateService, feature_category: :team_planning do
         end
       end
 
-      context 'issue is an incident' do
+      context 'when issue is an incident' do
         let(:issue) { create(:incident, project: project) }
 
         it_behaves_like 'an incident management tracked event', :incident_management_incident_comment do
@@ -196,6 +294,7 @@ RSpec.describe Notes::CreateService, feature_category: :team_planning do
         it_behaves_like 'internal event tracking' do
           let(:event) { Gitlab::UsageDataCounters::IssueActivityUniqueCounter::ISSUE_COMMENT_ADDED }
           let(:namespace) { project.namespace }
+
           subject(:service_action) { execute_create_service }
         end
       end
@@ -218,7 +317,32 @@ RSpec.describe Notes::CreateService, feature_category: :team_planning do
 
         let(:new_opts) { opts.merge(noteable_type: 'MergeRequest', noteable_id: merge_request.id) }
 
-        context 'noteable highlight cache clearing' do
+        context 'when the note fails to save' do
+          let(:new_opts) do
+            base_opts.merge(
+              note: "Diff comment\n/internal_note\n/title Changed title",
+              type: 'DiffNote',
+              noteable_type: 'MergeRequest',
+              noteable_id: merge_request.id,
+              position: position.to_h
+            )
+          end
+
+          before_all do
+            project_with_repo.add_maintainer(user)
+          end
+
+          it 'does not run the other quick actions', :aggregate_failures do
+            note = described_class.new(project_with_repo, user, new_opts).execute
+
+            expect(note).not_to be_persisted
+            expect(note.errors[:confidential]).to be_present
+            expect(note.quick_actions_status).to be_nil
+            expect(merge_request.reload.title).not_to eq('Changed title')
+          end
+        end
+
+        context 'for noteable highlight cache clearing' do
           let(:new_opts) do
             opts.merge(
               in_reply_to_discussion_id: nil,
@@ -231,8 +355,7 @@ RSpec.describe Notes::CreateService, feature_category: :team_planning do
           end
 
           before do
-            allow_any_instance_of(Gitlab::Diff::Position)
-              .to receive(:unfolded_diff?) { true }
+            allow_any_instance_of(Gitlab::Diff::Position).to receive(:unfolded_diff?).and_return(true) # rubocop:disable RSpec/AnyInstanceOf -- note.position is rebuilt from YAML via init_with, not .new
           end
 
           it 'does not track issue comment usage data' do
@@ -248,7 +371,7 @@ RSpec.describe Notes::CreateService, feature_category: :team_planning do
           end
 
           it 'clears noteable diff cache when it was unfolded for the note position' do
-            expect_any_instance_of(Gitlab::Diff::HighlightCache).to receive(:clear)
+            expect_any_instance_of(Gitlab::Diff::HighlightCache).to receive(:clear) # rubocop:disable RSpec/AnyInstanceOf -- instance may be built outside the service
 
             described_class.new(project_with_repo, user, new_opts).execute
           end
@@ -272,7 +395,7 @@ RSpec.describe Notes::CreateService, feature_category: :team_planning do
           end
         end
 
-        context 'note diff file' do
+        context 'for note diff file' do
           let(:previous_note) do
             create(:diff_note_on_merge_request, noteable: merge_request, project: project_with_repo)
           end
@@ -332,9 +455,9 @@ RSpec.describe Notes::CreateService, feature_category: :team_planning do
               described_class.new(project_with_repo, user, new_opts).execute
             end
 
-            context 'is ipynb file' do
+            context 'when file is ipynb' do
               before do
-                allow_any_instance_of(::Gitlab::Diff::File).to receive(:ipynb?).and_return(true)
+                allow_any_instance_of(::Gitlab::Diff::File).to receive(:ipynb?).and_return(true) # rubocop:disable RSpec/AnyInstanceOf -- stubbing Diff::File.new would also intercept Rendered::Notebook::DiffFile.new
               end
 
               it 'tracks ipynb diff note creation' do
@@ -429,8 +552,8 @@ RSpec.describe Notes::CreateService, feature_category: :team_planning do
       end
     end
 
-    context 'note with commands' do
-      context 'all quick actions' do
+    context 'with note with commands' do
+      context 'with all quick actions' do
         let_it_be(:milestone, freeze: false) { create(:milestone, project: project, title: "sprint") }
         let_it_be(:bug_label, freeze: false) { create(:label, project: project, title: 'bug') }
         let_it_be(:to_be_copied_label, freeze: false) { create(:label, project: project, title: 'to be copied') }
@@ -441,7 +564,8 @@ RSpec.describe Notes::CreateService, feature_category: :team_planning do
         context 'for issues' do
           let(:issuable) { issue }
           let(:note_params) { opts }
-          let(:issue_quick_actions) do
+
+          def issue_quick_actions
             [
               QuickAction.new(
                 action_text: '/confidential',
@@ -492,7 +616,8 @@ RSpec.describe Notes::CreateService, feature_category: :team_planning do
 
           let(:issuable) { merge_request }
           let(:note_params) { opts.merge(noteable_type: 'MergeRequest', noteable_id: merge_request.id, confidential: false) }
-          let(:merge_request_quick_actions) do
+
+          def merge_request_quick_actions
             [
               QuickAction.new(
                 action_text: "/target_branch fix",
@@ -532,7 +657,7 @@ RSpec.describe Notes::CreateService, feature_category: :team_planning do
       context 'when note only has commands' do
         it 'adds commands applied message to note errors' do
           note_text = %(/close)
-          service = double(:service)
+          service = instance_double(Issues::UpdateService)
           allow(Issues::UpdateService).to receive(:new).and_return(service)
           expect(service).to receive(:execute)
 
@@ -550,9 +675,45 @@ RSpec.describe Notes::CreateService, feature_category: :team_planning do
           expect(note.quick_actions_status.error_messages).to be_empty
         end
 
+        context 'when a label command exceeds the work item labels limit' do
+          before do
+            stub_const('Issuable::MAX_NUMBER_OF_LABELS', 1)
+          end
+
+          it 'adds the limit message to note errors instead of raising' do
+            create(:label, project: project, title: 'one')
+            create(:label, project: project, title: 'two')
+
+            note = described_class.new(project, user, opts.merge(note: '/label ~one ~two')).execute
+
+            expect(note.errors[:validation]).to include(a_string_matching(/Cannot add more than 1 labels/))
+            expect(issue.reload.labels).to be_empty
+          end
+        end
+
+        context 'when a label command exceeds the merge request labels limit' do
+          let(:merge_request) { create(:merge_request, :unique_branches, source_project: project) }
+
+          before do
+            stub_const('Issuable::MAX_NUMBER_OF_LABELS', 1)
+          end
+
+          it 'adds the limit message to note errors instead of raising' do
+            create(:label, project: project, title: 'one')
+            create(:label, project: project, title: 'two')
+
+            note = described_class.new(
+              project, user, note: '/label ~one ~two', noteable_type: 'MergeRequest', noteable_id: merge_request.id
+            ).execute
+
+            expect(note.errors[:validation]).to include('Cannot add more than 1 labels to a merge request.')
+            expect(merge_request.reload.labels).to be_empty
+          end
+        end
+
         it 'generates success and failed error messages' do
           note_text = %(/close\n/reopen)
-          service = double(:service)
+          service = instance_double(Issues::UpdateService)
           allow(Issues::UpdateService).to receive(:new).and_return(service)
           expect(service).to receive(:execute)
 
@@ -575,7 +736,7 @@ RSpec.describe Notes::CreateService, feature_category: :team_planning do
 
         it 'generates failed update error messages' do
           note_text = %(/confidential)
-          service = double(:service)
+          service = instance_double(Issues::UpdateService)
           issue.errors.add(:confidential, 'an error occurred')
           allow(Issues::UpdateService).to receive(:new).and_return(service)
           allow_next_instance_of(Issues::UpdateService) do |service_instance|
@@ -588,11 +749,76 @@ RSpec.describe Notes::CreateService, feature_category: :team_planning do
           expect(note.quick_actions_status.command_names).to eq(['confidential'])
           expect(note.quick_actions_status.error_messages).to eq(['Confidential an error occurred'])
         end
+
+        context 'when the type change is rejected by validation' do
+          let_it_be(:parent, freeze: false) { create(:work_item, :issue, project: project) }
+          let_it_be(:child, freeze: false) { create(:work_item, :task, project: project) }
+
+          before_all do
+            create(:parent_link, work_item: child, work_item_parent: parent)
+          end
+
+          it 'reports the error without the success message', :aggregate_failures do
+            note = described_class.new(
+              project, user, noteable: parent, note: '/type Task'
+            ).execute
+
+            expect(parent.reload.work_item_type.name).to eq('Issue')
+            expect(note.quick_actions_status.error?).to be(true)
+            expect(note.quick_actions_status.messages).to be_empty
+            expect(note.quick_actions_status.error_messages).to eq(['Work item type cannot be changed to Task with these child item types.'])
+          end
+
+          it 'keeps the messages of other commands in the same note', :aggregate_failures do
+            note = described_class.new(
+              project, user, noteable: parent, note: "/type Task\n/close"
+            ).execute
+
+            expect(parent.reload.work_item_type.name).to eq('Issue')
+            expect(parent).to be_closed
+            expect(note.quick_actions_status.error?).to be(true)
+            expect(note.quick_actions_status.messages).to eq(['Closed this item.'])
+          end
+        end
+
+        shared_examples 'reports a failed move command with child type mismatch' do |noteable_description|
+          it "reports a failed move command when the noteable is #{noteable_description}", :aggregate_failures do
+            validation_message = format(
+              _('cannot be changed to %{new_type} with these child item types.'), new_type: 'Task'
+            )
+            target_project = create(:project, maintainers: user)
+            task_child = create(:work_item, :task, project: project)
+            create(:parent_link, work_item_parent: WorkItem.find(issue.id), work_item: task_child)
+            command = "/move #{target_project.full_path} [type:Task]"
+
+            note = described_class.new(project, user, note_params.merge(note: command)).execute
+
+            expect(note.quick_actions_status).to be_error
+            expect(note.quick_actions_status.error_messages).to include(
+              a_string_including(validation_message)
+            )
+            expect(noteable_record.reload).to have_attributes(state: 'opened', moved_to_id: nil)
+          end
+        end
+
+        context 'when the noteable is an issue' do
+          let(:noteable_record) { issue }
+          let(:note_params) { base_opts }
+
+          it_behaves_like 'reports a failed move command with child type mismatch', 'an issue'
+        end
+
+        context 'when the noteable is a work item' do
+          let(:noteable_record) { WorkItem.find(issue.id) }
+          let(:note_params) { { noteable: noteable_record } }
+
+          it_behaves_like 'reports a failed move command with child type mismatch', 'a work item'
+        end
       end
     end
 
-    context 'personal snippet note', feature_category: :source_code_management do
-      subject { described_class.new(nil, user, params).execute }
+    context 'for personal snippet note', feature_category: :source_code_management do
+      subject(:note) { described_class.new(nil, user, params).execute }
 
       let(:snippet) { create(:personal_snippet) }
       let(:params) do
@@ -600,19 +826,19 @@ RSpec.describe Notes::CreateService, feature_category: :team_planning do
       end
 
       it 'returns a valid note' do
-        expect(subject).to be_valid
+        expect(note).to be_valid
       end
 
       it 'returns a persisted note' do
-        expect(subject).to be_persisted
+        expect(note).to be_persisted
       end
 
       it 'note has valid content' do
-        expect(subject.note).to eq(params[:note])
+        expect(note.note).to eq(params[:note])
       end
     end
 
-    context 'design note', feature_category: :design_management do
+    context 'for design note', feature_category: :design_management do
       subject(:service) { described_class.new(project, user, params) }
 
       let_it_be(:design, freeze: false) { create(:design, :with_file) }
@@ -647,7 +873,7 @@ RSpec.describe Notes::CreateService, feature_category: :team_planning do
       end
 
       it 'sends a notification about this note', :sidekiq_might_not_need_inline do
-        notifier = double
+        notifier = instance_double(::NotificationService)
         allow(::NotificationService).to receive(:new).and_return(notifier)
 
         expect(notifier)
@@ -666,7 +892,7 @@ RSpec.describe Notes::CreateService, feature_category: :team_planning do
       end
     end
 
-    context 'note with emoji only' do
+    context 'with note with emoji only' do
       it 'creates regular note' do
         opts = {
           note: ':smile: ',
@@ -680,29 +906,29 @@ RSpec.describe Notes::CreateService, feature_category: :team_planning do
       end
     end
 
-    context 'reply to individual note' do
+    context 'when replying to individual note' do
       let(:existing_note) { create(:note_on_issue, noteable: issue, project: project) }
       let(:reply_opts) { opts.merge(in_reply_to_discussion_id: existing_note.discussion_id) }
 
-      subject { described_class.new(project, user, reply_opts).execute }
+      subject(:note) { described_class.new(project, user, reply_opts).execute }
 
       it 'creates a DiscussionNote in reply to existing note' do
-        expect(subject).to be_a(DiscussionNote)
-        expect(subject.discussion_id).to eq(existing_note.discussion_id)
+        expect(note).to be_a(DiscussionNote)
+        expect(note.discussion_id).to eq(existing_note.discussion_id)
       end
 
       it 'converts existing note to DiscussionNote' do
         expect do
           existing_note
 
-          travel_to(Time.current + 1.minute) { subject }
+          travel_to(Time.current + 1.minute) { note }
 
           existing_note.reload
         end.to change { existing_note.type }.from(nil).to('DiscussionNote')
             .and change { existing_note.updated_at }
       end
 
-      context 'failure in when_saved' do
+      context 'with failure in when_saved' do
         let(:service) { described_class.new(project, user, reply_opts) }
 
         it 'converts existing note to DiscussionNote' do
@@ -723,20 +949,18 @@ RSpec.describe Notes::CreateService, feature_category: :team_planning do
       end
 
       it 'returns a DiscussionNote with its parent discussion refreshed correctly' do
-        discussion_notes = subject.discussion.notes
+        discussion_notes = note.discussion.notes
 
         expect(discussion_notes.size).to eq(2)
         expect(discussion_notes.first).to be_a(DiscussionNote)
       end
 
-      context 'discussion to reply cannot be found' do
+      context 'when discussion to reply cannot be found' do
         before do
           existing_note.delete
         end
 
         it 'returns an note with errors' do
-          note = subject
-
           expect(note.errors).not_to be_empty
           expect(note.errors[:base]).to eq(['Discussion to reply to cannot be found'])
         end
@@ -747,7 +971,7 @@ RSpec.describe Notes::CreateService, feature_category: :team_planning do
       let(:event) { 'create_snippet_note' }
       let(:category) { described_class.to_s }
 
-      context 'merge request' do
+      context 'for merge request' do
         let(:merge_request) { create(:merge_request) }
         let(:opts) { { note: 'reply', noteable_type: 'MergeRequest', noteable_id: merge_request.id, project: merge_request.project } }
 
@@ -759,7 +983,7 @@ RSpec.describe Notes::CreateService, feature_category: :team_planning do
         end
       end
 
-      context 'snippet note' do
+      context 'for snippet note' do
         let(:snippet) { create(:project_snippet, project: project) }
         let(:opts) { { note: 'reply', noteable_type: 'Snippet', noteable_id: snippet.id, project: project } }
 
@@ -774,14 +998,14 @@ RSpec.describe Notes::CreateService, feature_category: :team_planning do
         end
       end
 
-      context 'issue note' do
+      context 'for issue note' do
         let(:issue) { create(:issue, project: project) }
         let(:opts) { { note: 'reply', noteable_type: 'Issue', noteable_id: issue.id, project: project } }
 
         it_behaves_like 'internal event not tracked'
       end
 
-      context 'wiki page note' do
+      context 'for wiki page note' do
         let_it_be(:wiki_page_meta, freeze: false) { create(:wiki_page_meta, :for_wiki_page, container: project) }
         let(:opts) { { note: 'reply', noteable_type: 'WikiPage::Meta', noteable_id: wiki_page_meta.id, project: wiki_page_meta.project } }
 

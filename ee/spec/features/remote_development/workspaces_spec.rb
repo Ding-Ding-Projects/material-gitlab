@@ -95,9 +95,9 @@ RSpec.describe 'Remote Development workspaces', :freeze_time, :api, :js, feature
 
     # enable agent for group
     click_link 'All agents'
-    expect(page).to have_content agent_name
+    expect(page).to have_text agent_name
     first_agent_row_selector = 'tbody tr:first-child'
-    expect(page).not_to have_selector(gitlab_badge_selector, text: 'Allowed')
+    expect(page).to have_no_css(gitlab_badge_selector, text: 'Allowed')
     within first_agent_row_selector do
       click_button 'Allow'
       wait_for_requests
@@ -105,7 +105,7 @@ RSpec.describe 'Remote Development workspaces', :freeze_time, :api, :js, feature
 
     click_button 'Allow agent'
 
-    expect(page).to have_selector(gitlab_badge_selector, text: 'Allowed')
+    expect(page).to have_css(gitlab_badge_selector, text: 'Allowed')
 
     nil
   end
@@ -189,7 +189,7 @@ RSpec.describe 'Remote Development workspaces', :freeze_time, :api, :js, feature
       workspace = workspaces[0]
 
       # ASSERT ON NEW WORKSPACE IN LIST
-      expect(page).to have_content(workspace.name)
+      expect(page).to have_text(workspace.name)
 
       # ASSERT WORKSPACE STATE BEFORE POLLING NEW STATES
       expect_workspace_state_indicator('Creating')

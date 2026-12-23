@@ -65,16 +65,61 @@ RSpec.describe Namespaces::Preloaders::ProjectRootAncestorPreloader, feature_cat
     end
 
     context 'when projects are an array and not an ActiveRecord::Relation' do
+      let(:pristine_projects) { Project.where(id: projects).to_a }
+
       before do
-        described_class.new(projects, :namespace, additional_preloads).execute
+        described_class.new(pristine_projects, :group, additional_preloads).execute
       end
 
-      it_behaves_like 'executes N matching DB queries', 4
+      it_behaves_like 'executes N matching DB queries', 0
+    end
+
+    context 'when projects are an array with the :namespace sti name' do
+      let(:pristine_projects) { Project.where(id: projects).to_a }
+
+      before do
+        described_class.new(pristine_projects, :namespace, additional_preloads).execute
+      end
+
+      it_behaves_like 'executes N matching DB queries', 0
+    end
+
+    context 'when projects are an empty array' do
+      it 'does not query' do
+        expect { described_class.new([]).execute }.not_to exceed_query_limit(0)
+      end
+    end
+
+    context 'when projects are a null relation' do
+      it 'does not query' do
+        expect { described_class.new(Project.none).execute }.not_to exceed_query_limit(0)
+      end
     end
   end
 
   context 'when the preloader is not used' do
     it_behaves_like 'executes N matching DB queries', 4
+  end
+
+  context 'when projects in a subgroup are an array' do
+    let_it_be(:subgroup) { create(:group, :private, parent: root_parent1) }
+    let_it_be(:nested_project) { create(:project, :private, namespace: subgroup) }
+
+    # Two objects for the same row, as callers can hold
+    let(:nested_projects) { Array.new(2) { Project.find(nested_project.id) } }
+
+    before do
+      described_class.new(nested_projects, :group, [:route]).execute
+    end
+
+    it 'assigns the root ancestor and its preloads to every object without further queries' do
+      control = ActiveRecord::QueryRecorder.new do
+        nested_projects.each { |project| project.root_ancestor.route }
+      end
+
+      expect(control.count).to eq(0)
+      expect(nested_projects.map { |project| project.root_ancestor.id }).to all(eq(root_parent1.id))
+    end
   end
 
   context 'when using a :group sti name and passing projects in a user namespace' do

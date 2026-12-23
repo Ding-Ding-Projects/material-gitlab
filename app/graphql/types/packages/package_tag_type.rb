@@ -6,6 +6,7 @@ module Types
       graphql_name 'PackageTag'
       description 'Represents a package tag'
       authorize :read_package
+      authorize_granular_token parent_authorizes: :read_package
 
       field :created_at, Types::TimeType, null: false, description: 'Created date.'
       field :id, GraphQL::Types::ID, null: false, description: 'ID of the tag.'

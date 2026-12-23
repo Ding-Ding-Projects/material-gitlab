@@ -31,6 +31,12 @@ RSpec.describe Sidebars::Groups::Menus::SettingsMenu, :with_license, feature_cat
     end
   end
 
+  describe '#disclosure_title' do
+    it 'names the panel for the sidebar disclosure button' do
+      expect(menu.disclosure_title).to eq _('Group settings')
+    end
+  end
+
   describe 'Menu items' do
     subject { menu.renderable_items.find { |e| e.item_id == item_id } }
 
@@ -54,6 +60,10 @@ RSpec.describe Sidebars::Groups::Menus::SettingsMenu, :with_license, feature_cat
       let(:item_id) { :integrations }
 
       it_behaves_like 'access rights checks'
+
+      it 'is active only on the group integration settings pages' do
+        is_expected.to have_attributes(active_routes: { controller: 'groups/settings/integrations' })
+      end
     end
 
     describe 'Access tokens' do
@@ -72,6 +82,16 @@ RSpec.describe Sidebars::Groups::Menus::SettingsMenu, :with_license, feature_cat
       let(:item_id) { :ci_cd }
 
       it_behaves_like 'access rights checks'
+
+      context 'when the group is archived' do
+        let_it_be(:archived_owner) { create(:user) }
+        let_it_be(:archived_group) { create(:group, :private, :archived, owners: [archived_owner]) }
+
+        let(:user) { archived_owner }
+        let(:group) { archived_group }
+
+        it { is_expected.to be_nil }
+      end
     end
 
     describe 'Applications menu' do

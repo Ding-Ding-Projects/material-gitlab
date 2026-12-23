@@ -41,9 +41,21 @@ RSpec.describe Resolvers::Projects::Analytics::ValueStreamDashboard::CountResolv
         expect(result[:count]).to eq(10)
       end
 
+      context 'when the timeframe is longer than 400 days' do
+        let(:arguments) { { identifier: 'issues', timeframe: { start: '2023-05-01', end: '2024-06-05' } } }
+
+        it 'raises an argument error' do
+          expect_graphql_error_to_be_created(Gitlab::Graphql::Errors::ArgumentError,
+            'maximum timeframe is 400 days') do
+            result
+          end
+        end
+      end
+
       context 'when requesting the contributors metric', :click_house do
         before do
-          allow(::Gitlab::ClickHouse).to receive(:enabled_for_analytics?).and_return(true)
+          allow(::Gitlab::ClickHouse).to receive_messages(enabled_for_analytics?: true,
+            siphon_enabled?: true)
 
           arguments[:identifier] = 'contributors'
 

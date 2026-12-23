@@ -34,7 +34,7 @@ module Clusters
       end
 
       def chart_values_file
-        "#{Rails.root}/vendor/#{name}/values.yaml"
+        Rails.root.join("vendor/#{name}/values.yaml").to_s
       end
     end
   end

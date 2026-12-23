@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Llm::Completions::Chat, feature_category: :duo_chat do
+RSpec.describe Gitlab::Llm::Completions::Chat, feature_category: :chat_engine do
   let_it_be(:user) { create(:user) }
 
   it "tests intialization without the optional options parameter" do

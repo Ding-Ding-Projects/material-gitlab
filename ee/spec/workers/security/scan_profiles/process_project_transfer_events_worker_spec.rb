@@ -88,6 +88,17 @@ RSpec.describe Security::ScanProfiles::ProcessProjectTransferEventsWorker, featu
         it 'does not delete any associations' do
           expect { handle_event }.not_to change { Security::ScanProfileProject.count }
         end
+
+        # The associations survive the move but their paths changed, so the
+        # denormalized traversal_ids on each row are now stale.
+        it 'syncs the traversal_ids of the project rows inline' do
+          expect(Security::ScanProfiles::UpdateTraversalIdsWorker).not_to receive(:perform_async)
+
+          handle_event
+
+          expect(Security::ScanProfileProject.by_project_id(project.id).pluck(:traversal_ids))
+            .to all(eq(new_namespace.traversal_ids))
+        end
       end
 
       context 'when project is transferred to a different root namespace' do
@@ -106,6 +117,28 @@ RSpec.describe Security::ScanProfiles::ProcessProjectTransferEventsWorker, featu
             project: other_project)
 
           expect { handle_event }.not_to change { other_association.reload.id }
+        end
+
+        it 'does not schedule the triage coverage update worker for non-remediation profiles' do
+          expect(Security::TriageCoverage::ScheduleUpdateWorker).not_to receive(:perform_async)
+
+          handle_event
+        end
+      end
+
+      context 'when a removed association is for a remediation scan_type profile' do
+        let_it_be(:remediation_scan_profile) do
+          create(:security_scan_profile, :triage_and_remediation, namespace: old_namespace)
+        end
+
+        let_it_be(:remediation_association) do
+          create(:security_scan_profile_project, scan_profile: remediation_scan_profile, project: project)
+        end
+
+        it 'schedules the triage coverage update worker for the project' do
+          expect(Security::TriageCoverage::ScheduleUpdateWorker).to receive(:perform_async).with([project.id])
+
+          handle_event
         end
       end
 

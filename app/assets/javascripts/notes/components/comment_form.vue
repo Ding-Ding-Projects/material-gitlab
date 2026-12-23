@@ -1,9 +1,8 @@
 <script>
-import { defineAsyncComponent } from 'vue';
 import { GlAlert, GlButton, GlFormCheckbox, GlTooltipDirective } from '@gitlab/ui';
 import $ from 'jquery';
 import { mapActions, mapState } from 'pinia';
-import { parseBoolean } from '~/lib/utils/common_utils';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { createAlert } from '~/alert';
 import { updateDraft, clearDraft, getDraft } from '~/lib/utils/autosave';
 import { STATUS_CLOSED, STATUS_MERGED, STATUS_OPEN, STATUS_REOPENED } from '~/issues/constants';
@@ -14,19 +13,17 @@ import {
   slugifyWithUnderscore,
 } from '~/lib/utils/text_utility';
 import { __, sprintf } from '~/locale';
-import { InternalEvents } from '~/tracking';
 import MarkdownEditor from '~/vue_shared/components/markdown/markdown_editor.vue';
 import TimelineEntryItem from '~/vue_shared/components/notes/timeline_entry_item.vue';
 import HelpIcon from '~/vue_shared/components/help_icon/help_icon.vue';
 import { trackSavedUsingEditor } from '~/vue_shared/components/markdown/tracking';
-import glAbilitiesMixin from '~/vue_shared/mixins/gl_abilities_mixin';
 import { fetchUserCounts } from '~/super_sidebar/user_counts_fetch';
 import { badgeState } from '~/merge_requests/badge_state';
 import { useNotes } from '~/notes/store/legacy_notes';
 import * as constants from '../constants';
 import eventHub from '../event_hub';
 import { COMMENT_FORM } from '../i18n';
-import { getNoteFormErrorMessages, isSlashCommand } from '../utils';
+import { getNoteFormErrorMessages } from '../utils';
 import issuableStateMixin from '../mixins/issuable_state';
 import CommentFieldLayout from './comment_field_layout.vue';
 import CommentTypeDropdown from './comment_type_dropdown.vue';
@@ -47,17 +44,11 @@ export default {
     CommentFieldLayout,
     CommentTypeDropdown,
     GlFormCheckbox,
-    CommentTemperature: defineAsyncComponent(
-      () =>
-        import(
-          /* webpackChunkName: 'comment_temperature' */ 'ee_component/ai/components/comment_temperature.vue'
-        ),
-    ),
   },
   directives: {
     GlTooltip: GlTooltipDirective,
   },
-  mixins: [issuableStateMixin, InternalEvents.mixin(), glAbilitiesMixin()],
+  mixins: [issuableStateMixin],
   props: {
     noteableType: {
       type: String,
@@ -71,7 +62,6 @@ export default {
       errors: [],
       noteIsInternal: false,
       isSubmitting: false,
-      isMeasuringCommentTemperature: false,
       formFieldProps: {
         'aria-label': this.$options.i18n.comment,
         placeholder: this.$options.i18n.bodyPlaceholder,
@@ -204,10 +194,7 @@ export default {
       return null;
     },
     shouldDisableField() {
-      return this.isSubmitting && !this.isMeasuringCommentTemperature;
-    },
-    shouldMeasureNoteTemperature() {
-      return !isSlashCommand(this.note) && this.glAbilities.measureCommentTemperature;
+      return this.isSubmitting;
     },
     showLockedWidget() {
       return !this.canCreateNote && this.isLocked(this.getNoteableData);
@@ -244,11 +231,7 @@ export default {
     handleSaveDraft() {
       this.handleSave({ isDraft: true });
     },
-    async handleSave({
-      withIssueAction = false,
-      isDraft = false,
-      shouldMeasureTemperature = true,
-    } = {}) {
+    async handleSave({ withIssueAction = false, isDraft = false } = {}) {
       this.errors = [];
 
       if (this.note.length) {
@@ -278,20 +261,9 @@ export default {
 
         this.isSubmitting = true;
 
-        if (this.shouldMeasureNoteTemperature && shouldMeasureTemperature) {
-          this.saveNoteParams = { isDraft, withIssueAction };
-          this.isMeasuringCommentTemperature = true;
-          this.$refs.commentTemperature.measureCommentTemperature();
-          return;
-        }
-
-        if (!this.shouldMeasureTemperature) {
-          this.isMeasuringCommentTemperature = false;
-        }
-
         this.note = ''; // Empty textarea while being requested. Repopulate in catch
         if (isDraft) {
-          eventHub.$emit('noteFormAddToReview', { name: 'noteFormAddToReview' });
+          eventHub.$emit('note-form-add-to-review', { name: 'note-form-add-to-review' });
         }
 
         trackSavedUsingEditor(
@@ -333,7 +305,7 @@ export default {
       if (this.isIssue) {
         // We want to invoke the close/reopen logic in the issue header
         // since that is where the blocked-by issues modal logic is also defined
-        eventHub.$emit('toggle.issuable.state');
+        eventHub.$emit('toggle-issuable-state');
         return;
       }
 
@@ -362,7 +334,7 @@ export default {
         const lastNote = this.getCurrentUserLastNote;
 
         if (lastNote) {
-          eventHub.$emit('enterEditMode', {
+          eventHub.$emit('enter-edit-mode', {
             noteId: lastNote.id,
           });
         }
@@ -434,15 +406,6 @@ export default {
                 @input="onInput"
               />
             </comment-field-layout>
-            <comment-temperature
-              v-if="glAbilities.measureCommentTemperature"
-              ref="commentTemperature"
-              v-model="note"
-              :item-id="getNoteableData.id"
-              :item-type="noteableType"
-              :user-id="getUserData.id"
-              @save="handleSave({ ...saveNoteParams, shouldMeasureTemperature: false })"
-            />
             <div class="note-form-actions gl-flex gl-flex-wrap gl-gap-3">
               <gl-form-checkbox
                 v-if="canSetInternalNote"
@@ -452,10 +415,7 @@ export default {
                 @input="setInternalNoteCheckbox"
               >
                 {{ $options.i18n.internal }}
-                <help-icon
-                  v-gl-tooltip:tooltipcontainer.bottom
-                  :title="$options.i18n.internalVisibility"
-                />
+                <help-icon v-gl-tooltip.bottom :title="$options.i18n.internalVisibility" />
               </gl-form-checkbox>
               <template v-if="hasDrafts">
                 <gl-button

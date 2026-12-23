@@ -139,7 +139,7 @@ RSpec.describe Ci::RetryPipelineService, :freeze_time, feature_category: :contin
   end
 
   def create_build(name, status, **opts)
-    create(:ci_build, name: name, status: status, pipeline: pipeline, **opts) do |build|
+    create(:ci_build, name: name, status: status, pipeline: pipeline, **opts) do |_build|
       ::Ci::ProcessPipelineService.new(pipeline).execute
     end
   end

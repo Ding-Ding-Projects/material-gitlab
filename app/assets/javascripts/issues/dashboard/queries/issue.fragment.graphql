@@ -9,6 +9,7 @@ fragment IssueFragment on Issue {
   humanTimeEstimate
   mergeRequestsCount
   moved
+  startDate
   state
   title
   titleHtml
@@ -46,6 +47,7 @@ fragment IssueFragment on Issue {
       color
       title
       description
+      archived
     }
   }
   milestone {

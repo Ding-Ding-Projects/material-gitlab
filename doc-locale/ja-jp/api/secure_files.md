@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Pipeline Security
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: プロジェクトレベルのセキュアファイルAPI
 ---
 
@@ -28,7 +28,7 @@ title: プロジェクトレベルのセキュアファイルAPI
 GET /projects/:project_id/secure_files
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性    | 型           | 必須 | 説明 |
 |--------------|----------------|----------|-------------|
@@ -90,7 +90,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 GET /projects/:project_id/secure_files/:id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性    | 型           | 必須 | 説明 |
 |--------------|----------------|----------|-------------|
@@ -126,7 +126,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 POST /projects/:project_id/secure_files
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性       | 型           | 必須 | 説明 |
 |-----------------|----------------|----------|-------------|
@@ -166,7 +166,7 @@ curl --request POST \
 GET /projects/:project_id/secure_files/:id/download
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性    | 型           | 必須 | 説明 |
 |--------------|----------------|----------|-------------|
@@ -190,7 +190,7 @@ curl --request GET \
 DELETE /projects/:project_id/secure_files/:id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性    | 型           | 必須 | 説明 |
 |--------------|----------------|----------|-------------|

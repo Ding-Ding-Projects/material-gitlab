@@ -11,7 +11,7 @@ RSpec.describe Ci::JobTokenScope::AddProjectService, feature_category: :continuo
   let_it_be(:policies) { %w[read_deployments read_packages] }
   let_it_be(:event) { 'action_on_job_token_allowlist_entry' }
 
-  shared_examples 'adds project' do |context|
+  shared_examples 'adds project' do |_context|
     it 'adds the project to the scope', :aggregate_failures do
       expect { result }.to change { Ci::JobToken::ProjectScopeLink.count }.by(1)
 

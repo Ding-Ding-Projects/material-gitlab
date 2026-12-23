@@ -4,7 +4,8 @@ module API
   module Entities
     module Ci
       class JobToken < Grape::Entity
-        expose :job, with: ::API::Entities::Ci::JobBasic
+        expose :job, using: ::API::Entities::Ci::JobBasic,
+          documentation: { type: 'API::Entities::Ci::JobBasic' }
 
         def job
           object

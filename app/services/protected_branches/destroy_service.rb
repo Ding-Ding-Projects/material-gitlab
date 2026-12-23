@@ -2,8 +2,12 @@
 
 module ProtectedBranches
   class DestroyService < ProtectedBranches::BaseService
-    def execute(protected_branch)
-      raise Gitlab::Access::AccessDeniedError unless can?(current_user, :destroy_protected_branch, protected_branch)
+    def execute(protected_branch, skip_authorization: false, skip_rate_limit: false)
+      unless skip_authorization || Ability.allowed?(current_user, :delete_protected_branch, protected_branch)
+        raise Gitlab::Access::AccessDeniedError
+      end
+
+      check_rate_limit! unless skip_rate_limit
 
       protected_branch.destroy.tap do
         refresh_cache

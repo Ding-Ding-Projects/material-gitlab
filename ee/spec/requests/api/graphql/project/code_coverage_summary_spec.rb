@@ -5,8 +5,8 @@ require 'spec_helper'
 RSpec.describe 'Getting code coverage summary in a project', feature_category: :code_testing do
   include GraphqlHelpers
 
-  let(:project) { create(:project, :repository, :public) }
-  let(:current_user) { create(:user) }
+  let_it_be(:project) { create(:project, :public) }
+  let_it_be(:current_user) { create(:user) }
   let(:code_coverage_summary_graphql_data) { graphql_data['projects']['nodes'].first['codeCoverageSummary'] }
   let(:fields) do
     <<~QUERY
@@ -49,7 +49,7 @@ RSpec.describe 'Getting code coverage summary in a project', feature_category: :
       end
     end
 
-    context 'not for the default branch' do
+    context 'when not for the default branch' do
       let!(:daily_build_group_report_result) { create(:ci_daily_build_group_report_result, :on_feature_branch, project: project) }
 
       it 'returns nil' do

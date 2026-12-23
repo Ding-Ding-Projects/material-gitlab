@@ -61,31 +61,33 @@ describe('NetworkAccessSettingsForm', () => {
   });
 
   describe('emitting events', () => {
-    it('emits include-recommended-allowed-domains-changed when checkbox is toggled', () => {
-      expect(wrapper.emitted('include-recommended-allowed-domains-changed')).toBeUndefined();
+    describe('when checkbox is toggled', () => {
+      it('emits include-recommended-allowed-domains-changed', () => {
+        expect(wrapper.emitted('include-recommended-allowed-domains-changed')).toBeUndefined();
 
-      findIncludeRecommendedDomainsCheckbox().vm.$emit('change', true);
+        findIncludeRecommendedDomainsCheckbox().vm.$emit('change', true);
 
-      expect(wrapper.emitted('include-recommended-allowed-domains-changed')).toHaveLength(1);
-      expect(wrapper.emitted('include-recommended-allowed-domains-changed')[0]).toEqual([true]);
-    });
+        expect(wrapper.emitted('include-recommended-allowed-domains-changed')).toHaveLength(1);
+        expect(wrapper.emitted('include-recommended-allowed-domains-changed')[0]).toEqual([true]);
+      });
 
-    it('emits allow-all-unix-sockets-changed when checkbox is toggled', () => {
-      expect(wrapper.emitted('allow-all-unix-sockets-changed')).toBeUndefined();
+      it('emits allow-all-unix-sockets-changed', () => {
+        expect(wrapper.emitted('allow-all-unix-sockets-changed')).toBeUndefined();
 
-      findAllowUnixSocketsCheckbox().vm.$emit('change', true);
+        findAllowUnixSocketsCheckbox().vm.$emit('change', true);
 
-      expect(wrapper.emitted('allow-all-unix-sockets-changed')).toHaveLength(1);
-      expect(wrapper.emitted('allow-all-unix-sockets-changed')[0]).toEqual([true]);
-    });
+        expect(wrapper.emitted('allow-all-unix-sockets-changed')).toHaveLength(1);
+        expect(wrapper.emitted('allow-all-unix-sockets-changed')[0]).toEqual([true]);
+      });
 
-    it('emits allow-project-extension-changed when checkbox is toggled', () => {
-      expect(wrapper.emitted('allow-project-extension-changed')).toBeUndefined();
+      it('emits allow-project-extension-changed', () => {
+        expect(wrapper.emitted('allow-project-extension-changed')).toBeUndefined();
 
-      findAllowProjectExtensionCheckbox().vm.$emit('change', false);
+        findAllowProjectExtensionCheckbox().vm.$emit('change', false);
 
-      expect(wrapper.emitted('allow-project-extension-changed')).toHaveLength(1);
-      expect(wrapper.emitted('allow-project-extension-changed')[0]).toEqual([false]);
+        expect(wrapper.emitted('allow-project-extension-changed')).toHaveLength(1);
+        expect(wrapper.emitted('allow-project-extension-changed')[0]).toEqual([false]);
+      });
     });
   });
 

@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe Ci::CreatePipelineService,
   feature_category: :pipeline_composition do
-  let_it_be(:project) { create(:project, :repository) }
+  let_it_be(:project) { create(:project, :small_repo) }
   let_it_be(:user)    { project.first_owner }
 
   let(:service)  { described_class.new(project, user, { ref: 'master' }) }
@@ -12,6 +12,7 @@ RSpec.describe Ci::CreatePipelineService,
 
   before do
     stub_ci_pipeline_yaml_file(config)
+    stub_feature_flags(ci_pipeline_variable_limits_override: false)
   end
 
   context 'when using variables' do
@@ -121,6 +122,123 @@ RSpec.describe Ci::CreatePipelineService,
           { key: 'UPSTREAM_ENVIRONMENT_URL', value: 'https://gitlab.com' },
           { key: 'UPSTREAM_ENVIRONMENT_ACTION', value: 'start' }
         )
+      end
+    end
+
+    context 'when pipeline variables exceed the artifact size limit' do
+      let(:config) { 'rspec: { script: rspec }' }
+      let(:variables_attributes) { [{ key: 'BIG', value: 'a' * 1.kilobyte }] }
+
+      let(:service) do
+        described_class.new(project, user, { ref: 'master', variables_attributes: variables_attributes })
+      end
+
+      before do
+        stub_const('Ci::PipelineArtifact::FILE_SIZE_LIMIT', 1.kilobyte)
+      end
+
+      it 'does not create the pipeline' do
+        expect(pipeline).not_to be_created_successfully
+        expect(pipeline.error_messages.map(&:content)).to contain_exactly(
+          'Failed to build pipeline variables: total size exceeds the limit of 1 KiB'
+        )
+        expect(Ci::PipelineArtifact.where(pipeline_id: pipeline.id)).to be_empty
+      end
+
+      context 'when the ci_enforce_pipeline_variables_total_size_limit feature flag is disabled' do
+        before do
+          stub_feature_flags(ci_enforce_pipeline_variables_total_size_limit: false)
+        end
+
+        it 'creates the pipeline without the variables' do
+          expect(pipeline).to be_created_successfully
+          expect(Ci::PipelineArtifact.where(pipeline_id: pipeline.id)).to be_empty
+          expect(Ci::Pipeline.find(pipeline.id).variables).to be_empty
+        end
+      end
+    end
+  end
+
+  context 'when a variable contains a null byte' do
+    let(:config) do
+      <<~'YAML'
+        variables:
+          BLUE: "\033[0;34m"
+
+        rspec:
+          script: rspec
+      YAML
+    end
+
+    it 'persists a failed pipeline with a config error', :aggregate_failures do
+      expect(pipeline).to be_persisted
+      expect(pipeline).to be_failed
+      expect(pipeline).to be_config_error
+      expect(pipeline.error_messages.map(&:content))
+        .to contain_exactly("rspec: #{Gitlab::Ci::Pipeline::Seed::Build::NULL_BYTE_ERROR}")
+    end
+
+    context 'when the null byte is only in a hidden job' do
+      let(:config) do
+        <<~'YAML'
+          .template:
+            variables:
+              BLUE: "\033[0;34m"
+
+          rspec:
+            script: rspec
+        YAML
+      end
+
+      it 'creates the pipeline' do
+        expect(pipeline).to be_created_successfully
+      end
+    end
+  end
+
+  context 'when passing pipeline variables' do
+    let(:config) { 'rspec: { script: rspec }' }
+    let(:service) do
+      described_class.new(project, user, { ref: 'master', variables_attributes: variables_attributes })
+    end
+
+    context 'when within both limits' do
+      let(:variables_attributes) { [{ key: 'SMALL', value: 'a' }] }
+
+      it 'creates the pipeline with the variable' do
+        expect(pipeline).to be_created_successfully
+        expect(pipeline.variables.map(&:key)).to contain_exactly('SMALL')
+      end
+    end
+
+    context 'when a value is over the size limit' do
+      let(:variables_attributes) { [{ key: 'BIG', value: 'a' * 11 }] }
+
+      before do
+        project.actual_limits.update!(ci_variable_value_size: 10)
+      end
+
+      it 'fails the pipeline and names the variable' do
+        expect(pipeline).not_to be_created_successfully
+        expect(pipeline.failure_reason).to eq('config_error')
+        expect(pipeline.errors.full_messages)
+          .to contain_exactly(a_string_including('Value for variable BIG exceeds the 10 B limit'))
+      end
+    end
+
+    context 'when there are more variables than the limit allows' do
+      let(:variables_attributes) { Array.new(3) { |i| { key: "VAR_#{i}", value: 'x' } } }
+
+      before do
+        project.actual_limits.update!(ci_pipeline_variables_count: 2)
+      end
+
+      it 'fails the pipeline' do
+        expect(pipeline).not_to be_created_successfully
+        expect(pipeline.failure_reason).to eq('config_error')
+        expect(pipeline.errors.full_messages)
+          .to contain_exactly('The number of pipeline variables exceeds the limit of 2. ' \
+            'For more information, see http://localhost/help/ci/variables/_index.md#pipeline-variable-limits')
       end
     end
   end

@@ -32,6 +32,7 @@ export default {
           ? getProjectSecretsCount
           : getGroupSecretsCount;
       },
+      context: { featureCategory: 'secrets_management' },
       variables() {
         return {
           fullPath: this.fullPath,

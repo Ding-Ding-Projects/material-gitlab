@@ -19,28 +19,32 @@ RSpec.describe 'User edits iteration cadence', :js, feature_category: :team_plan
       before do
         sign_in(user)
 
-        allow(Time.zone).to receive(:name).and_return(ActiveSupport::TimeZone["UTC"].name)
-        allow(Time.zone).to receive(:utc_offset).and_return(ActiveSupport::TimeZone["UTC"].utc_offset)
+        allow(Time.zone).to receive_messages(
+          name: ActiveSupport::TimeZone["UTC"].name,
+          utc_offset: ActiveSupport::TimeZone["UTC"].utc_offset
+        )
 
         visit edit_group_iteration_cadence_path(cadence.group, id: cadence.id)
       end
 
       it 'displays the configured timezone used to rollover issues' do
         expect(find_by_testid('cadence-rollover-group'))
-          .to have_content("Incomplete issues will be added to the next iteration at midnight, [UTC 0] UTC.")
+          .to have_text("Incomplete issues will be added to the next iteration at midnight, [UTC 0] UTC.")
       end
 
       context 'when a timezone is other than UTC is used' do
         before do
-          allow(Time.zone).to receive(:name).and_return(ActiveSupport::TimeZone["Hawaii"].name)
-          allow(Time.zone).to receive(:utc_offset).and_return(ActiveSupport::TimeZone["Hawaii"].utc_offset)
+          allow(Time.zone).to receive_messages(
+            name: ActiveSupport::TimeZone["Hawaii"].name,
+            utc_offset: ActiveSupport::TimeZone["Hawaii"].utc_offset
+          )
 
           visit edit_group_iteration_cadence_path(cadence.group, id: cadence.id)
         end
 
         it 'displays the configured timezone used to rollover issues' do
           expect(find_by_testid('cadence-rollover-group'))
-            .to have_content("Incomplete issues will be added to the next iteration at midnight, [UTC-10] Hawaii.")
+            .to have_text("Incomplete issues will be added to the next iteration at midnight, [UTC-10] Hawaii.")
         end
       end
 
@@ -56,7 +60,7 @@ RSpec.describe 'User edits iteration cadence', :js, feature_category: :team_plan
         fill_in('Title', with: updated_title)
         click_button('Save changes')
 
-        expect(page).to have_content(updated_title)
+        expect(page).to have_text(updated_title)
       end
     end
 
@@ -68,8 +72,8 @@ RSpec.describe 'User edits iteration cadence', :js, feature_category: :team_plan
       it 'does not show edit dropdown' do
         visit group_iteration_cadences_path(cadence.group)
 
-        expect(page).to have_content(cadence.title)
-        expect(page).not_to have_selector(dropdown_selector)
+        expect(page).to have_text(cadence.title)
+        expect(page).to have_no_selector(dropdown_selector)
       end
 
       it 'redirects to list page when loading edit cadence page' do

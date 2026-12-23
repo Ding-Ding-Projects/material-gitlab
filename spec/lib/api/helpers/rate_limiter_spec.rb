@@ -2,10 +2,10 @@
 
 require 'spec_helper'
 
-RSpec.describe API::Helpers::RateLimiter do
+RSpec.describe API::Helpers::RateLimiter, feature_category: :rate_limiting do
   let(:key) { :some_key }
-  let(:scope) { [:some, :scope] }
-  let(:request) { instance_double('Rack::Request') }
+  let(:scope) { { user: :some_scope } }
+  let(:request) { instance_double(Rack::Request) }
   let(:user) { build_stubbed(:user) }
   let(:ip) { '0.0.0.0' }
 
@@ -22,6 +22,10 @@ RSpec.describe API::Helpers::RateLimiter do
       end
 
       def too_many_requests!(message, retry_after:); end
+
+      def header
+        @header ||= {}
+      end
     end
   end
 
@@ -52,24 +56,24 @@ RSpec.describe API::Helpers::RateLimiter do
       rate_limit
     end
 
+    it 'names the throttle that tripped in the RateLimit-Name header' do
+      expect(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).with(key, scope: scope).and_return(true)
+      expect(::Gitlab::ApplicationRateLimiter).to receive(:period_for).with(key).and_return(5.minutes)
+
+      rate_limit
+
+      expect(rate_limiter.header['RateLimit-Name']).to eq(key.to_s)
+    end
+
     context 'when the bypass header is set' do
       before do
         allow(Gitlab::Throttle).to receive(:bypass_header).and_return('SOME_HEADER')
       end
 
-      it 'skips rate limit if set to "1"' do
+      it 'forwards the header value to ApplicationRateLimiter#throttled?' do
         allow(request).to receive(:get_header).with(Gitlab::Throttle.bypass_header).and_return('1')
 
-        expect(::Gitlab::ApplicationRateLimiter).not_to receive(:throttled?)
-        expect(rate_limiter).not_to receive(:too_many_requests!)
-
-        rate_limit
-      end
-
-      it 'does not skip rate limit if set to something else than "1"' do
-        allow(request).to receive(:get_header).with(Gitlab::Throttle.bypass_header).and_return('0')
-
-        expect(::Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+        expect(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).with(key, scope: scope, bypass_header: '1')
 
         rate_limit
       end
@@ -86,13 +90,13 @@ RSpec.describe API::Helpers::RateLimiter do
     subject(:rate_limit) { rate_limiter.check_rate_limit_by_user_or_ip!(key) }
 
     context 'when current user is present' do
-      let(:scope) { user }
+      let(:scope) { { user: user } }
 
       it_behaves_like 'checks rate limit by scope'
     end
 
     context 'when current user is not present rate limits by IP address' do
-      let(:scope) { ip }
+      let(:scope) { { ip: ip } }
       let(:user) { nil }
 
       it_behaves_like 'checks rate limit by scope'

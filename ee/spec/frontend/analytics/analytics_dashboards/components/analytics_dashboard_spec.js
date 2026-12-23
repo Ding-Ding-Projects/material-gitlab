@@ -13,8 +13,8 @@ import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import getCustomizableDashboardQuery from 'ee/analytics/analytics_dashboards/graphql/queries/get_customizable_dashboard.query.graphql';
 import AnalyticsDashboard from 'ee/analytics/analytics_dashboards/components/analytics_dashboard.vue';
-import AnalyticsDashboardPanel from '~/analytics/shared/components/analytics_dashboard_panel.vue';
-import UsageOverviewBackgroundAggregationWarning from 'ee/analytics/dashboards/components/usage_overview_background_aggregation_warning.vue';
+import AnalyticsDashboardPanel from '~/explore/analytics_dashboards/components/analytics_dashboard_panel.vue';
+import UsageOverviewBackgroundAggregationWarning from 'ee/analytics/analytics_dashboards/components/usage_overview_background_aggregation_warning.vue';
 import {
   DATE_RANGE_OPTION_TODAY,
   DATE_RANGE_OPTION_CUSTOM,
@@ -26,7 +26,7 @@ import {
 } from 'ee/analytics/analytics_dashboards/components/filters/utils';
 import AnonUsersFilter from 'ee/analytics/analytics_dashboards/components/filters/anon_users_filter.vue';
 import DateRangeFilter from '~/explore/analytics_dashboards/components/date_range_filter.vue';
-import ProjectsFilter from '~/explore/analytics_dashboards/components/projects_filter.vue';
+import ProjectsFilter from 'ee/analytics/analytics_dashboards/components/filters/projects_filter.vue';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import {
   EVENT_LABEL_EXCLUDE_ANONYMISED_USERS,
@@ -40,7 +40,7 @@ import UrlSync, {
   HISTORY_REPLACE_UPDATE_METHOD,
   URL_SET_PARAMS_STRATEGY,
 } from '~/vue_shared/components/url_sync.vue';
-import FilteredSearchFilter from 'ee/analytics/analytics_dashboards/components/filters/filtered_search_filter.vue';
+import FilteredSearchFilter from '~/explore/analytics_dashboards/components/filtered_search_filter.vue';
 import {
   TEST_CUSTOM_DASHBOARDS_GROUP,
   TEST_ROUTER_BACK_HREF,
@@ -126,7 +126,7 @@ describe('AnalyticsDashboard', () => {
     namespaceFullPath: TEST_CUSTOM_DASHBOARDS_PROJECT.fullPath,
   };
 
-  const createWrapper = ({ props = {}, routeSlug = '', provide = {} } = {}) => {
+  const createWrapper = ({ routeSlug = '', provide = {} } = {}) => {
     const mocks = {
       $route: {
         params: {
@@ -144,9 +144,6 @@ describe('AnalyticsDashboard', () => {
 
     wrapper = shallowMountExtended(AnalyticsDashboard, {
       apolloProvider: mockApollo,
-      propsData: {
-        ...props,
-      },
       stubs: {
         GlSprintf,
         GlLink,
@@ -155,13 +152,15 @@ describe('AnalyticsDashboard', () => {
         FilteredSearchFilter,
         ProjectsFilter,
         GlDashboardLayout: stubComponent(GlDashboardLayout, {
+          // Like GlDashboardLayout, hands the slot a panel without its `gridAttributes`.
+          methods: { slotPanel: ({ gridAttributes, ...panel }) => panel },
           template: `<div>
             <slot name="alert"></slot>
             <slot name="title"></slot>
             <slot name="description"></slot>
             <slot name="filters"></slot>
             <template v-for="panel in config.panels">
-              <slot name="panel" v-bind="{ panel }"></slot>
+              <slot name="panel" v-bind="{ panel: slotPanel(panel) }"></slot>
             </template>
           </div>`,
         }),
@@ -328,6 +327,29 @@ describe('AnalyticsDashboard', () => {
           views: panel.views,
         });
       });
+    });
+
+    it('passes each panel its reading-order priority', async () => {
+      // The first configured panel sits below the second, so its priority proves the order
+      // comes from the grid position rather than the config order.
+      const dashboard = getGraphQLDashboardWithPanels();
+      const [panel] = dashboard.panels.nodes;
+      const nodes = [
+        { ...panel, title: 'Below', gridAttributes: { ...panel.gridAttributes, yPos: 2 } },
+        { ...panel, title: 'Top', gridAttributes: { ...panel.gridAttributes, yPos: 0 } },
+      ];
+      mockDashboardResponse(
+        createDashboardGraphqlSuccessResponse({
+          ...dashboard,
+          panels: { ...dashboard.panels, nodes },
+        }),
+      );
+      createWrapper();
+
+      await waitForPromises();
+
+      expect(findPanelByTitle('Below').props('loadPriority')).toBe(1);
+      expect(findPanelByTitle('Top').props('loadPriority')).toBe(0);
     });
 
     it('should not render a custom title by default', async () => {
@@ -618,7 +640,7 @@ describe('AnalyticsDashboard', () => {
             filterAnonUsers: true,
           });
         });
-        it(`tracks the "${EVENT_LABEL_EXCLUDE_ANONYMISED_USERS}" event when excluding anon users`, () => {
+        it(`tracks the "${EVENT_LABEL_EXCLUDE_ANONYMISED_USERS}" event for excluding anon users`, () => {
           expect(trackEventSpy).toHaveBeenCalledWith(
             EVENT_LABEL_EXCLUDE_ANONYMISED_USERS,
             {},
@@ -724,12 +746,20 @@ describe('AnalyticsDashboard', () => {
           endDate: defaultDateRangeFilters.endDate,
           defaultOption: defaultDateRangeFilters.dateRangeOption,
           dateRangeLimit: 0,
+          dateRangeHistoryLimit: 0,
         });
       });
 
       it('sets the date range limit based on config if it exists', async () => {
         await setupDashboardWithFilters({ dateRange: { enabled: true, numberOfDaysLimit: 99 } });
         expect(findDateRangeFilter().props('dateRangeLimit')).toBe(99);
+      });
+
+      it('sets the date range history limit based on config if it exists', async () => {
+        await setupDashboardWithFilters({
+          dateRange: { enabled: true, numberOfDaysHistoryLimit: 730 },
+        });
+        expect(findDateRangeFilter().props('dateRangeHistoryLimit')).toBe(730);
       });
 
       it('sets the date range options based on config if it exists', async () => {
@@ -746,18 +776,22 @@ describe('AnalyticsDashboard', () => {
         ]);
       });
 
-      it('displays a warning when the defaultOption is not in the list of options', async () => {
-        await setupDashboardWithFilters({
-          dateRange: {
-            enabled: true,
-            defaultOption: DATE_RANGE_OPTION_LAST_7_DAYS,
-            options: [DATE_RANGE_OPTION_TODAY, DATE_RANGE_OPTION_CUSTOM],
-          },
+      describe('when the defaultOption is not in the list of options', () => {
+        beforeEach(async () => {
+          await setupDashboardWithFilters({
+            dateRange: {
+              enabled: true,
+              defaultOption: DATE_RANGE_OPTION_LAST_7_DAYS,
+              options: [DATE_RANGE_OPTION_TODAY, DATE_RANGE_OPTION_CUSTOM],
+            },
+          });
         });
 
-        expect(createAlert).toHaveBeenCalledWith({
-          title: 'Date range filter validation',
-          message: "Default date range '7d' is not included in the list of dateRange options",
+        it('displays a warning', () => {
+          expect(createAlert).toHaveBeenCalledWith({
+            title: 'Date range filter validation',
+            message: "Default date range '7d' is not included in the list of dateRange options",
+          });
         });
       });
 
@@ -810,17 +844,21 @@ describe('AnalyticsDashboard', () => {
         });
       });
 
-      it('sets the filtered search options when they are present', async () => {
-        const mockFilteredSearchOptions = [{ token: 'assignee', unique: true }];
-
-        await setupDashboardWithFilters({
-          filteredSearch: {
-            enabled: true,
-            options: mockFilteredSearchOptions,
-          },
+      describe('when filtered search options are present', () => {
+        let mockFilteredSearchOptions;
+        beforeEach(async () => {
+          mockFilteredSearchOptions = [{ token: 'assignee', unique: true }];
+          await setupDashboardWithFilters({
+            filteredSearch: {
+              enabled: true,
+              options: mockFilteredSearchOptions,
+            },
+          });
         });
 
-        expect(findFilteredSearchFilter().props('options')).toEqual(mockFilteredSearchOptions);
+        it('sets the filtered search options', () => {
+          expect(findFilteredSearchFilter().props('options')).toEqual(mockFilteredSearchOptions);
+        });
       });
 
       describe('when filters change', () => {

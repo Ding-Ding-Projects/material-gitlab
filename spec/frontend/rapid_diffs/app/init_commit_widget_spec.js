@@ -5,13 +5,15 @@ import { useMergeRequestVersions } from '~/merge_request/stores/merge_request_ve
 
 jest.mock('~/diffs/components/commit_widget.vue', () => ({
   name: 'CommitWidget',
-  props: ['commit', 'collapsible'],
+  props: ['commit', 'collapsible', 'projectPath'],
   render(h) {
     return h('div', {
       attrs: {
         'data-testid': 'commit-widget',
         'data-commit-id': this.commit?.id,
         'data-collapsible': String(this.collapsible),
+        'data-project-path': this.projectPath,
+        'data-has-apollo': String(Boolean(this.$root.$options.apolloProvider)),
       },
     });
   },
@@ -33,19 +35,27 @@ describe('initCommitWidget', () => {
     resetHTMLFixture();
   });
 
-  it('does not render CommitWidget when the store has no commit', () => {
-    initCommitWidget(findEl());
+  describe('when the store has no commit', () => {
+    beforeEach(() => {
+      initCommitWidget(findEl());
+    });
 
-    expect(findWidget()).toBeNull();
+    it('does not render CommitWidget', () => {
+      expect(findWidget()).toBeNull();
+    });
   });
 
-  it('renders CommitWidget when the store has a commit', () => {
-    useMergeRequestVersions().setCommit(commit);
+  describe('when the store has a commit', () => {
+    beforeEach(() => {
+      useMergeRequestVersions().setCommit(commit);
 
-    initCommitWidget(findEl());
+      initCommitWidget(findEl());
+    });
 
-    expect(findWidget()).not.toBeNull();
-    expect(findWidget().dataset.commitId).toBe('abc123');
+    it('renders CommitWidget', () => {
+      expect(findWidget()).not.toBeNull();
+      expect(findWidget().dataset.commitId).toBe('abc123');
+    });
   });
 
   it('passes collapsible=false to CommitWidget', () => {
@@ -54,5 +64,21 @@ describe('initCommitWidget', () => {
     initCommitWidget(findEl());
 
     expect(findWidget().dataset.collapsible).toBe('false');
+  });
+
+  it('passes the project path to CommitWidget', () => {
+    useMergeRequestVersions().setCommit(commit);
+
+    initCommitWidget(findEl(), 'gitlab-org/gitlab-test');
+
+    expect(findWidget().dataset.projectPath).toBe('gitlab-org/gitlab-test');
+  });
+
+  it('gives CommitWidget an Apollo client for its session row', () => {
+    useMergeRequestVersions().setCommit(commit);
+
+    initCommitWidget(findEl());
+
+    expect(findWidget().dataset.hasApollo).toBe('true');
   });
 });

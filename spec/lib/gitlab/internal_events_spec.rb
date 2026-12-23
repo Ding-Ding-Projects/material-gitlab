@@ -2,7 +2,7 @@
 
 require "spec_helper"
 
-RSpec.describe Gitlab::InternalEvents, :snowplow, feature_category: :product_analytics do
+RSpec.describe Gitlab::InternalEvents, :snowplow, feature_category: :application_instrumentation do
   include TrackingHelpers
   include SnowplowHelpers
 
@@ -113,7 +113,7 @@ RSpec.describe Gitlab::InternalEvents, :snowplow, feature_category: :product_ana
 
   def validate_standard_context(standard_context, expected_namespace, extra)
     namespace = expected_namespace || project&.namespace
-    expect(standard_context).not_to eq(nil)
+    expect(standard_context).not_to be_nil
     expect(standard_context[:data][:user_id]).to eq(Gitlab::CryptoHelper.sha256(user&.id)) if user
     expect(standard_context[:data][:namespace_id]).to eq(namespace&.id)
     expect(standard_context[:data][:project_id]).to eq(project&.id)
@@ -121,7 +121,7 @@ RSpec.describe Gitlab::InternalEvents, :snowplow, feature_category: :product_ana
   end
 
   def validate_service_ping_context(service_ping_context)
-    expect(service_ping_context).not_to eq(nil)
+    expect(service_ping_context).not_to be_nil
     expect(service_ping_context[:data][:data_source]).to eq(:redis_hll)
     expect(service_ping_context[:data][:event_name]).to eq(event_name)
   end
@@ -131,7 +131,7 @@ RSpec.describe Gitlab::InternalEvents, :snowplow, feature_category: :product_ana
   let_it_be(:project) { build(:project, id: 3, namespace: project_namespace) }
   let_it_be(:additional_properties) { {} }
 
-  let(:redis) { instance_double('Redis') }
+  let(:redis) { instance_double(Redis) }
   let(:event_definition) { instance_double(Gitlab::Tracking::EventDefinition) }
   let(:event_selection_rules) do
     [
@@ -403,6 +403,40 @@ RSpec.describe Gitlab::InternalEvents, :snowplow, feature_category: :product_ana
 
         expect_snowplow_tracking(nil, additional_properties, extra: {})
       end
+
+      context 'with the real validator' do
+        before do
+          allow_next_instance_of(Gitlab::Tracking::EventValidator) do |instance|
+            allow(instance).to receive(:validate!).and_call_original
+          end
+        end
+
+        context 'in production on self-managed' do
+          before do
+            stub_rails_env('production')
+            allow(Gitlab).to receive(:com?).and_return(false)
+          end
+
+          it 'logs a warning and tracks the event without reporting an error', :aggregate_failures do
+            track_event
+
+            expect(Gitlab::ErrorTracking).not_to have_received(:track_and_raise_for_dev_exception)
+            expect(Gitlab::AppJsonLogger).to have_received(:warn)
+              .with("Tracking event: #{event_name}, undocumented property: unknown")
+            expect_redis_tracking
+            expect_snowplow_tracking(nil, additional_properties, extra: {})
+          end
+        end
+
+        context 'in dev or test' do
+          it 'reports an InvalidPropertyError' do
+            track_event
+
+            expect(Gitlab::ErrorTracking).to have_received(:track_and_raise_for_dev_exception)
+              .with(an_instance_of(Gitlab::Tracking::EventValidator::InvalidPropertyError), anything)
+          end
+        end
+      end
     end
   end
 
@@ -530,8 +564,8 @@ RSpec.describe Gitlab::InternalEvents, :snowplow, feature_category: :product_ana
           allow(Gitlab).to receive_messages(com?: false, dev_or_test_env?: false)
         end
 
-        it 'logs warning without raising exception' do
-          expect(Gitlab::AppLogger).to receive(:warn)
+        it 'logs the exception without raising' do
+          expect(Gitlab::ErrorTracking).to receive(:log_exception)
             .with(
               error,
               hash_including(
@@ -540,11 +574,11 @@ RSpec.describe Gitlab::InternalEvents, :snowplow, feature_category: :product_ana
                 additional_properties: {},
                 kwargs: hash_including(user: user.id, project: project.id)
               )
-            )
+            ).and_call_original
 
           expect(Gitlab::ErrorTracking).not_to receive(:track_and_raise_for_dev_exception)
 
-          described_class.track_event(event_name, **params)
+          expect { described_class.track_event(event_name, **params) }.not_to raise_error
         end
       end
     end
@@ -631,7 +665,7 @@ RSpec.describe Gitlab::InternalEvents, :snowplow, feature_category: :product_ana
         described_class.track_event(event_name, user: user, project: project, label: 'label')
 
         expect_redis_tracking
-        expect_redis_hll_tracking('label'.hash, :label)
+        expect_redis_hll_tracking(Digest::SHA256.hexdigest('label'), :label)
         expect_snowplow_tracking
       end
     end
@@ -664,7 +698,7 @@ RSpec.describe Gitlab::InternalEvents, :snowplow, feature_category: :product_ana
         )
 
         expect_redis_tracking
-        expect_redis_hll_tracking('mr_123'.hash, :merge_request_iid)
+        expect_redis_hll_tracking(Digest::SHA256.hexdigest('mr_123'), :merge_request_iid)
         expect_snowplow_tracking(nil, {}, extra: { merge_request_iid: 'mr_123' })
       end
 
@@ -677,8 +711,19 @@ RSpec.describe Gitlab::InternalEvents, :snowplow, feature_category: :product_ana
         )
 
         expect_redis_tracking
-        expect_redis_hll_tracking(456.hash, :merge_request_iid)
+        expect_redis_hll_tracking(Digest::SHA256.hexdigest('456'), :merge_request_iid)
         expect_snowplow_tracking(nil, {}, extra: { merge_request_iid: 456 })
+      end
+
+      it 'stores one value whether it arrives as an Integer or a String' do
+        described_class.track_event(
+          event_name, user: user, project: project, additional_properties: { merge_request_iid: 456 }
+        )
+        described_class.track_event(
+          event_name, user: user, project: project, additional_properties: { merge_request_iid: '456' }
+        )
+
+        expect(redis).to have_received(:pfadd).with(anything, [Digest::SHA256.hexdigest('456')]).twice
       end
 
       context 'when custom property is missing' do

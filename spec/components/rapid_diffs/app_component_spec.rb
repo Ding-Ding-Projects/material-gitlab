@@ -2,7 +2,7 @@
 
 require "spec_helper"
 
-RSpec.describe RapidDiffs::AppComponent, type: :component, feature_category: :code_review_workflow do
+RSpec.describe RapidDiffs::AppComponent, feature_category: :code_review_workflow do
   let_it_be(:diffs_slice, freeze: false) { Array.new(2, build(:diff_file)) }
   let(:diffs_stream_url) { '/stream' }
   let(:reload_stream_url) { '/reload_stream' }
@@ -20,6 +20,7 @@ RSpec.describe RapidDiffs::AppComponent, type: :component, feature_category: :co
   let(:linked_file) { nil }
   let(:empty_state_type) { nil }
   let(:diff_collection) { linked_file ? [linked_file] : (diffs_slice || []) }
+  let(:initial_file) { nil }
 
   let(:diff_presenter) do
     instance_double(
@@ -35,7 +36,8 @@ RSpec.describe RapidDiffs::AppComponent, type: :component, feature_category: :co
       lazy?: lazy,
       linked_file: linked_file,
       empty_state_type: empty_state_type,
-      diff_collection: diff_collection
+      diff_collection: diff_collection,
+      initial_file: initial_file
     )
   end
 
@@ -72,16 +74,18 @@ RSpec.describe RapidDiffs::AppComponent, type: :component, feature_category: :co
   it "renders app data" do
     render_component
     app = page.find('[data-rapid-diffs]')
-    data = Gitlab::Json.parse(app['data-app-data'])
+    # SafeParser: the value comes from rendered HTML, which is untrusted input
+    data = Gitlab::Json::SafeParser.parse(app['data-app-data'])
     expect(data['diffs_stream_url']).to eq(diffs_stream_url)
     expect(data['reload_stream_url']).to eq(reload_stream_url)
-    expect(data['diffs_stats_endpoint']).to eq(diffs_stats_endpoint)
+    expect(data).not_to have_key('diffs_stats_endpoint')
     expect(data['diff_files_endpoint']).to eq(diff_files_endpoint)
     expect(data['diff_file_endpoint']).to eq(diff_file_endpoint)
     expect(data['update_user_endpoint']).to eq(update_user_endpoint)
     expect(data['show_whitespace']).to eq(show_whitespace)
     expect(data['diff_view_type']).to eq(diff_view.to_s)
     expect(data['lazy']).to eq(lazy)
+    expect(data['initial_file']).to be_nil
     expect(data['file_by_file_mode']).to be(false)
   end
 
@@ -104,13 +108,13 @@ RSpec.describe RapidDiffs::AppComponent, type: :component, feature_category: :co
     it "sets file_by_file_mode to true" do
       render_component
       app = page.find('[data-rapid-diffs]')
-      data = Gitlab::Json.parse(app['data-app-data'])
+      data = Gitlab::Json::SafeParser.parse(app['data-app-data'])
       expect(data['file_by_file_mode']).to be(true)
     end
 
     it "does not render the stream container" do
       render_component
-      expect(page).not_to have_css('[data-stream-remaining-diffs]')
+      expect(page).to have_no_css('[data-stream-remaining-diffs]')
     end
 
     it "does not add the stream preload to startup JS" do
@@ -125,7 +129,7 @@ RSpec.describe RapidDiffs::AppComponent, type: :component, feature_category: :co
     it "merges extra app data into app data" do
       render_component
       app = page.find('[data-rapid-diffs]')
-      data = Gitlab::Json.parse(app['data-app-data'])
+      data = Gitlab::Json::SafeParser.parse(app['data-app-data'])
       expect(data['custom_field']).to eq('custom_value')
       expect(data['another_field']).to eq(123)
     end
@@ -137,7 +141,8 @@ RSpec.describe RapidDiffs::AppComponent, type: :component, feature_category: :co
     it "enables sorting metadata" do
       render_component
       app = page.find('[data-rapid-diffs]')
-      expect(Gitlab::Json.parse(app['data-app-data'])['should_sort_metadata_files']).to eq(should_sort_metadata_files)
+      data = Gitlab::Json::SafeParser.parse(app['data-app-data'])
+      expect(data['should_sort_metadata_files']).to eq(should_sort_metadata_files)
     end
   end
 
@@ -237,8 +242,8 @@ RSpec.describe RapidDiffs::AppComponent, type: :component, feature_category: :co
 
   it 'preloads' do
     render_component
-    expect(component.helpers.page_startup_api_calls).to include(diffs_stats_endpoint)
     expect(component.helpers.page_startup_api_calls).to include(diff_files_endpoint)
+    expect(component.helpers.page_startup_api_calls).not_to include(diffs_stats_endpoint)
     expect(vc_test_controller.view_context.content_for?(:startup_js)).not_to be_nil
   end
 
@@ -247,7 +252,6 @@ RSpec.describe RapidDiffs::AppComponent, type: :component, feature_category: :co
 
     it 'includes extra prefetch endpoints in preloads' do
       render_component
-      expect(component.helpers.page_startup_api_calls).to include(diffs_stats_endpoint)
       expect(component.helpers.page_startup_api_calls).to include(diff_files_endpoint)
       expect(component.helpers.page_startup_api_calls).to include('/custom_endpoint_1')
       expect(component.helpers.page_startup_api_calls).to include('/custom_endpoint_2')
@@ -296,7 +300,7 @@ RSpec.describe RapidDiffs::AppComponent, type: :component, feature_category: :co
 
       it "does not render the empty state server-side" do
         render_component
-        expect(page).not_to have_text("There are no changes")
+        expect(page).to have_no_text("There are no changes")
       end
     end
 
@@ -308,7 +312,7 @@ RSpec.describe RapidDiffs::AppComponent, type: :component, feature_category: :co
           end
         end
         expect(result).to have_text('custom empty state')
-        expect(result).not_to have_text('There are no changes')
+        expect(result).to have_no_text('There are no changes')
       end
 
       it 'does not render diff files' do
@@ -317,7 +321,29 @@ RSpec.describe RapidDiffs::AppComponent, type: :component, feature_category: :co
             'custom empty state'
           end
         end
-        expect(result).not_to have_css('diff-file')
+        expect(result).to have_no_css('diff-file')
+      end
+    end
+  end
+
+  describe "initial_file in app data" do
+    let(:initial_file) { { old_path: 'old.txt', new_path: 'new.txt' } }
+
+    it "passes the presenter's initial_file through" do
+      render_component
+      app = page.find('[data-rapid-diffs]')
+      data = Gitlab::Json::SafeParser.parse(app['data-app-data'])
+      expect(data['initial_file']).to eq({ 'old_path' => 'old.txt', 'new_path' => 'new.txt' })
+    end
+
+    context "when the presenter rendered no diff file" do
+      let(:initial_file) { nil }
+
+      it "is nil" do
+        render_component
+        app = page.find('[data-rapid-diffs]')
+        data = Gitlab::Json::SafeParser.parse(app['data-app-data'])
+        expect(data['initial_file']).to be_nil
       end
     end
   end
@@ -342,7 +368,7 @@ RSpec.describe RapidDiffs::AppComponent, type: :component, feature_category: :co
     it "includes linked file data in app data" do
       render_component
       app = page.find('[data-rapid-diffs]')
-      data = Gitlab::Json.parse(app['data-app-data'])
+      data = Gitlab::Json::SafeParser.parse(app['data-app-data'])
       expect(data['linked_file_data']).to eq({ 'old_path' => 'old.txt', 'new_path' => 'new.txt' })
     end
   end

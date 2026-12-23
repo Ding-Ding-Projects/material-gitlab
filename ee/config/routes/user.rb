@@ -5,9 +5,9 @@ devise_scope :user do
   post '/users/password/complexity' => 'passwords#complexity'
 end
 
-scope '-/users', module: :users do
-  resources :targeted_message_dismissals, only: [:create]
-end
+get '/users/auth/-/import/github/callback/sync_reconnect',
+  to: 'import/sync/github_reconnects#callback',
+  as: :users_import_github_sync_reconnect_callback
 
 # Sign up
 scope path: '/users/sign_up', module: :registrations, as: :users_sign_up do
@@ -28,14 +28,17 @@ scope path: '/users/sign_up', module: :registrations, as: :users_sign_up do
   end
 
   resource :welcome, only: [:show, :update], controller: 'welcome'
-  resource :company, only: [:new, :create], controller: 'company'
-  resources :groups, only: [:new, :create]
   resource :customers_portal_redirect, only: [:show], controller: 'customers_portal_redirect'
 end
 
-scope(constraints: { username: Gitlab::PathRegex.root_namespace_route_regex }) do
-  scope(path: 'users/:username', as: :user, controller: :users) do
-    get :available_project_templates
-    get :available_group_templates
+# Drawn once like the other user routes. EE route files are drawn before the CE
+# ones, so an unguarded clone here would shadow the `users/*path` redirect in
+# config/routes/user.rb.
+unless @organization_scoped_routes
+  scope(constraints: { username: Gitlab::PathRegex.root_namespace_route_regex }) do
+    scope(path: 'users/:username', as: :user, controller: :users) do
+      get :available_project_templates
+      get :available_group_templates
+    end
   end
 end

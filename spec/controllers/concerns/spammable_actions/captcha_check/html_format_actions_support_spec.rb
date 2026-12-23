@@ -11,7 +11,7 @@ RSpec.describe SpammableActions::CaptchaCheck::HtmlFormatActionsSupport do
     end
   end
 
-  let(:spammable) { double(:spammable) }
+  let(:spammable) { instance_double(Issue) }
 
   before do
     allow(Gitlab::Recaptcha).to receive(:load_configurations!).and_return(true)
@@ -34,14 +34,14 @@ RSpec.describe SpammableActions::CaptchaCheck::HtmlFormatActionsSupport do
 
     # NOTE: `:update` has an identical `before_action` behavior to ``:create``, but `before_action` is
     # declarative via the ``:only`` attribute, so there's little value in re-testing the behavior.
-    subject { post :create, params: params }
+    subject(:post_create) { post :create, params: params }
 
     before do
       allow(controller).to receive(:render).with(:some_rendered_view)
     end
 
     it 'converts params to headers' do
-      subject
+      post_create
 
       expect(controller.request.headers['X-GitLab-Captcha-Response']).to eq(g_recaptcha_response)
       expect(controller.request.headers['X-GitLab-Spam-Log-Id']).to eq(spam_log_id.to_s)
@@ -49,7 +49,7 @@ RSpec.describe SpammableActions::CaptchaCheck::HtmlFormatActionsSupport do
   end
 
   describe '#with_captcha_check_html_format' do
-    subject { post :create }
+    subject(:post_create) { post :create }
 
     context 'when spammable.render_recaptcha? is true' do
       let(:render_recaptcha) { true }
@@ -57,7 +57,7 @@ RSpec.describe SpammableActions::CaptchaCheck::HtmlFormatActionsSupport do
       it 'renders :captcha_check' do
         expect(controller).to receive(:render).with(:captcha_check)
 
-        subject
+        post_create
       end
     end
 
@@ -67,7 +67,7 @@ RSpec.describe SpammableActions::CaptchaCheck::HtmlFormatActionsSupport do
       it 'yields to block' do
         expect(controller).to receive(:render).with(:some_rendered_view)
 
-        subject
+        post_create
       end
     end
   end

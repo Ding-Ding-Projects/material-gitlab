@@ -74,9 +74,6 @@ export default {
     },
   },
   methods: {
-    removeRule() {
-      this.$emit('remove');
-    },
     updateRule(rule) {
       this.$emit('changed', rule);
     },
@@ -120,7 +117,6 @@ export default {
           :init-rule="initRule"
           @error="handleError"
           @changed="updateRule"
-          @remove="removeRule"
           @set-scan-type="setScanType"
         />
 
@@ -128,7 +124,6 @@ export default {
           v-else-if="isAnyMergeRequestRule"
           :init-rule="initRule"
           @changed="updateRule"
-          @remove="removeRule"
           @set-scan-type="setScanType"
         />
 
@@ -137,7 +132,6 @@ export default {
           :init-rule="initRule"
           @error="handleError"
           @changed="updateRule"
-          @remove="removeRule"
           @set-scan-type="setScanType"
         />
 
@@ -146,7 +140,6 @@ export default {
           :init-rule="initRule"
           @error="handleError"
           @changed="updateRule"
-          @remove="removeRule"
           @set-scan-type="setScanType"
         />
       </div>

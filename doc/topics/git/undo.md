@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Revert and undo changes
 ---
 
@@ -395,8 +395,8 @@ For information on reverting changes from the GitLab UI, see [revert changes](..
 ## Handle sensitive information
 
 Sensitive information, such as passwords and API keys, can be
-accidentally committed to a Git repository. This section covers
-ways to handle this situation.
+accidentally committed to a Git repository. You can handle this situation
+in several ways.
 
 ### Redact information
 
@@ -408,25 +408,16 @@ Alternatively, to completely delete specific files from a repository, see
 
 To redact text from your repository, see [redact text from repository](../../user/project/repository/repository_size.md#redact-text-from-repository).
 
-### Remove information from commits
+### Remove files from commit history
 
-You can use Git to delete sensitive information from your past commits. However,
-history is modified in the process.
+You can delete files from your past commits.
+This process rewrites the Git history.
 
-To rewrite history with
-[certain filters](https://git-scm.com/docs/git-filter-branch#_options),
-run `git filter-branch`.
-
-To remove a file from the history altogether use:
-
-```shell
-git filter-branch --tree-filter 'rm filename' HEAD
-```
-
-The `git filter-branch` command might be slow on large repositories.
-Tools are available to execute Git commands more quickly.
-These tools are faster because they do not provide the same
-feature set as `git filter-branch` does, but focus on specific use cases.
+To remove a file from the entire history, use `git filter-repo`.
+For the steps, see [purge files from repository history](repository.md#purge-files-from-repository-history).
+Do not use this method to remove sensitive data like passwords or keys.
+GitLab caches commit information, including file content, in the database.
+To remove sensitive data, see [remove data from a repository](../../user/project/repository/repository_size.md#remove-data-from-a-repository).
 
 For more information about purging files from the repository history and GitLab storage,
 see [reduce repository size](../../user/project/repository/repository_size.md#methods-to-reduce-repository-size).

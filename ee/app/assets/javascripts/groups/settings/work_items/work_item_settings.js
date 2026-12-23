@@ -1,10 +1,9 @@
-import { GlToast } from '@gitlab/ui';
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
 import VueRouter from 'vue-router';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 import createDefaultClient from '~/lib/graphql';
-import { parseBoolean } from '~/lib/utils/common_utils';
 import Translate from '~/vue_shared/translate';
 import WorkItemSettings from './work_item_settings.vue';
 import { getRoutes } from './routes';
@@ -22,9 +21,6 @@ export function initWorkItemSettingsApp() {
   return initVueApp({
     el,
     name: 'WorkItemSettingsRoot',
-    // `$toast` was previously supplied by another bundle's global `Vue.use(GlToast)`.
-    // Vue 3 apps do not inherit it, so the app installs what it depends on.
-    plugins: [GlToast],
     apolloProvider: new VueApollo({
       defaultClient: createDefaultClient(),
     }),

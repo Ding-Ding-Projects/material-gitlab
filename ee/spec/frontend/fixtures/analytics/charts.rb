@@ -1,4 +1,5 @@
 # frozen_string_literal: true
+
 require 'spec_helper'
 
 RSpec.describe 'Analytics (JavaScript fixtures)', :sidekiq_inline, feature_category: :value_stream_management do
@@ -13,6 +14,10 @@ RSpec.describe 'Analytics (JavaScript fixtures)', :sidekiq_inline, feature_categ
 
     let_it_be(:labels, freeze: false) { create_list(:group_label, 3, group: group) }
 
+    before_all do
+      group.add_maintainer(user)
+    end
+
     before do
       2.times do |i|
         create(:labeled_issue, created_at: i.days.ago, project: create(:project, group: group), labels: [labels[0]])
@@ -21,8 +26,6 @@ RSpec.describe 'Analytics (JavaScript fixtures)', :sidekiq_inline, feature_categ
       end
 
       stub_licensed_features(type_of_work_analytics: true, cycle_analytics_for_groups: true)
-
-      group.add_maintainer(user)
 
       sign_in(user)
     end

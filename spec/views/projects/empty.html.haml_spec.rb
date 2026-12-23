@@ -18,15 +18,34 @@ RSpec.describe 'projects/empty', feature_category: :groups_and_projects do
     assign(:project, project)
   end
 
-  context 'when user can push code on the project' do
+  context 'when user can push to the default branch' do
     before do
-      allow(view).to receive(:can?).with(user, :push_code, project).and_return(true)
+      allow(project).to receive(:can_current_user_push_to_default_branch?).and_return(true)
+      stub_template 'projects/_sidebar.html.haml' => ''
     end
 
-    it 'displays "git clone" instructions' do
+    it 'shows how to add files', :aggregate_failures do
       render
 
-      expect(rendered).to have_content("git clone")
+      expect(rendered).to have_css('[data-testid="quick-actions-container"]')
+      expect(rendered).to have_content('The repository for this project is empty')
+      expect(rendered).to have_content('Add files in your browser, or push them with Git.')
+      expect(rendered).to have_content('Push files from your computer with Git.')
+      expect(rendered).to have_content('git clone')
+      expect(rendered).to have_no_css('[data-testid="empty-repository-no-push"]')
+    end
+
+    context 'when the project repository is not tracked' do
+      before do
+        allow(project).to receive(:repository_object_format).and_return(nil)
+        allow(project.repository).to receive(:object_format).and_return(Repository::FORMAT_SHA256)
+      end
+
+      it 'uses the object format of the repository' do
+        render
+
+        expect(rendered).to have_content('--object-format=sha256')
+      end
     end
 
     context 'when default branch name contains special shell characters' do
@@ -39,21 +58,30 @@ RSpec.describe 'projects/empty', feature_category: :groups_and_projects do
       it 'escapes the default branch name' do
         render
 
-        expect(rendered).not_to have_content(branch_name)
+        expect(rendered).to have_no_content(branch_name)
         expect(rendered).to have_content(branch_name.shellescape)
       end
     end
   end
 
-  context 'when user can not push code on the project' do
+  context 'when user cannot push to the default branch' do
     before do
-      allow(view).to receive(:can?).with(user, :push_code, project).and_return(false)
+      allow(project).to receive(:can_current_user_push_to_default_branch?).and_return(false)
     end
 
-    it 'does not display "git clone" instructions' do
+    it 'shows who needs to add the first files instead of Git instructions', :aggregate_failures do
       render
 
-      expect(rendered).not_to have_content("git clone")
+      expect(rendered).to have_css('[data-testid="empty-repository-no-push"]')
+      expect(rendered).to have_css('h2', text: 'The repository for this project is empty')
+      expect(rendered).to have_no_css('h1', text: 'The repository for this project is empty')
+      expect(rendered).to have_content('Files appear here after someone with the Maintainer or Owner role adds them.')
+      expect(rendered).to have_link('Who can add the first files?',
+        href: help_page_path('user/project/repository/branches/default.md', anchor: 'protect-initial-default-branches'),
+        class: 'gl-link-inline')
+      expect(rendered).to have_no_css('[data-testid="quick-actions-container"]')
+      expect(rendered).to have_no_content('Command line instructions')
+      expect(rendered).to have_no_content('git clone')
     end
   end
 
@@ -69,6 +97,15 @@ RSpec.describe 'projects/empty', feature_category: :groups_and_projects do
 
       expect(rendered).to have_content('Archived')
     end
+
+    it 'says files cannot be added when the user cannot push', :aggregate_failures do
+      allow(project).to receive(:can_current_user_push_to_default_branch?).and_return(false)
+
+      render
+
+      expect(rendered).to have_text('Files cannot be added while this project is read-only.')
+      expect(rendered).to have_no_link('Who can add the first files?')
+    end
   end
 
   context 'with invite button on empty projects' do
@@ -78,8 +115,8 @@ RSpec.describe 'projects/empty', feature_category: :groups_and_projects do
       expect(rendered).to have_tracking(action: 'render', label: 'invite_members_empty_project')
       expect(rendered).to have_content('Invite your team')
       expect(rendered).to have_content('Add members to this project and start collaborating with your team.')
-      expect(rendered).to have_selector('.js-invite-members-trigger')
-      expect(rendered).to have_selector('[data-trigger-source=project_empty_page]')
+      expect(rendered).to have_css('.js-invite-members-trigger')
+      expect(rendered).to have_css('[data-trigger-source=project_empty_page]')
     end
 
     context 'when user does not have permissions to invite members' do
@@ -88,8 +125,8 @@ RSpec.describe 'projects/empty', feature_category: :groups_and_projects do
       it 'does not show invite member info', :aggregate_failures do
         render
 
-        expect(rendered).not_to have_content('Invite your team')
-        expect(rendered).not_to have_selector('.js-invite-members-trigger')
+        expect(rendered).to have_no_content('Invite your team')
+        expect(rendered).to have_no_css('.js-invite-members-trigger')
       end
     end
   end

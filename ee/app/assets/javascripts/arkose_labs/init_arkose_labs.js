@@ -22,6 +22,7 @@ const initArkoseLabsScript = ({ publicKey, domain }) => {
     const tag = document.createElement('script');
     [
       ['type', 'text/javascript'],
+      // eslint-disable-next-line @gitlab/no-hardcoded-urls -- External Arkose Labs script URL
       ['src', `https://${domain}/v2/${publicKey}/api.js`],
       ['data-callback', callbackFunctionName],
       ['id', 'arkose-challenge-script'],
@@ -68,10 +69,12 @@ export const initArkoseLabsChallenge = async ({
     ? fetchDataExchangePayload(dataExchangePayloadPath)
     : rest.dataExchangePayload;
 
-  const initArkoseLabsScriptPromise = initArkoseLabsScript({ publicKey, domain });
-
-  const dataExchangePayload = await dataExchangePayloadPromise;
-  const arkoseObject = await initArkoseLabsScriptPromise;
+  // Await both at once: a script load failure while the payload request is still
+  // pending would otherwise be an unhandled rejection, which the browser reports.
+  const [dataExchangePayload, arkoseObject] = await Promise.all([
+    dataExchangePayloadPromise,
+    initArkoseLabsScript({ publicKey, domain }),
+  ]);
 
   const finalConfig = {
     ...config,

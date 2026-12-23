@@ -3,11 +3,14 @@
 require 'spec_helper'
 
 RSpec.describe Packages::TagsFinder, feature_category: :package_registry do
-  let_it_be(:package) { create(:npm_package) }
+  let_it_be(:package) { create(:npm_package, without_package_files: true) }
   let_it_be(:project) { package.project }
   let_it_be(:tag1) { create(:packages_tag, package: package) }
   let_it_be(:package_name) { package.name }
-  let_it_be(:package_maven) { create(:maven_package, project: project, name: package_name) }
+  let_it_be(:package_maven) do
+    create(:maven_package, project: project, name: package_name, without_package_files: true)
+  end
+
   let_it_be(:tag_maven) { create(:packages_tag, package: package_maven, name: tag1.name) }
 
   let(:packages_class) { ::Packages::Maven::Package }

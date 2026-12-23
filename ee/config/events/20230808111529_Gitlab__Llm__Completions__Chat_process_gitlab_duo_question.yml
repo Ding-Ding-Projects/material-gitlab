@@ -5,11 +5,11 @@ classification: duo
 action: process_gitlab_duo_question
 extra_properties:
 identifiers:
-- user
-- namespace
+  - user
+  - namespace
 product_group: duo_chat
 product_categories:
-- duo_chat
+  - chat_engine
 milestone: "16.3"
 introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/128503
 tiers:
@@ -22,4 +22,3 @@ additional_properties:
     description: Ai Action request Id that can be used to connect this event to others that happen when the request is resolved.
   value:
     description: Boolean flag indicating if chat response had status "ok"
-

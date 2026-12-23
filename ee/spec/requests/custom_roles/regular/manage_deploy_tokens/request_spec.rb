@@ -133,6 +133,19 @@ RSpec.describe 'User with manage_deploy_tokens custom role', feature_category: :
           expect(response).to have_gitlab_http_status(:ok)
           expect(response.body).to have_text(s_('DeployTokens|Deploy tokens'))
         end
+
+        context 'when only create_deploy_token is denied' do
+          before do
+            allow(Ability).to receive(:allowed?).and_call_original
+            allow(Ability).to receive(:allowed?).with(user, :create_deploy_token, group).and_return(false)
+          end
+
+          it 'returns not found' do
+            get group_settings_repository_path(group)
+
+            expect(response).to have_gitlab_http_status(:not_found)
+          end
+        end
       end
 
       describe '#create_deploy_token' do

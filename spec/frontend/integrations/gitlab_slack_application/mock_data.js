@@ -12,3 +12,8 @@ export const mockProjects = [
     name_with_namespace: 'Test org / Shell',
   },
 ];
+
+export const mockGroups = [
+  { id: 10, full_name: 'Acme', avatar_url: null },
+  { id: 11, full_name: 'Beta', avatar_url: null },
+];

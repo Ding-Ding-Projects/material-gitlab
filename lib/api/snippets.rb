@@ -8,10 +8,6 @@ module API
     feature_category :source_code_management
     urgency :low
 
-    before do
-      set_current_organization
-    end
-
     helpers do
       def find_snippets(user: current_user, params: {})
         SnippetsFinder.new(user, organization_id: Current.organization.id, **params).execute
@@ -40,8 +36,8 @@ module API
         is_array true
       end
       params do
-        optional :created_after, type: DateTime, desc: 'Return snippets created after the specified time'
-        optional :created_before, type: DateTime, desc: 'Return snippets created before the specified time'
+        optional :created_after, type: DateTime, desc: 'Return snippets created on or after the specified time.'
+        optional :created_before, type: DateTime, desc: 'Return snippets created on or before the specified time.'
 
         use :pagination
       end
@@ -64,8 +60,8 @@ module API
         is_array true
       end
       params do
-        optional :created_after, type: DateTime, desc: 'Return snippets created after the specified time'
-        optional :created_before, type: DateTime, desc: 'Return snippets created before the specified time'
+        optional :created_after, type: DateTime, desc: 'Return snippets created on or after the specified time.'
+        optional :created_before, type: DateTime, desc: 'Return snippets created on or before the specified time.'
 
         use :pagination
       end
@@ -94,8 +90,8 @@ module API
         is_array true
       end
       params do
-        optional :created_after, type: DateTime, desc: 'Return snippets created after the specified time'
-        optional :created_before, type: DateTime, desc: 'Return snippets created before the specified time'
+        optional :created_after, type: DateTime, desc: 'Return snippets created on or after the specified time.'
+        optional :created_before, type: DateTime, desc: 'Return snippets created on or before the specified time.'
 
         use :pagination
         use :optional_list_params_ee
@@ -118,7 +114,7 @@ module API
         tags %w[snippets]
       end
       params do
-        requires :id, type: Integer, desc: 'The ID of a snippet'
+        requires :id, type: Integer, desc: 'ID of the snippet.'
       end
       route_setting :authorization, permissions: :read_snippet, boundary_type: :user
       get ':id' do
@@ -130,7 +126,9 @@ module API
       end
 
       desc 'Create a snippet' do
-        detail 'Creates a snippet.'
+        detail 'Creates a snippet. The user must have permission to create snippets. Creating snippets is rate ' \
+          'limited to 300 requests every hour for each authenticated user. The limit is shared between this ' \
+          'endpoint, creating a project snippet, and the `createSnippet` GraphQL mutation.'
         success Entities::PersonalSnippet
         failure [
           { code: 400, message: 'Validation error' },
@@ -140,12 +138,12 @@ module API
         tags %w[snippets]
       end
       params do
-        requires :title, type: String, allow_blank: false, desc: 'The title of a snippet'
-        optional :description, type: String, desc: 'The description of a snippet'
+        requires :title, type: String, allow_blank: false, desc: 'Title of the snippet.'
+        optional :description, type: String, desc: 'Description of the snippet.'
         optional :visibility, type: String,
           values: Gitlab::VisibilityLevel.string_values,
           default: 'internal',
-          desc: 'The visibility of the snippet'
+          desc: 'Visibility level for the snippet. On GitLab.com, the `internal` value is not available.'
 
         use :create_file_params
       end
@@ -154,6 +152,8 @@ module API
         authenticate!
 
         authorize! :create_snippet
+
+        check_rate_limit!(:snippets_create, scope: { user: current_user })
 
         attrs = process_create_params(declared_params(include_missing: false))
         service_response = ::Snippets::CreateService.new(
@@ -174,7 +174,7 @@ module API
       end
 
       desc 'Update snippet' do
-        detail 'Updates a specified snippet.'
+        detail 'Updates a specified snippet. The user must have permission to change the snippet.'
         success Entities::PersonalSnippet
         failure [
           { code: 400, message: 'Validation error' },
@@ -184,14 +184,15 @@ module API
         tags %w[snippets]
       end
       params do
-        requires :id, type: Integer, desc: 'The ID of a snippet'
-        optional :content, type: String, allow_blank: false, desc: 'The content of a snippet'
-        optional :description, type: String, desc: 'The description of a snippet'
-        optional :file_name, type: String, desc: 'The name of a snippet file'
-        optional :title, type: String, allow_blank: false, desc: 'The title of a snippet'
+        requires :id, type: Integer, desc: 'ID of the snippet.'
+        optional :content, type: String, allow_blank: false,
+          desc: 'The content of a snippet. Deprecated. Use `files` instead.'
+        optional :description, type: String, desc: 'Description of the snippet.'
+        optional :file_name, type: String, desc: 'The name of a snippet file. Deprecated. Use `files` instead.'
+        optional :title, type: String, allow_blank: false, desc: 'Title of the snippet.'
         optional :visibility, type: String,
           values: Gitlab::VisibilityLevel.string_values,
-          desc: 'The visibility of the snippet'
+          desc: 'Visibility level for the snippet. On GitLab.com, the `internal` value is not available.'
 
         use :update_file_params
         use :minimum_update_params
@@ -229,7 +230,7 @@ module API
 
       desc 'Delete snippet' do
         detail 'Deletes a specified snippet.'
-        success Entities::PersonalSnippet
+        success code: 204, message: 'Snippet was deleted'
         failure [
           { code: 400, message: 'Validation error' },
           { code: 404, message: 'Not found' }
@@ -237,7 +238,7 @@ module API
         tags %w[snippets]
       end
       params do
-        requires :id, type: Integer, desc: 'The ID of a snippet'
+        requires :id, type: Integer, desc: 'ID of the snippet.'
       end
       route_setting :authorization, permissions: :delete_snippet, boundary_type: :user
       delete ':id' do
@@ -246,16 +247,14 @@ module API
         snippet = snippets_for_current_user.find_by_id(params.delete(:id))
         break not_found!('Snippet') unless snippet
 
-        authorize! :admin_snippet, snippet
+        authorize! :delete_snippet, snippet
 
         destroy_conditionally!(snippet) do |snippet|
           service = ::Snippets::DestroyService.new(current_user, snippet)
           response = service.execute
           http_status = Helpers::Snippets::HttpResponseMap.status_for(response.reason)
 
-          if response.error?
-            render_api_error!({ error: response.message }, http_status)
-          end
+          render_api_error!({ error: response.message }, http_status) if response.error?
         end
       end
 
@@ -264,10 +263,11 @@ module API
         failure [
           { code: 404, message: 'Not found' }
         ]
+        success code: 200
         tags %w[snippets]
       end
       params do
-        requires :id, type: Integer, desc: 'The ID of a snippet'
+        requires :id, type: Integer, desc: 'ID of the snippet.'
       end
       route_setting :authorization, permissions: :read_snippet, boundary_type: :user
       get ":id/raw" do
@@ -282,6 +282,7 @@ module API
         failure [
           { code: 404, message: 'Not found' }
         ]
+        success code: 200
         tags %w[snippets]
       end
       params do
@@ -299,7 +300,7 @@ module API
       end
 
       desc 'Retrieve user agent details for a snippet' do
-        detail 'Retrieves user agent details for a specified snippet.'
+        detail 'Retrieves user agent details for a specified snippet. Available only for administrators.'
         success Entities::UserAgentDetail
         failure [
           { code: 404, message: 'Not found' }
@@ -307,9 +308,10 @@ module API
         tags %w[snippets]
       end
       params do
-        requires :id, type: Integer, desc: 'The ID of a snippet'
+        requires :id, type: Integer, desc: 'ID of the snippet.'
       end
-      route_setting :authorization, permissions: :read_snippet_user_agent_detail, boundary_type: :instance
+      route_setting :authorization, permissions: :read_snippet_user_agent_detail, boundary_type: :instance,
+        assignable_when: [:admin]
       get ":id/user_agent_detail" do
         authenticated_as_admin!
 

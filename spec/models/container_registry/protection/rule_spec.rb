@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe ContainerRegistry::Protection::Rule, type: :model, feature_category: :container_registry do
+RSpec.describe ContainerRegistry::Protection::Rule, feature_category: :container_registry do
   using RSpec::Parameterized::TableSyntax
 
   it_behaves_like 'having unique enum values'
@@ -12,7 +12,7 @@ RSpec.describe ContainerRegistry::Protection::Rule, type: :model, feature_catego
   end
 
   describe 'enums' do
-    it do
+    it 'defines minimum_access_level_for_push with maintainer, owner, and admin values' do
       is_expected.to(
         define_enum_for(:minimum_access_level_for_push)
           .with_values(
@@ -24,7 +24,7 @@ RSpec.describe ContainerRegistry::Protection::Rule, type: :model, feature_catego
       )
     end
 
-    it do
+    it 'defines minimum_access_level_for_delete with maintainer, owner, and admin values' do
       is_expected.to(
         define_enum_for(:minimum_access_level_for_delete)
         .with_values(
@@ -233,7 +233,7 @@ RSpec.describe ContainerRegistry::Protection::Rule, type: :model, feature_catego
         create(:container_registry_protection_rule, project: project, repository_path_pattern: "#{repository_path}*")
       end
 
-      it do
+      it 'returns every matching rule' do
         is_expected.to contain_exactly(container_registry_protection_rule_second_match,
           container_registry_protection_rule)
       end

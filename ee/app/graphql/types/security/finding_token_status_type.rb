@@ -8,6 +8,8 @@ module Types
 
       authorize :read_finding_token_status
 
+      authorize_granular_token parent_authorizes: :update_finding_token_status
+
       field :id, GraphQL::Types::ID, null: false,
         description: 'ID of the finding token status.'
 

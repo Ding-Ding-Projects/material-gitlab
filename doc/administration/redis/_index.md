@@ -1,7 +1,7 @@
 ---
-stage: Tenant Scale
-group: Tenant Services
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Async
+group: Async
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Configuring Redis for scaling
 description: Configure Redis for scaling.
 ---
@@ -85,3 +85,10 @@ This setup is for when you have installed the
 to use the bundled Redis, so you can use the package with only the Redis service enabled.
 
 For more information, see [Standalone Redis using the Linux package](standalone.md).
+
+## Authenticate to Redis with a rotating token
+
+If you have a Linux package or Helm chart installation, you can authenticate to a managed
+Redis service with a short-lived, rotating token instead of a static password.
+
+For more information, see [Authenticate to Redis with a rotating token](credentials-provider.md).

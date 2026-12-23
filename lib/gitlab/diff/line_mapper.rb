@@ -52,6 +52,10 @@ module Gitlab
         diff_from_line = diff_line.public_send(from) # rubocop:disable GitlabSecurity/PublicSend
         diff_to_line = diff_line.public_send(to) # rubocop:disable GitlabSecurity/PublicSend
 
+        # The last diff line can lack a `from` number (an added line when mapping
+        # old lines), so a line past the end of the file has no mapped line number.
+        return unless diff_from_line
+
         # If the line was removed, there is no mapped line number.
         return unless diff_to_line
 

@@ -26,6 +26,49 @@ RSpec.describe Gitlab::Current::Organization, feature_category: :organization do
   let_it_be(:params_with_invalid_org_path) { { organization_path: 'not_found' } }
   let_it_be(:params_with_invalid_groups_id) { { controller: 'groups', id: 'not_found' } }
   let_it_be(:params_with_invalid_group_id) { { group_id: 'not_found' } }
+  let_it_be(:snippet_organization) { create(:organization) }
+  let_it_be(:personal_snippet) { create(:personal_snippet, organization: snippet_organization) }
+  let_it_be(:project_snippet) { create(:project_snippet, project: create(:project, group: group)) }
+  let_it_be(:group_redirect_route) { create(:redirect_route, source: group, path: 'previous-group-path') }
+
+  let_it_be(:params_with_repository_path) { { repository_path: "#{group.full_path}/sub/project.git" } }
+  let_it_be(:params_with_upcased_repository_path) { { repository_path: "#{group.full_path.upcase}/sub/project.git" } }
+  let_it_be(:params_with_redirected_repository_path) { { repository_path: 'previous-group-path/sub/project.git' } }
+  let_it_be(:params_with_wiki_repository_path) { { repository_path: "#{group.full_path}.wiki.git" } }
+  let_it_be(:prefixed_group) do
+    create(:group, organization: organization).tap do |group|
+      group.route.update_column(:path, "o/#{organization.path}/#{group.path}")
+    end
+  end
+
+  let_it_be(:params_with_prefixed_repository_path) do
+    { repository_path: "o/#{organization.path}/#{prefixed_group.path}/sub/project.git" }
+  end
+
+  let_it_be(:params_with_prefixed_wiki_repository_path) do
+    { repository_path: "o/#{organization.path}/#{prefixed_group.path}.wiki.git" }
+  end
+
+  let_it_be(:params_with_invalid_repository_path) { { repository_path: 'not_found/project.git' } }
+  let_it_be(:params_with_single_segment_repository_path) { { repository_path: 'project.git' } }
+  let_it_be(:params_with_snippet_repository_path) { { repository_path: "snippets/#{personal_snippet.id}.git" } }
+  let_it_be(:params_with_scoped_snippet_repository_path) do
+    { repository_path: "o/#{snippet_organization.path}/snippets/#{personal_snippet.id}.git" }
+  end
+
+  let_it_be(:params_with_missing_snippet_repository_path) do
+    { repository_path: "snippets/#{non_existing_record_id}.git" }
+  end
+
+  let_it_be(:params_with_snippet_id) { { snippet_id: personal_snippet.id } }
+  let_it_be(:params_with_project_snippet_id) { { snippet_id: project_snippet.id } }
+  let_it_be(:params_with_missing_snippet_id) { { snippet_id: non_existing_record_id } }
+  let_it_be(:params_with_snippet_query_id) { { controller: 'snippets', id: personal_snippet.id.to_s } }
+
+  let_it_be(:params_with_org_path_and_repository_path) do
+    { organization_path: other_organization.path, repository_path: "#{group.full_path}/sub/project.git" }
+  end
+
   let_it_be(:empty_params) { {} }
   let_it_be(:rack_env_with_valid_org) { { 'HTTP_X_GITLAB_ORGANIZATION_ID' => header_organization.id.to_s } }
   let_it_be(:rack_env_with_invalid_org) { { 'HTTP_X_GITLAB_ORGANIZATION_ID' => non_existing_record_id.to_s } }
@@ -47,32 +90,44 @@ RSpec.describe Gitlab::Current::Organization, feature_category: :organization do
       ref(:params_with_group_id)          | ref(:rack_env_with_valid_org)   | ref(:user) | ref(:organization)         | false
       ref(:params_with_groups_id)         | ref(:rack_env_with_valid_org)   | ref(:user) | ref(:organization)         | false
       ref(:params_with_org_path)          | ref(:rack_env_with_valid_org)   | ref(:user) | ref(:other_organization)   | false
+      ref(:params_with_namespace_id)      | ref(:rack_env_with_invalid_org) | ref(:user) | ref(:organization)         | false
 
       # Invalid params fall back to headers, then session, then user, then default
       ref(:params_with_invalid_namespace) | ref(:rack_env_with_valid_org)   | ref(:user) | ref(:header_organization)  | false
       ref(:params_with_invalid_namespace) | ref(:empty_rack_env)            | ref(:user) | ref(:user_organization)    | false
-      ref(:params_with_invalid_namespace) | ref(:rack_env_with_invalid_org) | ref(:user) | ref(:user_organization)    | false
       ref(:params_with_invalid_namespace) | ref(:empty_rack_env)            | nil        | ref(:default_organization) | true
-      ref(:params_with_invalid_namespace) | ref(:rack_env_with_invalid_org) | nil        | ref(:default_organization) | true
 
       # Empty params follow same fallback chain
       ref(:empty_params)                  | ref(:rack_env_with_valid_org)   | ref(:user) | ref(:header_organization)  | false
       ref(:empty_params)                  | ref(:empty_rack_env)            | ref(:user) | ref(:user_organization)    | false
-      ref(:empty_params)                  | ref(:rack_env_with_invalid_org) | ref(:user) | ref(:user_organization)    | false
       ref(:empty_params)                  | ref(:empty_rack_env)            | nil        | ref(:default_organization) | true
       ref(:empty_params)                  | ref(:nil_rack_env)              | nil        | ref(:default_organization) | true
 
-      # Test header regex validation - invalid formats should fall back to user/default
-      ref(:empty_params)                  | ref(:rack_env_with_zero)        | ref(:user) | ref(:user_organization)    | false
-      ref(:empty_params)                  | ref(:rack_env_with_negative)    | ref(:user) | ref(:user_organization)    | false
-      ref(:empty_params)                  | ref(:rack_env_with_non_numeric) | ref(:user) | ref(:user_organization)    | false
-      ref(:empty_params)                  | ref(:rack_env_with_zero)        | nil        | ref(:default_organization) | true
+      # Git-over-HTTP repository_path resolves via its top-level namespace; /o/:organization_path wins over it
+      ref(:params_with_repository_path)                 | ref(:rack_env_with_valid_org)   | ref(:user) | ref(:organization)         | false
+      ref(:params_with_org_path_and_repository_path)    | ref(:empty_rack_env)            | nil        | ref(:other_organization)   | false
+      ref(:params_with_upcased_repository_path)         | ref(:empty_rack_env)            | nil        | ref(:organization)         | false
+      ref(:params_with_redirected_repository_path)      | ref(:empty_rack_env)            | nil        | ref(:organization)         | false
+      ref(:params_with_wiki_repository_path)            | ref(:empty_rack_env)            | nil        | ref(:organization)         | false
+      ref(:params_with_prefixed_repository_path)        | ref(:empty_rack_env)            | nil        | ref(:organization)         | false
+      ref(:params_with_prefixed_wiki_repository_path)   | ref(:empty_rack_env)            | nil        | ref(:organization)         | false
+      ref(:params_with_invalid_repository_path)         | ref(:empty_rack_env)            | ref(:user) | ref(:user_organization)    | false
+      ref(:params_with_invalid_repository_path)         | ref(:empty_rack_env)            | nil        | ref(:default_organization) | true
+      ref(:params_with_single_segment_repository_path)  | ref(:empty_rack_env)            | nil        | ref(:default_organization) | true
+      ref(:params_with_snippet_repository_path)         | ref(:empty_rack_env)            | nil        | ref(:snippet_organization) | false
+      ref(:params_with_scoped_snippet_repository_path)  | ref(:empty_rack_env)            | nil        | ref(:snippet_organization) | false
+      ref(:params_with_missing_snippet_repository_path) | ref(:empty_rack_env)            | nil        | ref(:default_organization) | true
+
+      # Snippet controllers pass :snippet_id for a personal snippet the user can read
+      ref(:params_with_snippet_id)                      | ref(:empty_rack_env)            | nil        | ref(:snippet_organization) | false
+      ref(:params_with_snippet_id)                      | ref(:empty_rack_env)            | ref(:user) | ref(:snippet_organization) | false
+      ref(:params_with_project_snippet_id)              | ref(:empty_rack_env)            | nil        | ref(:default_organization) | true
+      ref(:params_with_missing_snippet_id)              | ref(:empty_rack_env)            | nil        | ref(:default_organization) | true
+      ref(:params_with_snippet_query_id)                | ref(:empty_rack_env)            | nil        | ref(:default_organization) | true
 
       # Test other invalid parameter types to ensure consistent fallback behavior
       ref(:params_with_empty_namespace)   | ref(:empty_rack_env)            | nil        | ref(:default_organization) | true
       ref(:params_with_invalid_groups_id) | ref(:rack_env_with_valid_org)   | ref(:user) | ref(:header_organization)  | false
-      ref(:params_with_invalid_org_path)  | ref(:rack_env_with_invalid_org) | ref(:user) | ref(:user_organization)    | false
-      ref(:params_with_invalid_group_id)  | ref(:rack_env_with_invalid_org) | nil        | ref(:default_organization) | true
     end
     # rubocop:enable Layout/LineLength
 
@@ -85,6 +140,38 @@ RSpec.describe Gitlab::Current::Organization, feature_category: :organization do
         current_organization.organization
 
         expect(Gitlab::Organizations::FallbackOrganizationTracker.enabled?).to eq(enables_fallback)
+      end
+    end
+
+    context 'when the header names no organization and the path names none either' do
+      where(:params, :rack_env, :user_param) do
+        ref(:empty_params)                  | ref(:rack_env_with_invalid_org) | ref(:user)
+        ref(:empty_params)                  | ref(:rack_env_with_invalid_org) | nil
+        ref(:empty_params)                  | ref(:rack_env_with_zero)        | ref(:user)
+        ref(:empty_params)                  | ref(:rack_env_with_negative)    | ref(:user)
+        ref(:empty_params)                  | ref(:rack_env_with_non_numeric) | ref(:user)
+        ref(:params_with_invalid_namespace) | ref(:rack_env_with_invalid_org) | ref(:user)
+        ref(:params_with_invalid_org_path)  | ref(:rack_env_with_invalid_org) | ref(:user)
+        ref(:params_with_invalid_group_id)  | ref(:rack_env_with_invalid_org) | nil
+      end
+
+      with_them do
+        it 'raises instead of falling back to the user or default organization', :request_store do
+          expect { current_organization.organization }
+            .to raise_error(described_class::UnknownOrganizationError, /X-GitLab-Organization-ID/)
+
+          expect(Gitlab::Organizations::FallbackOrganizationTracker.enabled?).to be(false)
+        end
+      end
+    end
+
+    context 'when the header is blank' do
+      let(:params) { empty_params }
+      let(:rack_env) { { 'HTTP_X_GITLAB_ORGANIZATION_ID' => '' } }
+      let(:user_param) { user }
+
+      it 'falls back to the user organization' do
+        expect(current_organization.organization).to eq(user_organization)
       end
     end
 
@@ -102,6 +189,26 @@ RSpec.describe Gitlab::Current::Organization, feature_category: :organization do
       context 'when resolving from organization params' do
         let(:params) { params_with_org_path }
         let(:rack_env) { nil }
+        let(:user_param) { nil }
+
+        it 'uses only 1 query' do
+          expect { current_organization.organization }.to match_query_count(1)
+        end
+      end
+
+      context 'when resolving from repository params' do
+        let(:params) { params_with_repository_path }
+        let(:rack_env) { nil }
+        let(:user_param) { nil }
+
+        it 'uses only 1 query' do
+          expect { current_organization.organization }.to match_query_count(1)
+        end
+      end
+
+      context 'when resolving from the snippet params' do
+        let(:params) { params_with_snippet_id }
+        let(:rack_env) { empty_rack_env }
         let(:user_param) { nil }
 
         it 'uses only 1 query' do
@@ -170,16 +277,10 @@ RSpec.describe Gitlab::Current::Organization, feature_category: :organization do
         expect(proc_was_called).to be(false)
       end
 
-      it 'does not invoke the proc when headers resolve the organization' do
-        proc_was_called = false
-        user_param = -> {
-          proc_was_called = true
-          nil
-        }
+      it 'prefers the header organization over the proc result' do
+        resolver = described_class.new(params: empty_params, user: -> { user }, rack_env: rack_env_with_valid_org)
 
-        described_class.new(params: empty_params, user: user_param, rack_env: rack_env_with_valid_org).organization
-
-        expect(proc_was_called).to be(false)
+        expect(resolver.organization).to eq(header_organization)
       end
 
       it 'memoizes the proc result across multiple calls to organization' do
@@ -197,10 +298,109 @@ RSpec.describe Gitlab::Current::Organization, feature_category: :organization do
       end
     end
 
+    describe 'logging a header organization the user is not a member of' do
+      subject(:resolve) { described_class.new(params: params, user: user_param, rack_env: rack_env).organization }
+
+      let(:params) { empty_params }
+      let(:rack_env) { rack_env_with_valid_org }
+      let(:user_param) { user }
+
+      it 'logs the organization, user and URL without the query string' do
+        rack_env = Rack::MockRequest.env_for('https://gitlab.example.com/api/graphql?private_token=secret')
+          .merge(rack_env_with_valid_org)
+
+        expect(Gitlab::AppJsonLogger).to receive(:info).with(
+          Labkit::Fields::CLASS_NAME => described_class.name,
+          message: 'X-GitLab-Organization-ID names an organization the user is not a member of',
+          Labkit::Fields::GL_ORGANIZATION_ID => header_organization.id,
+          Labkit::Fields::GL_USER_ID => user.id,
+          Labkit::Fields::HTTP_URL => 'https://gitlab.example.com/api/graphql'
+        ).once
+
+        resolver = described_class.new(params: params, user: user_param, rack_env: rack_env)
+        2.times { expect(resolver.organization).to eq(header_organization) }
+      end
+
+      context 'when the user is a member of the header organization' do
+        let_it_be(:member) { create(:user) }
+
+        let(:user_param) { member }
+
+        before_all do
+          create(:organization_user, organization: header_organization, user: member)
+        end
+
+        it 'does not log' do
+          expect(Gitlab::AppJsonLogger).not_to receive(:info)
+
+          resolve
+        end
+      end
+
+      context 'when the header names the user home organization' do
+        let(:rack_env) { { 'HTTP_X_GITLAB_ORGANIZATION_ID' => user_organization.id.to_s } }
+
+        it 'does not log or check membership' do
+          expect(Gitlab::AppJsonLogger).not_to receive(:info)
+          expect(::Organizations::OrganizationUser).not_to receive(:member?)
+
+          resolve
+        end
+      end
+
+      context 'when the path resolves the organization' do
+        let(:params) { params_with_namespace_id }
+
+        it 'does not log' do
+          expect(Gitlab::AppJsonLogger).not_to receive(:info)
+
+          resolve
+        end
+      end
+
+      context 'without a user' do
+        let(:user_param) { nil }
+
+        it 'does not log' do
+          expect(Gitlab::AppJsonLogger).not_to receive(:info)
+
+          resolve
+        end
+      end
+
+      context 'when log_organization_header_without_membership is disabled' do
+        before do
+          stub_feature_flags(log_organization_header_without_membership: false)
+        end
+
+        it 'does not resolve the user, check membership, or log' do
+          user_param = -> { raise 'user resolved' }
+
+          expect(Gitlab::AppJsonLogger).not_to receive(:info)
+          expect(::Organizations::OrganizationUser).not_to receive(:member?)
+
+          resolver = described_class.new(params: params, user: user_param, rack_env: rack_env)
+          expect(resolver.organization).to eq(header_organization)
+        end
+      end
+
+      context 'when the actor is a deploy token' do
+        let_it_be(:deploy_token) { create(:deploy_token) }
+        let(:user_param) { deploy_token }
+
+        it 'does not log or check membership' do
+          expect(Gitlab::AppJsonLogger).not_to receive(:info)
+            .with(hash_including(message: /names an organization the user is not a member of/))
+          expect(::Organizations::OrganizationUser).not_to receive(:member?)
+
+          expect(resolve).to eq(header_organization)
+        end
+      end
+    end
+
     context 'when set_current_organization_from_session is disabled' do
       let(:params) { empty_params }
       let(:rack_env) { empty_rack_env }
-      let(:session_param) { session_with_org }
       let(:user_param) { user }
 
       before do
@@ -220,6 +420,8 @@ RSpec.describe Gitlab::Current::Organization, feature_category: :organization do
       ref(:params_with_namespace_id)      | ref(:rack_env_with_valid_org) | ref(:organization)
       ref(:params_with_org_path)          | ref(:rack_env_with_valid_org) | ref(:other_organization)
       ref(:params_with_invalid_namespace) | ref(:rack_env_with_valid_org) | ref(:header_organization)
+      ref(:params_with_repository_path)   | ref(:empty_rack_env)          | ref(:organization)
+      ref(:params_with_snippet_id)        | ref(:empty_rack_env)          | ref(:snippet_organization)
       ref(:empty_params)                  | ref(:rack_env_with_valid_org) | ref(:header_organization)
       ref(:empty_params)                  | ref(:empty_rack_env)          | nil
       ref(:empty_params)                  | ref(:nil_rack_env)            | nil

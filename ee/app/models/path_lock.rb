@@ -11,9 +11,33 @@ class PathLock < ApplicationRecord
 
   scope :for_paths, ->(paths) { where(path: paths) }
   scope :not_for_users, ->(user_ids) { where.not(user_id: user_ids) }
+  scope :related_to_path, ->(path) do
+    path = path.delete_suffix('/')
+    segments = path.split('/')
+    path_and_ancestors = Array.new(segments.size) { |i| segments[0..i].join('/') }
+
+    for_paths(path_and_ancestors).or(where(arel_table[:path].matches("#{sanitize_sql_like(path)}/%", nil, true)))
+  end
 
   def self.for_path(path)
     find_by(path: path)
+  end
+
+  # Directory locks also protect files beneath them.
+  def self.for_paths_and_ancestors(paths)
+    for_paths(paths.flat_map { |path| path_and_ancestors(path) }.uniq)
+  end
+
+  def self.path_and_ancestors(path)
+    segments = path.split("/")
+
+    tokens = []
+    begin
+      tokens << segments.join("/")
+      segments.pop
+    end until segments.empty?
+
+    tokens
   end
 
   def downstream?(path)

@@ -4,8 +4,8 @@ import CodeDropdownIdeItem from '~/repository/components/code_dropdown/code_drop
 import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_helper';
 import { OPEN_VSCODE_SSH } from '~/repository/components/code_dropdown/constants';
 
-jest.mock('~/behaviors/shortcuts/shortcuts_toggle', () => ({
-  shouldDisableShortcuts: () => false,
+jest.mock('~/behaviors/shortcuts/shortcuts_disabled', () => ({
+  keyboardShortcutsDisabled: () => false,
 }));
 
 describe('CodeDropdownIdeItem', () => {
@@ -44,6 +44,16 @@ describe('CodeDropdownIdeItem', () => {
     it('renders correct number of buttons in a button group', () => {
       expect(findButtonGroup().exists()).toBe(true);
       expect(findAllGlButtons()).toHaveLength(2);
+    });
+
+    it('renders a list item that is not itself a tab stop', () => {
+      expect(findDropdownItems()).toHaveLength(0);
+      expect(wrapper.element.tagName).toBe('LI');
+      expect(wrapper.attributes('tabindex')).toBeUndefined();
+    });
+
+    it('names the button group after the IDE', () => {
+      expect(findButtonGroup().attributes('aria-label')).toBe('Test Group');
     });
 
     it('sets correct button properties', () => {

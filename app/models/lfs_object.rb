@@ -3,7 +3,6 @@
 class LfsObject < ApplicationRecord
   include AfterCommitQueue
   include Checksummable
-  include EachBatch
   include FileStoreMounter
   include ObjectStorable
 
@@ -66,7 +65,7 @@ class LfsObject < ApplicationRecord
   end
 
   def self.calculate_oid(path)
-    self.sha256_hexdigest(path)
+    sha256_hexdigest(path)
   end
 end
 

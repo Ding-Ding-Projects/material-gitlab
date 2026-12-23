@@ -8,7 +8,7 @@ RSpec.describe Gitlab::BackgroundMigration::DeduplicatePipelineIids, feature_cat
   let(:namespaces_table) { table(:namespaces, database: :main) }
   let(:projects_table) { table(:projects, database: :main) }
   let(:internal_ids_table) { table(:internal_ids, database: :main) }
-  let(:pipelines_table) { ci_partitioned_table(:p_ci_pipelines) }
+  let!(:pipelines_table) { ci_partitioned_table(:p_ci_pipelines) }
   let(:pipeline_iids_table) { table(:p_ci_pipeline_iids, database: :ci) }
 
   let(:usage_value) { described_class::CI_PIPELINES_USAGE }

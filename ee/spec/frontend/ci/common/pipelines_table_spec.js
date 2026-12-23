@@ -1,7 +1,5 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
-// fixture located in spec/frontend/fixtures/pipelines.rb
-import fixture from 'test_fixtures/pipelines/pipelines.json';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import { stubComponent } from 'helpers/stub_component';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
@@ -10,9 +8,15 @@ import PipelineMiniGraph from '~/ci/pipeline_mini_graph/pipeline_mini_graph.vue'
 import PipelinesTable from '~/ci/common/pipelines_table.vue';
 import { PIPELINE_ID_KEY } from '~/ci/constants';
 import DuoWorkflowAction from 'ee/ai/shared/widgets/duo_workflow_action.vue';
+import getFixPipelineWorkflowsQuery from 'ee/ai/graphql/get_fix_pipeline_workflows.query.graphql';
 import { AGENT_PRIVILEGES } from '~/duo_agent_platform/constants';
+import { mockBranchPipeline } from 'jest/ci/pipelines_page/mock_data';
 
 Vue.use(VueApollo);
+
+const noFixPipelineSessionsHandler = jest.fn().mockResolvedValue({
+  data: { project: { id: 'gid://gitlab/Project/1', duoWorkflowWorkflows: { edges: [] } } },
+});
 
 describe('EE - Pipelines Table', () => {
   let wrapper;
@@ -23,15 +27,12 @@ describe('EE - Pipelines Table', () => {
     mergeRequestPath: null,
   };
 
-  const { pipelines } = fixture;
-  const [firstPipeline] = pipelines;
-
   const defaultProps = {
-    pipelines,
+    pipelines: [mockBranchPipeline],
     pipelineIdType: PIPELINE_ID_KEY,
   };
 
-  const createComponent = ({ props = {}, provide = {}, stubs = {} } = {}) => {
+  const createComponent = ({ props = {}, provide = {} } = {}) => {
     wrapper = mountExtended(PipelinesTable, {
       propsData: {
         ...defaultProps,
@@ -46,9 +47,10 @@ describe('EE - Pipelines Table', () => {
         PipelineMiniGraph: stubComponent(PipelineMiniGraph),
         PipelineFailedJobsWidget: stubComponent(PipelineFailedJobsWidget),
         DuoWorkflowAction: true,
-        ...stubs,
       },
-      apolloProvider: createMockApollo(),
+      apolloProvider: createMockApollo([
+        [getFixPipelineWorkflowsQuery, noFixPipelineSessionsHandler],
+      ]),
     });
   };
 
@@ -56,128 +58,78 @@ describe('EE - Pipelines Table', () => {
 
   describe('Duo Workflow Action', () => {
     const failedPipelineWithMR = {
-      ...firstPipeline,
+      ...mockBranchPipeline,
       path: '/project/-/pipelines/123',
       latest: true,
-      details: {
-        ...firstPipeline.details,
-        status: {
-          ...firstPipeline.details.status,
-          group: 'failed',
-        },
-      },
-      merge_request: {
-        path: '/project/-/merge_requests/123',
-        source_branch: 'feature-branch',
+      detailedStatus: { ...mockBranchPipeline.detailedStatus, name: 'FAILED' },
+      mergeRequest: {
+        webPath: '/project/-/merge_requests/123',
+        sourceBranch: 'feature-branch',
       },
       source: 'merge_request_event',
     };
 
     const failedPipelineWithMRPushSource = {
-      ...firstPipeline,
+      ...mockBranchPipeline,
       path: '/project/-/pipelines/124',
       latest: true,
-      details: {
-        ...firstPipeline.details,
-        status: {
-          ...firstPipeline.details.status,
-          group: 'failed',
-        },
-      },
+      detailedStatus: { ...mockBranchPipeline.detailedStatus, name: 'FAILED' },
       source: 'push',
-      ref: {
-        name: 'master',
-      },
+      ref: 'master',
     };
 
     const failedPipelineWithBothMRAndRef = {
-      ...firstPipeline,
+      ...mockBranchPipeline,
       path: '/project/-/pipelines/125',
       latest: true,
-      details: {
-        ...firstPipeline.details,
-        status: {
-          ...firstPipeline.details.status,
-          group: 'failed',
-        },
-      },
-      merge_request: {
-        path: '/project/-/merge_requests/125',
-        source_branch: 'feature-branch',
+      detailedStatus: { ...mockBranchPipeline.detailedStatus, name: 'FAILED' },
+      mergeRequest: {
+        webPath: '/project/-/merge_requests/125',
+        sourceBranch: 'feature-branch',
       },
       source: 'push',
-      ref: {
-        name: 'master',
-      },
+      ref: 'master',
     };
 
     const failedPipelineWithoutMR = {
-      ...firstPipeline,
+      ...mockBranchPipeline,
       path: '/project/-/pipelines/456',
       latest: true,
-      details: {
-        ...firstPipeline.details,
-        status: {
-          ...firstPipeline.details.status,
-          group: 'failed',
-        },
-      },
+      detailedStatus: { ...mockBranchPipeline.detailedStatus, name: 'FAILED' },
     };
 
     const failedPipelineWithMRNoSourceBranch = {
-      ...firstPipeline,
+      ...mockBranchPipeline,
       path: '/project/-/pipelines/126',
       latest: true,
-      details: {
-        ...firstPipeline.details,
-        status: {
-          ...firstPipeline.details.status,
-          group: 'failed',
-        },
-      },
-      merge_request: {
-        path: '/project/-/merge_requests/126',
+      detailedStatus: { ...mockBranchPipeline.detailedStatus, name: 'FAILED' },
+      mergeRequest: {
+        webPath: '/project/-/merge_requests/126',
       },
       source: 'merge_train',
-      ref: {
-        name: 'main',
-      },
+      ref: 'main',
     };
 
     const failedExternalPipeline = {
-      ...firstPipeline,
+      ...mockBranchPipeline,
       path: '/project/-/pipelines/300',
       latest: true,
-      details: {
-        ...firstPipeline.details,
-        status: {
-          ...firstPipeline.details.status,
-          group: 'failed',
-        },
-      },
-      merge_request: {
-        path: '/project/-/merge_requests/300',
-        source_branch: 'feature-branch',
+      detailedStatus: { ...mockBranchPipeline.detailedStatus, name: 'FAILED' },
+      mergeRequest: {
+        webPath: '/project/-/merge_requests/300',
+        sourceBranch: 'feature-branch',
       },
       source: 'external',
-      ref: {
-        name: 'master',
-      },
+      ref: 'master',
     };
 
     const successfulPipelineWithMR = {
-      ...firstPipeline,
+      ...mockBranchPipeline,
       path: '/project/-/pipelines/789',
       latest: true,
-      details: {
-        ...firstPipeline.details,
-        status: {
-          ...firstPipeline.details.status,
-          group: 'success',
-        },
-      },
-      merge_request: {
-        path: '/project/-/merge_requests/456',
+      detailedStatus: { ...mockBranchPipeline.detailedStatus, name: 'SUCCESS' },
+      mergeRequest: {
+        webPath: '/project/-/merge_requests/456',
       },
     };
 
@@ -223,7 +175,7 @@ describe('EE - Pipelines Table', () => {
 
         it('passes correct props to DuoWorkflowAction with source branch from merge request', () => {
           expect(findDuoWorkflowAction().props()).toMatchObject({
-            projectPath: 'frontend-fixtures/pipelines-project',
+            projectPath: 'root/ci-project',
             goal: 'https://gitlab.com/project/-/pipelines/123',
             hoverMessage: 'Fix pipeline with Duo',
             workflowDefinition: 'fix_pipeline/v1',
@@ -266,7 +218,7 @@ describe('EE - Pipelines Table', () => {
 
         it('passes correct props to DuoWorkflowAction with ref name', () => {
           expect(findDuoWorkflowAction().props()).toMatchObject({
-            projectPath: 'frontend-fixtures/pipelines-project',
+            projectPath: 'root/ci-project',
             goal: 'https://gitlab.com/project/-/pipelines/124',
             hoverMessage: 'Fix pipeline with Duo',
             workflowDefinition: 'fix_pipeline/v1',
@@ -308,7 +260,7 @@ describe('EE - Pipelines Table', () => {
         });
 
         it('prioritizes merge request source branch over ref name', () => {
-          const sourceBranch = failedPipelineWithBothMRAndRef.merge_request.source_branch;
+          const { sourceBranch } = failedPipelineWithBothMRAndRef.mergeRequest;
           expect(findDuoWorkflowAction().props()).toMatchObject({
             sourceBranch: 'feature-branch',
             additionalContext: [
@@ -344,7 +296,7 @@ describe('EE - Pipelines Table', () => {
           expect(findDuoWorkflowAction().exists()).toBe(true);
         });
 
-        it('uses ref name when merge request has no source branch', () => {
+        it('uses the ref name as the source branch', () => {
           expect(findDuoWorkflowAction().props()).toMatchObject({
             sourceBranch: 'main',
             additionalContext: [
@@ -392,14 +344,12 @@ describe('EE - Pipelines Table', () => {
       });
     });
 
-    describe('when merge_request property is null but has ref', () => {
+    describe('when mergeRequest is null but has ref', () => {
       it('renders DuoWorkflowAction component using ref name', () => {
         const failedPipelineWithNullMRButRef = {
           ...failedPipelineWithoutMR,
-          merge_request: null,
-          ref: {
-            name: 'develop',
-          },
+          mergeRequest: null,
+          ref: 'develop',
         };
 
         createComponent({
@@ -429,20 +379,60 @@ describe('EE - Pipelines Table', () => {
       });
     });
 
+    describe('when the failed pipeline has no path', () => {
+      beforeEach(() => {
+        createComponent({
+          props: { pipelines: [{ ...failedPipelineWithMR, path: null }] },
+          provide: {
+            mergeRequestPath: 'https://gitlab.com/project/-/merge_requests/123',
+          },
+        });
+      });
+
+      it('does not render DuoWorkflowAction component', () => {
+        expect(findDuoWorkflowAction().exists()).toBe(false);
+      });
+    });
+
     describe('pipeline path and additional context handling', () => {
       const mergeRequestPath = 'https://gitlab.com/project/-/merge_requests/123';
 
-      it('correctly constructs pipeline URL when gon.gitlab_url is set', () => {
-        createComponent({
-          props: { pipelines: [failedPipelineWithMR] },
-          provide: {
-            mergeRequestPath,
-          },
+      describe('when gon.gitlab_url is set', () => {
+        beforeEach(() => {
+          createComponent({
+            props: { pipelines: [failedPipelineWithMR] },
+            provide: {
+              mergeRequestPath,
+            },
+          });
         });
 
-        expect(findDuoWorkflowAction().props('goal')).toBe(
-          'https://gitlab.com/project/-/pipelines/123',
-        );
+        it('correctly constructs pipeline URL', () => {
+          expect(findDuoWorkflowAction().props('goal')).toBe(
+            'https://gitlab.com/project/-/pipelines/123',
+          );
+        });
+      });
+
+      describe('when gon.gitlab_url includes the relative URL root', () => {
+        beforeEach(() => {
+          window.gon = { gitlab_url: 'https://gitlab.com/git' };
+
+          createComponent({
+            props: {
+              pipelines: [{ ...failedPipelineWithMR, path: '/git/project/-/pipelines/123' }],
+            },
+            provide: {
+              mergeRequestPath,
+            },
+          });
+        });
+
+        it('does not duplicate the relative URL root', () => {
+          expect(findDuoWorkflowAction().props('goal')).toBe(
+            'https://gitlab.com/git/project/-/pipelines/123',
+          );
+        });
       });
 
       it('includes injected merge request URL in additional context', () => {
@@ -471,42 +461,50 @@ describe('EE - Pipelines Table', () => {
     });
 
     describe('multiple pipelines', () => {
-      it('renders DuoWorkflowAction for failed pipelines with any valid source branch when mergeRequestPath is provided', () => {
-        createComponent({
-          props: {
-            pipelines: [
-              failedPipelineWithMR,
-              failedPipelineWithMRPushSource,
-              failedPipelineWithBothMRAndRef,
-              successfulPipelineWithMR,
-              failedPipelineWithoutMR,
-              failedPipelineWithMRNoSourceBranch,
-            ],
-          },
-          provide: {
-            mergeRequestPath: 'https://gitlab.com/project/-/merge_requests/123',
-          },
+      describe('when mergeRequestPath is provided', () => {
+        beforeEach(() => {
+          createComponent({
+            props: {
+              pipelines: [
+                failedPipelineWithMR,
+                failedPipelineWithMRPushSource,
+                failedPipelineWithBothMRAndRef,
+                successfulPipelineWithMR,
+                failedPipelineWithoutMR,
+                failedPipelineWithMRNoSourceBranch,
+              ],
+            },
+            provide: {
+              mergeRequestPath: 'https://gitlab.com/project/-/merge_requests/123',
+            },
+          });
         });
 
-        expect(wrapper.findAllComponents(DuoWorkflowAction)).toHaveLength(5);
+        it('renders DuoWorkflowAction for failed pipelines with any valid source branch', () => {
+          expect(wrapper.findAllComponents(DuoWorkflowAction)).toHaveLength(5);
+        });
       });
 
-      it('renders no DuoWorkflowAction components when mergeRequestPath is not provided', () => {
-        createComponent({
-          props: {
-            pipelines: [
-              failedPipelineWithMR,
-              failedPipelineWithMRPushSource,
-              failedPipelineWithBothMRAndRef,
-              failedPipelineWithoutMR,
-            ],
-          },
-          provide: {
-            mergeRequestPath: null,
-          },
+      describe('when mergeRequestPath is not provided', () => {
+        beforeEach(() => {
+          createComponent({
+            props: {
+              pipelines: [
+                failedPipelineWithMR,
+                failedPipelineWithMRPushSource,
+                failedPipelineWithBothMRAndRef,
+                failedPipelineWithoutMR,
+              ],
+            },
+            provide: {
+              mergeRequestPath: null,
+            },
+          });
         });
 
-        expect(wrapper.findAllComponents(DuoWorkflowAction)).toHaveLength(0);
+        it('renders no DuoWorkflowAction components', () => {
+          expect(wrapper.findAllComponents(DuoWorkflowAction)).toHaveLength(0);
+        });
       });
     });
 

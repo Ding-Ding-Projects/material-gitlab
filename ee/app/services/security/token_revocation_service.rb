@@ -2,7 +2,17 @@
 
 module Security
   # https://docs.gitlab.com/ee/development/sec/token_revocation_api.html#get-v1revocable_token_types
-  GLPAT_KEY_TYPE = 'gitleaks_rule_id_gitlab_personal_access_token'
+  GLPAT_RULE_IDS = %w[
+    gitlab_personal_access_token
+    gitlab_personal_access_token_routable
+    gitlab_personal_access_token_routable_versioned
+  ].freeze
+
+  # A GSS finding carries both identifier types, so one rule can reach us under either prefix.
+  GLPAT_KEY_TYPES = [
+    ::Security::SecretDetection::RuleIdentifiers::GITLEAKS_TYPE,
+    ::Security::SecretDetection::RuleIdentifiers::GSS_TYPE
+  ].product(GLPAT_RULE_IDS).map { |identifier_type, rule_id| "#{identifier_type}_#{rule_id}" }.freeze
 
   # Service for alerting revocation service of leaked security tokens
   #
@@ -23,7 +33,7 @@ module Security
     end
 
     def execute
-      glpats, @revocable_keys = @revocable_keys.partition { |key| key[:type] == GLPAT_KEY_TYPE }
+      glpats, @revocable_keys = @revocable_keys.partition { |key| GLPAT_KEY_TYPES.include?(key[:type]) }
 
       revoke_glpats(glpats)
 
@@ -75,11 +85,11 @@ module Security
       ).execute
 
       if result[:status] == :error
-        log_unable_to_revoke_token(key_type: GLPAT_KEY_TYPE, reason: ERROR)
+        log_unable_to_revoke_token(key_type: token[:type], reason: ERROR)
         raise RevocationFailedError, result[:message]
       end
 
-      log_token_revocation(key_type: GLPAT_KEY_TYPE)
+      log_token_revocation(key_type: token[:type])
 
       return unless token[:vulnerability].present?
 

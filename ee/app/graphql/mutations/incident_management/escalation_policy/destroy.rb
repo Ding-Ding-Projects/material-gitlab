@@ -6,6 +6,8 @@ module Mutations
       class Destroy < Base
         graphql_name 'EscalationPolicyDestroy'
 
+        authorize :delete_escalation_policy
+
         authorize_granular_token permissions: :delete_escalation_policy,
           boundary_argument: :id, boundary: :project, boundary_type: :project
 

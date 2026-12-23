@@ -129,7 +129,8 @@ RSpec.describe ::Ai::ModelSelection::Namespace::UpdateService,
                       additional_properties: {
                         label: offered_model_ref,
                         property: feature_setting.feature,
-                        selection_scope_gid: group.to_global_id.to_s
+                        selection_scope_gid: group.to_global_id.to_s,
+                        organization_id: group.organization_id
                       }
                     )
                     .and increment_usage_metrics('counts.count_total_update_model_selection_feature_weekly')
@@ -139,6 +140,60 @@ RSpec.describe ::Ai::ModelSelection::Namespace::UpdateService,
             expect(Gitlab::Audit::Auditor).to receive(:audit).with(audit_event).and_call_original
 
             service.execute
+          end
+        end
+      end
+
+      context 'when a fetched catalog is given' do
+        let(:catalog) do
+          ::Ai::ModelSelection::ModelDefinitions.new(ServiceResponse.success(payload: model_definitions))
+        end
+
+        subject(:service) { described_class.new(feature_setting, user, params, catalog: catalog) }
+
+        it 'uses the given catalog instead of fetching the model definitions' do
+          expect(::Ai::ModelSelection::ModelDefinitions).not_to receive(:fetch)
+
+          expect(service.execute).to be_success
+          expect(feature_setting.reload.offered_model_ref).to eq(offered_model_ref)
+        end
+      end
+
+      context 'when the selected model is unchanged' do
+        let(:feature_setting) do
+          create(:ai_namespace_feature_setting, feature: :code_generations, namespace: group,
+            offered_model_ref: offered_model_ref)
+        end
+
+        it 'returns the feature setting' do
+          response = service.execute
+
+          expect(response).to be_success
+          expect(response.payload).to eq(feature_setting)
+        end
+
+        it 'does not update the feature setting' do
+          expect { service.execute }.not_to change { feature_setting.reload.updated_at }
+        end
+
+        it 'does not audit or track an event' do
+          expect(Gitlab::Audit::Auditor).not_to receive(:audit)
+
+          expect { service.execute }.not_to trigger_internal_events('update_model_selection_feature')
+        end
+
+        context 'when both the stored and the requested model ref are blank' do
+          let(:offered_model_ref) { '' }
+          let(:feature_setting) do
+            create(:ai_namespace_feature_setting, feature: :code_generations, namespace: group,
+              offered_model_ref: nil, offered_model_name: nil)
+          end
+
+          it 'treats nil and empty string as the same selection' do
+            expect(Gitlab::Audit::Auditor).not_to receive(:audit)
+
+            expect(service.execute).to be_success
+            expect(feature_setting.reload.offered_model_ref).to be_nil
           end
         end
       end
@@ -155,6 +210,10 @@ RSpec.describe ::Ai::ModelSelection::Namespace::UpdateService,
           expect(response.message).to include(error_message)
         end
 
+        it 'does not set a reason' do
+          expect(service.execute.reason).to be_nil
+        end
+
         context 'with recorded events' do
           it 'does not record an audit event' do
             expect(Gitlab::Audit::Auditor).not_to receive(:audit)
@@ -164,6 +223,73 @@ RSpec.describe ::Ai::ModelSelection::Namespace::UpdateService,
 
           it 'does not track the event internally' do
             expect { service.execute }.not_to trigger_internal_events('update_model_selection_feature')
+          end
+        end
+      end
+
+      context 'when the selected model requires purchased credits' do
+        before do
+          allow_next_instance_of(::Ai::ModelSelection::CreditGate) do |gate|
+            allow(gate).to receive(:applies?).and_return(true)
+          end
+          allow_next_instance_of(::Gitlab::Ai::ModelSelection::ModelDefinitionResponseParser) do |parser|
+            allow(parser).to receive(:model_requires_paid_credits?).and_return(true)
+          end
+        end
+
+        it 'returns an error response with the model_requires_credits reason', :aggregate_failures do
+          response = service.execute
+
+          expect(response).to be_error
+          expect(response.reason).to eq(:model_requires_credits)
+          expect(response.message).to include("requires purchased GitLab Credits")
+        end
+      end
+
+      context 'when the selected model is namespace-gated' do
+        let(:offered_model_ref) { 'claude_mythos_5_1' }
+        let(:model_definitions) do
+          {
+            'models' => [
+              { 'name' => 'Claude Sonnet 3.5', 'identifier' => 'claude_sonnet_3_5' },
+              { 'name' => 'Mythos', 'identifier' => 'claude_mythos_5_1' }
+            ],
+            'unit_primitives' => [
+              {
+                'feature_setting' => 'code_generations',
+                'default_model' => 'claude_sonnet_3_5',
+                'selectable_models' => %w[claude_sonnet_3_5 claude_mythos_5_1],
+                'beta_models' => []
+              }
+            ]
+          }
+        end
+
+        context 'when the namespace is not eligible' do
+          before do
+            stub_feature_flags(mythos_restricted_namespace_model: false)
+          end
+
+          it 'returns an error response without persisting the change' do
+            response = service.execute
+
+            expect(response).to be_error
+            expect(response.message).to include('not available for this namespace')
+            expect(feature_setting.persisted?).to be(false)
+          end
+        end
+
+        context 'when the namespace is eligible' do
+          before do
+            stub_feature_flags(mythos_restricted_namespace_model: group)
+          end
+
+          it 'returns a success response with the feature setting' do
+            response = service.execute
+            feature_setting.reload
+
+            expect(response).to be_success
+            expect(feature_setting.offered_model_ref).to eq('claude_mythos_5_1')
           end
         end
       end

@@ -10,6 +10,8 @@ module Projects
       before_action :authorize_read_build!, only: [:test, :staging]
       before_action :authorize_read_issue!, only: [:issue, :production]
       before_action :authorize_read_merge_request!, only: [:code, :review]
+      before_action :check_project_value_stream_analytics_rate_limit!
+      before_action :validate_project_date_range
 
       feature_category :value_stream_management
       urgency :low

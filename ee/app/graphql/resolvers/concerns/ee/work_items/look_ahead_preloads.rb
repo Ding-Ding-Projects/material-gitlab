@@ -18,6 +18,7 @@ module EE
       override :widget_preloads
       def widget_preloads
         super.merge(
+          [:widgets, :escalation_policy] => { incident_management_issuable_escalation_status: :policy },
           [:widgets, :feature_flags] => { feature_flags: :project },
           [:widgets, :iteration] => { iteration: :group },
           [:widgets, :progress] => :progress,
@@ -26,7 +27,7 @@ module EE
           [:widgets, :verification_status] => { requirement: :recent_test_reports },
           [:widgets, :rolled_up_weight] => :weights_source,
           [:widgets, :rolled_up_completed_weight] => :weights_source,
-          [:widgets, :custom_fields, :custom_field_values] => custom_field_value_preloads
+          [:widgets, :custom_field_values] => custom_field_value_preloads
         )
       end
 
@@ -34,6 +35,9 @@ module EE
       def feature_preloads
         super.merge(
           [:features, :development, :feature_flags] => { feature_flags: :project },
+          [:features, :escalation_policy, :escalation_policy] => {
+            incident_management_issuable_escalation_status: :policy
+          },
           [:features, :iteration, :iteration] => { iteration: :group },
           [:features, :progress, :progress] => :progress,
           [:features, :status, :status] => { current_status: :custom_status },

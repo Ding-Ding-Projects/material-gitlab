@@ -26,6 +26,14 @@ RSpec.describe 'getting a tree in a project', feature_category: :source_code_man
     )
   end
 
+  def granular_token_for(*permissions)
+    assignables = permissions.map do |permission|
+      ::Authz::PermissionGroups::Assignable.for_permission(permission).min_by(&:name).name
+    end.uniq
+
+    create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(project), permissions: assignables)
+  end
+
   context 'when path does not exist' do
     let(:path) { "testing123" }
 
@@ -84,6 +92,24 @@ RSpec.describe 'getting a tree in a project', feature_category: :source_code_man
     end
   end
 
+  describe 'granular PAT authorization' do
+    let(:user) { current_user }
+    let(:boundary_object) { project }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      [:read_project, :read_code, :read_repository_tree] do
+      let(:fields) { %(tree(path: "#{path}", ref: "#{ref}") { trees { nodes { name path } } }) }
+      let(:skipped_data_path) { %i[project repository tree trees nodes name] }
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      [:read_project, :read_code, :read_repository_tree] do
+      let(:fields) { %(tree(path: "#{path}", ref: "#{ref}") { submodules { nodes { name path } } }) }
+      let(:skipped_data_path) { %i[project repository tree submodules nodes name] }
+    end
+  end
+
   context 'when the ref points to a gpg-signed commit with a user' do
     let_it_be(:name) { GpgHelpers::User1.names.first }
     let_it_be(:email) { GpgHelpers::User1.emails.first }
@@ -117,6 +143,32 @@ RSpec.describe 'getting a tree in a project', feature_category: :source_code_man
       expect(signature['gpgKeyUserEmail']).to eq(email)
       expect(signature['verificationStatus']).to eq('VERIFIED')
       expect(signature['project']['id']).to eq("gid://gitlab/Project/#{project.id}")
+    end
+
+    describe 'with a granular token' do
+      let(:user) { current_user }
+      let(:boundary_object) { project }
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+      let(:fields) do
+        %(tree(path: "#{path}", ref: "#{ref}") { lastCommit { signature { ... on GpgSignature { commitSha } } } })
+      end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL',
+        [:read_project, :read_code, :read_repository_tree, :read_commit_signature]
+
+      it_behaves_like 'denying a granular token that only authorizes the parent of a field',
+        [:read_project, :read_code, :read_repository_tree] do
+        let(:parent_data_path) { %i[project repository tree last_commit] }
+        let(:field_data_path) { %i[project repository tree last_commit signature] }
+      end
+
+      it 'returns the signature to a token that can read commit signatures' do
+        token = granular_token_for(:read_project, :read_code, :read_repository_tree, :read_commit_signature)
+
+        post_graphql(query, token: { personal_access_token: token })
+
+        expect(graphql_data_at(:project, :repository, :tree, :last_commit, :signature, :commit_sha)).to eq(ref)
+      end
     end
   end
 
@@ -164,6 +216,49 @@ RSpec.describe 'getting a tree in a project', feature_category: :source_code_man
       expect(certificate['subjectKeyIdentifier']).to eq(X509Helpers::User1.certificate_subject_key_identifier)
       expect(certificate['createdAt']).to be_present
       expect(certificate['updatedAt']).to be_present
+    end
+
+    describe 'with a granular token' do
+      let(:user) { current_user }
+      let(:boundary_object) { project }
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+      let(:signature_fields) { 'commitSha' }
+      let(:fields) do
+        %(tree(path: "#{path}", ref: "#{ref}") {
+          lastCommit { signature { ... on X509Signature { #{signature_fields} } } }
+        })
+      end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL',
+        [:read_project, :read_code, :read_repository_tree, :read_commit_signature]
+
+      it_behaves_like 'denying a granular token that only authorizes the parent of a field',
+        [:read_project, :read_code, :read_repository_tree] do
+        let(:parent_data_path) { %i[project repository tree last_commit] }
+        let(:field_data_path) { %i[project repository tree last_commit signature] }
+      end
+
+      it 'returns the signature to a token that can read commit signatures' do
+        token = granular_token_for(:read_project, :read_code, :read_repository_tree, :read_commit_signature)
+
+        post_graphql(query, token: { personal_access_token: token })
+
+        expect(graphql_data_at(:project, :repository, :tree, :last_commit, :signature, :commit_sha)).to eq(ref)
+      end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        [:read_project, :read_code, :read_repository_tree, :read_commit_signature] do
+        let(:signature_fields) { 'x509Certificate { serialNumber }' }
+        let(:skipped_data_path) { %i[project repository tree last_commit signature x509_certificate serial_number] }
+      end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        [:read_project, :read_code, :read_repository_tree, :read_commit_signature] do
+        let(:signature_fields) { 'x509Certificate { x509Issuer { subject } }' }
+        let(:skipped_data_path) do
+          %i[project repository tree last_commit signature x509_certificate x509_issuer subject]
+        end
+      end
     end
   end
 
@@ -214,6 +309,62 @@ RSpec.describe 'getting a tree in a project', feature_category: :source_code_man
       expect(signature['key']['createdAt']).to be_present
       expect(signature['key']['expiresAt']).to be_present
       expect(signature['key']['key']).to match(key.key)
+    end
+
+    describe 'with a granular token' do
+      let(:user) { current_user }
+      let(:boundary_object) { project }
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+      let(:fields) do
+        %(tree(path: "#{path}", ref: "#{ref}") { lastCommit { signature { ... on SshSignature { commitSha } } } })
+      end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL',
+        [:read_project, :read_code, :read_repository_tree, :read_commit_signature]
+
+      it_behaves_like 'denying a granular token that only authorizes the parent of a field',
+        [:read_project, :read_code, :read_repository_tree] do
+        let(:parent_data_path) { %i[project repository tree last_commit] }
+        let(:field_data_path) { %i[project repository tree last_commit signature] }
+      end
+
+      it 'returns the signature to a token that can read commit signatures' do
+        token = granular_token_for(:read_project, :read_code, :read_repository_tree, :read_commit_signature)
+
+        post_graphql(query, token: { personal_access_token: token })
+
+        expect(graphql_data_at(:project, :repository, :tree, :last_commit, :signature, :commit_sha)).to eq(commit.id)
+      end
+    end
+  end
+
+  context 'with the repository read rate limit', :clean_gitlab_redis_rate_limiting do
+    let_it_be(:other_user) { create(:user, developer_of: project) }
+
+    let(:fields) { %(tree(path: "#{path}", ref: "#{ref}") { trees { nodes { name } } }) }
+
+    before do
+      stub_application_setting(repository_read_request_limit: 1)
+      stub_feature_flags(enforce_repository_read_rate_limit: current_user)
+    end
+
+    it 'throttles the user the flag is enabled for after the limit', :aggregate_failures do
+      post_graphql(query, current_user: current_user)
+
+      expect_graphql_errors_to_be_empty
+
+      post_graphql(query, current_user: current_user)
+
+      expect_graphql_errors_to_include(Gitlab::ApplicationRateLimiter.throttled_error_message)
+    end
+
+    it 'does not throttle a user the flag is not enabled for', :aggregate_failures do
+      3.times do
+        post_graphql(query, current_user: other_user)
+
+        expect_graphql_errors_to_be_empty
+        expect(graphql_data_at(:project, :repository, :tree, :trees, :nodes)).to be_present
+      end
     end
   end
 

@@ -8,7 +8,7 @@ module Ai
           PREFIX_REGEX = /^(implementation|testImplementation)\(/ # Appears before each dependency
           START_DEPS_SECTION_REGEX = /^dependencies\s*{\s*/ # Identifies the dependencies section
           # Matches value of digits and periods between double or single quotes
-          VALID_VERSION_REGEX = /(?<quote>["'])(?<value>[\d+(\.)]*)\k<quote>/
+          VALID_VERSION_REGEX = /(?<quote>["'])(?<value>[\d+(.)]*)\k<quote>/
           QUOTED_VALUE_REGEX = /(?<quote>["'])(?<value>[^"']+)\k<quote>/ # Matches value between double or single quotes
           INLINE_COMMENT_REGEX = %r{\s+//.*$}
           STRING_INTERPOLATION_CHAR = '$'
@@ -52,7 +52,7 @@ module Ai
             libs = []
             in_deps_section = false
 
-            content.each_line do |line|
+            each_line_until_capped(libs) do |line|
               line.strip!
               line.gsub!(INLINE_COMMENT_REGEX, '')
 
@@ -77,8 +77,8 @@ module Ai
 
               if in_deps_section
                 if PREFIX_REGEX.match?(line)
-                  libs << parse_lib(line, names_to_be_interpolated,
-                    versions_to_be_interpolated)
+                  lib = parse_lib(line, names_to_be_interpolated, versions_to_be_interpolated)
+                  libs << lib if lib
                 end
 
                 break if line.rstrip == "}"
@@ -87,7 +87,7 @@ module Ai
               end
             end
 
-            libs.compact
+            libs
           end
 
           def parse_lib(line, names_to_be_interpolated, versions_to_be_interpolated)

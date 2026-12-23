@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe GitlabSchema.types['NugetMetadata'] do
+RSpec.describe GitlabSchema.types['NugetMetadata'], feature_category: :package_registry do
   it 'includes nuget metadatum fields' do
     expected_fields = %w[
       id license_url project_url icon_url

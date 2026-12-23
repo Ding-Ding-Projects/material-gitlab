@@ -1,7 +1,7 @@
 ---
 stage: AI Coding
 group: Code Review
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Use merge request reviews to discuss and improve code before it is merged into your project.
 title: 'Tutorial: Review a merge request'
 ---
@@ -131,7 +131,7 @@ more information, scan through the issue descriptions.
   you can gain some idea of what aspects of the proposed changes need your attention.
 
   In this example, both Thomas and Nick are reviewers. Thomas has not yet reviewed
-  ({{< icon name="dotted-circle" >}}) the merge request. Nick has reviewed and approved ({{< icon name="check-circle" >}}):
+  ({{< no >}}) the merge request. Nick has reviewed and approved ({{< yes >}}):
 
   ![The Reviewers section of a merge request, listing 2 reviewers](img/reviewer_list_v17_0.png)
 
@@ -159,7 +159,7 @@ expect before you begin to read changes line by line.
 
 When you first open the **Changes** page, focus on the broader details first:
 
-- **What files have changed**? Expand the file browser ({{< icon name="file-tree" >}}) to see
+- What files have changed? Expand the file browser ({{< icon name="file-tree" >}}) to see
   the list of changed files. Are you familiar with these files? What part of the
   codebase are these files in?
 

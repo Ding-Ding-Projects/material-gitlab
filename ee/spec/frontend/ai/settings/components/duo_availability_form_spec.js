@@ -100,12 +100,17 @@ describe('DuoAvailabilityForm', () => {
     });
   });
 
-  it('emits change event when radio button is selected', () => {
-    wrapper = createComponent({ props: { duoAvailability: AVAILABILITY_OPTIONS.ALWAYS_ON } });
-    findFormRadioButtons().at(0).vm.$emit('change');
-    expect(findFormRadioButtons().at(0).props('value')).toBe(AVAILABILITY_OPTIONS.ALWAYS_ON);
-    expect(wrapper.emitted('change')).toHaveLength(1);
-    expect(wrapper.emitted('change')[0]).toEqual([AVAILABILITY_OPTIONS.ALWAYS_ON]);
+  describe('when radio button is selected', () => {
+    beforeEach(() => {
+      wrapper = createComponent({ props: { duoAvailability: AVAILABILITY_OPTIONS.ALWAYS_ON } });
+    });
+
+    it('emits change event', () => {
+      findFormRadioButtons().at(0).vm.$emit('change');
+      expect(findFormRadioButtons().at(0).props('value')).toBe(AVAILABILITY_OPTIONS.ALWAYS_ON);
+      expect(wrapper.emitted('change')).toHaveLength(1);
+      expect(wrapper.emitted('change')[0]).toEqual([AVAILABILITY_OPTIONS.ALWAYS_ON]);
+    });
   });
 
   describe('when areDuoSettingsLocked is true', () => {
@@ -124,8 +129,10 @@ describe('DuoAvailabilityForm', () => {
       });
     });
 
-    it('shows CascadingLockIcon when duoAvailabilityCascadingSettings is provided', () => {
-      expect(findCascadingLockIcon().exists()).toBe(true);
+    describe('when duoAvailabilityCascadingSettings is provided', () => {
+      it('shows CascadingLockIcon', () => {
+        expect(findCascadingLockIcon().exists()).toBe(true);
+      });
     });
 
     it('passes correct props to CascadingLockIcon', () => {
@@ -136,22 +143,32 @@ describe('DuoAvailabilityForm', () => {
       });
     });
 
-    it('does not show CascadingLockIcon when duoAvailabilityCascadingSettings is empty', () => {
-      wrapper = createComponent({
-        provide: {
-          duoAvailabilityCascadingSettings: {},
-        },
+    describe('when duoAvailabilityCascadingSettings is empty', () => {
+      beforeEach(() => {
+        wrapper = createComponent({
+          provide: {
+            duoAvailabilityCascadingSettings: {},
+          },
+        });
       });
-      expect(findCascadingLockIcon().exists()).toBe(false);
+
+      it('does not show CascadingLockIcon', () => {
+        expect(findCascadingLockIcon().exists()).toBe(false);
+      });
     });
 
-    it('does not show CascadingLockIcon when duoAvailabilityCascadingSettings is null', () => {
-      wrapper = createComponent({
-        provide: {
-          duoAvailabilityCascadingSettings: null,
-        },
+    describe('when duoAvailabilityCascadingSettings is null', () => {
+      beforeEach(() => {
+        wrapper = createComponent({
+          provide: {
+            duoAvailabilityCascadingSettings: null,
+          },
+        });
       });
-      expect(findCascadingLockIcon().exists()).toBe(false);
+
+      it('does not show CascadingLockIcon', () => {
+        expect(findCascadingLockIcon().exists()).toBe(false);
+      });
     });
   });
 
@@ -185,8 +202,10 @@ describe('DuoAvailabilityForm', () => {
       );
     });
 
-    it('does not show CascadingLockIcon when only admin-locked', () => {
-      expect(findCascadingLockIcon().exists()).toBe(false);
+    describe('when only admin-locked', () => {
+      it('does not show CascadingLockIcon', () => {
+        expect(findCascadingLockIcon().exists()).toBe(false);
+      });
     });
   });
 

@@ -16,7 +16,7 @@ export default {
     GlTooltip,
   },
   mixins: [TestCaseGraphQL],
-  inject: ['projectFullPath', 'testCaseId', 'canEditTestCase'],
+  inject: ['canEditTestCase'],
   props: {
     sidebarExpanded: {
       type: Boolean,
@@ -67,7 +67,7 @@ export default {
     </div>
     <div v-else class="block todo">
       <gl-button
-        v-gl-tooltip:body.viewport.left
+        v-gl-tooltip.left
         :title="todoActionText"
         class="sidebar-collapsed-icon"
         category="tertiary"

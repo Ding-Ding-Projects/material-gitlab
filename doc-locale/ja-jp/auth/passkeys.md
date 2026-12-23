@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: パスキー
 description: パスキーを使用したパスワード不要の認証と2FA
 ---
@@ -56,7 +56,7 @@ description: パスキーを使用したパスワード不要の認証と2FA
 - WebAuthn標準をサポートするデバイスが必要です。
   - デスクトップブラウザ: Chrome、Firefox、Safari、Edge。
   - モバイルデバイス: iOS 16以降、およびAndroid 9以降で、生体認証またはデバイスPINがオンになっているもの。
-  - セキュリティキー: FIDO2またはWebAuthnをサポートするハードウェアセキュリティキー。
+  - セキュリティキー: FIDO2またはWebAuthnに対応したハードウェアセキュリティキー。
 - パスキーサインインは、[グループ](../user/group/saml_sso/_index.md#disable-password-and-passkey-authentication-for-enterprise-users)または[インスタンス](../administration/settings/sign_in_restrictions.md#password-and-passkey-authentication)で無効にされていないこと。
 
 パスキーを追加するには:

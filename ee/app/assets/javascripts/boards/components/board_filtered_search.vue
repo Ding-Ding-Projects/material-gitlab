@@ -21,7 +21,7 @@ export default {
       default: () => ({}),
     },
   },
-  emits: ['set-filters'],
+  emits: ['set-filters', 'submit-filters'],
   data() {
     return {
       filterParams: {},
@@ -47,11 +47,14 @@ export default {
     board: {
       deep: true,
       handler(_, oldVal) {
+        const switchedBoard = Boolean(oldVal.id);
+        let scopeApplied = false;
+
         // Ensure we're maintaining Swimlanes view
         const param = getParameterByName('group_by')
           ? `?group_by=${getParameterByName('group_by')}`
           : '';
-        if (oldVal.id) {
+        if (switchedBoard) {
           updateHistory({
             url: `${this.boardBaseUrl}/${getIdFromGraphQLId(this.board.id)}${param}`,
           });
@@ -69,9 +72,13 @@ export default {
             this.filterParams = {
               ...convertObjectPropsToCamelCase(rawFilterParams, {}),
             };
+            scopeApplied = true;
           }
         }
-        this.$refs.filteredSearch.updateTokens();
+
+        if (switchedBoard || scopeApplied) {
+          this.$refs.filteredSearch.updateTokens();
+        }
       },
     },
   },
@@ -84,5 +91,6 @@ export default {
     :ee-filters="filterParams"
     v-bind="{ ...$props, ...$attrs }"
     @set-filters="$emit('set-filters', $event)"
+    @submit-filters="$emit('submit-filters', $event)"
   />
 </template>

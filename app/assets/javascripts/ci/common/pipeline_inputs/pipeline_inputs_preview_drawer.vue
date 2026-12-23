@@ -45,7 +45,7 @@ export default {
     @close="onClose"
   >
     <template #title>
-      <h2 class="gl-my-0 gl-text-size-h2 gl-leading-24">
+      <h2 class="gl-heading-scale-500 gl-my-0">
         {{ s__('Pipelines|Preview your inputs') }}
       </h2>
     </template>

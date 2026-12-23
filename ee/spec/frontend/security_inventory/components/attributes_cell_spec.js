@@ -111,21 +111,25 @@ describe('AttributesCell', () => {
       },
     );
 
-    it('renders — with no attributes when canManageAttributes is false', () => {
-      createComponent(
-        {
-          item: {
-            ...mockProject,
-            securityAttributes: {
-              nodes: [],
+    describe('when canManageAttributes is false', () => {
+      beforeEach(() => {
+        createComponent(
+          {
+            item: {
+              ...mockProject,
+              securityAttributes: {
+                nodes: [],
+              },
             },
+            index: 0,
           },
-          index: 0,
-        },
-        { canManageAttributes: false },
-      );
+          { canManageAttributes: false },
+        );
+      });
 
-      expect(wrapper.text()).toBe('—');
+      it('renders — with no attributes', () => {
+        expect(wrapper.text()).toBe('—');
+      });
     });
   });
 

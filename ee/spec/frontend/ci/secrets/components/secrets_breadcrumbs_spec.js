@@ -46,18 +46,22 @@ describe('SecretsBreadcrumbs', () => {
     });
   };
 
-  it('should render only the root breadcrumb when on root route', () => {
-    createWrapper();
-    expect(findBreadcrumbs().props('items')).toStrictEqual([rootBreadcrumb]);
+  describe('when on root route', () => {
+    beforeEach(() => {
+      createWrapper();
+    });
+
+    it('should render only the root breadcrumb', () => {
+      expect(findBreadcrumbs().props('items')).toStrictEqual([rootBreadcrumb]);
+    });
   });
 
-  it.each`
+  describe.each`
     routeName             | route
     ${'New secret'}       | ${'/new'}
     ${'project_secret_1'} | ${'/project_secret_1/details'}
-  `(
-    'should render the root and $routeName breadcrumbs when on $route',
-    async ({ routeName, route }) => {
+  `('when on $route', ({ routeName, route }) => {
+    beforeEach(async () => {
       createWrapper({
         route: {
           name: 'new',
@@ -71,22 +75,23 @@ describe('SecretsBreadcrumbs', () => {
         },
       });
       await router.push(route);
+    });
 
+    it('should render the root and the route breadcrumbs', () => {
       expect(findBreadcrumbs().props('items')).toStrictEqual([
         rootBreadcrumb,
         expect.objectContaining({
           text: routeName,
         }),
       ]);
-    },
-  );
+    });
+  });
 
-  it.each`
+  describe.each`
     routeName | route
     ${'Edit'} | ${'/project_secret_1/edit'}
-  `(
-    'should render the root, secret details, and $routeName breadcrumbs when on $route',
-    async ({ routeName, route }) => {
+  `('when on $route', ({ routeName, route }) => {
+    beforeEach(async () => {
       createWrapper({
         route: {
           name: 'edit',
@@ -101,7 +106,9 @@ describe('SecretsBreadcrumbs', () => {
       });
 
       await router.push(route);
+    });
 
+    it('should render the root, secret details, and route breadcrumbs', () => {
       expect(findBreadcrumbs().props('items')).toStrictEqual([
         rootBreadcrumb,
         secretDetailsBreadcrumb,
@@ -110,8 +117,8 @@ describe('SecretsBreadcrumbs', () => {
           to: undefined,
         },
       ]);
-    },
-  );
+    });
+  });
 
   it('should disable auto-resize behavior', () => {
     createWrapper();

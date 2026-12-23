@@ -23,7 +23,7 @@ module Admin
       private
 
       def ensure_feature_enabled!
-        render_404 unless Ability.allowed?(current_user, :manage_self_hosted_models_settings)
+        render_404 unless Ability.allowed?(current_user, :update_ai_self_hosted_model_setting)
       end
     end
   end

@@ -2,7 +2,7 @@ import FilteredSearchBarRoot from './filtered_search_bar_root.vue';
 
 export default {
   component: FilteredSearchBarRoot,
-  title: 'vue_shared/filtered_search_bar/filtered_search_bar_root',
+  title: 'vue_shared/components/filtered_search_bar/filtered_search_bar_root',
 };
 
 const Template = (args, { argTypes }) => ({
@@ -35,6 +35,8 @@ Default.args = {
   showFriendlyText: false,
   syncFilterAndSort: true,
   termsAsTokens: true,
+  disableSearchTerms: false,
+  noMatchingFiltersLabel: 'No matching filters',
   searchTextOptionLabel: 'Search for this text',
   showSearchButton: true,
 };

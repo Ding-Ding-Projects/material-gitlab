@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Authoring
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: CI/CD components
 description: Reusable, versioned CI/CD components for pipelines.
 ---
@@ -15,11 +15,7 @@ description: Reusable, versioned CI/CD components for pipelines.
 
 {{< history >}}
 
-- Introduced as an [experimental feature](../../policy/development_stages_support.md#experiment) in GitLab 16.0, [with a feature flag](../../administration/feature_flags/_index.md) named `ci_namespace_catalog_experimental`. Disabled by default.
-- [Enabled on GitLab.com and GitLab Self-Managed](https://gitlab.com/groups/gitlab-org/-/epics/9897) in GitLab 16.2.
-- [Feature flag `ci_namespace_catalog_experimental` removed](https://gitlab.com/gitlab-org/gitlab/-/issues/394772) in GitLab 16.3.
-- [Moved](https://gitlab.com/gitlab-com/www-gitlab-com/-/merge_requests/130824) to [beta](../../policy/development_stages_support.md#beta) in GitLab 16.6.
-- [Made generally available](https://gitlab.com/gitlab-com/www-gitlab-com/-/merge_requests/134062) in GitLab 17.0.
+- [Generally available](https://gitlab.com/gitlab-com/www-gitlab-com/-/merge_requests/134062) in GitLab 17.0.
 
 {{< /history >}}
 
@@ -55,7 +51,7 @@ blog post.
 {{< /history >}}
 
 A component project is a GitLab project with a repository that hosts one or more components.
-All components in the project are versioned together, with a maximum of 30 components per project.
+All components in the project are versioned together, with a maximum of 100 components per project.
 
 If a component requires different versioning from other components, the component should be moved
 to a dedicated component project.
@@ -217,11 +213,9 @@ might not be published in the CI/CD catalog, but could be used for testing.
 
 #### Partial semantic versions
 
-You can use partial semantic version numbers and the keyword `~latest` when referencing
-a CI/CD catalog component to select the latest published version that matches your specification.
-
+When you reference a CI/CD catalog component, use partial semantic version numbers or `~latest`
+to select the latest published version that matches your specification.
 These formats only work with published CI/CD catalog components, not with regular project components.
-This ensures that when you use formats like `1.2` or `~latest`, you only pull components that have been validated and published to the catalog, rather than potentially untested code from any repository.
 
 This approach offers significant benefits for both consumers and authors of components:
 
@@ -288,9 +282,32 @@ build-image:
     - echo "Component reference: $[[ component.reference ]]"
 ```
 
+`version` has a value only when you include a CI/CD Catalog component with a released version.
+For unpublished components, or when you include a component by branch name or commit SHA,
+`version` is empty.
+Use the [`default` function](../inputs/interpolation-functions.md#default) to fall back to `reference`,
+for example to log which component version ran:
+
+```yaml
+spec:
+  component: [name, version, reference]
+---
+
+scan-job:
+  script:
+    - echo "Running $[[ component.name ]] version $[[ component.version | default(component.reference) ]]"
+    - ./run-scan.sh
+```
+
 You can also use component context to [reference versioned resources](examples.md#use-component-context-to-reference-versioned-resources).
 
 ### Component `spec` section
+
+{{< history >}}
+
+- Maximum size of the `spec` section [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/276904) in GitLab 19.7.
+
+{{< /history >}}
 
 The `spec` section in a component template defines the component's configuration and inputs.
 You can use the following keywords in the `spec` section:
@@ -298,6 +315,9 @@ You can use the following keywords in the `spec` section:
 - [`description`](../yaml/_index.md#specdescription): Provide a short description of the component that is displayed in the CI/CD Catalog.
 - [`inputs`](../yaml/_index.md#specinputs): Define input parameters for users to customize component configuration.
 - [`component`](../yaml/_index.md#speccomponent): Declare which component context fields to make available for interpolation (like `name`, `sha`, `version`, and `reference`).
+
+The `spec` section of a component must be 256 KiB or smaller.
+If the `spec` section is larger, you cannot publish a new release of the component project.
 
 > [!note]
 > You cannot use [`spec:include`](../yaml/_index.md#specinclude) in components.
@@ -433,14 +453,14 @@ When accessing the GitLab API in your component, use the `$CI_API_V4_URL` instea
 full URL and path for your instance (like `https://gitlab.com/api/v4`).
 
 These [predefined variables](../variables/predefined_variables.md)
-ensure that your component also works when used on another instance, for example when using
-[a GitLab.com component on a GitLab Self-Managed instance](#use-a-gitlabcom-component-on-gitlab-self-managed).
+ensure that your component also works when used on another instance. For example,
+you might [use a GitLab.com component on a GitLab Self-Managed instance](#use-a-gitlabcom-component-on-gitlab-self-managed).
 
 ### Do not assume API resources are always public
 
 Ensure that the component and its testing pipeline work also [on GitLab Self-Managed](#use-a-gitlabcom-component-on-gitlab-self-managed).
-While some API resources of public projects on GitLab.com could be accessed with unauthenticated requests,
-on a GitLab Self-Managed instance a component project could be mirrored as private or internal project.
+Some API resources of public projects on GitLab.com can be accessed with unauthenticated requests.
+However, on a GitLab Self-Managed instance, a component project might be mirrored as a private or internal project.
 
 It's important that an access token can optionally be provided through inputs or variables to
 authenticate requests on GitLab Self-Managed instances.
@@ -511,7 +531,7 @@ component users to need to review the component's internal details and adapt the
 to work with the component.
 
 A common keyword with problematic hard-coded values is `stage`. If a component job's
-stage is hardcoded, all pipelines using the component **must** either define
+stage is hardcoded, all pipelines using the component must either define
 the exact same stage, or [override](../yaml/includes.md#override-included-configuration-values)
 the configuration.
 
@@ -630,9 +650,7 @@ In other cases, CI/CD variables might still be preferred. For example:
 
 {{< history >}}
 
-- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/407249) as an [experiment](../../policy/development_stages_support.md#experiment) in GitLab 16.1.
-- [Moved](https://gitlab.com/gitlab-org/gitlab/-/issues/432045) to [beta](../../policy/development_stages_support.md#beta) in GitLab 16.7.
-- [Made generally available](https://gitlab.com/gitlab-org/gitlab/-/issues/454306) in GitLab 17.0.
+- [Generally available](https://gitlab.com/gitlab-org/gitlab/-/issues/454306) in GitLab 17.0.
 
 {{< /history >}}
 
@@ -642,19 +660,19 @@ to extend your CI/CD workflow.
 Anyone can [create a component project](#create-a-component-project) and add it to
 the CI/CD Catalog, or contribute to an existing project to improve the available components.
 
-For a click-through demo, see [the CI/CD Catalog beta Product Tour](https://gitlab.navattic.com/cicd-catalog).
+For a click-through demo, see [CI/CD Catalog](https://click-through-demo-generator-v-2-d63870.gitlab.io/demos/cicd-catalog/).
 <!-- Demo published on 2024-01-24 -->
 
 ### View the CI/CD Catalog
 
 To access the CI/CD Catalog and view the published components that are available to you:
 
-1. In the top bar, select **Search or go to**.
-1. Select **Explore**.
-1. Select **CI/CD Catalog**.
+1. In the top bar, select {{< ui text="Search or go to" >}}.
+1. Select {{< ui text="GlobalSearch|Explore" >}}.
+1. Select {{< ui text="CI/CD Catalog" >}}.
 
 Alternatively, if you are already in the [pipeline editor](../pipeline_editor/_index.md)
-in your project, you can select **CI/CD Catalog**.
+in your project, you can select {{< ui text="CI/CD Catalog" >}}.
 
 Visibility of components in the CI/CD catalog follows the component source project's
 [visibility setting](../../user/public_access.md). Components with source projects set to:
@@ -690,16 +708,16 @@ Prerequisites:
 
 To view catalog resource analytics:
 
-1. In the top bar, select **Search or go to** > **Explore**.
-1. Select **CI/CD Catalog**.
-1. Select the **Analytics** tab.
+1. In the top bar, select {{< ui text="Search or go to" >}} > {{< ui text="GlobalSearch|Explore" >}}.
+1. Select {{< ui text="CI/CD Catalog" >}}.
+1. Select the {{< ui text="CiCatalog|Analytics" >}} tab.
 
 The Analytics view displays the catalog resources where you have the Maintainer or Owner role.
 This view shows:
 
-- **Projects**: The catalog resource name and its latest released version.
-- **Usage statistics**: The number of unique projects that used a component from this catalog resource in a pipeline in the last 30 days.
-- **Components**: A list of components available in the latest version of the catalog resource.
+- {{< ui text="CiCatalog|Projects" >}}: The catalog resource name and its latest released version.
+- {{< ui text="CiCatalog|Usage statistics" >}}: The number of unique projects that used a component from this catalog resource in a pipeline in the last 30 days.
+- {{< ui text="CiCatalog|Components" >}}: A list of components available in the latest version of the catalog resource.
 
 For example:
 
@@ -740,21 +758,21 @@ Prerequisites:
 
 To view component usage details:
 
-1. In the top bar, select **Search or go to** > **Explore**.
-1. Select **CI/CD Catalog**.
+1. In the top bar, select {{< ui text="Search or go to" >}} > {{< ui text="GlobalSearch|Explore" >}}.
+1. Select {{< ui text="CI/CD Catalog" >}}.
 1. Select a component project from the catalog.
-1. On the detail page, select the **Usage** tab.
+1. On the detail page, select the {{< ui text="CiCatalog|Usage" >}} tab.
 
-This tab lists the projects that included any of this project's component in a pipeline in the last 30 days.
+This tab lists the projects that included any of this project's components in a pipeline in the last 30 days.
 The list only includes projects that you have permission to view.
 
 The details include:
 
-- **Project path**: The full path of the project, with a link to the project.
-- **Status**: If the project used the latest version of the component, it is labeled as **Up to date**. Otherwise, it is **Outdated**.
-- **Components used**: The names and versions of the components used by the project.
+- {{< ui text="CiCatalog|Project path" >}}: The full path of the project, with a link to the project.
+- {{< ui text="CiCatalog|Status" >}}: If the project used the latest version of the component, it is labeled as {{< ui text="CiCatalog|Up to date" >}}. Otherwise, it is {{< ui text="CiCatalog|Outdated" >}}.
+- {{< ui text="CiCatalog|Components used" >}}: The names and versions of the components used by the project.
 
-Projects not visible to you are displayed as **Private project** without a link.
+Projects not visible to you are displayed as {{< ui text="CiCatalog|Private project" >}} without a link.
 
 You can use this information to:
 
@@ -780,14 +798,14 @@ Prerequisites:
 
 To set the project as a catalog project:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Settings** > **General**.
-1. Expand **Visibility, project features, permissions**.
-1. Turn on the **CI/CD Catalog project** toggle.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="General" >}}.
+1. Expand {{< ui text="Visibility, project features, permissions" >}}.
+1. Turn on the {{< ui text="CiCatalog|CI/CD Catalog project" >}} toggle.
 
 The project only becomes findable in the catalog after you publish a new release.
 
-To use automation to enable this setting, you can use the [`mutationcatalogresourcescreate`](../../api/graphql/reference/_index.md#mutationcatalogresourcescreate)
+To use automation to enable this setting, you can use the [`mutationcatalogresourcescreate`](../../api/graphql/reference/mutations.md#catalogresourcescreate)
 GraphQL endpoint. [Issue 463043](https://gitlab.com/gitlab-org/gitlab/-/issues/463043)
 proposes to expose this in the REST API as well.
 
@@ -805,8 +823,9 @@ Prerequisites:
   - Have a `README.md` file in the root directory for the commit SHA of the tag being released.
   - Have at least one [CI/CD component in the `templates/` directory](#directory-structure)
     for the commit SHA of the tag being released.
-- You must use the [`release` keyword](../yaml/_index.md#release) in a CI/CD job to create the release,
-  not the [Releases API](../../api/releases/_index.md#create-a-release).
+- Create the release with the [`release` keyword](../yaml/_index.md#release) in a CI/CD job.
+  Or, create the release another way, for example with the [Releases API](../../api/releases/_index.md#create-a-release),
+  and then publish it with the [CI/CD Catalog API](../../api/ci_catalog.md#publish-a-release-to-the-cicd-catalog).
 
 To publish a new version of the component to the catalog:
 
@@ -844,7 +863,7 @@ For example, `1.0.0`, `2.3.4`, and `1.0.0-alpha` are all valid semantic versions
 
 ### Unpublish a component project
 
-To remove a component project from the catalog, turn off the [**CI/CD Catalog resource**](#set-a-component-project-as-a-catalog-project)
+To remove a component project from the catalog, turn off the [{{< ui text="CiCatalog|CI/CD Catalog project" >}}](#set-a-component-project-as-a-catalog-project)
 toggle in the project settings.
 
 > [!warning]
@@ -862,7 +881,7 @@ To publish the component project in the catalog again, you need to [publish a ne
 
 {{< /history >}}
 
-Some CI/CD components are badged with an icon to show that the component was created
+Some CI/CD components display a verified icon. The icon indicates the component was created
 and is maintained by users verified by GitLab or the instance administrator:
 
 - GitLab-maintained ({{< icon name="tanuki-verified" >}}): GitLab.com components that are created and maintained by GitLab.
@@ -916,7 +935,7 @@ A GitLab administrator can set a CI/CD component as created and maintained by a 
    ```
 
 After the query completes, all components in projects in the root namespace are verified.
-The **Verified creator** badge displays next to the component names in the CI/CD catalog.
+The {{< ui text="CiCatalog|Verified creator" >}} badge displays next to the component names in the CI/CD catalog.
 
 To remove the badge from a component, repeat the query with `UNVERIFIED` for `verificationLevel`.
 
@@ -1011,12 +1030,12 @@ you deliver to users, follow these best practices:
     for component project releases.
   - Protect the default branch, and protect all release branches [using wildcard rules](../../user/project/repository/branches/protected.md#use-wildcard-rules).
   - Require everyone to submit merge requests for changes to protected branches. Set the
-    **Allowed to push and merge** option to `No one` for protected branches.
+    {{< ui text="ProtectedBranch|Allowed to push and merge" >}} option to `No one` for protected branches.
   - Block force pushes to protected branches.
 - **Sign all commits**: [Sign all commits](../../user/project/repository/signed_commits/_index.md) to the component project.
 - **Discourage using `latest`**: Avoid including examples in your `README.md` that use `@latest`.
 - **Limit dependency on caches and artifacts from other jobs**: Only use cache and artifacts
-  from other jobs in CI/CD components if absolutely necessary
+  from other jobs in CI/CD components if absolutely necessary.
 - **Update CI/CD component dependencies**: Check for and apply updates to dependencies regularly.
 - **Review changes carefully**:
   - Carefully review all changes to the CI/CD component pipeline configuration before
@@ -1028,7 +1047,7 @@ you deliver to users, follow these best practices:
 
 ### `content not found` message
 
-You might receive an error message similar to the following when using the `~latest` or a partial semantic
+You might see this error if you use the `~latest` or a partial semantic
 version qualifier to reference a component hosted by a [catalog project](#set-a-component-project-as-a-catalog-project):
 
 ```plaintext

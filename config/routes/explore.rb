@@ -20,12 +20,11 @@ namespace :explore do
 
   scope :catalog do
     get '/' => 'catalog#index', as: :catalog_index
-    get '/cells' => 'catalog#cells', as: :catalog_cells
+    get '/-/gitlab-maintained/*full_path' => 'catalog#gitlab_maintained', as: :catalog_gitlab_maintained,
+      constraints: { full_path: /.*/ }
     get '/*full_path' => 'catalog#show', as: :catalog, constraints: { full_path: /.*/ }
   end
   resources :snippets, only: [:index]
-
-  resources :analytics_dashboards, path: 'analytics_dashboards(/*vueroute)', only: [:index]
 
   root to: 'projects#index'
 end

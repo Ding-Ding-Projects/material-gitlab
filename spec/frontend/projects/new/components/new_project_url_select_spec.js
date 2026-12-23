@@ -30,7 +30,7 @@ describe('NewProjectUrlSelect component', () => {
             fullPath: 'flightjs',
             name: 'Flight JS',
             visibility: 'public',
-            webUrl: 'http://127.0.0.1:3000/flightjs',
+            webPath: '/groups/flightjs',
             canPushInitialCommit: false,
           },
           {
@@ -38,7 +38,7 @@ describe('NewProjectUrlSelect component', () => {
             fullPath: 'h5bp',
             name: 'H5BP',
             visibility: 'public',
-            webUrl: 'http://127.0.0.1:3000/h5bp',
+            webPath: '/groups/h5bp',
             canPushInitialCommit: true,
           },
           {
@@ -46,7 +46,7 @@ describe('NewProjectUrlSelect component', () => {
             fullPath: 'h5bp/subgroup',
             name: 'H5BP Subgroup',
             visibility: 'private',
-            webUrl: 'http://127.0.0.1:3000/h5bp/subgroup',
+            webPath: '/groups/h5bp/subgroup',
             canPushInitialCommit: true,
           },
         ],
@@ -56,7 +56,7 @@ describe('NewProjectUrlSelect component', () => {
         fullPath: 'root',
         name: 'Root',
         visibility: 'private',
-        webUrl: 'http://127.0.0.1:3000/root',
+        webPath: '/root',
         canPushInitialCommit: true,
       },
     },
@@ -210,20 +210,24 @@ describe('NewProjectUrlSelect component', () => {
     ]);
   });
 
-  it('does not render users section when user namespace id is not provided', async () => {
-    wrapper = mountComponent({
-      mountFn: mountExtended,
-      provide: { ...defaultProvide, userNamespaceId: null },
+  describe('when user namespace id is not provided', () => {
+    let groupOptions;
+
+    beforeEach(async () => {
+      wrapper = mountComponent({
+        mountFn: mountExtended,
+        provide: { ...defaultProvide, userNamespaceId: null },
+      });
+      await showDropdown();
+      groupOptions = data.currentUser.groups.nodes.map((node) => ({
+        text: node.fullPath,
+        value: node.id,
+      }));
     });
 
-    await showDropdown();
-
-    const groupOptions = data.currentUser.groups.nodes.map((node) => ({
-      text: node.fullPath,
-      value: node.id,
-    }));
-
-    expect(findDropdown().props('items')).toEqual([{ text: 'Groups', options: groupOptions }]);
+    it('does not render users section', () => {
+      expect(findDropdown().props('items')).toEqual([{ text: 'Groups', options: groupOptions }]);
+    });
   });
 
   describe('query fetching', () => {
@@ -275,24 +279,27 @@ describe('NewProjectUrlSelect component', () => {
     });
   });
 
-  it('renders `No matches found` when there are no matching dropdown items', async () => {
-    const queryResponse = {
-      currentUser: {
-        id: 'user-1',
-        groups: {
-          nodes: [],
+  describe('when there are no matching dropdown items', () => {
+    beforeEach(async () => {
+      const queryResponse = {
+        currentUser: {
+          id: 'user-1',
+          groups: {
+            nodes: [],
+          },
+          namespace: {
+            id: 'gid://gitlab/Namespace/1',
+            fullPath: 'root',
+          },
         },
-        namespace: {
-          id: 'gid://gitlab/Namespace/1',
-          fullPath: 'root',
-        },
-      },
-    };
+      };
+      wrapper = mountComponent({ search: 'no matches', queryResponse, mountFn: mountExtended });
+      await waitForPromises();
+    });
 
-    wrapper = mountComponent({ search: 'no matches', queryResponse, mountFn: mountExtended });
-    await waitForPromises();
-
-    expect(wrapper.find('[data-testid="listbox-no-results-text"]').text()).toBe('No matches found');
+    it('renders `No matches found`', () => {
+      expect(wrapper.findByTestId('listbox-no-results-text').text()).toBe('No matches found');
+    });
   });
 
   it('emits `update-visibility` event to update the visibility radio options for a group namespace', async () => {
@@ -310,8 +317,8 @@ describe('NewProjectUrlSelect component', () => {
     expect(spy).toHaveBeenCalledWith('update-visibility', {
       name: namespace.name,
       visibility: namespace.visibility,
-      showPath: namespace.webUrl,
-      editPath: `${namespace.webUrl}/-/edit`,
+      showPath: '/groups/flightjs',
+      editPath: '/groups/flightjs/-/edit',
     });
   });
 
@@ -343,33 +350,41 @@ describe('NewProjectUrlSelect component', () => {
     expect(spy).toHaveBeenCalledWith('update-visibility', {
       name: namespace.name,
       visibility: namespace.visibility,
-      showPath: namespace.webUrl,
+      showPath: '/root',
     });
   });
 
-  it('emits `update-readme-checkbox` with canPushInitialCommit when a group namespace is selected', async () => {
-    wrapper = mountComponent({ mountFn: mountExtended });
+  describe('when a group namespace is selected', () => {
+    let spy;
 
-    const spy = jest.spyOn(eventHub, '$emit');
+    beforeEach(async () => {
+      wrapper = mountComponent({ mountFn: mountExtended });
+      spy = jest.spyOn(eventHub, '$emit');
+      await showDropdown();
+      await clickGroupNamespaceDropdownItem();
+    });
 
-    await showDropdown();
-    await clickGroupNamespaceDropdownItem();
-
-    expect(spy).toHaveBeenCalledWith('update-readme-checkbox', {
-      canPushInitialCommit: data.currentUser.groups.nodes[0].canPushInitialCommit,
+    it('emits `update-readme-checkbox` with canPushInitialCommit', () => {
+      expect(spy).toHaveBeenCalledWith('update-readme-checkbox', {
+        canPushInitialCommit: data.currentUser.groups.nodes[0].canPushInitialCommit,
+      });
     });
   });
 
-  it('emits `update-readme-checkbox` with canPushInitialCommit when a user namespace is selected', async () => {
-    wrapper = mountComponent({ mountFn: mountExtended });
+  describe('when a user namespace is selected', () => {
+    let spy;
 
-    const spy = jest.spyOn(eventHub, '$emit');
+    beforeEach(async () => {
+      wrapper = mountComponent({ mountFn: mountExtended });
+      spy = jest.spyOn(eventHub, '$emit');
+      await showDropdown();
+      await clickUserNamespaceDropdownItem();
+    });
 
-    await showDropdown();
-    await clickUserNamespaceDropdownItem();
-
-    expect(spy).toHaveBeenCalledWith('update-readme-checkbox', {
-      canPushInitialCommit: data.currentUser.namespace.canPushInitialCommit,
+    it('emits `update-readme-checkbox` with canPushInitialCommit', () => {
+      expect(spy).toHaveBeenCalledWith('update-readme-checkbox', {
+        canPushInitialCommit: data.currentUser.namespace.canPushInitialCommit,
+      });
     });
   });
 
@@ -386,30 +401,38 @@ describe('NewProjectUrlSelect component', () => {
     );
   });
 
-  it('tracks clicking on the dropdown when trackLabel is provided', () => {
-    wrapper = mountComponent();
+  describe('when trackLabel is provided', () => {
+    let trackingSpy;
 
-    const trackingSpy = mockTracking(undefined, wrapper.element, jest.spyOn);
-
-    findDropdown().vm.$emit('show');
-
-    expect(trackingSpy).toHaveBeenCalledWith(undefined, 'activate_form_input', {
-      label: defaultProvide.trackLabel,
-      property: 'project_path',
+    beforeEach(() => {
+      wrapper = mountComponent();
+      trackingSpy = mockTracking(undefined, wrapper.element, jest.spyOn);
+      findDropdown().vm.$emit('show');
     });
 
-    unmockTracking();
+    it('tracks clicking on the dropdown', () => {
+      expect(trackingSpy).toHaveBeenCalledWith(undefined, 'activate_form_input', {
+        label: defaultProvide.trackLabel,
+        property: 'project_path',
+      });
+
+      unmockTracking();
+    });
   });
 
-  it('does not track clicking on the dropdown when trackLabel is not provided', () => {
-    wrapper = mountComponent({ provide: { ...defaultProvide, trackLabel: null } });
+  describe('when trackLabel is not provided', () => {
+    let trackingSpy;
 
-    const trackingSpy = mockTracking(undefined, wrapper.element, jest.spyOn);
+    beforeEach(() => {
+      wrapper = mountComponent({ provide: { ...defaultProvide, trackLabel: null } });
+      trackingSpy = mockTracking(undefined, wrapper.element, jest.spyOn);
+      findDropdown().vm.$emit('show');
+    });
 
-    findDropdown().vm.$emit('show');
+    it('does not track clicking on the dropdown', () => {
+      expect(trackingSpy).not.toHaveBeenCalled();
 
-    expect(trackingSpy).not.toHaveBeenCalled();
-
-    unmockTracking();
+      unmockTracking();
+    });
   });
 });

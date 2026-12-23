@@ -1,7 +1,7 @@
 ---
 stage: Fulfillment
 group: Seat Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Discover GitLab Duo subscription add-ons and assign seats.
 title: GitLab Duo add-ons
 ---
@@ -17,16 +17,19 @@ title: GitLab Duo add-ons
 
 - Changed to include GitLab Duo Core add-on in GitLab 18.0.
 - GitLab Duo Non-Agentic Chat in the UI [added to Core](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/201721) in GitLab 18.3.
-- [Added ability to disable seat assignment emails on self-managed](https://gitlab.com/gitlab-org/gitlab/-/issues/557290)
+- [Added ability to disable seat assignment emails on GitLab Self-Managed](https://gitlab.com/gitlab-org/gitlab/-/issues/557290)
   in GitLab 18.4.
 
 {{< /history >}}
 
+> [!warning]
+> GitLab Duo Pro and GitLab Duo Enterprise are no longer available for new purchase.
+> Existing subscribers can continue to use them for their current subscription term.
+> For new AI capabilities, see [GitLab Duo Agent Platform](../user/duo_agent_platform/_index.md).
+
 GitLab Duo add-ons extend your Premium or Ultimate subscription with AI-native features.
 Use GitLab Duo to help accelerate development workflows, reduce repetitive coding tasks,
 and gain deeper insights across your projects.
-
-Three add-ons are available: GitLab Duo Core, Pro, and Enterprise.
 
 Each add-on provides access to
 [a set of GitLab Duo features](../user/gitlab_duo/feature_summary.md).
@@ -36,6 +39,7 @@ Each add-on provides access to
 {{< history >}}
 
 - Access to GitLab Duo Non-Agentic Chat removed for GitLab Duo Core customers on May 21, 2026 as part of GitLab 19.0, with a feature flag named `no_duo_classic_for_duo_core_users`. Enabled by default.
+- Feature flag `no_duo_classic_for_duo_core_users` [removed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/276794) in GitLab 19.7.
 
 {{< /history >}}
 
@@ -45,20 +49,12 @@ GitLab Duo Core is included automatically if you have:
 - A Premium or Ultimate subscription.
 
 If you are an existing customer from GitLab 17.11 or earlier,
-you must [turn on features for GitLab Duo Core](../user/gitlab_duo/turn_on_off.md#turn-gitlab-duo-core-on-or-off).
+you must [turn on GitLab Duo Core](../user/gitlab_duo/turn_on_off.md#turn-gitlab-duo-core-on-or-off)
+for the instance, or turn on {{< ui text="DuoAgentPlatform|Seatless access" >}} for the top-level group.
 
 If you are a new customer in GitLab 18.0 or later, features for GitLab Duo Core are automatically turned on and no further action is needed.
 
 To view which roles can access GitLab Duo Core, see [GitLab Duo group permissions](../user/permissions.md#group-gitlab-duo).
-
-### GitLab Duo Self-Hosted
-
-If you have an offline license, GitLab Duo Core is not available on
-GitLab Duo Self-Hosted because GitLab Duo Core requires a connection to the GitLab AI Gateway.
-
-If you have an online license, you can use GitLab Duo Core in combination with
-GitLab Duo Self-Hosted. To use GitLab Duo Core, you must select the GitLab-managed model
-for Code Suggestions for the instance.
 
 ### GitLab Duo Core limits
 
@@ -70,7 +66,7 @@ Your access to these features is subject to the
 
 GitLab will provide 30 days prior notice before enforcement of these limits takes effect.
 At that time, organization administrators will have tools to monitor and manage
-consumption and will be able to purchase additional capacity.
+consumption and can purchase additional capacity.
 
 Limits do not apply to GitLab Duo Pro or Enterprise.
 
@@ -128,37 +124,19 @@ add-on, and are billed based on usage.
 To purchase GitLab Duo Agent Platform Self-Hosted, contact the
 [GitLab Sales team](https://about.gitlab.com/solutions/gitlab-duo-pro/sales/).
 
-## Purchase GitLab Duo
-
-To purchase GitLab Duo Enterprise, contact the
-[GitLab Sales team](https://about.gitlab.com/solutions/gitlab-duo-pro/sales/).
-
-To purchase seats for GitLab Duo Pro, use the Customers Portal or
-contact the [GitLab Sales team](https://about.gitlab.com/solutions/gitlab-duo-pro/sales/).
-
-To use the portal:
-
-1. Sign in to the [GitLab Customers Portal](https://customers.gitlab.com/).
-1. On the subscription card, select the vertical ellipsis ({{< icon name="ellipsis_v" >}}).
-1. Select **Buy GitLab Duo Pro**.
-1. Enter the number of seats for GitLab Duo.
-1. Review the **Purchase summary** section.
-1. From the **Payment method** dropdown list, select your payment method.
-1. Select **Purchase seats**.
-
 ## Purchase additional GitLab Duo seats
 
 You can purchase additional GitLab Duo Pro or GitLab Duo Enterprise seats for your group namespace or GitLab Self-Managed instance. After you complete the purchase, the seats are added to the total number of GitLab Duo seats in your subscription.
 
 Prerequisites:
 
-- You must purchase the GitLab Duo Pro or GitLab Duo Enterprise add-on.
+- A GitLab Duo Pro or Enterprise add-on.
 
 ### For GitLab.com
 
 Prerequisites:
 
-- You must have the Owner role.
+- The Owner role for the group.
 
 1. In the top bar, select **Search or go to** and find your group.
 1. In the left sidebar, select **Settings** > **GitLab Duo**.
@@ -175,10 +153,10 @@ Prerequisites:
 
 Prerequisites:
 
-- You must be an administrator.
+- Administrator access.
 
 1. Sign in to the [GitLab Customers Portal](https://customers.gitlab.com/).
-1. On the **GitLab Duo Pro** section of your subscription card, select **Add seats**.
+1. By the relevant subscription, in the **GitLab Duo Pro** section, select **Add seats**.
 1. Enter the number of seats. The amount cannot be higher than the number of seats in the subscription.
 1. Review the **Purchase summary** section.
 1. From the **Payment method** dropdown list, select your payment method.
@@ -188,7 +166,7 @@ Prerequisites:
 
 Prerequisites:
 
-- You must purchase a GitLab Duo Pro or Enterprise add-on, or have an active GitLab Duo trial.
+- A GitLab Duo Pro or Enterprise add-on, or an active GitLab Duo trial.
 - For GitLab Self-Managed and GitLab Dedicated:
   - The GitLab Duo Pro add-on is available.
   - The GitLab Duo Enterprise add-on is only available in GitLab 17.3 and later.
@@ -199,8 +177,8 @@ After you purchase GitLab Duo Pro or Enterprise, you can assign seats to users t
 
 Prerequisites:
 
-- You must have the Owner role.
-- The user must have at least the Guest role.
+- The Owner role for the group.
+- The Guest, Planner, Reporter, Security Manager, Developer, Maintainer, or Owner role for the user.
 
 To use GitLab Duo features in any project or group, you must assign the user to a seat in at least one top-level group.
 
@@ -215,8 +193,8 @@ The user is sent a confirmation email.
 
 Prerequisites:
 
-- You must be an administrator.
-- The user must not be blocked, banned, or deactivated.
+- Administrator access.
+- A user who is not blocked, banned, or deactivated.
 
 1. In the upper-right corner, select **Admin**.
 1. In the left sidebar, select **GitLab Duo**.
@@ -260,8 +238,8 @@ GitLab.com groups can use SAML Group Sync to [manage GitLab Duo seat assignments
 
 Prerequisites:
 
-- You must be an administrator.
-- You must have GitLab 17.5 or later.
+- Administrator access.
+- GitLab 17.5 or later.
 
 1. In the upper-right corner, select **Admin**.
 1. In the left sidebar, select **GitLab Duo**.
@@ -298,7 +276,7 @@ For more information, see [GitLab Duo add-on seat management with LDAP](../admin
 
 Prerequisites:
 
-- You must purchase a GitLab Duo Pro or Enterprise add-on, or have an active GitLab Duo trial.
+- A GitLab Duo Pro or Enterprise add-on, or an active GitLab Duo trial.
 
 After you purchase GitLab Duo Pro or Enterprise, you can assign seats to users to
 grant access to the add-on. Then you can view details of assigned GitLab Duo users.
@@ -311,13 +289,13 @@ The GitLab Duo seat utilization page shows the following information for each us
 - Last GitLab activity: The date the user last performed any action in GitLab.
 - Last GitLab Duo activity: The date the user last used GitLab Duo features. Refreshes on any GitLab Duo activity.
 
-These fields use data from the `AddOnUser` type in the [GraphQL API](../api/graphql/reference/_index.md#addonuser).
+These fields use data from the `AddOnUser` type in the [GraphQL API](../api/graphql/reference/objects.md#addonuser).
 
 ### For GitLab.com
 
 Prerequisites:
 
-- You must have the Owner role.
+- The Owner role for the group.
 
 1. In the top bar, select **Search or go to** and find your group.
 1. In the left sidebar, select **Settings** > **GitLab Duo**.
@@ -329,8 +307,8 @@ Prerequisites:
 
 Prerequisites:
 
-- You must be an administrator.
-- You must have GitLab 17.5 or later.
+- Administrator access.
+- GitLab 17.5 or later.
 
 1. In the upper-right corner, select **Admin**.
 1. In the left sidebar, select **GitLab Duo**.
@@ -343,6 +321,26 @@ Prerequisites:
 1. To filter by users assigned to a GitLab Duo seat, in the **Filter users** bar, select **Assigned seat**, then select **Yes**.
 1. The user list is filtered to only users assigned a GitLab Duo seat.
 
+## View GitLab Duo seat audit events
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/554580) in GitLab 19.8.
+
+{{< /history >}}
+
+If your subscription includes [audit events](../user/compliance/audit_events.md), GitLab records
+`duo_seat_assigned` when a user receives a Duo seat and `duo_seat_unassigned` when their seat is removed.
+To stream only seat removals, filter the streaming destination by `duo_seat_unassigned`.
+You can view these events on the group or instance audit events page, or with the audit events API.
+Event details include the operation, user, purchase, and the ID of the original seat assignment history record.
+If GitLab records no author for a seat change, the event shows `(System)` as the author.
+This can happen during LDAP synchronization or when you remove a member from a group.
+For seats assigned with the [CSV Rake task](../administration/raketasks/user_management.md#bulk-assign-users-to-gitlab-duo),
+the event shows `Duo bulk assignment tool` as the author.
+
+Seat changes made before GitLab 19.8 do not have audit events.
+
 ## Automatic seat removal
 
 GitLab Duo add-on seats are removed automatically to ensure only eligible users have access. This
@@ -353,8 +351,19 @@ happens when there are:
 
 ### At subscription expiration
 
-If your subscription containing the GitLab Duo add-on expires, seat assignments are retained for 28 days. If the subscription is renewed, or a new subscription containing GitLab Duo is purchased during this 28-day window, users will be automatically reassigned.
-Otherwise, seat assignments are removed and users must be reassigned.
+If your subscription containing the GitLab Duo add-on expires, GitLab retains seat assignments for a limited time depending on the offering:
+
+- On GitLab.com, GitLab retains seat assignments for 28 days after the subscription ends.
+- On GitLab Self-Managed and GitLab Dedicated, GitLab retains seat assignments for 14 days after the add-on end date in your license.
+  If your instance receives a license that does not include the add-on, the add-on expires immediately.
+  The 14 days start from that change.
+
+If you renew your subscription or purchase a new subscription containing GitLab Duo during this period, GitLab reassigns users automatically:
+
+- On GitLab.com, GitLab reassigns users immediately after the purchase or renewal.
+- On GitLab Self-Managed and GitLab Dedicated, GitLab reassigns users when your instance receives a license that includes the add-on.
+
+Otherwise, GitLab removes the seat assignments and you must reassign users.
 
 ### For seat overages
 

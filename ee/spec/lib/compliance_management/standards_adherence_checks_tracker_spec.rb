@@ -7,6 +7,54 @@ RSpec.describe ComplianceManagement::StandardsAdherenceChecksTracker, :freeze_ti
   let_it_be(:group_id) { 1 }
   let_it_be(:tracker) { described_class.new(group_id) }
 
+  describe '.refreshed_recently?' do
+    let_it_be(:parent_group) { create(:group) }
+    let_it_be(:subgroup) { create(:group, parent: parent_group) }
+    let_it_be(:sibling_subgroup) { create(:group, parent: parent_group) }
+
+    it 'returns false when no refresh is tracked' do
+      expect(described_class.refreshed_recently?(subgroup)).to be(false)
+    end
+
+    it 'returns true when the group refresh is tracked' do
+      described_class.new(subgroup.id).track_progress(3)
+
+      expect(described_class.refreshed_recently?(subgroup)).to be(true)
+    end
+
+    it 'returns false when only a sibling group refresh is tracked' do
+      described_class.new(sibling_subgroup.id).track_progress(3)
+
+      expect(described_class.refreshed_recently?(subgroup)).to be(false)
+    end
+
+    context 'when an ancestor refresh is tracked' do
+      before do
+        described_class.new(parent_group.id).track_progress(3)
+      end
+
+      it 'returns true' do
+        expect(described_class.refreshed_recently?(subgroup)).to be(true)
+      end
+
+      context 'when compliance_standards_refresh_ancestor_gate is disabled' do
+        before do
+          stub_feature_flags(compliance_standards_refresh_ancestor_gate: false)
+        end
+
+        it 'returns false' do
+          expect(described_class.refreshed_recently?(subgroup)).to be(false)
+        end
+
+        it 'returns true when the group refresh is tracked' do
+          described_class.new(subgroup.id).track_progress(3)
+
+          expect(described_class.refreshed_recently?(subgroup)).to be(true)
+        end
+      end
+    end
+  end
+
   describe '#redis_key' do
     it 'returns the correct name of the redis key for the group' do
       expect(tracker.redis_key).to eq("group:1:progress_of_standards_adherence_checks")

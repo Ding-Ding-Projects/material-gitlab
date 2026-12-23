@@ -2,7 +2,7 @@
 
 require "spec_helper"
 
-RSpec.describe Pajamas::RadioTagComponent, :aggregate_failures, type: :component, feature_category: :design_system do
+RSpec.describe Pajamas::RadioTagComponent, :aggregate_failures, feature_category: :design_system do
   let(:name) { :access_level }
   let(:label) { "Access Level" }
   let(:value) { :regular }
@@ -38,7 +38,7 @@ RSpec.describe Pajamas::RadioTagComponent, :aggregate_failures, type: :component
     include_examples 'it does not render help text'
 
     it 'renders correct label "for" attribute' do
-      expect(page).to have_selector("label[for=\"#{name}_#{value}\"]")
+      expect(page).to have_css("label[for=\"#{name}_#{value}\"]")
     end
   end
 
@@ -69,7 +69,7 @@ RSpec.describe Pajamas::RadioTagComponent, :aggregate_failures, type: :component
     end
 
     it 'adds CSS class to label' do
-      expect(page).to have_selector('label.label-foo-bar')
+      expect(page).to have_css('label.label-foo-bar')
     end
   end
 

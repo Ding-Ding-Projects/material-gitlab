@@ -7,13 +7,12 @@ RSpec.describe 'projects/project_members/index', :aggregate_failures, feature_ca
   let_it_be(:project) { create(:project, :empty_repo, :with_namespace_settings).present(current_user: user) } # rubocop:todo RSpec/FactoryBot/AvoidCreate
 
   before do
-    allow(view).to receive(:project_members_app_data_json).and_return({})
-    allow(view).to receive(:current_user).and_return(user)
+    allow(view).to receive_messages(project_members_app_data_json: {}, current_user: user)
     assign(:project, project)
   end
 
   context 'when user can invite members for the project' do
-    before do
+    before_all do
       project.add_owner(user)
     end
 
@@ -23,11 +22,11 @@ RSpec.describe 'projects/project_members/index', :aggregate_failures, feature_ca
 
         expect(rendered).to have_content('Project members')
         expect(rendered).to have_content('You can invite a new member')
-        expect(rendered).to have_selector('.js-import-project-members-trigger')
-        expect(rendered).to have_selector('.js-import-project-members-modal')
-        expect(rendered).to have_selector('.js-invite-group-trigger')
-        expect(rendered).to have_selector('.js-invite-members-trigger')
-        expect(rendered).not_to have_content('Members can be added by project')
+        expect(rendered).to have_css('.js-import-project-members-trigger')
+        expect(rendered).to have_css('.js-import-project-members-modal')
+        expect(rendered).to have_css('.js-invite-group-trigger')
+        expect(rendered).to have_css('.js-invite-members-trigger')
+        expect(rendered).to have_no_content('Members can be added by project')
       end
 
       context 'when project is not allowed to share with group' do
@@ -38,7 +37,7 @@ RSpec.describe 'projects/project_members/index', :aggregate_failures, feature_ca
         it 'renders as expected' do
           render
 
-          expect(rendered).not_to have_selector('.js-invite-group-trigger')
+          expect(rendered).to have_no_css('.js-invite-group-trigger')
           expect(response).not_to render_template(partial: 'projects/_invite_groups_modal')
         end
       end
@@ -51,11 +50,11 @@ RSpec.describe 'projects/project_members/index', :aggregate_failures, feature_ca
         render
 
         expect(rendered).to have_content('Project members')
-        expect(rendered).not_to have_content('You can invite a new member')
-        expect(rendered).not_to have_selector('.js-import-project-members-trigger')
-        expect(rendered).not_to have_selector('.js-import-project-members-modal')
-        expect(rendered).not_to have_selector('.js-invite-group-trigger')
-        expect(rendered).not_to have_selector('.js-invite-members-trigger')
+        expect(rendered).to have_no_content('You can invite a new member')
+        expect(rendered).to have_no_css('.js-import-project-members-trigger')
+        expect(rendered).to have_no_css('.js-import-project-members-modal')
+        expect(rendered).to have_no_css('.js-invite-group-trigger')
+        expect(rendered).to have_no_css('.js-invite-members-trigger')
         expect(rendered).to have_content('Members can be added by project')
         expect(response).not_to render_template(partial: 'projects/_invite_members_modal')
       end

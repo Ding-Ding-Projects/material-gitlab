@@ -1,7 +1,7 @@
 ---
 key_path: license_add_ons
 description: List of add-ons in the license
-product_group: provision
+product_group: entitlements
 product_categories:
 - add-on_provisioning
 value_type: object

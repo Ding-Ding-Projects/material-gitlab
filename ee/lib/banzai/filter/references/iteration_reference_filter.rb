@@ -8,20 +8,14 @@ module Banzai
         self.reference_type = :iteration
         self.object_class   = Iteration
 
-        include ::Gitlab::Utils::StrongMemoize
-
         def parent_records(parent, ids)
           return Iteration.none unless valid_context?(parent)
 
           iteration_ids = ids.map { |y| y[:iteration_id] }.compact
-          unless iteration_ids.empty?
-            id_relation = find_iterations(parent, ids: iteration_ids)
-          end
+          id_relation = find_iterations(parent, ids: iteration_ids) unless iteration_ids.empty?
 
           iteration_names = ids.map { |y| y[:iteration_name] }.compact
-          unless iteration_names.empty?
-            iteration_relation = find_iterations(parent, names: iteration_names)
-          end
+          iteration_relation = find_iterations(parent, names: iteration_names) unless iteration_names.empty?
 
           relation = [id_relation, iteration_relation].compact
           return ::Iteration.none if relation.all?(::Iteration.none)
@@ -81,7 +75,7 @@ module Banzai
           # We'll handle here the references that follow the `reference_pattern`.
           # Other patterns (for example, the link pattern) are handled by the
           # default implementation.
-          return super(text, pattern) if pattern != ::Iteration.reference_pattern
+          return super if pattern != ::Iteration.reference_pattern
 
           replace_references_in_text_with_html(text.gsub(pattern)) do |match_data|
             ident = identifier(match_data)

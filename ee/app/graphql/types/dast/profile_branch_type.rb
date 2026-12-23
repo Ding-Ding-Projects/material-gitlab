@@ -7,6 +7,7 @@ module Types
       description 'Represents a DAST Profile Branch'
 
       authorize :read_on_demand_dast_scan
+      authorize_granular_token parent_authorizes: :read_on_demand_dast_scan
 
       field :name, GraphQL::Types::String, null: true,
         description: 'Name of the branch.',

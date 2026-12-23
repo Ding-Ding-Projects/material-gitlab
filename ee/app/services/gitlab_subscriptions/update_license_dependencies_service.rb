@@ -18,7 +18,7 @@ module GitlabSubscriptions
       auto_enable_duo_core_features
       auto_enable_restricted_access
 
-      { future_subscriptions: application_settings.future_subscriptions }
+      { future_subscriptions: Gitlab::CurrentSettings.future_subscriptions }
     end
 
     private
@@ -28,15 +28,10 @@ module GitlabSubscriptions
     def save_future_subscriptions
       future_subscriptions_value = future_subscriptions.presence || []
 
-      application_settings.update!(future_subscriptions: future_subscriptions_value)
+      Gitlab::CurrentSettings.update!(future_subscriptions: future_subscriptions_value)
     rescue ActiveRecord::ActiveRecordError => err
       Gitlab::ErrorTracking.track_and_raise_for_dev_exception(err)
     end
-
-    def application_settings
-      Gitlab::CurrentSettings.current_application_settings
-    end
-    strong_memoize_attr :application_settings
 
     def update_add_on_purchases
       ::GitlabSubscriptions::AddOnPurchases::SelfManaged::ProvisionServices::AddOns.new.execute
@@ -82,13 +77,12 @@ module GitlabSubscriptions
     def auto_enable_restricted_access
       return unless auto_enable_restricted_access?
 
-      application_settings.update!(seat_control: ApplicationSetting::SEAT_CONTROL_BLOCK_OVERAGES)
+      Gitlab::CurrentSettings.update!(seat_control: ApplicationSetting::SEAT_CONTROL_BLOCK_OVERAGES)
     rescue ActiveRecord::ActiveRecordError => err
       Gitlab::ErrorTracking.track_and_raise_for_dev_exception(err)
     end
 
     def auto_enable_restricted_access?
-      return false if Feature.disabled?(:auto_enable_restricted_access_on_self_managed, :instance)
       return false unless license
       return false unless license.started?
       return false unless License.feature_available?(:seat_control)

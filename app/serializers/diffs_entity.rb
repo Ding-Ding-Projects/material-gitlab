@@ -7,39 +7,39 @@ class DiffsEntity < Grape::Entity
   expose :real_size
   expose :size
 
-  expose :branch_name do |diffs|
+  expose :branch_name do |_diffs|
     merge_request&.source_branch
   end
 
-  expose :source_branch_exists do |diffs|
+  expose :source_branch_exists do |_diffs|
     merge_request&.source_branch_exists?
   end
 
-  expose :target_branch_name do |diffs|
+  expose :target_branch_name do |_diffs|
     merge_request&.target_branch
   end
 
-  expose :commit do |diffs, options|
+  expose :commit do |_diffs, options|
     CommitEntity.represent(options[:commit], commit_options(options))
   end
 
-  expose :context_commits, using: API::Entities::Commit do |diffs|
+  expose :context_commits, using: API::Entities::Commit do |_diffs|
     options[:context_commits]
   end
 
-  expose :merge_request_diff, using: MergeRequestDiffEntity do |diffs|
+  expose :merge_request_diff, using: MergeRequestDiffEntity do |_diffs|
     options[:merge_request_diff]
   end
 
-  expose :start_version, using: MergeRequestDiffEntity do |diffs|
+  expose :start_version, using: MergeRequestDiffEntity do |_diffs|
     options[:start_version]
   end
 
-  expose :latest_diff do |diffs|
+  expose :latest_diff do |_diffs|
     options[:latest_diff]
   end
 
-  expose :latest_version_path, if: ->(*) { merge_request } do |diffs|
+  expose :latest_version_path, if: ->(*) { merge_request } do |_diffs|
     diffs_project_merge_request_path(merge_request&.project, merge_request)
   end
 
@@ -53,11 +53,11 @@ class DiffsEntity < Grape::Entity
     render_overflow_warning?(diffs)
   end
 
-  expose :email_patch_path, if: ->(*) { merge_request } do |diffs|
+  expose :email_patch_path, if: ->(*) { merge_request } do |_diffs|
     merge_request_path(merge_request, format: :patch)
   end
 
-  expose :plain_diff_path, if: ->(*) { merge_request } do |diffs|
+  expose :plain_diff_path, if: ->(*) { merge_request } do |_diffs|
     merge_request_path(merge_request, format: :diff)
   end
 
@@ -73,17 +73,17 @@ class DiffsEntity < Grape::Entity
     )
   end
 
-  expose :merge_request_diffs, using: MergeRequestDiffEntity, if: ->(_, options) { options[:merge_request_diffs]&.any? } do |diffs|
+  expose :merge_request_diffs, using: MergeRequestDiffEntity, if: ->(_, options) { options[:merge_request_diffs]&.any? } do |_diffs|
     options[:merge_request_diffs]
   end
 
-  expose :definition_path_prefix do |diffs|
+  expose :definition_path_prefix do |_diffs|
     next unless merge_request.diff_head_sha
 
     project_blob_path(merge_request.project, merge_request.diff_head_sha)
   end
 
-  expose :context_commits_diff do |diffs, options|
+  expose :context_commits_diff do |_diffs, options|
     next unless merge_request.context_commits_diff.commits_count > 0
 
     ContextCommitsDiffEntity.represent(

@@ -16,6 +16,17 @@ module Gitlab
 
           attr_reader :variables
 
+          def self.fabricate(context, variables: [])
+            case context
+            when Hash
+              new(context, variables: variables)
+            when Interpolation::Context
+              context
+            else
+              raise ArgumentError, 'unknown interpolation context'
+            end
+          end
+
           def initialize(data, variables:)
             @data = data
             @variables = Ci::Variables::Collection.fabricate(variables)
@@ -62,17 +73,6 @@ module Gitlab
             end
 
             values.max.to_i
-          end
-
-          def self.fabricate(context, variables: [])
-            case context
-            when Hash
-              new(context, variables: variables)
-            when Interpolation::Context
-              context
-            else
-              raise ArgumentError, 'unknown interpolation context'
-            end
           end
         end
       end

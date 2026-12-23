@@ -36,12 +36,14 @@ module API
 
       params :create_role_params do
         # rubocop:disable API/AccessLevelStringType -- Introduced before the cop
-        requires 'base_access_level', type: Integer, values: Gitlab::Access.all_values,
-          desc: 'Base Access Level for the configured role', documentation: { example: 10 }
+        requires 'base_access_level', type: Integer, values: ::MemberRole::LEVELS,
+          desc: "Base access level for the custom role. Valid values are #{::MemberRole.levels_sentence}.",
+          documentation: { example: 10 }
         # rubocop:enable API/AccessLevelStringType
 
-        optional :name, type: String, desc: "Name for role (default: 'Custom')"
-        optional :description, type: String, desc: "Description for role"
+        optional :name, type: String, desc: 'Name of the custom role. Defaults to `<base access level> - custom`, ' \
+                                        'for example `Developer - custom`.'
+        optional :description, type: String, desc: 'Description of the custom role.'
 
         ::MemberRole.all_customizable_permissions.each do |permission_name, permission_params|
           optional permission_name.to_s, type: Boolean, desc: permission_params[:description], default: false
@@ -60,7 +62,7 @@ module API
     end
 
     params do
-      requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the group'
+      requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the group.'
     end
 
     resource :groups do
@@ -75,7 +77,8 @@ module API
         tags %w[member_roles]
       end
 
-      route_setting :authorization, permissions: :read_member_role, boundary_type: :group
+      route_setting :tier, :ultimate
+      route_setting :authorization, permissions: :read_member_role, boundary_type: :group, assignable_when: [:saas]
       get ":id/member_roles" do
         get_roles
       end
@@ -91,7 +94,8 @@ module API
         use :create_role_params
       end
 
-      route_setting :authorization, permissions: :create_member_role, boundary_type: :group
+      route_setting :tier, :ultimate
+      route_setting :authorization, permissions: :create_member_role, boundary_type: :group, assignable_when: [:saas]
       post ":id/member_roles" do
         create_role
       end
@@ -104,10 +108,11 @@ module API
       end
 
       params do
-        requires :member_role_id, type: Integer, desc: 'The ID of the Group-Member Role to be deleted'
+        requires :member_role_id, type: Integer, desc: 'ID of the member role.'
       end
 
-      route_setting :authorization, permissions: :delete_member_role, boundary_type: :group
+      route_setting :tier, :ultimate
+      route_setting :authorization, permissions: :delete_member_role, boundary_type: :group, assignable_when: [:saas]
       delete ":id/member_roles/:member_role_id" do
         delete_role
       end
@@ -126,7 +131,9 @@ module API
         tags %w[member_roles]
       end
 
-      route_setting :authorization, permissions: :read_member_role, boundary_type: :instance
+      route_setting :tier, :ultimate
+      route_setting :authorization, permissions: :read_member_role, boundary_type: :instance,
+        assignable_when: [:self_managed]
       get do
         get_roles
       end
@@ -142,7 +149,9 @@ module API
         use :create_role_params
       end
 
-      route_setting :authorization, permissions: :create_member_role, boundary_type: :instance
+      route_setting :tier, :ultimate
+      route_setting :authorization, permissions: :create_member_role, boundary_type: :instance,
+        assignable_when: [:admin, :self_managed]
       post do
         create_role
       end
@@ -155,10 +164,12 @@ module API
       end
 
       params do
-        requires :member_role_id, type: Integer, desc: 'ID of the member role'
+        requires :member_role_id, type: Integer, desc: 'ID of the member role.'
       end
 
-      route_setting :authorization, permissions: :delete_member_role, boundary_type: :instance
+      route_setting :tier, :ultimate
+      route_setting :authorization, permissions: :delete_member_role, boundary_type: :instance,
+        assignable_when: [:admin, :self_managed]
       delete ':member_role_id' do
         delete_role
       end

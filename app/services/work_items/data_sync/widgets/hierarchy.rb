@@ -79,18 +79,28 @@ module WorkItems
         end
 
         def move_children
+          charge_children_moves!
+
           # We iterate over "new work item" child links now, because we have relinked child items from moved work item
           # to the new work item in `relink_children_to_target_work_item`.
           work_item.child_links.each do |link|
-            # This is going to be moved to an async worker. This is planned as a follow-up up iteration for a bunch of
-            # other work item association data. The async implementation for move will be tracked in:
-            # https://gitlab.com/groups/gitlab-org/-/epics/15934
+            # Moving children synchronously is planned to become async: https://gitlab.com/groups/gitlab-org/-/epics/15934
+            # The children were charged above, so each one skips the per-item check.
             ::WorkItems::DataSync::MoveService.new(
               work_item: link.work_item, target_namespace: target_work_item.namespace, current_user: current_user,
               params: { parent_work_item_id: target_work_item.id },
               skip_work_item_type_check: true
-            ).execute
+            ).execute_without_rate_limiting
           end
+        end
+
+        # The parent move was already admitted, so the children are only debited: the user's next move is
+        # throttled instead of this one failing halfway.
+        def charge_children_moves!
+          cost = work_item.child_links.size
+          return if cost == 0
+
+          ::Gitlab::ApplicationRateLimiter.throttled?(:work_item_move, scope: { user: current_user }, cost: cost)
         end
 
         def remove_parent_link_from_work_item

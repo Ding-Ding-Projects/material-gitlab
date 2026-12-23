@@ -21,10 +21,10 @@ module Projects
     def new; end
 
     def edit
-      global_id = Gitlab::GlobalId.as_global_id(params[:id], model_name: 'Dast::Profile')
+      global_id = Gitlab::GlobalId.as_global_id(id_param, model_name: 'Dast::Profile')
 
-      dast_profile = Dast::Profile.find(params[:id])
-      return render_403 unless current_user.can?(:update_on_demand_dast_scan, dast_profile)
+      dast_profile = Dast::Profile.find(id_param)
+      return render_403 unless Ability.allowed?(current_user, :update_on_demand_dast_scan, dast_profile)
 
       query = %(
           {
@@ -61,6 +61,10 @@ module Projects
     end
 
     private
+
+    def id_param
+      params.permit(:id)[:id]
+    end
 
     def check_on_demand_dast_available
       render_404 unless project.on_demand_dast_available?

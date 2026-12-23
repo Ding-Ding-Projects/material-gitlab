@@ -10,7 +10,7 @@ RSpec.describe Projects::ScheduleRefreshBuildArtifactsSizeStatisticsWorker, feat
       it 'schedules Projects::RefreshBuildArtifactsSizeStatisticsWorker to be performed with capacity' do
         expect(Projects::RefreshBuildArtifactsSizeStatisticsWorker).to receive(:perform_with_capacity).twice
 
-        subject
+        perform_idempotent_work
       end
     end
   end

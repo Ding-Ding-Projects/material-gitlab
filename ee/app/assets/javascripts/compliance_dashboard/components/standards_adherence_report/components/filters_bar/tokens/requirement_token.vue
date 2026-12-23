@@ -3,6 +3,7 @@ import { GlFilteredSearchToken, GlFilteredSearchSuggestion } from '@gitlab/ui';
 import { glListenersMixin } from '~/lib/utils/vue3compat/gl_listeners_mixin';
 
 export default {
+  name: 'RequirementToken',
   components: {
     GlFilteredSearchToken,
     GlFilteredSearchSuggestion,

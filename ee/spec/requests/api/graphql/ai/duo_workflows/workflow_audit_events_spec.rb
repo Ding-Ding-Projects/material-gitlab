@@ -90,9 +90,9 @@ RSpec.describe 'Querying audit events on a Duo Workflow', feature_category: :duo
       project_level_compliance_dashboard: true,
       group_level_compliance_dashboard: true
     )
-    # rubocop:disable RSpec/AnyInstanceOf -- not the next instance
-    allow_any_instance_of(User).to receive_messages(allowed_to_use?: true, allowed_to_use_for_resource?: true)
-    # rubocop:enable RSpec/AnyInstanceOf
+    allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+      allow(authorizer).to receive_messages(allowed_to_use?: true, allowed_to_use_for_resource?: true)
+    end
     allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(any_args).and_return(true)
     # Default to the Postgres-backed reader. The ClickHouse-enabled path is
     # covered in its own context below.
@@ -230,17 +230,17 @@ RSpec.describe 'Querying audit events on a Duo Workflow', feature_category: :duo
     let(:current_user) { other_user }
 
     before do
-      # rubocop:disable RSpec/AnyInstanceOf -- not the next instance
-      allow_any_instance_of(User).to receive_messages(allowed_to_use?: false, allowed_to_use_for_resource?: false)
-      # rubocop:enable RSpec/AnyInstanceOf
+      allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+        allow(authorizer).to receive_messages(allowed_to_use?: false, allowed_to_use_for_resource?: false)
+      end
     end
 
-    it 'returns a permission error', :aggregate_failures do
+    it 'returns a not found error', :aggregate_failures do
       post_graphql(query, current_user: current_user)
 
       expect(response).to have_gitlab_http_status(:success)
       error = json_response['errors'].first
-      expect(error['extensions']['code']).to eq('INSUFFICIENT_NAMESPACE_PERMISSIONS')
+      expect(error['extensions']['code']).to eq('WORKFLOW_NOT_FOUND')
     end
   end
 
@@ -334,32 +334,35 @@ RSpec.describe 'Querying audit events on a Duo Workflow', feature_category: :duo
       )
       expect(returned_events.pluck('id')).to eq(ch_rows.pluck('cloud_event_id'))
     end
-  end
 
-  context 'when the agent_artifacts_page feature flag is disabled' do
-    before do
-      stub_feature_flags(agent_artifacts_page: false)
-    end
+    context 'when the rows carry no details, as the finder returns them' do
+      let(:ch_rows) { super().map { |row| row.except('details') } }
 
-    it 'returns no audit events', :aggregate_failures do
-      post_graphql(query, current_user: current_user)
+      let(:query) do
+        fields = <<~GRAPHQL
+          nodes {
+            id
+            auditEvents {
+              nodes {
+                id
+                details
+              }
+            }
+          }
+        GRAPHQL
 
-      expect(response).to have_gitlab_http_status(:success)
-      expect(graphql_errors).to be_nil
-      expect(returned_events).to eq([])
-    end
-
-    context 'when the flag is enabled for a specific group only' do
-      let_it_be(:other_group) { create(:group) }
-
-      before do
-        stub_feature_flags(agent_artifacts_page: other_group)
+        graphql_query_for('duoWorkflowWorkflows', variables, fields)
       end
 
-      it 'still returns no events for workflows in other groups' do
+      it 'loads details for the page with one query', :aggregate_failures do
+        expect(::AuditEvents::AiAuditEvents::ClickHouseFinder).to receive(:details_by_id).once
+          .with(ch_rows).and_return(1001 => '{"latency_ms":42}', 1000 => '{}')
+
         post_graphql(query, current_user: current_user)
 
-        expect(returned_events).to eq([])
+        expect(response).to have_gitlab_http_status(:success)
+        expect(graphql_errors).to be_nil
+        expect(returned_events.pluck('details')).to eq([{ 'latency_ms' => 42 }, {}])
       end
     end
   end
@@ -403,12 +406,12 @@ RSpec.describe 'Querying audit events on a Duo Workflow', feature_category: :duo
 
       let(:variables) { { workflow_id: chat_workflow.to_global_id.to_s } }
 
-      it 'returns a permission error', :aggregate_failures do
+      it 'returns a not found error', :aggregate_failures do
         post_graphql(query, current_user: current_user)
 
         expect(response).to have_gitlab_http_status(:success)
         error = json_response['errors'].first
-        expect(error['extensions']['code']).to eq('INSUFFICIENT_NAMESPACE_PERMISSIONS')
+        expect(error['extensions']['code']).to eq('WORKFLOW_NOT_FOUND')
       end
     end
   end

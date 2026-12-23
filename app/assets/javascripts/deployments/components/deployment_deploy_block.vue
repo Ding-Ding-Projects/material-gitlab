@@ -55,18 +55,15 @@ export default {
           }
         })
         .catch((error) => {
-          this.errorMessage = this.$options.i18n.genericError;
+          this.errorMessage = s__(
+            'Deployment|Something went wrong starting the deployment. Please try again later.',
+          );
           captureException(error);
         })
         .finally(() => {
           this.loading = false;
         });
     },
-  },
-  i18n: {
-    genericError: s__(
-      'Deployment|Something went wrong starting the deployment. Please try again later.',
-    ),
   },
 };
 </script>

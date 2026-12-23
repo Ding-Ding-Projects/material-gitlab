@@ -44,52 +44,54 @@ module API
         tags %w[geo]
       end
       params do
-        optional :primary, type: Boolean, desc: 'Specifying whether this node will be primary. Defaults to false.'
-        optional :enabled, type: Boolean, desc: 'Specifying whether this node will be enabled. Defaults to true.'
+        optional :primary, type: Boolean, default: false, desc: 'Specifying whether this node will be primary.'
+        optional :enabled, type: Boolean, default: true,
+          desc: 'Specifying whether this node will be enabled.'
         requires :name, type: String,
-          desc: 'The unique identifier for the Geo node. Must match `geo_node_name` if it is set in `gitlab.rb`, ' \
-            'otherwise it must match `external_url`'
-        requires :url, type: String, desc: 'The user-facing URL for the Geo node'
+          desc: 'Unique identifier for the Geo node. Must match `geo_node_name` if it is set in `gitlab.rb`, ' \
+            'otherwise it must match `external_url`.'
+        requires :url, type: String, desc: 'User-facing URL of the Geo node.'
         optional :internal_url, type: String,
-          desc: 'The URL defined on the primary node that secondary nodes should use to contact it. Returns `url` if ' \
-            'not set.'
-        optional :files_max_capacity, type: Integer,
-          desc: 'Control the maximum concurrency of LFS/attachment backfill for this secondary node. Defaults to 10.'
-        optional :repos_max_capacity, type: Integer,
-          desc: 'Control the maximum concurrency of repository backfill for this secondary node. Defaults to 25.'
-        optional :verification_max_capacity, type: Integer,
-          desc: 'Control the maximum concurrency of repository verification for this node. Defaults to 100.'
-        optional :container_repositories_max_capacity, type: Integer,
-          desc: 'Control the maximum concurrency of container repository sync for this node. Defaults to 10.'
-        optional :sync_object_storage, type: Boolean,
-          desc: 'Flag indicating if the secondary Geo node will replicate blobs in Object Storage. Defaults to false.'
+          desc: 'URL defined on the primary node that secondary nodes use to contact it. Returns `url` if not set.'
+        optional :files_max_capacity, type: Integer, default: 10, values: 0..,
+          desc: 'Control the maximum concurrency of LFS/attachment backfill for this secondary node.'
+        optional :repos_max_capacity, type: Integer, default: 10, values: 0..,
+          desc: 'Control the maximum concurrency of repository backfill for this secondary node.'
+        optional :verification_max_capacity, type: Integer, default: 10, values: 0..,
+          desc: 'Control the maximum concurrency of repository verification for this node.'
+        optional :container_repositories_max_capacity, type: Integer, default: 2, values: 0..,
+          desc: 'Control the maximum concurrency of container repository sync for this node.'
+        optional :sync_object_storage, type: Boolean, default: false,
+          desc: 'Flag indicating if the secondary Geo node will replicate blobs in Object Storage.'
         optional :selective_sync_type, type: String,
-          desc: 'Limit syncing to only specific groups, or shards. Valid values: `"namespaces"`, `"shards"`, or `null`'
+          desc: 'Limit syncing to only specific groups or shards. Possible values are `namespaces`, `shards`, and ' \
+            '`null`.'
         optional :selective_sync_shards, type: Array[String],
           coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce,
-          desc: 'The repository storages whose projects should be synced, if `selective_sync_type` == `shards`'
+          desc: 'Repository storages to sync projects from if `selective_sync_type` is `shards`.'
         optional :selective_sync_namespace_ids, as: :namespace_ids, type: Array[Integer],
           coerce_with: Validations::Types::CommaSeparatedToIntegerArray.coerce,
-          desc: 'The IDs of groups that should be synced, if `selective_sync_type` == `namespaces`'
+          desc: 'IDs of groups to sync if `selective_sync_type` is `namespaces`.'
         optional :selective_sync_organization_ids,
           as: :organization_ids,
           type: Array[Integer],
           coerce_with: Validations::Types::CommaSeparatedToIntegerArray.coerce,
-          desc: 'The IDs of organizations that should be synced, if `selective_sync_type` == `organizations`'
+          desc: 'IDs of organizations to sync if `selective_sync_type` is `organizations`.'
         optional :minimum_reverification_interval, type: Integer,
-          desc: 'The interval (in days) in which the repository verification is valid. Once expired, it will be ' \
-            'reverified. This has no effect when set on a secondary node.'
+          desc: 'Interval, in days, after which repository verification expires and is repeated. Has no effect when ' \
+            'set on a secondary node.'
         optional :checksum_mismatch_report_threshold, type: Integer,
-          desc: 'The number of consecutive checksum mismatches on a secondary before it reports the resource to ' \
-            'the primary for self-heal re-verification. Read from the secondary node; has no effect when set on ' \
+          desc: 'Number of consecutive checksum mismatches on a secondary node before it reports the resource to the ' \
+            'primary for self-heal re-verification. Read from the secondary node, and has no effect when set on ' \
             'the primary.'
         optional :checksum_mismatch_self_heal_cooldown_minutes, type: Integer,
-          desc: 'The minimum time (in minutes) between self-heal re-verification triggers for the same resource. ' \
-            'Both the primary and each secondary use their own value: secondaries use it to throttle ' \
+          desc: 'Minimum time, in minutes, between self-heal re-verification triggers for the same resource. The ' \
+            'primary and each secondary node use their own value. Secondary nodes use it to throttle ' \
             're-reporting the same resource, and the primary uses it to throttle re-verifying an ' \
             'already-verified resource.'
       end
-      route_setting :authorization, permissions: :create_geo_node, boundary_type: :instance
+      route_setting :tier, :premium
+      route_setting :authorization, permissions: :create_geo_node, boundary_type: :instance, assignable_when: [:admin]
       post do
         create_params = declared_params(include_missing: false)
 
@@ -121,7 +123,8 @@ module API
       params do
         use :pagination
       end
-      route_setting :authorization, permissions: :read_geo_node, boundary_type: :instance
+      route_setting :tier, :premium
+      route_setting :authorization, permissions: :read_geo_node, boundary_type: :instance, assignable_when: [:admin]
       get do
         nodes = GeoNode.all
 
@@ -145,7 +148,8 @@ module API
       params do
         use :pagination
       end
-      route_setting :authorization, permissions: :read_geo_node, boundary_type: :instance
+      route_setting :tier, :premium
+      route_setting :authorization, permissions: :read_geo_node, boundary_type: :instance, assignable_when: [:admin]
       get '/status' do
         status = GeoNodeStatus.all
 
@@ -182,7 +186,8 @@ module API
           ]
           tags %w[geo]
         end
-        route_setting :authorization, permissions: :read_geo_node, boundary_type: :instance
+        route_setting :tier, :premium
+        route_setting :authorization, permissions: :read_geo_node, boundary_type: :instance, assignable_when: [:admin]
         get do
           not_found!('GeoNode') unless geo_node
 
@@ -205,9 +210,10 @@ module API
         end
         params do
           optional :refresh, type: Boolean,
-            desc: 'Attempt to fetch the latest status from the Geo node directly, ignoring the cache'
+            desc: 'If `true`, fetches the latest status from the Geo node directly, ignoring the cache.'
         end
-        route_setting :authorization, permissions: :read_geo_node, boundary_type: :instance
+        route_setting :tier, :premium
+        route_setting :authorization, permissions: :read_geo_node, boundary_type: :instance, assignable_when: [:admin]
         get 'status' do
           not_found!('GeoNode') unless geo_node
 
@@ -229,7 +235,8 @@ module API
           ]
           tags %w[geo]
         end
-        route_setting :authorization, permissions: :repair_geo_node, boundary_type: :instance
+        route_setting :tier, :premium
+        route_setting :authorization, permissions: :repair_geo_node, boundary_type: :instance, assignable_when: [:admin]
         post 'repair' do
           not_found!('GeoNode') unless geo_node
 
@@ -256,52 +263,52 @@ module API
           tags %w[geo]
         end
         params do
-          optional :enabled, type: Boolean, desc: 'Flag indicating if the Geo node is enabled'
+          optional :enabled, type: Boolean, desc: 'If `true`, the Geo node is enabled.'
           optional :name, type: String,
-            desc: 'The unique identifier for the Geo node. Must match `geo_node_name` if it is set in gitlab.rb, ' \
-              'otherwise it must match `external_url`'
-          optional :url, type: String, desc: 'The user-facing URL of the Geo node'
+            desc: 'Unique identifier for the Geo node. Must match `geo_node_name` if it is set in `gitlab.rb`, ' \
+              'otherwise it must match `external_url`.'
+          optional :url, type: String, desc: 'User-facing URL of the Geo node.'
           optional :internal_url, type: String,
-            desc: 'The URL defined on the primary node that secondary nodes should use to contact it. Returns `url` ' \
-              'if not set.'
-          optional :files_max_capacity, type: Integer,
-            desc: 'Control the maximum concurrency of LFS/attachment backfill for this secondary node'
-          optional :repos_max_capacity, type: Integer,
-            desc: 'Control the maximum concurrency of repository backfill for this secondary node'
-          optional :verification_max_capacity, type: Integer,
-            desc: 'Control the maximum concurrency of repository verification for this node'
-          optional :container_repositories_max_capacity, type: Integer,
-            desc: 'Control the maximum concurrency of container repository sync for this node'
+            desc: 'URL defined on the primary node that secondary nodes use to contact it. Returns `url` if not set.'
+          optional :files_max_capacity, type: Integer, values: 0..,
+            desc: 'Maximum concurrency of LFS and attachment backfill for the secondary node.'
+          optional :repos_max_capacity, type: Integer, values: 0..,
+            desc: 'Maximum concurrency of repository backfill for the secondary node.'
+          optional :verification_max_capacity, type: Integer, values: 0..,
+            desc: 'Maximum concurrency of repository verification for the node.'
+          optional :container_repositories_max_capacity, type: Integer, values: 0..,
+            desc: 'Maximum concurrency of container repository sync for the node.'
           optional :sync_object_storage, type: Boolean,
-            desc: 'Flag indicating if the secondary Geo node will replicate blobs in Object Storage'
+            desc: 'If `true`, the secondary Geo node replicates blobs in object storage.'
           optional :selective_sync_type, type: String,
-            desc: 'Limit syncing to only specific groups, or shards. Valid values: `"namespaces"`, `"shards"`, or ' \
-              '`null`'
+            desc: 'Limit syncing to only specific groups or shards. Possible values are `namespaces`, `shards`, and ' \
+              '`null`.'
           optional :selective_sync_shards, type: Array[String],
             coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce,
-            desc: 'The repository storages whose projects should be synced, if `selective_sync_type` == `shards`'
+            desc: 'Repository storages to sync projects from if `selective_sync_type` is `shards`.'
           optional :selective_sync_namespace_ids, as: :namespace_ids, type: Array[Integer],
             coerce_with: Validations::Types::CommaSeparatedToIntegerArray.coerce,
-            desc: 'The IDs of groups that should be synced, if `selective_sync_type` == `namespaces`'
+            desc: 'IDs of groups to sync if `selective_sync_type` is `namespaces`.'
           optional :selective_sync_organization_ids,
             as: :organization_ids,
             type: Array[Integer],
             coerce_with: Validations::Types::CommaSeparatedToIntegerArray.coerce,
-            desc: 'The IDs of organizations that should be synced, if `selective_sync_type` == `organizations`'
+            desc: 'IDs of organizations to sync if `selective_sync_type` is `organizations`.'
           optional :minimum_reverification_interval, type: Integer,
-            desc: 'The interval (in days) in which the repository verification is valid. Once expired, it will be ' \
-              'reverified. This has no effect when set on a secondary node.'
+            desc: 'Interval, in days, after which repository verification expires and is repeated. Has no effect ' \
+              'when set on a secondary node.'
           optional :checksum_mismatch_report_threshold, type: Integer,
-            desc: 'The number of consecutive checksum mismatches on a secondary before it reports the resource ' \
-              'to the primary for self-heal re-verification. Read from the secondary node; has no effect when ' \
+            desc: 'Number of consecutive checksum mismatches on a secondary node before it reports the resource to ' \
+              'the primary for self-heal re-verification. Read from the secondary node, and has no effect when ' \
               'set on the primary.'
           optional :checksum_mismatch_self_heal_cooldown_minutes, type: Integer,
-            desc: 'The minimum time (in minutes) between self-heal re-verification triggers for the same ' \
-              'resource. Both the primary and each secondary use their own value: secondaries use it to ' \
-              'throttle re-reporting the same resource, and the primary uses it to throttle re-verifying an ' \
+            desc: 'Minimum time, in minutes, between self-heal re-verification triggers for the same resource. The ' \
+              'primary and each secondary node use their own value. Secondary nodes use it to throttle ' \
+              're-reporting the same resource, and the primary uses it to throttle re-verifying an ' \
               'already-verified resource.'
         end
-        route_setting :authorization, permissions: :update_geo_node, boundary_type: :instance
+        route_setting :tier, :premium
+        route_setting :authorization, permissions: :update_geo_node, boundary_type: :instance, assignable_when: [:admin]
         put do
           not_found!('GeoNode') unless geo_node
 
@@ -332,7 +339,8 @@ module API
           ]
           tags %w[geo]
         end
-        route_setting :authorization, permissions: :delete_geo_node, boundary_type: :instance
+        route_setting :tier, :premium
+        route_setting :authorization, permissions: :delete_geo_node, boundary_type: :instance, assignable_when: [:admin]
         delete do
           not_found!('GeoNode') unless geo_node
 

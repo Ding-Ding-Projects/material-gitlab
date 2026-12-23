@@ -12,7 +12,6 @@ module Ai
     class McpTool
       include ActiveRecord::FixedItemsModel::Model
       include GlobalID::Identification
-      include ::Gitlab::Llm::Concerns::Logger
 
       DEFAULT_DESCRIPTION = "MCP tool"
 
@@ -20,19 +19,21 @@ module Ai
 
       attribute :name, :string
       attribute :title, :string
-      attribute :description, :string
+      attribute :description, :string # The tool's human_description, not the LLM-facing description served over MCP.
+      attribute :unlisted, :boolean, default: false
+      attribute :beta, :boolean, default: false
 
       validates :name, :title, presence: true
 
       class << self
         def fixed_items
           Gitlab::SafeRequestStore.fetch(:ai_catalog_mcp_tool_fixed_items) do
-            manager = ::Mcp::Tools::Manager.new
             items = manager.list_tools.map do |tool_name, tool|
               {
                 name: tool_name.to_s,
                 title: humanize_tool_name(tool_name.to_s),
-                description: extract_description(tool)
+                description: catalog_description(tool),
+                unlisted: tool.try(:unlisted?) || false
               }
             end
 
@@ -44,14 +45,31 @@ module Ai
           find_by(name: name)
         end
 
+        # @see API::Mcp::Handlers::ListTools#invoke
+        def available_for(user)
+          unavailable_names = manager.list_tools.filter_map do |tool_name, tool|
+            tool_name.to_s unless tool.available?(user)
+          end
+
+          all.reject { |tool| unavailable_names.include?(tool.name) }
+        end
+
         private
 
+        # @note Building a manager scans the routes of every API class, so build it once per request.
+        def manager
+          Gitlab::SafeRequestStore.fetch(:ai_catalog_mcp_tool_manager) { ::Mcp::Tools::Manager.new }
+        end
+
+        # Orbit is still in beta (see doc/api/orbit.md), so its tools carry the
+        # beta flag and the AI Catalog shows a Beta badge for them until Orbit is GA.
         def orbit_tools
           ::API::Orbit::McpHandlers::ToolCatalog::COMMAND_TOOL_NAMES.map do |name|
             {
               name: name,
               title: "Orbit: #{humanize_tool_name(name)}",
-              description: "Orbit Knowledge Graph tool"
+              description: "Orbit Knowledge Graph tool",
+              beta: true
             }
           end
         end
@@ -60,20 +78,12 @@ module Ai
           name.tr('_', ' ').split.map(&:capitalize).join(' ')
         end
 
-        def extract_description(tool)
-          desc = tool.respond_to?(:description) ? tool.description.to_s.truncate(500) : nil
-          desc.presence || DEFAULT_DESCRIPTION
-        rescue StandardError => e
-          log_error(
-            message: "Failed to extract MCP tool description",
-            event_name: 'mcp_tool_description_extraction_error',
-            ai_component: 'workflow_catalog',
-            error: e.message,
-            tool_name: tool.class.name.to_s
-          )
-          raise if Rails.env.development?
-
-          DEFAULT_DESCRIPTION
+        # @note Degrades instead of raising, so one bad tool can't break the whole catalog.
+        #   human_description_coverage_spec.rb is what catches a missing or long description.
+        # @param tool [Mcp::Tools::Base::BaseService, Mcp::Tools::Base::ApiTool]
+        # @return [String]
+        def catalog_description(tool)
+          (tool.human_description.presence || DEFAULT_DESCRIPTION).truncate(::Ai::Catalog::ToolDescription::MAX_LENGTH)
         end
       end
     end

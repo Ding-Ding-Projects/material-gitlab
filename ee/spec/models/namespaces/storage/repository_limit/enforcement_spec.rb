@@ -15,6 +15,30 @@ RSpec.describe Namespaces::Storage::RepositoryLimit::Enforcement, feature_catego
     allow(root_namespace).to receive(:total_repository_size_excess).and_return(total_repository_size_excess)
   end
 
+  shared_context 'with an Organization pooling repository storage' do
+    let_it_be(:billed_organization) { create(:organization) }
+    let_it_be_with_refind(:nominated_group) { create(:group, organization: billed_organization) }
+    let_it_be_with_refind(:other_group) { create(:group, organization: billed_organization) }
+    let_it_be_with_refind(:other_subgroup) { create(:group, parent: other_group) }
+
+    before_all do
+      create(:organization_gitlab_subscription, organization: billed_organization,
+        gitlab_subscription: create(:gitlab_subscription, namespace: nominated_group))
+
+      create(:project_statistics, project: create(:project, namespace: nominated_group),
+        repository_size: 15.gigabytes)
+      create(:project_statistics, project: create(:project, namespace: other_subgroup),
+        repository_size: 30.gigabytes)
+
+      create(:namespace_limit, namespace: nominated_group, additional_purchased_storage_size: 50.gigabytes / 1.megabyte)
+      create(:namespace_limit, namespace: other_group, additional_purchased_storage_size: 1.gigabyte / 1.megabyte)
+    end
+
+    before do
+      stub_ee_application_setting(repository_size_limit: 10.gigabytes)
+    end
+  end
+
   describe '#above_size_limit?' do
     subject { model.above_size_limit? }
 
@@ -39,6 +63,36 @@ RSpec.describe Namespaces::Storage::RepositoryLimit::Enforcement, feature_catego
         let(:total_repository_size_excess) { 101.megabytes }
 
         it { is_expected.to be true }
+      end
+
+      context 'when the root namespace is in a billed Organization', :saas do
+        include_context 'with an Organization pooling repository storage'
+
+        let(:model) { described_class.new(other_group) }
+
+        before do
+          stub_feature_flags(organization_billing: billed_organization)
+        end
+
+        it { is_expected.to be false }
+
+        context 'when the Organization excess is over the purchased storage of every top-level group' do
+          before do
+            nominated_group.namespace_limit.update!(additional_purchased_storage_size: 10.gigabytes / 1.megabyte)
+            other_group.namespace_limit.update!(additional_purchased_storage_size: 10.gigabytes / 1.megabyte)
+          end
+
+          it { is_expected.to be true }
+        end
+
+        context 'when another top-level group purchased storage covers what the nominated group does not' do
+          before do
+            nominated_group.namespace_limit.update!(additional_purchased_storage_size: 20.gigabytes / 1.megabyte)
+            other_group.namespace_limit.update!(additional_purchased_storage_size: 40.gigabytes / 1.megabyte)
+          end
+
+          it { is_expected.to be false }
+        end
       end
     end
   end
@@ -75,6 +129,32 @@ RSpec.describe Namespaces::Storage::RepositoryLimit::Enforcement, feature_catego
 
       it { is_expected.to eq(total_repository_size_excess) }
     end
+
+    context 'when the root namespace is in a billed Organization', :saas do
+      include_context 'with an Organization pooling repository storage'
+
+      context 'when organization_billing is enabled for the Organization' do
+        before do
+          stub_feature_flags(organization_billing: billed_organization)
+        end
+
+        it 'returns the excess of every project in the Organization' do
+          expect(described_class.new(other_group).current_size).to eq(25.gigabytes)
+          expect(described_class.new(other_subgroup).current_size).to eq(25.gigabytes)
+          expect(described_class.new(nominated_group).current_size).to eq(25.gigabytes)
+        end
+      end
+
+      context 'when organization_billing is disabled' do
+        before do
+          stub_feature_flags(organization_billing: false)
+        end
+
+        it 'returns the root namespace own excess' do
+          expect(described_class.new(other_group).current_size).to eq(20.gigabytes)
+        end
+      end
+    end
   end
 
   describe '#limit' do
@@ -90,6 +170,28 @@ RSpec.describe Namespaces::Storage::RepositoryLimit::Enforcement, feature_catego
       let(:additional_purchased_storage_size) { 0 }
 
       it { is_expected.to eq(0.megabytes) }
+    end
+
+    context 'when the root namespace is in a billed Organization', :saas do
+      include_context 'with an Organization pooling repository storage'
+
+      let(:model) { described_class.new(other_subgroup) }
+
+      context 'when organization_billing is enabled for the Organization' do
+        before do
+          stub_feature_flags(organization_billing: billed_organization)
+        end
+
+        it { is_expected.to eq(51.gigabytes) }
+      end
+
+      context 'when organization_billing is disabled' do
+        before do
+          stub_feature_flags(organization_billing: false)
+        end
+
+        it { is_expected.to eq(1.gigabyte) }
+      end
     end
   end
 

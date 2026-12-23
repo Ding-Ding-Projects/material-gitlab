@@ -3,7 +3,7 @@
 // To regenerate, run: bin/rake gitlab:js:routes
 
 import { __jsr } from '~/lib/utils/path_helpers/core';
-import { hasOrganizationScopedPaths } from '~/lib/utils/path_helpers/utils';
+import { resolveOrganizationScope } from '~/lib/utils/path_helpers/utils';
 
 
 /**
@@ -15,17 +15,20 @@ import { hasOrganizationScopedPaths } from '~/lib/utils/path_helpers/utils';
  * - controller#action: `oauth/geo_auth#auth`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const oauthGeoAuthPath = /*#__PURE__*/ (...args) => {
   const _organizationOauthGeoAuthPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"oauth"],[2,[7,"/"],[2,[6,"geo"],[2,[7,"/"],[2,[6,"auth"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
   const _oauthGeoAuthPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"oauth"],[2,[7,"/"],[2,[6,"geo"],[2,[7,"/"],[2,[6,"auth"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _organizationOauthGeoAuthPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _organizationOauthGeoAuthPath(organizationPath, ...routeArgs);
   }
 
-  return _oauthGeoAuthPath(...args);
+  return _oauthGeoAuthPath(...routeArgs);
 };
 
 /**
@@ -37,17 +40,20 @@ export const oauthGeoAuthPath = /*#__PURE__*/ (...args) => {
  * - controller#action: `oauth/geo_auth#callback`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const oauthGeoCallbackPath = /*#__PURE__*/ (...args) => {
   const _organizationOauthGeoCallbackPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"oauth"],[2,[7,"/"],[2,[6,"geo"],[2,[7,"/"],[2,[6,"callback"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
   const _oauthGeoCallbackPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"oauth"],[2,[7,"/"],[2,[6,"geo"],[2,[7,"/"],[2,[6,"callback"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _organizationOauthGeoCallbackPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _organizationOauthGeoCallbackPath(organizationPath, ...routeArgs);
   }
 
-  return _oauthGeoCallbackPath(...args);
+  return _oauthGeoCallbackPath(...routeArgs);
 };
 
 /**
@@ -59,17 +65,20 @@ export const oauthGeoCallbackPath = /*#__PURE__*/ (...args) => {
  * - controller#action: `oauth/geo_auth#logout`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const oauthGeoLogoutPath = /*#__PURE__*/ (...args) => {
   const _organizationOauthGeoLogoutPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"oauth"],[2,[7,"/"],[2,[6,"geo"],[2,[7,"/"],[2,[6,"logout"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
   const _oauthGeoLogoutPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"oauth"],[2,[7,"/"],[2,[6,"geo"],[2,[7,"/"],[2,[6,"logout"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _organizationOauthGeoLogoutPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _organizationOauthGeoLogoutPath(organizationPath, ...routeArgs);
   }
 
-  return _oauthGeoLogoutPath(...args);
+  return _oauthGeoLogoutPath(...routeArgs);
 };
 
 /**
@@ -81,17 +90,20 @@ export const oauthGeoLogoutPath = /*#__PURE__*/ (...args) => {
  * - controller#action: `oauth/mcp_connectors_auth#connect`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const oauthMcpConnectorsConnectPath = /*#__PURE__*/ (...args) => {
   const _organizationOauthMcpConnectorsConnectPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"oauth"],[2,[7,"/"],[2,[6,"mcp_connectors"],[2,[7,"/"],[2,[6,"connect"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
   const _oauthMcpConnectorsConnectPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"oauth"],[2,[7,"/"],[2,[6,"mcp_connectors"],[2,[7,"/"],[2,[6,"connect"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _organizationOauthMcpConnectorsConnectPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _organizationOauthMcpConnectorsConnectPath(organizationPath, ...routeArgs);
   }
 
-  return _oauthMcpConnectorsConnectPath(...args);
+  return _oauthMcpConnectorsConnectPath(...routeArgs);
 };
 
 /**
@@ -103,17 +115,20 @@ export const oauthMcpConnectorsConnectPath = /*#__PURE__*/ (...args) => {
  * - controller#action: `oauth/mcp_connectors_auth#callback`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const oauthMcpConnectorsCallbackPath = /*#__PURE__*/ (...args) => {
   const _organizationOauthMcpConnectorsCallbackPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"oauth"],[2,[7,"/"],[2,[6,"mcp_connectors"],[2,[7,"/"],[2,[6,"callback"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
   const _oauthMcpConnectorsCallbackPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"oauth"],[2,[7,"/"],[2,[6,"mcp_connectors"],[2,[7,"/"],[2,[6,"callback"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _organizationOauthMcpConnectorsCallbackPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _organizationOauthMcpConnectorsCallbackPath(organizationPath, ...routeArgs);
   }
 
-  return _oauthMcpConnectorsCallbackPath(...args);
+  return _oauthMcpConnectorsCallbackPath(...routeArgs);
 };
 
 /**
@@ -125,16 +140,19 @@ export const oauthMcpConnectorsCallbackPath = /*#__PURE__*/ (...args) => {
  * - controller#action: `oauth/mcp_connectors_auth#disconnect`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const oauthMcpConnectorsDisconnectPath = /*#__PURE__*/ (...args) => {
   const _organizationOauthMcpConnectorsDisconnectPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"oauth"],[2,[7,"/"],[2,[6,"mcp_connectors"],[2,[7,"/"],[2,[6,"disconnect"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
   const _oauthMcpConnectorsDisconnectPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"oauth"],[2,[7,"/"],[2,[6,"mcp_connectors"],[2,[7,"/"],[2,[6,"disconnect"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _organizationOauthMcpConnectorsDisconnectPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _organizationOauthMcpConnectorsDisconnectPath(organizationPath, ...routeArgs);
   }
 
-  return _oauthMcpConnectorsDisconnectPath(...args);
+  return _oauthMcpConnectorsDisconnectPath(...routeArgs);
 };
 

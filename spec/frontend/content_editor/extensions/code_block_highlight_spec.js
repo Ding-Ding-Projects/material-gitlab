@@ -91,10 +91,12 @@ describe('content_editor/extensions/code_block_highlight', () => {
       expect(tiptapEditor.getJSON()).toEqual(expectedDoc.toJSON());
     });
 
-    it('loads language when language loader is available', () => {
-      expect(languageLoader.loadLanguageFromInputRule).toHaveBeenCalledWith(
-        expect.arrayContaining([`${inputRule}${language} `, language]),
-      );
+    describe('when language loader is available', () => {
+      it('loads language', () => {
+        expect(languageLoader.loadLanguageFromInputRule).toHaveBeenCalledWith(
+          expect.arrayContaining([`${inputRule}${language} `, language]),
+        );
+      });
     });
   });
 

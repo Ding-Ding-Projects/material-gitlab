@@ -1,7 +1,7 @@
 ---
 stage: GitLab Dedicated
 group: Environment Automation
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Scheduled maintenance windows, emergency procedures, and contact management for GitLab Dedicated instances.
 title: GitLab Dedicated maintenance operations
 ---
@@ -19,8 +19,9 @@ reliability, and optimal performance during scheduled weekly windows.
 ## Maintenance windows
 
 Maintenance is performed during scheduled weekly windows outside standard working hours.
-You choose your maintenance window during onboarding, and it cannot be changed after
+You choose your maintenance window during onboarding, and you cannot change the window after
 your instance is created.
+The EU Option 2 and EU Option 3 windows are not available during onboarding.
 
 ### Maintenance window schedule
 
@@ -30,12 +31,14 @@ your instance is created.
 
 The following maintenance windows are listed in chronological order:
 
-| Region                          | Day           | Time (UTC)        |
-| ------------------------------- | ------------- | ----------------- |
-| Europe, Middle East, and Africa | Tuesday       | 1:00 AM-5:00 AM   |
-| Americas (Option 1)             | Tuesday       | 7:00 AM-11:00 AM  |
-| Asia Pacific                    | Wednesday     | 1:00 PM-5:00 PM   |
-| Americas (Option 2)             | Sunday-Monday | 9:00 PM-1:00 AM   |
+| Window name   | Day           | Time (UTC)       |
+| ------------- | ------------- | ---------------- |
+| EU            | Tuesday       | 1:00 AM-5:00 AM  |
+| AMER Option 1 | Tuesday       | 7:00 AM-11:00 AM |
+| EU Option 2   | Wednesday     | 1:00 AM-5:00 AM  |
+| APAC          | Wednesday     | 1:00 PM-5:00 PM  |
+| EU Option 3   | Thursday      | 1:00 AM-5:00 AM  |
+| AMER Option 2 | Sunday-Monday | 9:00 PM-1:00 AM  |
 
 To view your assigned maintenance window, go to [Switchboard](tenant_overview.md).
 
@@ -74,10 +77,30 @@ Long-running connections may be interrupted during this period. To minimize disr
 you can implement strategies like automatic recovery and retry.
 
 Longer service interruptions are rare. If extended downtime is expected, you receive advance notice.
+Some maintenance, such as a [reference architecture change](#reference-architecture-changes),
+makes your instance read-only for a period instead.
 
 > [!note]
 > Performance degradation or downtime during the scheduled maintenance window does not
 > count against the system service level availability (SLA).
+
+### GitLab Secrets Manager upgrades
+
+If GitLab Secrets Manager is enabled, scheduled OpenBao upgrades and configuration
+changes run during your weekly maintenance window.
+
+OpenBao does not support zero-downtime upgrades. During the rollout, CI/CD jobs
+and other workloads that read a secret fail until OpenBao is back.
+
+The interruption can take a few minutes. It grows as more groups and projects use
+GitLab Secrets Manager, so it can be longer than the brief service interruption
+described in [access during maintenance](#access-during-maintenance).
+
+If you plan to enable GitLab Secrets Manager for many groups and projects, contact
+your account team before you enable it.
+
+Work to reduce this downtime is proposed in
+[issue 595721](https://gitlab.com/gitlab-org/gitlab/-/work_items/595721).
 
 ### Scheduling exceptions
 
@@ -116,6 +139,36 @@ to resolve any visual inconsistencies.
 > Implementing a caching proxy in your network further reduces the risk of
 > interface inconsistencies during upgrades.
 
+Upgrades to [hosted runners for GitLab Dedicated](hosted_runners.md#upgrades) are also zero-downtime
+and can occur outside your scheduled maintenance window.
+
+GitLab Secrets Manager (OpenBao) upgrades are an exception. For more information, see
+[GitLab Secrets Manager upgrades](#gitlab-secrets-manager-upgrades).
+
+## Reference architecture changes
+
+A change to your [reference architecture](create_instance/storage_types.md#view-reference-architecture),
+for example an upgrade to support more load, makes your instance read-only while GitLab
+resizes your infrastructure.
+GitLab schedules the change with you in advance through your account team.
+
+During the resize, your instance is in [maintenance mode](../maintenance_mode/_index.md#behavior-of-gitlab-features-in-maintenance-mode):
+
+- You can read projects, merge requests, and other content.
+- Most write actions fail, including Git pushes, and new CI/CD jobs do not start.
+- Some requests might fail for a few minutes at a time while the database, Redis,
+  and Gitaly nodes restart.
+
+GitLab turns off maintenance mode when the resize completes.
+
+Plan for up to one hour in maintenance mode for each step.
+Each step moves your instance up or down one reference architecture size.
+A larger change runs as several steps, each with its own maintenance mode period.
+For example, with the sizes shown in Switchboard, a change from M to XL runs as two steps:
+
+1. M to L
+1. L to XL
+
 ## Emergency maintenance
 
 Emergency maintenance is initiated when your instance requires urgent actions.
@@ -137,6 +190,8 @@ is resolved. The GitLab team:
 To ensure you receive these notifications,
 [review your contact information](configure_instance/users_notifications.md#manage-email-addresses-for-operational-contacts)
 in Switchboard.
+
+To view a history of notifications sent to your instance, see [Notifications](tenant_overview.md#notifications).
 
 ## Related topics
 

@@ -49,27 +49,31 @@ describe('UsernameValidator', () => {
       expect(document.querySelector('.validation-success').classList.contains('hide')).toBe(false);
     });
 
-    it('shows error message, adds correct css class to input and triggers tracking when username is taken', async () => {
-      jest.spyOn(axios, 'get').mockResolvedValue({ data: { exists: true } });
-      input.dispatchEvent(new Event('input'));
+    describe('when username is taken', () => {
+      it('shows error message, adds correct css class to input and triggers tracking', async () => {
+        jest.spyOn(axios, 'get').mockResolvedValue({ data: { exists: true } });
+        input.dispatchEvent(new Event('input'));
 
-      await waitForPromises();
+        await waitForPromises();
 
-      expect(input.classList.contains('gl-field-error-outline')).toBe(true);
-      expect(document.querySelector('.validation-error').classList.contains('hide')).toBe(false);
-      expect(Tracking.event).toHaveBeenCalledWith(undefined, 'track_username_error', {
-        label: 'username_is_taken',
+        expect(input.classList.contains('gl-field-error-outline')).toBe(true);
+        expect(document.querySelector('.validation-error').classList.contains('hide')).toBe(false);
+        expect(Tracking.event).toHaveBeenCalledWith(undefined, 'track_username_error', {
+          label: 'username_is_taken',
+        });
       });
     });
 
-    it('creates alert when axios request fails', async () => {
-      jest.spyOn(axios, 'get').mockRejectedValue();
-      input.dispatchEvent(new Event('input'));
+    describe('when axios request fails', () => {
+      it('creates alert', async () => {
+        jest.spyOn(axios, 'get').mockRejectedValue();
+        input.dispatchEvent(new Event('input'));
 
-      await waitForPromises();
+        await waitForPromises();
 
-      expect(createAlert).toHaveBeenCalledWith({
-        message: 'An error occurred while validating username',
+        expect(createAlert).toHaveBeenCalledWith({
+          message: 'An error occurred while validating username',
+        });
       });
     });
   });

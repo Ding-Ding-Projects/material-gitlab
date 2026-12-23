@@ -7,12 +7,15 @@ module Types
         graphql_name 'GroupNamespaceMetadata'
         implements ::Types::Namespaces::Metadata
 
+        authorize_granular_token parent_authorizes: :read_namespace
+
         field :has_projects,
           GraphQL::Types::Boolean,
           null: true,
           resolver_method: :has_projects?,
           description: 'Whether the group has any projects.',
-          experiment: { milestone: '18.6' }
+          experiment: { milestone: '18.6' },
+          directives: granular_scope_directive(permissions: :read_project, boundary: :itself, boundary_type: :group)
 
         alias_method :group, :object
 

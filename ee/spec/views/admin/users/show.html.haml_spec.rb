@@ -36,11 +36,7 @@ RSpec.describe 'admin/users/show.html.haml', feature_category: :system_access do
   end
 
   context 'for namespace plan info' do
-    context 'when gitlab_com_subscriptions SaaS feature is available' do
-      before do
-        stub_saas_features(gitlab_com_subscriptions: true)
-      end
-
+    context 'when gitlab_com_subscriptions SaaS feature is available', :saas_gitlab_com_subscriptions do
       it 'includes the plan info' do
         render
 
@@ -79,7 +75,7 @@ RSpec.describe 'admin/users/show.html.haml', feature_category: :system_access do
       it 'includes the plan info' do
         render
 
-        expect(rendered).not_to have_text('Plan:')
+        expect(rendered).to have_no_text('Plan:')
       end
     end
   end
@@ -108,7 +104,7 @@ RSpec.describe 'admin/users/show.html.haml', feature_category: :system_access do
     end
 
     context 'when user has validated a phone number' do
-      before do
+      before_all do
         create(
           :phone_number_validation,
           :validated,
@@ -117,7 +113,6 @@ RSpec.describe 'admin/users/show.html.haml', feature_category: :system_access do
           phone_number: '123456789',
           country: 'US'
         )
-        user.reload
       end
 
       it 'includes phone validation status' do
@@ -160,7 +155,7 @@ RSpec.describe 'admin/users/show.html.haml', feature_category: :system_access do
             travel_to(Time.zone.parse('2020-04-16 20:30:00 UTC')) do
               render
 
-              expect(timestamp).not_to have_content('(code expired)')
+              expect(timestamp).to have_no_content('(code expired)')
             end
           end
         end

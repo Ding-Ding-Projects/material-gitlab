@@ -42,7 +42,7 @@ export default {
     :width="size"
     :height="size"
     alt=""
-    class="gl-shrink-0 gl-bg-transparent dark:gl-rounded-base dark:gl-bg-neutral-50"
+    class="gl-shrink-0 gl-rounded-base gl-border-1 gl-border-solid gl-border-gray-100 gl-bg-transparent dark:gl-rounded-base dark:gl-bg-neutral-50"
   />
   <!-- eslint-enable @gitlab/vue-require-i18n-attribute-strings -->
   <!-- A format we have no logo for falls back to the letter avatar that a group or project

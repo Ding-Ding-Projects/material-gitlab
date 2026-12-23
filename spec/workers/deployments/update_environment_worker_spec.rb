@@ -44,7 +44,13 @@ RSpec.describe Deployments::UpdateEnvironmentWorker, feature_category: :continuo
     let(:project) { create(:project, :repository) }
     let(:environment) { create(:environment, name: 'production') }
     let(:deployment) { create(:deployment, :success, project: project, environment: environment) }
-    let(:merge_request) { create(:merge_request, target_branch: 'master', source_branch: 'feature', source_project: project) }
+    let(:merge_request) do
+      create(
+        :merge_request, :skip_diff_creation,
+        target_branch: 'master', source_branch: 'feature', source_project: project
+      )
+    end
+
     let(:job_args) { deployment.id }
 
     before do
@@ -52,7 +58,7 @@ RSpec.describe Deployments::UpdateEnvironmentWorker, feature_category: :continuo
     end
 
     it 'updates merge requests metrics' do
-      subject
+      perform_idempotent_work
 
       expect(merge_request.reload.metrics.first_deployed_to_production_at)
           .to be_like_time(deployment.finished_at)

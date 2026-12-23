@@ -5,7 +5,6 @@ require 'spec_helper'
 RSpec.describe 'Projects > Push rules', :js, feature_category: :code_review_workflow do
   let(:user) { create(:user) }
   let(:project) { create(:project, :repository, namespace: user.namespace) }
-  let(:foo) { { reject_unsigned_commits: 'Reject unsigned commits' } }
 
   before do
     project.add_maintainer(user)
@@ -19,7 +18,7 @@ RSpec.describe 'Projects > Push rules', :js, feature_category: :code_review_work
 
   push_rules_with_titles.each do |rule_attr, title|
     describe "#{rule_attr} rule" do
-      context 'unlicensed' do
+      context 'when unlicensed' do
         before do
           stub_licensed_features(rule_attr => false)
         end
@@ -27,11 +26,11 @@ RSpec.describe 'Projects > Push rules', :js, feature_category: :code_review_work
         it 'does not render the setting checkbox' do
           visit project_settings_repository_path(project)
 
-          expect(page).not_to have_content(title)
+          expect(page).to have_no_text(title)
         end
       end
 
-      context 'licensed' do
+      context 'when licensed' do
         let(:bronze_plan) { create(:bronze_plan) }
         let(:ultimate_plan) { create(:ultimate_plan) }
 
@@ -42,7 +41,7 @@ RSpec.describe 'Projects > Push rules', :js, feature_category: :code_review_work
         it 'renders the setting checkbox' do
           visit project_settings_repository_path(project)
 
-          expect(page).to have_content(title)
+          expect(page).to have_text(title)
         end
 
         describe 'with GL.com plans', :saas do
@@ -56,7 +55,7 @@ RSpec.describe 'Projects > Push rules', :js, feature_category: :code_review_work
 
               visit project_settings_repository_path(project)
 
-              expect(page).not_to have_content(title)
+              expect(page).to have_no_text(title)
             end
           end
 
@@ -66,7 +65,7 @@ RSpec.describe 'Projects > Push rules', :js, feature_category: :code_review_work
 
               visit project_settings_repository_path(project)
 
-              expect(page).to have_content(title)
+              expect(page).to have_text(title)
             end
           end
         end

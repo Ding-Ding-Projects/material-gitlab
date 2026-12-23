@@ -16,18 +16,18 @@ jest.mock('ee/hand_raise_leads/hand_raise_lead/init_hand_raise_lead_button', () 
 }));
 
 describe('initHandRaiseLead', () => {
-  // The real modal registers its own 'openModal' listener from mounted(), which only
+  // The real modal registers its own 'open-modal' listener from mounted(), which only
   // runs once the dynamically-imported chunk has resolved. This stands in for it.
   const modalListener = jest.fn();
 
   beforeEach(() => {
     initHandRaiseLeadModal.mockImplementation(() => {
-      handRaiseLeadEventHub.$on('openModal', modalListener);
+      handRaiseLeadEventHub.$on('open-modal', modalListener);
     });
   });
 
   afterEach(() => {
-    handRaiseLeadEventHub.$off('openModal', modalListener);
+    handRaiseLeadEventHub.$off('open-modal', modalListener);
     resetHTMLFixture();
   });
 
@@ -54,7 +54,7 @@ describe('initHandRaiseLead', () => {
 
       // The trigger is clickable as soon as the page renders, which is before the
       // modal's chunk has resolved — nothing is listening yet.
-      handRaiseLeadEventHub.$emit('openModal', options);
+      handRaiseLeadEventHub.$emit('open-modal', options);
 
       expect(modalListener).not.toHaveBeenCalled();
 
@@ -64,19 +64,22 @@ describe('initHandRaiseLead', () => {
       expect(modalListener).toHaveBeenCalledWith(options);
     });
 
-    it('does not open the modal when the trigger was never clicked', async () => {
-      initHandRaiseLead();
+    describe('when the trigger was never clicked', () => {
+      beforeEach(async () => {
+        initHandRaiseLead();
+        await waitForPromises();
+      });
 
-      await waitForPromises();
-
-      expect(modalListener).not.toHaveBeenCalled();
+      it('does not open the modal', () => {
+        expect(modalListener).not.toHaveBeenCalled();
+      });
     });
 
     it('stops holding events once the modal is listening, so a later click arrives once', async () => {
       initHandRaiseLead();
       await waitForPromises();
 
-      handRaiseLeadEventHub.$emit('openModal', { glmContent: 'later' });
+      handRaiseLeadEventHub.$emit('open-modal', { glmContent: 'later' });
 
       expect(modalListener).toHaveBeenCalledTimes(1);
       expect(modalListener).toHaveBeenCalledWith({ glmContent: 'later' });

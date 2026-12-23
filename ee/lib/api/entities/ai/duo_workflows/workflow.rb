@@ -5,21 +5,77 @@ module API
     module Ai
       module DuoWorkflows
         class Workflow < Grape::Entity
-          expose :id
-          expose :project_id
-          expose :namespace_id
-          expose :agent_privileges
-          expose :agent_privileges_names
-          expose :pre_approved_agent_privileges
-          expose :pre_approved_agent_privileges_names
-          expose :workflow_definition
-          expose :status_name, as: :status
-          expose :summary
-          expose :title
-          expose :allow_agent_to_request_user
-          expose :image
-          expose :environment
-          expose :ai_catalog_item_version_id
+          expose :id, documentation: { type: 'Integer', desc: 'ID of the flow.' }
+          expose :web_url,
+            documentation: {
+              type: 'String',
+              example: 'https://gitlab.example.com/group/project/-/automate/agent-sessions/42',
+              desc: 'URL of the session in the GitLab UI. For a group session, the URL is on the top-level group.'
+            }
+          expose :project_id,
+            documentation: {
+              type: 'Integer',
+              desc: 'ID of the associated project. `null` if not set.'
+            }
+          expose :namespace_id,
+            documentation: {
+              type: 'Integer',
+              desc: 'ID of the associated namespace. `null` if not set.'
+            }
+          expose :service_account_id,
+            documentation: {
+              type: 'Integer',
+              desc: 'ID of the service account the flow runs as. `null` if not set.'
+            }
+          expose :agent_privileges,
+            documentation: {
+              type: 'Integer',
+              is_array: true,
+              desc: 'Privilege IDs assigned to the agent.'
+            }
+          expose :agent_privileges_names,
+            documentation: {
+              type: 'String',
+              is_array: true,
+              desc: 'Names corresponding to `agent_privileges`.'
+            }
+          expose :pre_approved_agent_privileges,
+            documentation: {
+              type: 'Integer',
+              is_array: true,
+              desc: 'Privilege IDs the agent can use without asking for approval.'
+            }
+          expose :pre_approved_agent_privileges_names,
+            documentation: {
+              type: 'String',
+              is_array: true,
+              desc: 'Names corresponding to `pre_approved_agent_privileges`.'
+            }
+          expose :workflow_definition, documentation: { type: 'String', desc: 'Flow type identifier.' }
+          expose :status_name, as: :status,
+            documentation: {
+              type: 'String',
+              desc: 'Current flow status, in lowercase. For the possible values, see the `DuoWorkflowStatus` enum ' \
+                'in the GraphQL API reference. GitLab might add new values.'
+            }
+          expose :summary, documentation: { type: 'String', desc: 'Short text summary of the workflow.' }
+          expose :title, documentation: { type: 'String', desc: 'Title of the session.' }
+          expose :allow_agent_to_request_user,
+            documentation: {
+              type: 'Boolean',
+              desc: 'If `true`, the agent can pause for user input.'
+            }
+          expose :image,
+            documentation: {
+              type: 'String',
+              desc: 'Container image for CI pipeline execution. `null` if not set.'
+            }
+          expose :environment, documentation: { type: 'String', desc: 'Execution environment. `null` if not set.' }
+          expose :ai_catalog_item_version_id,
+            documentation: {
+              type: 'Integer',
+              desc: 'ID of the AI Catalog item version. `null` if not set.'
+            }
 
           def agent_privileges_names
             object.agent_privileges.map do |privilege|
@@ -33,14 +89,28 @@ module API
             end
           end
 
-          expose :workload do |_, opts|
+          expose :workload,
+            documentation: {
+              type: 'Hash',
+              desc: 'Information about the workload: its `id` and a status `message`. ' \
+                'The `id` is `null` if no workload was created, for example when `start_workflow` is not `true`.'
+            } do |_, opts|
             opts[:workload]
           end
 
-          expose :mcp_enabled?, as: :mcp_enabled
-          expose :incremental_checkpoints_enabled?, as: :incremental_checkpoints_enabled
+          expose :mcp_enabled?, as: :mcp_enabled,
+            documentation: {
+              type: 'Boolean',
+              desc: 'If `true`, MCP (Model Context Protocol) tools are enabled for the flow.'
+            }
+          expose :incremental_checkpoints_enabled?, as: :incremental_checkpoints_enabled,
+            documentation: {
+              type: 'Boolean',
+              desc: 'If `true`, the workflow stores checkpoints incrementally. `true` for all new workflows. ' \
+                'Older workflows can return `false`.'
+            }
 
-          expose :gitlab_url do |_|
+          expose :gitlab_url, documentation: { type: 'String', desc: 'Base URL of the GitLab instance.' } do |_|
             Gitlab.config.gitlab.url
           end
         end

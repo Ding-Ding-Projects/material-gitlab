@@ -8,16 +8,22 @@
   display: block;
   scroll-margin-top: var(--rd-app-sticky-top-with-padding);
   margin-bottom: var(--rd-diff-file-bottom-margin);
+  // keeps each file's z-indexed layers from competing with its neighbours' (virtual files already contain them)
+  isolation: isolate;
+  container: diff-file / inline-size;
 }
 
+// Softened so the edges of changed lines stay distinct from the frame
 .rd-diff-file-component-linked {
   --rd-diff-file-header-background-color: var(--gl-highlight-target-background-color);
-  --rd-diff-file-outer-border-color: var(--gl-highlight-target-border-color);
+  --rd-diff-file-outer-border-color:
+    color-mix(in oklch, var(--gl-highlight-target-border-color) 25%, var(--gl-border-color-default));
 }
 
 .rd-diff-file-component-conflict {
   --rd-diff-file-header-background-color: var(--gl-feedback-danger-background-color);
-  --rd-diff-file-outer-border-color: var(--gl-feedback-danger-border-color);
+  --rd-diff-file-outer-border-color:
+    color-mix(in oklch, var(--gl-feedback-danger-border-color) 25%, var(--gl-border-color-default));
 }
 
 .rd-diff-file {
@@ -28,7 +34,10 @@
   --rd-diff-file-border-radius: #{$gl-border-radius-lg};
   --rd-diff-file-header-radius: var(--rd-diff-file-border-radius) var(--rd-diff-file-border-radius) 0 0;
   --rd-diff-file-header-collapsed-radius: var(--rd-diff-file-border-radius);
-  container: diff-file / normal;
+
+  @include gl-container-width-down(sm, diff-file) {
+    --rd-diff-file-header-height: calc(#{$file-header-height} + #{$gl-spacing-scale-2} + #{$gl-button-small-size});
+  }
 }
 
 // duplicate selector to override styles by .flash-container
@@ -55,12 +64,23 @@
 .rd-diff-file-conflict-message + .rd-diff-file-header-sticky .rd-diff-file-header {
   --rd-diff-file-header-radius: 0;
   --rd-diff-file-header-collapsed-radius: 0 0 var(--rd-diff-file-border-radius) var(--rd-diff-file-border-radius);
-  border-top: 1px solid transparent;
+  // padding instead of a top border keeps the header height without breaking the side borders at the corners
+  border-top: 0;
+  padding-top: calc(#{constants.$diff-file-header-padding-y} + #{constants.$diff-file-border-width});
 }
 
 .rd-diff-file-details {
   --rd-content-border-radius: 0 0 var(--rd-diff-file-border-radius) var(--rd-diff-file-border-radius);
   --rd-content-border-color: var(--rd-diff-file-border-color, var(--gl-border-color-default));
+  $border-color: var(--rd-diff-file-outer-border-color, var(--rd-diff-file-border-color));
+  $corner-gap-offset: calc(var(--rd-diff-file-border-radius) * -1);
+  content-visibility: var(--rd-diff-file-body-content-visibility, visible);
+  // the line under the header, then side borders under the stuck header's rounded corners,
+  // which show through until the body scrolls far enough to fill them
+  box-shadow:
+    0 -#{constants.$diff-file-border-width} $border-color,
+    0 $corner-gap-offset 0 -#{constants.$diff-file-border-width} var(--gl-background-color-default),
+    0 $corner-gap-offset 0 0 $border-color;
 }
 
 .rd-diff-file-details > summary {
@@ -100,13 +120,28 @@
 diff-file:hover,
 diff-file[data-line-range-dragging] {
   position: relative;
-  z-index: 2;
+  z-index: constants.$diff-file-hovered-z-index;
 }
 
-// stylelint-disable-next-line gitlab/no-has -- scoped to the apply suggestion dropdown
-diff-file:has([data-apply-suggestion-toggle] button[aria-expanded='true']) {
+// Lifts a file with an open note form or dropdown above its neighbours, and stops paint containment from
+// clipping their popups. Not on :focus-within: toggling containment as focus moved into a drawer crashed
+// Chrome's tab. No :where() inside :has(): it made every focus change re-match the whole file.
+// stylelint-disable-next-line gitlab/no-has -- anchored to one diff file; an open note form and an expanded GitLab UI toggle are the only signs of these popups without tracking their state in JS
+diff-file:has([data-note-form], [data-testid='base-dropdown-toggle'][aria-expanded='true'], [data-testid='base-dropdown-toggle'] > [aria-expanded='true']) {
   position: relative;
-  z-index: 2;
+  z-index: constants.$diff-file-popup-open-z-index;
+
+  // the file only, not --rd-content-visibility-auto, so its hunks stay virtualized
+  > .rd-diff-file {
+    content-visibility: visible;
+  }
+}
+
+// the fullscreen editor renders inside the file but has to cover the whole page;
+// the class matches the lift rule's specificity, so this one wins by coming after it
+.zen-mode-fullscreen diff-file.rd-diff-file-component {
+  isolation: auto;
+  z-index: auto;
 }
 
 .rd-diff-file[data-collapsed] {
@@ -116,25 +151,17 @@ diff-file:has([data-apply-suggestion-toggle] button[aria-expanded='true']) {
     calc(var(--rd-diff-file-header-height) + #{constants.$diff-file-border-width * 2});
 }
 
-// content-visibility: auto; applies paint containment, which means you can not draw outside a diff file
-// we need to disable this when we show dropdowns and other elements which extend past a diff file
-// stylelint-disable-next-line gitlab/no-has -- scoped to diff file elements
-.rd-diff-file:where([data-virtual], [data-collapsed]):has(button[aria-controls*='base-dropdown'][aria-expanded='true']),
-.rd-diff-file[data-virtual]:has(.zen-backdrop.fullscreen) {
-  --rd-content-visibility-auto: visible;
-}
-
 .rd-diff-file-header-sticky {
   position: sticky;
   // 1px offset to hide top border
   top: calc(var(--rd-app-sticky-top, 1px) - 1px);
   z-index: constants.$diff-file-header-z-index;
   container-type: scroll-state;
-}
 
-// stylelint-disable-next-line gitlab/no-has -- scoped to diff file sticky header
-.rd-diff-file-header-sticky:has([data-options-toggle] button[aria-expanded='true']) {
-  z-index: constants.$diff-file-header-active-z-index;
+  @include gl-container-width-down(md, panel) {
+    position: relative;
+    top: auto;
+  }
 }
 
 .rd-diff-file-header {
@@ -148,8 +175,22 @@ diff-file:has([data-apply-suggestion-toggle] button[aria-expanded='true']) {
   border-radius: var(--rd-diff-file-header-radius);
   word-break: break-word;
 
+  @include gl-container-width-down(sm, diff-file) {
+    flex-wrap: wrap;
+    row-gap: $gl-spacing-scale-2;
+  }
+
   @container scroll-state(stuck: top) {
     border-radius: 0 0 var(--rd-diff-file-border-radius) var(--rd-diff-file-border-radius);
+  }
+}
+
+// While the header isn't stuck, .rd-diff-file-details paints its bottom border instead,
+// so drafts and highlighted lines right below it can draw their top edge over it
+.rd-diff-file:not([data-collapsed]) .rd-diff-file-header {
+  @container scroll-state(stuck: none) {
+    border-bottom-color: transparent;
+    background-clip: padding-box;
   }
 }
 
@@ -163,12 +204,16 @@ diff-file:has([data-apply-suggestion-toggle] button[aria-expanded='true']) {
   padding: var(--rd-diff-file-header-vertical-padding);
   margin: calc(var(--rd-diff-file-header-vertical-padding) * -1);
   z-index: 1;
+
+  @include gl-container-width-down(sm, diff-file) {
+    flex: 1 0 100%;
+    order: -1;
+  }
 }
 
 // we shouldn't use flex to align these items because it forces copy button to always wrap to a new line
 .rd-diff-file-header-submodule,
-.rd-diff-file-title,
-.rd-diff-file-deleted {
+.rd-diff-file-title {
   display: inline;
 }
 
@@ -191,19 +236,26 @@ diff-file:has([data-apply-suggestion-toggle] button[aria-expanded='true']) {
 
 .rd-diff-file-header-submodule,
 .rd-diff-file-title,
-.rd-file-mode-change,
 .rd-copy-path,
-.rd-diff-file-deleted,
-.rd-submodule-icon.rd-submodule-icon {
+.rd-submodule-icon.rd-submodule-icon,
+.rd-symlink-icon.rd-symlink-icon {
   vertical-align: middle;
 }
 
 .rd-diff-file-title,
-.rd-file-mode-change,
 .rd-copy-path,
-.rd-diff-file-deleted,
-.rd-submodule-icon {
+.rd-submodule-icon,
+.rd-symlink-icon {
   margin-right: $gl-padding-4;
+}
+
+.rd-diff-file-title-added {
+  background: var(--gl-status-success-background-color);
+}
+
+.rd-diff-file-title-removed {
+  background: var(--gl-status-danger-background-color);
+  text-decoration: line-through;
 }
 
 .rd-diff-file-moved {
@@ -218,6 +270,30 @@ diff-file:has([data-apply-suggestion-toggle] button[aria-expanded='true']) {
 .rd-diff-file[data-collapsed] .rd-diff-file-toggle-button[data-opened],
 .rd-diff-file:not([data-collapsed]) .rd-diff-file-toggle-button[data-closed] {
   display: none;
+}
+
+// a viewed file before it mounts looks collapsed: the header draws its own rounded bottom edge
+@container style(--rd-diff-file-body-content-visibility: hidden) {
+  // only for specificity: matches the expanded-state rules these override
+  .rd-diff-file:not([data-collapsed]) {
+    .rd-diff-file-header {
+      border-bottom-color: var(--rd-diff-file-outer-border-color, var(--rd-diff-file-border-color));
+      border-radius: var(--rd-diff-file-header-collapsed-radius);
+    }
+
+    .rd-diff-file-toggle-button[data-opened] {
+      display: none;
+    }
+
+    // matches .gl-button
+    .rd-diff-file-toggle-button[data-closed] {
+      display: inline-flex;
+    }
+  }
+
+  .rd-diff-file-details {
+    box-shadow: none;
+  }
 }
 
 .rd-diff-file-toggle-button::before {
@@ -241,6 +317,14 @@ diff-file:has([data-apply-suggestion-toggle] button[aria-expanded='true']) {
   margin:  $vertical-padding-inv $horizontal-padding-inv $vertical-padding-inv auto;
   gap: $gl-padding;
   z-index: 1;
+
+  @include gl-container-width-down(sm, diff-file) {
+    flex: 1 1 0;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    column-gap: $gl-spacing-scale-3;
+    padding-left: 0;
+  }
 }
 
 .rd-diff-file-stats {
@@ -249,6 +333,36 @@ diff-file:has([data-apply-suggestion-toggle] button[aria-expanded='true']) {
   margin: 0 0 0 auto;
   white-space: nowrap;
   gap: $gl-padding-8;
+
+  @include gl-container-width-down(sm, diff-file) {
+    @apply gl-text-sm;
+  }
+}
+
+.rd-file-mode-change {
+  @apply gl-text-subtle;
+  display: inline-flex;
+}
+
+.rd-file-mode-change-gained {
+  @apply gl-text-success;
+}
+
+.rd-file-mode-change-lost {
+  @apply gl-text-danger;
+}
+
+.rd-file-mode-chmod,
+.rd-file-mode-raw {
+  @apply gl-font-monospace;
+  @apply gl-text-sm;
+  @apply gl-rounded-base;
+  line-height: $gl-line-height-16;
+  padding: 0 $gl-padding-4;
+  background: var(--gl-background-color-strong);
+  // optical alignment: the 12px digits otherwise sit higher than the 14px line counts
+  position: relative;
+  top: 1px;
 }
 
 .rd-stats-added {

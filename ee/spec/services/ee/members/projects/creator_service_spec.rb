@@ -123,7 +123,59 @@ RSpec.describe Members::Projects::CreatorService, feature_category: :groups_and_
         context 'when member user is a service account without composite identity enforced' do
           let(:added_user) { create(:user, :service_account, composite_identity_enforced: false) }
 
-          it_behaves_like 'failed member creation'
+          it_behaves_like 'successful member creation'
+
+          context 'when current user cannot administer service account membership' do
+            let_it_be(:current_user) { create(:user) }
+
+            it_behaves_like 'failed member creation'
+          end
+
+          context 'when disable_invite_members is also enabled' do
+            before do
+              stub_licensed_features(disable_invite_members: true)
+              stub_application_setting(disable_invite_members: true)
+            end
+
+            it_behaves_like 'failed member creation'
+          end
+        end
+      end
+
+      context 'with LDAP membership lock conditions' do
+        let_it_be(:current_user) { create(:user) }
+
+        before_all do
+          source.add_owner(current_user)
+        end
+
+        before do
+          stub_application_setting(lock_memberships_to_ldap: true)
+        end
+
+        context 'when member user is a service account without composite identity enforced' do
+          let(:added_user) { create(:user, :service_account, composite_identity_enforced: false) }
+
+          it_behaves_like 'successful member creation'
+
+          context 'when current user can administer service account membership but not plain project membership' do
+            before do
+              # ProjectPolicy does not gate `create_project_member` on `lock_memberships_to_ldap`
+              # alone (only the SAML variant, see EE::ProjectPolicy) -- so `create_project_member`
+              # being true would pass here regardless of this exemption existing. Forcing it
+              # false isolates the actual branch under test: routing through
+              # `admin_service_account_member` specifically, not `create_project_member`.
+              stub_ability(current_user, source, create_project_member: false)
+            end
+
+            it_behaves_like 'successful member creation'
+          end
+
+          context 'when current user cannot administer service account membership' do
+            let_it_be(:current_user) { create(:user) }
+
+            it_behaves_like 'failed member creation'
+          end
         end
       end
 
@@ -163,6 +215,8 @@ RSpec.describe Members::Projects::CreatorService, feature_category: :groups_and_
 
         context 'when the user is not a member of the project organization' do
           before do
+            # The home organization membership can only be removed once it is no longer the home.
+            User.find(current_user.id).update!(organization: create(:organization))
             Organizations::OrganizationUser.where(
               user_id: current_user.id,
               organization_id: personal_project.organization_id
@@ -255,7 +309,7 @@ RSpec.describe Members::Projects::CreatorService, feature_category: :groups_and_
       end
     end
 
-    context 'when current user lacks admin_project_member permission' do
+    context 'when current user lacks create_project_member permission' do
       let(:current_user) { create(:user) }
 
       it 'does not create the member even if service account is eligible' do

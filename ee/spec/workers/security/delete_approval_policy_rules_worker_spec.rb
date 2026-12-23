@@ -22,6 +22,24 @@ RSpec.describe Security::DeleteApprovalPolicyRulesWorker, feature_category: :sec
       end
     end
 
+    context 'when only a rule that is still in use is linked to a project' do
+      let_it_be(:undeleted_approval_policy_rule) { create(:approval_policy_rule, rule_index: 0) }
+
+      let(:approval_policy_rule_ids) { [approval_policy_rule.id, undeleted_approval_policy_rule.id] }
+
+      before do
+        create(:approval_policy_rule_project_link,
+          approval_policy_rule: undeleted_approval_policy_rule, project: project)
+      end
+
+      it 'deletes the deleted rule and keeps the linked one' do
+        expect { perform }.not_to raise_error
+
+        expect(Security::ApprovalPolicyRule.exists?(approval_policy_rule.id)).to be false
+        expect(Security::ApprovalPolicyRule.exists?(undeleted_approval_policy_rule.id)).to be true
+      end
+    end
+
     context 'when approval policy rules are not linked to projects' do
       it 'deletes only the specified deleted approval policy rules' do
         perform

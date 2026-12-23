@@ -3,7 +3,7 @@
 - breadcrumb_title _("Edit")
 - page_title _("Edit"), "#{@snippet.title} (#{@snippet.to_reference})", _("Snippets")
 - content_for :prefetch_asset_tags do
-  - webpack_preload_asset_tag('monaco')
+  - rspack_preload_asset_tag('monaco')
 
 %h1.page-title.gl-text-size-h-display
   = _("Edit snippet")

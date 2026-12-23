@@ -112,21 +112,26 @@ describe('status checks widget extension mappers', () => {
       });
     });
 
-    it('maps failed checks without a retry action when user cannot retry', () => {
-      const mockResponse = getMockResponse('failed');
-      const options = { canRetry: false };
+    describe('when user cannot retry', () => {
+      let result;
 
-      const result = mapStatusCheckResponse(mockResponse, options, mockRetryCallback);
+      beforeEach(() => {
+        const mockResponse = getMockResponse('failed');
+        const options = { canRetry: false };
+        result = mapStatusCheckResponse(mockResponse, options, mockRetryCallback);
+      });
 
-      expect(result).toEqual({
-        approved: [],
-        pending: [],
-        failed: [
-          {
-            ...EXPECTATION_STATUS,
-            icon: { name: 'failed' },
-          },
-        ],
+      it('maps failed checks without a retry action', () => {
+        expect(result).toEqual({
+          approved: [],
+          pending: [],
+          failed: [
+            {
+              ...EXPECTATION_STATUS,
+              icon: { name: 'failed' },
+            },
+          ],
+        });
       });
     });
   });

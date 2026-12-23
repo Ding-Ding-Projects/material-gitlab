@@ -1,6 +1,6 @@
 import Vue from 'vue';
 import { isEmpty } from 'lodash-es';
-import { GlAlert, GlLink, GlSprintf } from '@gitlab/ui';
+import { GlAlert, GlButton, GlLink, GlSprintf } from '@gitlab/ui';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import { __ } from '~/locale';
 import { sanitize } from '~/lib/dompurify';
@@ -55,6 +55,7 @@ export const VARIANT_TIP = 'tip';
  * @param {string} [options.primaryButton.link] - Href of primary button
  * @param {string} [options.primaryButton.text] - Text of primary button
  * @param {Function} [options.primaryButton.clickHandler] - Handler to call when primary button is clicked on. The click event is sent as an argument.
+ * @param {boolean} [options.primaryButton.loading] - Enables a loading state controlled by setPrimaryButtonLoading.
  * @param {object} [options.secondaryButton] - Object describing secondary button of alert
  * @param {string} [options.secondaryButton.link] - Href of secondary button
  * @param {string} [options.secondaryButton.text] - Text of secondary button
@@ -150,7 +151,13 @@ export const createAlert = ({
     components: {
       GlAlert,
     },
+    data() {
+      return { primaryButtonLoading: primaryButton?.loading || false };
+    },
     methods: {
+      setPrimaryButtonLoading(loading) {
+        this.primaryButtonLoading = loading;
+      },
       /**
        * Public method to dismiss this alert and removes
        * this Vue instance.
@@ -165,20 +172,42 @@ export const createAlert = ({
     },
     render(h) {
       const on = {};
+      const hasLoadingButton = primaryButton && 'loading' in primaryButton;
 
       on.dismiss = () => {
         this.dismiss();
       };
 
-      if (primaryButton?.clickHandler) {
-        on.primaryAction = (e) => {
+      if (primaryButton?.clickHandler && !hasLoadingButton) {
+        on['primary-action'] = (e) => {
           primaryButton.clickHandler(e);
         };
       }
       if (secondaryButton?.clickHandler) {
-        on.secondaryAction = (e) => {
+        on['secondary-action'] = (e) => {
           secondaryButton.clickHandler(e);
         };
+      }
+
+      const messageNodes = createMessageNodes(h);
+      const children = Array.isArray(messageNodes) ? messageNodes : [messageNodes];
+      if (hasLoadingButton) {
+        children.push(
+          h(
+            GlButton,
+            {
+              slot: 'actions',
+              class: 'gl-alert-action',
+              props: {
+                category: 'primary',
+                loading: this.primaryButtonLoading,
+                variant: 'confirm',
+              },
+              on: { click: primaryButton.clickHandler },
+            },
+            primaryButton.text,
+          ),
+        );
       }
 
       return h(
@@ -190,7 +219,7 @@ export const createAlert = ({
             dismissLabel: __('Dismiss'),
             variant,
             primaryButtonLink: primaryButton?.link,
-            primaryButtonText: primaryButton?.text,
+            primaryButtonText: hasLoadingButton ? null : primaryButton?.text,
             secondaryButtonLink: secondaryButton?.link,
             secondaryButtonText: secondaryButton?.text,
           },
@@ -199,7 +228,7 @@ export const createAlert = ({
           },
           on,
         },
-        createMessageNodes(h),
+        children,
       );
     },
   });

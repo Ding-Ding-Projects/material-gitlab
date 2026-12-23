@@ -1,6 +1,6 @@
 <script>
 import { GlButton, GlFormTextarea, GlLoadingIcon, GlModal, GlSprintf } from '@gitlab/ui';
-import { s__, __, sprintf } from '~/locale';
+import { s__, sprintf } from '~/locale';
 import {
   findItemsWithErrors,
   hasDuplicates,
@@ -11,26 +11,6 @@ import branchesQuery from '~/projects/settings/branch_rules/queries/branches.que
 import { BRANCH_TYPES, REGULAR_BRANCH, PROTECTED_BRANCH } from './constants';
 
 export default {
-  i18n: {
-    buttonText: __('Add'),
-    buttonCancelText: __('Cancel'),
-    duplicateErrorMessage: s__('SecurityOrchestration|Please remove duplicated values'),
-    errorMessage: s__(
-      'SecurityOrchestration|Add project full path after @ to following branches: %{branches}',
-    ),
-    modalDescription: s__(
-      'SecurityOrchestration|List branches in the format %{boldStart}branch-name@group-name/project-name,%{boldEnd} separated by a comma (,).',
-    ),
-    validationBranchesMessage: s__(
-      'SecurityOrchestration|Validating branch names, which might take a while.',
-    ),
-    validationErrorMessage: s__(
-      'SecurityOrchestration|Branch: %{boldStart}%{branchName}%{boldEnd} was not found in project: %{boldStart}%{projectName}%{boldEnd}. Edit or remove this entry.',
-    ),
-    noProjectError: s__(
-      "SecurityOrchestration|Can't find project: %{boldStart}%{projectName}%{boldEnd}. Edit or remove this entry.",
-    ),
-  },
   name: 'BranchSelectorModal',
   components: {
     GlButton,
@@ -78,9 +58,14 @@ export default {
       return this.hasValidation ? undefined : this.namespacePath;
     },
     errorMessage() {
-      return sprintf(this.$options.i18n.errorMessage, {
-        branches: this.parsedWithErrorsBranches.join(' '),
-      });
+      return sprintf(
+        s__(
+          'SecurityOrchestration|Add project full path after @ to following branches: %{branches}',
+        ),
+        {
+          branches: this.parsedWithErrorsBranches.join(' '),
+        },
+      );
     },
     modalTitle() {
       return BRANCH_TYPES[this.selectedBranchType] || BRANCH_TYPES[PROTECTED_BRANCH];
@@ -168,8 +153,12 @@ export default {
       this.asyncValidationErrors = failedValidations
         .map(({ fullPath, branch, projectExists }) => {
           const message = !projectExists
-            ? this.$options.i18n.noProjectError
-            : this.$options.i18n.validationErrorMessage;
+            ? s__(
+                "SecurityOrchestration|Can't find project: %{boldStart}%{projectName}%{boldEnd}. Edit or remove this entry.",
+              )
+            : s__(
+                'SecurityOrchestration|Branch: %{boldStart}%{branchName}%{boldEnd} was not found in project: %{boldStart}%{projectName}%{boldEnd}. Edit or remove this entry.',
+              );
 
           return sprintf(message, {
             branchName: branch,
@@ -204,7 +193,13 @@ export default {
     @primary.prevent="selectBranches"
   >
     <p data-testid="branch-exceptions-modal-description">
-      <gl-sprintf :message="$options.i18n.modalDescription">
+      <gl-sprintf
+        :message="
+          s__(
+            'SecurityOrchestration|List branches in the format %{boldStart}branch-name@group-name/project-name,%{boldEnd} separated by a comma (,).',
+          )
+        "
+      >
         <template #bold="{ content }">
           <b>{{ content }}</b>
         </template>
@@ -224,7 +219,7 @@ export default {
     </p>
 
     <p v-if="hasDuplicates" data-testid="duplicate-error" class="gl-my-2 gl-text-danger">
-      {{ $options.i18n.duplicateErrorMessage }}
+      {{ s__('SecurityOrchestration|Please remove duplicated values') }}
     </p>
 
     <p
@@ -245,7 +240,9 @@ export default {
       data-testid="loading-state"
     >
       <gl-loading-icon size="sm" />
-      <p class="gl-m-0 gl-ml-3">{{ $options.i18n.validationBranchesMessage }}</p>
+      <p class="gl-m-0 gl-ml-3">
+        {{ s__('SecurityOrchestration|Validating branch names, which might take a while.') }}
+      </p>
     </div>
 
     <template #modal-footer>
@@ -255,11 +252,11 @@ export default {
         variant="default"
         @click="hideModalWindow"
       >
-        {{ $options.i18n.buttonCancelText }}
+        {{ __('Cancel') }}
       </gl-button>
 
       <gl-button class="gl-mt-2" data-testid="add-button" variant="confirm" @click="selectBranches">
-        {{ $options.i18n.buttonText }}
+        {{ __('Add') }}
       </gl-button>
     </template>
   </gl-modal>

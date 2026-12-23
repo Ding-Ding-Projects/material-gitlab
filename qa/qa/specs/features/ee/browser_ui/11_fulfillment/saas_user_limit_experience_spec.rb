@@ -44,8 +44,9 @@ module QA
       end
 
       context 'when Saas user limit experience' do
+        # Trials depend on the CustomersDot integration, which Cells do not have: https://gitlab.com/gitlab-com/gl-infra/tenant-scale/cells-infrastructure/team/-/work_items/978
         it(
-          'limit overage enforcement removed from private group when trial is started'
+          'limit overage enforcement removed from private group when trial is started', :skip_cells
         ) do
           # Check enforcement notification for limit overage
           create_private_group_with_members
@@ -66,7 +67,7 @@ module QA
           private_group.visit!
 
           Page::Group::Show.perform do |group|
-            expect(group).not_to have_content(notifications(private_group, :limit_overage_enforcement_msg))
+            expect(group).to have_no_content(notifications(private_group, :limit_overage_enforcement_msg))
           end
 
           # total user is 6, but 1 is an invited group member
@@ -77,8 +78,9 @@ module QA
           expect { private_group.list_members.count }.to eventually_eq(6)
         end
 
+        # Trials depend on the CustomersDot integration, which Cells do not have: https://gitlab.com/gitlab-com/gl-infra/tenant-scale/cells-infrastructure/team/-/work_items/978
         it(
-          'new group enforcement removed when trial started'
+          'new group enforcement removed when trial started', :skip_cells
         ) do
           create_private_group_with_members
           page.refresh
@@ -94,7 +96,7 @@ module QA
           private_group.visit!
 
           Page::Group::Show.perform do |group|
-            expect(group).not_to have_content(notifications(private_group, :limit_reached_enforcement_msg))
+            expect(group).to have_no_content(notifications(private_group, :limit_reached_enforcement_msg))
           end
         end
 

@@ -10,7 +10,7 @@ module Mutations
         authorize :create_virtual_registry
 
         argument :group_path, ::GraphQL::Types::ID,
-          required: false,
+          required: true,
           description: 'Full path of the group with which the resource is associated.'
 
         argument :name, ::GraphQL::Types::String,

@@ -6,7 +6,7 @@ RSpec.describe MergeRequests::DeleteNonLatestDiffsService, :clean_gitlab_redis_s
   feature_category: :code_review_workflow do
   let(:merge_request) { create(:merge_request) }
 
-  let!(:subject) { described_class.new(merge_request) }
+  subject!(:service) { described_class.new(merge_request) }
 
   describe '#execute' do
     before do
@@ -33,7 +33,7 @@ RSpec.describe MergeRequests::DeleteNonLatestDiffsService, :clean_gitlab_redis_s
           .to receive(:bulk_perform_in)
           .with(10.minutes, [[diffs.third.id]])
 
-        subject.execute
+        service.execute
       end
     end
 
@@ -43,7 +43,7 @@ RSpec.describe MergeRequests::DeleteNonLatestDiffsService, :clean_gitlab_redis_s
 
       expect(DeleteDiffFilesWorker).not_to receive(:bulk_perform_in)
 
-      subject.execute
+      service.execute
     end
 
     it 'schedules no removal if it is empty' do
@@ -52,11 +52,11 @@ RSpec.describe MergeRequests::DeleteNonLatestDiffsService, :clean_gitlab_redis_s
 
       expect(DeleteDiffFilesWorker).not_to receive(:bulk_perform_in)
 
-      subject.execute
+      service.execute
     end
 
     it 'schedules no removal if there is no non-latest diffs' do
-      # rubocop: disable Cop/DestroyAll
+      # rubocop: disable Cop/DestroyAll -- destroy_all is intended here to remove the non-latest diffs in the test setup
       merge_request
         .merge_request_diffs
         .where.not(id: merge_request.latest_merge_request_diff_id)
@@ -66,7 +66,7 @@ RSpec.describe MergeRequests::DeleteNonLatestDiffsService, :clean_gitlab_redis_s
 
       expect(DeleteDiffFilesWorker).not_to receive(:bulk_perform_in)
 
-      subject.execute
+      service.execute
     end
   end
 end

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Mutations::Releases::Delete do
+RSpec.describe Mutations::Releases::Delete, feature_category: :release_orchestration do
   include GraphqlHelpers
 
   let_it_be_with_reload(:project) { create(:project, :public, :repository) }
@@ -37,19 +37,19 @@ RSpec.describe Mutations::Releases::Delete do
       let(:current_user) { developer }
 
       it 'deletes the release' do
-        expect { subject }.to change { Release.count }.by(-1)
+        expect { resolve }.to change { Release.count }.by(-1)
       end
 
       it 'returns the deleted release' do
-        expect(subject[:release].tag).to eq(tag)
+        expect(resolve[:release].tag).to eq(tag)
       end
 
       it 'does not remove the Git tag associated with the deleted release' do
-        expect { subject }.not_to change { Project.find_by_id(project.id).repository.tag_count }
+        expect { resolve }.not_to change { Project.find_by_id(project.id).repository.tag_count }
       end
 
       it 'returns no errors' do
-        expect(subject[:errors]).to eq([])
+        expect(resolve[:errors]).to eq([])
       end
 
       context 'with protected tag' do
@@ -57,7 +57,7 @@ RSpec.describe Mutations::Releases::Delete do
           let!(:protected_tag) { create(:protected_tag, :developers_can_create, name: '*', project: project) }
 
           it 'does not have errors' do
-            subject
+            resolve
 
             expect(resolve).to include(errors: [])
           end
@@ -67,7 +67,7 @@ RSpec.describe Mutations::Releases::Delete do
           let!(:protected_tag) { create(:protected_tag, :maintainers_can_create, name: '*', project: project) }
 
           it 'has an access error' do
-            subject
+            resolve
 
             expect(resolve).to include(errors: ['Access Denied'])
           end
@@ -79,11 +79,11 @@ RSpec.describe Mutations::Releases::Delete do
           let(:mutation_arguments) { super().merge(tag: 'not-a-real-release') }
 
           it 'returns the release as nil' do
-            expect(subject[:release]).to be_nil
+            expect(resolve[:release]).to be_nil
           end
 
           it 'returns an errors-at-data message' do
-            expect(subject[:errors]).to eq(['Release does not exist'])
+            expect(resolve[:errors]).to eq(['Release does not exist'])
           end
         end
 

@@ -9,7 +9,7 @@ module EE
     def preload_for_collection
       @preload_for_collection ||= case collection_type
                                   when 'MergeRequest'
-                                    super + [approval_rules: [:users, :group_users], approval_project_rules: [:users, :group_users]]
+                                    super + [{ approval_rules: [:users, :group_users], approval_project_rules: [:users, :group_users] }]
                                   when 'Issue'
                                     super + issue_preloads
                                   else
@@ -21,8 +21,12 @@ module EE
 
     def issue_preloads
       [].tap do |issue_params|
-        issue_params << :epic_issue if params[:include_subepics].present?
+        issue_params << :epic_issue if include_subepics_param.present?
       end
+    end
+
+    def include_subepics_param
+      params.permit(:include_subepics)[:include_subepics]
     end
   end
 end

@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Import
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: Mattermostのスラッシュコマンド
 description: "Mattermostのスラッシュコマンドを設定して、Mattermostのチャット環境から一般的なGitLab操作を実行します。"
 ---
@@ -98,7 +98,7 @@ Mattermostでスラッシュコマンドを作成すると、GitLabに提供す�
 
 ## GitLabアカウントをMattermostに接続 {#connect-your-gitlab-account-to-mattermost}
 
-前提要件: 
+前提条件: 
 
 - [スラッシュコマンド](gitlab_slack_application.md#slash-commands)を実行するには、GitLabプロジェクトでアクションを実行するための[権限](../../permissions.md#project-members-permissions)が必要です。
 

@@ -23,15 +23,57 @@ RSpec.describe Projects::NotesController, feature_category: :team_planning do
 
       expect { get_notes }.not_to exceed_query_limit(control)
     end
+
+    context 'when the merge request comes from a private fork' do
+      include ProjectForksHelper
+
+      let_it_be(:target_project) { create(:project, :repository, :public) }
+      let_it_be(:fork_owner) { create(:user) }
+      let_it_be(:forked_project) do
+        fork_project(target_project, fork_owner, repository: true).tap do |fork|
+          fork.update!(visibility_level: Gitlab::VisibilityLevel::PRIVATE)
+        end
+      end
+
+      let_it_be(:merge_request, freeze: false) do
+        create(:merge_request, source_project: forked_project, target_project: target_project,
+          source_branch: 'feature', target_branch: 'master')
+      end
+
+      let(:sha) { merge_request.commit_shas.first }
+
+      def note_bodies
+        get project_noteable_notes_path(target_project, target_type: 'merge_request', target_id: merge_request.id,
+          format: :json), headers: { 'X-Last-Fetched-At': 0 }
+
+        Gitlab::Json::SafeParser.parse(response.body)['notes'].pluck('note')
+      end
+
+      where(:fork_note_older) { [false, true] }
+
+      with_them do
+        before do
+          fork_note_created_at = fork_note_older ? 2.minutes.ago : 1.minute.ago
+          target_note_created_at = fork_note_older ? 1.minute.ago : 2.minutes.ago
+
+          create(:note_on_commit, project: forked_project, commit_id: sha, note: 'private fork commit comment',
+            created_at: fork_note_created_at)
+          create(:note_on_commit, project: target_project, commit_id: sha, note: 'target commit comment',
+            created_at: target_note_created_at)
+        end
+
+        it 'returns only the commit notes the user can read' do
+          sign_in(create(:user))
+
+          expect(note_bodies).to contain_exactly('target commit comment')
+        end
+      end
+    end
   end
 
   describe '#update' do
-    let_it_be(:user) { create(:user) }
+    let_it_be(:user) { create(:user, developer_of: project) }
     let_it_be(:note) { create(:note_on_issue, project: project, noteable: issue, author: user) }
-
-    before_all do
-      project.add_developer(user)
-    end
 
     before do
       sign_in(user)

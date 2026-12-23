@@ -46,12 +46,10 @@ RSpec.shared_examples 'setting a timebox scope' do |timebox_type|
     it_behaves_like "a predefined #{timebox_type}"
     it_behaves_like "a group #{timebox_type}"
 
-    if timebox_type.to_sym == :milestone
-      context 'when milestone is a project milestone' do
-        let(:milestone) { create(:milestone, project: project) }
+    context 'when milestone is a project milestone', if: timebox_type.to_sym == :milestone do
+      let(:milestone) { create(:milestone, project: project) }
 
-        it { expect(subject.milestone).to eq(milestone) }
-      end
+      it { expect(subject.milestone).to eq(milestone) }
     end
   end
 end

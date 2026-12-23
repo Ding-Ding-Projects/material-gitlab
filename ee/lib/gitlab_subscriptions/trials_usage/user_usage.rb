@@ -21,7 +21,7 @@ module GitlabSubscriptions
         strong_memoize_with(:users, username) do
           case trial_usage.subscription_target
           when :namespace
-            namespace_users = users_from_descendant_members
+            namespace_users = users_in_subscription
 
             username.present? ? namespace_users.by_username(username) : namespace_users
           when :instance
@@ -43,6 +43,14 @@ module GitlabSubscriptions
         trial_usage_response[:trialUsage]&.fetch(:usersUsage, {}) || {}
       end
       strong_memoize_attr :usage_stats
+
+      # An Organization's usage covers all its users, not only the nominated group's members.
+      def users_in_subscription
+        organization = trial_usage.organization
+        return organization.users.without_order if organization
+
+        users_from_descendant_members
+      end
 
       def users_from_descendant_members
         namespace = trial_usage.namespace

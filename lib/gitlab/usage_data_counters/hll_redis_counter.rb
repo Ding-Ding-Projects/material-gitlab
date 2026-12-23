@@ -70,8 +70,6 @@ module Gitlab
             return
           end
 
-          return unless Feature.enabled?(:redis_hll_tracking, type: :ops)
-
           Gitlab::Redis::HLL.add(key: redis_key(event_with_property_name(event_name, property_name), time, false), value: values, expiry: KEY_EXPIRY_LENGTH)
         rescue StandardError => e
           # Ignore any exceptions unless is dev or test env
@@ -135,9 +133,7 @@ module Gitlab
 
           key = event_name
           legacy_event_with_property_name = used_in_aggregate_metric && legacy_events.include?(event_name)
-          if property_name && !legacy_event_with_property_name
-            key = "#{key}-#{formatted_property_name(property_name)}"
-          end
+          key = "#{key}-#{formatted_property_name(property_name)}" if property_name && !legacy_event_with_property_name
 
           key_overrides.fetch(key, key)
         end

@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe Resolvers::Projects::BranchRulesResolver, feature_category: :source_code_management do
   include GraphqlHelpers
 
-  let_it_be_with_reload(:project) { create(:project, :repository) }
+  let_it_be_with_reload(:project) { create(:project) }
   let_it_be(:current_user) { create(:user) }
   let_it_be_with_reload(:protected_branch) { create(:protected_branch, project: project) }
 
@@ -26,10 +26,10 @@ RSpec.describe Resolvers::Projects::BranchRulesResolver, feature_category: :sour
         calls_gitaly: true
       )
 
-      resolve_field(field, project, args: {}, object_type: resolver_parent, schema: GitlabSchema)
+      resolve_field(field, project, args: {}, current_user: current_user, object_type: resolver_parent)
     end
 
-    it 'includes all_protected_branches rule' do
+    it 'returns the all branches rule first' do
       expect(resolved.items.first).to be_a(Projects::AllBranchesRule)
     end
 

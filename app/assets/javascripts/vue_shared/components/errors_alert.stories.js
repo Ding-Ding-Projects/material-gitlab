@@ -2,7 +2,7 @@ import ErrorsAlert from './errors_alert.vue';
 
 export default {
   component: ErrorsAlert,
-  title: 'vue_shared/errors_alert',
+  title: 'vue_shared/components/errors_alert',
 };
 
 const defaultArgs = {

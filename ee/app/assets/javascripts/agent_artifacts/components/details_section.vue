@@ -4,6 +4,8 @@ import { s__ } from '~/locale';
 import CrudComponent from '~/vue_shared/components/crud_component.vue';
 import CollapsibleText from './collapsible_text.vue';
 
+const FILTERED_KEYS = new Set(['human_author_id', 'human_author_name', 'human_author_username']);
+
 const LARGE_TEXT_KEYS = {
   goal: s__('AgentArtifacts|Goal'),
   prompt_content: s__('AgentArtifacts|Prompt content'),
@@ -12,6 +14,11 @@ const LARGE_TEXT_KEYS = {
   content: s__('AgentArtifacts|Content'),
   error_message: s__('AgentArtifacts|Error message'),
   previous_error: s__('AgentArtifacts|Previous error'),
+};
+
+// Keys whose humanized form would misspell an acronym.
+const FIELD_LABELS = {
+  ip_address: s__('AgentArtifacts|IP address'),
 };
 
 const humanize = (key) =>
@@ -43,9 +50,11 @@ export default {
   computed: {
     fields() {
       return Object.entries(this.details)
-        .filter(([key, value]) => !(key in LARGE_TEXT_KEYS) && !isBlank(value))
+        .filter(
+          ([key, value]) => !(key in LARGE_TEXT_KEYS) && !FILTERED_KEYS.has(key) && !isBlank(value),
+        )
         .map(([key, value]) => ({
-          label: humanize(key),
+          label: FIELD_LABELS[key] || humanize(key),
           text: formatValue(value),
         }));
     },
@@ -58,17 +67,13 @@ export default {
       return this.fields.length === 0 && this.blocks.length === 0;
     },
   },
-  i18n: {
-    title: s__('AgentArtifacts|Details'),
-    empty: s__('AgentArtifacts|No details available for this event.'),
-  },
 };
 </script>
 
 <template>
-  <crud-component :title="$options.i18n.title" is-collapsible>
+  <crud-component :title="s__('AgentArtifacts|Details')" is-collapsible>
     <div v-if="isEmpty" class="gl-text-subtle" data-testid="details-empty">
-      {{ $options.i18n.empty }}
+      {{ s__('AgentArtifacts|No details available for this event.') }}
     </div>
     <template v-else>
       <div v-if="fields.length" class="gl-@container">

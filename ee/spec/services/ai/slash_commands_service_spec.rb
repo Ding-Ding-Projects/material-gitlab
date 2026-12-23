@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::SlashCommandsService, feature_category: :duo_chat do
+RSpec.describe Ai::SlashCommandsService, feature_category: :chat_engine do
   let(:user) { create(:user) }
 
   let(:base_commands) do
@@ -10,10 +10,6 @@ RSpec.describe Ai::SlashCommandsService, feature_category: :duo_chat do
       { description: "New chat conversation.", name: "/new", should_submit: false },
       { description: "Learn what Duo Chat can do.", name: "/help", should_submit: true }
     ]
-  end
-
-  before do
-    stub_feature_flags(work_item_legacy_url: true)
   end
 
   shared_examples 'returns only base commands' do
@@ -75,7 +71,7 @@ RSpec.describe Ai::SlashCommandsService, feature_category: :duo_chat do
       let(:issue) { create(:issue, project: project) }
 
       context 'on individual issue page' do
-        let(:url) { ::Gitlab::UrlBuilder.instance.issue_url(issue) }
+        let(:url) { Gitlab::Routing.url_helpers.project_issue_url(project, issue) }
 
         context 'when user has Duo Enterprise access' do
           before do
@@ -214,7 +210,7 @@ RSpec.describe Ai::SlashCommandsService, feature_category: :duo_chat do
     end
 
     context 'when on individual issue page' do
-      let(:url) { ::Gitlab::UrlBuilder.instance.issue_url(issue) }
+      let(:url) { Gitlab::Routing.url_helpers.project_issue_url(project, issue) }
 
       it { is_expected.to be false }
     end

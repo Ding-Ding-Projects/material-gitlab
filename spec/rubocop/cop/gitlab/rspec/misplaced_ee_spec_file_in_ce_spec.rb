@@ -133,6 +133,75 @@ RSpec.describe RuboCop::Cop::Gitlab::RSpec::MisplacedEeSpecFileInCe, feature_cat
     end
   end
 
+  context 'when spec is in a domain and tests a domain EE-only class' do
+    let(:spec_file_path) { full_path('domains/cd/spec/models/cd_model_spec.rb') }
+    let(:ce_class_path) { full_path('domains/cd/app/models/cd_model.rb') }
+    let(:ee_class_path) { full_path('domains/cd/ee/app/models/cd_model.rb') }
+
+    include_context 'with File setup', ce_path_exists: false, ee_path_exists: true
+
+    it 'registers an offense with a domain spec path' do
+      expect_offense(<<~RUBY, spec_file_path)
+        RSpec.describe CdModel do
+                       ^^^^^^^ This spec tests an EE-only class and should be moved to `domains/cd/ee/spec/models/cd_model_spec.rb`. The class `CdModel` is only defined in `domains/cd/ee/app/models/cd_model.rb`. See https://docs.gitlab.com/development/ee_features/#separation-of-ee-code-in-the-backend.
+          it 'does something' do
+          end
+        end
+      RUBY
+    end
+  end
+
+  context 'when spec is in a domain and tests a domain CE class' do
+    let(:spec_file_path) { full_path('domains/cd/spec/models/cd_model_spec.rb') }
+    let(:ce_class_path) { full_path('domains/cd/app/models/cd_model.rb') }
+    let(:ee_class_path) { full_path('domains/cd/ee/app/models/cd_model.rb') }
+
+    include_context 'with File setup', ce_path_exists: true, ee_path_exists: true
+
+    it 'does not register an offense' do
+      expect_no_offenses(<<~RUBY, spec_file_path)
+        RSpec.describe CdModel do
+          it 'does something' do
+          end
+        end
+      RUBY
+    end
+  end
+
+  context 'when spec is in a domain and only a top-level EE class exists' do
+    let(:spec_file_path) { full_path('domains/cd/spec/models/cd_model_spec.rb') }
+    let(:ce_class_path) { full_path('domains/cd/app/models/cd_model.rb') }
+    let(:ee_class_path) { full_path('domains/cd/ee/app/models/cd_model.rb') }
+
+    include_context 'with File setup', ce_path_exists: false, ee_path_exists: false
+
+    before do
+      allow(File).to receive(:exist?).with(full_path('ee/app/models/cd_model.rb')).and_return(true)
+    end
+
+    it 'does not register an offense' do
+      expect_no_offenses(<<~RUBY, spec_file_path)
+        RSpec.describe CdModel do
+          it 'does something' do
+          end
+        end
+      RUBY
+    end
+  end
+
+  context 'when spec is already in a domain EE spec directory' do
+    let(:spec_file_path) { full_path('domains/cd/ee/spec/models/cd_model_spec.rb') }
+
+    it 'does not register an offense' do
+      expect_no_offenses(<<~RUBY, spec_file_path)
+        RSpec.describe CdModel do
+          it 'does something' do
+          end
+        end
+      RUBY
+    end
+  end
+
   context 'when spec is for a controller' do
     let(:spec_file_path) { full_path('spec/controllers/ee_controller_spec.rb') }
     let(:ce_class_path) { full_path('app/controllers/ee_controller.rb') }

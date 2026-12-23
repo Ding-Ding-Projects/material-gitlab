@@ -121,7 +121,7 @@ const Template = (_, { argTypes }) => {
 
 export default {
   component: MergeRequest,
-  title: 'merge_requests_dashboard/merge_request',
+  title: 'merge_request_dashboard/components/merge_request',
 };
 
 export const Default = Template.bind({});

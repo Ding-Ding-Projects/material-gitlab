@@ -11,7 +11,7 @@ def make_lines(old_lines, new_lines, texts = nil, types = nil)
   end
 end
 
-RSpec.describe Gitlab::Diff::Rendered::Notebook::DiffFileHelper do
+RSpec.describe Gitlab::Diff::Rendered::Notebook::DiffFileHelper, feature_category: :mlops do
   let(:dummy) { Class.new { include Gitlab::Diff::Rendered::Notebook::DiffFileHelper }.new }
 
   describe '#strip_diff_frontmatter' do
@@ -50,7 +50,7 @@ RSpec.describe Gitlab::Diff::Rendered::Notebook::DiffFileHelper do
     let(:img) { 'data:image/png;base64,some_image_here' }
     let(:line_text) { "     ![](#{img})" }
 
-    subject { dummy.image_as_rich_text(line_text) }
+    subject(:rich_text) { dummy.image_as_rich_text(line_text) }
 
     context 'text does not contain image' do
       let(:img) { "not an image" }
@@ -66,11 +66,11 @@ RSpec.describe Gitlab::Diff::Rendered::Notebook::DiffFileHelper do
       let(:img) { 'data:image/png;base64,some_image_here"<div>Hello</div>' }
 
       it 'sanitizes the html' do
-        expect(subject).not_to include('<div>Hello')
+        expect(rich_text).not_to include('<div>Hello')
       end
 
       it 'adds image to src' do
-        expect(subject).to end_with('/div&gt;">')
+        expect(rich_text).to end_with('/div&gt;">')
       end
     end
   end

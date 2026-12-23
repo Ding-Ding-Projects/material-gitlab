@@ -21,7 +21,47 @@ RSpec.describe Gitlab::Middleware::RequestContext, feature_category: :applicatio
   describe '#call' do
     let(:instance) { Gitlab::RequestContext.instance }
 
-    subject { described_class.new(app).call(env) }
+    subject(:call) { described_class.new(app).call(env) }
+
+    context 'GVL instrumentation' do
+      let(:env) { Rack::MockRequest.env_for("/") }
+
+      it 'enables the GVL timers' do
+        expect(GVLTools::LocalTimer).to receive(:enable)
+        expect(GVLTools::GlobalTimer).to receive(:enable)
+
+        call
+      end
+
+      context 'when the timers start disabled' do
+        before do
+          ::Gitlab::Instrumentation::Gvl.toggle(false)
+        end
+
+        after do
+          ::Gitlab::Instrumentation::Gvl.toggle(false)
+        end
+
+        it 'records the thread timer baseline after enabling the timers' do
+          allow(GVLTools::LocalTimer).to receive(:monotonic_time).and_return(42)
+
+          expect { call }.to change { instance.gvl_local_timer_start }.from(nil).to(42)
+        end
+      end
+
+      context 'when enable_puma_gvl_metrics is disabled' do
+        before do
+          stub_feature_flags(enable_puma_gvl_metrics: false)
+        end
+
+        it 'disables the GVL timers' do
+          expect(GVLTools::LocalTimer).to receive(:disable)
+          expect(GVLTools::GlobalTimer).to receive(:disable)
+
+          call
+        end
+      end
+    end
 
     context 'setting the client ip' do
       context 'with X-Forwarded-For headers' do
@@ -36,7 +76,7 @@ RSpec.describe Gitlab::Middleware::RequestContext, feature_category: :applicatio
         let(:env) { Rack::MockRequest.env_for("/").merge(headers) }
 
         it 'returns the load balancer IP' do
-          expect { subject }.to change { instance.client_ip }.from(nil).to(load_balancer_ip)
+          expect { call }.to change { instance.client_ip }.from(nil).to(load_balancer_ip)
         end
       end
 
@@ -50,16 +90,53 @@ RSpec.describe Gitlab::Middleware::RequestContext, feature_category: :applicatio
         end
 
         it 'sets the `client_ip`' do
-          expect { subject }.to change { instance.client_ip }.from(nil).to(ip)
+          expect { call }.to change { instance.client_ip }.from(nil).to(ip)
         end
 
         it 'sets the `request_start_time`' do
-          expect { subject }.to change { instance.request_start_time }.from(nil).to(Float)
+          expect { call }.to change { instance.request_start_time }.from(nil).to(Float)
         end
 
         it 'sets the `spam_params`' do
-          expect { subject }.to change { instance.spam_params }.from(nil).to(::Spam::SpamParams)
+          expect { call }.to change { instance.spam_params }.from(nil).to(::Spam::SpamParams)
         end
+      end
+    end
+
+    context 'setting the user agent' do
+      let(:user_agent) { 'GitLabMobile/1.2.0 (iOS 26.0.1; build 45)' }
+      let(:env) { Rack::MockRequest.env_for("/").merge('HTTP_USER_AGENT' => user_agent) }
+
+      it 'sets the `user_agent`' do
+        expect { call }.to change { instance.user_agent }.from(nil).to(user_agent)
+      end
+    end
+
+    context 'setting the client identity' do
+      let(:env) do
+        Rack::MockRequest.env_for("/").merge(
+          'HTTP_X_GITLAB_CLIENT_TYPE' => 'mobile',
+          'HTTP_X_GITLAB_CLIENT_NAME' => 'gitlab-mobile-ios',
+          'HTTP_X_GITLAB_CLIENT_VERSION' => '1.2.0'
+        )
+      end
+
+      let(:seen_context) { {} }
+      let(:app) do
+        ->(_env) do
+          seen_context.merge!(Gitlab::ApplicationContext.current)
+          [200, {}, ['OK']]
+        end
+      end
+
+      it 'exposes it to the app through the application context' do
+        call
+
+        expect(seen_context).to include(
+          'meta.client_type' => 'mobile',
+          'meta.client_name' => 'gitlab-mobile-ios',
+          'meta.client_version' => '1.2.0'
+        )
       end
     end
   end

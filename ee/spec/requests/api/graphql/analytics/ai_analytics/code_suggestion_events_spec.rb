@@ -80,7 +80,7 @@ RSpec.describe '(Group|Project).aiUsageData.codeSuggestionEvents', :click_house,
     ])
   end
 
-  shared_examples 'code suggestion events' do
+  shared_examples 'code suggestion events' do |parent_permission|
     context 'when user cannot read code suggestion events' do
       before_all do
         group.add_guest(current_user)
@@ -113,11 +113,24 @@ RSpec.describe '(Group|Project).aiUsageData.codeSuggestionEvents', :click_house,
 
         expect(event2).to include('language' => 'ruby', 'suggestionSize' => '5', 'uniqueTrackingId' => '2')
       end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        [:read_enterprise_ai_analytics, parent_permission] do
+        let(:user) { current_user }
+        let(:skipped_data_path) { [query_type, :ai_usage_data, :code_suggestion_events, :nodes, :event] }
+        let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+        let(:ai_usage_data_fields) do
+          query_graphql_field(:aiUsageData, {},
+            query_graphql_field(:code_suggestion_events, filter_params, 'nodes { event uniqueTrackingId timestamp }'))
+        end
+      end
     end
   end
 
   context 'for group' do
-    it_behaves_like 'code suggestion events' do
+    it_behaves_like 'code suggestion events', :read_group do
+      let(:query_type) { :group }
+      let(:boundary_object) { group }
       let(:query) { graphql_query_for(:group, { fullPath: group.full_path }, ai_usage_data_fields) }
       let(:code_suggestion_events) { graphql_data.dig('group', 'aiUsageData', 'codeSuggestionEvents', 'nodes') }
       let(:expected_event_ids) do
@@ -127,7 +140,9 @@ RSpec.describe '(Group|Project).aiUsageData.codeSuggestionEvents', :click_house,
   end
 
   context 'for project' do
-    it_behaves_like 'code suggestion events' do
+    it_behaves_like 'code suggestion events', :read_project do
+      let(:query_type) { :project }
+      let(:boundary_object) { subgroup_project }
       let(:query) { graphql_query_for(:project, { fullPath: subgroup_project.full_path }, ai_usage_data_fields) }
       let(:code_suggestion_events) { graphql_data.dig('project', 'aiUsageData', 'codeSuggestionEvents', 'nodes') }
 

@@ -81,8 +81,8 @@ RSpec.describe Gitlab::Llm::Tracking, feature_category: :ai_abstraction_layer do
     end
   end
 
-  describe '.client_for_user_agent' do
-    subject { described_class.client_for_user_agent(user_agent) }
+  describe '.client' do
+    subject { described_class.client(user_agent: user_agent) }
 
     context 'when user agent is from a web browser' do
       let(:user_agent) { 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)' }
@@ -139,7 +139,54 @@ RSpec.describe Gitlab::Llm::Tracking, feature_category: :ai_abstraction_layer do
     context 'when user agent is nil' do
       let(:user_agent) { nil }
 
-      it { is_expected.to be_nil }
+      it { is_expected.to eq('api') }
+    end
+
+    context 'when user agent is unrecognised' do
+      let(:user_agent) { 'GitLabMobile/1.2.0 (iOS 26.0.1; build 45)' }
+
+      it { is_expected.to eq('api') }
+    end
+
+    context 'when the application context carries a client identity' do
+      let(:user_agent) { 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)' }
+
+      it 'prefers it over the user agent' do
+        Gitlab::ApplicationContext.with_context(client_type: 'mobile', client_name: 'gitlab-mobile-ios') do
+          is_expected.to eq('mobile')
+        end
+      end
+
+      it 'keeps the web IDE distinction' do
+        Gitlab::ApplicationContext.with_context(client_type: 'browser', client_name: 'chrome') do
+          expect(described_class.client(user_agent: user_agent, platform_origin: 'vs_code_extension'))
+            .to eq('web_ide')
+        end
+      end
+
+      it 'reports system clients by type' do
+        Gitlab::ApplicationContext.with_context(client_type: 'system', client_name: 'gitlab-rails') do
+          is_expected.to eq('system')
+        end
+      end
+
+      it 'reports integrations by type' do
+        Gitlab::ApplicationContext.with_context(client_type: 'integration', client_name: 'mcp') do
+          is_expected.to eq('integration')
+        end
+      end
+
+      it 'reports IDEs without a historical value by type' do
+        Gitlab::ApplicationContext.with_context(client_type: 'ide', client_name: 'zed') do
+          is_expected.to eq('ide')
+        end
+      end
+
+      it 'keeps the Duo CLI apart from other CLIs' do
+        Gitlab::ApplicationContext.with_context(client_type: 'cli', client_name: 'duo-cli') do
+          is_expected.to eq('duo_cli')
+        end
+      end
     end
   end
 end

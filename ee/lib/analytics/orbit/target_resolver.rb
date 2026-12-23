@@ -10,6 +10,16 @@ module Analytics
         build_graph_status_context(target)
       end
 
+      def build_graph_status_context(target)
+        namespace = case target
+                    when Group then target
+                    when Project then target.project_namespace if target.namespace.is_a?(Group)
+                    end
+        return unless namespace
+
+        { target: target, namespace: namespace, traversal_path: namespace.traversal_path(with_organization: true) }
+      end
+
       private
 
       def find_graph_status_target(params)
@@ -23,17 +33,6 @@ module Analytics
           Project.find_by_id(project_id)
         elsif full_path
           Routable.find_by_full_path(full_path)
-        end
-      end
-
-      def build_graph_status_context(target)
-        case target
-        when Group
-          { target: target, traversal_path: target.traversal_path(with_organization: true) }
-        when Project
-          return unless target.namespace.is_a?(Group)
-
-          { target: target, traversal_path: target.project_namespace.traversal_path(with_organization: true) }
         end
       end
     end

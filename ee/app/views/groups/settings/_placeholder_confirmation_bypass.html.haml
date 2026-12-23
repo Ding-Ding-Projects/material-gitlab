@@ -1,4 +1,4 @@
-- return unless @group.root? && Gitlab.com?
+- return unless @group.root? && Gitlab.com? && can?(current_user, :read_enterprise_user, @group)
 - domain_verification_available = @group.domain_verification_available?
 
 %h5

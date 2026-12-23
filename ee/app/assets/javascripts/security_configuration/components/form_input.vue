@@ -56,6 +56,11 @@ export default {
       required: false,
       default: '',
     },
+    formGroupClass: {
+      type: [String, Array, Object],
+      required: false,
+      default: null,
+    },
   },
   emits: ['input'],
   computed: {
@@ -78,7 +83,7 @@ export default {
 </script>
 
 <template>
-  <gl-form-group :label-for="field">
+  <gl-form-group :label-for="field" :class="formGroupClass">
     <template #label>
       {{ label }}
       <div class="label-description">{{ description }}</div>

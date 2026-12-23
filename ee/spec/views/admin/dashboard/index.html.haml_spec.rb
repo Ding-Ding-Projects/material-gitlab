@@ -12,25 +12,27 @@ RSpec.describe 'admin/dashboard/index.html.haml', :enable_admin_mode, feature_ca
     end
   end
 
-  let_it_be(:user) { create(:admin) }
+  let(:user) { build_stubbed(:admin) }
 
   before do
     counts = Admin::DashboardController::COUNTED_ITEMS.index_with { 100 }
 
     assign(:counts, counts)
-    assign(:projects, create_list(:project, 1))
-    assign(:users, create_list(:user, 1))
-    assign(:groups, create_list(:group, 1))
+    assign(:projects, build_stubbed_list(:project, 1))
+    assign(:users, build_stubbed_list(:user, 1))
+    assign(:groups, build_stubbed_list(:group, 1))
     assign(:database_reflections, reflections)
 
-    allow(view).to receive(:admin?).and_return(true)
-    allow(view).to receive(:current_application_settings).and_return(Gitlab::CurrentSettings.current_application_settings)
-    allow(view).to receive(:current_user).and_return(user)
+    allow(view).to receive_messages(
+      admin?: true,
+      current_application_settings: Gitlab::CurrentSettings.current_application_settings,
+      current_user: user
+    )
   end
 
   context 'when license is present' do
     before do
-      assign(:license, create(:license))
+      assign(:license, build_stubbed(:license))
     end
 
     it 'includes notices above license breakdown' do
@@ -64,8 +66,38 @@ RSpec.describe 'admin/dashboard/index.html.haml', :enable_admin_mode, feature_ca
     it 'does not show subscription summary', :with_license do
       render
 
-      expect(rendered).not_to have_content "Active subscription"
-      expect(rendered).not_to have_content "GitLab Free"
+      expect(rendered).to have_no_content "Active subscription"
+      expect(rendered).to have_no_content "GitLab Free"
+    end
+
+    context 'when the license is free' do
+      let(:license) { build_stubbed(:license, plan: 'free') }
+
+      before do
+        assign(:license, license)
+        assign(:credits_only_license, credits_only)
+      end
+
+      context 'when the license is credits-only' do
+        let(:credits_only) { true }
+
+        it 'does not show trial activation UI', :aggregate_failures do
+          render
+
+          expect(rendered).to have_no_content('Try a 30 day free trial of Ultimate')
+          expect(rendered).to have_no_link('Start free trial')
+        end
+      end
+
+      context 'when the license is not credits-only' do
+        let(:credits_only) { false }
+
+        it 'shows trial activation UI' do
+          render
+
+          expect(rendered).to have_link('Start free trial', href: new_self_managed_trials_path)
+        end
+      end
     end
   end
 
@@ -73,7 +105,7 @@ RSpec.describe 'admin/dashboard/index.html.haml', :enable_admin_mode, feature_ca
     it 'does not show content' do
       render
 
-      expect(rendered).not_to have_content "Users in subscription"
+      expect(rendered).to have_no_content "Users in subscription"
     end
 
     it 'shows subscription summary with tracking on ctas', :without_license do
@@ -95,8 +127,8 @@ RSpec.describe 'admin/dashboard/index.html.haml', :enable_admin_mode, feature_ca
     it 'does not show subscription summary if on saas', :without_license, :saas_gitlab_com_subscriptions do
       render
 
-      expect(rendered).not_to have_content "Active subscription"
-      expect(rendered).not_to have_content "GitLab Free"
+      expect(rendered).to have_no_content "Active subscription"
+      expect(rendered).to have_no_content "GitLab Free"
     end
 
     context 'when without license', :without_license do
@@ -116,14 +148,14 @@ RSpec.describe 'admin/dashboard/index.html.haml', :enable_admin_mode, feature_ca
 
     context 'when license is present' do
       before do
-        assign(:license, create(:license))
+        assign(:license, build_stubbed(:license))
       end
 
       it 'does not show trial activation UI', :with_license do
         render
-        expect(rendered).not_to have_content('Try a 30 day free trial of Ultimate')
-        expect(rendered).not_to have_link('Start free trial')
-        expect(rendered).not_to have_link('Explore plans')
+        expect(rendered).to have_no_content('Try a 30 day free trial of Ultimate')
+        expect(rendered).to have_no_link('Start free trial')
+        expect(rendered).to have_no_link('Explore plans')
       end
     end
 
@@ -134,9 +166,9 @@ RSpec.describe 'admin/dashboard/index.html.haml', :enable_admin_mode, feature_ca
 
       it 'does not show trial activation UI' do
         render
-        expect(rendered).not_to have_content('Try a 30 day free trial of Ultimate')
-        expect(rendered).not_to have_link('Start free trial')
-        expect(rendered).not_to have_link('Explore plans')
+        expect(rendered).to have_no_content('Try a 30 day free trial of Ultimate')
+        expect(rendered).to have_no_link('Start free trial')
+        expect(rendered).to have_no_link('Explore plans')
       end
     end
   end
@@ -148,10 +180,10 @@ RSpec.describe 'admin/dashboard/index.html.haml', :enable_admin_mode, feature_ca
       before do
         assign(
           :license,
-          create(
+          build_stubbed(
             :license,
             restrictions: { trial: is_trial },
-            data: create(
+            data: build(
               :gitlab_license,
               licensee: { 'Company' => 'GitLab', 'Email' => 'test@gitlab.com' },
               starts_at: start_date,
@@ -229,7 +261,7 @@ RSpec.describe 'admin/dashboard/index.html.haml', :enable_admin_mode, feature_ca
         it 'does not render the number of sites' do
           render
 
-          expect(rendered).not_to have_content "site"
+          expect(rendered).to have_no_content "site"
         end
       end
 
@@ -281,7 +313,7 @@ RSpec.describe 'admin/dashboard/index.html.haml', :enable_admin_mode, feature_ca
     let_it_be(:role) { create(:admin_member_role, :read_admin_users, user: user) }
 
     before do
-      assign(:license, create(:license))
+      assign(:license, build_stubbed(:license))
     end
 
     it 'includes license overview without the link to details', :aggregate_failures do
@@ -292,24 +324,24 @@ RSpec.describe 'admin/dashboard/index.html.haml', :enable_admin_mode, feature_ca
       expect(rendered).to have_content s_('Subscriptions|End date:')
       expect(rendered).to have_content _('Licensed to:')
       expect(rendered).to have_content _('Type:')
-      expect(rendered).not_to have_link _('View details'), href: admin_subscription_path
+      expect(rendered).to have_no_link _('View details'), href: admin_subscription_path
     end
 
     it 'does not show Projects, Groups and Users lists and links to create new entities', :aggregate_failures do
       render
 
-      expect(rendered).not_to have_content 'Projects'
-      expect(rendered).not_to have_content 'Total Users'
-      expect(rendered).not_to have_content 'Groups'
+      expect(rendered).to have_no_content 'Projects'
+      expect(rendered).to have_no_content 'Total Users'
+      expect(rendered).to have_no_content 'Groups'
 
-      expect(rendered).not_to have_link _('New project'), href: new_project_path
-      expect(rendered).not_to have_link _('New user'), href: new_admin_user_path
-      expect(rendered).not_to have_link _('New group'), href: new_admin_group_path
+      expect(rendered).to have_no_link _('New project'), href: new_project_path
+      expect(rendered).to have_no_link _('New user'), href: new_admin_user_path
+      expect(rendered).to have_no_link _('New group'), href: new_admin_group_path
 
-      expect(rendered).not_to have_link _('View latest projects'), href: admin_projects_path(sort: 'created_desc')
-      expect(rendered).not_to have_link _('View latest users'), href: admin_users_path(sort: 'created_desc')
-      expect(rendered).not_to have_link _('Users statistics'), href: admin_dashboard_stats_path
-      expect(rendered).not_to have_link _('View latest groups'), href: admin_groups_path(sort: 'created_desc')
+      expect(rendered).to have_no_link _('View latest projects'), href: admin_projects_path(sort: 'created_desc')
+      expect(rendered).to have_no_link _('View latest users'), href: admin_users_path(sort: 'created_desc')
+      expect(rendered).to have_no_link _('Users statistics'), href: admin_dashboard_stats_path
+      expect(rendered).to have_no_link _('View latest groups'), href: admin_groups_path(sort: 'created_desc')
     end
 
     describe 'Features' do
@@ -317,25 +349,27 @@ RSpec.describe 'admin/dashboard/index.html.haml', :enable_admin_mode, feature_ca
         render
 
         expect(rendered).to have_content 'Sign up'
-        expect(rendered).not_to have_link href: general_admin_application_settings_path(anchor: 'js-signup-settings')
+        expect(rendered).to have_no_link href: general_admin_application_settings_path(anchor: 'js-signup-settings')
         expect(rendered).to have_content 'LDAP'
         expect(rendered).to have_link href: help_page_path('administration/auth/ldap/_index.md') # just a help page
         expect(rendered).to have_content 'Gravatar'
-        expect(rendered).not_to have_link href: general_admin_application_settings_path(anchor: 'js-account-settings')
+        expect(rendered).to have_no_link href: general_admin_application_settings_path(anchor: 'js-account-settings')
         expect(rendered).to have_content 'OmniAuth'
-        expect(rendered).not_to have_link href: general_admin_application_settings_path(anchor: 'js-signin-settings')
+        expect(rendered).to have_no_link href: general_admin_application_settings_path(anchor: 'js-signin-settings')
         expect(rendered).to have_content 'Reply by email'
         expect(rendered).to have_link href: help_page_path('administration/reply_by_email.md') # just a help page
         expect(rendered).to have_content 'Advanced Search'
-        expect(rendered).not_to have_link href: search_admin_application_settings_path(anchor: 'js-elasticsearch-settings')
+        expect(rendered).to have_no_link(
+          href: search_admin_application_settings_path(anchor: 'js-elasticsearch-settings')
+        )
         expect(rendered).to have_content 'Geo'
-        expect(rendered).not_to have_link href: admin_geo_nodes_path
+        expect(rendered).to have_no_link href: admin_geo_nodes_path
         expect(rendered).to have_content 'Container registry'
-        expect(rendered).not_to have_link href: ci_cd_admin_application_settings_path(anchor: 'js-registry-settings')
+        expect(rendered).to have_no_link href: ci_cd_admin_application_settings_path(anchor: 'js-registry-settings')
         expect(rendered).to have_content 'GitLab Pages'
         expect(rendered).to have_link href: help_instance_configuration_url # just a help page
         expect(rendered).to have_content 'Instance Runners'
-        expect(rendered).not_to have_link href: admin_runners_path
+        expect(rendered).to have_no_link href: admin_runners_path
       end
     end
   end

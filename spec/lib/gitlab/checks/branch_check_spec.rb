@@ -7,61 +7,69 @@ RSpec.describe Gitlab::Checks::BranchCheck, feature_category: :source_code_manag
 
   describe '#validate!' do
     it 'does not raise any error' do
-      expect { subject.validate! }.not_to raise_error
+      expect { change_check.validate! }.not_to raise_error
     end
 
-    context 'trying to delete the default branch' do
+    context 'when trying to delete the default branch' do
       let(:newrev) { '0000000000000000000000000000000000000000' }
       let(:ref) { 'refs/heads/master' }
 
       it 'raises an error' do
-        expect { subject.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, 'The default branch of a project cannot be deleted.')
+        expect { change_check.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, 'The default branch of a project cannot be deleted.')
+      end
+    end
+
+    describe 'protected branch cache' do
+      it 'bypasses the per-ref Redis cache' do
+        expect(ProtectedBranch).to receive(:protected?).with(project, 'master', skip_cache: true).and_return(false)
+
+        expect { change_check.validate! }.not_to raise_error
       end
     end
 
     describe "prohibited branches check" do
       it "forbids SHA-1 values" do
-        allow(subject).to receive(:branch_name).and_return("267208abfe40e546f5e847444276f7d43a39503e")
+        allow(change_check).to receive(:branch_name).and_return("267208abfe40e546f5e847444276f7d43a39503e")
 
-        expect { subject.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, "You cannot create a branch with a SHA-1 or SHA-256 branch name.")
+        expect { change_check.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, "You cannot create a branch with a SHA-1 or SHA-256 branch name.")
       end
 
       it "forbids SHA-256 values" do
-        allow(subject).to receive(:branch_name).and_return("09b9fd3ea68e9b95a51b693a29568c898e27d1476bbd83c825664f18467fc175")
+        allow(change_check).to receive(:branch_name).and_return("09b9fd3ea68e9b95a51b693a29568c898e27d1476bbd83c825664f18467fc175")
 
-        expect { subject.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, "You cannot create a branch with a SHA-1 or SHA-256 branch name.")
+        expect { change_check.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, "You cannot create a branch with a SHA-1 or SHA-256 branch name.")
       end
 
       it "forbids '{SHA-1}{+anything}' values" do
-        allow(subject).to receive(:branch_name).and_return("267208abfe40e546f5e847444276f7d43a39503e-")
+        allow(change_check).to receive(:branch_name).and_return("267208abfe40e546f5e847444276f7d43a39503e-")
 
-        expect { subject.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, "You cannot create a branch with a SHA-1 or SHA-256 branch name.")
+        expect { change_check.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, "You cannot create a branch with a SHA-1 or SHA-256 branch name.")
       end
 
       it "forbids '{SHA-256}{+anything} values" do
-        allow(subject).to receive(:branch_name).and_return("09b9fd3ea68e9b95a51b693a29568c898e27d1476bbd83c825664f18467fc175-")
+        allow(change_check).to receive(:branch_name).and_return("09b9fd3ea68e9b95a51b693a29568c898e27d1476bbd83c825664f18467fc175-")
 
-        expect { subject.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, "You cannot create a branch with a SHA-1 or SHA-256 branch name.")
+        expect { change_check.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, "You cannot create a branch with a SHA-1 or SHA-256 branch name.")
       end
 
       it "allows SHA-1 values to be appended to the branch name" do
-        allow(subject).to receive(:branch_name).and_return("fix-267208abfe40e546f5e847444276f7d43a39503e")
+        allow(change_check).to receive(:branch_name).and_return("fix-267208abfe40e546f5e847444276f7d43a39503e")
 
-        expect { subject.validate! }.not_to raise_error
+        expect { change_check.validate! }.not_to raise_error
       end
 
       it "allows SHA-256 values to be appended to the branch name" do
-        allow(subject).to receive(:branch_name).and_return("fix-09b9fd3ea68e9b95a51b693a29568c898e27d1476bbd83c825664f18467fc175")
+        allow(change_check).to receive(:branch_name).and_return("fix-09b9fd3ea68e9b95a51b693a29568c898e27d1476bbd83c825664f18467fc175")
 
-        expect { subject.validate! }.not_to raise_error
+        expect { change_check.validate! }.not_to raise_error
       end
 
-      context "deleting a hexadecimal branch" do
+      context "when deleting a hexadecimal branch" do
         let(:newrev) { "0000000000000000000000000000000000000000" }
         let(:ref) { "refs/heads/267208abfe40e546f5e847444276f7d43a39503e" }
 
         it "doesn't prohibit the deletion of a hexadecimal branch name" do
-          expect { subject.validate! }.not_to raise_error
+          expect { change_check.validate! }.not_to raise_error
         end
       end
 
@@ -69,30 +77,30 @@ RSpec.describe Gitlab::Checks::BranchCheck, feature_category: :source_code_manag
         let(:ref) { 'refs/heads/-wrong' }
 
         it 'prohibits branches with an invalid name' do
-          expect { subject.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, 'You cannot create a branch with an invalid name.')
+          expect { change_check.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, 'You cannot create a branch with an invalid name.')
         end
 
-        context 'deleting an invalid branch' do
+        context 'when deleting an invalid branch' do
           let(:ref) { 'refs/heads/-wrong' }
           let(:newrev) { '0000000000000000000000000000000000000000' }
 
           it "doesn't prohibit the deletion of an invalid branch name" do
-            expect { subject.validate! }.not_to raise_error
+            expect { change_check.validate! }.not_to raise_error
           end
         end
       end
     end
 
-    context 'protected branches check' do
+    context 'for protected branches check' do
       before do
-        allow(ProtectedBranch).to receive(:protected?).with(project, 'master').and_return(true)
-        allow(ProtectedBranch).to receive(:protected?).with(project, 'feature').and_return(true)
+        allow(ProtectedBranch).to receive(:protected?).with(project, 'master', any_args).and_return(true)
+        allow(ProtectedBranch).to receive(:protected?).with(project, 'feature', any_args).and_return(true)
       end
 
       it 'raises an error if the user is not allowed to do forced pushes to protected branches' do
         expect(Gitlab::Checks::ForcePush).to receive(:force_push?).and_return(true)
 
-        expect { subject.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, 'You are not allowed to force push code to a protected branch on this project.')
+        expect { change_check.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, 'You are not allowed to force push code to a protected branch on this project.')
       end
 
       it 'raises an error if the user is not allowed to merge to protected branches' do
@@ -102,13 +110,13 @@ RSpec.describe Gitlab::Checks::BranchCheck, feature_category: :source_code_manag
         expect(user_access).to receive(:can_merge_to_branch?).and_return(false)
         expect(user_access).to receive(:can_push_to_branch?).and_return(false)
 
-        expect { subject.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, 'You are not allowed to merge code into protected branches on this project.')
+        expect { change_check.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, 'You are not allowed to merge code into protected branches on this project.')
       end
 
       it 'raises an error if the user is not allowed to push to protected branches' do
         expect(user_access).to receive(:can_push_to_branch?).and_return(false)
 
-        expect { subject.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, 'You are not allowed to push code to protected branches on this project.')
+        expect { change_check.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, 'You are not allowed to push code to protected branches on this project.')
       end
 
       context 'when user has push access' do
@@ -129,7 +137,7 @@ RSpec.describe Gitlab::Checks::BranchCheck, feature_category: :source_code_manag
           it 'allows force push' do
             expect(Gitlab::Checks::ForcePush).to receive(:force_push?).and_return(true)
 
-            expect { subject.validate! }.not_to raise_error
+            expect { change_check.validate! }.not_to raise_error
           end
         end
 
@@ -144,7 +152,7 @@ RSpec.describe Gitlab::Checks::BranchCheck, feature_category: :source_code_manag
           it 'prevents force push' do
             expect(Gitlab::Checks::ForcePush).to receive(:force_push?).and_return(true)
 
-            expect { subject.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError)
+            expect { change_check.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError)
           end
         end
       end
@@ -167,7 +175,7 @@ RSpec.describe Gitlab::Checks::BranchCheck, feature_category: :source_code_manag
           it 'prevents force push' do
             expect(Gitlab::Checks::ForcePush).to receive(:force_push?).and_return(true)
 
-            expect { subject.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError)
+            expect { change_check.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError)
           end
         end
 
@@ -182,7 +190,7 @@ RSpec.describe Gitlab::Checks::BranchCheck, feature_category: :source_code_manag
           it 'prevents force push' do
             expect(Gitlab::Checks::ForcePush).to receive(:force_push?).and_return(true)
 
-            expect { subject.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError)
+            expect { change_check.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError)
           end
         end
       end
@@ -190,7 +198,7 @@ RSpec.describe Gitlab::Checks::BranchCheck, feature_category: :source_code_manag
       context 'when project repository is empty' do
         let(:project) { create(:project) }
 
-        context 'user is not allowed to push to protected branches' do
+        context 'when user is not allowed to push to protected branches' do
           before do
             allow(user_access)
               .to receive(:can_push_to_branch?)
@@ -198,11 +206,11 @@ RSpec.describe Gitlab::Checks::BranchCheck, feature_category: :source_code_manag
           end
 
           it 'raises an error' do
-            expect { subject.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, /You cannot push the initial commit/)
+            expect { change_check.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, /You cannot push the initial commit/)
           end
         end
 
-        context 'user is allowed to push to protected branches' do
+        context 'when user is allowed to push to protected branches' do
           before do
             allow(user_access)
               .to receive(:can_push_to_branch?)
@@ -210,16 +218,26 @@ RSpec.describe Gitlab::Checks::BranchCheck, feature_category: :source_code_manag
           end
 
           it 'allows branch creation' do
-            expect { subject.validate! }.not_to raise_error
+            expect { change_check.validate! }.not_to raise_error
+          end
+        end
+
+        context 'when creating the branch' do
+          let(:oldrev) { Gitlab::Git::SHA1_BLANK_SHA }
+
+          it 'runs the push checks instead of the creation checks' do
+            allow(user_access).to receive_messages(can_push_to_branch?: false, can_merge_to_branch?: true)
+
+            expect { change_check.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, /You cannot push the initial commit/)
           end
         end
       end
 
-      context 'branch creation' do
+      context 'for branch creation' do
         let(:oldrev) { '0000000000000000000000000000000000000000' }
         let(:ref) { 'refs/heads/feature' }
 
-        context 'user can push to branch' do
+        context 'when user can push to branch' do
           before do
             allow(user_access)
               .to receive(:can_push_to_branch?)
@@ -228,11 +246,11 @@ RSpec.describe Gitlab::Checks::BranchCheck, feature_category: :source_code_manag
           end
 
           it 'does not raise an error' do
-            expect { subject.validate! }.not_to raise_error
+            expect { change_check.validate! }.not_to raise_error
           end
         end
 
-        context 'user cannot push to branch' do
+        context 'when user cannot push to branch' do
           before do
             allow(user_access)
               .to receive(:can_push_to_branch?)
@@ -240,7 +258,7 @@ RSpec.describe Gitlab::Checks::BranchCheck, feature_category: :source_code_manag
               .and_return(false)
           end
 
-          context 'user cannot merge to branch' do
+          context 'when user cannot merge to branch' do
             before do
               allow(user_access)
                 .to receive(:can_merge_to_branch?)
@@ -249,11 +267,11 @@ RSpec.describe Gitlab::Checks::BranchCheck, feature_category: :source_code_manag
             end
 
             it 'raises an error' do
-              expect { subject.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, 'You are not allowed to create protected branches on this project.')
+              expect { change_check.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, 'You are not allowed to create protected branches on this project.')
             end
           end
 
-          context 'user can merge to branch' do
+          context 'when user can merge to branch' do
             before do
               allow(user_access)
                 .to receive(:can_merge_to_branch?)
@@ -265,7 +283,7 @@ RSpec.describe Gitlab::Checks::BranchCheck, feature_category: :source_code_manag
               end
             end
 
-            context "newrev isn't in any protected branches" do
+            context "when newrev isn't in any protected branches" do
               before do
                 allow(ProtectedBranch)
                   .to receive(:any_protected?)
@@ -274,11 +292,11 @@ RSpec.describe Gitlab::Checks::BranchCheck, feature_category: :source_code_manag
               end
 
               it 'raises an error' do
-                expect { subject.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, 'You can only use an existing protected branch ref as the basis of a new protected branch.')
+                expect { change_check.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, 'You can only use an existing protected branch ref as the basis of a new protected branch.')
               end
             end
 
-            context 'newrev is included in a protected branch' do
+            context 'when newrev is included in a protected branch' do
               before do
                 allow(ProtectedBranch)
                   .to receive(:any_protected?)
@@ -286,17 +304,17 @@ RSpec.describe Gitlab::Checks::BranchCheck, feature_category: :source_code_manag
                   .and_return(true)
               end
 
-              context 'via web interface' do
+              context 'when via web interface' do
                 let(:protocol) { 'web' }
 
                 it 'allows branch creation' do
-                  expect { subject.validate! }.not_to raise_error
+                  expect { change_check.validate! }.not_to raise_error
                 end
               end
 
-              context 'via SSH' do
+              context 'when via SSH' do
                 it 'raises an error' do
-                  expect { subject.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, 'You can only create protected branches using the web interface and API.')
+                  expect { change_check.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, 'You can only create protected branches using the web interface and API.')
                 end
               end
             end
@@ -304,13 +322,13 @@ RSpec.describe Gitlab::Checks::BranchCheck, feature_category: :source_code_manag
         end
       end
 
-      context 'branch deletion' do
+      context 'for branch deletion' do
         let(:newrev) { '0000000000000000000000000000000000000000' }
         let(:ref) { 'refs/heads/feature' }
 
         context 'if the user is not allowed to delete protected branches' do
           it 'raises an error' do
-            expect { subject.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, 'You are not allowed to delete protected branches from this project. Only a project maintainer or owner can delete a protected branch.')
+            expect { change_check.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, 'You are not allowed to delete protected branches from this project. Only a project maintainer or owner can delete a protected branch.')
           end
         end
 
@@ -319,17 +337,17 @@ RSpec.describe Gitlab::Checks::BranchCheck, feature_category: :source_code_manag
             project.add_maintainer(user)
           end
 
-          context 'through the web interface' do
+          context 'when through the web interface' do
             let(:protocol) { 'web' }
 
             it 'allows branch deletion' do
-              expect { subject.validate! }.not_to raise_error
+              expect { change_check.validate! }.not_to raise_error
             end
           end
 
-          context 'over SSH or HTTP' do
+          context 'when over SSH or HTTP' do
             it 'raises an error' do
-              expect { subject.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, 'You can only delete protected branches using the web interface.')
+              expect { change_check.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, 'You can only delete protected branches using the web interface.')
             end
           end
         end

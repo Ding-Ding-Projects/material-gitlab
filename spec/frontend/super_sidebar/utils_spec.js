@@ -1,20 +1,30 @@
 import MockAdapter from 'axios-mock-adapter';
+import {
+  HTTP_STATUS_OK,
+  HTTP_STATUS_INTERNAL_SERVER_ERROR,
+  HTTP_STATUS_TOO_MANY_REQUESTS,
+  HTTP_STATUS_UNPROCESSABLE_ENTITY,
+} from '@gitlab/frontend-utils';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import {
   getTopFrequentItems,
   trackContextAccess,
   ariaCurrent,
   formatAsyncCount,
+  isPinnedGroupExpanded,
+  setPinnedGroupExpanded,
+  isNavItemHidden,
+  setActiveNavItem,
 } from '~/super_sidebar/utils';
+import { sidebarMenuState } from '~/super_sidebar/state';
 import axios from '~/lib/utils/axios_utils';
 import { useLocalStorageSpy } from 'helpers/local_storage_helper';
 import AccessorUtilities from '~/lib/utils/accessor';
-import { FREQUENT_ITEMS, FIFTEEN_MINUTES_IN_MS } from '~/super_sidebar/constants';
 import {
-  HTTP_STATUS_OK,
-  HTTP_STATUS_INTERNAL_SERVER_ERROR,
-  HTTP_STATUS_UNPROCESSABLE_ENTITY,
-} from '~/lib/utils/http_status';
+  FREQUENT_ITEMS,
+  FIFTEEN_MINUTES_IN_MS,
+  HIDDEN_NAV_ITEM_CLASS,
+} from '~/super_sidebar/constants';
 import waitForPromises from 'helpers/wait_for_promises';
 import { unsortedFrequentItems, sortedFrequentItems } from './mock_data';
 
@@ -100,21 +110,32 @@ describe('Super sidebar utils spec', () => {
       expect(axiosMock.history.post[0].url).toBe(trackVisitsPath);
     });
 
-    it('logs an error to Sentry when the request fails with an unexpected status', async () => {
-      axiosMock.onPost(trackVisitsPath).reply(HTTP_STATUS_INTERNAL_SERVER_ERROR);
-      trackContextAccess(username, context);
-      await waitForPromises();
+    describe('when the request fails with an unexpected status', () => {
+      beforeEach(async () => {
+        axiosMock.onPost(trackVisitsPath).reply(HTTP_STATUS_INTERNAL_SERVER_ERROR);
+        trackContextAccess(username, context);
+        await waitForPromises();
+      });
 
-      expect(Sentry.captureException).toHaveBeenCalled();
+      it('logs an error to Sentry', () => {
+        expect(Sentry.captureException).toHaveBeenCalled();
+      });
     });
 
-    it('does not log to Sentry when the request fails with a 422 status', async () => {
-      axiosMock.onPost(trackVisitsPath).reply(HTTP_STATUS_UNPROCESSABLE_ENTITY);
-      trackContextAccess(username, context);
-      await waitForPromises();
+    describe.each([HTTP_STATUS_UNPROCESSABLE_ENTITY, HTTP_STATUS_TOO_MANY_REQUESTS])(
+      'when the request fails with a %i status',
+      (status) => {
+        beforeEach(async () => {
+          axiosMock.onPost(trackVisitsPath).reply(status);
+          trackContextAccess(username, context);
+          await waitForPromises();
+        });
 
-      expect(Sentry.captureException).not.toHaveBeenCalled();
-    });
+        it('does not log to Sentry', () => {
+          expect(Sentry.captureException).not.toHaveBeenCalled();
+        });
+      },
+    );
 
     it('updates existing item frequency/access time if it was persisted to the local storage over 15 minutes ago', () => {
       window.localStorage.setItem(
@@ -231,23 +252,111 @@ describe('Super sidebar utils spec', () => {
   });
 
   describe('ariaCurrent', () => {
-    it.each`
+    describe.each`
       isActive | expected
       ${true}  | ${'page'}
       ${false} | ${null}
-    `('returns `$expected` when `isActive` is `$isActive`', ({ isActive, expected }) => {
-      expect(ariaCurrent(isActive)).toBe(expected);
+    `('when `isActive` is `$isActive`', ({ isActive, expected }) => {
+      it(`returns ${expected}`, () => {
+        expect(ariaCurrent(isActive)).toBe(expected);
+      });
     });
   });
 
   describe('formatAsyncCount', () => {
-    it.each`
+    describe.each`
       asyncCountValue | result
       ${0}            | ${0}
       ${10}           | ${10}
       ${100234}       | ${'100.2k'}
-    `('returns `$result` when count is `$asyncCountValue`', ({ asyncCountValue, result }) => {
-      expect(formatAsyncCount(asyncCountValue)).toBe(`${result}`);
+    `('when count is `$asyncCountValue`', ({ asyncCountValue, result }) => {
+      it('returns the formatted count', () => {
+        expect(formatAsyncCount(asyncCountValue)).toBe(`${result}`);
+      });
+    });
+  });
+
+  describe('isNavItemHidden', () => {
+    describe.each`
+      linkClasses                                 | expected
+      ${HIDDEN_NAV_ITEM_CLASS}                    | ${true}
+      ${`shortcuts-foo ${HIDDEN_NAV_ITEM_CLASS}`} | ${true}
+      ${'shortcuts-foo'}                          | ${false}
+      ${''}                                       | ${false}
+      ${null}                                     | ${false}
+      ${undefined}                                | ${false}
+    `('when link_classes is `$linkClasses`', ({ linkClasses, expected }) => {
+      it('returns whether the item is hidden', () => {
+        expect(isNavItemHidden({ link_classes: linkClasses })).toBe(expected);
+      });
+    });
+  });
+
+  describe('setActiveNavItem', () => {
+    const activeIds = () =>
+      sidebarMenuState.items
+        .flatMap((section) => [section, ...section.items])
+        .filter((item) => item.is_active)
+        .map(({ id }) => id);
+
+    beforeEach(() => {
+      sidebarMenuState.items = [
+        { id: 'project_overview', is_active: true, items: [] },
+        {
+          id: 'code_menu',
+          is_active: false,
+          items: [
+            { id: 'files', is_active: false },
+            { id: 'commits', is_active: false },
+          ],
+        },
+        { id: 'plan_menu', is_active: false, items: [{ id: 'issues', is_active: false }] },
+      ];
+    });
+
+    afterEach(() => {
+      sidebarMenuState.items = [];
+    });
+
+    it('activates the item and its section, and deactivates the others', () => {
+      setActiveNavItem('files');
+
+      expect(activeIds()).toEqual(['code_menu', 'files']);
+    });
+
+    it('activates a top-level item', () => {
+      setActiveNavItem('files');
+      setActiveNavItem('project_overview');
+
+      expect(activeIds()).toEqual(['project_overview']);
+    });
+
+    describe('when the sidebar has no item with the id', () => {
+      beforeEach(() => {
+        setActiveNavItem('unknown');
+      });
+
+      it('keeps the active items', () => {
+        expect(activeIds()).toEqual(['project_overview']);
+      });
+    });
+  });
+
+  describe('pinned group collapse state', () => {
+    describe('when local storage is not available', () => {
+      beforeEach(() => {
+        jest.spyOn(AccessorUtilities, 'canUseLocalStorage').mockReturnValue(false);
+      });
+
+      it('isPinnedGroupExpanded defaults to expanded', () => {
+        expect(isPinnedGroupExpanded('project-code')).toBe(true);
+      });
+
+      it('setPinnedGroupExpanded is a no-op', () => {
+        setPinnedGroupExpanded('project-code', false);
+
+        expect(window.localStorage.setItem).not.toHaveBeenCalled();
+      });
     });
   });
 });

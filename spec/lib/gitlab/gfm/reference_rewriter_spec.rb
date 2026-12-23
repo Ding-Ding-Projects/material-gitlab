@@ -17,16 +17,16 @@ RSpec.describe Gitlab::Gfm::ReferenceRewriter, feature_category: :markdown do
   end
 
   describe '#rewrite' do
-    subject do
+    subject(:rewritten_text) do
       described_class.new(note.note, note.note_html, old_project, user).rewrite(new_project)
     end
 
-    context 'multiple issues and merge requests referenced' do
+    context 'with multiple issues and merge requests referenced' do
       let!(:issue_first) { create(:issue, project: old_project) }
       let!(:issue_second) { create(:issue, project: old_project) }
       let!(:merge_request) { create(:merge_request, source_project: old_project) }
 
-      context 'description with ignored elements' do
+      context 'for description with ignored elements' do
         let(:text) do
           "Hi. This references #1, but not `#2`\n" \
             '<pre>and not !1</pre>'
@@ -37,27 +37,27 @@ RSpec.describe Gitlab::Gfm::ReferenceRewriter, feature_category: :markdown do
         it { is_expected.not_to include merge_request.to_reference(new_project) }
       end
 
-      context 'rewrite ambigous references' do
-        context 'url' do
+      context 'when rewriting ambiguous references' do
+        context 'with url' do
           let(:url) { 'http://gitlab.com/#1' }
           let(:text) { "This references #1, but not #{url}" }
 
           it { is_expected.to include url }
         end
 
-        context 'code' do
+        context 'with code' do
           let(:text) { "#1, but not `[#1]`" }
 
           it { is_expected.to eq "#{issue_first.to_reference(new_project)}, but not `[#1]`" }
         end
 
-        context 'code reverse' do
+        context 'with code reverse' do
           let(:text) { "not `#1`, but #1" }
 
           it { is_expected.to eq "not `#1`, but #{issue_first.to_reference(new_project)}" }
         end
 
-        context 'code in random order' do
+        context 'with code in random order' do
           let(:text) { "#1, `#1`, #1, `#1`" }
           let(:ref) { issue_first.to_reference(new_project) }
 
@@ -70,13 +70,13 @@ RSpec.describe Gitlab::Gfm::ReferenceRewriter, feature_category: :markdown do
       let_it_be(:old_project) { create(:project, :small_repo, name: 'old-project', group: group) }
       let(:commit) { old_project.commit }
 
-      context 'reference to an absolute URL to a commit' do
+      context 'with reference to an absolute URL to a commit' do
         let(:text) { Gitlab::UrlBuilder.build(commit) }
 
         it { is_expected.to eq(text) }
       end
 
-      context 'reference to a commit' do
+      context 'with reference to a commit' do
         let(:text) { commit.id }
 
         it { is_expected.to eq("#{old_project_ref}@#{text}") }
@@ -99,13 +99,15 @@ RSpec.describe Gitlab::Gfm::ReferenceRewriter, feature_category: :markdown do
       before do
         create(:milestone, title: '9.0', project: old_project)
 
-        allow_any_instance_of(Milestone).to receive(:to_reference).and_return(nil)
+        allow_next_found_instance_of(Milestone) do |instance|
+          allow(instance).to receive(:to_reference).and_return(nil)
+        end
       end
 
       let(:text) { 'milestone: %"9.0"' }
 
       it 'raises an error that should be fixed' do
-        expect { subject }.to raise_error(
+        expect { rewritten_text }.to raise_error(
           described_class::RewriteError,
           'Unspecified reference detected for Milestone'
         )

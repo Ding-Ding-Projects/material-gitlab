@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe API::Ai::DuoWorkflows::AuditEvents, feature_category: :audit_events do
+RSpec.describe API::Ai::DuoWorkflows::AuditEvents, :clean_gitlab_redis_rate_limiting, feature_category: :audit_events do
   let_it_be(:user) { create(:user) }
   let_it_be(:token) { create(:oauth_access_token, user: user, scopes: [:ai_workflows]) }
   let(:path) { "/ai/duo_workflows/workflows/#{workflow.id}/audit_events" }
@@ -28,8 +28,8 @@ RSpec.describe API::Ai::DuoWorkflows::AuditEvents, feature_category: :audit_even
   before do
     allow(Gitlab::ClickHouse).to receive(:globally_enabled_for_analytics?).and_return(false)
     allow(::Gitlab::Llm::StageCheck).to receive(:available?).and_return(true)
-    allow_next_found_instance_of(User) do |user|
-      allow(user).to receive(:allowed_to_use?).and_return(true)
+    allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+      allow(authorizer).to receive(:allowed_to_use?).and_return(true)
     end
     project.update!(duo_features_enabled: true)
   end
@@ -55,6 +55,7 @@ RSpec.describe API::Ai::DuoWorkflows::AuditEvents, feature_category: :audit_even
       before do
         allow(Ability).to receive(:allowed?).and_call_original
         allow(Ability).to receive(:allowed?).with(user, :read_duo_workflow, workflow).and_return(true)
+        project.reload.project_setting.update!(ai_governance_enabled: true, ai_governance_dap_dashboard_enabled: true)
       end
 
       it 'attributes the events to the service account and records the human in details', :aggregate_failures do
@@ -72,6 +73,128 @@ RSpec.describe API::Ai::DuoWorkflows::AuditEvents, feature_category: :audit_even
           human_author_name: user.name,
           human_author_username: user.username
         )
+      end
+    end
+
+    context 'with rate limits' do
+      let(:headers) { { 'Authorization' => "Bearer #{token.plaintext_token}" } }
+
+      it 'counts the request for the user and the events for the top-level namespace', :aggregate_failures do
+        expect(Gitlab::ApplicationRateLimiter).to receive(:throttled_request?)
+          .with(anything, user, :ai_duo_workflow_audit_event_ingest, scope: { user: user })
+          .and_call_original
+        expect(Gitlab::ApplicationRateLimiter).to receive(:throttled_request?)
+          .with(anything, user, :ai_audit_event_ingest_by_top_level_namespace,
+            scope: { namespace: project.root_ancestor }, cost: valid_events.size)
+          .and_call_original
+
+        post api(path), params: { events: valid_events }, headers: headers
+
+        expect(response).to have_gitlab_http_status(:accepted)
+      end
+
+      context 'when the batch has events the service drops' do
+        let(:unknown_event) do
+          { id: SecureRandom.uuid, type: 'totally_made_up_event', source: '/duo_workflow_service',
+            time: '2026-01-01T00:00:00Z' }
+        end
+
+        before do
+          allow(Gitlab::ApplicationRateLimiter).to receive(:throttled_request?).and_call_original
+        end
+
+        it 'counts only the events it keeps for the top-level namespace' do
+          post api(path), params: { events: valid_events + [unknown_event, unknown_event] }, headers: headers
+
+          expect(Gitlab::ApplicationRateLimiter).to have_received(:throttled_request?)
+            .with(anything, user, :ai_audit_event_ingest_by_top_level_namespace,
+              scope: { namespace: project.root_ancestor }, cost: valid_events.size)
+        end
+
+        it 'does not count a batch with no event it keeps', :aggregate_failures do
+          post api(path), params: { events: [unknown_event] }, headers: headers
+
+          expect(response).to have_gitlab_http_status(:accepted)
+          expect(Gitlab::ApplicationRateLimiter).not_to have_received(:throttled_request?)
+            .with(anything, anything, :ai_audit_event_ingest_by_top_level_namespace, any_args)
+        end
+      end
+
+      it 'counts the events of a namespace workflow for its top-level namespace' do
+        group = create(:group, :nested)
+        namespace_workflow = create(:duo_workflows_workflow, user: user, project: nil, namespace: group)
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled_request?).and_call_original
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(user, :read_duo_workflow, namespace_workflow).and_return(true)
+
+        expect(Gitlab::ApplicationRateLimiter).to receive(:throttled_request?)
+          .with(anything, user, :ai_audit_event_ingest_by_top_level_namespace,
+            scope: { namespace: group.root_ancestor }, cost: valid_events.size)
+          .and_call_original
+
+        post api("/ai/duo_workflows/workflows/#{namespace_workflow.id}/audit_events"),
+          params: { events: valid_events }, headers: headers
+
+        expect(response).to have_gitlab_http_status(:accepted)
+      end
+
+      context 'when the top-level namespace limit is exceeded' do
+        before do
+          allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+          allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+            .with(:ai_audit_event_ingest_by_top_level_namespace, anything).and_return(true)
+        end
+
+        it 'returns 429 with the rate limit headers', :aggregate_failures do
+          post api(path), params: { events: valid_events }, headers: headers
+
+          expect(response).to have_gitlab_http_status(:too_many_requests)
+          expect(response.headers['Retry-After']).to eq(1.minute.to_i)
+          expect(response.headers['RateLimit-Name']).to eq('ai_audit_event_ingest_by_top_level_namespace')
+        end
+
+        context 'when enforce_ai_duo_workflow_audit_event_ingest_user_limit is disabled' do
+          before do
+            stub_feature_flags(enforce_ai_duo_workflow_audit_event_ingest_user_limit: false)
+          end
+
+          it 'returns 429' do
+            post api(path), params: { events: valid_events }, headers: headers
+
+            expect(response).to have_gitlab_http_status(:too_many_requests)
+          end
+        end
+      end
+
+      context 'when the per-user limit is exceeded' do
+        before do
+          allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+          allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+            .with(:ai_duo_workflow_audit_event_ingest, anything).and_return(true)
+        end
+
+        it 'returns 429' do
+          post api(path), params: { events: valid_events }, headers: headers
+
+          expect(response).to have_gitlab_http_status(:too_many_requests)
+        end
+
+        context 'when enforce_ai_duo_workflow_audit_event_ingest_user_limit is disabled' do
+          before do
+            stub_feature_flags(enforce_ai_duo_workflow_audit_event_ingest_user_limit: false)
+            allow(Gitlab::AuthLogger).to receive(:error).and_call_original
+          end
+
+          it 'accepts the events and logs the request over the limit', :aggregate_failures do
+            post api(path), params: { events: valid_events }, headers: headers
+
+            expect(response).to have_gitlab_http_status(:accepted)
+            expect(Gitlab::AuthLogger).to have_received(:error).with(
+              hash_including(message: 'Application_Rate_Limiter_Request',
+                env: :ai_duo_workflow_audit_event_ingest_request_limit)
+            )
+          end
+        end
       end
     end
 
@@ -177,6 +300,22 @@ RSpec.describe API::Ai::DuoWorkflows::AuditEvents, feature_category: :audit_even
         expect(response).to have_gitlab_http_status(:accepted)
         expect(json_response['count']).to eq(0)
         expect(json_response['dropped_unknown_event_types']).to eq(['totally_made_up_event'])
+      end
+    end
+
+    context 'when an event is a session lifecycle event' do
+      let(:lifecycle_events) do
+        %w[ai_agent_session_started ai_agent_session_ended ai_agent_session_resumed].map do |type|
+          { id: SecureRandom.uuid, type: type, source: '/duo_workflow_service', time: '2026-01-01T00:00:00Z' }
+        end
+      end
+
+      it 'accepts the start and end and drops the resume, which only GitLab records' do
+        post api(path), params: { events: lifecycle_events },
+          headers: { 'Authorization' => "Bearer #{token.plaintext_token}" }
+
+        expect(response).to have_gitlab_http_status(:accepted)
+        expect(json_response).to include('count' => 2, 'dropped_unknown_event_types' => ['ai_agent_session_resumed'])
       end
     end
   end

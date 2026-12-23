@@ -123,6 +123,24 @@ RSpec.describe WorkItems::LegacyEpics::EpicIssues::CreateService, feature_catego
       context 'when user has permissions to link the issue' do
         let_it_be(:user) { guest }
 
+        context 'when the user is over the work item update limit' do
+          before do
+            allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+            allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+              .with(:work_item_update, scope: { user: user }, users_allowlist: []).and_return(true)
+          end
+
+          it 'does not link the issue' do
+            expect { assign_issue(references) }.to raise_error(RateLimitedService::RateLimitedError)
+          end
+
+          it 'links the issue when skip_work_item_update_limit is set' do
+            params = { issuable_references: references, skip_work_item_update_limit: true }
+
+            expect { described_class.new(epic, user, params).execute }.to change { EpicIssue.count }.by(1)
+          end
+        end
+
         context 'when the reference list is empty' do
           let(:references) { [] }
 
@@ -218,8 +236,16 @@ RSpec.describe WorkItems::LegacyEpics::EpicIssues::CreateService, feature_catego
               expect(created_link2).to have_attributes(epic: epic)
             end
 
-            it 'places each issue at the start',
-              quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/18786' do
+            it 'places each issue at the start' do
+              execute
+
+              expect(created_link2.relative_position).to be < created_link1.relative_position
+            end
+
+            it 'places each issue at the start when the database returns them out of id order' do
+              # The update moves the row of issue after issue2 in the table
+              WorkItem.id_in(issue.id).update_all(title: 'Moved')
+
               execute
 
               expect(created_link2.relative_position).to be < created_link1.relative_position
@@ -294,7 +320,7 @@ RSpec.describe WorkItems::LegacyEpics::EpicIssues::CreateService, feature_catego
 
             it 'returns validation error' do
               error_message = "#{incident.to_reference} cannot be added: " \
-                "it's not allowed to add this type of parent item"
+                "Epic items cannot have Incident items as children"
 
               expect(execute[:status]).to eq(:error)
               expect(execute[:http_status]).to eq(422)
@@ -389,7 +415,7 @@ RSpec.describe WorkItems::LegacyEpics::EpicIssues::CreateService, feature_catego
           note = Note.find_by(system: true, noteable_type: expected_noteable_type, noteable_id: epic.work_item.id)
 
           expect(note.note).to eq(
-            "moved child issue #{issue.to_reference(epic.group)} " \
+            "moved child Issue #{issue.to_reference(epic.group)} " \
               "to #{another_epic.work_item.to_reference(issue.project)}"
           )
           expect(note.system_note_metadata.action).to eq('moved')

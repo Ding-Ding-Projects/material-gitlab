@@ -383,4 +383,27 @@ RSpec.describe WorkItems::LegacyEpics::UpdateService, feature_category: :team_pl
       end
     end
   end
+
+  describe 'rate limiting', :freeze_time, :clean_gitlab_redis_rate_limiting do
+    let(:params) { { title: 'updated epic title' } }
+
+    before do
+      stub_application_setting(work_item_update_limit: 1)
+      described_class.new(group: group, current_user: user, params: { title: 'first title' }).execute(epic)
+    end
+
+    it 'counts the update against the work item update limit' do
+      expect { execute }.to raise_error(RateLimitedService::RateLimitedError)
+      expect(epic.reload.title).to eq('first title')
+    end
+
+    describe '#execute_without_rate_limiting' do
+      it 'does not count the update' do
+        updated_epic = described_class.new(group: group, current_user: user, params: params)
+          .execute_without_rate_limiting(epic)
+
+        expect(updated_epic.title).to eq('updated epic title')
+      end
+    end
+  end
 end

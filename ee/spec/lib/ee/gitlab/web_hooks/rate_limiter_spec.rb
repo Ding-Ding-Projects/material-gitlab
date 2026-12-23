@@ -88,6 +88,71 @@ RSpec.describe Gitlab::WebHooks::RateLimiter, :saas, :clean_gitlab_redis_rate_li
       end
     end
 
+    context 'with a system hook in a non-default organization' do
+      let_it_be(:organization) { create(:organization) }
+      let_it_be_with_reload(:hook) { create(:system_hook, organization: organization) }
+
+      before_all do
+        create(:plan_limits, :free_plan, web_hook_calls_low: 1, web_hook_calls_mid: 2, web_hook_calls: 3)
+        create(:plan_limits, :default_plan, web_hook_calls_low: 4, web_hook_calls_mid: 5, web_hook_calls: 6)
+      end
+
+      it 'uses the free plan web_hook_calls limit without seat-based stepping' do
+        expect(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .exactly(4).times
+          .with(:organization_web_hook_calls, scope: { organization: organization }, threshold: 3)
+          .and_call_original
+
+        3.times { expect(rate_limit!).to be(false) }
+
+        expect(rate_limit!).to be(true)
+      end
+
+      context 'when not on GitLab.com' do
+        before do
+          stub_saas_features(gitlab_com_subscriptions: false)
+        end
+
+        it 'uses the default plan web_hook_calls limit' do
+          expect(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+            .exactly(7).times
+            .with(:organization_web_hook_calls, scope: { organization: organization }, threshold: 6)
+            .and_call_original
+
+          6.times { expect(rate_limit!).to be(false) }
+
+          expect(rate_limit!).to be(true)
+        end
+      end
+    end
+
+    context 'when Organization billing applies to the hook namespace' do
+      let_it_be(:billed_organization) { create(:organization) }
+      let_it_be_with_refind(:nominated_group) { create(:group, organization: billed_organization) }
+      let_it_be_with_refind(:billed_group) do
+        create(:group_with_plan, plan: :premium_plan, organization: billed_organization)
+      end
+
+      let_it_be_with_reload(:hook) { create(:group_hook, group: billed_group) }
+
+      before do
+        stub_feature_flags(organization_billing: billed_organization)
+        create(:organization_gitlab_subscription, organization: billed_organization,
+          gitlab_subscription: create(:gitlab_subscription, :premium, namespace: nominated_group, seats: 400))
+      end
+
+      it 'steps the limit on the Organization subscription seats' do
+        expect(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .exactly(4).times
+          .with(:web_hook_calls, scope: { namespace: billed_group }, threshold: 3)
+          .and_call_original
+
+        3.times { expect(rate_limit!).to be(false) }
+
+        expect(rate_limit!).to be(true)
+      end
+    end
+
     describe 'integration-style test of limits' do
       using RSpec::Parameterized::TableSyntax
 
@@ -150,7 +215,7 @@ RSpec.describe Gitlab::WebHooks::RateLimiter, :saas, :clean_gitlab_redis_rate_li
             .exactly(limit + 1).times
             .with(
               rate_limit_name,
-              scope: [root_namespace],
+              scope: { namespace: root_namespace },
               threshold: limit
             ).and_call_original
 

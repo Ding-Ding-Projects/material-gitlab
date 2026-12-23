@@ -14,9 +14,7 @@ module Security
 
     def execute
       scanned_resources = ::Security::ScannedResourcesService.new(@pipeline, @report_types).execute
-      scanned_resources.transform_values do |scanned_resources|
-        scanned_resources.length
-      end
+      scanned_resources.transform_values(&:length)
     end
   end
 end

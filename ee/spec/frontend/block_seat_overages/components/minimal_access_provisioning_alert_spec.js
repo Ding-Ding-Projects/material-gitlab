@@ -1,11 +1,11 @@
 import { GlAlert, GlSprintf } from '@gitlab/ui';
 import MockAdapter from 'axios-mock-adapter';
 import { nextTick } from 'vue';
+import { HTTP_STATUS_OK, HTTP_STATUS_UNAUTHORIZED } from '@gitlab/frontend-utils';
 import MinimalAccessProvisioningAlert from 'ee/block_seat_overages/components/minimal_access_provisioning_alert.vue';
 import { stubComponent } from 'helpers/stub_component';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK, HTTP_STATUS_UNAUTHORIZED } from '~/lib/utils/http_status';
 import waitForPromises from 'helpers/wait_for_promises';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 
@@ -50,34 +50,50 @@ describe('MinimalAccessProvisioningAlert', () => {
   });
 
   describe('title', () => {
-    it('uses the plural form when more than one user is affected', () => {
-      createComponent({ affectedUsersCount: 3 });
+    describe('when more than one user is affected', () => {
+      beforeEach(() => {
+        createComponent({ affectedUsersCount: 3 });
+      });
 
-      expect(findAlert().props('title')).toBe('3 users assigned the Minimal Access role');
+      it('uses the plural form', () => {
+        expect(findAlert().props('title')).toBe('3 users assigned the Minimal Access role');
+      });
     });
 
-    it('uses the singular form when one user is affected', () => {
-      createComponent({ affectedUsersCount: 1 });
+    describe('when one user is affected', () => {
+      beforeEach(() => {
+        createComponent({ affectedUsersCount: 1 });
+      });
 
-      expect(findAlert().props('title')).toBe('1 user assigned the Minimal Access role');
+      it('uses the singular form', () => {
+        expect(findAlert().props('title')).toBe('1 user assigned the Minimal Access role');
+      });
     });
   });
 
   describe('body text', () => {
-    it('uses the plural form when more than one user is affected', () => {
-      createComponent({ affectedUsersCount: 3 });
+    describe('when more than one user is affected', () => {
+      beforeEach(() => {
+        createComponent({ affectedUsersCount: 3 });
+      });
 
-      expect(findSprintf().props('message')).toContain(
-        '%{count} users provisioned through LDAP or SAML/SCIM have been assigned the Minimal Access role',
-      );
+      it('uses the plural form', () => {
+        expect(findSprintf().props('message')).toContain(
+          '%{count} users provisioned through LDAP or SAML/SCIM have been assigned the Minimal Access role',
+        );
+      });
     });
 
-    it('uses the singular form when one user is affected', () => {
-      createComponent({ affectedUsersCount: 1 });
+    describe('when one user is affected', () => {
+      beforeEach(() => {
+        createComponent({ affectedUsersCount: 1 });
+      });
 
-      expect(findSprintf().props('message')).toContain(
-        '%{count} user provisioned through LDAP or SAML/SCIM has been assigned the Minimal Access role',
-      );
+      it('uses the singular form', () => {
+        expect(findSprintf().props('message')).toContain(
+          '%{count} user provisioned through LDAP or SAML/SCIM has been assigned the Minimal Access role',
+        );
+      });
     });
   });
 
@@ -126,15 +142,18 @@ describe('MinimalAccessProvisioningAlert', () => {
       expect(mockAxios.history.post[0].url).toBe(defaultProps.dismissPath);
     });
 
-    it('reports the error to Sentry when the dismiss request fails', async () => {
-      jest.spyOn(Sentry, 'captureException').mockImplementation();
-      mockAxios.onPost(defaultProps.dismissPath).reply(HTTP_STATUS_UNAUTHORIZED);
-      createComponent();
+    describe('when the dismiss request fails', () => {
+      beforeEach(async () => {
+        jest.spyOn(Sentry, 'captureException').mockImplementation();
+        mockAxios.onPost(defaultProps.dismissPath).reply(HTTP_STATUS_UNAUTHORIZED);
+        createComponent();
+        findAlert().vm.$emit('dismiss');
+        await waitForPromises();
+      });
 
-      findAlert().vm.$emit('dismiss');
-      await waitForPromises();
-
-      expect(Sentry.captureException).toHaveBeenCalled();
+      it('reports the error to Sentry', () => {
+        expect(Sentry.captureException).toHaveBeenCalled();
+      });
     });
   });
 });

@@ -5,7 +5,7 @@ module Resolvers
     class ScannersResolver < VulnerabilitiesBaseResolver
       type Types::VulnerabilityScannerType, null: true
 
-      def resolve(**args)
+      def resolve(**_args)
         return ::Vulnerabilities::Scanner.none unless vulnerable
 
         vulnerable

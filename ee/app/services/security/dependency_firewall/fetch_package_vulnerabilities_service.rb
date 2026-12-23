@@ -30,8 +30,7 @@ module Security
       attr_reader :name, :purl_type, :version
 
       def affected_packages
-        component = Hashie::Mash.new(name: name, purl_type: purl_type)
-        ::PackageMetadata::AffectedPackage.for_occurrences([component]).with_advisory
+        ::PackageMetadata::API.affected_packages_for_package(name: name, purl_type: purl_type) # rubocop:disable Gitlab/PackageMetadataBoundary -- Reviewed PMDB reader, through PackageMetadata::API
       end
 
       def version_matches?(affected_package)

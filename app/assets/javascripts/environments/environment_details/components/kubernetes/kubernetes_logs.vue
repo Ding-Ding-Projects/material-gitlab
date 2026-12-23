@@ -7,7 +7,7 @@ import abortK8sPodLogsStream from '~/environments/graphql/mutations/abort_pod_lo
 import { createK8sAccessConfiguration } from '~/environments/helpers/k8s_integration_helper';
 import LogsViewer from '~/vue_shared/components/logs_viewer/logs_viewer.vue';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
-import { s__, __ } from '~/locale';
+import { s__ } from '~/locale';
 import { fetchPolicies } from '~/lib/graphql';
 
 export default {
@@ -114,29 +114,29 @@ export default {
     },
     emptyStateTitle() {
       return this.containerName
-        ? this.$options.i18n.emptyStateTitleForContainer
-        : this.$options.i18n.emptyStateTitleForPod;
+        ? s__('KubernetesLogs|No logs available for container %{containerName} of pod %{podName}')
+        : s__('KubernetesLogs|No logs available for pod %{podName}');
     },
     headerData() {
       const data = [
         {
           icon: 'kubernetes-agent',
-          label: this.$options.i18n.agent,
+          label: s__('KubernetesLogs|Agent ID'),
           value: this.gitlabAgentId,
         },
-        { icon: 'namespace', label: this.$options.i18n.namespace, value: this.namespace },
-        { icon: 'pod', label: this.$options.i18n.pod, value: this.podName },
+        { icon: 'namespace', label: s__('KubernetesLogs|Namespace'), value: this.namespace },
+        { icon: 'pod', label: s__('KubernetesLogs|Pod'), value: this.podName },
       ];
       const containerData = {
         icon: 'container-image',
-        label: this.$options.i18n.container,
+        label: s__('KubernetesLogs|Container'),
         value: this.containerName,
       };
       if (this.containerName) data.push(containerData);
       return data;
     },
   },
-  beforeDestroy() {
+  beforeUnmount() {
     this.$apollo.mutate({
       mutation: abortK8sPodLogsStream,
       variables: {
@@ -147,24 +147,13 @@ export default {
       },
     });
   },
-  i18n: {
-    emptyStateTitleForPod: s__('KubernetesLogs|No logs available for pod %{podName}'),
-    emptyStateTitleForContainer: s__(
-      'KubernetesLogs|No logs available for container %{containerName} of pod %{podName}',
-    ),
-    agent: s__('KubernetesLogs|Agent ID'),
-    pod: s__('KubernetesLogs|Pod'),
-    container: s__('KubernetesLogs|Container'),
-    namespace: s__('KubernetesLogs|Namespace'),
-    error: __('Error'),
-  },
   EmptyStateSvg,
 };
 </script>
 <template>
   <div>
     <gl-alert v-if="error" variant="danger" :dismissible="false"
-      >{{ $options.i18n.error }}: {{ error }}</gl-alert
+      >{{ __('Error') }}: {{ error }}</gl-alert
     >
     <gl-loading-icon v-if="isLoading" />
 

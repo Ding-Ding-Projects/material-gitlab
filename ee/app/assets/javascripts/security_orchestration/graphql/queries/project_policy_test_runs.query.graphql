@@ -7,10 +7,10 @@ query projectPolicyTestRuns($fullPath: ID!, $first: Int = 10) {
       nodes {
         id
         name
-        linkedProjectsCount @gl_introduced(version: "19.1.0")
+        linkedProjectsCount
         policyAttributes {
           ... on PipelineExecutionScheduledPolicyAttributesType {
-            scheduleTimeWindowSeconds @gl_introduced(version: "19.1.0")
+            scheduleTimeWindowSeconds
           }
         }
         testRuns(first: $first) {

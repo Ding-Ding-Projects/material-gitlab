@@ -60,32 +60,40 @@ describe('OptimizedScanSelector', () => {
       expect(secretDetectionCheckbox.attributes('checked')).toBe(undefined);
     });
 
-    it('disables unselected checkboxes when disabled prop is true', () => {
-      createComponent({
-        actions: [createOptimizedScanAction(REPORT_TYPE_SAST)],
-        disabled: true,
+    describe('when disabled prop is true', () => {
+      beforeEach(() => {
+        createComponent({
+          actions: [createOptimizedScanAction(REPORT_TYPE_SAST)],
+          disabled: true,
+        });
       });
 
-      const sastCheckbox = findCheckboxByScanner(REPORT_TYPE_SAST);
-      const secretDetectionCheckbox = findCheckboxByScanner(REPORT_TYPE_SECRET_DETECTION);
+      it('disables unselected checkboxes', () => {
+        const sastCheckbox = findCheckboxByScanner(REPORT_TYPE_SAST);
+        const secretDetectionCheckbox = findCheckboxByScanner(REPORT_TYPE_SECRET_DETECTION);
 
-      // Selected scanner should not be disabled
-      expect(sastCheckbox.attributes().disabled).toBe(undefined);
-      // Unselected scanner should be disabled
-      expect(secretDetectionCheckbox.attributes().disabled).toBe('true');
+        // Selected scanner should not be disabled
+        expect(sastCheckbox.attributes().disabled).toBe(undefined);
+        // Unselected scanner should be disabled
+        expect(secretDetectionCheckbox.attributes().disabled).toBe('true');
+      });
     });
 
-    it('does not disable any checkboxes when disabled prop is false', () => {
-      createComponent({
-        actions: [createOptimizedScanAction(REPORT_TYPE_SAST)],
-        disabled: false,
+    describe('when disabled prop is false', () => {
+      beforeEach(() => {
+        createComponent({
+          actions: [createOptimizedScanAction(REPORT_TYPE_SAST)],
+          disabled: false,
+        });
       });
 
-      const sastCheckbox = findCheckboxByScanner(REPORT_TYPE_SAST);
-      const secretDetectionCheckbox = findCheckboxByScanner(REPORT_TYPE_SECRET_DETECTION);
+      it('does not disable any checkboxes', () => {
+        const sastCheckbox = findCheckboxByScanner(REPORT_TYPE_SAST);
+        const secretDetectionCheckbox = findCheckboxByScanner(REPORT_TYPE_SECRET_DETECTION);
 
-      expect(sastCheckbox.attributes().disabled).toBe(undefined);
-      expect(secretDetectionCheckbox.attributes().disabled).toBe(undefined);
+        expect(sastCheckbox.attributes().disabled).toBe(undefined);
+        expect(secretDetectionCheckbox.attributes().disabled).toBe(undefined);
+      });
     });
     it('handles empty actions', () => {
       createComponent({ actions: [] });
@@ -97,26 +105,34 @@ describe('OptimizedScanSelector', () => {
   });
 
   describe('events', () => {
-    it('emits change event with correct payload when checkbox is checked', async () => {
-      createComponent();
-      const checkbox = findCheckboxByScanner(REPORT_TYPE_SAST);
+    describe('when checkbox is checked', () => {
+      beforeEach(async () => {
+        createComponent();
 
-      await checkbox.vm.$emit('change', true);
-
-      expect(wrapper.emitted().change).toHaveLength(1);
-      expect(wrapper.emitted().change[0]).toEqual([{ enabled: true, scanner: REPORT_TYPE_SAST }]);
-    });
-
-    it('emits change event with correct payload when checkbox is unchecked', async () => {
-      createComponent({
-        actions: [createOptimizedScanAction(REPORT_TYPE_SAST)],
+        await findCheckboxByScanner(REPORT_TYPE_SAST).vm.$emit('change', true);
       });
 
-      const checkbox = findCheckboxByScanner(REPORT_TYPE_SAST);
-      await checkbox.vm.$emit('change', false);
+      it('emits change event with correct payload', () => {
+        expect(wrapper.emitted().change).toHaveLength(1);
+        expect(wrapper.emitted().change[0]).toEqual([{ enabled: true, scanner: REPORT_TYPE_SAST }]);
+      });
+    });
 
-      expect(wrapper.emitted().change).toHaveLength(1);
-      expect(wrapper.emitted().change[0]).toEqual([{ enabled: false, scanner: REPORT_TYPE_SAST }]);
+    describe('when checkbox is unchecked', () => {
+      beforeEach(async () => {
+        createComponent({
+          actions: [createOptimizedScanAction(REPORT_TYPE_SAST)],
+        });
+
+        await findCheckboxByScanner(REPORT_TYPE_SAST).vm.$emit('change', false);
+      });
+
+      it('emits change event with correct payload', () => {
+        expect(wrapper.emitted().change).toHaveLength(1);
+        expect(wrapper.emitted().change[0]).toEqual([
+          { enabled: false, scanner: REPORT_TYPE_SAST },
+        ]);
+      });
     });
   });
 });

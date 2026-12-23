@@ -5,26 +5,31 @@ module Ai
     module GoalTemplates
       class Developer
         class Mention
-          TEMPLATE = <<~GOAL.strip
-            @%{triggered_by_username} is talking to you in a conversation on this %{resource_name}.
-
-            <gitlab_context>
+          # No wrapper tag or position words: it can reach the model before or after the message.
+          CLIENT_CONTEXT_TEMPLATE = <<~CONTEXT.strip
             %{source_context}
-            </gitlab_context>
+            Requesting user: @%{triggered_by_username}
 
-            <conversation>
-            %{user_input}
-            </conversation>
+            The earlier messages of the conversation provide context for the message you are answering.
+            Your final response is delivered automatically to this discussion. Include @%{triggered_by_username} in it to notify them. No tool call is needed to deliver your final response.
 
-            Read the conversation and do what's being asked. Use tools for the work — reading the MR, running commands, pushing commits, or writing elsewhere when the task asks.
+            Use the final response to answer questions and report investigation findings. A request made in this discussion does not by itself require posting a separate comment through a tool.
 
-            Reply to @%{triggered_by_username} in your response, not by posting a comment — your response reaches them automatically, so a comment would duplicate it.
+            Post a separate comment when the requester explicitly asks for one or when the requested work needs a discussion artifact separate from your answer. If you post a separate comment through a tool, use the final response to briefly confirm or summarize that work rather than repeat the comment.
+            If you open a merge request as part of the requested work, assign it to @%{triggered_by_username} unless instructed otherwise.%{workplan_section}%{earlier_messages_section}
+          CONTEXT
 
-            If you change code, verify it, and assign @%{triggered_by_username} to any merge request you open.
-          GOAL
+          # @note The goal is only the comment that mentioned Duo Developer, so the session page shows what the
+          #   person wrote.
+          def self.parts(resource:, user_input:, params:)
+            earlier = params[:earlier_messages]
+            # '' still gets the wrapper: RunService measures the template's overhead by rendering it.
+            section = earlier.nil? ? '' : "\n\n<conversation>\n#{earlier}\n</conversation>"
+            vars = vars(resource: resource, params: params).merge(earlier_messages_section: section)
+            # Without the note, the conversation's newest message is the rendered triggering comment.
+            goal = triggering_comment(resource, params) || params[:conversation]&.messages&.last || user_input
 
-          def self.template
-            TEMPLATE
+            { goal: goal, client_context: Developer.interpolate(CLIENT_CONTEXT_TEMPLATE, vars: vars) }
           end
 
           def self.vars(resource:, params:)
@@ -37,11 +42,32 @@ module Ai
             source_context = params[:source_context] || default_context
 
             {
-              resource_name: Developer.resource_display_name(resource),
               triggered_by_username: triggered_by_username,
-              source_context: source_context
+              source_context: source_context,
+              workplan_section: workplan_section(resource)
             }
           end
+
+          # @note An inlined workplan leaves less room for the conversation, which
+          #   RunService#resolve_goal shortens to fit.
+          def self.workplan_section(resource)
+            return '' unless resource.is_a?(::Issue)
+
+            ImplementWorkItem.workplan_section(
+              resource, Developer.resource_display_name(resource), only_to_implement: true
+            )
+          end
+
+          # @note Escaped like the conversation it used to be part of. A caller that renders repeatedly passes
+          #   the note as `triggering_note`, so it is read once.
+          def self.triggering_comment(resource, params)
+            note = params.fetch(:triggering_note) do
+              resource.notes.find_by_id(params[:note_id]) if params[:note_id]
+            end
+            CGI.escapeHTML(note.note) if note&.note.present?
+          end
+
+          private_class_method :workplan_section, :triggering_comment
         end
       end
     end

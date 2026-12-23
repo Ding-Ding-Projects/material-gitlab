@@ -4,11 +4,11 @@ import { nextTick } from 'vue';
 import { GlDisclosureDropdown, GlTooltip } from '@gitlab/ui';
 import { createMockDirective, getBinding } from 'helpers/vue_mock_directive';
 import { PanelBreakpointInstance } from '~/panel_breakpoint_instance';
-import DisclosureHierarchy from '~/work_items/components/work_item_ancestors//disclosure_hierarchy.vue';
+import DisclosureHierarchy from '~/work_items/components/work_item_ancestors/disclosure_hierarchy.vue';
 import DisclosureHierarchyItem from '~/work_items/components/work_item_ancestors/disclosure_hierarchy_item.vue';
 import { mockDisclosureHierarchyItems } from './mock_data';
 
-describe('DisclosurePath', () => {
+describe('DisclosureHierarchy', () => {
   let wrapper;
 
   const createComponent = (props = {}, options = {}) => {
@@ -124,7 +124,7 @@ describe('DisclosurePath', () => {
         expect(wrapper.find('.disclosure-hierarchy-button').exists()).toBe(false);
       });
 
-      it('does not render the tooltip when the ellipsis button is absent', () => {
+      it('does not render the tooltip as the ellipsis button is absent', () => {
         expect(findTooltip().exists()).toBe(false);
       });
     });

@@ -4,11 +4,14 @@ class NamespaceSetting < ApplicationRecord
   include CascadingNamespaceSettingAttribute
   include Sanitizable
   include ChronicDurationAttribute
-  include EachBatch
   include SafelyChangeColumnDefault
   include NullifyIfBlank
 
   columns_changing_default :require_dpop_for_manage_api_endpoints
+
+  attribute :mcp_server_enabled, default: true
+
+  MAX_AI_CUSTOM_INSTRUCTIONS_LENGTH = 2_000
 
   ignore_column :token_expiry_notify_inherited, remove_with: '17.9', remove_after: '2025-01-11'
   enum :pipeline_variables_default_role, ProjectCiCdSetting::PIPELINE_VARIABLES_OVERRIDE_ROLES, prefix: true
@@ -48,7 +51,11 @@ class NamespaceSetting < ApplicationRecord
       )
     ) THEN true
     ELSE #{table_name}.archived
-    END AS archived
+    END AS archived,
+    EXISTS (
+      SELECT 1 FROM group_deletion_schedules gds
+      WHERE gds.group_id = ANY(namespaces.traversal_ids)
+    ) AS self_or_ancestors_deletion_scheduled
     SQL
       .joins(:namespace)
   }
@@ -61,6 +68,7 @@ class NamespaceSetting < ApplicationRecord
 
   attribute :default_branch_protection_defaults, default: -> { {} }
 
+  validates :ai_custom_instructions, length: { maximum: MAX_AI_CUSTOM_INSTRUCTIONS_LENGTH }, allow_blank: true
   validates :enabled_git_access_protocol, inclusion: { in: enabled_git_access_protocols.keys }
   validates :default_branch_protection_defaults, json_schema: { filename: 'default_branch_protection_defaults' }
   validates :default_branch_protection_defaults, bytesize: { maximum: -> { DEFAULT_BRANCH_PROTECTIONS_DEFAULT_MAX_SIZE } }
@@ -127,6 +135,7 @@ class NamespaceSetting < ApplicationRecord
     lock_require_sha_for_merge
     enforce_granular_tokens
     granular_tokens_enforced_after
+    ai_custom_instructions
   ].freeze
 
   # matches the size set in the database constraint
@@ -157,6 +166,14 @@ class NamespaceSetting < ApplicationRecord
       .pluck(:namespace_id)
   end
 
+  # Only selected by .with_ancestors_inherited_settings. Returns nil otherwise so callers
+  # can fall back to querying instead of mistaking a missing column for "not scheduled".
+  def self_or_ancestors_deletion_scheduled
+    return unless has_attribute?(:self_or_ancestors_deletion_scheduled)
+
+    self[:self_or_ancestors_deletion_scheduled]
+  end
+
   def prevent_sharing_groups_outside_hierarchy
     return super if namespace.root?
 
@@ -176,6 +193,16 @@ class NamespaceSetting < ApplicationRecord
     return emails_enabled unless namespace.has_parent?
 
     all_ancestors_have_emails_enabled?
+  end
+
+  def highest_ancestor_with_emails_disabled
+    ancestor_ids = namespace.self_and_ancestor_ids(hierarchy_order: :desc)
+
+    disabled_ids = self.class.where(namespace_id: ancestor_ids, emails_enabled: false)
+      .limit(ancestor_ids.size).pluck(:namespace_id)
+    highest_id = ancestor_ids.find { |id| disabled_ids.include?(id) }
+
+    Namespace.find_by(id: highest_id) if highest_id
   end
 
   # Where this function is used, a returned "nil" is considered a truthy value
@@ -240,8 +267,6 @@ class NamespaceSetting < ApplicationRecord
   end
 
   def granular_tokens_enforced?
-    return false unless Feature.enabled?(:granular_personal_access_tokens_enforcement_saas, namespace.root_ancestor)
-
     enforce_granular_tokens? && granular_tokens_enforced_after <= Date.current
   end
 

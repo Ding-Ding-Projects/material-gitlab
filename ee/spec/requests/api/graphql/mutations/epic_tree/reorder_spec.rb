@@ -69,8 +69,11 @@ RSpec.describe 'Updating an epic tree', feature_category: :portfolio_management 
       end
 
       context 'when user cannot reorder issue' do
-        before do
+        before_all do
           group.add_guest(current_user)
+        end
+
+        before do
           variables[:moved][:id] = GitlabSchema.id_from_object(epic_issue3).to_s
           variables[:moved][:adjacent_reference_id] = GitlabSchema.id_from_object(epic_issue1).to_s
         end
@@ -85,8 +88,11 @@ RSpec.describe 'Updating an epic tree', feature_category: :portfolio_management 
       end
 
       context 'when user cannot reorder adjacent reference' do
-        before do
+        before_all do
           group.add_guest(current_user)
+        end
+
+        before do
           variables[:moved][:id] = GitlabSchema.id_from_object(epic_issue2).to_s
           variables[:moved][:adjacent_reference_id] = GitlabSchema.id_from_object(epic_issue3).to_s
         end
@@ -103,7 +109,7 @@ RSpec.describe 'Updating an epic tree', feature_category: :portfolio_management 
 
     context 'when the user has permission' do
       context 'when moving an epic' do
-        before do
+        before_all do
           group.add_guest(current_user)
         end
 
@@ -118,6 +124,12 @@ RSpec.describe 'Updating an epic tree', feature_category: :portfolio_management 
             post_graphql_mutation(mutation, current_user: current_user)
 
             expect(mutation_response['array']).to be_nil
+          end
+
+          it_behaves_like 'authorizing granular token permissions for GraphQL', :update_epic_link do
+            let(:user) { current_user }
+            let(:boundary_object) { group }
+            let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
           end
 
           context 'when a new_parent_id is provided' do
@@ -168,7 +180,7 @@ RSpec.describe 'Updating an epic tree', feature_category: :portfolio_management 
         context 'when moving an epic fails due to the parents of the relative position object and the moving object mismatching' do
           let(:epic2) { create(:epic, relative_position: 20, group: private_group) }
 
-          before do
+          before_all do
             private_group.add_guest(current_user)
           end
 
@@ -201,8 +213,11 @@ RSpec.describe 'Updating an epic tree', feature_category: :portfolio_management 
       end
 
       context 'when moving an issue' do
-        before do
+        before_all do
           group.add_guest(current_user)
+        end
+
+        before do
           variables[:moved][:id] = GitlabSchema.id_from_object(epic_issue2).to_s
           variables[:moved][:adjacent_reference_id] = GitlabSchema.id_from_object(epic_issue1).to_s
         end
@@ -217,6 +232,12 @@ RSpec.describe 'Updating an epic tree', feature_category: :portfolio_management 
           post_graphql_mutation(mutation, current_user: current_user)
 
           expect(mutation_response['array']).to be_nil
+        end
+
+        it_behaves_like 'authorizing granular token permissions for GraphQL', :update_epic_link do
+          let(:user) { current_user }
+          let(:boundary_object) { group }
+          let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
         end
 
         context 'when a new_parent_id is provided' do
@@ -250,9 +271,12 @@ RSpec.describe 'Updating an epic tree', feature_category: :portfolio_management 
         let_it_be(:private_epic) { create(:epic, group: private_group) }
         let_it_be(:private_epic_issue) { create(:epic_issue, epic: private_epic, issue: private_issue, relative_position: 20) }
 
-        before do
+        before_all do
           group.add_guest(current_user)
           private_group.add_guest(current_user)
+        end
+
+        before do
           variables[:moved][:id] = GitlabSchema.id_from_object(private_epic_issue).to_s
           variables[:moved][:adjacent_reference_id] = GitlabSchema.id_from_object(epic_issue1).to_s
         end
@@ -263,6 +287,40 @@ RSpec.describe 'Updating an epic tree', feature_category: :portfolio_management 
           post_graphql_mutation(mutation, current_user: current_user)
 
           expect(mutation_response['errors']).to eq(["The sibling object's parent must match the current parent epic."])
+        end
+      end
+    end
+
+    context 'with the work item hierarchy reorder rate limit' do
+      before_all do
+        group.add_guest(current_user)
+      end
+
+      it_behaves_like 'rate limited endpoint', rate_limit_key: :work_item_hierarchy_reorder, graphql: true do
+        let_it_be(:other_guest) { create(:user, guest_of: group) }
+
+        def request
+          post_graphql_mutation(mutation, current_user: current_user)
+        end
+
+        def request_with_second_scope
+          post_graphql_mutation(mutation, current_user: other_guest)
+        end
+      end
+
+      context 'when the work_item_hierarchy_reorder_rate_limit feature flag is disabled' do
+        before do
+          stub_feature_flags(work_item_hierarchy_reorder_rate_limit: false)
+        end
+
+        it 'does not check the rate limit' do
+          allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+          expect(::Gitlab::ApplicationRateLimiter).not_to receive(:throttled?)
+            .with(:work_item_hierarchy_reorder, any_args)
+
+          post_graphql_mutation(mutation, current_user: current_user)
+
+          expect(mutation_response['errors']).to be_empty
         end
       end
     end

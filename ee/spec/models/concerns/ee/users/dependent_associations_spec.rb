@@ -30,7 +30,6 @@ RSpec.describe EE::Users::DependentAssociations, feature_category: :user_managem
         duo_workflows_workflows: { class_name: 'Ai::DuoWorkflows::Workflow' },
         lists: {},
         merge_requests_approval_rules_approver_users: { class_name: 'MergeRequests::ApprovalRulesApproverUser' },
-        targeted_message_dismissals: {},
         boards_epic_list_user_preferences: { class_name: 'Boards::EpicListUserPreference' },
         security_orchestration_policy_rule_schedules: { class_name: 'Security::OrchestrationPolicyRuleSchedule' }
       }
@@ -115,13 +114,6 @@ RSpec.describe EE::Users::DependentAssociations, feature_category: :user_managem
 
         expect { user.destroy! }.to change { Ai::UserMetrics.count }.by(-1)
         expect { metrics.reload }.to raise_error(ActiveRecord::RecordNotFound)
-      end
-
-      it 'destroys targeted_message_dismissals when user is destroyed' do
-        dismissal = create(:targeted_message_dismissal, user: user)
-
-        expect { user.destroy! }.to change { Notifications::TargetedMessageDismissal.count }.by(-1)
-        expect { dismissal.reload }.to raise_error(ActiveRecord::RecordNotFound)
       end
     end
   end

@@ -79,6 +79,202 @@ RSpec.describe Banzai::Filter::SanitizationFilter, feature_category: :markdown d
       expect(doc.at_css('div')['style']).to be_nil
     end
 
+    describe 'table column widths' do
+      it 'allows `ch` `width` in `style` attribute on `col` elements' do
+        html = <<~HTML
+          <table>
+            <colgroup><col style="width:30ch"><col style="width: 4ch;"></colgroup>
+            <tr><td>a</td><td>b</td></tr>
+          </table>
+        HTML
+
+        doc = filter(html)
+
+        expect(doc.css('table > colgroup > col').pluck('style')).to eq(['width: 30ch', 'width: 4ch'])
+      end
+
+      it 'allows `col` elements without a `style` attribute' do
+        html = <<~HTML
+          <table>
+            <colgroup><col><col></colgroup>
+            <tr><td>a</td><td>b</td></tr>
+          </table>
+        HTML
+
+        doc = filter(html)
+
+        expect(doc.css('table > colgroup > col').map { |col| col.key?('style') }).to eq([false, false])
+      end
+
+      where(:style) do
+        [
+          'width: 30px',
+          'width: 30%',
+          'width: 1.5ch',
+          'width: 10000ch',
+          'width: 30ch; color: red',
+          'color: red; width: 30ch',
+          'width: calc(30ch)',
+          'text-align: center'
+        ]
+      end
+
+      with_them do
+        it 'disallows other `style` values on `col` elements' do
+          input = Nokogiri::HTML5.fragment('<table><colgroup><col></colgroup><tr><td>a</td></tr></table>')
+          input.at_css('col')['style'] = style
+
+          doc = filter(input)
+
+          expect(doc.at_css('col')).to be_present
+          expect(doc.at_css('col')['style']).to be_nil
+        end
+      end
+
+      it 'disallows `width` property in `style` attribute on table cells' do
+        html = <<~HTML
+          <table>
+            <tr><th style="width: 30ch">Head</th></tr>
+            <tr><td style="width: 30ch">Body</td></tr>
+          </table>
+        HTML
+
+        doc = filter(html)
+
+        expect(doc.at_css('th')['style']).to be_nil
+        expect(doc.at_css('td')['style']).to be_nil
+      end
+    end
+
+    describe 'image and figure dimensions and styling', :aggregate_failures do
+      it 'strips dimension styles by default when allow_image_dimensions is not enabled' do
+        html = <<~HTML
+          <img src="example.jpg" style="width: 50%; height: 9999px;">
+          <figure style="width: 50%;"></figure>
+          <div class="figure" style="height: 9999em;"></div>
+        HTML
+        doc = filter(html)
+
+        expect(doc.at_css('img')['style']).to be_nil
+        expect(doc.at_css('figure')['style']).to be_nil
+        expect(doc.at_css('div')['style']).to be_nil
+        expect(doc.at_css('div')['class']).to be_nil
+      end
+
+      context 'when allow_image_dimensions is enabled' do
+        let(:context) { { allow_image_dimensions: true } }
+
+        it 'allows width and height styles on img without setting html dimension attributes' do
+          html = '<img src="example.jpg" style="width: 50%; height: 200px;">'
+          doc = filter(html, context)
+          img = doc.at_css('img')
+
+          expect(img['style']).to eq 'width: 50%; height: 200px'
+          expect(img['width']).to be_nil
+          expect(img['height']).to be_nil
+        end
+
+        it 'allows ex units and leading-dot decimal dimensions' do
+          html = '<img src="example.jpg" style="width: 20ex; height: .5in;">'
+          doc = filter(html, context)
+
+          expect(doc.at_css('img')['style']).to eq 'width: 20ex; height: .5in'
+        end
+
+        it 'allows width and height style on figure and div.figure' do
+          html = <<~HTML
+            <figure style="width: 50%;">
+              <img src="example.jpg">
+              <figcaption>Caption</figcaption>
+            </figure>
+            <div class="figure" style="width: 400px;">
+              <img src="example.jpg">
+              <p class="caption">Caption</p>
+            </div>
+          HTML
+          doc = filter(html, context)
+
+          expect(doc.at_css('figure')['style']).to eq 'width: 50%'
+          expect(doc.at_css('div.figure')['style']).to eq 'width: 400px'
+        end
+
+        it 'disallows unsafe style properties and values on img, figure, and div.figure #security' do
+          html = <<~HTML
+            <img src="example.jpg" style="position: fixed; width: 50%; background: red;">
+            <figure style="z-index: 999; width: 50%;"></figure>
+            <div class="figure" style="position: absolute; height: 100px;"></div>
+            <img src="abuse.jpg" style="width: expression(alert(1)); height: 50% !important; width: calc(100% - 10px); width: -10px;">
+          HTML
+          doc = filter(html, context)
+
+          expect(doc.at_css('img[src="example.jpg"]')['style']).to eq 'width: 50%'
+          expect(doc.at_css('figure')['style']).to eq 'width: 50%'
+          expect(doc.at_css('div.figure')['style']).to eq 'height: 100px'
+          expect(doc.at_css('img[src="abuse.jpg"]')['style']).to be_nil
+        end
+
+        it 'disallows style attribute on div without figure class' do
+          html = '<div style="width: 50%;">Not a figure</div>'
+          doc = filter(html, context)
+
+          expect(doc.at_css('div')['style']).to be_nil
+        end
+
+        it 'disallows style attribute on div with figure and unsafe classes' do
+          html = '<div class="figure other-class" style="width: 50%;">Invalid figure</div>'
+          doc = filter(html, context)
+
+          expect(doc.at_css('div')['style']).to be_nil
+          expect(doc.at_css('div')['class']).to be_nil
+        end
+
+        it 'disallows style attribute on figure with unsafe classes' do
+          html = '<figure class="other-class" style="width: 50%;">Invalid figure</figure>'
+          doc = filter(html, context)
+
+          expect(doc.at_css('figure')['style']).to be_nil
+          expect(doc.at_css('figure')['class']).to be_nil
+        end
+
+        it 'removes style attribute when only unsafe style properties are present' do
+          html = '<img src="example.jpg" style="color: red; position: fixed;">'
+          doc = filter(html, context)
+
+          expect(doc.at_css('img')['style']).to be_nil
+        end
+
+        it 'strips max-width and max-height styles while preserving valid width units' do
+          html = '<img src="example.jpg" style="max-width: 9999px; max-height: 9999px; width: 10em;">'
+          doc = filter(html, context)
+          img = doc.at_css('img')
+
+          expect(img['style']).to eq 'width: 10em'
+          expect(img['style']).not_to include('max-')
+        end
+
+        it 'preserves text-align style on th and td elements' do
+          html = '<table><tr><th style="text-align: center">H</th><td style="text-align: right">D</td></tr></table>'
+          doc = filter(html, context)
+
+          expect(doc.at_css('th')['style']).to eq 'text-align: center'
+          expect(doc.at_css('td')['style']).to eq 'text-align: right'
+        end
+
+        it 'allows style attribute on figure and div with allowed alignment classes' do
+          html = <<~HTML
+            <figure class="align-center" style="width: 50%;">Figure</figure>
+            <div class="figure align-right" style="width: 400px;">Div</div>
+          HTML
+          doc = filter(html, context)
+
+          expect(doc.at_css('figure')['style']).to eq 'width: 50%'
+          expect(doc.at_css('figure')['class']).to eq 'align-center'
+          expect(doc.at_css('div')['style']).to eq 'width: 400px'
+          expect(doc.at_css('div')['class']).to eq 'figure align-right'
+        end
+      end
+    end
+
     it 'allows `span` elements' do
       exp = act = %q(<span>Hello</span>)
       expect(filter(act).to_html).to eq exp
@@ -232,6 +428,24 @@ RSpec.describe Banzai::Filter::SanitizationFilter, feature_category: :markdown d
       end
     end
 
+    describe 'description term anchors' do
+      def filtered_dt(id)
+        fragment = Nokogiri::HTML::DocumentFragment.new(Nokogiri::HTML::Document.new)
+        dl = fragment.document.create_element('dl')
+        dl.add_child(fragment.document.create_element('dt', 'Term', id: id))
+        fragment.add_child(dl)
+        filter(fragment).at_css('dt')
+      end
+
+      it 'keeps user-content ids' do
+        expect(filtered_dt('user-content-term')['id']).to eq('user-content-term')
+      end
+
+      it 'removes other ids' do
+        expect(filtered_dt('term').key?('id')).to be(false)
+      end
+    end
+
     describe 'remove_unsafe_classes' do
       # rubocop:disable Layout/LineLength -- keep table rows on one line
       where(:html, :sanitized) do
@@ -271,6 +485,10 @@ RSpec.describe Banzai::Filter::SanitizationFilter, feature_category: :markdown d
 
         %(<table><tr><th class="task-table-item"><input type="checkbox" class="task-list-item-checkbox"></th></tr></table>) | %(<table><tbody><tr><th class="task-table-item"><input type="checkbox" class="task-list-item-checkbox"></th></tr></tbody></table>)
         %(<table><tr><th class="other-class"><input type="checkbox" class="other-checkbox"></th></tr></table>) | %(<table><tbody><tr><th></th></tr></tbody></table>)
+
+        %q(<div class="figure"></div>) | %q(<div></div>)
+        %q(<figure class="figure"></figure>) | %q(<figure></figure>)
+        %q(<p class="caption"></p>) | %q(<p></p>)
       end
       # rubocop:enable Layout/LineLength
 
@@ -279,6 +497,120 @@ RSpec.describe Banzai::Filter::SanitizationFilter, feature_category: :markdown d
           act = filter(html)
 
           expect(act.to_html).to eq_html sanitized
+        end
+      end
+
+      context 'when allow_image_dimensions is enabled' do
+        where(:html, :sanitized) do
+          %q(<div class="figure"></div>) | %q(<div class="figure"></div>)
+          %q(<div class="align-center figure"></div>) | %q(<div class="align-center figure"></div>)
+          %q(<div class="figure other-class"></div>) | %q(<div></div>)
+          %q(<div class=""></div>) | %q(<div></div>)
+
+          %q(<figure class="figure"></figure>) | %q(<figure class="figure"></figure>)
+          %q(<figure class="align-center"></figure>) | %q(<figure class="align-center"></figure>)
+          %q(<figure class="other-class"></figure>) | %q(<figure></figure>)
+          %q(<figure class=""></figure>) | %q(<figure></figure>)
+
+          %q(<p class="caption"></p>) | %q(<p class="caption"></p>)
+          %q(<p class="caption other-class"></p>) | %q(<p></p>)
+          %q(<p class=""></p>) | %q(<p></p>)
+        end
+
+        with_them do
+          it 'preserves allowed RST figure and caption classes' do
+            act = filter(html, allow_image_dimensions: true)
+
+            expect(act.to_html).to eq_html sanitized
+          end
+        end
+      end
+    end
+
+    describe 'image attributes' do
+      def filtered(name, context = {}, **html_attributes)
+        fragment = Nokogiri::HTML::DocumentFragment.new(Nokogiri::HTML::Document.new)
+        fragment.add_child(fragment.document.create_element(name, **html_attributes))
+        filter(fragment, context).at_css(name)
+      end
+
+      def filtered_img(context = {}, **html_attributes)
+        filtered('img', context, src: 'example.jpg', **html_attributes)
+      end
+
+      describe 'classes' do
+        context 'when a float class is given' do
+          where(:classes, :normalized) do
+            'float-right'                  | %w[glfm-float-right]
+            'float-left'                   | %w[glfm-float-left]
+            'float-none'                   | %w[glfm-float-none]
+            'glfm-float-right'             | %w[glfm-float-right]
+            'glfm-float-left'              | %w[glfm-float-left]
+            'glfm-float-none'              | %w[glfm-float-none]
+            'other-class float-right'      | %w[glfm-float-right]
+            'float-right glfm-float-right' | %w[glfm-float-right]
+            'float-left float-right'       | %w[glfm-float-left glfm-float-right]
+          end
+
+          with_them do
+            it 'keeps only the normalized float classes' do
+              expect(filtered_img(class: classes).classes).to eq(normalized)
+            end
+          end
+        end
+
+        context 'when allow_image_dimensions is enabled' do
+          where(:classes, :normalized) do
+            'align-center' | %w[align-center]
+            'align-left'   | %w[glfm-float-left]
+            'align-right'  | %w[glfm-float-right]
+          end
+
+          with_them do
+            it 'maps RST alignment classes' do
+              expect(filtered_img({ allow_image_dimensions: true }, class: classes).classes).to eq(normalized)
+            end
+          end
+        end
+
+        context 'when no float class is given' do
+          where(classes: ['other-class', 'gl-float-right lazy', 'align-right', ''])
+
+          with_them do
+            it 'removes the attribute' do
+              expect(filtered_img(class: classes).key?('class')).to be(false)
+            end
+          end
+        end
+      end
+
+      describe 'controlslist' do
+        it 'keeps nodownload' do
+          expect(filtered_img(controlslist: 'nodownload')['controlslist']).to eq('nodownload')
+        end
+
+        context 'when the value is not nodownload' do
+          where(value: %w[nofullscreen nodownloadextra NODOWNLOAD])
+
+          with_them do
+            it 'removes it' do
+              expect(filtered_img(controlslist: value).key?('controlslist')).to be(false)
+            end
+          end
+        end
+
+        it 'removes it from other elements' do
+          link = filtered('a', href: 'https://example.com', controlslist: 'nodownload')
+
+          expect(link.key?('controlslist')).to be(false)
+        end
+      end
+
+      describe 'width and height' do
+        it 'keeps them as given' do
+          img = filtered_img(width: '9999em', height: 'auto')
+
+          expect(img.attributes.transform_values(&:value)).to include('width' => '9999em', 'height' => 'auto')
         end
       end
     end

@@ -4,25 +4,30 @@ import PageComponent from '~/pdf/page/index.vue';
 
 describe('Page component', () => {
   let wrapper;
+  let testPage;
 
-  it('renders the page when mounting', async () => {
-    const testPage = {
-      render: jest.fn().mockReturnValue({ promise: Promise.resolve() }),
-      getViewport: jest.fn().mockReturnValue({}),
-    };
+  describe('when mounting', () => {
+    beforeEach(async () => {
+      testPage = {
+        render: jest.fn().mockReturnValue({ promise: Promise.resolve() }),
+        getViewport: jest.fn().mockReturnValue({}),
+      };
 
-    wrapper = mount(PageComponent, {
-      propsData: {
-        page: testPage,
-        number: 1,
-      },
+      wrapper = mount(PageComponent, {
+        propsData: {
+          page: testPage,
+          number: 1,
+        },
+      });
+
+      await nextTick();
     });
 
-    await nextTick();
-
-    expect(testPage.render).toHaveBeenCalledWith({
-      canvasContext: wrapper.find('canvas').element.getContext('2d'),
-      viewport: testPage.getViewport(),
+    it('renders the page', () => {
+      expect(testPage.render).toHaveBeenCalledWith({
+        canvasContext: wrapper.find('canvas').element.getContext('2d'),
+        viewport: testPage.getViewport(),
+      });
     });
   });
 });

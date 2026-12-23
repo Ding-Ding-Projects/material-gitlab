@@ -21,7 +21,7 @@ RSpec.describe 'User approves a merge request', :js, feature_category: :code_rev
 
     it 'approves a merge request' do
       page.within('.mr-state-widget') do
-        expect(page).not_to have_button('Merge', exact: true)
+        expect(page).to have_no_button('Merge', exact: true)
 
         click_button('Approve')
 
@@ -36,8 +36,7 @@ RSpec.describe 'User approves a merge request', :js, feature_category: :code_rev
       project.add_developer(user3)
     end
 
-    # TODO: https://gitlab.com/gitlab-org/gitlab/issues/9430
-    xit 'shows multiple approvers beyond the needed count' do
+    it 'shows multiple approvers beyond the needed count', skip: 'https://gitlab.com/gitlab-org/gitlab/issues/9430' do
       visit(merge_request_path(merge_request))
 
       click_button('Approve')
@@ -45,8 +44,8 @@ RSpec.describe 'User approves a merge request', :js, feature_category: :code_rev
 
       sign_out(user)
 
-      sign_in_visit_merge_request(user2, true)
-      sign_in_visit_merge_request(user3, true)
+      sign_in_visit_merge_request(user2)
+      sign_in_visit_merge_request(user3)
 
       widget = find('.js-mr-approvals').find(:xpath, '..')
       expect(widget.all('.user-avatar-link').count).to eq(3)
@@ -61,15 +60,14 @@ RSpec.describe 'User approves a merge request', :js, feature_category: :code_rev
       visit(merge_request_path(merge_request_closed))
       wait_for_requests
 
-      expect(page).not_to have_button('Approve')
-      expect(page).not_to have_button('Add approval')
+      expect(page).to have_no_button('Approve')
+      expect(page).to have_no_button('Add approval')
     end
 
-    def sign_in_visit_merge_request(user, additional_approver = false)
+    def sign_in_visit_merge_request(user)
       sign_in(user)
       visit(merge_request_path(merge_request))
-      button_text = additional_approver ? 'Add approval' : 'Approve'
-      click_button(button_text)
+      click_button('Add approval')
       wait_for_requests
       sign_out(user)
     end
@@ -85,9 +83,9 @@ RSpec.describe 'User approves a merge request', :js, feature_category: :code_rev
 
     it 'does not approves a merge request' do
       page.within('.mr-state-widget') do
-        expect(page).not_to have_button('Merge', exact: true)
-        expect(page).not_to have_button('Approve')
-        expect(page).to have_content('Requires 1 approval from eligible users.')
+        expect(page).to have_no_button('Merge', exact: true)
+        expect(page).to have_no_button('Approve')
+        expect(page).to have_text('Requires 1 approval from eligible users.')
       end
     end
   end

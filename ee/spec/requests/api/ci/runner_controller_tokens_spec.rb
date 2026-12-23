@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe API::Ci::RunnerControllerTokens, :aggregate_failures, feature_category: :continuous_integration do
+RSpec.describe API::Ci::RunnerControllerTokens, :aggregate_failures, feature_category: :runner_core do
   let_it_be(:admin) { create(:admin) }
   let_it_be(:non_admin_user) { create(:user) }
   let_it_be(:runner_controller) { create(:ci_runner_controller) }
@@ -219,7 +219,7 @@ RSpec.describe API::Ci::RunnerControllerTokens, :aggregate_failures, feature_cat
       context 'when token revoke fails' do
         before do
           allow(Ci::RunnerControllerToken).to receive(:find_by_id).and_return(token)
-          allow(token).to receive(:revoke!).and_return(false)
+          allow(token).to receive(:revoke).and_return(false)
           allow(token).to receive_message_chain(:errors, :full_messages).and_return(['Revoke failed'])
         end
 

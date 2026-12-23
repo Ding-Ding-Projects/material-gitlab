@@ -12,7 +12,7 @@ module Gitlab
             @current_user = current_user
             @options = options
             @from = options[:from].to_date
-            @to = (options[:to] || Date.today).to_date
+            @to = options[:to].presence&.to_date || Date.current
           end
 
           def value

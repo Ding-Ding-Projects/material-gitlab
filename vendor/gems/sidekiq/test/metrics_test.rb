@@ -162,9 +162,11 @@ describe Sidekiq::Metrics do
       assert_equal %w[p f ms s].sort, job_result.totals.keys.sort
       assert_equal 2, job_result.series.dig("p", "22:03")
       assert_equal 3, job_result.totals["p"]
-      # Execution time is not consistent, so these assertions are not exact
-      assert job_result.total_avg("ms").between?(0.5, 2), job_result.total_avg("ms")
-      assert job_result.series_avg("s")["22:03"].between?(0.0005, 0.002), job_result.series_avg("s")
+      # Execution time is not consistent, so these assertions are not exact: each job sleeps
+      # for 1ms, but a busy CI runner can take many times longer to wake it up. The upper
+      # bounds only catch a value in the wrong unit.
+      assert job_result.total_avg("ms").between?(1, 999), job_result.total_avg("ms")
+      assert job_result.series_avg("s")["22:03"].between?(0.001, 0.999), job_result.series_avg("s")
     end
 
     it "fetches job-specific data" do
@@ -192,8 +194,10 @@ describe Sidekiq::Metrics do
       assert_equal %w[p ms s].sort, job_result.totals.keys.sort
       assert_equal 1, job_result.series.dig("p", "22:03")
       assert_equal 4, job_result.totals["p"]
-      assert_equal 2, job_result.hist.dig("22:02", -1)
-      assert_equal 1, job_result.hist.dig("22:02", -2)
+      # On a busy CI runner any of these jobs can end in a slower bucket, so only their number
+      # is exact. The job that sleeps for 20ms never ends in the fastest one, below 20ms.
+      assert_equal 3, job_result.hist["22:02"].sum
+      assert_operator job_result.hist.dig("22:02", -1), :<=, 2
     end
   end
 end

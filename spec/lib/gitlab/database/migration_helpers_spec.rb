@@ -17,9 +17,10 @@ RSpec.describe Gitlab::Database::MigrationHelpers, feature_category: :database d
   it { expect(model.singleton_class.ancestors).to include(described_class::WraparoundVacuumHelpers) }
 
   describe 'overridden dynamic model helpers' do
-    let(:test_table) { :_test_batching_table }
+    let_it_be(:test_table) { :_test_batching_table }
+    let_it_be_with_reload(:model) { ActiveRecord::Migration.new.extend(described_class) }
 
-    before do
+    before_all do
       model.connection.execute(<<~SQL)
         CREATE TABLE #{test_table} (
           id integer NOT NULL PRIMARY KEY,
@@ -61,22 +62,6 @@ RSpec.describe Gitlab::Database::MigrationHelpers, feature_category: :database d
       it 'calls each_batch with the migration connection' do
         expect { |b| model.each_batch_range(test_table, of: 2, &b) }.to yield_successive_args([1, 2], [3, 3])
       end
-    end
-  end
-
-  describe '#remove_timestamps' do
-    it 'can remove the default timestamps' do
-      Gitlab::Database::MigrationHelpers::DEFAULT_TIMESTAMP_COLUMNS.each do |column_name|
-        expect(model).to receive(:remove_column).with(:foo, column_name)
-      end
-
-      model.remove_timestamps(:foo)
-    end
-
-    it 'can remove custom timestamps' do
-      expect(model).to receive(:remove_column).with(:foo, :bar)
-
-      model.remove_timestamps(:foo, columns: [:bar])
     end
   end
 
@@ -122,24 +107,12 @@ RSpec.describe Gitlab::Database::MigrationHelpers, feature_category: :database d
     end
   end
 
-  describe '#true_value' do
-    it 'returns the appropriate value' do
-      expect(model.true_value).to eq("'t'")
-    end
-  end
-
-  describe '#false_value' do
-    it 'returns the appropriate value' do
-      expect(model.false_value).to eq("'f'")
-    end
-  end
-
   describe '#update_column_in_batches' do
     context 'when running outside of a transaction' do
+      let_it_be(:projects_for_column_batches) { create_list(:project, 5) }
+
       before do
         expect(model).to receive(:transaction_open?).and_return(false)
-
-        create_list(:project, 5)
       end
 
       it 'updates all the rows in a table' do
@@ -474,8 +447,7 @@ RSpec.describe Gitlab::Database::MigrationHelpers, feature_category: :database d
       let(:trigger_name) { model.rename_trigger_name(:users, :old, :new) }
 
       before do
-        allow(model).to receive(:transaction_open?).and_return(false)
-        allow(model).to receive(:column_for).and_return(new_column)
+        allow(model).to receive_messages(transaction_open?: false, column_for: new_column)
       end
 
       it 'reverses the operations of cleanup_concurrent_column_rename' do
@@ -1019,26 +991,6 @@ RSpec.describe Gitlab::Database::MigrationHelpers, feature_category: :database d
     end
   end
 
-  describe '#replace_sql' do
-    it 'builds the sql with correct functions' do
-      expect(model.replace_sql(Arel::Table.new(:users)[:first_name], "Alice", "Eve").to_s)
-        .to include('regexp_replace')
-    end
-
-    describe 'results' do
-      let!(:user) { create(:user, name: 'Kathy Alice Aliceson') }
-
-      it 'replaces the correct part of the string' do
-        allow(model).to receive(:transaction_open?).and_return(false)
-        query = model.replace_sql(Arel::Table.new(:users)[:name], 'Alice', 'Eve')
-
-        model.update_column_in_batches(:users, :name, query)
-
-        expect(user.reload.name).to eq('Kathy Eve Aliceson')
-      end
-    end
-  end
-
   describe '#convert_to_bigint_column' do
     it 'returns the name of the temporary column used to convert to bigint' do
       expect(model.convert_to_bigint_column(:id)).to eq('id_convert_to_bigint')
@@ -1099,7 +1051,6 @@ RSpec.describe Gitlab::Database::MigrationHelpers, feature_category: :database d
     before do
       stub_const('Plan', Class.new(ActiveRecord::Base))
       stub_const('PlanLimits', Class.new(ActiveRecord::Base))
-      stub_const('Plan::PLAN_NAME_UID_LIST', { free: 2, premium: 5 }.freeze)
 
       Plan.class_eval do
         self.table_name = 'plans'
@@ -1127,6 +1078,40 @@ RSpec.describe Gitlab::Database::MigrationHelpers, feature_category: :database d
       end
     end
 
+    context 'when plan name is unknown' do
+      it 'raises an error' do
+        expect { model.create_or_update_plan_limit('project_hooks', 'unknown', 10) }
+          .to raise_error(ArgumentError, /Unknown plan_name "unknown"/)
+      end
+    end
+
+    context 'when plan name is nil' do
+      it 'raises an error' do
+        expect { model.create_or_update_plan_limit('project_hooks', nil, 10) }
+          .to raise_error(ArgumentError, /Unknown plan_name nil/)
+      end
+    end
+
+    context 'when an instance plan has no plans row' do
+      it 'creates the plans row from the fixed item and its plan limits', :aggregate_failures do
+        expect { model.create_or_update_plan_limit('project_hooks', 'default', 10) }
+          .to change { Plan.where(name: 'default', title: 'Default', plan_name_uid: 1).count }.from(0).to(1)
+
+        expect(PlanLimits.pluck(:project_hooks, :plan_name_uid)).to contain_exactly([10, 1])
+      end
+    end
+
+    context 'when an instance plan already has a plans row' do
+      let!(:plan) { Plan.create!(name: 'default', title: 'Default', plan_name_uid: 1) }
+
+      it 'keeps the row and upserts its plan limits', :aggregate_failures do
+        expect { model.create_or_update_plan_limit('project_hooks', 'default', 10) }
+          .not_to change { Plan.count }
+
+        expect(PlanLimits.pluck(:plan_id, :project_hooks)).to contain_exactly([plan.id, 10])
+      end
+    end
+
     context 'when plan does exist' do
       let!(:plan) { Plan.create!(name: 'premium', plan_name_uid: 5) }
 
@@ -1150,148 +1135,6 @@ RSpec.describe Gitlab::Database::MigrationHelpers, feature_category: :database d
           expect(plan_limit.reload.project_hooks).to eq(999)
           expect(plan_limit.reload.plan_name_uid).to eq(5)
         end
-      end
-    end
-  end
-
-  describe '#backfill_iids' do
-    include MigrationsHelpers
-
-    let_it_be(:issue_base_type_enum) { 0 }
-    let_it_be(:issue_type_id) { 1 }
-
-    let(:issue_class) do
-      type_id = build(:work_item_system_defined_type, :issue).id
-
-      Class.new(ActiveRecord::Base) do
-        include AtomicInternalId
-
-        self.table_name = 'issues'
-        self.inheritance_column = :_type_disabled
-
-        belongs_to :project, class_name: "::Project", inverse_of: nil
-
-        has_internal_id :iid,
-          scope: :project,
-          init: ->(s, _scope) { s&.project&.issues&.maximum(:iid) },
-          presence: false
-
-        before_validation -> { self.work_item_type_id = type_id }
-
-        def self.name
-          'Issue'
-        end
-      end
-    end
-
-    let_it_be(:organizations)  { table(:organizations) }
-    let_it_be(:namespaces)     { table(:namespaces) }
-    let_it_be(:projects)       { table(:projects) }
-    let_it_be(:issues)         { table(:issues) }
-
-    let_it_be(:organization) { organizations.create!(name: 'organization', path: 'organization') }
-
-    def setup
-      namespace = namespaces.create!(
-        name: 'foo',
-        path: 'foo',
-        type: Namespaces::UserNamespace.sti_name,
-        organization_id: organization.id
-      )
-
-      project_namespace = namespaces.create!(
-        name: 'project-foo',
-        path: 'project-foo',
-        type: 'Project',
-        organization_id: organization.id,
-        parent_id: namespace.id,
-        visibility_level: 20
-      )
-
-      projects.create!(
-        namespace_id: namespace.id,
-        project_namespace_id: project_namespace.id,
-        organization_id: organization.id
-      )
-    end
-
-    it 'generates iids properly for models created after the migration' do
-      project = setup
-
-      model.backfill_iids('issues')
-
-      issue = issue_class.create!(project_id: project.id, namespace_id: project.project_namespace_id)
-
-      expect(issue.iid).to eq(1)
-    end
-
-    it 'generates iids properly for models created after the migration when iids are backfilled' do
-      project = setup
-      issue_a = issues.create!(project_id: project.id, namespace_id: project.project_namespace_id, work_item_type_id: issue_type_id)
-
-      model.backfill_iids('issues')
-
-      issue_b = issue_class.create!(project_id: project.id, namespace_id: project.project_namespace_id)
-
-      expect(issue_a.reload.iid).to eq(1)
-      expect(issue_b.iid).to eq(2)
-    end
-
-    it 'generates iids properly for models created after the migration across multiple projects' do
-      project_a = setup
-      project_b = setup
-      issues.create!(project_id: project_a.id, namespace_id: project_a.project_namespace_id, work_item_type_id: issue_type_id)
-      issues.create!(project_id: project_b.id, namespace_id: project_b.project_namespace_id, work_item_type_id: issue_type_id)
-      issues.create!(project_id: project_b.id, namespace_id: project_b.project_namespace_id, work_item_type_id: issue_type_id)
-
-      model.backfill_iids('issues')
-
-      issue_a = issue_class.create!(project_id: project_a.id, namespace_id: project_a.project_namespace_id, work_item_type_id: issue_type_id)
-      issue_b = issue_class.create!(project_id: project_b.id, namespace_id: project_b.project_namespace_id, work_item_type_id: issue_type_id)
-
-      expect(issue_a.iid).to eq(2)
-      expect(issue_b.iid).to eq(3)
-    end
-
-    context 'when the first model is created for a project after the migration' do
-      it 'generates an iid' do
-        project_a = setup
-        project_b = setup
-        issue_a = issues.create!(project_id: project_a.id, namespace_id: project_a.project_namespace_id, work_item_type_id: issue_type_id)
-
-        model.backfill_iids('issues')
-
-        issue_b = issue_class.create!(project_id: project_b.id, namespace_id: project_b.project_namespace_id)
-
-        expect(issue_a.reload.iid).to eq(1)
-        expect(issue_b.reload.iid).to eq(1)
-      end
-    end
-
-    context 'when a row already has an iid set in the database' do
-      it 'backfills iids' do
-        project = setup
-        issue_a = issues.create!(project_id: project.id, namespace_id: project.project_namespace_id, work_item_type_id: issue_type_id, iid: 1)
-        issue_b = issues.create!(project_id: project.id, namespace_id: project.project_namespace_id, work_item_type_id: issue_type_id, iid: 2)
-
-        model.backfill_iids('issues')
-
-        expect(issue_a.reload.iid).to eq(1)
-        expect(issue_b.reload.iid).to eq(2)
-      end
-
-      it 'backfills for multiple projects' do
-        project_a = setup
-        project_b = setup
-        issue_a = issues.create!(project_id: project_a.id, namespace_id: project_a.project_namespace_id, work_item_type_id: issue_type_id, iid: 1)
-        issue_b = issues.create!(project_id: project_b.id, namespace_id: project_b.project_namespace_id, work_item_type_id: issue_type_id, iid: 1)
-        issue_c = issues.create!(project_id: project_a.id, namespace_id: project_a.project_namespace_id, work_item_type_id: issue_type_id, iid: 2)
-
-        model.backfill_iids('issues')
-
-        expect(issue_a.reload.iid).to eq(1)
-        expect(issue_b.reload.iid).to eq(1)
-        expect(issue_c.reload.iid).to eq(2)
       end
     end
   end
@@ -1495,16 +1338,16 @@ RSpec.describe Gitlab::Database::MigrationHelpers, feature_category: :database d
           .to have_attributes(
             sql_type: 'bigint',
             null: false,
-            default: '0',
             array: false
           )
+        expect(column_default(:id_convert_to_bigint)).to eq('0')
         expect(context.column_for(table_name, :namespace_id_convert_to_bigint))
           .to have_attributes(
             sql_type: 'bigint',
             null: false,
-            default: '0',
             array: false
           )
+        expect(column_default(:namespace_id_convert_to_bigint)).to eq('0')
         expect(context.column_for(table_name, :traversal_ids_convert_to_bigint))
           .to have_attributes(
             sql_type: 'bigint',
@@ -1585,6 +1428,9 @@ RSpec.describe Gitlab::Database::MigrationHelpers, feature_category: :database d
         db_migration = migration_class.new.extend(Gitlab::Database::MigrationHelpers::Swapping)
         db_migration.add_index(table_name, :id_convert_to_bigint, name: :idx, unique: true)
         db_migration.swap_primary_key(table_name, :_test_table_pkey, :idx)
+        # The shared stub reports no open transaction, which `swap_columns` requires. Stubbed
+        # after `swap_primary_key`, since `with_lock_retries` refuses to run inside one.
+        allow(db_migration).to receive(:transaction_open?).and_return(true)
         db_migration.swap_columns(table_name, :id, :id_convert_to_bigint)
         db_migration.swap_columns_default(table_name, :id, :id_convert_to_bigint)
         db_migration.swap_columns(table_name, :namespace_id, :namespace_id_convert_to_bigint)
@@ -1666,16 +1512,16 @@ RSpec.describe Gitlab::Database::MigrationHelpers, feature_category: :database d
           .to have_attributes(
             sql_type: 'integer',
             null: false,
-            default: '0',
             array: false
           )
+        expect(column_default(:id_convert_to_bigint)).to eq('0')
         expect(context.column_for(table_name, :namespace_id_convert_to_bigint))
           .to have_attributes(
             sql_type: 'integer',
             null: false,
-            default: '0',
             array: false
           )
+        expect(column_default(:namespace_id_convert_to_bigint)).to eq('0')
         expect(context.column_for(table_name, :traversal_ids_convert_to_bigint))
           .to have_attributes(
             sql_type: 'integer',
@@ -1756,9 +1602,9 @@ RSpec.describe Gitlab::Database::MigrationHelpers, feature_category: :database d
             .to have_attributes(
               sql_type: 'bigint',
               null: false,
-              default: '0',
               array: false
             )
+          expect(column_default(:namespace_id_convert_to_bigint)).to eq('0')
           expect(context.column_for(table_name, :traversal_ids_convert_to_bigint))
             .to have_attributes(
               sql_type: 'bigint',
@@ -1822,6 +1668,8 @@ RSpec.describe Gitlab::Database::MigrationHelpers, feature_category: :database d
 
           # Swap columns
           db_migration = migration_class.new.extend(Gitlab::Database::MigrationHelpers::Swapping)
+          # The shared stub reports no open transaction, which `swap_columns` requires.
+          allow(db_migration).to receive(:transaction_open?).and_return(true)
           db_migration.swap_columns(table_name, :namespace_id, :namespace_id_convert_to_bigint)
           db_migration.swap_columns_default(table_name, :namespace_id, :namespace_id_convert_to_bigint)
           db_migration.swap_columns(table_name, :traversal_ids, :traversal_ids_convert_to_bigint)
@@ -1916,9 +1764,9 @@ RSpec.describe Gitlab::Database::MigrationHelpers, feature_category: :database d
             .to have_attributes(
               sql_type: 'bigint',
               null: false,
-              default: '0',
               array: false
             )
+          expect(column_default(:namespace_id_convert_to_bigint)).to eq('0')
           expect(context.column_for(table_name, :traversal_ids_convert_to_bigint))
             .to have_attributes(
               sql_type: 'bigint',
@@ -1984,6 +1832,8 @@ RSpec.describe Gitlab::Database::MigrationHelpers, feature_category: :database d
             )
 
           db_migration = migration_class.new.extend(Gitlab::Database::MigrationHelpers::Swapping)
+          # The shared stub reports no open transaction, which `swap_columns` requires.
+          allow(db_migration).to receive(:transaction_open?).and_return(true)
           # Change the integer columns to bigint for self-managed
           db_migration.change_column(table_name, :namespace_id, :bigint, null: false)
           db_migration.change_column(table_name, :traversal_ids, :bigint, null: false, array: true, default: [])
@@ -2128,6 +1978,17 @@ RSpec.describe Gitlab::Database::MigrationHelpers, feature_category: :database d
       end
     end
 
+    describe '#validate_conversion_of_integer_to_bigint_not_null_constraints' do
+      it 'calls the converter' do
+        expect_next_instance_of(Gitlab::Database::Migrations::Conversions::BigintConverter) do |instance|
+          expect(instance).to receive(:validate_not_null_constraints)
+        end
+        migration_class.new.validate_conversion_of_integer_to_bigint_not_null_constraints(
+          'a_table', %w[column1 column2]
+        )
+      end
+    end
+
     describe '#revert_backfill_conversion_of_integer_to_bigint' do
       it 'calls the converter' do
         expect_next_instance_of(Gitlab::Database::Migrations::Conversions::BigintConverter) do |instance|
@@ -2141,6 +2002,12 @@ RSpec.describe Gitlab::Database::MigrationHelpers, feature_category: :database d
 
     def all_column_names
       context.columns(table_name).map(&:name)
+    end
+
+    # Rails 8.1 type-casts column defaults, so an integer default reads back
+    # as 0 rather than "0". Compare them by value, not by type.
+    def column_default(column_name)
+      context.column_for(table_name, column_name).default&.to_s
     end
   end
 end

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::ImportExport do
+RSpec.describe Gitlab::ImportExport, feature_category: :importers do
   describe 'export filename' do
     let(:group) { build(:group, path: 'child', parent: build(:group, path: 'parent')) }
     let(:project) { build(:project, :public, path: 'project-path', namespace: group) }
@@ -19,6 +19,12 @@ RSpec.describe Gitlab::ImportExport do
       project.path = 'a' * 100
 
       expect(described_class.export_filename(exportable: project).length).to be < 70
+    end
+  end
+
+  describe '.export_download_content_type' do
+    it 'uses octet-stream to preserve tar.gz filenames in browsers' do
+      expect(described_class.export_download_content_type).to eq('application/octet-stream')
     end
   end
 

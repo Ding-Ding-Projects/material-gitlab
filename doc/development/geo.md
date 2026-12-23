@@ -1,5 +1,5 @@
 ---
-stage: Tenant Scale
+stage: GitLab Dedicated
 group: Geo
 info: Any user with at least the Maintainer role can merge updates to this content. For details, see <https://docs.gitlab.com/development/development_processes/#development-guidelines-review>.
 title: Geo (development)
@@ -62,6 +62,19 @@ pooling cycle. That allows us to implement this global lock with a timeout.
 At the end of the pooling cycle, if the daemon can't renew and/or reacquire
 the lock, it switches to standby mode.
 
+#### Handle events that arrive out of order
+
+A secondary site can process events in a different order than the primary site created them:
+
+- Each event becomes a separate `Geo::EventWorker` job, and Sidekiq runs jobs concurrently.
+- The IDs in the `geo_event_log` table come from a sequence.
+  A row with a lower ID can commit after the daemon has processed a row with a higher ID.
+  The daemon records the missing IDs and processes those rows after a grace period of 10 minutes.
+  For the implementation, see [`Gitlab::Geo::EventGapTracking`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/lib/gitlab/geo/event_gap_tracking.rb).
+
+When you publish or consume an event, make sure the result is correct
+when the event arrives after a later event for the same data.
+
 ### Database replication
 
 Geo uses [streaming replication](#streaming-replication) to replicate
@@ -108,17 +121,17 @@ The **primary** site uses the `access_key` field to look up the corresponding
 ### File transfers
 
 When the **secondary** site wishes to download a file, the JWT payload
-contains additional information to identify the file
-request. This ensures that the **secondary** site downloads the right
-file for the right database ID. For example, for an LFS object, the
-request must also include the SHA256 sum of the file. An example JWT
-payload looks like:
+identifies the file by its replicable name and database ID. This ensures
+that the **secondary** site downloads the right file for the right database ID.
+The framework builds this payload in `Gitlab::Geo::Replicator#replicable_params`,
+so a new blob replicator does not add its own fields. An example JWT payload
+for an LFS object looks like:
 
 ```json
-{"data": {"sha256": "31806bb23580caab78040f8c45d329f5016b0115"}, "iat": "1234567890"}
+{"data": {"replicable_name": "lfs_object", "replicable_id": 42}, "iat": "1234567890"}
 ```
 
-If the requested file matches the requested SHA256 sum, then the Geo
+If the JWT data matches the requested replicable and the file exists,
 **primary** site sends data via the X-Sendfile
 feature, which allows NGINX to handle the file transfer without tying
 up Rails or Workhorse.
@@ -197,8 +210,9 @@ Redis on the **secondary** site works the same as on the **primary**
 site. It is used for caching, storing sessions, and other persistent
 data.
 
-Redis data replication between **primary** and **secondary** site is
-not used, so sessions and so on, aren't shared between sites.
+Geo does not replicate Redis data between sites. Each site has its own
+sessions, caches, and exclusive leases. Do not assume that data written
+to Redis on the **primary** site exists on the **secondary** site.
 
 ## Object Storage
 
@@ -325,9 +339,9 @@ codebase.
 The class method `.current_node` returns the `GeoNode` record for the
 current site.
 
-We use the `host`, `port`, and `relative_url_root` values from
-`gitlab.yml` and search in the database to identify which site we are
-in (see `GeoNode.current_node`).
+`GeoNode.current_node` finds the `GeoNode` record whose name matches
+`geo.node_name` in `gitlab.yml` (`geo_node_name` in `gitlab.rb`).
+When `geo.node_name` is not set, it defaults to the external URL of the site.
 
 #### Primary or secondary
 
@@ -335,8 +349,11 @@ To determine whether the current site is a **primary** site or a
 **secondary** site use the `.primary?` and `.secondary?` class
 methods.
 
-It is possible for these methods to both return `false` on a site when
-the site is not enabled. See [Enablement](#enablement).
+These methods both return `false` on a site when:
+
+- No Geo site exists. See [Enablement](#enablement).
+- The name of the current site does not match any Geo site.
+  See [Current site](#current-site).
 
 #### Geo Database configured?
 
@@ -349,11 +366,11 @@ bootstrapping of a new site.
 
 #### Enablement
 
-We consider Geo feature enabled when the user has a valid license with the
-feature included, and they have at least one site defined at the Geo Nodes
-screen.
+`Gitlab::Geo.enabled?` returns `true` when at least one Geo site exists.
+It does not check the license. When the license expires, `.enabled?`,
+`.primary?`, and `.secondary?` keep their values.
 
-See `Gitlab::Geo.enabled?` and `Gitlab::Geo.license_allows?` methods.
+To check that the license includes Geo, use `Gitlab::Geo.license_allows?`.
 
 #### Read-only
 
@@ -373,7 +390,7 @@ so we don't need to take any extra step for that.
 
 ## Ensuring a new feature has Geo support
 
-Geo depends on PostgreSQL replication of the main and CI databases, so if you add a new table or field, it should already work on secondary Geo sites.
+Geo depends on PostgreSQL replication of the main and CI databases. A new table or column in those databases replicates to secondary Geo sites with no Geo work. This covers only the database rows.
 
 However, if you introduce a new kind of data which is stored outside of the main and CI PostgreSQL databases, then you need to ensure that this data is replicated and verified by Geo. This is necessary for customers to be able to rely on their secondary sites for [disaster recovery](../administration/geo/disaster_recovery/_index.md).
 
@@ -449,7 +466,7 @@ graph TB
 
 #### Not-replicated data
 
-This example diagram illustrates GitLab data that is **not replicated**. GitLab environments have many possible configurations. This diagram is not intended to be fully comprehensive.
+This example diagram illustrates GitLab data that is not replicated. GitLab environments have many possible configurations. This diagram is not intended to be fully comprehensive.
 
 ```mermaid
 graph TB
@@ -492,7 +509,7 @@ graph TB
 
 If you add a feature that is backed by Git repositories, then you must add Geo support. See [the repository replicator strategy of the Geo self-service framework](geo/framework.md#repository-replicator-strategy).
 
-Create an issue based on the [Geo Replicate a new blob type template](https://gitlab.com/gitlab-org/gitlab/-/issues/new?description_template=Geo%20Replicate%20a%20new%20blob%20type) and follow the guidelines.
+Create an issue based on the [Geo Replicate a new blob type template](https://gitlab.com/gitlab-org/gitlab/-/work_items/new?description_template=Geo%20Replicate%20a%20new%20blob%20type) and follow the guidelines.
 
 ### Blobs
 
@@ -502,7 +519,7 @@ If your blobs are tracked in a new table, perhaps because you expect millions of
 
 [Geo detects new blobs with a spec](https://gitlab.com/gitlab-org/gitlab/-/blob/eeba0e4d231ae39012a5bbaeac43a72c2bd8affb/ee/spec/uploaders/every_gitlab_uploader_spec.rb) that fails when an `Uploader` does not have a corresponding `Replicator`.
 
-Create an issue based on the [Geo Replicate a new Git repository type template](https://gitlab.com/gitlab-org/gitlab/-/issues/new?description_template=Geo%20Replicate%20a%20new%20Git%20repository%20type) and follow the guidelines.
+Create an issue based on the [Geo Replicate a new Git repository type template](https://gitlab.com/gitlab-org/gitlab/-/work_items/new?description_template=Geo%20Replicate%20a%20new%20Git%20repository%20type) and follow the guidelines.
 
 ### Features with more than one kind of data
 
@@ -528,6 +545,16 @@ If you want to add easy Geo replication of a resource you're working
 on, check out our [self-service framework](geo/framework.md).
 
 ## Geo development workflow
+
+### Write specs for Geo code
+
+When you write specs for code that depends on the Geo site:
+
+- Include `EE::GeoHelpers`, and set the current site with `stub_current_geo_node`.
+  `stub_primary_site` and `stub_secondary_site` stub only the `primary?` and `secondary?` checks
+  on `Gitlab::Geo`, so code that reads the current site can still get `nil`.
+- Create a secondary site in addition to the primary site when the spec expects a `Geo::Event`.
+  The primary site creates events only when at least one secondary site exists.
 
 ### `GET:Geo` pipeline
 

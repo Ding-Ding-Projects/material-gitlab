@@ -1,3 +1,4 @@
+# @feature_category: source_code_management
 #import "~/graphql_shared/fragments/user.fragment.graphql"
 
 query getOpenMrsForBlobPath(

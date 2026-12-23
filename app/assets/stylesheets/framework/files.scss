@@ -118,11 +118,9 @@
     }
 
     &.md {
-      padding: $gl-padding;
-
-      @include gl-container-width-up(md, panel) {
-        padding: $gl-padding * 2;
-      }
+      @apply gl-p-4;
+      @apply @md:gl-px-6;
+      @apply @md:gl-py-5;
     }
 
     &.blob-no-preview {
@@ -238,6 +236,13 @@ span.idiff {
     border-radius: $gl-border-radius-lg-inner $gl-border-radius-lg-inner 0 0;
   }
 
+  // Sibling snippet file headers are sticky with the same z-index, so lift the one
+  // with an open dropdown (like the table of contents) above the next file's header.
+  // stylelint-disable-next-line gitlab/no-has -- scoped to snippet file headers
+  .snippet-file-content &:has(button[aria-expanded='true']) {
+    z-index: 5;
+  }
+
   .file-header-content {
     padding-right: 30px;
   }
@@ -340,8 +345,13 @@ span.idiff {
   }
 }
 
-.code-navigation-popover.popover {
+.code-navigation-popover.gl-popover {
   max-width: calc(min(#{px-to-rem(560px)}, calc(100vw - #{$gl-padding-32})));
+}
+
+// The tabs sit flush with the popover's edges
+.code-navigation-popover .gl-popover-body {
+  padding: 0;
 }
 
 .code-navigation-popover-container {
@@ -407,11 +417,11 @@ span.idiff {
 // 100 (because the width of '100' is always bigger than '70'). By
 // outputting the last line right away, we prevent that as the column
 // will always be expanded to the maximum needed width.
-.blob-viewer[data-loading] .file-content.code .line:nth-of-type(1n+70):not(:last-of-type),
-.blob-viewer[data-loading] .file-content.code .file-line-num:nth-of-type(1n+70):not(:last-of-type) {display: none !important;}
+.blob-viewer.is-loading .file-content.code .line:nth-of-type(1n+70):not(:last-of-type),
+.blob-viewer.is-loading .file-content.code .file-line-num:nth-of-type(1n+70):not(:last-of-type) {display: none !important;}
 
-.blob-viewer[data-loading] .file-content.code .line:nth-of-type(69):not(:last-of-type),
-.blob-viewer[data-loading] .file-content.code .file-line-num:nth-of-type(69):not(:last-of-type) {
+.blob-viewer.is-loading .file-content.code .line:nth-of-type(69):not(:last-of-type),
+.blob-viewer.is-loading .file-content.code .file-line-num:nth-of-type(69):not(:last-of-type) {
   &::after {
     display: block;
     font-weight: $gl-font-weight-bold;
@@ -419,7 +429,7 @@ span.idiff {
   }
 }
 
-.blob-viewer[data-loading] .file-content.code .line:nth-of-type(69):not(:last-of-type) {
+.blob-viewer.is-loading .file-content.code .line:nth-of-type(69):not(:last-of-type) {
   &::after {
     text-align: center;
   }
@@ -429,12 +439,14 @@ span.idiff {
 // viewing a file. Even though the HTML is injected in the DOM, as long as we do
 // not render those elements, the browser doesn't need to spend resources
 // calculating and repainting what's hidden.
-.file-holder [data-loading] .file-content *:nth-of-type(1n+30) {
+.file-holder .blob-viewer.is-loading .file-content *:nth-of-type(1n+30) {
   display: none;
 }
 
 .mr-tree-list {
   --file-row-level-padding: 16px;
+  --file-row-margin: #{$gl-spacing-scale-1};
+  --file-row-padding-x: #{$gl-spacing-scale-3};
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -452,7 +464,7 @@ span.idiff {
   max-height: none;
 }
 
-.mr-tree-list:not(.tree-list-blobs) .tree-list-parent::before, .repository-tree-list .tree-list-parent::before {
+.repository-tree-list .tree-list-parent::before {
   content: '';
   position: absolute;
   z-index: 1;
@@ -470,141 +482,55 @@ span.idiff {
     0 / var(--file-row-level-padding) 100%;
 }
 
-.blame-table {
-  margin: 0;
+.tree-list-guide {
+  --row-height: var(--file-row-height);
+  --icon-left: calc(var(--file-row-margin) + var(--file-row-padding-x));
+  // Set by the row icons' size prop
+  --icon-size: 16px;
+  --gap: 4px;
+  --line-width: 1px;
+  --curve-width: 6px;
+  --curve-height: 8px;
+  // The folder icon is vertically centred in the row above
+  --top: calc((var(--icon-size) - var(--row-height)) / 2 + var(--gap));
+  position: absolute;
+  z-index: 1;
+  top: var(--top);
+  bottom: 0;
+  left: calc(
+    var(--icon-left) + (var(--icon-size) - var(--line-width)) / 2 +
+      var(--column) * var(--file-row-level-padding)
+  );
+  width: var(--line-width);
+  pointer-events: none;
+  background: var(--gl-border-color-default);
 }
 
-.blame-table-wrapper {
-  overflow-x: auto;
-  min-width: max-content;
+.tree-list-guide-last {
+  background: none;
 }
 
-.blame {
-  position: relative;
-
-  .tr {
-    display: flex;
-    @apply gl-border-b;
-
-    &.last-row {
-      border-bottom: 0;
-    }
-  }
-
-  .blame-commit {
-    width: 100%;
-    flex: none;
-    @apply gl-bg-subtle;
-    border-left: 3px solid;
-
-    .commit-row-title {
-      display: flex;
-    }
-
-    .item-title {
-      flex: 1;
-      margin-right: 0.5em;
-    }
-  }
-
-  .lines {
-    flex: 1;
-  }
-
-  .code {
-    height: 100%;
-  }
-
-  .blame-commit-age-0 {
-    border-left-color: $gl-color-data-blue-900;
-  }
-
-  .blame-commit-age-1 {
-    border-left-color: $gl-color-data-blue-800;
-  }
-
-  .blame-commit-age-2 {
-    border-left-color: $gl-color-data-blue-700;
-  }
-
-  .blame-commit-age-3 {
-    border-left-color: $gl-color-data-blue-600;
-  }
-
-  .blame-commit-age-4 {
-    border-left-color: $gl-color-data-blue-500;
-  }
-
-  .blame-commit-age-5 {
-    border-left-color: $gl-color-data-blue-400;
-  }
-
-  .blame-commit-age-6 {
-    border-left-color: $gl-color-data-blue-300;
-  }
-
-  .blame-commit-age-7 {
-    border-left-color: $gl-color-data-blue-200;
-  }
-
-  .blame-commit-age-8 {
-    border-left-color: $gl-color-data-blue-100;
-  }
-
-  .blame-commit-age-9 {
-    border-left-color: $gl-color-data-blue-50;
-  }
-
-  .doc-versions {
-    color: $gray-400;
-
-    &:hover {
-      color: $gray-900;
-    }
-  }
+// Drawn twice: a single 1px curve fades where it leaves the line
+.tree-list-guide-branch::before,
+.tree-list-guide-branch::after,
+.tree-list-guide-last::before,
+.tree-list-guide-last::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  width: var(--curve-width);
+  height: calc(var(--row-height) / 2 - var(--top));
+  border-bottom-left-radius: var(--curve-width) var(--curve-height);
+  border-left: var(--line-width) solid var(--gl-border-color-default);
+  border-bottom: var(--line-width) solid var(--gl-border-color-default);
 }
 
-.blame.file-content .td.line-numbers {
-  float: none;
-  @apply gl-border-l;
-  border-radius: 0;
-
-  .file-line-num {
-    min-width: $gl-spacing-scale-9;
-  }
+.blame-age-indicator {
+  border-left: 3px solid var(--blame-age-color, transparent);
 }
 
 .code {
   padding: 0;
   @apply gl-rounded-t-none;
   @apply gl-rounded-b-base;
-}
-
-.blame-stream-container {
-  @apply gl-border-t;
-  @apply gl-border-t-section;
-}
-
-.blame-stream-loading {
-  $gradient-size: 16px;
-  position: sticky;
-  bottom: 0;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  margin-top: -$gradient-size;
-  height: $gl-spacing-scale-10;
-  border-top: $gradient-size solid transparent;
-  background-color: $white;
-  box-sizing: content-box;
-  background-clip: content-box;
-
-  .gradient {
-    position: absolute;
-    left: 0;
-    right: 0;
-    top: -$gradient-size;
-    height: $gradient-size;
-    background: linear-gradient(to top, $white, transparent);
-  }
 }

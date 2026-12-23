@@ -47,4 +47,28 @@ RSpec.describe Issuables::CrmContactFilter do
       expect(crm_contact_filter.filter(issues)).to be_empty
     end
   end
+
+  describe 'when the contact filter is not given' do
+    it 'returns all issues' do
+      expect(crm_contact_filter.filter(issues)).to match_array(issues)
+    end
+  end
+
+  describe 'when the user cannot read CRM contacts' do
+    it 'returns all issues without filtering' do
+      params[:crm_contact_id] = contact1.id
+      filter = described_class.new(params: params, parent: group, current_user: create(:user))
+
+      expect(filter.filter(issues)).to match_array(issues)
+    end
+  end
+
+  describe 'when there is no parent' do
+    it 'returns all issues without filtering' do
+      params[:crm_contact_id] = contact1.id
+      filter = described_class.new(params: params, parent: nil, current_user: developer)
+
+      expect(filter.filter(issues)).to match_array(issues)
+    end
+  end
 end

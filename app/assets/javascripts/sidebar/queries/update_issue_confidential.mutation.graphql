@@ -1,3 +1,4 @@
+# @feature_category: team_planning
 mutation updateIssueConfidential($input: IssueSetConfidentialInput!) {
   issuableSetConfidential: issueSetConfidential(input: $input) {
     issuable: issue {

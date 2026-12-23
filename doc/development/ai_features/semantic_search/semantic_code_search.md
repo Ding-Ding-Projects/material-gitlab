@@ -1,13 +1,13 @@
 ---
 stage: AI Platform
 group: AI Core Infra
-info: To determine the technical writer assigned to the Stage/Group, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Semantic Code Search
 ---
 
 ## Overview
 
-Semantic Code Search is the first feature offered under Semantic Search. It enables Duo Chat and other AI features to find relevant code snippets from a repository. The feature is available as an [MCP tool (`semantic_code_search`)](../../../user/model_context_protocol/mcp_server_tools.md#semantic_code_search) that can be used by GitLab Duo Agent Platform and other AI platforms.
+Semantic Code Search is the first feature offered under Semantic Search. It enables Duo Chat and other AI features to find relevant code snippets from a repository. The feature is available as an MCP tool ([`semantic_search`](../../../user/model_context_protocol/mcp_server_tools_core.md#semantic_search), with `scope` set to `code`), that can be used by GitLab Duo Agent Platform and other AI platforms.
 
 ## Architecture
 
@@ -15,10 +15,10 @@ Semantic Code Search is the first feature offered under Semantic Search. It enab
 
 The Semantic Code Search embedding model depends on the GitLab instance.
 
-For SaaS, Dedicated, and Self-Managed instances without Duo Self-hosted, the model used for embeddings generation is
+For SaaS, Dedicated, and GitLab Self-Managed instances without Duo Self-hosted, the model used for embeddings generation is
 `text-embedding-005` provided by Gemini Enterprise Agent Platform.
 
-For Self-Managed instances with Duo Self-hosted, administrators must select their own Self-hosted embedding model.
+For GitLab Self-Managed instances with Duo Self-hosted, administrators must select their own Self-hosted embedding model.
 
 ### Indexing workflow
 
@@ -36,6 +36,15 @@ When the Semantic Code Search tool is invoked for a project that hasn't been ind
 1. **Tool not available**: The user is notified that indexing is in progress and should try again in a few minutes.
 1. **Ready check**: The `Ai::ActiveContext::Code::MarkRepositoryAsReadyEventWorker` runs on a 10-minute cron schedule (through `Ai::ActiveContext::Code::SchedulingService`) and checks if all embeddings have been generated. Once all embeddings are ready, it marks the repository as `ready`
 1. **Available for queries**: The next time the tool is invoked, the repository is ready and can be used for semantic search queries
+
+If initial indexing fails, the `Ai::ActiveContext::Code::InitialIndexingService` updates the repository state:
+
+- On the first failure, the state changes to `pending_retry` and `last_commit` is cleared, so the retry runs a full initial index.
+- Every 30 minutes, the `retry_repository` task of `Ai::ActiveContext::Code::SchedulingService`
+  enqueues each `pending_retry` repository to the `Ai::ActiveContext::Code::RepositoryIndexWorker`.
+- If the retry also fails, the state changes to `failed` and `Ai::ActiveContext::Code::RepositoryChunksDeleteWorker`
+  deletes the chunks of the repository. GitLab does not retry `failed` repositories automatically.
+  [Issue 629396](https://gitlab.com/gitlab-org/gitlab/-/work_items/629396) proposes retrying them.
 
 #### Incremental indexing
 
@@ -76,6 +85,30 @@ The chunking process uses a two-stage approach:
 
 This approach ensures chunks are semantically meaningful while staying within size limits for embedding generation.
 
+### Queues
+
+Semantic Code Search uses two [queues](active_context.md#queues):
+
+- `Ai::ActiveContext::Queues::Code`: Generates embeddings for the current indexing embedding model.
+  Passes `current_model_only: true` to the preprocessors.
+- `Ai::ActiveContext::Queues::CodeBackfill`: Generates embeddings for the next indexing embedding model
+  during [model switching](active_context.md#model-switching).
+  Passes `next_model_only: true` to the preprocessors.
+
+Both queues read `number_of_shards` and `shard_limit` from the collection record
+(`queue_shard_count` and `queue_shard_limit`), with defaults of `1` and `1000`.
+
+Failed refs of both queues go to the `code_retry` queue.
+The code collection record stores the shard count of this queue as `retry_queue_shard_count`, with a default of `1`.
+To change a shard count, send `PUT /api/v4/admin/active_context/collections/:id` with `queue_shard_count` for the code and code backfill queues, or with `retry_queue_shard_count` for the `code_retry` queue.
+When you lower the shard count of `code_retry`, GitLab moves the refs of the removed shards into the remaining shards.
+The moved refs wait five minutes before the next attempt, like any other ref added to this queue.
+A change applies within one minute.
+
+Throughput is limited on instances other than GitLab.com that use a GitLab-managed embedding model.
+When throughput is limited, the queue uses one shard,
+and `shard_limit` is capped at 20 times the embedding request batch size, which is about 20 embedding requests a minute.
+
 ### Namespace eligibility
 
 Not all namespaces are eligible for Semantic Code Search. Eligibility is managed through two workers:
@@ -91,7 +124,7 @@ Not all namespaces are eligible for Semantic Code Search. Eligibility is managed
 - The namespace has a supported AI plan (Premium or higher)
 - The subscription is not expired
 
-**On self-managed instances**, all top-level group namespaces are eligible if:
+**On GitLab Self-Managed instances**, all top-level group namespaces are eligible if:
 
 - Instance-level AI beta features are enabled (`instance_level_ai_beta_features_enabled`)
 - AI features are available in the license
@@ -108,7 +141,20 @@ Semantic Code Search indexes all files in a repository. Currently, results are p
 
 For more information about GitLab MCP implementation and available clients, see the [GitLab MCP documentation](../../../user/gitlab_duo/model_context_protocol/mcp_clients.md) and the [runbook](https://gitlab.com/gitlab-com/runbooks/-/tree/master/docs/ai-active-context).
 
-Currently, the Semantic Code Search tool is available in IDEs when GitLab MCP is configured. With the rollout of the `mcp_client` feature flag, it will be available on the web.
+The `semantic_search` tool is available in IDEs that have GitLab MCP configured, and in the GitLab UI with the `mcp_client` feature flag.
+
+### GitLab Duo Non-Agentic Chat integration
+
+The following table shows how a GitLab Duo Non-Agentic Chat request with a repository or directory gets semantic search results:
+
+| Action | Details |
+| ------ | ------- |
+| User adds a repository or directory to the question | Uses the `/include` command. |
+| Client calls the `aiAction` GraphQL mutation | Sends the selection in `chat.additionalContext` with the `repository` or `directory` category. |
+| `Gitlab::Llm::Completions::Chat` runs [`Gitlab::Llm::Chain::Tools::CodebaseSearch::Executor`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/lib/gitlab/llm/chain/tools/codebase_search/executor.rb) | Runs before `Gitlab::Duo::Chat::ReactExecutor` executes the chat. |
+| `CodebaseSearch::Executor` runs a semantic search for each item | Calls `Ai::ActiveContext::Queries::Code` with the user's question as the search term, filtered to the project and, for a directory, to the directory path. |
+| `CodebaseSearch::Executor` updates each item's `content` | Adds the search results to the additional context item. |
+| `ReactExecutor` sends the request to the AI gateway | Includes the updated items with the rest of the additional context. |
 
 ## Enabling Semantic Code Search
 
@@ -132,30 +178,20 @@ Currently, the Semantic Code Search tool is available in IDEs when GitLab MCP is
   end
   ```
 
-- Vector store connection configured (Elasticsearch, OpenSearch, or PostgreSQL with pgvector).
-- [AI Gateway configured](../duo_agent_platform.md)
-- [Gemini Enterprise Agent Platform](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/embeddings) credentials configured for embedding generation.
-- [Beta experiment features setting enabled](../../../user/gitlab_duo/turn_on_off.md#turn-on-beta-and-experimental-features) for the instance.
+- Your GDK is [prepared for GitLab Duo features](../_index.md#prepare-your-gdk), with the `gitlab-duo` root namespace.
+- [Beta experiment features setting enabled](../../../user/gitlab_duo/turn_on_off.md#turn-on-beta-and-experimental-features).
+- A vector store running in your GDK: [Elasticsearch or OpenSearch](https://gitlab-org.gitlab.io/gitlab-development-kit/howto/elasticsearch/), or [PostgreSQL with `pgvector`](https://gitlab-org.gitlab.io/gitlab-development-kit/howto/pgvector/).
+- Embeddings generation:
+  - [AI Gateway configured](../duo_agent_platform.md)
+  - [Gemini Enterprise Agent Platform](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/embeddings) credentials configured
+- `gitlab-elasticsearch-indexer` built in your GDK at the version in [`GITLAB_ELASTICSEARCH_INDEXER_VERSION`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/GITLAB_ELASTICSEARCH_INDEXER_VERSION).
+  The GDK builds the indexer in the `gitlab-elasticsearch-indexer` directory of your GDK root.
 
 ### Verifying prerequisites
 
-**Vector store connection**
+#### Embeddings generation
 
-Test that the vector store connection is working:
-
-```ruby
-ActiveContext::adapter.search(
-  user: current_user,
-  collection: ::Ai::ActiveContext::Collections::Code,
-  query: ActiveContext::Query.all
-)
-```
-
-This should return results without errors.
-
-**Embedding generation**
-
-Test that embedding generation is configured:
+Test that embeddings generation is configured:
 
 ```ruby
 model_metadata = {
@@ -170,15 +206,73 @@ model_metadata = {
 
 This should return a vector.
 
-**Beta experiment features**
+### Setting up Semantic Code Search in the GDK
 
-Verify that beta experiment features are enabled for the namespace:
+Use Rake tasks to set up Semantic Code Search and index a project in your GDK.
+The tasks support only a GDK that [simulates a SaaS instance](../../ee_features.md#simulate-a-saas-instance),
+and require advanced search configured with Elasticsearch or OpenSearch.
 
-```ruby
-namespace.experiment_features_enabled?
+#### Setup and migrations
+
+To set up the vector store connection, run the Active Context migrations, and enable the feature flags, run:
+
+```shell
+GITLAB_SIMULATE_SAAS=1 bundle exec rake gitlab:semantic_search:setup
 ```
 
-This should return `true`.
+The task:
+
+- Clears the self-hosted AI Gateway URL, if set, so the migrations can use GitLab-managed embedding models.
+- Uses the active connection, or creates and activates a connection to the advanced search cluster.
+  For other connection types, [create a connection](_index.md#creating-a-connection) before you run the task.
+- Runs the migrations until they complete, and checks that the code collection has embedding models.
+- Enables the `semantic_code_search_saas_ga` feature flag.
+
+Optional. To verify that the migrations created the index, do one of the following:
+
+- In the Kibana Dev Tools console (`http://localhost:5601/app/dev_tools#/console`), run:
+
+  ```console
+  GET gitlab_active_context_code
+  ```
+
+- In your browser, go to `http://localhost:9200/gitlab_active_context_code`, or run:
+
+  ```shell
+  curl "http://localhost:9200/gitlab_active_context_code"
+  ```
+
+If the migrations succeeded, the response contains the index information.
+
+#### Indexing a project
+
+To index a project and generate its embeddings, run:
+
+```shell
+GITLAB_SIMULATE_SAAS=1 DEVELOPMENT_AI_GATEWAY_URL=http://gdk.test:5052 \
+bundle exec rake "gitlab:semantic_search:setup:index_project[<project_full_path>]"
+```
+
+If you omit `<project_full_path>`, the task indexes `gitlab-duo/ai-gateway`.
+All Active Context queues must be empty before you run the task.
+
+The task marks the root namespace as enabled and resets the repository record, so the project always gets a full initial index.
+It then indexes the repository, generates the embeddings, and marks the repository as `ready`.
+
+To verify the setup, [run a semantic search](#using-semantic-code-search) on the indexed project.
+
+### Testing embedding models on GitLab Self-Managed
+
+The connection, migrations, and indexed project that the [SaaS Rake tasks](#setting-up-semantic-code-search-in-the-gdk)
+set up remain valid if you switch your GDK to GitLab Self-Managed.
+
+To make [self-hosted embedding models](_index.md#semantic-search-for-duo-self-hosted) work with this setup:
+
+- Set the self-hosted AI Gateway URL:
+
+  ```ruby
+  ApplicationSetting.current.update!(ai_gateway_url: 'http://gdk.test:5052')
+  ```
 
 ## Disabling Semantic Code Search
 
@@ -199,12 +293,55 @@ Delete the connection and associated records:
 ::Ai::ActiveContext::Connection.active.destroy!
 ```
 
+## Indexing with `gitlab-elasticsearch-indexer` directly
+
+Use this procedure only to test changes to the [`gitlab-elasticsearch-indexer`](#gitlab-elasticsearch-indexer).
+To index a repository without Rails, build the indexer and run it in `chunk` mode:
+
+1. Get the repository relative path from the Rails console:
+
+   ```ruby
+   Project.find_by_full_path('<project_full_path>').repository.relative_path
+   # => "@hashed/6b/86/6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b.git"
+   ```
+
+1. From your GDK root directory, build and run the indexer:
+
+   ```shell
+   cd gitlab-elasticsearch-indexer
+   make && \
+   GITLAB_INDEXER_MODE=chunk \
+   GITLAB_INDEXER_DEBUG_LOGGING=1 \
+   ./bin/gitlab-elasticsearch-indexer \
+   -adapter "elasticsearch" \
+   -connection '{"url": ["http://localhost:9200"]}' \
+   -options '{
+     "timeout": "30m",
+     "chunk_size": 1000,
+     "gitaly_batch_size": 1000,
+     "from_sha": "",
+     "to_sha": "",
+     "project_id": <project_id>,
+     "partition_name": "gitlab_active_context_code",
+     "partition_number": 0,
+     "gitaly_config": {
+       "address": "<gitaly_address>",
+       "storage": "default",
+       "relative_path": "<relative_path>",
+       "project_path": "<project_full_path>"
+     }
+   }'
+   ```
+
+   For `<gitaly_address>`, use the `gitaly_address` of the `default` storage in `config/gitlab.yml`,
+   for example `unix:/path/to/gdk/praefect.socket`.
+
 ## Setting up MCP locally
 
 To set up the MCP server locally for development and testing, see the [MCP server development guide](../../duo_agent_platform/mcp/_index.md).
 
 > [!note]
-> Ask for the `semantic_code_search` tool in your prompt to ensure the tool is used.
+> Ask for the `semantic_search` tool in your prompt to ensure the tool is used.
 
 ## Using Semantic Code Search
 
@@ -219,9 +356,75 @@ result = Ai::ActiveContext::Queries::Code.new(
   search_term: "user authentication logic",
   user: current_user
 ).filter(
-  project_id: project.id,
+  project_or_id: project.id,
   path: "app/controllers/",  # Optional: filter by directory
   knn_count: 10,             # Number of vectors to compare
   limit: 10                  # Number of results to return
 )
+```
+
+## Troubleshooting
+
+### `All ActiveContext queues must be empty before indexing` error
+
+The `gitlab:semantic_search:setup:index_project` task fails with this error when an Active Context queue
+contains references. The error message lists the non-empty queues.
+
+A failed run, for example one that fails with `The code queue did not shrink`,
+can leave references in `Ai::ActiveContext::Queues::Code`, or move them to the retry queues.
+
+To resolve this issue, do one of the following:
+
+- If [embeddings generation](#embeddings-generation) works, process the queues:
+
+  ```ruby
+  ActiveContext.execute_all_queues!
+  Ai::ActiveContext::Queues::Code.queue_size
+  ```
+
+  Each call processes one batch per queue shard, so repeat the call until `queue_size` returns `0`.
+  If the size stops decreasing, see [Embeddings queue does not shrink](#embeddings-queue-does-not-shrink).
+
+  This method does not process items in the retry queues until their retry delay passes,
+  and never processes the dead queue. To empty those queues, clear them.
+
+- Clear each non-empty queue:
+
+  ```ruby
+  Ai::ActiveContext::Queues::Code.clear_tracking!
+  Ai::ActiveContext::Queues::CodeRetry.clear_tracking!
+  ActiveContext::Queues.retry_chain.each(&:clear_tracking!)
+  ActiveContext::DeadQueue.clear_tracking!
+  ```
+
+### Embeddings queue does not shrink
+
+`ActiveContext.execute_all_queues!` does not reduce the size of `Ai::ActiveContext::Queues::Code`.
+
+This issue usually means that GitLab cannot generate embeddings through AI Gateway.
+To confirm, run the [embeddings generation check](#embeddings-generation).
+If the check returns a `Forbidden by auth provider` error, see the next section.
+For other errors, check `log/active_context.log`.
+
+If you need help, ask in the `#f_semantic-code-search` or `#f_ai-gateway` Slack channels.
+
+### `Forbidden by auth provider` error
+
+This error occurs when AI Gateway cannot access Google Vertex AI.
+
+To resolve this issue:
+
+1. Verify that your local GitLab instance connects to your local AI Gateway.
+1. Verify that your local AI Gateway has credentials with access to Google Vertex AI.
+1. Check the AI Gateway logs for authentication errors.
+
+For more information, see the [AI Gateway authentication and authorization documentation](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/blob/main/docs/auth.md).
+
+### Repository is in the `failed` state
+
+GitLab does not retry repositories in the `failed` state automatically.
+To retry initial indexing, reset the repository to `pending`:
+
+```ruby
+repository.update!(state: :pending, last_commit: nil, metadata: {})
 ```

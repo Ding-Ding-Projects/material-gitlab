@@ -51,6 +51,20 @@ RSpec.describe GraphqlTriggers, feature_category: :api do
     end
   end
 
+  describe '.merge_request_ai_suggested_reviewers_updated' do
+    let_it_be(:merge_request) { create(:merge_request) }
+
+    it 'triggers the merge_request_ai_suggested_reviewers_updated subscription' do
+      expect(GitlabSchema.subscriptions).to receive(:trigger).with(
+        :merge_request_ai_suggested_reviewers_updated,
+        { issuable_id: merge_request.to_gid },
+        merge_request
+      ).and_call_original
+
+      ::GraphqlTriggers.merge_request_ai_suggested_reviewers_updated(merge_request)
+    end
+  end
+
   describe '.ai_completion_response' do
     let_it_be(:user) { create(:user) }
     let(:message) { build(:ai_message, user: user, resource: user) }
@@ -133,6 +147,16 @@ RSpec.describe GraphqlTriggers, feature_category: :api do
 
       ::GraphqlTriggers.workflow_events_updated(checkpoint)
     end
+
+    it 'triggers the subscription with the workflow when given one' do
+      expect(GitlabSchema.subscriptions).to receive(:trigger).with(
+        :workflow_events_updated,
+        { workflow_id: workflow.to_gid },
+        workflow
+      ).and_call_original
+
+      ::GraphqlTriggers.workflow_events_updated(workflow)
+    end
   end
 
   describe '.cd_rollout_updated', feature_category: :continuous_delivery do
@@ -201,6 +225,22 @@ RSpec.describe GraphqlTriggers, feature_category: :api do
       ).and_call_original
 
       ::GraphqlTriggers.cd_service_updated(service)
+    end
+  end
+
+  describe '.cd_environment_service_updated', feature_category: :continuous_delivery do
+    let_it_be(:environment) { create(:cd_environment) }
+    let_it_be(:rollout_environment) { create(:cd_rollout_environment, environment: environment) }
+    let_it_be(:deployment) { create(:cd_deployment, rollout_environment: rollout_environment) }
+
+    it 'triggers the cd_environment_service_updated subscription keyed by the environment' do
+      expect(GitlabSchema.subscriptions).to receive(:trigger).with(
+        :cd_environment_service_updated,
+        { environment_id: environment.to_gid },
+        deployment.service
+      ).and_call_original
+
+      ::GraphqlTriggers.cd_environment_service_updated(deployment)
     end
   end
 

@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Docker를 사용하여 Docker 이미지 빌드
 description: "GitLab CI/CD에서 셸 실행기, Docker-in-Docker, 소켓 바인딩 또는 파이프 바인딩을 사용하여 컨테이너 이미지를 빌드하고 푸시합니다."
 ---

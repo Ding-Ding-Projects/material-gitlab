@@ -125,7 +125,6 @@ RSpec.describe Gitlab::ImportExport::Group::TreeRestorer, feature: :subgroups, f
         id
         parent_id
         owner_id
-        created_at
         updated_at
         runners_token
         runners_token_encrypted
@@ -149,6 +148,10 @@ RSpec.describe Gitlab::ImportExport::Group::TreeRestorer, feature: :subgroups, f
 
       it 'does not import root group path' do
         expect(group.path).to eq('user-inputed-path')
+      end
+
+      it 'imports created_at' do
+        expect(group.created_at).to eq(Time.zone.parse(group_json['created_at']))
       end
 
       excluded_attributes.each do |excluded_attribute|
@@ -175,7 +178,7 @@ RSpec.describe Gitlab::ImportExport::Group::TreeRestorer, feature: :subgroups, f
     end
 
     it 'imports the group while complying with the parent shared runners setting' do
-      expect(group_tree_restorer.restore).to eq(true)
+      expect(group_tree_restorer.restore).to be(true)
       expect(shared.errors).to be_empty
 
       group.reload
@@ -196,7 +199,7 @@ RSpec.describe Gitlab::ImportExport::Group::TreeRestorer, feature: :subgroups, f
 
         allow(shared).to receive(:export_path).and_return(tmpdir)
 
-        expect(group_tree_restorer.restore).to eq(false)
+        expect(group_tree_restorer.restore).to be(false)
         expect(shared.errors).to include('Invalid file')
       end
     end

@@ -14,7 +14,7 @@ RSpec.shared_examples 'correct pipeline information for pipelines for merge requ
       render
 
       expect(rendered).to have_content pipeline.source_ref
-      expect(rendered).not_to have_content pipeline.ref
+      expect(rendered).to have_no_content pipeline.ref
     end
   end
 end

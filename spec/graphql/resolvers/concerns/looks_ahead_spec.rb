@@ -18,12 +18,12 @@ RSpec.describe LooksAhead do
     issues_resolver = Class.new(GraphQL::Schema::Resolver) do
       include LooksAhead
 
-      def resolve_with_lookahead(**args)
+      def resolve_with_lookahead(**_args)
         apply_lookahead(object.issues)
       end
 
       def unconditional_includes
-        [project: :group]
+        [{ project: :group }]
       end
 
       def preloads

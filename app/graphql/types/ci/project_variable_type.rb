@@ -7,6 +7,8 @@ module Types
       graphql_name 'CiProjectVariable'
       description 'CI/CD variables for a project.'
 
+      authorize_granular_token parent_authorizes: :read_variable
+
       connection_type_class Types::Ci::ProjectVariableConnectionType
       implements VariableInterface
 
@@ -34,5 +36,8 @@ module Types
         ::Ci::VariableValue.new(object).evaluate
       end
     end
+    # rubocop: enable Graphql/AuthorizeTypes
   end
 end
+
+Types::Ci::ProjectVariableType.prepend_mod

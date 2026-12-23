@@ -7,6 +7,8 @@ module Mutations
         class Restore < BaseMutation
           graphql_name 'AiCatalogItemVersionRestore'
 
+          include ::Mutations::Ai::Catalog::AiCatalogSaveRateLimitable
+
           field :item_version,
             ::Types::Ai::Catalog::VersionInterface,
             null: true,
@@ -27,6 +29,10 @@ module Mutations
 
           def resolve(id:, deprecate_current:)
             source_version = authorized_find!(id: id)
+
+            if ai_catalog_save_rate_limited?
+              return { item_version: nil, errors: [ai_catalog_save_rate_limited_message] }
+            end
 
             result = ::Ai::Catalog::ItemVersions::RestoreService.new(
               project: source_version.project,

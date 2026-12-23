@@ -5,6 +5,8 @@ import {
   GlButton,
   GlCard,
   GlCollapsibleListbox,
+  GlCollapsibleListboxFooter,
+  GlCollapsibleListboxFooterButton,
   GlForm,
   GlFormFields,
   GlAlert,
@@ -40,6 +42,8 @@ export default {
     GlButton,
     GlCard,
     GlCollapsibleListbox,
+    GlCollapsibleListboxFooter,
+    GlCollapsibleListboxFooterButton,
     GlForm,
     GlFormFields,
     GlAlert,
@@ -396,9 +400,6 @@ export default {
   },
   formId: 'subscription-group-form',
   i18n: {
-    groupDescription: __(
-      'A group represents your organization in GitLab. Groups allow you to manage users and collaborate across multiple projects.',
-    ),
     groupSelection: {
       placeholder: __('Select a group'),
       newGroupOption: s__('GroupsNew|Create new group'),
@@ -450,7 +451,11 @@ export default {
           data-testid="group-description"
           class="gl-mb-0 gl-mt-7 gl-text-center"
         >
-          {{ $options.i18n.groupDescription }}
+          {{
+            __(
+              'A group represents your organization in GitLab. Groups allow you to manage users and collaborate across multiple projects.',
+            )
+          }}
         </p>
       </div>
       <gl-card class="gl-mx-auto gl-mt-7 gl-max-w-62 gl-p-5">
@@ -494,18 +499,15 @@ export default {
                   </span>
                 </template>
                 <template #footer>
-                  <div
-                    class="gl-flex gl-flex-col gl-border-t-1 gl-border-t-dropdown gl-p-2 gl-pt-0 gl-border-t-solid"
-                  >
-                    <gl-button
-                      category="tertiary"
-                      block
-                      class="!gl-mt-2 !gl-justify-start"
+                  <gl-collapsible-listbox-footer>
+                    <gl-collapsible-listbox-footer-button
                       data-testid="show-new-group-form-button"
                       @click="showNewGroupForm"
-                      >{{ $options.i18n.groupSelection.newGroupOption }}</gl-button
+                      >{{
+                        $options.i18n.groupSelection.newGroupOption
+                      }}</gl-collapsible-listbox-footer-button
                     >
-                  </div>
+                  </gl-collapsible-listbox-footer>
                 </template>
               </gl-collapsible-listbox>
             </template>

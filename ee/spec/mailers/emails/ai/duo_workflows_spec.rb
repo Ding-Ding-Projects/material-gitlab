@@ -27,7 +27,7 @@ RSpec.describe Emails::Ai::DuoWorkflows, feature_category: :duo_agent_platform d
       allow(::Ai::DuoWorkflows::Workflow).to receive(:find_by_id).with(workflow.id).and_return(workflow)
       allow(User).to receive(:find_by_id).with(user.id).and_return(user)
       allow(user).to receive(:notification_email_for).and_return(user.email)
-      allow(workflow).to receive(:latest_ui_chat_log).and_return(ui_chat_log.is_a?(Array) ? ui_chat_log : [])
+      allow(workflow).to receive(:latest_ui_chat_log_history).and_return(ui_chat_log.is_a?(Array) ? ui_chat_log : [])
     end
 
     it 'sends mail with expected contents', :aggregate_failures do
@@ -91,7 +91,7 @@ RSpec.describe Emails::Ai::DuoWorkflows, feature_category: :duo_agent_platform d
 
     context 'when there is no checkpoint' do
       before do
-        allow(workflow).to receive(:latest_ui_chat_log).and_return([])
+        allow(workflow).to receive(:latest_ui_chat_log_history).and_return([])
       end
 
       it 'still renders and omits the pending action', :aggregate_failures do
@@ -134,7 +134,7 @@ RSpec.describe Emails::Ai::DuoWorkflows, feature_category: :duo_agent_platform d
       before do
         allow(::Ai::DuoWorkflows::Workflow).to receive(:find_by_id).with(namespace_workflow.id)
           .and_return(namespace_workflow)
-        allow(namespace_workflow).to receive(:latest_ui_chat_log).and_return(ui_chat_log)
+        allow(namespace_workflow).to receive(:latest_ui_chat_log_history).and_return(ui_chat_log)
       end
 
       it 'still renders and is delivered to the user default notification email' do

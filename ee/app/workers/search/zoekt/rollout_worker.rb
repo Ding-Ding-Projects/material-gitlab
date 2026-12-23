@@ -8,6 +8,7 @@ module Search
       include CronjobQueue # rubocop:disable Scalability/CronWorkerContext -- there is no relevant metadata
       include Gitlab::ExclusiveLeaseHelpers
       prepend ::Geo::SkipSecondary
+      include Search::Zoekt::SkipWalHealthIndicator
       include Gitlab::Loggable
 
       deduplicate :until_executed, if_deduplicated: :reschedule_once
@@ -15,14 +16,15 @@ module Search
       idempotent!
       urgency :low
 
+      # Kept short because a deferred job holds up the whole re-enqueue chain until it runs again.
       defer_on_database_health_signal :gitlab_main,
-        [:zoekt_nodes, :zoekt_enabled_namespaces, :zoekt_replicas, :zoekt_indices, :zoekt_repositories, :zoekt_tasks],
-        10.minutes
+        [:zoekt_enabled_namespaces, :zoekt_replicas, :zoekt_indices],
+        1.minute
+      skip_wal_health_indicator :rollout
 
-      MAX_RETRIES = 5
-      INITIAL_BACKOFF = 5.minutes
-
-      def perform(retry_count = 0)
+      # Keep the retry_count parameter for backwards compatibility: jobs scheduled by the removed
+      # back-off can outlive an upgrade. Remove it in the next major release (20.0).
+      def perform(_retry_count = nil)
         return false if Gitlab::CurrentSettings.zoekt_indexing_paused?
         return false unless Search::Zoekt.licensed_and_indexing_enabled?
 
@@ -30,15 +32,7 @@ module Search
           result = RolloutService.execute(dry_run: false, batch_size: Gitlab::CurrentSettings.zoekt_rollout_batch_size)
           logger.info(build_structured_payload(**{ message: result.message, changes: result.changes }))
 
-          if result.re_enqueue
-            self.class.perform_async
-          elsif retry_count < MAX_RETRIES
-            backoff_time = INITIAL_BACKOFF * (2**retry_count)
-            self.class.perform_in(backoff_time, retry_count + 1)
-          else
-            log_data = { message: "RolloutWorker exceeded max back off interval: #{result.message}" }
-            logger.info(build_structured_payload(**log_data))
-          end
+          self.class.perform_async if result.re_enqueue
         end
       end
 

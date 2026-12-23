@@ -36,21 +36,22 @@ describe('cleanup_status', () => {
     });
   };
 
-  it.each`
+  describe.each`
     status                | visible  | text
     ${UNFINISHED_STATUS}  | ${true}  | ${CLEANUP_STATUS_UNFINISHED}
     ${SCHEDULED_STATUS}   | ${true}  | ${CLEANUP_STATUS_SCHEDULED}
     ${ONGOING_STATUS}     | ${true}  | ${CLEANUP_STATUS_ONGOING}
     ${UNSCHEDULED_STATUS} | ${false} | ${''}
-  `(
-    'when the status is $status is $visible that the component is mounted and has the correct text',
-    ({ status, visible, text }) => {
+  `('when the status is $status', ({ status, visible, text }) => {
+    beforeEach(() => {
       mountComponent({ status });
+    });
 
+    it(`has the main icon visibility ${visible} and the correct text`, () => {
       expect(findMainIcon().exists()).toBe(visible);
       expect(wrapper.text()).toContain(text);
-    },
-  );
+    });
+  });
 
   describe('main icon', () => {
     it('exists', () => {
@@ -59,71 +60,83 @@ describe('cleanup_status', () => {
       expect(findMainIcon().exists()).toBe(true);
     });
 
-    it.each`
+    describe.each`
       status                | visible  | iconName
       ${UNFINISHED_STATUS}  | ${true}  | ${'expire'}
       ${SCHEDULED_STATUS}   | ${true}  | ${'clock'}
       ${ONGOING_STATUS}     | ${true}  | ${'clock'}
       ${UNSCHEDULED_STATUS} | ${false} | ${''}
-    `('matches "$iconName" when the status is "$status"', ({ status, visible, iconName }) => {
-      mountComponent({ status });
+    `('with the status "$status"', ({ status, visible, iconName }) => {
+      beforeEach(() => {
+        mountComponent({ status });
+      });
 
-      expect(findMainIcon().exists()).toBe(visible);
-      if (visible) {
-        const actualIcon = findMainIconName();
-        expect(actualIcon.exists()).toBe(true);
-        expect(actualIcon.props('name')).toBe(iconName);
-      }
+      it(`matches "${iconName}"`, () => {
+        expect(findMainIcon().exists()).toBe(visible);
+        if (visible) {
+          const actualIcon = findMainIconName();
+          expect(actualIcon.exists()).toBe(true);
+          expect(actualIcon.props('name')).toBe(iconName);
+        }
+      });
     });
   });
 
   describe('extra info icon', () => {
-    it.each`
+    describe.each`
       status               | visible
       ${UNFINISHED_STATUS} | ${true}
       ${SCHEDULED_STATUS}  | ${false}
       ${ONGOING_STATUS}    | ${false}
-    `(
-      'when the status is $status is $visible that the extra icon is visible',
-      ({ status, visible }) => {
+    `('when the status is $status', ({ status, visible }) => {
+      beforeEach(() => {
         mountComponent({ status, expirationPolicy: { next_run_at: '2063-04-08T01:44:03Z' } });
+      });
 
+      it(`has the extra icon visibility ${visible}`, () => {
         expect(findExtraInfoIcon().exists()).toBe(visible);
-      },
-    );
-
-    it(`when the status is ${UNFINISHED_STATUS} & expirationPolicy does not exist the extra icon is not visible`, () => {
-      mountComponent({
-        status: UNFINISHED_STATUS,
       });
-
-      expect(findExtraInfoIcon().exists()).toBe(false);
     });
 
-    it(`has a popover with a learn more link and a time frame for the next run`, () => {
-      jest.spyOn(Date, 'now').mockImplementation(() => new Date('2063-04-04T00:42:00Z').getTime());
-
-      mountComponent({
-        status: UNFINISHED_STATUS,
-        expirationPolicy: { next_run_at: '2063-04-08T01:44:03Z' },
+    describe('when the status is unfinished and expirationPolicy does not exist', () => {
+      beforeEach(() => {
+        mountComponent({
+          status: UNFINISHED_STATUS,
+        });
       });
 
-      expect(findPopover().exists()).toBe(true);
-      expect(findPopover().text()).toContain('The cleanup will continue within 4 days. Learn more');
-      expect(findPopover().findComponent(GlLink).exists()).toBe(true);
-      expect(findPopover().findComponent(GlLink).attributes('href')).toBe(cleanupPolicyHelpPage);
+      it('does not show the extra icon', () => {
+        expect(findExtraInfoIcon().exists()).toBe(false);
+      });
     });
 
-    it('id matches popover target attribute', () => {
-      mountComponent({
-        status: UNFINISHED_STATUS,
-        expirationPolicy: { next_run_at: '2063-04-08T01:44:03Z' },
+    describe('with an unfinished status and an expirationPolicy', () => {
+      beforeEach(() => {
+        jest
+          .spyOn(Date, 'now')
+          .mockImplementation(() => new Date('2063-04-04T00:42:00Z').getTime());
+
+        mountComponent({
+          status: UNFINISHED_STATUS,
+          expirationPolicy: { next_run_at: '2063-04-08T01:44:03Z' },
+        });
       });
 
-      const id = findExtraInfoIcon().attributes('id');
+      it(`has a popover with a learn more link and a time frame for the next run`, () => {
+        expect(findPopover().exists()).toBe(true);
+        expect(findPopover().text()).toContain(
+          'The cleanup will continue within 4 days. Learn more',
+        );
+        expect(findPopover().findComponent(GlLink).exists()).toBe(true);
+        expect(findPopover().findComponent(GlLink).attributes('href')).toBe(cleanupPolicyHelpPage);
+      });
 
-      expect(id).toMatch(/status-info-[0-9]+/);
-      expect(findPopover().props('target')).toEqual(id);
+      it('has an id that matches the popover target attribute', () => {
+        const id = findExtraInfoIcon().attributes('id');
+
+        expect(id).toMatch(/status-info-[0-9]+/);
+        expect(findPopover().props('target')).toEqual(id);
+      });
     });
   });
 });

@@ -8,6 +8,22 @@ module Projects
     PUBLIC_COUNT_KEY = 'public_open_issues_count'
     TOTAL_COUNT_KEY = 'total_open_issues_count'
 
+    # We only show issues count including confidential for users who have `:read_confidential_issues` permission.
+    # This will still show a discrepancy on issues number but should be less than before.
+    # Check https://gitlab.com/gitlab-org/gitlab-foss/issues/38418 description.
+
+    # rubocop: disable CodeReuse/ActiveRecord -- query method is the accepted pattern in CountService subclasses
+    def self.query(projects, public_only: true)
+      open_issues = Issue.opened.without_hidden
+
+      if public_only
+        open_issues.public_only.where(project: projects)
+      else
+        open_issues.where(project: projects)
+      end
+    end
+    # rubocop: enable CodeReuse/ActiveRecord
+
     def initialize(project, user = nil)
       @user = user
 
@@ -35,7 +51,7 @@ module Projects
     end
 
     # rubocop: disable CodeReuse/ActiveRecord
-    def refresh_cache(&block)
+    def refresh_cache(&_block)
       count_grouped_by_confidential = self.class.query(@project, public_only: false).group(:confidential).count
       public_count = count_grouped_by_confidential[false] || 0
       total_count = public_count + (count_grouped_by_confidential[true] || 0)
@@ -52,20 +68,6 @@ module Projects
     def delete_cache
       [public_count_cache_key, total_count_cache_key].each do |key|
         Rails.cache.delete(key)
-      end
-    end
-
-    # We only show issues count including confidential for users who have `:read_confidential_issues` permission.
-    # This will still show a discrepancy on issues number but should be less than before.
-    # Check https://gitlab.com/gitlab-org/gitlab-foss/issues/38418 description.
-
-    def self.query(projects, public_only: true)
-      open_issues = Issue.opened.without_hidden
-
-      if public_only
-        open_issues.public_only.where(project: projects)
-      else
-        open_issues.where(project: projects)
       end
     end
     # rubocop: enable CodeReuse/ActiveRecord

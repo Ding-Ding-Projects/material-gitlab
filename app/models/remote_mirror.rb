@@ -14,6 +14,7 @@ class RemoteMirror < ApplicationRecord
   MAX_INCREMENTAL_RUNTIME = 1.hour
   PROTECTED_BACKOFF_DELAY   = 1.minute
   UNPROTECTED_BACKOFF_DELAY = 5.minutes
+  NO_DELAY_BACKOFF_DELAY    = 30.seconds
 
   attr_encrypted :credentials,
     key: :db_key_base,
@@ -86,13 +87,7 @@ class RemoteMirror < ApplicationRecord
       )
     end
 
-    after_transition started: :failed do |remote_mirror|
-      remote_mirror.send_failure_notifications
-    end
-  end
-
-  def update_failed?
-    update_status == 'failed'
+    after_transition started: :failed, do: :send_failure_notifications
   end
 
   def update_in_progress?
@@ -113,18 +108,12 @@ class RemoteMirror < ApplicationRecord
       keep_divergent_refs: keep_divergent_refs?
     }
 
-    if only_protected_branches?
-      options[:only_branches_matching] = project.protected_branches.pluck(:name)
-    end
+    options[:only_branches_matching] = project.protected_branches.pluck(:name) if only_protected_branches?
 
     if ssh_mirror_url?
-      if ssh_key_auth? && ssh_private_key.present?
-        options[:ssh_key] = ssh_private_key
-      end
+      options[:ssh_key] = ssh_private_key if ssh_key_auth? && ssh_private_key.present?
 
-      if ssh_known_hosts.present?
-        options[:known_hosts] = ssh_known_hosts
-      end
+      options[:known_hosts] = ssh_known_hosts if ssh_known_hosts.present?
     end
 
     options
@@ -138,9 +127,9 @@ class RemoteMirror < ApplicationRecord
     return unless sync?
 
     if schedule_with_delay?
-      RepositoryUpdateRemoteMirrorWorker.perform_in(backoff_delay, self.id, Time.current)
+      RepositoryUpdateRemoteMirrorWorker.perform_in(backoff_delay, id, Time.current)
     else
-      RepositoryUpdateRemoteMirrorWorker.perform_async(self.id, Time.current)
+      RepositoryUpdateRemoteMirrorWorker.perform_async(id, Time.current)
     end
   end
 
@@ -197,19 +186,17 @@ class RemoteMirror < ApplicationRecord
   end
 
   def url=(value)
-    super(value) && return unless Gitlab::UrlSanitizer.valid?(value)
+    super && return unless Gitlab::UrlSanitizer.valid?(value)
 
     mirror_url = Gitlab::UrlSanitizer.new(value)
     self.credentials ||= {}
-    self.credentials = self.credentials.merge(mirror_url.credentials)
+    self.credentials = credentials.merge(mirror_url.credentials)
 
     super(mirror_url.sanitized_url)
   end
 
   def url
-    if super
-      Gitlab::UrlSanitizer.new(super, credentials: credentials).full_url
-    end
+    Gitlab::UrlSanitizer.new(super, credentials: credentials).full_url if super
   rescue StandardError
     super
   end
@@ -227,7 +214,9 @@ class RemoteMirror < ApplicationRecord
   end
 
   def backoff_delay
-    if self.only_protected_branches
+    return NO_DELAY_BACKOFF_DELAY if no_delay?
+
+    if only_protected_branches
       PROTECTED_BACKOFF_DELAY
     else
       UNPROTECTED_BACKOFF_DELAY
@@ -251,6 +240,10 @@ class RemoteMirror < ApplicationRecord
 
   private
 
+  def no_delay?
+    Feature.enabled?(:remote_mirror_no_delay, project, type: :ops)
+  end
+
   def enabling_mirror?
     enabled_changed? && enabled?
   end
@@ -258,7 +251,7 @@ class RemoteMirror < ApplicationRecord
   def store_credentials
     # This is a necessary workaround for attr_encrypted, which doesn't otherwise
     # notice that the credentials have changed
-    self.credentials = self.credentials # rubocop:disable Lint/SelfAssignment -- intentional to trigger attr_encrypted
+    self.credentials = credentials
   end
 
   # The remote URL omits any password if SSH public-key authentication is in use
@@ -271,10 +264,10 @@ class RemoteMirror < ApplicationRecord
   end
 
   def schedule_with_delay?
-    return false if Feature.enabled?(:remote_mirror_no_delay, project, type: :ops)
-    return false unless self.last_update_started_at
+    return false if no_delay?
+    return false unless last_update_started_at
 
-    self.last_update_started_at >= Time.current - backoff_delay
+    last_update_started_at >= Time.current - backoff_delay
   end
 
   def reset_fields
@@ -336,8 +329,10 @@ class RemoteMirror < ApplicationRecord
     return if value.blank?
 
     canonical = canonicalize_scp_style(value)
-    # Normalize to a credential-insensitive form so equivalent URLs compare equal.
-    Gitlab::UrlSanitizer.new(canonical).sanitized_url.chomp('/').delete_suffix('.git').chomp('/')
+    normalized = Addressable::URI.parse(Gitlab::UrlSanitizer.new(canonical).sanitized_url)
+    # Hostnames are case-insensitive, but repository paths may not be.
+    normalized.host = normalized.host&.downcase
+    normalized.to_s.chomp('/').delete_suffix('.git').chomp('/')
   rescue Addressable::URI::InvalidURIError
     nil
   end

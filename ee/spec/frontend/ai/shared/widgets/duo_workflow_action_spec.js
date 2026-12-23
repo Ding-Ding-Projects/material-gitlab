@@ -1,7 +1,14 @@
 import Vue, { nextTick } from 'vue';
 import { shallowMount } from '@vue/test-utils';
 import VueApollo from 'vue-apollo';
-import { GlButton, GlDisclosureDropdownItem } from '@gitlab/ui';
+import {
+  GlButton,
+  GlDisclosureDropdownItem,
+  GlIcon,
+  GlLink,
+  GlLoadingIcon,
+  GlPopover,
+} from '@gitlab/ui';
 import MockAdapter from 'axios-mock-adapter';
 import waitForPromises from 'helpers/wait_for_promises';
 import getDuoWorkflowStatusCheck from 'ee/ai/graphql/get_duo_workflow_status_check.query.graphql';
@@ -11,9 +18,13 @@ import axios from '~/lib/utils/axios_utils';
 import { createAlert } from '~/alert';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import DuoWorkflowAction from 'ee/ai/shared/widgets/duo_workflow_action.vue';
+import RepositoryRequiredButton from 'ee/ai/shared/widgets/repository_required_button.vue';
+import FlowUnavailableButton from 'ee/ai/shared/widgets/flow_unavailable_button.vue';
 import {
   mockCreateFlowResponse,
   mockDuoWorkflowStatusCheckEnabled,
+  mockDuoWorkflowStatusCheckEmptyRepository,
+  mockDuoWorkflowStatusCheckNullRepository,
   mockConfiguredFlowsResponse,
   mockEmptyConfiguredFlowsResponse,
 } from '../../mocks';
@@ -65,6 +76,9 @@ describe('DuoWorkflowAction component', () => {
 
   const findButton = () => wrapper.findComponent(GlButton);
   const findDropdownItem = () => wrapper.findComponent(GlDisclosureDropdownItem);
+  const findPopover = () => wrapper.findComponent(GlPopover);
+  const findRepositoryRequiredButton = () => wrapper.findComponent(RepositoryRequiredButton);
+  const findFlowUnavailableButton = () => wrapper.findComponent(FlowUnavailableButton);
 
   beforeEach(() => {
     mock = new MockAdapter(axios);
@@ -156,6 +170,8 @@ describe('DuoWorkflowAction component', () => {
             data: {
               project: {
                 id: 'gid://gitlab/Project/1',
+                webPath: '/gitlab-org/test-project',
+                repository: { empty: false },
                 duoWorkflowStatusCheck: {
                   enabled,
                   remoteFlowsEnabled,
@@ -211,6 +227,48 @@ describe('DuoWorkflowAction component', () => {
     });
   });
 
+  describe('repository state', () => {
+    describe('when the repository is empty', () => {
+      beforeEach(async () => {
+        mockGetHealthCheckHandler = jest
+          .fn()
+          .mockResolvedValue(mockDuoWorkflowStatusCheckEmptyRepository);
+        await createComponent({ slots: { default: 'My button' } });
+      });
+
+      it('passes the correct props to RepositoryRequiredButton', () => {
+        expect(findRepositoryRequiredButton().props()).toMatchObject({
+          projectWebPath: '/gitlab-org/test-project',
+          size: 'small',
+          variant: 'default',
+          category: 'primary',
+        });
+      });
+
+      it('forwards the default slot content to RepositoryRequiredButton', () => {
+        expect(findRepositoryRequiredButton().text()).toBe('My button');
+      });
+
+      it('does not call createAlert', () => {
+        expect(createAlert).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('when the repository is null', () => {
+      beforeEach(async () => {
+        mockGetHealthCheckHandler = jest
+          .fn()
+          .mockResolvedValue(mockDuoWorkflowStatusCheckNullRepository);
+        await createComponent({ slots: { default: 'My button' } });
+      });
+
+      it('renders RepositoryRequiredButton instead of the enabled button', () => {
+        expect(findRepositoryRequiredButton().exists()).toBe(true);
+        expect(findButton().exists()).toBe(false);
+      });
+    });
+  });
+
   describe('loading state', () => {
     beforeEach(async () => {
       await createComponent();
@@ -235,7 +293,7 @@ describe('DuoWorkflowAction component', () => {
         await waitForPromises();
       });
 
-      it('removes loading state when workflow starts successfully', () => {
+      it('removes loading state', () => {
         expect(findButton().props('loading')).toBe(false);
       });
     });
@@ -247,7 +305,8 @@ describe('DuoWorkflowAction component', () => {
 
         await waitForPromises();
       });
-      it('removes loading state when workflow fails to start', () => {
+
+      it('removes loading state', () => {
         expect(findButton().props('loading')).toBe(false);
       });
     });
@@ -301,7 +360,7 @@ describe('DuoWorkflowAction component', () => {
         findButton().vm.$emit('click');
       });
 
-      it('does not emit prompt-validation-error when goal matches regex', () => {
+      it('does not emit prompt-validation-error', () => {
         expect(wrapper.emitted('prompt-validation-error')).toBeUndefined();
       });
 
@@ -319,6 +378,133 @@ describe('DuoWorkflowAction component', () => {
       it('makes API call with correct data', () => {
         const request = mock.history.post[0];
         expect(JSON.parse(request.data)).toEqual(expectedRequestData);
+      });
+    });
+
+    describe('beforeStart', () => {
+      let resolveBeforeStart;
+      let beforeStart;
+
+      const click = () => {
+        findButton().vm.$emit('click');
+        return nextTick();
+      };
+
+      beforeEach(() => {
+        beforeStart = jest.fn(
+          () =>
+            new Promise((resolve) => {
+              resolveBeforeStart = resolve;
+            }),
+        );
+      });
+
+      describe('when the check is pending', () => {
+        beforeEach(async () => {
+          await createComponent({ props: { beforeStart } });
+          await click();
+        });
+
+        it('shows the loading state without starting the flow', () => {
+          expect(findButton().props('loading')).toBe(true);
+          expect(mock.history.post).toHaveLength(0);
+          expect(wrapper.emitted('triggering')).toBeUndefined();
+        });
+
+        it('ignores a second click', async () => {
+          await click();
+
+          expect(beforeStart).toHaveBeenCalledTimes(1);
+        });
+      });
+
+      describe.each([true, undefined])('when the check resolves to %s', (result) => {
+        beforeEach(async () => {
+          await createComponent({ props: { beforeStart } });
+          await click();
+          resolveBeforeStart(result);
+          await waitForPromises();
+        });
+
+        it('starts the flow', () => {
+          expect(mock.history.post).toHaveLength(1);
+          expect(wrapper.emitted('triggering')).toHaveLength(1);
+          expect(wrapper.emitted('triggered')).toHaveLength(1);
+        });
+      });
+
+      describe('when the check resolves to false', () => {
+        beforeEach(async () => {
+          await createComponent({ props: { beforeStart } });
+          await click();
+          resolveBeforeStart(false);
+          await waitForPromises();
+        });
+
+        it('does not start the flow', () => {
+          expect(mock.history.post).toHaveLength(0);
+          expect(wrapper.emitted('triggering')).toBeUndefined();
+          expect(wrapper.emitted('triggered')).toBeUndefined();
+        });
+
+        it('resets the loading state', () => {
+          expect(findButton().props('loading')).toBe(false);
+        });
+      });
+
+      describe('when the check throws', () => {
+        beforeEach(async () => {
+          await createComponent({
+            props: { beforeStart: jest.fn().mockRejectedValue(new Error('boom')) },
+          });
+          findButton().vm.$emit('click');
+          await waitForPromises();
+        });
+
+        it('starts the flow', () => {
+          expect(mock.history.post).toHaveLength(1);
+        });
+      });
+
+      describe('when the goal fails prompt validation', () => {
+        beforeEach(async () => {
+          await createComponent({
+            props: { beforeStart, promptValidatorRegex: /.*[Jj]enkinsfile.*/, goal: 'nope' },
+          });
+          await click();
+        });
+
+        it('does not run the check', () => {
+          expect(beforeStart).not.toHaveBeenCalled();
+        });
+      });
+
+      describe('when rendered as a dropdown item', () => {
+        beforeEach(async () => {
+          await createComponent({ props: { beforeStart, renderAs: 'dropdown-item' } });
+          findDropdownItem().vm.$emit('action');
+          await nextTick();
+        });
+
+        it('waits for the check before starting the flow', async () => {
+          expect(mock.history.post).toHaveLength(0);
+
+          resolveBeforeStart(true);
+          await waitForPromises();
+
+          expect(mock.history.post).toHaveLength(1);
+        });
+
+        describe('when the check resolves to false', () => {
+          beforeEach(async () => {
+            resolveBeforeStart(false);
+            await waitForPromises();
+          });
+
+          it('does not start the flow', () => {
+            expect(mock.history.post).toHaveLength(0);
+          });
+        });
       });
     });
 
@@ -676,6 +862,318 @@ describe('DuoWorkflowAction component', () => {
   });
 
   describe('Flow settings', () => {
+    describe('with a disabled flow message', () => {
+      const disabledFlowMessage = 'Enable the Developer flow for this project.';
+      const disabledFlowHelpPath = '/help/user/work_items/workplan';
+
+      describe.each([
+        ['configured', mockConfiguredFlowsResponse],
+        ['not configured', mockEmptyConfiguredFlowsResponse],
+      ])('when flow execution is off and the flow is %s', (_description, configuredFlows) => {
+        beforeEach(async () => {
+          const { project } = mockDuoWorkflowStatusCheckEnabled.data;
+          mockGetHealthCheckHandler.mockResolvedValue({
+            data: {
+              project: {
+                ...project,
+                duoWorkflowStatusCheck: {
+                  ...project.duoWorkflowStatusCheck,
+                  remoteFlowsEnabled: false,
+                },
+              },
+            },
+          });
+          mockGetConfiguredFlowsHandler.mockResolvedValue(configuredFlows);
+          await createComponent({ props: { disabledFlowMessage, disabledFlowHelpPath } });
+        });
+
+        it('shows the unavailable-flow explanation instead of an enabled action', () => {
+          expect(findButton().exists()).toBe(false);
+          expect(findFlowUnavailableButton().props()).toMatchObject({
+            message: disabledFlowMessage,
+            helpPath: disabledFlowHelpPath,
+          });
+        });
+
+        it('does not start a workflow', async () => {
+          findFlowUnavailableButton().vm.$emit('click');
+          await waitForPromises();
+
+          expect(mock.history.post).toHaveLength(0);
+          expect(wrapper.emitted('triggering')).toBeUndefined();
+        });
+      });
+
+      describe.each([
+        ['platform unavailable', { enabled: false }],
+        ['user not permitted', { createDuoWorkflowForCiAllowed: false }],
+      ])('when execution is off and %s', (_description, status) => {
+        beforeEach(async () => {
+          const { project } = mockDuoWorkflowStatusCheckEnabled.data;
+          mockGetHealthCheckHandler.mockResolvedValue({
+            data: {
+              project: {
+                ...project,
+                duoWorkflowStatusCheck: {
+                  ...project.duoWorkflowStatusCheck,
+                  remoteFlowsEnabled: false,
+                  ...status,
+                },
+              },
+            },
+          });
+          await createComponent({ props: { disabledFlowMessage } });
+        });
+
+        it('keeps the action hidden', () => {
+          expect(findButton().exists()).toBe(false);
+          expect(findFlowUnavailableButton().exists()).toBe(false);
+        });
+      });
+
+      describe.each`
+        state        | mockConfiguredFlows
+        ${'loading'} | ${() => mockGetConfiguredFlowsHandler.mockReturnValue(new Promise(() => {}))}
+        ${'failed'}  | ${() => mockGetConfiguredFlowsHandler.mockRejectedValue(new Error('Request failed'))}
+      `('when execution is off and flow settings are $state', ({ mockConfiguredFlows }) => {
+        beforeEach(async () => {
+          const { project } = mockDuoWorkflowStatusCheckEnabled.data;
+          mockGetHealthCheckHandler.mockResolvedValue({
+            data: {
+              project: {
+                ...project,
+                duoWorkflowStatusCheck: {
+                  ...project.duoWorkflowStatusCheck,
+                  remoteFlowsEnabled: false,
+                },
+              },
+            },
+          });
+          mockConfiguredFlows();
+          await createComponent({ props: { disabledFlowMessage } });
+        });
+
+        it('shows the disabled button based on the known execution setting', () => {
+          expect(findButton().exists()).toBe(false);
+          expect(findFlowUnavailableButton().props('message')).toBe(disabledFlowMessage);
+        });
+      });
+
+      describe('when the flow is not configured', () => {
+        beforeEach(async () => {
+          mockGetConfiguredFlowsHandler.mockResolvedValue(mockEmptyConfiguredFlowsResponse);
+          await createComponent({
+            props: { disabledFlowMessage, disabledFlowHelpPath, size: 'medium' },
+            slots: { default: 'My button' },
+          });
+        });
+
+        it('renders FlowUnavailableButton with the message and help path', () => {
+          expect(findButton().exists()).toBe(false);
+          expect(findFlowUnavailableButton().props()).toMatchObject({
+            message: disabledFlowMessage,
+            helpPath: disabledFlowHelpPath,
+            size: 'medium',
+            variant: 'default',
+            category: 'primary',
+          });
+        });
+
+        it('forwards the default slot content to FlowUnavailableButton', () => {
+          expect(findFlowUnavailableButton().text()).toBe('My button');
+        });
+
+        it('does not start a workflow', async () => {
+          findFlowUnavailableButton().vm.$emit('click');
+          await waitForPromises();
+
+          expect(mock.history.post).toHaveLength(0);
+          expect(wrapper.emitted('triggering')).toBeUndefined();
+        });
+      });
+
+      const turnOffFlowExecution = () => {
+        const { project } = mockDuoWorkflowStatusCheckEnabled.data;
+        mockGetHealthCheckHandler.mockResolvedValue({
+          data: {
+            project: {
+              ...project,
+              duoWorkflowStatusCheck: {
+                ...project.duoWorkflowStatusCheck,
+                remoteFlowsEnabled: false,
+              },
+            },
+          },
+        });
+      };
+      const unconfigureFlow = () =>
+        mockGetConfiguredFlowsHandler.mockResolvedValue(mockEmptyConfiguredFlowsResponse);
+
+      describe.each([
+        ['the flow is not configured', unconfigureFlow],
+        ['flow execution is off', turnOffFlowExecution],
+      ])('when %s and renderAs is dropdown-item', (_description, setup) => {
+        beforeEach(async () => {
+          setup();
+          await createComponent({
+            props: { disabledFlowMessage, disabledFlowHelpPath, renderAs: 'dropdown-item' },
+            slots: { default: 'Implement' },
+            stubs: { GlDisclosureDropdownItem },
+          });
+        });
+
+        it('renders a disabled dropdown item', () => {
+          expect(findFlowUnavailableButton().exists()).toBe(false);
+          expect(findDropdownItem().props('disabled')).toBe(true);
+          expect(findDropdownItem().find('button').attributes('aria-disabled')).toBe('true');
+          expect(findDropdownItem().find('button').text()).toContain('Implement');
+          expect(findDropdownItem().findComponent(GlIcon).props()).toMatchObject({
+            name: 'tanuki-ai',
+            variant: 'current',
+          });
+        });
+
+        it('explains why in a popover on the item, with a help link', () => {
+          expect(findPopover().props()).toMatchObject({
+            target: expect.any(Function),
+            triggers: 'hover focus',
+          });
+          expect(findPopover().props('target')()).toBe(findDropdownItem().element);
+          expect(findPopover().text()).toContain(disabledFlowMessage);
+          expect(findPopover().findComponent(GlLink).attributes()).toMatchObject({
+            href: disabledFlowHelpPath,
+            target: '_blank',
+          });
+        });
+
+        it('does not start a workflow on action', async () => {
+          findDropdownItem().vm.$emit('action');
+          await waitForPromises();
+
+          expect(mock.history.post).toHaveLength(0);
+          expect(wrapper.emitted('triggering')).toBeUndefined();
+        });
+      });
+
+      describe.each([
+        [
+          'the platform is unavailable',
+          () => {
+            const { project } = mockDuoWorkflowStatusCheckEnabled.data;
+            mockGetHealthCheckHandler.mockResolvedValue({
+              data: {
+                project: {
+                  ...project,
+                  duoWorkflowStatusCheck: {
+                    ...project.duoWorkflowStatusCheck,
+                    enabled: false,
+                    remoteFlowsEnabled: false,
+                  },
+                },
+              },
+            });
+          },
+        ],
+        [
+          'the repository is empty',
+          () =>
+            mockGetHealthCheckHandler.mockResolvedValue(mockDuoWorkflowStatusCheckEmptyRepository),
+        ],
+      ])('when %s and renderAs is dropdown-item', (_description, setup) => {
+        beforeEach(async () => {
+          setup();
+          await createComponent({ props: { disabledFlowMessage, renderAs: 'dropdown-item' } });
+        });
+
+        it('renders nothing', () => {
+          expect(findDropdownItem().exists()).toBe(false);
+        });
+      });
+
+      describe('when the flow is not configured, renderAs is dropdown-item and there is no message', () => {
+        beforeEach(async () => {
+          mockGetConfiguredFlowsHandler.mockResolvedValue(mockEmptyConfiguredFlowsResponse);
+          await createComponent({ props: { renderAs: 'dropdown-item' } });
+        });
+
+        it('renders nothing', () => {
+          expect(findDropdownItem().exists()).toBe(false);
+        });
+      });
+
+      describe('when the flow is configured', () => {
+        beforeEach(async () => {
+          await createComponent({ props: { disabledFlowMessage } });
+        });
+
+        it('renders the enabled button with the usual tooltip', () => {
+          expect(findFlowUnavailableButton().exists()).toBe(false);
+          expect(findButton().attributes('title')).toBe(defaultProps.hoverMessage);
+        });
+      });
+
+      describe('when flow settings are loading', () => {
+        beforeEach(async () => {
+          mockGetConfiguredFlowsHandler.mockReturnValue(new Promise(() => {}));
+          await createComponent({ props: { disabledFlowMessage } });
+        });
+
+        it('does not show an unavailable-flow explanation', () => {
+          expect(findFlowUnavailableButton().exists()).toBe(false);
+          expect(findButton().exists()).toBe(false);
+        });
+      });
+
+      describe('when flow settings fail to load', () => {
+        beforeEach(async () => {
+          mockGetConfiguredFlowsHandler.mockRejectedValue(new Error('Request failed'));
+          await createComponent({ props: { disabledFlowMessage } });
+        });
+
+        it('does not show an unavailable-flow explanation', () => {
+          expect(findFlowUnavailableButton().exists()).toBe(false);
+          expect(findButton().exists()).toBe(false);
+        });
+      });
+
+      describe('when the flow is not configured and the repository is empty', () => {
+        beforeEach(async () => {
+          mockGetHealthCheckHandler.mockResolvedValue(mockDuoWorkflowStatusCheckEmptyRepository);
+          mockGetConfiguredFlowsHandler.mockResolvedValue(mockEmptyConfiguredFlowsResponse);
+          await createComponent({ props: { disabledFlowMessage } });
+        });
+
+        it('renders FlowUnavailableButton instead of RepositoryRequiredButton', () => {
+          expect(findRepositoryRequiredButton().exists()).toBe(false);
+          expect(findFlowUnavailableButton().exists()).toBe(true);
+        });
+      });
+
+      describe('when the user cannot create a workflow', () => {
+        beforeEach(async () => {
+          mockGetHealthCheckHandler.mockResolvedValue({
+            data: {
+              project: {
+                id: 'gid://gitlab/Project/1',
+                duoWorkflowStatusCheck: {
+                  enabled: true,
+                  remoteFlowsEnabled: true,
+                  createDuoWorkflowForCiAllowed: false,
+                },
+              },
+            },
+          });
+          mockGetConfiguredFlowsHandler.mockResolvedValue(mockEmptyConfiguredFlowsResponse);
+          await createComponent({ props: { disabledFlowMessage } });
+        });
+
+        it('does not render the button', () => {
+          expect(findButton().exists()).toBe(false);
+          expect(findFlowUnavailableButton().exists()).toBe(false);
+        });
+      });
+    });
+
     describe('when flow is configured in settings', () => {
       beforeEach(async () => {
         await createComponent();
@@ -754,6 +1252,68 @@ describe('DuoWorkflowAction component', () => {
     });
   });
 
+  describe('rendered variant', () => {
+    const disabledStatusCheck = {
+      data: {
+        project: {
+          id: 'gid://gitlab/Project/1',
+          webPath: '/gitlab-org/test-project',
+          repository: { empty: false },
+          duoWorkflowStatusCheck: null,
+        },
+      },
+    };
+
+    describe.each`
+      description                                     | response                                     | renderAs           | expected
+      ${'the action is disabled'}                     | ${disabledStatusCheck}                       | ${'button'}        | ${null}
+      ${'the action is enabled as a button'}          | ${mockDuoWorkflowStatusCheckEnabled}         | ${'button'}        | ${'button'}
+      ${'the action is enabled as a dropdown item'}   | ${mockDuoWorkflowStatusCheckEnabled}         | ${'dropdown-item'} | ${'dropdown-item'}
+      ${'the repository is empty as a button'}        | ${mockDuoWorkflowStatusCheckEmptyRepository} | ${'button'}        | ${'repository-required'}
+      ${'the repository is empty as a dropdown item'} | ${mockDuoWorkflowStatusCheckEmptyRepository} | ${'dropdown-item'} | ${null}
+    `('when $description', ({ response, renderAs, expected }) => {
+      beforeEach(async () => {
+        mockGetHealthCheckHandler = jest.fn().mockResolvedValue(response);
+        await createComponent({ props: { renderAs } });
+      });
+
+      it(`renders the ${expected ?? 'no'} variant`, () => {
+        expect(findButton().exists()).toBe(expected === 'button');
+        expect(findDropdownItem().exists()).toBe(expected === 'dropdown-item');
+        expect(findRepositoryRequiredButton().exists()).toBe(expected === 'repository-required');
+      });
+    });
+  });
+
+  describe('render-mode-change event', () => {
+    const disabledStatusCheck = {
+      data: {
+        project: {
+          id: 'gid://gitlab/Project/1',
+          webPath: '/gitlab-org/test-project',
+          repository: { empty: false },
+          duoWorkflowStatusCheck: null,
+        },
+      },
+    };
+
+    describe.each`
+      description                  | response                                     | isRendered
+      ${'the action is disabled'}  | ${disabledStatusCheck}                       | ${false}
+      ${'the action is enabled'}   | ${mockDuoWorkflowStatusCheckEnabled}         | ${true}
+      ${'the repository is empty'} | ${mockDuoWorkflowStatusCheckEmptyRepository} | ${false}
+    `('when $description as a dropdown item', ({ response, isRendered }) => {
+      beforeEach(async () => {
+        mockGetHealthCheckHandler = jest.fn().mockResolvedValue(response);
+        await createComponent({ props: { renderAs: 'dropdown-item' } });
+      });
+
+      it(`emits ${isRendered} for whether it renders anything`, () => {
+        expect(wrapper.emitted('render-mode-change').at(-1)).toEqual([isRendered]);
+      });
+    });
+  });
+
   describe('renderAs prop', () => {
     describe('when renderAs is "button" (default)', () => {
       it('renders a GlButton and no GlDisclosureDropdownItem', async () => {
@@ -772,7 +1332,19 @@ describe('DuoWorkflowAction component', () => {
         expect(findButton().exists()).toBe(false);
       });
 
-      it('starts the workflow when the item is actioned', async () => {
+      it('renders the icon like a dropdown item with an icon', async () => {
+        await createComponent({
+          props: { renderAs: 'dropdown-item' },
+          stubs: { GlDisclosureDropdownItem },
+        });
+
+        expect(findDropdownItem().findComponent(GlIcon).props()).toMatchObject({
+          name: 'tanuki-ai',
+          variant: 'current',
+        });
+      });
+
+      it('starts the workflow on action', async () => {
         await createComponent({ props: { renderAs: 'dropdown-item' } });
         findDropdownItem().vm.$emit('action');
         await waitForPromises();
@@ -782,12 +1354,167 @@ describe('DuoWorkflowAction component', () => {
     });
   });
 
+  describe('dropdown item loading state', () => {
+    const findLoadingItem = () =>
+      wrapper.find('[data-testid="duo-workflow-action-dropdown-item-loading"]');
+    const findLoadingIcon = () => wrapper.findComponent(GlLoadingIcon);
+    const pending = () => new Promise(() => {});
+    const statusCheckWith = (project) => ({ data: { project } });
+    const { project: enabledProject } = mockDuoWorkflowStatusCheckEnabled.data;
+    const withStatus = (status) =>
+      statusCheckWith({
+        ...enabledProject,
+        duoWorkflowStatusCheck: { ...enabledProject.duoWorkflowStatusCheck, ...status },
+      });
+
+    const mountDropdownItem = (props = {}) =>
+      createComponent({
+        props: { renderAs: 'dropdown-item', ...props },
+        slots: { default: 'Implement' },
+        stubs: { GlDisclosureDropdownItem },
+      });
+
+    const expectNothingRendered = () => {
+      expect(findLoadingItem().exists()).toBe(false);
+      expect(findDropdownItem().exists()).toBe(false);
+    };
+
+    describe('while the status check query is pending', () => {
+      beforeEach(async () => {
+        mockGetHealthCheckHandler.mockReturnValue(pending());
+        await mountDropdownItem();
+      });
+
+      it('renders a disabled item with a spinner and the slot label', () => {
+        expect(findLoadingItem().exists()).toBe(true);
+        expect(findDropdownItem().props('disabled')).toBe(true);
+        expect(findDropdownItem().find('button').attributes('aria-disabled')).toBe('true');
+        expect(findDropdownItem().text()).toContain('Implement');
+        expect(findLoadingIcon().props('label')).toBe('Loading');
+        expect(findDropdownItem().findComponent(GlIcon).exists()).toBe(false);
+      });
+
+      it('ignores the action event', async () => {
+        findDropdownItem().vm.$emit('action');
+        await waitForPromises();
+
+        expect(mock.history.post).toHaveLength(0);
+      });
+
+      // `renderMode` is watched immediately, before `$apollo.queries` exists.
+      it('reports that it renders something on the first render-mode-change', () => {
+        expect(wrapper.emitted('render-mode-change')[0]).toEqual([true]);
+      });
+    });
+
+    describe('while the configured flows query is pending', () => {
+      beforeEach(async () => {
+        mockGetConfiguredFlowsHandler.mockReturnValue(pending());
+        await mountDropdownItem();
+      });
+
+      it('keeps showing the loading item', () => {
+        expect(findLoadingItem().exists()).toBe(true);
+        expect(findDropdownItem().find('button').text()).toContain('Implement');
+      });
+    });
+
+    describe('when both queries resolve with a configured flow', () => {
+      it('replaces the loading item with the real item', async () => {
+        let resolveHealthCheck;
+        mockGetHealthCheckHandler.mockReturnValue(
+          new Promise((resolve) => {
+            resolveHealthCheck = resolve;
+          }),
+        );
+        await mountDropdownItem();
+
+        expect(findLoadingItem().exists()).toBe(true);
+
+        resolveHealthCheck(mockDuoWorkflowStatusCheckEnabled);
+        await waitForPromises();
+
+        expect(findLoadingItem().exists()).toBe(false);
+        expect(findLoadingIcon().exists()).toBe(false);
+        expect(findDropdownItem().props('disabled')).toBe(false);
+        expect(findDropdownItem().findComponent(GlIcon).props('name')).toBe('tanuki-ai');
+      });
+    });
+
+    describe('when the flow is not configured and a message is set', () => {
+      it('replaces the loading item with the unavailable item', async () => {
+        mockGetConfiguredFlowsHandler.mockResolvedValue(mockEmptyConfiguredFlowsResponse);
+        await mountDropdownItem({ disabledFlowMessage: 'Not turned on' });
+
+        expect(findLoadingItem().exists()).toBe(false);
+        expect(findDropdownItem().props('disabled')).toBe(true);
+        expect(findPopover().text()).toContain('Not turned on');
+      });
+    });
+
+    describe.each`
+      description                           | mockStatus
+      ${'Duo is unavailable'}               | ${() => mockGetHealthCheckHandler.mockResolvedValue(withStatus({ enabled: false, remoteFlowsEnabled: false }))}
+      ${'remote flows are disabled'}        | ${() => mockGetHealthCheckHandler.mockResolvedValue(withStatus({ remoteFlowsEnabled: false }))}
+      ${'the project has no id'}            | ${() => mockGetHealthCheckHandler.mockResolvedValue(statusCheckWith({ ...enabledProject, id: null }))}
+      ${'the status check query fails'}     | ${() => mockGetHealthCheckHandler.mockRejectedValue(new Error('Request failed'))}
+      ${'the flow is not configured'}       | ${() => mockGetConfiguredFlowsHandler.mockResolvedValue(mockEmptyConfiguredFlowsResponse)}
+      ${'the configured flows query fails'} | ${() => mockGetConfiguredFlowsHandler.mockRejectedValue(new Error('Request failed'))}
+    `('when $description and there is no message', ({ mockStatus }) => {
+      beforeEach(async () => {
+        mockStatus();
+        await mountDropdownItem();
+      });
+
+      it('stops loading and renders nothing', () => {
+        expectNothingRendered();
+      });
+    });
+
+    describe('when the configured flows query fails', () => {
+      it('shows an alert and stops loading', async () => {
+        mockGetConfiguredFlowsHandler.mockRejectedValue(new Error('Request failed'));
+        await mountDropdownItem();
+
+        expect(createAlert).toHaveBeenCalled();
+        expectNothingRendered();
+      });
+    });
+
+    describe('when projectPath is empty', () => {
+      it('does not render a loading item', async () => {
+        await mountDropdownItem({ projectPath: '' });
+
+        expectNothingRendered();
+      });
+    });
+
+    describe('when rendered as a button', () => {
+      it('never renders the loading item', async () => {
+        mockGetHealthCheckHandler.mockReturnValue(pending());
+        await createComponent();
+
+        expect(findLoadingItem().exists()).toBe(false);
+        expect(findLoadingIcon().exists()).toBe(false);
+        expect(findButton().exists()).toBe(false);
+      });
+    });
+  });
+
+  describe('enabled branch $attrs forwarding', () => {
+    it('forwards $attrs.disabled to the enabled GlButton', async () => {
+      await createComponent({ attrs: { disabled: true } });
+
+      expect(findButton().attributes()).toHaveProperty('disabled');
+    });
+  });
+
   describe('triggering and triggered events', () => {
     beforeEach(async () => {
       await createComponent();
     });
 
-    it('emits triggering when the workflow starts', async () => {
+    it('emits triggering as the workflow starts', async () => {
       mock.onPost(duoWorkflowInvokePath).reply(() => new Promise(() => {}));
 
       findButton().vm.$emit('click');
@@ -796,14 +1523,14 @@ describe('DuoWorkflowAction component', () => {
       expect(wrapper.emitted('triggering')).toHaveLength(1);
     });
 
-    it('emits triggered when the workflow request succeeds', async () => {
+    it('emits triggered after the workflow request succeeds', async () => {
       findButton().vm.$emit('click');
       await waitForPromises();
 
       expect(wrapper.emitted('triggered')).toHaveLength(1);
     });
 
-    it('emits triggered when the workflow request fails', async () => {
+    it('emits triggered after the workflow request fails', async () => {
       mock.onPost(duoWorkflowInvokePath).reply(500);
       findButton().vm.$emit('click');
       await waitForPromises();

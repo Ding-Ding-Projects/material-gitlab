@@ -8,6 +8,9 @@ module Types
         graphql_name 'SubscriptionFutureEntry'
         description 'Represents an entry from the future subscriptions'
 
+        authorize_granular_token permissions: :read_license, boundary: :instance, boundary_type: :instance,
+          assignable_when: [:admin]
+
         field :type, GraphQL::Types::String,
           null: false, description: 'Type of license the subscription will yield.'
 
@@ -42,6 +45,7 @@ module Types
           end
         end
       end
+      # rubocop: enable Graphql/AuthorizeTypes
     end
   end
 end

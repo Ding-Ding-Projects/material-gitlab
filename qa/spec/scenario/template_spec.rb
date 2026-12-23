@@ -2,9 +2,9 @@
 
 RSpec.describe QA::Scenario::Template do
   let(:release) { spy('QA::Runtime::Release') } # rubocop:disable RSpec/VerifiedDoubles
-  let(:feature) { class_spy('QA::Runtime::Feature') }
-  let(:scenario) { class_spy('QA::Runtime::Scenario') }
-  let(:runner) { class_spy('QA::Specs::Runner') }
+  let(:feature) { class_spy(QA::Runtime::Feature) }
+  let(:scenario) { class_spy(QA::Runtime::Scenario) }
+  let(:runner) { class_spy(QA::Specs::Runner) }
 
   let(:gitlab_address) { 'https://gitlab.com/' }
   let(:gitlab_address_from_env) { 'https://staging.gitlab.com/' }

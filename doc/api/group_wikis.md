@@ -1,7 +1,7 @@
 ---
 stage: Plan
-group: Knowledge
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Planner Intelligence
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Group wikis API
 ---
 
@@ -17,6 +17,21 @@ An API for [project wikis](wikis.md) is also available.
 
 Comments on a wiki page are called `notes`. To interact with them, use the [notes API](notes.md#group-wikis).
 
+## Rate limits
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/266523) in GitLab 19.6 [with a feature flag](../administration/feature_flags/_index.md) named `wiki_read_unauthenticated_rate_limit_enforce`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
+A rate limit applies to unauthenticated requests that list or retrieve pages in a group wiki.
+For more information, see [rate limits](../rate_limits/_index.md#api-and-rails-console).
+
 ## List wiki pages
 
 Lists all wiki pages for a specified group.
@@ -31,7 +46,7 @@ GET /groups/:id/wikis
 | `with_content` | boolean        | No       | Include pages' content. |
 
 ```shell
-curl \
+curl --request GET \
   --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/groups/1/wikis?with_content=1"
 ```
@@ -45,20 +60,26 @@ Example response:
     "format" : "markdown",
     "slug" : "deploy",
     "title" : "deploy",
-    "encoding": "UTF-8"
+    "wiki_page_meta_id": 1,
+    "encoding": "UTF-8",
+    "front_matter": {}
   },
   {
     "content" : "Our development process is described here.",
     "format" : "markdown",
     "slug" : "development",
     "title" : "development",
-    "encoding": "UTF-8"
+    "wiki_page_meta_id": 2,
+    "encoding": "UTF-8",
+    "front_matter": {}
   },{
     "content" : "*  [Deploy](deploy)\n*  [Development](development)",
     "format" : "markdown",
     "slug" : "home",
     "title" : "home",
-    "encoding": "UTF-8"
+    "wiki_page_meta_id": 3,
+    "encoding": "UTF-8",
+    "front_matter": {}
   }
 ]
 ```
@@ -79,7 +100,7 @@ GET /groups/:id/wikis/:slug
 | `version`     | string         | No       | Wiki page version SHA. |
 
 ```shell
-curl \
+curl --request GET \
   --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/groups/1/wikis/home"
 ```
@@ -92,7 +113,9 @@ Example response:
   "format" : "markdown",
   "slug" : "home",
   "title" : "home",
-  "encoding": "UTF-8"
+  "wiki_page_meta_id": 3,
+  "encoding": "UTF-8",
+  "front_matter": {}
 }
 ```
 
@@ -123,10 +146,12 @@ Example response:
 ```json
 {
   "content" : "Hello world",
-  "format" : "markdown",
+  "format" : "rdoc",
   "slug" : "Hello",
   "title" : "Hello",
-  "encoding": "UTF-8"
+  "wiki_page_meta_id": 4,
+  "encoding": "UTF-8",
+  "front_matter": {}
 }
 ```
 
@@ -145,6 +170,7 @@ PUT /groups/:id/wikis/:slug
 | `title`   | string         | Yes, if `content` is not provided | The title of the wiki page. |
 | `format`  | string         | No                                 | The format of the wiki page. Available formats are `markdown` (default), `rdoc`, `asciidoc`, and `org`. |
 | `slug`    | string         | Yes                                | URL encoded slug (a unique string) of the wiki page. For example: `dir%2Fpage_name`. |
+{.sortable}
 
 ```shell
 curl --request PUT \
@@ -160,10 +186,12 @@ Example response:
 ```json
 {
   "content" : "documentation",
-  "format" : "markdown",
+  "format" : "rdoc",
   "slug" : "Docs",
   "title" : "Docs",
-  "encoding": "UTF-8"
+  "wiki_page_meta_id": 5,
+  "encoding": "UTF-8",
+  "front_matter": {}
 }
 ```
 

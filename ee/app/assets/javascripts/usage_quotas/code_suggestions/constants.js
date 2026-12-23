@@ -25,7 +25,7 @@ export const DUO_CSS_IDENTIFIERS = {
 
 export const DUO_HEALTH_CHECK_CATEGORIES = [
   {
-    values: ['ai_gateway_url_presence_probe'],
+    values: ['ai_gateway_url_presence_probe', 'vendored_features_probe'],
     title: __('AI Gateway'),
     description: s__(
       'CodeSuggestions|The AI gateway URL must be set up as an environment variable.',
@@ -61,7 +61,7 @@ export const DUO_HEALTH_CHECK_CATEGORIES = [
     values: ['end_to_end_probe'],
     title: __('System exchange'),
     description: s__(
-      'CodeSuggestions|A code snippet must be passable to the AI-gateway for users to utilize GitLab Duo in their IDE.',
+      'CodeSuggestions|The AI Gateway must return a code suggestion for users to use GitLab Duo in their IDE. This test sends one Code Suggestions request, which can consume GitLab Credits.',
     ),
   },
   {

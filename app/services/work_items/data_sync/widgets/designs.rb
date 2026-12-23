@@ -46,7 +46,8 @@ module WorkItems
         end
 
         def user_can_copy?
-          current_user.can?(:read_design, work_item) && current_user.can?(:admin_issue, target_work_item)
+          Ability.allowed?(current_user, :read_design, work_item) &&
+            Ability.allowed?(current_user, :admin_issue, target_work_item)
         end
 
         # cleanup all designs for the work item, we use destroy as there are the notes, user_mentions and events

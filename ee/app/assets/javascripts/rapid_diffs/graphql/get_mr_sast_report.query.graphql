@@ -1,12 +1,15 @@
 #import "ee/graphql_shared/fragments/vulnerability_detail.fragment.graphql"
 
-# @feature_category: code_review_workflow
+# @feature_category: vulnerability_management
 query getMrSastReport($fullPath: ID!, $iid: String!) {
   project(fullPath: $fullPath) {
     id
     mergeRequest(iid: $iid) {
       id
+      diffHeadSha
       sastReport: findingReportsComparer(reportType: SAST) {
+        status
+        statusReason
         report {
           added {
             identifiers {

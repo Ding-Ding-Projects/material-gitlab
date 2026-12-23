@@ -73,12 +73,44 @@ RSpec.describe 'SecurityScanProfileDetach', feature_category: :security_testing_
         it_behaves_like 'a mutation that returns a top-level access error'
       end
 
-      context 'when security_scan_profiles_feature feature flag is disabled' do
-        before do
-          stub_feature_flags(security_scan_profiles_feature: false)
+      describe 'granular token authorization' do
+        context 'when every target is a project' do
+          it_behaves_like 'authorizing granular token permissions for GraphQL', :apply_security_scan_profiles do
+            let(:user) { current_user }
+            let(:boundary_object) { project1 }
+            let(:project_ids) { [project1.to_global_id.to_s] }
+            let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+          end
         end
 
-        it_behaves_like 'a mutation that returns a top-level access error'
+        context 'when every target is a group' do
+          it_behaves_like 'authorizing granular token permissions for GraphQL', :apply_security_scan_profiles do
+            let(:user) { current_user }
+            let(:boundary_object) { root_group }
+            let(:project_ids) { nil }
+            let(:group_ids) { [group1.to_global_id.to_s] }
+            let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+          end
+        end
+
+        context 'when the token covers only one of the projects' do
+          let(:pat) do
+            create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(project1),
+              permissions: ::Authz::PermissionGroups::Assignable
+                .preferred_for_permission(:apply_security_scan_profiles).name)
+          end
+
+          before do
+            create(:security_scan_profile_project, scan_profile: profile, project: project1)
+          end
+
+          it 'returns an access error and detaches nothing', :aggregate_failures do
+            expect { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+              .not_to change { Security::ScanProfileProject.count }
+
+            expect_graphql_errors_to_include(/requires a fine-grained personal access token/)
+          end
+        end
       end
 
       it 'triggers an internal event' do
@@ -102,9 +134,81 @@ RSpec.describe 'SecurityScanProfileDetach', feature_category: :security_testing_
 
           expect(response).to have_gitlab_http_status(:success)
           expect(mutation_result['errors']).to be_empty
-          expect(Security::ScanProfileProject.by_project_id(project1).for_scan_profile(profile)).not_to exist
-          expect(Security::ScanProfileProject.by_project_id(project2).for_scan_profile(profile)).not_to exist
+          expect(Security::ScanProfileProject.by_project_id(project1).for_scan_profiles(profile)).not_to exist
+          expect(Security::ScanProfileProject.by_project_id(project2).for_scan_profiles(profile)).not_to exist
         end
+      end
+
+      context 'with template based profile id (preset key)' do
+        let(:security_scan_profile_id) { 'gid://gitlab/Security::ScanProfile/triage_and_remediation_standard' }
+
+        def create_saved_preset(preset_key)
+          create(:security_scan_profile,
+            namespace: root_group,
+            scan_type: :triage_and_remediation,
+            name: Security::DefaultScanProfiles.find_by_preset_key(preset_key).name,
+            gitlab_recommended: true)
+        end
+
+        context 'when the template was never applied' do
+          it 'returns no errors and changes nothing' do
+            create(:security_scan_profile_project, scan_profile: profile, project: project1)
+
+            expect { post_graphql_mutation(mutation, current_user: current_user) }
+              .to not_change { Security::ScanProfile.count }
+              .and not_change { Security::ScanProfileProject.count }
+              .and not_trigger_internal_events('detach_scan_profile')
+
+            expect(response).to have_gitlab_http_status(:success)
+            expect(mutation_result['errors']).to be_empty
+          end
+        end
+
+        context 'when only another preset of the same scan type is saved' do
+          let!(:conservative) { create_saved_preset(:triage_and_remediation_conservative) }
+
+          before do
+            create(:security_scan_profile_project, scan_profile: conservative, project: project1)
+          end
+
+          it 'changes nothing and keeps the other preset attached' do
+            expect { post_graphql_mutation(mutation, current_user: current_user) }
+              .not_to change { Security::ScanProfileProject.count }
+
+            expect(mutation_result['errors']).to be_empty
+            expect(Security::ScanProfileProject.by_project_id(project1).for_scan_profiles(conservative)).to exist
+          end
+        end
+
+        context 'when the template has a saved preset' do
+          let!(:standard) { create_saved_preset(:triage_and_remediation_standard) }
+
+          before do
+            create(:security_scan_profile_project, scan_profile: standard, project: project1)
+            create(:security_scan_profile_project, scan_profile: profile, project: project1)
+          end
+
+          it 'detaches the saved preset' do
+            expect { post_graphql_mutation(mutation, current_user: current_user) }
+              .to change { Security::ScanProfileProject.count }.by(-1)
+
+            expect(mutation_result['errors']).to be_empty
+            expect(Security::ScanProfileProject.by_project_id(project1).for_scan_profiles(standard)).not_to exist
+            expect(Security::ScanProfileProject.by_project_id(project1).for_scan_profiles(profile)).to exist
+          end
+        end
+      end
+
+      context 'with a scan type that has no preset template' do
+        let(:security_scan_profile_id) { 'gid://gitlab/Security::ScanProfile/container_scanning' }
+
+        it_behaves_like 'a mutation that returns a top-level access error'
+      end
+
+      context 'with unknown preset key' do
+        let(:security_scan_profile_id) { 'gid://gitlab/Security::ScanProfile/invalid_type' }
+
+        it_behaves_like 'a mutation that returns a top-level access error'
       end
 
       context 'with groups in items' do
@@ -161,7 +265,7 @@ RSpec.describe 'SecurityScanProfileDetach', feature_category: :security_testing_
             post_graphql_mutation(mutation, current_user: current_user)
 
             expect(response).to have_gitlab_http_status(:success)
-            expect(graphql_errors.first['message']).to eq('All items should belong to the same root namespace')
+            expect(graphql_errors.first['message']).to eq('All items should belong to the same root group')
           end
         end
 
@@ -192,7 +296,20 @@ RSpec.describe 'SecurityScanProfileDetach', feature_category: :security_testing_
             post_graphql_mutation(mutation, current_user: current_user)
 
             expect(response).to have_gitlab_http_status(:success)
-            expect(graphql_errors.first['message']).to eq('All items should belong to the same root namespace')
+            expect(graphql_errors.first['message']).to eq('All items should belong to the same root group')
+          end
+        end
+
+        context 'when project is in a personal namespace' do
+          let_it_be(:personal_namespace_user) { create(:user, :with_namespace) }
+          let_it_be(:personal_project) { create(:project, namespace: personal_namespace_user.namespace) }
+          let(:project_ids) { [personal_project.to_global_id.to_s] }
+
+          it 'returns validation error instead of an internal server error' do
+            post_graphql_mutation(mutation, current_user: personal_namespace_user)
+
+            expect(response).to have_gitlab_http_status(:success)
+            expect(graphql_errors.first['message']).to eq('All items should belong to the same root group')
           end
         end
       end
@@ -220,7 +337,9 @@ RSpec.describe 'SecurityScanProfileDetach', feature_category: :security_testing_
 
         before do
           create(:security_scan_profile_project, scan_profile: profile, project: project1)
-          allow(Project).to receive(:projects_user_can).and_return([project1])
+          allow(Ability).to receive(:allowed?).and_call_original
+          allow(Ability).to receive(:allowed?)
+            .with(current_user, :apply_security_scan_profiles, project2).and_return(false)
         end
 
         it_behaves_like 'a mutation that returns a top-level access error'
@@ -235,7 +354,9 @@ RSpec.describe 'SecurityScanProfileDetach', feature_category: :security_testing_
         let(:group_ids) { [root_group.to_global_id.to_s, subgroup.to_global_id.to_s] }
 
         before do
-          allow(Group).to receive(:groups_user_can).and_return([root_group])
+          allow(Ability).to receive(:allowed?).and_call_original
+          allow(Ability).to receive(:allowed?)
+            .with(current_user, :apply_security_scan_profiles, subgroup).and_return(false)
         end
 
         it_behaves_like 'a mutation that returns a top-level access error'

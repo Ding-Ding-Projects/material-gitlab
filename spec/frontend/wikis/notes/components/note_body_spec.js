@@ -42,21 +42,25 @@ describe('NoteBody', () => {
         expect(renderGFM).toHaveBeenCalled();
       });
 
-      it('should not render "Edited" text when lastEditedBy is not present', () => {
+      it('should not render "Edited" text if lastEditedBy is not present', () => {
         const editedComponent = wrapper.findComponent(NoteEditedText);
 
         expect(editedComponent.exists()).toBe(false);
       });
 
-      it('should render "Edited" text when lastEditedBy is present', () => {
-        // remounting to trigger mounted function
-        wrapper = createWrapper({
-          note: { ...note, lastEditedBy: { name: 'user', webPath: '/user' } },
-          noteableId,
+      describe('when lastEditedBy is present', () => {
+        beforeEach(() => {
+          // remounting to trigger mounted function
+          wrapper = createWrapper({
+            note: { ...note, lastEditedBy: { name: 'user', webPath: '/user' } },
+            noteableId,
+          });
         });
 
-        const editedComponent = wrapper.findComponent(NoteEditedText);
-        expect(editedComponent.exists()).toBe(true);
+        it('should render "Edited" text', () => {
+          const editedComponent = wrapper.findComponent(NoteEditedText);
+          expect(editedComponent.exists()).toBe(true);
+        });
       });
     });
 
@@ -99,40 +103,57 @@ describe('NoteBody', () => {
       wrapper = createWrapper({ isEditing: true });
     });
 
-    it('should emit "cancel-edit" event when cancel event is emitted from the comment form', async () => {
-      const wikiCommentForm = wrapper.findComponent(WikiCommentForm);
-      wikiCommentForm.vm.$emit('cancel');
-
-      await nextTick();
-      expect(wrapper.emitted('cancel-edit')).toHaveLength(1);
-    });
-
-    it('should emit "creating-note-start" event when creating-note-start event is emitted from the comment form', async () => {
-      const wikiCommentForm = wrapper.findComponent(WikiCommentForm);
-      wikiCommentForm.vm.$emit('creating-note-start');
-      await nextTick();
-      expect(wrapper.emitted('creating-note-start')).toHaveLength(1);
-    });
-
-    it('should emit "creating-note-done" event when creating-note-done event is emitted from the comment form', async () => {
-      const wikiCommentForm = wrapper.findComponent(WikiCommentForm);
-      wikiCommentForm.vm.$emit('creating-note-done');
-      await nextTick();
-      expect(wrapper.emitted('creating-note-done')).toHaveLength(1);
-    });
-
-    it('should update note text correctly when creating-note-success event is emitted from the comment form', async () => {
-      const wikiCommentForm = wrapper.findComponent(WikiCommentForm);
-      wikiCommentForm.vm.$emit('creating-note-success', {
-        ...note,
-        body: 'updated note',
-        bodyHtml: '<p data-sourcepos="1:1-1:29" dir="auto">updated note</p>',
+    describe('when cancel event is emitted from the comment form', () => {
+      beforeEach(async () => {
+        const wikiCommentForm = wrapper.findComponent(WikiCommentForm);
+        wikiCommentForm.vm.$emit('cancel');
+        await nextTick();
       });
 
-      wrapper.setProps({ isEditing: false });
-      await nextTick();
+      it('should emit "cancel-edit" event', () => {
+        expect(wrapper.emitted('cancel-edit')).toHaveLength(1);
+      });
+    });
 
-      expect(await wrapper.findByTestId('wiki-note-content').text()).toBe('updated note');
+    describe('when creating-note-start event is emitted from the comment form', () => {
+      beforeEach(async () => {
+        const wikiCommentForm = wrapper.findComponent(WikiCommentForm);
+        wikiCommentForm.vm.$emit('creating-note-start');
+        await nextTick();
+      });
+
+      it('should emit "creating-note-start" event', () => {
+        expect(wrapper.emitted('creating-note-start')).toHaveLength(1);
+      });
+    });
+
+    describe('when creating-note-done event is emitted from the comment form', () => {
+      beforeEach(async () => {
+        const wikiCommentForm = wrapper.findComponent(WikiCommentForm);
+        wikiCommentForm.vm.$emit('creating-note-done');
+        await nextTick();
+      });
+
+      it('should emit "creating-note-done" event', () => {
+        expect(wrapper.emitted('creating-note-done')).toHaveLength(1);
+      });
+    });
+
+    describe('when creating-note-success event is emitted from the comment form', () => {
+      beforeEach(async () => {
+        const wikiCommentForm = wrapper.findComponent(WikiCommentForm);
+        wikiCommentForm.vm.$emit('creating-note-success', {
+          ...note,
+          body: 'updated note',
+          bodyHtml: '<p data-sourcepos="1:1-1:29" dir="auto">updated note</p>',
+        });
+        wrapper.setProps({ isEditing: false });
+        await nextTick();
+      });
+
+      it('should update note text correctly', async () => {
+        expect(await wrapper.findByTestId('wiki-note-content').text()).toBe('updated note');
+      });
     });
   });
 });

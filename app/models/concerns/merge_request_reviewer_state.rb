@@ -10,11 +10,12 @@ module MergeRequestReviewerState
       requested_changes: 2,
       approved: 3,
       unapproved: 4,
-      review_started: 5
+      review_started: 5,
+      review_failed: 6
     }
 
     validates :state,
       presence: true,
-      inclusion: { in: self.states.keys }
+      inclusion: { in: states.keys }
   end
 end

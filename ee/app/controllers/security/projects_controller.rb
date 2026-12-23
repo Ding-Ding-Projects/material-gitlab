@@ -8,7 +8,7 @@ module Security
       Gitlab::PollingInterval.set_header(response, interval: POLLING_INTERVAL)
 
       render json: {
-        projects: ::Security::ProjectSerializer.new.represent(
+        projects: ::Security::ProjectSerializer.new(current_user: current_user).represent(
           current_user.security_dashboard_projects
         ).as_json
       }
@@ -39,21 +39,17 @@ module Security
         current_user,
         current_user.security_dashboard_projects,
         feature: :security_dashboard
-      ).execute(project_ids)
+      ).execute(permitted_params[:project_ids] || [])
     end
 
     def remove_project
       current_user
         .users_security_dashboard_projects
-        .delete_by_project_id(project_id)
+        .delete_by_project_id(permitted_params[:id])
     end
 
-    def project_ids
-      params.fetch(:project_ids, [])
-    end
-
-    def project_id
-      params[:id]
+    def permitted_params
+      params.permit(:id, project_ids: [])
     end
   end
 end

@@ -74,12 +74,10 @@ RSpec.describe 'Deprovision secrets manager on a project', :gitlab_secrets_manag
       end
     end
 
-    context 'and secrets_manager feature flag is disabled' do
-      before do
-        stub_feature_flags(secrets_manager: false)
-      end
-
-      it_behaves_like 'a mutation on an unauthorized resource'
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :deprovision_secrets_manager do
+      let(:user) { current_user }
+      let(:boundary_object) { project }
+      let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
     end
   end
 end

@@ -4,7 +4,6 @@ import { SCAN_PROFILE_I18N } from '~/security_configuration/constants';
 
 const i18n = {
   tooltipTitle: SCAN_PROFILE_I18N.tooltipTitle,
-  accessLevelTooltipDescription: SCAN_PROFILE_I18N.accessLevelTooltipDescription,
 };
 
 export default {
@@ -14,13 +13,18 @@ export default {
   },
   props: {
     target: {
-      type: String,
+      type: [String, Function],
       required: true,
     },
     placement: {
       type: String,
       required: false,
       default: 'top',
+    },
+    description: {
+      type: String,
+      required: false,
+      default: SCAN_PROFILE_I18N.accessLevelTooltipDescription,
     },
   },
   i18n,
@@ -32,6 +36,6 @@ export default {
     <template #title>
       {{ $options.i18n.tooltipTitle }}
     </template>
-    {{ $options.i18n.accessLevelTooltipDescription }}
+    {{ description }}
   </gl-popover>
 </template>

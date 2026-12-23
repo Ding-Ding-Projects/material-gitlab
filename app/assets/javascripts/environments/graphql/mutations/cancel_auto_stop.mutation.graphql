@@ -1,3 +1,4 @@
+# @feature_category: continuous_delivery
 mutation cancelAutoStop($autoStopUrl: String!) {
   cancelAutoStop(autoStopUrl: $autoStopUrl) @client {
     errors

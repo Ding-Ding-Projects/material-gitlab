@@ -31,7 +31,8 @@ module Gitlab
             # Although unlikely it's technically possible for an issue to be
             # given a label that was created and assigned after we imported all
             # the project's labels.
-            next unless (label_id = label_finder.id_for(label_name))
+            label_id = label_finder.id_for(label_name)
+            next unless label_id
 
             label_link = LabelLink.new(
               label_id: label_id,

@@ -1,15 +1,17 @@
 import { GlLoadingIcon } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
 import AxiosMockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import { TEST_HOST } from 'helpers/test_constants';
 import waitForPromises from 'helpers/wait_for_promises';
 import SnippetBlobEditHeader from '~/snippets/components/snippet_blob_edit_header.vue';
 import { createAlert } from '~/alert';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import { joinPaths } from '~/lib/utils/url_utility';
 import SnippetBlobEdit from '~/snippets/components/snippet_blob_edit.vue';
 import SourceEditor from '~/vue_shared/components/source_editor.vue';
+import { EDITOR_READY_EVENT } from '~/editor/constants';
+import { EditorMarkdownPreviewExtension } from '~/editor/extensions/source_editor_markdown_livepreview_ext';
 
 jest.mock('~/alert');
 
@@ -34,6 +36,8 @@ const TEST_BLOB_LOADED = {
   isLoaded: true,
 };
 
+const TEST_MARKDOWN_PREVIEW_PATH = '/snippets/preview_markdown';
+
 describe('Snippet Blob Edit component', () => {
   let wrapper;
   let axiosMock;
@@ -42,6 +46,7 @@ describe('Snippet Blob Edit component', () => {
     wrapper = shallowMount(SnippetBlobEdit, {
       propsData: {
         blob: TEST_BLOB,
+        markdownPreviewPath: TEST_MARKDOWN_PREVIEW_PATH,
         ...props,
       },
     });
@@ -51,7 +56,7 @@ describe('Snippet Blob Edit component', () => {
   const findHeader = () => wrapper.findComponent(SnippetBlobEditHeader);
   const findContent = () => wrapper.findComponent(SourceEditor);
   const getLastUpdatedArgs = () => {
-    const event = wrapper.emitted()['blob-updated'];
+    const event = wrapper.emitted('blob-updated');
 
     return event?.[event.length - 1][0];
   };
@@ -77,7 +82,7 @@ describe('Snippet Blob Edit component', () => {
       expect(findHeader().attributes('id')).toBe(`${TEST_ID}_file_path`);
     });
 
-    it('emits delete when deleted', () => {
+    it('emits delete after being deleted', () => {
       expect(wrapper.emitted().delete).toBeUndefined();
 
       findHeader().vm.$emit('delete');
@@ -85,18 +90,28 @@ describe('Snippet Blob Edit component', () => {
       expect(wrapper.emitted().delete).toHaveLength(1);
     });
 
-    it('emits update when path changes', () => {
-      const newPath = 'new/path.md';
+    describe('when path changes', () => {
+      let newPath;
 
-      findHeader().vm.$emit('input', newPath);
+      beforeEach(() => {
+        newPath = 'new/path.md';
 
-      expect(getLastUpdatedArgs()).toEqual({ path: newPath });
+        findHeader().vm.$emit('input', newPath);
+      });
+
+      it('emits update', () => {
+        expect(getLastUpdatedArgs()).toEqual({ path: newPath });
+      });
     });
 
-    it('emits update when content is loaded', async () => {
-      await waitForPromises();
+    describe('when content is loaded', () => {
+      beforeEach(async () => {
+        await waitForPromises();
+      });
 
-      expect(getLastUpdatedArgs()).toEqual({ content: TEST_CONTENT });
+      it('emits update', () => {
+        expect(getLastUpdatedArgs()).toEqual({ content: TEST_CONTENT });
+      });
     });
   });
 
@@ -190,6 +205,198 @@ describe('Snippet Blob Edit component', () => {
           }),
         );
       }
+    });
+  });
+
+  describe('markdown preview', () => {
+    const installedExtension = { extensionName: 'EditorMarkdownPreview' };
+    const expectedUseArgs = {
+      definition: EditorMarkdownPreviewExtension,
+      setupOptions: { previewMarkdownPath: TEST_MARKDOWN_PREVIEW_PATH },
+    };
+    let useSpy;
+    let unuseSpy;
+
+    beforeEach(() => {
+      useSpy = jest.fn().mockReturnValue(installedExtension);
+      unuseSpy = jest.fn();
+    });
+
+    const emitEditorReady = () => {
+      findContent().vm.$emit(EDITOR_READY_EVENT, {
+        detail: { instance: { use: useSpy, unuse: unuseSpy } },
+      });
+    };
+
+    const renameBlob = (path) => wrapper.setProps({ blob: { ...TEST_BLOB_LOADED, path } });
+
+    describe('with a markdown file', () => {
+      beforeEach(() => {
+        createComponent({
+          blob: { ...TEST_BLOB_LOADED, path: 'README.md' },
+        });
+      });
+
+      describe('when the editor is ready', () => {
+        beforeEach(async () => {
+          emitEditorReady();
+          await waitForPromises();
+        });
+
+        it('installs the markdown extension', () => {
+          expect(useSpy).toHaveBeenCalledWith(expectedUseArgs);
+        });
+
+        it('uninstalls the extension on renaming to a non-markdown file and reinstalls it on renaming back', async () => {
+          await renameBlob('script.rb');
+          await waitForPromises();
+
+          expect(unuseSpy).toHaveBeenCalledWith(installedExtension);
+
+          await renameBlob('README.md');
+          await waitForPromises();
+
+          expect(useSpy).toHaveBeenCalledTimes(2);
+          expect(useSpy).toHaveBeenLastCalledWith(expectedUseArgs);
+        });
+
+        describe('when renamed to another markdown file extension', () => {
+          beforeEach(async () => {
+            await renameBlob('CHANGELOG.markdown');
+
+            await waitForPromises();
+          });
+
+          it('does not reinstall the extension', () => {
+            expect(useSpy).toHaveBeenCalledTimes(1);
+
+            expect(unuseSpy).not.toHaveBeenCalled();
+          });
+        });
+      });
+
+      describe('when renamed to a non-markdown file during load', () => {
+        beforeEach(async () => {
+          emitEditorReady();
+
+          await renameBlob('script.rb');
+
+          await waitForPromises();
+        });
+
+        it('does not install the extension', () => {
+          expect(useSpy).not.toHaveBeenCalled();
+        });
+      });
+
+      describe('when renamed back to a markdown file during load', () => {
+        beforeEach(async () => {
+          emitEditorReady();
+
+          await renameBlob('script.rb');
+
+          await renameBlob('README.md');
+
+          await waitForPromises();
+        });
+
+        it('ends up with the extension installed', () => {
+          expect(useSpy).toHaveBeenCalledTimes(1);
+
+          expect(useSpy).toHaveBeenLastCalledWith(expectedUseArgs);
+
+          expect(unuseSpy).not.toHaveBeenCalled();
+        });
+      });
+
+      describe('when a second load races the first one', () => {
+        beforeEach(async () => {
+          // Two loads can be in flight at once when the file is renamed across
+          // the markdown extension boundary before the first load settles.
+          // A rename cannot reproduce this in jsdom (imports resolve immediately),
+          // so a second editor-ready event is used to create the same interleaving.
+          emitEditorReady();
+
+          emitEditorReady();
+
+          await waitForPromises();
+        });
+
+        it('installs the extension only once', () => {
+          expect(useSpy).toHaveBeenCalledTimes(1);
+        });
+      });
+
+      it('installs the extension again after a failed installation once renamed away and back', async () => {
+        emitEditorReady();
+        useSpy.mockImplementationOnce(() => {
+          throw new Error('loading failed');
+        });
+        await waitForPromises();
+
+        expect(createAlert).toHaveBeenCalledWith({
+          message: expect.stringContaining('An error occurred while rendering the editor'),
+        });
+
+        await renameBlob('script.rb');
+        expect(unuseSpy).not.toHaveBeenCalled();
+
+        await renameBlob('README.md');
+        await waitForPromises();
+
+        expect(useSpy).toHaveBeenCalledTimes(2);
+        expect(useSpy).toHaveBeenLastCalledWith(expectedUseArgs);
+      });
+    });
+
+    describe('with a new unnamed file', () => {
+      beforeEach(() => {
+        createComponent({
+          blob: { ...TEST_BLOB_LOADED, path: '' },
+        });
+      });
+
+      it('does not install the extension', async () => {
+        emitEditorReady();
+        await waitForPromises();
+
+        expect(useSpy).not.toHaveBeenCalled();
+        expect(unuseSpy).not.toHaveBeenCalled();
+      });
+
+      describe('when the file is named as markdown', () => {
+        beforeEach(async () => {
+          emitEditorReady();
+
+          await waitForPromises();
+
+          await renameBlob('README.md');
+
+          await waitForPromises();
+        });
+
+        it('installs the extension', () => {
+          expect(useSpy).toHaveBeenCalledWith(expectedUseArgs);
+        });
+      });
+
+      describe('when the file is named as markdown before the editor is ready', () => {
+        beforeEach(async () => {
+          await renameBlob('README.md');
+
+          await waitForPromises();
+
+          emitEditorReady();
+
+          await waitForPromises();
+        });
+
+        it('installs the extension', () => {
+          expect(useSpy).toHaveBeenCalledWith(expectedUseArgs);
+
+          expect(createAlert).not.toHaveBeenCalled();
+        });
+      });
     });
   });
 });

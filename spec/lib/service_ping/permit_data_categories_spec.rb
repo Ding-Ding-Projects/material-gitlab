@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe ServicePing::PermitDataCategories do
+RSpec.describe ServicePing::PermitDataCategories, feature_category: :service_ping do
   describe '#execute', :without_license do
     subject(:permitted_categories) { described_class.new.execute }
 

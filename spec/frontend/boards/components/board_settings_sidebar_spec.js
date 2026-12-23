@@ -50,7 +50,6 @@ describe('BoardSettingsSidebar', () => {
         },
         propsData: {
           listId: list.id || '',
-          boardId: 'gid://gitlab/Board/1',
           list,
           queryVariables: {},
         },
@@ -123,10 +122,14 @@ describe('BoardSettingsSidebar', () => {
     });
   });
 
-  it('does not render "Remove list" when user cannot admin the boards list', () => {
-    createComponent();
+  describe('when user cannot admin the boards list', () => {
+    beforeEach(() => {
+      createComponent();
+    });
 
-    expect(findRemoveButton().exists()).toBe(false);
+    it('does not render "Remove list"', () => {
+      expect(findRemoveButton().exists()).toBe(false);
+    });
   });
 
   describe('when user can admin the boards list', () => {
@@ -155,19 +158,20 @@ describe('BoardSettingsSidebar', () => {
       expect(findModal().props('modalId')).toBe(modalID);
     });
 
-    it('sets error when destroy list mutation fails', async () => {
-      createComponent({
-        canAdminList: true,
-        list: mockLabelList,
+    describe('when destroy list mutation fails', () => {
+      beforeEach(async () => {
+        createComponent({
+          canAdminList: true,
+          list: mockLabelList,
+        });
+        findRemoveButton().vm.$emit('click');
+        wrapper.findComponent(GlModal).vm.$emit('primary');
+        await rejectMutation(destroyBoardListMutation, new Error(errorMessage));
       });
 
-      findRemoveButton().vm.$emit('click');
-
-      wrapper.findComponent(GlModal).vm.$emit('primary');
-
-      await rejectMutation(destroyBoardListMutation, new Error(errorMessage));
-
-      expect(cacheUpdates.setError).toHaveBeenCalled();
+      it('sets error', () => {
+        expect(cacheUpdates.setError).toHaveBeenCalled();
+      });
     });
   });
 });

@@ -23,7 +23,10 @@ module Types
       end
 
       def vulnerability_count
-        object.vulnerabilities&.size || 0
+        ::BatchLoader::GraphQL.for(object.id).batch(default_value: 0) do |occurrence_ids, loader|
+          ::Sbom::OccurrencesVulnerability.vulnerability_counts_by_occurrence(occurrence_ids)
+            .each { |id, count| loader.call(id, count) }
+        end
       end
     end
   end

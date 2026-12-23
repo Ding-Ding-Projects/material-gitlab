@@ -8,7 +8,7 @@ module Ai
         include Gitlab::Utils::StrongMemoize
         prepend ::Geo::SkipSecondary
 
-        feature_category :global_search
+        feature_category :semantic_code_search
         deduplicate :until_executed
         data_consistency :sticky
         urgency :low

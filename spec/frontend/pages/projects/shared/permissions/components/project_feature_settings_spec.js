@@ -1,5 +1,6 @@
 import { GlToggle } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
+import { createMockDirective, getBinding } from 'helpers/vue_mock_directive';
 import ProjectFeatureSetting from '~/pages/projects/shared/permissions/components/project_feature_setting.vue';
 import {
   featureAccessLevelNone,
@@ -29,12 +30,24 @@ describe('Project Feature Settings', () => {
   const findHiddenInput = () => wrapper.find(`input[name=${defaultProps.name}]`);
   const findToggle = () => wrapper.findComponent(GlToggle);
   const findSelect = () => wrapper.find('select');
+  const findSelectWrapper = () => wrapper.find('.select-wrapper');
+  const findSelectTooltip = () => getBinding(findSelectWrapper().element, 'gl-tooltip');
 
-  const mountComponent = (customProps = {}) =>
+  const mountComponent = (customProps = {}, mountOptions = {}) =>
     shallowMount(ProjectFeatureSetting, {
       propsData: {
         ...defaultProps,
         ...customProps,
+      },
+      ...mountOptions,
+    });
+
+  // Stubbing a directive interferes with `setProps` re-renders under Vue 3, so
+  // only the tooltip assertions mount with the mock.
+  const mountWithMockedTooltip = (customProps = {}) =>
+    mountComponent(customProps, {
+      directives: {
+        GlTooltip: createMockDirective('gl-tooltip'),
       },
     });
 
@@ -83,14 +96,16 @@ describe('Project Feature Settings', () => {
       expect(findSelect().attributes('disabled')).toBe('disabled');
     });
 
-    it('should emit a change event when the feature toggle changes', () => {
-      wrapper = mountComponent();
+    describe('when the feature toggle changes', () => {
+      it('should emit a change event', () => {
+        wrapper = mountComponent();
 
-      expect(wrapper.emitted('change')).toBeUndefined();
+        expect(wrapper.emitted('change')).toBeUndefined();
 
-      findToggle().vm.$emit('change', false);
+        findToggle().vm.$emit('change', false);
 
-      expect(wrapper.emitted('change')).toStrictEqual([[featureAccessLevelNone.value]]);
+        expect(wrapper.emitted('change')).toStrictEqual([[featureAccessLevelNone.value]]);
+      });
     });
 
     describe.each`
@@ -122,7 +137,7 @@ describe('Project Feature Settings', () => {
   });
 
   describe('Project repo select', () => {
-    it.each`
+    describe.each`
       disabledSelectInput | disabledInput | value                              | options                                                    | isDisabled
       ${true}             | ${false}      | ${featureAccessLevelMembers.value} | ${[featureAccessLevelMembers, featureAccessLevelEveryone]} | ${true}
       ${false}            | ${true}       | ${featureAccessLevelNone.value}    | ${[featureAccessLevelMembers]}                             | ${true}
@@ -131,27 +146,57 @@ describe('Project Feature Settings', () => {
       ${false}            | ${false}      | ${featureAccessLevelMembers.value} | ${[featureAccessLevelMembers]}                             | ${true}
       ${false}            | ${false}      | ${featureAccessLevelMembers.value} | ${[featureAccessLevelMembers, featureAccessLevelEveryone]} | ${false}
     `(
-      'should set disabled to $isDisabled when disabledSelectInput is $disabledSelectInput, disabledInput is $disabledInput, the value is $value and options are $options',
+      'when disabledSelectInput is $disabledSelectInput, disabledInput is $disabledInput, the value is $value and options are $options',
       ({ disabledSelectInput, disabledInput, value, options, isDisabled }) => {
-        wrapper = mountComponent({ disabledSelectInput, disabledInput, value, options });
+        beforeEach(() => {
+          wrapper = mountComponent({ disabledSelectInput, disabledInput, value, options });
+        });
 
-        const expected = isDisabled ? 'disabled' : undefined;
+        it(`sets disabled to ${isDisabled}`, () => {
+          const expected = isDisabled ? 'disabled' : undefined;
 
-        expect(findSelect().attributes('disabled')).toBe(expected);
+          expect(findSelect().attributes('disabled')).toBe(expected);
+        });
       },
     );
 
-    it('should emit the change when a new option is selected', async () => {
-      wrapper = mountComponent();
+    describe('disabled reason tooltip', () => {
+      const PRIVATE_REASON = 'Feature visibility cannot be changed while the project is private.';
+      const NO_REPO_REASON = 'This feature requires the repository to be enabled.';
 
-      expect(wrapper.emitted('change')).toBeUndefined();
+      describe.each`
+        scenario                       | props                                                 | title             | tabindex
+        ${'project is private'}        | ${{ disabledSelectInput: true }}                      | ${PRIVATE_REASON} | ${'0'}
+        ${'repository is disabled'}    | ${{ disabledInput: true }}                            | ${NO_REPO_REASON} | ${'0'}
+        ${'private and repo disabled'} | ${{ disabledSelectInput: true, disabledInput: true }} | ${NO_REPO_REASON} | ${'0'}
+        ${'feature is toggled off'}    | ${{ value: featureAccessLevelNone.value }}            | ${''}             | ${undefined}
+        ${'options collapse to one'}   | ${{ options: [featureAccessLevelMembers] }}           | ${''}             | ${undefined}
+        ${'select is enabled'}         | ${{}}                                                 | ${''}             | ${undefined}
+      `('when $scenario', ({ props, title, tabindex }) => {
+        beforeEach(() => {
+          wrapper = mountWithMockedTooltip(props);
+        });
 
-      await wrapper
-        .findAll('option')
-        .at(defaultOptions.indexOf(featureAccessLevelEveryone))
-        .setSelected();
+        it(`shows "${title}"`, () => {
+          expect(findSelectTooltip().value).toEqual({ disabled: !title, title });
+          expect(findSelectWrapper().attributes('tabindex')).toBe(tabindex);
+        });
+      });
+    });
 
-      expect(wrapper.emitted('change')).toStrictEqual([[featureAccessLevelEveryone.value]]);
+    describe('when a new option is selected', () => {
+      it('should emit the change', async () => {
+        wrapper = mountComponent();
+
+        expect(wrapper.emitted('change')).toBeUndefined();
+
+        await wrapper
+          .findAll('option')
+          .at(defaultOptions.indexOf(featureAccessLevelEveryone))
+          .setSelected();
+
+        expect(wrapper.emitted('change')).toStrictEqual([[featureAccessLevelEveryone.value]]);
+      });
     });
 
     it('value of select matches prop `value` if options are modified', async () => {

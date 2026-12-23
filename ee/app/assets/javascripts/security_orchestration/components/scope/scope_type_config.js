@@ -128,9 +128,7 @@ export const SCOPE_TYPE_CONFIG = [
     key: 'attributeScopes',
     // Placed last so compliance / groups / projects keep priority when
     // a policy mixes attribute scopes with other scope types.
-    predicate: (scope) =>
-      Boolean(gon.features?.securityAttributesPolicyScope) &&
-      normalizeAttributeScopes(scope).length > 0,
+    predicate: (scope) => normalizeAttributeScopes(scope).length > 0,
     component: AttributeScopesList,
     drawerProps: (scope) => ({
       attributeScopes: normalizeAttributeScopes(scope),

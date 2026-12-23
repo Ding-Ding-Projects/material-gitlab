@@ -26,23 +26,15 @@ describe('History Entry', () => {
     author: {},
   };
 
-  const createWrapper = (...notes) => {
+  const createWrapper = (notes = [], { glFeatures = {}, readOnly = false } = {}) => {
     const discussion = { notes };
 
     wrapper = shallowMountExtended(HistoryEntry, {
       propsData: {
         discussion,
+        readOnly,
       },
-      stubs: { EventItem },
-    });
-  };
-
-  const createBorderlessWrapper = (...notes) => {
-    wrapper = shallowMountExtended(HistoryEntry, {
-      propsData: {
-        discussion: { notes },
-        borderless: true,
-      },
+      provide: { glFeatures },
       stubs: { EventItem },
     });
   };
@@ -53,7 +45,7 @@ describe('History Entry', () => {
   const commentAt = (index) => existingComments().at(index);
 
   it('passes the expected values to the event item component', () => {
-    createWrapper(systemNote);
+    createWrapper([systemNote]);
 
     expect(eventItem().html()).toContain(
       'changed vulnerability status to <a href="https://example.com">dismissed</a>',
@@ -67,33 +59,77 @@ describe('History Entry', () => {
     });
   });
 
-  it('does not show anything if there is no system note', () => {
+  it('does not show anything if there are no notes', () => {
     createWrapper();
 
     expect(wrapper.find('*').exists()).toBe(false);
   });
 
+  describe('when the discussion has comments but no system note', () => {
+    describe('when the vulnerabilityTopLevelComments flag is disabled', () => {
+      beforeEach(() => {
+        createWrapper([commentNote]);
+      });
+
+      it('does not show anything', () => {
+        expect(wrapper.find('*').exists()).toBe(false);
+      });
+    });
+
+    describe('when the vulnerabilityTopLevelComments flag is enabled', () => {
+      beforeEach(() => {
+        createWrapper([commentNote], { glFeatures: { vulnerabilityTopLevelComments: true } });
+      });
+
+      it('displays the comments as rows on the feed', () => {
+        expect(existingComments()).toHaveLength(1);
+        expect(commentAt(0).props()).toMatchObject({ comment: commentNote, feedAligned: true });
+      });
+
+      it('does not show an event item or the add comment button', () => {
+        expect(eventItem().exists()).toBe(false);
+        expect(newComment().exists()).toBe(false);
+      });
+    });
+  });
+
   it('shows the add comment button where there are no comments', () => {
-    createWrapper(systemNote);
+    createWrapper([systemNote]);
 
     expect(newComment().exists()).toBe(true);
     expect(existingComments()).toHaveLength(0);
   });
 
-  it('displays comments when there are comments', () => {
-    const commentNoteClone = { ...commentNote, id: 3, note: 'different note' };
-    createWrapper(systemNote, commentNote, commentNoteClone);
+  describe('when there are comments', () => {
+    let commentNoteClone;
 
-    expect(newComment().exists()).toBe(false);
-    expect(existingComments()).toHaveLength(2);
-    expect(commentAt(0).props('comment')).toEqual(commentNote);
-    expect(commentAt(1).props('comment')).toEqual(commentNoteClone);
+    beforeEach(() => {
+      commentNoteClone = { ...commentNote, id: 3, note: 'different note' };
+      createWrapper([systemNote, commentNote, commentNoteClone]);
+    });
+
+    it('displays comments', () => {
+      expect(newComment().exists()).toBe(false);
+      expect(existingComments()).toHaveLength(2);
+      expect(commentAt(0).props('comment')).toEqual(commentNote);
+      expect(commentAt(1).props('comment')).toEqual(commentNoteClone);
+      expect(commentAt(0).props('feedAligned')).toBe(false);
+    });
   });
 
-  it('still renders the entry content when borderless', () => {
-    createBorderlessWrapper(systemNote);
+  describe('when readOnly is true', () => {
+    it('hides the add comment button', () => {
+      createWrapper([systemNote], { readOnly: true });
 
-    expect(eventItem().exists()).toBe(true);
-    expect(newComment().exists()).toBe(true);
+      expect(eventItem().exists()).toBe(true);
+      expect(newComment().exists()).toBe(false);
+    });
+
+    it('passes readOnly through to existing comments', () => {
+      createWrapper([systemNote, commentNote], { readOnly: true });
+
+      expect(existingComments()).toHaveLength(1);
+      expect(commentAt(0).props('readOnly')).toBe(true);
+    });
   });
 });

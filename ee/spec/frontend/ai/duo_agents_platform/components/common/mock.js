@@ -1,3 +1,5 @@
+import { mockGetAgentFlowResponse } from 'ee_jest/ai/mocks';
+
 export const mockItems = [
   {
     id: 1,
@@ -49,3 +51,18 @@ export const buildWorkflowPermissionsResponse = ({
     ],
   },
 });
+
+export const buildAgentFlowResponse = ({
+  sourceType = null,
+  sourceLink = null,
+  ...overrides
+} = {}) => {
+  const [{ node }] = mockGetAgentFlowResponse.data.duoWorkflowWorkflows.edges;
+
+  return {
+    duoWorkflowWorkflows: {
+      ...mockGetAgentFlowResponse.data.duoWorkflowWorkflows,
+      edges: [{ node: { ...node, sourceType, sourceLink, ...overrides } }],
+    },
+  };
+};

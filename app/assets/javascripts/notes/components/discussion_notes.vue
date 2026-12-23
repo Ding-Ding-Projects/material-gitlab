@@ -162,7 +162,7 @@ export default {
             />
           </template>
           <template v-if="glSlots()['avatar-badge']" #avatar-badge>
-            <slot name="avatar-badge"></slot>
+            <slot name="avatar-badge" />
           </template>
         </component>
         <discussion-notes-replies-wrapper
@@ -187,7 +187,7 @@ export default {
               @handle-delete-note="$emit('delete-note')"
             />
           </template>
-          <slot :show-replies="isExpanded || !hasReplies" name="footer"></slot>
+          <slot :show-replies="isExpanded || !hasReplies" name="footer" />
         </discussion-notes-replies-wrapper>
       </template>
       <template v-else>
@@ -206,10 +206,10 @@ export default {
           @handle-delete-note="$emit('delete-note')"
         >
           <template #avatar-badge>
-            <slot v-if="index === 0" name="avatar-badge"></slot>
+            <slot v-if="index === 0" name="avatar-badge" />
           </template>
         </component>
-        <slot :show-replies="isExpanded || !hasReplies" name="footer"></slot>
+        <slot :show-replies="isExpanded || !hasReplies" name="footer" />
       </template>
     </ul>
   </div>

@@ -5,6 +5,7 @@ module Mutations
     class Destroy < Base
       graphql_name 'DestroySnippet'
 
+      authorize :delete_snippet
       authorize_granular_token permissions: :delete_snippet,
         boundaries: [
           { boundary_argument: :id, boundary: :project, boundary_type: :project },
@@ -26,12 +27,6 @@ module Mutations
         {
           errors: errors
         }
-      end
-
-      private
-
-      def ability_name
-        "admin"
       end
     end
   end

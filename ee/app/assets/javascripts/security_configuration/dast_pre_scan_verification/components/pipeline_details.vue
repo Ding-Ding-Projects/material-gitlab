@@ -5,10 +5,6 @@ import timeagoMixin from '~/vue_shared/mixins/timeago';
 import { PRE_SCAN_VERIFICATION_STATUS } from '../constants';
 
 export default {
-  i18n: {
-    preScanVerificationInProgressText: s__('PreScanVerification|Started %{timeAgo} in pipeline'),
-    preScanVerificationText: s__('PreScanVerification|Last run %{timeAgo} in pipeline'),
-  },
   name: 'PipelineDetails',
   components: {
     GlLink,
@@ -60,8 +56,8 @@ export default {
     },
     statusInfoMessage() {
       return this.status === PRE_SCAN_VERIFICATION_STATUS.IN_PROGRESS
-        ? this.$options.i18n.preScanVerificationInProgressText
-        : this.$options.i18n.preScanVerificationText;
+        ? s__('PreScanVerification|Started %{timeAgo} in pipeline')
+        : s__('PreScanVerification|Last run %{timeAgo} in pipeline');
     },
     timeAgo() {
       return this.timeFormatted(this.pipelineCreatedAt);

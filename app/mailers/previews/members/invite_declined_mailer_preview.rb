@@ -3,7 +3,9 @@
 module Members
   class InviteDeclinedMailerPreview < ActionMailer::Preview
     def email
-      Members::InviteDeclinedMailer.with(member: member).email.message # rubocop:disable CodeReuse/ActiveRecord -- false positive
+      Members::InviteDeclinedMailer.with( # rubocop:disable CodeReuse/ActiveRecord -- false positive
+        source: member.source, invite_email: member.invite_email, created_by: member.created_by
+      ).email.message
     end
 
     private

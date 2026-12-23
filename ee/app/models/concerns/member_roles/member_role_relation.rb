@@ -58,10 +58,7 @@ module MemberRoles
 
     def validate_member_role_belongs_to_same_root_namespace
       return unless member_role_id && member_role_owner.custom_roles_enabled?
-      return unless member_role.namespace_id
-
-      return if member_role_owner.id == member_role.namespace_id
-      return if member_role_owner.root_ancestor.id == member_role.namespace_id
+      return if member_role.namespace_scope_matches?(member_role_owner.root_ancestor)
 
       errors.add(member_role_owner_association, _("must be in same hierarchy as custom role's namespace"))
     end

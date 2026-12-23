@@ -6,7 +6,6 @@ module RemoteDevelopment
 
     included do
       rule { can?(:update_organization) }.policy do
-        enable :admin_organization_cluster_agent_mapping
         enable :read_organization_cluster_agent_mapping
       end
 

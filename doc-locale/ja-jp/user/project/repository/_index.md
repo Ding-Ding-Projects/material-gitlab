@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: GitLabリポジトリを作成したり、そのクローンを作成したり、使用したりする方法について説明します。
 title: リポジトリ
 ---
@@ -55,7 +55,7 @@ GitLab UIからファイルを追加またはアップロードするには:
 
 コミットを使用してコミュニケーションとコラボレーションを改善する方法、パイプラインをトリガーまたはスキップする方法、変更を取り消す方法については、[コミット](../merge_requests/commits.md)を参照してください。
 
-## リポジトリのクローンを作成する {#clone-a-repository}
+## リポジトリをクローンする {#clone-a-repository}
 
 以下を使用してリポジトリのクローンを作成できます。
 
@@ -91,7 +91,7 @@ GitLab UIからファイルを追加またはアップロードするには:
 
 ## リポジトリをGitリビジョンで表示 {#view-repository-by-git-revision}
 
-コミットSHA、ブランチ名、またはタグなど、特定のGitリビジョンですべてのリポジトリファイルとフォルダーを表示するには:
+コミットSHA、ブランチ名、タグなど、特定のGitリビジョンにおけるすべてのリポジトリファイルとフォルダーを表示するには:
 
 1. 上部のバーで、**検索または移動先**を選択して、プロジェクトを見つけます。
 1. 上部で選択して、**Gitリビジョンの選択**ドロップダウンリストを開きます。

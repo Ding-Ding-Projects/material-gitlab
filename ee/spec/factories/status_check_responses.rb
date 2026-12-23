@@ -3,7 +3,7 @@
 FactoryBot.define do
   factory :status_check_response, class: 'MergeRequests::StatusCheckResponse' do
     merge_request
-    external_status_check
+    external_status_check { association(:external_status_check, project: merge_request.project) }
     sha { 'aabccddee' }
     status { 'passed' }
 

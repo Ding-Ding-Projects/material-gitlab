@@ -1,7 +1,7 @@
 ---
 key_path: counts.count_total_include_repository_xray_data_into_code_generation_prompt
 description: Count of repository x-ray data being added into code generation AI prompt
-product_group: dap_repository_flows
+product_group: dap_adoption
 product_categories:
 - code_suggestions
 performance_indicator_type: []

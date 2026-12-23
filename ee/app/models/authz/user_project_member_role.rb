@@ -22,15 +22,5 @@ module Authz
     validates :user, presence: true, uniqueness: { scope: %i[project_id shared_with_group_id] }
     validates :project, presence: true
     validates :member_role, presence: true
-
-    scope :for_user_shared_with_group, ->(user, group) { where(user: user, shared_with_group: group) }
-
-    scope :in_project_shared_with_group, ->(project, shared_with_group) do
-      where(project: project, shared_with_group: shared_with_group)
-    end
-
-    def self.delete_all_with_id(ids)
-      id_in(ids).delete_all
-    end
   end
 end

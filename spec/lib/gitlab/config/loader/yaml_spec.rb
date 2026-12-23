@@ -81,23 +81,29 @@ RSpec.describe Gitlab::Config::Loader::Yaml, feature_category: :pipeline_composi
     end
   end
 
-  context 'when yaml uses a YAML tag that triggers an ArgumentError during deserialization' do
-    around do |example|
-      # ActiveSupport::OrderedHash registers a global YAML !!omap handler that is
-      # incompatible with Psych 4+ (where Psych::Omap inherits from Hash, not Array).
-      # We require it to reproduce the production behavior, then save and restore
-      # YAML.domain_types to prevent this global state from leaking into other specs.
-      require 'active_support/ordered_hash'
-      saved_domain_types = YAML.domain_types.dup
-      example.run
-    ensure
-      YAML.domain_types.replace(saved_domain_types)
-    end
-
+  context 'when yaml uses the !!omap tag' do
     let(:yml) do
       <<~YAML
         variables: !!omap
           - VARIABLE_NAME: 'variable_value'
+      YAML
+    end
+
+    describe '#initialize' do
+      it 'raises FormatError' do
+        expect { loader }.to raise_error(
+          Gitlab::Config::Loader::FormatError,
+          'Tried to load unspecified class: Psych::Omap'
+        )
+      end
+    end
+  end
+
+  context 'when yaml uses a YAML tag that triggers an ArgumentError during deserialization' do
+    let(:yml) do
+      <<~YAML
+        variables: !ruby/hash:Symbol
+          VARIABLE_NAME: 'variable_value'
       YAML
     end
 
@@ -107,6 +113,29 @@ RSpec.describe Gitlab::Config::Loader::Yaml, feature_category: :pipeline_composi
           Gitlab::Config::Loader::FormatError,
           'Invalid YAML syntax'
         )
+      end
+    end
+  end
+
+  context 'when yaml uses a YAML tag that triggers a TypeError during deserialization' do
+    where(:tagged_value) do
+      [
+        '!str {str: [1, 2], x: 1}',
+        '!str {x: 1}',
+        '!float ~'
+      ]
+    end
+
+    with_them do
+      let(:yml) { "variables:\n  VARIABLE_NAME: #{tagged_value}\n" }
+
+      describe '#initialize' do
+        it 'raises FormatError instead of unhandled TypeError' do
+          expect { loader }.to raise_error(
+            Gitlab::Config::Loader::FormatError,
+            'Invalid YAML syntax'
+          )
+        end
       end
     end
   end
@@ -127,6 +156,14 @@ RSpec.describe Gitlab::Config::Loader::Yaml, feature_category: :pipeline_composi
           'Invalid configuration format'
         )
       end
+    end
+  end
+
+  context 'when the YAML has more %TAG directives than libyaml parses quickly' do
+    let(:yml) { "#{"%TAG !t! tag:example.com,2026:\n" * 101}---\njob:\n  script: echo\n" }
+
+    it 'raises a format error' do
+      expect { loader }.to raise_error(Gitlab::Config::Loader::FormatError, /more than 100 %TAG directives/)
     end
   end
 

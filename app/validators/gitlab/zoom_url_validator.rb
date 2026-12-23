@@ -16,7 +16,7 @@ module Gitlab
 
       return if links_count == 1 && valid
 
-      record.errors.add(:url, 'must contain one valid Zoom URL')
+      record.errors.add(attribute, 'must contain one valid Zoom URL')
     end
   end
 end

@@ -56,20 +56,6 @@ RSpec.describe ClickHouse::CiFinishedBuildsSyncWorker, :click_house, :freeze_tim
     end
   end
 
-  context 'when the deprecated mode argument is passed' do
-    subject(:perform) { worker.perform(0, 1, 'recent') }
-
-    let(:expected_params) { { worker_index: 0, total_workers: 1 } }
-
-    it 'ignores it and does not pass it to the service' do
-      expect_next_instance_of(::ClickHouse::DataIngestion::CiFinishedBuildsSyncService, expected_params) do |service|
-        expect(service).to receive(:execute).and_call_original
-      end
-
-      perform
-    end
-  end
-
   context 'with 2 workers' do
     using RSpec::Parameterized::TableSyntax
 

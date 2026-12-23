@@ -18,13 +18,9 @@ RSpec.describe Onboarding::StatusPresenter, feature_category: :onboarding do
     it { is_expected.to delegate_method(:signup_page_heading).to(:registration_type) }
     it { is_expected.to delegate_method(:identity_verification_panel_image).to(:registration_type) }
     it { is_expected.to delegate_method(:identity_verification_panel_heading).to(:registration_type) }
-    it { is_expected.to delegate_method(:show_company_form_footer?).to(:registration_type) }
-    it { is_expected.to delegate_method(:show_company_form_side_column?).to(:registration_type) }
-    it { is_expected.to delegate_method(:redirect_to_company_form?).to(:registration_type) }
     it { is_expected.to delegate_method(:show_joining_project?).to(:registration_type) }
     it { is_expected.to delegate_method(:read_from_stored_user_location?).to(:registration_type) }
     it { is_expected.to delegate_method(:preserve_stored_location?).to(:registration_type) }
-    it { is_expected.to delegate_method(:learn_gitlab_redesign?).to(:registration_type) }
     it { is_expected.to delegate_method(:preregistration_tracking_label).to(:registration_type).as(:tracking_label) }
     it { is_expected.to delegate_method(:unification_enabled?).to(:registration_type) }
     it { is_expected.to delegate_method(:redirect_to_customers_portal?).to(:registration_type) }
@@ -348,6 +344,30 @@ RSpec.describe Onboarding::StatusPresenter, feature_category: :onboarding do
 
     with_them do
       it { is_expected.to eq(expected_result) }
+    end
+  end
+
+  describe '#member_awaiting?' do
+    let(:member) { nil }
+    let(:members) { [build_stubbed(:group_member), member].compact }
+    let(:user) { build_stubbed(:user, members: members) }
+
+    subject { described_class.new({}, nil, user).member_awaiting? }
+
+    context 'when the user has no invited membership' do
+      it { is_expected.to be(false) }
+    end
+
+    context 'when the last invited member is awaiting approval' do
+      let(:member) { build_stubbed(:group_member, state: ::Member::STATE_AWAITING) }
+
+      it { is_expected.to be(true) }
+    end
+
+    context 'when the last invited member is active' do
+      let(:member) { build_stubbed(:group_member) }
+
+      it { is_expected.to be(false) }
     end
   end
 

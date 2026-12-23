@@ -4,6 +4,9 @@ module Postgresql
   class ReplicationSlot < Gitlab::Database::SharedModel
     self.table_name = 'pg_replication_slots'
 
+    # Slots created by a subscriber for the initial copy of a table: pg_<suboid>_sync_<relid>_<sysid>
+    TABLE_SYNC_SLOT_NAME_PATTERN = '^pg_[0-9]+_sync_[0-9]+_[0-9]+$'
+
     # Returns true if there are any replication slots in use.
     # PostgreSQL-compatible databases such as Aurora don't support
     # replication slots, so this will return false as well.
@@ -64,24 +67,30 @@ module Postgresql
         .to_i
     end
 
-    # array of slots and the retained_bytes
-    # https://www.skillslogic.com/blog/databases/checking-postgres-replication-lag
-    # http://bdr-project.org/docs/stable/monitoring-peers.html
-    def self.slots_retained_bytes
-      connection.execute(<<-SQL.squish).to_a
-        SELECT slot_name, database,
-              active, pg_wal_lsn_diff(pg_current_wal_insert_lsn(), restart_lsn)
-          AS retained_bytes
-          FROM pg_replication_slots;
-      SQL
-    end
-
     # returns the max number WAL space (in bytes) being used across the replication slots
     def self.max_retained_wal
       connection.execute(<<-SQL.squish).first.fetch('coalesce').to_i
         SELECT COALESCE(MAX(pg_wal_lsn_diff(pg_current_wal_insert_lsn(), restart_lsn)), 0)
           FROM pg_replication_slots;
       SQL
+    end
+
+    # Logical slots retain WAL until the subscriber confirms it. inactive_count skips table sync slots (mostly inactive
+    # while copying). A lost slot has a NULL restart_lsn, so only lost_count shows it. Returns nil if the query fails,
+    # so the Geo gauges keep their last values.
+    def self.logical_slots_summary
+      connection.execute(<<~SQL.squish).first.symbolize_keys
+        SELECT COUNT(*) AS count,
+          COUNT(*) FILTER (WHERE NOT active AND slot_name !~ #{connection.quote(TABLE_SYNC_SLOT_NAME_PATTERN)}) AS inactive_count,
+          COUNT(*) FILTER (WHERE wal_status = 'lost') AS lost_count,
+          COUNT(*) FILTER (WHERE wal_status = 'unreserved') AS unreserved_count,
+          COALESCE(MAX(pg_wal_lsn_diff(pg_current_wal_insert_lsn(), restart_lsn)), 0)::bigint AS max_retained_wal_bytes
+        FROM pg_replication_slots
+        WHERE slot_type = 'logical'
+      SQL
+    rescue ActiveRecord::StatementInvalid => e
+      Gitlab::ErrorTracking.track_exception(e)
+      nil
     end
 
     def self.max_replication_slots

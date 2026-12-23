@@ -4,10 +4,9 @@ require 'spec_helper'
 
 RSpec.describe 'Reportable note on snippets', :js, feature_category: :team_planning do
   let_it_be(:user) { create(:user) }
-  let_it_be_with_reload(:project) { create(:project) }
+  let_it_be_with_reload(:project) { create(:project, maintainers: user) }
 
   before do
-    project.add_maintainer(user)
     sign_in(user)
   end
 

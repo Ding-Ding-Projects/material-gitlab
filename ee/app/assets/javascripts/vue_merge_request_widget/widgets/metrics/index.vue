@@ -1,9 +1,12 @@
 <script>
-import { uniqueId } from 'lodash-es';
-import { __, n__, s__, sprintf } from '~/locale';
+import { normalizeHeaders } from '@gitlab/frontend-utils';
+import { n__, s__, sprintf } from '~/locale';
 import axios from '~/lib/utils/axios_utils';
+import { joinPaths } from '~/lib/utils/url_utility';
+import { METRICS_ROUTE } from '~/merge_requests/reports/constants';
 import MrWidget from '~/vue_merge_request_widget/components/widget/widget.vue';
 import { EXTENSION_ICONS } from '~/vue_merge_request_widget/constants';
+import { metricChangeCount, metricWidgetItems } from './utils';
 
 export default {
   name: 'WidgetMetrics',
@@ -15,25 +18,24 @@ export default {
       type: Object,
       required: true,
     },
+    level: {
+      type: Number,
+      required: false,
+      default: 1,
+    },
   },
-  i18n: {
-    loading: s__('Reports|Metrics reports are loading'),
-    error: s__('Reports|Metrics reports failed to load results'),
-  },
+  emits: ['loaded'],
   data() {
     return {
       collapsedData: {},
-      content: [],
     };
   },
   computed: {
+    content() {
+      return metricWidgetItems(this.collapsedData);
+    },
     numberOfChanges() {
-      const changedMetrics =
-        this.collapsedData?.existing_metrics?.filter((metric) => metric?.previous_value) || [];
-      const newMetrics = this.collapsedData?.new_metrics || [];
-      const removedMetrics = this.collapsedData?.removed_metrics || [];
-
-      return changedMetrics.length + newMetrics.length + removedMetrics.length;
+      return metricChangeCount(this.collapsedData);
     },
     hasChanges() {
       return this.numberOfChanges > 0;
@@ -42,10 +44,31 @@ export default {
       return this.hasChanges ? EXTENSION_ICONS.warning : EXTENSION_ICONS.success;
     },
     shouldCollapse() {
-      return this.hasChanges;
+      return this.reportPath ? false : this.hasChanges;
     },
     apiMetricsPath() {
       return this.mr.metricsReportsPath;
+    },
+    reportPath() {
+      return this.mr.reportsTabPath ? joinPaths(this.mr.reportsTabPath, METRICS_ROUTE) : '';
+    },
+    actionButtons() {
+      if (!this.reportPath) {
+        return [];
+      }
+
+      return [
+        {
+          text: s__('MrReports|View report'),
+          href: this.reportPath,
+          onClick: (action, event) => {
+            // The reports tab is a route in the same app, so navigate without a page reload.
+            event?.preventDefault();
+            window.history.pushState(null, null, action.href);
+            window.dispatchEvent(new PopStateEvent('popstate'));
+          },
+        },
+      ];
     },
     summary() {
       const { hasChanges, numberOfChanges } = this;
@@ -61,82 +84,33 @@ export default {
     },
   },
   methods: {
+    onFetchFailed(error) {
+      this.$emit('loaded', 0, EXTENSION_ICONS.failed);
+      throw error;
+    },
     fetchCollapsedData() {
-      return axios.get(this.apiMetricsPath).then((response) => {
-        this.collapsedData = response.data;
-        this.content = this.getContent(response.data);
+      return axios
+        .get(this.apiMetricsPath)
+        .then((response) => {
+          this.collapsedData = response.data;
+          if (!normalizeHeaders(response.headers)['POLL-INTERVAL']) {
+            this.$emit('loaded', this.numberOfChanges, this.statusIcon);
+          }
 
-        return response;
-      });
-    },
-    formatMetricDelta(metric) {
-      // calculate metric delta for sorting if numeric
-      const delta = Math.abs(parseFloat(metric.value) - parseFloat(metric.previous_value));
-
-      // give non-numeric metrics high delta so they appear first
-      return Number.isNaN(delta) ? Infinity : delta;
-    },
-    getContent(collapsedData) {
-      const {
-        new_metrics: newMetrics = [],
-        existing_metrics: existingMetrics = [],
-        removed_metrics: removedMetrics = [],
-      } = collapsedData;
-
-      return [
-        ...newMetrics.map((metric, index) => {
-          return {
-            header: index === 0 ? __('New') : '',
-            id: uniqueId('new-metric-'),
-            text: `${metric.name}: ${metric.value}`,
-            icon: { name: EXTENSION_ICONS.neutral },
-          };
-        }),
-        ...removedMetrics.map((metric, index) => {
-          return {
-            header: index === 0 ? __('Removed') : '',
-            id: uniqueId('resolved-metric-'),
-            text: `${metric.name}: ${metric.value}`,
-            icon: { name: EXTENSION_ICONS.neutral },
-          };
-        }),
-        ...existingMetrics
-          .filter((metric) => metric?.previous_value)
-          .map((metric) => {
-            return {
-              id: uniqueId('changed-metric-'),
-              text: `${metric.name}: ${metric.value} (${metric.previous_value})`,
-              icon: { name: EXTENSION_ICONS.neutral },
-              delta: this.formatMetricDelta(metric),
-            };
-          })
-          .sort((a, b) => b.delta - a.delta)
-          .map((metric, index) => {
-            return {
-              header: index === 0 ? __('Changed') : '',
-              ...metric,
-            };
-          }),
-        ...existingMetrics
-          .filter((metric) => !metric?.previous_value)
-          .map((metric, index) => {
-            return {
-              header: index === 0 ? __('No changes') : '',
-              id: uniqueId('unchanged-metric-'),
-              text: `${metric.name}: ${metric.value}`,
-              icon: { name: EXTENSION_ICONS.neutral },
-            };
-          }),
-      ];
+          return response;
+        })
+        .catch(this.onFetchFailed);
     },
   },
 };
 </script>
 <template>
   <mr-widget
-    :error-text="$options.i18n.error"
+    :level="level"
+    :action-buttons="actionButtons"
+    :error-text="s__('Reports|Metrics reports failed to load results')"
     :status-icon-name="statusIcon"
-    :loading-text="$options.i18n.loading"
+    :loading-text="s__('Reports|Metrics reports are loading')"
     :help-popover="$options.helpPopover"
     :widget-name="$options.name"
     :summary="summary"

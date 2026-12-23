@@ -120,7 +120,7 @@ RSpec.describe Projects::Integrations::Jira::IssuesController, feature_category:
       end
     end
 
-    context 'json request' do
+    context 'with json request' do
       let(:jira_issues) { [] }
 
       it 'returns a list of serialized jira issues' do
@@ -426,7 +426,7 @@ RSpec.describe Projects::Integrations::Jira::IssuesController, feature_category:
     end
 
     describe 'GET #index' do
-      context 'json request' do
+      context 'with json request' do
         let(:jira_issues) { [] }
 
         it 'sets Server-specific pagination headers' do

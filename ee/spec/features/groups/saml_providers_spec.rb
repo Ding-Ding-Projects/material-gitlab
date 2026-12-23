@@ -23,7 +23,7 @@ RSpec.describe 'SAML provider settings', feature_category: :system_access do
       click_button('Save changes')
     end
 
-    expect(page).to have_content 'SAML Single Sign On'
+    expect(page).to have_text 'SAML Single Sign On'
     wait_for_requests
   end
 
@@ -71,10 +71,10 @@ RSpec.describe 'SAML provider settings', feature_category: :system_access do
       end
 
       expect(page.body).to include(callback_path)
-      expect(response_headers['Content-Type']).to have_content("application/xml")
+      expect(response_headers['Content-Type']).to have_text("application/xml")
     end
 
-    context '"Enforce SSO-only authentication for web activity for this group" checkbox' do
+    context 'for the "Enforce SSO-only authentication for web activity for this group" checkbox' do
       it 'is checked by default' do
         visit group_saml_providers_path(group)
 
@@ -86,7 +86,7 @@ RSpec.describe 'SAML provider settings', feature_category: :system_access do
 
         uncheck 'Enforce SSO-only authentication for web activity for this group'
 
-        expect(page).to have_content 'Warning - Enable SSO enforcement to reduce security risks.'
+        expect(page).to have_text 'Warning - Enable SSO enforcement to reduce security risks.'
       end
     end
 
@@ -141,7 +141,7 @@ RSpec.describe 'SAML provider settings', feature_category: :system_access do
         uncheck 'Enforce SSO-only authentication for web activity for this group'
 
         expect { submit }.to change { saml_provider.reload.enforced_sso }.to(false)
-        expect(page).to have_content 'Warning - Enable SSO enforcement to reduce security risks.'
+        expect(page).to have_text 'Warning - Enable SSO enforcement to reduce security risks.'
       end
 
       it_behaves_like 'Microsoft Azure integration form' do
@@ -174,8 +174,8 @@ RSpec.describe 'SAML provider settings', feature_category: :system_access do
         test_sso
 
         expect(page).to have_current_path(group_saml_providers_path(group))
-        expect(page).to have_content("Fingerprint mismatch")
-        expect(page).to have_content("The attributes have expired, based on the SessionNotOnOrAfter")
+        expect(page).to have_text("Fingerprint mismatch")
+        expect(page).to have_text("The attributes have expired, based on the SessionNotOnOrAfter")
       end
 
       it 'displays SAML Response XML' do
@@ -183,7 +183,7 @@ RSpec.describe 'SAML provider settings', feature_category: :system_access do
 
         test_sso
 
-        expect(page).to have_content("<saml:Issuer>")
+        expect(page).to have_text("<saml:Issuer>")
       end
     end
   end
@@ -203,20 +203,8 @@ RSpec.describe 'SAML provider settings', feature_category: :system_access do
       end
 
       it 'shows a restricted access warning in the SCIM Token section' do
-        expect(page).to have_content(s_('GroupSAML|Restricted access is active'))
-        expect(page).to have_content('With restricted access active and no seats available')
-      end
-
-      context 'when bso_minimal_access_fallback is disabled' do
-        before do
-          stub_feature_flags(bso_minimal_access_fallback: false)
-
-          visit group_saml_providers_path(group)
-        end
-
-        it 'does not show a restricted access warning' do
-          expect(page).not_to have_content(s_('GroupSAML|Restricted access is active'))
-        end
+        expect(page).to have_text(s_('GroupSAML|Restricted access is active'))
+        expect(page).to have_text('With restricted access active and no seats available')
       end
     end
 
@@ -228,7 +216,21 @@ RSpec.describe 'SAML provider settings', feature_category: :system_access do
       end
 
       it 'does not show a restricted access warning' do
-        expect(page).not_to have_content(s_('GroupSAML|Restricted access is active'))
+        expect(page).to have_no_text(s_('GroupSAML|Restricted access is active'))
+      end
+    end
+
+    context 'when the SAML provider is disabled and restricted access is enabled' do
+      let!(:saml_provider) { create(:saml_provider, group: group, enabled: false) }
+
+      before do
+        stub_ee_application_setting(seat_control: ::EE::ApplicationSetting::SEAT_CONTROL_BLOCK_OVERAGES)
+
+        visit group_saml_providers_path(group)
+      end
+
+      it 'still shows the restricted access warning' do
+        expect(page).to have_text(s_('GroupSAML|Restricted access is active'))
       end
     end
   end
@@ -250,7 +252,7 @@ RSpec.describe 'SAML provider settings', feature_category: :system_access do
           visit sso_group_saml_providers_path(group)
 
           expect(page).to have_current_path(group_saml_providers_path(group))
-          expect(page).to have_content 'SAML sign on has not been configured for this group'
+          expect(page).to have_text 'SAML sign on has not been configured for this group'
         end
       end
     end
@@ -262,8 +264,8 @@ RSpec.describe 'SAML provider settings', feature_category: :system_access do
         it "shows the sso page so user can sign in" do
           visit sso_group_saml_providers_path(group)
 
-          expect(page).to have_content('SAML single sign-on')
-          expect(page).to have_content("Sign in to #{group.full_name}")
+          expect(page).to have_text('SAML single sign-on')
+          expect(page).to have_text("Sign in to #{group.full_name}")
         end
       end
 
@@ -275,8 +277,8 @@ RSpec.describe 'SAML provider settings', feature_category: :system_access do
         it 'shows warning that linking accounts authorizes control over sign in' do
           visit sso_group_saml_providers_path(group)
 
-          expect(page).to have_content(/Allow .* to sign you in/)
-          expect(page).to have_content('Authorize')
+          expect(page).to have_text(/Allow .* to sign you in/)
+          expect(page).to have_text('Authorize')
         end
 
         it 'Authorize/link button redirects to auth flow' do
@@ -286,7 +288,7 @@ RSpec.describe 'SAML provider settings', feature_category: :system_access do
 
           click_link 'Authorize'
 
-          expect(page).to have_content("Your organization's SSO has been connected to your GitLab account")
+          expect(page).to have_text("Your organization's SSO has been connected to your GitLab account")
           expect(user.identities.last.extern_uid).to eq external_uid
         end
 
@@ -318,7 +320,7 @@ RSpec.describe 'SAML provider settings', feature_category: :system_access do
 
           click_link 'Sign in'
 
-          expect(page).to have_content('Your account is locked.')
+          expect(page).to have_text('Your account is locked.')
         end
 
         context 'with 2FA' do
@@ -331,7 +333,7 @@ RSpec.describe 'SAML provider settings', feature_category: :system_access do
 
             click_link 'Sign in'
 
-            expect(page).to have_content('Your account is locked.')
+            expect(page).to have_text('Your account is locked.')
             expect(page).to have_current_path sso_group_saml_providers_path(group), ignore_query: true
           end
         end
@@ -369,7 +371,7 @@ RSpec.describe 'SAML provider settings', feature_category: :system_access do
           end
 
           it "doesn't leak group information" do
-            expect(page).not_to have_selector('.group-avatar')
+            expect(page).to have_no_css('.group-avatar')
           end
         end
       end

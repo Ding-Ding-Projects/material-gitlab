@@ -15,6 +15,16 @@ export default {
       type: Boolean,
       required: true,
     },
+    placeholder: {
+      type: String,
+      required: false,
+      default: '',
+    },
+    saveButtonText: {
+      type: String,
+      required: false,
+      default: '',
+    },
   },
   emits: ['cancel', 'save'],
   data() {
@@ -37,7 +47,7 @@ export default {
   <div>
     <gl-form-textarea
       v-model="comment"
-      :placeholder="s__('vulnerability|Add a comment')"
+      :placeholder="placeholder || s__('vulnerability|Add a comment')"
       :disabled="isSaving"
       no-resize
       autofocus
@@ -50,7 +60,7 @@ export default {
         :loading="isSaving"
         @click="$emit('save', sanitizedComment)"
       >
-        {{ __('Save comment') }}
+        {{ saveButtonText || __('Save comment') }}
       </gl-button>
       <gl-button ref="cancelButton" :disabled="isSaving" @click="$emit('cancel')">
         {{ __('Cancel') }}

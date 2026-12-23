@@ -2,14 +2,14 @@
 
 require 'spec_helper'
 
-RSpec.describe Ci::Catalog::Resources::Version, type: :model, feature_category: :pipeline_composition do
+RSpec.describe Ci::Catalog::Resources::Version, feature_category: :pipeline_composition do
   using RSpec::Parameterized::TableSyntax
 
   let_it_be(:current_user, freeze: false) { create(:user) }
   let_it_be(:project, freeze: false) { create(:project, :repository) }
   let_it_be(:resource, freeze: false) { create(:ci_catalog_resource, project: project) }
   let_it_be(:minor_release, freeze: false) do
-    create(:release, project: project, tag: '1.1.0', created_at: Date.yesterday - 1.day)
+    create(:release, project: project, tag: '1.1.0', created_at: Date.yesterday - 1.day, author: current_user)
   end
 
   let_it_be(:major_release, freeze: false) do
@@ -17,15 +17,19 @@ RSpec.describe Ci::Catalog::Resources::Version, type: :model, feature_category: 
   end
 
   let_it_be(:patch, freeze: false) do
-    create(:release, project: project, tag: 'v1.1.3', created_at: Date.today, sha: 'patch_sha')
+    create(:release, project: project, tag: 'v1.1.3', created_at: Date.current, sha: 'patch_sha',
+      author: current_user)
   end
 
-  let!(:v1_1_0) do
+  let_it_be_with_reload(:v1_1_0) do
     create(:ci_catalog_resource_version, semver: '1.1.0', catalog_resource: resource, release: minor_release)
   end
 
-  let!(:v1_1_3) { create(:ci_catalog_resource_version, semver: 'v1.1.3', catalog_resource: resource, release: patch) }
-  let!(:v2_0_0) do
+  let_it_be_with_reload(:v1_1_3) do
+    create(:ci_catalog_resource_version, semver: 'v1.1.3', catalog_resource: resource, release: patch)
+  end
+
+  let_it_be(:v2_0_0) do
     create(:ci_catalog_resource_version, semver: '2.0.0', catalog_resource: resource, release: major_release)
   end
 
@@ -59,7 +63,7 @@ RSpec.describe Ci::Catalog::Resources::Version, type: :model, feature_category: 
       with_them do
         let(:catalog_version) { build(:ci_catalog_resource_version, semver: version) }
 
-        it do
+        it 'parses the semver into its major, minor, patch and prerelease parts' do
           expect(catalog_version.semver_major).to be semver_major
           expect(catalog_version.semver_minor).to be semver_minor
           expect(catalog_version.semver_patch).to be semver_patch
@@ -82,7 +86,7 @@ RSpec.describe Ci::Catalog::Resources::Version, type: :model, feature_category: 
     let_it_be(:project2, freeze: false) { create(:project, :catalog_resource_with_components) }
     let_it_be(:resource2, freeze: false) { create(:ci_catalog_resource, project: project2) }
     let_it_be(:release_v3, freeze: false) do
-      create(:release, tag: '3.0.0', project: project2, created_at: Date.yesterday)
+      create(:release, tag: '3.0.0', project: project2, created_at: Date.yesterday, author: current_user)
     end
 
     let_it_be(:v3_0_0, freeze: false) do
@@ -131,6 +135,83 @@ RSpec.describe Ci::Catalog::Resources::Version, type: :model, feature_category: 
         expect(new_components.flatten).to all(be_a(Ci::Catalog::Resources::Component))
         expect(new_components.flatten.size).to eq(3) # All 3 components loaded
       end
+
+      context 'with a limit' do
+        subject { described_class.versions_for_catalog_resources([resource, resource2], limit: 2) }
+
+        it 'returns only the highest versions of each catalog resource' do
+          is_expected.to eq([v3_0_0, v2_0_0, v1_1_3])
+        end
+
+        it 'orders prereleases the same way as without a limit' do
+          rc = create(:ci_catalog_resource_version, semver: '2.0.0-rc1', catalog_resource: resource)
+
+          unlimited = described_class.versions_for_catalog_resources([resource])
+
+          expect(described_class.versions_for_catalog_resources([resource], limit: 3)).to eq(unlimited.first(3))
+          expect(unlimited.first(3)).to include(rc)
+        end
+      end
+
+      context 'when preload_components is false' do
+        subject(:versions) { described_class.versions_for_catalog_resources([resource], preload_components: false) }
+
+        it 'does not load components' do
+          expect(versions.map { |version| version.association(:components).loaded? }).to all(be(false))
+        end
+      end
+    end
+
+    describe '.version_counts_by_catalog_resource' do
+      it 'counts the versions of each catalog resource' do
+        expect(described_class.version_counts_by_catalog_resource([resource, resource2]))
+          .to eq(resource.id => 3, resource2.id => 1)
+      end
+    end
+
+    describe '.versions_window_for_catalog_resource' do
+      it 'returns the requested window ordered by semantic version' do
+        window = described_class.versions_window_for_catalog_resource(resource, offset: 1, limit: 2)
+
+        expect(window).to eq(described_class.versions_for_catalog_resources([resource]).to_a[1, 2])
+      end
+
+      it 'assigns the resource project without loading it' do
+        window = described_class.versions_window_for_catalog_resource(resource, offset: 0, limit: 3)
+
+        expect(window.map(&:project)).to all(be(resource.project))
+      end
+
+      it 'does not load releases' do
+        window = described_class.versions_window_for_catalog_resource(resource, offset: 0, limit: 3)
+
+        expect(window.map { |version| version.association(:release).loaded? }).to all(be(false))
+      end
+    end
+
+    context 'with tags that share a semver' do
+      let_it_be(:shared_resource, freeze: false) { create(:ci_catalog_resource) }
+      let_it_be(:prefixed, freeze: false) do
+        create(:ci_catalog_resource_version, catalog_resource: shared_resource, semver: 'v1.0.0')
+      end
+
+      let_it_be(:plain, freeze: false) do
+        create(:ci_catalog_resource_version, catalog_resource: shared_resource, semver: '1.0.0')
+      end
+
+      it 'orders them by id descending on every path', :aggregate_failures do
+        expect(described_class.versions_for_catalog_resources([shared_resource]).to_a).to eq([plain, prefixed])
+        expect(described_class.versions_for_catalog_resources([shared_resource], limit: 2).to_a)
+          .to eq([plain, prefixed])
+      end
+
+      it 'returns each of them once across windows' do
+        windows = [0, 1].map do |offset|
+          described_class.versions_window_for_catalog_resource(shared_resource, offset: offset, limit: 1)
+        end
+
+        expect(windows.flatten).to eq([plain, prefixed])
+      end
     end
   end
 
@@ -149,7 +230,7 @@ RSpec.describe Ci::Catalog::Resources::Version, type: :model, feature_category: 
     subject { described_class.without_prerelease }
 
     it 'excludes pre-releases' do
-      beta_release = create(:release, project: project, tag: '3.1.3-beta')
+      beta_release = create(:release, project: project, tag: '3.1.3-beta', author: current_user)
       create(:ci_catalog_resource_version, semver: '3.1.3-beta', catalog_resource: resource,
         release: beta_release)
 
@@ -166,7 +247,8 @@ RSpec.describe Ci::Catalog::Resources::Version, type: :model, feature_category: 
       end
 
       it 'excludes pre-release versions' do
-        beta_release = create(:release, project: project, tag: '3.1.3-beta', created_at: Date.today)
+        beta_release = create(:release, project: project, tag: '3.1.3-beta', created_at: Date.current,
+          author: current_user)
         create(:ci_catalog_resource_version, semver: '3.1.3-beta', catalog_resource: resource,
           release: beta_release)
 
@@ -219,7 +301,10 @@ RSpec.describe Ci::Catalog::Resources::Version, type: :model, feature_category: 
   end
 
   describe '.search_by_version' do
-    let_it_be(:release_v2_beta, freeze: false) { create(:release, project: project, tag: '2.0.0-beta') }
+    let_it_be(:release_v2_beta, freeze: false) do
+      create(:release, project: project, tag: '2.0.0-beta', author: current_user)
+    end
+
     let_it_be(:v2_0_0_beta, freeze: false) do
       create(:ci_catalog_resource_version, catalog_resource: resource, release: release_v2_beta, semver: '2.0.0-beta')
     end
@@ -273,7 +358,7 @@ RSpec.describe Ci::Catalog::Resources::Version, type: :model, feature_category: 
 
     it 'returns the correct readme for the version' do
       v1_2_3 = create(:release, :with_catalog_resource_version, project: project, tag: '1.2.3',
-        sha: project.commit('1.2.3').sha)
+        sha: project.commit('1.2.3').sha, author: current_user)
 
       expect(v1_1_0.readme).to include('testme')
       expect(v1_2_3.catalog_resource_version.readme).to include('Patch v1.2.3')
@@ -281,12 +366,12 @@ RSpec.describe Ci::Catalog::Resources::Version, type: :model, feature_category: 
   end
 
   describe 'synchronizing released_at with `releases` table using model callbacks' do
-    let_it_be(:project, freeze: false) { create(:project, :repository) }
+    let_it_be(:project, freeze: false) { create(:project, :small_repo) }
     let_it_be(:resource, freeze: false) { create(:ci_catalog_resource, project: project) }
 
     let_it_be_with_reload(:release) do
       create(:release, :with_catalog_resource_version, project: project, tag: '1.2.3',
-        released_at: '2023-01-01T00:00:00Z')
+        released_at: '2023-01-01T00:00:00Z', author: current_user)
     end
 
     let(:version) { release.catalog_resource_version }

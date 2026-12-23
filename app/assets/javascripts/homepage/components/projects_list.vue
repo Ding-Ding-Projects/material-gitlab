@@ -11,6 +11,8 @@ import { formatProjectSourcesMessage } from '~/homepage/utils/format_project_sou
 import ProjectAvatar from '~/vue_shared/components/project_avatar.vue';
 import TooltipOnTruncate from '~/vue_shared/components/tooltip_on_truncate/tooltip_on_truncate.vue';
 import userProjectsQuery from '~/homepage/graphql/queries/user_projects.query.graphql';
+import { markHomepageWidgetLoaded } from '~/homepage/utils/performance';
+import { HOMEPAGE_MARK_QUICK_ACCESS_LOADED } from '~/performance/constants';
 import {
   EVENT_USER_FOLLOWS_LINK_ON_HOMEPAGE,
   TRACKING_LABEL_PROJECTS,
@@ -59,6 +61,8 @@ export default {
         };
       },
       update(data) {
+        markHomepageWidgetLoaded(HOMEPAGE_MARK_QUICK_ACCESS_LOADED);
+
         const projects = [];
         const seenIds = new Set();
         const limit = this.projectLimit;
@@ -96,6 +100,7 @@ export default {
       error(error) {
         Sentry.captureException(error);
         this.error = error;
+        markHomepageWidgetLoaded(HOMEPAGE_MARK_QUICK_ACCESS_LOADED);
       },
     },
   },

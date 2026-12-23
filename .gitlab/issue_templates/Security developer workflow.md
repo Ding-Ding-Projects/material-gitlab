@@ -15,6 +15,7 @@ Set the title to: `Title of the original issue`
 - Fill out the [Links section](#links):
   - [ ] Next to **Issue on GitLab**, add a link to the `gitlab-org/gitlab` issue that describes the security vulnerability.
 - [ ] If this change affects the public interface (public API or UI) of the product, post in the `#support_gitlab-com` Slack channel  to explain the impact and discuss a mitigation plan for users that might be affected. If you need Support feedback or approval, reach out in `#spt_managers` Slack channel or mention `@gitlab-com/support/managers`.
+- [ ] Consider whether this fix risks blocking legitimate user flows on GitLab.com, Dedicated, or Self-Managed. If so, plan for an opt-out mechanism (admin setting, project setting, or other console-free remediation path).
 
 ## Development
 
@@ -35,12 +36,15 @@ After your merge request has been approved according to our [approval guidelines
 - [ ] Create each MR targeting the stable branch `X-Y-stable`, using the [Security merge request template].
   - Every merge request will have its own set of to-dos, so make sure to complete those.
 - [ ]  On the `Development` section, ensure that **ONLY** `4` merge requests matching these conditions:
-  - From the security namespace (`gitlab-org/security`)
+  - From the same project as this issue.
+    - Example: for an issue in `gitlab-org/security/gitlab`, the MR must also be in `gitlab-org/security/gitlab`.
+    - An MR from another project under `gitlab-org/security` is not accepted. `gitlab-release-tools-bot` marks the issue as not ready.
   - Status is not `Closed`
   - (Other MRs not matching these above conditions are acceptable)
   - [ ] Among these `4` MRs, one targeting `master` and the `3` backports targeting stable branches.
   - [ ] If there are more associated MRs, re-create another security issue and ensure there are only 4 merge requests associated with that one.
 - [ ] If this issue requires less than `4` merge requests, add the ~"reduced backports" label.
+  - [ ] Document the reason for reduced backports in a comment on this issue (e.g. "SaaS-only fix", "migration complexity", "low severity on older versions").
 
 ## Assigning to a release
 
@@ -88,7 +92,7 @@ After your merge request has been approved according to our [approval guidelines
 [backport fix to stable branch documentation]: https://gitlab.com/gitlab-org/release/docs/-/blob/master/general/security/utilities/backport_fix_to_stable_branch.md
 [security merge request template]: https://gitlab.com/gitlab-org/security/gitlab/blob/master/.gitlab/merge_request_templates/Security%20Fix.md
 [approval guidelines]: https://docs.gitlab.com/development/code_review/#approval-guidelines
-[issue as linked]: https://docs.gitlab.com/user/project/issues/related_issues/#add-a-linked-issue
+[issue as linked]: https://docs.gitlab.com/user/work_items/linked_items/#add-a-linked-item
 [issue really needs to follow the security workflow]: https://gitlab.com/gitlab-org/release/docs/-/blob/master/general/security/engineer.md#making-sure-the-issue-needs-to-follow-the-security-release-workflow
 [breaking changes workflow]: https://gitlab.com/gitlab-org/release/docs/-/blob/master/general/security/far_reaching_impact_fixes_or_breaking_change_fixes.md
 [Security Tracking Issue]: https://gitlab.com/gitlab-org/gitlab/-/issues/?label_name%5B%5D=upcoming%20security%20release

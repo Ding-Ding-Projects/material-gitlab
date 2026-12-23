@@ -4,6 +4,7 @@ module Gitlab
   module Licenses
     class SubmitLicenseUsageDataBanner
       include SafeFormatHelper
+      include Gitlab::Utils::StrongMemoize
 
       SUBMIT_LICENSE_USAGE_DATA_BANNER = 'submit_license_usage_data_banner'
 
@@ -36,6 +37,7 @@ module Gitlab
 
       def body
         return unless display?
+        return billable_usage_report_body if billable_usage_export_available?
 
         safe_format(_(
           'For the GitLab Team to keep your subscription data up to date, this is a ' \
@@ -52,9 +54,26 @@ module Gitlab
         Gitlab::CurrentSettings.license_usage_data_exported?
       end
 
+      def billable_usage_export_available?
+        ::Utilization::BillableUsage::Exports::Availability.enabled?
+      end
+      strong_memoize_attr :billable_usage_export_available?
+
       private
 
       attr_reader :user
+
+      def billable_usage_report_body
+        safe_format(_(
+          'For the GitLab Team to keep your subscription data up to date, this is a ' \
+          'reminder to report your license usage on a monthly basis, or at the ' \
+          'cadence set in your agreement with GitLab. This allows us to simplify ' \
+          'the billing process for overages and renewals. To report your usage data, ' \
+          'export your usage report and upload it to the %{customers_dot}. ' \
+          'If you need an updated license, GitLab will send the license to the email ' \
+          'address registered in the %{customers_dot}, and you can upload this license to your instance.'
+        ), customers_dot: customers_dot_url)
+      end
 
       def has_non_trial_offline_cloud_license?
         return false if ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)

@@ -24,6 +24,7 @@ export default {
   apollo: {
     state: {
       query: draftStateQuery,
+      context: { batchKey: 'MRWidgetData' },
       variables() {
         return this.mergeRequestQueryVariables;
       },
@@ -130,6 +131,7 @@ export default {
                 id: this.mr.issuableId,
                 mergeableDiscussionsState: true,
                 title: this.mr.title,
+                titleHtml: this.mr.title,
                 draft: false,
               },
             },
@@ -139,11 +141,11 @@ export default {
           ({
             data: {
               mergeRequestSetDraft: {
-                mergeRequest: { title },
+                mergeRequest: { title, titleHtml },
               },
             },
           }) => {
-            MergeRequest.toggleDraftStatus(title, true);
+            MergeRequest.toggleDraftStatus(title, true, titleHtml);
           },
         )
         .catch(() =>

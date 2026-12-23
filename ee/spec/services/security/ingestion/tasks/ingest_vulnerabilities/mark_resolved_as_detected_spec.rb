@@ -100,6 +100,18 @@ RSpec.describe Security::Ingestion::Tasks::IngestVulnerabilities::MarkResolvedAs
     expect(transition.detected).to be(true)
   end
 
+  it 'loads only the finding columns needed for the detection transitions' do
+    expect(::Vulnerabilities::DetectionTransitions::InsertService).to receive(:new)
+      .and_wrap_original do |original, findings, **kwargs|
+        loaded_columns = findings.map { |finding| finding.attribute_names & Vulnerabilities::Finding.column_names }
+        expect(loaded_columns).to contain_exactly(match_array(%w[id project_id vulnerability_id]))
+
+        original.call(findings, **kwargs)
+      end
+
+    mark_resolved_as_detected
+  end
+
   it 'marks the findings as transitioned_to_detected' do
     expect { mark_resolved_as_detected }.to change { existing_resolved_finding_map.transitioned_to_detected }.to(true)
                                         .and not_change { existing_detected_finding_map.transitioned_to_detected }

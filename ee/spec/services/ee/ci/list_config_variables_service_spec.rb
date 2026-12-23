@@ -23,83 +23,113 @@ RSpec.describe Ci::ListConfigVariablesService,
 
   let_it_be(:files) { { '.gitlab-ci.yml' => YAML.dump(ci_config) } }
   let_it_be(:project) { create(:project, :custom_repo, :auto_devops_disabled, files: files) }
-  let(:user) { project.creator }
+  let_it_be(:user) { create(:user, maintainer_of: project) }
+
+  let_it_be(:policy_ci_config) do
+    {
+      'variables' => {
+        'PEP_KEY1' => { 'value' => 'pep val 1', 'description' => 'pep description 1', 'options' => ['pep val 1', 'x'] },
+        'PEP_KEY2' => { 'value' => 'pep val 2' }
+      },
+      'policy-job' => { 'stage' => '.pipeline-policy-pre', 'script' => 'echo' }
+    }
+  end
+
+  let_it_be(:policy_ci_project) do
+    create(:project, :custom_repo, files: { 'policy-ci.yml' => YAML.dump(policy_ci_config) })
+  end
+
+  let_it_be(:policy_configuration) do
+    create(:security_orchestration_policy_configuration, project: project,
+      security_policy_management_project: create(:project, :custom_repo, files: { 'README.md' => '' }))
+  end
+
   let(:ref) { project.default_branch }
   let(:service) { described_class.new(project, user) }
+  let(:policies) do
+    [build(:pipeline_execution_policy_config, policy_config: policy_configuration,
+      policy: build(:pipeline_execution_policy,
+        content: { include: [{ project: policy_ci_project.full_path, file: 'policy-ci.yml', ref: 'master' }] }))]
+  end
 
   subject(:result) { service.execute(ref) }
 
   before do
     synchronous_reactive_cache(service)
+
+    allow_next_instance_of(Gitlab::Security::Orchestration::ProjectPipelineExecutionPolicies) do |instance|
+      allow(instance).to receive(:configs).and_return(policies)
+    end
   end
 
   describe 'variables from pipeline execution policies' do
-    let(:expected_result) do
+    let(:project_variables) do
       {
         'KEY1' => { value: 'val 1', description: 'description 1' },
         'KEY2' => { value: 'val 2', description: '' },
         'KEY3' => { value: 'val 3' },
-        'KEY4' => { value: 'val 4' },
-        'PEP_KEY1' => { value: 'pep val 1', description: 'pep description 1' },
-        'PEP_KEY2' => { value: 'pep val 2', description: 'pep description 2' }
+        'KEY4' => { value: 'val 4' }
       }
     end
-
-    let(:policy1_variables) do
-      {
-        'PEP_KEY1' => { value: 'pep val 1', description: 'pep description 1' }
-      }
-    end
-
-    let(:policy2_variables) do
-      {
-        'PEP_KEY2' => { value: 'pep val 2', description: 'pep description 2' }
-      }
-    end
-
-    before do
-      create(:security_policy, :pipeline_execution_policy,
-        linked_projects: [project],
-        metadata: { prefill_variables: policy1_variables })
-      create(:security_policy, :pipeline_execution_policy,
-        linked_projects: [project],
-        metadata: { prefill_variables: policy2_variables })
-    end
-
-    it 'returns a combined variables list' do
-      expect(result).to eq(expected_result)
-    end
-  end
-
-  describe 'when project has no .gitlab-ci.yml' do
-    let_it_be(:project_without_ci) { create(:project, :auto_devops_disabled) }
-    let(:user) { project_without_ci.creator }
-    let(:ref) { project_without_ci.default_branch }
-    let(:service) { described_class.new(project_without_ci, user) }
 
     let(:policy_variables) do
-      {
-        'PEP_KEY1' => { value: 'pep val 1', description: 'pep description 1' }
-      }
+      { 'PEP_KEY1' => { value: 'pep val 1', description: 'pep description 1', options: ['pep val 1', 'x'] } }
     end
 
-    context 'when pipeline execution policies with prefill variables exist' do
-      before do
-        create(:security_policy, :pipeline_execution_policy,
-          linked_projects: [project_without_ci],
-          metadata: { prefill_variables: policy_variables })
+    context 'when the user can read the included project' do
+      before_all do
+        policy_ci_project.add_developer(user)
       end
 
-      it 'returns policy variables even without a .gitlab-ci.yml' do
-        expect(result).to eq({
-          'PEP_KEY1' => { value: 'pep val 1', description: 'pep description 1' }
-        })
+      it 'returns the project variables and the policy variables with a description' do
+        expect(result).to eq(project_variables.merge(policy_variables))
+      end
+
+      context 'when the project has no .gitlab-ci.yml' do
+        let_it_be(:project) { create(:project, :custom_repo, :auto_devops_disabled, files: { 'README.md' => '' }) }
+
+        before_all do
+          project.add_maintainer(user)
+        end
+
+        it 'returns the policy variables' do
+          expect(result).to eq(policy_variables)
+        end
+      end
+
+      context 'when the ref does not exist' do
+        let(:ref) { 'non-existent' }
+
+        it 'returns no policy variables' do
+          expect(result).to eq({})
+        end
+      end
+
+      context 'when no project ref contains the sha' do
+        before do
+          allow(project.repository).to receive_messages(branch_names_contains: [], tag_names_contains: [])
+        end
+
+        it 'does not evaluate the policies' do
+          expect(Gitlab::Security::Orchestration::ProjectPipelineExecutionPolicies).not_to receive(:new)
+
+          expect(result).to eq({})
+        end
       end
     end
 
-    context 'when no pipeline execution policies exist' do
-      it 'returns an empty hash' do
-        expect(result).to eq({})
+    # Security: policy variables must only reflect what the viewer's own policy pipeline can include
+    context 'when the user cannot read the included project' do
+      it 'does not return the policy variables' do
+        expect(result).to eq(project_variables)
+      end
+
+      it 'ignores prefill variables stored on the policy' do
+        create(:security_policy, :pipeline_execution_policy, linked_projects: [project],
+          security_orchestration_policy_configuration: policy_configuration,
+          metadata: { prefill_variables: { 'STORED' => { value: 'v', description: 'd' } } })
+
+        expect(result).to eq(project_variables)
       end
     end
   end

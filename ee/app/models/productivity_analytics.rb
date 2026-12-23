@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 class ProductivityAnalytics
+  include Gitlab::Utils::StrongMemoize
+
   attr_reader :merge_requests, :sort
 
   METRIC_COLUMNS = {
@@ -15,6 +17,7 @@ class ProductivityAnalytics
 
   METRIC_TYPES = METRIC_COLUMNS.keys.freeze
   DEFAULT_TYPE = 'days_to_merge'
+  SCATTERPLOT_LIMIT = 10_000
 
   def self.start_date
     ApplicationSetting.current&.productivity_analytics_start_date
@@ -36,9 +39,15 @@ class ProductivityAnalytics
   def scatterplot_data(type:)
     return unless column = METRIC_COLUMNS[type]
 
-    scatterplot_query(column).to_h do |data|
+    scatterplot_rows(column).first(SCATTERPLOT_LIMIT).to_h do |data|
       [data.id, { metric: data[:metric], merged_at: data[:merged_at] }]
     end
+  end
+
+  def scatterplot_truncated?(type:)
+    return false unless column = METRIC_COLUMNS[type]
+
+    scatterplot_rows(column).size > SCATTERPLOT_LIMIT
   end
 
   def merge_requests_extended
@@ -52,17 +61,31 @@ class ProductivityAnalytics
 
   private
 
+  def chart_relation
+    # The finder relation already joins merge_requests and merge_request_metrics, so we select from it directly.
+    # Filters and sorts such as approved_by_usernames or popularity group it, so those keep the subquery.
+    return merge_requests.reorder(nil) if merge_requests.group_values.empty?
+
+    MergeRequest::Metrics.joins(:merge_request).where(merge_request_id: merge_requests)
+  end
+
   def histogram_query(column)
-    MergeRequest::Metrics.joins(:merge_request)
-      .where(merge_request_id: merge_requests)
+    chart_relation
       .select("#{column} as metric, count(*) as mr_count")
       .group(column)
   end
 
+  def scatterplot_rows(column)
+    strong_memoize_with(:scatterplot_rows, column) do
+      # One extra row tells us whether the limit cut off any results.
+      scatterplot_query(column).limit(SCATTERPLOT_LIMIT + 1).to_a
+    end
+  end
+
   def scatterplot_query(column)
-    MergeRequest::Metrics.joins(:merge_request).where(merge_request_id: merge_requests)
+    chart_relation
       .select("#{column} as metric, merge_requests.id, merge_request_metrics.merged_at")
-      .order("merge_request_metrics.merged_at ASC, id ASC")
+      .order("merge_request_metrics.merged_at DESC, merge_requests.id DESC")
   end
 
   def sorting

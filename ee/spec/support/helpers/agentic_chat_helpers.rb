@@ -1,7 +1,18 @@
 # frozen_string_literal: true
 
 module AgenticChatHelpers
+  @confirmed_service_pid = nil
+
+  class << self
+    attr_accessor :confirmed_service_pid
+  end
+
   def ensure_duo_workflow_service_running!(max_attempts: 20, interval: 5.0)
+    pid = ::Tasks::Gitlab::AiGateway::Utils.current_duo_workflow_service_pid(
+      ::Tasks::Gitlab::AiGateway::Utils::DEFAULT_INSTALLATION_DIR
+    )
+    return if pid && AgenticChatHelpers.confirmed_service_pid == pid
+
     max_attempts.times do |attempt|
       puts "Checking Duo Workflow Service is running ... attempt: #{attempt + 1}"
 
@@ -10,7 +21,10 @@ module AgenticChatHelpers
       result = ::CloudConnector::StatusChecks::Probes::DuoAgentPlatformProbe.new(u,
         deployment: :cloud_connected).execute
 
-      break if result.success?
+      if result.success?
+        AgenticChatHelpers.confirmed_service_pid = pid
+        break
+      end
 
       puts "Check failure ... result: #{result.message}"
 
@@ -55,10 +69,15 @@ module AgenticChatHelpers
   end
 
   def add_new_chat
-    click_button "Add new chat"
+    # Until the agents load, the rail shows a plain button with the same label.
+    within_testid('add-new-agent-toggle') do
+      click_button "New GitLab Duo Chat"
+    end
     find('.gl-new-dropdown-item', text: 'GitLab Duo').click
 
-    within_testid('chat-subheader') do
+    # The redesigned panel shows the active agent as the header subtitle
+    # instead of a separate chat subheader row.
+    within_testid('content-container-subtitle') do
       expect(page).to have_content('GitLab Duo')
     end
   end
@@ -76,17 +95,6 @@ module AgenticChatHelpers
 
       yield
     end
-  end
-
-  def cancel_response
-    within_testid('chat-footer') do
-      click_button "Cancel"
-    end
-  end
-
-  def cancel_response_and_wait_for_stream_finished!
-    cancel_response
-    wait_for_grpc_stream_to_finish!
   end
 
   def create_rules_in_project_repository(project, files = nil)

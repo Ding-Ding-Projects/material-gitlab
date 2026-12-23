@@ -17,12 +17,6 @@ import {
 
 export default {
   name: 'UsageByType',
-  i18n: {
-    title: s__('UsageQuota|Transfer usage breakout'),
-    description: s__(
-      'UsageQuota|Includes project artifacts, repositories, packages, and container registries.',
-    ),
-  },
   fields: [
     {
       key: 'transferType',
@@ -151,8 +145,16 @@ export default {
     <template v-else>
       <div class="gl-flex gl-justify-between">
         <div>
-          <h4 class="gl-mb-3 gl-mt-0 gl-text-lg">{{ $options.i18n.title }}</h4>
-          <p>{{ $options.i18n.description }}</p>
+          <h4 class="gl-mb-3 gl-mt-0 gl-text-lg">
+            {{ s__('UsageQuota|Transfer usage breakout') }}
+          </h4>
+          <p>
+            {{
+              s__(
+                'UsageQuota|Includes project artifacts, repositories, packages, and container registries.',
+              )
+            }}
+          </p>
         </div>
         <p
           class="gl-m-0 gl-whitespace-nowrap gl-text-size-h-display gl-font-bold"

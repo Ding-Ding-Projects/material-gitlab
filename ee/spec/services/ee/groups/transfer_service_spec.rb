@@ -35,6 +35,17 @@ RSpec.describe Groups::TransferService, '#execute', feature_category: :groups_an
       end
     end
 
+    context 'with an Orbit enrollment' do
+      before do
+        create(:orbit_namespace_enrollment, namespace: group)
+      end
+
+      it 'removes the enrollment when the group becomes a subgroup' do
+        expect { transfer_service.execute(new_group) }
+          .to change { group.reload.orbit_namespace_enrollment }.to(nil)
+      end
+    end
+
     context 'when a transferred subgroup becomes a root group' do
       let(:parent) { create(:group) }
       let(:group) { create(:group, parent: parent) }
@@ -50,6 +61,27 @@ RSpec.describe Groups::TransferService, '#execute', feature_category: :groups_an
           .not_to change { group.reload.knowledge_graph_enabled_namespace }
 
         expect(group.reload).to be_root
+      end
+    end
+
+    context 'when the group moves into an admin-locked Duo subtree' do
+      let(:subgroup) { create(:group, parent: group) }
+      let!(:subgroup_project) { create(:project, group: subgroup) }
+
+      before do
+        stub_licensed_features(ai_features: true)
+        NamespaceSetting.where(namespace_id: new_group.id).update_all(
+          duo_features_enabled: false, lock_duo_features_enabled: true, admin_locked_duo_features_enabled: true
+        )
+        NamespaceSetting.where(namespace_id: [group.id, subgroup.id])
+          .update_all(duo_features_enabled: true, lock_duo_features_enabled: true)
+      end
+
+      it 'makes the moved groups and projects read the admin lock', :aggregate_failures do
+        transfer_service.execute(new_group)
+
+        expect(Group.find(subgroup.id).namespace_settings.duo_features_enabled).to be(false)
+        expect(Project.find(subgroup_project.id).project_setting.duo_features_enabled).to be(false)
       end
     end
 
@@ -117,7 +149,7 @@ RSpec.describe Groups::TransferService, '#execute', feature_category: :groups_an
           transfer_service.execute(parent_group)
 
           expect(transfer_service.error)
-            .not_to eq('Transfer failed: SAML Provider or SCIM Token is configured for this group.')
+            .not_to eq('SAML Provider or SCIM Token is configured for this group.')
         end
       end
 
@@ -132,7 +164,7 @@ RSpec.describe Groups::TransferService, '#execute', feature_category: :groups_an
           transfer_service.execute(parent_group)
 
           expect(transfer_service.error)
-            .to eq('Transfer failed: SAML Provider or SCIM Token is configured for this group.')
+            .to eq('SAML Provider or SCIM Token is configured for this group.')
         end
       end
 
@@ -147,77 +179,228 @@ RSpec.describe Groups::TransferService, '#execute', feature_category: :groups_an
           transfer_service.execute(parent_group)
 
           expect(transfer_service.error)
-            .to eq('Transfer failed: SAML Provider or SCIM Token is configured for this group.')
+            .to eq('SAML Provider or SCIM Token is configured for this group.')
         end
       end
     end
 
-    context 'when creator has reached their top-level group creation limit', :saas_enforce_top_level_group_limits,
-      time_travel_to: User::FREE_USER_TOP_LEVEL_GROUP_LIMIT_FROM_DATE + 1.day do
-      let(:user) { create(:user) }
-      let(:creator) { create(:user) }
+    context 'when the Workday integration is not set up for the group' do
+      it 'looks it up only once' do
+        expect(::Integrations::Workday).to receive(:find_for_group).once.and_call_original
 
-      before do
-        create_list(:group, User::FREE_USER_TOP_LEVEL_GROUP_LIMIT, creator: creator)
+        expect(transfer_service.execute(new_group)).to be(true)
+      end
+    end
+
+    context 'when the Workday integration is set up for the group' do
+      let!(:integration) { create(:workday_integration, group: group) }
+      let!(:hierarchy) { create(:workforce_hierarchy, group: group, integration: integration) }
+      let!(:person) { create(:workforce_person, hierarchy: hierarchy) }
+
+      it 'removes the integration and its workforce hierarchy with the transfer', :aggregate_failures do
+        expect(transfer_service.execute(new_group)).to be(true)
+
+        expect(group.reload.parent).to eq(new_group)
+        expect(::Integrations::Workday.find_for_group(group)).to be_nil
+        expect(::Workforce::Hierarchy.where(id: hierarchy.id)).to be_empty
+        expect(::Workforce::Person.where(id: person.id)).to be_empty
       end
 
-      context 'when group is a subgroup' do
-        let(:parent_group) { create(:group_with_plan, :private, plan: :free_plan, creator: creator) }
-        let(:group) { create(:group, :private, parent: parent_group, creator: creator) }
+      it 'records the deletion as an audit event' do
+        allow(::Gitlab::Audit::Auditor).to receive(:audit)
 
-        it 'adds an error on the group' do
+        transfer_service.execute(new_group)
+
+        expect(::Gitlab::Audit::Auditor).to have_received(:audit)
+          .with(a_hash_including(name: 'integration_deleted', author: user, scope: group))
+      end
+
+      context 'when the integration is hidden' do
+        before do
+          stub_feature_flags(workday_integration: false)
+        end
+
+        it 'still removes it' do
+          expect(transfer_service.execute(new_group)).to be(true)
+          expect(::Integrations::Workday.find_for_group(group)).to be_nil
+        end
+      end
+
+      context 'when the transfer fails' do
+        it 'keeps the integration but not its workforce hierarchy', :aggregate_failures do
+          allow(transfer_service).to receive(:update_crm_objects).and_raise(ActiveRecord::RecordInvalid)
+
+          expect(transfer_service.execute(new_group)).to be(false)
+          expect(::Integrations::Workday.find_for_group(group)).to eq(integration)
+          expect(::Workforce::Hierarchy.where(id: hierarchy.id)).to be_empty
+        end
+      end
+    end
+
+    describe 'top-level group creation counter', :saas_enforce_top_level_group_limits do
+      context 'when a subgroup is transferred to the top-level' do
+        let(:creator) { create(:user) }
+        let(:parent_group) { create(:group, creator: creator) }
+        let(:group) { create(:group, parent: parent_group, creator: creator) }
+
+        it 'increments the counter for the current user instead of the group creator' do
+          expect { transfer_service.execute(nil) }
+            .to change { AntiAbuse::UserMetadata.metric(user.id, :top_level_groups_created_count) }.from(nil).to(1)
+            .and not_change { AntiAbuse::UserMetadata.metric(creator.id, :top_level_groups_created_count) }
+        end
+
+        it 'keeps the increment when a step after the transfer commits fails' do
+          allow(transfer_service).to receive(:transfer_labels).and_raise(StandardError)
+
+          expect { transfer_service.execute(nil) }
+            .to raise_error(StandardError)
+            .and change { AntiAbuse::UserMetadata.metric(user.id, :top_level_groups_created_count) }.from(nil).to(1)
+        end
+
+        it 'rolls back the increment when the transfer transaction fails' do
+          allow(transfer_service).to receive(:ensure_ownership).and_raise(ActiveRecord::RecordInvalid)
+
+          transfer_service.execute(nil)
+
+          expect(AntiAbuse::UserMetadata.metric(user.id, :top_level_groups_created_count)).to eq(0)
+        end
+      end
+
+      context 'when a group is transferred into a parent' do
+        it 'does not increment the counter' do
+          expect { transfer_service.execute(new_group) }
+            .not_to change { AntiAbuse::UserMetadata.metric(user.id, :top_level_groups_created_count) }
+        end
+      end
+    end
+
+    context 'with top-level group creation limits', :saas_enforce_top_level_group_limits,
+      time_travel_to: User::FREE_USER_TOP_LEVEL_GROUP_LIMIT_FROM_DATE + 1.day do
+      let(:user) { create(:user) }
+      let(:creator) { create(:service_account) }
+      let(:parent_group) { create(:group_with_plan, :private, plan: :free_plan) }
+      let(:group) { create(:group, :private, parent: parent_group, creator: creator) }
+
+      context 'when current user has reached their limit' do
+        before do
+          create_list(:group, User::FREE_USER_TOP_LEVEL_GROUP_LIMIT, creator: user)
+        end
+
+        it 'adds an error when transferring to the top-level' do
           transfer_service.execute(nil)
 
           expect(transfer_service.error)
-            .to eq('Transfer failed: You have reached the limit of three top-level groups. To transfer this ' \
+            .to eq('You have reached the limit of three top-level groups. To transfer this ' \
               'group to the top-level, reduce the number of top-level groups you have, or upgrade to a paid tier.')
         end
 
-        context 'when group creator account no longer exists' do
-          before do
-            group
-            creator.destroy!
-            group.reload
-          end
+        it 'does not add an error when transferring into a parent' do
+          transfer_service.execute(new_group)
 
-          context 'when current user has not reached limit' do
-            it 'does not add an error' do
-              transfer_service.execute(new_group)
-
-              expect(transfer_service.error).to be_nil
-            end
-          end
-
-          context 'when current user has reached limit' do
-            before do
-              create_list(:group, User::FREE_USER_TOP_LEVEL_GROUP_LIMIT, creator: user)
-            end
-
-            it 'adds an error' do
-              transfer_service.execute(nil)
-
-              expect(transfer_service.error)
-                .to eq('Transfer failed: You have reached the limit of three top-level groups. To transfer this ' \
-                  'group to the top-level, reduce the number of top-level groups you have, or upgrade to a paid tier.')
-            end
-          end
+          expect(transfer_service.error).to be_nil
         end
 
         context 'when current user is exempt from top-level group creation limits',
           time_travel_to: User::FREE_USER_TOP_LEVEL_GROUP_LIMIT_FROM_DATE do
           it 'does not add an error' do
-            transfer_service.execute(new_group)
+            transfer_service.execute(nil)
 
             expect(transfer_service.error).to be_nil
           end
         end
+      end
 
-        context 'when new parent group provided' do
-          it 'does not add an error' do
-            transfer_service.execute(new_group)
-
-            expect(transfer_service.error).to be_nil
+      context 'when other moves reach the limit after the limit check' do
+        before do
+          allow_next_instance_of(Namespaces::TopLevelGroupLimit) do |limit|
+            allow(limit).to receive(:exceeded?).and_wrap_original do |original|
+              original.call.tap do
+                User::FREE_USER_TOP_LEVEL_GROUP_LIMIT.times do
+                  AntiAbuse::UserMetadata.increment_metric(user.id, :top_level_groups_created_count, initial: 0)
+                end
+              end
+            end
           end
+        end
+
+        it 'does not transfer the group to the top-level', :aggregate_failures do
+          transfer_service.execute(nil)
+
+          expect(transfer_service.error)
+            .to eq('You have reached the limit of three top-level groups. To transfer this ' \
+              'group to the top-level, reduce the number of top-level groups you have, or upgrade to a paid tier.')
+          expect(group.reload.parent).to eq(parent_group)
+          expect(AntiAbuse::UserMetadata.metric(user.id, :top_level_groups_created_count))
+            .to eq(User::FREE_USER_TOP_LEVEL_GROUP_LIMIT)
+        end
+      end
+
+      context 'when only the group creator has reached their limit' do
+        let(:creator) { create(:user) }
+
+        before do
+          create_list(:group, User::FREE_USER_TOP_LEVEL_GROUP_LIMIT, creator: creator)
+        end
+
+        it 'does not add an error' do
+          transfer_service.execute(nil)
+
+          expect(transfer_service.error).to be_nil
+        end
+      end
+
+      context 'when the top_level_group_creation_tracking feature flag is disabled' do
+        let(:creator) { create(:user) }
+
+        before do
+          stub_feature_flags(top_level_group_creation_tracking: false)
+        end
+
+        it 'adds an error when the group creator has reached their limit' do
+          create_list(:group, User::FREE_USER_TOP_LEVEL_GROUP_LIMIT, creator: creator)
+
+          transfer_service.execute(nil)
+
+          expect(transfer_service.error)
+            .to eq('You have reached the limit of three top-level groups. To transfer this ' \
+              'group to the top-level, reduce the number of top-level groups you have, or upgrade to a paid tier.')
+        end
+
+        it 'does not add an error when only the current user has reached their limit' do
+          create_list(:group, User::FREE_USER_TOP_LEVEL_GROUP_LIMIT, creator: user)
+
+          transfer_service.execute(nil)
+
+          expect(transfer_service.error).to be_nil
+        end
+
+        it 'does not add an error when the current user is exempt' do
+          create_list(:group, User::FREE_USER_TOP_LEVEL_GROUP_LIMIT, creator: creator)
+          create(:user_custom_attribute, user: user, key: UserCustomAttribute::TOP_LEVEL_GROUP_LIMIT_EXEMPT,
+            value: 'true')
+
+          transfer_service.execute(nil)
+
+          expect(transfer_service.error).to be_nil
+        end
+
+        context 'when the group has no creator' do
+          let(:creator) { nil }
+
+          it 'adds an error when the current user has reached their limit' do
+            create_list(:group, User::FREE_USER_TOP_LEVEL_GROUP_LIMIT, creator: user)
+
+            transfer_service.execute(nil)
+
+            expect(transfer_service.error)
+              .to eq('You have reached the limit of three top-level groups. To transfer this ' \
+                'group to the top-level, reduce the number of top-level groups you have, or upgrade to a paid tier.')
+          end
+        end
+
+        it 'does not record the transfer' do
+          expect { transfer_service.execute(nil) }
+            .not_to change { AntiAbuse::UserMetadata.metric(user.id, :top_level_groups_created_count) }
         end
       end
     end
@@ -317,15 +500,41 @@ RSpec.describe Groups::TransferService, '#execute', feature_category: :groups_an
   describe 'zoekt indexing', :aggregate_failures do
     let(:interval) { 0 }
 
+    context 'when the group has several projects to index', :zoekt_settings_enabled do
+      before do
+        allow(::Search::Zoekt).to receive(:index?).and_return(true)
+      end
+
+      def transfer_with_projects(count)
+        source = create(:group, :public, owners: user)
+        target = create(:group, :public, owners: user)
+        create_list(:project, count, :public, namespace: source)
+
+        -> { described_class.new(source, user).execute(target) }
+      end
+
+      it 'does not load the organization, namespace and route of each project separately' do
+        control_transfer = transfer_with_projects(1)
+        control = ActiveRecord::QueryRecorder.new { control_transfer.call }
+        transfer = transfer_with_projects(3)
+        # Namespace primary key lookups query find_namespaces_by_id, not the namespaces table.
+        query = /FROM ("(organizations|namespaces|routes)"|find_namespaces_by_id)/
+
+        expect { transfer.call }.not_to exceed_query_limit(control).for_query(query)
+      end
+    end
+
     context 'when application_setting zoekt_indexing_enabled is enabled', :zoekt_settings_enabled do
+      let!(:project) { create(:project, :public, namespace: group) }
+
       before do
         allow(::Search::Zoekt).to receive(:index?).with(group).and_return(namespace_zoekt_enabled)
-        allow(::Search::Zoekt).to receive(:index?).with(project).and_return(project_zoekt_enabled)
+        allow(::Search::Zoekt).to receive(:index?).with(new_group).and_return(new_root_zoekt_enabled)
       end
 
       context 'when moving the project from a non-indexed namespace to an indexed namespace' do
         let(:namespace_zoekt_enabled) { false }
-        let(:project_zoekt_enabled) { true }
+        let(:new_root_zoekt_enabled) { true }
 
         it 'schedules the project to be indexed and does not delete the project' do
           expect(Search::Zoekt).not_to receive(:delete_async)
@@ -336,7 +545,7 @@ RSpec.describe Groups::TransferService, '#execute', feature_category: :groups_an
 
       context 'when moving the project from an non-indexed namespace to a non-indexed namespace' do
         let(:namespace_zoekt_enabled) { false }
-        let(:project_zoekt_enabled) { false }
+        let(:new_root_zoekt_enabled) { false }
 
         it 'does not schedule the project to be deleted and does not index anything' do
           expect(Search::Zoekt).not_to receive(:delete_async)
@@ -347,18 +556,29 @@ RSpec.describe Groups::TransferService, '#execute', feature_category: :groups_an
 
       context 'when moving the project from an indexed namespace to an indexed namespace' do
         let(:namespace_zoekt_enabled) { true }
-        let(:project_zoekt_enabled) { true }
+        let(:new_root_zoekt_enabled) { true }
 
         it 'schedules the project to be deleted and index again' do
           expect(Search::Zoekt).to receive(:delete_async).with(project.id, root_namespace_id: group.id).once
           expect(Search::Zoekt).to receive(:index_async).with(project.id).once
           transfer_service.execute(new_group)
         end
+
+        it 'schedules both in the organization context of the project' do
+          expect(Search::Zoekt).to receive(:delete_async).with(project.id, root_namespace_id: group.id) do
+            expect(Gitlab::ApplicationContext.current).to include('meta.organization_id' => project.organization_id)
+          end
+          expect(Search::Zoekt).to receive(:index_async).with(project.id) do
+            expect(Gitlab::ApplicationContext.current).to include('meta.organization_id' => project.organization_id)
+          end
+
+          transfer_service.execute(new_group)
+        end
       end
 
       context 'when moving the project from an indexed namespace to a non-indexed namespace' do
         let(:namespace_zoekt_enabled) { true }
-        let(:project_zoekt_enabled) { false }
+        let(:new_root_zoekt_enabled) { false }
 
         it 'schedules the project to be deleted and does not index anything' do
           expect(Search::Zoekt).to receive(:delete_async).with(project.id, root_namespace_id: group.id).once
@@ -373,16 +593,26 @@ RSpec.describe Groups::TransferService, '#execute', feature_category: :groups_an
         let_it_be_with_reload(:new_group) { create(:group, :public, parent: root_group) }
         let_it_be_with_reload(:project) { create(:project, :public, namespace: group) }
         let(:namespace_zoekt_enabled) { true }
-        let(:project_zoekt_enabled) { true }
+        let(:new_root_zoekt_enabled) { true }
 
         before do
           allow(::Search::Zoekt).to receive(:index?).with(root_group).and_return(namespace_zoekt_enabled)
         end
 
-        it 'does nothing' do
-          expect(::Search::Zoekt).not_to receive(:index_async)
-          expect(transfer_service).not_to receive(:process_zoekt_project)
+        it 'schedules the project to be indexed and does not delete the project' do
+          expect(::Search::Zoekt).not_to receive(:delete_async)
+          expect(::Search::Zoekt).to receive(:index_async).with(project.id).once
           transfer_service.execute(new_group)
+        end
+
+        context 'when the root namespace is not indexed' do
+          let(:namespace_zoekt_enabled) { false }
+
+          it 'does not delete or index the project' do
+            expect(::Search::Zoekt).not_to receive(:delete_async)
+            expect(::Search::Zoekt).not_to receive(:index_async)
+            transfer_service.execute(new_group)
+          end
         end
       end
     end
@@ -508,6 +738,66 @@ RSpec.describe Groups::TransferService, '#execute', feature_category: :groups_an
       end
     end
 
+    context 'when the group is not indexed after the transfer' do
+      before do
+        stub_ee_application_setting(elasticsearch_limit_indexing: true)
+      end
+
+      it 'does not reindex its wikis' do
+        expect(ElasticWikiIndexerWorker).not_to receive(:perform_in)
+
+        transfer_service.execute(new_group)
+      end
+    end
+
+    describe 'group milestones' do
+      let!(:group_milestone) { create(:milestone, group: group) }
+      let!(:sub_group_milestone) { create(:milestone, group: sub_g) }
+      let!(:project_milestone) { create(:milestone, project: project) }
+      let(:tracked) { [] }
+
+      before do
+        allow(::Elastic::ProcessInitialBookkeepingService).to receive(:track!) do |*refs|
+          tracked.concat(refs.grep(::Milestone))
+        end
+      end
+
+      it 'reindexes the milestones of the group and its descendants' do
+        transfer_service.execute(new_group)
+
+        expect(tracked).to include(group_milestone, sub_group_milestone)
+      end
+
+      it 'reindexes the milestones across pages' do
+        second_group_milestone = create(:milestone, group: group)
+        allow_next_instance_of(::Gitlab::Pagination::Keyset::Iterator) do |iterator|
+          allow(iterator).to receive(:each_batch).and_wrap_original { |method, &block| method.call(of: 1, &block) }
+        end
+
+        transfer_service.execute(new_group)
+
+        expect(tracked).to include(group_milestone, second_group_milestone, sub_group_milestone)
+      end
+
+      it 'preloads the group of each milestone' do
+        transfer_service.execute(new_group)
+
+        expect(tracked.select(&:group_id)).to all(satisfy { |milestone| milestone.association(:group).loaded? })
+      end
+
+      context 'when the group is not indexed after the transfer' do
+        before do
+          stub_ee_application_setting(elasticsearch_limit_indexing: true)
+        end
+
+        it 'does not reindex its milestones' do
+          transfer_service.execute(new_group)
+
+          expect(tracked).not_to include(group_milestone, sub_group_milestone)
+        end
+      end
+    end
+
     describe 'ES doc cleanup after transfer', :aggregate_failures do
       before do
         allow(transfer_service).to receive(:delete_project_associations_with_old_routing).and_call_original
@@ -543,19 +833,20 @@ RSpec.describe Groups::TransferService, '#execute', feature_category: :groups_an
       stub_ee_application_setting(elasticsearch_indexing: true)
     end
 
-    it 'schedules DeleteWorker with task: :all, correct project_id, and traversal_id' do
+    it "schedules DeleteWorker with the 'all' task, correct project_id, and traversal_id" do
       project_id = project.id # force project creation before transfer
       received_args = nil
       allow(::Search::Elastic::DeleteWorker).to receive(:perform_async) do |args|
-        received_args = args if args[:task]&.to_sym == :all
+        received_args = args if args['task'] == 'all'
       end
 
       transfer_service.execute(new_group)
 
+      expect([received_args]).to param_containing_valid_native_json_types
       expect(received_args).to eq(
-        task: :all,
-        traversal_id: project.reload.namespace.elastic_namespace_ancestry,
-        project_id: project_id
+        'task' => 'all',
+        'traversal_id' => project.reload.namespace.elastic_namespace_ancestry,
+        'project_id' => project_id
       )
     end
 
@@ -600,6 +891,58 @@ RSpec.describe Groups::TransferService, '#execute', feature_category: :groups_an
     end
   end
 
+  describe 'inherited flow service accounts', feature_category: :ai_catalog_curation do
+    let_it_be(:old_root) { create(:group) }
+    let_it_be_with_refind(:group) { create(:group, :public, parent: old_root) }
+    let_it_be(:nested_group) { create(:group, parent: group) }
+    let_it_be(:project) { create(:project, namespace: group) }
+    let_it_be(:nested_project) { create(:project, namespace: nested_group) }
+
+    let(:sync_service) { ::Ai::Catalog::ItemConsumers::SyncTransferredProjectsService }
+    let(:worker) { ::Ai::Catalog::ItemConsumers::SyncProjectServiceAccountsWorker }
+
+    subject(:transfer) { transfer_service.execute(new_group) }
+
+    context 'when the group moves to another top-level group' do
+      it 'syncs the service accounts of the group projects' do
+        expect_next_instance_of(
+          sync_service,
+          a_collection_containing_exactly(project, nested_project),
+          old_root_namespace_id: old_root.id,
+          new_root_namespace_id: new_group.id,
+          current_user: user
+        ) do |service|
+          expect(service).to receive(:execute).and_call_original
+        end
+
+        transfer
+      end
+    end
+
+    context 'when the group stays in the same top-level group' do
+      let(:new_group) { create(:group, :public, parent: old_root) }
+
+      before_all do
+        create(:ai_catalog_item_consumer, :for_flow, group: old_root)
+      end
+
+      it 'does not queue syncing the project service accounts', :aggregate_failures do
+        expect_next_instance_of(
+          sync_service,
+          a_collection_containing_exactly(project, nested_project),
+          old_root_namespace_id: old_root.id,
+          new_root_namespace_id: old_root.id,
+          current_user: user
+        ) do |service|
+          expect(service).to receive(:execute).and_call_original
+        end
+        expect(worker).not_to receive(:bulk_perform_async_with_contexts)
+
+        transfer
+      end
+    end
+  end
+
   context 'with epics' do
     context 'when epics feature is disabled' do
       it 'transfers a group successfully' do
@@ -634,14 +977,15 @@ RSpec.describe Groups::TransferService, '#execute', feature_category: :groups_an
       context 'when group is moved completely out of the main group' do
         it 'keeps relations between all epics' do
           expect(::Search::Elastic::DeleteWorker).to receive(:perform_async).with(
-            task: :delete_groups,
-            group_ids: array_including(subgroup_group_level_1.id, subgroup_group_level_2.id, subgroup_group_level_3.id),
-            ancestor_id: root_group.id
+            'task' => 'delete_groups',
+            'group_ids' => array_including(subgroup_group_level_1.id, subgroup_group_level_2.id,
+              subgroup_group_level_3.id),
+            'ancestor_id' => root_group.id
           ).once
           expect(::Search::ElasticGroupAssociationDeletionWorker).to receive(:perform_async).with(
             subgroup_group_level_1.id,
             root_group.id,
-            { include_descendants: true }
+            { 'include_descendants' => true }
           ).once
           # Called twice: once for groups indexing, once for epics indexing
           expect(::Elastic::ProcessInitialBookkeepingService).to receive(:track!).twice
@@ -660,16 +1004,17 @@ RSpec.describe Groups::TransferService, '#execute', feature_category: :groups_an
 
           # Verify DeleteWorker is called with delete_groups task
           expect(::Search::Elastic::DeleteWorker).to receive(:perform_async).with(
-            task: :delete_groups,
-            group_ids: array_including(subgroup_group_level_1.id, subgroup_group_level_2.id, subgroup_group_level_3.id),
-            ancestor_id: old_root_id
+            'task' => 'delete_groups',
+            'group_ids' => array_including(subgroup_group_level_1.id, subgroup_group_level_2.id,
+              subgroup_group_level_3.id),
+            'ancestor_id' => old_root_id
           )
 
           # Verify ElasticGroupAssociationDeletionWorker is called to delete work items
           expect(::Search::ElasticGroupAssociationDeletionWorker).to receive(:perform_async).with(
             subgroup_group_level_1.id,
             old_root_id,
-            { include_descendants: true }
+            { 'include_descendants' => true }
           )
 
           described_class.new(subgroup_group_level_1, user).execute(new_group)
@@ -981,6 +1326,91 @@ RSpec.describe Groups::TransferService, '#execute', feature_category: :groups_an
       end
     end
 
+    context 'when the group moves inside the same root namespace' do
+      let(:root_group) { create(:group, :public) }
+      let(:group) { create(:group, :public, parent: root_group) }
+      let(:new_group) { create(:group, :public, parent: root_group) }
+
+      context 'with active secrets managers in the subtree' do
+        let!(:group_sm) { create(:group_secrets_manager, :active, group: group) }
+        let!(:subgroup_sm) { create(:group_secrets_manager, :active, group: subgroup) }
+        let!(:project_sm) { create(:project_secrets_manager, :active, project: subgroup_project) }
+
+        it 'keeps every secrets manager and its OpenBao path, and creates no task', :aggregate_failures do
+          old_paths = [group_sm, subgroup_sm, project_sm].map(&:full_namespace_path)
+
+          expect { transfer_service.execute(new_group) }
+            .to not_change { SecretsManagement::GroupSecretsManagerMaintenanceTask.count }
+            .and not_change { SecretsManagement::ProjectSecretsManagerMaintenanceTask.count }
+
+          expect(group.reload.parent).to eq(new_group)
+
+          kept = [
+            SecretsManagement::GroupSecretsManager.find(group_sm.id),
+            SecretsManagement::GroupSecretsManager.find(subgroup_sm.id),
+            SecretsManagement::ProjectSecretsManager.find(project_sm.id)
+          ]
+          expect(kept).to all(be_active)
+          expect(kept.map(&:full_namespace_path)).to eq(old_paths)
+        end
+      end
+
+      context 'with a secrets manager that is still provisioning' do
+        let!(:provisioning_sm) { create(:group_secrets_manager, group: subgroup) }
+
+        it 'leaves the row as it is and creates no task', :aggregate_failures do
+          expect { transfer_service.execute(new_group) }
+            .to not_change { SecretsManagement::GroupSecretsManagerMaintenanceTask.count }
+
+          expect(group.reload.parent).to eq(new_group)
+          expect(provisioning_sm.reload).to be_provisioning
+        end
+      end
+
+      context 'with no secrets manager' do
+        it 'transfers the group and creates no task', :aggregate_failures do
+          expect { transfer_service.execute(new_group) }
+            .to not_change { SecretsManagement::GroupSecretsManagerMaintenanceTask.count }
+            .and not_change { SecretsManagement::ProjectSecretsManagerMaintenanceTask.count }
+
+          expect(group.reload.parent).to eq(new_group)
+        end
+      end
+    end
+
+    context 'when a subgroup changes its root namespace' do
+      using RSpec::Parameterized::TableSyntax
+
+      let(:root_group) { create(:group, :public) }
+      let(:group) { create(:group, :public, parent: root_group) }
+      let(:other_root_group) { create(:group, :public) }
+
+      let!(:group_sm) { create(:group_secrets_manager, :active, group: group) }
+      let!(:subgroup_sm) { create(:group_secrets_manager, :active, group: subgroup) }
+      let!(:project_sm) { create(:project_secrets_manager, :active, project: subgroup_project) }
+
+      where(:case_name, :new_group) do
+        'to another root namespace' | ref(:other_root_group)
+        'to the top level'          | nil
+      end
+
+      with_them do
+        it 'deletes every active row in the subtree and creates one task for each', :aggregate_failures do
+          expect { transfer_service.execute(new_group) }
+            .to change { SecretsManagement::GroupSecretsManagerMaintenanceTask.count }.by(2)
+            .and change { SecretsManagement::ProjectSecretsManagerMaintenanceTask.count }.by(1)
+
+          expect(group.reload.parent).to eq(new_group)
+          expect(SecretsManagement::GroupSecretsManager.where(id: [group_sm.id, subgroup_sm.id])).to be_empty
+          expect(SecretsManagement::ProjectSecretsManager.where(id: project_sm.id)).to be_empty
+
+          tasks = SecretsManagement::GroupSecretsManagerMaintenanceTask.all.to_a +
+            SecretsManagement::ProjectSecretsManagerMaintenanceTask.all.to_a
+          expect(tasks.map(&:root_namespace_id)).to all(eq(root_group.id))
+        end
+      end
+    end
+
     context 'when super raises mid-transfer' do
       let!(:group_sm) { create(:group_secrets_manager, :active, group: group) }
 
@@ -1008,6 +1438,66 @@ RSpec.describe Groups::TransferService, '#execute', feature_category: :groups_an
         expect { transfer_service.execute(new_group) }
           .to not_change { SecretsManagement::GroupSecretsManagerMaintenanceTask.count }
           .and not_change { SecretsManagement::ProjectSecretsManagerMaintenanceTask.count }
+      end
+    end
+  end
+
+  describe 'Duo template project', feature_category: :dap_code_review do
+    let_it_be(:old_root) { create(:group, :public) }
+    let_it_be_with_refind(:group) { create(:group, :public, parent: old_root) }
+    let_it_be(:template) { create(:project, namespace: group) }
+
+    let!(:old_root_setting) do
+      create(:namespace_template_setting, namespace: old_root, duo_template_project: template)
+    end
+
+    let!(:group_setting) { create(:namespace_template_setting, namespace: group, duo_template_project: template) }
+
+    context 'when the group moves to another top-level group' do
+      it 'clears it on the old ancestors, but not on the group', :aggregate_failures do
+        transfer_service.execute(new_group)
+
+        expect(old_root_setting.reload.duo_template_project).to be_nil
+        expect(group_setting.reload.duo_template_project).to eq(template)
+      end
+    end
+
+    context 'when the group stays in the same top-level group' do
+      let(:new_group) { create(:group, :public, parent: old_root) }
+
+      it 'keeps it on the top-level group', :aggregate_failures do
+        transfer_service.execute(new_group)
+
+        expect(group.reload.parent).to eq(new_group)
+        expect(old_root_setting.reload.duo_template_project).to eq(template)
+      end
+    end
+
+    context 'when the template project is in a subgroup of the group' do
+      let_it_be(:subgroup) { create(:group, :public, parent: group) }
+      let_it_be(:template) { create(:project, namespace: subgroup) }
+
+      it 'clears it on the old ancestors, but not on the group', :aggregate_failures do
+        transfer_service.execute(new_group)
+
+        expect(old_root_setting.reload.duo_template_project).to be_nil
+        expect(group_setting.reload.duo_template_project).to eq(template)
+      end
+    end
+
+    context 'when the group moves to the top level' do
+      let(:new_group) { nil }
+
+      before_all do
+        old_root.add_owner(user)
+      end
+
+      it 'clears it on the old ancestors, but not on the group', :aggregate_failures do
+        transfer_service.execute(new_group)
+
+        expect(group.reload).to be_root
+        expect(old_root_setting.reload.duo_template_project).to be_nil
+        expect(group_setting.reload.duo_template_project).to eq(template)
       end
     end
   end

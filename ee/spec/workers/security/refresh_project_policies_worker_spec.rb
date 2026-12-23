@@ -3,17 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe ::Security::RefreshProjectPoliciesWorker, feature_category: :security_policy_management do
-  let_it_be(:project) { create(:project) }
-  let(:project_member_changed_event) do
-    ::ProjectAuthorizations::AuthorizationsChangedEvent.new(data: { project_id: project.id })
-  end
-
-  it_behaves_like 'subscribes to event' do
-    let(:event) { project_member_changed_event }
-
-    it 'receives the event after some delay' do
-      expect(described_class).to receive(:perform_in).with(1.minute, any_args)
-      ::Gitlab::EventStore.publish(event)
-    end
+  it 'does nothing with an event, as nothing schedules it any more' do
+    expect { described_class.new.handle_event(instance_double(::Gitlab::EventStore::Event)) }.not_to raise_error
   end
 end

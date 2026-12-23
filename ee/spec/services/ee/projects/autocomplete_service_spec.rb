@@ -40,6 +40,12 @@ RSpec.describe Projects::AutocompleteService, feature_category: :groups_and_proj
         expect(items).to include(epic.title)
       end
 
+      it 'returns the icon name of project issues and group epics' do
+        icon_names = described_class.new(project, user).issues.map(&:icon_name)
+
+        expect(icon_names).to contain_exactly('work-item-issue', 'work-item-epic')
+      end
+
       it 'respects the search limit when fetching group issues' do
         create_list(:issue, described_class::SEARCH_LIMIT - 2, project: project)
         service = described_class.new(project, user)

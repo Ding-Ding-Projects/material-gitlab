@@ -8,7 +8,7 @@ module Projects
 
       idempotent!
       data_consistency :always
-      deduplicate :until_executed
+      deduplicate :until_executed, if_deduplicated: :reschedule_once
       feature_category :importers
       worker_resource_boundary :cpu
       sidekiq_options status_expiration: StuckExportJobsWorker::EXPORT_JOBS_EXPIRATION
@@ -17,22 +17,33 @@ module Projects
       # are exported before the first execution of the WaitRelationExportsWorker worker.
       INITIAL_DELAY = 10.seconds
 
-      # rubocop: disable CodeReuse/ActiveRecord
+      RE_ENQUEUE_DELAY = 5.minutes
+
+      # A job whose `updated_at` hasn't advanced in 30 minutes (6 re-enqueue cycles) is presumed
+      # abandoned and excluded from the queue, so it can't hold a concurrency slot hostage until
+      # StuckExportJobsWorker's next hourly run finally fails it.
+      QUEUED_JOBS_EXPIRATION = RE_ENQUEUE_DELAY * 6
+
       def perform(user_id, project_id, after_export_strategy = {}, params = {})
         project = Project.find_by_id(project_id)
         return unless project
 
-        params.symbolize_keys!
+        params = params.stringify_keys
 
-        project_export_job = project.export_jobs.find_or_create_by!(jid: jid) do |export_job|
-          export_job.user_id = user_id
-          export_job.exported_by_admin = !!params[:exported_by_admin]
-        end
+        project_export_job = find_or_create_project_export_job(project, user_id, params)
         return if project_export_job.started?
 
-        relation_exports = RelationExport.relation_names_list.map do |relation_name|
-          project_export_job.relation_exports.find_or_create_by!(relation: relation_name)
+        if throttle_exports?
+          unless next_in_queue?(project_export_job)
+            return re_enqueue_job(user_id, project_id, after_export_strategy, params, project_export_job)
+          end
+
+          log_queued_duration(project_export_job)
         end
+
+        relation_exports = project_export_job.find_or_create_relation_exports!(
+          excluded_relations: params['excluded_relations']
+        )
 
         relation_exports.each do |relation_export|
           RelationExportWorker.with_status.perform_async(relation_export.id, user_id, params)
@@ -47,7 +58,73 @@ module Projects
           after_export_strategy
         )
       end
-      # rubocop: enable CodeReuse/ActiveRecord
+
+      private
+
+      def throttle_exports?
+        Feature.enabled?(:limit_concurrent_project_exports, :instance)
+      end
+
+      def find_or_create_project_export_job(project, user_id, params)
+        exported_by_admin = !!params['exported_by_admin']
+
+        unless throttle_exports?
+          return ProjectExportJob.find_or_create_by_jid(
+            project, jid: jid, user_id: user_id, exported_by_admin: exported_by_admin
+          )
+        end
+
+        ProjectExportJob.find_or_create_for(project, user_id, jid: jid, exported_by_admin: exported_by_admin)
+      end
+
+      def concurrent_relation_export_limit
+        ::Gitlab::CurrentSettings.concurrent_relation_export_limit
+      end
+
+      def next_in_queue?(project_export_job)
+        project_export_job.next_in_queue?(
+          limit: concurrent_relation_export_limit,
+          timeout: QUEUED_JOBS_EXPIRATION
+        )
+      end
+
+      def re_enqueue_job(user_id, project_id, after_export_strategy, params, project_export_job)
+        log_extra_metadata_on_done(:re_enqueue, true)
+
+        new_jid = self.class.perform_in(RE_ENQUEUE_DELAY, user_id, project_id, after_export_strategy, params)
+        return log_missing_re_enqueue(project_export_job) unless new_jid
+
+        log_re_enqueue(project_export_job)
+
+        # StuckExportJobsWorker fails a queued job as soon as Gitlab::SidekiqStatus reports the
+        # stored jid as completed, which happens when this execution returns. Pointing `jid` at the
+        # scheduled job keeps a throttled export alive, as WaitRelationExportsWorker does for
+        # started ones.
+        project_export_job.update!(jid: new_jid)
+      end
+
+      def log_queued_duration(project_export_job)
+        log_extra_metadata_on_done(:queued_duration_s, (Time.current - project_export_job.created_at).round(2))
+        log_extra_metadata_on_done(:concurrent_relation_export_limit, concurrent_relation_export_limit)
+      end
+
+      def log_re_enqueue(project_export_job)
+        Gitlab::Export::Logger.info(
+          message: 'Throttled project export was re-enqueued',
+          project_export_job_id: project_export_job.id,
+          Labkit::Fields::GL_PROJECT_ID => project_export_job.project_id,
+          queue_size: ProjectExportJob.queued_and_not_timed_out(QUEUED_JOBS_EXPIRATION).count,
+          concurrent_relation_export_limit: concurrent_relation_export_limit
+        )
+      end
+
+      def log_missing_re_enqueue(project_export_job)
+        Gitlab::Export::Logger.error(
+          message: 'Throttled project export was not re-enqueued',
+          project_export_job_id: project_export_job.id,
+          Labkit::Fields::GL_PROJECT_ID => project_export_job.project_id
+        )
+      end
     end
   end
 end

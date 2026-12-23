@@ -119,10 +119,35 @@ RSpec.describe Resolvers::LabelsResolver do
           }
         end
 
-        subject { resolve_labels(project, params) }
+        subject(:resolved) { resolve_labels(project, params) }
 
-        specify { expect(subject).to match_array(instance_exec(&expected_labels)) }
+        specify { expect(resolved).to match_array(instance_exec(&expected_labels)) }
       end
+
+      context 'with fuzzy_search' do
+        subject(:resolved) { resolve_labels(project, search_term: 'prjct', fuzzy_search: true) }
+
+        it 'matches the searched characters in order' do
+          expect(resolved).to match_array([label1, label2])
+        end
+
+        context 'when the fuzzy_label_search flag is disabled' do
+          before do
+            stub_feature_flags(fuzzy_label_search: false)
+          end
+
+          it 'ignores fuzzy_search' do
+            expect(resolved).to be_empty
+          end
+        end
+      end
+    end
+  end
+
+  describe '.authorization_scopes' do
+    it 'adds ai_workflows to the scopes inherited from BaseResolver', :aggregate_failures do
+      expect(described_class.authorization_scopes).to match_array([:api, :read_api, :ai_workflows])
+      expect(described_class.authorization.permitted_scopes).to match_array([:api, :read_api, :ai_workflows])
     end
   end
 

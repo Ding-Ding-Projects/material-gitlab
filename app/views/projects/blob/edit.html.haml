@@ -6,7 +6,7 @@
 - else
   - page_title _("Edit"), @blob.path, @ref
   - content_for :prefetch_asset_tags do
-    - webpack_preload_asset_tag('monaco')
+    - rspack_preload_asset_tag('monaco')
 
   - if @conflict
     = render Pajamas::AlertComponent.new(alert_options: { class: 'gl-mb-5 gl-mt-5' },

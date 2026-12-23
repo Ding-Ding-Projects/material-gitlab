@@ -16,7 +16,7 @@ RSpec.describe Gitlab::ImportExport::Project::ObjectBuilder, feature_category: :
     )
   end
 
-  context 'epics' do
+  context 'for epics' do
     let_it_be(:epic1) { create(:epic, group: group, title: 'Shared title', iid: 1) }
     let_it_be(:epic2) { create(:epic, group: group, title: 'Shared title', iid: 2) }
 
@@ -79,7 +79,7 @@ RSpec.describe Gitlab::ImportExport::Project::ObjectBuilder, feature_category: :
     end
   end
 
-  context 'iterations' do
+  context 'for iterations' do
     it 'finds existing iteration based on iterations cadence title' do
       cadence = create(:iterations_cadence, title: 'iterations cadence', group: project.group)
       iteration = create(
@@ -114,6 +114,68 @@ RSpec.describe Gitlab::ImportExport::Project::ObjectBuilder, feature_category: :
           'due_date' => '2022-02-02',
           'group' => project.group
         )).to be_nil
+      end
+    end
+  end
+
+  context 'for iterations cadences' do
+    it 'finds an existing cadence by title in the project group' do
+      cadence = create(:iterations_cadence, title: 'iterations cadence', group: subgroup)
+
+      expect(described_class.build(
+        Iterations::Cadence,
+        'title' => 'iterations cadence',
+        'group' => project.group
+      )).to eq(cadence)
+    end
+
+    it 'finds an existing cadence by title in an ancestor group' do
+      cadence = create(:iterations_cadence, title: 'ancestor cadence', group: group)
+
+      expect(described_class.build(
+        Iterations::Cadence,
+        'title' => 'ancestor cadence',
+        'group' => project.group
+      )).to eq(cadence)
+    end
+
+    it 'does not find a cadence outside the group hierarchy' do
+      create(:iterations_cadence, title: 'other cadence', group: create(:group))
+
+      expect(described_class.build(
+        Iterations::Cadence,
+        'title' => 'other cadence',
+        'group' => project.group
+      )).to be_nil
+    end
+
+    context 'when no cadence matches' do
+      it 'does not create a new cadence' do
+        expect do
+          expect(described_class.build(
+            Iterations::Cadence,
+            'title' => 'missing cadence',
+            'group' => project.group
+          )).to be_nil
+        end.not_to change { Iterations::Cadence.count }
+      end
+
+      it 'caches the miss so a repeated lookup runs no query', :request_store do
+        build_cadence = -> do
+          described_class.build(Iterations::Cadence, 'title' => 'missing cadence', 'group' => project.group)
+        end
+
+        build_cadence.call
+
+        recorder = ActiveRecord::QueryRecorder.new { expect(build_cadence.call).to be_nil }
+
+        expect(recorder.count).to eq(0)
+      end
+    end
+
+    context 'when there is no group' do
+      it 'returns nil' do
+        expect(described_class.build(Iterations::Cadence, 'title' => 'iterations cadence')).to be_nil
       end
     end
   end

@@ -5,19 +5,22 @@ import {
   initializeSortFromQueryParams,
   convertFiltersToQueryParams,
   convertSortToQueryParams,
-  groupPermissionsByResourceAndCategory,
   buildDuplicateUrl,
 } from '~/personal_access_tokens/utils';
-import { mockGroupPermissions, mockTokens } from './mock_data';
+import { mockTokens } from './mock_data';
 
 describe('personal_access_tokens/utils', () => {
   describe('timeFormattedAsDate', () => {
-    it.each([null, undefined, ''])('returns `Never` label when time is %p', (value) => {
-      expect(timeFormattedAsDate(value)).toBe('Never');
+    describe.each([null, undefined, ''])('when time is %p', (value) => {
+      it('returns `Never` label', () => {
+        expect(timeFormattedAsDate(value)).toBe('Never');
+      });
     });
 
-    it('formats date when time is provided', () => {
-      expect(timeFormattedAsDate('2025-12-01T00:00:00Z')).toBe('Dec 1, 2025');
+    describe('when time is provided', () => {
+      it('formats date', () => {
+        expect(timeFormattedAsDate('2025-12-01T00:00:00Z')).toBe('Dec 1, 2025');
+      });
     });
 
     it('handles different date formats', () => {
@@ -26,14 +29,18 @@ describe('personal_access_tokens/utils', () => {
   });
 
   describe('timeFormattedAsDateFull', () => {
-    it.each([null, undefined, ''])('returns `Never` label when time is %p', (value) => {
-      expect(timeFormattedAsDateFull(value)).toBe('Never');
+    describe.each([null, undefined, ''])('when time is %p', (value) => {
+      it('returns `Never` label', () => {
+        expect(timeFormattedAsDateFull(value)).toBe('Never');
+      });
     });
 
-    it('formats date when time is provided', () => {
-      expect(timeFormattedAsDateFull('2025-12-01T00:00:00Z')).toBe(
-        'December 1, 2025 at 12:00:00 AM GMT',
-      );
+    describe('when time is provided', () => {
+      it('formats date', () => {
+        expect(timeFormattedAsDateFull('2025-12-01T00:00:00Z')).toBe(
+          'December 1, 2025 at 12:00:00 AM GMT',
+        );
+      });
     });
 
     it('handles different date formats', () => {
@@ -46,18 +53,22 @@ describe('personal_access_tokens/utils', () => {
       delete window.location;
     });
 
-    it('returns default filter when no query params', () => {
-      window.location = { search: '' };
+    describe('when no query params', () => {
+      beforeEach(() => {
+        window.location = { search: '' };
+      });
 
-      expect(initializeFilterFromQueryParams()).toEqual([
-        {
-          type: 'state',
-          value: {
-            data: 'ACTIVE',
-            operator: '=',
+      it('returns default filter', () => {
+        expect(initializeFilterFromQueryParams()).toEqual([
+          {
+            type: 'state',
+            value: {
+              data: 'ACTIVE',
+              operator: '=',
+            },
           },
-        },
-      ]);
+        ]);
+      });
     });
 
     it('parses search parameter correctly', () => {
@@ -144,12 +155,16 @@ describe('personal_access_tokens/utils', () => {
       delete window.location;
     });
 
-    it('returns default sort when no sort param', () => {
-      window.location = { search: '' };
+    describe('when no sort param', () => {
+      beforeEach(() => {
+        window.location = { search: '' };
+      });
 
-      expect(initializeSortFromQueryParams()).toEqual({
-        value: 'expires',
-        isAsc: true,
+      it('returns default sort', () => {
+        expect(initializeSortFromQueryParams()).toEqual({
+          value: 'expires',
+          isAsc: true,
+        });
       });
     });
 
@@ -222,62 +237,6 @@ describe('personal_access_tokens/utils', () => {
       expect(convertSortToQueryParams(sort)).toEqual({
         sort: 'expires_desc',
       });
-    });
-  });
-
-  describe('groupPermissionsByResourceAndCategory', () => {
-    it('groups permissions by resources and category', () => {
-      expect(groupPermissionsByResourceAndCategory(mockGroupPermissions)).toEqual([
-        {
-          key: 'groups_and_projects',
-          name: 'Groups and projects',
-          resources: [
-            {
-              description: 'Project resource description',
-              key: 'project',
-              name: 'Project',
-              actions: [
-                {
-                  key: 'read_project',
-                  name: 'Read',
-                },
-                {
-                  key: 'write_project',
-                  name: 'Write',
-                },
-              ],
-            },
-            {
-              description: 'Contributed project resource description',
-              key: 'contributed_project',
-              name: 'Contributed project',
-              actions: [
-                {
-                  key: 'read_contributed_project',
-                  name: 'Read',
-                },
-              ],
-            },
-          ],
-        },
-        {
-          key: 'merge_request',
-          name: 'Merge request',
-          resources: [
-            {
-              description: 'Repository resource description',
-              key: 'repository',
-              name: 'Repository',
-              actions: [
-                {
-                  key: 'read_repository',
-                  name: 'Read',
-                },
-              ],
-            },
-          ],
-        },
-      ]);
     });
   });
 

@@ -1,17 +1,18 @@
 import { GlDisclosureDropdown, GlEmptyState, GlSprintf } from '@gitlab/ui';
+import { createTestingPinia } from '@pinia/testing';
+import { PiniaVuePlugin } from 'pinia';
 import Vue, { nextTick } from 'vue';
 import MockAdapter from 'axios-mock-adapter';
-// eslint-disable-next-line no-restricted-imports
-import Vuex from 'vuex';
 import axios from '~/lib/utils/axios_utils';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import { INSIGHTS_CONFIGURATION_TEXT } from 'ee/insights/constants';
 import Insights from 'ee/insights/components/insights.vue';
-import { createStore } from 'ee/insights/stores';
+import { useInsightsStore } from 'ee/insights/stores';
 import { pageInfo } from 'ee_jest/insights/mock_data';
 import { TEST_HOST } from 'helpers/test_constants';
 
-Vue.use(Vuex);
+Vue.use(PiniaVuePlugin);
+
 const defaultMocks = {
   $route: {
     params: {},
@@ -40,10 +41,10 @@ const invalidKeyMocks = {
   },
 };
 
-const createComponent = (store, options = {}) => {
+const createComponent = (pinia, options = {}) => {
   const { mocks = defaultMocks, props = {} } = options;
   return shallowMountExtended(Insights, {
-    store,
+    global: { plugins: [pinia] },
     propsData: {
       endpoint: TEST_HOST,
       queryEndpoint: `${TEST_HOST}/query`,
@@ -57,7 +58,8 @@ const createComponent = (store, options = {}) => {
 describe('Insights component', () => {
   let mock;
   let wrapper;
-  let vuexStore;
+  let pinia;
+  let store;
 
   const findGlDisclosureDropdown = () => wrapper.findComponent(GlDisclosureDropdown);
   const findFilteredOutAlert = () => wrapper.findByTestId('insights-filtered-out-alert');
@@ -65,18 +67,19 @@ describe('Insights component', () => {
 
   beforeEach(() => {
     mock = new MockAdapter(axios);
-    vuexStore = createStore();
-    jest.spyOn(vuexStore, 'dispatch').mockImplementation(() => {});
-    wrapper = createComponent(vuexStore);
+    pinia = createTestingPinia();
+    store = useInsightsStore();
+    wrapper = createComponent(pinia);
   });
 
   afterEach(() => {
     mock.restore();
-    vuexStore.dispatch.mockReset();
   });
 
-  it('fetches config data when mounted', () => {
-    expect(vuexStore.dispatch).toHaveBeenCalledWith('insights/fetchConfigData', TEST_HOST);
+  describe('when mounted', () => {
+    it('fetches config data', () => {
+      expect(store.fetchConfigData).toHaveBeenCalledWith(TEST_HOST);
+    });
   });
 
   it('renders insights configuration text', () => {
@@ -87,7 +90,7 @@ describe('Insights component', () => {
 
   describe('when loading config', () => {
     it('renders config loading state', () => {
-      vuexStore.state.insights.configLoading = true;
+      store.configLoading = true;
 
       expect(wrapper.find('.insights-config-loading').exists()).toBe(true);
       expect(wrapper.find('.insights-wrapper').exists()).toBe(false);
@@ -106,9 +109,9 @@ describe('Insights component', () => {
       };
 
       beforeEach(() => {
-        vuexStore.state.insights.configLoading = false;
-        vuexStore.state.insights.activePage = page;
-        vuexStore.state.insights.configData = {
+        store.configLoading = false;
+        store.activePage = page;
+        store.configData = {
           bugsPerTeam: page,
         };
       });
@@ -132,9 +135,9 @@ describe('Insights component', () => {
       };
 
       beforeEach(() => {
-        vuexStore.state.insights.configLoading = false;
-        vuexStore.state.insights.activePage = page;
-        vuexStore.state.insights.configData = {
+        store.configLoading = false;
+        store.activePage = page;
+        store.configData = {
           bugsPerTeam: page,
         };
       });
@@ -158,12 +161,12 @@ describe('Insights component', () => {
       };
 
       beforeEach(() => {
-        vuexStore.state.insights.configLoading = false;
-        vuexStore.state.insights.activePage = page;
-        vuexStore.state.insights.configData = {
+        store.configLoading = false;
+        store.activePage = page;
+        store.configData = {
           bugsPerTeam: page,
         };
-        vuexStore.state.insights.chartData = {
+        store.chartData = {
           [chart1.title]: {},
           [chart2.title]: {},
         };
@@ -182,12 +185,12 @@ describe('Insights component', () => {
       };
 
       beforeEach(() => {
-        vuexStore.state.insights.configLoading = false;
-        vuexStore.state.insights.activePage = page;
-        vuexStore.state.insights.configData = {
+        store.configLoading = false;
+        store.activePage = page;
+        store.configData = {
           bugsPerTeam: page,
         };
-        vuexStore.state.insights.chartData = {
+        store.chartData = {
           [chart2.title]: { loaded: true },
         };
       });
@@ -205,12 +208,12 @@ describe('Insights component', () => {
       };
 
       beforeEach(() => {
-        vuexStore.state.insights.configLoading = false;
-        vuexStore.state.insights.activePage = page;
-        vuexStore.state.insights.configData = {
+        store.configLoading = false;
+        store.activePage = page;
+        store.configData = {
           bugsPerTeam: page,
         };
-        vuexStore.state.insights.chartData = {
+        store.chartData = {
           [chart1.title]: { loaded: true },
           [chart2.title]: { loaded: true },
         };
@@ -229,12 +232,12 @@ describe('Insights component', () => {
       };
 
       beforeEach(() => {
-        vuexStore.state.insights.configLoading = false;
-        vuexStore.state.insights.activePage = page;
-        vuexStore.state.insights.configData = {
+        store.configLoading = false;
+        store.activePage = page;
+        store.configData = {
           bugsPerTeam: page,
         };
-        vuexStore.state.insights.chartData = {
+        store.chartData = {
           [chart1.title]: { error: 'Baz' },
           [chart2.title]: { loaded: true },
         };
@@ -255,16 +258,16 @@ describe('Insights component', () => {
       const mockNotice = 'Sample notice';
 
       beforeEach(() => {
-        vuexStore.state.insights.configLoading = false;
-        vuexStore.state.insights.activePage = page;
-        vuexStore.state.insights.configData = {
+        store.configLoading = false;
+        store.activePage = page;
+        store.configData = {
           bugsPerTeam: page,
         };
       });
 
       describe('when there is a notice', () => {
         beforeEach(() => {
-          wrapper = createComponent(vuexStore, { props: { notice: mockNotice } });
+          wrapper = createComponent(pinia, { props: { notice: mockNotice } });
         });
 
         it('should display a notice alert with the correct text', () => {
@@ -275,7 +278,7 @@ describe('Insights component', () => {
 
       describe('when there is no notice', () => {
         beforeEach(() => {
-          wrapper = createComponent(vuexStore, { props: { notice: '' } });
+          wrapper = createComponent(pinia, { props: { notice: '' } });
         });
 
         it('should not display a notice alert', () => {
@@ -287,8 +290,8 @@ describe('Insights component', () => {
 
   describe('empty config', () => {
     beforeEach(() => {
-      vuexStore.state.insights.configLoading = false;
-      vuexStore.state.insights.configData = null;
+      store.configLoading = false;
+      store.configData = null;
     });
 
     it('displays a warning', async () => {
@@ -306,8 +309,8 @@ describe('Insights component', () => {
 
   describe('filtered out items', () => {
     beforeEach(() => {
-      vuexStore.state.insights.configLoading = false;
-      vuexStore.state.insights.configData = {};
+      store.configLoading = false;
+      store.configData = {};
     });
 
     it('displays a warning', async () => {
@@ -329,27 +332,27 @@ describe('Insights component', () => {
     configData[selectedKey] = { title: 'title2' };
 
     beforeEach(() => {
-      vuexStore.state.insights.configLoading = false;
-      vuexStore.state.insights.configData = configData;
-      vuexStore.state.insights.activePage = pageInfo;
+      store.configLoading = false;
+      store.configData = configData;
+      store.activePage = pageInfo;
     });
 
     it('selects the first tab if invalid', async () => {
-      wrapper = createComponent(vuexStore, { mocks: { ...defaultMocks, ...invalidKeyMocks } });
+      wrapper = createComponent(pinia, { mocks: { ...defaultMocks, ...invalidKeyMocks } });
 
       jest.runOnlyPendingTimers();
 
       await nextTick();
-      expect(vuexStore.dispatch).toHaveBeenCalledWith('insights/setActiveTab', defaultKey);
+      expect(store.setActiveTab).toHaveBeenCalledWith(defaultKey);
     });
 
     it('selects the specified tab if valid', async () => {
-      wrapper = createComponent(vuexStore, { mocks: { ...defaultMocks, ...selectedKeyMocks } });
+      wrapper = createComponent(pinia, { mocks: { ...defaultMocks, ...selectedKeyMocks } });
 
       jest.runOnlyPendingTimers();
 
       await nextTick();
-      expect(vuexStore.dispatch).toHaveBeenCalledWith('insights/setActiveTab', selectedKey);
+      expect(store.setActiveTab).toHaveBeenCalledWith(selectedKey);
     });
   });
 
@@ -359,29 +362,34 @@ describe('Insights component', () => {
     configData[selectedKey] = { title: 'Selected key title' };
 
     beforeEach(() => {
-      vuexStore.state.insights.configLoading = false;
-      vuexStore.state.insights.configData = configData;
-      vuexStore.state.insights.activePage = pageInfo;
+      store.configLoading = false;
+      store.configData = configData;
+      store.activePage = pageInfo;
     });
 
-    it('uses the default title when there is no active tab specified', async () => {
-      wrapper = createComponent(vuexStore, { mocks: { ...defaultMocks, ...selectedKeyMocks } });
+    describe('when there is no active tab specified', () => {
+      beforeEach(async () => {
+        wrapper = createComponent(pinia, { mocks: { ...defaultMocks, ...selectedKeyMocks } });
+        jest.runOnlyPendingTimers();
+        await nextTick();
+      });
 
-      jest.runOnlyPendingTimers();
-
-      await nextTick();
-      expect(findGlDisclosureDropdown().props('toggleText')).toBe('Select report');
+      it('uses the default title', () => {
+        expect(findGlDisclosureDropdown().props('toggleText')).toBe('Select report');
+      });
     });
 
-    it('sets the title when there is an active tab specified', async () => {
-      vuexStore.state.insights.activeTab = selectedKey;
+    describe('when there is an active tab specified', () => {
+      beforeEach(async () => {
+        store.activeTab = selectedKey;
+        wrapper = createComponent(pinia, { mocks: { ...defaultMocks, ...selectedKeyMocks } });
+        jest.runOnlyPendingTimers();
+        await nextTick();
+      });
 
-      wrapper = createComponent(vuexStore, { mocks: { ...defaultMocks, ...selectedKeyMocks } });
-
-      jest.runOnlyPendingTimers();
-
-      await nextTick();
-      expect(findGlDisclosureDropdown().props('toggleText')).toBe('Selected key title');
+      it('sets the title', () => {
+        expect(findGlDisclosureDropdown().props('toggleText')).toBe('Selected key title');
+      });
     });
   });
 });

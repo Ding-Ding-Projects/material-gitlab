@@ -1,7 +1,7 @@
 ---
 stage: Create
-group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Repository Services
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Group-level protected branches API
 ---
 
@@ -26,6 +26,24 @@ Individual users and groups cannot be specified.
 
 > [!warning]
 > Protected branch settings for groups are restricted to top-level groups only.
+
+## Rate limits
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/267714) in GitLab 19.6 [with a feature flag](../administration/feature_flags/_index.md) named `protected_branch_write_rate_limit_enforce`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
+By default, each user can protect or unprotect branches 5,000 times every hour in each top-level group.
+Protect and unprotect requests share this limit.
+Requests to update a protected branch do not count against it.
+Administrators can change the limit with the `protected_branch_write_limit` [application setting](settings.md#available-settings).
+After you reach the limit, you receive [`429 Too Many Requests`](rest/troubleshooting.md#status-codes).
 
 ## Valid access levels
 
@@ -166,6 +184,8 @@ Example response:
 {{< history >}}
 
 - `member_role_id` parameter [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/241819) in GitLab 19.2 [with a feature flag](../administration/feature_flags/_index.md) named `custom_roles_for_protected_branches`. Disabled by default.
+- [Generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/594891) in GitLab 19.4. Feature flag `custom_roles_for_protected_branches` removed.
+- Support for instance-wide custom roles on GitLab Self-Managed and GitLab Dedicated [added](https://gitlab.com/gitlab-org/gitlab/-/work_items/636515) in GitLab 19.7.
 
 {{< /history >}}
 
@@ -193,6 +213,7 @@ curl --request POST \
 | `merge_access_level`                         | integer        | no  | Access levels allowed to merge. Defaults: `40`, Maintainer role. Does not support custom roles. Use `allowed_to_merge` with `member_role_id` instead. |
 | `push_access_level`                          | integer        | no  | Access levels allowed to push. Defaults: `40`, Maintainer role. Does not support custom roles. Use `allowed_to_push` with `member_role_id` instead. |
 | `unprotect_access_level`                     | integer        | no  | Access levels allowed to unprotect. Defaults: `40`, Maintainer role. Does not support custom roles. Use `allowed_to_unprotect` with `member_role_id` instead. |
+{.sortable}
 
 Example response:
 
@@ -248,8 +269,8 @@ curl --request POST \
       },{
         "access_level": 40
       }
-    ]}'
-    --url "https://gitlab.example.com/api/v4/groups/5/protected_branches"
+    ]}' \
+  --url "https://gitlab.example.com/api/v4/groups/5/protected_branches"
 ```
 
 Example response:
@@ -306,7 +327,10 @@ Example response:
 {{< /details >}}
 
 Use `member_role_id` to allow a [custom role](../user/custom_roles/_index.md) to merge to a group protected branch.
-The custom role must belong to the same top-level group as the protected branch.
+On GitLab.com, the custom role must belong to the same top-level group as the protected branch.
+On GitLab Self-Managed and GitLab Dedicated, the custom role must be instance-wide
+or belong to the same top-level group.
+You cannot use a custom admin role.
 
 ```shell
 curl --request POST \
@@ -392,6 +416,8 @@ Example response:
 {{< history >}}
 
 - `member_role_id` parameter [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/241819) in GitLab 19.2 [with a feature flag](../administration/feature_flags/_index.md) named `custom_roles_for_protected_branches`. Disabled by default.
+- [Generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/594891) in GitLab 19.5. Feature flag `custom_roles_for_protected_branches` removed.
+- Support for instance-wide custom roles on GitLab Self-Managed and GitLab Dedicated [added](https://gitlab.com/gitlab-org/gitlab/-/work_items/636515) in GitLab 19.7.
 
 {{< /history >}}
 
@@ -416,12 +442,17 @@ curl --request PATCH \
 | `allowed_to_merge`                           | array          | no       | Array of merge access levels, with each described by a hash.                                                                         |
 | `allowed_to_unprotect`                       | array          | no       | Array of unprotect access levels, with each described by a hash.                                                                     |
 | `code_owner_approval_required`               | boolean        | no       | Prevent pushes to this branch if it matches an item in the [`CODEOWNERS` file](../user/project/codeowners/_index.md). Default: `false`. |
+{.sortable}
 
 Elements in the `allowed_to_push`, `allowed_to_merge`, and `allowed_to_unprotect` arrays should take the form
 `{access_level: integer}` or, on GitLab Ultimate, `{member_role_id: integer}` to allow a
 [custom role](../user/custom_roles/_index.md).
 Each access level must be a valid value from the [valid access levels](#valid-access-levels).
-The custom role referenced by `member_role_id` must belong to the same top-level group as the protected branch.
+On GitLab.com, the custom role referenced by `member_role_id` must belong to the same top-level group
+as the protected branch.
+On GitLab Self-Managed and GitLab Dedicated, the custom role must be instance-wide
+or belong to the same top-level group.
+You cannot use a custom admin role.
 
 - To update access levels, you must also pass the `id` of the `access_level` in the respective hash.
 - To delete access levels, you must pass `_destroy` set to `true`. See the following examples.
@@ -429,10 +460,11 @@ The custom role referenced by `member_role_id` must belong to the same top-level
 ### Example: create a `push_access_level` record
 
 ```shell
-curl --header 'Content-Type: application/json' --request PATCH \
-  --data '{"allowed_to_push": [{access_level: 40}]}' \
+curl --request PATCH \
   --header "PRIVATE-TOKEN: <your_access_token>" \
-  --url "https://gitlab.example.com/api/v4/groups/22034114/protected_branches/main"
+  --header "Content-Type: application/json" \
+  --data '{"allowed_to_push": [{"access_level": 40}]}' \
+  --url "https://gitlab.example.com/api/v4/groups/5/protected_branches/main"
 ```
 
 Example response:
@@ -455,10 +487,11 @@ Example response:
 ### Example: update a `push_access_level` record
 
 ```shell
-curl --header 'Content-Type: application/json' --request PATCH \
-  --data '{"allowed_to_push": [{"id": 12, "access_level": 0}]' \
+curl --request PATCH \
   --header "PRIVATE-TOKEN: <your_access_token>" \
-  --url "https://gitlab.example.com/api/v4/groups/22034114/protected_branches/main"
+  --header "Content-Type: application/json" \
+  --data '{"allowed_to_push": [{"id": 12, "access_level": 0}]}' \
+  --url "https://gitlab.example.com/api/v4/groups/5/protected_branches/main"
 ```
 
 Example response:
@@ -481,10 +514,11 @@ Example response:
 ### Example: delete a `push_access_level` record
 
 ```shell
-curl --header 'Content-Type: application/json' --request PATCH \
-  --data '{"allowed_to_push": [{"id": 12, "_destroy": true}]}' \
+curl --request PATCH \
   --header "PRIVATE-TOKEN: <your_access_token>" \
-  --url "https://gitlab.example.com/api/v4/groups/22034114/protected_branches/main"
+  --header "Content-Type: application/json" \
+  --data '{"allowed_to_push": [{"id": 12, "_destroy": true}]}' \
+  --url "https://gitlab.example.com/api/v4/groups/5/protected_branches/main"
 ```
 
 Example response:

@@ -3,7 +3,6 @@
 module Analytics
   module ValueStreamDashboard
     class ContributorCountService
-      include Gitlab::Allowable
       include Gitlab::Utils::StrongMemoize
 
       def initialize(namespace:, current_user:, from:, to:)
@@ -25,7 +24,7 @@ module Analytics
       attr_reader :namespace, :current_user, :from, :to
 
       def fetch_data_from_new_table
-        Feature.enabled?(:fetch_contributions_data_from_new_tables, namespace)
+        ::Gitlab::ClickHouse.siphon_enabled?('events')
       end
       strong_memoize_attr :fetch_data_from_new_table
 
@@ -54,7 +53,7 @@ module Analytics
             FROM "contributions_new"
               WHERE startsWith("contributions_new"."path", {namespace_path:String})
               AND "contributions_new"."created_at" >= {from:Date}
-              AND "contributions_new"."created_at" <= {to:Date}
+              AND "contributions_new"."created_at" < {to:Date} + 1
             GROUP BY id
           ) contributions
           WHERE deleted = false
@@ -64,9 +63,9 @@ module Analytics
       def authorized?
         case namespace
         when Namespaces::ProjectNamespace
-          can?(current_user, :read_project_level_value_stream_dashboard_overview_counts, namespace.project)
+          Ability.allowed?(current_user, :read_project_level_value_stream_dashboard_overview_counts, namespace.project)
         when Group
-          can?(current_user, :read_group_analytics_dashboards, namespace)
+          Ability.allowed?(current_user, :read_group_analytics_dashboards, namespace)
         else
           false
         end

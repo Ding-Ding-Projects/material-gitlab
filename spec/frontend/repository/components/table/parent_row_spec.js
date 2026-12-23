@@ -41,27 +41,39 @@ describe('Repository parent row component', () => {
     expect(vm.findComponent(RouterLinkStub).props().to).toBe(`${to}?ref_type=heads`);
   });
 
-  it('pushes new router when clicking row', () => {
-    factory('app/assets');
+  describe('when clicking row', () => {
+    beforeEach(() => {
+      factory('app/assets');
 
-    vm.find('td').trigger('click');
+      vm.find('td').trigger('click');
+    });
 
-    expect($router.push).toHaveBeenCalledWith('/-/tree/main/app?ref_type=heads');
+    it('pushes new router', () => {
+      expect($router.push).toHaveBeenCalledWith('/-/tree/main/app?ref_type=heads');
+    });
   });
 
   // We test that it does not get called when clicking any internal
   // links as this was causing multipe routes to get pushed
-  it('does not trigger router.push when clicking link', () => {
-    factory('app/assets');
+  describe('when clicking link', () => {
+    beforeEach(() => {
+      factory('app/assets');
 
-    vm.find('a').trigger('click');
+      vm.find('a').trigger('click');
+    });
 
-    expect($router.push).not.toHaveBeenCalled();
+    it('does not trigger router.push', () => {
+      expect($router.push).not.toHaveBeenCalled();
+    });
   });
 
-  it('renders loading icon when loading parent', () => {
-    factory('app/assets', 'app');
+  describe('when loading parent', () => {
+    beforeEach(() => {
+      factory('app/assets', 'app');
+    });
 
-    expect(vm.findComponent(GlLoadingIcon).exists()).toBe(true);
+    it('renders loading icon', () => {
+      expect(vm.findComponent(GlLoadingIcon).exists()).toBe(true);
+    });
   });
 });

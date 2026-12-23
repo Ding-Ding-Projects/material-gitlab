@@ -5,6 +5,7 @@ module Ai
     module Flows
       class ExecuteMergeRequestApprovedWorkflowTriggersWorker
         include Ai::CloudEventsFlowTriggerWorker
+        include Ai::MergeRequestFlowTriggerFilterData
 
         concurrency_limit -> { 100 }
         idempotent!

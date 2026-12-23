@@ -56,6 +56,12 @@ RSpec.describe Gitlab::Geo::Oauth::LogoutState, feature_category: :geo_replicati
       expect(subject.decode).to be_nil
     end
 
+    it 'returns nil when salt has an invalid byte size' do
+      subject = described_class.new(salt: 'c2hvcnQ=', tag: tag, token: encrypted_token, return_to: return_to)
+
+      expect(subject.decode).to be_nil
+    end
+
     it 'returns nil when tag is nil' do
       subject = described_class.new(salt: salt, tag: nil, token: encrypted_token, return_to: return_to)
 
@@ -126,6 +132,29 @@ RSpec.describe Gitlab::Geo::Oauth::LogoutState, feature_category: :geo_replicati
       subject = described_class.new(salt: salt, token: access_token, return_to: return_to)
 
       expect(subject.return_to).to eq('/project/test')
+    end
+  end
+
+  describe 'with several db_key_base keys' do
+    include DbKeyBaseHelpers
+
+    let(:encoded_state) { described_class.new(token: access_token, return_to: return_to).encode }
+
+    before do
+      allow(Gitlab::Encryption::KeyProvider).to receive(:[]).and_call_original
+      encoded_state
+    end
+
+    it 'decodes a state encoded with the previous key' do
+      stub_db_key_base_keys(Settings.db_key_base_keys.last, SecureRandom.hex(64))
+
+      expect(described_class.from_state(encoded_state).decode).to eq(access_token)
+    end
+
+    it 'returns nil when no key decodes it' do
+      stub_db_key_base_keys(SecureRandom.hex(64))
+
+      expect(described_class.from_state(encoded_state).decode).to be_nil
     end
   end
 end

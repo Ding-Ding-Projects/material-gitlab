@@ -2,9 +2,9 @@
 
 require 'spec_helper'
 
-RSpec.describe Security::PolicySetting, feature_category: :security_policy_management, type: :model do
+RSpec.describe Security::PolicySetting, feature_category: :security_policy_management do
   let_it_be(:organization) { create(:organization) }
-  let_it_be(:group) { create(:group) }
+  let_it_be(:group) { create(:group, organization: organization) }
 
   subject(:settings) { build(:security_policy_settings, organization: organization) }
 
@@ -16,7 +16,7 @@ RSpec.describe Security::PolicySetting, feature_category: :security_policy_manag
 
   describe 'validations' do
     describe 'csp_namespace' do
-      let_it_be(:parent_group) { create(:group) }
+      let_it_be(:parent_group) { create(:group, organization: organization) }
       let_it_be(:child_group) { create(:group, parent: parent_group) }
 
       it 'can be assigned a top level group' do
@@ -38,6 +38,15 @@ RSpec.describe Security::PolicySetting, feature_category: :security_policy_manag
         expect(settings).to be_invalid
         expect(settings.errors[:csp_namespace]).to include('must be a group')
       end
+
+      it 'cannot be assigned a group from a different organization' do
+        other_organization_group = create(:group)
+
+        expect do
+          settings.update!(csp_namespace: other_organization_group)
+        end.to raise_error(ActiveRecord::RecordInvalid,
+          'Validation failed: CSP namespace must belong to the same organization')
+      end
     end
 
     describe 'csp_namespace duration-locking' do
@@ -45,7 +54,7 @@ RSpec.describe Security::PolicySetting, feature_category: :security_policy_manag
         create(:security_policy_settings, organization: organization, csp_namespace: group)
       end
 
-      let_it_be(:other_group) { create(:group) }
+      let_it_be(:other_group) { create(:group, organization: organization) }
 
       context 'when locked' do
         before do
@@ -75,6 +84,23 @@ RSpec.describe Security::PolicySetting, feature_category: :security_policy_manag
     end
   end
 
+  describe '.find_in_organization' do
+    subject(:find_in_organization) { described_class.find_in_organization(organization) }
+
+    context 'when an entry does not exist' do
+      it 'returns nil without creating an entry', :aggregate_failures do
+        expect { find_in_organization }.not_to change { described_class.count }
+        expect(find_in_organization).to be_nil
+      end
+    end
+
+    context 'when an entry exists' do
+      let_it_be(:settings) { create(:security_policy_settings, organization: organization) }
+
+      it { is_expected.to eq(settings) }
+    end
+  end
+
   describe '.in_organization' do
     subject(:in_organization) { described_class.in_organization(organization) }
 
@@ -90,7 +116,8 @@ RSpec.describe Security::PolicySetting, feature_category: :security_policy_manag
 
     context 'when an entry exists' do
       let_it_be_with_reload(:settings) do
-        create(:security_policy_settings, organization: organization, csp_namespace: create(:group))
+        create(:security_policy_settings, organization: organization,
+          csp_namespace: create(:group, organization: organization))
       end
 
       it 'does not create a new entry' do
@@ -104,13 +131,9 @@ RSpec.describe Security::PolicySetting, feature_category: :security_policy_manag
   end
 
   describe '#csp_enabled?' do
-    include Security::PolicyCspHelpers
+    subject { settings.csp_enabled? }
 
-    subject { settings.csp_enabled?(group) }
-
-    let(:group) { top_level_group }
-    let_it_be(:top_level_group) { create(:group) }
-    let_it_be(:subgroup) { create(:group, parent: top_level_group) }
+    let_it_be(:top_level_group) { create(:group, organization: organization) }
 
     it { is_expected.to be(false) }
 
@@ -176,7 +199,7 @@ RSpec.describe Security::PolicySetting, feature_category: :security_policy_manag
     subject(:policy_settings) { create(:security_policy_settings, organization: organization) }
 
     let_it_be(:old_group) { create(:group) }
-    let_it_be(:new_group) { create(:group) }
+    let_it_be(:new_group) { create(:group, organization: organization) }
     let_it_be(:old_configuration) do
       create(:security_orchestration_policy_configuration, :namespace, namespace: old_group)
     end
@@ -190,13 +213,13 @@ RSpec.describe Security::PolicySetting, feature_category: :security_policy_manag
         expect(Security::RecreateOrchestrationConfigurationWorker).not_to receive(:perform_async)
         expect(ComplianceManagement::ProjectSettingsDestroyWorker).not_to receive(:perform_async)
         expect(Security::SyncScanPoliciesWorker).to receive(:perform_async)
-          .with(new_configuration.id, { 'force_resync' => true })
+          .with(new_configuration.id, { 'sync_reason' => 'force_resync' })
 
         policy_settings.update!(csp_namespace: new_group)
       end
 
       context 'when new group has no security orchestration policy configuration' do
-        let(:group_without_config) { create(:group) }
+        let(:group_without_config) { create(:group, organization: organization) }
 
         it 'does not schedule any workers' do
           expect(Security::RecreateOrchestrationConfigurationWorker).not_to receive(:perform_async)
@@ -218,7 +241,7 @@ RSpec.describe Security::PolicySetting, feature_category: :security_policy_manag
         expect(ComplianceManagement::ProjectSettingsDestroyWorker).to receive(:perform_async)
           .with(old_group.id)
         expect(Security::SyncScanPoliciesWorker).to receive(:perform_async)
-          .with(new_configuration.id, { 'force_resync' => true })
+          .with(new_configuration.id, { 'sync_reason' => 'force_resync' })
 
         policy_settings.update!(csp_namespace: new_group)
       end
@@ -233,14 +256,14 @@ RSpec.describe Security::PolicySetting, feature_category: :security_policy_manag
         it 'only schedules SyncScanPoliciesWorker for the new group' do
           expect(Security::RecreateOrchestrationConfigurationWorker).not_to receive(:perform_async)
           expect(Security::SyncScanPoliciesWorker).to receive(:perform_async)
-            .with(new_configuration.id, { 'force_resync' => true })
+            .with(new_configuration.id, { 'sync_reason' => 'force_resync' })
 
           policy_settings.update!(csp_namespace: new_group)
         end
       end
 
       context 'when new group has no security orchestration policy configuration' do
-        let(:new_group_without_config) { create(:group) }
+        let(:new_group_without_config) { create(:group, organization: organization) }
 
         it 'only schedules RecreateOrchestrationConfigurationWorker for the old group' do
           expect(Security::RecreateOrchestrationConfigurationWorker).to receive(:perform_async)

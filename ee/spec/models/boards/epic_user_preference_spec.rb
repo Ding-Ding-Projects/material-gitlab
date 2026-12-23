@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Boards::EpicUserPreference do
+RSpec.describe Boards::EpicUserPreference, feature_category: :planning_views do
   subject { build(:epic_user_preference) }
 
   describe 'associations' do

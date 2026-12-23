@@ -7,15 +7,15 @@ RSpec.describe Ci::CompareAccessibilityReportsService, feature_category: :contin
   let_it_be_with_reload(:project) { create(:project) }
 
   describe '#execute' do
-    subject { service.execute(base_pipeline, head_pipeline) }
+    subject(:execute) { service.execute(base_pipeline, head_pipeline) }
 
     context 'when head pipeline has accessibility reports' do
       let(:base_pipeline) { nil }
       let(:head_pipeline) { create(:ci_pipeline, :with_accessibility_reports, project: project) }
 
       it 'returns status and data' do
-        expect(subject[:status]).to eq(:parsed)
-        expect(subject[:data]).to match_schema('entities/accessibility_reports_comparer')
+        expect(execute[:status]).to eq(:parsed)
+        expect(execute[:data]).to match_schema('entities/accessibility_reports_comparer')
       end
     end
 
@@ -24,8 +24,8 @@ RSpec.describe Ci::CompareAccessibilityReportsService, feature_category: :contin
       let(:head_pipeline) { create(:ci_pipeline, :with_accessibility_reports, project: project) }
 
       it 'returns status and data' do
-        expect(subject[:status]).to eq(:parsed)
-        expect(subject[:data]).to match_schema('entities/accessibility_reports_comparer')
+        expect(execute[:status]).to eq(:parsed)
+        expect(execute[:data]).to match_schema('entities/accessibility_reports_comparer')
       end
     end
   end

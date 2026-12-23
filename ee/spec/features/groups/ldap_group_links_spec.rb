@@ -14,7 +14,7 @@ RSpec.describe 'Edit group settings', :js, feature_category: :system_access do
     sign_in(user)
   end
 
-  context 'LDAP sync method' do
+  context 'with LDAP sync method' do
     before do
       allow(Gitlab.config.ldap).to receive(:enabled).and_return(true)
 
@@ -42,22 +42,22 @@ RSpec.describe 'Edit group settings', :js, feature_category: :system_access do
           click_button 'Add synchronization'
         end
 
-        expect(page).to have_content('As Developer on ldap server')
-        expect(page).not_to have_content('No LDAP synchronizations')
+        expect(page).to have_text('As Developer on ldap server')
+        expect(page).to have_no_text('No LDAP synchronizations')
       end
 
       it 'shows the LDAP filter section' do
         choose('sync_method_filter')
 
-        expect(page).to have_content('This query must use valid LDAP Search Filter Syntax')
-        expect(page).not_to have_content("Synchronize #{group.name}'s members with this LDAP group")
+        expect(page).to have_text('This query must use valid LDAP Search Filter Syntax')
+        expect(page).to have_no_text("Synchronize #{group.name}'s members with this LDAP group")
       end
 
       it 'shows the LDAP group section' do
         choose('sync_method_group')
 
-        expect(page).to have_content("Synchronize #{group.name}'s members with this LDAP group")
-        expect(page).not_to have_content('This query must use valid LDAP Search Filter Syntax')
+        expect(page).to have_text("Synchronize #{group.name}'s members with this LDAP group")
+        expect(page).to have_no_text('This query must use valid LDAP Search Filter Syntax')
       end
 
       context 'when custom roles are enabled' do
@@ -79,37 +79,22 @@ RSpec.describe 'Edit group settings', :js, feature_category: :system_access do
             click_button 'Add synchronization'
           end
 
-          expect(page).to have_content('As Custom role on ldap server')
-          expect(page).not_to have_content('No LDAP synchronizations')
+          expect(page).to have_text('As Custom role on ldap server')
+          expect(page).to have_no_text('No LDAP synchronizations')
         end
       end
 
       context 'when restricted access is enabled' do
         before do
           stub_ee_application_setting(seat_control: ::ApplicationSetting::SEAT_CONTROL_BLOCK_OVERAGES)
+
+          visit group_ldap_group_links_path(group)
         end
 
-        context 'when bso_minimal_access_fallback is enabled' do
-          before do
-            visit group_ldap_group_links_path(group)
-          end
-
-          it 'shows a restricted access warning' do
-            expect(page).to have_content('Restricted access is active')
-            expect(page).to have_content('With restricted access active and no seats available')
-            expect(page).to have_content('Learn more about provisioning behavior with LDAP.')
-          end
-        end
-
-        context 'when bso_minimal_access_fallback is disabled' do
-          before do
-            stub_feature_flags(bso_minimal_access_fallback: false)
-            visit group_ldap_group_links_path(group)
-          end
-
-          it 'does not show a restricted access warning' do
-            expect(page).not_to have_content('Restricted access is active')
-          end
+        it 'shows a restricted access warning' do
+          expect(page).to have_text('Restricted access is active')
+          expect(page).to have_text('With restricted access active and no seats available')
+          expect(page).to have_text('Learn more about provisioning behavior with LDAP.')
         end
       end
     end
@@ -122,15 +107,15 @@ RSpec.describe 'Edit group settings', :js, feature_category: :system_access do
       end
 
       it 'does not show the LDAP search method switcher' do
-        expect(page).not_to have_field('sync_method_filter')
+        expect(page).to have_no_field('sync_method_filter')
       end
 
       it 'shows the LDAP group section' do
-        expect(page).to have_content("Synchronize #{group.name}'s members with this LDAP group")
+        expect(page).to have_text("Synchronize #{group.name}'s members with this LDAP group")
       end
 
       it 'does not shows the LDAP filter section' do
-        expect(page).not_to have_content('This query must use valid LDAP Search Filter Syntax')
+        expect(page).to have_no_text('This query must use valid LDAP Search Filter Syntax')
       end
     end
   end

@@ -39,11 +39,7 @@ RSpec.describe Groups::Settings::ServiceAccountsController, feature_category: :u
         it_behaves_like 'page is found'
       end
 
-      context 'when in SaaS mode', :saas do
-        before do
-          stub_saas_features(gitlab_com_subscriptions: true)
-        end
-
+      context 'when in SaaS mode', :saas, :saas_gitlab_com_subscriptions do
         it_behaves_like 'page is found'
       end
 

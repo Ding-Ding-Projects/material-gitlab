@@ -47,10 +47,10 @@ export default {
       required: false,
       default: false,
     },
-    widgets: {
-      type: Array,
+    features: {
+      type: Object,
       required: false,
-      default: () => [],
+      default: null,
     },
     allowedChildTypes: {
       type: Array,
@@ -133,7 +133,7 @@ export default {
     :full-path="fullPath"
     :has-children="hasChildren"
     :has-parent="hasParent"
-    :widgets="widgets"
+    :features="features"
     :allowed-child-types="allowedChildTypes"
     :namespace-full-name="namespaceFullName"
     :epic-field-note="epicFieldNote"

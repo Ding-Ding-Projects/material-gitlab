@@ -63,7 +63,6 @@ RSpec.describe WorkItems::TypesFramework::SystemDefined::WidgetDefinition, featu
     let(:fixed_items) { described_class.fixed_items }
     let(:issue_type) { build(:work_item_system_defined_type, :issue) }
     let(:task_type) { build(:work_item_system_defined_type, :task) }
-    let(:incident_type) { build(:work_item_system_defined_type, :incident) }
 
     it 'generates widget definitions for all work item types' do
       work_item_type_ids = ::WorkItems::TypesFramework::Provider.new.all.map(&:id)
@@ -275,6 +274,24 @@ RSpec.describe WorkItems::TypesFramework::SystemDefined::WidgetDefinition, featu
         definition = described_class.new(widget_type: nil)
 
         expect(definition.widget_class).to be_nil
+      end
+    end
+
+    context 'with repeated calls' do
+      it 'resolves the constant only once' do
+        definition = build(:work_item_system_defined_widget_definition, widget_type: 'assignees')
+
+        expect(WorkItems::Widgets).to receive(:const_get).with('Assignees', false).once.and_call_original
+
+        3.times { expect(definition.widget_class).to eq(WorkItems::Widgets::Assignees) }
+      end
+
+      it 'resolves an unknown widget type only once' do
+        definition = described_class.new(widget_type: 'nonexistent_widget')
+
+        expect(WorkItems::Widgets).to receive(:const_get).once.and_call_original
+
+        3.times { expect(definition.widget_class).to be_nil }
       end
     end
 

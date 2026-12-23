@@ -43,13 +43,33 @@ RSpec.describe 'Bulk update work items', feature_category: :team_planning do
     }
   end
 
+  it_behaves_like 'authorizing granular token permissions for GraphQL', :update_work_item do
+    let(:user) { developer }
+    let(:boundary_object) { group }
+    let(:mutation) do
+      graphql_mutation(:work_item_bulk_update,
+        {
+          full_path: group.full_path,
+          ids: [epic.to_gid.to_s],
+          labels_widget: { add_label_ids: [label2.to_gid.to_s] }
+        },
+        'errors')
+    end
+
+    let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+
+    before do
+      stub_licensed_features(epics: true)
+    end
+  end
+
   context 'when user can update all issues' do
     context 'when scoping to a parent group' do
       let(:parent) { group }
 
-      context 'when group_bulk_edit feature is available' do
+      context 'when epics feature is available' do
         before do
-          stub_licensed_features(epics: true, group_bulk_edit: true)
+          stub_licensed_features(epics: true)
         end
 
         it 'updates only specified work items that belong to the group hierarchy' do
@@ -258,25 +278,23 @@ RSpec.describe 'Bulk update work items', feature_category: :team_planning do
         end
       end
 
-      context 'when group_bulk_edit feature is not available' do
+      context 'when epics feature is not available' do
         before do
-          stub_licensed_features(epics: true, group_bulk_edit: false)
+          stub_licensed_features(epics: false)
         end
 
-        it 'returns a licensed feature not available message' do
-          post_graphql_mutation(mutation, current_user: current_user)
+        it 'updates only project-level work items' do
+          expect do
+            post_graphql_mutation(mutation, current_user: current_user)
+          end.to change { work_item2.reload.label_ids }.from([label1.id]).to([label2.id])
+            .and not_change { work_item1.reload.label_ids }.from([label1.id])
+            .and not_change { epic.reload.label_ids }.from([label1.id])
 
-          expect_graphql_errors_to_include(
-            _('Group work item bulk edit is a licensed feature not available for this group.')
-          )
+          expect(mutation_response).to include('updatedWorkItemCount' => 1)
         end
       end
 
       context 'when updating parent' do
-        before do
-          stub_licensed_features(group_bulk_edit: true)
-        end
-
         context 'when epics are enabled' do
           before do
             stub_licensed_features(epics: true)
@@ -329,7 +347,7 @@ RSpec.describe 'Bulk update work items', feature_category: :team_planning do
 
         context 'when issuable_health_status feature is disabled' do
           before do
-            stub_licensed_features(epics: true, group_bulk_edit: true, issuable_health_status: false)
+            stub_licensed_features(epics: true, issuable_health_status: false)
           end
 
           it 'does not set the health status of the related work items' do
@@ -341,7 +359,7 @@ RSpec.describe 'Bulk update work items', feature_category: :team_planning do
 
         context 'when issuable_health_status feature is enabled' do
           before do
-            stub_licensed_features(epics: true, group_bulk_edit: true, issuable_health_status: true)
+            stub_licensed_features(epics: true, issuable_health_status: true)
           end
 
           it 'sets the health status of the related work items' do
@@ -373,7 +391,7 @@ RSpec.describe 'Bulk update work items', feature_category: :team_planning do
 
         context 'when iterations feature is disabled' do
           before do
-            stub_licensed_features(epics: true, group_bulk_edit: true, iterations: false)
+            stub_licensed_features(epics: true, iterations: false)
           end
 
           it 'does not set the iteration of the related work items' do
@@ -385,7 +403,7 @@ RSpec.describe 'Bulk update work items', feature_category: :team_planning do
 
         context 'when iterations feature is enabled' do
           before do
-            stub_licensed_features(epics: true, group_bulk_edit: true, iterations: true)
+            stub_licensed_features(epics: true, iterations: true)
           end
 
           it 'sets the iteration of the related work items' do
@@ -435,12 +453,39 @@ RSpec.describe 'Bulk update work items', feature_category: :team_planning do
 
         context 'when work_item_status feature is enabled' do
           before do
-            stub_licensed_features(epics: true, group_bulk_edit: true, work_item_status: true)
+            stub_licensed_features(epics: true, work_item_status: true)
           end
 
           context 'with system-defined lifecycle' do
             context 'with system-defined status' do
               it_behaves_like 'updates work item statuses', 2
+            end
+
+            context 'with a state event' do
+              shared_examples 'skips the work items' do
+                it 'changes neither the state nor the status of the work items' do
+                  expect do
+                    post_graphql_mutation(mutation, current_user: current_user)
+                  end.to not_change { work_item1.reload.state }
+                    .and not_change { work_item2.reload.state }
+                    .and not_change { work_item1.reload.current_status&.status }
+                    .and not_change { work_item2.reload.current_status&.status }
+
+                  expect(mutation_response).to include('updatedWorkItemCount' => 0, 'errors' => [])
+                end
+              end
+
+              context 'with a status name' do
+                let(:widget_arguments) { { state_event: :CLOSE, status_widget: { name: 'In progress' } } }
+
+                it_behaves_like 'skips the work items'
+              end
+
+              context 'with a status global ID' do
+                let(:widget_arguments) { { state_event: :CLOSE, status_widget: { status: status.to_gid } } }
+
+                it_behaves_like 'skips the work items'
+              end
             end
 
             context 'with custom status' do
@@ -482,22 +527,51 @@ RSpec.describe 'Bulk update work items', feature_category: :team_planning do
             end
           end
 
-          context 'when work item type does not support status' do
+          context 'when updating an epic' do
             let(:work_item_ids) { [epic.to_gid.to_s] }
+
+            it 'sets the status of the epic' do
+              expect do
+                post_graphql_mutation(mutation, current_user: current_user)
+              end.to change { epic.reload.current_status&.status }.from(nil).to(status)
+
+              expect(mutation_response).to include('updatedWorkItemCount' => 1)
+            end
+
+            context 'when the epic status flag is disabled' do
+              before do
+                stub_feature_flags(work_item_status_for_epics: false)
+              end
+
+              it 'does not set the status and fails gracefully' do
+                expect do
+                  post_graphql_mutation(mutation, current_user: current_user)
+                end.not_to change { epic.reload.current_status&.status }
+
+                expect_graphql_errors_to_be_empty
+              end
+            end
+          end
+
+          context 'when work item type does not support status' do
+            let_it_be(:objective) { create(:work_item, :objective, project: project) }
+
+            let(:work_item_ids) { [objective.to_gid.to_s] }
 
             it 'does not set the status and fails gracefully' do
               expect do
                 post_graphql_mutation(mutation, current_user: current_user)
-              end.not_to change { epic.reload.current_status&.status }
+              end.not_to change { objective.reload.current_status&.status }
 
               expect_graphql_errors_to_be_empty
+              expect(mutation_response).to include('updatedWorkItemCount' => 0)
             end
           end
         end
 
         context 'when work_item_status feature is disabled' do
           before do
-            stub_licensed_features(epics: true, group_bulk_edit: true, work_item_status: false)
+            stub_licensed_features(epics: true, work_item_status: false)
           end
 
           it_behaves_like 'does not update work item statuses'

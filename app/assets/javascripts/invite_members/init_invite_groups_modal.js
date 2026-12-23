@@ -1,11 +1,8 @@
-import { GlToast } from '@gitlab/ui';
-import Vue from 'vue';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 import { groupsProvideData } from 'ee_else_ce/invite_members/utils';
+import { apolloProvider } from 'ee_else_ce/invite_members/provider';
 import InviteGroupsModal from '~/invite_members/components/invite_groups_modal.vue';
-import { parseBoolean } from '~/lib/utils/common_utils';
-
-Vue.use(GlToast);
 
 let initedInviteGroupsModal;
 
@@ -31,6 +28,7 @@ export default function initInviteGroupsModal() {
   return initVueApp({
     el,
     name: 'InviteGroupsModalRoot',
+    apolloProvider,
     provide: groupsProvideData(el),
     component: InviteGroupsModal,
     props: {

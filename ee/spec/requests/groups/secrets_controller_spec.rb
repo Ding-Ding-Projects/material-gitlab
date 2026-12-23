@@ -27,18 +27,6 @@ RSpec.describe Groups::SecretsController, feature_category: :secrets_management 
     end
   end
 
-  # Stub the effective-capabilities service to return the given read value.
-  # Used to isolate controller tests from live OpenBao calls.
-  def stub_read_capability(read:)
-    allow_next_instance_of(
-      SecretsManagement::UserPermissions::GroupEffectiveCapabilitiesService
-    ) do |svc|
-      allow(svc).to receive(:execute).and_return(
-        { 'read_metadata' => read, 'create' => false, 'update' => false, 'delete' => false }
-      )
-    end
-  end
-
   describe 'GET /:namespace/:group/-/secrets' do
     subject(:request) { get group_secrets_url(group), params: { group_id: group.to_param } }
 
@@ -51,40 +39,24 @@ RSpec.describe Groups::SecretsController, feature_category: :secrets_management 
     end
 
     before do
-      # SM availability requires (FF AND enrollment); the entitlement-aware
-      # policy also requires an entitled namespace. Enroll + entitle by default
-      # so positive-path tests are reachable. Negative-path tests override the
-      # FF, license, or enrollment as needed.
-      stub_feature_flags(group_secrets_manager: group)
+      # SM availability requires enrollment; the entitlement-aware policy also
+      # requires an entitled namespace. Enroll + entitle by default so positive-path
+      # tests are reachable. Negative-path tests override the license or enrollment.
       enroll_instance_in_secrets_manager
     end
 
     context 'when all conditions are met' do
       before do
         stub_licensed_features(native_secrets_management: true)
-        stub_read_capability(read: true)
         sign_in(reporter)
       end
 
       it_behaves_like 'group secrets manager page'
-
-      it 'pushes :secrets_manager_paid_experience scoped to the root ancestor group' do
-        subgroup = create(:group, parent: group)
-        create(:group_secrets_manager, group: subgroup).activate!
-
-        stub_feature_flags(group_secrets_manager: [group, subgroup], secrets_manager_paid_experience: group)
-        subgroup.add_reporter(reporter)
-
-        get group_secrets_url(subgroup), params: { group_id: subgroup.to_param }
-
-        expect(response.body).to have_pushed_frontend_feature_flags(secretsManagerPaidExperience: true)
-      end
     end
 
     context 'when user has a role higher than reporter' do
       before do
         stub_licensed_features(native_secrets_management: true)
-        stub_read_capability(read: true)
         sign_in(developer)
       end
 
@@ -93,11 +65,6 @@ RSpec.describe Groups::SecretsController, feature_category: :secrets_management 
 
     it_behaves_like 'dismisses the secrets manager nav badge on view' do
       let(:secrets_container) { group }
-
-      # check_read_capability! now gates the page, so grant read to render it.
-      before do
-        stub_read_capability(read: true)
-      end
     end
 
     context 'when user does not have read_secret permission' do
@@ -122,16 +89,6 @@ RSpec.describe Groups::SecretsController, feature_category: :secrets_management 
       end
     end
 
-    context 'when feature flag is disabled' do
-      before do
-        stub_licensed_features(native_secrets_management: true)
-        stub_feature_flags(group_secrets_manager: false)
-        sign_in(reporter)
-      end
-
-      it_behaves_like 'page not found'
-    end
-
     context 'when not enrolled' do
       before do
         stub_licensed_features(native_secrets_management: true)
@@ -151,52 +108,9 @@ RSpec.describe Groups::SecretsController, feature_category: :secrets_management 
       it_behaves_like 'page not found'
     end
 
-    context 'when the paid experience is disabled' do
-      # Exercises the legacy "provisioned and active" gate (the flag defaults to enabled in tests).
-      context 'when secrets manager is not provisioned' do
-        let_it_be(:group_without_sm) { create(:group) }
-
-        subject(:request) { get group_secrets_url(group_without_sm), params: { group_id: group_without_sm.to_param } }
-
-        before_all do
-          group_without_sm.add_reporter(reporter)
-        end
-
-        before do
-          stub_feature_flags(group_secrets_manager: group_without_sm, secrets_manager_paid_experience: false)
-          stub_licensed_features(native_secrets_management: true)
-          sign_in(reporter)
-        end
-
-        it_behaves_like 'page not found'
-      end
-
-      context 'when secrets manager is not active' do
-        let_it_be(:group_provisioning) { create(:group) }
-        let_it_be(:provisioning_sm) { create(:group_secrets_manager, group: group_provisioning) }
-
-        subject(:request) do
-          get group_secrets_url(group_provisioning), params: { group_id: group_provisioning.to_param }
-        end
-
-        before_all do
-          group_provisioning.add_reporter(reporter)
-        end
-
-        before do
-          stub_feature_flags(group_secrets_manager: group_provisioning, secrets_manager_paid_experience: false)
-          stub_licensed_features(native_secrets_management: true)
-          sign_in(reporter)
-        end
-
-        it_behaves_like 'page not found'
-      end
-    end
-
-    context 'when the paid experience is enabled' do
+    context 'with an entitlement' do
       before do
         stub_licensed_features(native_secrets_management: true)
-        stub_read_capability(read: true)
         sign_in(reporter)
       end
 
@@ -221,6 +135,21 @@ RSpec.describe Groups::SecretsController, feature_category: :secrets_management 
         end
       end
 
+      # Toggling the namespace off in group settings has to close the page even
+      # though the entitlement still permits reads. Read-only visibility of the
+      # retained secrets is a planned follow-up.
+      context 'when the top-level group opted out', :saas do
+        before_all do
+          create(:secrets_manager_namespace_enrollment, :disabled, namespace: group)
+        end
+
+        before do
+          stub_secrets_manager_entitlement(state: :paid)
+        end
+
+        it_behaves_like 'page not found'
+      end
+
       context 'when the secrets manager is not provisioned but the namespace is entitled' do
         let_it_be(:unprovisioned_group) { create(:group) }
 
@@ -233,16 +162,12 @@ RSpec.describe Groups::SecretsController, feature_category: :secrets_management 
         end
 
         before do
-          stub_feature_flags(group_secrets_manager: unprovisioned_group)
           stub_secrets_manager_entitlement(state: :trial)
         end
 
         it_behaves_like 'group secrets manager page'
       end
 
-      # While provisioning is in flight the user auth mount does not yet exist
-      # in OpenBao, so `check_read_capability!` skips the check and the page
-      # renders so the user can observe progress.
       context 'when the secrets manager is provisioning' do
         let_it_be(:provisioning_group) { create(:group) }
         let_it_be(:provisioning_sm) { create(:group_secrets_manager, group: provisioning_group) }
@@ -256,25 +181,11 @@ RSpec.describe Groups::SecretsController, feature_category: :secrets_management 
         end
 
         before do
-          stub_feature_flags(group_secrets_manager: provisioning_group)
           stub_secrets_manager_entitlement(state: :trial)
         end
 
         it_behaves_like 'group secrets manager page'
       end
-    end
-
-    # Covers both no read grant and OpenBao unreachable: the service fails
-    # closed to read: false, so the controller renders 404 either way. The
-    # unreachable-resolves-to-false behavior is covered in the service specs.
-    context 'when the user has no effective OpenBao READ capability' do
-      before do
-        stub_licensed_features(native_secrets_management: true)
-        stub_read_capability(read: false)
-        sign_in(reporter)
-      end
-
-      it_behaves_like 'page not found'
     end
   end
 end

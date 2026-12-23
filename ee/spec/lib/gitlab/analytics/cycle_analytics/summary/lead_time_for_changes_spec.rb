@@ -64,12 +64,12 @@ data: [{ 'lead_time_for_changes' => 5.days.to_i }] })
   end
 
   describe '#links' do
-    subject { described_class.new(stage: stage, current_user: user, options: options).links }
+    subject(:links) { described_class.new(stage: stage, current_user: user, options: options).links }
 
     it 'displays documentation link and dashboard link' do
       helpers = Gitlab::Routing.url_helpers
 
-      expect(subject).to match_array(
+      expect(links).to match_array(
         [
           {
             "name" => _('Lead time for changes'),
@@ -79,7 +79,7 @@ data: [{ 'lead_time_for_changes' => 5.days.to_i }] })
           { "name" => _('Lead time for changes'),
             "url" => helpers.help_page_path('user/analytics/_index.md', anchor: 'definitions'),
             "docs_link" => true,
-            "label" => s_('ValueStreamAnalytics|Learn more') }
+            "label" => _('Learn more') }
         ]
       )
     end
@@ -92,7 +92,7 @@ data: [{ 'lead_time_for_changes' => 5.days.to_i }] })
       it 'returns project dashboard link' do
         helpers = Gitlab::Routing.url_helpers
 
-        expect(subject).to match_array(
+        expect(links).to match_array(
           [
             {
               "name" => _('Lead time for changes'),
@@ -102,7 +102,7 @@ data: [{ 'lead_time_for_changes' => 5.days.to_i }] })
             { "name" => _('Lead time for changes'),
               "url" => helpers.help_page_path('user/analytics/_index.md', anchor: 'definitions'),
               "docs_link" => true,
-              "label" => s_('ValueStreamAnalytics|Learn more') }
+              "label" => _('Learn more') }
           ]
         )
       end

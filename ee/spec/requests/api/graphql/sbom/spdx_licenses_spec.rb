@@ -46,4 +46,10 @@ RSpec.describe 'Query.spdxLicenses', feature_category: :dependency_management do
       expect(graphql_data_at(:spdx_licenses)).to be_nil
     end
   end
+
+  it_behaves_like 'authorizing granular token permissions for GraphQL', :read_metadata do
+    let(:user) { current_user }
+    let(:boundary_object) { :instance }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+  end
 end

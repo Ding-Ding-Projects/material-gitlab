@@ -1,6 +1,6 @@
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { __, n__, sprintf } from '~/locale';
 import { getParameterValues, getParameterByName } from '~/lib/utils/url_utility';
-import { parseBoolean } from '~/lib/utils/common_utils';
 import {
   PARALLEL_DIFF_VIEW_TYPE,
   INLINE_DIFF_VIEW_TYPE,
@@ -130,7 +130,7 @@ export function getDiffFileDiscussions() {
   return (diff) =>
     useNotes().discussions.filter(
       (discussion) =>
-        discussion.diff_discussion && discussion.diff_file.file_hash === diff.file_hash,
+        discussion.diff_discussion && discussion.diff_file?.file_hash === diff.file_hash,
     ) || [];
 }
 
@@ -293,7 +293,7 @@ export function diffCompareDropdownTargetVersions() {
   };
 
   return [
-    ...this.mergeRequestDiffs.slice(1).map(formatVersion),
+    ...this.mergeRequestDiffs.slice(1).map((v) => formatVersion(v)),
     baseVersion,
     this.mergeRequestDiff.head_version_path && headVersion,
   ].filter((a) => a);

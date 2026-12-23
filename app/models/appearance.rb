@@ -32,28 +32,28 @@ class Appearance < ApplicationRecord
   validates :pwa_name,
     length: {
       maximum: 255,
-      too_long: ->(object, data) { _("is too long (maximum is %{count} characters)") }
+      too_long: ->(_object, _data) { _("is too long (maximum is %{count} characters)") }
     },
     allow_blank: true
 
   validates :pwa_short_name,
     length: {
       maximum: 255,
-      too_long: ->(object, data) { _("is too long (maximum is %{count} characters)") }
+      too_long: ->(_object, _data) { _("is too long (maximum is %{count} characters)") }
     },
     allow_blank: true
 
   validates :pwa_description,
     length: {
       maximum: 2048,
-      too_long: ->(object, data) { _("is too long (maximum is %{count} characters)") }
+      too_long: ->(_object, _data) { _("is too long (maximum is %{count} characters)") }
     },
     allow_blank: true
 
   validates :site_name,
     length: {
       maximum: 255,
-      too_long: ->(object, data) { _("is too long (maximum is %{count} characters)") }
+      too_long: ->(_object, _data) { _("is too long (maximum is %{count} characters)") }
     },
     allow_blank: true
 
@@ -74,6 +74,13 @@ class Appearance < ApplicationRecord
   # Overrides CacheableAttributes.current_without_cache
   def self.current_without_cache
     first
+  end
+
+  # Overrides CacheableAttributes.cache_absence?
+  # Most instances never save an appearance, and every HTML page and notification email
+  # asks for it, so remember that there is none instead of querying the table every time.
+  def self.cache_absence?
+    true
   end
 
   def single_appearance_row

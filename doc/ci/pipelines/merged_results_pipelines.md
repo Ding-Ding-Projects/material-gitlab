@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Use merged results pipelines to test code from source and target branches combined before merging.
 title: Merged results pipelines
 ---
@@ -34,10 +34,10 @@ Prerequisites:
 
 To enable merged results pipelines in a project:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Settings** > **Merge requests**.
-1. Under **Merge options**, select **Enable merged results pipelines**.
-1. Select **Save changes**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="Merge requests" >}}.
+1. Under {{< ui text="ProjectSettings|Merge options" >}}, select {{< ui text="ProjectSettings|Enable merged results pipelines" >}}.
+1. Select {{< ui text="Save changes" >}}.
 
 > [!warning]
 > If you enable this setting without configuring merge request pipelines in your
@@ -71,7 +71,7 @@ To resolve this issue:
 ### Successful merged results pipeline overrides a failed branch pipeline
 
 You might encounter a situation where a failed branch pipeline is ignored when the
-[**Pipelines must succeed** setting](../../user/project/merge_requests/auto_merge.md#require-a-successful-pipeline-for-merge)
+[{{< ui text="MergeChecks|Pipelines must succeed" >}} setting](../../user/project/merge_requests/auto_merge.md#require-a-successful-pipeline-for-merge)
 is activated.
 
 This issue occurs due to the pipeline logic prioritization.

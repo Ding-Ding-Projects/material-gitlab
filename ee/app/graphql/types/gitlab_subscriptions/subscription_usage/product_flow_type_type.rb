@@ -7,6 +7,8 @@ module Types
         graphql_name 'GitlabSubscriptionUsageProductFlowType'
         description 'A flow type within a product for GitLab Credits usage.'
 
+        authorize_granular_token parent_authorizes: :read_subscription_usage
+
         authorize :read_subscription_usage
 
         field :id, GraphQL::Types::String, null: false, # rubocop: disable GraphQL/FieldMethod -- Do not wrap the result with a global ID

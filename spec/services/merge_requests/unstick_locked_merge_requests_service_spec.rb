@@ -54,7 +54,7 @@ RSpec.describe MergeRequests::UnstickLockedMergeRequestsService, :clean_gitlab_r
         )
 
         pipeline = create(
-          :ci_empty_pipeline,
+          :ci_pipeline,
           project: merge_request.project,
           ref: merge_request.source_branch,
           sha: merge_request.source_branch_sha
@@ -158,12 +158,9 @@ RSpec.describe MergeRequests::UnstickLockedMergeRequestsService, :clean_gitlab_r
     end
 
     context 'when a locked MR conflicts with a newer opened MR on the same source branch' do
-      # Reproduces #600038: MR A is stuck `locked` (its merge silently failed).
-      # A newer MR B is then opened for the same (source_branch, target_branch)
-      # pair, which is allowed because the duplicate-branch validation only
-      # considers `opened` MRs. When the unstick cron later tries to reopen A,
-      # `validate_branches` fails ("Another open merge request already exists..."),
-      # so `unlock_mr` returns false and A is left `locked` forever.
+      # Reproduces #600038: a newer MR B opened on the same branches as a stuck `locked` MR A
+      # is allowed, since duplicate validation only considers `opened` MRs. Reopening A then
+      # fails `validate_branches`, so `unlock_mr` returns false and A stays `locked` forever.
       let!(:stuck_mr) do
         create(:merge_request, :locked,
           source_project: project, target_project: project,

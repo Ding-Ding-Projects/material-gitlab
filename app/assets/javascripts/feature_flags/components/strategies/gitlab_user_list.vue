@@ -23,12 +23,6 @@ export default {
     },
   },
   emits: ['change'],
-  translations: {
-    rolloutUserListLabel: s__('FeatureFlag|User List'),
-    rolloutUserListDescription: s__('FeatureFlag|Select a user list'),
-    rolloutUserListNoListError: s__('FeatureFlag|There are no configured user lists'),
-    defaultDropdownText: s__('FeatureFlags|No user list selected'),
-  },
   computed: {
     ...mapGetters(['hasUserLists', 'isLoading']),
     ...mapState(['userLists']),
@@ -36,7 +30,7 @@ export default {
       return this.strategy?.userList?.id ?? '';
     },
     dropdownText() {
-      return this.strategy?.userList?.name ?? this.$options.translations.defaultDropdownText;
+      return this.strategy?.userList?.name ?? s__('FeatureFlags|No user list selected');
     },
     listboxItems() {
       return this.userLists.map((list) => ({
@@ -63,9 +57,9 @@ export default {
 <template>
   <parameter-form-group
     :state="hasUserLists"
-    :invalid-feedback="$options.translations.rolloutUserListNoListError"
-    :label="$options.translations.rolloutUserListLabel"
-    :description="hasUserLists ? $options.translations.rolloutUserListDescription : ''"
+    :invalid-feedback="s__('FeatureFlag|There are no configured user lists')"
+    :label="s__('FeatureFlag|User List')"
+    :description="hasUserLists ? s__('FeatureFlag|Select a user list') : ''"
   >
     <template #default="{ inputId }">
       <gl-collapsible-listbox

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Boards::EpicBoards::CreateService, :services do
+RSpec.describe Boards::EpicBoards::CreateService, :services, feature_category: :planning_views do
   let_it_be(:user) { create(:user) }
 
   let(:parent) { create(:group) }

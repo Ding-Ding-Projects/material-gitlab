@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Insights::Executors::IssuableExecutor do
+RSpec.describe Gitlab::Insights::Executors::IssuableExecutor, feature_category: :value_stream_management do
   let_it_be(:group) { create(:group) }
   let_it_be(:label) { create(:group_label, group: group) }
   let_it_be(:user) { create(:user, developer_of: group) }

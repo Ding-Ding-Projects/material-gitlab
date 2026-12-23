@@ -88,15 +88,15 @@ module Ci
         :job_definition,
         :error_job_messages,
         user: [:followers, :followees],
-        downstream_pipeline: [project: [:route, { namespace: :route }]],
+        downstream_pipeline: [{ project: [:route, { namespace: :route }] }],
         project: [:namespace]
       )
     end
 
     def self.clone_accessors
       %i[pipeline project ref tag name allow_failure stage_idx
-        when environment description needs_attributes
-        scheduling_type ci_stage partition_id resource_group].freeze
+        when environment description protected needs_attributes
+        scheduling_type ci_stage resource_group].freeze
     end
 
     def retryable?
@@ -124,6 +124,11 @@ module Ci
           project
         end
       end
+    end
+
+    def downstream_project=(project)
+      clear_memoization(:downstream_project)
+      strong_memoize(:downstream_project) { project }
     end
 
     def downstream_project_path
@@ -184,9 +189,9 @@ module Ci
     # rubocop: disable CodeReuse/ServiceClass
     # We don't need it but we are taking `job_variables_attributes` and `_inputs`
     # parameters to make it consistent with `Ci::Build#play` method.
-    def play(current_user, job_variables_attributes = nil, _inputs = {})
+    def play(current_user, job_variables_attributes = nil, _inputs = {}, rate_limit: true)
       Ci::PlayBridgeService
-        .new(project, current_user)
+        .new(project, current_user, rate_limit: rate_limit)
         .execute(self)
     end
     # rubocop: enable CodeReuse/ServiceClass
@@ -226,7 +231,9 @@ module Ci
     def yaml_for_downstream
       strong_memoize(:yaml_for_downstream) do
         includes = options&.dig(:trigger, :include)
-        YAML.dump('include' => includes) if includes
+        next unless includes
+
+        ::Gitlab::Ci::Config::Yaml::Dumper.dump('include' => includes)
       end
     end
 

@@ -49,9 +49,7 @@ module Gitlab
         def execute_batch(tracking_record)
           job_instance = execute_job(tracking_record)
 
-          if job_instance.respond_to?(:batch_metrics)
-            tracking_record.metrics = job_instance.batch_metrics
-          end
+          tracking_record.metrics = job_instance.batch_metrics if job_instance.respond_to?(:batch_metrics)
         end
 
         def execute_job(tracking_record)

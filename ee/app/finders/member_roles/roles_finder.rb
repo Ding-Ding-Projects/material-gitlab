@@ -90,7 +90,7 @@ module MemberRoles
 
     # This is used by the AllRolesFinder and AdminRolesFinder subclasses.
     def can_return_admin_roles?
-      current_user.can?(:read_admin_role)
+      Ability.allowed?(current_user, :read_admin_role)
     end
 
     def allowed_namespace_ids(items)

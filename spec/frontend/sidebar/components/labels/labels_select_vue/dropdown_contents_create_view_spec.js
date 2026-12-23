@@ -41,25 +41,34 @@ describe('DropdownContentsCreateView', () => {
 
   describe('computed', () => {
     describe('disableCreate', () => {
-      it('returns `true` when label title and color is not defined', () => {
-        expect(findCreateClickButton().props('disabled')).toBe(true);
+      describe('when label title and color is not defined', () => {
+        it('returns `true`', () => {
+          expect(findCreateClickButton().props('disabled')).toBe(true);
+        });
       });
 
-      it('returns `true` when `labelCreateInProgress` is true', async () => {
-        await findColorSelectorInput().vm.$emit('input', '#ff0000');
-        await findLabelTitleInput().vm.$emit('input', 'Foo');
-        store.dispatch('requestCreateLabel');
+      describe('when `labelCreateInProgress` is true', () => {
+        beforeEach(async () => {
+          await findColorSelectorInput().vm.$emit('input', '#ff0000');
+          await findLabelTitleInput().vm.$emit('input', 'Foo');
+          store.dispatch('requestCreateLabel');
+          await nextTick();
+        });
 
-        await nextTick();
-
-        expect(findCreateClickButton().props('disabled')).toBe(true);
+        it('returns `true`', () => {
+          expect(findCreateClickButton().props('disabled')).toBe(true);
+        });
       });
 
-      it('returns `false` when label title and color is defined and create request is not already in progress', async () => {
-        await findColorSelectorInput().vm.$emit('input', '#ff0000');
-        await findLabelTitleInput().vm.$emit('input', 'Foo');
+      describe('when label title and color is defined and create request is not already in progress', () => {
+        beforeEach(async () => {
+          await findColorSelectorInput().vm.$emit('input', '#ff0000');
+          await findLabelTitleInput().vm.$emit('input', 'Foo');
+        });
 
-        expect(findCreateClickButton().props('disabled')).toBe(false);
+        it('returns `false`', () => {
+          expect(findCreateClickButton().props('disabled')).toBe(false);
+        });
       });
     });
 
@@ -182,14 +191,19 @@ describe('DropdownContentsCreateView', () => {
       expect(createBtnEl.text()).toContain('Create');
     });
 
-    it('shows gl-loading-icon within create button element when `labelCreateInProgress` is `true`', async () => {
-      store.dispatch('requestCreateLabel');
+    describe('when `labelCreateInProgress` is `true`', () => {
+      let loadingIconEl;
 
-      await nextTick();
-      const loadingIconEl = wrapper.find('.dropdown-actions').findComponent(GlLoadingIcon);
+      beforeEach(async () => {
+        store.dispatch('requestCreateLabel');
+        await nextTick();
+        loadingIconEl = wrapper.find('.dropdown-actions').findComponent(GlLoadingIcon);
+      });
 
-      expect(loadingIconEl.exists()).toBe(true);
-      expect(loadingIconEl.isVisible()).toBe(true);
+      it('shows gl-loading-icon within create button element', () => {
+        expect(loadingIconEl.exists()).toBe(true);
+        expect(loadingIconEl.isVisible()).toBe(true);
+      });
     });
 
     it('renders cancel button element', () => {

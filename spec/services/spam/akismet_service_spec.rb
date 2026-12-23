@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Spam::AkismetService, feature_category: :instance_resiliency do
-  let(:fake_akismet_client) { double(:akismet_client) }
+  let(:fake_akismet_client) { instance_double(::Akismet::Client) }
   let(:ip) { '1.2.3.4' }
   let(:user_agent) { 'some user_agent' }
   let(:referer) { 'some referer' }
@@ -11,14 +11,14 @@ RSpec.describe Spam::AkismetService, feature_category: :instance_resiliency do
   let_it_be(:text) { "Would you like to buy some tinned meat product?" }
   let_it_be(:spam_owner) { create(:user) }
 
-  subject do
+  subject(:service) do
     options = { ip_address: ip, user_agent: user_agent, referer: referer }
     described_class.new(spam_owner.name, spam_owner.email, text, options)
   end
 
   before do
     stub_application_setting(akismet_enabled: true)
-    allow(subject).to receive(:akismet_client).and_return(fake_akismet_client)
+    allow(service).to receive(:akismet_client).and_return(fake_akismet_client)
   end
 
   shared_examples 'no activity if Akismet is not enabled' do |method_call|
@@ -27,13 +27,13 @@ RSpec.describe Spam::AkismetService, feature_category: :instance_resiliency do
     end
 
     it 'is automatically false' do
-      expect(subject.send(method_call)).to be_falsey
+      expect(service.send(method_call)).to be_falsey
     end
 
     it 'performs no check' do
       expect(fake_akismet_client).not_to receive(:public_send)
 
-      subject.send(method_call)
+      service.send(method_call)
     end
   end
 
@@ -44,13 +44,15 @@ RSpec.describe Spam::AkismetService, feature_category: :instance_resiliency do
       end
 
       specify do
-        expect(subject.send(method_call)).to be_falsey
+        expect(service.send(method_call)).to be_falsey
       end
 
       it 'logs an error' do
-        expect(Gitlab::AppLogger).to receive(:error).with(/skipping/)
+        expect(Gitlab::AppLogger).to receive(:error).with(
+          hash_including(message: "Unable to connect to Akismet, skipping!")
+        )
 
-        subject.send(method_call)
+        service.send(method_call)
       end
     end
   end
@@ -71,7 +73,7 @@ RSpec.describe Spam::AkismetService, feature_category: :instance_resiliency do
         }
 
         expect(fake_akismet_client).to receive(:check).with(ip, user_agent, expected_check_params)
-        subject.spam?
+        service.spam?
       end
 
       context 'the text is spam' do
@@ -80,7 +82,7 @@ RSpec.describe Spam::AkismetService, feature_category: :instance_resiliency do
         end
 
         specify do
-          expect(subject.spam?).to be_truthy
+          expect(service.spam?).to be_truthy
         end
       end
 
@@ -90,7 +92,7 @@ RSpec.describe Spam::AkismetService, feature_category: :instance_resiliency do
         end
 
         specify do
-          expect(subject.spam?).to be_truthy
+          expect(service.spam?).to be_truthy
         end
       end
 
@@ -100,7 +102,7 @@ RSpec.describe Spam::AkismetService, feature_category: :instance_resiliency do
         end
 
         specify do
-          expect(subject.spam?).to be_falsey
+          expect(service.spam?).to be_falsey
         end
       end
 
@@ -113,13 +115,16 @@ RSpec.describe Spam::AkismetService, feature_category: :instance_resiliency do
           let(:error) { Akismet::Error.new("Lovely spam! Wonderful spam!") }
 
           specify do
-            expect(subject.spam?).to be_falsey
+            expect(service.spam?).to be_falsey
           end
 
           it 'logs an error' do
-            expect(Gitlab::AppLogger).to receive(:error).with(/Error during Akismet.*flagging as not spam.*Lovely spam/)
+            expect(Gitlab::AppLogger).to receive(:error).with(
+              message: "Error during Akismet spam check, flagging as not spam",
+              error_message: "Lovely spam! Wonderful spam!"
+            )
 
-            subject.spam?
+            service.spam?
           end
         end
 
@@ -127,7 +132,7 @@ RSpec.describe Spam::AkismetService, feature_category: :instance_resiliency do
           let(:error) { ArgumentError }
 
           it 'raises original error' do
-            expect { subject.spam? }.to raise_error(error)
+            expect { service.spam? }.to raise_error(error)
           end
         end
       end
@@ -142,7 +147,7 @@ RSpec.describe Spam::AkismetService, feature_category: :instance_resiliency do
       specify do
         expect(fake_akismet_client).to receive(:public_send).with(:ham, any_args)
 
-        expect(subject.submit_ham).to be_truthy
+        expect(service.submit_ham).to be_truthy
       end
     end
   end
@@ -155,7 +160,7 @@ RSpec.describe Spam::AkismetService, feature_category: :instance_resiliency do
       specify do
         expect(fake_akismet_client).to receive(:public_send).with(:spam, any_args)
 
-        expect(subject.submit_spam).to be_truthy
+        expect(service.submit_spam).to be_truthy
       end
     end
   end

@@ -2,7 +2,14 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Duo::Chat::ReactExecutor, feature_category: :duo_chat do
+RSpec.describe Gitlab::Duo::Chat::ReactExecutor, feature_category: :chat_engine do
+  before do
+    # The model definitions are not available here, so a pinned model is sent as is. The ModelMetadata spec covers a
+    # pinned model that the definitions no longer list.
+    allow(::Ai::ModelSelection::ModelDefinitions).to receive(:fetch)
+      .and_return(::Ai::ModelSelection::ModelDefinitions.new(ServiceResponse.error(message: 'Not available')))
+  end
+
   include FakeBlobHelpers
   describe "#execute" do
     subject(:answer) { agent.execute }
@@ -298,6 +305,228 @@ RSpec.describe Gitlab::Duo::Chat::ReactExecutor, feature_category: :duo_chat do
       end
     end
 
+    context "when only a metadata event is received" do
+      before do
+        allow(Gitlab::ErrorTracking).to receive(:track_exception)
+
+        event = Gitlab::Duo::Chat::AgentEvents::Usage.new(
+          { "usage" => { "claude-sonnet-4-5" => { "input_tokens" => 8, "output_tokens" => 12 } } }
+        )
+
+        allow_next_instance_of(Gitlab::Duo::Chat::StepExecutor) do |react_agent|
+          allow(react_agent).to receive(:step).with(step_params)
+            .and_yield(event).and_return([event])
+        end
+      end
+
+      it "returns an error answer instead of reissuing the request", :aggregate_failures do
+        expect_sli_error(true)
+        expect(answer.is_final?).to be_truthy
+        expect(answer.content).to eq("I'm sorry, I couldn't respond in time. Please try again.")
+        expect(answer.error_code).to eq("A1002")
+        expect(Gitlab::ErrorTracking).to have_received(:track_exception).with(
+          kind_of(described_class::EmptyEventsError)
+        )
+      end
+    end
+
+    context "when turns report token usage" do
+      let(:request_id) { 'request-1' }
+      let(:context) { super().tap { |chat_context| chat_context.request_id = request_id } }
+      let(:usage) do
+        {
+          'claude-sonnet-4-5' => { 'input_tokens' => 8, 'output_tokens' => 12 },
+          'claude-haiku-4-5' => { 'input_tokens' => 3, 'output_tokens' => 5 }
+        }
+      end
+
+      let(:usage_event) { Gitlab::Duo::Chat::AgentEvents::Usage.new({ "usage" => usage }) }
+
+      before do
+        allow(Gitlab::Tracking::AiTracking).to receive(:track_event)
+      end
+
+      context "when the turn answers the question" do
+        before do
+          answer_event = Gitlab::Duo::Chat::AgentEvents::FinalAnswerDelta.new({ "text" => "Answer" })
+
+          allow(stream_response_service_double).to receive(:execute)
+          allow_next_instance_of(Gitlab::Duo::Chat::StepExecutor) do |react_agent|
+            allow(react_agent).to receive(:step).with(step_params)
+              .and_yield(answer_event).and_yield(usage_event).and_return([answer_event, usage_event])
+          end
+        end
+
+        it "reports the turn's usage per model and completes without an error code", :aggregate_failures do
+          answer
+
+          expect(Gitlab::Tracking::AiTracking).to have_received(:track_event).with(
+            'report_duo_chat_token_usage',
+            hash_including(user: user, project: project, request_id: request_id, usage: usage)
+          ).once
+          expect(Gitlab::Tracking::AiTracking).to have_received(:track_event).with(
+            'complete_duo_chat_response',
+            hash_including(user: user, project: project, request_id: request_id, error_code: nil)
+          ).once
+        end
+
+        it "triggers both events and increments their metrics", :clean_gitlab_redis_shared_state do
+          expect { answer }
+            .to trigger_internal_events('report_duo_chat_token_usage', 'complete_duo_chat_response')
+            .with(user: user, project: project)
+            .and increment_usage_metrics(
+              'counts.count_total_report_duo_chat_token_usage_monthly',
+              'counts.count_total_complete_duo_chat_response_monthly'
+            )
+        end
+
+        context "when there is no stream response handler" do
+          let(:agent) do
+            described_class.new(
+              user_input: user_input,
+              tools: tools,
+              context: context,
+              response_handler: response_service_double
+            )
+          end
+
+          it "still reports the turn's usage" do
+            answer
+
+            expect(Gitlab::Tracking::AiTracking).to have_received(:track_event)
+              .with('report_duo_chat_token_usage', hash_including(usage: usage)).once
+          end
+        end
+
+        context "when the usage frame names no model" do
+          let(:usage) { {} }
+
+          it "does not report usage" do
+            answer
+
+            expect(Gitlab::Tracking::AiTracking).not_to have_received(:track_event)
+              .with('report_duo_chat_token_usage', anything)
+          end
+        end
+
+        context "when token usage tracking is turned on" do
+          before do
+            stub_current_organization(user.organization)
+            Ai::Setting.for_organization(user.organization).update!(duo_token_usage_tracking_enabled: true)
+          end
+
+          it "reports the turn's usage" do
+            answer
+
+            expect(Gitlab::Tracking::AiTracking).to have_received(:track_event)
+              .with('report_duo_chat_token_usage', hash_including(usage: usage)).once
+          end
+        end
+
+        context "when token usage tracking is turned off" do
+          before do
+            stub_current_organization(user.organization)
+            Ai::Setting.for_organization(user.organization).update!(duo_token_usage_tracking_enabled: false)
+          end
+
+          it "does not report usage but still completes", :aggregate_failures do
+            answer
+
+            expect(Gitlab::Tracking::AiTracking).not_to have_received(:track_event)
+              .with('report_duo_chat_token_usage', anything)
+            expect(Gitlab::Tracking::AiTracking).to have_received(:track_event)
+              .with('complete_duo_chat_response', hash_including(request_id: request_id, error_code: nil)).once
+          end
+
+          it "increments only the completion metric", :clean_gitlab_redis_shared_state do
+            expect { answer }
+              .to increment_usage_metrics('counts.count_total_complete_duo_chat_response_monthly')
+              .and not_increment_usage_metrics('counts.count_total_report_duo_chat_token_usage_monthly')
+          end
+        end
+      end
+
+      context "when the loop is exhausted" do
+        let(:llm_answer) { create(:answer, :tool, tool: Gitlab::Llm::Chain::Tools::IssueReader::Executor) }
+
+        before do
+          allow(Gitlab::ErrorTracking).to receive(:track_exception)
+          stub_const("#{described_class.name}::MAX_ITERATIONS", 2)
+
+          allow_next_instance_of(Gitlab::Duo::Chat::StepExecutor) do |react_agent|
+            allow(react_agent).to receive(:step).with(step_params)
+              .and_yield(action_event).and_yield(usage_event).and_return([action_event, usage_event])
+          end
+
+          allow_next_instance_of(Gitlab::Llm::Chain::Tools::IssueReader::Executor) do |issue_tool|
+            allow(issue_tool).to receive(:execute).and_return(llm_answer)
+          end
+        end
+
+        it "reports every turn's usage and completes with the error code", :aggregate_failures do
+          answer
+
+          expect(Gitlab::Tracking::AiTracking).to have_received(:track_event)
+            .with('report_duo_chat_token_usage', hash_including(usage: usage)).twice
+          expect(Gitlab::Tracking::AiTracking).to have_received(:track_event).with(
+            'complete_duo_chat_response',
+            hash_including(user: user, project: project, request_id: request_id, error_code: 'A1006')
+          ).once
+        end
+      end
+
+      context "when the question is asked on a group work item" do
+        let_it_be(:group) { create(:group) }
+        let(:resource) { create(:work_item, :epic, namespace: group) }
+
+        before do
+          answer_event = Gitlab::Duo::Chat::AgentEvents::FinalAnswerDelta.new({ "text" => "Answer" })
+
+          allow(Gitlab::Tracking::AiTracking).to receive(:track_event).and_call_original
+          allow(Ai::UsageEvent).to receive(:new).and_call_original
+          allow(stream_response_service_double).to receive(:execute)
+          allow_next_instance_of(Gitlab::Duo::Chat::StepExecutor) do |react_agent|
+            allow(react_agent).to receive(:step)
+              .and_yield(answer_event).and_yield(usage_event).and_return([answer_event, usage_event])
+          end
+        end
+
+        it "writes both events with the group's namespace ID", :aggregate_failures do
+          answer
+
+          expect(Ai::UsageEvent).to have_received(:new)
+            .with(hash_including(event: 'report_duo_chat_token_usage', namespace_id: group.id)).once
+          expect(Ai::UsageEvent).to have_received(:new)
+            .with(hash_including(event: 'complete_duo_chat_response', namespace_id: group.id)).once
+        end
+
+        context "when a tool reads a work item in another group" do
+          before do
+            other_work_item = create(:work_item, :epic, namespace: create(:group))
+
+            allow_next_instance_of(Gitlab::Duo::Chat::StepExecutor) do |react_agent|
+              allow(react_agent).to receive(:step)
+                .and_yield(action_event).and_yield(usage_event).and_return([action_event, usage_event])
+            end
+
+            allow_next_instance_of(Gitlab::Llm::Chain::Tools::IssueReader::Executor) do |issue_tool|
+              allow(issue_tool).to receive(:execute) do
+                context.resource = other_work_item
+                create(:answer, :final, content: 'tool answer')
+              end
+            end
+          end
+
+          it "writes the completion event with the group's namespace ID" do
+            answer
+
+            expect(Ai::UsageEvent).to have_received(:new)
+              .with(hash_including(event: 'complete_duo_chat_response', namespace_id: group.id)).once
+          end
+        end
+      end
+    end
+
     context "when max iteration reached" do
       let(:llm_answer) { create(:answer, :tool, tool: Gitlab::Llm::Chain::Tools::IssueReader::Executor) }
 
@@ -420,6 +649,27 @@ RSpec.describe Gitlab::Duo::Chat::ReactExecutor, feature_category: :duo_chat do
         expect(Gitlab::ErrorTracking).to have_received(:track_exception).with(
           kind_of(described_class::AgentEventError)
         )
+      end
+    end
+
+    context "when the AI Gateway rejects the request body as too large" do
+      let(:error) { Gitlab::AiGateway::RequestTooLargeError.new }
+
+      before do
+        allow(Gitlab::ErrorTracking).to receive(:track_exception)
+
+        allow_next_instance_of(Gitlab::Duo::Chat::StepExecutor) do |react_agent|
+          allow(react_agent).to receive(:step).and_raise(error)
+        end
+      end
+
+      it "returns the prompt length error", :aggregate_failures do
+        expect_sli_error(true)
+        expect(answer.is_final).to be(true)
+        expect(answer.content).to eq("I'm sorry, you've entered too many prompts. Please run " \
+          "/clear or /reset before asking the next question.")
+        expect(answer.error_code).to eq("A1005")
+        expect(Gitlab::ErrorTracking).to have_received(:track_exception).with(error)
       end
     end
 
@@ -882,6 +1132,7 @@ RSpec.describe Gitlab::Duo::Chat::ReactExecutor, feature_category: :duo_chat do
 
       before do
         allow(Gitlab::ErrorTracking).to receive(:track_exception)
+        allow(Gitlab::Llm::Chain::Answer).to receive(:error_answer).and_call_original
 
         allow_next_instance_of(Gitlab::Duo::Chat::StepExecutor) do |react_agent|
           allow(react_agent).to receive(:step).and_raise(error)
@@ -893,6 +1144,32 @@ RSpec.describe Gitlab::Duo::Chat::ReactExecutor, feature_category: :duo_chat do
         expect(answer.content).to include("I'm sorry, I can't generate a response. Please try again.")
         expect(answer.error_code).to include("A1001")
         expect(Gitlab::ErrorTracking).to have_received(:track_exception).with(error)
+        expect(Gitlab::Llm::Chain::Answer).to have_received(:error_answer)
+          .with(a_hash_including(source: "chat_v2", error_code: "A1001"))
+      end
+    end
+
+    context "when the request is refused for want of a cloud connector access token" do
+      let(:message) { 'Set the "Local AI Gateway URL" in your GitLab Duo settings' }
+      let(:error) { ::Gitlab::AiGateway::NoCloudConnectorTokenError.new(message) }
+
+      before do
+        allow(Gitlab::ErrorTracking).to receive(:track_exception)
+        allow(Gitlab::Llm::Chain::Answer).to receive(:error_answer).and_call_original
+
+        allow_next_instance_of(Gitlab::Duo::Chat::StepExecutor) do |react_agent|
+          allow(react_agent).to receive(:step).and_raise(error)
+        end
+      end
+
+      it "returns an error naming what the instance needs" do
+        expect(answer.is_final).to be(true)
+        expect(answer.content).to eq("I'm sorry, but I can't answer on this instance.\n\n#{message}\n\n" \
+          "Please contact your administrator.")
+        expect(answer.error_code).to include("A1001")
+        expect(Gitlab::ErrorTracking).to have_received(:track_exception).with(error)
+        expect(Gitlab::Llm::Chain::Answer).to have_received(:error_answer)
+          .with(a_hash_including(source: "chat_v2", error_code: "A1001"))
       end
     end
 

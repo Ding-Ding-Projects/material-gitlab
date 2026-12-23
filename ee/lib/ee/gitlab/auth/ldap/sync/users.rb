@@ -9,7 +9,7 @@ module EE
             attr_reader :provider, :proxy
 
             def self.execute(proxy)
-              self.new(proxy).update_permissions
+              new(proxy).update_permissions
             end
 
             def initialize(proxy)

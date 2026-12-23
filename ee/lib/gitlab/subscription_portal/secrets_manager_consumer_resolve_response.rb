@@ -7,9 +7,18 @@ module Gitlab
       :blocked_reason,
       :cache_ttl
     )
-      Error = Class.new(StandardError)
+      Error = Class.new(SecretsManagerResponseError)
+      UnavailableError = SecretsManagerResponseError::UnavailableError
 
-      BLOCKED_REASONS = %i[credits_exhausted on_demand_disabled subscription_grace_period_expired].freeze
+      # Reasons the entitlement resolver knows how to map. CDot's vocabulary is
+      # wider and can grow: unknown reasons are carried as-is, never raised on.
+      BLOCKED_REASONS = %i[
+        credits_exhausted
+        on_demand_disabled
+        subscription_grace_period_expired
+        no_billable_source_error
+        usage_not_allowed
+      ].freeze
 
       def initialize(blocked:, blocked_reason: nil, cache_ttl: nil)
         validate_blocked_reason!(blocked, blocked_reason)
@@ -18,13 +27,14 @@ module Gitlab
 
       private
 
+      # Only the shape is validated: a reason on a non-blocked response is a
+      # contract violation, but an unrecognized reason value is not.
       def validate_blocked_reason!(blocked, reason)
         return if reason.nil?
-        return if blocked && BLOCKED_REASONS.include?(reason)
+        return if blocked
 
         raise ArgumentError,
-          "Unknown CDot consumer-resolve blocked_reason: #{reason.inspect} " \
-            "(expected one of #{BLOCKED_REASONS.inspect}, with blocked: true)"
+          "CDot consumer-resolve blocked_reason #{reason.inspect} requires blocked: true"
       end
     end
   end

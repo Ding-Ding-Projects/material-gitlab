@@ -43,7 +43,7 @@ RSpec.describe 'Admin sees unconfirmed user', :enable_admin_mode, feature_catego
         end
 
         expect(page).to have_content('Successfully confirmed')
-        expect(page).not_to have_button('Confirm user')
+        expect(page).to have_no_button('Confirm user')
       end
     end
   end

@@ -17,4 +17,5 @@ export const userTypes = {
   placeholder: 'PLACEHOLDER',
   duo_code_review_bot: 'DUO_CODE_REVIEW_BOT',
   import_user: 'IMPORT_USER',
+  orbit_bot: 'ORBIT_BOT',
 };

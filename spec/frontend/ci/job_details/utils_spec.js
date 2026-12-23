@@ -1,4 +1,9 @@
-import { compactJobLog, filterAnnotations, getLineText } from '~/ci/job_details/utils';
+import {
+  compactJobLog,
+  filterAnnotations,
+  getLineText,
+  getRetryButtonVariant,
+} from '~/ci/job_details/utils';
 import { mockJobLog } from 'jest/ci/jobs_mock_data';
 
 describe('Job utils', () => {
@@ -287,5 +292,20 @@ describe('Job utils', () => {
         '2025-07-22 21:41:21 INF Ignoring old update for Nodegroup created=2025-05-27T22:18:02Z',
       );
     });
+  });
+
+  describe('getRetryButtonVariant', () => {
+    it.each`
+      status       | recoverable  | variant
+      ${'failed'}  | ${false}     | ${'default'}
+      ${'failed'}  | ${true}      | ${'confirm'}
+      ${'success'} | ${undefined} | ${'confirm'}
+      ${null}      | ${undefined} | ${'confirm'}
+    `(
+      'returns $variant for status $status and recoverable $recoverable',
+      ({ status, recoverable, variant }) => {
+        expect(getRetryButtonVariant({ status, recoverable })).toBe(variant);
+      },
+    );
   });
 });

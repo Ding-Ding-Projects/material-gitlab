@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::Conversations::ThreadFinder, :clean_gitlab_redis_shared_state, feature_category: :duo_chat do
+RSpec.describe Ai::Conversations::ThreadFinder, :clean_gitlab_redis_shared_state, feature_category: :chat_engine do
   let_it_be(:user) { create(:user) }
   let_it_be(:another_user) { create(:user) }
 

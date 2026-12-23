@@ -1,7 +1,7 @@
 ---
 stage: Security Risk Management
 group: Security Policies
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: "Tutorial: Set up a pipeline execution policy"
 ---
 
@@ -115,10 +115,10 @@ Next, add a pipeline execution policy to your test project:
      pipeline_config_strategy: inject_policy
      content:
        include:
-       - project: [group]/my-pipeline-execution-policy
+       - project: <group>/my-pipeline-execution-policy
          file: pipeline-config.yml
      skip_ci:
-       - allowed: false
+       allowed: false
    ```
 
 1. Go to the **Overview** tab and select **Merge**. This step creates a new project called `My Pipeline Execution Policy - Security Policy Project`. Security policy projects are used to store security policies so the same policy can be enforced across multiple projects.

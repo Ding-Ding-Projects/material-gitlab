@@ -27,11 +27,6 @@ export default {
       }));
     },
   },
-  i18n: {
-    changelogEntry: s__(
-      'NamespaceLimits|%{date} %{linkStart}%{username}%{linkEnd} changed the limit to %{limit}',
-    ),
-  },
 };
 </script>
 <template>
@@ -41,7 +36,13 @@ export default {
     </p>
     <ul v-if="transformedEntries.length" data-testid="changelog-entries">
       <li v-for="(entry, index) in transformedEntries" :key="index">
-        <gl-sprintf :message="$options.i18n.changelogEntry">
+        <gl-sprintf
+          :message="
+            s__(
+              'NamespaceLimits|%{date} %{linkStart}%{username}%{linkEnd} changed the limit to %{limit}',
+            )
+          "
+        >
           <template #link>
             <gl-link :href="entry.url">{{ entry.username }}</gl-link>
           </template>

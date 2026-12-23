@@ -6,7 +6,7 @@ RSpec.describe Gitlab::HealthChecks::GitalyCheck do
   let(:result_class) { Gitlab::HealthChecks::Result }
 
   describe '#readiness' do
-    subject { described_class.readiness }
+    subject(:readiness) { described_class.readiness }
 
     before do
       expect(Gitlab::GitalyClient::HealthCheckService).to receive(:new).and_return(gitaly_check)
@@ -26,7 +26,7 @@ RSpec.describe Gitlab::HealthChecks::GitalyCheck do
   end
 
   describe '#metrics' do
-    subject { described_class.metrics }
+    subject(:metrics) { described_class.metrics }
 
     let(:server) { double(storage: 'default', read_writeable?: up) }
 
@@ -38,9 +38,9 @@ RSpec.describe Gitlab::HealthChecks::GitalyCheck do
       let(:up) { true }
 
       it 'provides metrics' do
-        expect(subject).to all(have_attributes(labels: { shard: 'default' }))
-        expect(subject).to include(an_object_having_attributes(name: 'gitaly_health_check_success', value: 1))
-        expect(subject).to include(an_object_having_attributes(name: 'gitaly_health_check_latency_seconds', value: be >= 0))
+        expect(metrics).to all(have_attributes(labels: { shard: 'default' }))
+        expect(metrics).to include(an_object_having_attributes(name: 'gitaly_health_check_success', value: 1))
+        expect(metrics).to include(an_object_having_attributes(name: 'gitaly_health_check_latency_seconds', value: be >= 0))
       end
     end
 
@@ -48,8 +48,8 @@ RSpec.describe Gitlab::HealthChecks::GitalyCheck do
       let(:up) { false }
 
       it 'provides metrics' do
-        expect(subject).to include(an_object_having_attributes(name: 'gitaly_health_check_success', value: 0))
-        expect(subject).to include(an_object_having_attributes(name: 'gitaly_health_check_latency_seconds', value: be >= 0))
+        expect(metrics).to include(an_object_having_attributes(name: 'gitaly_health_check_success', value: 0))
+        expect(metrics).to include(an_object_having_attributes(name: 'gitaly_health_check_latency_seconds', value: be >= 0))
       end
     end
   end

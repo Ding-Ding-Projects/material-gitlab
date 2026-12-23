@@ -2,7 +2,9 @@
 
 # Duo Bulk User Assignment
 # 1. Set the `add_on_purchase` variable to point to your AddOnPurchase record
-# add_on_purchase = GitlabSubscriptions::AddOnPurchase.find_by(add_on: GitlabSubscriptions::AddOn.code_suggestions.last)
+# add_on_purchase = GitlabSubscriptions::AddOnPurchase.find_by(
+#   subscription_add_on_uid: GitlabSubscriptions::SystemDefined::AddOn.find_by!(name: "code_suggestions").id
+# )
 # 2. Set the `usernames` variable to point to an array of usernames:
 #    usernames = ["user1", "user2", "user3", "user4", "user5"]
 #    If reading from a CSV file
@@ -35,7 +37,8 @@ module GitlabSubscriptions
       def execute
         return 'AddOn not purchased' unless add_on_purchase
 
-        process_users(usernames)
+        whodunnit = PaperTrail.request.whodunnit.presence || UserAddOnAssignmentVersion::BULK_ASSIGNMENT_AUTHOR
+        PaperTrail.request(whodunnit: whodunnit) { process_users(usernames) }
 
         { successful_assignments: successful_assignments, failed_assignments: failed_assignments }
       end

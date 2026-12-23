@@ -12,9 +12,10 @@ module Cells
       # When Rails has a sparse range and TS has a dense range, list_records may accumulate
       # thousands of records for deletion. Without a per-chunk record cap, a single commit
       # can take too long and exceed the gRPC deadline.
+      # A chunk only exceeds the cap when one source record has more records than the cap.
       MAX_RECORDS_PER_CHUNK = 2000
-      # Estimated per-record protobuf overhead (subject, source, bucket type, varint framing).
-      # The bucket value size is measured separately; this covers the remaining fixed-size fields.
+      # Estimated per-record protobuf overhead (subject, source, claim type, varint framing).
+      # The claim value size is measured separately; this covers the remaining fixed-size fields.
       GRPC_PER_RECORD_OVERHEAD_BYTES = 200
 
       private
@@ -51,45 +52,51 @@ module Cells
         chunks.size
       end
 
-      # Splits create and destroy records into chunks that fit within MAX_GRPC_MESSAGE_BYTES and MAX_RECORDS_PER_CHUNK.
-      # Records are processed in order (creates first, then destroys) and packed greedily:
-      #   chunk_records([c1, c2], [d1]) => [[[c1, c2], [d1]]]          (single chunk)
-      #   chunk_records([big1, big2], []) => [[[big1], []], [[big2], []]] (split)
-      #   chunk_records([1, 2, 3, ..., 1001], []) => [[[1, 2, 3, ..., 1000], []], [[1001], []]] (split by count)
+      # @note Topology Service applies a destroy and a create of the same claim as an update in place only
+      #   within one begin_update call. A source record's records therefore share a chunk, and destroy-only
+      #   source records go first.
       def chunk_records(creates, destroys)
-        tagged = creates.map { |r| [:create, r] } + destroys.map { |r| [:destroy, r] }
         chunks = []
         current = { create: [], destroy: [] }
         current_size = 0
         current_count = 0
 
-        tagged.each do |type, record|
-          record_size = estimate_record_size(record)
+        group_records_by_source(creates, destroys).each do |group|
+          group_size = group.sum { |_, record| estimate_record_size(record) }
 
           if current.values.any?(&:present?) &&
-              (current_size + record_size > MAX_GRPC_MESSAGE_BYTES || current_count >= MAX_RECORDS_PER_CHUNK)
+              (current_size + group_size > MAX_GRPC_MESSAGE_BYTES ||
+                current_count + group.size > MAX_RECORDS_PER_CHUNK)
             chunks << [current[:create], current[:destroy]]
             current = { create: [], destroy: [] }
             current_size = 0
             current_count = 0
           end
 
-          current[type] << record
-          current_size += record_size
-          current_count += 1
+          group.each { |type, record| current[type] << record }
+          current_size += group_size
+          current_count += group.size
         end
 
         chunks << [current[:create], current[:destroy]] if current.values.any?(&:present?)
         chunks
       end
 
-      # Conservative estimate: measures the variable-length bucket value and adds a fixed overhead
-      # for the remaining protobuf fields (subject, source, bucket type, varint framing).
+      def group_records_by_source(creates, destroys)
+        tagged = destroys.map { |r| [:destroy, r] } + creates.map { |r| [:create, r] }
+        groups = tagged.group_by { |_, record| record[:source] }.values
+
+        destroy_only, with_creates = groups.partition { |group| group.all? { |type, _| type == :destroy } }
+        destroy_only + with_creates
+      end
+
+      # Conservative estimate: measures the variable-length claim value and adds a fixed overhead
+      # for the remaining protobuf fields (subject, source, claim type, varint framing).
       # The fixed overhead (GRPC_PER_RECORD_OVERHEAD_BYTES = 200) is intentionally generous to
       # account for variation in other metadata fields without needing full protobuf serialization.
       def estimate_record_size(record)
-        bucket_value_size = record.dig(:bucket, :value).to_s.bytesize
-        bucket_value_size + GRPC_PER_RECORD_OVERHEAD_BYTES
+        claim_value_size = record[:claim]&.values&.first.to_s.bytesize
+        claim_value_size + GRPC_PER_RECORD_OVERHEAD_BYTES
       end
 
       def grpc_deadline

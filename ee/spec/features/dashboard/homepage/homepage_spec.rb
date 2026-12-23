@@ -6,7 +6,6 @@ RSpec.describe 'Dashboard - Home', :js, feature_category: :notifications do
   let_it_be(:user) { create(:user) }
 
   before do
-    stub_feature_flags(personal_homepage: true)
     sign_in user
   end
 
@@ -30,12 +29,12 @@ RSpec.describe 'Dashboard - Home', :js, feature_category: :notifications do
           visit root_path
 
           expect(page).to have_testid('welcome-title-content')
-          expect(page).to have_content("Welcome to GitLab, #{admin_user.first_name}!")
-          expect(page).to have_content('Ready to get started with GitLab?')
+          expect(page).to have_text("Welcome to GitLab, #{admin_user.first_name}!")
+          expect(page).to have_text('Ready to get started with GitLab?')
 
           expect(page).to have_testid('new-project-button')
-          expect(page).to have_content('Create a project')
-          expect(page).to have_content('Configure GitLab')
+          expect(page).to have_text('Create a project')
+          expect(page).to have_text('Configure GitLab')
         end
       end
 
@@ -48,7 +47,7 @@ RSpec.describe 'Dashboard - Home', :js, feature_category: :notifications do
           visit root_path
 
           expect(page).not_to have_testid('welcome-title-content')
-          expect(page).to have_content(admin_user.name)
+          expect(page).to have_text(admin_user.name)
           expect(page).to have_testid('greeting-message')
         end
       end

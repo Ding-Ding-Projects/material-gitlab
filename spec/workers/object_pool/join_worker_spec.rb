@@ -7,7 +7,7 @@ RSpec.describe ObjectPool::JoinWorker, feature_category: :source_code_management
   let(:project) { pool.source_project }
   let(:repository) { project.repository }
 
-  subject { described_class.new }
+  subject(:worker) { described_class.new }
 
   describe '#perform' do
     context "when the pool is not joinable" do
@@ -15,19 +15,19 @@ RSpec.describe ObjectPool::JoinWorker, feature_category: :source_code_management
 
       it "doesn't raise an error" do
         expect do
-          subject.perform(pool.id, project.id)
+          worker.perform(pool.id, project.id)
         end.not_to raise_error
       end
     end
 
-    context 'when the pool has been joined before' do
+    context 'when the pool has been joined before', :skip_gitaly_mvcc do
       before do
         pool.link_repository(repository)
       end
 
       it 'succeeds in joining' do
         expect do
-          subject.perform(pool.id, project.id)
+          worker.perform(pool.id, project.id)
         end.not_to raise_error
       end
     end

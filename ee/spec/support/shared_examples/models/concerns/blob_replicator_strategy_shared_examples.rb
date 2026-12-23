@@ -62,9 +62,11 @@ RSpec.shared_examples 'a blob replicator' do
     with_them do
       before do
         allow(described_class).to receive(:verification_enabled?).and_return(verification_enabled)
-        allow(replicator).to receive(:immutable?).and_return(immutable)
-        allow(replicator).to receive(:primary_checksum).and_return(checksum)
-        allow(replicator).to receive(:checksummable?).and_return(checksummable)
+        allow(replicator).to receive_messages(
+          immutable?: immutable,
+          primary_checksum: checksum,
+          checksummable?: checksummable
+        )
       end
 
       it 'calls verify_async only if needed' do
@@ -102,8 +104,8 @@ RSpec.shared_examples 'a blob replicator' do
         )
       end
 
-      it 'calls #after_verifiable_update' do
-        expect(replicator).to receive(:after_verifiable_update)
+      it 'calls #after_verifiable_update for a created record' do
+        expect(replicator).to receive(:after_verifiable_update).with(created: true)
 
         replicator.geo_handle_after_create
       end
@@ -223,6 +225,8 @@ RSpec.shared_examples 'a blob replicator' do
     let!(:uploader_class) { replicator.carrierwave_uploader.class.to_s }
     let!(:deleted_params) { { model_record_id: model_record_id, uploader_class: uploader_class, blob_path: blob_path } }
     let!(:secondary_blob_path) { File.join(uploader_class.constantize.root, blob_path) }
+
+    it_behaves_like 'a blob replicator that removes its blob using the stored location'
 
     context 'when model_record was deleted from the DB and the replicator only has its ID' do
       before do
@@ -379,6 +383,8 @@ RSpec.shared_examples 'a blob replicator' do
     end
   end
 
+  it_behaves_like 'a blob replicator that records its blob location'
+
   describe '.sync_timeout' do
     it 'returns the blob_download_timeout from current node as a duration' do
       stub_current_geo_node(secondary)
@@ -480,8 +486,7 @@ RSpec.shared_examples 'a blob replicator' do
       context 'when the file does not exist' do
         it 'raises an error with file path details' do
           allow(model_record).to receive(:in_verifiables?).and_return(true)
-          allow(subject).to receive(:resource_exists?).and_return(false)
-          allow(subject).to receive(:blob_path).and_return('/path/to/missing/file.txt')
+          allow(subject).to receive_messages(resource_exists?: false, blob_path: '/path/to/missing/file.txt')
 
           expect { subject.calculate_checksum }.to raise_error(
             Geo::Errors::ReplicableDoesNotExistError,
@@ -509,6 +514,35 @@ RSpec.shared_examples 'a blob replicator' do
 
         expect(subject).not_to receive(:not_checksummable_error)
         expect(subject.calculate_checksum).to eq('abc123')
+      end
+    end
+  end
+
+  describe '#verify' do
+    before do
+      model_record.save! unless model_record.persisted?
+    end
+
+    context 'when the model record is excluded from verification' do
+      it 'marks verification as disabled instead of failed' do
+        allow(subject).to receive(:resource_exists?).and_return(true)
+        allow(model_record).to receive(:in_verifiables?).and_return(false)
+
+        subject.verify
+
+        expect(model_record.reload.verification_disabled?).to be_truthy
+        expect(model_record.verification_failure).to include('excluded from verification')
+      end
+    end
+
+    context 'when the file does not exist' do
+      it 'marks verification as failed' do
+        allow(model_record).to receive(:in_verifiables?).and_return(true)
+        allow(subject).to receive_messages(resource_exists?: false, blob_path: '/path/to/missing/file.txt')
+
+        subject.verify
+
+        expect(model_record.reload.verification_failed?).to be_truthy
       end
     end
   end
@@ -567,8 +601,44 @@ RSpec.shared_examples 'a blob replicator' do
     end
   end
 
+  describe '#resource_exists_strictly?' do
+    let(:file) { instance_double(CarrierWave::SanitizedFile, exists?: true) }
+    let(:uploader) { instance_double(CarrierWave::Uploader::Base, file: file) }
+
+    subject { replicator.resource_exists_strictly? }
+
+    before do
+      allow(replicator).to receive(:carrierwave_uploader).and_return(uploader)
+    end
+
+    it { is_expected.to be_truthy }
+
+    context 'when the file does not exist' do
+      let(:file) { instance_double(CarrierWave::SanitizedFile, exists?: false) }
+
+      it { is_expected.to be_falsey }
+    end
+
+    context 'when the file is nil' do
+      let(:file) { nil }
+
+      it { is_expected.to be_falsey }
+    end
+
+    context 'when object storage returns 403 Forbidden' do
+      before do
+        allow(file).to receive(:exists?).and_raise(Excon::Error::Forbidden, 'Expected(200) <=> Actual(403 Forbidden)')
+      end
+
+      it 'raises instead of reporting the file as missing' do
+        expect { subject }.to raise_error(Excon::Error::Forbidden)
+      end
+    end
+  end
+
   describe '.bulk_create_delete_events_async' do
-    let(:uploads) { create_list(:upload, 2) }
+    # Each upload gets its own project, so every upload also adds the project's creation event.
+    let(:uploads) { Array.new(2) { create(:upload, model: create(:project)) } }
     let(:upload_deleted_details) { uploads.map { |upload| upload.replicator.deleted_params } }
     let(:inherited_replicator_class) { described_class }
 
@@ -589,6 +659,18 @@ RSpec.shared_examples 'a blob replicator' do
       expect do
         inherited_replicator_class.bulk_create_delete_events_async([{}])
       end.to raise_error(RuntimeError, /model_record_id can not be nil/)
+    end
+
+    context 'when Geo is not enabled' do
+      before do
+        allow(::Gitlab::Geo).to receive(:enabled?).and_return(false)
+      end
+
+      it 'does not enqueue Geo::BatchEventCreateWorker' do
+        expect(Geo::BatchEventCreateWorker).not_to receive(:perform_async)
+
+        inherited_replicator_class.bulk_create_delete_events_async([{ model_record_id: non_existing_record_id }])
+      end
     end
   end
 end

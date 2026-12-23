@@ -9,12 +9,14 @@ module EE
         prepended do
           field :approval_rules,
             type: ::Types::BranchRules::ApprovalProjectRuleType.connection_type,
+            authorize: :update_merge_request_setting,
             method: :approval_project_rules,
             null: true,
             description: 'Merge request approval rules configured for the branch rule.'
 
           field :external_status_checks,
             type: ::Types::BranchRules::ExternalStatusCheckType.connection_type,
+            authorize: :read_external_status_check,
             null: true,
             description: 'External status checks configured for the branch rule.'
 

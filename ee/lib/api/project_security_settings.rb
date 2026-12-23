@@ -15,7 +15,7 @@ module API
     feature_category :secret_detection
 
     params do
-      requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the project'
+      requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.'
     end
 
     resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
@@ -23,11 +23,18 @@ module API
         desc 'List all project security settings' do
           detail 'Lists all security settings for the project. You must have the Security Manager, ' \
             'Developer, Maintainer, or Owner role for the project.'
+          success code: 200
           tags %w[projects]
+          failure [
+            { code: 401, message: 'Unauthorized' },
+            { code: 403, message: 'Forbidden' },
+            { code: 404, message: 'Not found' }
+          ]
         end
+        route_setting :tier, :ultimate
         route_setting :authorization, permissions: :read_security_setting, boundary_type: :project
         get do
-          unauthorized! unless can?(current_user, :read_security_settings, user_project)
+          unauthorized! unless Ability.allowed?(current_user, :read_security_settings, user_project)
 
           present user_project&.security_setting
         end
@@ -35,22 +42,31 @@ module API
         desc 'Update project security settings' do
           detail 'Updates project security settings for a specified project. You ' \
             'must have the Maintainer or Owner role for the project.'
+          success code: 200
           tags %w[projects]
+          failure [
+            { code: 400, message: 'Bad request' },
+            { code: 401, message: 'Unauthorized' },
+            { code: 403, message: 'Forbidden' },
+            { code: 404, message: 'Not found' }
+          ]
         end
         params do
-          optional :secret_push_protection_enabled, type: Boolean, desc: 'Enable/disable secret push protection'
-          optional :pre_receive_secret_detection_enabled, type: Boolean, desc: 'Enable/disable secret push protection'
+          optional :secret_push_protection_enabled, type: Boolean, desc: 'If `true`, enables secret push protection ' \
+                                                                     'for the project.'
+          optional :pre_receive_secret_detection_enabled, type: Boolean,
+            desc: 'If `true`, enables secret push protection for the project. ' \
+              '[Deprecated](https://gitlab.com/gitlab-org/gitlab/-/issues/514413) in GitLab 17.9. ' \
+              'Use `secret_push_protection_enabled` instead.'
           optional :fast_dependency_paths_enabled, type: Boolean,
-            desc: 'Enable fast mode for dependency path graph builds. ' \
-              'When enabled, records one path per dependency instead of all possible paths, ' \
-              'reducing memory and processing time for large dependency graphs. ' \
-              'Requires the dependency_paths feature flag to be enabled.'
+            desc: 'Deprecated. Has no effect; dependency graph builds always record direct edges only.'
           at_least_one_of :secret_push_protection_enabled, :pre_receive_secret_detection_enabled,
             :fast_dependency_paths_enabled
         end
+        route_setting :tier, :ultimate
         route_setting :authorization, permissions: :update_security_setting, boundary_type: :project
         put do
-          unauthorized! unless can?(current_user, :update_security_setting, user_project)
+          unauthorized! unless Ability.allowed?(current_user, :update_security_setting, user_project)
           forbidden! if user_project&.self_or_ancestors_archived?
 
           security_setting = user_project&.security_setting
@@ -67,6 +83,15 @@ module API
             if Gitlab::CurrentSettings.current_application_settings.secret_push_protection_enforced && !enabled
               forbidden!('Secret push protection is enforced for all projects in the instance')
             end
+
+            verdict = ::Govern::PolicyEngine::SettingsChangeGate
+              .for_project(project: user_project, actor: current_user,
+                params: { secret_push_protection_enabled: enabled ||
+                  ::Govern::PolicyEngine::ProjectSettingsContext.secret_push_profile_attached?(user_project) })
+              .execute
+
+            bad_request!(verdict.refusal_message) if verdict.refused?
+            bad_request!(::Govern::PolicyEngine::SettingsChangeGate.undecided_message) if verdict.undecided?
 
             audit_context = {
               name: 'project_security_setting_updated',

@@ -18,12 +18,14 @@ module Mutations
         def resolve(id:)
           schedule = authorized_find!(id: id)
 
-          job_id = ::Ci::PipelineSchedules::PlayService
+          response = ::Ci::PipelineSchedules::PlayService
             .new(schedule.project, current_user)
             .execute(schedule)
 
-          if job_id
+          if response.success?
             { pipeline_schedule: schedule, errors: [] }
+          elsif response.reason == :rate_limited
+            { pipeline_schedule: nil, errors: [response.message] }
           else
             { pipeline_schedule: nil, errors: ['Unable to schedule a pipeline to run immediately.'] }
           end

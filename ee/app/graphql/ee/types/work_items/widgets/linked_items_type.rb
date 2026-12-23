@@ -6,7 +6,6 @@ module EE
       module Widgets
         module LinkedItemsType
           extend ActiveSupport::Concern
-          include ::Gitlab::Utils::StrongMemoize
 
           prepended do
             field :blocked, GraphQL::Types::Boolean, null: true,

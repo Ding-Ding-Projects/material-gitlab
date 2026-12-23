@@ -1,6 +1,5 @@
 <script>
 import { GlLink, GlButton, GlFormGroup } from '@gitlab/ui';
-import { __, s__ } from '~/locale';
 import { helpPagePath } from '~/helpers/help_page_helper';
 import CrudComponent from '~/vue_shared/components/crud_component.vue';
 import Container from '../rules/rules.vue';
@@ -10,15 +9,6 @@ import PolicyDetails from './policy_details.vue';
 
 export default {
   name: 'ScanResultPolicies',
-  i18n: {
-    securityApprovals: s__('SecurityOrchestration|Security Approvals'),
-    description: s__(
-      'SecurityOrchestration|Create security policies to enforce security and compliance controls that help keep your project secure.',
-    ),
-    learnMore: __('Learn more'),
-    noPolicies: s__("SecurityOrchestration|You don't have any security policies yet"),
-    createPolicy: s__('SecurityOrchestration|Create security policy'),
-  },
   components: {
     Container,
     CrudComponent,
@@ -42,7 +32,7 @@ export default {
   },
   computed: {
     parsedPolicies() {
-      return parsePolicies(this.securityPolicies, this.fullPath);
+      return parsePolicies(this.securityPolicies, this.fullPath).filter((policy) => policy.enabled);
     },
     policies() {
       return this.parsedPolicies.map((policy) => ({
@@ -73,16 +63,24 @@ export default {
 
 <template>
   <gl-form-group data-testid="security-policies-approvals">
-    <crud-component :title="$options.i18n.securityApprovals" icon="shield" :count="policies.length">
+    <crud-component
+      :title="s__('SecurityOrchestration|Security Approvals')"
+      icon="shield"
+      :count="policies.length"
+    >
       <template #description>
-        {{ $options.i18n.description }}
+        {{
+          s__(
+            'SecurityOrchestration|Create security policies to enforce security and compliance controls that help keep your project secure.',
+          )
+        }}
         <gl-link :href="$options.scanResultPolicyHelpPagePath" target="_blank" class="gl-text-sm"
-          >{{ $options.i18n.learnMore }}.</gl-link
+          >{{ __('Learn more') }}.</gl-link
         >
       </template>
       <template #actions>
         <gl-button category="secondary" size="small" :href="newPolicyPath">
-          {{ $options.i18n.createPolicy }}
+          {{ s__('SecurityOrchestration|Create security policy') }}
         </gl-button>
       </template>
 
@@ -98,7 +96,7 @@ export default {
         <template #tbody>
           <tr v-if="!hasPolicies">
             <td colspan="4" class="gl-p-5 gl-text-center gl-text-subtle">
-              {{ $options.i18n.noPolicies }}.
+              {{ s__("SecurityOrchestration|You don't have any security policies yet") }}.
             </td>
           </tr>
           <template v-for="(policy, index) in policies" v-else>

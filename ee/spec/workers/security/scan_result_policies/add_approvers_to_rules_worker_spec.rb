@@ -27,7 +27,8 @@ RSpec.describe Security::ScanResultPolicies::AddApproversToRulesWorker, feature_
     it 'calls Security::ScanResultPolicies::AddApproversToRulesService' do
       expect_next_instance_of(
         Security::ScanResultPolicies::AddApproversToRulesService,
-        project: project
+        project: project, configurations_by_id: an_instance_of(Hash),
+        batch: an_instance_of(Security::ScanResultPolicies::AddApproversBatch)
       ) do |service|
         expect(service).to receive(:execute).with([user.id])
       end
@@ -47,14 +48,16 @@ RSpec.describe Security::ScanResultPolicies::AddApproversToRulesWorker, feature_
         it 'calls Security::ScanResultPolicies::AddApproversToRulesService for all projects' do
           expect_next_instance_of(
             Security::ScanResultPolicies::AddApproversToRulesService,
-            project: project
+            project: project, configurations_by_id: an_instance_of(Hash),
+            batch: an_instance_of(Security::ScanResultPolicies::AddApproversBatch)
           ) do |service|
             expect(service).to receive(:execute).with([user.id])
           end
 
           expect_next_instance_of(
             Security::ScanResultPolicies::AddApproversToRulesService,
-            project: another_project
+            project: another_project, configurations_by_id: an_instance_of(Hash),
+            batch: an_instance_of(Security::ScanResultPolicies::AddApproversBatch)
           ) do |service|
             expect(service).to receive(:execute).with([user.id])
           end
@@ -67,7 +70,8 @@ RSpec.describe Security::ScanResultPolicies::AddApproversToRulesWorker, feature_
         it 'calls Security::ScanResultPolicies::AddApproversToRulesService for project with scan_result_policy_reads' do
           expect_next_instance_of(
             Security::ScanResultPolicies::AddApproversToRulesService,
-            project: project
+            project: project, configurations_by_id: an_instance_of(Hash),
+            batch: an_instance_of(Security::ScanResultPolicies::AddApproversBatch)
           ) do |service|
             expect(service).to receive(:execute).with([user.id])
           end
@@ -105,6 +109,169 @@ RSpec.describe Security::ScanResultPolicies::AddApproversToRulesWorker, feature_
       expect(Security::ScanResultPolicies::AddApproversToRulesService).not_to receive(:new)
 
       expect { consume_event(subscriber: described_class, event: authorizations_event) }.not_to raise_exception
+    end
+  end
+
+  context 'with multiple projects sharing a policy configuration' do
+    let_it_be(:group) { create(:group, :with_security_orchestration_policy_configuration) }
+    let_it_be(:configuration) { group.security_orchestration_policy_configuration }
+    let_it_be(:projects) { create_list(:project, 4, group: group) }
+    let_it_be(:framework) { create(:compliance_framework, namespace: group) }
+    let_it_be(:project_rules) do
+      projects.map do |project|
+        project.add_developer(user)
+        create(:compliance_framework_project_setting, project: project, compliance_management_framework: framework)
+        create(:scan_result_policy_read, project: project, security_orchestration_policy_configuration: configuration)
+        create(:approval_project_rule, project: project, security_orchestration_policy_configuration: configuration,
+          orchestration_policy_idx: 0)
+      end
+    end
+
+    let(:project_ids) { projects.map(&:id) }
+    let(:policies_yaml) do
+      build(:orchestration_policy_yaml, approval_policy: [
+        build(:approval_policy, policy_scope: { compliance_frameworks: [{ id: framework.id }] }, actions: [
+          { type: 'require_approval', approvals_required: 1, user_approvers_ids: [user.id] }
+        ])
+      ])
+    end
+
+    before do
+      allow_next_instance_of(Repository) do |repository|
+        allow(repository).to receive(:blob_data_at).and_return(policies_yaml)
+      end
+    end
+
+    it 'adds the user to the rules of every project' do
+      described_class.new.handle_event(authorizations_event)
+
+      expect(project_rules.map { |rule| rule.reload.users }).to all(contain_exactly(user))
+    end
+
+    it 'loads group and configuration state once for the batch', :aggregate_failures do
+      recorder = ActiveRecord::QueryRecorder.new { described_class.new.handle_event(authorizations_event) }
+
+      tables = %w[organizations security_policy_settings namespace_settings project_compliance_framework_settings]
+
+      tables.each do |table|
+        # Rails 8.2 uniqueness validations select the id of a conflicting record, which is not a load
+        loads = recorder.log.count do |sql|
+          sql.start_with?(%(SELECT "#{table}".)) && !sql.start_with?(%(SELECT "#{table}"."id" FROM))
+        end
+
+        expect(loads).to eq(1), table
+      end
+    end
+
+    it 'validates the shared configuration once per batch' do
+      expect(Security::OrchestrationPolicyConfiguration::POLICY_SCHEMA).to receive(:valid?).once.and_call_original
+
+      described_class.new.handle_event(authorizations_event)
+    end
+
+    context 'when the shared configuration is invalid' do
+      let(:policies_yaml) { 'approval_policy: invalid' }
+
+      it 'validates it once per batch and adds no approvers' do
+        expect(Security::OrchestrationPolicyConfiguration::POLICY_SCHEMA).to receive(:valid?).once.and_call_original
+
+        described_class.new.handle_event(authorizations_event)
+
+        expect(project_rules.map { |rule| rule.reload.users }).to all(be_empty)
+      end
+    end
+
+    it 'runs only the insert per additional project' do
+      handle = ->(ids) do
+        data = { project_ids: ids, user_ids: user_ids }
+        event = ProjectAuthorizations::AuthorizationsAddedEvent.new(data: data)
+        ActiveRecord::QueryRecorder.new { described_class.new.handle_event(event) }
+      end
+
+      two_projects = handle.call(project_ids.first(2))
+      four_projects = handle.call(project_ids)
+
+      expect((four_projects.count - two_projects.count) / 2).to be <= 1
+    end
+
+    it 'looks up configurations, members and approval rules once per batch', :aggregate_failures do
+      recorder = ActiveRecord::QueryRecorder.new { described_class.new.handle_event(authorizations_event) }
+
+      %w[security_orchestration_policy_configurations project_authorizations approval_project_rules
+        approval_merge_request_rules].each do |table|
+        selects = recorder.log.count { |sql| sql.start_with?('SELECT') && sql.include?(%(FROM "#{table}")) }
+
+        expect(selects).to eq(1), table
+      end
+    end
+
+    context 'when add_approvers_batch_lookups is disabled' do
+      before do
+        stub_feature_flags(add_approvers_batch_lookups: false)
+      end
+
+      it 'adds the user to the rules of every project without a batch' do
+        expect(Security::ScanResultPolicies::AddApproversBatch).not_to receive(:new)
+
+        described_class.new.handle_event(authorizations_event)
+
+        expect(project_rules.map { |rule| rule.reload.users }).to all(contain_exactly(user))
+      end
+
+      it 'looks up the members per project' do
+        recorder = ActiveRecord::QueryRecorder.new { described_class.new.handle_event(authorizations_event) }
+
+        selects = recorder.log.count do |sql|
+          sql.start_with?('SELECT') && sql.include?('JOIN "project_authorizations"')
+        end
+
+        expect(selects).to eq(projects.size)
+      end
+    end
+
+    context 'with projects under different group chains' do
+      let_it_be(:other_group) { create(:group, :with_security_orchestration_policy_configuration) }
+      let_it_be(:other_configuration) { other_group.security_orchestration_policy_configuration }
+      let_it_be(:subgroup) { create(:group, parent: group) }
+      let_it_be(:subgroup_project) { create(:project, group: subgroup) }
+      let_it_be(:other_project) { create(:project, group: other_group) }
+      let_it_be(:other_project_rule) do
+        other_project.add_developer(user)
+        create(:compliance_framework_project_setting, project: other_project,
+          compliance_management_framework: create(:compliance_framework, namespace: other_group))
+        create(:scan_result_policy_read, project: other_project,
+          security_orchestration_policy_configuration: other_configuration)
+        create(:approval_project_rule, project: other_project,
+          security_orchestration_policy_configuration: other_configuration, orchestration_policy_idx: 0)
+      end
+
+      let_it_be(:subgroup_project_rule) do
+        subgroup_project.add_developer(user)
+        create(:compliance_framework_project_setting, project: subgroup_project,
+          compliance_management_framework: framework)
+        create(:scan_result_policy_read, project: subgroup_project,
+          security_orchestration_policy_configuration: configuration)
+        create(:approval_project_rule, project: subgroup_project,
+          security_orchestration_policy_configuration: configuration, orchestration_policy_idx: 0)
+      end
+
+      let(:project_ids) { [projects.first.id, subgroup_project.id, other_project.id] }
+      let(:policies_yaml) do
+        build(:orchestration_policy_yaml, approval_policy: [
+          build(:approval_policy, actions: [
+            { type: 'require_approval', approvals_required: 1, user_approvers_ids: [user.id] }
+          ])
+        ])
+      end
+
+      it 'adds the user to the rules of each project from its own chain only' do
+        described_class.new.handle_event(authorizations_event)
+
+        expect(project_rules.first.reload.users).to contain_exactly(user)
+        expect(subgroup_project_rule.reload.users).to contain_exactly(user)
+        expect(other_project_rule.reload.users).to contain_exactly(user)
+        expect(project_rules.last.reload.users).to be_empty
+      end
     end
   end
 

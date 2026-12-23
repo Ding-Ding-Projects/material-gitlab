@@ -1,0 +1,14 @@
+---
+# Hidden until update_package stops granting update_package_cleanup_policy, in a
+# later release that also adds this permission to the scopes that hold
+# update_package. Defining it a release earlier lets the code that is still
+# serving during that deploy validate and copy the scopes the migration changes.
+name: update_package_cleanup_policy
+deprecated: true
+description: Grants the ability to update package cleanup policies
+boundaries:
+  - project
+available_for:
+  - granular_access_token
+permissions:
+  - update_package_cleanup_policy

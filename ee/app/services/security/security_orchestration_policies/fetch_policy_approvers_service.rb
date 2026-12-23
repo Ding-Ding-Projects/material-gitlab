@@ -21,10 +21,12 @@ approvers: [] })
         end
 
         approvers = actions.map do |action|
+          approver_groups = group_approvers(action)
+
           {
             users: user_approvers(action),
-            groups: group_approvers(action)[:visible],
-            all_groups: group_approvers(action)[:all],
+            groups: approver_groups[:visible],
+            all_groups: approver_groups[:all],
             roles: role_approvers(action),
             custom_roles: custom_roles(action)
           }
@@ -96,7 +98,10 @@ approvers: [] })
         if gitlab_com_subscription?
           container.root_ancestor.member_roles.id_in(custom_role_ids)
         else
-          MemberRole.for_instance.id_in(custom_role_ids)
+          # member_roles shards by namespace_id or organization_id; for_instance rows (no
+          # namespace) are exactly the org-sharded ones, so they must be scoped explicitly.
+          roles = MemberRole.for_instance.id_in(custom_role_ids)
+          container ? roles.in_organization(container.organization_id) : roles
         end
       end
 

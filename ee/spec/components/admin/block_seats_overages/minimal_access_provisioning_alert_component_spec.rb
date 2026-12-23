@@ -50,20 +50,11 @@ RSpec.describe Admin::BlockSeatsOverages::MinimalAccessProvisioningAlertComponen
 
   describe '#render?' do
     shared_examples 'does not render the alert' do
-      it { is_expected.not_to have_css('#js-minimal-access-provisioning-alert') }
+      it { is_expected.to have_no_css('#js-minimal-access-provisioning-alert') }
     end
 
     context 'when on saas', :saas do
       before do
-        populate_today_with(1, 2, 3)
-      end
-
-      it_behaves_like 'does not render the alert'
-    end
-
-    context 'when bso_minimal_access_fallback feature flag is disabled' do
-      before do
-        stub_feature_flags(bso_minimal_access_fallback: false)
         populate_today_with(1, 2, 3)
       end
 

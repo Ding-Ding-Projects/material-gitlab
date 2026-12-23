@@ -21,9 +21,9 @@ RSpec.describe GitlabSubscriptions::CurrentActivePlansForUserFinder, feature_cat
         end
       end
 
-      let_it_be(:free_plan) { create(:free_plan) }
-      let_it_be(:premium_plan) { create(:premium_plan) }
-      let_it_be(:ultimate_plan) { create(:ultimate_plan) }
+      let_it_be(:free_plan) { ::GitlabSubscriptions::SystemDefined::Plan.find_by(name: 'free') }
+      let_it_be(:premium_plan) { ::GitlabSubscriptions::SystemDefined::Plan.find_by(name: 'premium') }
+      let_it_be(:ultimate_plan) { ::GitlabSubscriptions::SystemDefined::Plan.find_by(name: 'ultimate') }
       let_it_be(:ultimate_trial_plan) { create(:ultimate_trial_plan) }
 
       before_all do
@@ -56,6 +56,14 @@ RSpec.describe GitlabSubscriptions::CurrentActivePlansForUserFinder, feature_cat
         end
 
         it { is_expected.to match_array([free_plan]) }
+
+        it 'looks up each plan uid once' do
+          allow(::GitlabSubscriptions::SystemDefined::Plan).to receive(:where).and_call_original
+
+          execute
+
+          expect(::GitlabSubscriptions::SystemDefined::Plan).to have_received(:where).with(id: [free_plan.id])
+        end
       end
 
       context 'when user is in groups for each current plan' do

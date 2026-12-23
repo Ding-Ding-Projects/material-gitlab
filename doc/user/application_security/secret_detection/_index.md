@@ -1,7 +1,7 @@
 ---
-stage: Application Security Testing
+stage: Security Factory
 group: Secret Detection
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Secret detection
 description: Detection, prevention, monitoring, storage, revocation, and reporting.
 ---
@@ -57,7 +57,8 @@ analyzes secret detection findings to identify likely false positives. This help
 security team focus on genuine secrets and reduces time spent on manual triage.
 
 For Ultimate tier customers with a GitLab Duo add-on, false positive detection runs automatically
-after each security scan and provides confidence scores with explanations for each assessment.
+on new vulnerabilities that meet the severity threshold after a security scan. It provides confidence scores with
+explanations for each assessment.
 
 ## Related topics
 

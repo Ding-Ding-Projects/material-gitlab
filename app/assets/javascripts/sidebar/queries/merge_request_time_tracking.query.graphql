@@ -1,4 +1,5 @@
 #import "~/graphql_shared/fragments/merge_request_time_tracking.fragment.graphql"
+# @feature_category: team_planning
 
 query mergeRequestTimeTracking($fullPath: ID!, $iid: String!) {
   namespace: project(fullPath: $fullPath) {

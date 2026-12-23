@@ -4,7 +4,7 @@ import { setHTMLFixture, resetHTMLFixture } from 'helpers/fixtures';
 import IssuableForm from 'ee/issuable/issuable_form';
 import IssuableFormCE from '~/issuable/issuable_form';
 
-import { getSaveableFormChildren } from '../../../../spec/frontend/issuable/helpers';
+import { getSaveableFormChildren } from 'jest/issuable/helpers';
 
 jest.mock('~/autosave');
 
@@ -37,19 +37,24 @@ describe('IssuableForm', () => {
       expect(initAutosaveCE).toHaveBeenCalledTimes(1);
     });
 
-    it('creates weight autosave when weight input exist', () => {
-      $form.append('<input name="[weight]" />');
-      const $weight = $form.find('input[name*="[weight]"]');
-      createIssuable($form);
+    describe('when weight input exist', () => {
+      beforeEach(() => {
+        $form.append('<input name="[weight]" />');
+      });
 
-      const children = getSaveableFormChildren($form[0]);
+      it('creates weight autosave', () => {
+        const $weight = $form.find('input[name*="[weight]"]');
+        createIssuable($form);
 
-      expect(Autosave).toHaveBeenCalledTimes(children.length);
-      expect(Autosave).toHaveBeenLastCalledWith(
-        $weight.get(0),
-        ['/', '', 'weight'],
-        'autosave///=weight',
-      );
+        const children = getSaveableFormChildren($form[0]);
+
+        expect(Autosave).toHaveBeenCalledTimes(children.length);
+        expect(Autosave).toHaveBeenLastCalledWith(
+          $weight.get(0),
+          ['/', '', 'weight'],
+          'autosave///=weight',
+        );
+      });
     });
   });
 
@@ -61,12 +66,17 @@ describe('IssuableForm', () => {
       expect(resetAutosaveCE).toHaveBeenCalledTimes(1);
     });
 
-    it('calls reset on weight when weight input exist', () => {
-      $form.append('<input name="[weight]" />');
-      const instance = createIssuable($form);
-      instance.resetAutosave();
+    describe('when weight input exist', () => {
+      beforeEach(() => {
+        $form.append('<input name="[weight]" />');
+      });
 
-      expect(instance.autosaves.get('weight').reset).toHaveBeenCalledTimes(1);
+      it('calls reset on weight', () => {
+        const instance = createIssuable($form);
+        instance.resetAutosave();
+
+        expect(instance.autosaves.get('weight').reset).toHaveBeenCalledTimes(1);
+      });
     });
   });
 });

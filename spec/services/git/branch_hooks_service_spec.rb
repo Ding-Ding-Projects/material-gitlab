@@ -6,7 +6,8 @@ RSpec.describe Git::BranchHooksService, :clean_gitlab_redis_shared_state, featur
   include RepoHelpers
   include ProjectForksHelper
 
-  let(:project) { create(:project, :repository) }
+  let_it_be(:namespace) { create(:namespace) }
+  let(:project) { create(:project, :repository, namespace: namespace) }
   let(:user) { project.creator }
 
   let(:branch) { project.default_branch }
@@ -37,7 +38,7 @@ RSpec.describe Git::BranchHooksService, :clean_gitlab_redis_shared_state, featur
     end
 
     context "with repository data" do
-      subject { push_data[:repository] }
+      subject(:repository_data) { push_data[:repository] }
 
       it 'has expected attributes' do
         is_expected.to match a_hash_including(
@@ -50,20 +51,18 @@ RSpec.describe Git::BranchHooksService, :clean_gitlab_redis_shared_state, featur
     end
 
     context "with commits" do
-      subject { push_data[:commits] }
+      subject(:commits_data) { push_data[:commits] }
 
-      it { is_expected.to be_an(Array) }
-
-      it 'has 1 element' do
-        expect(subject.size).to eq(1)
+      it 'is an array with 1 element', :aggregate_failures do
+        is_expected.to be_an(Array)
+        expect(commits_data.size).to eq(1)
       end
 
-      context "the commit" do
-        subject { push_data[:commits].first }
+      context "for the commit" do
+        subject(:commit_data) { push_data[:commits].first }
 
-        it { expect(subject[:timestamp].in_time_zone).to eq(commit.date.in_time_zone) }
-
-        it 'includes expected commit data' do
+        it 'includes expected commit data', :aggregate_failures do
+          expect(commit_data[:timestamp].in_time_zone).to eq(commit.date.in_time_zone)
           is_expected.to match a_hash_including(
             id: commit.id,
             message: commit.safe_message,
@@ -79,7 +78,7 @@ RSpec.describe Git::BranchHooksService, :clean_gitlab_redis_shared_state, featur
         end
 
         context "with a author" do
-          subject { push_data[:commits].first[:author] }
+          subject(:author_data) { push_data[:commits].first[:author] }
 
           it 'includes expected author data' do
             is_expected.to match a_hash_including(
@@ -98,6 +97,8 @@ RSpec.describe Git::BranchHooksService, :clean_gitlab_redis_shared_state, featur
     subject(:execute_service) { service.execute }
 
     context "with an existing branch" do
+      let_it_be(:commit_author) { create(:user, email: sample_commit.author_email) }
+
       it 'generates a push event with one commit' do
         execute_service
 
@@ -114,15 +115,13 @@ RSpec.describe Git::BranchHooksService, :clean_gitlab_redis_shared_state, featur
 
       context 'with changing CI config' do
         before do
-          allow_next_instance_of(Gitlab::Git::Diff) do |diff|
+          allow_next_instance_of(Gitlab::Git::ChangedPath) do |diff|
             allow(diff).to receive(:new_path).and_return('.gitlab-ci.yml')
           end
         end
 
-        let!(:commit_author) { create(:user, email: sample_commit.author_email) }
-
         it 'tracks the event' do
-          expect { subject }
+          expect { execute_service }
           .to trigger_internal_events('commit_change_to_ciconfigfile')
           .with(category: 'Git::BranchHooksService', user: commit_author, project: project,
             additional_properties: { author_source: 'human' })
@@ -132,20 +131,25 @@ RSpec.describe Git::BranchHooksService, :clean_gitlab_redis_shared_state, featur
             'redis_hll_counters.pipeline_authoring.pipeline_authoring_total_unique_counts_weekly',
             'redis_hll_counters.pipeline_authoring.pipeline_authoring_total_unique_counts_monthly'
           )
+          .and not_change { Ci::ProjectMetric.count }
         end
 
-        context 'when the commit has a Duo-Workflow-Definition trailer' do
+        context 'when the commit has a Duo-Workflow-Definition trailer', :aggregate_failures do
           before do
             allow_next_instance_of(Commit) do |commit|
               allow(commit).to receive(:trailers).and_return({ 'Duo-Workflow-Definition' => 'ci_expert_agent/v1' })
             end
           end
 
-          it 'tracks the event with the trailer value as author_source' do
-            expect { subject }
+          it 'tracks the event and persists ci_config_generated_by on the project metric' do
+            expect { execute_service }
               .to trigger_internal_events('commit_change_to_ciconfigfile')
               .with(category: 'Git::BranchHooksService', user: commit_author, project: project,
                 additional_properties: { author_source: 'ci_expert_agent/v1' })
+              .and change { Ci::ProjectMetric.where(project_id: project.id).count }.by(1)
+
+            expect(Ci::ProjectMetric.find_by(project_id: project.id).ci_config_generated_by)
+              .to eq('ci_expert_agent/v1')
           end
         end
 
@@ -157,7 +161,7 @@ RSpec.describe Git::BranchHooksService, :clean_gitlab_redis_shared_state, featur
           end
 
           it 'tracks the event with the trailer value as author_source' do
-            expect { subject }
+            expect { execute_service }
               .to trigger_internal_events('commit_change_to_ciconfigfile')
               .with(category: 'Git::BranchHooksService', user: commit_author, project: project,
                 additional_properties: { author_source: 'ci_expert_agent/v2' })
@@ -172,7 +176,7 @@ RSpec.describe Git::BranchHooksService, :clean_gitlab_redis_shared_state, featur
           end
 
           it 'tracks the event with the trailer value as author_source' do
-            expect { subject }
+            expect { execute_service }
               .to trigger_internal_events('commit_change_to_ciconfigfile')
               .with(category: 'Git::BranchHooksService', user: commit_author, project: project,
                 additional_properties: { author_source: 'security_agent/v1' })
@@ -187,7 +191,7 @@ RSpec.describe Git::BranchHooksService, :clean_gitlab_redis_shared_state, featur
           end
 
           it 'tracks the event with human as author_source' do
-            expect { subject }
+            expect { execute_service }
               .to trigger_internal_events('commit_change_to_ciconfigfile')
               .with(category: 'Git::BranchHooksService', user: commit_author, project: project,
                 additional_properties: { author_source: 'human' })
@@ -198,7 +202,7 @@ RSpec.describe Git::BranchHooksService, :clean_gitlab_redis_shared_state, featur
           let(:branch) { 'feature' }
 
           it 'does not track the event' do
-            expect { subject }
+            expect { execute_service }
             .not_to trigger_internal_events('commit_change_to_ciconfigfile')
           end
         end
@@ -209,62 +213,42 @@ RSpec.describe Git::BranchHooksService, :clean_gitlab_redis_shared_state, featur
           end
 
           it 'does not track the event' do
-            expect { subject }
+            expect { execute_service }
             .not_to trigger_internal_events('commit_change_to_ciconfigfile')
-          end
-        end
-
-        context 'when the commit has a known AI agent trailer' do
-          before do
-            allow_next_instance_of(Commit) do |commit|
-              allow(commit).to receive(:trailers).and_return({ 'Duo-Workflow-Definition' => 'ci_expert_agent/v1' })
-            end
-          end
-
-          it 'persists ci_config_generated_by on the project metric' do
-            expect { subject }
-              .to change { Ci::ProjectMetric.where(project_id: project.id).count }.by(1)
-
-            expect(Ci::ProjectMetric.find_by(project_id: project.id).ci_config_generated_by)
-              .to eq('ci_expert_agent/v1')
-          end
-        end
-
-        context 'when the commit has no AI agent trailer' do
-          it 'does not persist ci_config_generated_by' do
-            expect { subject }.not_to change { Ci::ProjectMetric.count }
           end
         end
       end
 
       context 'with creating CI config' do
         before do
-          allow_next_instance_of(Gitlab::Git::Diff) do |diff|
+          allow_next_instance_of(Gitlab::Git::ChangedPath) do |diff|
             allow(diff).to receive_messages(new_path: '.gitlab-ci.yml', new_file?: true)
           end
         end
 
-        let_it_be(:commit_author) { create(:user, email: sample_commit.author_email) }
-
         it 'tracks the create_ci_config_file event' do
-          expect { subject }
+          expect { execute_service }
             .to trigger_internal_events('create_ci_config_file')
             .with(user: commit_author, project: project, namespace: project.namespace,
               additional_properties: { author_source: 'human' })
         end
 
-        context 'when the commit has a Duo-Workflow-Definition trailer' do
+        context 'when the commit has a Duo-Workflow-Definition trailer', :aggregate_failures do
           before do
             allow_next_instance_of(Commit) do |c|
               allow(c).to receive(:trailers).and_return({ 'Duo-Workflow-Definition' => 'ci_expert_agent/v1' })
             end
           end
 
-          it 'tracks the event with the trailer value as author_source' do
-            expect { subject }
+          it 'tracks the event and persists ci_config_generated_by on the project metric' do
+            expect { execute_service }
               .to trigger_internal_events('create_ci_config_file')
               .with(user: commit_author, project: project, namespace: project.namespace,
                 additional_properties: { author_source: 'ci_expert_agent/v1' })
+              .and change { Ci::ProjectMetric.where(project_id: project.id).count }.by(1)
+
+            expect(Ci::ProjectMetric.find_by(project_id: project.id).ci_config_generated_by)
+              .to eq('ci_expert_agent/v1')
           end
         end
 
@@ -276,7 +260,7 @@ RSpec.describe Git::BranchHooksService, :clean_gitlab_redis_shared_state, featur
           end
 
           it 'tracks the event with the trailer value as author_source' do
-            expect { subject }
+            expect { execute_service }
               .to trigger_internal_events('create_ci_config_file')
               .with(user: commit_author, project: project, namespace: project.namespace,
                 additional_properties: { author_source: 'ci_expert_agent/v2' })
@@ -291,7 +275,7 @@ RSpec.describe Git::BranchHooksService, :clean_gitlab_redis_shared_state, featur
           end
 
           it 'tracks the event with the trailer value as author_source' do
-            expect { subject }
+            expect { execute_service }
               .to trigger_internal_events('create_ci_config_file')
               .with(user: commit_author, project: project, namespace: project.namespace,
                 additional_properties: { author_source: 'security_agent/v1' })
@@ -306,7 +290,7 @@ RSpec.describe Git::BranchHooksService, :clean_gitlab_redis_shared_state, featur
           end
 
           it 'tracks the event with human as author_source' do
-            expect { subject }
+            expect { execute_service }
               .to trigger_internal_events('create_ci_config_file')
               .with(user: commit_author, project: project, namespace: project.namespace,
                 additional_properties: { author_source: 'human' })
@@ -317,7 +301,7 @@ RSpec.describe Git::BranchHooksService, :clean_gitlab_redis_shared_state, featur
           let(:branch) { 'feature' }
 
           it 'tracks the event' do
-            expect { subject }
+            expect { execute_service }
               .to trigger_internal_events('create_ci_config_file')
               .with(user: commit_author, project: project, namespace: project.namespace,
                 additional_properties: { author_source: 'human' })
@@ -328,13 +312,13 @@ RSpec.describe Git::BranchHooksService, :clean_gitlab_redis_shared_state, featur
           before do
             project.ci_config_path = 'config/ci.yml'
 
-            allow_next_instance_of(Gitlab::Git::Diff) do |diff|
+            allow_next_instance_of(Gitlab::Git::ChangedPath) do |diff|
               allow(diff).to receive_messages(new_path: 'config/ci.yml', new_file?: true)
             end
           end
 
           it 'tracks the event' do
-            expect { subject }
+            expect { execute_service }
               .to trigger_internal_events('create_ci_config_file')
               .with(user: commit_author, project: project, namespace: project.namespace,
                 additional_properties: { author_source: 'human' })
@@ -343,26 +327,26 @@ RSpec.describe Git::BranchHooksService, :clean_gitlab_redis_shared_state, featur
 
         context 'when the CI config file is updated, not created' do
           before do
-            allow_next_instance_of(Gitlab::Git::Diff) do |diff|
+            allow_next_instance_of(Gitlab::Git::ChangedPath) do |diff|
               allow(diff).to receive_messages(new_path: '.gitlab-ci.yml', new_file?: false)
             end
           end
 
           it 'does not track the event' do
-            expect { subject }
+            expect { execute_service }
               .not_to trigger_internal_events('create_ci_config_file')
           end
         end
 
         context 'when a non-CI config file is created' do
           before do
-            allow_next_instance_of(Gitlab::Git::Diff) do |diff|
+            allow_next_instance_of(Gitlab::Git::ChangedPath) do |diff|
               allow(diff).to receive_messages(new_path: 'README.md', new_file?: true)
             end
           end
 
           it 'does not track the event' do
-            expect { subject }
+            expect { execute_service }
               .not_to trigger_internal_events('create_ci_config_file')
           end
         end
@@ -375,7 +359,7 @@ RSpec.describe Git::BranchHooksService, :clean_gitlab_redis_shared_state, featur
           end
 
           it 'does not track the event' do
-            expect { subject }
+            expect { execute_service }
               .not_to trigger_internal_events('create_ci_config_file')
           end
         end
@@ -388,7 +372,7 @@ RSpec.describe Git::BranchHooksService, :clean_gitlab_redis_shared_state, featur
           end
 
           it 'does not track the event' do
-            expect { subject }
+            expect { execute_service }
               .not_to trigger_internal_events('create_ci_config_file')
           end
         end
@@ -401,7 +385,7 @@ RSpec.describe Git::BranchHooksService, :clean_gitlab_redis_shared_state, featur
           end
 
           it 'persists ci_config_generated_by on the project metric' do
-            expect { subject }
+            expect { execute_service }
               .to change { Ci::ProjectMetric.where(project_id: project.id).count }.by(1)
 
             expect(Ci::ProjectMetric.find_by(project_id: project.id).ci_config_generated_by)
@@ -419,7 +403,7 @@ RSpec.describe Git::BranchHooksService, :clean_gitlab_redis_shared_state, featur
           end
 
           it 'persists ci_config_generated_by on the project metric' do
-            expect { subject }
+            expect { execute_service }
               .to change { Ci::ProjectMetric.where(project_id: project.id).count }.by(1)
 
             expect(Ci::ProjectMetric.find_by(project_id: project.id).ci_config_generated_by)
@@ -429,7 +413,7 @@ RSpec.describe Git::BranchHooksService, :clean_gitlab_redis_shared_state, featur
       end
 
       context 'with a real commit containing a Duo-Workflow-Definition trailer', :aggregate_failures do
-        let(:commit_author) { create(:user, :with_namespace, email: 'agent@example.com') }
+        let_it_be(:commit_author) { create(:user, :with_namespace, email: 'agent@example.com') }
         let(:agent_commit) do
           project.repository.create_file(
             commit_author,
@@ -443,16 +427,12 @@ RSpec.describe Git::BranchHooksService, :clean_gitlab_redis_shared_state, featur
         let(:oldrev) { project.repository.commit(agent_commit).parent_id }
         let(:newrev) { agent_commit }
 
-        it 'tracks commit_change_to_ciconfigfile with the trailer value as author_source' do
-          expect { subject }
+        it 'tracks the event and writes ci_config_generated_by to ci_project_metrics' do
+          expect { execute_service }
             .to trigger_internal_events('commit_change_to_ciconfigfile')
             .with(user: commit_author, project: project,
               additional_properties: { author_source: 'ci_expert_agent/v1' })
-        end
-
-        it 'writes ci_config_generated_by to ci_project_metrics', :aggregate_failures do
-          expect { subject }
-            .to change { Ci::ProjectMetric.where(project_id: project.id).count }.by(1)
+            .and change { Ci::ProjectMetric.where(project_id: project.id).count }.by(1)
 
           expect(Ci::ProjectMetric.find_by(project_id: project.id).ci_config_generated_by)
             .to eq('ci_expert_agent/v1')
@@ -460,10 +440,113 @@ RSpec.describe Git::BranchHooksService, :clean_gitlab_redis_shared_state, featur
       end
     end
 
+    context "with several commits pushed to an existing branch" do
+      let(:branch) { 'ci-config-tracking' }
+      let(:oldrev) { project.commit(project.default_branch).id }
+      let(:newrev) { pushed_shas.last }
+
+      let(:pushed_shas) do
+        Array.new(3) do |i|
+          project.repository.create_file(
+            user, "ci-config-tracking-#{i}.txt", 'content',
+            message: "Add file #{i}", branch_name: branch
+          )
+        end
+      end
+
+      before do
+        project.repository.add_branch(user, branch, project.default_branch)
+        pushed_shas
+      end
+
+      it 'reads the changed paths of every commit in a single Gitaly call', :aggregate_failures do
+        allow(Gitlab::GitalyClient).to receive(:call).and_call_original
+
+        execute_service
+
+        expect(event.push_event_payload.commit_count).to eq(3)
+        expect(Gitlab::GitalyClient).to have_received(:call)
+          .with(anything, :diff_service, :find_changed_paths, any_args).once
+        expect(Gitlab::GitalyClient).not_to have_received(:call)
+          .with(anything, :diff_service, :commit_delta, any_args)
+      end
+    end
+
+    context "with a merge commit pushed to a branch other than the default branch" do
+      let(:branch) { 'feature' }
+      let(:merge_commit) { project.repository.commits(project.default_branch, limit: 20).find(&:merge_commit?) }
+      let(:oldrev) { merge_commit.parent_ids.first }
+      let(:newrev) { merge_commit.id }
+
+      it 'does not read the changed paths of the merge commit' do
+        allow(Gitlab::GitalyClient).to receive(:call).and_call_original
+
+        execute_service
+
+        expect(Gitlab::GitalyClient).not_to have_received(:call)
+          .with(anything, :diff_service, :commit_delta, any_args)
+      end
+    end
+
+    context "with a commit renaming another file to the CI config path" do
+      let(:branch) { 'ci-config-rename' }
+
+      let(:oldrev) do
+        project.repository.add_branch(user, branch, project.default_branch)
+        project.repository.create_file(
+          user, 'old-ci.yml', 'job: {}', message: 'Add old-ci.yml', branch_name: branch
+        )
+      end
+
+      let(:newrev) do
+        project.repository.update_file(
+          user, '.gitlab-ci.yml', 'job: {}',
+          previous_path: 'old-ci.yml', message: 'Rename old-ci.yml', branch_name: branch
+        )
+      end
+
+      before do
+        oldrev
+        newrev
+      end
+
+      # FindChangedPaths detects the rename and reports a single path, so the CI config counts as renamed
+      # rather than created. Without find_renames, it would report an add and track it.
+      it 'does not track the create_ci_config_file event' do
+        expect { execute_service }.not_to trigger_internal_events('create_ci_config_file')
+      end
+    end
+
+    context "with a commit deleting the CI config on the default branch" do
+      let(:oldrev) do
+        project.repository.create_file(
+          user, '.gitlab-ci.yml', 'job: {}', message: 'Add CI config', branch_name: branch
+        )
+      end
+
+      let(:newrev) do
+        project.repository.delete_file(
+          user, '.gitlab-ci.yml', message: 'Delete CI config', branch_name: branch
+        )
+      end
+
+      before do
+        oldrev
+        newrev
+      end
+
+      it 'tracks commit_change_to_ciconfigfile only' do
+        expect { execute_service }
+          .to trigger_internal_events('commit_change_to_ciconfigfile')
+          .with(user: user, project: project, additional_properties: { author_source: 'human' })
+          .and not_trigger_internal_events('create_ci_config_file')
+      end
+    end
+
     context "with a new default branch" do
       let(:oldrev) { Gitlab::Git::SHA1_BLANK_SHA }
 
-      it 'generates a push event with more than one commit' do
+      it 'generates a push event with more than one commit and marks branch as protected', :aggregate_failures do
         execute_service
 
         expect(event).to be_an_instance_of(PushEvent)
@@ -475,11 +558,6 @@ RSpec.describe Git::BranchHooksService, :clean_gitlab_redis_shared_state, featur
         expect(event.push_event_payload.commit_title).to eq('Change some files')
         expect(event.push_event_payload.ref).to eq('master')
         expect(event.push_event_payload.commit_count).to be > 1
-      end
-
-      it 'correctly marks branch as protected' do
-        execute_service
-
         expect(ProtectedBranch.protected?(project, branch)).to be(true)
       end
     end
@@ -504,7 +582,7 @@ RSpec.describe Git::BranchHooksService, :clean_gitlab_redis_shared_state, featur
       end
     end
 
-    context 'removing a branch' do
+    context 'when removing a branch' do
       let(:newrev) { Gitlab::Git::SHA1_BLANK_SHA }
 
       it 'generates a push event with no commits' do
@@ -531,7 +609,7 @@ RSpec.describe Git::BranchHooksService, :clean_gitlab_redis_shared_state, featur
 
     let(:blank_sha) { Gitlab::Git::SHA1_BLANK_SHA }
 
-    def clears_cache(extended: [])
+    def expect_cache_cleared(extended: [])
       expect(service).to receive(:invalidated_file_types).and_return(extended)
 
       if extended.present?
@@ -543,12 +621,12 @@ RSpec.describe Git::BranchHooksService, :clean_gitlab_redis_shared_state, featur
       service.execute
     end
 
-    def clears_extended_cache
-      clears_cache(extended: %w[readme])
+    def expect_extended_cache_cleared
+      expect_cache_cleared(extended: %w[readme])
     end
 
     context 'on default branch' do
-      context 'create' do
+      context 'when creating the branch' do
         # FIXME: When creating the default branch,the cache worker runs twice
         before do
           allow(ProjectCacheWorker).to receive(:perform_async)
@@ -556,38 +634,38 @@ RSpec.describe Git::BranchHooksService, :clean_gitlab_redis_shared_state, featur
 
         let(:oldrev) { blank_sha }
 
-        it { clears_cache }
+        it { expect_cache_cleared }
       end
 
-      context 'update' do
-        it { clears_extended_cache }
+      context 'when updating the branch' do
+        it { expect_extended_cache_cleared }
       end
 
-      context 'remove' do
+      context 'when removing the branch' do
         let(:newrev) { blank_sha }
 
         # TODO: this case should pass, but we only take account of added files
-        it { clears_cache }
+        it { expect_cache_cleared }
       end
     end
 
     context 'on ordinary branch' do
       let(:branch) { 'fix' }
 
-      context 'create' do
+      context 'when creating the branch' do
         let(:oldrev) { blank_sha }
 
-        it { clears_cache }
+        it { expect_cache_cleared }
       end
 
-      context 'update' do
-        it { clears_cache }
+      context 'when updating the branch' do
+        it { expect_cache_cleared }
       end
 
-      context 'remove' do
+      context 'when removing the branch' do
         let(:newrev) { blank_sha }
 
-        it { clears_cache }
+        it { expect_cache_cleared }
       end
     end
   end
@@ -596,7 +674,7 @@ RSpec.describe Git::BranchHooksService, :clean_gitlab_redis_shared_state, featur
     context 'when the commit has a signature' do
       context 'when the signature is already cached' do
         before do
-          create(:gpg_signature, commit_sha: commit.id)
+          create(:gpg_signature, commit_sha: commit.id, project: project)
         end
 
         it 'does not queue a CreateCommitSignatureWorker' do
@@ -667,29 +745,24 @@ RSpec.describe Git::BranchHooksService, :clean_gitlab_redis_shared_state, featur
       stub_const("::Git::BaseHooksService::PROCESS_COMMIT_LIMIT", 4)
     end
 
-    context 'creating the default branch' do
+    context 'when creating the default branch' do
       let(:oldrev) { Gitlab::Git::SHA1_BLANK_SHA }
 
-      it 'processes a limited number of commit messages' do
+      it 'processes a limited number of commit messages and collects the related metrics', :aggregate_failures do
         expect(project.repository)
           .to receive(:commits)
           .with(newrev, limit: threshold_limit)
           .and_call_original
 
         expect(ProcessCommitWorker).to receive(:perform_in).twice
-
-        service.execute
-
-        expect(commits_count).to eq(project.repository.commit_count_for_ref(newrev))
-      end
-
-      it 'collects the related metrics' do
         expect(Gitlab::Metrics).to receive(:add_event).with(:push_commit, { branch: 'master' })
         expect(Gitlab::Metrics).to receive(:add_event).with(:push_branch, {})
         expect(Gitlab::Metrics).to receive(:add_event).with(:change_default_branch, {})
         expect(Gitlab::Metrics).to receive(:add_event).with(:process_commit_limit_overflow)
 
         service.execute
+
+        expect(commits_count).to eq(project.repository.commit_count_for_ref(newrev))
       end
 
       context 'when limit is not hit' do
@@ -705,7 +778,7 @@ RSpec.describe Git::BranchHooksService, :clean_gitlab_redis_shared_state, featur
       end
     end
 
-    context 'updating the default branch' do
+    context 'when updating the default branch' do
       it 'processes a limited number of commit messages' do
         expect(project.repository)
           .to receive(:commits_between)
@@ -720,7 +793,7 @@ RSpec.describe Git::BranchHooksService, :clean_gitlab_redis_shared_state, featur
       end
     end
 
-    context 'removing the default branch' do
+    context 'when removing the default branch' do
       let(:newrev) { Gitlab::Git::SHA1_BLANK_SHA }
 
       it 'does not process commit messages' do
@@ -734,7 +807,7 @@ RSpec.describe Git::BranchHooksService, :clean_gitlab_redis_shared_state, featur
       end
     end
 
-    context 'creating a normal branch' do
+    context 'when creating a normal branch' do
       let(:branch) { 'fix' }
       let(:oldrev) { Gitlab::Git::SHA1_BLANK_SHA }
 
@@ -752,7 +825,7 @@ RSpec.describe Git::BranchHooksService, :clean_gitlab_redis_shared_state, featur
       end
     end
 
-    context 'updating a normal branch' do
+    context 'when updating a normal branch' do
       let(:branch) { 'fix' }
 
       it 'processes a limited number of commit messages' do
@@ -768,7 +841,7 @@ RSpec.describe Git::BranchHooksService, :clean_gitlab_redis_shared_state, featur
       end
     end
 
-    context 'removing a normal branch' do
+    context 'when removing a normal branch' do
       let(:branch) { 'fix' }
       let(:newrev) { Gitlab::Git::SHA1_BLANK_SHA }
 
@@ -950,7 +1023,7 @@ RSpec.describe Git::BranchHooksService, :clean_gitlab_redis_shared_state, featur
   describe 'New branch detection' do
     let(:branch) { 'fix' }
 
-    context 'oldrev is the blank SHA' do
+    context 'when oldrev is the blank SHA' do
       let(:oldrev) { Gitlab::Git::SHA1_BLANK_SHA }
 
       it 'is treated as a new branch' do
@@ -960,8 +1033,8 @@ RSpec.describe Git::BranchHooksService, :clean_gitlab_redis_shared_state, featur
       end
     end
 
-    context 'oldrev is set' do
-      context 'Gitaly does not know about the branch' do
+    context 'when oldrev is set' do
+      context 'when Gitaly does not know about the branch' do
         it 'is treated as a new branch' do
           allow(project.repository).to receive(:branch_exists?).with("refs/heads/#{branch}").and_return(false)
           allow(project.repository).to receive(:branch_exists?).with(branch).and_return(false)
@@ -971,7 +1044,7 @@ RSpec.describe Git::BranchHooksService, :clean_gitlab_redis_shared_state, featur
         end
       end
 
-      context 'Gitaly knows about the branch' do
+      context 'when Gitaly knows about the branch' do
         it 'is not treated as a new branch' do
           expect(service).not_to receive(:branch_create_hooks)
 

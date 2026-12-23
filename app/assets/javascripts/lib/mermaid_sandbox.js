@@ -1,19 +1,71 @@
 import DOMPurify from 'dompurify';
+import { merge } from 'lodash-es';
+import { logError } from '~/lib/logger';
 import { getParameterByName } from '~/lib/utils/url_utility';
-import { resetServiceWorkersPublicPath } from '~/lib/utils/webpack';
 
-const resetWebpackPublicPath = (relativeRootPath) => {
-  if (!relativeRootPath) {
-    return;
-  }
-
-  window.gon = { relative_url_root: relativeRootPath };
-  resetServiceWorkersPublicPath();
+const setIframeRenderedSize = (h, w, layout = {}) => {
+  const { origin } = window.location;
+  window.parent.postMessage({ h, w, ...layout }, origin);
 };
 
-const setIframeRenderedSize = (h, w) => {
-  const { origin } = window.location;
-  window.parent.postMessage({ h, w }, origin);
+// Links can't open from within the sandbox: popups are blocked,
+// and most targets refuse being framed. Delegate clicks to the parent,
+// which validates the URL and opens it in a regular browsing context.
+const delegateLinkClicksToParent = () => {
+  const onClick = (event) => {
+    // Only left (0) and middle (1) clicks open links; ignore other buttons.
+    if (event.button !== 0 && event.button !== 1) {
+      return;
+    }
+
+    const anchor = event.target.closest('a');
+    if (!anchor) {
+      return;
+    }
+
+    event.preventDefault();
+
+    // SVG anchors created by Mermaid's `click` directive may use xlink:href.
+    const href = anchor.getAttribute('href') ?? anchor.getAttribute('xlink:href');
+    if (!href) {
+      return;
+    }
+
+    window.parent.postMessage({ href }, window.location.origin);
+  };
+
+  document.addEventListener('click', onClick);
+  // Safari fires auxclick (not click) for middle clicks.
+  document.addEventListener('auxclick', onClick);
+};
+
+const postRenderedSize = () => {
+  const element = document.getElementById('app');
+  const svgElement = element?.firstElementChild;
+  if (!svgElement) return;
+
+  const { height, width } = svgElement.getBoundingClientRect();
+  // Only diagrams rendered with `useMaxWidth` scale with the iframe width
+  const naturalWidth = parseFloat(svgElement.style.maxWidth);
+  // Gantt charts take their width from the iframe, so they have no natural width
+  const isGantt = svgElement.getAttribute('aria-roledescription') === 'gantt';
+  const bodyMargin = document.documentElement.clientWidth - element.clientWidth;
+  const layout = Number.isFinite(naturalWidth) && !isGantt ? { nw: naturalWidth + bodyMargin } : {};
+
+  setIframeRenderedSize(height, width, layout);
+};
+
+// The parent can resize the iframe to the natural width, which reflows the diagram
+const postRenderedSizeOnWidthChange = () => {
+  let lastWidth = document.documentElement.clientWidth;
+
+  window.addEventListener('resize', () => {
+    const width = document.documentElement.clientWidth;
+    if (width === lastWidth) return;
+
+    lastWidth = width;
+    postRenderedSize();
+  });
 };
 
 const drawDiagram = async (mermaid, source) => {
@@ -21,44 +73,48 @@ const drawDiagram = async (mermaid, source) => {
   const insertSvg = (svgCode) => {
     // eslint-disable-next-line no-unsanitized/property
     element.innerHTML = svgCode;
-
     element.firstElementChild.removeAttribute('height');
-    const { height, width } = element.firstElementChild.getBoundingClientRect();
 
-    setIframeRenderedSize(height, width);
+    postRenderedSize();
   };
 
-  const { svg } = await mermaid.mermaidAPI.render('mermaid', source);
+  const { svg } = await mermaid.render('mermaid', source);
   insertSvg(svg);
 };
 
 const darkModeEnabled = () => getParameterByName('darkMode') === 'true';
 
-const initMermaid = (mermaid) => {
+const initMermaid = (mermaid, configOverrides) => {
   let theme = 'neutral';
 
   if (darkModeEnabled()) {
     theme = 'dark';
   }
 
-  mermaid.initialize({
-    // mermaid core options
-    mermaid: {
-      startOnLoad: false,
-    },
-    // mermaidAPI options
-    theme,
-    flowchart: {
-      useMaxWidth: true,
-      htmlLabels: true,
-    },
-    secure: ['secure', 'securityLevel', 'startOnLoad', 'maxTextSize', 'htmlLabels'],
-    securityLevel: 'strict',
-    dompurifyConfig: {
-      ADD_TAGS: ['foreignObject'],
-      HTML_INTEGRATION_POINTS: { foreignobject: true },
-    },
-  });
+  mermaid.initialize(
+    merge(
+      {
+        // mermaid core options
+        mermaid: {
+          startOnLoad: false,
+        },
+        // mermaidAPI options
+        theme,
+        // Preserve v11 styles in v12; users can override in their diagrams.
+        flowchart: {
+          useMaxWidth: true,
+          htmlLabels: true,
+        },
+        secure: ['secure', 'securityLevel', 'startOnLoad', 'maxTextSize', 'htmlLabels'],
+        securityLevel: 'strict',
+        dompurifyConfig: {
+          ADD_TAGS: ['foreignObject'],
+          HTML_INTEGRATION_POINTS: { foreignobject: true },
+        },
+      },
+      configOverrides,
+    ),
+  );
 };
 
 // The mapping of URLs to asset proxy URLs generated by the backend. Received in the
@@ -95,23 +151,30 @@ const configureDOMPurify = () => {
 };
 
 const addListener = (mermaid) => {
+  let previousDraw = Promise.resolve();
+
   window.addEventListener(
     'message',
     (event) => {
       if (event.origin !== window.location.origin) {
         return;
       }
-      const { source, relativeRootPath } = event.data;
-      proxiedUrls = event.data.proxiedUrls;
-      resetWebpackPublicPath(relativeRootPath);
-      drawDiagram(mermaid, source);
+      const { source } = event.data;
+      previousDraw = previousDraw
+        .then(() => {
+          proxiedUrls = event.data.proxiedUrls;
+          return drawDiagram(mermaid, source);
+        })
+        .catch(logError);
     },
     false,
   );
 };
 
-export function initMermaidSandbox(mermaid) {
+export function initMermaidSandbox(mermaid, configOverrides = {}) {
   addListener(mermaid);
   configureDOMPurify();
-  initMermaid(mermaid);
+  initMermaid(mermaid, configOverrides);
+  delegateLinkClicksToParent();
+  postRenderedSizeOnWidthChange();
 }

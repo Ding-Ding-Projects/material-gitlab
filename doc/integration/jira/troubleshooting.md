@@ -1,7 +1,8 @@
 ---
 stage: Plan
-group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Work Items
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
+description: Resolve issue linking and comment permission errors with the Jira issues integration.
 title: Troubleshooting Jira issues integration
 ---
 
@@ -32,7 +33,7 @@ If GitLab cannot comment on a Jira issue, ensure the Jira user you created for t
 - Post comments on a Jira issue.
 - Transition the Jira issue.
 
-When the [GitLab issue tracker](../external-issue-tracker.md) is disabled, Jira issue references and comments do not work.
+When the [GitLab issue tracker](../external-issue-tracker.md) is turned off, Jira issue references and comments do not work.
 If you [restrict IP addresses for Jira access](https://support.atlassian.com/security-and-access-policies/docs/specify-ip-addresses-for-product-access/), ensure you add your GitLab Self-Managed IP addresses or [GitLab IP addresses](../../user/gitlab_com/_index.md#ip-range) to the allowlist in Jira.
 
 For the root cause, check the [`integrations_json.log`](../../administration/logs/_index.md#integrations_jsonlog) file. When GitLab tries to comment on a Jira issue, an `Error sending message` log entry might appear.
@@ -54,13 +55,13 @@ In the following example, Jira responds with a `404 Not Found`. This error might
   "client_path": "/rest/api/2/issue/ALPHA-1",
   "client_status": "404",
   "exception.class": "JIRA::HTTPError",
-  "exception.message": "Not Found",
+  "exception.message": "Not Found"
 }
 ```
 
 For more information about returned status codes, see the [Jira Cloud platform REST API documentation](https://developer.atlassian.com/cloud/jira/platform/rest/v2/api-group-issues/#api-rest-api-2-issue-issueidorkey-get-response).
 
-### Using `curl` to verify access to a Jira issue
+### Verify access to a Jira issue with `curl`
 
 To verify that a Jira user can access a specific Jira issue, run the following script:
 
@@ -130,7 +131,17 @@ To resolve this issue, sign in to your Jira instance and complete the CAPTCHA.
 In GitLab 19.0 and earlier, the Jira issues integration might not work for an imported project.
 For more information, see [issue 341571](https://gitlab.com/gitlab-org/gitlab/-/issues/341571).
 
-To resolve this issue, disable and then re-enable the integration.
+To resolve this issue, turn the integration off and then on again.
+
+## Not all Jira issues appear in the development panel
+
+If a commit, branch, merge request, build, deployment, or feature flag references many Jira issues, some of the referenced issues might be missing from the Jira development panel.
+
+Jira accepts at most 500 Jira issue keys for a single commit, branch, merge request, build, deployment, or feature flag.
+When GitLab extracts more than 500 distinct Jira issue keys from one of these entities, it sends only the first 500 to Jira.
+This is a Jira platform limit, not a GitLab defect.
+
+To resolve this issue, reduce the number of distinct Jira issue keys referenced in a single commit, branch, merge request, build, deployment, or feature flag.
 
 ## Error: `certificate verify failed`
 
@@ -148,7 +159,7 @@ This error might also appear in the [`integrations_json.log`](../../administrati
   "integration_class":"Integrations::Jira",
   "message":"Error sending message",
   "exception.class":"OpenSSL::SSL::SSLError",
-  "exception.message":"SSL_connect returned=1 errno=0 peeraddr=x.x.x.x:443 state=error: certificate verify failed (unable to get local issuer certificate)",
+  "exception.message":"SSL_connect returned=1 errno=0 peeraddr=x.x.x.x:443 state=error: certificate verify failed (unable to get local issuer certificate)"
 }
 ```
 
@@ -165,7 +176,7 @@ To resolve this issue, see
 
 ### Change all projects on an instance
 
-To change all Jira projects to use instance-level integration settings:
+To change all Jira projects to use the integration settings for the instance:
 
 1. In a [Rails console](../../administration/operations/rails_console.md#starting-a-rails-console-session), run the following:
 
@@ -185,11 +196,11 @@ To change all Jira projects to use instance-level integration settings:
    end
    ```
 
-1. Modify and save the instance-level integration from the UI to propagate the changes to all group-level and project-level integrations.
+1. Modify and save the integration for the instance from the UI to propagate the changes to all group and project integrations.
 
 ### Change all projects in a group
 
-To change all Jira projects in a group (and its subgroups) to use group-level integration settings:
+To change all Jira projects in a group (and its subgroups) to use the integration settings for the group:
 
 - In a [Rails console](../../administration/operations/rails_console.md#starting-a-rails-console-session), run the following:
 
@@ -264,7 +275,7 @@ Check [`production.log`](../../administration/logs/_index.md#productionlog) to s
 :NoMethodError (undefined method 'duedate' for #<JIRA::Resource::Issue:0x00007f406d7b3180>)
 ```
 
-If that's the case, ensure the **Due date** field is [visible for issues](https://confluence.atlassian.com/jirakb/due-date-field-is-missing-189431917.html) in the integrated Jira project.
+If that's the case, ensure the **Due date** text box is [visible for issues](https://confluence.atlassian.com/jirakb/due-date-field-is-missing-189431917.html) in the integrated Jira project.
 
 ### Error: `An error occurred while requesting data from Jira`
 
@@ -282,10 +293,6 @@ These errors occur when the authentication for the Jira issues integration is no
 
 To resolve this issue, [configure the Jira issues integration](configure.md#configure-the-integration) again.
 Ensure the authentication details are correct, enter your API token or password again, and save your changes.
-
-The Jira issue list does not load if the project key contains a reserved JQL word.
-For more information, see [issue 426176](https://gitlab.com/gitlab-org/gitlab/-/issues/426176).
-Your Jira project key must not have [restricted words and characters](https://confluence.atlassian.com/jirasoftwareserver/advanced-searching-939938733.html#Advancedsearching-restrictionsRestrictedwordsandcharacters).
 
 ### Errors with Jira credentials
 

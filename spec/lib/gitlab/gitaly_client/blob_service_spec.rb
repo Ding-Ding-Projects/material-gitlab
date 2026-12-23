@@ -2,10 +2,9 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::GitalyClient::BlobService do
+RSpec.describe Gitlab::GitalyClient::BlobService, feature_category: :gitaly do
   let_it_be(:project) { create(:project, :small_repo) }
   let(:storage_name) { project.repository_storage }
-  let(:relative_path) { project.disk_path + '.git' }
   let(:repository) { project.repository }
   let(:client) { described_class.new(repository) }
 
@@ -17,7 +16,7 @@ RSpec.describe Gitlab::GitalyClient::BlobService do
       { revisions: ["master", "--not", "branch-a", "branch-b"], limit: limit }
     end
 
-    subject { client.get_new_lfs_pointers(revision, limit, not_in) }
+    subject(:get_new_lfs_pointers) { client.get_new_lfs_pointers(revision, limit, not_in) }
 
     it 'sends a get_new_lfs_pointers message' do
       expect_any_instance_of(Gitaly::BlobService::Stub)
@@ -25,7 +24,7 @@ RSpec.describe Gitlab::GitalyClient::BlobService do
         .with(gitaly_request_with_params(expected_params), kind_of(Hash))
         .and_return(instance_double(GRPC::ActiveCall::Operation, execute: [], trailing_metadata: {}))
 
-      subject
+      get_new_lfs_pointers
     end
 
     context 'with not_in = :all' do
@@ -40,7 +39,7 @@ RSpec.describe Gitlab::GitalyClient::BlobService do
           .with(gitaly_request_with_params(expected_params), kind_of(Hash))
           .and_return(instance_double(GRPC::ActiveCall::Operation, execute: [], trailing_metadata: {}))
 
-        subject
+        get_new_lfs_pointers
       end
     end
 
@@ -67,8 +66,21 @@ RSpec.describe Gitlab::GitalyClient::BlobService do
           .with(gitaly_request_with_params(expected_params), kind_of(Hash))
           .and_return(instance_double(GRPC::ActiveCall::Operation, execute: [], trailing_metadata: {}))
 
-        subject
+        get_new_lfs_pointers
       end
+    end
+  end
+
+  describe '#each_blob_chunk', feature_category: :source_code_management do
+    let(:blob) { repository.blob_at(repository.root_ref, 'test.txt') }
+
+    it 'yields the full blob' do
+      chunks = []
+
+      result = client.each_blob_chunk(oid: blob.id) { |data| chunks << data }
+
+      expect(result).to be_nil
+      expect(chunks.join).to eq('test')
     end
   end
 
@@ -77,7 +89,7 @@ RSpec.describe Gitlab::GitalyClient::BlobService do
       { revisions: ["--all"], limit: 0 }
     end
 
-    subject { client.get_all_lfs_pointers }
+    subject(:get_all_lfs_pointers) { client.get_all_lfs_pointers }
 
     it 'sends a get_all_lfs_pointers message' do
       expect_any_instance_of(Gitaly::BlobService::Stub)
@@ -85,7 +97,7 @@ RSpec.describe Gitlab::GitalyClient::BlobService do
         .with(gitaly_request_with_params(expected_params), kind_of(Hash))
         .and_return(instance_double(GRPC::ActiveCall::Operation, execute: [], trailing_metadata: {}))
 
-      subject
+      get_all_lfs_pointers
     end
   end
 
@@ -99,7 +111,9 @@ RSpec.describe Gitlab::GitalyClient::BlobService do
       ::Gitlab::GitalyClient.clear_stubs!
     end
 
-    subject { client.list_blobs(revisions, limit: limit, bytes_limit: bytes_limit, with_paths: with_paths) }
+    subject(:list_blobs) do
+      client.list_blobs(revisions, limit: limit, bytes_limit: bytes_limit, with_paths: with_paths)
+    end
 
     context 'with a single revision' do
       let(:revisions) { ['master'] }
@@ -112,7 +126,7 @@ RSpec.describe Gitlab::GitalyClient::BlobService do
             .and_return(instance_double(GRPC::ActiveCall::Operation, execute: [], trailing_metadata: {}))
         end
 
-        subject
+        list_blobs
       end
     end
 
@@ -127,7 +141,7 @@ RSpec.describe Gitlab::GitalyClient::BlobService do
             .and_return(instance_double(GRPC::ActiveCall::Operation, execute: [], trailing_metadata: {}))
         end
 
-        subject
+        list_blobs
       end
     end
 
@@ -144,7 +158,7 @@ RSpec.describe Gitlab::GitalyClient::BlobService do
             .and_return(instance_double(GRPC::ActiveCall::Operation, execute: [], trailing_metadata: {}))
         end
 
-        subject
+        list_blobs
       end
     end
 
@@ -162,7 +176,7 @@ RSpec.describe Gitlab::GitalyClient::BlobService do
             .and_return(instance_double(GRPC::ActiveCall::Operation, execute: [], trailing_metadata: {}))
         end
 
-        subject
+        list_blobs
       end
     end
 
@@ -193,7 +207,7 @@ RSpec.describe Gitlab::GitalyClient::BlobService do
               trailing_metadata: {}))
         end
 
-        blobs = subject.to_a
+        blobs = list_blobs.to_a
         expect(blobs.size).to be(3)
 
         expect(blobs[0].id).to eq('012345')
@@ -212,7 +226,7 @@ RSpec.describe Gitlab::GitalyClient::BlobService do
   end
 
   describe '#list_all_blobs' do
-    subject { client.list_all_blobs(**expected_params) }
+    subject(:list_all_blobs) { client.list_all_blobs(**expected_params) }
 
     let(:expected_params) { { limit: 0, bytes_limit: 0 } }
 
@@ -227,14 +241,14 @@ RSpec.describe Gitlab::GitalyClient::BlobService do
           .and_return(instance_double(GRPC::ActiveCall::Operation, execute: [], trailing_metadata: {}))
       end
 
-      subject
+      list_all_blobs
     end
   end
 
   describe '#get_blobs', feature_category: :pipeline_composition do
     let(:revision_paths) { [['master', 'README.md']] }
 
-    subject { client.get_blobs(revision_paths) }
+    subject(:get_blobs) { client.get_blobs(revision_paths) }
 
     it 'uses fast_timeout by default' do
       expect(Gitlab::GitalyClient).to receive(:call).with(
@@ -245,7 +259,7 @@ RSpec.describe Gitlab::GitalyClient::BlobService do
         timeout: Gitlab::GitalyClient.fast_timeout
       ).and_return([])
 
-      subject
+      get_blobs
     end
 
     context 'when GitalyTimeout is set' do
@@ -264,13 +278,15 @@ RSpec.describe Gitlab::GitalyClient::BlobService do
           timeout: 10
         ).and_return([])
 
-        subject
+        get_blobs
       end
     end
   end
 
   describe '#list_oversized_blobs' do
-    subject { client.list_oversized_blobs(**expected_params.merge(file_size_limit_megabytes: 100)) }
+    subject(:list_oversized_blobs) do
+      client.list_oversized_blobs(**expected_params.merge(file_size_limit_megabytes: 100))
+    end
 
     let(:expected_params) { { limit: 0, bytes_limit: 0 } }
 
@@ -295,7 +311,7 @@ RSpec.describe Gitlab::GitalyClient::BlobService do
             trailing_metadata: {}))
       end
 
-      blobs = subject.to_a
+      blobs = list_oversized_blobs.to_a
       expect(blobs.size).to eq(1)
       expect(blobs.first.id).to eq('678909')
     end

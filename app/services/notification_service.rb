@@ -20,6 +20,8 @@ class NotificationService
   # what would it even mean?
   EXCLUDED_ACTIONS = %i[async].freeze
 
+  NEW_COMMIT_EMAIL_DISPLAY_LIMIT = 20
+
   def self.permitted_actions
     @permitted_actions ||= gitlab_extensions.flat_map do |klass|
       klass.public_instance_methods(false) - EXCLUDED_ACTIONS
@@ -47,7 +49,7 @@ class NotificationService
   end
 
   def enabled_two_factor(user, type, options = {})
-    return unless user.can?(:receive_notifications)
+    return unless Ability.allowed?(user, :receive_notifications)
 
     case type
     when :passkey
@@ -60,7 +62,7 @@ class NotificationService
   end
 
   def disabled_two_factor(user, type = :two_factor, options = {})
-    return unless user.can?(:receive_notifications)
+    return unless Ability.allowed?(user, :receive_notifications)
 
     case type
     when :passkey
@@ -82,9 +84,7 @@ class NotificationService
   # it won't be sent to internal users like the
   # ghost user or the EE support bot.
   def new_key(key)
-    if key.user&.can?(:receive_notifications)
-      mailer.new_ssh_key_email(key.id).deliver_later
-    end
+    mailer.new_ssh_key_email(key.id).deliver_later if Ability.allowed?(key.user, :receive_notifications)
   end
 
   # Always notify the user about gpg key added
@@ -92,16 +92,24 @@ class NotificationService
   # This is a security email so it will be sent even if the user disabled
   # notifications
   def new_gpg_key(gpg_key)
-    if gpg_key.user&.can?(:receive_notifications)
-      mailer.new_gpg_key_email(gpg_key.id).deliver_later
-    end
+    mailer.new_gpg_key_email(gpg_key.id).deliver_later if Ability.allowed?(gpg_key.user, :receive_notifications)
+  end
+
+  # Always notify the user when an update adds subkeys or user IDs to a gpg key
+  #
+  # This is a security email so it will be sent even if the user disabled
+  # notifications
+  def updated_gpg_key(gpg_key, subkey_fingerprints, user_ids)
+    return unless Ability.allowed?(gpg_key.user, :receive_notifications)
+
+    mailer.updated_gpg_key_email(gpg_key.id, subkey_fingerprints, user_ids).deliver_later
   end
 
   def bot_resource_access_token_about_to_expire(bot_user, token_name, params = {})
     resource = bot_user.resource_bot_resource
 
     bot_resource_access_token_about_to_expire_recipients(bot_user) do |recipient|
-      next unless recipient.can?(:receive_notifications)
+      next unless Ability.allowed?(recipient, :receive_notifications)
 
       log_info("Notifying resource access token owner about expiring tokens", recipient)
 
@@ -116,7 +124,7 @@ class NotificationService
 
   # Notify the owner of the account when a new personal access token is created
   def access_token_created(user, token_name)
-    return unless user.can?(:receive_notifications)
+    return unless Ability.allowed?(user, :receive_notifications)
 
     mailer.access_token_created_email(user, token_name).deliver_later
   end
@@ -124,7 +132,7 @@ class NotificationService
   # Notify the owner of the personal access token, when it is about to expire
   # And mark the token with about_to_expire_delivered
   def access_token_about_to_expire(user, token_names, params = {})
-    return unless user.can?(:receive_notifications)
+    return unless Ability.allowed?(user, :receive_notifications)
 
     log_info("Notifying User about expiring tokens", user)
 
@@ -133,28 +141,28 @@ class NotificationService
 
   # Notify the user when at least one of their personal access tokens has expired today
   def access_token_expired(user, token_names = [])
-    return unless user.can?(:receive_notifications)
+    return unless Ability.allowed?(user, :receive_notifications)
 
     mailer.access_token_expired_email(user, token_names).deliver_later
   end
 
   # Notify the user when one of their personal access tokens is revoked
   def access_token_revoked(user, token_name, source = nil)
-    return unless user.can?(:receive_notifications)
+    return unless Ability.allowed?(user, :receive_notifications)
 
     mailer.access_token_revoked_email(user, token_name, source).deliver_later
   end
 
   # Notify the user when one of their personal access tokens is rotated
   def access_token_rotated(user, token_name)
-    return unless user.can?(:receive_notifications)
+    return unless Ability.allowed?(user, :receive_notifications)
 
     mailer.access_token_rotated_email(user, token_name).deliver_later
   end
 
   # Notify the owner of the deploy token, when it is about to expire
   def deploy_token_about_to_expire(user, token_name, project, params = {})
-    return unless user.can?(:receive_notifications)
+    return unless Ability.allowed?(user, :receive_notifications)
     return unless project.team.owner?(user) || project.team.maintainer?(user)
 
     log_info("Notifying user about expiring deploy tokens", user)
@@ -164,14 +172,14 @@ class NotificationService
 
   # Notify the user when at least one of their ssh key has expired today
   def ssh_key_expired(user, fingerprints)
-    return unless user.can?(:receive_notifications)
+    return unless Ability.allowed?(user, :receive_notifications)
 
     mailer.ssh_key_expired_email(user, fingerprints).deliver_later
   end
 
   # Notify the user when at least one of their ssh key is expiring soon
   def ssh_key_expiring_soon(user, fingerprints)
-    return unless user.can?(:receive_notifications)
+    return unless Ability.allowed?(user, :receive_notifications)
 
     mailer.ssh_key_expiring_soon_email(user, fingerprints).deliver_later
   end
@@ -179,7 +187,7 @@ class NotificationService
   # Notify a user when a previously unknown IP or device is used to
   # sign in to their account
   def unknown_sign_in(user, ip, time, request_info)
-    return unless user.can?(:receive_notifications)
+    return unless Ability.allowed?(user, :receive_notifications)
 
     mailer.unknown_sign_in_email(user, ip, time, country: request_info.country, city: request_info.city).deliver_later
   end
@@ -187,14 +195,14 @@ class NotificationService
   # Notify a user when a wrong 2FA OTP has been entered to
   # try to sign in to their account
   def two_factor_otp_attempt_failed(user, ip)
-    return unless user.can?(:receive_notifications)
+    return unless Ability.allowed?(user, :receive_notifications)
 
     mailer.two_factor_otp_attempt_failed_email(user, ip).deliver_later
   end
 
   # Notify a user when a new email address is added to the their account
   def new_email_address_added(user, email)
-    return unless user.can?(:receive_notifications)
+    return unless Ability.allowed?(user, :receive_notifications)
 
     mailer.new_email_address_added_email(user, email).deliver_later
   end
@@ -282,8 +290,6 @@ class NotificationService
   def new_merge_request(merge_request, current_user)
     new_resource_email(merge_request, current_user, :new_merge_request_email)
   end
-
-  NEW_COMMIT_EMAIL_DISPLAY_LIMIT = 20
 
   # Sends push notification emails using pre-computed commit data.
   # This method is designed for async workers that need to avoid large Sidekiq payloads.
@@ -590,6 +596,9 @@ class NotificationService
   end
 
   def pipeline_finished(pipeline, ref_status: nil, recipients: nil)
+    # Don't rate limit here: shared with member notifications. The Pipelines
+    # Email cap belongs in Integrations::Base::PipelinesEmail#execute.
+    #
     # Must always check project configuration since recipients could be a list of emails
     # from the PipelinesEmailService integration.
     return if pipeline.project.emails_disabled?
@@ -691,6 +700,7 @@ class NotificationService
 
   def repository_rewrite_history_failure(project, user, error)
     return if project.emails_disabled?
+    return unless Ability.allowed?(user, :receive_notifications)
 
     mailer.repository_rewrite_history_failure_email(project, user, error).deliver_later
   end
@@ -724,13 +734,13 @@ class NotificationService
   end
 
   # Notify users on new review in system
-  def new_review(review)
+  def new_review(review, summary_note_id = nil)
     recipients = NotificationRecipients::BuildService.build_new_review_recipients(review)
     deliver_options = new_review_deliver_options(review)
 
     recipients.each do |recipient|
       mailer
-        .new_review_email(recipient.user.id, review.id)
+        .new_review_email(*[recipient.user.id, review.id, summary_note_id].compact)
         .deliver_later(deliver_options)
     end
   end
@@ -938,18 +948,25 @@ class NotificationService
     return unless note.project && ::ServiceDesk.enabled?(note.project)
 
     work_item = note.noteable
-    recipients = work_item.issue_email_participants
-
-    return unless recipients.any?
 
     # Only populated if note is from external participant
     note_external_author = note.note_metadata&.email_participant&.downcase
 
-    recipients.each do |recipient|
-      # Don't send Service Desk notification if the recipient is the author of the note.
-      # We store emails as-is but compare downcased versions.
-      next if recipient.email.downcase == note_external_author
+    # Don't send Service Desk notification if the recipient is the author of the note.
+    # We store emails as-is but compare downcased versions.
+    recipients = work_item.issue_email_participants.reject do |recipient|
+      recipient.email.downcase == note_external_author
+    end
 
+    return if recipients.empty?
+
+    rate_limiter = ::ServiceDesk::EmailRateLimiter.new(note.project)
+    if rate_limiter.rate_limit_batch!(recipients.size)
+      rate_limiter.post_suppression_notice(work_item)
+      return
+    end
+
+    recipients.each do |recipient|
       mailer.service_desk_new_note_email(work_item.id, note.id, recipient).deliver_later
       Gitlab::Metrics::BackgroundTransaction.current&.add_event(:service_desk_new_note_email)
     end
@@ -958,9 +975,7 @@ class NotificationService
   def owners_without_invites(project)
     recipients = project.members.active_without_invites_and_requests.owners
 
-    if recipients.empty? && project.group
-      recipients = project.group.members.active_without_invites_and_requests.owners
-    end
+    recipients = project.group.members.active_without_invites_and_requests.owners if recipients.empty? && project.group
 
     recipients.map(&:user)
   end
@@ -973,7 +988,7 @@ class NotificationService
     )
   end
 
-  def approve_mr_email(merge_request, project, current_user)
+  def approve_mr_email(merge_request, _project, current_user)
     recipients = ::NotificationRecipients::BuildService.build_recipients(merge_request, current_user, action: 'approve')
 
     recipients.each do |recipient|
@@ -981,7 +996,7 @@ class NotificationService
     end
   end
 
-  def unapprove_mr_email(merge_request, project, current_user)
+  def unapprove_mr_email(merge_request, _project, current_user)
     recipients = ::NotificationRecipients::BuildService.build_recipients(merge_request, current_user, action: 'unapprove')
 
     recipients.each do |recipient|
@@ -1115,15 +1130,14 @@ class NotificationService
     Gitlab::AppLogger.warn(message: "Skipping sending notifications", user: user.id, klass: object.class.to_s, object_id: object.id)
   end
 
-  def new_review_deliver_options(review)
-    # Overridden in EE
+  def new_review_deliver_options(_review)
     {}
   end
 
-  def review_request_deliver_options(project)
-    # Overridden in EE
+  def review_request_deliver_options(_project)
     {}
   end
 end
+# rubocop:enable GitlabSecurity/PublicSend
 
 NotificationService.prepend_mod_with('NotificationService')

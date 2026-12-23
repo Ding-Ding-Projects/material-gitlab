@@ -32,11 +32,7 @@ RSpec.describe MemberRoles::RolesFinder, feature_category: :system_access do
   context 'when filtering roles by parent' do
     let(:params) { { parent: group } }
 
-    context 'when on SaaS', :saas do
-      before do
-        stub_saas_features(gitlab_com_subscriptions: true)
-      end
-
+    context 'when on SaaS', :saas, :saas_gitlab_com_subscriptions do
       context 'when user is not a group owner' do
         it 'returns an empty array' do
           expect(find_member_roles).to be_empty
@@ -146,11 +142,7 @@ RSpec.describe MemberRoles::RolesFinder, feature_category: :system_access do
   context 'when filtering group-level roles by ids' do
     let(:params) { { id: member_role_1.id } }
 
-    context 'when on SaaS', :saas do
-      before do
-        stub_saas_features(gitlab_com_subscriptions: true)
-      end
-
+    context 'when on SaaS', :saas, :saas_gitlab_com_subscriptions do
       context 'when the user is not the group owner' do
         it 'returns an empty array' do
           expect(find_member_roles).to be_empty
@@ -235,11 +227,7 @@ RSpec.describe MemberRoles::RolesFinder, feature_category: :system_access do
         end
       end
 
-      context 'when on SaaS', :saas do
-        before do
-          stub_saas_features(gitlab_com_subscriptions: true)
-        end
-
+      context 'when on SaaS', :saas, :saas_gitlab_com_subscriptions do
         it 'raises an error' do
           expect { find_member_roles }.to raise_error(ArgumentError)
         end
@@ -259,11 +247,7 @@ RSpec.describe MemberRoles::RolesFinder, feature_category: :system_access do
         end
       end
 
-      context 'when on SaaS', :saas do
-        before do
-          stub_saas_features(gitlab_com_subscriptions: true)
-        end
-
+      context 'when on SaaS', :saas, :saas_gitlab_com_subscriptions do
         it 'raises an error' do
           expect { find_member_roles }.to raise_error(ArgumentError)
         end
@@ -341,21 +325,13 @@ RSpec.describe MemberRoles::RolesFinder, feature_category: :system_access do
       end
     end
 
-    context 'when on SaaS', :saas do
-      before do
-        stub_saas_features(gitlab_com_subscriptions: true)
-      end
-
+    context 'when on SaaS', :saas, :saas_gitlab_com_subscriptions do
       it_behaves_like 'filters assignable roles'
     end
   end
 
-  context 'when sorting member roles' do
+  context 'when sorting member roles', :saas_gitlab_com_subscriptions do
     using RSpec::Parameterized::TableSyntax
-
-    before do
-      stub_saas_features(gitlab_com_subscriptions: true)
-    end
 
     let_it_be(:name_asc) { [member_role_2, member_role_1] }
     let_it_be(:name_desc) { [member_role_1, member_role_2] }

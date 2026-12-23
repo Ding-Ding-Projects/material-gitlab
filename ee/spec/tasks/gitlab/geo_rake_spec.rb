@@ -21,38 +21,36 @@ RSpec.describe 'gitlab:geo rake tasks', :geo, :silence_stdout, feature_category:
     let!(:current_node) { create(:geo_node) }
     let!(:geo_node_status) { build(:geo_node_status, :healthy, geo_node: current_node) }
 
-    around do |example|
-      example.run
-    rescue SystemExit
-    end
-
+    # The task always ends in exit or abort, so every example has to expect the
+    # SystemExit itself: rescuing it around the example would let the output
+    # matchers pass without ever comparing anything.
     before do
       allow(GeoNodeStatus).to receive(:current_node_status).and_return(geo_node_status)
       allow(Gitlab.config.geo.registry_replication).to receive(:enabled).and_return(true)
 
-      allow(Gitlab::Geo::GeoNodeStatusCheck).to receive(:replication_verification_complete?)
-                                                  .and_return(complete)
+      # The task calls this on the instance it builds; stubbing the class never took effect.
+      allow_next_instance_of(Gitlab::Geo::GeoNodeStatusCheck) do |status_check|
+        allow(status_check).to receive(:replication_verification_complete?).and_return(complete)
+      end
     end
 
     context 'when replication is up-to-date' do
       let(:complete) { true }
 
-      it 'prints a success message' do
-        expect { run_task }.to output(/SUCCESS - Replication is up-to-date/).to_stdout
+      it 'prints a success message and exits with 0' do
+        expect { run_task }
+          .to output(/SUCCESS - Replication is up-to-date/).to_stdout
+          .and raise_error(SystemExit) { |error| expect(error.status).to eq(0) }
       end
     end
 
     context 'when replication is not up-to-date' do
       let(:complete) { false }
 
-      it 'prints an error message' do
-        expect { run_task }.to output(/ERROR - Replication is not up-to-date/).to_stdout
-      end
-
-      it 'exits with a 1' do
-        expect { run_task }.to raise_error(SystemExit) do |error|
-          expect(error.status).to eq(1)
-        end
+      it 'prints an error message and exits with 1' do
+        expect { run_task }
+          .to output(/ERROR - Replication is not up-to-date/).to_stdout
+          .and raise_error(SystemExit) { |error| expect(error.status).to eq(1) }
       end
     end
 
@@ -67,10 +65,9 @@ RSpec.describe 'gitlab:geo rake tasks', :geo, :silence_stdout, feature_category:
       end
 
       it 'shows an error that the command is only available on a secondary node' do
-        expect do
-          run_task
-        rescue SystemExit
-        end.to output(/only available on a secondary node/).to_stdout
+        expect { run_task }
+          .to output(/only available on a secondary node/).to_stdout
+          .and raise_error(SystemExit)
       end
     end
 
@@ -83,7 +80,9 @@ RSpec.describe 'gitlab:geo rake tasks', :geo, :silence_stdout, feature_category:
         let(:complete) { true }
 
         it 'prints a success message' do
-          expect { run_task }.to output(/SUCCESS - Replication is up-to-date/).to_stdout
+          expect { run_task }
+            .to output(/SUCCESS - Replication is up-to-date/).to_stdout
+            .and raise_error(SystemExit)
         end
       end
     end
@@ -213,6 +212,7 @@ RSpec.describe 'gitlab:geo rake tasks', :geo, :silence_stdout, feature_category:
       stub_current_geo_node(current_node)
 
       allow(GeoNode).to receive(:current_node).and_return(current_node)
+      allow(Gitlab::Geo::LogicalReplication).to receive(:in_use?).and_return(false)
     end
 
     it 'removes primary and sets secondary as primary' do
@@ -274,7 +274,9 @@ RSpec.describe 'gitlab:geo rake tasks', :geo, :silence_stdout, feature_category:
 
         it 'fails' do
           expect { run_rake_task('gitlab:geo:update_primary_node_url') }
-            .to output(/This is not a primary node/).to_stdout.and raise_error(SystemExit)
+            .to output(/This is not a primary node/).to_stdout.and raise_error(SystemExit) { |error|
+              expect(error.status).to eq(1)
+            }
         end
       end
 
@@ -292,7 +294,9 @@ RSpec.describe 'gitlab:geo rake tasks', :geo, :silence_stdout, feature_category:
             allow(Gitlab::Geo).to receive(:primary_node).and_return(current_node)
 
             expect { run_rake_task('gitlab:geo:update_primary_node_url') }
-              .to output(/Error saving Geo node/).to_stdout.and raise_error(SystemExit)
+              .to output(/Error saving Geo node/).to_stdout.and raise_error(SystemExit) { |error|
+                expect(error.status).to eq(1)
+              }
           end
         end
 
@@ -348,6 +352,21 @@ RSpec.describe 'gitlab:geo rake tasks', :geo, :silence_stdout, feature_category:
         expect { run_rake_task('gitlab:geo:status') }.not_to raise_error
       end
 
+      context 'when the tracking database has pending migrations' do
+        before do
+          allow_next_instance_of(::Gitlab::Geo::HealthCheck) do |health_check|
+            allow(health_check).to receive(:tracking_database_needs_migration?).and_return(true)
+          end
+        end
+
+        it 'aborts with the migration steps instead of raising PG::UndefinedTable' do
+          expect(GeoNodeStatus).not_to receive(:current_node_status)
+
+          expect { run_rake_task('gitlab:geo:status') }
+            .to abort_execution.with_message(/pending migrations/)
+        end
+      end
+
       context 'with a healthy node' do
         before do
           geo_node_status.status_message = nil
@@ -384,6 +403,9 @@ RSpec.describe 'gitlab:geo rake tasks', :geo, :silence_stdout, feature_category:
 
           before do
             allow(Gitlab::Geo::HealthCheck).to receive(:new).and_return(health_check)
+            # The task checks the tracking database is migrated before it builds the
+            # status, and that check shares this health check.
+            allow(health_check).to receive(:tracking_database_needs_migration?).and_return(false)
           end
 
           it 'prints N/A when replication is not enabled' do
@@ -410,6 +432,35 @@ RSpec.describe 'gitlab:geo rake tasks', :geo, :silence_stdout, feature_category:
               db_replication_lag_seconds: nil
             )
             expect { run_rake_task('gitlab:geo:status') }.to output(%r{Database replication lag: N/A}).to_stdout
+          end
+
+          context 'when logical replication is in use' do
+            let(:health_check) { Gitlab::Geo::HealthCheck.new }
+
+            before do
+              allow(health_check).to receive(:logical_replication_mode?).and_return(true)
+              allow(Gitlab::Geo::LogicalReplication::SubscriberStatus).to receive(:new).and_return(
+                instance_double(Gitlab::Geo::LogicalReplication::SubscriberStatus, lag_seconds: lag_seconds)
+              )
+            end
+
+            context 'with a known lag' do
+              let(:lag_seconds) { 900 }
+
+              it 'prints the subscriber lag in seconds' do
+                expect { run_rake_task('gitlab:geo:status') }
+                  .to output(%r{Database replication lag: 900 seconds}).to_stdout
+              end
+            end
+
+            context 'with an unknown lag' do
+              let(:lag_seconds) { nil }
+
+              it 'prints N/A from the subscriber status', :aggregate_failures do
+                expect { run_rake_task('gitlab:geo:status') }.to output(%r{Database replication lag: N/A}).to_stdout
+                expect(Gitlab::Geo::LogicalReplication::SubscriberStatus).to have_received(:new)
+              end
+            end
           end
         end
 

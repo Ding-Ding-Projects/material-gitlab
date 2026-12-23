@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: ロングポーリング
 ---
 
@@ -21,7 +21,7 @@ title: ロングポーリング
 
 これらの問題を軽減するには、ロングポーリングを有効にする必要があります。
 
-前提要件: 
+前提条件: 
 
 - 管理者である必要があります。
 

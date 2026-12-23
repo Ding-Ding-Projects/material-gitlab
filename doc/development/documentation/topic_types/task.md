@@ -1,7 +1,7 @@
 ---
 stage: none
 group: Documentation Guidelines
-info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments-to-other-projects-and-subjects>.
+info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments-to-other-projects-and-subjects>.
 title: Task topic type
 ---
 
@@ -17,6 +17,8 @@ title: Title (starts with an active verb, like "Create a widget" or "Delete a wi
 
 Do this task when you want to...
 
+Task result (optional)
+
 Prerequisites (optional):
 
 - Thing 1
@@ -29,7 +31,7 @@ To do this task:
 1. Another step.
 1. Another step.
 
-Task result (optional). Next steps (optional).
+Next steps (optional).
 ```
 
 Here is an example.
@@ -53,7 +55,7 @@ To create an issue:
 1. Enter a title and description. If you have reference content that lists each field, link to it here.
 1. Select **Create issue**.
 
-The issue is created. To view it, filter the **Work items** list by **Type** = **Issue** and select your issue.
+To view the issue, filter the **Work items** list by **Type** = **Issue** and select your issue.
 ```
 
 ## Task topic titles
@@ -61,24 +63,7 @@ The issue is created. To view it, filter the **Work items** list by **Type** = *
 For the title text, use the structure `active verb` + `noun`.
 For example, `Create an issue`.
 
-## When a task has only one step
-
-If you need to write a task that has only one step, make that step an unordered list item.
-This format helps the step stand out, while keeping it consistent with the rules
-for lists.
-
-For example:
-
-```markdown
-title: Create a merge request
----
-
-To create a merge request:
-
-- In the upper-right corner, select **New merge request**.
-```
-
-### When more than one way exists to perform a task
+## When more than one way exists to perform a task
 
 If more than one way exists to perform a task in the UI, you should
 document the primary way only.
@@ -124,7 +109,7 @@ To change the default branch name for a group:
 1. Step.
 ```
 
-### To perform the task in the UI and API
+## To perform the task in the UI and API
 
 Usually an API exists to perform the same task that you perform in the UI.
 
@@ -197,5 +182,5 @@ Try to avoid phrases like `Ensure that` or `You must have`.
 
 ## Related topics
 
-- [How to write task steps](../styleguide/_index.md#navigation)
+- [How to write task steps](../styleguide/ui_text.md#navigation)
 - [Before and after example](concept.md#example)

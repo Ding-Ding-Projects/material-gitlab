@@ -65,6 +65,21 @@ RSpec.describe VirtualRegistries::Settings::CreateOrUpdateService, feature_categ
       end
     end
 
+    context 'when the user cannot update_virtual_registry_setting' do
+      before_all do
+        group.add_owner(current_user)
+      end
+
+      before do
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?)
+          .with(current_user, :update_virtual_registry_setting, having_attributes(group: group))
+          .and_return(false)
+      end
+
+      it_behaves_like 'denying access to virtual registries settings'
+    end
+
     context 'when a virtual registries setting exists' do
       let_it_be_with_reload(:setting) { create(:virtual_registries_setting, :disabled, group: group) }
 

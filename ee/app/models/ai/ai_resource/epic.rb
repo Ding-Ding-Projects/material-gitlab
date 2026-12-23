@@ -15,7 +15,7 @@ module Ai
       CHAT_UNIT_PRIMITIVE = :ask_epic
 
       def serialize_for_ai(content_limit: default_content_limit)
-        ::EpicSerializer.new(current_user: current_user) # rubocop: disable CodeReuse/Serializer
+        ::EpicSerializer.new(current_user: current_user) # rubocop: disable CodeReuse/Serializer -- serializes the epic for the chat prompt
                         .represent(resource, {
                           user: current_user,
                           notes_limit: content_limit,

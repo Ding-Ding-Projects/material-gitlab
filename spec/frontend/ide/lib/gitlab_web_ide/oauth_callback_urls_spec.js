@@ -72,18 +72,42 @@ describe('ide/lib/oauth_callback_urls', () => {
       ]);
     });
 
-    it('returns empty when given empty', () => {
-      expect(parseCallbackUrls('')).toEqual([]);
-      expect(logError).not.toHaveBeenCalled();
+    describe('when given empty', () => {
+      let result;
+
+      beforeEach(() => {
+        result = parseCallbackUrls('');
+      });
+
+      it('returns empty', () => {
+        expect(result).toEqual([]);
+        expect(logError).not.toHaveBeenCalled();
+      });
     });
 
-    it('returns empty when not valid JSON', () => {
-      expect(parseCallbackUrls('babar')).toEqual([]);
-      expect(logError).toHaveBeenCalledWith('Failed to parse callback URLs JSON');
+    describe('when not valid JSON', () => {
+      let result;
+
+      beforeEach(() => {
+        result = parseCallbackUrls('babar');
+      });
+
+      it('returns empty', () => {
+        expect(result).toEqual([]);
+        expect(logError).toHaveBeenCalledWith('Failed to parse callback URLs JSON');
+      });
     });
 
-    it('returns empty when not array JSON', () => {
-      expect(parseCallbackUrls('{}')).toEqual([]);
+    describe('when not array JSON', () => {
+      let result;
+
+      beforeEach(() => {
+        result = parseCallbackUrls('{}');
+      });
+
+      it('returns empty', () => {
+        expect(result).toEqual([]);
+      });
     });
   });
 });

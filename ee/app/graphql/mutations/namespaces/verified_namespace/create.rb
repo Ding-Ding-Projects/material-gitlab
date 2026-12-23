@@ -12,7 +12,8 @@ module Mutations
         include ::GitlabSubscriptions::SubscriptionHelper
 
         authorize :admin_all_resources
-        authorize_granular_token permissions: :create_verified_namespace, boundary: :instance, boundary_type: :instance
+        authorize_granular_token permissions: :create_verified_namespace, boundary: :instance, boundary_type: :instance,
+          assignable_when: [:admin]
 
         include Mutations::ResolvesNamespace
 

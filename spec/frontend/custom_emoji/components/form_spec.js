@@ -62,14 +62,16 @@ describe('Custom emoji form component', () => {
       });
     });
 
-    it('does not submit when form validation fails', async () => {
-      wrapper = createComponent();
+    describe('when form validation fails', () => {
+      beforeEach(async () => {
+        wrapper = createComponent();
+        findCustomEmojiFrom().trigger('submit');
+        await waitForPromises();
+      });
 
-      findCustomEmojiFrom().trigger('submit');
-
-      await waitForPromises();
-
-      expect(createCustomEmojiResponseSpy).not.toHaveBeenCalled();
+      it('does not submit', () => {
+        expect(createCustomEmojiResponseSpy).not.toHaveBeenCalled();
+      });
     });
 
     it.each`
@@ -87,30 +89,118 @@ describe('Custom emoji form component', () => {
       expect(findFormGroup().classes('is-invalid')).toBe(true);
     });
 
-    it('displays errors when mutation fails', async () => {
-      wrapper = createComponent(CREATED_CUSTOM_EMOJI_WITH_ERROR);
+    describe('when the URL is empty', () => {
+      beforeEach(async () => {
+        wrapper = createComponent();
+        findCustomEmojiNameInput().setValue('Test');
+        findCustomEmojiFrom().trigger('submit');
+        await waitForPromises();
+      });
 
-      completeForm();
-
-      await waitForPromises();
-
-      const alertMessages = findAlerts().wrappers.map((x) => x.text());
-
-      expect(alertMessages).toEqual(CREATED_CUSTOM_EMOJI_WITH_ERROR.data.createCustomEmoji.errors);
+      it('asks for a URL', () => {
+        expect(findCustomEmojiUrlFormGroup().text()).toContain(
+          'Please enter a URL for the custom emoji.',
+        );
+      });
     });
 
-    it('shows loading state when saving', async () => {
-      wrapper = createComponent();
+    describe.each`
+      url                                 | message
+      ${'example.com/emoji.png'}          | ${'The URL should start with http:// or https://'}
+      ${'/uploads/emoji.png'}             | ${'The URL should start with http:// or https://'}
+      ${'ftp://example.com/emoji.png'}    | ${'The URL should start with http:// or https://'}
+      ${'mailto:emoji@example.com'}       | ${'The URL should start with http:// or https://'}
+      ${'https://exa mple.com/emoji.png'} | ${'Please enter a URL for the custom emoji.'}
+    `('when the URL is $url', ({ url, message }) => {
+      beforeEach(async () => {
+        wrapper = createComponent();
 
-      completeForm();
+        findCustomEmojiNameInput().setValue('Test');
+        findCustomEmojiUrlInput().setValue(url);
+        findCustomEmojiFrom().trigger('submit');
 
-      await nextTick();
+        await waitForPromises();
+      });
 
-      expect(findSubmitBtn().props('loading')).toBe(true);
+      it(`shows "${message}"`, () => {
+        expect(findCustomEmojiUrlFormGroup().classes('is-invalid')).toBe(true);
+        expect(findCustomEmojiUrlFormGroup().text()).toContain(message);
+      });
 
-      await waitForPromises();
+      it('does not submit the form', () => {
+        expect(createCustomEmojiResponseSpy).not.toHaveBeenCalled();
+      });
+    });
 
-      expect(findSubmitBtn().props('loading')).toBe(false);
+    describe('when the URL has spaces around it', () => {
+      beforeEach(async () => {
+        wrapper = createComponent();
+
+        findCustomEmojiNameInput().setValue('Test');
+        findCustomEmojiUrlInput().setValue('  https://example.com/emoji.png  ');
+        findCustomEmojiFrom().trigger('submit');
+
+        await waitForPromises();
+      });
+
+      it('submits the form', () => {
+        expect(createCustomEmojiResponseSpy).toHaveBeenCalled();
+      });
+    });
+
+    describe('when the URL is only spaces', () => {
+      beforeEach(async () => {
+        wrapper = createComponent();
+
+        findCustomEmojiNameInput().setValue('Test');
+        findCustomEmojiUrlInput().setValue('   ');
+        findCustomEmojiFrom().trigger('submit');
+
+        await waitForPromises();
+      });
+
+      it('asks for a URL', () => {
+        expect(findCustomEmojiUrlFormGroup().text()).toContain(
+          'Please enter a URL for the custom emoji.',
+        );
+      });
+
+      it('does not submit the form', () => {
+        expect(createCustomEmojiResponseSpy).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('when mutation fails', () => {
+      let alertMessages;
+
+      beforeEach(async () => {
+        wrapper = createComponent(CREATED_CUSTOM_EMOJI_WITH_ERROR);
+        completeForm();
+        await waitForPromises();
+        alertMessages = findAlerts().wrappers.map((x) => x.text());
+      });
+
+      it('displays errors', () => {
+        expect(alertMessages).toEqual(
+          CREATED_CUSTOM_EMOJI_WITH_ERROR.data.createCustomEmoji.errors,
+        );
+      });
+    });
+
+    describe('when saving', () => {
+      beforeEach(async () => {
+        wrapper = createComponent();
+        completeForm();
+        await nextTick();
+      });
+
+      it('shows loading state', async () => {
+        expect(findSubmitBtn().props('loading')).toBe(true);
+
+        await waitForPromises();
+
+        expect(findSubmitBtn().props('loading')).toBe(false);
+      });
     });
   });
 });

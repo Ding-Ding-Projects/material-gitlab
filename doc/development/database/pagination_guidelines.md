@@ -40,7 +40,7 @@ With pagination, the data is split into equal pieces (pages). On the first visit
 
 ### Pick the right approach
 
-Let the database handle the pagination, filtering, and data retrieval. Implementing in-memory pagination on the backend (`paginate_array` from Kaminari) or on the frontend (JavaScript) might work for a few hundreds of records. If application limits are not defined, things can get out of control quickly.
+Let the database handle the pagination, filtering, and data retrieval. Implementing in-memory pagination on the backend (`paginate_array` from Kaminari) or on the frontend (JavaScript) might work for a few hundred records. If application limits are not defined, things can get out of control quickly.
 
 ### Reduce complexity
 
@@ -51,13 +51,13 @@ For the MVC version, consider the following:
 - Reduce the number of sort options to the minimum.
 - Reduce the number of filters (dropdown list, search bar) to the minimum.
 
-To make sorting and pagination efficient, for each sort option we need at least two database indexes (ascending, descending order). If we add filter options (by state or by author), we might need more indexes to maintain good performance. Indexes are not free, they can significantly affect the `UPDATE` query timings.
+To make sorting and pagination efficient, for each sort option we need at least two database indexes (ascending, descending order). If we add filter options (by state or by author), we might need more indexes to maintain good performance. Indexes are not free. They can significantly affect the `UPDATE` query timings.
 
 It's not possible to make all filter and sort combinations performant, so we should try optimizing the performance by usage patterns.
 
 ### Prepare for scaling
 
-Offset-based pagination is the easiest way to paginate over records, however, it does not scale well for large database tables. As a long-term solution, [keyset pagination](keyset_pagination.md) is preferred. Switching between offset and keyset pagination is generally straightforward and can be done without affecting the end-user if the following conditions are met:
+Offset-based pagination is the easiest way to paginate over records. However, it does not scale well for large database tables. As a long-term solution, [keyset pagination](keyset_pagination.md) is preferred. Switching between offset and keyset pagination is generally straightforward and can be done without affecting the end-user if the following conditions are met:
 
 - Avoid presenting total counts, prefer limit counts.
   - Example: count maximum 1001 records, and then on the UI show 1000+ if the count is 1001, show the actual number otherwise.
@@ -96,7 +96,7 @@ Example pagination bar:
 
 ![Page selector rendered by Kaminari](img/offset_pagination_ui_v13_11.jpg)
 
-The Kaminari gem renders a nice pagination bar on the UI with page numbers and optionally quick shortcuts the next, previous, first, and last page buttons. To render these buttons, Kaminari needs to know the number of rows, and for that, a count query is executed.
+The Kaminari gem renders a nice pagination bar on the UI with page numbers and optionally quick shortcuts to the next, previous, first, and last page buttons. To render these buttons, Kaminari needs to know the number of rows, and for that, a count query is executed.
 
 ```sql
 SELECT COUNT(*) FROM issues WHERE project_id = 1
@@ -106,7 +106,7 @@ SELECT COUNT(*) FROM issues WHERE project_id = 1
 
 ##### Index coverage
 
-To achieve the good performance, the `ORDER BY` clause needs to be covered by an index.
+To achieve good performance, the `ORDER BY` clause needs to be covered by an index.
 
 Assuming that we have the following index:
 
@@ -144,7 +144,7 @@ To fix this we need the following index:
 CREATE INDEX index_on_issues_project_id ON issues (project_id, id);
 ```
 
-By making the `id` column part of the index, the previous query reads maximum 20 rows. The query performs well regardless of the number of issues within a project. So with this change, we've also improved the initial page load (when the user loads the issue page).
+By making the `id` column part of the index, the previous query reads a maximum of 20 rows. The query performs well regardless of the number of issues within a project. So with this change, we've also improved the initial page load (when the user loads the issue page).
 
 > [!note]
 > Here we're leveraging the ordered property of the b-tree database index. Values in the index are sorted so reading 20 rows does not require further sorting.
@@ -167,9 +167,9 @@ In this case, the count query is not executed and the pagination no longer rende
 
 When we paginate over a large dataset, we might notice that the response time gets slower and slower. This is due to the `OFFSET` clause that seeks through the rows and skips N rows.
 
-From the user point of view, this might not be always noticeable. As the user paginates forward, the previous rows might be still in the buffer cache of the database. If the user shares the link with someone else and it's opened after a few minutes or hours, the response time might be significantly higher or it would even time out.
+From the user's point of view, this might not always be noticeable. As the user paginates forward, the previous rows might be still in the buffer cache of the database. If the user shares the link with someone else and it's opened after a few minutes or hours, the response time might be significantly higher or it would even time out.
 
-When requesting a large page number, the database needs to read `PAGE * PAGE_SIZE` rows. This makes offset pagination **unsuitable for large database tables** however, with an [optimization technique](offset_pagination_optimization.md) the overall performance of the database queries can be slightly improved.
+When requesting a large page number, the database needs to read `PAGE * PAGE_SIZE` rows. This makes offset pagination unsuitable for large database tables. However, with an [optimization technique](offset_pagination_optimization.md) the overall performance of the database queries can be slightly improved.
 
 Example: listing users on the Admin area
 
@@ -217,9 +217,9 @@ We can argue that a typical user does not visit these pages. However, API users 
 
 ### Keyset pagination
 
-Keyset pagination addresses the performance concerns of "skipping" previous rows when requesting a large page, however, it's not a drop-in replacement for offset-based pagination. When moving an API endpoint from offset-based pagination to keyset-based pagination, both must be supported. Removing one type of pagination entirely is a [breaking changes](../../update/terminology.md#breaking-change).
+Keyset pagination addresses the performance concerns of "skipping" previous rows when requesting a large page. However, it's not a drop-in replacement for offset-based pagination. When moving an API endpoint from offset-based pagination to keyset-based pagination, both must be supported. Removing one type of pagination entirely is a [breaking change](../../update/terminology.md#breaking-change).
 
-Keyset pagination used in both the [GraphQL API](../graphql_guide/pagination.md#keyset-pagination) and the [REST API](../../api/rest/_index.md#keyset-based-pagination).
+Keyset pagination is used in both the [GraphQL API](../graphql_guide/pagination.md#keyset-pagination) and the [REST API](../../api/rest/_index.md#keyset-based-pagination).
 
 Consider the following `issues` table:
 
@@ -286,7 +286,7 @@ Keyset pagination can only provide the next, previous, first, and last pages.
 
 ##### Complexity
 
-Building queries when we order by a single column is very easy, however, things get more complex if tie-breaker or multi-column ordering is used. The complexity increases if the columns are nullable.
+Building queries when we order by a single column is very easy. However, things get more complex if tie-breaker or multi-column ordering is used. The complexity increases if the columns are nullable.
 
 Example: ordering by `id` and `created_at` where `created_at` is nullable, query for getting the second page:
 
@@ -303,7 +303,8 @@ LIMIT 20
 
 ##### Tooling
 
-A generic keyset pagination library is available within the GitLab project which can most of the cases easily replace the existing, Kaminari based pagination with significant performance improvements when dealing with large datasets.
+A generic keyset pagination library is available within the GitLab project which can, in most cases,
+easily replace the existing, Kaminari-based pagination with significant performance improvements when dealing with large datasets.
 
 Example:
 

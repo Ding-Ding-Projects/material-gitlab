@@ -16,38 +16,54 @@ describe('Productivity analytics table getters', () => {
   });
 
   describe('sortIcon', () => {
-    it('returns the correct icon when sort order is asc', () => {
-      state = {
-        sortOrder: tableSortOrder.asc.value,
-      };
+    describe('when sort order is asc', () => {
+      beforeEach(() => {
+        state = {
+          sortOrder: tableSortOrder.asc.value,
+        };
+      });
 
-      expect(getters.sortIcon(state)).toBe('sort-lowest');
+      it('returns the correct icon', () => {
+        expect(getters.sortIcon(state)).toBe('sort-lowest');
+      });
     });
 
-    it('returns the correct icon when sort order is desc', () => {
-      state = {
-        sortOrder: tableSortOrder.desc.value,
-      };
+    describe('when sort order is desc', () => {
+      beforeEach(() => {
+        state = {
+          sortOrder: tableSortOrder.desc.value,
+        };
+      });
 
-      expect(getters.sortIcon(state)).toBe('sort-highest');
+      it('returns the correct icon', () => {
+        expect(getters.sortIcon(state)).toBe('sort-highest');
+      });
     });
   });
 
   describe('sortTooltipTitle', () => {
-    it('returns the correct title when sort order is asc', () => {
-      state = {
-        sortOrder: tableSortOrder.asc.value,
-      };
+    describe('when sort order is asc', () => {
+      beforeEach(() => {
+        state = {
+          sortOrder: tableSortOrder.asc.value,
+        };
+      });
 
-      expect(getters.sortTooltipTitle(state)).toBe('Ascending');
+      it('returns the correct title', () => {
+        expect(getters.sortTooltipTitle(state)).toBe('Ascending');
+      });
     });
 
-    it('returns the correct title when sort order is desc', () => {
-      state = {
-        sortOrder: tableSortOrder.desc.value,
-      };
+    describe('when sort order is desc', () => {
+      beforeEach(() => {
+        state = {
+          sortOrder: tableSortOrder.desc.value,
+        };
+      });
 
-      expect(getters.sortTooltipTitle(state)).toBe('Descending');
+      it('returns the correct title', () => {
+        expect(getters.sortTooltipTitle(state)).toBe('Descending');
+      });
     });
   });
 

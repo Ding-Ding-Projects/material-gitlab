@@ -9,6 +9,7 @@ module Mutations
       include Mutations::SpamProtection
       include Gitlab::InternalEventsTracking
 
+      authorize :update_snippet
       authorize_granular_token permissions: :update_snippet,
         boundaries: [
           { boundary_argument: :id, boundary: :project, boundary_type: :project },
@@ -82,10 +83,6 @@ module Mutations
         # Return nil to make it explicit that this method is mutating the args parameter, and that
         # the return value is not relevant and is not to be used.
         nil
-      end
-
-      def ability_name
-        'update'
       end
     end
   end

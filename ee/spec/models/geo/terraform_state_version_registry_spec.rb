@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Geo::TerraformStateVersionRegistry, :geo, type: :model, feature_category: :geo_replication do
+RSpec.describe Geo::TerraformStateVersionRegistry, :geo, feature_category: :geo_replication do
   let_it_be(:registry, freeze: true) { build(:geo_terraform_state_version_registry) }
 
   specify 'factory is valid' do

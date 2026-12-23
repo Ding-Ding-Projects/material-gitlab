@@ -54,14 +54,6 @@ RSpec.describe Onboarding::FreeRegistration, type: :undefined, feature_category:
     end
   end
 
-  describe '.learn_gitlab_redesign?' do
-    it { is_expected.not_to be_learn_gitlab_redesign }
-  end
-
-  describe '.redirect_to_company_form?' do
-    it { is_expected.not_to be_redirect_to_company_form }
-  end
-
   describe '.eligible_for_iterable_trigger?' do
     it { is_expected.to be_eligible_for_iterable_trigger }
   end

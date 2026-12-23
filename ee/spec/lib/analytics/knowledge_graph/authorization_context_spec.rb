@@ -5,10 +5,21 @@ require 'spec_helper'
 RSpec.describe Analytics::KnowledgeGraph::AuthorizationContext, feature_category: :knowledge_graph do
   let_it_be(:user) { create(:user) }
   let_it_be(:admin) { create(:admin) }
-  let_it_be(:root_group) { create(:group) }
-  let_it_be(:subgroup) { create(:group, parent: root_group) }
-  let_it_be(:project) { create(:project, namespace: subgroup) }
+  let_it_be(:root_group) { create(:group, :private, reporters: user) }
+  let_it_be(:subgroup) { create(:group, :private, parent: root_group) }
+  let_it_be(:project) { create(:project, :private, namespace: subgroup) }
   let_it_be(:enabled_namespace) { create(:knowledge_graph_enabled_namespace, namespace: root_group) }
+  let_it_be(:non_member) { create(:user) }
+  let_it_be(:external_user) { create(:user, :external) }
+  let_it_be(:bot_user) { create(:user, :bot) }
+  let_it_be(:subgroup_reporter) { create(:user, reporter_of: subgroup) }
+  let_it_be(:member_user) { create(:user) }
+  let_it_be(:enabled_group) { create(:group, :private) }
+  let_it_be(:non_enabled_group) { create(:group, :private) }
+
+  before_all do
+    create(:knowledge_graph_enabled_namespace, namespace: enabled_group)
+  end
 
   describe '#admin_user?' do
     context 'with regular user' do
@@ -58,8 +69,143 @@ RSpec.describe Analytics::KnowledgeGraph::AuthorizationContext, feature_category
     end
   end
 
+  describe '#internal_access?' do
+    subject(:context) { described_class.new(target_user) }
+
+    let(:target_user) { non_member }
+
+    context 'when only private enabled root namespaces exist' do
+      it 'returns false' do
+        expect(context.internal_access?).to be(false)
+      end
+    end
+
+    context 'when an internal enabled root namespace exists' do
+      let_it_be(:internal_root) { create(:group, :internal) }
+      let_it_be(:internal_enabled) { create(:knowledge_graph_enabled_namespace, namespace: internal_root) }
+
+      it 'returns true for an authenticated human non-external user on Self-Managed' do
+        expect(context.internal_access?).to be(true)
+      end
+
+      it 'memoizes the result within the same instance' do
+        context
+
+        control = ActiveRecord::QueryRecorder.new { context.internal_access? }
+        cached = ActiveRecord::QueryRecorder.new { context.internal_access? }
+
+        expect(control.count).to eq(1)
+        expect(cached.count).to eq(0)
+      end
+
+      it 'returns false when the orbit_internal_visibility feature flag is disabled' do
+        stub_feature_flags(orbit_internal_visibility: false)
+
+        expect(context.internal_access?).to be(false)
+      end
+
+      it 'returns false on GitLab.com', :saas do
+        expect(context.internal_access?).to be(false)
+      end
+
+      it 'returns false when gitlab_realm_saas? is true even if gitlab_com_subscriptions is disabled', :saas do
+        stub_saas_features(gitlab_com_subscriptions: false)
+
+        expect(context.internal_access?).to be(false)
+      end
+
+      it 'returns false when gitlab_com_subscriptions is enabled', :saas_gitlab_com_subscriptions do
+        expect(context.internal_access?).to be(false)
+      end
+
+      it 'returns false when the user has a licensed namespace ban even on an unrelated root' do
+        stub_licensed_features(unique_project_download_limit: true)
+        create(:namespace_ban, user: target_user, namespace: non_enabled_group)
+
+        expect(context.internal_access?).to be(false)
+      end
+
+      it 'returns true when unique_project_download_limit is not licensed even if the user has a namespace ban' do
+        stub_licensed_features(unique_project_download_limit: false)
+        create(:namespace_ban, user: target_user, namespace: internal_root)
+
+        expect(context.internal_access?).to be(true)
+      end
+
+      context 'with an external user' do
+        let(:target_user) { external_user }
+
+        it 'returns false' do
+          expect(context.internal_access?).to be(false)
+        end
+      end
+
+      context 'with a bot user' do
+        let(:target_user) { bot_user }
+
+        it 'returns false' do
+          expect(context.internal_access?).to be(false)
+        end
+      end
+
+      context 'with a service account user' do
+        let(:target_user) { create(:user, :service_account) }
+
+        it 'returns false' do
+          expect(context.internal_access?).to be(false)
+        end
+      end
+
+      context 'with an anonymous user' do
+        let(:target_user) { nil }
+
+        it 'returns false' do
+          expect(context.internal_access?).to be(false)
+        end
+      end
+
+      context 'with an admin user who can read all resources' do
+        let(:target_user) { admin }
+
+        before do
+          allow(admin).to receive(:can_read_all_resources?).and_return(true)
+        end
+
+        it 'returns false' do
+          expect(context.internal_access?).to be(false)
+        end
+      end
+
+      context 'with a user in another organization' do
+        let(:other_organization) { create(:organization) }
+        let(:target_user) { create(:user, organization: other_organization) }
+
+        it 'returns false' do
+          expect(context.internal_access?).to be(false)
+        end
+      end
+    end
+
+    context 'when a public enabled root namespace exists' do
+      let_it_be(:public_root) { create(:group, :public) }
+      let_it_be(:public_enabled) { create(:knowledge_graph_enabled_namespace, namespace: public_root) }
+
+      it 'returns true for an authenticated human non-external user on Self-Managed' do
+        expect(context.internal_access?).to be(true)
+      end
+    end
+  end
+
   describe '#reporter_plus_traversal_ids' do
     subject(:context) { described_class.new(user) }
+
+    let_it_be(:reporter_group) { create(:group) }
+    let_it_be(:sec_manager_group) { create(:group) }
+
+    before_all do
+      create(:knowledge_graph_enabled_namespace, namespace: reporter_group)
+      create(:knowledge_graph_enabled_namespace, namespace: sec_manager_group)
+    end
 
     # Helper: extract just the path strings, ignoring role tags.
     def paths_only(result)
@@ -70,11 +216,21 @@ RSpec.describe Analytics::KnowledgeGraph::AuthorizationContext, feature_category
       result[:group_traversal_ids].to_h { |entry| [entry.fetch('path'), entry.fetch('access_levels')] }
     end
 
-    context 'when user has reporter access to a root group' do
-      before_all do
-        root_group.add_reporter(user)
+    context 'on SaaS with the Orbit promo access gate', :saas_gitlab_com_subscriptions do
+      let(:root_prefix) { "#{root_group.organization_id}/#{root_group.id}/" }
+
+      it 'leaves out an enabled root group without the add-on or a trial' do
+        expect(paths_only(context.reporter_plus_traversal_ids)).to be_empty
       end
 
+      it 'includes an enabled root group with an active orbit_promo add-on' do
+        create(:gitlab_subscription_add_on_purchase, :orbit_promo, namespace: root_group)
+
+        expect(paths_only(context.reporter_plus_traversal_ids)).to include(root_prefix)
+      end
+    end
+
+    context 'when user has reporter access to a root group' do
       it 'returns hash with group_traversal_ids containing role-tagged tuples' do
         result = context.reporter_plus_traversal_ids
 
@@ -140,17 +296,11 @@ RSpec.describe Analytics::KnowledgeGraph::AuthorizationContext, feature_category
     end
 
     context 'when user has security manager access on one path and reporter on another' do
-      let_it_be(:reporter_group) { create(:group) }
-      let_it_be(:sec_manager_group) { create(:group) }
-      let_it_be(:mixed_user) { create(:user) }
-
-      subject(:context) { described_class.new(mixed_user) }
+      subject(:context) { described_class.new(member_user) }
 
       before_all do
-        create(:knowledge_graph_enabled_namespace, namespace: reporter_group)
-        create(:knowledge_graph_enabled_namespace, namespace: sec_manager_group)
-        reporter_group.add_reporter(mixed_user)
-        sec_manager_group.add_security_manager(mixed_user)
+        reporter_group.add_reporter(member_user)
+        sec_manager_group.add_security_manager(member_user)
       end
 
       it 'tags the security-manager path with SECURITY_MANAGER and the reporter path with REPORTER' do
@@ -166,20 +316,16 @@ RSpec.describe Analytics::KnowledgeGraph::AuthorizationContext, feature_category
     end
 
     context 'when user has developer access (above security manager)' do
-      let_it_be(:developer_group) { create(:group) }
-      let_it_be(:dev_user) { create(:user) }
-
-      subject(:context) { described_class.new(dev_user) }
+      subject(:context) { described_class.new(member_user) }
 
       before_all do
-        create(:knowledge_graph_enabled_namespace, namespace: developer_group)
-        developer_group.add_developer(dev_user)
+        enabled_group.add_developer(member_user)
       end
 
       it 'tags the path with the raw Developer access level' do
         result = context.reporter_plus_traversal_ids
 
-        prefix = "#{developer_group.organization_id}/#{developer_group.id}/"
+        prefix = "#{enabled_group.organization_id}/#{enabled_group.id}/"
         expect(path_to_roles(result)[prefix]).to eq([Gitlab::Access::DEVELOPER])
       end
     end
@@ -188,88 +334,64 @@ RSpec.describe Analytics::KnowledgeGraph::AuthorizationContext, feature_category
       # The shared group is tagged at LEAST(link_access, direct_access_on_sharer).
       # GroupGroupLink.group_access is restricted to [Guest, Planner, Reporter,
       # Developer, Maintainer, Owner].
-      let_it_be(:shared_group) { create(:group) }
-      let_it_be(:shared_with_group) { create(:group) }
-
       context 'when direct access on the sharer exceeds the link level' do
-        let_it_be(:dev_on_sharer_user) { create(:user) }
-
-        subject(:context) { described_class.new(dev_on_sharer_user) }
+        subject(:context) { described_class.new(member_user) }
 
         before_all do
-          create(:knowledge_graph_enabled_namespace, namespace: shared_group)
-          create(:group_group_link, shared_group: shared_group, shared_with_group: shared_with_group,
+          create(:group_group_link, shared_group: enabled_group, shared_with_group: non_enabled_group,
             group_access: Gitlab::Access::MAINTAINER)
-          shared_with_group.add_developer(dev_on_sharer_user)
+          non_enabled_group.add_developer(member_user)
         end
 
         it 'tags the shared group at the link cap (LEAST(MAINTAINER, DEVELOPER) = DEVELOPER)' do
           result = context.reporter_plus_traversal_ids
 
-          shared_prefix = "#{shared_group.organization_id}/#{shared_group.id}/"
+          shared_prefix = "#{enabled_group.organization_id}/#{enabled_group.id}/"
           expect(path_to_roles(result)[shared_prefix]).to eq([Gitlab::Access::DEVELOPER])
         end
       end
 
       context 'when direct access on the sharer is below the link level' do
-        let_it_be(:reporter_on_sharer_user) { create(:user) }
-        let_it_be(:other_shared) { create(:group) }
-        let_it_be(:other_sharer) { create(:group) }
-
-        subject(:context) { described_class.new(reporter_on_sharer_user) }
+        subject(:context) { described_class.new(member_user) }
 
         before_all do
-          create(:knowledge_graph_enabled_namespace, namespace: other_shared)
-          create(:group_group_link, shared_group: other_shared, shared_with_group: other_sharer,
+          create(:group_group_link, shared_group: enabled_group, shared_with_group: non_enabled_group,
             group_access: Gitlab::Access::MAINTAINER)
-          other_sharer.add_reporter(reporter_on_sharer_user)
+          non_enabled_group.add_reporter(member_user)
         end
 
         it 'tags the shared group at the direct cap (LEAST(MAINTAINER, REPORTER) = REPORTER)' do
           result = context.reporter_plus_traversal_ids
 
-          shared_prefix = "#{other_shared.organization_id}/#{other_shared.id}/"
+          shared_prefix = "#{enabled_group.organization_id}/#{enabled_group.id}/"
           expect(path_to_roles(result)[shared_prefix]).to eq([Gitlab::Access::REPORTER])
         end
       end
     end
 
     context 'when user has security manager access on the same path that also yields reporter rows' do
-      let_it_be(:promoted_group) { create(:group) }
-      let_it_be(:promoted_user) { create(:user) }
-
-      subject(:context) { described_class.new(promoted_user) }
+      subject(:context) { described_class.new(member_user) }
 
       before_all do
-        create(:knowledge_graph_enabled_namespace, namespace: promoted_group)
-        promoted_group.add_security_manager(promoted_user)
+        enabled_group.add_security_manager(member_user)
       end
 
       it 'keeps the higher role on that path' do
         result = context.reporter_plus_traversal_ids
 
-        promoted_prefix = "#{promoted_group.organization_id}/#{promoted_group.id}/"
+        promoted_prefix = "#{enabled_group.organization_id}/#{enabled_group.id}/"
         expect(path_to_roles(result)[promoted_prefix]).to eq([Gitlab::Access::SECURITY_MANAGER])
       end
     end
 
     context 'when user has access to a subgroup but not the parent' do
-      let_it_be(:other_root) { create(:group) }
-      let_it_be(:other_sub) { create(:group, parent: other_root) }
-      let_it_be(:leaf_user) { create(:user) }
-
-      subject(:context) { described_class.new(leaf_user) }
-
-      before_all do
-        create(:knowledge_graph_enabled_namespace, namespace: other_root)
-        other_sub.add_reporter(leaf_user)
-      end
+      subject(:context) { described_class.new(subgroup_reporter) }
 
       it 'returns the subgroup traversal path, not the parent' do
         paths = paths_only(context.reporter_plus_traversal_ids)
 
-        sub_prefix = "#{other_sub.organization_id}/#{other_sub.traversal_ids.join('/')}/"
-        root_only = "#{other_root.organization_id}/#{other_root.id}/"
+        sub_prefix = "#{subgroup.organization_id}/#{subgroup.traversal_ids.join('/')}/"
+        root_only = "#{root_group.organization_id}/#{root_group.id}/"
 
         expect(paths).to include(sub_prefix)
         expect(paths).not_to include(root_only)
@@ -277,45 +399,34 @@ RSpec.describe Analytics::KnowledgeGraph::AuthorizationContext, feature_category
     end
 
     context 'when user has access to multiple unrelated groups' do
-      let_it_be(:group_a) { create(:group) }
-      let_it_be(:group_b) { create(:group) }
-      let_it_be(:multi_user) { create(:user) }
-
-      subject(:context) { described_class.new(multi_user) }
+      subject(:context) { described_class.new(member_user) }
 
       before_all do
-        create(:knowledge_graph_enabled_namespace, namespace: group_a)
-        create(:knowledge_graph_enabled_namespace, namespace: group_b)
-        group_a.add_reporter(multi_user)
-        group_b.add_reporter(multi_user)
+        enabled_group.add_reporter(member_user)
+        reporter_group.add_reporter(member_user)
       end
 
       it 'returns separate traversal paths for each group' do
         paths = paths_only(context.reporter_plus_traversal_ids)
 
         expect(paths.size).to be >= 2
-        expect(paths).to include("#{group_a.organization_id}/#{group_a.id}/")
-        expect(paths).to include("#{group_b.organization_id}/#{group_b.id}/")
+        expect(paths).to include("#{enabled_group.organization_id}/#{enabled_group.id}/")
+        expect(paths).to include("#{reporter_group.organization_id}/#{reporter_group.id}/")
       end
     end
 
     context 'when user has access to both parent and child' do
-      let_it_be(:parent) { create(:group) }
-      let_it_be(:child) { create(:group, parent: parent) }
-      let_it_be(:both_user) { create(:user) }
-
-      subject(:context) { described_class.new(both_user) }
+      subject(:context) { described_class.new(member_user) }
 
       before_all do
-        create(:knowledge_graph_enabled_namespace, namespace: parent)
-        parent.add_reporter(both_user)
-        child.add_reporter(both_user)
+        root_group.add_reporter(member_user)
+        subgroup.add_reporter(member_user)
       end
 
       it 'deduplicates via trie to parent prefix only' do
         paths = paths_only(context.reporter_plus_traversal_ids)
-        parent_prefix = "#{parent.organization_id}/#{parent.id}/"
-        child_prefix = "#{parent.organization_id}/#{child.traversal_ids.join('/')}/"
+        parent_prefix = "#{root_group.organization_id}/#{root_group.id}/"
+        child_prefix = "#{root_group.organization_id}/#{subgroup.traversal_ids.join('/')}/"
 
         expect(paths).to include(parent_prefix)
         expect(paths).not_to include(child_prefix)
@@ -323,131 +434,25 @@ RSpec.describe Analytics::KnowledgeGraph::AuthorizationContext, feature_category
     end
 
     context 'when user has access to deeply nested group' do
-      let_it_be(:level1) { create(:group) }
-      let_it_be(:level2) { create(:group, parent: level1) }
-      let_it_be(:level3) { create(:group, parent: level2) }
-      let_it_be(:deep_user) { create(:user) }
+      let_it_be(:deep_group) { create(:group, :private, parent: subgroup, reporters: member_user) }
 
-      subject(:context) { described_class.new(deep_user) }
-
-      before_all do
-        create(:knowledge_graph_enabled_namespace, namespace: level1)
-        level3.add_reporter(deep_user)
-      end
+      subject(:context) { described_class.new(member_user) }
 
       it 'returns the full traversal path for the leaf group' do
         paths = paths_only(context.reporter_plus_traversal_ids)
 
-        expected = "#{level3.organization_id}/#{level3.traversal_ids.join('/')}/"
+        expected = "#{deep_group.organization_id}/#{deep_group.traversal_ids.join('/')}/"
         expect(paths).to include(expected)
         expect(paths.size).to eq(1)
       end
     end
 
-    context 'when traversal IDs exceed the threshold' do
-      # Stub the finder so the spec doesn't need 600 real groups. The
-      # private helper returns the same shape that
-      # Search::GroupsFinder#execute_with_access_levels produces: one hash
-      # per group with organization_id, traversal_ids, and access_levels.
-      let(:large_rows) do
-        (1..600).map do |i|
-          { organization_id: 1, traversal_ids: [i], access_levels: [Gitlab::Access::REPORTER] }
-        end
-      end
-
-      let(:metrics) { Gitlab::Metrics::KnowledgeGraph::TraversalIds }
-
-      before do
-        allow(context).to receive_messages(
-          reporter_plus_group_rows: large_rows,
-          enabled_root_namespace_ids: large_rows.map { |row| row[:traversal_ids].first }
-        )
-        allow(metrics).to receive_messages(
-          observe_traversal_ids_count: nil,
-          observe_compaction_ratio: nil,
-          increment_threshold_exceeded: nil
-        )
-      end
-
-      it 'increments the threshold exceeded counter' do
-        expect(metrics).to receive(:increment_threshold_exceeded)
-
-        context.reporter_plus_traversal_ids
-      end
-
-      it 'logs a warning with structured data' do
-        expect_next_instance_of(Gitlab::KnowledgeGraph::Logger) do |logger|
-          expect(logger).to receive(:warn).with(hash_including(
-            message: 'Traversal ID count exceeds threshold',
-            Labkit::Fields::GL_USER_ID => user.id,
-            traversal_ids_count: 600,
-            threshold: described_class::MAX_TRAVERSAL_IDS
-          ))
-        end
-
-        context.reporter_plus_traversal_ids
-      end
-
-      it 'returns results truncated to MAX_TRAVERSAL_IDS' do
-        paths = paths_only(context.reporter_plus_traversal_ids)
-
-        expect(paths.size).to eq(described_class::MAX_TRAVERSAL_IDS)
-      end
-    end
-
-    context 'when traversal IDs exceed the threshold across multiple access levels' do
-      let(:large_rows) do
-        (1..400).map do |i|
-          { organization_id: 1, traversal_ids: [i], access_levels: [Gitlab::Access::REPORTER] }
-        end + (401..800).map do |i|
-          { organization_id: 1, traversal_ids: [i], access_levels: [Gitlab::Access::DEVELOPER] }
-        end
-      end
-
-      let(:metrics) { Gitlab::Metrics::KnowledgeGraph::TraversalIds }
-
-      before do
-        allow(context).to receive_messages(
-          reporter_plus_group_rows: large_rows,
-          enabled_root_namespace_ids: large_rows.map { |row| row[:traversal_ids].first }
-        )
-        allow(metrics).to receive_messages(
-          observe_traversal_ids_count: nil,
-          observe_compaction_ratio: nil,
-          increment_threshold_exceeded: nil
-        )
-      end
-
-      it 'applies the cap globally rather than once per access-level bucket' do
-        result = context.reporter_plus_traversal_ids
-
-        expect(result[:group_traversal_ids].size).to eq(described_class::MAX_TRAVERSAL_IDS)
-        expect(metrics).to have_received(:increment_threshold_exceeded).once
-      end
-    end
-
-    context 'when a role tier has no rows' do
-      it 'returns an empty path list without recording compaction metrics' do
-        metrics = Gitlab::Metrics::KnowledgeGraph::TraversalIds
-
-        expect(metrics).not_to receive(:observe_traversal_ids_count)
-        expect(metrics).not_to receive(:observe_compaction_ratio)
-
-        expect(context.send(:compact_and_format_paths, [])).to eq([])
-      end
-    end
-
     context 'when user has reporter access to enabled and non-enabled roots' do
-      let_it_be(:enabled_group) { create(:group) }
-      let_it_be(:non_enabled_group) { create(:group) }
-      let_it_be(:partial_user) { create(:user) }
-
-      subject(:context) { described_class.new(partial_user) }
+      subject(:context) { described_class.new(member_user) }
 
       before_all do
-        create(:knowledge_graph_enabled_namespace, namespace: enabled_group)
-        enabled_group.add_reporter(partial_user)
-        non_enabled_group.add_reporter(partial_user)
+        enabled_group.add_reporter(member_user)
+        non_enabled_group.add_reporter(member_user)
       end
 
       it 'includes only paths under enabled root namespaces' do
@@ -457,10 +462,42 @@ RSpec.describe Analytics::KnowledgeGraph::AuthorizationContext, feature_category
       end
     end
 
-    context 'when user has no group access' do
-      let_it_be(:user_without_groups) { create(:user) }
+    context 'when user has several paths with different access levels' do
+      subject(:context) { described_class.new(member_user) }
 
-      subject(:context) { described_class.new(user_without_groups) }
+      let_it_be(:maintainer_subgroup) { create(:group, parent: reporter_group) }
+
+      before_all do
+        reporter_group.add_reporter(member_user)
+        maintainer_subgroup.add_maintainer(member_user)
+        sec_manager_group.add_security_manager(member_user)
+      end
+
+      it 'returns the exact payload, sorted by path' do
+        expected = [
+          { 'path' => reporter_group.traversal_path(with_organization: true),
+            'access_levels' => [Gitlab::Access::REPORTER] },
+          { 'path' => maintainer_subgroup.traversal_path(with_organization: true),
+            'access_levels' => [Gitlab::Access::MAINTAINER] },
+          { 'path' => sec_manager_group.traversal_path(with_organization: true),
+            'access_levels' => [Gitlab::Access::SECURITY_MANAGER] }
+        ].sort_by { |entry| entry['path'] }
+
+        expect(context.reporter_plus_traversal_ids).to eq({ group_traversal_ids: expected })
+      end
+
+      it 'stops at the limit of member group entries' do
+        stub_const('Analytics::Orbit::MemberGroups::MAX_ENTRIES', 2)
+
+        expect(paths_only(context.reporter_plus_traversal_ids)).to eq(
+          [reporter_group, maintainer_subgroup, sec_manager_group]
+            .map { |group| group.traversal_path(with_organization: true) }.sort.first(2)
+        )
+      end
+    end
+
+    context 'when user has no group access' do
+      subject(:context) { described_class.new(non_member) }
 
       it 'returns hash with empty group_traversal_ids' do
         result = context.reporter_plus_traversal_ids
@@ -470,15 +507,11 @@ RSpec.describe Analytics::KnowledgeGraph::AuthorizationContext, feature_category
     end
 
     context 'when user has guest access only' do
-      let_it_be(:guest_user) { create(:user) }
-      let_it_be(:guest_group) { create(:group) }
-
       before_all do
-        create(:knowledge_graph_enabled_namespace, namespace: guest_group)
-        guest_group.add_guest(guest_user)
+        enabled_group.add_guest(member_user)
       end
 
-      subject(:context) { described_class.new(guest_user) }
+      subject(:context) { described_class.new(member_user) }
 
       it 'does not include guest-only groups' do
         result = context.reporter_plus_traversal_ids
@@ -494,16 +527,6 @@ RSpec.describe Analytics::KnowledgeGraph::AuthorizationContext, feature_category
         result = context.reporter_plus_traversal_ids
 
         expect(result).to eq({ group_traversal_ids: [] })
-      end
-    end
-
-    context 'when original traversal ID count is zero' do
-      subject(:context) { described_class.new(user) }
-
-      it 'skips compaction ratio observation' do
-        expect(Gitlab::Metrics::KnowledgeGraph::TraversalIds).not_to receive(:observe_compaction_ratio)
-
-        context.send(:observe_compaction_ratio, 0, 0)
       end
     end
   end
@@ -532,24 +555,23 @@ RSpec.describe Analytics::KnowledgeGraph::AuthorizationContext, feature_category
     context 'with user who has groups in enabled namespaces' do
       subject(:context) { described_class.new(user) }
 
-      before_all do
-        root_group.add_reporter(user)
-      end
-
       it 'returns true' do
         expect(context.has_enabled_namespaces?).to be(true)
+      end
+
+      context 'on SaaS with the Orbit promo access gate', :saas_gitlab_com_subscriptions do
+        it 'returns false when the enabled group has no add-on or trial' do
+          expect(context.has_enabled_namespaces?).to be(false)
+        end
       end
     end
 
     context 'with user who has no groups in enabled namespaces' do
-      let_it_be(:excluded_user) { create(:user) }
-      let_it_be(:non_enabled_group) { create(:group) }
-
       before_all do
-        non_enabled_group.add_reporter(excluded_user)
+        non_enabled_group.add_reporter(member_user)
       end
 
-      subject(:context) { described_class.new(excluded_user) }
+      subject(:context) { described_class.new(member_user) }
 
       it 'returns false' do
         expect(context.has_enabled_namespaces?).to be(false)
@@ -557,9 +579,7 @@ RSpec.describe Analytics::KnowledgeGraph::AuthorizationContext, feature_category
     end
 
     context 'with user who has no reporter+ group memberships' do
-      let_it_be(:groupless_user) { create(:user) }
-
-      subject(:context) { described_class.new(groupless_user) }
+      subject(:context) { described_class.new(non_member) }
 
       it 'returns false without querying EnabledNamespace' do
         expect(Analytics::KnowledgeGraph::EnabledNamespace).not_to receive(:for_root_namespace_id)
@@ -569,17 +589,7 @@ RSpec.describe Analytics::KnowledgeGraph::AuthorizationContext, feature_category
     end
 
     context 'with user who has reporter access only on a subgroup of an enabled root' do
-      let_it_be(:enabled_root) { create(:group) }
-      let_it_be(:child_group) { create(:group, parent: enabled_root) }
-      let_it_be(:subgroup_user) { create(:user) }
-
-      let_it_be(:enabled_root_ns) { create(:knowledge_graph_enabled_namespace, namespace: enabled_root) }
-
-      before_all do
-        child_group.add_reporter(subgroup_user)
-      end
-
-      subject(:context) { described_class.new(subgroup_user) }
+      subject(:context) { described_class.new(subgroup_reporter) }
 
       it 'returns true' do
         expect(context.has_enabled_namespaces?).to be(true)
@@ -587,19 +597,13 @@ RSpec.describe Analytics::KnowledgeGraph::AuthorizationContext, feature_category
     end
 
     context 'with user whose only reporter+ access to an enabled namespace is via group_group_link' do
-      let_it_be(:enabled_root) { create(:group) }
-      let_it_be(:other_group) { create(:group) }
-      let_it_be(:linked_user) { create(:user) }
-
-      let_it_be(:enabled_ns) { create(:knowledge_graph_enabled_namespace, namespace: enabled_root) }
-
       before_all do
-        create(:group_group_link, shared_group: enabled_root, shared_with_group: other_group,
+        create(:group_group_link, shared_group: enabled_group, shared_with_group: non_enabled_group,
           group_access: Gitlab::Access::REPORTER)
-        other_group.add_reporter(linked_user)
+        non_enabled_group.add_reporter(member_user)
       end
 
-      subject(:context) { described_class.new(linked_user) }
+      subject(:context) { described_class.new(member_user) }
 
       it 'returns true' do
         expect(context.has_enabled_namespaces?).to be(true)
@@ -607,67 +611,228 @@ RSpec.describe Analytics::KnowledgeGraph::AuthorizationContext, feature_category
     end
 
     context 'when group_group_link grants only guest access to an enabled namespace' do
-      let_it_be(:enabled_root) { create(:group) }
-      let_it_be(:other_group) { create(:group) }
-      let_it_be(:guest_link_user) { create(:user) }
-
-      let_it_be(:enabled_ns) { create(:knowledge_graph_enabled_namespace, namespace: enabled_root) }
-
       before_all do
-        create(:group_group_link, shared_group: enabled_root, shared_with_group: other_group,
+        create(:group_group_link, shared_group: enabled_group, shared_with_group: non_enabled_group,
           group_access: Gitlab::Access::GUEST)
-        other_group.add_reporter(guest_link_user)
+        non_enabled_group.add_reporter(member_user)
       end
 
-      subject(:context) { described_class.new(guest_link_user) }
+      subject(:context) { described_class.new(member_user) }
 
       it 'returns false' do
         expect(context.has_enabled_namespaces?).to be(false)
       end
     end
+
+    context 'when an internal enabled root namespace exists' do
+      let_it_be(:internal_root) { create(:group, :internal) }
+      let_it_be(:internal_enabled) { create(:knowledge_graph_enabled_namespace, namespace: internal_root) }
+
+      it 'returns true for a human non-external user with no memberships on Self-Managed' do
+        expect(described_class.new(non_member).has_enabled_namespaces?).to be(true)
+      end
+
+      it 'returns false when the orbit_internal_visibility feature flag is disabled' do
+        stub_feature_flags(orbit_internal_visibility: false)
+
+        expect(described_class.new(non_member).has_enabled_namespaces?).to be(false)
+      end
+
+      it 'returns false when the user has a licensed namespace ban and no memberships' do
+        stub_licensed_features(unique_project_download_limit: true)
+        create(:namespace_ban, user: non_member, namespace: non_enabled_group)
+
+        expect(described_class.new(non_member).has_enabled_namespaces?).to be(false)
+      end
+
+      it 'returns true when a banned user still holds Reporter+ membership in an enabled root' do
+        stub_licensed_features(unique_project_download_limit: true)
+        create(:namespace_ban, user: subgroup_reporter, namespace: non_enabled_group)
+
+        expect(described_class.new(subgroup_reporter).has_enabled_namespaces?).to be(true)
+      end
+
+      it 'returns false on GitLab.com for a user with no memberships', :saas do
+        expect(described_class.new(non_member).has_enabled_namespaces?).to be(false)
+      end
+
+      it 'returns false for an external user with no memberships' do
+        expect(described_class.new(external_user).has_enabled_namespaces?).to be(false)
+      end
+
+      it 'returns false for a bot user with no memberships' do
+        expect(described_class.new(bot_user).has_enabled_namespaces?).to be(false)
+      end
+    end
   end
 
-  describe '#reporter_plus_root_namespace_ids' do
-    context 'with nil user' do
-      subject(:context) { described_class.new(nil) }
+  describe '.for' do
+    context 'with a request store', :request_store do
+      it 'returns the same context for the same user' do
+        first_context = described_class.for(user)
 
-      it 'returns an empty array' do
-        expect(context.reporter_plus_root_namespace_ids).to eq([])
+        expect(described_class.for(user)).to be(first_context)
+      end
+
+      it 'returns a different context for a different user' do
+        expect(described_class.for(user)).not_to be(described_class.for(admin))
+      end
+
+      it 'returns the same context for an anonymous user' do
+        first_context = described_class.for(nil)
+
+        expect(described_class.for(nil)).to be(first_context)
       end
     end
 
-    context 'with user who has no reporter+ group memberships' do
-      let_it_be(:groupless_user) { create(:user) }
+    it 'returns a new context without a request store' do
+      first_context = described_class.for(user)
 
-      subject(:context) { described_class.new(groupless_user) }
+      expect(described_class.for(user)).not_to be(first_context)
+    end
+  end
 
-      it 'returns an empty array' do
-        expect(context.reporter_plus_root_namespace_ids).to eq([])
+  describe '#enabled_root_namespace?' do
+    it 'is true for a Reporter in a group under an enabled root' do
+      expect(described_class.new(subgroup_reporter).enabled_root_namespace?(root_group.id)).to be(true)
+    end
+
+    it 'is false for an anonymous user' do
+      expect(described_class.new(nil).enabled_root_namespace?(root_group.id)).to be(false)
+    end
+
+    it 'is false for a Guest under that root' do
+      subgroup.add_guest(member_user)
+
+      expect(described_class.new(member_user).enabled_root_namespace?(root_group.id)).to be(false)
+    end
+
+    it 'is false for a root where the member is a Reporter but Orbit is off' do
+      non_enabled_group.add_reporter(member_user)
+
+      expect(described_class.new(member_user).enabled_root_namespace?(non_enabled_group.id)).to be(false)
+    end
+
+    context 'with an administrator who can read all resources' do
+      subject(:context) { described_class.new(admin) }
+
+      before do
+        allow(admin).to receive(:can_read_all_resources?).and_return(true)
+      end
+
+      it 'is true for an enabled root without membership' do
+        expect(context.enabled_root_namespace?(root_group.id)).to be(true)
+      end
+
+      it 'is false for a root where Orbit is off' do
+        expect(context.enabled_root_namespace?(non_enabled_group.id)).to be(false)
+      end
+
+      it 'is false for an enabled root that the promo gate does not entitle' do
+        stub_saas_features(gitlab_com_subscriptions: true)
+
+        expect(context.enabled_root_namespace?(root_group.id)).to be(false)
       end
     end
 
-    context 'with reporter access on a top-level group' do
-      subject(:context) { described_class.new(user) }
+    context 'with internal and public enabled roots on Self-Managed' do
+      let_it_be(:internal_root) { create(:group, :internal) }
+      let_it_be(:public_root) { create(:group, :public) }
+      let_it_be(:disabled_internal_root) { create(:group, :internal) }
 
       before_all do
-        root_group.add_reporter(user)
+        create(:knowledge_graph_enabled_namespace, namespace: internal_root)
+        create(:knowledge_graph_enabled_namespace, namespace: public_root)
       end
 
-      it 'returns the root namespace id' do
-        expect(context.reporter_plus_root_namespace_ids).to contain_exactly(root_group.id)
+      it 'is true for an enabled internal root without membership' do
+        expect(described_class.new(non_member).enabled_root_namespace?(internal_root.id)).to be(true)
+      end
+
+      it 'is true for a hybrid user on both their private member root and an internal root', :aggregate_failures do
+        hybrid_context = described_class.new(subgroup_reporter)
+
+        expect(hybrid_context.enabled_root_namespace?(root_group.id)).to be(true)
+        expect(hybrid_context.enabled_root_namespace?(internal_root.id)).to be(true)
+      end
+
+      it 'is false when the orbit_internal_visibility feature flag is disabled' do
+        stub_feature_flags(orbit_internal_visibility: false)
+
+        expect(described_class.new(non_member).enabled_root_namespace?(internal_root.id)).to be(false)
+      end
+
+      it 'is true for an enabled public root without membership' do
+        expect(described_class.new(non_member).enabled_root_namespace?(public_root.id)).to be(true)
+      end
+
+      it 'is false for an internal root where Orbit is off' do
+        expect(described_class.new(non_member).enabled_root_namespace?(disabled_internal_root.id)).to be(false)
+      end
+
+      it 'is false for a private enabled root without membership' do
+        expect(described_class.new(non_member).enabled_root_namespace?(root_group.id)).to be(false)
+      end
+
+      it 'is false for a non-member internal root when the user has a licensed namespace ban', :aggregate_failures do
+        stub_licensed_features(unique_project_download_limit: true)
+        create(:namespace_ban, user: subgroup_reporter, namespace: non_enabled_group)
+
+        banned_context = described_class.new(subgroup_reporter)
+        expect(banned_context.enabled_root_namespace?(internal_root.id)).to be(false)
+        expect(banned_context.enabled_root_namespace?(root_group.id)).to be(true)
+      end
+
+      it 'is false for an enabled internal root in another organization' do
+        other_organization = create(:organization)
+        other_org_root = create(:group, :internal, organization: other_organization)
+        create(:knowledge_graph_enabled_namespace, namespace: other_org_root)
+
+        expect(described_class.new(non_member).enabled_root_namespace?(other_org_root.id)).to be(false)
+      end
+
+      it 'is false on GitLab.com', :saas do
+        expect(described_class.new(non_member).enabled_root_namespace?(internal_root.id)).to be(false)
+      end
+
+      it 'is false for an external user' do
+        expect(described_class.new(external_user).enabled_root_namespace?(internal_root.id)).to be(false)
       end
     end
+  end
 
-    context 'with reporter access only on a subgroup' do
-      subject(:context) { described_class.new(user) }
+  describe '#traversal_paths_in_scope' do
+    before_all do
+      non_enabled_group.add_guest(user)
+    end
 
-      before_all do
-        subgroup.add_reporter(user)
-      end
+    let(:subgroup_path) { subgroup.traversal_path(with_organization: true) }
+    let(:project_path) { project.project_namespace.traversal_path(with_organization: true) }
+    let(:other_group_path) { non_enabled_group.traversal_path(with_organization: true) }
+    let(:paths) { [subgroup_path, project_path, other_group_path] }
 
-      it 'resolves to the root namespace id via traversal_ids.first' do
-        expect(context.reporter_plus_root_namespace_ids).to contain_exactly(root_group.id)
-      end
+    it 'returns the paths under an enabled root where the user is a Reporter' do
+      paths_in_scope = described_class.new(user).traversal_paths_in_scope(paths)
+
+      expect(paths_in_scope).to match_array([subgroup_path, project_path])
+    end
+
+    it 'returns no paths for a non-member internal user' do
+      internal_root = create(:group, :internal)
+      create(:knowledge_graph_enabled_namespace, namespace: internal_root)
+      internal_path = internal_root.traversal_path(with_organization: true)
+
+      expect(described_class.new(non_member).traversal_paths_in_scope([internal_path])).to be_empty
+    end
+
+    it 'returns all paths for an admin' do
+      allow(admin).to receive(:can_read_all_resources?).and_return(true)
+
+      expect(described_class.new(admin).traversal_paths_in_scope(paths)).to eq(paths)
+    end
+
+    it 'returns no paths for an anonymous user' do
+      expect(described_class.new(nil).traversal_paths_in_scope(paths)).to be_empty
     end
   end
 end

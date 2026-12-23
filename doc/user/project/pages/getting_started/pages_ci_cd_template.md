@@ -1,8 +1,9 @@
 ---
 stage: Plan
-group: Knowledge
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Planner Intelligence
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Create a GitLab Pages website from a CI/CD template
+description: Create a GitLab Pages website with a CI/CD template for a static site generator.
 ---
 
 {{< details >}}
@@ -19,21 +20,21 @@ the CI/CD pipeline to generate a Pages website.
 Use a `.gitlab-ci.yml` template when you have an existing project that you want to add a Pages site to.
 
 Your GitLab repository should contain files specific to an SSG, or plain HTML. After you complete
-these steps, you may have to do additional configuration for the Pages site to generate properly.
+these steps, you might have to do additional configuration for the Pages site to generate properly.
 
-1. In the top bar, select **Search or go to** and find your project.
-1. From the **Add** ({{< icon name="plus" >}}) dropdown list, select **New file**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. From the {{< ui text="Add to tree" >}} ({{< icon name="plus" >}}) dropdown list, select {{< ui text="Repository|New file" >}}.
 1. In the **Filename** text box, enter `.gitlab-ci.yml`. A dropdown list appears to the right of the text box.
-1. From the **Apply a template** dropdown list, in the **Pages** section, select the name of your SSG.
+1. From the {{< ui text="Apply a template" >}} dropdown list, in the **Pages** section, select the name of your SSG.
    For plain HTML, select **HTML**.
-1. In the **Commit message** box, type the commit message.
-1. Select **Commit changes**.
+1. In the {{< ui text="Commit message" >}} text box, type the commit message.
+1. Select {{< ui text="Commit changes" >}}.
 
 If everything is configured correctly, the site can take approximately 30 minutes to deploy.
 
-To view the pipeline, go to **Build** > **Pipelines**.
+To view the pipeline, go to {{< ui text="Navigation|Build" >}} > {{< ui text="Pipelines" >}}.
 
-When the pipeline is finished, go to **Deploy** > **Pages** to find the link to
+When the pipeline is finished, go to {{< ui text="Navigation|Deploy" >}} > {{< ui text="Pages" >}} to find the link to
 your Pages website.
 
 For every change pushed to your repository, GitLab CI/CD runs a new pipeline

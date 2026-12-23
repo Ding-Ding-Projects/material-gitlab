@@ -1,15 +1,16 @@
 <script>
 import {
   GlLoadingIcon,
-  GlIcon,
   GlDisclosureDropdown,
   GlDisclosureDropdownItem,
   GlDisclosureDropdownGroup,
   GlTooltipDirective,
   GlToastMixin,
 } from '@gitlab/ui';
-import { __, s__ } from '~/locale';
+import { __, s__, sprintf } from '~/locale';
 import api from '~/api';
+import { setCookie } from '~/lib/utils/common_utils';
+import { AI_OVERVIEW_COOKIE_NAME, EVENT_MR_TITLE_UPDATED } from '~/merge_requests/constants';
 import axios from '~/lib/utils/axios_utils';
 import { createAlert } from '~/alert';
 import MergeRequest from '~/merge_request';
@@ -18,23 +19,12 @@ import AbuseCategorySelector from '~/abuse_reports/components/abuse_category_sel
 export default {
   name: 'MrMoreDropdown',
   i18n: {
-    edit: __('Edit'),
-    copyReferenceText: __('Copy reference'),
     errorMessage: __('Something went wrong. Please try again.'),
     issuableName: __('merge request'),
-    reportAbuse: __('Report abuse'),
-    markAsReady: __('Mark as ready'),
-    markAsDraft: __('Mark as draft'),
-    close: __('Close %{issuableType}'),
-    closing: __('Closing %{issuableType}…'),
-    reopen: __('Reopen %{issuableType}'),
-    reopening: __('Reopening %{issuableType}…'),
-    lock: __('Lock %{issuableType}'),
-    mergeRequestActions: __('Merge request actions'),
+    moreActions: __('More actions'),
   },
   components: {
     GlLoadingIcon,
-    GlIcon,
     GlDisclosureDropdown,
     GlDisclosureDropdownItem,
     GlDisclosureDropdownGroup,
@@ -54,14 +44,8 @@ export default {
       default: '',
       required: false,
     },
-    editUrl: {
-      type: String,
-      default: '',
-      required: false,
-    },
     isCurrentUser: {
       type: Boolean,
-      default: false,
       required: true,
     },
     canUpdateMergeRequest: {
@@ -94,6 +78,21 @@ export default {
       default: 0,
       required: false,
     },
+    aiOverviewAvailable: {
+      type: Boolean,
+      default: false,
+      required: false,
+    },
+    aiOverviewEnabled: {
+      type: Boolean,
+      default: false,
+      required: false,
+    },
+    showLock: {
+      type: Boolean,
+      default: true,
+      required: false,
+    },
   },
   data() {
     return {
@@ -103,11 +102,12 @@ export default {
       isLoadingDraft: false,
       isReportAbuseDrawerOpen: false,
       isDropdownVisible: false,
+      reportedFromUrl: '',
     };
   },
   computed: {
     draftLabel() {
-      return this.draft ? this.$options.i18n.markAsReady : this.$options.i18n.markAsDraft;
+      return this.draft ? __('Mark as ready') : __('Mark as draft');
     },
     draftIcon() {
       return this.draft ? 'check-circle' : 'review-list';
@@ -115,18 +115,65 @@ export default {
     draftState() {
       return this.draft ? 'ready' : 'draft';
     },
-    editItem() {
+    copyReferenceItem() {
+      return { text: __('Copy reference'), icon: 'copy-to-clipboard' };
+    },
+    reportAbuseItem() {
+      return { text: __('Report abuse'), icon: 'abuse' };
+    },
+    mergeRequestOpenItem() {
       return {
-        text: this.$options.i18n.edit,
-        href: this.editUrl,
+        text: sprintf(__('Reopen %{issuableType}'), {
+          issuableType: this.$options.i18n.issuableName,
+        }),
+        icon: 'merge-request-open',
+      };
+    },
+    mergeRequestLockItem() {
+      return {
+        text: sprintf(__('Lock %{issuableType}'), {
+          issuableType: this.$options.i18n.issuableName,
+        }),
+        icon: 'lock',
+      };
+    },
+    mergeRequestDraftItem() {
+      return { text: this.draftLabel, icon: this.draftIcon };
+    },
+    mergeRequestCloseItem() {
+      return {
+        text: sprintf(__('Close %{issuableType}'), {
+          issuableType: this.$options.i18n.issuableName,
+        }),
+        icon: 'merge-request-close',
       };
     },
     showDropdownTooltip() {
-      return !this.isDropdownVisible ? this.$options.i18n.mergeRequestActions : '';
+      return !this.isDropdownVisible ? this.$options.i18n.moreActions : '';
+    },
+    aiOverviewLabel() {
+      return this.aiOverviewEnabled
+        ? s__('AiOverview|Switch to the classic overview')
+        : s__('AiOverview|Try the new overview');
+    },
+    aiOverviewItem() {
+      return { text: this.aiOverviewLabel, icon: 'tanuki-ai' };
     },
   },
+  mounted() {
+    // Draft status can also change through quick actions, the merge widget, or other tabs.
+    document.addEventListener(EVENT_MR_TITLE_UPDATED, this.handleTitleUpdated);
+  },
+  beforeUnmount() {
+    document.removeEventListener(EVENT_MR_TITLE_UPDATED, this.handleTitleUpdated);
+  },
   methods: {
+    handleTitleUpdated({ detail: { isDraft } }) {
+      this.draft = isDraft;
+    },
     draftAction() {
+      // Read before the request: the server push for this change can update `draft` first.
+      const isReady = this.draft;
       this.isLoadingDraft = true;
 
       axios
@@ -134,7 +181,7 @@ export default {
           params: { format: 'json' },
         })
         .then(({ data }) => {
-          MergeRequest.toggleDraftStatus(data.title, this.draft);
+          MergeRequest.toggleDraftStatus(data.title, isReady, data.title_html);
         })
         .catch(() => {
           createAlert({
@@ -142,7 +189,6 @@ export default {
           });
         })
         .finally(() => {
-          this.draft = !this.draft;
           this.isLoadingDraft = false;
           this.closeActionsDropdown();
         });
@@ -173,12 +219,17 @@ export default {
     reportAbuseAction(isOpen) {
       if (isOpen) {
         this.closeActionsDropdown();
+        this.reportedFromUrl = window.location.href;
       }
 
       this.isReportAbuseDrawerOpen = isOpen;
     },
     closeActionsDropdown() {
       this.$refs.mrMoreActionsDropdown.close();
+    },
+    toggleAiOverviewAction() {
+      setCookie(AI_OVERVIEW_COOKIE_NAME, String(!this.aiOverviewEnabled));
+      window.location.reload();
     },
     showReopenMergeRequestOption() {
       return !this.sourceProjectMissing && !this.isOpen;
@@ -194,114 +245,93 @@ export default {
 </script>
 
 <template>
-  <div class="gl-self-start" data-testid="merge-request-actions">
+  <div class="gl-self-center" data-testid="merge-request-actions">
     <gl-disclosure-dropdown
       id="new-actions-header-dropdown"
       ref="mrMoreActionsDropdown"
-      v-gl-tooltip="showDropdownTooltip"
-      :title="$options.i18n.mergeRequestActions"
+      v-gl-tooltip.bottom="showDropdownTooltip"
+      :title="$options.i18n.moreActions"
       data-testid="dropdown-toggle"
       placement="bottom-end"
       block
+      size="small"
       class="gl-w-full"
       :auto-close="false"
-      icon="ellipsis_v"
+      icon="ellipsis_h"
       category="tertiary"
       text-sr-only
       no-caret
-      :toggle-text="$options.i18n.mergeRequestActions"
+      :toggle-text="$options.i18n.moreActions"
       toggle-class="gl-flex"
       @shown="showDropdown"
       @hidden="hideDropdown"
     >
       <gl-disclosure-dropdown-group>
         <gl-disclosure-dropdown-item
-          v-if="canUpdateMergeRequest"
-          class="@sm/panel:!gl-hidden"
-          data-testid="edit-merge-request"
-          :item="editItem"
-        >
-          <template #list-item>
-            <gl-icon name="pencil" class="gl-mr-2" variant="subtle" />
-            {{ $options.i18n.edit }}
-          </template>
-        </gl-disclosure-dropdown-item>
-
-        <gl-disclosure-dropdown-item
           v-if="isOpen && canUpdateMergeRequest"
+          :item="mergeRequestDraftItem"
           data-testid="ready-and-draft-action"
           @action="draftAction"
         >
-          <template #list-item>
-            <gl-loading-icon v-if="isLoadingDraft" inline size="sm" />
-            <gl-icon v-else :name="draftIcon" class="gl-mr-2" variant="subtle" />
+          <template v-if="isLoadingDraft" #list-item>
+            <gl-loading-icon inline size="sm" class="gl-mr-2" />
             {{ draftLabel }}
           </template>
         </gl-disclosure-dropdown-item>
 
         <gl-disclosure-dropdown-item
           v-if="isOpen && canUpdateMergeRequest"
+          :item="mergeRequestCloseItem"
           @action="stateAction('close')"
         >
-          <template #list-item>
-            <template v-if="isLoading">
-              <gl-loading-icon inline size="sm" />
-              {{
-                sprintf($options.i18n.closing, {
-                  issuableType: $options.i18n.issuableName,
-                })
-              }}
-            </template>
-            <template v-else>
-              <gl-icon name="merge-request-close" class="gl-mr-2" variant="subtle" />
-              {{ sprintf($options.i18n.close, { issuableType: $options.i18n.issuableName }) }}
-            </template>
+          <template v-if="isLoading" #list-item>
+            <gl-loading-icon inline size="sm" class="gl-mr-2" />
+            {{
+              sprintf(__('Closing %{issuableType}…'), {
+                issuableType: $options.i18n.issuableName,
+              })
+            }}
           </template>
         </gl-disclosure-dropdown-item>
 
         <gl-disclosure-dropdown-item
           v-else-if="!isMerged && showReopenMergeRequestOption && canUpdateMergeRequest"
+          :item="mergeRequestOpenItem"
           data-testid="reopen-merge-request"
           @action="stateAction('reopen')"
         >
-          <template #list-item>
-            <template v-if="isLoading">
-              <gl-loading-icon inline size="sm" />
-              {{
-                sprintf($options.i18n.reopening, {
-                  issuableType: $options.i18n.issuableName,
-                })
-              }}
-            </template>
-            <template v-else>
-              <gl-icon name="merge-request-open" class="gl-mr-2" variant="subtle" />
-              {{ sprintf($options.i18n.reopen, { issuableType: $options.i18n.issuableName }) }}
-            </template>
+          <template v-if="isLoading" #list-item>
+            <gl-loading-icon inline size="sm" class="gl-mr-2" />
+            {{
+              sprintf(__('Reopening %{issuableType}…'), {
+                issuableType: $options.i18n.issuableName,
+              })
+            }}
           </template>
         </gl-disclosure-dropdown-item>
 
         <gl-disclosure-dropdown-item
-          v-if="canUpdateMergeRequest"
+          v-if="canUpdateMergeRequest && showLock"
+          :item="mergeRequestLockItem"
           data-testid="lock-merge-request"
           class="js-sidebar-lock-root"
-        >
-          <template #list-item>
-            <gl-icon name="lock" class="gl-mr-2" variant="subtle" />
-            {{ sprintf($options.i18n.lock, { issuableType: $options.i18n.issuableName }) }}
-          </template>
-        </gl-disclosure-dropdown-item>
+        />
 
         <gl-disclosure-dropdown-item
+          :item="copyReferenceItem"
           class="js-copy-reference"
           :data-clipboard-text="clipboardText"
           data-testid="copy-reference"
           @action="copyClipboardAction"
-        >
-          <template #list-item>
-            <gl-icon name="copy-to-clipboard" class="gl-mr-2" variant="subtle" />
-            {{ $options.i18n.copyReferenceText }}
-          </template>
-        </gl-disclosure-dropdown-item>
+        />
+      </gl-disclosure-dropdown-group>
+
+      <gl-disclosure-dropdown-group v-if="aiOverviewAvailable" bordered>
+        <gl-disclosure-dropdown-item
+          :item="aiOverviewItem"
+          data-testid="toggle-ai-overview"
+          @action="toggleAiOverviewAction"
+        />
       </gl-disclosure-dropdown-group>
 
       <gl-disclosure-dropdown-group
@@ -310,22 +340,18 @@ export default {
         :class="{ '!gl-mt-0 !gl-border-t-0 !gl-pt-0': !canUpdateMergeRequest }"
       >
         <gl-disclosure-dropdown-item
+          :item="reportAbuseItem"
           class="js-report-abuse-dropdown-item"
           data-testid="report-abuse-option"
           @action="reportAbuseAction(true)"
-        >
-          <template #list-item>
-            <gl-icon name="abuse" class="gl-mr-2" variant="subtle" />
-            {{ $options.i18n.reportAbuse }}
-          </template>
-        </gl-disclosure-dropdown-item>
+        />
       </gl-disclosure-dropdown-group>
     </gl-disclosure-dropdown>
 
     <abuse-category-selector
       v-if="!isCurrentUser && isReportAbuseDrawerOpen"
       :reported-user-id="reportedUserId"
-      :reported-from-url="url"
+      :reported-from-url="reportedFromUrl"
       :show-drawer="isReportAbuseDrawerOpen"
       @close-drawer="reportAbuseAction(false)"
     />

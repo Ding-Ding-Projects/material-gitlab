@@ -1,7 +1,7 @@
 ---
-stage: Create
+stage: GitLab Dedicated
 group: Import
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Project relations export API
 description: "Export project relations with the REST API."
 ---
@@ -29,6 +29,10 @@ If you want to use this API, your GitLab instance must meet certain
 ## Schedule a new export for a project
 
 Schedules a relations export for a specified project.
+
+By default, this endpoint is limited to 6 requests per minute for each user and project. Requests over the limit
+return `429 Too Many Requests`. On GitLab Self-Managed and GitLab Dedicated, administrators can
+[change this limit](../administration/settings/import_export_rate_limits.md).
 
 ```plaintext
 POST /projects/:id/export_relations
@@ -109,6 +113,10 @@ The status can be one of the following:
 ## Download an export
 
 Download the finished relations export.
+
+By default, this endpoint is limited to 100 requests per minute for each user and project. Requests over the limit
+return `429 Too Many Requests`. On GitLab Self-Managed and GitLab Dedicated, administrators can
+[change this limit](../administration/settings/import_export_rate_limits.md).
 
 ```plaintext
 GET /projects/:id/export_relations/download

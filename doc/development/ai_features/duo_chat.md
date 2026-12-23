@@ -22,12 +22,12 @@ Language Model (LLM) through the [AI Gateway](https://handbook.gitlab.com/handbo
 
 ## Which use cases lend themselves most to contributing to Chat?
 
-We aim to employ the Chat for all use cases and workflows that can benefit from a **conversational** interaction **between** **a user** and **an AI** that is driven by a large language model (LLM). Typically, these are:
+We aim to employ the Chat for all use cases and workflows that can benefit from a conversational interaction between a user and an AI that is driven by a large language model (LLM). Typically, these are:
 
-- **Creation and ideation** tasks as well as **Learning** tasks that are more effectively and more efficiently solved through iteration than through a one-shot interaction.
-- **Tasks** that are typically satisfiable with one-shot interactions but **that might need refinement or could turn into a conversation**.
-- Among the latter are tasks where the **AI may not get it right the first time but** where **users can easily course correct** by telling the AI more precisely what they need. For instance, "Explain this code" is a common question that most of the time would result in a satisfying answer, but sometimes the user may have additional questions.
-- **Tasks that benefit from the history of a conversation**, so neither the user nor the AI need to repeat themselves.
+- Creation and ideation tasks as well as learning tasks that are more effectively and more efficiently solved through iteration than through a one-shot interaction.
+- Tasks that are typically satisfiable with one-shot interactions but that might need refinement or could turn into a conversation.
+- Among the latter are tasks where the AI may not get it right the first time but where users can easily course correct by telling the AI more precisely what they need. For instance, "Explain this code" is a common question that most of the time would result in a satisfying answer, but sometimes the user may have additional questions.
+- Tasks that benefit from the history of a conversation, so neither the user nor the AI need to repeat themselves.
 
 Chat aims to be context aware and ultimately have access to all the resources in GitLab that the user has access to. Initially, this context was limited to the content of individual issues and epics, as well as GitLab documentation. Since then additional contexts have been added, such as code selection and code files. Currently, work is underway contributing vulnerability context and pipeline job context, so that users can ask questions about these contexts.
 
@@ -160,14 +160,14 @@ If you're building features that interact with GitLab Duo Chat conversations, yo
 GitLab Duo Chat supports multiple conversations. Each conversation is represented by a thread, which contains multiple messages. The important attributes of a thread are:
 
 - `id`: The `id` is required when replying to a thread.
-- `conversation_type`: This allows for distinguishing between the different available GitLab Duo Chat conversation types. See the [thread conversation types list](../../api/graphql/reference/_index.md#aiconversationsthreadsconversationtype).
+- `conversation_type`: This allows for distinguishing between the different available GitLab Duo Chat conversation types. See the [thread conversation types list](../../api/graphql/reference/enums.md#aiconversationsthreadsconversationtype).
   - If your feature needs its own conversation type, contact the GitLab Duo Chat team.
 
-If your feature requires calling GraphQL API directly, the following queries and mutations are available, for which you **must** specify the `conversation_type`.
+If your feature requires calling GraphQL API directly, the following queries and mutations are available, for which you must specify the `conversation_type`.
 
-- [Query.aiConversationThreads](../../api/graphql/reference/_index.md#queryaiconversationthreads): lists threads
-- [Query.aiMessages](../../api/graphql/reference/_index.md#queryaimessages): lists one thread's messages. **Must** specify `threadId`.
-- [Mutation.aiAction](../../api/graphql/reference/_index.md#mutationaiaction): creates one message. If `threadId` is specified the message is appended into that thread.
+- [Query.aiConversationThreads](../../api/graphql/reference/queries.md#aiconversationthreads): lists threads
+- [Query.aiMessages](../../api/graphql/reference/queries.md#aimessages): lists one thread's messages. Must specify `threadId`.
+- [Mutation.aiAction](../../api/graphql/reference/mutations.md#aiaction): creates one message. If `threadId` is specified the message is appended into that thread.
 
 All chat conversations have a retention period, controlled by the admin. The default retention period is 30 days after last reply.
 
@@ -180,7 +180,7 @@ All chat conversations have a retention period, controlled by the admin. The def
 ## Debugging
 
 To gather more insights about the full request, use the `Gitlab::Llm::Logger` file to debug logs.
-The default logging level on production is `INFO` and **must not** be used to log any data that could contain personal identifying information.
+The default logging level on production is `INFO` and must not be used to log any data that could contain personal identifying information.
 
 To follow the debugging messages related to the AI requests on the abstraction layer, you can use:
 
@@ -299,7 +299,7 @@ To add an example to the regression dataset, follow [this section](https://gitla
 
 For more information, see [the guideline of the regression evaluator](https://gitlab.com/gitlab-org/modelops/ai-model-validation-and-research/ai-evaluation/prompt-library/-/blob/main/doc/eli5/duo_chat/regression_evaluator.md#guideline).
 
-## GitLab Duo Chat Self-managed End-to-End Tests
+## GitLab Duo Chat End-to-End Tests for GitLab Self-Managed
 
 In MRs, the end-to-end tests exercise the GitLab Duo Chat functionality of GitLab Self-Managed instances by using an instance of the GitLab Linux package
 integrated with the `latest` version of AI Gateway. The instance of AI Gateway is configured to return [mock responses](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist#mocking-ai-model-responses).
@@ -318,7 +318,7 @@ Duo Agentic Chat reports client-side errors to Sentry to support monitoring and 
 Use the `captureExceptionForDuoChat` wrapper in
 `ee/app/assets/javascripts/ai/duo_agentic_chat/observability/sentry_utils.js`
 instead of calling Sentry directly.
-The wrapper automatically adds the `feature_category: 'duo_chat'` tag to every exception.
+The wrapper automatically adds the `feature_category: 'chat_engine'` tag to every exception.
 Callers can add extra tags, but cannot override `feature_category`.
 
 ```javascript
@@ -446,7 +446,7 @@ The implementation has three parts:
 
 1. A custom agent with its own tool that collects information from the user and
    returns structured data your component can consume. Each agent must define its
-   own tool — there is no shared generic tool.
+   own tool - there is no shared generic tool.
 1. A button that opens Duo Chat with that agent pre-selected and a few prompt suggestions.
 1. A component that listens for the tool completion event and applies the result.
 
@@ -807,9 +807,9 @@ return `true` in different contexts.
 
 | | GitLab.com | Dedicated or GitLab Self-Managed | All instances |
 |----------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------------------------|
-| for user outside of project or group (`user.can?(:access_duo_classic_chat)`)  | User needs to belong to at least one group on Premium or Ultimate tier with `duo_features_enabled` group setting switched on | - Instance needs to be on Premium or Ultimate tier<br>- Instance needs to have `duo_features_enabled` setting switched on |  |
-| for user in group context (`user.can?(:access_duo_classic_chat, group)`)     | - User needs to belong to at least one group on Premium or Ultimate tier with `experiment_and_beta_features` group setting switched on<br>- Root ancestor group of the group needs to be on Premium or Ultimate tier and the group must have `duo_features_enabled` setting switched on | - Instance needs to be on Premium or Ultimate tier<br>- Instance needs to have `duo_features_enabled` setting switched on | User must have at least _read_ permissions on the group |
-| for user in project context (`user.can?(:access_duo_classic_chat, project)`) | - User needs to belong to at least one group on the Premium or Ultimate tier with `experiment_and_beta_features` group setting enabled<br>- Project root ancestor group needs to be on Premium or Ultimate tier and project must have `duo_features_enabled` setting switched on | - Instance needs to be on Ultimate tier<br>- Instance needs to have `duo_features_enabled` setting switched on | User must have at least _read_ permission on the project |
+| for user outside of project or group (`Ability.allowed?(user, :access_duo_classic_chat)`)  | User needs to belong to at least one group on Premium or Ultimate tier with `duo_features_enabled` group setting switched on | - Instance needs to be on Premium or Ultimate tier<br>- Instance needs to have `duo_features_enabled` setting switched on |  |
+| for user in group context (`Ability.allowed?(user, :access_duo_classic_chat, group)`)     | - User needs to belong to at least one group on Premium or Ultimate tier with `experiment_and_beta_features` group setting switched on<br>- Root ancestor group of the group needs to be on Premium or Ultimate tier and the group must have `duo_features_enabled` setting switched on | - Instance needs to be on Premium or Ultimate tier<br>- Instance needs to have `duo_features_enabled` setting switched on | User must have at least _read_ permissions on the group |
+| for user in project context (`Ability.allowed?(user, :access_duo_classic_chat, project)`) | - User needs to belong to at least one group on the Premium or Ultimate tier with `experiment_and_beta_features` group setting enabled<br>- Project root ancestor group needs to be on Premium or Ultimate tier and project must have `duo_features_enabled` setting switched on | - Instance needs to be on Ultimate tier<br>- Instance needs to have `duo_features_enabled` setting switched on | User must have at least _read_ permission on the project |
 
 ### (Deprecated) Issue and epic experiments
 
@@ -906,10 +906,7 @@ flow of how we construct a Chat prompt:
       1. The `request` method uses the `ai_request` instance
          that was injected into the `context` in `Llm::Completions::Chat`. For Chat,
          this is `Gitlab::Llm::Chain::Requests::AiGateway`. ([code](https://gitlab.com/gitlab-org/gitlab/-/blob/971d07aa37d9f300b108ed66304505f2d7022841/ee/lib/gitlab/llm/completions/chat.rb#L42)).
-      1. The tool indicates that `use_ai_gateway_agent_prompt=true` ([code](https://gitlab.com/gitlab-org/gitlab/-/blob/30817374f2feecdaedbd3a0efaad93feaed5e0a0/ee/lib/gitlab/llm/chain/tools/issue_reader/executor.rb#L121)).
-
-         This tells the `ai_request` to send the prompt to the `/v1/prompts/chat` endpoint ([code](https://gitlab.com/gitlab-org/gitlab/-/blob/30817374f2feecdaedbd3a0efaad93feaed5e0a0/ee/lib/gitlab/llm/chain/requests/ai_gateway.rb#L87)).
-
+      1. The `ai_request` sends the prompt to the `/v1/prompts/chat` endpoint ([code](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/lib/gitlab/llm/chain/requests/ai_gateway.rb)).
       1. AI Gateway `/v1/prompts/chat` endpoint receives the request on `api.v1.prompts.invoke`
          ([code](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/blob/989ead63fae493efab255180a51786b69a403b49/ai_gateway/api/v1/prompts/invoke.py#L41)).
       1. `api.v1.prompts.invoke` gets the correct tool prompt from the tool prompt registry ([code](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/blob/989ead63fae493efab255180a51786b69a403b49/ai_gateway/api/v1/prompts/invoke.py#L49)).

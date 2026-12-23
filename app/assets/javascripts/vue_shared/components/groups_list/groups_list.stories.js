@@ -3,7 +3,7 @@ import GroupsList from './groups_list.vue';
 
 export default {
   component: GroupsList,
-  title: 'vue_shared/groups_list',
+  title: 'vue_shared/components/groups_list/groups_list',
 };
 
 const Template = (args, { argTypes }) => ({

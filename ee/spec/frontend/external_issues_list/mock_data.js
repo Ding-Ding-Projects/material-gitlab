@@ -1,4 +1,4 @@
-import jiraLogo from '@gitlab/svgs/dist/illustrations/logos/jira.svg?raw';
+import jiraLogo from '@gitlab/svgs/dist/illustrations/logos/jira.svg?url';
 import getJiraIssuesQuery from 'ee/integrations/jira/issues_list/graphql/queries/get_jira_issues.query.graphql';
 
 export const mockProvide = {
@@ -16,12 +16,12 @@ export const mockProvide = {
   emptyStateNoIssueText:
     'Issues created in Jira are shown here once you have created the issues in project setup in Jira.',
   recentSearchesStorageKey: 'jira_issues',
-  createNewIssueText: 'Create new issue in Jira',
+  createNewIssueText: 'Create issue in Jira',
   searchInputPlaceholderText: 'Search Jira issues',
   deployment: 'cloud',
 };
 
-export const mockJiraIssue1 = {
+const mockJiraIssue1 = {
   project_id: 1,
   title: 'Eius fuga voluptates.',
   title_html: 'Eius fuga voluptates.',
@@ -60,7 +60,7 @@ export const mockJiraIssue1 = {
   external_tracker: 'jira',
 };
 
-export const mockJiraIssue2 = {
+const mockJiraIssue2 = {
   project_id: 1,
   title: 'Hic sit sint ducimus ea et sint.',
   title_html: 'Hic sit sint ducimus ea et sint.',
@@ -84,7 +84,7 @@ export const mockJiraIssue2 = {
   external_tracker: 'jira',
 };
 
-export const mockJiraIssue3 = {
+const mockJiraIssue3 = {
   project_id: 1,
   title: 'Alias ut modi est labore.',
   title_html: 'Alias ut modi est labore.',

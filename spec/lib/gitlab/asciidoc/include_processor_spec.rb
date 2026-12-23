@@ -21,13 +21,21 @@ RSpec.describe Gitlab::Asciidoc::IncludeProcessor do
 
   let(:document) { Asciidoctor::Document.new(lines) }
 
-  let(:a_blob) { double(:Blob, readable_text?: true, truncated?: false, data: a_data) }
+  let(:a_blob) { build_blob('a.adoc', a_data, size: a_data.bytesize) }
   let(:a_data) { 'include::b.adoc[]' }
 
   let(:directives) { [':max-include-depth: 1000'] }
   let(:lines) { directives + Array.new(10, 'include::a.adoc[]') }
 
   subject(:processor) { described_class.new(processor_context) }
+
+  def build_blob(path, data, size:)
+    Blob.decorate(
+      Gitlab::Git::Blob.new(
+        id: 'abc', name: path, path: path, size: size, data: data, mode: '100644', commit_id: 'def', binary: false
+      )
+    )
+  end
 
   before do
     allow(project.repository).to receive(:blob_at).with(ref, anything).and_return(nil)
@@ -55,7 +63,7 @@ RSpec.describe Gitlab::Asciidoc::IncludeProcessor do
 
       context 'when the blob is truncated' do
         let(:filename) { 'large_file.txt' }
-        let(:truncated_blob) { double(:Blob, readable_text?: true, truncated?: true) }
+        let(:truncated_blob) { build_blob(filename, 'partial', size: 1.megabyte) }
 
         before do
           allow(project.repository).to receive(:blob_at).with(ref, filename).and_return(truncated_blob)

@@ -1,20 +1,21 @@
 import { GlForm, GlFormInput } from '@gitlab/ui';
 import { nextTick } from 'vue';
 import MockAdapter from 'axios-mock-adapter';
-import axios from '~/lib/utils/axios_utils';
-import { mountExtended } from 'helpers/vue_test_utils_helper';
-import waitForPromises from 'helpers/wait_for_promises';
-import { createAlert, VARIANT_SUCCESS } from '~/alert';
-import GlCountdown from '~/vue_shared/components/gl_countdown.vue';
 import {
   HTTP_STATUS_NOT_FOUND,
   HTTP_STATUS_OK,
   HTTP_STATUS_UNAUTHORIZED,
   HTTP_STATUS_TOO_MANY_REQUESTS,
   HTTP_STATUS_FORBIDDEN,
-} from '~/lib/utils/http_status';
+} from '@gitlab/frontend-utils';
+import axios from '~/lib/utils/axios_utils';
+import { mountExtended } from 'helpers/vue_test_utils_helper';
+import waitForPromises from 'helpers/wait_for_promises';
+import { createAlert, VARIANT_SUCCESS } from '~/alert';
+import GlCountdown from '~/vue_shared/components/gl_countdown.vue';
 import EmailVerification from '~/sessions/new/components/email_verification.vue';
 import EmailForm from '~/sessions/new/components/email_form.vue';
+import setWindowLocation from 'helpers/set_window_location_helper';
 import { visitUrl } from '~/lib/utils/url_utility';
 import {
   I18N_EMAIL_EMPTY_CODE,
@@ -128,6 +129,30 @@ describe('EmailVerification', () => {
       });
     });
 
+    describe('when a deep-link fragment is in the address bar', () => {
+      const redirectPath = 'root';
+
+      afterEach(() => {
+        setWindowLocation('https://gitlab.test/users/sign_in');
+      });
+
+      beforeEach(async () => {
+        setWindowLocation('https://gitlab.test/users/sign_in#L7');
+        enterCode('123456');
+
+        axiosMock
+          .onPost(defaultPropsData.verifyPath)
+          .reply(HTTP_STATUS_OK, { status: 'success', redirect_path: redirectPath });
+
+        await submitForm();
+        await axios.waitForAll();
+      });
+
+      it('carries the fragment onto the redirect path', () => {
+        expect(visitUrl).toHaveBeenCalledWith(`${redirectPath}#L7`);
+      });
+    });
+
     describe('error messages', () => {
       it.each`
         scenario                                                         | code        | submit   | codeValid | errorShown | message
@@ -209,33 +234,43 @@ describe('EmailVerification', () => {
         expect(createAlert).not.toHaveBeenCalled();
       });
 
-      it('captures the error and shows an alert message when the request failed with no body', async () => {
-        enterCode('123456');
+      describe('when the request fails with no body', () => {
+        beforeEach(async () => {
+          enterCode('123456');
 
-        axiosMock.onPost(defaultPropsData.verifyPath).replyOnce(HTTP_STATUS_NOT_FOUND, null);
+          axiosMock.onPost(defaultPropsData.verifyPath).replyOnce(HTTP_STATUS_NOT_FOUND, null);
 
-        await submitForm();
-        await axios.waitForAll();
+          await submitForm();
+          await axios.waitForAll();
+        });
 
-        expect(createAlert).toHaveBeenCalledWith({
-          message: I18N_GENERIC_ERROR,
-          captureError: true,
-          error: expect.any(Error),
+        it('captures the error and shows an alert message', () => {
+          expect(createAlert).toHaveBeenCalledWith({
+            message: I18N_GENERIC_ERROR,
+            captureError: true,
+            error: expect.any(Error),
+          });
         });
       });
 
-      it('captures the error and shows an alert message when the 200 response has no status', async () => {
-        enterCode('123456');
+      describe('when the 200 response has no status', () => {
+        beforeEach(async () => {
+          enterCode('123456');
 
-        axiosMock.onPost(defaultPropsData.verifyPath).reply(HTTP_STATUS_OK, { status: undefined });
+          axiosMock
+            .onPost(defaultPropsData.verifyPath)
+            .reply(HTTP_STATUS_OK, { status: undefined });
 
-        await submitForm();
-        await axios.waitForAll();
+          await submitForm();
+          await axios.waitForAll();
+        });
 
-        expect(createAlert).toHaveBeenCalledWith({
-          message: I18N_GENERIC_ERROR,
-          captureError: true,
-          error: undefined,
+        it('captures the error and shows an alert message', () => {
+          expect(createAlert).toHaveBeenCalledWith({
+            message: I18N_GENERIC_ERROR,
+            captureError: true,
+            error: undefined,
+          });
         });
       });
     });
@@ -274,34 +309,42 @@ describe('EmailVerification', () => {
         enterCode('xxx');
       });
 
-      it('is correct when "Resend" button (resend to primary email) is clicked', async () => {
-        axiosMock
-          .onPost(defaultPropsData.resendPath, { user: { email: '' } })
-          .replyOnce(statusCode, response);
+      describe('when the "Resend" button (resend to primary email) is clicked', () => {
+        beforeEach(async () => {
+          axiosMock
+            .onPost(defaultPropsData.resendPath, { user: { email: '' } })
+            .replyOnce(statusCode, response);
 
-        findResendLink().trigger('click');
+          findResendLink().trigger('click');
 
-        await axios.waitForAll();
+          await axios.waitForAll();
+        });
 
-        expect(createAlert).toHaveBeenCalledWith(alertObject);
-        expect(findCodeInput().element.value).toBe('');
+        it('shows the alert and clears the code input', () => {
+          expect(createAlert).toHaveBeenCalledWith(alertObject);
+          expect(findCodeInput().element.value).toBe('');
+        });
       });
 
-      it('is correct when resending to secondary email', async () => {
-        const secondaryEmail = 'user_secondary@ema.il';
+      describe('when resending to secondary email', () => {
+        beforeEach(async () => {
+          const secondaryEmail = 'user_secondary@ema.il';
 
-        axiosMock
-          .onPost(defaultPropsData.resendPath, { user: { email: secondaryEmail } })
-          .replyOnce(statusCode, response);
+          axiosMock
+            .onPost(defaultPropsData.resendPath, { user: { email: secondaryEmail } })
+            .replyOnce(statusCode, response);
 
-        await findShowSecondaryEmailFormLink().trigger('click');
+          await findShowSecondaryEmailFormLink().trigger('click');
 
-        findSecondaryEmailForm().vm.$emit('submit-email', secondaryEmail);
+          findSecondaryEmailForm().vm.$emit('submit-email', secondaryEmail);
 
-        await axios.waitForAll();
+          await axios.waitForAll();
+        });
 
-        expect(createAlert).toHaveBeenCalledWith(alertObject);
-        expect(findCodeInput().element.value).toBe('');
+        it('shows the alert and clears the code input', () => {
+          expect(createAlert).toHaveBeenCalledWith(alertObject);
+          expect(findCodeInput().element.value).toBe('');
+        });
       });
     });
   });
@@ -311,7 +354,7 @@ describe('EmailVerification', () => {
       createComponent();
     });
 
-    it('is shown when the show link is clicked', async () => {
+    it('is shown after the show link is clicked', async () => {
       expect(findSecondaryEmailForm().exists()).toBe(false);
 
       await findShowSecondaryEmailFormLink().trigger('click');
@@ -391,13 +434,17 @@ describe('EmailVerification', () => {
         expect(findCountdown().props('endDateString')).toBe(new Date(futureTimestamp).toString());
       });
 
-      it('shows the resend link when the countdown expires', async () => {
-        findCountdown().vm.$emit('timer-expired');
+      describe('when the countdown expires', () => {
+        beforeEach(async () => {
+          findCountdown().vm.$emit('timer-expired');
 
-        await nextTick();
+          await nextTick();
+        });
 
-        expect(findResendLink().exists()).toBe(true);
-        expect(findCountdown().exists()).toBe(false);
+        it('shows the resend link', () => {
+          expect(findResendLink().exists()).toBe(true);
+          expect(findCountdown().exists()).toBe(false);
+        });
       });
     });
 
@@ -443,15 +490,19 @@ describe('EmailVerification', () => {
 
     const findSkipButton = () => wrapper.findByText(I18N_SKIP_FOR_NOW_BUTTON);
 
-    describe('when skip button is present', () => {
-      it('renders the skip button when skipPath is provided', () => {
-        expect(findSkipButton().exists()).toBe(true);
+    describe('when skipPath is null', () => {
+      beforeEach(() => {
+        createComponent({ props: { skipPath: null } });
       });
 
-      it('does not render the skip button when skipPath is null', () => {
-        createComponent({ props: { skipPath: null } });
-
+      it('does not render the skip button', () => {
         expect(findSkipButton().exists()).toBe(false);
+      });
+    });
+
+    describe('when skip button is present', () => {
+      it('renders the skip button', () => {
+        expect(findSkipButton().exists()).toBe(true);
       });
 
       describe('when successfully skipping verification', () => {
@@ -471,59 +522,75 @@ describe('EmailVerification', () => {
       });
 
       describe('error handling', () => {
-        it('shows error message from server body when skip returns 403', async () => {
+        describe('when skip returns 403 with a message', () => {
           const errorMessage = 'User is not permitted to skip email OTP.';
 
-          axiosMock
-            .onPost(skipPath)
-            .reply(HTTP_STATUS_FORBIDDEN, { status: 'failure', message: errorMessage });
+          beforeEach(async () => {
+            axiosMock
+              .onPost(skipPath)
+              .reply(HTTP_STATUS_FORBIDDEN, { status: 'failure', message: errorMessage });
 
-          findSkipButton().trigger('click');
+            findSkipButton().trigger('click');
 
-          await axios.waitForAll();
+            await axios.waitForAll();
+          });
 
-          expect(createAlert).toHaveBeenCalledWith({ message: errorMessage });
-        });
-
-        it('shows generic error when 403 response has no message', async () => {
-          axiosMock.onPost(skipPath).reply(HTTP_STATUS_FORBIDDEN, { status: 'failure' });
-
-          findSkipButton().trigger('click');
-
-          await axios.waitForAll();
-
-          expect(createAlert).toHaveBeenCalledWith({
-            message: I18N_GENERIC_ERROR,
-            captureError: true,
-            error: expect.any(Error),
+          it('shows error message from server body', () => {
+            expect(createAlert).toHaveBeenCalledWith({ message: errorMessage });
           });
         });
 
-        it('shows generic error when 200 response status is undefined', async () => {
-          axiosMock.onPost(skipPath).reply(HTTP_STATUS_OK, { status: undefined });
+        describe('when the 403 response has no message', () => {
+          beforeEach(async () => {
+            axiosMock.onPost(skipPath).reply(HTTP_STATUS_FORBIDDEN, { status: 'failure' });
 
-          findSkipButton().trigger('click');
+            findSkipButton().trigger('click');
 
-          await axios.waitForAll();
+            await axios.waitForAll();
+          });
 
-          expect(createAlert).toHaveBeenCalledWith({
-            message: I18N_GENERIC_ERROR,
-            captureError: true,
-            error: undefined,
+          it('shows generic error', () => {
+            expect(createAlert).toHaveBeenCalledWith({
+              message: I18N_GENERIC_ERROR,
+              captureError: true,
+              error: expect.any(Error),
+            });
           });
         });
 
-        it('shows generic error when request fails with no body', async () => {
-          axiosMock.onPost(skipPath).reply(HTTP_STATUS_NOT_FOUND, null);
+        describe('when the 200 response status is undefined', () => {
+          beforeEach(async () => {
+            axiosMock.onPost(skipPath).reply(HTTP_STATUS_OK, { status: undefined });
 
-          findSkipButton().trigger('click');
+            findSkipButton().trigger('click');
 
-          await axios.waitForAll();
+            await axios.waitForAll();
+          });
 
-          expect(createAlert).toHaveBeenCalledWith({
-            message: I18N_GENERIC_ERROR,
-            captureError: true,
-            error: expect.any(Error),
+          it('shows generic error', () => {
+            expect(createAlert).toHaveBeenCalledWith({
+              message: I18N_GENERIC_ERROR,
+              captureError: true,
+              error: undefined,
+            });
+          });
+        });
+
+        describe('when the request fails with no body', () => {
+          beforeEach(async () => {
+            axiosMock.onPost(skipPath).reply(HTTP_STATUS_NOT_FOUND, null);
+
+            findSkipButton().trigger('click');
+
+            await axios.waitForAll();
+          });
+
+          it('shows generic error', () => {
+            expect(createAlert).toHaveBeenCalledWith({
+              message: I18N_GENERIC_ERROR,
+              captureError: true,
+              error: expect.any(Error),
+            });
           });
         });
       });

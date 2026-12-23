@@ -15,8 +15,8 @@ RSpec.describe 'Group labels', feature_category: :team_planning do
   end
 
   it 'shows labels that belong to the group' do
-    expect(page).to have_content(label.name)
-    expect(page).not_to have_content(label2.name)
+    expect(page).to have_text(label.name)
+    expect(page).to have_no_text(label2.name)
   end
 
   it 'shows a new label button' do

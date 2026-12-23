@@ -1,5 +1,8 @@
 # frozen_string_literal: true
 
+require 'json'
+require 'yaml'
+
 module Gitlab
   module PrinciplesDistiller
     class Sync
@@ -14,7 +17,7 @@ module Gitlab
       #   # >>> generated: <principle> (gem-managed sentinel; see BEGIN_SUFFIX)
       #   # distilled_at_sha: <sha>
       #   # source_checksum: <checksum>
-      #   - name: <hand-authored>
+      #   - name: "AI Distilled Principles: <hand-authored>"
       #     fileFilters:
       #       - "<hand-authored glob>"
       #     instructions: |
@@ -22,10 +25,11 @@ module Gitlab
       #   # <<< end generated: <principle>
       #
       # The generator OWNS the directive comments (distilled_at_sha,
-      # source_checksum) and the instructions body; it PRESERVES the
-      # hand-authored `- name:` and `fileFilters:` lines verbatim, since those
-      # encode editorial decisions (group naming, sub-principle scoping) that
-      # do not live in the manifest.
+      # source_checksum), the instructions body, and the NAME_PREFIX on the
+      # group name (so Duo attributions identify distilled principles). It
+      # PRESERVES the hand-authored editorial part of the name and the
+      # `fileFilters:` lines, since those encode decisions (group naming,
+      # sub-principle scoping) that do not live in the manifest.
       #
       # References are emitted as repo-relative paths (manifest `sources[].path`)
       # because Code Review Flow only fetches in-repo paths or /-/blob/ URLs,
@@ -46,6 +50,10 @@ module Gitlab
         # four for the `instructions:` mapping value).
         BODY_INDENT = '      '
 
+        # Prefix on every generated group's name, so a Duo attribution
+        # (`custom instructions in '<name>'`) shows the source of the guidance.
+        NAME_PREFIX = 'AI Distilled Principles: '
+
         # Trailing text on the slim BEGIN marker line, after the principle key.
         BEGIN_SUFFIX = '— gitlab-ai-principles-distiller (from .ai/principles/manifest.yml; do not edit)'
 
@@ -65,6 +73,7 @@ module Gitlab
         # distilled frontmatter.
         DISTILLED_AT_SHA_DIRECTIVE = /^  # distilled_at_sha: (?<sha>\S+)$/
         SOURCE_CHECKSUM_DIRECTIVE = /^  # source_checksum: (?<checksum>\S+)$/
+        NAME_LINE = /^  - name: (?<value>.+)$/
 
         # Returns the principle keys that currently have a generated region in
         # the file, in document order. Drives marker-only discovery.
@@ -94,7 +103,8 @@ module Gitlab
         # returns a Result grouping them by category:
         #
         # - stale: the recorded distilled_at_sha / source_checksum directives no
-        #   longer match the current distilled file.
+        #   longer match the current distilled file, or the group name lacks
+        #   NAME_PREFIX.
         # - malformed: a BEGIN marker exists but does not pair into exactly one
         #   whole region: a missing END marker, or a duplicate same-key BEGIN
         #   (the non-greedy REGION_PATTERN backref would merge both into one
@@ -152,7 +162,8 @@ module Gitlab
             recorded_checksum = region[SOURCE_CHECKSUM_DIRECTIVE, :checksum]
 
             drifted = recorded_sha != data[:distilled_at_sha] ||
-              recorded_checksum != data[:source_checksum]
+              recorded_checksum != data[:source_checksum] ||
+              !region_name(region).to_s.start_with?(NAME_PREFIX)
             principle if drifted
           end
 
@@ -185,8 +196,9 @@ module Gitlab
         end
 
         # Assembles a full generated region, preserving the hand-authored
-        # name/fileFilters block from the existing region and regenerating the
-        # directives and instructions body.
+        # fileFilters and the editorial part of the name from the existing region
+        # (the name gets NAME_PREFIX) and regenerating the directives and
+        # instructions body.
         #
         # Raises when the distilled body is empty: emitting `instructions: |`
         # with no body parses as a nil mapping value and silently blanks the
@@ -221,19 +233,45 @@ module Gitlab
           ]
         end
 
-        # Reuses the existing `- name:` and `fileFilters:` lines from the
-        # region (everything between the name line and `instructions:`), so the
-        # editorial group name and sub-principle scope survive regeneration.
-        # Falls back to manifest-derived values when seeding (no prior block).
+        # Reuses the existing `fileFilters:` lines from the region (everything
+        # between the name line and `instructions:`) and the editorial part of
+        # the name, so sub-principle scope and naming survive regeneration; the
+        # name gets NAME_PREFIX exactly once. Falls back to manifest-derived
+        # values when seeding (no prior block).
         def preserved_header(existing_region, data)
           header = existing_region[/^  - name: .+?(?=^    instructions:)/m]
-          return header.rstrip if header
+          if header
+            name = region_name(existing_region)
+            return header.rstrip.sub(NAME_LINE) { name_line(name) }
+          end
 
           [
-            "  - name: #{data[:name]}",
+            name_line(data[:name]),
             '    fileFilters:',
             *data[:file_filters].map { |glob| "      - \"#{glob}\"" }
           ].join("\n")
+        end
+
+        def name_line(name)
+          "  - name: #{prefixed_name(name).to_json}"
+        end
+
+        def prefixed_name(name)
+          if name.to_s.strip.empty?
+            raise ArgumentError, 'generated group needs a name; set `group:` in the manifest entry'
+          end
+
+          name.start_with?(NAME_PREFIX) ? name : "#{NAME_PREFIX}#{name}"
+        end
+
+        def region_name(region)
+          value = region[NAME_LINE, :value]
+          return unless value
+
+          parsed = YAML.safe_load(value)
+          parsed.is_a?(String) ? parsed : value
+        rescue Psych::SyntaxError
+          value
         end
 
         # The body: the distilled checklist sections copied verbatim, then a

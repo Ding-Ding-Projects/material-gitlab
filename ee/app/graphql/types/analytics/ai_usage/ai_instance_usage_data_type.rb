@@ -11,6 +11,8 @@ module Types
           "Premium and Ultimate only."
 
         authorize :read_enterprise_ai_analytics
+        authorize_granular_token permissions: :read_enterprise_ai_analytics, boundary: :instance,
+          boundary_type: :instance, assignable_when: [:admin]
 
         field :all,
           description: 'All Duo usage events.',

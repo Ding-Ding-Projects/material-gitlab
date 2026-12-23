@@ -12,16 +12,6 @@ const SCANNER_PROFILE_INFO = helpPagePath('user/application_security/dast/profil
 
 export default {
   name: 'DastScannerProfileSelector',
-  i18n: {
-    emptyStateHeader: s__('DastProfiles|Scanner profile'),
-    emptyStateContentHeader: s__('DastProfiles|No scanner profile selected'),
-    emptyStateContent: s__('DastProfiles|Select a scanner profile to run a DAST scan'),
-    selectProfileButton: s__('DastProfiles|Select scanner profile'),
-    changeProfileButton: s__('DastProfiles|Change scanner profile'),
-    scannerProfileDescription: s__(
-      'DastProfiles|A scanner profile defines the configuration details of a security scanner. %{linkStart}Learn more%{linkEnd}.',
-    ),
-  },
   SCANNER_PROFILE_INFO,
   components: {
     EmptyState,
@@ -49,8 +39,8 @@ export default {
     },
     actionButtonText() {
       return this.hasScannerProfileSelector
-        ? this.$options.i18n.changeProfileButton
-        : this.$options.i18n.selectProfileButton;
+        ? s__('DastProfiles|Change scanner profile')
+        : s__('DastProfiles|Select scanner profile');
     },
     isProfileInUse() {
       return this.selectedProfile?.id === this.profileIdInUse;
@@ -69,10 +59,16 @@ export default {
   <div>
     <div class="gl-mb-4">
       <h4 class="gl-mb-2 gl-mt-0 gl-text-lg">
-        {{ $options.i18n.emptyStateHeader }}
+        {{ s__('DastProfiles|Scanner profile') }}
       </h4>
       <p>
-        <gl-sprintf :message="$options.i18n.scannerProfileDescription">
+        <gl-sprintf
+          :message="
+            s__(
+              'DastProfiles|A scanner profile defines the configuration details of a security scanner. %{linkStart}Learn more%{linkEnd}.',
+            )
+          "
+        >
           <template #link="{ content }">
             <gl-link :href="$options.SCANNER_PROFILE_INFO">{{ content }}</gl-link>
           </template>
@@ -82,10 +78,10 @@ export default {
 
     <empty-state v-if="!hasScannerProfileSelector" class="gl-mb-4">
       <template #header>
-        {{ $options.i18n.emptyStateContentHeader }}
+        {{ s__('DastProfiles|No scanner profile selected') }}
       </template>
       <template #content>
-        {{ $options.i18n.emptyStateContent }}
+        {{ s__('DastProfiles|Select a scanner profile to run a DAST scan') }}
       </template>
     </empty-state>
 

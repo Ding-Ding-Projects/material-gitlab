@@ -3,7 +3,6 @@ import { GlModal } from '@gitlab/ui';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
 import DeleteModal from '~/projects/components/shared/delete_modal.vue';
 import GroupsProjectsDeleteModal from '~/groups_projects/components/delete_modal.vue';
-import { sprintf } from '~/locale';
 import HelpPageLink from '~/vue_shared/components/help_page_link/help_page_link.vue';
 import { stubComponent } from 'helpers/stub_component';
 import { RESOURCE_TYPES } from '~/groups_projects/constants';
@@ -96,11 +95,13 @@ describe('DeleteModal', () => {
     });
 
     it('displays correct alert title', () => {
-      expect(alertText()).toContain(DeleteModal.i18n.isForkAlertTitle);
+      expect(alertText()).toContain('You are about to delete this forked project containing:');
     });
 
     it('displays correct alert body', () => {
-      expect(alertText()).toContain(DeleteModal.i18n.isForkAlertBody);
+      expect(alertText()).toContain(
+        'This process deletes the project repository and all related resources.',
+      );
     });
   });
 
@@ -110,53 +111,59 @@ describe('DeleteModal', () => {
     });
 
     it('displays correct alert title', () => {
-      expect(alertText()).toContain(
-        sprintf(DeleteModal.i18n.isNotForkAlertTitle, { strongStart: '', strongEnd: '' }),
-      );
+      expect(alertText()).toContain('You are about to delete this project containing:');
     });
 
     it('displays correct alert body', () => {
       expect(alertText()).toContain(
-        sprintf(DeleteModal.i18n.isNotForkAlertBody, { strongStart: '', strongEnd: '' }),
+        'This project is NOT a fork. This process deletes the project repository and all related resources.',
       );
     });
   });
 
   describe('event tracking', () => {
-    it('tracks event when primary is clicked with scheduled deletion', () => {
-      createComponent({ markedForDeletion: false });
+    describe('when primary is clicked with scheduled deletion', () => {
+      let trackEventSpy;
 
-      const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
+      beforeEach(() => {
+        createComponent({ markedForDeletion: false });
+        ({ trackEventSpy } = bindInternalEventDocument(wrapper.element));
+        findGroupsProjectsDeleteModal().vm.$emit('primary');
+      });
 
-      findGroupsProjectsDeleteModal().vm.$emit('primary');
-
-      expect(trackEventSpy).toHaveBeenCalledWith(
-        'trigger_delete_on_project',
-        {
-          label: 'list',
-          property: 'false',
-          actor: 'user',
-        },
-        undefined,
-      );
+      it('tracks event', () => {
+        expect(trackEventSpy).toHaveBeenCalledWith(
+          'trigger_delete_on_project',
+          {
+            label: 'list',
+            property: 'false',
+            actor: 'user',
+          },
+          undefined,
+        );
+      });
     });
 
-    it('tracks event when primary is clicked with permanent deletion', () => {
-      createComponent({ markedForDeletion: true });
+    describe('when primary is clicked with permanent deletion', () => {
+      let trackEventSpy;
 
-      const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
+      beforeEach(() => {
+        createComponent({ markedForDeletion: true });
+        ({ trackEventSpy } = bindInternalEventDocument(wrapper.element));
+        findGroupsProjectsDeleteModal().vm.$emit('primary');
+      });
 
-      findGroupsProjectsDeleteModal().vm.$emit('primary');
-
-      expect(trackEventSpy).toHaveBeenCalledWith(
-        'trigger_delete_on_project',
-        {
-          label: 'list',
-          property: 'true',
-          actor: 'user',
-        },
-        undefined,
-      );
+      it('tracks event', () => {
+        expect(trackEventSpy).toHaveBeenCalledWith(
+          'trigger_delete_on_project',
+          {
+            label: 'list',
+            property: 'true',
+            actor: 'user',
+          },
+          undefined,
+        );
+      });
     });
   });
 
@@ -192,16 +199,20 @@ describe('DeleteModal', () => {
       expect(findSecretsCountError().exists()).toBe(false);
     });
 
-    it('shows error message when secrets count cannot be fetched', async () => {
-      await createComponent();
+    describe('when the secrets count is rendered', () => {
+      beforeEach(async () => {
+        await createComponent();
+      });
 
-      expect(findSecretsCountError().exists()).toBe(false);
+      it('shows error message after fetching the secrets count fails', async () => {
+        expect(findSecretsCountError().exists()).toBe(false);
 
-      findSecretsCount().vm.$emit('fetch-error');
-      await nextTick();
+        findSecretsCount().vm.$emit('fetch-error');
+        await nextTick();
 
-      expect(findSecretsCountError().exists()).toBe(true);
-      expect(findSecretsCountError().text()).toBe('Failed to fetch secrets count.');
+        expect(findSecretsCountError().exists()).toBe(true);
+        expect(findSecretsCountError().text()).toBe('Failed to fetch secrets count.');
+      });
     });
   });
 });

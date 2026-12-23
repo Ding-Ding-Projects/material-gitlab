@@ -32,7 +32,6 @@ export default {
     EpicItemContainer,
   },
   mixins: [CommonMixin, QuartersPresetMixin, MonthsPresetMixin, WeeksPresetMixin],
-  inject: ['currentGroupId'],
   props: {
     epic: {
       type: Object,
@@ -182,7 +181,7 @@ export default {
         <!--
           CurrentDayIndicator internally checks if a given timeframeItem is for today.
           However, we are doing a duplicate check (index === todaysIndex) here -
-          so that the the indicator is rendered once.
+          so that the indicator is rendered once.
           This optimization is only done in this component(EpicItem). -->
         <current-day-indicator
           v-if="index === todaysIndex"

@@ -2,8 +2,6 @@
 
 module Gitlab
   module Recaptcha
-    extend Gitlab::Utils::StrongMemoize
-
     def self.load_configurations!
       if enabled? || enabled_on_login?
         ::Recaptcha.configure do |config|

@@ -5,19 +5,19 @@ module Gitlab
     module Tracers
       # This tracer writes logs for certain trace events.
       module InstrumentationTracer
-        MUTATION_REGEXP = /^mutation/
-
         IGNORED_ERRORS = [
           ::Subscriptions::BaseSubscription::UNAUTHORIZED_ERROR_MESSAGE
         ].freeze
 
+        # graphql-ruby returns this when validation or analysis exceeds `validate_timeout`.
+        # The query never executed, but the timeout reflects server load, so it still counts.
+        VALIDATION_TIMEOUT_MESSAGE = 'Timeout on validation of query'
+
         # All queries pass through a multiplex, even if only one query is executed
         # https://github.com/rmosolgo/graphql-ruby/blob/43e377b5b743a9102381d6ad3adaaed13ff5b6dd/lib/graphql/schema.rb#L1303
         #
-        # Instrumenting the multiplex ensures that all queries have been fully exectued
-        # meaning that `query.result` is present.
-        # We need `query.result` to know if the query was successful or not in metrics and
-        # to include the errors in the logs.
+        # Hooking the multiplex rather than `execute_query` means even queries that failed
+        # validation reach here with `query.result` set; `result_errors` covers the exception.
         def execute_multiplex(multiplex:)
           start_time = ::Gitlab::Metrics::System.monotonic_time
           super
@@ -64,16 +64,32 @@ module Gitlab
           )
         end
 
+        # Rate limited requests, raised or returned by a field, are the limit working, not a server error.
+        # The REST SLI doesn't count a `429` either.
         def error_type(query:, exception:)
-          errors = query.result['errors']&.pluck('message')
+          return :ignored if exception.is_a?(::RateLimitedService::RateLimitedError)
+          return :error if exception || !query.executed?
+
+          errors = result_errors(query)
 
           return if errors.blank?
+          return :ignored if client_error?(query, errors)
 
-          if exception || (errors - IGNORED_ERRORS).present?
-            :error
-          else
-            :ignored
-          end
+          errors.any? { |error| server_error?(error) } ? :error : :ignored
+        end
+
+        def server_error?(error)
+          return false if IGNORED_ERRORS.include?(error['message'])
+
+          error.dig('extensions', 'error_type') != ::Gitlab::Graphql::Errors::RateLimitedError::ERROR_TYPE
+        end
+
+        # A query that fails parsing, static validation, variable coercion, or analysis
+        # (complexity, depth) is rejected before any resolver runs. Like a 4xx in the REST
+        # SLI, the client sent a request the server cannot execute, so it does not count
+        # as a server error. https://gitlab.com/gitlab-org/gitlab/-/work_items/631498
+        def client_error?(query, errors)
+          !query.valid? && errors.none? { |error| error['message'] == VALIDATION_TIMEOUT_MESSAGE }
         end
 
         def log_execute_query(query: nil, duration_s: 0, exception: nil)
@@ -81,45 +97,44 @@ module Gitlab
           return unless query
 
           analysis_info = query.context[:gl_analysis]&.transform_keys { |key| "query_analysis.#{key}" }
+          logging = query.context.namespace(:gl_logging)
+          connection_nodes = logging.fetch(:connection_nodes, 0)
+          # Fields that resolvers add during execution. Built-in fields win on a name clash.
+          log_fields = logging.fetch(:log_fields, {})
+          logging[:request_log]&.store(Labkit::Fields::GRAPHQL_CONNECTION_NODES, connection_nodes)
+          logging[:request_log]&.reverse_merge!(log_fields)
+
           info = {
             query_fingerprint: query.fingerprint,
             duration_s: duration_s,
             operation_name: query.operation_name,
             operation_fingerprint: query.operation_fingerprint,
             is_mutation: query.mutation?,
-            variables: clean_variables(query.provided_variables, query.operation_name),
-            query_string: clean_query_string(query)
-          }
+            Labkit::Fields::GRAPHQL_CONNECTION_NODES => connection_nodes,
+            variables: ::Gitlab::Graphql::LogSanitizer.variables(query.provided_variables, query.operation_name),
+            query_string: ::Gitlab::Graphql::LogSanitizer.query_string(query)
+          }.reverse_merge(log_fields)
 
           token_info = ::Current.token_info
           info.merge!(token_info) if token_info
 
-          info[:graphql_errors] = query.result['errors'] if query.result['errors']
+          graphql_errors = result_errors(query)
+          info[:graphql_errors] = graphql_errors if graphql_errors
 
           Gitlab::ExceptionLogFormatter.format!(exception, info)
 
           info.merge!(::Gitlab::ApplicationContext.current)
           info.merge!(analysis_info) if analysis_info
+          info[Labkit::Fields::HTTP_USER_AGENT] = query.context[:request]&.env&.fetch("HTTP_USER_AGENT", nil)
 
           ::Gitlab::GraphqlLogger.info(info)
         end
 
-        def clean_variables(variables, operation_name)
-          filtered = ActiveSupport::ParameterFilter
-            .new(::Gitlab::Graphql::QueryAnalyzers::AST::LoggerAnalyzer::FILTER_PARAMETERS)
-            .filter(variables)
-
-          ::Gitlab::Graphql::VariableFilters::Registry.filter(filtered, operation_name)&.to_s
-        end
-
-        def clean_query_string(query)
-          return query.query_string unless mutation?(query)
-
-          query.sanitized_query_string
-        end
-
-        def mutation?(query)
-          query.query_string =~ ::Gitlab::Graphql::Tracers::InstrumentationTracer::MUTATION_REGEXP
+        # `query.result` executes the query if it hasn't run yet. We only want to read errors,
+        # not trigger execution, so skip queries that never executed (e.g. analysis raised).
+        # ref: https://www.rubydoc.info/github/rmosolgo/graphql-ruby/GraphQL/Query#result-instance_method
+        def result_errors(query)
+          query.result['errors'] if query.executed?
         end
       end
     end

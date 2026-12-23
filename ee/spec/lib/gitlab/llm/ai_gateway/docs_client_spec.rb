@@ -46,11 +46,15 @@ RSpec.describe Gitlab::Llm::AiGateway::DocsClient, feature_category: :ai_abstrac
   let(:response_headers) { { 'Content-Type' => 'application/json' } }
 
   before do
-    allow(user).to receive_messages(governing_namespace: group, allowed_to_use: auth_response)
+    allow(user).to receive_messages(allowed_to_use: auth_response)
+    allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+      allow(authorizer).to receive(:governing_namespace).and_return(group)
+    end
     allow(Gitlab::AiGateway).to receive(:headers)
       .with(user: user, unit_primitive_name: :duo_classic_chat, ai_feature_name: :chat,
-        organization_id: user.governing_namespace&.organization_id,
-        namespace_id: nil, project_id: nil, governing_namespace_id: user.governing_namespace&.id)
+        organization_id: ::Ai::UserAuthorizer.for(user).governing_namespace&.organization_id,
+        namespace_id: nil, project_id: nil,
+        governing_namespace_id: ::Ai::UserAuthorizer.for(user).governing_namespace&.id)
       .and_return(expected_request_headers)
     allow(Gitlab::AiGateway).to receive_messages(
       self_hosted_url: self_hosted_url,
@@ -76,7 +80,7 @@ RSpec.describe Gitlab::Llm::AiGateway::DocsClient, feature_category: :ai_abstrac
       described_class.new(user, tracking_context: tracking_context).search(query: 'anything', **options)
     end
 
-    it 'returns response', quarantine: 'https://gitlab.com/gitlab-org/gitlab/-/issues/463071' do
+    it 'returns response' do
       expect(Gitlab::HTTP).to receive(:post).with(
         anything,
         hash_including(timeout: Gitlab::AiGateway.timeout)
@@ -111,7 +115,9 @@ RSpec.describe Gitlab::Llm::AiGateway::DocsClient, feature_category: :ai_abstrac
 
     context 'when governing_namespace is nil' do
       before do
-        allow(user).to receive(:governing_namespace).and_return(nil)
+        allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+          allow(authorizer).to receive(:governing_namespace).and_return(nil)
+        end
         allow(Gitlab::AiGateway).to receive(:headers)
           .with(user: user, unit_primitive_name: :duo_classic_chat, ai_feature_name: :chat,
             organization_id: nil, namespace_id: nil, project_id: nil, governing_namespace_id: nil)
@@ -144,6 +150,104 @@ RSpec.describe Gitlab::Llm::AiGateway::DocsClient, feature_category: :ai_abstrac
         result
         expect(Gitlab::AiGateway).to have_received(:headers).with(hash_including(namespace_id: 10, project_id: 20,
           governing_namespace_id: 30))
+      end
+    end
+
+    context 'when the cloud connector access token is in question' do
+      let(:logger) { instance_double(Gitlab::Llm::Logger, info: nil, conditional_info: nil) }
+      let(:reason) do
+        'An offline cloud license is not issued a cloud connector access token, so this request would ' \
+          'reach the cloud connector without one.'
+      end
+
+      before do
+        allow(Gitlab::Llm::Logger).to receive(:build).and_return(logger)
+      end
+
+      shared_examples 'refusing the search' do
+        it 'returns nothing, logs the setting to change and does not request the AI Gateway', :aggregate_failures do
+          expect(Gitlab::HTTP).not_to receive(:post)
+          expect(logger).to receive(:error).with(hash_including(message: "#{reason} #{action}"))
+
+          expect(result).to be_nil
+        end
+      end
+
+      shared_examples 'searching the docs' do
+        it 'requests the AI Gateway' do
+          expect(Gitlab::HTTP).to receive(:post).and_call_original
+
+          expect(result.parsed_response).to eq(expected_response)
+        end
+      end
+
+      context 'when the instance is on an offline cloud license' do
+        before do
+          create_current_license(cloud_licensing_enabled: true, offline_cloud_licensing_enabled: true)
+        end
+
+        it_behaves_like 'refusing the search' do
+          let(:reason) do
+            'An offline cloud license is not issued a cloud connector access token, so the Local AI Gateway ' \
+              'would reject this request.'
+          end
+
+          let(:action) do
+            'Assign a self-hosted model to the "General Chat" feature settings in your GitLab Duo settings'
+          end
+        end
+
+        context 'and duo chat is self-hosted' do
+          before do
+            create(:ai_feature_setting, feature: :duo_chat)
+          end
+
+          it_behaves_like 'searching the docs'
+        end
+
+        context 'and no AI Gateway URL is set' do
+          let(:self_hosted_url) { nil }
+          let(:request_url) { "#{cloud_connector_url}/v1/search/gitlab-docs" }
+
+          it_behaves_like 'refusing the search' do
+            let(:action) { 'Set the "Local AI Gateway URL" in your GitLab Duo settings' }
+          end
+        end
+
+        context 'and duo chat is vendored' do
+          let(:request_url) { "#{cloud_connector_url}/v1/search/gitlab-docs" }
+
+          before do
+            create(:ai_feature_setting, feature: :duo_chat, provider: :vendored)
+          end
+
+          it_behaves_like 'refusing the search' do
+            let(:action) do
+              'Assign a self-hosted model to the "General Chat" feature settings in your GitLab Duo settings'
+            end
+          end
+        end
+      end
+
+      context 'when no AI Gateway URL is set' do
+        let(:self_hosted_url) { nil }
+        let(:request_url) { "#{cloud_connector_url}/v1/search/gitlab-docs" }
+
+        context 'and the instance is on an online cloud license' do
+          before do
+            create_current_license(cloud_licensing_enabled: true)
+          end
+
+          it_behaves_like 'searching the docs'
+        end
+
+        context 'and the instance has no license' do
+          before do
+            allow(License).to receive(:current).and_return(nil)
+          end
+
+          it_behaves_like 'searching the docs'
+        end
       end
     end
   end

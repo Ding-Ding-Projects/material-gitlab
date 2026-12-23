@@ -2,7 +2,7 @@
 
 require "spec_helper"
 
-RSpec.describe Gitlab::Metrics::Subscribers::Ldap, :request_store, feature_category: :observability do
+RSpec.describe Gitlab::Metrics::Subscribers::Ldap, :request_store, feature_category: :scalability do
   let(:transaction) { Gitlab::Metrics::WebTransaction.new({}) }
   let(:subscriber) { described_class.new }
 

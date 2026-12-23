@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Authoring
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "Utilisez l'outil CI Lint de GitLab pour valider la configuration CI/CD et simuler des pipelines afin de détecter les erreurs avant l'exécution des jobs."
 title: Valider la configuration CI/CD de GitLab
 ---

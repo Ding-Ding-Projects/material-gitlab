@@ -1,7 +1,7 @@
 ---
 key_path: counts.epic_sync_mismatch.issue_hierarchy
 description: Count of out of sync events for issue hierarchy mismatches
-product_group: product_planning
+product_group: portfolio_planning
 product_categories:
 - portfolio_management
 performance_indicator_type: []

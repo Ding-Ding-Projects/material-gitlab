@@ -45,42 +45,54 @@ describe('DropdownValue', () => {
         createComponent();
       });
 
-      it('returns `true` when provided label param is a scoped label', () => {
-        expect(wrapper.vm.scopedLabel(mockScopedLabel)).toBe(true);
+      describe('when provided label param is a scoped label', () => {
+        it('returns `true`', () => {
+          expect(wrapper.vm.scopedLabel(mockScopedLabel)).toBe(true);
+        });
       });
 
-      it('returns `false` when provided label param is a regular label', () => {
-        expect(wrapper.vm.scopedLabel(mockRegularLabel)).toBe(false);
+      describe('when provided label param is a regular label', () => {
+        it('returns `false`', () => {
+          expect(wrapper.vm.scopedLabel(mockRegularLabel)).toBe(false);
+        });
       });
     });
   });
 
   describe('template', () => {
-    it('renders class `has-labels` on component container element when `selectedLabels` is not empty', () => {
-      createComponent();
+    describe('when `selectedLabels` is not empty', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(wrapper.attributes('class')).toContain('has-labels');
+      it('renders class `has-labels` on component container element', () => {
+        expect(wrapper.attributes('class')).toContain('has-labels');
+      });
+
+      it('renders labels', () => {
+        expect(findAllLabels()).toHaveLength(2);
+      });
     });
 
-    it('renders element containing `None` when `selectedLabels` is empty', () => {
-      createComponent(
-        {
-          selectedLabels: [],
-        },
-        {
-          default: 'None',
-        },
-      );
-      const noneEl = wrapper.find('span.gl-text-subtle');
+    describe('when `selectedLabels` is empty', () => {
+      let noneEl;
 
-      expect(noneEl.exists()).toBe(true);
-      expect(noneEl.text()).toBe('None');
-    });
+      beforeEach(() => {
+        createComponent(
+          {
+            selectedLabels: [],
+          },
+          {
+            default: 'None',
+          },
+        );
+        noneEl = wrapper.find('span.gl-text-subtle');
+      });
 
-    it('renders labels when `selectedLabels` is not empty', () => {
-      createComponent();
-
-      expect(findAllLabels()).toHaveLength(2);
+      it('renders element containing `None`', () => {
+        expect(noneEl.exists()).toBe(true);
+        expect(noneEl.text()).toBe('None');
+      });
     });
 
     it('orders scoped labels first', () => {

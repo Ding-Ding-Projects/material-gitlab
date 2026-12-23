@@ -56,4 +56,33 @@ RSpec.describe Security::SecurityOrchestrationPolicies::CadenceChecker, feature_
       end
     end
   end
+
+  describe '#at_most_daily_cadence?' do
+    let_it_be(:cadence_checker) { Class.new { include Security::SecurityOrchestrationPolicies::CadenceChecker }.new }
+
+    where(:cadence, :expected_result) do
+      '* * * * *'      | false
+      '* * * * 1'      | false
+      '* 3 * * *'      | false
+      '0 * * * *'      | false
+      '45 * * * 1'     | false
+      '*/30 3 * * *'   | false
+      '0 1-6 * * *'    | false
+      '0 1,13 * * *'   | false
+      ''               | false
+      '0 3 * * * *'    | false
+      '0 3 * * *'      | true
+      '00 16 * * *'    | true
+      '0 3 * * 0'      | true
+      '15 10 ? * MON-FRI' | true
+      '0 2 12,26 * *'  | true
+      '0 12 1/5 * ?'   | true
+    end
+
+    with_them do
+      it 'returns whether the cadence fires at most once a day' do
+        expect(cadence_checker.at_most_daily_cadence?(cadence)).to eq expected_result
+      end
+    end
+  end
 end

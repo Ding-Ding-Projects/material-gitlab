@@ -33,7 +33,7 @@ RSpec.describe Repositories::LfsStorageController, feature_category: :source_cod
       request.headers.merge!(headers)
     end
 
-    subject do
+    subject(:upload_authorize_request) do
       put :upload_authorize, params: params
     end
 
@@ -63,14 +63,17 @@ RSpec.describe Repositories::LfsStorageController, feature_category: :source_cod
     context 'with at least developer role' do
       let(:extra_headers) { { 'HTTP_AUTHORIZATION' => ActionController::HttpAuthentication::Basic.encode_credentials(user.username, pat.token) } }
 
-      before do
+      before_all do
         project.add_developer(user)
       end
 
       it 'sets Workhorse with a max limit' do
-        expect(LfsObjectUploader).to receive(:workhorse_authorize).with(has_length: false, maximum_size: params[:size].to_i).and_call_original
+        expect(LfsObjectUploader)
+          .to receive(:workhorse_authorize)
+          .with(has_length: false, maximum_size: params[:size].to_i)
+          .and_call_original
 
-        subject
+        upload_authorize_request
 
         expect(response).to have_gitlab_http_status(:ok)
       end
@@ -120,7 +123,9 @@ RSpec.describe Repositories::LfsStorageController, feature_category: :source_cod
     end
 
     context 'when bad_request' do
-      let(:service_response) { ServiceResponse.error(reason: :invalid_uploaded_file, message: 'SHA256 or size mismatch') }
+      let(:service_response) do
+        ServiceResponse.error(reason: :invalid_uploaded_file, message: 'SHA256 or size mismatch')
+      end
 
       it_behaves_like "an error response", :bad_request, 'SHA256 or size mismatch', :put, :upload_finalize
     end

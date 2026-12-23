@@ -23,7 +23,7 @@ module LetsEncryptHelpers
   end
 
   def stub_lets_encrypt_client
-    client = instance_double('Acme::Client')
+    client = instance_double(Acme::Client)
 
     allow(client).to receive(:new_account)
     allow(client).to receive(:terms_of_service).and_return(
@@ -39,22 +39,25 @@ module LetsEncryptHelpers
   end
 
   def acme_challenge_double(attributes = {})
-    challenge = instance_double('Acme::Client::Resources::Challenges::HTTP01')
+    challenge = instance_double(Acme::Client::Resources::Challenges::HTTP01)
     allow(challenge).to receive_messages(ACME_CHALLENGE_METHODS.merge(attributes))
     challenge
   end
 
   def acme_authorization_double(challenge = acme_challenge_double)
-    authorization = instance_double('Acme::Client::Resources::Authorization')
-    allow(authorization).to receive(:http).and_return(challenge)
-    allow(authorization).to receive(:challenges).and_return([challenge])
+    authorization = instance_double(Acme::Client::Resources::Authorization)
+    allow(authorization).to receive_messages(http: challenge, challenges: [challenge])
     authorization
   end
 
   def acme_order_double(attributes = {})
-    acme_order = instance_double('Acme::Client::Resources::Order')
+    acme_order = instance_double(Acme::Client::Resources::Order)
     allow(acme_order).to receive_messages(ACME_ORDER_METHODS.merge(attributes))
-    allow(acme_order).to receive(:authorizations).and_return([acme_authorization_double]) unless attributes[:authorizations]
+
+    unless attributes[:authorizations]
+      allow(acme_order).to receive(:authorizations).and_return([acme_authorization_double])
+    end
+
     allow(acme_order).to receive(:finalize)
     acme_order
   end

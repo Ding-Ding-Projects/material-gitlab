@@ -3,7 +3,6 @@ import { GlIcon, GlTooltipDirective } from '@gitlab/ui';
 import { formatTime } from '~/lib/utils/datetime_utility';
 import CiIcon from '~/vue_shared/components/ci_icon/ci_icon.vue';
 import TimeAgoTooltip from '~/vue_shared/components/time_ago_tooltip.vue';
-import timeagoMixin from '~/vue_shared/mixins/timeago';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import { sprintf, s__ } from '~/locale';
 
@@ -21,7 +20,6 @@ export default {
     GlIcon,
     TimeAgoTooltip,
   },
-  mixins: [timeagoMixin],
   props: {
     job: {
       type: Object,
@@ -58,14 +56,7 @@ export default {
       :aria-describedby="statusDescriptionId"
     />
     <div class="gl-ml-1 gl-mt-2 gl-text-sm gl-text-subtle">
-      <div
-        v-if="duration"
-        v-gl-tooltip
-        :title="__('Total time to run')"
-        data-testid="job-duration"
-        data-placement="top"
-        data-container="body"
-      >
+      <div v-if="duration" v-gl-tooltip :title="__('Total time to run')" data-testid="job-duration">
         <gl-icon
           name="timer"
           :size="$options.iconSize"

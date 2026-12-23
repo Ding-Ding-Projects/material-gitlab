@@ -7,6 +7,7 @@ module Mutations
         graphql_name 'GoogleCloudLoggingConfigurationUpdate'
 
         include Mutations::AuditEvents::GoogleCloudLoggingConfigurations::CommonUpdate
+        include ::Mutations::AuditEvents::DestinationRateLimitable
 
         UPDATE_EVENT_NAME = 'google_cloud_logging_configuration_updated'
         authorize :admin_external_audit_events
@@ -25,7 +26,10 @@ module Mutations
         def resolve(
           id:, google_project_id_name: nil, client_email: nil, private_key: nil, log_id_name: nil, name: nil,
           active: nil)
-          config, errors = update_config(id: id, google_project_id_name: google_project_id_name,
+          config = authorized_find!(id)
+          return destination_rate_limited_response if destination_rate_limited?
+
+          config, errors = update_config(id: id, config: config, google_project_id_name: google_project_id_name,
             client_email: client_email, private_key: private_key,
             log_id_name: log_id_name, name: name, active: active)
 

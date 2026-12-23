@@ -9,84 +9,77 @@ RSpec.describe 'projects/settings/merge_requests/_reviewer_auto_assignment_setti
   before do
     assign(:project, project)
     stub_licensed_features(code_owners: true)
-    allow(project).to receive(:dap_powered_recommend_reviewers_available?).and_return(false)
   end
 
   it 'renders the settings title' do
     render
 
-    expect(rendered).to have_content 'Automatic reviewer assignment'
+    expect(rendered).to have_text 'Automatic reviewer assignment'
   end
 
   it 'renders the settings description' do
     render
 
-    expect(rendered).to have_content 'Automatically assign reviewers when a merge request is ready.'
+    expect(rendered).to have_text 'Automatically assign reviewers when a merge request is ready.'
   end
 
-  context 'when DAP-powered reviewer assignment is not available' do
-    it 'renders the checkbox' do
-      render
+  it 'links the learn more link to the automatic reviewer assignment section' do
+    render
 
-      expect(rendered).to have_css('input[id=project_project_setting_attributes_reviewer_assignment_strategy]')
-    end
-
-    context 'when reviewer_assignment_strategy is code_owners' do
-      before do
-        allow(project).to receive(:project_setting).and_return(
-          build(:project_setting, project: project, reviewer_assignment_strategy: :code_owners)
-        )
-      end
-
-      it 'renders the checkbox as checked' do
-        render
-
-        expect(rendered).to have_checked_field(
-          'project[project_setting_attributes][reviewer_assignment_strategy]',
-          visible: :all
-        )
-      end
-    end
+    expect(rendered).to have_link(_('Learn more.'),
+      href: %r{/automatic_reviewer_assignment(\.md)?#automatic-reviewer-assignment\z})
   end
 
-  context 'when DAP-powered reviewer assignment is available' do
+  it 'renders the checkbox' do
+    render
+
+    expect(rendered).to have_field(
+      id: 'project_project_setting_attributes_reviewer_assignment_strategy',
+      type: 'checkbox'
+    )
+  end
+
+  it 'does not offer a strategy choice', :aggregate_failures do
+    render
+
+    expect(rendered).to have_no_text 'Reviewer assignment strategy'
+    expect(rendered).to have_no_field(
+      'project[project_setting_attributes][reviewer_assignment_strategy]',
+      with: 'dap_powered', visible: :all
+    )
+  end
+
+  context 'when reviewer_assignment_strategy is code_owners' do
     before do
-      allow(project).to receive(:dap_powered_recommend_reviewers_available?).and_return(true)
+      allow(project).to receive(:project_setting).and_return(
+        build(:project_setting, project: project, reviewer_assignment_strategy: :code_owners)
+      )
     end
 
-    it 'renders the strategy radio buttons', :aggregate_failures do
+    it 'renders the checkbox as checked' do
       render
 
-      expect(rendered).to have_content 'Reviewer assignment strategy'
-      expect(rendered).to have_field(
+      expect(rendered).to have_checked_field(
         'project[project_setting_attributes][reviewer_assignment_strategy]',
-        with: 'disabled', visible: :all
+        visible: :all
       )
-      expect(rendered).to have_field(
-        'project[project_setting_attributes][reviewer_assignment_strategy]',
-        with: 'code_owners', visible: :all
-      )
-      expect(rendered).to have_field(
-        'project[project_setting_attributes][reviewer_assignment_strategy]',
-        with: 'dap_powered', visible: :all
+    end
+  end
+
+  context 'when reviewer_assignment_strategy is still dap_powered' do
+    before do
+      allow(project).to receive(:project_setting).and_return(
+        build(:project_setting, project: project, reviewer_assignment_strategy: :dap_powered)
       )
     end
 
-    context 'when reviewer_assignment_strategy is dap_powered' do
-      before do
-        allow(project).to receive(:project_setting).and_return(
-          build(:project_setting, project: project, reviewer_assignment_strategy: :dap_powered)
-        )
-      end
+    it 'renders the checkbox as unchecked' do
+      render
 
-      it 'renders the dap_powered radio as checked' do
-        render
-
-        expect(rendered).to have_checked_field(
-          'project[project_setting_attributes][reviewer_assignment_strategy]',
-          with: 'dap_powered', visible: :all
-        )
-      end
+      expect(rendered).to have_no_checked_field(
+        'project[project_setting_attributes][reviewer_assignment_strategy]',
+        visible: :all
+      )
     end
   end
 end

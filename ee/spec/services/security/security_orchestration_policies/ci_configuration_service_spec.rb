@@ -11,15 +11,18 @@ RSpec.describe Security::SecurityOrchestrationPolicies::CiConfigurationService,
     let(:ci_variables) { { KEY: 'value' } }
     let(:context) { 'context' }
     let(:index) { 0 }
+    let(:job_name_suffix) { nil }
     let(:opts) do
       {
-        template_cache: template_cache
+        template_cache: template_cache,
+        job_name_suffix: job_name_suffix,
+        inputs: nil
       }
     end
 
     subject(:execute_service) do
       described_class
-        .new(project: project, params: { template_cache: template_cache })
+        .new(project: project, params: { template_cache: template_cache, job_name_suffix: job_name_suffix })
         .execute(action, ci_variables, context, index)
     end
 

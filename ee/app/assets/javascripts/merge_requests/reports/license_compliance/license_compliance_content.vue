@@ -72,7 +72,9 @@ export default {
       return {
         options: { title: s__('ciReport|License scan results') },
         content: {
-          text: s__('ciReport|Detects known vulnerabilities in your software dependencies.'),
+          text: s__(
+            'ciReport|Compares the licenses of your dependencies in this merge request with the target branch.',
+          ),
           learnMorePath: helpPagePath('user/compliance/license_approval_policies', {
             anchor:
               'criteria-to-compare-licenses-detected-in-the-merge-request-branch-to-licenses-in-the-default-branch',

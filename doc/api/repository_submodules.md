@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Repository submodules API
 ---
 
@@ -30,6 +30,7 @@ PUT /projects/:id/repository/submodules/:submodule
 | `branch` | string | yes | Name of the branch to commit into |
 | `commit_sha` | string | yes | Full commit SHA to update the submodule to |
 | `commit_message` | string | no | Commit message. If no message is provided, a default is set |
+{.sortable}
 
 ```shell
 curl --request PUT \
@@ -58,6 +59,11 @@ Example response:
   ],
   "committed_date": "2018-09-20T09:26:24.000-07:00",
   "authored_date": "2018-09-20T09:26:24.000-07:00",
-  "status": null
+  "trailers": {},
+  "extended_trailers": {},
+  "web_url": "https://gitlab.example.com/janedoe/gitlab-foss/-/commit/ed899a2f4b50b4370feeea94676502b42383c746",
+  "status": null,
+  "project_id": 5,
+  "last_pipeline": null
 }
 ```

@@ -11,6 +11,26 @@ RSpec.describe Integrations::GitlabSlackApplication, feature_category: :integrat
     end
   end
 
+  describe '.groups_without_install' do
+    let_it_be(:group_without_app) { create(:group) }
+    let_it_be(:group_with_app) { create(:group) }
+    let_it_be(:group_with_inactive_app) { create(:group) }
+    let_it_be(:group_with_other_integration) { create(:group) }
+
+    before_all do
+      create(:slack_integration, :group, group: group_with_app)
+      create(:slack_integration, :group, group: group_with_inactive_app).integration.update!(active: false)
+      create(:jira_integration, :group, group: group_with_other_integration)
+    end
+
+    it 'leaves out groups with an active install' do
+      groups = Group.id_in([group_without_app, group_with_app, group_with_inactive_app, group_with_other_integration])
+
+      expect(described_class.groups_without_install(groups))
+        .to contain_exactly(group_without_app, group_with_inactive_app, group_with_other_integration)
+    end
+  end
+
   describe 'validations' do
     it { is_expected.not_to validate_presence_of(:webhook) }
   end
@@ -95,6 +115,7 @@ RSpec.describe Integrations::GitlabSlackApplication, feature_category: :integrat
             integration_id: integration.id,
             project_id: integration.project_id,
             project_path: kind_of(String),
+            Labkit::Fields::GL_ORGANIZATION_ID => integration.project.organization_id,
             message: 'Slack API error when notifying',
             api_response: { 'ok' => false }
           }
@@ -309,6 +330,12 @@ RSpec.describe Integrations::GitlabSlackApplication, feature_category: :integrat
     specify { expect(subject.description).to be_present }
   end
 
+  describe '#avatar_url' do
+    it 'returns the Slack logo' do
+      expect(subject.avatar_url).to eq(ActionController::Base.helpers.image_path('illustrations/slack_logo.svg'))
+    end
+  end
+
   describe '#upgrade_needed?' do
     context 'with all_features_supported' do
       subject(:integration) { create(:gitlab_slack_application_integration, :all_features_supported) }
@@ -327,54 +354,42 @@ RSpec.describe Integrations::GitlabSlackApplication, feature_category: :integrat
     end
 
     context 'without slack_integration' do
-      subject(:integration) { create(:gitlab_slack_application_integration, slack_integration: nil) }
+      subject(:integration) { build_stubbed(:gitlab_slack_application_integration, slack_integration: nil) }
 
       it 'is false' do
         expect(integration).not_to be_upgrade_needed
       end
     end
+  end
 
-    context 'when the slack_duo_agent flag is enabled' do
-      before do
-        stub_feature_flags(slack_duo_agent: true)
-      end
+  describe '#duo_upgrade_needed?' do
+    context 'with only the base scopes' do
+      subject(:integration) { create(:gitlab_slack_application_integration, :all_features_supported) }
 
-      context 'with all_features_supported' do
-        subject(:integration) { create(:gitlab_slack_application_integration, :all_features_supported) }
-
-        it 'is still false (upgrade_needed? is not affected by the flag)' do
-          expect(integration).not_to be_upgrade_needed
-        end
-      end
-
-      context 'without all_features_supported' do
-        subject(:integration) { create(:gitlab_slack_application_integration) }
-
-        it 'is still true (upgrade_needed? is not affected by the flag)' do
-          expect(integration).to be_upgrade_needed
-        end
+      it 'is true' do
+        expect(integration).to be_duo_upgrade_needed
       end
     end
 
-    context 'when the slack_duo_agent flag is disabled' do
+    context 'with the Duo scopes' do
+      subject(:integration) { create(:gitlab_slack_application_integration) }
+
       before do
-        stub_feature_flags(slack_duo_agent: false)
+        integration.slack_integration.update!(
+          authorized_scope_names: SlackIntegration.scopes_for(duo_enabled: true)
+        )
       end
 
-      context 'with all_features_supported' do
-        subject(:integration) { create(:gitlab_slack_application_integration, :all_features_supported) }
-
-        it 'is false' do
-          expect(integration).not_to be_upgrade_needed
-        end
+      it 'is false' do
+        expect(integration).not_to be_duo_upgrade_needed
       end
+    end
 
-      context 'without all_features_supported' do
-        subject(:integration) { create(:gitlab_slack_application_integration) }
+    context 'without slack_integration' do
+      subject(:integration) { build_stubbed(:gitlab_slack_application_integration, slack_integration: nil) }
 
-        it 'is true' do
-          expect(integration).to be_upgrade_needed
-        end
+      it 'is false' do
+        expect(integration).not_to be_duo_upgrade_needed
       end
     end
   end

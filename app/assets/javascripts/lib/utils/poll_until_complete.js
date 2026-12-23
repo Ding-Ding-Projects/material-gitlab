@@ -1,5 +1,5 @@
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK } from './http_status';
 import Poll from './poll';
 
 /**

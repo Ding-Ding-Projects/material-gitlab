@@ -10,7 +10,7 @@ RSpec.describe Gitlab::Database::SchemaMigrations::Context do
 
   describe '#schema_directory' do
     it 'returns db/schema_migrations' do
-      expect(context.schema_directory).to eq(File.join(Rails.root, described_class.default_schema_migrations_path))
+      expect(context.schema_directory).to eq(Rails.root.join(described_class.default_schema_migrations_path).to_s)
     end
 
     context 'CI database' do
@@ -19,7 +19,7 @@ RSpec.describe Gitlab::Database::SchemaMigrations::Context do
       it 'returns a directory path that is database specific' do
         skip_if_multiple_databases_not_setup(:ci)
 
-        expect(context.schema_directory).to eq(File.join(Rails.root, described_class.default_schema_migrations_path))
+        expect(context.schema_directory).to eq(Rails.root.join(described_class.default_schema_migrations_path).to_s)
       end
     end
 
@@ -45,7 +45,7 @@ RSpec.describe Gitlab::Database::SchemaMigrations::Context do
         it 'returns a configured directory path that' do
           skip_if_multiple_databases_not_setup(:ci)
 
-          expect(context.schema_directory).to eq(File.join(Rails.root, 'db/ci_schema_migrations'))
+          expect(context.schema_directory).to eq(Rails.root.join("db/ci_schema_migrations").to_s)
         end
       end
 
@@ -57,7 +57,7 @@ RSpec.describe Gitlab::Database::SchemaMigrations::Context do
         it 'returns a configured directory path that' do
           skip_if_multiple_databases_not_setup(:ci)
 
-          expect(context.schema_directory).to eq(File.join(Rails.root, 'db/ci_schema_migrations'))
+          expect(context.schema_directory).to eq(Rails.root.join("db/ci_schema_migrations").to_s)
         end
       end
     end

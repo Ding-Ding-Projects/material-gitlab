@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Update group level external audit event streaming destination', feature_category: :audit_events do
+RSpec.describe 'Update group level external audit event streaming destination', :clean_gitlab_redis_rate_limiting, feature_category: :audit_events do
   include GraphqlHelpers
 
   let_it_be_with_reload(:destination) { create(:audit_events_group_external_streaming_destination, :aws) }
@@ -65,6 +65,8 @@ RSpec.describe 'Update group level external audit event streaming destination', 
       before do
         allow(Gitlab::Audit::Auditor).to receive(:audit)
       end
+
+      it_behaves_like 'a rate limited audit streaming destination mutation'
 
       context 'when updating active status with limits' do
         let(:plan_limit) { 3 }
@@ -232,10 +234,8 @@ RSpec.describe 'Update group level external audit event streaming destination', 
             allow(mutation).to receive(:authorized_find!).with(id: destination_gid).and_return(destination)
           end
 
-          allow(destination).to receive(:update).and_return(false)
-
           errors = ActiveModel::Errors.new(destination).tap { |e| e.add(:base, 'error message') }
-          allow(destination).to receive(:errors).and_return(errors)
+          allow(destination).to receive_messages(update: false, errors: errors)
         end
 
         it 'does not update the destination and returns the error' do

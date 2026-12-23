@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe CloudConnector::StatusChecks::Probes::SelfHosted::CodeSuggestionsLicenseProbe, feature_category: :duo_setting do
+RSpec.describe CloudConnector::StatusChecks::Probes::SelfHosted::CodeSuggestionsLicenseProbe, feature_category: :duo_service_infra do
   let(:probe) { described_class.new(user) }
   let(:user) { build(:user) }
 
@@ -34,6 +34,20 @@ RSpec.describe CloudConnector::StatusChecks::Probes::SelfHosted::CodeSuggestions
           'License includes access to Code Suggestions, but you lack the necessary ' \
             'permissions to use this feature.'
         )
+      end
+    end
+
+    context 'when Code Suggestions is turned off for the instance' do
+      before do
+        stub_licensed_features(code_suggestions: true)
+        stub_ee_application_setting(duo_code_suggestions_enabled: false)
+      end
+
+      it 'returns a failure result that names the setting' do
+        result = probe.execute
+
+        expect(result.success).to be false
+        expect(result.message).to match('Code Suggestions is turned off for this instance.')
       end
     end
 

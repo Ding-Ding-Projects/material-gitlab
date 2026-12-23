@@ -105,7 +105,7 @@ export const watchWorkloadItems = async ({
     });
 
   const updateQueryCache = (data) => {
-    const result = data.map(mapWorkloadItem);
+    const result = data.map((item) => mapWorkloadItem(item));
     client.writeQuery({
       query,
       variables: { configuration, namespace },
@@ -184,7 +184,7 @@ export const getK8sPods = ({
       });
 
       const data = res?.items || [];
-      return data.map(mapFn);
+      return data.map((item, index, items) => mapFn(item, index, items));
     })
     .catch(async (err) => {
       try {

@@ -25,8 +25,8 @@ module Groups
         access_denied! unless can?(current_user, :update_virtual_registry, @group.virtual_registry_policy_subject)
       end
 
-      def verify_destroy_virtual_registry!
-        access_denied! unless can_destroy_virtual_registry?(@group)
+      def verify_delete_virtual_registry!
+        access_denied! unless can_delete_virtual_registry?(@group)
       end
     end
   end

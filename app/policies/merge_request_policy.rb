@@ -1,6 +1,17 @@
 # frozen_string_literal: true
 
 class MergeRequestPolicy < IssuablePolicy
+  def self.preload_for_batch_checks(merge_requests, user)
+    ActiveRecord::Associations::Preloader.new(records: merge_requests, associations: [:author, :target_project]).call
+
+    projects = merge_requests.map(&:target_project).uniq
+    return unless projects.size > 1
+
+    ActiveRecord::Associations::Preloader.new(records: merge_requests, associations: :assignees).call
+    ActiveRecord::Associations::Preloader.new(records: projects, associations: [:group, :project_feature]).call
+    ::Preloaders::UserMaxAccessLevelInProjectsPreloader.new(projects, user).execute
+  end
+
   condition(:can_approve) { can_approve? }
 
   rule { locked }.policy do
@@ -15,6 +26,7 @@ class MergeRequestPolicy < IssuablePolicy
     prevent :create_note
     prevent :accept_merge_request
     prevent :mark_note_as_internal
+    prevent :create_merge_request_review
   end
 
   rule { can_approve }.policy do
@@ -34,6 +46,7 @@ class MergeRequestPolicy < IssuablePolicy
     prevent :read_merge_request
     prevent :update_merge_request
     prevent :approve_merge_request
+    prevent :create_merge_request_review
   end
 
   condition(:can_merge) { @subject.can_be_merged_by?(@user) }

@@ -31,7 +31,7 @@ describe('OverrideDropdown', () => {
 
     wrapper = shallowMount(OverrideDropdown, {
       propsData: { ...defaultProps, ...props },
-      pinia,
+      global: { plugins: [pinia] },
     });
   };
 
@@ -78,6 +78,21 @@ describe('OverrideDropdown', () => {
         );
 
         expect(wrapper.text()).toContain(overrideDropdownDescriptions[integrationLevels.GROUP]);
+      });
+    });
+
+    describe('integrationLevel is "organization"', () => {
+      it('renders copy mentioning organization', () => {
+        createComponent(
+          {},
+          {
+            integrationLevel: 'organization',
+          },
+        );
+
+        expect(wrapper.text()).toContain(
+          'Default settings are inherited from the organization level.',
+        );
       });
     });
 

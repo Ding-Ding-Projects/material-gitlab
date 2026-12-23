@@ -24,12 +24,12 @@ RSpec.describe ::Search::ReindexingService, feature_category: :global_search do
 
   let(:client) { ::Gitlab::Search::Client.new }
 
-  subject { described_class.new(**params) }
+  subject(:service) { described_class.new(**params) }
 
   describe '.execute' do
     it 'passes arguments to instance' do
-      expect(described_class).to receive(:new).with(**params).and_return(subject)
-      expect(subject).to receive(:execute)
+      expect(described_class).to receive(:new).with(**params).and_return(service)
+      expect(service).to receive(:execute)
       described_class.execute(**params)
     end
   end
@@ -54,13 +54,13 @@ RSpec.describe ::Search::ReindexingService, feature_category: :global_search do
           }
         }
       }).and_return :result
-      expect(subject.execute).to eq(:result)
+      expect(service.execute).to eq(:result)
     end
   end
 
   describe '#request' do
     it 'formats request correctly' do
-      expect(subject.request).to eq({
+      expect(service.request).to eq({
         wait_for_completion: wait_for_completion,
         scroll: scroll,
         body: {
@@ -91,7 +91,7 @@ RSpec.describe ::Search::ReindexingService, feature_category: :global_search do
       end
 
       it 'raises an error' do
-        expect { subject.request }.to raise_error(ArgumentError, 'from is required')
+        expect { service.request }.to raise_error(ArgumentError, 'from is required')
       end
     end
 
@@ -107,7 +107,7 @@ RSpec.describe ::Search::ReindexingService, feature_category: :global_search do
       end
 
       it 'raises an error' do
-        expect { subject.request }.to raise_error(ArgumentError, 'to is required')
+        expect { service.request }.to raise_error(ArgumentError, 'to is required')
       end
     end
 
@@ -121,7 +121,7 @@ RSpec.describe ::Search::ReindexingService, feature_category: :global_search do
       end
 
       it 'removes keys with nil values' do
-        expect(subject.request).to eq({
+        expect(service.request).to eq({
           wait_for_completion: wait_for_completion,
           body: {
             source: {
@@ -149,7 +149,7 @@ RSpec.describe ::Search::ReindexingService, feature_category: :global_search do
         end
 
         it 'raises an error' do
-          expect { subject.request }.to raise_error(ArgumentError, 'slice must be > 0')
+          expect { service.request }.to raise_error(ArgumentError, 'slice must be > 0')
         end
       end
 
@@ -166,7 +166,7 @@ RSpec.describe ::Search::ReindexingService, feature_category: :global_search do
         end
 
         it 'raises an error' do
-          expect { subject.request }.to raise_error(ArgumentError, 'max_slices must be > 1')
+          expect { service.request }.to raise_error(ArgumentError, 'max_slices must be > 1')
         end
       end
 
@@ -182,7 +182,7 @@ RSpec.describe ::Search::ReindexingService, feature_category: :global_search do
         end
 
         it 'raises an error' do
-          expect { subject.request }.to raise_error(ArgumentError, 'slice must be > 0')
+          expect { service.request }.to raise_error(ArgumentError, 'slice must be > 0')
         end
       end
 
@@ -198,7 +198,7 @@ RSpec.describe ::Search::ReindexingService, feature_category: :global_search do
         end
 
         it 'raises an error' do
-          expect { subject.request }.to raise_error(ArgumentError, 'max_slices must be > 1')
+          expect { service.request }.to raise_error(ArgumentError, 'max_slices must be > 1')
         end
       end
     end
@@ -217,10 +217,10 @@ RSpec.describe ::Search::ReindexingService, feature_category: :global_search do
         }
       end
 
-      subject { described_class.new(overrides: overrides, **params) }
+      subject(:service) { described_class.new(overrides: overrides, **params) }
 
       it 'formats request correctly' do
-        expect(subject.request).to eq({
+        expect(service.request).to eq({
           wait_for_completion: wait_for_completion,
           scroll: scroll,
           body: {

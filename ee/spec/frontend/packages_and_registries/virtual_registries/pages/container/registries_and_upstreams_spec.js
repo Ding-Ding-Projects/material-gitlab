@@ -26,6 +26,7 @@ Vue.use(VueApollo);
 describe('ContainerRegistriesAndUpstreams', () => {
   let wrapper;
   let mockRouter;
+  let upstreamsHandler;
 
   const findPageHeading = () => wrapper.findComponent(PageHeading);
   const findButton = () => wrapper.findComponent(GlButton);
@@ -43,9 +44,11 @@ describe('ContainerRegistriesAndUpstreams', () => {
       resolve: jest.fn().mockReturnValue({ href: '/' }),
     };
 
+    upstreamsHandler = jest.fn().mockResolvedValue({ data: { ...groupContainerUpstreams } });
+
     wrapper = shallowMountExtended(ContainerRegistriesAndUpstreams, {
       apolloProvider: createMockApollo([
-        [getUpstreamsQuery, jest.fn().mockResolvedValue({ data: { ...groupContainerUpstreams } })],
+        [getUpstreamsQuery, upstreamsHandler],
         [
           getUpstreamsCountQuery,
           jest.fn().mockResolvedValue({ data: { ...groupContainerUpstreamsCount } }),
@@ -73,6 +76,12 @@ describe('ContainerRegistriesAndUpstreams', () => {
     createComponent();
 
     await waitForPromises();
+  });
+
+  it('fetches upstreams for the injected group path', () => {
+    expect(upstreamsHandler).toHaveBeenCalledWith(
+      expect.objectContaining({ groupPath: 'gitlab-org' }),
+    );
   });
 
   describe('rendering', () => {

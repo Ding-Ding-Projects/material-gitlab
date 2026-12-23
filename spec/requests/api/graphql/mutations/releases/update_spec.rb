@@ -7,10 +7,10 @@ RSpec.describe 'Updating an existing release', feature_category: :release_orches
   include Presentable
 
   let_it_be(:public_user) { create(:user) }
-  let_it_be(:guest) { create(:user) }
-  let_it_be(:reporter) { create(:user) }
-  let_it_be(:developer) { create(:user) }
   let_it_be(:project, freeze: false) { create(:project, :public, :repository) }
+  let_it_be(:guest) { create(:user, guest_of: project) }
+  let_it_be(:reporter) { create(:user, reporter_of: project) }
+  let_it_be(:developer) { create(:user, developer_of: project) }
   let_it_be(:milestone_12_3) { create(:milestone, project: project, title: '12.3') }
   let_it_be(:milestone_12_4) { create(:milestone, project: project, title: '12.4') }
 
@@ -80,10 +80,6 @@ RSpec.describe 'Updating an existing release', feature_category: :release_orches
   end
 
   before do
-    project.add_guest(guest)
-    project.add_reporter(reporter)
-    project.add_developer(developer)
-
     stub_default_url_options(host: 'www.example.com')
   end
 
@@ -218,6 +214,16 @@ RSpec.describe 'Updating an existing release', feature_category: :release_orches
 
         it_behaves_like 'errors-as-data with message', 'Milestone(s) not found: milestone in different project'
       end
+    end
+
+    context 'when the release write limit is reached' do
+      before do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:release_writes_per_project, scope: { project: project }).and_return(true)
+      end
+
+      it_behaves_like 'errors-as-data with message', 'This endpoint has been requested too many times. Try again later.'
     end
 
     context 'validation' do

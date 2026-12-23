@@ -10,7 +10,7 @@ RSpec.describe Projects::MoveProjectMembersService, feature_category: :groups_an
   let(:reporter_user) { create(:user) }
   let(:developer_user) { create(:user) }
 
-  subject { described_class.new(target_project, user) }
+  subject(:service) { described_class.new(target_project, user) }
 
   describe '#execute' do
     before do
@@ -23,7 +23,7 @@ RSpec.describe Projects::MoveProjectMembersService, feature_category: :groups_an
       expect(project_with_users.project_members.count).to eq 4
       expect(target_project.project_members.count).to eq 1
 
-      subject.execute(project_with_users)
+      service.execute(project_with_users)
 
       expect(project_with_users.project_members.count).to eq 0
       expect(target_project.project_members.count).to eq 4
@@ -36,16 +36,16 @@ RSpec.describe Projects::MoveProjectMembersService, feature_category: :groups_an
       expect(project_with_users.project_members.count).to eq 4
       expect(target_project.project_members.count).to eq 3
 
-      subject.execute(project_with_users)
+      service.execute(project_with_users)
 
       expect(project_with_users.project_members.count).to eq 0
       expect(target_project.project_members.count).to eq 4
     end
 
     it 'rollbacks changes if transaction fails' do
-      allow(subject).to receive(:success).and_raise(StandardError)
+      allow(service).to receive(:success).and_raise(StandardError)
 
-      expect { subject.execute(project_with_users) }.to raise_error(StandardError)
+      expect { service.execute(project_with_users) }.to raise_error(StandardError)
 
       expect(project_with_users.project_members.count).to eq 4
       expect(target_project.project_members.count).to eq 1
@@ -58,7 +58,7 @@ RSpec.describe Projects::MoveProjectMembersService, feature_category: :groups_an
         target_project.add_maintainer(developer_user)
         target_project.add_developer(reporter_user)
 
-        subject.execute(project_with_users, **options)
+        service.execute(project_with_users, **options)
 
         expect(project_with_users.project_members.count).not_to eq 0
       end

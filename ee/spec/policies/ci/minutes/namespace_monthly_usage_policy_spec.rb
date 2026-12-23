@@ -14,12 +14,14 @@ RSpec.describe Ci::Minutes::NamespaceMonthlyUsagePolicy, feature_category: :host
     described_class.new(current_user, namespace_monthly_usage)
   end
 
+  it { is_expected.to delegate_to(GroupPolicy) }
+
   context 'with an owner' do
     before do
       group.add_owner(current_user)
     end
 
-    it { is_expected.to be_allowed(:read_usage) }
+    it { expect_allowed(:read_usage) }
   end
 
   context 'with a developer' do
@@ -27,7 +29,7 @@ RSpec.describe Ci::Minutes::NamespaceMonthlyUsagePolicy, feature_category: :host
       group.add_developer(current_user)
     end
 
-    it { is_expected.not_to be_allowed(:read_usage) }
+    it { expect_disallowed(:read_usage) }
   end
 
   context "with a user's namespace" do
@@ -35,7 +37,8 @@ RSpec.describe Ci::Minutes::NamespaceMonthlyUsagePolicy, feature_category: :host
       create(:ci_namespace_monthly_usage, namespace: current_user.namespace)
     end
 
-    it { is_expected.to be_allowed(:read_usage) }
+    it { is_expected.to delegate_to(Namespaces::UserNamespacePolicy) }
+    it { expect_allowed(:read_usage) }
   end
 
   context 'with a different namespace' do
@@ -43,6 +46,6 @@ RSpec.describe Ci::Minutes::NamespaceMonthlyUsagePolicy, feature_category: :host
       create(:ci_namespace_monthly_usage, namespace: create(:user).namespace)
     end
 
-    it { is_expected.not_to be_allowed(:read_usage) }
+    it { expect_disallowed(:read_usage) }
   end
 end

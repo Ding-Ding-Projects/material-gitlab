@@ -1,8 +1,9 @@
 ---
 stage: Plan
-group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Work Items
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: External participants
+description: Add external participants who interact with an issue or Service Desk ticket only by email, and manage how they reply to and unsubscribe from emails.
 ---
 
 {{< details >}}
@@ -22,6 +23,8 @@ External participants are users without a GitLab account that can interact with 
 They get notified of public comments on an issue or ticket by [Service Desk emails](configure.md#customize-emails-sent-to-external-participants).
 
 The maximum number of external participants on an issue or ticket is 10.
+On GitLab.com, top-level groups also have a
+[daily limit on new external participants](../../gitlab_com/rate_limits.md#service-desk-external-participant-limit).
 
 <i class="fa-youtube-play" aria-hidden="true"></i>
 For an overview, see [multiple external participants in GitLab Service Desk](https://www.youtube.com/watch?v=eKNe7fYQCLc).
@@ -34,7 +37,7 @@ That usually is the email address from the `From` header of the initial email th
 
 ### Add external participants from the `Cc` header
 
-By default GitLab only adds the sender of the email that creates the Service Desk ticket as an external participant.
+By default, GitLab only adds the sender of the email that creates the Service Desk ticket as an external participant.
 
 You can configure GitLab to also add all email addresses from the `Cc` header to the Service Desk ticket.
 This works for the initial email and all replies to the [`thank_you` email](configure.md#customize-emails-sent-to-external-participants).
@@ -45,7 +48,7 @@ Prerequisites:
 
 - You must have the Maintainer or Owner role for the project.
 
-To enable the setting for the project:
+To turn on the setting for the project:
 
 1. In the top bar, select **Search or go to** and find your project.
 1. In the left sidebar, select **Settings** > **General**.
@@ -64,7 +67,7 @@ An external participant can [reply to the received notification email](../../../
 It creates a new comment on the issue or ticket and displays the email address of the external participant
 instead of a GitLab username. The email address is followed by `(external participant)`.
 
-![Comment from an external participant on an issue or ticket](img/service_desk_external_participants_comment_v17_0.png)
+![Comment from an external participant on an issue or ticket.](img/service_desk_external_participants_comment_v17_0.png)
 
 ### Unsubscribing from notification emails
 
@@ -78,7 +81,7 @@ Your GitLab instance must be reachable (for example, from the public internet) f
 If that's not the case, consider removing the unsubscribe link from your template.
 
 Emails from GitLab also contain special headers that allow supported email clients and other software
-to [unsubscribe external participants automatically](../../profile/notifications.md#using-an-email-client-or-other-software).
+to [unsubscribe external participants automatically](../../profile/notifications.md#use-an-email-client-or-other-software).
 
 ## As a GitLab user
 
@@ -98,7 +101,7 @@ The external participant's email address is then obfuscated in:
 
 For example:
 
-![Obfuscated email addresses of external participants in system notes](img/service_desk_external_participants_email_obfuscation_v17_0.png)
+![Obfuscated email addresses of external participants in system notes.](img/service_desk_external_participants_email_obfuscation_v17_0.png)
 
 ### Notifications sent to external participants
 
@@ -117,28 +120,34 @@ Prerequisites:
 
 To see a list of all external participants:
 
-1. Go to the issue or ticket.
+1. Go to the incident, issue, ticket, or task.
 1. Scroll down to the comment editor.
-1. If the issue or ticket has external participants, you can see a warning under the comment editor
+1. If the work item has external participants, you can see a warning under the comment editor
    that lists all external participants.
 
-![Warning below the comment editor listing external participants](img/service_desk_external_participants_comment_editor_warning_v17_0.png)
+![Warning below the comment editor listing external participants.](img/service_desk_external_participants_comment_editor_warning_v17_0.png)
 
 ### Add an external participant
 
 {{< history >}}
 
-- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/350460) in GitLab 13.8 [with a feature flag](../../../administration/feature_flags/list.md) named `issue_email_participants`. Enabled by default.
 - [Generally available](https://gitlab.com/gitlab-org/gitlab/-/issues/350460) in GitLab 18.10. Feature flag `issue_email_participants` removed.
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/266746) in GitLab 19.6 for tasks.
+- Identity verification requirement [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/278760) in GitLab 19.7 [with a feature flag](../../../administration/feature_flags/_index.md) named `service_desk_external_participants_identity_verification`. Disabled by default.
+- Identity verification requirement [enabled on GitLab.com](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/278760) in GitLab 19.7.
 
 {{< /history >}}
+
+> [!flag]
+> The availability of the identity verification requirement is controlled by a feature flag.
+> For more information, see the history.
 
 Add an external participant using the [`/add_email` quick action](../quick_actions.md#add_email) when you want
 to include them in the conversation at any time.
 
 When added, the external participant starts receiving notifications using Service Desk emails.
 
-New external participants receive the `new_participant` email to let them know they were added to the ticket.
+New external participants receive the `new_participant` email to let them know they were added to the work item.
 GitLab doesn't send a `thank_you` email for manually added external participants.
 
 You should add external participants in a dedicated comment because they don't receive a notification
@@ -147,12 +156,16 @@ email for the comment that contains the `/add_email` quick action.
 Prerequisites:
 
 - You must have the Planner, Reporter, Developer, Maintainer, or Owner role for the project.
+- [Service Desk](configure.md) must be turned on for the project.
+- On GitLab.com, you must have a [verified identity](../../../security/identity_verification.md) if both apply:
+  - Your account was created on or after December 10, 2026.
+  - The top-level group or personal namespace is on the Free tier (including a free trial) or in the GitLab for Open Source Program.
 
-To add an external participant to an issue or ticket:
+To add an external participant to an incident, issue, ticket, or task:
 
-1. Go to the issue or ticket.
+1. Go to the incident, issue, ticket, or task.
 1. Add a comment that contains only the quick action `/add_email user@example.com`.
-   You can chain up to 6 email addresses. For example `/add_email user@example.com user2@example.com`
+   You can chain up to 6 email addresses. For example, `/add_email user@example.com user2@example.com`
 
 You should see a success message and a new system note with the email address.
 
@@ -160,27 +173,27 @@ You should see a success message and a new system note with the email address.
 
 {{< history >}}
 
-- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/350460) in GitLab 13.8 [with a feature flag](../../../administration/feature_flags/list.md) named `issue_email_participants`. Enabled by default.
 - [Generally available](https://gitlab.com/gitlab-org/gitlab/-/issues/350460) in GitLab 18.10. Feature flag `issue_email_participants` removed.
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/266746) in GitLab 19.6 for tasks.
 
 {{< /history >}}
 
-Remove an external participant from an issue or Service Desk ticket using the
+Remove an external participant from an incident, issue, ticket, or task using the
 [`/remove_email` quick action](../quick_actions.md#remove_email)
 when they should stop receiving notifications.
 
-After removing them from the issue or ticket they don't receive new notifications.
-But they can still reply to emails they received before and create a new comment on the issue or ticket.
+After you remove an external participant, they don't receive new notifications.
+But they can still reply to emails they received before and create a new comment on the work item.
 
 Prerequisites:
 
 - You must have the Planner, Reporter, Developer, Maintainer, or Owner role for the project.
-- There must be at least one external participant on the issue or ticket.
+- There must be at least one external participant on the work item.
 
-To remove an existing external participant from an issue or ticket:
+To remove an existing external participant from an incident, issue, ticket, or task:
 
-1. Go to the issue or ticket.
+1. Go to the incident, issue, ticket, or task.
 1. Add a comment that contains only the quick action `/remove_email user@example.com`.
-   You can chain up to 6 email addresses. For example `/remove_email user@example.com user2@example.com`
+   You can chain up to 6 email addresses. For example, `/remove_email user@example.com user2@example.com`
 
 You should see a success message and a new system note with the email address.

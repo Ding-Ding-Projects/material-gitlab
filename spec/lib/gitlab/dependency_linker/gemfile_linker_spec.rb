@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::DependencyLinker::GemfileLinker do
+RSpec.describe Gitlab::DependencyLinker::GemfileLinker, feature_category: :source_code_management do
   describe '.support?' do
     it 'supports Gemfile' do
       expect(described_class.support?('Gemfile')).to be_truthy
@@ -32,34 +32,34 @@ RSpec.describe Gitlab::DependencyLinker::GemfileLinker do
       CONTENT
     end
 
-    subject { Gitlab::Highlight.highlight(file_name, file_content) }
+    subject(:highlighted_text) { Gitlab::Highlight.highlight(file_name, file_content) }
 
     def link(name, url)
       %(<a href="#{url}" rel="nofollow noreferrer noopener" target="_blank">#{name}</a>)
     end
 
     it 'links sources' do
-      expect(subject).to include(link('https://rubygems.org', 'https://rubygems.org'))
+      expect(highlighted_text).to include(link('https://rubygems.org', 'https://rubygems.org'))
     end
 
     it 'links dependencies' do
-      expect(subject).to include(link('rails-deprecated_sanitizer', 'https://rubygems.org/gems/rails-deprecated_sanitizer'))
-      expect(subject).to include(link('default_value_for', 'https://rubygems.org/gems/default_value_for'))
+      expect(highlighted_text).to include(link('rails-deprecated_sanitizer', 'https://rubygems.org/gems/rails-deprecated_sanitizer'))
+      expect(highlighted_text).to include(link('default_value_for', 'https://rubygems.org/gems/default_value_for'))
     end
 
     it 'links to external dependencies' do
-      expect(subject).to include(link('rails', 'https://github.com/rails/rails'))
-      expect(subject).to include(link('responders', 'https://github.com/rails/responders'))
-      expect(subject).to include(link('sprockets', 'https://gitlab.example.com/gems/sprockets'))
+      expect(highlighted_text).to include(link('rails', 'https://github.com/rails/rails'))
+      expect(highlighted_text).to include(link('responders', 'https://github.com/rails/responders'))
+      expect(highlighted_text).to include(link('sprockets', 'https://gitlab.example.com/gems/sprockets'))
     end
 
     it 'links GitHub repos' do
-      expect(subject).to include(link('rails/rails', 'https://github.com/rails/rails'))
-      expect(subject).to include(link('rails/responders', 'https://github.com/rails/responders'))
+      expect(highlighted_text).to include(link('rails/rails', 'https://github.com/rails/rails'))
+      expect(highlighted_text).to include(link('rails/responders', 'https://github.com/rails/responders'))
     end
 
     it 'links Git repos' do
-      expect(subject).to include(link('https://gitlab.example.com/gems/sprockets', 'https://gitlab.example.com/gems/sprockets'))
+      expect(highlighted_text).to include(link('https://gitlab.example.com/gems/sprockets', 'https://gitlab.example.com/gems/sprockets'))
     end
   end
 end

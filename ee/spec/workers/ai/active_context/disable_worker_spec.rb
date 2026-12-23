@@ -2,10 +2,15 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::ActiveContext::DisableWorker, :with_active_context_adapter_reset, feature_category: :global_search do
+RSpec.describe Ai::ActiveContext::DisableWorker, :with_active_context_adapter_reset, feature_category: :semantic_code_search do
   let(:worker) { described_class.new }
 
   it { is_expected.to be_a(ApplicationWorker) }
+
+  it 'has the `until_executing` deduplicate strategy including scheduled jobs' do
+    expect(described_class.get_deduplicate_strategy).to eq(:until_executing)
+    expect(described_class.get_deduplication_options).to include(including_scheduled: true)
+  end
 
   describe '#perform' do
     context 'when no active connection exists' do

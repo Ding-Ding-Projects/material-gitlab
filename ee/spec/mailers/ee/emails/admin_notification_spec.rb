@@ -15,15 +15,26 @@ RSpec.describe Emails::AdminNotification, feature_category: :insider_threat do
     let(:time_period) { 600 }
     let(:auto_ban_enabled) { true }
     let(:group) { nil }
+    let(:ip_address) { '192.0.2.1' }
 
-    subject do
+    subject(:mail) do
       Notify.user_auto_banned_email(
         alerted_user_id, user.id,
         max_project_downloads: max_project_downloads,
         within_seconds: time_period,
         auto_ban_enabled: auto_ban_enabled,
-        group: group
+        group: group,
+        ip_address: ip_address
       )
+    end
+
+    shared_examples 'a plain-text email with an unpunctuated URL' do
+      it 'includes the URL without trailing punctuation in the plain-text email' do
+        body = subject.text_part.body.decoded
+
+        expect(body).to include(url)
+        expect(body).not_to match(/#{Regexp.escape(url)}[.,;:!?]/)
+      end
     end
 
     it_behaves_like 'an email sent from GitLab'
@@ -43,6 +54,68 @@ RSpec.describe Emails::AdminNotification, feature_category: :insider_threat do
     it 'includes the reason' do
       is_expected.to have_body_text "We want to let you know #{user.name} has exceeded the Git rate limit due to them \
         downloading more than 5 project repositories within 10 minutes."
+    end
+
+    describe 'IP address' do
+      let(:ip_text) { 'The request that exceeded the rate limit came from IP address 192.0.2.1.' }
+
+      shared_examples 'an email that includes the IP address' do
+        it 'includes the IP address of the request in both parts' do
+          expect(mail.html_part.body.decoded).to include(ip_text)
+          expect(mail.text_part.body.decoded).to include(ip_text)
+        end
+      end
+
+      shared_examples 'an email that omits the IP address' do
+        it 'does not mention an IP address' do
+          expect(mail.html_part.body.decoded).not_to include('IP address')
+          expect(mail.text_part.body.decoded).not_to include('IP address')
+        end
+      end
+
+      context 'when the alert is for the instance' do
+        let(:group) { nil }
+        let(:alerted_user_id) { alerted_recipient.id }
+
+        context 'when the recipient is an administrator' do
+          let_it_be(:alerted_recipient) { create(:admin) }
+
+          it_behaves_like 'an email that includes the IP address'
+
+          context 'when the IP address is not available' do
+            let(:ip_address) { nil }
+
+            it_behaves_like 'an email that omits the IP address'
+          end
+        end
+
+        context 'when the recipient is not an administrator' do
+          let_it_be(:alerted_recipient) { create(:user) }
+
+          it_behaves_like 'an email that omits the IP address'
+        end
+      end
+
+      context 'when the alert is for a group' do
+        let_it_be(:group) { create(:group) }
+        let(:alerted_user_id) { alerted_recipient.id }
+
+        context 'when the recipient is a group owner' do
+          let_it_be(:alerted_recipient) { create(:user) }
+
+          before_all { group.add_owner(alerted_recipient) }
+
+          it_behaves_like 'an email that includes the IP address'
+        end
+
+        context 'when the recipient is not a group owner' do
+          let_it_be(:alerted_recipient) { create(:user) }
+
+          before_all { group.add_developer(alerted_recipient) }
+
+          it_behaves_like 'an email that omits the IP address'
+        end
+      end
     end
 
     context 'when threshold is 1 and interval is 1 minute' do
@@ -71,12 +144,20 @@ RSpec.describe Emails::AdminNotification, feature_category: :insider_threat do
       is_expected.to have_body_text admin_users_url(filter: 'banned')
     end
 
+    it_behaves_like 'a plain-text email with an unpunctuated URL' do
+      let(:url) { admin_users_url(filter: 'banned') }
+    end
+
     it 'includes a link to change the settings' do
       is_expected.to have_body_text reporting_admin_application_settings_url
     end
 
+    it_behaves_like 'a plain-text email with an unpunctuated URL' do
+      let(:url) { reporting_admin_application_settings_url }
+    end
+
     it 'includes the email reason' do
-      is_expected.to have_body_text %r{You're receiving this email because of your account on <a .*>localhost<\/a>}
+      is_expected.to have_body_text %r{You're receiving this email because of your account on <a .*>localhost</a>}
     end
 
     context 'when auto-ban is disabled' do
@@ -93,7 +174,7 @@ RSpec.describe Emails::AdminNotification, feature_category: :insider_threat do
     end
 
     context 'when scoped to a group' do
-      let_it_be(:group) { create(:group) }
+      let(:group) { build_stubbed(:group) }
 
       it 'includes the scope of the ban' do
         is_expected.to have_body_text "Because you enabled auto-banning, we have also automatically banned this user \
@@ -104,8 +185,16 @@ RSpec.describe Emails::AdminNotification, feature_category: :insider_threat do
         is_expected.to have_body_text group_group_members_url(group, tab: 'banned')
       end
 
+      it_behaves_like 'a plain-text email with an unpunctuated URL' do
+        let(:url) { group_group_members_url(group, tab: 'banned') }
+      end
+
       it 'includes a link to change the settings' do
         is_expected.to have_body_text group_settings_reporting_url(group)
+      end
+
+      it_behaves_like 'a plain-text email with an unpunctuated URL' do
+        let(:url) { group_settings_reporting_url(group) }
       end
     end
 
@@ -117,8 +206,7 @@ RSpec.describe Emails::AdminNotification, feature_category: :insider_threat do
   end
 
   describe 'namespace_storage_usage_csv_email' do
-    let_it_be(:user) { create(:admin) }
-
+    let(:user) { build_stubbed(:admin) }
     let(:csv_data) { CSV.parse_line("a,b,c\nd,e,f") }
 
     subject(:email) { Notify.namespace_storage_usage_csv_email(user, csv_data) }

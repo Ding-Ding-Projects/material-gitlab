@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::ActiveContext::TaskWorker, feature_category: :global_search do
+RSpec.describe Ai::ActiveContext::TaskWorker, feature_category: :semantic_code_search do
   let_it_be(:connection) { create(:ai_active_context_connection, active: true) }
   let(:worker) { described_class.new }
   let(:logger) { instance_double(::Logger, info: nil) }
@@ -29,6 +29,11 @@ RSpec.describe Ai::ActiveContext::TaskWorker, feature_category: :global_search d
 
     allow(::ActiveContext).to receive(:indexing?).and_return(true)
     allow(::ActiveContext::Config).to receive(:logger).and_return(logger)
+  end
+
+  it 'has the `until_executing` deduplicate strategy' do
+    expect(described_class.get_deduplicate_strategy).to eq(:until_executing)
+    expect(described_class.get_deduplication_options).to eq({})
   end
 
   describe '#perform' do

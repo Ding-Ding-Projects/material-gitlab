@@ -11,6 +11,8 @@ module Types
     MD
 
     authorize :read_merge_request
+    authorize_granular_token permissions: :read_merge_request,
+      boundary: :project, boundary_type: :project
 
     field :can_merge,
       type: ::GraphQL::Types::Boolean,
@@ -41,6 +43,10 @@ module Types
       null: false,
       method: :approved?,
       description: 'Whether the user has approved the merge request.'
+
+    field :approved_at, Types::TimeType, null: true,
+      description: 'Timestamp of when the user approved the merge request. ' \
+        'Returns `null` if the user has not approved it.'
 
     field :updated_at, Types::TimeType, null: true,
       description: 'Timestamp of when the reviewer was last updated. ' \

@@ -9,7 +9,7 @@ RSpec.describe Mcp::Tools::WorkItems::LinkWorkItemsService, feature_category: :m
   let_it_be(:target_work_item) { create(:work_item, :issue, project: project, iid: 2) }
 
   let(:service) { described_class.new(name: 'link_work_items') }
-  let(:request) { instance_double(ActionDispatch::Request) }
+  let(:request) { Grape::Request.new(Rack::MockRequest.env_for('/api/v4/mcp')) }
   let(:target_gid) { target_work_item.to_global_id.to_s }
 
   before_all do
@@ -27,15 +27,46 @@ RSpec.describe Mcp::Tools::WorkItems::LinkWorkItemsService, feature_category: :m
   end
 
   describe '#input_schema' do
-    let(:properties) { service.input_schema[:properties] }
-
-    it 'extends link_type enum with blocks and blocked_by' do
-      expect(properties[:link_type][:enum]).to match_array(%w[relates_to blocks blocked_by])
-    end
-
-    it 'preserves all other CE schema properties unchanged' do
-      expect(properties[:link_type][:default]).to eq('relates_to')
-      expect(service.input_schema[:required]).to eq(['work_items_ids'])
+    it 'locks the full input schema for version 0.1.0' do
+      expect(service.input_schema).to eq({
+        type: 'object',
+        properties: {
+          url: {
+            type: 'string',
+            description: 'GitLab URL for the source work item.'
+          },
+          group_id: {
+            type: 'string',
+            description: 'ID or path of the group. Required if URL and project_id are not provided.'
+          },
+          project_id: {
+            type: 'string',
+            description: 'ID or path of the project. Required if URL and group_id are not provided.'
+          },
+          work_item_iid: {
+            type: 'integer',
+            description: 'Internal ID of the source work item. Required if URL is not provided.'
+          },
+          work_items_ids: {
+            type: 'array',
+            description: 'Work items to link to: plain iids (resolved in the same project or group as the ' \
+              'source) or global IDs (gid://gitlab/WorkItem/<id>) for work items in other projects or ' \
+              'groups. Maximum 10 items.',
+            items: {
+              anyOf: [{ type: 'integer' }, { type: 'string' }]
+            },
+            minItems: 1,
+            maxItems: 10
+          },
+          link_type: {
+            type: 'string',
+            description: 'Type of relationship between the work items.',
+            enum: %w[relates_to blocks blocked_by]
+          }
+        },
+        required: %w[work_items_ids],
+        additionalProperties: false
+      })
     end
   end
 

@@ -4,13 +4,9 @@ require 'spec_helper'
 
 RSpec.describe MarkupHelper, feature_category: :markdown do
   let_it_be(:project) { create(:project, :repository) }
-  let_it_be(:user) do
-    user = create(:user, username: 'gfm')
-    project.add_maintainer(user)
-    user
-  end
-
+  let_it_be(:user) { create(:user, username: 'gfm', maintainer_of: project) }
   let_it_be(:issue) { create(:issue, project: project) }
+  let_it_be(:issues) { create_list(:issue, 2, project: project) }
   let_it_be(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
   let_it_be(:snippet) { create(:project_snippet, project: project) }
 
@@ -25,7 +21,7 @@ RSpec.describe MarkupHelper, feature_category: :markdown do
   end
 
   describe "#markdown" do
-    context "referencing multiple objects" do
+    context "when referencing multiple objects" do
       let(:actual) { "#{merge_request.to_reference} -> #{commit.to_reference} -> #{issue.to_reference}" }
 
       it "links to the merge request" do
@@ -44,7 +40,7 @@ RSpec.describe MarkupHelper, feature_category: :markdown do
       end
     end
 
-    context "override default project" do
+    context "when overriding default project" do
       let(:actual) { issue.to_reference }
 
       let_it_be(:second_project) { create(:project, :public) }
@@ -56,32 +52,32 @@ RSpec.describe MarkupHelper, feature_category: :markdown do
       end
     end
 
-    context 'uploads' do
+    context 'with uploads' do
       let(:text) { "![ImageTest](/uploads/test.png)" }
 
       let_it_be(:group) { create(:group) }
 
-      subject { helper.markdown(text) }
+      subject(:markdown_html) { helper.markdown(text) }
 
       describe 'inside a project' do
         it 'renders uploads relative to project' do
-          expect(subject).to include("/-/project/#{project.id}/uploads/test.png")
+          expect(markdown_html).to include("/-/project/#{project.id}/uploads/test.png")
         end
       end
 
-      context 'inside a group' do
+      context 'when inside a group' do
         before do
           helper.instance_variable_set(:@group, group)
           helper.instance_variable_set(:@project, nil)
         end
 
         it 'renders uploads relative to the group' do
-          expect(subject).to include("/-/group/#{group.id}/uploads/test.png")
+          expect(markdown_html).to include("/-/group/#{group.id}/uploads/test.png")
         end
       end
 
       context "with a group in the context" do
-        let_it_be(:project_in_group) { create(:project, group: group) }
+        let(:project_in_group) { build_stubbed(:project, group: group) }
 
         before do
           helper.instance_variable_set(:@group, group)
@@ -89,7 +85,7 @@ RSpec.describe MarkupHelper, feature_category: :markdown do
         end
 
         it 'renders uploads relative to project' do
-          expect(subject).to include("/-/project/#{project_in_group.id}/uploads/test.png")
+          expect(markdown_html).to include("/-/project/#{project_in_group.id}/uploads/test.png")
         end
       end
     end
@@ -99,7 +95,7 @@ RSpec.describe MarkupHelper, feature_category: :markdown do
       let(:text_with_relative_path) { "![](./#{image_file})\n" }
       let(:generated_html) { helper.markdown(text_with_relative_path, requested_path: requested_path, ref: ref) }
 
-      subject { Nokogiri::HTML.parse(generated_html) }
+      subject(:parsed_html) { Nokogiri::HTML.parse(generated_html) }
 
       context 'when requested_path is provided, but ref isn\'t' do
         let(:requested_path) { 'files/images/README.md' }
@@ -108,8 +104,8 @@ RSpec.describe MarkupHelper, feature_category: :markdown do
         it 'returns the correct HTML for the image' do
           expanded_path = "/#{project.full_path}/-/raw/master/files/images/#{image_file}"
 
-          expect(subject.css('a')[0].attr('href')).to eq(expanded_path)
-          expect(subject.css('img')[0].attr('data-src')).to eq(expanded_path)
+          expect(parsed_html.css('a')[0].attr('href')).to eq(expanded_path)
+          expect(parsed_html.css('img')[0].attr('data-src')).to eq(expanded_path)
         end
       end
 
@@ -122,8 +118,8 @@ RSpec.describe MarkupHelper, feature_category: :markdown do
 
           expanded_path = "/#{project.full_path}/-/raw/#{ref}/files/images/#{image_file}"
 
-          expect(subject.css('a')[0].attr('href')).to eq(expanded_path)
-          expect(subject.css('img')[0].attr('data-src')).to eq(expanded_path)
+          expect(parsed_html.css('a')[0].attr('href')).to eq(expanded_path)
+          expect(parsed_html.css('img')[0].attr('data-src')).to eq(expanded_path)
         end
       end
 
@@ -136,8 +132,8 @@ RSpec.describe MarkupHelper, feature_category: :markdown do
 
           expanded_path = "/#{project.full_path}/-/blob/#{ref}/./#{image_file}"
 
-          expect(subject.css('a')[0].attr('href')).to eq(expanded_path)
-          expect(subject.css('img')[0].attr('data-src')).to eq(expanded_path)
+          expect(parsed_html.css('a')[0].attr('href')).to eq(expanded_path)
+          expect(parsed_html.css('img')[0].attr('data-src')).to eq(expanded_path)
         end
       end
 
@@ -148,8 +144,8 @@ RSpec.describe MarkupHelper, feature_category: :markdown do
         it 'returns the correct HTML for the image' do
           expanded_path = "/#{project.full_path}/-/blob/master/./#{image_file}"
 
-          expect(subject.css('a')[0].attr('href')).to eq(expanded_path)
-          expect(subject.css('img')[0].attr('data-src')).to eq(expanded_path)
+          expect(parsed_html.css('a')[0].attr('href')).to eq(expanded_path)
+          expect(parsed_html.css('img')[0].attr('data-src')).to eq(expanded_path)
         end
       end
     end
@@ -162,6 +158,25 @@ RSpec.describe MarkupHelper, feature_category: :markdown do
             postprocess_context: a_hash_including(requested_path: 'path')).and_call_original
 
         helper.markdown('test', {}, { requested_path: 'path' })
+      end
+    end
+  end
+
+  describe '#markdown_with_result' do
+    it 'returns the rendered HTML alongside what the post-process filters reported',
+      :aggregate_failures do
+      html, result = helper.markdown_with_result('[README](README.md)', requested_path: '')
+
+      expect(html).to include("/#{project.full_path}/-/blob/master/README.md")
+      expect(result[:linkable_attributes]).to be_present
+    end
+
+    context 'when the text is blank' do
+      it 'has nothing to report', :aggregate_failures do
+        html, result = helper.markdown_with_result('')
+
+        expect(html).to eq('')
+        expect(result).to eq({})
       end
     end
   end
@@ -198,9 +213,24 @@ RSpec.describe MarkupHelper, feature_category: :markdown do
     end
   end
 
+  describe '#atom_markdown_field' do
+    let(:issuable) { build(:issue, project: project, description: "See #{merge_request.to_reference}") }
+
+    it 'resolves references to absolute URLs' do
+      expect(gfm_link_href(helper.atom_markdown_field(issuable, :description)))
+        .to eq(urls.project_merge_request_url(project, merge_request))
+    end
+  end
+
+  describe '#atom_markdown' do
+    it 'resolves references to absolute URLs' do
+      expect(gfm_link_href(helper.atom_markdown(merge_request.to_reference)))
+        .to eq(urls.project_merge_request_url(project, merge_request))
+    end
+  end
+
   describe '#link_to_markdown_field' do
-    let(:link)    { '/commits/0a1b2c3d' }
-    let(:issues)  { create_list(:issue, 2, project: project) }
+    let(:link) { '/commits/0a1b2c3d' }
 
     # Clean the cache to make sure the title is re-rendered from the stubbed one
     it 'handles references nested in links with all the text', :clean_gitlab_redis_cache do
@@ -254,8 +284,7 @@ RSpec.describe MarkupHelper, feature_category: :markdown do
   end
 
   describe '#link_to_markdown' do
-    let(:link)    { '/commits/0a1b2c3d' }
-    let(:issues)  { create_list(:issue, 2, project: project) }
+    let(:link) { '/commits/0a1b2c3d' }
 
     it 'handles references nested in links with all the text' do
       actual = helper.link_to_markdown("This should finally fix #{issues[0].to_reference} and #{issues[1].to_reference} for real", link)
@@ -319,7 +348,6 @@ RSpec.describe MarkupHelper, feature_category: :markdown do
   describe '#link_to_html' do
     it 'wraps the rendered content in a link' do
       link = '/commits/0a1b2c3d'
-      issue = create(:issue, project: project)
 
       rendered = helper.markdown("This should finally fix #{issue.to_reference} for real", pipeline: :single_line)
       doc = Nokogiri::HTML.parse(rendered)
@@ -361,7 +389,7 @@ RSpec.describe MarkupHelper, feature_category: :markdown do
     let(:content) { 'wiki content' }
     let(:slug) { 'nested/page' }
     let(:path) { "file.#{extension}" }
-    let(:wiki_page) { double('WikiPage', path: path, content: content, slug: slug, wiki: wiki) }
+    let(:wiki_page) { instance_double(WikiPage, path: path, content: content, slug: slug, wiki: wiki) }
 
     let(:context) do
       {
@@ -433,7 +461,7 @@ RSpec.describe MarkupHelper, feature_category: :markdown do
       end
     end
 
-    context 'any other format' do
+    context 'with any other format' do
       let(:extension) { 'foo' }
 
       it 'renders all other formats using Gitlab::OtherMarkup' do
@@ -495,6 +523,15 @@ RSpec.describe MarkupHelper, feature_category: :markdown do
   end
 
   describe '#first_line_in_markdown' do
+    let_it_be(:emoji_group) { create(:group) }
+    let_it_be(:emoji_project) { create(:project, :small_repo, group: emoji_group) }
+    let_it_be(:custom_emoji) { create(:custom_emoji, group: emoji_group) }
+    let_it_be(:public_label_project) { create(:project, :public) }
+    let_it_be(:private_label_project) { create(:project, :private) }
+    let_it_be(:public_label) { create(:label, title: 'label_1', project: public_label_project) }
+    let_it_be(:private_label) { create(:label, title: 'label_1', project: private_label_project) }
+    let_it_be(:another_user) { create(:user) }
+
     shared_examples_for 'common markdown examples' do
       let(:project_base) { build(:project, :small_repo) }
 
@@ -544,47 +581,40 @@ RSpec.describe MarkupHelper, feature_category: :markdown do
         expect(text).not_to match('<a')
       end
 
-      context 'custom emoji' do
+      context 'with custom emoji' do
         it 'includes fallback-src data attribute' do
-          group = create(:group)
-          project = create(:project, :small_repo, group: group)
-          custom_emoji = create(:custom_emoji, group: group)
-
-          object = create_object(":#{custom_emoji.name}:", project: project)
+          object = create_object(":#{custom_emoji.name}:", project: emoji_project)
           expected = "<p><gl-emoji title=\"#{custom_emoji.name}\" data-name=\"#{custom_emoji.name}\" data-fallback-src=\"#{custom_emoji.url}\" data-unicode-version=\"custom\"></gl-emoji></p>"
 
-          expect(helper.first_line_in_markdown(object, attribute, 150, project: project)).to eq(expected)
+          expect(helper.first_line_in_markdown(object, attribute, 150, project: emoji_project)).to eq(expected)
         end
       end
 
-      context 'labels formatting' do
+      context 'with labels formatting' do
         let(:label_title) { 'this should be ~label_1' }
 
         def create_and_format_label(project)
-          create(:label, title: 'label_1', project: project)
           object = create_object(label_title, project: project)
 
           helper.first_line_in_markdown(object, attribute, 150, project: project)
         end
 
         it 'preserves style attribute for a label that can be accessed by current_user' do
-          project = create(:project, :public)
-          label = create_and_format_label(project)
+          label = create_and_format_label(public_label_project)
 
           expect(label).to match(/span class=.*style=.*/)
           expect(label).to include('data-html="true"')
         end
 
         it 'does not style a label that can not be accessed by current_user' do
-          project = create(:project, :private)
-          label = create_and_format_label(project)
+          label = create_and_format_label(private_label_project)
 
           expect(label).to include("~label_1")
           expect(label).not_to match(/span class=.*style=.*/)
         end
       end
 
-      it 'keeps whitelisted tags' do
+      it 'keeps allowlisted tags' do
         html = '<i></i> <strong>strong</strong><em>em</em><b>b</b>'
 
         object = create_object(html)
@@ -619,7 +649,6 @@ RSpec.describe MarkupHelper, feature_category: :markdown do
       end
 
       it 'styles the current user link', :aggregate_failures do
-        another_user = create(:user)
         html = "Please have a look, @#{user.username} @#{another_user.username}!"
 
         object = create_object(html)
@@ -636,7 +665,6 @@ RSpec.describe MarkupHelper, feature_category: :markdown do
         end
 
         it 'renders the link with no styling when current_user is nil' do
-          another_user = create(:user)
           html = "Please have a look, @#{user.username} @#{another_user.username}!"
 
           object = create_object(html)
@@ -652,6 +680,7 @@ RSpec.describe MarkupHelper, feature_category: :markdown do
     context 'when the asked attribute can be redacted' do
       include_examples 'common markdown examples' do
         let(:attribute) { :note }
+
         def create_object(title, project: project_base)
           build(:note, note: title, project: project)
         end
@@ -661,9 +690,10 @@ RSpec.describe MarkupHelper, feature_category: :markdown do
     context 'when the asked attribute can not be redacted' do
       include_examples 'common markdown examples' do
         let(:attribute) { :body }
+
         def create_object(title, project: project_base)
           issue = build(:issue, title: title)
-          build(:todo, :done, project: project_base, author: user, target: issue)
+          build(:todo, :done, project: project, author: user, target: issue)
         end
       end
     end
@@ -681,5 +711,9 @@ RSpec.describe MarkupHelper, feature_category: :markdown do
 
   def urls
     Gitlab::Routing.url_helpers
+  end
+
+  def gfm_link_href(html)
+    Nokogiri::HTML5.fragment(html).at_css('a.gfm')[:href]
   end
 end

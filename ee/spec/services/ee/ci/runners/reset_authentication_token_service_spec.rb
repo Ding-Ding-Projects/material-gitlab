@@ -84,4 +84,84 @@ RSpec.describe ::Ci::Runners::ResetAuthenticationTokenService, '#execute', :aggr
       it_behaves_like 'rotation deadline behavior'
     end
   end
+
+  context 'with a GitLab Dedicated hosted runner on a GitLab Dedicated instance' do
+    let_it_be_with_refind(:runner) { create(:ci_runner, :instance, :hosted_runner) }
+    let_it_be(:hosted_registration) { create(:ci_hosted_runner, runner: runner) }
+
+    before do
+      stub_application_setting(gitlab_dedicated_instance: true)
+    end
+
+    context 'when an admin resets the token', :enable_admin_mode do
+      let(:current_user) { create(:admin) }
+      let(:source) { nil }
+
+      it 'does not reset the token' do
+        expect { execute }.not_to change { runner.reload.token }
+        expect(execute).to be_error
+        expect(execute.reason).to eq(:forbidden)
+        expect(execute.message).to eq(
+          'GitLab manages the authentication token of this hosted runner. To rotate it, contact GitLab Support.'
+        )
+      end
+    end
+
+    context 'when the admin bot resets the token' do
+      let(:current_user) { runner.creator }
+      let(:source) { nil }
+
+      it 'does not reset the token' do
+        expect { execute }.not_to change { runner.reload.token }
+        expect(execute).to be_error
+        expect(execute.reason).to eq(:forbidden)
+        expect(execute.message).to eq(
+          'GitLab manages the authentication token of this hosted runner. To rotate it, contact GitLab Support.'
+        )
+      end
+    end
+
+    context 'when the runner rotates its own token' do
+      let(:current_user) { nil }
+      let(:source) { :runner_api }
+
+      it 'resets the token' do
+        expect { execute }.to change { runner.reload.token }
+        expect(execute).to be_success
+      end
+    end
+  end
+
+  context 'with an instance runner created by the admin bot without a hosted registration', :enable_admin_mode do
+    let_it_be_with_refind(:runner) { create(:ci_runner, :instance, :hosted_runner) }
+    let(:current_user) { create(:admin) }
+    let(:source) { nil }
+
+    before do
+      stub_application_setting(gitlab_dedicated_instance: true)
+    end
+
+    it 'resets the token for an admin' do
+      expect { execute }.to change { runner.reload.token }
+      expect(execute).to be_success
+    end
+  end
+
+  # The model only accepts hosted registrations for instance runners, so this stubs one.
+  context 'with a group runner that has a hosted registration on a GitLab Dedicated instance' do
+    let_it_be(:runner) { create(:ci_runner, :group, groups: [create(:group)]) }
+    let_it_be(:current_user) { create(:user) }
+    let(:source) { nil }
+
+    before do
+      stub_application_setting(gitlab_dedicated_instance: true)
+      allow(runner).to receive(:hosted_registration).and_return(build(:ci_hosted_runner))
+    end
+
+    it 'refuses a user without access with the generic message' do
+      expect(execute).to be_error
+      expect(execute.reason).to eq(:forbidden)
+      expect(execute.message).to eq('Not permitted to reset')
+    end
+  end
 end

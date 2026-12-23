@@ -5,7 +5,7 @@ require_relative '../../migration_helpers'
 module RuboCop
   module Cop
     module Migration
-      # This cop prevents the use of Feature.enabled? and Feature.disabled? in migrations.
+      # Prevents the use of Feature.enabled? and Feature.disabled? in migrations.
       # Using feature flags in migrations is forbidden to avoid breaking the migration in the future.
       # Instead, use the Gitlab::Database::MigrationHelpers::FeatureFlagMigratorHelpers migration helpers.
       # https://docs.gitlab.com/development/migration_style_guide/#using-application-code-in-migrations-discouraged

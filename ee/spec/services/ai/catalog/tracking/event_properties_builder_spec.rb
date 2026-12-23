@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::Catalog::Tracking::EventPropertiesBuilder, feature_category: :workflow_catalog do
+RSpec.describe Ai::Catalog::Tracking::EventPropertiesBuilder, feature_category: :ai_catalog_curation do
   subject(:to_h) { described_class.new(item: item, version: version).to_h }
 
   describe '#initialize' do
@@ -160,6 +160,32 @@ RSpec.describe Ai::Catalog::Tracking::EventPropertiesBuilder, feature_category: 
       end
     end
 
+    context 'with a skill' do
+      let_it_be(:item) { create(:ai_catalog_skill) }
+      let(:version) { item.latest_version }
+
+      it 'returns the expected properties' do
+        expect(to_h).to eq(
+          item_type: 'custom_skill',
+          item_version: item.latest_version.version,
+          custom_item_id: item.id
+        )
+      end
+    end
+
+    context 'with a software_factory' do
+      let_it_be(:item) { create(:ai_catalog_software_factory) }
+      let(:version) { item.latest_version }
+
+      it 'returns the expected properties' do
+        expect(to_h).to eq(
+          item_type: 'software_factory',
+          item_version: item.latest_version.version,
+          custom_item_id: item.id
+        )
+      end
+    end
+
     context 'with a foundational flow' do
       let_it_be(:item) do
         create(:ai_catalog_item, :flow, :public,
@@ -172,7 +198,7 @@ RSpec.describe Ai::Catalog::Tracking::EventPropertiesBuilder, feature_category: 
       it 'returns the expected properties' do
         expect(to_h).to eq(
           item_type: 'foundational_flow',
-          item_version: '^2.0.0',
+          item_version: '^3.0.0',
           item_schema_version: 'v1',
           flow_name: 'developer'
         )

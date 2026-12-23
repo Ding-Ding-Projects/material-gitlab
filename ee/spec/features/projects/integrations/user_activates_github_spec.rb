@@ -9,7 +9,7 @@ RSpec.describe 'User activates GitHub integration', feature_category: :continuou
     it "is excluded from the integrations index" do
       visit_project_integrations
 
-      expect(page).not_to have_link('GitHub')
+      expect(page).to have_no_link('GitHub')
     end
 
     it 'renders 404 when trying to access integration settings directly' do

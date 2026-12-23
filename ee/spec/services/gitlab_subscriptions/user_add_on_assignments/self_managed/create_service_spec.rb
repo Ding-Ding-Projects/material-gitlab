@@ -33,7 +33,7 @@ RSpec.describe GitlabSubscriptions::UserAddOnAssignments::SelfManaged::CreateSer
       end
 
       it 'expires the user add-on cache', :use_clean_rails_redis_caching do
-        cache_key = user.duo_pro_cache_key_formatted
+        cache_key = ::Ai::UserAuthorizer.duo_pro_cache_key_formatted(user.id)
         Rails.cache.write(cache_key, false, expires_in: 1.hour)
 
         expect { subject }.to change { Rails.cache.read(cache_key) }.from(false).to(nil)
@@ -146,7 +146,7 @@ RSpec.describe GitlabSubscriptions::UserAddOnAssignments::SelfManaged::CreateSer
 
     context 'with duo assignment emails' do
       context 'when add on is not duo related' do
-        let_it_be(:add_on) { create(:gitlab_subscription_add_on, :product_analytics) }
+        let_it_be(:add_on) { create(:gitlab_subscription_add_on, :secrets_manager) }
         let_it_be(:add_on_purchase) { create(:gitlab_subscription_add_on_purchase, :self_managed, add_on: add_on) }
 
         it 'does not send a duo pro email' do

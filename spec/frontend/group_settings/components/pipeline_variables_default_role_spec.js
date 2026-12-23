@@ -118,25 +118,33 @@ describe('PipelineVariablesDefaultRole', () => {
         expect(wrapper.vm.pipelineVariablesDefaultRole).toBe('DEVELOPER');
       });
 
-      it('sets default role to NO_ONE_ALLOWED when query returns null', async () => {
-        const queryHandler = jest.fn().mockResolvedValue({
-          data: {
-            group: null,
-          },
+      describe('when query returns null', () => {
+        beforeEach(async () => {
+          const queryHandler = jest.fn().mockResolvedValue({
+            data: {
+              group: null,
+            },
+          });
+
+          await createComponent({ queryHandler });
         });
 
-        await createComponent({ queryHandler });
-
-        expect(wrapper.vm.pipelineVariablesDefaultRole).toBe(DEFAULT_ROLE_NO_ONE);
+        it('sets default role to NO_ONE_ALLOWED', () => {
+          expect(wrapper.vm.pipelineVariablesDefaultRole).toBe(DEFAULT_ROLE_NO_ONE);
+        });
       });
 
-      it('shows error alert when query fails', async () => {
-        const queryHandler = jest.fn().mockRejectedValue(new Error('GraphQL error'));
+      describe('when query fails', () => {
+        beforeEach(async () => {
+          const queryHandler = jest.fn().mockRejectedValue(new Error('GraphQL error'));
 
-        await createComponent({ queryHandler });
+          await createComponent({ queryHandler });
+        });
 
-        expect(createAlert).toHaveBeenCalledWith({
-          message: 'There was a problem fetching the pipeline variables default role.',
+        it('shows error alert', () => {
+          expect(createAlert).toHaveBeenCalledWith({
+            message: 'There was a problem fetching the pipeline variables default role.',
+          });
         });
       });
     });
@@ -164,35 +172,43 @@ describe('PipelineVariablesDefaultRole', () => {
         );
       });
 
-      it('shows error alert when mutation returns errors', async () => {
-        const mutationHandler = jest.fn().mockResolvedValue({
-          data: {
-            namespaceSettingsUpdate: {
-              errors: [{ message: 'Update failed' }],
+      describe('when mutation returns errors', () => {
+        beforeEach(async () => {
+          const mutationHandler = jest.fn().mockResolvedValue({
+            data: {
+              namespaceSettingsUpdate: {
+                errors: [{ message: 'Update failed' }],
+              },
             },
-          },
+          });
+
+          await createComponent({ mutationHandler });
+          await selectRadioOption(DEFAULT_ROLE_MAINTAINER, 2);
+          findSaveButton().vm.$emit('click');
+          await waitForPromises();
         });
 
-        await createComponent({ mutationHandler });
-        await selectRadioOption(DEFAULT_ROLE_MAINTAINER, 2);
-        findSaveButton().vm.$emit('click');
-        await waitForPromises();
-
-        expect(createAlert).toHaveBeenCalledWith({
-          message: 'Update failed',
+        it('shows error alert', () => {
+          expect(createAlert).toHaveBeenCalledWith({
+            message: 'Update failed',
+          });
         });
       });
 
-      it('shows error alert when mutation fails', async () => {
-        const mutationHandler = jest.fn().mockRejectedValue(new Error('GraphQL error'));
+      describe('when mutation fails', () => {
+        beforeEach(async () => {
+          const mutationHandler = jest.fn().mockRejectedValue(new Error('GraphQL error'));
 
-        await createComponent({ mutationHandler });
-        await selectRadioOption(DEFAULT_ROLE_MAINTAINER, 2);
-        findSaveButton().vm.$emit('click');
-        await waitForPromises();
+          await createComponent({ mutationHandler });
+          await selectRadioOption(DEFAULT_ROLE_MAINTAINER, 2);
+          findSaveButton().vm.$emit('click');
+          await waitForPromises();
+        });
 
-        expect(createAlert).toHaveBeenCalledWith({
-          message: 'There was a problem updating the pipeline variables default role setting.',
+        it('shows error alert', () => {
+          expect(createAlert).toHaveBeenCalledWith({
+            message: 'There was a problem updating the pipeline variables default role setting.',
+          });
         });
       });
     });

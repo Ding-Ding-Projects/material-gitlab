@@ -40,11 +40,6 @@ module API
       def project
         user_project(action: :read_package)
       end
-
-      # Overridden in EE to enforce the Dependency Firewall; no-ops in CE.
-      def enforce_dependency_firewall_on_upload!; end
-
-      def enforce_dependency_firewall_on_download!(_package); end
     end
 
     before do
@@ -57,13 +52,17 @@ module API
     end
 
     params do
-      requires :id, types: [Integer, String], desc: 'The ID or URL-encoded path of the project'
+      requires :id, types: [Integer, String], desc: 'ID or URL-encoded path of the project.'
     end
     resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
       namespace ':id/packages/rubygems' do
         desc 'Download the spec index file' do
           detail 'Downloads a RubyGems spec index file (specs.4.8.gz, latest_specs.4.8.gz, or ' \
-            'prerelease_specs.4.8.gz) for a project.'
+            'prerelease_specs.4.8.gz) for a project. The index lists the gems available in the project registry. ' \
+            '`specs.4.8.gz` lists released versions, `latest_specs.4.8.gz` lists the latest released version of ' \
+            'each gem, and `prerelease_specs.4.8.gz` lists prerelease versions. The response is a Gzip-compressed, ' \
+            'marshalled array of `[name, version, platform]` entries.'
+          produces %w[application/octet-stream]
           success code: 200
           failure [
             { code: 400, message: 'Bad Request' },
@@ -74,7 +73,8 @@ module API
           tags %w[packages_rubygem]
         end
         params do
-          requires :file_name, type: String, values: SPEC_INDEX_FILE_NAMES, desc: 'Spec file name', documentation: { type: 'file' }
+          requires :file_name, type: String, values: SPEC_INDEX_FILE_NAMES, desc: 'Name of the spec file.',
+            documentation: { type: 'file' }
         end
         route_setting :authorization, permissions: :read_ruby_gem, boundary_type: :project
         get ":file_name", requirements: FILE_NAME_REQUIREMENTS do
@@ -92,7 +92,9 @@ module API
         end
 
         desc 'Download a gemspec file' do
-          detail 'Downloads a gemspec file in Marshal format for a specified gem version.'
+          detail 'Downloads a gemspec file in Marshal format for a specified gem version. The response is a ' \
+            'deflate-compressed, marshalled `Gem::Specification` object.'
+          produces %w[application/octet-stream]
           success code: 200
           failure [
             { code: 401, message: 'Unauthorized' },
@@ -102,7 +104,9 @@ module API
           tags %w[packages_rubygem]
         end
         params do
-          requires :file_name, type: String, desc: 'Gemspec file name', documentation: { type: 'file' }
+          requires :file_name, type: String,
+            desc: 'Name of the gemspec file, in the format `<gem_name>-<version>.gemspec.rz`.',
+            documentation: { type: 'file' }
         end
         route_setting :authorization, permissions: :read_ruby_gem, boundary_type: :project
         get "quick/Marshal.#{MARSHAL_VERSION}/:file_name", requirements: GEMSPEC_FILE_NAME_REQUIREMENTS do
@@ -120,6 +124,7 @@ module API
 
         desc 'Download a gem file' do
           detail 'Downloads a specified gem file for a project.'
+          produces %w[application/octet-stream]
           success code: 200
           failure [
             { code: 401, message: 'Unauthorized' },
@@ -129,7 +134,7 @@ module API
           tags %w[packages_rubygem]
         end
         params do
-          requires :file_name, type: String, desc: 'Package file name', documentation: { type: 'file' }
+          requires :file_name, type: String, desc: 'Name of the `.gem` file.', documentation: { type: 'file' }
         end
         route_setting :authorization, permissions: :download_ruby_gem, boundary_type: :project
         get "gems/:file_name", requirements: FILE_NAME_REQUIREMENTS do
@@ -139,8 +144,6 @@ module API
                             .for_rubygem_with_file_name(project, params[:file_name])
 
           package_file = package_files.installable.last!
-
-          enforce_dependency_firewall_on_download!(package_file.package)
 
           track_package_event('pull_package', :rubygems, project: project, namespace: project.namespace)
 
@@ -182,9 +185,10 @@ module API
           route_setting :authorization, permissions: :upload_ruby_gem, boundary_type: :project
           post 'gems' do
             authorize_upload!(project)
-            bad_request!('File is too large') if project.actual_limits.exceeded?(:rubygems_max_file_size, params[:file].size)
 
-            enforce_dependency_firewall_on_upload!
+            if project.actual_limits.exceeded?(:rubygems_max_file_size, params[:file].size)
+              bad_request!('File is too large')
+            end
 
             track_package_event('push_package', :rubygems, project: project, namespace: project.namespace)
 
@@ -215,19 +219,22 @@ module API
 
           desc 'Retrieve dependencies' do
             detail 'Retrieves a list of dependencies for specified gems. The response is a marshalled array of ' \
-              'hashes for all versions of the requested gems. Because the response is marshalled, you can store it in ' \
-              'a file.'
+              'hashes for all versions of the requested gems. Because the response is marshalled, you can store it ' \
+              'in a file. Each hash contains `name`, `number`, `platform`, and `dependencies`, where ' \
+              '`dependencies` is an array of `[name, requirement]` pairs. To read the response with Ruby, ' \
+              'authenticate the request with an access token or with credentials set in `~/.gem/credentials`.'
+            produces %w[application/octet-stream]
             success code: 200
             failure [
               { code: 401, message: 'Unauthorized' },
               { code: 403, message: 'Forbidden' },
               { code: 404, message: 'Not Found' }
             ]
-            is_array true
             tags %w[packages_rubygem]
           end
           params do
-            optional :gems, type: Array[String], coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce, desc: 'Comma delimited gem names'
+            optional :gems, type: Array[String], coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce,
+              desc: 'Comma-separated list of gems to fetch dependencies for.'
           end
           route_setting :authorization, permissions: :read_ruby_gem, boundary_type: :project
           get 'dependencies' do
@@ -235,9 +242,12 @@ module API
 
             if params[:gems].blank?
               status :ok
+              # Clients may read this body; see https://gitlab.com/gitlab-org/gitlab/-/work_items/648435
+              body 200
             else
               results = params[:gems].map do |gem_name|
-                service_result = Packages::Rubygems::DependencyResolverService.new(project, current_user, gem_name: gem_name).execute
+                service_result = Packages::Rubygems::DependencyResolverService.new(project, current_user,
+                  gem_name: gem_name).execute
                 render_api_error!(service_result.message, service_result.http_status) if service_result.error?
 
                 service_result.payload
@@ -253,5 +263,3 @@ module API
     end
   end
 end
-
-API::RubygemPackages.prepend_mod

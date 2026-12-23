@@ -183,6 +183,9 @@ export default {
         { count: this.iterations.length },
       );
     },
+    moreActionsLabel() {
+      return sprintf(__('More actions for %{title}'), { title: this.title });
+    },
   },
   created() {
     if (
@@ -295,6 +298,8 @@ export default {
           icon="ellipsis_v"
           placement="bottom-end"
           no-caret
+          :toggle-text="__('More actions')"
+          :toggle-aria-label="moreActionsLabel"
           text-sr-only
           :items="actionItems"
         />

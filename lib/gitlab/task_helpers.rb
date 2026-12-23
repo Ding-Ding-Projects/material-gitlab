@@ -20,9 +20,9 @@ module Gitlab
     end
 
     def invoke_and_time_task(task)
-      start = Time.now
+      start = Time.current
       Rake::Task[task].invoke
-      puts "`#{task}` finished in #{Time.now - start} seconds"
+      puts "`#{task}` finished in #{Time.current - start} seconds"
     end
 
     # Ask if the user wants to continue
@@ -49,10 +49,14 @@ module Gitlab
           "Debian #{File.read('/etc/debian_version')}"
         elsif File.readable?('/etc/SuSE-release')
           File.read('/etc/SuSE-release')
-        elsif os_x_version = run_command(%w[sw_vers -productVersion])
-          "Mac OS X #{os_x_version}"
-        elsif File.readable?('/etc/os-release')
-          File.read('/etc/os-release').match(/PRETTY_NAME=\"(.+)\"/)[1]
+        else
+          os_x_version = run_command(%w[sw_vers -productVersion])
+
+          if os_x_version
+            "Mac OS X #{os_x_version}"
+          elsif File.readable?('/etc/os-release')
+            File.read('/etc/os-release').match(/PRETTY_NAME="(.+)"/)[1]
+          end
         end
 
       os_name.try(:squish)

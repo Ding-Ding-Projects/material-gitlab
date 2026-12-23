@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe DiffLineEntity do
+RSpec.describe DiffLineEntity, feature_category: :code_review_workflow do
   include RepoHelpers
 
   let(:code) { 'hello world' }
@@ -26,7 +26,7 @@ RSpec.describe DiffLineEntity do
     end
 
     shared_examples 'escapes html tags' do
-      it do
+      it 'returns the escaped code marked as html safe' do
         expect(subject[:rich_text]).to eq html_escape(code)
         expect(subject[:rich_text]).to be_html_safe
       end

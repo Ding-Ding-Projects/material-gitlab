@@ -7,6 +7,8 @@ module Types
       graphql_name 'ScanProfileProjectStatus'
       description 'Status of a scan profile for a project.'
 
+      authorize_granular_token parent_authorizes: :read_security_scan_profiles
+
       field :scan_profile,
         type: ::Types::Security::ScanProfileType,
         null: false,

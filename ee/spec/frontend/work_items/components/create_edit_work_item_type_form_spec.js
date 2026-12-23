@@ -50,7 +50,6 @@ describe('CreateEditWorkItemTypeForm', () => {
     isGroupWorkItemType: false,
     isIncidentManagement: false,
     isServiceDesk: false,
-    showProjectSelector: false,
     supportsMoveAction: false,
     supportsRoadmapView: false,
     useIssueView: false,
@@ -168,18 +167,29 @@ describe('CreateEditWorkItemTypeForm', () => {
       expect(findEnabledCheckbox().exists()).toBe(true);
     });
 
-    it('is checked when workItemType.enabled is true', async () => {
-      createComponent({ isEditMode: true, workItemType: { ...mockWorkItemType, enabled: true } });
-      await waitForPromises();
+    describe('when workItemType.enabled is true', () => {
+      beforeEach(async () => {
+        createComponent({ isEditMode: true, workItemType: { ...mockWorkItemType, enabled: true } });
+        await waitForPromises();
+      });
 
-      expect(findEnabledCheckbox().props('checked')).toBe(true);
+      it('is checked', () => {
+        expect(findEnabledCheckbox().props('checked')).toBe(true);
+      });
     });
 
-    it('is unchecked when workItemType.enabled is false', async () => {
-      createComponent({ isEditMode: true, workItemType: { ...mockWorkItemType, enabled: false } });
-      await waitForPromises();
+    describe('when workItemType.enabled is false', () => {
+      beforeEach(async () => {
+        createComponent({
+          isEditMode: true,
+          workItemType: { ...mockWorkItemType, enabled: false },
+        });
+        await waitForPromises();
+      });
 
-      expect(findEnabledCheckbox().props('checked')).toBe(false);
+      it('is unchecked', () => {
+        expect(findEnabledCheckbox().props('checked')).toBe(false);
+      });
     });
   });
 
@@ -249,18 +259,22 @@ describe('CreateEditWorkItemTypeForm', () => {
       });
     });
 
-    it('updates icon when clicking on an icon option', async () => {
-      createComponent();
+    describe('when clicking on an icon option', () => {
+      let selectedLabel;
 
-      const secondIconLabel = findIconLabels().at(1);
-      secondIconLabel.trigger('click');
-      await nextTick();
+      beforeEach(async () => {
+        createComponent();
+        const secondIconLabel = findIconLabels().at(1);
+        secondIconLabel.trigger('click');
+        await nextTick();
+        selectedLabel = findIconLabels().wrappers.find(
+          (label) => label.attributes('aria-checked') === 'true',
+        );
+      });
 
-      const selectedLabel = findIconLabels().wrappers.find(
-        (label) => label.attributes('aria-checked') === 'true',
-      );
-
-      expect(selectedLabel.attributes('aria-label')).toContain('Stack');
+      it('updates icon', () => {
+        expect(selectedLabel.attributes('aria-label')).toContain('Stack');
+      });
     });
 
     it('sets correct tabindex for icon options', async () => {
@@ -295,17 +309,22 @@ describe('CreateEditWorkItemTypeForm', () => {
       expect(firstIcon.attributes('aria-checked')).toBe('true');
     });
 
-    it('updates tabindex when icon selection changes', async () => {
-      createComponent();
+    describe('when icon selection changes', () => {
+      let firstIcon;
+      let secondIcon;
 
-      const firstIcon = findIconLabels().at(0);
-      const secondIcon = findIconLabels().at(1);
+      beforeEach(async () => {
+        createComponent();
+        firstIcon = findIconLabels().at(0);
+        secondIcon = findIconLabels().at(1);
+        await secondIcon.trigger('click');
+        await nextTick();
+      });
 
-      await secondIcon.trigger('click');
-      await nextTick();
-
-      expect(firstIcon.attributes('tabindex')).toBe('-1');
-      expect(secondIcon.attributes('tabindex')).toBe('0');
+      it('updates tabindex', () => {
+        expect(firstIcon.attributes('tabindex')).toBe('-1');
+        expect(secondIcon.attributes('tabindex')).toBe('0');
+      });
     });
   });
 
@@ -340,16 +359,19 @@ describe('CreateEditWorkItemTypeForm', () => {
   });
 
   describe('edit mode with existing work item type', () => {
-    it('preserves work item type data when editing', async () => {
-      const workItemType = {
-        name: 'Issue',
-        iconName: 'work-item-issue',
-      };
+    describe('when editing', () => {
+      beforeEach(async () => {
+        const workItemType = {
+          name: 'Issue',
+          iconName: 'work-item-issue',
+        };
+        createComponent({ isEditMode: true, workItemType });
+        await nextTick();
+      });
 
-      createComponent({ isEditMode: true, workItemType });
-      await nextTick();
-
-      expect(findNameInput().attributes('value')).toBe('Issue');
+      it('preserves work item type data', () => {
+        expect(findNameInput().attributes('value')).toBe('Issue');
+      });
     });
 
     it('displays correct icon in edit mode', async () => {
@@ -385,36 +407,42 @@ describe('CreateEditWorkItemTypeForm', () => {
   });
 
   describe('form submission in create mode', () => {
-    it('calls create mutation with correct variables when form is valid', async () => {
-      createComponent({ isEditMode: false });
+    describe('when form is valid', () => {
+      beforeEach(async () => {
+        createComponent({ isEditMode: false });
+        await findNameInput().vm.$emit('input', 'New Type');
+        await findSubmitButton().vm.$emit('click');
+        await waitForPromises();
+      });
 
-      await findNameInput().vm.$emit('input', 'New Type');
-      await findSubmitButton().vm.$emit('click');
-      await waitForPromises();
-
-      expect(successCreateWorkItemTypeMutationHandler).toHaveBeenCalledWith({
-        input: {
-          name: 'New Type',
-          iconName: mockWorkItemTypeIcons[0].name,
-          enabledByDefaultForNewNamespaces: true,
-        },
+      it('calls create mutation with correct variables', () => {
+        expect(successCreateWorkItemTypeMutationHandler).toHaveBeenCalledWith({
+          input: {
+            name: 'New Type',
+            iconName: mockWorkItemTypeIcons[0].name,
+            enabledByDefaultForNewNamespaces: true,
+          },
+        });
       });
     });
 
-    it('calls create mutation with fullPath when provided', async () => {
-      createComponent({ isEditMode: false, fullPath: 'my-group' });
+    describe('when provided', () => {
+      beforeEach(async () => {
+        createComponent({ isEditMode: false, fullPath: 'my-group' });
+        await findNameInput().vm.$emit('input', 'New Type');
+        await findSubmitButton().vm.$emit('click');
+        await waitForPromises();
+      });
 
-      await findNameInput().vm.$emit('input', 'New Type');
-      await findSubmitButton().vm.$emit('click');
-      await waitForPromises();
-
-      expect(successCreateWorkItemTypeMutationHandler).toHaveBeenCalledWith({
-        input: {
-          name: 'New Type',
-          iconName: mockWorkItemTypeIcons[0].name,
-          fullPath: 'my-group',
-          enabledByDefaultForNewNamespaces: true,
-        },
+      it('calls create mutation with fullPath', () => {
+        expect(successCreateWorkItemTypeMutationHandler).toHaveBeenCalledWith({
+          input: {
+            name: 'New Type',
+            iconName: mockWorkItemTypeIcons[0].name,
+            fullPath: 'my-group',
+            enabledByDefaultForNewNamespaces: true,
+          },
+        });
       });
     });
 
@@ -434,39 +462,45 @@ describe('CreateEditWorkItemTypeForm', () => {
       });
     });
 
-    it('sends enabledByDefaultForNewNamespaces as false when checkbox is unchecked', async () => {
-      createComponent({ isEditMode: false });
-      await waitForPromises();
+    describe('when checkbox is unchecked', () => {
+      beforeEach(async () => {
+        createComponent({ isEditMode: false });
+        await waitForPromises();
+        await findNameInput().vm.$emit('input', 'New Type');
+        await findEnabledCheckbox().vm.$emit('input', false);
+        await findSubmitButton().vm.$emit('click');
+        await waitForPromises();
+      });
 
-      await findNameInput().vm.$emit('input', 'New Type');
-      await findEnabledCheckbox().vm.$emit('input', false);
-      await findSubmitButton().vm.$emit('click');
-      await waitForPromises();
-
-      expect(successCreateWorkItemTypeMutationHandler).toHaveBeenCalledWith({
-        input: {
-          name: 'New Type',
-          iconName: mockWorkItemTypeIcons[0].name,
-          enabledByDefaultForNewNamespaces: false,
-        },
+      it('sends enabledByDefaultForNewNamespaces as false', () => {
+        expect(successCreateWorkItemTypeMutationHandler).toHaveBeenCalledWith({
+          input: {
+            name: 'New Type',
+            iconName: mockWorkItemTypeIcons[0].name,
+            enabledByDefaultForNewNamespaces: false,
+          },
+        });
       });
     });
 
-    it('sends enabledByDefaultForNewNamespaces as true when checkbox is checked', async () => {
-      createComponent({ isEditMode: false });
-      await waitForPromises();
+    describe('when checkbox is checked', () => {
+      beforeEach(async () => {
+        createComponent({ isEditMode: false });
+        await waitForPromises();
+        await findNameInput().vm.$emit('input', 'New Type');
+        await findEnabledCheckbox().vm.$emit('input', true);
+        await findSubmitButton().vm.$emit('click');
+        await waitForPromises();
+      });
 
-      await findNameInput().vm.$emit('input', 'New Type');
-      await findEnabledCheckbox().vm.$emit('input', true);
-      await findSubmitButton().vm.$emit('click');
-      await waitForPromises();
-
-      expect(successCreateWorkItemTypeMutationHandler).toHaveBeenCalledWith({
-        input: {
-          name: 'New Type',
-          iconName: mockWorkItemTypeIcons[0].name,
-          enabledByDefaultForNewNamespaces: true,
-        },
+      it('sends enabledByDefaultForNewNamespaces as true', () => {
+        expect(successCreateWorkItemTypeMutationHandler).toHaveBeenCalledWith({
+          input: {
+            name: 'New Type',
+            iconName: mockWorkItemTypeIcons[0].name,
+            enabledByDefaultForNewNamespaces: true,
+          },
+        });
       });
     });
 
@@ -482,24 +516,26 @@ describe('CreateEditWorkItemTypeForm', () => {
       });
     });
 
-    it('shows error alert when create mutation returns errors', async () => {
-      const createMutationHandler = jest.fn().mockResolvedValue({
-        data: {
-          workItemTypeCreate: {
-            workItemType: null,
-            errors: ['Name already exists'],
+    describe('when create mutation returns errors', () => {
+      beforeEach(async () => {
+        const createMutationHandler = jest.fn().mockResolvedValue({
+          data: {
+            workItemTypeCreate: {
+              workItemType: null,
+              errors: ['Name already exists'],
+            },
           },
-        },
+        });
+        createComponent({ isEditMode: false, createMutationHandler });
+        await findNameInput().vm.$emit('input', 'New Type');
+        await findSubmitButton().vm.$emit('click');
+        await waitForPromises();
       });
 
-      createComponent({ isEditMode: false, createMutationHandler });
-
-      await findNameInput().vm.$emit('input', 'New Type');
-      await findSubmitButton().vm.$emit('click');
-      await waitForPromises();
-
-      expect(findAlert().exists()).toBe(true);
-      expect(findAlert().text()).toContain('Name already exists');
+      it('shows error alert', () => {
+        expect(findAlert().exists()).toBe(true);
+        expect(findAlert().text()).toContain('Name already exists');
+      });
     });
   });
 
@@ -519,7 +555,6 @@ describe('CreateEditWorkItemTypeForm', () => {
       isGroupWorkItemType: false,
       isIncidentManagement: false,
       isServiceDesk: false,
-      showProjectSelector: false,
       supportsMoveAction: false,
       supportsRoadmapView: false,
       useIssueView: false,
@@ -527,63 +562,71 @@ describe('CreateEditWorkItemTypeForm', () => {
       widgetDefinitions: [],
     };
 
-    it('calls mutation with correct variables when form is valid', async () => {
-      const mutationHandler = jest.fn().mockResolvedValue({
-        data: {
-          workItemTypeUpdate: {
-            workItemType: { ...editWorkItemType, name: 'Updated Name' },
-            errors: [],
-            __typename: 'WorkItemTypeUpdatePayload',
+    describe('when form is valid', () => {
+      let mutationHandler;
+
+      beforeEach(async () => {
+        mutationHandler = jest.fn().mockResolvedValue({
+          data: {
+            workItemTypeUpdate: {
+              workItemType: { ...editWorkItemType, name: 'Updated Name' },
+              errors: [],
+              __typename: 'WorkItemTypeUpdatePayload',
+            },
           },
-        },
+        });
+        createComponent({ isEditMode: true, workItemType: editWorkItemType, mutationHandler });
+        await findNameInput().vm.$emit('input', 'Updated Name');
+        await findSubmitButton().vm.$emit('click');
+        await waitForPromises();
       });
 
-      createComponent({ isEditMode: true, workItemType: editWorkItemType, mutationHandler });
-
-      await findNameInput().vm.$emit('input', 'Updated Name');
-      await findSubmitButton().vm.$emit('click');
-      await waitForPromises();
-
-      expect(mutationHandler).toHaveBeenCalledWith({
-        input: {
-          id: editWorkItemType.id,
-          name: 'Updated Name',
-          iconName: editWorkItemType.iconName,
-          enabledByDefaultForNewNamespaces: true,
-        },
+      it('calls mutation with correct variables', () => {
+        expect(mutationHandler).toHaveBeenCalledWith({
+          input: {
+            id: editWorkItemType.id,
+            name: 'Updated Name',
+            iconName: editWorkItemType.iconName,
+            enabledByDefaultForNewNamespaces: true,
+          },
+        });
       });
     });
 
-    it('calls mutation with fullPath when provided in namespace mode', async () => {
-      const mutationHandler = jest.fn().mockResolvedValue({
-        data: {
-          workItemTypeUpdate: {
-            workItemType: { ...editWorkItemType, name: 'Updated Name' },
-            errors: [],
-            __typename: 'WorkItemTypeUpdatePayload',
+    describe('when provided in namespace mode', () => {
+      let mutationHandler;
+
+      beforeEach(async () => {
+        mutationHandler = jest.fn().mockResolvedValue({
+          data: {
+            workItemTypeUpdate: {
+              workItemType: { ...editWorkItemType, name: 'Updated Name' },
+              errors: [],
+              __typename: 'WorkItemTypeUpdatePayload',
+            },
           },
-        },
-      });
-
-      createComponent({
-        isEditMode: true,
-        workItemType: editWorkItemType,
-        mutationHandler,
-        fullPath: 'my-group',
-      });
-
-      await findNameInput().vm.$emit('input', 'Updated Name');
-      await findSubmitButton().vm.$emit('click');
-      await waitForPromises();
-
-      expect(mutationHandler).toHaveBeenCalledWith({
-        input: {
-          id: editWorkItemType.id,
-          name: 'Updated Name',
-          iconName: editWorkItemType.iconName,
+        });
+        createComponent({
+          isEditMode: true,
+          workItemType: editWorkItemType,
+          mutationHandler,
           fullPath: 'my-group',
-          enabledByDefaultForNewNamespaces: true,
-        },
+        });
+        await findNameInput().vm.$emit('input', 'Updated Name');
+        await findSubmitButton().vm.$emit('click');
+        await waitForPromises();
+      });
+
+      it('calls mutation with fullPath', () => {
+        expect(mutationHandler).toHaveBeenCalledWith({
+          input: {
+            id: editWorkItemType.id,
+            name: 'Updated Name',
+            iconName: editWorkItemType.iconName,
+            fullPath: 'my-group',
+            enabledByDefaultForNewNamespaces: true,
+          },
+        });
       });
     });
 
@@ -692,43 +735,32 @@ describe('CreateEditWorkItemTypeForm', () => {
       expect(wrapper.emitted('close')).toHaveLength(1);
     });
 
-    it('shows error alert when mutation returns errors', async () => {
-      const mutationHandler = jest.fn().mockResolvedValue({
-        data: {
-          workItemTypeUpdate: {
-            workItemType: null,
-            errors: ['Name already exists', 'Invalid icon'],
+    describe('when mutation returns errors', () => {
+      beforeEach(async () => {
+        const mutationHandler = jest.fn().mockResolvedValue({
+          data: {
+            workItemTypeUpdate: {
+              workItemType: null,
+              errors: ['Name already exists', 'Invalid icon'],
+            },
           },
-        },
+        });
+
+        createComponent({ isEditMode: true, workItemType: editWorkItemType, mutationHandler });
+
+        await findNameInput().vm.$emit('input', 'Updated Name');
+        await findSubmitButton().vm.$emit('click');
+        await waitForPromises();
       });
 
-      createComponent({ isEditMode: true, workItemType: editWorkItemType, mutationHandler });
-
-      await findNameInput().vm.$emit('input', 'Updated Name');
-      await findSubmitButton().vm.$emit('click');
-      await waitForPromises();
-
-      expect(findAlert().exists()).toBe(true);
-      expect(findAlert().text()).toContain('Name already exists, Invalid icon');
-    });
-
-    it('does not emit close event when mutation returns errors', async () => {
-      const mutationHandler = jest.fn().mockResolvedValue({
-        data: {
-          workItemTypeUpdate: {
-            workItemType: null,
-            errors: ['Error occurred'],
-          },
-        },
+      it('shows error alert', () => {
+        expect(findAlert().exists()).toBe(true);
+        expect(findAlert().text()).toContain('Name already exists, Invalid icon');
       });
 
-      createComponent({ isEditMode: true, workItemType: editWorkItemType, mutationHandler });
-
-      await findNameInput().vm.$emit('input', 'Updated Name');
-      await findSubmitButton().vm.$emit('click');
-      await waitForPromises();
-
-      expect(wrapper.emitted('close')).toBeUndefined();
+      it('does not emit close event', () => {
+        expect(wrapper.emitted('close')).toBeUndefined();
+      });
     });
 
     it('disables submit button while submitting', async () => {
@@ -801,71 +833,73 @@ describe('CreateEditWorkItemTypeForm', () => {
     });
 
     describe('rollback on GraphQL errors', () => {
-      it('emits error and does not emit close when mutation returns GraphQL errors', async () => {
-        const mutationHandler = jest.fn().mockResolvedValue({
-          data: {
-            workItemTypeUpdate: {
-              workItemType: null,
-              errors: ['Name already exists'],
+      describe('when mutation returns GraphQL errors', () => {
+        beforeEach(async () => {
+          const mutationHandler = jest.fn().mockResolvedValue({
+            data: {
+              workItemTypeUpdate: {
+                workItemType: null,
+                errors: ['Name already exists'],
+              },
             },
-          },
+          });
+          createComponent({ isEditMode: true, workItemType: editWorkItemType, mutationHandler });
+          await findNameInput().vm.$emit('input', 'Updated Name');
+          await findSubmitButton().vm.$emit('click');
+          await waitForPromises();
         });
 
-        createComponent({ isEditMode: true, workItemType: editWorkItemType, mutationHandler });
-
-        await findNameInput().vm.$emit('input', 'Updated Name');
-        await findSubmitButton().vm.$emit('click');
-        await waitForPromises();
-
-        expect(findAlert().exists()).toBe(true);
-        expect(findAlert().text()).toContain('Name already exists');
-        expect(wrapper.emitted('close')).toBeUndefined();
+        it('emits error and does not emit close', () => {
+          expect(findAlert().exists()).toBe(true);
+          expect(findAlert().text()).toContain('Name already exists');
+          expect(wrapper.emitted('close')).toBeUndefined();
+        });
       });
     });
   });
 
   describe('error alert', () => {
-    it('displays error alert when form error exists', async () => {
-      const workItemType = {
-        __typename: 'WorkItemType',
-        id: 'gid://gitlab/WorkItems::Type/1',
-        name: 'Original Name',
-        iconName: 'work-item-issue',
-        archived: false,
-        enabled: true,
-        canPromoteToObjective: false,
-        canUserCreateItems: true,
-        isConfigurable: true,
-        isFilterableBoardView: false,
-        isFilterableListView: false,
-        isGroupWorkItemType: false,
-        isIncidentManagement: false,
-        isServiceDesk: false,
-        showProjectSelector: false,
-        supportsMoveAction: false,
-        supportsRoadmapView: false,
-        useIssueView: false,
-        visibleInSettings: true,
-        widgetDefinitions: [],
-      };
-
-      const mutationHandler = jest.fn().mockResolvedValue({
-        data: {
-          workItemTypeUpdate: {
-            workItemType: null,
-            errors: ['Error message'],
+    describe('when form error exists', () => {
+      beforeEach(async () => {
+        const workItemType = {
+          __typename: 'WorkItemType',
+          id: 'gid://gitlab/WorkItems::Type/1',
+          name: 'Original Name',
+          iconName: 'work-item-issue',
+          archived: false,
+          enabled: true,
+          canPromoteToObjective: false,
+          canUserCreateItems: true,
+          isConfigurable: true,
+          isFilterableBoardView: false,
+          isFilterableListView: false,
+          isGroupWorkItemType: false,
+          isIncidentManagement: false,
+          isServiceDesk: false,
+          supportsMoveAction: false,
+          supportsRoadmapView: false,
+          useIssueView: false,
+          visibleInSettings: true,
+          widgetDefinitions: [],
+        };
+        const mutationHandler = jest.fn().mockResolvedValue({
+          data: {
+            workItemTypeUpdate: {
+              workItemType: null,
+              errors: ['Error message'],
+            },
           },
-        },
+        });
+        createComponent({ isEditMode: true, workItemType, mutationHandler });
+        await findNameInput().vm.$emit('input', 'Updated Name');
+        await findSubmitButton().vm.$emit('click');
+        await waitForPromises();
       });
 
-      createComponent({ isEditMode: true, workItemType, mutationHandler });
-
-      await findNameInput().vm.$emit('input', 'Updated Name');
-      await findSubmitButton().vm.$emit('click');
-      await waitForPromises();
-
-      expect(findAlert().exists()).toBe(true);
-      expect(findAlert().text()).toBe('Error message');
+      it('displays error alert', () => {
+        expect(findAlert().exists()).toBe(true);
+        expect(findAlert().text()).toBe('Error message');
+      });
     });
   });
 
@@ -882,7 +916,6 @@ describe('CreateEditWorkItemTypeForm', () => {
       isGroupWorkItemType: false,
       isIncidentManagement: false,
       isServiceDesk: false,
-      showProjectSelector: false,
       supportsMoveAction: false,
       supportsRoadmapView: false,
       useIssueView: false,
@@ -1026,26 +1059,29 @@ describe('CreateEditWorkItemTypeForm', () => {
         });
       });
 
-      it('does not call the namespace query when fullPath is absent', async () => {
-        const workItemTypesConfigurationHandler = jest.fn().mockResolvedValue({ data: {} });
+      describe('when fullPath is absent', () => {
+        let workItemTypesConfigurationHandler;
 
-        createComponent({
-          isEditMode: false,
-          fullPath: '',
-          createMutationHandler,
-          workItemTypesConfigurationHandler,
+        beforeEach(async () => {
+          workItemTypesConfigurationHandler = jest.fn().mockResolvedValue({ data: {} });
+          createComponent({
+            isEditMode: false,
+            fullPath: '',
+            createMutationHandler,
+            workItemTypesConfigurationHandler,
+          });
+          apolloProvider.clients.defaultClient.cache.writeQuery({
+            query: organizationWorkItemTypesQuery,
+            data: organizationCacheData,
+          });
+          await findNameInput().vm.$emit('input', 'New type');
+          await findSubmitButton().vm.$emit('click');
+          await waitForPromises();
         });
 
-        apolloProvider.clients.defaultClient.cache.writeQuery({
-          query: organizationWorkItemTypesQuery,
-          data: organizationCacheData,
+        it('does not call the namespace query', () => {
+          expect(workItemTypesConfigurationHandler).not.toHaveBeenCalled();
         });
-
-        await findNameInput().vm.$emit('input', 'New type');
-        await findSubmitButton().vm.$emit('click');
-        await waitForPromises();
-
-        expect(workItemTypesConfigurationHandler).not.toHaveBeenCalled();
       });
     });
   });

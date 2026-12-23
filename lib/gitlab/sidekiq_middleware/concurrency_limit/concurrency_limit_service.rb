@@ -6,14 +6,23 @@ module Gitlab
       class ConcurrencyLimitService
         REDIS_KEY_PREFIX = 'sidekiq:concurrency_limit'
 
-        delegate :add_to_queue!, :drop_jobs!, :queue_size, :metadata_key, :has_jobs_in_queue?, :resume_processing!,
-          to: :@queue_manager
+        # Why a job must wait at pickup and the limits the check used, for the deferred log line.
+        Deferral = Data.define(:reason, :limit, :scope_limit)
+
+        delegate :add_to_queue!, :drop_jobs!, :queue_size, :estimated_queue_size, :metadata_key, :has_jobs_in_queue?,
+          :resume_processing!, :scope_queued?, :head_job_buffered_at, :pipeline_main_queue_size,
+          :pipeline_scope_count, to: :@queue_manager
 
         delegate :track_execution_start, :track_execution_end, :cleanup_stale_trackers,
           :concurrent_worker_count, :track_pending_resumed_jobs, :untrack_pending_resumed_job,
-          :pending_resumed_jobs_count, to: :@worker_execution_tracker
+          :pending_resumed_jobs_count, :concurrent_counts_by_scope, :track_scoped_execution_start,
+          :reserve_resumed_jobs, :release_reserved_jobs, :pipeline_concurrent_worker_count,
+          to: :@worker_execution_tracker
 
-        delegate :current_limit, :set_current_limit!, to: :@limit_manager
+        delegate :current_limit, :enqueue_limit, :set_current_limit!, :adaptive_limit, :stored_adaptive_limit,
+          :override_active?, :status,
+          :set_override_limit!, :clear_override_limit!, :override_status, :pipeline_limits, :current_limit_from,
+          to: :@limit_manager
 
         def initialize(worker_name)
           @worker_name = worker_name
@@ -68,6 +77,10 @@ module Gitlab
             new(worker_name).queue_size
           end
 
+          def estimated_queue_size(worker_name)
+            new(worker_name).estimated_queue_size
+          end
+
           def metadata_key(worker_name)
             new(worker_name).metadata_key
           end
@@ -76,12 +89,12 @@ module Gitlab
             new(worker_name).cleanup_stale_trackers
           end
 
-          def track_execution_start(worker_name)
-            new(worker_name).track_execution_start
+          def track_execution_start(worker_name, scope_key = nil, reserved_jid: nil)
+            new(worker_name).track_execution_start(scope_key, reserved_jid: reserved_jid)
           end
 
-          def track_execution_end(worker_name)
-            new(worker_name).track_execution_end
+          def track_execution_end(worker_name, scope_key = nil)
+            new(worker_name).track_execution_end(scope_key)
           end
 
           def concurrent_worker_count(worker_name)
@@ -100,22 +113,140 @@ module Gitlab
             new(worker_name).pending_resumed_jobs_count
           end
 
+          def concurrent_counts_by_scope(worker_name)
+            new(worker_name).concurrent_counts_by_scope
+          end
+
+          def release_reserved_jobs(worker_name, jids)
+            new(worker_name).release_reserved_jobs(jids)
+          end
+
+          def scope_queued?(worker_name, scope_key)
+            new(worker_name).scope_queued?(scope_key)
+          end
+
           def current_limit(worker_name)
             new(worker_name).current_limit
+          end
+
+          def enqueue_limit(worker_name)
+            new(worker_name).enqueue_limit
           end
 
           def set_current_limit!(worker_name, limit:)
             new(worker_name).set_current_limit!(limit)
           end
 
-          def over_the_limit?(worker_name)
+          def adaptive_limit(worker_name)
+            new(worker_name).adaptive_limit
+          end
+
+          def override_active?(worker_name)
+            new(worker_name).override_active?
+          end
+
+          def set_override_limit!(worker_name, limit:, ttl: LimitManager::TTL.to_i)
+            new(worker_name).set_override_limit!(limit, ttl: ttl)
+          end
+
+          def clear_override_limit!(worker_name)
+            new(worker_name).clear_override_limit!
+          end
+
+          def override_status(worker_name)
+            new(worker_name).override_status
+          end
+
+          # @see LimitManager#status
+          def status(worker_name)
+            new(worker_name).status
+          end
+
+          def over_the_limit?(worker_name, limit: nil)
+            service = new(worker_name)
+            limit, count = limit ? [limit, nil] : service.current_limit_and_count
+
+            return false if limit == 0
+            return true if limit < 0 # paused
+
+            (count || service.concurrent_worker_count) >= limit
+          end
+
+          # Admits a job of a scoped worker, tracking it, unless the worker is at its limit or the scope
+          # at its share of it. Returns a Deferral when the job must wait, nil when it can run.
+          def track_scoped_execution_start(worker_name, scope, scope_key, reserved_jid: nil)
+            service = new(worker_name)
+            limit = service.current_limit
+            if limit == 0
+              service.track_execution_start(scope_key, reserved_jid: reserved_jid)
+              return
+            end
+
+            scope_limit = scope.limit_for(limit)
+            reason = service.track_scoped_execution_start(limit: limit, scope_key: scope_key,
+              scope_limit: scope_limit, reserved_jid: reserved_jid)
+            Deferral.new(reason: reason, limit: limit, scope_limit: (scope_limit if scope_key)) if reason
+          end
+
+          # Reserves slots for resumed jobs of a scoped or free-slot worker; returns how many leading jids can
+          # be resumed. Resumed jobs reserve against the full limit, not the free-slot admission limit. With
+          # the scope off, a job from a scope queue reserves unscoped, so the queue still drains.
+          def reserve_resumed_jobs(worker_name, jids, scope, scope_key)
             service = new(worker_name)
             limit = service.current_limit
 
-            return false if limit == 0
-
-            service.concurrent_worker_count >= limit
+            service.reserve_resumed_jobs(jids, limit: limit, scope_key: scope ? scope_key : nil,
+              scope_limit: scope ? scope.limit_for(limit) : 0)
           end
+
+          # Whether a new job of a free-slot worker must wait at enqueue: only when the worker is at its
+          # admission limit, however many jobs are deferred.
+          def free_slot_over_the_limit?(worker_name, limit: nil)
+            service = new(worker_name)
+            limit ||= service.current_limit
+            return false if limit == 0
+            return true if limit < 0 # paused
+
+            service.concurrent_worker_count >= service.free_slot_admission_limit(limit)
+          end
+
+          # Admits a job of a free-slot worker, tracking it, unless the worker is at its admission limit.
+          # Returns a Deferral when the job must wait, :untracked when it runs untracked (no limit), nil once tracked.
+          def track_free_slot_execution_start(worker_name, reserved_jid: nil)
+            service = new(worker_name)
+            limit = service.current_limit
+            return :untracked if limit == 0
+
+            admission_limit = service.free_slot_admission_limit(limit)
+            reason = service.track_scoped_execution_start(limit: admission_limit,
+              scope_key: nil, scope_limit: 0, reserved_jid: reserved_jid)
+            Deferral.new(reason: reason, limit: admission_limit, scope_limit: nil) if reason
+          end
+        end
+
+        # One pipeline reads both, as the keys share a hash tag. A limit that needs no Redis read reads neither, and
+        # an unlimited worker, which rarely has a stored limit, reads only the limit.
+        # @return [Array(Integer, Integer), Array(Integer, nil)] the limit, and the executing count unless unread
+        def current_limit_and_count
+          count = nil
+          limit = @limit_manager.resolve_current_limit do |default|
+            next if default == 0
+
+            limits, count = Gitlab::Redis::QueuesMetadata.with do |r|
+              r.pipelined do |pipeline|
+                pipeline_limits(pipeline)
+                pipeline_concurrent_worker_count(pipeline)
+              end
+            end
+            limits
+          end
+
+          [limit, count&.to_i]
+        end
+
+        # The limit new jobs of a free-slot worker are admitted against, see FreeSlots.admission_limit.
+        def free_slot_admission_limit(limit)
+          FreeSlots.admission_limit(limit, head_job_buffered_at)
         end
       end
     end

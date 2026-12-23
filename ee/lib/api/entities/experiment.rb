@@ -7,7 +7,12 @@ module API
         experiment_name(definition)
       end
 
-      expose :context, documentation: { type: 'String', is_array: true, example: %w[user] } do |definition|
+      expose :context, documentation: {
+        type: 'String', is_array: true, example: %w[user],
+        desc: 'Context keys the experiment declares: `user`, `namespace`, `project`, or `actor`. Empty when ' \
+          'the experiment declares no context keys. ' \
+          '[Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/248274) in GitLab 19.3.'
+      } do |definition|
         ApplicationExperiment.constantize(experiment_name(definition)).context_keys
       rescue Gitlab::AbstractMethodError, Gitlab::Experiment::UnregisteredExperiment
         []
@@ -19,7 +24,7 @@ module API
 
       class CurrentStatus < Grape::Entity
         expose :state, documentation: { type: 'String', example: 'on' }
-        expose :gates, using: ::API::Entities::FeatureGate do |model|
+        expose :gates, using: ::API::Entities::FeatureGate, documentation: { is_array: true } do |model|
           model.gates.filter_map do |gate|
             # in Flipper 0.26.1, they removed two GateValues#[] method calls for performance reasons
             # https://github.com/flippercloud/flipper/pull/706/commits/ed914b6adc329455a634be843c38db479299efc7

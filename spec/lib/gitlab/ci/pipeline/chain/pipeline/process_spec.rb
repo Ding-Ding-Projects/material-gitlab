@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Ci::Pipeline::Chain::Pipeline::Process do
+RSpec.describe Gitlab::Ci::Pipeline::Chain::Pipeline::Process, feature_category: :continuous_integration do
   let_it_be(:user) { build(:user) }
 
   let(:project) { build(:project) }

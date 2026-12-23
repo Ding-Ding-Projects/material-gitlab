@@ -9,6 +9,7 @@ module Resolvers
 
         authorize :read_dora4_analytics
         authorizes_object!
+        authorize_granular_token permissions: :read_dora_metric, boundary: :itself, boundary_type: :group
         type [::Types::Analytics::Dora::PerformanceScoreCountType], null: true
 
         argument :project_filters, ::Types::Analytics::Dora::ProjectFilterInputType,
@@ -31,7 +32,7 @@ module Resolvers
 
           raise Gitlab::Graphql::Errors::ArgumentError, result[:message] unless result[:status] == :success
 
-          context[:authorized_projects_count] = service.authorized_projects.count
+          context[:authorized_projects_count] = result[:authorized_projects_count]
           context[:projects_without_dora_data_count] = result[:projects_without_dora_data_count]
 
           result.payload[:aggregations]

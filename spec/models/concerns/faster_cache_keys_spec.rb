@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe FasterCacheKeys do
+RSpec.describe FasterCacheKeys, feature_category: :team_planning do
   describe '#cache_key' do
     it 'returns a String' do
       # We're using a fixed string here so it's easier to set an expectation for

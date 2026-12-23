@@ -6,7 +6,7 @@ require_relative '../../../../spec/support/shared_examples/events/event_with_sch
 
 RSpec.describe MergeRequests::ViolationsUpdatedEvent, feature_category: :code_review_workflow do
   it_behaves_like 'an event with schema',
-    valid_data: { merge_request_id: 1 },
+    valid_data: { merge_request_id: 1, project_id: 2 },
     missing_required: %i[merge_request_id],
-    invalid_types: { merge_request_id: 'not_an_integer' }
+    invalid_types: { merge_request_id: 'not_an_integer', project_id: 'not_an_integer' }
 end

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe GitlabSchema.types['SentryErrorStackTrace'] do
+RSpec.describe GitlabSchema.types['SentryErrorStackTrace'], feature_category: :incident_management do
   specify { expect(described_class.graphql_name).to eq('SentryErrorStackTrace') }
 
   specify { expect(described_class).to require_graphql_authorizations(:read_sentry_issue) }

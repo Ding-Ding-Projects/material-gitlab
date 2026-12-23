@@ -46,12 +46,17 @@ describe('BoardScope', () => {
     });
   });
 
-  it.each`
+  describe.each`
     isIssueBoard | text
     ${true}      | ${'Board scope affects which issues are displayed for anyone who visits this board'}
     ${false}     | ${'Board scope affects which epics are displayed for anyone who visits this board'}
-  `('displays $text when isIssueBoard is $isIssueBoard', ({ isIssueBoard, text }) => {
-    mountComponent({ isIssueBoard });
-    expect(wrapper.find('p.gl-text-subtle').text()).toEqual(text);
+  `('when isIssueBoard is $isIssueBoard', ({ isIssueBoard, text }) => {
+    beforeEach(() => {
+      mountComponent({ isIssueBoard });
+    });
+
+    it('displays the board scope description', () => {
+      expect(wrapper.find('p.gl-text-subtle').text()).toEqual(text);
+    });
   });
 });

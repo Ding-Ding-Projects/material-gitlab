@@ -15,8 +15,7 @@ RSpec.describe Ci::FindExposedArtifactsService, feature_category: :job_artifacts
   end
 
   let_it_be(:project) { create(:project) }
-
-  let(:user) { nil }
+  let_it_be(:user) { create(:user, developer_of: project) }
 
   after do
     metadata_file_stream&.close
@@ -51,7 +50,7 @@ RSpec.describe Ci::FindExposedArtifactsService, feature_category: :job_artifacts
       end
     end
 
-    let_it_be_with_reload(:pipeline) { create(:ci_pipeline, project: project) }
+    let_it_be(:pipeline) { create(:ci_pipeline, project: project) }
 
     subject { described_class.new(project, user).for_pipeline(pipeline) }
 
@@ -158,7 +157,7 @@ RSpec.describe Ci::FindExposedArtifactsService, feature_category: :job_artifacts
     end
 
     context 'cross-project MR' do
-      let!(:foreign_project) { create(:project) }
+      let_it_be(:foreign_project) { create(:project, developers: user) }
       let!(:pipeline) { create(:ci_pipeline, project: foreign_project) }
 
       let!(:job_show) do
@@ -206,6 +205,41 @@ RSpec.describe Ci::FindExposedArtifactsService, feature_category: :job_artifacts
       create(:ci_build, pipeline: pipeline, options: options).tap do |job|
         create(:ci_job_artifact, :metadata, job: job)
       end
+    end
+  end
+
+  describe '#for_job' do
+    let_it_be(:pipeline) { create(:ci_pipeline, project: project) }
+    let_it_be(:reporter) { create(:user, reporter_of: project) }
+    let_it_be(:maintainer) { create(:user, maintainer_of: project) }
+
+    let_it_be(:job) do
+      create(:ci_build, pipeline: pipeline, options: {
+        artifacts: { expose_as: 'Exposed artifact', paths: ['other_artifacts_0.1.2/doc_sample.txt'] }
+      }).tap do |job|
+        create(:ci_job_artifact, :archive, :maintainer_only_access, job: job)
+        create(:ci_job_artifact, :metadata, job: job)
+      end
+    end
+
+    subject(:exposed) { described_class.new(project, viewer).for_job(job) }
+
+    context 'when the viewer cannot read the maintainer-only artifacts' do
+      let(:viewer) { reporter }
+
+      it { is_expected.to be_nil }
+    end
+
+    context 'when the viewer is anonymous' do
+      let(:viewer) { nil }
+
+      it { is_expected.to be_nil }
+    end
+
+    context 'when the viewer can read the maintainer-only artifacts' do
+      let(:viewer) { maintainer }
+
+      it { is_expected.to include(text: 'Exposed artifact') }
     end
   end
 

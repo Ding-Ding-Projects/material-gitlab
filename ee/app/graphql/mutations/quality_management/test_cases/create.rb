@@ -9,6 +9,8 @@ module Mutations
         include FindsProject
 
         authorize :create_test_case
+        authorize_granular_token permissions: :create_test_case, boundary_argument: :project_path,
+          boundary_type: :project
 
         argument :title, GraphQL::Types::String,
           required: true,

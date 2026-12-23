@@ -2,7 +2,6 @@
 import { GlDisclosureDropdown, GlTab, GlTabs } from '@gitlab/ui';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import { getLocationHash } from '~/lib/utils/url_utility';
-import { __, s__ } from '~/locale';
 import * as cacheUtils from '../graphql/cache_utils';
 import { getProfileSettings } from '../settings/profiles';
 import DastFailedSiteValidations from './dast_failed_site_validations.vue';
@@ -211,13 +210,6 @@ export default {
     },
   },
   profilesPerPage: 10,
-  i18n: {
-    heading: s__('DastProfiles|DAST profile library'),
-    newProfileDropdownLabel: __('New'),
-    subHeading: s__(
-      'DastProfiles|Save commonly used configurations for target sites and scan specifications as profiles. Use these with an on-demand scan.',
-    ),
-  },
 };
 </script>
 
@@ -227,18 +219,22 @@ export default {
     <header>
       <div class="gl-flex gl-items-center gl-pb-4 gl-pt-6">
         <h2 class="!gl-my-0">
-          {{ $options.i18n.heading }}
+          {{ s__('DastProfiles|DAST profile library') }}
         </h2>
         <gl-disclosure-dropdown
           class="gl-ml-auto"
           placement="bottom-end"
           variant="confirm"
-          :toggle-text="$options.i18n.newProfileDropdownLabel"
+          :toggle-text="__('New')"
           :items="newProfileDisclosureItems"
         />
       </div>
       <p>
-        {{ $options.i18n.subHeading }}
+        {{
+          s__(
+            'DastProfiles|Save commonly used configurations for target sites and scan specifications as profiles. Use these with an on-demand scan.',
+          )
+        }}
       </p>
     </header>
 

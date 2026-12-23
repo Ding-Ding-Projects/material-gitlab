@@ -3,17 +3,16 @@
 require 'spec_helper'
 
 RSpec.describe "projects/on_demand_scans/index", :dynamic_analysis,
-  feature_category: :dynamic_application_security_testing,
-  type: :view do
+  feature_category: :dynamic_application_security_testing do
   before do
-    @project = create(:project)
-    @current_user = create(:user)
+    @project = build_stubbed(:project)
+    @current_user = build_stubbed(:user)
   end
 
   it 'renders Vue app root' do
     render
 
-    expect(rendered).to have_selector('#js-on-demand-scans')
+    expect(rendered).to have_css('#js-on-demand-scans')
   end
 
   context 'when pre scan verification is enabled' do

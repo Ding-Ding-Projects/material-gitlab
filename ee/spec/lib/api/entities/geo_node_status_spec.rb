@@ -82,6 +82,16 @@ RSpec.describe ::API::Entities::GeoNodeStatus, feature_category: :geo_replicatio
     end
   end
 
+  describe 'removed replicable status fields' do
+    it 'exposes nil counts and zero percentages for ai_vectorizable_file_uploads', :aggregate_failures do
+      expect(entity_json[:ai_vectorizable_file_uploads_count]).to be_nil
+      expect(entity_json[:ai_vectorizable_file_uploads_registry_count]).to be_nil
+      expect(entity_json[:ai_vectorizable_file_uploads_oldest_unsynced_time]).to be_nil
+      expect(entity_json[:ai_vectorizable_file_uploads_synced_in_percentage]).to eq '0.00%'
+      expect(entity_json[:ai_vectorizable_file_uploads_verified_in_percentage]).to eq '0.00%'
+    end
+  end
+
   describe '#namespaces' do
     it 'returns empty array when full sync is active' do
       expect(entity_json[:namespaces]).to be_empty

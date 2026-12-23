@@ -50,4 +50,28 @@ RSpec.describe Issuables::CrmOrganizationFilter do
       expect(crm_organization_filter.filter(issues)).to be_empty
     end
   end
+
+  describe 'when the organization filter is not given' do
+    it 'returns all issues' do
+      expect(crm_organization_filter.filter(issues)).to match_array(issues)
+    end
+  end
+
+  describe 'when the user cannot read CRM organizations' do
+    it 'returns all issues without filtering' do
+      params[:crm_organization_id] = crm_organization1.id
+      filter = described_class.new(params: params, parent: group, current_user: create(:user))
+
+      expect(filter.filter(issues)).to match_array(issues)
+    end
+  end
+
+  describe 'when there is no parent' do
+    it 'returns all issues without filtering' do
+      params[:crm_organization_id] = crm_organization1.id
+      filter = described_class.new(params: params, parent: nil, current_user: developer)
+
+      expect(filter.filter(issues)).to match_array(issues)
+    end
+  end
 end

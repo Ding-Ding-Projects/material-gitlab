@@ -20,6 +20,7 @@ RSpec.describe Ai::DuoWorkflows::SessionArtifact, feature_category: :compliance_
     it { is_expected.to validate_presence_of(:workflow_definition) }
     it { is_expected.to validate_length_of(:workflow_definition).is_at_most(255) }
     it { is_expected.to validate_length_of(:model_used).is_at_most(255) }
+    it { is_expected.to validate_length_of(:agent_type).is_at_most(50) }
 
     context 'when the artifact is project-scoped' do
       it 'is valid with both project_id and namespace_id' do
@@ -108,6 +109,20 @@ RSpec.describe Ai::DuoWorkflows::SessionArtifact, feature_category: :compliance_
 
       expect(described_class.find_by(workflow_id: workflow.id).workflow_definition).to eq('chat')
     end
+
+    it 'copies agent_type from an external agent workflow' do
+      workflow.update!(agent_type: 'claude-code')
+
+      described_class.sync_from_workflow!(workflow)
+
+      expect(described_class.find_by(workflow_id: workflow.id).agent_type).to eq('claude-code')
+    end
+
+    it 'leaves agent_type nil for an internal DAP workflow' do
+      described_class.sync_from_workflow!(workflow)
+
+      expect(described_class.find_by(workflow_id: workflow.id).agent_type).to be_nil
+    end
   end
 
   describe 'scopes' do
@@ -133,6 +148,15 @@ RSpec.describe Ai::DuoWorkflows::SessionArtifact, feature_category: :compliance_
         workflow_definition: 'chat',
         workflow_created_at: 1.day.ago,
         workflow_updated_at: 1.hour.ago)
+    end
+
+    describe '.for_workflow_created_after' do
+      it 'keeps the sessions created at or after the time and bounds workflow_updated_at too', :aggregate_failures do
+        relation = described_class.for_workflow_created_after(2.days.ago)
+
+        expect(relation).to contain_exactly(artifact_in_subgroup)
+        expect(relation.to_sql).to include('"workflow_created_at" >=').and include('"workflow_updated_at" >=')
+      end
     end
 
     describe '.with_keyset_order' do

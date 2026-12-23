@@ -23,29 +23,41 @@ describe('CredentialsFilterSortApp', () => {
   const findFilteredSearch = () => wrapper.findComponent(GlFilteredSearch);
   const findSorting = () => wrapper.findComponent(GlSorting);
 
-  it('reloads the page with correct parameters when the search is submitted', () => {
-    createComponent();
-    findFilteredSearch().vm.$emit('submit', [
-      { type: 'search', value: { data: '', operator: '=' } },
-    ]);
+  describe('when the search is submitted', () => {
+    beforeEach(() => {
+      createComponent();
+      findFilteredSearch().vm.$emit('submit', [
+        { type: 'search', value: { data: '', operator: '=' } },
+      ]);
+    });
 
-    expect(goTo).toHaveBeenCalledWith('expires', true, [
-      { type: 'search', value: { data: '', operator: '=' } },
-    ]);
+    it('reloads the page with correct parameters', () => {
+      expect(goTo).toHaveBeenCalledWith('expires', true, [
+        { type: 'search', value: { data: '', operator: '=' } },
+      ]);
+    });
   });
 
-  it('reloads the page with correct parameters when sorting is changed', () => {
-    createComponent();
-    findSorting().vm.$emit('sortByChange', 'name');
+  describe('when sorting is changed', () => {
+    beforeEach(() => {
+      createComponent();
+      findSorting().vm.$emit('sort-by-change', 'name');
+    });
 
-    expect(goTo).toHaveBeenCalledWith('name', true, []);
+    it('reloads the page with correct parameters', () => {
+      expect(goTo).toHaveBeenCalledWith('name', true, []);
+    });
   });
 
-  it('reloads the page with correct parameters when sorting direction is changed', () => {
-    createComponent();
-    findSorting().vm.$emit('sortDirectionChange', false);
+  describe('when sorting direction is changed', () => {
+    beforeEach(() => {
+      createComponent();
+      findSorting().vm.$emit('sort-direction-change', false);
+    });
 
-    expect(goTo).toHaveBeenCalledWith('expires', false, []);
+    it('reloads the page with correct parameters', () => {
+      expect(goTo).toHaveBeenCalledWith('expires', false, []);
+    });
   });
 
   it('removes all tokens if ssh or gpg keys are chosen', async () => {
@@ -73,7 +85,7 @@ describe('CredentialsFilterSortApp', () => {
     ]);
   });
 
-  it('shows owner_type token only when personal access tokens is selected', async () => {
+  it('shows the owner_type token only for personal access tokens', async () => {
     createComponent();
     const filteredSearch = findFilteredSearch();
 
@@ -95,29 +107,30 @@ describe('CredentialsFilterSortApp', () => {
     ).toBe(true);
   });
 
-  it('removes owner_type tokens when switching away from personal access tokens', async () => {
-    createComponent();
-    const filteredSearch = findFilteredSearch();
+  describe('when personal access tokens and an owner_type filter are selected', () => {
+    let filteredSearch;
 
-    // Start with personal access tokens and owner_type filter
-    filteredSearch.vm.$emit('input', [
-      { type: 'filter', value: { data: 'personal_access_tokens', operator: '=' } },
-      { type: 'owner_type', value: { data: 'human', operator: '=' } },
-    ]);
-    await nextTick();
+    beforeEach(async () => {
+      createComponent();
+      filteredSearch = findFilteredSearch();
+      filteredSearch.vm.$emit('input', [
+        { type: 'filter', value: { data: 'personal_access_tokens', operator: '=' } },
+        { type: 'owner_type', value: { data: 'human', operator: '=' } },
+      ]);
+      await nextTick();
+    });
 
-    expect(findFilteredSearch().props('value')).toHaveLength(2);
-
-    // Switch to resource access tokens - should remove owner_type token
-    filteredSearch.vm.$emit('input', [
-      { type: 'filter', value: { data: 'resource_access_tokens', operator: '=' } },
-      { type: 'owner_type', value: { data: 'human', operator: '=' } },
-    ]);
-    await nextTick();
-
-    expect(findFilteredSearch().props('value')).toHaveLength(1);
-    expect(findFilteredSearch().props('value')[0].type).toBe('filter');
-    expect(findFilteredSearch().props('value')[0].value.data).toBe('resource_access_tokens');
+    it('removes owner_type tokens after switching to resource access tokens', async () => {
+      expect(findFilteredSearch().props('value')).toHaveLength(2);
+      filteredSearch.vm.$emit('input', [
+        { type: 'filter', value: { data: 'resource_access_tokens', operator: '=' } },
+        { type: 'owner_type', value: { data: 'human', operator: '=' } },
+      ]);
+      await nextTick();
+      expect(findFilteredSearch().props('value')).toHaveLength(1);
+      expect(findFilteredSearch().props('value')[0].type).toBe('filter');
+      expect(findFilteredSearch().props('value')[0].value.data).toBe('resource_access_tokens');
+    });
   });
 
   it('removes all available tokens if ssh or gpg keys are chosen', async () => {

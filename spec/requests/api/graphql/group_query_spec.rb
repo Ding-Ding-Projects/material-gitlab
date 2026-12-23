@@ -49,13 +49,8 @@ RSpec.describe 'getting group information', :with_license, feature_category: :gr
     end
 
     context "when authenticated as user" do
-      let!(:group1) { create(:group, avatar: File.open(uploaded_image_temp_path)) }
-      let!(:group2) { create(:group, :private) }
-
-      before do
-        group1.add_owner(user1)
-        group2.add_owner(user2)
-      end
+      let_it_be(:group1) { create(:group, avatar: File.open(uploaded_image_temp_path), owners: user1) }
+      let_it_be(:group2) { create(:group, :private, owners: user2) }
 
       it "returns one of user1's groups" do
         project = create(:project, namespace: group2, path: 'Foo')
@@ -95,6 +90,69 @@ RSpec.describe 'getting group information', :with_license, feature_category: :gr
         post_graphql(group_query(private_group), current_user: user1)
 
         expect(graphql_data['group']).to be_nil
+      end
+
+      context 'when authenticating with a granular token' do
+        let(:user) { user2 }
+        let(:boundary_object) { group2 }
+        let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+        it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type', :read_group do
+          let(:query) { graphql_query_for('group', { fullPath: group2.full_path }, 'userPermissions { readGroup }') }
+          let(:skipped_data_path) { %i[group user_permissions read_group] }
+        end
+
+        context 'when querying the markdown paths' do
+          let(:query) { graphql_query_for('group', { fullPath: group2.full_path }, 'markdownPaths { uploadsPath }') }
+
+          it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+            [:read_group, :read_namespace] do
+            let(:skipped_data_path) { %i[group markdown_paths uploads_path] }
+          end
+
+          it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_group do
+            let(:parent_data_path) { %i[group] }
+            let(:field_data_path) { %i[group markdown_paths] }
+          end
+        end
+
+        context 'when querying the link paths, metadata and sidebar' do
+          using RSpec::Parameterized::TableSyntax
+
+          let(:query) { graphql_query_for('group', { fullPath: group2.full_path }, group_fields) }
+
+          where(:group_fields, :skipped_data_path) do
+            'linkPaths { issuesList }'    | %i[group link_paths issues_list]
+            'metadata { groupId }'        | %i[group metadata group_id]
+            'sidebar { openIssuesCount }' | %i[group sidebar open_issues_count]
+          end
+
+          with_them do
+            it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+              [:read_group, :read_namespace]
+
+            it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_group do
+              let(:parent_data_path) { %i[group] }
+              let(:field_data_path) { skipped_data_path.first(2) }
+            end
+          end
+        end
+
+        # The settings need the owner role, so reading the group is not enough.
+        context 'when querying the namespace settings' do
+          let(:query) { graphql_query_for('group', { fullPath: group2.full_path }, 'namespaceSettings { __typename }') }
+
+          it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+            [:read_group, :read_namespace_setting] do
+            let(:skipped_data_path) { %i[group namespace_settings __typename] }
+          end
+
+          it_behaves_like 'denying a granular token that only authorizes the parent of a field',
+            [:read_group, :read_namespace] do
+            let(:parent_data_path) { %i[group] }
+            let(:field_data_path) { %i[group namespace_settings] }
+          end
+        end
       end
 
       it 'avoids N+1 queries', :assume_throttled do
@@ -156,6 +214,33 @@ RSpec.describe 'getting group information', :with_license, feature_category: :gr
       end
     end
 
+    describe 'markedForDeletion' do
+      subject(:marked_for_deletion) do
+        post_graphql(graphql_query_for(:group, { full_path: group.full_path }, 'markedForDeletion'),
+          current_user: user2)
+
+        graphql_data_at(:group, :markedForDeletion)
+      end
+
+      context 'when group is not scheduled for deletion' do
+        let_it_be(:group) { create(:group, owners: user2) }
+
+        it { is_expected.to be(false) }
+      end
+
+      context 'when group is scheduled for deletion' do
+        let_it_be(:group) { create(:group, :deletion_scheduled, owners: user2) }
+
+        it { is_expected.to be(true) }
+      end
+
+      context 'when group deletion is in progress' do
+        let_it_be(:group) { create(:group, state: :deletion_in_progress, owners: user2) }
+
+        it { is_expected.to be(true) }
+      end
+    end
+
     context 'with timelog categories' do
       let_it_be(:group) { create(:group) }
       let_it_be(:timelog_category) { create(:timelog_category, namespace: group, name: 'TimelogCategoryTest') }
@@ -169,7 +254,7 @@ RSpec.describe 'getting group information', :with_license, feature_category: :gr
       end
 
       context 'when user has reporter role' do
-        before do
+        before_all do
           group.add_reporter(user2)
         end
 
@@ -194,13 +279,8 @@ RSpec.describe 'getting group information', :with_license, feature_category: :gr
       end
 
       context 'for N+1 queries' do
-        let!(:group1) { create(:group) }
-        let!(:group2) { create(:group) }
-
-        before do
-          group1.add_reporter(user2)
-          group2.add_reporter(user2)
-        end
+        let_it_be(:group1) { create(:group, reporters: user2) }
+        let_it_be(:group2) { create(:group, reporters: user2) }
 
         it 'avoids N+1 database queries' do
           pending('See: https://gitlab.com/gitlab-org/gitlab/-/issues/369396')
@@ -259,6 +339,29 @@ RSpec.describe 'getting group information', :with_license, feature_category: :gr
       end
     end
 
+    # The ai_workflows scope is only accepted for GraphQL requests in EE, so the examples
+    # covering it live in ee/spec/requests/api/graphql/group_query_spec.rb.
+    context 'when authenticated with an OAuth token' do
+      let(:query) { graphql_query_for('group', { fullPath: private_group.full_path }, 'id') }
+
+      before_all do
+        private_group.add_developer(user2)
+      end
+
+      before do
+        post_graphql(query, token: { oauth_access_token: oauth_token })
+      end
+
+      context 'with a scope that is not allowed for GraphQL' do
+        let_it_be(:oauth_token) { create(:oauth_access_token, user: user2, scopes: [:read_user]) }
+
+        it 'does not authenticate the request' do
+          expect(response).to have_gitlab_http_status(:unauthorized)
+          expect_graphql_errors_to_include('Invalid token')
+        end
+      end
+    end
+
     describe 'maxAccessLevel' do
       let(:current_user) { user1 }
 
@@ -284,6 +387,26 @@ RSpec.describe 'getting group information', :with_license, feature_category: :gr
         let(:current_user) { nil }
 
         it_behaves_like 'public group in which the user has no membership'
+      end
+    end
+
+    describe 'groupMembersCount' do
+      let_it_be(:group) { create(:group, :public) }
+
+      before_all do
+        create_list(:group_member, 2, group: group)
+        create(:group_member, :invited, group: group)
+      end
+
+      it 'counts pending invitations unless excludeInvites is true, up to limit + 1' do
+        post_graphql(
+          graphql_query_for(:group, { full_path: group.full_path },
+            'all: groupMembersCount withoutInvites: groupMembersCount(excludeInvites: true) ' \
+              'capped: groupMembersCount(limit: 1)'),
+          current_user: user1
+        )
+
+        expect(graphql_data_at(:group)).to eq('all' => 3, 'withoutInvites' => 2, 'capped' => 2)
       end
     end
 
@@ -327,8 +450,11 @@ RSpec.describe 'getting group information', :with_license, feature_category: :gr
       end
 
       context 'when user has admin permission' do
-        before do
+        before_all do
           private_group.add_owner(user2)
+        end
+
+        before do
           private_group.update!(step_up_auth_required_oauth_provider: 'openid_connect')
         end
 
@@ -351,7 +477,7 @@ RSpec.describe 'getting group information', :with_license, feature_category: :gr
       end
 
       context 'when user lacks admin permission' do
-        before do
+        before_all do
           private_group.add_developer(user2)
         end
 

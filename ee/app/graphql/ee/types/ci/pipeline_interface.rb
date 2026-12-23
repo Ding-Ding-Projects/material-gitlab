@@ -17,8 +17,8 @@ module EE
           def resolve_type(object, context)
             user = context[:current_user]
 
-            return ::Types::Ci::PipelineType if user&.can?(:read_pipeline, object)
-            return ::Types::Ci::PipelineMinimalAccessType if user&.can?(:read_pipeline_metadata, object)
+            return ::Types::Ci::PipelineType if Ability.allowed?(user, :read_pipeline, object)
+            return ::Types::Ci::PipelineMinimalAccessType if Ability.allowed?(user, :read_pipeline_metadata, object)
 
             ::Types::Ci::PipelineType
           end

@@ -123,10 +123,14 @@ describe('TracingTable', () => {
     ]);
   });
 
-  it('sets the correct variant when a trace is highlighted', () => {
-    mountComponent({ highlightedTraceId: 'trace-2' });
+  describe('when a trace is highlighted', () => {
+    beforeEach(() => {
+      mountComponent({ highlightedTraceId: 'trace-2' });
+    });
 
-    expect(getRow(1).classes()).toContain('gl-bg-alpha-dark-8');
-    expect(getRow(0).classes()).not.toContain('gl-bg-alpha-dark-8');
+    it('sets the correct variant', () => {
+      expect(getRow(1).classes()).toContain('gl-bg-alpha-dark-8');
+      expect(getRow(0).classes()).not.toContain('gl-bg-alpha-dark-8');
+    });
   });
 });

@@ -6,12 +6,12 @@ module Banzai
       self.reference_type = :label
 
       def references_relation
-        Label
+        reference_resolver.records(Label)
       end
 
       private
 
-      def can_read_reference?(user, ref_project, node)
+      def can_read_reference?(user, ref_project, _node)
         can?(user, :read_label, ref_project)
       end
     end

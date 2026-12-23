@@ -32,12 +32,34 @@ RSpec.describe Projects::IssuesController, feature_category: :team_planning do
         project.add_guest(user)
       end
 
-      it 'redirects to test cases show' do
+      it 'redirects to work item show' do
         test_case = create(:quality_test_case, project: project)
 
         get project_issue_path(project, test_case)
 
-        expect(response).to redirect_to(project_quality_test_case_path(project, test_case))
+        expect(response).to redirect_to(project_work_item_path(project, test_case.iid))
+      end
+
+      it 'does not redirect a JSON request to test cases show' do
+        test_case = create(:quality_test_case, project: project)
+
+        get project_issue_path(project, test_case, format: :json)
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+
+      context 'when work_item_test_case_migration is disabled' do
+        before do
+          stub_feature_flags(work_item_test_case_migration: false)
+        end
+
+        it 'redirects to test cases show' do
+          test_case = create(:quality_test_case, project: project)
+
+          get project_issue_path(project, test_case)
+
+          expect(response).to redirect_to(project_quality_test_case_path(project, test_case))
+        end
       end
     end
 

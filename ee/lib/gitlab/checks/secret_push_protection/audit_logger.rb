@@ -14,7 +14,11 @@ module Gitlab
         AUDIT_EVENT_SPP_RULESET_ERROR = 'spp_ruleset_error'
         AUDIT_EVENT_SPP_INVALID_INPUT = 'spp_invalid_input'
         AUDIT_EVENT_SPP_GENERIC_SCAN_ERROR = 'spp_generic_scan_error'
+        AUDIT_EVENT_SPP_PUSH_BLOCKED = 'spp_push_blocked'
         AUDIT_EVENT_PROJECT_SECURITY_EXCLUSION_APPLIED = 'project_security_exclusion_applied'
+
+        # Restricts the audit event payload when a push leaks a large number of secrets
+        MAX_AUDITED_BLOCKED_PUSH_FINDINGS = 100
 
         # Internal event names
         INTERNAL_EVENT_SKIP_SECRET_PUSH_PROTECTION = 'skip_secret_push_protection'
@@ -37,9 +41,25 @@ module Gitlab
 
         def log_skip_secret_push_protection(skip_method)
           branch_name = changes_access.single_change_accesses.first.branch_name
-          message = "#{_('Secret push protection skipped via')} #{skip_method} on branch #{branch_name}"
+          message = format(
+            _('Secret push protection skipped via %{skip_method} on branch %{branch_name}'),
+            skip_method: skip_method, branch_name: branch_name
+          )
 
           log_audit_event(name: AUDIT_EVENT_SKIP_SECRET_PUSH_PROTECTION, message: message)
+        end
+
+        def log_spp_push_blocked(findings)
+          log_audit_event(
+            name: AUDIT_EVENT_SPP_PUSH_BLOCKED,
+            message: _('Secret push protection blocked the push.'),
+            target_details: nil, # Push is rejected, so the ref never moves and a comparison URL would not resolve
+            additional_details: {
+              refs: changes_access.changes.pluck(:ref).uniq, # rubocop:disable CodeReuse/ActiveRecord -- it's an array, not AR model
+              findings: findings.first(MAX_AUDITED_BLOCKED_PUSH_FINDINGS),
+              findings_truncated: findings.size > MAX_AUDITED_BLOCKED_PUSH_FINDINGS
+            }
+          )
         end
 
         def log_spp_too_many_changed_paths(changed_paths_count, changed_paths_threshold)
@@ -106,9 +126,11 @@ module Gitlab
         def log_applied_exclusions_audit_events(applied_exclusions)
           return unless should_log_audit_events?
 
-          applied_exclusions.each do |exclusion|
-            project_security_exclusion = get_project_security_exclusion_from_sds_exclusion(exclusion)
-            log_exclusion_audit_event(project_security_exclusion) unless project_security_exclusion.nil?
+          # `applied_exclusions` can contain only a single kind of objects
+          if applied_exclusions.any?(::Security::ProjectSecurityExclusion)
+            log_exclusions(applied_exclusions)
+          else
+            log_sds_exclusions(applied_exclusions)
           end
         end
 
@@ -258,7 +280,27 @@ module Gitlab
           project.licensed_feature_available?(:audit_events)
         end
 
-        def log_audit_event(name:, message:, target: project, target_details: generate_target_details)
+        def log_exclusions(exclusions)
+          exclusions.each { |exclusion| log_exclusion_audit_event(exclusion) }
+        end
+
+        def log_sds_exclusions(exclusions)
+          exclusions_by_value = sds_exclusions_by_value(exclusions)
+
+          exclusions.each do |exclusion|
+            project_security_exclusion = exclusions_by_value[exclusion.value]
+
+            log_exclusion_audit_event(project_security_exclusion) unless project_security_exclusion.nil?
+          end
+        end
+
+        def log_audit_event(
+          name:,
+          message:,
+          target: project,
+          target_details: generate_target_details,
+          additional_details: {}
+        )
           return unless should_log_audit_events?
 
           ::Gitlab::Audit::Auditor.audit(
@@ -267,7 +309,8 @@ module Gitlab
             target: target,
             scope: project,
             message: message,
-            target_details: target_details
+            target_details: target_details,
+            additional_details: additional_details
           )
         end
 
@@ -284,10 +327,13 @@ module Gitlab
           )
         end
 
-        def get_project_security_exclusion_from_sds_exclusion(exclusion)
-          return exclusion if exclusion.is_a?(::Security::ProjectSecurityExclusion)
+        # One query for the whole batch, instead of one per applied exclusion.
+        def sds_exclusions_by_value(applied_exclusions)
+          values = applied_exclusions.map(&:value)
 
-          project.security_exclusions.where(value: exclusion.value).first # rubocop:disable CodeReuse/ActiveRecord -- Need to be able to link GRPC::Exclusion to ProjectSecurityExclusion
+          return {} if values.empty?
+
+          project.security_exclusions.where(value: values).group_by(&:value).transform_values(&:first) # rubocop:disable CodeReuse/ActiveRecord -- Need to be able to link GRPC::Exclusion to ProjectSecurityExclusion
         end
       end
     end

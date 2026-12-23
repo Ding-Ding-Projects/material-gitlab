@@ -388,7 +388,7 @@ assets standalone (see [step 4](#4-build-from-source-on-windows) on Windows, or
 `yarn install && yarn webpack-prod` on Linux, neither of which needs the Rails stack) and layer the
 resulting `public/assets` plus the changed `app/views` onto the official `gitlab/gitlab-ce` image at
 a matching version. Nobody has built or tested this route. The base image and tree versions must be
-kept pinned in step — the tree is `19.3.0-pre` while the most recently published upstream package was
+kept pinned in step — the tree is `19.8.0-pre` while the most recently published upstream package was
 `19.3.1-ce.0` at the time this was checked — and anything the Rails side serves outside compiled
 assets has to be layered too, which is a place this fork can silently drift from its base. The
 Omnibus package above is the complete, verified route; this is recorded only so the option is scoped
@@ -840,7 +840,7 @@ separate and reproducible with the command above rather than folded into the who
 
 The overlay is pinned to the official upstream GitLab repository at
 `https://gitlab.com/gitlab-org/gitlab.git`, commit
-`9479feaa8d186fa47fc98321d9721b8f87199b26`.
+`80118b183c58e51e37c89e7359a1054da70ff9b3`.
 
 ```bash
 node scripts/verify-upstream-overlay.mjs

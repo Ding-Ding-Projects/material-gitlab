@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe ::Ai::ActiveContext::Code::EnabledNamespace, feature_category: :global_search do
+RSpec.describe ::Ai::ActiveContext::Code::EnabledNamespace, feature_category: :semantic_code_search do
   include LooseForeignKeysHelper
 
   let_it_be(:namespace) { create(:group) }

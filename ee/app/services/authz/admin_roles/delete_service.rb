@@ -21,7 +21,7 @@ module Authz
       private
 
       def allowed?
-        can?(current_user, :delete_admin_role, role)
+        Ability.allowed?(current_user, :delete_admin_role, role)
       end
 
       def event_name

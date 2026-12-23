@@ -40,7 +40,7 @@ RSpec.describe BulkImports::Projects::Pipelines::ReferencesPipeline, feature_cat
   subject(:pipeline) { described_class.new(context) }
 
   before do
-    allow(subject).to receive(:set_source_objects_counter)
+    allow(pipeline).to receive(:set_source_objects_counter)
   end
 
   describe '#run' do
@@ -57,7 +57,7 @@ RSpec.describe BulkImports::Projects::Pipelines::ReferencesPipeline, feature_cat
       expect(BulkImports::TransformReferencesWorker).to receive(:perform_in)
         .with(delay * 4, [merge_request_note.id], 'Note', tracker.id)
 
-      subject.run
+      pipeline.run
     end
 
     it 'does not enqueue objects that do not belong to the project' do
@@ -73,7 +73,7 @@ RSpec.describe BulkImports::Projects::Pipelines::ReferencesPipeline, feature_cat
       expect(BulkImports::TransformReferencesWorker).not_to receive(:perform_in)
         .with(anything, [random_mr_note.id], 'Note', tracker.id)
 
-      subject.run
+      pipeline.run
     end
   end
 end

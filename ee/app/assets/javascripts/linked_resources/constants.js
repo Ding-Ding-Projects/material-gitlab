@@ -1,4 +1,4 @@
-import { s__ } from '~/locale';
+import { __, s__ } from '~/locale';
 
 export const resourceLinksI18n = Object.freeze({
   headerText: s__('LinkedResources|Resources'),
@@ -23,7 +23,7 @@ export const resourceLinksI18n = Object.freeze({
 export const resourceLinksFormI18n = Object.freeze({
   linkTextLabel: s__('LinkedResources|Text (Optional)'),
   linkValueLabel: s__('LinkedResources|Link'),
-  submitButtonText: s__('LinkedResources|Add'),
+  submitButtonText: __('Add'),
   cancelButtonText: s__('LinkedResources|Cancel'),
 });
 

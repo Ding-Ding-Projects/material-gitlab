@@ -26,8 +26,8 @@ RSpec.describe SecretsManagement::GroupApiJwt, feature_category: :secrets_manage
     end
 
     it 'keeps the user claims needed for policy resolution' do
-      expect(payload[:groups]).to be_an(Array)
       expect(payload[:role_id]).to be_present
+      expect(payload).not_to have_key(:groups)
     end
 
     it 'honors a custom ttl' do

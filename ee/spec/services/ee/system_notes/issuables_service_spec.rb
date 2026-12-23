@@ -13,52 +13,8 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
 
   let(:service) { described_class.new(noteable: noteable, container: project, author: author) }
 
-  describe '#duo_mention_started' do
-    let_it_be(:workflow) { create(:duo_workflows_workflow, project: project, user: author) }
-    let(:note) { create(:note, noteable: noteable, project: project) }
-
-    subject(:duo_mention_started) do
-      described_class
-        .new(noteable: noteable, container: project, author: author)
-        .duo_mention_started(workflow, note.discussion)
-    end
-
-    shared_examples 'a duo mention started note' do
-      it 'creates a system reply in the discussion with the session link', :aggregate_failures do
-        expect(duo_mention_started.note).to include("session #{workflow.id}")
-        expect(duo_mention_started.discussion_id).to eq(note.discussion_id)
-        expect(duo_mention_started).to be_system
-      end
-
-      it 'sets the system_note_metadata action to duo_mention_started' do
-        expect(duo_mention_started.system_note_metadata.action).to eq('duo_mention_started')
-      end
-
-      it 'builds a NoteDuoMetadata record linking the note to the workflow', :aggregate_failures do
-        expect(duo_mention_started.duo_metadata.workflow_id).to eq(workflow.id)
-        expect(duo_mention_started.duo_metadata.namespace_id).to eq(project.namespace_id)
-      end
-    end
-
-    context 'when the noteable is an issue' do
-      it_behaves_like 'a duo mention started note'
-    end
-
-    context 'when the noteable is a merge request' do
-      let_it_be(:noteable) { create(:merge_request, source_project: project, target_project: project) }
-
-      it_behaves_like 'a duo mention started note'
-    end
-
-    context 'when the noteable is a work item' do
-      let_it_be(:noteable) { create(:work_item, project: project) }
-
-      it_behaves_like 'a duo mention started note'
-    end
-  end
-
   describe '#change_health_status_note' do
-    subject { service.change_health_status_note(noteable.health_status_before_last_save) }
+    subject(:system_note) { service.change_health_status_note(noteable.health_status_before_last_save) }
 
     context 'when health_status changed' do
       before do
@@ -70,7 +26,7 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
       end
 
       it 'sets the note text' do
-        expect(subject.note).to eq "changed health status to **at risk**"
+        expect(system_note.note).to eq "changed health status to **at risk**"
       end
     end
 
@@ -84,7 +40,7 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
       end
 
       it 'sets the note text' do
-        expect(subject.note).to eq 'removed health status **on track**'
+        expect(system_note.note).to eq 'removed health status **on track**'
       end
     end
 
@@ -93,7 +49,7 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
         expect(Gitlab::UsageDataCounters::IssueActivityUniqueCounter).to receive(:track_issue_health_status_changed_action)
                                                                            .with(author: author, project: project)
 
-        subject
+        system_note
       end
 
       it_behaves_like 'internal event tracking' do
@@ -109,7 +65,7 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
     let(:previous_value) { 2 }
     let(:value) { 5 }
 
-    subject { service.change_custom_field_number_type_note(custom_field, previous_value: previous_value, value: value) }
+    subject(:system_note) { service.change_custom_field_number_type_note(custom_field, previous_value: previous_value, value: value) }
 
     it_behaves_like 'a system note', skip_persistence_check: true do
       let(:action) { "custom_field" }
@@ -121,7 +77,7 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
 
       it 'sets the note text' do
         note_text = "<p>changed #{custom_field.name} to <code class=\"idiff\">5</code></p>"
-        expect(subject.note).to eq note_text
+        expect(system_note.note).to eq note_text
       end
     end
 
@@ -131,7 +87,7 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
 
       it 'sets the note text' do
         note_text = "<p>removed #{custom_field.name}: <code class=\"idiff\">2</code></p>"
-        expect(subject.note).to eq note_text
+        expect(system_note.note).to eq note_text
       end
     end
 
@@ -142,7 +98,7 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
 
         it 'strips unnecessary zeros' do
           note_text = "<p>changed #{custom_field.name} to <code class=\"idiff\">5</code></p>"
-          expect(subject.note).to eq note_text
+          expect(system_note.note).to eq note_text
         end
       end
 
@@ -152,7 +108,7 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
 
         it 'strips unnecessary zeros' do
           note_text = "<p>changed #{custom_field.name} to <code class=\"idiff\">5.5</code></p>"
-          expect(subject.note).to eq note_text
+          expect(system_note.note).to eq note_text
         end
       end
     end
@@ -163,7 +119,7 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
     let(:previous_value) { "previous text" }
     let(:value) { "new text" }
 
-    subject { service.change_custom_field_text_type_note(custom_field, previous_value: previous_value, value: value) }
+    subject(:system_note) { service.change_custom_field_text_type_note(custom_field, previous_value: previous_value, value: value) }
 
     it_behaves_like 'a system note', skip_persistence_check: true do
       let(:action) { "custom_field" }
@@ -175,7 +131,7 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
 
       it 'sets the note text' do
         note_text = "<p>changed #{custom_field.name} to <code class=\"idiff\">#{value}</code></p>"
-        expect(subject.note).to eq note_text
+        expect(system_note.note).to eq note_text
       end
     end
 
@@ -185,7 +141,7 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
 
       it 'sets the note text' do
         note_text = "<p>removed #{custom_field.name}: <code class=\"idiff\">#{previous_value}</code></p>"
-        expect(subject.note).to eq note_text
+        expect(system_note.note).to eq note_text
       end
     end
 
@@ -195,7 +151,7 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
 
       it 'strips the unnecessary spaces' do
         note_text = "<p>changed #{custom_field.name} to <code class=\"idiff\">text</code></p>"
-        expect(subject.note).to eq note_text
+        expect(system_note.note).to eq note_text
       end
     end
 
@@ -205,7 +161,7 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
 
       it 'escape the html characters' do
         note_text = "<p>changed #{custom_field.name} to <code class=\"idiff\">&lt;b&gt;text&lt;/b&gt;</code></p>"
-        expect(subject.note).to eq note_text
+        expect(system_note.note).to eq note_text
       end
     end
   end
@@ -215,7 +171,7 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
     let(:previous_options) { [] }
     let(:new_options) { ["red"] }
 
-    subject { service.change_custom_field_select_type_note(custom_field, previous_options: previous_options, new_options: new_options) }
+    subject(:system_note) { service.change_custom_field_select_type_note(custom_field, previous_options: previous_options, new_options: new_options) }
 
     it_behaves_like 'a system note', skip_persistence_check: true do
       let(:action) { "custom_field" }
@@ -227,7 +183,7 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
 
       it 'sets the note text' do
         note_text = "<p>changed #{custom_field.name} to <code class=\"idiff\">red</code></p>"
-        expect(subject.note).to eq note_text
+        expect(system_note.note).to eq note_text
       end
     end
 
@@ -237,7 +193,7 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
 
       it 'sets the note text' do
         note_text = "<p>changed #{custom_field.name} to <code class=\"idiff\">red, black</code></p>"
-        expect(subject.note).to eq note_text
+        expect(system_note.note).to eq note_text
       end
     end
 
@@ -247,7 +203,7 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
 
       it 'sets the note text' do
         note_text = "<p>removed #{custom_field.name}: <code class=\"idiff\">red</code></p>"
-        expect(subject.note).to eq note_text
+        expect(system_note.note).to eq note_text
       end
     end
 
@@ -257,7 +213,7 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
 
       it 'sets the note text' do
         note_text = "<p>removed #{custom_field.name}: <code class=\"idiff\">red, black</code></p>"
-        expect(subject.note).to eq note_text
+        expect(system_note.note).to eq note_text
       end
     end
   end
@@ -267,7 +223,7 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
     let(:previous_value) { generate(:sequential_date) }
     let(:value) { generate(:sequential_date) }
 
-    subject { service.change_custom_field_date_type_note(custom_field, previous_value: previous_value, value: value) }
+    subject(:system_note) { service.change_custom_field_date_type_note(custom_field, previous_value: previous_value, value: value) }
 
     it_behaves_like 'a system note', skip_persistence_check: true do
       let(:action) { "custom_field" }
@@ -276,7 +232,7 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
     context "when the value is changed" do
       it 'sets the note text' do
         note_text = "<p>changed #{custom_field.name} to <code class=\"idiff\">#{value.to_fs(:long)}</code></p>"
-        expect(subject.note).to eq note_text
+        expect(system_note.note).to eq note_text
       end
     end
 
@@ -285,7 +241,7 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
 
       it 'sets the note text' do
         note_text = "<p>changed #{custom_field.name} to <code class=\"idiff\">#{value.to_fs(:long)}</code></p>"
-        expect(subject.note).to eq note_text
+        expect(system_note.note).to eq note_text
       end
     end
 
@@ -294,8 +250,36 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
 
       it 'sets the note text' do
         note_text = "<p>removed #{custom_field.name}: <code class=\"idiff\">#{previous_value.to_fs(:long)}</code></p>"
-        expect(subject.note).to eq note_text
+        expect(system_note.note).to eq note_text
       end
+    end
+  end
+
+  describe '#change_workplan_note' do
+    using RSpec::Parameterized::TableSyntax
+
+    let_it_be(:noteable) { create(:work_item, project: project) }
+
+    subject(:system_note) { service.change_workplan_note(change) }
+
+    where(:change, :text) do
+      :added   | 'added a workplan'
+      :updated | 'updated the workplan'
+      :removed | 'removed the workplan'
+    end
+
+    with_them do
+      it_behaves_like 'a system note' do
+        let(:action) { 'workplan' }
+      end
+
+      it 'sets the note text' do
+        expect(system_note.note).to eq text
+      end
+    end
+
+    it 'raises for an unknown change' do
+      expect { service.change_workplan_note(:archived) }.to raise_error(KeyError)
     end
   end
 
@@ -303,14 +287,14 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
     let_it_be_with_reload(:noteable) { create(:work_item, :objective, project: project) }
     let_it_be_with_reload(:progress) { create(:progress, work_item: noteable) }
 
-    subject { service.change_progress_note }
+    subject(:system_note) { service.change_progress_note }
 
     it_behaves_like 'a system note' do
       let(:action) { 'progress' }
     end
 
     it 'sets the progress text' do
-      expect(subject.note).to eq "changed progress to **#{progress&.progress}%**"
+      expect(system_note.note).to eq "changed progress to **#{progress&.progress}%**"
     end
   end
 
@@ -318,7 +302,7 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
     let_it_be(:noteable, freeze: false) { create(:work_item, :objective, project: project) }
     let_it_be(:progress, freeze: false) { create(:progress, work_item: noteable) }
 
-    subject { service.change_checkin_reminder_note }
+    subject(:system_note) { service.change_checkin_reminder_note }
 
     context 'with a weekly frequency' do
       before do
@@ -330,7 +314,7 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
       end
 
       it 'sets the checkin reminder note' do
-        expect(subject.note).to eq "set a **#{progress&.reminder_frequency&.humanize(capitalize: false)}** checkin reminder"
+        expect(system_note.note).to eq "set a **#{progress&.reminder_frequency&.humanize(capitalize: false)}** checkin reminder"
       end
     end
 
@@ -338,7 +322,7 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
       it 'sets the checkin reminder note' do
         progress.reminder_frequency = :never
 
-        expect(subject.note).to eq "removed the checkin reminder"
+        expect(system_note.note).to eq "removed the checkin reminder"
       end
     end
   end
@@ -346,14 +330,14 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
   describe '#publish_issue_to_status_page' do
     let_it_be_with_reload(:noteable) { create(:issue, project: project) }
 
-    subject { service.publish_issue_to_status_page }
+    subject(:system_note) { service.publish_issue_to_status_page }
 
     it_behaves_like 'a system note' do
       let(:action) { 'published' }
     end
 
     it 'sets the note text' do
-      expect(subject.note).to eq 'published this issue to the status page'
+      expect(system_note.note).to eq 'published this issue to the status page'
     end
   end
 
@@ -362,7 +346,7 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
 
     let(:new_note) { service.cross_reference(mentioned_in) }
 
-    subject { service.cross_reference(mentioned_in) }
+    subject(:system_note) { service.cross_reference(mentioned_in) }
 
     context 'when noteable is an epic' do
       let(:noteable) { epic }
@@ -375,7 +359,7 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
         expect(::Gitlab::UsageDataCounters::EpicActivityUniqueCounter).to receive(:track_epic_cross_referenced)
           .with(author: author, namespace: group)
 
-        subject
+        system_note
       end
 
       context 'with work item instrumentation tracking' do
@@ -432,7 +416,7 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
       it 'does not tracks epic cross reference event in usage ping' do
         expect(::Gitlab::UsageDataCounters::EpicActivityUniqueCounter).not_to receive(:track_epic_cross_referenced)
 
-        subject
+        system_note
       end
     end
 
@@ -499,6 +483,25 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
         expect(system_note.note).to eq(
           "marked this item as blocking #{issue1.to_reference(project)} and #{issue2.to_reference(project)}"
         )
+      end
+    end
+
+    context 'when blocking a root-group work item from a same-named project namespace' do
+      let_it_be(:colliding_group) { create(:group, :public, path: 'same-path-block') }
+      let_it_be(:colliding_project) { create(:project, :public, group: colliding_group, path: 'same-path-block') }
+      let_it_be_with_reload(:group_work_item) { create(:work_item, :group_level, namespace: colliding_group, iid: 20) }
+      let_it_be(:colliding_issue) { create(:issue, project: colliding_project, iid: 20) }
+      let_it_be_with_reload(:noteable) { create(:work_item, project: colliding_project) }
+
+      let(:service) { described_class.new(noteable: noteable, container: colliding_project, author: author) }
+      let(:noteable_ref) { group_work_item }
+
+      it 'disambiguates the reference and links to the group work item', :aggregate_failures do
+        expect(system_note.note).to eq(
+          "marked this item as blocking /#{colliding_group.full_path}##{group_work_item.iid}"
+        )
+        expect(system_note.note_html).to include(::Gitlab::UrlBuilder.build(group_work_item, only_path: true))
+        expect(system_note.note_html).not_to include(::Gitlab::UrlBuilder.build(colliding_issue, only_path: true))
       end
     end
   end
@@ -639,7 +642,7 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
   end
 
   describe '#change_issue_confidentiality' do
-    subject { service.change_issue_confidentiality }
+    subject(:system_note) { service.change_issue_confidentiality }
 
     # System notes intentionally use the generic word "item" rather than the
     # specific work item type name. This keeps notes stable across type renames
@@ -660,15 +663,38 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
         end
 
         it 'uses the generic "item" wording in the note text' do
-          expect(subject.note).to eq 'made the item confidential'
+          expect(system_note.note).to eq 'made the item confidential'
         end
       end
 
       context 'when made visible' do
         it 'uses the generic "item" wording in the note text' do
-          expect(subject.note).to eq 'made the item visible to everyone'
+          expect(system_note.note).to eq 'made the item visible to everyone'
         end
       end
+    end
+  end
+
+  describe '#move_child_to_new_parent with a converted custom type', :request_store do
+    let_it_be(:story_type) do
+      create(:work_item_custom_type, :converted_from_task, namespace: group, name: 'Story')
+    end
+
+    let(:child) { create(:work_item, project: project, work_item_type: story_type) }
+    let(:new_parent) { create(:work_item, project: project) }
+
+    before do
+      stub_saas_features(namespace_scoped_work_item_types: true)
+    end
+
+    subject(:system_note) { service.move_child_to_new_parent(child, new_parent) }
+
+    it_behaves_like 'a system note' do
+      let(:action) { 'moved' }
+    end
+
+    it 'uses the converted custom type name as the child type' do
+      expect(system_note.note).to eq "moved child Story ##{child.iid} to ##{new_parent.iid}"
     end
   end
 end

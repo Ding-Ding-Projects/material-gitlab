@@ -61,6 +61,6 @@ export default {
       @hover-stat="$emit('hover-stat', $event)"
       @click-avatar="$emit('click-avatar')"
     />
-    <slot></slot>
+    <slot />
   </ul>
 </template>

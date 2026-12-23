@@ -15,7 +15,7 @@ RSpec.describe Projects::LfsPointers::LfsImportService, feature_category: :sourc
 
   let(:updated_revisions) { ['refs/remotes/upstream/dev_branch'] }
 
-  subject { described_class.new(project, user, { updated_revisions: updated_revisions }) }
+  subject(:import_service) { described_class.new(project, user, { updated_revisions: updated_revisions }) }
 
   context 'when lfs is enabled for the project' do
     before do
@@ -27,7 +27,7 @@ RSpec.describe Projects::LfsPointers::LfsImportService, feature_category: :sourc
         .with(project, user, { updated_revisions: updated_revisions })
         .and_call_original
 
-      subject.execute
+      import_service.execute
     end
 
     it 'downloads lfs objects' do
@@ -39,7 +39,7 @@ RSpec.describe Projects::LfsPointers::LfsImportService, feature_category: :sourc
       expect(Projects::LfsPointers::LfsDownloadService).to receive(:new).and_return(service).twice
       expect(service).to receive(:execute).twice
 
-      result = subject.execute
+      result = import_service.execute
 
       expect(result[:status]).to eq :success
     end
@@ -51,7 +51,7 @@ RSpec.describe Projects::LfsPointers::LfsImportService, feature_category: :sourc
         end
         expect(Projects::LfsPointers::LfsDownloadService).not_to receive(:new)
 
-        result = subject.execute
+        result = import_service.execute
 
         expect(result[:status]).to eq :success
       end
@@ -64,7 +64,7 @@ RSpec.describe Projects::LfsPointers::LfsImportService, feature_category: :sourc
           expect(instance).to receive(:each_list_item).and_raise(StandardError, error_message)
         end
 
-        result = subject.execute
+        result = import_service.execute
 
         expect(result[:status]).to eq :error
         expect(result[:message]).to eq error_message
@@ -78,7 +78,7 @@ RSpec.describe Projects::LfsPointers::LfsImportService, feature_category: :sourc
           expect(instance).to receive(:each_list_item).and_raise(GRPC::Core::CallError, error_message)
         end
 
-        result = subject.execute
+        result = import_service.execute
 
         expect(result[:status]).to eq :error
         expect(result[:message]).to eq error_message
@@ -92,7 +92,7 @@ RSpec.describe Projects::LfsPointers::LfsImportService, feature_category: :sourc
       expect(Projects::LfsPointers::LfsObjectDownloadListService).not_to receive(:new)
       expect(Projects::LfsPointers::LfsDownloadService).not_to receive(:new)
 
-      result = subject.execute
+      result = import_service.execute
 
       expect(result[:status]).to eq :success
     end

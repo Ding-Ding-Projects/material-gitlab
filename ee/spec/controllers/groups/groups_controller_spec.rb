@@ -63,7 +63,7 @@ RSpec.describe GroupsController, feature_category: :groups_and_projects do
       end
 
       describe 'PUT #update' do
-        context 'no license' do
+        context 'without license' do
           it 'does not update the file_template_project_id successfully' do
             project = create(:project, group: group)
 
@@ -71,10 +71,10 @@ RSpec.describe GroupsController, feature_category: :groups_and_projects do
 
             expect do
               post :update, params: { id: group.to_param, group: { file_template_project_id: project.id } }
-            end.not_to change { group.reload.file_template_project_id }
+            end.not_to change { group.reload.namespace_template_setting&.file_template_project_id }
           end
 
-          context 'available through usage ping features' do
+          context 'when available through usage ping features' do
             before do
               allow(License).to receive(:current).and_return(nil)
               stub_usage_ping_features(true)
@@ -85,7 +85,7 @@ RSpec.describe GroupsController, feature_category: :groups_and_projects do
 
               expect do
                 post :update, params: { id: group.to_param, group: { file_template_project_id: project.id } }
-              end.to change { group.reload.file_template_project_id }.to(project.id)
+              end.to change { group.reload.namespace_template_setting&.file_template_project_id }.to(project.id)
             end
           end
         end
@@ -98,7 +98,7 @@ RSpec.describe GroupsController, feature_category: :groups_and_projects do
 
             expect do
               post :update, params: { id: group.to_param, group: { file_template_project_id: project.id } }
-            end.to change { group.reload.file_template_project_id }.to(project.id)
+            end.to change { group.reload.namespace_template_setting&.file_template_project_id }.to(project.id)
           end
 
           context 'with insights feature' do
@@ -153,7 +153,7 @@ RSpec.describe GroupsController, feature_category: :groups_and_projects do
 
     context 'with active SAML session' do
       before do
-        Gitlab::Session.with_session(@request.session) do
+        Gitlab::Session.with_session(request.session) do
           Gitlab::Auth::GroupSaml::SsoEnforcer.new(saml_provider).update_session
         end
       end

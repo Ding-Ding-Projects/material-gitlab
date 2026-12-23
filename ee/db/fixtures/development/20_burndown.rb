@@ -7,7 +7,7 @@ require 'active_support/testing/time_helpers'
 class Gitlab::Seeder::Burndown
   include ActiveSupport::Testing::TimeHelpers
 
-  def initialize(project, perf: false)
+  def initialize(project)
     @project = project
   end
 

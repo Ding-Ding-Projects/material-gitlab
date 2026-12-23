@@ -3,7 +3,7 @@ title: Non default branch tracking (beta)
 tier: [ Ultimate ]
 offering: [ gitlab_com, self_managed, gitlab_dedicated ]
 stage: security_risk_management
-documentation_link: "../../../user/application_security/vulnerability_report/"
+documentation_link: "../../../user/application_security/vulnerability_report/#tracking-vulnerabilities-across-contexts"
 work_item: https://gitlab.com/groups/gitlab-org/-/work_items/3430
 categories: [ Vulnerability Management ]
 level: primary
@@ -15,7 +15,7 @@ results, target a small number of long-lived release branches, such as branches 
 environments (`project-qa`, `project-prod`) or deployment platforms (`project-iOS`,
 `project-android`).
 
-This beta includes the following capabilities:
+This release includes the following capabilities:
 
 - Add tracked branches on the security configuration page, up to twice the number of projects in the namespace.
 - Filter by branch on the vulnerability report.

@@ -6,15 +6,15 @@ RSpec.describe 'projects/merge_requests/edit.html.haml', feature_category: :code
   include Devise::Test::ControllerHelpers
   include ProjectForksHelper
 
-  let(:user) { create(:user) }
-  let(:project) { create(:project, :repository) }
-  let(:forked_project) { fork_project(project, user, repository: true) }
-  let(:unlink_project) { Projects::UnlinkForkService.new(forked_project, user) }
-  let(:milestone) { create(:milestone, project: project) }
+  # rubocop:disable RSpec/FactoryBot/AvoidCreate -- view specs need persisted records, a real repository and a fork relationship
+  let_it_be_with_reload(:user) { create(:user) }
+  let_it_be_with_reload(:project) { create(:project, :repository, developers: user) }
+  let_it_be_with_reload(:milestone) { create(:milestone, project: project) }
+  # rubocop:enable RSpec/FactoryBot/AvoidCreate
+  let_it_be_with_reload(:forked_project) { fork_project(project, user, repository: true) }
 
-  let(:closed_merge_request) do
-    project.add_developer(user)
-
+  # rubocop:disable RSpec/FactoryBot/AvoidCreate -- view specs need persisted records, a real repository and a fork relationship
+  let_it_be_with_reload(:closed_merge_request) do
     create(:closed_merge_request,
       source_project: forked_project,
       target_project: project,
@@ -23,6 +23,9 @@ RSpec.describe 'projects/merge_requests/edit.html.haml', feature_category: :code
       reviewers: [user],
       milestone: milestone)
   end
+  # rubocop:enable RSpec/FactoryBot/AvoidCreate
+
+  let(:unlink_project) { Projects::UnlinkForkService.new(forked_project, user) }
 
   before do
     assign(:project, project)
@@ -30,9 +33,7 @@ RSpec.describe 'projects/merge_requests/edit.html.haml', feature_category: :code
     assign(:merge_request, closed_merge_request)
     assign(:mr_presenter, closed_merge_request.present(current_user: user))
 
-    allow(view).to receive(:can?).and_return(true)
-    allow(view).to receive(:current_user)
-      .and_return(User.find(closed_merge_request.author_id))
+    allow(view).to receive_messages(can?: true, current_user: User.find(closed_merge_request.author_id))
   end
 
   shared_examples 'merge request shows editable fields' do
@@ -40,10 +41,17 @@ RSpec.describe 'projects/merge_requests/edit.html.haml', feature_category: :code
       render
 
       expect(rendered).to have_field('merge_request[title]')
-      expect(rendered).to have_selector('input[name="merge_request[description]"]', visible: :hidden)
-      expect(rendered).to have_selector('.js-milestone-dropdown-root')
-      expect(rendered).to have_selector('#merge_request_target_branch', visible: :hidden)
+      expect(rendered).to have_field('merge_request[description]', type: 'hidden', visible: :hidden)
+      expect(rendered).to have_css('.js-milestone-dropdown-root')
+      expect(rendered).to have_css('#merge_request_target_branch', visible: :hidden)
     end
+  end
+
+  it 'shows the page heading with the merge request reference' do
+    render
+
+    heading = format(_('Edit merge request %{reference}'), reference: closed_merge_request.to_reference)
+    expect(rendered).to have_css('h1', text: heading)
   end
 
   context 'when a merge request without fork' do
@@ -55,8 +63,8 @@ RSpec.describe 'projects/merge_requests/edit.html.haml', feature_category: :code
 
       render
 
-      expect(rendered).not_to have_selector('#merge_request_target_branch', visible: :hidden)
-      expect(rendered).to have_selector('.js-issuable-form-label-selector')
+      expect(rendered).to have_no_css('#merge_request_target_branch', visible: :hidden)
+      expect(rendered).to have_css('.js-issuable-form-label-selector')
     end
   end
 
@@ -66,8 +74,33 @@ RSpec.describe 'projects/merge_requests/edit.html.haml', feature_category: :code
     it "shows editable fields" do
       render
 
-      expect(rendered).to have_selector('#merge_request_target_branch', visible: :hidden)
-      expect(rendered).to have_selector('.js-issuable-form-label-selector')
+      expect(rendered).to have_css('#merge_request_target_branch', visible: :hidden)
+      expect(rendered).to have_css('.js-issuable-form-label-selector')
+    end
+
+    it 'shows the merge schedule input' do
+      render
+
+      expect(rendered).to have_css('.js-merge-request-schedule-input')
+    end
+  end
+
+  context 'when the merge request is merged' do
+    # rubocop:disable RSpec/FactoryBot/AvoidCreate -- the merged merge request must be persisted
+    let_it_be(:merged_merge_request) do
+      create(:merge_request, :merged, source_project: project, target_project: project, author: user)
+    end
+    # rubocop:enable RSpec/FactoryBot/AvoidCreate
+
+    before do
+      assign(:merge_request, merged_merge_request)
+      assign(:mr_presenter, merged_merge_request.present(current_user: user))
+    end
+
+    it 'does not show the merge schedule input' do
+      render
+
+      expect(rendered).to have_no_css('.js-merge-request-schedule-input')
     end
   end
 end

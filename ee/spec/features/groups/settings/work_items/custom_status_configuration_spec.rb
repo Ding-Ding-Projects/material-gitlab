@@ -18,7 +18,7 @@ RSpec.describe 'Groups > Settings > Work Items', :js, feature_category: :team_pl
       sign_in(user)
       visit settings_path
 
-      expect(page).to have_content('404: Page not found')
+      expect(page).to have_text('404: Page not found')
     end
   end
 
@@ -36,7 +36,7 @@ RSpec.describe 'Groups > Settings > Work Items', :js, feature_category: :team_pl
         find_field('Description')
         fill_in 'Description', with: description
         click_button('Save')
-        expect(page).to have_content description
+        expect(page).to have_text description
       end
 
       it 'can add statuses' do
@@ -100,7 +100,7 @@ RSpec.describe 'Groups > Settings > Work Items', :js, feature_category: :team_pl
 
         within_testid('lifecycle-detail') do
           expect(page).to have_text('Delete me')
-          expect(page).not_to have_text('Edit me')
+          expect(page).to have_no_text('Edit me')
         end
 
         click_button('Edit statuses')
@@ -112,8 +112,8 @@ RSpec.describe 'Groups > Settings > Work Items', :js, feature_category: :team_pl
         click_button('Close', match: :first)
 
         within_testid('lifecycle-detail') do
-          expect(page).not_to have_text('Edit me')
-          expect(page).not_to have_text('Delete me')
+          expect(page).to have_no_text('Edit me')
+          expect(page).to have_no_text('Delete me')
         end
       end
     end
@@ -151,7 +151,7 @@ RSpec.describe 'Groups > Settings > Work Items', :js, feature_category: :team_pl
     end
 
     it 'does not show Edit status button for default statuses' do
-      expect(page).not_to have_button('Edit statuses')
+      expect(page).to have_no_button('Edit statuses')
     end
   end
 end

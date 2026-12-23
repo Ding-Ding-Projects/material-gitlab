@@ -139,7 +139,7 @@ export const AGE_INTERVALS = [
   { value: AGE_DAY, text: s__('ApprovalRule|day(s)') },
   { value: 'week', text: s__('ApprovalRule|week(s)') },
   { value: 'month', text: s__('ApprovalRule|month(s)') },
-  { value: 'year', text: s__('ApprovalRule||year(s)') },
+  { value: 'year', text: s__('ApprovalRule|year(s)') },
 ];
 
 export const VULNERABILITY_AGE_ALLOWED_KEYS = ['value', 'interval', 'operator'];

@@ -10,6 +10,7 @@ import {
 } from 'jest/blob/components/mock_data';
 import GetBlobContent from 'shared_queries/snippet/snippet_blob_content.query.graphql';
 import BlobContent from '~/blob/components/blob_content.vue';
+import BlobContentError from '~/blob/components/blob_content_error.vue';
 import BlobHeader from '~/blob/components/blob_header.vue';
 import {
   BLOB_RENDER_EVENT_LOAD,
@@ -18,8 +19,10 @@ import {
 } from '~/blob/components/constants';
 import SnippetBlobView from '~/snippets/components/snippet_blob_view.vue';
 import { VISIBILITY_LEVEL_PUBLIC_STRING } from '~/visibility_level/constants';
-import { RichViewer, SimpleViewer } from '~/vue_shared/components/blob_viewers';
+import { RichViewer, SimpleViewer } from '~/blob/components/blob_viewers';
 import createMockApollo from 'helpers/mock_apollo_helper';
+import setWindowLocation from 'helpers/set_window_location_helper';
+import { TEST_HOST } from 'helpers/test_constants';
 import waitForPromises from 'helpers/wait_for_promises';
 
 describe('Blob Embeddable', () => {
@@ -100,6 +103,7 @@ describe('Blob Embeddable', () => {
 
   const findBlobHeader = () => wrapper.findComponent(BlobHeader);
   const findBlobContent = () => wrapper.findComponent(BlobContent);
+  const findBlobContentError = () => wrapper.findComponent(BlobContentError);
   const findSimpleViewer = () => wrapper.findComponent(SimpleViewer);
   const findRichViewer = () => wrapper.findComponent(RichViewer);
 
@@ -209,6 +213,29 @@ describe('Blob Embeddable', () => {
       );
     });
 
+    describe.each`
+      url
+      ${'/snippets/1?viewer=simple'}
+      ${'/snippets/1?viewer=simple&path=foo%2Fbar%2Fdummy.md'}
+      ${'/snippets/1?expanded=true&viewer=simple'}
+      ${'/snippets/1?expanded=true&viewer=simple&path=another.md'}
+    `('URL with viewer=simple without expanding this file at $url', ({ url }) => {
+      beforeEach(async () => {
+        setWindowLocation(url);
+        createComponent({ data: {} });
+        await waitForPromises();
+      });
+
+      afterEach(() => {
+        setWindowLocation(TEST_HOST);
+      });
+
+      it('requests and renders content in the rich viewer', () => {
+        expect(findRichViewer().exists()).toBe(true);
+        expect(requestHandlers).toHaveBeenCalledWith(expect.objectContaining({ rich: true }));
+      });
+    });
+
     describe('URLS with hash', () => {
       afterEach(() => {
         window.location.hash = '';
@@ -288,6 +315,83 @@ describe('Blob Embeddable', () => {
 
   describe('functionality', () => {
     describe('render error', () => {
+      afterEach(() => {
+        setWindowLocation(TEST_HOST);
+      });
+
+      describe.each`
+        description                               | url                                                                    | renderError    | size
+        ${'a collapsed blob without expanded'}    | ${'/snippets/1'}                                                       | ${'collapsed'} | ${1999999}
+        ${'a collapsed blob without path'}        | ${'/snippets/1?expanded=true&viewer=simple'}                           | ${'collapsed'} | ${1999999}
+        ${'a collapsed blob with another path'}   | ${'/snippets/1?expanded=true&viewer=simple&path=another.md'}           | ${'collapsed'} | ${1999999}
+        ${'a too_large blob with expanded=true'}  | ${'/snippets/1?expanded=true&viewer=simple&path=foo%2Fbar%2Fdummy.md'} | ${'too_large'} | ${1999999}
+        ${'a collapsed blob at the size limit'}   | ${'/snippets/1?expanded=true&viewer=simple&path=foo%2Fbar%2Fdummy.md'} | ${'collapsed'} | ${2000000}
+        ${'a collapsed blob over the size limit'} | ${'/snippets/1?expanded=true&viewer=simple&path=foo%2Fbar%2Fdummy.md'} | ${'collapsed'} | ${2000001}
+      `('$description', ({ url, renderError, size }) => {
+        beforeEach(async () => {
+          setWindowLocation(url);
+          createComponent({
+            data: {},
+            blob: {
+              ...BlobMock,
+              size,
+              richViewer: null,
+              simpleViewer: { ...SimpleViewerMock, renderError },
+            },
+          });
+          await waitForPromises();
+        });
+
+        it('keeps the error without requesting content', () => {
+          expect(requestHandlers).not.toHaveBeenCalled();
+          expect(findBlobHeader().props('hasRenderError')).toBe(true);
+          expect(findBlobContentError().props('viewerError')).toBe(renderError);
+          expect(findSimpleViewer().exists()).toBe(false);
+        });
+      });
+
+      const collapsedRichViewer = { ...RichViewerMock, renderError: 'collapsed' };
+
+      describe.each`
+        url                                                                  | richViewer             | rich     | contentMock                                              | expectedContent
+        ${'/snippets/1?expanded=true&viewer=simple&path=foo.js'}             | ${null}                | ${false} | ${SimpleSnippetContentMock}                              | ${'Plain'}
+        ${'/snippets/1?expanded=true&path=foo.md'}                           | ${collapsedRichViewer} | ${true}  | ${RichSnippetContentMock}                                | ${'<h1>Rich</h1>'}
+        ${'/snippets/1?expanded=true&viewer=simple&path=foo.js'}             | ${collapsedRichViewer} | ${false} | ${SimpleSnippetContentMock}                              | ${'Plain'}
+        ${'/snippets/1?expanded=true&viewer=simple&path=dir%2Fa%20b%2Bc.md'} | ${collapsedRichViewer} | ${false} | ${{ ...SimpleSnippetContentMock, path: 'dir/a b+c.md' }} | ${'Plain'}
+      `(
+        'an expanded blob at $url with richViewer=$richViewer',
+        ({ url, richViewer, rich, contentMock, expectedContent }) => {
+          beforeEach(async () => {
+            setWindowLocation(url);
+            createComponent({
+              data: {},
+              blob: {
+                ...BlobMock,
+                size: 1999999,
+                path: contentMock.path,
+                richViewer,
+                simpleViewer: { ...SimpleViewerMock, renderError: 'collapsed' },
+              },
+              handler: mockDefaultHandler({ nodes: [contentMock] }),
+            });
+            await waitForPromises();
+          });
+
+          it('requests and renders content in the expected viewer without mutating the blob', () => {
+            const viewer = rich ? findRichViewer() : findSimpleViewer();
+            const viewerType = rich ? 'richViewer' : 'simpleViewer';
+
+            expect(requestHandlers).toHaveBeenCalledTimes(1);
+            expect(requestHandlers).toHaveBeenCalledWith(expect.objectContaining({ rich }));
+            expect(viewer.exists()).toBe(true);
+            expect(viewer.props('content')).toBe(expectedContent);
+            expect(findBlobHeader().props('hasRenderError')).toBe(false);
+            expect(findBlobContentError().exists()).toBe(false);
+            expect(findBlobContent().props('blob')[viewerType].renderError).toBe('collapsed');
+          });
+        },
+      );
+
       it('correctly sets blob on the blob-content-error component', () => {
         createComponent();
         expect(findBlobContent().props('blob')).toEqual(BlobMock);
@@ -319,31 +423,78 @@ describe('Blob Embeddable', () => {
   });
 
   describe('GetBlobContent query', () => {
-    it('passes projectId when snippet has a project', async () => {
-      const handler = mockDefaultHandler();
-      createComponent({ handler });
-      await waitForPromises();
+    let handler;
 
-      expect(handler).toHaveBeenCalledWith(
-        expect.objectContaining({
-          projectId: 'gid://gitlab/Project/7',
-        }),
-      );
+    describe('when the response contains no snippet', () => {
+      beforeEach(async () => {
+        createComponent({
+          handler: jest.fn().mockResolvedValue({
+            data: { snippets: { __typename: 'SnippetConnection', id: '1', nodes: [] } },
+          }),
+        });
+        await waitForPromises();
+      });
+
+      it('renders empty content', () => {
+        expect(findBlobContent().props('content')).toBe('');
+      });
     });
 
-    it('does not pass projectId when snippet has no project', async () => {
-      const handler = mockDefaultHandler();
-      createComponent({
-        snippetProps: { project: null },
-        handler,
+    describe('when the response contains no matching blob', () => {
+      beforeEach(async () => {
+        createComponent({ handler: mockDefaultHandler({ nodes: [] }) });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      expect(handler).not.toHaveBeenCalledWith(
-        expect.objectContaining({
-          projectId: expect.anything(),
-        }),
-      );
+      it('renders empty content', () => {
+        expect(findBlobContent().props('content')).toBe('');
+      });
+    });
+
+    describe('when the query fails', () => {
+      beforeEach(async () => {
+        createComponent({ handler: jest.fn().mockRejectedValue(new Error('GraphQL error')) });
+        await waitForPromises();
+      });
+
+      it('renders empty content', () => {
+        expect(findBlobContent().props('content')).toBe('');
+      });
+    });
+
+    describe('when snippet has a project', () => {
+      beforeEach(async () => {
+        handler = mockDefaultHandler();
+        createComponent({ handler });
+        await waitForPromises();
+      });
+
+      it('passes projectId', () => {
+        expect(handler).toHaveBeenCalledWith(
+          expect.objectContaining({
+            projectId: 'gid://gitlab/Project/7',
+          }),
+        );
+      });
+    });
+
+    describe('when snippet has no project', () => {
+      beforeEach(async () => {
+        handler = mockDefaultHandler();
+        createComponent({
+          snippetProps: { project: null },
+          handler,
+        });
+        await waitForPromises();
+      });
+
+      it('does not pass projectId', () => {
+        expect(handler).not.toHaveBeenCalledWith(
+          expect.objectContaining({
+            projectId: expect.anything(),
+          }),
+        );
+      });
     });
   });
 });

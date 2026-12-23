@@ -3,8 +3,122 @@
 require 'spec_helper'
 
 RSpec.describe Projects::CommitController, feature_category: :source_code_management do
+  include ProjectForksHelper
+
   let_it_be(:project, freeze: false) { create(:project, :repository) }
   let_it_be(:user, freeze: false) { project.owner }
+
+  describe 'repository read rate limit', :clean_gitlab_redis_rate_limiting do
+    let_it_be(:public_project) { create(:project, :public, :repository) }
+    let_it_be(:sha) { public_project.commit.sha }
+
+    def show_commit
+      get project_commit_path(public_project, sha)
+    end
+
+    context 'when the limit is disabled (default 0)' do
+      it 'does not throttle repeated requests' do
+        3.times { show_commit }
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+    end
+
+    context 'when an anonymous per-namespace limit is configured' do
+      before do
+        stub_application_setting(repository_read_request_limit_unauthenticated_per_namespace: 1)
+      end
+
+      it 'throttles anonymous requests over the limit', :aggregate_failures do
+        show_commit
+        expect(response).to have_gitlab_http_status(:ok)
+
+        show_commit
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+      end
+
+      it 'does not throttle authenticated requests over the anonymous limit' do
+        sign_in(user)
+
+        3.times { show_commit }
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+    end
+
+    context 'when a throttled request is short-circuited' do
+      before do
+        stub_application_setting(repository_read_request_limit_unauthenticated_per_namespace: 1)
+        show_commit
+      end
+
+      it 'returns 429 without making Gitaly calls', :aggregate_failures do
+        expect(Gitlab::GitalyClient).not_to receive(:call)
+
+        show_commit
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+      end
+    end
+
+    context 'on the other limited actions' do
+      using RSpec::Parameterized::TableSyntax
+
+      where(:action) { %i[diff_file diff_files_metadata diffs_stats] }
+
+      with_them do
+        before do
+          stub_application_setting(repository_read_request_limit_unauthenticated_per_namespace: 1)
+          show_commit
+        end
+
+        it 'returns 429 once the limit is exhausted' do
+          get public_send(:"#{action}_project_commit_path", public_project, sha)
+
+          expect(response).to have_gitlab_http_status(:too_many_requests)
+        end
+      end
+    end
+
+    context 'on the diffs_stream route' do
+      def stream_commit
+        get diffs_stream_project_commit_path(public_project, sha)
+      end
+
+      context 'when a throttled request is short-circuited' do
+        before do
+          stub_application_setting(repository_read_request_limit_unauthenticated_per_namespace: 1)
+          stream_commit
+        end
+
+        it 'returns 429 without entering diff-stream generation', :aggregate_failures do
+          expect(Gitlab::GitalyClient).not_to receive(:call)
+
+          stream_commit
+
+          expect(response).to have_gitlab_http_status(:too_many_requests)
+        end
+      end
+    end
+
+    context 'on the .patch and .diff formats of show' do
+      before do
+        stub_application_setting(repository_read_request_limit_unauthenticated_per_namespace: 1)
+      end
+
+      %i[patch diff].each do |format|
+        it "throttles #{format} requests without making Gitaly calls", :aggregate_failures do
+          get project_commit_path(public_project, sha, format: format)
+          expect(response).to have_gitlab_http_status(:ok)
+
+          expect(Gitlab::GitalyClient).not_to receive(:call)
+
+          get project_commit_path(public_project, sha, format: format)
+          expect(response).to have_gitlab_http_status(:too_many_requests)
+        end
+      end
+    end
+  end
 
   describe 'GET #discussions' do
     let_it_be(:sha, freeze: false) { "913c66a37b4a45b9769037c55c2d238bd0942d2e" }
@@ -33,7 +147,7 @@ RSpec.describe Projects::CommitController, feature_category: :source_code_manage
         expect(response).to have_gitlab_http_status(:ok)
         expect(response.content_type).to eq('application/json; charset=utf-8')
 
-        json_response = Gitlab::Json.parse(response.body)
+        json_response = Gitlab::Json::SafeParser.parse(response.body)
         expect(json_response).to have_key('discussions')
         expect(json_response['discussions']).to be_an(Array)
 
@@ -68,7 +182,7 @@ RSpec.describe Projects::CommitController, feature_category: :source_code_manage
         send_request
 
         expect(response).to have_gitlab_http_status(:ok)
-        json_response = Gitlab::Json.parse(response.body)
+        json_response = Gitlab::Json::SafeParser.parse(response.body)
         expect(json_response).to have_key('discussions')
         expect(json_response['discussions']).to eq([])
       end
@@ -83,7 +197,7 @@ RSpec.describe Projects::CommitController, feature_category: :source_code_manage
         send_request
 
         expect(response).to have_gitlab_http_status(:ok)
-        json_response = Gitlab::Json.parse(response.body)
+        json_response = Gitlab::Json::SafeParser.parse(response.body)
 
         expect(json_response).to have_key('discussions')
         expect(json_response['discussions'].length).to eq(2)
@@ -113,7 +227,7 @@ RSpec.describe Projects::CommitController, feature_category: :source_code_manage
           send_request
 
           expect(response).to have_gitlab_http_status(:ok)
-          json_response = Gitlab::Json.parse(response.body)
+          json_response = Gitlab::Json::SafeParser.parse(response.body)
           expect(json_response['discussions']).to be_empty
         end
 
@@ -126,21 +240,9 @@ RSpec.describe Projects::CommitController, feature_category: :source_code_manage
             send_request
 
             expect(response).to have_gitlab_http_status(:ok)
-            json_response = Gitlab::Json.parse(response.body)
+            json_response = Gitlab::Json::SafeParser.parse(response.body)
             expect(json_response['discussions'].size).to eq(1)
           end
-        end
-      end
-
-      context 'when feature flag is disabled' do
-        before do
-          stub_feature_flags(rapid_diffs_on_commit_show: false)
-        end
-
-        it 'returns 404' do
-          send_request
-
-          expect(response).to have_gitlab_http_status(:not_found)
         end
       end
     end
@@ -168,7 +270,7 @@ RSpec.describe Projects::CommitController, feature_category: :source_code_manage
         send_request
 
         expect(response).to have_gitlab_http_status(:ok)
-        json_response = Gitlab::Json.parse(response.body)
+        json_response = Gitlab::Json::SafeParser.parse(response.body)
         expect(json_response['discussions']).to be_empty
       end
 
@@ -183,7 +285,7 @@ RSpec.describe Projects::CommitController, feature_category: :source_code_manage
         send_request
 
         expect(response).to have_gitlab_http_status(:ok)
-        json_response = Gitlab::Json.parse(response.body)
+        json_response = Gitlab::Json::SafeParser.parse(response.body)
         expect(json_response['discussions'].length).to eq(1)
         note_ids = json_response['discussions'].flat_map { |d| d['notes'].map { |n| n['id'] } }
         expect(note_ids).to include(readable_note.id.to_s)
@@ -198,7 +300,7 @@ RSpec.describe Projects::CommitController, feature_category: :source_code_manage
         send_request
 
         expect(response).to have_gitlab_http_status(:ok)
-        json_response = Gitlab::Json.parse(response.body)
+        json_response = Gitlab::Json::SafeParser.parse(response.body)
         expect(json_response['discussions']).to be_empty
       end
 
@@ -218,7 +320,7 @@ RSpec.describe Projects::CommitController, feature_category: :source_code_manage
           send_request
 
           expect(response).to have_gitlab_http_status(:ok)
-          json_response = Gitlab::Json.parse(response.body)
+          json_response = Gitlab::Json::SafeParser.parse(response.body)
           note_ids = json_response['discussions'].flat_map { |d| d['notes'].map { |n| n['id'] } }
           expect(note_ids).to include(note.id.to_s)
         end
@@ -260,14 +362,28 @@ RSpec.describe Projects::CommitController, feature_category: :source_code_manage
       sign_in(user)
     end
 
-    context 'when feature flag is disabled' do
-      before do
-        stub_feature_flags(rapid_diffs_on_commit_show: false)
-      end
+    context 'when the notes_create rate limit is enforced' do
+      let(:request_params) { { note: { note: 'Test note' } } }
+      let(:current_user) { user }
 
+      it_behaves_like 'rate limited endpoint', rate_limit_key: :notes_create, use_second_scope: false do
+        def request
+          post discussions_namespace_project_commit_path(params), params: request_params
+        end
+      end
+    end
+
+    context 'when unauthenticated and the project is public' do
+      let_it_be(:project) { create(:project, :public, :repository) }
       let(:request_params) { { note: { note: 'Test note' } } }
 
-      it 'returns 404' do
+      before do
+        sign_out(user)
+      end
+
+      it 'returns 404 without charging the notes_create rate limit' do
+        expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled_request?)
+
         send_request
 
         expect(response).to have_gitlab_http_status(:not_found)
@@ -322,7 +438,7 @@ RSpec.describe Projects::CommitController, feature_category: :source_code_manage
         expect(response).to have_gitlab_http_status(:ok)
         expect(response.content_type).to eq('application/json; charset=utf-8')
 
-        json_response = Gitlab::Json.parse(response.body)
+        json_response = Gitlab::Json::SafeParser.parse(response.body)
         expect(json_response).to have_key('discussion')
 
         discussion = json_response['discussion']
@@ -330,6 +446,62 @@ RSpec.describe Projects::CommitController, feature_category: :source_code_manage
         expect(discussion).to have_key('notes')
         expect(discussion[:individual_note]).to be_falsy
         expect(discussion['notes'].first['note']).to eq('This is a timeline discussion')
+      end
+    end
+
+    context 'when the note contains only quick actions' do
+      let(:request_params) { { note: { note: '/tag v9.9.9' } } }
+
+      it 'applies the quick action without creating a user note', :aggregate_failures do
+        expect { send_request }.not_to change { Note.user.count }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        json_response = Gitlab::Json::SafeParser.parse(response.body)
+        expect(json_response).not_to have_key('discussion')
+        expect(json_response['quick_actions_status']).to include(
+          'command_names' => ['tag'],
+          'commands_only' => true,
+          'messages' => ['Tagged this commit to v9.9.9.']
+        )
+        expect(project.repository.find_tag('v9.9.9')).to be_present
+      ensure
+        project.repository.rm_tag(user, 'v9.9.9') if project.repository.find_tag('v9.9.9')
+      end
+
+      context 'when the service returns an unsaved note' do
+        before do
+          note = build(:note_on_commit, project: project, quick_actions_status: quick_actions_status)
+          allow_next_instance_of(Notes::CreateService) do |service|
+            allow(service).to receive(:execute).and_return(note)
+          end
+        end
+
+        context 'with failed quick actions' do
+          let(:quick_actions_status) do
+            Notes::QuickActionsStatus.new(command_names: ['tag'], commands_only: true).tap do |status|
+              status.add_error('Failed to apply commands.')
+            end
+          end
+
+          it 'returns the quick action errors' do
+            send_request
+
+            expect(response).to have_gitlab_http_status(:unprocessable_entity)
+            json_response = Gitlab::Json::SafeParser.parse(response.body)
+            expect(json_response['quick_actions_status']['error_messages']).to eq(['Failed to apply commands.'])
+          end
+        end
+
+        context 'without a quick actions status' do
+          let(:quick_actions_status) { nil }
+
+          it 'returns an empty status' do
+            send_request
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(Gitlab::Json::SafeParser.parse(response.body)).to eq('quick_actions_status' => nil)
+          end
+        end
       end
     end
 
@@ -357,7 +529,7 @@ RSpec.describe Projects::CommitController, feature_category: :source_code_manage
         expect { send_request }.to change { Note.count }.by(1)
 
         expect(response).to have_gitlab_http_status(:ok)
-        json_response = Gitlab::Json.parse(response.body)
+        json_response = Gitlab::Json::SafeParser.parse(response.body)
 
         discussion = json_response['discussion']
         expect(discussion['diff_discussion']).to be true
@@ -381,12 +553,74 @@ RSpec.describe Projects::CommitController, feature_category: :source_code_manage
           expect { send_request }.to change { Note.count }.by(1)
 
           expect(response).to have_gitlab_http_status(:ok)
-          json_response = Gitlab::Json.parse(response.body)
+          json_response = Gitlab::Json::SafeParser.parse(response.body)
 
           discussion = json_response['discussion']
           expect(discussion['diff_discussion']).to be true
           expect(discussion['notes'].first['note']).to eq('This is a positioned discussion')
           expect(discussion['notes'].first['position']['position_type']).to eq('image')
+        end
+      end
+
+      context 'with a multi-line comment' do
+        let(:position_data) do
+          {
+            old_line: nil,
+            new_line: 14,
+            new_path: diff_file.new_path,
+            old_path: diff_file.old_path,
+            position_type: 'text',
+            line_range: {
+              start: { old_line: nil, new_line: 13, type: 'new' },
+              end: { old_line: nil, new_line: 14, type: 'new' }
+            }
+          }
+        end
+
+        shared_examples 'creates a multi-line discussion with the line range preserved' do
+          it 'persists the note as multi-line' do
+            expect { send_request }.to change { Note.count }.by(1)
+
+            expect(response).to have_gitlab_http_status(:ok)
+
+            note = Note.last
+            expect(note).to be_multiline
+            expect(note.position.line_range['start']['new_line']).to eq(13)
+            expect(note.position.line_range['end']['new_line']).to eq(14)
+          end
+        end
+
+        context 'when sent as JSON' do
+          let(:send_request) do
+            post discussions_namespace_project_commit_path(params), params: request_params, as: :json
+          end
+
+          it_behaves_like 'creates a multi-line discussion with the line range preserved'
+        end
+
+        context 'when sent form-encoded' do
+          let(:send_request) do
+            post discussions_namespace_project_commit_path(params), params: request_params
+          end
+
+          it_behaves_like 'creates a multi-line discussion with the line range preserved'
+
+          context 'with blank old_line values' do
+            before do
+              position_data[:old_line] = ''
+              position_data[:line_range][:start][:old_line] = ''
+              position_data[:line_range][:end][:old_line] = ''
+            end
+
+            it 'creates the note and stores them as nil' do
+              expect { send_request }.to change { Note.count }.by(1)
+
+              position = Note.last.position
+              expect(position.old_line).to be_nil
+              expect(position.line_range['start']['old_line']).to be_nil
+              expect(position.line_range['end']['old_line']).to be_nil
+            end
+          end
         end
       end
 
@@ -416,7 +650,7 @@ RSpec.describe Projects::CommitController, feature_category: :source_code_manage
           expect { send_request }.to change { Note.count }.by(1)
 
           expect(response).to have_gitlab_http_status(:ok)
-          json_response = Gitlab::Json.parse(response.body)
+          json_response = Gitlab::Json::SafeParser.parse(response.body)
 
           discussion = json_response['discussion']
           expect(discussion['diff_discussion']).to be true
@@ -435,7 +669,7 @@ RSpec.describe Projects::CommitController, feature_category: :source_code_manage
           send_request
 
           expect(response).to have_gitlab_http_status(:unprocessable_entity)
-          json_response = Gitlab::Json.parse(response.body)
+          json_response = Gitlab::Json::SafeParser.parse(response.body)
           expect(json_response).to have_key('errors')
         end
       end
@@ -455,7 +689,7 @@ RSpec.describe Projects::CommitController, feature_category: :source_code_manage
           expect { send_request }.to change { Note.count }.by(1)
 
           expect(response).to have_gitlab_http_status(:ok)
-          json_response = Gitlab::Json.parse(response.body)
+          json_response = Gitlab::Json::SafeParser.parse(response.body)
           expect(json_response['discussion']['diff_discussion']).to be true
         end
       end
@@ -477,7 +711,7 @@ RSpec.describe Projects::CommitController, feature_category: :source_code_manage
         expect { send_request }.to change { Note.count }.by(1)
 
         expect(response).to have_gitlab_http_status(:ok)
-        json_response = Gitlab::Json.parse(response.body)
+        json_response = Gitlab::Json::SafeParser.parse(response.body)
 
         discussion = json_response['discussion']
         expect(discussion['id']).to eq(existing_note.discussion_id)
@@ -507,7 +741,7 @@ RSpec.describe Projects::CommitController, feature_category: :source_code_manage
           send_request
 
           expect(response).to have_gitlab_http_status(:unprocessable_entity)
-          json_response = Gitlab::Json.parse(response.body)
+          json_response = Gitlab::Json::SafeParser.parse(response.body)
           expect(json_response['errors']).to eq('Discussion not found')
         end
       end
@@ -542,17 +776,9 @@ RSpec.describe Projects::CommitController, feature_category: :source_code_manage
       expect(response.body.scan('<diff-file ').size).to eq(5)
     end
 
-    it 'renders rapid_diffs template' do
+    it 'renders show template' do
       send_request
 
-      expect(response).to render_template(:rapid_diffs)
-    end
-
-    it 'renders legacy template' do
-      stub_feature_flags(rapid_diffs_on_commit_show: false)
-      send_request
-
-      expect(response).to have_gitlab_http_status(:ok)
       expect(response).to render_template(:show)
     end
   end
@@ -633,72 +859,6 @@ RSpec.describe Projects::CommitController, feature_category: :source_code_manage
     end
   end
 
-  describe 'GET #diff_files' do
-    let(:master_pickable_sha) { '7d3b0f7cff5f37573aea97cebfd5692ea1689924' }
-    let(:format) { :html }
-    let(:params) do
-      {
-        namespace_id: project.namespace,
-        project_id: project,
-        id: master_pickable_sha,
-        format: format
-      }
-    end
-
-    before_all do
-      project.add_maintainer(user)
-    end
-
-    context 'without expanded parameter' do
-      before do
-        sign_in(user)
-      end
-
-      it 'does not rate limit the endpoint' do
-        get diff_files_namespace_project_commit_url(params)
-
-        expect(::Gitlab::ApplicationRateLimiter)
-          .not_to receive(:throttled?).with(:expanded_diff_files, scope: user)
-      end
-    end
-
-    context 'with expanded parameter' do
-      before do
-        params[:expanded] = 1
-      end
-
-      context 'with signed in user' do
-        it_behaves_like 'rate limited endpoint', rate_limit_key: :expanded_diff_files, use_second_scope: false do
-          let(:current_user) { user }
-
-          before do
-            sign_in current_user
-          end
-
-          def request
-            get diff_files_namespace_project_commit_url(params)
-          end
-        end
-      end
-
-      context 'without a signed in user' do
-        it_behaves_like 'rate limited endpoint', rate_limit_key: :expanded_diff_files do
-          let_it_be(:project, freeze: false) { create(:project, :public, :repository) }
-          let(:request_ip) { '1.2.3.4' }
-
-          def request
-            get diff_files_namespace_project_commit_url(params),
-              params: { scope: request_ip }, env: { REMOTE_ADDR: request_ip }
-          end
-
-          def request_with_second_scope
-            get diff_files_namespace_project_commit_url(params), env: { REMOTE_ADDR: '1.2.3.5' }
-          end
-        end
-      end
-    end
-  end
-
   describe 'GET #merge_requests' do
     let_it_be(:sha, freeze: false) { "913c66a37b4a45b9769037c55c2d238bd0942d2e" }
 
@@ -731,15 +891,18 @@ RSpec.describe Projects::CommitController, feature_category: :source_code_manage
       }
     end
 
-    it 'returns merge requests ordered oldest first', :aggregate_failures do
+    it 'returns merge requests ordered oldest first without loading environments or diffs', :aggregate_failures do
       sign_in(user)
+
+      expect(Environments::EnvironmentsByDeploymentsFinder).not_to receive(:new)
+      expect(Gitlab::Diff::FileCollection::Commit).not_to receive(:new)
 
       get merge_requests_namespace_project_commit_path(params)
 
       expect(response).to have_gitlab_http_status(:ok)
       expect(response.content_type).to eq('application/json; charset=utf-8')
 
-      iids = Gitlab::Json.parse(response.body).pluck('iid')
+      iids = Gitlab::Json::SafeParser.parse(response.body).pluck('iid')
 
       expect(iids.count).to eq(2)
       expect(iids.first).to eq(older_mr.iid)
@@ -796,6 +959,185 @@ RSpec.describe Projects::CommitController, feature_category: :source_code_manage
         send_request
 
         expect(response).to have_gitlab_http_status(:success)
+      end
+    end
+  end
+
+  describe 'POST #cherry_pick' do
+    # A merge commit has to be created in the repository, so this uses a project
+    # of its own rather than the one shared with the examples above.
+    let_it_be(:pick_project, freeze: false) { create(:project, :repository) }
+    let_it_be(:pick_user, freeze: false) { pick_project.owner }
+
+    let_it_be_with_reload(:picked_merge_request) do
+      create(:merge_request, :merged, source_project: pick_project,
+        description: 'Description of the picked merge request')
+    end
+
+    # A commit that no merge request recorded.
+    let_it_be(:plain_sha) { '7d3b0f7cff5f37573aea97cebfd5692ea1689924' }
+
+    before_all do
+      merge_commit_sha = pick_project.repository.merge(
+        pick_user, picked_merge_request.diff_head_sha, picked_merge_request, 'Merge for the spec'
+      )
+
+      picked_merge_request.update!(merge_commit_sha: merge_commit_sha)
+    end
+
+    before do
+      sign_in(pick_user)
+    end
+
+    def redirect_query
+      Rack::Utils.parse_nested_query(URI.parse(response.location).query)
+    end
+
+    def cherry_pick(sha, start_branch:, copy_description: 'true')
+      post cherry_pick_project_commit_path(pick_project, sha),
+        params: {
+          start_branch: start_branch,
+          create_merge_request: '1',
+          copy_merge_request_description: copy_description
+        }.compact
+    end
+
+    it 'points the new merge request at the merge request being picked' do
+      cherry_pick(picked_merge_request.merge_commit_sha, start_branch: 'merge-test')
+
+      expect(response).to have_gitlab_http_status(:found)
+      expect(redirect_query).to include(
+        'cherry_picked_merge_request_id' => picked_merge_request.id.to_s
+      )
+    end
+
+    context 'when the description was not asked for' do
+      it 'leaves the redirect as it was built' do
+        cherry_pick(picked_merge_request.merge_commit_sha, start_branch: 'merge-test',
+          copy_description: nil)
+
+        expect(response).to have_gitlab_http_status(:found)
+        expect(redirect_query).not_to have_key('cherry_picked_merge_request_id')
+      end
+    end
+
+    context 'when the picked commit belongs to no merge request' do
+      it 'leaves the redirect as it was built' do
+        cherry_pick(plain_sha, start_branch: 'master')
+
+        expect(response).to have_gitlab_http_status(:found)
+        expect(redirect_query).not_to have_key('cherry_picked_merge_request_id')
+      end
+    end
+
+    context 'when the picked merge request was merged fast-forward' do
+      let_it_be(:fast_forwarded_merge_request) do
+        create(:merge_request, :merged, source_project: pick_project, merged_commit_sha: plain_sha,
+          description: 'Description of a fast-forwarded merge request')
+      end
+
+      it 'points at it, there is neither a merge nor a squash commit to go by' do
+        expect(fast_forwarded_merge_request.merge_commit_sha).to be_nil
+        expect(fast_forwarded_merge_request.squash_commit_sha).to be_nil
+
+        cherry_pick(plain_sha, start_branch: 'merge-test')
+
+        expect(response).to have_gitlab_http_status(:found)
+        expect(redirect_query).to include(
+          'cherry_picked_merge_request_id' => fast_forwarded_merge_request.id.to_s
+        )
+      end
+    end
+
+    context 'when the picked merge request was squashed' do
+      let_it_be(:squashed_merge_request) do
+        create(:merge_request, :merged, source_project: pick_project, squash_commit_sha: plain_sha,
+          description: 'Description of a squashed merge request')
+      end
+
+      it 'points at it, the squash commit is what recorded the change' do
+        expect(squashed_merge_request.merge_commit_sha).to be_nil
+        expect(squashed_merge_request.read_attribute(:merged_commit_sha)).to be_nil
+
+        cherry_pick(plain_sha, start_branch: 'merge-test')
+
+        expect(response).to have_gitlab_http_status(:found)
+        expect(redirect_query).to include(
+          'cherry_picked_merge_request_id' => squashed_merge_request.id.to_s
+        )
+      end
+    end
+
+    context 'when a fast-forward merge recorded the same commit in several merge requests' do
+      let_it_be(:original_merge_request) do
+        create(:merge_request, :merged, source_project: pick_project, source_branch: 'feature',
+          target_branch: 'master', merged_commit_sha: plain_sha,
+          description: 'Description of the original merge request')
+      end
+
+      let_it_be(:backport_merge_request) do
+        create(:merge_request, :merged, source_project: pick_project, source_branch: 'feature',
+          target_branch: 'merge-test', merged_commit_sha: plain_sha,
+          description: 'Description of the backport')
+      end
+
+      it 'points at the oldest of them, the merge request the change came from' do
+        expect(backport_merge_request.id).to be > original_merge_request.id
+
+        cherry_pick(plain_sha, start_branch: 'merge-test')
+
+        expect(response).to have_gitlab_http_status(:found)
+        expect(redirect_query).to include(
+          'cherry_picked_merge_request_id' => original_merge_request.id.to_s
+        )
+      end
+    end
+
+    context 'when the merge request the commit came from is hidden' do
+      let_it_be(:hidden_merge_request) do
+        create(:merge_request, :merged, source_project: pick_project, author: create(:user, :banned),
+          merged_commit_sha: plain_sha, description: 'Description of a hidden merge request')
+      end
+
+      it 'leaves the redirect as it was built' do
+        cherry_pick(plain_sha, start_branch: 'merge-test')
+
+        expect(response).to have_gitlab_http_status(:found)
+        expect(redirect_query).not_to have_key('cherry_picked_merge_request_id')
+      end
+    end
+
+    context 'when the pick lands in another project' do
+      let_it_be(:target_fork) { fork_project(pick_project, pick_user, repository: true) }
+
+      it 'still points the new merge request at the merge request being picked' do
+        post cherry_pick_project_commit_path(pick_project, picked_merge_request.merge_commit_sha),
+          params: {
+            start_branch: 'merge-test',
+            create_merge_request: '1',
+            copy_merge_request_description: 'true',
+            target_project_id: target_fork.id
+          }
+
+        expect(response).to have_gitlab_http_status(:found)
+        expect(response.location).to include(target_fork.full_path)
+        expect(redirect_query).to include(
+          'cherry_picked_merge_request_id' => picked_merge_request.id.to_s
+        )
+      end
+    end
+
+    context 'when the commit is reverted instead of picked' do
+      it 'leaves the new merge request without a pointer' do
+        post revert_project_commit_path(pick_project, picked_merge_request.merge_commit_sha),
+          params: {
+            start_branch: 'merge-test',
+            create_merge_request: '1',
+            copy_merge_request_description: 'true'
+          }
+
+        expect(response).to have_gitlab_http_status(:found)
+        expect(redirect_query).not_to have_key('cherry_picked_merge_request_id')
       end
     end
   end

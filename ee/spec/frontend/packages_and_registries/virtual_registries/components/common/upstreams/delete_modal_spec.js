@@ -135,7 +135,7 @@ describe('DeleteUpstreamWithModal', () => {
         expect(findModal().props('visible')).toBe(true);
       });
 
-      it('renders loading component when the query is being made', () => {
+      it('renders loading component while the query is being made', () => {
         expect(findLoader().exists()).toBe(true);
       });
 
@@ -145,7 +145,7 @@ describe('DeleteUpstreamWithModal', () => {
         });
       });
 
-      it('emits canceled event when modal is canceled', () => {
+      it('emits canceled event on modal cancel', () => {
         findModal().vm.$emit('canceled');
 
         expect(wrapper.emitted('canceled')).toHaveLength(1);
@@ -250,26 +250,35 @@ describe('DeleteUpstreamWithModal', () => {
       });
     });
 
-    it('emits success event when deletion succeeds', async () => {
-      deleteMavenUpstream.mockResolvedValue();
+    describe('when deletion succeeds', () => {
+      beforeEach(async () => {
+        deleteMavenUpstream.mockResolvedValue();
 
-      findModal().vm.$emit('primary');
-      await waitForPromises();
+        findModal().vm.$emit('primary');
+        await waitForPromises();
+      });
 
-      expect(wrapper.emitted('success')).toHaveLength(1);
-      expect(wrapper.emitted('error')).toBeUndefined();
+      it('emits success event', () => {
+        expect(wrapper.emitted('success')).toHaveLength(1);
+        expect(wrapper.emitted('error')).toBeUndefined();
+      });
     });
 
-    it('emits error event when deletion fails', async () => {
+    describe('when deletion fails', () => {
       const error = new Error('API Error');
-      deleteMavenUpstream.mockRejectedValue(error);
 
-      findModal().vm.$emit('primary');
-      await waitForPromises();
+      beforeEach(async () => {
+        deleteMavenUpstream.mockRejectedValue(error);
 
-      expect(wrapper.emitted('error')).toHaveLength(1);
-      expect(wrapper.emitted('error')[0]).toEqual([error]);
-      expect(wrapper.emitted('success')).toBeUndefined();
+        findModal().vm.$emit('primary');
+        await waitForPromises();
+      });
+
+      it('emits error event', () => {
+        expect(wrapper.emitted('error')).toHaveLength(1);
+        expect(wrapper.emitted('error')[0]).toEqual([error]);
+        expect(wrapper.emitted('success')).toBeUndefined();
+      });
     });
   });
 });

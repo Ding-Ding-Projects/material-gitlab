@@ -9,7 +9,7 @@ module EE
       if opts[:serializer] == 'ai'
         IssueAiEntity
       else
-        super(opts)
+        super
       end
     end
   end

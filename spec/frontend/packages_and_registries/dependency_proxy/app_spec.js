@@ -11,13 +11,13 @@ import {
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_ACCEPTED } from '@gitlab/frontend-utils';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import { createMockDirective, getBinding } from 'helpers/vue_mock_directive';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import { GRAPHQL_PAGE_SIZE } from '~/packages_and_registries/dependency_proxy/constants';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_ACCEPTED } from '~/lib/utils/http_status';
 import setWindowLocation from 'helpers/set_window_location_helper';
 import { TEST_HOST } from 'helpers/test_constants';
 import DependencyProxyApp from '~/packages_and_registries/dependency_proxy/app.vue';
@@ -133,10 +133,8 @@ describe('DependencyProxyApp', () => {
         });
 
         it('renders a form group with a label', () => {
-          expect(findFormGroup().attributes('label')).toBe(
-            DependencyProxyApp.i18n.proxyImagePrefix,
-          );
-          expect(findFormGroup().attributes('labelfor')).toBe('proxy-url');
+          expect(findFormGroup().props('label')).toBe('Dependency Proxy image prefix');
+          expect(findFormGroup().props('labelFor')).toBe('proxy-url');
         });
 
         it('renders a form input group', () => {
@@ -151,7 +149,7 @@ describe('DependencyProxyApp', () => {
           expect(findClipBoardButton().exists()).toBe(true);
           expect(findClipBoardButton().props()).toMatchObject({
             text: proxyData().dependencyProxyImagePrefix,
-            title: DependencyProxyApp.i18n.copyImagePrefixText,
+            title: 'Copy prefix',
           });
         });
 
@@ -268,8 +266,8 @@ describe('DependencyProxyApp', () => {
                 findManifestList().vm.$emit('next-page');
                 await nextTick();
 
-                expect(findFormGroup().attributes('label')).toEqual(
-                  expect.stringMatching(DependencyProxyApp.i18n.proxyImagePrefix),
+                expect(findFormGroup().props('label')).toEqual(
+                  expect.stringMatching('Dependency Proxy image prefix'),
                 );
               });
             });
@@ -362,12 +360,17 @@ describe('DependencyProxyApp', () => {
             });
           });
 
-          it('renders loading state for a manifest list when route changes', async () => {
-            createComponent();
-            await waitForPromises();
-            await router.push('?after=1234');
-            expect(findLoader().exists()).toBe(false);
-            expect(findManifestList().props('loading')).toBe(true);
+          describe('when route changes', () => {
+            beforeEach(async () => {
+              createComponent();
+              await waitForPromises();
+            });
+
+            it('renders loading state for a manifest list', async () => {
+              await router.push('?after=1234');
+              expect(findLoader().exists()).toBe(false);
+              expect(findManifestList().props('loading')).toBe(true);
+            });
           });
         });
       });

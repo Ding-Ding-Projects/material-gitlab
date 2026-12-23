@@ -1,9 +1,19 @@
 <script>
-import { GlDisclosureDropdown, GlTooltipDirective } from '@gitlab/ui';
 import { GlBreakpointInstance } from '@gitlab/ui/src/utils'; // eslint-disable-line no-restricted-syntax -- GlBreakpointInstance is used intentionally here. In this case we must obtain viewport breakpoints
+import { DUO_CHAT_COMMAND_INPUT_FOCUS } from '@gitlab-mfe/context';
+import { createAlert } from '~/alert';
 import { __, s__ } from '~/locale';
-import { CHAT_MODES } from 'ee/ai/tanuki_bot/constants';
+import { InternalEvents } from '~/tracking';
+import { CHAT_MODES, duoChatGlobalState } from 'ee/ai/state';
 import {
+  DUO_PANEL_EVENT_RESIZE,
+  DUO_PANEL_EVENT_MAXIMIZE,
+  DUO_PANEL_EVENT_MINIMIZE,
+} from 'ee/ai/constants';
+import { eventHub, SHOW_SESSION, TOGGLE_SESSION } from 'ee/ai/events/panel';
+import {
+  AGENTS_PLATFORM_INDEX_ROUTE,
+  AGENTS_PLATFORM_SELECTION_ROUTE,
   AGENTS_PLATFORM_SHOW_ROUTE,
   AGENTIC_CHAT_BLOCKED_ROUTE,
   CLOSED_ROUTE,
@@ -11,24 +21,24 @@ import {
 } from 'ee/ai/duo_agents_platform/router/constants';
 import { getDefaultRouteForTab } from 'ee/ai/duo_agents_platform/router/utils';
 import { safeRouterPush } from 'ee/ai/duo_agents_platform/utils/router_utils';
-import { duoChatGlobalState } from '~/super_sidebar/state';
+import { dispatchDuoChatCommand } from 'ee/ai/duo_chat_host';
+import { setAgenticMode } from 'ee/ai/utils';
 import dismissUserCalloutMutation from '~/graphql_shared/mutations/dismiss_user_callout.mutation.graphql';
 import AccessiblePanelResizer from '~/vue_shared/components/accessible_panel_resizer.vue';
-import { setMaximized, toggleMaximized, toggleInfoToggle } from '../graphql';
+import RouterViewWithSlot from '~/vue_shared/spa/components/router_view_with_slot';
+import { MIN_PANEL_PX, MAX_AI_PANEL_PX } from '~/vue_shared/components/panel_constants';
+import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
+import { setMaximized, toggleMaximized } from '../graphql';
 import isMaximizedQuery from '../graphql/get_ai_panel_is_maximized.query.graphql';
-import infoToggleStatesQuery from '../graphql/get_ai_panel_info_toggle_states.query.graphql';
 import { toggleAiPanelMaximizedClass, toggleAiPanelOpenClass } from '../utils/dom_utils';
 import AiContentContainer from './content_container.vue';
 import NavigationRail from './navigation_rail.vue';
 
 const DUO_PANEL_AUTO_EXPANDED_CALLOUT = 'duo_panel_auto_expanded';
 
-// 25rem at 16px base. Mirrors the floor of `clamp(25rem, 20vw, 35rem)`
-// in `--ai-panel-width`.
-// Keep in sync with that declaration if either side changes.
-const MIN_PANEL_PX = 400;
-// 60rem at 16px base — upper bound for drag-resize. Pure JS-side cap.
-const MAX_PANEL_PX = 960;
+// Quiet period after the last resize value before the event is tracked.
+const RESIZE_TRACK_DEBOUNCE_MS = 500;
+
 // Selector for the aside element whose rendered width equals --ai-panel-width.
 // CSS custom properties store their raw declared value (e.g. "clamp(...)"), not
 // a resolved pixel number, so we read the actual layout width instead.
@@ -36,19 +46,14 @@ const PANEL_PORTAL_SELECTOR = '#ai-panel-portal';
 
 export default {
   name: 'AiPanel',
-  i18n: {
-    resizeLabel: __('Resize AI panel'),
-  },
   MIN_PANEL_PX,
   components: {
     AiContentContainer,
     NavigationRail,
-    GlDisclosureDropdown,
     AccessiblePanelResizer,
+    RouterViewWithSlot,
   },
-  directives: {
-    GlTooltip: GlTooltipDirective,
-  },
+  mixins: [glFeatureFlagsMixin(), InternalEvents.mixin()],
   inject: ['chatConfiguration'],
   props: {
     userId: {
@@ -95,18 +100,22 @@ export default {
       type: Boolean,
       required: true,
     },
+    mfeLocalMode: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
+    mfeServerOrigin: {
+      type: String,
+      required: false,
+      default: null,
+    },
   },
   apollo: {
     isMaximized: {
       query: isMaximizedQuery,
       result({ data }) {
         toggleAiPanelMaximizedClass(data?.isMaximized);
-      },
-    },
-    infoToggleStates: {
-      query: infoToggleStatesQuery,
-      update(data) {
-        return data?.infoToggleStates ?? {};
       },
     },
   },
@@ -117,7 +126,6 @@ export default {
       selectedAgentError: null,
       selectedAgent: {},
       isMaximized: false,
-      infoToggleStates: {},
       // Reactive viewport-width cache so `computedMaxPx` re-evaluates on
       // resize without a separate listener in the shared resizer wrapper.
       viewportWidth: typeof window === 'undefined' ? 0 : window.innerWidth,
@@ -152,7 +160,12 @@ export default {
     },
     currentChatTitle() {
       if (this.shouldShowBlockedState) {
-        return __('GitLab Duo Agent Platform');
+        // The redesign drops the chat's own header, so the panel header takes
+        // over the name that header showed. Not `agenticTitle`: the backend
+        // always sends a `chatTitle`, so that resolves to the classic name.
+        return this.glFeatures.duoChatRedesign
+          ? s__('DuoAgenticChat|GitLab Duo Agentic Chat')
+          : __('GitLab Duo Agent Platform');
       }
       return this.isAgenticMode
         ? this.chatConfiguration.agenticTitle
@@ -182,29 +195,18 @@ export default {
     isShowingAgentSession() {
       return this.$route?.name === AGENTS_PLATFORM_SHOW_ROUTE;
     },
-    canGoBack() {
-      // Re-evaluate on every navigation by depending on `$route`.
-      // `router.canGoBack` is set up in `createRouter` and tracks how many
-      // navigations have completed, avoiding any reliance on vue-router
-      // internals like `router.history.index`.
-      return Boolean(this.$route) && Boolean(this.$router.canGoBack?.());
+    openSessionId() {
+      return this.isPanelOpen && this.isShowingAgentSession ? Number(this.$route.params.id) : null;
     },
     showSessionBackButton() {
-      return this.isShowingAgentSession && this.canGoBack;
-    },
-    sessionInformationButtonLabel() {
-      return s__('DuoAgentPlatform|Session information');
-    },
-    isSessionInformationVisible() {
-      const key = `ai_panel:${this.$route.params.id}`;
-      return this.infoToggleStates[key] ?? false;
+      return this.isShowingAgentSession || this.$route?.name === AGENTS_PLATFORM_SELECTION_ROUTE;
     },
     panelWidthStyle() {
       const width = this.duoChatGlobalState.aiPanelDragWidth;
       return width != null ? { '--ai-panel-width': `${width}px` } : {};
     },
     computedMaxPx() {
-      return Math.min(this.viewportWidth * 0.6, MAX_PANEL_PX);
+      return Math.min(this.viewportWidth * 0.6, MAX_AI_PANEL_PX);
     },
   },
   watch: {
@@ -221,9 +223,16 @@ export default {
         toggleAiPanelOpenClass(isOpen);
       },
     },
+    openSessionId: {
+      immediate: true,
+      handler(id) {
+        duoChatGlobalState.openSessionId = id;
+      },
+    },
   },
   async mounted() {
     window.addEventListener('resize', this.handleWindowResize);
+    eventHub.$on(TOGGLE_SESSION, this.toggleSession);
     // Defer until the next tick so `<ai-content-container>` has mounted —
     // `#ai-panel-portal` lives inside it and isn't in the DOM yet at our
     // own mount time.
@@ -236,25 +245,69 @@ export default {
       await this.navigateToChatRoute();
     }
   },
-  beforeDestroy() {
+  beforeUnmount() {
+    this.navigationErrorAlert?.dismiss();
+    clearTimeout(this.resizeTrackTimeout);
     window.removeEventListener('resize', this.handleWindowResize);
     // Ensure the root class doesn't leak if the panel is torn down while open.
     toggleAiPanelOpenClass(false);
     // Tear down the router's event-hub listeners (SHOW_SESSION /
     // SHOW_NEW_CHAT) so they don't leak across panel re-mounts.
     this.$router?.cleanupEventListeners?.();
+    eventHub.$off(TOGGLE_SESSION, this.toggleSession);
+    duoChatGlobalState.openSessionId = null;
   },
   methods: {
+    onChangeAgenticMode(agenticMode) {
+      setAgenticMode({ agenticMode, saveCookie: true });
+    },
+    async toggleSession({ id }) {
+      if (this.openSessionId === id) {
+        await this.closePanel();
+        return;
+      }
+      eventHub.$emit(SHOW_SESSION, { id });
+    },
     async navigateToChatRoute() {
+      // Blocked users get the blocked route. The router redirects it to the MFE, which
+      // renders the blocked view with its explanation and CTAs.
       const routeName = this.shouldShowBlockedState
         ? AGENTIC_CHAT_BLOCKED_ROUTE
         : getDefaultRouteForTab('chat', this.isAgenticMode);
       await safeRouterPush(this.$router, { name: routeName }, { component: 'AiPanel' });
     },
-    handleGoBack() {
-      // The button is only rendered when `canGoBack` is true, so we can rely
-      // on the router having a previous route to return to.
-      this.$router.back();
+    showNavigationErrorAlert() {
+      this.navigationErrorAlert?.dismiss();
+      this.navigationErrorAlert = createAlert({
+        message: s__(
+          'DuoAgentsPlatform|Failed to open the GitLab Duo panel. Refresh the page and try again.',
+        ),
+      });
+    },
+    dismissNavigationErrorAlert() {
+      this.navigationErrorAlert?.dismiss();
+      this.navigationErrorAlert = null;
+    },
+    async handleGoBack() {
+      // A commit opens its sessions list, so the panel's history before it is the closed panel.
+      const isSessionSelection = this.$route?.name === AGENTS_PLATFORM_SELECTION_ROUTE;
+
+      try {
+        if (!isSessionSelection && this.$router.canGoBack?.()) {
+          await this.$router.back();
+        } else {
+          await safeRouterPush(
+            this.$router,
+            { name: AGENTS_PLATFORM_INDEX_ROUTE },
+            { component: 'AiPanel' },
+          );
+        }
+      } catch {
+        this.showNavigationErrorAlert();
+        return;
+      }
+
+      this.dismissNavigationErrorAlert();
     },
     async handleTabToggle(tab) {
       const currentTab = ROUTE_TO_TAB[this.$route?.name];
@@ -269,7 +322,14 @@ export default {
           ? AGENTIC_CHAT_BLOCKED_ROUTE
           : getDefaultRouteForTab(tab, this.isAgenticMode);
 
-      await safeRouterPush(this.$router, { name: routeName }, { component: 'AiPanel' });
+      try {
+        await safeRouterPush(this.$router, { name: routeName }, { component: 'AiPanel' });
+      } catch {
+        this.showNavigationErrorAlert();
+        return;
+      }
+
+      this.dismissNavigationErrorAlert();
 
       if (['chat', 'new'].includes(tab)) {
         // The preceding `await safeRouterPush` has already advanced
@@ -277,13 +337,12 @@ export default {
         // Wait one nextTick for the chat state manager's children to
         // render, then signal the focus.
         await this.$nextTick();
-        this.duoChatGlobalState.focusChatInput = true;
+        if (this.isAgenticMode) {
+          dispatchDuoChatCommand(DUO_CHAT_COMMAND_INPUT_FOCUS);
+        } else {
+          this.duoChatGlobalState.focusChatInput = true;
+        }
       }
-    },
-    async handleChangeTab(tab) {
-      if (this.shouldShowBlockedState && tab === 'chat') return;
-      const routeName = getDefaultRouteForTab(tab, this.isAgenticMode);
-      await safeRouterPush(this.$router, { name: routeName }, { component: 'AiPanel' });
     },
     async closePanel() {
       await setMaximized(false);
@@ -338,90 +397,89 @@ export default {
     handleNewChatError(error) {
       this.selectedAgentError = error;
     },
+    handleResize(width) {
+      // `null` is emitted when the resizer is reset (Home key / double-click);
+      // preserve the previous v-model behaviour of writing it back, but only
+      // track concrete resize values.
+      this.duoChatGlobalState.aiPanelDragWidth = width;
+      if (width != null) {
+        this.trackResizeDebounced(width);
+      }
+    },
+    trackResizeDebounced(width) {
+      // Coalesce the continuous stream of resize values (drag and per-keystroke
+      // keyboard resize) into a single tracking event once the user settles.
+      clearTimeout(this.resizeTrackTimeout);
+      this.resizeTrackTimeout = setTimeout(() => {
+        this.trackEvent(DUO_PANEL_EVENT_RESIZE, { value: Math.round(width) });
+      }, RESIZE_TRACK_DEBOUNCE_MS);
+    },
     toggleMaximize() {
       // Drag-width is intentionally preserved across maximize cycles so the
       // user's chosen width is restored when leaving maximized state.
+      const willMaximize = !this.isMaximized;
+      const width = Math.round(
+        this.duoChatGlobalState.aiPanelDragWidth ?? this.defaultPanelWidthPx,
+      );
+      if (willMaximize) {
+        this.trackEvent(DUO_PANEL_EVENT_MAXIMIZE, { value: width });
+      } else {
+        this.trackEvent(DUO_PANEL_EVENT_MINIMIZE, { value: width });
+      }
       toggleMaximized();
-    },
-    handleToggleSessionInformation() {
-      toggleInfoToggle(String(this.$route.params.id), 'ai_panel');
     },
   },
 };
 </script>
 
 <template>
-  <div class="gl-relative gl-flex gl-h-full">
-    <accessible-panel-resizer
-      v-if="isPanelOpen && isDesktop && !isMaximized"
-      v-model="duoChatGlobalState.aiPanelDragWidth"
-      :default-size="defaultPanelWidthPx"
-      :min-size="$options.MIN_PANEL_PX"
-      :max-size="computedMaxPx"
-      side="left"
-      class="!gl-left-2"
-      :aria-label="$options.i18n.resizeLabel"
-    />
-    <ai-content-container
-      v-if="isPanelOpen"
-      :style="panelWidthStyle"
-      :title="currentTabTitle"
-      :show-back-button="showSessionBackButton"
-      :show-information-button="isShowingAgentSession"
-      :information-button-label="sessionInformationButtonLabel"
-      :is-maximized="isMaximized"
-      :show-loading-state="isShowingAgentSession"
-      :is-session-information-visible="isSessionInformationVisible"
-      @close-panel="closePanel"
-      @go-back="handleGoBack"
-      @toggle-maximize="toggleMaximize"
-      @toggle-session-information="handleToggleSessionInformation"
-    >
-      <template
-        #active-tab="{
-          showSessionId,
-          showSessionDropdownTooltip,
-          toggleText,
-          items,
-          showSessionDropdown,
-          hideSessionDropdown,
-          handleTitleChange,
-          handleSessionIdChanged,
-        }"
+  <div class="ai-related-panels gl-contents" data-testid="ai-related-panels">
+    <div class="ai-panel-wrapper">
+      <accessible-panel-resizer
+        v-if="isPanelOpen && isDesktop && !isMaximized"
+        :value="duoChatGlobalState.aiPanelDragWidth"
+        :default-size="defaultPanelWidthPx"
+        :min-size="$options.MIN_PANEL_PX"
+        :max-size="computedMaxPx"
+        side="left"
+        :aria-label="__('Resize AI panel')"
+        @input="handleResize"
+      />
+      <ai-content-container
+        v-if="isPanelOpen"
+        :style="panelWidthStyle"
+        :title="currentTabTitle"
+        :show-back-button="showSessionBackButton"
+        :is-maximized="isMaximized"
+        :show-loading-state="isShowingAgentSession"
+        @close-panel="closePanel"
+        @go-back="handleGoBack"
+        @toggle-maximize="toggleMaximize"
       >
-        <router-view
-          ref="content-component"
-          :user-id="userId"
-          :project-id="projectId"
-          :namespace-id="namespaceId"
-          :root-namespace-id="rootNamespaceId"
-          :resource-id="resourceId"
-          :metadata="metadata"
-          :selected-agent="selectedAgent"
-          :user-model-selection-enabled="userModelSelectionEnabled"
-          class="gl-h-full"
-          @change-title="handleTitleChange"
-          @session-id-changed="handleSessionIdChanged"
-          @switch-to-active-tab="handleChangeTab"
-        >
-          <template #header>
-            <gl-disclosure-dropdown
-              v-if="showSessionId"
-              v-gl-tooltip="showSessionDropdownTooltip"
-              icon="ellipsis_v"
-              category="tertiary"
-              text-sr-only
-              size="small"
-              :toggle-text="toggleText"
-              :items="items"
-              no-caret
-              @shown="showSessionDropdown"
-              @hidden="hideSessionDropdown"
+        <template #active-tab="{ handleTitleChange, handleSubtitleChange, handleSessionIdChanged }">
+          <router-view-with-slot #default="{ Component }">
+            <component
+              :is="Component"
+              ref="content-component"
+              :user-id="userId"
+              :project-id="projectId"
+              :namespace-id="namespaceId"
+              :root-namespace-id="rootNamespaceId"
+              :resource-id="resourceId"
+              :metadata="metadata"
+              :selected-agent="selectedAgent"
+              :user-model-selection-enabled="userModelSelectionEnabled"
+              :mfe-local-mode="mfeLocalMode"
+              :mfe-server-origin="mfeServerOrigin"
+              @change-title="handleTitleChange"
+              @change-subtitle="handleSubtitleChange"
+              @session-id-changed="handleSessionIdChanged"
+              @change-agentic-mode="onChangeAgenticMode"
             />
-          </template>
-        </router-view>
-      </template>
-    </ai-content-container>
+          </router-view-with-slot>
+        </template>
+      </ai-content-container>
+    </div>
     <navigation-rail
       :is-expanded="isPanelOpen"
       :show-suggestions-tab="false"

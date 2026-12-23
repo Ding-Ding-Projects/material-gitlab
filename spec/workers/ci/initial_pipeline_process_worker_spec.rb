@@ -11,6 +11,16 @@ RSpec.describe Ci::InitialPipelineProcessWorker, feature_category: :continuous_i
       builds: [job])
   end
 
+  describe '.get_data_consistency_per_database' do
+    before do
+      skip_if_shared_database(:ci)
+    end
+
+    it 'reads the ci database from the primary and keeps main sticky' do
+      expect(described_class.get_data_consistency_per_database).to include({ main: :sticky, ci: :always })
+    end
+  end
+
   describe '#perform' do
     include_examples 'an idempotent worker' do
       let(:job_args) { pipeline.id }
@@ -18,7 +28,7 @@ RSpec.describe Ci::InitialPipelineProcessWorker, feature_category: :continuous_i
       it 'marks the pipeline as pending' do
         expect(pipeline).to be_created
 
-        subject
+        perform_idempotent_work
 
         expect(pipeline.reload).to be_pending
       end
@@ -26,7 +36,7 @@ RSpec.describe Ci::InitialPipelineProcessWorker, feature_category: :continuous_i
 
     context 'when a pipeline does not contain a deployment job' do
       it 'does not create any deployments' do
-        expect { subject }.not_to change { Deployment.count }
+        expect { perform_idempotent_work }.not_to change { Deployment.count }
       end
     end
 
@@ -38,7 +48,7 @@ RSpec.describe Ci::InitialPipelineProcessWorker, feature_category: :continuous_i
       end
 
       it 'does not create a deployment record' do
-        expect { subject }.not_to change { Deployment.count }
+        expect { perform_idempotent_work }.not_to change { Deployment.count }
 
         expect(job.deployment).to be_nil
       end
@@ -60,14 +70,14 @@ RSpec.describe Ci::InitialPipelineProcessWorker, feature_category: :continuous_i
       end
 
       it 'creates a deployment record' do
-        expect { subject }.to change { Deployment.count }.by(1)
+        expect { perform_idempotent_work }.to change { Deployment.count }.by(1)
       end
 
       context 'when the corresponding environment does not exist' do
-        let(:environment) {}
+        let(:environment) { nil }
 
         it 'does not create a deployment record' do
-          expect { subject }.not_to change { Deployment.count }
+          expect { perform_idempotent_work }.not_to change { Deployment.count }
 
           expect(job.deployment).to be_nil
         end
@@ -77,7 +87,7 @@ RSpec.describe Ci::InitialPipelineProcessWorker, feature_category: :continuous_i
         expect(::Ci::PipelineProcessing::AtomicProcessingService).to receive(:new).ordered
         expect(::Deployments::CreateForJobService).to receive(:new).ordered
 
-        subject
+        perform_idempotent_work
       end
     end
   end

@@ -16,11 +16,11 @@ RSpec.describe 'User searches Alert Management alerts', :js, feature_category: :
 
   context 'when a developer displays the alert list and the alert service is enabled they can search an alert' do
     it 'shows the incident table with an incident for a valid search filter bar' do
-      expect(page).to have_selector('.filtered-search-wrapper')
-      expect(page).to have_selector('.gl-table')
+      expect(page).to have_css('.filtered-search-wrapper')
+      expect(page).to have_css('.gl-table')
       expect(page).to have_css('[data-testid="severityField"]')
       expect(all('tbody tr').count).to be(1)
-      expect(page).not_to have_selector('.empty-state')
+      expect(page).to have_no_css('.empty-state')
     end
   end
 end

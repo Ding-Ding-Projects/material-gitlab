@@ -1,9 +1,10 @@
 ---
 stage: Tenant Scale
 group: Organizations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Project visibility, search, badges, layout.
 title: Organize work with projects
+layout: landing
 ---
 
 In GitLab, a project is a broad container for all aspects of your development work. Projects
@@ -33,6 +34,7 @@ GitLab does not limit the number of private projects you can create.
 - [Badges](badges.md)
 - [Project topics](project_topics.md)
 - [Code intelligence](code_intelligence.md)
+- [Code navigation](code_navigation.md)
 - [System notes](system_notes.md)
 - [Use a project as a Go package](use_project_as_go_package.md)
 - [Tutorial: Build a protected workflow for your project](../../tutorials/protected_workflow/_index.md)

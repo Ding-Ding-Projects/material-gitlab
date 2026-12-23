@@ -7,7 +7,7 @@ module Licenses
     override :execute
     def execute
       raise ActiveRecord::RecordNotFound unless license
-      raise Gitlab::Access::AccessDeniedError unless can?(user, :delete_license)
+      raise Gitlab::Access::AccessDeniedError unless Ability.allowed?(user, :delete_license)
 
       clear_future_subscriptions
       license.destroy
@@ -19,7 +19,7 @@ module Licenses
     def clear_future_subscriptions
       return unless license.current?
 
-      Gitlab::CurrentSettings.current_application_settings.update(future_subscriptions: [])
+      Gitlab::CurrentSettings.update(future_subscriptions: [])
     end
 
     def update_add_on_purchases

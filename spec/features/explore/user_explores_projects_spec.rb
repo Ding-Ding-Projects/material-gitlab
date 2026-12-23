@@ -48,8 +48,8 @@ RSpec.describe 'User explores projects', :js, feature_category: :user_profile do
     it 'renders all expected tabs', :aggregate_failures do
       visit(explore_projects_path)
 
-      expect(page).to have_selector('.gl-tab-nav-item', text: 'Active')
-      expect(page).to have_selector('.gl-tab-nav-item', text: 'Inactive')
+      expect(page).to have_css('.gl-tab-nav-item', text: 'Active')
+      expect(page).to have_css('.gl-tab-nav-item', text: 'Inactive')
     end
   end
 

@@ -1,10 +1,7 @@
 import { GlSprintf, GlLink } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
-import Vue from 'vue';
 import GettingStartedSection from '~/ci/pipeline_editor/components/drawer/sections/getting_started_section.vue';
 import SectionComponent from '~/ci/pipeline_editor/components/drawer/pipeline_editor_drawer_section.vue';
-
-Vue.config.ignoredElements = ['gl-emoji'];
 
 describe('Getting started section', () => {
   let wrapper;
@@ -37,7 +34,7 @@ describe('Getting started section', () => {
     const expectedText =
       'GitLab CI/CD can automatically build, test, and deploy your application. The pipeline stages and jobs are defined in a .gitlab-ci.yml file. You can edit, visualize and validate the syntax in this file by using the pipeline editor. Use the rules keyword to configure jobs to run in merge requests.';
 
-    expect(wrapper.text()).toContain(expectedText);
+    expect(wrapper.text().replace(/\s+/g, ' ')).toContain(expectedText);
   });
 
   it('renders a link to the help page', () => {

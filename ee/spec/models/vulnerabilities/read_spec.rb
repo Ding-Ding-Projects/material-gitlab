@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Vulnerabilities::Read, type: :model, feature_category: :vulnerability_management do
+RSpec.describe Vulnerabilities::Read, feature_category: :vulnerability_management do
   let_it_be_with_reload(:project) { create(:project) }
 
   it_behaves_like 'vulnerability and finding shared examples' do
@@ -280,6 +280,25 @@ RSpec.describe Vulnerabilities::Read, type: :model, feature_category: :vulnerabi
     end
   end
 
+  describe '.project_ids_with_reads' do
+    let_it_be(:project_with_reads) { create(:project) }
+    let_it_be(:project_without_reads) { create(:project) }
+
+    before_all do
+      create_list(:vulnerability_read, 2, project: project_with_reads)
+    end
+
+    it 'returns only the given project ids that have reads, once each' do
+      ids = [project_with_reads.id, project_with_reads.id, project_without_reads.id]
+
+      expect(described_class.project_ids_with_reads(ids)).to contain_exactly(project_with_reads.id)
+    end
+
+    it 'returns an empty list without querying for no project ids' do
+      expect { expect(described_class.project_ids_with_reads([])).to eq([]) }.not_to exceed_query_limit(0)
+    end
+  end
+
   describe '.es_type' do
     subject { described_class.es_type }
 
@@ -333,6 +352,95 @@ RSpec.describe Vulnerabilities::Read, type: :model, feature_category: :vulnerabi
 
     it 'returns vulnerabilities matching the given states' do
       is_expected.to contain_exactly(detected_vulnerability.vulnerability_read, confirmed_vulnerability.vulnerability_read)
+    end
+  end
+
+  describe '.with_due_date' do
+    let_it_be(:read_with_due_date) { create(:vulnerability_read, project: project) }
+    let_it_be(:read_without_due_date) { create(:vulnerability_read, project: project) }
+
+    before_all do
+      create(:vulnerability_finding_due_date, finding: read_with_due_date.vulnerability_occurrence)
+    end
+
+    subject { described_class.with_due_date }
+
+    it 'returns only vulnerabilities whose finding has a due date' do
+      is_expected.to contain_exactly(read_with_due_date)
+    end
+
+    it 'returns only due dates after the given finding ID' do
+      expect(described_class.with_due_date(after_finding_id: read_with_due_date.vulnerability_occurrence_id)).to be_empty
+    end
+  end
+
+  describe '.with_ascp_component_link' do
+    # Created first, so the link without a read has the lowest finding ID.
+    let_it_be(:finding_without_read) { create(:vulnerabilities_finding, project: project) }
+    let_it_be(:linked_read) { create(:vulnerability_read, project: project) }
+    let_it_be(:other_linked_read) { create(:vulnerability_read, project: project) }
+    let_it_be(:unlinked_read) { create(:vulnerability_read, project: project) }
+
+    before_all do
+      [finding_without_read, linked_read.vulnerability_occurrence, other_linked_read.vulnerability_occurrence]
+        .each do |finding|
+          create(:vulnerability_finding_ascp_component_link, project: project, vulnerability_finding: finding)
+        end
+    end
+
+    it 'returns only vulnerabilities whose finding is linked to an ASCP component' do
+      expect(described_class.with_ascp_component_link(after_finding_id: 0, limit: 10))
+        .to contain_exactly(linked_read, other_linked_read)
+    end
+
+    it 'returns only links after the given finding ID' do
+      after_finding_id = linked_read.vulnerability_occurrence_id
+
+      expect(described_class.with_ascp_component_link(after_finding_id: after_finding_id, limit: 10))
+        .to contain_exactly(other_linked_read)
+    end
+
+    it 'does not count links without a read towards the limit' do
+      expect(described_class.where(vulnerability_occurrence_id: finding_without_read.id)).to be_empty
+
+      expect(described_class.with_ascp_component_link(after_finding_id: 0, limit: 1))
+        .to contain_exactly(linked_read)
+    end
+  end
+
+  describe '.with_merge_request_links' do
+    # Created first, so the link without a read has the lowest vulnerability ID.
+    let_it_be(:link_without_read) { create(:vulnerabilities_merge_request_link) }
+    let_it_be(:linked_read) { create(:vulnerability_read, project: project) }
+    let_it_be(:other_linked_read) { create(:vulnerability_read, project: project) }
+    let_it_be(:unlinked_read) { create(:vulnerability_read, project: project) }
+
+    before_all do
+      create_list(:vulnerabilities_merge_request_link, 2, vulnerability: linked_read.vulnerability)
+      create(:vulnerabilities_merge_request_link, vulnerability: other_linked_read.vulnerability)
+    end
+
+    subject { described_class.with_merge_request_links(after_vulnerability_id: 0, limit: 10) }
+
+    it 'returns only vulnerabilities with a merge request link' do
+      is_expected.to contain_exactly(linked_read, other_linked_read)
+    end
+
+    it 'returns only links after the given vulnerability ID' do
+      expect(described_class.with_merge_request_links(after_vulnerability_id: linked_read.vulnerability_id, limit: 10))
+        .to contain_exactly(other_linked_read)
+    end
+
+    it 'limits by vulnerability, not by link' do
+      expect(described_class.with_merge_request_links(after_vulnerability_id: 0, limit: 2))
+        .to contain_exactly(linked_read, other_linked_read)
+    end
+
+    it 'does not count links without a read towards the limit' do
+      expect(described_class.where(vulnerability_id: link_without_read.vulnerability_id)).to be_empty
+
+      expect(described_class.with_merge_request_links(after_vulnerability_id: 0, limit: 1))
+        .to contain_exactly(linked_read)
     end
   end
 
@@ -428,6 +536,14 @@ RSpec.describe Vulnerabilities::Read, type: :model, feature_category: :vulnerabi
       end
 
       expect(recorder.count).to eq(9)
+    end
+
+    it '.with_export_entities without notes' do
+      recorder = ActiveRecord::QueryRecorder.new do
+        described_class.with_export_entities(preload_notes: false).to_a
+      end
+
+      expect(recorder.count).to eq(8)
     end
 
     # Generate test for the scope preload_for_es_indexing
@@ -613,6 +729,24 @@ RSpec.describe Vulnerabilities::Read, type: :model, feature_category: :vulnerabi
       expect(described_class.with_true_positive_ai_flag.map(&:vulnerability_id))
         .to contain_exactly(matching_vulnerability.id)
     end
+
+    context 'when detection changed the verdict after a user removed it' do
+      include_context 'with an AI false positive verdict changed after its removal'
+
+      let(:vulnerability) { create_vulnerability_with_finding(project) }
+
+      before do
+        # The database trigger creates the read without its finding, which ingestion links.
+        described_class.find_by!(vulnerability: vulnerability).update!(vulnerability_occurrence: vulnerability.finding)
+      end
+
+      it 'returns the read when the new verdict is not a false positive' do
+        rerun_ai_verdict_after_removal(vulnerability,
+          first_score: likely_false_positive_score, rerun_score: likely_true_positive_score)
+
+        expect(described_class.with_true_positive_ai_flag.map(&:vulnerability_id)).to include(vulnerability.id)
+      end
+    end
   end
 
   describe '.with_ai_created_merge_request' do
@@ -620,7 +754,7 @@ RSpec.describe Vulnerabilities::Read, type: :model, feature_category: :vulnerabi
 
     before_all do
       create(:vulnerabilities_merge_request_link, vulnerability: matching_vulnerability,
-        merge_request: create(:merge_request), created_by_ai_workflow: true)
+        merge_request: create(:merge_request), source: :ai_workflow)
       create(:vulnerability_read, vulnerability: matching_vulnerability, project: project)
 
       human_vulnerability = create(:vulnerability, project: project)
@@ -923,6 +1057,18 @@ RSpec.describe Vulnerabilities::Read, type: :model, feature_category: :vulnerabi
     it { is_expected.to contain_exactly(unarchived_vulnerability_read) }
   end
 
+  describe '.with_archived_other_than' do
+    let_it_be(:active_project) { create(:project) }
+    let_it_be(:archived_project) { create(:project, :archived) }
+    let_it_be(:archived_vulnerability_read) { create(:vulnerability_read, project: archived_project) }
+    let_it_be(:unarchived_vulnerability_read) { create(:vulnerability_read, project: active_project) }
+
+    it 'returns the reads whose archived value differs from the given one', :aggregate_failures do
+      expect(described_class.with_archived_other_than(true)).to contain_exactly(unarchived_vulnerability_read)
+      expect(described_class.with_archived_other_than(false)).to contain_exactly(archived_vulnerability_read)
+    end
+  end
+
   describe '.order_traversal_ids_asc' do
     let_it_be(:group_1) { create(:group) }
     let_it_be(:group_3) { create(:group) }
@@ -1013,7 +1159,7 @@ RSpec.describe Vulnerabilities::Read, type: :model, feature_category: :vulnerabi
     describe '.in_parent_group_after_and_including' do
       subject { described_class.in_parent_group_after_and_including(another_vulnerability_on_project_on_child_1) }
 
-      it do
+      it 'returns the given record and those after it by traversal IDs and ID' do
         is_expected.to match_array([
           another_vulnerability_on_project_on_child_1,
           vulnerability_on_project_on_child_2,
@@ -1025,7 +1171,7 @@ RSpec.describe Vulnerabilities::Read, type: :model, feature_category: :vulnerabi
     describe '.in_parent_group_before_and_including' do
       subject { described_class.in_parent_group_before_and_including(another_vulnerability_on_project_on_child_1) }
 
-      it do
+      it 'returns the given record and those before it by traversal IDs and ID' do
         is_expected.to match_array([
           vulnerability_on_project_on_parent,
           vulnerability_on_project_on_child_1,
@@ -1182,6 +1328,18 @@ RSpec.describe Vulnerabilities::Read, type: :model, feature_category: :vulnerabi
         expect(result).to eq(Search::Elastic::References::Vulnerability.serialize(vulnerability_read))
       end
     end
+
+    context 'when dual write is disabled' do
+      before do
+        stub_feature_flags(vulnerability_read_es_dual_write: false)
+      end
+
+      it 'returns only the Vulnerability reference string' do
+        result = vulnerability_read.elastic_reference
+
+        expect(result).to eq(Search::Elastic::References::Vulnerability.serialize(vulnerability_read))
+      end
+    end
   end
 
   describe '#dual_write_to_es?' do
@@ -1196,6 +1354,16 @@ RSpec.describe Vulnerabilities::Read, type: :model, feature_category: :vulnerabi
       let(:migration_finished) { true }
 
       it { expect(vulnerability_read.dual_write_to_es?).to be(true) }
+    end
+
+    context 'when feature flag is disabled' do
+      let(:migration_finished) { true }
+
+      before do
+        stub_feature_flags(vulnerability_read_es_dual_write: false)
+      end
+
+      it { expect(vulnerability_read.dual_write_to_es?).to be(false) }
     end
 
     context 'when migration has not finished' do

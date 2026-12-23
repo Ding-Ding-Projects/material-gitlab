@@ -24,6 +24,12 @@ RSpec.describe Issues::DestroyService, feature_category: :team_planning do
         })
     end
 
+    it 'triggers the work_item_deleted GraphQL subscription' do
+      expect(GraphqlTriggers).to receive(:work_item_deleted).with(issue)
+
+      service.execute(issue)
+    end
+
     it 'updates open issues count cache' do
       expect_next_instance_of(Projects::OpenIssuesCountService) do |instance|
         expect(instance).to receive(:delete_cache)
@@ -43,6 +49,25 @@ RSpec.describe Issues::DestroyService, feature_category: :team_planning do
 
     it_behaves_like 'service deleting label links' do
       let(:issuable) { issue }
+    end
+
+    context 'when the issue is in a milestone', :use_clean_rails_memory_store_caching do
+      let(:milestone) { create(:milestone, project: project) }
+      let!(:issue) { create(:issue, :closed, project: project, milestone: milestone) }
+
+      before do
+        create(:issue, project: project, milestone: milestone)
+      end
+
+      it 'refreshes the issue counts of the milestone', :aggregate_failures do
+        expect(Milestones::IssuesCountService.new(milestone).count).to eq(2)
+        expect(Milestones::ClosedIssuesCountService.new(milestone).count).to eq(1)
+
+        service.execute(issue.reload)
+
+        expect(Milestones::IssuesCountService.new(milestone).count).to eq(1)
+        expect(Milestones::ClosedIssuesCountService.new(milestone).count).to eq(0)
+      end
     end
   end
 

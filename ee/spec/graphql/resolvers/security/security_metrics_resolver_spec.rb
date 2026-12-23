@@ -100,7 +100,7 @@ RSpec.describe Resolvers::Security::SecurityMetricsResolver, feature_category: :
               traversal_ids: project2.namespace.traversal_ids)
           end
 
-          let(:service_instance) { instance_double(::Security::Dashboard::SecurityAttributesProjectFilterService) }
+          let(:finder_instance) { instance_double(::Security::ProjectsByAttributesFinder) }
 
           context 'when security_attributes_filters is provided' do
             let(:args) do
@@ -111,15 +111,16 @@ RSpec.describe Resolvers::Security::SecurityMetricsResolver, feature_category: :
               }
             end
 
-            it 'calls SecurityAttributesProjectFilterService' do
-              expect(::Security::Dashboard::SecurityAttributesProjectFilterService)
+            it 'calls ProjectsByAttributesFinder' do
+              expect(::Security::ProjectsByAttributesFinder)
                 .to receive(:new)
                 .with(namespace: group, attribute_filters: anything)
-                .and_return(service_instance)
-              expect(service_instance).to receive(:execute)
-                .and_return({ status: :success, project_ids: [project.id] })
+                .and_return(finder_instance)
+              expect(finder_instance).to receive(:execute)
+                .and_return([project.id])
 
               expect(resolved_metrics).to eq(group)
+              expect(ctx[:project_id]).to eq([project.id])
             end
           end
 
@@ -133,15 +134,16 @@ RSpec.describe Resolvers::Security::SecurityMetricsResolver, feature_category: :
               }
             end
 
-            it 'calls SecurityAttributesProjectFilterService for intersection' do
-              expect(::Security::Dashboard::SecurityAttributesProjectFilterService)
+            it 'calls ProjectsByAttributesFinder for intersection' do
+              expect(::Security::ProjectsByAttributesFinder)
                 .to receive(:new)
                 .with(namespace: group, attribute_filters: anything)
-                .and_return(service_instance)
-              expect(service_instance).to receive(:execute)
-                .and_return({ status: :success, project_ids: [project.id] })
+                .and_return(finder_instance)
+              expect(finder_instance).to receive(:execute)
+                .and_return([project.id])
 
               expect(resolved_metrics).to eq(group)
+              expect(ctx[:project_id]).to eq([project.id])
             end
           end
 
@@ -152,8 +154,8 @@ RSpec.describe Resolvers::Security::SecurityMetricsResolver, feature_category: :
               }
             end
 
-            it 'does not call SecurityAttributesProjectFilterService' do
-              expect(::Security::Dashboard::SecurityAttributesProjectFilterService).not_to receive(:new)
+            it 'does not call ProjectsByAttributesFinder' do
+              expect(::Security::ProjectsByAttributesFinder).not_to receive(:new)
 
               expect(resolved_metrics).to eq(group)
             end
@@ -173,16 +175,16 @@ RSpec.describe Resolvers::Security::SecurityMetricsResolver, feature_category: :
             end
           end
 
-          context 'when the service returns empty project_ids' do
+          context 'when the finder returns no project ids' do
             let(:attribute_filters) do
               [{ operator: 'IS_ONE_OF', attributes: [attr_production.to_global_id.to_s] }]
             end
 
             before do
-              allow(::Security::Dashboard::SecurityAttributesProjectFilterService)
-                .to receive(:new).and_return(service_instance)
-              allow(service_instance).to receive(:execute)
-                .and_return({ status: :success, project_ids: returned_project_ids })
+              allow(::Security::ProjectsByAttributesFinder)
+                .to receive(:new).and_return(finder_instance)
+              allow(finder_instance).to receive(:execute)
+                .and_return(returned_project_ids)
             end
 
             context 'with only attribute filters' do
@@ -272,8 +274,8 @@ RSpec.describe Resolvers::Security::SecurityMetricsResolver, feature_category: :
             }
           end
 
-          it 'does not call SecurityAttributesProjectFilterService' do
-            expect(::Security::Dashboard::SecurityAttributesProjectFilterService).not_to receive(:new)
+          it 'does not call ProjectsByAttributesFinder' do
+            expect(::Security::ProjectsByAttributesFinder).not_to receive(:new)
 
             resolve(described_class, obj: operate_on, args: args, ctx: ctx, arg_style: :internal)
           end
@@ -286,7 +288,7 @@ RSpec.describe Resolvers::Security::SecurityMetricsResolver, feature_category: :
     end
 
     context 'when operated on an organization' do
-      let_it_be(:organization) { create(:organization) }
+      let_it_be_with_reload(:organization) { create(:organization) }
 
       let(:operate_on) { organization }
       let(:filter_args) { {} }
@@ -301,6 +303,14 @@ RSpec.describe Resolvers::Security::SecurityMetricsResolver, feature_category: :
         context 'when the organization_security_dashboard feature flag is disabled' do
           before do
             stub_feature_flags(organization_security_dashboard: false)
+          end
+
+          it_behaves_like 'returns nil when unauthorized'
+        end
+
+        context 'when the organization has a linked group' do
+          before do
+            create(:organization_linked_group, organization: organization)
           end
 
           it_behaves_like 'returns nil when unauthorized'
@@ -341,7 +351,7 @@ RSpec.describe Resolvers::Security::SecurityMetricsResolver, feature_category: :
     end
 
     context 'when operated on an object other than group or project' do
-      let_it_be(:operate_on) { InstanceSecurityDashboard.new(current_user, project_ids: [project.id]) }
+      let_it_be(:operate_on) { InstanceSecurityDashboard.new(current_user) }
 
       let(:filter_args) do
         {

@@ -11,9 +11,9 @@ module WorkItems
             @subject.namespace.licensed_feature_available?(:configurable_work_item_types)
           else
             # rubocop:disable Gitlab/NoCodeCoverageComment -- admin_work_item_lifecycle is not yet implemented at the organization level
-            # :nocov:
+            # simplecov:disable
             License.feature_available?(:configurable_work_item_types)
-            # :nocov:
+            # simplecov:enable
             # rubocop:enable Gitlab/NoCodeCoverageComment
           end
         end

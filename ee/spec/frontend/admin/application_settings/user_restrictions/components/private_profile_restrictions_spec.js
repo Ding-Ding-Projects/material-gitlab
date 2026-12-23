@@ -42,11 +42,11 @@ describe('PrivateProfileRestrictions', () => {
   };
 
   const findDefaultToPrivateProfilesHiddenField = () =>
-    wrapper.findByTestId(`${defaultProps.defaultToPrivateProfiles.id}-hidden`);
+    wrapper.findByTestId('default-to-private-profiles-hidden');
   const findDefaultToPrivateProfilesCheckbox = () =>
     wrapper.findByTestId(defaultProps.defaultToPrivateProfiles.id);
   const findAllowPrivateProfilesHiddenField = () =>
-    wrapper.findByTestId(`${defaultProps.allowPrivateProfiles.id}-hidden`);
+    wrapper.findByTestId('allow-private-profiles-hidden');
   const findAllowPrivateProfilesCheckbox = () =>
     wrapper.findComponentByTestId(defaultProps.allowPrivateProfiles.id);
 
@@ -190,17 +190,19 @@ describe('PrivateProfileRestrictions', () => {
         expect(findDisabledHelpLink().exists()).toBe(false);
       });
 
-      it('when allowPrivateProfiles is updated to false, defaultToPrivateProfiles is also disabled and set to false', async () => {
-        expect(findDefaultToPrivateProfilesCheckbox().attributes('checked')).toBe('true');
+      describe('when allowPrivateProfiles is updated to false', () => {
+        it('defaultToPrivateProfiles is also disabled and set to false', async () => {
+          expect(findDefaultToPrivateProfilesCheckbox().attributes('checked')).toBe('true');
 
-        findAllowPrivateProfilesCheckbox().vm.$emit('input', false);
-        await nextTick();
+          findAllowPrivateProfilesCheckbox().vm.$emit('input', false);
+          await nextTick();
 
-        expect(findDefaultToPrivateProfilesCheckbox().attributes('checked')).toBeUndefined();
-        expect(findDefaultToPrivateProfilesCheckbox().attributes().disabled).toBe('true');
-        expect(findDisabledLockIcon().exists()).toBe(true);
-        expect(findDisabledPopover().exists()).toBe(true);
-        expect(findDisabledHelpLink().exists()).toBe(true);
+          expect(findDefaultToPrivateProfilesCheckbox().attributes('checked')).toBeUndefined();
+          expect(findDefaultToPrivateProfilesCheckbox().attributes().disabled).toBe('true');
+          expect(findDisabledLockIcon().exists()).toBe(true);
+          expect(findDisabledPopover().exists()).toBe(true);
+          expect(findDisabledHelpLink().exists()).toBe(true);
+        });
       });
     });
   });

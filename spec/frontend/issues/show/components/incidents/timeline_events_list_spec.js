@@ -53,6 +53,7 @@ const mountComponent = () => {
       fullPath: 'group/project',
       issuableId: '1',
       canUpdateTimelineEvent: true,
+      canDeleteTimelineEvent: true,
     },
     apolloProvider,
   });
@@ -122,36 +123,54 @@ describe('template', () => {
       mockConfirmAction({ confirmed: true });
     });
 
-    it('should delete when button is clicked', async () => {
-      const expectedVars = { input: { id: mockEvents[0].id } };
-      await clickFirstDeleteButton();
+    describe('when button is clicked', () => {
+      let expectedVars;
 
-      expect(deleteResponseSpy).toHaveBeenCalledWith(expectedVars);
+      beforeEach(async () => {
+        expectedVars = { input: { id: mockEvents[0].id } };
+        await clickFirstDeleteButton();
+      });
+
+      it('should delete', () => {
+        expect(deleteResponseSpy).toHaveBeenCalledWith(expectedVars);
+      });
     });
 
-    it('should show an error when delete returns an error', async () => {
-      const expectedError = {
-        message: 'Error deleting incident timeline event: Item does not exist',
-      };
+    describe('when delete returns an error', () => {
+      let expectedError;
 
-      deleteResponseSpy.mockResolvedValue(timelineEventsDeleteEventError);
+      beforeEach(async () => {
+        expectedError = {
+          message: 'Error deleting incident timeline event: Item does not exist',
+        };
 
-      await clickFirstDeleteButton();
+        deleteResponseSpy.mockResolvedValue(timelineEventsDeleteEventError);
 
-      expect(createAlert).toHaveBeenCalledWith(expectedError);
+        await clickFirstDeleteButton();
+      });
+
+      it('should show an error', () => {
+        expect(createAlert).toHaveBeenCalledWith(expectedError);
+      });
     });
 
-    it('should show an error when delete fails', async () => {
-      const expectedAlertArgs = {
-        captureError: true,
-        error: new Error(),
-        message: 'Something went wrong while deleting the incident timeline event.',
-      };
-      deleteResponseSpy.mockRejectedValueOnce();
+    describe('when delete fails', () => {
+      let expectedAlertArgs;
 
-      await clickFirstDeleteButton();
+      beforeEach(async () => {
+        expectedAlertArgs = {
+          captureError: true,
+          error: new Error(),
+          message: 'Something went wrong while deleting the incident timeline event.',
+        };
+        deleteResponseSpy.mockRejectedValueOnce();
 
-      expect(createAlert).toHaveBeenCalledWith(expectedAlertArgs);
+        await clickFirstDeleteButton();
+      });
+
+      it('should show an error', () => {
+        expect(createAlert).toHaveBeenCalledWith(expectedAlertArgs);
+      });
     });
   });
 });
@@ -191,30 +210,42 @@ describe('Edit Functionality', () => {
   });
 
   describe('error handling', () => {
-    it('should show an error when submission returns an error', async () => {
-      const expectedAlertArgs = {
-        message: `Error updating incident timeline event: ${timelineEventsEditEventError.data.timelineEventUpdate.errors[0]}`,
-      };
-      editResponseSpy.mockResolvedValueOnce(timelineEventsEditEventError);
+    describe('when submission returns an error', () => {
+      let expectedAlertArgs;
 
-      await findEditEvent().vm.$emit('handle-save-edit', fakeEventSaveData);
-      await waitForPromises();
+      beforeEach(async () => {
+        expectedAlertArgs = {
+          message: `Error updating incident timeline event: ${timelineEventsEditEventError.data.timelineEventUpdate.errors[0]}`,
+        };
+        editResponseSpy.mockResolvedValueOnce(timelineEventsEditEventError);
 
-      expect(createAlert).toHaveBeenCalledWith(expectedAlertArgs);
+        await findEditEvent().vm.$emit('handle-save-edit', fakeEventSaveData);
+        await waitForPromises();
+      });
+
+      it('should show an error', () => {
+        expect(createAlert).toHaveBeenCalledWith(expectedAlertArgs);
+      });
     });
 
-    it('should show an error when submission fails', async () => {
-      const expectedAlertArgs = {
-        captureError: true,
-        error: new Error(),
-        message: 'Something went wrong while updating the incident timeline event.',
-      };
-      editResponseSpy.mockRejectedValueOnce();
+    describe('when submission fails', () => {
+      let expectedAlertArgs;
 
-      await findEditEvent().vm.$emit('handle-save-edit', fakeEventSaveData);
-      await waitForPromises();
+      beforeEach(async () => {
+        expectedAlertArgs = {
+          captureError: true,
+          error: new Error(),
+          message: 'Something went wrong while updating the incident timeline event.',
+        };
+        editResponseSpy.mockRejectedValueOnce();
 
-      expect(createAlert).toHaveBeenCalledWith(expectedAlertArgs);
+        await findEditEvent().vm.$emit('handle-save-edit', fakeEventSaveData);
+        await waitForPromises();
+      });
+
+      it('should show an error', () => {
+        expect(createAlert).toHaveBeenCalledWith(expectedAlertArgs);
+      });
     });
 
     it('should keep the form open on failed addition', async () => {

@@ -11,13 +11,163 @@ RSpec.describe API::MarkdownUploads, feature_category: :team_planning do
 
   let_it_be(:public_project) { create(:project, :public) }
 
-  let_it_be(:user) { create(:user, guest_of: [project, group]) }
+  let_it_be(:archived_project) { create(:project, :private, :archived) }
+  let_it_be(:archived_group) { create(:group, :private, :archived) }
+
+  let_it_be(:user) { create(:user, guest_of: [project, group, archived_project, archived_group]) }
+  let_it_be(:non_member) { create(:user) }
+
+  shared_examples 'serving an object-stored upload as an attachment' do |uploader_class, upload_trait|
+    include WorkhorseHelpers
+
+    let(:upload) do
+      uploader = create(:upload, upload_trait, :with_file, model: upload_model, filename: 'image.svg').retrieve_uploader
+      uploader.migrate!(ObjectStorage::Store::REMOTE)
+      uploader.upload
+    end
+
+    let(:expected_disposition) { %(attachment; filename="image.svg"; filename*=UTF-8''image.svg) }
+
+    context 'with proxy download' do
+      before do
+        stub_uploads_object_storage(uploader_class, proxy_download: true)
+      end
+
+      it 'tells Workhorse to send the upload as an attachment' do
+        get api(path, downloader)
+
+        expect(response).to have_gitlab_http_status(:ok)
+
+        type, params = workhorse_send_data
+
+        expect(type).to eq('send-url')
+        expect(params['ResponseHeaders']).to include('Content-Disposition' => [expected_disposition])
+      end
+    end
+
+    context 'with direct download' do
+      before do
+        stub_uploads_object_storage(uploader_class, proxy_download: false)
+      end
+
+      it 'redirects to the upload with an attachment disposition' do
+        get api(path, downloader)
+
+        expect(response).to have_gitlab_http_status(:found)
+
+        query = Rack::Utils.parse_query(URI.parse(response.location).query)
+
+        expect(query).to include('response-content-disposition' => expected_disposition)
+      end
+    end
+  end
+
+  shared_examples 'peeking at the markdown upload byte budget' do
+    context 'with a 1 MB markdown upload byte budget', :clean_gitlab_redis_rate_limiting do
+      include_context 'with a 1 MB markdown upload byte budget'
+
+      context 'when the budget is exceeded' do
+        before do
+          spend_markdown_upload_bytes(1.megabyte + 1, scope: { user: user })
+        end
+
+        it 'returns 429' do
+          post api(path, user), headers: headers
+
+          expect(response).to have_gitlab_http_status(:too_many_requests)
+        end
+
+        context 'when markdown_uploads_rate_limit_enforce is disabled' do
+          before do
+            stub_feature_flags(markdown_uploads_rate_limit_enforce: false)
+          end
+
+          it 'returns 200' do
+            post api(path, user), headers: headers
+
+            expect(response).to have_gitlab_http_status(:ok)
+          end
+        end
+      end
+
+      context 'when the budget is exactly spent' do
+        before do
+          spend_markdown_upload_bytes(1.megabyte, scope: { user: user })
+        end
+
+        it 'does not charge the budget' do
+          2.times do
+            post api(path, user), headers: headers
+
+            expect(response).to have_gitlab_http_status(:ok)
+          end
+        end
+      end
+    end
+  end
+
+  shared_examples 'charging the markdown upload byte budget' do
+    context 'with a 1 MB markdown upload byte budget', :clean_gitlab_redis_rate_limiting do
+      include WorkhorseHelpers
+      include_context 'workhorse headers'
+      include_context 'with a 1 MB markdown upload byte budget'
+
+      let(:file) { fixture_file_upload("spec/fixtures/dk.png", "image/png") }
+
+      def upload
+        workhorse_finalize(
+          api(path, user),
+          file_key: :file,
+          params: { file: file },
+          headers: workhorse_headers,
+          send_rewritten_field: true
+        )
+      end
+
+      it 'accepts an upload that fits in the remaining budget' do
+        spend_markdown_upload_bytes(1.megabyte - file.size, scope: { user: user })
+
+        expect { upload }.to change { Upload.count }.by(1)
+        expect(response).to have_gitlab_http_status(:created)
+      end
+
+      it 'rejects an upload one byte over the remaining budget' do
+        spend_markdown_upload_bytes(1.megabyte - file.size + 1, scope: { user: user })
+
+        expect { upload }.not_to change { Upload.count }
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+      end
+
+      context 'when markdown_uploads_rate_limit_enforce is disabled' do
+        before do
+          stub_feature_flags(markdown_uploads_rate_limit_enforce: false)
+        end
+
+        it 'accepts an upload over the budget' do
+          spend_markdown_upload_bytes(1.megabyte, scope: { user: user })
+
+          expect { upload }.to change { Upload.count }.by(1)
+          expect(response).to have_gitlab_http_status(:created)
+        end
+      end
+    end
+  end
+
+  shared_examples 'rejecting a blank markdown upload' do
+    it 'returns 400 for a blank file param' do
+      expect { post api(path, user), params: { file: '' } }.not_to change { Upload.count }
+
+      expect(response).to have_gitlab_http_status(:bad_request)
+    end
+  end
 
   describe "POST /projects/:id/uploads/authorize" do
     include WorkhorseHelpers
 
     let(:headers) { workhorse_internal_api_request_header.merge({ 'HTTP_GITLAB_WORKHORSE' => 1 }) }
     let(:path) { "/projects/#{project.id}/uploads/authorize" }
+
+    it_behaves_like 'peeking at the markdown upload byte budget'
 
     context 'with authorized user' do
       it "returns 200" do
@@ -30,9 +180,19 @@ RSpec.describe API::MarkdownUploads, feature_category: :team_planning do
 
     context 'with unauthorized user' do
       it "returns 404" do
-        post api(path, create(:user)), headers: headers
+        post api(path, non_member), headers: headers
 
         expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
+
+    context 'when the project is archived' do
+      let(:project) { archived_project }
+
+      it 'returns 403' do
+        post api(path, user), headers: headers
+
+        expect(response).to have_gitlab_http_status(:forbidden)
       end
     end
 
@@ -69,6 +229,9 @@ RSpec.describe API::MarkdownUploads, feature_category: :team_planning do
   describe "POST /projects/:id/uploads" do
     let(:file) { fixture_file_upload("spec/fixtures/dk.png", "image/png") }
     let(:path) { "/projects/#{project.id}/uploads" }
+
+    it_behaves_like 'charging the markdown upload byte budget'
+    it_behaves_like 'rejecting a blank markdown upload'
 
     it "uploads the file through the upload service and returns its info" do
       expect(UploadService).to receive(:new).with(project, anything, uploaded_by_user_id: user.id).and_call_original
@@ -128,6 +291,16 @@ RSpec.describe API::MarkdownUploads, feature_category: :team_planning do
         expect(response).to have_gitlab_http_status(:unauthorized)
       end
     end
+
+    context 'when the project is archived' do
+      let(:project) { archived_project }
+
+      it 'returns 403 and stores nothing' do
+        expect { post api(path, user), params: { file: file } }.not_to change { Upload.count }
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+      end
+    end
   end
 
   shared_examples 'an unauthorized request' do
@@ -140,7 +313,7 @@ RSpec.describe API::MarkdownUploads, feature_category: :team_planning do
 
   describe "GET /projects/:id/uploads" do
     let_it_be(:uploads) { create_list(:upload, 3, :issuable_upload, model: project) }
-    let_it_be(:other_upload) { create(:upload, :issuable_upload, model: create(:project)) }
+    let_it_be(:other_upload) { create(:upload, :issuable_upload, model: public_project) }
 
     let(:path) { "/projects/#{project.id}/uploads" }
 
@@ -153,7 +326,7 @@ RSpec.describe API::MarkdownUploads, feature_category: :team_planning do
     context 'when authenticated with a token that has the ai_workflows scope' do
       let_it_be(:oauth_token) { create(:oauth_access_token, user: project_maintainer, scopes: [:ai_workflows]) }
 
-      it 'does not allow listing uploads (POST-only scope)' do
+      it 'does not allow listing uploads' do
         get api(path, oauth_access_token: oauth_token)
 
         expect(response).to have_gitlab_http_status(:forbidden)
@@ -195,6 +368,21 @@ RSpec.describe API::MarkdownUploads, feature_category: :team_planning do
       end
     end
 
+    it_behaves_like 'serving an object-stored upload as an attachment', FileUploader, :issuable_upload do
+      let(:upload_model) { project }
+      let(:downloader) { project_maintainer }
+    end
+
+    context 'when authenticated with a token that has the ai_workflows scope' do
+      let_it_be(:oauth_token) { create(:oauth_access_token, user: project_maintainer, scopes: [:ai_workflows]) }
+
+      it 'does not allow downloading by ID' do
+        get api(path, oauth_access_token: oauth_token)
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+      end
+    end
+
     context 'when the upload does not exist' do
       let(:path) { "/projects/#{project.id}/uploads/#{non_existing_record_id}" }
 
@@ -223,6 +411,11 @@ RSpec.describe API::MarkdownUploads, feature_category: :team_planning do
         .to eq(%(attachment; filename="test.jpg"; filename*=UTF-8''test.jpg))
     end
 
+    it_behaves_like 'serving an object-stored upload as an attachment', FileUploader, :issuable_upload do
+      let(:upload_model) { project }
+      let(:downloader) { project_maintainer }
+    end
+
     context 'when the secret does not match' do
       let(:path) { "/projects/#{project.id}/uploads/invalid_secret/#{upload.filename}" }
 
@@ -235,9 +428,36 @@ RSpec.describe API::MarkdownUploads, feature_category: :team_planning do
 
     context 'with a user that does not have access to the project' do
       it 'returns 404' do
-        get api(path, create(:user))
+        get api(path, non_member)
 
         expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
+
+    context 'when authenticated with a token that has the ai_workflows scope' do
+      let_it_be(:oauth_token) { create(:oauth_access_token, user: user, scopes: [:ai_workflows]) }
+      let!(:upload) { create(:upload, :issuable_upload, :with_file, model: project, filename: 'test.jpg') }
+
+      it 'returns the uploaded file' do
+        get api(path, oauth_access_token: oauth_token)
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+
+      it 'allows HEAD requests' do
+        head api(path, oauth_access_token: oauth_token)
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+
+      context 'when the user does not have access to the project' do
+        let_it_be(:oauth_token) { create(:oauth_access_token, user: non_member, scopes: [:ai_workflows]) }
+
+        it 'returns 404' do
+          get api(path, oauth_access_token: oauth_token)
+
+          expect(response).to have_gitlab_http_status(:not_found)
+        end
       end
     end
 
@@ -294,6 +514,18 @@ RSpec.describe API::MarkdownUploads, feature_category: :team_planning do
 
     let(:path) { "/projects/#{project.id}/uploads/#{upload.secret}/#{upload.filename}" }
 
+    context 'when authenticated with a token that has the ai_workflows scope' do
+      let_it_be(:oauth_token) { create(:oauth_access_token, user: project_maintainer, scopes: [:ai_workflows]) }
+
+      it 'does not allow deleting the upload' do
+        expect do
+          delete api(path, oauth_access_token: oauth_token)
+        end.not_to change { Upload.count }
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+      end
+    end
+
     it 'deletes the given upload' do
       expect do
         delete api(path, project_maintainer)
@@ -321,21 +553,7 @@ RSpec.describe API::MarkdownUploads, feature_category: :team_planning do
     let(:headers) { workhorse_internal_api_request_header.merge({ 'HTTP_GITLAB_WORKHORSE' => 1 }) }
     let(:path) { "/groups/#{group.id}/uploads/authorize" }
 
-    before do
-      stub_feature_flags(group_uploads_api: group)
-    end
-
-    context 'when feature flag is disabled' do
-      before do
-        stub_feature_flags(group_uploads_api: false)
-      end
-
-      it 'returns 404' do
-        post api(path, user), headers: headers
-
-        expect(response).to have_gitlab_http_status(:not_found)
-      end
-    end
+    it_behaves_like 'peeking at the markdown upload byte budget'
 
     context 'with authorized user' do
       it "returns 200" do
@@ -348,9 +566,19 @@ RSpec.describe API::MarkdownUploads, feature_category: :team_planning do
 
     context 'with unauthorized user' do
       it "returns 404" do
-        post api(path, create(:user)), headers: headers
+        post api(path, non_member), headers: headers
 
         expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
+
+    context 'when the group is archived' do
+      let(:group) { archived_group }
+
+      it 'returns 403' do
+        post api(path, user), headers: headers
+
+        expect(response).to have_gitlab_http_status(:forbidden)
       end
     end
 
@@ -367,21 +595,8 @@ RSpec.describe API::MarkdownUploads, feature_category: :team_planning do
     let(:file) { fixture_file_upload("spec/fixtures/dk.png", "image/png") }
     let(:path) { "/groups/#{group.id}/uploads" }
 
-    before do
-      stub_feature_flags(group_uploads_api: group)
-    end
-
-    context 'when feature flag is disabled' do
-      before do
-        stub_feature_flags(group_uploads_api: false)
-      end
-
-      it 'returns 404' do
-        post api(path, user), params: { file: file }
-
-        expect(response).to have_gitlab_http_status(:not_found)
-      end
-    end
+    it_behaves_like 'charging the markdown upload byte budget'
+    it_behaves_like 'rejecting a blank markdown upload'
 
     it "uploads the file through the upload service and returns its info" do
       expect(UploadService).to receive(:new)
@@ -407,9 +622,19 @@ RSpec.describe API::MarkdownUploads, feature_category: :team_planning do
 
     context 'with unauthorized user' do
       it "returns 404" do
-        post api(path, create(:user)), params: { file: file }
+        post api(path, non_member), params: { file: file }
 
         expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
+
+    context 'when the group is archived' do
+      let(:group) { archived_group }
+
+      it 'returns 403 and stores nothing' do
+        expect { post api(path, user), params: { file: file } }.not_to change { Upload.count }
+
+        expect(response).to have_gitlab_http_status(:forbidden)
       end
     end
 
@@ -441,6 +666,16 @@ RSpec.describe API::MarkdownUploads, feature_category: :team_planning do
       expect_paginated_array_response(uploads.reverse.map(&:id))
     end
 
+    context 'when authenticated with a token that has the ai_workflows scope' do
+      let_it_be(:oauth_token) { create(:oauth_access_token, user: group_maintainer, scopes: [:ai_workflows]) }
+
+      it 'does not allow listing uploads' do
+        get api(path, oauth_access_token: oauth_token)
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+      end
+    end
+
     it_behaves_like 'an unauthorized request' do
       subject(:make_request) { get api(path, user) }
     end
@@ -465,6 +700,21 @@ RSpec.describe API::MarkdownUploads, feature_category: :team_planning do
       expect(response).to have_gitlab_http_status(:ok)
       expect(response.headers['Content-Disposition'])
         .to eq(%(attachment; filename="test.jpg"; filename*=UTF-8''test.jpg))
+    end
+
+    it_behaves_like 'serving an object-stored upload as an attachment', NamespaceFileUploader, :namespace_upload do
+      let(:upload_model) { group }
+      let(:downloader) { group_maintainer }
+    end
+
+    context 'when authenticated with a token that has the ai_workflows scope' do
+      let_it_be(:oauth_token) { create(:oauth_access_token, user: group_maintainer, scopes: [:ai_workflows]) }
+
+      it 'does not allow downloading by ID' do
+        get api(path, oauth_access_token: oauth_token)
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+      end
     end
 
     context 'when the upload does not exist' do
@@ -504,6 +754,11 @@ RSpec.describe API::MarkdownUploads, feature_category: :team_planning do
         .to eq(%(attachment; filename="test.jpg"; filename*=UTF-8''test.jpg))
     end
 
+    it_behaves_like 'serving an object-stored upload as an attachment', NamespaceFileUploader, :namespace_upload do
+      let(:upload_model) { group }
+      let(:downloader) { group_maintainer }
+    end
+
     context 'when the secret does not match' do
       let(:path) { "/groups/#{group.id}/uploads/invalid_secret/#{upload.filename}" }
 
@@ -516,9 +771,36 @@ RSpec.describe API::MarkdownUploads, feature_category: :team_planning do
 
     context 'with a user that does not have access to the group' do
       it 'returns 404' do
-        get api(path, create(:user))
+        get api(path, non_member)
 
         expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
+
+    context 'when authenticated with a token that has the ai_workflows scope' do
+      let_it_be(:oauth_token) { create(:oauth_access_token, user: user, scopes: [:ai_workflows]) }
+      let!(:upload) { create(:upload, :namespace_upload, :with_file, model: group, filename: 'test.jpg') }
+
+      it 'returns the uploaded file' do
+        get api(path, oauth_access_token: oauth_token)
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+
+      it 'allows HEAD requests' do
+        head api(path, oauth_access_token: oauth_token)
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+
+      context 'when the user does not have access to the group' do
+        let_it_be(:oauth_token) { create(:oauth_access_token, user: non_member, scopes: [:ai_workflows]) }
+
+        it 'returns 404' do
+          get api(path, oauth_access_token: oauth_token)
+
+          expect(response).to have_gitlab_http_status(:not_found)
+        end
       end
     end
 
@@ -581,6 +863,18 @@ RSpec.describe API::MarkdownUploads, feature_category: :team_planning do
       end.to change { Upload.count }.by(-1)
 
       expect(response).to have_gitlab_http_status(:no_content)
+    end
+
+    context 'when authenticated with a token that has the ai_workflows scope' do
+      let_it_be(:oauth_token) { create(:oauth_access_token, user: group_maintainer, scopes: [:ai_workflows]) }
+
+      it 'does not allow deleting the upload' do
+        expect do
+          delete api(path, oauth_access_token: oauth_token)
+        end.not_to change { Upload.count }
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+      end
     end
 
     it_behaves_like 'an unauthorized request' do

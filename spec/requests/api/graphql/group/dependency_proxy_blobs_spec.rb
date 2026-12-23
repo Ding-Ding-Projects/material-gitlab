@@ -6,8 +6,8 @@ RSpec.describe 'getting dependency proxy blobs in a group', feature_category: :v
   using RSpec::Parameterized::TableSyntax
   include GraphqlHelpers
 
-  let_it_be(:owner) { create(:user) }
   let_it_be_with_reload(:group) { create(:group) }
+  let_it_be(:owner) { create(:user, owner_of: group) }
   let_it_be(:blob) { create(:dependency_proxy_blob, group: group) }
   let_it_be(:blob2) { create(:dependency_proxy_blob, file_name: 'blob2.json', group: group) }
   let_it_be(:blobs) { [blob, blob2].flatten }
@@ -48,14 +48,13 @@ RSpec.describe 'getting dependency proxy blobs in a group', feature_category: :v
 
   before do
     stub_config(dependency_proxy: { enabled: true })
-    group.add_owner(owner)
   end
 
-  subject { post_graphql(query, current_user: user, variables: variables) }
+  subject(:result) { post_graphql(query, current_user: user, variables: variables) }
 
   it_behaves_like 'a working graphql query' do
     before do
-      subject
+      result
     end
   end
 
@@ -82,7 +81,7 @@ RSpec.describe 'getting dependency proxy blobs in a group', feature_category: :v
       end
 
       it 'return the proper response' do
-        subject
+        result
 
         if access_granted
           expect(dependency_proxy_blobs_response.size).to eq(blobs.size)
@@ -93,7 +92,7 @@ RSpec.describe 'getting dependency proxy blobs in a group', feature_category: :v
     end
   end
 
-  context 'limiting the number of blobs' do
+  context 'when limiting the number of blobs' do
     let(:limit) { 1 }
     let(:variables) do
       { path: group.full_path, n: limit }
@@ -110,40 +109,40 @@ RSpec.describe 'getting dependency proxy blobs in a group', feature_category: :v
     end
 
     it 'only returns N blobs' do
-      subject
+      result
 
       expect(dependency_proxy_blobs_response.size).to eq(limit)
     end
   end
 
   it 'returns the total count of blobs' do
-    subject
+    result
 
     expect(dependency_proxy_blob_count_response).to eq(blobs.size)
   end
 
   it 'returns the total size' do
-    subject
+    result
     expected_size = ActiveSupport::NumberHelper.number_to_human_size(blobs.inject(0) { |sum, blob| sum + blob.size })
     expect(dependency_proxy_total_size_response).to eq(expected_size)
   end
 
   it 'returns the total size in bytes' do
-    subject
+    result
     expected_size = blobs.inject(0) { |sum, blob| sum + blob.size }
     expect(dependency_proxy_total_size_bytes_response.to_i).to eq(expected_size)
   end
 
   context 'with a giant size blob' do
-    let_it_be(:owner) { create(:user) }
     let_it_be_with_reload(:group) { create(:group) }
+    let_it_be(:owner) { create(:user, owner_of: group) }
     let_it_be(:blob) do
       create(:dependency_proxy_blob, file_name: 'blob2.json', group: group, size: GraphQL::Types::Int::MAX + 1)
     end
 
     let_it_be(:blobs) { [blob].flatten }
 
-    context 'using dependencyProxyTotalSizeInBytes' do
+    context 'when using dependencyProxyTotalSizeInBytes' do
       let(:fields) do
         <<~GQL
           #{query_graphql_field('dependency_proxy_blobs', {}, dependency_proxy_blob_fields)}
@@ -159,7 +158,7 @@ RSpec.describe 'getting dependency proxy blobs in a group', feature_category: :v
       end
     end
 
-    context 'using dependencyProxyTotalSizeBytes' do
+    context 'when using dependencyProxyTotalSizeBytes' do
       let(:fields) do
         <<~GQL
           #{query_graphql_field('dependency_proxy_blobs', {}, dependency_proxy_blob_fields)}
@@ -179,30 +178,34 @@ RSpec.describe 'getting dependency proxy blobs in a group', feature_category: :v
     end
   end
 
-  context 'when current organization differs from the group organization' do
-    let_it_be(:other_organization) { create(:organization) }
-    let_it_be(:other_group) { create(:group, :private, organization: other_organization) }
-
+  context 'with a fine-grained personal access token' do
     let(:query) do
-      graphql_query_for(
-        'group',
-        { 'fullPath' => other_group.full_path },
-        fields
-      )
+      graphql_query_for(:group, { full_path: group.full_path }, query_nodes(:dependencyProxyBlobs, :fileName))
     end
 
-    before_all do
-      other_group.add_owner(owner)
+    let(:boundary_object) { group }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', [:read_group, :read_dependency_proxy]
+
+    it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_group do
+      let(:parent_data_path) { %i[group] }
+      let(:field_data_path) { %i[group dependencyProxyBlobs] }
     end
 
-    before do
-      current_organization.mark_as_isolated!
-    end
+    context 'when the token can read the dependency proxy' do
+      let(:pat) do
+        create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(group),
+          permissions: %w[read_group read_dependency_proxy])
+      end
 
-    it 'does not return the group' do
-      subject
+      it 'returns the blobs', :aggregate_failures do
+        request
 
-      expect(graphql_data['group']).to be_nil
+        expect_graphql_errors_to_be_empty
+        expect(graphql_data_at(:group, :dependencyProxyBlobs, :nodes, :fileName))
+          .to match_array(blobs.map(&:file_name))
+      end
     end
   end
 end

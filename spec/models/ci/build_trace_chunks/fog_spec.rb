@@ -236,4 +236,50 @@ RSpec.describe Ci::BuildTraceChunks::Fog, feature_category: :continuous_integrat
       is_expected.to eq([[build.id, 0], [build.id, 1]])
     end
   end
+
+  describe '#connection' do
+    it 'reuses a single connection across data store instances' do
+      first = described_class.new.send(:connection)
+      second = described_class.new.send(:connection)
+
+      expect(first).not_to be_nil
+      expect(second).to equal(first)
+      expect(described_class.connections.size).to eq(1)
+    end
+
+    it 'builds the Fog connection only once' do
+      expect(::Fog::Storage).to receive(:new).once.and_call_original
+
+      3.times { described_class.new.send(:connection) }
+    end
+
+    it 'caches a distinct connection per credentials set and reuses it per set' do
+      conn_a = connection_with(connection_params.merge(aws_access_key_id: 'key-a'))
+      conn_b = connection_with(connection_params.merge(aws_access_key_id: 'key-b'))
+
+      expect(conn_b).not_to equal(conn_a)
+      expect(described_class.connections.size).to eq(2)
+
+      # The same credentials return the originally cached connection.
+      expect(connection_with(connection_params.merge(aws_access_key_id: 'key-a'))).to equal(conn_a)
+      expect(described_class.connections.size).to eq(2)
+    end
+
+    def connection_with(credentials)
+      object_store = double(connection: double(to_hash: credentials)) # rubocop:disable RSpec/VerifiedDoubles -- lightweight config stub
+      described_class.new.tap do |store|
+        allow(store).to receive(:object_store).and_return(object_store)
+      end.send(:connection)
+    end
+
+    context 'when object storage is disabled' do
+      before do
+        stub_artifacts_object_storage(enabled: false)
+      end
+
+      it 'returns nil' do
+        expect(data_store.send(:connection)).to be_nil
+      end
+    end
+  end
 end

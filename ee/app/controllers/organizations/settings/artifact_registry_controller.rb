@@ -13,7 +13,17 @@ module Organizations
       # `authorize_admin_organization!` checks despite its name.
       before_action :authorize_admin_organization!
 
+      # An organization with no mapping row has no registry, so this page has nothing to report
+      # on. Runs last so the earlier refusals are answered without querying for the row.
+      before_action :ensure_artifact_registry_activated!
+
       def show; end
+
+      private
+
+      def ensure_artifact_registry_activated!
+        render_404 unless organization.artifact_registry_activated?
+      end
     end
   end
 end

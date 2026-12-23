@@ -10,12 +10,14 @@ import {
   GlAvatarLabeled,
 } from '@gitlab/ui';
 import SafeHtml from '~/vue_shared/directives/safe_html';
-import { glEmojiTag } from '~/emoji';
+import { buildGlEmojiTag } from '~/emoji/gl_emoji_tag';
 import { createAlert } from '~/alert';
 import { followUser, unfollowUser } from '~/rest_api';
 import { isUserBusy } from '~/set_status_modal/utils';
+import { stripHtml } from '~/lib/utils/text_utility';
 import Tracking from '~/tracking';
 import HelpIcon from '~/vue_shared/components/help_icon/help_icon.vue';
+import UserStatusBubble from '~/vue_shared/components/user_status_bubble.vue';
 import {
   I18N_ERROR_FOLLOW,
   I18N_ERROR_UNFOLLOW,
@@ -24,7 +26,9 @@ import {
   I18N_USER_LEARN,
   I18N_USER_FOLLOW,
   I18N_USER_UNFOLLOW,
+  LONG_STATUS_MESSAGE_LENGTH,
   USER_POPOVER_DELAY,
+  WIDE_CHARACTERS_REGEX,
 } from './constants';
 
 const MAX_SKELETON_LINES = 4;
@@ -46,6 +50,7 @@ export default {
     GlButton,
     GlAvatarLabeled,
     HelpIcon,
+    UserStatusBubble,
   },
   directives: {
     SafeHtml,
@@ -59,7 +64,6 @@ export default {
     user: {
       type: Object,
       required: true,
-      default: null,
     },
     placement: {
       type: String,
@@ -84,25 +88,41 @@ export default {
     };
   },
   computed: {
-    statusHtml() {
-      if (!this.user.status) {
-        return '';
-      }
+    hasStatus() {
+      return Boolean(this.user.status?.emoji || this.user.status?.message_html);
+    },
+    statusEmojiHtml() {
+      return this.user.status?.emoji ? buildGlEmojiTag(this.user.status.emoji) : '';
+    },
+    hasLongStatus() {
+      const message = stripHtml(this.user.status?.message_html) || '';
+      const width = message.replace(WIDE_CHARACTERS_REGEX, '..').length;
 
-      if (this.user.status.emoji && this.user.status.message_html) {
-        return `${glEmojiTag(this.user.status.emoji)} ${this.user.status.message_html}`;
-      }
-      if (this.user.status.message_html) {
-        return this.user.status.message_html;
-      }
-      if (this.user.status.emoji) {
-        return glEmojiTag(this.user.status.emoji);
-      }
+      return width > LONG_STATUS_MESSAGE_LENGTH;
+    },
+    hasDetails() {
+      const { email, bioHtml, workInformation, location, localTime, bot, websiteUrl } = this.user;
 
-      return '';
+      return Boolean(
+        email ||
+        bioHtml ||
+        workInformation ||
+        location ||
+        (localTime && !bot) ||
+        (bot && websiteUrl),
+      );
     },
     userCannotMerge() {
       return this.target.dataset.cannotMerge;
+    },
+    recommendationReason() {
+      return this.target.dataset.recommendationReason;
+    },
+    recommendationReasonIconVariant() {
+      return this.isBusy ? 'subtle' : 'info';
+    },
+    recommendationReasonIconName() {
+      return this.isBusy ? 'status-waiting' : 'status-active';
     },
     userIsLoading() {
       return !this.user?.loaded;
@@ -137,10 +157,18 @@ export default {
       return `@${this.user?.username}`;
     },
     cssClasses() {
-      const classList = ['user-popover', 'gl-w-34'];
+      const classList = ['user-popover', 'gl-w-34', 'gl-overflow-clip'];
 
       if (this.userCannotMerge) {
         classList.push('user-popover-cannot-merge');
+      }
+
+      // Skip the recommendation accent when "Cannot merge" is shown so its
+      // warning header background wins; both classes style .popover-header.
+      if (this.recommendationReason && !this.userCannotMerge) {
+        classList.push(
+          this.isBusy ? 'user-popover-recommendation-busy' : 'user-popover-recommendation',
+        );
       }
 
       return classList;
@@ -213,10 +241,27 @@ export default {
     triggers="hover focus manual"
     data-testid="user-popover"
   >
-    <template v-if="userCannotMerge" #title>
-      <div class="gl-flex gl-items-center gl-pb-3" data-testid="cannot-merge">
+    <template v-if="userCannotMerge || recommendationReason" #title>
+      <div
+        v-if="userCannotMerge"
+        class="gl-flex gl-items-center gl-pb-3"
+        data-testid="cannot-merge"
+      >
         <gl-icon name="warning-solid" class="gl-mr-2" variant="warning" />
-        <span class="gl-font-normal">{{ __('Cannot merge') }}</span>
+        <span class="gl-font-semibold">{{ __('Cannot merge') }}</span>
+      </div>
+      <div
+        v-if="recommendationReason"
+        class="gl-flex gl-items-start gl-pb-3 gl-font-semibold"
+        data-testid="user-popover-recommendation-reason"
+      >
+        <gl-icon
+          :size="12"
+          :name="recommendationReasonIconName"
+          class="gl-mr-2 gl-mt-1 gl-shrink-0"
+          :variant="recommendationReasonIconVariant"
+        />
+        <span>{{ recommendationReason }}</span>
       </div>
     </template>
     <div class="gl-mb-3">
@@ -227,42 +272,74 @@ export default {
           <circle cx="32" cy="32" r="32" />
         </gl-skeleton-loader>
       </div>
-      <gl-avatar-labeled
+      <div
         v-else
-        :size="64"
-        :src="user.avatarUrl"
-        :label="user.name"
-        :sub-label="username"
-        class="gl-w-full gl-break-anywhere"
+        class="gl-relative gl-leading-0"
+        :class="{ 'gl-mb-3': !isBusy, 'gl-mb-5': isBusy }"
       >
-        <template v-if="isBlocked">
-          <span class="gl-mt-4 gl-italic">{{ $options.I18N_USER_BLOCKED }}</span>
-        </template>
-        <template v-else>
-          <gl-button
-            v-if="shouldRenderToggleFollowButton"
-            class="gl-mt-3 gl-self-start"
-            :variant="toggleFollowButtonVariant"
-            :loading="toggleFollowLoading"
-            size="small"
-            data-testid="toggle-follow-button"
-            @click="toggleFollow"
-            >{{ toggleFollowButtonText }}</gl-button
-          >
-        </template>
+        <gl-avatar-labeled
+          :size="64"
+          :src="user.avatarUrl"
+          :label="user.name"
+          :sub-label="username"
+          class="gl-w-full gl-break-anywhere"
+        >
+          <template v-if="isBlocked">
+            <span class="gl-mt-4 gl-italic">{{ $options.I18N_USER_BLOCKED }}</span>
+          </template>
+          <template v-else>
+            <user-status-bubble
+              v-if="hasStatus && !hasLongStatus"
+              class="gl-mt-3"
+              data-testid="user-popover-status"
+            >
+              <span
+                v-if="statusEmojiHtml"
+                v-safe-html:[$options.safeHtmlConfig]="statusEmojiHtml"
+                class="gl-tracking-normal"
+              ></span>
+              <span v-if="user.status.message_html" v-safe-html="user.status.message_html"></span>
+            </user-status-bubble>
+          </template>
 
-        <template #meta>
-          <span
-            v-if="hasPronouns"
-            class="gl-p-1 gl-text-sm gl-font-normal gl-text-subtle"
-            data-testid="user-popover-pronouns"
-            >({{ user.pronouns }})</span
+          <template #meta>
+            <span
+              v-if="hasPronouns"
+              class="gl-p-1 gl-text-sm gl-font-normal gl-text-subtle"
+              data-testid="user-popover-pronouns"
+              >({{ user.pronouns }})</span
+            >
+          </template>
+        </gl-avatar-labeled>
+        <!-- The wrapper's height tracks the label column, not the avatar, so the
+             badge anchors inside this avatar-sized box (4rem, same as :size="64") -->
+        <div
+          v-if="isBusy"
+          class="gl-pointer-events-none gl-absolute gl-left-0 gl-top-0 gl-h-11 gl-w-11"
+        >
+          <gl-badge
+            variant="warning"
+            class="gl-border gl-absolute gl-bottom-0 gl-left-1/2 -gl-translate-x-1/2 gl-translate-y-1/2 gl-border-white"
+            data-testid="user-popover-busy-badge"
           >
-          <gl-badge v-if="isBusy" variant="warning" class="gl-ml-1">
             {{ $options.I18N_USER_BUSY }}
           </gl-badge>
-        </template>
-      </gl-avatar-labeled>
+        </div>
+      </div>
+      <div
+        v-if="!userIsLoading && !isBlocked && hasLongStatus"
+        class="gl-flex gl-break-anywhere"
+        :class="{ 'gl-pt-2': isBusy }"
+      >
+        <user-status-bubble data-testid="user-popover-status">
+          <span
+            v-if="statusEmojiHtml"
+            v-safe-html:[$options.safeHtmlConfig]="statusEmojiHtml"
+            class="gl-tracking-normal"
+          ></span>
+          <span v-safe-html="user.status.message_html"></span>
+        </user-status-bubble>
+      </div>
     </div>
     <div class="gl-mt-2 gl-w-full gl-break-anywhere">
       <template v-if="userIsLoading">
@@ -280,9 +357,8 @@ export default {
               <gl-icon name="mail" class="gl-shrink-0" />
               <span ref="email" class="gl-ml-2">{{ user.email }}</span>
             </div>
-            <div v-if="user.bioHtml" class="gl-mb-2 gl-flex">
-              <gl-icon name="profile" class="gl-shrink-0" />
-              <span ref="bio" v-safe-html="user.bioHtml" class="gl-ml-2"></span>
+            <div v-if="user.bioHtml" class="gl-mb-3">
+              <span ref="bio" v-safe-html="user.bioHtml"></span>
             </div>
             <div v-if="user.workInformation" class="gl-mb-2 gl-flex">
               <gl-icon name="work" class="gl-shrink-0" />
@@ -301,9 +377,6 @@ export default {
               <span class="gl-ml-2">{{ user.localTime }}</span>
             </div>
           </div>
-          <div v-if="statusHtml" class="gl-mb-2" data-testid="user-popover-status">
-            <span v-safe-html:[$options.safeHtmlConfig]="statusHtml"></span>
-          </div>
           <div v-if="user.bot && user.websiteUrl" class="gl-text-blue-500">
             <help-icon />
             <gl-link data-testid="user-popover-bot-docs-link" :href="user.websiteUrl">
@@ -311,6 +384,20 @@ export default {
                 <template #name>{{ user.name }}</template>
               </gl-sprintf>
             </gl-link>
+          </div>
+          <div
+            v-if="shouldRenderToggleFollowButton"
+            class="gl-mb-2"
+            :class="hasDetails ? 'gl-mt-3' : 'gl-mt-4'"
+          >
+            <gl-button
+              :variant="toggleFollowButtonVariant"
+              :loading="toggleFollowLoading"
+              size="small"
+              data-testid="toggle-follow-button"
+              @click="toggleFollow"
+              >{{ toggleFollowButtonText }}</gl-button
+            >
           </div>
         </template>
       </template>

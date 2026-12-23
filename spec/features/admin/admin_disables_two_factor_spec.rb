@@ -20,7 +20,7 @@ RSpec.describe 'Admin disables 2FA for a user', feature_category: :system_access
 
     page.within('.two-factor-status') do
       expect(page).to have_content 'Disabled'
-      expect(page).not_to have_button 'Disable'
+      expect(page).to have_no_button 'Disable'
     end
   end
 
@@ -33,7 +33,7 @@ RSpec.describe 'Admin disables 2FA for a user', feature_category: :system_access
     edit_user(user)
 
     page.within('.two-factor-status') do
-      expect(page).not_to have_button 'Disable'
+      expect(page).to have_no_button 'Disable'
     end
   end
 

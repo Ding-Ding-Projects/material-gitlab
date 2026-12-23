@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require_relative '../../../../../app/helpers/numbers_helper'
 
 RSpec.describe Search::Zoekt::Params, feature_category: :global_search do
   let(:multi_match_double) { instance_double(Search::Zoekt::MultiMatch, max_chunks_size: 42) }
@@ -14,6 +15,38 @@ RSpec.describe Search::Zoekt::Params, feature_category: :global_search do
     it 'returns UNLIMITED' do
       params = described_class.new(limit: 10)
       expect(params.max_file_match_window).to eq(Search::Zoekt::Params::UNLIMITED)
+    end
+  end
+
+  describe '#num_context_lines' do
+    it 'defaults to 1 when the caller supplies no value' do
+      expect(described_class.new(limit: 10).num_context_lines).to eq(1)
+    end
+
+    it 'defaults to 1 when the filter is blank' do
+      expect(described_class.new(limit: 10, filters: { num_context_lines: nil }).num_context_lines).to eq(1)
+    end
+
+    it 'returns the requested value' do
+      expect(described_class.new(limit: 10, filters: { num_context_lines: 7 }).num_context_lines).to eq(7)
+    end
+
+    it 'coerces a string value' do
+      expect(described_class.new(limit: 10, filters: { num_context_lines: '7' }).num_context_lines).to eq(7)
+    end
+
+    it 'admits 0' do
+      expect(described_class.new(limit: 10, filters: { num_context_lines: 0 }).num_context_lines).to eq(0)
+    end
+
+    it 'clamps above the advanced-search ceiling' do
+      max = Gitlab::Elastic::SearchResults::MAX_NUM_CONTEXT_LINES
+
+      expect(described_class.new(limit: 10, filters: { num_context_lines: max + 30 }).num_context_lines).to eq(max)
+    end
+
+    it 'clamps a negative value to 0' do
+      expect(described_class.new(limit: 10, filters: { num_context_lines: -5 }).num_context_lines).to eq(0)
     end
   end
 
@@ -143,20 +176,6 @@ RSpec.describe Search::Zoekt::Params, feature_category: :global_search do
       it 'factors the MAX_CHUNKS_PER_FILE' do
         result = described_class.new(limit: 10).max_line_match_results_per_file
         expect(result).to eq(Search::Zoekt::MultiMatch::MAX_CHUNKS_PER_FILE * described_class::LINE_MATCHES_FACTOR)
-      end
-    end
-
-    context 'when aggregation_mode is enabled' do
-      it 'lifts the per-file cap to ZOEKT_COUNT_LIMIT so language tallies are untruncated' do
-        result = described_class.new(limit: 10, aggregation_mode: true).max_line_match_results_per_file
-        expect(result).to eq(Search::Zoekt::SearchResults::ZOEKT_COUNT_LIMIT)
-      end
-
-      it 'ignores multi_match sizing when aggregation_mode is on' do
-        result = described_class.new(
-          limit: 10, multi_match: multi_match_double, aggregation_mode: true
-        ).max_line_match_results_per_file
-        expect(result).to eq(Search::Zoekt::SearchResults::ZOEKT_COUNT_LIMIT)
       end
     end
   end

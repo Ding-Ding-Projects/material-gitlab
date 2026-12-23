@@ -194,20 +194,28 @@ describe('Reusable form component', () => {
         mountFunction();
       });
 
-      it('should be disabled when required fields are empty', async () => {
-        wrapper.findComponent('#firstName').vm.$emit('input', '');
-        await waitForPromises();
+      describe('when required fields are empty', () => {
+        beforeEach(async () => {
+          wrapper.findComponent('#firstName').vm.$emit('input', '');
+          await waitForPromises();
+        });
 
-        expect(findSaveButton().props('disabled')).toBe(true);
+        it('should be disabled', () => {
+          expect(findSaveButton().props('disabled')).toBe(true);
+        });
       });
 
-      it('should not be disabled when required fields have values', async () => {
-        wrapper.findComponent('#firstName').vm.$emit('input', 'A');
-        wrapper.findComponent('#lastName').vm.$emit('input', 'B');
-        wrapper.findComponent('#email').vm.$emit('input', 'C');
-        await waitForPromises();
+      describe('when required fields have values', () => {
+        beforeEach(async () => {
+          wrapper.findComponent('#firstName').vm.$emit('input', 'A');
+          wrapper.findComponent('#lastName').vm.$emit('input', 'B');
+          wrapper.findComponent('#email').vm.$emit('input', 'C');
+          await waitForPromises();
+        });
 
-        expect(findSaveButton().props('disabled')).toBe(false);
+        it('should not be disabled', () => {
+          expect(findSaveButton().props('disabled')).toBe(false);
+        });
       });
     },
   );
@@ -217,18 +225,26 @@ describe('Reusable form component', () => {
       mountFunction();
     });
 
-    it('should be disabled when required field is empty', async () => {
-      wrapper.findComponent('#name').vm.$emit('input', '');
-      await waitForPromises();
+    describe('when required field is empty', () => {
+      beforeEach(async () => {
+        wrapper.findComponent('#name').vm.$emit('input', '');
+        await waitForPromises();
+      });
 
-      expect(findSaveButton().props('disabled')).toBe(true);
+      it('should be disabled', () => {
+        expect(findSaveButton().props('disabled')).toBe(true);
+      });
     });
 
-    it('should not be disabled when required field has a value', async () => {
-      wrapper.findComponent('#name').vm.$emit('input', 'A');
-      await waitForPromises();
+    describe('when required field has a value', () => {
+      beforeEach(async () => {
+        wrapper.findComponent('#name').vm.$emit('input', 'A');
+        await waitForPromises();
+      });
 
-      expect(findSaveButton().props('disabled')).toBe(false);
+      it('should not be disabled', () => {
+        expect(findSaveButton().props('disabled')).toBe(false);
+      });
     });
   });
 

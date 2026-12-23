@@ -20,11 +20,7 @@ module Gitlab
         end
 
         def data_file_class
-          if sync_config.v2?
-            ::Gitlab::PackageMetadata::Connector::NdjsonDataFile
-          else
-            ::Gitlab::PackageMetadata::Connector::CsvDataFile
-          end
+          ::Gitlab::PackageMetadata::Connector::NdjsonDataFile
         end
 
         def file_prefix

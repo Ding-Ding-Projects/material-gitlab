@@ -7,8 +7,6 @@ module Geo
     extend ActiveSupport::Concern
 
     included do
-      include Gitlab::Allowable
-
       delegate :registry_class, to: :replicator_class
 
       def initialize(current_user, params = {})
@@ -17,7 +15,7 @@ module Geo
       end
 
       def execute
-        return registry_class.none unless can?(current_user, :read_all_geo)
+        return registry_class.none unless Ability.allowed?(current_user, :read_all_geo)
 
         registry_entries = init_collection
         registry_entries = by_id(registry_entries)
@@ -71,7 +69,7 @@ module Geo
 
         unless replicator_class.model.respond_to?(:search)
           raise ArgumentError, "Filtering by keyword is not supported " \
-                "because search method is not implemented for #{replicator_class.model}"
+            "because search method is not implemented for #{replicator_class.model}"
         end
 
         registry_entries.with_search(params[:keyword])

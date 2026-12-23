@@ -17,7 +17,7 @@ RSpec.describe 'Merge request > User scrolls to note on load', :js, feature_cate
   it 'scrolls note into view' do
     visit "#{project_merge_request_path(project, merge_request)}#{fragment_id}"
 
-    expect(page).to have_selector(fragment_id.to_s)
+    expect(page).to have_css(fragment_id)
 
     wait_for('note to be scrolled into view') do
       page.evaluate_script("document.querySelector('.js-static-panel-inner').scrollTop") > 0
@@ -46,11 +46,11 @@ RSpec.describe 'Merge request > User scrolls to note on load', :js, feature_cate
     note_container = find(fragment_id).ancestor('.js-discussion-container')
 
     page.within note_container do
-      expect(page).not_to have_selector('.js-error-lazy-load-diff')
+      expect(page).to have_no_css('.js-error-lazy-load-diff')
     end
   end
 
-  context 'resolved notes' do
+  context 'with resolved notes' do
     let(:collapsed_fragment_id) { "#note_#{resolved_note.id}" }
 
     context 'when diff note' do
@@ -59,7 +59,31 @@ RSpec.describe 'Merge request > User scrolls to note on load', :js, feature_cate
       it 'expands collapsed notes' do
         visit "#{project_merge_request_path(project, merge_request)}#{collapsed_fragment_id}"
 
-        expect(page).to have_selector(".diff-content #{collapsed_fragment_id}")
+        expect(page).to have_css(".diff-content #{collapsed_fragment_id}")
+      end
+
+      it 'scrolls to the note when the hash changes after load' do
+        notes_above = create_list(:discussion_note_on_merge_request, 8, noteable: merge_request, project: project)
+        resolved_note
+
+        visit project_merge_request_path(project, merge_request)
+
+        expect(page).to have_css("#note_#{notes_above.last.id}")
+        expect(page).to have_no_css(collapsed_fragment_id)
+
+        page.execute_script("window.location.hash = '#{collapsed_fragment_id}'")
+
+        expect(page).to have_css(".diff-content #{collapsed_fragment_id}")
+
+        wait_for('note to be scrolled into view') do
+          page.evaluate_script(<<~JS)
+            (() => {
+              const scrollTop = document.querySelector('.js-static-panel-inner').scrollTop;
+              const noteTop = document.querySelector('#{collapsed_fragment_id}').getBoundingClientRect().top;
+              return scrollTop > 0 && noteTop >= 0 && noteTop <= window.innerHeight;
+            })()
+          JS
+        end
       end
     end
 

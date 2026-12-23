@@ -17,11 +17,18 @@ RSpec.describe Packages::Cargo::Metadatum, feature_category: :package_registry d
 
   describe 'uniqueness validation' do
     let_it_be(:project) { create(:project) }
-    let_it_be(:existing_package) { create(:cargo_package, project: project, name: 'test-package', version: '1.0.0') }
+    let_it_be(:existing_package) do
+      create(:cargo_package, without_package_files: true, project: project, name: 'test-package', version: '1.0.0')
+    end
+
     let_it_be(:existing_metadatum) { create(:cargo_metadatum, package: existing_package) }
 
     context 'when creating a new metadatum with different normalized name' do
-      let(:new_package) { create(:cargo_package, project: project, name: 'different-package', version: '1.0.0') }
+      let(:new_package) do
+        create(:cargo_package, without_package_files: true, project: project, name: 'different-package',
+          version: '1.0.0')
+      end
+
       let(:new_metadatum) { build(:cargo_metadatum, package: new_package) }
 
       it 'is valid' do
@@ -30,7 +37,10 @@ RSpec.describe Packages::Cargo::Metadatum, feature_category: :package_registry d
     end
 
     context 'when creating a new metadatum with different normalized version' do
-      let(:new_package) { create(:cargo_package, project: project, name: 'test-package', version: '2.0.0') }
+      let(:new_package) do
+        create(:cargo_package, without_package_files: true, project: project, name: 'test-package', version: '2.0.0')
+      end
+
       let(:new_metadatum) { build(:cargo_metadatum, package: new_package) }
 
       it 'is valid' do
@@ -40,7 +50,11 @@ RSpec.describe Packages::Cargo::Metadatum, feature_category: :package_registry d
 
     context 'when creating a new metadatum in different project' do
       let_it_be(:other_project) { create(:project) }
-      let(:new_package) { create(:cargo_package, project: other_project, name: 'test-package', version: '1.0.0') }
+      let(:new_package) do
+        create(:cargo_package, without_package_files: true, project: other_project, name: 'test-package',
+          version: '1.0.0')
+      end
+
       let(:new_metadatum) { build(:cargo_metadatum, package: new_package) }
 
       it 'is valid' do
@@ -50,7 +64,10 @@ RSpec.describe Packages::Cargo::Metadatum, feature_category: :package_registry d
   end
 
   describe 'automatic normalization' do
-    let(:package) { create(:cargo_package, name: 'My_Package_123', version: '1.0.0+build123') }
+    let(:package) do
+      create(:cargo_package, without_package_files: true, name: 'My_Package_123', version: '1.0.0+build123')
+    end
+
     let(:metadatum) { build(:cargo_metadatum, package: package) }
 
     it 'automatically sets normalized_name from package name' do

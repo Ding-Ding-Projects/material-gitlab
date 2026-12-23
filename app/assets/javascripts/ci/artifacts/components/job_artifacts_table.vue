@@ -30,8 +30,6 @@ import {
   I18N_DOWNLOAD,
   I18N_BROWSE,
   I18N_DELETE,
-  I18N_EXPIRED,
-  I18N_DESTROY_ERROR,
   I18N_FETCH_ERROR,
   I18N_ARTIFACTS,
   I18N_JOB,
@@ -90,8 +88,8 @@ export default {
         this.$emit('artifact-count-update', totalArtifactCount);
 
         const jobNodes = nodes
-          .map(mapArchivesToJobNodes)
-          .map(mapBooleansToJobNodes)
+          .map((jobNode) => mapArchivesToJobNodes(jobNode))
+          .map((jobNode) => mapBooleansToJobNodes(jobNode))
           .map((jobNode) => {
             return {
               ...jobNode,
@@ -197,7 +195,7 @@ export default {
     this.updateQueryParamsFromUrl();
     window.addEventListener('popstate', this.updateQueryParamsFromUrl);
   },
-  destroyed() {
+  unmounted() {
     window.removeEventListener('popstate', this.updateQueryParamsFromUrl);
   },
   methods: {
@@ -410,13 +408,6 @@ export default {
     download: I18N_DOWNLOAD,
     browse: I18N_BROWSE,
     delete: I18N_DELETE,
-    expired: I18N_EXPIRED,
-    destroyArtifactError: I18N_DESTROY_ERROR,
-    fetchArtifactsError: I18N_FETCH_ERROR,
-    artifactsLabel: I18N_ARTIFACTS,
-    jobLabel: I18N_JOB,
-    sizeLabel: I18N_SIZE,
-    createdLabel: I18N_CREATED,
     artifactsCount: I18N_ARTIFACTS_COUNT,
   },
   TBODY_TR_ATTR: {
@@ -462,6 +453,7 @@ export default {
         <gl-form-checkbox
           v-gl-tooltip.right
           :title="selectAllTooltipText"
+          :aria-label="s__('Artifacts|Select all artifacts')"
           :checked="isAnyVisibleArtifactSelected"
           :indeterminate="isAnyVisibleArtifactSelected && !areAllVisibleArtifactsSelected"
           :disabled="isSelectedArtifactsLimitReached && !isAnyVisibleArtifactSelected"
@@ -472,11 +464,12 @@ export default {
       </template>
       <template
         v-if="canBulkDestroyArtifacts"
-        #cell(checkbox)="{ item: { hasArtifacts, artifacts } }"
+        #cell(checkbox)="{ item: { hasArtifacts, artifacts, name } }"
       >
         <div class="gl-flex gl-flex-grow gl-justify-end">
           <job-checkbox
             :has-artifacts="hasArtifacts"
+            :job-name="name"
             :selected-artifacts="
               artifacts.nodes.filter((node) => selectedArtifacts.includes(node.id))
             "

@@ -1,4 +1,4 @@
-# @feature_category: workflow_catalog
+# @feature_category: ai_catalog_curation
 #import "~/graphql_shared/fragments/page_info.fragment.graphql"
 #import "ee/ai/catalog/graphql/fragments/ai_catalog_item.fragment.graphql"
 #import "ee/ai/catalog/graphql/fragments/ai_catalog_item_version.fragment.graphql"

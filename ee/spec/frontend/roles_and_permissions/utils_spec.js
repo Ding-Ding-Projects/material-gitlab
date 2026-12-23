@@ -31,17 +31,21 @@ describe('Roles and permissions utils', () => {
   });
 
   describe('isRoleInUse', () => {
-    it('returns false when role is not in use', () => {
-      expect(isRoleInUse(mockMemberRole)).toBe(false);
+    describe('when role is not in use', () => {
+      it('returns false', () => {
+        expect(isRoleInUse(mockMemberRole)).toBe(false);
+      });
     });
 
-    it.each`
+    describe.each`
       role                                  | description
       ${mockMemberRoleWithUsers}            | ${'users'}
       ${mockMemberRoleWithSecurityPolicies} | ${'dependent security policies'}
       ${mockAdminRoleWithLdapLinks}         | ${'dependent admin role ldap syncs'}
-    `('returns true when role has $description', ({ role }) => {
-      expect(isRoleInUse(role)).toBe(true);
+    `('when role has $description', ({ role }) => {
+      it('returns true', () => {
+        expect(isRoleInUse(role)).toBe(true);
+      });
     });
   });
 });

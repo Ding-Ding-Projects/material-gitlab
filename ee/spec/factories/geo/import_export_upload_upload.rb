@@ -8,10 +8,14 @@ FactoryBot.define do
     #
     # This factory creates a regular Upload with the appropriate model
     # association, then returns the record from the partition table.
+    # An ImportExportUpload is owned by either a project or a group, so pass
+    # `group:` to build a group-owned upload.
     transient do
+      group { nil }
+
       # Pass export_file: nil to avoid CarrierWave creating a second Upload
       # in the partition table alongside the one created explicitly below.
-      parent_model { create(:import_export_upload, export_file: nil) } # rubocop:disable RSpec/FactoryBot/InlineAssociation -- See above
+      parent_model { create(:import_export_upload, export_file: nil, group: group) } # rubocop:disable RSpec/FactoryBot/InlineAssociation -- See above
     end
 
     initialize_with do

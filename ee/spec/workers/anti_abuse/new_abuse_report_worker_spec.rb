@@ -46,8 +46,7 @@ RSpec.describe AntiAbuse::NewAbuseReportWorker, :saas, feature_category: :instan
     context 'when reporter is a gitlab employee' do
       before do
         allow(reporter).to receive(:gitlab_employee?).and_return(true)
-        allow(user).to receive(:human?).and_return(true)
-        allow(user).to receive(:active?).and_return(true)
+        allow(user).to receive_messages(human?: true, active?: true)
         allow(AbuseReport).to receive(:find_by_id).and_return(abuse_report)
       end
 

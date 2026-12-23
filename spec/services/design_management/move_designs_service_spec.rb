@@ -31,53 +31,53 @@ RSpec.describe DesignManagement::MoveDesignsService, feature_category: :design_m
   end
 
   describe '#execute' do
-    subject { service.execute }
+    subject(:move_result) { service.execute }
 
-    context 'the user cannot move designs' do
+    context 'when the user cannot move designs' do
       let(:current_design) { designs.first }
       let(:current_user) { build_stubbed(:user, id: non_existing_record_id) }
 
       it 'raises cannot_move' do
-        expect(subject).to be_error.and(have_attributes(message: :cannot_move))
+        expect(move_result).to be_error.and(have_attributes(message: :cannot_move))
       end
     end
 
-    context 'the designs are not distinct' do
+    context 'when the designs are not distinct' do
       let(:current_design) { designs.first }
       let(:previous_design) { designs.first }
 
       it 'raises not_distinct' do
-        expect(subject).to be_error.and(have_attributes(message: :not_distinct))
+        expect(move_result).to be_error.and(have_attributes(message: :not_distinct))
       end
     end
 
-    context 'the designs are not on the same issue' do
+    context 'when the designs are not on the same issue' do
       let(:current_design) { designs.first }
       let(:previous_design) { create(:design) }
 
       it 'raises not_same_issue' do
-        expect(subject).to be_error.and(have_attributes(message: :not_same_issue))
+        expect(move_result).to be_error.and(have_attributes(message: :not_same_issue))
       end
     end
 
-    context 'no focus is passed' do
+    context 'when no focus is passed' do
       let(:previous_design) { designs.second }
       let(:next_design) { designs.third }
 
       it 'raises no_focus' do
-        expect(subject).to be_error.and(have_attributes(message: :no_focus))
+        expect(move_result).to be_error.and(have_attributes(message: :no_focus))
       end
     end
 
-    context 'no neighbours are passed' do
+    context 'when no neighbours are passed' do
       let(:current_design) { designs.first }
 
       it 'raises no_neighbors' do
-        expect(subject).to be_error.and(have_attributes(message: :no_neighbors))
+        expect(move_result).to be_error.and(have_attributes(message: :no_neighbors))
       end
     end
 
-    context 'moving a design with neighbours' do
+    context 'when moving a design with neighbours' do
       let(:current_design) { designs.first }
       let(:previous_design) { designs.second }
       let(:next_design) { designs.third }
@@ -87,7 +87,7 @@ RSpec.describe DesignManagement::MoveDesignsService, feature_category: :design_m
         other_design2 = create(:design, issue: issue, relative_position: 20)
         other_design3, other_design4 = create_list(:design, 2, issue: issue)
 
-        expect(subject).to be_success
+        expect(move_result).to be_success
 
         expect(issue.designs.ordered).to eq(
           [

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe API::Entities::PendingMember do
+RSpec.describe API::Entities::PendingMember, feature_category: :groups_and_projects do
   subject(:pending_member) { described_class.new(member).as_json }
 
   context 'with a user present' do

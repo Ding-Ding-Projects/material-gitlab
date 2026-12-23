@@ -67,8 +67,14 @@ module Gitlab
             !!fetch_sequence_by_name(sequence_name)
           end
 
+          # From the rows, not from index_map: a public and a partition index can share a name.
           def indexes
-            index_map.values
+            indexes_by_validity[:valid]
+          end
+
+          # For example, left behind by a failed concurrent index build.
+          def invalid_indexes
+            indexes_by_validity[:invalid]
           end
 
           def triggers
@@ -95,26 +101,42 @@ module Gitlab
             @schemas ||= [STATIC_PARTITIONS_SCHEMA, connection.current_schema]
           end
 
-          def trigger_map
-            @trigger_map ||=
-              fetch_triggers.transform_values! do |trigger_stmt|
-                SchemaObjects::Trigger.new(PgQuery.parse(trigger_stmt).tree.stmts.first.stmt.create_trig_stmt)
-              end
+          # pg_get_* deparse output depends on these session settings. structure.sql is
+          # dumped with the defaults, so the same defaults are forced for the comparison.
+          def with_default_deparse_settings
+            connection.transaction do
+              connection.exec_query("SET LOCAL timezone TO 'UTC'")
+              connection.exec_query('SET LOCAL standard_conforming_strings TO on')
+              connection.exec_query("SET LOCAL DateStyle TO 'ISO'")
+              connection.exec_query("SET LOCAL IntervalStyle TO 'postgres'")
+
+              yield
+            end
           end
 
+          def trigger_map
+            @trigger_map ||= fetch_triggers.each_with_object({}) do |(name, trigger_stmt, function_body), map|
+              parsed_stmt = PgQuery.parse(trigger_stmt).tree.stmts.first.stmt.create_trig_stmt
+
+              map[name] = SchemaObjects::Trigger.new(parsed_stmt, function_body: function_body)
+            end
+          end
+
+          # A trigger on a partitioned table is cloned onto every partition under the same name.
           def fetch_triggers
-            # rubocop:disable Rails/SquishedSQLHeredocs
+            # rubocop:disable-next Rails/SquishedSQLHeredocs
             sql = <<~SQL
-              SELECT triggers.tgname, pg_get_triggerdef(triggers.oid)
+              SELECT triggers.tgname, pg_get_triggerdef(triggers.oid), functions.prosrc
               FROM pg_catalog.pg_trigger triggers
               INNER JOIN pg_catalog.pg_class rel ON triggers.tgrelid = rel.oid
               INNER JOIN pg_catalog.pg_namespace nsp ON nsp.oid = rel.relnamespace
+              LEFT JOIN pg_catalog.pg_proc functions ON functions.oid = triggers.tgfoid
               WHERE triggers.tgisinternal IS FALSE
+              AND triggers.tgparentid = 0
               AND nsp.nspname IN ($1, $2)
             SQL
-            # rubocop:enable Rails/SquishedSQLHeredocs
 
-            connection.select_rows(sql, schemas).to_h
+            with_default_deparse_settings { connection.select_rows(sql, schemas) }
           end
 
           def table_map
@@ -131,8 +153,9 @@ module Gitlab
             end
           end
 
+          # pg_attrdef also holds the generation expression of a generated column, which is not a default.
           def fetch_tables
-            # rubocop:disable Rails/SquishedSQLHeredocs
+            # rubocop:disable-next Rails/SquishedSQLHeredocs
             sql = <<~SQL
               SELECT
                 table_information.relname  AS table_name,
@@ -147,35 +170,52 @@ module Gitlab
               LEFT JOIN pg_partitioned_table ON pg_partitioned_table.partrelid = table_information.oid
               LEFT JOIN pg_attrdef AS col_default_information ON col_information.attrelid = col_default_information.adrelid
                 AND col_information.attnum = col_default_information.adnum
+                AND col_information.attgenerated = ''
               WHERE NOT col_information.attisdropped
               AND col_information.attnum > 0
               AND table_information.relkind IN ('r', 'p')
               AND schema_information.nspname IN ($1, $2)
             SQL
-            # rubocop:enable Rails/SquishedSQLHeredocs
 
-            connection.exec_query(sql, schemas).group_by { |row| row['table_name'] }
+            with_default_deparse_settings { connection.exec_query(sql, schemas).group_by { |row| row['table_name'] } }
           end
 
+          def indexes_by_validity
+            @indexes_by_validity ||= fetch_indexes.each_with_object(valid: [], invalid: []) do |row, map|
+              _name, index_stmt, parent_schema, parent_name, invalid = row
+              parsed_stmt = PgQuery.parse(index_stmt).tree.stmts.first.stmt.index_stmt
+              parent = [parent_schema, parent_name] if parent_name
+
+              map[invalid ? :invalid : :valid] << SchemaObjects::Index.new(parsed_stmt, parent: parent)
+            end
+          end
+
+          # A partitioned index (relkind 'I') stays invalid until every partition has its child. It counts as valid,
+          # so the missing child index is reported instead.
           def fetch_indexes
-            # rubocop:disable Rails/SquishedSQLHeredocs
+            # rubocop:disable-next Rails/SquishedSQLHeredocs
             sql = <<~SQL
-              SELECT indexname, indexdef
-              FROM pg_indexes i
-              LEFT JOIN pg_constraint AS c ON i.indexname = c.conname
-              WHERE i.indexname NOT LIKE '%_pkey' AND schemaname IN ($1, $2)
+              SELECT index_class.relname, pg_get_indexdef(index_info.indexrelid),
+                parent_namespace.nspname, parent.relname,
+                NOT (index_info.indisvalid OR index_class.relkind = 'I')
+              FROM pg_index AS index_info
+              INNER JOIN pg_class AS index_class ON index_class.oid = index_info.indexrelid
+              INNER JOIN pg_namespace AS index_namespace ON index_namespace.oid = index_class.relnamespace
+              LEFT JOIN pg_constraint AS c ON index_class.relname = c.conname
+              LEFT JOIN pg_inherits AS inheritance ON inheritance.inhrelid = index_class.oid
+              LEFT JOIN pg_class AS parent ON parent.oid = inheritance.inhparent
+              LEFT JOIN pg_namespace AS parent_namespace ON parent_namespace.oid = parent.relnamespace
+              WHERE index_class.relname NOT LIKE '%_pkey' AND index_namespace.nspname IN ($1, $2)
               AND c.conname IS NULL;
             SQL
-            # rubocop:enable Rails/SquishedSQLHeredocs
 
-            connection.select_rows(sql, schemas).to_h
+            with_default_deparse_settings { connection.select_rows(sql, schemas) }
           end
 
           def index_map
-            @index_map ||=
-              fetch_indexes.transform_values! do |index_stmt|
-                SchemaObjects::Index.new(PgQuery.parse(index_stmt).tree.stmts.first.stmt.index_stmt)
-              end
+            @index_map ||= indexes.to_h do |index|
+              [index.name, index]
+            end
           end
 
           def foreign_key_map
@@ -187,7 +227,7 @@ module Gitlab
           end
 
           def fetch_fks
-            # rubocop:disable Rails/SquishedSQLHeredocs
+            # rubocop:disable-next Rails/SquishedSQLHeredocs
             sql = <<~SQL
               SELECT
                 pg_namespace.nspname::text AS schema,
@@ -201,14 +241,13 @@ module Gitlab
               AND pg_namespace.nspname = $1
               AND pg_constraint.conparentid = 0
             SQL
-            # rubocop:enable Rails/SquishedSQLHeredocs
 
             connection.exec_query(sql, [connection.current_schema])
           end
 
           # Fetch all the sequences
           def fetch_sequences
-            # rubocop:disable Rails/SquishedSQLHeredocs
+            # rubocop:disable-next Rails/SquishedSQLHeredocs
             sql = <<~SQL
               SELECT
                 c.relname AS sequence_name,
@@ -239,7 +278,6 @@ module Gitlab
                 AND n.nspname IN ($1, $2)
               ORDER BY c.relname, n.nspname
             SQL
-            # rubocop:enable Rails/SquishedSQLHeredocs
 
             connection.exec_query(sql, schemas).group_by { |seq| "#{seq['schema']}.#{seq['sequence_name']}" }
           end

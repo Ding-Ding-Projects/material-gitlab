@@ -9,7 +9,7 @@ RSpec.describe 'admin/application_settings/_ee_package_registry.html.haml', feat
   let(:forward_package_text) do
     s_(
       'PackageRegistry|Forward package requests to a public registry if the packages are not found in the ' \
-      'GitLab package registry.'
+        'GitLab package registry.'
     )
   end
 
@@ -35,13 +35,13 @@ RSpec.describe 'admin/application_settings/_ee_package_registry.html.haml', feat
       render
 
       if feature_avaliable
-        expect(rendered).to have_content(forward_package_text)
-        expect(rendered).to have_content(security_risks_text)
+        expect(rendered).to have_text(forward_package_text)
+        expect(rendered).to have_text(security_risks_text)
         expect(rendered).to have_link('What are the risks?', href: risks_link)
       else
-        expect(rendered).not_to have_content(forward_package_text)
-        expect(rendered).not_to have_content(security_risks_text)
-        expect(rendered).not_to have_link('What are the risks?', href: risks_link)
+        expect(rendered).to have_no_text(forward_package_text)
+        expect(rendered).to have_no_text(security_risks_text)
+        expect(rendered).to have_no_link('What are the risks?', href: risks_link)
       end
     end
   end
@@ -67,7 +67,7 @@ RSpec.describe 'admin/application_settings/_ee_package_registry.html.haml', feat
     it 'shows skip nuget url validation checkbox' do
       render
 
-      expect(rendered).to have_content(header)
+      expect(rendered).to have_text(header)
       expect(rendered).to have_selector(checkbox_selector)
     end
 
@@ -75,8 +75,8 @@ RSpec.describe 'admin/application_settings/_ee_package_registry.html.haml', feat
       it 'does not show skip nuget url validation checkbox' do
         render
 
-        expect(rendered).not_to have_content(header)
-        expect(rendered).not_to have_selector(checkbox_selector)
+        expect(rendered).to have_no_text(header)
+        expect(rendered).to have_no_selector(checkbox_selector)
       end
     end
   end

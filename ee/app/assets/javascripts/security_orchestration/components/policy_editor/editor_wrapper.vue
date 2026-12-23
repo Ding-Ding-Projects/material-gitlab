@@ -1,7 +1,10 @@
 <script>
-import { GlAlert, GlFormGroup, GlFormSelect } from '@gitlab/ui';
+import { GlAlert, GlFormGroup, GlFormSelect, GlSkeletonLoader } from '@gitlab/ui';
+import { camelCase, upperFirst } from 'lodash-es';
+import { s__ } from '~/locale';
 import getSecurityPolicyProjectSub from 'ee/security_orchestration/graphql/queries/security_policy_project_created.subscription.graphql';
 import { NAMESPACE_TYPES } from '../../constants';
+import { PERMISSIONS_STATE, policyPermissionsMixin } from '../../policy_permissions';
 import { POLICY_TYPE_COMPONENT_OPTIONS, SCAN_EXECUTION_POLICY_TYPE } from '../constants';
 import { fromYaml } from '../utils';
 import { GRAPHQL_ERROR_MESSAGE, SECURITY_POLICY_ACTIONS } from './constants';
@@ -15,6 +18,19 @@ import VulnerabilityManagementPolicyEditor from './vulnerability_management/edit
 const MAX_RETRY_COUNT = 5;
 
 export default {
+  name: 'EditorWrapper',
+  components: {
+    GlAlert,
+    GlFormGroup,
+    GlFormSelect,
+    GlSkeletonLoader,
+    DependencyFirewallPolicyEditor,
+    PipelineExecutionPolicyEditor,
+    ScanExecutionPolicyEditor,
+    ScanResultPolicyEditor,
+    VulnerabilityManagementPolicyEditor,
+  },
+  mixins: [policyPermissionsMixin],
   apollo: {
     $subscribe: {
       // eslint-disable-next-line @gitlab/vue-no-undef-apollo-properties
@@ -26,6 +42,8 @@ export default {
           return { fullPath: this.namespacePath };
         },
         result({ data: { securityPolicyProjectCreated } }) {
+          // TODO: Remove this null check. Subscriptions no longer start with a null payload.
+          // https://gitlab.com/gitlab-org/gitlab/-/work_items/629373
           if (!securityPolicyProjectCreated) return;
 
           const { project, errors } = securityPolicyProjectCreated;
@@ -36,6 +54,17 @@ export default {
           }
 
           if (project) {
+            // The project can be created with errors, for example when adding members fails.
+            // Carry them to the merge request page because creating the MR redirects there.
+            this.policyProjectAlerts = errors.length
+              ? [
+                  {
+                    id: 'security-policy-project-errors',
+                    message: errors.join(' '),
+                    variant: 'warning',
+                  },
+                ]
+              : [];
             this.securityPolicyProject = {
               ...project,
               branch: project?.branch?.rootRef,
@@ -52,16 +81,6 @@ export default {
         },
       },
     },
-  },
-  components: {
-    GlAlert,
-    GlFormGroup,
-    GlFormSelect,
-    DependencyFirewallPolicyEditor,
-    PipelineExecutionPolicyEditor,
-    ScanExecutionPolicyEditor,
-    ScanResultPolicyEditor,
-    VulnerabilityManagementPolicyEditor,
   },
   inject: {
     assignedPolicyProject: { default: null },
@@ -86,6 +105,7 @@ export default {
       isDeleting: false,
       policy: null,
       policyModificationAction: null,
+      policyProjectAlerts: [],
       securityPolicyProject: this.assignedPolicyProject,
       subscriptionErrorCount: 0,
     };
@@ -97,6 +117,9 @@ export default {
     isEditing() {
       return Boolean(this.existingPolicy);
     },
+    isPolicyProjectUnreadable() {
+      return Boolean(this.assignedPolicyProject?.linkedButUnreadable);
+    },
     policyActionName() {
       return this.isEditing ? SECURITY_POLICY_ACTIONS.REPLACE : SECURITY_POLICY_ACTIONS.APPEND;
     },
@@ -105,6 +128,17 @@ export default {
     },
     policyOptions() {
       return this.selectedPolicy || POLICY_TYPE_COMPONENT_OPTIONS.scanExecution;
+    },
+    isLoadingPermissions() {
+      return this.permissionsState === PERMISSIONS_STATE.LOADING;
+    },
+    // Bound only for editors that declare the prop, so it does not fall through as an attribute.
+    permissionProps() {
+      const editor = this.$options.components[upperFirst(camelCase(this.policyOptions.component))];
+
+      return editor?.props?.disableScanPolicyUpdate
+        ? { disableScanPolicyUpdate: this.disableScanPolicyUpdate }
+        : {};
     },
   },
   watch: {
@@ -142,6 +176,12 @@ export default {
       this.errorSources = [...newErrorSources, ...parseError(error)];
     },
     async handleSave({ action, extraMergeRequestInput = null, policy, isRuleMode = false }) {
+      // Without read access the save would try to create a second policy project.
+      if (this.isPolicyProjectUnreadable) {
+        this.setError(this.$options.i18n.unreadablePolicyProject);
+        return;
+      }
+
       this.extraMergeRequestInput = extraMergeRequestInput;
       this.policyModificationAction = action || this.policyActionName;
       this.policy = policy;
@@ -149,6 +189,7 @@ export default {
 
       this.setError('');
       this.errorSources = [];
+      this.policyProjectAlerts = [];
       this.setLoadingFlag(true);
 
       try {
@@ -171,6 +212,7 @@ export default {
       try {
         await goToPolicyMR({
           action: this.policyModificationAction,
+          alerts: this.policyProjectAlerts,
           assignedPolicyProject: assignedSecurityPolicyProject,
           extraMergeRequestInput: this.extraMergeRequestInput,
           name: this.originalName || fromYaml({ manifest: this.policy })?.name,
@@ -196,6 +238,11 @@ export default {
     },
   },
   NAMESPACE_TYPES,
+  i18n: {
+    unreadablePolicyProject: s__(
+      'SecurityOrchestration|You cannot save policies because you do not have access to the linked security policy project.',
+    ),
+  },
 };
 </script>
 
@@ -217,16 +264,54 @@ export default {
         </li>
       </ul>
     </gl-alert>
-    <component
-      :is="policyOptions.component"
-      :error-sources="errorSources"
-      :existing-policy="existingPolicy"
-      :is-creating="isCreating"
-      :is-deleting="isDeleting"
-      :is-editing="isEditing"
-      :selected-policy-type="policyUrlParameter"
-      @save="handleSave"
-      @error="setError($event)"
-    />
+    <div v-if="isLoadingPermissions" class="gl-mt-6" data-testid="permissions-loader">
+      <gl-skeleton-loader :width="600" :height="292" preserve-aspect-ratio="xMinYMin meet">
+        <rect width="80" height="12" rx="4" />
+        <rect y="20" width="600" height="32" rx="4" />
+        <rect y="68" width="100" height="12" rx="4" />
+        <rect y="88" width="600" height="64" rx="4" />
+        <rect y="168" width="120" height="12" rx="4" />
+        <rect y="188" width="600" height="48" rx="4" />
+        <rect y="244" width="600" height="48" rx="4" />
+      </gl-skeleton-loader>
+    </div>
+    <gl-alert
+      v-else-if="hasPermissionsError"
+      class="gl-mt-6"
+      variant="warning"
+      :dismissible="false"
+      :primary-button-text="__('Retry')"
+      data-testid="permissions-error-alert"
+      @primary-action="retryPermissions"
+    >
+      {{
+        s__(
+          "SecurityOrchestration|Couldn't check your permissions. Editing is off until your permissions load.",
+        )
+      }}
+    </gl-alert>
+    <template v-else>
+      <gl-alert
+        v-if="isPolicyProjectUnreadable"
+        class="gl-mt-6"
+        variant="warning"
+        :dismissible="false"
+        data-testid="unreadable-policy-project-alert"
+      >
+        {{ $options.i18n.unreadablePolicyProject }}
+      </gl-alert>
+      <component
+        :is="policyOptions.component"
+        :error-sources="errorSources"
+        :existing-policy="existingPolicy"
+        :is-creating="isCreating"
+        :is-deleting="isDeleting"
+        :is-editing="isEditing"
+        :selected-policy-type="policyUrlParameter"
+        v-bind="permissionProps"
+        @save="handleSave"
+        @error="setError($event)"
+      />
+    </template>
   </section>
 </template>

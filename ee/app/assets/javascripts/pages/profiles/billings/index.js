@@ -1,6 +1,14 @@
-import initSubscriptions from 'ee/billings/subscriptions';
+import { defineAsyncComponent } from 'vue';
 import { initSimpleApp } from '~/helpers/init_simple_app_helper';
-import PricingInformationApp from 'ee/billings/pricing_information/components/app.vue';
 
-initSubscriptions();
-initSimpleApp('#js-pricing-information', PricingInformationApp);
+// The pricing app is loaded only when its mount point is on the page. It is
+// absent when the subscription service is unavailable.
+initSimpleApp(
+  '#js-pricing-information',
+  defineAsyncComponent(
+    () =>
+      import(
+        /* webpackChunkName: 'profileBillingPricingInformation' */ 'ee/billings/pricing_information/components/app.vue'
+      ),
+  ),
+);

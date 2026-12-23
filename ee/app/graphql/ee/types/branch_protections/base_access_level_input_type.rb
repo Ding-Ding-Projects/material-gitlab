@@ -20,7 +20,6 @@ module EE
           argument :member_role_id, ::Types::GlobalIDType[::MemberRole],
             prepare: ->(global_id, _ctx) { global_id.model_id.to_i },
             required: false,
-            experiment: { milestone: '19.2' },
             description: 'Custom member role associated with the access level.'
         end
       end

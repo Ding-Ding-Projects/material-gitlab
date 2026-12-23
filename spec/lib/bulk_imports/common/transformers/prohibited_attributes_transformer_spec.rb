@@ -63,15 +63,17 @@ RSpec.describe BulkImports::Common::Transformers::ProhibitedAttributesTransforme
       }
     end
 
+    subject(:transformer) { described_class.new }
+
     it 'removes prohibited attributes' do
-      transformed_hash = subject.transform(nil, hash)
+      transformed_hash = transformer.transform(nil, hash)
 
       expect(transformed_hash).to eq(expected_hash)
     end
 
     context 'when there is no data to transform' do
       it 'returns' do
-        expect(subject.transform(nil, nil)).to be_nil
+        expect(transformer.transform(nil, nil)).to be_nil
       end
     end
   end

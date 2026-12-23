@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "Git 서브모듈을 사용하여 상대 URL, 절대 URL, CI/CD 변수를 통해 다른 리포지토리의 코드를 CI/CD 파이프라인에 포함시킵니다."
 title: GitLab CI/CD로 Git 서브모듈 사용하기
 ---

@@ -1,9 +1,9 @@
 import 'vendor/bootstrap/js/src/collapse';
 import MirrorRepos from '~/mirrors/mirror_repos';
 import mountMirrorTable from '~/mirrors/mount_mirror_table';
-import mountBranchRulesListing from '~/projects/settings/repository/branch_rules/mount_branch_rules_listing';
+import mountBranchRulesListing from '~/projects/settings/repository/branch_rules/init_branch_rules_listing';
 import mountDefaultBranchSelector from '~/projects/settings/mount_default_branch_selector';
-import mountRepositoryMaintenance from '~/projects/settings/repository/maintenance/mount_repository_maintenance';
+import mountRepositoryMaintenance from '~/projects/settings/repository/maintenance/init_repository_maintenance';
 
 import initForm from '../form';
 

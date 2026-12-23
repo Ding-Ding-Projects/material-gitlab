@@ -27,11 +27,15 @@ module Security
     end
 
     def allows_pipeline_execution_policy_ci_config_access?(file_path:, requesting_project:)
-      return false unless valid_pipeline_execution_policy_context?(requesting_project)
-      return false unless pipeline_execution_policy_bot_access_enabled?
-      return false unless project_in_allowed_group?(requesting_project)
+      pipeline_execution_policy_ci_config_access_denial_reason(file_path:, requesting_project:).nil?
+    end
 
-      file_pattern_matches?(file_path)
+    def pipeline_execution_policy_ci_config_access_denial_reason(file_path:, requesting_project:)
+      return :no_pipeline_execution_policy unless valid_pipeline_execution_policy_context?(requesting_project)
+      return :disabled unless pipeline_execution_policy_bot_access_enabled?
+      return :project_not_in_allowed_group unless project_in_allowed_group?(requesting_project)
+
+      :file_pattern_mismatch unless file_pattern_matches?(file_path)
     end
 
     def valid_pipeline_execution_policy_context?(requesting_project)

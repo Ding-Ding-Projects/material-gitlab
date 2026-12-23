@@ -1,3 +1,4 @@
+# @feature_category: compliance_management
 mutation unlinkProjectComplianceViolationIssue(
   $input: UnlinkProjectComplianceViolationIssueInput!
 ) {
@@ -14,7 +15,7 @@ mutation unlinkProjectComplianceViolationIssue(
           referencePath: reference(full: true)
           state
           title
-          webUrl
+          webPath
         }
       }
     }

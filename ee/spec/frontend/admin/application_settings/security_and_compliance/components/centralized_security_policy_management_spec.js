@@ -1,5 +1,6 @@
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
+import { debounce } from 'lodash-es';
 import { GlCollapsibleListbox } from '@gitlab/ui';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import { stubComponent } from 'helpers/stub_component';
@@ -17,6 +18,10 @@ jest.mock('~/lib/utils/url_utility', () => ({
   visitUrl: jest.fn().mockName('visitUrlMock'),
 }));
 jest.mock('ee/api');
+jest.mock('lodash-es', () => {
+  const actual = jest.requireActual('lodash-es');
+  return { ...actual, debounce: jest.fn((...args) => actual.debounce(...args)) };
+});
 
 const mockGroupsResponse = {
   data: {
@@ -133,17 +138,26 @@ describe('CentralizedSecurityPolicyManagement', () => {
       await waitForPromises();
     });
 
-    it('updates toggle text when a group is selected', async () => {
-      findListbox().vm.$emit('select', 1);
-      await nextTick();
+    describe('when a group is selected', () => {
+      beforeEach(async () => {
+        findListbox().vm.$emit('select', 1);
+        await nextTick();
+      });
 
-      expect(findListbox().props('toggleText')).toBe('Group 1');
+      it('updates toggle text', () => {
+        expect(findListbox().props('toggleText')).toBe('Group 1');
+      });
     });
 
-    it('updates selected group when user selects from listbox', async () => {
-      findListbox().vm.$emit('select', 1);
-      await nextTick();
-      expect(findListbox().props('selected')).toBe(1);
+    describe('when user selects from listbox', () => {
+      beforeEach(async () => {
+        findListbox().vm.$emit('select', 1);
+        await nextTick();
+      });
+
+      it('updates selected group', () => {
+        expect(findListbox().props('selected')).toBe(1);
+      });
     });
   });
 
@@ -188,38 +202,46 @@ describe('CentralizedSecurityPolicyManagement', () => {
       },
     };
 
-    it('shows infinite scroll when there are more pages', async () => {
-      createComponent({ handler: jest.fn().mockResolvedValue(mockResponseWithNextPage) });
-      await waitForPromises();
-      expect(findListbox().props('infiniteScroll')).toBe(true);
+    describe('when there are more pages', () => {
+      beforeEach(async () => {
+        createComponent({ handler: jest.fn().mockResolvedValue(mockResponseWithNextPage) });
+        await waitForPromises();
+      });
+
+      it('shows infinite scroll', () => {
+        expect(findListbox().props('infiniteScroll')).toBe(true);
+      });
     });
 
-    it('triggers load more when bottom is reached', async () => {
-      const mockSecondResponse = {
-        data: {
-          groups: {
-            nodes: [{ ...mockGroupsResponse.data.groups.nodes[0], id: 'gid://gitlab/Group/3' }],
-            pageInfo: {
-              __typename: 'PageInfo',
-              hasNextPage: false,
-              hasPreviousPage: true,
-              startCursor: 'cursor2',
-              endCursor: null,
+    describe('when bottom is reached', () => {
+      beforeEach(async () => {
+        const mockSecondResponse = {
+          data: {
+            groups: {
+              nodes: [{ ...mockGroupsResponse.data.groups.nodes[0], id: 'gid://gitlab/Group/3' }],
+              pageInfo: {
+                __typename: 'PageInfo',
+                hasNextPage: false,
+                hasPreviousPage: true,
+                startCursor: 'cursor2',
+                endCursor: null,
+              },
             },
           },
-        },
-      };
-
-      createComponent({
-        handler: jest
-          .fn()
-          .mockResolvedValueOnce(mockResponseWithNextPage)
-          .mockResolvedValueOnce(mockSecondResponse),
+        };
+        createComponent({
+          handler: jest
+            .fn()
+            .mockResolvedValueOnce(mockResponseWithNextPage)
+            .mockResolvedValueOnce(mockSecondResponse),
+        });
+        await waitForPromises();
+        findListbox().vm.$emit('bottom-reached');
       });
-      await waitForPromises();
-      expect(requestHandler).toHaveBeenCalledTimes(1);
-      findListbox().vm.$emit('bottom-reached');
-      expect(requestHandler).toHaveBeenCalledTimes(2);
+
+      it('triggers load more', () => {
+        expect(requestHandler).toHaveBeenCalledTimes(2);
+      });
     });
   });
 
@@ -255,33 +277,35 @@ describe('CentralizedSecurityPolicyManagement', () => {
       expect(Api.updateCompliancePolicySettings).not.toHaveBeenCalled();
     });
 
-    it('calls API and submits form when save button is clicked with selected group', async () => {
-      createComponent();
-      await waitForPromises();
+    describe('when save button is clicked with selected group', () => {
+      beforeEach(async () => {
+        createComponent();
+        await waitForPromises();
+        findListbox().vm.$emit('select', 1);
+        await nextTick();
+        findModal().vm.$emit('change');
+      });
 
-      // Select a group first
-      findListbox().vm.$emit('select', 1);
-      await nextTick();
-
-      findModal().vm.$emit('change');
-
-      expect(Api.updateCompliancePolicySettings).toHaveBeenCalledWith({
-        csp_namespace_id: 1,
+      it('calls API and submits form', () => {
+        expect(Api.updateCompliancePolicySettings).toHaveBeenCalledWith({
+          csp_namespace_id: 1,
+        });
       });
     });
 
-    it('calls API and submits form when save button is clicked with no group selected', async () => {
-      createComponent();
-      await waitForPromises();
+    describe('when save button is clicked with no group selected', () => {
+      beforeEach(async () => {
+        createComponent();
+        await waitForPromises();
+        findListbox().vm.$emit('reset');
+        await nextTick();
+        findModal().vm.$emit('change');
+      });
 
-      // Select a group first
-      findListbox().vm.$emit('reset');
-      await nextTick();
-
-      findModal().vm.$emit('change');
-
-      expect(Api.updateCompliancePolicySettings).toHaveBeenCalledWith({
-        csp_namespace_id: null,
+      it('calls API and submits form', () => {
+        expect(Api.updateCompliancePolicySettings).toHaveBeenCalledWith({
+          csp_namespace_id: null,
+        });
       });
     });
 
@@ -317,26 +341,34 @@ describe('CentralizedSecurityPolicyManagement', () => {
   });
 
   describe('creating a new group', () => {
-    it('navigates to the new group page when the footer is clicked', async () => {
-      createComponent();
-      await waitForPromises();
-      await findCreateGroupButton().vm.$emit('click');
-      expect(visitUrl).toHaveBeenCalledWith(newGroupPath);
+    describe('when the footer is clicked', () => {
+      beforeEach(async () => {
+        createComponent();
+        await waitForPromises();
+        await findCreateGroupButton().vm.$emit('click');
+      });
+
+      it('navigates to the new group page', () => {
+        expect(visitUrl).toHaveBeenCalledWith(newGroupPath);
+      });
     });
   });
 
   describe('lifecycle hooks', () => {
-    it('cancels debounced search when component is destroyed', async () => {
-      createComponent();
-      await waitForPromises();
+    describe('when component is destroyed', () => {
+      let cancelSpy;
 
-      const cancelSpy = jest.spyOn(wrapper.vm.handleSearch, 'cancel');
+      beforeEach(async () => {
+        createComponent();
+        await waitForPromises();
+        const debouncedSearch = debounce.mock.results.at(-1).value;
+        cancelSpy = jest.spyOn(debouncedSearch, 'cancel');
+        wrapper.destroy();
+      });
 
-      // Stop Apollo queries before destroying to prevent console errors
-      await wrapper.vm.$apollo.queries.groups.stop();
-      wrapper.destroy();
-
-      expect(cancelSpy).toHaveBeenCalled();
+      it('cancels debounced search', () => {
+        expect(cancelSpy).toHaveBeenCalled();
+      });
     });
   });
 });

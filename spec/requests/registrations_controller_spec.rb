@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe RegistrationsController, :with_current_organization, type: :request, feature_category: :system_access do
+RSpec.describe RegistrationsController, :with_current_organization, feature_category: :system_access do
   describe '#new' do
     context 'when signup is disabled' do
       before do
@@ -93,6 +93,21 @@ RSpec.describe RegistrationsController, :with_current_organization, type: :reque
             expect(response).not_to render_template(:new)
           end
         end
+      end
+    end
+
+    context 'when a user with the same username and email was hard deleted', :enable_admin_mode do
+      let_it_be(:admin) { create(:admin) }
+
+      before do
+        deleted_user = create(:user, username: user_attrs[:username], email: user_attrs[:email])
+
+        Users::DestroyService.new(admin).execute(deleted_user, hard_delete: true)
+        Users::MigrateRecordsToGhostUserInBatchesService.new(user_types: ['human']).execute
+      end
+
+      it 'creates the new user' do
+        expect { request }.to change { User.where(username: user_attrs[:username]).count }.from(0).to(1)
       end
     end
   end

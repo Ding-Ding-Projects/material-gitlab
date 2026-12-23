@@ -15,17 +15,22 @@ module Groups
         set_index_vars
       end
 
-      def show; end
+      def show
+        @application.preload_granular_scopes if Feature.enabled?(:granular_oauth_tokens, current_user)
+      end
 
       def edit; end
 
       def create
-        @application = Applications::CreateService.new(current_user, request, application_params).execute
+        @application = Applications::CreateService
+          .new(current_user, request, application_params_with_granular_scopes)
+          .execute
 
         if @application.persisted?
           flash[:notice] = I18n.t(:notice, scope: [:doorkeeper, :flash, :applications, :create])
 
           @created = true
+          @application.preload_granular_scopes if Feature.enabled?(:granular_oauth_tokens, current_user)
           render :show
         else
           set_index_vars
@@ -34,7 +39,11 @@ module Groups
       end
 
       def update
-        if @application.update(application_params)
+        result = Authn::OauthApplications::UpdateService.new(
+          @application, current_user: current_user, params: application_update_params_with_granular_scopes
+        ).execute
+
+        if result.success?
           redirect_to group_settings_application_path(@group, @application),
             notice: _('Application was successfully updated.')
         else
@@ -60,8 +69,16 @@ module Groups
 
       private
 
+      def cursor_param
+        params.permit(:cursor)[:cursor]
+      end
+
+      def application_id_param
+        params.permit(:id)[:id]
+      end
+
       def set_index_vars
-        @applications = @group.oauth_applications.keyset_paginate(cursor: params[:cursor])
+        @applications = @group.oauth_applications.keyset_paginate(cursor: cursor_param)
         @applications_total_count = @group.oauth_applications.count
 
         # Don't overwrite a value possibly set by `create`
@@ -69,7 +86,7 @@ module Groups
       end
 
       def set_application
-        @application = @group.oauth_applications.find(params[:id])
+        @application = @group.oauth_applications.find(application_id_param)
       end
 
       def application_params

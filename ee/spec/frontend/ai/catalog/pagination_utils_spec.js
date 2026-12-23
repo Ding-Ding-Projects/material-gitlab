@@ -4,6 +4,8 @@ import {
   initialPaginationParams,
   paginationMethodsFor,
   reactivePaginationMethods,
+  initialKeyedPaginationParams,
+  keyedPaginationMethods,
 } from 'ee/ai/catalog/pagination_utils';
 import { PAGE_SIZE } from 'ee/ai/catalog/constants';
 
@@ -46,6 +48,79 @@ describe('AI Catalog Pagination Utils', () => {
 
     it('returns a new object on each call', () => {
       expect(initialPaginationParams()).not.toBe(initialPaginationParams());
+    });
+  });
+
+  describe('initialKeyedPaginationParams', () => {
+    it('returns a distinct set of initial params for each key', () => {
+      const params = initialKeyedPaginationParams(['managed', 'catalog', 'group']);
+
+      expect(params).toEqual({
+        managed: initialPaginationParams(),
+        catalog: initialPaginationParams(),
+        group: initialPaginationParams(),
+      });
+      expect(new Set(Object.values(params)).size).toBe(3);
+    });
+  });
+
+  describe('keyedPaginationMethods', () => {
+    let context;
+
+    const initialParams = { after: null, before: null, first: 20, last: null };
+    const managedParams = { ...initialParams, after: 'managed-end' };
+    const catalogParams = { before: 'catalog-start', after: null, first: null, last: 20 };
+    const groupParams = { ...initialParams, after: 'group-end' };
+
+    beforeEach(() => {
+      context = {
+        pageInfo: {
+          managed: { endCursor: 'managed-next' },
+          catalog: { startCursor: 'catalog-prev' },
+          group: { endCursor: 'group-next', startCursor: 'group-prev' },
+        },
+        paginationVariables: { managed: managedParams, catalog: catalogParams, group: groupParams },
+      };
+    });
+
+    it('handleNextPage updates only the requested key', () => {
+      keyedPaginationMethods.handleNextPage.call(context, 'managed');
+
+      expect(context.paginationVariables).toEqual({
+        managed: { ...initialParams, after: 'managed-next' },
+        catalog: catalogParams,
+        group: groupParams,
+      });
+    });
+
+    it('handlePrevPage updates only the requested key', () => {
+      keyedPaginationMethods.handlePrevPage.call(context, 'catalog');
+
+      expect(context.paginationVariables).toEqual({
+        managed: managedParams,
+        catalog: { ...catalogParams, before: 'catalog-prev' },
+        group: groupParams,
+      });
+    });
+
+    it('resetPagination resets only the requested key', () => {
+      keyedPaginationMethods.resetPagination.call(context, 'managed');
+
+      expect(context.paginationVariables).toEqual({
+        managed: initialParams,
+        catalog: catalogParams,
+        group: groupParams,
+      });
+    });
+
+    it('resetPagination resets all keys without an argument', () => {
+      keyedPaginationMethods.resetPagination.call(context);
+
+      expect(context.paginationVariables).toEqual({
+        managed: initialParams,
+        catalog: initialParams,
+        group: initialParams,
+      });
     });
   });
 

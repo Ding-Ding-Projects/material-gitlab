@@ -21,14 +21,14 @@ RSpec.shared_context 'with service desk mailer' do
       end
 
       # this method is implemented in Notify class, we don't need to test it
-      def sender(author_id, params = {})
+      def sender(author_id, _params = {})
         author_id
       end
 
       # this method is implemented in Notify class
       #
       # We do not need to test the Notify method, it is already tested in notify_spec
-      def mail_new_thread(issue, options)
+      def mail_new_thread(_issue, options)
         # we need to rewrite this in order to look up templates in the correct directory
         self.class.mailer_name = 'notify'
 

@@ -57,31 +57,43 @@ describe('Code navigation app component', () => {
     expect(fetchData).toHaveBeenCalled();
   });
 
-  it('hides popover when no definition set', () => {
-    factory();
-
-    expect(wrapper.findComponent(Popover).exists()).toBe(false);
-  });
-
-  it('renders popover when definition set', () => {
-    factory({
-      currentDefinition: { hover: 'console' },
-      currentDefinitionPosition: { x: 0 },
-      currentBlobPath: 'index.js',
+  describe('when no definition set', () => {
+    beforeEach(() => {
+      factory();
     });
 
-    expect(wrapper.findComponent(Popover).exists()).toBe(true);
+    it('hides popover', () => {
+      expect(wrapper.findComponent(Popover).exists()).toBe(false);
+    });
   });
 
-  it('calls showDefinition when clicking blob viewer', () => {
-    setHTMLFixture('<div class="blob-viewer"></div>');
+  describe('when definition set', () => {
+    beforeEach(() => {
+      factory({
+        currentDefinition: { hover: 'console' },
+        currentDefinitionPosition: { lineIndex: 0, charIndex: 0 },
+        currentBlobPath: 'index.js',
+      });
+    });
 
-    factory();
+    it('renders popover', () => {
+      expect(wrapper.findComponent(Popover).exists()).toBe(true);
+    });
+  });
 
-    document.querySelector('.blob-viewer').click();
+  describe('when clicking blob viewer', () => {
+    beforeEach(() => {
+      setHTMLFixture('<div class="blob-viewer"></div>');
+      factory();
+      document.querySelector('.blob-viewer').click();
+    });
 
-    expect(showDefinition).toHaveBeenCalled();
+    afterEach(() => {
+      resetHTMLFixture();
+    });
 
-    resetHTMLFixture();
+    it('calls showDefinition', () => {
+      expect(showDefinition).toHaveBeenCalled();
+    });
   });
 });

@@ -1,4 +1,6 @@
 # @feature_category: portfolio_management
+#import "~/graphql_shared/fragments/page_info.fragment.graphql"
+
 query groupMilestonesEE(
   $fullPath: ID!
   $state: MilestoneStateEnum
@@ -6,6 +8,8 @@ query groupMilestonesEE(
   $includeDescendants: Boolean
   $includeAncestors: Boolean
   $searchTitle: String
+  $first: Int
+  $after: String
 ) {
   group(fullPath: $fullPath) {
     id
@@ -16,6 +20,8 @@ query groupMilestonesEE(
       includeAncestors: $includeAncestors
       timeframe: $timeframe
       searchTitle: $searchTitle
+      first: $first
+      after: $after
     ) {
       nodes {
         id
@@ -28,6 +34,9 @@ query groupMilestonesEE(
         projectMilestone
         groupMilestone
         subgroupMilestone
+      }
+      pageInfo {
+        ...PageInfo
       }
     }
   }

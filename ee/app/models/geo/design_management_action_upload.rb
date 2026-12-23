@@ -43,11 +43,6 @@ module Geo
       inverse_of: :design_management_action_upload,
       class_name: 'Geo::DesignManagementActionUploadState'
 
-    scope :with_verification_state, ->(state) {
-      joins(:design_management_action_upload_state)
-        .where(design_management_action_upload_states: { verification_state: verification_state_value(state) })
-    }
-
     scope :namespace_id_in, ->(ids) { where(namespace_id: ids) }
 
     def verification_state_object

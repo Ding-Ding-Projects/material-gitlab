@@ -2,12 +2,12 @@
 
 require 'spec_helper'
 
-RSpec.describe GitlabSchema.types['ConanMetadatumFileTypeEnum'] do
+RSpec.describe GitlabSchema.types['ConanMetadatumFileTypeEnum'], feature_category: :package_registry do
   it 'uses all possible options from model' do
     expected_keys = ::Packages::Conan::FileMetadatum.conan_file_types
       .keys
       .map(&:upcase)
 
-    expect(described_class.values.keys).to contain_exactly(*expected_keys)
+    expect(described_class.values.keys).to match_array(expected_keys)
   end
 end

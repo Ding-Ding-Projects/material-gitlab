@@ -1,5 +1,4 @@
 <script>
-import { s__ } from '~/locale';
 import {
   BLOCK_GROUP_BRANCH_MODIFICATION,
   SETTINGS_HUMANIZED_STRINGS,
@@ -8,9 +7,6 @@ import BlockGroupBranchModificationSetting from './block_group_branch_modificati
 
 export default {
   name: 'PolicySettings',
-  i18n: {
-    title: s__('SecurityOrchestration|Override the following project settings:'),
-  },
   components: {
     BlockGroupBranchModificationSetting,
   },
@@ -54,7 +50,9 @@ export default {
 
 <template>
   <div v-if="hasSettings" class="gl-mt-5">
-    <h5>{{ $options.i18n.title }}</h5>
+    <h4 class="gl-heading-scale-300 gl-mt-3">
+      {{ s__('SecurityOrchestration|Override the following project settings:') }}
+    </h4>
     <ul>
       <li v-for="{ key, text, value } in settingsList" :key="key" class="gl-mb-2">
         {{ text }}

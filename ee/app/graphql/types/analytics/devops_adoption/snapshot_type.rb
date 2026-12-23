@@ -9,6 +9,8 @@ module Types
         graphql_name 'DevopsAdoptionSnapshot'
         description 'Snapshot'
 
+        authorize_granular_token parent_authorizes: :read_devops_adoption
+
         field :code_owners_used_count, GraphQL::Types::Int,
           null: true,
           description: 'Total number of projects with existing CODEOWNERS file.'
@@ -76,3 +78,4 @@ module Types
     end
   end
 end
+# rubocop:enable Graphql/AuthorizeTypes

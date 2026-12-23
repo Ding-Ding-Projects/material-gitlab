@@ -30,6 +30,7 @@ const toOptions = (values) =>
   }));
 
 export default {
+  name: 'LogsFilteredSearch',
   components: {
     DateRangeFilter,
     FilteredSearchBar,
@@ -51,9 +52,6 @@ export default {
     },
   },
   emits: ['filter'],
-  i18n: {
-    searchInputPlaceholder: s__('ObservabilityLogs|Search logs…'),
-  },
   data() {
     return {
       attributesFilterValue: filterObjToFilterToken(this.attributesFilters),
@@ -153,11 +151,11 @@ export default {
       class="filtered-search-box gl-flex gl-border-none"
       recent-searches-storage-key="recent-logs-filter-search"
       namespace="logs-details-filtered-search"
-      :search-input-placeholder="$options.i18n.searchInputPlaceholder"
+      :search-input-placeholder="s__('ObservabilityLogs|Search logs…')"
       :tokens="availableTokens"
       :initial-filter-value="attributesFilterValue"
       terms-as-tokens
-      @onFilter="onAttributesFilters"
+      @on-filter="onAttributesFilters"
     />
 
     <hr class="gl-my-3" />

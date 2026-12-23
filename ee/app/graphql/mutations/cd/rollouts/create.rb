@@ -5,6 +5,7 @@ module Mutations
     module Rollouts
       class Create < ::Mutations::BaseMutation
         graphql_name 'CdRolloutCreate'
+        feature_category :continuous_delivery
         description 'Creates a continuous deployment rollout in an organization.'
 
         authorize :create_cd_rollout

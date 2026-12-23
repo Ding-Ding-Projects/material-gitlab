@@ -16,14 +16,12 @@ class SnippetInputActionCollection
   end
 
   def to_commit_actions
-    strong_memoize(:commit_actions) do
-      actions.map { |action| action.to_commit_action }
-    end
+    actions.map(&:to_commit_action)
   end
+  strong_memoize_attr :to_commit_actions
 
   def valid?
-    strong_memoize(:valid) do
-      actions.all?(&:valid?)
-    end
+    actions.all?(&:valid?)
   end
+  strong_memoize_attr :valid?
 end

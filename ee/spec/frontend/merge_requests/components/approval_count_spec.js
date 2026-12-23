@@ -1,5 +1,5 @@
 import { shallowMount } from '@vue/test-utils';
-import { GlBadge } from '@gitlab/ui';
+import { GlBadge, GlIcon } from '@gitlab/ui';
 import { createMockDirective, getBinding } from 'helpers/vue_mock_directive';
 import ApprovalCount from 'ee/merge_requests/components/approval_count.vue';
 import ApprovalCountFOSS from '~/merge_requests/components/approval_count.vue';
@@ -17,6 +17,7 @@ function createComponent(propsData = {}) {
 
 const findFossApprovalCount = () => wrapper.findComponent(ApprovalCountFOSS);
 const findBadge = () => wrapper.findComponent(GlBadge);
+const findIcon = () => wrapper.findComponent(GlIcon);
 const findButton = () => wrapper.find('button');
 const findTooltip = () => {
   const button = findButton();
@@ -43,12 +44,16 @@ describe('Merge request dashboard approval count FOSS component', () => {
   });
 
   describe('when approvals are required', () => {
-    it('renders badge when merge request is approved', () => {
-      createComponent({
-        mergeRequest: { approvalsRequired: 1, approvalsLeft: 1 },
+    describe('when merge request still needs approval', () => {
+      beforeEach(() => {
+        createComponent({
+          mergeRequest: { approvalsRequired: 1, approvalsLeft: 1 },
+        });
       });
 
-      expect(findBadge().exists()).toBe(true);
+      it('renders badge', () => {
+        expect(findBadge().exists()).toBe(true);
+      });
     });
 
     it.each`
@@ -100,6 +105,38 @@ describe('Merge request dashboard approval count FOSS component', () => {
       });
 
       expect(findBadge().props('icon')).toBe('approval-solid');
+    });
+  });
+
+  describe('when neutral', () => {
+    beforeEach(() => {
+      createComponent({
+        mergeRequest: { approvalsRequired: 2, approvalsLeft: 1, approved: false },
+        neutral: true,
+      });
+    });
+
+    it('does not render the badge', () => {
+      expect(findBadge().exists()).toBe(false);
+    });
+
+    it('renders a subtle approval icon and the given-of-required count', () => {
+      expect(findIcon().props('name')).toBe('approval');
+      expect(findIcon().props('variant')).toBe('subtle');
+      expect(findButton().text()).toBe('1 of 2');
+    });
+
+    describe('when no approvals are required', () => {
+      beforeEach(() => {
+        createComponent({
+          mergeRequest: { approvalsRequired: 0, approvedBy: { nodes: [] } },
+          neutral: true,
+        });
+      });
+
+      it('passes neutral through to the FOSS component', () => {
+        expect(findFossApprovalCount().props('neutral')).toBe(true);
+      });
     });
   });
 });

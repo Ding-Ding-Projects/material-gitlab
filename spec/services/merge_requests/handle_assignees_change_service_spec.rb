@@ -6,7 +6,10 @@ RSpec.describe MergeRequests::HandleAssigneesChangeService, feature_category: :c
   let_it_be_with_reload(:project) { create(:project) }
   let_it_be_with_reload(:user) { create(:user) }
   let_it_be_with_reload(:assignee) { create(:user) }
-  let_it_be_with_reload(:merge_request) { create(:merge_request, author: user, source_project: project, assignees: [assignee]) }
+  let_it_be_with_reload(:merge_request) do
+    create(:merge_request, author: user, source_project: project, assignees: [assignee])
+  end
+
   let_it_be_with_reload(:old_assignees) { create_list(:user, 3) }
 
   let(:options) { {} }
@@ -73,9 +76,9 @@ RSpec.describe MergeRequests::HandleAssigneesChangeService, feature_category: :c
         execute
       end
 
-      should_email(assignee)
+      expect(sent_to_user(assignee)).to eq(1)
       old_assignees.each do |old_assignee|
-        should_email(old_assignee)
+        expect(sent_to_user(old_assignee)).to eq(1)
       end
     end
 

@@ -19,6 +19,7 @@ describe('DesignToolbar', () => {
     design = mockDesign,
     isLatestVersion = true,
     canUpdateDesign = true,
+    isTodoUpdating = false,
   } = {}) {
     wrapper = shallowMountExtended(DesignToolbar, {
       propsData: {
@@ -28,6 +29,7 @@ describe('DesignToolbar', () => {
         designFilename: design.filename,
         isLatestVersion,
         canUpdateDesign,
+        isTodoUpdating,
       },
       isLoggedIn: isLoggedIn(),
     });
@@ -42,16 +44,24 @@ describe('DesignToolbar', () => {
   const findGlSkeletonLoader = () => wrapper.findComponent(GlSkeletonLoader);
   const findDesignTitle = () => wrapper.find('h2').text();
 
-  it('renders skeleton loader when loading', () => {
-    createComponent({ isLoading: true });
+  describe('when loading', () => {
+    beforeEach(() => {
+      createComponent({ isLoading: true });
+    });
 
-    expect(findGlSkeletonLoader().exists()).toBe(true);
+    it('renders skeleton loader', () => {
+      expect(findGlSkeletonLoader().exists()).toBe(true);
+    });
   });
 
-  it('does mot render skeleton loader when loaded', () => {
-    createComponent();
+  describe('when loaded', () => {
+    beforeEach(() => {
+      createComponent();
+    });
 
-    expect(findGlSkeletonLoader().exists()).toBe(false);
+    it('does not render skeleton loader', () => {
+      expect(findGlSkeletonLoader().exists()).toBe(false);
+    });
   });
 
   it('renders issue title and design filename', () => {
@@ -86,40 +96,63 @@ describe('DesignToolbar', () => {
     },
   );
 
-  it('renders imported badge when design is imported', () => {
-    createComponent();
+  describe('when design is imported', () => {
+    beforeEach(() => {
+      createComponent();
+    });
 
-    expect(findImportedBadge().exists()).toBe(true);
+    it('renders imported badge', () => {
+      expect(findImportedBadge().exists()).toBe(true);
+    });
   });
 
-  it('does not render imported badge when design is not imported', () => {
-    createComponent({ design: { ...mockDesign, imported: false } });
+  describe('when design is not imported', () => {
+    beforeEach(() => {
+      createComponent({ design: { ...mockDesign, imported: false } });
+    });
 
-    expect(findImportedBadge().exists()).toBe(false);
+    it('does not render imported badge', () => {
+      expect(findImportedBadge().exists()).toBe(false);
+    });
   });
 
-  it('emits toggle-sidebar event when clicking on toggle sidebar button', async () => {
-    createComponent();
+  describe('when clicking on toggle sidebar button', () => {
+    beforeEach(async () => {
+      createComponent();
 
-    wrapper.findComponentByTestId('toggle-design-sidebar').vm.$emit('click');
-    await nextTick();
+      wrapper.findComponentByTestId('toggle-design-sidebar').vm.$emit('click');
+      await nextTick();
+    });
 
-    expect(wrapper.emitted('toggle-sidebar')).toHaveLength(1);
+    it('emits toggle-sidebar event', () => {
+      expect(wrapper.emitted('toggle-sidebar')).toHaveLength(1);
+    });
   });
 
   it('renders todos widget if logged in', () => {
     createComponent();
 
-    expect(findWorkItemTodos().props('itemId')).toEqual(mockDesign.id);
     expect(findWorkItemTodos().props('currentUserTodos')).toEqual([]);
+    expect(findWorkItemTodos().props('isUpdating')).toBe(false);
+    expect(findWorkItemTodos().props('size')).toBe('medium');
   });
 
-  it('emits `todosUpdated` event when todo button is toggled', () => {
-    createComponent();
+  it('passes isTodoUpdating down to the toggle', () => {
+    createComponent({ isTodoUpdating: true });
 
-    findWorkItemTodos().vm.$emit('todosUpdated');
+    expect(findWorkItemTodos().props('isUpdating')).toBe(true);
+  });
 
-    expect(wrapper.emitted('todosUpdated')).toHaveLength(1);
+  describe('when the todo button is toggled', () => {
+    beforeEach(() => {
+      createComponent();
+
+      findWorkItemTodos().vm.$emit('toggle');
+    });
+
+    it('emits `toggle-todo`', () => {
+      expect(wrapper.emitted('toggle-todo')).toEqual([[]]);
+    });
   });
 
   describe('when user is not logged in', () => {

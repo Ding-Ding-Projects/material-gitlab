@@ -10,10 +10,10 @@ RSpec.describe Gitlab::GithubImport::Importer::Attachments::MergeRequestsImporte
   let(:client) { instance_double(Gitlab::GithubImport::Client, web_endpoint: "https://github.com") }
 
   describe '#sequential_import', :clean_gitlab_redis_shared_state do
-    let_it_be(:mr) { create(:merge_request, source_project: project, target_branch: 'feature1') }
+    let_it_be(:mr) { create(:merge_request, :skip_diff_creation, source_project: project, target_branch: 'feature1') }
 
     let_it_be(:mr_with_attachment) do
-      create(:merge_request,
+      create(:merge_request, :skip_diff_creation,
         source_project: project,
         target_branch: 'feature2',
         description: "![image](https://user-images.githubusercontent.com/1/uuid-1.png)"

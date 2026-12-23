@@ -135,7 +135,7 @@ Please update your Git repository remotes as soon as possible.`),
     >
     <gl-modal
       :modal-id="$options.modalId"
-      :title="s__('Profiles|Change username') + '?'"
+      :title="s__('Profiles|Change username?')"
       :action-primary="primaryProps"
       :action-cancel="cancelProps"
       @primary="onConfirm"

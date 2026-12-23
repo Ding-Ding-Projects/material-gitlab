@@ -26,7 +26,6 @@ RSpec.describe Gitlab::BackgroundMigration::BackfillAggregateBooleansInSecurityI
     )
   end
 
-  let(:not_configured) { 0 }
   let(:success) { 1 }
   let(:failed) { 2 }
   let(:stale) { 3 }

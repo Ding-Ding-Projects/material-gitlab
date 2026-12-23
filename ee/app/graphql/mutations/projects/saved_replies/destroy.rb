@@ -6,6 +6,11 @@ module Mutations
       class Destroy < ::Mutations::SavedReplies::Destroy
         graphql_name 'ProjectSavedReplyDestroy'
 
+        authorize_granular_token permissions: :delete_saved_reply,
+          boundary_argument: :id,
+          boundary: :project,
+          boundary_type: :project
+
         field :saved_reply, ::Types::Projects::SavedReplyType,
           null: true,
           description: 'Saved reply after mutation.'

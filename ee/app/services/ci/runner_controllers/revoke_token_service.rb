@@ -13,7 +13,7 @@ module Ci
       def execute
         return error_no_permissions unless current_user.can_admin_all_resources?
 
-        if token.revoke!
+        if token.revoke
           audit_event
           ServiceResponse.success
         else

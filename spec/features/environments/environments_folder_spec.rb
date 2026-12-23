@@ -65,7 +65,7 @@ RSpec.describe 'Environments Folder page', :js, feature_category: :environment_m
     end
 
     it 'renders the environments' do
-      expect(page).not_to have_content('production')
+      expect(page).to have_no_content('production')
       envs.each { |env| expect(page).to have_content(get_env_name(env)) }
     end
 
@@ -79,7 +79,7 @@ RSpec.describe 'Environments Folder page', :js, feature_category: :environment_m
 
       stop_environment(environment_to_stop)
 
-      expect(page).not_to have_content(get_env_name(environment_to_stop))
+      expect(page).to have_no_content(get_env_name(environment_to_stop))
     end
 
     describe 'stopped environments tab' do
@@ -96,7 +96,7 @@ RSpec.describe 'Environments Folder page', :js, feature_category: :environment_m
       it 'can re-start the environment' do
         redeploy_environment(stopped_env)
 
-        expect(page).not_to have_content(get_env_name(stopped_env))
+        expect(page).to have_no_content(get_env_name(stopped_env))
       end
     end
 

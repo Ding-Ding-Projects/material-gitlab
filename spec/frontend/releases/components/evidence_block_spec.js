@@ -1,15 +1,20 @@
-import { GlLink, GlIcon } from '@gitlab/ui';
+import { GlButton, GlLink, GlIcon } from '@gitlab/ui';
 import { mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import originalRelease from 'test_fixtures/api/releases/release.json';
 import { convertObjectPropsToCamelCase } from '~/lib/utils/common_utils';
 import { truncateSha } from '~/lib/utils/text_utility';
 import EvidenceBlock from '~/releases/components/evidence_block.vue';
+import ExpandButton from '~/releases/components/expand_button.vue';
 import ClipboardButton from '~/vue_shared/components/clipboard_button.vue';
 
 describe('Evidence Block', () => {
   let wrapper;
   let release;
+
+  const findExpandButton = () => wrapper.findComponent(ExpandButton).findComponent(GlButton);
+  const findAllExpandButtons = () =>
+    wrapper.findAllComponents(ExpandButton).wrappers.map((w) => w.findComponent(GlButton));
 
   const factory = (options = {}) => {
     wrapper = mount(EvidenceBlock, {
@@ -43,16 +48,73 @@ describe('Evidence Block', () => {
     expect(wrapper.findComponent(GlLink).attributes().target).toBe('_blank');
   });
 
+  describe('expand button labels', () => {
+    it('includes the evidence title in the expand label', () => {
+      const title = wrapper.findComponent(GlLink).text();
+
+      expect(findExpandButton().attributes('aria-label')).toBe(
+        `Expand evidence collection: ${title}`,
+      );
+    });
+
+    describe('when expanded', () => {
+      beforeEach(async () => {
+        findExpandButton().trigger('click');
+        await nextTick();
+      });
+
+      it('includes the evidence title in the collapse label', () => {
+        const title = wrapper.findComponent(GlLink).text();
+
+        expect(findExpandButton().attributes('aria-label')).toBe(
+          `Collapse evidence collection: ${title}`,
+        );
+      });
+    });
+
+    describe('with multiple evidences', () => {
+      beforeEach(() => {
+        const [first] = release.evidences;
+
+        // Explicit paths: the fixture's evidence ID is DB-assigned, so its label isn't stable.
+        factory({
+          propsData: {
+            release: {
+              ...release,
+              evidences: [
+                { ...first, filepath: '/group/project/-/releases/v1.1/evidences/1.json' },
+                { ...first, filepath: '/group/project/-/releases/v1.1/evidences/2.json' },
+              ],
+            },
+          },
+        });
+      });
+
+      it('gives each evidence a distinct accessible name', () => {
+        const labels = findAllExpandButtons().map((button) => button.attributes('aria-label'));
+
+        expect(labels).toEqual([
+          'Expand evidence collection: v1.1-evidences-1.json',
+          'Expand evidence collection: v1.1-evidences-2.json',
+        ]);
+      });
+    });
+  });
+
   describe('sha text', () => {
     it('renders the short sha initially', () => {
       expect(wrapper.find('.js-short').text()).toBe(truncateSha(release.evidences[0].sha));
     });
 
-    it('renders the long sha after expansion', async () => {
-      wrapper.find('.js-text-expander-prepend').trigger('click');
+    describe('when expanded', () => {
+      beforeEach(async () => {
+        findExpandButton().trigger('click');
+        await nextTick();
+      });
 
-      await nextTick();
-      expect(wrapper.find('.js-expanded').text()).toBe(release.evidences[0].sha);
+      it('renders the long sha', () => {
+        expect(wrapper.find('.js-expanded').text()).toBe(release.evidences[0].sha);
+      });
     });
   });
 

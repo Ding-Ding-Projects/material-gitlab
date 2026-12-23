@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 gitlab_dedicated: yes
 title: External authorization control
 ---
@@ -12,12 +12,6 @@ title: External authorization control
 - Offering: GitLab Self-Managed, GitLab Dedicated
 
 {{< /details >}}
-
-{{< history >}}
-
-- [Moved](https://gitlab.com/gitlab-org/gitlab-foss/-/merge_requests/27056) from GitLab Premium to GitLab Free in 11.10.
-
-{{< /history >}}
 
 In highly controlled environments, it may be necessary for access policy to be
 controlled by an external service that permits access based on project
@@ -45,7 +39,7 @@ Whenever access is granted or denied this is logged in a log file called
 `external-policy-access-control.log`. Read more about the logs GitLab keeps in
 the [Linux package documentation](https://docs.gitlab.com/omnibus/settings/logs/).
 
-When using TLS Authentication with a self signed certificate, the CA certificate
+When using TLS Authentication with a self-signed certificate, the CA certificate
 needs to be trusted by the OpenSSL installation. When using GitLab installed
 using the Linux package, learn to install a custom CA in the
 [Linux package documentation](https://docs.gitlab.com/omnibus/settings/ssl/).
@@ -120,7 +114,7 @@ When denying access, a `reason` can be optionally specified in the JSON body:
 }
 ```
 
-Any other status code than 200, 401, or 403 also deny access to the user, but the
+Any other status code than 200, 401, or 403 also denies access to the user, but the
 response isn't cached.
 
 If the service times out (after 500 ms), a message "External Policy Server did

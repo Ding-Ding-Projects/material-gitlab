@@ -8,7 +8,6 @@ import MarkdownField from '~/vue_shared/components/markdown/field.vue';
 import {
   timelineFormI18n,
   TIMELINE_EVENT_TAGS,
-  timelineEventTagsI18n,
 } from '~/issues/show/components/incidents/constants';
 import { createAlert } from '~/alert';
 import { useFakeDate } from 'helpers/fake_date';
@@ -21,7 +20,8 @@ const fakeDate = '2020-07-08T00:00:00.000Z';
 
 const mockInputDate = new Date('2021-08-12');
 
-const mockTags = TIMELINE_EVENT_TAGS;
+const startTimeTag = { text: '시작 시간', value: 'Start time' };
+const mockTags = [startTimeTag, ...TIMELINE_EVENT_TAGS.slice(1)];
 
 describe('Timeline events form', () => {
   // July 8 2020
@@ -122,39 +122,53 @@ describe('Timeline events form', () => {
         expect(findTagsListbox().props('selected')).toEqual(mockTags.map((x) => x.value));
       });
 
-      it('should show default option, when none is chosen', () => {
-        expect(findTagsListbox().props('toggleText')).toBe(timelineFormI18n.selectTags);
+      describe('when none is chosen', () => {
+        it('should show default option', () => {
+          expect(findTagsListbox().props('toggleText')).toBe(timelineFormI18n.selectTags);
+        });
       });
 
-      it('should show the tag, when one is selected', async () => {
-        await selectOneTag();
+      describe('when one tag is selected', () => {
+        beforeEach(async () => {
+          await selectOneTag();
+        });
 
-        expect(findTagsListbox().props('toggleText')).toBe(timelineEventTagsI18n.startTime);
+        it('shows the translated label', () => {
+          expect(findTagsListbox().props('toggleText')).toBe(startTimeTag.text);
+        });
       });
 
-      it('should show the number of selected tags, when more than one is selected', async () => {
-        await selectTags(mockTags);
+      describe('when more than one is selected', () => {
+        beforeEach(async () => {
+          await selectTags(mockTags);
+        });
 
-        expect(findTagsListbox().props('toggleText')).toBe(`${mockTags.length} tags`);
+        it('should show the number of selected tags', () => {
+          expect(findTagsListbox().props('toggleText')).toBe(`${mockTags.length} tags`);
+        });
       });
 
-      it('should be cleared when clear is triggered', async () => {
-        await selectTags(mockTags);
+      describe('when clear is triggered', () => {
+        beforeEach(async () => {
+          await selectTags(mockTags);
 
-        // This component expects the parent to call `clear`, so this is the only way to trigger this
-        wrapper.vm.clear();
-        await nextTick();
+          // This component expects the parent to call `clear`, so this is the only way to trigger this
+          wrapper.vm.clear();
+          await nextTick();
+        });
 
-        expect(findTagsListbox().props('toggleText')).toBe(timelineFormI18n.selectTags);
-        expect(findTagsListbox().props('selected')).toEqual([]);
+        it('should be cleared', () => {
+          expect(findTagsListbox().props('toggleText')).toBe(timelineFormI18n.selectTags);
+          expect(findTagsListbox().props('selected')).toEqual([]);
+        });
       });
 
-      it('should populate incident note with tags if a note was empty', async () => {
+      it('populates an empty note with the tag labels', async () => {
         await selectTags(mockTags);
 
         expect(findTextareaValue()).toBe(
           `${timelineFormI18n.areaDefaultMessage} ${mockTags
-            .map((x) => x.value.toLowerCase())
+            .map(({ text }) => text.toLowerCase())
             .join(', ')}`,
         );
       });
@@ -178,12 +192,16 @@ describe('Timeline events form', () => {
     });
 
     describe('form button behaviour', () => {
-      it('should enable the save buttons when event does not include tags', async () => {
-        await findTextarea().setValue('hello');
+      describe('when event does not include tags', () => {
+        beforeEach(async () => {
+          await findTextarea().setValue('hello');
+        });
 
-        expect(findTagsListbox().props('toggleText')).toBe(timelineFormI18n.selectTags);
-        expect(findSubmitButton().props('disabled')).toBe(false);
-        expect(findSubmitAndAddButton().props('disabled')).toBe(false);
+        it('should enable the save buttons', () => {
+          expect(findTagsListbox().props('toggleText')).toBe(timelineFormI18n.selectTags);
+          expect(findSubmitButton().props('disabled')).toBe(false);
+          expect(findSubmitAndAddButton().props('disabled')).toBe(false);
+        });
       });
 
       it('should clear the form', async () => {
@@ -214,6 +232,22 @@ describe('Timeline events form', () => {
       });
     });
 
+    it('saves the canonical tag name and the localized generated note', async () => {
+      await selectOneTag();
+      await submitForm();
+
+      expect(wrapper.emitted('save-event')).toEqual([
+        [
+          {
+            note: 'Incident 시작 시간',
+            occurredAt: fakeDate,
+            timelineEventTags: ['Start time'],
+          },
+          false,
+        ],
+      ]);
+    });
+
     it('should save event on "submit and add another"', async () => {
       await submitFormAndAddAnother();
       expect(wrapper.emitted()).toEqual({
@@ -242,16 +276,41 @@ describe('Timeline events form', () => {
       expect(findMinuteInput().element.value).toBe('0');
     });
 
-    it('should disable the save buttons when event content does not exist', () => {
-      expect(findSubmitButton().props('disabled')).toBe(true);
-      expect(findSubmitAndAddButton().props('disabled')).toBe(true);
+    describe('when event content does not exist', () => {
+      it('should disable the save buttons', () => {
+        expect(findSubmitButton().props('disabled')).toBe(true);
+        expect(findSubmitAndAddButton().props('disabled')).toBe(true);
+      });
     });
 
-    it('should enable the save buttons when event content exists', async () => {
-      await findTextarea().setValue('hello');
+    describe('when event content exists', () => {
+      beforeEach(async () => {
+        await findTextarea().setValue('hello');
+      });
 
-      expect(findSubmitButton().props('disabled')).toBe(false);
-      expect(findSubmitAndAddButton().props('disabled')).toBe(false);
+      it('should enable the save buttons', () => {
+        expect(findSubmitButton().props('disabled')).toBe(false);
+        expect(findSubmitAndAddButton().props('disabled')).toBe(false);
+      });
+    });
+  });
+
+  describe('editing existing tags', () => {
+    const previousNote = 'Existing incident note';
+
+    it.each([
+      ['START TIME', startTimeTag.value, startTimeTag.text],
+      ['Custom tag', 'Custom tag', 'Custom tag'],
+    ])('selects and preserves the tag for %s', async (name, value, label) => {
+      mountComponent({}, { isEditing: true, previousNote, previousTags: [{ name }] });
+
+      expect(findTagsListbox().props('selected')).toEqual([value]);
+      expect(findTagsListbox().props('toggleText')).toBe(label);
+      await submitForm();
+
+      expect(wrapper.emitted('save-event')).toEqual([
+        [{ note: previousNote, occurredAt: fakeDate, timelineEventTags: [value] }, false],
+      ]);
     });
   });
 
@@ -260,21 +319,29 @@ describe('Timeline events form', () => {
       expect(findCountHint().exists()).toBe(true);
     });
 
-    it('sets a character limit when text is entered', async () => {
-      await findTextarea().setValue('hello');
+    describe('when text is entered', () => {
+      beforeEach(async () => {
+        await findTextarea().setValue('hello');
+      });
 
-      expect(findCountNumeric('275').text()).toBe('275');
-      expect(findCountVerbose('275').text()).toBe('275 characters remaining');
+      it('sets a character limit', () => {
+        expect(findCountNumeric('275').text()).toBe('275');
+        expect(findCountVerbose('275').text()).toBe('275 characters remaining');
+      });
     });
 
-    it('prevents form submission when text is beyond maximum length', async () => {
-      // 281 characters long
-      const longText =
-        'Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat. Duis aute irure dolor in reprehenderit in volupte';
-      await findTextarea().setValue(longText);
+    describe('when text is beyond maximum length', () => {
+      beforeEach(async () => {
+        // 281 characters long
+        const longText =
+          'Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat. Duis aute irure dolor in reprehenderit in volupte';
+        await findTextarea().setValue(longText);
+      });
 
-      expect(findSubmitButton().props('disabled')).toBe(true);
-      expect(findSubmitAndAddButton().props('disabled')).toBe(true);
+      it('prevents form submission', () => {
+        expect(findSubmitButton().props('disabled')).toBe(true);
+        expect(findSubmitAndAddButton().props('disabled')).toBe(true);
+      });
     });
   });
 

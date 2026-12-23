@@ -26,3 +26,10 @@
         %p{ style: 'margin: 8px 0;' }
           %strong= link_to(failure[:project].name, project_url(failure[:project]))
           = "- #{failure[:error_message]}"
+    - if @has_warnings
+      %p{ style: 'margin-top: 16px;' }
+        %strong= s_('AICatalog|Projects enabled with warnings:')
+      - @warnings.each do |warning|
+        %p{ style: 'margin: 8px 0;' }
+          %strong= link_to(warning[:project].name, project_url(warning[:project]))
+          = "- #{warning[:message]}"

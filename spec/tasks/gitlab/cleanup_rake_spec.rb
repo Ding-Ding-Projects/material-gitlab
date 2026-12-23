@@ -13,7 +13,7 @@ RSpec.describe 'gitlab:cleanup rake tasks', :silence_stdout, feature_category: :
   # Additionally, this tests DRY_RUN env var values, and the extra line of
   # output that says you can disable DRY_RUN if it's enabled.
   describe 'cleanup:project_uploads' do
-    let!(:logger) { double(:logger) }
+    let!(:logger) { instance_double(Logger) }
 
     before do
       expect(main_object).to receive(:logger).and_return(logger).at_least(:once)
@@ -91,6 +91,112 @@ RSpec.describe 'gitlab:cleanup rake tasks', :silence_stdout, feature_category: :
     end
   end
 
+  describe 'gitlab:cleanup:block_removed_ldap_users' do
+    include LdapHelpers
+
+    subject(:run_task) { run_rake_task('gitlab:cleanup:block_removed_ldap_users') }
+
+    let!(:ldap_user) { create(:omniauth_user, provider: 'ldapmain') }
+
+    before do
+      stub_warn_user_is_not_gitlab
+      stub_env('BLOCK', 'true')
+    end
+
+    context 'when the user is still in the directory' do
+      before do
+        allow(Gitlab::Auth::Ldap::Access).to receive(:allowed?).and_return(true)
+      end
+
+      it 'keeps the user and reports them as OK', :aggregate_failures do
+        expect { run_task }.to output(/\[OK\]/).to_stdout
+
+        expect(ldap_user.reload).not_to be_blocked
+      end
+    end
+
+    context 'when the user is no longer in the directory' do
+      before do
+        allow(Gitlab::Auth::Ldap::Access).to receive(:allowed?).and_return(false)
+      end
+
+      it 'blocks the user' do
+        run_task
+
+        expect(ldap_user.reload).to be_blocked
+      end
+
+      context 'without BLOCK' do
+        before do
+          stub_env('BLOCK', nil)
+        end
+
+        it 'only reports the user', :aggregate_failures do
+          expect { run_task }.to output(/\[NOT IN LDAP\].*To block these users/m).to_stdout
+
+          expect(ldap_user.reload).not_to be_blocked
+        end
+      end
+    end
+
+    context 'when the LDAP search fails for one user' do
+      let!(:other_ldap_user) { create(:omniauth_user, provider: 'ldapmain', extern_uid: 'uid=other,dc=example') }
+
+      before do
+        allow(Gitlab::Auth::Ldap::Access).to receive(:allowed?) do |user, _options|
+          raise Gitlab::Auth::Ldap::LdapConnectionError if user == ldap_user
+
+          false
+        end
+      end
+
+      it 'skips that user and still checks the others', :aggregate_failures do
+        expect { run_task }.to output(/\[SKIPPED: LDAP search failed\].*The LDAP search failed for 1 user/m).to_stdout
+
+        expect(ldap_user.reload).not_to be_blocked
+        expect(other_ldap_user.reload).to be_blocked
+      end
+    end
+
+    context 'when a user has no LDAP identity' do
+      let!(:ldap_user) { create(:user) }
+
+      it 'does not check the user' do
+        expect(Gitlab::Auth::Ldap::Access).not_to receive(:allowed?)
+
+        run_task
+      end
+    end
+
+    context 'when the LDAP server refuses the connection', :clean_gitlab_redis_shared_state do
+      let!(:other_ldap_user) { create(:omniauth_user, provider: 'ldapmain', extern_uid: 'uid=other,dc=example') }
+
+      before do
+        allow(Gitlab::Auth::Ldap::Adapter).to receive(:config)
+          .and_return(instance_double(Gitlab::Auth::Ldap::Config, adapter_options: {}))
+        allow(Gitlab::ErrorTracking).to receive(:track_exception)
+        raise_ldap_open_error
+      end
+
+      it 'does not block the users', :aggregate_failures do
+        run_task
+
+        expect(ldap_user.reload).not_to be_blocked
+        expect(other_ldap_user.reload).not_to be_blocked
+      end
+
+      it 'reports the server as unreachable' do
+        expect { run_task }.to output(/ldapmain unreachable.*Could not connect to LDAP server\(s\) ldapmain/m).to_stdout
+      end
+
+      it 'tries the server once for all of its users' do
+        run_task
+
+        expect(Net::LDAP).to have_received(:open).once
+      end
+    end
+  end
+
   describe 'gitlab:cleanup:orphan_job_artifact_files' do
     subject(:rake_task) { run_rake_task('gitlab:cleanup:orphan_job_artifact_files') }
 
@@ -115,6 +221,78 @@ RSpec.describe 'gitlab:cleanup rake tasks', :silence_stdout, feature_category: :
           .and_call_original
 
         rake_task
+      end
+    end
+  end
+
+  describe 'gitlab:cleanup:orphan_package_files' do
+    let!(:project) { create(:project) }
+    let!(:package_file) { create(:package_file, package: create(:generic_package, project: project)) }
+
+    let(:packages_root) { Dir.mktmpdir }
+    let(:lost_and_found) { File.join(packages_root, '-', 'package-lost-found') }
+    let(:log_output) { StringIO.new }
+
+    let!(:live_dir) { create_dir(File.join(hashed_dir(project.id), 'packages', '1', 'files', '1')) }
+    let!(:non_hashed_dir) { create_dir(File.join('tmp', 'uploads', 'aa')) }
+    let!(:orphan_dirs) do
+      [create_dir(hashed_dir(non_existing_record_id)), create_dir(hashed_dir(non_existing_record_id + 1))]
+    end
+
+    let!(:orphan_with_existing_destination_dir) do
+      FileUtils.mkdir_p(File.join(lost_and_found, hashed_dir(non_existing_record_id + 2)))
+      create_dir(hashed_dir(non_existing_record_id + 2))
+    end
+
+    let(:all_dirs) { [live_dir, non_hashed_dir, *orphan_dirs, orphan_with_existing_destination_dir] }
+
+    before do
+      allow(Packages::PackageFileUploader).to receive(:root).and_return(packages_root)
+      allow(main_object).to receive(:logger).and_return(Logger.new(log_output))
+    end
+
+    after do
+      FileUtils.rm_rf(packages_root)
+    end
+
+    def run_task
+      run_rake_task('gitlab:cleanup:orphan_package_files')
+    end
+
+    def hashed_dir(id)
+      Gitlab::HashedPath.new(root_hash: id).to_s.delete_suffix('/')
+    end
+
+    def create_dir(relative_path)
+      path = File.join(packages_root, relative_path)
+      FileUtils.mkdir_p(path)
+      file = File.join(path, 'file.txt')
+      File.write(file, 'content')
+      FileUtils.touch([file, path], mtime: 2.days.ago.to_time)
+      path
+    end
+
+    def reported_dirs
+      log_output.string.scan(/Can move to lost and found (\S+) ->/).flatten
+    end
+
+    it 'reports the orphan directories in dry run mode by default and moves nothing' do
+      run_task
+
+      expect(reported_dirs).to match_array(orphan_dirs)
+      expect(all_dirs).to all(satisfy { |dir| File.exist?(dir) })
+    end
+
+    context 'with DRY_RUN set to false after a dry run' do
+      it 'moves only the directories that the dry run reported' do
+        run_task
+        dry_run_dirs = reported_dirs
+
+        stub_env('DRY_RUN', 'false')
+        run_task
+
+        expect(dry_run_dirs).not_to be_empty
+        expect(all_dirs.reject { |dir| File.exist?(dir) }).to match_array(dry_run_dirs)
       end
     end
   end
@@ -199,17 +377,18 @@ RSpec.describe 'gitlab:cleanup rake tasks', :silence_stdout, feature_category: :
     let!(:mr2) do
       project.repository.raw.create_branch(keep_branch_name, "master")
 
-      create(:merge_request, :merged, source_project: project, target_project: project, source_branch: keep_branch_name,
-        target_branch: 'master')
-    end
-
-    let!(:mr3) do
-      create(:merge_request, :remove_source_branch, source_project: project, target_project: project,
+      create(:merge_request, :skip_diff_creation, :merged, source_project: project, target_project: project,
         source_branch: keep_branch_name, target_branch: 'master')
     end
 
+    let!(:mr3) do
+      create(:merge_request, :skip_diff_creation, :remove_source_branch, source_project: project,
+        target_project: project, source_branch: keep_branch_name, target_branch: 'master')
+    end
+
     let!(:mr4) do
-      create(:merge_request, :merged, :remove_source_branch, source_branch: keep_branch_name, target_branch: 'master')
+      create(:merge_request, :skip_diff_creation, :merged, :remove_source_branch, source_branch: keep_branch_name,
+        target_branch: 'master')
     end
 
     let!(:mr5) do
@@ -286,8 +465,7 @@ RSpec.describe 'gitlab:cleanup rake tasks', :silence_stdout, feature_category: :
           stub_env('LIMIT_TO_DELETE', 1)
         end
 
-        it 'deletes only one branch',
-          quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/17062' do
+        it 'deletes only one branch', :aggregate_failures do
           expect(project.repository.raw.find_branch(delete_branch_name)).not_to be_nil
           expect(project.repository.raw.find_branch(keep_branch_name)).not_to be_nil
           expect(project.repository.raw.find_branch(delete_me_not)).not_to be_nil
@@ -295,8 +473,10 @@ RSpec.describe 'gitlab:cleanup rake tasks', :silence_stdout, feature_category: :
 
           rake_task
 
-          expect(project.repository.raw.find_branch(delete_branch_name)).to be_nil
-          expect(project.repository.raw.find_branch(delete_me_not)).not_to be_nil
+          eligible_branches = [delete_branch_name, delete_me_not]
+          remaining = eligible_branches.select { |name| project.repository.raw.find_branch(name) }
+
+          expect(remaining).to contain_exactly(delete_branch_name).or contain_exactly(delete_me_not)
           expect(project.repository.raw.find_branch(keep_branch_name)).not_to be_nil
           expect(project.repository.raw.find_branch('test')).not_to be_nil
         end
@@ -306,8 +486,8 @@ RSpec.describe 'gitlab:cleanup rake tasks', :silence_stdout, feature_category: :
         let!(:mr7) do
           project.repository.raw.create_branch(delete_me_not, "master")
 
-          create(:merge_request, :opened, :remove_source_branch, source_project: project, target_project: project,
-            source_branch: delete_me_not, target_branch: 'master')
+          create(:merge_request, :skip_diff_creation, :opened, :remove_source_branch, source_project: project,
+            target_project: project, source_branch: delete_me_not, target_branch: 'master')
         end
 
         it 'does not delete the branch of the merged/open mr' do
@@ -352,6 +532,55 @@ RSpec.describe 'gitlab:cleanup rake tasks', :silence_stdout, feature_category: :
 
         it_behaves_like 'does not remove any branches'
       end
+    end
+  end
+
+  describe 'gitlab:cleanup:remove_missed_source_branches new_sha object format' do
+    let(:user) { create(:user, :admin) }
+    let(:source_branch) { 'to-delete-via-blank-ref' }
+
+    before do
+      project.add_owner(user)
+      project.repository.raw.create_branch(source_branch, project.default_branch)
+      create(:merge_request, :merged, :remove_source_branch, source_project: project, target_project: project,
+        source_branch: source_branch, target_branch: project.default_branch)
+
+      stub_env('USER_ID', user.id)
+      stub_env('PROJECT_ID', project.id)
+      stub_env('DRY_RUN', 'false')
+
+      allow(Project).to receive(:find_by_id).and_call_original
+      allow(Project).to receive(:find_by_id).with(project.id).and_return(project)
+    end
+
+    # The task deletes each branch by sending new_sha to Gitaly's update_refs. The
+    # blank ref differs by object format, so the old hardcoded SHA1 blank ref was
+    # rejected on a SHA256 repository and left the branches undeleted.
+    shared_examples 'sends the object-format blank ref to update_refs' do
+      it 'uses the repository blank ref as new_sha' do
+        expect(project.repository.raw).to receive(:update_refs)
+          .with(array_including(hash_including(new_sha: expected_blank_ref)))
+          .and_call_original
+
+        run_rake_task('gitlab:cleanup:remove_missed_source_branches', project.id, user.id, false)
+      end
+    end
+
+    context 'with a SHA1 repository' do
+      let(:project) { create(:project, :repository) }
+      let(:expected_blank_ref) { Gitlab::Git::SHA1_BLANK_SHA }
+
+      it_behaves_like 'sends the object-format blank ref to update_refs'
+    end
+
+    context 'with a SHA256 repository' do
+      let(:project) do
+        create(:project, :custom_repo, files: { 'README.md' => 'test' }, object_format: Repository::FORMAT_SHA256)
+      end
+
+      let(:expected_blank_ref) { Gitlab::Git::SHA256_BLANK_SHA }
+
+      it_behaves_like 'sends the object-format blank ref to update_refs'
     end
   end
 

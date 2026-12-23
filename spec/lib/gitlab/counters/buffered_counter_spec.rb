@@ -357,7 +357,7 @@ RSpec.describe Gitlab::Counters::BufferedCounter, :clean_gitlab_redis_shared_sta
       counter.initiate_refresh!
 
       Gitlab::Redis::SharedState.with do |redis|
-        expect(redis.exists?(counter.key)).to eq(false)
+        expect(redis.exists?(counter.key)).to be(false)
       end
     end
 
@@ -376,7 +376,7 @@ RSpec.describe Gitlab::Counters::BufferedCounter, :clean_gitlab_redis_shared_sta
     it 'sets a refresh indicator with a long expiry' do
       counter.initiate_refresh!
 
-      expect(redis_exists_key(counter.refresh_indicator_key)).to eq(true)
+      expect(redis_exists_key(counter.refresh_indicator_key)).to be(true)
       expect(redis_key_ttl(counter.refresh_indicator_key)).to eq(described_class::REFRESH_KEYS_TTL)
     end
   end
@@ -454,6 +454,21 @@ RSpec.describe Gitlab::Counters::BufferedCounter, :clean_gitlab_redis_shared_sta
       Gitlab::Redis::SharedState.with do |redis|
         expect { counter.cleanup_refresh }
           .to change { redis.scan_each(match: "#{counter.refresh_key}*").to_a.count }.from(4).to(0)
+      end
+    end
+
+    context 'when there are no shards to remove' do
+      let(:redis) { instance_double(Redis, spop: [], del: 0) }
+
+      before do
+        allow(Gitlab::Redis::SharedState).to receive(:with).and_yield(redis)
+      end
+
+      it 'stops after a single batch without deleting anything' do
+        counter.cleanup_refresh
+
+        expect(redis).to have_received(:spop).once
+        expect(redis).not_to have_received(:del)
       end
     end
   end
@@ -591,7 +606,7 @@ RSpec.describe Gitlab::Counters::BufferedCounter, :clean_gitlab_redis_shared_sta
       it 'drops the increment key and creates the flushed key if it does not exist' do
         counter.amount_to_be_flushed
 
-        expect(redis_exists_key(increment_key)).to eq(false)
+        expect(redis_exists_key(increment_key)).to be(false)
         expect(redis_exists_key(flushed_key)).to eq(flushed_key_present)
       end
     end

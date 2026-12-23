@@ -36,13 +36,17 @@ describe('ForkSuggestionModal component', () => {
   });
 
   describe('reactivity to prop changes', () => {
-    it('updates the fork path when forkPath prop changes', () => {
-      createComponent({ forkPath: '/new/fork/path' });
+    describe('when forkPath prop changes', () => {
+      beforeEach(async () => {
+        await wrapper.setProps({ forkPath: '/new/fork/path' });
+      });
 
-      expect(findModal().props('actionPrimary')).toMatchObject({
-        attributes: {
-          href: '/new/fork/path',
-        },
+      it('updates the fork path', () => {
+        expect(findModal().props('actionPrimary')).toMatchObject({
+          attributes: {
+            href: '/new/fork/path',
+          },
+        });
       });
     });
   });

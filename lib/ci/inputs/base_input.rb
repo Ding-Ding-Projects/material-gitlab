@@ -18,9 +18,10 @@ module Ci
 
       attr_reader :errors, :name, :spec
 
-      def initialize(name:, spec:)
+      def initialize(name:, spec:, interpolate_defaults: false)
         @name = name
         @errors = []
+        @interpolate_defaults = interpolate_defaults
 
         # Treat minimal spec definition (nil) as a valid hash:
         #   spec:
@@ -31,19 +32,22 @@ module Ci
       end
 
       def validate_param!(param, all_params = {})
-        param = nil if param.is_a?(String) && param.empty? && rules
+        param = normalized_param(param)
 
         error('required value has not been provided') if required? && param.nil?
         return if errors.present?
 
-        default_value = resolved_default(all_params)
-        run_validations(default_value, all_params, default: true) unless required? || default_value.nil?
+        # An interpolated default depends on other inputs, so only validate it when it is used.
+        if !required? && (param.nil? || !interpolatable?(unresolved_default(all_params)))
+          default_value = resolved_default(all_params)
+          run_validations(default_value, all_params, default: true) unless default_value.nil?
+        end
 
         run_validations(param, all_params) unless param.nil?
       end
 
       def actual_value(param, all_params = {})
-        param = nil if param.is_a?(String) && param.empty? && rules
+        param = normalized_param(param)
 
         if param.nil?
           coerced_value(resolved_default(all_params))
@@ -97,7 +101,45 @@ module Ci
         spec[:rules]&.map { |rule| rule.is_a?(Hash) ? rule.with_indifferent_access : rule }
       end
 
+      # Names of the other inputs this input reads before it can be resolved. Callers resolve inputs
+      # in dependency order so that those values are already available.
+      def dependencies
+        (condition_input_names + interpolated_input_names).uniq
+      end
+
+      def interpolates_default?
+        @interpolate_defaults && interpolated_input_names.any?
+      end
+
+      def uses_default?(param)
+        normalized_param(param).nil?
+      end
+
       private
+
+      # `Statement#input_names` swallows parse errors and returns `[]`, so a malformed condition
+      # contributes no dependencies rather than raising here.
+      def condition_input_names
+        Array.wrap(rules).grep(Hash).flat_map do |rule|
+          condition = rule[RulesEvaluator::RULE_EXPRESSION_KEY]
+          condition ? RulesEvaluator::RULE_EXPRESSION_STATEMENT.new(condition).input_names.map(&:to_s) : []
+        end
+      end
+
+      # Inputs interpolated into the default, directly or through the default a rule provides.
+      def interpolated_input_names
+        rule_defaults = Array.wrap(rules).grep(Hash).filter_map { |rule| rule[:default] }
+
+        [default, *rule_defaults].flat_map do |value|
+          ::Gitlab::Ci::Config::Interpolation::Template.input_names(value)
+        end
+      end
+
+      def normalized_param(param)
+        return if param.is_a?(String) && param.empty? && rules
+
+        param
+      end
 
       def resolved_options(current_inputs = {})
         return options unless rules
@@ -106,10 +148,30 @@ module Ci
       end
 
       def resolved_default(current_inputs = {})
+        interpolate_default(unresolved_default(current_inputs), current_inputs)
+      end
+
+      def unresolved_default(current_inputs)
         return default unless rules
 
-        value = rules_evaluator(current_inputs).resolved_default
-        value.nil? ? default : value
+        resolved = rules_evaluator(current_inputs).resolved_default
+        resolved.nil? ? default : resolved
+      end
+
+      def interpolate_default(value, current_inputs)
+        return value unless interpolatable?(value)
+
+        interpolator = DefaultInterpolator.new(value, current_inputs)
+
+        strong_memoize_with(:interpolate_default, value, interpolator.inputs) do
+          interpolator.interpolated_value.tap { interpolator.errors.each { |message| error(message) } }
+        end
+      end
+
+      # @note Only defaults that read another input are interpolated, so other expressions such as
+      #   `$[[ component.version ]]` stay as-is, the same as with the flag disabled.
+      def interpolatable?(value)
+        @interpolate_defaults && ::Gitlab::Ci::Config::Interpolation::Template.input_names(value).any?
       end
 
       def rules_evaluator(current_inputs)

@@ -9,6 +9,23 @@ module EE
       AUDIT_EVENT_TYPE = 'project_created'
       AUDIT_EVENT_MESSAGE = 'Added project'
 
+      # Cascade workers fire on parent updates, not project creation. New projects
+      # get the DB default instead of inheriting from the parent group. Add new
+      # write-cascade settings with NOT NULL DEFAULT here.
+      DUO_CASCADING_SETTINGS = %i[
+        duo_features_enabled
+        ai_audit_events_storage_enabled
+        ai_governance_enabled
+        ai_governance_dap_dashboard_enabled
+        ai_governance_external_agents_dashboard_enabled
+        ai_governance_mcp_auditing_enabled
+        duo_auto_mode_enabled
+        ai_agent_governance_enforcement
+        duo_scheduled_triggers_enabled
+        duo_code_review_depth_allowed
+        duo_code_review_default_depth
+      ].freeze
+
       attr_reader :security_policy_target_project_id, :security_policy_target_namespace_id
 
       override :initialize
@@ -27,13 +44,17 @@ module EE
         remove_unallowed_params
 
         if create_from_template?
+          return project_with_unsupported_object_format if sha256_requested?
+
           return ::Projects::CreateFromTemplateService.new(current_user, params).execute
         end
 
         params.delete(:use_custom_template)
 
         ci_cd_only = ::Gitlab::Utils.to_boolean(params.delete(:ci_cd_only))
-        group_with_project_templates_id = params.delete(:group_with_project_templates_id) if params[:template_name].blank? && params[:template_project_id].blank?
+        if params[:template_name].blank? && params[:template_project_id].blank?
+          group_with_project_templates_id = params.delete(:group_with_project_templates_id)
+        end
 
         project = super do |project|
           limit = params.delete(:repository_size_limit)
@@ -73,16 +94,26 @@ module EE
         create_predefined_push_rule if ::Feature.disabled?(:inherited_push_rule_for_project, project)
         set_default_compliance_framework
         setup_pull_mirroring
+        sync_duo_auto_mode_for_personal_project
 
         return unless project.group
 
-        reset_duo_features_to_inherit_from_namespace
-        reset_ai_audit_events_storage_to_inherit_from_namespace
+        sync_duo_cascading_defaults_from_namespace
+        sync_duo_code_suggestions_setting
         run_compliance_standards_checks
         sync_group_scan_result_policies
         create_security_policy_project_bot
         sync_foundational_flows_from_namespace
+        sync_inherited_service_accounts
         seed_work_item_type_visibility_defaults
+      end
+
+      def sync_inherited_service_accounts
+        root = project.root_ancestor
+        return unless ::Feature.enabled?(:ai_catalog_group_inherited_consumers, root)
+        return unless ::Ai::Catalog::ItemConsumer.inherited_with_service_account_for(root).exists?
+
+        ::Ai::Catalog::ItemConsumers::SyncProjectServiceAccountsWorker.perform_async(current_user.id, [project.id])
       end
 
       def seed_work_item_type_visibility_defaults
@@ -90,7 +121,7 @@ module EE
       end
 
       def setup_pull_mirroring
-        if mirror && can?(current_user, :admin_mirror, project)
+        if mirror && Ability.allowed?(current_user, :admin_mirror, project)
           project.update!(
             mirror: mirror,
             mirror_trigger_builds: mirror_trigger_builds,
@@ -220,43 +251,51 @@ module EE
         ::Gitlab::Audit::Auditor.audit(audit_context)
       end
 
-      def reset_duo_features_to_inherit_from_namespace
-        # The project_settings table has a database default of `true` for duo_features_enabled,
-        # but new projects should inherit the actual value from their inheritance chain
-        inherited_value = project.group.duo_features_enabled
+      def sync_duo_cascading_defaults_from_namespace
+        # Copying storage can sync the AI Governance settings, so a setting changed by the loop is copied too.
+        initial_values = project.project_setting.attributes.slice(*DUO_CASCADING_SETTINGS.map(&:to_s))
 
-        return if inherited_value # no need to update from default if inherited value will be `true`
+        DUO_CASCADING_SETTINGS.each do |setting|
+          db_default = ::ProjectSetting.column_defaults[setting.to_s]
 
-        # Check if the setting is locked by an ancestor or ApplicationSetting before attempting to update
-        # If locked, the cascading framework will handle inheritance automatically
-        return if project.project_setting.duo_features_enabled_locked?
+          inherited_value = project.group.public_send(setting) # rubocop:disable GitlabSecurity/PublicSend -- setting names from a frozen constant
+          unchanged = project.project_setting.read_attribute(setting) == initial_values[setting.to_s]
+          next if inherited_value == db_default && unchanged
 
-        project.project_setting.update!(duo_features_enabled: inherited_value)
+          next if project.project_setting.public_send(:"#{setting}_locked?") # rubocop:disable GitlabSecurity/PublicSend -- setting names from a frozen constant
+
+          project.project_setting.update!(setting => inherited_value)
+        end
       end
 
-      def reset_ai_audit_events_storage_to_inherit_from_namespace
-        # The project_settings table has a database default of `false` for ai_audit_events_storage_enabled,
-        # but new projects should inherit the actual value from their inheritance chain
-        inherited_value = project.group.ai_audit_events_storage_enabled
+      def sync_duo_code_suggestions_setting
+        return unless project.group.duo_code_suggestions_enabled == false
 
-        return unless inherited_value # no need to update from default if inherited value will be `false`
-
-        # Check if the setting is locked by an ancestor or ApplicationSetting before attempting to update
-        # If locked, the cascading framework will handle inheritance automatically
-        return if project.project_setting.ai_audit_events_storage_enabled_locked?
-
-        project.project_setting.update!(ai_audit_events_storage_enabled: inherited_value)
+        project.project_setting.update_column(:duo_code_suggestions_enabled, false)
       end
 
+      # @note Personal projects skip the group sync, so without this they always get the column default
+      #   (off) instead of the user namespace or instance value.
+      def sync_duo_auto_mode_for_personal_project
+        return if project.group
+
+        inherited_value = project.namespace.namespace_settings&.duo_auto_mode_enabled
+        inherited_value = ::Gitlab::CurrentSettings.duo_auto_mode_enabled if inherited_value.nil?
+        return if inherited_value == ::ProjectSetting.column_defaults['duo_auto_mode_enabled']
+        return if project.project_setting.duo_auto_mode_enabled_locked?
+
+        project.project_setting.update!(duo_auto_mode_enabled: inherited_value)
+      end
+
+      # Individual flow failures remain non-fatal to project creation.
       def sync_foundational_flows_from_namespace
-        return unless project.duo_foundational_flows_enabled
-
-        cascaded_target_catalog_item_ids = project.enabled_flow_catalog_item_ids
-        project.sync_enabled_foundational_flows!(cascaded_target_catalog_item_ids)
+        # A new project has no foundational flows to remove.
+        return if ::Ai::Catalog::Flows::SystemProvisioningAuthorization.disabled_by_settings?(project)
 
         ::Ai::Catalog::Flows::SyncFoundationalFlowsService.new(
           project,
-          current_user: current_user
+          current_user: current_user,
+          provisioning_mode: :system_provisioned
         ).execute
       end
     end

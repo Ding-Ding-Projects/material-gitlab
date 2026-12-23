@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Package Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: Maven仮想レジストリ
 description: Maven仮想レジストリを使用して、複数のプライベートアップストリームレジストリとパブリックアップストリームレジストリを設定および管理します。
 ---
@@ -58,7 +58,7 @@ Maven仮想レジストリを使用する場合は、次の制限事項に注意
 
 {{< history >}}
 
-- GitLab 18.5で`ui_for_virtual_registries`[フラグ](../../../../administration/feature_flags/_index.md)とともに[導入](https://gitlab.com/groups/gitlab-org/-/epics/15090)されました。デフォルトでは有効になっています。
+- GitLab 18.5で`ui_for_virtual_registries`[機能フラグ](../../../../administration/feature_flags/_index.md)とともに[導入](https://gitlab.com/groups/gitlab-org/-/epics/15090)されました。デフォルトでは有効になっています。
 
 {{< /history >}}
 
@@ -121,7 +121,7 @@ Maven仮想レジストリを作成するには:
 
 バーチャルレジストリに接続するためのMavenアップストリームレジストリを作成します。
 
-前提要件: 
+前提条件: 
 
 - バーチャルレジストリが必要です。詳細については、[レジストリを作成](#create-a-maven-virtual-registry)を参照してください。
 

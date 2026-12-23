@@ -10,7 +10,7 @@ RSpec.describe Gitlab::Ci::Ansi2json::Result, feature_category: :continuous_inte
     { lines: [], state: state, append: false, truncated: false, offset: offset, stream: stream }
   end
 
-  subject { described_class.new(**params) }
+  subject(:result) { described_class.new(**params) }
 
   describe '#size' do
     before do
@@ -21,7 +21,7 @@ RSpec.describe Gitlab::Ci::Ansi2json::Result, feature_category: :continuous_inte
       let(:offset) { 0 }
 
       it 'returns the full size' do
-        expect(subject.size).to eq(5)
+        expect(result.size).to eq(5)
       end
     end
 
@@ -29,14 +29,14 @@ RSpec.describe Gitlab::Ci::Ansi2json::Result, feature_category: :continuous_inte
       let(:offset) { 2 }
 
       it 'returns the remaining size' do
-        expect(subject.size).to eq(3)
+        expect(result.size).to eq(3)
       end
     end
   end
 
   describe '#total' do
     it 'returns size of stread' do
-      expect(subject.total).to eq(5)
+      expect(result.total).to eq(5)
     end
   end
 end

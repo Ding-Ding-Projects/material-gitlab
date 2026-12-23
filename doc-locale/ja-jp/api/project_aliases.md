@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: プロジェクトエイリアスAPI
 ---
 
@@ -64,7 +64,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 GET /project_aliases/:name
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型   | 必須 | 説明           |
 |-----------|--------|----------|-----------------------|
@@ -103,7 +103,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 POST /project_aliases
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性    | 型              | 必須 | 説明 |
 |--------------|-------------------|----------|-------------|
@@ -156,7 +156,7 @@ curl --request POST \
 DELETE /project_aliases/:name
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型   | 必須 | 説明           |
 |-----------|--------|----------|-----------------------|

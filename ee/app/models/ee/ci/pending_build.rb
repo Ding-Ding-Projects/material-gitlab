@@ -20,7 +20,6 @@ module EE
           if ::Gitlab::Saas.feature_available?(:ci_runners_allowed_plans)
             plan = build.project.actual_plan
             fields[:plan_name_uid] = plan.plan_name_uid_before_type_cast
-            fields[:plan_id] = plan.id
           end
 
           super.merge(fields)

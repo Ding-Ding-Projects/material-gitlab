@@ -155,11 +155,16 @@ describe('Design item component', () => {
         expect(image.isVisible()).toBe(true);
       });
 
-      it('renders media broken icon when image onerror triggered', async () => {
-        image.trigger('error');
-        await nextTick();
-        expect(image.isVisible()).toBe(false);
-        expect(wrapper.findComponent(GlIcon).element).toMatchSnapshot();
+      describe('when image onerror triggered', () => {
+        beforeEach(async () => {
+          image.trigger('error');
+          await nextTick();
+        });
+
+        it('renders media broken icon', () => {
+          expect(image.isVisible()).toBe(false);
+          expect(wrapper.findComponent(GlIcon).element).toMatchSnapshot();
+        });
       });
 
       describe('when image disappears from view and then reappears', () => {
@@ -205,10 +210,14 @@ describe('Design item component', () => {
     });
   });
 
-  it('renders loading spinner when isUploading is true', () => {
-    createComponent({ isUploading: true });
+  describe('when isUploading is true', () => {
+    beforeEach(() => {
+      createComponent({ isUploading: true });
+    });
 
-    expect(findLoadingIcon().exists()).toBe(true);
+    it('renders loading spinner', () => {
+      expect(findLoadingIcon().exists()).toBe(true);
+    });
   });
 
   it('renders item with no status icon for none event', () => {

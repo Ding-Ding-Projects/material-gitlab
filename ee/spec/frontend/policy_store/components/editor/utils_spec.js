@@ -25,11 +25,17 @@ describe('groupCatalogItems', () => {
     expect(groups[2].items.map(({ id }) => id)).toEqual(['a', 'd']);
   });
 
-  it('returns everything when the query is empty or whitespace', () => {
-    const catalog = [item('a', CATEGORY_ADVANCED)];
+  describe('when the query is empty or whitespace', () => {
+    let catalog;
 
-    expect(groupCatalogItems(catalog)).toHaveLength(1);
-    expect(groupCatalogItems(catalog, '   ')).toHaveLength(1);
+    beforeEach(() => {
+      catalog = [item('a', CATEGORY_ADVANCED)];
+    });
+
+    it('returns everything', () => {
+      expect(groupCatalogItems(catalog)).toHaveLength(1);
+      expect(groupCatalogItems(catalog, '   ')).toHaveLength(1);
+    });
   });
 
   it('filters by label and description, case-insensitively', () => {

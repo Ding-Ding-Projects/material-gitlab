@@ -266,7 +266,7 @@ export default {
       @close="close(false)"
     >
       <template #title>
-        <h3>{{ title }}</h3>
+        <h2 class="gl-heading-scale-500 gl-my-0">{{ title }}</h2>
       </template>
       <gl-alert v-if="errorMessages.length" variant="danger" @dismiss="errorMessages = []">
         <ul class="!gl-mb-0 gl-ml-5">

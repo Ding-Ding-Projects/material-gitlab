@@ -9,19 +9,17 @@ RSpec.describe Clusters::EnvironmentsFinder, '#execute', feature_category: :envi
   let(:environment) { last_deployment.environment }
 
   before do
-    allow(Ability).to receive(:allowed?)
-      .with(current_user, :read_cluster_environments, cluster)
-      .and_return(allowed)
+    stub_ability(current_user, cluster, read_cluster_environments: allowed)
   end
 
   subject { described_class.new(cluster, current_user).execute }
 
-  context 'current_user can read cluster environments' do
+  context 'when current_user can read cluster environments' do
     let(:allowed) { true }
 
     it { is_expected.to include(environment) }
 
-    context 'environment is not available' do
+    context 'when environment is not available' do
       before do
         environment.stop!
       end
@@ -30,7 +28,7 @@ RSpec.describe Clusters::EnvironmentsFinder, '#execute', feature_category: :envi
     end
   end
 
-  context 'current_user cannot read cluster environments' do
+  context 'when current_user cannot read cluster environments' do
     let(:allowed) { false }
 
     it { is_expected.to be_empty }

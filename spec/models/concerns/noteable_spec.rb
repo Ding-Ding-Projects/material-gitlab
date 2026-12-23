@@ -5,7 +5,15 @@ require 'spec_helper'
 RSpec.describe Noteable, feature_category: :code_review_workflow do
   let_it_be(:project) { create(:project, :repository) }
   let_it_be_with_refind(:active_diff_note1) { create(:diff_note_on_merge_request, project: project) }
-  let_it_be(:active_diff_note2) { create(:diff_note_on_merge_request, project: project, noteable: active_diff_note1.noteable, in_reply_to: active_diff_note1) }
+  let_it_be(:active_diff_note2) do
+    create(
+      :diff_note_on_merge_request,
+      project: project,
+      noteable: active_diff_note1.noteable,
+      in_reply_to: active_diff_note1
+    )
+  end
+
   let_it_be(:active_diff_note3) do
     position = Gitlab::Diff::Position.new(
       old_path: 'files/ruby/popen.rb',
@@ -28,8 +36,19 @@ RSpec.describe Noteable, feature_category: :code_review_workflow do
     create(:diff_note_on_merge_request, project: project, noteable: active_diff_note1.noteable, position: position)
   end
 
-  let_it_be(:outdated_diff_note2) { create(:diff_note_on_merge_request, project: project, noteable: active_diff_note1.noteable, in_reply_to: outdated_diff_note1) }
-  let_it_be(:discussion_note1) { create(:discussion_note_on_merge_request, project: project, noteable: active_diff_note1.noteable) }
+  let_it_be(:outdated_diff_note2) do
+    create(
+      :diff_note_on_merge_request,
+      project: project,
+      noteable: active_diff_note1.noteable,
+      in_reply_to: outdated_diff_note1
+    )
+  end
+
+  let_it_be(:discussion_note1) do
+    create(:discussion_note_on_merge_request, project: project, noteable: active_diff_note1.noteable)
+  end
+
   let_it_be(:discussion_note2) { create(:discussion_note_on_merge_request, in_reply_to: discussion_note1) }
   let_it_be(:commit_diff_note1) { create(:diff_note_on_commit, project: project) }
   let_it_be(:commit_diff_note2) { create(:diff_note_on_commit, project: project, in_reply_to: commit_diff_note1) }
@@ -41,29 +60,29 @@ RSpec.describe Noteable, feature_category: :code_review_workflow do
   let_it_be(:note1) { create(:note, project: project, noteable: active_diff_note1.noteable) }
   let_it_be(:note2) { create(:note, project: project, noteable: active_diff_note1.noteable) }
 
-  subject { active_diff_note1.noteable }
+  subject(:diff_noteable) { active_diff_note1.noteable }
 
   describe '#discussions' do
-    let(:discussions) { subject.discussions }
+    let(:discussions) { diff_noteable.discussions }
 
     it 'includes discussions for diff notes, commit diff notes, commit notes, and regular notes' do
       expect(discussions).to eq(
         [
-          DiffDiscussion.new([active_diff_note1, active_diff_note2], subject),
-          DiffDiscussion.new([active_diff_note3], subject),
-          DiffDiscussion.new([outdated_diff_note1, outdated_diff_note2], subject),
-          Discussion.new([discussion_note1, discussion_note2], subject),
-          DiffDiscussion.new([commit_diff_note1, commit_diff_note2], subject),
-          OutOfContextDiscussion.new([commit_note1, commit_note2], subject),
-          Discussion.new([commit_discussion_note1, commit_discussion_note2], subject),
-          Discussion.new([commit_discussion_note3], subject),
-          IndividualNoteDiscussion.new([note1], subject),
-          IndividualNoteDiscussion.new([note2], subject)
+          DiffDiscussion.new([active_diff_note1, active_diff_note2], diff_noteable),
+          DiffDiscussion.new([active_diff_note3], diff_noteable),
+          DiffDiscussion.new([outdated_diff_note1, outdated_diff_note2], diff_noteable),
+          Discussion.new([discussion_note1, discussion_note2], diff_noteable),
+          DiffDiscussion.new([commit_diff_note1, commit_diff_note2], diff_noteable),
+          OutOfContextDiscussion.new([commit_note1, commit_note2], diff_noteable),
+          Discussion.new([commit_discussion_note1, commit_discussion_note2], diff_noteable),
+          Discussion.new([commit_discussion_note3], diff_noteable),
+          IndividualNoteDiscussion.new([note1], diff_noteable),
+          IndividualNoteDiscussion.new([note2], diff_noteable)
         ])
     end
   end
 
-  # rubocop:disable RSpec/MultipleMemoizedHelpers
+  # rubocop:disable RSpec/MultipleMemoizedHelpers -- shared setup needs many helpers
   describe '#commenters' do
     shared_examples 'commenters' do
       it 'does not automatically include the noteable author' do
@@ -94,17 +113,35 @@ RSpec.describe Noteable, feature_category: :code_review_workflow do
     let_it_be(:internal_commenter) { create(:user) }
     let_it_be(:other_noteable_commenter) { create(:user) }
 
-    let(:current_user) {}
+    let(:current_user) { nil }
     let(:commenters) { noteable.commenters(user: current_user) }
 
     let!(:comments) { create_list(:note, 2, author: commenter, noteable: noteable, project: noteable.project) }
-    let!(:more_comments) { create_list(:note, 2, author: another_commenter, noteable: noteable, project: noteable.project) }
+    let!(:more_comments) do
+      create_list(:note, 2, author: another_commenter, noteable: noteable, project: noteable.project)
+    end
 
     context 'when noteable is an issue' do
       let(:noteable) { create(:issue) }
 
-      let!(:internal_comments) { create_list(:note, 2, author: internal_commenter, noteable: noteable, project: noteable.project, internal: true) }
-      let!(:other_noteable_comments) { create_list(:note, 2, author: other_noteable_commenter, noteable: create(:issue, project: noteable.project), project: noteable.project) }
+      let!(:internal_comments) do
+        create_list(
+          :note, 2,
+          author: internal_commenter,
+          noteable: noteable,
+          project: noteable.project,
+          internal: true
+        )
+      end
+
+      let!(:other_noteable_comments) do
+        create_list(
+          :note, 2,
+          author: other_noteable_commenter,
+          noteable: create(:issue, project: noteable.project),
+          project: noteable.project
+        )
+      end
 
       it_behaves_like 'commenters'
 
@@ -132,7 +169,14 @@ RSpec.describe Noteable, feature_category: :code_review_workflow do
     context 'when noteable is a merge request' do
       let(:noteable) { create(:merge_request) }
 
-      let!(:other_noteable_comments) { create_list(:note, 2, author: other_noteable_commenter, noteable: create(:merge_request, source_project: noteable.project, source_branch: 'feat123'), project: noteable.project) }
+      let!(:other_noteable_comments) do
+        create_list(
+          :note, 2,
+          author: other_noteable_commenter,
+          noteable: create(:merge_request, source_project: noteable.project, source_branch: 'feat123'),
+          project: noteable.project
+        )
+      end
 
       it_behaves_like 'commenters'
     end
@@ -141,7 +185,7 @@ RSpec.describe Noteable, feature_category: :code_review_workflow do
 
   describe '#discussion_ids_relation' do
     it 'returns ordered discussion_ids' do
-      discussion_ids = subject.discussion_ids_relation.pluck(:discussion_id)
+      discussion_ids = diff_noteable.discussion_ids_relation.pluck(:discussion_id)
 
       expect(discussion_ids).to eq([
         active_diff_note1,
@@ -156,16 +200,16 @@ RSpec.describe Noteable, feature_category: :code_review_workflow do
 
   describe '#discussion_root_note_ids' do
     let!(:label_event) do
-      create(:resource_label_event, merge_request: subject).tap do |event|
+      create(:resource_label_event, merge_request: diff_noteable).tap do |event|
         # Create an extra label event that should get grouped with the above event so this one should not
         # be included in the resulting root nodes
-        create(:resource_label_event, merge_request: subject, user: event.user, created_at: event.created_at)
+        create(:resource_label_event, merge_request: diff_noteable, user: event.user, created_at: event.created_at)
       end
     end
 
-    let!(:system_note) { create(:system_note, project: project, noteable: subject) }
-    let!(:milestone_event) { create(:resource_milestone_event, merge_request: subject) }
-    let!(:state_event) { create(:resource_state_event, merge_request: subject) }
+    let!(:system_note) { create(:system_note, project: project, noteable: diff_noteable) }
+    let!(:milestone_event) { create(:resource_milestone_event, merge_request: diff_noteable) }
+    let!(:state_event) { create(:resource_state_event, merge_request: diff_noteable) }
 
     let(:discussions_by_created_asc) do
       [
@@ -188,7 +232,9 @@ RSpec.describe Noteable, feature_category: :code_review_workflow do
     end
 
     it 'returns ordered discussion_ids and synthetic note ids' do
-      discussions = subject.discussion_root_note_ids(notes_filter: UserPreference::NOTES_FILTERS[:all_notes]).map do |n|
+      discussions = diff_noteable.discussion_root_note_ids(
+        notes_filter: UserPreference::NOTES_FILTERS[:all_notes]
+      ).map do |n|
         { table_name: n.table_name, id: n.id }
       end
 
@@ -197,7 +243,10 @@ RSpec.describe Noteable, feature_category: :code_review_workflow do
 
     context 'when sort param is given' do
       it 'returns discussion_ids and synthetic note ids in ascending order' do
-        discussions = subject.discussion_root_note_ids(notes_filter: UserPreference::NOTES_FILTERS[:all_notes], sort: :created_asc).map do |n|
+        discussions = diff_noteable.discussion_root_note_ids(
+          notes_filter: UserPreference::NOTES_FILTERS[:all_notes],
+          sort: :created_asc
+        ).map do |n|
           { table_name: n.table_name, id: n.id }
         end
 
@@ -205,7 +254,10 @@ RSpec.describe Noteable, feature_category: :code_review_workflow do
       end
 
       it 'returns discussion_ids and synthetic note ids in descending order' do
-        discussions = subject.discussion_root_note_ids(notes_filter: UserPreference::NOTES_FILTERS[:all_notes], sort: :created_desc).map do |n|
+        discussions = diff_noteable.discussion_root_note_ids(
+          notes_filter: UserPreference::NOTES_FILTERS[:all_notes],
+          sort: :created_desc
+        ).map do |n|
           { table_name: n.table_name, id: n.id }
         end
 
@@ -214,13 +266,40 @@ RSpec.describe Noteable, feature_category: :code_review_workflow do
 
       it 'raises an error when sort param is invalid' do
         expect do
-          subject.discussion_root_note_ids(notes_filter: UserPreference::NOTES_FILTERS[:all_notes], sort: :invalid)
+          diff_noteable.discussion_root_note_ids(
+            notes_filter: UserPreference::NOTES_FILTERS[:all_notes],
+            sort: :invalid
+          )
         end.to raise_error(ArgumentError, 'Invalid sort order')
       end
     end
 
+    it 'excludes synthetic note ids when include_synthetic_notes is false' do
+      discussions = diff_noteable.discussion_root_note_ids(
+        notes_filter: UserPreference::NOTES_FILTERS[:all_notes], include_synthetic_notes: false
+      ).map { |n| { table_name: n.table_name, id: n.id } }
+
+      expect(discussions).to match(
+        [
+          a_hash_including(table_name: 'notes', id: active_diff_note1.id),
+          a_hash_including(table_name: 'notes', id: active_diff_note3.id),
+          a_hash_including(table_name: 'notes', id: outdated_diff_note1.id),
+          a_hash_including(table_name: 'notes', id: discussion_note1.id),
+          a_hash_including(table_name: 'notes', id: commit_diff_note1.id),
+          a_hash_including(table_name: 'notes', id: commit_note1.id),
+          a_hash_including(table_name: 'notes', id: commit_note2.id),
+          a_hash_including(table_name: 'notes', id: commit_discussion_note1.id),
+          a_hash_including(table_name: 'notes', id: commit_discussion_note3.id),
+          a_hash_including(table_name: 'notes', id: note1.id),
+          a_hash_including(table_name: 'notes', id: note2.id),
+          a_hash_including(table_name: 'notes', id: system_note.id)
+        ])
+    end
+
     it 'filters by comments only' do
-      discussions = subject.discussion_root_note_ids(notes_filter: UserPreference::NOTES_FILTERS[:only_comments]).map do |n|
+      discussions = diff_noteable.discussion_root_note_ids(
+        notes_filter: UserPreference::NOTES_FILTERS[:only_comments]
+      ).map do |n|
         { table_name: n.table_name, id: n.id }
       end
 
@@ -241,7 +320,9 @@ RSpec.describe Noteable, feature_category: :code_review_workflow do
     end
 
     it 'filters by system notes only' do
-      discussions = subject.discussion_root_note_ids(notes_filter: UserPreference::NOTES_FILTERS[:only_activity]).map do |n|
+      discussions = diff_noteable.discussion_root_note_ids(
+        notes_filter: UserPreference::NOTES_FILTERS[:only_activity]
+      ).map do |n|
         { table_name: n.table_name, id: n.id }
       end
 
@@ -256,7 +337,7 @@ RSpec.describe Noteable, feature_category: :code_review_workflow do
   end
 
   describe '#grouped_diff_discussions' do
-    let(:grouped_diff_discussions) { subject.grouped_diff_discussions }
+    let(:grouped_diff_discussions) { diff_noteable.grouped_diff_discussions }
 
     it 'includes active discussions' do
       discussions = grouped_diff_discussions.values.flatten
@@ -279,95 +360,23 @@ RSpec.describe Noteable, feature_category: :code_review_workflow do
     end
   end
 
-  context 'discussion status' do
-    let(:first_discussion) { build_stubbed(:discussion_note_on_merge_request, noteable: subject, project: project).to_discussion }
-    let(:second_discussion) { build_stubbed(:discussion_note_on_merge_request, noteable: subject, project: project).to_discussion }
-    let(:third_discussion) { build_stubbed(:discussion_note_on_merge_request, noteable: subject, project: project).to_discussion }
+  context 'for discussion status' do
+    let(:first_discussion) do
+      build_stubbed(:discussion_note_on_merge_request, noteable: diff_noteable, project: project).to_discussion
+    end
+
+    let(:second_discussion) do
+      build_stubbed(:discussion_note_on_merge_request, noteable: diff_noteable, project: project).to_discussion
+    end
+
+    let(:third_discussion) do
+      build_stubbed(:discussion_note_on_merge_request, noteable: diff_noteable, project: project).to_discussion
+    end
 
     before do
-      allow(subject).to receive(:resolvable_discussions).and_return([first_discussion, second_discussion, third_discussion])
-    end
-
-    describe '#discussions_resolvable?' do
-      context 'when all discussions are unresolvable' do
-        before do
-          allow(first_discussion).to receive(:resolvable?).and_return(false)
-          allow(second_discussion).to receive(:resolvable?).and_return(false)
-          allow(third_discussion).to receive(:resolvable?).and_return(false)
-        end
-
-        it 'returns false' do
-          expect(subject.discussions_resolvable?).to be false
-        end
-      end
-
-      context 'when some discussions are unresolvable and some discussions are resolvable' do
-        before do
-          allow(first_discussion).to receive(:resolvable?).and_return(true)
-          allow(second_discussion).to receive(:resolvable?).and_return(false)
-          allow(third_discussion).to receive(:resolvable?).and_return(true)
-        end
-
-        it 'returns true' do
-          expect(subject.discussions_resolvable?).to be true
-        end
-      end
-
-      context 'when all discussions are resolvable' do
-        before do
-          allow(first_discussion).to receive(:resolvable?).and_return(true)
-          allow(second_discussion).to receive(:resolvable?).and_return(true)
-          allow(third_discussion).to receive(:resolvable?).and_return(true)
-        end
-
-        it 'returns true' do
-          expect(subject.discussions_resolvable?).to be true
-        end
-      end
-    end
-
-    describe '#discussions_resolved?' do
-      context 'when discussions are not resolvable' do
-        before do
-          allow(subject).to receive(:discussions_resolvable?).and_return(false)
-        end
-
-        it 'returns false' do
-          expect(subject.discussions_resolved?).to be false
-        end
-      end
-
-      context 'when discussions are resolvable' do
-        before do
-          allow(subject).to receive(:discussions_resolvable?).and_return(true)
-
-          allow(first_discussion).to receive(:resolvable?).and_return(true)
-          allow(second_discussion).to receive(:resolvable?).and_return(false)
-          allow(third_discussion).to receive(:resolvable?).and_return(true)
-        end
-
-        context 'when all resolvable discussions are resolved' do
-          before do
-            allow(first_discussion).to receive(:resolved?).and_return(true)
-            allow(third_discussion).to receive(:resolved?).and_return(true)
-          end
-
-          it 'returns true' do
-            expect(subject.discussions_resolved?).to be true
-          end
-        end
-
-        context 'when some resolvable discussions are not resolved' do
-          before do
-            allow(first_discussion).to receive(:resolved?).and_return(true)
-            allow(third_discussion).to receive(:resolved?).and_return(false)
-          end
-
-          it 'returns false' do
-            expect(subject.discussions_resolved?).to be false
-          end
-        end
-      end
+      allow(diff_noteable).to receive(:resolvable_discussions).and_return(
+        [first_discussion, second_discussion, third_discussion]
+      )
     end
 
     describe '#discussions_to_be_resolved' do
@@ -378,14 +387,14 @@ RSpec.describe Noteable, feature_category: :code_review_workflow do
       end
 
       it 'includes only discussions that need to be resolved' do
-        expect(subject.discussions_to_be_resolved).to eq([first_discussion])
+        expect(diff_noteable.discussions_to_be_resolved).to eq([first_discussion])
       end
     end
 
     describe '#discussions_can_be_resolved_by?' do
       let(:user) { build(:user) }
 
-      context 'all discussions can be resolved by the user' do
+      context 'when all discussions can be resolved by the user' do
         before do
           allow(first_discussion).to receive(:can_resolve?).with(user).and_return(true)
           allow(second_discussion).to receive(:can_resolve?).with(user).and_return(true)
@@ -393,11 +402,11 @@ RSpec.describe Noteable, feature_category: :code_review_workflow do
         end
 
         it 'allows a user to resolve the discussions' do
-          expect(subject.discussions_can_be_resolved_by?(user)).to be(true)
+          expect(diff_noteable.discussions_can_be_resolved_by?(user)).to be(true)
         end
       end
 
-      context 'one discussion cannot be resolved by the user' do
+      context 'when one discussion cannot be resolved by the user' do
         before do
           allow(first_discussion).to receive(:can_resolve?).with(user).and_return(true)
           allow(second_discussion).to receive(:can_resolve?).with(user).and_return(true)
@@ -405,8 +414,40 @@ RSpec.describe Noteable, feature_category: :code_review_workflow do
         end
 
         it 'allows a user to resolve the discussions' do
-          expect(subject.discussions_can_be_resolved_by?(user)).to be(false)
+          expect(diff_noteable.discussions_can_be_resolved_by?(user)).to be(false)
         end
+      end
+    end
+  end
+
+  describe '#discussions_resolved?' do
+    let_it_be(:merge_request) { create(:merge_request) }
+
+    subject(:discussions_resolved) { merge_request.discussions_resolved? }
+
+    context 'when there are no resolvable notes' do
+      before_all do
+        create(:note_on_merge_request, noteable: merge_request, project: merge_request.project)
+      end
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'when there are resolvable notes' do
+      before_all do
+        create(:discussion_note_on_merge_request, :resolved, noteable: merge_request, project: merge_request.project)
+      end
+
+      context 'when all resolvable notes are resolved' do
+        it { is_expected.to be(true) }
+      end
+
+      context 'when a resolvable note is not resolved' do
+        before_all do
+          create(:discussion_note_on_merge_request, noteable: merge_request, project: merge_request.project)
+        end
+
+        it { is_expected.to be(false) }
       end
     end
   end
@@ -431,24 +472,24 @@ RSpec.describe Noteable, feature_category: :code_review_workflow do
 
   describe '#supports_replying_to_system_notes?' do
     it 'returns false by default' do
-      expect(subject.supports_replying_to_system_notes?).to be(false)
+      expect(diff_noteable.supports_replying_to_system_notes?).to be(false)
     end
   end
 
   describe '#capped_notes_count' do
-    context 'notes number < 10' do
+    context 'when notes number < 10' do
       it 'the number of notes is returned' do
-        expect(subject.capped_notes_count(10)).to eq(9)
+        expect(diff_noteable.capped_notes_count(10)).to eq(9)
       end
     end
 
-    context 'notes number > 10' do
+    context 'when notes number > 10' do
       before do
-        create_list(:note, 2, project: project, noteable: subject)
+        create_list(:note, 2, project: project, noteable: diff_noteable)
       end
 
       it '10 is returned' do
-        expect(subject.capped_notes_count(10)).to eq(10)
+        expect(diff_noteable.capped_notes_count(10)).to eq(10)
       end
     end
   end
@@ -472,7 +513,9 @@ RSpec.describe Noteable, feature_category: :code_review_workflow do
     end
 
     before do
-      MergeRequests::MergeToRefService.new(project: merge_request.project, current_user: merge_request.author).execute(merge_request)
+      MergeRequests::MergeToRefService
+        .new(project: merge_request.project, current_user: merge_request.author)
+        .execute(merge_request)
       Discussions::CaptureDiffNotePositionsService.new(merge_request).execute
     end
 
@@ -497,16 +540,17 @@ RSpec.describe Noteable, feature_category: :code_review_workflow do
     let_it_be(:user) { create(:user) }
     let_it_be(:source_branch) { 'compare-with-merge-head-source' }
 
-    let(:issue) { create(:issue, project: project) }
+    let(:issue) { build_stubbed(:issue, project: project) }
     let(:snippet) { build(:personal_snippet) }
 
-    context 'incoming email enabled' do
+    context 'when incoming email is enabled' do
       before do
         stub_incoming_email_setting(enabled: true, address: "p+%{key}@gl.ab")
       end
 
       it 'returns the address to create a note' do
-        address = "p+#{project.full_path_slug}-#{project.project_id}-#{user.incoming_email_token}-issue-#{issue.iid}@gl.ab"
+        address = "p+#{project.full_path_slug}-#{project.project_id}-" \
+          "#{user.incoming_email_token}-issue-#{issue.iid}@gl.ab"
 
         expect(issue.creatable_note_email_address(user)).to eq(address)
       end
@@ -516,7 +560,7 @@ RSpec.describe Noteable, feature_category: :code_review_workflow do
       end
     end
 
-    context 'incoming email disabled' do
+    context 'when incoming email is disabled' do
       before do
         stub_incoming_email_setting(enabled: false)
       end

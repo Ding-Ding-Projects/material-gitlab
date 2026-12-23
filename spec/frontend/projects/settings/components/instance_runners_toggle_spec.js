@@ -1,10 +1,10 @@
 import { GlLink, GlSprintf, GlToggle } from '@gitlab/ui';
 import MockAxiosAdapter from 'axios-mock-adapter';
 import { nextTick } from 'vue';
+import { HTTP_STATUS_OK, HTTP_STATUS_UNAUTHORIZED } from '@gitlab/frontend-utils';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK, HTTP_STATUS_UNAUTHORIZED } from '~/lib/utils/http_status';
 import InstanceRunnersToggle from '~/projects/settings/components/instance_runners_toggle.vue';
 
 const TEST_UPDATE_PATH = '/test/update_instance_runners';
@@ -22,7 +22,6 @@ describe('InstanceRunnersToggle', () => {
       propsData: {
         isEnabled: false,
         isDisabledAndUnoverridable: false,
-        isLoading: false,
         updatePath: TEST_UPDATE_PATH,
         ...props,
       },

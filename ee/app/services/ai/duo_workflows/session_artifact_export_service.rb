@@ -53,7 +53,7 @@ module Ai
         result = ::AuditEvents::AiAuditEvents::Finder.new(workflow: workflow).execute
         return result unless result.is_a?(::ClickHouse::Client::QueryBuilder)
 
-        ::ClickHouse::Client.select(result, :main)
+        ::AuditEvents::AiAuditEvents::ClickHouseFinder.with_details(::ClickHouse::Client.select(result, :main))
       end
 
       def serialize_event(event)

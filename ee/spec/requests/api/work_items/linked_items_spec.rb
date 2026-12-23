@@ -33,6 +33,22 @@ RSpec.describe API::WorkItems::LinkedItems, feature_category: :portfolio_managem
       expect(json_response.pluck('id')).to contain_exactly(related_work_item.id, blocking_work_item.id)
     end
 
+    it_behaves_like 'a work item endpoint paginated by cursor'
+
+    context 'with a linked item in a project the user cannot read' do
+      let_it_be(:hidden_project) { create(:project, :private) }
+      let_it_be(:hidden_work_item) { create(:work_item, :issue, project: hidden_project) }
+      let_it_be(:later_work_item) { create(:work_item, :issue, project: project, title: 'Later') }
+      let(:unreadable_record_id) { hidden_work_item.id }
+
+      before_all do
+        create(:work_item_link, source: parent_work_item, target: hidden_work_item, link_type: 'relates_to')
+        create(:work_item_link, source: parent_work_item, target: later_work_item, link_type: 'relates_to')
+      end
+
+      it_behaves_like 'a work item endpoint keeping the cursor on a short page'
+    end
+
     it_behaves_like 'authorizing granular token permissions', :read_work_item do
       let(:boundary_object) { group }
       let(:request) do

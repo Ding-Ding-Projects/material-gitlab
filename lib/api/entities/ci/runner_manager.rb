@@ -29,7 +29,7 @@ module API
         def job_execution_status
           return if object.nil?
 
-          lazy_job_execution_status(object: object, key: :runner_manager_running_builds_exist)
+          lazy_runner_manager_job_execution_status(object)
         end
       end
     end

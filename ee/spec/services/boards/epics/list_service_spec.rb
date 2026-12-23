@@ -92,13 +92,13 @@ RSpec.describe Boards::Epics::ListService, feature_category: :planning_views do
       create(:epic_issue, epic: list1_epic2, issue: create(:issue, project: project, weight: 2))
     end
 
-    subject { described_class.new(group, user, { board_id: board.id, id: list1.id }).metadata(fields) }
+    subject(:metadata) { described_class.new(group, user, { board_id: board.id, id: list1.id }).metadata(fields) }
 
     context 'with all fields included in the required_fields' do
       let(:fields) { [:total_weight, :epics_count] }
 
       it 'contains correct data including weight' do
-        expect(subject).to eq({ total_weight: 7, epics_count: 3 })
+        expect(metadata).to eq({ total_weight: 7, epics_count: 3 })
       end
     end
 
@@ -106,7 +106,7 @@ RSpec.describe Boards::Epics::ListService, feature_category: :planning_views do
       let(:fields) { [:epics_count] }
 
       it 'contains correct data without weight' do
-        expect(subject).to eq({ epics_count: 3 })
+        expect(metadata).to eq({ epics_count: 3 })
       end
     end
 
@@ -114,7 +114,7 @@ RSpec.describe Boards::Epics::ListService, feature_category: :planning_views do
       let(:fields) { [:total_weight] }
 
       it 'contains correct data without weight' do
-        expect(subject).to eq({ total_weight: 7 })
+        expect(metadata).to eq({ total_weight: 7 })
       end
     end
 
@@ -122,7 +122,7 @@ RSpec.describe Boards::Epics::ListService, feature_category: :planning_views do
       let(:fields) { nil }
 
       it 'does not contain any data' do
-        expect(subject).to eq({})
+        expect(metadata).to eq({})
       end
     end
   end

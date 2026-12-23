@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
 RSpec.describe ::Search::Elastic::Formats, feature_category: :global_search do
   let(:query_hash) { {} }
@@ -11,22 +11,6 @@ RSpec.describe ::Search::Elastic::Formats, feature_category: :global_search do
 
     it 'returns query_hash' do
       expect(size).to eq(query_hash)
-    end
-
-    context 'when count_only is set' do
-      let(:options) { { count_only: true } }
-
-      it 'sets size to 0' do
-        expect(size).to eq({ size: 0 })
-      end
-
-      context 'when per_page is also set' do
-        let(:options) { { per_page: 100, count_only: true } }
-
-        it 'always sets size to 0' do
-          expect(size).to eq({ size: 0 })
-        end
-      end
     end
 
     context 'when per_page is set' do
@@ -51,6 +35,22 @@ RSpec.describe ::Search::Elastic::Formats, feature_category: :global_search do
 
       it 'sets source to fields' do
         expect(source_fields).to eq({ _source: fields })
+      end
+    end
+  end
+
+  describe '#collapse' do
+    subject(:collapse) { described_class.collapse(query_hash: query_hash, options: options) }
+
+    it 'returns query_hash' do
+      expect(collapse).to eq(query_hash)
+    end
+
+    context 'when collapse_field is set' do
+      let(:options) { { collapse_field: :sbom_occurrence_id } }
+
+      it 'collapses on the field' do
+        expect(collapse).to eq({ collapse: { field: :sbom_occurrence_id } })
       end
     end
   end

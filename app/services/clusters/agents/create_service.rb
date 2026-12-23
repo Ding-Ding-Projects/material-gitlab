@@ -18,7 +18,8 @@ module Clusters
       private
 
       def cluster_agent_permissions?
-        current_user.can?(:admin_pipeline, project) && current_user.can?(:create_cluster, project)
+        Ability.allowed?(current_user, :admin_pipeline, project) &&
+          Ability.allowed?(current_user, :create_cluster, project)
       end
 
       def error_no_permissions

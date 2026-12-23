@@ -93,10 +93,6 @@
   @include transition(color);
 }
 
-.stage-nav-item {
-  @include transition(background-color, box-shadow);
-}
-
 .dropdown-menu a,
 .dropdown-menu button {
   transition: none;
@@ -147,17 +143,6 @@
 .animation-container {
   height: 40px;
   overflow: hidden;
-
-  &.animation-container-small {
-    height: 12px;
-  }
-
-  &.animation-container-right {
-    .skeleton-line-2 {
-      left: 0;
-      right: 150px;
-    }
-  }
 
   [class^='skeleton-line-'] {
     position: relative;

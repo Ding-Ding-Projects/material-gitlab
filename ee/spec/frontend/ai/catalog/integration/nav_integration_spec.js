@@ -1,5 +1,4 @@
 import Vue from 'vue';
-import waitForPromises from 'helpers/wait_for_promises';
 import AiCatalogNavTabs from 'ee/ai/catalog/components/ai_catalog_nav_tabs.vue';
 import AiCatalogNavActions from 'ee/ai/catalog/components/ai_catalog_nav_actions.vue';
 import {
@@ -19,7 +18,7 @@ jest.mock('~/lib/utils/common_utils', () => ({
 // triggering a deferred re-render of the nav buttons
 // Awaiting nextTick so the DOM reflects the updated state
 const mountNavTabs = async ({ glAbilities = {} } = {}) => {
-  const result = createIntegrationWrapper(AiCatalogNavTabs, {
+  const result = await createIntegrationWrapper(AiCatalogNavTabs, {
     provide: { ...EXPLORE_PROVIDE, glAbilities },
     route: ROUTE_PRESETS.agentList,
   });
@@ -29,12 +28,8 @@ const mountNavTabs = async ({ glAbilities = {} } = {}) => {
 
 const tabTitles = (wrapper) => wrapper.findAll('[role="tab"]').wrappers.map((tab) => tab.text());
 
-const mountAtRoute = async (preset, { canAdmin = false, glAbilities = {} } = {}) => {
-  // Pre-navigate before mounting so $route.name is set when the component mounts
-  // Vue Router 4 (Vue 3) navigation is async
-  // Awaiting ensures params are populated at mount time
+const mountAtRoute = (preset, { canAdmin = false, glAbilities = {} } = {}) => {
   const router = createMockRouter(preset);
-  await waitForPromises();
   return createIntegrationWrapper(AiCatalogNavActions, {
     provide: { ...EXPLORE_PROVIDE, glAbilities },
     props: { canAdmin },
@@ -72,22 +67,6 @@ describe('On the agents route', () => {
 });
 
 describe('On the flows route', () => {
-  describe('a user with the readAiCatalogFlow ability', () => {
-    it('can see the Flows tab', async () => {
-      const { wrapper } = await mountNavTabs({ glAbilities: { readAiCatalogFlow: true } });
-
-      expect(tabTitles(wrapper)).toContain('Flows');
-    });
-  });
-
-  describe('a user without the readAiCatalogFlow ability', () => {
-    it('cannot see the Flows tab', async () => {
-      const { wrapper } = await mountNavTabs();
-
-      expect(tabTitles(wrapper)).not.toContain('Flows');
-    });
-  });
-
   describe('a user with canAdmin permissions', () => {
     it('can see the "New flow" button', async () => {
       const { wrapper } = await mountAtRoute(ROUTE_PRESETS.flowList, {

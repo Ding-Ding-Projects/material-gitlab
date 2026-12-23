@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Organizations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Manage projects
 description: Settings, configuration, project activity, and project deletion.
 ---
@@ -140,8 +140,8 @@ You can also view your starred and personal projects from your personal profile:
 
 - [Changed](https://gitlab.com/groups/gitlab-org/-/work_items/13066) tab label from "Pending deletion" to "Inactive" in GitLab 17.9 [with a feature flag](../../administration/feature_flags/_index.md) named `your_work_projects_vue`. Disabled by default.
 - [Changed tab label generally available](https://gitlab.com/gitlab-org/gitlab/-/issues/465889) in GitLab 17.10. Feature flag `your_work_projects_vue` removed.
-- [Moved](https://gitlab.com/groups/gitlab-org/-/work_items/17208) from GitLab Premium to GitLab Free in 18.0.
-- [Enabled for projects in personal namespaces](https://gitlab.com/gitlab-org/gitlab/-/issues/536244) in GitLab 18.0.
+- [Moved](https://gitlab.com/groups/gitlab-org/-/work_items/17208) from GitLab Premium to GitLab Free in GitLab 18.0.
+- [Enabled](https://gitlab.com/gitlab-org/gitlab/-/issues/536244) for projects in personal namespaces in GitLab 18.0.
 
 {{< /history >}}
 
@@ -177,7 +177,7 @@ To view only the projects you are the owner of:
 
 ## View project activity
 
-To view the activity of a project:
+You can view the most recent actions taken in a project:
 
 1. In the top bar, select **Search or go to** and find your project.
 1. In the left sidebar, select **Manage** > **Activity**.
@@ -190,6 +190,9 @@ To view the activity of a project:
    - **Comments**: Comments posted by project members.
    - **Designs**: Designs added, updated, and removed in the project.
    - **Team**: Members who joined and left the project.
+
+1. Optional. To subscribe to an RSS feed of this activity, select the feed symbol
+   ({{< icon name="rss" >}}).
 
 GitLab removes project activity events older than three years from the events table for performance reasons.
 
@@ -267,7 +270,7 @@ Prerequisites:
 - You must be an administrator or have the Maintainer or Owner role for the project.
 
 > [!note]
-> When you change the repository path, users may experience issues if they push to, or pull from, the old URL.
+> When you change the repository path, users might experience issues if they push to, or pull from, the old URL.
 > For more information on redirect duration and its side-effects, see
 > [redirects when renaming repositories](repository/_index.md#repository-path-changes).
 
@@ -295,7 +298,7 @@ If you haven't uploaded an avatar to your project settings, GitLab looks for a f
 Prerequisites:
 
 - You must have the Maintainer or Owner role for the project.
-- Your file must be 200 KB or smaller. The ideal image size is 192 x 192 pixels.
+- Your file must be 200 KiB or smaller. The ideal image size is 192 x 192 pixels.
 - The file must be named `logo` with the extension `.png`, `.jpg`, or `.gif`. For example, `logo.gif`.
 
 To add a logo file to use as your project avatar:
@@ -308,14 +311,17 @@ To add a logo file to use as your project avatar:
 Prerequisites:
 
 - You must have the Maintainer or Owner role for the project.
-- Your file must be 200 KB or smaller. The ideal image size is 192 x 192 pixels.
+- Your file must be 200 KiB or smaller. The ideal image size is 192 x 192 pixels.
 - The image must be one of the following file types:
+  - `.avif`
   - `.bmp`
   - `.gif`
   - `.ico`
   - `.jpeg`
+  - `.jpg`
   - `.png`
   - `.tiff`
+  - `.webp`
 
 To upload an avatar in your project settings:
 
@@ -329,8 +335,7 @@ To upload an avatar in your project settings:
 
 {{< history >}}
 
-- Default behavior [changed](https://gitlab.com/gitlab-org/gitlab/-/issues/389557) to delayed project deletion for Premium and Ultimate tiers on [GitLab.com](https://gitlab.com/gitlab-org/gitlab/-/issues/393622) and [GitLab Self-Managed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/119606) in 16.0.
-- Default behavior changed to delayed project deletion for [GitLab Free](https://gitlab.com/groups/gitlab-org/-/work_items/17208) and [personal projects](https://gitlab.com/gitlab-org/gitlab/-/issues/536244) in 18.0.
+- Default behavior changed to delayed project deletion for [GitLab Free](https://gitlab.com/groups/gitlab-org/-/work_items/17208) and [personal projects](https://gitlab.com/gitlab-org/gitlab/-/issues/536244) in GitLab 18.0.
 
 {{< /history >}}
 
@@ -356,7 +361,18 @@ If the user who scheduled the project deletion loses access to the project befor
 (for example, by leaving the project, having their role downgraded, or being banned from the project),
 the deletion job instead restores the project, and the project is no longer scheduled for deletion.
 
-When a project is marked for deletion, scheduled CI/CD pipelines stop running.
+When a project is marked for deletion, scheduled CI/CD pipelines stop running, and the project
+becomes read-only.
+You can still view its contents, but you cannot add members, create or delete content, share it
+with other groups, create deploy tokens, add or edit webhooks, change the visibility,
+edit runners, or change CI/CD variables, integrations, or protected branches.
+You also cannot view CI/CD variables or integration settings.
+You can still revoke deploy tokens, remove runners, delete uploaded files, and remove sensitive data from the repository.
+You can also run a [repository cleanup](repository/repository_size.md#clean-up-repository).
+With the API, you can also delete webhooks and turn off integrations.
+The **Protected branches** settings section is hidden, but branch rules are still listed under **Branch rules**.
+[External status check](merge_requests/status_checks.md) services cannot [set the status of a check](../../api/status_checks.md#set-status-of-an-external-status-check) on a merge request. The API returns `403 Forbidden`.
+To make the project writable again, [restore it](#restore-a-project).
 
 > [!warning]
 > If the user who scheduled the project deletion regains Owner role or administrator access before the job runs, then the job removes the project permanently.
@@ -392,8 +408,8 @@ This action deletes the project and all related resources, including issues and 
 
 {{< history >}}
 
-- [Moved](https://gitlab.com/groups/gitlab-org/-/work_items/17208) from GitLab Premium to GitLab Free in 18.0.
-- [Enabled for projects in personal namespaces](https://gitlab.com/gitlab-org/gitlab/-/issues/536244) in GitLab 18.0.
+- [Moved](https://gitlab.com/groups/gitlab-org/-/work_items/17208) from GitLab Premium to GitLab Free in GitLab 18.0.
+- [Enabled](https://gitlab.com/gitlab-org/gitlab/-/issues/536244) for projects in personal namespaces in GitLab 18.0.
 
 {{< /history >}}
 
@@ -412,8 +428,14 @@ To restore a project pending deletion:
 {{< history >}}
 
 - Pages removal [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/343109) in GitLab 17.5.
+- Keeping fork relationships when archiving [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/649875) in GitLab 19.8 [with a flag](../../administration/feature_flags/_index.md) named `keep_fork_relationship_on_archive`. Disabled by default.
+- [Enabled on GitLab.com](https://gitlab.com/gitlab-org/gitlab/-/work_items/649886) in GitLab 19.8.
 
 {{< /history >}}
+
+> [!flag]
+> The availability of keeping fork relationships when archiving is controlled by a feature flag.
+> For more information, see the history.
 
 Archive a project to make it read-only and preserve its data for future reference.
 
@@ -421,7 +443,16 @@ When you archive a project:
 
 - The project becomes inactive and displays an `Archived` badge
 - Most features become read-only, including repositories, issues, merge requests, and packages
-- Fork relationships are removed and open merge requests from forks are closed
+- You cannot add members, create deploy tokens, add or edit webhooks, change the visibility,
+  edit runners, or change CI/CD variables, integrations, or protected branches
+- You cannot view CI/CD variables or integration settings
+- You cannot delete container images or tags until you unarchive the project
+- You can still revoke deploy tokens, remove runners, delete uploaded files, and remove sensitive data from the repository
+- You can still run a [repository cleanup](repository/repository_size.md#clean-up-repository)
+- With the API, you can still delete webhooks and turn off integrations
+- The **Protected branches** settings section is hidden, but branch rules are still listed under **Branch rules**
+- [External status check](merge_requests/status_checks.md) services cannot [set the status of a check](../../api/status_checks.md#set-status-of-an-external-status-check) on a merge request. The API returns a `403 Forbidden` error.
+- Open merge requests from and to forks are closed. Fork relationships are kept if the `keep_fork_relationship_on_archive` feature flag is enabled, and removed otherwise
 - Deployed Pages are removed along with custom domains
 - Scheduled CI/CD pipelines stop running
 - Pull mirroring stops
@@ -486,6 +517,7 @@ This action is also available on other list pages.
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/499163) in GitLab 17.7 [with a feature flag](../../administration/feature_flags/_index.md) named `transfer_project_with_tags`. Disabled by default.
 - [Enabled on GitLab.com](https://gitlab.com/gitlab-org/gitlab/-/issues/499163) in GitLab 17.7. Feature flag removed.
 - Asynchronous transfers for projects [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/594575) in GitLab 18.11 [with a feature flag](../../administration/feature_flags/_index.md) named `groups_and_projects_async_transfer`. Disabled by default.
+- [Generally available](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/250913) in GitLab 19.4. Feature flag `groups_and_projects_async_transfer` removed.
 
 {{< /history >}}
 
@@ -520,7 +552,8 @@ To transfer a project:
 After you confirm the transfer:
 
 - The project is transferred asynchronously.
-- A confirmation email is sent after the transfer completes or fails.
+- If the transfer succeeds, a confirmation email is sent to users who turned on the **Moved project** custom notification.
+- If the transfer fails, no email is sent. The user who started the transfer gets a to-do item with the reason for the failure.
 - The old project URL is redirected to the new project URL. Refresh the page to see the new project URL. For large projects, you must wait until the transfer completes before you can view the project under the destination namespace.
 
 After you transfer a project, make sure you:
@@ -547,7 +580,12 @@ A project transfer includes:
   - Direct project members and their roles
   - Pending membership invitations
 - Automated adjustments:
-  - New project labels are created if matching group labels do not exist
+  - Group labels and milestones that the project uses are copied to the project
+    - The copies are project labels and milestones, with the same descriptions.
+      Any user who can view the project can view them,
+      even without access to the group they came from.
+    - If the destination hierarchy has a label or milestone with the same title,
+      the project uses the existing one instead of a copy.
   - Epic copies are created in the destination group if necessary, with separate copies per project
     - When you transfer multiple projects
       with issues assigned to the same epic, separate copies of that epic are created in the destination
@@ -582,6 +620,14 @@ For projects that use the package registry:
 For projects with a security policy:
 
 - The project must not have a security policy. If a security policy is assigned to the project, it is automatically unassigned during the transfer.
+
+For projects that use GitLab Secrets Manager:
+
+> [!warning]
+> If you transfer the project to a different top-level group or to a personal namespace,
+> all secrets in GitLab Secrets Manager for the project are
+> [permanently deleted during the transfer](../../ci/secrets/secrets_manager/_index.md#transfer-of-a-project-or-group).
+> A transfer inside the same top-level group keeps the secrets.
 
 For projects with name or path conflicts:
 

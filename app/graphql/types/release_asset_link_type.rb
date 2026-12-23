@@ -3,9 +3,11 @@
 module Types
   class ReleaseAssetLinkType < BaseObject
     graphql_name 'ReleaseAssetLink'
+    feature_category :release_orchestration
     description 'Represents an asset link associated with a release'
 
     authorize :read_release
+    authorize_granular_token parent_authorizes: :read_release
 
     present_using Releases::LinkPresenter
 

@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe Dora::ChangeFailureRateMetric do
   describe '#data_queries' do
-    subject { described_class.new(environment, date.to_date).data_queries }
+    subject(:data_queries) { described_class.new(environment, date.to_date).data_queries }
 
     let_it_be(:project) { create(:project, :small_repo) }
     let_it_be(:environment) { create(:environment, :production, project: project) }
@@ -29,8 +29,8 @@ RSpec.describe Dora::ChangeFailureRateMetric do
 
     context 'for production environment' do
       it 'returns number of incidents opened at given date' do
-        expect(subject.size).to eq 2
-        expect(Issue.connection.execute(subject[:incidents_count]).first['count']).to be 3
+        expect(data_queries.size).to eq 2
+        expect(Issue.connection.execute(data_queries[:incidents_count]).first['count']).to be 3
       end
 
       it 'inherits data queries from DeploymentFrequency metric' do
@@ -38,7 +38,7 @@ RSpec.describe Dora::ChangeFailureRateMetric do
           allow(instance).to receive(:data_queries).and_return({ deployment_frequency: 12345 })
         end
 
-        expect(subject[:deployment_frequency]).to eq 12345
+        expect(data_queries[:deployment_frequency]).to eq 12345
       end
     end
 
@@ -46,7 +46,7 @@ RSpec.describe Dora::ChangeFailureRateMetric do
       let_it_be(:environment) { create(:environment, project: project) }
 
       it 'returns no queries' do
-        expect(subject.size).to eq 0
+        expect(data_queries.size).to eq 0
       end
     end
   end

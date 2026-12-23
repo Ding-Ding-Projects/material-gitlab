@@ -53,6 +53,57 @@ RSpec.describe 'Activate a subscription', feature_category: :subscription_manage
     end
   end
 
+  context 'with a granular token' do
+    let(:future_subscriptions) { [{ 'cloudLicenseEnabled' => true, 'plan' => 'ultimate' }] }
+    let(:mutation) do
+      graphql_mutation(:gitlab_subscription_activate, { activation_code: activation_code }, fields)
+    end
+
+    before do
+      allow(Gitlab::SubscriptionPortal::Client)
+        .to receive(:execute_graphql_query)
+        .and_return(remote_response)
+    end
+
+    def activate_with(permissions)
+      pat = create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(:instance),
+        permissions: permissions.map do |permission|
+          ::Authz::PermissionGroups::Assignable.preferred_for_permission(permission).name
+        end)
+
+      post_graphql_mutation(mutation, token: { personal_access_token: pat })
+    end
+
+    context 'when the token can also read licenses' do
+      let(:fields) { 'errors license { id } futureSubscriptions { plan }' }
+
+      it 'returns the license and the future subscriptions', :aggregate_failures do
+        activate_with([:update_gitlab_subscription, :read_license])
+
+        mutation_response = graphql_mutation_response(:gitlab_subscription_activate)
+
+        expect_graphql_errors_to_be_empty
+        expect(mutation_response['license']['id']).to eq(license_params(License.last)['id'])
+        expect(mutation_response['futureSubscriptions']).to eq([{ 'plan' => 'ultimate' }])
+      end
+    end
+
+    context 'when the token cannot read licenses' do
+      let(:fields) { 'errors license { id }' }
+
+      it 'activates the subscription without returning the license', :aggregate_failures do
+        activate_with([:update_gitlab_subscription])
+
+        mutation_response = graphql_mutation_response(:gitlab_subscription_activate)
+
+        expect_graphql_errors_to_be_empty
+        expect(mutation_response['errors']).to be_empty
+        expect(mutation_response['license']).to be_nil
+        expect(License.last.data).to eq(license_key)
+      end
+    end
+  end
+
   it 'persists license key' do
     expect(Gitlab::SubscriptionPortal::Client)
       .to receive(:execute_graphql_query)

@@ -20,30 +20,19 @@ module EE
       end
     end
 
-    override :diffs_tab_pane_data
-    def diffs_tab_pane_data(project, merge_request, params)
-      data = {
-        endpoint_codequality: (codequality_mr_diff_reports_project_merge_request_path(project, merge_request, 'json') if project.licensed_feature_available?(:inline_codequality) && merge_request.has_codequality_mr_diff_report?),
-        sast_report_available: merge_request.has_sast_reports?.to_s
-      }
-
-      data[:codequality_report_available] = merge_request.has_codequality_reports?.to_s if project.licensed_feature_available?(:inline_codequality)
-
-      super.merge(data)
-    end
-
-    override :mr_compare_form_data
-    def mr_compare_form_data(user, merge_request)
-      target_branch_finder_path = if can?(user, :read_target_branch_rule, merge_request.project)
-                                    project_target_branch_rules_path(merge_request.project)
-                                  end
-
-      super.merge({ target_branch_finder_path: target_branch_finder_path })
-    end
-
     override :review_bar_data
     def review_bar_data(merge_request, user)
       super.merge({ can_summarize: Ability.allowed?(user, :access_summarize_review, merge_request).to_s })
+    end
+
+    override :ai_overview_available?
+    def ai_overview_available?
+      ::Feature.enabled?(:mr_ai_overview, current_user, type: :wip)
+    end
+
+    override :ai_overview_enabled?
+    def ai_overview_enabled?
+      ai_overview_available? && cookies[:mr_ai_overview_enabled] == 'true'
     end
 
     override :identity_verification_alert_data
@@ -52,17 +41,6 @@ module EE
         identity_verification_required: show_iv_alert_for_mr?(merge_request).to_s,
         identity_verification_path: identity_verification_path
       }
-    end
-
-    override :sticky_header_data
-    def sticky_header_data(project, merge_request)
-      data = super
-
-      if project.licensed_feature_available?(:security_dashboard)
-        data[:tabs].insert(data[:tabs].size - 1, ['reports', _('Reports'), reports_project_merge_request_path(project, merge_request), 3])
-      end
-
-      data
     end
 
     override :project_merge_requests_list_data
@@ -80,11 +58,50 @@ module EE
       })
     end
 
+    override :merge_request_dashboard_search_data
+    def merge_request_dashboard_search_data
+      super.merge({
+        has_scoped_labels_feature: License.feature_available?(:scoped_labels).to_s
+      })
+    end
+
+    override :code_dropdown_data
+    def code_dropdown_data(merge_request)
+      return super unless ::License.feature_available?(:remote_development)
+
+      super.merge(
+        workspace_path: workspace_path_with_params(
+          project_path: merge_request.source_project.full_path,
+          ref: merge_request.source_branch
+        ),
+        workspace_event_label: "#{controller_name}:#{action_name}"
+      )
+    end
+
     def can_resolve_with_ai?(merge_request)
       merge_request.can_resolve_with_ai?(current_user)
     end
 
     private
+
+    override :merge_request_header_agent_presence
+    def merge_request_header_agent_presence(merge_request, header_data)
+      return super unless created_by_agent_session?(merge_request)
+
+      mount_data = { project_path: merge_request.project.full_path, iid: merge_request.iid }
+
+      header_data.merge(
+        author: tag.span(header_data[:author], class: 'js-mr-agent-author', data: mount_data),
+        created_at: safe_join([
+          header_data[:created_at],
+          tag.span(tag.span(class: 'js-mr-agent-session'), class: 'merge-request-agent-session gl-ml-2')
+        ], ' ')
+      )
+    end
+
+    def created_by_agent_session?(merge_request)
+      ::Ai::DuoWorkflows::WorkflowMergeRequest.created_for_merge_request(merge_request).exists?
+    end
 
     def show_iv_alert_for_mr?(merge_request)
       return false unless current_user

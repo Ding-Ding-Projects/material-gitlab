@@ -12,14 +12,17 @@ module Projects
         @project = project
       end
 
+      # @return [Array<[user_id, access_level]>] the highest access level per user
       def execute
-        return Member.none if no_members?
+        highest_access_level_per_user = {}
 
-        # rubocop: disable CodeReuse/ActiveRecord
-        Member.from(generate_from_statement(user_ids_and_access_levels_from_all_memberships))
-          .select([:user_id, 'MAX(access_level) AS access_level'])
-          .group(:user_id)
-        # rubocop: enable CodeReuse/ActiveRecord
+        user_ids_and_access_levels_from_all_memberships.each do |user_id, access_level|
+          current = highest_access_level_per_user[user_id]
+
+          highest_access_level_per_user[user_id] = access_level if current.nil? || current < access_level
+        end
+
+        highest_access_level_per_user.to_a
       end
 
       private
@@ -30,10 +33,6 @@ module Projects
         values_list = Arel::Nodes::ValuesList.new(user_ids_and_access_levels).to_sql
 
         "(#{values_list}) members (user_id, access_level)"
-      end
-
-      def no_members?
-        user_ids_and_access_levels_from_all_memberships.blank?
       end
 
       def all_possible_avenues_of_membership
@@ -52,12 +51,11 @@ module Projects
 
       # @return [Array<[user_id, access_level]>]
       def user_ids_and_access_levels_from_all_memberships
-        strong_memoize(:user_ids_and_access_levels_from_all_memberships) do
-          all_possible_avenues_of_membership.flat_map do |members|
-            apply_scopes(members).pluck(*USER_ID_AND_ACCESS_LEVEL) # rubocop: disable CodeReuse/ActiveRecord
-          end
+        all_possible_avenues_of_membership.flat_map do |members|
+          apply_scopes(members).pluck(*USER_ID_AND_ACCESS_LEVEL) # rubocop: disable CodeReuse/ActiveRecord
         end
       end
+      strong_memoize_attr :user_ids_and_access_levels_from_all_memberships
 
       def authorizable_project_members
         project.members.authorizable
@@ -96,7 +94,9 @@ module Projects
       end
 
       def include_membership_from_project_group_shares?
-        !project.namespace.share_with_group_lock && project.project_group_links.any?
+        # Like Gitlab::ProjectAuthorizations and Authz::UserProjectGrants, only an explicit false allows
+        # project shares; NULL counts as locked.
+        project.namespace.share_with_group_lock == false && project.project_group_links.any?
       end
 
       # methods for `select` options

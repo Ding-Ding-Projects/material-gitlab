@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: プロジェクトをGo言語パッケージとして使用する
 description: Goモジュールとインポートの呼び出し。
 ---
@@ -19,7 +19,7 @@ description: Goモジュールとインポートの呼び出し。
 
 {{< /history >}}
 
-前提要件: 
+前提条件: 
 
 - サブグループ内のプライベートプロジェクトをGoパッケージとして使用するには、[Goリクエストを認証する](#authenticate-go-requests-to-private-projects)必要があります。認証されていないGoリクエストがあると、`go get`が失敗します。サブグループにないプロジェクトのGoリクエストを認証する必要はありません。
 
@@ -36,7 +36,7 @@ description: Goモジュールとインポートの呼び出し。
 
 ## プライベートプロジェクトへのGoリクエストの認証 {#authenticate-go-requests-to-private-projects}
 
-前提要件: 
+前提条件: 
 
 - お使いのGitLabインスタンスは、HTTPSでアクセスできる必要があります。
 - `read_api`スコープを持つ[パーソナルアクセストークン](../profile/personal_access_tokens.md)が必要です。

@@ -56,7 +56,7 @@ RSpec.describe 'trial_registrations/new', feature_category: :acquisition do
         render
 
         expect(rendered).to have_content('no credit card required')
-        expect(rendered).not_to have_content('automate development tasks with AI agents')
+        expect(rendered).to have_no_content('automate development tasks with AI agents')
       end
     end
 
@@ -69,7 +69,7 @@ RSpec.describe 'trial_registrations/new', feature_category: :acquisition do
         render
 
         expect(rendered).to have_content('automate development tasks with AI agents')
-        expect(rendered).not_to have_content('no credit card required')
+        expect(rendered).to have_no_content('no credit card required')
       end
     end
   end
@@ -80,7 +80,7 @@ RSpec.describe 'trial_registrations/new', feature_category: :acquisition do
 
       expect(rendered).to have_css('[data-testid="registration-two-panel-layout"]')
       expect(rendered).to have_css('.registration-form-footer')
-      expect(rendered).not_to have_css('.gl-rounded-t-lg')
+      expect(rendered).to have_no_css('.gl-rounded-t-lg')
     end
   end
 
@@ -88,7 +88,7 @@ RSpec.describe 'trial_registrations/new', feature_category: :acquisition do
     it 'does not render social signin section' do
       render
 
-      expect(rendered).not_to have_css('form[action*="/users/auth/"]')
+      expect(rendered).to have_no_css('form[action*="/users/auth/"]')
     end
   end
 
@@ -125,9 +125,9 @@ RSpec.describe 'trial_registrations/new', feature_category: :acquisition do
   it { is_expected.to have_content(_('Company email')) }
   it { is_expected.to have_content(_('We recommend a work email address.')) }
 
-  it { is_expected.not_to have_content(_('Must be between 8-128 characters')) }
-  it { is_expected.not_to have_content(_('Cannot use common phrases (e.g. "password")')) }
-  it { is_expected.not_to have_content(_('Cannot include your name, username, or email')) }
+  it { is_expected.to have_no_content(_('Must be between 8-128 characters')) }
+  it { is_expected.to have_no_content(_('Cannot use common phrases (e.g. "password")')) }
+  it { is_expected.to have_no_content(_('Cannot include your name, username, or email')) }
 
   it 'renders the Vue submit button mount point' do
     render
@@ -150,7 +150,7 @@ RSpec.describe 'trial_registrations/new', feature_category: :acquisition do
       stub_saas_features(onboarding: true)
     end
 
-    it do
+    it 'submits the form to trial registrations with the glm params' do
       is_expected.to have_css('form[action="/-/trial_registrations?glm_content=_glm_content_&glm_source=_glm_source_"]')
     end
   end
@@ -165,12 +165,33 @@ RSpec.describe 'trial_registrations/new', feature_category: :acquisition do
     end
 
     before do
-      allow(view).to receive(:social_signin_enabled?).and_return(true)
-      allow(view).to receive(:popular_enabled_button_based_providers).and_return([:github, :google_oauth2])
+      allow(view).to receive_messages(
+        social_signin_enabled?: true,
+        popular_enabled_button_based_providers: [:github, :google_oauth2]
+      )
       stub_saas_features(onboarding: true) # for trials this view it isn't reachable in the false case
     end
 
     it { is_expected.to have_css("form[action='/users/auth/github?#{action_params}']") }
     it { is_expected.to have_css("form[action='/users/auth/google_oauth2?#{action_params}']") }
+
+    context 'when the GitHub button starts the iam_ provider' do
+      before do
+        stub_feature_flags(iam_federated_login: true)
+        allow(view).to receive(:popular_enabled_button_based_providers).and_return(['iam_github'])
+        allow_next_instance_of(ActionDispatch::Routing::RoutesProxy) do |routes|
+          allow(routes).to receive(:user_iam_github_omniauth_authorize_path) do |params = {}|
+            ['/users/auth/iam_github', params.presence&.to_query].compact.join('?')
+          end
+        end
+      end
+
+      it 'tracks the click under the canonical provider name' do
+        is_expected.to have_css(
+          "form[action='/users/auth/iam_github?#{action_params}'] " \
+            "[data-provider='github'][data-track-action='github_sso']"
+        )
+      end
+    end
   end
 end

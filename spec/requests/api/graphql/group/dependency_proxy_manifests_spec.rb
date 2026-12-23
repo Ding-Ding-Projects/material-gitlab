@@ -6,8 +6,8 @@ RSpec.describe 'getting dependency proxy manifests in a group', feature_category
   using RSpec::Parameterized::TableSyntax
   include GraphqlHelpers
 
-  let_it_be(:owner) { create(:user) }
   let_it_be_with_reload(:group) { create(:group) }
+  let_it_be(:owner) { create(:user, owner_of: group) }
   let_it_be(:manifest) { create(:dependency_proxy_manifest, group: group) }
   let_it_be(:manifest2) { create(:dependency_proxy_manifest, file_name: 'image2.json', group: group) }
   let_it_be(:manifests) { [manifest, manifest2].flatten }
@@ -44,14 +44,13 @@ RSpec.describe 'getting dependency proxy manifests in a group', feature_category
 
   before do
     stub_config(dependency_proxy: { enabled: true })
-    group.add_owner(owner)
   end
 
-  subject { post_graphql(query, current_user: user, variables: variables) }
+  subject(:result) { post_graphql(query, current_user: user, variables: variables) }
 
   it_behaves_like 'a working graphql query' do
     before do
-      subject
+      result
     end
   end
 
@@ -78,7 +77,7 @@ RSpec.describe 'getting dependency proxy manifests in a group', feature_category
       end
 
       it 'return the proper response' do
-        subject
+        result
 
         if access_granted
           expect(dependency_proxy_manifests_response.size).to eq(manifests.size)
@@ -89,7 +88,7 @@ RSpec.describe 'getting dependency proxy manifests in a group', feature_category
     end
   end
 
-  context 'limiting the number of manifests' do
+  context 'when limiting the number of manifests' do
     let(:limit) { 1 }
     let(:variables) do
       { path: group.full_path, n: limit }
@@ -106,14 +105,14 @@ RSpec.describe 'getting dependency proxy manifests in a group', feature_category
     end
 
     it 'only returns N manifests' do
-      subject
+      result
 
       expect(dependency_proxy_manifests_response.size).to eq(limit)
     end
   end
 
   it 'returns the total count of manifests' do
-    subject
+    result
 
     expect(dependency_proxy_image_count_response).to eq(manifests.size)
   end
@@ -141,30 +140,34 @@ RSpec.describe 'getting dependency proxy manifests in a group', feature_category
     end
   end
 
-  context 'when current organization differs from the group organization' do
-    let_it_be(:other_organization) { create(:organization) }
-    let_it_be(:other_group) { create(:group, :private, organization: other_organization) }
-
+  context 'with a fine-grained personal access token' do
     let(:query) do
-      graphql_query_for(
-        'group',
-        { 'fullPath' => other_group.full_path },
-        fields
-      )
+      graphql_query_for(:group, { full_path: group.full_path }, query_nodes(:dependencyProxyManifests, :fileName))
     end
 
-    before_all do
-      other_group.add_owner(owner)
+    let(:boundary_object) { group }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', [:read_group, :read_dependency_proxy]
+
+    it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_group do
+      let(:parent_data_path) { %i[group] }
+      let(:field_data_path) { %i[group dependencyProxyManifests] }
     end
 
-    before do
-      current_organization.mark_as_isolated!
-    end
+    context 'when the token can read the dependency proxy' do
+      let(:pat) do
+        create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(group),
+          permissions: %w[read_group read_dependency_proxy])
+      end
 
-    it 'does not return the group' do
-      subject
+      it 'returns the manifests', :aggregate_failures do
+        request
 
-      expect(graphql_data['group']).to be_nil
+        expect_graphql_errors_to_be_empty
+        expect(graphql_data_at(:group, :dependencyProxyManifests, :nodes, :fileName))
+          .to match_array(manifests.map(&:file_name))
+      end
     end
   end
 end

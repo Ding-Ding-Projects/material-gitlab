@@ -6,18 +6,8 @@ require_relative '../../helpers/contract_name_generator'
 require_relative '../../fixtures/artifact_registry/index'
 require_relative '../../resources/artifact_registry/repositories'
 
-# Consumer spec for the Artifact Registry management API.
-#
-# Models the Rails monolith (gitlab-rails) as the consumer and the
-# Artifact Registry service as the provider.
-#
-# pact-ruby generates the contract as <consumer>-<provider>.json by default.
-# An at_exit hook renames it to follow the GitLab convention:
-#   gitlab-rails-<service>-<resource>-<method>.json
-#
-# Contract is published to the gitlab-rails-consumer-contracts GCS bucket
-# under artifact-registry/<gitlab-version>/.
-# See doc/development/testing_guide/contract/ruby_consumer_tests.md for details.
+# The Rails monolith is the consumer and Artifact Registry is the provider.
+# See doc/development/testing_guide/contract/ruby_consumer_tests.md for publishing details.
 
 # Constants are namespaced to avoid global constant pollution when multiple
 # pact specs run in the same process.
@@ -33,14 +23,8 @@ Pact.configure do |config|
   config.pact_dir = ArtifactRegistryIndexSpec::CONTRACT_DIR
 end
 
-# pact-ruby has no DSL option to set a custom filename - it always writes
-# <consumer>-<provider>.json. Use at_exit to rename after pact-ruby's own
-# after(:suite) hook has finished writing the file.
-#
-# The contract file only exists if this spec's examples actually executed:
-# the file may also be loaded in runs where the examples are filtered out by
-# tags or nothing is executed at all (--dry-run), and then there is nothing
-# to rename.
+# pact-ruby cannot set a custom filename, so rename the contract after its after(:suite) hook.
+# Filtered and dry runs can load this file without generating a new contract.
 at_exit do
   this_file_examples_ran = !RSpec.configuration.dry_run? &&
     RSpec.world.example_groups.flat_map(&:descendants)
@@ -81,7 +65,7 @@ end
 RSpec.describe "#{ArtifactRegistryIndexSpec::METHOD} /api/v1/:slug/#{ArtifactRegistryIndexSpec::RESOURCE}",
   :pact, feature_category: :artifact_registry do
   subject(:response) do
-    ArtifactRegistry::Resources::Repositories.list(
+    ArtifactRegistry::ContractResources::Repositories.list(
       slug: 'my-namespace',
       base_url: artifact_registry_service.mock_service_base_url
     )
@@ -103,8 +87,8 @@ RSpec.describe "#{ArtifactRegistryIndexSpec::METHOD} /api/v1/:slug/#{ArtifactReg
     # rubocop:disable Gitlab/Json -- pact specs run outside Rails; Gitlab::Json is unavailable
     body = JSON.parse(response.body)
     # rubocop:enable Gitlab/Json
-    expect(body).to be_an(Array)
-    expect(body.first).to include(
+    expect(body['repositories']).to be_an(Array)
+    expect(body['repositories'].first).to include(
       'id', 'name', 'format', 'kind', 'visibility',
       'description', 'artifacts_count', 'downloads_count',
       'size_bytes', 'created_at'

@@ -3,22 +3,24 @@
 require 'resolv'
 
 class InstanceConfiguration
-  SSH_ALGORITHMS = %w[DSA ECDSA ED25519 RSA].freeze
-  SSH_ALGORITHMS_PATH = '/etc/ssh/'
-  CACHE_KEY = 'instance_configuration'
+  SSH_ALGORITHMS = %w[DSA ECDSA ED25519 MLDSA44_ED25519 RSA].freeze
+  CACHE_KEY = 'instance_configuration:v2'
   EXPIRATION_TIME = 24.hours
 
   def settings
-    @configuration ||= Rails.cache.fetch(CACHE_KEY, expires_in: EXPIRATION_TIME) do
-      configuration
-    end
+    @configuration ||= cached_configuration.merge(ssh_algorithms_hashes: ssh_algorithms_hashes)
   end
 
   private
 
+  def cached_configuration
+    Rails.cache.fetch(CACHE_KEY, expires_in: EXPIRATION_TIME) do
+      configuration
+    end
+  end
+
   def configuration
-    { ssh_algorithms_hashes: ssh_algorithms_hashes,
-      host: host,
+    { host: host,
       gitlab_pages: gitlab_pages,
       ci_cd_limits: ci_cd_limits,
       size_limits: size_limits,
@@ -31,8 +33,7 @@ class InstanceConfiguration
   end
 
   def ssh_algorithm_enabled?(algorithm)
-    algorithm_key_restriction = application_settings["#{algorithm.downcase}_key_restriction"]
-    algorithm_key_restriction.nil? || algorithm_key_restriction != ApplicationSetting::FORBIDDEN_KEY_VALUE
+    application_settings.key_restriction_for(algorithm.downcase) != ApplicationSetting::FORBIDDEN_KEY_VALUE
   end
 
   def host
@@ -59,12 +60,15 @@ class InstanceConfiguration
       max_pages_size: application_settings[:max_pages_size] > 0 ? application_settings[:max_pages_size].megabytes : nil,
       snippet_size_limit: application_settings[:snippet_size_limit]&.bytes,
       max_import_remote_file_size: application_settings[:max_import_remote_file_size] > 0 ? application_settings[:max_import_remote_file_size].megabytes : 0,
-      bulk_import_max_download_file_size: application_settings[:bulk_import_max_download_file_size] > 0 ? application_settings[:bulk_import_max_download_file_size].megabytes : 0
+      bulk_import_max_download_file_size: application_settings[:bulk_import_max_download_file_size] > 0 ? application_settings[:bulk_import_max_download_file_size].megabytes : 0,
+      max_import_record_size: application_settings.max_import_record_size > 0 ? application_settings.max_import_record_size.megabytes : 0
     }
   end
 
   def package_file_size_limits
-    Plan.all.to_h { |plan| [plan.name.capitalize, plan_file_size_limits(plan)] }
+    ::GitlabSubscriptions::SystemDefined::Plan.instance_plans.to_h do |plan|
+      [plan.name.capitalize, plan_file_size_limits(plan)]
+    end
   end
 
   def plan_file_size_limits(plan)
@@ -122,8 +126,15 @@ class InstanceConfiguration
       project_export: application_setting_limit_per_minute(:project_export_limit),
       project_export_download: application_setting_limit_per_minute(:project_download_export_limit),
       project_import: application_setting_limit_per_minute(:project_import_limit),
+      github_gists_import: application_setting_limit_per_minute(:github_gists_import_limit),
+      bitbucket_server_import: application_setting_limit_per_minute(:bitbucket_server_import_limit),
+      gitea_import: application_setting_limit_per_minute(:gitea_import_limit),
       group_export: application_setting_limit_per_minute(:group_export_limit),
       group_export_download: application_setting_limit_per_minute(:group_download_export_limit),
+      project_relations_export: application_setting_limit_per_minute(:project_relations_export_limit),
+      project_relations_export_download: application_setting_limit_per_minute(:project_relations_export_download_limit),
+      group_relations_export: application_setting_limit_per_minute(:group_relations_export_limit),
+      group_relations_export_download: application_setting_limit_per_minute(:group_relations_export_download_limit),
       group_import: application_setting_limit_per_minute(:group_import_limit),
       raw_blob: application_setting_limit_per_minute(:raw_blob_request_limit),
       search_rate_limit: application_setting_limit_per_minute(:search_rate_limit),
@@ -175,23 +186,33 @@ class InstanceConfiguration
   end
 
   def ci_cd_limits
-    Plan.all.to_h { |plan| [plan.name.capitalize, plan_ci_cd_limits(plan)] }
+    ::GitlabSubscriptions::SystemDefined::Plan.instance_plans.to_h do |plan|
+      [plan.name.capitalize, plan_ci_cd_limits(plan)]
+    end
   end
 
   def plan_ci_cd_limits(plan)
     plan.actual_limits.slice(
       :ci_pipeline_size,
+      :ci_pipeline_inputs_count,
+      :ci_pipeline_variables_count,
+      :ci_variable_value_size,
+      :ci_variable_file_value_size,
       :ci_active_jobs,
       :ci_project_subscriptions,
       :ci_pipeline_schedules,
       :ci_needs_size_limit,
+      :ci_job_variables_count,
+      :ci_project_variables_count,
+      :ci_group_variables_count,
+      :ci_pipeline_schedule_variables_count,
       :ci_registered_group_runners,
       :ci_registered_project_runners
     )
   end
 
   def ssh_algorithm_file(algorithm)
-    File.join(SSH_ALGORITHMS_PATH, "ssh_host_#{algorithm.downcase}_key.pub")
+    File.join(Gitlab.config.gitlab_shell.ssh_host_keys_dir.to_s, "ssh_host_#{algorithm.downcase}_key.pub")
   end
 
   def ssh_algorithm_hashes(algorithm)
@@ -208,6 +229,9 @@ class InstanceConfiguration
     return unless File.exist?(file)
 
     File.read(file)
+  rescue SystemCallError
+    Gitlab::AppLogger.warn(message: 'Unable to read SSH host key', file: file)
+    nil
   end
 
   def ssh_algorithm_md5(ssh_file_content)

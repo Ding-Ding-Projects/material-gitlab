@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Pipeline Security
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: AzureでOpenID Connectを設定して一時的な認証情報を取得する
 ---
 
@@ -22,7 +22,7 @@ title: AzureでOpenID Connectを設定して一時的な認証情報を取得す
 
 まず、GitLabとAzure間のアイデンティティフェデレーションのためにOpenID Connect（OIDC）を設定します。GitLabでのOIDCの使用に関する詳細は、[クラウドサービスへの接続](../_index.md)をお読みください。
 
-前提要件: 
+前提条件: 
 
 - `Owner`アクセスレベルを持つ既存のAzureサブスクリプションへのアクセス。
 - 少なくとも`Application Developer`アクセスレベルを持つ、対応するAzure Activeディレクトリテナントへのアクセス。

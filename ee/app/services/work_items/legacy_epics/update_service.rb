@@ -44,7 +44,11 @@ module WorkItems
         @perform_spam_check = perform_spam_check
       end
 
-      def execute(epic)
+      def execute_without_rate_limiting(epic)
+        execute(epic, without_rate_limiting: true)
+      end
+
+      def execute(epic, without_rate_limiting: false)
         # WorkItems::UpdateService will return an error if we try to assign the same parent twice
         params.delete(:parent_id) if params[:parent_id] == epic&.parent&.id
 
@@ -61,7 +65,9 @@ module WorkItems
           widget_params: widget_params
         )
 
-        transform_result(service.execute(epic.issue))
+        result = without_rate_limiting ? service.execute_without_rate_limiting(epic.issue) : service.execute(epic.issue)
+
+        transform_result(result)
       end
 
       private
@@ -80,10 +86,10 @@ module WorkItems
       end
 
       def can_perform_update?(epic)
-        return false unless current_user.can?(:update_epic, epic)
-        return false if params[:parent_id] && !current_user.can?(:update_epic, Epic.find(params[:parent_id]))
+        return false unless Ability.allowed?(current_user, :update_epic, epic)
+        return true unless params[:parent_id]
 
-        true
+        Ability.allowed?(current_user, :update_epic, Epic.find(params[:parent_id]))
       end
 
       attr_reader :group, :current_user, :params, :perform_spam_check

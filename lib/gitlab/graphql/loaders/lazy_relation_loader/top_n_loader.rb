@@ -61,7 +61,7 @@ module Gitlab
           end
 
           def parent_ids
-            parents.pluck(active_record.primary_key)
+            parents.pluck(active_record.primary_key).uniq
           end
 
           def original_includes

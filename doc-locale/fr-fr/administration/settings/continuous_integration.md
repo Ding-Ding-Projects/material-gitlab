@@ -1,32 +1,32 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 gitlab_dedicated: yes
 title: Paramètres CI/CD
 ---
 
 {{< details >}}
 
-- Niveau :  Free, Premium, Ultimate
-- Offre :  GitLab Self-Managed, GitLab Dedicated
+- Édition : Free, Premium, Ultimate
+- Offre : GitLab Self-Managed, GitLab Dedicated
 
 {{< /details >}}
 
 Configurez les paramètres CI/CD de votre instance GitLab dans la zone Admin.
 
-Prérequis :
+Prérequis :
 
 - Vous devez disposer d'un accès administrateur.
 
 Les paramètres suivants sont disponibles :
 
-- Variables :  Configurez les variables CI/CD disponibles pour tous les projets de votre instance.
-- Intégration et déploiement continus :  Configurez les paramètres pour Auto DevOps, les jobs, les artefacts, les runners d'instance et les fonctionnalités de pipeline.
-- Registre de paquets :  Configurez le transfert de paquets et les limites de taille de fichier.
-- Runners :  Configurez l'enregistrement des runners, la gestion des versions et les paramètres de jetons.
-- Permissions de jetons de job :  Contrôlez l'accès aux jetons de job entre les projets.
-- Journaux de jobs :  Configurez les paramètres de job log comme la journalisation incrémentale.
+- Variables : Configurez les variables CI/CD disponibles pour tous les projets de votre instance.
+- Intégration et déploiement continus : Configurez les paramètres pour Auto DevOps, les jobs, les artefacts, les runners d'instance et les fonctionnalités de pipeline.
+- Registre de paquets : Configurez le transfert de paquets et les limites de taille de fichier.
+- Runners : Configurez l'enregistrement des runners, la gestion des versions et les paramètres de jetons.
+- Permissions de jetons de job : Contrôlez l'accès aux jetons de job entre les projets.
+- Journaux de jobs : Configurez les paramètres de job log comme la journalisation incrémentale.
 - [Limites CI/CD](../cicd/limits.md).
 
 ## Accéder aux paramètres d'intégration et de déploiement continus {#access-continuous-integration-and-deployment-settings}
@@ -71,7 +71,7 @@ Pour ajouter des détails sur les runners d'instance :
 
 Pour afficher les détails rendus :
 
-1. Dans la barre supérieure, sélectionnez **Rechercher ou aller à** et trouvez votre projet ou groupe.
+1. Dans la barre supérieure, sélectionnez **Rechercher ou accéder à**, puis recherchez votre projet ou votre groupe.
 1. Dans la barre latérale gauche, sélectionnez **Paramètres** > **CI/CD**.
 1. Développez **Runners**.
 
@@ -81,7 +81,7 @@ Pour afficher les détails rendus :
 
 Partagez un runner de projet avec plusieurs projets.
 
-Prérequis :
+Prérequis :
 
 - Vous devez disposer d'un [runner de projet](../../ci/runners/runners_scope.md#project-runners) enregistré.
 
@@ -90,7 +90,7 @@ Pour partager un runner de projet avec plusieurs projets :
 1. Dans le coin supérieur droit, sélectionnez **Admin**.
 1. Dans la barre latérale gauche, sélectionnez **CI/CD** > **Runners**.
 1. Sélectionnez le runner que vous souhaitez modifier.
-1. Dans le coin supérieur droit, sélectionnez **Éditer** ({{< icon name="pencil" >}}).
+1. Dans le coin supérieur droit, sélectionnez **Modifier** ({{< icon name="pencil" >}}).
 1. Sous **Restrict projects for this runner**, recherchez un projet.
 1. À gauche du projet, sélectionnez **Activer**.
 1. Répétez ce processus pour chaque projet supplémentaire.
@@ -98,36 +98,6 @@ Pour partager un runner de projet avec plusieurs projets :
 ### Artefacts de job {#job-artifacts}
 
 Contrôlez la façon dont les [artefacts de job](../cicd/job_artifacts.md) sont stockés et gérés dans votre instance GitLab.
-
-#### Définir la taille maximale des artefacts {#set-maximum-artifacts-size}
-
-Définissez des limites de taille pour les artefacts de job afin de contrôler l'utilisation du stockage. Chaque fichier d'artefact dans un job a une taille maximale par défaut de 100 Mo.
-
-Les artefacts de job définis avec `artifacts:reports` peuvent avoir des [limites différentes](../cicd/limits.md#maximum-file-size-per-type-of-artifact). Lorsque des limites différentes s'appliquent, la valeur la plus petite est utilisée.
-
-> [!note]
-> Ce paramètre s'applique à la taille du fichier d'archive final, et non aux fichiers individuels d'un job.
-
-Vous pouvez configurer les limites de taille des artefacts pour :
-
-- Une instance :  Le paramètre de base qui s'applique à tous les projets et groupes.
-- Un groupe :  Remplace le paramètre d'instance pour tous les projets du groupe.
-- Un projet :  Remplace les paramètres d'instance et de groupe pour un projet spécifique.
-
-Pour les limites de GitLab.com, voir [Taille maximale des artefacts](../../user/gitlab_com/_index.md#cicd).
-
-Pour modifier la taille maximale des artefacts pour une instance :
-
-1. Saisissez une valeur dans la zone de texte **Taille maximale des artéfacts (Mo)**.
-1. Sélectionnez **Sauvegarder les modifications**.
-
-Pour modifier la taille maximale des artefacts pour un groupe ou un projet :
-
-1. Dans la barre supérieure, sélectionnez **Rechercher ou aller à** et trouvez votre projet ou groupe.
-1. Dans la barre latérale gauche, sélectionnez **Paramètres** > **CI/CD**.
-1. Développez **Pipelines généraux**.
-1. Modifiez la valeur de **Taille maximale des artéfacts** (en Mo).
-1. Sélectionnez **Sauvegarder les modifications**.
 
 #### Définir l'expiration par défaut des artefacts {#set-default-artifacts-expiration}
 
@@ -144,13 +114,16 @@ Pour définir la durée d'expiration par défaut des artefacts de job :
 
 #### Conserver les artefacts des derniers pipelines réussis {#keep-artifacts-from-latest-successful-pipelines}
 
-Conservez les artefacts du pipeline réussi le plus récent pour chaque référence Git (branche ou tag), quelle que soit leur durée d'expiration.
+Pour chaque référence Git (branche ou tag), GitLab conserve les artefacts des éléments suivants :
 
-Par défaut, ce paramètre est activé.
+- Le dernier pipeline pour la référence, même s'il a échoué ou est bloqué par un job manuel.
+- Le pipeline réussi le plus récent, s'il est différent du dernier pipeline.
+
+Par défaut, ces artefacts sont conservés quelle que soit leur date d'expiration.
 
 Ce paramètre a priorité sur les [paramètres du projet](../../ci/jobs/job_artifacts.md#keep-artifacts-from-most-recent-successful-jobs). S'il est désactivé pour une instance, il ne peut pas être activé pour des projets individuels.
 
-Lorsque cette fonctionnalité est désactivée, les artefacts conservés existants n'expirent pas immédiatement. Un nouveau pipeline réussi doit s'exécuter sur une branche avant que ses artefacts puissent expirer.
+Lorsque cette fonctionnalité est désactivée, les artefacts conservés existants n'expirent pas immédiatement. Un pipeline plus récent sur la branche doit se terminer ou être bloqué par un job manuel pour que ces artefacts puissent expirer.
 
 > [!note]
 > Tous les paramètres d'application ont un [intervalle d'expiration du cache personnalisable](../application_settings_cache.md), ce qui peut retarder l'effet des modifications de paramètres.
@@ -222,35 +195,6 @@ Pour protéger toutes les nouvelles variables CI/CD par défaut :
 1. Cochez la case **Protéger les variables CI/CD par défaut**.
 1. Sélectionnez **Sauvegarder les modifications**.
 
-#### Définir le nombre maximum d'inclusions {#set-maximum-includes}
-
-{{< history >}}
-
-- [Introduit](https://gitlab.com/gitlab-org/gitlab/-/issues/207270) dans GitLab 16.0.
-
-{{< /history >}}
-
-Limitez le nombre de fichiers YAML externes qu'un pipeline peut inclure à l'aide du [mot-clé `include`](../../ci/yaml/includes.md). Cette limite prévient les problèmes de performance lorsque les pipelines incluent trop de fichiers.
-
-Par défaut, un pipeline peut inclure jusqu'à 150 fichiers. Lorsqu'un pipeline dépasse cette limite, il échoue avec une erreur.
-
-Pour définir le nombre maximum de fichiers inclus par pipeline :
-
-1. Saisissez une valeur dans la zone de texte **Maximum d'inclusions**.
-1. Sélectionnez **Sauvegarder les modifications**.
-
-#### Limiter le taux de déclenchement des pipelines downstream {#limit-downstream-pipeline-trigger-rate}
-
-{{< history >}}
-
-- [Introduit](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/144077) dans GitLab 16.10.
-
-{{< /history >}}
-
-Limitez le nombre de [pipelines downstream](../../ci/pipelines/downstream_pipelines.md) pouvant être déclenchés par minute à partir d'une source unique.
-
-Le taux maximum de déclenchement des pipelines downstream limite le nombre de pipelines downstream pouvant être déclenchés par minute pour une combinaison donnée de projet, d'utilisateur et de commit. La valeur par défaut est `0`, ce qui signifie qu'il n'y a aucune restriction.
-
 #### Spécifier un fichier de configuration CI/CD par défaut {#specify-a-default-cicd-configuration-file}
 
 Définissez un chemin et un nom de fichier personnalisés à utiliser par défaut pour les fichiers de configuration CI/CD dans tous les nouveaux projets. Par défaut, GitLab utilise le fichier `.gitlab-ci.yml` dans le répertoire racine du projet.
@@ -263,17 +207,6 @@ Pour définir un chemin de fichier de configuration CI/CD par défaut personnali
 1. Sélectionnez **Sauvegarder les modifications**.
 
 Les projets individuels peuvent remplacer cette valeur par défaut d'instance en [spécifiant un fichier de configuration CI/CD personnalisé](../../ci/pipelines/settings.md#specify-a-custom-cicd-configuration-file).
-
-#### Afficher ou masquer la bannière de suggestion de pipeline {#display-or-hide-the-pipeline-suggestion-banner}
-
-Contrôlez si une bannière d'orientation doit être affichée dans les merge requests qui n'ont pas de pipelines. Cette bannière fournit une procédure pas à pas sur la façon d'ajouter un fichier `.gitlab-ci.yml`.
-
-![Une bannière affiche des conseils sur la façon de démarrer avec les pipelines GitLab.](img/suggest_pipeline_banner_v14_5.png)
-
-La bannière de suggestion de pipeline est affichée par défaut. Pour la masquer :
-
-1. Décochez la case **Activer la bannière de suggestion de pipeline**.
-1. Sélectionnez **Sauvegarder les modifications**.
 
 #### Afficher ou masquer la bannière de migration Jenkins {#display-or-hide-the-jenkins-migration-banner}
 
@@ -346,8 +279,8 @@ Pour configurer les limites de taille des fichiers de paquets :
 
 {{< details >}}
 
-- Niveau :  Premium, Ultimate
-- Offre :  GitLab Self-Managed
+- Édition : Premium, Ultimate
+- Offre : GitLab Self-Managed
 
 {{< /details >}}
 
@@ -393,12 +326,6 @@ Par défaut, GitLab récupère les données de version des runners. Pour arrête
 
 ### Contrôler l'enregistrement des runners {#control-runner-registration}
 
-{{< history >}}
-
-- Paramètre **Autoriser le jeton d'enregistrement du runner** [introduit](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/147559) dans GitLab 16.11.
-
-{{< /history >}}
-
 Contrôlez qui peut enregistrer des runners et si les jetons d'enregistrement sont autorisés.
 
 > [!warning]
@@ -421,7 +348,7 @@ Par défaut, les jetons d'enregistrement des runners ainsi que l'enregistrement 
 
 Contrôlez si les membres d'un groupe spécifique peuvent enregistrer des runners.
 
-Prérequis :
+Prérequis :
 
 - La case **Members of the group can create runners** doit être cochée dans les [paramètres d'enregistrement des runners](#control-runner-registration).
 
@@ -465,15 +392,59 @@ Pour appliquer les listes d'autorisation des jetons de job :
 1. Sous **Groupes et projets autorisés**, cochez la case **Enable and enforce job token allowlist for all projects**.
 1. Sélectionnez **Sauvegarder les modifications**.
 
+## Restriction JWT pour les chemins de projet récupérés {#jwt-restriction-for-reclaimed-project-paths}
+
+{{< history >}}
+
+- Restriction [introduite](https://gitlab.com/gitlab-org/gitlab/-/issues/600358) dans GitLab 19.1.
+- Paramètre d'application `block_jwt_for_reclaimed_paths` [introduit](https://gitlab.com/gitlab-org/gitlab/-/work_items/623356) dans GitLab 19.4.
+
+{{< /history >}}
+
+GitLab bloque la génération de jetons JWT et OIDC dans les pipelines CI/CD pour les projets renommés ou déplacés vers un chemin d'espace de nommage précédemment utilisé. Cette restriction prévient les attaques de contournement d'authentification par récupération d'espace de nommage.
+
+Les administrateurs peuvent désactiver cette restriction si des pipelines CI/CD sont bloqués dans des projets déplacés ou renommés, mais cela constitue un risque de sécurité.
+
+> [!warning]
+> La désactivation de cette restriction supprime un contrôle de sécurité qui prévient les attaques de contournement d'authentification par récupération d'espace de nommage. Ne désactivez ce paramètre que si vous comprenez et acceptez le risque lié aux menaces internes. La restriction est activée par défaut et doit rester activée sur la plupart des instances.
+
+Pour désactiver la restriction JWT sur les chemins récupérés :
+
+1. Dans le coin supérieur droit, sélectionnez **Admin**.
+1. Dans la barre latérale gauche, sélectionnez **Paramètres** > **CI/CD**.
+1. Développez **Intégration et déploiement continus**.
+1. Décochez la case **Bloquer la génération JWT dans les chemins de projet récupérés**.
+1. Sélectionnez **Sauvegarder les modifications**.
+
+Lorsqu'elle est activée, la génération de jetons échoue dans les jobs CI/CD avec cette erreur :
+
+- ``ID token issuance is disabled in CI because a project path in the `sub` claim was previously used by a different project.``
+
 ## Accéder aux paramètres des journaux de jobs {#access-job-log-settings}
 
-Contrôlez comment les job logs CI/CD sont stockés et traités.
+Contrôlez la façon dont les job logs CI/CD sont stockés, traités et mis à jour.
 
 Pour accéder à ces paramètres :
 
 1. Dans le coin supérieur droit, sélectionnez **Admin**.
 1. Dans la barre latérale gauche, sélectionnez **Paramètres** > **CI/CD**.
 1. Développez **Journal de jobs**.
+
+### Configurer la fréquence des mises à jour du job log {#configure-the-frequency-of-job-log-updates}
+
+{{< history >}}
+
+- [Introduit](https://gitlab.com/gitlab-org/gitlab/-/work_items/565373) dans GitLab 19.5.
+
+{{< /history >}}
+
+Configurez la fréquence à laquelle les mises à jour du job log sont envoyées pendant l'exécution d'un job. Des intervalles plus courts font apparaître les job logs plus rapidement, mais augmentent le nombre de requêtes de mise à jour de trace. L'intervalle utilisé lorsque le job log est ouvert doit être inférieur ou égal à l'intervalle utilisé lorsque le job log n'est pas ouvert.
+
+Pour configurer les intervalles de mise à jour du job log :
+
+1. Dans **Intervalle de mise à jour du job log**, saisissez une valeur.
+1. Dans **Intervalle de mise à jour du job log lorsqu'il est ouvert**, saisissez une valeur.
+1. Sélectionnez **Sauvegarder les modifications**.
 
 ### Configurer la journalisation incrémentale {#configure-incremental-logging}
 
@@ -488,7 +459,7 @@ Utilisez Redis pour la mise en cache temporaire des job logs et téléversez pro
 
 Pour plus d'informations, voir [journalisation incrémentale](../cicd/job_logs.md#incremental-logging).
 
-Prérequis :
+Prérequis :
 
 - Vous devez [configurer le stockage objet](../cicd/job_artifacts.md#using-object-storage) pour les artefacts, logs et builds CI/CD.
 
@@ -504,8 +475,8 @@ Pour activer la journalisation incrémentale pour tous les projets :
 
 {{< details >}}
 
-- Niveau :  Premium, Ultimate
-- Offre :  GitLab Self-Managed, GitLab Dedicated
+- Édition : Premium, Ultimate
+- Offre : GitLab Self-Managed, GitLab Dedicated
 
 {{< /details >}}
 
@@ -530,14 +501,14 @@ Par défaut, tout projet peut publier des composants dans le catalogue CI/CD. Vo
 Lorsque la liste d'autorisation est :
 
 - Vide (par défaut) :  Tous les projets peuvent publier dans le catalogue.
-- Remplie avec un certain nombre de projets :  Seuls les projets correspondant à une entrée dans la liste d'autorisation peuvent publier.
+- Remplie avec un certain nombre de projets : Seuls les projets correspondant à une entrée dans la liste d'autorisation peuvent publier.
 
 Vous pouvez définir des entrées dans la liste d'autorisation avec :
 
 - Des chemins de projet exacts, par exemple `my-group/my-project`.
 - Des expressions régulières : par exemple :
   - `my-group/.*` : tous les projets du groupe.
-  - `my-group/security-.*` :  Projets commençant par `security-`.
+  - `my-group/security-.*` : Projets commençant par `security-`.
 
 Pour configurer la liste d'autorisation de publication dans le catalogue CI/CD :
 
@@ -553,16 +524,15 @@ Les projets ne figurant pas dans la liste d'autorisation reçoivent une erreur `
 
 {{< details >}}
 
-- Niveau :  Ultimate
-- Offre :  GitLab Self-Managed
+- Édition : Ultimate
+- Offre : GitLab Self-Managed
 
 {{< /details >}}
 
 {{< history >}}
 
-- [Obsolète](https://gitlab.com/gitlab-org/gitlab/-/issues/389467) dans GitLab 15.9.
 - [Supprimé](https://gitlab.com/gitlab-org/gitlab/-/issues/389467) dans GitLab 17.0.
-- [Réintroduit](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/165111) dans GitLab 17.4 [avec un flag](../feature_flags/_index.md) nommé `required_pipelines`. Désactivé par défaut.
+- [Réintroduit](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/165111) dans GitLab 17.4 [avec un feature flag](../feature_flags/_index.md) nommé `required_pipelines`. Fonctionnalité désactivée par défaut.
 
 {{< /history >}}
 

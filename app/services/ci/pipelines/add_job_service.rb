@@ -43,7 +43,6 @@ module Ci
         job.pipeline = pipeline
         job.project = pipeline.project
         job.ref = pipeline.ref
-        job.partition_id = pipeline.partition_id
       end
     end
   end

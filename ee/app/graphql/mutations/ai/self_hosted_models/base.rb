@@ -33,15 +33,14 @@ module Mutations
             required: false,
             description: 'Identifier for 3rd party model provider.'
 
+          argument :iam_role, GraphQL::Types::String,
+            required: false,
+            description: 'IAM role ARN that the AI Gateway assumes through STS AssumeRole ' \
+              'when calling Amazon Bedrock. Only used by the Amazon Bedrock provider.'
+
           argument :provider, ::Types::Ai::SelfHostedModels::ProviderEnum,
             required: true,
             description: 'Provider for the self-hosted model.'
-        end
-
-        private
-
-        def check_feature_access!
-          raise_resource_not_available_error! unless Ability.allowed?(current_user, :manage_self_hosted_models_settings)
         end
       end
       # rubocop: enable GraphQL/GraphqlName

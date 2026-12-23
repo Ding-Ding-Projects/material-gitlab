@@ -6,9 +6,12 @@ module API
 
     BRANCH_ENDPOINT_REQUIREMENTS = ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS.merge(name: ::API::NO_SLASH_URL_PART_REGEX)
 
-    before { authorize_admin_group }
+    before do
+      authorize_admin_group
+      not_found! unless user_group.root? && user_group.licensed_feature_available?(:group_protected_branches)
+    end
 
-    feature_category :source_code_management
+    feature_category :repository_services
 
     helpers Helpers::ProtectedBranchesHelpers
 
@@ -23,7 +26,7 @@ module API
     end
 
     params do
-      requires :id, type: String, desc: 'The ID or URL-encoded path of a group'
+      requires :id, type: String, desc: 'ID or URL-encoded path of the group.'
     end
     resource :groups do
       desc 'List all protected branches' do
@@ -39,8 +42,10 @@ module API
       end
       params do
         use :pagination
-        optional :search, type: String, desc: 'Search for a protected branch by name', documentation: { example: 'mai' }
+        optional :search, type: String, desc: 'Name or part of the name of protected branches to search ' \
+                                          'for.', documentation: { example: 'mai' }
       end
+      route_setting :tier, :premium
       route_setting :authorization, permissions: :read_protected_branch, boundary_type: :group
       get ':id/protected_branches' do
         protected_branches =
@@ -64,8 +69,9 @@ module API
         tags ['protected_branches']
       end
       params do
-        requires :name, type: String, desc: 'The name of the branch or wildcard', documentation: { example: 'main' }
+        requires :name, type: String, desc: 'Name of the branch or wildcard.', documentation: { example: 'main' }
       end
+      route_setting :tier, :premium
       route_setting :authorization, permissions: :read_protected_branch, boundary_type: :group
       get ':id/protected_branches/:name', requirements: BRANCH_ENDPOINT_REQUIREMENTS do
         not_found!("ProtectedBranch") unless protected_branch
@@ -86,21 +92,24 @@ module API
         tags ['protected_branches']
       end
       params do
-        requires :name, type: String, desc: 'The name of the protected branch', documentation: { example: 'main' }
+        requires :name, type: String, desc: 'Name of the branch or wildcard.', documentation: { example: 'main' }
         # rubocop:disable API/AccessLevelStringType -- Introduced before the cop
         optional :push_access_level, type: Integer,
           values: ProtectedBranch::PushAccessLevel.allowed_access_levels,
-          desc: 'Access levels allowed to push (defaults: `40`, maintainer access level)'
+          desc: 'Access level allowed to push. Defaults to `40` (Maintainer role). Does not support custom roles. ' \
+            'Use `allowed_to_push` with `member_role_id` instead.'
         optional :merge_access_level, type: Integer,
           values: ProtectedBranch::MergeAccessLevel.allowed_access_levels,
-          desc: 'Access levels allowed to merge (defaults: `40`, maintainer access level)'
+          desc: 'Access level allowed to merge. Defaults to `40` (Maintainer role). Does not support custom roles. ' \
+            'Use `allowed_to_merge` with `member_role_id` instead.'
         # rubocop:enable API/AccessLevelStringType
         optional :allow_force_push, type: Boolean,
           default: false,
-          desc: 'Allow force push for all users with push access.'
+          desc: 'If `true`, members who can push to this branch can also force push.'
 
         use :optional_params_ee
       end
+      route_setting :tier, :premium
       route_setting :authorization, permissions: :create_protected_branch, boundary_type: :group
       post ':id/protected_branches' do
         conflict!("Protected branch '#{params[:name]}' already exists") if protected_branch
@@ -116,7 +125,14 @@ module API
       end
 
       desc 'Update a protected branch' do
-        detail 'Updates a protected branch for a specified group.'
+        detail 'Updates a protected branch for a specified group. ' \
+          'Each element of `allowed_to_push`, `allowed_to_merge`, and `allowed_to_unprotect` takes the form ' \
+          '`{access_level: integer}` or `{member_role_id: integer}`. Each access level must be a valid access level. ' \
+          'On GitLab.com, the custom role referenced by `member_role_id` must belong to the same top-level group ' \
+          'as the protected branch. On GitLab Self-Managed and GitLab Dedicated, the custom role must be ' \
+          'instance-wide or belong to the same top-level group. You cannot use a custom admin role. ' \
+          'To update an access level, include its `id` in the hash. ' \
+          'To delete an access level, include its `id` and set `_destroy` to `true`.'
         success code: 200, model: Entities::GroupProtectedBranch
         failure [
           { code: 422, message: 'Push access levels access level has already been taken' },
@@ -127,12 +143,13 @@ module API
         tags ['protected_branches']
       end
       params do
-        requires :name, type: String, desc: 'The name of the branch', documentation: { example: 'main' }
+        requires :name, type: String, desc: 'Name of the branch or wildcard.', documentation: { example: 'main' }
         optional :allow_force_push, type: Boolean,
-          desc: 'Allow force push for all users with push access.'
+          desc: 'If `true`, members who can push to this branch can also force push.'
 
         use :optional_params_ee
       end
+      route_setting :tier, :premium
       route_setting :authorization, permissions: :update_protected_branch, boundary_type: :group
       patch ':id/protected_branches/:name', requirements: BRANCH_ENDPOINT_REQUIREMENTS do
         not_found!("ProtectedBranch") unless protected_branch
@@ -159,8 +176,9 @@ module API
         tags ['protected_branches']
       end
       params do
-        requires :name, type: String, desc: 'The name of the protected branch', documentation: { example: 'main' }
+        requires :name, type: String, desc: 'Name of the branch or wildcard.', documentation: { example: 'main' }
       end
+      route_setting :tier, :premium
       route_setting :authorization, permissions: :delete_protected_branch, boundary_type: :group
       delete ':id/protected_branches/:name', requirements: BRANCH_ENDPOINT_REQUIREMENTS, urgency: :low do
         not_found!("ProtectedBranch") unless protected_branch

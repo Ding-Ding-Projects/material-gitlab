@@ -91,32 +91,36 @@ describe('Persisted Search', () => {
     ]);
   });
 
-  it('re-emits update event when url-sync emits popstate event', () => {
-    mountComponent();
+  describe('when url-sync emits popstate event', () => {
+    beforeEach(() => {
+      mountComponent();
 
-    extractFilterAndSorting.mockReturnValue({
-      filters: [],
-      sorting: {},
-    });
-    extractPageInfo.mockReturnValue({
-      after: null,
-      before: '456',
-    });
-
-    findUrlSync().vm.$emit('popstate');
-
-    // there is always a first call on mounted that emits up default values
-    expect(wrapper.emitted('update')[1]).toEqual([
-      {
+      extractFilterAndSorting.mockReturnValue({
         filters: [],
-        sort: 'TEST_DESC',
-        sorting: defaultQueryParamsMock.sorting,
-        pageInfo: {
-          before: '456',
-          after: null,
+        sorting: {},
+      });
+      extractPageInfo.mockReturnValue({
+        after: null,
+        before: '456',
+      });
+
+      findUrlSync().vm.$emit('popstate');
+    });
+
+    it('re-emits update event', () => {
+      // there is always a first call on mounted that emits up default values
+      expect(wrapper.emitted('update')[1]).toEqual([
+        {
+          filters: [],
+          sort: 'TEST_DESC',
+          sorting: defaultQueryParamsMock.sorting,
+          pageInfo: {
+            before: '456',
+            after: null,
+          },
         },
-      },
-    ]);
+      ]);
+    });
   });
 
   it('on sorting-changed emits update event and update internal sort', async () => {
@@ -203,16 +207,24 @@ describe('Persisted Search', () => {
   });
 
   describe('with useRouter prop', () => {
-    it('passes useRouter prop to UrlSync', () => {
-      mountComponent({ ...defaultProps, useRouter: true });
+    describe('when useRouter prop is true', () => {
+      beforeEach(() => {
+        mountComponent({ ...defaultProps, useRouter: true });
+      });
 
-      expect(findUrlSync().props('useRouter')).toBe(true);
+      it('passes useRouter prop to UrlSync', () => {
+        expect(findUrlSync().props('useRouter')).toBe(true);
+      });
     });
 
-    it('does not pass useRouter to UrlSync when not set', () => {
-      mountComponent();
+    describe('when useRouter prop is not set', () => {
+      beforeEach(() => {
+        mountComponent();
+      });
 
-      expect(findUrlSync().props('useRouter')).toBe(false);
+      it('does not pass useRouter to UrlSync', () => {
+        expect(findUrlSync().props('useRouter')).toBe(false);
+      });
     });
   });
 });

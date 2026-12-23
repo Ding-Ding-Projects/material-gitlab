@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
-RSpec.describe Gitlab::Llm::Chain::StreamedResponseModifier, feature_category: :shared do
+RSpec.describe Gitlab::Llm::Chain::StreamedResponseModifier, feature_category: :chat_engine do
   let(:chunk_id) { { chunk_id: 1 } }
   let(:content) { "content" }
 

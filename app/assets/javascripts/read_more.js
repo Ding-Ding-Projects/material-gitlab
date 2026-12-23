@@ -58,11 +58,11 @@ export default function initReadMore(triggerSelector = '.js-read-more-trigger') 
       }
 
       if (readMoreHeight > readMoreContent.clientHeight) {
-        readMoreContent.classList.remove('read-more-content--has-scrim');
         triggerEl.remove();
         return;
       }
 
+      readMoreContent.classList.add('is-truncated');
       triggerEl.classList.remove('gl-hidden');
     }
 

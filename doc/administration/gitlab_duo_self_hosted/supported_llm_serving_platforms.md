@@ -1,7 +1,7 @@
 ---
 stage: AI Platform
 group: AI Model Services
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Supported LLM Serving Platforms.
 title: Configure LLM platforms
 ---
@@ -9,23 +9,27 @@ title: Configure LLM platforms
 {{< details >}}
 
 - Tier: Premium, Ultimate
-- Offering: GitLab Self-Managed, GitLab Dedicated for Government
+- Add-on: GitLab Duo Enterprise
+- Offering: GitLab Self-Managed, GitLab Dedicated, GitLab Dedicated for Government
 
 {{< /details >}}
 
 {{< history >}}
 
 - [Introduced](https://gitlab.com/groups/gitlab-org/-/work_items/12972) in GitLab 17.1 [with a feature flag](../feature_flags/_index.md) named `ai_custom_model`. Disabled by default.
-- [Enabled on GitLab Self-Managed](https://gitlab.com/groups/gitlab-org/-/work_items/15176) in GitLab 17.6.
-- Changed to require GitLab Duo add-on in GitLab 17.6 and later.
-- Feature flag `ai_custom_model` removed in GitLab 17.8.
-- Generally available in GitLab 17.9.
-- Changed to include Premium in GitLab 18.0.
-- [Enabled on GitLab Dedicated for Government](https://gitlab.com/gitlab-org/gitlab/-/issues/569874) in GitLab 18.5.
+- [Enabled on GitLab Self-Managed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/168171) in GitLab 17.5.
+- [Changed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/171692) to require GitLab Duo Enterprise add-on in GitLab 17.6.
+- Feature flag `ai_custom_model` [removed](https://gitlab.com/gitlab-org/gitlab/-/work_items/498194) in GitLab 17.8.
+- [Generally available](https://gitlab.com/groups/gitlab-org/-/work_items/15176) in GitLab 17.9.
+- [Changed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/188263) to include GitLab Premium in GitLab 18.0.
 
 {{< /history >}}
 
-The AI Gateway supports multiple LLM providers through [LiteLLM](https://docs.litellm.ai/docs/providers). Each platform has unique features and benefits that can cater to different needs. The following documentation summarises the providers we have validated and tested. If the platform you want to use is not in this documentation, provide feedback in the [platform request issue (issue 526144)](https://gitlab.com/gitlab-org/gitlab/-/issues/526144).
+The AI Gateway supports multiple LLM providers through [LiteLLM](https://docs.litellm.ai/docs/providers).
+GitLab has validated and tested the following platforms.
+
+If the platform you want to use is not listed,
+share your feedback in [issue 526144](https://gitlab.com/gitlab-org/gitlab/-/work_items/526144).
 
 ## Use multiple models and platforms
 
@@ -41,7 +45,7 @@ This setup gives you flexibility to choose the best model and platform for each 
 
 [vLLM](https://docs.vllm.ai/en/latest/index.html) is a high-performance inference server optimized for serving LLMs with memory efficiency. It supports model parallelism and integrates easily with existing workflows.
 
-To install vLLM, see the [vLLM Installation Guide](https://docs.vllm.ai/en/latest/getting_started/installation.html). You should install [version v0.18.1](https://github.com/vllm-project/vllm/releases/tag/v0.18.1) or later.
+To install vLLM, see the [vLLM Installation Guide](https://docs.vllm.ai/en/latest/getting_started/installation/). You should install [version v0.18.1](https://github.com/vllm-project/vllm/releases/tag/v0.18.1) or later.
 
 For a prescriptive setup guide for serving GPT OSS 120B with vLLM, see [Serve GPT OSS 120B with vLLM](vllm_gpt_oss_120b.md).
 
@@ -88,8 +92,8 @@ In this example, if the model's `id` is `Mixtral-8x22B-Instruct-v0.1`, you would
 
 For more information, see the following documentation:
 
-- vLLM supported models, see the [vLLM Supported Models documentation](https://docs.vllm.ai/en/latest/models/supported_models.html).
-- Available options when using vLLM to run a model, see the [vLLM documentation on engine arguments](https://docs.vllm.ai/en/stable/configuration/engine_args.html).
+- vLLM supported models, see the [vLLM Supported Models documentation](https://docs.vllm.ai/en/latest/models/supported_models/).
+- Available options when using vLLM to run a model, see the [vLLM documentation on engine arguments](https://docs.vllm.ai/en/stable/configuration/engine_args/).
 
 #### Mistral-7B-Instruct-v0.2
 
@@ -161,7 +165,7 @@ GitLab has validated and tested the following providers. The AI Gateway supports
 - [AWS Bedrock](https://docs.aws.amazon.com/bedrock/latest/userguide/models-supported.html)
 - [Amazon Bedrock Mantle](#configure-amazon-bedrock-mantle)
 - [Gemini Enterprise Agent Platform](https://cloud.google.com/products/gemini-enterprise-agent-platform)
-- [Azure OpenAI](https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure?tabs=global-standard&pivots=azure-openai)
+- [Azure OpenAI](#configure-azure-openai)
 - [Anthropic](https://platform.claude.com/docs/en/about-claude/models/overview)
 - [OpenAI](https://developers.openai.com/api/docs/models)
 
@@ -223,7 +227,7 @@ To use IRSA to authenticate Amazon EKS:
 
    > [!note]
    > Some models might use different ARN formats. For example, newer models might
-   > require inference profile ARNs in addition to foundation model ARNs. To check the
+   > require inference profile ARNs in addition to foundation model ARNs. To check
    > the ARN format for your specific model, see the [Amazon Bedrock model IDs](https://docs.aws.amazon.com/bedrock/latest/userguide/models-supported.html).
 
 1. Create an IAM role with a trust policy for your Amazon EKS service account to use. Replace the following values:
@@ -332,6 +336,118 @@ For Kubernetes clusters other than Amazon EKS, you can use Kubernetes secrets to
        value: us-east-1
    ```
 
+#### Assume an IAM role with AWS Bedrock
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/259000) in GitLab 19.5.
+
+{{< /history >}}
+
+By default, the AI Gateway calls Bedrock with the credentials it already has
+(for example, the IRSA role or environment variables).
+To call Bedrock with a different role (for example, a role in another AWS account),
+provide an IAM role for each self-hosted model.
+The AI Gateway uses its own credentials to assume that role through the
+AWS Security Token Service (STS) [`AssumeRole`](https://docs.aws.amazon.com/STS/latest/APIReference/API_AssumeRole.html) action.
+The AI Gateway then uses the temporary credentials to call Bedrock.
+
+Prerequisites:
+
+- Administrator access.
+- [The AI Gateway authenticated with AWS](#configure-authentication-with-aws-bedrock).
+  The AWS identity the AI Gateway runs as can call `sts:AssumeRole` on the role.
+
+To assume an IAM role when you call Bedrock:
+
+1. In the target AWS account, create an IAM role with the following
+   trust relationship policy. Replace:
+
+   - `AI_GATEWAY_PRINCIPAL_ARN` with the ARN of the AWS identity the AI Gateway runs as
+     (for example, the `arn:aws:iam::AI_GATEWAY_ACCOUNT_ID:role/eks-ai-gateway-bedrock` IRSA role).
+   - `GITLAB_INSTANCE_ID` with the ID of your GitLab instance as it appears
+     in the **IAM role to assume** text box.
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       {
+         "Effect": "Allow",
+         "Principal": {
+           "AWS": "AI_GATEWAY_PRINCIPAL_ARN"
+         },
+         "Action": "sts:AssumeRole",
+         "Condition": {
+           "StringEquals": {
+             "sts:ExternalId": "GITLAB_INSTANCE_ID"
+           }
+         }
+       }
+     ]
+   }
+   ```
+
+   The AI Gateway sends the instance ID as the STS external ID when it assumes the role.
+   The condition prevents another AI Gateway customer who knows the role ARN from using
+   the AI Gateway's identity to assume your role (the confused deputy problem).
+   The instance ID is not a secret.
+
+1. To invoke Bedrock models, attach a permission policy to the role.
+   You can scope `Resource` to specific models:
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       {
+         "Effect": "Allow",
+         "Action": [
+           "bedrock:InvokeModel",
+           "bedrock:InvokeModelWithResponseStream"
+         ],
+         "Resource": "arn:aws:bedrock:*::foundation-model/*"
+       }
+     ]
+   }
+   ```
+
+1. If the AI Gateway runs in a different account than the role, also allow the AI Gateway
+   identity to call `sts:AssumeRole` on the role with an identity-based policy:
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       {
+         "Effect": "Allow",
+         "Action": "sts:AssumeRole",
+         "Resource": "arn:aws:iam::ROLE_ACCOUNT_ID:role/YOUR_ROLE_NAME"
+       }
+     ]
+   }
+   ```
+
+1. In the upper-right corner, select **Admin**.
+1. In the left sidebar, select **GitLab Duo**.
+1. Select **Configure models for GitLab Duo**.
+1. For the **Amazon Bedrock** platform, add or edit a self-hosted model.
+1. Optional. In the **IAM role to assume** text box, enter the ARN of the role
+   (for example, `arn:aws:iam::123456789012:role/YOUR_ROLE_NAME`).
+   When you leave it empty, the AI Gateway uses its own credentials.
+1. Optional. Select **Test connection**.
+1. Select **Add self-hosted model**.
+
+An IAM role and an API key (bearer token) are mutually exclusive.
+GitLab does not accept an IAM role for a model that has an API key,
+and the AI Gateway rejects a request that contains both.
+
+> [!note]
+> To send the STS external ID, the AI Gateway version must include
+> [support for `AssumeRole` for Amazon Bedrock models](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/7210).
+> With an earlier AI Gateway version, the AI Gateway does not send the STS external ID,
+> and role assumption fails if the trust policy requires `sts:ExternalId`.
+
 #### AWS Bedrock API keys
 
 To use AWS Bedrock API keys as an alternative to IAM credentials:
@@ -434,26 +550,81 @@ For more information, see [Amazon Bedrock Guardrails](https://docs.aws.amazon.co
 {{< history >}}
 
 - [Introduced](https://gitlab.com/groups/gitlab-org/-/work_items/22787) as a [beta](../../policy/development_stages_support.md#beta) in GitLab 19.3.
+- GPT-5 and later models [added](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/6956) as supported models on September 16, 2026.
 
 {{< /history >}}
 
-[Amazon Bedrock Mantle](https://docs.aws.amazon.com/bedrock/latest/userguide/bedrock-mantle.html) is an
+[Amazon Bedrock Mantle](https://docs.aws.amazon.com/bedrock/latest/userguide/inference-responses-api.html) is an
 OpenAI API-compatible inference service from AWS.
 Configure Amazon Bedrock Mantle with the API platform like other OpenAI-compatible endpoints.
 
-Only GPT OSS 120B is validated and supported on Amazon Bedrock Mantle.
+The following models are validated and supported on Amazon Bedrock Mantle:
+
+| Model | Model identifier |
+|-------|------------------|
+| GPT-5.4 | `bedrock_mantle/openai.gpt-5.4` |
+| GPT-5.5 | `bedrock_mantle/openai.gpt-5.5` |
+| GPT-5.6 Luna | `bedrock_mantle/openai.gpt-5.6-luna` |
+| GPT-5.6 Sol | `bedrock_mantle/openai.gpt-5.6-sol` |
+| GPT-5.6 Terra | `bedrock_mantle/openai.gpt-5.6-terra` |
+| GPT-6 Astra | `bedrock_mantle/openai.gpt-6-astra` |
+| GPT-6 Luna | `bedrock_mantle/openai.gpt-6-luna` |
+| GPT-6 Sol | `bedrock_mantle/openai.gpt-6-sol` |
+| GPT-6.1 Sol | `bedrock_mantle/openai.gpt-6.1-sol` |
+| GPT OSS 120B | `bedrock_mantle/openai.gpt-oss-120b` |
+
+The AI Gateway sends requests for GPT-5 and later models to the Responses API of Amazon Bedrock Mantle.
+Use the same `bedrock_mantle/` prefix for all models.
+
+Anthropic models are not supported on Amazon Bedrock Mantle.
+Amazon Bedrock Mantle serves these models through the Anthropic Messages API only,
+and the AI Gateway does not use that API for this platform.
+To use Anthropic models on AWS, [add an Amazon Bedrock model](configure_duo_features.md#add-an-amazon-bedrock-model) instead.
 
 To configure an Amazon Bedrock Mantle model,
 [add a self-hosted model](configure_duo_features.md#add-a-self-hosted-model) with the following values:
 
 - For **Model family**, select the family that matches the model.
-  For GPT OSS 120B, select **GPT**.
+  For OpenAI models, select **GPT**.
 - For **Endpoint**, enter the regional endpoint in the form `https://bedrock-mantle.<region>.api.aws/v1`
   (for example, `https://bedrock-mantle.us-east-1.api.aws/v1`).
 - For **Model identifier**, use the `bedrock_mantle/` prefix
   (for example, `bedrock_mantle/openai.gpt-oss-120b`).
 - For **API key**, enter an Amazon Bedrock Mantle API key.
   For more information, see [AWS Bedrock API keys](#aws-bedrock-api-keys).
+
+### Configure Azure OpenAI
+
+[Azure OpenAI](https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure?tabs=global-standard&pivots=azure-openai)
+serves models through the Chat Completions API and the
+[Responses API](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/responses).
+Most models support the Chat Completions API.
+Some newer models are available only through the Responses API.
+
+To configure an Azure OpenAI model,
+[add a self-hosted model](configure_duo_features.md#add-a-self-hosted-model) with the following values:
+
+- For **Model family**, select the family that matches the model.
+  For GPT-5, select **GPT**.
+- For **Endpoint**, enter the endpoint of your Azure OpenAI resource in the
+  `https://<resource-name>.openai.azure.com` format. Do not add a path or an API version.
+- For **Model identifier**, use the `azure/` prefix followed by the name of your deployment
+  (for example, `azure/gpt-4o`). This identifier sends requests to the Chat Completions API.
+  To send requests to the Responses API instead,
+  see [use the Responses API](#use-the-responses-api).
+- For **API key**, enter an API key for your Azure OpenAI resource.
+
+#### Use the Responses API
+
+For a deployment that is available only through the Responses API,
+use the `azure/responses/` prefix.
+For **Model identifier**, enter the prefix followed by the name of your deployment
+(for example, `azure/responses/gpt-5`).
+
+The AI Gateway sends requests to the `/openai/responses` path of your resource.
+The AI Gateway converts each request to the Responses API format and converts the response back.
+The conversion supports streamed responses and tool calls.
+You do not need a proxy to translate between the two APIs.
 
 ### Configure authentication with Gemini Enterprise Agent Platform
 

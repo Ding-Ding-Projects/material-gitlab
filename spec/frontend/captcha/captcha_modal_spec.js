@@ -212,11 +212,15 @@ describe('Captcha Modal', () => {
       createComponent({ props: { showModal: false, needsCaptchaResponse: true } });
     });
 
-    it('calls reset when resetSession is true', async () => {
-      await waitForPromises();
-      await wrapper.setProps({ resetSession: true });
+    describe('when resetSession is true', () => {
+      beforeEach(async () => {
+        await waitForPromises();
+        await wrapper.setProps({ resetSession: true });
+      });
 
-      expect(grecaptcha.reset).toHaveBeenCalled();
+      it('calls reset', () => {
+        expect(grecaptcha.reset).toHaveBeenCalled();
+      });
     });
   });
 });

@@ -14,11 +14,12 @@ module Ai
       LOCK_RETRIES = 10
 
       idempotent!
+      deduplicate :until_executing
       pause_control :active_context
       worker_resource_boundary :cpu
       urgency :low
       data_consistency :sticky
-      feature_category :global_search
+      feature_category :semantic_code_search
       defer_on_database_health_signal :gitlab_main, [:ai_active_context_tasks], 10.minutes
 
       def perform

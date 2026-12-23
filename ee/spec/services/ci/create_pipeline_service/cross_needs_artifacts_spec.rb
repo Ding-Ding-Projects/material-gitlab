@@ -83,7 +83,7 @@ RSpec.describe Ci::CreatePipelineService, feature_category: :job_artifacts do
       deploy_stage = create(:ci_stage, name: 'deploy', pipeline: other_pipeline, position: 3)
       create(:ci_build, :success,
         pipeline: other_pipeline, ref: other_pipeline.ref,
-        name: 'dependency', stage_idx: deploy_stage.position, stage: deploy_stage, user: user
+        name: 'dependency', ci_stage: deploy_stage, user: user
       )
     end
 

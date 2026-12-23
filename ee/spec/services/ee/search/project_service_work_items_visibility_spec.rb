@@ -5,7 +5,6 @@ require 'spec_helper'
 RSpec.describe Search::ProjectService, '#visibility', feature_category: :global_search do
   include SearchResultHelpers
   include ProjectHelpers
-  include UserHelpers
 
   before do
     stub_ee_application_setting(elasticsearch_search: true, elasticsearch_indexing: true)
@@ -20,9 +19,7 @@ RSpec.describe Search::ProjectService, '#visibility', feature_category: :global_
     let(:projects) { [project] }
     let(:search_level) { project }
 
-    let(:user_in_group) { create_user_from_membership(group, membership) }
-    let(:user) { create_user_from_membership(project, membership) }
-    let(:user_in_shared_group) { create_user_from_membership(shared_with_group, membership) }
+    include_context 'with search visibility users'
 
     context 'for project-level work items' do
       let_it_be(:work_item) { create(:work_item, project: project) }
@@ -30,14 +27,13 @@ RSpec.describe Search::ProjectService, '#visibility', feature_category: :global_
       let(:scope) { 'work_items' }
       let(:search) { work_item.title }
 
-      where(:project_level, :feature_access_level, :membership, :admin_mode, :expected_count) do
-        permission_table_for_guest_feature_access
+      where(:project_level, :feature_access_level, :access_cases) do
+        access_cases_by_setting(permission_table_for_guest_feature_access)
       end
 
       with_them do
         before do
           Elastic::ProcessInitialBookkeepingService.track!(work_item)
-          ensure_elasticsearch_index!
         end
 
         it_behaves_like 'search respects visibility'

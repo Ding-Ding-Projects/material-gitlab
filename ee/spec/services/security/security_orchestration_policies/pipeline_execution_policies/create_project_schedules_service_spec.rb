@@ -227,16 +227,6 @@ RSpec.describe(
     end
   end
 
-  context 'when feature flag is disabled' do
-    before do
-      stub_feature_flags(scheduled_pipeline_execution_policies: false)
-    end
-
-    it 'does not create schedules' do
-      expect { execute }.not_to change { policy.security_pipeline_execution_project_schedules.count }
-    end
-  end
-
   context 'with already existing schedule' do
     let!(:existing_schedule) do
       create(:security_pipeline_execution_project_schedule, project: project, security_policy: policy)

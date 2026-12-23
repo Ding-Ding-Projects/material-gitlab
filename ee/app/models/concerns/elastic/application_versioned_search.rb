@@ -8,7 +8,7 @@ module Elastic
     FORWARDABLE_CLASS_METHODS = [:elastic_search, :es_import, :es_type, :index_name, :document_type, :mapping, :mappings, :settings, :import].freeze
 
     # rubocop:disable Gitlab/ModuleWithInstanceVariables
-    def __elasticsearch__(&block)
+    def __elasticsearch__
       if self.class.use_separate_indices?
         @__elasticsearch_separate__ ||= ::Elastic::MultiVersionInstanceProxy.new(self, use_separate_indices: true)
       else
@@ -19,11 +19,11 @@ module Elastic
 
     # Should be overridden in the models where some records should be skipped
     def use_elasticsearch?
-      self.project&.use_elasticsearch?
+      project&.use_elasticsearch?
     end
 
     def maintaining_elasticsearch?
-      Gitlab::CurrentSettings.elasticsearch_indexing? && self.use_elasticsearch?
+      Gitlab::CurrentSettings.elasticsearch_indexing? && use_elasticsearch?
     end
 
     def es_type
@@ -42,7 +42,7 @@ module Elastic
       end
 
       # Add to the registry if it's a class (and not in intermediate module)
-      Elasticsearch::Model::Registry.add(self) if self.is_a?(Class)
+      Elasticsearch::Model::Registry.add(self) if is_a?(Class)
 
       if self < ActiveRecord::Base
         after_commit :maintain_elasticsearch_create, on: :create, if: :maintaining_elasticsearch?
@@ -116,11 +116,15 @@ module Elastic
       def elastic_index_dependant_association(association_name, on_change:, depends_on_finished_migration: nil)
         # This class is used for non ActiveRecord models but this method is not
         # applicable for that so we raise.
-        raise "elastic_index_dependant_association is not applicable as this class is not an ActiveRecord model." unless self < ActiveRecord::Base
+        unless self < ActiveRecord::Base
+          raise "elastic_index_dependant_association is not applicable as this class is not an ActiveRecord model."
+        end
 
         # Validate these are actually correct associations before sending to
         # Sidekiq to avoid errors occurring when the job is picked up.
-        raise "Invalid association to index. \"#{association_name}\" is either not a collection or not an association. Hint: You must declare the has_many before declaring elastic_index_dependant_association." unless reflect_on_association(association_name)&.collection?
+        unless reflect_on_association(association_name)&.collection?
+          raise "Invalid association to index. \"#{association_name}\" is either not a collection or not an association. Hint: You must declare the has_many before declaring elastic_index_dependant_association."
+        end
 
         Array.wrap(on_change).each do |change|
           elastic_index_dependants << { association_name: association_name, on_change: change, depends_on_finished_migration: depends_on_finished_migration }.compact

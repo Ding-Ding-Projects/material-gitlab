@@ -24,9 +24,9 @@ module GitlabSubscriptions
       if ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
         return unless namespace_id
 
-        self.find_by(namespace_id: namespace_id)
+        find_by(namespace_id: namespace_id)
       else
-        self.find_by(namespace_id: nil)
+        find_by(namespace_id: nil)
       end
     end
 

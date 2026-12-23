@@ -7,7 +7,7 @@ RSpec.describe Gitlab::PollingInterval, feature_category: :source_code_managemen
 
   describe '.set_header' do
     let(:headers) { {} }
-    let(:response) { double(headers: headers) }
+    let(:response) { instance_double(ActionDispatch::Response, headers: headers) }
 
     context 'when polling is disabled' do
       before do
@@ -35,7 +35,7 @@ RSpec.describe Gitlab::PollingInterval, feature_category: :source_code_managemen
   end
 
   describe '.set_api_header' do
-    let(:context) { double(Grape::Endpoint) }
+    let(:context) { instance_double(Grape::Endpoint) }
 
     before do
       allow(context).to receive(:header)

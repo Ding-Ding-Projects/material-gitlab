@@ -34,35 +34,56 @@ RSpec.describe Projects::TerraformHelper do
       expect(subject[:terraform_api_url]).to eq("#{Settings.gitlab.url}/api/v4/projects/#{project.id}/terraform/state")
     end
 
-    it 'indicates the user is a terraform admin' do
-      expect(subject[:terraform_admin]).to eq(true)
+    flags = %i[can_lock_terraform_state can_unlock_terraform_state can_delete_terraform_state
+      can_restore_terraform_state]
+
+    it 'allows every terraform state action for a maintainer' do
+      expect(subject.values_at(*flags)).to all(be(true))
     end
 
-    context 'when current_user is not a terraform admin' do
-      let(:current_user) { create(:user) }
+    context 'when current_user is not a project member' do
+      let(:current_user) { build_stubbed(:user) }
 
-      it 'indicates the user is not an admin' do
-        expect(subject[:terraform_admin]).to eq(false)
+      it 'allows no terraform state action' do
+        expect(subject.values_at(*flags)).to all(be(false))
       end
     end
 
     context 'when current_user is missing' do
       let(:current_user) { nil }
 
-      it 'indicates the user is not an admin' do
-        expect(subject[:terraform_admin]).to be_nil
+      it 'allows no terraform state action' do
+        expect(subject.values_at(*flags)).to all(be(false))
+      end
+    end
+
+    {
+      lock_terraform_state: :can_lock_terraform_state,
+      unlock_terraform_state: :can_unlock_terraform_state,
+      delete_terraform_state: :can_delete_terraform_state,
+      restore_terraform_state: :can_restore_terraform_state
+    }.each do |permission, flag|
+      context "when #{permission} is denied" do
+        before do
+          stub_ability(current_user, project, permission => false)
+        end
+
+        it "sets only #{flag} to false" do
+          expect(subject[flag]).to be(false)
+          expect(subject.values_at(*(flags - [flag]))).to all(be(true))
+        end
       end
     end
   end
 
   describe '#show_period_in_terraform_state_name_alert?' do
-    let_it_be(:project) { create(:project) }
+    let(:project) { build_stubbed(:project) }
 
     context 'when user dismissed' do
       it 'returns false' do
         allow(helper).to receive(:show_period_in_terraform_state_name_alert_callout?).and_return(true)
 
-        expect(helper.show_period_in_terraform_state_name_alert?(project)).to eq(false)
+        expect(helper.show_period_in_terraform_state_name_alert?(project)).to be(false)
       end
     end
 
@@ -75,7 +96,7 @@ RSpec.describe Projects::TerraformHelper do
         it 'returns true' do
           allow(project.terraform_states).to receive(:exists?).and_return(true)
 
-          expect(helper.show_period_in_terraform_state_name_alert?(project)).to eq(true)
+          expect(helper.show_period_in_terraform_state_name_alert?(project)).to be(true)
         end
       end
 
@@ -83,7 +104,7 @@ RSpec.describe Projects::TerraformHelper do
         it 'returns false' do
           allow(project.terraform_states).to receive(:exists?).and_return(false)
 
-          expect(helper.show_period_in_terraform_state_name_alert?(project)).to eq(false)
+          expect(helper.show_period_in_terraform_state_name_alert?(project)).to be(false)
         end
       end
     end

@@ -72,7 +72,7 @@ RSpec.describe Banzai::Filter::IssuableReferenceExpansionFilter, feature_categor
 
       expect(doc.css('a').last.text).to eq(
         "#{issue.title} (#{issue.to_reference}) • #{assignees[0].name}, #{assignees[1].name}+ • " \
-        "#{milestone.title} • #{issue.health_status.humanize}"
+          "#{milestone.title} • #{issue.health_status.humanize}"
       )
     end
   end
@@ -98,7 +98,7 @@ RSpec.describe Banzai::Filter::IssuableReferenceExpansionFilter, feature_categor
       doc = filter(link, context)
 
       expect(doc.css('a').last.text).to eq("#{epic.title} (#{epic.to_reference}) • #{user.name} • " \
-                                           "#{work_item.health_status.humanize}")
+        "#{work_item.health_status.humanize}")
     end
   end
 end

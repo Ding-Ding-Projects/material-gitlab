@@ -2,14 +2,14 @@
 
 require 'spec_helper'
 
-RSpec.describe 'EE::Boards::Lists::UpdateService' do
-  let(:group) { create(:group) }
-  let(:user) { create(:group_member, :owner, group: group, user: create(:user)).user }
-  let(:unpriviledged_user) { create(:group_member, :guest, group: group, user: create(:user)).user }
+RSpec.describe 'EE::Boards::Lists::UpdateService', feature_category: :planning_views do
+  let_it_be(:group) { create(:group) }
+  let_it_be(:user) { create(:user, owner_of: group) }
+  let_it_be(:unpriviledged_user) { create(:user, guest_of: group) }
 
   shared_examples 'board list update' do
     context 'with licensed wip limits' do
-      context 'limit metric' do
+      context 'with limit metric' do
         it 'updates the list if limit_metric "issue_count" is given' do
           update_list_and_test_result(list, { limit_metric: 'issue_count' }, { limit_metric: 'issue_count' })
         end
@@ -241,29 +241,16 @@ RSpec.describe 'EE::Boards::Lists::UpdateService' do
   end
 
   context 'with project' do
-    let(:project_board) { create(:board, project: project) }
-    let(:project) { create(:project, group: group) }
-    let(:project_board_list) { create(:list, board: project_board) }
-    let(:board) { project_board }
-    let(:list) { project_board_list }
-
-    before do
-      project.add_maintainer(user)
-    end
+    let_it_be(:project) { create(:project, group: group, maintainers: user) }
+    let_it_be(:board) { create(:board, project: project) }
+    let_it_be_with_refind(:list) { create(:list, board: board) }
 
     it_behaves_like 'board list update'
   end
 
   context 'with group' do
-    let(:group) { create(:group) }
-    let(:group_board) { create(:board, group: group) }
-    let(:group_board_list) { create(:list, board: group_board) }
-    let(:board) { group_board }
-    let(:list) { group_board_list }
-
-    before do
-      group.add_owner(user)
-    end
+    let_it_be(:board) { create(:board, group: group) }
+    let_it_be_with_refind(:list) { create(:list, board: board) }
 
     it_behaves_like 'board list update'
   end

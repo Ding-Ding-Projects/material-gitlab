@@ -3,6 +3,8 @@
 module Gitlab
   module Instrumentation
     class ElasticsearchTransport
+      extend RequestStoreCounters
+
       ELASTICSEARCH_REQUEST_COUNT = :elasticsearch_request_count
       ELASTICSEARCH_CALL_DURATION = :elasticsearch_call_duration
       ELASTICSEARCH_CALL_DETAILS = :elasticsearch_call_details
@@ -10,7 +12,7 @@ module Gitlab
 
       module Interceptor
         def perform_request(method, path, params = {}, body = nil, headers = nil)
-          start = Time.now
+          start = Time.current
           headers = (headers || {})
             .reverse_merge({ 'X-Opaque-Id': Labkit::Correlation::CorrelationId.current_or_new_id })
           response = super
@@ -28,7 +30,7 @@ module Gitlab
           raise ::Gitlab::Search::Client::ConnectionError, e.message
         ensure
           if ::Gitlab::SafeRequestStore.active?
-            duration = (Time.now - start)
+            duration = (Time.current - start)
 
             ::Gitlab::Instrumentation::ElasticsearchTransport.increment_request_count
 
@@ -43,12 +45,11 @@ module Gitlab
       end
 
       def self.get_request_count
-        ::Gitlab::SafeRequestStore[ELASTICSEARCH_REQUEST_COUNT] || 0
+        counter_value(ELASTICSEARCH_REQUEST_COUNT)
       end
 
       def self.increment_request_count
-        ::Gitlab::SafeRequestStore[ELASTICSEARCH_REQUEST_COUNT] ||= 0
-        ::Gitlab::SafeRequestStore[ELASTICSEARCH_REQUEST_COUNT] += 1
+        increment_counter(ELASTICSEARCH_REQUEST_COUNT)
       end
 
       def self.detail_store
@@ -56,22 +57,19 @@ module Gitlab
       end
 
       def self.query_time
-        query_time = ::Gitlab::SafeRequestStore[ELASTICSEARCH_CALL_DURATION] || 0
-        query_time.round(::Gitlab::InstrumentationHelper::DURATION_PRECISION)
+        counter_duration(ELASTICSEARCH_CALL_DURATION)
       end
 
       def self.add_duration(duration)
-        ::Gitlab::SafeRequestStore[ELASTICSEARCH_CALL_DURATION] ||= 0
-        ::Gitlab::SafeRequestStore[ELASTICSEARCH_CALL_DURATION] += duration
+        increment_counter(ELASTICSEARCH_CALL_DURATION, duration)
       end
 
       def self.increment_timed_out_count
-        ::Gitlab::SafeRequestStore[ELASTICSEARCH_TIMED_OUT_COUNT] ||= 0
-        ::Gitlab::SafeRequestStore[ELASTICSEARCH_TIMED_OUT_COUNT] += 1
+        increment_counter(ELASTICSEARCH_TIMED_OUT_COUNT)
       end
 
       def self.get_timed_out_count
-        ::Gitlab::SafeRequestStore[ELASTICSEARCH_TIMED_OUT_COUNT] || 0
+        counter_value(ELASTICSEARCH_TIMED_OUT_COUNT)
       end
 
       def self.add_call_details(duration, method, path, params, body)

@@ -8,7 +8,6 @@ describe('WorkItemStateBadge', () => {
 
   const createComponent = ({
     workItemState = STATE_OPEN,
-    showIcon = true,
     movedToWorkItemUrl = '',
     duplicatedToWorkItemUrl = '',
     promotedToEpicUrl = '',
@@ -16,7 +15,6 @@ describe('WorkItemStateBadge', () => {
     wrapper = mount(WorkItemStateBadge, {
       propsData: {
         workItemState,
-        showIcon,
         movedToWorkItemUrl,
         duplicatedToWorkItemUrl,
         promotedToEpicUrl,
@@ -28,42 +26,41 @@ describe('WorkItemStateBadge', () => {
   const findGlSprintf = () => wrapper.findComponent(GlSprintf);
   const findGlLink = () => wrapper.findComponent(GlLink);
 
-  it.each`
-    state           | showIcon | icon              | stateText   | variant
-    ${STATE_OPEN}   | ${true}  | ${'issue-open-m'} | ${'Open'}   | ${'success'}
-    ${STATE_CLOSED} | ${true}  | ${'issue-close'}  | ${'Closed'} | ${'info'}
-    ${STATE_OPEN}   | ${false} | ${null}           | ${'Open'}   | ${'success'}
-    ${STATE_CLOSED} | ${false} | ${null}           | ${'Closed'} | ${'info'}
-  `(
-    'renders icon as "$icon" and text as "$stateText" when the work item state is "$state"',
-    ({ state, showIcon, icon, stateText, variant }) => {
-      createComponent({ workItemState: state, showIcon });
+  describe.each`
+    state           | stateText   | variant
+    ${STATE_OPEN}   | ${'Open'}   | ${'success'}
+    ${STATE_CLOSED} | ${'Closed'} | ${'info'}
+  `('when the work item state is "$state"', ({ state, stateText, variant }) => {
+    beforeEach(() => {
+      createComponent({ workItemState: state });
+    });
 
-      expect(findStatusBadge().props('icon')).toBe(icon);
+    it('renders text as the state text without an icon', () => {
+      expect(findStatusBadge().props('icon')).toBeNull();
       expect(findStatusBadge().props('variant')).toBe(variant);
       expect(findStatusBadge().text()).toBe(stateText);
-    },
-  );
+    });
+  });
 
   describe('closed state with link', () => {
-    it.each`
+    describe.each`
       attribute                    | url                                | expectedText
       ${'movedToWorkItemUrl'}      | ${'http://example.com/moved'}      | ${'Closed (moved)'}
       ${'duplicatedToWorkItemUrl'} | ${'http://example.com/duplicated'} | ${'Closed (duplicated)'}
       ${'promotedToEpicUrl'}       | ${'http://example.com/epic'}       | ${'Closed (promoted)'}
-    `(
-      'renders correct text and link when $attribute is present on work item',
-      ({ attribute, url, expectedText }) => {
-        const props = {
+    `('when $attribute is present on work item', ({ attribute, url, expectedText }) => {
+      beforeEach(() => {
+        createComponent({
           workItemState: STATE_CLOSED,
           [attribute]: url,
-        };
-        createComponent(props);
+        });
+      });
 
+      it('renders correct text and link', () => {
         expect(findGlSprintf().exists()).toBe(true);
         expect(wrapper.text()).toContain(expectedText);
         expect(findGlLink().attributes('href')).toBe(url);
-      },
-    );
+      });
+    });
   });
 });

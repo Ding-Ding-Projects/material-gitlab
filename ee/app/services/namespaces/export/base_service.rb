@@ -4,7 +4,7 @@ module Namespaces
   module Export
     class BaseService < ::BaseContainerService
       def execute
-        return service_not_available unless current_user.can?(:export_group_memberships, container)
+        return service_not_available unless Ability.allowed?(current_user, :export_group_memberships, container)
 
         ServiceResponse.success(payload: csv_builder.render)
       end

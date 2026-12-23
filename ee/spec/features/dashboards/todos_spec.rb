@@ -9,8 +9,8 @@ RSpec.describe 'Dashboard todos', feature_category: :notifications do
 
   it_behaves_like 'dashboard ultimate trial callout'
 
-  context 'User has a todo in a epic', :js do
-    let_it_be(:group) { create(:group) }
+  context 'when user has a todo in an epic', :js do
+    let_it_be(:group) { create(:group, owners: user) }
     let_it_be_with_reload(:target) { create(:epic, group: group) }
     let_it_be_with_reload(:note) { create(:note, noteable: target, note: "#{user.to_reference} hello world") }
     let_it_be(:todo) do
@@ -28,15 +28,14 @@ RSpec.describe 'Dashboard todos', feature_category: :notifications do
     before do
       stub_licensed_features(epics: true)
 
-      group.add_owner(user)
       sign_in(user)
 
       visit page_path
     end
 
     it 'has todo present' do
-      expect(page).to have_selector('ol[data-testid="todo-item-list"] > li', count: 1)
-      expect(page).to have_selector('a', text: user.to_reference)
+      expect(page).to have_css('ol[data-testid="todo-item-list"] > li', count: 1)
+      expect(page).to have_css('a', text: user.to_reference)
     end
   end
 

@@ -2,7 +2,7 @@
 description: Data being out of sync between epics and work items for epic-issue hierarchy.
 internal_events: true
 action: epic_sync_mismatch_issue_hierarchy
-product_group: product_planning
+product_group: portfolio_planning
 milestone: '17.6'
 identifiers:
   - namespace

@@ -7,7 +7,7 @@ module API
         class PackageSnapshot < Grape::Entity
           expose :package_snapshot, merge: true,
             documentation: {
-              type: 'object',
+              type: 'Hash',
               example: { "conan_package.tgz" => "749b29bdf72587081ca03ec033ee59dc" }
             }
         end

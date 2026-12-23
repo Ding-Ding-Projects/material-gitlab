@@ -1,6 +1,5 @@
 <script>
-import { GlIcon, GlTooltip, GlTooltipDirective } from '@gitlab/ui';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
+import { GlIcon, GlTooltip } from '@gitlab/ui';
 import IssueHealthStatus from 'ee/issues/components/issue_health_status.vue';
 import WorkItemLinkChildMetadata from '~/work_items/components/shared/work_item_link_child_metadata.vue';
 import WorkItemRolledUpHealthStatus from 'ee/work_items/components/work_item_links/work_item_rolled_up_health_status.vue';
@@ -13,14 +12,10 @@ import {
   WIDGET_TYPE_START_AND_DUE_DATE,
   METADATA_KEYS,
 } from '~/work_items/constants';
-import {
-  getDueDateStatus,
-  humanTimeframe,
-  localeDateFormat,
-  newDate,
-} from '~/lib/utils/datetime_utility';
+import { localeDateFormat, newDate } from '~/lib/utils/datetime_utility';
 import timeagoMixin from '~/vue_shared/mixins/timeago';
 import WorkItemAttribute from '~/vue_shared/components/work_item_attribute.vue';
+import WorkItemDatesAttribute from '~/work_items/components/shared/work_item_dates_attribute.vue';
 
 export default {
   name: 'WorkItemLinkChildEE',
@@ -31,12 +26,10 @@ export default {
     WorkItemLinkChildMetadata,
     WorkItemRolledUpHealthStatus,
     WorkItemAttribute,
+    WorkItemDatesAttribute,
     WorkItemIterationAttribute,
   },
-  directives: {
-    GlTooltip: GlTooltipDirective,
-  },
-  mixins: [timeagoMixin, glFeatureFlagsMixin()],
+  mixins: [timeagoMixin],
   props: {
     reference: {
       type: String,
@@ -102,16 +95,6 @@ export default {
     showDate() {
       return this.startDate || this.dueDate;
     },
-    workItemTimeframe() {
-      return humanTimeframe(newDate(this.startDate), newDate(this.dueDate));
-    },
-    dueDateStatus() {
-      return getDueDateStatus(this.dueDate, this.isChildItemOpen);
-    },
-    overdueText() {
-      const { statusLabel } = this.dueDateStatus;
-      return statusLabel ? ` (${statusLabel})` : '';
-    },
     showWeight() {
       return this.workItemWeight && !this.hiddenMetadataKeys.includes(METADATA_KEYS.WEIGHT);
     },
@@ -172,22 +155,15 @@ export default {
         :iteration="iteration"
         :namespace-path="namespacePath"
       />
-      <work-item-attribute
+      <work-item-dates-attribute
         v-if="showDates"
         anchor-id="item-dates"
         wrapper-component="div"
         wrapper-component-class="gl-flex gl-min-w-10 gl-max-w-26 gl-cursor-help gl-flex-wrap gl-gap-2"
-        :title="workItemTimeframe"
-        tooltip-placement="top"
-      >
-        <template #icon>
-          <gl-icon :variant="dueDateStatus.iconVariant" :name="dueDateStatus.iconName" />
-        </template>
-        <template #tooltip-text>
-          <span class="gl-font-bold">{{ __('Dates') }}</span
-          ><span>{{ overdueText }}</span>
-        </template>
-      </work-item-attribute>
+        :start-date="startDate"
+        :due-date="dueDate"
+        :is-closed="!isChildItemOpen"
+      />
       <div
         v-if="hasProgress"
         ref="progressTooltip"

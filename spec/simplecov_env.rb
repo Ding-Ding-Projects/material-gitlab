@@ -9,13 +9,14 @@ module SimpleCovEnv
 
   def start!
     return if !ENV.key?('SIMPLECOV') || ENV['SIMPLECOV'] == '0'
-    return if SimpleCov.running
+    return if SimpleCov.coverage_running?
 
     configure_profile
     configure_job
-    configure_formatter
 
     SimpleCov.start
+    # After the start, so that the coverage of the formatter it loads from scripts/ is recorded.
+    configure_formatter
   end
 
   def configure_job

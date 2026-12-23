@@ -4,25 +4,55 @@ module Security
   module DependencyFirewall
     class CreateAuditEventsService
       DEFINED_EVENT_TYPES = %i[allowed blocked warned].freeze
+      FROM_CACHE_SUFFIX = ' (from cache)'
 
-      def initialize(project:, purl:, operation:, result:, author:, event_type:)
+      def self.operation_label(operation)
+        case operation
+        when EnforcementService::PACKAGE_DOWNLOAD then 'package download'
+        when EnforcementService::PACKAGE_UPLOAD   then 'package upload'
+        when EnforcementService::CONTAINER_PULL   then 'container pull'
+        when EnforcementService::CONTAINER_PUSH   then 'container push'
+        else 'operation'
+        end
+      end
+
+      # @param project [Project, nil]
+      # @param purl [String]
+      # @param operation [Integer]
+      # @param author [User, nil]
+      # @param event_type [Symbol] :allowed, :blocked or :warned
+      # @param result [Hash] the policy result the event describes; unused when replaying a cached event
+      # @param session_id [String, nil]
+      # @param cached_event [Hash, nil] a :message and :details returned by an earlier #execute, replayed for a
+      #   verdict served from the cache
+      def initialize(project:, purl:, operation:, author:, event_type:, result: {}, session_id: nil, cached_event: nil)
         @project    = project
         @purl       = purl
         @operation  = operation
         @result     = result
         @author     = author
         @event_type = event_type
+        @session_id = session_id
+        @cached_event = cached_event
       end
 
+      # @return [ServiceResponse] a success whose payload holds the recorded :message and :details, without the
+      #   session ID, or an error when nothing was recorded
       def execute
-        return unless @project
+        return ServiceResponse.error(message: 'No project to audit', reason: :no_project) unless @project
 
         raise ArgumentError, "Unknown DependencyFirewall event_type: #{@event_type.inspect}" \
           unless @event_type.in?(DEFINED_EVENT_TYPES)
 
-        ::Gitlab::Audit::Auditor.audit(audit_context)
+        context = audit_context
+        recorded = { message: context[:message], details: context[:additional_details].except(:session_id) }
+        ::Gitlab::Audit::Auditor.audit(context)
+
+        ServiceResponse.success(payload: recorded)
       rescue StandardError => e
         ::Gitlab::ErrorTracking.track_exception(e, project_id: @project.id, purl: @purl)
+
+        ServiceResponse.error(message: e.message, reason: :audit_failed)
       end
 
       private
@@ -33,15 +63,58 @@ module Security
           author: @author || ::Gitlab::Audit::UnauthenticatedAuthor.new,
           scope: @project,
           target: @project,
-          message: build_audit_message,
-          additional_details: {
-            purl: @purl,
-            operation: operation_label,
-            matched_rule: @result[:matched_rule]&.to_h,
-            policy_name: @result[:policy_name],
-            policies_evaluated: @result[:policies_evaluated]
-          }
+          message: message,
+          additional_details: additional_details
         }
+      end
+
+      # @return [String]
+      def message
+        return "#{@cached_event[:message]}#{FROM_CACHE_SUFFIX}" if @cached_event
+
+        build_audit_message
+      end
+
+      # @return [Hash]
+      def additional_details
+        details = @cached_event ? @cached_event[:details].deep_symbolize_keys : evaluated_details
+        # An absent key rather than a null value: see Security::DependencyFirewall::SessionId.
+        details[:session_id] = @session_id if @session_id
+
+        details
+      end
+
+      def evaluated_details
+        details = {
+          purl: @purl,
+          operation: operation_label,
+          matched_rule: @result[:matched_rule]&.to_h,
+          policy_name: @result[:policy_name],
+          exceeded_severities: @result.dig(:details, :exceeded),
+          age: @result.dig(:details, :age),
+          policies_evaluated: @result[:policies_evaluated]
+        }
+        allowed_by = @result.dig(:details, :allowed_by)
+        details[:allowed_by] = allowed_by if allowed_by
+        details[:denied_by] = denied_by if denied_by
+        lifted = lifted_rules.map { |entry| entry.merge(rule: entry[:rule].to_h) }
+        details[:lifted_rules] = lifted if lifted.any?
+        details[:would_have_blocked] = true if @result[:would_have_blocked]
+        if ::Security::DependencyFirewallPolicies::Rule.fallback_reason?(@result[:reason])
+          details[:fallback_case] = @result[:reason]
+        end
+
+        details
+      end
+
+      def denied_by
+        entry = @result.dig(:details, :denied_by)
+
+        { policy_name: @result[:policy_name] }.merge(entry) if entry
+      end
+
+      def lifted_rules
+        Array(@result.dig(:details, :lifted_rules))
       end
 
       def event_name
@@ -74,23 +147,76 @@ module Security
         when :user_bypassed  then %( (bypassed by user via "#{policy_name}"))
         when :token_bypassed then %( (bypassed by access token via "#{policy_name}"))
         when :exception      then %( (allowed by "#{policy_name}" exception))
+        when :allow_listed   then allow_listed_suffix
+        when *::Security::DependencyFirewallPolicies::Rule::FALLBACK_REASONS
+          allowed_fallback_suffix(policy_name)
         else policies_suffix
         end
       end
 
-      def rule_detail_suffix
-        rule = @result[:matched_rule]
-        return '' unless rule
+      def allowed_fallback_suffix(policy_name)
+        detail = @result.dig(:details, :reason)
+        detail = ": #{detail}" if detail
 
-        if rule.license_rule?
-          names = rule.denied_names
-          names.any? ? " (licenses: #{names.join(', ')})" : ''
-        elsif rule.vulnerability_rule?
-          severity = rule.matched_severity
-          severity ? " (matched severity: #{severity})" : ''
-        else
-          ''
+        %( (allowed by "#{policy_name}" #{@result[:reason].to_s.dasherize} fallback#{detail}))
+      end
+
+      def allow_listed_suffix
+        allowed_by = @result.dig(:details, :allowed_by)
+
+        %( (allowed by "#{allowed_by[:policy_name]}" allow entry #{entry_label(allowed_by)}#{lifted_rules_suffix}))
+      end
+
+      def lifted_rules_suffix
+        return '' if lifted_rules.empty?
+
+        labels = lifted_rules.map do |lifted|
+          fallback_case = lifted[:fallback_case]
+          next %(the "#{lifted[:policy_name]}" #{fallback_case.to_s.dasherize} fallback) if fallback_case
+
+          type = lifted[:rule].type
+          %(the "#{lifted[:policy_name]}" #{EnforcementService::RULE_LABELS.fetch(type, "#{type} rule")})
         end
+
+        ", lifting #{labels.uniq.to_sentence(locale: false)}"
+      end
+
+      def rule_detail_suffix
+        exceeded = @result.dig(:details, :exceeded)
+        return exceeded_suffix(exceeded) if exceeded.present?
+        return denied_by_suffix if denied_by
+
+        if ::Security::DependencyFirewallPolicies::Rule.fallback_reason?(@result[:reason])
+          would_have_blocked = ', would have been blocked' if @result[:would_have_blocked]
+          return " (#{@result.dig(:details, :reason)}#{would_have_blocked})"
+        end
+
+        rule = @result[:matched_rule]
+        return age_suffix if rule&.age_rule?
+        return '' unless rule&.license_rule?
+
+        names = rule.denied_names
+        names.any? ? " (licenses: #{names.join(', ')})" : ''
+      end
+
+      def denied_by_suffix
+        entry = denied_by
+
+        %( (denied by "#{entry[:policy_name]}" deny entry #{entry_label(entry)}))
+      end
+
+      def entry_label(entry)
+        label = "#{entry[:name]} #{entry[:version]}"
+        entry[:reason].present? ? "#{label}: #{entry[:reason]}" : label
+      end
+
+      def age_suffix
+        reason = @result.dig(:details, :reason)
+        reason.present? ? " (#{reason})" : ''
+      end
+
+      def exceeded_suffix(exceeded)
+        " (#{::Security::DependencyFirewallPolicies::RiskSeverityRule.format_exceeded(exceeded)})"
       end
 
       def policies_suffix
@@ -101,13 +227,7 @@ module Security
       end
 
       def operation_label
-        case @operation
-        when EnforcementService::PACKAGE_DOWNLOAD then 'package download'
-        when EnforcementService::PACKAGE_UPLOAD   then 'package upload'
-        when EnforcementService::CONTAINER_PULL   then 'container pull'
-        when EnforcementService::CONTAINER_PUSH   then 'container push'
-        else 'operation'
-        end
+        self.class.operation_label(@operation)
       end
     end
   end

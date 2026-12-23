@@ -20,7 +20,7 @@ RSpec.describe Todos::Destroy::ProjectPrivateService, feature_category: :team_pl
       group.add_developer(group_member)
     end
 
-    subject { described_class.new(project.id).execute }
+    subject(:execute_service) { described_class.new(project.id).execute }
 
     context 'when a project set to private' do
       before do
@@ -28,7 +28,7 @@ RSpec.describe Todos::Destroy::ProjectPrivateService, feature_category: :team_pl
       end
 
       it 'removes issue todos for a user who is not a member' do
-        expect { subject }.to change { Todo.count }.from(4).to(2)
+        expect { execute_service }.to change { Todo.count }.from(4).to(2)
 
         expect(user.todos).to be_empty
         expect(project_member.todos).to match_array([todo_member])
@@ -38,7 +38,7 @@ RSpec.describe Todos::Destroy::ProjectPrivateService, feature_category: :team_pl
 
     context 'when project is not private' do
       it 'does not remove any todos' do
-        expect { subject }.not_to change { Todo.count }
+        expect { execute_service }.not_to change { Todo.count }
       end
     end
   end

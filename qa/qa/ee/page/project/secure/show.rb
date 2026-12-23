@@ -8,7 +8,7 @@ module QA
           class Show < QA::Page::Base
             include Page::Component::SecureReport
 
-            view 'ee/app/assets/javascripts/security_dashboard/components/shared/vulnerability_report/vulnerability_list.vue' do
+            view 'ee/app/assets/javascripts/vulnerability_report/components/vulnerability_list.vue' do
               element 'false-positive-vulnerability'
             end
 

@@ -25,6 +25,26 @@ module DependencyManagement
 
         "#{fence}#{pad}#{text}#{pad}#{fence}"
       end
+
+      # @note A pipe ends a table cell even inside a code span, so a run of backslashes before a pipe is dropped and one
+      #   backslash escapes the pipe. GFM's table escape removes one backslash before a pipe, and an even number of them
+      #   ends the cell. No escaping scheme shows every run as written and keeps the cell closed, so the run is dropped.
+      def table_cell(text)
+        code_span(text.to_s).gsub(/\\*\|/) { '\\|' }
+      end
+
+      # Severity and url come from Rails records, so they render as given.
+      def vulnerability_links(vulnerabilities)
+        Array.wrap(vulnerabilities).map { |vulnerability| "[#{vulnerability.severity}](#{vulnerability.url})" }
+          .join(', ')
+      end
+
+      def failure_text(reason, stage:, kept_dependency:)
+        kept = FailureReason.kept_dependency(stage: stage, name: kept_dependency)
+        return FailureReason.text_for(reason) unless kept
+
+        format(FailureReason::KEPT_DEPENDENCY_TEXT, name: table_cell(kept))
+      end
     end
   end
 end

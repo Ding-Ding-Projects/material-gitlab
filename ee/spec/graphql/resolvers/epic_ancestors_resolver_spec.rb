@@ -34,7 +34,7 @@ RSpec.describe 'Resolvers::EpicAncestorsResolver', feature_category: :portfolio_
       end
 
       context 'when user has access to the group epics' do
-        before do
+        before_all do
           group.add_developer(current_user)
         end
 
@@ -48,13 +48,9 @@ RSpec.describe 'Resolvers::EpicAncestorsResolver', feature_category: :portfolio_
         end
 
         context 'with subgroups' do
-          let_it_be(:sub_group) { create(:group, :private, parent: group) }
+          let_it_be(:sub_group) { create(:group, :private, parent: group, developers: current_user) }
           let_it_be(:epic3) { create(:epic, group: sub_group, parent: epic2) }
           let_it_be_with_reload(:epic4) { create(:epic, group: sub_group, parent: epic3) }
-
-          before do
-            sub_group.add_developer(current_user)
-          end
 
           it 'returns all ancestors in the correct order' do
             expect(resolve_ancestors(epic4, args)).to eq([epic1, epic2, epic3])
@@ -68,7 +64,7 @@ RSpec.describe 'Resolvers::EpicAncestorsResolver', feature_category: :portfolio_
       end
 
       context 'when user is a guest' do
-        before do
+        before_all do
           group.add_guest(current_user)
         end
 
@@ -91,7 +87,7 @@ RSpec.describe 'Resolvers::EpicAncestorsResolver', feature_category: :portfolio_
     let_it_be(:subepic1) { create(:epic, group: group, parent: cross_epic1) }
     let_it_be_with_reload(:subepic2) { create(:epic, group: group, parent: subepic1) }
 
-    before do
+    before_all do
       group.add_developer(current_user)
     end
 
@@ -100,7 +96,7 @@ RSpec.describe 'Resolvers::EpicAncestorsResolver', feature_category: :portfolio_
     end
 
     context 'when user can access also cross-hierarchy ancestor' do
-      before do
+      before_all do
         cross_group.add_developer(current_user)
       end
 

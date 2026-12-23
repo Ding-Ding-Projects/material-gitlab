@@ -2,9 +2,9 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe Gitlab::Ci::Parsers do
+RSpec.describe Gitlab::Ci::Parsers, feature_category: :code_testing do
   describe '.fabricate!' do
-    subject { described_class.fabricate!(file_type) }
+    subject(:parser) { described_class.fabricate!(file_type) }
 
     context 'when file_type is junit' do
       let(:file_type) { 'junit' }
@@ -58,7 +58,7 @@ RSpec.describe Gitlab::Ci::Parsers do
       let(:file_type) { 'undefined' }
 
       it 'raises an error' do
-        expect { subject }.to raise_error(Gitlab::Ci::Parsers::ParserNotFoundError)
+        expect { parser }.to raise_error(Gitlab::Ci::Parsers::ParserNotFoundError)
       end
     end
   end

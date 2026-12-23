@@ -7,6 +7,8 @@ module Ci
   class PersistentRef
     include ActiveModel::Model
 
+    RefLockedError = Class.new(StandardError)
+
     attr_accessor :pipeline
 
     delegate :project, :sha, to: :pipeline
@@ -35,7 +37,11 @@ module Ci
     def delete
       return unless should_delete?
 
-      delete_refs(path)
+      begin
+        delete_refs(path)
+      rescue Gitlab::Git::ReferencesLockedError
+        raise RefLockedError, 'Persistent ref is locked'
+      end
     rescue Gitlab::Git::Repository::NoRepository
       # no-op
     rescue StandardError => e

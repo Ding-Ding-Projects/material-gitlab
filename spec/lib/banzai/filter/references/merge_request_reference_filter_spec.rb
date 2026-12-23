@@ -5,6 +5,10 @@ require 'spec_helper'
 RSpec.describe Banzai::Filter::References::MergeRequestReferenceFilter, feature_category: :code_review_workflow do
   include FilterSpecHelper
 
+  before do
+    stub_read_new_commits_table
+  end
+
   let(:project) { create(:project, :public) }
   let(:merge)   { create(:merge_request, source_project: project) }
 
@@ -49,7 +53,7 @@ RSpec.describe Banzai::Filter::References::MergeRequestReferenceFilter, feature_
     end
   end
 
-  context 'internal reference' do
+  context 'for internal reference' do
     let(:reference) { merge.to_reference }
     let(:merge_request_url) { urls.project_merge_request_url(project, merge) }
 
@@ -146,7 +150,7 @@ RSpec.describe Banzai::Filter::References::MergeRequestReferenceFilter, feature_
     end
   end
 
-  context 'cross-project / cross-namespace complete reference' do
+  context 'for cross-project / cross-namespace complete reference' do
     let(:project2)          { create(:project, :public) }
     let(:merge)             { create(:merge_request, source_project: project2) }
     let(:reference)         { "#{project2.full_path}!#{merge.iid}" }
@@ -187,7 +191,7 @@ RSpec.describe Banzai::Filter::References::MergeRequestReferenceFilter, feature_
     end
   end
 
-  context 'cross-project / same-namespace complete reference' do
+  context 'for cross-project / same-namespace complete reference' do
     let(:namespace) { create(:namespace) }
     let(:project)   { create(:project, :public, namespace: namespace) }
     let(:project2)  { create(:project, :public, namespace: namespace) }
@@ -220,7 +224,7 @@ RSpec.describe Banzai::Filter::References::MergeRequestReferenceFilter, feature_
     end
   end
 
-  context 'cross-project shorthand reference' do
+  context 'for cross-project shorthand reference' do
     let(:namespace) { create(:namespace) }
     let(:project)   { create(:project, :public, namespace: namespace) }
     let(:project2)  { create(:project, :public, namespace: namespace) }
@@ -253,7 +257,7 @@ RSpec.describe Banzai::Filter::References::MergeRequestReferenceFilter, feature_
     end
   end
 
-  context 'URL reference for a commit' do
+  context 'for a commit URL reference' do
     let(:mr_project) { create(:project, :public, :repository) }
     let(:mr) { create(:merge_request, source_project: mr_project) }
     let(:reference) do
@@ -284,18 +288,25 @@ RSpec.describe Banzai::Filter::References::MergeRequestReferenceFilter, feature_
 
     it 'ignores invalid commit short_ids on link text' do
       invalidate_commit_reference =
-        urls.project_merge_request_url(mr.project, mr) + "/diffs?commit_id=12345678"
+        "#{urls.project_merge_request_url(mr.project, mr)}/diffs?commit_id=12345678"
       doc = reference_filter("See #{invalidate_commit_reference}", disable_banzai_timeout: true)
+
+      expect(doc.text).to eq("See #{mr.to_reference(full: true)} (diffs)")
+    end
+
+    it 'ignores a diffs query without a commit_id' do
+      reference_without_commit = "#{urls.project_merge_request_url(mr.project, mr)}/diffs?view=inline"
+      doc = reference_filter("See #{reference_without_commit}", disable_banzai_timeout: true)
 
       expect(doc.text).to eq("See #{mr.to_reference(full: true)} (diffs)")
     end
   end
 
-  context 'cross-project URL reference' do
+  context 'for cross-project URL reference' do
     let(:namespace) { create(:namespace, name: 'cross-reference') }
     let(:project2)  { create(:project, :public, namespace: namespace) }
     let(:merge)     { create(:merge_request, source_project: project2, target_project: project2) }
-    let(:reference) { urls.project_merge_request_url(project2, merge) + '/diffs#note_123' }
+    let(:reference) { "#{urls.project_merge_request_url(project2, merge)}/diffs#note_123" }
 
     it 'links to a valid reference' do
       doc = reference_filter("See #{reference}")
@@ -306,11 +317,32 @@ RSpec.describe Banzai::Filter::References::MergeRequestReferenceFilter, feature_
 
     it 'links with adjacent text' do
       doc = reference_filter("Merge (#{reference}.)")
-      expect(doc.to_html).to match(%r{\(<a.+>#{Regexp.escape(merge.to_reference(project))} \(diffs, comment 123\)</a>\.\)})
+      html_regex = %r{\(<a.+>#{Regexp.escape(merge.to_reference(project))} \(diffs, comment 123\)</a>\.\)}
+      expect(doc.to_html).to match(html_regex)
     end
   end
 
-  context 'group context' do
+  context 'for URL reference with a diff line anchor' do
+    using RSpec::Parameterized::TableSyntax
+
+    where(:anchor) do
+      %w[line_461c8d07f_A603 line_461c8d07f_603]
+    end
+
+    with_them do
+      let(:reference) { urls.project_merge_request_url(project, merge) + "/diffs##{anchor}" }
+
+      it 'links to the full URL without leaking the anchor into the text', :aggregate_failures do
+        doc = reference_filter("See #{reference}")
+
+        expect(doc.css('a').first.attr('href')).to eq(reference)
+        expect(doc.css('a').first.text).to eq("#{merge.to_reference} (diffs)")
+        expect(doc.text).to eq("See #{merge.to_reference} (diffs)")
+      end
+    end
+  end
+
+  context 'in group context' do
     it 'links to a valid reference' do
       reference = "#{project.full_path}!#{merge.iid}"
 
@@ -320,7 +352,7 @@ RSpec.describe Banzai::Filter::References::MergeRequestReferenceFilter, feature_
     end
   end
 
-  context 'checking N+1' do
+  context 'when checking N+1' do
     let(:merge_request1) { create(:merge_request, source_project: project, source_branch: 'branch1') }
     let(:merge_request2) { create(:merge_request, source_project: project, source_branch: 'branch2') }
 
@@ -389,9 +421,9 @@ RSpec.describe Banzai::Filter::References::MergeRequestReferenceFilter, feature_
       expect(metadata&.association(:committer)).to be_loaded
     end
 
-    context 'when mr_diff_commits_read_new_table is disabled' do
+    context 'when reading from the legacy commits table' do
       before do
-        stub_feature_flags(mr_diff_commits_read_new_table: false)
+        stub_read_new_commits_table(false)
       end
 
       it 'preloads commit_author and committer directly on diff commits' do

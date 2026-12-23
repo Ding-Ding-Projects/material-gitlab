@@ -7,7 +7,7 @@ import aiResponseStreamSubscription from 'ee/graphql_shared/subscriptions/ai_com
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
-import { duoChatGlobalState } from '~/super_sidebar/state';
+import { duoChatGlobalState } from 'ee/ai/state';
 
 import {
   MOCK_USER_ID,
@@ -26,7 +26,7 @@ describe('Ai Response Subscriptions', () => {
   let aiResponseSubscriptionHandler;
   let aiResponseStreamSubscriptionHandler;
 
-  const createComponent = ({ propsData = {}, provide = {} } = {}) => {
+  const createComponent = ({ propsData = {} } = {}) => {
     const apolloProvider = createMockApollo();
 
     apolloProvider.defaultClient.setRequestHandler(
@@ -46,9 +46,6 @@ describe('Ai Response Subscriptions', () => {
         clientSubscriptionId: MOCK_CLIENT_SUBSCRIPTION_ID,
         activeThreadId: 'thread-1',
         ...propsData,
-      },
-      provide: {
-        ...provide,
       },
     });
   };

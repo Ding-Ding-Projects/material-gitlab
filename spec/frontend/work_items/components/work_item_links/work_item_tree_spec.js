@@ -7,6 +7,7 @@ import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import setWindowLocation from 'helpers/set_window_location_helper';
 import { createAlert } from '~/alert';
+import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import CrudComponent from '~/vue_shared/components/crud_component.vue';
 import WorkItemTree from '~/work_items/components/work_item_links/work_item_tree.vue';
 import WorkItemChildrenWrapper from '~/work_items/components/work_item_links/work_item_children_wrapper.vue';
@@ -33,15 +34,15 @@ import * as utils from '~/work_items/utils';
 import {
   mockRolledUpCountsByType,
   namespaceWorkItemTypesQueryResponse,
-  workItemHierarchyTreeResponse,
-  workItemHierarchyPaginatedTreeResponse,
-  workItemHierarchyTreeEmptyResponse,
-  workItemHierarchyNoUpdatePermissionResponse,
-  workItemHierarchyTreeSingleClosedItemResponse,
-  buildFeaturesTreeResponse,
+  workItemHierarchyTreeFeaturesResponse,
+  workItemHierarchyPaginatedTreeFeaturesResponse,
+  workItemHierarchyTreeEmptyFeaturesResponse,
+  workItemHierarchyNoUpdatePermissionFeaturesResponse,
+  workItemHierarchyTreeSingleClosedItemFeaturesResponse,
 } from 'ee_else_ce_jest/work_items/mock_data';
 
 jest.mock('~/alert');
+jest.mock('~/sentry/sentry_browser_wrapper');
 
 Vue.use(VueApollo);
 
@@ -50,7 +51,7 @@ describe('WorkItemTree', () => {
 
   const workItemHierarchyTreeResponseHandler = jest
     .fn()
-    .mockResolvedValue(workItemHierarchyTreeResponse);
+    .mockResolvedValue(workItemHierarchyTreeFeaturesResponse);
   const namespaceWorkItemTypesQueryHandler = jest
     .fn()
     .mockResolvedValue(namespaceWorkItemTypesQueryResponse);
@@ -79,8 +80,6 @@ describe('WorkItemTree', () => {
     workItemHierarchyTreeHandler = workItemHierarchyTreeResponseHandler,
     shouldWaitForPromise = true,
     closedChildrenCount = 0,
-    useCachedRolledUpWeights = false,
-    workItemFeaturesField = false,
   } = {}) => {
     wrapper = shallowMountExtended(WorkItemTree, {
       propsData: {
@@ -108,7 +107,6 @@ describe('WorkItemTree', () => {
       provide: {
         hasSubepicsFeature,
         closedChildrenCount,
-        glFeatures: { useCachedRolledUpWeights, workItemFeaturesField },
       },
       stubs: { CrudComponent },
     });
@@ -135,19 +133,21 @@ describe('WorkItemTree', () => {
       .flatMap((action) => action.items)
       .map((action) => action.text);
 
-    expect(actions).not.toContain('New Ticket');
+    expect(actions).not.toContain('New ticket');
     expect(actions).toEqual([
-      'New Issue',
-      'Existing Issue',
-      'New Epic',
-      'Existing Epic',
-      'Existing Ticket',
+      'New issue',
+      'Existing issue',
+      'New epic',
+      'Existing epic',
+      'Existing ticket',
     ]);
   });
 
   it('displays empty state if there are no children', async () => {
     await createComponent({
-      workItemHierarchyTreeHandler: jest.fn().mockResolvedValue(workItemHierarchyTreeEmptyResponse),
+      workItemHierarchyTreeHandler: jest
+        .fn()
+        .mockResolvedValue(workItemHierarchyTreeEmptyFeaturesResponse),
     });
 
     expect(findEmptyState().exists()).toBe(true);
@@ -182,74 +182,77 @@ describe('WorkItemTree', () => {
     expect(findErrorMessage().text()).toBe(errorMessage);
   });
 
-  it.each`
+  describe.each`
     option                   | formType             | childType
     ${'New objective'}       | ${FORM_TYPES.create} | ${WORK_ITEM_TYPE_NAME_OBJECTIVE}
     ${'Existing objective'}  | ${FORM_TYPES.add}    | ${WORK_ITEM_TYPE_NAME_OBJECTIVE}
     ${'New key result'}      | ${FORM_TYPES.create} | ${WORK_ITEM_TYPE_NAME_KEY_RESULT}
     ${'Existing key result'} | ${FORM_TYPES.add}    | ${WORK_ITEM_TYPE_NAME_KEY_RESULT}
-  `(
-    'when triggering action $option, renders the form passing $formType and $childType',
-    async ({ formType, childType }) => {
+  `('when triggering action $option', ({ formType, childType }) => {
+    beforeEach(async () => {
       createComponent();
 
-      wrapper.vm.showAddForm(formType, childType);
+      wrapper.vm.showAddForm(formType, { id: 'gid://gitlab/WorkItems::Type/1', name: childType });
       await nextTick();
+    });
 
+    it('renders the form passing the form type and child type', () => {
       expect(findForm().exists()).toBe(true);
       expect(findForm().props()).toMatchObject({
         formType,
-        childrenType: childType,
+        childrenType: expect.objectContaining({ name: childType }),
         parentWorkItemType: 'Objective',
         parentConfidential: false,
       });
-    },
-  );
+    });
+  });
 
   describe('when subepics are not available', () => {
-    it.each`
+    describe.each`
       option              | formType             | childType
       ${'New issue'}      | ${FORM_TYPES.create} | ${WORK_ITEM_TYPE_NAME_ISSUE}
       ${'Existing issue'} | ${FORM_TYPES.add}    | ${WORK_ITEM_TYPE_NAME_ISSUE}
-    `(
-      'when triggering action $option, renders the form passing $formType and $childType',
-      async ({ formType, childType }) => {
+    `('when triggering action $option', ({ formType, childType }) => {
+      beforeEach(async () => {
         createComponent({ hasSubepicsFeature: false, workItemType: 'Epic' });
 
-        wrapper.vm.showAddForm(formType, childType);
+        wrapper.vm.showAddForm(formType, { id: 'gid://gitlab/WorkItems::Type/1', name: childType });
         await nextTick();
+      });
 
+      it('renders the form passing the form type and child type', () => {
         expect(findForm().exists()).toBe(true);
         expect(findForm().props()).toMatchObject({
           formType,
-          childrenType: childType,
+          childrenType: expect.objectContaining({ name: childType }),
         });
-      },
-    );
+      });
+    });
   });
 
   describe('when subepics are available', () => {
-    it.each`
+    describe.each`
       option              | formType             | childType
       ${'New issue'}      | ${FORM_TYPES.create} | ${WORK_ITEM_TYPE_NAME_ISSUE}
       ${'Existing issue'} | ${FORM_TYPES.add}    | ${WORK_ITEM_TYPE_NAME_ISSUE}
       ${'New epic'}       | ${FORM_TYPES.create} | ${WORK_ITEM_TYPE_NAME_EPIC}
       ${'Existing epic'}  | ${FORM_TYPES.add}    | ${WORK_ITEM_TYPE_NAME_EPIC}
-    `(
-      'when triggering action $option, renders the form passing $formType and $childType',
-      async ({ formType, childType }) => {
+    `('when triggering action $option', ({ formType, childType }) => {
+      beforeEach(async () => {
         createComponent({ hasSubepicsFeature: true, workItemType: 'Epic' });
 
-        wrapper.vm.showAddForm(formType, childType);
+        wrapper.vm.showAddForm(formType, { id: 'gid://gitlab/WorkItems::Type/1', name: childType });
         await nextTick();
+      });
 
+      it('renders the form passing the form type and child type', () => {
         expect(findForm().exists()).toBe(true);
         expect(findForm().props()).toMatchObject({
           formType,
-          childrenType: childType,
+          childrenType: expect.objectContaining({ name: childType }),
         });
-      },
-    );
+      });
+    });
   });
 
   describe('when no permission to update', () => {
@@ -259,7 +262,7 @@ describe('WorkItemTree', () => {
         canUpdateChildren: false,
         workItemHierarchyTreeHandler: jest
           .fn()
-          .mockResolvedValue(workItemHierarchyNoUpdatePermissionResponse),
+          .mockResolvedValue(workItemHierarchyNoUpdatePermissionFeaturesResponse),
       });
     });
 
@@ -279,48 +282,48 @@ describe('WorkItemTree', () => {
     beforeEach(async () => {
       workItemTreeQueryHandler = jest
         .fn()
-        .mockResolvedValue(workItemHierarchyPaginatedTreeResponse);
+        .mockResolvedValue(workItemHierarchyPaginatedTreeFeaturesResponse);
 
       await createComponent({
         workItemHierarchyTreeHandler: workItemTreeQueryHandler,
       });
     });
 
-    it('shows work-item-children-load-more component when hasNextPage is true and node is expanded', () => {
-      const loadMore = findWorkItemChildrenLoadMore();
-      expect(loadMore.exists()).toBe(true);
-      expect(loadMore.props('fetchNextPageInProgress')).toBe(false);
+    describe('when hasNextPage is true and node is expanded', () => {
+      let loadMore;
+
+      beforeEach(() => {
+        loadMore = findWorkItemChildrenLoadMore();
+      });
+
+      it('does not render the `work-item-toggle-closed-items` component', () => {
+        expect(findShowClosedButton().exists()).toBe(false);
+      });
+
+      it('shows work-item-children-load-more component', () => {
+        expect(loadMore.exists()).toBe(true);
+        expect(loadMore.props('fetchNextPageInProgress')).toBe(false);
+      });
     });
 
-    it('does not render the `work-item-toggle-closed-items` component when hasNextPage is true', () => {
-      expect(findShowClosedButton().exists()).toBe(false);
+    describe('when work-item-children-load-more emits "fetch-next-page"', () => {
+      beforeEach(async () => {
+        findWorkItemChildrenLoadMore().vm.$emit('fetch-next-page');
+        await waitForPromises();
+      });
+
+      it('queries next page children', () => {
+        expect(workItemTreeQueryHandler).toHaveBeenCalled();
+      });
     });
 
-    it('queries next page children when work-item-children-load-more emits "fetch-next-page"', async () => {
-      findWorkItemChildrenLoadMore().vm.$emit('fetch-next-page');
-      await waitForPromises();
-
-      expect(workItemTreeQueryHandler).toHaveBeenCalled();
-    });
-
-    // Covered for both data paths so appending stays agnostic of the
-    // `work_item_features_field` flag: `widgets[]` (off) and `features` (on).
-    describe.each`
-      dataPath       | workItemFeaturesField
-      ${'widgets[]'} | ${false}
-      ${'features'}  | ${true}
-    `('with the $dataPath data path', ({ workItemFeaturesField }) => {
+    describe('with a second page of children', () => {
       const secondPageChildId = 'gid://gitlab/WorkItem/99999';
       let initialChildIds;
 
-      // When the flag is on the tree reads children from `features.hierarchy`
-      // instead of `widgets[]`, so reshape the fixtures to match that path.
-      const toResponse = (widgetsResponse) =>
-        workItemFeaturesField ? buildFeaturesTreeResponse(widgetsResponse) : widgetsResponse;
-
       beforeEach(async () => {
         // A distinct second page so we can tell "append" from "replace".
-        const secondPageSource = cloneDeep(workItemHierarchyPaginatedTreeResponse);
+        const secondPageSource = cloneDeep(workItemHierarchyPaginatedTreeFeaturesResponse);
         const hierarchyWidget = utils.findHierarchyWidget(secondPageSource.data.workItem);
         hierarchyWidget.children.nodes = [
           { ...hierarchyWidget.children.nodes[0], id: secondPageChildId, iid: '99999' },
@@ -333,12 +336,11 @@ describe('WorkItemTree', () => {
 
         const paginatedHandler = jest
           .fn()
-          .mockResolvedValueOnce(toResponse(workItemHierarchyPaginatedTreeResponse))
-          .mockResolvedValueOnce(toResponse(secondPageSource));
+          .mockResolvedValueOnce(workItemHierarchyPaginatedTreeFeaturesResponse)
+          .mockResolvedValueOnce(secondPageSource);
 
         await createComponent({
           workItemHierarchyTreeHandler: paginatedHandler,
-          workItemFeaturesField,
         });
 
         initialChildIds = findWorkItemLinkChildrenWrapper()
@@ -366,27 +368,39 @@ describe('WorkItemTree', () => {
       });
     });
 
-    it('shows alert message when fetching next page fails', async () => {
-      jest.spyOn(wrapper.vm.$apollo.queries.hierarchyWidget, 'fetchMore').mockRejectedValueOnce({});
-      findWorkItemChildrenLoadMore().vm.$emit('fetch-next-page');
-      await waitForPromises();
+    describe('when fetching next page fails', () => {
+      beforeEach(async () => {
+        jest
+          .spyOn(wrapper.vm.$apollo.queries.hierarchyWidget, 'fetchMore')
+          .mockRejectedValueOnce({});
+        findWorkItemChildrenLoadMore().vm.$emit('fetch-next-page');
+        await waitForPromises();
+      });
 
-      expect(createAlert).toHaveBeenCalledWith({
-        captureError: true,
-        error: expect.any(Object),
-        message: 'Something went wrong while fetching children.',
+      it('shows alert message', () => {
+        expect(createAlert).toHaveBeenCalledWith({
+          captureError: true,
+          error: expect.any(Object),
+          message: 'Something went wrong while fetching children.',
+        });
       });
     });
   });
 
-  it('emits `addChild` event when form emits `addChild` event', async () => {
-    createComponent();
+  describe('when form emits `addChild` event', () => {
+    beforeEach(async () => {
+      createComponent();
+      wrapper.vm.showAddForm(FORM_TYPES.create, {
+        id: 'gid://gitlab/WorkItems::Type/1',
+        name: WORK_ITEM_TYPE_NAME_OBJECTIVE,
+      });
+      await nextTick();
+      findForm().vm.$emit('add-child');
+    });
 
-    wrapper.vm.showAddForm(FORM_TYPES.create, WORK_ITEM_TYPE_NAME_OBJECTIVE);
-    await nextTick();
-    findForm().vm.$emit('add-child');
-
-    expect(wrapper.emitted('add-child')).toEqual([[]]);
+    it('emits `addChild` event', () => {
+      expect(wrapper.emitted('add-child')).toEqual([[]]);
+    });
   });
 
   describe('more actions', () => {
@@ -404,14 +418,18 @@ describe('WorkItemTree', () => {
       localStorage.clear();
     });
 
-    it.each`
+    describe.each`
       visible | workItemType
       ${true} | ${WORK_ITEM_TYPE_NAME_EPIC}
       ${true} | ${WORK_ITEM_TYPE_NAME_OBJECTIVE}
-    `('renders when the work item type is $workItemType', async ({ workItemType, visible }) => {
-      await createComponent({ workItemType });
+    `('when the work item type is $workItemType', ({ workItemType, visible }) => {
+      beforeEach(async () => {
+        await createComponent({ workItemType });
+      });
 
-      expect(findMoreActions().exists()).toBe(visible);
+      it('renders more actions', () => {
+        expect(findMoreActions().exists()).toBe(visible);
+      });
     });
 
     it('renders `View on a roadmap` action', async () => {
@@ -423,22 +441,19 @@ describe('WorkItemTree', () => {
     it.each`
       toggleName      | toggleEvent
       ${'showClosed'} | ${'toggle-show-closed'}
-    `(
-      'toggles `$toggleName` when `$toggleEvent` is emitted',
-      async ({ toggleName, toggleEvent }) => {
-        await createComponent();
+    `('toggles `$toggleName` on each `$toggleEvent` event', async ({ toggleName, toggleEvent }) => {
+      await createComponent();
 
-        expect(findMoreActions().props(toggleName)).toBe(true);
+      expect(findMoreActions().props(toggleName)).toBe(true);
 
-        await findMoreActions().vm.$emit(toggleEvent);
+      await findMoreActions().vm.$emit(toggleEvent);
 
-        expect(findMoreActions().props(toggleName)).toBe(false);
+      expect(findMoreActions().props(toggleName)).toBe(false);
 
-        await findMoreActions().vm.$emit(toggleEvent);
+      await findMoreActions().vm.$emit(toggleEvent);
 
-        expect(findMoreActions().props(toggleName)).toBe(true);
-      },
-    );
+      expect(findMoreActions().props(toggleName)).toBe(true);
+    });
 
     it('handles metadata display option toggle', async () => {
       await createComponent();
@@ -481,7 +496,7 @@ describe('WorkItemTree', () => {
     expect(findCrudComponent().exists()).toBe(true);
   });
 
-  it('renders rolled up data only when query is loaded', async () => {
+  it('renders rolled up data only once the query is loaded', async () => {
     createComponent({ shouldWaitForPromise: false });
 
     expect(findRolledUpData().exists()).toBe(false);
@@ -523,7 +538,7 @@ describe('WorkItemTree', () => {
       await createComponent({
         workItemHierarchyTreeHandler: jest
           .fn()
-          .mockResolvedValue(workItemHierarchyTreeSingleClosedItemResponse),
+          .mockResolvedValue(workItemHierarchyTreeSingleClosedItemFeaturesResponse),
       });
       await findMoreActions().vm.$emit('toggle-show-closed');
     });
@@ -532,12 +547,16 @@ describe('WorkItemTree', () => {
       expect(findShowClosedButton().exists()).toBe(true);
     });
 
-    it('shows the closed item when the show closed button is clicked', async () => {
-      await findShowClosedButton().vm.$emit('show-closed');
+    describe('when the show closed button is clicked', () => {
+      beforeEach(async () => {
+        await findShowClosedButton().vm.$emit('show-closed');
+      });
 
-      expect(findShowClosedButton().exists()).toBe(false);
+      it('shows the closed item', () => {
+        expect(findShowClosedButton().exists()).toBe(false);
 
-      expect(wrapper.findByTestId('work-item-no-child-items-open').exists()).toBe(false);
+        expect(wrapper.findByTestId('work-item-no-child-items-open').exists()).toBe(false);
+      });
     });
   });
 
@@ -545,7 +564,7 @@ describe('WorkItemTree', () => {
     await createComponent({
       workItemHierarchyTreeHandler: jest
         .fn()
-        .mockResolvedValue(workItemHierarchyTreeSingleClosedItemResponse),
+        .mockResolvedValue(workItemHierarchyTreeSingleClosedItemFeaturesResponse),
     });
 
     expect(wrapper.findByTestId('work-item-no-child-items-open').exists()).toBe(false);
@@ -561,7 +580,9 @@ describe('WorkItemTree', () => {
 
   it('does not render the component if there are no children and user does not have permission to update children', async () => {
     await createComponent({
-      workItemHierarchyTreeHandler: jest.fn().mockResolvedValue(workItemHierarchyTreeEmptyResponse),
+      workItemHierarchyTreeHandler: jest
+        .fn()
+        .mockResolvedValue(workItemHierarchyTreeEmptyFeaturesResponse),
       canUpdateChildren: false,
     });
 
@@ -569,22 +590,67 @@ describe('WorkItemTree', () => {
   });
 
   describe('when there is show URL parameter', () => {
-    it('emits `select-child` event when child work item id is encoded in the URL', async () => {
-      const encodedWorkItemId = btoa(JSON.stringify({ id: 31 }));
-      setWindowLocation(`?show=${encodedWorkItemId}`);
-      await createComponent();
+    describe('when child work item id is encoded in the URL', () => {
+      beforeEach(async () => {
+        const encodedWorkItemId = btoa(JSON.stringify({ id: 31 }));
+        setWindowLocation(`?show=${encodedWorkItemId}`);
+        await createComponent();
+      });
 
-      expect(wrapper.emitted('select-child')).toEqual([
-        [{ child: expect.objectContaining({ id: 'gid://gitlab/WorkItem/31' }) }],
-      ]);
+      it('emits `select-child` event', () => {
+        expect(wrapper.emitted('select-child')).toEqual([
+          [{ child: expect.objectContaining({ id: 'gid://gitlab/WorkItem/31' }) }],
+        ]);
+      });
     });
 
-    it('does not emit `select-child` event when child work item id is not encoded in the URL', async () => {
-      const encodedWorkItemId = btoa(JSON.stringify({ id: 1 }));
-      setWindowLocation(`?show=${encodedWorkItemId}`);
-      await createComponent();
+    describe('when child work item id is not encoded in the URL', () => {
+      beforeEach(async () => {
+        const encodedWorkItemId = btoa(JSON.stringify({ id: 1 }));
+        setWindowLocation(`?show=${encodedWorkItemId}`);
+        await createComponent();
+      });
 
-      expect(wrapper.emitted('select-child')).toBeUndefined();
+      it('does not emit `select-child` event', () => {
+        expect(wrapper.emitted('select-child')).toBeUndefined();
+      });
+    });
+
+    // A contextual panel puts its own key in `show`, which is not an encoded child reference.
+    describe.each([
+      'work-item-detail',
+      'workplan',
+      'decision-log',
+      'readiness',
+      'software-factory',
+    ])('when the URL requests the %s panel', (panel) => {
+      beforeEach(async () => {
+        setWindowLocation(`?show=${panel}`);
+        await createComponent();
+      });
+
+      it('does not emit `select-child` event', () => {
+        expect(wrapper.emitted('select-child')).toBeUndefined();
+      });
+
+      it('does not report an error', () => {
+        expect(Sentry.captureException).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('when the URL holds neither a panel key nor an encoded child reference', () => {
+      beforeEach(async () => {
+        setWindowLocation('?show=not-a-panel');
+        await createComponent();
+      });
+
+      it('does not emit `select-child` event', () => {
+        expect(wrapper.emitted('select-child')).toBeUndefined();
+      });
+
+      it('reports the error', () => {
+        expect(Sentry.captureException).toHaveBeenCalledWith(expect.any(Error));
+      });
     });
 
     it('emits `select-child` event with child work item id on window `popstate` event', async () => {
@@ -604,7 +670,7 @@ describe('WorkItemTree', () => {
       ]);
     });
 
-    it('emits `select-child` event with `null` id on window `popstate` event when there is no show URL parameter', async () => {
+    it('emits `select-child` event with `null` id on window `popstate` without a show URL parameter', async () => {
       const encodedWorkItemId = btoa(JSON.stringify({ id: 31 }));
       setWindowLocation(`?show=${encodedWorkItemId}`);
       await createComponent();
@@ -650,28 +716,36 @@ describe('WorkItemTree', () => {
       await createComponent({
         workItemHierarchyTreeHandler: jest
           .fn()
-          .mockResolvedValue(workItemHierarchyTreeEmptyResponse),
+          .mockResolvedValue(workItemHierarchyTreeEmptyFeaturesResponse),
       });
 
       expect(findCrudComponent().props('collapsed')).toBe(true);
       expect(wrapper.findByTestId('crud-body').isVisible()).toBe(false);
     });
 
-    it('is not collapsed when children exist', async () => {
-      await createComponent();
-
-      expect(findCrudComponent().props('collapsed')).toBe(false);
-      expect(wrapper.findByTestId('crud-body').isVisible()).toBe(true);
-    });
-
-    it('is not collapsed when there are no children but an error occurred', async () => {
-      await createComponent({
-        workItemHierarchyTreeHandler: jest.fn().mockRejectedValue(new Error('Some error')),
+    describe('when children exist', () => {
+      beforeEach(async () => {
+        await createComponent();
       });
 
-      expect(findCrudComponent().props('collapsed')).toBe(false);
-      expect(wrapper.findByTestId('crud-body').isVisible()).toBe(true);
-      expect(findErrorMessage().exists()).toBe(true);
+      it('is not collapsed', () => {
+        expect(findCrudComponent().props('collapsed')).toBe(false);
+        expect(wrapper.findByTestId('crud-body').isVisible()).toBe(true);
+      });
+    });
+
+    describe('when there are no children but an error occurred', () => {
+      beforeEach(async () => {
+        await createComponent({
+          workItemHierarchyTreeHandler: jest.fn().mockRejectedValue(new Error('Some error')),
+        });
+      });
+
+      it('is not collapsed', () => {
+        expect(findCrudComponent().props('collapsed')).toBe(false);
+        expect(wrapper.findByTestId('crud-body').isVisible()).toBe(true);
+        expect(findErrorMessage().exists()).toBe(true);
+      });
     });
   });
 
@@ -694,15 +768,19 @@ describe('WorkItemTree', () => {
       expect(findWorkItemLinkChildrenWrapper().props('hiddenMetadataKeys')).toEqual(hiddenKeys);
     });
 
-    it('initializes metadata visibility state with defaults when localStorage is empty', async () => {
-      await createComponent();
+    describe('when localStorage is empty', () => {
+      beforeEach(async () => {
+        await createComponent();
+      });
 
-      expect(findWorkItemLinkChildrenWrapper().props('hiddenMetadataKeys')).toEqual(['parent']);
+      it('initializes metadata visibility state with defaults', () => {
+        expect(findWorkItemLinkChildrenWrapper().props('hiddenMetadataKeys')).toEqual(['parent']);
+      });
     });
 
     describe('metadata computed properties', () => {
       it.each(['labels', 'weight', 'milestone'])(
-        'updates %s visibility when hiddenMetadataKeys changes',
+        'updates %s visibility on hiddenMetadataKeys change',
         async (key) => {
           await createComponent();
 
@@ -726,12 +804,15 @@ describe('WorkItemTree', () => {
         jest.spyOn(utils, 'saveHiddenMetadataKeysToLocalStorage');
       });
 
-      it('updates hiddenMetadataKeys state when metadata visibility is changed', async () => {
-        await createComponent();
+      describe('when metadata visibility is changed', () => {
+        beforeEach(async () => {
+          await createComponent();
+          await findMoreActions().vm.$emit('update-hidden-metadata-keys', ['labels']);
+        });
 
-        await findMoreActions().vm.$emit('update-hidden-metadata-keys', ['labels']);
-
-        expect(findWorkItemLinkChildrenWrapper().props('hiddenMetadataKeys')).toEqual(['labels']);
+        it('updates hiddenMetadataKeys state', () => {
+          expect(findWorkItemLinkChildrenWrapper().props('hiddenMetadataKeys')).toEqual(['labels']);
+        });
       });
 
       it('persists metadata visibility state on remount', async () => {

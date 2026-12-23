@@ -8,7 +8,12 @@ module GitlabSubscriptions
 
       layout 'minimal'
 
+      before_action :ensure_no_credits_only_license
+      before_action :ensure_self_service_trials_available, only: :new
+
       feature_category :acquisition
+
+      before_action :require_trial_params, only: :create
 
       def new
         render GitlabSubscriptions::SelfManaged::TrialFormComponent.new(user: current_user)
@@ -37,6 +42,32 @@ module GitlabSubscriptions
       end
 
       private
+
+      def ensure_no_credits_only_license
+        return unless License.current&.credits_only?
+
+        redirect_to admin_subscription_path,
+          notice: s_("Trial|This instance has a subscription with GitLab Credits, so a trial isn't available.")
+      end
+
+      def ensure_self_service_trials_available
+        return if GitlabSubscriptions::SelfManaged::TrialAvailabilityService.execute
+
+        redirect_to subscription_portal_trial_url, allow_other_host: true
+      end
+
+      def subscription_portal_trial_url
+        query = request.query_parameters.symbolize_keys
+        query[:return_to] ||= general_admin_application_settings_url(anchor: 'js-add-license-toggle')
+
+        subscription_portal_new_trial_url(**query)
+      end
+
+      def require_trial_params
+        # Mirrors the `required` validators in create_trial_form.vue so direct POSTs can't skip them.
+        # `state` is intentionally excluded: the form only requires it for some countries.
+        create_params.require(%i[first_name last_name email_address company_name country])
+      end
 
       def create_params
         params.permit(

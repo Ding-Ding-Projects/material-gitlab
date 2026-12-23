@@ -14,15 +14,39 @@ RSpec.shared_examples 'dismisses the secrets manager nav badge on view' do
       sign_in(reporter)
     end
 
-    it 'dismisses the secrets manager nav badge callout for the user' do
-      request
+    context 'on a date before the badge expires' do
+      around do |example|
+        travel_to(::SecretsManagement::NavBadge::BADGE_EXPIRES_ON - 1.day) { example.run }
+      end
 
-      expect(Users::Callout.find_by(user: reporter, feature_name: :secrets_manager_nav_badge)).to be_present
+      it 'dismisses the secrets manager nav badge callout for the user' do
+        request
+
+        expect(Users::Callout.find_by(user: reporter, feature_name: :secrets_manager_nav_badge)).to be_present
+      end
+
+      context 'when the badge is already dismissed' do
+        # Dedicated user signed in only here so its `dismissed_callout?` state
+        # isn't affected by an earlier request on the shared signed-in user.
+        let_it_be(:dismissed_user, freeze: false) { create(:user, :with_namespace) }
+
+        before do
+          secrets_container.add_reporter(dismissed_user)
+          create(:callout, user: dismissed_user, feature_name: :secrets_manager_nav_badge)
+          sign_in(dismissed_user)
+        end
+
+        it 'does not dismiss the nav badge callout again' do
+          expect(Users::DismissCalloutService).not_to receive(:new)
+
+          request
+        end
+      end
     end
 
-    context 'when secrets_manager_paid_experience is disabled' do
-      before do
-        stub_feature_flags(secrets_manager_paid_experience: false)
+    context 'on a date after the badge expires' do
+      around do |example|
+        travel_to(::SecretsManagement::NavBadge::BADGE_EXPIRES_ON + 1.day) { example.run }
       end
 
       it 'does not dismiss the nav badge callout' do
@@ -31,36 +55,6 @@ RSpec.shared_examples 'dismisses the secrets manager nav badge on view' do
         request
 
         expect(Users::Callout.find_by(user: reporter, feature_name: :secrets_manager_nav_badge)).to be_nil
-      end
-    end
-
-    context 'when the badge has expired' do
-      it 'does not dismiss the nav badge callout' do
-        travel_to(::SecretsManagement::NavBadge::BADGE_EXPIRES_ON + 1.day) do
-          expect(Users::DismissCalloutService).not_to receive(:new)
-
-          request
-
-          expect(Users::Callout.find_by(user: reporter, feature_name: :secrets_manager_nav_badge)).to be_nil
-        end
-      end
-    end
-
-    context 'when the badge is already dismissed' do
-      # Dedicated user signed in only here so its `dismissed_callout?` state
-      # isn't affected by an earlier request on the shared signed-in user.
-      let_it_be(:dismissed_user, freeze: false) { create(:user, :with_namespace) }
-
-      before do
-        secrets_container.add_reporter(dismissed_user)
-        create(:callout, user: dismissed_user, feature_name: :secrets_manager_nav_badge)
-        sign_in(dismissed_user)
-      end
-
-      it 'does not dismiss the nav badge callout again' do
-        expect(Users::DismissCalloutService).not_to receive(:new)
-
-        request
       end
     end
   end

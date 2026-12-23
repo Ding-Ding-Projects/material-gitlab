@@ -9,6 +9,8 @@ RSpec.describe Gitlab::GithubImport::Stage::FinishImportWorker, feature_category
 
   let_it_be(:import_state) { create(:import_state, :started, project: project) }
 
+  let(:client) { instance_double(Gitlab::GithubImport::Client) }
+
   subject(:worker) { described_class.new }
 
   it_behaves_like Gitlab::GithubImport::StageMethods
@@ -37,7 +39,7 @@ RSpec.describe Gitlab::GithubImport::Stage::FinishImportWorker, feature_category
                 }
               )
 
-      worker.import(double(:client), project)
+      worker.import(client, project)
     end
 
     context 'when the reference store is empty' do
@@ -47,7 +49,7 @@ RSpec.describe Gitlab::GithubImport::Stage::FinishImportWorker, feature_category
 
         expect(Import::LoadPlaceholderReferencesWorker).not_to receive(:perform_async)
 
-        worker.import(double(:client), project)
+        worker.import(client, project)
 
         expect(described_class).not_to have_received(:perform_in)
       end
@@ -73,7 +75,7 @@ RSpec.describe Gitlab::GithubImport::Stage::FinishImportWorker, feature_category
             }
           )
 
-        worker.import(double(:client), project)
+        worker.import(client, project)
 
         expect(described_class).to have_received(:perform_in).with(30.seconds, project.id)
       end
@@ -89,7 +91,7 @@ RSpec.describe Gitlab::GithubImport::Stage::FinishImportWorker, feature_category
 
           expect(Import::LoadPlaceholderReferencesWorker).not_to receive(:perform_async)
 
-          worker.import(double(:client), project)
+          worker.import(client, project)
 
           expect(described_class).not_to have_received(:perform_in)
         end

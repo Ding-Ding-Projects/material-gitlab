@@ -15,7 +15,7 @@ RSpec.describe Projects::UpdateService, '#execute', feature_category: :groups_an
     let(:enabled) { true }
 
     let_it_be_with_reload(:user) { create(:user, :with_sign_ins) }
-    let_it_be_with_reload(:group) { create(:group_with_plan, plan: :free_plan, trial_ends_on: Date.today + 1.day) }
+    let_it_be_with_reload(:group) { create(:group_with_plan, plan: :free_plan, trial_ends_on: Date.current + 1.day) }
     let_it_be_with_reload(:project) { create(:project, :repository, creator: user, group: group) }
 
     before do
@@ -130,10 +130,204 @@ RSpec.describe Projects::UpdateService, '#execute', feature_category: :groups_an
       expect(project.mirror_user).to eq(user)
     end
 
+    context 'when updating the CI configuration path' do
+      let(:ci_config_path) { 'ci/new.yml' }
+
+      subject(:result) { update_project(project, user, ci_config_path: ci_config_path) }
+
+      context 'when the project is a mirror' do
+        let(:project) do
+          create(:project, mirror: true, import_url: 'http://example.com/repo.git', mirror_user: admin,
+            namespace: user.namespace)
+        end
+
+        context 'when the path changes' do
+          it 'makes the updating user the mirror user', :aggregate_failures do
+            expect(result).to eq(status: :success)
+            expect(project.reload).to have_attributes(ci_config_path: ci_config_path, mirror_user_id: user.id)
+          end
+
+          it 'audits the new mirror user' do
+            allow(::Gitlab::Audit::Auditor).to receive(:audit).and_call_original
+            expect(::Gitlab::Audit::Auditor).to receive(:audit).with(
+              hash_including(
+                name: 'pull_mirror_updated',
+                message: "Changed pull mirror mirror_user_id from #{admin.id} to #{user.id}",
+                additional_details: { change: 'mirror_user_id', from: admin.id, to: user.id }
+              )
+            )
+
+            expect(result).to eq(status: :success)
+          end
+
+          context 'when the mirroring license is unavailable' do
+            before do
+              project
+              stub_licensed_features(repository_mirrors: false)
+            end
+
+            it 'still makes the updating user the mirror user', :aggregate_failures do
+              expect(result).to eq(status: :success)
+              expect(project.reload).to have_attributes(ci_config_path: ci_config_path, mirror_user_id: user.id)
+            end
+          end
+        end
+
+        context 'when the path is unchanged' do
+          let(:ci_config_path) { 'ci/existing.yml' }
+
+          before do
+            project.update!(ci_config_path: ci_config_path)
+          end
+
+          it 'keeps the mirror user', :aggregate_failures do
+            expect(result).to eq(status: :success)
+            expect(project.reload.mirror_user).to eq(admin)
+          end
+        end
+
+        context 'when continuous GitHub sync is provider-bound' do
+          before do
+            project.update!(import_type: 'github')
+            create(:import_sync_repository, project: project, authority_state: :provider_canonical)
+            project.association(:import_sync_repository).reset
+          end
+
+          it 'updates the CI configuration path and mirror user', :aggregate_failures do
+            expect(result).to eq(status: :success)
+            expect(project.reload).to have_attributes(ci_config_path: ci_config_path, mirror_user_id: user.id)
+          end
+        end
+
+        context 'when the path changes from nil to blank' do
+          let(:ci_config_path) { '' }
+
+          it 'keeps the mirror user', :aggregate_failures do
+            expect(result).to eq(status: :success)
+            expect(project.reload.mirror_user).to eq(admin)
+          end
+        end
+      end
+
+      context 'when the project is not a mirror' do
+        let(:project) { create(:project, :repository, creator: user, namespace: user.namespace, mirror_user: admin) }
+
+        it 'keeps the mirror user', :aggregate_failures do
+          expect(result).to eq(status: :success)
+          expect(project.reload.mirror_user).to eq(admin)
+        end
+      end
+    end
+
     it 'forces an import job' do
-      expect_any_instance_of(EE::ProjectImportState).to receive(:force_import_job!).once
+      # expect_next_instance_of drops the block the association passes to `new`, so stub the built record instead.
+      allow(project).to receive(:import_state).and_wrap_original do |method|
+        method.call&.tap { |import_state| allow(import_state).to receive(:force_import_job!) }
+      end
 
       update_project(project, user, opts)
+
+      expect(project.import_state).to have_received(:force_import_job!).once
+    end
+
+    context 'when continuous GitHub sync is on' do
+      before do
+        project.update!(import_type: 'github')
+        create(:import_sync_repository, project: project,
+          authority_state: :provider_canonical)
+        project.association(:import_sync_repository).reset
+      end
+
+      it 'rejects enabling a pull mirror' do
+        result = update_project(project, user, opts)
+
+        expect(result).to eq(
+          status: :error,
+          message: 'Stop GitHub updates before adding a repository mirror.'
+        )
+        expect(project.reload).not_to be_mirror
+      end
+
+      it 'rejects pull-mirror configuration without the mirror flag' do
+        result = update_project(project, user, import_url: 'http://foo.com')
+
+        expect(result).to eq(
+          status: :error,
+          message: 'Stop GitHub updates before adding a repository mirror.'
+        )
+        expect(project.reload.import_url).to be_nil
+      end
+
+      it 'allows disabling a pull mirror' do
+        expect(update_project(project, user, mirror: false)).to eq(status: :success)
+      end
+
+      it 'allows disabling a pull mirror with the string values to_boolean recognizes as false' do
+        expect(update_project(project, user, mirror: 'false')).to eq(status: :success)
+        expect(update_project(project, user, mirror: '0')).to eq(status: :success)
+      end
+
+      it 'rejects an unparseable mirror value instead of treating it as disabling the mirror' do
+        result = update_project(project, user, mirror: 'maybe')
+
+        expect(result).to eq(
+          status: :error,
+          message: 'Stop GitHub updates before adding a repository mirror.'
+        )
+      end
+
+      it 'rejects a new import_url even alongside mirror: false' do
+        result = update_project(project, user, import_url: 'http://foo.com', mirror: false)
+
+        expect(result).to eq(
+          status: :error,
+          message: 'Stop GitHub updates before adding a repository mirror.'
+        )
+        expect(project.reload.import_url).to be_nil
+      end
+    end
+
+    context 'when the git import source is disabled #security', feature_category: :importers do
+      before do
+        stub_application_setting(import_sources: ['gitlab_project'])
+      end
+
+      it 'rejects username_only_import_url when not configuring a pull mirror' do
+        result = update_project(project, user, mirror: false, username_only_import_url: 'http://foo.com')
+
+        expect(result).to include(status: :error, message: 'git import source is disabled')
+        expect(project.reload.import_url).to be_nil
+      end
+
+      it 'allows username_only_import_url when configuring a pull mirror' do
+        result = update_project(project, user, mirror: true, username_only_import_url: 'http://foo.com')
+
+        expect(result).to eq(status: :success)
+        expect(project.reload.import_url).to eq('http://foo.com')
+      end
+
+      context 'when the project is a pull mirror' do
+        let_it_be_with_reload(:project) { create(:project, :mirror, :repository, creator: user, namespace: user.namespace) }
+        let!(:original_import_url) { project.import_url }
+
+        where(attribute: %i[import_url username_only_import_url])
+
+        with_them do
+          it 'rejects a new URL when the update disables the mirror' do
+            result = update_project(project, user, { mirror: false, attribute => 'http://foo.com' })
+
+            expect(result).to include(status: :error, message: 'git import source is disabled')
+            expect(project.reload.import_url).to eq(original_import_url)
+          end
+        end
+
+        it 'allows a new import_url when the update keeps the mirror' do
+          result = update_project(project, user, import_url: 'http://foo.com')
+
+          expect(result).to eq(status: :success)
+          expect(project.reload.import_url).to eq('http://foo.com')
+        end
+      end
     end
 
     context 'when update mirror branch setting' do
@@ -162,6 +356,97 @@ RSpec.describe Projects::UpdateService, '#execute', feature_category: :groups_an
 
         expect(result).to eq(status: :success)
         expect(project.only_mirror_protected_branches).to be_falsey
+      end
+    end
+
+    context 'when auditing pull mirror changes' do
+      before do
+        allow(::Gitlab::Audit::Auditor).to receive(:audit).and_call_original
+      end
+
+      it 'audits enabling the pull mirror' do
+        expect(::Gitlab::Audit::Auditor).to receive(:audit).with(
+          hash_including(
+            name: 'pull_mirror_created',
+            author: user,
+            scope: project,
+            target: project,
+            message: 'Created pull mirror from http://foo.com',
+            additional_details: hash_including(url: 'http://foo.com', mirror_user_id: user.id)
+          )
+        )
+
+        expect(update_project(project, user, opts)).to eq(status: :success)
+      end
+
+      it 'does not audit when the update fails' do
+        expect(::Gitlab::Audit::Auditor).not_to receive(:audit)
+
+        expect(update_project(project, user, opts.merge(mirror_user_id: admin.id))).to include(status: :error)
+      end
+
+      context 'when the project is a pull mirror' do
+        let_it_be_with_reload(:project) do
+          create(:project, :mirror, :repository, creator: user, namespace: user.namespace)
+        end
+
+        it 'audits a changed setting' do
+          expect(::Gitlab::Audit::Auditor).to receive(:audit).with(
+            hash_including(
+              name: 'pull_mirror_updated',
+              author: user,
+              scope: project,
+              target: project,
+              message: 'Changed pull mirror mirror_trigger_builds from false to true',
+              additional_details: { change: 'mirror_trigger_builds', from: false, to: true }
+            )
+          )
+
+          expect(update_project(project, user, mirror_trigger_builds: true)).to eq(status: :success)
+        end
+
+        it 'audits disabling the pull mirror' do
+          expect(::Gitlab::Audit::Auditor).to receive(:audit).with(
+            hash_including(
+              name: 'pull_mirror_destroyed',
+              author: user,
+              scope: project,
+              target: project,
+              message: "Deleted pull mirror from #{project.safe_import_url}",
+              additional_details: hash_including(url: project.safe_import_url, mirror_user_id: user.id)
+            )
+          )
+
+          expect(update_project(project, user, mirror: false)).to eq(status: :success)
+        end
+
+        it 'says when the branch regex is removed' do
+          project.project_setting.update!(mirror_branch_regex: 'feature-.*')
+
+          expect(::Gitlab::Audit::Auditor).to receive(:audit).with(
+            hash_including(
+              name: 'pull_mirror_updated',
+              message: 'Changed pull mirror mirror_branch_regex from feature-.* to none',
+              additional_details: { change: 'mirror_branch_regex', from: 'feature-.*', to: nil }
+            )
+          )
+
+          expect(update_project(project, user, only_mirror_protected_branches: true)).to eq(status: :success)
+          expect(project.reload.mirror_branch_regex).to be_nil
+        end
+
+        it 'does not build the auditor for an update without pull mirror settings' do
+          expect(::Repositories::PullMirrorAuditor).not_to receive(:new)
+          expect(project.import_data).not_to receive(:credentials)
+
+          expect(update_project(project, user, description: 'anything')).to eq(status: :success)
+        end
+
+        it 'does not audit an update that leaves the pull mirror settings unchanged' do
+          expect(::Gitlab::Audit::Auditor).not_to receive(:audit).with(hash_including(name: /\Apull_mirror_/))
+
+          expect(update_project(project, user, description: 'anything')).to eq(status: :success)
+        end
       end
     end
   end
@@ -212,7 +497,7 @@ RSpec.describe Projects::UpdateService, '#execute', feature_category: :groups_an
       include_examples 'audit event logging' do
         let!(:old_name) { project.full_name }
         let(:fail_condition!) do
-          allow_any_instance_of(Project).to receive(:update!).and_raise(ActiveRecord::RecordInvalid)
+          allow(project).to receive(:update!).and_raise(ActiveRecord::RecordInvalid)
         end
 
         def operation
@@ -236,7 +521,7 @@ RSpec.describe Projects::UpdateService, '#execute', feature_category: :groups_an
     describe '#path' do
       include_examples 'audit event logging' do
         let(:fail_condition!) do
-          allow_any_instance_of(Project).to receive(:update!).and_raise(ActiveRecord::RecordInvalid)
+          allow(project).to receive(:update!).and_raise(ActiveRecord::RecordInvalid)
         end
 
         def operation
@@ -287,7 +572,7 @@ RSpec.describe Projects::UpdateService, '#execute', feature_category: :groups_an
     describe '#visibility' do
       include_examples 'audit event logging' do
         let(:fail_condition!) do
-          allow_any_instance_of(Project).to receive(:update!).and_raise(ActiveRecord::RecordInvalid)
+          allow(project).to receive(:update!).and_raise(ActiveRecord::RecordInvalid)
         end
 
         def operation
@@ -341,6 +626,78 @@ RSpec.describe Projects::UpdateService, '#execute', feature_category: :groups_an
         update_default_branch
 
         expect(project.reload.default_branch).to eq('feature')
+      end
+    end
+
+    context 'when the Software Factory is available' do
+      let(:old_head) { project.repository.commit('master').id }
+      let(:new_head) { project.repository.commit('feature').id }
+
+      before do
+        allow(::Gitlab::Ai::SoftwareFactory).to receive(:available?).and_call_original
+        allow(::Gitlab::Ai::SoftwareFactory).to receive(:available?).with(project).and_return(true)
+      end
+
+      it 'enqueues a factory sync with the old and new head commits' do
+        expect(::Ai::DapFactory::SyncWorker).to receive(:perform_async)
+          .with(project.id, user.id, old_head, new_head, nil)
+
+        update_default_branch
+      end
+
+      it 'passes a blank old revision when the old default branch has no commit' do
+        allow(project.repository).to receive(:commit).and_call_original
+        allow(project.repository).to receive(:commit).with('master').and_return(nil)
+
+        expect(::Ai::DapFactory::SyncWorker).to receive(:perform_async)
+          .with(project.id, user.id, project.repository.blank_ref, new_head, nil)
+
+        update_default_branch
+      end
+
+      it 'passes a blank old revision when there was no previous default branch' do
+        allow(project).to receive(:default_branch).and_return(nil)
+
+        expect(::Ai::DapFactory::SyncWorker).to receive(:perform_async)
+          .with(project.id, user.id, project.repository.blank_ref, new_head, nil)
+
+        update_default_branch
+      end
+
+      it 'passes a SHA-256 blank old revision when the repository uses SHA-256' do
+        allow(project.repository).to receive(:commit).and_call_original
+        allow(project.repository).to receive(:commit).with('master').and_return(nil)
+        allow(project.repository).to receive(:blank_ref).and_return(Gitlab::Git::SHA256_BLANK_SHA)
+
+        expect(::Ai::DapFactory::SyncWorker).to receive(:perform_async)
+          .with(project.id, user.id, Gitlab::Git::SHA256_BLANK_SHA, new_head, nil)
+
+        update_default_branch
+      end
+
+      it 'does not enqueue a factory sync when the new default branch has no commit' do
+        allow(project.repository).to receive(:commit).and_call_original
+        allow(project.repository).to receive(:commit).with('feature').and_return(nil)
+
+        expect(::Ai::DapFactory::SyncWorker).not_to receive(:perform_async)
+
+        update_default_branch
+      end
+
+      it 'does not enqueue a factory sync when the default branch is not changed' do
+        expect(::Ai::DapFactory::SyncWorker).not_to receive(:perform_async)
+
+        update_default_branch(project.default_branch)
+      end
+    end
+
+    context 'when the Software Factory is not available' do
+      it 'does not enqueue a factory sync' do
+        allow(::Gitlab::Ai::SoftwareFactory).to receive(:available?).and_return(false)
+
+        expect(::Ai::DapFactory::SyncWorker).not_to receive(:perform_async)
+
+        update_default_branch
       end
     end
 
@@ -693,6 +1050,63 @@ RSpec.describe Projects::UpdateService, '#execute', feature_category: :groups_an
       end
     end
 
+    context 'when an ancestor admin lock disables Duo features and the project column is stale' do
+      let_it_be(:locked_group) do
+        create(:group).tap do |group|
+          group.namespace_settings.update!(
+            duo_features_enabled: false, lock_duo_features_enabled: true, admin_locked_duo_features_enabled: true
+          )
+        end
+      end
+
+      let(:locked_project) { create(:project, group: locked_group) }
+      let!(:locked_integration) { create(:amazon_q_integration, instance: false, project: locked_project) }
+      let(:remove_instance) { Ai::ServiceAccountMemberRemoveService.new(user, locked_project, service_account) }
+
+      before do
+        allow(::Ai::AmazonQ).to receive(:connected?).and_return(true)
+        allow(Ai::ServiceAccountMemberAddService).to receive(:new).and_call_original
+        allow(Ai::ServiceAccountMemberRemoveService).to receive(:new)
+          .with(user, locked_project, service_account).and_return(remove_instance)
+        allow(remove_instance).to receive(:execute).and_call_original
+        # The GraphQL lock never rewrites descendant project columns, so the pre-lock value is still stored.
+        locked_project.project_setting.save! if locked_project.project_setting.new_record?
+        locked_project.project_setting.update_column(:duo_features_enabled, true)
+      end
+
+      it 'keeps auto review off and removes the service account instead of adding it', :aggregate_failures do
+        params = { amazon_q_auto_review_enabled: true, project_setting_attributes: { duo_features_enabled: 'true' } }
+
+        update_project(locked_project, user, params)
+
+        expect(Ai::ServiceAccountMemberAddService).not_to have_received(:new)
+        expect(remove_instance).to have_received(:execute)
+        expect(locked_integration.reload.values_at(:availability, :auto_review_enabled)).to eq(['never_on', false])
+      end
+    end
+
+    context 'when GraphQL submits duo_features_enabled as a boolean false' do
+      it 'treats it as submitted and switches Amazon Q off', :aggregate_failures do
+        allow(::Ai::AmazonQ).to receive(:connected?).and_return(true)
+
+        update_project(project, user, { project_setting_attributes: { duo_features_enabled: false } })
+
+        expect(remove_instance).to have_received(:execute)
+        expect(integration.reload.values_at(:availability, :auto_review_enabled)).to eq(['never_on', false])
+      end
+    end
+
+    context 'when GraphQL submits duo_features_enabled as a boolean true' do
+      it 'treats it as submitted and adds the service account', :aggregate_failures do
+        allow(::Ai::AmazonQ).to receive(:connected?).and_return(true)
+
+        update_project(project, user, { project_setting_attributes: { duo_features_enabled: true } })
+
+        expect(add_instance).to have_received(:execute)
+        expect(integration.reload.availability).to eq('default_on')
+      end
+    end
+
     context 'for duo workflow project authorization' do
       let(:add_service) { instance_double(Ai::ServiceAccountMemberAddService) }
       let(:remove_service) { instance_double(Ai::ServiceAccountMemberRemoveService) }
@@ -733,6 +1147,22 @@ RSpec.describe Projects::UpdateService, '#execute', feature_category: :groups_an
             expect(Ai::ServiceAccountMemberRemoveService).not_to have_received(:new)
           end
         end
+      end
+    end
+
+    context 'when duo_features_enabled is not submitted' do
+      before do
+        allow(::Ai::DuoWorkflow).to receive(:connected?).and_return(true)
+        allow(Ai::ServiceAccountMemberAddService).to receive(:new).and_call_original
+        allow(Ai::ServiceAccountMemberRemoveService).to receive(:new).and_call_original
+      end
+
+      it 'leaves the service account membership alone', :aggregate_failures do
+        result = update_project(project, user, { description: 'unrelated change' })
+
+        expect(result[:status]).to eq(:success)
+        expect(Ai::ServiceAccountMemberAddService).not_to have_received(:new)
+        expect(Ai::ServiceAccountMemberRemoveService).not_to have_received(:new)
       end
     end
   end
@@ -808,7 +1238,7 @@ RSpec.describe Projects::UpdateService, '#execute', feature_category: :groups_an
     end
   end
 
-  shared_examples 'updating a sec AI workflow setting via update service' do |setting_attribute, feature_flag|
+  shared_examples 'updating a sec AI workflow setting via update service' do |setting_attribute|
     let_it_be_with_reload(:project) { create(:project) }
     let_it_be(:maintainer) { create(:user, maintainer_of: project) }
     let_it_be(:developer) { create(:user, developer_of: project) }
@@ -834,18 +1264,6 @@ RSpec.describe Projects::UpdateService, '#execute', feature_category: :groups_an
 
         expect(project.reload.project_setting.public_send(setting_attribute)).to be(true)
       end
-
-      context "when #{feature_flag} FF is disabled" do
-        before do
-          stub_feature_flags(feature_flag => false)
-        end
-
-        it 'silently drops the attribute' do
-          update_project(project, security_manager, opts)
-
-          expect(project.reload.project_setting.public_send(setting_attribute)).to be(false)
-        end
-      end
     end
 
     context 'when the user has neither update_duo_settings nor the ability' do
@@ -858,18 +1276,66 @@ RSpec.describe Projects::UpdateService, '#execute', feature_category: :groups_an
   end
 
   describe 'when updating duo_sast_vr_workflow_enabled' do
-    it_behaves_like 'updating a sec AI workflow setting via update service',
-      :duo_sast_vr_workflow_enabled, :update_sast_vr_setting_permission
+    it_behaves_like 'updating a sec AI workflow setting via update service', :duo_sast_vr_workflow_enabled
   end
 
   describe 'when updating duo_sast_fp_detection_enabled' do
-    it_behaves_like 'updating a sec AI workflow setting via update service',
-      :duo_sast_fp_detection_enabled, :update_false_positive_detection_setting_permission
+    it_behaves_like 'updating a sec AI workflow setting via update service', :duo_sast_fp_detection_enabled
   end
 
   describe 'when updating duo_secret_detection_fp_enabled' do
-    it_behaves_like 'updating a sec AI workflow setting via update service',
-      :duo_secret_detection_fp_enabled, :update_false_positive_detection_setting_permission
+    it_behaves_like 'updating a sec AI workflow setting via update service', :duo_secret_detection_fp_enabled
+  end
+
+  describe 'when updating duo_vulnerability_context_analysis_enabled' do
+    let_it_be_with_reload(:project) { create(:project) }
+    let_it_be(:maintainer) { create(:user, maintainer_of: project) }
+    let_it_be(:developer) { create(:user, developer_of: project) }
+    let_it_be(:security_manager) { create(:user, security_manager_of: project) }
+
+    let(:opts) { { project_setting_attributes: { duo_vulnerability_context_analysis_enabled: true } } }
+
+    before do
+      project.project_setting.update!(duo_vulnerability_context_analysis_enabled: false)
+    end
+
+    context 'when the user has update_duo_settings' do
+      it 'updates the value' do
+        update_project(project, maintainer, opts)
+
+        expect(project.reload.project_setting.duo_vulnerability_context_analysis_enabled).to be(true)
+      end
+    end
+
+    context 'when the user is a security manager' do
+      it 'updates the value' do
+        update_project(project, security_manager, opts)
+
+        expect(project.reload.project_setting.duo_vulnerability_context_analysis_enabled).to be(true)
+      end
+    end
+
+    context 'when the user has neither update_duo_settings nor the ability' do
+      it 'silently drops the attribute' do
+        update_project(project, developer, opts)
+
+        expect(project.reload.project_setting.duo_vulnerability_context_analysis_enabled).to be(false)
+      end
+
+      context 'when params are ActionController::Parameters, as in the controller path' do
+        let(:opts) do
+          ActionController::Parameters
+            .new(project_setting_attributes: { duo_vulnerability_context_analysis_enabled: true })
+            .permit(project_setting_attributes: [:duo_vulnerability_context_analysis_enabled])
+        end
+
+        it 'silently drops the attribute instead of raising NoMethodError', :aggregate_failures do
+          expect { update_project(project, developer, opts) }.not_to raise_error
+
+          expect(project.reload.project_setting.duo_vulnerability_context_analysis_enabled).to be(false)
+        end
+      end
+    end
   end
 
   describe 'tracking who enabled the Duo dependency-bump breaking-changes setting' do
@@ -970,27 +1436,185 @@ RSpec.describe Projects::UpdateService, '#execute', feature_category: :groups_an
     end
   end
 
-  describe 'when updating ai_audit_events_storage_enabled' do
+  describe 'when updating AI audit events storage settings' do
+    using RSpec::Parameterized::TableSyntax
+
     let_it_be_with_reload(:project) { create(:project) }
     let_it_be(:maintainer) { create(:user, maintainer_of: project) }
     let_it_be(:security_manager) { create(:user, security_manager_of: project) }
 
-    let(:opts) { { project_setting_attributes: { ai_audit_events_storage_enabled: true } } }
+    where(:setting) do
+      %i[
+        ai_audit_events_storage_enabled
+        ai_governance_dap_dashboard_enabled
+        ai_governance_external_agents_dashboard_enabled
+        ai_governance_mcp_auditing_enabled
+      ]
+    end
 
-    context 'when the user has update_storage_ai_audit_events' do
-      it 'updates the value' do
-        update_project(project, security_manager, opts)
+    with_them do
+      let(:opts) { { project_setting_attributes: { setting => true } } }
 
-        expect(project.reload.project_setting.ai_audit_events_storage_enabled).to be(true)
+      context 'when the user has update_storage_ai_audit_events' do
+        it 'updates the value' do
+          update_project(project, security_manager, opts)
+
+          expect(project.reload.project_setting.public_send(setting)).to be(true)
+        end
+      end
+
+      context 'when the user does not have update_storage_ai_audit_events' do
+        it 'silently drops the attribute' do
+          update_project(project, maintainer, opts)
+
+          expect(project.reload.project_setting.public_send(setting)).to be(false)
+        end
+      end
+    end
+  end
+
+  describe 'when updating ai_audit_events_storage_enabled alone' do
+    let_it_be_with_reload(:project) { create(:project) }
+    let_it_be(:security_manager) { create(:user, security_manager_of: project) }
+
+    it 'saves the synced AI Governance settings' do
+      update_project(project, security_manager, { project_setting_attributes: { ai_audit_events_storage_enabled: true } })
+
+      expect(project.reload.project_setting).to have_attributes(
+        ai_audit_events_storage_enabled: true,
+        ai_governance_enabled: true,
+        ai_governance_dap_dashboard_enabled: true,
+        ai_governance_external_agents_dashboard_enabled: true,
+        ai_governance_mcp_auditing_enabled: true
+      )
+    end
+  end
+
+  describe 'when updating duo_code_review_default_depth' do
+    let_it_be_with_reload(:project) { create(:project, :in_group) }
+    let_it_be(:maintainer) { create(:user, maintainer_of: project) }
+
+    let(:opts) do
+      { project_setting_attributes: { duo_code_review_depth_allowed: true, duo_code_review_default_depth: 'standard' } }
+    end
+
+    it 'tracks the new default level' do
+      expect { update_project(project, maintainer, opts) }
+        .to trigger_internal_events('duo_code_review_default_level_changed')
+        .with(
+          user: maintainer,
+          project: project,
+          namespace: project.namespace,
+          additional_properties: { label: 'standard', property: 'project' }
+        )
+    end
+
+    it 'does not track when the default level is unchanged' do
+      project.project_setting.update!(duo_code_review_depth_allowed: true, duo_code_review_default_depth: 'standard')
+      project.reload
+
+      expect { update_project(project, maintainer, opts) }
+        .not_to trigger_internal_events('duo_code_review_default_level_changed')
+    end
+  end
+
+  context 'with the settings gate skip param' do
+    it 'strips the param and does not consult the settings gate', :aggregate_failures do
+      expect(::Govern::PolicyEngine::SettingsChangeGate).not_to receive(:for_project)
+
+      result = update_project(project, user, { request_access_enabled: false, skip_govern_settings_gate: true })
+
+      expect(result[:status]).to eq(:success)
+      expect(project.reload.request_access_enabled).to be(false)
+    end
+
+    it 'consults the gate when the param is absent' do
+      expect(::Govern::PolicyEngine::SettingsChangeGate).to receive(:for_project).and_call_original
+
+      update_project(project, user, { request_access_enabled: false })
+    end
+  end
+
+  context 'when a spec stubs validate! so the gate never runs' do
+    it 'returns the success without warnings instead of raising', :aggregate_failures do
+      service = described_class.new(project, user, { request_access_enabled: false })
+      allow(service).to receive(:validate!)
+
+      result = service.execute
+
+      expect(result[:status]).to eq(:success)
+      expect(result).not_to have_key(::Govern::PolicyEngine::SettingsChangeGate::WARNINGS_RESULT_KEY)
+    end
+  end
+
+  describe 'syncing foundational flows' do
+    using RSpec::Parameterized::TableSyntax
+
+    let_it_be(:group) { create(:group) }
+    let_it_be(:owner) { create(:user, owner_of: group) }
+    let_it_be_with_reload(:project) { create(:project, group: group) }
+
+    where(:attribute) { %i[duo_features_enabled duo_remote_flows_enabled duo_foundational_flows_enabled] }
+
+    with_them do
+      it 'queues the project foundational flows sync when the setting changes' do
+        new_value = !project.project_setting.public_send(attribute)
+
+        expect(Ai::Catalog::Flows::SyncProjectFoundationalFlowsWorker)
+          .to receive(:perform_async).with(project.id, owner.id)
+
+        update_project(project, owner, project_setting_attributes: { attribute => new_value })
       end
     end
 
-    context 'when the user does not have update_storage_ai_audit_events' do
-      it 'silently drops the attribute' do
-        update_project(project, maintainer, opts)
+    it 'queues the sync when the setting is passed as a project attribute' do
+      expect(Ai::Catalog::Flows::SyncProjectFoundationalFlowsWorker)
+        .to receive(:perform_async).with(project.id, owner.id)
 
-        expect(project.reload.project_setting.ai_audit_events_storage_enabled).to be(false)
-      end
+      update_project(project, owner, duo_remote_flows_enabled: !project.duo_remote_flows_enabled)
+    end
+
+    it 'queues the sync without a user when there is no current user' do
+      expect(Ai::Catalog::Flows::SyncProjectFoundationalFlowsWorker)
+        .to receive(:perform_async).with(project.id, nil)
+
+      update_project(project, nil, duo_remote_flows_enabled: !project.duo_remote_flows_enabled)
+    end
+
+    it 'does not queue the sync when neither setting changes' do
+      expect(Ai::Catalog::Flows::SyncProjectFoundationalFlowsWorker).not_to receive(:perform_async)
+
+      update_project(project, owner, description: 'New description')
+    end
+
+    it 'does not queue the sync when a setting is passed with its current value' do
+      # Saved first, so the update has a settings row to compare against.
+      project.project_setting.update!(duo_features_enabled: true)
+      project.reload
+
+      expect(Ai::Catalog::Flows::SyncProjectFoundationalFlowsWorker).not_to receive(:perform_async)
+
+      update_project(project, owner, project_setting_attributes: { duo_features_enabled: true })
+    end
+
+    it 'does not queue the sync when the settings were saved earlier and this update leaves them alone' do
+      project.project_setting.update!(duo_features_enabled: !project.project_setting.duo_features_enabled)
+
+      expect(Ai::Catalog::Flows::SyncProjectFoundationalFlowsWorker).not_to receive(:perform_async)
+
+      update_project(project, owner, description: 'New description')
+    end
+
+    it 'queues the sync after the transaction commits when updated inside one' do
+      new_value = !project.project_setting.duo_features_enabled
+      jobs = Ai::Catalog::Flows::SyncProjectFoundationalFlowsWorker.jobs
+
+      expect do
+        Project.transaction do
+          expect { update_project(project, owner, project_setting_attributes: { duo_features_enabled: new_value }) }
+            .not_to change { jobs.size }
+        end
+      end.to change { jobs.size }.by(1)
     end
   end
 

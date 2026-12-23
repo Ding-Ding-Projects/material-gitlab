@@ -114,9 +114,14 @@ describe('ServiceAccountsItem', () => {
         expect(findCollapsibleListbox().props('toggleText')).toBe('service-account-1');
       });
 
-      it('shows default text when no account selected', () => {
-        createComponent({ selectedItem: {} });
-        expect(findCollapsibleListbox().props('toggleText')).toBe('Select service account');
+      describe('when no account selected', () => {
+        beforeEach(() => {
+          createComponent({ selectedItem: {} });
+        });
+
+        it('shows default text', () => {
+          expect(findCollapsibleListbox().props('toggleText')).toBe('Select service account');
+        });
       });
 
       it('passes selected id to listbox', () => {
@@ -139,21 +144,29 @@ describe('ServiceAccountsItem', () => {
 
   describe('Events', () => {
     describe('set-account event', () => {
-      it('emits set-account when service account is selected', async () => {
-        createComponent();
-        await findCollapsibleListbox().vm.$emit('select', '1');
+      describe('when service account is selected', () => {
+        beforeEach(async () => {
+          createComponent();
+          await findCollapsibleListbox().vm.$emit('select', '1');
+        });
 
-        expect(wrapper.emitted('set-account')).toHaveLength(1);
-        expect(wrapper.emitted('set-account')[0]).toEqual([{ id: '1' }]);
+        it('emits set-account', () => {
+          expect(wrapper.emitted('set-account')).toHaveLength(1);
+          expect(wrapper.emitted('set-account')[0]).toEqual([{ id: '1' }]);
+        });
       });
     });
 
     describe('remove event', () => {
-      it('emits remove when remove button is clicked', async () => {
-        createComponent();
-        await findRemoveButton().vm.$emit('click');
+      describe('when remove button is clicked', () => {
+        beforeEach(async () => {
+          createComponent();
+          await findRemoveButton().vm.$emit('click');
+        });
 
-        expect(wrapper.emitted('remove')).toHaveLength(1);
+        it('emits remove', () => {
+          expect(wrapper.emitted('remove')).toHaveLength(1);
+        });
       });
     });
   });

@@ -158,7 +158,7 @@ ORDER BY (project_id, merged_at, id);
 ```
 
 Similarly to the [activity data example](gitlab_activity_data.md), we use the
-`ReplacingMergeTree` engine. Several columns of the merge request record may change,
+`ReplacingMergeTree` engine. Several columns of the merge request record might change,
 so keeping the table up-to-date is important.
 
 The database table is ordered by the `project_id, merged_at, id` columns. This ordering
@@ -177,7 +177,7 @@ LIMIT 1000000;
 
 > [!note]
 > Some integer data types were cast as `UInt8` so it is highly probable that they
-> have same values across different rows.
+> have the same values across different rows.
 
 The original count query only aggregated data for one month. With ClickHouse, we can
 attempt aggregating the data for the whole year.
@@ -325,7 +325,7 @@ The problem with this approach is that the number of banned users could increase
 
 #### Idea 2: replicate the `banned_users` table
 
-Assuming that the `banned_users table` doesn't grow to millions of rows, we could
+Assuming that the `banned_users` table doesn't grow to millions of rows, we could
 attempt to periodically sync the whole table to ClickHouse. With this approach,
 a mostly consistent `banned_users` table could be used in the ClickHouse database query:
 

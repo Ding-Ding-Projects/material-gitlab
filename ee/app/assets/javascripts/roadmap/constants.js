@@ -13,6 +13,9 @@ export const EPIC_ITEM_HEIGHT = 50;
 // Counterpart: $timeline-cell-width in roadmap.scss
 export const TIMELINE_CELL_MIN_WIDTH = 180;
 
+// Counterpart: $timeline-cell-height in roadmap.scss
+export const MILESTONE_ITEM_HEIGHT = 32;
+
 export const SCROLL_BAR_SIZE = 16;
 
 export const EPIC_HIGHLIGHT_REMOVE_AFTER = 3000;
@@ -57,6 +60,9 @@ export const EPIC_LEVEL_MARGIN = {
 };
 
 export const ROADMAP_PAGE_SIZE = 50;
+
+export const MILESTONES_PAGE_SIZE = 100;
+export const MILESTONES_MAX_REQUEST_COUNT = 20;
 
 export const PROGRESS_WEIGHT = 'WEIGHT';
 export const PROGRESS_COUNT = 'COUNT';

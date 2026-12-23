@@ -31,7 +31,7 @@ module API
       end
 
       params do
-        requires :id, type: String, desc: 'The ID of the occurrence'
+        requires :id, type: String, desc: 'ID of the occurrence.'
       end
       resource :occurrences do
         before do
@@ -41,11 +41,19 @@ module API
 
         desc 'Get vulnerabilities' do
           detail 'Returns vulnerabilities related to an occurrence.'
+          success ::API::Entities::DependenciesVulnerabilities
+          is_array true
           tags ['dependency_management']
+          failure [
+            { code: 401, message: 'Unauthorized' },
+            { code: 403, message: 'Forbidden' },
+            { code: 404, message: 'Not found' }
+          ]
         end
+        route_setting :tier, :ultimate
         route_setting :authorization, permissions: :read_sbom_occurrence, boundary_type: :project,
           boundary: -> { project }
-        get 'vulnerabilities' do
+        get 'vulnerabilities' do # rubocop:disable API/ListEndpointPagination -- capped at LIMIT (100)
           options = { occurrence_id: params[:id], project: project }
 
           present ::API::Entities::DependenciesVulnerabilities.represent(vulnerabilities, options)

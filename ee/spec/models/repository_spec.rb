@@ -60,11 +60,14 @@ RSpec.describe Repository, feature_category: :source_code_management do
 
   describe '#fetch_upstream' do
     let(:url) { "http://example.com" }
+    let(:refmap) do
+      ['+refs/heads/*:refs/remotes/upstream/*', '+refs/tags/*:refs/remotes/upstream-tags/*']
+    end
 
     it 'fetches the URL without creating a remote' do
       expect(repository)
         .to receive(:fetch_remote)
-        .with(url, refmap: ['+refs/heads/*:refs/remotes/upstream/*'], ssh_auth: nil, forced: true, resolved_address: '')
+        .with(url, refmap: refmap, no_tags: true, ssh_auth: nil, forced: true, resolved_address: '')
         .and_return(nil)
 
       repository.fetch_upstream(url, forced: true)
@@ -75,10 +78,75 @@ RSpec.describe Repository, feature_category: :source_code_management do
 
       expect(repository)
         .to receive(:fetch_remote)
-        .with(url, refmap: ['+refs/heads/*:refs/remotes/upstream/*'], ssh_auth: nil, forced: true, resolved_address: resolved_address)
+        .with(url, refmap: refmap, no_tags: true, ssh_auth: nil, forced: true, resolved_address: resolved_address)
         .and_return(nil)
 
       repository.fetch_upstream(url, forced: true, resolved_address: resolved_address)
+    end
+
+    # no_tags drops git's implicit refs/tags/*:refs/tags/* refspec, so only the
+    # staging refspec above brings upstream tags in, and refs/tags/ is never a
+    # fetch target.
+    it 'maps no upstream ref into refs/tags/' do
+      expect(repository).to receive(:fetch_remote) do |_url, **options|
+        expect(options[:no_tags]).to be(true)
+        expect(options[:refmap]).to all(satisfy { |spec| !spec.split(':').last.start_with?('refs/tags/') })
+      end
+
+      repository.fetch_upstream(url, forced: true)
+    end
+
+    # Every other spec in this suite stubs the Gitaly boundary, so these run a
+    # real fetch: the whole point of the refmap is git's behaviour, not ours.
+    context 'with a real fetch from an upstream repository' do
+      let(:upstream_url) { TestEnv.factory_repo_path.to_s }
+      let(:tag_name) { 'v1.0.0' }
+
+      def raw_target(ref_name)
+        repository.raw_repository.list_refs([ref_name]).first&.target
+      end
+
+      it 'stages the upstream tag and leaves the local tag where it was', :aggregate_failures do
+        upstream_target = raw_target("refs/tags/#{tag_name}")
+        masterrev = repository.find_branch('master').dereferenced_target.id
+
+        # Without this the assertions below still pass if the seed repo loses
+        # the tag, comparing nil against nil.
+        expect(upstream_target).to be_present
+
+        # The local tag now disagrees with the upstream, the way a protected tag
+        # does when an upstream rewrites it.
+        repository.write_ref("refs/tags/#{tag_name}", masterrev)
+        expect(raw_target("refs/tags/#{tag_name}")).to eq(masterrev)
+        expect(upstream_target).not_to eq(masterrev)
+
+        repository.fetch_upstream(upstream_url, forced: true)
+
+        expect(raw_target("refs/tags/#{tag_name}")).to eq(masterrev)
+        expect(raw_target("#{described_class::MIRROR_TAG_REF_PREFIX}#{tag_name}")).to eq(upstream_target)
+      end
+
+      # The staged namespace is a sibling of the branch namespace, so a glob
+      # matching refs/remotes/upstream* would turn every upstream tag into a
+      # branch to sync.
+      it 'does not expose staged tags as upstream branches', :aggregate_failures do
+        repository.fetch_upstream(upstream_url, forced: true)
+
+        # Without a staged ref and real branches the grep below passes for the
+        # wrong reason.
+        expect(raw_target("#{described_class::MIRROR_TAG_REF_PREFIX}#{tag_name}")).to be_present
+
+        branch_names = repository.upstream_branches.map(&:name)
+
+        expect(branch_names).to include('master')
+        expect(branch_names.grep(/#{Regexp.escape(tag_name)}/)).to be_empty
+      end
+
+      it 'fetches upstream branches into the mirror remote' do
+        repository.fetch_upstream(upstream_url, forced: true)
+
+        expect(raw_target("refs/remotes/#{described_class::MIRROR_REMOTE}/master")).to be_present
+      end
     end
   end
 
@@ -114,9 +182,11 @@ RSpec.describe Repository, feature_category: :source_code_management do
 
         options = { search_level: 'project', project_ids: [project.id] }
 
-        expect(project.repository.find_commits_by_message_with_elastic('initial', options: options).first).to be_a(Commit)
-        expect(project.repository.find_commits_by_message_with_elastic('initial', options: options).count).to eq(1)
-        expect(project.repository.find_commits_by_message_with_elastic('initial', options: options).total_count).to eq(1)
+        commits = project.repository.find_commits_by_message_with_elastic('initial', options: options)
+
+        expect(commits.first).to be_a(Commit)
+        expect(commits.count).to eq(1)
+        expect(commits.total_count).to eq(1)
       end
     end
   end
@@ -134,7 +204,7 @@ RSpec.describe Repository, feature_category: :source_code_management do
 
   describe '#keep_around' do
     let(:sha) { sample_commit.id }
-    let(:event) { instance_double('::Repositories::KeepAroundRefsCreatedEvent') }
+    let(:event) { instance_double(::Repositories::KeepAroundRefsCreatedEvent) }
     let(:event_data) { { project_id: project.id } }
 
     context 'on a Geo primary' do
@@ -339,6 +409,8 @@ RSpec.describe Repository, feature_category: :source_code_management do
   end
 
   describe "#insights_config_for" do
+    let_it_be(:config) { "monthlyBugsCreated:\n  title: My chart" }
+
     context 'when no config file exists' do
       it 'returns nil if does not exist' do
         expect(repository.insights_config_for(repository.root_ref)).to be_nil
@@ -352,13 +424,15 @@ RSpec.describe Repository, feature_category: :source_code_management do
     end
 
     it 'returns a valid Insights config file' do
-      project = create(:project, :custom_repo, files: { Gitlab::Insights::CONFIG_FILE_PATH => "monthlyBugsCreated:\n  title: My chart" })
+      project = create(:project, :custom_repo, files: { Gitlab::Insights::CONFIG_FILE_PATH => config })
 
-      expect(project.repository.insights_config_for(project.repository.root_ref)).to eq("monthlyBugsCreated:\n  title: My chart")
+      expect(project.repository.insights_config_for(project.repository.root_ref)).to eq(config)
     end
 
     context 'when the config file exceeds the max YAML size' do
-      let_it_be(:project) { create(:project, :custom_repo, files: { Gitlab::Insights::CONFIG_FILE_PATH => "monthlyBugsCreated:\n  title: My chart" }) }
+      let_it_be(:project) do
+        create(:project, :custom_repo, files: { Gitlab::Insights::CONFIG_FILE_PATH => config })
+      end
 
       before do
         stub_application_setting(max_yaml_size_bytes: 1)
@@ -373,7 +447,9 @@ RSpec.describe Repository, feature_category: :source_code_management do
     end
 
     context 'when the config file is within the max YAML size' do
-      let_it_be(:project) { create(:project, :custom_repo, files: { Gitlab::Insights::CONFIG_FILE_PATH => "monthlyBugsCreated:\n  title: My chart" }) }
+      let_it_be(:project) do
+        create(:project, :custom_repo, files: { Gitlab::Insights::CONFIG_FILE_PATH => config })
+      end
 
       before do
         stub_application_setting(max_yaml_size_bytes: 1.megabyte)
@@ -382,59 +458,7 @@ RSpec.describe Repository, feature_category: :source_code_management do
       it 'returns the content without calling blob_data_at' do
         expect(project.repository).not_to receive(:blob_data_at)
 
-        expect(project.repository.insights_config_for(project.repository.root_ref)).to eq("monthlyBugsCreated:\n  title: My chart")
-      end
-    end
-  end
-
-  describe '#code_review_custom_instructions_for' do
-    context 'when no instructions file exists' do
-      it 'returns nil' do
-        expect(repository.code_review_custom_instructions_for(repository.root_ref)).to be_nil
-      end
-    end
-
-    context 'when instructions file exists' do
-      let(:yaml_content) do
-        <<~YAML
-          instructions:
-            - name: 'My rule'
-              instructions: 'Do this'
-        YAML
-      end
-
-      let(:project) do
-        create(:project, :custom_repo, files: { '.gitlab/duo/mr-review-instructions.yaml' => yaml_content })
-      end
-
-      it 'returns the instructions file content' do
-        expect(project.repository.code_review_custom_instructions_for(project.repository.root_ref)).to eq(yaml_content)
-      end
-    end
-  end
-
-  describe '#code_review_automated_rules_for' do
-    context 'when no automated rules file exists' do
-      it 'returns nil' do
-        expect(repository.code_review_automated_rules_for(repository.root_ref)).to be_nil
-      end
-    end
-
-    context 'when automated rules file exists' do
-      let(:yaml_content) do
-        <<~YAML
-          exclude:
-            authors:
-              - 'dependabot'
-        YAML
-      end
-
-      let(:project) do
-        create(:project, :custom_repo, files: { '.gitlab/duo/mr-review-automated-rules.yaml' => yaml_content })
-      end
-
-      it 'returns the automated rules file content' do
-        expect(project.repository.code_review_automated_rules_for(project.repository.root_ref)).to eq(yaml_content)
+        expect(project.repository.insights_config_for(project.repository.root_ref)).to eq(config)
       end
     end
   end

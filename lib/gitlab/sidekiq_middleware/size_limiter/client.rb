@@ -8,7 +8,7 @@ module Gitlab
       # payload should be small and simple. Read more at:
       # https://github.com/mperham/sidekiq/wiki/Best-Practices#1-make-your-job-parameters-small-and-simple
       class Client
-        def call(worker_class, job, queue, _redis_pool)
+        def call(worker_class, job, _queue, _redis_pool)
           ::Gitlab::SidekiqMiddleware::SizeLimiter::Validator.validate!(worker_class, job)
 
           yield

@@ -5,14 +5,50 @@ module EE
     extend ActiveSupport::Concern
 
     READONLY_ABILITIES = %i[
-      admin_tag
-      push_to_delete_protected_branch
+      _update_owned_trigger
+      admin_build
+      admin_cluster
+      admin_container_image
+      admin_feature_flag
+      admin_merge_request
+      admin_pipeline
+      admin_pipeline_schedule
+      admin_software_license_policy
+      admin_vulnerability
+      admin_wiki
+      confirm_vulnerability
+      create_commit_status
+      create_container_registry_protection_tag_rule
+      create_container_repository_protection_rule
+      create_environment_terminal
       create_merge_request_from
       create_merge_request_in
-      admin_software_license_policy
-      create_test_case
       create_package
-      create_commit_status
+      create_release
+      create_repository_tag
+      create_test_case
+      create_vulnerability_feedback
+      delete_container_registry_protection_tag_rule
+      delete_container_repository_protection_rule
+      delete_iteration
+      delete_pipeline_schedule
+      delete_repository_tag
+      delete_snippet
+      delete_wiki
+      dismiss_vulnerability
+      push_to_delete_protected_branch
+      reset_feature_flags_client_token
+      resolve_vulnerability
+      revert_vulnerability
+      update_approvers
+      update_container_registry_protection_tag_rule
+      update_container_repository_protection_rule
+      update_finding_custom_risk_score
+      update_release
+      update_repository_tag
+      update_vulnerability_feedback
+      update_vulnerability_label
+      update_vulnerability_severity
     ].freeze
 
     READONLY_FEATURES = %i[
@@ -27,12 +63,8 @@ module EE
       deployment
       container_image
       cluster
-      release
-      approvers
-      vulnerability_feedback
       vulnerability
       feature_flag
-      feature_flags_client
       iteration
     ].freeze
 

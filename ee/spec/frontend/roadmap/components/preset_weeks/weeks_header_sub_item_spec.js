@@ -12,7 +12,7 @@ const mockTimeframeWeeks = getTimeframeForRangeType({
   initialDate: mockTimeframeInitialDate,
 });
 
-describe('MonthsHeaderSubItemComponent', () => {
+describe('WeeksHeaderSubItemComponent', () => {
   let wrapper;
 
   const createComponent = ({
@@ -77,9 +77,13 @@ describe('MonthsHeaderSubItemComponent', () => {
     expect(wrapper.find('.sublabel-value').exists()).toBe(true);
   });
 
-  it('renders element with class `current-day-indicator-header` when hasToday is true', () => {
-    createComponent();
+  describe('when hasToday is true', () => {
+    beforeEach(() => {
+      createComponent();
+    });
 
-    expect(wrapper.find('.current-day-indicator-header.preset-weeks').exists()).toBe(true);
+    it('renders element with class `current-day-indicator-header`', () => {
+      expect(wrapper.find('.current-day-indicator-header.preset-weeks').exists()).toBe(true);
+    });
   });
 });

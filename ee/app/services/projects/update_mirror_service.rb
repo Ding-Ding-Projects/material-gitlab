@@ -14,11 +14,16 @@ module Projects
     ASYNC_BRANCH_BATCH_DELAY = 30.seconds
     ASYNC_BRANCH_THRESHOLD = 100
     MAXIMUM_ASYNC_BRANCHES = 1000
+    MAX_REPORTED_TAGS = 10
+
+    # A nil old_target means the tag does not exist locally yet. ref holds the
+    # raw bytes, since name is escaped and does not round-trip for non-UTF-8 tags.
+    TagChange = Data.define(:name, :ref, :old_target, :new_target)
 
     def execute
       validate_import_url!
 
-      unless can?(current_user, :access_git)
+      unless Ability.allowed?(current_user, :access_git)
         return error('The mirror user is not allowed to perform any git operations.')
       end
 
@@ -30,7 +35,7 @@ module Projects
       # Ref: https://gitlab.com/gitlab-org/gitlab/merge_requests/19182
       return success if project.repository_read_only?
 
-      unless can?(current_user, :push_code_to_protected_branches, project)
+      unless Ability.allowed?(current_user, :push_code_to_protected_branches, project)
         return error("The mirror user is not allowed to push code to all branches on this project.")
       end
 
@@ -181,9 +186,7 @@ module Projects
     def create_branches(branches_to_create, errors)
       # Prevent pipeline explosion on first sync by only allowing a pipeline
       # for the default branch. See https://gitlab.com/gitlab-org/gitlab/-/issues/598486
-      if skip_ci_for_non_default_branches?
-        create_default_branch_separately(branches_to_create, errors)
-      end
+      create_default_branch_separately(branches_to_create, errors) if skip_ci_for_non_default_branches?
 
       if branches_to_create.empty?
         raise UpdateError, errors.join("\n\n") unless errors.empty?
@@ -191,31 +194,20 @@ module Projects
         return { status: :success }
       end
 
-      if Feature.enabled?(:async_mirror_branch_creation, project)
-        entries = branches_to_create.to_a
-        sync_branches = entries.first(ASYNC_BRANCH_THRESHOLD).to_h
-        async_branches = entries.drop(ASYNC_BRANCH_THRESHOLD).to_h
+      entries = branches_to_create.to_a
+      sync_branches = entries.first(ASYNC_BRANCH_THRESHOLD).to_h
+      async_branches = entries.drop(ASYNC_BRANCH_THRESHOLD).to_h
 
-        result = ::Branches::CreateService.new(project, current_user)
-          .bulk_create(sync_branches)
-        errors << result[:message] if result[:status] == :error
+      result = ::Branches::CreateService.new(project, current_user)
+        .bulk_create(sync_branches, skip_ci: skip_ci_for_non_default_branches?)
+      errors << result[:message] if result[:status] == :error
 
-        if errors.empty? && async_branches.present?
-          result[:async] = true
-          create_branches_async(async_branches)
-        end
-      else
-        result = ::Branches::CreateService.new(project, current_user)
-          .bulk_create(branches_to_create)
-
-        if result[:status] == :error
-          errors << result[:message]
-        end
+      if errors.empty? && async_branches.present?
+        result[:async] = true
+        create_branches_async(async_branches)
       end
 
-      unless errors.empty?
-        raise UpdateError, errors.join("\n\n")
-      end
+      raise UpdateError, errors.join("\n\n") unless errors.empty?
 
       result
     end
@@ -231,7 +223,7 @@ module Projects
       return unless default_branch_ref
 
       result = ::Branches::CreateService.new(project, current_user)
-        .execute(default_branch_name, default_branch_ref)
+        .execute(default_branch_name, default_branch_ref, create_default_branch_if_empty: false)
       errors << result[:message] if result[:status] == :error
     end
 
@@ -252,13 +244,15 @@ module Projects
     end
 
     def schedule_async_batches(branches, waiter_key)
+      skip_ci = skip_ci_for_non_default_branches?
+
       branches.each_slice(ASYNC_BRANCH_BATCH_SIZE).with_index.sum do |batch, index|
         objects = batch.map { |name, ref| [name, ref] }
 
         ::Repositories::CreateBranchWorker.bulk_perform_in_with_contexts(
           batch_delay_for(index),
           objects,
-          arguments_proc: ->((name, ref)) { [project.id, current_user.id, name, ref, waiter_key] },
+          arguments_proc: ->((name, ref)) { [project.id, current_user.id, name, ref, waiter_key, skip_ci] },
           context_proc: ->(_) { { project: project } }
         )
 
@@ -272,62 +266,133 @@ module Projects
     end
 
     def update_tags(&block)
-      old_tags = repository_tags_with_target.index_by(&:name)
-
       fetch_result = yield
-      return fetch_result unless fetch_result&.tags_changed
 
-      repository.expire_tags_cache
+      tag_changes = staged_tag_changes
+      return fetch_result if tag_changes.empty?
 
-      tags = repository_tags_with_target
+      allowed, rejected = tag_changes.partition { |change| allowed_tag_change?(change) }
 
-      tags_to_remove = []
+      # A tag that cannot be created has no local target to fall back on, so the
+      # update fails. A rejected move keeps the local target, and failing it
+      # would stop branch syncing over a tag the project deliberately protected.
+      uncreatable, unchangeable = rejected.partition { |change| change.old_target.nil? }
 
-      tags.each do |tag|
-        old_tag = old_tags[tag.name]
-        tag_target = tag.dereferenced_target.sha
-        old_tag_target = old_tag ? old_tag.dereferenced_target.sha : repository.blank_ref
+      log_rejected_tag_changes(unchangeable) if unchangeable.present?
+      promote_tag_changes(allowed)
 
-        next if old_tag_target == tag_target
-
-        unless can_create_tag?(tag)
-          tags_to_remove << tag
-          next
-        end
-
-        change = { oldrev: old_tag_target, newrev: tag_target, ref: tag_reference(tag) }
-
-        Git::TagPushService.new(
-          project,
-          current_user,
-          change: change,
-          mirror_update: true,
-          create_pipelines: !skip_ci_for_tags?
-        ).execute
-      end
-
-      if tags_to_remove.present?
-        refs = tags_to_remove.map { |tag| tag_reference(tag) }
-
-        project.repository.delete_refs(*refs)
-        project.repository.expire_tags_cache
-
-        # Only take 10 tags to keep the error message short
-        not_allowed_tags = tags_to_remove.first(10).map { |tag| "'#{tag.name}'" }
-        not_allowed_tags << 'and others' if tags_to_remove.count > 10
-
-        raise UpdateError, "You are not allowed to create tags: #{not_allowed_tags.join(', ')} as they are protected."
-      end
+      raise UpdateError, uncreatable_tags_message(uncreatable) if uncreatable.present?
 
       fetch_result
     end
 
-    def can_create_tag?(tag)
-      ::Gitlab::UserAccess.new(current_user, container: project).can_create_tag?(tag.name)
+    # @note The fetch stages upstream tags outside refs/tags/, so local tags still
+    #   hold their pre-fetch targets when read here. Deletions are not propagated.
+    def staged_tag_changes
+      local_targets = repository.local_tag_refs.to_h { |ref| [ref.name.b, ref.target] }
+
+      repository.staged_mirror_tags.filter_map do |staged_ref|
+        ref = local_tag_ref_for(staged_ref)
+        old_target = local_targets[ref]
+
+        unless old_target == staged_ref.target
+          TagChange.new(name: tag_name_from(ref), ref: ref, old_target: old_target, new_target: staged_ref.target)
+        end
+      end
     end
 
-    def tag_reference(tag)
-      "#{Gitlab::Git::TAG_REF_PREFIX}#{tag.name}"
+    def local_tag_ref_for(staged_ref)
+      Gitlab::Git::TAG_REF_PREFIX.b + staged_ref.name.b.delete_prefix(::Repository::MIRROR_TAG_REF_PREFIX.b)
+    end
+
+    # @note Ref names arrive from Gitaly as bytes. Protected tag patterns and
+    #   tag names elsewhere are UTF-8, and a binary name matches neither.
+    def tag_name_from(ref)
+      ::Gitlab::EncodingHelper.encode_utf8_with_escaping!(ref.dup).delete_prefix(Gitlab::Git::TAG_REF_PREFIX)
+    end
+
+    # @note {Gitlab::Checks::TagCheck} rejects every update to a protected tag
+    #   on push and only allows deleting one from the web interface, so a
+    #   mirror fetch must not do either.
+    def allowed_tag_change?(change)
+      return can_create_tag?(change.name) if change.old_target.nil?
+      return false if ::ProtectedTag.protected?(project, change.name)
+
+      user_access.can_do_action?(:update_repository_tag)
+    end
+
+    # @note A compare-and-swap against the local target, so a tag written while
+    #   the fetch ran is not overwritten. Raw targets rather than dereferenced
+    #   ones keep annotated tags annotated.
+    def promote_tag_changes(tag_changes)
+      return if tag_changes.empty?
+
+      old_tags = repository.tags.index_by(&:name)
+
+      repository.raw_repository.update_refs(ref_updates_for_promotion(tag_changes))
+      repository.expire_tags_cache
+
+      new_tags = repository.tags.index_by(&:name)
+
+      tag_changes.each { |change| push_tag_change(old_tags[change.name], new_tags[change.name]) }
+    end
+
+    def ref_updates_for_promotion(tag_changes)
+      tag_changes.map do |change|
+        {
+          reference: change.ref,
+          old_sha: change.old_target || repository.blank_ref,
+          new_sha: change.new_target
+        }
+      end
+    end
+
+    # @note Git allows tagging blob and tree objects, and those tags have no
+    #   commit to push.
+    def push_tag_change(old_tag, new_tag)
+      newrev = new_tag&.dereferenced_target&.sha
+      return if newrev.nil?
+
+      oldrev = old_tag&.dereferenced_target&.sha || repository.blank_ref
+      return if oldrev == newrev
+
+      Git::TagPushService.new(
+        project,
+        current_user,
+        change: { oldrev: oldrev, newrev: newrev, ref: tag_reference(new_tag.name) },
+        mirror_update: true,
+        create_pipelines: !skip_ci_for_tags?
+      ).execute
+    end
+
+    # @note The sync still succeeds, the way update_branches ignores a diverged
+    #   branch. Names are truncated so a bulk rewrite cannot flood the line.
+    def log_rejected_tag_changes(tag_changes)
+      service_logger.info(base_payload.merge(
+        message: 'Mirror update skipped tags the mirror user may not change',
+        tag_names: tag_changes.first(MAX_REPORTED_TAGS).map(&:name),
+        tags_count: tag_changes.count
+      ))
+    end
+
+    def uncreatable_tags_message(tag_changes)
+      names = tag_changes.first(MAX_REPORTED_TAGS).map { |change| "'#{change.name}'" }
+      names << 'and others' if tag_changes.count > MAX_REPORTED_TAGS
+
+      "You are not allowed to create tags: #{names.join(', ')} as they are protected."
+    end
+
+    def can_create_tag?(name)
+      user_access.can_create_tag?(name)
+    end
+
+    def user_access
+      ::Gitlab::UserAccess.new(current_user, container: project)
+    end
+    strong_memoize_attr :user_access
+
+    def tag_reference(name)
+      "#{Gitlab::Git::TAG_REF_PREFIX}#{name}"
     end
 
     def handle_diverged_branch(upstream, local, branch_name, errors)
@@ -342,8 +407,6 @@ module Projects
       elsif branch_name == project.default_branch
         # Cannot be updated
         errors << "The default branch (#{project.default_branch}) has diverged from its upstream counterpart and could not be updated automatically."
-      else
-        # We ignore diverged branches other than the default branch
       end
     end
 
@@ -354,12 +417,6 @@ module Projects
       service.execute if service.needed?
     rescue ::Repositories::HousekeepingService::LeaseTaken
       # best-effort
-    end
-
-    # In Git is possible to tag blob objects, and those blob objects don't point to a Git commit so those tags
-    # have no target.
-    def repository_tags_with_target
-      repository.tags.select(&:dereferenced_target)
     end
 
     def skip_branch?(name)
@@ -397,10 +454,10 @@ module Projects
     end
     strong_memoize_attr :first_sync?
 
-    # Only on first sync with the feature flag enabled. The default branch
-    # is handled separately and will get a pipeline.
+    # Only on first sync. The default branch is handled separately and will
+    # get a pipeline.
     def skip_ci_for_non_default_branches?
-      first_sync? && Feature.enabled?(:skip_pipelines_for_mirror_first_sync_non_default_branches, project)
+      first_sync?
     end
 
     # On first sync, skip pipelines for ALL tags (there's no "default" tag).

@@ -23,9 +23,9 @@ RSpec.shared_examples 'milestone empty states' do
     end
 
     it 'does not show tabs or searchbar' do
-      expect(rendered).not_to have_link('Open')
-      expect(rendered).not_to have_link('Closed')
-      expect(rendered).not_to have_link('All')
+      expect(rendered).to have_no_link('Open')
+      expect(rendered).to have_no_link('Closed')
+      expect(rendered).to have_no_link('All')
     end
   end
 
@@ -39,7 +39,7 @@ RSpec.shared_examples 'milestone empty states' do
     it 'shows tabs and searchbar', :aggregate_failures do
       render
 
-      expect(rendered).not_to have_content(empty_state)
+      expect(rendered).to have_no_content(empty_state)
       expect(rendered).to have_link('Open')
       expect(rendered).to have_link('Closed')
       expect(rendered).to have_link('All')
@@ -54,8 +54,7 @@ RSpec.shared_examples 'milestone empty states' do
 
   context 'with no closed milestones' do
     before do
-      allow(view).to receive(:milestone_path).and_return("/milestones/1")
-      allow(view).to receive(:params).and_return(state: 'closed')
+      allow(view).to receive_messages(milestone_path: "/milestones/1", params: { state: 'closed' })
       assign(:milestones, [])
       assign(:milestone_states, { opened: 1, closed: 0, all: 1 })
     end
@@ -63,7 +62,7 @@ RSpec.shared_examples 'milestone empty states' do
     it 'shows tabs and searchbar', :aggregate_failures do
       render
 
-      expect(rendered).not_to have_content(empty_state)
+      expect(rendered).to have_no_content(empty_state)
       expect(rendered).to have_link('Open')
       expect(rendered).to have_link('Closed')
       expect(rendered).to have_link('All')

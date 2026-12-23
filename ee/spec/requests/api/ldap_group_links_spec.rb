@@ -5,6 +5,21 @@ require 'spec_helper'
 RSpec.describe API::LdapGroupLinks, :api, feature_category: :system_access do
   include ApiHelpers
 
+  shared_examples 'resets the stale ldap flag on last link removal' do
+    let_it_be(:orphan_group) { create(:group, owners: owner) }
+    let_it_be(:orphan_link) do
+      orphan_group.ldap_group_links.create!(cn: 'orphan-group', group_access: Gitlab::Access::MAINTAINER, provider: 'ldapmain')
+    end
+
+    let_it_be(:member_user) { create(:user) }
+    let_it_be_with_reload(:orphaned_member) { create(:group_member, :developer, group: orphan_group, user: member_user, ldap: true) }
+    let_it_be(:identity) { create(:identity, user: member_user, provider: 'ldapmain') }
+
+    it "resets the ldap flag for members orphaned by the removal" do
+      expect { delete_request }.to change { orphaned_member.reload.ldap? }.from(true).to(false)
+    end
+  end
+
   let_it_be(:owner) { create(:user) }
   let_it_be(:user) { create(:user) }
   let_it_be(:admin) { create(:admin) }
@@ -36,7 +51,7 @@ RSpec.describe API::LdapGroupLinks, :api, feature_category: :system_access do
       end
     end
 
-    context "when a less priviledged user" do
+    context "when a less privileged user" do
       it "returns forbidden" do
         get api("/groups/#{group_with_ldap_links.id}/ldap_group_links", user)
 
@@ -120,8 +135,8 @@ RSpec.describe API::LdapGroupLinks, :api, feature_category: :system_access do
         end
       end
 
-      context "when a less priviledged user" do
-        it "does not allow less priviledged user to add LDAP group link" do
+      context "when a less privileged user" do
+        it "does not allow less privileged user to add LDAP group link" do
           params_test = params.merge({ group_access: GroupMember::GUEST, provider: 'ldap3' })
           expect do
             post api("/groups/#{group_with_ldap_links.id}/ldap_group_links", user), params: params_test
@@ -153,6 +168,14 @@ RSpec.describe API::LdapGroupLinks, :api, feature_category: :system_access do
           expect(json_response['filter']).to eq(params_test[:filter])
           expect(json_response['group_access']).to eq(params_test[:group_access])
           expect(json_response['provider']).to eq(params_test[:provider])
+        end
+
+        it "creates an audit event" do
+          params_test = params.merge({ group_access: GroupMember::GUEST, provider: 'ldap3' })
+
+          expect do
+            post api("/groups/#{group_with_ldap_links.id}/ldap_group_links", owner), params: params_test
+          end.to change { AuditEventReader.count }.by(1)
         end
 
         it "returns error if LDAP group link already exists" do
@@ -340,7 +363,7 @@ RSpec.describe API::LdapGroupLinks, :api, feature_category: :system_access do
       end
     end
 
-    context "when a less priviledged user" do
+    context "when a less privileged user" do
       it "does not remove the LDAP group link" do
         expect do
           delete api("/groups/#{group_with_ldap_links.id}/ldap_group_links/ldap-group1", user)
@@ -381,12 +404,24 @@ RSpec.describe API::LdapGroupLinks, :api, feature_category: :system_access do
         end.to change { group_with_ldap_links.ldap_group_links.count }.by(-1)
       end
 
+      it "creates an audit event" do
+        expect do
+          delete api("/groups/#{group_with_ldap_links.id}/ldap_group_links/ldap-group2", owner)
+        end.to change { AuditEventReader.count }.by(1)
+      end
+
       it "returns 404 if LDAP group cn not used for a LDAP group link" do
         expect do
           delete api("/groups/#{group_with_ldap_links.id}/ldap_group_links/ldap-group1356", owner)
         end.not_to change { group_with_ldap_links.ldap_group_links.count }
 
         expect(response).to have_gitlab_http_status(:not_found)
+      end
+
+      context "when it was the last link for that provider" do
+        it_behaves_like 'resets the stale ldap flag on last link removal' do
+          let(:delete_request) { delete api("/groups/#{orphan_group.id}/ldap_group_links/orphan-group", owner) }
+        end
       end
     end
   end
@@ -399,7 +434,7 @@ RSpec.describe API::LdapGroupLinks, :api, feature_category: :system_access do
       end
     end
 
-    context "when a less priviledged user" do
+    context "when a less privileged user" do
       it "does not remove the LDAP group link" do
         expect do
           delete api("/groups/#{group_with_ldap_links.id}/ldap_group_links/ldap2/ldap-group2", user)
@@ -448,6 +483,12 @@ RSpec.describe API::LdapGroupLinks, :api, feature_category: :system_access do
           expect(response).to have_gitlab_http_status(:no_content)
         end.to change { group_with_ldap_links.ldap_group_links.count }.by(-1)
       end
+
+      context "when it was the last link for that provider" do
+        it_behaves_like 'resets the stale ldap flag on last link removal' do
+          let(:delete_request) { delete api("/groups/#{orphan_group.id}/ldap_group_links/ldapmain/orphan-group", owner) }
+        end
+      end
     end
   end
 
@@ -460,7 +501,7 @@ RSpec.describe API::LdapGroupLinks, :api, feature_category: :system_access do
         end
       end
 
-      context "when a less priviledged user" do
+      context "when a less privileged user" do
         it "does not remove the LDAP group link" do
           expect do
             delete api("/groups/#{group_with_ldap_links.id}/ldap_group_links", user), params: params
@@ -552,6 +593,14 @@ RSpec.describe API::LdapGroupLinks, :api, feature_category: :system_access do
         end.not_to change { group_with_ldap_links.ldap_group_links.count }
 
         expect(response).to have_gitlab_http_status(:forbidden)
+      end
+    end
+
+    context "when it was the last link for that provider" do
+      it_behaves_like 'resets the stale ldap flag on last link removal' do
+        let(:delete_request) do
+          delete api("/groups/#{orphan_group.id}/ldap_group_links", owner), params: { cn: 'orphan-group', provider: 'ldapmain' }
+        end
       end
     end
   end

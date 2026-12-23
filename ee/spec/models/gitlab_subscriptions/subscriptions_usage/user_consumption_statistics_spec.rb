@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe GitlabSubscriptions::SubscriptionsUsage::UserConsumptionStatistics,
-  feature_category: :consumables_cost_management do
+  feature_category: :usage_visibility do
   let(:user) { build(:user) }
   let(:consumption) do
     {
@@ -13,7 +13,8 @@ RSpec.describe GitlabSubscriptions::SubscriptionsUsage::UserConsumptionStatistic
       monthlyCommitmentCreditsUsed: 30.0,
       monthlyWaiverCreditsUsed: 10.0,
       overageCreditsUsed: 10.0,
-      paidTierTrialCreditsUsed: 5.0
+      paidTierTrialCreditsUsed: 5.0,
+      nonBillableCreditsUsed: 1.5
     }
   end
 
@@ -45,6 +46,16 @@ RSpec.describe GitlabSubscriptions::SubscriptionsUsage::UserConsumptionStatistic
 
   describe '#paid_tier_trial_credits_used' do
     it { expect(statistics.paid_tier_trial_credits_used).to eq(5.0) }
+  end
+
+  describe '#non_billable_credits_used' do
+    it { expect(statistics.non_billable_credits_used).to eq(1.5) }
+
+    context 'when the Customer Portal did not return it' do
+      let(:consumption) { { totalCreditsUsed: 105.0 } }
+
+      it { expect(statistics.non_billable_credits_used).to be_nil }
+    end
   end
 
   describe '#declarative_policy_subject' do

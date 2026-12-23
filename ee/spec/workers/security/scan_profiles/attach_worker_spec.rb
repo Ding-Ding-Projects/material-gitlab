@@ -28,7 +28,31 @@ RSpec.describe Security::ScanProfiles::AttachWorker, feature_category: :security
 
       expect(Security::ScanProfiles::AttachService)
         .to have_received(:execute).with(group, scan_profile, current_user: user, traverse_hierarchy: true,
-          operation_id: nil)
+          operation_id: nil, mode: :set)
+    end
+
+    context 'with the `mode` argument' do
+      using RSpec::Parameterized::TableSyntax
+
+      where(:extra_args, :expected_mode) do
+        [nil, true]                        | :set
+        [nil, true, {}]                    | :set
+        [nil, true, { 'mode' => 'set' }] | :set
+        [nil, true, { 'mode' => 'replace' }] | :replace
+        [nil, true, { 'mode' => 'append' }] | :append
+        [nil, true, { 'mode' => 'fill_profile_gaps' }] | :fill_profile_gaps
+        [nil, true, { 'mode' => 'fill_scan_gaps' }]    | :fill_scan_gaps
+      end
+
+      with_them do
+        it 'passes it to the AttachService, defaulting to set for jobs enqueued without it' do
+          perform_worker
+
+          expect(Security::ScanProfiles::AttachService)
+            .to have_received(:execute).with(group, scan_profile, current_user: user, traverse_hierarchy: true,
+              operation_id: nil, mode: expected_mode)
+        end
+      end
     end
 
     context 'with custom `traverse_hierarchy` parameter' do
@@ -39,7 +63,7 @@ RSpec.describe Security::ScanProfiles::AttachWorker, feature_category: :security
 
         expect(Security::ScanProfiles::AttachService)
           .to have_received(:execute).with(group, scan_profile, current_user: user, traverse_hierarchy: false,
-            operation_id: nil)
+            operation_id: nil, mode: :set)
       end
     end
 
@@ -100,13 +124,13 @@ RSpec.describe Security::ScanProfiles::AttachWorker, feature_category: :security
         )
         allow(Gitlab::BackgroundOperations::RedisStore).to receive(:get_operation).with('op_id').and_return(operation)
         allow(Gitlab::BackgroundOperations::RedisStore).to receive(:increment_successful)
-        allow(Gitlab::BackgroundOperations::RedisStore).to receive(:delete_operation)
+        allow(Gitlab::BackgroundOperations::RedisStore).to receive(:claim_for_finalization).and_return([])
 
         perform_worker
 
         expect(Security::ScanProfiles::AttachService)
           .to have_received(:execute).with(group, scan_profile, current_user: user, traverse_hierarchy: true,
-            operation_id: 'op_id')
+            operation_id: 'op_id', mode: :set)
       end
 
       context 'when service succeeds' do
@@ -122,7 +146,7 @@ RSpec.describe Security::ScanProfiles::AttachWorker, feature_category: :security
               failed_items: 0
             ))
           allow(Gitlab::BackgroundOperations::RedisStore).to receive(:increment_successful)
-          allow(Gitlab::BackgroundOperations::RedisStore).to receive(:delete_operation)
+          allow(Gitlab::BackgroundOperations::RedisStore).to receive(:claim_for_finalization).and_return([])
         end
 
         it 'increments successful counter' do
@@ -156,8 +180,7 @@ RSpec.describe Security::ScanProfiles::AttachWorker, feature_category: :security
           allow(Gitlab::BackgroundOperations::RedisStore).to receive(:get_operation)
             .with('op_id')
             .and_return(operation)
-          allow(Gitlab::BackgroundOperations::RedisStore).to receive(:get_failed_items).and_return([])
-          allow(Gitlab::BackgroundOperations::RedisStore).to receive(:delete_operation)
+          allow(Gitlab::BackgroundOperations::RedisStore).to receive(:claim_for_finalization).and_return([])
 
           expect(Gitlab::BackgroundOperations::RedisStore).to receive(:add_failed_item)
             .with('op_id',
@@ -187,7 +210,7 @@ RSpec.describe Security::ScanProfiles::AttachWorker, feature_category: :security
               failed_items: 0
             ))
           allow(Gitlab::BackgroundOperations::RedisStore).to receive(:increment_successful)
-          allow(Gitlab::BackgroundOperations::RedisStore).to receive(:delete_operation)
+          allow(Gitlab::BackgroundOperations::RedisStore).to receive(:claim_for_finalization).and_return([])
         end
 
         it 'uses the existing operation_id' do
@@ -195,7 +218,7 @@ RSpec.describe Security::ScanProfiles::AttachWorker, feature_category: :security
 
           expect(Security::ScanProfiles::AttachService)
             .to have_received(:execute).with(group, scan_profile, current_user: user, traverse_hierarchy: false,
-              operation_id: 'existing_op_id')
+              operation_id: 'existing_op_id', mode: :set)
         end
       end
 

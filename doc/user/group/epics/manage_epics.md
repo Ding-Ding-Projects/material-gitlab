@@ -1,7 +1,7 @@
 ---
 stage: Plan
-group: Product Planning
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Portfolio Planning
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Manage epics
 ---
 
@@ -34,12 +34,12 @@ Prerequisites:
 To create an epic in the group you're in:
 
 1. Get to the New Epic form:
-   - Go to your group and from the left sidebar select **Work items**. Then select **New item**.
-   - From an epic in your group, in the upper-right corner, select **More actions** ({{< icon name="ellipsis_v" >}}). Then select **New related item**.
-   - From anywhere, in the top menu, select **New** ({{< icon name="plus-square" >}}). Then select **New work item**.
-   - In an empty [roadmap](../roadmap/_index.md), select **New work item**.
+   - Go to your group and from the left sidebar select {{< ui text="WorkItem|Work items" >}}. Then select {{< ui text="WorkItem|New item" >}}.
+   - From an epic in your group, in the upper-right corner, select {{< ui text="More actions" >}} ({{< icon name="ellipsis_v" >}}). Then select {{< ui text="WorkItem|New related item" >}}.
+   - From anywhere, in the top menu, select {{< ui text="Create new" >}} ({{< icon name="plus-square" >}}). Then select {{< ui text="New work item" >}}.
+   - In an empty [roadmap](../roadmap/_index.md), select {{< ui text="GroupRoadmap|New epic" >}}.
 
-1. From the **Type** dropdown list, select **Epic** if it is not already selected.
+1. From the {{< ui text="Type" >}} dropdown list, select **Epic** if it is not already selected.
 1. Complete the fields.
    - Enter a title.
    - Enter a description.
@@ -53,7 +53,7 @@ The newly created epic opens.
 
 ### Start and due date inheritance
 
-If you select **Inherited**:
+If you select {{< ui text="WorkItem|Inherited" >}}:
 
 - For the **start date**: GitLab scans all child epics and issues assigned to the epic,
   and sets the start date to match the earliest start date found in the child epics or the milestone
@@ -97,13 +97,13 @@ Prerequisites:
 
 To edit an epic's title or description:
 
-1. Select **Edit**.
+1. Select {{< ui text="Edit" >}}.
 1. Make your changes.
-1. Select **Save changes**.
+1. Select {{< ui text="Save changes" >}}.
 
 To edit an epic's start date, due date, milestone, or labels:
 
-1. Next to each section in the right sidebar, select **Edit**.
+1. Next to each section in the right sidebar, select {{< ui text="Edit" >}}.
 1. Select the dates, milestone, or labels for your epic.
 
 ### Reorder list items in the epic description
@@ -146,16 +146,17 @@ Prerequisites:
 
 To update multiple epics at the same time:
 
-1. In the top bar, select **Search or go to** and find your group.
-1. In the left sidebar, select **Plan** > **Work items**, then filter by **Type** = **Epic**.
-1. Select **Bulk edit**. On the right, a sidebar with editable fields appears.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your group.
+1. In the left sidebar, select {{< ui text="Navigation|Plan" >}} > {{< ui text="WorkItem|Work items" >}}, then filter by {{< ui text="Type" >}} = **Epic**.
+1. Select {{< ui text="Bulk edit" >}}. On the right, a sidebar with editable fields appears.
 1. Select the checkboxes next to each epic you want to edit.
 1. From the sidebar, edit the available fields.
-1. Select **Update selected**.
+1. Select {{< ui text="Update selected" >}}.
 
 When bulk editing epics in a group, you can edit the following attributes:
 
 - State (open or closed)
+- [Status](../../work_items/status.md)
 - [Assignees](#assignees)
 - [Labels](../../project/labels.md)
 - [Health status](#health-status)
@@ -173,13 +174,13 @@ When bulk editing epics in a group, you can edit the following attributes:
 {{< /history >}}
 
 If an epic description is long, GitLab displays only part of it.
-To see the whole description, you must select **Read more**.
+To see the whole description, you must select {{< ui text="Read more" >}}.
 This truncation makes it easier to find other elements on the page without scrolling through lengthy text.
 
 To change whether descriptions are truncated:
 
-1. On an epic, in the upper-right corner, select **More actions** ({{< icon name="ellipsis_v" >}}).
-1. Toggle **Truncate descriptions** according to your preference.
+1. On an epic, in the upper-right corner, select {{< ui text="More actions" >}} ({{< icon name="ellipsis_v" >}}).
+1. Toggle {{< ui text="WorkItem|Truncate descriptions" >}} according to your preference.
 
 This setting is remembered and affects all issues, tasks, epics, objectives, and key results.
 
@@ -188,6 +189,7 @@ This setting is remembered and affects all issues, tasks, epics, objectives, and
 {{< history >}}
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/181184) in GitLab 17.10.
+- [Moved](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/275811) from the actions menu to the page header in GitLab 19.7.
 
 {{< /history >}}
 
@@ -195,14 +197,13 @@ Epic attributes are shown in a sidebar to the right of the description when spac
 
 To hide the sidebar and increase space for the description:
 
-1. On an epic, in the upper-right corner, select **More actions** ({{< icon name="ellipsis_v" >}}).
-1. Select **Hide sidebar**.
+- On an epic, in the upper-right corner, select {{< ui text="Hide sidebar" >}} ({{< icon name="sidebar-right" >}}).
 
 This setting is remembered and affects all issues, tasks, epics, objectives, and key results.
 
-To show the sidebar again:
+To show the sidebar again, select {{< ui text="Show sidebar" >}} ({{< icon name="sidebar-right" >}}).
 
-- Repeat the previous steps and select **Show sidebar**.
+On narrow screens, the sidebar appears below the description, and you cannot hide it.
 
 ## Assignees
 
@@ -241,10 +242,10 @@ Prerequisites:
 
 To change the assignee on an epic:
 
-1. In the top bar, select **Search or go to** and find your group.
-1. In the left sidebar, select **Plan** > **Work items**, then filter by **Type** = **Epic**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your group.
+1. In the left sidebar, select {{< ui text="Navigation|Plan" >}} > {{< ui text="WorkItem|Work items" >}}, then filter by {{< ui text="Type" >}} = **Epic**.
 1. Select your epic to view it.
-1. In the right sidebar, in the **Assignees** section, select **Edit**.
+1. In the right sidebar, in the {{< ui text="Assignees" >}} section, select {{< ui text="Edit" >}}.
 1. From the dropdown list, select the users to add as an assignee.
 1. Select any area outside the dropdown list.
 
@@ -295,10 +296,10 @@ Prerequisites:
 
 To change an epic's color:
 
-1. In the top bar, select **Search or go to** and find your group.
-1. In the left sidebar, select **Plan** > **Work items**, then filter by **Type** = **Epic**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your group.
+1. In the left sidebar, select {{< ui text="Navigation|Plan" >}} > {{< ui text="WorkItem|Work items" >}}, then filter by {{< ui text="Type" >}} = **Epic**.
 1. Select an epic.
-1. In the right sidebar, in the **Color** section, select **Edit**.
+1. In the right sidebar, in the {{< ui text="Color" >}} section, select {{< ui text="Edit" >}}.
 1. Select an existing color or enter an RGB or hex value.
 1. Select any area outside the dialog.
 
@@ -316,10 +317,14 @@ Prerequisites:
 
 - You must have the Planner or Owner role for the epic's group.
 
+> [!warning]
+> Deleting an epic is permanent and cannot be reversed.
+> In GitLab Ultimate, the audit event for the deletion is available only through [audit event streaming](../../compliance/audit_event_streaming.md).
+
 To delete an epic:
 
-1. In the upper-right corner, select **More actions** ({{< icon name="ellipsis_v" >}}), then **Delete epic**.
-1. Select **Delete**. On the confirmation dialog, select **Delete epic**.
+1. In the upper-right corner, select {{< ui text="More actions" >}} ({{< icon name="ellipsis_v" >}}), then **Delete epic**.
+1. On the confirmation dialog, select **Delete epic**.
 
 Deleting an epic releases all existing issues from their associated epic in the system.
 
@@ -337,7 +342,7 @@ Prerequisites:
 
 To close an epic:
 
-- In the upper-right corner, select **More actions** ({{< icon name="ellipsis_v" >}}), then **Close epic**.
+- In the upper-right corner, select {{< ui text="More actions" >}} ({{< icon name="ellipsis_v" >}}), then **Close epic**.
 
 You can also use the [`/close` quick action](../../project/quick_actions.md#close).
 
@@ -357,7 +362,7 @@ Prerequisites:
 
 To do so, either:
 
-- In the upper-right corner, select **More actions** ({{< icon name="ellipsis_v" >}}) and then **Reopen epic**.
+- In the upper-right corner, select {{< ui text="More actions" >}} ({{< icon name="ellipsis_v" >}}) and then **Reopen epic**.
 - Use the [`/reopen` quick action](../../project/quick_actions.md#reopen).
 
 You can also create an epic by
@@ -368,16 +373,16 @@ You can also create an epic by
 If an issue belongs to an epic, you can go to the parent epic from:
 
 - Breadcrumbs at the top of the issue.
-- The **Parent** section in the right sidebar.
+- The {{< ui text="Parent" >}} section in the right sidebar.
 
 ## View epics list
 
 Prerequisites:
 
-- You must be a member of either:
+- You must be a member of one of the following:
   - The group
   - A project in the group
-  - A project in one of the group's subgroups
+  - A project in any of the group's descendant groups
 
 To view epics in a group:
 
@@ -398,15 +403,21 @@ Whether you can view an epic depends on the [group visibility level](../../publi
 the epic's [confidentiality status](#make-an-epic-confidential):
 
 - Public group and a non-confidential epic: Anyone can view the epic.
-- Private group and non-confidential epic: You must have the Guest, Planner, Reporter, Developer, Maintainer, or Owner role for the group, or be a member of a project in the group or one of its subgroups.
+- Private group and non-confidential epic: You must have the Guest, Planner, Reporter, Developer, Maintainer, or Owner role for the group or be a member of a project in the group or in any of its descendant groups.
 - Confidential epic (regardless of group visibility): You must have at least the Planner
   role for the group.
+
+Permission to view an epic is not the same as permission to view its child items.
+In the {{< ui text="WorkItem|Child items" >}} section, you see only the items you have permission to view.
+The item counts and progress include items you cannot view.
+For more information, see [view count and weight of issues in an epic](../../work_items/child_items.md#view-count-and-weight-of-issues-in-an-epic).
 
 ### Open epics in a drawer
 
 {{< history >}}
 
-- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/464698) in GitLab 17.4 [with a feature flag](../../../administration/feature_flags/_index.md) named `work_item_view_for_issues`. Enabled by default.
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/464063) in GitLab 17.4 [with a feature flag](../../../administration/feature_flags/_index.md) named `issues_list_drawer`. Disabled by default.
+- Feature flag [changed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/170066) to `epics_list_drawer` in GitLab 17.6. Disabled by default.
 - Toggling between drawer and full page view [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/536620) in GitLab 18.2.
 - [Generally available](https://gitlab.com/gitlab-org/gitlab/-/issues/500367) in GitLab 18.6. Feature flag `epics_list_drawer` removed.
 
@@ -431,7 +442,7 @@ To open an epic in the full page view:
   - Hold <kbd>Command</kbd> or <kbd>Control</kbd> and select the epic.
 - Select an epic, and from the drawer, either:
   - In the upper-left corner, select the issue reference, for example `my_project#123`.
-  - In the upper-right corner, select **Open in full page** ({{< icon name="maximize" >}}).
+  - In the upper-right corner, select {{< ui text="Open in full page" >}} ({{< icon name="maximize" >}}).
 
 To always open work items in full page view, see [set preference whether to open items in a drawer](../../work_items/_index.md#configure-list-display-preferences).
 
@@ -445,7 +456,7 @@ To always open work items in full page view, see [set preference whether to open
 
 You can filter a list of epics by:
 
-- Title or description (select **Search within**)
+- Title or description (select {{< ui text="Search within" >}})
 - Author name / username
 - Confidentiality
 - Groups
@@ -459,8 +470,8 @@ You can filter a list of epics by:
 
 To filter:
 
-1. In the top bar, select **Search or go to** and find your group.
-1. In the left sidebar, select **Plan** > **Work items**, then filter by **Type** = **Epic**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your group.
+1. In the left sidebar, select {{< ui text="Navigation|Plan" >}} > {{< ui text="WorkItem|Work items" >}}, then filter by {{< ui text="Type" >}} = **Epic**.
 1. Select additional filters, operators, and values as needed.
    To search by title or description, type in the filter bar.
 1. Press <kbd>Enter</kbd> or select the magnifying glass ({{< icon name="search" >}}).
@@ -499,8 +510,8 @@ You can sort the epics list by:
 - Health
 - Blocking
 
-Each option contains a button that can toggle the order between **Ascending** and **Descending**.
-The sort option and order is saved and used wherever you browse epics, including the
+Each option contains a button that can toggle the order between {{< ui text="Ascending" >}} and {{< ui text="Descending" >}}.
+The sort option and order are saved and used wherever you browse epics, including the
 [roadmap](../roadmap/_index.md).
 
 ## Change activity sort order
@@ -509,7 +520,7 @@ You can reverse the default order and interact with the activity feed sorted by 
 at the top. Your preference is saved in local storage and automatically applied to every epic and issue
 you view.
 
-To change the activity sort order, select the **Oldest first** dropdown list and select either oldest
+To change the activity sort order, select the {{< ui text="Oldest first" >}} dropdown list and select either oldest
 or newest items to be shown first.
 
 ## Make an epic confidential
@@ -534,7 +545,7 @@ Prerequisites:
 To make an epic confidential:
 
 - **When creating an epic**: Select the checkbox next to **Turn on confidentiality**.
-- **In an existing epic**: In the upper-right corner, select **More actions** ({{< icon name="ellipsis_v" >}}). Then select **Turn on confidentiality**.
+- **In an existing epic**: In the upper-right corner, select {{< ui text="More actions" >}} ({{< icon name="ellipsis_v" >}}). Then select {{< ui text="WorkItem|Turn on confidentiality" >}}.
 
 You can also use the [`/confidential` quick action](../../project/quick_actions.md#confidential).
 
@@ -560,7 +571,7 @@ in relation to epics.
 Use health status on epics to gain quick insight into project progress.
 Health status helps you communicate and manage potential issues proactively.
 
-You can view an epic's health status in the epic view and in the **Child items** and **Linked items** sections.
+You can view an epic's health status in the epic view and in the {{< ui text="WorkItem|Child items" >}} and {{< ui text="WorkItem|Linked items" >}} sections.
 
 You can set the health status to:
 
@@ -588,10 +599,10 @@ Prerequisites:
 
 To change the health status of an epic:
 
-1. In the top bar, select **Search or go to** and find your group.
-1. In the left sidebar, select **Plan** > **Work items**, then filter by **Type** = **Epic**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your group.
+1. In the left sidebar, select {{< ui text="Navigation|Plan" >}} > {{< ui text="WorkItem|Work items" >}}, then filter by {{< ui text="Type" >}} = **Epic**.
 1. Select an epic.
-1. In the right sidebar, in the **Health status** section, select **Edit**.
+1. In the right sidebar, in the {{< ui text="WorkItem|Health status" >}} section, select {{< ui text="Edit" >}}.
 1. From the dropdown list, select a status.
 
 The epic's health status is updated.

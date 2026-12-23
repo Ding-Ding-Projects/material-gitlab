@@ -62,15 +62,15 @@ RSpec.describe 'Pending project memberships', :js, feature_category: :groups_and
 
       expect(page).to have_content "Plan"
       expect(page).to have_content "Code"
-      expect(page).not_to have_content "Secure"
+      expect(page).to have_no_content "Secure"
     end
 
     it "a pending project member sees the project's public group as if not a member" do
       visit group_path(group)
 
       expect(page).to have_content "Group ID: #{group.id}"
-      expect(page).not_to have_content "New project"
-      expect(page).not_to have_content "Recent activity"
+      expect(page).to have_no_content "New project"
+      expect(page).to have_no_content "Recent activity"
     end
   end
 

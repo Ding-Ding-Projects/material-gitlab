@@ -11,12 +11,14 @@ describe('prop validation', () => {
     expect(isValidStepSeq(validSteps)).toBe(true);
   });
 
-  it.each`
+  describe.each`
     scenario                     | stepsValue
     ${'not a seq'}               | ${{ foo: 'bar' }}
     ${'a step missing an input'} | ${[{ template: 'baz: boo' }]}
     ${'an empty seq'}            | ${[]}
-  `('throws an error when passing $scenario to the steps prop', ({ stepsValue }) => {
-    expect(isValidStepSeq(stepsValue)).toBe(false);
+  `('when passing $scenario to the steps prop', ({ stepsValue }) => {
+    it('returns false', () => {
+      expect(isValidStepSeq(stepsValue)).toBe(false);
+    });
   });
 });

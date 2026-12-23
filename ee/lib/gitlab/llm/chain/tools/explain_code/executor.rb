@@ -9,10 +9,8 @@ module Gitlab
             extend ::Gitlab::Utils::Override
 
             NAME = 'ExplainCode'
-            HUMAN_NAME = 'Explain Code'
             DESCRIPTION = 'Useful tool to explain code snippets and blocks.'
             RESOURCE_NAME = nil
-            ACTION = 'explain'
             EXAMPLE = "Question: How would you improve the " \
                       "```def hello_world\nputs('Hello, world!\\n\');\nend``` code? " \
                       'Picked tools: "ExplainCode" tool. ' \
@@ -60,10 +58,6 @@ module Gitlab
               SLASH_COMMANDS
             end
 
-            def use_ai_gateway_agent_prompt?
-              true
-            end
-
             def unit_primitive
               'explain_code'
             end
@@ -72,6 +66,27 @@ module Gitlab
 
             def allow_blank_message?
               false
+            end
+
+            def input_blank_message_text(editor)
+              if editor
+                s_("AI|Your request does not seem to contain code to explain. " \
+                  "To explain code, select the lines of code in your editor " \
+                  "and then type the command %{command_name} in the chat. " \
+                  "You can add more instructions after this command. If you have no code to select, " \
+                  "you can also add the code after the command.")
+              else
+                s_("AI|Your request does not seem to contain code to explain. " \
+                  "To explain code, select the lines of code in your browser " \
+                  "and then type the command %{command_name} in the chat. " \
+                  "You can add more instructions after this command. If you have no code to select, " \
+                  "you can also add the code after the command.")
+              end
+            end
+
+            override :usage_event_name
+            def usage_event_name
+              'explain_code'
             end
 
             def authorize

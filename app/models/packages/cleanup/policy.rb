@@ -16,10 +16,14 @@ module Packages
         in: KEEP_N_DUPLICATED_PACKAGE_FILES_VALUES,
         message: 'is invalid'
       }
+      validates :delete_generic_packages_not_downloaded_in_days,
+        numericality: { only_integer: true, greater_than: 0, less_than_or_equal_to: 3650 },
+        allow_nil: true
 
       # used by Schedulable
       def self.active
         where.not(keep_n_duplicated_package_files: 'all')
+          .or(where.not(delete_generic_packages_not_downloaded_in_days: nil))
       end
 
       def self.with_packages
@@ -40,6 +44,10 @@ module Packages
 
       def keep_n_duplicated_package_files_disabled?
         keep_n_duplicated_package_files == 'all'
+      end
+
+      def delete_generic_packages_not_downloaded_disabled?
+        delete_generic_packages_not_downloaded_in_days.nil?
       end
     end
   end

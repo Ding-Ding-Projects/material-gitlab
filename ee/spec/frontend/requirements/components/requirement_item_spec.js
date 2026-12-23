@@ -70,11 +70,15 @@ describe('RequirementItem', () => {
       expect(wrapper.classes()).toContain('requirement');
     });
 
-    it('renders component container element with class `disabled-content` when `stateChangeRequestActive` prop is true', async () => {
-      wrapper = createComponent(requirement1, { stateChangeRequestActive: true });
+    describe('when `stateChangeRequestActive` prop is true', () => {
+      beforeEach(async () => {
+        wrapper = createComponent(requirement1, { stateChangeRequestActive: true });
+        await nextTick();
+      });
 
-      await nextTick();
-      expect(wrapper.classes()).toContain('disabled-content');
+      it('renders component container element with class `disabled-content`', () => {
+        expect(wrapper.classes()).toContain('disabled-content');
+      });
     });
 
     it('emits `show-click` event with requirement as param', () => {
@@ -118,7 +122,7 @@ describe('RequirementItem', () => {
     it('renders element containing requirement author information', () => {
       const authorEl = wrapper.findComponent(GlLink);
 
-      expect(authorEl.attributes('href')).toBe(requirement1.author.webUrl);
+      expect(authorEl.attributes('href')).toBe('/root');
       expect(authorEl.find('.author').text()).toBe(requirement1.author.name);
     });
 
@@ -142,7 +146,7 @@ describe('RequirementItem', () => {
       expect(statusBadgeElMd.props('testReport')).toBe(mockTestReport);
     });
 
-    it('renders element containing requirement `Edit` button when `requirement.userPermissions.updateRequirement` is true', () => {
+    it('renders element containing requirement `Edit` button and emits `edit-click` on click if `requirement.userPermissions.updateRequirement` is true', () => {
       const editButtonEl = wrapper.find('.requirement-edit').findComponent(GlButton);
 
       expect(editButtonEl.exists()).toBe(true);
@@ -154,62 +158,72 @@ describe('RequirementItem', () => {
       expect(wrapper.emitted('edit-click')[0]).toEqual([wrapper.vm.requirement]);
     });
 
-    it('does not render element containing requirement `Edit` button when `requirement.userPermissions.updateRequirement` is false', () => {
-      const wrapperNoEdit = createComponent({
-        ...requirement1,
-        userPermissions: {
-          ...mockUserPermissions,
-          updateRequirement: false,
-        },
+    describe('when `requirement.userPermissions.updateRequirement` is true', () => {
+      let archiveButtonEl;
+
+      beforeEach(() => {
+        archiveButtonEl = wrapper.find('.requirement-archive').findComponent(GlButton);
       });
 
-      expect(wrapperNoEdit.find('.requirement-edit').exists()).toBe(false);
-
-      wrapperNoEdit.destroy();
-    });
-
-    it('renders element containing requirement `Archive` button when `requirement.userPermissions.adminRequirement` is true', () => {
-      const archiveButtonEl = wrapper.find('.requirement-archive').findComponent(GlButton);
-
-      expect(archiveButtonEl.exists()).toBe(true);
-      expect(archiveButtonEl.attributes('title')).toBe('Archive');
-    });
-
-    it('does not render element containing requirement `Archive` button when `requirement.userPermissions.adminRequirement` is false', () => {
-      const wrapperNoArchive = createComponent({
-        ...requirement1,
-        userPermissions: {
-          ...mockUserPermissions,
-          adminRequirement: false,
-        },
+      it('renders element containing requirement `Archive` button', () => {
+        expect(archiveButtonEl.exists()).toBe(true);
+        expect(archiveButtonEl.attributes('title')).toBe('Archive');
       });
-
-      expect(wrapperNoArchive.find('.requirement-archive').exists()).toBe(false);
-
-      wrapperNoArchive.destroy();
     });
 
-    it('renders `Reopen` button when current requirement is archived and `requirement.userPermissions.adminRequirement` is true', () => {
-      const reopenButton = wrapperArchived.find('.requirement-reopen').findComponent(GlButton);
+    describe('when `requirement.userPermissions.updateRequirement` is false', () => {
+      let wrapperNoPermission;
 
-      expect(reopenButton.exists()).toBe(true);
-      expect(reopenButton.props('loading')).toBe(false);
-      expect(reopenButton.text()).toBe('Reopen');
-    });
-
-    it('does not render `Reopen` button when current requirement is archived and `requirement.userPermissions.adminRequirement` is false', async () => {
-      wrapperArchived.setProps({
-        requirement: {
-          ...requirementArchived,
+      beforeEach(() => {
+        wrapperNoPermission = createComponent({
+          ...requirement1,
           userPermissions: {
             ...mockUserPermissions,
-            adminRequirement: false,
+            updateRequirement: false,
           },
-        },
+        });
       });
 
-      await nextTick();
-      expect(wrapperArchived.find('.requirement-reopen').exists()).toBe(false);
+      it('does not render element containing requirement `Edit` button', () => {
+        expect(wrapperNoPermission.find('.requirement-edit').exists()).toBe(false);
+      });
+
+      it('does not render element containing requirement `Archive` button', () => {
+        expect(wrapperNoPermission.find('.requirement-archive').exists()).toBe(false);
+      });
+    });
+
+    describe('when current requirement is archived and `requirement.userPermissions.updateRequirement` is true', () => {
+      let reopenButton;
+
+      beforeEach(() => {
+        reopenButton = wrapperArchived.find('.requirement-reopen').findComponent(GlButton);
+      });
+
+      it('renders `Reopen` button', () => {
+        expect(reopenButton.exists()).toBe(true);
+        expect(reopenButton.props('loading')).toBe(false);
+        expect(reopenButton.text()).toBe('Reopen');
+      });
+    });
+
+    describe('when current requirement is archived and `requirement.userPermissions.updateRequirement` is false', () => {
+      beforeEach(async () => {
+        wrapperArchived.setProps({
+          requirement: {
+            ...requirementArchived,
+            userPermissions: {
+              ...mockUserPermissions,
+              updateRequirement: false,
+            },
+          },
+        });
+        await nextTick();
+      });
+
+      it('does not render `Reopen` button', () => {
+        expect(wrapperArchived.find('.requirement-reopen').exists()).toBe(false);
+      });
     });
   });
 });

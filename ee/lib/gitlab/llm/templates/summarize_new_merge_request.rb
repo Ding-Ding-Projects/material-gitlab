@@ -54,7 +54,9 @@ module Gitlab
 
           source_project = Project.find_by_id(params[:source_project_id])
 
-          return source_project if source_project.present? && user.can?(:create_merge_request_from, source_project)
+          if source_project.present? && Ability.allowed?(user, :create_merge_request_from, source_project)
+            return source_project
+          end
 
           project
         end

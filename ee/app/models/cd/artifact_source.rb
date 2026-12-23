@@ -4,10 +4,6 @@ module Cd
   class ArtifactSource < ApplicationRecord
     self.table_name = 'cd_artifact_sources'
 
-    ignore_column :project_id, remove_with: '19.3', remove_after: '2026-08-15'
-    ignore_column :source_type, remove_with: '19.3', remove_after: '2026-08-15'
-    ignore_column :group_id, remove_with: '19.2', remove_after: '2026-07-15'
-
     belongs_to :service, class_name: 'Cd::Service', inverse_of: :artifact_sources, optional: false
     belongs_to :organization, class_name: '::Organizations::Organization', optional: false
     has_many :versions, class_name: 'Cd::Version', inverse_of: :artifact_source

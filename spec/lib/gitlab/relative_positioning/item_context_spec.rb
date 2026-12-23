@@ -19,7 +19,7 @@ RSpec.describe Gitlab::RelativePositioning::ItemContext, feature_category: :port
   # This allows us to refer to range in methods and examples
   let_it_be(:full_range) { range }
 
-  context 'there are gaps at the start and end' do
+  context 'when there are gaps at the start and end' do
     let_it_be(:issues) { (range.first.succ..range.last.pred).map { |pos| create_issue(pos) } }
 
     it 'is always possible to find a gap' do
@@ -30,30 +30,30 @@ RSpec.describe Gitlab::RelativePositioning::ItemContext, feature_category: :port
     where(:index) { indices.reverse.drop(2) }
 
     with_them do
-      subject { subjects[index] }
+      subject(:item_context) { subjects[index] }
 
       let(:positions) { subject.scoped_items.map(&:relative_position) }
 
       it 'is possible to shift_right, which will consume the gap at the end' do
-        subject.shift_right
+        item_context.shift_right
 
-        expect(subject.find_next_gap_after).not_to be_present
+        expect(item_context.find_next_gap_after).not_to be_present
 
         expect(positions).to all(be_between(range.first, range.last))
         expect(positions).to eq(positions.uniq)
       end
 
       it 'is possible to shift_left, which will consume the gap at the start' do
-        subject.shift_left
+        item_context.shift_left
 
-        expect(subject.find_next_gap_before).not_to be_present
+        expect(item_context.find_next_gap_before).not_to be_present
         expect(positions).to all(be_between(range.first, range.last))
         expect(positions).to eq(positions.uniq)
       end
     end
   end
 
-  context 'there is a gap of multiple spaces' do
+  context 'when there is a gap of multiple spaces' do
     let_it_be(:issues) { [range.first, range.last].map { |pos| create_issue(pos) } }
 
     it 'is impossible to move the last element to the right' do
@@ -95,7 +95,7 @@ RSpec.describe Gitlab::RelativePositioning::ItemContext, feature_category: :port
     end
   end
 
-  context 'there are several free spaces' do
+  context 'when there are several free spaces' do
     let_it_be(:issues) { range.select(&:even?).map { |pos| create_issue(pos) } }
     let_it_be(:gaps) do
       range.select(&:odd?).map do |pos|
@@ -116,7 +116,8 @@ RSpec.describe Gitlab::RelativePositioning::ItemContext, feature_category: :port
     where(:current_pos) { range.select(&:even?) }
 
     with_them do
-      let(:subject) { subjects.find { |s| s.relative_position == current_pos } }
+      subject(:item_context) { subjects.find { |s| s.relative_position == current_pos } }
+
       let(:siblings) { subjects.reject { |s| s.relative_position == current_pos } }
 
       def covered_by_range(pos)
@@ -126,42 +127,42 @@ RSpec.describe Gitlab::RelativePositioning::ItemContext, feature_category: :port
       it 'finds the closest gap' do
         closest_gap_before = gaps
           .map { |gap| gap[:before] }
-          .select { |gap| gap.start_pos <= subject.relative_position }
-          .max_by { |gap| gap.start_pos }
+          .select { |gap| gap.start_pos <= item_context.relative_position }
+          .max_by(&:start_pos)
         closest_gap_after = gaps
           .map { |gap| gap[:after] }
-          .select { |gap| gap.start_pos >= subject.relative_position }
-          .min_by { |gap| gap.start_pos }
+          .select { |gap| gap.start_pos >= item_context.relative_position }
+          .min_by(&:start_pos)
 
-        expect(subject).to have_attributes(
+        expect(item_context).to have_attributes(
           find_next_gap_before: closest_gap_before,
           find_next_gap_after: closest_gap_after
         )
       end
 
       it 'finds the neighbours' do
-        expect(subject).to have_attributes(
-          lhs_neighbour: subject.neighbour(issue_at(subject.relative_position - 2)),
-          rhs_neighbour: subject.neighbour(issue_at(subject.relative_position + 2))
+        expect(item_context).to have_attributes(
+          lhs_neighbour: item_context.neighbour(issue_at(item_context.relative_position - 2)),
+          rhs_neighbour: item_context.neighbour(issue_at(item_context.relative_position + 2))
         )
       end
 
       it 'finds the next relative_positions' do
-        expect(subject).to have_attributes(
-          prev_relative_position: covered_by_range(subject.relative_position - 2),
-          next_relative_position: covered_by_range(subject.relative_position + 2)
+        expect(item_context).to have_attributes(
+          prev_relative_position: covered_by_range(item_context.relative_position - 2),
+          next_relative_position: covered_by_range(item_context.relative_position + 2)
         )
       end
 
       it 'finds the min/max positions' do
-        expect(subject).to have_attributes(
+        expect(item_context).to have_attributes(
           min_relative_position: issues.first.relative_position,
           max_relative_position: issues.last.relative_position
         )
       end
 
       it 'finds the min/max siblings' do
-        expect(subject).to have_attributes(
+        expect(item_context).to have_attributes(
           min_sibling: siblings.first,
           max_sibling: siblings.last
         )
@@ -169,7 +170,7 @@ RSpec.describe Gitlab::RelativePositioning::ItemContext, feature_category: :port
     end
   end
 
-  context 'there is at least one free space' do
+  context 'when there is at least one free space' do
     where(:free_space) { range.to_a }
 
     with_them do
@@ -201,15 +202,15 @@ RSpec.describe Gitlab::RelativePositioning::ItemContext, feature_category: :port
     let_it_be(:issue) { create_issue(500) }
     let_it_be(:issue_2) { create_issue(510) }
 
-    let(:subject) { described_class.new(issue, range) }
+    subject(:item_context) { described_class.new(issue, range) }
 
     it 'finds the item at the specified position' do
-      expect(subject.at_position(500)).to eq(described_class.new(issue, range))
-      expect(subject.at_position(510)).to eq(described_class.new(issue_2, range))
+      expect(item_context.at_position(500)).to eq(described_class.new(issue, range))
+      expect(item_context.at_position(510)).to eq(described_class.new(issue_2, range))
     end
 
     it 'raises InvalidPosition when the item cannot be found' do
-      expect { subject.at_position(501) }.to raise_error Gitlab::RelativePositioning::InvalidPosition
+      expect { item_context.at_position(501) }.to raise_error Gitlab::RelativePositioning::InvalidPosition
     end
   end
 
@@ -232,46 +233,24 @@ RSpec.describe Gitlab::RelativePositioning::ItemContext, feature_category: :port
     end
   end
 
-  describe 'position column source (read_relative_positions_from_work_item_positions)' do
+  describe 'position column source' do
     let_it_be(:cutover_issue) { create_issue(500) }
     let_it_be(:cutover_issue_2) { create_issue(510) }
 
     let(:context) { described_class.new(cutover_issue.reset, range) }
 
-    context 'when the cutover flag is enabled' do
-      it 'orders and compares on the joined work_item_positions column' do
-        expect(context.position_column.relation.name).to eq('work_item_positions')
-      end
-
-      it 'joins work_item_positions in the move-flow scope' do
-        expect(context.scoped_items.to_sql).to include('INNER JOIN "work_item_positions"')
-      end
-
-      it 'reads positions through the joined column', :aggregate_failures do
-        expect(context.min_relative_position).to eq(500)
-        expect(context.max_relative_position).to eq(510)
-        expect(context.at_position(510)).to eq(described_class.new(cutover_issue_2, range))
-      end
+    it 'orders and compares on the joined work_item_positions column' do
+      expect(context.position_column.relation.name).to eq('work_item_positions')
     end
 
-    context 'when the cutover flag is disabled' do
-      before do
-        stub_feature_flags(read_relative_positions_from_work_item_positions: false)
-      end
+    it 'joins work_item_positions in the move-flow scope' do
+      expect(context.scoped_items.to_sql).to include('INNER JOIN "work_item_positions"')
+    end
 
-      it 'orders and compares on issues.relative_position' do
-        expect(context.position_column.relation.name).to eq('issues')
-      end
-
-      it 'does not join work_item_positions in the move-flow scope' do
-        expect(context.scoped_items.to_sql).not_to include('work_item_positions')
-      end
-
-      it 'reads the same positions from the legacy column', :aggregate_failures do
-        expect(context.min_relative_position).to eq(500)
-        expect(context.max_relative_position).to eq(510)
-        expect(context.at_position(510)).to eq(described_class.new(cutover_issue_2, range))
-      end
+    it 'reads positions through the joined column', :aggregate_failures do
+      expect(context.min_relative_position).to eq(500)
+      expect(context.max_relative_position).to eq(510)
+      expect(context.at_position(510)).to eq(described_class.new(cutover_issue_2, range))
     end
   end
 end

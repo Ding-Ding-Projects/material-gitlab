@@ -34,6 +34,10 @@ module Ai
       end
 
       class_methods do
+        def declarative_policy_class
+          'Ai::DuoWorkflows::WorkflowLinkPolicy'
+        end
+
         def links_workflow_to(name, **options)
           self.workflow_artifact_association = name
           self.workflow_artifact_foreign_key = options[:foreign_key] || :"#{name}_id"
@@ -52,17 +56,20 @@ module Ai
         # on conflict, so it neither creates a duplicate nor poisons an enclosing
         # transaction. `valid?` runs the presence and project/namespace validations
         # before the write; uniqueness is left to the DB index.
-        def ensure_link(workflow:, artifact:, link_type:)
+        def ensure_link(workflow:, artifact:, link_type:, extra_attributes: {})
           foreign_key = workflow_artifact_foreign_key
           finder = { workflow: workflow, link_type: link_type, workflow_artifact_association => artifact }
 
           link = new(**finder, project_id: workflow.project_id, namespace_id: workflow.namespace_id)
+          link.assign_attributes(extra_attributes)
           return link.errors unless link.valid?
 
           # Build the payload from the validated record so enum (link_type) and the
           # artifact foreign key are cast to their stored DB values, which `upsert`
           # does not do for raw inputs.
           columns = %w[workflow_id project_id namespace_id link_type] << foreign_key.to_s
+          columns.concat(extra_attributes.keys.map(&:to_s))
+
           upsert(link.attributes.slice(*columns), unique_by: [:workflow_id, foreign_key, :link_type])
 
           link.errors

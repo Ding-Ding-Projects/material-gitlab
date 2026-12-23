@@ -64,6 +64,12 @@ RSpec.describe 'Query.pipelineExecutionSchedulePolicyTestRun(id)',
       )
     end
 
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :read_policy_schedule_test_run do
+      let(:user) { current_user }
+      let(:boundary_object) { target_project }
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }, variables: { id: test_run_id }) }
+    end
+
     context 'when the test run does not exist' do
       let(:test_run_id) do
         ::Gitlab::GlobalId.as_global_id(

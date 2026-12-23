@@ -131,12 +131,6 @@
       }
     }
   }
-
-  .event-item-timestamp {
-    @include gl-container-width-up(sm, panel) {
-      float: right;
-    }
-  }
 }
 
 // hide event scope (namespace + project) where it is not necessary

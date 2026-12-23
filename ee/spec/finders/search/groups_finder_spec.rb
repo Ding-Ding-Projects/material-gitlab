@@ -261,16 +261,21 @@ RSpec.describe Search::GroupsFinder, feature_category: :global_search do
 
       context 'when features param is provided' do
         let(:params) { { features: [:repository] } }
+        let(:repository_level) { ProjectFeature.required_minimum_access_level_for_private_project(:repository) }
 
         it 'uses a different cache key than an equivalent min_access_level call' do
-          features_cache_key = described_class.redis_cache_key(user.id, min_access_level: 20, features: [:repository])
-          min_access_cache_key = described_class.redis_cache_key(user.id, min_access_level: 20)
+          features_cache_key = described_class.redis_cache_key(
+            user.id, min_access_level: repository_level, features: [:repository]
+          )
+          min_access_cache_key = described_class.redis_cache_key(user.id, min_access_level: repository_level)
 
           expect(features_cache_key).not_to eq(min_access_cache_key)
         end
 
         it 'includes sorted features in the cache key' do
-          cache_key = described_class.redis_cache_key(user.id, min_access_level: 20, features: [:repository])
+          cache_key = described_class.redis_cache_key(
+            user.id, min_access_level: repository_level, features: [:repository]
+          )
           expect(Rails.cache).to receive(:read).with(cache_key).and_return(nil)
           allow(Rails.cache).to receive(:write).and_call_original
           expect(Rails.cache).to receive(:write).with(cache_key, anything, expires_in: 5.minutes)
@@ -279,9 +284,11 @@ RSpec.describe Search::GroupsFinder, feature_category: :global_search do
           execute
         end
 
-        it 'does not collide with a min_access_level:20 call that skips custom role check' do
-          min_access_cache_key = described_class.redis_cache_key(user.id, min_access_level: 20)
-          features_cache_key = described_class.redis_cache_key(user.id, min_access_level: 20, features: [:repository])
+        it 'does not collide with an equivalent min_access_level call that skips custom role check' do
+          min_access_cache_key = described_class.redis_cache_key(user.id, min_access_level: repository_level)
+          features_cache_key = described_class.redis_cache_key(
+            user.id, min_access_level: repository_level, features: [:repository]
+          )
           cached_ids = [group1.id]
 
           allow(Rails.cache).to receive(:read).with(min_access_cache_key).and_return(cached_ids)

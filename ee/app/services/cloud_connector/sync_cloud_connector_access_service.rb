@@ -16,7 +16,7 @@ module CloudConnector
 
       response = client.get_cloud_connector_access_data(license_key)
 
-      return error_response(response[:errors].join(", ")) unless response[:success]
+      return error_response(Array.wrap(response[:errors]).join(", ")) unless response[:success]
 
       token_storage_response = ServiceAccessTokensStorageService.new(response[:token], response[:expires_at]).execute
 

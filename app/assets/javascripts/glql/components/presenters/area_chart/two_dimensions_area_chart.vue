@@ -5,6 +5,7 @@ import {
   buildStackedByDimension,
   dimensionLabelFormatter,
   labelWithParameter,
+  pageOfStacked,
   tooltipContentFromParams,
   tooltipTitleFromParams,
 } from '../../../utils/chart_data';
@@ -19,6 +20,9 @@ const STACK_ID = 'secondary-dimension';
 export default {
   name: 'TwoDimensionsAreaChart',
   components: { GlAreaChart, FormattedTooltipContent },
+  inject: {
+    getVisualizationTitle: { default: () => () => '' },
+  },
   props: {
     data: {
       required: true,
@@ -36,15 +40,30 @@ export default {
       required: true,
       type: Object,
     },
+    page: {
+      required: false,
+      type: Number,
+      default: 0,
+    },
+    // How many groups each page shows. Null shows them all.
+    pageSize: {
+      required: false,
+      type: Number,
+      default: null,
+    },
   },
   computed: {
+    visualizationTitle() {
+      return this.getVisualizationTitle();
+    },
     chartData() {
-      const { groups, bars } = buildStackedByDimension({
+      const stacked = buildStackedByDimension({
         nodes: this.data.nodes,
         primaryDim: this.primaryDimension,
         secondaryDim: this.secondaryDimension,
         metric: this.metric,
       });
+      const { groups, bars } = pageOfStacked(stacked, this.page, this.pageSize);
       return bars.map(({ name, data }) => ({
         name,
         stack: STACK_ID,
@@ -96,7 +115,12 @@ export default {
 </script>
 
 <template>
-  <gl-area-chart :data="chartData" :option="chartOptions" :include-legend-avg-max="false">
+  <gl-area-chart
+    :data="chartData"
+    :option="chartOptions"
+    :accessible-title="visualizationTitle"
+    :include-legend-avg-max="false"
+  >
     <template #tooltip-title="{ params }">{{ tooltipTitle(params) }}</template>
     <template #tooltip-content="{ params }">
       <formatted-tooltip-content

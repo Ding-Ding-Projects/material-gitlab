@@ -3,15 +3,13 @@
 module Ai
   module DuoWorkflows
     class DestroyWorkflowService
-      include ::Gitlab::Allowable
-
       def initialize(workflow:, current_user:)
         @workflow = workflow
         @current_user = current_user
       end
 
       def execute
-        unless can?(current_user, :delete_duo_workflow, workflow)
+        unless Ability.allowed?(current_user, :delete_duo_workflow, workflow)
           return ::ServiceResponse.error(message: 'User not authorized to delete workflow')
         end
 

@@ -1,5 +1,10 @@
 import { shallowMount } from '@vue/test-utils';
 import MockAdapter from 'axios-mock-adapter';
+import {
+  HTTP_STATUS_CONFLICT,
+  HTTP_STATUS_OK,
+  HTTP_STATUS_UNPROCESSABLE_ENTITY,
+} from '@gitlab/frontend-utils';
 import waitForPromises from 'helpers/wait_for_promises';
 import {
   defaultProps,
@@ -8,11 +13,6 @@ import {
 } from 'jest/issuable/components/related_issuable_mock_data';
 import { createAlert } from '~/alert';
 import axios from '~/lib/utils/axios_utils';
-import {
-  HTTP_STATUS_CONFLICT,
-  HTTP_STATUS_OK,
-  HTTP_STATUS_UNPROCESSABLE_ENTITY,
-} from '~/lib/utils/http_status';
 import { linkedIssueTypesMap } from '~/related_issues/constants';
 import RelatedIssuesBlock from '~/related_issues/components/related_issues_block.vue';
 import RelatedIssuesRoot from '~/related_issues/components/related_issues_root.vue';
@@ -268,18 +268,23 @@ describe('RelatedIssuesRoot', () => {
         ]);
       });
 
-      it.each(['#', '&'])(
-        'prepends %s when user enters a numeric value [0-9]',
-        async (pathIdSeparator) => {
+      describe.each(['#', '&'])(
+        'when user enters a numeric value [0-9] with %s separator',
+        (pathIdSeparator) => {
           const input = '23';
-          createComponent({ props: { pathIdSeparator } });
 
-          await findRelatedIssuesBlock().vm.$emit('add-issuable-form-input', {
-            untouchedRawReferences: input.trim().split(/\s/),
-            touchedReference: input,
+          beforeEach(async () => {
+            createComponent({ props: { pathIdSeparator } });
+
+            await findRelatedIssuesBlock().vm.$emit('add-issuable-form-input', {
+              untouchedRawReferences: input.trim().split(/\s/),
+              touchedReference: input,
+            });
           });
 
-          expect(findRelatedIssuesBlock().props('inputValue')).toBe(`${pathIdSeparator}${input}`);
+          it(`prepends ${pathIdSeparator}`, () => {
+            expect(findRelatedIssuesBlock().props('inputValue')).toBe(`${pathIdSeparator}${input}`);
+          });
         },
       );
     });
@@ -289,7 +294,7 @@ describe('RelatedIssuesRoot', () => {
         createComponent();
       });
 
-      it('adds any references to pending when blurring', async () => {
+      it('adds any references to pending', async () => {
         const input = '#123';
         expect(findRelatedIssuesBlock().props('pendingReferences')).toEqual([]);
         findRelatedIssuesBlock().vm.$emit('add-issuable-form-blur', input);

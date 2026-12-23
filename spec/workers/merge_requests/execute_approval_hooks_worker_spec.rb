@@ -5,13 +5,19 @@ require 'spec_helper'
 RSpec.describe MergeRequests::ExecuteApprovalHooksWorker, feature_category: :source_code_management do
   let_it_be(:user) { create(:user) }
   let_it_be(:project) { create(:project) }
-  let_it_be(:merge_request) { create(:merge_request, source_project: project) }
+  let_it_be(:merge_request) { create(:merge_request, :skip_diff_creation, source_project: project) }
 
   let(:data) { { current_user_id: user.id, merge_request_id: merge_request.id, approved_at: Time.current.iso8601 } }
   let(:approved_event) { MergeRequests::ApprovedEvent.new(data: data) }
 
   it_behaves_like 'subscribes to event' do
     let(:event) { approved_event }
+  end
+
+  describe '#data_consistency' do
+    it 'has data_consistency sticky' do
+      expect(described_class.get_data_consistency_per_database.values).to all(eq(:sticky))
+    end
   end
 
   it 'calls MergeRequests::ExecuteApprovalHooksService' do

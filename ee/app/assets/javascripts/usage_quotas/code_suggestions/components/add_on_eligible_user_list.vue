@@ -13,7 +13,7 @@ import {
   GlSprintf,
 } from '@gitlab/ui';
 import { pick, escape } from 'lodash-es';
-import { __, s__, n__, sprintf, createListFormat } from '~/locale';
+import { s__, n__, sprintf, createListFormat } from '~/locale';
 import { DEFAULT_PER_PAGE } from '~/api';
 import SafeHtml from '~/vue_shared/directives/safe_html';
 import {
@@ -76,7 +76,6 @@ export default {
   mixins: [trackingMixin],
   inject: {
     addDuoProHref: { default: null },
-    groupId: { default: null },
     isBulkAddOnAssignmentEnabled: { default: false },
   },
   props: {
@@ -123,7 +122,6 @@ export default {
   emits: ['next', 'page-size-change', 'prev'],
   i18n: {
     addSeatsText,
-    contactSalesText: __('Contact sales'),
   },
   data() {
     return {
@@ -198,8 +196,14 @@ export default {
         addOnAssignments: node?.addOnAssignments?.nodes,
       }));
     },
+    hasUsers() {
+      return this.users.length > 0;
+    },
+    isSelectAllUsersDisabled() {
+      return this.isLoading || !this.hasUsers;
+    },
     isSelectAllUsersChecked() {
-      return !this.isLoading && this.users.length === this.selectedUsers.length;
+      return !this.isLoading && this.hasUsers && this.users.length === this.selectedUsers.length;
     },
     isSelectAllUsersIndeterminate() {
       return this.isAnyUserSelected && !this.isSelectAllUsersChecked;
@@ -415,8 +419,8 @@ export default {
 
 <template>
   <section>
-    <slot name="search-and-sort-bar"> </slot>
-    <slot name="error-alert"></slot>
+    <slot name="search-and-sort-bar" />
+    <slot name="error-alert" />
     <error-alert
       v-if="error"
       class="gl-mb-5"
@@ -427,7 +431,7 @@ export default {
       :primary-button-link="addDuoProHref"
       :primary-button-text="errorAlertPrimaryButtonText"
       :secondary-button-link="$options.links.sales"
-      :secondary-button-text="$options.i18n.contactSalesText"
+      :secondary-button-text="__('Contact sales')"
       @dismiss="error = undefined"
     />
     <gl-alert
@@ -517,6 +521,7 @@ export default {
           class="gl-min-h-5"
           :checked="isSelectAllUsersChecked"
           :indeterminate="isSelectAllUsersIndeterminate"
+          :disabled="isSelectAllUsersDisabled"
           data-testid="select-all-users"
           @change="handleSelectAllUsers"
         />
@@ -532,7 +537,7 @@ export default {
       <template #cell(user)="{ item }">
         <slot name="user-cell" :item="item">
           <div class="gl-flex">
-            <gl-avatar-link target="_blank" :href="item.webUrl" :alt="item.name">
+            <gl-avatar-link target="_blank" :href="item.webPath" :alt="item.name">
               <gl-avatar-labeled
                 :src="item.avatarUrl"
                 :size="$options.avatarSize"

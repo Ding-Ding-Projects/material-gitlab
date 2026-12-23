@@ -25,24 +25,38 @@ describe('EscalationStatus', () => {
       expect(findDropdownComponent().props('toggleText')).toBe(STATUS_LABELS[STATUS_ACKNOWLEDGED]);
     });
 
-    it('shows the None option when status is null', () => {
-      createComponent({ value: null });
+    describe('when status is null', () => {
+      beforeEach(() => {
+        createComponent({ value: null });
+      });
 
-      expect(findDropdownComponent().props('toggleText')).toBe('None');
+      it('shows the None option', () => {
+        expect(findDropdownComponent().props('toggleText')).toBe('None');
+      });
     });
-    it('renders headerText when it is provided', () => {
+
+    describe('when headerText is provided', () => {
       const headerText = 'some text';
-      createComponent({ headerText });
 
-      expect(findDropdownComponent().text()).toContain(headerText);
+      beforeEach(() => {
+        createComponent({ headerText });
+      });
+
+      it('renders headerText', () => {
+        expect(findDropdownComponent().text()).toContain(headerText);
+      });
     });
 
-    it('renders subtext when it is provided', () => {
+    describe('when statusSubtexts is provided', () => {
       const subText = 'some subtext';
-      const statusSubtexts = { [STATUS_ACKNOWLEDGED]: subText };
-      createComponent({ statusSubtexts });
 
-      expect(findDropdownItem(1).text()).toContain(subText);
+      beforeEach(() => {
+        createComponent({ statusSubtexts: { [STATUS_ACKNOWLEDGED]: subText } });
+      });
+
+      it('renders subtext', () => {
+        expect(findDropdownItem(1).text()).toContain(subText);
+      });
     });
   });
 

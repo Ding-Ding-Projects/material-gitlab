@@ -8,7 +8,6 @@ import {
   GlPopover,
 } from '@gitlab/ui';
 import { validateHexColor } from '~/lib/utils/color_utils';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import { __, s__, sprintf } from '~/locale';
 import { helpPagePath } from '~/helpers/help_page_helper';
 import {
@@ -17,7 +16,6 @@ import {
   I18N_WORK_ITEM_ERROR_UPDATING,
   TRACKING_CATEGORY_SHOW,
   VIEW_CONTEXT,
-  WIDGET_TYPE_COLOR,
 } from '~/work_items/constants';
 import SidebarColorView from '~/sidebar/components/sidebar_color_view.vue';
 import SidebarColorPicker from '~/sidebar/components/sidebar_color_picker.vue';
@@ -41,7 +39,7 @@ export default {
     GlButton,
     WorkItemSidebarWidget,
   },
-  mixins: [Tracking.mixin(), glFeatureFlagsMixin()],
+  mixins: [Tracking.mixin()],
   inject: {
     viewContext: { default: VIEW_CONTEXT.fullScreen },
   },
@@ -143,19 +141,18 @@ export default {
         return;
       }
 
-      const editedFeatures =
-        this.glFeatures?.workItemFeaturesField && this.workItem?.features
-          ? {
-              features: {
-                ...this.workItem.features,
-                color: {
-                  ...(this.workItem.features.color || {}),
-                  color: this.currentColor,
-                  textColor: this.textColor,
-                },
+      const editedFeatures = this.workItem?.features
+        ? {
+            features: {
+              ...this.workItem.features,
+              color: {
+                ...(this.workItem.features.color || {}),
+                color: this.currentColor,
+                textColor: this.textColor,
               },
-            }
-          : {};
+            },
+          }
+        : {};
 
       try {
         const {
@@ -169,22 +166,12 @@ export default {
               id: this.workItemId,
               colorWidget: { color: this.currentColor },
             },
-            useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
           },
           optimisticResponse: {
             workItemUpdate: {
               errors: [],
               workItem: {
                 ...this.workItem,
-                widgets: [
-                  ...this.workItem.widgets,
-                  {
-                    color: this.currentColor,
-                    textColor: this.textColor,
-                    type: WIDGET_TYPE_COLOR,
-                    __typename: 'WorkItemWidgetColor',
-                  },
-                ],
                 ...editedFeatures,
               },
             },
@@ -220,7 +207,7 @@ export default {
     :is-updating="isUpdating"
     data-testid="work-item-color"
     @start-editing="isEditing = true"
-    @stopEditing="isEditing = false"
+    @stop-editing="isEditing = false"
   >
     <template #title>
       {{ __('Color') }}

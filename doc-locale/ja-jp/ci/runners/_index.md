@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: Runner
 description: 設定とジョブの実行。
 ---
@@ -34,10 +34,10 @@ CI/CDジョブを実行する必要がある場合、GitLabは`.gitlab-ci.yml`�
 
 CI/CDジョブを実行するRunnerを決定する際には、以下から選択できます:
 
-- GitLab.comまたはGitLab Dedicatedユーザー向けの[GitLabでホストされるRunner](hosted_runners/_index.md)。
+- GitLab.comまたはGitLab Dedicatedユーザー向けの[GitLabホストRunner](hosted_runners/_index.md)。
 - すべてのGitLabインストール向けの[Self-Managed Runner](https://docs.gitlab.com/runner/)。
 
-Runnerは、グループRunner、プロジェクトRunner、インスタンスRunnerのいずれかとして利用できます。GitLabでホストされるRunnerはインスタンスRunnerです。
+Runnerは、グループRunner、プロジェクトRunner、インスタンスRunnerのいずれかとして利用できます。GitLabホストRunnerはインスタンスRunnerです。
 
 ### GitLabでホストされるRunner {#gitlab-hosted-runners}
 
@@ -48,7 +48,7 @@ Runnerは、グループRunner、プロジェクトRunner、インスタンスRu
 
 {{< /details >}}
 
-GitLabでホストされるRunnerの特長:
+GitLabホストRunnerの特長:
 
 - GitLabが完全に管理している。
 - セットアップなしですぐに利用できる。

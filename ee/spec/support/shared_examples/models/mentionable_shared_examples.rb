@@ -38,7 +38,7 @@ RSpec.shared_examples 'a mentionable with EE-specific mentions' do
 
     mentioned_objects.each do |referenced|
       expect(SystemNoteService).to receive(:cross_reference)
-        .with(referenced, subject.local_reference, author)
+        .with(referenced, subject.local_reference, author, note_author: nil)
     end
 
     subject.create_cross_references!
@@ -80,7 +80,7 @@ RSpec.shared_examples 'an editable mentionable with EE-specific mentions' do
     # In the case of MergeRequests remember that cannot mention commits included in the MergeRequest
     [new_epic].each do |newref|
       expect(SystemNoteService).to receive(:cross_reference)
-        .with(newref, subject.local_reference, author)
+        .with(newref, subject.local_reference, author, note_author: nil)
     end
 
     set_mentionable_text.call(new_text)

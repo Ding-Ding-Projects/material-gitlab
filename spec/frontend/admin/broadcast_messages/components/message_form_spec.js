@@ -36,6 +36,7 @@ describe('MessageForm', () => {
   const messagesPath = '_messages_path_';
 
   const findPreview = () => wrapper.findComponent(GlBroadcastMessage);
+  const findMessageInput = () => wrapper.findComponentByTestId('message-input');
   const findThemeSelect = () => wrapper.findByTestId('theme-select');
   const findDismissable = () => wrapper.findByTestId('dismissable-checkbox');
   const findTargetRoles = () => wrapper.findComponentByTestId('target-roles-checkboxes');
@@ -96,9 +97,40 @@ describe('MessageForm', () => {
       expect(findPreview().props().theme).toEqual(theme);
     });
 
-    it('renders the placeholder text when the user message is blank', () => {
-      createComponent({ broadcastMessage: { message: '  ' } });
-      expect(wrapper.text()).toContain(MessageForm.i18n.messagePlaceholder);
+    describe('when the user message is blank', () => {
+      beforeEach(() => {
+        createComponent({ broadcastMessage: { message: '  ' } });
+      });
+
+      it('renders the placeholder text', () => {
+        expect(wrapper.text()).toContain(MessageForm.i18n.messagePlaceholder);
+      });
+    });
+
+    describe('when an older preview response arrives last', () => {
+      beforeEach(async () => {
+        const respond = {};
+        axiosMock.onPost('_preview_path_').reply(
+          ({ data }) =>
+            new Promise((resolve) => {
+              const { message } = JSON.parse(data);
+              respond[message] = () => resolve([200, message && `<p>${message}</p>`]);
+            }),
+        );
+
+        createComponent({ broadcastMessage: { message: '' } });
+        findMessageInput().vm.$emit('input', 'test message');
+        await waitForPromises();
+
+        respond['test message']();
+        await waitForPromises();
+        respond['']();
+        await waitForPromises();
+      });
+
+      it('keeps the preview of the current message', () => {
+        expect(findPreview().html()).toContain('<p>test message</p>');
+      });
     });
   });
 
@@ -139,78 +171,130 @@ describe('MessageForm', () => {
   });
 
   describe('target select', () => {
-    it('renders the first option and hide target path and target roles when creating message', () => {
-      createComponent();
-      expect(findTargetSelect().props('value')).toBe(TARGET_OPTIONS[0].value);
-      expect(findTargetRoles().isVisible()).toBe(false);
-      expect(findTargetPath().isVisible()).toBe(false);
+    describe('when creating message', () => {
+      beforeEach(() => {
+        createComponent();
+      });
+
+      it('renders the first option and hide target path and target roles', () => {
+        expect(findTargetSelect().props('value')).toBe(TARGET_OPTIONS[0].value);
+        expect(findTargetRoles().isVisible()).toBe(false);
+        expect(findTargetPath().isVisible()).toBe(false);
+      });
     });
 
-    it('triggers displaying target path and target roles when selecting different options', async () => {
-      createComponent();
-      const targetPath = findTargetPath();
-      const targetSelect = findTargetSelect();
+    describe('when selecting different options', () => {
+      let targetPath;
+      let targetSelect;
 
-      targetSelect.vm.$emit('input', TARGET_OPTIONS[1].value);
-      await nextTick();
+      beforeEach(async () => {
+        createComponent();
+        targetPath = findTargetPath();
+        targetSelect = findTargetSelect();
+        targetSelect.vm.$emit('input', TARGET_OPTIONS[1].value);
+        await nextTick();
+      });
 
-      expect(targetPath.isVisible()).toBe(true);
-      expect(targetPath.props('description')).toBe(MessageForm.i18n.targetPathDescription);
-      expect(targetPath.text()).not.toContain(MessageForm.i18n.targetPathWithRolesReminder);
-      expect(findTargetRoles().isVisible()).toBe(false);
+      it('triggers displaying target path and target roles', async () => {
+        expect(targetPath.isVisible()).toBe(true);
+        expect(targetPath.props('description')).toBe(
+          'Paths can contain wildcards, like */welcome.',
+        );
+        expect(targetPath.text()).not.toContain(
+          'Leave blank to target all group and project pages.',
+        );
+        expect(findTargetRoles().isVisible()).toBe(false);
 
-      targetSelect.vm.$emit('input', TARGET_OPTIONS[2].value);
-      await nextTick();
-      expect(targetPath.isVisible()).toBe(true);
-      expect(targetPath.props('description')).toContain(MessageForm.i18n.targetPathDescription);
-      expect(targetPath.props('description')).toContain(
-        MessageForm.i18n.targetPathWithRolesReminder,
-      );
-      expect(findTargetRoles().isVisible()).toBe(true);
+        targetSelect.vm.$emit('input', TARGET_OPTIONS[2].value);
+        await nextTick();
+        expect(targetPath.isVisible()).toBe(true);
+        expect(targetPath.props('description')).toContain(
+          'Paths can contain wildcards, like */welcome.',
+        );
+        expect(targetPath.props('description')).toContain(
+          'Leave blank to target all group and project pages.',
+        );
+        expect(findTargetRoles().isVisible()).toBe(true);
+      });
     });
 
-    it('renders the second option and hide target roles when editing message with path specified', () => {
-      createComponent({ broadcastMessage: { targetPath: '/welcome' } });
-      expect(findTargetSelect().props('value')).toBe(TARGET_OPTIONS[1].value);
-      expect(findTargetRoles().isVisible()).toBe(false);
-      expect(findTargetPath().isVisible()).toBe(true);
+    describe('when editing message with path specified', () => {
+      beforeEach(() => {
+        createComponent({ broadcastMessage: { targetPath: '/welcome' } });
+      });
+
+      it('renders the second option and hide target roles', () => {
+        expect(findTargetSelect().props('value')).toBe(TARGET_OPTIONS[1].value);
+        expect(findTargetRoles().isVisible()).toBe(false);
+        expect(findTargetPath().isVisible()).toBe(true);
+      });
     });
 
-    it('renders the third option when editing message with path and roles specified', () => {
-      createComponent({ broadcastMessage: { targetPath: '/welcome', targetAccessLevels: [20] } });
-      expect(findTargetSelect().props('value')).toBe(TARGET_OPTIONS[2].value);
-      expect(findTargetRoles().isVisible()).toBe(true);
-      expect(findTargetPath().isVisible()).toBe(true);
+    describe('when editing message with path and roles specified', () => {
+      beforeEach(() => {
+        createComponent({ broadcastMessage: { targetPath: '/welcome', targetAccessLevels: [20] } });
+      });
+
+      it('renders the third option', () => {
+        expect(findTargetSelect().props('value')).toBe(TARGET_OPTIONS[2].value);
+        expect(findTargetRoles().isVisible()).toBe(true);
+        expect(findTargetPath().isVisible()).toBe(true);
+      });
     });
   });
 
   describe('form submit button', () => {
-    it('renders the "add" text when the message is not persisted', () => {
-      createComponent({ broadcastMessage: { id: undefined } });
-      expect(wrapper.text()).toContain(MessageForm.i18n.add);
+    describe('when the message is not persisted', () => {
+      beforeEach(() => {
+        createComponent({ broadcastMessage: { id: undefined } });
+      });
+
+      it('renders the "add" text', () => {
+        expect(wrapper.text()).toContain('Add broadcast message');
+      });
     });
 
-    it('renders the "update" text when the message is persisted', () => {
-      createComponent({ broadcastMessage: { id: 100 } });
-      expect(wrapper.text()).toContain(MessageForm.i18n.update);
+    describe('when the message is persisted', () => {
+      beforeEach(() => {
+        createComponent({ broadcastMessage: { id: 100 } });
+      });
+
+      it('renders the "update" text', () => {
+        expect(wrapper.text()).toContain('Update broadcast message');
+      });
     });
 
-    it('is disabled when the user message is blank', () => {
-      createComponent({ broadcastMessage: { message: '  ' } });
-      expect(findSubmitButton().props().disabled).toBe(true);
+    describe('when the user message is blank', () => {
+      beforeEach(() => {
+        createComponent({ broadcastMessage: { message: '  ' } });
+      });
+
+      it('is disabled', () => {
+        expect(findSubmitButton().props().disabled).toBe(true);
+      });
     });
 
-    it('is not disabled when the user message is present', () => {
-      createComponent({ broadcastMessage: { message: 'alsdjfkldsj' } });
-      expect(findSubmitButton().props().disabled).toBe(false);
+    describe('when the user message is present', () => {
+      beforeEach(() => {
+        createComponent({ broadcastMessage: { message: 'alsdjfkldsj' } });
+      });
+
+      it('is not disabled', () => {
+        expect(findSubmitButton().props().disabled).toBe(false);
+      });
     });
   });
 
   describe('form cancel button', () => {
-    it('renders when the editing a message and has href back to message index page', () => {
-      createComponent({ broadcastMessage: { id: 100 } });
-      expect(wrapper.text()).toContain('Cancel');
-      expect(findCancelButton().attributes('href')).toBe(wrapper.vm.messagesPath);
+    describe('when editing a message', () => {
+      beforeEach(() => {
+        createComponent({ broadcastMessage: { id: 100 } });
+      });
+
+      it('renders with an href back to the message index page', () => {
+        expect(wrapper.text()).toContain('Cancel');
+        expect(findCancelButton().attributes('href')).toBe(wrapper.vm.messagesPath);
+      });
     });
   });
 
@@ -265,7 +349,7 @@ describe('MessageForm', () => {
 
         expect(createAlert).toHaveBeenCalledWith(
           expect.objectContaining({
-            message: MessageForm.i18n.addError,
+            message: 'There was an error adding broadcast message.',
           }),
         );
       });
@@ -312,39 +396,44 @@ describe('MessageForm', () => {
 
         expect(createAlert).toHaveBeenCalledWith(
           expect.objectContaining({
-            message: MessageForm.i18n.updateError,
+            message: 'There was an error updating broadcast message.',
           }),
         );
       });
 
-      it('does not submit if target roles is required, and later does submit when validation is corrected', async () => {
-        const targetSelect = findTargetSelect();
-        targetSelect.vm.$emit('input', TARGET_OPTIONS[2].value);
-        await nextTick();
+      describe('when target roles are required but none are selected', () => {
+        let targetRolesGroup;
 
-        emitSubmitForm();
-        findModal().vm.$emit('primary');
-        await waitForPromises();
+        beforeEach(async () => {
+          const targetSelect = findTargetSelect();
+          targetSelect.vm.$emit('input', TARGET_OPTIONS[2].value);
+          await nextTick();
+          emitSubmitForm();
+          findModal().vm.$emit('primary');
+          await waitForPromises();
+          targetRolesGroup = findTargetRoles();
+        });
 
-        const targetRolesGroup = findTargetRoles();
-        expect(axiosMock.history.patch).toHaveLength(0);
-        expect(targetRolesGroup.props('invalidFeedback')).toBe(
-          MessageForm.i18n.targetRolesValidationMsg,
-        );
+        it('does not submit if target roles is required, and later does submit', async () => {
+          expect(axiosMock.history.patch).toHaveLength(0);
+          expect(targetRolesGroup.props('invalidFeedback')).toBe('One or more roles is required.');
 
-        expect(targetRolesGroup.props('state')).toBe(false);
+          expect(targetRolesGroup.props('state')).toBe(false);
 
-        findTargetAccessLevelsCheckboxGroup().vm.$emit('input', [MOCK_TARGET_ACCESS_LEVELS[0][1]]);
-        await nextTick();
+          findTargetAccessLevelsCheckboxGroup().vm.$emit('input', [
+            MOCK_TARGET_ACCESS_LEVELS[0][1],
+          ]);
+          await nextTick();
 
-        emitSubmitForm();
-        findModal().vm.$emit('primary');
-        await waitForPromises();
+          emitSubmitForm();
+          findModal().vm.$emit('primary');
+          await waitForPromises();
 
-        expect(axiosMock.history.patch).toHaveLength(1);
-        expect(axiosMock.history.patch[0]).toMatchObject({
-          url: `${messagesPath}/${mockId}`,
-          data: JSON.stringify({ ...defaultPayload, target_access_levels: [10] }),
+          expect(axiosMock.history.patch).toHaveLength(1);
+          expect(axiosMock.history.patch[0]).toMatchObject({
+            url: `${messagesPath}/${mockId}`,
+            data: JSON.stringify({ ...defaultPayload, target_access_levels: [10] }),
+          });
         });
       });
     });

@@ -127,10 +127,10 @@ RSpec
     include ApiHelpers
     include GraphqlHelpers
 
-    context 'merge request in state readyToMerge query' do
+    context 'for merge request in state readyToMerge query' do
       base_input_path = 'vue_merge_request_widget/queries/states/'
       base_output_path = 'graphql/merge_requests/states/'
-      query_name = 'ready_to_merge.query.graphql'
+      query_name = 'merge_widget.query.graphql'
 
       it "#{base_output_path}#{query_name}.json" do
         query = get_graphql_query_as_string("#{base_input_path}#{query_name}")
@@ -141,7 +141,7 @@ RSpec
       end
     end
 
-    context 'merge request with no approvals' do
+    context 'for merge request with no approvals' do
       base_input_path = 'vue_merge_request_widget/components/approvals/queries/'
       base_output_path = 'graphql/merge_requests/approvals/'
       query_name = 'approvals.query.graphql'
@@ -155,7 +155,7 @@ RSpec
       end
     end
 
-    context 'merge request approved by current user' do
+    context 'for merge request approved by current user' do
       base_input_path = 'vue_merge_request_widget/components/approvals/queries/'
       base_output_path = 'graphql/merge_requests/approvals/'
       query_name = 'approvals.query.graphql'
@@ -171,7 +171,7 @@ RSpec
       end
     end
 
-    context 'merge request approved by multiple users' do
+    context 'for merge request approved by multiple users' do
       base_input_path = 'vue_merge_request_widget/components/approvals/queries/'
       base_output_path = 'graphql/merge_requests/approvals/'
       query_name = 'approvals.query.graphql'
@@ -188,7 +188,7 @@ RSpec
       end
     end
 
-    context 'merge request in state getState query' do
+    context 'for merge request in state getState query' do
       base_input_path = 'vue_merge_request_widget/queries/'
       base_output_path = 'graphql/merge_requests/'
       query_name = 'get_state.query.graphql'

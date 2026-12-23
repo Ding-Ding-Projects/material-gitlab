@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe "projects/security/dast_scanner_profiles/edit", type: :view do
+RSpec.describe "projects/security/dast_scanner_profiles/edit" do
   let_it_be(:scanner_profile) { create(:dast_scanner_profile) }
   let_it_be(:scanner_profile_gid) { ::URI::GID.parse("gid://gitlab/DastScannerProfile/#{scanner_profile.id}") }
 
@@ -14,7 +14,7 @@ RSpec.describe "projects/security/dast_scanner_profiles/edit", type: :view do
   end
 
   it 'renders Vue app root' do
-    expect(rendered).to have_selector('.js-dast-scanner-profile-form')
+    expect(rendered).to have_css('.js-dast-scanner-profile-form')
   end
 
   it 'passes project\'s full path' do

@@ -5,7 +5,6 @@ require 'spec_helper'
 RSpec.describe Search::GroupService, '#visibility', feature_category: :global_search do
   include SearchResultHelpers
   include ProjectHelpers
-  include UserHelpers
 
   describe 'visibility', :sidekiq_inline do
     include_context 'ProjectPolicyTable context'
@@ -15,19 +14,18 @@ RSpec.describe Search::GroupService, '#visibility', feature_category: :global_se
     let_it_be_with_reload(:shared_with_group) { create(:group) }
     let_it_be_with_reload(:project) { create(:project, :repository, namespace: group) }
     let(:projects) { [project] }
-    let(:user) { create_user_from_membership(project, membership) }
-    let(:user_in_group) { create_user_from_membership(group, membership) }
-    let(:user_in_shared_group) { create_user_from_membership(shared_with_group, membership) }
     let(:scope) { 'blobs' }
     let(:search) { '.gitmodules' }
 
-    context 'for blobs' do
-      where(:project_level, :feature_access_level, :membership, :admin_mode, :expected_count) do
-        permission_table_for_guest_feature_access_and_non_private_project_only
-      end
+    include_context 'with search visibility users'
 
-      with_them do
-        context 'when using advanced search', :elastic_delete_by_query do
+    context 'for blobs' do
+      context 'when using advanced search', :elastic_delete_by_query do
+        where(:project_level, :feature_access_level, :access_cases) do
+          access_cases_by_setting(permission_table_for_repository_access)
+        end
+
+        with_them do
           before do
             stub_ee_application_setting(elasticsearch_search: true, elasticsearch_indexing: true)
 
@@ -36,8 +34,14 @@ RSpec.describe Search::GroupService, '#visibility', feature_category: :global_se
 
           it_behaves_like 'search respects visibility'
         end
+      end
 
-        context 'when using zoekt', :zoekt_settings_enabled, :zoekt_cache_disabled do
+      context 'when using zoekt', :zoekt_settings_enabled, :zoekt_cache_disabled do
+        where(:project_level, :feature_access_level, :access_cases) do
+          access_cases_by_setting(permission_table_for_repository_access)
+        end
+
+        with_them do
           before do
             zoekt_ensure_namespace_indexed!(group)
           end

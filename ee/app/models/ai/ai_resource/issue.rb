@@ -15,7 +15,7 @@ module Ai
       CHAT_UNIT_PRIMITIVE = :ask_issue
 
       def serialize_for_ai(content_limit: default_content_limit)
-        ::IssueSerializer.new(current_user: current_user, project: resource.project) # rubocop: disable CodeReuse/Serializer
+        ::IssueSerializer.new(current_user: current_user, project: resource.project) # rubocop: disable CodeReuse/Serializer -- serializes the issue for the chat prompt
                          .represent(resource, {
                            user: current_user,
                            notes_limit: content_limit,

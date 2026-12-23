@@ -5,21 +5,8 @@ module Integrations
     class PipelineMessage < BaseMessage
       MAX_VISIBLE_JOBS = 10
 
-      attr_reader :user
-      attr_reader :ref_type
-      attr_reader :ref
-      attr_reader :status
-      attr_reader :detailed_status
-      attr_reader :duration
-      attr_reader :finished_at
-      attr_reader :pipeline_id
-      attr_reader :failed_stages
-      attr_reader :failed_jobs
-
-      attr_reader :project
-      attr_reader :commit
-      attr_reader :committer
-      attr_reader :pipeline
+      attr_reader :user, :ref_type, :ref, :status, :detailed_status, :duration, :finished_at, :pipeline_id,
+        :failed_stages, :failed_jobs, :project, :commit, :committer, :pipeline
 
       def initialize(data)
         super
@@ -114,7 +101,7 @@ module Integrations
       def failed_stages_field
         {
           title: s_("ChatMessage|Failed stage").pluralize(failed_stages.length),
-          value: ::Slack::Messenger::Util::LinkFormatter.format(failed_stages_links),
+          value: SlackMarkdownSanitizer.format_links(failed_stages_links),
           short: true
         }
       end
@@ -122,7 +109,7 @@ module Integrations
       def failed_jobs_field
         {
           title: s_("ChatMessage|Failed job").pluralize(failed_jobs.length),
-          value: ::Slack::Messenger::Util::LinkFormatter.format(failed_jobs_links),
+          value: SlackMarkdownSanitizer.format_links(failed_jobs_links),
           short: true
         }
       end
@@ -147,12 +134,12 @@ module Integrations
         fields = [
           {
             title: ref_type == "tag" ? s_("ChatMessage|Tag") : s_("ChatMessage|Branch"),
-            value: ::Slack::Messenger::Util::LinkFormatter.format(ref_link),
+            value: SlackMarkdownSanitizer.format_links(ref_link),
             short: true
           },
           {
             title: s_("ChatMessage|Commit"),
-            value: ::Slack::Messenger::Util::LinkFormatter.format(commit_link),
+            value: SlackMarkdownSanitizer.format_links(commit_link),
             short: true
           }
         ]

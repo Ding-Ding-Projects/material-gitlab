@@ -47,11 +47,11 @@ module Resolvers
         args = query_builder_args(jobs_table)
         jobs = ::Gitlab::Pagination::Keyset::InOperatorOptimization::QueryBuilder.new(**args).execute
         started_jobs_durations = jobs.select((jobs_table[:started_at] - jobs_table[:queued_at]).as('duration'))
-                                     .where.not(started_at: nil) # rubocop: disable CodeReuse/ActiveRecord
-                                     .where.not(runner_id: nil) # rubocop: disable CodeReuse/ActiveRecord
+                                     .where.not(started_at: nil) # rubocop: disable CodeReuse/ActiveRecord -- query used only here
+                                     .where.not(runner_id: nil) # rubocop: disable CodeReuse/ActiveRecord -- query used only here
                                      .limit(JOBS_LIMIT)
 
-        result = ::CommitStatus.connection.execute <<~SQL
+        result = ::CommitStatus.connection.select_all <<~SQL
           SELECT #{percentiles} FROM (#{started_jobs_durations.to_sql}) builds
         SQL
 
@@ -59,10 +59,14 @@ module Resolvers
       end
 
       def query_builder_args(jobs_table)
-        # rubocop: disable CodeReuse/ActiveRecord
+        # rubocop: disable CodeReuse/ActiveRecord -- keyset query scopes used only by this resolver
         jobs_scope = ::CommitStatus.order(id: :desc)
-        array_mapping_scope = ->(id_expression) { ::CommitStatus.where(jobs_table[:runner_id].eq(id_expression)) }
-        finder_query = ->(id_expression) { ::CommitStatus.where(jobs_table[:id].eq(id_expression)) }
+        array_mapping_scope = ->(id_expression) do
+          within_recent_partitions(::CommitStatus.where(jobs_table[:runner_id].eq(id_expression)))
+        end
+        finder_query = ->(id_expression) do
+          within_recent_partitions(::CommitStatus.where(jobs_table[:id].eq(id_expression)))
+        end
         runners_relation = object.items.reorder(id: :desc).limit(RUNNERS_LIMIT)
         # rubocop: enable CodeReuse/ActiveRecord
 
@@ -72,6 +76,14 @@ module Resolvers
           array_mapping_scope: array_mapping_scope,
           finder_query: finder_query
         }
+      end
+
+      def within_recent_partitions(relation)
+        relation.in_partition(recent_partition_ids)
+      end
+
+      def recent_partition_ids
+        @recent_partition_ids ||= ::Ci::Partition.recent_ids
       end
 
       def convert_percentile_durations(result)

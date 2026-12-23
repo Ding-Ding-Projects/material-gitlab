@@ -9,10 +9,14 @@ module Gitlab
 
       UNFOLD_CONTEXT_SIZE = 3
 
-      def initialize(diff_file, position)
+      # extend_to - an old line number the unfolded block should reach, within
+      # the folded gap around `position` (for example the other end of a line range).
+      def initialize(diff_file, position, extend_to: nil)
         @diff_file = diff_file
         @blob = diff_file.old_blob
         @position = position
+        # A stored line range is not checked against the diff, so skip values that cannot be a line.
+        @extend_to = extend_to if extend_to.is_a?(Integer) && extend_to.between?(1, Gitlab::Database::MAX_INT_VALUE)
         @generate_top_match_line = true
         @generate_bottom_match_line = true
 
@@ -70,7 +74,7 @@ module Gitlab
           # back to @blob.lines (bails for > 1 MB blobs).
           if unfold_large_blob_enabled?
             next false if @position.old_line > blob_data_line_count
-          elsif @position.old_line > @blob.lines.size
+          elsif @position.old_line > blob_lines_size
             next false
           end
 
@@ -90,6 +94,14 @@ module Gitlab
         strong_memoize(:unfold_large_blob_enabled) do
           Feature.enabled?(:unfold_diff_note_large_blob, @diff_file.repository&.project)
         end
+      end
+
+      # @blob is nil when the recorded old_path no longer resolves to a blob at
+      # base_sha, for example after a rename, so this returns 0 in that case.
+      def blob_lines_size
+        return 0 unless @blob
+
+        @blob.lines.size
       end
 
       # The blob data used for unfolding, capped at the viewable size (see
@@ -216,7 +228,7 @@ module Gitlab
       def calculate_from_blob_line!
         return unless unfold_required?
 
-        from = comment_position - UNFOLD_CONTEXT_SIZE
+        from = [comment_position, @extend_to].compact.min - UNFOLD_CONTEXT_SIZE
 
         prev_line_number =
           if bottom?
@@ -240,7 +252,7 @@ module Gitlab
       def calculate_to_blob_line!
         return unless unfold_required?
 
-        to = comment_position + UNFOLD_CONTEXT_SIZE
+        to = [comment_position, @extend_to].compact.max + UNFOLD_CONTEXT_SIZE
 
         return to if bottom?
 
@@ -259,13 +271,13 @@ module Gitlab
       end
 
       def line_before_unfold_position
-        return unless index = unfold_line&.index
+        index = unfold_line.index
 
         @diff_file.diff_lines[index - 1] if index > 0
       end
 
       def line_after_unfold_position
-        return unless index = unfold_line&.index
+        index = unfold_line.index
 
         @diff_file.diff_lines[index + 1] if index >= 0
       end

@@ -19,7 +19,7 @@ RSpec.describe X509Certificate, feature_category: :source_code_management do
     let_it_be(:project) { create(:project) }
 
     let(:subject_key_identifier) { 'CD:CD:CD:CD:CD:CD:CD:CD:CD:CD:CD:CD:CD:CD:CD:CD:CD:CD:CD:CD' }
-    let(:subject) { 'CN=gitlab@example.com,OU=Example,O=World' }
+    let(:certificate_subject) { 'CN=gitlab@example.com,OU=Example,O=World' }
     let(:email) { 'gitlab@example.com' }
     let(:serial_number) { '123456789' }
     let(:issuer) { create(:x509_issuer) }
@@ -27,7 +27,7 @@ RSpec.describe X509Certificate, feature_category: :source_code_management do
     let(:attributes) do
       {
         subject_key_identifier: subject_key_identifier,
-        subject: subject,
+        subject: certificate_subject,
         email: email,
         serial_number: serial_number,
         x509_issuer_id: issuer.id,
@@ -43,17 +43,19 @@ RSpec.describe X509Certificate, feature_category: :source_code_management do
       certificate = described_class.safe_create!(attributes)
 
       expect(certificate.subject_key_identifier).to eq(subject_key_identifier)
-      expect(certificate.subject).to eq(subject)
+      expect(certificate.subject).to eq(certificate_subject)
       expect(certificate.email).to eq(email)
     end
 
     it 'calls mark_commit_signatures_unverified' do
-      expect_any_instance_of(described_class).to receive(:mark_commit_signatures_unverified)
+      expect_next_instance_of(described_class) do |instance|
+        expect(instance).to receive(:mark_commit_signatures_unverified)
+      end
 
       described_class.safe_create!(attributes)
     end
 
-    context 'certificate revocation handling' do
+    context 'for certificate revocation handling' do
       let(:x509_certificate) { create(:x509_certificate) }
 
       it 'starts a revoke worker if certificate is revoked' do
@@ -124,8 +126,11 @@ RSpec.describe X509Certificate, feature_category: :source_code_management do
       expect(build(:x509_certificate, x509_issuer: issuer, serial_number: 123412341234)).to be_valid
 
       # rfc 5280 - 4.1.2.2  Serial number (20 octets is the maximum)
-      expect(build(:x509_certificate, x509_issuer: issuer, serial_number: 1461501637330902918203684832716283019655932542975)).to be_valid
-      expect(build(:x509_certificate, x509_issuer: issuer, serial_number: 'ffffffffffffffffffffffffffffffffffffffff'.to_i(16))).to be_valid
+      max_serial_number = 1461501637330902918203684832716283019655932542975
+      expect(build(:x509_certificate, x509_issuer: issuer, serial_number: max_serial_number)).to be_valid
+
+      max_hex_serial_number = 'ffffffffffffffffffffffffffffffffffffffff'.to_i(16)
+      expect(build(:x509_certificate, x509_issuer: issuer, serial_number: max_hex_serial_number)).to be_valid
     end
 
     it 'rejects invalid serial_number' do
@@ -156,7 +161,11 @@ RSpec.describe X509Certificate, feature_category: :source_code_management do
 
   describe '#all_emails' do
     it 'creates a new certificate if it was not found' do
-      cert = build(:x509_certificate, email: 'user@example.com', emails: ['gitlab@test.com', 'test@test.com', 'user@example.com', nil])
+      cert = build(
+        :x509_certificate,
+        email: 'user@example.com',
+        emails: ['gitlab@test.com', 'test@test.com', 'user@example.com', nil]
+      )
       expect(cert.all_emails).to contain_exactly('user@example.com', 'gitlab@test.com', 'test@test.com')
     end
   end

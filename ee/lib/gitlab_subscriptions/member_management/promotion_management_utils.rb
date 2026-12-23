@@ -32,10 +32,14 @@ module GitlabSubscriptions
                         .pending_member_approvals_for_user(member.user_id)
                         .exists?
 
+        # This runs in system sync flows (group and LDAP sync) that have no
+        # acting admin, so current_user is nil. In group sync #current_user is
+        # the member being synced, not an admin, so it must not be used here.
         ::Gitlab::EventStore.publish(
-          ::Members::MembershipModifiedByAdminEvent.new(data: {
-            member_user_id: member.user_id
-          })
+          ::Members::MembershipModifiedByAdminCloudEvent.build(
+            member: member,
+            current_user: nil
+          )
         )
       end
 

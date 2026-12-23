@@ -3,22 +3,25 @@
 module Branches
   class CreateService < BaseService
     def initialize(project, user = nil, params = {})
-      super(project, user, params)
+      super
 
       @errors = []
     end
 
-    def execute(branch_name, ref, create_default_branch_if_empty: true)
+    def execute(branch_name, ref, create_default_branch_if_empty: true, skip_ci: false)
       result = validate_ref(ref)
       return result if result[:status] == :error
 
-      create_default_branch if create_default_branch_if_empty && project.empty_repo?
+      if create_default_branch_if_empty && project.empty_repo?
+        result = create_default_branch
+        return result if result[:status] == :error
+      end
 
       result = branch_validation_service.execute(branch_name)
 
       return result if result[:status] == :error
 
-      create_branch(branch_name, ref)
+      create_branch(branch_name, ref, skip_ci: skip_ci)
     end
 
     def bulk_create(branches, skip_ci: false)
@@ -118,6 +121,10 @@ module Branches
         message: 'Add README.md',
         branch_name: project.default_branch_or_main
       )
+
+      success
+    rescue Gitlab::Git::PreReceiveError => e
+      error(e.message)
     end
 
     def branch_validation_service

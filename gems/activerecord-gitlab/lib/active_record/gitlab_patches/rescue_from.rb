@@ -37,7 +37,7 @@ module ActiveRecord
 
     module AssignAttributesRescueWithHandler
       def _assign_attributes(...)
-        super(...)
+        super
       rescue StandardError => e
         rescue_with_handler(e) || raise
       end

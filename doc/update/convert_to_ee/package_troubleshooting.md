@@ -1,44 +1,12 @@
 ---
-stage: GitLab Delivery
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Troubleshooting conversion from CE to EE
 ---
 
 When converting a Linux package installation from GitLab Community Edition
 to GitLab Enterprise Edition, you might encounter the following issues.
-
-## RPM 'package is already installed' error
-
-If you are using RPM, you might get an error similar to:
-
-```shell
-package gitlab-7.5.2_omnibus.5.2.1.ci-1.el7.x86_64 (which is newer than gitlab-7.5.2_ee.omnibus.5.2.1.ci-1.el7.x86_64) is already installed
-```
-
-You can override this version check with the `--oldpackage` option:
-
-```shell
-sudo rpm -Uvh --oldpackage gitlab-7.5.2_ee.omnibus.5.2.1.ci-1.el7.x86_64.rpm
-```
-
-## Package obsoleted by installed package
-
-Community Edition (CE) and Enterprise Edition (EE) packages are marked as obsoleting each other so that both aren't
-installed at the same time.
-
-If you are using local RPM files to switch from CE to EE or vice versa, use `rpm` for installing the package rather than
-`yum`. If you try to use yum, then you may get an error like this:
-
-```plaintext
-Cannot install package gitlab-ee-11.8.3-ee.0.el6.x86_64. It is obsoleted by installed package gitlab-ce-11.8.3-ce.0.el6.x86_64
-```
-
-To avoid this issue, either:
-
-- Use the same instructions provided in
-  [Upgrade with a downloaded package](../package/_index.md#upgrade-with-a-downloaded-package) section.
-- Temporarily disable this checking in yum by adding `--setopt=obsoletes=0` to the options given to the command.
 
 ## 500 error when accessing project repository settings
 

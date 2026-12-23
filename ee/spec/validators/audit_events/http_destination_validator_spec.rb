@@ -129,7 +129,7 @@ RSpec.describe AuditEvents::HttpDestinationValidator, feature_category: :audit_e
 
       context 'when length is invalid' do
         shared_examples 'raises secret token length error' do
-          it do
+          it 'adds the secret token length error to the destination' do
             validator.validate(destination)
 
             expect(destination.errors.full_messages)

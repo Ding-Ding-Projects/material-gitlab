@@ -1,6 +1,6 @@
 // Jest Snapshot v1, https://goo.gl/fbAQLP
 
-exports[`StatisticsCard denominator block renders denominator block with all elements when all props are passed 1`] = `
+exports[`StatisticsCard denominator block when all props are passed renders denominator block with all elements 1`] = `
 <h3
   class="gl-heading-2 gl-mb-3"
   data-testid="denominator"

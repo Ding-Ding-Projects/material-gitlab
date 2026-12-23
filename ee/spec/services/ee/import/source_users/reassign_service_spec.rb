@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe Import::SourceUsers::ReassignService, feature_category: :importers do
   let_it_be(:group) { create(:group) }
-  let_it_be(:import_source_user) { create(:import_source_user, namespace: group) }
+  let_it_be_with_reload(:import_source_user) { create(:import_source_user, namespace: group) }
   let_it_be(:current_user) { create(:user) }
   let_it_be(:assignee_user) { create(:user) }
   let_it_be(:service_account) { create(:service_account, provisioned_by_group: group) }
@@ -132,6 +132,142 @@ RSpec.describe Import::SourceUsers::ReassignService, feature_category: :importer
         context 'when the user is not part of an enterprise group' do
           it_behaves_like 'an error response',
             error: "You can assign only enterprise users in the top-level group you're importing to."
+        end
+
+        context 'when the assignee is a non-enterprise user and the group has members' do
+          let_it_be_with_reload(:group) { create(:group) }
+          let_it_be_with_reload(:import_source_user) { create(:import_source_user, namespace: group) }
+          let_it_be(:subgroup) { create(:group, parent: group) }
+          let_it_be(:project) { create(:project, group: group) }
+          let_it_be(:invited_group) { create(:group) }
+          let_it_be(:project_invited_group) { create(:group) }
+
+          before_all do
+            group.add_owner(current_user)
+            create(:user, enterprise_group: group)
+            create(:group_group_link, shared_group: subgroup, shared_with_group: invited_group)
+            create(:project_group_link, project: project, group: project_invited_group)
+          end
+
+          context 'when the group has opted in to non-enterprise placeholder reassignment' do
+            shared_examples 'a members-only error response' do
+              it_behaves_like 'an error response',
+                error: "You can assign only enterprise users or existing members of the top-level group " \
+                  "you're importing to, its subgroups, or its projects."
+            end
+
+            before do
+              group.namespace_settings.update!(allow_non_enterprise_placeholder_reassignment: true)
+            end
+
+            context 'when the assignee is a direct member of the group' do
+              let(:assignee_user) { create(:user, developer_of: group) }
+
+              it_behaves_like 'success response'
+            end
+
+            context 'when the assignee is a member of a subgroup' do
+              let(:assignee_user) { create(:user, developer_of: subgroup) }
+
+              it_behaves_like 'success response'
+            end
+
+            context 'when the assignee is a member of a project in the group' do
+              let(:assignee_user) { create(:user, developer_of: project) }
+
+              it_behaves_like 'success response'
+            end
+
+            context 'when the assignee is a member of a group invited to a subgroup' do
+              let(:assignee_user) { create(:user, developer_of: invited_group) }
+
+              it_behaves_like 'success response'
+            end
+
+            context 'when the assignee is a member of a group invited to a project in the group' do
+              let(:assignee_user) { create(:user, developer_of: project_invited_group) }
+
+              it_behaves_like 'success response'
+            end
+
+            context 'when the assignee is a member of a group invited as a Guest' do
+              let_it_be(:guest_invited_group) { create(:group) }
+              let(:assignee_user) { create(:user, developer_of: guest_invited_group) }
+
+              before do
+                create(:group_group_link, :guest, shared_group: group, shared_with_group: guest_invited_group)
+              end
+
+              it_behaves_like 'success response'
+            end
+
+            context 'when the assignee is a member of a group invited with Minimal Access' do
+              let_it_be(:minimal_access_invited_group) { create(:group) }
+              let(:assignee_user) { create(:user, developer_of: minimal_access_invited_group) }
+
+              before do
+                stub_licensed_features(domain_verification: true, minimal_access_role: true)
+                create(:group_group_link, shared_group: group, shared_with_group: minimal_access_invited_group,
+                  group_access: Gitlab::Access::MINIMAL_ACCESS)
+              end
+
+              it_behaves_like 'a members-only error response'
+            end
+
+            context 'when the assignee has only requested access to the group' do
+              let(:assignee_user) { create(:group_member, :access_request, :developer, source: group).user }
+
+              it_behaves_like 'a members-only error response'
+            end
+
+            context 'when the assignee is an awaiting member of the group' do
+              let(:assignee_user) { create(:group_member, :awaiting, :developer, source: group).user }
+
+              it_behaves_like 'a members-only error response'
+            end
+
+            context 'when the assignee has Minimal Access to the group' do
+              let(:assignee_user) { create(:group_member, :minimal_access, source: group).user }
+
+              it_behaves_like 'a members-only error response'
+            end
+
+            context 'when the assignee is not a member of the group hierarchy' do
+              it_behaves_like 'a members-only error response'
+
+              it 'counts the memberships, then checks membership with a single query' do
+                recorder = ActiveRecord::QueryRecorder.new { service.send(:valid_non_enterprise_member_assignee?) }
+
+                expect(recorder.log.count { |sql| sql.include?('"members"') }).to eq(2)
+              end
+
+              it 'projects only the member id', :aggregate_failures do
+                recorder = ActiveRecord::QueryRecorder.new { service.send(:valid_non_enterprise_member_assignee?) }
+                members_query = recorder.log.reverse.find { |sql| sql.include?('"members"') }
+
+                expect(members_query).to include('SELECT "members"."id" FROM "members"')
+                expect(members_query).not_to include('"members"."access_level"')
+              end
+            end
+
+            context 'when the setting_allow_non_enterprise_placeholder_reassignment feature flag is disabled' do
+              let(:assignee_user) { create(:user, developer_of: group) }
+
+              before do
+                stub_feature_flags(setting_allow_non_enterprise_placeholder_reassignment: false)
+              end
+
+              it_behaves_like 'an error response',
+                error: "You can assign only enterprise users in the top-level group you're importing to."
+            end
+          end
+
+          context 'when the group has not opted in to non-enterprise placeholder reassignment' do
+            let(:assignee_user) { create(:user, developer_of: group) }
+
+            it_behaves_like 'an error response',
+              error: "You can assign only enterprise users in the top-level group you're importing to."
+          end
         end
       end
 

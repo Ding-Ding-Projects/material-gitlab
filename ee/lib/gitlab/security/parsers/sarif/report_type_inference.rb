@@ -5,14 +5,10 @@ module Gitlab
     module Parsers
       class Sarif
         module ReportTypeInference
+          INFERRED_REPORT_TYPES = %i[dependency_scanning secret_detection sast].freeze
           SECRET_CWES = %w[798 259 321 522 312 319 256 257 540].to_set.freeze
 
           class << self
-            def infer(result:, rule:)
-              semantic_ids = IdentifierExtractor.semantic_identifiers(result: result, rule: rule)
-              infer_from(semantic_ids: semantic_ids)
-            end
-
             def infer_from(semantic_ids:)
               if any_cve?(semantic_ids)
                 :dependency_scanning

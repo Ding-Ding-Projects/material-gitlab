@@ -18,7 +18,7 @@ module API
     }.freeze
 
     params do
-      requires :id, type: String, desc: 'The ID or URL-encoded path of the project owned by the authenticated user'
+      requires :id, type: String, desc: 'ID or URL-encoded path of the project.'
     end
     resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
       ISSUABLE_TYPES.each do |type, finder|
@@ -28,6 +28,12 @@ module API
           detail 'Creates a to-do item for the current user on a specified issuable. If a to-do item already ' \
             'exists for the user on that issuable, returns a `304` status code.'
           success Entities::Todo
+          failure [
+            { code: 400, message: 'Bad request' },
+            { code: 401, message: 'Unauthorized' },
+            { code: 403, message: 'Forbidden' },
+            { code: 404, message: 'Not found' }
+          ]
           tags %w[to-dos]
         end
         params do
@@ -51,16 +57,20 @@ module API
     resource :todos do
       helpers do
         params :todo_filters do
-          optional :action, type: String, values: Todo.action_names.values.map(&:to_s), desc: 'The action to be filtered'
-          optional :author_id, type: Integer, desc: 'The ID of an author'
-          optional :project_id, type: Integer, desc: 'The ID of a project'
-          optional :group_id, type: Integer, desc: 'The ID of a group'
-          optional :state, type: String, values: Todo.state_machine.states.map(&:name).map(&:to_s), desc: 'The state of the to-do item'
-          optional :type, type: String, values: TodosFinder.todo_types.map(&:to_s), desc: 'The type of to-do item'
+          optional :action, type: String, values: Todo.action_names.values.map(&:to_s), desc: 'Filter to-do items by action.'
+          optional :author_id, type: Integer, desc: 'Filter to-do items by author ID.'
+          optional :project_id, type: Integer, desc: 'Filter to-do items by project ID.'
+          optional :group_id, type: Integer, desc: 'Filter to-do items by group ID.'
+          optional :state, type: String, values: Todo.state_machine.states.map(&:name).map(&:to_s), desc: 'Filter to-do items by state.'
+          optional :type, type: String, values: TodosFinder.todo_types.map(&:to_s), desc: 'Filter to-do items by type.'
         end
 
         def find_todos
-          TodosFinder.new(users: current_user, **declared_params(include_missing: false)).execute
+          TodosFinder.new(
+            users: current_user,
+            organization_id: ::Gitlab::Organizations::Isolation.isolated_organization&.id,
+            **declared_params(include_missing: false)
+          ).execute
         end
 
         def issuable_and_awardable?(type)
@@ -75,7 +85,7 @@ module API
           # This should be paginated and will cause Rails to SELECT for all the Todos
           todos_by_type = todos.group_by(&:target_type)
 
-          todos_by_type.keys.each do |type|
+          todos_by_type.each_key do |type|
             next unless issuable_and_awardable?(type)
 
             collection = todos_by_type[type]
@@ -84,6 +94,7 @@ module API
 
             targets = collection.map(&:target)
             options[type] = { issuable_metadata: Gitlab::IssuableMetadata.new(current_user, targets).data, include_subscribed: false }
+            options[type][:batched_branch_heads] = true if type == 'MergeRequest'
           end
         end
 
@@ -101,8 +112,18 @@ module API
 
       desc 'List all to-do items' do
         detail 'Lists all to-do items. When no filter is applied, it returns all pending to-do items for the current ' \
-          'user. Different filters allow the user to refine the request.'
+          'user. Different filters allow the user to refine the request. This endpoint is rate-limited for each ' \
+          'user. The default is 300 requests every minute, configurable with the `todos_list_api_limit` ' \
+          'application setting. Set the limit to `0` to turn it off. After you reach the limit, you receive ' \
+          '`429 Too Many Requests`. The rate limit is behind the `todos_list_api_rate_limit` feature flag.'
         success Entities::Todo
+        is_array true
+        failure [
+          { code: 400, message: 'Bad request' },
+          { code: 401, message: 'Unauthorized' },
+          { code: 403, message: 'Forbidden' },
+          { code: 429, message: 'Too many requests' }
+        ]
         tags %w[to-dos]
       end
       params do
@@ -110,6 +131,10 @@ module API
       end
       route_setting :authorization, permissions: :read_todo, boundary_type: :user
       get do
+        if Feature.enabled?(:todos_list_api_rate_limit, current_user)
+          check_rate_limit!(:todos_list_api, scope: { user: current_user })
+        end
+
         Gitlab::QueryLimiting.disable!('https://gitlab.com/gitlab-org/gitlab/-/issues/408576')
 
         track_bot_user if current_user.bot?
@@ -118,20 +143,28 @@ module API
         options = { with: Entities::Todo, current_user: current_user }
         batch_load_issuable_metadata(todos, options)
 
-        present todos, options
+        present todos, **options
       end
 
       desc 'Mark a to-do item as done' do
-        detail 'Marks a to-do item for the current user as done.'
+        detail 'Marks a to-do item for the current user as done. The to-do item marked as done is returned in the ' \
+          'response.'
         success Entities::Todo
+        failure [
+          { code: 400, message: 'Bad request' },
+          { code: 401, message: 'Unauthorized' },
+          { code: 403, message: 'Forbidden' },
+          { code: 404, message: 'Not found' }
+        ]
         tags %w[to-dos]
       end
       params do
-        requires :id, type: Integer, desc: 'The ID of to-do item'
+        requires :id, type: Integer, desc: 'ID of the to-do item.'
       end
       route_setting :authorization, permissions: :update_todo, boundary_type: :user
       post ':id/mark_as_done' do
-        todo = current_user.todos.find(params[:id])
+        todo = current_user.todos.find_by_id(params[:id])
+        not_found!('Todo') unless todo && Ability.allowed?(current_user, :update_todo, todo)
 
         TodoService.new.resolve_todo(todo, current_user, resolved_by_action: :api_done)
 
@@ -141,6 +174,11 @@ module API
       desc 'Mark all to-do items as done' do
         detail 'Marks all pending to-do items for the current user as done. It returns the HTTP status code `204` ' \
           'with an empty response.'
+        success code: 204
+        failure [
+          { code: 401, message: 'Unauthorized' },
+          { code: 403, message: 'Forbidden' }
+        ]
         tags %w[to-dos]
       end
       route_setting :authorization, permissions: :update_todo, boundary_type: :user

@@ -58,7 +58,7 @@ RSpec.describe 'Protected Branches', :js, :disable_rate_limiter, feature_categor
       end
     end
 
-    include_context 'with approval policy preventing force pushing'
+    include_context 'with approval security policy preventing force pushing'
 
     before do
       # Maximize window to accommodate dropdown
@@ -69,12 +69,11 @@ RSpec.describe 'Protected Branches', :js, :disable_rate_limiter, feature_categor
       visit repository_settings_page
     end
 
-    it 'makes force push toggle and push input disabled showing "No one"', :aggregate_failures,
-      quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/17081' do
-      expect(allowed_to_merge_input).not_to be_disabled
-      expect(allowed_to_push_input).to be_disabled
+    it 'makes force push toggle and push input disabled showing "No one"', :aggregate_failures do
+      expect(allowed_to_merge_input).not_to match_css('[disabled]')
       expect(allowed_to_merge_input).to have_css('.gl-dropdown-button-text', text: 'Maintainers')
       expect(allowed_to_push_input).to have_css('.gl-dropdown-button-text', text: 'No one')
+      expect(allowed_to_push_input).to be_disabled
       expect(disabled_popover).to be_present
       expect(force_push_toggle).to have_css('.is-disabled')
       expect(action_td).to have_css('a.btn', text: 'Unprotect')
@@ -92,8 +91,6 @@ RSpec.describe 'Protected Branches', :js, :disable_rate_limiter, feature_categor
         let(:container) { page.find('#new_protected_branch') }
         let(:code_owner_toggle) { container.find('.js-code-owner-toggle').find('button') }
         let(:branch_input) { container.find('.js-protected-branch-select') }
-        let(:allowed_to_merge_input) { container.find('.js-allowed-to-merge:not([disabled])') }
-        let(:allowed_to_push) { container.find('.js-allowed-to-push:not([disabled])') }
 
         before do
           visit project_settings_repository_path(project)
@@ -104,23 +101,40 @@ RSpec.describe 'Protected Branches', :js, :disable_rate_limiter, feature_categor
           branch_input.click
           click_on branch_name
 
-          allowed_to_merge_input.click
-          wait_for_requests
-          page.find('.dropdown.show').click_on 'No one'
-
-          allowed_to_push.click
-          wait_for_requests
-          page.find('.dropdown.show').click_on 'No one'
+          select_access_level('merge', 'No one')
+          select_access_level('push', 'No one')
         end
 
-        def submit_form
-          click_on 'Protect'
-          wait_for_requests
+        def select_access_level(operation, option)
+          within(container) do
+            toggle = find(".js-allowed-to-#{operation}:not([disabled])")
+            toggle.click
+            wait_for_requests
+
+            within('.dropdown-menu.show') { click_on option }
+
+            # The EE access dropdown is a multi-select and stays open after
+            # picking an option. Close it so it does not cover the form.
+            send_keys :escape
+            expect(page).to have_no_css('.dropdown-menu.show')
+          end
+        end
+
+        def submit_form(branch_name)
+          within(container) do
+            protect_button = find_button('Protect')
+            scroll_to(protect_button, align: :center)
+            protect_button.click
+          end
+
+          # Wait for the new branch row to render before querying the DB,
+          # otherwise the record may not be persisted yet.
+          expect(page).to have_css('.js-protected-branch-edit-form .ref-name', text: branch_name)
         end
 
         it 'has code owner toggle' do
           click_button 'Add protected branch'
-          expect(page).to have_content("Require approval from code owners")
+          expect(page).to have_text("Require approval from code owners")
           expect(code_owner_toggle[:class]).to include("is-checked")
         end
 
@@ -130,7 +144,7 @@ RSpec.describe 'Protected Branches', :js, :disable_rate_limiter, feature_categor
           code_owner_toggle.click
           expect(code_owner_toggle[:class]).not_to include("is-checked")
 
-          submit_form
+          submit_form "with-codeowners"
 
           expect(project.protected_branches.find_by_name("with-codeowners").code_owner_approval_required).to be(false)
         end
@@ -140,14 +154,14 @@ RSpec.describe 'Protected Branches', :js, :disable_rate_limiter, feature_categor
 
           expect(code_owner_toggle[:class]).to include("is-checked")
 
-          submit_form
+          submit_form "with-codeowners"
 
           expect(project.protected_branches.find_by_name("with-codeowners").code_owner_approval_required).to be(true)
         end
       end
 
       describe 'protect branch table' do
-        context 'has a protected branch with code owner approval toggled on' do
+        context 'when there is a protected branch with code owner approval toggled on' do
           let!(:protected_branch) { create(:protected_branch, project: project, code_owner_approval_required: true) }
 
           before do
@@ -155,7 +169,7 @@ RSpec.describe 'Protected Branches', :js, :disable_rate_limiter, feature_categor
           end
 
           it 'shows code owner approval toggle' do
-            expect(page).to have_content("Code owner approval")
+            expect(page).to have_text("Code owner approval")
           end
 
           it 'displays toggle on' do
@@ -163,14 +177,14 @@ RSpec.describe 'Protected Branches', :js, :disable_rate_limiter, feature_categor
           end
         end
 
-        context 'has a protected branch with code owner approval toggled off' do
+        context 'when there is a protected branch with code owner approval toggled off' do
           let!(:protected_branch) { create(:protected_branch, project: project, code_owner_approval_required: false) }
 
           it 'displays toggle off' do
             visit project_settings_repository_path(project)
 
             within_testid('protected-branches-list') do
-              expect(page).not_to have_css('.js-code-owner-toggle button.is-checked')
+              expect(page).to have_no_css('.js-code-owner-toggle button.is-checked')
             end
           end
         end
@@ -185,18 +199,17 @@ RSpec.describe 'Protected Branches', :js, :disable_rate_limiter, feature_categor
       end
 
       it 'does not have code owner approval in the form' do
-        expect(page).not_to have_content("Require approval from code owners")
+        expect(page).to have_no_text("Require approval from code owners")
       end
 
       it 'does not have code owner approval in the table' do
-        expect(page).not_to have_content("Code owner approval")
+        expect(page).to have_no_text("Code owner approval")
       end
     end
   end
 
   describe 'access control' do
-    describe 'with ref permissions for users enabled',
-      quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/24093' do
+    describe 'with ref permissions for users enabled' do
       before do
         stub_licensed_features(protected_refs_for_users: true)
       end
@@ -209,11 +222,6 @@ RSpec.describe 'Protected Branches', :js, :disable_rate_limiter, feature_categor
         stub_licensed_features(protected_refs_for_users: false)
       end
 
-      context 'with quarantine',
-        quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/5424' do
-        it_behaves_like 'protected branches > access control > CE'
-      end
-
       context 'with existing access levels' do
         let(:protected_branch) { create(:protected_branch, project: project) }
 
@@ -223,8 +231,7 @@ RSpec.describe 'Protected Branches', :js, :disable_rate_limiter, feature_categor
 
           visit project_settings_repository_path(project)
 
-          expect(page).to have_content("The following users can also push to this branch: "\
-                                       "Jane")
+          expect(page).to have_text("The following users can also push to this branch: Jane")
         end
 
         it 'shows groups that can push to the branch' do
@@ -233,8 +240,27 @@ RSpec.describe 'Protected Branches', :js, :disable_rate_limiter, feature_categor
 
           visit project_settings_repository_path(project)
 
-          expect(page).to have_content("Members of these groups can also push to "\
-                                       "this branch: Team Awesome")
+          expect(page).to have_text("Members of these groups can also push to this branch: Team Awesome")
+        end
+
+        context 'with a private group the user can read' do
+          let_it_be(:private_group) { create(:group, :private, name: 'Private Team').tap { |g| g.add_developer(user) } }
+
+          it 'shows the group name for push access' do
+            protected_branch.push_access_levels.new(group: private_group).save!(validate: false)
+
+            visit project_settings_repository_path(project)
+
+            expect(page).to have_text("Members of these groups can also push to this branch: Private Team")
+          end
+
+          it 'shows the group name for merge access' do
+            protected_branch.merge_access_levels.new(group: private_group).save!(validate: false)
+
+            visit project_settings_repository_path(project)
+
+            expect(page).to have_text("Members of these groups can also merge into this branch: Private Team")
+          end
         end
 
         it 'shows users that can merge into the branch' do
@@ -243,8 +269,7 @@ RSpec.describe 'Protected Branches', :js, :disable_rate_limiter, feature_categor
 
           visit project_settings_repository_path(project)
 
-          expect(page).to have_content("The following users can also merge into "\
-                                       "this branch: Jane")
+          expect(page).to have_text("The following users can also merge into this branch: Jane")
         end
 
         it 'shows groups that have can push to the branch' do
@@ -255,16 +280,14 @@ RSpec.describe 'Protected Branches', :js, :disable_rate_limiter, feature_categor
 
           visit project_settings_repository_path(project)
 
-          expect(page).to have_content("Members of these groups can also merge into "\
-                                       "this branch:")
-          expect(page).to have_content(/(Team Awesome|Team B) and (Team Awesome|Team B)/)
+          expect(page).to have_text("Members of these groups can also merge into this branch:")
+          expect(page).to have_text(/(Team Awesome|Team B) and (Team Awesome|Team B)/)
         end
       end
     end
   end
 
-  context 'when the users for protected branches feature is on',
-    quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/24094' do
+  context 'when the users for protected branches feature is on' do
     before do
       stub_licensed_features(protected_refs_for_users: true)
     end
@@ -302,10 +325,10 @@ RSpec.describe 'Protected Branches', :js, :disable_rate_limiter, feature_categor
 
       it 'all form field are editable', :aggregate_failures do
         within(item_tr) do
-          expect(allowed_to_merge_input).not_to have_css('.dropdown-toggle[disabled]')
-          expect(allowed_to_push_input).not_to have_css('.dropdown-toggle[disabled]')
-          expect(force_push_toggle).not_to have_css('.is-disabled')
-          expect(code_owner_toggle).not_to have_css('.is-disabled')
+          expect(allowed_to_merge_input).to have_no_css('.dropdown-toggle[disabled]')
+          expect(allowed_to_push_input).to have_no_css('.dropdown-toggle[disabled]')
+          expect(force_push_toggle).to have_no_css('.is-disabled')
+          expect(code_owner_toggle).to have_no_css('.is-disabled')
           expect(action_td).to have_css('a.btn', text: 'Unprotect')
         end
       end
@@ -320,7 +343,7 @@ RSpec.describe 'Protected Branches', :js, :disable_rate_limiter, feature_categor
           expect(allowed_to_push_input).to have_css('.dropdown-toggle[disabled]')
           expect(force_push_toggle).to have_css('.is-disabled')
           expect(code_owner_toggle).to have_css('.is-disabled')
-          expect(action_td).not_to have_css('a.btn', text: 'Unprotect')
+          expect(action_td).to have_no_css('a.btn', text: 'Unprotect')
         end
       end
     end

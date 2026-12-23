@@ -7,20 +7,20 @@ RSpec.describe Gitlab::Metrics::Subscribers::LoadBalancing, :request_store, feat
 
   describe '#caught_up_replica_pick' do
     shared_examples 'having payload result value' do |result, counter_name|
-      subject { subscriber.caught_up_replica_pick(event) }
+      subject(:execute) { subscriber.caught_up_replica_pick(event) }
 
       let(:payload) { { result: result } }
 
       let(:event) do
-        double(
-          :event,
+        instance_double(
+          ActiveSupport::Notifications::Event,
           name: 'load_balancing.caught_up_replica_pick',
           payload: payload
         )
       end
 
       it 'stores per-request caught up replica search result' do
-        subject
+        execute
 
         expect(Gitlab::SafeRequestStore[counter_name]).to eq(1)
       end
@@ -31,17 +31,17 @@ RSpec.describe Gitlab::Metrics::Subscribers::LoadBalancing, :request_store, feat
   end
 
   describe "#web_transaction_completed" do
-    subject { subscriber.web_transaction_completed(event) }
+    subject(:execute) { subscriber.web_transaction_completed(event) }
 
     let(:event) do
-      double(
-        :event,
+      instance_double(
+        ActiveSupport::Notifications::Event,
         name: 'load_balancing.web_transaction_completed',
         payload: {}
       )
     end
 
-    let(:web_transaction) { double('Gitlab::Metrics::WebTransaction') }
+    let(:web_transaction) { instance_double(Gitlab::Metrics::WebTransaction) }
 
     before do
       allow(::Gitlab::Metrics::WebTransaction).to receive(:current)
@@ -68,13 +68,13 @@ RSpec.describe Gitlab::Metrics::Subscribers::LoadBalancing, :request_store, feat
         expect(web_transaction).to receive(:increment).with(:gitlab_transaction_caught_up_replica_pick_count_total, 2, { result: true })
         expect(web_transaction).to receive(:increment).with(:gitlab_transaction_caught_up_replica_pick_count_total, 1, { result: false })
 
-        subject
+        execute
       end
     end
   end
 
   describe '.load_balancing_payload' do
-    subject { described_class.load_balancing_payload }
+    subject(:payload) { described_class.load_balancing_payload }
 
     context 'when no data in request store' do
       before do
@@ -83,7 +83,7 @@ RSpec.describe Gitlab::Metrics::Subscribers::LoadBalancing, :request_store, feat
       end
 
       it 'returns empty hash' do
-        expect(subject).to eq({})
+        expect(payload).to eq({})
       end
     end
 
@@ -93,7 +93,7 @@ RSpec.describe Gitlab::Metrics::Subscribers::LoadBalancing, :request_store, feat
       end
 
       it 'returns proper payload with only that counter' do
-        expect(subject).to eq({ caught_up_replica_pick_ok: 2 })
+        expect(payload).to eq({ caught_up_replica_pick_ok: 2 })
       end
     end
 
@@ -104,7 +104,7 @@ RSpec.describe Gitlab::Metrics::Subscribers::LoadBalancing, :request_store, feat
       end
 
       it 'return proper payload' do
-        expect(subject).to eq({ caught_up_replica_pick_ok: 2, caught_up_replica_pick_fail: 1 })
+        expect(payload).to eq({ caught_up_replica_pick_ok: 2, caught_up_replica_pick_fail: 1 })
       end
     end
   end

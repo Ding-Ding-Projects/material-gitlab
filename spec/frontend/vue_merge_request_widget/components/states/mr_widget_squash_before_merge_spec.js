@@ -47,21 +47,30 @@ describe('Squash before merge component', () => {
   describe('tooltip', () => {
     const tooltipTitle = () => findCheckbox().attributes('title');
 
-    it('does not render when isDisabled is false', () => {
-      createComponent({
-        value: true,
-        isDisabled: false,
+    describe('when isDisabled is false', () => {
+      beforeEach(() => {
+        createComponent({
+          value: true,
+          isDisabled: false,
+        });
       });
-      expect(tooltipTitle()).toBeUndefined();
+
+      it('does not render', () => {
+        expect(tooltipTitle()).toBeUndefined();
+      });
     });
 
-    it('display message when when isDisabled is true', () => {
-      createComponent({
-        value: true,
-        isDisabled: true,
+    describe('when isDisabled is true', () => {
+      beforeEach(() => {
+        createComponent({
+          value: true,
+          isDisabled: true,
+        });
       });
 
-      expect(tooltipTitle()).toBe(SQUASH_BEFORE_MERGE.tooltipTitle);
+      it('displays a message', () => {
+        expect(tooltipTitle()).toBe(SQUASH_BEFORE_MERGE.tooltipTitle);
+      });
     });
   });
 

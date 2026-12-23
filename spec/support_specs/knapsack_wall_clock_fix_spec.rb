@@ -9,7 +9,8 @@ require_relative '../support/knapsack_wall_clock_fix'
 RSpec.describe Support::KnapsackWallClockFix, feature_category: :tooling do # rubocop:disable RSpec/SpecFilePathFormat -- support_specs is the conventional location for specs testing spec/support files
   let(:output) { StringIO.new }
   let(:formatter) { described_class.new(output) }
-  let(:tracker) { Knapsack.tracker }
+  # Stubbed so the spec never writes to the global tracker, which holds this job's knapsack report.
+  let(:tracker) { instance_double(Knapsack::Tracker, test_files_with_time: {}) }
 
   let(:example_group_stub) { Struct.new(:metadata, keyword_init: true) }
   let(:group_notification_stub) { Struct.new(:group, keyword_init: true) }
@@ -20,7 +21,7 @@ RSpec.describe Support::KnapsackWallClockFix, feature_category: :tooling do # ru
   end
 
   before do
-    tracker.reset!
+    allow(Knapsack).to receive(:tracker).and_return(tracker)
 
     tracker.test_files_with_time['spec/models/user_spec.rb'] = 10.0
     tracker.test_files_with_time['spec/migrations/some_migration_spec.rb'] = 5.0
@@ -86,6 +87,45 @@ RSpec.describe Support::KnapsackWallClockFix, feature_category: :tooling do # ru
       expect(user_time).to be >= 0.02
       expect(migration_time).to be >= 0.04
       expect(migration_time).to be > user_time
+    end
+
+    context 'with multiple top-level groups in the same file' do
+      let(:file) { 'spec/requests/api/users_spec.rb' }
+
+      it 'sums the wall-clock duration of every top-level group' do
+        first_block = notification_for("./#{file}")
+        second_block = notification_for("./#{file}")
+
+        formatter.example_group_started(first_block)
+        sleep 0.05
+        formatter.example_group_finished(first_block)
+
+        formatter.example_group_started(second_block)
+        sleep 0.02
+        formatter.example_group_finished(second_block)
+
+        expect(tracker.test_files_with_time[file]).to be >= 0.07
+      end
+
+      it "does not double-count knapsack's own accumulated durations" do
+        first_block = notification_for("./#{file}")
+        second_block = notification_for("./#{file}")
+
+        # Knapsack's Tracker#stop_timer accumulates into this hash for every
+        # top-level group before each formatter event; the formatter must
+        # overwrite with its own sum rather than add on top.
+        tracker.test_files_with_time[file] = 50.0
+        formatter.example_group_started(first_block)
+        sleep 0.05
+        formatter.example_group_finished(first_block)
+
+        tracker.test_files_with_time[file] += 40.0
+        formatter.example_group_started(second_block)
+        sleep 0.02
+        formatter.example_group_finished(second_block)
+
+        expect(tracker.test_files_with_time[file]).to be < 1.0
+      end
     end
   end
 end

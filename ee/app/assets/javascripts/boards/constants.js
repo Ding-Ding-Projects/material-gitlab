@@ -1,16 +1,18 @@
-/* eslint-disable import/export */
-import { FilterFields as FilterFieldsCE } from '~/boards/constants';
-import destroyBoardListMutation from '~/boards/graphql/board_list_destroy.mutation.graphql';
-import updateBoardListMutation from '~/boards/graphql/board_list_update.mutation.graphql';
+/* eslint-disable import-x/export */
+import {
+  FilterFields as FilterFieldsCE,
+  listsQuery as listsQueryCE,
+  updateListQueries as updateListQueriesCE,
+  toggleCollapsedMutations as toggleCollapsedMutationsCE,
+  deleteListQueries as deleteListQueriesCE,
+} from '~/boards/constants';
 import listIssuesQuery from '~/boards/graphql/lists_issues.query.graphql';
 import { TYPENAME_ISSUE, TYPENAME_EPIC } from '~/graphql_shared/constants';
 import { TYPE_EPIC, TYPE_ISSUE } from '~/issues/constants';
 import { s__ } from '~/locale';
 
-import toggleListCollapsedMutation from '~/boards/graphql/client/board_toggle_collapsed.mutation.graphql';
 import issueCreateMutation from '~/boards/graphql/issue_create.mutation.graphql';
 import issueMoveListMutation from './graphql/issue_move_list.mutation.graphql';
-import boardListsQuery from './graphql/board_lists.query.graphql';
 import destroyEpicBoardListMutation from './graphql/epic_board_list_destroy.mutation.graphql';
 import updateEpicBoardListMutation from './graphql/epic_board_list_update.mutation.graphql';
 import epicBoardListsQuery from './graphql/epic_board_lists.query.graphql';
@@ -66,7 +68,14 @@ export const FilterFields = {
     'iterationCadenceId',
     'healthStatusFilter',
   ],
-  [TYPE_EPIC]: ['authorUsername', 'labelName', 'search', 'myReactionEmoji'],
+  [TYPE_EPIC]: [
+    'authorUsername',
+    'authorUsernames',
+    'labelName',
+    'labelNames',
+    'search',
+    'myReactionEmoji',
+  ],
 };
 
 export const IterationIDs = {
@@ -94,11 +103,6 @@ export const CURRENT_ITERATION = {
 };
 
 export const IterationsPreset = [ANY_ITERATION, NO_ITERATION, CURRENT_ITERATION];
-
-export const MilestoneIDs = {
-  NONE: 0,
-  ANY: -1,
-};
 
 export const DONT_FILTER_MILESTONE = {
   id: null,
@@ -141,9 +145,7 @@ export const WeightIDs = {
 };
 
 export const listsQuery = {
-  [TYPE_ISSUE]: {
-    query: boardListsQuery,
-  },
+  ...listsQueryCE,
   [TYPE_EPIC]: {
     query: epicBoardListsQuery,
   },
@@ -168,27 +170,21 @@ export const createListMutations = {
 };
 
 export const updateListQueries = {
-  [TYPE_ISSUE]: {
-    mutation: updateBoardListMutation,
-  },
+  ...updateListQueriesCE,
   [TYPE_EPIC]: {
     mutation: updateEpicBoardListMutation,
   },
 };
 
 export const toggleCollapsedMutations = {
-  [TYPE_ISSUE]: {
-    mutation: toggleListCollapsedMutation,
-  },
+  ...toggleCollapsedMutationsCE,
   [TYPE_EPIC]: {
     mutation: toggleEpicListCollapsedMutation,
   },
 };
 
 export const deleteListQueries = {
-  [TYPE_ISSUE]: {
-    mutation: destroyBoardListMutation,
-  },
+  ...deleteListQueriesCE,
   [TYPE_EPIC]: {
     mutation: destroyEpicBoardListMutation,
   },
@@ -208,24 +204,18 @@ export const listIssuablesQueries = {
       closedAt: null,
       confidential: false,
       dueDate: null,
-      emailsDisabled: false,
       epic: null,
       healthStatus: null,
       hidden: false,
-      humanTimeEstimate: null,
-      humanTotalTimeSpent: null,
       id: 'gid://gitlab/Issue/-1',
       iid: '-1',
       iteration: null,
       labels: { nodes: [], __typename: 'LabelConnection' },
       milestone: null,
       referencePath: ' ',
-      relativePosition: null,
-      severity: 'UNKNOWN',
       timeEstimate: 0,
       title: '',
       titleHtml: '',
-      totalTimeSpent: 0,
       type: 'ISSUE',
       webUrl: '',
       webPath: '',
@@ -237,7 +227,6 @@ export const listIssuablesQueries = {
         iconName: 'work-item-issue',
         __typename: 'WorkItemType',
       },
-      linkedWorkItems: { nodes: [], __typename: 'LinkedWorkItemTypeConnection' },
       __typename: TYPENAME_ISSUE,
     },
   },
@@ -279,15 +268,9 @@ export const listIssuablesQueries = {
       webPath: '',
       webUrl: '',
       color: '',
-      linkedWorkItems: { nodes: [], __typename: 'LinkedWorkItemTypeConnection' },
       __typename: TYPENAME_EPIC,
     },
   },
 };
 
 export const SESSIONS_PAGE_SIZE = 5;
-
-export default {
-  DRAGGABLE_TAG,
-  EpicFilterType,
-};

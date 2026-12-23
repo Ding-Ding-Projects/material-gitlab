@@ -1,11 +1,10 @@
 <script>
-import { GlIcon, GlButton } from '@gitlab/ui';
+import { GlIcon, GlCollapsibleListboxFooterButton } from '@gitlab/ui';
 import fuzzaldrinPlus from 'fuzzaldrin-plus';
 import { s__, __, sprintf } from '~/locale';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import { InternalEvents } from '~/tracking';
 import { getAdaptiveStatusColor } from '~/lib/utils/color_utils';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import { I18N_WORK_ITEM_ERROR_UPDATING, WIDGET_TYPE_STATUS } from '~/work_items/constants';
 import WorkItemSidebarDropdownWidget from '~/work_items/components/shared/work_item_sidebar_dropdown_widget.vue';
 import namespaceWorkItemTypesQuery from '~/work_items/graphql/namespace_work_item_types.query.graphql';
@@ -17,18 +16,13 @@ import WorkItemStatusBadge from './shared/work_item_status_badge.vue';
 
 export default {
   name: 'WorkItemStatus',
-  i18n: {
-    status: __('Status'),
-    statusPlaceholder: __('No status'),
-    none: __('None'),
-  },
   components: {
     GlIcon,
     WorkItemStatusBadge,
     WorkItemSidebarDropdownWidget,
-    GlButton,
+    GlCollapsibleListboxFooterButton,
   },
-  mixins: [InternalEvents.mixin(), glFeatureFlagsMixin()],
+  mixins: [InternalEvents.mixin()],
   inject: ['issuesSettings'],
   props: {
     fullPath: {
@@ -52,7 +46,7 @@ export default {
       required: true,
     },
   },
-  emits: ['error', 'statusUpdated', 'update-widget-draft'],
+  emits: ['error', 'status-updated', 'update-widget-draft'],
   data() {
     return {
       workItem: {},
@@ -77,7 +71,7 @@ export default {
       return Boolean(this.localStatus?.id);
     },
     noStatusDefaultText() {
-      return this.canUpdate ? this.$options.i18n.statusPlaceholder : this.$options.i18n.none;
+      return this.canUpdate ? __('No status') : __('None');
     },
     dropdownText() {
       return this.localStatus?.id ? this.localStatus?.name : this.noStatusDefaultText;
@@ -133,7 +127,6 @@ export default {
         return {
           fullPath: this.workItemFullPath,
           iid: this.workItemIid,
-          useWorkItemFeatures: Boolean(this.glFeatures.workItemFeaturesField),
         };
       },
       update(data) {
@@ -224,12 +217,11 @@ export default {
                 status: this.localStatus?.id || null,
               },
             },
-            useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
           },
         });
 
         this.trackEvent('work_item_status_updated');
-        this.$emit('statusUpdated', this.localStatus?.id);
+        this.$emit('status-updated', this.localStatus?.id);
         if (errors.length > 0) {
           throw new Error(errors.join('\n'));
         }
@@ -254,7 +246,7 @@ export default {
 
 <template>
   <work-item-sidebar-dropdown-widget
-    :dropdown-label="$options.i18n.status"
+    :dropdown-label="__('Status')"
     :can-update="canUpdate"
     dropdown-name="status"
     :loading="isLoading"
@@ -266,10 +258,10 @@ export default {
     data-testid="work-item-status"
     no-reset-button
     :show-footer="adminWorkItemLifecycle"
-    @searchStarted="search"
-    @dropdownShown="shouldFetch = true"
-    @dropdownHidden="search('')"
-    @updateValue="updateWorkItemStatus"
+    @search-started="search"
+    @dropdown-shown="shouldFetch = true"
+    @dropdown-hidden="search('')"
+    @update-value="updateWorkItemStatus"
   >
     <template #list-item="{ item }">
       <div class="gl-truncate">
@@ -286,15 +278,12 @@ export default {
       <work-item-status-badge v-if="hasStatus" :item="localStatus" class="gl-mt-2" />
     </template>
     <template #footer>
-      <gl-button
-        class="!gl-mt-2 !gl-justify-start"
-        block
-        category="tertiary"
+      <gl-collapsible-listbox-footer-button
         :href="issuesSettingsLink"
         data-testid="manage-statuses"
       >
         {{ __('Manage statuses') }}
-      </gl-button>
+      </gl-collapsible-listbox-footer-button>
     </template>
   </work-item-sidebar-dropdown-widget>
 </template>

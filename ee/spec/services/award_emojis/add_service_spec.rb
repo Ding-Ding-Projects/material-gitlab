@@ -61,7 +61,8 @@ RSpec.describe AwardEmojis::AddService do
 
       context 'for awardables that are not epics' do
         it 'does not track epic emoji awarding' do
-          expect(::Gitlab::UsageDataCounters::EpicActivityUniqueCounter).not_to receive(:track_epic_emoji_awarded_action)
+          expect(::Gitlab::UsageDataCounters::EpicActivityUniqueCounter)
+            .not_to receive(:track_epic_emoji_awarded_action)
 
           execute
         end

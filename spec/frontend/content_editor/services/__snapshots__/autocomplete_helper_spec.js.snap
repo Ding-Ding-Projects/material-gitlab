@@ -27,14 +27,16 @@ exports[`AutocompleteHelper filters items based on command "/assign_reviewer" fo
   "all",
   "errol",
   "evelynn_olson",
+  "lakeesha.batz",
+  "laurene_blick",
+  "myrtis",
+  "patty",
   "Commit451",
   "flightjs",
   "gitlab-instance-ade037f9",
   "gitlab-org",
   "gnuwget",
   "h5bp",
-  "jashkenas",
-  "twitter",
 ]
 `;
 
@@ -237,15 +239,15 @@ exports[`AutocompleteHelper for reference type "snippet", searches for "s" corre
 exports[`AutocompleteHelper for reference type "user", searches for "r" correctly 1`] = `
 [
   "root",
-  "errol",
-  "lakeesha.batz",
-  "myrtis",
   "florida.schoen",
-  "laurene_blick",
   "all",
-  "twitter",
-  "gitlab-org",
+  "errol",
   "evelynn_olson",
+  "lakeesha.batz",
+  "laurene_blick",
+  "myrtis",
+  "gitlab-org",
+  "twitter",
 ]
 `;
 

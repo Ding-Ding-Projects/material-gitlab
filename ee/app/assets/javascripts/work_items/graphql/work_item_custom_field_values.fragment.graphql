@@ -11,6 +11,9 @@ fragment WorkItemCustomFieldValuesFragment on WorkItemWidgetCustomFields {
     ... on WorkItemTextFieldValue {
       value
     }
+    ... on WorkItemDateFieldValue {
+      value
+    }
     ... on WorkItemSelectFieldValue {
       selectedOptions {
         id

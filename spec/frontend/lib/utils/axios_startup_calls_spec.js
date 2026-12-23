@@ -5,8 +5,8 @@
 // eslint-disable-next-line no-restricted-imports
 import axios from 'axios';
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_BAD_REQUEST, HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import setupAxiosStartupCalls from '~/lib/utils/axios_startup_calls';
-import { HTTP_STATUS_BAD_REQUEST, HTTP_STATUS_OK } from '~/lib/utils/http_status';
 
 describe('setupAxiosStartupCalls', () => {
   const AXIOS_RESPONSE = { text: 'AXIOS_RESPONSE' };
@@ -78,14 +78,13 @@ describe('setupAxiosStartupCalls', () => {
       mockConsoleWarn();
       await axios.get('/startup-failing');
 
-      // Axios sets the interceptor to null
-      expect(axios.interceptors.request.handlers[0]).toBeNull();
+      expect(axios.interceptors.request.handlers.filter(Boolean)).toHaveLength(0);
     });
 
     it('delegates to startup calls if URL is registered and call is successful', async () => {
       const { headers, data, status, statusText } = await axios.get('/startup');
 
-      expect(headers).toEqual({ 'content-type': 'application/json' });
+      expect({ ...headers }).toEqual({ 'content-type': 'application/json' });
       expect(status).toBe(HTTP_STATUS_OK);
       expect(statusText).toBe('MOCK-FETCH 200');
       expect(data).toEqual(STARTUP_JS_RESPONSE);
@@ -97,6 +96,18 @@ describe('setupAxiosStartupCalls', () => {
       const { data } = await axios.get('/startup');
 
       expect(data).not.toEqual(STARTUP_JS_RESPONSE);
+      expect(data).toEqual(AXIOS_RESPONSE);
+    });
+
+    it('does not replay a consumed startup call through a second interceptor', async () => {
+      // The Vue 2 and Vue 3 realms each evaluate axios_utils and set this up
+      // on the same axios instance; the second one can arrive after the first
+      // already served a request.
+      await axios.get('/startup');
+      setupAxiosStartupCalls(axios);
+
+      const { data } = await axios.get('/startup');
+
       expect(data).toEqual(AXIOS_RESPONSE);
     });
 

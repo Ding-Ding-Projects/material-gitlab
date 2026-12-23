@@ -32,6 +32,13 @@ module QA
         before do
           group.add_member(user, Resource::Members::AccessLevel::MAINTAINER)
 
+          # Project authorizations for group members are refreshed asynchronously. Without them the
+          # VSA page renders without the create button. https://gitlab.com/gitlab-org/gitlab/-/issues/393369
+          Support::Waiter.wait_until(max_duration: 120, sleep_interval: 2,
+            message: 'Wait for user to be authorized in project') do
+            project.find_user(user.username)
+          end
+
           Flow::Login.sign_in(as: user)
           project.visit!
           Page::Project::Menu.perform(&:go_to_value_stream_analytics)

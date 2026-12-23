@@ -12,10 +12,12 @@ RSpec.describe DesignManagement::Design, feature_category: :design_management do
   let_it_be_with_reload(:deleted_design) { create(:design, :with_versions, deleted: true) }
 
   it_behaves_like 'AtomicInternalId', validate_presence: true do
+    let_it_be(:iid_test_issue) { create(:issue) }
+
     let(:internal_id_attribute) { :iid }
-    let(:instance) { build(:design, issue: issue) }
+    let(:instance) { build(:design, issue: iid_test_issue) }
     let(:scope) { :project }
-    let(:scope_attrs) { { project: instance.project } }
+    let(:scope_attrs) { { project: iid_test_issue.project } }
     let(:usage) { :design_management_designs }
   end
 
@@ -96,7 +98,7 @@ RSpec.describe DesignManagement::Design, feature_category: :design_management do
       let(:versions) { DesignManagement::Version.where(issue: issue).ordered }
       let(:found) { described_class.visible_at_version(version) }
 
-      context 'at oldest version' do
+      context 'when at oldest version' do
         let(:version) { versions.last }
 
         it 'finds the first design only' do
@@ -104,7 +106,7 @@ RSpec.describe DesignManagement::Design, feature_category: :design_management do
         end
       end
 
-      context 'at version 2' do
+      context 'when at version 2' do
         let(:version) { versions.second }
 
         it 'finds the first and second designs' do
@@ -112,7 +114,7 @@ RSpec.describe DesignManagement::Design, feature_category: :design_management do
         end
       end
 
-      context 'at latest version' do
+      context 'when at latest version' do
         let(:version) { versions.first }
 
         it 'finds designs' do
@@ -140,7 +142,7 @@ RSpec.describe DesignManagement::Design, feature_category: :design_management do
         end
       end
 
-      context 'a re-created history' do
+      context 'with a re-created history' do
         before do
           delete_designs(design1, design2)
           restore_designs(design1)
@@ -293,19 +295,19 @@ RSpec.describe DesignManagement::Design, feature_category: :design_management do
   end
 
   describe '#status' do
-    context 'the design is new' do
+    context 'when the design is new' do
       subject { build(:design, issue: issue) }
 
       it { is_expected.to have_attributes(status: :new) }
     end
 
-    context 'the design is current' do
+    context 'when the design is current' do
       subject { design1 }
 
       it { is_expected.to have_attributes(status: :current) }
     end
 
-    context 'the design has been deleted' do
+    context 'when the design has been deleted' do
       subject { deleted_design }
 
       it { is_expected.to have_attributes(status: :deleted) }
@@ -313,7 +315,7 @@ RSpec.describe DesignManagement::Design, feature_category: :design_management do
   end
 
   describe '#deleted?' do
-    context 'the design is new' do
+    context 'when the design is new' do
       let(:design) { build(:design, issue: issue) }
 
       it 'is falsy' do
@@ -321,7 +323,7 @@ RSpec.describe DesignManagement::Design, feature_category: :design_management do
       end
     end
 
-    context 'the design is current' do
+    context 'when the design is current' do
       let(:design) { design1 }
 
       it 'is falsy' do
@@ -329,7 +331,7 @@ RSpec.describe DesignManagement::Design, feature_category: :design_management do
       end
     end
 
-    context 'the design has been deleted' do
+    context 'when the design has been deleted' do
       let(:design) { deleted_design }
 
       it 'is truthy' do
@@ -337,7 +339,7 @@ RSpec.describe DesignManagement::Design, feature_category: :design_management do
       end
     end
 
-    context 'the design has been deleted, but was then re-created' do
+    context 'when the design has been deleted, but was then re-created' do
       let(:design) { create(:design, :with_versions, issue: issue, versions_count: 1, deleted: true) }
 
       it 'is falsy' do
@@ -438,7 +440,7 @@ RSpec.describe DesignManagement::Design, feature_category: :design_management do
   describe '#diff_refs' do
     let(:design) { create(:design, :with_file, versions_count: versions_count) }
 
-    context 'there are several versions' do
+    context 'when there are several versions' do
       let(:versions_count) { 3 }
 
       it "builds diff refs based on the first commit and it's for the design" do
@@ -447,12 +449,12 @@ RSpec.describe DesignManagement::Design, feature_category: :design_management do
       end
     end
 
-    context 'there is just one version' do
+    context 'when there is just one version' do
       let(:versions_count) { 1 }
 
       it 'builds diff refs based on the empty tree if there was only one version' do
         expect(design.diff_refs.base_sha).to eq(Gitlab::Git::SHA1_BLANK_SHA)
-        expect(design.diff_refs.head_sha).to eq(design.diff_refs.head_sha)
+        expect(design.diff_refs.head_sha).to eq(design.versions.ordered.first.sha)
       end
     end
 
@@ -492,17 +494,6 @@ RSpec.describe DesignManagement::Design, feature_category: :design_management do
 
       design.after_note_changed(build(:note, project: issue.project))
       design.after_note_changed(build(:note, :system, project: issue.project))
-    end
-  end
-
-  describe '.for_reference' do
-    let_it_be(:design_a) { create(:design) }
-    let_it_be(:design_b) { create(:design) }
-
-    it 'avoids extra queries when calling to_reference' do
-      designs = described_class.for_reference.where(id: [design_a.id, design_b.id]).to_a
-
-      expect { designs.map(&:to_reference) }.not_to exceed_query_limit(0)
     end
   end
 
@@ -594,7 +585,7 @@ RSpec.describe DesignManagement::Design, feature_category: :design_management do
         )
       end
 
-      context 'the file is all upper case' do
+      context 'when the file is all upper case' do
         let(:filename) { "file.#{ext}".upcase }
 
         it 'extracts the encoded filename' do

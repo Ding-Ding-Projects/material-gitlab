@@ -72,15 +72,19 @@ describe('Project Header', () => {
   });
 
   describe('more actions', () => {
-    it('should list "remove" as an action', () => {
+    it('lists "remove" as an action', () => {
       expect(findRemoveButton().exists()).toBe(true);
     });
 
-    it('should emit a "remove" event when "remove" is clicked', async () => {
-      findRemoveButton().vm.$emit('action');
-      await nextTick();
+    describe('when "remove" is clicked', () => {
+      beforeEach(async () => {
+        findRemoveButton().vm.$emit('action');
+        await nextTick();
+      });
 
-      expect(wrapper.emitted('remove')).toContainEqual([mockProject.remove_path]);
+      it('emits a "remove" event', () => {
+        expect(wrapper.emitted('remove')).toContainEqual([mockProject.remove_path]);
+      });
     });
   });
 });

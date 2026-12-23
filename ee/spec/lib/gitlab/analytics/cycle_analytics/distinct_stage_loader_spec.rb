@@ -20,7 +20,7 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::DistinctStageLoader, feature_c
   subject(:distinct_stages) { described_class.new(group: group).stages }
 
   it 'returns the distinct stages by stage_event_hash_id' do
-    distinct_stage_hash_ids = subject.map(&:stage_event_hash_id)
+    distinct_stage_hash_ids = distinct_stages.map(&:stage_event_hash_id)
 
     expect(distinct_stage_hash_ids).to eq(distinct_stage_hash_ids.uniq)
   end

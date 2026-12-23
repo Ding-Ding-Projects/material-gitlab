@@ -88,6 +88,34 @@ RSpec.describe Gitlab::PDF::Security::GroupVulnerabilitiesHistory, feature_categ
       expect(pdf).to have_received(:svg).with(%r{<svg.*</svg>}m, any_args).exactly(8).times
     end
 
+    context 'when the selected day range is 1' do
+      before do
+        data[:selected_day_range] = 1
+      end
+
+      it 'renders the singular form' do
+        render_chart
+
+        expected = format(n_('%{date_info} (%{count} Day)', '%{date_info} (%{count} Days)', 1),
+          date_info: data[:date_info], count: 1)
+        expect(pdf).to have_received(:text_box).with(expected, any_args).once
+      end
+    end
+
+    context 'when the selected day range is a string' do
+      before do
+        data[:selected_day_range] = '90'
+      end
+
+      it 'renders the plural form' do
+        render_chart
+
+        expected = format(n_('%{date_info} (%{count} Day)', '%{date_info} (%{count} Days)', 90),
+          date_info: data[:date_info], count: 90)
+        expect(pdf).to have_received(:text_box).with(expected, any_args).once
+      end
+    end
+
     context 'when data is nil' do
       let(:data) { nil }
 

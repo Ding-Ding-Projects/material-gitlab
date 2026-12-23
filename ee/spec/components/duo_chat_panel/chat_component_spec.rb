@@ -8,10 +8,12 @@ RSpec.describe DuoChatPanel::ChatComponent, :aggregate_failures, feature_categor
   let(:group) { nil }
   let(:controller_name) { nil }
 
+  let(:container) do
+    DuoChatPanel::Container.new(project: project, group: group, user: user, controller_name: controller_name)
+  end
+
   subject(:component) do
-    render_inline(
-      described_class.new(user: user, project: project, group: group, controller_name: controller_name)
-    ) && page
+    render_inline(described_class.new(container: container, user: user)) && page
   end
 
   describe 'rendering' do
@@ -22,11 +24,11 @@ RSpec.describe DuoChatPanel::ChatComponent, :aggregate_failures, feature_categor
     end
 
     it 'renders the #duo-chat-panel element' do
-      is_expected.to have_selector('#duo-chat-panel')
+      is_expected.to have_css('#duo-chat-panel')
     end
 
     it 'has the duo-chat-panel class' do
-      is_expected.to have_selector('.duo-chat-panel')
+      is_expected.to have_css('.duo-chat-panel')
     end
 
     it 'renders the user_id data attribute on the element' do
@@ -37,7 +39,7 @@ RSpec.describe DuoChatPanel::ChatComponent, :aggregate_failures, feature_categor
       let(:project) { build_stubbed(:project) }
 
       it 'renders the #duo-chat-panel element' do
-        is_expected.to have_selector('#duo-chat-panel')
+        is_expected.to have_css('#duo-chat-panel')
       end
     end
 
@@ -45,7 +47,7 @@ RSpec.describe DuoChatPanel::ChatComponent, :aggregate_failures, feature_categor
       let(:group) { build_stubbed(:group) }
 
       it 'renders the #duo-chat-panel element' do
-        is_expected.to have_selector('#duo-chat-panel')
+        is_expected.to have_css('#duo-chat-panel')
       end
     end
   end
@@ -60,19 +62,13 @@ RSpec.describe DuoChatPanel::ChatComponent, :aggregate_failures, feature_categor
     let(:duo_chat_credits_available) { true }
 
     let(:instance) do
-      described_class.new(user: user, project: project, group: group, controller_name: controller_name)
+      described_class.new(container: container, user: user)
     end
 
     let(:helpers_double) do
       double('helpers', # rubocop:disable RSpec/VerifiedDoubles -- ViewComponent helpers proxy
-        profile_preferences_path: '/profile/preferences',
-        ai_panel_expanded?: false,
-        explore_ai_catalog_path: '/explore/ai',
-        admin_gitlab_credits_dashboard_index_path: '/admin/credits',
-        current_user: user,
         link_to: '<a></a>'.html_safe,
-        content_tag: '<strong></strong>'.html_safe,
-        edit_project_path: '/project/edit#js-gitlab-duo-settings'
+        content_tag: '<strong></strong>'.html_safe
       )
     end
 
@@ -81,8 +77,12 @@ RSpec.describe DuoChatPanel::ChatComponent, :aggregate_failures, feature_categor
     before do
       # Stub the helpers proxy
       allow(instance).to receive(:helpers).and_return(helpers_double)
-      allow(helpers_double).to receive(:group_settings_gitlab_credits_dashboard_index_path)
-        .and_return('/group/credits')
+      allow(::Gitlab::Routing.url_helpers).to receive_messages(
+        profile_preferences_path: '/profile/preferences',
+        explore_ai_catalog_path: '/explore/ai',
+        admin_gitlab_credits_dashboard_index_path: '/admin/credits',
+        group_settings_gitlab_credits_dashboard_index_path: '/group/credits'
+      )
 
       allow(::Gitlab::Llm::DuoChat).to receive(:duo_scope_hash)
         .with(user, project, group, controller_name)
@@ -109,6 +109,12 @@ RSpec.describe DuoChatPanel::ChatComponent, :aggregate_failures, feature_categor
       allow(Ability).to receive(:allowed?).and_call_original
     end
 
+    it 'links to the Duo section of the preferences page' do
+      result
+
+      expect(::Gitlab::Routing.url_helpers).to have_received(:profile_preferences_path).with(anchor: 'duo')
+    end
+
     it 'returns user global id' do
       expect(result[:user_id]).to eq(user.to_global_id)
     end
@@ -117,12 +123,20 @@ RSpec.describe DuoChatPanel::ChatComponent, :aggregate_failures, feature_categor
       let(:project) { create(:project) } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- needed for persist check
 
       it 'returns project global id when project is persisted' do
-        expect(result[:project_id]).to eq(project.to_global_id)
+        expect(result[:project_id]).to eq(project.to_global_id.to_s)
+      end
+
+      it 'returns the project full path' do
+        expect(result[:project_path]).to eq(project.full_path)
       end
     end
 
     it 'returns nil project id when project is not persisted' do
       expect(result[:project_id]).to be_nil
+    end
+
+    it 'returns nil project path when project is not persisted' do
+      expect(result[:project_path]).to be_nil
     end
 
     it 'returns nil project id when project is nil' do
@@ -133,10 +147,11 @@ RSpec.describe DuoChatPanel::ChatComponent, :aggregate_failures, feature_categor
     end
 
     context 'when group is persisted' do
+      let(:project) { nil }
       let(:group) { create(:group) } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- needed for persist check
 
       it 'returns group global id when group is persisted' do
-        expect(result[:namespace_id]).to eq(group.to_global_id)
+        expect(result[:namespace_id]).to eq(group.to_global_id.to_s)
       end
     end
 
@@ -151,13 +166,120 @@ RSpec.describe DuoChatPanel::ChatComponent, :aggregate_failures, feature_categor
       expect(result[:namespace_id]).to be_nil
     end
 
+    describe 'default_namespace_governs' do
+      let_it_be(:root_group) { create(:group) } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- needed for root_ancestor
+      let_it_be(:default_namespace) { create(:group) } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- needed for root_ancestor
+
+      before do
+        stub_saas_features(gitlab_com_subscriptions: true)
+      end
+
+      it 'is true when the container falls back to the default Duo namespace' do
+        allow(::Gitlab::Llm::DuoChat).to receive(:duo_scope_hash)
+          .and_return({ namespace: default_namespace, default_namespace_applied: true })
+
+        expect(result[:default_namespace_governs]).to eq('true')
+      end
+
+      context 'when the page has a group' do
+        before do
+          allow(::Gitlab::Llm::DuoChat).to receive(:duo_scope_hash)
+            .and_return({ namespace: root_group, default_namespace_applied: false })
+        end
+
+        it 'is false when the group governs the user' do
+          allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+            allow(authorizer).to receive(:governing_namespace).and_return(root_group)
+          end
+
+          expect(result[:default_namespace_governs]).to eq('false')
+        end
+
+        it 'is true when the default Duo namespace governs the user' do
+          allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+            allow(authorizer).to receive(:governing_namespace).and_return(default_namespace)
+          end
+
+          expect(result[:default_namespace_governs]).to eq('true')
+        end
+
+        it 'is true when nothing governs the user' do
+          allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+            allow(authorizer).to receive(:governing_namespace).and_return(nil)
+          end
+
+          expect(result[:default_namespace_governs]).to eq('true')
+        end
+      end
+
+      it 'is false outside GitLab.com' do
+        stub_saas_features(gitlab_com_subscriptions: false)
+        allow(::Gitlab::Llm::DuoChat).to receive(:duo_scope_hash)
+          .and_return({ namespace: default_namespace, default_namespace_applied: true })
+
+        expect(result[:default_namespace_governs]).to eq('false')
+      end
+    end
+
+    describe 'governing namespace attributes' do
+      let_it_be(:root_group) { create(:group, name: 'Acme Corp', path: 'acme') } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- needed for root_ancestor
+      let_it_be(:default_namespace) { create(:group, name: 'Default Corp', path: 'default-corp') } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- needed for root_ancestor
+
+      let(:governing) { nil }
+
+      before do
+        stub_saas_features(gitlab_com_subscriptions: true)
+        allow(::Gitlab::Llm::DuoChat).to receive(:duo_scope_hash)
+          .and_return({ namespace: root_group, default_namespace_applied: false })
+        allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+          allow(authorizer).to receive(:governing_namespace).and_return(governing)
+        end
+      end
+
+      context 'when the page group governs the user' do
+        let(:governing) { root_group }
+
+        it 'returns the page group path and name', :aggregate_failures do
+          expect(result[:governing_namespace_path]).to eq(root_group.full_path)
+          expect(result[:governing_namespace_name]).to eq(root_group.name)
+        end
+      end
+
+      context 'when the default Duo namespace governs the user' do
+        let(:governing) { default_namespace }
+
+        it 'returns the default Duo namespace path and name', :aggregate_failures do
+          expect(result[:governing_namespace_path]).to eq(default_namespace.full_path)
+          expect(result[:governing_namespace_name]).to eq(default_namespace.name)
+        end
+      end
+
+      context 'when nothing governs the user' do
+        it 'leaves out the attributes' do
+          expect(result).not_to include(:governing_namespace_path, :governing_namespace_name)
+        end
+      end
+
+      context 'when outside GitLab.com' do
+        let(:governing) { root_group }
+
+        before do
+          stub_saas_features(gitlab_com_subscriptions: false)
+        end
+
+        it 'leaves out the attributes' do
+          expect(result).not_to include(:governing_namespace_path, :governing_namespace_name)
+        end
+      end
+    end
+
     context 'for root_namespace_id' do
       context 'when the container is persisted' do
         let_it_be(:root_group) { create(:group) } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- needed for root_ancestor
         let_it_be(:project) { create(:project, group: root_group) } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- needed for root_ancestor
 
         it 'returns the root ancestor global id of the container' do
-          expect(result[:root_namespace_id]).to eq(root_group.to_global_id)
+          expect(result[:root_namespace_id]).to eq(root_group.to_global_id.to_s)
         end
       end
 
@@ -262,12 +384,50 @@ RSpec.describe DuoChatPanel::ChatComponent, :aggregate_failures, feature_categor
       end
     end
 
+    describe 'MFE source' do
+      let(:mfe_server_origin) { 'http://localhost:4001' }
+
+      context 'when in development with MFE_SERVER_ORIGIN set' do
+        before do
+          stub_rails_env('development')
+          stub_env('MFE_SERVER_ORIGIN', mfe_server_origin)
+        end
+
+        it 'loads the MFE from the server origin' do
+          expect(result).to include(mfe_local_mode: 'false', mfe_server_origin: mfe_server_origin)
+        end
+      end
+
+      context 'when in development without MFE_SERVER_ORIGIN' do
+        before do
+          stub_rails_env('development')
+          stub_env('MFE_SERVER_ORIGIN', nil)
+        end
+
+        it 'loads the bundled MFE' do
+          expect(result).to include(mfe_local_mode: 'true', mfe_server_origin: nil)
+        end
+      end
+
+      context 'when not in development with MFE_SERVER_ORIGIN set' do
+        before do
+          stub_env('MFE_SERVER_ORIGIN', mfe_server_origin)
+        end
+
+        it 'ignores the server origin and loads the bundled MFE' do
+          expect(result).to include(mfe_local_mode: 'true', mfe_server_origin: nil)
+        end
+      end
+    end
+
     it 'calls DuoChat methods with project taking priority' do
+      project = create(:project) # rubocop:disable RSpec/FactoryBot/AvoidCreate -- needed for persist check
+      allow(::Gitlab::Llm::DuoChat).to receive(:duo_scope_hash)
+        .and_return({ project: project, namespace: nil, default_namespace_applied: false })
+
       expect(Gitlab::Llm::DuoChat).to receive(:new).with(
         user: user,
-        container: project,
-        project: project,
-        group: group
+        container: project
       ).and_return(duo_chat_instance)
       expect(duo_chat_instance).to receive(:user_model_selection_enabled?)
       expect(duo_chat_instance).to receive(:agentic_mode_available?)
@@ -280,14 +440,13 @@ RSpec.describe DuoChatPanel::ChatComponent, :aggregate_failures, feature_categor
     end
 
     it 'calls DuoChat methods with group when project is absent' do
+      group = create(:group) # rubocop:disable RSpec/FactoryBot/AvoidCreate -- needed for persist check
       allow(::Gitlab::Llm::DuoChat).to receive(:duo_scope_hash)
         .and_return({ project: nil, namespace: group, default_namespace_applied: false })
 
       expect(Gitlab::Llm::DuoChat).to receive(:new).with(
         user: user,
-        container: group,
-        project: nil,
-        group: group
+        container: group
       ).and_return(duo_chat_instance)
       expect(duo_chat_instance).to receive(:user_model_selection_enabled?)
       expect(duo_chat_instance).to receive(:agentic_mode_available?)
@@ -328,12 +487,14 @@ RSpec.describe DuoChatPanel::ChatComponent, :aggregate_failures, feature_categor
       let(:purchase_credits_url) { 'https://customers.gitlab.com/subscriptions/purchases/gitlab' }
 
       before do
-        allow(user).to receive(:governing_namespace).and_return(root_group)
+        allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+          allow(authorizer).to receive(:governing_namespace).and_return(root_group)
+        end
         allow(root_group).to receive(:free_plan?).and_return(false)
         allow(::Gitlab::Routing.url_helpers).to receive(:subscription_portal_gitlab_com_purchase_credits_url)
           .with(root_group.id)
           .and_return(purchase_credits_url)
-        allow(helpers_double).to receive(:upgrade_base_plan_subscriptions_path) do |namespace_id:|
+        allow(::Gitlab::Routing.url_helpers).to receive(:upgrade_base_plan_subscriptions_path) do |namespace_id:|
           "/-/subscriptions/upgrade_base_plan?namespace_id=#{namespace_id}"
         end
       end
@@ -378,6 +539,17 @@ RSpec.describe DuoChatPanel::ChatComponent, :aggregate_failures, feature_categor
 
           it 'returns credits dashboard path for buy_addon_path' do
             expect(result[:buy_addon_path]).to eq('/group/credits')
+          end
+
+          context 'when the user can read the Organization credits page' do
+            before do
+              allow(::GitlabSubscriptions::OrganizationCreditsDashboard)
+                .to receive(:path_for).with(root_group, user).and_return('/o/my-org/-/gitlab_credits_dashboard')
+            end
+
+            it 'returns the Organization credits path for buy_addon_path' do
+              expect(result[:buy_addon_path]).to eq('/o/my-org/-/gitlab_credits_dashboard')
+            end
           end
 
           it 'returns CDot purchase credits URL for purchase_credits_path' do
@@ -435,7 +607,9 @@ RSpec.describe DuoChatPanel::ChatComponent, :aggregate_failures, feature_categor
 
       context 'when namespace is nil' do
         before do
-          allow(user).to receive(:governing_namespace).and_return(nil)
+          allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+            allow(authorizer).to receive(:governing_namespace).and_return(nil)
+          end
         end
 
         it 'returns is_trial as "false"' do
@@ -671,10 +845,13 @@ RSpec.describe DuoChatPanel::ChatComponent, :aggregate_failures, feature_categor
         end
 
         context 'when namespace subscription is paid and expired' do
+          let(:project) { nil }
           let(:root_namespace) { build(:group) }
           let(:gitlab_subscription) { instance_double(GitlabSubscription, paid_and_expired?: true) }
 
           before do
+            allow(::Gitlab::Llm::DuoChat).to receive(:duo_scope_hash)
+              .and_return({ project: nil, namespace: group, default_namespace_applied: false })
             allow(group).to receive(:root_ancestor).and_return(root_namespace)
             allow(root_namespace).to receive_messages(trial_active?: false, gitlab_subscription: gitlab_subscription)
             allow(GitlabSubscriptions).to receive(:active?).with(root_namespace).and_return(false)
@@ -686,10 +863,13 @@ RSpec.describe DuoChatPanel::ChatComponent, :aggregate_failures, feature_categor
         end
 
         context 'when namespace subscription is not paid-and-expired' do
+          let(:project) { nil }
           let(:root_namespace) { build(:group) }
           let(:gitlab_subscription) { instance_double(GitlabSubscription, paid_and_expired?: false) }
 
           before do
+            allow(::Gitlab::Llm::DuoChat).to receive(:duo_scope_hash)
+              .and_return({ project: nil, namespace: group, default_namespace_applied: false })
             allow(group).to receive(:root_ancestor).and_return(root_namespace)
             allow(root_namespace).to receive_messages(trial_active?: false, gitlab_subscription: gitlab_subscription)
             allow(GitlabSubscriptions).to receive(:active?).with(root_namespace).and_return(true)
@@ -761,8 +941,7 @@ RSpec.describe DuoChatPanel::ChatComponent, :aggregate_failures, feature_categor
 
       context 'when user is nil' do
         it 'returns false' do
-          nil_instance = described_class.new(user: nil, project: project, group: group,
-            controller_name: controller_name)
+          nil_instance = described_class.new(container: container, user: nil)
           allow(nil_instance).to receive(:helpers).and_return(helpers_double)
           expect(nil_instance.send(:should_auto_expand_panel?, nil, 'duo_panel_auto_expanded')).to be(false)
         end
@@ -806,7 +985,7 @@ RSpec.describe DuoChatPanel::ChatComponent, :aggregate_failures, feature_categor
 
           it 'includes namespace preference message' do
             expect(result[:agentic_unavailable_message]).to include(
-              'Duo Agentic Chat is not available at the moment in this page.'
+              'GitLab Duo Agentic Chat is not available on this page.'
             )
           end
         end
@@ -817,7 +996,7 @@ RSpec.describe DuoChatPanel::ChatComponent, :aggregate_failures, feature_categor
 
           it 'includes namespace preference message' do
             expect(result[:agentic_unavailable_message]).to include(
-              'Duo Agentic Chat is not available at the moment in this page.'
+              'GitLab Duo Agentic Chat is not available on this page.'
             )
           end
         end
@@ -845,43 +1024,28 @@ RSpec.describe DuoChatPanel::ChatComponent, :aggregate_failures, feature_categor
                          .and_return(duo_response)
       end
 
-      context 'when feature flag is disabled' do
-        before do
-          stub_feature_flags(no_duo_classic_for_duo_core_users: false)
-        end
+      context 'when user has duo_pro enablement' do
+        let(:enablement_type) { 'duo_pro' }
 
         it 'returns "false"' do
           expect(result[:force_agentic_mode_for_core_duo_users]).to eq('false')
         end
       end
 
-      context 'when feature flag is enabled' do
-        before do
-          stub_feature_flags(no_duo_classic_for_duo_core_users: true)
+      context 'when user has duo_core enablement' do
+        let(:enablement_type) { 'duo_core' }
+
+        it 'returns "true"' do
+          expect(result[:force_agentic_mode_for_core_duo_users]).to eq('true')
         end
+      end
 
-        context 'when user has duo_pro enablement' do
-          let(:enablement_type) { 'duo_pro' }
+      context 'when user is not allowed to use duo_chat' do
+        let(:allowed) { false }
+        let(:enablement_type) { 'duo_core' }
 
-          it 'returns "false"' do
-            expect(result[:force_agentic_mode_for_core_duo_users]).to eq('false')
-          end
-        end
-
-        context 'when user has duo_core enablement' do
-          let(:enablement_type) { 'duo_core' }
-
-          it 'returns "true"' do
-            expect(result[:force_agentic_mode_for_core_duo_users]).to eq('true')
-          end
-        end
-
-        context 'when user is not allowed to use duo_chat' do
-          let(:allowed) { false }
-
-          it 'returns "false"' do
-            expect(result[:force_agentic_mode_for_core_duo_users]).to eq('false')
-          end
+        it 'returns "false"' do
+          expect(result[:force_agentic_mode_for_core_duo_users]).to eq('false')
         end
       end
     end
@@ -940,15 +1104,18 @@ RSpec.describe DuoChatPanel::ChatComponent, :aggregate_failures, feature_categor
       let(:can_edit_billing) { true }
 
       before do
-        allow(user).to receive(:governing_namespace).and_return(root_group)
+        allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+          allow(authorizer).to receive(:governing_namespace).and_return(root_group)
+        end
         allow(root_group).to receive_messages(
           free_plan_with_gitlab_credits_add_on?: free_plan_with_credits,
           trial_active?: false
         )
         allow(Ability).to receive(:allowed?).with(user, :edit_billing, root_group).and_return(can_edit_billing)
-        allow(helpers_double).to receive(:upgrade_base_plan_subscriptions_path).and_return('/upgrade')
-        allow(::Gitlab::Routing.url_helpers).to receive(:subscription_portal_gitlab_com_purchase_credits_url)
-          .and_return('https://customers.gitlab.com/credits')
+        allow(::Gitlab::Routing.url_helpers).to receive_messages(
+          upgrade_base_plan_subscriptions_path: '/upgrade',
+          subscription_portal_gitlab_com_purchase_credits_url: 'https://customers.gitlab.com/credits'
+        )
         allow(helpers_double).to receive(:hand_raise_modal_dataset).with(root_group).and_return(
           user: '{"namespace_id":42}',
           submit_path: '/-/gitlab_subscriptions/hand_raise_leads'
@@ -1003,6 +1170,105 @@ RSpec.describe DuoChatPanel::ChatComponent, :aggregate_failures, feature_categor
 
         it 'returns duo_agent_platform_enabled as "false"' do
           expect(result[:duo_agent_platform_enabled]).to eq('false')
+        end
+      end
+    end
+
+    describe '#web_search_allowed_for_group?' do
+      where(allowed: [true, false])
+
+      with_them do
+        it 'returns the shared web search check for the container' do
+          expect(::Ai::DuoWorkflow).to receive(:web_search_allowed?).with(container.record).and_return(allowed)
+
+          expect(result[:web_search_allowed_for_group]).to eq(allowed.to_s)
+        end
+      end
+    end
+
+    describe '#web_search_requestable?' do
+      let(:root_group) { build_stubbed(:group) }
+      let(:personal_namespace) { build_stubbed(:user_namespace) }
+      let(:project_team) { instance_double(ProjectTeam) }
+
+      subject(:requestable) { instance.send(:web_search_requestable?) }
+
+      it 'is passed to the panel as web_search_requestable' do
+        allow(instance).to receive(:web_search_requestable?).and_return(true)
+
+        expect(result[:web_search_requestable]).to eq('true')
+      end
+
+      context 'on GitLab.com' do
+        context 'when the page is a project under a top-level group' do
+          before do
+            allow(container).to receive_messages(root_ancestor: root_group, record: project)
+            allow(project).to receive(:team).and_return(project_team)
+          end
+
+          where(:member) { [true, false] }
+
+          with_them do
+            it 'follows whether the user is a member of the project, including inherited membership' do
+              allow(project_team).to receive(:member?).with(user).and_return(member)
+
+              expect(requestable).to be(member)
+            end
+          end
+        end
+
+        context 'when the page is a group under a top-level group' do
+          before do
+            allow(container).to receive_messages(root_ancestor: root_group, record: group)
+          end
+
+          where(:member) { [true, false] }
+
+          with_them do
+            it 'follows whether the user is a member of the group, including inherited membership' do
+              allow(group).to receive(:member?).with(user).and_return(member)
+
+              expect(requestable).to be(member)
+            end
+          end
+        end
+
+        where(:root_ancestor) { [ref(:personal_namespace), nil] }
+
+        with_them do
+          it 'is false when there is no top-level group' do
+            allow(container).to receive(:root_ancestor).and_return(root_ancestor)
+
+            expect(requestable).to be(false)
+          end
+        end
+      end
+
+      context 'on GitLab Self-Managed and GitLab Dedicated' do
+        before do
+          allow(Gitlab::Saas).to receive(:feature_available?).with(:gitlab_com_subscriptions).and_return(false)
+        end
+
+        it 'is true, because an administrator can allow it' do
+          allow(container).to receive(:root_ancestor).and_return(nil)
+
+          expect(requestable).to be(true)
+        end
+      end
+    end
+
+    describe 'file_attachments_allowed' do
+      before do
+        allow(container).to receive(:root_ancestor).and_return(group)
+      end
+
+      where(:allowed) { [true, false] }
+
+      with_them do
+        it 'returns what Ai::FileAttachments decides for the root namespace' do
+          allow(::Ai::FileAttachments).to receive(:allowed?).with(group, user: user).and_return(allowed)
+
+          expect(result[:file_attachments_allowed]).to eq(allowed.to_s)
         end
       end
     end
@@ -1062,7 +1328,11 @@ RSpec.describe DuoChatPanel::ChatComponent, :aggregate_failures, feature_categor
           end
 
           it 'returns project edit path' do
-            expect(result[:duo_settings_path]).to eq('/project/edit#js-gitlab-duo-settings')
+            expected_path = ::Gitlab::Routing.url_helpers.edit_project_path(
+              project, anchor: 'js-gitlab-duo-settings'
+            )
+
+            expect(result[:duo_settings_path]).to eq(expected_path)
           end
         end
 

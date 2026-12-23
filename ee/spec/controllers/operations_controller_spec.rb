@@ -107,6 +107,17 @@ RSpec.describe OperationsController, feature_category: :release_orchestration do
           expect(expected_project['alert_count']).to eq(open_alerts.size)
         end
 
+        it 'returns project topics when project_topics_require_authentication is enabled' do
+          stub_application_setting(project_topics_require_authentication: true)
+          topic = create(:topic, name: 'topic1', organization: project.organization)
+          create(:project_topic, project: project, topic: topic)
+
+          get_index(:json)
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(expected_project['topics']).to eq(['topic1'])
+        end
+
         it "returns as many projects as are in the user's dashboard" do
           projects = Array.new(8).map do
             project = create(:project)
@@ -445,7 +456,7 @@ RSpec.describe OperationsController, feature_category: :release_orchestration do
               end
             end
 
-            context 'pagination behaviour' do
+            context 'with pagination behaviour' do
               before do
                 projects = create_list(:project, 3) do |project|
                   project.add_developer(user)
@@ -466,12 +477,12 @@ RSpec.describe OperationsController, feature_category: :release_orchestration do
               end
             end
 
-            context 'N+1 queries' do
+            context 'with N+1 queries' do
               # The `read_project` check in Dashboard::Projects::ListService introduces N+1 queries.
               # We consider this as an acceptable tradeoff for a more robust security.
               # The N+1 queries will be addressed in a later issue.
               # See https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/3842#note_1752824853
-              it 'avoids N+1 database queries', :skip do
+              it 'avoids N+1 database queries', skip: 'The read_project check introduces N+1 queries' do
                 control = ActiveRecord::QueryRecorder.new { get_environments(:json) }
 
                 projects = create_list(:project, 3) do |project|

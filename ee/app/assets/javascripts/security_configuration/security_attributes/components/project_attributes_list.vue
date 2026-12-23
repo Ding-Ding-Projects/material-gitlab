@@ -162,6 +162,7 @@ export default {
       v-if="!isLoading && canManageAttributes"
       ref="updateAttributesDrawer"
       :project-id="project.id"
+      :project-full-path="projectFullPath"
       :selected-attributes="project.securityAttributes.nodes"
       @saved="refreshDashboard"
     />

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'EE git_http routing' do
+RSpec.describe 'EE git_http routing', feature_category: :geo_replication do
   describe 'Geo routing' do
     it_behaves_like 'git repository routes' do
       let(:path) { '/-/from_secondary/node/gitlab-org/gitlab-test.git' }

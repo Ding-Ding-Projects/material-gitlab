@@ -158,7 +158,17 @@ RSpec.describe Gitlab::EventStore::Subscriptions::DependencyManagementSubscripti
     end
 
     subject(:publish) do
-      store.publish(Ci::PipelineFinishedEvent.new(data: { pipeline_id: pipeline.id, status: pipeline.status }))
+      store.publish(
+        Ci::PipelineFinishedEvent.new(
+          data: {
+            pipeline_id: pipeline.id,
+            status: pipeline.status,
+            source: pipeline.source,
+            partition_id: pipeline.partition_id,
+            source_ref: pipeline.source_ref
+          }
+        )
+      )
     end
 
     context 'when a dep-bump service account MR pipeline fails and the flag is enabled' do
@@ -176,18 +186,6 @@ RSpec.describe Gitlab::EventStore::Subscriptions::DependencyManagementSubscripti
 
       it 'schedules the worker' do
         expect(worker).to receive(:perform_async)
-
-        publish
-      end
-    end
-
-    context 'when the feature flag is disabled' do
-      before do
-        stub_feature_flags(enable_dependency_bump_breaking_changes: false)
-      end
-
-      it 'does not schedule the worker' do
-        expect(worker).not_to receive(:perform_async)
 
         publish
       end
@@ -220,6 +218,127 @@ RSpec.describe Gitlab::EventStore::Subscriptions::DependencyManagementSubscripti
 
       it 'does not schedule the worker' do
         expect(worker).not_to receive(:perform_async)
+
+        publish
+      end
+    end
+
+    context 'when an auto-remediation workload pipeline fails on a dependency-management branch' do
+      let(:pipeline) do
+        create(:ci_pipeline, project: project, status: :failed, ref: source_branch,
+          source: :dependency_management_security_update)
+      end
+
+      it 'does not schedule the worker' do
+        expect(worker).not_to receive(:perform_async)
+
+        publish
+      end
+    end
+  end
+
+  context 'for Ci::PipelineFinishedEvent pipeline tracking' do
+    let(:worker) { DependencyManagement::SecurityUpdate::TrackResolveDependencyBumpPipelineWorker }
+    let(:source_branch) { "#{DependencyManagement::SecurityUpdate::Request::BRANCH_PREFIX}/foo-1.x" }
+    let(:merge_request) do
+      create(:merge_request, source_project: project, target_project: project, author: service_account,
+        source_branch: source_branch)
+    end
+
+    let(:pipeline) do
+      create(:ci_pipeline, project: project, merge_request: merge_request, status: :success,
+        source: :merge_request_event, ref: merge_request.ref_path)
+    end
+
+    let(:pipeline_id) { pipeline.id }
+
+    subject(:publish) do
+      store.publish(
+        Ci::PipelineFinishedEvent.new(
+          data: {
+            pipeline_id: pipeline_id,
+            status: pipeline.status,
+            source: pipeline.source,
+            partition_id: pipeline.partition_id,
+            source_ref: pipeline.source_ref
+          }
+        )
+      )
+    end
+
+    context 'when a dep-bump MR pipeline succeeds' do
+      it 'schedules the worker' do
+        expect(worker).to receive(:perform_async)
+
+        publish
+      end
+    end
+
+    context 'when the pipeline failed' do
+      let(:pipeline) do
+        create(:ci_pipeline, project: project, merge_request: merge_request, status: :failed,
+          source: :merge_request_event, ref: merge_request.ref_path)
+      end
+
+      it 'schedules the worker' do
+        expect(worker).to receive(:perform_async)
+
+        publish
+      end
+    end
+
+    context 'when the pipeline is a branch pipeline for a dependency-management branch' do
+      let(:pipeline) do
+        create(:ci_pipeline, project: project, status: :success, ref: source_branch)
+      end
+
+      it 'schedules the worker' do
+        expect(worker).to receive(:perform_async)
+
+        publish
+      end
+    end
+
+    context 'when the MR source branch is not a dependency-management branch' do
+      let(:source_branch) { 'some-feature-branch' }
+
+      it 'does not schedule the worker' do
+        expect(worker).not_to receive(:perform_async)
+
+        publish
+      end
+    end
+
+    context 'when a branch pipeline ref is not a dependency-management branch' do
+      let(:pipeline) do
+        create(:ci_pipeline, project: project, status: :success, ref: 'master')
+      end
+
+      it 'does not schedule the worker' do
+        expect(worker).not_to receive(:perform_async)
+
+        publish
+      end
+    end
+
+    context 'when an auto-remediation workload pipeline passes on a dependency-management branch' do
+      let(:pipeline) do
+        create(:ci_pipeline, project: project, status: :success, ref: source_branch,
+          source: :dependency_management_security_update)
+      end
+
+      it 'does not schedule the worker' do
+        expect(worker).not_to receive(:perform_async)
+
+        publish
+      end
+    end
+
+    context 'when the pipeline does not exist' do
+      let(:pipeline_id) { non_existing_record_id }
+
+      it 'schedules the worker and leaves the missing pipeline to the worker' do
+        expect(worker).to receive(:perform_async)
 
         publish
       end

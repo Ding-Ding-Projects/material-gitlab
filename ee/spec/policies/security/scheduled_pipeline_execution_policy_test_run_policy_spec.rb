@@ -27,6 +27,8 @@ RSpec.describe Security::ScheduledPipelineExecutionPolicyTestRunPolicy,
     stub_licensed_features(security_orchestration_policies: true)
   end
 
+  it { expect(described_class.new(build_stubbed(:user), test_run)).to delegate_to(ProjectPolicy) }
+
   describe ':read_security_orchestration_policies' do
     context 'when user has developer access to the target project' do
       let_it_be(:user) { create(:user, developer_of: project) }

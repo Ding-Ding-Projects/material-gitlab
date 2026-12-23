@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe WorkItems::Lifecycles::UpdateService, feature_category: :team_planning do
+  include I18nHelper
+
   let_it_be(:group) { create(:group) }
   let_it_be(:other_group) { create(:group) }
   let_it_be(:user) { create(:user, maintainer_of: group) }
@@ -108,6 +110,12 @@ RSpec.describe WorkItems::Lifecycles::UpdateService, feature_category: :team_pla
       it_behaves_like 'sets default statuses correctly'
       it_behaves_like 'tracks lifecycle update event'
 
+      it 'schedules the backfill of status rows written before the conversion' do
+        expect(::WorkItems::Statuses::BackfillConvertedStatusIdsWorker).to receive(:perform_async).with(group.id)
+
+        result
+      end
+
       it 'creates custom statuses from system-defined statuses' do
         expect { result }.to change { WorkItems::Statuses::Custom::Status.count }.by(5)
 
@@ -153,7 +161,7 @@ RSpec.describe WorkItems::Lifecycles::UpdateService, feature_category: :team_pla
             )
           end
 
-          let(:mappings) { WorkItems::Statuses::Custom::Mapping.last(2) }
+          let(:mappings) { WorkItems::Statuses::Custom::Mapping.last(5) }
           let(:old_status_id) do
             ::WorkItems::Statuses::Custom::Status.find_by_namespace_and_name(
               group, system_defined_in_progress_status.name
@@ -167,7 +175,7 @@ RSpec.describe WorkItems::Lifecycles::UpdateService, feature_category: :team_pla
           end
 
           it 'adds mapping record' do
-            expect { result }.to change { WorkItems::Statuses::Custom::Mapping.count }.by(2)
+            expect { result }.to change { WorkItems::Statuses::Custom::Mapping.count }.by(5)
 
             expect(mappings.pluck(:work_item_type_id)).to match_array(lifecycle.work_item_types.map(&:id))
             expect(mappings).to all(
@@ -389,15 +397,14 @@ RSpec.describe WorkItems::Lifecycles::UpdateService, feature_category: :team_pla
               end
 
               it 'adds mapping record' do
-                expect { result }.to change { WorkItems::Statuses::Custom::Mapping.count }.by(2)
+                expect { result }.to change { WorkItems::Statuses::Custom::Mapping.count }.by(5)
 
-                mappings = WorkItems::Statuses::Custom::Mapping.last(2)
+                mappings = WorkItems::Statuses::Custom::Mapping.last(5)
 
                 expect(mappings.pluck(:work_item_type_id)).to match_array(lifecycle.work_item_types.map(&:id))
                 expect(mappings).to all(
                   have_attributes(
                     old_status_id: WorkItems::Statuses::Custom::Status.find_by(namespace: group, name: "To do").id,
-                    old_status_role: "open",
                     new_status_id: lifecycle.default_open_status.id,
                     namespace_id: group.id,
                     valid_from: nil,
@@ -461,8 +468,16 @@ RSpec.describe WorkItems::Lifecycles::UpdateService, feature_category: :team_pla
     end
 
     context 'when custom lifecycle exists' do
+      let_it_be(:issue_type) { build(:work_item_system_defined_type, :issue) }
+
       let!(:custom_lifecycle) do
         create(:work_item_custom_lifecycle, :for_issues, name: system_defined_lifecycle.name, namespace: group)
+      end
+
+      # Mappings are created for every type resolving to the lifecycle, including
+      # the masked epic type. These examples assert on the issue type's mappings.
+      let(:issue_type_mappings) do
+        WorkItems::Statuses::Custom::Mapping.where(namespace_id: group.id, work_item_type_id: issue_type.id)
       end
 
       context 'when system-defined lifecycle is provided' do
@@ -514,6 +529,12 @@ RSpec.describe WorkItems::Lifecycles::UpdateService, feature_category: :team_pla
 
         it_behaves_like 'accepts lifecycle attributes'
         it_behaves_like 'tracks lifecycle update event'
+
+        it 'does not schedule the status row backfill' do
+          expect(::WorkItems::Statuses::BackfillConvertedStatusIdsWorker).not_to receive(:perform_async)
+
+          result
+        end
 
         context 'when statuses are added' do
           it 'adds custom statuses' do
@@ -663,6 +684,19 @@ RSpec.describe WorkItems::Lifecycles::UpdateService, feature_category: :team_pla
                 "You don't have permission to update this lifecycle."
               end
 
+              it 'translates the permission error in the active locale' do
+                translated = 'translated permission error'
+
+                response = with_stubbed_translations('de', {
+                  "WorkItem|You don't have permission to update this lifecycle." => translated
+                }) do
+                  described_class.new(container: group, current_user: user, params: params).execute
+                end
+
+                expect(response).to be_error
+                expect(response.message).to eq(translated)
+              end
+
               it_behaves_like 'returns error and does not change data'
             end
 
@@ -799,6 +833,24 @@ RSpec.describe WorkItems::Lifecycles::UpdateService, feature_category: :team_pla
             it_behaves_like 'removes custom statuses'
             it_behaves_like 'reorders custom statuses'
 
+            context 'when the status is already the old status of a mapping and not in use' do
+              let!(:existing_mapping) do
+                create(:work_item_custom_status_mapping,
+                  namespace_id: group.id,
+                  work_item_type_id: custom_lifecycle.work_item_types.first.id,
+                  old_status_id: custom_status.id,
+                  new_status_id: custom_lifecycle.default_open_status.id)
+              end
+
+              it 'removes the status from the lifecycle and retains it' do
+                expect { result }.not_to change { WorkItems::Statuses::Custom::Status.count }
+
+                expect(result).to be_success
+                expect(lifecycle.statuses.pluck(:name)).not_to include(custom_status.name)
+                expect(existing_mapping.reset.old_status).to eq(custom_status)
+              end
+            end
+
             context 'when trying to remove a status also attached to another lifecycle' do
               let!(:other_lifecycle) do
                 create(:work_item_custom_lifecycle, :for_tasks, namespace: group)
@@ -852,13 +904,13 @@ RSpec.describe WorkItems::Lifecycles::UpdateService, feature_category: :team_pla
                   create(:work_item_custom_status, :without_conversion_mapping, namespace: group)
                 end
 
-                let(:mapping) { WorkItems::Statuses::Custom::Mapping.last }
+                let(:mapping) { issue_type_mappings.last }
 
                 let(:expected_valid_from) { initial_mapping.reset.valid_until }
 
                 shared_examples 'adds new mapping with valid_from' do
                   it 'adds new mapping with valid_from' do
-                    expect { result }.to change { WorkItems::Statuses::Custom::Mapping.count }.by(1)
+                    expect { result }.to change { issue_type_mappings.count }.by(1)
 
                     expect(mapping).to have_attributes(
                       namespace_id: group.id,
@@ -872,16 +924,63 @@ RSpec.describe WorkItems::Lifecycles::UpdateService, feature_category: :team_pla
                 end
 
                 it 'adds mapping record' do
-                  expect { result }.to change { WorkItems::Statuses::Custom::Mapping.count }.by(1)
+                  expect { result }.to change { issue_type_mappings.count }.by(1)
 
-                  expect([mapping.work_item_type_id]).to eq(custom_lifecycle.work_item_types.map(&:id))
                   expect(mapping).to have_attributes(
+                    work_item_type_id: issue_type.id,
                     old_status_id: custom_status.id,
                     new_status_id: custom_lifecycle.default_open_status.id,
                     namespace_id: group.id,
                     valid_from: nil,
                     valid_until: nil
                   )
+                end
+
+                it 'adds a mapping for every type resolving to the lifecycle' do
+                  expected_type_ids = custom_lifecycle.work_item_types(group).map(&:id)
+
+                  expect { result }.to change { WorkItems::Statuses::Custom::Mapping.count }.by(expected_type_ids.count)
+
+                  mapped_type_ids = WorkItems::Statuses::Custom::Mapping
+                    .where(old_status_id: custom_status.id)
+                    .pluck(:work_item_type_id)
+                  expect(mapped_type_ids).to match_array(expected_type_ids)
+                end
+
+                context 'when the epic type is masked to the lifecycle' do
+                  let_it_be(:epic_type) { build(:work_item_system_defined_type, :epic) }
+
+                  let(:epic_mapping) do
+                    WorkItems::Statuses::Custom::Mapping.find_by(
+                      namespace_id: group.id, work_item_type_id: epic_type.id, old_status_id: custom_status.id
+                    )
+                  end
+
+                  let(:epic_connection) do
+                    WorkItems::TypeCustomLifecycle.find_by(namespace_id: group.id, work_item_type_id: epic_type.id)
+                  end
+
+                  it 'adds a mapping for the epic and persists its lifecycle connection', :aggregate_failures do
+                    expect(epic_type.custom_status_enabled_for?(group.id)).to be(false)
+
+                    expect(result).to be_success
+
+                    expect(epic_mapping).to have_attributes(new_status_id: custom_lifecycle.default_open_status.id)
+                    expect(epic_connection.lifecycle).to eq(custom_lifecycle)
+                  end
+
+                  context 'when the epic status flag is disabled' do
+                    before do
+                      stub_feature_flags(work_item_status_for_epics: false)
+                    end
+
+                    it 'adds neither a mapping nor a connection for the epic', :aggregate_failures do
+                      expect(result).to be_success
+
+                      expect(epic_mapping).to be_nil
+                      expect(epic_connection).to be_nil
+                    end
+                  end
                 end
 
                 context 'when multiple mappings are provided' do
@@ -906,12 +1005,12 @@ RSpec.describe WorkItems::Lifecycles::UpdateService, feature_category: :team_pla
                   end
 
                   it 'adds mapping record' do
-                    expect { result }.to change { WorkItems::Statuses::Custom::Mapping.count }.by(2)
+                    expect { result }.to change { issue_type_mappings.count }.by(2)
 
-                    first_mapping, second_mapping = WorkItems::Statuses::Custom::Mapping.last(2)
+                    first_mapping, second_mapping = issue_type_mappings.last(2)
 
-                    expect([first_mapping.work_item_type_id]).to eq(custom_lifecycle.work_item_types.map(&:id))
                     expect(first_mapping).to have_attributes(
+                      work_item_type_id: issue_type.id,
                       old_status_id: custom_status.id,
                       new_status_id: custom_lifecycle.default_open_status.id,
                       namespace_id: group.id,
@@ -919,14 +1018,26 @@ RSpec.describe WorkItems::Lifecycles::UpdateService, feature_category: :team_pla
                       valid_until: nil
                     )
 
-                    expect([second_mapping.work_item_type_id]).to eq(custom_lifecycle.work_item_types.map(&:id))
                     expect(second_mapping).to have_attributes(
+                      work_item_type_id: issue_type.id,
                       old_status_id: other_mapping_status.id,
                       new_status_id: custom_lifecycle.default_open_status.id,
                       namespace_id: group.id,
                       valid_from: nil,
                       valid_until: nil
                     )
+                  end
+
+                  it 'adds a mapping for the masked epic for every removed status' do
+                    epic_type = build(:work_item_system_defined_type, :epic)
+
+                    expect(result).to be_success
+
+                    epic_mappings = WorkItems::Statuses::Custom::Mapping.where(
+                      namespace_id: group.id, work_item_type_id: epic_type.id
+                    )
+                    expect(epic_mappings.pluck(:old_status_id))
+                      .to contain_exactly(custom_status.id, other_mapping_status.id)
                   end
                 end
 
@@ -942,7 +1053,7 @@ RSpec.describe WorkItems::Lifecycles::UpdateService, feature_category: :team_pla
                   end
 
                   it 'prevents chained mappings by updating existing mapping to point to the new target status' do
-                    expect { result }.to change { WorkItems::Statuses::Custom::Mapping.count }.by(1)
+                    expect { result }.to change { issue_type_mappings.count }.by(1)
 
                     expect(mapping).to have_attributes(
                       namespace_id: group.id,
@@ -984,7 +1095,7 @@ RSpec.describe WorkItems::Lifecycles::UpdateService, feature_category: :team_pla
                     end
 
                     it 'removes old mapping because it would become a self-reference and adds new mapping' do
-                      expect { result }.not_to change { WorkItems::Statuses::Custom::Mapping.count }
+                      expect { result }.not_to change { issue_type_mappings.count }
 
                       expect { old_mapping.reset }.to raise_error(ActiveRecord::RecordNotFound)
 
@@ -1010,7 +1121,7 @@ RSpec.describe WorkItems::Lifecycles::UpdateService, feature_category: :team_pla
                   end
 
                   it 'does not add a new mapping' do
-                    expect { result }.not_to change { WorkItems::Statuses::Custom::Mapping.count }
+                    expect { result }.not_to change { issue_type_mappings.count }
 
                     expect(mapping).to eq(initial_mapping)
                   end
@@ -1221,11 +1332,10 @@ RSpec.describe WorkItems::Lifecycles::UpdateService, feature_category: :team_pla
                 end
 
                 it 'adds mapping record' do
-                  expect { result }.to change { WorkItems::Statuses::Custom::Mapping.count }.by(1)
+                  expect { result }.to change { issue_type_mappings.count }.by(1)
 
-                  expect(WorkItems::Statuses::Custom::Mapping.last).to have_attributes(
+                  expect(issue_type_mappings.last).to have_attributes(
                     old_status_id: custom_status.id,
-                    old_status_role: "open",
                     new_status_id: new_default_open_status.id,
                     work_item_type_id: custom_lifecycle.work_item_types.first.id,
                     namespace_id: group.id,
@@ -1316,20 +1426,20 @@ RSpec.describe WorkItems::Lifecycles::UpdateService, feature_category: :team_pla
               it_behaves_like 'lifecycle service returns validation error'
             end
 
-            context 'when trying to remove a status in implicit use' do
+            context 'when removing a former default status and items without a status record exist' do
               let!(:work_item) { create(:work_item, namespace: group) }
               let(:new_default_status) { create(:work_item_custom_status, :triage, namespace: group) }
-              let(:expected_error_message) do
-                "Cannot remove status 'To do' from lifecycle " \
-                  "because it is in use and no mapping is provided"
-              end
 
               before do
                 custom_lifecycle.default_open_status.update!(name: "To do")
                 custom_lifecycle.update!(default_open_status: new_default_status)
               end
 
-              it_behaves_like 'lifecycle service returns validation error'
+              # Items without a status record fall back to the current default, so they no longer use 'To do'.
+              it 'removes the status without a mapping' do
+                expect(result).to be_success
+                expect(lifecycle.statuses.pluck(:name)).not_to include('To do')
+              end
             end
 
             context 'when trying to remove a default status' do
@@ -1391,11 +1501,10 @@ RSpec.describe WorkItems::Lifecycles::UpdateService, feature_category: :team_pla
                 end
 
                 it 'adds mapping record' do
-                  expect { result }.to change { WorkItems::Statuses::Custom::Mapping.count }.by(1)
+                  expect { result }.to change { issue_type_mappings.count }.by(1)
 
-                  expect(WorkItems::Statuses::Custom::Mapping.last).to have_attributes(
+                  expect(issue_type_mappings.last).to have_attributes(
                     old_status_id: custom_status.id,
-                    old_status_role: "open",
                     new_status_id: new_default_open_status.id,
                     work_item_type_id: custom_lifecycle.work_item_types.first.id,
                     namespace_id: group.id,
@@ -1458,6 +1567,402 @@ RSpec.describe WorkItems::Lifecycles::UpdateService, feature_category: :team_pla
               custom_lifecycle.default_closed_status.name,
               custom_lifecycle.default_duplicate_status.name
             ])
+          end
+        end
+
+        context 'when recreating a removed status under a different category' do
+          let!(:parked_status) do
+            create(:work_item_custom_status, name: 'Parked', category: :to_do, namespace: group)
+          end
+
+          let!(:parked_lifecycle_status) do
+            create(:work_item_custom_lifecycle_status,
+              lifecycle: custom_lifecycle, status: parked_status, namespace: group)
+          end
+
+          let(:remove_params) do
+            {
+              id: custom_lifecycle.to_gid,
+              statuses: [
+                status_params_for(custom_lifecycle.default_open_status),
+                status_params_for(custom_lifecycle.default_closed_status),
+                status_params_for(custom_lifecycle.default_duplicate_status)
+              ],
+              status_mappings: [
+                {
+                  old_status_id: parked_status.to_gid,
+                  new_status_id: custom_lifecycle.default_open_status.to_gid
+                }
+              ],
+              default_open_status_index: 0,
+              default_closed_status_index: 1,
+              default_duplicate_status_index: 2
+            }
+          end
+
+          let(:recreate_params) do
+            {
+              id: custom_lifecycle.to_gid,
+              statuses: [
+                status_params_for(custom_lifecycle.default_open_status),
+                status_params_for(custom_lifecycle.default_closed_status),
+                status_params_for(custom_lifecycle.default_duplicate_status),
+                { name: 'Parked', color: parked_status.color, description: nil, category: 'canceled' }
+              ],
+              default_open_status_index: 0,
+              default_closed_status_index: 1,
+              default_duplicate_status_index: 2
+            }
+          end
+
+          it 'reuses the existing record and updates its category' do
+            remove_result = described_class.new(container: group, current_user: user, params: remove_params).execute
+            expect(remove_result).not_to be_error
+            expect(custom_lifecycle.reload.statuses.pluck(:name)).not_to include('Parked')
+
+            recreate_result = described_class.new(
+              container: group, current_user: user, params: recreate_params
+            ).execute
+            expect(recreate_result).not_to be_error
+
+            recreated_status = custom_lifecycle.reload.statuses.find_by_id(parked_status.id)
+            expect(recreated_status).to have_attributes(name: 'Parked', category: 'canceled')
+          end
+
+          it 'expires the open removal mapping so existing items resolve through it' do
+            described_class.new(container: group, current_user: user, params: remove_params).execute
+
+            open_mapping = WorkItems::Statuses::Custom::Mapping.find_by(
+              namespace: group, old_status_id: parked_status.id, valid_until: nil
+            )
+            expect(open_mapping).to be_present
+
+            described_class.new(container: group, current_user: user, params: recreate_params).execute
+
+            expect(open_mapping.reload.valid_until).to be_present
+          end
+
+          context 'and a work item was already set to that status' do
+            let!(:work_item) do
+              create(:work_item, namespace: group, custom_status_id: parked_status.id).tap do |item|
+                item.current_status.update_column(:updated_at, 1.day.ago)
+              end
+            end
+
+            it 'still resolves the item through the mapping and leaves its state unchanged' do
+              described_class.new(container: group, current_user: user, params: remove_params).execute
+              described_class.new(container: group, current_user: user, params: recreate_params).execute
+
+              work_item.reload
+              expect(work_item.current_status.status).to eq(custom_lifecycle.default_open_status)
+              expect(work_item.state).to eq('opened')
+            end
+          end
+        end
+
+        context 'when recreating a removed status that is still used in another lifecycle' do
+          let!(:shared_status) do
+            create(:work_item_custom_status, name: 'Parked', category: :to_do, namespace: group)
+          end
+
+          let!(:other_lifecycle) do
+            create(:work_item_custom_lifecycle, namespace: group, name: 'Maintenance')
+          end
+
+          let!(:shared_in_current) do
+            create(:work_item_custom_lifecycle_status,
+              lifecycle: custom_lifecycle, status: shared_status, namespace: group)
+          end
+
+          let!(:shared_in_other) do
+            create(:work_item_custom_lifecycle_status,
+              lifecycle: other_lifecycle, status: shared_status, namespace: group)
+          end
+
+          let(:remove_params) do
+            {
+              id: custom_lifecycle.to_gid,
+              statuses: [
+                status_params_for(custom_lifecycle.default_open_status),
+                status_params_for(custom_lifecycle.default_closed_status),
+                status_params_for(custom_lifecycle.default_duplicate_status)
+              ],
+              status_mappings: [
+                {
+                  old_status_id: shared_status.to_gid,
+                  new_status_id: custom_lifecycle.default_open_status.to_gid
+                }
+              ],
+              default_open_status_index: 0,
+              default_closed_status_index: 1,
+              default_duplicate_status_index: 2
+            }
+          end
+
+          let(:recreate_params) do
+            {
+              id: custom_lifecycle.to_gid,
+              statuses: [
+                status_params_for(custom_lifecycle.default_open_status),
+                status_params_for(custom_lifecycle.default_closed_status),
+                status_params_for(custom_lifecycle.default_duplicate_status),
+                { name: 'Parked', color: shared_status.color, description: nil, category: 'canceled' }
+              ],
+              default_open_status_index: 0,
+              default_closed_status_index: 1,
+              default_duplicate_status_index: 2
+            }
+          end
+
+          it 'blocks the category change because the status is still used in the other lifecycle' do
+            remove_result = described_class.new(container: group, current_user: user, params: remove_params).execute
+            expect(remove_result).not_to be_error
+            expect(custom_lifecycle.reload.statuses.pluck(:name)).not_to include('Parked')
+
+            recreate_result = described_class.new(
+              container: group, current_user: user, params: recreate_params
+            ).execute
+            expect(recreate_result).to be_error
+            expect(recreate_result.message).to include('Parked', 'To do', 'keeps its category in every lifecycle')
+
+            expect(shared_status.reload.category).to eq('to_do')
+          end
+        end
+
+        context 'when changing the category of a status shared with another lifecycle' do
+          let_it_be_with_reload(:shared_status) do
+            create(:work_item_custom_status, name: 'Parked', category: :to_do, namespace: group)
+          end
+
+          let_it_be(:other_lifecycle) do
+            create(:work_item_custom_lifecycle, namespace: group, name: 'Maintenance')
+          end
+
+          let!(:shared_in_current) do
+            create(:work_item_custom_lifecycle_status,
+              lifecycle: custom_lifecycle, status: shared_status, namespace: group)
+          end
+
+          let!(:shared_in_other) do
+            create(:work_item_custom_lifecycle_status,
+              lifecycle: other_lifecycle, status: shared_status, namespace: group)
+          end
+
+          context 'when the category changes' do
+            let(:params) do
+              {
+                id: custom_lifecycle.to_gid,
+                statuses: [
+                  status_params_for(custom_lifecycle.default_open_status),
+                  status_params_for(custom_lifecycle.default_closed_status),
+                  status_params_for(custom_lifecycle.default_duplicate_status),
+                  {
+                    id: shared_status.to_gid,
+                    name: shared_status.name,
+                    color: shared_status.color,
+                    description: shared_status.description,
+                    category: 'in_progress'
+                  }
+                ],
+                default_open_status_index: 0,
+                default_closed_status_index: 1,
+                default_duplicate_status_index: 2
+              }
+            end
+
+            it 'returns an error and leaves the category unchanged' do
+              expect(result).to be_error
+              expect(result.message).to include('Parked', 'To do', 'keeps its category in every lifecycle')
+              expect(shared_status.reload.category).to eq('to_do')
+            end
+          end
+
+          context 'when the category is unchanged' do
+            let(:params) do
+              {
+                id: custom_lifecycle.to_gid,
+                statuses: [
+                  status_params_for(custom_lifecycle.default_open_status),
+                  status_params_for(custom_lifecycle.default_closed_status),
+                  status_params_for(custom_lifecycle.default_duplicate_status),
+                  {
+                    id: shared_status.to_gid,
+                    name: 'Parked but renamed',
+                    color: shared_status.color,
+                    description: shared_status.description,
+                    category: shared_status.category
+                  }
+                ],
+                default_open_status_index: 0,
+                default_closed_status_index: 1,
+                default_duplicate_status_index: 2
+              }
+            end
+
+            it 'allows the update' do
+              expect(result).not_to be_error
+              expect(shared_status.reload).to have_attributes(name: 'Parked but renamed', category: 'to_do')
+            end
+          end
+        end
+
+        context 'when a status is used only in this lifecycle' do
+          let!(:solo_status) do
+            create(:work_item_custom_status, name: 'Parked', category: :to_do, namespace: group)
+          end
+
+          let!(:solo_lifecycle_status) do
+            create(:work_item_custom_lifecycle_status,
+              lifecycle: custom_lifecycle, status: solo_status, namespace: group)
+          end
+
+          let(:solo_status_param) do
+            {
+              id: solo_status.to_gid,
+              name: solo_status.name,
+              color: solo_status.color,
+              description: solo_status.description
+            }
+          end
+
+          let(:params) do
+            {
+              id: custom_lifecycle.to_gid,
+              statuses: [
+                status_params_for(custom_lifecycle.default_open_status),
+                status_params_for(custom_lifecycle.default_closed_status),
+                status_params_for(custom_lifecycle.default_duplicate_status),
+                solo_status_param
+              ],
+              default_open_status_index: 0,
+              default_closed_status_index: 1,
+              default_duplicate_status_index: 2
+            }
+          end
+
+          context 'when changing its category' do
+            let(:solo_status_param) { super().merge(category: 'in_progress') }
+
+            it 'updates the category' do
+              expect(result).not_to be_error
+              expect(solo_status.reload.category).to eq('in_progress')
+            end
+          end
+
+          context 'when the category is explicitly sent as nil' do
+            let(:solo_status_param) { super().merge(name: 'Parked but renamed', category: nil) }
+
+            it 'updates the other attributes and keeps the existing category' do
+              expect(result).not_to be_error
+              expect(solo_status.reload).to have_attributes(name: 'Parked but renamed', category: 'to_do')
+            end
+          end
+
+          context 'when crossing open and closed with no work items assigned' do
+            let(:solo_status_param) { super().merge(category: 'done') }
+
+            it 'updates the category because nothing depends on its state' do
+              expect(result).not_to be_error
+              expect(solo_status.reload.category).to eq('done')
+            end
+          end
+
+          context 'when the status is assigned to a work item' do
+            let!(:work_item) do
+              create(:work_item, namespace: group, custom_status_id: solo_status.id)
+            end
+
+            context 'and the category change crosses open and closed' do
+              let(:solo_status_param) { super().merge(category: 'done') }
+
+              it 'blocks the change' do
+                expect(result).to be_error
+                expect(result.message).to include('Parked', 'between open and closed states')
+                expect(solo_status.reload.category).to eq('to_do')
+              end
+            end
+
+            context 'and the category change stays within the same state' do
+              let(:solo_status_param) { super().merge(category: 'in_progress') }
+
+              it 'updates the category' do
+                expect(result).not_to be_error
+                expect(solo_status.reload.category).to eq('in_progress')
+              end
+            end
+          end
+        end
+
+        context 'when a status is the target of a removal mapping' do
+          let_it_be(:target_status) do
+            create(:work_item_custom_status, name: 'Target', category: :to_do, namespace: group)
+          end
+
+          let_it_be(:source_status) do
+            create(:work_item_custom_status, name: 'Waiting', category: :to_do, namespace: group)
+          end
+
+          let(:params) do
+            {
+              id: custom_lifecycle.to_gid,
+              statuses: [
+                status_params_for(custom_lifecycle.default_open_status),
+                status_params_for(custom_lifecycle.default_closed_status),
+                status_params_for(custom_lifecycle.default_duplicate_status),
+                { name: 'Target', color: target_status.color, description: nil, category: new_target_category }
+              ],
+              default_open_status_index: 0,
+              default_closed_status_index: 1,
+              default_duplicate_status_index: 2
+            }
+          end
+
+          before_all do
+            create(:work_item_custom_status_mapping,
+              namespace: group, old_status: source_status, new_status: target_status)
+          end
+
+          context 'when re-adding it under a category that crosses open and closed' do
+            let(:new_target_category) { 'done' }
+
+            it 'blocks the change' do
+              expect(result).to be_error
+              expect(result.message).to include('Target', 'between open and closed states')
+              expect(target_status.reload.category).to eq('to_do')
+            end
+          end
+
+          context 'when re-adding it under a category within the same state' do
+            let(:new_target_category) { 'in_progress' }
+
+            it 'updates the category' do
+              expect(result).not_to be_error
+              expect(target_status.reload.category).to eq('in_progress')
+            end
+          end
+        end
+
+        context 'when changing a default status to an incompatible category' do
+          let(:params) do
+            {
+              id: custom_lifecycle.to_gid,
+              statuses: [
+                status_params_for(custom_lifecycle.default_open_status).merge(category: 'done'),
+                status_params_for(custom_lifecycle.default_closed_status),
+                status_params_for(custom_lifecycle.default_duplicate_status)
+              ],
+              default_open_status_index: 0,
+              default_closed_status_index: 1,
+              default_duplicate_status_index: 2
+            }
+          end
+
+          let(:expected_error_message) { 'Default open status must be of category' }
+
+          it_behaves_like 'lifecycle service returns validation error'
+
+          it 'leaves the category unchanged' do
+            expect { result }.not_to change { custom_lifecycle.default_open_status.reload.category }
           end
         end
 

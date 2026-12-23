@@ -61,4 +61,4 @@ export {
   mockIssues,
   mockAssignees,
   mockLabels,
-} from '../../../../spec/frontend/gfm_auto_complete/mock_data';
+} from 'jest/gfm_auto_complete/mock_data';

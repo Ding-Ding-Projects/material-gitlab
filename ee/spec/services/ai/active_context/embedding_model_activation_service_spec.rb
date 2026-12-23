@@ -2,19 +2,21 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::ActiveContext::EmbeddingModelActivationService, :aggregate_failures, feature_category: :global_search do
+RSpec.describe Ai::ActiveContext::EmbeddingModelActivationService, :aggregate_failures, feature_category: :semantic_code_search do
   let(:model_ref) { 'text_embedding_005_vertex' }
   let(:dimensions) { 768 }
   let(:model_type) { nil }
+  let(:embeddings_request_batch_size) { 25 }
   let(:user) { nil }
   let(:expected_field_name) { 'embeddings_v1' }
 
   subject(:service) do
     described_class.new(
       collection_class: Ai::ActiveContext::Collections::Code,
+      model_type: model_type,
       model_ref: model_ref,
       dimensions: dimensions,
-      model_type: model_type,
+      embeddings_request_batch_size: embeddings_request_batch_size,
       user: user
     )
   end
@@ -32,7 +34,8 @@ RSpec.describe Ai::ActiveContext::EmbeddingModelActivationService, :aggregate_fa
           collection_class: Ai::ActiveContext::Collections::Code,
           model_ref: model_ref,
           dimensions: dimensions,
-          model_type: model_type
+          model_type: model_type,
+          user: user
         )
         expect(test_model_service).to receive(:execute)
 
@@ -42,7 +45,8 @@ RSpec.describe Ai::ActiveContext::EmbeddingModelActivationService, :aggregate_fa
           model_type: model_type,
           model_ref: model_ref,
           field: expected_field_name,
-          dimensions: dimensions
+          dimensions: dimensions,
+          embeddings_request_batch_size: embeddings_request_batch_size
         })
       end
     end
@@ -53,7 +57,7 @@ RSpec.describe Ai::ActiveContext::EmbeddingModelActivationService, :aggregate_fa
         expect(task_service).not_to receive(:create_chain)
 
         expect { service.execute! }.to raise_error(
-          described_class::InvalidError, expected_error_message
+          Ai::ActiveContext::ServiceErrors::InvalidError, expected_error_message
         ).and not_change { collection.reload.next_indexing_embedding_model }
       end
     end
@@ -72,8 +76,20 @@ RSpec.describe Ai::ActiveContext::EmbeddingModelActivationService, :aggregate_fa
             [Ai::ActiveContext::Tasks::UpdateCollectionMetadata, {
               'collection' => collection.name_without_prefix,
               'metadata' => {
-                'current_indexing_embedding_model' => hash_including('field' => expected_field_name),
-                'search_embedding_model' => hash_including('field' => expected_field_name),
+                'current_indexing_embedding_model' => {
+                  'model_type' => model_type,
+                  'model_ref' => model_ref,
+                  'field' => expected_field_name,
+                  'dimensions' => dimensions,
+                  'embeddings_request_batch_size' => embeddings_request_batch_size
+                },
+                'search_embedding_model' => {
+                  'model_type' => model_type,
+                  'model_ref' => model_ref,
+                  'field' => expected_field_name,
+                  'dimensions' => dimensions,
+                  'embeddings_request_batch_size' => embeddings_request_batch_size
+                },
                 'next_indexing_embedding_model' => nil
               }
             }]
@@ -114,8 +130,20 @@ RSpec.describe Ai::ActiveContext::EmbeddingModelActivationService, :aggregate_fa
             [Ai::ActiveContext::Tasks::UpdateCollectionMetadata, {
               'collection' => collection.name_without_prefix,
               'metadata' => {
-                'current_indexing_embedding_model' => hash_including('field' => expected_field_name),
-                'search_embedding_model' => hash_including('field' => expected_field_name),
+                'current_indexing_embedding_model' => {
+                  'model_type' => model_type,
+                  'model_ref' => model_ref,
+                  'field' => expected_field_name,
+                  'dimensions' => dimensions,
+                  'embeddings_request_batch_size' => embeddings_request_batch_size
+                },
+                'search_embedding_model' => {
+                  'model_type' => model_type,
+                  'model_ref' => model_ref,
+                  'field' => expected_field_name,
+                  'dimensions' => dimensions,
+                  'embeddings_request_batch_size' => embeddings_request_batch_size
+                },
                 'next_indexing_embedding_model' => nil
               }
             }],
@@ -244,7 +272,7 @@ RSpec.describe Ai::ActiveContext::EmbeddingModelActivationService, :aggregate_fa
 
       it 'raises UpdateFailed and does not update the embedding model' do
         expect { service.execute! }.to raise_error(
-          described_class::UpdateFailed,
+          Ai::ActiveContext::ServiceErrors::UpdateFailed,
           "Ai::ActiveContext::Collection - Validation failed: " \
             "Metadata must be a valid json schema"
         ).and not_change { collection.reload.next_indexing_embedding_model }
@@ -261,9 +289,40 @@ RSpec.describe Ai::ActiveContext::EmbeddingModelActivationService, :aggregate_fa
         expect(task_service).not_to receive(:create_chain)
 
         expect { service.execute! }.to raise_error(
-          described_class::UpdateFailed,
+          Ai::ActiveContext::ServiceErrors::UpdateFailed,
           "Ai::ActiveContext::Collection - " \
             "Validation failed: Metadata must be a valid json schema"
+        )
+      end
+    end
+
+    context 'when unsupported embeddings_request_batch_size value is provided' do
+      let(:embeddings_request_batch_size) { 0 }
+
+      it 'raises UpdateFailed and does not create a task chain' do
+        expect(collection).to receive(:update_metadata!).with(
+          next_indexing_embedding_model: hash_including('embeddings_request_batch_size' => 0)
+        )
+        expect(task_service).not_to receive(:create_chain)
+
+        expect { service.execute! }.to raise_error(
+          Ai::ActiveContext::ServiceErrors::UpdateFailed,
+          "Ai::ActiveContext::Collection - " \
+            "Validation failed: Metadata must be a valid json schema"
+        )
+      end
+    end
+
+    context 'when embeddings_request_batch_size exceeds the default for a gitlab-managed model' do
+      let(:embeddings_request_batch_size) { 31 }
+
+      it 'raises InvalidError, does not update the collection, and does not create a task chain' do
+        expect(collection).not_to receive(:update_metadata!)
+        expect(task_service).not_to receive(:create_chain)
+
+        expect { service.execute! }.to raise_error(
+          Ai::ActiveContext::ServiceErrors::InvalidError,
+          "embeddings request batch size for model 'text_embedding_005_vertex' must not exceed 30"
         )
       end
     end
@@ -281,17 +340,17 @@ RSpec.describe Ai::ActiveContext::EmbeddingModelActivationService, :aggregate_fa
 
       it 'raises InvalidError' do
         expect { service.execute! }.to raise_error(
-          described_class::InvalidError, /next_indexing_embedding_model is already set/
+          Ai::ActiveContext::ServiceErrors::InvalidError, /next_indexing_embedding_model is already set/
         )
       end
 
       it 'does not update collection metadata' do
         expect(collection).not_to receive(:update_metadata!)
-        expect { service.execute! }.to raise_error(described_class::InvalidError)
+        expect { service.execute! }.to raise_error(Ai::ActiveContext::ServiceErrors::InvalidError)
       end
 
       it 'does not create task chain' do
-        expect { service.execute! }.to raise_error(described_class::InvalidError)
+        expect { service.execute! }.to raise_error(Ai::ActiveContext::ServiceErrors::InvalidError)
         expect(task_service).not_to have_received(:create_chain)
       end
     end
@@ -302,14 +361,17 @@ RSpec.describe Ai::ActiveContext::EmbeddingModelActivationService, :aggregate_fa
       end
 
       it 'raises InvalidError' do
-        expect { service.execute! }.to raise_error(described_class::InvalidError, /collection_record not found/)
+        expect { service.execute! }.to raise_error(
+          Ai::ActiveContext::ServiceErrors::InvalidError, /collection_record not found/
+        )
       end
     end
 
-    context 'when the update params are exactly the same as the current model' do
+    context 'when the model metadata params are exactly the same as the current model' do
       let(:current_model_type) { model_type }
       let(:current_model_ref) { model_ref }
-      let(:current_dimensions) { dimensions }
+      let(:current_embeddings_request_batch_size) { nil }
+      let(:embeddings_request_batch_size) { nil }
 
       before do
         collection.reload.update_metadata!(
@@ -317,7 +379,8 @@ RSpec.describe Ai::ActiveContext::EmbeddingModelActivationService, :aggregate_fa
             model_type: current_model_type,
             model_ref: current_model_ref,
             dimensions: dimensions,
-            field: 'embeddings_v1'
+            field: 'embeddings_v1',
+            embeddings_request_batch_size: current_embeddings_request_batch_size
           }
         )
       end
@@ -331,6 +394,22 @@ RSpec.describe Ai::ActiveContext::EmbeddingModelActivationService, :aggregate_fa
 
         it_behaves_like 'fails pre-flight checks' do
           let(:expected_error_message) { 'the given model metadata is the same as the current model' }
+        end
+      end
+
+      context 'when embeddings_request_batch_size is changed' do
+        where(:current_embeddings_request_batch_size, :embeddings_request_batch_size) do
+          [
+            [nil, 25],
+            [25, nil],
+            [20, 25]
+          ]
+        end
+
+        with_them do
+          it_behaves_like 'fails pre-flight checks' do
+            let(:expected_error_message) { 'you cannot update the batch size only' }
+          end
         end
       end
     end
@@ -349,12 +428,13 @@ RSpec.describe Ai::ActiveContext::EmbeddingModelActivationService, :aggregate_fa
             'model_type' => model_type,
             'model_ref' => model_ref,
             'field' => expected_field_name,
-            'dimensions' => dimensions
+            'dimensions' => dimensions,
+            'embeddings_request_batch_size' => embeddings_request_batch_size
           }
         )
 
         expect { service.execute! }.to raise_error(
-          described_class::UpdateFailed, 'Record invalid'
+          Ai::ActiveContext::ServiceErrors::UpdateFailed, 'Record invalid'
         )
 
         expect(collection.reload.next_indexing_embedding_model).to be_nil
@@ -366,7 +446,7 @@ RSpec.describe Ai::ActiveContext::EmbeddingModelActivationService, :aggregate_fa
 
       it 'raises InvalidError and does not update the embedding model' do
         expect { service.execute! }.to raise_error(
-          described_class::InvalidError,
+          Ai::ActiveContext::ServiceErrors::InvalidError,
           "test embeddings request failed: some error"
         ).and not_change { collection.reload.next_indexing_embedding_model }
       end
@@ -376,9 +456,10 @@ RSpec.describe Ai::ActiveContext::EmbeddingModelActivationService, :aggregate_fa
       subject(:service) do
         described_class.new(
           collection_class: Ai::ActiveContext::Collections::Code,
+          model_type: model_type,
           model_ref: model_ref,
           dimensions: dimensions,
-          model_type: model_type,
+          embeddings_request_batch_size: embeddings_request_batch_size,
           skip_embeddings_request_test: true
         )
       end
@@ -543,7 +624,7 @@ RSpec.describe Ai::ActiveContext::EmbeddingModelActivationService, :aggregate_fa
 
             it 'raises UpdateFailed and does not update the embedding model' do
               expect { service.execute! }.to raise_error(
-                described_class::UpdateFailed,
+                Ai::ActiveContext::ServiceErrors::UpdateFailed,
                 "Ai::ActiveContext::Collection - Validation failed: " \
                   "Metadata must be a valid json schema"
               ).and not_change { collection.reload.next_indexing_embedding_model }
@@ -557,7 +638,7 @@ RSpec.describe Ai::ActiveContext::EmbeddingModelActivationService, :aggregate_fa
       shared_examples 'fails chunk strategy update' do
         it 'does not update chunk strategy and raises an UpdateFailed' do
           expect { service.execute! }.to raise_error(
-            described_class::UpdateFailed, expected_error_message
+            Ai::ActiveContext::ServiceErrors::UpdateFailed, expected_error_message
           )
 
           collection.reload
@@ -572,9 +653,10 @@ RSpec.describe Ai::ActiveContext::EmbeddingModelActivationService, :aggregate_fa
       subject(:service) do
         described_class.new(
           collection_class: Ai::ActiveContext::Collections::Code,
+          model_type: model_type,
           model_ref: model_ref,
           dimensions: dimensions,
-          model_type: model_type,
+          embeddings_request_batch_size: embeddings_request_batch_size,
           chunk_strategy: chunk_strategy,
           chunk_strategy_size: chunk_strategy_size
         )

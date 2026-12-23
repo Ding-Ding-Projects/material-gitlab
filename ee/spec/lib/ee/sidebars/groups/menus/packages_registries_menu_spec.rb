@@ -59,6 +59,7 @@ RSpec.describe Sidebars::Groups::Menus::PackagesRegistriesMenu, feature_category
             serialized = nav_item.serialize_for_super_sidebar
 
             expect(serialized).to include(:description, :library_icon)
+            expect(serialized[:tier]).to eq(:premium)
           end
         end
 

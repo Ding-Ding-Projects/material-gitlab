@@ -112,7 +112,7 @@ module Geo
         redis.get(redis_key)
       end
 
-      Gitlab::Json.parse(raw_key) if raw_key
+      Gitlab::Json::SafeParser.parse(raw_key) if raw_key
     end
 
     def push_cursor(pk_value)

@@ -44,7 +44,7 @@ RSpec.describe 'Dashboard Groups page', :js, feature_category: :groups_and_proje
 
     it 'shows groups user is member of' do
       expect(page).to have_content(group.name)
-      expect(page).not_to have_content(another_group.name, exact: true)
+      expect(page).to have_no_content(another_group.name, exact: true)
     end
 
     it 'shows subgroups the user is member of' do
@@ -63,14 +63,14 @@ RSpec.describe 'Dashboard Groups page', :js, feature_category: :groups_and_proje
       end
 
       it 'only shows active subgroups' do
-        expect(page).not_to have_content(subgroup.name)
-        expect(page).not_to have_content(inactive_subgroup.name)
+        expect(page).to have_no_content(subgroup.name)
+        expect(page).to have_no_content(inactive_subgroup.name)
 
         click_group_caret(group)
 
         expect(page).to have_content(group.name)
         expect(page).to have_content(subgroup.name)
-        expect(page).not_to have_content(inactive_subgroup.name)
+        expect(page).to have_no_content(inactive_subgroup.name)
       end
     end
   end
@@ -87,7 +87,7 @@ RSpec.describe 'Dashboard Groups page', :js, feature_category: :groups_and_proje
 
     it 'shows inactive group' do
       expect(page).to have_content(inactive_group.name)
-      expect(page).not_to have_content(group.name)
+      expect(page).to have_no_content(group.name)
     end
 
     context 'when expanding group' do
@@ -99,7 +99,7 @@ RSpec.describe 'Dashboard Groups page', :js, feature_category: :groups_and_proje
       end
 
       it 'shows subgroups' do
-        expect(page).not_to have_content(subgroup.name)
+        expect(page).to have_no_content(subgroup.name)
 
         click_group_caret(inactive_group)
 
@@ -121,10 +121,10 @@ RSpec.describe 'Dashboard Groups page', :js, feature_category: :groups_and_proje
       search(nested_group.name)
       wait_for_requests
 
-      expect(page).not_to have_content(group.name)
+      expect(page).to have_no_content(group.name)
       expect(page).to have_content(nested_group.parent.name)
       expect(page).to have_content(nested_group.name)
-      expect(page).not_to have_content(another_group.name)
+      expect(page).to have_no_content(another_group.name)
     end
 
     it 'resets search when user cleans the input' do
@@ -132,14 +132,14 @@ RSpec.describe 'Dashboard Groups page', :js, feature_category: :groups_and_proje
       wait_for_requests
 
       expect(page).to have_content(group.name)
-      expect(page).not_to have_content(nested_group.parent.name)
+      expect(page).to have_no_content(nested_group.parent.name)
 
       find_by_testid('filtered-search-clear-button').click
       wait_for_requests
 
       expect(page).to have_content(group.name)
       expect(page).to have_content(nested_group.parent.name)
-      expect(page).not_to have_content(another_group.name)
+      expect(page).to have_no_content(another_group.name)
       within find_by_testid('nested-groups-projects-list') do
         expect(find_all('li').length).to eq 2
       end
@@ -158,7 +158,7 @@ RSpec.describe 'Dashboard Groups page', :js, feature_category: :groups_and_proje
     it 'shows subgroups inside of its parent group' do
       expect(has_testid?("groups-list-item-#{group.id}")).to be true
       click_group_caret(group)
-      expect(page).to have_selector(
+      expect(page).to have_css(
         "[data-testid=\"groups-list-item-#{group.id}\"] [data-testid=\"groups-list-item-#{subgroup.id}\"]"
       )
     end
@@ -167,14 +167,14 @@ RSpec.describe 'Dashboard Groups page', :js, feature_category: :groups_and_proje
       # expand
       click_group_caret(group)
 
-      expect(page).to have_selector(
+      expect(page).to have_css(
         "[data-testid=\"groups-list-item-#{group.id}\"] [data-testid=\"groups-list-item-#{subgroup.id}\"]"
       )
 
       # collapse
       click_group_caret(group)
 
-      expect(page).not_to have_selector(
+      expect(page).to have_no_css(
         "[data-testid=\"groups-list-item-#{group.id}\"] [data-testid=\"groups-list-item-#{subgroup.id}\"]"
       )
     end
@@ -196,7 +196,7 @@ RSpec.describe 'Dashboard Groups page', :js, feature_category: :groups_and_proje
         end
 
         click_group_caret(root_group)
-        expect(page).to have_selector("[data-testid=\"groups-list-item-#{accessible_subgroup.id}\"]")
+        expect(page).to have_css("[data-testid=\"groups-list-item-#{accessible_subgroup.id}\"]")
       end
     end
   end
@@ -219,7 +219,7 @@ RSpec.describe 'Dashboard Groups page', :js, feature_category: :groups_and_proje
         click_options_menu(group)
 
         within_testid("groups-list-item-#{group.id}") do
-          expect(page).not_to have_button('Delete')
+          expect(page).to have_no_button('Delete')
         end
       end
     end
@@ -261,13 +261,13 @@ RSpec.describe 'Dashboard Groups page', :js, feature_category: :groups_and_proje
 
       it 'cannot remove the group' do
         within_testid("groups-list-item-#{group.id}") do
-          expect(page).not_to have_button('Delete')
+          expect(page).to have_no_button('Delete')
         end
       end
 
       it 'cannot edit the group' do
         within_testid("groups-list-item-#{group.id}") do
-          expect(page).not_to have_link('Edit')
+          expect(page).to have_no_link('Edit')
         end
       end
 
@@ -293,13 +293,13 @@ RSpec.describe 'Dashboard Groups page', :js, feature_category: :groups_and_proje
     it 'loads results for next page' do
       visit dashboard_groups_path
 
-      expect(page).to have_selector('[data-testid="prevButton"]')
-      expect(page).to have_selector('[data-testid="nextButton"]')
+      expect(page).to have_css('[data-testid="prevButton"]')
+      expect(page).to have_css('[data-testid="nextButton"]')
 
       # Check first page
       expect(page).to have_content(group2.full_name)
       expect(has_testid?("groups-list-item-#{group2.id}")).to be true
-      expect(page).not_to have_content(group.full_name)
+      expect(page).to have_no_content(group.full_name)
       expect(has_testid?("groups-list-item-#{group.id}")).to be false
 
       # Go to next page
@@ -310,7 +310,7 @@ RSpec.describe 'Dashboard Groups page', :js, feature_category: :groups_and_proje
       # Check second page
       expect(page).to have_content(group.full_name)
       expect(has_testid?("groups-list-item-#{group.id}")).to be true
-      expect(page).not_to have_content(group2.full_name)
+      expect(page).to have_no_content(group2.full_name)
       expect(has_testid?("groups-list-item-#{group2.id}")).to be false
     end
   end
@@ -327,7 +327,7 @@ RSpec.describe 'Dashboard Groups page', :js, feature_category: :groups_and_proje
       wait_for_requests
 
       expect(page).to have_content(group.name)
-      expect(page).not_to have_content(another_group.name)
+      expect(page).to have_no_content(another_group.name)
     end
   end
 

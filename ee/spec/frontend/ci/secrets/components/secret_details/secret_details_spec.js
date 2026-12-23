@@ -1,4 +1,3 @@
-import { GlLabel } from '@gitlab/ui';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import SecretDetails from 'ee/ci/secrets/components/secret_details/secret_details.vue';
 import { ENTITY_GROUP, ENTITY_PROJECT } from 'ee/ci/secrets/constants';
@@ -9,10 +8,13 @@ describe('SecretDetails component', () => {
 
   const findBranches = () => wrapper.findByTestId('secret-details-branches');
   const findDescription = () => wrapper.findByTestId('secret-details-description');
-  const findProtectedBranches = () => wrapper.findByTestId('secret-details-protected-branches');
+  const findName = () => wrapper.findByTestId('secret-details-name');
+  const findCopyNameButton = () => wrapper.findComponentByTestId('secret-details-copy-name');
+  const findCopyEnvironmentButton = () =>
+    wrapper.findComponentByTestId('secret-details-copy-environment');
   const findRotationReminder = () => wrapper.findByTestId('secret-details-rotation-reminder');
   const findHealthStatus = () => wrapper.findComponentByTestId('secret-details-health-status');
-  const findEnvironments = () => wrapper.findComponent(GlLabel);
+  const findEnvironments = () => wrapper.findByTestId('secret-details-environments');
 
   const createComponent = ({ customSecret, context = ENTITY_PROJECT } = {}) => {
     const secretData = context === ENTITY_PROJECT ? mockProjectSecret() : mockGroupSecret();
@@ -27,39 +29,52 @@ describe('SecretDetails component', () => {
   };
 
   describe.each`
-    context           | description                   | renderBranchFields | renderProtectedBranches | customSecret
-    ${ENTITY_PROJECT} | ${'This is a project secret'} | ${true}            | ${false}                | ${{}}
-    ${ENTITY_GROUP}   | ${'This is a group secret'}   | ${false}           | ${true}                 | ${{ protected: true }}
+    context           | name                | description                   | branches                     | customSecret
+    ${ENTITY_PROJECT} | ${'PROJECT_SECRET'} | ${'This is a project secret'} | ${'main'}                    | ${{}}
+    ${ENTITY_GROUP}   | ${'GROUP_SECRET'}   | ${'This is a group secret'}   | ${'Protected branches only'} | ${{ protected: true }}
   `(
     'secret details template for $context context',
-    ({ context, description, renderBranchFields, renderProtectedBranches, customSecret }) => {
+    ({ context, name, description, branches, customSecret }) => {
       beforeEach(() => {
         createComponent({ context, customSecret });
       });
 
-      it('correctly renders branches field', () => {
-        expect(findBranches().exists()).toBe(renderBranchFields);
-      });
-
-      it('correctly renders protected branches field', () => {
-        expect(findProtectedBranches().exists()).toBe(renderProtectedBranches);
-      });
-
       it('renders and formats secret information', () => {
+        expect(findName().text()).toBe(name);
         expect(findDescription().text()).toBe(description);
-        expect(findEnvironments().props('title')).toBe('env::staging');
+        expect(findEnvironments().text()).toBe('staging');
+        expect(findBranches().text()).toBe(branches);
       });
 
-      it('renders environment label correctly', () => {
-        createComponent({ context, customSecret: { environment: 'staging' } });
-
-        expect(findEnvironments().props('title')).toBe('env::staging');
+      it('renders copy buttons for the name and the environment', () => {
+        expect(findCopyNameButton().props()).toMatchObject({
+          text: name,
+          title: 'Copy secret name',
+        });
+        expect(findCopyEnvironmentButton().props()).toMatchObject({
+          text: 'staging',
+          title: 'Copy environment',
+        });
       });
 
       it('renders "*" environment as "All (default)"', () => {
         createComponent({ context, customSecret: { environment: '*' } });
 
-        expect(findEnvironments().props('title')).toBe('env::All (default)');
+        expect(findEnvironments().text()).toBe('All (default)');
+      });
+
+      describe('when environment is null', () => {
+        beforeEach(() => {
+          createComponent({ context, customSecret: { environment: null } });
+        });
+
+        it('renders "None"', () => {
+          expect(findEnvironments().text()).toBe('None');
+        });
+
+        it('does not render the environment copy button', () => {
+          expect(findCopyEnvironmentButton().exists()).toBe(false);
+        });
       });
 
       describe('with rotation info', () => {
@@ -77,7 +92,7 @@ describe('SecretDetails component', () => {
         });
 
         it('renders rotation reminder information', () => {
-          expect(findRotationReminder().text()).toBe('Oct 8, 2025 (Every 7 days)');
+          expect(findRotationReminder().text()).toBe('Oct 8, 2025 (Repeats every 7 days)');
         });
       });
 
@@ -93,10 +108,7 @@ describe('SecretDetails component', () => {
 
         it("renders 'None' for optional fields that don't have values", () => {
           expect(findDescription().text()).toBe('None');
-
-          if (context === ENTITY_PROJECT) {
-            expect(findRotationReminder().text()).toBe('None');
-          }
+          expect(findRotationReminder().text()).toBe('None');
         });
       });
 
@@ -105,7 +117,7 @@ describe('SecretDetails component', () => {
           status                  | text                 | variant      | tooltip
           ${'COMPLETED'}          | ${'Healthy'}         | ${'success'} | ${'Secret created or updated successfully.'}
           ${'CREATE_STALE'}       | ${'Needs attention'} | ${'danger'}  | ${'Secret creation failed. Delete the secret and try again.'}
-          ${'UPDATE_STALE'}       | ${'Needs attention'} | ${'danger'}  | ${'Secret update failed. Retry the update or delete the secret.'}
+          ${'UPDATE_STALE'}       | ${'Needs attention'} | ${'danger'}  | ${'Secret update failed. Delete the secret and try again.'}
           ${'CREATE_IN_PROGRESS'} | ${'Creating'}        | ${'neutral'} | ${'Secret is being created.'}
           ${'UPDATE_IN_PROGRESS'} | ${'Updating'}        | ${'neutral'} | ${'Secret is being updated.'}
         `('renders $status status', ({ status, text, tooltip, variant }) => {
@@ -119,38 +131,19 @@ describe('SecretDetails component', () => {
     },
   );
 
-  describe('branches field in project context', () => {
+  describe('branches field', () => {
     it.each`
-      branchValue | expectedLabel
-      ${'*'}      | ${'All (default)'}
-      ${'main'}   | ${'main'}
+      context           | customSecret            | expectedText
+      ${ENTITY_PROJECT} | ${{ branch: '*' }}      | ${'All (default)'}
+      ${ENTITY_PROJECT} | ${{ branch: 'main' }}   | ${'main'}
+      ${ENTITY_GROUP}   | ${{ protected: true }}  | ${'Protected branches only'}
+      ${ENTITY_GROUP}   | ${{ protected: false }} | ${'All (default)'}
     `(
-      'renders "$expectedLabel" label when branch is $branchValue',
-      ({ branchValue, expectedLabel }) => {
-        createComponent({
-          context: ENTITY_PROJECT,
-          customSecret: { branch: branchValue },
-        });
+      'renders "$expectedText" for $customSecret in $context context',
+      ({ context, customSecret, expectedText }) => {
+        createComponent({ context, customSecret });
 
-        expect(findBranches().text()).toBe(expectedLabel);
-      },
-    );
-  });
-
-  describe('protected branches field in group context', () => {
-    it.each`
-      protectedValue | expectedLabel
-      ${true}        | ${'True'}
-      ${false}       | ${'False'}
-    `(
-      'renders "$expectedLabel" label when protected is $protectedValue',
-      ({ protectedValue, expectedLabel }) => {
-        createComponent({
-          context: ENTITY_GROUP,
-          customSecret: { protected: protectedValue },
-        });
-
-        expect(findProtectedBranches().text()).toBe(expectedLabel);
+        expect(findBranches().text()).toBe(expectedText);
       },
     );
   });

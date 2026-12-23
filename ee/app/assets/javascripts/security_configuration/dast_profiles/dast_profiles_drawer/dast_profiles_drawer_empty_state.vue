@@ -28,11 +28,11 @@ export default {
     "
   >
     <template #title>
-      <h5 data-testid="empty-state-header">
+      <h3 class="gl-heading-scale-300 gl-mt-3" data-testid="empty-state-header">
         {{
           sprintf(s__('OnDemandScans|No %{profileType} profiles found for DAST'), { profileType })
         }}
-      </h5>
+      </h3>
     </template>
     <template #actions>
       <gl-button

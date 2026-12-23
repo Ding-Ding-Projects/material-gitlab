@@ -15,28 +15,30 @@ module Gitlab
         private
 
         def update_state_metadata(transition, error: nil)
-          state_metadata.merge!(
-            last_updated_at: Time.current.as_json,
-            last_error: error,
-            last_changed_by_user_id: transition_user(transition)&.id
-          )
+          stateful_detail.last_error = error
+          stateful_detail.last_changed_by_user_id = transition_user(transition)&.id
+          write_state_metadata_timestamp(:last_updated_at)
         end
 
         def set_deletion_schedule_data(transition)
           self.deletion_scheduled_at = Time.current
-          state_metadata.merge!(
-            deletion_scheduled_by_user_id: transition_user(transition).id
-          )
+          stateful_detail.deletion_scheduled_by_user_id = transition_user(transition).id
         end
 
         def clear_deletion_schedule_data(_transition)
           self.deletion_scheduled_at = nil
-          state_metadata.except!('deletion_scheduled_by_user_id')
+          remove_state_metadata_keys('deletion_scheduled_by_user_id')
         end
 
-        def set_deletion_error_data(transition)
-          error = transition_args(transition)[:deletion_error]
-          self.deletion_error = error if error.present?
+        # @note The typed :datetime setter writes "%F %R:%S.%L", which fails the schema's ISO8601
+        #   `date-time` format. Assign through the jsonb setter to store ISO8601 and mark it dirty.
+        def write_state_metadata_timestamp(key)
+          stateful_detail.state_metadata = stateful_detail.state_metadata.merge(key.to_s => Time.current.as_json)
+        end
+
+        # @note Assign through the jsonb setter so the typed accessors are reset along with the hash.
+        def remove_state_metadata_keys(*keys)
+          stateful_detail.state_metadata = stateful_detail.state_metadata.except(*keys)
         end
 
         def update_state_metadata_on_failure(transition)

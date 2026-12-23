@@ -17,12 +17,7 @@ describe('Alert Details Sidebar', () => {
   let wrapper;
   let mock;
 
-  function createComponent({
-    mountMethod = shallowMount,
-    stubs = {},
-    alert = {},
-    provide = {},
-  } = {}) {
+  function createComponent({ mountMethod = shallowMount, stubs = {}, alert = {} } = {}) {
     wrapper = mountMethod(AlertSidebar, {
       data() {
         return {
@@ -35,7 +30,6 @@ describe('Alert Details Sidebar', () => {
       provide: {
         projectPath: 'projectPath',
         projectId: '1',
-        ...provide,
       },
       stubs,
       apolloProvider: createMockApollo(),

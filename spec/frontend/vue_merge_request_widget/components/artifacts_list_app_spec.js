@@ -4,9 +4,9 @@ import MockAdapter from 'axios-mock-adapter';
 import Vue, { nextTick } from 'vue';
 import { PiniaVuePlugin } from 'pinia';
 import { createTestingPinia } from '@pinia/testing';
+import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import { TEST_HOST as FAKE_ENDPOINT } from 'helpers/test_constants';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import ArtifactsListApp from '~/vue_merge_request_widget/components/artifacts_list_app.vue';
 import { useArtifactsList } from '~/vue_merge_request_widget/stores/artifacts_list';
 import { artifacts } from '../mock_data';
@@ -40,7 +40,7 @@ describe('Merge Requests Artifacts list app', () => {
       propsData: {
         endpoint: FAKE_ENDPOINT,
       },
-      pinia,
+      global: { plugins: [pinia] },
     });
   };
 
@@ -67,7 +67,7 @@ describe('Merge Requests Artifacts list app', () => {
     it('renders disabled buttons', () => {
       const buttons = findButtons();
       expect(buttons.at(0).attributes('aria-disabled')).toBe('true');
-      expect(buttons.at(1).attributes('disabled')).toBeDefined();
+      expect(buttons.at(1).attributes('aria-disabled')).toBe('true');
     });
   });
 
@@ -86,8 +86,8 @@ describe('Merge Requests Artifacts list app', () => {
 
     it('renders both buttons enabled', () => {
       const buttons = findButtons();
-      expect(buttons.at(0).attributes('disabled')).toBe(undefined);
-      expect(buttons.at(1).attributes('disabled')).toBe(undefined);
+      expect(buttons.at(0).attributes('aria-disabled')).toBeUndefined();
+      expect(buttons.at(1).attributes('aria-disabled')).toBeUndefined();
     });
 
     describe('on click', () => {

@@ -22,7 +22,7 @@ RSpec.describe 'Profile > Account', feature_category: :user_profile do
       end
 
       it 'does not display a delete button' do
-        expect(page).not_to have_button 'Delete account'
+        expect(page).to have_no_button 'Delete account'
       end
     end
   end

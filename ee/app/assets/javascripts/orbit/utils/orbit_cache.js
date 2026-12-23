@@ -11,7 +11,7 @@ function storageKey(key) {
   return `${STORAGE_PREFIX}${key}`;
 }
 
-export function readCache(key) {
+export function readCache(key, version = null) {
   try {
     const raw = localStorage.getItem(storageKey(key));
     if (!raw) return null;
@@ -20,6 +20,7 @@ export function readCache(key) {
       localStorage.removeItem(storageKey(key));
       return null;
     }
+    if (entry.version !== version) return null;
     return entry.value;
   } catch (error) {
     Sentry.captureException(error);
@@ -27,19 +28,19 @@ export function readCache(key) {
   }
 }
 
-export function writeCache(key, value, ttlMs = FIVE_MINUTES_MS) {
+export function writeCache(key, value, { ttlMs = FIVE_MINUTES_MS, version = null } = {}) {
   try {
-    const entry = { expiresAt: Date.now() + ttlMs, value };
+    const entry = { expiresAt: Date.now() + ttlMs, version, value };
     localStorage.setItem(storageKey(key), JSON.stringify(entry));
   } catch (error) {
     Sentry.captureException(error);
   }
 }
 
-export async function withCache(key, ttlMs, loader) {
-  const cached = readCache(key);
+export async function withCache(key, loader, { ttlMs = FIVE_MINUTES_MS, version = null } = {}) {
+  const cached = readCache(key, version);
   if (cached !== null) return cached;
   const value = await loader();
-  writeCache(key, value, ttlMs);
+  writeCache(key, value, { ttlMs, version });
   return value;
 }

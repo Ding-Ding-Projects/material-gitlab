@@ -32,6 +32,19 @@ module Geo
       model_record.repository
     end
 
+    # Project wikis and design repositories are only deleted together with their
+    # project, so this also covers them: their registries can't derive the project ID.
+    override :derived_disk_paths
+    def derived_disk_paths
+      project_path = hashed_disk_path(::Storage::Hashed::REPOSITORY_PATH_PREFIX)
+
+      [
+        project_path,
+        "#{project_path}#{::Gitlab::GlRepository::WIKI.path_suffix}",
+        "#{project_path}#{::Gitlab::GlRepository::DESIGN.path_suffix}"
+      ]
+    end
+
     def org_migration_storage_ready?
       if self.class.geo_project_repository_replication_v2_enabled?
         model_record.shard_id.present?

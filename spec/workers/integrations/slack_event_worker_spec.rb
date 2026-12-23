@@ -2,13 +2,12 @@
 
 require 'spec_helper'
 
-RSpec.describe Integrations::SlackEventWorker, :clean_gitlab_redis_shared_state,
-  feature_category: :integrations do
+RSpec.describe Integrations::SlackEventWorker, :clean_gitlab_redis_shared_state, feature_category: :external_agents do
   describe '.event?' do
     subject { described_class.event?(event) }
 
     context 'when event is known' do
-      where(:event) { %w[app_home_opened app_mention] }
+      where(:event) { %w[app_home_opened app_mention message] }
 
       with_them do
         it { is_expected.to be(true) }
@@ -122,6 +121,13 @@ RSpec.describe Integrations::SlackEventWorker, :clean_gitlab_redis_shared_state,
       it_behaves_like 'handles slack event'
     end
 
+    context 'when event is message' do
+      let(:event) { 'message' }
+      let(:service_class) { ::Integrations::SlackEvents::AgentDmService }
+
+      it_behaves_like 'handles slack event'
+    end
+
     context 'when event is not known' do
       let(:event) { 'foo' }
 
@@ -138,6 +144,87 @@ RSpec.describe Integrations::SlackEventWorker, :clean_gitlab_redis_shared_state,
       end
 
       it_behaves_like 'logs extra metadata on done'
+    end
+  end
+
+  describe '.sidekiq_retry_in' do
+    using RSpec::Parameterized::TableSyntax
+
+    subject(:retry_in) { described_class.sidekiq_retry_in_block.call(count, exception_class.new, {}) }
+
+    where(:count, :exception_class, :expected) do
+      0 | Integrations::SlackVoiceClips::TranscriptPendingError | 5
+      1 | Integrations::SlackVoiceClips::TranscriptPendingError | 10
+      2 | Integrations::SlackVoiceClips::TranscriptPendingError | 15
+      3 | Integrations::SlackVoiceClips::TranscriptPendingError | 30
+      4 | Integrations::SlackVoiceClips::TranscriptPendingError | :kill
+      0 | StandardError                                         | nil
+    end
+
+    with_them do
+      it { is_expected.to eq(expected) }
+    end
+  end
+
+  describe '.sidekiq_retries_exhausted' do
+    let(:service_class) { Integrations::SlackEvents::AppMentionedService }
+    let(:params) do
+      { 'team_id' => 'T0123A456BC', 'event' => { 'user' => 'U0123ABCDEF' }, 'event_id' => 'Ev03SA75UJKB' }
+    end
+
+    let(:job_args) { { 'slack_event' => 'app_mention', 'params' => params } }
+    let(:job) { { 'args' => [job_args], 'correlation_id' => 'mention-correlation-id' } }
+
+    subject(:exhaust) { described_class.sidekiq_retries_exhausted_block.call(job, exception) }
+
+    context 'when Slack was still transcribing a voice clip' do
+      let(:exception) { Integrations::SlackVoiceClips::TranscriptPendingError.new }
+
+      it 'enqueues a last run that does not wait, and keeps the job out of the dead set', :aggregate_failures do
+        expect(service_class).not_to receive(:new)
+        expect(described_class).to receive(:perform_async)
+          .with(job_args.merge(described_class::TRANSCRIPT_WAIT_OVER => true)) do
+          expect(Labkit::Correlation::CorrelationId.current_id).to eq('mention-correlation-id')
+        end
+
+        expect(exhaust).to eq(:discard)
+      end
+
+      it 'tracks an error instead of raising it' do
+        error = StandardError.new('Redis is down')
+        allow(described_class).to receive(:perform_async).and_raise(error)
+
+        expect(Gitlab::ErrorTracking).to receive(:track_exception).with(error, slack_event_id: 'Ev03SA75UJKB')
+        expect(exhaust).not_to eq(:discard)
+      end
+    end
+
+    context 'when another error used up the retries' do
+      let(:exception) { StandardError.new }
+
+      it 'does not run the event again' do
+        expect(described_class).not_to receive(:perform_async)
+
+        exhaust
+      end
+    end
+  end
+
+  describe '#perform for the last run of a voice clip' do
+    let(:params) do
+      { 'team_id' => 'T0123A456BC', 'event' => { 'user' => 'U0123ABCDEF' }, 'event_id' => 'Ev03SA75UJKB' }
+    end
+
+    let(:args) do
+      { 'slack_event' => 'app_mention', 'params' => params, described_class::TRANSCRIPT_WAIT_OVER => true }
+    end
+
+    it 'runs the event without waiting for the transcript' do
+      expect_next_instance_of(Integrations::SlackEvents::AppMentionedService, params, wait_for_transcript: false) do |s|
+        expect(s).to receive(:execute).and_return(ServiceResponse.success)
+      end
+
+      described_class.new.perform(args)
     end
   end
 end

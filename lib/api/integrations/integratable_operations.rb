@@ -49,9 +49,16 @@ module API
         end
 
         route_setting :authorization, permissions: :read_integration,
+          boundary: -> { parent_resource },
           boundaries: [{ boundary_type: :project }, { boundary_type: :group }]
-        get(configuration[:path]) do
+        get(configuration[:path]) do # rubocop:disable API/ListEndpointPagination -- one per integration type, a fixed list from code
           integrations = parent_resource.integrations.active
+
+          if parent_resource.is_a?(Group)
+            integrations = integrations.select do |integration|
+              integration.class.available_for_group?(parent_resource)
+            end
+          end
 
           present integrations, with: Entities::IntegrationBasic
         end
@@ -59,7 +66,7 @@ module API
         INTEGRATIONS.each do |slug, settings|
           desc "Create or update the #{slug.titleize} integration" do
             detail "Creates or updates the #{slug.titleize} integration."
-            success Entities::IntegrationBasic
+            success Entities::Integration
             failure [
               { code: 400, message: 'Bad request' },
               { code: 401, message: 'Unauthorized' },
@@ -71,19 +78,32 @@ module API
           params do
             settings.each do |setting|
               if setting[:required]
+                # rubocop:disable API/ParameterType -- `setting[:type]` is a dynamic value, cop does not recognise this pattern
                 requires setting[:name], type: setting[:type], desc: setting[:desc]
+                # rubocop:enable API/ParameterType
               else
+                # rubocop:disable API/ParameterType -- `setting[:type]` is a dynamic value, cop does not recognise this pattern
                 optional setting[:name], type: setting[:type], desc: setting[:desc]
+                # rubocop:enable API/ParameterType
               end
             end
+
+            if ::API::Helpers::IntegrationsHelpers.chat_integration_slugs.include?(slug)
+              # PHP clients send an empty object read from the API back as `[]`.
+              # A custom coercer also receives nil, so keep accepting null.
+              optional :filter, type: Hash, coerce_with: ->(value) { value.nil? || value == [] ? {} : value },
+                desc: 'Event filter rules, keyed by event scope'
+            end
           end
+          tier = ::API::Helpers::IntegrationsHelpers.integration_tier(slug)
+          route_setting :tier, tier if tier
           route_setting :authorization, permissions: :update_integration,
+            boundary: -> { parent_resource },
             boundaries: [{ boundary_type: :project }, { boundary_type: :group }]
           put("#{configuration[:path]}/#{slug}") do
             integration = find_or_initialize_integration(slug)
 
             params = declared_params(include_missing: false).merge(active: true)
-
             render_api_error!('400 Integration not available', 400) if integration.nil?
 
             manual_or_special = integration.manual_activation?
@@ -121,11 +141,14 @@ module API
         end
         params do
           requires :slug, type: String, values: INTEGRATIONS.keys,
-            desc: 'The name of the integration'
+            desc: 'Name of the integration.'
         end
         route_setting :authorization, permissions: :delete_integration,
+          boundary: -> { parent_resource },
           boundaries: [{ boundary_type: :project }, { boundary_type: :group }]
         delete("#{configuration[:path]}/:slug") do
+          authorize! :delete_integration, parent_resource
+
           integration = find_or_initialize_integration(params[:slug])
 
           not_found!('Integration') unless integration&.persisted?
@@ -151,6 +174,8 @@ module API
             end.merge(active: false)
 
             render_api_error!('400 Bad Request', 400) unless integration.update(attrs)
+
+            ::API::Helpers::IntegrationsHelpers.after_disable(integration, current_user)
           end
         end
 
@@ -166,9 +191,10 @@ module API
         end
         params do
           requires :slug, type: String, values: INTEGRATIONS.keys,
-            desc: 'The name of the integration'
+            desc: 'Name of the integration.'
         end
         route_setting :authorization, permissions: :read_integration,
+          boundary: -> { parent_resource },
           boundaries: [{ boundary_type: :project }, { boundary_type: :group }]
         get("#{configuration[:path]}/:slug") do
           integration = find_or_initialize_integration(params[:slug])

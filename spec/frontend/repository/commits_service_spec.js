@@ -1,7 +1,12 @@
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import axios from '~/lib/utils/axios_utils';
-import { loadCommits, isRequested, resetRequestedCommits } from '~/repository/commits_service';
-import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '~/lib/utils/http_status';
+import {
+  loadCommits,
+  reloadCommits,
+  isRequested,
+  resetRequestedCommits,
+} from '~/repository/commits_service';
 import { createAlert } from '~/alert';
 import { I18N_COMMIT_DATA_FETCH_ERROR } from '~/repository/constants';
 import { refWithSpecialCharMock } from './mock_data';
@@ -84,13 +89,42 @@ describe('commits service', () => {
     expect(isRequested(300)).toBe(false);
   });
 
-  it('calls `createAlert` when the request fails', async () => {
-    const invalidPath = '/#@ some/path';
-    const invalidUrl = `${url}${invalidPath}`;
-    mock.onGet(invalidUrl).replyOnce(HTTP_STATUS_INTERNAL_SERVER_ERROR, [], {});
+  describe('reloadCommits', () => {
+    it('refetches every batch that was already loaded', async () => {
+      await Promise.all([requestCommits(0), requestCommits(25)]);
+      expect(axios.get.mock.calls).toHaveLength(2);
 
-    await requestCommits(1, 'my-project', invalidPath);
+      await reloadCommits('my-project', '', 'main', 'heads');
 
-    expect(createAlert).toHaveBeenCalledWith({ message: I18N_COMMIT_DATA_FETCH_ERROR });
+      expect(axios.get.mock.calls).toHaveLength(4);
+      expect(axios.get).toHaveBeenLastCalledWith(url, {
+        params: { format: 'json', offset: 25, ref_type: 'heads' },
+      });
+      expect(isRequested(25)).toBe(true);
+    });
+
+    describe('when no batches were loaded', () => {
+      beforeEach(async () => {
+        await reloadCommits('my-project', '', 'main', 'heads');
+      });
+
+      it('does not fetch', () => {
+        expect(axios.get).not.toHaveBeenCalled();
+      });
+    });
+  });
+
+  describe('when the request fails', () => {
+    beforeEach(async () => {
+      const invalidPath = '/#@ some/path';
+      const invalidUrl = `${url}${invalidPath}`;
+      mock.onGet(invalidUrl).replyOnce(HTTP_STATUS_INTERNAL_SERVER_ERROR, [], {});
+
+      await requestCommits(1, 'my-project', invalidPath);
+    });
+
+    it('calls `createAlert`', () => {
+      expect(createAlert).toHaveBeenCalledWith({ message: I18N_COMMIT_DATA_FETCH_ERROR });
+    });
   });
 });

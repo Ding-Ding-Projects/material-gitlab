@@ -65,7 +65,7 @@ module RemoteDevelopment
     # @param [User] user
     # @return [Boolean]
     def self.user_can_read_namespace_agent_mappings?(namespace:, user:)
-      user.can?(:read_namespace_cluster_agent_mapping, namespace)
+      Ability.allowed?(user, :read_namespace_cluster_agent_mapping, namespace)
     end
   end
 end

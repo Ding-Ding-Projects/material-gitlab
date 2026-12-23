@@ -25,7 +25,7 @@ RSpec.describe 'shared/_label.html.haml', feature_category: :team_planning do
     let(:label) { build_stubbed(:label, :archived, project: project) }
 
     it 'does not allow toggling priority' do
-      expect(rendered).not_to have_css('.js-toggle-priority')
+      expect(rendered).to have_no_css('.js-toggle-priority')
     end
 
     it 'includes the archived flag in the label data' do

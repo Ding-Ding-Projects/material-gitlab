@@ -41,11 +41,6 @@ module Geo
       autosave: false,
       inverse_of: :<%= file_name %>,
       class_name: 'Geo::<%= state_class_name %>'
-
-    scope :with_verification_state, ->(state) {
-      joins(:<%= file_name %>_state)
-        .where(<%= state_table_name %>: { verification_state: verification_state_value(state) })
-    }
 <% if sharding_keys.any? -%>
 
     <%= scope_definition %>

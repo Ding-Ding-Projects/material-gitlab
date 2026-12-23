@@ -17,23 +17,23 @@ RSpec.describe 'Projects settings', feature_category: :groups_and_projects do
   it 'can toggle sections by clicking the title or button', :js do
     visit edit_project_path(project)
 
-    expect_toggle_state(:expanded)
+    expect_expanded
 
     button.click
 
-    expect_toggle_state(:collapsed)
+    expect_collapsed
 
     button.click
 
-    expect_toggle_state(:expanded)
+    expect_expanded
 
     title.click
 
-    expect_toggle_state(:collapsed)
+    expect_collapsed
 
     title.click
 
-    expect_toggle_state(:expanded)
+    expect_expanded
   end
 
   context 'forking enabled', :js do
@@ -86,11 +86,37 @@ RSpec.describe 'Projects settings', feature_category: :groups_and_projects do
     end
   end
 
-  def expect_toggle_state(state)
-    is_collapsed = state == :collapsed
+  describe 'prompt user about registration features', :js do
+    context 'when service ping is enabled' do
+      before do
+        stub_application_setting(usage_ping_enabled: true)
+        visit edit_project_path(project)
+        # Wait for the Vue form to render before asserting the prompt is
+        # absent, so the negative assertions cannot pass vacuously.
+        find_field('project_name_edit')
+      end
 
-    expect(panel).to have_css(is_collapsed ? '.settings-toggle[aria-label^="Expand"]' : '.settings-toggle[aria-label^="Collapse"]')
+      it_behaves_like 'does not render registration features prompt', :project_disabled_repository_size_limit
+    end
 
-    expect(panel[:class]).send(is_collapsed ? 'not_to' : 'to', include('expanded'))
+    context 'with no license and service ping disabled', :without_license do
+      before do
+        stub_application_setting(usage_ping_enabled: false)
+        visit edit_project_path(project)
+        find_field('project_name_edit')
+      end
+
+      it_behaves_like 'renders registration features prompt', :project_disabled_repository_size_limit
+    end
+  end
+
+  def expect_collapsed
+    expect(panel).to have_css('.settings-toggle[aria-label^="Expand"]')
+    expect(panel[:class]).not_to include('expanded')
+  end
+
+  def expect_expanded
+    expect(panel).to have_css('.settings-toggle[aria-label^="Collapse"]')
+    expect(panel[:class]).to include('expanded')
   end
 end

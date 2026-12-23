@@ -252,11 +252,34 @@ RSpec.describe 'Query.ciRunnerUsageByProject', :click_house, feature_category: :
     end
   end
 
+  shared_examples 'a ciRunnerUsageByProject query with a granular token' do
+    let(:user) { current_user }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+    let(:query_node) { 'project { id } ciDuration' }
+
+    before do
+      insert_ci_builds_to_click_house([stubbed_build(starting_date, 10.minutes, runner: default_runner)])
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :read_runner_usage
+
+    it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_runner_usage do
+      let(:parent_data_path) { [:runner_usage_by_project, 0, :ci_duration] }
+      let(:field_data_path) { [:runner_usage_by_project, 0, :project] }
+    end
+  end
+
   context 'when fullPath is not specified' do
     let(:full_path) { nil }
     let(:default_runner) { instance_runner }
 
     it_behaves_like 'a working ciRunnerUsageByProject query'
+
+    context 'with admin mode enabled', :enable_admin_mode do
+      it_behaves_like 'a ciRunnerUsageByProject query with a granular token' do
+        let(:boundary_object) { :instance }
+      end
+    end
 
     include_examples 'returns top N projects', 5
 
@@ -292,6 +315,10 @@ RSpec.describe 'Query.ciRunnerUsageByProject', :click_house, feature_category: :
       let(:default_runner) { group1_runner }
 
       it_behaves_like 'a working ciRunnerUsageByProject query'
+
+      it_behaves_like 'a ciRunnerUsageByProject query with a granular token' do
+        let(:boundary_object) { group1 }
+      end
 
       include_examples 'returns top N projects', 5
 
@@ -364,6 +391,10 @@ RSpec.describe 'Query.ciRunnerUsageByProject', :click_house, feature_category: :
       let(:default_runner) { instance_runner }
 
       it_behaves_like 'a working ciRunnerUsageByProject query'
+
+      it_behaves_like 'a ciRunnerUsageByProject query with a granular token' do
+        let(:boundary_object) { project }
+      end
 
       context 'when multiple projects exist' do
         let_it_be(:project2) { projects.second }

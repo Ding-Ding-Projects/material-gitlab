@@ -6,6 +6,7 @@ module Types
       graphql_name 'PackageDependencyLink'
       description 'Represents a package dependency link'
       authorize :read_package
+      authorize_granular_token parent_authorizes: :read_package
 
       field :dependency, Types::Packages::PackageDependencyType, null: true, description: 'Dependency.'
       field :dependency_type, Types::Packages::PackageDependencyTypeEnum, null: false, description: 'Dependency type.'
@@ -18,19 +19,8 @@ module Types
       #
       # `Types::Packages::DependencyLinkMetadata.resolve_type(metadata, ctx)` must never raise.
       def metadata
-        model_class = case object.package.package_type
-                      when 'nuget'
-                        ::Packages::Nuget::DependencyLinkMetadatum
-                      end
-
-        return unless model_class
-
-        # rubocop: disable CodeReuse/ActiveRecord
-        BatchLoader::GraphQL.for(object.id).batch do |ids, loader|
-          results = model_class.where(dependency_link_id: ids)
-          results.each { |record| loader.call(record.dependency_link_id, record) }
-        end
-        # rubocop: enable CodeReuse/ActiveRecord
+        # Parents must preload `nuget_metadatum` to avoid N+1 queries, as `PackageDetailsType#dependency_links` does.
+        object.nuget_metadatum if object.package.nuget?
       end
 
       def dependency

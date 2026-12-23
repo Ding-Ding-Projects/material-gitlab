@@ -26,7 +26,7 @@ describe('DiscussionCounter component', () => {
 
   const createComponent = (propsData, { store } = {}) => {
     wrapper = mount(DiscussionCounter, {
-      pinia,
+      global: { plugins: [pinia] },
       propsData: {
         canResolveDiscussion: true,
         ...propsData,
@@ -125,13 +125,17 @@ describe('DiscussionCounter component', () => {
       });
     });
 
-    it('does not show resolve all with new issue link when user has no permission', async () => {
-      addNote({ resolvable: true });
-      createComponent({ blocksMerge: true, canResolveDiscussion: false });
+    describe('when user has no permission', () => {
+      beforeEach(() => {
+        addNote({ resolvable: true });
+        createComponent({ blocksMerge: true, canResolveDiscussion: false });
+      });
 
-      await wrapper.findComponent(GlDisclosureDropdown).trigger('click');
+      it('does not show resolve all with new issue link', async () => {
+        await wrapper.findComponent(GlDisclosureDropdown).trigger('click');
 
-      expect(wrapper.find('[data-testid="resolve-all-with-issue-link"]').exists()).toBe(false);
+        expect(wrapper.find('[data-testid="resolve-all-with-issue-link"]').exists()).toBe(false);
+      });
     });
   });
 
@@ -143,29 +147,39 @@ describe('DiscussionCounter component', () => {
       useNotes().updateResolvableDiscussionsCounts();
     };
 
-    it('renders icon and count with tooltip when threads are unresolved', () => {
-      addNote({ resolvable: true, resolved: false });
-      useNotes().unresolvedDiscussionsCount = 2;
-      createComponent({ blocksMerge: true, compact: true });
+    describe('when threads are unresolved', () => {
+      let compactEl;
 
-      const compactEl = wrapper.find('[data-testid="discussions-counter-compact"]');
+      beforeEach(() => {
+        addNote({ resolvable: true, resolved: false });
+        useNotes().unresolvedDiscussionsCount = 2;
+        createComponent({ blocksMerge: true, compact: true });
+        compactEl = wrapper.find('[data-testid="discussions-counter-compact"]');
+      });
 
-      expect(compactEl.exists()).toBe(true);
-      expect(compactEl.findComponent(GlIcon).props('name')).toBe('comments');
-      expect(compactEl.text()).toContain('2');
-      expect(wrapper.find('[data-testid="discussions-counter-text"]').exists()).toBe(true);
+      it('renders icon and count with tooltip', () => {
+        expect(compactEl.exists()).toBe(true);
+        expect(compactEl.findComponent(GlIcon).props('name')).toBe('comments');
+        expect(compactEl.text()).toContain('2');
+        expect(wrapper.find('[data-testid="discussions-counter-text"]').exists()).toBe(true);
+      });
     });
 
-    it('renders success icon without count when all threads are resolved', () => {
-      addNote({ resolvable: true, resolved: true });
-      useNotes().unresolvedDiscussionsCount = 0;
-      createComponent({ blocksMerge: true, compact: true });
+    describe('when all threads are resolved', () => {
+      let compactEl;
 
-      const compactEl = wrapper.find('[data-testid="discussions-counter-compact"]');
+      beforeEach(() => {
+        addNote({ resolvable: true, resolved: true });
+        useNotes().unresolvedDiscussionsCount = 0;
+        createComponent({ blocksMerge: true, compact: true });
+        compactEl = wrapper.find('[data-testid="discussions-counter-compact"]');
+      });
 
-      expect(compactEl.exists()).toBe(true);
-      expect(compactEl.findComponent(GlIcon).props('name')).toBe('status_success');
-      expect(compactEl.text()).toContain('All threads resolved!');
+      it('renders success icon without count', () => {
+        expect(compactEl.exists()).toBe(true);
+        expect(compactEl.findComponent(GlIcon).props('name')).toBe('status_success');
+        expect(compactEl.text()).toContain('All threads resolved!');
+      });
     });
   });
 

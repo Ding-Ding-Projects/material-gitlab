@@ -65,7 +65,18 @@
         "protected_branches_set",
         "code_owner_approval_required",
         "require_signed_commits",
-        "has_forks"
+        "has_forks",
+        "model_registry_access_level_configured",
+        "model_experiments_access_level_configured",
+        "duo_agentic_flow_audit_events_streaming",
+        "duo_agentic_flow_governance_oversight_configured",
+        "mcp_server_catalog_approved",
+        "default_branch_name",
+        "delete_tools_require_approval",
+        "prompt_injection_detection_enabled",
+        "agent_instructions_documented",
+        "agent_branch_restrictions_enforced",
+        "agent_identity_composite_enforced"
       ]
     },
     "operator": {
@@ -157,7 +168,17 @@
               "protected_branches_set",
               "code_owner_approval_required",
               "require_signed_commits",
-              "has_forks"
+              "has_forks",
+              "model_registry_access_level_configured",
+              "model_experiments_access_level_configured",
+              "duo_agentic_flow_audit_events_streaming",
+              "duo_agentic_flow_governance_oversight_configured",
+              "mcp_server_catalog_approved",
+              "delete_tools_require_approval",
+              "prompt_injection_detection_enabled",
+              "agent_instructions_documented",
+              "agent_branch_restrictions_enforced",
+              "agent_identity_composite_enforced"
             ]
           }
         }
@@ -199,6 +220,31 @@
               "<",
               ">=",
               "<="
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "field": {
+            "enum": [
+              "default_branch_name"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "value": {
+            "type": "string",
+            "format": "git-branch-name"
+          },
+          "operator": {
+            "enum": [
+              "=",
+              "!="
             ]
           }
         }

@@ -8,15 +8,13 @@ import waitForPromises from 'helpers/wait_for_promises';
 
 let wrapper;
 
-const mockPipelineNodes = [
-  {
-    id: '1',
-    project: {
-      id: '2',
-      fullPath: 'user/forked',
-    },
+const mockHeadPipeline = {
+  id: '1',
+  project: {
+    id: '2',
+    fullPath: 'user/forked',
   },
-];
+};
 
 const createMockApolloProvider = (handler) => {
   Vue.use(VueApollo);
@@ -53,22 +51,23 @@ describe('Merge request merge checks rebase component', () => {
             mergeRequest: {
               id: '2',
               rebaseInProgress: false,
-              pipelines: {
-                nodes: mockPipelineNodes,
-              },
+              headPipeline: mockHeadPipeline,
             },
           },
         },
       });
 
-    it('displays merge train rebase message when merge trains are enabled', async () => {
-      createWrapper({ handler: mockQueryHandlerWithMergeTrains() });
+    describe('when merge trains are enabled', () => {
+      beforeEach(async () => {
+        createWrapper({ handler: mockQueryHandlerWithMergeTrains() });
+        await waitForPromises();
+      });
 
-      await waitForPromises();
-
-      expect(wrapper.text()).toContain(
-        'Fast forward merge is not possible. Please rebase or use merge train.',
-      );
+      it('displays merge train rebase message', () => {
+        expect(wrapper.text()).toContain(
+          'Fast forward merge is not possible. Please rebase or use merge train.',
+        );
+      });
     });
   });
 });

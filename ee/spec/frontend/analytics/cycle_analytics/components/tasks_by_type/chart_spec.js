@@ -4,7 +4,7 @@ import { tasksByTypeData } from '../../mock_data';
 
 const { groupBy, data, seriesNames } = tasksByTypeData;
 
-function createComponent({ props = {}, shallow = true, stubs = {} }) {
+function createComponent({ props = {}, shallow = true }) {
   const fn = shallow ? shallowMount : mount;
   return fn(TasksByTypeChart, {
     propsData: {
@@ -16,7 +16,6 @@ function createComponent({ props = {}, shallow = true, stubs = {} }) {
     stubs: {
       'gl-stacked-column-chart': true,
       'tasks-by-type-filters': true,
-      ...stubs,
     },
   });
 }

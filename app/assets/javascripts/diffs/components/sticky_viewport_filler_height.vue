@@ -58,6 +58,9 @@ export default {
     throttledSampleRects() {
       return throttle(this.sampleRects, this.samplingRate, { leading: true });
     },
+    throttledParentSampleRects() {
+      return throttle(this.sampleRects, 20);
+    },
     endReached() {
       return this.viewportHeight > this.parentRect.bottom;
     },
@@ -93,7 +96,7 @@ export default {
     this.observeRootVisibility();
     this.cacheViewportHeight();
   },
-  beforeDestroy() {
+  beforeUnmount() {
     this.disconnectRoot();
     this.disconnectParent();
     this.disconnectViewport();
@@ -128,7 +131,7 @@ export default {
     },
     observerParentResize() {
       // parent could grow, we might no longer be at the bottom of the parent element
-      this.parentObserver = new ResizeObserver(throttle(this.sampleRects, 20));
+      this.parentObserver = new ResizeObserver(this.throttledParentSampleRects);
       this.parentObserver.observe(this.parent);
     },
     observeViewportChanges() {
@@ -143,6 +146,7 @@ export default {
       this.rootObserver = null;
     },
     disconnectParent() {
+      this.throttledParentSampleRects.cancel();
       if (!this.parentObserver) return;
       this.parentObserver.disconnect();
       this.parentObserver = null;
@@ -158,6 +162,6 @@ export default {
 
 <template>
   <div ref="root" :style="{ height }">
-    <slot></slot>
+    <slot />
   </div>
 </template>

@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Tenant Services
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Configurez un serveur Redis autonome avec le package Linux. Utilisez cette configuration pour les petites installations GitLab qui ne nécessitent pas de réplication Redis ni de basculement.
 title: Redis autonome utilisant le package Linux
 ---

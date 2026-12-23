@@ -31,9 +31,14 @@ describe('Commit references component', () => {
     createComponent();
   });
 
-  it('renders a loading icon when loading', () => {
-    createComponent({ isLoading: true });
-    expect(findLoadingIcon().exists()).toBe(true);
+  describe('when loading', () => {
+    beforeEach(() => {
+      createComponent({ isLoading: true });
+    });
+
+    it('renders a loading icon', () => {
+      expect(findLoadingIcon().exists()).toBe(true);
+    });
   });
 
   it('renders the namespace passed', () => {
@@ -44,26 +49,43 @@ describe('Commit references component', () => {
     expect(findTippingRefs()).toHaveLength(refsListPropsMock.tippingRefs.length);
   });
 
-  it('does not render collapse with containing branches ot tags when there is no data', () => {
-    createComponent({ hasContainingRefs: false });
-    expect(findCollapseButton().exists()).toBe(false);
+  describe('when there is no data', () => {
+    beforeEach(() => {
+      createComponent({ hasContainingRefs: false });
+    });
+
+    it('does not render collapse with containing branches or tags', () => {
+      expect(findCollapseButton().exists()).toBe(false);
+    });
   });
 
   it('renders collapse component if commit has containing branches', () => {
     expect(findCollapseButton().text()).toContain(CONTAINING_COMMIT);
   });
 
-  it('emits event when collapse button is clicked', () => {
-    findCollapseButton().vm.$emit('click');
-    expect(wrapper.emitted()[FETCH_CONTAINING_REFS_EVENT]).toHaveLength(1);
+  describe('when collapse button is clicked', () => {
+    beforeEach(() => {
+      findCollapseButton().vm.$emit('click');
+    });
+
+    it('emits event', () => {
+      expect(wrapper.emitted(FETCH_CONTAINING_REFS_EVENT)).toHaveLength(1);
+    });
   });
 
-  it('renders the list of containing branches or tags when collapse is expanded', () => {
-    createComponent({ containingRefs: containingBranchesMock });
-    const containingRefsList = findContainingRefs();
-    expect(containingRefsList.findAllComponents(GlBadge)).toHaveLength(
-      containingBranchesMock.length,
-    );
+  describe('when collapse is expanded', () => {
+    let containingRefsList;
+
+    beforeEach(() => {
+      createComponent({ containingRefs: containingBranchesMock });
+      containingRefsList = findContainingRefs();
+    });
+
+    it('renders the list of containing branches or tags', () => {
+      expect(containingRefsList.findAllComponents(GlBadge)).toHaveLength(
+        containingBranchesMock.length,
+      );
+    });
   });
 
   it.each`
@@ -73,6 +95,9 @@ describe('Commit references component', () => {
     ${'C++tag'}    | ${'/some/project/-/commits/C++tag'}
     ${'tag/1-2'}   | ${'/some/project/-/commits/tag/1-2'}
     ${'tag@1.2.3'} | ${'/some/project/-/commits/tag@1.2.3'}
+    ${'100%tag'}   | ${'/some/project/-/commits/100%25tag'}
+    ${'feat(x)'}   | ${'/some/project/-/commits/feat(x)'}
+    ${'a&b'}       | ${'/some/project/-/commits/a&b'}
   `('builds the correct ref link for ref "$ref"', ({ ref, expectedPath }) => {
     createComponent({ tippingRefs: [ref] });
 
@@ -98,22 +123,32 @@ describe('Commit references component', () => {
     expect(findTippingRefs().exists()).toBe(false);
   });
 
-  it('renders skeleton loader when isLoading prop has true value', () => {
-    createComponent({ isLoading: true, containingRefs: [] });
-    expect(findSkeletonLoader().exists()).toBe(true);
+  describe('when isLoading prop has true value', () => {
+    beforeEach(() => {
+      createComponent({ isLoading: true, containingRefs: [] });
+    });
+
+    it('renders skeleton loader', () => {
+      expect(findSkeletonLoader().exists()).toBe(true);
+    });
   });
 
-  it.each`
+  describe.each`
     tippingRefs               | hasContainingRefs | shouldShowEmptyMessage
     ${[]}                     | ${false}          | ${true}
     ${[]}                     | ${true}           | ${false}
     ${containingBranchesMock} | ${false}          | ${false}
     ${containingBranchesMock} | ${true}           | ${false}
   `(
-    'renders empty message correctly when tippingRefs=$tippingRefs and hasContainingRefs=$hasContainingRefs',
+    'when tippingRefs=$tippingRefs and hasContainingRefs=$hasContainingRefs',
     ({ tippingRefs, hasContainingRefs, shouldShowEmptyMessage }) => {
-      createComponent({ tippingRefs, hasContainingRefs });
-      expect(findEmptyMessage().exists()).toBe(shouldShowEmptyMessage);
+      beforeEach(() => {
+        createComponent({ tippingRefs, hasContainingRefs });
+      });
+
+      it('renders empty message correctly', () => {
+        expect(findEmptyMessage().exists()).toBe(shouldShowEmptyMessage);
+      });
     },
   );
 });

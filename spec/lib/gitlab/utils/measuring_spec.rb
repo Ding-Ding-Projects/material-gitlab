@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe Gitlab::Utils::Measuring do
+RSpec.describe Gitlab::Utils::Measuring, feature_category: :importers do
   describe '#with_measuring' do
     let(:base_log_data) { {} }
     let(:result) { "result" }
@@ -12,7 +12,7 @@ RSpec.describe Gitlab::Utils::Measuring do
       allow(ActiveSupport::Logger).to receive(:logger_outputs_to?).with(described_class.logger, $stdout).and_return(false)
     end
 
-    subject do
+    subject(:measured_result) do
       measurement.with_measuring { result }
     end
 
@@ -32,7 +32,7 @@ RSpec.describe Gitlab::Utils::Measuring do
       it 'logs includes base data' do
         expect(described_class.logger).to receive(:info).with(include(:test, :gc_stats, :time_to_finish, :number_of_sql_calls, :memory_usage, :label))
 
-        subject
+        measured_result
       end
     end
   end

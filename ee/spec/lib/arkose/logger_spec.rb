@@ -64,6 +64,19 @@ RSpec.describe Arkose::Logger, feature_category: :instance_resiliency do
 
         subject
       end
+
+      context 'when a username is given' do
+        let(:logger) do
+          described_class.new(session_token: session_token, verify_response: verify_response, username: 'new_user')
+        end
+
+        it 'logs the event with the username' do
+          expect(Gitlab::AppLogger).to receive(:info)
+            .with(expected_payload.except(:email_domain).merge(username: 'new_user'))
+
+          subject
+        end
+      end
     end
   end
 
@@ -92,6 +105,17 @@ RSpec.describe Arkose::Logger, feature_category: :instance_resiliency do
 
     it_behaves_like 'logs the event with the correct payload'
     it_behaves_like 'logs the event without user info'
+  end
+
+  describe '#log_challenge_skipped' do
+    let(:log_message) { 'Arkose challenge skipped' }
+
+    it 'logs the event with the outage reason' do
+      expect(Gitlab::AppLogger).to receive(:info)
+        .with(expected_payload.merge(reason: 'Arkose is experiencing an outage'))
+
+      logger.log_challenge_skipped
+    end
   end
 
   describe '#log_risk_band_assignment' do

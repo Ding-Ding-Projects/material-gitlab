@@ -11,6 +11,15 @@ RSpec.describe Security::SecretDetection::PartnerTokenVerificationWorker, :clean
   let(:client_instance) { instance_double(Security::SecretDetection::PartnerTokensClient) }
   let(:token_type) { 'AWS' }
   let(:token_value) { 'AKIAIOSFODNN7EXAMPLE' }
+  let(:outcomes) { Gitlab::Metrics::SecretDetection::ValidityCheckOutcomes }
+
+  def outcome_labels(outcome, token_type:, reason: :none)
+    { token_type: token_type, verifier: :partner, trigger: :pipeline, outcome: outcome, reason: reason }
+  end
+
+  before do
+    allow(outcomes).to receive(:increment)
+  end
 
   shared_examples 'verifies token and saves status' do |_status_model, service_class|
     it 'verifies token and saves result', :freeze_time do
@@ -19,14 +28,51 @@ RSpec.describe Security::SecretDetection::PartnerTokenVerificationWorker, :clean
 
       worker.perform(finding_id, finding_type, rate_limit_retry_count)
     end
+
+    it 'counts the check as started and its verdict', :aggregate_failures do
+      worker.perform(finding_id, finding_type, rate_limit_retry_count)
+
+      expect(outcomes).to have_received(:increment).twice
+      expect(outcomes).to have_received(:increment).with(outcome_labels(:started, token_type: finding.token_type))
+      expect(outcomes).to have_received(:increment).with(outcome_labels(:active, token_type: finding.token_type))
+    end
+
+    context 'when the job is a rate-limit reschedule' do
+      let(:rate_limit_retry_count) { '1' }
+
+      it 'counts only the verdict', :aggregate_failures do
+        worker.perform(finding_id, finding_type, rate_limit_retry_count)
+
+        expect(outcomes).to have_received(:increment).once
+        expect(outcomes).to have_received(:increment).with(outcome_labels(:active, token_type: finding.token_type))
+      end
+    end
   end
 
   shared_examples 'handles rate limiting' do
-    it 'reschedules when rate limited' do
+    it 'reschedules when rate limited and counts the check as started only', :aggregate_failures do
       expect(described_class).to receive(:perform_in)
         .with(described_class::BASE_DELAY, finding_id, anything, 1)
 
       worker.perform(finding_id, finding_type, rate_limit_retry_count)
+
+      expect(outcomes).to have_received(:increment).once
+      expect(outcomes).to have_received(:increment)
+        .with(outcome_labels(:started, token_type: security_finding.token_type))
+    end
+
+    context 'when the rate-limit reschedules are used up' do
+      let(:rate_limit_retry_count) { (described_class::MAX_RATE_LIMIT_RETRIES - 1).to_s }
+
+      it 'gives up without rescheduling', :aggregate_failures do
+        expect(described_class).not_to receive(:perform_in)
+
+        worker.perform(finding_id, finding_type, rate_limit_retry_count)
+
+        expect(outcomes).to have_received(:increment).once
+        expect(outcomes).to have_received(:increment)
+          .with(outcome_labels(:abandoned, reason: :rate_limited, token_type: security_finding.token_type))
+      end
     end
   end
 
@@ -76,6 +122,15 @@ RSpec.describe Security::SecretDetection::PartnerTokenVerificationWorker, :clean
         expect(Security::SecretDetection::PartnerTokensClient).not_to receive(:new)
         worker.perform(non_existing_record_id, finding_type, rate_limit_retry_count)
       end
+
+      it 'counts the check as started and abandoned', :aggregate_failures do
+        worker.perform(non_existing_record_id, finding_type, rate_limit_retry_count)
+
+        expect(outcomes).to have_received(:increment).twice
+        expect(outcomes).to have_received(:increment).with(outcome_labels(:started, token_type: nil))
+        expect(outcomes).to have_received(:increment)
+          .with(outcome_labels(:abandoned, reason: :finding_not_found, token_type: nil))
+      end
     end
 
     context 'when partner config invalid' do
@@ -84,12 +139,23 @@ RSpec.describe Security::SecretDetection::PartnerTokenVerificationWorker, :clean
 
       before do
         allow(security_finding).to receive_messages(token_type: 'INVALID', token_value: 'invalid_token')
+        allow(::Security::Finding).to receive(:find_by_id).with(finding_id).and_return(security_finding)
         allow(client_instance).to receive(:valid_config?).and_return(false)
       end
 
       it 'returns early without API calls' do
         expect(client_instance).not_to receive(:verify_token)
         worker.perform(finding_id, finding_type, rate_limit_retry_count)
+      end
+
+      it 'counts the check as started and abandoned', :aggregate_failures do
+        worker.perform(finding_id, finding_type, rate_limit_retry_count)
+
+        expect(outcomes).to have_received(:increment).twice
+        expect(outcomes).to have_received(:increment)
+          .with(outcome_labels(:started, token_type: security_finding.token_type))
+        expect(outcomes).to have_received(:increment)
+          .with(outcome_labels(:abandoned, reason: :invalid_config, token_type: security_finding.token_type))
       end
     end
 
@@ -99,6 +165,7 @@ RSpec.describe Security::SecretDetection::PartnerTokenVerificationWorker, :clean
 
       before do
         allow(security_finding).to receive_messages(token_type: token_type, token_value: token_value)
+        allow(::Security::Finding).to receive(:find_by_id).with(finding_id).and_return(security_finding)
         allow(client_instance).to receive(:valid_config?).and_return(true)
       end
 
@@ -113,9 +180,11 @@ RSpec.describe Security::SecretDetection::PartnerTokenVerificationWorker, :clean
       context 'when max retries exceeded' do
         let(:rate_limit_retry_count) { described_class::MAX_RATE_LIMIT_RETRIES.to_s }
 
-        it 'returns without processing' do
+        it 'returns without processing or counting', :aggregate_failures do
           expect(described_class).not_to receive(:perform_in)
           worker.perform(finding_id, finding_type, rate_limit_retry_count)
+
+          expect(outcomes).not_to have_received(:increment)
         end
       end
     end
@@ -126,6 +195,7 @@ RSpec.describe Security::SecretDetection::PartnerTokenVerificationWorker, :clean
 
       before do
         allow(security_finding).to receive_messages(token_type: token_type, token_value: token_value)
+        allow(::Security::Finding).to receive(:find_by_id).with(finding_id).and_return(security_finding)
         allow(client_instance).to receive_messages(valid_config?: true, rate_limited?: false)
       end
 
@@ -138,18 +208,53 @@ RSpec.describe Security::SecretDetection::PartnerTokenVerificationWorker, :clean
         it_behaves_like 'handles rate limiting'
       end
 
-      it 'propagates NetworkError for Sidekiq retry' do
+      it 'propagates NetworkError for Sidekiq retry without counting', :aggregate_failures do
         allow(client_instance).to receive(:verify_token)
           .and_raise(::Security::SecretDetection::PartnerTokens::BaseClient::NetworkError, 'Network failed')
 
         expect { worker.perform(finding_id, finding_type, rate_limit_retry_count) }
           .to raise_error(::Security::SecretDetection::PartnerTokens::BaseClient::NetworkError)
+        expect(outcomes).not_to have_received(:increment)
       end
+    end
+  end
+
+  describe '.sidekiq_retries_exhausted' do
+    let_it_be(:security_finding) { create(:security_finding, :with_finding_data) }
+
+    def exhaust_retries(args)
+      described_class.sidekiq_retries_exhausted_block.call({ 'args' => args }, StandardError.new)
+    end
+
+    it 'counts the first job of a check as started and abandoned', :aggregate_failures do
+      exhaust_retries([security_finding.id, 'security', 0])
+
+      expect(outcomes).to have_received(:increment).twice
+      expect(outcomes).to have_received(:increment)
+        .with(outcome_labels(:started, token_type: security_finding.token_type))
+      expect(outcomes).to have_received(:increment)
+        .with(outcome_labels(:abandoned, reason: :error, token_type: security_finding.token_type))
+    end
+
+    it 'counts a rate-limit reschedule as abandoned only', :aggregate_failures do
+      exhaust_retries([security_finding.id, 'security', 2])
+
+      expect(outcomes).to have_received(:increment).once
+      expect(outcomes).to have_received(:increment)
+        .with(outcome_labels(:abandoned, reason: :error, token_type: security_finding.token_type))
     end
   end
 
   describe 'worker configuration' do
     it { expect(described_class.idempotent?).to be true }
     it { expect(described_class.get_feature_category).to eq(:secret_detection) }
+
+    it 'defers on the sec database health signal' do
+      expect(described_class.database_health_check_attrs).to include(
+        gitlab_schema: :gitlab_sec,
+        tables: [:security_finding_token_statuses, :secret_detection_token_statuses],
+        delay_by: 1.minute
+      )
+    end
   end
 end

@@ -1,6 +1,13 @@
 import MockAdapter from 'axios-mock-adapter';
+import {
+  HTTP_STATUS_CONFLICT,
+  HTTP_STATUS_FORBIDDEN,
+  HTTP_STATUS_INTERNAL_SERVER_ERROR,
+  HTTP_STATUS_OK,
+  HTTP_STATUS_TOO_MANY_REQUESTS,
+} from '@gitlab/frontend-utils';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '~/lib/utils/http_status';
+import { refreshCurrentPage } from '~/lib/utils/url_utility';
 import { resolvers } from '~/environments/graphql/resolvers';
 import environmentToRollback from '~/environments/graphql/queries/environment_to_rollback.query.graphql';
 import environmentToDelete from '~/environments/graphql/queries/environment_to_delete.query.graphql';
@@ -17,6 +24,11 @@ import {
   folder,
   resolvedFolder,
 } from '../mock_data';
+
+jest.mock('~/lib/utils/url_utility', () => ({
+  ...jest.requireActual('~/lib/utils/url_utility'),
+  refreshCurrentPage: jest.fn(),
+}));
 
 const ENDPOINT = `${TEST_HOST}/environments`;
 
@@ -57,20 +69,26 @@ describe('~/frontend/environments/graphql/resolvers', () => {
         data: { interval: undefined },
       });
     });
-    it('should set the poll interval when there is one', async () => {
+    describe('when the response has a poll interval', () => {
       const cache = { writeQuery: jest.fn() };
-      const scope = 'stopped';
       const interval = 3000;
-      mock
-        .onGet(ENDPOINT, { params: { nested: true, scope, page: 1, search: '' } })
-        .reply(HTTP_STATUS_OK, environmentsApp, {
-          'poll-interval': interval,
-        });
 
-      await mockResolvers.Query.environmentApp(null, { scope, page: 1, search: '' }, { cache });
-      expect(cache.writeQuery).toHaveBeenCalledWith({
-        query: pollIntervalQuery,
-        data: { interval },
+      beforeEach(async () => {
+        const scope = 'stopped';
+        mock
+          .onGet(ENDPOINT, { params: { nested: true, scope, page: 1, search: '' } })
+          .reply(HTTP_STATUS_OK, environmentsApp, {
+            'poll-interval': interval,
+          });
+
+        await mockResolvers.Query.environmentApp(null, { scope, page: 1, search: '' }, { cache });
+      });
+
+      it('should set the poll interval', () => {
+        expect(cache.writeQuery).toHaveBeenCalledWith({
+          query: pollIntervalQuery,
+          data: { interval },
+        });
       });
     });
     it('should set page info if there is any', async () => {
@@ -145,12 +163,25 @@ describe('~/frontend/environments/graphql/resolvers', () => {
   });
 
   describe('stopEnvironmentREST', () => {
+    let cache;
+    let client;
+    let environment;
+
+    beforeEach(() => {
+      cache = { evict: jest.fn() };
+      client = { writeQuery: jest.fn() };
+      environment = { stopPath: ENDPOINT };
+    });
+
     it('should post to the stop environment path', async () => {
       mock.onPost(ENDPOINT).reply(HTTP_STATUS_OK);
-      const cache = { evict: jest.fn() };
-      const client = { writeQuery: jest.fn() };
-      const environment = { stopPath: ENDPOINT };
-      await mockResolvers.Mutation.stopEnvironmentREST(null, { environment }, { client, cache });
+      const result = await mockResolvers.Mutation.stopEnvironmentREST(
+        null,
+        { environment },
+        { client, cache },
+      );
+
+      expect(result).toEqual({ errors: [], __typename: 'LocalEnvironmentErrors' });
 
       expect(mock.history.post).toContainEqual(
         expect.objectContaining({ url: ENDPOINT, method: 'post' }),
@@ -163,11 +194,61 @@ describe('~/frontend/environments/graphql/resolvers', () => {
       });
       expect(cache.evict).toHaveBeenCalledWith({ fieldName: 'folder' });
     });
+    describe('when stopping from the environments list', () => {
+      beforeEach(async () => {
+        mock.onPost(ENDPOINT).reply(HTTP_STATUS_OK);
+
+        await mockResolvers.Mutation.stopEnvironmentREST(null, { environment }, { client, cache });
+      });
+
+      it('should not reload the page', () => {
+        expect(refreshCurrentPage).not.toHaveBeenCalled();
+      });
+    });
+    describe('when stopping from the environment details page', () => {
+      beforeEach(async () => {
+        mock.onPost(ENDPOINT).reply(HTTP_STATUS_OK);
+        environment.onSingleEnvironmentPage = true;
+
+        await mockResolvers.Mutation.stopEnvironmentREST(null, { environment }, { client, cache });
+      });
+
+      it('should reload the page', () => {
+        expect(refreshCurrentPage).toHaveBeenCalled();
+      });
+    });
+    it('should not force the stop by default', async () => {
+      mock.onPost(ENDPOINT).reply(HTTP_STATUS_OK);
+
+      await mockResolvers.Mutation.stopEnvironmentREST(null, { environment }, { client, cache });
+
+      expect(mock.history.post).toContainEqual(
+        expect.objectContaining({ url: ENDPOINT, data: JSON.stringify({ force: false }) }),
+      );
+    });
+    describe('when force is requested', () => {
+      let result;
+
+      beforeEach(async () => {
+        mock.onPost(ENDPOINT).reply(HTTP_STATUS_OK);
+
+        result = await mockResolvers.Mutation.stopEnvironmentREST(
+          null,
+          { environment, force: true },
+          { client, cache },
+        );
+      });
+
+      it('should post force to the stop environment path', () => {
+        expect(result).toEqual({ errors: [], __typename: 'LocalEnvironmentErrors' });
+        expect(mock.history.post).toContainEqual(
+          expect.objectContaining({ url: ENDPOINT, data: JSON.stringify({ force: true }) }),
+        );
+      });
+    });
     it('should set is stopping to false if stop fails', async () => {
       mock.onPost(ENDPOINT).reply(HTTP_STATUS_INTERNAL_SERVER_ERROR);
 
-      const client = { writeQuery: jest.fn() };
-      const environment = { stopPath: ENDPOINT };
       await mockResolvers.Mutation.stopEnvironmentREST(null, { environment }, { client });
 
       expect(mock.history.post).toContainEqual(
@@ -186,7 +267,7 @@ describe('~/frontend/environments/graphql/resolvers', () => {
       mock.onPost(ENDPOINT).reply(HTTP_STATUS_OK);
       const cache = { evict: jest.fn() };
 
-      await mockResolvers.Mutation.rollbackEnvironment(
+      const result = await mockResolvers.Mutation.rollbackEnvironment(
         null,
         {
           environment: { retryUrl: ENDPOINT },
@@ -194,6 +275,7 @@ describe('~/frontend/environments/graphql/resolvers', () => {
         { cache },
       );
 
+      expect(result).toEqual({ errors: [], __typename: 'LocalEnvironmentErrors' });
       expect(mock.history.post).toContainEqual(
         expect.objectContaining({ url: ENDPOINT, method: 'post' }),
       );
@@ -205,7 +287,7 @@ describe('~/frontend/environments/graphql/resolvers', () => {
       mock.onDelete(ENDPOINT).reply(HTTP_STATUS_OK);
       const cache = { evict: jest.fn() };
 
-      await mockResolvers.Mutation.deleteEnvironment(
+      const result = await mockResolvers.Mutation.deleteEnvironment(
         null,
         {
           environment: { deletePath: ENDPOINT },
@@ -213,10 +295,45 @@ describe('~/frontend/environments/graphql/resolvers', () => {
         { cache },
       );
 
+      expect(result).toEqual({ errors: [], __typename: 'LocalEnvironmentErrors' });
       expect(mock.history.delete).toContainEqual(
         expect.objectContaining({ url: ENDPOINT, method: 'delete' }),
       );
       expect(cache.evict).toHaveBeenCalledWith({ fieldName: 'folder' });
+    });
+
+    describe('when the delete fails', () => {
+      const defaultMessage =
+        'An error occurred while deleting the environment. Check if the environment stopped; if not, stop it and try again.';
+      const apiMessage = 'API explanation';
+
+      const deleteEnvironment = () =>
+        mockResolvers.Mutation.deleteEnvironment(
+          null,
+          { environment: { deletePath: ENDPOINT } },
+          { cache: { evict: jest.fn() } },
+        );
+
+      it.each`
+        status                               | data                       | expectedMessage
+        ${HTTP_STATUS_CONFLICT}              | ${{ message: apiMessage }} | ${apiMessage}
+        ${HTTP_STATUS_TOO_MANY_REQUESTS}     | ${{ message: apiMessage }} | ${apiMessage}
+        ${HTTP_STATUS_CONFLICT}              | ${{}}                      | ${defaultMessage}
+        ${HTTP_STATUS_FORBIDDEN}             | ${{ message: apiMessage }} | ${defaultMessage}
+        ${HTTP_STATUS_INTERNAL_SERVER_ERROR} | ${{ message: apiMessage }} | ${defaultMessage}
+      `(
+        'returns "$expectedMessage" for status $status with $data',
+        async ({ status, data, expectedMessage }) => {
+          mock.onDelete(ENDPOINT).reply(status, data);
+
+          const result = await deleteEnvironment();
+
+          expect(result).toEqual({
+            errors: [expectedMessage],
+            __typename: 'LocalEnvironmentErrors',
+          });
+        },
+      );
     });
   });
   describe('cancelAutoStop', () => {

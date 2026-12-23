@@ -1,11 +1,13 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
-import { parseBoolean } from '~/lib/utils/common_utils';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import Translate from '~/vue_shared/translate';
 import createDefaultClient from '~/lib/graphql';
+import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
+import { pinia } from '~/pinia/instance';
 import ImportProjectsTable from './components/import_projects_table.vue';
 
-import createStore from './store';
+import { useImportProjects } from './store';
 
 Vue.use(Translate);
 Vue.use(VueApollo);
@@ -23,13 +25,12 @@ export function initStoreFromElement(element) {
     defaultTargetNamespace,
   } = element.dataset;
 
-  return createStore({
-    initialState: {
-      defaultTargetNamespace,
-      ciCdOnly: parseBoolean(ciCdOnly),
-      canSelectNamespace: parseBoolean(canSelectNamespace),
-      provider,
-    },
+  const store = useImportProjects();
+  store.setInitialState({
+    defaultTargetNamespace,
+    ciCdOnly: parseBoolean(ciCdOnly),
+    canSelectNamespace: parseBoolean(canSelectNamespace),
+    provider,
     endpoints: {
       reposPath,
       jobsPath,
@@ -63,24 +64,23 @@ export default function mountImportProjectsTable({
 }) {
   if (!mountElement) return undefined;
 
-  const store = initStoreFromElement(mountElement);
+  initStoreFromElement(mountElement);
   const props = initPropsFromElement(mountElement);
   const { detailsPath, userNamespace } = mountElement.dataset;
 
-  return new Vue({
+  return initVueApp({
     el: mountElement,
     name: 'ImportProjectsRoot',
-    store,
+    pinia,
     apolloProvider,
     provide: {
       detailsPath,
       userNamespace,
       ...extraProvide(mountElement.dataset),
     },
-    render(createElement) {
-      // We are using attrs instead of props so root-level component with inheritAttrs
-      // will be able to pass them down
-      return createElement(Component, { attrs: { ...props, ...extraProps(mountElement.dataset) } });
-    },
+    component: Component,
+    // We are using attrs instead of props so root-level component with inheritAttrs
+    // will be able to pass them down
+    attrs: { ...props, ...extraProps(mountElement.dataset) },
   });
 }

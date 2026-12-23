@@ -1,3 +1,3 @@
-import initPolicyStore from 'ee/policy_store';
+import initPolicyStoreList from 'ee/policy_store/init_list';
 
-initPolicyStore(document.getElementById('js-policy-store'));
+initPolicyStoreList(document.getElementById('js-policy-store'));

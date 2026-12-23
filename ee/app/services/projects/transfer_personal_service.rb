@@ -2,8 +2,6 @@
 
 module Projects
   class TransferPersonalService < BaseService
-    include Gitlab::Utils::StrongMemoize
-
     def execute
       path = ::Namespace.clean_path(project.namespace.path)
 

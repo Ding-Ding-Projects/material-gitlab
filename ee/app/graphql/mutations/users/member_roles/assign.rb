@@ -8,7 +8,8 @@ module Mutations
 
         authorize :admin_member_role
         authorize_granular_token permissions: :assign_member_role,
-          boundary: :instance, boundary_type: :instance
+          boundary: :instance, boundary_type: :instance,
+          assignable_when: [:admin]
 
         argument :user_id, Types::GlobalIDType[::User],
           required: true,
@@ -23,7 +24,7 @@ module Mutations
           description: 'Created user member role or nil if the relation was deleted.', null: true
 
         def ready?(**args)
-          raise_resource_not_available_error! unless current_user.can?(:admin_member_role)
+          raise_resource_not_available_error! unless Ability.allowed?(current_user, :admin_member_role)
 
           super
         end

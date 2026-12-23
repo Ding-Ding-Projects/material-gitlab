@@ -78,7 +78,7 @@ RSpec.describe StatusPage::ProjectSetting do
         expect(status_page_setting.valid?).to be(false)
       end
 
-      context 'existing setting' do
+      context 'with existing setting' do
         let(:status_page_setting) { create(:status_page_setting) }
 
         it 'passes validation and removes changes if setting to masked key' do
@@ -94,7 +94,7 @@ RSpec.describe StatusPage::ProjectSetting do
 
     subject(:status_page_setting) { create(:status_page_setting, aws_secret_key: new_secret) }
 
-    context 'token' do
+    context 'with token' do
       it 'encrypts original value into encrypted_token attribute' do
         expect(status_page_setting.encrypted_aws_secret_key).not_to be_nil
       end

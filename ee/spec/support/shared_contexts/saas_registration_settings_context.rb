@@ -24,9 +24,7 @@ RSpec.shared_context 'with saas settings for registration flows' do
 
     stub_config(extra: { 'google_tag_manager_nonce_id' => 'key' })
 
-    allow_next_instance_of(::Onboarding::CreateIterableTriggerService) do |service|
-      allow(service).to receive(:execute).and_return(ServiceResponse.success)
-    end
+    stub_cdot_iterable
 
     enforce_terms
   end

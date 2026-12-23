@@ -12,16 +12,18 @@ module Geo
       #
       # - Detection reports a count for every verification-enabled blob replicable, so one
       #   cleanup_check shows the whole blast radius.
-      # - Only DESTROYABLE_MODELS are destroyed, because those are the types the troubleshooting
-      #   docs bless as safe to delete wholesale. Every other type is reported for manual
-      #   cleanup, because deleting those has consequences the docs spell out per type (LFS
-      #   objects shared between projects, published pages, and so on).
+      # - Uploads and job artifacts are always destroyed, because the troubleshooting docs bless
+      #   them as safe to delete wholesale. Every other type is opt-in through options[:types]
+      #   (TYPES on the rake task) and carries its own rule in MissingFileRules, because deleting
+      #   those has consequences the docs spell out per type (LFS objects shared between
+      #   projects, published pages, and so on). A detected type that is not opted in is
+      #   reported for manual cleanup.
       #
       # Primary-side and genuinely destructive: it is gated behind DRY_RUN=false and, for a real
       # iteration, needs the data-deletion review. Four things stand between a matching row and
       # deletion: the narrow catalog pattern, DEFAULT_MIN_RETRY_COUNT recorded failures, a
-      # per-record resource_exists? check against storage, and a recovery dump written before
-      # the first destroy.
+      # per-record resource_exists_strictly? check against storage, and a recovery dump written
+      # before the first destroy.
       #
       # We read the verification state tables (Geo::UploadState, Geo::JobArtifactState, ...)
       # rather than the model tables. verification_state is indexed on every state table and
@@ -30,18 +32,6 @@ module Geo
       # it is deliberately applied to the already narrow failed set, only on demand, and with a
       # COUNT_LIMIT so detection cannot run away on a site with many failures.
       class DestroyReplicablesWithMissingFiles < Base
-        # Destroying a record propagates the deletion to every Geo site, so it is only enabled
-        # for the data types with a documented cleanup path. destroy, not delete_all: the
-        # after_destroy hook in Geo::ReplicableModel is what creates the deletion event, and for
-        # job artifacts it is also what keeps project statistics in step.
-        #
-        # Matched by ancestry rather than by name, so the Geo::*Upload partition models
-        # (Geo::ProjectUpload and friends, which subclass ::Upload) stay destroyable once they
-        # own verification instead of silently degrading to "needs manual cleanup".
-        # See https://gitlab.com/groups/gitlab-org/-/work_items/20933 and
-        # https://gitlab.com/gitlab-org/gitlab/-/work_items/589924.
-        DESTROYABLE_MODELS = [::Upload, ::Ci::JobArtifact].freeze
-
         # Counting stops here per data type. The ILIKE is not index-backed, so the scan is
         # bounded by the number of failed rows, and on a site with many of those an exact
         # total is both expensive and useless: an operator deciding whether to run this needs
@@ -54,8 +44,8 @@ module Geo
         # several independent attempts spread over a meaningful window, rather than during one
         # blip. It does not prove the storage itself was healthy throughout - a multi-hour
         # outage drives the counter up too - so this narrows the transient-failure window
-        # rather than closing it, and the per-record resource_exists? check immediately before
-        # each destroy remains the last guard.
+        # rather than closing it, and the per-record resource_exists_strictly? check immediately
+        # before each destroy remains the last guard.
         #
         # verification_retry_count is the only durable signal available: there is no
         # first-failed-at column, because verified_at is rewritten on every attempt.
@@ -66,8 +56,18 @@ module Geo
 
           # 0 is truthy in Ruby, so an explicit 0 disables the gate rather than falling back.
           @min_retry_count = options[:min_retry_count] || DEFAULT_MIN_RETRY_COUNT
+          @types = Array(options[:types]).map(&:to_s).uniq
           @skipped_count = 0
+          @kept_count = 0
+          @unconfirmed_count = 0
           @failed_count = 0
+          @rules = {}
+
+          unknown_types = @types - MissingFileRules.type_names
+          return if unknown_types.empty?
+
+          raise ArgumentError,
+            "Unknown types: #{unknown_types.join(', ')}. Valid types: #{MissingFileRules.type_names.join(', ')}"
         end
 
         def affected_count
@@ -75,22 +75,26 @@ module Geo
         end
 
         def count_capped?
-          counts.values.any? { |count| count >= COUNT_LIMIT }
+          capped?(counts)
+        end
+
+        # "Up to" because a record whose file is still in storage is skipped, and only a real run
+        # checks storage.
+        def dry_run_message(count_label)
+          destroyable = "#{destroyable_count}#{'+' if capped?(destroyable_counts)}"
+
+          "Dry run: up to #{destroyable} of #{count_label} records would be destroyed. " \
+            "Re-run with DRY_RUN=false to resolve."
         end
 
         def sample(limit: 5)
           return [] if inactive?
 
-          samples = destroyable_counts.keys.flat_map do |model|
-            key = model_id_column(model)
+          # Per model rather than overall, so an opted-in type is never crowded out of the dry run
+          # by uploads: its project paths are what the operator needs to see.
+          samples = destroyable_counts.keys.flat_map { |model| sample_lines(model, limit) }
 
-            matching(verification_state_class(model).all)
-              .order(key => :asc).limit(limit).pluck(key).map do |id|
-              "#{model.name} ##{id}"
-            end
-          end
-
-          samples.first(limit) + manual_lines
+          samples + manual_lines
         end
 
         def apply(limit: nil)
@@ -126,6 +130,15 @@ module Geo
 
           messages << "Skipped #{@skipped_count} records because their file is still in storage." if @skipped_count > 0
 
+          if @kept_count > 0
+            messages << "Kept #{@kept_count} records because their rule keeps them, see the dry run for the reason."
+          end
+
+          if @unconfirmed_count > 0
+            messages << "Skipped #{@unconfirmed_count} records because storage could not confirm the file is " \
+              "missing, see the Geo log."
+          end
+
           messages << "#{@failed_count} records could not be destroyed, see the Geo log." if @failed_count > 0
 
           if @recovery_dump_path
@@ -137,6 +150,10 @@ module Geo
         end
 
         private
+
+        def capped?(model_counts)
+          model_counts.values.any? { |count| count >= COUNT_LIMIT }
+        end
 
         def pattern
           error_type.match_pattern
@@ -174,8 +191,7 @@ module Geo
           @counts ||= if inactive?
                         {}
                       else
-                        model_classes.index_with { |model| matching_count(model) }
-                                     .reject { |_model, count| count == 0 }
+                        model_classes.index_with { |model| matching_count(model).nonzero? }.compact
                       end
         end
 
@@ -189,16 +205,72 @@ module Geo
           counts.select { |model, _count| destroyable?(model) }
         end
 
+        # Number of records of opted-in types that the rule's keep? would not keep.
+        def destroyable_count
+          destroyable_counts.sum { |model, count| count_destroyable_records(model, count) }
+        end
+
+        # Loads the records only for a rule that can keep some, because keep? is per record and may not
+        # be expressible in SQL (the project lives in another database). Stops once it has scanned
+        # COUNT_LIMIT rows, like matching_count, and never reports more than that count, so a capped
+        # count stays capped rather than growing by a batch.
+        def count_destroyable_records(model, count)
+          rule = rule_for(model)
+          return count unless rule.keeps_records?
+
+          scanned = 0
+          not_kept = 0
+
+          each_matching_batch(model) do |ids|
+            not_kept += records_for(model, ids, rule).count { |record| !rule.keep?(record) }
+            scanned += ids.size
+
+            break if scanned >= COUNT_LIMIT
+          end
+
+          [not_kept, count].min
+        end
+
         def destroyable?(model)
-          DESTROYABLE_MODELS.any? { |destroyable| model <= destroyable }
+          rule_for(model).present?
+        end
+
+        # nil when the model is not destroyable with the opted-in types.
+        def rule_for(model)
+          return @rules[model] if @rules.key?(model)
+
+          @rules[model] = MissingFileRules.for(model, types: @types)
         end
 
         def manual_lines
           counts.reject { |model, _count| destroyable?(model) }
                 .map do |model, count|
-                  "#{model.name}: #{count_label(count)} records need manual cleanup, " \
+                  line = "#{model.name}: #{count_label(count)} records need manual cleanup, " \
                     "see #{error_type.docs}."
+                  type_name = MissingFileRules.type_name_for(model)
+
+                  type_name ? "#{line} Add TYPES=#{type_name} to destroy them." : line
                 end
+        end
+
+        # preload with no arguments raises, and the default rule has nothing to preload. A
+        # plain array, not a relation: the callers only iterate it.
+        def records_for(model, ids, rule)
+          relation = model.id_in(ids)
+          relation = relation.preload(*rule.preload) if rule.preload.any?
+
+          relation.to_a
+        end
+
+        # Dry-run lines for one model, described by its rule so opted-in types carry their
+        # project paths.
+        def sample_lines(model, limit)
+          rule = rule_for(model)
+          ids = matching(verification_state_class(model))
+            .order(model_id_column(model) => :asc)
+            .limit(limit).select(model_id_column(model))
+
+          records_for(model, ids, rule).map { |record| rule.describe(record) }
         end
 
         def count_label(count)
@@ -290,16 +362,24 @@ module Geo
         # (a HEAD request, for object storage) per record.
         def destroy_records(model, ids, remaining)
           destroyed_ids = []
+          rule = rule_for(model)
 
-          model.id_in(ids).each do |record|
+          records_for(model, ids, rule).each do |record|
             break if remaining && destroyed_ids.size >= remaining
+
+            # Checked before storage, so a kept record costs no storage request.
+            if rule.keep?(record)
+              @kept_count += 1
+              next
+            end
+
             next unless file_missing?(record)
 
             # Dumped before the destroy, so a row that fails to destroy leaves a harmless extra
             # line rather than a destroyed row with no way back.
-            write_recovery_dump(record)
+            write_recovery_dump(record, rule)
 
-            record.destroy!
+            rule.destroy!(record)
             destroyed_ids << record.id
           rescue StandardError => e
             # Keep going: one record we cannot destroy (for example an upload whose owning model
@@ -387,28 +467,25 @@ module Geo
           options[:recovery_dump_dir].presence || Rails.root.join('tmp').to_s
         end
 
-        def write_recovery_dump(record)
+        def write_recovery_dump(record, rule)
           return unless @recovery_dump
 
-          @recovery_dump.puts(
-            ::Gitlab::Json.dump(model: record.class.name, attributes: record.attributes)
-          )
+          @recovery_dump.puts(::Gitlab::Json.dump(rule.dump_line(record)))
 
           @dumped_count += 1
         end
 
-        # Storage has the last word: the failure text says the file was gone when verification
-        # ran, and this confirms it is still gone now. Reuses the predicate verification itself
-        # uses, so "missing" means here what it meant when the failure was recorded. Anything
-        # else is left alone and counted as skipped, including the case where we cannot reach
-        # storage, because then we cannot prove the file is missing.
+        # @note Storage has the last word. A file still there counts as skipped; a storage error counts as
+        #   unconfirmed (a 403 Forbidden reads as missing to verification but proves nothing), so only a
+        #   confirmed absence ever destroys a record.
+        # @return [Boolean] whether storage confirms the file is missing
         def file_missing?(record)
-          missing = !record.replicator.resource_exists?
+          missing = !record.replicator.resource_exists_strictly?
           @skipped_count += 1 unless missing
 
           missing
         rescue StandardError => e
-          @skipped_count += 1
+          @unconfirmed_count += 1
 
           log(
             "Could not check storage for a replicable with a failed verification",

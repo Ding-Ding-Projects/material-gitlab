@@ -24,6 +24,18 @@ RSpec.shared_examples Security::ApplicationController do
         expect(response).to have_gitlab_http_status(:not_found)
       end
     end
+
+    context 'and the user cannot read the instance security dashboard' do
+      it 'responds with forbidden' do
+        dashboard = InstanceSecurityDashboard.new(security_application_controller_user)
+        allow(InstanceSecurityDashboard).to receive(:new).and_return(dashboard)
+        stub_ability(security_application_controller_user, dashboard, read_instance_security_dashboard: false)
+
+        security_application_controller_child_action
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+      end
+    end
   end
 
   context 'when the user is not authenticated' do

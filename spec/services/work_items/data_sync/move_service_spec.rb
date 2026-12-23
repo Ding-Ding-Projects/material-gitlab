@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe WorkItems::DataSync::MoveService, feature_category: :team_planning do
+RSpec.describe WorkItems::DataSync::MoveService, :clean_gitlab_redis_rate_limiting, feature_category: :team_planning do
   let_it_be(:support_bot) { create(:support_bot) }
   let_it_be(:group) { create(:group) }
   let_it_be(:project) { create(:project, group: group) }
@@ -20,6 +20,31 @@ RSpec.describe WorkItems::DataSync::MoveService, feature_category: :team_plannin
       target_namespace: target_namespace,
       current_user: current_user
     )
+  end
+
+  describe '#verification_error' do
+    subject(:verification_error) { service.verification_error }
+
+    context 'when a verification fails' do
+      let_it_be(:current_user) { target_project_member }
+
+      it 'returns the error response without moving the work item' do
+        expect(verification_error).to be_error
+        expect(verification_error.errors).to contain_exactly('Unable to move. You have insufficient permissions.')
+        expect(original_work_item.reload).to have_attributes(state: 'opened', moved_to_id: nil)
+        expect(target_project.work_items).to be_empty
+      end
+    end
+
+    context 'when every verification passes' do
+      let_it_be(:current_user) { projects_member }
+
+      it 'returns nil without moving the work item' do
+        expect(verification_error).to be_nil
+        expect(original_work_item.reload).to have_attributes(state: 'opened', moved_to_id: nil)
+        expect(target_project.work_items).to be_empty
+      end
+    end
   end
 
   context 'when user does not have permissions' do
@@ -140,6 +165,70 @@ RSpec.describe WorkItems::DataSync::MoveService, feature_category: :team_plannin
           expect(response).to be_success
           expect(new_work_item.work_item_type_id).to eq(incident_type.id)
         end
+
+        it 'keeps the requested type when verification_error runs before execute', :aggregate_failures do
+          expect(service.verification_error).to be_nil
+
+          response = service.execute
+
+          expect(response).to be_success
+          expect(response[:work_item].work_item_type_id).to eq(incident_type.id)
+        end
+
+        context 'when the converted type can have the existing children' do
+          let_it_be_with_reload(:task_child) { create(:work_item, :task, project: project) }
+
+          before do
+            create(:parent_link, work_item_parent: original_work_item, work_item: task_child)
+            stub_feature_flags(cleanup_data_source_work_item_data: false)
+          end
+
+          it 'preserves the hierarchy after converting the issue to an incident', :aggregate_failures do
+            response = service.execute
+            target_parent = response[:work_item]
+            target_child = WorkItem.find(task_child.reload.moved_to_id)
+
+            expect(response).to be_success
+            expect(target_parent.work_item_type_id).to eq(incident_type.id)
+            expect(target_child).to have_attributes(namespace_id: target_namespace.id, state: 'opened')
+            expect(target_child.parent_link.work_item_parent_id).to eq(target_parent.id)
+          end
+        end
+
+        context 'when the converted type cannot have the existing children' do
+          let_it_be_with_reload(:task_child) { create(:work_item, :task, project: project) }
+          let_it_be(:parent_link) do
+            create(:parent_link, work_item_parent: original_work_item, work_item: task_child)
+          end
+
+          let(:target_work_item_type_id) { build(:work_item_system_defined_type, :task).id }
+
+          before do
+            stub_feature_flags(cleanup_data_source_work_item_data: false)
+          end
+
+          it 'rejects the move before mutating either project', :aggregate_failures do
+            response = nil
+            validation_message = format(
+              _('cannot be changed to %{new_type} with these child item types.'), new_type: 'Task'
+            )
+
+            expect { response = service.execute }
+              .to not_change { WorkItem.count }
+              .and not_change { WorkItems::ParentLink.count }
+              .and not_change { Note.where(system: true).count }
+
+            expect(response).to be_error
+            expect(response).to have_attributes(
+              http_status: :unprocessable_entity,
+              message: "#{WorkItem.human_attribute_name(:work_item_type_id)} #{validation_message}"
+            )
+            expect(WorkItem.where(namespace_id: target_namespace.id)).to be_empty
+            expect(original_work_item.reload).to have_attributes(state: 'opened', moved_to_id: nil)
+            expect(task_child.reload).to have_attributes(state: 'opened', moved_to_id: nil)
+            expect(task_child.parent_link).to have_attributes(work_item_parent_id: original_work_item.id)
+          end
+        end
       end
 
       context 'when the type id does not resolve in the target namespace' do
@@ -151,6 +240,13 @@ RSpec.describe WorkItems::DataSync::MoveService, feature_category: :team_plannin
         it 'does not create a new work item' do
           expect { service.execute }.not_to change { WorkItem.count }
         end
+      end
+
+      context 'when the target type is ticket' do
+        let(:target_work_item_type_id) { build(:work_item_system_defined_type, :ticket).id }
+
+        it_behaves_like 'fails to transfer work item',
+          'Unable to perform this action. Work items cannot be converted to this type.'
       end
 
       context 'when moving within the same namespace' do
@@ -358,9 +454,12 @@ RSpec.describe WorkItems::DataSync::MoveService, feature_category: :team_plannin
             allow(ServiceDesk).to receive(:enabled?).and_return(true)
           end
 
-          it 'preserves the external author' do
-            new_work_item = service.execute[:work_item]
+          it 'moves the ticket and preserves the external author', :aggregate_failures do
+            result = service.execute
+            new_work_item = result[:work_item]
 
+            expect(result).to be_success
+            expect(new_work_item.work_item_type).to be_ticket
             expect(new_work_item.service_desk_reply_to).to eq('user@example.com')
             expect(new_work_item.external_author).to eq('user@example.com')
             expect(new_work_item.author).to eq(support_bot)
@@ -375,6 +474,93 @@ RSpec.describe WorkItems::DataSync::MoveService, feature_category: :team_plannin
             expect(result[:message]).to contain_exactly(/could not be found or is not accessible/)
           end
         end
+      end
+    end
+  end
+
+  describe 'rate limiting' do
+    let_it_be(:current_user) { projects_member }
+
+    def move(work_item)
+      described_class.new(work_item: work_item, target_namespace: target_namespace, current_user: current_user).execute
+    end
+
+    it 'is scoped to the user on the work_item_move key' do
+      limiter = described_class.rate_limiter_scoped_and_keyed
+
+      expect(limiter.key).to eq(:work_item_move)
+      expect(limiter.opts[:scope]).to eq({ user: :current_user })
+    end
+
+    context 'when the user is throttled' do
+      before do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:work_item_move, scope: { user: current_user }, users_allowlist: []).and_return(true)
+      end
+
+      it 'raises a rate limited error and does not move the work item' do
+        expect { service.execute }.to raise_error(RateLimitedService::RateLimitedError)
+        expect(original_work_item.reload).to be_opened
+        expect(original_work_item.moved_to).to be_nil
+      end
+    end
+
+    context 'when the limit is changed in the application settings',
+      :freeze_time do
+      before do
+        stub_application_setting(work_item_move_limit: 1)
+      end
+
+      it 'raises a rate limited error after the configured number of moves' do
+        expect(move(create(:work_item, :opened, project: project))).to be_success
+
+        expect { service.execute }.to raise_error(RateLimitedService::RateLimitedError)
+      end
+
+      it 'shares the counter with cloning' do
+        clone = ::WorkItems::DataSync::CloneService.new(
+          work_item: original_work_item, target_namespace: target_namespace, current_user: current_user
+        )
+        expect(clone.execute).to be_success
+
+        expect { service.execute }.to raise_error(RateLimitedService::RateLimitedError)
+      end
+
+      it 'does not count moves run without rate limiting' do
+        move_without_limit = described_class.new(
+          work_item: create(:work_item, :opened, project: project), target_namespace: target_namespace,
+          current_user: current_user
+        )
+        expect(move_without_limit.execute_without_rate_limiting).to be_success
+
+        expect(service.execute).to be_success
+      end
+    end
+
+    context 'when the limit is set to 0', :freeze_time do
+      before do
+        stub_application_setting(work_item_move_limit: 0)
+      end
+
+      it 'does not rate limit the moves' do
+        expect(move(create(:work_item, :opened, project: project))).to be_success
+        expect(service.execute).to be_success
+      end
+    end
+
+    context 'when the limit is not enforced yet', :freeze_time, :request_store, :clean_gitlab_redis_rate_limiting do
+      before do
+        stub_feature_flags(work_item_move_rate_limit_enforce: false)
+        stub_application_setting(work_item_move_limit: 1)
+      end
+
+      it 'counts the moves in log mode without blocking them' do
+        expect(move(create(:work_item, :opened, project: project))).to be_success
+        expect(service.execute).to be_success
+
+        expect(Gitlab::Instrumentation::RateLimitState.payload[:rate_limit_state])
+          .to include('applimiter_work_item_move:limit_work_item_moves_by_user_log:log')
       end
     end
   end

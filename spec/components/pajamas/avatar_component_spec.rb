@@ -2,12 +2,12 @@
 
 require "spec_helper"
 
-RSpec.describe Pajamas::AvatarComponent, type: :component, feature_category: :design_system do
-  let_it_be(:user) { create(:user) }
-  let_it_be(:project) { create(:project) }
-  let_it_be(:group) { create(:group) }
+RSpec.describe Pajamas::AvatarComponent, feature_category: :design_system do
   let_it_be(:email) { Pajamas::AvatarEmail.new('kitty@cat.com') }
 
+  let(:user) { build_stubbed(:user) }
+  let(:project) { build_stubbed(:project) }
+  let(:group) { build_stubbed(:group) }
   let(:options) { {} }
 
   before do
@@ -36,7 +36,7 @@ RSpec.describe Pajamas::AvatarComponent, type: :component, feature_category: :de
 
       it "has default shape (rect)" do
         expect(page).to have_css ".gl-avatar"
-        expect(page).not_to have_css ".gl-avatar-circle"
+        expect(page).to have_no_css ".gl-avatar-circle"
       end
     end
 
@@ -45,7 +45,7 @@ RSpec.describe Pajamas::AvatarComponent, type: :component, feature_category: :de
 
       it "has default shape (rect)" do
         expect(page).to have_css ".gl-avatar"
-        expect(page).not_to have_css ".gl-avatar-circle"
+        expect(page).to have_no_css ".gl-avatar-circle"
       end
     end
   end
@@ -89,6 +89,23 @@ RSpec.describe Pajamas::AvatarComponent, type: :component, feature_category: :de
           )
         end
       end
+
+      context "when avatar_url already has query params" do
+        before do
+          allow(item).to receive(:avatar_url).and_return "/example.png?v=123"
+          render_inline(described_class.new(item, **options))
+        end
+
+        it "appends width with & separator" do
+          expect(page).to have_css "img.gl-avatar[src='/example.png?v=123&width=64']"
+        end
+
+        it "uses correct srcset with & separator" do
+          expect(page).to have_css(
+            "img.gl-avatar[srcset='/example.png?v=123&width=64 1x, /example.png?v=123&width=128 2x']"
+          )
+        end
+      end
     end
 
     context "when a project or group has no uploaded image" do
@@ -100,7 +117,7 @@ RSpec.describe Pajamas::AvatarComponent, type: :component, feature_category: :de
 
       it "automatically sets aria-hidden to true and omits alt text for accessibility" do
         expect(page).to have_css "div.gl-avatar.gl-avatar-identicon[aria-hidden]"
-        expect(page).not_to have_css "div.gl-avatar.gl-avatar-identicon[alt]"
+        expect(page).to have_no_css "div.gl-avatar.gl-avatar-identicon[alt]"
       end
 
       context "when the item has no id" do

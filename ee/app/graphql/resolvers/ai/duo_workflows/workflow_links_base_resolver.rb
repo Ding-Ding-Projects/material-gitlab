@@ -4,7 +4,9 @@ module Resolvers
   module Ai
     module DuoWorkflows
       class WorkflowLinksBaseResolver < BaseResolver # rubocop:disable Graphql/ResolverType -- abstract base; each subclass defines its own type
-        def resolve(link_type: nil)
+        include LooksAhead
+
+        def resolve_with_lookahead(link_type: nil, **args)
           association = self.class.links_association
           raise NotImplementedError, "#{self.class} must set `links_association`" unless association
 
@@ -12,12 +14,17 @@ module Resolvers
           links = object.public_send(association)
           # rubocop:enable GitlabSecurity/PublicSend
           links = links.with_link_type(link_type) if link_type
+          links = filter_links(links, **args)
 
           # Preload both sides of the join so the connection's `work_item` /
-          # `workflow` fields don't N+1. The artifact side is whichever association
-          # the concrete join model wired up via `links_workflow_to`.
+          # `workflow` fields don't N+1, and the workflow's own associations so its
+          # per-session user / project / agent fields don't either. The artifact side
+          # is whichever association the concrete join model wired up via `links_workflow_to`.
           # rubocop:disable CodeReuse/ActiveRecord -- generic join preload to avoid N+1 on the link's sides
-          links.preload(:workflow, links.klass.workflow_artifact_association)
+          apply_lookahead(links.preload(
+            links.klass.workflow_artifact_association,
+            workflow: [:project, :user, :namespace, { ai_catalog_item_version: :item }]
+          ))
           # rubocop:enable CodeReuse/ActiveRecord
         end
 
@@ -36,6 +43,12 @@ module Resolvers
               required: false,
               description: 'Filter links by their link type.'
           end
+        end
+
+        private
+
+        def filter_links(links, **)
+          links
         end
       end
     end

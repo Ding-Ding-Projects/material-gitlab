@@ -9,6 +9,7 @@ module WikiActions
   include SafeFormatHelper
   extend ActiveSupport::Concern
   include StrongPaginationParams
+  include InternalRedirect
 
   RESCUE_GIT_TIMEOUTS_IN = %w[index show raw edit history diff pages templates].freeze
 
@@ -26,16 +27,28 @@ module WikiActions
     end
 
     before_action { respond_to :html }
+    # Taken before anything can render the layout, which would show the flag as a flash alert.
+    before_action(only: :show) do
+      @page_changed = flash[:wiki_page_changed].present?
+      flash.delete(:wiki_page_changed)
+    end
 
     before_action :authorize_read_wiki!
-    before_action :authorize_create_wiki!, only: [:edit, :create, :destroy]
+    before_action :check_unauthenticated_wiki_read_rate_limit!
+    before_action :authorize_create_wiki!, only: [:edit, :create]
+    before_action :authorize_delete_wiki!, only: :destroy
 
     before_action :wiki
+    before_action :send_repository_upload, only: :show, if: :repository_upload?
     before_action :page, only: [:show, :edit, :update, :history, :destroy, :diff]
     before_action :load_sidebar, except: [:pages, :index]
 
     before_action do
-      push_force_frontend_feature_flag(:glql_load_on_click, !!container&.glql_load_on_click_feature_flag_enabled?)
+      push_force_frontend_feature_flag(:glql_load_on_click, Banzai::FeatureFlags.glql_load_on_click_enabled?(container))
+    end
+
+    before_action only: [:show] do
+      push_frontend_feature_flag(:wiki_collaborative_editing, container.root_ancestor)
     end
 
     before_action only: [:show, :edit, :update] do
@@ -43,8 +56,8 @@ module WikiActions
     end
 
     before_action only: [:edit, :update], unless: :valid_encoding? do
-      if params[:id].present?
-        redirect_to wiki_page_path(wiki, page || params[:id])
+      if id_param.present?
+        redirect_to wiki_page_path(wiki, page || id_param)
       else
         redirect_to wiki_path(wiki)
       end
@@ -78,7 +91,8 @@ module WikiActions
       SecureRandom.uuid,
       random_title: true,
       view: 'create',
-      selected_template_slug: selected_template_slug
+      selected_template_slug: selected_template_slug,
+      back_url: redirection_params[:back_url]
     )
   end
 
@@ -89,22 +103,8 @@ module WikiActions
     redirect_to wiki_page_path(wiki, Wiki::HOMEPAGE)
   end
 
-  # rubocop:disable Gitlab/ModuleWithInstanceVariables
   def pages
-    @wiki_entries = WikiDirectory.group_pages(pages_list)
-
     render 'shared/wikis/pages'
-  end
-
-  def pages_list
-    strong_memoize(:pages_list) do
-      Kaminari.paginate_array(
-        # only include pages not starting with 'templates/'
-        wiki
-          .list_pages(direction: params[:direction])
-          .reject { |page| page.slug.start_with?('templates/', 'uploads/') }
-      ).page(pagination_params[:page])
-    end
   end
 
   def templates_list
@@ -112,19 +112,15 @@ module WikiActions
       Kaminari.paginate_array(
         # only include pages starting with 'templates/'
         wiki
-          .list_pages(direction: params[:direction])
+          .list_pages(direction: direction_param)
           .select { |page| page.slug.start_with?('templates/') }
       ).page(pagination_params[:page])
     end
   end
 
   def templates
-    @wiki_entries_count = templates_list.total_count
-    @wiki_entries = WikiDirectory.group_pages(templates_list, templates: true)
-
     render 'shared/wikis/templates'
   end
-  # rubocop:enable Gitlab/ModuleWithInstanceVariables
 
   # `#show` handles a number of scenarios:
   #
@@ -134,15 +130,20 @@ module WikiActions
   #   then display a create form.
   # - Otherwise show the empty wiki page and invite the user to create a page.
   #
+  # Note that the first two are *reversed* for URLs that start with
+  # "uploads/": we check for a file first, then a page.
+  #
   # rubocop:disable Gitlab/ModuleWithInstanceVariables
   def show
     if page
       set_encoding_error unless valid_encoding?
 
       # Assign vars expected by MarkupHelper
-      @ref = params[:version_id]
+      @ref = version_id_param
       @path = page.path
       @templates = templates_list
+      @error = flash[:error]
+      flash.delete(:error)
 
       log_wiki_page_view
 
@@ -156,21 +157,22 @@ module WikiActions
   end
 
   def handle_redirection
-    redir = find_redirection(params[:id]) unless params[:redirect_limit_reached] || params[:no_redirect]
+    skip_redirection = redirection_params[:redirect_limit_reached] || redirection_params[:no_redirect]
+    redir = find_redirection(id_param) unless skip_redirection
     if redir.is_a?(Hash) && redir[:error]
       message = safe_format(
         s_('Wiki|The page at %{code_start}%{redirected_from}%{code_end} redirected too many times. ' \
           'You are now editing the page at %{code_start}%{redirected_from}%{code_end}.'),
         tag_pair(helpers.content_tag(:code), :code_start, :code_end),
-        redirected_from: params[:id]
+        redirected_from: id_param
       )
       redirect_to(
-        "#{wiki_page_path(wiki, params[:id])}?redirect_limit_reached=true",
+        "#{wiki_page_path(wiki, id_param)}?redirect_limit_reached=true",
         status: :found,
         notice: message
       )
     elsif redir
-      redirected_from = params[:redirected_from] || params[:id]
+      redirected_from = redirection_params[:redirected_from] || id_param
       message = safe_format(
         s_('Wiki|The page at %{code_start}%{redirected_from}%{code_end} ' \
           'has been moved to %{code_start}%{redirected_to}%{code_end}.'),
@@ -193,9 +195,9 @@ module WikiActions
   end
 
   def handle_create_form
-    title = params[:id]
-    if params[:redirected_from] # override the notice if redirected
-      redirected_link = helpers.link_to('', "#{wiki_page_path(wiki, params[:redirected_from])}?no_redirect=true")
+    redirected_from = redirection_params[:redirected_from]
+    if redirected_from # override the notice if redirected
+      redirected_link = helpers.link_to('', "#{wiki_page_path(wiki, redirected_from)}?no_redirect=true")
       flash[:notice] = safe_format(
         s_('Wiki|The page at %{code_start}%{redirected_from}%{code_end} tried to redirect to ' \
           '%{code_start}%{redirected_to}%{code_end}, but it does not exist. You are now ' \
@@ -204,17 +206,17 @@ module WikiActions
           ),
         tag_pair(helpers.content_tag(:code), :code_start, :code_end),
         tag_pair(redirected_link, :link_start, :link_end),
-        redirected_from: params[:redirected_from],
-        redirected_to: params[:id]
+        redirected_from: redirected_from,
+        redirected_to: id_param
       )
     end
 
-    @page = build_page(title: title)
+    @page = build_page(title: id_param)
     @templates = templates_list
 
     render 'shared/wikis/show'
 
-    flash[:notice] = nil if params[:redirected_from]
+    flash[:notice] = nil if redirected_from
   end
 
   def raw
@@ -231,17 +233,34 @@ module WikiActions
   def update
     return render('shared/wikis/empty') unless can?(current_user, :create_wiki, container)
 
-    response = WikiPages::UpdateService.new(
-      container: container,
-      current_user: current_user,
-      params: wiki_params
-    ).execute(page)
+    continuation = params.permit(:collaboration_session_id, :collaboration_save_id)
+    collaborative = continuation[:collaboration_session_id].present? && continuation[:collaboration_save_id].present? &&
+      Feature.enabled?(:wiki_collaborative_editing, container.root_ancestor)
+
+    response = if collaborative
+                 Wikis::CollaborativeUpdateService.new(container: container, current_user: current_user,
+                   params: wiki_params).execute(page, session_id: continuation[:collaboration_session_id],
+                     save_id: continuation[:collaboration_save_id])
+               else
+                 WikiPages::UpdateService.new(
+                   container: container,
+                   current_user: current_user,
+                   params: wiki_params
+                 ).execute(page)
+               end
+
     @page = response.payload[:page]
 
     if response.success?
       handle_action_success :updated, @page
     else
-      flash[:error] = response.message
+      # On a conflict the wiki form shows its own alert, so pass a flag instead of the message.
+      if response.reason == :page_changed
+        flash[:wiki_page_changed] = true
+      else
+        flash[:error] = response.message
+      end
+
       redirect_to wiki_page_path(wiki, @page, action: :show, edit: 'true')
     end
   end
@@ -264,14 +283,8 @@ module WikiActions
   end
   # rubocop:enable Gitlab/ModuleWithInstanceVariables
 
-  # rubocop:disable Gitlab/ModuleWithInstanceVariables
   def history
     if page
-      @commits_count = page.count_versions
-      @commits = Kaminari.paginate_array(page.versions(page: pagination_params[:page].to_i),
-        total_count: page.count_versions)
-        .page(pagination_params[:page])
-
       render 'shared/wikis/history'
     else
       redirect_to(
@@ -280,7 +293,6 @@ module WikiActions
       )
     end
   end
-  # rubocop:enable Gitlab/ModuleWithInstanceVariables
 
   # rubocop:disable Gitlab/ModuleWithInstanceVariables
   def diff
@@ -288,7 +300,7 @@ module WikiActions
 
     apply_diff_view_cookie!
 
-    @diffs = page.diffs(diff_options)
+    @diffs = page.diffs(diff_options, previous_path: version_page_history&.previous_path_at(version_id_param))
     @diff_notes_disabled = true
 
     render 'shared/wikis/diff'
@@ -303,18 +315,48 @@ module WikiActions
     if response.success?
       flash[:toast] = _("Wiki page was successfully deleted.")
 
-      redirect_to wiki_path(wiki), status: :found
+      redirect_to wiki_back_path || wiki_path(wiki), status: :found
     else
       flash[:error] = response.message
       redirect_to wiki_page_path(wiki, page, action: :show, edit: 'true'), status: :found
     end
   end
 
-  def git_access
-    render 'shared/wikis/git_access'
+  private
+
+  def wiki_back_path
+    path = sanitize_redirect(redirection_params[:back_url])
+    return unless path&.start_with?("#{wiki.wiki_base_path}/")
+    return if Gitlab::PathTraversal.path_traversal?(Gitlab::Utils.decode_path(path))
+
+    path
+  rescue Gitlab::Utils::DoubleEncodingError
+    nil
   end
 
-  private
+  def wiki_page_params
+    params.permit(:id, :version_id)
+  end
+
+  def id_param
+    wiki_page_params[:id]
+  end
+
+  def version_id_param
+    wiki_page_params[:version_id]
+  end
+
+  def redirection_params
+    params.permit(:redirect_limit_reached, :no_redirect, :redirected_from, :back_url)
+  end
+
+  def direction_param
+    params.permit(:direction)[:direction]
+  end
+
+  def view_param
+    params.permit(:view)[:view]
+  end
 
   def handle_action_success(action, page)
     if page.title == Wiki::SIDEBAR
@@ -334,12 +376,18 @@ module WikiActions
     raise NotImplementedError
   end
 
+  def check_unauthenticated_wiki_read_rate_limit!
+    return if current_user
+
+    check_rate_limit!(:wiki_read_unauthenticated, scope: Gitlab::ApplicationRateLimiter.parent_scope(container))
+  end
+
   def show_create_form?
     can?(current_user, :create_wiki, container) &&
       page.nil? &&
       # Only show the form when the user has navigated from
       # the 'empty wiki' or '404' page
-      params[:view] == 'create'
+      view_param == 'create'
   end
 
   def wiki
@@ -357,13 +405,31 @@ module WikiActions
 
   def page
     strong_memoize(:page) do
-      wiki.find_page(*page_params, load_content: load_content?)
+      page_at_previous_slug || wiki.find_page(*page_params, load_content: load_content?)
     end
   end
 
+  def page_at_previous_slug
+    return unless version_page_history
+
+    current_page = version_page_history.wiki_page
+    slug = version_page_history.slug_at(version_id_param)
+    return if slug.nil? || slug == current_page.slug
+
+    wiki.find_page(slug, version_id_param, load_content: load_content?)&.as_version_of(current_page)
+  end
+
+  def version_page_history
+    return unless %w[show diff].include?(action_name) && version_id_param.present?
+
+    current_page = wiki.find_page(id_param, load_content: false)
+    Wikis::PageHistory.new(current_page) if current_page
+  end
+  strong_memoize_attr :version_page_history
+
   # rubocop:disable Gitlab/ModuleWithInstanceVariables
   def load_sidebar
-    @sidebar_page = wiki.find_sidebar(params[:version_id])
+    @sidebar_page = wiki.find_sidebar(version_id_param)
   end
   # rubocop:enable Gitlab/ModuleWithInstanceVariables
 
@@ -379,9 +445,9 @@ module WikiActions
 
   def page_params
     keys = [:id]
-    keys << :version_id if %w[show diff].include?(params[:action])
+    keys << :version_id if %w[show diff].include?(action_name)
 
-    params.values_at(*keys)
+    wiki_page_params.values_at(*keys)
   end
 
   def valid_encoding?
@@ -399,11 +465,7 @@ module WikiActions
 
   def file_blob
     strong_memoize(:file_blob) do
-      commit = wiki.repository.commit(wiki.default_branch)
-
-      next unless commit
-
-      wiki.repository.blob_at(commit.id, params[:id])
+      wiki.repository.blob_at(wiki.default_branch, id_param)
     end
   end
 
@@ -428,6 +490,14 @@ module WikiActions
     send_blob(wiki.repository, file_blob)
   end
 
+  def repository_upload?
+    id_param.start_with?("#{Wikis::CreateAttachmentService::ATTACHMENT_PATH}/")
+  end
+
+  def send_repository_upload
+    send_wiki_file_blob(wiki, file_blob) if file_blob
+  end
+
   def log_wiki_page_view
     return unless current_user
 
@@ -438,7 +508,7 @@ module WikiActions
   def load_content?
     skip_actions = %w[history destroy diff]
 
-    return false if skip_actions.include?(params[:action])
+    return false if skip_actions.include?(action_name)
 
     true
   end
@@ -517,13 +587,19 @@ module WikiActions
       raise RedirectsFileTooLargeError, 'Redirects file is too large' if redirects_file&.truncated?
 
       if redirects_file
-        YAML.safe_load(redirects_file.data)
-          .to_h
+        redirects = YAML.safe_load(redirects_file.data)
+        redirects = {} unless redirects.is_a?(Hash)
+
+        redirects
+          .reject { |k, _| WikiPage.placeholder_path?(k) } # Ignore entries that would hijack the create form URL
           .transform_values { |v| v.to_s.gsub(%r{^[\\/]+}, "") } # Remove leading slashes from filenames
           .transform_values { |v| v.to_s.gsub(%r{[\\/]+$}, "") } # Remove trailing slashes from filenames
       else
         {}
       end
+    rescue Psych::Exception, ArgumentError, TypeError
+      # Psych raises ArgumentError and TypeError for malformed tags, such as `!float ~`.
+      {}
     end
   end
 end

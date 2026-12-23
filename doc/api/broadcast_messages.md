@@ -1,7 +1,7 @@
 ---
 stage: Growth
 group: Acquisition
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Broadcast Messages API
 description: Manage broadcast messages with user role targeting, path filtering, and customizable themes.
 ---
@@ -16,6 +16,7 @@ description: Manage broadcast messages with user role targeting, path filtering,
 {{< history >}}
 
 - `target_access_levels` [introduced](https://gitlab.com/gitlab-org/growth/team-tasks/-/issues/461) in GitLab 14.8 [with a feature flag](../administration/feature_flags/_index.md) named `role_targeted_broadcast_messages`. Disabled by default.
+- `target_access_levels` [generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/399200) in GitLab 16.0. Feature flag `role_targeted_broadcast_messages` removed.
 - `theme` [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/498900) in GitLab 17.6.
 
 {{< /history >}}
@@ -45,7 +46,8 @@ GET /broadcast_messages
 Example request:
 
 ```shell
-curl "https://gitlab.example.com/api/v4/broadcast_messages"
+curl --request GET \
+  --url "https://gitlab.example.com/api/v4/broadcast_messages"
 ```
 
 Example response:
@@ -92,7 +94,8 @@ Parameters:
 Example request:
 
 ```shell
-curl "https://gitlab.example.com/api/v4/broadcast_messages/1"
+curl --request GET \
+  --url "https://gitlab.example.com/api/v4/broadcast_messages/1"
 ```
 
 Example response:
@@ -165,8 +168,9 @@ The `theme` options are defined in the `System::BroadcastMessage` class. The fol
 Example request:
 
 ```shell
-curl --data "message=Deploy in progress&target_access_levels[]=10&target_access_levels[]=30&theme=red" \
+curl --request POST \
   --header "PRIVATE-TOKEN: <your_access_token>" \
+  --data "message=Deploy in progress&target_access_levels[]=10&target_access_levels[]=30&theme=red" \
   --url "https://gitlab.example.com/api/v4/broadcast_messages"
 ```
 

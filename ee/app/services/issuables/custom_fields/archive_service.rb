@@ -19,7 +19,7 @@ module Issuables
       end
 
       def execute
-        return NotAuthorizedError unless can?(current_user, :admin_custom_field, group)
+        return NotAuthorizedError unless Ability.allowed?(current_user, :archive_custom_field, group)
         return AlreadyArchivedError unless custom_field.active?
 
         custom_field.archived_at = Time.current

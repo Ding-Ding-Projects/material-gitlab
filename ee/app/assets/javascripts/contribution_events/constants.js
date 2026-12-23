@@ -8,7 +8,7 @@ import {
 } from '~/contribution_events/constants';
 import { EPIC_NOTEABLE_TYPE } from '~/notes/constants';
 
-// eslint-disable-next-line import/export
+// eslint-disable-next-line import-x/export
 export * from '~/contribution_events/constants';
 
 export const TARGET_TYPE_EPIC = 'Epic';
@@ -19,7 +19,7 @@ export const WORK_ITEM_ISSUE_TYPE_REQUIREMENT = 'requirement';
 export const WORK_ITEM_ISSUE_TYPE_OBJECTIVE = 'objective';
 export const WORK_ITEM_ISSUE_TYPE_KEY_RESULT = 'key_result';
 
-// eslint-disable-next-line import/export
+// eslint-disable-next-line import-x/export
 export const EVENT_CREATED_I18N = Object.freeze({
   ...CE_EVENT_CREATED_I18N,
   [TARGET_TYPE_EPIC]: s__('ContributionEvent|Opened Epic %{targetLink} in %{resourceParentLink}.'),
@@ -37,7 +37,7 @@ export const EVENT_CREATED_I18N = Object.freeze({
   ),
 });
 
-// eslint-disable-next-line import/export
+// eslint-disable-next-line import-x/export
 export const EVENT_CLOSED_I18N = Object.freeze({
   ...CE_EVENT_CLOSED_I18N,
   [TARGET_TYPE_EPIC]: s__('ContributionEvent|Closed Epic %{targetLink} in %{resourceParentLink}.'),
@@ -55,7 +55,7 @@ export const EVENT_CLOSED_I18N = Object.freeze({
   ),
 });
 
-// eslint-disable-next-line import/export
+// eslint-disable-next-line import-x/export
 export const EVENT_REOPENED_I18N = Object.freeze({
   ...CE_EVENT_REOPENED_I18N,
   [TARGET_TYPE_EPIC]: s__(
@@ -75,7 +75,7 @@ export const EVENT_REOPENED_I18N = Object.freeze({
   ),
 });
 
-// eslint-disable-next-line import/export
+// eslint-disable-next-line import-x/export
 export const EVENT_COMMENTED_I18N = Object.freeze({
   ...CE_EVENT_COMMENTED_I18N,
   [EPIC_NOTEABLE_TYPE]: s__(
@@ -83,7 +83,7 @@ export const EVENT_COMMENTED_I18N = Object.freeze({
   ),
 });
 
-// eslint-disable-next-line import/export
+// eslint-disable-next-line import-x/export
 export const EVENT_CLOSED_ICONS = Object.freeze({
   ...CE_EVENT_CLOSED_ICONS,
   [TARGET_TYPE_EPIC]: 'issue-close',

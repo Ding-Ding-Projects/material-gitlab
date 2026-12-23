@@ -4,6 +4,7 @@ module Mutations
   module Environments
     class Stop < ::Mutations::BaseMutation
       graphql_name 'EnvironmentStop'
+      feature_category :environment_management
       description 'Stop an environment.'
 
       authorize :stop_environment

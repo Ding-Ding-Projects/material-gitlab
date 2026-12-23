@@ -4,7 +4,8 @@ require 'spec_helper'
 
 RSpec.describe OperationsHelper, :routing, feature_category: :incident_management do
   let_it_be_with_refind(:project) { create(:project, :private) }
-  let_it_be(:user) { create(:user) }
+
+  let(:user) { build_stubbed(:user) }
 
   before do
     helper.instance_variable_set(:@project, project)
@@ -14,7 +15,7 @@ RSpec.describe OperationsHelper, :routing, feature_category: :incident_managemen
   describe '#status_page_settings_data' do
     let_it_be(:status_page_setting) { project.build_status_page_setting }
 
-    subject { helper.status_page_settings_data }
+    subject(:status_page_data) { helper.status_page_settings_data }
 
     before do
       allow(helper).to receive(:status_page_setting) { status_page_setting }
@@ -22,9 +23,9 @@ RSpec.describe OperationsHelper, :routing, feature_category: :incident_managemen
         .to receive(:can?).with(user, :admin_operations, project).and_return(true)
     end
 
-    context 'setting does not exist' do
+    context 'when setting does not exist' do
       it 'returns the correct values' do
-        expect(subject).to eq(
+        expect(status_page_data).to eq(
           'operations-settings-endpoint' => project_settings_operations_path(project),
           'enabled' => 'false',
           'url' => nil,
@@ -35,14 +36,14 @@ RSpec.describe OperationsHelper, :routing, feature_category: :incident_managemen
         )
       end
 
-      context 'user does not have permission' do
+      context 'when user does not have permission' do
         before do
           allow(helper)
             .to receive(:can?).with(user, :admin_operations, project).and_return(false)
         end
 
         it 'returns the correct values' do
-          expect(subject).to eq(
+          expect(status_page_data).to eq(
             'operations-settings-endpoint' => project_settings_operations_path(project),
             'enabled' => 'false',
             'url' => nil,
@@ -55,11 +56,11 @@ RSpec.describe OperationsHelper, :routing, feature_category: :incident_managemen
       end
     end
 
-    context 'setting exists' do
-      let(:status_page_setting) { create(:status_page_setting, project: project) }
+    context 'when setting exists' do
+      let(:status_page_setting) { build_stubbed(:status_page_setting, project: project) }
 
       it 'returns the correct values' do
-        expect(subject).to eq(
+        expect(status_page_data).to eq(
           'operations-settings-endpoint' => project_settings_operations_path(project),
           'enabled' => status_page_setting.enabled.to_s,
           'url' => status_page_setting.status_page_url,
@@ -114,7 +115,7 @@ RSpec.describe OperationsHelper, :routing, feature_category: :incident_managemen
       )
     end
 
-    subject { helper.operations_settings_data }
+    subject(:settings_data) { helper.operations_settings_data }
 
     it 'returns the correct set of data' do
       is_expected.to eq(
@@ -129,13 +130,13 @@ RSpec.describe OperationsHelper, :routing, feature_category: :incident_managemen
       )
     end
 
-    context 'incident_sla feature enabled' do
+    context 'when incident_sla feature is enabled' do
       before do
         stub_licensed_features(incident_sla: true)
       end
 
       it 'returns the feature as enabled' do
-        expect(subject[:sla_feature_available]).to eq('true')
+        expect(settings_data[:sla_feature_available]).to eq('true')
       end
     end
   end

@@ -47,7 +47,9 @@ module Import
         strategy_execute
 
         true
-      rescue ExportNotReadyError
+      rescue ExportNotReadyError => e
+        run_failure_hook(e)
+
         # Re-raise so the calling worker (e.g. ParallelProjectExportWorker) can
         # retry the whole export. Other StrategyError failures (e.g. a failed
         # web upload) keep the existing notify-and-return-false behavior below.
@@ -58,6 +60,8 @@ module Import
         log_error(payload)
 
         project.import_export_shared.error(e)
+        run_failure_hook(e)
+
         false
       ensure
         delete_after_export_lock
@@ -65,8 +69,20 @@ module Import
         delete_archive_path
       end
 
-      def to_json(_options = {})
-        @options.to_h.merge!(klass: self.class.name).to_json
+      # Sidekiq arguments must be native JSON types, so the enqueue sites pass this Hash
+      # rather than the strategy itself. ProjectExportWorker#build! reads `klass` back and
+      # AfterExportStrategyBuilder rebuilds the strategy from it.
+      def as_json(_options = {})
+        @options.to_h.merge(klass: self.class.name).as_json
+      end
+
+      def to_json(options = {})
+        as_json.to_json(options)
+      end
+
+      # @note ExportService saves the archive into this upload when a strategy returns one.
+      def export_upload_target(_user)
+        nil
       end
 
       def ensure_export_ready!(current_user, max_retries: 5, base_delay: 1)
@@ -122,6 +138,8 @@ module Import
         true
       end
 
+      def handle_failure(_error); end
+
       private
 
       # TODO: Remove these diagnostic helpers once #329982 is resolved.
@@ -145,6 +163,15 @@ module Import
         upload&.export_archive_exists?
       rescue StandardError
         nil
+      end
+
+      # @note A failing hook must not mask the error being handled.
+      def run_failure_hook(error)
+        handle_failure(error)
+      rescue StandardError => e
+        payload = { message: "After export strategy failure handler failed" }
+        Gitlab::ExceptionLogFormatter.format!(e, payload)
+        log_error(payload)
       end
 
       def delete_export_file(current_user)

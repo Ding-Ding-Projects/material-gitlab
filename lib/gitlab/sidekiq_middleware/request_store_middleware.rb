@@ -3,7 +3,7 @@
 module Gitlab
   module SidekiqMiddleware
     class RequestStoreMiddleware
-      def call(worker, job, queue)
+      def call(_worker, _job, _queue)
         ::Gitlab::SafeRequestStore.ensure_request_store do
           yield
         end

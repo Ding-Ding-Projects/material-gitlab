@@ -4,8 +4,8 @@ require 'spec_helper'
 
 RSpec.describe Projects::Security::DiscoverHelper, feature_category: :activation do
   describe '#project_security_discover_data' do
-    let_it_be(:user) { create(:user) }
-    let_it_be(:project) { create(:project, namespace: user.namespace) }
+    let(:user) { build_stubbed(:user) }
+    let(:project) { build_stubbed(:project, namespace: build_stubbed(:user_namespace, owner: user)) }
 
     let(:content) { 'discover-project-security' }
 

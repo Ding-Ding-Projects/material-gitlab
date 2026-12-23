@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require 'action_dispatch'
 
 RSpec.describe Gitlab::NoCacheHeaders do
   before do
@@ -11,10 +12,10 @@ RSpec.describe Gitlab::NoCacheHeaders do
   end
 
   describe "#no_cache_headers" do
-    subject { NoCacheTester.new }
+    subject(:tester) { NoCacheTester.new }
 
     it "raises a RuntimeError" do
-      expect { subject.no_cache_headers }.to raise_error(RuntimeError)
+      expect { tester.no_cache_headers }.to raise_error(RuntimeError)
     end
   end
 end

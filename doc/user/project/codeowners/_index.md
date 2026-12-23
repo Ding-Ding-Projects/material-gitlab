@@ -1,7 +1,7 @@
 ---
 stage: Create
-group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Repository Services
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Use Code Owners to define experts for your codebase, and set review requirements based on file type or location.
 title: Code Owners
 ---
@@ -76,8 +76,20 @@ Your project contains sensitive and important information in a `config/` directo
 1. Enable **Required approval from code owners** on the protected branch.
 1. Optional. Edit the `CODEOWNERS` file to add a rule for multiple approvals.
 
-With this configuration, merge requests that change files in the `config/`directory and target the `main` branch
+With this configuration, merge requests that change files in the `config/` directory and target the `main` branch
 require approval from the designated Code Owners before merging.
+
+### Files without a Code Owner
+
+GitLab compares the files changed in a merge request with the `CODEOWNERS` file in the target branch.
+A file that does not match any `CODEOWNERS` rules does not need Code Owner approval. This includes new files, and files
+that were moved or renamed in the target branch while a merge request was open.
+
+To require approval for every file, add a default owner with a `*` entry at the top of the file.
+
+If you add more specific entries later, they override the `*` entry because the last matching entry is used.
+
+For more information, see [`CODEOWNERS` syntax](reference.md) and [advanced `CODEOWNERS` configuration](advanced.md).
 
 ### Allowed to push and merge to a protected branch
 
@@ -112,7 +124,7 @@ Prerequisites:
 1. Create a `CODEOWNERS` file in your [preferred location](#codeowners-file).
 1. Define some rules in the file following the [`CODEOWNERS` syntax](reference.md).
    Some suggestions:
-   - Configure the [**All eligible users**](../merge_requests/approvals/rules.md#code-owners-as-approvers) approval rule.
+   - Configure the [**Minimum required approvals**](../merge_requests/approvals/rules.md#code-owners-as-approvers) approval rule.
    - [Require code owner approval](../repository/branches/protected.md#require-code-owner-approval) on a protected branch.
 1. Commit your changes, and push them up to GitLab.
 

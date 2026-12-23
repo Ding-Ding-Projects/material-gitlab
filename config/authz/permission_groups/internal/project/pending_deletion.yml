@@ -1,51 +1,44 @@
 description: Permissions that are disabled when a project is pending deletion
 permissions:
+  - _create_dismissal_vulnerability_feedback
   - _delete_authored_timelog
+  - _destroy_dismissal_vulnerability_feedback
+  - _update_owned_trigger
   - admin_ai_catalog_item
-  - admin_approvers
   - admin_build
   - admin_cluster
-  - admin_commit_status
   - admin_container_image
-  - admin_deployment
-  - admin_design
-  - admin_environment
   - admin_feature_flag
-  - admin_feature_flags_client
   - admin_issue
   - admin_issue_board
   - admin_issue_board_list
   - admin_issue_link
-  - admin_iteration
   - admin_label
   - admin_merge_request
-  - admin_milestone
   - admin_note
   - admin_package
-  - admin_pages
   - admin_pipeline
   - admin_pipeline_schedule
-  - admin_release
-  - admin_snippet
   - admin_software_license_policy
-  - admin_tag
   - admin_timelog
-  - admin_trigger
   - admin_vulnerability
-  - admin_vulnerability_feedback
   - admin_wiki
+  - admin_work_item
   - award_emoji
   - change_namespace
-  - create_approvers
+  - confirm_vulnerability
+  - create_agent_transcript
   - create_build
   - create_cluster
   - create_commit_status
   - create_container_image
+  - create_container_registry_protection_tag_rule
+  - create_container_repository_protection_rule
   - create_deployment
   - create_design
   - create_environment
+  - create_environment_terminal
   - create_feature_flag
-  - create_feature_flags_client
   - create_incident
   - create_issue
   - create_issue_board
@@ -56,37 +49,71 @@ permissions:
   - create_merge_request
   - create_merge_request_from
   - create_merge_request_in
+  - create_merge_request_review
   - create_milestone
   - create_note
   - create_package
   - create_pages
   - create_pipeline
   - create_pipeline_schedule
+  - create_project_repository
   - create_release
+  - create_repository
+  - create_repository_tag
   - create_snippet
   - create_test_case
   - create_timelog
+  - create_timelog_category
   - create_trigger
   - create_vulnerability
   - create_vulnerability_feedback
   - create_wiki
+  - create_work_item_decision
+  - create_work_item_link
+  - delete_agent_transcript
+  - delete_container_registry_protection_tag_rule
+  - delete_container_repository_protection_rule
+  - delete_issuable_metric_image
+  - delete_iteration
+  - delete_label
+  - delete_milestone
+  - delete_note
+  - delete_pipeline_schedule
+  - delete_repository_tag
+  - delete_snippet
   - delete_timelog
-  - manage_trigger
+  - delete_trigger
+  - delete_upload
+  - delete_wiki
+  - delete_work_item_decision
+  - delete_work_item_link
+  - dismiss_vulnerability
+  - generate_work_item_agent_plan
+  - promote_milestone
   - push_code
   - push_code_to_protected_branches
   - push_to_delete_protected_branch
   - request_access
+  - reset_feature_flags_client_token
   - resolve_note
+  - resolve_vulnerability
+  - restore_github_update
+  - revert_vulnerability
+  - stop_github_update
   - update_approvers
   - update_build
   - update_cluster
-  - update_commit_status
   - update_container_image
+  - update_container_registry_protection_tag_rule
+  - update_container_repository_protection_rule
   - update_deployment
   - update_design
   - update_environment
+  - update_escalation_status
   - update_feature_flag
-  - update_feature_flags_client
+  - update_finding_custom_risk_score
+  - update_github_update
+  - update_issuable_metric_image
   - update_issue
   - update_issue_board
   - update_issue_board_list
@@ -101,10 +128,14 @@ permissions:
   - update_pipeline
   - update_pipeline_schedule
   - update_release
+  - update_repository_tag
   - update_snippet
-  - update_timelog
   - update_trigger
   - update_vulnerability
   - update_vulnerability_feedback
+  - update_vulnerability_label
+  - update_vulnerability_severity
   - update_wiki
+  - update_work_item_decision
   - upload_file
+  - upload_issuable_metric_image

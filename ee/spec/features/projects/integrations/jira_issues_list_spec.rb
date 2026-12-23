@@ -21,14 +21,14 @@ RSpec.describe 'Jira issues list', :js, feature_category: :team_planning do
     it 'shows all three tabs' do
       with_issues 1 do
         within('div.issuable-list-container') do
-          expect(page).to have_selector('li.nav-item', count: 3, wait: 0)
+          expect(page).to have_css('li.nav-item', count: 3, wait: 0)
         end
       end
     end
 
     it 'shows the filtered search bar' do
       with_issues 10 do
-        expect(page).to have_selector('div[data-testid="filtered-search-input"]')
+        expect(page).to have_css('div[data-testid="filtered-search-input"]')
       end
     end
 
@@ -42,7 +42,7 @@ RSpec.describe 'Jira issues list', :js, feature_category: :team_planning do
         visit project_integrations_jira_issues_path(project)
 
         expect(page).to have_text(html)
-        expect(page).not_to have_css('script', text: 'foobar')
+        expect(page).to have_no_css('script', text: 'foobar')
         expect(page.source).to include(escaped_html)
       end
 
@@ -59,7 +59,7 @@ RSpec.describe 'Jira issues list', :js, feature_category: :team_planning do
         visit project_integrations_jira_issue_path(project, "#{jira_project_key}-1")
 
         expect(page).to have_text(html)
-        expect(page).not_to have_css('script', text: 'foobar')
+        expect(page).to have_no_css('script', text: 'foobar')
         expect(page.source).to include(escaped_html)
       end
     end
@@ -84,7 +84,7 @@ RSpec.describe 'Jira issues list', :js, feature_category: :team_planning do
     it 'has a button to create a new issue in Jira' do
       with_issues 1 do
         within('div.issuable-list-container') do
-          expect(page).to have_link('Create new issue in Jira', href: /#{Regexp.escape(public_url)}/)
+          expect(page).to have_link('Create issue in Jira', href: /#{Regexp.escape(public_url)}/)
         end
       end
     end
@@ -167,7 +167,7 @@ RSpec.describe 'Jira issues list', :js, feature_category: :team_planning do
       with_issues 1 do
         within('div.issuable-list-container') do
           link = page.find_link(href: /#{public_url}/, class: 'btn')
-          expect(link.text).to match(/Create new issue in Jira/)
+          expect(link.text).to match(/Create issue in Jira/)
         end
       end
     end

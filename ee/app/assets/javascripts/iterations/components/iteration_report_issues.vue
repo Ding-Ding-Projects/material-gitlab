@@ -12,12 +12,11 @@ import {
   GlTable,
 } from '@gitlab/ui';
 import { kebabCase } from 'lodash-es';
-import glFeatureFlagMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import { STATUS_OPEN, NAMESPACE_GROUP, NAMESPACE_PROJECT } from '~/issues/constants';
 import { isScopedLabel } from '~/lib/utils/common_utils';
 import { __, n__, sprintf } from '~/locale';
-import { DEFAULT_PAGE_SIZE } from '~/vue_shared/issuable/list/constants';
+import { DEFAULT_PAGE_SIZE } from '~/issuable/list/constants';
 import WorkItemStatusBadge from 'ee/work_items/components/shared/work_item_status_badge.vue';
 import WorkItemTypeIcon from '~/work_items/components/work_item_type_icon.vue';
 import iterationIssuesQuery from '../queries/iteration_issues.query.graphql';
@@ -67,7 +66,6 @@ export default {
     WorkItemStatusBadge,
     WorkItemTypeIcon,
   },
-  mixins: [glFeatureFlagMixin()],
   inject: ['hasStatusFeature'],
   apollo: {
     issues: {
@@ -135,7 +133,6 @@ export default {
     hasInaccessibleIssues: {
       type: Boolean,
       required: true,
-      default: false,
     },
   },
   emits: ['issues-update', 'remove-label'],
@@ -239,7 +236,7 @@ export default {
 </script>
 
 <template>
-  <section :aria-labelledby="headingId">
+  <section :aria-labelledby="headingId" data-testid="iteration-issues-section">
     <h4 :id="headingId" class="gl-sr-only">{{ heading }}</h4>
 
     <gl-alert v-if="error" variant="danger" @dismiss="error = ''">

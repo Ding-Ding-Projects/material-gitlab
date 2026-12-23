@@ -31,6 +31,10 @@ module Vulnerabilities
 
     enum :workflow_name, WORKFLOW_NAMES
 
+    scope :with_workflow_name, ->(workflow_name) { where(workflow_name: workflow_name) }
+    scope :created_at_or_before, ->(time) { where(created_at: ..time) }
+    scope :order_by_created_at_desc, -> { order(created_at: :desc, id: :desc) }
+
     private
 
     def assign_project_id

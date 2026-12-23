@@ -10,7 +10,7 @@ RSpec.describe Tooling::Danger::RubocopDiscourageTodoAddition, feature_category:
   include_context "with dangerfile"
 
   let(:fake_danger) { DangerSpecHelper.fake_danger }
-  let(:fake_project_helper) { instance_double('Tooling::Danger::ProjectHelper') }
+  let(:fake_project_helper) { instance_double(Tooling::Danger::ProjectHelper) }
   let(:filename) { '.rubocop_todo/foo.yml' }
   let(:template) { Tooling::Danger::RubocopDiscourageTodoAddition::SUGGESTION }
   let(:file_lines) do

@@ -11,6 +11,11 @@ fragment PipelineListItemBase on Pipeline {
   duration
   name
   ref
+  refPath
+  commitPath
+  commitTitle
+  commitAuthorName
+  commitAuthorGravatar
   commit {
     id
     shortId
@@ -32,7 +37,6 @@ fragment PipelineListItemBase on Pipeline {
   source
   latest
   yamlErrors
-  yamlErrorMessages
   failureReason
   configSource
   stuck
@@ -55,8 +59,13 @@ fragment PipelineListItemBase on Pipeline {
   project {
     id
     fullPath
+    isForked
   }
   hasManualActions
   hasScheduledActions
   failedJobsCount
+  userPermissions {
+    cancelPipeline
+    updatePipeline
+  }
 }

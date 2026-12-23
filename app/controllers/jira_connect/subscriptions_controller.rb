@@ -1,8 +1,19 @@
 # frozen_string_literal: true
 
 class JiraConnect::SubscriptionsController < JiraConnect::ApplicationController
-  ALLOWED_IFRAME_ANCESTORS = [:self, 'https://*.atlassian.net', 'https://*.jira.com'].freeze
+  ALLOWED_IFRAME_ANCESTORS = [
+    :self,
+    'https://*.atlassian.net',
+    'https://*.jira.com',
+    'https://*.atlassian-us-gov-mod.net'
+  ].freeze
+  GOV_CLOUD_CDN = 'https://*.cdn.atlassian-us-gov-mod.com'
+  GOV_CLOUD_ATLASSIAN_JS_URL = 'https://connect-alljs-cdn-bifrost.frontend.cdn.atlassian-us-gov-mod.com/assets/all.js'
   layout 'jira_connect'
+
+  accept_forge_invocation_token :index
+  accept_gitlab_minted_jwt :index, :destroy
+  helper_method :atlassian_js_url
 
   content_security_policy do |p|
     next if p.directives.blank?
@@ -11,6 +22,11 @@ class JiraConnect::SubscriptionsController < JiraConnect::ApplicationController
     script_src_values = Array.wrap(p.directives['script-src']) | %w['self' https://connect-cdn.atl-paas.net]
     style_src_values = Array.wrap(p.directives['style-src']) | %w['self' 'unsafe-inline']
     # rubocop: enable Lint/PercentStringArray
+
+    if gov_cloud_installation?
+      script_src_values |= [GOV_CLOUD_CDN]
+      style_src_values |= [GOV_CLOUD_CDN]
+    end
 
     # *.jira.com is needed for some legacy Jira Cloud instances, new ones will use *.atlassian.net
     # https://support.atlassian.com/organization-administration/docs/ip-addresses-and-domains-for-atlassian-cloud-products/
@@ -35,7 +51,7 @@ class JiraConnect::SubscriptionsController < JiraConnect::ApplicationController
     @subscriptions = current_jira_installation.subscriptions.preload_namespace_route
 
     respond_to do |format|
-      format.html
+      format.html { @context_jwt = context_jwt }
       format.json do
         render json: JiraConnect::AppDataSerializer.new(@subscriptions).as_json
       end
@@ -53,6 +69,27 @@ class JiraConnect::SubscriptionsController < JiraConnect::ApplicationController
   end
 
   private
+
+  # @note A page opened with a GitLab-minted token is outside the Jira iframe,
+  #   where the Jira library cannot give the page a token for its API calls.
+  #   The context token ends with the page token, so a reload never outlives it.
+  def context_jwt
+    return unless Feature.enabled?(:jira_connect_accept_forge_invocation_tokens, Feature.current_request)
+    return unless jwt.gitlab_minted? && jwt.sub_claim.present?
+
+    Integrations::JiraConnect::SessionToken.new(current_jira_installation, jwt.sub_claim)
+      .for_context(expires_at: jwt.exp_claim)
+  end
+
+  def gov_cloud_installation?
+    Atlassian::JiraConnect.gov_cloud?(current_jira_installation.base_url)
+  end
+
+  def atlassian_js_url
+    return GOV_CLOUD_ATLASSIAN_JS_URL if gov_cloud_installation?
+
+    Gitlab.config.jira_connect.atlassian_js_url
+  end
 
   def allow_self_managed_content_security_policy
     return unless current_jira_installation.instance_url?

@@ -1,5 +1,6 @@
 import { GlFormCheckbox, GlFormGroup } from '@gitlab/ui';
 import { mountExtended, shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import { createMockDirective, getBinding } from 'helpers/vue_mock_directive';
 import DuoCustomAgentsAndFlowsSettings from 'ee/ai/settings/components/duo_custom_agents_and_flows_settings.vue';
 import CascadingLockIcon from '~/namespaces/cascading_settings/components/cascading_lock_icon.vue';
 
@@ -21,6 +22,7 @@ describe('DuoCustomAgentsAndFlowsSettings', () => {
         duoExternalAgentsCascadingSettings: null,
         ...provide,
       },
+      directives: { GlTooltip: createMockDirective('gl-tooltip') },
     });
   };
 
@@ -34,6 +36,10 @@ describe('DuoCustomAgentsAndFlowsSettings', () => {
   const findExternalAgentsCheckboxByTestId = () =>
     wrapper.findByTestId('duo-external-agents-checkbox');
   const findLockIcons = () => wrapper.findAllComponents(CascadingLockIcon);
+  const findLabelTooltips = () =>
+    ['duo-custom-agents-label', 'duo-external-agents-label', 'duo-custom-flows-label'].map(
+      (testId) => getBinding(wrapper.findByTestId(testId).element, 'gl-tooltip').value,
+    );
 
   describe('rendering', () => {
     beforeEach(() => createComponent({ mountFn: mountExtended }));
@@ -101,44 +107,93 @@ describe('DuoCustomAgentsAndFlowsSettings', () => {
       expect(findExternalAgentsCheckboxByTestId().attributes('checked')).toBeUndefined();
     });
 
-    it('emits change-custom-agents when the agents checkbox toggles', () => {
-      createComponent();
-      findAgentsCheckbox().vm.$emit('input', false);
-      expect(wrapper.emitted('change-custom-agents')).toEqual([[false]]);
-      expect(wrapper.emitted('change-custom-flows')).toBeUndefined();
-      expect(wrapper.emitted('change-external-agents')).toBeUndefined();
+    describe('when the agents checkbox toggles', () => {
+      beforeEach(() => {
+        createComponent();
+      });
+
+      it('emits change-custom-agents', () => {
+        findAgentsCheckbox().vm.$emit('input', false);
+        expect(wrapper.emitted('change-custom-agents')).toEqual([[false]]);
+        expect(wrapper.emitted('change-custom-flows')).toBeUndefined();
+        expect(wrapper.emitted('change-external-agents')).toBeUndefined();
+      });
     });
 
-    it('emits change-custom-flows when the flows checkbox toggles', () => {
-      createComponent();
-      findFlowsCheckbox().vm.$emit('input', false);
-      expect(wrapper.emitted('change-custom-flows')).toEqual([[false]]);
-      expect(wrapper.emitted('change-custom-agents')).toBeUndefined();
-      expect(wrapper.emitted('change-external-agents')).toBeUndefined();
+    describe('when the flows checkbox toggles', () => {
+      beforeEach(() => {
+        createComponent();
+      });
+
+      it('emits change-custom-flows', () => {
+        findFlowsCheckbox().vm.$emit('input', false);
+        expect(wrapper.emitted('change-custom-flows')).toEqual([[false]]);
+        expect(wrapper.emitted('change-custom-agents')).toBeUndefined();
+        expect(wrapper.emitted('change-external-agents')).toBeUndefined();
+      });
     });
 
-    it('emits change-external-agents when the external agents checkbox toggles', () => {
-      createComponent();
-      findExternalAgentsCheckbox().vm.$emit('input', false);
-      expect(wrapper.emitted('change-external-agents')).toEqual([[false]]);
-      expect(wrapper.emitted('change-custom-agents')).toBeUndefined();
-      expect(wrapper.emitted('change-custom-flows')).toBeUndefined();
+    describe('when the external agents checkbox toggles', () => {
+      beforeEach(() => {
+        createComponent();
+      });
+
+      it('emits change-external-agents', () => {
+        findExternalAgentsCheckbox().vm.$emit('input', false);
+        expect(wrapper.emitted('change-external-agents')).toEqual([[false]]);
+        expect(wrapper.emitted('change-custom-agents')).toBeUndefined();
+        expect(wrapper.emitted('change-custom-flows')).toBeUndefined();
+      });
+    });
+  });
+
+  describe('label tooltips', () => {
+    describe('when GitLab Duo is available', () => {
+      beforeEach(() => {
+        createComponent({ mountFn: mountExtended });
+      });
+
+      it('does not show tooltips', () => {
+        expect(findLabelTooltips()).toEqual(['', '', '']);
+      });
+    });
+
+    describe('when GitLab Duo is not available', () => {
+      beforeEach(() => {
+        createComponent({ mountFn: mountExtended, props: { disabledCheckbox: true } });
+      });
+
+      it('explains on every label why the checkbox is disabled', () => {
+        expect(findLabelTooltips()).toEqual([
+          'This setting only applies when GitLab Duo is available.',
+          'This setting only applies when GitLab Duo is available.',
+          'This setting only applies when GitLab Duo is available.',
+        ]);
+      });
     });
   });
 
   describe('disabled state', () => {
-    it('disables all checkboxes when disabledCheckbox is true', () => {
-      createComponent({ props: { disabledCheckbox: true } });
-      expect(findCustomAgentsCheckbox().attributes('disabled')).toBeDefined();
-      expect(findCustomFlowsCheckbox().attributes('disabled')).toBeDefined();
-      expect(findExternalAgentsCheckboxByTestId().attributes('disabled')).toBeDefined();
+    describe('when disabledCheckbox is true', () => {
+      beforeEach(() => {
+        createComponent({ props: { disabledCheckbox: true } });
+      });
+
+      it('disables all checkboxes', () => {
+        expect(findCustomAgentsCheckbox().attributes('disabled')).toBeDefined();
+        expect(findCustomFlowsCheckbox().attributes('disabled')).toBeDefined();
+        expect(findExternalAgentsCheckboxByTestId().attributes('disabled')).toBeDefined();
+      });
     });
 
     describe('when custom agents are locked by ancestor', () => {
       beforeEach(() => {
         createComponent({
           provide: {
-            duoCustomAgentsCascadingSettings: { lockedByAncestor: true },
+            duoCustomAgentsCascadingSettings: {
+              lockedByAncestor: true,
+              lockedByApplicationSetting: false,
+            },
           },
         });
       });
@@ -158,7 +213,10 @@ describe('DuoCustomAgentsAndFlowsSettings', () => {
       beforeEach(() => {
         createComponent({
           provide: {
-            duoCustomFlowsCascadingSettings: { lockedByApplicationSetting: true },
+            duoCustomFlowsCascadingSettings: {
+              lockedByAncestor: false,
+              lockedByApplicationSetting: true,
+            },
           },
         });
       });
@@ -178,7 +236,10 @@ describe('DuoCustomAgentsAndFlowsSettings', () => {
       beforeEach(() => {
         createComponent({
           provide: {
-            duoExternalAgentsCascadingSettings: { lockedByAncestor: true },
+            duoExternalAgentsCascadingSettings: {
+              lockedByAncestor: true,
+              lockedByApplicationSetting: false,
+            },
           },
         });
       });
@@ -198,7 +259,10 @@ describe('DuoCustomAgentsAndFlowsSettings', () => {
       beforeEach(() => {
         createComponent({
           provide: {
-            duoExternalAgentsCascadingSettings: { lockedByApplicationSetting: true },
+            duoExternalAgentsCascadingSettings: {
+              lockedByAncestor: false,
+              lockedByApplicationSetting: true,
+            },
           },
         });
       });

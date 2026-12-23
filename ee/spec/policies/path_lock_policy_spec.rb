@@ -1,55 +1,47 @@
 # frozen_string_literal: true
+
 require 'spec_helper'
 
 RSpec.describe PathLockPolicy, feature_category: :source_code_management do
-  let(:project) { create(:project) }
-  let(:maintainer) { create(:user) }
-  let(:developer) { create(:user) }
-  let(:non_member) { create(:user) }
+  let_it_be(:project) { create(:project) }
+  let_it_be(:maintainer) { create(:user, maintainer_of: project) }
+  let_it_be(:developer) { create(:user, developer_of: project) }
+  let_it_be(:non_member) { create(:user) }
 
-  let(:developer_path_lock) { create(:path_lock, user: developer, project: project) }
-  let(:non_member_path_lock) { create(:path_lock, user: non_member, project: project) }
-
-  before do
-    project.add_maintainer(maintainer)
-    project.add_developer(developer)
-  end
+  let_it_be(:developer_path_lock) { create(:path_lock, user: developer, project: project) }
+  let_it_be(:non_member_path_lock) { create(:path_lock, user: non_member, project: project) }
 
   subject(:policy) { described_class.new(user, path_lock) }
 
-  context 'with a non-member' do
-    let(:user) { non_member }
+  it { expect(described_class).to delegate_to(ProjectPolicy) }
 
-    context 'and a path lock they created' do
-      let(:path_lock) { non_member_path_lock }
-
-      it { is_expected.to be_disallowed(:destroy_path_lock) }
-    end
-  end
-
-  context 'with a developer' do
-    let(:user) { developer }
-
-    context 'and a path lock they created' do
+  describe 'delete_path_lock' do
+    context 'when a project member created the lock' do
+      let(:user) { developer }
       let(:path_lock) { developer_path_lock }
 
-      it { is_expected.to be_allowed(:destroy_path_lock) }
+      it { expect_allowed(:delete_path_lock) }
     end
 
-    context 'and path lock they did not create' do
+    context 'when a non-member created the lock' do
+      let(:user) { non_member }
       let(:path_lock) { non_member_path_lock }
 
-      it { is_expected.to be_disallowed(:destroy_path_lock) }
+      it { expect_disallowed(:delete_path_lock) }
     end
-  end
 
-  context 'with a maintainer' do
-    let(:user) { maintainer }
-
-    context 'and a path lock they did not create' do
+    context 'when a project member did not create the lock' do
+      let(:user) { developer }
       let(:path_lock) { non_member_path_lock }
 
-      it { is_expected.to be_allowed(:destroy_path_lock) }
+      it { expect_disallowed(:delete_path_lock) }
+    end
+
+    context 'when a maintainer did not create the lock' do
+      let(:user) { maintainer }
+      let(:path_lock) { non_member_path_lock }
+
+      it { expect_allowed(:delete_path_lock) }
     end
   end
 end

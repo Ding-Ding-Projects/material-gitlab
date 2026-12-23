@@ -6,6 +6,7 @@ module Types
     class FoundationalChatAgentFlowConfigType < ::Types::BaseObject
       graphql_name 'AiFoundationalChatAgentFlowConfig'
       description 'Flow versioning parameters for a foundational chat agent.'
+      authorize_granular_token parent_authorizes: :read_ai_catalog_item
 
       # rubocop:disable GraphQL/ExtractType -- mirrors the StartWorkflowRequest payload sent to DWS
       field :flow_config_id, GraphQL::Types::String, null: true,

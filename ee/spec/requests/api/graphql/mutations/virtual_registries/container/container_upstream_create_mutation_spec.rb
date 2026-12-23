@@ -42,6 +42,14 @@ RSpec.describe 'Create an upstream registry', feature_category: :virtual_registr
     stub_licensed_features(container_virtual_registry: true)
   end
 
+  it_behaves_like 'authorizing granular token permissions for GraphQL',
+    :create_container_virtual_registry_upstream do
+    let(:user) { current_user }
+    let(:boundary_object) { group }
+    let(:mutation) { graphql_mutation(:containerUpstreamCreate, mutation_params, 'errors') }
+    let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+  end
+
   it 'creates the container upstream registry' do
     post_graphql_mutation(container_upstream_mutation, current_user: current_user)
 

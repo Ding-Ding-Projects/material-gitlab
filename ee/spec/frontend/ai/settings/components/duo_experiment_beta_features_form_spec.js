@@ -58,6 +58,7 @@ describe('DuoExperimentBetaFeaturesForm', () => {
 
     describe('section header and description', () => {
       it('renders the preview section header', () => {
+        expect(findAgentsHeader().element.tagName).toBe('H2');
         expect(findAgentsHeader().text()).toBe('Feature preview');
       });
       it('renders the preview section description', () => {
@@ -74,17 +75,23 @@ describe('DuoExperimentBetaFeaturesForm', () => {
       );
     });
 
-    it('sets initial checkbox state based on experimentFeaturesEnabled prop when unselected', () => {
-      expect(findFormCheckbox().props('checked')).toBe(false);
+    describe('when unselected', () => {
+      it('sets initial checkbox state based on experimentFeaturesEnabled prop', () => {
+        expect(findFormCheckbox().props('checked')).toBe(false);
+      });
     });
 
-    it('emits change event when checkbox is clicked', () => {
-      findFormCheckbox().vm.$emit('change');
-      expect(wrapper.emitted('change')).toEqual([[false]]);
+    describe('when checkbox is clicked', () => {
+      it('emits change event', () => {
+        findFormCheckbox().vm.$emit('change');
+        expect(wrapper.emitted('change')).toEqual([[false]]);
+      });
     });
 
-    it('does not show popover when disabledCheckbox prop is false', () => {
-      expect(findPopover().exists()).toBe(false);
+    describe('when disabledCheckbox prop is false', () => {
+      it('does not show popover', () => {
+        expect(findPopover().exists()).toBe(false);
+      });
     });
 
     it('renders correct links', () => {
@@ -104,6 +111,16 @@ describe('DuoExperimentBetaFeaturesForm', () => {
 
     it('shows popover', () => {
       expect(findPopover().exists()).toBe(true);
+    });
+  });
+
+  describe('sectioned', () => {
+    it('renders the heading at the redesigned level with the design title', () => {
+      wrapper = createComponent({ sectioned: true, sectionedHeadingTag: 'h4' });
+
+      expect(findAgentsHeader().element.tagName).toBe('H4');
+      expect(findAgentsHeader().classes()).toContain('gl-heading-4');
+      expect(findAgentsHeader().text()).toBe('Experimental and beta features');
     });
   });
 });

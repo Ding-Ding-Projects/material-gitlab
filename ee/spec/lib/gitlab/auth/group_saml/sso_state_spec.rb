@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require_relative '../../../../support/shared_examples/auth/saml_sso_state_shared_examples'
 
 RSpec.describe Gitlab::Auth::GroupSaml::SsoState, feature_category: :system_access do
   let(:saml_provider_id) { 10 }

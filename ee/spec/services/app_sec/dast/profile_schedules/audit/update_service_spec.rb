@@ -12,7 +12,7 @@ RSpec.describe AppSec::Dast::ProfileSchedules::Audit::UpdateService do
       auditor = described_class.new(project: project, current_user: user, params: {
         dast_profile_schedule: dast_profile_schedule,
         new_params: { starts_at: Date.tomorrow },
-        old_params: { starts_at: Date.today }
+        old_params: { starts_at: Date.current }
       })
 
       auditor.execute
@@ -26,7 +26,7 @@ RSpec.describe AppSec::Dast::ProfileSchedules::Audit::UpdateService do
         author_name: user.name,
         author_class: user.class.name,
         event_name: 'dast_profile_schedule_update',
-        custom_message: "Changed DAST profile schedule starts_at from #{Date.today} to #{Date.tomorrow}",
+        custom_message: "Changed DAST profile schedule starts_at from #{Date.current} to #{Date.tomorrow}",
         target_id: dast_profile_schedule.id,
         target_type: 'Dast::ProfileSchedule',
         target_details: user.name

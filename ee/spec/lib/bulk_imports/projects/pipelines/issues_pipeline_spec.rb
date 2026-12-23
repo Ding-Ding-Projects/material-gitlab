@@ -114,7 +114,6 @@ RSpec.describe BulkImports::Projects::Pipelines::IssuesPipeline, feature_categor
 
     before do
       stub_licensed_features(epics: true)
-      allow(context).to receive(:importer_user_mapping_enabled?).and_return(true)
 
       issue_with_index = [issue, 0]
 

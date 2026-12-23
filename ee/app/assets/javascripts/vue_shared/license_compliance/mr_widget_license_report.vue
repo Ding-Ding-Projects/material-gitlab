@@ -1,19 +1,16 @@
 <script>
-// eslint-disable-next-line no-restricted-imports
-import { mapState, mapGetters, mapActions } from 'vuex';
+import { mapState, mapActions } from 'pinia';
 import { GlLink, GlButton } from '@gitlab/ui';
 import api from '~/api';
-import { s__ } from '~/locale';
 import { InternalEvents } from '~/tracking';
 import { componentNames, iconComponentNames } from 'ee/ci/reports/components/issue_body';
-import { LICENSE_MANAGEMENT } from 'ee/vue_shared/license_compliance/store/constants';
 import reportsMixin from 'ee/vue_shared/security_reports/mixins/reports_mixin';
 import SbomReportsErrorsAlert from 'ee/dependencies/components/sbom_reports_errors_alert.vue';
 import ReportItem from '~/ci/reports/components/report_item.vue';
 import ReportSection from '~/ci/reports/components/report_section.vue';
 import SmartVirtualList from '~/vue_shared/components/smart_virtual_list.vue';
 import HelpIcon from '~/vue_shared/components/help_icon/help_icon.vue';
-import { setupStore } from './store';
+import { useLicenseManagement } from './store';
 
 export default {
   name: 'MrWidgetLicenses',
@@ -75,14 +72,15 @@ export default {
     },
     sbomReportsErrors: {
       type: Array,
-      required: true,
+      required: false,
+      default: () => [],
     },
   },
   emits: ['update-badge-count'],
   maxShownReportItems: 20,
   computed: {
-    ...mapState(LICENSE_MANAGEMENT, ['loadLicenseReportError']),
-    ...mapGetters(LICENSE_MANAGEMENT, [
+    ...mapState(useLicenseManagement, [
+      'loadLicenseReportError',
       'licenseReport',
       'isLoading',
       'licenseSummaryText',
@@ -103,18 +101,10 @@ export default {
       return this.sbomReportsErrors.length > 0;
     },
   },
-  i18n: {
-    sbomReportsErrorsDescription: s__(
-      'LicenseScanningReport|The following SBOM reports could not be parsed. Therefore the list of components and their licenses may be incomplete.',
-    ),
-  },
   watch: {
     licenseReport() {
       this.$emit('update-badge-count', this.licenseReport.length);
     },
-  },
-  beforeCreate() {
-    setupStore(this.$store);
   },
   mounted() {
     const { apiUrl, canManageLicenses, licensesApiPath, approvalsApiPath } = this;
@@ -129,14 +119,11 @@ export default {
     this.fetchParsedLicenseReport();
   },
   methods: {
-    trackVisitedPath(trackAction) {
-      api.trackRedisHllUserEvent(trackAction);
-    },
     trackFullReportClick() {
       api.trackRedisHllUserEvent('users_visiting_testing_license_compliance_full_report');
       this.trackEvent('click_full_report_license_compliance');
     },
-    ...mapActions(LICENSE_MANAGEMENT, ['setAPISettings', 'fetchParsedLicenseReport']),
+    ...mapActions(useLicenseManagement, ['setAPISettings', 'fetchParsedLicenseReport']),
   },
 };
 </script>
@@ -145,7 +132,11 @@ export default {
     <sbom-reports-errors-alert
       v-if="showSbomErrors"
       :errors="sbomReportsErrors"
-      :error-description="$options.i18n.sbomReportsErrorsDescription"
+      :error-description="
+        s__(
+          'LicenseScanningReport|The following SBOM reports could not be parsed. Therefore the list of components and their licenses may be incomplete.',
+        )
+      "
       class="gl-mt-5"
     />
 
@@ -223,7 +214,6 @@ export default {
           data-testid="manage-licenses-button"
           :class="{ 'gl-mr-3': isCollapsible }"
           :href="securityPoliciesPath"
-          @click="trackVisitedPath('users_visiting_testing_manage_license_compliance')"
         >
           {{ s__('ciReport|Manage licenses') }}
         </gl-button>

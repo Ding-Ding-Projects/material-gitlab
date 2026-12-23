@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
 group: Dynamic Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "브라우저와 도구를 사용하여 HAR 파일을 생성하고 웹 API 퍼징 테스트를 위해 HTTP 트래픽을 캡처하며, 민감한 데이터를 검토하는 방법을 알아봅니다."
 title: HAR 파일 생성
 ---

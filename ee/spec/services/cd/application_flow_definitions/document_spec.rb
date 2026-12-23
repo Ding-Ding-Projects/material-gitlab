@@ -10,7 +10,7 @@ RSpec.describe Cd::ApplicationFlowDefinitions::Document, feature_category: :cont
   end
 
   def deploy(environment)
-    { 'type' => 'com.gitlab.cd.argo.rolling.deploy', 'environment' => environment }
+    { 'type' => 'com.gitlab.cd.argo.canary.deploy', 'environment' => environment }
   end
 
   def wait(seconds)
@@ -100,7 +100,7 @@ RSpec.describe Cd::ApplicationFlowDefinitions::Document, feature_category: :cont
       it 'assigns a path to every node, including the stage itself, and the correct parent_path' do
         expect(document.steps_with_paths).to eq([
           ['0', nil, step(type: 'com.gitlab.cd.steps.stage', name: 'production')],
-          ['0.0', '0', step(type: 'com.gitlab.cd.argo.rolling.deploy', environment: 'production')],
+          ['0.0', '0', step(type: 'com.gitlab.cd.argo.canary.deploy', environment: 'production')],
           ['0.1', '0', step(type: 'com.gitlab.cd.steps.wait', params: { 'seconds' => 60 })],
           ['1', nil, step(type: 'com.gitlab.cd.steps.wait', params: { 'seconds' => 30 })]
         ])

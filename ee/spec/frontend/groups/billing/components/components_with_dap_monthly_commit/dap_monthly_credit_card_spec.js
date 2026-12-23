@@ -308,20 +308,28 @@ describe('DapMonthlyCreditCard', () => {
       createComponent();
     });
 
-    it('posts to purchaseCreditsTrackingUrl when CTA button is clicked', () => {
-      jest.spyOn(axios, 'post').mockResolvedValue({});
+    describe('when CTA button is clicked', () => {
+      beforeEach(() => {
+        jest.spyOn(axios, 'post').mockResolvedValue({});
 
-      findCtaButton().vm.$emit('click');
+        findCtaButton().vm.$emit('click');
+      });
 
-      expect(axios.post).toHaveBeenCalledWith(defaultProvide.purchaseCreditsTrackingUrl);
+      it('posts to purchaseCreditsTrackingUrl', () => {
+        expect(axios.post).toHaveBeenCalledWith(defaultProvide.purchaseCreditsTrackingUrl);
+      });
     });
 
-    it('does not throw when the tracking request fails', () => {
-      jest.spyOn(axios, 'post').mockRejectedValue(new Error('Network error'));
+    describe('when the tracking request fails', () => {
+      beforeEach(() => {
+        jest.spyOn(axios, 'post').mockRejectedValue(new Error('Network error'));
 
-      findCtaButton().vm.$emit('click');
+        findCtaButton().vm.$emit('click');
+      });
 
-      expect(axios.post).toHaveBeenCalledWith(defaultProvide.purchaseCreditsTrackingUrl);
+      it('does not throw', () => {
+        expect(axios.post).toHaveBeenCalledWith(defaultProvide.purchaseCreditsTrackingUrl);
+      });
     });
   });
 });

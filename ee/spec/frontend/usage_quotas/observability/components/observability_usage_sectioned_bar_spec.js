@@ -5,7 +5,7 @@ import ObservabilityUsageSectionedBar from 'ee/usage_quotas/observability/compon
 import NumberToHumanSize from '~/vue_shared/components/number_to_human_size/number_to_human_size.vue';
 import { mockStorageData } from './mock_data';
 
-describe('ObservabilityUsageChart', () => {
+describe('ObservabilityUsageSectionedBar', () => {
   const mockUsageData = {
     ...mockStorageData,
   };

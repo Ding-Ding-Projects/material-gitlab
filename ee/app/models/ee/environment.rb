@@ -149,7 +149,7 @@ module EE
     end
 
     def protected_environment_accesses(user)
-      key = "environment:#{self.id}:for:#{user.id}"
+      key = "environment:#{id}:for:#{user.id}"
 
       ::Gitlab::SafeRequestStore.fetch(key) do
         associated_protected_environments.group_by do |pe|

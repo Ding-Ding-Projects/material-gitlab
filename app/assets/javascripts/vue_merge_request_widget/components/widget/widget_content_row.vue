@@ -1,6 +1,5 @@
 <script>
 import { GlLink } from '@gitlab/ui';
-import { __ } from '~/locale';
 import HelpPopover from '~/vue_shared/components/help_popover.vue';
 import SafeHtml from '~/vue_shared/directives/safe_html';
 import { glSlotsMixin } from '~/lib/utils/vue3compat/gl_slots_mixin';
@@ -33,9 +32,10 @@ export default {
       default: '',
       validator: (value) => value === '' || Object.keys(EXTENSION_ICONS).includes(value),
     },
-    widgetName: {
-      type: String,
-      required: true,
+    isLoading: {
+      type: Boolean,
+      required: false,
+      default: false,
     },
     header: {
       type: [String, Array],
@@ -80,9 +80,6 @@ export default {
       return Boolean(this.glSlots().header || this.header || this.shouldShowHeaderActions);
     },
   },
-  i18n: {
-    learnMore: __('Learn more'),
-  },
 };
 </script>
 <template>
@@ -95,8 +92,8 @@ export default {
     <status-icon
       v-if="statusIconName && !header"
       :level="2"
-      :name="widgetName"
       :icon-name="statusIconName"
+      :is-loading="isLoading"
     />
     <div class="gl-w-full gl-min-w-0">
       <div v-if="hasHeader()" class="gl-flex">
@@ -128,7 +125,7 @@ export default {
                 :href="helpPopover.content.learnMorePath"
                 target="_blank"
                 class="gl-text-sm"
-                >{{ $options.i18n.learnMore }}</gl-link
+                >{{ __('Learn more') }}</gl-link
               >
             </template>
           </help-popover>
@@ -139,10 +136,10 @@ export default {
         <status-icon
           v-if="statusIconName && header"
           :level="2"
-          :name="widgetName"
           :icon-name="statusIconName"
+          :is-loading="isLoading"
         />
-        <slot name="body"></slot>
+        <slot name="body" />
       </div>
     </div>
   </div>

@@ -5,12 +5,12 @@ require 'spec_helper'
 RSpec.describe Ai::DuoWorkflows::Otel::CreateWorkflowService, feature_category: :duo_agent_platform do
   let_it_be(:project) { create(:project) }
   let_it_be(:user) { create(:user) }
-  let_it_be(:service_account) { create(:user) }
+  let_it_be(:service_account) { create(:service_account) }
 
   let(:service) { described_class.new(project: project, current_user: user) }
 
   let(:consumer) do
-    instance_double(Ai::Catalog::ItemConsumer, project: nil, service_account: service_account,
+    instance_double(Ai::Catalog::ItemConsumer, active_service_account: service_account,
       item: nil, pinned_version_prefix: nil)
   end
 
@@ -54,13 +54,27 @@ RSpec.describe Ai::DuoWorkflows::Otel::CreateWorkflowService, feature_category: 
       end
 
       include_examples 'returns an error', 'Could not find enabled developer flow for this project'
+
+      it 'finds the consumer excluding inherited consumers' do
+        expect(Ai::Catalog::ItemConsumersFinder).to receive(:new).with(
+          user,
+          params: {
+            project_id: project.id,
+            item_type: Ai::Catalog::Item::FLOW_TYPE,
+            foundational_flow_reference: described_class::WORKFLOW_DEFINITION,
+            include_inherited: false
+          }
+        ).and_call_original
+
+        execute
+      end
     end
 
     context 'when service account is nil' do
       before do
         allow(Ai::Catalog::ItemConsumersFinder).to receive(:new).and_return(
           instance_double(Ai::Catalog::ItemConsumersFinder,
-            execute: [instance_double(Ai::Catalog::ItemConsumer, project: project, parent_item_consumer: nil)])
+            execute: [instance_double(Ai::Catalog::ItemConsumer, active_service_account: nil)])
         )
       end
 
@@ -159,9 +173,30 @@ RSpec.describe Ai::DuoWorkflows::Otel::CreateWorkflowService, feature_category: 
 
           it 'creates a system note on the issue' do
             expect(SystemNoteService).to receive(:agent_session_started)
-              .with(issue, project, workflow.id, user, service_account)
+              .with(issue, project, workflow, user, service_account)
 
             execute
+          end
+
+          it 'broadcasts the AI session change to the work item once' do
+            stub_licensed_features(ai_workflows: true)
+            expect(WorkItems::BroadcastAiSessionChangeWorker).to receive(:perform_in)
+              .with(WorkItems::BroadcastAiSessionChangeWorker::DELAY, issue.id).once
+
+            execute
+          end
+
+          context 'when the workflow runs as the service account' do
+            let(:workflow) do
+              create(:duo_workflows_workflow, project: project, user: user, service_account: service_account)
+            end
+
+            it 'authors the system note as the user' do
+              expect(SystemNoteService).to receive(:agent_session_started)
+                .with(issue, project, workflow, user, user)
+
+              execute
+            end
           end
 
           it 'does not close the issue' do
@@ -191,38 +226,6 @@ RSpec.describe Ai::DuoWorkflows::Otel::CreateWorkflowService, feature_category: 
             execute
           end
         end
-      end
-    end
-
-    context 'when item_consumer belongs to a project (resolves service_account via parent)' do
-      let(:parent_consumer) do
-        instance_double(Ai::Catalog::ItemConsumer, service_account: service_account)
-      end
-
-      let(:project_consumer) do
-        instance_double(Ai::Catalog::ItemConsumer, project: project, parent_item_consumer: parent_consumer,
-          item: nil, pinned_version_prefix: nil)
-      end
-
-      before do
-        allow(Ai::Catalog::ItemConsumersFinder).to receive(:new).and_return(
-          instance_double(Ai::Catalog::ItemConsumersFinder, execute: [project_consumer])
-        )
-        allow_next_instance_of(Issues::CreateService) do |svc|
-          allow(svc).to receive(:execute).and_return(
-            ServiceResponse.success(payload: { issue: issue })
-          )
-        end
-        allow_next_instance_of(Ai::Catalog::Flows::ExecuteService) do |svc|
-          allow(svc).to receive(:execute).and_return(
-            ServiceResponse.success(payload: { workflow: workflow, workload_id: workload_id })
-          )
-        end
-      end
-
-      it 'resolves service_account via parent_item_consumer and succeeds' do
-        expect(execute).to be_success
-        expect(execute.payload[:issue]).to eq(issue)
       end
     end
   end

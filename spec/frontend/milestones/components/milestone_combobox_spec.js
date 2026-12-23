@@ -4,8 +4,8 @@ import MockAdapter from 'axios-mock-adapter';
 import Vue from 'vue';
 // eslint-disable-next-line no-restricted-imports
 import Vuex from 'vuex';
+import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import MilestoneCombobox from '~/milestones/components/milestone_combobox.vue';
 import createStore from '~/milestones/stores/';
 import { projectMilestones, groupMilestones } from '../mock_data';
@@ -115,12 +115,16 @@ describe('Milestone combobox component', () => {
   };
 
   describe('initialization behavior', () => {
-    it('initializes the dropdown with milestones when mounted', () => {
-      createComponent();
+    describe('when mounted', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      return waitForRequests().then(() => {
-        expect(projectMilestonesApiCallSpy).toHaveBeenCalledTimes(1);
-        expect(groupMilestonesApiCallSpy).toHaveBeenCalledTimes(1);
+      it('initializes the dropdown with milestones', () => {
+        return waitForRequests().then(() => {
+          expect(projectMilestonesApiCallSpy).toHaveBeenCalledTimes(1);
+          expect(groupMilestonesApiCallSpy).toHaveBeenCalledTimes(1);
+        });
       });
     });
 
@@ -179,7 +183,7 @@ describe('Milestone combobox component', () => {
         return waitForRequests({ andClearMocks: true });
       });
 
-      it('requeries the search when the search query is updated', () => {
+      it('requeries the search', () => {
         updateQuery('v1.2.3');
 
         return waitForRequests().then(() => {

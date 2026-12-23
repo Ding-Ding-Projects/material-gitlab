@@ -1,7 +1,7 @@
 ---
 stage: Create
-group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Repository Services
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Learn about file path patterns, owners, comments, sections, and how rules are evaluated.
 title: Syntax of `CODEOWNERS` file
 ---
@@ -164,14 +164,14 @@ README.md
 
 [Database] @database-team @agarcia
 model/db/
-config/db/database-setup.md @docs-team
+model/db/database-setup.md @docs-team
 ```
 
 In this example:
 
 - `@docs-team` owns all items in the `Documentation` section.
 - `@database-team` and `@agarcia` own all items in the `Database` section except
-  `config/db/database-setup.md`, which has an override assigning it to `@docs-team`.
+  `model/db/database-setup.md`, which has an override assigning it to `@docs-team`.
 
 Compare this behavior to when you use [regular entries and sections together](advanced.md#regular-entries-and-sections),
 when entries in sections don't override entries without sections.
@@ -336,9 +336,10 @@ In this example:
   ![The merge request approval widget listing the group members as Maintainers.](img/merge_request_maintainers_v17_9.png)
 
 > [!note]
-> When [global SAML group memberships lock](../../group/saml_sso/group_sync.md#global-saml-group-memberships-lock)
-> is enabled, you cannot set a group or subgroup as a Code Owner.
-> For more information, see [incompatibility with Global SAML group memberships lock](troubleshooting.md#incompatibility-with-global-group-memberships-locks).
+> When the [global SAML group memberships lock](../../group/saml_sso/group_sync.md#global-saml-group-memberships-lock)
+> is enabled, you can't invite a group to a project.
+> In GitLab 18.6 and later, to use a group as a Code Owner, invite it to a parent group of the project.
+> For more information, see [incompatibility with global group memberships locks](troubleshooting.md#incompatibility-with-global-group-memberships-locks).
 
 If you encounter issues, see [user not shown as possible approver](troubleshooting.md#user-not-shown-as-possible-approver).
 
@@ -415,8 +416,14 @@ Use `**` to match files or patterns across multiple directory levels:
 /docs/**/index.md
 ```
 
-To match all files in a directory,
+To match all files in a directory and its subdirectories,
 use [directory paths](#directory-paths) with a trailing slash (`/`).
+
+> [!note]
+> Only `**/` matches across directory levels.
+> A trailing `/**` behaves like `*` and matches files one level deep.
+> For example, `/docs/**` matches `/docs/index.md` but not `/docs/api/index.md`.
+> To match all files recursively, use `/docs/` or `/docs/**/*`.
 
 ### Exclusion patterns
 
@@ -494,7 +501,7 @@ The following guidelines explain how exclusion patterns behave:
 
 ## Entry owners
 
-Entries must have one or more owners These can be groups, subgroups,
+Entries must have one or more owners. These can be groups, subgroups,
 and users.
 
 ```plaintext

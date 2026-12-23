@@ -19,14 +19,14 @@ RSpec.describe 'Project settings > Issues', :js, feature_category: :team_plannin
       end
 
       it 'shows the Issues settings' do
-        expect(page).to have_content('Set a default description to be used for new work items.')
+        expect(page).to have_text('Set a default description to be used for new work items.')
 
         within('.sharing-permissions-form') do
           find('.project-feature-controls[data-for="project[project_feature_attributes][issues_access_level]"] .gl-toggle').click
           click_on('Save changes')
         end
 
-        expect(page).not_to have_content('Set a default description to be used for new work items.')
+        expect(page).to have_no_text('Set a default description to be used for new work items.')
       end
     end
   end
@@ -38,18 +38,18 @@ RSpec.describe 'Project settings > Issues', :js, feature_category: :team_plannin
     end
 
     it 'does not show the Issues settings' do
-      expect(page).not_to have_content('Set a default description to be used for new work items.')
+      expect(page).to have_no_text('Set a default description to be used for new work items.')
 
       within('.sharing-permissions-form') do
         find('.project-feature-controls[data-for="project[project_feature_attributes][issues_access_level]"] .gl-toggle').click
         click_on('Save changes')
       end
 
-      expect(page).to have_content('Set a default description to be used for new work items.')
+      expect(page).to have_text('Set a default description to be used for new work items.')
     end
   end
 
-  context 'issuable default templates feature not available' do
+  context 'when the issuable default templates feature is not available' do
     before do
       stub_licensed_features(issuable_default_templates: false)
     end
@@ -57,11 +57,11 @@ RSpec.describe 'Project settings > Issues', :js, feature_category: :team_plannin
     it 'input to configure issue template is not shown' do
       visit edit_project_path(project)
 
-      expect(page).not_to have_selector('#project_issues_template')
+      expect(page).to have_no_css('#project_issues_template')
     end
   end
 
-  context 'issuable default templates feature is available' do
+  context 'when the issuable default templates feature is available' do
     before do
       stub_licensed_features(issuable_default_templates: true)
     end
@@ -69,7 +69,7 @@ RSpec.describe 'Project settings > Issues', :js, feature_category: :team_plannin
     it 'input to configure issue template is not shown' do
       visit edit_project_path(project)
 
-      expect(page).to have_selector('#project_issues_template')
+      expect(page).to have_css('#project_issues_template')
     end
   end
 
@@ -87,7 +87,7 @@ RSpec.describe 'Project settings > Issues', :js, feature_category: :team_plannin
     end
 
     it 'CVE ID Request toggle should only be visible if the feature is enabled' do
-      expect(page).to have_selector('[data-testid="cve_id_request_toggle"')
+      expect(page).to have_css('[data-testid="cve_id_request_toggle"]')
     end
   end
 
@@ -118,17 +118,8 @@ RSpec.describe 'Project settings > Issues', :js, feature_category: :team_plannin
       it "CVE ID Request toggle should be correctly visible" do
         toggle_btn = find('[data-testid="cve_id_request_toggle"] button')
 
-        if toggle_disabled
-          expect(toggle_btn).to match_css('.is-disabled', wait: 0)
-        else
-          expect(toggle_btn).not_to match_css('.is-disabled', wait: 0)
-        end
-
-        if toggle_checked
-          expect(toggle_btn).to match_css('.is-checked', wait: 0)
-        else
-          expect(toggle_btn).not_to match_css('.is-checked', wait: 0)
-        end
+        expect(toggle_btn.matches_css?('.is-disabled', wait: 0)).to be(toggle_disabled)
+        expect(toggle_btn.matches_css?('.is-checked', wait: 0)).to be(toggle_checked)
       end
     end
   end
@@ -153,7 +144,7 @@ RSpec.describe 'Project settings > Issues', :js, feature_category: :team_plannin
       end
 
       it "CVE ID Request toggle should never be visible" do
-        expect(page).not_to have_selector('[data-testid="cve_id_request_toggle"]')
+        expect(page).to have_no_css('[data-testid="cve_id_request_toggle"]')
       end
     end
   end

@@ -11,6 +11,8 @@ module Ai
       include ::Ai::DuoWorkflows::SyncWorkflowAttributes
       include PartitionedTable
 
+      DirectReadWhileReconstructableError = Class.new(StandardError)
+
       attr_accessor :compressed_checkpoint
 
       partitioned_by :created_at, strategy: :daily, retain_for: CHECKPOINT_RETENTION_DAYS.days
@@ -79,12 +81,48 @@ module Ai
         created_on_or_before(Time.current + CLOCK_SKEW_BUFFER)
           .for_checkpoint_ns(checkpoint_ns)
           .order(thread_ts: :asc).first
+          .tap { |record| warn_if_should_reconstruct_from_blobs(record) }
       end
 
       def self.latest(checkpoint_ns: nil)
         created_on_or_before(Time.current + CLOCK_SKEW_BUFFER)
           .for_checkpoint_ns(checkpoint_ns)
           .order(thread_ts: :desc).first
+          .tap { |record| warn_if_should_reconstruct_from_blobs(record) }
+      end
+
+      # Tracked, not raised: legacy reads stay valid for workflows created without
+      # incremental checkpoints until https://gitlab.com/gitlab-org/gitlab/-/work_items/611971
+      # removes them. This can tighten to raise in dev/test after that.
+      #
+      # Only warns when the inverse is already populated, which scopes this to
+      # association reads (`workflow.checkpoints.latest`) and skips bare
+      # `Checkpoint.latest` calls that have no workflow in memory.
+      def self.warn_if_should_reconstruct_from_blobs(record)
+        return unless record
+        return unless record.association(:workflow).loaded?
+        return unless record.workflow.incremental_blob_gate.read?
+
+        Gitlab::ErrorTracking.track_exception(
+          DirectReadWhileReconstructableError.new(
+            "Ai::DuoWorkflows::Checkpoint.latest/earliest read directly for workflow " \
+              "#{record.workflow_id} while blob reconstruction is enabled for it. " \
+              "Use Workflow#latest_checkpoint_header/#reconstructed_channel_values instead."
+          ),
+          workflow_id: record.workflow_id
+        )
+      end
+
+      # The row dual-written with `header`, matched by thread_ts (there is no FK) and
+      # latest first, because a re-sent checkpoint appends another row. Both rows are
+      # written in one transaction, so the created_at window prunes partitions to a day.
+      def self.latest_for_header(header)
+        window = (header.created_at - CLOCK_SKEW_BUFFER)..(header.created_at + CLOCK_SKEW_BUFFER)
+
+        where(created_at: window)
+          .where(thread_ts: header.thread_ts)
+          .order(:id)
+          .last
       end
 
       def to_global_id(_options = {})

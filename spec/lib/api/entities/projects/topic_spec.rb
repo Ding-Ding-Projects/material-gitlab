@@ -5,10 +5,10 @@ require 'spec_helper'
 RSpec.describe API::Entities::Projects::Topic do
   let(:topic) { create(:topic) }
 
-  subject { described_class.new(topic).as_json }
+  subject(:json) { described_class.new(topic).as_json }
 
   it 'exposes correct attributes' do
-    expect(subject).to include(
+    expect(json).to include(
       :id,
       :name,
       :title,

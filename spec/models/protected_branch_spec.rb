@@ -7,7 +7,7 @@ RSpec.describe ProtectedBranch, feature_category: :source_code_management do
   it_behaves_like 'protected ref with access levels for', :merge
   it_behaves_like 'protected ref with access levels for', :push
 
-  subject { build_stubbed(:protected_branch) }
+  subject(:stubbed_branch) { build_stubbed(:protected_branch) }
 
   describe 'Associations' do
     it { is_expected.to belong_to(:group) }
@@ -16,7 +16,7 @@ RSpec.describe ProtectedBranch, feature_category: :source_code_management do
   end
 
   describe 'Validation' do
-    context 'uniqueness' do
+    context 'for uniqueness' do
       let(:protected_branch) { build(:protected_branch) }
 
       subject { protected_branch }
@@ -43,28 +43,28 @@ RSpec.describe ProtectedBranch, feature_category: :source_code_management do
     describe '#validate_either_project_or_top_group' do
       context 'when protected branch does not have project or group association' do
         it 'validate failed' do
-          subject.assign_attributes(project: nil, group: nil)
-          subject.validate
+          stubbed_branch.assign_attributes(project: nil, group: nil)
+          stubbed_branch.validate
 
-          expect(subject.errors).to include(:base)
+          expect(stubbed_branch.errors).to include(:base)
         end
       end
 
       context 'when protected branch is associated with both project and group' do
         it 'validate failed' do
-          subject.assign_attributes(project: build(:project), group: build(:group))
-          subject.validate
+          stubbed_branch.assign_attributes(project: build(:project), group: build(:group))
+          stubbed_branch.validate
 
-          expect(subject.errors).to include(:base)
+          expect(stubbed_branch.errors).to include(:base)
         end
       end
 
       context 'when protected branch is associated with a subgroup' do
         it 'validate failed' do
-          subject.assign_attributes(project: nil, group: build(:group, :nested))
-          subject.validate
+          stubbed_branch.assign_attributes(project: nil, group: build(:group, :nested))
+          stubbed_branch.validate
 
-          expect(subject.errors).to include(:base)
+          expect(stubbed_branch.errors).to include(:base)
         end
       end
     end
@@ -73,13 +73,13 @@ RSpec.describe ProtectedBranch, feature_category: :source_code_management do
   describe 'set a group' do
     context 'when associated with group' do
       it 'create successfully' do
-        expect { subject.group = build(:group) }.not_to raise_error
+        expect { stubbed_branch.group = build(:group) }.not_to raise_error
       end
     end
 
     context 'when associated with other namespace' do
       it 'create failed with `ActiveRecord::AssociationTypeMismatch`' do
-        expect { subject.group = build(:namespace) }.to raise_error(ActiveRecord::AssociationTypeMismatch)
+        expect { stubbed_branch.group = build(:namespace) }.to raise_error(ActiveRecord::AssociationTypeMismatch)
       end
     end
   end
@@ -87,12 +87,12 @@ RSpec.describe ProtectedBranch, feature_category: :source_code_management do
   describe '.protected_refs' do
     let(:project) { build_stubbed(:project) }
 
-    subject { described_class.protected_refs(project) }
+    subject(:protected_refs) { described_class.protected_refs(project) }
 
     it 'call `all_protected_branches`' do
       expect(project).to receive(:all_protected_branches)
 
-      subject
+      protected_refs
     end
   end
 
@@ -103,7 +103,6 @@ RSpec.describe ProtectedBranch, feature_category: :source_code_management do
     let_it_be(:developer) { create(:user) }
     let_it_be(:maintainer) { create(:user) }
     let_it_be(:owner) { create(:user) }
-    let_it_be(:admin) { create(:user, :admin) }
 
     before_all do
       project.add_guest(guest)
@@ -145,27 +144,35 @@ RSpec.describe ProtectedBranch, feature_category: :source_code_management do
       it { is_expected.to be(true) }
     end
 
-    context 'with admin' do
-      let(:current_user) { admin }
-
-      it { is_expected.to be(true) }
-    end
-
     context 'when project is an empty repository' do
       before do
         allow(project).to receive(:empty_repo?).and_return(true)
-      end
-
-      context 'when user is an admin' do
-        let(:current_user) { admin }
-
-        it { is_expected.to be(true) }
       end
 
       context 'when user is maintainer' do
         let(:current_user) { maintainer }
 
         it { is_expected.to be(true) }
+      end
+
+      context 'when user is an admin who is not a member', :enable_admin_mode do
+        let_it_be(:admin) { create(:admin) }
+        let(:current_user) { admin }
+
+        before do
+          allow(project.namespace).to receive(:default_branch_protection_settings)
+            .and_return(Gitlab::Access::BranchProtection.protected_fully)
+        end
+
+        it { is_expected.to be(true) }
+
+        context 'without push_code_to_protected_branches' do
+          before do
+            stub_ability(admin, project, push_code_to_protected_branches: false)
+          end
+
+          it { is_expected.to be(false) }
+        end
       end
 
       context 'when user is developer and initial push is allowed' do
@@ -194,7 +201,11 @@ RSpec.describe ProtectedBranch, feature_category: :source_code_management do
 
   describe '.can_update_security_orchestration_policy_project?' do
     it 'returns false' do
-      expect(described_class.can_update_security_orchestration_policy_project?(build_stubbed(:user), build_stubbed(:project))).to be(false)
+      result = described_class.can_update_security_orchestration_policy_project?(
+        build_stubbed(:user), build_stubbed(:project)
+      )
+
+      expect(result).to be(false)
     end
   end
 
@@ -226,17 +237,6 @@ RSpec.describe ProtectedBranch, feature_category: :source_code_management do
     end
   end
 
-  describe '.get_ids_by_name' do
-    let(:branch_name) { 'branch_name' }
-    let_it_be(:protected_branch, freeze: false) { create(:protected_branch, name: 'branch_name') }
-    let(:branch_id) { protected_branch.id }
-
-    it 'returns the id for each protected branch matching name' do
-      expect(described_class.get_ids_by_name([branch_name]))
-        .to match_array([branch_id])
-    end
-  end
-
   describe '.downcase_humanized_name' do
     it 'returns downcase humanized name' do
       expect(described_class.downcase_humanized_name).to eq 'protected branch'
@@ -247,6 +247,8 @@ RSpec.describe ProtectedBranch, feature_category: :source_code_management do
     let(:project) { create(:project) }
 
     context 'when project has no default branch' do
+      let(:project) { build_stubbed(:project) }
+
       before do
         allow(project).to receive(:default_branch).and_return(nil)
       end
@@ -393,23 +395,23 @@ RSpec.describe ProtectedBranch, feature_category: :source_code_management do
 
     context 'when project level' do
       before do
-        allow(subject.project).to receive(:default_branch).and_return(branch)
+        allow(stubbed_branch.project).to receive(:default_branch).and_return(branch)
       end
 
       context 'when the name matches the default branch' do
-        let(:branch) { subject.name }
+        let(:branch) { stubbed_branch.name }
 
         it { is_expected.to be_default_branch }
       end
 
       context 'when the name does not match the default branch' do
-        let(:branch) { "#{subject.name}qwerty" }
+        let(:branch) { "#{stubbed_branch.name}qwerty" }
 
         it { is_expected.not_to be_default_branch }
       end
 
       context 'when a wildcard name matches the default branch' do
-        let(:branch) { "#{subject.name}*" }
+        let(:branch) { "#{stubbed_branch.name}*" }
 
         it { is_expected.not_to be_default_branch }
       end
@@ -419,7 +421,7 @@ RSpec.describe ProtectedBranch, feature_category: :source_code_management do
   describe '#group_level?' do
     context 'when entity is a Group' do
       before do
-        subject.assign_attributes(project: nil, group: build(:group))
+        stubbed_branch.assign_attributes(project: nil, group: build(:group))
       end
 
       it { is_expected.to be_group_level }
@@ -427,7 +429,7 @@ RSpec.describe ProtectedBranch, feature_category: :source_code_management do
 
     context 'when entity is a Project' do
       before do
-        subject.assign_attributes(project: build(:project), group: nil)
+        stubbed_branch.assign_attributes(project: build(:project), group: nil)
       end
 
       it { is_expected.not_to be_group_level }
@@ -551,14 +553,16 @@ RSpec.describe ProtectedBranch, feature_category: :source_code_management do
         staging = build(:protected_branch, name: "staging/*")
 
         expect(described_class.matching("production/some-branch")).to be_empty
-        expect(described_class.matching("production/some-branch", protected_refs: [production, staging])).to include(production)
-        expect(described_class.matching("production/some-branch", protected_refs: [production, staging])).not_to include(staging)
+        matching = described_class.matching("production/some-branch", protected_refs: [production, staging])
+
+        expect(matching).to include(production)
+        expect(matching).not_to include(staging)
       end
     end
   end
 
   describe '#protected?' do
-    context 'existing project' do
+    context 'with existing project' do
       let(:project) { create(:project, :small_repo) }
 
       it 'returns true when the branch matches a protected branch via direct match' do
@@ -592,14 +596,17 @@ RSpec.describe ProtectedBranch, feature_category: :source_code_management do
         let_it_be(:protected_branch, freeze: false) { create(:protected_branch, project: project, name: "“jawn”") }
 
         before do
-          allow(described_class).to receive(:matching).and_call_original
+          allow(described_class).to receive(:matches_protection_rule?).and_call_original
 
           # the original call works and warms the cache
           described_class.protected?(project, protected_branch.name)
         end
 
         it 'correctly invalidates a cache' do
-          expect(described_class).to receive(:matching).with(protected_branch.name, protected_refs: anything).exactly(3).times.and_call_original
+          expect(described_class).to receive(:matches_protection_rule?)
+            .with(project, protected_branch.name)
+            .exactly(3).times
+            .and_call_original
 
           create_params = { name: 'bar', merge_access_levels_attributes: [{ access_level: Gitlab::Access::DEVELOPER }] }
           branch = ProtectedBranches::CreateService.new(project, project.owner, create_params).execute
@@ -614,7 +621,7 @@ RSpec.describe ProtectedBranch, feature_category: :source_code_management do
 
         context 'when project is updated' do
           it 'does not invalidate a cache' do
-            expect(described_class).not_to receive(:matching).with(protected_branch.name, protected_refs: anything)
+            expect(described_class).not_to receive(:matches_protection_rule?).with(project, protected_branch.name)
 
             project.touch
 
@@ -624,7 +631,7 @@ RSpec.describe ProtectedBranch, feature_category: :source_code_management do
 
         context 'when other project protected branch is updated' do
           it 'does not invalidate the current project cache' do
-            expect(described_class).not_to receive(:matching).with(protected_branch.name, protected_refs: anything)
+            expect(described_class).not_to receive(:matches_protection_rule?).with(project, protected_branch.name)
 
             another_project = create(:project)
             ProtectedBranches::CreateService.new(another_project, another_project.owner, name: 'bar').execute
@@ -634,17 +641,28 @@ RSpec.describe ProtectedBranch, feature_category: :source_code_management do
         end
 
         it 'correctly uses the cached version' do
-          expect(described_class).not_to receive(:matching)
+          expect(described_class).not_to receive(:matches_protection_rule?)
 
           expect(described_class.protected?(project, protected_branch.name)).to be(true)
         end
       end
+
+      context 'with skip_cache: true' do
+        it 'matches in Ruby without using the Redis cache' do
+          create(:protected_branch, project: project, name: "production/*")
+
+          expect(ProtectedBranches::CacheService).not_to receive(:new)
+
+          expect(described_class.protected?(project, 'production/some-branch', skip_cache: true)).to be(true)
+          expect(described_class.protected?(project, 'staging/some-branch', skip_cache: true)).to be(false)
+        end
+      end
     end
 
-    context 'new project' do
+    context 'with new project' do
       using RSpec::Parameterized::TableSyntax
 
-      let(:project) { create(:project) }
+      let(:project) { build_stubbed(:project) }
 
       context 'when the group has set their own default_branch_protection level' do
         where(:default_branch_protection_level, :result) do
@@ -656,7 +674,8 @@ RSpec.describe ProtectedBranch, feature_category: :source_code_management do
 
         with_them do
           it 'protects the default branch based on the default branch protection setting of the group' do
-            expect(project.namespace).to receive(:default_branch_protection_settings).and_return(default_branch_protection_level)
+            expect(project.namespace).to receive(:default_branch_protection_settings)
+              .and_return(default_branch_protection_level)
 
             expect(described_class.protected?(project, 'master')).to eq(result)
           end
@@ -690,20 +709,17 @@ RSpec.describe ProtectedBranch, feature_category: :source_code_management do
     let_it_be(:group, freeze: false) { create(:group) }
     let_it_be(:project, freeze: false) { create(:project, group: group) }
 
-    where(:group_level_value, :project_level_value, :result) do
-      true    | false    | true
-      false   | true     | true
-      true    | nil      | true
-      false   | nil      | false
-      nil     | nil      | false
+    # Without the group_protected_branches license a group-level rule is not
+    # enforced, so only the project-level value decides.
+    #
+    where(:project_level_value, :result) do
+      true    | true
+      false   | false
+      nil     | false
     end
 
     with_them do
       before do
-        unless group_level_value.nil?
-          create(:protected_branch, allow_force_push: group_level_value, name: "foo", project: nil, group: group)
-        end
-
         unless project_level_value.nil?
           create(:protected_branch, allow_force_push: project_level_value, name: "foo", project: project)
         end
@@ -713,10 +729,35 @@ RSpec.describe ProtectedBranch, feature_category: :source_code_management do
         expect(described_class.allow_force_push?(project, "foo")).to eq(result)
       end
     end
+
+    context 'when a group rule and a project rule disagree' do
+      before do
+        create(:protected_branch, allow_force_push: group_level_value, name: "foo", project: nil, group: group)
+        create(:protected_branch, allow_force_push: project_level_value, name: "foo", project: project)
+      end
+
+      context 'when the group rule would allow but the project rule forbids' do
+        let(:group_level_value) { true }
+        let(:project_level_value) { false }
+
+        it 'ignores the unlicensed group rule and the project rule decides' do
+          expect(described_class.allow_force_push?(project, "foo")).to be(false)
+        end
+      end
+
+      context 'when the group rule would forbid but the project rule allows' do
+        let(:group_level_value) { false }
+        let(:project_level_value) { true }
+
+        it 'ignores the unlicensed group rule and the project rule decides' do
+          expect(described_class.allow_force_push?(project, "foo")).to be(true)
+        end
+      end
+    end
   end
 
   describe '#any_protected?' do
-    context 'existing project' do
+    context 'with existing project' do
       let(:project) { create(:project, :small_repo) }
 
       it 'returns true when any of the branch names match a protected branch via direct match' do

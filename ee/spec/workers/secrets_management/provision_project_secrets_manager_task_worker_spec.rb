@@ -17,9 +17,10 @@ RSpec.describe SecretsManagement::ProvisionProjectSecretsManagerTaskWorker, :git
 
   let(:provision_service_class) { SecretsManagement::ProjectSecretsManagers::ProvisionService }
   let(:maintenance_task_class) { SecretsManagement::ProjectSecretsManagerMaintenanceTask }
+  let(:full_namespace_path) { secrets_manager.full_project_namespace_path }
 
   before do
-    stub_feature_flags(secrets_manager_paid_experience: false)
+    stub_secrets_manager_entitlement
   end
 
   describe '#perform' do

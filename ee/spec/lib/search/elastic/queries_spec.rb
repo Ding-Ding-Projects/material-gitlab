@@ -202,27 +202,6 @@ RSpec.describe ::Search::Elastic::Queries, feature_category: :global_search do
             expect(by_full_text[:track_scores]).to be(true)
           end
         end
-
-        context 'when options[:count_only] is true' do
-          let(:options) { base_options.merge(count_only: true) }
-
-          it 'does not apply highlight in query' do
-            expect(by_full_text[:highlight]).to be_nil
-          end
-
-          it 'removes field boosts and returns a simple_query_string as a filter' do
-            expected_filter = [
-              { term: { type: { _name: 'doc:is_a:my_type', value: 'my_type' } } },
-              { simple_query_string: { _name: 'my_type:match:search_terms', fields: %w[iid title description],
-                                       query: query, lenient: true, default_operator: :and } }
-            ]
-
-            expect(by_full_text[:query][:bool][:must]).to eq([])
-            expect(by_full_text[:query][:bool][:must_not]).to eq([])
-            expect(by_full_text[:query][:bool][:should]).to eq([])
-            expect(by_full_text[:query][:bool][:filter]).to eq(expected_filter)
-          end
-        end
       end
     end
 
@@ -445,36 +424,6 @@ RSpec.describe ::Search::Elastic::Queries, feature_category: :global_search do
             end
           end
         end
-
-        context 'when options[:count_only] is true' do
-          let(:options) { base_options.merge(count_only: true) }
-
-          it 'does not apply highlight in query' do
-            expect(by_multi_match_query[:highlight]).to be_nil
-          end
-
-          it 'removes field boosts and returns a by_multi_match_query as a filter' do
-            expected_filter = [
-              { term: { type: { _name: 'doc:is_a:my_type', value: 'my_type' } } },
-              { bool: {
-                should: [
-                  { multi_match: { _name: 'my_type:multi_match:and:search_terms',
-                                   fields: %w[iid title description],
-                                   query: query, operator: :and, lenient: true } },
-                  { multi_match: { _name: 'my_type:multi_match_phrase:search_terms',
-                                   type: :phrase, fields: %w[iid title description],
-                                   query: query, lenient: true } }
-                ],
-                minimum_should_match: 1
-              } }
-            ]
-
-            expect(by_multi_match_query[:query][:bool][:must]).to eq([])
-            expect(by_multi_match_query[:query][:bool][:must_not]).to eq([])
-            expect(by_multi_match_query[:query][:bool][:should]).to eq([])
-            expect(by_multi_match_query[:query][:bool][:filter]).to eql(expected_filter)
-          end
-        end
       end
     end
   end
@@ -520,15 +469,6 @@ RSpec.describe ::Search::Elastic::Queries, feature_category: :global_search do
         ]
 
         expect(by_fuzzy_text[:query][:bool][:must]).to eq(expected_must)
-      end
-    end
-
-    context 'when count_only is true' do
-      let(:options) { { doc_type: 'user', no_join_project: true, fields: fields, count_only: true } }
-
-      it 'places the fuzzy query in filter instead of must' do
-        expect(by_fuzzy_text[:query][:bool][:filter]).not_to be_empty
-        expect(by_fuzzy_text[:query][:bool][:must]).to eq([])
       end
     end
 

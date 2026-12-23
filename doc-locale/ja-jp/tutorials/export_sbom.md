@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
 group: Composition Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: プロジェクトの依存関係に関するソフトウェア部品表（SBOM）をCycloneDX形式で生成およびエクスポートし、それをCI/CDアーティファクトとして保存する方法を学びます。
 title: 'チュートリアル: SBOM形式での依存関係リストのエクスポート'
 ---

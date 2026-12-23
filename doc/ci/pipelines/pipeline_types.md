@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Types of pipelines
 ---
 
@@ -21,7 +21,7 @@ Multiple types of pipelines can run in a project, including:
 - Merge trains
 - Workload pipelines (for the GitLab Duo Agent Platform only)
 
-These types of pipelines all appear on the **Pipelines** tab of a merge request.
+These types of pipelines all appear on the {{< ui text="Pipelines" >}} tab of a merge request.
 
 ## Branch pipeline
 
@@ -40,6 +40,8 @@ Branch pipelines:
   and [protected runners](../runners/configure_runners.md#prevent-runners-from-revealing-sensitive-information)
   when the branch is a [protected branch](../../user/project/repository/branches/protected.md).
 
+Branch pipelines do not run when you [use a CI/CD job token to authenticate a Git push](../jobs/ci_job_token.md#allow-git-push-requests-to-your-project-repository).
+
 ## Tag pipeline
 
 A pipeline can run every time you create or push a new [tag](../../user/project/repository/tags/_index.md).
@@ -56,6 +58,8 @@ Tag pipelines:
 - Have access to [protected variables](../variables/_index.md#protect-a-cicd-variable)
   and [protected runners](../runners/configure_runners.md#prevent-runners-from-revealing-sensitive-information)
   when the tag is a [protected tag](../../user/project/protected_tags.md).
+
+Tag pipelines do not run when you [use a CI/CD job token to authenticate a Git push](../jobs/ci_job_token.md#allow-git-push-requests-to-your-project-repository).
 
 ## Merge request pipeline
 

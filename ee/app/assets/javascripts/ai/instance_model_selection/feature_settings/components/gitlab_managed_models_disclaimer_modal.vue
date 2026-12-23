@@ -55,13 +55,13 @@ export default {
   <gl-modal
     ref="modal"
     modal-id="gitlab-managed-models-disclaimer-modal"
-    :title="s__('AdminAIPoweredFeatures|GitLab managed model')"
+    :title="s__('AdminAIPoweredFeatures|GitLab-managed model')"
   >
     <template #default>
       <gl-sprintf
         :message="
           s__(
-            'ModelSelection|By selecting %{selectedGitlabManagedModel}, you consent to using a GitLab managed model and sending data to the GitLab AI gateway.',
+            'ModelSelection|By selecting %{selectedGitlabManagedModel}, you consent to using a GitLab-managed model and sending data to the GitLab AI Gateway.',
           )
         "
       >

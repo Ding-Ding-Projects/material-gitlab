@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::DuoWorkflows::OnboardingService, type: :service, feature_category: :duo_agent_platform do
+RSpec.describe Ai::DuoWorkflows::OnboardingService, feature_category: :duo_agent_platform do
   describe '#execute', :enable_admin_mode do
     let_it_be(:organization) { create(:common_organization) }
     let_it_be(:user) { create(:admin, organizations: [organization]) }

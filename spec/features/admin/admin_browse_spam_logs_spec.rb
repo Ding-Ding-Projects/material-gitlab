@@ -17,7 +17,7 @@ RSpec.describe 'Admin browse spam logs', feature_category: :shared do
     expect(page).to have_content('Spam logs')
     expect(page).to have_content(spam_log.source_ip)
     expect(page).to have_content(spam_log.noteable_type)
-    expect(page).not_to have_content('Recaptcha verified')
+    expect(page).to have_no_content('Recaptcha verified')
     expect(page).to have_content(spam_log.title)
     expect(page).to have_content(spam_log.description[0...97].to_s)
     click_button 'More actions'

@@ -36,6 +36,14 @@ RSpec.shared_examples Integrations::Base::Youtrack do
     it 'allows lowercase project key on the reference' do
       expect(subject.reference_pattern.match('yt-123')[:issue]).to eq('yt-123')
     end
+
+    it 'does not match a suffix of a longer hyphenated identifier' do
+      expect(subject.reference_pattern.match('PRJ-A-41')).to be_nil
+    end
+
+    it 'also matches GitLab issue references when only_long is true' do
+      expect(subject.reference_pattern(only_long: true).match('#123')[:issue]).to eq('123')
+    end
   end
 
   describe '#fields' do

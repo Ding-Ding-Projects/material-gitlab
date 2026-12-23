@@ -1,16 +1,16 @@
 ---
-title: Auto remediation for vulnerable dependencies (Experiment)
+title: Auto remediation for vulnerable dependencies (experiment)
 stage: software_supply_chain_security
 level: secondary
 tier: [ Ultimate ]
 offering: [ gitlab_com ]
-documentation_link: "../../../user/application_security/remediate/auto_remediation/"
+documentation_link: "../../../user/application_security/remediate/dependency_scanning_auto_remediation/"
 work_item: "https://gitlab.com/groups/gitlab-org/-/work_items/17403"
 categories: [ Software Composition Analysis ]
 weight: 10
 ---
 
-Auto remediation for dependencies is now available as an experiment in GitLab 19.0. When dependency
+Auto remediation for dependencies is now available in GitLab 19.0. When dependency
 scanning detects a vulnerable Ruby dependency with a known fix, GitLab automatically
 opens a merge request to update it to a safe version without human input. Only Ruby projects are supported
 in the experiment.

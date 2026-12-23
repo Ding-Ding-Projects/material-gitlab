@@ -132,7 +132,6 @@ module GitlabSubscriptions
       private
 
       def track_minimal_access_provisioning(root_namespace, user_identifier)
-        return unless feature_flag_enabled?(root_namespace)
         return unless user_identifier
 
         if ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
@@ -143,7 +142,6 @@ module GitlabSubscriptions
       end
 
       def audit_minimal_access_role_adjustment(group, member, requested_access_level, extra = {})
-        return unless feature_flag_enabled?(group)
         return unless member
 
         audit_context = {
@@ -155,6 +153,7 @@ module GitlabSubscriptions
           additional_details: {
             member_id: member.id,
             user_id: member.user_id,
+            user_state: member.user&.state,
             requested_access_level: requested_access_level
           }.merge(extra)
         }
@@ -163,19 +162,10 @@ module GitlabSubscriptions
       end
 
       def adjust_access_level_for_seat_availability(source, invitee, desired_access_level)
-        return desired_access_level unless feature_flag_enabled?(source)
         return desired_access_level unless apply_bso_adjustment?(source)
         return desired_access_level if seats_available_for_desired_access?(source, invitee, desired_access_level)
 
         ::Gitlab::Access::MINIMAL_ACCESS
-      end
-
-      def feature_flag_enabled?(source)
-        if ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
-          ::Feature.enabled?(:bso_minimal_access_fallback, source.root_ancestor)
-        else
-          ::Feature.enabled?(:bso_minimal_access_fallback, :instance)
-        end
       end
 
       def apply_bso_adjustment?(source)
@@ -199,8 +189,7 @@ module GitlabSubscriptions
           group_path: source.full_path,
           user_id: user&.id,
           requested_access_level: requested_access_level,
-          adjusted_access_level: adjusted_access_level,
-          feature_flag: 'bso_minimal_access_fallback'
+          adjusted_access_level: adjusted_access_level
         }.merge(extra)
 
         ::Gitlab::AppLogger.info(log_data)

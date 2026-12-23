@@ -2,6 +2,7 @@ import { GlBadge, GlButton } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import waitForPromises from 'helpers/wait_for_promises';
+import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_helper';
 import { createAlert } from '~/alert';
 import OrbitCodePanel from 'ee/orbit/components/orbit_code_panel.vue';
 import * as orbitApi from 'ee/orbit/api/orbit_api';
@@ -48,6 +49,7 @@ const mockCallerEdges = [
   { type: 'CALLS', from_id: '10', to_id: '2' },
   { type: 'CALLS', from_id: '11', to_id: '2' },
   { type: 'CALLS', from_id: '12', to_id: '3' },
+  { type: 'CALLS', from_id: '2', to_id: '2' },
 ];
 
 const mockReferences = [
@@ -109,22 +111,23 @@ describe('OrbitCodePanel', () => {
         ...props,
       },
       stubs: {
-        // Render slots so we can test the panel body content
+        // Render slots so we can test the panel header and body content
         CrudComponent: {
-          template: '<div><slot name="actions" /><slot /><slot name="footer" /></div>',
+          template:
+            '<div><slot name="title" /><slot name="actions" /><slot /><slot name="footer" /></div>',
         },
       },
     });
   };
 
   const setupFetchData = () => {
-    orbitApi.executeOrbitQuery
+    orbitApi.executeOrbitNamedQuery
       .mockResolvedValueOnce(definesResponse())
       .mockResolvedValueOnce(callersResponse());
   };
 
   const setupSelectDef = () => {
-    orbitApi.executeOrbitQuery
+    orbitApi.executeOrbitNamedQuery
       .mockResolvedValueOnce(referencesResponse())
       .mockResolvedValueOnce(calleesResponse());
   };
@@ -134,21 +137,24 @@ describe('OrbitCodePanel', () => {
   });
 
   describe('on mount', () => {
-    it('fires DEFINES and file-scoped CALLS queries in parallel', () => {
+    it('fires the file definitions and callers named queries in parallel', () => {
       setupFetchData();
       createWrapper();
 
-      expect(orbitApi.executeOrbitQuery).toHaveBeenCalledTimes(2);
+      expect(orbitApi.executeOrbitNamedQuery).toHaveBeenCalledTimes(2);
 
-      const [definesCall, callersCall] = orbitApi.executeOrbitQuery.mock.calls;
-      expect(definesCall[0]).toMatchObject({
-        query_type: 'traversal',
-        relationships: [{ type: 'DEFINES' }],
-      });
-      expect(callersCall[0]).toMatchObject({
-        query_type: 'traversal',
-        relationships: [{ type: 'CALLS' }],
-      });
+      const expectedOptions = {
+        parameters: { project_id: 1, file_path: FILE_PATH },
+        sourceType: 'code_intelligence',
+      };
+      expect(orbitApi.executeOrbitNamedQuery).toHaveBeenCalledWith(
+        'file_definitions',
+        expectedOptions,
+      );
+      expect(orbitApi.executeOrbitNamedQuery).toHaveBeenCalledWith(
+        'file_definition_callers',
+        expectedOptions,
+      );
     });
 
     it('renders the symbol list after data loads', async () => {
@@ -160,29 +166,62 @@ describe('OrbitCodePanel', () => {
       expect(wrapper.findAll('[data-testid="symbol-item"]')).toHaveLength(mockDefinitions.length);
     });
 
-    it('shows the no-symbols message when the file has no definitions', async () => {
-      orbitApi.executeOrbitQuery
-        .mockResolvedValueOnce(emptyResponse())
-        .mockResolvedValueOnce(emptyResponse());
+    it('renders each symbol as a button', async () => {
+      setupFetchData();
       createWrapper();
       await waitForPromises();
 
-      expect(wrapper.find('[data-testid="no-symbols"]').exists()).toBe(true);
-      expect(wrapper.find('[data-testid="symbol-list"]').exists()).toBe(false);
+      const items = wrapper.findAll('[data-testid="symbol-item"]');
+      expect(items.wrappers.every((item) => item.element.tagName === 'BUTTON')).toBe(true);
     });
 
-    it('does not fetch when projectId is missing', () => {
-      createWrapper({ projectId: null });
+    describe('when the file has no definitions', () => {
+      beforeEach(async () => {
+        orbitApi.executeOrbitNamedQuery
+          .mockResolvedValueOnce(emptyResponse())
+          .mockResolvedValueOnce(emptyResponse());
+        createWrapper();
+        await waitForPromises();
+      });
 
-      expect(orbitApi.executeOrbitQuery).not.toHaveBeenCalled();
+      it('shows the no-symbols message', () => {
+        expect(wrapper.find('[data-testid="no-symbols"]').exists()).toBe(true);
+        expect(wrapper.find('[data-testid="symbol-list"]').exists()).toBe(false);
+      });
+    });
+
+    describe('when projectId is missing', () => {
+      beforeEach(() => {
+        createWrapper({ projectId: null });
+      });
+
+      it('does not fetch', () => {
+        expect(orbitApi.executeOrbitNamedQuery).not.toHaveBeenCalled();
+      });
     });
 
     it('shows an alert on fetch failure', async () => {
-      orbitApi.executeOrbitQuery.mockRejectedValue(new Error('network error'));
+      orbitApi.executeOrbitNamedQuery.mockRejectedValue(new Error('network error'));
       createWrapper();
       await waitForPromises();
 
       expect(createAlert).toHaveBeenCalledWith(expect.objectContaining({ variant: 'warning' }));
+    });
+  });
+
+  describe('Orbit attribution', () => {
+    beforeEach(async () => {
+      setupFetchData();
+      createWrapper();
+      await waitForPromises();
+    });
+
+    it('marks the panel as Orbit-powered', () => {
+      expect(wrapper.find('[data-testid="orbit-marker"]').attributes('name')).toBe('orbit');
+    });
+
+    it('shows a Beta badge', () => {
+      expect(wrapper.find('[data-testid="beta-badge"]').text()).toBe('Beta');
     });
   });
 
@@ -193,9 +232,9 @@ describe('OrbitCodePanel', () => {
       await waitForPromises();
 
       const items = wrapper.findAll('[data-testid="symbol-item"]');
-      // get_user (id 2) has 2 caller edges
+      // get_user (id 2) has 2 caller edges plus a self-call that must not count
       const getUserItem = items.wrappers.find((li) => li.text().includes('get_user'));
-      expect(getUserItem.findComponent(GlBadge).text()).toContain('2');
+      expect(getUserItem.findComponent(GlBadge).text()).toBe('2 callers');
     });
 
     it('does not show a badge for symbols with no callers', async () => {
@@ -206,6 +245,20 @@ describe('OrbitCodePanel', () => {
       const items = wrapper.findAll('[data-testid="symbol-item"]');
       const userServiceItem = items.wrappers.find((li) => li.text().includes('UserService'));
       expect(userServiceItem.findComponent(GlBadge).exists()).toBe(false);
+    });
+
+    it('does not show a badge for a symbol whose only caller is itself', async () => {
+      orbitApi.executeOrbitNamedQuery
+        .mockResolvedValueOnce(definesResponse())
+        .mockResolvedValueOnce({
+          data: { result: { nodes: [], edges: [{ type: 'CALLS', from_id: '3', to_id: '3' }] } },
+        });
+      createWrapper();
+      await waitForPromises();
+
+      const items = wrapper.findAll('[data-testid="symbol-item"]');
+      const createUserItem = items.wrappers.find((li) => li.text().includes('create_user'));
+      expect(createUserItem.findComponent(GlBadge).exists()).toBe(false);
     });
   });
 
@@ -236,21 +289,23 @@ describe('OrbitCodePanel', () => {
       await wrapper.findAll('[data-testid="symbol-item"]').at(1).trigger('click');
     });
 
-    it('fires references and callees queries in parallel', () => {
+    it('fires the references and callees named queries in parallel', () => {
       // First 2 calls are fetchData; next 2 are selectDef
-      expect(orbitApi.executeOrbitQuery).toHaveBeenCalledTimes(4);
+      expect(orbitApi.executeOrbitNamedQuery).toHaveBeenCalledTimes(4);
 
-      const refsCall = orbitApi.executeOrbitQuery.mock.calls[2];
-      const calleesCall = orbitApi.executeOrbitQuery.mock.calls[3];
-      // def at index 1 is get_user with id '2'
-      expect(refsCall[0]).toMatchObject({
-        nodes: expect.arrayContaining([expect.objectContaining({ node_ids: ['2'] })]),
-        relationships: [{ type: 'CALLS', from: 'caller', to: 'def' }],
-      });
-      expect(calleesCall[0]).toMatchObject({
-        nodes: expect.arrayContaining([expect.objectContaining({ node_ids: ['2'] })]),
-        relationships: [{ type: 'CALLS', from: 'caller', to: 'callee' }],
-      });
+      const expectedOptions = {
+        // def at index 1 is get_user with id '2'
+        parameters: { node_id: '2' },
+        sourceType: 'code_intelligence',
+      };
+      expect(orbitApi.executeOrbitNamedQuery.mock.calls[2]).toEqual([
+        'definition_references',
+        expectedOptions,
+      ]);
+      expect(orbitApi.executeOrbitNamedQuery.mock.calls[3]).toEqual([
+        'definition_callees',
+        expectedOptions,
+      ]);
     });
 
     it('shows the detail view with the symbol name', async () => {
@@ -279,92 +334,230 @@ describe('OrbitCodePanel', () => {
   });
 
   describe('back navigation', () => {
-    it('returns to the symbol list when the back button is clicked', async () => {
-      setupFetchData();
-      createWrapper();
-      await waitForPromises();
+    describe('with a selected symbol', () => {
+      beforeEach(async () => {
+        setupFetchData();
+        createWrapper();
+        await waitForPromises();
 
-      setupSelectDef();
-      await wrapper.findAll('[data-testid="symbol-item"]').at(0).trigger('click');
-      await waitForPromises();
+        setupSelectDef();
+        await wrapper.findAll('[data-testid="symbol-item"]').at(0).trigger('click');
+        await waitForPromises();
+      });
 
-      expect(wrapper.find('[data-testid="symbol-detail"]').exists()).toBe(true);
+      it('shows the symbol detail', () => {
+        expect(wrapper.find('[data-testid="symbol-detail"]').exists()).toBe(true);
+      });
 
-      await wrapper.findComponent('[data-testid="back-button"]').vm.$emit('click');
-      await nextTick();
+      describe('when the back button is clicked', () => {
+        beforeEach(async () => {
+          await wrapper.findComponent('[data-testid="back-button"]').vm.$emit('click');
+          await nextTick();
+        });
 
-      expect(wrapper.find('[data-testid="symbol-list"]').exists()).toBe(true);
-      expect(wrapper.find('[data-testid="symbol-detail"]').exists()).toBe(false);
+        it('returns to the symbol list', () => {
+          expect(wrapper.find('[data-testid="symbol-list"]').exists()).toBe(true);
+          expect(wrapper.find('[data-testid="symbol-detail"]').exists()).toBe(false);
+        });
+      });
     });
   });
 
   describe('calls tab', () => {
-    it('shows the calls list when the Calls tab is clicked', async () => {
-      setupFetchData();
-      createWrapper();
-      await waitForPromises();
+    describe('with a selected symbol', () => {
+      beforeEach(async () => {
+        setupFetchData();
+        createWrapper();
+        await waitForPromises();
 
-      setupSelectDef();
-      await wrapper.findAll('[data-testid="symbol-item"]').at(1).trigger('click');
-      await waitForPromises();
+        setupSelectDef();
+        await wrapper.findAll('[data-testid="symbol-item"]').at(1).trigger('click');
+        await waitForPromises();
+      });
 
-      expect(wrapper.find('[data-testid="calls-list"]').exists()).toBe(false);
+      it('does not show the calls list', () => {
+        expect(wrapper.find('[data-testid="calls-list"]').exists()).toBe(false);
+      });
 
-      await wrapper.find('[data-testid="calls-tab"]').trigger('click');
+      describe('when the Calls tab is clicked', () => {
+        beforeEach(async () => {
+          await wrapper.find('[data-testid="calls-tab"]').trigger('click');
+        });
 
-      expect(wrapper.find('[data-testid="calls-list"]').exists()).toBe(true);
-      expect(wrapper.find('[data-testid="calls-list"]').text()).toContain('find_by_id');
+        it('shows the calls list', () => {
+          expect(wrapper.find('[data-testid="calls-list"]').exists()).toBe(true);
+          expect(wrapper.find('[data-testid="calls-list"]').text()).toContain('find_by_id');
+        });
+      });
     });
 
-    it('shows the no-calls message when there are no outbound calls', async () => {
-      setupFetchData();
-      createWrapper();
-      await waitForPromises();
+    describe('when there are no outbound calls', () => {
+      beforeEach(async () => {
+        setupFetchData();
+        createWrapper();
+        await waitForPromises();
 
-      orbitApi.executeOrbitQuery
-        .mockResolvedValueOnce(emptyResponse())
-        .mockResolvedValueOnce(emptyResponse());
-      await wrapper.findAll('[data-testid="symbol-item"]').at(0).trigger('click');
-      await waitForPromises();
+        orbitApi.executeOrbitNamedQuery
+          .mockResolvedValueOnce(emptyResponse())
+          .mockResolvedValueOnce(emptyResponse());
+        await wrapper.findAll('[data-testid="symbol-item"]').at(0).trigger('click');
+        await waitForPromises();
 
-      await wrapper.find('[data-testid="calls-tab"]').trigger('click');
+        await wrapper.find('[data-testid="calls-tab"]').trigger('click');
+      });
 
-      expect(wrapper.find('[data-testid="no-calls"]').exists()).toBe(true);
+      it('shows the no-calls message', () => {
+        expect(wrapper.find('[data-testid="no-calls"]').exists()).toBe(true);
+      });
     });
   });
 
   describe('close', () => {
-    it('emits close when the close button is clicked', async () => {
-      setupFetchData();
-      createWrapper();
+    describe('when the close button is clicked', () => {
+      beforeEach(async () => {
+        setupFetchData();
+        createWrapper();
 
-      const closeBtn = wrapper
-        .findAllComponents(GlButton)
-        .wrappers.find((b) => b.attributes('icon') === 'close');
-      await closeBtn.vm.$emit('click');
+        const closeBtn = wrapper
+          .findAllComponents(GlButton)
+          .wrappers.find((b) => b.attributes('icon') === 'close');
+        await closeBtn.vm.$emit('click');
+      });
 
-      expect(wrapper.emitted('close')).toHaveLength(1);
+      it('emits close', () => {
+        expect(wrapper.emitted('close')).toHaveLength(1);
+      });
     });
   });
 
   describe('filePath watcher', () => {
-    it('re-fetches and resets selected symbol when filePath changes', async () => {
+    describe('with a selected symbol', () => {
+      beforeEach(async () => {
+        setupFetchData();
+        createWrapper();
+        await waitForPromises();
+
+        setupSelectDef();
+        await wrapper.findAll('[data-testid="symbol-item"]').at(0).trigger('click');
+        await waitForPromises();
+      });
+
+      it('shows the symbol detail', () => {
+        expect(wrapper.find('[data-testid="symbol-detail"]').exists()).toBe(true);
+      });
+
+      describe('when filePath changes', () => {
+        beforeEach(async () => {
+          setupFetchData();
+          await wrapper.setProps({ filePath: 'app/other_service.rb' });
+          await waitForPromises();
+        });
+
+        it('re-fetches and resets selected symbol', () => {
+          expect(wrapper.find('[data-testid="symbol-list"]').exists()).toBe(true);
+          expect(wrapper.find('[data-testid="symbol-detail"]').exists()).toBe(false);
+        });
+      });
+    });
+  });
+
+  describe('internal events', () => {
+    const { bindInternalEventDocument } = useMockInternalEventsTracking();
+
+    const selectSymbol = async (index) => {
+      setupSelectDef();
+      await wrapper.findAll('[data-testid="symbol-item"]').at(index).trigger('click');
+      await waitForPromises();
+    };
+
+    let trackEventSpy;
+
+    beforeEach(async () => {
       setupFetchData();
       createWrapper();
       await waitForPromises();
+      ({ trackEventSpy } = bindInternalEventDocument(wrapper.element));
+    });
 
-      setupSelectDef();
-      await wrapper.findAll('[data-testid="symbol-item"]').at(0).trigger('click');
-      await waitForPromises();
+    it('tracks the panel being opened on mount', () => {
+      expect(trackEventSpy).toHaveBeenCalledWith('open_code_navigation_panel', {}, undefined);
+    });
 
-      expect(wrapper.find('[data-testid="symbol-detail"]').exists()).toBe(true);
+    it('tracks symbol selection with the symbol type', async () => {
+      // Index 1 is get_user, a Method
+      await selectSymbol(1);
 
-      setupFetchData();
-      await wrapper.setProps({ filePath: 'app/other_service.rb' });
-      await waitForPromises();
+      expect(trackEventSpy).toHaveBeenCalledWith(
+        'select_code_navigation_symbol',
+        { label: 'Method' },
+        undefined,
+      );
+    });
 
-      expect(wrapper.find('[data-testid="symbol-list"]').exists()).toBe(true);
-      expect(wrapper.find('[data-testid="symbol-detail"]').exists()).toBe(false);
+    it('tracks the Calls tab being viewed', async () => {
+      await selectSymbol(1);
+
+      await wrapper.find('[data-testid="calls-tab"]').trigger('click');
+
+      expect(trackEventSpy).toHaveBeenCalledWith(
+        'view_code_navigation_tab',
+        { property: 'calls' },
+        undefined,
+      );
+    });
+
+    it('tracks the References tab being viewed', async () => {
+      await selectSymbol(1);
+      await wrapper.find('[data-testid="calls-tab"]').trigger('click');
+
+      await wrapper.find('[data-testid="references-tab"]').trigger('click');
+
+      expect(trackEventSpy).toHaveBeenCalledWith(
+        'view_code_navigation_tab',
+        { property: 'references' },
+        undefined,
+      );
+    });
+
+    describe('when a symbol is selected', () => {
+      beforeEach(async () => {
+        await selectSymbol(1);
+      });
+
+      // Selecting a symbol opens References without a click. That still counts as
+      // a tab view, otherwise References undercounts against Calls in the funnel.
+      it('tracks the default References tab', () => {
+        expect(trackEventSpy).toHaveBeenCalledWith(
+          'view_code_navigation_tab',
+          { property: 'references' },
+          undefined,
+        );
+      });
+    });
+
+    describe('when the active tab is selected again', () => {
+      beforeEach(async () => {
+        await selectSymbol(1);
+        trackEventSpy.mockClear();
+
+        await wrapper.find('[data-testid="references-tab"]').trigger('click');
+      });
+
+      it('does not track a tab view', () => {
+        expect(trackEventSpy).not.toHaveBeenCalled();
+      });
+    });
+
+    it('tracks Jump to definition being clicked', async () => {
+      await selectSymbol(1);
+
+      await wrapper.findComponent('[data-testid="jump-to-definition-button"]').vm.$emit('click');
+
+      expect(trackEventSpy).toHaveBeenCalledWith(
+        'click_jump_to_definition_in_code_navigation',
+        {},
+        undefined,
+      );
     });
   });
 

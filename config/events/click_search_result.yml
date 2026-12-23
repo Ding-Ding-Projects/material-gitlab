@@ -12,7 +12,22 @@ additional_properties:
   value:
     description: result position
   property:
-    description: search term
+    description: >-
+      search request ID, used to join this click to its originating search. Uses the
+      built-in property slot so the ID lands in a dedicated Snowflake column (se_pr)
+      and is queryable without Data team work. Clicks on Zoekt-served blob results
+      carry no ID, because those searches emit no perform_search: click-through rate
+      per scope under-reports code search.
+  search_type:
+    description: >-
+      search backend that served the result ('basic', 'advanced', 'zoekt', 'semantic'),
+      clamped to SearchService.supported_search_types the same way
+      gitlab_global_search_duration_seconds is clamped (gitlab!254016). 'semantic' is
+      not in that list, so semantic-code-search clicks are recorded with no
+      search_type label. Carried so
+      Gitlab::Metrics::GlobalSearchRelevancyCounters can label the
+      gitlab_global_search_result_clicks_total counter by backend; not part of the
+      search_request_id join key.
 product_group: global_search
 product_categories:
 - global_search
@@ -22,3 +37,5 @@ tiers:
 - free
 - premium
 - ultimate
+extra_trackers:
+- tracking_class: Gitlab::Metrics::GlobalSearchRelevancyCounters

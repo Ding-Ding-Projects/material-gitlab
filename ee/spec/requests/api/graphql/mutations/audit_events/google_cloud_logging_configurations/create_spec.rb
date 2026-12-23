@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Create Google Cloud logging configuration', feature_category: :audit_events do
+RSpec.describe 'Create Google Cloud logging configuration', :clean_gitlab_redis_rate_limiting, feature_category: :audit_events do
   include GraphqlHelpers
 
   let_it_be(:group) { create(:group) }
@@ -70,9 +70,11 @@ RSpec.describe 'Create Google Cloud logging configuration', feature_category: :a
     end
 
     context 'when current user is a group owner' do
-      before do
+      before_all do
         group.add_owner(owner)
       end
+
+      it_behaves_like 'a rate limited audit streaming destination mutation', model: AuditEvents::GoogleCloudLoggingConfiguration
 
       it 'resolves group by full path' do
         expect(::Group).to receive(:find_by_full_path).with(group.full_path).twice
@@ -149,10 +151,8 @@ RSpec.describe 'Create Google Cloud logging configuration', feature_category: :a
       context 'when there is error while saving' do
         before do
           allow_next_instance_of(AuditEvents::GoogleCloudLoggingConfiguration) do |instance|
-            allow(instance).to receive(:save).and_return(false)
-
             errors = ActiveModel::Errors.new(instance).tap { |e| e.add(:log_id_name, 'error message') }
-            allow(instance).to receive(:errors).and_return(errors)
+            allow(instance).to receive_messages(save: false, errors: errors)
           end
         end
 
@@ -169,7 +169,7 @@ RSpec.describe 'Create Google Cloud logging configuration', feature_category: :a
     end
 
     context 'when current user is a group maintainer' do
-      before do
+      before_all do
         group.add_maintainer(owner)
       end
 
@@ -177,7 +177,7 @@ RSpec.describe 'Create Google Cloud logging configuration', feature_category: :a
     end
 
     context 'when current user is a group developer' do
-      before do
+      before_all do
         group.add_developer(owner)
       end
 
@@ -185,7 +185,7 @@ RSpec.describe 'Create Google Cloud logging configuration', feature_category: :a
     end
 
     context 'when current user is a group guest' do
-      before do
+      before_all do
         group.add_guest(owner)
       end
 

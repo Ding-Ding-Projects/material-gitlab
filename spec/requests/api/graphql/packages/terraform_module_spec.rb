@@ -7,7 +7,9 @@ RSpec.describe 'terraform module details', feature_category: :package_registry d
   include_context 'package details setup'
 
   let_it_be(:package) do
-    create(:terraform_module_package, :last_downloaded_at, project: project).tap do |package|
+    create(
+      :terraform_module_package, :last_downloaded_at, project: project, without_package_files: true
+    ).tap do |package|
       create(:terraform_module_metadatum, package: package)
     end
   end

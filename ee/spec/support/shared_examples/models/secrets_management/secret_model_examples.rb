@@ -1,5 +1,47 @@
 # frozen_string_literal: true
 
+RSpec.shared_examples 'a secret custom metadata value' do |attribute|
+  describe "#{attribute} bytesize" do
+    it 'allows a value of 512 bytes' do
+      secret.public_send(:"#{attribute}=", 'a' * 512)
+
+      expect(secret).to be_valid
+    end
+
+    it 'rejects a value of 513 bytes' do
+      secret.public_send(:"#{attribute}=", 'a' * 513)
+
+      expect(secret).not_to be_valid
+      expect(secret.errors[attribute]).to include('is too long (513 B). The maximum size is 512 B.')
+    end
+
+    it 'counts bytes, not characters' do
+      # 200 characters, but 600 bytes
+      secret.public_send(:"#{attribute}=", '密' * 200)
+
+      expect(secret).not_to be_valid
+      expect(secret.errors[attribute]).to include('is too long (600 B). The maximum size is 512 B.')
+    end
+  end
+
+  describe "#{attribute} printable characters" do
+    it 'allows letters, marks, numbers, punctuation, symbols and spaces in any script' do
+      secret.public_send(:"#{attribute}=", "Café_1, 密码 ✓ (prod) - e\u0301")
+
+      expect(secret).to be_valid
+    end
+
+    ["line1\nline2", "col1\tcol2", "non\u00A0breaking", "zero\u200Bwidth"].each do |value|
+      it "rejects #{value.inspect}" do
+        secret.public_send(:"#{attribute}=", value)
+
+        expect(secret).not_to be_valid
+        expect(secret.errors[attribute]).to include('contains unprintable characters.')
+      end
+    end
+  end
+end
+
 RSpec.shared_examples 'a secret model' do
   describe 'validations' do
     it { is_expected.to validate_presence_of(:name) }
@@ -25,6 +67,12 @@ RSpec.shared_examples 'a secret model' do
         end
       end
     end
+
+    it_behaves_like 'a secret custom metadata value', :description
+    it { is_expected.to allow_value(nil).for(:description) }
+    it { is_expected.not_to allow_value('').for(:description) }
+
+    it_behaves_like 'a secret custom metadata value', :environment
   end
 
   describe 'attributes' do

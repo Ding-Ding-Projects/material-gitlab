@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe GitlabSchema.types['PromptInjectionProtectionLevel'], feature_category: :duo_chat do
+RSpec.describe GitlabSchema.types['PromptInjectionProtectionLevel'], feature_category: :chat_engine do
   let(:expected_values) { %w[NO_CHECKS LOG_ONLY INTERRUPT] }
 
   subject { described_class.values.keys }

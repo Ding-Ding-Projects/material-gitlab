@@ -30,7 +30,6 @@ export default {
     },
   },
   i18n: {
-    header: __('Progress tracking'),
     toggleLabel: __('Display progress of child issues'),
   },
   PROGRESS_TRACKING_OPTIONS,
@@ -41,7 +40,7 @@ export default {
   <div>
     <gl-form-group
       class="gl-mb-0"
-      :label="$options.i18n.header"
+      :label="__('Progress tracking')"
       label-class="!gl-pb-2"
       data-testid="roadmap-progress-tracking"
     >

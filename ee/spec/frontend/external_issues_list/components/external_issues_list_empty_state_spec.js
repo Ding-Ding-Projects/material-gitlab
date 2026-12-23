@@ -35,101 +35,129 @@ describe('ExternalIssuesListEmptyState', () => {
 
   describe('computed', () => {
     describe('hasIssues', () => {
-      it('returns false when total of opened and closed issues within `issuesCount` is 0', () => {
-        expect(wrapper.vm.hasIssues).toBe(false);
+      describe('when total of opened and closed issues within `issuesCount` is 0', () => {
+        it('returns false', () => {
+          expect(wrapper.vm.hasIssues).toBe(false);
+        });
       });
 
-      it('returns true when total of opened and closed issues within `issuesCount` is more than 0', async () => {
-        wrapper.setProps({
-          issuesCount: {
-            [STATUS_OPEN]: 1,
-            [STATUS_CLOSED]: 1,
-          },
+      describe('when total of opened and closed issues within `issuesCount` is more than 0', () => {
+        beforeEach(async () => {
+          wrapper.setProps({
+            issuesCount: {
+              [STATUS_OPEN]: 1,
+              [STATUS_CLOSED]: 1,
+            },
+          });
+          await nextTick();
         });
 
-        await nextTick();
-
-        expect(wrapper.vm.hasIssues).toBe(true);
+        it('returns true', () => {
+          expect(wrapper.vm.hasIssues).toBe(true);
+        });
       });
     });
 
     describe('emptyStateTitle', () => {
-      it(`returns correct string when hasFiltersApplied prop is true`, async () => {
-        wrapper.setProps({
-          hasFiltersApplied: true,
+      describe('when hasFiltersApplied prop is true', () => {
+        beforeEach(async () => {
+          wrapper.setProps({
+            hasFiltersApplied: true,
+          });
+
+          await nextTick();
         });
 
-        await nextTick();
-
-        expect(findEmptyState().props('title')).toBe(
-          externalIssuesListEmptyStateI18n.titleWhenFilters,
-        );
+        it('returns correct string', () => {
+          expect(findEmptyState().props('title')).toBe(
+            externalIssuesListEmptyStateI18n.titleWhenFilters,
+          );
+        });
       });
 
-      it(`returns correct string when hasFiltersApplied prop is false and hasIssues is true`, async () => {
-        wrapper.setProps({
-          hasFiltersApplied: false,
-          issuesCount: {
-            [STATUS_OPEN]: 1,
-            [STATUS_CLOSED]: 1,
-          },
+      describe('when hasFiltersApplied prop is false and hasIssues is true', () => {
+        beforeEach(async () => {
+          wrapper.setProps({
+            hasFiltersApplied: false,
+            issuesCount: {
+              [STATUS_OPEN]: 1,
+              [STATUS_CLOSED]: 1,
+            },
+          });
+
+          await nextTick();
         });
 
-        await nextTick();
-
-        expect(findEmptyState().props('title')).toBe(
-          externalIssuesListEmptyStateI18n.filterStateEmptyMessage[STATUS_OPEN],
-        );
+        it('returns correct string', () => {
+          expect(findEmptyState().props('title')).toBe(
+            externalIssuesListEmptyStateI18n.filterStateEmptyMessage[STATUS_OPEN],
+          );
+        });
       });
 
-      it('returns default title string when both hasFiltersApplied and hasIssues props are false', async () => {
-        wrapper.setProps({
-          hasFiltersApplied: false,
+      describe('when both hasFiltersApplied and hasIssues props are false', () => {
+        beforeEach(async () => {
+          wrapper.setProps({
+            hasFiltersApplied: false,
+          });
+          await nextTick();
         });
 
-        await nextTick();
-
-        expect(findEmptyState().props('title')).toBe(mockProvide.emptyStateNoIssueText);
+        it('returns default title string', () => {
+          expect(findEmptyState().props('title')).toBe(mockProvide.emptyStateNoIssueText);
+        });
       });
     });
 
     describe('emptyStateDescription', () => {
-      it(`returns correct when hasFiltersApplied prop is true`, async () => {
-        wrapper.setProps({
-          hasFiltersApplied: true,
+      describe('when hasFiltersApplied prop is true', () => {
+        beforeEach(async () => {
+          wrapper.setProps({
+            hasFiltersApplied: true,
+          });
+
+          await nextTick();
         });
 
-        await nextTick();
-
-        expect(wrapper.vm.emptyStateDescription).toBe(
-          externalIssuesListEmptyStateI18n.descriptionWhenFilters,
-        );
+        it('returns correct string', () => {
+          expect(wrapper.vm.emptyStateDescription).toBe(
+            externalIssuesListEmptyStateI18n.descriptionWhenFilters,
+          );
+        });
       });
 
-      it(`returns correct string when both hasFiltersApplied and hasIssues props are false`, async () => {
-        wrapper.setProps({
-          hasFiltersApplied: false,
+      describe('when both hasFiltersApplied and hasIssues props are false', () => {
+        beforeEach(async () => {
+          wrapper.setProps({
+            hasFiltersApplied: false,
+          });
+
+          await nextTick();
         });
 
-        await nextTick();
-
-        expect(wrapper.vm.emptyStateDescription).toBe(
-          externalIssuesListEmptyStateI18n.descriptionWhenNoIssues,
-        );
+        it('returns correct string', () => {
+          expect(wrapper.vm.emptyStateDescription).toBe(
+            externalIssuesListEmptyStateI18n.descriptionWhenNoIssues,
+          );
+        });
       });
 
-      it(`returns empty string when hasFiltersApplied is false and hasIssues is true`, async () => {
-        wrapper.setProps({
-          hasFiltersApplied: false,
-          issuesCount: {
-            [STATUS_OPEN]: 1,
-            [STATUS_CLOSED]: 1,
-          },
+      describe('when hasFiltersApplied is false and hasIssues is true', () => {
+        beforeEach(async () => {
+          wrapper.setProps({
+            hasFiltersApplied: false,
+            issuesCount: {
+              [STATUS_OPEN]: 1,
+              [STATUS_CLOSED]: 1,
+            },
+          });
+
+          await nextTick();
         });
 
-        await nextTick();
-
-        expect(wrapper.vm.emptyStateDescription).toBe('');
+        it('returns empty string', () => {
+          expect(wrapper.vm.emptyStateDescription).toBe('');
+        });
       });
     });
   });
@@ -179,19 +207,23 @@ describe('ExternalIssuesListEmptyState', () => {
       );
     });
 
-    it('does not render empty state description when issues are present', async () => {
-      wrapper.setProps({
-        issuesCount: {
-          [STATUS_OPEN]: 1,
-          [STATUS_CLOSED]: 1,
-        },
+    describe('when issues are present', () => {
+      let descriptionEl;
+
+      beforeEach(async () => {
+        wrapper.setProps({
+          issuesCount: {
+            [STATUS_OPEN]: 1,
+            [STATUS_CLOSED]: 1,
+          },
+        });
+        await nextTick();
+        descriptionEl = wrapper.findComponent(GlSprintf);
       });
 
-      await nextTick();
-
-      const descriptionEl = wrapper.findComponent(GlSprintf);
-
-      expect(descriptionEl.exists()).toBe(false);
+      it('does not render empty state description', () => {
+        expect(descriptionEl.exists()).toBe(false);
+      });
     });
 
     it('renders "create issue button', () => {

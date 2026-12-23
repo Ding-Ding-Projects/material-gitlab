@@ -68,7 +68,7 @@ RSpec.describe Emails::ServiceDesk, feature_category: :team_planning do
     subject { ServiceEmailClass.service_desk_new_note_email(issue.id, note.id, issue_email_participant) }
 
     before do
-      allow(Note).to receive(:find).with(note.id).and_return(note)
+      allow(Note).to receive(:find_by_id).with(note.id).and_return(note)
     end
 
     context 'when additional email text is enabled' do

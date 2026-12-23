@@ -1,3 +1,4 @@
+# @feature_category: continuous_delivery
 mutation deploy($input: JobPlayInput!) {
   jobPlay(input: $input) {
     errors

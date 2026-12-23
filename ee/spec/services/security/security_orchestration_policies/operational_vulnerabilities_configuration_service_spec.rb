@@ -7,8 +7,6 @@ RSpec.describe Security::SecurityOrchestrationPolicies::OperationalVulnerabiliti
   let_it_be(:group) { create(:group) }
   let_it_be(:object) { create(:project, group: group) }
 
-  let(:relationship) { nil }
-  let(:action_scan_types) { nil }
   let(:policy) { build(:scan_execution_policy) }
   let(:approval_policy) { build(:approval_policy) }
   let(:policy_yaml) do

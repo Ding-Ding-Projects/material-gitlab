@@ -33,6 +33,8 @@ module EE
             .then { |config| enforce_pipeline_execution_policy_stages(config) }
             .then { |config| process_security_orchestration_policy_includes(config) }
             .then { |config| process_security_scan_profiles_includes(config) }
+            .then { |config| wrap_dependency_firewall_job_proxy(config) }
+            .then { |config| wrap_dependency_firewall_cache_check(config) }
         end
 
         def process_required_includes(config)
@@ -66,6 +68,41 @@ module EE
 
           ::Gitlab::Ci::Config::SecurityScanProfiles::Processor.new(config, context, source_ref_path, source).perform
         end
+
+        # After scan execution policies and scan profiles, so their jobs are wrapped too.
+        def wrap_dependency_firewall_job_proxy(config)
+          # Check the flag first, so projects not using the firewall skip the whole path.
+          return config unless dependency_firewall_native_enablement_proxy_enabled?
+
+          scripts = pipeline_policy_context&.dependency_firewall_job_proxy_scripts
+          return config unless scripts
+
+          ::Gitlab::Ci::Config::DependencyFirewall::JobProxyProcessor.new(config, **scripts).perform
+        end
+
+        # Last of all, so its before_script runs first: the check is done before the job proxy starts, so it
+        # never runs behind the proxy, whether or not the proxy is injected.
+        def wrap_dependency_firewall_cache_check(config)
+          # Its own flag, checked first so projects not using the check skip the whole path.
+          return config unless dependency_firewall_cache_check_injection_enabled?
+
+          scripts = pipeline_policy_context&.dependency_firewall_job_scripts(
+            ::Security::DependencyFirewall::CacheCheck::Builder
+          )
+          return config unless scripts
+
+          ::Security::DependencyFirewall::CacheCheck::Processor.new(config, **scripts).perform
+        end
+
+        # rubocop:disable Gitlab/ModuleWithInstanceVariables -- mirrors required_pipelines_enabled?
+        def dependency_firewall_native_enablement_proxy_enabled?
+          @project.present? && ::Feature.enabled?(:dependency_firewall_native_enablement_proxy, @project)
+        end
+
+        def dependency_firewall_cache_check_injection_enabled?
+          @project.present? && ::Feature.enabled?(:dependency_firewall_cache_check_injection, @project)
+        end
+        # rubocop:enable Gitlab/ModuleWithInstanceVariables
 
         # We need to prevent policy scans (SEP jobs and security scan profile
         # jobs) from being injected into PEP pipelines because they need to be

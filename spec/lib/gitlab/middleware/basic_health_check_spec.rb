@@ -1,9 +1,10 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require 'rack'
 
 RSpec.describe Gitlab::Middleware::BasicHealthCheck do
-  let(:app) { double(:app) }
+  let(:app) { instance_double(Proc) }
   let(:middleware) { described_class.new(app) }
   let(:env) { {} }
 
@@ -50,7 +51,7 @@ RSpec.describe Gitlab::Middleware::BasicHealthCheck do
         expect(response[2]).to eq(['GitLab OK'])
       end
 
-      it 'returns 404 when whitelist is not configured' do
+      it 'returns 404 when allowlist is not configured' do
         allow(Settings.monitoring).to receive(:ip_whitelist).and_return([])
 
         response = middleware.call(env)
@@ -75,7 +76,7 @@ RSpec.describe Gitlab::Middleware::BasicHealthCheck do
       end
     end
 
-    context 'whitelisted IP' do
+    context 'allowlisted IP' do
       before do
         env['REMOTE_ADDR'] = '127.0.0.1'
       end

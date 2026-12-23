@@ -52,7 +52,9 @@ module Ci
         ref: ref,
         sha: sha,
         tag: false,
-        before_sha: project.repository.blank_ref
+        before_sha: project.repository.blank_ref,
+        # Set before the stage is built, which takes its partition from the pipeline.
+        partition_id: Ci::Pipeline.current_partition_value
       )
     end
 
@@ -64,7 +66,11 @@ module Ci
       }
 
       seed_context = Gitlab::Ci::Pipeline::Seed::Context.new(pipeline)
-      Gitlab::Ci::Pipeline::Seed::Stage.new(seed_context, attributes, [])
+      job_lookup = Gitlab::Ci::Pipeline::Seed::JobLookup.new
+
+      Gitlab::Ci::Pipeline::Seed::Stage.new(seed_context, attributes, job_lookup).tap do |stage|
+        job_lookup.stages = [stage]
+      end
     end
 
     def terminal_build_seed
@@ -84,23 +90,17 @@ module Ci
     end
 
     def validate_params!
-      unless sha
-        raise TerminalCreationError, 'Ref does not exist'
-      end
+      raise TerminalCreationError, 'Ref does not exist' unless sha
 
-      unless branch_exists?
-        raise TerminalCreationError, 'Ref needs to be a branch'
-      end
+      raise TerminalCreationError, 'Ref needs to be a branch' unless branch_exists?
     end
 
     def check_access!
-      unless can?(current_user, :create_web_ide_terminal, project)
+      unless Ability.allowed?(current_user, :create_web_ide_terminal, project)
         raise TerminalCreationError, 'Insufficient permissions to create a terminal'
       end
 
-      if terminal_active?
-        raise TerminalCreationError, 'There is already a terminal running'
-      end
+      raise TerminalCreationError, 'There is already a terminal running' if terminal_active?
     end
 
     def pipeline_created_counter

@@ -18,21 +18,21 @@ RSpec.describe 'Merge request > User sees MR with deleted source branch',
   end
 
   it 'shows a message about missing source branch' do
-    expect(page).to have_content('The source branch this-branch-does-not-exist does not exist.')
+    expect(page).to have_text('The source branch this-branch-does-not-exist does not exist.')
   end
 
   it 'still contains Discussion, Commits and Changes tabs' do
     within '.merge-request-details' do
-      expect(page).to have_content('Overview')
-      expect(page).to have_content('Commits')
-      expect(page).to have_content('Changes')
+      expect(page).to have_text('Overview')
+      expect(page).to have_text('Commits')
+      expect(page).to have_text('Changes')
     end
 
-    expect(page).to have_content('The source branch this-branch-does-not-exist does not exist.')
+    expect(page).to have_text('The source branch this-branch-does-not-exist does not exist.')
 
     click_on 'Changes'
     wait_for_requests
 
-    expect(page).to have_selector('.diffs.tab-pane .file-holder')
+    expect(page).to have_css('diff-file')
   end
 end

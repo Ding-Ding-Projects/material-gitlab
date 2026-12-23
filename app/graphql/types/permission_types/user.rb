@@ -5,6 +5,8 @@ module Types
     class User < BasePermissionType
       graphql_name 'UserPermissions'
 
+      authorize_granular_token parent_authorizes: :read_user
+
       permission_field :create_snippet
 
       def create_snippet

@@ -80,82 +80,94 @@ describe('AiSummary component', () => {
         createWrapper({ aiLoading: false });
       });
 
-      it('renders content correctly when received in order', async () => {
-        aiResponseSubscriptionHandler.next({
-          data: {
-            aiCompletionResponse: {
-              content: 'Hello',
-              chunkId: 1,
+      describe('when received in order', () => {
+        beforeEach(async () => {
+          aiResponseSubscriptionHandler.next({
+            data: {
+              aiCompletionResponse: {
+                content: 'Hello',
+                chunkId: 1,
+              },
             },
-          },
+          });
+          await waitForPromises();
         });
 
-        await waitForPromises();
-        expect(wrapper.text()).toContain('Hello');
+        it('renders content correctly', async () => {
+          expect(wrapper.text()).toContain('Hello');
 
-        aiResponseSubscriptionHandler.next({
-          data: {
-            aiCompletionResponse: {
-              content: ' World',
-              chunkId: 2,
+          aiResponseSubscriptionHandler.next({
+            data: {
+              aiCompletionResponse: {
+                content: ' World',
+                chunkId: 2,
+              },
             },
-          },
-        });
+          });
 
-        await waitForPromises();
-        expect(wrapper.text()).toContain('Hello World');
+          await waitForPromises();
+          expect(wrapper.text()).toContain('Hello World');
+        });
       });
 
-      it('renders content correctly when received out of order', async () => {
-        aiResponseSubscriptionHandler.next({
-          data: {
-            aiCompletionResponse: {
-              content: ' World',
-              chunkId: 2,
+      describe('when received out of order', () => {
+        beforeEach(async () => {
+          aiResponseSubscriptionHandler.next({
+            data: {
+              aiCompletionResponse: {
+                content: ' World',
+                chunkId: 2,
+              },
             },
-          },
+          });
+          await nextTick();
         });
 
-        await nextTick();
-        expect(wrapper.text()).not.toContain('World');
+        it('renders content correctly', async () => {
+          expect(wrapper.text()).not.toContain('World');
 
-        aiResponseSubscriptionHandler.next({
-          data: {
-            aiCompletionResponse: {
-              content: 'Hello',
-              chunkId: 1,
+          aiResponseSubscriptionHandler.next({
+            data: {
+              aiCompletionResponse: {
+                content: 'Hello',
+                chunkId: 1,
+              },
             },
-          },
-        });
+          });
 
-        await nextTick();
-        expect(wrapper.text()).toContain('Hello World');
+          await nextTick();
+          expect(wrapper.text()).toContain('Hello World');
+        });
       });
 
-      it('renders content correctly when full message after chunk', async () => {
-        aiResponseSubscriptionHandler.next({
-          data: {
-            aiCompletionResponse: {
-              content: '**Hello',
-              chunkId: 1,
+      describe('when full message after chunk', () => {
+        beforeEach(async () => {
+          aiResponseSubscriptionHandler.next({
+            data: {
+              aiCompletionResponse: {
+                content: '**Hello',
+                chunkId: 1,
+              },
             },
-          },
+          });
+          await nextTick();
         });
 
-        await nextTick();
-        expect(wrapper.text()).toContain('Hello');
+        it('renders content correctly', async () => {
+          expect(wrapper.text()).toContain('Hello');
 
-        aiResponseSubscriptionHandler.next({
-          data: {
-            aiCompletionResponse: {
-              content: '**Hello World**',
-              contentHtml: '<strong>Hello World</strong>',
+          aiResponseSubscriptionHandler.next({
+            data: {
+              aiCompletionResponse: {
+                content: '**Hello World**',
+                contentHtml: '<strong>Hello World</strong>',
+              },
             },
-          },
-        });
+          });
 
-        await nextTick();
-        expect(wrapper.text()).toContain('Hello World');
+          await nextTick();
+          expect(wrapper.text()).toContain('Hello World');
+        });
       });
     });
 
@@ -238,28 +250,30 @@ describe('AiSummary component', () => {
         expect(wrapper.text()).toBe('');
       });
 
-      it('resets content when loading again', async () => {
-        expect(wrapper.emitted('set-ai-loading')).toStrictEqual([[false]]);
-        expect(findMarkdownRef().text()).toContain('yay');
+      describe('when loading again', () => {
+        it('resets content', async () => {
+          expect(wrapper.emitted('set-ai-loading')).toStrictEqual([[false]]);
+          expect(findMarkdownRef().text()).toContain('yay');
 
-        wrapper.setProps({ aiLoading: true });
-        await nextTick();
+          wrapper.setProps({ aiLoading: true });
+          await nextTick();
 
-        aiResponseSubscriptionHandler.next({
-          data: {
-            aiCompletionResponse: {
-              content: 'new content',
-              contentHtml: '<strong>new content</strong>',
+          aiResponseSubscriptionHandler.next({
+            data: {
+              aiCompletionResponse: {
+                content: 'new content',
+                contentHtml: '<strong>new content</strong>',
+              },
             },
-          },
+          });
+
+          expect(wrapper.emitted('set-ai-loading')).toStrictEqual([[false], [false]]);
+
+          wrapper.setProps({ aiLoading: false });
+          await nextTick();
+
+          expect(findMarkdownRef().text()).toContain('new content');
         });
-
-        expect(wrapper.emitted('set-ai-loading')).toStrictEqual([[false], [false]]);
-
-        wrapper.setProps({ aiLoading: false });
-        await nextTick();
-
-        expect(findMarkdownRef().text()).toContain('new content');
       });
     });
   });

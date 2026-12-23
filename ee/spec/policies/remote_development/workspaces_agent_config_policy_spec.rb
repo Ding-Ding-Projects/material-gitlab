@@ -49,8 +49,7 @@ RSpec.describe RemoteDevelopment::WorkspacesAgentConfigPolicy, feature_category:
     true         | true         | :none                 | true     # admin with admin_mode enabled: allowed
     true         | false        | :none                 | false    # admin but admin_mode not enabled: not allowed
     false        | false        | :guest                | false    # non-admin guest on cluster agent project: not allowed
-    false        | false        | :planner              | false    # non-admin planner on cluster agent project: not allowed
-    false        | false        | :reporter             | false    # non-admin planner on cluster agent project: not allowed
+    false        | false        | :reporter             | false    # non-admin reporter on cluster agent project: not allowed
     false        | false        | :developer            | true     # non-admin developer on cluster agent project: allowed
     false        | false        | :maintainer           | true     # non-admin maintainer on cluster agent project : allowed
 
@@ -64,13 +63,12 @@ RSpec.describe RemoteDevelopment::WorkspacesAgentConfigPolicy, feature_category:
 
       it_behaves_like 'fixture sanity checks'
 
-      it { is_expected.to(allowed ? be_allowed(ability) : be_disallowed(ability)) }
+      it { allowed ? expect_allowed(ability) : expect_disallowed(ability) }
     end
   end
 
   # NOTE: Leaving this method here for future use. You can also set GITLAB_DEBUG_POLICIES=1. For more details, see:
   #       https://docs.gitlab.com/ee/development/permissions/custom_roles.html#refactoring-abilities
-  # This may be generalized in the future for use across all policy specs
   # Issue: https://gitlab.com/gitlab-org/gitlab/-/issues/463453
   #
   # @param [User] user

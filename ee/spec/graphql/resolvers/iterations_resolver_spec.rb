@@ -50,7 +50,7 @@ RSpec.describe Resolvers::IterationsResolver, feature_category: :team_planning d
       end
 
       context 'with parameters' do
-        context 'search' do
+        context 'when searching' do
           using RSpec::Parameterized::TableSyntax
 
           let_it_be(:plan_cadence) { create(:iterations_cadence, title: 'plan cadence', group: group) }
@@ -173,7 +173,7 @@ RSpec.describe Resolvers::IterationsResolver, feature_category: :team_planning d
         end
       end
 
-      context 'by timeframe' do
+      context 'when filtering by timeframe' do
         context 'when timeframe start and end are present' do
           context 'when start date is after end_date' do
             it 'generates an error' do

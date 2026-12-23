@@ -53,6 +53,22 @@ RSpec.describe Security::Policies::SkipPipelinesAuditWorker, feature_category: :
 
         it_behaves_like 'does not call PipelineSkippedAuditor'
       end
+
+      context 'when the dependency firewall is enforced without the security_orchestration_policies licence' do
+        let_it_be_with_reload(:root_group) { create(:group) }
+        let_it_be(:dependency_firewall_project) { create(:project, group: root_group) }
+        let_it_be(:dependency_firewall_pipeline) { create(:ci_pipeline, project: dependency_firewall_project) }
+
+        let(:pipeline_id) { dependency_firewall_pipeline.id }
+
+        include_context 'with dependency firewall enforced without security_orchestration_policies licence'
+
+        it 'has the dependency firewall enforced for the project' do
+          expect(::Security::PolicyAvailability.any_available?(dependency_firewall_project)).to be(true)
+        end
+
+        it_behaves_like 'does not call PipelineSkippedAuditor'
+      end
     end
   end
 end

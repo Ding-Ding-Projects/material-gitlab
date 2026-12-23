@@ -5,7 +5,7 @@ module Banzai
     class CommitRangeParser < BaseParser
       self.reference_type = :commit_range
 
-      def referenced_by(nodes, options = {})
+      def referenced_by(nodes, _options = {})
         range_ids = commit_range_ids_per_project(nodes)
         projects = find_projects_for_hash_keys(range_ids)
 
@@ -40,7 +40,7 @@ module Banzai
 
       private
 
-      def can_read_reference?(user, ref_project, node)
+      def can_read_reference?(user, ref_project, _node)
         can?(user, :download_code, ref_project)
       end
     end

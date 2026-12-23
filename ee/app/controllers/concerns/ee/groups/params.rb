@@ -42,14 +42,13 @@ module EE
             params_ee << :file_template_project_id
           end
 
-          params_ee << :custom_project_templates_group_id if current_group&.group_project_template_available?
+          if current_group && ::Projects::GroupTemplateAvailability.new(current_group).group_project_template_available?
+            params_ee << :custom_project_templates_group_id
+          end
+
           params_ee << :ip_restriction_ranges if current_group&.licensed_feature_available?(:group_ip_restriction)
           params_ee << :allowed_email_domains_list if current_group&.feature_available?(:group_allowed_email_domains)
           params_ee << :max_pages_size if can?(current_user, :update_max_pages_size)
-
-          if current_group&.personal_access_token_expiration_policy_available?
-            params_ee << :max_personal_access_token_lifetime
-          end
 
           params_ee << :prevent_forking_outside_group if can_change_prevent_forking?(current_user, current_group)
 
@@ -65,27 +64,12 @@ module EE
 
           params_ee << :experiment_features_enabled if experiment_settings_allowed?
 
-          params_ee << :mcp_server_enabled if current_group&.mcp_server_setting_available?
+          if current_group && ::Mcp::GroupSettings.new(current_group).setting_available?
+            params_ee << :mcp_server_enabled
+          end
 
           if licensed_ai_features_available?
-            params_ee.push(%i[duo_features_enabled duo_core_features_enabled lock_duo_features_enabled
-              duo_availability duo_remote_flows_availability prompt_cache_enabled duo_remote_flows_enabled
-              lock_duo_remote_flows_enabled duo_foundational_flows_enabled lock_duo_foundational_flows_enabled
-              tool_approval_for_session_enabled lock_tool_approval_for_session_enabled
-              tool_approval_for_session_availability
-              duo_custom_agents_enabled lock_duo_custom_agents_enabled duo_custom_agents_availability
-              duo_custom_flows_enabled lock_duo_custom_flows_enabled duo_custom_flows_availability
-              duo_external_agents_enabled lock_duo_external_agents_enabled duo_external_agents_availability
-              enabled_foundational_flows
-              create_code_review_flow_consent])
-
-            params_ee << { ai_settings_attributes: %i[
-              ai_usage_data_collection_enabled
-              ai_catalog_restricted_to_group_hierarchy
-              include_recommended_allowed
-              allow_all_unix_sockets
-              allow_project_extension
-            ] }
+            params_ee.push(*::Ai::DuoSettings::GroupParams::LICENSED_AI_FEATURES_PARAMS)
           end
 
           params_ee << :disable_personal_access_tokens if current_group&.disable_personal_access_tokens_available?
@@ -111,22 +95,22 @@ module EE
 
           params_ee << :allow_personal_snippets if current_group&.allow_personal_snippets_available?(current_user)
 
-          if current_group&.licensed_feature_available?(:security_orchestration_policies)
-            params_ee << :policy_store_experiment_enabled
-          end
+          params_ee << :policy_store_experiment_enabled if ::Security::PolicyAvailability.any_available?(current_group)
 
           if current_group&.can_configure_enterprise_user_account_deletion?(current_user)
             params_ee << :allow_enterprise_user_account_deletion
           end
 
-          if enterprise_bypass_placeholders_allowed?
+          if current_group&.enterprise_user_settings_available?(current_user)
             params_ee << :allow_enterprise_bypass_placeholder_confirmation
             params_ee << :enterprise_bypass_expires_at
+            params_ee << :allow_non_enterprise_placeholder_reassignment
           end
 
           params_ee << :display_gitlab_credits_user_data if current_group&.gitlab_credits_entitled?
 
-          if current_group&.built_in_project_templates_enabled_available?
+          if current_group &&
+              ::Projects::GroupTemplateAvailability.new(current_group).built_in_project_templates_enabled_available?
             params_ee.push(:built_in_project_templates_enabled, :lock_built_in_project_templates_enabled)
           end
         end
@@ -147,10 +131,6 @@ module EE
 
       def current_group
         @group
-      end
-
-      def enterprise_bypass_placeholders_allowed?
-        current_group&.domain_verification_available?
       end
     end
   end

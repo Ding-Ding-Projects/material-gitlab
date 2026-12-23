@@ -2,28 +2,36 @@
 import { computed } from 'vue';
 import {
   GlButton,
-  GlLoadingIcon,
   GlLink,
   GlBadge,
   GlTab,
   GlTabs,
   GlTooltipDirective,
   GlFormCheckbox,
+  GlSegmentedControl,
+  hideGlTooltip,
 } from '@gitlab/ui';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import { createAlert } from '~/alert';
-import { BV_HIDE_TOOLTIP } from '~/lib/utils/constants';
+import { getStorageValue, saveStorageValue } from '~/lib/utils/local_storage';
 import { s__ } from '~/locale';
-import Tracking from '~/tracking';
+import Tracking, { InternalEvents } from '~/tracking';
 import {
   DEFAULT_PAGE_SIZE,
+  TODOS_VIEW_GROUPED,
+  TODOS_VIEW_LIST,
+  TODOS_VIEW_STORAGE_KEY,
   INSTRUMENT_TAB_LABELS,
   INSTRUMENT_TODO_FILTER_CHANGE,
+  INSTRUMENT_TODOS_GROUPED_VIEW_CLICK,
+  INSTRUMENT_TODOS_LIST_VIEW_CLICK,
   STATUS_BY_TAB,
   TODO_WAIT_BEFORE_RELOAD,
   TABS_INDICES,
 } from '~/todos/constants';
 import IndexLayout from '~/vue_shared/components/index_layout.vue';
+import BaseLayoutSkeleton from '~/vue_shared/components/base_layout_skeleton.vue';
+import { groupTodosByTarget, orderGroups } from '../utils/group_todos';
 import getTodosQuery from './queries/get_todos.query.graphql';
 import getPendingTodosCount from './queries/get_pending_todos_count.query.graphql';
 import TodoItem from './todo_item.vue';
@@ -31,28 +39,36 @@ import TodosEmptyState from './todos_empty_state.vue';
 import TodosFilterBar, { SORT_OPTIONS } from './todos_filter_bar.vue';
 import TodosBulkBar from './todos_bulk_bar.vue';
 import TodosPagination from './todos_pagination.vue';
+import TodosGroup from './todos_group.vue';
+
+const getStoredView = () => {
+  const { exists, value } = getStorageValue(TODOS_VIEW_STORAGE_KEY);
+  return exists && value === TODOS_VIEW_GROUPED ? TODOS_VIEW_GROUPED : TODOS_VIEW_LIST;
+};
 
 export default {
   name: 'TodosApp',
   components: {
     GlLink,
     GlButton,
-    GlLoadingIcon,
     GlBadge,
     GlTabs,
     GlTab,
     GlFormCheckbox,
+    GlSegmentedControl,
     IndexLayout,
+    BaseLayoutSkeleton,
     TodosEmptyState,
     TodosFilterBar,
     TodoItem,
     TodosBulkBar,
     TodosPagination,
+    TodosGroup,
   },
   directives: {
     GlTooltip: GlTooltipDirective,
   },
-  mixins: [Tracking.mixin()],
+  mixins: [Tracking.mixin(), InternalEvents.mixin()],
   provide() {
     return {
       currentTab: computed(() => this.currentTab),
@@ -64,6 +80,7 @@ export default {
     return {
       updateTimeoutId: null,
       needsRefresh: false,
+      view: getStoredView(),
       cursor: {
         first: DEFAULT_PAGE_SIZE,
         after: null,
@@ -89,6 +106,7 @@ export default {
       currentTimeInterval: null,
       multiselectState: {},
       selectAllChecked: false,
+      groupOrder: [],
     };
   },
   apollo: {
@@ -149,6 +167,28 @@ export default {
     isOnAllTab() {
       return this.currentTab === TABS_INDICES.all;
     },
+    canUseGroupedView() {
+      return this.currentTab === TABS_INDICES.pending;
+    },
+    isGroupedView() {
+      return this.canUseGroupedView && this.view === TODOS_VIEW_GROUPED;
+    },
+    viewOptions() {
+      return [
+        { value: TODOS_VIEW_LIST, text: s__('Todos|List') },
+        { value: TODOS_VIEW_GROUPED, text: s__('Todos|Grouped') },
+      ].map((option) => ({
+        ...option,
+        // GlSegmentedControl only shows the selected state visually
+        props: { 'aria-pressed': String(this.view === option.value) },
+      }));
+    },
+    todoGroups() {
+      return this.isGroupedView ? orderGroups(groupTodosByTarget(this.todos), this.groupOrder) : [];
+    },
+    isPaginated() {
+      return Boolean(this.pageInfo.hasNextPage || this.pageInfo.hasPreviousPage);
+    },
     isOnFirstPage() {
       return !this.pageInfo.hasPreviousPage;
     },
@@ -186,12 +226,13 @@ export default {
       // If we are on the first page, have less than a page full of todos, but more todos available,
       // we load the full first page
       else if (this.isOnFirstPage && todos.length < pageSize && this.pageInfo.hasNextPage) {
-        this.updateCursor({
+        // Same page topped up after a to-do left it, so the cards stay in place
+        this.cursor = {
           last: null,
           after: null,
           first: pageSize,
           before: null,
-        });
+        };
       }
     },
   },
@@ -218,15 +259,41 @@ export default {
       this.currentTime = new Date();
     }, 60 * 1000);
   },
-  beforeDestroy() {
+  beforeUnmount() {
     document.removeEventListener('visibilitychange', this.handleVisibilityChanged);
     clearInterval(this.currentTimeInterval);
   },
   methods: {
+    changeView(view) {
+      if (view === this.view) {
+        return;
+      }
+
+      this.groupOrder = [];
+      this.trackEvent(
+        view === TODOS_VIEW_GROUPED
+          ? INSTRUMENT_TODOS_GROUPED_VIEW_CLICK
+          : INSTRUMENT_TODOS_LIST_VIEW_CLICK,
+      );
+      this.view = view;
+      saveStorageValue(TODOS_VIEW_STORAGE_KEY, view);
+    },
+    refetchKeepingCards() {
+      // Saves the cards on screen, so the refetched ones keep their place
+      this.groupOrder = this.todoGroups.map(({ key }) => key);
+      this.updateAllQueries(false);
+    },
+    refresh() {
+      this.groupOrder = [];
+      this.updateAllQueries(false);
+    },
     updateCursor(cursor) {
+      this.groupOrder = [];
       this.cursor = cursor;
     },
     resetPagination() {
+      // A new sort, filter or tab shows the cards in server order again
+      this.groupOrder = [];
       this.cursor = {
         first: this.cursor.first || this.cursor.last,
         after: null,
@@ -272,7 +339,7 @@ export default {
     },
     handleVisibilityChanged() {
       if (!document.hidden) {
-        this.updateAllQueries(false);
+        this.refetchKeepingCards();
       }
     },
     async handleItemChanged() {
@@ -288,13 +355,13 @@ export default {
     },
     handleBulkAction() {
       this.unselectAll();
-      this.updateAllQueries(false);
+      this.refetchKeepingCards();
     },
     updateCounts() {
       return this.$apollo.queries.pendingTodosCount.refetch();
     },
     async updateAllQueries(showLoading = true) {
-      this.$root.$emit(BV_HIDE_TOOLTIP, 'todo-refresh-btn');
+      hideGlTooltip('todo-refresh-btn');
       this.showSpinnerWhileLoading = showLoading;
 
       await Promise.all([this.updateCounts(), this.$apollo.queries.todos.refetch()]);
@@ -319,7 +386,7 @@ export default {
          whether a query is already running
          */
         if (this.needsRefresh && !this.$apollo.queries.todos.loading) {
-          this.updateAllQueries(false);
+          this.refetchKeepingCards();
         }
         this.updateTimeoutId = null;
       }, TODO_WAIT_BEFORE_RELOAD);
@@ -384,32 +451,45 @@ export default {
           :aria-label="__('Refresh')"
           :title="__('Refresh')"
           :loading="isLoading && !showSpinnerWhileLoading"
-          @click.prevent="updateAllQueries(false)"
+          @click.prevent="refresh"
         />
       </div>
     </div>
 
-    <todos-filter-bar :todos-status="statusByTab" @filters-changed="handleFiltersChanged" />
+    <todos-filter-bar :todos-status="statusByTab" @filters-changed="handleFiltersChanged">
+      <template v-if="canUseGroupedView" #view-toggle>
+        <gl-segmented-control
+          :value="view"
+          :options="viewOptions"
+          :aria-label="s__('Todos|View')"
+          class="gl-shrink-0"
+          data-testid="todos-view-toggle"
+          @input="changeView"
+        />
+      </template>
+    </todos-filter-bar>
 
     <div>
       <div class="gl-flex gl-flex-col">
         <div
           v-show="showSelectAll"
           data-testid="todos-bulk-bar-container"
-          class="todos-bulk-bar gl-border-b gl-z-2 gl-flex gl-items-baseline gl-gap-2 gl-bg-default gl-px-5 gl-py-3"
+          class="todos-bulk-bar gl-border-b gl-z-2 gl-flex gl-items-center gl-gap-2 gl-bg-default gl-px-5 gl-py-3"
           :class="{ 'is-sticky': selectedIds.length }"
         >
-          <gl-form-checkbox
-            v-model="selectAllChecked"
-            data-testid="todos-select-all"
-            class="gl-mb-2 gl-mt-3"
-            :indeterminate="hasIndeterminateSelectAll"
-            @change="handleSelectAllChange"
-            >{{
-              selectAllChecked ? s__('Todos|Clear all') : s__('Todos|Select all')
-            }}</gl-form-checkbox
-          >
-          <span v-show="selectedIds.length">|</span>
+          <div class="gl-flex gl-min-h-7 gl-items-center">
+            <gl-form-checkbox
+              v-model="selectAllChecked"
+              data-testid="todos-select-all"
+              class="gl-mb-0 gl-mt-3"
+              :indeterminate="hasIndeterminateSelectAll"
+              @change="handleSelectAllChange"
+              >{{
+                selectAllChecked ? s__('Todos|Clear all') : s__('Todos|Select all')
+              }}</gl-form-checkbox
+            >
+          </div>
+          <span v-show="selectedIds.length" aria-hidden="true">·</span>
           <todos-bulk-bar
             v-show="selectedIds.length"
             :ids="selectedIds"
@@ -418,14 +498,49 @@ export default {
           />
         </div>
 
-        <gl-loading-icon v-if="isLoading && showSpinnerWhileLoading" size="lg" class="gl-mt-5" />
+        <div v-if="isLoadingWithSpinner" role="status">
+          <span class="gl-sr-only">{{ __('Loading') }}</span>
+          <div
+            v-if="!isOnAllTab"
+            aria-hidden="true"
+            class="gl-border-b gl-px-5 gl-py-3"
+            data-testid="todos-select-all-skeleton"
+          >
+            <div class="gl-flex gl-h-7 gl-items-center">
+              <div class="gl-animate-skeleton-loader gl-h-4 gl-w-12 gl-rounded-base"></div>
+            </div>
+          </div>
+          <base-layout-skeleton />
+        </div>
         <div
           v-else
           data-testid="todo-item-list-container"
           @mouseenter="startedInteracting"
           @mouseleave="stoppedInteracting"
         >
+          <p
+            v-if="isGroupedView && isPaginated"
+            class="gl-mb-0 gl-mt-4"
+            data-testid="todos-grouped-view-pagination-notice"
+          >
+            {{ s__('Todos|Groups include only the to-dos on this page.') }}
+          </p>
+          <ol
+            v-if="isGroupedView"
+            data-testid="todos-group-list"
+            class="gl-m-0 gl-flex gl-list-none gl-flex-col gl-gap-4 gl-p-0 gl-pt-4"
+          >
+            <todos-group
+              v-for="group in todoGroups"
+              :key="group.key"
+              :todos="group.todos"
+              :selected-ids="selectedIds"
+              @change="handleItemChanged"
+              @select-change="handleSelectionChanged"
+            />
+          </ol>
           <transition-group
+            v-else
             name="todos"
             tag="ol"
             data-testid="todo-item-list"
@@ -435,6 +550,7 @@ export default {
               v-for="todo in todos"
               :key="todo.id"
               :todo="todo"
+              class="last:gl-border-b-0"
               selectable
               :selected="selectedIds.includes(todo.id)"
               @change="handleItemChanged"

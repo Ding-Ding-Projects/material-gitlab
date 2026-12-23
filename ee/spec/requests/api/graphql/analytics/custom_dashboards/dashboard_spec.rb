@@ -17,7 +17,7 @@ RSpec.describe 'Query single custom dashboard', feature_category: :custom_dashbo
       panels: [
         {
           title: 'Test Panel',
-          visualization: 'number',
+          visualization: { type: 'SingleStat', data: { type: 'glql', query: { glql: 'type = Issue' } }, options: {} },
           gridAttributes: { width: 4, height: 2 }
         }
       ]
@@ -87,10 +87,33 @@ RSpec.describe 'Query single custom dashboard', feature_category: :custom_dashbo
           'id' => organization.to_global_id.to_s
         )
       end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL',
+        [:read_custom_dashboard, :read_organization] do
+        let(:user) { current_user }
+        let(:boundary_object) { :instance }
+        let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+      end
     end
 
     context 'when user is not an organization member' do
       let(:current_user) { create(:user) }
+
+      it 'returns nil' do
+        execute_query
+
+        expect(graphql_data_at(:custom_dashboard)).to be_nil
+      end
+    end
+
+    context 'when the request is scoped to another organization' do
+      let_it_be(:current_user) { create(:user) }
+      let_it_be(:other_organization) { create(:organization) }
+
+      before do
+        create(:organization_user, organization: organization, user: current_user)
+        stub_current_organization(other_organization)
+      end
 
       it 'returns nil' do
         execute_query
@@ -135,6 +158,32 @@ RSpec.describe 'Query single custom dashboard', feature_category: :custom_dashbo
         expect(dashboard_data['namespace']).to include(
           'id' => namespace.to_global_id.to_s
         )
+      end
+
+      context 'with a granular token' do
+        let(:current_user) { create(:user) }
+        let(:fields) { 'id' }
+
+        before do
+          current_user.update!(organization: organization)
+        end
+
+        it_behaves_like 'authorizing granular token permissions for GraphQL', :read_custom_dashboard do
+          let(:user) { current_user }
+          let(:boundary_object) { namespace }
+          let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+        end
+
+        it 'returns nil to a token that holds the permission only on the instance and another group' do
+          scope = { permissions: %w[read_custom_dashboard] }
+          other_group = create(:group, organization: organization, reporters: current_user)
+          pat = create(:granular_pat, user: current_user, boundary: Authz::Boundary.for(:instance), **scope,
+            additional_scopes: [{ boundary: Authz::Boundary.for(other_group), **scope }])
+
+          post_graphql(query, token: { personal_access_token: pat })
+
+          expect(graphql_data_at(:custom_dashboard)).to be_nil
+        end
       end
     end
 

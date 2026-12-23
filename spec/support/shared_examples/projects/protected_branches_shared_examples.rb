@@ -10,7 +10,7 @@ RSpec.shared_examples 'setting project protected branches' do
       set_protected_branch_name('some->branch')
       click_on "Protect"
 
-      within(".protected-branches-list") { expect(page).to have_content('some->branch') }
+      within(".protected-branches-list") { expect(page).to have_text('some->branch') }
       expect(ProtectedBranch.count).to eq(1)
       expect(ProtectedBranch.last.name).to eq('some->branch')
     end
@@ -27,8 +27,8 @@ RSpec.shared_examples 'setting project protected branches' do
       click_on "Protect"
 
       within(".protected-branches-list") do
-        expect(page).not_to have_content("matching")
-        expect(page).not_to have_content("was deleted")
+        expect(page).to have_no_text("matching")
+        expect(page).to have_no_text("was deleted")
       end
     end
 
@@ -40,7 +40,7 @@ RSpec.shared_examples 'setting project protected branches' do
       set_protected_branch_name('some-unexisting-branch')
       click_on "Protect"
 
-      within(".protected-branches-list") { expect(page).to have_content('Branch does not exist') }
+      within(".protected-branches-list") { expect(page).to have_text('Branch does not exist') }
     end
   end
 
@@ -53,7 +53,7 @@ RSpec.shared_examples 'setting project protected branches' do
       set_protected_branch_name('*-stable')
       click_on "Protect"
 
-      within(".protected-branches-list") { expect(page).to have_content('*-stable') }
+      within(".protected-branches-list") { expect(page).to have_text('*-stable') }
       expect(ProtectedBranch.count).to eq(1)
       expect(ProtectedBranch.last.name).to eq('*-stable')
     end
@@ -71,7 +71,7 @@ RSpec.shared_examples 'setting project protected branches' do
       click_on "Protect"
 
       within(".protected-branches-list") do
-        expect(page).to have_content("2 matching branches")
+        expect(page).to have_text("2 matching branches")
       end
     end
 
@@ -91,9 +91,9 @@ RSpec.shared_examples 'setting project protected branches' do
       click_on "2 matching branches"
 
       within(".protected-branches-list") do
-        expect(page).to have_content("production-stable")
-        expect(page).to have_content("staging-stable")
-        expect(page).not_to have_content("development")
+        expect(page).to have_text("production-stable")
+        expect(page).to have_text("staging-stable")
+        expect(page).to have_no_text("development")
       end
     end
 
@@ -102,8 +102,8 @@ RSpec.shared_examples 'setting project protected branches' do
 
       visit project_protected_branch_path(project, release_rule)
 
-      expect(page).to have_content("Couldn't find any matching branches.")
-      expect(page).not_to have_content('add-pdf-file')
+      expect(page).to have_text("Couldn't find any matching branches.")
+      expect(page).to have_no_text('add-pdf-file')
     end
   end
 end

@@ -5,7 +5,6 @@ module MergeRequests
     self.table_name = 'external_status_checks'
 
     include Auditable
-    include EachBatch
     include Gitlab::EncryptedAttribute
     include Gitlab::Utils::StrongMemoize
 
@@ -18,8 +17,10 @@ module MergeRequests
     scope :for_all_branches, -> { where.missing(:protected_branches) }
 
     belongs_to :project
+    # rubocop:todo Rails/HasAndBelongsToMany -- https://gitlab.com/gitlab-org/gitlab/-/work_items/642960
     has_and_belongs_to_many :protected_branches,
       after_add: :audit_protected_branch_add, after_remove: :audit_protected_branch_remove
+    # rubocop:enable Rails/HasAndBelongsToMany
     after_create_commit :audit_creation
     after_destroy_commit :audit_deletion
     validates :external_url, presence: true, uniqueness: { scope: :project_id }, addressable_url: true
@@ -44,7 +45,7 @@ module MergeRequests
 
       return unless applies_to_branch?(target_branch)
 
-      ApprovalRules::ExternalApprovalRulePayloadWorker.perform_async(self.id, payload_data(data))
+      ApprovalRules::ExternalApprovalRulePayloadWorker.perform_async(id, payload_data(data))
     end
 
     # Returns true when this check should be evaluated for `branch`.
@@ -82,38 +83,38 @@ module MergeRequests
 
     def to_h
       {
-        id: self.id,
-        name: self.name,
-        external_url: self.external_url
+        id: id,
+        name: name,
+        external_url: external_url
       }
     end
 
     def audit_protected_branch_add(model)
-      message = "Added #{model.class.downcase_humanized_name} #{model.name} to #{self.name} status check"
+      message = "Added #{model.class.downcase_humanized_name} #{model.name} to #{name} status check"
       message += " and removed all other branches from status check" if protected_branches.count == 1
       push_audit_event(message)
     end
 
     def audit_creation
-      message = "Added #{self.name} status check"
+      message = "Added #{name} status check"
       message += if protected_branches.empty?
                    " with all branches"
                  else
-                   " with protected branch(es) #{self.protected_branches_names}"
+                   " with protected branch(es) #{protected_branches_names}"
                  end
 
       push_audit_event(message)
     end
 
     def audit_deletion
-      push_audit_event("Removed #{self.name} status check")
+      push_audit_event("Removed #{name} status check")
     end
 
     def audit_protected_branch_remove(model)
       message = if protected_branches.empty?
-                  "Added all branches to #{self.name} status check"
+                  "Added all branches to #{name} status check"
                 else
-                  "Removed #{model.class.downcase_humanized_name} #{model.name} from #{self.name} status check"
+                  "Removed #{model.class.downcase_humanized_name} #{model.name} from #{name} status check"
                 end
 
       push_audit_event(message)
@@ -132,15 +133,17 @@ module MergeRequests
     end
 
     def protected_branches_names
-      self.protected_branches.pluck(:name).join(', ')
+      protected_branches.pluck(:name).join(', ')
     end
 
     def payload_data(merge_request_hook_data)
-      merge_request_hook_data.merge(external_approval_rule: self.to_h)
+      merge_request_hook_data.merge(external_approval_rule: to_h)
     end
 
     def protected_branches_must_belong_to_project_or_group_hierarchy
-      errors.add(:base, 'all protected branches must exist within the project') unless protected_branches.all? { |b| project.all_protected_branches.include?(b) }
+      return if protected_branches.all? { |b| project.all_protected_branches.include?(b) }
+
+      errors.add(:base, 'all protected branches must exist within the project')
     end
   end
 end

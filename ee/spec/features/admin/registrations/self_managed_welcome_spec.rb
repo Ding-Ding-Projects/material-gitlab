@@ -24,6 +24,9 @@ RSpec.describe 'SM welcome flow — Step 2: Set up your profile', :js, feature_c
     it 'submitting the form redirects to the created project' do
       find_by_testid('first-name').set('Jane')
       find_by_testid('last-name').set('Doe')
+      # The email field is required and intentionally not prefilled, so it must be
+      # filled explicitly. See app/views/admin/registrations/profiles/new.html.haml.
+      find_by_testid('email').set(admin.email)
       find_by_testid('organization-name').set('Acme Corp')
       find_by_testid('country').find(:option, ISO3166::Country.find_country_by_alpha2('US').name).select_option
       click_button 'Continue'

@@ -41,7 +41,7 @@ RSpec.describe Gitlab::Ci::Config::External::File::Artifact, feature_category: :
       it 'sets the expected error' do
         expect(valid?).to be_falsy
         expect(external_file.errors).to contain_exactly(expected_error)
-        expect(external_file.content).to eq(nil)
+        expect(external_file.content).to be_nil
       end
     end
 
@@ -159,6 +159,7 @@ RSpec.describe Gitlab::Ci::Config::External::File::Artifact, feature_category: :
                     expected_attrs = {
                       parent_file: external_file,
                       parent_pipeline: parent_pipeline,
+                      pipeline_policy_context: anything,
                       project: anything,
                       sha: anything,
                       user: anything,
@@ -202,7 +203,7 @@ RSpec.describe Gitlab::Ci::Config::External::File::Artifact, feature_category: :
 
     subject(:metadata) { external_file.metadata }
 
-    it do
+    it 'returns the artifact location and project with no job name' do
       is_expected.to eq(
         context_project: project.full_path,
         context_sha: nil,
@@ -219,7 +220,7 @@ RSpec.describe Gitlab::Ci::Config::External::File::Artifact, feature_category: :
 
       let(:params) { { artifact: 'generated.yml', job: 'a_secret_variable_value' } }
 
-      it do
+      it 'masks the job name' do
         is_expected.to eq(
           context_project: project.full_path,
           context_sha: nil,

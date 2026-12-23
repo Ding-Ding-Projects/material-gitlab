@@ -7,21 +7,22 @@
 #     cache_markdown_field :foo
 #     cache_markdown_field :bar
 #     cache_markdown_field :baz, pipeline: :single_line
-#     cache_markdown_field :baz, whitelisted: true
+#     cache_markdown_field :baz, allowlisted: true
 #
 # Corresponding foo_html, bar_html and baz_html fields should exist.
 module CacheMarkdownField
   extend ActiveSupport::Concern
 
   # changes to these attributes cause the cache to be invalidates
-  INVALIDATED_BY = %w[author project].freeze
+  INVALIDATED_BY = %w[author_id project_id].freeze
 
   def skip_project_check?
     false
   end
 
   def can_cache_field?(field)
-    true
+    inputs = markdown_invalidating_columns(field).to_h { |column| [column.to_sym, read_attribute(column)] }
+    cached_markdown_fields.condition(field).call(**inputs)
   end
 
   attr_accessor :skip_markdown_cache_validation
@@ -33,14 +34,15 @@ module CacheMarkdownField
       cached_markdown_fields.key?(field)
 
     # Always include a project key, or Banzai complains
-    project = self.project if self.respond_to?(:project)
-    group   = self.group if self.respond_to?(:group)
+    project = self.project if respond_to?(:project)
+    group   = self.group if respond_to?(:group)
     context = cached_markdown_fields[field].merge(project: project, group: group)
+    context[:record] = self if respond_to?(:organization)
 
     # Banzai is less strict about authors, so don't always have an author key
-    context[:author] = self.author if self.respond_to?(:author)
+    context[:author] = author if respond_to?(:author)
 
-    context[:user] = self.parent_user
+    context[:user] = parent_user
 
     context
   end
@@ -69,16 +71,22 @@ module CacheMarkdownField
 
   def refresh_markdown_cache!
     updates = refresh_markdown_cache
-    if updates.present? && save_markdown(updates)
-      # save_markdown updates DB columns directly, so compute and save mentions
-      # by calling store_mentions! or we end-up with missing mentions although those
-      # would appear in the notes, descriptions, etc in the UI
-      store_mentions! if store_mentions? && mentionable_attributes_changed?(updates)
+    return unless updates.present? && markdown_cache_persistable?
+
+    # save_markdown updates DB columns directly, so compute and save mentions
+    # here or we end-up with missing mentions although those would appear in the
+    # notes, descriptions, etc in the UI.
+    mentions = mentions_to_store if store_mentions? && mentionable_attributes_changed?(updates)
+    return save_markdown(updates) unless mentions
+    return save_markdown(updates) && write_mentions!(*mentions) if store_mentions_after_commit?
+
+    self.class.transaction do
+      save_markdown(updates) && write_mentions!(*mentions)
     end
   end
 
   def cached_html_up_to_date?(markdown_field)
-    return false if cached_html_for(markdown_field).nil? && __send__(markdown_field).present? # rubocop:disable GitlabSecurity/PublicSend
+    return false if cached_html_missing?(markdown_field)
 
     html_field = cached_markdown_fields.html_field(markdown_field)
 
@@ -87,6 +95,19 @@ module CacheMarkdownField
 
     latest_cached_markdown_version <= (cached_markdown_version || 0) &&
       (html_changed || markdown_changed == html_changed)
+  end
+
+  def cached_html_missing?(markdown_field)
+    cached_html_for(markdown_field).nil? && __send__(markdown_field).present? # rubocop:disable GitlabSecurity/PublicSend -- needed for arbitrary accessor
+  end
+
+  def cached_markdown_html_missing?
+    cached_markdown_fields.markdown_fields.any? { |markdown_field| cached_html_missing?(markdown_field) }
+  end
+
+  def markdown_inputs_changed?(markdown_field)
+    inputs = [markdown_field.to_s, *markdown_invalidating_columns(markdown_field), *INVALIDATED_BY]
+    changed_attributes.keys.intersect?(inputs)
   end
 
   def invalidated_markdown_cache?
@@ -101,7 +122,7 @@ module CacheMarkdownField
     raise ArgumentError, "Unknown field: #{markdown_field}" unless
       cached_markdown_fields.key?(markdown_field)
 
-    __send__(cached_markdown_fields.html_field(markdown_field)) # rubocop:disable GitlabSecurity/PublicSend
+    __send__(cached_markdown_fields.html_field(markdown_field)) # rubocop:disable GitlabSecurity/PublicSend -- needed for arbitrary accessor
   end
 
   # Updates the markdown cache if necessary, then returns the field
@@ -110,18 +131,18 @@ module CacheMarkdownField
     return unless cached_markdown_fields.key?(markdown_field)
 
     if attribute_invalidated?(cached_markdown_fields.html_field(markdown_field))
-      # Invalidated due to Markdown content change
-      # We should not persist the updated HTML here since this will depend on whether the
-      # Markdown content change will be persisted. Both will be persisted together when the model is saved.
-      if changed_attributes.key?(markdown_field)
+      if markdown_inputs_changed?(markdown_field)
+        # Invalidated due to an unsaved change to Markdown source or render input.
+        # We don't persist the updated HTML here, since the source/input change isn't yet.
+        # Both will be persisted together when the model is saved.
         refresh_markdown_cache
       else
         # Invalidated due to stale HTML cache
         # This could happen when the Markdown cache version is bumped
         # or when a model is imported and the HTML is empty.
-        # We persist the updated HTML here so that subsequent calls
-        # to this method do not have to regenerate the HTML again.
-        refresh_markdown_cache!
+        # We persist the updated HTML (through RefreshWorker where possible)
+        # so that later reads do not have to regenerate the HTML again.
+        refresh_stale_markdown_cache
       end
     end
 
@@ -134,12 +155,9 @@ module CacheMarkdownField
   # is at least as new as this is treated as fresh, so a "previous" roll
   # against a "current" row does no work.
   #
-  # The roll is memoised so it stays stable for the lifetime of this
-  # instance. This is not needed for correctness (the row still converges and
-  # the downgrade guard prevents regressions either way), but it keeps the
-  # several staleness checks one request makes against a record consistent, so
-  # a row's fields don't read at mixed versions on a single page. The
-  # load-shedding comes from different instances rolling independently.
+  # The roll is memoised (or pinned by a short-circuited read) for the lifetime
+  # of this instance, so a save after a read does not re-roll and re-render stale
+  # Markdown over a concurrent edit. A save with no earlier read still rolls here.
   #
   # For writes, refer to `cached_markdown_version_for_write` instead.
   def latest_cached_markdown_version
@@ -170,8 +188,15 @@ module CacheMarkdownField
   end
 
   def store_mentions!
+    mentions = mentions_to_store
+    return unless mentions
+
+    write_mentions!(*mentions)
+  end
+
+  def mentions_to_store
     # We can only store mentions if the mentionable is a database object
-    return unless self.is_a?(ApplicationRecord)
+    return unless is_a?(ApplicationRecord)
 
     identifier = user_mention_identifier
 
@@ -179,13 +204,17 @@ module CacheMarkdownField
     # that no longer exists as we cannot have FK on noteable_id
     return if identifier.blank?
 
-    refs = all_references(self.author)
+    refs = all_references(author)
 
     references = {}
     references[:mentioned_users_ids] = mentioned_filtered_user_ids_for(refs)
     references[:mentioned_groups_ids] = refs.mentioned_group_ids.presence
     references[:mentioned_projects_ids] = refs.mentioned_project_ids.presence
 
+    [identifier, references]
+  end
+
+  def write_mentions!(identifier, references)
     if references.compact.any?
       user_mention_class.upsert(references.merge(identifier), unique_by: identifier.compact.keys)
     else
@@ -219,6 +248,18 @@ module CacheMarkdownField
     false
   end
 
+  private
+
+  attr_writer :latest_cached_markdown_version
+
+  def markdown_invalidating_columns(markdown_field)
+    columns = cached_markdown_fields.invalidated_by(markdown_field)
+    not_columns = columns.reject { |column| self.class.columns_hash.key?(column) }
+    raise ArgumentError, "invalidated_by must name columns: #{not_columns.join(', ')}" if not_columns.any?
+
+    columns
+  end
+
   included do
     cattr_reader :cached_markdown_fields do
       Gitlab::MarkdownCache::FieldData.new
@@ -248,14 +289,14 @@ module CacheMarkdownField
       html_field = cached_markdown_fields.html_field(markdown_field)
       invalidation_method = :"#{html_field}_invalidated?"
 
-      # The HTML becomes invalid if any dependent fields change. For now, assume
-      # author and project invalidate the cache in all circumstances.
+      # The HTML becomes invalid if any dependent fields change.
+      #
+      # We assume author and project invalidate the cache in all circumstances (INVALIDATED_BY).
+      # Callers can also specify which columns invalidate this cache with `invalidated_by:`.
       define_method(invalidation_method) do
         return false if skip_markdown_cache_validation?
 
-        changed_fields = changed_attributes.keys
-        invalidations  = changed_fields & [markdown_field.to_s, *INVALIDATED_BY]
-        !invalidations.empty? || !cached_html_up_to_date?(markdown_field)
+        markdown_inputs_changed?(markdown_field) || !cached_html_up_to_date?(markdown_field)
       end
     end
   end

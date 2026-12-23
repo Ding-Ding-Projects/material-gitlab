@@ -8,3 +8,4 @@ milestone: '19.0'
 saved_to_database: true
 streamed: true
 scope: [Project, Group]
+compliance_controls: [delete_tools_require_approval]

@@ -2,13 +2,13 @@
 import { GlButton, GlButtonGroup, GlDisclosureDropdown, GlTooltipDirective } from '@gitlab/ui';
 import { sprintf, s__ } from '~/locale';
 import { setUrlParams, relativePathToAbsolute, getBaseURL } from '~/lib/utils/url_utility';
+import { isMarkdownFilePath } from '../utils';
 import {
   BTN_COPY_CONTENTS_TITLE,
   BTN_DOWNLOAD_TITLE,
   BTN_DOWNLOAD_AS_MARKDOWN_TITLE,
   BTN_DOWNLOAD_AS_PDF_TITLE,
   BTN_RAW_TITLE,
-  MARKDOWN_EXTENSIONS,
   RICH_BLOB_VIEWER,
   SIMPLE_BLOB_VIEWER,
 } from './constants';
@@ -109,10 +109,7 @@ export default {
       return this.fileType?.includes('pdf');
     },
     isMarkdownFile() {
-      if (!this.rawPath) return false;
-      const pathWithoutQuery = this.rawPath.split('?')[0];
-      const ext = pathWithoutQuery.split('.').pop()?.toLowerCase();
-      return MARKDOWN_EXTENSIONS.includes(ext);
+      return isMarkdownFilePath(this.rawPath?.split('?')[0]);
     },
     showDownloadDropdown() {
       return !this.isEmpty && this.canDownloadCode && this.isMarkdownFile;
@@ -161,10 +158,10 @@ export default {
     class="gl-hidden @sm/panel:gl-inline-flex"
     data-testid="default-actions-container"
   >
-    <slot name="prepend"></slot>
+    <slot name="prepend" />
     <gl-button
       v-if="!isEmpty && showCopyButton"
-      v-gl-tooltip.hover
+      v-gl-tooltip
       :aria-label="$options.BTN_COPY_CONTENTS_TITLE"
       :title="$options.BTN_COPY_CONTENTS_TITLE"
       :disabled="copyDisabled"
@@ -178,7 +175,7 @@ export default {
     />
     <gl-button
       v-if="!isEmpty && !isBinary"
-      v-gl-tooltip.hover
+      v-gl-tooltip
       :aria-label="$options.BTN_RAW_TITLE"
       :title="$options.BTN_RAW_TITLE"
       :href="rawPath"
@@ -189,7 +186,7 @@ export default {
     />
     <gl-disclosure-dropdown
       v-if="showDownloadDropdown"
-      v-gl-tooltip.hover
+      v-gl-tooltip
       :title="$options.BTN_DOWNLOAD_TITLE"
       :aria-label="$options.BTN_DOWNLOAD_TITLE"
       :items="downloadDropdownItems"
@@ -200,7 +197,7 @@ export default {
     />
     <gl-button
       v-else-if="!isEmpty && canDownloadCode"
-      v-gl-tooltip.hover
+      v-gl-tooltip
       :aria-label="$options.BTN_DOWNLOAD_TITLE"
       :title="$options.BTN_DOWNLOAD_TITLE"
       :href="downloadUrl"
@@ -212,7 +209,7 @@ export default {
     />
     <gl-button
       v-if="!isEmpty && isPdfFile"
-      v-gl-tooltip.hover
+      v-gl-tooltip
       :aria-label="s__('BlobViewer|Open in a new window')"
       :title="s__('BlobViewer|Open in a new window')"
       :href="openInNewWindowUrl"
@@ -225,7 +222,7 @@ export default {
     />
     <gl-button
       v-if="environmentName && environmentPath"
-      v-gl-tooltip.hover
+      v-gl-tooltip
       :aria-label="environmentTitle"
       :title="environmentTitle"
       :href="environmentPath"

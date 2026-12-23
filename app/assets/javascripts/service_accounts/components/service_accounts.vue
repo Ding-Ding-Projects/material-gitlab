@@ -1,8 +1,5 @@
 <script>
 import {
-  GlTabs,
-  GlTab,
-  GlBadge,
   GlTable,
   GlPagination,
   GlDisclosureDropdown,
@@ -13,7 +10,8 @@ import {
 import { mapActions, mapState } from 'pinia';
 import { s__, sprintf } from '~/locale';
 
-import PageHeading from '~/vue_shared/components/page_heading.vue';
+import CrudComponent from '~/vue_shared/components/crud_component.vue';
+import IndexLayout from '~/vue_shared/components/index_layout.vue';
 
 import { useServiceAccounts } from '../stores/service_accounts';
 
@@ -23,16 +21,14 @@ import CreateEditServiceAccountModal from './create_edit_service_account_modal.v
 export default {
   name: 'ServiceAccounts',
   components: {
-    GlTabs,
-    GlTab,
-    GlBadge,
     GlTable,
     GlSprintf,
     GlLink,
     GlPagination,
     GlButton,
     GlDisclosureDropdown,
-    PageHeading,
+    CrudComponent,
+    IndexLayout,
     DeleteServiceAccountModal,
     CreateEditServiceAccountModal,
   },
@@ -156,14 +152,12 @@ export default {
       key: 'name',
       label: s__('ServiceAccounts|Name'),
       thAttr: { 'data-testid': 'header-name' },
-      thClass: '!gl-border-t-0',
     },
     {
       key: 'options',
       label: '',
       tdClass: 'gl-text-end',
       tdAttr: { 'data-testid': 'cell-options' },
-      thClass: '!gl-border-t-0',
     },
   ],
   i18n: {
@@ -173,63 +167,62 @@ export default {
 </script>
 
 <template>
-  <div>
-    <page-heading :heading="$options.i18n.title">
-      <template #description>
-        <gl-sprintf
-          :message="
-            s__(
-              'ServiceAccounts|Service accounts are non-human accounts that allow interactions between software applications, systems, or services. %{learnMore}',
-            )
-          "
-        >
-          <template #learnMore>
-            <gl-link :href="serviceAccountsDocsPath">{{ __('Learn more') }}</gl-link>
-          </template>
-        </gl-sprintf>
-      </template>
+  <index-layout :heading="$options.i18n.title">
+    <template #description>
+      <gl-sprintf
+        :message="
+          s__(
+            'ServiceAccounts|Service accounts are non-human accounts that allow interactions between software applications, systems, or services. %{learnMore}',
+          )
+        "
+      >
+        <template #learnMore>
+          <gl-link :href="serviceAccountsDocsPath">{{ __('Learn more') }}</gl-link>
+        </template>
+      </gl-sprintf>
+    </template>
 
+    <crud-component :title="$options.i18n.title" :count="serviceAccountCount" icon="user">
       <template #actions>
-        <gl-button v-if="serviceAccountsEnabled" variant="confirm" @click="addServiceAccount">
+        <gl-button
+          v-if="serviceAccountsEnabled"
+          size="small"
+          data-testid="add-service-account-button"
+          @click="addServiceAccount"
+        >
           {{ s__('ServiceAccounts|Add service account') }}
         </gl-button>
       </template>
-    </page-heading>
 
-    <gl-tabs content-class="gl-pt-0">
-      <gl-tab>
-        <template #title>
-          <span>{{ $options.i18n.title }}</span>
-          <gl-badge class="gl-tab-counter-badge">{{ serviceAccountCount }}</gl-badge>
+      <gl-table
+        :items="serviceAccounts"
+        :fields="$options.fields"
+        :empty-text="s__('ServiceAccounts|No service accounts')"
+        show-empty
+        stacked="md"
+        :per-page="perPage"
+        :busy="busy"
+      >
+        <template #cell(name)="{ item }">
+          <div class="gl-font-bold" data-testid="service-account-name">{{ item.name }}</div>
+          <div data-testid="service-account-username">@{{ item.username }}</div>
+          <div v-if="showEmail(item)" data-testid="service-account-email">
+            {{ email({ email: item.email, unconfirmed_email: item.unconfirmed_email }) }}
+          </div>
         </template>
 
-        <gl-table
-          :items="serviceAccounts"
-          :fields="$options.fields"
-          :empty-text="s__('ServiceAccounts|No service accounts')"
-          show-empty
-          :per-page="perPage"
-          :busy="busy"
-        >
-          <template #cell(name)="{ item }">
-            <div class="gl-font-bold" data-testid="service-account-name">{{ item.name }}</div>
-            <div data-testid="service-account-username">@{{ item.username }}</div>
-            <div v-if="showEmail(item)" data-testid="service-account-email">
-              {{ email({ email: item.email, unconfirmed_email: item.unconfirmed_email }) }}
-            </div>
-          </template>
+        <template #cell(options)="{ item }">
+          <gl-disclosure-dropdown
+            icon="ellipsis_v"
+            :no-caret="true"
+            category="tertiary"
+            :fluid-width="true"
+            :items="optionsItems(item)"
+          />
+        </template>
+      </gl-table>
 
-          <template #cell(options)="{ item }">
-            <gl-disclosure-dropdown
-              icon="ellipsis_v"
-              :no-caret="true"
-              category="tertiary"
-              :fluid-width="true"
-              :items="optionsItems(item)"
-            />
-          </template>
-        </gl-table>
-
+      <template v-if="serviceAccountCount > perPage" #pagination>
         <gl-pagination
           :value="page"
           :per-page="perPage"
@@ -237,8 +230,8 @@ export default {
           align="center"
           @input="pageServiceAccounts"
         />
-      </gl-tab>
-    </gl-tabs>
+      </template>
+    </crud-component>
 
     <delete-service-account-modal
       v-if="deleteType"
@@ -255,5 +248,5 @@ export default {
       @cancel="setCreateEditType(null)"
       @submit="createEditAccount"
     />
-  </div>
+  </index-layout>
 </template>

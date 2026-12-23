@@ -1,10 +1,14 @@
 # frozen_string_literal: true
 
 module SendFileUpload
+  # rubocop:disable Metrics/ParameterLists -- Adding optional download_mode keyword argument
   def send_upload(
     file_upload, send_params: {}, redirect_params: {}, attachment: nil, proxy: false,
-    disposition: 'attachment', ssrf_params: {}, sanitize_content_type: false)
-    if attachment # rubocop:disable Cop/LineBreakAroundConditionalBlock: -- Not a justified complaint
+    disposition: 'attachment', ssrf_params: {}, sanitize_content_type: false, download_mode: nil)
+    # rubocop:enable Metrics/ParameterLists
+    resolved_content_type = nil
+
+    if attachment
       response_disposition = ActionDispatch::Http::ContentDisposition.format(disposition: disposition,
         filename: attachment)
 
@@ -12,30 +16,33 @@ module SendFileUpload
       # Google Cloud Storage, so the metadata needs to be cleared on GCS for
       # this to work. However, this override works with AWS.
       #
-      content_type = content_type_for(attachment, sanitize: sanitize_content_type)
+      # Callers may force a specific content type via send_params[:content_type].
+      explicit_content_type = send_params.delete(:content_type)
+      resolved_content_type = explicit_content_type || content_type_for(attachment, sanitize: sanitize_content_type)
       redirect_params[:query] = { "response-content-disposition" => response_disposition,
-                                  "response-content-type" => content_type }
+                                  "response-content-type" => resolved_content_type }
 
       # By default, Rails will send uploads with an extension of .js with a
       # content-type of text/javascript, which will trigger Rails'
       # cross-origin JavaScript protection.
       #
       send_params[:content_type] = 'text/plain' if File.extname(attachment) == '.js'
+      send_params[:type] = explicit_content_type if explicit_content_type
 
       send_params.merge!(filename: attachment, disposition: disposition)
     end
 
     if image_scaling_request?(file_upload)
       location = file_upload.file_storage? ? file_upload.path : file_upload.url
-      content_type ||= content_type_for(attachment, sanitize: sanitize_content_type)
+      content_type = resolved_content_type || content_type_for(attachment, sanitize: sanitize_content_type)
 
-      headers.store(*Gitlab::Workhorse.send_scaled_image(location, safe_width, content_type))
+      store_workhorse_send_data! { Gitlab::Workhorse.send_scaled_image(location, safe_width, content_type) }
 
       head :ok
     elsif file_upload.file_storage?
       send_file file_upload.path, send_params
-    elsif file_upload.proxy_download_enabled? || proxy
-      headers.store(*Gitlab::Workhorse.send_url(file_upload.url(**redirect_params), **ssrf_params))
+    elsif proxy_upload?(file_upload, proxy: proxy, download_mode: download_mode)
+      store_workhorse_send_data! { Gitlab::Workhorse.send_url(file_upload.url(**redirect_params), **ssrf_params) }
       head :ok
     else
       file_url = ObjectStorage::CDN::FileUrl.new(
@@ -47,6 +54,26 @@ module SendFileUpload
   end
 
   private
+
+  def proxy_upload?(file_upload, proxy:, download_mode:)
+    return true if proxy
+    return download_mode == :proxy if download_mode
+
+    file_upload.proxy_download_enabled?
+  end
+
+  # Emits a Gitlab-Workhorse-Send-Data header only after asserting that the
+  # request transited Workhorse. This is the controller-side analog of the Grape
+  # `send_workhorse_headers!` helper. The `[header, value]` pair is built inside
+  # the block, so the senddata payload -- which may carry Gitaly credentials,
+  # pre-signed URLs, or upstream registry credentials -- is only constructed once
+  # the JWT is verified; a request that did not transit Workhorse never builds it,
+  # let alone emits it. The local `send_file` and object-storage redirect branches
+  # emit no senddata, so (like `present_carrierwave_file!`) they are not routed here.
+  def store_workhorse_send_data!
+    verify_workhorse_api!
+    headers.store(*yield)
+  end
 
   def content_type_for(attachment, sanitize:)
     return '' unless attachment
@@ -81,8 +108,12 @@ module SendFileUpload
     allowed_scalar_widths.include?(safe_width)
   end
 
+  def width_param
+    params.permit(:width)[:width]
+  end
+
   def safe_width
-    width = params[:width]
+    width = width_param
     return 0 unless width.is_a?(String) || width.is_a?(Integer)
 
     width.to_i

@@ -61,6 +61,7 @@ describe('PipelineStageDropdown', () => {
   const findCiIcon = () => wrapper.findComponent(CiIcon);
   const findDropdownButton = () => wrapper.findComponent(GlButton);
   const findDropdownGroupJobs = () => wrapper.findComponentByTestId('passed-jobs');
+  const findFailedJobsGroup = () => wrapper.findComponentByTestId('failed-jobs');
   const findJobDropdownItems = () => wrapper.findAllComponents(JobDropdownItem);
   const findLoadingIcon = () => wrapper.findComponent(GlLoadingIcon);
   const findStageDropdown = () => wrapper.findComponent(GlDisclosureDropdown);
@@ -130,7 +131,7 @@ describe('PipelineStageDropdown', () => {
       expect(wrapper.emitted('mini-graph-stage-click')).toHaveLength(1);
     });
 
-    it('reactively fetches fresh data when the dropdown opens', async () => {
+    it('reactively fetches fresh data', async () => {
       await createComponent();
       await clickStageDropdown();
       const { stage } = defaultProps;
@@ -230,6 +231,28 @@ describe('PipelineStageDropdown', () => {
       expect(wrapper.findByText('Failed jobs').exists()).toBe(true);
     });
 
+    it('passes a non-null group to the failed jobs group', () => {
+      expect(findFailedJobsGroup().props('group')).toEqual({
+        name: 'Failed jobs',
+        items: [{ text: 'test_job_2' }],
+      });
+    });
+
+    describe('when the failed job is retried', () => {
+      beforeEach(async () => {
+        mockSubscription.next({
+          data: { ciStageUpdated: { ...stageJobUpdated, name: 'test_job_2' } },
+        });
+        await waitForPromises();
+      });
+
+      it('removes the failed jobs group', () => {
+        expect(findFailedJobsGroup().exists()).toBe(false);
+        expect(findDropdownGroupJobs().props('bordered')).toBe(false);
+        expect(findJobDropdownItems()).toHaveLength(2);
+      });
+    });
+
     it('renders divider', () => {
       expect(findDropdownGroupJobs().attributes('class')).toContain('gl-border-t-dropdown-divider');
     });
@@ -287,44 +310,56 @@ describe('PipelineStageDropdown', () => {
       expect(subscriptionHandler).toHaveBeenCalledWith({ stageId: 'gid://gitlab/Ci::Stage/409' });
     });
 
-    it('unsubscribes when dropdown is closed', async () => {
-      await clickStageDropdown();
+    describe('when the dropdown is closed', () => {
+      let unsubscribeSpy;
 
-      await waitForPromises();
+      beforeEach(async () => {
+        await clickStageDropdown();
 
-      const unsubscribeSpy = jest.spyOn(wrapper.vm.jobSubscription, 'unsubscribe');
+        await waitForPromises();
 
-      await clickStageDropdown();
+        unsubscribeSpy = jest.spyOn(wrapper.vm.jobSubscription, 'unsubscribe');
 
-      expect(unsubscribeSpy).toHaveBeenCalled();
+        await clickStageDropdown();
+      });
+
+      it('unsubscribes from the job subscription', () => {
+        expect(unsubscribeSpy).toHaveBeenCalled();
+      });
     });
 
-    it('updates the specific job status when subscription receives an update', async () => {
-      await clickStageDropdown();
-
-      expect(findJobDropdownItems().at(0).props('job').detailedStatus.group).toBe('success');
-
-      mockSubscription.next({ data: { ciStageUpdated: stageJobUpdated } });
-
-      await waitForPromises();
-
-      expect(findJobDropdownItems().at(0).props('job').detailedStatus.group).toBe('pending');
-    });
-
-    it('updates the job icon when the subscription receives a new status', async () => {
-      await clickStageDropdown();
-
-      await waitForPromises();
-
+    describe('when the dropdown is opened', () => {
       const findFirstIcon = () => findJobDropdownItems().at(0).findComponent(CiIcon);
 
-      expect(findFirstIcon().props('status').group).toBe('success');
+      beforeEach(async () => {
+        await clickStageDropdown();
 
-      mockSubscription.next({ data: { ciStageUpdated: stageJobUpdated } });
+        await waitForPromises();
+      });
 
-      await waitForPromises();
+      it('renders the first job with the success status', () => {
+        expect(findJobDropdownItems().at(0).props('job').detailedStatus.group).toBe('success');
+      });
 
-      expect(findFirstIcon().props('status').group).toBe('pending');
+      it('renders the first job icon with the success status', () => {
+        expect(findFirstIcon().props('status').group).toBe('success');
+      });
+
+      describe('when the subscription receives an update', () => {
+        beforeEach(async () => {
+          mockSubscription.next({ data: { ciStageUpdated: stageJobUpdated } });
+
+          await waitForPromises();
+        });
+
+        it('updates the specific job status', () => {
+          expect(findJobDropdownItems().at(0).props('job').detailedStatus.group).toBe('pending');
+        });
+
+        it('updates the job icon', () => {
+          expect(findFirstIcon().props('status').group).toBe('pending');
+        });
+      });
     });
   });
 });

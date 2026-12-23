@@ -7,10 +7,11 @@ module API
       extend Grape::API::Helpers
 
       params :mirror_branches_setting_ce do
-        optional :only_protected_branches, type: Boolean, desc: 'Determines if only protected branches are mirrored'
+        optional :only_protected_branches, type: Boolean, desc: 'If `true`, only protected branches are mirrored.'
       end
 
       params :mirror_branches_setting_ee do
+        # Overridden in EE
       end
 
       params :mirror_branches_setting do
@@ -20,9 +21,9 @@ module API
 
       params :host_key_params do
         optional :host_keys, type: Array[String],
-          desc: 'SSH host keys in bare format (ssh-ed25519 AAAA...) ' \
-            'or full known_hosts format (hostname ssh-ed25519 AAAA...). ' \
-            'Bare keys use the hostname from the mirror URL.'
+          desc: 'SSH host keys in bare format, such as `ssh-ed25519 AAAA...`, or full `known_hosts` format, such as ' \
+            '`hostname ssh-ed25519 AAAA...`. Bare keys use the hostname from the mirror URL. ' \
+            '[Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/203435) in GitLab 18.4.'
       end
     end
   end

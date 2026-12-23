@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe ::SidebarsHelper, feature_category: :navigation do
+RSpec.describe ::SidebarsHelper, :with_current_organization, feature_category: :navigation do
   include Devise::Test::ControllerHelpers
 
   describe '#super_sidebar_context' do
@@ -18,7 +18,7 @@ RSpec.describe ::SidebarsHelper, feature_category: :navigation do
       allow(user_namespace).to receive(:actual_plan_name).and_return(::Plan::ULTIMATE)
       allow(helper).to receive_messages(can?: true, show_buy_pipeline_with_subtext?: true,
         current_user_mode: current_user_mode)
-      allow(panel).to receive_messages(super_sidebar_menu_items: nil, super_sidebar_context_header: nil)
+      allow(panel).to receive_messages(super_sidebar_menu_items: [], super_sidebar_context_header: nil)
       allow(user).to receive_messages(assigned_open_issues_count: 1, assigned_open_merge_requests_count: 4,
         review_requested_open_merge_requests_count: 0, todos_pending_count: 3, total_merge_requests_count: 4)
     end
@@ -83,86 +83,6 @@ RSpec.describe ::SidebarsHelper, feature_category: :navigation do
       end
     end
 
-    shared_examples 'duo pro trial status widget data' do
-      describe 'duo pro trial status', :saas do
-        let(:root_group) { namespace }
-        let(:add_on_purchase) do
-          build(:gitlab_subscription_add_on_purchase, :duo_pro, :trial, namespace: root_group)
-        end
-
-        before do
-          stub_saas_features(subscriptions_trials: true)
-          allow(GitlabSubscriptions::Trials::DuoPro)
-            .to receive(:any_add_on_purchase_for_namespace).with(root_group).and_return(add_on_purchase)
-        end
-
-        describe 'does not return trial status widget data' do
-          it { is_expected.not_to include(:trial_widget_data_attrs) }
-        end
-
-        context 'when a namespace is qualified for duo pro trial status widget' do
-          before do
-            # need to stub a default for the other can? uses first
-            allow(Ability).to receive(:allowed?).and_call_original
-            allow(Ability).to receive(:allowed?).with(user, :admin_namespace, root_group).and_return(true)
-          end
-
-          context 'when only qualified for duo pro' do
-            before do
-              build(:gitlab_subscription, :ultimate, namespace: root_group)
-            end
-
-            it { is_expected.to include(:trial_widget_data_attrs) }
-          end
-
-          context 'when a namespace is also qualified for a trial status widget' do
-            before do
-              build(:gitlab_subscription, :active_trial, namespace: root_group)
-            end
-
-            it { is_expected.to include(:trial_widget_data_attrs) }
-          end
-        end
-      end
-    end
-
-    shared_examples 'trial widget data' do
-      describe 'trial widget when subscriptions_trials feature is available', :saas do
-        let(:root_group) { namespace }
-        let(:presenter) { GitlabSubscriptions::Trials::WidgetPresenter.new(root_group, user: user) }
-
-        before do
-          stub_saas_features(subscriptions_trials: true)
-          allow(root_group).to receive(:actual_plan_name).and_return('_actual_plan_name_')
-          allow(Ability).to receive(:allowed?).and_call_original
-          allow(Ability).to receive(:allowed?).with(user, :admin_namespace, root_group).and_return(true)
-          allow(GitlabSubscriptions::Trials::WidgetPresenter).to receive(:new).and_return(presenter)
-        end
-
-        context 'when eligible for Duo Enterprise trial widget' do
-          before do
-            build(:gitlab_subscription, :ultimate, namespace: root_group)
-            build_stubbed(:gitlab_subscription_add_on_purchase, :duo_enterprise, :trial, namespace: root_group)
-            allow(presenter).to receive(:attributes).and_return({ trial_widget_data_attrs: {} })
-          end
-
-          it 'returns Duo Enterprise trial widget data' do
-            expect(super_sidebar_context).to include(:trial_widget_data_attrs)
-          end
-        end
-
-        context 'when not eligible for any widget' do
-          before do
-            allow(presenter).to receive(:attributes).and_return({})
-          end
-
-          it 'does not return any trial widget data' do
-            expect(super_sidebar_context).not_to include(:trial_widget_data_attrs)
-          end
-        end
-      end
-    end
-
     context 'with global concerns' do
       subject(:super_sidebar_context) do
         helper.super_sidebar_context(user, group: nil, project: nil, panel: panel, panel_type: nil)
@@ -173,26 +93,6 @@ RSpec.describe ::SidebarsHelper, feature_category: :navigation do
         allow(::GitlabSubscriptions::Trials).to receive(:no_eligible_namespaces_for_user?).and_return(true)
 
         expect(super_sidebar_context).to include(:upgrade_link)
-      end
-
-      describe 'whats_new_placement experiment publish' do
-        it 'publishes the experiment for the current user' do
-          expect_next_instance_of(WhatsNewPlacementExperiment) do |experiment|
-            expect(experiment).to receive(:publish)
-          end
-
-          super_sidebar_context
-        end
-
-        context 'when the user is not persisted' do
-          let(:user) { build(:user) }
-
-          it 'does not publish the experiment' do
-            expect(WhatsNewPlacementExperiment).not_to receive(:new)
-
-            super_sidebar_context
-          end
-        end
       end
     end
 
@@ -211,7 +111,6 @@ RSpec.describe ::SidebarsHelper, feature_category: :navigation do
 
       include_examples 'compute minutes attributes'
       include_examples 'trial status widget data'
-      include_examples 'duo pro trial status widget data'
 
       it 'returns correct usage quotes path', :use_clean_rails_memory_store_caching do
         expect(super_sidebar_context[:pipeline_minutes]).to include({
@@ -235,7 +134,6 @@ RSpec.describe ::SidebarsHelper, feature_category: :navigation do
 
       include_examples 'compute minutes attributes'
       include_examples 'trial status widget data'
-      include_examples 'duo pro trial status widget data'
 
       it 'returns correct usage quotes path', :use_clean_rails_memory_store_caching do
         expect(super_sidebar_context[:pipeline_minutes]).to include({
@@ -258,6 +156,46 @@ RSpec.describe ::SidebarsHelper, feature_category: :navigation do
 
       it 'does not have compute minutes attributes' do
         expect(super_sidebar_context).not_to have_key('pipeline_minutes')
+      end
+
+      describe 'analytics dashboards path' do
+        it 'is the GitLab Intelligence page' do
+          expect(super_sidebar_context[:analytics_dashboards_path]).to eq('/explore/gitlab-intelligence')
+        end
+
+        context 'when the user cannot read GitLab Intelligence' do
+          before do
+            allow(helper).to receive(:can?).with(user, :read_gitlab_intelligence).and_return(false)
+          end
+
+          it 'is the analytics dashboards page' do
+            expect(super_sidebar_context[:analytics_dashboards_path]).to eq('/explore/analytics_dashboards')
+          end
+        end
+
+        context 'when the explore_analytics_dashboards feature flag is disabled' do
+          before do
+            stub_feature_flags(explore_analytics_dashboards: false)
+          end
+
+          it 'is omitted' do
+            expect(super_sidebar_context).not_to have_key(:analytics_dashboards_path)
+          end
+        end
+      end
+
+      describe 'show_user_memory_item' do
+        it 'is true when the Memory page is available to the user' do
+          allow(::Ai::UserMemory::SettingsPage).to receive(:available_for?).with(user).and_return(true)
+
+          expect(super_sidebar_context[:show_user_memory_item]).to be(true)
+        end
+
+        it 'is false when the Memory page is not available to the user' do
+          allow(::Ai::UserMemory::SettingsPage).to receive(:available_for?).with(user).and_return(false)
+
+          expect(super_sidebar_context[:show_user_memory_item]).to be(false)
+        end
       end
 
       it 'returns paths for user', quarantine: 'https://gitlab.com/gitlab-org/gitlab/-/issues/461171' do
@@ -295,102 +233,6 @@ RSpec.describe ::SidebarsHelper, feature_category: :navigation do
       end
     end
 
-    describe 'ai_search_available' do
-      let(:project) { nil }
-
-      subject(:super_sidebar_context) do
-        helper.super_sidebar_context(user, group: group, project: project, panel: panel, panel_type: panel_type)
-      end
-
-      context 'when eligible: FF enabled, resource present, namespace on an active trial' do
-        before do
-          stub_feature_flags(feature_discovery_gemini_search: user)
-        end
-
-        context 'with a group' do
-          before do
-            allow(group).to receive(:trial_active?).and_return(true)
-          end
-
-          it { expect(super_sidebar_context).to include(ai_search_available: true) }
-        end
-
-        context 'with a project instead of a group' do
-          let(:group) { nil }
-          let(:project) { build_stubbed(:project) }
-
-          before do
-            allow(project.root_ancestor).to receive(:trial_active?).and_return(true)
-          end
-
-          it { expect(super_sidebar_context).to include(ai_search_available: true) }
-        end
-      end
-
-      context 'when the feature_discovery_gemini_search flag is disabled' do
-        before do
-          stub_feature_flags(feature_discovery_gemini_search: false)
-          allow(group).to receive(:trial_active?).and_return(true)
-        end
-
-        it { expect(super_sidebar_context).to include(ai_search_available: false) }
-      end
-
-      context 'when the feature_library_modal flag is disabled' do
-        before do
-          stub_feature_flags(feature_library_modal: false, feature_discovery_gemini_search: user)
-          allow(group).to receive(:trial_active?).and_return(true)
-        end
-
-        it { expect(super_sidebar_context).to include(ai_search_available: false) }
-      end
-
-      context 'when the namespace is not on an active trial' do
-        before do
-          stub_feature_flags(feature_discovery_gemini_search: user)
-          allow(group).to receive(:trial_active?).and_return(false)
-        end
-
-        it { expect(super_sidebar_context).to include(ai_search_available: false) }
-      end
-
-      context 'when neither in a group nor in a project scope' do
-        let(:group) { nil }
-        let(:project) { nil }
-
-        before do
-          stub_feature_flags(feature_discovery_gemini_search: user)
-        end
-
-        it { expect(super_sidebar_context).to include(ai_search_available: false) }
-      end
-
-      context 'with a group and no project', :aggregate_failures do
-        it 'delegates to FeatureMatchService with panel "group"' do
-          expect(Onboarding::FeatureLibrary::FeatureMatchService)
-            .to receive(:new)
-            .with(query: '', panel: 'group', user: user, resource: group)
-            .and_call_original
-
-          super_sidebar_context
-        end
-      end
-
-      context 'with a project', :aggregate_failures do
-        let(:group) { nil }
-        let(:project) { build_stubbed(:project) }
-
-        it 'delegates to FeatureMatchService with panel "project"' do
-          expect(Onboarding::FeatureLibrary::FeatureMatchService)
-            .to receive(:new)
-            .with(query: '', panel: 'project', user: user, resource: project)
-            .and_call_original
-
-          super_sidebar_context
-        end
-      end
-    end
-
     context 'when user pinned multiple work items types' do
       using RSpec::Parameterized::TableSyntax
 
@@ -424,30 +266,20 @@ RSpec.describe ::SidebarsHelper, feature_category: :navigation do
       end
     end
 
-    context 'when user pinned multiple work items types and feature_library_modal is disabled' do
-      using RSpec::Parameterized::TableSyntax
-
-      let_it_be(:panel_type) { 'group' }
+    context 'when the default pins are merged into customized group pins' do
+      # rubocop:disable RSpec/FactoryBot/AvoidCreate -- the merge persists the user's preference
+      let(:user) { create(:user, pinned_nav_items: { 'group' => %w[group_issue_list] }) }
+      # rubocop:enable RSpec/FactoryBot/AvoidCreate
+      let(:user_namespace) { user.namespace }
+      let(:panel_type) { 'group' }
 
       before do
-        stub_feature_flags(feature_library_modal: false)
+        stub_feature_flags(hide_unpinned_sidebar_items: true)
       end
 
-      where(:pinned_items, :result) do
-        nil | %w[group_issue_list group_merge_request_list]
-        %w[group_issue_list] | %w[group_issue_list]
-        %w[group_epic_list] | %w[group_epic_list]
-        %w[group_issue_list group_epic_list] | %w[group_issue_list]
-      end
-
-      with_them do
-        it 'ensure to avoid duplicated work items on pinned menu' do
-          user = build_stubbed(
-            :user,
-            namespace: user_namespace,
-            pinned_nav_items: { panel_type => pinned_items }
-          )
-
+      it 'renders the merged pins without a duplicate work items pin, and without writing', :aggregate_failures do
+        sidebar = nil
+        recorder = ActiveRecord::QueryRecorder.new do
           sidebar = helper.super_sidebar_logged_in_context(
             user,
             group: group,
@@ -455,9 +287,12 @@ RSpec.describe ::SidebarsHelper, feature_category: :navigation do
             panel: panel,
             panel_type: panel_type
           )
-
-          expect(sidebar[:pinned_items]).to eq(result)
         end
+
+        expect(sidebar[:pinned_items]).to eq(
+          %w[group_issue_list group_overview members issue_boards group_merge_request_list epic_boards]
+        )
+        expect(recorder.log).not_to include(/(INSERT INTO|UPDATE) "(user_preferences|user_callouts)"/)
       end
     end
 
@@ -495,6 +330,92 @@ RSpec.describe ::SidebarsHelper, feature_category: :navigation do
         end
       end
     end
+
+    # The eligibility rules themselves (plan, membership, trial, flag, etc.) are unit-tested in
+    # GitlabSubscriptions::PaintedDoorRequestEligibility's own spec; here we only verify that this
+    # helper builds that service with the right namespace and merges/omits its result correctly.
+    describe 'explore_premium attributes' do
+      subject(:super_sidebar_context) do
+        helper.super_sidebar_context(user, group: group, project: project, panel: panel, panel_type: panel_type)
+      end
+
+      let(:user) { build_stubbed(:user) }
+      let(:project) { nil }
+
+      # A single stub controls both what GitlabSubscriptions::PaintedDoorRequestEligibility.new
+      # is called with (an unexpected namespace raises, proving the wiring) and what it returns.
+      def stub_explore_premium_eligibility(namespace:, eligible:, root: nil, requested: false)
+        eligibility = instance_double(::GitlabSubscriptions::PaintedDoorRequestEligibility,
+          eligible?: eligible, root: root, requested?: requested)
+
+        allow(::GitlabSubscriptions::PaintedDoorRequestEligibility).to receive(:new)
+          .with(user: user, namespace: namespace, feature: :explore_premium).and_return(eligibility)
+      end
+
+      context 'when eligible' do
+        let(:group) { build_stubbed(:group) }
+
+        before do
+          stub_explore_premium_eligibility(namespace: group, eligible: true, root: group, requested: false)
+        end
+
+        it 'includes explore_premium with the root group id and requested state' do
+          expect(super_sidebar_context[:explore_premium]).to eq(group_id: group.id, requested: false)
+        end
+
+        context 'when the user already requested the feature' do
+          before do
+            stub_explore_premium_eligibility(namespace: group, eligible: true, root: group, requested: true)
+          end
+
+          it 'reports requested: true' do
+            expect(super_sidebar_context[:explore_premium]).to eq(group_id: group.id, requested: true)
+          end
+        end
+      end
+
+      context 'on a subgroup page' do
+        let(:root_group) { build_stubbed(:group) }
+        let(:group) { build_stubbed(:group) }
+
+        before do
+          allow(group).to receive(:root_ancestor).and_return(root_group)
+          stub_explore_premium_eligibility(namespace: root_group, eligible: true, root: root_group, requested: false)
+        end
+
+        it 'builds the eligibility service with the root ancestor as the namespace' do
+          expect(super_sidebar_context[:explore_premium]).to eq(group_id: root_group.id, requested: false)
+        end
+      end
+
+      context 'on a project page under a group, where group: is nil' do
+        let(:group) { nil }
+        let(:project_root) { build_stubbed(:group) }
+        let(:project) { build_stubbed(:project) }
+
+        before do
+          allow(project).to receive(:root_ancestor).and_return(project_root)
+          stub_explore_premium_eligibility(
+            namespace: project_root, eligible: true, root: project_root, requested: false)
+        end
+
+        it 'builds the eligibility service with the project root ancestor as the namespace' do
+          expect(super_sidebar_context[:explore_premium]).to eq(group_id: project_root.id, requested: false)
+        end
+      end
+
+      context 'when ineligible' do
+        let(:group) { build_stubbed(:group) }
+
+        before do
+          stub_explore_premium_eligibility(namespace: group, eligible: false)
+        end
+
+        it 'omits explore_premium' do
+          expect(super_sidebar_context).not_to have_key(:explore_premium)
+        end
+      end
+    end
   end
 
   describe '#compare_plans_url' do
@@ -527,7 +448,7 @@ RSpec.describe ::SidebarsHelper, feature_category: :navigation do
 
         context 'when user can read billing for the group' do
           before do
-            allow(helper).to receive(:can?).with(user, :read_billing, group).and_return(true)
+            allow(helper).to receive(:can?).with(user, :read_gitlab_subscription, group).and_return(true)
           end
 
           it 'returns group billings path' do
@@ -547,7 +468,7 @@ RSpec.describe ::SidebarsHelper, feature_category: :navigation do
 
         context 'when user cannot read billing for the group' do
           before do
-            allow(helper).to receive(:can?).with(user, :read_billing, group).and_return(false)
+            allow(helper).to receive(:can?).with(user, :read_gitlab_subscription, group).and_return(false)
           end
 
           it 'returns promo pricing URL' do
@@ -574,7 +495,7 @@ RSpec.describe ::SidebarsHelper, feature_category: :navigation do
 
         context 'when user can read billing for the project namespace' do
           before do
-            allow(helper).to receive(:can?).with(user, :read_billing, group).and_return(true)
+            allow(helper).to receive(:can?).with(user, :read_gitlab_subscription, group).and_return(true)
           end
 
           it 'returns project namespace billings path' do
@@ -586,7 +507,7 @@ RSpec.describe ::SidebarsHelper, feature_category: :navigation do
 
         context 'when user cannot read billing for the project namespace' do
           before do
-            allow(helper).to receive(:can?).with(user, :read_billing, group).and_return(false)
+            allow(helper).to receive(:can?).with(user, :read_gitlab_subscription, group).and_return(false)
           end
 
           it 'returns promo pricing URL' do
@@ -646,8 +567,8 @@ RSpec.describe ::SidebarsHelper, feature_category: :navigation do
         let(:project) { build_stubbed(:project, namespace: project_group) }
 
         before do
-          allow(helper).to receive(:can?).with(user, :read_billing, group).and_return(true)
-          allow(helper).to receive(:can?).with(user, :read_billing, project_group).and_return(true)
+          allow(helper).to receive(:can?).with(user, :read_gitlab_subscription, group).and_return(true)
+          allow(helper).to receive(:can?).with(user, :read_gitlab_subscription, project_group).and_return(true)
         end
 
         it 'prioritizes group over project namespace' do
@@ -686,29 +607,11 @@ RSpec.describe ::SidebarsHelper, feature_category: :navigation do
         jira_issues_integration: false,
         can_view_pipeline_editor: true,
         show_cluster_hint: false,
-        learn_gitlab_enabled: false,
-        show_get_started_menu: false,
         show_discover_project_security: false,
         show_promotions: false
       }
 
       expect(helper.project_sidebar_context_data(project, user, current_ref)).to eq(expected_hash)
-    end
-
-    context 'when learn_gitlab is available' do
-      it 'sets learn_gitlab_enabled to true' do
-        allow(::Onboarding::LearnGitlab).to receive(:available?).with(project.namespace, user).and_return(true)
-
-        expect(helper.project_sidebar_context_data(project, user, nil)[:learn_gitlab_enabled]).to be true
-      end
-    end
-
-    context 'when show_get_started_menu is available' do
-      it 'sets show_get_started_menu to true' do
-        allow(helper).to receive(:current_path?).with('projects/get_started#show').and_return(true)
-
-        expect(helper.project_sidebar_context_data(project, user, nil)[:show_get_started_menu]).to be true
-      end
     end
   end
 
@@ -722,15 +625,11 @@ RSpec.describe ::SidebarsHelper, feature_category: :navigation do
     end
 
     before do
-      allow(panel).to receive_messages(super_sidebar_menu_items: nil, super_sidebar_context_header: nil)
+      allow(panel).to receive_messages(super_sidebar_menu_items: [], super_sidebar_context_header: nil)
       allow(helper).to receive_messages(current_user: nil, current_user_mode: current_user_mode)
     end
 
-    context 'when gitlab_com_subscriptions feature is available', :saas do
-      before do
-        stub_saas_features(gitlab_com_subscriptions: true)
-      end
-
+    context 'when gitlab_com_subscriptions feature is available', :saas, :saas_gitlab_com_subscriptions do
       it 'includes trial_registration_path' do
         expect(logged_out_context).to include(trial_registration_path: new_trial_registration_path)
       end
@@ -753,19 +652,21 @@ RSpec.describe ::SidebarsHelper, feature_category: :navigation do
 
     let(:panel_type) { 'group' }
     let(:panel) { {} }
+    let(:current_group) { group }
+    let(:current_project) { nil }
 
     subject(:logged_in_context) do
       helper.super_sidebar_logged_in_context(
         user,
-        group: group,
-        project: nil,
+        group: current_group,
+        project: current_project,
         panel: panel,
         panel_type: panel_type
       )
     end
 
     before do
-      allow(panel).to receive_messages(super_sidebar_menu_items: nil, super_sidebar_context_header: nil)
+      allow(panel).to receive_messages(super_sidebar_menu_items: [], super_sidebar_context_header: nil)
 
       allow(helper).to receive_messages(
         show_buy_pipeline_with_subtext?: false,
@@ -781,69 +682,80 @@ RSpec.describe ::SidebarsHelper, feature_category: :navigation do
 
       expect(logged_in_context).to include(upgrade_link: 'test')
     end
+
+    describe 'group given to the free group upgrade link presenter' do
+      let(:presenter) { instance_double(GitlabSubscriptions::FreeGroupUpgradeLinkPresenter, attributes: {}) }
+
+      context 'when in a group context' do
+        it 'passes the current group' do
+          expect(GitlabSubscriptions::FreeGroupUpgradeLinkPresenter)
+            .to receive(:new).with(user, group: group).and_return(presenter)
+
+          logged_in_context
+        end
+      end
+
+      context 'when in a group project context' do
+        let_it_be(:project_group) { build_stubbed(:group) }
+        let_it_be(:group_project) { build_stubbed(:project, namespace: project_group, group: project_group) }
+
+        let(:current_group) { nil }
+        let(:current_project) { group_project }
+        let(:panel_type) { 'project' }
+
+        it 'passes the group of the project' do
+          expect(GitlabSubscriptions::FreeGroupUpgradeLinkPresenter)
+            .to receive(:new).with(user, group: project_group).and_return(presenter)
+
+          logged_in_context
+        end
+      end
+
+      context 'when in a subgroup project context' do
+        let_it_be(:root_group) { build_stubbed(:group) }
+        let_it_be(:subgroup) { build_stubbed(:group, parent: root_group) }
+        let_it_be(:subgroup_project) { build_stubbed(:project, namespace: subgroup, group: subgroup) }
+
+        let(:current_group) { nil }
+        let(:current_project) { subgroup_project }
+        let(:panel_type) { 'project' }
+
+        it 'passes the root group of the project' do
+          expect(GitlabSubscriptions::FreeGroupUpgradeLinkPresenter)
+            .to receive(:new).with(user, group: root_group).and_return(presenter)
+
+          logged_in_context
+        end
+      end
+
+      context 'when in a personal project context' do
+        let_it_be(:personal_project) { build_stubbed(:project, namespace: build_stubbed(:user_namespace)) }
+
+        let(:current_group) { nil }
+        let(:current_project) { personal_project }
+        let(:panel_type) { 'project' }
+
+        it 'passes no group' do
+          expect(GitlabSubscriptions::FreeGroupUpgradeLinkPresenter)
+            .to receive(:new).with(user, group: nil).and_return(presenter)
+
+          logged_in_context
+        end
+      end
+    end
   end
 
   describe '#super_sidebar_default_pins' do
-    let(:test_user) { build_stubbed(:user) }
-
-    context 'when feature_library_modal is disabled' do
-      before do
-        stub_feature_flags(feature_library_modal: false)
-      end
-
-      it 'appends group_epic_list for group panel' do
-        expect(helper.send(:super_sidebar_default_pins, 'group', test_user)).to eq(
-          %w[group_issue_list group_merge_request_list group_epic_list]
-        )
-      end
-
-      it 'returns CE defaults for project panel' do
-        expect(helper.send(:super_sidebar_default_pins, 'project', test_user)).to eq(
-          %w[project_issue_list project_merge_request_list]
-        )
-      end
-    end
-
-    context 'when feature_library_modal is enabled' do
-      before do
-        stub_feature_flags(feature_library_modal: true)
-      end
-
-      it 'appends group_epic_list and epic_boards for group panel' do
-        expect(helper.send(:super_sidebar_default_pins, 'group', test_user)).to eq(
-          %w[group_overview members group_issue_list issue_boards group_merge_request_list group_epic_list epic_boards]
-        )
-      end
-
-      it 'returns enriched CE defaults for project panel' do
-        expect(helper.send(:super_sidebar_default_pins, 'project', test_user)).to eq(
-          %w[project_overview members project_issue_list branches project_merge_request_list pipelines]
-        )
-      end
-    end
-  end
-
-  describe '#show_feature_library_feedback?' do
-    it 'is true when there is no current license' do
-      allow(License).to receive(:current).and_return(nil)
-
-      expect(helper.send(:show_feature_library_feedback?)).to be(true)
-    end
-
-    it 'is true when the current license is not an offline cloud license' do
-      allow(License).to receive(:current).and_return(
-        instance_double(License, offline_cloud_license?: false)
+    it 'appends group_epic_list and epic_boards for group panel' do
+      expect(helper.send(:super_sidebar_default_pins, 'group')).to eq(
+        %w[group_overview members group_issue_list issue_boards group_merge_request_list group_epic_list epic_boards]
       )
-
-      expect(helper.send(:show_feature_library_feedback?)).to be(true)
     end
 
-    it 'is false when the current license is an offline cloud license' do
-      allow(License).to receive(:current).and_return(
-        instance_double(License, offline_cloud_license?: true)
+    it 'returns CE defaults for project panel' do
+      expect(helper.send(:super_sidebar_default_pins, 'project')).to eq(
+        %w[project_overview members project_issue_list branches project_merge_request_list pipelines]
       )
-
-      expect(helper.send(:show_feature_library_feedback?)).to be(false)
     end
   end
 end

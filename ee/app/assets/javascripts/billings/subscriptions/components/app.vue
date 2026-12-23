@@ -1,6 +1,6 @@
 <script>
-// eslint-disable-next-line no-restricted-imports
-import { mapActions } from 'vuex';
+import { mapActions } from 'pinia';
+import { useBillingsSubscription } from '../store';
 import SubscriptionTable from './subscription_table.vue';
 
 export default {
@@ -17,7 +17,7 @@ export default {
     this.setNamespaceId(this.namespaceId);
   },
   methods: {
-    ...mapActions(['setNamespaceId']),
+    ...mapActions(useBillingsSubscription, ['setNamespaceId']),
   },
 };
 </script>

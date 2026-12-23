@@ -27,11 +27,11 @@ RSpec.shared_examples 'summarizable for deployment approvals' do
     it 'returns true with approval' do
       create_approval(:approved)
 
-      expect(rule_in_summary.approved?).to eq(true)
+      expect(rule_in_summary.approved?).to be(true)
     end
 
     it 'returns false without approval' do
-      expect(rule_in_summary.approved?).to eq(false)
+      expect(rule_in_summary.approved?).to be(false)
     end
   end
 
@@ -39,11 +39,11 @@ RSpec.shared_examples 'summarizable for deployment approvals' do
     it 'returns true with rejection' do
       create_approval(:rejected)
 
-      expect(rule_in_summary.rejected?).to eq(true)
+      expect(rule_in_summary.rejected?).to be(true)
     end
 
     it 'returns false without rejection' do
-      expect(rule_in_summary.rejected?).to eq(false)
+      expect(rule_in_summary.rejected?).to be(false)
     end
   end
 

@@ -1,6 +1,6 @@
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import Settings from 'ee/security_orchestration/components/policy_drawer/scan_result/policy_settings.vue';
-import BlockGroupBranchModificationSetting from 'ee/security_orchestration/components/policy_drawer/scan_result//block_group_branch_modification_setting.vue';
+import BlockGroupBranchModificationSetting from 'ee/security_orchestration/components/policy_drawer/scan_result/block_group_branch_modification_setting.vue';
 import {
   mockApprovalSettingsScanResultObject,
   mockApprovalSettingsPermittedInvalidScanResultObject,
@@ -10,7 +10,7 @@ import {
 describe('Settings', () => {
   let wrapper;
 
-  const findHeader = () => wrapper.find('h5');
+  const findHeader = () => wrapper.find('h4');
   const findSettings = () => wrapper.findAll('li');
   const findGroupBranchExceptions = () =>
     wrapper.findComponent(BlockGroupBranchModificationSetting);
@@ -46,11 +46,16 @@ describe('Settings', () => {
     expect(findSettings().exists()).toBe(false);
   });
 
-  it('renders when setting is "true"', () => {
-    factory({ settings: { block_group_branch_modification: true } });
-    expect(findHeader().exists()).toBe(true);
-    expect(findSettings()).toHaveLength(1);
-    expect(findSettings().at(0).text()).toBe('Prevent group branch modification');
-    expect(findGroupBranchExceptions().exists()).toBe(false);
+  describe('when setting is "true"', () => {
+    beforeEach(() => {
+      factory({ settings: { block_group_branch_modification: true } });
+    });
+
+    it('renders', () => {
+      expect(findHeader().exists()).toBe(true);
+      expect(findSettings()).toHaveLength(1);
+      expect(findSettings().at(0).text()).toBe('Prevent group branch modification');
+      expect(findGroupBranchExceptions().exists()).toBe(false);
+    });
   });
 });

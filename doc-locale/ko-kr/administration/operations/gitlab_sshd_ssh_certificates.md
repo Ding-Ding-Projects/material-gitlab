@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: gitlab-sshd를 사용하여 신뢰할 수 있는 CA 키를 통해 인스턴스 수준의 SSH 인증서 인증을 구성합니다.
 title: "`gitlab-sshd`를 사용한 인스턴스 수준의 SSH 인증서"
 ---

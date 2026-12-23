@@ -5,18 +5,20 @@ import ProjectAttributesUpdateForm from 'ee/security_configuration/security_attr
 import AttributesCategoryDropdown from 'ee/security_configuration/security_attributes/components/attributes_category_dropdown.vue';
 import { mockSecurityAttributeCategories } from './mock_data';
 
-describe('ProjectAttributesDrawer', () => {
+describe('ProjectAttributesUpdateForm', () => {
   let wrapper;
 
   const createComponent = ({
     categories = mockSecurityAttributeCategories,
     filteredCategories = mockSecurityAttributeCategories,
+    props = {},
   } = {}) => {
     wrapper = shallowMountExtended(ProjectAttributesUpdateForm, {
       propsData: {
         categories,
         filteredCategories,
         selectedAttributes: [],
+        ...props,
       },
     });
   };
@@ -31,6 +33,24 @@ describe('ProjectAttributesDrawer', () => {
 
   it('renders one dropdown for each category with attributes', () => {
     expect(findDropdowns()).toHaveLength(3);
+  });
+
+  describe('category headings', () => {
+    it('renders h3 headings by default', () => {
+      expect(wrapper.findAll('h3')).toHaveLength(3);
+      expect(wrapper.find('h4').exists()).toBe(false);
+    });
+
+    describe('with headingTag set to h4', () => {
+      beforeEach(() => {
+        createComponent({ props: { headingTag: 'h4' } });
+      });
+
+      it('renders h4 headings', () => {
+        expect(wrapper.findAll('h4')).toHaveLength(3);
+        expect(wrapper.find('h3').exists()).toBe(false);
+      });
+    });
   });
 
   it('filters out categories without security attributes', () => {
@@ -55,41 +75,61 @@ describe('ProjectAttributesDrawer', () => {
     expect(icons.at(1).props('name')).toBe('labels'); // multipleSelection false
   });
 
-  it('emits flattened update when dropdown emits change', async () => {
-    const category = mockSecurityAttributeCategories[0];
-    const dropdown = findDropdowns().at(0);
+  describe('when dropdown emits change', () => {
+    let emitted;
 
-    dropdown.vm.$emit('change', {
-      categoryId: category.id,
-      selectedAttributes: [100, 200],
+    beforeEach(async () => {
+      const category = mockSecurityAttributeCategories[0];
+      const dropdown = findDropdowns().at(0);
+      dropdown.vm.$emit('change', {
+        categoryId: category.id,
+        selectedAttributes: [100, 200],
+      });
+      await nextTick();
+      emitted = wrapper.emitted('update');
     });
 
-    await nextTick();
+    it('emits flattened update', () => {
+      expect(emitted).toHaveLength(2);
 
-    const emitted = wrapper.emitted('update');
-    expect(emitted).toHaveLength(2);
-
-    // We have [1] because [0] is from the watcher
-    expect(emitted[1][0]).toEqual([100, 200]);
+      // We have [1] because [0] is from the watcher
+      expect(emitted[1][0]).toEqual([100, 200]);
+    });
   });
 
-  it('shows an empty state when no categories have attributes', () => {
-    const emptyCategory = {
-      ...mockSecurityAttributeCategories[0],
-      securityAttributes: [],
-    };
-    createComponent({ categories: [emptyCategory], filteredCategories: [] });
+  describe('when no categories have attributes', () => {
+    beforeEach(() => {
+      const emptyCategory = {
+        ...mockSecurityAttributeCategories[0],
+        securityAttributes: [],
+      };
+      createComponent({ categories: [emptyCategory], filteredCategories: [] });
+    });
 
-    expect(findEmptyState().props('title')).toBe(
-      "There are no attributes for this project's group.",
-    );
+    it('shows an empty state', () => {
+      expect(findEmptyState().props('title')).toBe(
+        "There are no attributes for this project's group.",
+      );
+    });
   });
 
-  it('handles properly when categories is null or empty array', () => {
-    createComponent({ categories: null, filteredCategories: [] });
-    expect(wrapper.exists()).toBe(true);
+  describe('when categories is null', () => {
+    beforeEach(() => {
+      createComponent({ categories: null, filteredCategories: [] });
+    });
 
-    createComponent({ categories: [], filteredCategories: [] });
-    expect(wrapper.exists()).toBe(true);
+    it('handles properly', () => {
+      expect(wrapper.exists()).toBe(true);
+    });
+  });
+
+  describe('when categories is an empty array', () => {
+    beforeEach(() => {
+      createComponent({ categories: [], filteredCategories: [] });
+    });
+
+    it('handles properly', () => {
+      expect(wrapper.exists()).toBe(true);
+    });
   });
 });

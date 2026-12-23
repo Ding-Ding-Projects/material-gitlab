@@ -9,10 +9,11 @@ module Mutations
         include ::AuditEvents::Changes
         include ::AuditEvents::LegacyDestinationSyncHelper
 
-        authorize :admin_instance_external_audit_events
+        authorize :update_audit_event_streaming_destination
 
         authorize_granular_token permissions: :update_audit_event_streaming_destination,
-          boundary: :instance, boundary_type: :instance
+          boundary: :instance, boundary_type: :instance,
+          assignable_when: [:admin]
 
         UPDATE_EVENT_NAME = 'update_instance_event_streaming_destination'
         AUDIT_EVENT_COLUMNS = [:destination_url, :name, :active].freeze

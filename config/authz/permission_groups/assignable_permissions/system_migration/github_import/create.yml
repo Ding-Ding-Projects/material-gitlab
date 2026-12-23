@@ -2,6 +2,8 @@
 name: create_github_import
 description: Grants the ability to import projects from GitHub
 deprecated: true
+replaced_by:
+  - create_import
 boundaries:
   - group
   - user

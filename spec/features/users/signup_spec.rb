@@ -11,7 +11,7 @@ RSpec.shared_examples 'Signup name validation' do |field, max_length, label|
     it "does not show an error border if the user's fullname length is not longer than #{max_length} characters" do
       fill_in field, with: 'u' * max_length
 
-      expect(find('.name')).not_to have_css '.gl-field-error-outline'
+      expect(find('.name')).to have_no_css '.gl-field-error-outline'
     end
 
     it 'shows an error border if the user\'s fullname contains an emoji' do
@@ -40,7 +40,8 @@ RSpec.shared_examples 'Signup name validation' do |field, max_length, label|
   end
 end
 
-RSpec.describe 'Signup', :with_current_organization, :js, feature_category: :user_management do
+RSpec.describe 'Signup', :with_current_organization, :js, :disable_rate_limiter,
+  feature_category: :user_management do
   include EmailHelpers
   include TermsHelper
   using RSpec::Parameterized::TableSyntax
@@ -71,21 +72,21 @@ RSpec.describe 'Signup', :with_current_organization, :js, feature_category: :use
       fill_in 'new_user_username', with: 'new-user'
       wait_for_requests
 
-      expect(find('.username')).not_to have_css '.gl-field-error-outline'
+      expect(find('.username')).to have_no_css '.gl-field-error-outline'
     end
 
     it 'does not show an error border if the username contains dots (.)' do
       fill_in 'new_user_username', with: 'new.user.username'
       wait_for_requests
 
-      expect(find('.username')).not_to have_css '.gl-field-error-outline'
+      expect(find('.username')).to have_no_css '.gl-field-error-outline'
     end
 
     it 'does not show an error border if the username length is not longer than 255 characters' do
       fill_in 'new_user_username', with: 'u' * 255
       wait_for_requests
 
-      expect(find('.username')).not_to have_css '.gl-field-error-outline'
+      expect(find('.username')).to have_no_css '.gl-field-error-outline'
     end
 
     it 'shows an error border if the username already exists' do
@@ -157,14 +158,14 @@ RSpec.describe 'Signup', :with_current_organization, :js, feature_category: :use
       quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/24868' do
       fill_in 'new_user_username', with: 'new-user'
 
-      expect(find('.username > .validation-pending')).not_to have_css '.hide'
+      expect(find('.username > .validation-pending')).to have_no_css '.hide'
     end
 
     it 'shows a success message if the username is available' do
       fill_in 'new_user_username', with: 'new-user'
       wait_for_requests
 
-      expect(find('.username > .validation-success')).not_to have_css '.hide'
+      expect(find('.username > .validation-success')).to have_no_css '.hide'
     end
 
     it 'shows an error message if the username is unavailable' do
@@ -173,7 +174,7 @@ RSpec.describe 'Signup', :with_current_organization, :js, feature_category: :use
       fill_in 'new_user_username', with: existing_user.username
       wait_for_requests
 
-      expect(find('.username > .validation-error')).not_to have_css '.hide'
+      expect(find('.username > .validation-error')).to have_no_css '.hide'
     end
 
     it 'shows a success message if the username is corrected and then available' do

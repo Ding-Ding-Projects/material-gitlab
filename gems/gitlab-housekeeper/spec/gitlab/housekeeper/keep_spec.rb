@@ -26,8 +26,10 @@ RSpec.describe ::Gitlab::Housekeeper::Keep do
     # rubocop:disable Lint/BinaryOperatorWithIdenticalOperands -- binary operator is used in parameterized table
     where(:has_conflicts, :push_when_conflict, :already_approved, :push_when_approved, :code_update_required,
       :expected_result) do
-      true  | true  | true  | false | false | true
-      true  | true  | false | false | false | true
+      true  | true  | true  | false | true  | true
+      true  | true  | false | false | true  | true
+      true  | true  | true  | false | false | false
+      true  | true  | false | false | false | false
       true  | false | true  | false | false | false
       true  | false | false | false | true  | true
       false | true  | true  | false | true  | false
@@ -43,13 +45,28 @@ RSpec.describe ::Gitlab::Housekeeper::Keep do
       it "determines if we should push" do
         change = instance_double(::Gitlab::Housekeeper::Change)
 
-        allow(change).to receive(:has_conflicts).and_return(has_conflicts)
-        allow(change).to receive(:already_approved?).and_return(already_approved)
+        allow(change).to receive_messages(has_conflicts: has_conflicts, already_approved?: already_approved)
         allow(change).to receive(:update_required?).with(:code).and_return(code_update_required)
 
         result = keep_instance.should_push_code?(change, push_when_approved, push_when_conflict: push_when_conflict)
         expect(result).to eq(expected_result)
       end
+    end
+  end
+
+  describe '#recreate_when_closed?' do
+    it 'defaults to false' do
+      expect(keep_instance.recreate_when_closed?).to be false
+    end
+  end
+
+  describe '#target_branch' do
+    it 'defaults to master' do
+      expect(keep_instance.send(:target_branch)).to eq('master')
+    end
+
+    it 'returns the branch the runner was invoked with' do
+      expect(test_keep_class.new(target_branch: 'a-target-branch').send(:target_branch)).to eq('a-target-branch')
     end
   end
 

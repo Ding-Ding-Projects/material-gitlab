@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: プロジェクトリモートミラーAPI
 ---
 
@@ -33,7 +33,7 @@ title: プロジェクトリモートミラーAPI
 GET /projects/:id/remote_mirrors
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型              | 必須 | 説明                                                                      |
 |-----------|-------------------|----------|----------------------------------------------------------------------------------|
@@ -103,7 +103,7 @@ curl --request GET \
 GET /projects/:id/remote_mirrors/:mirror_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性   | 型              | 必須 | 説明 |
 |-------------|-------------------|----------|-------------|
@@ -170,7 +170,7 @@ SSH認証を使用する、指定されたリモートミラーの公開キー�
 GET /projects/:id/remote_mirrors/:mirror_id/public_key
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性   | 型              | 必須 | 説明 |
 |-------------|-------------------|----------|-------------|
@@ -223,7 +223,7 @@ curl --request GET \
 POST /projects/:id/remote_mirrors
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性                 | 型              | 必須 | 説明 |
 |---------------------------|-------------------|----------|-------------|
@@ -300,7 +300,7 @@ curl --request POST \
 PUT /projects/:id/remote_mirrors/:mirror_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性                 | 型              | 必須 | 説明 |
 |---------------------------|-------------------|----------|-------------|
@@ -376,7 +376,7 @@ curl --request PUT \
 POST /projects/:id/remote_mirrors/:mirror_id/sync
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性   | 型              | 必須 | 説明 |
 |-------------|-------------------|----------|-------------|
@@ -401,7 +401,7 @@ curl --request POST \
 DELETE /projects/:id/remote_mirrors/:mirror_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性   | 型              | 必須 | 説明 |
 |-------------|-------------------|----------|-------------|

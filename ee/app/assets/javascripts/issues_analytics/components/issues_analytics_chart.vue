@@ -2,11 +2,11 @@
 import { GlLoadingIcon } from '@gitlab/ui';
 import { GlColumnChart, GlChartLegend } from '@gitlab/ui/src/charts';
 import { engineeringNotation, sum, average } from '@gitlab/ui/src/utils/number_utils';
-// eslint-disable-next-line no-restricted-imports
-import { mapGetters, mapActions, mapState } from 'vuex';
+import { mapActions, mapState } from 'pinia';
 import { getMonthNames } from '~/lib/utils/datetime_utility';
 import { s__, sprintf } from '~/locale';
 import { NO_DATA_EMPTY_STATE_TYPE, NO_DATA_WITH_FILTERS_EMPTY_STATE_TYPE } from '../constants';
+import { useIssuesAnalytics } from '../stores';
 import IssuesAnalyticsEmptyState from './issues_analytics_empty_state.vue';
 
 export default {
@@ -30,8 +30,7 @@ export default {
     };
   },
   computed: {
-    ...mapState('issueAnalytics', ['chartData', 'loading']),
-    ...mapGetters('issueAnalytics', ['hasFilters', 'appliedFilters']),
+    ...mapState(useIssuesAnalytics, ['chartData', 'loading', 'hasFilters', 'appliedFilters']),
     chartHasData() {
       if (!this.chartData) {
         return false;
@@ -97,7 +96,7 @@ export default {
       ];
     },
     xAxisTitle() {
-      return sprintf(this.$options.i18n.xAxisTitle, {
+      return sprintf(s__('IssuesAnalytics|Last 12 months (%{chartDateRange})'), {
         chartDateRange: this.chartDateRange,
       });
     },
@@ -115,16 +114,12 @@ export default {
     }
   },
   methods: {
-    ...mapActions('issueAnalytics', ['fetchChartData']),
+    ...mapActions(useIssuesAnalytics, ['fetchChartData']),
     onChartCreated(chart) {
       this.chart = chart;
     },
   },
   i18n: {
-    chartHeader: s__('IssuesAnalytics|Issues created per month'),
-    xAxisTitle: s__('IssuesAnalytics|Last 12 months (%{chartDateRange})'),
-    seriesTotal: s__('IssuesAnalytics|Total:'),
-    seriesAvg: s__('IssuesAnalytics|Avg/Month:'),
     seriesName: s__('IssuesAnalytics|Issues created'),
   },
   chartOptions: {
@@ -145,7 +140,7 @@ export default {
       :empty-state-type="emptyStateType"
     />
     <div v-else-if="showChart" data-testid="issues-analytics-chart-container">
-      <h4 class="gl-mb-7 gl-mt-0">{{ $options.i18n.chartHeader }}</h4>
+      <h4 class="gl-mb-7 gl-mt-0">{{ s__('IssuesAnalytics|Issues created per month') }}</h4>
 
       <gl-column-chart
         :bars="barsData"
@@ -158,9 +153,9 @@ export default {
       <div v-if="chart" class="gl-flex gl-items-center">
         <gl-chart-legend :chart="chart" :series-info="legendSeriesInfo" />
         <div class="gl-text-sm gl-text-subtle">
-          {{ $options.i18n.seriesTotal }} {{ seriesTotal }}
+          {{ s__('IssuesAnalytics|Total:') }} {{ seriesTotal }}
           &#8226;
-          {{ $options.i18n.seriesAvg }} {{ seriesAverage }}
+          {{ s__('IssuesAnalytics|Avg/Month:') }} {{ seriesAverage }}
         </div>
       </div>
     </div>

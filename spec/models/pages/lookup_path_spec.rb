@@ -143,6 +143,8 @@ RSpec.describe Pages::LookupPath, feature_category: :pages do
       'mygroup/myproject' | 'mygroup' | nil | '/myproject/'
       'mygroup/myproject' | nil | 'PREFIX' | '/PREFIX/'
       'mygroup/myproject' | 'mygroup' | 'PREFIX' | '/myproject/PREFIX/'
+      'o/my-org/mygroup/myproject' | 'o/my-org/mygroup' | nil | '/myproject/'
+      'o/my-org/mygroup/myproject' | 'o/my-org/mygroup' | 'PREFIX' | '/myproject/PREFIX/'
     end
 
     with_them do

@@ -28,14 +28,18 @@ module Groups
       sort_value_start_date_soon
     end
 
-    def remember_sorting_key(field = nil)
+    def remember_sorting_key(_field = nil)
       @remember_sorting_key ||= "roadmap_sort"
+    end
+
+    def roadmap_params
+      params.permit(:layout, :state)
     end
 
     def persist_roadmap_layout
       return unless current_user
 
-      roadmap_layout = params[:layout]&.downcase
+      roadmap_layout = roadmap_params[:layout]&.downcase
 
       return unless User.roadmap_layouts[roadmap_layout]
       return if current_user.roadmap_layout == roadmap_layout
@@ -48,8 +52,10 @@ module Groups
 
       preference = current_user.user_preference
 
-      if params[:state].present?
-        preference.roadmap_epics_state = Epic.available_states[params[:state]]
+      state = roadmap_params[:state]
+
+      if state.present?
+        preference.roadmap_epics_state = Epic.available_states[state]
 
         preference.save if preference.changed? && Gitlab::Database.read_write?
       end

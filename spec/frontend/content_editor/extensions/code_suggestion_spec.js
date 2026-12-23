@@ -31,14 +31,18 @@ describe('content_editor/extensions/code_suggestion', () => {
   };
 
   describe('insertCodeSuggestion command', () => {
-    it('uses pre-fetched lines directly when provided', async () => {
-      createEditor({ lines: ['## Usage'] });
+    describe('when lines are provided', () => {
+      beforeEach(() => {
+        createEditor({ lines: ['## Usage'] });
+      });
 
-      await expectDocumentAfterTransaction({
-        number: 1,
-        tiptapEditor,
-        action: () => tiptapEditor.commands.insertCodeSuggestion(),
-        expectedDoc: doc(codeSuggestion({ langParams: '-0+0' }, '## Usage')),
+      it('uses pre-fetched lines directly', async () => {
+        await expectDocumentAfterTransaction({
+          number: 1,
+          tiptapEditor,
+          action: () => tiptapEditor.commands.insertCodeSuggestion(),
+          expectedDoc: doc(codeSuggestion({ langParams: '-0+0' }, '## Usage')),
+        });
       });
     });
 
@@ -55,15 +59,19 @@ describe('content_editor/extensions/code_suggestion', () => {
       });
     });
 
-    it('creates an empty suggestion when no lines are provided', async () => {
-      createEditor({ lines: [] });
+    describe('when no lines are provided', () => {
+      beforeEach(() => {
+        createEditor({ lines: [] });
+      });
 
-      await expectDocumentAfterTransaction({
-        number: 1,
-        tiptapEditor,
-        action: () => tiptapEditor.commands.insertCodeSuggestion(),
-        // empty strings are not allowed in ProseMirror text nodes, so a space is used
-        expectedDoc: doc(codeSuggestion({ langParams: '-0+0' }, ' ')),
+      it('creates an empty suggestion', async () => {
+        await expectDocumentAfterTransaction({
+          number: 1,
+          tiptapEditor,
+          action: () => tiptapEditor.commands.insertCodeSuggestion(),
+          // empty strings are not allowed in ProseMirror text nodes, so a space is used
+          expectedDoc: doc(codeSuggestion({ langParams: '-0+0' }, ' ')),
+        });
       });
     });
 

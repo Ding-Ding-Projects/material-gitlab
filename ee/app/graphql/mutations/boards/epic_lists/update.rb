@@ -5,10 +5,13 @@ module Mutations
     module EpicLists
       class Update < ::Mutations::Boards::Lists::BaseUpdate
         graphql_name 'UpdateEpicBoardList'
+        feature_category :planning_views
 
-        argument :list_id, Types::GlobalIDType[::Boards::EpicList], # rubocop:disable Graphql/ForbiddenLoadsArgument -- pre-existing code; removing `loads:` would be a breaking change
+        authorize_granular_token permissions: :update_epic_board_list, boundary_argument: :list_id,
+          boundary: :group, boundary_type: :group
+
+        argument :list_id, Types::GlobalIDType[::Boards::EpicList],
           required: true,
-          loads: Types::Boards::EpicListType,
           description: 'Global ID of the epic list.'
 
         field :list,
@@ -16,7 +19,18 @@ module Mutations
           null: true,
           description: 'Mutated epic list.'
 
+        def resolve(list_id:, **args)
+          super(list: load_list(list_id), **args)
+        end
+
         private
+
+        def load_list(list_id)
+          list = Gitlab::Graphql::Lazy.force(GitlabSchema.find_by_gid(list_id))
+          raise GraphQL::ExecutionError, "No object found for `listId: #{list_id.to_s.inspect}`" unless list
+
+          list
+        end
 
         def update_list(list, args)
           service = ::Boards::EpicLists::UpdateService.new(list.board, current_user, args)

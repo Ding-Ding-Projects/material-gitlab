@@ -24,10 +24,10 @@ jest.mock('~/lib/utils/common_utils', () => ({
 
 describe('Agent — show page and RBAC integration', () => {
   describe('Show page — renders details', () => {
-    const mountShow = ({ agent, provide = {} } = {}) => {
+    const mountShow = ({ agent } = {}) => {
       const defaultAgent = agent || createAgentWithPermissions();
       return createIntegrationWrapper(AiCatalogItemShow, {
-        provide: { ...PROJECT_PROVIDE, ...provide },
+        provide: { ...PROJECT_PROVIDE },
         props: {
           aiCatalogItem: defaultAgent,
           version: mockVersionProp,
@@ -37,14 +37,14 @@ describe('Agent — show page and RBAC integration', () => {
     };
 
     it('renders agent name, description, system prompt, type, and visibility', async () => {
-      const { wrapper } = mountShow();
+      const { wrapper } = await mountShow();
       await waitForPromises();
 
       expect(wrapper.text()).toContain('Test AI Agent 1');
       expect(wrapper.text()).toContain('A helpful AI assistant for testing purposes');
       expect(wrapper.text()).toContain('The system prompt');
       expect(wrapper.text()).toContain('Custom');
-      expect(wrapper.text()).toContain('Visibility');
+      expect(wrapper.text()).toContain('Public');
     });
   });
 
@@ -73,7 +73,7 @@ describe('Agent — show page and RBAC integration', () => {
       const agent = createAgentWithPermissions({
         adminAiCatalogItem: false,
       });
-      const { wrapper } = mountExplore({
+      const { wrapper } = await mountExplore({
         agent,
       });
       await waitForPromises();
@@ -93,7 +93,7 @@ describe('Agent — show page and RBAC integration', () => {
         adminAiCatalogItem: false,
         foundational: true,
       });
-      const { wrapper } = mountExplore({
+      const { wrapper } = await mountExplore({
         agent,
       });
       await waitForPromises();
@@ -114,7 +114,7 @@ describe('Agent — show page and RBAC integration', () => {
       const agent = createAgentWithPermissions({
         adminAiCatalogItem: false,
       });
-      const { wrapper } = mountExplore({
+      const { wrapper } = await mountExplore({
         agent,
         permissionOverrides: { reportAiCatalogItem: false },
       });
@@ -142,7 +142,7 @@ describe('Agent — show page and RBAC integration', () => {
         // button would be disabled with an "already enabled" tooltip.
         projectConfigEnabled: false,
       });
-      const { wrapper } = mountExplore({
+      const { wrapper } = await mountExplore({
         agent,
       });
       await waitForPromises();
@@ -167,7 +167,7 @@ describe('Agent — show page and RBAC integration', () => {
         // Owning project also not yet enabled — same reason as above.
         projectConfigEnabled: false,
       });
-      const { wrapper } = mountExplore({
+      const { wrapper } = await mountExplore({
         agent,
       });
       await waitForPromises();
@@ -199,7 +199,7 @@ describe('Agent — show page and RBAC integration', () => {
 
     it('item admin sees all actions when enabled', async () => {
       const agent = createAgentWithPermissions({ projectConfigEnabled: true });
-      const { wrapper } = mountProject({
+      const { wrapper } = await mountProject({
         agent,
         permissionOverrides: { adminAiCatalogItemConsumer: true, reportAiCatalogItem: true },
       });
@@ -221,7 +221,7 @@ describe('Agent — show page and RBAC integration', () => {
         adminAiCatalogItem: false,
         projectConfigEnabled: false,
       });
-      const { wrapper } = mountProject({
+      const { wrapper } = await mountProject({
         agent,
         permissionOverrides: { adminAiCatalogItemConsumer: true },
       });
@@ -242,7 +242,7 @@ describe('Agent — show page and RBAC integration', () => {
         adminAiCatalogItem: false,
         projectConfigEnabled: true,
       });
-      const { wrapper } = mountProject({
+      const { wrapper } = await mountProject({
         agent,
         permissionOverrides: { adminAiCatalogItemConsumer: true, reportAiCatalogItem: false },
       });
@@ -263,7 +263,7 @@ describe('Agent — show page and RBAC integration', () => {
       const agent = createAgentWithPermissions({
         adminAiCatalogItem: false,
       });
-      const { wrapper } = mountProject({
+      const { wrapper } = await mountProject({
         agent,
         permissionOverrides: { adminAiCatalogItemConsumer: false, reportAiCatalogItem: false },
       });
@@ -282,7 +282,7 @@ describe('Agent — show page and RBAC integration', () => {
 
     it('instance admin sees hard Delete option', async () => {
       const agent = createAgentWithPermissions();
-      const { wrapper } = mountProject({
+      const { wrapper } = await mountProject({
         agent,
         permissionOverrides: {
           adminAiCatalogItemConsumer: true,
@@ -308,7 +308,7 @@ describe('Agent — show page and RBAC integration', () => {
       const agent = createAgentWithPermissions({
         adminAiCatalogItem: false,
       });
-      const { wrapper } = mountProject({
+      const { wrapper } = await mountProject({
         agent,
         permissionOverrides: { adminAiCatalogItemConsumer: false, reportAiCatalogItem: true },
       });
@@ -330,7 +330,7 @@ describe('Agent — show page and RBAC integration', () => {
         adminAiCatalogItem: false,
         foundational: true,
       });
-      const { wrapper } = mountProject({
+      const { wrapper } = await mountProject({
         agent,
         permissionOverrides: { adminAiCatalogItemConsumer: false, reportAiCatalogItem: true },
       });
@@ -352,7 +352,7 @@ describe('Agent — show page and RBAC integration', () => {
         isPublic: false,
         projectConfigEnabled: false,
       });
-      const { wrapper } = mountProject({
+      const { wrapper } = await mountProject({
         agent,
         permissionOverrides: { adminAiCatalogItemConsumer: true, reportAiCatalogItem: false },
       });
@@ -374,7 +374,7 @@ describe('Agent — show page and RBAC integration', () => {
         isPublic: false,
         projectConfigEnabled: true,
       });
-      const { wrapper } = mountProject({
+      const { wrapper } = await mountProject({
         agent,
         permissionOverrides: { adminAiCatalogItemConsumer: true, reportAiCatalogItem: false },
       });
@@ -397,7 +397,7 @@ describe('Agent — show page and RBAC integration', () => {
         foundational: true,
         projectConfigEnabled: false,
       });
-      const { wrapper } = mountProject({
+      const { wrapper } = await mountProject({
         agent,
         permissionOverrides: { adminAiCatalogItemConsumer: true },
       });
@@ -415,7 +415,7 @@ describe('Agent — show page and RBAC integration', () => {
         foundational: true,
         projectConfigEnabled: true,
       });
-      const { wrapper } = mountProject({
+      const { wrapper } = await mountProject({
         agent,
         permissionOverrides: { adminAiCatalogItemConsumer: true },
       });
@@ -432,7 +432,7 @@ describe('Agent — show page and RBAC integration', () => {
         foundational: true,
         projectConfigEnabled: false,
       });
-      const { wrapper } = mountProject({
+      const { wrapper } = await mountProject({
         agent,
       });
       await waitForPromises();
@@ -460,9 +460,9 @@ describe('Agent — show page and RBAC integration', () => {
       });
     };
 
-    it('consumer admin sees Disable and Report when enabled', async () => {
+    it('consumer admin sees Report but not Disable when directly enabled', async () => {
       const agent = createAgentWithPermissions({ groupConfigEnabled: true });
-      const { wrapper } = mountGroup({
+      const { wrapper } = await mountGroup({
         agent,
         permissionOverrides: { adminAiCatalogItemConsumer: true, reportAiCatalogItem: true },
       });
@@ -470,7 +470,7 @@ describe('Agent — show page and RBAC integration', () => {
       await openActionsDropdown(wrapper);
 
       await expectActions(wrapper, {
-        'disable-dropdown-item': ACTION_STATE.VISIBLE,
+        'disable-button': ACTION_STATE.HIDDEN,
         'report-button': ACTION_STATE.VISIBLE,
         'edit-button': ACTION_STATE.HIDDEN,
         'enable-button': ACTION_STATE.HIDDEN,
@@ -483,7 +483,7 @@ describe('Agent — show page and RBAC integration', () => {
       const agent = createAgentWithPermissions({
         adminAiCatalogItem: false,
       });
-      const { wrapper } = mountGroup({
+      const { wrapper } = await mountGroup({
         agent,
         permissionOverrides: { adminAiCatalogItemConsumer: false, reportAiCatalogItem: true },
       });
@@ -505,7 +505,7 @@ describe('Agent — show page and RBAC integration', () => {
         adminAiCatalogItem: false,
         foundational: true,
       });
-      const { wrapper } = mountGroup({
+      const { wrapper } = await mountGroup({
         agent,
         permissionOverrides: { adminAiCatalogItemConsumer: false, reportAiCatalogItem: true },
       });
@@ -558,7 +558,7 @@ describe('Agent — show page and RBAC integration', () => {
           adminAiCatalogItem: false,
           projectConfigEnabled: true,
         });
-        const { wrapper } = mountExternalProject({
+        const { wrapper } = await mountExternalProject({
           agent,
           permissionOverrides: { adminAiCatalogItemConsumer: true, reportAiCatalogItem: true },
         });
@@ -580,7 +580,7 @@ describe('Agent — show page and RBAC integration', () => {
           adminAiCatalogItem: false,
           projectConfigEnabled: false,
         });
-        const { wrapper } = mountExternalProject({
+        const { wrapper } = await mountExternalProject({
           agent,
           permissionOverrides: { adminAiCatalogItemConsumer: true, reportAiCatalogItem: true },
         });
@@ -600,7 +600,7 @@ describe('Agent — show page and RBAC integration', () => {
         const agent = createAgentWithPermissions({
           adminAiCatalogItem: false,
         });
-        const { wrapper } = mountExternalProject({
+        const { wrapper } = await mountExternalProject({
           agent,
           permissionOverrides: { adminAiCatalogItemConsumer: false, reportAiCatalogItem: false },
         });
@@ -621,7 +621,7 @@ describe('Agent — show page and RBAC integration', () => {
           adminAiCatalogItem: true,
           projectConfigEnabled: false,
         });
-        const { wrapper } = mountExternalProject({
+        const { wrapper } = await mountExternalProject({
           agent,
           permissionOverrides: {
             adminAiCatalogItemConsumer: true,
@@ -645,7 +645,7 @@ describe('Agent — show page and RBAC integration', () => {
         const agent = createAgentWithPermissions({
           adminAiCatalogItem: false,
         });
-        const { wrapper } = mountExternalProject({
+        const { wrapper } = await mountExternalProject({
           agent,
           permissionOverrides: { adminAiCatalogItemConsumer: false, reportAiCatalogItem: true },
         });
@@ -667,7 +667,7 @@ describe('Agent — show page and RBAC integration', () => {
           isPublic: false,
           projectConfigEnabled: true,
         });
-        const { wrapper } = mountExternalProject({
+        const { wrapper } = await mountExternalProject({
           agent,
           permissionOverrides: { adminAiCatalogItemConsumer: true, reportAiCatalogItem: false },
         });
@@ -690,7 +690,7 @@ describe('Agent — show page and RBAC integration', () => {
           isPublic: false,
           projectConfigEnabled: false,
         });
-        const { wrapper } = mountExternalProject({
+        const { wrapper } = await mountExternalProject({
           agent,
           permissionOverrides: { adminAiCatalogItemConsumer: true, reportAiCatalogItem: true },
         });
@@ -723,12 +723,12 @@ describe('Agent — show page and RBAC integration', () => {
         });
       };
 
-      it('group maintainer sees Disable and Report when enabled but not Edit/Delete/Duplicate', async () => {
+      it('group maintainer sees Report when directly enabled but not Disable/Edit/Delete/Duplicate', async () => {
         const agent = createAgentWithPermissions({
           adminAiCatalogItem: false,
           groupConfigEnabled: true,
         });
-        const { wrapper } = mountExternalGroup({
+        const { wrapper } = await mountExternalGroup({
           agent,
           permissionOverrides: { adminAiCatalogItemConsumer: true, reportAiCatalogItem: true },
         });
@@ -736,7 +736,7 @@ describe('Agent — show page and RBAC integration', () => {
         await openActionsDropdown(wrapper);
 
         await expectActions(wrapper, {
-          'disable-dropdown-item': ACTION_STATE.VISIBLE,
+          'disable-button': ACTION_STATE.HIDDEN,
           'report-button': ACTION_STATE.VISIBLE,
           'edit-button': ACTION_STATE.HIDDEN,
           'duplicate-button': ACTION_STATE.HIDDEN,
@@ -750,7 +750,7 @@ describe('Agent — show page and RBAC integration', () => {
           adminAiCatalogItem: false,
           reportAiCatalogItem: false,
         });
-        const { wrapper } = mountExternalGroup({
+        const { wrapper } = await mountExternalGroup({
           agent,
           permissionOverrides: { adminAiCatalogItemConsumer: false, reportAiCatalogItem: false },
         });
@@ -770,7 +770,7 @@ describe('Agent — show page and RBAC integration', () => {
         const agent = createAgentWithPermissions({
           adminAiCatalogItem: false,
         });
-        const { wrapper } = mountExternalGroup({
+        const { wrapper } = await mountExternalGroup({
           agent,
           permissionOverrides: { adminAiCatalogItemConsumer: false, reportAiCatalogItem: true },
         });

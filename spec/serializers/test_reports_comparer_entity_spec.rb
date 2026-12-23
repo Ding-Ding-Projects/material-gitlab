@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe TestReportsComparerEntity do
+RSpec.describe TestReportsComparerEntity, feature_category: :code_testing do
   include TestReportsHelper
 
   let(:entity) { described_class.new(comparer) }

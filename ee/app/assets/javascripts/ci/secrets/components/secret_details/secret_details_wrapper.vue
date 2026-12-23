@@ -5,7 +5,6 @@ import { fetchPolicies } from '~/lib/graphql';
 import { localeDateFormat } from '~/lib/utils/datetime_utility';
 import { createAlert } from '~/alert';
 import { InternalEvents } from '~/tracking';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import { formatGraphQLError } from 'ee/ci/secrets/utils';
 import {
   EDIT_ROUTE_NAME,
@@ -13,6 +12,7 @@ import {
   INDEX_ROUTE_NAME,
   PAGE_VISIT_SECRET_DETAILS,
   SECRET_ROTATION_STATUS,
+  SECRET_STALE_STATUSES,
 } from 'ee/ci/secrets/constants';
 import { glListenersMixin } from '~/lib/utils/vue3compat/gl_listeners_mixin';
 import SecretDeleteModal from '../secret_delete_modal.vue';
@@ -28,8 +28,16 @@ export default {
     SecretDeleteModal,
     SecretDetails,
   },
-  mixins: [glFeatureFlagsMixin(), InternalEvents.mixin(), glListenersMixin],
-  inject: ['contextConfig', 'entitlement', 'fullPath', 'isReadOnly'],
+  mixins: [InternalEvents.mixin(), glListenersMixin],
+  inject: [
+    'canDeleteSecret',
+    'canUpdateSecret',
+    'contextConfig',
+    'entitlement',
+    'fullPath',
+    'hasNoReadAccess',
+    'isBetaUser',
+  ],
   props: {
     secretName: {
       type: String,
@@ -39,7 +47,7 @@ export default {
   apollo: {
     secret: {
       skip() {
-        return !this.secretName;
+        return !this.secretName || this.hasNoReadAccess;
       },
       query() {
         return this.contextConfig.getSecretDetails.query;
@@ -81,6 +89,9 @@ export default {
         },
       ];
     },
+    isStale() {
+      return SECRET_STALE_STATUSES.includes(this.secret.status);
+    },
     isSecretLoading() {
       return this.$apollo.queries.secret.loading;
     },
@@ -112,11 +123,13 @@ export default {
     },
   },
   mounted() {
+    // Beta cohort keeps read access to their secrets while trial_eligible,
+    // so only redirect users who have no secrets to see yet.
     if (
-      this.glFeatures.secretsManagerPaidExperience &&
-      this.entitlement?.state === ENTITLEMENT_STATE_TRIAL_ELIGIBLE
+      (this.entitlement?.state === ENTITLEMENT_STATE_TRIAL_ELIGIBLE && !this.isBetaUser) ||
+      this.hasNoReadAccess
     ) {
-      this.$router.push({ name: INDEX_ROUTE_NAME });
+      this.$router.replace({ name: INDEX_ROUTE_NAME });
       return;
     }
 
@@ -126,6 +139,9 @@ export default {
   methods: {
     goToEdit() {
       this.$router.push({ name: EDIT_ROUTE_NAME, params: { secretName: this.secretName } });
+    },
+    goToIndex() {
+      this.$router.push({ name: INDEX_ROUTE_NAME });
     },
     hideModal() {
       this.showDeleteModal = false;
@@ -153,15 +169,19 @@ export default {
         {{ rotationAlertProperties.message }}
       </gl-alert>
       <div class="gl-flex gl-items-center gl-justify-between">
-        <h1 class="page-title gl-text-size-h-display">{{ secret.name }}</h1>
-        <div v-if="!isReadOnly">
+        <h1 class="page-title gl-text-size-h-display">
+          {{ s__('SecretsManager|Secret details') }}
+        </h1>
+        <div>
           <gl-button
+            v-if="canUpdateSecret && !isStale"
             icon="pencil"
             :aria-label="__('Edit')"
             data-testid="secret-edit-button"
             @click="goToEdit"
           />
           <gl-disclosure-dropdown
+            v-if="canDeleteSecret"
             category="tertiary"
             icon="ellipsis_v"
             no-caret
@@ -170,6 +190,9 @@ export default {
         </div>
       </div>
       <secret-details :secret="secret" />
+      <gl-button variant="confirm" data-testid="secret-view-all-button" @click="goToIndex">
+        {{ s__('SecretsManager|View all secrets') }}
+      </gl-button>
     </div>
   </div>
 </template>

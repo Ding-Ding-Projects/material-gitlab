@@ -9,6 +9,8 @@ module Types
         graphql_name 'AiMetrics'
         description "Requires ClickHouse. Premium and Ultimate only."
 
+        authorize_granular_token parent_authorizes: :read_pro_ai_analytics
+
         field :agent_platform,
           resolver: Resolvers::Analytics::AiMetrics::AgentPlatformMetricsResolver,
           null: true,
@@ -28,18 +30,6 @@ module Types
           resolver: Resolvers::Analytics::AiMetrics::CodeSuggestionMetricsResolver,
           null: true,
           description: 'Code suggestions metrics.'
-        field :code_suggestions_accepted_count, GraphQL::Types::Int,
-          description: 'Total count of code suggestions accepted by code contributors.',
-          null: true,
-          deprecated: { reason: 'moved to codeSuggestions field', milestone: '18.0' }
-        field :code_suggestions_contributors_count, GraphQL::Types::Int,
-          description: 'Number of code contributors who used GitLab Duo Code Suggestions features.',
-          null: true,
-          deprecated: { reason: 'moved to codeSuggestions field', milestone: '18.0' }
-        field :code_suggestions_shown_count, GraphQL::Types::Int,
-          description: 'Total count of code suggestions shown to code contributors.',
-          null: true,
-          deprecated: { reason: 'moved to codeSuggestions field', milestone: '18.0' }
         field :duo_chat_contributors_count, GraphQL::Types::Int,
           description: 'Number of contributors who used GitLab Duo Chat features.',
           null: true

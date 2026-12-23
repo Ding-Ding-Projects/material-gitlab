@@ -8,6 +8,7 @@ module Terraform
 
     HEX_REGEXP = %r{\A\h+\z}
     UUID_LENGTH = 32
+    GRACE_PERIOD = 7.days
 
     self.locking_column = :activerecord_lock_version
 
@@ -26,6 +27,10 @@ module Terraform
 
     scope :ordered_by_name, -> { order(:name) }
     scope :with_name, ->(name) { where(name: name) }
+    scope :ready_for_destruction, -> {
+      where(deleted_at: ..GRACE_PERIOD.ago)
+    }
+    scope :with_project_and_route, -> { preload(project: [:route, :namespace]) }
 
     validates :project_id, :name, presence: true
     validates :uuid, presence: true, uniqueness: true, length: { is: UUID_LENGTH },
@@ -39,7 +44,15 @@ module Terraform
     end
 
     def locked?
-      self.lock_xid.present?
+      lock_xid.present?
+    end
+
+    def permanent_deletion_at
+      deleted_at + GRACE_PERIOD if deleted_at
+    end
+
+    def within_grace_period?
+      deleted_at.present? && deleted_at > GRACE_PERIOD.ago
     end
 
     def update_file!(data, version:, build:)

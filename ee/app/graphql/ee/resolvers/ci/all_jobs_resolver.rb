@@ -12,7 +12,7 @@ module EE
             required: false,
             experiment: { milestone: '16.4' },
             description: 'Filter jobs by failure reason. Currently only `RUNNER_SYSTEM_FAILURE` together with ' \
-                         '`runnerTypes: INSTANCE_TYPE` is supported.'
+              '`runnerTypes: INSTANCE_TYPE` is supported.'
         end
 
         override :resolve_with_lookahead

@@ -13,6 +13,8 @@ module Resolvers
 
       def resolve(id:)
         Gitlab::Graphql::Lazy.with_value(find_object(id: id)) do |experiment|
+          next if experiment&.deleted_on?
+
           experiment if Ability.allowed?(current_user, :read_model_experiments, experiment&.project)
         end
       end

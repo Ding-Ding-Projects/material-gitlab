@@ -211,6 +211,19 @@ RSpec.describe Registrations::SubscriptionWelcomeController, :with_current_organ
           expect(patch_update).to have_gitlab_http_status(:not_found)
         end
       end
+
+      it_behaves_like 'welcome step with namespace create rate limits',
+        service_class: ::Onboarding::SubscriptionNamespaceCreateService,
+        keys_by_step: {
+          ::Onboarding::SubscriptionNamespaceCreateService::FULL => %i[groups_create projects_create],
+          ::Onboarding::SubscriptionNamespaceCreateService::GROUP_FLOW => %i[groups_create projects_create],
+          ::Onboarding::SubscriptionNamespaceCreateService::PROJECT_FLOW => %i[projects_create],
+          ::Onboarding::SubscriptionNamespaceCreateService::LEAD_FLOW => []
+        } do
+        def send_update(step)
+          put users_sign_up_welcome_path, params: update_params.merge(step: step)
+        end
+      end
     end
   end
 

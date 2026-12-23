@@ -1,9 +1,35 @@
 // Transforms raw Orbit API responses into graph-ready node/edge structures.
 import { isEmpty, isPlainObject } from 'lodash-es';
+import { getIdFromGraphQLId } from '~/graphql_shared/utils';
+import { ENTITY_TYPE_COLORS, ENTITY_TYPE_NAMES } from '../constants';
 
-/** Builds a composite graph node ID from entity type and numeric ID. */
-export function toGraphId(type, id) {
+const GROUP_NODE_TYPE = 'Group';
+
+function toGraphId(type, id) {
   return `${type}_${id}`;
+}
+
+export function toGroupGraphNode(group) {
+  const numericId = getIdFromGraphQLId(group.id);
+  const enabled = Boolean(group.orbit?.enabled);
+
+  return {
+    id: toGraphId(GROUP_NODE_TYPE, numericId),
+    type: 'group',
+    label: group.name,
+    domain: 'project',
+    color: ENTITY_TYPE_COLORS.group,
+    entityName: ENTITY_TYPE_NAMES.group,
+    avatarUrl: group.avatarUrl,
+    knowledgeGraphEnabled: enabled,
+    properties: {
+      id: numericId,
+      name: group.name,
+      full_name: group.fullName,
+      full_path: group.fullPath,
+      knowledge_graph_enabled: enabled,
+    },
+  };
 }
 
 /** Parses a composite graph ID back into { type, id }. */
@@ -109,11 +135,6 @@ export function mergeNeighborNodes(response, graphNodes, nodeStyleMap = {}) {
   return { newNodes, newEdges };
 }
 
-/**
- * Converts graph nodes (post-transform) into flat row objects for table display
- * and CSV export. Recovers the original (cased) entity type from the composite
- * graph ID so row-click handlers can rebuild the same ID via toGraphId.
- */
 export function graphNodesToRows(graphNodes) {
   return graphNodes.map((node) => {
     const { type } = parseGraphId(node.id);
@@ -123,7 +144,12 @@ export function graphNodesToRows(graphNodes) {
 
 function flattenCell([key, value]) {
   if (!isPlainObject(value)) return [[key, value]];
-  return isEmpty(value.properties) ? [[key, value.id ?? '']] : Object.entries(value.properties);
+  if (isEmpty(value.properties)) return [[key, value.id ?? '']];
+
+  return [
+    [`${key}.id`, value.id],
+    ...Object.entries(value.properties).map(([name, cell]) => [`${key}.${name}`, cell]),
+  ];
 }
 
 export function aggregationRowsToTable(rows) {

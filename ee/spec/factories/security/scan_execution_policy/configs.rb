@@ -6,11 +6,11 @@ FactoryBot.define do
     class: '::Security::ScanExecutionPolicy::Config'
   ) do
     policy factory: :scan_execution_policy
+    project
 
     skip_create
     initialize_with do
-      policy = attributes[:policy]
-      new(policy: policy)
+      new(policy: attributes[:policy], project: attributes[:project])
     end
 
     trait :skip_ci_disallowed do

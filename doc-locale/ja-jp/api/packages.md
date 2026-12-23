@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Package Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: パッケージAPI
 ---
 
@@ -45,7 +45,7 @@ GET /projects/:id/packages
 | `package_name`        | 文字列         | いいえ       | プロジェクトパッケージを名前によるあいまい検索でフィルタリングします。 |
 | `package_version`     | 文字列         | いいえ       | プロジェクトパッケージをバージョンでフィルタリングします。`include_versionless`と組み合わせて使用すると、バージョンなしのパッケージは返されません。GitLab 16.6で[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/349065)されました。 |
 | `include_versionless` | ブール値        | いいえ       | trueに設定すると、バージョンなしのパッケージが応答に含まれます。 |
-| `status`              | 文字列         | いいえ       | 返されるパッケージを状態でフィルタリングします。`default`、`hidden`、`processing`、`error`、`pending_destruction`、`deprecated`のいずれか。 |
+| `status`              | 文字列         | いいえ       | 返されるパッケージを状態でフィルタリングします。`default`、`hidden`、`processing`、`error`、`pending_destruction`、`deprecated`のいずれかを指定します。 |
 
 ```shell
 curl --header "PRIVATE-TOKEN: <your_access_token>" \
@@ -118,7 +118,7 @@ GET /groups/:id/packages
 | `package_name`        | 文字列         | いいえ       | プロジェクトパッケージを名前によるあいまい検索でフィルタリングします。 |
 | `package_version`     | 文字列         | いいえ       | 返されるパッケージをバージョンでフィルタリングします。`include_versionless`と組み合わせて使用すると、バージョンなしのパッケージは返されません。GitLab 16.6で[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/349065)されました。 |
 | `include_versionless` | ブール値        | いいえ       | trueに設定すると、バージョンなしのパッケージが応答に含まれます。 |
-| `status`              | 文字列         | いいえ       | 返されるパッケージを状態でフィルタリングします。`default`、`hidden`、`processing`、`error`、`pending_destruction`、`deprecated`のいずれか。 |
+| `status`              | 文字列         | いいえ       | 返されるパッケージを状態でフィルタリングします。`default`、`hidden`、`processing`、`error`、`pending_destruction`、`deprecated`のいずれかを指定します。 |
 
 ```shell
 curl --header "PRIVATE-TOKEN: <your_access_token>" \

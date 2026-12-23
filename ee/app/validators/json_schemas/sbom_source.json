@@ -13,6 +13,10 @@
           "properties": {
             "path": {
               "type": "string"
+            },
+            "in_repository": {
+              "type": "boolean",
+              "description": "Indicates whether the file is committed to the repository."
             }
           },
           "required": [

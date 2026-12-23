@@ -1,76 +1,45 @@
+import { OTHER_SKIP_REASON, SKIP_REASONS } from 'ee/usage_quotas/usage_billing/constants';
 import {
   fillUsageValues,
   formatNumber,
-  ensureAbsoluteCustomerPortalUrl,
+  skipReasonKey,
+  skipReasonLabel,
 } from 'ee/usage_quotas/usage_billing/utils';
 
 describe('fillUsageValues', () => {
   describe('with complete usage data', () => {
-    it('returns the provided values when all properties are present', () => {
-      const usage = {
-        creditsUsed: 100,
-        totalCredits: 500,
-        totalCreditsUsed: 550,
-        monthlyCommitmentCreditsUsed: 200,
-        monthlyWaiverCreditsUsed: 150,
-        overageCreditsUsed: 75,
-        paidTierTrialCreditsUsed: 25,
-      };
+    describe('when all properties are present', () => {
+      let result;
+      beforeEach(() => {
+        const usage = {
+          creditsUsed: 100,
+          totalCredits: 500,
+          totalCreditsUsed: 550,
+          nonBillableCreditsUsed: 5,
+        };
+        result = fillUsageValues(usage);
+      });
 
-      const result = fillUsageValues(usage);
-
-      expect(result).toEqual({
-        creditsUsed: 100,
-        totalCredits: 500,
-        totalCreditsUsed: 550,
-        monthlyCommitmentCreditsUsed: 200,
-        monthlyWaiverCreditsUsed: 150,
-        overageCreditsUsed: 75,
-        paidTierTrialCreditsUsed: 25,
+      it('returns the provided values', () => {
+        expect(result).toEqual({
+          creditsUsed: 100,
+          totalCredits: 500,
+          totalCreditsUsed: 550,
+          nonBillableCreditsUsed: 5,
+        });
       });
     });
   });
 
   describe('null value coalescing', () => {
-    it('returns 0 for all properties when usage is null', () => {
-      const result = fillUsageValues(null);
-
-      expect(result).toEqual({
-        creditsUsed: 0,
-        totalCredits: 0,
-        totalCreditsUsed: 0,
-        monthlyCommitmentCreditsUsed: 0,
-        monthlyWaiverCreditsUsed: 0,
-        overageCreditsUsed: 0,
-        paidTierTrialCreditsUsed: 0,
-      });
-    });
-
-    it('returns 0 for all properties when usage is undefined', () => {
-      const result = fillUsageValues(undefined);
-
-      expect(result).toEqual({
-        creditsUsed: 0,
-        totalCredits: 0,
-        totalCreditsUsed: 0,
-        monthlyCommitmentCreditsUsed: 0,
-        monthlyWaiverCreditsUsed: 0,
-        overageCreditsUsed: 0,
-        paidTierTrialCreditsUsed: 0,
-      });
-    });
-
-    it('returns 0 for all properties when usage is an empty object', () => {
-      const result = fillUsageValues({});
-
-      expect(result).toEqual({
-        creditsUsed: 0,
-        totalCredits: 0,
-        totalCreditsUsed: 0,
-        monthlyCommitmentCreditsUsed: 0,
-        monthlyWaiverCreditsUsed: 0,
-        overageCreditsUsed: 0,
-        paidTierTrialCreditsUsed: 0,
+    describe.each([null, undefined, {}])('when usage is %p', (usage) => {
+      it('returns 0 for all properties', () => {
+        expect(fillUsageValues(usage)).toEqual({
+          creditsUsed: 0,
+          totalCredits: 0,
+          totalCreditsUsed: 0,
+          nonBillableCreditsUsed: 0,
+        });
       });
     });
 
@@ -78,11 +47,8 @@ describe('fillUsageValues', () => {
       const usage = {
         creditsUsed: null,
         totalCredits: undefined,
-        totalCreditsUsed: null,
-        monthlyCommitmentCreditsUsed: 200,
-        monthlyWaiverCreditsUsed: null,
-        overageCreditsUsed: undefined,
-        paidTierTrialCreditsUsed: null,
+        totalCreditsUsed: 200,
+        nonBillableCreditsUsed: null,
       };
 
       const result = fillUsageValues(usage);
@@ -90,11 +56,8 @@ describe('fillUsageValues', () => {
       expect(result).toEqual({
         creditsUsed: 0,
         totalCredits: 0,
-        totalCreditsUsed: 0,
-        monthlyCommitmentCreditsUsed: 200,
-        monthlyWaiverCreditsUsed: 0,
-        overageCreditsUsed: 0,
-        paidTierTrialCreditsUsed: 0,
+        totalCreditsUsed: 200,
+        nonBillableCreditsUsed: 0,
       });
     });
 
@@ -102,10 +65,7 @@ describe('fillUsageValues', () => {
       const usage = {
         creditsUsed: 100,
         totalCredits: 500,
-        // totalCreditsUsed is missing
-        // monthlyCommitmentCreditsUsed is missing
-        // monthlyWaiverCreditsUsed is missing
-        overageCreditsUsed: 75,
+        // totalCreditsUsed and nonBillableCreditsUsed are missing
       };
 
       const result = fillUsageValues(usage);
@@ -114,10 +74,7 @@ describe('fillUsageValues', () => {
         creditsUsed: 100,
         totalCredits: 500,
         totalCreditsUsed: 0,
-        monthlyCommitmentCreditsUsed: 0,
-        monthlyWaiverCreditsUsed: 0,
-        overageCreditsUsed: 75,
-        paidTierTrialCreditsUsed: 0,
+        nonBillableCreditsUsed: 0,
       });
     });
 
@@ -126,10 +83,7 @@ describe('fillUsageValues', () => {
         creditsUsed: false,
         totalCredits: '',
         totalCreditsUsed: NaN,
-        monthlyCommitmentCreditsUsed: NaN,
-        monthlyWaiverCreditsUsed: 0,
-        overageCreditsUsed: null,
-        paidTierTrialCreditsUsed: 0,
+        nonBillableCreditsUsed: 0,
       };
 
       const result = fillUsageValues(usage);
@@ -138,10 +92,7 @@ describe('fillUsageValues', () => {
         creditsUsed: false,
         totalCredits: '',
         totalCreditsUsed: NaN,
-        monthlyCommitmentCreditsUsed: NaN,
-        monthlyWaiverCreditsUsed: 0,
-        overageCreditsUsed: 0,
-        paidTierTrialCreditsUsed: 0,
+        nonBillableCreditsUsed: 0,
       });
     });
   });
@@ -172,24 +123,29 @@ describe('formatNumber', () => {
   });
 });
 
-describe('ensureAbsoluteCustomerPortalUrl', () => {
-  beforeEach(() => {
-    window.gon = {
-      subscriptions_url: 'https://customers.gitlab.com/',
-    };
+describe('skipReasonKey', () => {
+  it.each`
+    skipReason    | expected
+    ${'promo'}    | ${'promo'}
+    ${'beta'}     | ${'beta'}
+    ${'other'}    | ${OTHER_SKIP_REASON}
+    ${'unknown'}  | ${OTHER_SKIP_REASON}
+    ${null}       | ${OTHER_SKIP_REASON}
+    ${undefined}  | ${OTHER_SKIP_REASON}
+    ${'toString'} | ${OTHER_SKIP_REASON}
+  `('returns $expected for $skipReason', ({ skipReason, expected }) => {
+    expect(skipReasonKey(skipReason)).toBe(expected);
   });
+});
 
-  it('will return absolute URL as is', () => {
-    const absoluteUrl = 'https://customers.gitlab.com/subscriptions/A-S042/usage';
-
-    expect(ensureAbsoluteCustomerPortalUrl(absoluteUrl)).toBe(absoluteUrl);
-  });
-
-  it('will turn a relative URL into absolute', () => {
-    const relativeUrl = '/subscriptions/A-S042/usage';
-
-    expect(ensureAbsoluteCustomerPortalUrl(relativeUrl)).toBe(
-      'https://customers.gitlab.com/subscriptions/A-S042/usage',
-    );
+describe('skipReasonLabel', () => {
+  it.each`
+    skipReason   | expected
+    ${'promo'}   | ${SKIP_REASONS.promo.label}
+    ${'beta'}    | ${SKIP_REASONS.beta.label}
+    ${'unknown'} | ${SKIP_REASONS[OTHER_SKIP_REASON].label}
+    ${null}      | ${SKIP_REASONS[OTHER_SKIP_REASON].label}
+  `('returns $expected for $skipReason', ({ skipReason, expected }) => {
+    expect(skipReasonLabel(skipReason)).toBe(expected);
   });
 });

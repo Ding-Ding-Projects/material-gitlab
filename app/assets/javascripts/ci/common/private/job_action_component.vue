@@ -1,8 +1,7 @@
 <script>
-import { GlTooltipDirective, GlButton, GlLoadingIcon, GlIcon } from '@gitlab/ui';
+import { GlTooltipDirective, GlButton, GlLoadingIcon, GlIcon, hideGlTooltip } from '@gitlab/ui';
 import { createAlert } from '~/alert';
 import axios from '~/lib/utils/axios_utils';
-import { BV_HIDE_TOOLTIP } from '~/lib/utils/constants';
 import { dasherize } from '~/lib/utils/text_utility';
 import { __ } from '~/locale';
 import { reportToSentry } from '~/ci/utils';
@@ -53,6 +52,7 @@ export default {
   },
   emits: [
     'action-button-clicked',
+    'focus',
     'show-action-confirmation-modal',
     'pipeline-action-request-complete',
   ],
@@ -93,7 +93,7 @@ export default {
       }
     },
     executeAction() {
-      this.$root.$emit(BV_HIDE_TOOLTIP, `js-ci-action-${this.link}`);
+      hideGlTooltip(`js-ci-action-${this.link}`);
       this.isDisabled = true;
       this.isLoading = true;
 
@@ -123,7 +123,7 @@ export default {
   <gl-button
     :id="`js-ci-action-${link}`"
     ref="button"
-    v-gl-tooltip.viewport.right
+    v-gl-tooltip.right
     :title="tooltipText"
     :class="cssClass"
     :disabled="isDisabled"
@@ -131,6 +131,7 @@ export default {
     class="js-ci-action gl-ci-action-icon-container ci-action-icon-container ci-action-icon-wrapper gl-flex gl-items-center gl-justify-center"
     data-testid="ci-action-button"
     @click.stop="onClickAction"
+    @focus="$emit('focus', $event)"
   >
     <div class="gl-flex gl-h-full gl-items-center gl-justify-center">
       <gl-loading-icon

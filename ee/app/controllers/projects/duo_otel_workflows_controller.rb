@@ -6,7 +6,7 @@ module Projects
     urgency :low
 
     before_action :check_duo_otel_workflow_access!
-    before_action -> { check_rate_limit!(:create_duo_otel_workflow, scope: [current_user]) }, only: :create
+    before_action -> { check_rate_limit!(:create_duo_otel_workflow, scope: { user: current_user }) }, only: :create
 
     def create
       result = ::Ai::DuoWorkflows::Otel::CreateWorkflowService.new(

@@ -13,7 +13,6 @@ RSpec.describe 'Login', feature_category: :system_access do
   include LdapHelpers
   include UserLoginHelper
   include DeviseHelpers
-  include Features::TwoFactorHelpers
 
   before do
     stub_licensed_features(extended_audit_events: true)
@@ -57,32 +56,31 @@ RSpec.describe 'Login', feature_category: :system_access do
         mock_group_saml(uid: identity.extern_uid)
       end
 
-      # The WebAuthn challenge renders the Vue screen with two_factor_vue on and the legacy
-      # HAML screen with it off; assert each UI's own retry and recovery affordances.
-      with_and_without_ff(:two_factor_vue) do
-        it 'shows WebAuthn prompt after SAML' do
-          visit sso_group_saml_providers_path(group, token: group.saml_discovery_token)
+      it 'shows WebAuthn prompt after SAML' do
+        visit sso_group_saml_providers_path(group, token: group.saml_discovery_token)
 
-          click_link 'Sign in'
-          expect(page).to have_content('Failed to connect to your device')
+        click_link 'Sign in'
+        expect(page).to have_content('Failed to connect to your device')
 
-          # Mock the webauthn procedure to neither reject or resolve, just do nothing
-          # Using the built-in credentials.get functionality would result in an SecurityError
-          # as these tests are executed using an IP-address as effective domain
-          page.execute_script <<~JS
-            navigator.credentials.get = function() {
-              return new Promise((resolve) => {
-                window.gl.resolveWebauthn = resolve;
-              });
-            }
-          JS
+        # Mock the webauthn procedure to neither reject or resolve, just do nothing
+        # Using the built-in credentials.get functionality would result in an SecurityError
+        # as these tests are executed using an IP-address as effective domain
+        page.execute_script <<~JS
+          navigator.credentials.get = function() {
+            return new Promise((resolve) => {
+              window.gl.resolveWebauthn = resolve;
+            });
+          }
+        JS
 
-          expect_webauthn_retry_prompt(user)
+        click_button(_('Try again'))
 
-          fake_successful_webauthn_authentication
+        expect(page).to have_content('Trying to communicate with your device')
+        expect(page).to have_testid('recovery-button')
 
-          expect(page).to have_current_path group_path(group), ignore_query: true
-        end
+        fake_successful_webauthn_authentication
+
+        expect(page).to have_current_path group_path(group), ignore_query: true
       end
     end
   end

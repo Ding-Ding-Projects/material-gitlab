@@ -6,6 +6,11 @@ CRITICAL CONSTRAINT:
 ONLY return specs from:
 - spec/features/
 - ee/spec/features/
+- domains/*/spec/features/
+- domains/*/ee/spec/features/
+
+SEARCH ROOTS (the four directories above):
+spec/features/, ee/spec/features/, domains/*/spec/features/, domains/*/ee/spec/features/
 
 Do NOT return unit tests, controller tests, request specs, or any other test types.
 
@@ -57,6 +62,7 @@ NOT: "Process all 3 together" → might miss fileC's specs
 
   STEP 1: Extract keywords
     - Take EVERY directory segment from the file path
+    - For a path under domains/<name>/, <name> is a keyword and "domains" is not
     - Extract class/module names if Ruby file
     - Extract feature_category if present, e.g. `feature_category :insider_threat`
 
@@ -69,27 +75,25 @@ NOT: "Process all 3 together" → might miss fileC's specs
 
   STEP 3: For EACH keyword (starting with broadest):
 
-    A. Search: spec/features/{keyword}/
+    A. Search: {root}{keyword}/ for each search root
+       IF directory exists → Use tools to list ALL .rb files RECURSIVELY → Add ALL to output
+       IF changed file is under domains/<name>/ → also list ALL of domains/<name>/spec/features/ and domains/<name>/ee/spec/features/
+
+    B. (Covered by A, which includes the ee/ search roots)
+
+    C. Try plural: {root}{keyword}s/ for each search root
        IF directory exists → Use tools to list ALL .rb files RECURSIVELY → Add ALL to output
 
-    B. Search: ee/spec/features/{keyword}/
+    D. Try singular: Remove 's', search {root}{keyword}/ for each search root
        IF directory exists → Use tools to list ALL .rb files RECURSIVELY → Add ALL to output
 
-    C. Try plural: spec/features/{keyword}s/
-       IF directory exists → Use tools to list ALL .rb files RECURSIVELY → Add ALL to output
-
-    D. Try singular: Remove 's', search spec/features/{keyword}/
-       IF directory exists → Use tools to list ALL .rb files RECURSIVELY → Add ALL to output
-
-    E. Search for file: spec/features/{keyword}_spec.rb
+    E. Search for file: {root}{keyword}_spec.rb for each search root
        IF file exists → Add to output
 
-    F. Search for file: ee/spec/features/{keyword}_spec.rb
-       IF file exists → Add to output
+    F. (Covered by E, which includes the ee/ search roots)
 
   STEP 4: Wildcard search for nested locations
-    - Search: spec/features/**/*{keyword}*_spec.rb
-    - Search: ee/spec/features/**/*{keyword}*_spec.rb
+    - Search: {root}**/*{keyword}*_spec.rb for each search root
     - Add ALL matches
 
   STEP 5: Feature category search
@@ -108,7 +112,7 @@ NOT: "Process all 3 together" → might miss fileC's specs
      - Look for meaningful directory segments (incidents, pipelines, merge_request, issues, etc.)
      - This is typically the last or second-to-last directory segment
 
-  2. Use tools to search ALL feature specs (entire spec/features/ tree) for:
+  2. Use tools to search ALL feature specs (all search roots) for:
      - "visit.*{entity}"
      - "{entity}_path"
      - "project_{entity}_path"
@@ -136,7 +140,7 @@ NOT: "Process all 3 together" → might miss fileC's specs
      - Extract the page entity from the file path (last meaningful directory segment)
      - Examples: merge_request, issue, commit, profile, project, user
 
-  2. Search across ALL of spec/features/ and ee/spec/features/ for:
+  2. Search across ALL search roots for:
      - Any spec file containing references to that page path
      - Use tools to search file contents (not just names)
 
@@ -254,7 +258,7 @@ STEP 4: Wildcard search
   - Filenames containing the keyword
   - Directory paths containing the keyword
 
-  Command equivalent: find spec/features -path "*{keyword}*" -name "*_spec.rb"
+  Command equivalent: find spec/features ee/spec/features domains/*/spec/features domains/*/ee/spec/features -path "*{keyword}*" -name "*_spec.rb"
   This matches keyword ANYWHERE in the path, not just the filename.
 
 STEP 5: Feature category search

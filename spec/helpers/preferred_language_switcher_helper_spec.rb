@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe PreferredLanguageSwitcherHelper do
+RSpec.describe PreferredLanguageSwitcherHelper, feature_category: :acquisition do
   include StubLanguagesTranslationPercentage
 
   describe '#ordered_selectable_locales' do

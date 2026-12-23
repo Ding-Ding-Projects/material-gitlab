@@ -33,7 +33,7 @@ describe('TokensException', () => {
 
     it('renders accordion with correct header level', () => {
       expect(findAccordion().exists()).toBe(true);
-      expect(findAccordion().props('headerLevel')).toBe(3);
+      expect(findAccordion().props('headerLevel')).toBe(5);
     });
 
     it('renders accordion item with default title', () => {
@@ -61,11 +61,13 @@ describe('TokensException', () => {
       expect(findAccordionItem().props('title')).toBe('Access tokens (3)');
     });
 
-    it('renders token IDs when no available tokens', () => {
-      expect(findTokenItemsFallback()).toHaveLength(3);
-      expect(findTokenItemsFallback().at(0).text()).toBe('id: 1');
-      expect(findTokenItemsFallback().at(1).text()).toBe('id: 2');
-      expect(findTokenItemsFallback().at(2).text()).toBe('id: 3');
+    describe('when no available tokens', () => {
+      it('renders token IDs', () => {
+        expect(findTokenItemsFallback()).toHaveLength(3);
+        expect(findTokenItemsFallback().at(0).text()).toBe('id: 1');
+        expect(findTokenItemsFallback().at(1).text()).toBe('id: 2');
+        expect(findTokenItemsFallback().at(2).text()).toBe('id: 3');
+      });
     });
 
     it('applies correct CSS classes to token list', () => {
@@ -90,10 +92,12 @@ describe('TokensException', () => {
       });
     });
 
-    it('renders token names when available tokens exist', () => {
-      expect(findTokenItems()).toHaveLength(2);
-      expect(findTokenItems().at(0).text()).toBe('Token One');
-      expect(findTokenItems().at(1).text()).toBe('Token Three');
+    describe('when available tokens exist', () => {
+      it('renders token names', () => {
+        expect(findTokenItems()).toHaveLength(2);
+        expect(findTokenItems().at(0).text()).toBe('Token One');
+        expect(findTokenItems().at(1).text()).toBe('Token Three');
+      });
     });
 
     it('only shows tokens that are selected', () => {

@@ -16,6 +16,7 @@ import getProjects from 'ee/dependencies/graphql/projects.query.graphql';
 import { glListenersMixin } from '~/lib/utils/vue3compat/gl_listeners_mixin';
 
 export default {
+  name: 'ProjectTokenEE',
   components: {
     GlIcon,
     GlFilteredSearchToken,
@@ -39,7 +40,6 @@ export default {
       required: true,
     },
   },
-  emits: ['input'],
   data() {
     return {
       searchTerm: '',
@@ -64,7 +64,7 @@ export default {
         // when the token is active (dropdown is open), we set the value to null to prevent an UX issue
         // in which only the last selected item is being displayed.
         // more information: https://gitlab.com/gitlab-org/gitlab-services/design.gitlab.com/-/issues/2467
-        data: this.active ? null : this.selectedProjectNames,
+        data: this.active ? null : this.selectedProjectIds,
       };
     },
   },
@@ -87,7 +87,9 @@ export default {
         this.projects = data.group.projects.nodes;
       } catch {
         createAlert({
-          message: this.$options.i18n.fetchErrorMessage,
+          message: s__(
+            'Dependencies|There was an error fetching the projects for this group. Please try again later.',
+          ),
         });
       } finally {
         this.isLoadingProjects = false;
@@ -103,10 +105,6 @@ export default {
         this.selectedProjects.push(project);
       }
     },
-    handleInput(token) {
-      // the dropdown shows a list of project names but we need to emit the project ids for filtering
-      this.$emit('input', { ...token, data: this.selectedProjectIds });
-    },
     setSearchTerm: debounce(function debouncedSetSearchTerm({ data }) {
       // the data can be either a string or an array, in which case we don't want to perform the search
       if (typeof data === 'string') {
@@ -118,11 +116,6 @@ export default {
       }
     }, DEFAULT_DEBOUNCE_AND_THROTTLE_MS),
   },
-  i18n: {
-    fetchErrorMessage: s__(
-      'Dependencies|There was an error fetching the projects for this group. Please try again later.',
-    ),
-  },
 };
 </script>
 
@@ -130,9 +123,9 @@ export default {
   <gl-filtered-search-token
     :config="config"
     v-bind="{ ...$props, ...$attrs }"
-    :multi-select-values="selectedProjectNames"
+    :multi-select-values="selectedProjectIds"
     :value="tokenValue"
-    v-on="{ ...glListeners(), input: handleInput }"
+    v-on="glListeners()"
     @select="toggleSelectedProject"
     @input="setSearchTerm"
   >

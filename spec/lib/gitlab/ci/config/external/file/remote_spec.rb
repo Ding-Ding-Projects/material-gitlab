@@ -199,7 +199,7 @@ RSpec.describe Gitlab::Ci::Config::External::File::Remote, feature_category: :pi
       end
     end
 
-    shared_examples 'fails after retrying with exponential backoff' do
+    shared_examples 'fails after retrying with exponential backoff' do |message_fragment|
       it 'fails after max attempts' do
         expect(content).to be_nil
       end
@@ -210,9 +210,9 @@ RSpec.describe Gitlab::Ci::Config::External::File::Remote, feature_category: :pi
         expect(remote_file).to have_received(:sleep).with(2).once
       end
 
-      it 'adds error message' do
+      it 'adds an error message with the failure reason' do
         content
-        expect(remote_file.errors).not_to be_empty
+        expect(remote_file.errors).to include(a_string_including(message_fragment))
       end
     end
 
@@ -222,7 +222,10 @@ RSpec.describe Gitlab::Ci::Config::External::File::Remote, feature_category: :pi
       end
 
       context 'when retryable errors succeed on retry' do
-        [SocketError, Timeout::Error, Gitlab::HTTP::Error].each do |error_class|
+        [
+          SocketError, EOFError, Errno::EADDRNOTAVAIL, Errno::ECONNRESET, Errno::EHOSTUNREACH, Errno::ENETUNREACH,
+          Timeout::Error, Gitlab::HTTP::Error
+        ].each do |error_class|
           context "when #{error_class.name} occurs then succeeds" do
             before do
               call_count = 0
@@ -264,7 +267,16 @@ RSpec.describe Gitlab::Ci::Config::External::File::Remote, feature_category: :pi
       end
 
       context 'when retryable errors fail after all retries' do
-        [SocketError, Gitlab::HTTP::Error].each do |error_class|
+        socket_error_message = 'because of a socket error!'
+        {
+          SocketError => socket_error_message,
+          EOFError => socket_error_message,
+          Errno::EADDRNOTAVAIL => socket_error_message,
+          Errno::ECONNRESET => socket_error_message,
+          Errno::EHOSTUNREACH => socket_error_message,
+          Errno::ENETUNREACH => socket_error_message,
+          Gitlab::HTTP::Error => 'because of HTTP error!'
+        }.each do |error_class, message_fragment|
           context "when #{error_class.name} occurs on all attempts" do
             before do
               allow_next_instance_of(HTTParty::Request) do |instance|
@@ -272,7 +284,7 @@ RSpec.describe Gitlab::Ci::Config::External::File::Remote, feature_category: :pi
               end
             end
 
-            it_behaves_like 'fails after retrying with exponential backoff'
+            it_behaves_like 'fails after retrying with exponential backoff', message_fragment
           end
         end
 
@@ -287,8 +299,7 @@ RSpec.describe Gitlab::Ci::Config::External::File::Remote, feature_category: :pi
           it 'raises HTTPTimeoutError' do
             expect { content }.to raise_error(
               Gitlab::Ci::Config::External::Context::HTTPTimeoutError,
-              "Remote file `https://gitlab.com/gitlab-org/gitlab-foss/blob/1234/.[MASKED]xxx.yml` " \
-                "could not be fetched after 3 attempts because of a timeout error!"
+              'Remote file could not be fetched because of a timeout error!'
             )
           end
 
@@ -304,7 +315,7 @@ RSpec.describe Gitlab::Ci::Config::External::File::Remote, feature_category: :pi
             stub_full_request(location).to_return(status: 503, body: 'Service Unavailable')
           end
 
-          it_behaves_like 'fails after retrying with exponential backoff'
+          it_behaves_like 'fails after retrying with exponential backoff', 'because of HTTP code `503` error!'
         end
       end
 
@@ -348,32 +359,33 @@ RSpec.describe Gitlab::Ci::Config::External::File::Remote, feature_category: :pi
     context 'when the parallel request queue is full' do
       let(:location1) { 'https://gitlab.com/gitlab-org/gitlab-foss/blob/1234/.secret_file1.yml' }
       let(:location2) { 'https://gitlab.com/gitlab-org/gitlab-foss/blob/1234/.secret_file2.yml' }
+      let(:release_queued_request) { Concurrent::Event.new }
+      let(:queued_response) do
+        # Blocks until released, so the request is guaranteed to still be in progress
+        promise = Concurrent::Promise.new { release_queued_request.wait }
+
+        Gitlab::HTTP_V2::LazyResponse.new(promise, location1, {}, nil)
+      end
 
       before do
         # Makes the parallel queue full easily
         stub_const("Gitlab::Ci::Config::External::Context::MAX_PARALLEL_REMOTE_REQUESTS", 1)
 
-        # Adding a failing promise to the queue
-        promise = Concurrent::Promise.new do
-          sleep 1.1
-          raise Timeout::Error
-        end
-
-        context.execute_remote_parallel_request(
-          Gitlab::HTTP_V2::LazyResponse.new(promise, location1, {}, nil)
-        )
+        context.execute_remote_parallel_request(queued_response)
 
         stub_full_request(location2).to_return(body: remote_file_content)
       end
 
-      it 'waits for the queue' do
+      after do
+        release_queued_request.set
+      end
+
+      it 'waits for the queued request' do
         file2 = described_class.new({ remote: location2 }, context)
 
-        start_at = Time.current
-        file2.preload_content
-        end_at = Time.current
+        expect(queued_response).to receive(:wait).once
 
-        expect(end_at - start_at).to be > 1
+        file2.preload_content
       end
     end
   end
@@ -400,7 +412,7 @@ RSpec.describe Gitlab::Ci::Config::External::File::Remote, feature_category: :pi
       it 'raises HTTPTimeoutError' do
         expect { subject }.to raise_error(
           Gitlab::Ci::Config::External::Context::HTTPTimeoutError,
-          'Remote file `https://gitlab.com/gitlab-org/gitlab-foss/blob/1234/.[MASKED]xxx.yml` could not be fetched after 3 attempts because of a timeout error!'
+          'Remote file could not be fetched because of a timeout error!'
         )
       end
     end
@@ -467,8 +479,8 @@ RSpec.describe Gitlab::Ci::Config::External::File::Remote, feature_category: :pi
 
     subject { remote_file.send(:expand_context_attrs) }
 
-    it 'includes parent_file' do
-      is_expected.to eq({ parent_file: remote_file })
+    it 'includes parent_file and pipeline_policy_context' do
+      is_expected.to eq({ parent_file: remote_file, pipeline_policy_context: nil })
     end
   end
 
@@ -479,7 +491,7 @@ RSpec.describe Gitlab::Ci::Config::External::File::Remote, feature_category: :pi
 
     subject(:metadata) { remote_file.metadata }
 
-    it do
+    it 'returns the remote file metadata with the masked variable hidden in location and raw' do
       is_expected.to eq(
         context_project: project.full_path,
         context_sha: project.commit.sha,
@@ -567,6 +579,29 @@ RSpec.describe Gitlab::Ci::Config::External::File::Remote, feature_category: :pi
         )
       end
     end
+
+    context 'when it declares spec:include with a local location' do
+      let(:remote_file_content) do
+        <<~YAML
+          spec:
+            include:
+              - local: shared-inputs.yml
+          ---
+          rspec:
+            script: rspec --suite $[[ inputs.name ]]
+        YAML
+      end
+
+      subject(:errors) do
+        remote_file.preload_content
+        remote_file.load_and_validate_expanded_hash!
+        remote_file.errors
+      end
+
+      it 'reports that there is no repository to resolve the location against' do
+        expect(errors.first).to include('Local file `shared-inputs.yml` does not have project!')
+      end
+    end
   end
 
   describe '#content with HTTP timeout' do
@@ -582,12 +617,23 @@ RSpec.describe Gitlab::Ci::Config::External::File::Remote, feature_category: :pi
     end
 
     context 'when HTTP request times out' do
-      it 'raises HTTPTimeoutError' do
+      it 'raises HTTPTimeoutError with a message that carries no per-event detail' do
         expect { content }.to raise_error(
           Gitlab::Ci::Config::External::Context::HTTPTimeoutError,
-          "Remote file `https://gitlab.com/gitlab-org/gitlab-foss/blob/1234/.[MASKED]xxx.yml` " \
-            "could not be fetched after 3 attempts because of a timeout error!"
+          'Remote file could not be fetched because of a timeout error!'
         )
+      end
+
+      it 'carries the location as data rather than in the message' do
+        expect { content }.to raise_error(Gitlab::Ci::Config::External::Context::HTTPTimeoutError) do |error|
+          masked_location = 'https://gitlab.com/gitlab-org/gitlab-foss/blob/1234/.[MASKED]xxx.yml'
+
+          expect(error.location).to eq(masked_location)
+          expect(error.sentry_extra_data).to eq({ remote_location: masked_location })
+          expect(error.user_message).to eq(
+            "Remote file `#{masked_location}` could not be fetched after 3 attempts because of a timeout error!"
+          )
+        end
       end
 
       it 'logs the timeout' do
@@ -643,6 +689,54 @@ RSpec.describe Gitlab::Ci::Config::External::File::Remote, feature_category: :pi
     end
   end
 
+  describe 'when the response is larger than the maximum YAML size' do
+    let!(:request_stub) { stub_full_request(location).to_return(body: remote_file_content) }
+
+    let(:error_message) do
+      '`https://gitlab.com/gitlab-org/gitlab-foss/blob/1234/.[MASKED]xxx.yml`: The provided YAML is too big'
+    end
+
+    subject(:process) { Gitlab::Ci::Config::External::Mapper::Verifier.new(context).process([remote_file]) }
+
+    before do
+      stub_application_setting(max_yaml_size_bytes: remote_file_content.bytesize - 1)
+      allow(remote_file).to receive(:sleep)
+    end
+
+    it 'stops reading the response and returns an error without retrying' do
+      process
+
+      expect(remote_file.content).to be_nil
+      expect(remote_file.error_message).to eq(error_message)
+      expect(remote_file).not_to have_received(:sleep)
+      expect(request_stub).to have_been_requested.once
+    end
+
+    context 'with cache', :use_clean_rails_memory_store_caching do
+      let(:params) { { remote: location, cache: true } }
+
+      it 'does not cache the response body' do
+        process
+
+        expect(Rails.cache.exist?("ci-remote-include::#{location}")).to be(false)
+        expect(remote_file.error_message).to eq(error_message)
+      end
+    end
+  end
+
+  describe 'when the response is exactly the maximum YAML size' do
+    before do
+      stub_full_request(location).to_return(body: remote_file_content)
+      stub_application_setting(max_yaml_size_bytes: remote_file_content.bytesize)
+    end
+
+    it 'reads the full response' do
+      remote_file.preload_content
+
+      expect(remote_file.content).to eq(remote_file_content)
+    end
+  end
+
   describe 'caching' do
     let(:params) { { remote: location, cache: cache_value } }
 
@@ -655,7 +749,7 @@ RSpec.describe Gitlab::Ci::Config::External::File::Remote, feature_category: :pi
 
       it 'caches content with default TTL and returns cached content on subsequent calls' do
         expect(Rails.cache).to receive(:fetch)
-          .with("ci-remote-include::#{location}", expires_in: 1.hour)
+          .with("ci-remote-include::#{location}", expires_in: 1.hour, skip_nil: true)
           .twice
           .and_call_original
 
@@ -672,12 +766,51 @@ RSpec.describe Gitlab::Ci::Config::External::File::Remote, feature_category: :pi
       end
     end
 
+    context 'when the fetch fails', :use_clean_rails_memory_store_caching do
+      let(:cache_value) { true }
+
+      before do
+        stub_full_request(location).to_return(status: 404)
+      end
+
+      it 'does not cache the failed fetch', :aggregate_failures do
+        remote_file.preload_content
+
+        expect(remote_file.content).to be_nil
+        expect(Rails.cache.exist?("ci-remote-include::#{location}")).to be(false)
+      end
+
+      it 'fetches the file again on the next pipeline' do
+        remote_file.preload_content
+        remote_file.content
+
+        stub_full_request(location).to_return(body: remote_file_content)
+        next_file = described_class.new(params, Gitlab::Ci::Config::External::Context.new(**context_params))
+        next_file.preload_content
+
+        expect(next_file.content).to eq(remote_file_content)
+      end
+    end
+
     context 'with cache duration string' do
       let(:cache_value) { '30 minutes' }
 
       it 'caches the content with parsed TTL' do
         expect(Rails.cache).to receive(:fetch)
-          .with("ci-remote-include::#{location}", expires_in: 30.minutes)
+          .with("ci-remote-include::#{location}", expires_in: 30.minutes, skip_nil: true)
+          .and_call_original
+
+        remote_file.preload_content
+        expect(remote_file.content).to eq(remote_file_content)
+      end
+    end
+
+    context 'with cache duration longer than the maximum' do
+      let(:cache_value) { '1 week' }
+
+      it 'caches the content for the maximum TTL' do
+        expect(Rails.cache).to receive(:fetch)
+          .with("ci-remote-include::#{location}", expires_in: 1.day, skip_nil: true)
           .and_call_original
 
         remote_file.preload_content

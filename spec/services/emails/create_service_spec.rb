@@ -26,6 +26,26 @@ RSpec.describe Emails::CreateService, feature_category: :user_management do
       expect(user.emails).to include(Email.find_by(opts))
     end
 
+    context 'when an instance admin asks to skip confirmation' do
+      let_it_be(:instance_admin) { create(:admin) }
+
+      let(:opts) { { email: 'new@email.com', user: user, skip_confirmation: true } }
+
+      subject(:service) { described_class.new(instance_admin, opts) }
+
+      context 'when in admin mode', :enable_admin_mode do
+        it 'confirms the email' do
+          expect(service.execute).to be_confirmed
+        end
+      end
+
+      context 'when not in admin mode' do
+        it 'does not confirm the email' do
+          expect(service.execute).not_to be_confirmed
+        end
+      end
+    end
+
     it 'sends a notification to the user' do
       expect_next_instance_of(NotificationService) do |notification_service|
         expect(notification_service).to receive(:new_email_address_added)

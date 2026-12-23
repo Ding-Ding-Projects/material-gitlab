@@ -19,12 +19,12 @@ RSpec.describe 'groups/_more_actions_dropdown', feature_category: :groups_and_pr
     end
 
     it 'renders the group ID in a screen reader only element' do
-      expect(rendered).to have_selector('span.gl-sr-only[itemprop="identifier"]', text: "Group ID: #{group.id}")
-      expect(rendered).to have_selector('[data-testid="group-id-content"]')
+      expect(rendered).to have_css('span.gl-sr-only[itemprop="identifier"]', text: "Group ID: #{group.id}")
+      expect(rendered).to have_css('[data-testid="group-id-content"]')
     end
 
     it 'renders action dropdown' do
-      expect(rendered).to have_selector('#js-group-more-actions-dropdown')
+      expect(rendered).to have_css('#js-group-more-actions-dropdown')
     end
   end
 
@@ -36,7 +36,7 @@ RSpec.describe 'groups/_more_actions_dropdown', feature_category: :groups_and_pr
     end
 
     it 'does not render action dropdown' do
-      expect(rendered).not_to have_selector('#js-group-more-actions-dropdown')
+      expect(rendered).to have_no_css('#js-group-more-actions-dropdown')
     end
   end
 end

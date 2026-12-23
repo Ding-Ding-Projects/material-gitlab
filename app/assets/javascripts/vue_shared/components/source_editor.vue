@@ -22,10 +22,6 @@ function initSourceEditor({ el, ...args }) {
 
 export default {
   name: 'SourceEditor',
-  directives: {
-    DynamicHeight,
-  },
-  inheritAttrs: false,
   props: {
     value: {
       type: String,
@@ -100,7 +96,7 @@ export default {
       this.editor.use(this.extensions);
     }
   },
-  beforeDestroy() {
+  beforeUnmount() {
     this.editor.dispose();
   },
   methods: {

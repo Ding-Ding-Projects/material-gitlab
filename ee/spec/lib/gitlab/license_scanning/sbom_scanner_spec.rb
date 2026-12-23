@@ -111,7 +111,6 @@ RSpec.describe ::Gitlab::LicenseScanning::SbomScanner, feature_category: :softwa
         context "when the sbom report contains a component with licenses" do
           let(:purl) { ::Sbom::PackageUrl.parse('pkg:maven/com.example/util/library@2.0.0') }
           let(:report_license) { 'Example, Inc. Commercial License' }
-          let(:database_license) { 'BSD' }
           let(:component_name) { 'com.example/util/library' }
           let(:component_version) { purl.version }
 
@@ -193,6 +192,54 @@ RSpec.describe ::Gitlab::LicenseScanning::SbomScanner, feature_category: :softwa
             )
           end
         end
+
+        context "when the package metadata licenses resolve to an expression" do
+          let_it_be(:expression) { 'MIT OR Apache-2.0' }
+          let_it_be(:expression_license) do
+            create(:pm_license, :with_expression, spdx_expression: expression)
+          end
+
+          before_all do
+            create(:pm_package, name: "byebug", purl_type: "gem",
+              licenses: [[expression_license.id], "00000001", "99999999", []])
+          end
+
+          it 'reports the raw expression as an id-less license and removes the dependency from unknown',
+            :aggregate_failures do
+            license = report.licenses.find { |l| l.name == expression }
+
+            expect(license).to have_attributes(id: nil, name: expression, url: nil)
+            expect(license.dependencies).to include(
+              have_attributes(name: 'byebug', version: '10.0.0'))
+
+            unknown_license = report.licenses.find { |l| l.name == 'unknown' }
+            expect(unknown_license.dependencies).not_to include(
+              have_attributes(name: 'byebug', version: '10.0.0'))
+          end
+        end
+
+        context "when the package metadata license set holds both an identifier and an expression" do
+          let_it_be(:identifier_license) { create(:pm_license, spdx_identifier: 'MIT') }
+
+          let_it_be(:expression_license) do
+            create(:pm_license, :with_expression, spdx_expression: 'MIT OR Apache-2.0')
+          end
+
+          before_all do
+            create(:pm_package, name: "rspec-core", purl_type: "gem",
+              licenses: [[identifier_license.id, expression_license.id], "00000001", "99999999", []])
+          end
+
+          it 'reports the expression-named license and no bare identifier license', :aggregate_failures do
+            license = report.licenses.find { |l| l.name == 'MIT OR Apache-2.0' }
+
+            expect(license).not_to be_nil
+            expect(license.dependencies).to include(
+              have_attributes(name: "rspec-core", version: "3.7.1"))
+
+            expect(report.licenses.map(&:name)).not_to include('MIT', 'MIT License')
+          end
+        end
       end
 
       context "when the pipeline does not contain an sbom report" do
@@ -210,6 +257,44 @@ RSpec.describe ::Gitlab::LicenseScanning::SbomScanner, feature_category: :softwa
       expect(Gitlab::LicenseScanning::PipelineComponents).to receive(:new).once.and_call_original
 
       2.times { scanner.report }
+    end
+  end
+
+  context "when the sbom report is only in a child pipeline" do
+    let_it_be(:pipeline) { create(:ee_ci_pipeline, :success, project: project) }
+    let_it_be(:child_pipeline) { create(:ee_ci_pipeline, :success, child_of: pipeline, project: project) }
+    let(:license_names) { scanner.report.licenses.map(&:name) }
+
+    before_all do
+      create(:ee_ci_build, :success, :cyclonedx_with_license, pipeline: child_pipeline, project: project)
+    end
+
+    context "when including descendant pipelines" do
+      subject(:scanner) { described_class.new(project, pipeline, self_and_project_descendants: true) }
+
+      it "uses the child pipeline sbom", :aggregate_failures do
+        expect(scanner.has_data?).to be(true)
+        expect(scanner.results_available?).to be(true)
+        expect(license_names).to include("Example, Inc. Commercial License")
+      end
+
+      context "when the pipeline is not complete" do
+        before do
+          allow(pipeline).to receive(:complete_or_manual?).and_return(false)
+        end
+
+        it "does not report results as available" do
+          expect(scanner.results_available?).to be(false)
+        end
+      end
+    end
+
+    context "when not including descendant pipelines" do
+      it "only uses the pipeline's own sbom", :aggregate_failures do
+        expect(scanner.has_data?).to be(false)
+        expect(scanner.results_available?).to be(false)
+        expect(license_names).to be_empty
+      end
     end
   end
 

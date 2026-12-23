@@ -10,159 +10,11 @@ $command-palette-spacing: px-to-rem(14px);
  * CSS Custom properties
  */
 :root {
-  --body-background-color: var(--gl-background-color-strong);
-
-  --super-sidebar-theme-color: var(--gl-color-neutral-500);
-  --super-sidebar-theme-accent-color: var(--gl-color-blue-500);
-  --super-sidebar-theme-accent-badge-color: var(--super-sidebar-theme-accent-color);
-
-  --super-sidebar-accent-foreground-color: hsl(from var(--super-sidebar-theme-accent-color) h calc(s - 20) 20);
-  --super-sidebar-accent-background-color: hsla(from var(--super-sidebar-theme-accent-color) h s l / 16%);
-
-  --super-sidebar-hr-border-color: var(--gl-color-alpha-dark-8);
-  --super-sidebar-hr-mix-blend-mode: multiply;
+  --super-sidebar-hr-border-color: var(--gl-color-neutral-100);
 }
 
 :root.gl-dark {
-  --body-background-color: var(--gl-background-color-subtle);
-
-  --super-sidebar-theme-color: var(--gl-color-neutral-500);
-  --super-sidebar-theme-accent-color: var(--gl-color-blue-500);
-  --super-sidebar-theme-accent-badge-color: hsl(from var(--super-sidebar-theme-accent-color) h calc(s - 10) calc(l + 20));
-
-  --super-sidebar-accent-foreground-color: hsl(from var(--super-sidebar-theme-accent-color) h s 88);
-  --super-sidebar-accent-background-color: hsla(from var(--super-sidebar-theme-accent-color) h s l / 32%);
-
-  --super-sidebar-hr-border-color: var(--gl-color-alpha-light-16);
-  --super-sidebar-hr-mix-blend-mode: color-dodge;
-}
-
-/**
- * Themes
- */
-@mixin super-sidebar-theme(
-  $theme-color,
-  $theme-accent-color,
-  $background,
-  $accent-foreground-color,
-  $accent-background-color,
-  $accent-notification-dot: $accent-foreground-color,
-) {
-  --super-sidebar-theme-color: #{$theme-color};
-  --super-sidebar-theme-accent-color: #{$theme-accent-color};
-  --body-background-color: #{$background};
-  --super-sidebar-accent-foreground-color: #{$accent-foreground-color};
-  --super-sidebar-accent-background-color: #{$accent-background-color};
-}
-
-.ui-indigo {
-  @include super-sidebar-theme(
-    $theme-color: var(--gl-color-purple-500),
-    $theme-accent-color: var(--gl-color-purple-500),
-    $background: var(--gl-color-purple-50),
-    $accent-foreground-color: var(--gl-color-purple-800),
-    $accent-background-color: var(--gl-color-purple-100),
-    $accent-notification-dot: var(--gl-color-purple-500),
-  );
-
-  &.gl-dark {
-    @include super-sidebar-theme(
-      $theme-color: var(--gl-color-purple-500),
-      $theme-accent-color: var(--gl-color-purple-500),
-      $background: var(--gl-background-color-subtle),
-      $accent-foreground-color: var(--gl-color-purple-200),
-      $accent-background-color: var(--gl-background-color-subtle),
-      $accent-notification-dot: var(--gl-color-purple-200),
-    );
-  }
-}
-
-.ui-blue {
-  @include super-sidebar-theme(
-    $theme-color: var(--gl-color-blue-500),
-    $theme-accent-color: var(--gl-color-blue-500),
-    $background: var(--gl-color-blue-50),
-    $accent-foreground-color: var(--gl-color-blue-900),
-    $accent-background-color: var(--gl-color-blue-100),
-    $accent-notification-dot: var(--gl-color-blue-500),
-  );
-
-  &.gl-dark {
-    @include super-sidebar-theme(
-      $theme-color: var(--gl-color-blue-500),
-      $theme-accent-color: var(--gl-color-blue-500),
-      $background: var(--gl-background-color-subtle),
-      $accent-foreground-color: var(--gl-color-blue-100),
-      $accent-background-color: var(--gl-background-color-subtle),
-      $accent-notification-dot: var(--gl-color-blue-200),
-    );
-  }
-}
-
-.ui-green {
-  @include super-sidebar-theme(
-    $theme-color: var(--gl-color-green-500),
-    $theme-accent-color: var(--gl-color-green-500),
-    $background: var(--gl-color-green-50),
-    $accent-foreground-color: var(--gl-color-green-900),
-    $accent-background-color: var(--gl-color-green-100),
-    $accent-notification-dot: var(--gl-color-green-500),
-  );
-
-  &.gl-dark {
-    @include super-sidebar-theme(
-      $theme-color: var(--gl-color-green-400),
-      $theme-accent-color: var(--gl-color-green-400),
-      $background: var(--gl-background-color-subtle),
-      $accent-foreground-color: var(--gl-color-green-200),
-      $accent-background-color: var(--gl-background-color-subtle),
-      $accent-notification-dot: var(--gl-color-green-200),
-    );
-  }
-}
-
-.ui-red {
-  @include super-sidebar-theme(
-    $theme-color: var(--gl-color-red-500),
-    $theme-accent-color: var(--gl-color-red-500),
-    $background: var(--gl-color-red-50),
-    $accent-foreground-color: var(--gl-color-red-800),
-    $accent-background-color: var(--gl-color-red-100),
-    $accent-notification-dot: var(--gl-color-red-600),
-  );
-
-  &.gl-dark {
-    @include super-sidebar-theme(
-      $theme-color: var(--gl-color-red-500),
-      $theme-accent-color: var(--gl-color-red-500),
-      $background: var(--gl-background-color-subtle),
-      $accent-foreground-color: var(--gl-color-red-200),
-      $accent-background-color: var(--gl-background-color-subtle),
-      $accent-notification-dot: var(--gl-color-red-200),
-    );
-  }
-}
-
-.ui-gray {
-  @include super-sidebar-theme(
-    $theme-color: var(--gl-color-neutral-500),
-    $theme-accent-color: var(--gl-color-neutral-500),
-    $background: var(--gl-background-color-strong),
-    $accent-foreground-color: var(--gl-color-neutral-800),
-    $accent-background-color: var(--gl-color-neutral-100),
-    $accent-notification-dot: var(--gl-color-neutral-500),
-  );
-
-  &.gl-dark {
-    @include super-sidebar-theme(
-      $theme-color: var(--gl-color-neutral-500),
-      $theme-accent-color: var(--gl-color-neutral-500),
-      $background: var(--gl-background-color-subtle),
-      $accent-foreground-color: var(--gl-color-neutral-100),
-      $accent-background-color: var(--gl-background-color-subtle),
-      $accent-notification-dot: var(--gl-color-neutral-200),
-    );
-  }
+  --super-sidebar-hr-border-color: var(--gl-color-neutral-900);
 }
 
 /**
@@ -209,10 +61,19 @@ $command-palette-spacing: px-to-rem(14px);
   }
 }
 
+@keyframes super-sidebar-expand-nowrap {
+  from,
+  to {
+    white-space: nowrap;
+  }
+}
+
 /**
  * Super sidebar
  */
 .super-sidebar {
+  // Shared with the loading placeholder. 1.75rem is GitLab UI's nav item min-width, which has no token.
+  --super-sidebar-icon-only-width: calc(1.75rem + 2 * var(--gl-spacing-scale-3));
   display: flex;
   flex-direction: column;
   position: relative;
@@ -221,7 +82,7 @@ $command-palette-spacing: px-to-rem(14px);
   left: 0;
   @apply gl-h-full;
   @apply xl:-gl-ml-3;
-  background-color: var(--body-background-color);
+  @apply gl-bg-application-chrome;
   @apply xl:gl-bg-transparent;
   transform: translate3d(0, 0, 0);
   z-index: $super-sidebar-z-index;
@@ -233,13 +94,37 @@ $command-palette-spacing: px-to-rem(14px);
     @include media-breakpoint-up(xl) {
       width: $super-sidebar-width;
     }
+
+    @supports (width: calc-size(auto, size)) {
+      &.super-sidebar-toggled-manually {
+        // Duration matches the sidebar width transition in layout.scss.
+        animation: super-sidebar-expand-nowrap 0.25s;
+      }
+    }
   }
 
   &:is(.super-sidebar-is-icon-only) {
+    width: var(--super-sidebar-icon-only-width);
+
     // Stack section buttons above SVG polygon for clickable space
     // Only target top-level nav items, not those inside flyout menus
     > * .super-sidebar-nav-item:not(.nav-flyout-menu .super-sidebar-nav-item) {
       z-index: $super-sidebar-nav-item-z-index;
+    }
+  }
+
+  // Ensure selected styles on parent GlNavItem when flyout menu is open
+  .gl-nav-item {
+    &.with-mouse-over-flyout {
+      color: var(--gl-nav-item-foreground-color-hover);
+      background-color: var(--gl-nav-item-background-color-hover);
+    }
+
+    &.selected {
+      &.with-mouse-over-flyout {
+        color: var(--gl-nav-item-selected-foreground-color-hover);
+        background-color: var(--gl-nav-item-selected-background-color-hover);
+      }
     }
   }
 
@@ -260,7 +145,6 @@ $command-palette-spacing: px-to-rem(14px);
 
   &.super-sidebar-loading {
     position: static;
-    width: 0;
     transform: translate3d(-100%, 0, 0);
     transition: none;
 
@@ -271,14 +155,11 @@ $command-palette-spacing: px-to-rem(14px);
       transform: translate3d(0, 0, 0);
     }
 
-    &:not(.super-sidebar-is-icon-only) {
-      @include media-breakpoint-up(xl) {
-        width: $super-sidebar-width;
-      }
-    }
-
     &.super-sidebar-is-icon-only {
-      width: $gl-button-medium-size;
+      @include media-breakpoint-up(xl) {
+        // The server's collapsed class zeroes the margin the mounted rail has
+        margin-left: calc(-1 * var(--gl-spacing-scale-3));
+      }
     }
   }
 
@@ -288,7 +169,6 @@ $command-palette-spacing: px-to-rem(14px);
 
   hr {
     border-color: var(--super-sidebar-hr-border-color);
-    mix-blend-mode: var(--super-sidebar-hr-mix-blend-mode);
   }
 
   #trial-status-sidebar-widget:hover {
@@ -594,29 +474,134 @@ $command-palette-spacing: px-to-rem(14px);
   }
 }
 
+// Spotlight hover (hide_unpinned_sidebar_items feature flag)
+// Registered so the per-frame position writes don't restyle the item's descendants.
+@property --super-sidebar-spotlight-x {
+  syntax: '<length-percentage>';
+  inherits: false;
+  initial-value: 50%;
+}
+
+@property --super-sidebar-spotlight-y {
+  syntax: '<length-percentage>';
+  inherits: false;
+  initial-value: 50%;
+}
+
+@property --super-sidebar-spotlight-glow {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0;
+}
+
+@property --super-sidebar-spotlight-level {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 1;
+}
+
+@property --super-sidebar-spotlight-press {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0;
+}
+
+// The glow follows the cursor, so reduced motion gets the plain hover rather than a static glow.
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .super-sidebar-spotlight {
+    --super-sidebar-spotlight-secondary: var(--gl-nav-item-selected-indicator-color);
+
+    @each $theme, $color in (neutral: purple, indigo: orange, blue: green, green: blue, red: orange, gray: purple) {
+      .ui-#{$theme} & {
+        --super-sidebar-spotlight-secondary: var(--gl-color-#{$color}-500);
+      }
+
+      .gl-dark.ui-#{$theme} & {
+        --super-sidebar-spotlight-secondary: var(--gl-color-#{$color}-300);
+      }
+    }
+
+    .gl-nav-item {
+      // No design tokens exist for these durations.
+      --super-sidebar-spotlight-level-transition: --super-sidebar-spotlight-level 140ms #{$gl-easing-out-cubic};
+      --super-sidebar-spotlight-shape: calc(150px + 50px * var(--super-sidebar-spotlight-press))
+        calc(64px + 20px * var(--super-sidebar-spotlight-press)) at var(--super-sidebar-spotlight-x)
+        var(--super-sidebar-spotlight-y);
+      --super-sidebar-spotlight-surface: transparent;
+      --super-sidebar-spotlight-strength: calc(
+        15% * var(--super-sidebar-spotlight-glow) *
+          (var(--super-sidebar-spotlight-level) + 0.8 * var(--super-sidebar-spotlight-press))
+      );
+      --super-sidebar-spotlight-press-transition: --super-sidebar-spotlight-press 260ms #{$gl-easing-out-cubic};
+      // The last layer clears the hover background under the glow, as deep as the glow is strong.
+      background-image:
+        radial-gradient(
+          var(--super-sidebar-spotlight-shape),
+          color-mix(in srgb, var(--gl-nav-item-selected-indicator-color) var(--super-sidebar-spotlight-strength), transparent),
+          color-mix(
+              in srgb,
+              var(--super-sidebar-spotlight-secondary) calc(0.5 * var(--super-sidebar-spotlight-strength)),
+              transparent
+            )
+            50%,
+          transparent 100%
+        ),
+        radial-gradient(
+          var(--super-sidebar-spotlight-shape),
+          color-mix(
+            in srgb,
+            var(--super-sidebar-spotlight-surface)
+              calc(100% - 70% * min(1, var(--super-sidebar-spotlight-level) + var(--super-sidebar-spotlight-press))),
+            transparent
+          ),
+          var(--super-sidebar-spotlight-surface) 100%
+        );
+      transition:
+        --super-sidebar-spotlight-glow 180ms $gl-easing-out-cubic,
+        var(--super-sidebar-spotlight-level-transition),
+        var(--super-sidebar-spotlight-press-transition);
+
+      .gl-dark & {
+        background-blend-mode: screen, normal;
+      }
+
+      // Keyboard focus keeps the standard focus ring and background, even under the cursor.
+      &:hover:not(:focus-visible) {
+        --super-sidebar-spotlight-glow: 1;
+        --super-sidebar-spotlight-surface: var(--gl-nav-item-background-color-hover);
+        background-color: transparent;
+        transition: var(--super-sidebar-spotlight-level-transition), var(--super-sidebar-spotlight-press-transition);
+
+        &:active {
+          --super-sidebar-spotlight-surface: var(--gl-nav-item-background-color-active);
+        }
+      }
+
+      &.selected:hover:not(:focus-visible) {
+        --super-sidebar-spotlight-surface: var(--gl-nav-item-selected-background-color-hover);
+
+        &:active {
+          --super-sidebar-spotlight-surface: var(--gl-nav-item-selected-background-color-active);
+        }
+      }
+
+      &:active {
+        --super-sidebar-spotlight-press: 1;
+        --super-sidebar-spotlight-press-transition: --super-sidebar-spotlight-press 60ms #{$gl-easing-out-cubic};
+      }
+
+      &.super-sidebar-spotlight-resting {
+        --super-sidebar-spotlight-level: 0.4;
+        --super-sidebar-spotlight-level-transition: --super-sidebar-spotlight-level 600ms ease-in-out;
+      }
+    }
+  }
+}
+
 @include media-breakpoint-down(lg) {
   .page-with-super-sidebar:not(.super-sidebar-has-css-transitions-blocked) .super-sidebar {
     position: fixed;
     @apply gl-rounded-r-[1rem];
-  }
-}
-
-/**
- * Context header
- */
-.super-sidebar-context-header {
-  color: var(--super-sidebar-accent-foreground-color);
-}
-
-/**
- * What's new badge
- */
-.super-sidebar-whats-new-badge {
-  color: var(--gl-color-neutral-0) !important;
-  background-color: var(--super-sidebar-theme-accent-badge-color) !important;
-
-  .gl-dark & {
-    color: var(--gl-color-neutral-900) !important;
   }
 }
 
@@ -678,7 +663,16 @@ $command-palette-spacing: px-to-rem(14px);
  * Feature Library modal
  */
 .feature-library-modal {
+  // GlModal always renders its close button beside a custom header.
+  .modal-header > .btn {
+    @apply gl-hidden;
+  }
+
   &.gl-modal .modal-dialog {
+    width: calc(100% - #{2 * $gl-padding});
+    max-width: px-to-rem(1120px);
+    margin-left: auto;
+    margin-right: auto;
     align-items: flex-start;
     margin-top: 5vh;
     min-height: 0;
@@ -697,50 +691,58 @@ $command-palette-spacing: px-to-rem(14px);
     }
   }
 
+  .gl-search-box-by-type-input.gl-form-input {
+    @apply gl-h-8;
+  }
+
+  .feature-library-pinned-icon {
+    color: var(--gl-nav-item-selected-indicator-color);
+    background-color: color-mix(in srgb, var(--gl-nav-item-selected-indicator-color) 16%, transparent);
+  }
+
   .feature-library-scroll-area {
     // Keeps the modal from collapsing on empty results, while staying small
     // enough not to overflow short viewports.
     min-height: min(20rem, 40vh);
   }
+}
 
-  // Let the scroll area (and its top/bottom scrim gradients) bleed to the
-  // modal body edges by cancelling the body's horizontal padding, then
-  // re-inset the actual content so it stays aligned with the search box.
-  .feature-library-scroll-bleed {
-    margin-left: -$gl-padding;
-    margin-right: -$gl-padding;
+// Registered so hover and focus can fade the tint in.
+@property --feature-library-explore-tint {
+  syntax: '<percentage>';
+  inherits: true;
+  initial-value: 0%;
+}
+
+// A soft plan-coloured fade from the top-right corner, matching the AI Marketplace explainer cards.
+.feature-library-explore-tint {
+  --feature-library-explore-tint: 13%;
+  background-image: radial-gradient(
+    100% 180% at 100% 0%,
+    color-mix(
+      in srgb,
+      var(--feature-library-explore-glow) var(--feature-library-explore-tint),
+      transparent
+    ),
+    transparent 70%
+  );
+}
+
+.feature-library-explore-tint-premium {
+  --feature-library-explore-glow: var(--gl-color-brand-orange-02p);
+}
+
+.feature-library-explore-tint-ultimate {
+  --feature-library-explore-glow: var(--gl-color-brand-purple-01p);
+}
+
+.feature-library-explore-page-button {
+  @media (prefers-reduced-motion: no-preference) {
+    transition: --feature-library-explore-tint 0.2s;
   }
 
-  .feature-library-scroll-inset {
-    padding-left: $gl-padding;
-    padding-right: $gl-padding;
-  }
-
-  &.gl-modal .modal-footer {
-    padding-top: 0;
-    padding-bottom: $gl-spacing-scale-3;
-  }
-
-  .feature-library-gemini-button {
-    &.gl-button.gl-button {
-      background-color: var(--gl-background-color-default);
-      background-image: linear-gradient(
-        90deg,
-        color-mix(in srgb, var(--gl-color-purple-500) 12%, transparent),
-        color-mix(in srgb, var(--gl-color-blue-500) 12%, transparent)
-      );
-      border-color: color-mix(in srgb, var(--gl-color-purple-500) 60%, transparent);
-    }
-
-    &.gl-button.gl-button:hover,
-    &.gl-button.gl-button:focus,
-    &.gl-button.gl-button:active {
-      background-image: linear-gradient(
-        90deg,
-        color-mix(in srgb, var(--gl-color-purple-500) 24%, transparent),
-        color-mix(in srgb, var(--gl-color-blue-500) 24%, transparent)
-      );
-    }
+  .feature-library-explore-page-trigger:is(:hover, :focus-visible) & {
+    --feature-library-explore-tint: 20%;
   }
 }
 
@@ -761,12 +763,6 @@ $command-palette-spacing: px-to-rem(14px);
   @include gl-media-breakpoint-up(sm) {
     padding: var(--performance-bar-height) 1rem 0;
   }
-
-  .vertical-align-normalization {
-    margin-top: -$gl-spacing-scale-3;
-    margin-bottom: -$gl-spacing-scale-3;
-  }
-
 
   .show-focus-layover {
     &:focus-visible,
@@ -863,6 +859,7 @@ $command-palette-spacing: px-to-rem(14px);
  */
 .transition-opacity-on-hover--context {
   .transition-opacity-on-hover--target {
+    @include gl-prefers-reduced-motion-transition;
     @apply gl-transition-opacity;
     @apply gl-duration-fast;
     @apply gl-ease-linear;
@@ -875,6 +872,24 @@ $command-palette-spacing: px-to-rem(14px);
   &:hover {
     .transition-opacity-on-hover--target {
       transition-delay: $super-sidebar-transition-delay;
+    }
+  }
+}
+
+// Touch devices can't hover, so only hide the category chevron where hover exists.
+@media (hover: hover) {
+  .super-sidebar-category-toggle {
+    .gl-nav-item-chevron {
+      @include gl-prefers-reduced-motion-transition;
+      transition: opacity .1s linear;
+      opacity: 0;
+    }
+
+    &:hover,
+    &:focus-visible {
+      .gl-nav-item-chevron {
+        opacity: 1;
+      }
     }
   }
 }
@@ -936,90 +951,15 @@ $command-palette-spacing: px-to-rem(14px);
   }
 }
 
-// Styles for the ScrollScrim component.
-// Should eventually be moved to gitlab-ui.
-// See https://gitlab.com/gitlab-org/gitlab-services/design.gitlab.com/-/issues/2688
-
-$scroll-scrim-height: 2.25rem;
-
-.gl-scroll-scrim {
-  .top-scrim-wrapper,
-  .bottom-scrim-wrapper {
-    height: $scroll-scrim-height;
-    opacity: 0;
-    position: sticky;
-    z-index: 1;
-    display: block;
-    left: 0;
-    right: 0;
-    pointer-events: none;
-    transition: opacity 0.1s;
-  }
-
-  .top-scrim-wrapper {
-    top: 0;
-    margin-bottom: -$scroll-scrim-height;
-
-    .top-scrim {
-      background: linear-gradient(180deg, var(--gl-color-alpha-dark-8) 0%, $transparent-rgba 100%);
-
-      .gl-dark & {
-        background: linear-gradient(180deg, var(--gl-color-alpha-dark-24) 0%, $transparent-rgba 100%);
-      }
-    }
-  }
-
-  .bottom-scrim-wrapper {
-    bottom: 0;
-    margin-top: -$scroll-scrim-height;
-
-    .bottom-scrim {
-      background: linear-gradient(180deg, $transparent-rgba 0%, var(--gl-color-alpha-dark-8));
-
-      .gl-dark & {
-        background: linear-gradient(180deg, $transparent-rgba 0%, var(--gl-color-alpha-dark-24));
-      }
-    }
-  }
-
-  .top-scrim,
-  .bottom-scrim {
-    position: absolute;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    left: 0;
-  }
-
-  &.top-scrim-visible .top-scrim-wrapper,
-  &.bottom-scrim-visible .bottom-scrim-wrapper {
-    opacity: 1;
-  }
-}
-
 // Tweaks to the dropdown styles width to match the
 // dropdown width
 .super-sidebar-org-switcher-dropdown .gl-new-dropdown-panel,
-.super-sidebar-mr-menu-dropdown .gl-new-dropdown-panel,
 .super-sidebar-new-menu-dropdown .gl-new-dropdown-panel,
 .super-sidebar-user-dropdown .gl-new-dropdown-panel,
-.super-sidebar-help-center-dropdown .gl-new-dropdown-panel {
+.super-sidebar-help-center-dropdown .gl-new-dropdown-panel,
+.super-sidebar-settings-dropdown .gl-new-dropdown-panel {
   @apply gl-min-w-28 #{!important};
   @apply gl-w-28 #{!important};
-}
-
-// Tweaks to the styles for the ScrollScrim component above (line 418)
-// are leaking into the collapsible list box dropdowns
-// https://gitlab.com/gitlab-org/gitlab/-/issues/435538
-
-.gl-new-dropdown {
-  .top-scrim-wrapper {
-    margin-bottom: 0;
-  }
-
-  .bottom-scrim-wrapper {
-    margin-top: 0;
-  }
 }
 
 .custom-gradient-progress .gl-progress {
@@ -1060,15 +1000,40 @@ $scroll-scrim-height: 2.25rem;
         opacity: 0;
       }
     }
+
+    // Under Vue 3, GlCollapse hides its content for a frame as it starts
+    // collapsing, which replays the entrance above. Expanding keeps it.
+    .collapsing.v-leave-from :is(.nav-item-link-label, .nav-item-link-badge) {
+      transition: none;
+    }
   }
 }
 
+// Skipped while focused: GlNavItem draws its focus ring as an inset box-shadow
+// at the same specificity as this rule, so setting one here would hide it.
+.gl-nav-item.super-sidebar-feature-library-trigger:not(:focus-visible) {
+  box-shadow: inset 0 0 0 $gl-border-size-1 var(--super-sidebar-hr-border-color);
+}
+
 .feature-library-shimmer {
-  --super-sidebar-shimmer-base-color: hsla(from var(--super-sidebar-theme-accent-color) h s l / 32%);
-  --super-sidebar-shimmer-peak-color: hsla(from var(--super-sidebar-theme-accent-color) h s l / 8%);
-  --super-sidebar-shimmer-border-color: hsla(from var(--super-sidebar-theme-accent-color) h s l / 24%);
+  // Tinted themes override this token, so the sweep follows the sidebar accent.
+  --super-sidebar-shimmer-accent-color: var(--gl-nav-item-selected-indicator-color);
+
+  // The accent sits closer to the light backdrop, where dark mode's alpha reads
+  // as a fill and washes out the label.
+  --super-sidebar-shimmer-base-alpha: 16%;
+  --super-sidebar-shimmer-peak-alpha: 4%;
+
+  --super-sidebar-shimmer-base-color: hsla(from var(--super-sidebar-shimmer-accent-color) h s l / var(--super-sidebar-shimmer-base-alpha));
+  --super-sidebar-shimmer-peak-color: hsla(from var(--super-sidebar-shimmer-accent-color) h s l / var(--super-sidebar-shimmer-peak-alpha));
+  --super-sidebar-shimmer-border-color: hsla(from var(--super-sidebar-shimmer-accent-color) h s l / 24%);
 
   position: relative;
+
+  .gl-dark & {
+    --super-sidebar-shimmer-base-alpha: 32%;
+    --super-sidebar-shimmer-peak-alpha: 8%;
+  }
 
   // Raise the nav item's icon and label above the overlay so the content stays
   // visible while the pseudo-element is drawn on top of the nav item's own

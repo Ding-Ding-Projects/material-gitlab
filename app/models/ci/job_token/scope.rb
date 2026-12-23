@@ -106,7 +106,15 @@ module Ci
       end
 
       def nearest_scope(accessed_project)
-        inbound_accessible_projects(accessed_project).nearest_scope_for_target_project(current_project)
+        allowlist = inbound_accessible_projects(accessed_project)
+
+        if Feature.disabled?(:ci_job_token_skip_group_entries_for_own_project, accessed_project)
+          return allowlist.nearest_scope_for_target_project(current_project)
+        end
+
+        return allowlist.project_links.with_target(current_project).first if self_referential?(accessed_project)
+
+        allowlist.nearest_scope_for_target_project(current_project)
       end
 
       # We don't check the inbound allowlist here. That is because

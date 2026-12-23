@@ -29,6 +29,14 @@ RSpec.describe Ci::JobArtifacts::DestroyAssociationsService, feature_category: :
       }.by(-artifact_ids_to_be_removed.count)
     end
 
+    it 'tells the batch service that the jobs are destroyed' do
+      expect(Ci::JobArtifacts::DestroyBatchService).to receive(:new)
+        .with(anything, pick_up_at: an_instance_of(ActiveSupport::TimeWithZone), jobs_destroyed: true)
+        .and_call_original
+
+      service.destroy_records(artifacts)
+    end
+
     context 'with a locked artifact' do
       let(:artifact_ids_to_be_removed) { [artifact_1.id, locked_artifact.id] }
 

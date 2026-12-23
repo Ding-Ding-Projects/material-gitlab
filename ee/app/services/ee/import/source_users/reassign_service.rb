@@ -51,7 +51,13 @@ module EE
         def valid_assignee_if_should_check_enterprise_users?
           return true unless root_namespace.any_enterprise_users?
 
-          assignee_user.managed_by_group?(root_namespace)
+          assignee_user.managed_by_group?(root_namespace) || valid_non_enterprise_member_assignee?
+        end
+
+        def valid_non_enterprise_member_assignee?
+          return false unless root_namespace.allow_non_enterprise_placeholder_reassignment?
+
+          ::Member.user_in_hierarchy_or_invited_groups?(assignee_user.id, root_namespace)
         end
 
         def enterprise_skip_reassignment_confirmation?
@@ -74,7 +80,12 @@ module EE
         end
 
         def invalid_assignee_due_to_enterprise_users_check_message
-          s_("UserMapping|You can assign only enterprise users in the top-level group you're importing to.")
+          if root_namespace.allow_non_enterprise_placeholder_reassignment?
+            s_("UserMapping|You can assign only enterprise users or existing members of the top-level group " \
+              "you're importing to, its subgroups, or its projects.")
+          else
+            s_("UserMapping|You can assign only enterprise users in the top-level group you're importing to.")
+          end
         end
 
         def invalid_assignee_due_to_sso_enforcement_message

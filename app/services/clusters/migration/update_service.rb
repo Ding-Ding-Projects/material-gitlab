@@ -13,7 +13,7 @@ module Clusters
       end
 
       def execute
-        return error_response(message: _('Unauthorized')) unless current_user.can?(:admin_cluster, cluster)
+        return error_response(message: _('Unauthorized')) unless Ability.allowed?(current_user, :admin_cluster, cluster)
         return error_response(message: s_('ClusterIntegration|No migration found')) unless migration.present?
 
         issue = extract_issue_from_url(issue_url)
@@ -24,7 +24,10 @@ module Clusters
         if migration.save
           ServiceResponse.success(payload: { migration: migration })
         else
-          Gitlab::AppLogger.error("Migration issue update failed: #{migration.errors.full_messages.join(', ')}")
+          Gitlab::AppLogger.error(
+            message: "Migration issue update failed",
+            error_message: migration.errors.full_messages.join(', ')
+          )
           error_response(message: _('Something went wrong'))
         end
       end

@@ -20,14 +20,11 @@ RSpec.describe 'Mailer previews', :with_trial_types, feature_category: :shared d
   let_it_be(:key) { create(:key, user: user) }
   let_it_be(:gpg_key) { create(:gpg_key, user: user) }
   let_it_be(:bulk_import) { create(:bulk_import, :finished, :with_configuration) }
-  let_it_be(:offline_bulk_import) { create(:bulk_import, :finished, :with_offline_configuration) }
   let_it_be(:offline_export) { create(:offline_export, :finished, :with_configuration) }
   let_it_be(:wiki_page_meta) { create(:wiki_page_meta, :for_wiki_page, container: project) }
   let_it_be(:source_user) do
     create(:import_source_user, :awaiting_approval, :with_reassigned_by_user, namespace: group, reassign_to_user: user)
   end
-
-  let(:expected_kind) { [Mail::Message, ActionMailer::MessageDelivery] }
 
   let(:pending_failures) do
     {
@@ -59,7 +56,7 @@ RSpec.describe 'Mailer previews', :with_trial_types, feature_category: :shared d
   end
 
   with_them do
-    it do
+    it 'returns a mail message' do
       issue_link = pending_failures["#{preview.name}##{email}"]
       pending "See #{issue_link}" if issue_link
 

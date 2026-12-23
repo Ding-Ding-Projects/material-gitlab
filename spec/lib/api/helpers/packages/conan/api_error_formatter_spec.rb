@@ -9,6 +9,7 @@ RSpec.describe ::API::Helpers::Packages::Conan::ApiErrorFormatter, feature_categ
   let(:klass) do
     Class.new do
       include ::API::Helpers
+      include ::API::Helpers::PackagesHelpers
       include ::API::Helpers::Packages::Conan::ApiErrorFormatter
     end
   end
@@ -64,6 +65,27 @@ RSpec.describe ::API::Helpers::Packages::Conan::ApiErrorFormatter, feature_categ
         expect(object).to receive(:error!).with(hash, anything, {})
 
         expect { object.render_structured_api_error!(hash, 403) }.to raise_error(Grape::Exceptions::Base)
+      end
+    end
+  end
+
+  describe '#api_error_body' do
+    subject(:body) { object.send(:api_error_body, 400, '400 Bad request - File is too large') }
+
+    it 'adds the errors key with the status prefix stripped from the message' do
+      expect(body).to eq(
+        'message' => '400 Bad request - File is too large',
+        'errors' => [{ 'status' => 400, 'message' => 'Bad request - File is too large' }]
+      )
+    end
+
+    context 'when the feature flag is disabled' do
+      before do
+        stub_feature_flags(conan_structured_error_responses: false)
+      end
+
+      it 'returns only the message' do
+        expect(body).to eq('message' => '400 Bad request - File is too large')
       end
     end
   end

@@ -23,7 +23,7 @@ RSpec.describe SecretsManagement::AuditLog, :gitlab_secrets_manager, feature_cat
       "request" => {
         "operation" => "read",
         "path" => "secrets/kv/data/explicit/my_test_secret",
-        "namespace" => { "id" => "M0zDLE", "path" => "user_#{user.id}/project_#{project.id}/" },
+        "namespace" => { "id" => "M0zDLE", "path" => "org_1/group_#{project.root_ancestor.id}/project_#{project.id}/" },
         "remote_address" => "172.16.123.1"
       },
       "response" => {
@@ -49,7 +49,7 @@ RSpec.describe SecretsManagement::AuditLog, :gitlab_secrets_manager, feature_cat
       "request" => {
         "operation" => "read",
         "path" => "secrets/kv/data/explicit/my_test_secret",
-        "namespace" => { "id" => "M0zDLE", "path" => "user_#{user.id}/project_#{project.id}/" },
+        "namespace" => { "id" => "M0zDLE", "path" => "org_1/group_#{project.root_ancestor.id}/project_#{project.id}/" },
         "remote_address" => "172.16.123.1"
       },
       "response" => {
@@ -190,7 +190,7 @@ RSpec.describe SecretsManagement::AuditLog, :gitlab_secrets_manager, feature_cat
       "request" => {
         "operation" => "read",
         "path" => "secrets/kv/data/explicit/DATABASE_PASSWORDDS",
-        "namespace" => { "id" => "GQbQLT", "path" => "group_#{group.id}/group_#{group.id}/" },
+        "namespace" => { "id" => "GQbQLT", "path" => "org_1/group_#{group.id}/group_#{group.id}/" },
         "remote_address" => "172.16.123.1"
       },
       "response" => {
@@ -218,7 +218,7 @@ RSpec.describe SecretsManagement::AuditLog, :gitlab_secrets_manager, feature_cat
       "request" => {
         "operation" => "read",
         "path" => "secrets/kv/data/explicit/DATABASE_PASSWORDDS",
-        "namespace" => { "id" => "GQbQLT", "path" => "group_#{group.id}/group_#{group.id}/" },
+        "namespace" => { "id" => "GQbQLT", "path" => "org_1/group_#{group.id}/group_#{group.id}/" },
         "remote_address" => "172.16.123.1"
       },
       "response" => {
@@ -245,7 +245,7 @@ RSpec.describe SecretsManagement::AuditLog, :gitlab_secrets_manager, feature_cat
       "request" => {
         "operation" => "create",
         "path" => "secrets/kv/data/explicit/DATABASE_PASSWORD",
-        "namespace" => { "id" => "GQbQLT", "path" => "group_#{group.id}/group_#{group.id}/" },
+        "namespace" => { "id" => "GQbQLT", "path" => "org_1/group_#{group.id}/group_#{group.id}/" },
         "remote_address" => "172.16.123.1"
       },
       "response" => {
@@ -272,7 +272,7 @@ RSpec.describe SecretsManagement::AuditLog, :gitlab_secrets_manager, feature_cat
       "request" => {
         "operation" => "delete",
         "path" => "secrets/kv/metadata/explicit/DATABASE_PASSWORD",
-        "namespace" => { "id" => "GQbQLT", "path" => "group_#{group.id}/group_#{group.id}/" },
+        "namespace" => { "id" => "GQbQLT", "path" => "org_1/group_#{group.id}/group_#{group.id}/" },
         "remote_address" => "172.16.123.1"
       },
       "response" => {
@@ -309,7 +309,7 @@ RSpec.describe SecretsManagement::AuditLog, :gitlab_secrets_manager, feature_cat
           },
           "metadata_cas" => 2
         },
-        "namespace" => { "id" => "GQbQLT", "path" => "group_#{group.id}/group_#{group.id}/" },
+        "namespace" => { "id" => "GQbQLT", "path" => "org_1/group_#{group.id}/group_#{group.id}/" },
         "remote_address" => "172.16.123.1"
       },
       "response" => {
@@ -345,7 +345,7 @@ RSpec.describe SecretsManagement::AuditLog, :gitlab_secrets_manager, feature_cat
           },
           "metadata_cas" => 2
         },
-        "namespace" => { "id" => "GQbQLT", "path" => "group_#{group.id}/group_#{group.id}/" },
+        "namespace" => { "id" => "GQbQLT", "path" => "org_1/group_#{group.id}/group_#{group.id}/" },
         "remote_address" => "172.16.123.1"
       },
       "response" => {
@@ -803,7 +803,7 @@ RSpec.describe SecretsManagement::AuditLog, :gitlab_secrets_manager, feature_cat
             },
             "metadata_cas" => 1
           },
-          "namespace" => { "id" => "GQbQLT", "path" => "group_#{group.id}/group_#{group.id}/" },
+          "namespace" => { "id" => "GQbQLT", "path" => "org_1/group_#{group.id}/group_#{group.id}/" },
           "remote_address" => "172.16.123.1"
         },
         "response" => {

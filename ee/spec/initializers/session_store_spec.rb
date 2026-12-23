@@ -3,10 +3,11 @@
 require 'spec_helper'
 
 RSpec.describe 'Session initializer for GitLab EE' do
-  subject { Gitlab::Application.config }
+  subject(:app_config) { Gitlab::Application.config }
 
   before do
-    allow(subject).to receive_message_chain(:middleware, :insert_after)
+    middleware = instance_double(ActionDispatch::MiddlewareStack, insert_after: nil, insert_before: nil)
+    allow(app_config).to receive(:middleware).and_return(middleware)
   end
 
   let(:load_session_store) do
@@ -16,7 +17,7 @@ RSpec.describe 'Session initializer for GitLab EE' do
   describe 'config#session_store' do
     shared_examples 'normal session cookie' do
       it 'returns the regular cookie without a suffix' do
-        expect(subject).to receive(:session_store).with(
+        expect(app_config).to receive(:session_store).with(
           Gitlab::Sessions::CacheStore, a_hash_including(key: '_gitlab_session')
         )
 
@@ -24,7 +25,7 @@ RSpec.describe 'Session initializer for GitLab EE' do
       end
     end
 
-    context 'no database connection' do
+    context 'without database connection' do
       before do
         allow(Gitlab::Geo).to receive(:connected?).and_return(false)
       end
@@ -32,7 +33,7 @@ RSpec.describe 'Session initializer for GitLab EE' do
       it_behaves_like 'normal session cookie'
     end
 
-    context 'Geo is disabled' do
+    context 'when Geo is disabled' do
       before do
         allow(Gitlab::Geo).to receive(:enabled?).and_return(false)
       end
@@ -40,7 +41,7 @@ RSpec.describe 'Session initializer for GitLab EE' do
       it_behaves_like 'normal session cookie'
     end
 
-    context 'current node is a Geo primary' do
+    context 'when current node is a Geo primary' do
       before do
         allow(Gitlab::Geo).to receive(:secondary?).and_return(false)
       end
@@ -48,13 +49,13 @@ RSpec.describe 'Session initializer for GitLab EE' do
       it_behaves_like 'normal session cookie'
     end
 
-    context 'current node is a Geo secondary' do
+    context 'when current node is a Geo secondary' do
       before do
         allow(Gitlab::Geo).to receive(:secondary?).and_return(true)
       end
 
       it 'returns a geo specific cookie' do
-        expect(subject).to receive(:session_store).with(
+        expect(app_config).to receive(:session_store).with(
           ::Gitlab::Sessions::CacheStore,
           a_hash_including(key: /_gitlab_session_geo_[0-9a-f]{64}/)
         )

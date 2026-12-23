@@ -2,8 +2,6 @@
 
 module MergeRequests
   class ResetApprovalsService < ::MergeRequests::BaseService
-    include Gitlab::Utils::StrongMemoize
-
     def execute(ref, newrev, skip_reset_checks: false, oldrev: nil)
       @oldrev = oldrev
 
@@ -41,7 +39,8 @@ module MergeRequests
 
       if delete_approvals?(merge_request)
         delete_approvals(merge_request, patch_id_sha: patch_id_sha, cause: cause)
-      elsif merge_request.target_project.project_setting.selective_code_owner_removals
+      elsif merge_request.target_project.project_setting.selective_code_owner_removals ||
+          selective_code_owner_removals_from_policy?(merge_request)
         delete_code_owner_approvals(merge_request, patch_id_sha: patch_id_sha, cause: cause)
       end
     end
@@ -49,9 +48,7 @@ module MergeRequests
     def delete_code_owner_approvals(merge_request, patch_id_sha: nil, cause: nil)
       return if merge_request.approvals.empty?
 
-      # Eagerly load approvals into memory so that ApprovalWrappedRule#overall_approver_ids
-      # takes the in-memory map(&:user_id).to_set path instead of issuing a
-      # SELECT DISTINCT user_id query per rule.
+      # Batch execution preloads approvals; retain loading for direct calls.
       merge_request.approvals.load
 
       code_owner_rules = approved_code_owner_rules(merge_request)
@@ -88,12 +85,6 @@ module MergeRequests
     end
 
     def perform_code_owner_approval_deletion(merge_request, approver_ids, cause)
-      merge_request.log_approval_deletion_on_merged_or_locked_mr(
-        source: 'MergeRequests::ResetApprovalsService#perform_code_owner_approval_deletion',
-        current_user: current_user,
-        cause: cause
-      )
-
       # Check if merge request is approved BEFORE deleting any approvals
       # We need to clear the approval state cache to get the current state
       reset_approval_cache!(merge_request)
@@ -136,11 +127,6 @@ module MergeRequests
       merge_request.approvals.reset
       merge_request.approved_by_users.reset
       merge_request.clear_memoization(:approval_state)
-      # Re-load approvals after cache reset so that subsequent
-      # all_approval_rules_approved? checks keep using the in-memory path
-      # in ApprovalWrappedRule#overall_approver_ids instead of issuing
-      # per-rule SELECT DISTINCT queries.
-      merge_request.approvals.load
 
       merge_request.delete_approval_mergeability_cache
     end
@@ -155,12 +141,14 @@ module MergeRequests
           :merge_request_diff,
           :approvals,
           :scan_result_policy_violations,
+          :security_policies_through_violations,
           { target_project: :project_setting }
         ]
       ).call
 
       # Only needed for the selective code owner removal path
-      return unless project.project_setting.selective_code_owner_removals
+      return unless project.project_setting.selective_code_owner_removals ||
+        merge_requests.any? { |merge_request| selective_code_owner_removals_from_policy?(merge_request) }
 
       ActiveRecord::Associations::Preloader.new(
         records: merge_requests,
@@ -173,7 +161,7 @@ module MergeRequests
     end
 
     def resolve_previous_diff_head_sha(merge_request)
-      if @oldrev && use_oldrev_for_approval_reset?
+      if @oldrev
         if merge_request.merge_request_diffs.exists?(head_commit_sha: @oldrev) # rubocop:disable CodeReuse/ActiveRecord -- simple existence check on association
           return @oldrev
         end
@@ -187,10 +175,5 @@ module MergeRequests
 
       merge_request.previous_diff&.head_commit_sha
     end
-
-    def use_oldrev_for_approval_reset?
-      Feature.enabled?(:use_oldrev_for_approval_reset, project)
-    end
-    strong_memoize_attr :use_oldrev_for_approval_reset?
   end
 end

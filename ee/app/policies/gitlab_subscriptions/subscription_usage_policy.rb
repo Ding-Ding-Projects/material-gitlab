@@ -3,7 +3,7 @@
 module GitlabSubscriptions
   class SubscriptionUsagePolicy < ::BasePolicy
     condition(:allowed_in_namespace) do
-      can?(:read_subscription_usage, @subject.namespace)
+      can?(:read_subscription_usage, @subject.organization || @subject.namespace)
     end
 
     condition(:can_update_subscription_usage_cap) do

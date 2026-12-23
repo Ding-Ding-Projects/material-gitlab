@@ -30,17 +30,29 @@ describe('parsePolicies', () => {
     });
   });
 
-  it('falls back to fullPath source when rawPolicy.source is null', () => {
-    const result = parsePolicies([rawPolicy], fullPath);
+  describe('when rawPolicy.source is null', () => {
+    let result;
 
-    expect(result[0].source).toEqual({ project: { fullPath } });
+    beforeEach(() => {
+      result = parsePolicies([rawPolicy], fullPath);
+    });
+
+    it('falls back to fullPath source', () => {
+      expect(result[0].source).toEqual({ project: { fullPath } });
+    });
   });
 
-  it('uses rawPolicy.source when present', () => {
-    const policyWithSource = { ...rawPolicy, source: { project: { fullPath: 'other/path' } } };
-    const result = parsePolicies([policyWithSource], fullPath);
+  describe('when rawPolicy.source is present', () => {
+    let result;
 
-    expect(result[0].source).toEqual({ project: { fullPath: 'other/path' } });
+    beforeEach(() => {
+      const policyWithSource = { ...rawPolicy, source: { project: { fullPath: 'other/path' } } };
+      result = parsePolicies([policyWithSource], fullPath);
+    });
+
+    it('uses rawPolicy.source', () => {
+      expect(result[0].source).toEqual({ project: { fullPath: 'other/path' } });
+    });
   });
 
   it('filters out policies that produce no name after parsing', () => {
@@ -50,7 +62,9 @@ describe('parsePolicies', () => {
     expect(result).toHaveLength(0);
   });
 
-  it('returns empty array when given empty input', () => {
-    expect(parsePolicies([], fullPath)).toEqual([]);
+  describe('when given empty input', () => {
+    it('returns empty array', () => {
+      expect(parsePolicies([], fullPath)).toEqual([]);
+    });
   });
 });

@@ -4,10 +4,13 @@ class Projects::NetworkController < Projects::ApplicationController
   include ExtractsPath
   include ApplicationHelper
   include HandlesGitalyErrors
+  include CheckRepositoryReadRateLimit
 
   before_action :require_non_empty_project
-  before_action :assign_ref_vars
   before_action :authorize_read_code!
+  before_action -> { check_repository_read_rate_limit!(project) }, only: [:show]
+  before_action :assign_ref_vars
+  before_action :validate_ref!
   before_action :assign_options
   before_action :assign_commit
 
@@ -48,6 +51,12 @@ class Projects::NetworkController < Projects::ApplicationController
   end
 
   private
+
+  # Percent-encoded characters (e.g. `%7E`) bypass the route's git_reference_regex
+  # constraint, so a ref like `sha~1` reaches here and breaks URL generation in the view.
+  def validate_ref!
+    render_404 unless Gitlab::GitRefValidator.validate(@ref, skip_head_ref_check: true)
+  end
 
   def require_auth?
     current_user.blank? && @ref != @project.default_branch_or_main &&

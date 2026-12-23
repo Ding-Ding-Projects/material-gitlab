@@ -24,7 +24,7 @@ module Vulnerabilities
           workflow: workflow,
           stages: stages,
           batch_size: batch_size,
-          metadata: metadata
+          metadata: metadata.merge(initiator_id: current_user.id)
         )
 
         success(_('Execution created'), execution, created: true)

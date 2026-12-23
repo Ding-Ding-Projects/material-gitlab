@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Usage::Metrics::Instrumentations::CountUserMergeRequestsForProjectsWithAppliedScanResultPoliciesMetric do
+RSpec.describe Gitlab::Usage::Metrics::Instrumentations::CountUserMergeRequestsForProjectsWithAppliedScanResultPoliciesMetric, feature_category: :security_policy_management do
   let_it_be(:user_1) { create(:user) }
   let_it_be(:user_2) { create(:user) }
 
@@ -14,7 +14,7 @@ RSpec.describe Gitlab::Usage::Metrics::Instrumentations::CountUserMergeRequestsF
   end
 
   let_it_be(:old_merge_request_with_security_policy_project) do
-    create(:merge_request,
+    create(:merge_request, :skip_diff_creation,
       source_branch: 'old-branch-1',
       target_project: project_with_security_policy_project,
       source_project: project_with_security_policy_project,
@@ -23,7 +23,7 @@ RSpec.describe Gitlab::Usage::Metrics::Instrumentations::CountUserMergeRequestsF
   end
 
   let_it_be(:old_merge_request_without_security_policy_project) do
-    create(:merge_request,
+    create(:merge_request, :skip_diff_creation,
       source_branch: 'old-branch-2',
       target_project: project_without_security_policy_project,
       source_project: project_without_security_policy_project,
@@ -32,7 +32,7 @@ RSpec.describe Gitlab::Usage::Metrics::Instrumentations::CountUserMergeRequestsF
   end
 
   let_it_be(:merge_request_with_security_policy_project) do
-    create(:merge_request,
+    create(:merge_request, :skip_diff_creation,
       source_branch: 'new-branch-1',
       target_project: project_with_security_policy_project,
       source_project: project_with_security_policy_project,
@@ -41,7 +41,7 @@ RSpec.describe Gitlab::Usage::Metrics::Instrumentations::CountUserMergeRequestsF
   end
 
   let_it_be(:merge_request_without_security_policy_project) do
-    create(:merge_request,
+    create(:merge_request, :skip_diff_creation,
       source_branch: 'new-branch-2',
       target_project: project_without_security_policy_project,
       source_project: project_without_security_policy_project,

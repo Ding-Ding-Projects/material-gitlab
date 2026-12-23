@@ -11,7 +11,7 @@ module Import
       end
 
       def execute
-        return error_invalid_permissions unless current_user.can?(:admin_namespace, namespace)
+        return error_invalid_permissions unless Ability.allowed?(current_user, :admin_namespace, namespace)
 
         updated_source_user_count = 0
 

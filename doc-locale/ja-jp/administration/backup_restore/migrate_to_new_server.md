@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Geo
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: 新しいサーバーに移行する
 ---
 
@@ -25,7 +25,7 @@ GitLab Geoを実行している場合、代替手段として[計画フェイル
 
 - 今後の移行をユーザーに通知するために、事前に公開された[ブロードキャストメッセージバナー](../broadcast_messages.md)。
 - 完全かつ最新のバックアップ。破壊的なコマンド（`rm`など）が誤って実行された場合に備えて、システムレベルの完全なバックアップを作成するか、移行に関わるすべてのサーバーのスナップショットを作成しておいてください。
-- 管理者アクセス権。
+- 管理者アクセス権があること。
 
 ## 新しいサーバーを準備する {#prepare-the-new-server}
 

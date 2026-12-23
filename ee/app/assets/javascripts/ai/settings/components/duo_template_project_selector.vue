@@ -1,21 +1,19 @@
 <script>
-import { GlFormGroup } from '@gitlab/ui';
+import { GlFormGroup, GlLink, GlSprintf } from '@gitlab/ui';
+import { helpPagePath } from '~/helpers/help_page_helper';
 import { s__ } from '~/locale';
 import ProjectSelect from '~/vue_shared/components/entity_select/project_select.vue';
 
 export default {
   name: 'DuoTemplateProjectSelector',
-  i18n: {
-    groupSectionTitle: s__('Duo|Customize code review'),
-    instanceSectionTitle: s__('Duo|Customize code review for all groups in this instance'),
-    sectionDescription: s__('Duo|Select a project to use for customizing code review.'),
-  },
   components: {
-    ProjectSelect,
     GlFormGroup,
+    GlLink,
+    GlSprintf,
+    ProjectSelect,
   },
   inject: {
-    rootNamespaceId: { default: null },
+    templateProjectGroupId: { default: null },
     isGroupSettings: { default: false },
   },
   props: {
@@ -23,6 +21,18 @@ export default {
       type: Object,
       required: false,
       default: null,
+    },
+    // Renders the heading at the level the redesigned group settings use.
+    sectioned: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
+    sectionedHeadingTag: {
+      type: String,
+      required: false,
+      default: 'h3',
+      validator: (value) => ['h2', 'h3', 'h4'].includes(value),
     },
   },
   emits: ['project-changed'],
@@ -35,10 +45,14 @@ export default {
         text: this.selectedProject.nameWithNamespace || this.selectedProject.name,
       };
     },
-    sectionTitle() {
+    sectionDescription() {
       return this.isGroupSettings
-        ? this.$options.i18n.groupSectionTitle
-        : this.$options.i18n.instanceSectionTitle;
+        ? s__(
+            'Duo|GitLab Duo reads exclusion rules and custom instructions from the source project and applies them to code reviews across the group. For more information, see %{linkStart}custom review instructions%{linkEnd}.',
+          )
+        : s__(
+            'Duo|GitLab Duo reads exclusion rules and custom instructions from the source project and applies them to code reviews across the instance. For more information, see %{linkStart}custom review instructions%{linkEnd}.',
+          );
     },
   },
   methods: {
@@ -64,24 +78,37 @@ export default {
       });
     },
   },
+  docsPath: helpPagePath('user/duo_agent_platform/customize/review_instructions'),
 };
 </script>
 <template>
-  <div>
+  <div class="gl-mt-6">
     <gl-form-group class="gl-mb-0">
-      <h2 class="gl-heading-3 gl-mb-2 gl-mt-6">
-        {{ sectionTitle }}
-      </h2>
+      <component
+        :is="sectioned ? sectionedHeadingTag : 'h2'"
+        :class="sectioned ? 'gl-heading-4 gl-mb-2' : 'gl-heading-3 gl-mb-2'"
+        data-testid="template-project-section-title"
+      >
+        {{ s__('Duo|Customize code review') }}
+      </component>
 
       <p class="gl-text-subtle">
-        {{ $options.i18n.sectionDescription }}
+        <gl-sprintf :message="sectionDescription">
+          <template #link="{ content }">
+            <gl-link :href="$options.docsPath" target="_blank">{{ content }}</gl-link>
+          </template>
+        </gl-sprintf>
       </p>
 
       <project-select
         :initial-selection="initialSelection"
-        :group-id="rootNamespaceId"
-        :label="__('Project')"
-        class="gl-mt-3"
+        :group-id="templateProjectGroupId"
+        include-subgroups
+        :label="s__('Duo|Source project')"
+        :label-sr-only="sectioned"
+        :empty-text="s__('Duo|Select a project')"
+        class="gl-mb-0"
+        :class="{ 'gl-mt-3': !sectioned }"
         input-name="duo_template_project_id"
         input-id="duo_template_project_id"
         @input="onProjectSelected"

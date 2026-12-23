@@ -77,7 +77,7 @@ describe('VersionSelectForm', () => {
     });
 
     it('renders submit button as "Next"', () => {
-      expect(findSubmitButton().text()).toBe(VersionSelectForm.i18n.buttonNext);
+      expect(findSubmitButton().text()).toBe('Next');
     });
 
     expectSelfManagedFlowAtStep(1);
@@ -96,30 +96,30 @@ describe('VersionSelectForm', () => {
 
         expectSelfManagedFlowAtStep(3);
 
-        describe('when form is submitted', () => {
-          it.each`
-            inputValue                      | emittedValue
-            ${'https://gitlab.example.com'} | ${'https://gitlab.example.com'}
-            ${'http://gitlab.example.com'}  | ${'http://gitlab.example.com'}
-            ${'gitlab.example.com'}         | ${'https://gitlab.example.com'}
-            ${'gitlab.example.com/gitlab'}  | ${'https://gitlab.example.com/gitlab'}
-            ${'  gitlab.example.com  '}     | ${'https://gitlab.example.com'}
-            ${'/gitlab'}                    | ${'/gitlab'}
-          `(
-            'emits "submit" with $emittedValue when input is $inputValue',
-            ({ inputValue, emittedValue }) => {
-              findInput().vm.$emit('input', inputValue);
-              submitForm();
+        describe.each`
+          inputValue                      | emittedValue
+          ${'https://gitlab.example.com'} | ${'https://gitlab.example.com'}
+          ${'http://gitlab.example.com'}  | ${'http://gitlab.example.com'}
+          ${'gitlab.example.com'}         | ${'https://gitlab.example.com'}
+          ${'gitlab.example.com/gitlab'}  | ${'https://gitlab.example.com/gitlab'}
+          ${'  gitlab.example.com  '}     | ${'https://gitlab.example.com'}
+          ${'/gitlab'}                    | ${'/gitlab'}
+        `('when input is $inputValue', ({ inputValue, emittedValue }) => {
+          beforeEach(() => {
+            findInput().vm.$emit('input', inputValue);
+          });
 
-              expect(wrapper.emitted('submit')[0][0]).toBe(emittedValue);
-            },
-          );
+          it(`emits "submit" with ${emittedValue} on form submit`, () => {
+            submitForm();
+
+            expect(wrapper.emitted('submit')[0][0]).toBe(emittedValue);
+          });
         });
 
         describe('scheme hint in the form group description', () => {
-          const defaultDescription = VersionSelectForm.i18n.instanceURLInputDescription;
+          const defaultDescription = 'For example: https://gitlab.example.com';
 
-          it.each`
+          describe.each`
             inputValue                      | expectedDescription
             ${''}                           | ${defaultDescription}
             ${'gitlab.example.com'}         | ${"We'll use https://gitlab.example.com"}
@@ -128,17 +128,18 @@ describe('VersionSelectForm', () => {
             ${'https://gitlab.example.com'} | ${defaultDescription}
             ${'http://gitlab.example.com'}  | ${defaultDescription}
             ${'/gitlab'}                    | ${defaultDescription}
-          `(
-            'shows description "$expectedDescription" when input is "$inputValue"',
-            async ({ inputValue, expectedDescription }) => {
+          `('with input "$inputValue"', ({ inputValue, expectedDescription }) => {
+            beforeEach(async () => {
               findInput().vm.$emit('input', inputValue);
               await nextTick();
+            });
 
+            it(`shows description "${expectedDescription}"`, () => {
               expect(findInstanceUrlFormGroup().attributes('description')).toBe(
                 expectedDescription,
               );
-            },
-          );
+            });
+          });
         });
 
         describe('when back button is clicked', () => {

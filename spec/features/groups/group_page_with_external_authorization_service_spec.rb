@@ -44,15 +44,15 @@ RSpec.describe 'The group page', :js, feature_category: :groups_and_projects do
       visit group_path(group)
 
       within('#super-sidebar .contextual-nav') do
-        expect(page).not_to have_button('Plan')
+        expect(page).to have_no_button('Plan')
 
         click_button 'Manage'
 
-        expect(page).not_to have_link('Activity')
-        expect(page).not_to have_link('Contribution')
+        expect(page).to have_no_link('Activity')
+        expect(page).to have_no_link('Contribution')
 
-        expect(page).not_to have_link('Work items')
-        expect(page).not_to have_link('Merge requests')
+        expect(page).to have_no_link('Work items')
+        expect(page).to have_no_link('Merge requests')
         expect(page).to have_link('Members')
       end
     end

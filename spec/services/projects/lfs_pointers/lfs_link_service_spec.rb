@@ -11,14 +11,14 @@ RSpec.describe Projects::LfsPointers::LfsLinkService, feature_category: :source_
   let(:new_lfs_object) { create(:lfs_object) }
   let(:new_oid_list) { all_oids.merge(new_lfs_object.oid => new_lfs_object.size) }
 
-  subject { described_class.new(project) }
+  subject(:service) { described_class.new(project) }
 
   before do
     allow(project).to receive(:lfs_enabled?).and_return(true)
   end
 
   describe '.batch_size' do
-    subject { described_class.batch_size }
+    subject(:batch_size) { described_class.batch_size }
 
     it { is_expected.to eq(1000) }
 
@@ -42,17 +42,17 @@ RSpec.describe Projects::LfsPointers::LfsLinkService, feature_category: :source_
 
       expect(Gitlab::Metrics::Lfs).to receive_message_chain(:validate_link_objects_error_rate, :increment).with(
         error: true, labels: {})
-      expect { subject.execute(oids) }.to raise_error(described_class::TooManyOidsError)
+      expect { service.execute(oids) }.to raise_error(described_class::TooManyOidsError)
     end
 
     it 'executes a block after validation and before execution' do
       block = instance_double(Proc)
 
-      expect(subject).to receive(:validate!).ordered
+      expect(service).to receive(:validate!).ordered
       expect(block).to receive(:call).ordered
-      expect(subject).to receive(:link_existing_lfs_objects).ordered
+      expect(service).to receive(:link_existing_lfs_objects).ordered
 
-      subject.execute([]) do
+      service.execute([]) do
         block.call
       end
     end
@@ -62,10 +62,17 @@ RSpec.describe Projects::LfsPointers::LfsLinkService, feature_category: :source_
         error: false, labels: {})
       expect(project.lfs_objects.count).to eq 2
 
-      linked = subject.execute(new_oid_list.keys)
+      linked = service.execute(new_oid_list.keys)
 
       expect(project.lfs_objects.count).to eq 3
       expect(linked.size).to eq 3
+    end
+
+    it 'sets oid on the newly linked rows' do
+      service.execute(new_oid_list.keys)
+
+      new_links = project.lfs_objects_projects.where(lfs_object: new_lfs_object)
+      expect(new_links.pluck(:oid)).to contain_exactly(new_lfs_object.oid)
     end
 
     it 'returns linked oids' do
@@ -74,7 +81,7 @@ RSpec.describe Projects::LfsPointers::LfsLinkService, feature_category: :source_
       expect(Gitlab::Metrics::Lfs).to receive_message_chain(:validate_link_objects_error_rate, :increment).with(
         error: false, labels: {})
 
-      expect(subject.execute(new_oid_list.keys)).to contain_exactly(*linked)
+      expect(service.execute(new_oid_list.keys)).to match_array(linked)
     end
 
     it 'links in batches' do
@@ -92,7 +99,7 @@ RSpec.describe Projects::LfsPointers::LfsLinkService, feature_category: :source_
       )
 
       lfs_objects = create_list(:lfs_object, 4)
-      linked = subject.execute(lfs_objects.pluck(:oid))
+      linked = service.execute(lfs_objects.pluck(:oid))
 
       expect(project.lfs_objects.count).to eq 6
       expect(linked.size).to eq 4
@@ -107,7 +114,7 @@ RSpec.describe Projects::LfsPointers::LfsLinkService, feature_category: :source_
       expect(LfsObject).to receive(:for_oids).with(%w[one]).once.and_call_original
       expect(LfsObject).to receive(:for_oids).with(%w[two]).once.and_call_original
 
-      subject.execute(oids)
+      service.execute(oids)
     end
 
     it 'only queries 3 times' do
@@ -117,11 +124,9 @@ RSpec.describe Projects::LfsPointers::LfsLinkService, feature_category: :source_
       expect(Gitlab::Metrics::Lfs).to receive_message_chain(:validate_link_objects_error_rate, :increment).with(
         error: false, labels: {})
 
-      # These are repeated for each batch of oids: maximum (MAX_OIDS / BATCH_SIZE) times
-      # 1. Load the batch of lfs object ids that we might know already
-      # 2. Load the objects that have not been linked to the project yet
-      # 3. Insert the lfs_objects_projects for that batch
-      expect { subject.execute(new_oid_list.keys) }.not_to exceed_query_limit(3)
+      # Runs once per batch of oids (up to MAX_OIDS / batch_size times): look up known lfs objects,
+      # find the ones not yet linked to the project, then insert the lfs_objects_projects rows.
+      expect { service.execute(new_oid_list.keys) }.not_to exceed_query_limit(3)
     end
 
     context 'when MAX_OIDS is 5' do
@@ -135,7 +140,7 @@ RSpec.describe Projects::LfsPointers::LfsLinkService, feature_category: :source_
       it 'does not raise an error when trying to link exactly the OID limit' do
         expect(Gitlab::Metrics::Lfs).to receive_message_chain(:validate_link_objects_error_rate, :increment).with(
           error: false, labels: {})
-        expect { subject.execute(oids) }.not_to raise_error
+        expect { service.execute(oids) }.not_to raise_error
       end
 
       it 'raises an error when trying to link more than OID limit' do
@@ -143,7 +148,7 @@ RSpec.describe Projects::LfsPointers::LfsLinkService, feature_category: :source_
 
         expect(Gitlab::Metrics::Lfs).to receive_message_chain(:validate_link_objects_error_rate, :increment).with(
           error: true, labels: {})
-        expect { subject.execute(oids) }.to raise_error(described_class::TooManyOidsError)
+        expect { service.execute(oids) }.to raise_error(described_class::TooManyOidsError)
       end
     end
   end

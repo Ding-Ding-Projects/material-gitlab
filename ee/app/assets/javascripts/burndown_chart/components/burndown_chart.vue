@@ -133,8 +133,8 @@ export default {
 
 <template>
   <div data-testid="burndown-chart">
-    <div v-if="showTitle" class="burndown-header gl-flex gl-items-center">
-      <h3>{{ __('Burndown chart') }}</h3>
+    <div v-if="showTitle" class="gl-flex gl-items-center">
+      <h2 class="gl-heading-3">{{ __('Burndown chart') }}</h2>
     </div>
     <gl-line-chart
       v-if="!loading"

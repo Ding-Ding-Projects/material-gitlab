@@ -1,8 +1,8 @@
 <script>
 import { GlButton, GlLoadingIcon, GlIcon, GlPopover } from '@gitlab/ui';
-// eslint-disable-next-line no-restricted-imports
-import { mapState, mapActions } from 'vuex';
+import { mapState, mapActions } from 'pinia';
 import { SYNC_BUTTON_ID, syncButtonTexts as i18n } from '../constants';
+import { useAdminSubscription } from '../store';
 
 export default {
   name: 'SubscriptionSyncButton',
@@ -13,13 +13,13 @@ export default {
     GlPopover,
   },
   computed: {
-    ...mapState(['breakdown']),
+    ...mapState(useAdminSubscription, ['breakdown']),
     isDisabled() {
       return this.breakdown.hasAsyncActivity;
     },
   },
   methods: {
-    ...mapActions(['syncSubscription']),
+    ...mapActions(useAdminSubscription, ['syncSubscription']),
   },
   i18n,
   SYNC_BUTTON_ID,

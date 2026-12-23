@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Banzai::ReferenceParser::EpicParser do
+RSpec.describe Banzai::ReferenceParser::EpicParser, feature_category: :portfolio_management do
   include ReferenceParserHelpers
 
   def link(epic_id)
@@ -22,7 +22,7 @@ RSpec.describe Banzai::ReferenceParser::EpicParser do
     [link(public_epic.id), link(private_epic1.id), link(private_epic2.id)]
   end
 
-  subject { described_class.new(Banzai::RenderContext.new(nil, user)) }
+  subject(:parser) { described_class.new(Banzai::RenderContext.new(nil, user)) }
 
   describe '#nodes_visible_to_user' do
     before do
@@ -37,17 +37,17 @@ RSpec.describe Banzai::ReferenceParser::EpicParser do
       it 'returns the nodes the user can read for valid epic nodes' do
         expected_result = [nodes[0], nodes[1]]
 
-        expect(subject.nodes_visible_to_user(user, nodes)).to match_array(expected_result)
+        expect(parser.nodes_visible_to_user(user, nodes)).to match_array(expected_result)
       end
 
       it 'returns an empty array for nodes without required data-attributes' do
-        expect(subject.nodes_visible_to_user(user, [empty_html_link])).to be_empty
+        expect(parser.nodes_visible_to_user(user, [empty_html_link])).to be_empty
       end
     end
 
     context 'when the epics feature is disabled' do
       it 'returns an empty array' do
-        expect(subject.nodes_visible_to_user(user, nodes)).to be_empty
+        expect(parser.nodes_visible_to_user(user, nodes)).to be_empty
       end
     end
   end
@@ -57,17 +57,17 @@ RSpec.describe Banzai::ReferenceParser::EpicParser do
       it 'returns an Array of epics' do
         expected_result = [public_epic, private_epic1, private_epic2]
 
-        expect(subject.referenced_by(nodes)).to match_array(expected_result)
+        expect(parser.referenced_by(nodes)).to match_array(expected_result)
       end
 
       it 'returns an empty Array for empty list of nodes' do
-        expect(subject.referenced_by([])).to be_empty
+        expect(parser.referenced_by([])).to be_empty
       end
     end
 
     context 'when epic with given ID does not exist' do
       it 'returns an empty Array' do
-        expect(subject.referenced_by([link(non_existing_record_id)])).to be_empty
+        expect(parser.referenced_by([link(non_existing_record_id)])).to be_empty
       end
     end
   end
@@ -79,14 +79,14 @@ RSpec.describe Banzai::ReferenceParser::EpicParser do
         nodes[1] => private_epic1,
         nodes[2] => private_epic2
       }
-      expect(subject.records_for_nodes(nodes)).to eq(expected_hash)
+      expect(parser.records_for_nodes(nodes)).to eq(expected_hash)
     end
 
     context 'when extended_preload is true' do
-      subject { described_class.new(Banzai::RenderContext.new(nil, user, options: { extended_preload: true })) }
+      subject(:parser) { described_class.new(Banzai::RenderContext.new(nil, user, options: { extended_preload: true })) }
 
       it 'preloads the corresponding work item assignees and milestones when extended_preload is true' do
-        records = subject.records_for_nodes(nodes)
+        records = parser.records_for_nodes(nodes)
 
         recorder = ActiveRecord::QueryRecorder.new do
           records[nodes[0]].work_item

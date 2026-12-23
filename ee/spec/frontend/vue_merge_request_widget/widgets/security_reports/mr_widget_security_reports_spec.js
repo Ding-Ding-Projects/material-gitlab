@@ -1,13 +1,11 @@
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
 import waitForPromises from 'helpers/wait_for_promises';
-import { stubComponent } from 'helpers/stub_component';
 import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_helper';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import MRSecurityWidget from 'ee/vue_merge_request_widget/widgets/security_reports/mr_widget_security_reports.vue';
-import VulnerabilityFindingModal from 'ee/security_dashboard/components/pipeline/vulnerability_finding_modal.vue';
 import SummaryText from 'ee/vue_merge_request_widget/widgets/security_reports/summary_text.vue';
-import SummaryHighlights from 'ee/vue_shared/security_reports/components/summary_highlights.vue';
+import SummaryHighlights from 'ee/vulnerability_management_domain/components/summary_highlights.vue';
 import { mountExtended, shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import SmartInterval from '~/smart_interval';
 import api from '~/api';
@@ -16,8 +14,8 @@ import enabledScansQuery from 'ee/vue_merge_request_widget/queries/enabled_scans
 import findingReportsComparerQuery from 'ee/vue_merge_request_widget/queries/finding_reports_comparer.query.graphql';
 import {
   mockFindingReportsComparerSuccessResponse,
-  mockFindingReportsComparerSuccessResponseWithFixed,
   mockFindingReportsComparerParsingResponse,
+  mockFindingReportsComparerNotComparedResponse,
   createMockFindingReportsComparerResponse,
   createEnabledScansQueryResponse,
   createMockFinding,
@@ -34,7 +32,6 @@ describe('MR Widget Security Reports', () => {
   let wrapper;
   let findingReportsComparerHandler;
 
-  const securityConfigurationPath = '/help/user/application_security/_index.md';
   const sourceProjectFullPath = 'namespace/project';
   const sourceBranch = 'feature-branch';
 
@@ -64,7 +61,6 @@ describe('MR Widget Security Reports', () => {
       apiFuzzing: true,
       secretDetection: true,
     },
-    securityConfigurationPath,
     sourceBranch,
     sourceProjectFullPath,
     sastHelp,
@@ -98,7 +94,6 @@ describe('MR Widget Security Reports', () => {
     wrapper = mountFn(MRSecurityWidget, {
       apolloProvider: mockApolloProvider || createMockApollo(),
       provide: {
-        glFeatures: { mrSecurityWidgetGraphql: true },
         ...provide,
       },
       propsData: {
@@ -107,9 +102,6 @@ describe('MR Widget Security Reports', () => {
           ...defaultMrPropsData,
           ...propsData?.mr,
         },
-      },
-      stubs: {
-        VulnerabilityFindingModal: stubComponent(VulnerabilityFindingModal),
       },
       ...options,
     });
@@ -136,10 +128,8 @@ describe('MR Widget Security Reports', () => {
   const findSummaryText = () => wrapper.findComponent(SummaryText);
   const findSummaryHighlights = () => wrapper.findComponent(SummaryHighlights);
 
-  const getFirstScanResult = () => {
-    const fetchFunctions = findWidget().props('fetchCollapsedData')();
-    return fetchFunctions[0]();
-  };
+  const getFirstScanFetcher = () => findWidget().props('fetchCollapsedData')()[0];
+  const getFirstScanResult = () => getFirstScanFetcher()();
 
   beforeEach(() => {
     jest.spyOn(api, 'trackRedisCounterEvent').mockImplementation(() => {});
@@ -162,6 +152,12 @@ describe('MR Widget Security Reports', () => {
 
     it('should not mount the widget component', () => {
       expect(findWidget().exists()).toBe(false);
+    });
+
+    it('reports it is empty once the enabled scans load', async () => {
+      await waitForPromises();
+
+      expect(wrapper.emitted('empty').at(-1)).toEqual([true]);
     });
   });
 
@@ -451,23 +447,27 @@ describe('MR Widget Security Reports', () => {
   });
 
   describe('successful response', () => {
-    it.each`
-      type       | mockResponse
-      ${'added'} | ${mockFindingReportsComparerSuccessResponse}
-      ${'fixed'} | ${mockFindingReportsComparerSuccessResponseWithFixed}
-    `(
-      'clones "$type" GraphQL findings to make them mutable for UI state changes',
-      async ({ type, mockResponse }) => {
-        await createComponentWithMockData(mockResponse);
-        const result = await getFirstScanResult();
+    it('emits loaded once with the total of new findings', async () => {
+      await createComponentWithMockData(mockFindingReportsComparerSuccessResponse);
 
-        const originalFinding =
-          mockResponse.data.project.mergeRequest.findingReportsComparer.report[type][0];
+      expect(wrapper.emitted('loaded')).toEqual([[1, 'warning']]);
+    });
+  });
 
-        expect(result.data[type][0]).not.toBe(originalFinding);
-        expect(result.data[type][0]).toEqual(originalFinding);
-      },
-    );
+  describe('when no report has a base pipeline', () => {
+    beforeEach(async () => {
+      await createComponentWithMockData(mockFindingReportsComparerNotComparedResponse);
+    });
+
+    it('says the findings are for the source branch only', () => {
+      expect(findSummaryText().props()).toMatchObject({
+        totalNewVulnerabilities: 2,
+        sourceBranchOnly: true,
+      });
+      expect(findSummaryText().text()).toBe(
+        'Security scanning detected 2 potential vulnerabilities for the source branch only',
+      );
+    });
   });
 
   describe('error handling', () => {
@@ -496,6 +496,12 @@ describe('MR Widget Security Reports', () => {
       await waitForPromises();
     };
 
+    it('emits loaded with the failed status', async () => {
+      await createComponentWithError();
+
+      expect(wrapper.emitted('loaded')).toEqual([[0, 'failed']]);
+    });
+
     it('handles GraphQL errors', async () => {
       await createComponentWithError();
 
@@ -517,16 +523,16 @@ describe('MR Widget Security Reports', () => {
   });
 
   describe('polling behaviour', () => {
-    const expectProcessingResult = (result) => {
+    const expectProcessingResult = (result, pollInterval) => {
       expect(result.status).toBe(202);
-      expect(result.headers).toEqual({ 'poll-interval': 3000 });
+      expect(result.headers).toEqual({ 'poll-interval': pollInterval });
       return result;
     };
 
     const expectParsedResult = (result) => {
       expect(result.status).toBe(200);
       expect(result.headers).toEqual({});
-      expect(result.data.status).toBe('PARSED');
+      expect(result.data).toMatchObject({ reportType: 'SAST', numberOfNewFindings: 1 });
       return result;
     };
 
@@ -548,15 +554,25 @@ describe('MR Widget Security Reports', () => {
         await createComponentWithMockData(mockFindingReportsComparerParsingResponse);
       });
 
-      it('returns polling headers with 3 second interval', async () => {
-        const result = await getFirstScanResult();
+      it('grows the poll interval on each poll', async () => {
+        const fetchScan = getFirstScanFetcher();
 
-        expectProcessingResult(result);
+        expectProcessingResult(await fetchScan(), 3000);
+        expectProcessingResult(await fetchScan(), 4500);
+        expectProcessingResult(await fetchScan(), 6750);
+      });
+
+      it('restarts the poll interval at 3 seconds on a new fetch', async () => {
+        const fetchScan = getFirstScanFetcher();
+        await fetchScan();
+        await fetchScan();
+
+        expectProcessingResult(await getFirstScanResult(), 3000);
       });
     });
 
     describe('polling sequence', () => {
-      it('makes multiple requests when polling until PARSED', async () => {
+      it('makes multiple requests while polling until PARSED', async () => {
         const customFindingReportsHandler = jest.fn();
         customFindingReportsHandler
           .mockResolvedValueOnce(mockFindingReportsComparerParsingResponse) // Component setup
@@ -577,13 +593,14 @@ describe('MR Widget Security Reports', () => {
         });
 
         await waitForPromises();
+        const fetchScan = getFirstScanFetcher();
 
         // 1st poll - returns PROCESSING
-        let result = await getFirstScanResult();
-        expectProcessingResult(result);
+        let result = await fetchScan();
+        expectProcessingResult(result, 3000);
 
         // 2nd poll - returns PARSED
-        result = await getFirstScanResult();
+        result = await fetchScan();
         expectParsedResult(result);
 
         expect(customFindingReportsHandler).toHaveBeenCalledTimes(3);
@@ -692,8 +709,9 @@ describe('MR Widget Security Reports', () => {
       expect(SmartInterval).toHaveBeenCalledWith(
         expect.objectContaining({
           callback: expect.any(Function),
-          incrementByFactorOf: 1,
+          incrementByFactorOf: 1.5,
           startingInterval: 3000,
+          maxInterval: 30000,
           immediateExecution: true,
         }),
       );
@@ -710,47 +728,124 @@ describe('MR Widget Security Reports', () => {
       expect(spy).toHaveBeenCalledTimes(1);
     });
 
-    it('when the query fails', async () => {
-      createComponent({
-        mountFn: mountExtended,
-        mockApolloProvider: createMockApollo([
-          [
-            enabledScansQuery,
-            jest.fn().mockRejectedValue({
-              data: {},
-            }),
-          ],
-        ]),
+    describe('when the pipeline is blocked', () => {
+      const blockedMr = { pipelineDetailedStatus: { group: 'manual' } };
+      const blockedMessage =
+        'Security scans not completed. The pipeline is waiting for a manual action.';
+      let comparerHandler;
+
+      const createBlockedComponent = ({ ready }) => {
+        comparerHandler = jest.fn().mockResolvedValue(mockFindingReportsComparerSuccessResponse);
+
+        createComponent({
+          mountFn: mountExtended,
+          propsData: { mr: blockedMr },
+          mockApolloProvider: createMockApollo([
+            [
+              enabledScansQuery,
+              jest
+                .fn()
+                .mockResolvedValue(
+                  createEnabledScansQueryResponse({ full: { ready, sast: true } }),
+                ),
+            ],
+            [findingReportsComparerQuery, comparerHandler],
+          ]),
+        });
+
+        return waitForPromises();
+      };
+
+      describe('and the scans are not ready', () => {
+        beforeEach(() => createBlockedComponent({ ready: false }));
+
+        it('shows that the scans have not completed instead of loading', () => {
+          expect(findWidget().text()).toContain(blockedMessage);
+          expect(findSummaryText().exists()).toBe(false);
+        });
+
+        it('reports a row to the merge reports widget', () => {
+          expect(wrapper.emitted('loaded')).toEqual([[0, 'neutral']]);
+          expect(wrapper.emitted('empty').at(-1)).toEqual([false]);
+        });
+
+        it('does not poll or fetch the reports', () => {
+          expect(SmartInterval).not.toHaveBeenCalled();
+          expect(comparerHandler).not.toHaveBeenCalled();
+        });
+
+        it('starts polling once the pipeline is no longer blocked', async () => {
+          expect(SmartInterval).not.toHaveBeenCalled();
+
+          wrapper.setProps({
+            mr: { ...defaultMrPropsData, pipelineDetailedStatus: { group: 'success' } },
+          });
+          await nextTick();
+
+          expect(SmartInterval).toHaveBeenCalledTimes(1);
+        });
       });
 
-      await waitForPromises();
+      describe('and the scans are ready', () => {
+        beforeEach(() => createBlockedComponent({ ready: true }));
 
-      expect(
-        wrapper.findByText('Error while fetching enabled scans. Please try again later.').exists(),
-      ).toBe(true);
+        it('shows the scan results', () => {
+          expect(findWidget().text()).not.toContain(blockedMessage);
+          expect(comparerHandler).toHaveBeenCalled();
+        });
+      });
     });
 
-    it('when the pipeline is null, it should not render anything', async () => {
-      createComponent({
-        mountFn: mountExtended,
-        mockApolloProvider: createMockApollo([
-          [
-            enabledScansQuery,
-            jest.fn().mockResolvedValueOnce({
-              data: {
-                project: {
-                  id: 'gid://1',
-                  pipeline: null,
-                },
-              },
-            }),
-          ],
-        ]),
+    describe('when the query fails', () => {
+      beforeEach(async () => {
+        createComponent({
+          mountFn: mountExtended,
+          mockApolloProvider: createMockApollo([
+            [
+              enabledScansQuery,
+              jest.fn().mockRejectedValue({
+                data: {},
+              }),
+            ],
+          ]),
+        });
+
+        await waitForPromises();
       });
 
-      await waitForPromises();
+      it('shows an error message', () => {
+        expect(
+          wrapper
+            .findByText('Error while fetching enabled scans. Please try again later.')
+            .exists(),
+        ).toBe(true);
+      });
+    });
 
-      expect(wrapper.text()).toBe('');
+    describe('when the pipeline is null', () => {
+      beforeEach(async () => {
+        createComponent({
+          mountFn: mountExtended,
+          mockApolloProvider: createMockApollo([
+            [
+              enabledScansQuery,
+              jest.fn().mockResolvedValueOnce({
+                data: {
+                  project: {
+                    id: 'gid://1',
+                    pipeline: null,
+                  },
+                },
+              }),
+            ],
+          ]),
+        });
+
+        await waitForPromises();
+      });
+      it('should not render anything', () => {
+        expect(wrapper.text()).toBe('');
+      });
     });
   });
 });

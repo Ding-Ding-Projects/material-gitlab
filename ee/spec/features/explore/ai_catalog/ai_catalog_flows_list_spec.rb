@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'AI Catalog', :js, :with_current_organization, feature_category: :workflow_catalog do
+RSpec.describe 'AI Catalog', :js, :with_current_organization, feature_category: :ai_catalog_curation do
   include Ai::Catalog::TestHelpers
 
   let_it_be(:user) { create(:user) }
@@ -26,8 +26,8 @@ RSpec.describe 'AI Catalog', :js, :with_current_organization, feature_category: 
     end
 
     it 'displays an empty list of flows' do
-      expect(page).to have_content('Get started with the AI Catalog')
-      expect(page).to have_content('Build agents and flows to automate tasks and solve complex problems.')
+      expect(page).to have_text('Get started with the AI Catalog')
+      expect(page).to have_text('Build agents and flows to automate tasks and solve complex problems.')
 
       flows = page.all('[data-testid="ai-catalog-item"]')
       expect(flows.length).to be(0)
@@ -59,14 +59,14 @@ RSpec.describe 'AI Catalog', :js, :with_current_organization, feature_category: 
         expect(flows.length).to be(3)
 
         # Verify all public flows are displayed (from any project)
-        expect(page).to have_content('Flow 1')
-        expect(page).to have_content('Flow 2')
-        expect(page).to have_content('Flow 3')
+        expect(page).to have_text('Flow 1')
+        expect(page).to have_text('Flow 2')
+        expect(page).to have_text('Flow 3')
 
         # Verify no private flows are displayed
-        expect(page).not_to have_content('Flow 4')
-        expect(page).not_to have_content('Flow 5')
-        expect(page).not_to have_content('Flow 6')
+        expect(page).to have_no_text('Flow 4')
+        expect(page).to have_no_text('Flow 5')
+        expect(page).to have_no_text('Flow 6')
       end
 
       it 'displays only flows in the Flows tab, not agents' do
@@ -74,13 +74,13 @@ RSpec.describe 'AI Catalog', :js, :with_current_organization, feature_category: 
         expect(flows.length).to be(3)
 
         # Verify flow names are displayed
-        expect(page).to have_content('Flow 1')
-        expect(page).to have_content('Flow 2')
-        expect(page).to have_content('Flow 3')
+        expect(page).to have_text('Flow 1')
+        expect(page).to have_text('Flow 2')
+        expect(page).to have_text('Flow 3')
 
         # Verify agents are not displayed in Flows tab
-        expect(page).not_to have_content('Agent 1')
-        expect(page).not_to have_content('Agent 2')
+        expect(page).to have_no_text('Agent 1')
+        expect(page).to have_no_text('Agent 2')
       end
 
       context 'when user is maintainer of one project' do
@@ -93,16 +93,16 @@ RSpec.describe 'AI Catalog', :js, :with_current_organization, feature_category: 
           expect(flows.length).to be(5)
 
           # Verify all public flows are displayed (from any project)
-          expect(page).to have_content('Flow 1')  # public, project
-          expect(page).to have_content('Flow 2')  # public, other_project
-          expect(page).to have_content('Flow 3')  # public, other_project
+          expect(page).to have_text('Flow 1')  # public, project
+          expect(page).to have_text('Flow 2')  # public, other_project
+          expect(page).to have_text('Flow 3')  # public, other_project
 
           # Verify private flows from project where user is maintainer
-          expect(page).to have_content('Flow 4')  # private, project
-          expect(page).to have_content('Flow 5')  # private, project
+          expect(page).to have_text('Flow 4')  # private, project
+          expect(page).to have_text('Flow 5')  # private, project
 
           # Verify private flows from other projects are NOT displayed
-          expect(page).not_to have_content('Flow 6') # private, other_project
+          expect(page).to have_no_text('Flow 6') # private, other_project
         end
       end
     end

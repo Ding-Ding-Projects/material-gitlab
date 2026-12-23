@@ -1,9 +1,9 @@
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import { TEST_HOST } from 'helpers/test_constants';
 import waitForPromises from 'helpers/wait_for_promises';
 import { sanitize } from '~/lib/dompurify';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import ProjectFindFile, { appendBoldText, highlighter } from '~/projects/project_find_file';
 
 jest.mock('~/lib/dompurify', () => ({
@@ -137,12 +137,18 @@ describe('ProjectFindFile', () => {
       expect(container.querySelectorAll('b')).toHaveLength(2);
     });
 
-    it('returns plain text when matches array is empty', () => {
-      const container = document.createElement('span');
-      highlighter(container, 'LICENSE', []);
+    describe('when matches array is empty', () => {
+      let container;
 
-      expect(container.textContent).toBe('LICENSE');
-      expect(container.querySelectorAll('b')).toHaveLength(0);
+      beforeEach(() => {
+        container = document.createElement('span');
+        highlighter(container, 'LICENSE', []);
+      });
+
+      it('returns plain text', () => {
+        expect(container.textContent).toBe('LICENSE');
+        expect(container.querySelectorAll('b')).toHaveLength(0);
+      });
     });
   });
 

@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe API::Avatar, feature_category: :user_profile do
-  let(:gravatar_service) { double('GravatarService') }
+  let(:gravatar_service) { instance_double(GravatarService) }
 
   describe 'GET /avatar' do
     context 'avatar uploaded to GitLab' do
@@ -18,7 +18,7 @@ RSpec.describe API::Avatar, feature_category: :user_profile do
           get api('/avatar'), params: { email: 'public@example.com' }
 
           expect(response).to have_gitlab_http_status(:ok)
-          expect(json_response['avatar_url']).to eql("#{::Settings.gitlab.base_url}#{user.avatar.local_url}")
+          expect(json_response['avatar_url']).to eql("#{::Settings.gitlab.base_url}#{user.avatar_path}")
           is_expected.to have_request_urgency(:medium)
         end
 
@@ -33,7 +33,7 @@ RSpec.describe API::Avatar, feature_category: :user_profile do
           expect(GravatarService).to receive(:new).and_return(gravatar_service)
           expect(gravatar_service).to(
             receive(:execute)
-              .with('private@example.com', nil, 2, { username: nil })
+              .with('private@example.com', nil, 2, username: nil)
               .and_return('https://gravatar'))
         end
 
@@ -56,7 +56,7 @@ RSpec.describe API::Avatar, feature_category: :user_profile do
           expect(GravatarService).to receive(:new).and_return(gravatar_service)
           expect(gravatar_service).to(
             receive(:execute)
-              .with('public@example.com', nil, 2, { username: user.username })
+              .with('public@example.com', nil, 2, username: user.username)
               .and_return('https://gravatar'))
         end
 
@@ -73,7 +73,7 @@ RSpec.describe API::Avatar, feature_category: :user_profile do
           expect(GravatarService).to receive(:new).and_return(gravatar_service)
           expect(gravatar_service).to(
             receive(:execute)
-              .with('private@example.com', nil, 2, { username: nil })
+              .with('private@example.com', nil, 2, username: nil)
               .and_return('https://gravatar'))
         end
 
@@ -99,7 +99,7 @@ RSpec.describe API::Avatar, feature_category: :user_profile do
             get api('/avatar', user), params: { email: 'public@example.com' }
 
             expect(response).to have_gitlab_http_status(:ok)
-            expect(json_response['avatar_url']).to eql("#{::Settings.gitlab.base_url}#{user.avatar.local_url}")
+            expect(json_response['avatar_url']).to eql("#{::Settings.gitlab.base_url}#{user.avatar_path}")
           end
         end
 

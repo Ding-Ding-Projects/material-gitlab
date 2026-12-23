@@ -38,8 +38,27 @@ RSpec.describe 'Query.group(fullPath).environmentScopes', feature_category: :pip
     end
   end
 
+  describe 'granular token authorization' do
+    let_it_be(:owner) { create(:user, owner_of: group) }
+
+    let(:environment_scopes_params) { "" }
+    let(:user) { owner }
+    let(:boundary_object) { group }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      [:read_group, :read_variable] do
+      let(:skipped_data_path) { [:group, :environment_scopes, :nodes, 0, :name] }
+    end
+
+    it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_group do
+      let(:parent_data_path) { %i[group] }
+      let(:field_data_path) { %i[group environment_scopes] }
+    end
+  end
+
   context 'when the user can administer the group' do
-    before do
+    before_all do
       group.add_owner(user)
     end
 
@@ -74,7 +93,7 @@ RSpec.describe 'Query.group(fullPath).environmentScopes', feature_category: :pip
   context 'when the user cannot administer the group' do
     let(:environment_scopes_params) { "" }
 
-    before do
+    before_all do
       group.add_developer(user)
     end
 

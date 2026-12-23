@@ -12,7 +12,7 @@ RSpec.describe 'Dashboard Issues filtering', :js, feature_category: :planning_vi
   # `let_it_be_with_reload` and `let_it_be_with_refind` (e.g. a memoized
   # association/collection or a non-persisted attribute). Keeping it unfrozen
   # is the only correct cure (see gitlab-org/gitlab#602925).
-  let_it_be(:project, freeze: false) { create(:project) }
+  let_it_be(:project, freeze: false) { create(:project, maintainers: user) }
   let_it_be(:milestone) { create(:milestone, project: project) }
 
   let_it_be_with_reload(:issue) { create(:issue, project: project, author: user, assignees: [user]) }
@@ -41,7 +41,6 @@ RSpec.describe 'Dashboard Issues filtering', :js, feature_category: :planning_vi
   before do
     project.labels << label
     project2.labels << label2
-    project.add_maintainer(user)
     sign_in(user)
   end
 
@@ -49,18 +48,18 @@ RSpec.describe 'Dashboard Issues filtering', :js, feature_category: :planning_vi
     it 'shows error message' do
       visit issues_dashboard_path
 
-      expect(page).to have_content 'Please select at least one filter to see results'
+      expect(page).to have_text 'Please select at least one filter to see results'
     end
   end
 
-  context 'filtering by milestone' do
+  context 'when filtering by milestone' do
     it 'shows all issues with no milestone' do
       visit issues_dashboard_path
 
       select_tokens 'Milestone', '=', 'None', submit: true
 
       expect(page).to have_issuable_counts(open: 1, closed: 0, all: 1)
-      expect(page).to have_selector('.issue', count: 1)
+      expect(page).to have_css('.issue', count: 1)
     end
 
     it 'shows all issues with the selected milestone' do
@@ -69,15 +68,15 @@ RSpec.describe 'Dashboard Issues filtering', :js, feature_category: :planning_vi
       select_tokens 'Milestone', '=', milestone.title, submit: true
 
       expect(page).to have_issuable_counts(open: 1, closed: 0, all: 1)
-      expect(page).to have_selector('.issue', count: 1)
+      expect(page).to have_css('.issue', count: 1)
     end
 
     it 'updates atom feed link' do
       visit issues_dashboard_path(milestone_title: '', assignee_username: user.username)
       click_button 'Actions'
 
-      link = find_link('Subscribe to RSS feed')
-      params = CGI.parse(URI.parse(link[:href]).query)
+      link_href = wait_for('RSS feed link href') { find_link('Subscribe to RSS feed')[:href] }
+      params = CGI.parse(URI.parse(link_href).query)
       auto_discovery_link = find('link[type="application/atom+xml"]', visible: false)
       auto_discovery_params = CGI.parse(URI.parse(auto_discovery_link[:href]).query)
 
@@ -95,7 +94,7 @@ RSpec.describe 'Dashboard Issues filtering', :js, feature_category: :planning_vi
     end
   end
 
-  context 'filtering by label' do
+  context 'when filtering by label' do
     before do
       visit issues_dashboard_path
     end
@@ -103,8 +102,8 @@ RSpec.describe 'Dashboard Issues filtering', :js, feature_category: :planning_vi
     it 'shows all issues with the selected label' do
       select_tokens 'Label', '=', label.title, submit: true
 
-      expect(page).to have_content issue.title
-      expect(page).not_to have_content issue2.title
+      expect(page).to have_text issue.title
+      expect(page).to have_no_text issue2.title
     end
 
     it 'removes duplicate labels' do
@@ -116,7 +115,7 @@ RSpec.describe 'Dashboard Issues filtering', :js, feature_category: :planning_vi
     end
   end
 
-  context 'sorting' do
+  context 'with sorting' do
     before do
       create(:user_preference, user: user)
       visit issues_dashboard_path(assignee_username: user.username)

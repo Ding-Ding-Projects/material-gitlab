@@ -3,7 +3,7 @@ import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import CloneWikiModal from '~/wikis/components/clone_wiki_modal.vue';
 import { stubComponent, RENDER_ALL_SLOTS_TEMPLATE } from 'helpers/stub_component';
 
-describe('DeleteWikiModal', () => {
+describe('CloneWikiModal', () => {
   let wrapper;
   let glModalDirective;
 

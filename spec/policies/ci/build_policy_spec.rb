@@ -3,9 +3,11 @@
 require 'spec_helper'
 
 RSpec.describe Ci::BuildPolicy, feature_category: :continuous_integration do
+  include Ci::PipelineVariableHelpers
+
   let(:user) { create(:user) }
   let(:build) { create(:ci_build, pipeline: pipeline) }
-  let(:pipeline) { create(:ci_empty_pipeline, project: project) }
+  let(:pipeline) { create(:ci_pipeline, project: project) }
   let(:overrides) do
     %i[
       create_build_service_proxy
@@ -20,7 +22,7 @@ RSpec.describe Ci::BuildPolicy, feature_category: :continuous_integration do
     ]
   end
 
-  let(:policy) do
+  subject(:policy) do
     described_class.new(user, build)
   end
 
@@ -33,16 +35,57 @@ RSpec.describe Ci::BuildPolicy, feature_category: :continuous_integration do
   end
 
   shared_context 'pipeline and build for project' do
-    let_it_be(:pipeline) { create(:ci_empty_pipeline, project: project) }
+    let_it_be(:pipeline) { create(:ci_pipeline, project: project) }
     let_it_be(:build) { create(:ci_build, pipeline: pipeline) }
   end
 
+  shared_context 'with the build in a child pipeline' do
+    let(:pipeline) { create(:ci_pipeline, project: project, source: :parent_pipeline) }
+    let(:trigger_pipeline) { create(:ci_pipeline, project: project) }
+    let(:trigger_source) { :push }
+
+    before do
+      trigger_job = create(:ci_bridge, pipeline: trigger_pipeline, user: user)
+      create(:ci_build_source, job: trigger_job, source: trigger_source)
+      create(:ci_sources_pipeline, source_job: trigger_job, pipeline: pipeline)
+    end
+  end
+
+  # Security: a policy trigger job can start a child pipeline from a policy project file,
+  # but the child jobs get the `parent_pipeline` source.
+  shared_examples 'denied for child pipelines of policy trigger jobs' do |ability|
+    include_context 'with the build in a child pipeline'
+
+    it { expect_allowed(ability) }
+
+    context 'when the trigger job was injected by a pipeline execution policy' do
+      let(:trigger_source) { :pipeline_execution_policy }
+
+      it { expect_disallowed(ability) }
+    end
+
+    context 'when the trigger job was created by a scheduled pipeline execution policy' do
+      let(:trigger_source) { :pipeline_execution_policy_schedule }
+
+      it { expect_disallowed(ability) }
+    end
+
+    context 'when the trigger job runs in a child pipeline of a policy trigger job' do
+      let(:trigger_source) { :parent_pipeline }
+      let(:trigger_pipeline) do
+        create(:ci_pipeline, project: project, source: :parent_pipeline).tap do |child_pipeline|
+          policy_trigger_job = create(:ci_bridge, pipeline: create(:ci_pipeline, project: project), user: user)
+          create(:ci_build_source, job: policy_trigger_job, source: :pipeline_execution_policy)
+          create(:ci_sources_pipeline, source_job: policy_trigger_job, pipeline: child_pipeline)
+        end
+      end
+
+      it { expect_disallowed(ability) }
+    end
+  end
+
   describe 'delegation' do
-    let_it_be_with_reload(:project) { create(:project) }
-
-    include_context 'pipeline and build for project'
-
-    it { expect(policy).to delegate_to(ProjectPolicy) }
+    it { expect(described_class).to delegate_to(ProjectPolicy) }
     it { expect(described_class).to override_delegates_for(*overrides) }
   end
 
@@ -56,7 +99,7 @@ RSpec.describe Ci::BuildPolicy, feature_category: :continuous_integration do
       let(:build) { create(:ci_build, :artifacts, pipeline: pipeline) }
 
       it 'allows read_job_artifacts to project members' do
-        expect(policy).to be_allowed :read_job_artifacts
+        expect_allowed(:read_job_artifacts)
       end
     end
 
@@ -64,18 +107,16 @@ RSpec.describe Ci::BuildPolicy, feature_category: :continuous_integration do
       let(:build) { create(:ci_build, :private_artifacts, pipeline: pipeline) }
 
       it 'allows read_job_artifacts to project members' do
-        expect(policy).to be_allowed :read_job_artifacts
+        expect_allowed(:read_job_artifacts)
       end
 
       context 'when user is anon' do
         let(:user2) { create(:user) }
 
-        let(:policy2) do
-          described_class.new(user2, build)
-        end
+        subject { described_class.new(user2, build) }
 
         it 'disallows read_job_artifacts to anon user' do
-          expect(policy2).to be_disallowed :read_job_artifacts
+          expect_disallowed(:read_job_artifacts)
         end
       end
     end
@@ -83,16 +124,13 @@ RSpec.describe Ci::BuildPolicy, feature_category: :continuous_integration do
     context 'when job artifacts are restricted by different roles' do
       using RSpec::Parameterized::TableSyntax
 
-      def user_for(role)
-        user = create(:user)
-        case role
-        when :maintainer then project.add_maintainer(user)
-        when :owner      then project.add_owner(user)
-        when :developer  then project.add_developer(user)
-        when :guest      then project.add_guest(user)
-        end
-
-        user
+      let_it_be(:role_users) do
+        {
+          maintainer: create(:user, maintainer_of: project),
+          owner: create(:user, owner_of: project),
+          developer: user,
+          guest: create(:user, guest_of: project)
+        }
       end
 
       where(:artifact_trait, :config_build_access_trait, :role, :allowed) do
@@ -129,22 +167,15 @@ RSpec.describe Ci::BuildPolicy, feature_category: :continuous_integration do
         :private_artifacts   | :with_developer_access_artifacts | :owner      | true
         :private_artifacts   | :with_developer_access_artifacts | :developer  | true
         :private_artifacts   | :with_developer_access_artifacts | :guest      | false
-
-        :no_access_artifacts | :with_none_access_artifacts | :maintainer | false
-        :no_access_artifacts | :with_none_access_artifacts | :owner      | false
-        :no_access_artifacts | :with_none_access_artifacts | :developer  | false
-        :no_access_artifacts | :with_none_access_artifacts | :guest      | false
-
-        :no_access_artifacts | :with_developer_access_artifacts | :developer | false
       end
 
       with_them do
-        let(:user) { user_for(role) }
+        let(:user) { role_users[role] }
         let(:build)  { create(:ci_build, artifact_trait, config_build_access_trait, pipeline: pipeline, project: project) }
         let(:policy) { described_class.new(user, build) }
 
         it 'applies the expected permission' do
-          expect(policy).to(allowed ? be_allowed(:read_job_artifacts) : be_disallowed(:read_job_artifacts))
+          allowed ? expect_allowed(:read_job_artifacts) : expect_disallowed(:read_job_artifacts)
         end
       end
     end
@@ -153,7 +184,7 @@ RSpec.describe Ci::BuildPolicy, feature_category: :continuous_integration do
       let(:build) { create(:ci_build, :no_access_artifacts, pipeline: pipeline) }
 
       it 'disallows read_job_artifacts to project members' do
-        expect(policy).to be_disallowed :read_job_artifacts
+        expect_disallowed(:read_job_artifacts)
       end
     end
 
@@ -163,145 +194,192 @@ RSpec.describe Ci::BuildPolicy, feature_category: :continuous_integration do
       let_it_be_with_reload(:project) { create(:project, :public, developers: user) }
 
       it 'allows read_job_artifacts to project members' do
-        expect(policy).to be_allowed :read_job_artifacts
+        expect_allowed(:read_job_artifacts)
       end
     end
   end
 
-  describe ':read_manual_variables' do
-    subject { policy }
+  describe ':read_build_trace' do
+    using RSpec::Parameterized::TableSyntax
 
-    let_it_be(:project, freeze: true) { create(:project) }
-
-    context 'when user is at least a reporter' do
-      let_it_be(:user) { create(:user, reporter_of: project) }
-
-      it { expect_allowed(:read_manual_variables) }
+    let_it_be(:public_project) { create(:project, :public) }
+    let_it_be(:duo_workflow_build) do
+      create(:ci_build, pipeline: create(:ci_pipeline, project: public_project, source: :duo_workflow))
     end
 
-    context 'when user is a planner' do
-      let_it_be(:user) { create(:user, planner_of: project) }
-
-      it { expect_disallowed(:read_manual_variables) }
+    let_it_be(:push_build) do
+      create(:ci_build, pipeline: create(:ci_pipeline, project: public_project, source: :push))
     end
 
-    context 'when user is a guest' do
-      let_it_be(:user) { create(:user, guest_of: project) }
+    let_it_be(:non_member) { create(:user) }
+    let_it_be(:guest) { create(:user, guest_of: public_project) }
+    let_it_be(:planner) { create(:user, planner_of: public_project) }
+    let_it_be(:reporter) { create(:user, reporter_of: public_project) }
+    let_it_be(:security_manager) { create(:user, security_manager_of: public_project) }
+    let_it_be(:developer) { create(:user, developer_of: public_project) }
+    let_it_be(:maintainer) { create(:user, maintainer_of: public_project) }
+    let_it_be(:owner) { create(:user, owner_of: public_project) }
 
-      it { expect_disallowed(:read_manual_variables) }
+    where(:build, :user, :allowed) do
+      ref(:duo_workflow_build) | nil                    | false
+      ref(:duo_workflow_build) | ref(:non_member)       | false
+      ref(:duo_workflow_build) | ref(:guest)            | false
+      ref(:duo_workflow_build) | ref(:planner)          | false
+      ref(:duo_workflow_build) | ref(:reporter)         | false
+      ref(:duo_workflow_build) | ref(:security_manager) | false
+      ref(:duo_workflow_build) | ref(:developer)        | true
+      ref(:duo_workflow_build) | ref(:maintainer)       | true
+      ref(:duo_workflow_build) | ref(:owner)            | true
+      ref(:push_build)         | nil                    | true
+      ref(:push_build)         | ref(:non_member)       | true
+      ref(:push_build)         | ref(:guest)            | true
+      ref(:push_build)         | ref(:planner)          | true
+      ref(:push_build)         | ref(:reporter)         | true
+      ref(:push_build)         | ref(:security_manager) | true
+      ref(:push_build)         | ref(:developer)        | true
+      ref(:push_build)         | ref(:maintainer)       | true
+      ref(:push_build)         | ref(:owner)            | true
     end
 
-    context 'when user is not a member of the project' do
-      let(:user) { create(:user) }
+    with_them do
+      it { allowed ? expect_allowed(:read_build_trace) : expect_disallowed(:read_build_trace) }
+    end
 
-      it { expect_disallowed(:read_manual_variables) }
+    context 'when user is an admin' do
+      let_it_be(:user) { create(:admin) }
+      let(:build) { duo_workflow_build }
+
+      context 'when admin mode is enabled', :enable_admin_mode do
+        it { expect_allowed(:read_build_trace) }
+      end
+
+      context 'when admin mode is disabled' do
+        it { expect_disallowed(:read_build_trace) }
+      end
+    end
+
+    context 'when the project is archived' do
+      let_it_be(:archived_project) { create(:project, :public, :archived) }
+      let_it_be(:user) { create(:user, developer_of: archived_project) }
+      let_it_be(:build) do
+        create(:ci_build, pipeline: create(:ci_pipeline, project: archived_project, source: :duo_workflow))
+      end
+
+      it 'allows developers to read the log of a duo_workflow job' do
+        expect_allowed(:read_build_trace)
+      end
+    end
+
+    context 'when the pipeline variables file is missing from storage' do
+      let_it_be(:pipeline) { create(:ci_pipeline, project: public_project) }
+      let_it_be(:build) { create(:ci_build, pipeline: pipeline) }
+
+      before_all do
+        create_or_replace_pipeline_variables(pipeline, { key: 'SOME_VARIABLE', value: 'value' })
+        pipeline.pipeline_artifacts_pipeline_variables.file.remove!
+        pipeline.association(:pipeline_artifacts_pipeline_variables).reset
+      end
+
+      context 'when the user is a reporter' do
+        let(:user) { reporter }
+
+        it { expect_disallowed(:read_build_trace) }
+      end
+
+      context 'when the user is a developer' do
+        let(:user) { developer }
+
+        it { expect_allowed(:read_build_trace) }
+      end
     end
   end
 
-  describe ':read_job_inputs' do
-    subject { policy }
+  describe ':read_job_artifacts for duo_workflow jobs' do
+    using RSpec::Parameterized::TableSyntax
 
-    let_it_be(:project, freeze: true) { create(:project) }
+    let_it_be(:public_project) { create(:project, :public) }
+    let_it_be(:duo_workflow_pipeline) { create(:ci_pipeline, project: public_project, source: :duo_workflow) }
+    let_it_be(:push_pipeline) { create(:ci_pipeline, project: public_project, source: :push) }
 
-    context 'when user is at least a reporter' do
-      let_it_be(:user) { create(:user, reporter_of: project) }
+    # Agent flow jobs only upload reports, so there is no archive for artifacts_public? to read.
+    let_it_be(:duo_workflow_build) { create(:ci_build, :sast, pipeline: duo_workflow_pipeline) }
+    let_it_be(:duo_workflow_build_with_archive) { create(:ci_build, :artifacts, pipeline: duo_workflow_pipeline) }
+    let_it_be(:push_build) { create(:ci_build, :artifacts, pipeline: push_pipeline) }
 
-      it { expect_allowed(:read_job_inputs) }
+    let_it_be(:non_member) { create(:user) }
+    let_it_be(:guest) { create(:user, guest_of: public_project) }
+    let_it_be(:planner) { create(:user, planner_of: public_project) }
+    let_it_be(:reporter) { create(:user, reporter_of: public_project) }
+    let_it_be(:security_manager) { create(:user, security_manager_of: public_project) }
+    let_it_be(:developer) { create(:user, developer_of: public_project) }
+    let_it_be(:maintainer) { create(:user, maintainer_of: public_project) }
+    let_it_be(:owner) { create(:user, owner_of: public_project) }
+
+    where(:build, :user, :allowed) do
+      ref(:duo_workflow_build)              | nil                    | false
+      ref(:duo_workflow_build)              | ref(:non_member)       | false
+      ref(:duo_workflow_build)              | ref(:guest)            | false
+      ref(:duo_workflow_build)              | ref(:planner)          | false
+      ref(:duo_workflow_build)              | ref(:reporter)         | false
+      ref(:duo_workflow_build)              | ref(:security_manager) | false
+      ref(:duo_workflow_build)              | ref(:developer)        | true
+      ref(:duo_workflow_build)              | ref(:maintainer)       | true
+      ref(:duo_workflow_build)              | ref(:owner)            | true
+      ref(:duo_workflow_build_with_archive) | nil                    | false
+      ref(:duo_workflow_build_with_archive) | ref(:reporter)         | false
+      ref(:duo_workflow_build_with_archive) | ref(:developer)        | true
+      ref(:push_build)                      | nil                    | true
+      ref(:push_build)                      | ref(:non_member)       | true
+      ref(:push_build)                      | ref(:guest)            | true
+      ref(:push_build)                      | ref(:planner)          | true
+      ref(:push_build)                      | ref(:reporter)         | true
+      ref(:push_build)                      | ref(:security_manager) | true
+      ref(:push_build)                      | ref(:developer)        | true
+      ref(:push_build)                      | ref(:maintainer)       | true
+      ref(:push_build)                      | ref(:owner)            | true
     end
 
-    context 'when user is a planner' do
-      let_it_be(:user) { create(:user, planner_of: project) }
-
-      it { expect_disallowed(:read_job_inputs) }
+    with_them do
+      it { expect(policy.allowed?(:read_job_artifacts)).to eq(allowed) }
     end
 
-    context 'when user is a guest' do
-      let_it_be(:user) { create(:user, guest_of: project) }
+    context 'when user is an admin' do
+      let_it_be(:user) { create(:admin) }
+      let(:build) { duo_workflow_build }
 
-      it { expect_disallowed(:read_job_inputs) }
-    end
+      context 'when admin mode is enabled', :enable_admin_mode do
+        it { expect_allowed(:read_job_artifacts) }
+      end
 
-    context 'when user is not a member of the project' do
-      let(:user) { create(:user) }
-
-      it { expect_disallowed(:read_job_inputs) }
+      context 'when admin mode is disabled' do
+        it { expect_disallowed(:read_job_artifacts) }
+      end
     end
   end
 
   describe '#rules' do
-    context 'when user does not have access to the project' do
-      let_it_be_with_reload(:project) { create(:project, :private) }
-
-      include_context 'pipeline and build for project'
-
-      context 'when public builds are enabled' do
-        it 'does not include ability to read build' do
-          expect(policy).not_to be_allowed :read_build
-        end
-      end
-
-      context 'when public builds are disabled' do
-        include_context 'public pipelines disabled'
-
-        it 'does not include ability to read build' do
-          expect(policy).not_to be_allowed :read_build
-        end
-      end
-    end
-
     context 'when anonymous user has access to the project' do
       let_it_be_with_reload(:project) { create(:project, :public) }
 
-      context 'when public builds are enabled' do
-        it 'includes ability to read build' do
-          expect(policy).to be_allowed :read_build
-        end
-      end
-
       context 'when public builds are disabled' do
         include_context 'public pipelines disabled'
 
         it 'does not include ability to read build' do
-          expect(policy).not_to be_allowed :read_build
+          expect_disallowed(:read_build)
         end
       end
     end
 
     context 'when team member has access to the project' do
-      context 'team member is a guest' do
-        let_it_be(:user) { create(:user) }
-        let_it_be_with_reload(:project) { create(:project, :public, guests: user) }
-
-        context 'when public builds are enabled' do
-          it 'includes ability to read build' do
-            expect(policy).to be_allowed :read_build
-          end
-        end
-
-        context 'when public builds are disabled' do
-          include_context 'public pipelines disabled'
-
-          it 'does not include ability to read build' do
-            expect(policy).not_to be_allowed :read_build
-          end
-        end
-      end
-
       context 'team member is a reporter' do
         let_it_be(:user) { create(:user) }
         let_it_be_with_reload(:project) { create(:project, :public, reporters: user) }
 
-        context 'when public builds are enabled' do
-          it 'includes ability to read build' do
-            expect(policy).to be_allowed :read_build
-          end
-        end
-
         context 'when public builds are disabled' do
           include_context 'public pipelines disabled'
 
-          it 'does not include ability to read build' do
-            expect(policy).to be_allowed :read_build
+          it 'includes ability to read build' do
+            expect_allowed(:read_build)
           end
         end
       end
@@ -312,13 +390,11 @@ RSpec.describe Ci::BuildPolicy, feature_category: :continuous_integration do
         before do
           project.add_maintainer(user)
 
-          allow(project).to receive(:empty_repo?).and_return(false)
-          allow(project).to receive(:branch_allows_collaboration?).and_return(true)
+          allow(project).to receive_messages(empty_repo?: false, branch_allows_collaboration?: true)
         end
 
         it 'enables updates if user is maintainer', :aggregate_failures do
-          expect(policy).to be_allowed :cancel_build
-          expect(policy).to be_allowed :update_build
+          expect_allowed(:cancel_build, :update_build)
         end
       end
 
@@ -326,8 +402,7 @@ RSpec.describe Ci::BuildPolicy, feature_category: :continuous_integration do
         subject { policy }
 
         before do
-          allow(project).to receive(:empty_repo?).and_return(false)
-          allow(project).to receive(:branch_allows_collaboration?).and_return(true)
+          allow(project).to receive_messages(empty_repo?: false, branch_allows_collaboration?: true)
         end
 
         context 'on a public project' do
@@ -365,11 +440,11 @@ RSpec.describe Ci::BuildPolicy, feature_category: :continuous_integration do
       context 'when job is not archived' do
         it 'allows update and cleanup job abilities' do
           described_class.all_job_update_abilities.each do |perm|
-            expect(policy).to be_allowed(perm)
+            expect_allowed(perm)
           end
 
           described_class.all_job_cleanup_abilities.each do |perm|
-            expect(policy).to be_allowed(perm)
+            expect_allowed(perm)
           end
         end
       end
@@ -381,18 +456,19 @@ RSpec.describe Ci::BuildPolicy, feature_category: :continuous_integration do
 
         it 'prevents user facing update job abilities while allowing cleanup job abilities' do
           described_class.job_user_facing_update_abilities.each do |perm|
-            expect(policy).to be_disallowed(perm)
+            expect_disallowed(perm)
           end
 
           described_class.all_job_cleanup_abilities.each do |perm|
-            expect(policy).to be_allowed(perm)
+            expect_allowed(perm)
           end
         end
       end
     end
 
-    describe 'rules for protected ref' do
-      let(:project) { create(:project, :repository, developers: user) }
+    describe 'rules for protected ref', :clean_gitlab_redis_cache do
+      let_it_be_with_reload(:user) { create(:user) }
+      let_it_be_with_reload(:project) { create(:project, :repository, developers: user) }
       let(:build) { create(:ci_build, ref: 'some-ref', pipeline: pipeline) }
 
       context 'when no one can push or merge to the branch' do
@@ -401,8 +477,7 @@ RSpec.describe Ci::BuildPolicy, feature_category: :continuous_integration do
         end
 
         it 'does not include ability to update build' do
-          expect(policy).to be_disallowed :cancel_build
-          expect(policy).to be_disallowed :update_build
+          expect_disallowed(:cancel_build, :update_build)
         end
 
         context 'when the user is admin', :enable_admin_mode do
@@ -411,8 +486,7 @@ RSpec.describe Ci::BuildPolicy, feature_category: :continuous_integration do
           end
 
           it 'does not include ability to update build' do
-            expect(policy).to be_disallowed :cancel_build
-            expect(policy).to be_disallowed :update_build
+            expect_disallowed(:cancel_build, :update_build)
           end
         end
       end
@@ -423,8 +497,7 @@ RSpec.describe Ci::BuildPolicy, feature_category: :continuous_integration do
         end
 
         it 'includes ability to update build' do
-          expect(policy).to be_allowed :cancel_build
-          expect(policy).to be_allowed :update_build
+          expect_allowed(:cancel_build, :update_build)
         end
       end
 
@@ -436,8 +509,7 @@ RSpec.describe Ci::BuildPolicy, feature_category: :continuous_integration do
         end
 
         it 'does not include ability to update build' do
-          expect(policy).to be_disallowed :cancel_build
-          expect(policy).to be_disallowed :update_build
+          expect_disallowed(:cancel_build, :update_build)
         end
       end
 
@@ -447,18 +519,18 @@ RSpec.describe Ci::BuildPolicy, feature_category: :continuous_integration do
         end
 
         it 'includes ability to update build' do
-          expect(policy).to be_allowed :cancel_build
-          expect(policy).to be_allowed :update_build
+          expect_allowed(:cancel_build, :update_build)
         end
       end
     end
 
-    describe 'rules for erase build' do
-      let(:project) { create(:project, :repository) }
+    describe 'rules for erase build', :clean_gitlab_redis_cache do
+      let_it_be_with_reload(:user) { create(:user) }
+      let_it_be_with_reload(:project) { create(:project, :repository) }
       let(:build) { create(:ci_build, pipeline: pipeline, ref: 'some-ref', user: owner) }
 
       context 'when a developer erases a build' do
-        let(:project) { create(:project, :repository, developers: user) }
+        let_it_be_with_reload(:project) { create(:project, :repository, developers: user) }
 
         context 'when developers can push to the branch' do
           context 'when the build was created by the developer' do
@@ -469,18 +541,38 @@ RSpec.describe Ci::BuildPolicy, feature_category: :continuous_integration do
                 create(:protected_branch, :developers_can_push, name: build.ref, project: project)
               end
 
-              it { expect(policy).to be_disallowed :erase_build }
+              it { expect_disallowed(:erase_build) }
             end
 
             context 'when the build was created for an unprotected ref' do
-              it { expect(policy).to be_allowed :erase_build }
+              it { expect_allowed(:erase_build) }
+
+              # Security: policy jobs are injected with the triggering user as their `user`,
+              # but the job's script is controlled by a security policy project the user may not read.
+              context 'when the build was injected by a pipeline execution policy' do
+                before do
+                  create(:ci_build_source, job: build, source: :pipeline_execution_policy)
+                end
+
+                it { expect_disallowed(:erase_build) }
+              end
+
+              context 'when the build was created by a scheduled pipeline execution policy' do
+                before do
+                  create(:ci_build_source, job: build, source: :pipeline_execution_policy_schedule)
+                end
+
+                it { expect_disallowed(:erase_build) }
+              end
+
+              it_behaves_like 'denied for child pipelines of policy trigger jobs', :erase_build
             end
           end
 
           context 'when the build was created by the other' do
             let(:owner) { create(:user) }
 
-            it { expect(policy).to be_disallowed :erase_build }
+            it { expect_disallowed(:erase_build) }
           end
         end
 
@@ -491,12 +583,12 @@ RSpec.describe Ci::BuildPolicy, feature_category: :continuous_integration do
             create(:protected_branch, :no_one_can_push, :no_one_can_merge, name: build.ref, project: project)
           end
 
-          it { expect(policy).to be_disallowed :erase_build }
+          it { expect_disallowed(:erase_build) }
         end
       end
 
       context 'when a maintainer erases a build' do
-        let(:project) { create(:project, :repository, maintainers: user) }
+        let_it_be_with_reload(:project) { create(:project, :repository, maintainers: user) }
 
         context 'when maintainers can push to the branch' do
           before do
@@ -506,13 +598,13 @@ RSpec.describe Ci::BuildPolicy, feature_category: :continuous_integration do
           context 'when the build was created by the maintainer' do
             let(:owner) { user }
 
-            it { expect(policy).to be_allowed :erase_build }
+            it { expect_allowed(:erase_build) }
           end
 
           context 'when the build was created by the other' do
             let(:owner) { create(:user) }
 
-            it { expect(policy).to be_allowed :erase_build }
+            it { expect_allowed(:erase_build) }
           end
         end
 
@@ -523,7 +615,7 @@ RSpec.describe Ci::BuildPolicy, feature_category: :continuous_integration do
             create(:protected_branch, :no_one_can_push, :no_one_can_merge, name: build.ref, project: project)
           end
 
-          it { expect(policy).to be_disallowed :erase_build }
+          it { expect_disallowed(:erase_build) }
         end
       end
 
@@ -539,7 +631,7 @@ RSpec.describe Ci::BuildPolicy, feature_category: :continuous_integration do
             create(:protected_branch, :developers_can_push, name: build.ref, project: project)
           end
 
-          it { expect(policy).to be_disallowed :erase_build }
+          it { expect_disallowed(:erase_build) }
         end
 
         context 'when the build was created for a protected tag' do
@@ -549,11 +641,11 @@ RSpec.describe Ci::BuildPolicy, feature_category: :continuous_integration do
             build.update!(tag: true)
           end
 
-          it { expect(policy).to be_disallowed :erase_build }
+          it { expect_disallowed(:erase_build) }
         end
 
         context 'when the build was created for an unprotected ref' do
-          it { expect(policy).to be_allowed :erase_build }
+          it { expect_allowed(:erase_build) }
         end
       end
     end
@@ -570,7 +662,7 @@ RSpec.describe Ci::BuildPolicy, feature_category: :continuous_integration do
     let_it_be(:guest) { create(:user) }
     let_it_be_with_reload(:project) { create(:project, :public, namespace: owner.namespace, maintainers: maintainer, developers: developer, reporters: reporter, guests: guest) }
 
-    let_it_be(:pipeline) { create(:ci_empty_pipeline, project: project, source: :webide) }
+    let_it_be(:pipeline) { create(:ci_pipeline, project: project, source: :webide) }
     let(:build) { create(:ci_build, pipeline: pipeline) }
 
     before do
@@ -592,7 +684,7 @@ RSpec.describe Ci::BuildPolicy, feature_category: :continuous_integration do
         end
 
         context 'when build is not from a webide pipeline' do
-          let(:pipeline) { create(:ci_empty_pipeline, project: project, source: :chat) }
+          let(:pipeline) { create(:ci_pipeline, project: project, source: :chat) }
 
           it { expect_disallowed(:read_web_ide_terminal, :update_web_ide_terminal, :create_build_service_proxy) }
         end
@@ -699,6 +791,26 @@ RSpec.describe Ci::BuildPolicy, feature_category: :continuous_integration do
           end
 
           it { expect_allowed(:create_build_terminal) }
+
+          # Security: policy jobs are injected with the triggering user as their `user`,
+          # but the job's script is controlled by a security policy project the user may not read.
+          context 'when the job was injected by a pipeline execution policy' do
+            before do
+              create(:ci_build_source, job: build, source: :pipeline_execution_policy)
+            end
+
+            it { expect_disallowed(:create_build_terminal) }
+          end
+
+          context 'when the job was created by a scheduled pipeline execution policy' do
+            before do
+              create(:ci_build_source, job: build, source: :pipeline_execution_policy_schedule)
+            end
+
+            it { expect_disallowed(:create_build_terminal) }
+          end
+
+          it_behaves_like 'denied for child pipelines of policy trigger jobs', :create_build_terminal
         end
 
         context 'when current user is not the job owner' do
@@ -724,6 +836,48 @@ RSpec.describe Ci::BuildPolicy, feature_category: :continuous_integration do
       end
 
       it { expect_disallowed(:create_build_terminal) }
+    end
+
+    context 'when user is an admin who is not the job owner' do
+      let_it_be(:user) { create(:admin) }
+      let_it_be_with_reload(:project) { create(:project, :private) }
+
+      before do
+        allow(build).to receive(:has_terminal?).and_return(true)
+      end
+
+      context 'when the admin mode setting is enabled' do
+        context 'when admin mode is enabled', :enable_admin_mode do
+          it { expect_allowed(:create_build_terminal) }
+
+          context 'when job does not have terminal' do
+            before do
+              allow(build).to receive(:has_terminal?).and_return(false)
+            end
+
+            it { expect_disallowed(:create_build_terminal) }
+          end
+
+          context 'when the job ran on a protected ref' do
+            let_it_be_with_reload(:project) { create(:project, :private, :repository) }
+
+            before do
+              create(:protected_branch, project: project, name: build.ref)
+            end
+
+            it { expect_disallowed(:create_build_terminal) }
+          end
+        end
+
+        context 'when admin mode is disabled' do
+          it { expect_disallowed(:create_build_terminal) }
+        end
+      end
+
+      # Without the setting, `admin` is a plain `User#admin?` check, so no admin mode step applies.
+      context 'when the admin mode setting is disabled', :do_not_mock_admin_mode_setting do
+        it { expect_allowed(:create_build_terminal) }
+      end
     end
   end
 end

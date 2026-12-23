@@ -21,62 +21,72 @@ describe('initTitleRegexToggle', () => {
     resetHTMLFixture();
   });
 
-  it('does not throw when elements are missing', () => {
-    setHTMLFixture('<div></div>');
+  describe('when elements are missing', () => {
+    it('does not throw', () => {
+      setHTMLFixture('<div></div>');
 
-    expect(() => initTitleRegexToggle()).not.toThrow();
+      expect(() => initTitleRegexToggle()).not.toThrow();
+    });
   });
 
   describe('on initialization', () => {
-    it('hides fields and disables inputs when checkbox is unchecked', () => {
-      createFixture({ checked: false, hidden: false });
-      initTitleRegexToggle();
+    describe('when checkbox is unchecked', () => {
+      it('hides fields and disables inputs', () => {
+        createFixture({ checked: false, hidden: false });
+        initTitleRegexToggle();
 
-      expect(getToggle().getAttribute('aria-expanded')).toBe('false');
-      expect(getFields()).toHaveClass('gl-hidden');
-      getInputs().forEach((input) => {
-        expect(input).toBeDisabled();
+        expect(getToggle().getAttribute('aria-expanded')).toBe('false');
+        expect(getFields()).toHaveClass('gl-hidden');
+        getInputs().forEach((input) => {
+          expect(input).toBeDisabled();
+        });
       });
     });
 
-    it('shows fields and enables inputs when checkbox is checked', () => {
-      createFixture({ checked: true, hidden: true });
-      initTitleRegexToggle();
+    describe('when checkbox is checked', () => {
+      it('shows fields and enables inputs', () => {
+        createFixture({ checked: true, hidden: true });
+        initTitleRegexToggle();
 
-      expect(getToggle().getAttribute('aria-expanded')).toBe('true');
-      expect(getFields()).not.toHaveClass('gl-hidden');
-      getInputs().forEach((input) => {
-        expect(input).not.toBeDisabled();
+        expect(getToggle().getAttribute('aria-expanded')).toBe('true');
+        expect(getFields()).not.toHaveClass('gl-hidden');
+        getInputs().forEach((input) => {
+          expect(input).not.toBeDisabled();
+        });
       });
     });
   });
 
   describe('on checkbox change', () => {
-    it('shows fields and enables inputs when checked', () => {
-      createFixture({ checked: false });
-      initTitleRegexToggle();
+    describe('when checked', () => {
+      it('shows fields and enables inputs', () => {
+        createFixture({ checked: false });
+        initTitleRegexToggle();
 
-      getToggle().checked = true;
-      getToggle().dispatchEvent(new Event('change'));
+        getToggle().checked = true;
+        getToggle().dispatchEvent(new Event('change'));
 
-      expect(getToggle().getAttribute('aria-expanded')).toBe('true');
-      expect(getFields()).not.toHaveClass('gl-hidden');
-      getInputs().forEach((input) => {
-        expect(input).not.toBeDisabled();
+        expect(getToggle().getAttribute('aria-expanded')).toBe('true');
+        expect(getFields()).not.toHaveClass('gl-hidden');
+        getInputs().forEach((input) => {
+          expect(input).not.toBeDisabled();
+        });
       });
     });
 
-    it('hides fields and disables inputs when unchecked', () => {
-      createFixture({ checked: true, hidden: false });
-      initTitleRegexToggle();
+    describe('when unchecked', () => {
+      it('hides fields and disables inputs', () => {
+        createFixture({ checked: true, hidden: false });
+        initTitleRegexToggle();
 
-      getToggle().checked = false;
-      getToggle().dispatchEvent(new Event('change'));
+        getToggle().checked = false;
+        getToggle().dispatchEvent(new Event('change'));
 
-      expect(getToggle().getAttribute('aria-expanded')).toBe('false');
-      expect(getFields()).toHaveClass('gl-hidden');
-      getInputs().forEach((input) => {
-        expect(input).toBeDisabled();
+        expect(getToggle().getAttribute('aria-expanded')).toBe('false');
+        expect(getFields()).toHaveClass('gl-hidden');
+        getInputs().forEach((input) => {
+          expect(input).toBeDisabled();
+        });
       });
     });
   });

@@ -49,12 +49,14 @@ module Mutations
             description: 'OAuth client secret for the MCP server.'
 
           authorize :update_ai_catalog_mcp_server
+          authorize_granular_token permissions: :update_ai_catalog_mcp_server,
+            boundary: :instance, boundary_type: :instance
 
           def resolve(id:, **args)
             mcp_server = authorized_find!(id: id)
 
             result = ::Ai::Catalog::McpServers::UpdateService.new(
-              organization: context[:current_organization],
+              organization: mcp_server.organization,
               current_user: current_user,
               mcp_server: mcp_server,
               params: args

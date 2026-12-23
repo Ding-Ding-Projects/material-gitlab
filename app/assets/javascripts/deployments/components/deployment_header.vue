@@ -1,16 +1,8 @@
 <script>
-import {
-  GlBadge,
-  GlIcon,
-  GlLink,
-  GlSkeletonLoader,
-  GlSprintf,
-  GlTooltipDirective as GlTooltip,
-  GlTruncateText,
-} from '@gitlab/ui';
+import { GlBadge, GlIcon, GlLink, GlSkeletonLoader, GlSprintf, GlTruncateText } from '@gitlab/ui';
 import ClipboardButton from '~/vue_shared/components/clipboard_button.vue';
 import TimeAgoTooltip from '~/vue_shared/components/time_ago_tooltip.vue';
-import { s__, __ } from '~/locale';
+import { s__ } from '~/locale';
 import DeploymentStatusLink from '~/environments/components/deployment_status_link.vue';
 import DeploymentCommit from '~/environments/components/commit.vue';
 import { renderGFM } from '~/behaviors/markdown/render_gfm';
@@ -32,7 +24,6 @@ export default {
     DeploymentCommit,
   },
   directives: {
-    GlTooltip,
     SafeHtml,
   },
   props: {
@@ -100,27 +91,26 @@ export default {
     },
     timeagoText() {
       return this.isFinished(this.deployment)
-        ? this.$options.i18n.finishedTimeagoText
-        : this.$options.i18n.startedTimeagoText;
+        ? s__('Deployment|Finished %{timeago} by %{username}')
+        : s__('Deployment|Started %{timeago} by %{username}');
     },
     timeagoTime() {
       return this.isFinished(this.deployment) ? this.finishedAt : this.createdAt;
     },
   },
-  mounted() {
-    renderGFM(this.$refs['gfm-content']);
+  watch: {
+    'release.descriptionHtml': {
+      immediate: true,
+      handler(html) {
+        if (!html) return;
+        this.$nextTick(() => renderGFM(this.$refs['gfm-content']));
+      },
+    },
   },
   methods: {
     isFinished,
   },
   safeHtmlConfig: { ADD_TAGS: ['gl-emoji'] },
-  i18n: {
-    copyButton: __('Copy commit SHA'),
-    needsApproval: s__('Deployment|Needs Approval'),
-    startedTimeagoText: s__('Deployment|Started %{timeago} by %{username}'),
-    finishedTimeagoText: s__('Deployment|Finished %{timeago} by %{username}'),
-    releaseNotes: s__('Deployment|%{releaseName} release notes:'),
-  },
 };
 </script>
 <template>
@@ -137,7 +127,7 @@ export default {
     <div class="gl-mb-3 gl-flex gl-flex-wrap gl-items-center gl-gap-3">
       <deployment-status-link :status="status" :deployment-job="job" />
       <gl-badge v-if="needsApproval" variant="warning">
-        {{ $options.i18n.needsApproval }}
+        {{ s__('Deployment|Needs Approval') }}
       </gl-badge>
       <div class="gl-flex gl-items-center">
         <gl-icon name="environment" class="gl-mr-2" />
@@ -145,13 +135,13 @@ export default {
       </div>
       <div v-if="shortSha" class="gl-flex gl-items-center gl-font-monospace">
         <gl-icon ref="deployment-commit-icon" name="commit" class="gl-mr-2" />
-        <gl-link v-gl-tooltip :title="$options.i18n.commitSha" :href="commitPath">
+        <gl-link :href="commitPath">
           {{ shortSha }}
         </gl-link>
         <clipboard-button
           :text="shortSha"
           category="tertiary"
-          :title="$options.i18n.copyButton"
+          :title="__('Copy commit SHA')"
           size="small"
         />
       </div>
@@ -171,7 +161,7 @@ export default {
     </div>
     <deployment-commit :commit="commit" />
     <p v-if="release" class="gl-my-3 gl-font-bold">
-      <gl-sprintf :message="$options.i18n.releaseNotes">
+      <gl-sprintf :message="s__('Deployment|%{releaseName} release notes:')">
         <template #releaseName>
           <gl-link :href="release.links.selfUrl" data-testid="release-page-link">
             {{ release.name }}

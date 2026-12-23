@@ -7,6 +7,16 @@ ignored_columns:
 replication_targets:
   - name: clickhouse_main
     target: siphon_notes
+    consistency_checks:
+      - identifier: notes
+        columns:
+          - author_id
+          - id
+          - namespace_id
+          - noteable_id
+          - noteable_type
+          - organization_id
+          - project_id
     dedup_by_columns_lookup_table: siphon_notes_pg_pkey_ordered
     dedup_by:
       - id
@@ -16,3 +26,6 @@ replication_targets:
         - namespace_id
         - organization_id
         - project_id
+  - name: gcs_parquet_consumer
+    dedup_by:
+      - id

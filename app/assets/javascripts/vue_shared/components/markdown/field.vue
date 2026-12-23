@@ -135,6 +135,11 @@ export default {
       required: false,
       default: false,
     },
+    readableWidth: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
   },
   emits: ['enable-content-editor', 'handle-suggest-dismissed'],
   data() {
@@ -249,7 +254,7 @@ export default {
 
     markdownEditorEventHub.$emit(MARKDOWN_EDITOR_READY_EVENT);
   },
-  beforeDestroy() {
+  beforeUnmount() {
     if (this.glForm) {
       this.glForm.destroy();
     }
@@ -342,7 +347,7 @@ export default {
       :class="{ 'gl-sticky gl-top-0 gl-z-3 gl-bg-default': immersive }"
       data-testid="header-container"
     >
-      <slot v-if="immersive" name="header"></slot>
+      <slot v-if="immersive" name="header" />
       <markdown-header
         :editor-ai-actions="editorAiActions"
         :preview-markdown="previewMarkdown"
@@ -359,12 +364,13 @@ export default {
         data-testid="markdownHeader"
         :restricted-tool-bar-items="restrictedToolBarItems"
         :immersive="immersive"
+        :class="{ 'md-readable-width-inset': readableWidth }"
         @show-preview="showPreview"
         @hide-preview="hidePreview"
         @handle-suggest-dismissed="() => $emit('handle-suggest-dismissed')"
       >
         <template #header-buttons>
-          <slot name="header-buttons"></slot>
+          <slot name="header-buttons" />
           <div class="gl-grow">
             <markdown-toolbar
               v-if="immersive"
@@ -377,12 +383,13 @@ export default {
           </div>
         </template>
       </markdown-header>
+      <slot name="before-content" />
     </div>
     <div v-show="!previewMarkdown" class="md-write-holder">
       <div class="zen-backdrop">
-        <slot name="textarea"></slot>
+        <slot name="textarea" />
         <a
-          v-gl-tooltip.placement.left
+          v-gl-tooltip.left
           class="zen-control zen-control-leave js-zen-leave gl-button btn-default-tertiary btn-icon btn-sm"
           href="#"
           :title="__('Exit full screen')"
@@ -398,7 +405,7 @@ export default {
           :class="{ 'gl-border-t': showContentEditorSwitcher }"
           @enable-content-editor="$emit('enable-content-editor')"
         >
-          <template v-if="glSlots().toolbar" #toolbar><slot name="toolbar"></slot></template>
+          <template v-if="glSlots().toolbar" #toolbar><slot name="toolbar" /></template>
         </markdown-toolbar>
       </div>
     </div>
@@ -416,7 +423,11 @@ export default {
         :help-page-path="helpPagePath"
       />
       <template v-else>
-        <div v-safe-html:[$options.safeHtmlConfig]="markdownPreview" class="md"></div>
+        <div
+          v-safe-html:[$options.safeHtmlConfig]="markdownPreview"
+          class="md"
+          :class="{ 'md-readable-width': readableWidth }"
+        ></div>
       </template>
     </div>
     <div

@@ -70,7 +70,6 @@ export default {
     schedulesLoading: {
       type: Boolean,
       required: true,
-      default: true,
     },
     mappedParticipants: {
       type: Array,
@@ -148,7 +147,7 @@ export default {
     this.ruleContainer?.addEventListener('focusin', this.addFocus);
     this.ruleContainer?.addEventListener('focusout', this.removeFocus);
   },
-  beforeDestroy() {
+  beforeUnmount() {
     this.ruleContainer?.removeEventListener('focusin', this.addFocus);
     this.ruleContainer?.removeEventListener('focusout', this.removeFocus);
   },

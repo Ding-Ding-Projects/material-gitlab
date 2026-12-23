@@ -19,7 +19,7 @@ RSpec.describe BranchRules::DestroyService, feature_category: :source_code_manag
       # We need to stub the call inside the nested services first
       allow(Ability).to receive(:allowed?).and_return(true)
       allow(Ability)
-        .to receive(:allowed?).with(user, :destroy_protected_branch, branch_rule)
+        .to receive(:allowed?).with(user, :delete_branch_rule, branch_rule)
         .and_return(action_allowed)
     end
 
@@ -29,7 +29,7 @@ RSpec.describe BranchRules::DestroyService, feature_category: :source_code_manag
       it 'returns an access denied error response', :aggregate_failures do
         expect(execute).to be_error
         expect(execute.reason).to eq(:access_denied)
-        expect(execute.message).to eq('Failed to delete branch rule')
+        expect(execute.message).to eq(s_('BranchRules|Failed to delete branch rule.'))
         expect(execute.payload[:errors]).to contain_exactly('Not allowed')
       end
     end
@@ -38,6 +38,14 @@ RSpec.describe BranchRules::DestroyService, feature_category: :source_code_manag
       it 'deletes the ProtectedBranch and returns a success execute' do
         expect(execute[:status]).to eq(:success)
         expect(protected_branch).to be_destroyed
+      end
+
+      it 'skips authorization on the protected branch destroy service' do
+        service = ProtectedBranches::DestroyService.new(project, user)
+        allow(ProtectedBranches::DestroyService).to receive(:new).and_return(service)
+        expect(service).to receive(:execute).with(protected_branch, skip_authorization: true).and_call_original
+
+        expect(execute[:status]).to eq(:success)
       end
 
       context 'if the deletion fails' do
@@ -62,6 +70,11 @@ RSpec.describe BranchRules::DestroyService, feature_category: :source_code_manag
       # ee/spec/services/ee/branch_rules/destroy_service_spec.rb.
       it 'returns a service response' do
         expect(execute).to be_a(ServiceResponse)
+      end
+
+      it 'returns an error response', :aggregate_failures, unless: Gitlab.ee? do
+        expect(execute).to be_error
+        expect(execute.message).to eq(s_('BranchRules|All branches rules cannot be deleted.'))
       end
     end
 

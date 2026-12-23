@@ -72,11 +72,13 @@ describe('SbomReportsErrorsAlert component', () => {
       expect(findSbomErrorDescription().text()).toBe('custom description');
     });
 
-    it('renders the default value when none is provided', () => {
-      const defaultDescription =
-        'The following SBOM reports could not be parsed. Therefore the list of components may be incomplete.';
+    describe('when none is provided', () => {
+      it('renders the default value', () => {
+        const defaultDescription =
+          'The following SBOM reports could not be parsed. Therefore the list of components may be incomplete.';
 
-      expect(findSbomErrorDescription().text()).toBe(defaultDescription);
+        expect(findSbomErrorDescription().text()).toBe(defaultDescription);
+      });
     });
   });
 

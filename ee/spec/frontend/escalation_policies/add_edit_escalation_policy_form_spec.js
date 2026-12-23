@@ -63,8 +63,10 @@ describe('AddEscalationPolicyForm', () => {
   const findMaxRulesText = () => wrapper.findByTestId('max-rules-text');
 
   describe('Escalation rules', () => {
-    it('should render one default rule when rules were not provided', () => {
-      expect(findRules()).toHaveLength(1);
+    describe('when rules were not provided', () => {
+      it('should render one default rule', () => {
+        expect(findRules()).toHaveLength(1);
+      });
     });
 
     it('should render all the rules if they were provided', async () => {
@@ -79,19 +81,25 @@ describe('AddEscalationPolicyForm', () => {
       expect(link.text()).toMatchInterpolatedText(i18n.addRule);
     });
 
-    it('should show max rules message when at max rules capacity', async () => {
-      // Create 10 rules
-      const rules = Array(MAX_RULES_LENGTH).fill(mockPolicies[1].rules[0]);
-      createComponent({ props: { form: { rules } } });
+    describe('when at max rules capacity', () => {
+      let link;
 
-      await nextTick();
-      const link = findAddRuleLink();
-      expect(findRules()).toHaveLength(MAX_RULES_LENGTH);
-      expect(link.exists()).toBe(false);
+      beforeEach(async () => {
+        const rules = Array(MAX_RULES_LENGTH).fill(mockPolicies[1].rules[0]);
+        createComponent({ props: { form: { rules } } });
 
-      const maxRules = findMaxRulesText();
-      expect(maxRules.exists()).toBe(true);
-      expect(maxRules.text()).toMatchInterpolatedText(i18n.maxRules);
+        await nextTick();
+        link = findAddRuleLink();
+      });
+
+      it('should show max rules message', () => {
+        expect(findRules()).toHaveLength(MAX_RULES_LENGTH);
+        expect(link.exists()).toBe(false);
+
+        const maxRules = findMaxRulesText();
+        expect(maxRules.exists()).toBe(true);
+        expect(maxRules.text()).toMatchInterpolatedText(i18n.maxRules);
+      });
     });
 
     it('should add an empty rule to the rules list on click', async () => {
@@ -102,10 +110,15 @@ describe('AddEscalationPolicyForm', () => {
       expect(rules.at(1).props('rule')).toMatchObject(DEFAULT_ESCALATION_RULE);
     });
 
-    it('should NOT emit updates when rule is added', async () => {
-      findAddRuleLink().vm.$emit('click');
-      await nextTick();
-      expect(wrapper.emitted('update-escalation-policy-form')).toBeUndefined();
+    describe('when rule is added', () => {
+      beforeEach(async () => {
+        findAddRuleLink().vm.$emit('click');
+        await nextTick();
+      });
+
+      it('should NOT emit updates', () => {
+        expect(wrapper.emitted('update-escalation-policy-form')).toBeUndefined();
+      });
     });
 
     it('on rule update emitted should update rules array and emit updates up', async () => {

@@ -151,51 +151,55 @@ RSpec.describe ::Search::Elastic::Relation, :elastic_helpers, :sidekiq_inline, :
     end
 
     context 'when sort values contain Elasticsearch sentinel values' do
-      let(:sentinel_max) { described_class::ELASTICSEARCH_LONG_MAX_VALUE }
-      let(:sentinel_min) { described_class::ELASTICSEARCH_LONG_MIN_VALUE }
+      using RSpec::Parameterized::TableSyntax
 
       # Create a fresh relation for each test where we control the response_mapper
       let(:mocked_relation) { described_class.new(klass, query_hash, options) }
       let(:mock_response_mapper) { instance_double(Search::Elastic::ResponseMapper, records: [record]) }
 
       before do
-        # Set the instance variable directly since hit_for accesses @response_mapper
+        # `response_mapper` memoises with `||=`, so seeding the ivar keeps the mock in place.
         mocked_relation.instance_variable_set(:@response_mapper, mock_response_mapper)
       end
 
-      context 'with LONG_MAX_VALUE sentinel (ASC null sort)' do
-        before do
-          allow(mock_response_mapper).to receive(:results).and_return([
-            { '_id' => record.id.to_s, 'sort' => [sentinel_max, record.id] }
-          ])
+      # ResponseMapper applies with_indifferent_access, which the symbol primary_key lookup in
+      # #hit_for needs. `es_id` can differ from the record id: sbom_occurrence_refs documents are
+      # keyed by ref id, not by the id of the record they load.
+      def stub_sort(sort_values, es_id: record.id)
+        allow(mock_response_mapper).to receive(:results).and_return([
+          { '_id' => es_id.to_s, '_source' => { 'vulnerability_id' => record.id }, 'sort' => sort_values }
+            .with_indifferent_access
+        ])
+      end
+
+      where(:sentinel) do
+        [
+          described_class::ELASTICSEARCH_LONG_MAX_VALUE,
+          described_class::ELASTICSEARCH_LONG_MIN_VALUE,
+          described_class::ELASTICSEARCH_INT_MAX_VALUE,
+          described_class::ELASTICSEARCH_INT_MIN_VALUE
+        ].map { |value| [value] }
+      end
+
+      with_them do
+        it 'converts the sort value to nil' do
+          stub_sort([sentinel, record.id])
+
+          expect(mocked_relation.cursor_for(record)).to eq([nil, record.id])
         end
 
-        it 'converts sentinel value to nil' do
-          expect(mocked_relation.cursor_for(record)).to eq([nil, record.id])
+        it 'keeps a tie breaker that happens to equal the sentinel' do
+          stub_sort([1, sentinel])
+
+          expect(mocked_relation.cursor_for(record)).to eq([1, sentinel])
         end
       end
 
-      context 'with LONG_MIN_VALUE sentinel (DESC null sort)' do
-        before do
-          allow(mock_response_mapper).to receive(:results).and_return([
-            { '_id' => record.id.to_s, 'sort' => [sentinel_min, record.id] }
-          ])
-        end
+      context 'when the document _id differs from the record id' do
+        it 'still finds the hit via the primary key in _source' do
+          stub_sort([1, record.id], es_id: record.id + 1000)
 
-        it 'converts sentinel value to nil' do
-          expect(mocked_relation.cursor_for(record)).to eq([nil, record.id])
-        end
-      end
-
-      context 'with both values as sentinel values' do
-        before do
-          allow(mock_response_mapper).to receive(:results).and_return([
-            { '_id' => record.id.to_s, 'sort' => [sentinel_max, sentinel_min] }
-          ])
-        end
-
-        it 'converts both sentinel values to nil' do
-          expect(mocked_relation.cursor_for(record)).to eq([nil, nil])
+          expect(mocked_relation.cursor_for(record)).to eq([1, record.id])
         end
       end
     end

@@ -33,7 +33,7 @@ export default {
 };
 </script>
 <template>
-  <div class="js-file-title file-title-flex-parent">
+  <div class="js-file-title file-title-flex-parent gl-justify-between gl-gap-3 gl-px-4 gl-py-3">
     <div class="gl-flex gl-w-full gl-items-center">
       <gl-form-input
         v-model="name"

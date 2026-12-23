@@ -1,11 +1,11 @@
 import MockAdapter from 'axios-mock-adapter';
 import { GlModal } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import StopStaleEnvironmentsModal from '~/environments/components/stop_stale_environments_modal.vue';
 import axios from '~/lib/utils/axios_utils';
 import { getDateInPast } from '~/lib/utils/datetime_utility';
 import { STOP_STALE_ENVIRONMENTS_PATH } from '~/api/environments_api';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 
 const DEFAULT_OPTS = {
   provide: { projectId: 1 },
@@ -45,12 +45,17 @@ describe('~/environments/components/stop_stale_environments_modal.vue', () => {
     expect(before.props().maxDate.toISOString()).toBe(ONE_WEEK_AGO.toISOString());
   });
 
-  it('requests cleanup when submit is clicked', () => {
-    mock.onPost().replyOnce(HTTP_STATUS_OK);
-    wrapper.findComponent(GlModal).vm.$emit('primary');
-    const url = STOP_STALE_ENVIRONMENTS_PATH.replace(':id', 1).replace(':version', 'v4');
-    expect(axios.post).toHaveBeenCalledWith(url, null, {
-      params: { before: ONE_WEEK_AGO.toISOString() },
+  describe('when submit is clicked', () => {
+    beforeEach(() => {
+      mock.onPost().replyOnce(HTTP_STATUS_OK);
+      wrapper.findComponent(GlModal).vm.$emit('primary');
+    });
+
+    it('requests cleanup', () => {
+      const url = STOP_STALE_ENVIRONMENTS_PATH.replace(':id', 1).replace(':version', 'v4');
+      expect(axios.post).toHaveBeenCalledWith(url, null, {
+        params: { before: ONE_WEEK_AGO.toISOString() },
+      });
     });
   });
 });

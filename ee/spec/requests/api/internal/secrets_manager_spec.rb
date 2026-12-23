@@ -94,7 +94,6 @@ RSpec.describe API::Internal::SecretsManager, :gitlab_secrets_manager, :skip_ope
 
     context 'when secrets manager entitlement blocks the namespace' do
       before do
-        stub_feature_flags(secrets_manager_paid_experience: true)
         allow(SecretsManagement::Entitlement).to receive(:for)
           .and_return(SecretsManagement::Entitlement.new(state: :ineligible))
       end
@@ -108,43 +107,9 @@ RSpec.describe API::Internal::SecretsManager, :gitlab_secrets_manager, :skip_ope
       end
     end
 
-    context 'when the secrets_manager_async_audit_logs feature flag is disabled' do
-      before do
-        stub_feature_flags(secrets_manager_async_audit_logs: false)
-      end
-
-      it 'creates a new audit log entry synchronously', :aggregate_failures do
-        expect(SecretsManagement::AuditLogWorker).not_to receive(:perform_async)
-        expect(::Gitlab::Audit::Auditor).to receive(:audit).with(
-          hash_including(
-            name: :secrets_manager_read_project_secret,
-            message: "Read project secret",
-            ip_address: "172.16.123.1"
-          )
-        ).and_call_original
-
-        make_request
-
-        expect(response).to have_gitlab_http_status(:accepted)
-      end
-
-      it 'invokes the billable event emitter with the audit log', :aggregate_failures do
-        expect(SecretsManagement::BillableEvents::SecretsReadEmitter).to receive(:emit!)
-          .with(an_instance_of(SecretsManagement::AuditLog))
-
-        make_request
-
-        expect(response).to have_gitlab_http_status(:accepted)
-      end
-
-      context 'when the billable event emitter raises' do
-        it 'still returns 202', :aggregate_failures do
-          allow(SecretsManagement::BillableEvents::SecretsReadEmitter).to receive(:emit!)
-            .and_raise(StandardError, 'boom')
-
-          expect { make_request }.not_to raise_error
-          expect(response).to have_gitlab_http_status(:accepted)
-        end
+    context 'when the audit log worker runs' do
+      around do |example|
+        Sidekiq::Testing.inline! { example.run }
       end
 
       context 'with a billable read' do
@@ -158,10 +123,6 @@ RSpec.describe API::Internal::SecretsManager, :gitlab_secrets_manager, :skip_ope
           post api('/internal/secrets_manager/audit_logs'), params: billable_audit_log_json, headers: headers
         end
 
-        before do
-          stub_feature_flags(secrets_manager_emit_secret_read_events: true)
-        end
-
         it 'tracks a secrets_read billing event end-to-end', :aggregate_failures do
           expect(::Gitlab::BillingEvents::Client).to receive(:track_billing_event).with(
             hash_including(
@@ -172,6 +133,10 @@ RSpec.describe API::Internal::SecretsManager, :gitlab_secrets_manager, :skip_ope
               project: project
             )
           )
+
+          expect(::Gitlab::Audit::Auditor).to receive(:audit).with(
+            hash_including(name: :secrets_manager_read_project_secret, scope: project)
+          ).and_call_original
 
           make_request
 
@@ -297,6 +262,254 @@ RSpec.describe API::Internal::SecretsManager, :gitlab_secrets_manager, :skip_ope
         make_request
 
         expect(response).to have_gitlab_http_status(:bad_request)
+      end
+    end
+  end
+
+  shared_examples 'an OpenBao audit log route' do
+    it 'enqueues the audit log worker with the raw payload', :aggregate_failures do
+      expect(::Gitlab::AppLogger).not_to receive(:warn)
+      expect(SecretsManagement::AuditLogWorker).to receive(:perform_async).with(sample_audit_log_json)
+
+      make_request
+
+      expect(response).to have_gitlab_http_status(:accepted)
+    end
+
+    context 'with a request-type audit line' do
+      let(:sample_audit_log_json) do
+        { "type" => "request", "request" => { "operation" => "read" } }.to_json
+      end
+
+      it 'does not enqueue the worker', :aggregate_failures do
+        expect(SecretsManagement::AuditLogWorker).not_to receive(:perform_async)
+
+        make_request
+
+        expect(response).to have_gitlab_http_status(:accepted)
+      end
+    end
+
+    context 'when authentication fails' do
+      let(:headers) do
+        {
+          'Gitlab-Openbao-Auth-Token' => 'invalid_token',
+          'Content-Type' => 'application/json'
+        }
+      end
+
+      it 'returns unauthorized status without enqueuing the worker', :aggregate_failures do
+        expect(SecretsManagement::AuditLogWorker).not_to receive(:perform_async)
+
+        make_request
+
+        expect(response).to have_gitlab_http_status(:unauthorized)
+      end
+    end
+
+    context 'with an invalid JSON payload' do
+      let(:sample_audit_log_json) { 'not-json' }
+
+      it 'is rejected before reaching the endpoint', :aggregate_failures do
+        expect(SecretsManagement::AuditLogWorker).not_to receive(:perform_async)
+
+        make_request
+
+        expect(response).to have_gitlab_http_status(:bad_request)
+      end
+    end
+  end
+
+  describe 'POST /internal/secrets_manager/projects/:project_id/audit_logs' do
+    let(:make_request) do
+      post api("/internal/secrets_manager/projects/#{project.id}/audit_logs"),
+        params: sample_audit_log_json, headers: headers
+    end
+
+    context 'when the route project ID differs from the payload metadata' do
+      let(:sample_audit_log_json) do
+        parsed = Gitlab::Json.safe_parse(super())
+        parsed['auth']['metadata']['project_id'] = (project.id + 1).to_s
+        parsed.to_json
+      end
+
+      it 'logs the mismatch and still enqueues the original payload', :aggregate_failures do
+        expect(::Gitlab::AppLogger).to receive(:warn).with(
+          hash_including(
+            route_scope: :project,
+            route_id: project.id.to_s,
+            payload_id: (project.id + 1).to_s
+          )
+        )
+        expect(SecretsManagement::AuditLogWorker).to receive(:perform_async).with(sample_audit_log_json)
+
+        make_request
+
+        expect(response).to have_gitlab_http_status(:accepted)
+      end
+    end
+
+    context 'when the audit payload is not a JSON object' do
+      let(:sample_audit_log_json) { '[]' }
+
+      it 'still enqueues the payload without logging a route mismatch', :aggregate_failures do
+        expect(::Gitlab::AppLogger).not_to receive(:warn)
+        expect(SecretsManagement::AuditLogWorker).to receive(:perform_async).with('[]')
+
+        make_request
+
+        expect(response).to have_gitlab_http_status(:accepted)
+      end
+    end
+
+    context 'when parsing the audit payload raises an error' do
+      it 'still enqueues the raw payload and accepts the request', :aggregate_failures do
+        allow(Gitlab::Json).to receive(:safe_parse).and_raise(JSON::ParserError)
+
+        expect(SecretsManagement::AuditLogWorker).to receive(:perform_async).with(sample_audit_log_json)
+
+        make_request
+
+        expect(response).to have_gitlab_http_status(:accepted)
+      end
+    end
+
+    it_behaves_like 'an OpenBao audit log route'
+
+    context 'when the audit log worker runs' do
+      around do |example|
+        Sidekiq::Testing.inline! { example.run }
+      end
+
+      context 'with a billable read' do
+        let(:billable_audit_log_json) do
+          parsed = Gitlab::Json.safe_parse(sample_audit_log_json)
+          parsed['auth']['policy_results'] = { 'allowed' => true }
+          parsed.to_json
+        end
+
+        let(:make_request) do
+          post api("/internal/secrets_manager/projects/#{project.id}/audit_logs"),
+            params: billable_audit_log_json, headers: headers
+        end
+
+        it 'tracks a secrets_read billing event end-to-end', :aggregate_failures do
+          expect(::Gitlab::BillingEvents::Client).to receive(:track_billing_event).with(
+            hash_including(
+              event_type: 'secrets_read',
+              unit_of_measure: 'request',
+              quantity: 1,
+              namespace: project.namespace,
+              project: project
+            )
+          )
+
+          expect(::Gitlab::Audit::Auditor).to receive(:audit).with(
+            hash_including(name: :secrets_manager_read_project_secret, scope: project)
+          ).and_call_original
+
+          make_request
+
+          expect(response).to have_gitlab_http_status(:accepted)
+        end
+      end
+    end
+  end
+
+  describe 'POST /internal/secrets_manager/groups/:group_id/audit_logs' do
+    let_it_be(:group) { create(:group) }
+
+    let(:sample_audit_log_json) do
+      parsed = Gitlab::Json.safe_parse(super())
+      parsed['auth']['metadata'].delete('project_id')
+      parsed['auth']['metadata'].delete('namespace_id')
+      parsed['auth']['metadata']['group_id'] = group.id.to_s
+      parsed['auth']['policies'] = ['default', "group_#{group.id}/users/direct/user_#{user.id}"]
+      parsed.to_json
+    end
+
+    let(:make_request) do
+      post api("/internal/secrets_manager/groups/#{group.id}/audit_logs"),
+        params: sample_audit_log_json, headers: headers
+    end
+
+    context 'when the route group ID differs from the payload metadata' do
+      let(:sample_audit_log_json) do
+        parsed = Gitlab::Json.safe_parse(super())
+        parsed['auth']['metadata']['group_id'] = (group.id + 1).to_s
+        parsed.to_json
+      end
+
+      it 'logs the mismatch and still enqueues the original payload', :aggregate_failures do
+        expect(::Gitlab::AppLogger).to receive(:warn).with(
+          hash_including(
+            route_scope: :group,
+            route_id: group.id.to_s,
+            payload_id: (group.id + 1).to_s
+          )
+        )
+        expect(SecretsManagement::AuditLogWorker).to receive(:perform_async).with(sample_audit_log_json)
+
+        make_request
+
+        expect(response).to have_gitlab_http_status(:accepted)
+      end
+    end
+
+    context 'when the audit payload metadata is not an object' do
+      let(:sample_audit_log_json) do
+        parsed = Gitlab::Json.safe_parse(super())
+        parsed['auth']['metadata'] = 'invalid'
+        parsed.to_json
+      end
+
+      it 'still enqueues the payload without logging a route mismatch', :aggregate_failures do
+        expect(::Gitlab::AppLogger).not_to receive(:warn)
+        expect(SecretsManagement::AuditLogWorker).to receive(:perform_async).with(sample_audit_log_json)
+
+        make_request
+
+        expect(response).to have_gitlab_http_status(:accepted)
+      end
+    end
+
+    it_behaves_like 'an OpenBao audit log route'
+
+    context 'when the audit log worker runs' do
+      around do |example|
+        Sidekiq::Testing.inline! { example.run }
+      end
+
+      context 'with a billable read' do
+        let(:billable_audit_log_json) do
+          parsed = Gitlab::Json.safe_parse(sample_audit_log_json)
+          parsed['auth']['policy_results'] = { 'allowed' => true }
+          parsed.to_json
+        end
+
+        let(:make_request) do
+          post api("/internal/secrets_manager/groups/#{group.id}/audit_logs"),
+            params: billable_audit_log_json, headers: headers
+        end
+
+        it 'tracks a secrets_read billing event end-to-end', :aggregate_failures do
+          expect(::Gitlab::BillingEvents::Client).to receive(:track_billing_event).with(
+            hash_including(
+              event_type: 'secrets_read',
+              unit_of_measure: 'request',
+              quantity: 1,
+              namespace: group
+            )
+          )
+
+          expect(::Gitlab::Audit::Auditor).to receive(:audit).with(
+            hash_including(name: :secrets_manager_read_group_secret, scope: group)
+          ).and_call_original
+
+          make_request
+
+          expect(response).to have_gitlab_http_status(:accepted)
+        end
       end
     end
   end

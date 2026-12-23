@@ -1,11 +1,11 @@
 <script>
 import { GlLink, GlSprintf, GlTable, GlIcon } from '@gitlab/ui';
-// eslint-disable-next-line no-restricted-imports
-import { mapState } from 'vuex';
+import { mapState } from 'pinia';
 import { helpPagePath } from '~/helpers/help_page_helper';
 import { __, s__ } from '~/locale';
 import CrudComponent from '~/vue_shared/components/crud_component.vue';
 import { EMPTY_STATUS_CHECK } from '../constants';
+import { useStatusChecks } from '../store';
 import Actions from './actions.vue';
 import Branch from './branch.vue';
 import ModalCreate from './modal_create.vue';
@@ -47,7 +47,7 @@ export default {
     };
   },
   computed: {
-    ...mapState(['statusChecks']),
+    ...mapState(useStatusChecks, ['statusChecks']),
   },
   methods: {
     openDeleteModal(statusCheck) {

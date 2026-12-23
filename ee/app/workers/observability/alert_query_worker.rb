@@ -6,13 +6,14 @@ module Observability
 
     data_consistency :delayed
     queue_namespace :cronjob
-    feature_category :observability
+    feature_category :incident_management
 
     idempotent!
     worker_has_external_dependencies!
 
     def perform
       return unless License.feature_available?(:observability_alerts)
+      return if ::License.current&.offline_cloud_license?
       return unless ::Gitlab::CurrentSettings.fetch_observability_alerts_from_cloud
 
       api_response = fetch_alerts

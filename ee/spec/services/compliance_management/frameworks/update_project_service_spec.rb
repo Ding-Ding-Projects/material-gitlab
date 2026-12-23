@@ -18,9 +18,28 @@ RSpec.describe ComplianceManagement::Frameworks::UpdateProjectService, feature_c
 
     subject(:update_framework) { service.execute }
 
+    context 'when user cannot admin compliance framework for the project' do
+      before do
+        stub_licensed_features(compliance_framework: true, custom_compliance_frameworks: true)
+      end
+
+      before_all do
+        group.add_maintainer(user)
+      end
+
+      it 'returns an error response without changing frameworks', :aggregate_failures do
+        expect { update_framework }.not_to change { project.reload.compliance_management_frameworks.to_a }
+        expect(update_framework.message).to eq('Failed to assign the framework to the project')
+      end
+    end
+
     context 'when compliance framework feature is available' do
       before do
-        allow(service).to receive(:can?).with(user, :admin_compliance_framework, project).and_return(true)
+        stub_licensed_features(compliance_framework: true, custom_compliance_frameworks: true)
+      end
+
+      before_all do
+        group.add_owner(user)
       end
 
       context 'when the input parameters are correct' do
@@ -179,10 +198,8 @@ RSpec.describe ComplianceManagement::Frameworks::UpdateProjectService, feature_c
             error_message = "Error while adding framework #{frameworks.first.name}. Errors: #{save_error_message}"
 
             allow_next_instance_of(ComplianceManagement::ComplianceFramework::ProjectSettings) do |instance|
-              allow(instance).to receive(:save).and_return(false)
-
               errors = ActiveModel::Errors.new(instance).tap { |e| e.add(:base, save_error_message) }
-              allow(instance).to receive(:errors).and_return(errors)
+              allow(instance).to receive_messages(save: false, errors: errors)
             end
 
             expect(update_framework.errors).to eq([error_message])
@@ -201,14 +218,171 @@ RSpec.describe ComplianceManagement::Frameworks::UpdateProjectService, feature_c
             error_message = "Error while removing framework framework3. Errors: #{save_error_message}"
 
             allow_next_found_instance_of(ComplianceManagement::ComplianceFramework::ProjectSettings) do |instance|
-              allow(instance).to receive(:destroy).and_return(false)
-
               errors = ActiveModel::Errors.new(instance).tap { |e| e.add(:base, save_error_message) }
-              allow(instance).to receive(:errors).and_return(errors)
+              allow(instance).to receive_messages(destroy: false, errors: errors)
             end
 
             expect(update_framework.errors).to eq([error_message])
           end
+        end
+      end
+    end
+
+    context 'when the user is a security manager' do
+      let_it_be(:security_manager) { create(:user) }
+      let_it_be(:framework_with_path) do
+        create(:compliance_framework, :with_pipeline, name: 'with path', namespace: group)
+      end
+
+      let(:service) { described_class.new(project, security_manager, frameworks) }
+      let(:denied_message) do
+        'You are not allowed to remove framework with path because it has a compliance pipeline configured.'
+      end
+
+      before_all do
+        group.add_member(security_manager, Gitlab::Access::SECURITY_MANAGER)
+      end
+
+      before do
+        stub_licensed_features(
+          compliance_framework: true, custom_compliance_frameworks: true,
+          evaluate_group_level_compliance_pipeline: true)
+
+        create(:compliance_framework_project_setting, project: project,
+          compliance_management_framework: framework_with_path)
+        create(:compliance_framework_project_setting, project: project, compliance_management_framework: framework2)
+      end
+
+      context 'when removing a framework with a pipeline path' do
+        let(:frameworks) { [framework2] }
+
+        it 'returns an error and keeps the framework', :aggregate_failures do
+          expect { update_framework }.not_to change { project.reload.compliance_management_frameworks.to_a }
+          expect(update_framework).to be_error
+          expect(update_framework.message).to eq(denied_message)
+        end
+
+        it 'does not change the compliance pipeline of the project' do
+          expect { update_framework }.not_to change { project.reload.pipeline_configuration_full_path }
+        end
+      end
+
+      context 'when the request removes a framework with a path and adds another one' do
+        let(:frameworks) { [framework2, framework3] }
+
+        it 'applies nothing', :aggregate_failures do
+          expect { update_framework }.not_to change { project.reload.compliance_management_frameworks.to_a }
+          expect(update_framework.message).to eq(denied_message)
+        end
+      end
+
+      context 'when removing a framework without a pipeline path' do
+        let(:frameworks) { [framework_with_path] }
+
+        it 'removes the framework' do
+          expect { update_framework }.to change { project.reload.compliance_management_frameworks.to_a }
+            .to([framework_with_path])
+        end
+      end
+
+      context 'when only adding frameworks' do
+        let(:frameworks) { [framework_with_path, framework2, framework3] }
+
+        it 'adds the framework' do
+          expect { update_framework }.to change { project.reload.compliance_management_frameworks.to_a }
+            .to(match_array([framework_with_path, framework2, framework3]))
+        end
+      end
+
+      context 'when the compliance pipeline feature is not licensed' do
+        let(:frameworks) { [framework2] }
+
+        before do
+          stub_licensed_features(compliance_framework: true, custom_compliance_frameworks: true)
+        end
+
+        it 'removes the framework' do
+          expect { update_framework }.to change { project.reload.compliance_management_frameworks.to_a }
+            .to([framework2])
+        end
+      end
+
+      context 'when the user is an owner' do
+        let(:service) { described_class.new(project, owner, frameworks) }
+        let(:frameworks) { [framework2] }
+        let_it_be(:owner) { create(:user, owner_of: group) }
+
+        it 'removes the framework' do
+          expect { update_framework }.to change { project.reload.compliance_management_frameworks.to_a }
+            .to([framework2])
+        end
+      end
+
+      context 'when the user is an owner of only a subgroup' do
+        let_it_be(:subgroup) { create(:group, parent: group) }
+        let_it_be_with_reload(:subgroup_project) { create(:project, group: subgroup) }
+        let_it_be(:subgroup_owner) { create(:user, owner_of: subgroup) }
+
+        let(:service) { described_class.new(subgroup_project, subgroup_owner, [framework2]) }
+
+        before do
+          create(:compliance_framework_project_setting, project: subgroup_project,
+            compliance_management_framework: framework_with_path)
+          create(:compliance_framework_project_setting, project: subgroup_project,
+            compliance_management_framework: framework2)
+        end
+
+        it 'returns an error and keeps the framework', :aggregate_failures do
+          expect { update_framework }.not_to change { subgroup_project.reload.compliance_management_frameworks.to_a }
+          expect(update_framework.message).to eq(denied_message)
+        end
+      end
+
+      context 'when removing a CSP framework with a pipeline path' do
+        include Security::PolicyCspHelpers
+
+        let_it_be(:csp_group) { create(:group) }
+        let_it_be(:csp_framework) do
+          create(:compliance_framework, :with_pipeline, name: 'CSP framework', namespace: csp_group)
+        end
+
+        let(:frameworks) { [framework2, framework_with_path] }
+
+        before do
+          stub_csp_group(csp_group)
+          project.clear_memoization(:organization_policy_setting)
+          create(:compliance_framework_project_setting, project: project,
+            compliance_management_framework: csp_framework)
+        end
+
+        context 'when the user is a security manager' do
+          it 'returns an error and keeps the framework', :aggregate_failures do
+            expect(update_framework).to be_error
+            expect(project.reload.compliance_management_frameworks).to include(csp_framework)
+          end
+        end
+
+        context 'when the user is an owner of the project group' do
+          let(:service) { described_class.new(project, owner, frameworks) }
+          let_it_be(:owner) { create(:user, owner_of: group) }
+
+          it 'removes the framework' do
+            expect { update_framework }.to change { project.reload.compliance_management_frameworks.to_a }
+              .to(match_array([framework2, framework_with_path]))
+          end
+        end
+      end
+
+      context 'when removing and adding the same framework in two calls' do
+        it 'does not change the compliance pipeline of the project', :aggregate_failures do
+          pipeline_path = framework_with_path.pipeline_configuration_full_path
+
+          expect(project.reload.pipeline_configuration_full_path).to eq(pipeline_path)
+
+          described_class.new(project, security_manager, [framework2]).execute
+          described_class.new(project, security_manager, [framework2, framework_with_path]).execute
+
+          expect(project.reload.pipeline_configuration_full_path).to eq(pipeline_path)
         end
       end
     end

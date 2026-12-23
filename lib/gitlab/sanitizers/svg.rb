@@ -12,12 +12,12 @@ module Gitlab
         DATA_ATTR_PATTERN = /\Adata-(?!xml)[a-z_][\w.\u00E0-\u00F6\u00F8-\u017F\u01DD-\u02AF-]*\z/u
 
         def scrub(node)
-          unless Whitelist::ALLOWED_ELEMENTS.include?(node.name)
+          unless Allowlist::ALLOWED_ELEMENTS.include?(node.name)
             node.unlink
             return
           end
 
-          valid_attributes = Whitelist::ALLOWED_ATTRIBUTES[node.name]
+          valid_attributes = Allowlist::ALLOWED_ATTRIBUTES[node.name]
           return unless valid_attributes
 
           node.attribute_nodes.each do |attr|
@@ -27,9 +27,7 @@ module Gitlab
               attr.unlink if unsafe_href?(attr)
             else
               # Arbitrary data attributes are allowed.
-              unless allows_data_attribute?(node) && data_attribute?(attr)
-                attr.unlink
-              end
+              attr.unlink unless allows_data_attribute?(node) && data_attribute?(attr)
             end
           end
         end
@@ -43,7 +41,7 @@ module Gitlab
         end
 
         def allows_data_attribute?(node)
-          Whitelist::ALLOWED_DATA_ATTRIBUTES_IN_ELEMENTS.include?(node.name)
+          Allowlist::ALLOWED_DATA_ATTRIBUTES_IN_ELEMENTS.include?(node.name)
         end
 
         def unsafe_href?(attr)

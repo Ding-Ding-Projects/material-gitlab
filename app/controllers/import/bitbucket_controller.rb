@@ -18,20 +18,17 @@ class Import::BitbucketController < Import::BaseController
     auth_state = session[:bitbucket_auth_state]
     session[:bitbucket_auth_state] = nil
 
-    if auth_state.blank? || !ActiveSupport::SecurityUtils.secure_compare(auth_state, params[:state])
+    if auth_state.blank? || !ActiveSupport::SecurityUtils.secure_compare(auth_state, callback_params[:state])
       go_to_bitbucket_for_permissions
     else
       response = oauth_client.auth_code.get_token(
-        params[:code],
-        redirect_uri: users_import_bitbucket_callback_url(namespace_id: params[:namespace_id])
+        callback_params[:code],
+        redirect_uri: users_import_bitbucket_callback_url(namespace_id: namespace_id_param)
       )
 
-      session[:bitbucket_token]         = response.token
-      session[:bitbucket_expires_at]    = response.expires_at
-      session[:bitbucket_expires_in]    = response.expires_in
-      session[:bitbucket_refresh_token] = response.refresh_token
+      store_session_credentials_from(response)
 
-      redirect_to status_import_bitbucket_url(namespace_id: params[:namespace_id])
+      redirect_to status_import_bitbucket_url(namespace_id: namespace_id_param)
     end
   end
 
@@ -48,24 +45,25 @@ class Import::BitbucketController < Import::BaseController
       end
 
       format.html do
-        if params[:namespace_id].present?
-          @namespace = Namespace.find_by_id(params[:namespace_id])
+        namespace_id = namespace_id_param
+        if namespace_id.present?
+          @namespace = Namespace.find_by_id(namespace_id)
 
-          render_404 unless current_user.can?(:import_projects, @namespace)
+          render_404 unless Ability.allowed?(current_user, :import_projects, @namespace)
         end
       end
     end
   end
 
   def create
-    repo_id = params[:repo_id].to_s
+    repo_id = bitbucket_import_params[:repo_id].to_s
     name = repo_id.gsub('___', '/')
     repo = client.repo(name)
-    project_name = params[:new_name].presence || repo.name
+    project_name = bitbucket_import_params[:new_name].presence || repo.name
 
     repo_owner = repo.owner
     repo_owner = current_user.username if repo_owner == client.user.username
-    namespace_path = params[:new_namespace].presence || repo_owner
+    namespace_path = bitbucket_import_params[:new_namespace].presence || repo_owner
     target_namespace = find_or_create_namespace(namespace_path, current_user)
 
     Gitlab::Tracking.event(
@@ -76,17 +74,14 @@ class Import::BitbucketController < Import::BaseController
       extra: { user_role: user_role(current_user, target_namespace), import_type: 'bitbucket' }
     )
 
-    if current_user.can?(:import_projects, target_namespace)
-      # The token in a session can be expired, we need to get most recent one because
-      # Bitbucket::Connection class refreshes it.
-      session[:bitbucket_token] = client.connection.token
-
+    if Ability.allowed?(current_user, :import_projects, target_namespace)
+      ::Gitlab::Import::RequestChannel.stash(::Gitlab::Import::RequestChannel::UI)
       project = Gitlab::BitbucketImport::ProjectCreator.new(
         repo,
         project_name,
         target_namespace,
         current_user,
-        credentials
+        credentials_from_client
       ).execute
 
       if project.persisted?
@@ -127,6 +122,14 @@ class Import::BitbucketController < Import::BaseController
 
   private
 
+  def callback_params
+    params.permit(:state, :code)
+  end
+
+  def bitbucket_import_params
+    params.permit(:repo_id, :new_name, :new_namespace)
+  end
+
   def page_info
     bitbucket_repos.page_info
   end
@@ -155,7 +158,10 @@ class Import::BitbucketController < Import::BaseController
   end
 
   def client
-    @client ||= Bitbucket::Client.new(credentials.merge(client_options), http_client: Import::Clients::HTTP)
+    @client ||= Bitbucket::Client.new(
+      credentials.merge(client_options),
+      http_client: Import::Clients::HTTP
+    )
   end
 
   def bitbucket_repos
@@ -166,10 +172,15 @@ class Import::BitbucketController < Import::BaseController
     )
   end
 
-  def workspace_paging_info_param
-    return [] unless params[:workspace_paging_info].present?
+  def encoded_workspace_paging_info_param
+    params.permit(:workspace_paging_info)[:workspace_paging_info]
+  end
 
-    decoded = Base64.decode64(params[:workspace_paging_info])
+  def workspace_paging_info_param
+    encoded = encoded_workspace_paging_info_param
+    return [] unless encoded.present?
+
+    decoded = Base64.decode64(encoded)
     workspace_paging_info = Gitlab::Json.safe_parse(decoded)
 
     return [] unless workspace_paging_info.is_a?(Array)
@@ -221,22 +232,66 @@ class Import::BitbucketController < Import::BaseController
   end
 
   def bitbucket_auth
-    go_to_bitbucket_for_permissions if session[:bitbucket_token].blank?
+    return if bitbucket_session_authorized?
+
+    clear_session_credentials
+    request_bitbucket_authorization
+  end
+
+  # realtime_changes lives on the parent and only polls import progress, so
+  # an expired-but-present token must not start the authorize flow.
+  def bitbucket_session_authorized?
+    return session[:bitbucket_token].present? if action_name == 'realtime_changes'
+
+    session[:bitbucket_token].present? && !session_credentials_expired?
+  end
+
+  def session_credentials_expired?
+    expires_at = session[:bitbucket_expires_at]
+    expires_at.present? && expires_at.to_i <= Time.current.to_i
+  end
+
+  # JSON requests (status, create) cannot follow a redirect to Bitbucket. The
+  # import UI already looks for `error.redirect` and reloads that URL, which
+  # then starts the HTML authorize flow.
+  def request_bitbucket_authorization
+    respond_to do |format|
+      format.json do
+        render json: { error: { redirect: status_import_bitbucket_url(namespace_id: namespace_id_param) } },
+          status: :not_found
+      end
+      format.html { go_to_bitbucket_for_permissions }
+    end
   end
 
   def go_to_bitbucket_for_permissions
     state = SecureRandom.base64(64)
     session[:bitbucket_auth_state] = state
     redirect_to oauth_client.auth_code.authorize_url(
-      redirect_uri: users_import_bitbucket_callback_url(namespace_id: params[:namespace_id]),
+      redirect_uri: users_import_bitbucket_callback_url(namespace_id: namespace_id_param),
       state: state
     )
   end
 
   def bitbucket_unauthorized(exception)
     log_exception(exception)
+    clear_session_credentials
 
-    go_to_bitbucket_for_permissions
+    request_bitbucket_authorization
+  end
+
+  def store_session_credentials_from(source)
+    session[:bitbucket_token]         = source.token
+    session[:bitbucket_expires_at]    = source.expires_at
+    session[:bitbucket_expires_in]    = source.expires_in
+    session[:bitbucket_refresh_token] = source.refresh_token
+  end
+
+  def clear_session_credentials
+    session.delete(:bitbucket_token)
+    session.delete(:bitbucket_expires_at)
+    session.delete(:bitbucket_expires_in)
+    session.delete(:bitbucket_refresh_token)
   end
 
   def credentials
@@ -245,6 +300,17 @@ class Import::BitbucketController < Import::BaseController
       expires_at: session[:bitbucket_expires_at],
       expires_in: session[:bitbucket_expires_in],
       refresh_token: session[:bitbucket_refresh_token]
+    }
+  end
+
+  # The gem may refresh in memory during this request and rotate the refresh
+  # token. Import data should store the credentials the client ended with.
+  def credentials_from_client
+    {
+      token: client.connection.token,
+      expires_at: client.connection.expires_at,
+      expires_in: client.connection.expires_in,
+      refresh_token: client.connection.refresh_token
     }
   end
 end

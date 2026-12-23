@@ -7,7 +7,7 @@ RSpec.describe Gitlab::Graphql::Pagination::ActiveRecordArrayConnection do
 
   let_it_be(:items) { create_list(:package_build_info, 3) }
 
-  let_it_be(:context) do
+  let(:context) do
     GraphQL::Query::Context.new(
       query: GraphQL::Query.new(GitlabSchema, document: nil, context: {}, variables: {}),
       values: {}
@@ -39,7 +39,7 @@ RSpec.describe Gitlab::Graphql::Pagination::ActiveRecordArrayConnection do
   end
 
   describe '#nodes' do
-    subject { connection.nodes }
+    subject(:nodes) { connection.nodes }
 
     it { is_expected.to match_array(items) }
 
@@ -57,7 +57,7 @@ RSpec.describe Gitlab::Graphql::Pagination::ActiveRecordArrayConnection do
   end
 
   describe '#next_page?' do
-    subject { connection.next_page? }
+    subject(:next_page) { connection.next_page? }
 
     where(:before, :first, :max_page_size, :result) do
       nil | nil | nil | false
@@ -75,7 +75,7 @@ RSpec.describe Gitlab::Graphql::Pagination::ActiveRecordArrayConnection do
   end
 
   describe '#previous_page?' do
-    subject { connection.previous_page? }
+    subject(:previous_page) { connection.previous_page? }
 
     where(:after, :last, :max_page_size, :result) do
       nil | nil | nil | false
@@ -101,7 +101,7 @@ RSpec.describe Gitlab::Graphql::Pagination::ActiveRecordArrayConnection do
       )
     end
 
-    subject { connection.cursor_for(item) }
+    subject(:cursor) { connection.cursor_for(item) }
 
     it { is_expected.to eq(expected_result) }
 
@@ -121,10 +121,10 @@ RSpec.describe Gitlab::Graphql::Pagination::ActiveRecordArrayConnection do
   end
 
   describe '#dup' do
-    subject { connection.dup }
+    subject(:duped_connection) { connection.dup }
 
     it 'properly handles items duplication' do
-      connection2 = subject
+      connection2 = duped_connection
 
       connection2 << create(:package_build_info)
 

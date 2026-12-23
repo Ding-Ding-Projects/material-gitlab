@@ -26,9 +26,22 @@ module Gitlab
           .preload_routables
 
         work_items = work_items.full_search(term, matched_columns: 'title') if term.present?
+        work_items = in_organization(work_items) if organization_id
 
         filter_by_permissions(work_items)
       end
+
+      # @note A correlated subquery stays a per-row `namespaces_pkey` lookup; `IN (SELECT ...)` can become a hash
+      #   over every namespace of the Organization when the statistics underestimate it.
+      # rubocop: disable CodeReuse/ActiveRecord -- a query shape for this search only
+      def in_organization(work_items)
+        namespace_organization_id = Namespace
+          .where(Namespace.arel_table[:id].eq(WorkItem.arel_table[:namespace_id]))
+          .select(:organization_id)
+
+        work_items.where(Arel::Nodes::Grouping.new(namespace_organization_id.arel).eq(organization_id))
+      end
+      # rubocop: enable CodeReuse/ActiveRecord
 
       def filter_by_permissions(items)
         # Manual permission checking since we're not using a finder

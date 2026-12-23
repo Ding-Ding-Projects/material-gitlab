@@ -7,7 +7,7 @@ module EE
 
       override :execute
       def execute(user, options = {})
-        result = super(user, options) do |delete_user|
+        result = super do |delete_user|
           mirror_cleanup(delete_user)
           oncall_rotations_cleanup(delete_user)
           escalation_rules_cleanup(delete_user)
@@ -48,13 +48,6 @@ module EE
       end
 
       private
-
-      def first_mirror_owner(user, mirror)
-        mirror_owners = mirror.team.owners
-        mirror_owners -= [user]
-
-        mirror_owners.first
-      end
 
       def log_audit_event(user, options)
         audit_context = {

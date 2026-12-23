@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
 RSpec.describe Gitlab::CodeOwners::Error, feature_category: :source_code_management do
   let(:line_number) { 1 }

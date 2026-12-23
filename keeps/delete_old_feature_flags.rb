@@ -8,6 +8,7 @@ require_relative 'helpers/groups'
 require_relative 'helpers/milestones'
 require_relative 'helpers/git_diff_parser'
 require_relative 'helpers/ai_editor'
+require_relative 'helpers/duo_workflow_editor'
 require_relative 'prompts/remove_feature_flags'
 
 module Keeps
@@ -24,6 +25,10 @@ module Keeps
     CUTOFF_MILESTONE_FOR_DISABLED_FLAG = 12
     CUTOFF_MILESTONE_FOR_ENABLED_FLAG = 4
     MAX_FILES_LIMIT = 80
+    # A repo-wide session copes with a wider blast radius than the per-file AI editor, so the ceiling
+    # is deliberately higher than MAX_FILES_LIMIT, but a flag mentioned in hundreds of files would
+    # still produce an unreviewably large MR, so it is not unbounded.
+    MAX_FILES_LIMIT_FOR_DUO = 200
     Error = Class.new(StandardError)
     GREP_IGNORE = [
       'locale/',
@@ -268,7 +273,7 @@ module Keeps
         '--break',
         pattern,
         '--',
-        *(GREP_IGNORE.map { |path| ":^#{path}" })
+        *GREP_IGNORE.map { |path| ":^#{path}" }
       )
     rescue ::Gitlab::Housekeeper::Shell::Error
       # git grep returns error status if nothing is found
@@ -320,8 +325,108 @@ module Keeps
 
     def apply_patch_or_ask_ai(feature_flag, change)
       return apply_patch(feature_flag, change) if patch_exists?(feature_flag)
+      return duo_patch(feature_flag, change) if use_duo_workflow?
 
       ai_patch(feature_flag, change)
+    end
+
+    def use_duo_workflow?
+      ENV['FF_REMOVAL_USE_DUO'] == 'true'
+    end
+
+    # Hands the branch to a Duo Agent Platform session. The session needs the flag definition already
+    # deleted to work against, so we commit and push what we have, wait for it to commit on top, then
+    # unwind our commits back into the working tree. The runner then commits and opens the merge
+    # request exactly as it does for every other keep.
+    def duo_patch(feature_flag, change)
+      seed_files = files_mentioning_feature_flag(feature_flag.name)
+
+      if seed_files.size > MAX_FILES_LIMIT_FOR_DUO
+        @logger.puts "More than #{MAX_FILES_LIMIT_FOR_DUO} files mention feature flag #{feature_flag.name}, skipping."
+        return false
+      end
+
+      branch_name = ::Gitlab::Housekeeper::Git.branch_name(change.identifiers)
+      goal = remove_feature_flag_prompts.goal(
+        feature_flag,
+        change.context[:latest_feature_flag_status] == :enabled,
+        seed_files: seed_files
+      )
+
+      # Built before anything is pushed, so a missing token fails without leaving a branch behind.
+      editor = duo_workflow_helper
+
+      pushed = false
+      session_succeeded = false
+      git_helper.in_branch(branch_name) do
+        commit_and_push(branch_name, change)
+        pushed = true
+
+        if editor.run(goal: goal, source_branch: branch_name)
+          change.changed_files |= collect_session_changes(branch_name)
+          # The goal asks the session to autocorrect too, but only this run guarantees it.
+          ruby_files = change.changed_files.select { |file| file.end_with?('.rb') && File.exist?(file) }
+          ::Gitlab::Housekeeper::Shell.rubocop_autocorrect(ruby_files, logger: @logger) if ruby_files.any?
+          session_succeeded = true
+        else
+          @logger.puts "#{feature_flag.name}: Duo Workflow session did not finish successfully"
+        end
+      ensure
+        # The local branch may still carry the commit made for the session. Unwind it the same way
+        # collect_session_changes does, or the runner's abort path (skip_change_if_aborted ->
+        # create_commit) runs `git add` on a deletion that is already committed and fails with
+        # "pathspec did not match", which would abort the whole batch.
+        unwind_local_commit unless session_succeeded
+      end
+
+      # A failed session leaves the pushed branch behind, and a timed-out session can still push to
+      # it later. Delete it so no orphan lingers and no MR is opened from a half-finished branch.
+      # Only ever delete what this run pushed: branch names are deterministic per flag, so a failure
+      # before the push must not delete the source branch of an existing open MR.
+      delete_remote_branch(branch_name) if pushed && !session_succeeded
+      session_succeeded
+      # One flag failing must not take down the rest of the batch, so nothing escapes this method.
+    rescue StandardError => e
+      @logger.puts "#{feature_flag.name}: Duo Workflow handoff failed: #{e.class}: #{e.message}"
+      delete_remote_branch(branch_name) if pushed
+      false
+    end
+
+    def commit_and_push(branch_name, change)
+      push_options = ::Gitlab::Housekeeper::PushOptions.new
+      push_options.ci_skip = true
+
+      ::Gitlab::Housekeeper::Shell.execute('git', 'add', *change.changed_files)
+      ::Gitlab::Housekeeper::Shell.execute('git', 'commit', '-m', change.commit_message)
+      git_helper.push(branch_name, push_options)
+    end
+
+    # Rewinds the branch to the target branch while keeping the session's files in the working tree,
+    # so the runner sees the same uncommitted state it would after any other keep.
+    def collect_session_changes(branch_name)
+      changed_files = git_helper.remote_branch_changed_files(branch_name)
+
+      # Reset to the remote-tracking ref that remote_branch_changed_files just fetched, not
+      # FETCH_HEAD: the latter only happens to point here as a side effect of that call's ordering.
+      ::Gitlab::Housekeeper::Shell.execute('git', 'reset', '--hard', "#{git_helper.housekeeper_remote}/#{branch_name}")
+      # --mixed (not --soft): resets the index back to target_branch so deleted files (e.g. the flag
+      # definition) stay tracked and unstaged. The runner's create_commit runs `git add <file>`, which
+      # fails with "pathspec did not match" on a deletion that --soft leaves already staged and gone.
+      ::Gitlab::Housekeeper::Shell.execute('git', 'reset', '--mixed', target_branch)
+
+      changed_files
+    end
+
+    def unwind_local_commit
+      ::Gitlab::Housekeeper::Shell.execute('git', 'reset', '--mixed', target_branch)
+    rescue ::Gitlab::Housekeeper::Shell::Error => e
+      @logger.puts "Could not reset the local branch to #{target_branch}: #{e.message}"
+    end
+
+    def delete_remote_branch(branch_name)
+      ::Gitlab::Housekeeper::Shell.execute('git', 'push', git_helper.housekeeper_remote, '--delete', branch_name)
+    rescue ::Gitlab::Housekeeper::Shell::Error => e
+      @logger.puts "Could not delete remote branch #{branch_name}: #{e.message}"
     end
 
     def apply_patch(feature_flag, change)
@@ -374,7 +479,8 @@ module Keeps
 
       # rubocop:disable Gitlab/HttpV2 -- Not running inside rails application
       response = Gitlab::HTTP_V2.try_get(
-        format(API_ISSUE_URL, project_path: CGI.escape(matches[:project_path]), issue_iid: matches[:issue_iid])
+        format(API_ISSUE_URL, project_path: CGI.escape(matches[:project_path]), issue_iid: matches[:issue_iid]),
+        headers: rollout_issue_request_headers
       )
       # rubocop:enable Gitlab/HttpV2
 
@@ -386,6 +492,15 @@ module Keeps
       end
 
       Gitlab::Json.safe_parse(response.body, symbolize_names: true)
+    end
+
+    # Many rollout issues are confidential, and an anonymous request gets a 404 for them,
+    # so the flag is skipped. Send the token when one is set.
+    def rollout_issue_request_headers
+      token = ENV['FEATURE_FLAG_REMOVAL_API_TOKEN'] || ENV['HOUSEKEEPER_GITLAB_API_TOKEN']
+      return {} if token.blank?
+
+      { 'PRIVATE-TOKEN' => token }
     end
 
     def has_ready_for_removal_label?(rollout_issue)
@@ -455,6 +570,14 @@ module Keeps
 
     def ai_helper
       ::Keeps::Helpers::AiEditor.new
+    end
+
+    def duo_workflow_helper
+      @duo_workflow_helper ||= ::Keeps::Helpers::DuoWorkflowEditor.new(logger: @logger)
+    end
+
+    def git_helper
+      @git_helper ||= ::Gitlab::Housekeeper::Git.new(logger: @logger, branch_from: target_branch)
     end
 
     def determine_changelog_type(feature_flag, latest_feature_flag_status, rollout_issue)
@@ -529,7 +652,7 @@ module Keeps
         '--name-only',
         pattern,
         '--',
-        *(GREP_IGNORE.map { |path| ":^#{path}" })
+        *GREP_IGNORE.map { |path| ":^#{path}" }
       )
 
       return [] if result.blank?

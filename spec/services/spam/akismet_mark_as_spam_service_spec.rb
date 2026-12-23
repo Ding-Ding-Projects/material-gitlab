@@ -5,13 +5,13 @@ require 'spec_helper'
 RSpec.describe Spam::AkismetMarkAsSpamService, feature_category: :instance_resiliency do
   let(:user_agent_detail) { build(:user_agent_detail) }
   let(:spammable) { build(:issue, user_agent_detail: user_agent_detail) }
-  let(:fake_akismet_service) { double(:akismet_service, submit_spam: true) }
+  let(:fake_akismet_service) { instance_double(Spam::AkismetService, submit_spam: true) }
 
-  subject { described_class.new(target: spammable) }
+  subject(:service) { described_class.new(target: spammable) }
 
   describe '#execute' do
     before do
-      allow(subject).to receive(:akismet).and_return(fake_akismet_service)
+      allow(service).to receive(:akismet).and_return(fake_akismet_service)
     end
 
     context 'when the spammable object is not submittable' do
@@ -20,7 +20,7 @@ RSpec.describe Spam::AkismetMarkAsSpamService, feature_category: :instance_resil
       end
 
       it 'does not submit as spam' do
-        expect(subject.execute).to be_falsey
+        expect(service.execute).to be_falsey
       end
     end
 
@@ -31,20 +31,20 @@ RSpec.describe Spam::AkismetMarkAsSpamService, feature_category: :instance_resil
       end
 
       it 'submits as spam' do
-        expect(subject.execute).to be_truthy
+        expect(service.execute).to be_truthy
       end
 
       it "updates the spammable object's user agent detail as being submitted as spam" do
         expect(user_agent_detail).to receive(:update_attribute)
 
-        subject.execute
+        service.execute
       end
 
       context 'when Akismet does not consider it spam' do
         it 'does not update the spammable object as spam' do
           allow(fake_akismet_service).to receive(:submit_spam).and_return false
 
-          expect(subject.execute).to be_falsey
+          expect(service.execute).to be_falsey
         end
       end
     end

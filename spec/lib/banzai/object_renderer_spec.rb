@@ -38,6 +38,15 @@ RSpec.describe Banzai::ObjectRenderer, feature_category: :markdown do
         renderer.render([object], :note)
       end
 
+      it 'passes its resolver to PostProcessPipeline so the whole batch resolves through one object' do
+        expect(Banzai::Pipeline::PostProcessPipeline).to receive(:to_document).with(
+          anything,
+          hash_including(reference_resolver: renderer.context.reference_resolver)
+        ).and_call_original
+
+        renderer.render([object], :note)
+      end
+
       it 'passes context to PostProcessPipeline' do
         another_user = create(:user)
         another_project = create(:project)
@@ -63,12 +72,49 @@ RSpec.describe Banzai::ObjectRenderer, feature_category: :markdown do
       end
     end
 
+    context 'with references cached before rendering in an isolated current organization' do
+      let_it_be_with_reload(:current_organization) { create(:organization) }
+      let_it_be(:organization_project) do
+        create(:project, :public, group: create(:group, organization: current_organization),
+          organization: current_organization)
+      end
+
+      let_it_be(:other_project) { create(:project, :public) }
+      let_it_be(:other_issue) { create(:issue, project: other_project) }
+      let_it_be(:other_user) { create(:user, :with_namespace) }
+
+      let!(:object) do
+        create(:note, project: organization_project,
+          note: "#{other_project.full_path}> #{other_issue.to_reference(full: true)} @#{other_user.username}")
+      end
+
+      let(:renderer) { described_class.new(default_project: organization_project, user: user) }
+
+      def rendered_references
+        renderer.render([object], :note)
+
+        Nokogiri::HTML5.fragment(object.redacted_note_html).css('a.gfm').pluck('data-reference-type')
+      end
+
+      it 'links them' do
+        expect(rendered_references).to contain_exactly('project', 'issue', 'user')
+      end
+
+      context 'when the current organization is isolated' do
+        include_context 'with an isolated current organization'
+
+        it 'redacts them' do
+          expect(rendered_references).to be_empty
+        end
+      end
+    end
+
     context 'without cache' do
       let(:cacheless_class) do
         Class.new do
           attr_accessor :title, :redacted_title_html, :project
 
-          def banzai_render_context(field)
+          def banzai_render_context(_field)
             { project: project, pipeline: :single_line }
           end
         end

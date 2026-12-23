@@ -15,6 +15,7 @@ import {
   ENTITLEMENT_STATE_TRIAL_ELIGIBLE,
   ENTITY_GROUP,
   ENTITY_PROJECT,
+  DETAILS_ROUTE_NAME,
   INDEX_ROUTE_NAME,
 } from 'ee/ci/secrets/constants';
 import { SECRETS_MANAGER_CONTEXT_CONFIG } from 'ee/ci/secrets/context_config';
@@ -43,6 +44,7 @@ describe('SecretFormWrapper component', () => {
 
   const mockRouter = {
     push: jest.fn(),
+    replace: jest.fn(),
   };
 
   const defaultProps = {
@@ -80,6 +82,8 @@ describe('SecretFormWrapper component', () => {
         contextConfig: SECRETS_MANAGER_CONTEXT_CONFIG[context],
         entitlement: null,
         fullPath: 'full/path/to/entity',
+        hasNoReadAccess: false,
+        isBetaUser: false,
         isReadOnly: false,
         ...provide,
       },
@@ -200,18 +204,22 @@ describe('SecretFormWrapper component', () => {
       });
     });
 
-    it('refetches environments when search term is present', async () => {
-      await createComponent();
+    describe('when search term is present', () => {
+      beforeEach(async () => {
+        await createComponent();
+      });
 
-      expect(mockProjectEnvQuery).toHaveBeenCalledTimes(1);
-      expect(mockProjectEnvQuery).toHaveBeenCalledWith(expect.objectContaining({ search: '' }));
+      it('refetches environments', async () => {
+        expect(mockProjectEnvQuery).toHaveBeenCalledTimes(1);
+        expect(mockProjectEnvQuery).toHaveBeenCalledWith(expect.objectContaining({ search: '' }));
 
-      await findSecretForm().vm.$emit('search-environment', 'staging');
+        await findSecretForm().vm.$emit('search-environment', 'staging');
 
-      expect(mockProjectEnvQuery).toHaveBeenCalledTimes(2);
-      expect(mockProjectEnvQuery).toHaveBeenCalledWith(
-        expect.objectContaining({ search: 'staging' }),
-      );
+        expect(mockProjectEnvQuery).toHaveBeenCalledTimes(2);
+        expect(mockProjectEnvQuery).toHaveBeenCalledWith(
+          expect.objectContaining({ search: 'staging' }),
+        );
+      });
     });
   });
 
@@ -264,6 +272,28 @@ describe('SecretFormWrapper component', () => {
         });
       });
 
+      describe.each(['CREATE_STALE', 'UPDATE_STALE'])('when the secret is %s', (status) => {
+        beforeEach(async () => {
+          mockSecretQuery.mockResolvedValue(mockResponse({ customSecret: { status } }));
+          await createComponent({
+            context,
+            props: { isEditing: true, secretName: secret.name },
+            mocks: { $router: mockRouter },
+          });
+        });
+
+        it('redirects to the secret details route', () => {
+          expect(mockRouter.replace).toHaveBeenCalledWith({
+            name: DETAILS_ROUTE_NAME,
+            params: { secretName: secret.name },
+          });
+        });
+
+        it('does not render the form', () => {
+          expect(findSecretForm().exists()).toBe(false);
+        });
+      });
+
       describe('when secret query fails', () => {
         const error = new Error('GraphQL error: Failed to fetch secret');
 
@@ -302,19 +332,62 @@ describe('SecretFormWrapper component', () => {
     });
   });
 
-  describe('when entitlement state is trial eligible', () => {
-    beforeEach(async () => {
-      await createComponent({
-        provide: {
-          entitlement: { state: ENTITLEMENT_STATE_TRIAL_ELIGIBLE },
-          glFeatures: { secretsManagerPaidExperience: true },
-        },
+  describe('when the user has no read access', () => {
+    const createNoReadAccessComponent = (isEditing) =>
+      createComponent({
+        provide: { hasNoReadAccess: true },
+        props: { isEditing, secretName: 'SECRET_1' },
         mocks: { $router: mockRouter },
+      });
+
+    describe('on the edit form', () => {
+      beforeEach(async () => {
+        await createNoReadAccessComponent(true);
+      });
+
+      it('redirects to the index route without fetching the secret', () => {
+        expect(mockRouter.replace).toHaveBeenCalledWith({ name: INDEX_ROUTE_NAME });
+        expect(mockSecretQuery).not.toHaveBeenCalled();
       });
     });
 
-    it('redirects to the index route', () => {
-      expect(mockRouter.push).toHaveBeenCalledWith({ name: INDEX_ROUTE_NAME });
+    describe('on the new secret form', () => {
+      beforeEach(async () => {
+        await createNoReadAccessComponent(false);
+      });
+
+      it('does not redirect', () => {
+        expect(mockRouter.replace).not.toHaveBeenCalled();
+      });
+    });
+  });
+
+  describe('when entitlement state is trial eligible', () => {
+    const createTrialEligibleComponent = ({ isBetaUser = false, betaProgramEnded = false } = {}) =>
+      createComponent({
+        provide: {
+          entitlement: { state: ENTITLEMENT_STATE_TRIAL_ELIGIBLE, betaProgramEnded },
+          isBetaUser,
+        },
+        mocks: { $router: mockRouter },
+      });
+
+    it('redirects to the index route', async () => {
+      await createTrialEligibleComponent();
+
+      expect(mockRouter.replace).toHaveBeenCalledWith({ name: INDEX_ROUTE_NAME });
+    });
+
+    it('does not redirect a beta user while the beta program is running', async () => {
+      await createTrialEligibleComponent({ isBetaUser: true });
+
+      expect(mockRouter.replace).not.toHaveBeenCalled();
+    });
+
+    it('redirects a beta user once the beta program has ended', async () => {
+      await createTrialEligibleComponent({ isBetaUser: true, betaProgramEnded: true });
+
+      expect(mockRouter.replace).toHaveBeenCalledWith({ name: INDEX_ROUTE_NAME });
     });
   });
 });

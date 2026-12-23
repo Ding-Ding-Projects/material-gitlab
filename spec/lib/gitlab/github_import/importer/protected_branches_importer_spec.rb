@@ -165,8 +165,6 @@ RSpec.describe Gitlab::GithubImport::Importer::ProtectedBranchesImporter, featur
     # when user has no admin rights on repo
     let(:unknown_protection_branch) { branch_struct.new(name: 'development', protection: nil) }
 
-    let(:page_counter) { instance_double(Gitlab::Import::PageCounter) }
-
     before do
       allow(client).to receive(:branches).with(project.import_source)
         .and_return([protected_branch, second_protected_branch, unprotected_branch, unknown_protection_branch])
@@ -178,7 +176,7 @@ RSpec.describe Gitlab::GithubImport::Importer::ProtectedBranchesImporter, featur
     end
 
     it 'imports each protected branch page by page' do
-      subject.each_object_to_import do |object|
+      importer.each_object_to_import do |object|
         expect(object).to eq github_protection_rule
       end
       expect(Gitlab::GithubImport::ObjectCounter).to have_received(:increment).twice
@@ -186,10 +184,10 @@ RSpec.describe Gitlab::GithubImport::Importer::ProtectedBranchesImporter, featur
 
     context 'when protected branch is already processed' do
       it "doesn't process this branch" do
-        subject.mark_as_imported(protected_branch)
-        subject.mark_as_imported(second_protected_branch)
+        importer.mark_as_imported(protected_branch)
+        importer.mark_as_imported(second_protected_branch)
 
-        subject.each_object_to_import { nil }
+        importer.each_object_to_import { nil }
         expect(Gitlab::GithubImport::ObjectCounter).not_to have_received(:increment)
       end
     end

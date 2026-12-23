@@ -74,4 +74,58 @@ RSpec.describe 'devopsAdoptionEnabledNamespaces', feature_category: :value_strea
         }
       ])
   end
+
+  describe 'granular token authorization' do
+    let_it_be(:reporter) { create(:user, reporter_of: group) }
+    let_it_be(:last_month_snapshot) { create(:devops_adoption_snapshot, namespace: group) }
+
+    let(:user) { reporter }
+    let(:boundary_object) { group }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :read_devops_adoption
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      :read_devops_adoption do
+      let(:skipped_data_path) { %i[devops_adoption_enabled_namespaces nodes snapshots nodes runner_configured] }
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      :read_devops_adoption do
+      let(:skipped_data_path) { %i[devops_adoption_enabled_namespaces nodes latest_snapshot runner_configured] }
+    end
+
+    context 'for the instance' do
+      let_it_be(:instance_enabled_namespace) do
+        create(:devops_adoption_enabled_namespace, namespace: group, display_namespace: nil)
+      end
+
+      let(:user) { current_user }
+      let(:boundary_object) { :instance }
+      let(:query) { graphql_query_for(:devopsAdoptionEnabledNamespaces, {}, 'nodes { id }') }
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL', :read_devops_adoption
+
+      context 'when reading snapshots' do
+        let(:query) do
+          graphql_query_for(:devopsAdoptionEnabledNamespaces, {}, %(
+            nodes {
+              snapshots { nodes { runnerConfigured } }
+              latestSnapshot { runnerConfigured }
+            }
+          ))
+        end
+
+        it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+          :read_devops_adoption do
+          let(:skipped_data_path) { %i[devops_adoption_enabled_namespaces nodes snapshots nodes runner_configured] }
+        end
+
+        it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+          :read_devops_adoption do
+          let(:skipped_data_path) { %i[devops_adoption_enabled_namespaces nodes latest_snapshot runner_configured] }
+        end
+      end
+    end
+  end
 end

@@ -28,7 +28,7 @@ RSpec.describe 'new tables missing sharding_key', feature_category: :organizatio
 
   it 'must reference an allowed referenced table' do
     desired_sharding_key_entries.each do |entry|
-      entry.desired_sharding_key.each do |_column, details|
+      entry.desired_sharding_key.each_value do |details|
         references = details['references']
         expect(references).to be_in(allowed_sharding_key_referenced_tables),
           error_message_incorrect_reference(entry.table_name, references)
@@ -96,7 +96,7 @@ RSpec.describe 'new tables missing sharding_key', feature_category: :organizatio
     it 'the parent.belongs_to must be a model with the parent.sharding_key column' do
       desired_sharding_key_entries_not_awaiting_backfill_on_parent.each do |entry|
         model = entry.classes.first.constantize
-        entry.desired_sharding_key.each do |_column, details|
+        entry.desired_sharding_key.each_value do |details|
           parent = details['backfill_via']['parent']
           parent_sharding_key = parent['sharding_key']
           belongs_to = parent['belongs_to']
@@ -112,7 +112,7 @@ RSpec.describe 'new tables missing sharding_key', feature_category: :organizatio
 
     it 'belongs to parent association via a foreign key column', :aggregate_failures do
       all_tables_to_desired_sharding_key.each do |table_name, desired_sharding_key|
-        desired_sharding_key.each do |_, details|
+        desired_sharding_key.each_value do |details|
           referenced_table_name = details['backfill_via']['parent']['table']
           column_name = details['backfill_via']['parent']['foreign_key']
           foreign_key_name = details['backfill_via']['parent']['foreign_key_name']
@@ -141,7 +141,7 @@ RSpec.describe 'new tables missing sharding_key', feature_category: :organizatio
 
     it 'belongs to parent association via a non-nullable column', :aggregate_failures do
       all_tables_to_desired_sharding_key.each do |table_name, desired_sharding_key|
-        desired_sharding_key.each do |_, details|
+        desired_sharding_key.each_value do |details|
           column_name = details['backfill_via']['parent']['foreign_key']
 
           not_nullable = not_nullable?(table_name, column_name)

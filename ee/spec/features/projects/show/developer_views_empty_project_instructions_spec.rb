@@ -7,6 +7,9 @@ RSpec.describe 'Projects > Show > Developer views empty project instructions', f
   let(:developer) { create(:user) }
 
   before do
+    stub_application_setting(
+      default_branch_protection_defaults: Gitlab::Access::BranchProtection.protected_after_initial_push
+    )
     project.add_developer(developer)
 
     sign_in(developer)

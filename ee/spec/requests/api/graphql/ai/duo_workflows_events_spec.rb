@@ -87,9 +87,85 @@ RSpec.describe 'Querying Duo Workflow Events', feature_category: :duo_agent_plat
 
     before do
       allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :duo_workflow).and_return(true)
-      # rubocop:disable RSpec/AnyInstanceOf  -- not the next instance
-      allow_any_instance_of(User).to receive_messages(allowed_to_use?: true, allowed_to_use_for_resource?: true)
-      # rubocop:enable RSpec/AnyInstanceOf
+      allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+        allow(authorizer).to receive_messages(allowed_to_use?: true, allowed_to_use_for_resource?: true)
+      end
+    end
+
+    context 'with a granular token' do
+      let(:fields) { 'nodes { threadTs }' }
+      let(:boundary_object) { :user }
+      let(:request) { post_graphql(query, current_user: user, token: { personal_access_token: pat }) }
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL', :read_duo_workflow
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        :read_duo_workflow do
+        let(:skipped_data_path) { [:duo_workflow_events, :nodes, 0, :thread_ts] }
+      end
+
+      context 'when querying duoMessages' do
+        let(:fields) { 'nodes { duoMessages { content } }' }
+
+        it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+          :read_duo_workflow do
+          let(:skipped_data_path) { [:duo_workflow_events, :nodes, 0, :duo_messages, 0, :content] }
+        end
+      end
+
+      context 'when querying messages' do
+        let(:fields) { 'nodes { messages { nodes { content } } }' }
+
+        it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+          :read_duo_workflow do
+          let(:skipped_data_path) { [:duo_workflow_events, :nodes, 0, :messages, :nodes, 0, :content] }
+        end
+      end
+
+      context 'when querying lastDuoMessage' do
+        let(:fields) { 'nodes { lastDuoMessage { content } }' }
+
+        it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+          :read_duo_workflow do
+          let(:skipped_data_path) { [:duo_workflow_events, :nodes, 0, :last_duo_message, :content] }
+        end
+      end
+
+      context 'when querying latestTodoDuoMessage' do
+        let_it_be(:todo_workflow) do
+          todo_message = {
+            content: 'a plan', message_type: 'tool',
+            tool_info: { name: 'todo_write', args: { todos: [{ content: 'a' }] } }
+          }
+          todo_checkpoint = create(:duo_workflows_checkpoint, project: project,
+            checkpoint: { channel_values: { ui_chat_log: [todo_message] } })
+
+          create(:duo_workflows_workflow, project: project, user: user, checkpoints: [todo_checkpoint])
+        end
+
+        let(:arguments) { { workflowId: global_id_of(todo_workflow) } }
+        let(:fields) { 'nodes { latestTodoDuoMessage { content } }' }
+
+        it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+          :read_duo_workflow do
+          let(:skipped_data_path) { [:duo_workflow_events, :nodes, 0, :latest_todo_duo_message, :content] }
+        end
+      end
+
+      context 'when querying checkpointWrites' do
+        before_all do
+          latest = checkpoints.max_by { |checkpoint| [checkpoint.created_at, checkpoint.id] }
+          create(:duo_workflows_checkpoint_write, workflow: ide_workflow, thread_ts: latest.thread_ts,
+            project: project)
+        end
+
+        let(:fields) { 'nodes { checkpointWrites { id } }' }
+
+        it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+          :read_duo_workflow do
+          let(:skipped_data_path) { [:duo_workflow_events, :nodes, 0, :checkpoint_writes, 0, :id] }
+        end
+      end
     end
 
     context 'with default pagination (no cursor arguments)' do
@@ -126,6 +202,23 @@ RSpec.describe 'Querying Duo Workflow Events', feature_category: :duo_agent_plat
 
         page_info = graphql_data.dig('duoWorkflowEvents', 'pageInfo')
         expect(page_info['hasNextPage']).to be(true)
+      end
+    end
+
+    context 'when an event has no checkpoint' do
+      let(:fields) { 'edges { node { checkpoint compressedCheckpoint } }' }
+
+      it 'returns null for both checkpoint fields', :aggregate_failures do
+        # Both checkpoint columns are NOT NULL, so only a stub reaches the nil guard.
+        allow_next_instance_of(::Ai::DuoWorkflows::WorkflowCheckpointEventPresenter) do |presenter|
+          allow(presenter).to receive(:checkpoint).and_return(nil)
+        end
+
+        post_graphql(query, current_user: user)
+
+        expect(graphql_errors).to be_nil
+        expect(event_nodes.first.dig('node', 'checkpoint')).to be_nil
+        expect(event_nodes.first.dig('node', 'compressedCheckpoint')).to be_nil
       end
     end
 
@@ -183,15 +276,119 @@ RSpec.describe 'Querying Duo Workflow Events', feature_category: :duo_agent_plat
         expect(graphql_data.dig('duoWorkflowEvents', 'edges').length).to eq(3)
       end
     end
+
+    context 'when the session reconstructs checkpoints from blobs' do
+      let_it_be(:headers) do
+        %w[hts-1 hts-2 hts-3].map do |thread_ts|
+          create(:duo_workflows_checkpoint_header, workflow: ide_workflow, thread_ts: thread_ts)
+        end
+      end
+
+      before do
+        ide_workflow.update!(incremental_checkpoints_enabled: true)
+      end
+
+      it 'serves the checkpoint headers, newest first' do
+        post_graphql(graphql_query_for('duoWorkflowEvents', arguments.merge(first: 10), fields), current_user: user)
+
+        expect(event_nodes.map { |edge| edge.dig('node', 'threadTs') }).to eq(%w[hts-3 hts-2 hts-1])
+      end
+
+      # The polling path: no cursor arguments, so the connection applies
+      # DEFAULT_EVENTS_PAGE_SIZE and returns the newest header only.
+      it 'returns only the latest header with default pagination', :aggregate_failures do
+        post_graphql(query, current_user: user)
+
+        expect(event_nodes.length).to eq(1)
+        expect(event_nodes.first.dig('node', 'threadTs')).to eq('hts-3')
+      end
+    end
+
+    context 'when first exceeds the page size cap' do
+      let_it_be(:max_page_size) { Resolvers::Ai::DuoWorkflows::WorkflowEventsResolver::MAX_EVENTS_PAGE_SIZE }
+      let_it_be(:long_workflow) do
+        create(:duo_workflows_workflow, project: project, user: user, environment: :ide,
+          checkpoints: create_list(:duo_workflows_checkpoint, max_page_size + 1, project: project))
+      end
+
+      let(:fields) { 'nodes { threadTs } pageInfo { hasNextPage endCursor }' }
+
+      def events_page(**pagination)
+        arguments = { workflowId: global_id_of(long_workflow), **pagination }
+        post_graphql(graphql_query_for('duoWorkflowEvents', arguments, fields), current_user: user)
+
+        graphql_data['duoWorkflowEvents']
+      end
+
+      it 'clamps the page and leaves the rest reachable by cursor', :aggregate_failures do
+        first_page = events_page(first: 10)
+
+        expect(first_page['nodes'].length).to eq(max_page_size)
+        expect(first_page.dig('pageInfo', 'hasNextPage')).to be(true)
+
+        second_page = events_page(first: 10, after: first_page.dig('pageInfo', 'endCursor'))
+
+        expect(second_page['nodes'].length).to eq(1)
+      end
+    end
+
+    context 'when a page of checkpoints is rebuilt from blobs' do
+      let_it_be(:blob_workflow) do
+        create(:duo_workflows_workflow, project: project, user: user, environment: :ide,
+          incremental_checkpoints_enabled: true)
+      end
+
+      let(:fields) { 'nodes { threadTs checkpoint compressedCheckpoint }' }
+
+      before_all do
+        %w[first second third].each.with_index(1) do |content, step|
+          create(:duo_workflows_checkpoint_header, workflow: blob_workflow, thread_ts: "hts-#{step}",
+            parent_ts: (step > 1 ? "hts-#{step - 1}" : nil), channel_keys: %w[ui_chat_log])
+          create(:duo_workflows_checkpoint_blob, workflow: blob_workflow, thread_ts: "hts-#{step}",
+            current_thread: 0, channel: 'ui_chat_log', version: step.to_s, step_action: 'conversation',
+            data: Zlib::Deflate.deflate(Gitlab::Json.dump([{ 'content' => content, 'message_type' => 'agent' }])))
+        end
+      end
+
+      def post_events_page(first)
+        arguments = { workflowId: global_id_of(blob_workflow), first: first }
+        post_graphql(graphql_query_for('duoWorkflowEvents', arguments, fields), current_user: user)
+      end
+
+      def chat_log_contents(checkpoint)
+        Gitlab::Json.safe_parse(checkpoint).dig('channel_values', 'ui_chat_log').pluck('content')
+      end
+
+      it 'serves each row its own checkpoint in both fields', :aggregate_failures do
+        post_events_page(3)
+
+        nodes = graphql_data.dig('duoWorkflowEvents', 'nodes')
+        expect(nodes.map { |node| [node['threadTs'], chat_log_contents(node['checkpoint'])] }).to eq([
+          ['hts-3', %w[first second third]], ['hts-2', %w[first second]], ['hts-1', %w[first]]
+        ])
+
+        nodes.each do |node|
+          compressed = Zlib::Inflate.inflate(Base64.strict_decode64(node['compressedCheckpoint']))
+          expect(Gitlab::Json.safe_parse(compressed)).to eq(Gitlab::Json.safe_parse(node['checkpoint']))
+        end
+      end
+
+      it 'does not add queries per row' do
+        post_events_page(1) # Warm up, so one-off setup queries don't pad the control.
+        control = ActiveRecord::QueryRecorder.new(skip_cached: false) { post_events_page(1) }
+
+        expect { post_events_page(3) }.not_to exceed_all_query_limit(control)
+      end
+    end
   end
 
   context 'when project_path is specified' do
     before do
       allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :duo_workflow).and_return(true)
       allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(another_project, :duo_workflow).and_return(true)
-      # rubocop:disable RSpec/AnyInstanceOf  -- not the next instance
-      allow_any_instance_of(User).to receive_messages(allowed_to_use?: true, allowed_to_use_for_resource?: true)
-      # rubocop:enable RSpec/AnyInstanceOf
+      allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+        allow(authorizer).to receive_messages(allowed_to_use?: true, allowed_to_use_for_resource?: true)
+      end
     end
 
     let_it_be(:project_fields) { project_fields_for_workflow(remote_workflow) }
@@ -226,6 +423,23 @@ RSpec.describe 'Querying Duo Workflow Events', feature_category: :duo_agent_plat
       expect(events).to be_empty
     end
 
+    context 'when user cannot use Duo workflows in the project' do
+      before do
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(user, :duo_workflow, project).and_return(false)
+      end
+
+      it 'returns an empty array' do
+        post_graphql(project_query, current_user: user)
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(graphql_errors).to be_nil
+
+        events = graphql_data.dig("project", "duoWorkflowEvents", "nodes")
+        expect(events).to be_empty
+      end
+    end
+
     it 'returns empty array if workflow is not in project' do
       project_fields = project_fields_for_workflow(remote_workflow)
       another_project_query = graphql_query_for('project', { full_path: another_project.full_path }, project_fields)
@@ -237,14 +451,31 @@ RSpec.describe 'Querying Duo Workflow Events', feature_category: :duo_agent_plat
       events = graphql_data.dig("project", "duoWorkflowEvents", "nodes")
       expect(events).to be_empty
     end
+
+    context 'when first exceeds the page size cap' do
+      let_it_be(:max_page_size) { Resolvers::Ai::DuoWorkflows::WorkflowEventsResolver::MAX_EVENTS_PAGE_SIZE }
+      let_it_be(:long_remote_workflow) do
+        create(:duo_workflows_workflow, project: project, user: user, environment: :web,
+          workflow_definition: :convert_to_gitlab_ci,
+          checkpoints: create_list(:duo_workflows_checkpoint, max_page_size + 1, project: project))
+      end
+
+      it 'clamps the page' do
+        events_field = "duoWorkflowEvents(workflowId: \"#{long_remote_workflow.to_global_id}\", first: 10) " \
+          '{ nodes { threadTs } }'
+        post_graphql(graphql_query_for('project', { full_path: project.full_path }, events_field), current_user: user)
+
+        expect(graphql_data.dig('project', 'duoWorkflowEvents', 'nodes').length).to eq(max_page_size)
+      end
+    end
   end
 
   context 'when project_path is specified and user is not a member of the project' do
     before do
       allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(another_project, :duo_workflow).and_return(true)
-      # rubocop:disable RSpec/AnyInstanceOf  -- not the next instance
-      allow_any_instance_of(User).to receive_messages(allowed_to_use?: true, allowed_to_use_for_resource?: true)
-      # rubocop:enable RSpec/AnyInstanceOf
+      allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+        allow(authorizer).to receive_messages(allowed_to_use?: true, allowed_to_use_for_resource?: true)
+      end
     end
 
     let_it_be(:project_fields) { project_fields_for_workflow(remote_workflow_for_another_project) }

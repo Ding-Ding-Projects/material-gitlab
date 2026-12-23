@@ -87,10 +87,14 @@ describe('SecurityPatchUpgradeAlertModal', () => {
       expectDispatchedTracking(TRACKING_ACTIONS.RENDER, TRACKING_LABELS.MODAL);
     });
 
-    it(`tracks click ${TRACKING_LABELS.DISMISS} when close button clicked`, async () => {
-      await findGlModal().vm.$emit('close');
+    describe('when the modal is closed', () => {
+      beforeEach(async () => {
+        await findGlModal().vm.$emit('close');
+      });
 
-      expectDispatchedTracking(TRACKING_ACTIONS.CLICK_BUTTON, TRACKING_LABELS.DISMISS);
+      it(`tracks click ${TRACKING_LABELS.DISMISS}`, () => {
+        expectDispatchedTracking(TRACKING_ACTIONS.CLICK_BUTTON, TRACKING_LABELS.DISMISS);
+      });
     });
 
     describe('Learn more link', () => {
@@ -99,10 +103,14 @@ describe('SecurityPatchUpgradeAlertModal', () => {
         expect(findGlLink().attributes('href')).toBe(ABOUT_RELEASES_PAGE);
       });
 
-      it(`tracks click ${TRACKING_LABELS.LEARN_MORE_LINK} when clicked`, async () => {
-        await findGlLink().vm.$emit('click');
+      describe('when clicked', () => {
+        beforeEach(async () => {
+          await findGlLink().vm.$emit('click');
+        });
 
-        expectDispatchedTracking(TRACKING_ACTIONS.CLICK_LINK, TRACKING_LABELS.LEARN_MORE_LINK);
+        it(`tracks click ${TRACKING_LABELS.LEARN_MORE_LINK}`, () => {
+          expectDispatchedTracking(TRACKING_ACTIONS.CLICK_LINK, TRACKING_LABELS.LEARN_MORE_LINK);
+        });
       });
     });
 
@@ -111,23 +119,23 @@ describe('SecurityPatchUpgradeAlertModal', () => {
         expect(findGlRemindButton().text()).toBe('Remind me again in 3 days');
       });
 
-      it(`tracks click ${TRACKING_LABELS.REMIND_ME_BTN} when clicked`, async () => {
-        await findGlRemindButton().vm.$emit('click');
+      describe('when clicked', () => {
+        beforeEach(async () => {
+          jest.spyOn(utils, 'setHideAlertModalCookie');
+          await findGlRemindButton().vm.$emit('click');
+        });
 
-        expectDispatchedTracking(TRACKING_ACTIONS.CLICK_BUTTON, TRACKING_LABELS.REMIND_ME_BTN);
-      });
+        it(`tracks click ${TRACKING_LABELS.REMIND_ME_BTN}`, () => {
+          expectDispatchedTracking(TRACKING_ACTIONS.CLICK_BUTTON, TRACKING_LABELS.REMIND_ME_BTN);
+        });
 
-      it('calls setHideAlertModalCookie with the currentVersion when clicked', async () => {
-        jest.spyOn(utils, 'setHideAlertModalCookie');
-        await findGlRemindButton().vm.$emit('click');
+        it('calls setHideAlertModalCookie with the currentVersion', () => {
+          expect(utils.setHideAlertModalCookie).toHaveBeenCalledWith(defaultProps.currentVersion);
+        });
 
-        expect(utils.setHideAlertModalCookie).toHaveBeenCalledWith(defaultProps.currentVersion);
-      });
-
-      it('hides the modal', async () => {
-        await findGlRemindButton().vm.$emit('click');
-
-        expect(hideMock).toHaveBeenCalled();
+        it('hides the modal', () => {
+          expect(hideMock).toHaveBeenCalled();
+        });
       });
     });
 
@@ -137,17 +145,19 @@ describe('SecurityPatchUpgradeAlertModal', () => {
         expect(findGlUpgradeButton().attributes('href')).toBe(UPGRADE_DOCS_URL);
       });
 
-      it(`tracks click ${TRACKING_LABELS.UPGRADE_BTN_LINK} when clicked`, async () => {
-        await findGlUpgradeButton().vm.$emit('click');
+      describe('when clicked', () => {
+        beforeEach(async () => {
+          jest.spyOn(utils, 'setHideAlertModalCookie');
+          await findGlUpgradeButton().vm.$emit('click');
+        });
 
-        expectDispatchedTracking(TRACKING_ACTIONS.CLICK_LINK, TRACKING_LABELS.UPGRADE_BTN_LINK);
-      });
+        it(`tracks click ${TRACKING_LABELS.UPGRADE_BTN_LINK}`, () => {
+          expectDispatchedTracking(TRACKING_ACTIONS.CLICK_LINK, TRACKING_LABELS.UPGRADE_BTN_LINK);
+        });
 
-      it('calls setHideAlertModalCookie with the currentVersion when clicked', async () => {
-        jest.spyOn(utils, 'setHideAlertModalCookie');
-        await findGlUpgradeButton().vm.$emit('click');
-
-        expect(utils.setHideAlertModalCookie).toHaveBeenCalledWith(defaultProps.currentVersion);
+        it('calls setHideAlertModalCookie with the currentVersion', () => {
+          expect(utils.setHideAlertModalCookie).toHaveBeenCalledWith(defaultProps.currentVersion);
+        });
       });
     });
   });
@@ -167,6 +177,44 @@ describe('SecurityPatchUpgradeAlertModal', () => {
           ', ',
         )}.`,
       );
+    });
+  });
+
+  describe('when the current version appears in latestStableVersions', () => {
+    describe('with other suggested versions', () => {
+      beforeEach(() => {
+        createComponent({ latestStableVersions: ['11.1.1', '11.2.1'] });
+      });
+
+      it('drops the current version and renders the remaining suggestions', () => {
+        expect(findGlModalBody().text()).toBe(
+          `You are currently on version ${defaultProps.currentVersion}! We strongly recommend upgrading your GitLab installation to one of the following versions immediately: 11.2.1.`,
+        );
+      });
+    });
+
+    describe('when it is the only entry', () => {
+      beforeEach(() => {
+        createComponent({ latestStableVersions: ['11.1.1'] });
+      });
+
+      it('renders the no-suggestions body', () => {
+        expect(findGlModalBody().text()).toBe(
+          `You are currently on version ${defaultProps.currentVersion}! We strongly recommend upgrading your GitLab installation immediately.`,
+        );
+      });
+    });
+
+    describe('when latestStableVersionOfMinor equals the current version', () => {
+      beforeEach(() => {
+        createComponent({ latestStableVersionOfMinor: defaultProps.currentVersion });
+      });
+
+      it('does not render the additional patch text', () => {
+        expect(findGlModalBody().text()).not.toContain(
+          'Additionally, there is an available stable patch',
+        );
+      });
     });
   });
 

@@ -2,10 +2,6 @@ export const INLINE_DIFF_VIEW_TYPE = 'inline';
 export const PARALLEL_DIFF_VIEW_TYPE = 'parallel';
 export const MATCH_LINE_TYPE = 'match';
 export const EXPANDED_LINE_TYPE = 'expanded';
-export const OLD_NO_NEW_LINE_TYPE = 'old-nonewline';
-export const NEW_NO_NEW_LINE_TYPE = 'new-nonewline';
-export const CONTEXT_LINE_TYPE = 'context';
-export const EMPTY_CELL_TYPE = 'empty-cell';
 export const DIFF_NOTE_TYPE = 'DiffNote';
 export const LEGACY_DIFF_NOTE_TYPE = 'LegacyDiffNote';
 export const NEW_LINE_TYPE = 'new';
@@ -18,12 +14,6 @@ export const LINE_POSITION_LEFT = 'left';
 export const LINE_POSITION_RIGHT = 'right';
 
 export const DIFF_VIEW_COOKIE_NAME = 'diff_view';
-export const DIFF_WHITESPACE_COOKIE_NAME = 'diff_whitespace';
-export const LINE_HOVER_CLASS_NAME = 'is-over';
-
-export const UNFOLD_COUNT = 20;
-export const COUNT_OF_AVATARS_IN_GUTTER = 3;
-export const LENGTH_OF_AVATAR_TOOLTIP = 17;
 
 export const DIFF_FILE_SYMLINK_MODE = '120000';
 export const DIFF_FILE_DELETED_MODE = '0';
@@ -51,11 +41,6 @@ export const INLINE_DIFF_LINES_KEY = 'highlighted_diff_lines';
 export const DIFF_COMPARE_BASE_VERSION_INDEX = -1;
 export const DIFF_COMPARE_HEAD_VERSION_INDEX = -2;
 
-// Diff View Alerts
-export const ALERT_OVERFLOW_HIDDEN = 'overflow';
-export const ALERT_MERGE_CONFLICT = 'merge-conflict';
-export const ALERT_COLLAPSED_FILES = 'collapsed';
-
 // Diff File collapse types
 export const DIFF_FILE_AUTOMATIC_COLLAPSE = 'automatic';
 export const DIFF_FILE_MANUAL_COLLAPSE = 'manual';
@@ -82,13 +67,6 @@ export const RENAMED_DIFF_TRANSITIONS = {
 // MR Diffs known events
 export const EVT_MR_DIFF_GENERATED = 'mr:diffGenerated';
 export const EVT_MR_PREPARED = 'mr:asyncPreparationFinished';
-export const EVT_EXPAND_ALL_FILES = 'mr:diffs:expandAllFiles';
-export const EVT_DISCUSSIONS_ASSIGNED = 'mr:diffs:discussionsAssigned';
-export const EVT_PERF_MARK_FILE_TREE_START = 'mr:diffs:perf:fileTreeStart';
-export const EVT_PERF_MARK_FILE_TREE_END = 'mr:diffs:perf:fileTreeEnd';
-export const EVT_PERF_MARK_DIFF_FILES_START = 'mr:diffs:perf:filesStart';
-export const EVT_PERF_MARK_FIRST_DIFF_FILE_SHOWN = 'mr:diffs:perf:firstFileShown';
-export const EVT_PERF_MARK_DIFF_FILES_END = 'mr:diffs:perf:filesEnd';
 export const EVT_REVIEW_DRAWER_APPROVED = 'mr:reviewDrawer:submit:approval';
 
 export const CONFLICT_OUR = 'conflict_our';

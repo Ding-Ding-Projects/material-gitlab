@@ -104,25 +104,32 @@ describe('SchemaIssuesSection component', () => {
       });
     });
 
-    it('shows mixed icon states when some sections have issues and others do not', () => {
-      const mixedResults = {
-        missing_indexes: [{ table_name: 'users' }],
-        missing_tables: [],
-        missing_foreign_keys: [{ table_name: 'merge_requests' }],
-        missing_sequences: [],
-      };
+    describe('when some sections have issues and others do not', () => {
+      let warningIcons;
+      let successIcons;
 
-      createComponent({ props: { databaseResults: mixedResults } });
+      beforeEach(() => {
+        const mixedResults = {
+          missing_indexes: [{ table_name: 'users' }],
+          missing_tables: [],
+          missing_foreign_keys: [{ table_name: 'merge_requests' }],
+          missing_sequences: [],
+        };
 
-      const warningIcons = wrapper
-        .findAllComponents(GlIcon)
-        .wrappers.filter((icon) => icon.props('name') === 'warning');
-      const successIcons = wrapper
-        .findAllComponents(GlIcon)
-        .wrappers.filter((icon) => icon.props('name') === 'check-circle-filled');
+        createComponent({ props: { databaseResults: mixedResults } });
 
-      expect(warningIcons).toHaveLength(2); // indexes and foreignKeys have issues
-      expect(successIcons).toHaveLength(2); // tables and sequences have no issues
+        warningIcons = wrapper
+          .findAllComponents(GlIcon)
+          .wrappers.filter((icon) => icon.props('name') === 'warning');
+        successIcons = wrapper
+          .findAllComponents(GlIcon)
+          .wrappers.filter((icon) => icon.props('name') === 'check-circle-filled');
+      });
+
+      it('shows mixed icon states', () => {
+        expect(warningIcons).toHaveLength(2); // indexes and foreignKeys have issues
+        expect(successIcons).toHaveLength(2); // tables and sequences have no issues
+      });
     });
 
     it('displays section labels', () => {
@@ -132,41 +139,49 @@ describe('SchemaIssuesSection component', () => {
       expect(wrapper.text()).toContain('Sequences');
     });
 
-    it('renders subsections when main sequences section is expanded', async () => {
-      wrapper = mountExtended(SchemaIssuesSection, {
-        propsData: {
-          databaseResults: schemaIssuesResults.schema_check_results.main,
-        },
+    describe('when main sequences section is expanded', () => {
+      let sequencesSection;
+      let sectionText;
+      let table;
+
+      beforeEach(async () => {
+        wrapper = mountExtended(SchemaIssuesSection, {
+          propsData: {
+            databaseResults: schemaIssuesResults.schema_check_results.main,
+          },
+        });
+
+        await findSequencesToggle().vm.$emit('click');
+        await nextTick();
+
+        sequencesSection = findSequencesIssues();
+        sectionText = sequencesSection.text();
+        table = findSequenceOwnershipTable();
       });
 
-      await findSequencesToggle().vm.$emit('click');
-      await nextTick();
+      it('renders subsections', () => {
+        expect(sectionText).toContain('Missing sequences');
+        expect(findMissingSequencesCount().text()).toBe('1');
+        expect(sectionText).toContain('Incorrect ownership');
+        expect(findSequenceOwnershipCount().text()).toBe('1');
 
-      const sequencesSection = findSequencesIssues();
-      const sectionText = sequencesSection.text();
-      const table = findSequenceOwnershipTable();
+        expect(table.exists()).toBe(true);
+        expect(sectionText).toContain('Sequence Name');
+        expect(sectionText).toContain('Current Owner');
+        expect(sectionText).toContain('Expected Owner');
 
-      expect(sectionText).toContain('Missing sequences');
-      expect(findMissingSequencesCount().text()).toBe('1');
-      expect(sectionText).toContain('Incorrect ownership');
-      expect(findSequenceOwnershipCount().text()).toBe('1');
+        expect(sectionText).toContain('public.abuse_events_id_seq');
+        expect(sectionText).toContain('public.achievements.id');
+        expect(sectionText).toContain('public.abuse_events.id');
 
-      expect(table.exists()).toBe(true);
-      expect(sectionText).toContain('Sequence Name');
-      expect(sectionText).toContain('Current Owner');
-      expect(sectionText).toContain('Expected Owner');
+        expect(sectionText).toContain('users_id_seq');
 
-      expect(sectionText).toContain('public.abuse_events_id_seq');
-      expect(sectionText).toContain('public.achievements.id');
-      expect(sectionText).toContain('public.abuse_events.id');
-
-      expect(sectionText).toContain('users_id_seq');
-
-      expect(sequencesSection.exists()).toBe(true);
-      const dashIcons = sequencesSection
-        .findAllComponents(GlIcon)
-        .wrappers.filter((icon) => icon.props('name') === 'dash');
-      expect(dashIcons).toHaveLength(1);
+        expect(sequencesSection.exists()).toBe(true);
+        const dashIcons = sequencesSection
+          .findAllComponents(GlIcon)
+          .wrappers.filter((icon) => icon.props('name') === 'dash');
+        expect(dashIcons).toHaveLength(1);
+      });
     });
   });
 });

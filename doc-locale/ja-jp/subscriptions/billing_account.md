@@ -1,7 +1,7 @@
 ---
 stage: Fulfillment
 group: Subscription Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: 請求先アカウントのデータと支払い方法を変更し、請求書の支払いを行い、GitLabアカウントをGitLabカスタマーポータルにリンクします。
 title: 請求先アカウントを管理する
 ---

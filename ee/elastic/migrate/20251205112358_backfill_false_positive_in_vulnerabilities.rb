@@ -19,3 +19,5 @@ class BackfillFalsePositiveInVulnerabilities < Elastic::Migration
     { project: :namespace }
   end
 end
+
+BackfillFalsePositiveInVulnerabilities.prepend ::Search::Elastic::MigrationObsolete

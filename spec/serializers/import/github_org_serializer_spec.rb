@@ -25,13 +25,13 @@ RSpec.describe Import::GithubOrgSerializer do
       }
     end
 
-    subject { described_class.new.represent(resource) }
+    subject(:serialized) { described_class.new.represent(resource) }
 
     context 'when a single object is being serialized' do
       let(:resource) { org_data }
 
       it 'serializes organization object' do
-        expect(subject).to eq({ name: 'org-name', description: 'description' })
+        expect(serialized).to eq({ name: 'org-name', description: 'description' })
       end
     end
 
@@ -40,7 +40,7 @@ RSpec.describe Import::GithubOrgSerializer do
       let(:resource) { Array.new(count, org_data) }
 
       it 'serializes array of organizations' do
-        expect(subject).to all(eq({ name: 'org-name', description: 'description' }))
+        expect(serialized).to all(eq({ name: 'org-name', description: 'description' }))
       end
     end
   end

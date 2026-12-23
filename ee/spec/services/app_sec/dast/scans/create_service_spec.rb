@@ -10,7 +10,7 @@ RSpec.describe AppSec::Dast::Scans::CreateService, feature_category: :dynamic_ap
 
   let(:params) { { dast_site_profile: dast_site_profile, dast_scanner_profile: dast_scanner_profile } }
 
-  subject do
+  subject(:execute) do
     described_class.new(
       container: project,
       current_user: user,
@@ -20,13 +20,13 @@ RSpec.describe AppSec::Dast::Scans::CreateService, feature_category: :dynamic_ap
 
   shared_examples 'a service that calls AppSec::Dast::Scans::RunService' do
     it 'delegates pipeline creation to AppSec::Dast::Scans::RunService', :aggregate_failures do
-      service = double(AppSec::Dast::Scans::RunService)
+      service = instance_double(AppSec::Dast::Scans::RunService)
       response = ServiceResponse.error(message: 'Stubbed response')
 
       expect(AppSec::Dast::Scans::RunService).to receive(:new).and_return(service)
       expect(service).to receive(:execute).with(expected_params).and_return(response)
 
-      subject
+      execute
     end
   end
 
@@ -36,8 +36,8 @@ RSpec.describe AppSec::Dast::Scans::CreateService, feature_category: :dynamic_ap
         it 'communicates failure', :aggregate_failures do
           stub_licensed_features(security_on_demand_scans: false)
 
-          expect(subject.status).to eq(:error)
-          expect(subject.message).to eq('Insufficient permissions')
+          expect(execute.status).to eq(:error)
+          expect(execute.message).to eq('Insufficient permissions')
         end
       end
     end
@@ -52,7 +52,7 @@ RSpec.describe AppSec::Dast::Scans::CreateService, feature_category: :dynamic_ap
           project.add_developer(user)
         end
 
-        let(:response) { subject }
+        let(:response) { execute }
 
         it 'communicates success and returns a pipeline and pipeline_url', :aggregate_failures do
           expect(response.status).to eq(:success)
@@ -75,8 +75,8 @@ RSpec.describe AppSec::Dast::Scans::CreateService, feature_category: :dynamic_ap
             let(:params) { { dast_site_profile: dast_site_profile, dast_scanner_profile: dast_scanner_profile, branch: 'other-branch' } }
 
             it 'responds with error message', :aggregate_failures do
-              expect(subject).not_to be_success
-              expect(subject.message).to eq('Reference not found')
+              expect(execute).not_to be_success
+              expect(execute.message).to eq('Reference not found')
             end
           end
 
@@ -84,7 +84,7 @@ RSpec.describe AppSec::Dast::Scans::CreateService, feature_category: :dynamic_ap
             let(:params) { { dast_site_profile: dast_site_profile, dast_scanner_profile: dast_scanner_profile, branch: 'orphaned-branch' } }
 
             it 'communicates success' do
-              expect(subject.status).to eq(:success)
+              expect(execute.status).to eq(:success)
             end
           end
         end
@@ -93,7 +93,7 @@ RSpec.describe AppSec::Dast::Scans::CreateService, feature_category: :dynamic_ap
           let(:dast_scanner_profile) { nil }
 
           it 'communicates success' do
-            expect(subject.status).to eq(:success)
+            expect(execute.status).to eq(:success)
           end
         end
 
@@ -103,7 +103,7 @@ RSpec.describe AppSec::Dast::Scans::CreateService, feature_category: :dynamic_ap
           let(:params) { { dast_profile: dast_profile } }
 
           it 'communicates success' do
-            expect(subject.status).to eq(:success)
+            expect(execute.status).to eq(:success)
           end
 
           it_behaves_like 'a service that calls AppSec::Dast::Scans::RunService' do
@@ -115,8 +115,8 @@ RSpec.describe AppSec::Dast::Scans::CreateService, feature_category: :dynamic_ap
           let(:dast_scanner_profile) { create(:dast_scanner_profile, project: project, scan_type: 'active') }
 
           it 'communicates failure', :aggregate_failures do
-            expect(subject.status).to eq(:error)
-            expect(subject.message).to eq('Cannot run active scan against unvalidated target')
+            expect(execute.status).to eq(:error)
+            expect(execute.message).to eq('Cannot run active scan against unvalidated target')
           end
         end
       end

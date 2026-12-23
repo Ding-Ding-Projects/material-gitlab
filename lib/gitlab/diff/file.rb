@@ -11,7 +11,7 @@ module Gitlab
       delegate :new_file?, :deleted_file?, :renamed_file?, :unidiff,
         :old_path, :new_path, :a_mode, :b_mode, :mode_changed?,
         :submodule?, :expanded?, :too_large?, :collapsed?, :line_count, :has_binary_notice?,
-        :generated?, to: :diff, prefix: false
+        :generated?, :collapsed_for_deletion?, :external_diff_missing?, to: :diff, prefix: false
 
       # Finding a viewer for a diff file happens based only on extension and whether the
       # diff file blobs are binary or text, which means 1 diff file should only be matched by 1 viewer,
@@ -25,6 +25,9 @@ module Gitlab
       RICH_VIEWERS = [
         DiffViewer::Image
       ].sort_by { |v| v.binary? ? 0 : 1 }.freeze
+
+      # An LFS pointer's first line, as the first line of a hunk (added, removed or context).
+      LFS_POINTER_PATCH_PATTERN = /\A@@ [^\n]*\n[ +-]version #{Regexp.escape(Gitlab::Git::LfsPointerFile::VERSION)}\n/
 
       def self.file_hash(path)
         Digest::SHA1.hexdigest(path)
@@ -200,16 +203,16 @@ module Gitlab
       def unfold_diff_lines(position)
         return unless position
 
-        unfolder = Gitlab::Diff::LinesUnfolder.new(self, position)
+        range_start = position.line_range_start_position
 
-        if unfolder.unfold_required?
-          @diff_lines = unfolder.unfolded_diff_lines
-          @unfolded = true
-          # Highlighted lines may be memoized from the pre-unfold highlight cache
-          # (e.g. preloaded by MergeRequestDiffBase#diff_files); invalidate them so
-          # they are recomputed from the now-expanded diff lines.
-          self.highlighted_diff_lines = nil
+        # Checking the diff lines first keeps the old blob unread when the start is already shown.
+        if range_start && !line_for_position(range_start)
+          # An added line has no old_line; its old_pos is the old line it precedes.
+          range_end = position.old_line || line_for_position(position)&.old_pos
+          unfold_diff_lines_at(range_start, extend_to: range_end)
         end
+
+        unfold_diff_lines_at(position, extend_to: range_start&.old_line)
       end
 
       def unfolded?
@@ -220,9 +223,14 @@ module Gitlab
         @highlighted_diff_lines.present?
       end
 
+      # Whether Gitlab::Diff::HighlightCache may store the highlighted lines.
+      def highlight_cacheable?
+        true
+      end
+
       def highlighted_diff_lines
         @highlighted_diff_lines ||=
-          Gitlab::Diff::Highlight.new(self, repository: self.repository, plain: !!@prevent_syntax_highlighting).highlight
+          Gitlab::Diff::Highlight.new(self, repository: repository, plain: !!@prevent_syntax_highlighting).highlight
       end
 
       def prevent_syntax_highlighting!
@@ -249,6 +257,16 @@ module Gitlab
       def paths
         [old_path, new_path].compact
       end
+
+      # A path imported from a crafted repository can contain traversal
+      # segments (for example `x/../../../../raw/main`). Such a path can never
+      # resolve to a real blob, but string-joined into a URL the browser
+      # normalizes the `..` away and lands on an unrelated route. Callers that
+      # build URLs from these paths must drop the URL when this is true.
+      def path_traversal?
+        paths.any? { |path| Gitlab::PathTraversal.path_traversal?(path) }
+      end
+      strong_memoize_attr :path_traversal?
 
       def file_path
         new_path.presence || old_path
@@ -410,13 +428,18 @@ module Gitlab
       end
 
       def rendered
-        return unless ipynb? && modified_file? && !collapsed? && !too_large?
+        return unless renderable_notebook?
 
         strong_memoize(:rendered) { Rendered::Notebook::DiffFile.new(self).rendered }
       end
 
       def rendered?
         false
+      end
+
+      # @note The rendered notebook clones this diff, so it would inherit the missing stored diff anyway.
+      def renderable_notebook?
+        ipynb? && modified_file? && !collapsed? && !too_large? && !external_diff_missing?
       end
 
       def ipynb?
@@ -432,12 +455,47 @@ module Gitlab
         diffable? && text?
       end
 
+      # Like `ai_reviewable?`, but decided from the patch alone so no blobs are loaded.
+      # Git already replaced binary patches with a notice; the NUL and LFS checks keep
+      # PDFs and LFS pointers out, which the blob-based check excludes too.
+      def ai_reviewable_patch?
+        return false unless diffable_by_attribute? && !has_binary_notice?
+
+        patch = diff.diff.to_s
+        return false if patch.include?("\0")
+
+        # Without LFS, pointers are plain text files, as they are for `Blob#stored_externally?`.
+        !(repository.lfs_enabled? && patch.match?(LFS_POINTER_PATCH_PATTERN))
+      end
+
       def modified_file?
         new_file? || deleted_file? || content_changed?
       end
 
       def no_preview?
-        collapsed? || !modified_file? || (empty? && !content_changed? && !submodule?)
+        external_diff_missing_without_preview? ||
+          collapsed_without_preview? ||
+          !modified_file? ||
+          (empty? && !content_changed? && !submodule?)
+      end
+
+      # @note Only a patch that would be shown is lost: binary patches are a notice, and LFS and
+      #   `.gitattributes` files are never shown.
+      def external_diff_missing_without_preview?
+        external_diff_missing? && text? && diffable? && !stored_externally?
+      end
+
+      # Image diffs render from the blobs, so the diff limits do not hide them.
+      # Generated files stay collapsed, because .gitattributes asked for it.
+      def collapsed_without_preview?
+        collapsed? && (generated? || !image_diff?)
+      end
+
+      # Reads only the paths, so it loads no blobs, unlike image_diff?.
+      def image_path?
+        [old_path, new_path].any? do |path|
+          DiffViewer::Image.extensions.include?(::File.extname(path.to_s).downcase.delete_prefix('.'))
+        end
       end
 
       def diffable_text?
@@ -445,7 +503,7 @@ module Gitlab
       end
 
       def whitespace_only?
-        return false unless text?
+        return false if external_diff_missing? || !text?
 
         !collapsed? && diff_lines_for_serializer.nil? && (added_lines != 0 || removed_lines != 0)
       end
@@ -501,6 +559,18 @@ module Gitlab
       end
 
       private
+
+      def unfold_diff_lines_at(position, extend_to: nil)
+        unfolder = Gitlab::Diff::LinesUnfolder.new(self, position, extend_to: extend_to)
+        return unless unfolder.unfold_required?
+
+        @diff_lines = unfolder.unfolded_diff_lines
+        @unfolded = true
+        # Highlighted lines may be memoized from the pre-unfold highlight cache
+        # (e.g. preloaded by MergeRequestDiffBase#diff_files); invalidate them so
+        # they are recomputed from the now-expanded diff lines.
+        self.highlighted_diff_lines = nil
+      end
 
       def diffable_by_attribute?
         repository.attributes(file_path).fetch('diff', true)
@@ -581,9 +651,12 @@ module Gitlab
       end
 
       def viewer_class_from(classes)
-        return if collapsed?
+        return if collapsed? && generated?
         return unless diffable?
         return unless modified_file?
+
+        # The diff limits drop the patch, which binary viewers render without.
+        classes = classes.select(&:binary?) if collapsed?
 
         find_renderable_viewer_class(classes)
       end

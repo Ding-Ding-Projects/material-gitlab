@@ -80,6 +80,17 @@ module Analytics
       }.freeze
       # rubocop: enable CodeReuse/ActiveRecord
 
+      def self.load_cursor(raw_cursor:, countable_config: nil)
+        raw_cursor[:metric] ||= Analytics::ValueStreamDashboard::Count.metrics[:projects]
+        countable_config ||= COUNTS_TO_COLLECT.values.detect { |config| config[:metric] == raw_cursor[:metric] }
+
+        Gitlab::Analytics::ValueStreamDashboard::NamespaceCursor.new(
+          namespace_class: countable_config[:namespace_class],
+          inner_namespace_query: countable_config[:inner_namespace_query],
+          cursor_data: raw_cursor.merge({ metric: countable_config[:metric] })
+        )
+      end
+
       def initialize(aggregation:, runtime_limiter:, cursor:)
         @aggregation = aggregation
         @runtime_limiter = runtime_limiter
@@ -113,17 +124,6 @@ module Analytics
         end
 
         finalize
-      end
-
-      def self.load_cursor(raw_cursor:, countable_config: nil)
-        raw_cursor[:metric] ||= Analytics::ValueStreamDashboard::Count.metrics[:projects]
-        countable_config ||= COUNTS_TO_COLLECT.values.detect { |config| config[:metric] == raw_cursor[:metric] }
-
-        Gitlab::Analytics::ValueStreamDashboard::NamespaceCursor.new(
-          namespace_class: countable_config[:namespace_class],
-          inner_namespace_query: countable_config[:inner_namespace_query],
-          cursor_data: raw_cursor.merge({ metric: countable_config[:metric] })
-        )
       end
 
       private

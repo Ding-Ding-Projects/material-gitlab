@@ -1,10 +1,10 @@
 import { highlightPlugins, registerPlugins } from '~/highlight_js/plugins';
-import wrapChildNodes from '~/vue_shared/components/source_viewer/plugins/wrap_child_nodes';
-import wrapBidiChars from '~/vue_shared/components/source_viewer/plugins/wrap_bidi_chars';
+import wrapChildNodes from '~/highlight_js/plugins/wrap_child_nodes';
+import wrapBidiChars from '~/highlight_js/plugins/wrap_bidi_chars';
 
-jest.mock('~/vue_shared/components/source_viewer/plugins/wrap_child_nodes', () => 'wrapChildNodes');
-jest.mock('~/vue_shared/components/source_viewer/plugins/wrap_bidi_chars', () => 'wrapBidiChars');
-jest.mock('~/vue_shared/components/source_viewer/plugins/wrap_lines', () => 'wrapLines');
+jest.mock('~/highlight_js/plugins/wrap_child_nodes', () => 'wrapChildNodes');
+jest.mock('~/highlight_js/plugins/wrap_bidi_chars', () => jest.fn());
+jest.mock('~/highlight_js/plugins/wrap_lines', () => 'wrapLines');
 
 describe('index.js', () => {
   describe('highlightPlugins', () => {
@@ -13,17 +13,32 @@ describe('index.js', () => {
 
       expect(result).toHaveLength(3);
       expect(result[0]).toBe(wrapChildNodes);
-      expect(result[1]).toBe(wrapBidiChars);
+      expect(typeof result[1]).toBe('function');
       expect(typeof result[2]).toBe('function');
     });
 
-    it('adds wrapLines when shouldWrapLines is true', () => {
-      const withoutWrapLines = highlightPlugins('js', 'code', false);
-      const withWrapLines = highlightPlugins('js', 'code', true);
+    it('passes the BiDi tooltip to wrapBidiChars', () => {
+      const hljsResult = { value: '' };
 
-      expect(withoutWrapLines).not.toContain('wrapLines');
-      expect(withWrapLines).toContain('wrapLines');
-      expect(withWrapLines).toHaveLength(withoutWrapLines.length + 1);
+      highlightPlugins('js', 'code', false, 'Translated tooltip')[1](hljsResult);
+
+      expect(wrapBidiChars).toHaveBeenCalledWith(hljsResult, 'Translated tooltip');
+    });
+
+    describe('when shouldWrapLines is true', () => {
+      let withoutWrapLines;
+      let withWrapLines;
+
+      beforeEach(() => {
+        withoutWrapLines = highlightPlugins('js', 'code', false);
+        withWrapLines = highlightPlugins('js', 'code', true);
+      });
+
+      it('adds wrapLines', () => {
+        expect(withoutWrapLines).not.toContain('wrapLines');
+        expect(withWrapLines).toContain('wrapLines');
+        expect(withWrapLines).toHaveLength(withoutWrapLines.length + 1);
+      });
     });
   });
 
@@ -46,15 +61,25 @@ describe('index.js', () => {
       });
     });
 
-    it('does nothing when plugins array is empty', () => {
-      registerPlugins(mockHljs, []);
-      expect(mockHljs.addPlugin).not.toHaveBeenCalled();
+    describe('when plugins array is empty', () => {
+      beforeEach(() => {
+        registerPlugins(mockHljs, []);
+      });
+
+      it('does nothing', () => {
+        expect(mockHljs.addPlugin).not.toHaveBeenCalled();
+      });
     });
 
-    it('does nothing when plugins is null or undefined', () => {
-      registerPlugins(mockHljs, null);
-      registerPlugins(mockHljs, undefined);
-      expect(mockHljs.addPlugin).not.toHaveBeenCalled();
+    describe('when plugins is null or undefined', () => {
+      beforeEach(() => {
+        registerPlugins(mockHljs, null);
+        registerPlugins(mockHljs, undefined);
+      });
+
+      it('does nothing', () => {
+        expect(mockHljs.addPlugin).not.toHaveBeenCalled();
+      });
     });
   });
 });

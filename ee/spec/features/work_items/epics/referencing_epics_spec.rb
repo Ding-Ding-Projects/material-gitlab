@@ -112,7 +112,7 @@ RSpec.describe 'Referencing Epics', :js, feature_category: :portfolio_management
         click_link(epic.to_reference(full: true))
 
         within_testid('system-note-content') do
-          expect(page).to have_content('mentioned in issue')
+          expect(page).to have_text('mentioned in issue')
           expect(page).to have_link(issue.to_reference(full: true))
         end
       end
@@ -130,13 +130,13 @@ RSpec.describe 'Referencing Epics', :js, feature_category: :portfolio_management
 
       it 'creates a note with reference and cross references the issue', :sidekiq_might_not_need_inline do
         within_testid('note-wrapper') do
-          expect(page).to have_content(note_text)
+          expect(page).to have_text(note_text)
         end
 
         visit project_issue_path(project, issue)
 
         page.within('li.system-note') do
-          expect(page).to have_content('mentioned in epic')
+          expect(page).to have_text('mentioned in epic')
           expect(page).to have_link(epic.work_item.to_reference(full: true))
         end
       end

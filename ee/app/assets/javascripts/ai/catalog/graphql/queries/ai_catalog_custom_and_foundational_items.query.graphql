@@ -1,4 +1,4 @@
-# @feature_category: workflow_catalog
+# @feature_category: ai_catalog_curation
 #import "../fragments/ai_catalog_item.fragment.graphql"
 #import "~/graphql_shared/fragments/page_info.fragment.graphql"
 
@@ -31,6 +31,7 @@ query aiCatalogCustomAndFoundationalItems(
       }
       ... on AiFoundationalChatAgent {
         id
+        itemType
         reference
         name
         description

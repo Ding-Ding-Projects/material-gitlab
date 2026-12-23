@@ -20,6 +20,21 @@ RSpec.describe Projects::HooksController, feature_category: :webhooks do
       expect(response).to have_gitlab_http_status(:ok)
       expect(response).to render_template(:index)
     end
+
+    it_behaves_like 'hides the settings search bar' do
+      subject { get :index, params: { namespace_id: project.namespace, project_id: project } }
+    end
+
+    describe 'delivery logging fields' do
+      render_views
+
+      it 'shows the fields with only failed deliveries logged for a new hook', :aggregate_failures do
+        get :index, params: { namespace_id: project.namespace, project_id: project }
+
+        expect(response.body).to have_unchecked_field('hook[log_successful_deliveries]')
+        expect(response.body).to have_checked_field('hook[log_failed_deliveries]')
+      end
+    end
   end
 
   describe '#update' do
@@ -42,6 +57,42 @@ RSpec.describe Projects::HooksController, feature_category: :webhooks do
 
         expect(response).to have_gitlab_http_status(:found)
         expect(flash[:alert]).to be_blank
+      end
+    end
+
+    describe 'delivery logging params' do
+      using RSpec::Parameterized::TableSyntax
+
+      where(:attribute, :stored, :submitted, :expected) do
+        :log_successful_deliveries | nil   | '1' | true
+        :log_successful_deliveries | nil   | '0' | false
+        :log_successful_deliveries | false | '1' | true
+        :log_successful_deliveries | true  | '0' | false
+        :log_failed_deliveries     | nil   | '1' | true
+        :log_failed_deliveries     | nil   | '0' | false
+        :log_failed_deliveries     | false | '1' | true
+        :log_failed_deliveries     | true  | '0' | false
+      end
+
+      with_them do
+        before do
+          hook.update_column(attribute, stored)
+        end
+
+        it 'stores the submitted value' do
+          post :update, params: params.merge(hook: { url: hook.url, attribute => submitted })
+
+          expect(hook.reload.read_attribute(attribute)).to eq(expected)
+        end
+      end
+
+      it 'keeps the stored values when the fields are not submitted' do
+        hook.update_columns(log_successful_deliveries: nil, log_failed_deliveries: false)
+
+        post :update, params: params.merge(hook: { url: hook.url })
+
+        expect(hook.reload.attributes.values_at('log_successful_deliveries', 'log_failed_deliveries'))
+          .to eq([nil, false])
       end
     end
 
@@ -119,6 +170,10 @@ RSpec.describe Projects::HooksController, feature_category: :webhooks do
 
     render_views
 
+    it_behaves_like 'hides the settings search bar' do
+      subject { get :edit, params: params }
+    end
+
     it 'does not error if the hook cannot be found' do
       get :edit, params: params.merge(id: non_existing_record_id)
 
@@ -131,6 +186,15 @@ RSpec.describe Projects::HooksController, feature_category: :webhooks do
       expect(assigns[:hook]).to be_present
       expect(assigns[:hook_logs]).to be_empty
       it_renders_correctly
+    end
+
+    it 'selects both delivery logging fields when no choice is stored', :aggregate_failures do
+      hook.update_columns(log_successful_deliveries: nil, log_failed_deliveries: nil)
+
+      get :edit, params: params
+
+      expect(response.body).to have_checked_field('hook[log_successful_deliveries]')
+      expect(response.body).to have_checked_field('hook[log_failed_deliveries]')
     end
 
     it 'handles when logs are present' do
@@ -204,6 +268,29 @@ RSpec.describe Projects::HooksController, feature_category: :webhooks do
       expect(flash[:alert]).to be_blank
     end
 
+    context 'with delivery logging params' do
+      let(:base_params) { { namespace_id: project.namespace, project_id: project } }
+
+      it 'stores the submitted values', :aggregate_failures do
+        post :create, params: base_params.merge(
+          hook: { url: 'http://example.com', log_successful_deliveries: '0', log_failed_deliveries: '1' }
+        )
+
+        project_hook = ProjectHook.order_id_desc.take
+
+        expect(project_hook.read_attribute(:log_successful_deliveries)).to be(false)
+        expect(project_hook.read_attribute(:log_failed_deliveries)).to be(true)
+      end
+
+      it 'stores logging of successful deliveries when it is selected' do
+        post :create, params: base_params.merge(
+          hook: { url: 'http://example.com', log_successful_deliveries: '1' }
+        )
+
+        expect(ProjectHook.order_id_desc.take.read_attribute(:log_successful_deliveries)).to be(true)
+      end
+    end
+
     context 'with signing_token param' do
       let(:base_params) { { namespace_id: project.namespace, project_id: project } }
       let(:valid_signing_token) { "whsec_#{Base64.strict_encode64('a' * 32)}" }
@@ -234,6 +321,17 @@ RSpec.describe Projects::HooksController, feature_category: :webhooks do
     let(:params) { { namespace_id: project.namespace, project_id: project, id: hook } }
 
     it_behaves_like 'Web hook destroyer'
+
+    context 'when the project is archived' do
+      let_it_be(:archived_project) { create(:project, :archived) }
+      let!(:hook) { create(:project_hook, project: archived_project) }
+      let(:user) { archived_project.first_owner }
+      let(:params) { { namespace_id: archived_project.namespace, project_id: archived_project, id: hook } }
+
+      it 'deletes the hook' do
+        expect { delete :destroy, params: params }.to change { archived_project.hooks.count }.by(-1)
+      end
+    end
 
     context 'when user does not have permission' do
       let(:user) { create(:user, developer_of: project) }
@@ -303,6 +401,57 @@ RSpec.describe Projects::HooksController, feature_category: :webhooks do
         expect(response.body).to eq(_('This endpoint has been requested too many times. Try again later.'))
         expect(response).to have_gitlab_http_status(:too_many_requests)
       end
+    end
+  end
+
+  context 'when the user is a developer' do
+    let_it_be(:hook) { create(:project_hook, project: project) }
+    let_it_be(:developer) { create(:user, developer_of: project) }
+
+    let(:user) { developer }
+    let(:project_params) { { namespace_id: project.namespace, project_id: project } }
+    let(:hook_params) { project_params.merge(id: hook.id) }
+
+    it 'returns 404 for index' do
+      get :index, params: project_params
+
+      expect(response).to have_gitlab_http_status(:not_found)
+    end
+
+    it 'returns 404 for create and does not create a hook' do
+      expect do
+        post :create, params: project_params.merge(hook: { url: 'http://example.com' })
+      end.not_to change { ProjectHook.count }
+
+      expect(response).to have_gitlab_http_status(:not_found)
+    end
+
+    it 'returns 404 for edit' do
+      get :edit, params: hook_params
+
+      expect(response).to have_gitlab_http_status(:not_found)
+    end
+
+    it 'returns 404 for update and does not change the hook' do
+      expect do
+        patch :update, params: hook_params.merge(hook: { url: 'http://example.org' })
+      end.not_to change { hook.reload.url }
+
+      expect(response).to have_gitlab_http_status(:not_found)
+    end
+
+    it 'returns 404 for destroy and does not delete the hook' do
+      expect { delete :destroy, params: hook_params }.not_to change { ProjectHook.count }
+
+      expect(response).to have_gitlab_http_status(:not_found)
+    end
+
+    it 'returns 404 for test and does not execute the hook' do
+      expect(TestHooks::ProjectService).not_to receive(:new)
+
+      post :test, params: hook_params
+
+      expect(response).to have_gitlab_http_status(:not_found)
     end
   end
 end

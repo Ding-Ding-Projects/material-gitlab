@@ -18,15 +18,15 @@ RSpec.describe 'notify/import_work_items_csv_email.html.haml', feature_category:
 
   shared_examples_for 'no records created' do
     specify do
-      expect(rendered).to have_content("No work items have been imported.")
-      expect(rendered).not_to have_content("work items successfully imported.")
+      expect(rendered).to have_text("No work items have been imported.")
+      expect(rendered).to have_no_text("work items successfully imported.")
     end
   end
 
   shared_examples_for 'work item records created' do
     specify do
-      expect(rendered).not_to have_content("No work items have been imported.")
-      expect(rendered).to have_content("work items successfully imported.")
+      expect(rendered).to have_no_text("No work items have been imported.")
+      expect(rendered).to have_text("work items successfully imported.")
     end
   end
 
@@ -38,13 +38,13 @@ RSpec.describe 'notify/import_work_items_csv_email.html.haml', feature_category:
 
   shared_examples_for 'contains parse error' do
     specify do
-      expect(rendered).to have_content(parse_error)
+      expect(rendered).to have_text(parse_error)
     end
   end
 
   shared_examples_for 'does not contain parse error' do
     specify do
-      expect(rendered).not_to have_content(parse_error)
+      expect(rendered).to have_no_text(parse_error)
     end
   end
 
@@ -52,7 +52,7 @@ RSpec.describe 'notify/import_work_items_csv_email.html.haml', feature_category:
     let(:results) { { success: 3, parse_error: false } }
 
     it 'renders correctly' do
-      expect(rendered).not_to have_content("Errors found on line")
+      expect(rendered).to have_no_text("Errors found on line")
     end
 
     it_behaves_like 'contains project link'
@@ -64,7 +64,7 @@ RSpec.describe 'notify/import_work_items_csv_email.html.haml', feature_category:
     let(:results) { { success: 3, error_lines: [5, 6, 7], parse_error: false } }
 
     it 'renders correctly' do
-      expect(rendered).to have_content("Errors found on lines: #{results[:error_lines].join(', ')}. \
+      expect(rendered).to have_text("Errors found on lines: #{results[:error_lines].join(', ')}. \
 Please check that these lines have the following fields: title, description")
     end
 
@@ -85,7 +85,7 @@ Please check that these lines have the following fields: title, description")
     let(:results) { { success: 0, parse_error: false, type_errors: { blank: [4] } } }
 
     it 'renders with missing work item message' do
-      expect(rendered).to have_content("Work item type is empty")
+      expect(rendered).to have_text("Work item type is empty")
     end
 
     it_behaves_like 'contains project link'
@@ -97,7 +97,7 @@ Please check that these lines have the following fields: title, description")
     let(:results) { { success: 0, parse_error: false, type_errors: { missing: { work_item_type: [5] } } } }
 
     it 'renders with missing work item message' do
-      expect(rendered).to have_content("Work item type cannot be found or is not supported.")
+      expect(rendered).to have_text("Work item type cannot be found or is not supported.")
     end
 
     it_behaves_like 'contains project link'
@@ -109,7 +109,19 @@ Please check that these lines have the following fields: title, description")
     let(:results) { { success: 0, parse_error: false, type_errors: { disallowed: { work_item_type: [6] } } } }
 
     it 'renders with missing work item message' do
-      expect(rendered).to have_content("Work item type is not available.")
+      expect(rendered).to have_text("Work item type is not available.")
+    end
+
+    it_behaves_like 'contains project link'
+    it_behaves_like 'no records created'
+    it_behaves_like 'does not contain parse error'
+  end
+
+  context 'when work item type column contains unavailable entries' do
+    let(:results) { { success: 0, parse_error: false, type_errors: { unavailable: { 'Issue' => [2, 3] } } } }
+
+    it 'renders the unavailable work item type message' do
+      expect(rendered).to have_text('Lines 2, 3: Work item type "Issue" is disabled or archived for this project.')
     end
 
     it_behaves_like 'contains project link'
@@ -125,9 +137,9 @@ Please check that these lines have the following fields: title, description")
     end
 
     it 'renders with missing work item message' do
-      expect(rendered).to have_content("Work item type is empty")
-      expect(rendered).to have_content("Work item type cannot be found or is not supported.")
-      expect(rendered).to have_content("Work item type is not available. Please check your license and permissions.")
+      expect(rendered).to have_text("Work item type is empty")
+      expect(rendered).to have_text("Work item type cannot be found or is not supported.")
+      expect(rendered).to have_text("Work item type is not available. Please check your license and permissions.")
     end
 
     it_behaves_like 'contains project link'

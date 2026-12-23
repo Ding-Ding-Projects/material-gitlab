@@ -17,7 +17,14 @@ module Ai
       private
 
       def dap_features
-        %w[duo_agent_platform duo_agent_platform_agentic_chat]
+        %w[
+          duo_agent_platform
+          duo_agent_platform_agentic_chat
+          duo_developer
+          recommend_reviewers_assign
+          vulnerability_context_flow
+          risk_assessment
+        ]
       end
 
       def semantic_search_features

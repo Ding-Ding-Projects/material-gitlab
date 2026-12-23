@@ -1,15 +1,15 @@
 # frozen_string_literal: true
 
-require 'fast_spec_helper'
+require 'spec_helper'
 
-RSpec.describe Gitlab::Ci::Config::Entry::Cache do
+RSpec.describe Gitlab::Ci::Config::Entry::Cache, feature_category: :pipeline_composition do
   using RSpec::Parameterized::TableSyntax
 
   subject(:entry) { described_class.new(config) }
 
   describe 'validations' do
     before do
-      entry.compose!
+      Gitlab::Ci::Config::FeatureFlags.with_actor(nil) { entry.compose! }
     end
 
     context 'when entry config value is correct' do

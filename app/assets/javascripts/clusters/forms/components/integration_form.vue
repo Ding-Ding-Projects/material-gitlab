@@ -8,8 +8,6 @@ import {
   GlLink,
   GlButton,
 } from '@gitlab/ui';
-// eslint-disable-next-line no-restricted-imports
-import { mapState } from 'vuex';
 import { s__ } from '~/locale';
 
 export default {
@@ -31,6 +29,18 @@ export default {
     GlTooltip: GlTooltipDirective,
   },
   inject: {
+    enabled: {
+      default: false,
+    },
+    editable: {
+      default: false,
+    },
+    environmentScope: {
+      default: '',
+    },
+    baseDomain: {
+      default: '',
+    },
     autoDevopsHelpPath: {
       default: '',
     },
@@ -46,7 +56,6 @@ export default {
     };
   },
   computed: {
-    ...mapState(['enabled', 'editable', 'environmentScope', 'baseDomain']),
     canSubmit() {
       return (
         this.enabled !== this.toggleEnabled ||
@@ -73,7 +82,7 @@ export default {
           <gl-toggle
             id="toggleCluster"
             v-model="toggleEnabled"
-            v-gl-tooltip:tooltipcontainer
+            v-gl-tooltip
             name="cluster[enabled]"
             class="js-project-feature-toggle gl-mb-0"
             aria-describedby="toggleCluster"

@@ -33,38 +33,38 @@ RSpec.describe 'Projects > Activity > User sees design Activity', :js, feature_c
     it 'shows the design comment action in the activity page' do
       visit activity_project_path(project)
 
-      expect(page).to have_content('joined project')
-      expect(page).to have_content(design_activity(uploader, 'added'))
-      expect(page).to have_content(design_activity(editor, 'updated'))
-      expect(page).to have_content(design_activity(deleter, 'removed'))
+      expect(page).to have_text('joined project')
+      expect(page).to have_text(design_activity(uploader, 'added'))
+      expect(page).to have_text(design_activity(editor, 'updated'))
+      expect(page).to have_text(design_activity(deleter, 'removed'))
     end
 
     it 'allows filtering out the design events', :aggregate_failures do
       visit activity_project_path(project, event_filter: EventFilter::ISSUE)
 
-      expect(page).not_to have_content(design_activity(uploader, 'added'))
-      expect(page).not_to have_content(design_activity(editor, 'updated'))
-      expect(page).not_to have_content(design_activity(deleter, 'removed'))
+      expect(page).to have_no_text(design_activity(uploader, 'added'))
+      expect(page).to have_no_text(design_activity(editor, 'updated'))
+      expect(page).to have_no_text(design_activity(deleter, 'removed'))
     end
 
     it 'allows filtering in the design events', :aggregate_failures do
       visit activity_project_path(project, event_filter: EventFilter::DESIGNS)
 
-      expect(page).not_to have_content('joined project')
-      expect(page).to have_content(design_activity(uploader, 'added'))
-      expect(page).to have_content(design_activity(editor, 'updated'))
-      expect(page).to have_content(design_activity(deleter, 'removed'))
+      expect(page).to have_no_text('joined project')
+      expect(page).to have_text(design_activity(uploader, 'added'))
+      expect(page).to have_text(design_activity(editor, 'updated'))
+      expect(page).to have_text(design_activity(deleter, 'removed'))
     end
   end
 
-  context 'the project is public' do
+  context 'when the project is public' do
     let_it_be(:project) { create(:project, :repository, :public) }
     let_it_be(:user) { create(:user) }
 
     it_behaves_like 'being able to see design activity'
   end
 
-  context 'the project is private' do
+  context 'when the project is private' do
     let_it_be(:project) { create(:project, :repository) }
     let_it_be(:user) { create(:user, developer_of: project) }
 

@@ -25,7 +25,9 @@ module EE
             'vulnerabilities' => :security_dashboard,
             'status' => :work_item_status,
             'ai_session' => :ai_workflows,
-            'agent_plan' => :ai_workflows
+            'agent_plan' => :ai_workflows,
+            'decision_log' => :ai_workflows,
+            'escalation_policy' => :escalation_policies
           }.freeze
 
           class_methods do

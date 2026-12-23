@@ -1,3 +1,4 @@
+# @feature_category: team_planning
 mutation issueSetTimeEstimate($input: UpdateIssueInput!) {
   issuableSetTimeEstimate: updateIssue(input: $input) {
     errors

@@ -1,7 +1,7 @@
 ---
 stage: none
 group: unassigned
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: インテグレーションの管理
 description: "GitLab Self-Managedインスタンスのプロジェクトおよびグループインテグレーションの設定を構成および管理します。"
 ---
@@ -26,7 +26,7 @@ description: "GitLab Self-Managedインスタンスのプロジェクトおよ�
 
 ## インテグレーションのデフォルトの設定を構成する {#configure-default-settings-for-an-integration}
 
-前提要件: 
+前提条件: 
 
 - インスタンスへの管理者アクセス権が必要です。
 
@@ -61,7 +61,7 @@ description: "GitLab Self-Managedインスタンスのプロジェクトおよ�
 
 ### インテグレーションのデフォルトの設定を削除する {#remove-default-settings-for-an-integration}
 
-前提要件: 
+前提条件: 
 
 - インスタンスへの管理者アクセス権が必要です。
 
@@ -76,7 +76,7 @@ description: "GitLab Self-Managedインスタンスのプロジェクトおよ�
 
 ### カスタム設定を使用するプロジェクトを表示する {#view-projects-that-use-custom-settings}
 
-前提要件: 
+前提条件: 
 
 - インスタンスへの管理者アクセス権が必要です。
 
@@ -109,7 +109,7 @@ description: "GitLab Self-Managedインスタンスのプロジェクトおよ�
 
 ### 一部のインテグレーションを許可する {#allow-some-integrations}
 
-前提要件: 
+前提条件: 
 
 - インスタンスへの管理者アクセス権が必要です。
 
@@ -124,7 +124,7 @@ description: "GitLab Self-Managedインスタンスのプロジェクトおよ�
 
 ### すべてのインテグレーションを許可する {#allow-all-integrations}
 
-前提要件: 
+前提条件: 
 
 - インスタンスへの管理者アクセス権が必要です。
 

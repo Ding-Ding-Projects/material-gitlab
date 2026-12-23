@@ -3,14 +3,43 @@
 require "spec_helper"
 
 RSpec.describe SystemHook, feature_category: :webhooks do
-  it_behaves_like 'a hook that does not get automatically disabled on failure' do
-    let_it_be(:organization) { create(:organization) }
-    let_it_be_with_reload(:hook) { create(:system_hook, organization: organization) }
-    let(:hook_factory) { :system_hook }
-    let(:default_factory_arguments) { {} }
+  let(:default_organization) { build_stubbed(:organization, :default) } # rubocop:disable Gitlab/RSpec/AvoidCreateDefaultOrganization -- instance admin hooks live in the default organization
+  let(:other_organization) { build_stubbed(:organization) }
 
-    def find_hooks
-      described_class.all
+  describe 'auto-disabling' do
+    context 'when the hook is in the default organization' do
+      it_behaves_like 'a hook that does not get automatically disabled on failure' do
+        # rubocop:disable Gitlab/RSpec/AvoidCreateDefaultOrganization -- default organization hooks belong to instance admins
+        let_it_be(:organization) { create(:organization, :default) }
+        # rubocop:enable Gitlab/RSpec/AvoidCreateDefaultOrganization
+        let_it_be_with_reload(:hook) { create(:system_hook, organization: organization) }
+        let(:hook_factory) { :system_hook }
+        let(:default_factory_arguments) { { organization: organization } }
+
+        def find_hooks
+          described_class.all
+        end
+      end
+    end
+
+    context 'when the hook is in another organization' do
+      let_it_be(:organization) { create(:organization) }
+      let_it_be_with_reload(:hook) { create(:system_hook, organization: organization) }
+
+      it_behaves_like 'a hook that gets automatically disabled on failure', filtered_by_scopes: false do
+        let(:hook_factory) { :system_hook }
+        let(:default_factory_arguments) { { organization: organization } }
+        let(:log_organization_id) { organization.id }
+      end
+
+      describe '.executable/.disabled' do
+        it 'does not filter hooks at the database level' do
+          disabled_hook = create(:system_hook, organization: organization, recent_failures: 40)
+
+          expect(described_class.executable).to include(hook, disabled_hook)
+          expect(described_class.disabled).to be_empty
+        end
+      end
     end
   end
 
@@ -31,21 +60,175 @@ RSpec.describe SystemHook, feature_category: :webhooks do
     describe 'url' do
       let(:url) { 'http://localhost:9000' }
 
-      it { is_expected.not_to allow_value(url).for(:url) }
       it { is_expected.to validate_presence_of(:organization_id) }
 
-      it 'is valid if application settings allow local requests from system hooks' do
-        settings = ApplicationSetting.new(allow_local_requests_from_system_hooks: true)
-        allow(ApplicationSetting).to receive(:current).and_return(settings)
+      context 'with a local URL' do
+        using RSpec::Parameterized::TableSyntax
 
-        is_expected.to allow_value(url).for(:url)
+        let(:hook) { build(:system_hook, organization: organization, url: url) }
+
+        before do
+          create(:application_setting)
+          stub_application_setting(
+            allow_local_requests_from_system_hooks: system_hooks_setting,
+            allow_local_requests_from_web_hooks_and_services: web_hooks_setting
+          )
+        end
+
+        where(:organization, :system_hooks_setting, :web_hooks_setting, :allowed) do
+          ref(:default_organization) | true  | false | true
+          ref(:default_organization) | false | true  | false
+          ref(:other_organization)   | true  | false | false
+          ref(:other_organization)   | false | true  | true
+          nil                        | true  | false | false
+          nil                        | false | true  | true
+        end
+
+        with_them do
+          it 'follows the setting for the organization on save and on delivery', :aggregate_failures do
+            hook.validate
+
+            expect(hook.errors[:url].empty?).to be(allowed)
+            expect(hook.allow_local_requests?).to be(allowed)
+          end
+        end
+
+        context 'with URL variables in another organization' do
+          let(:hook) do
+            build(:system_hook, organization: other_organization, url: 'http://{host}:9000',
+              url_variables: { 'host' => 'localhost' })
+          end
+
+          where(:system_hooks_setting, :web_hooks_setting, :allowed) do
+            true  | false | false
+            false | true  | true
+          end
+
+          with_them do
+            it 'validates the interpolated URL against the webhooks setting' do
+              expect(hook.valid?).to be(allowed)
+            end
+          end
+        end
       end
+    end
+
+    describe 'organization hooks limit' do
+      let_it_be_with_reload(:plan_limits) { create(:plan_limits, :default_plan, organization_hooks: 1) }
+      let_it_be(:organization) { create(:organization) }
+
+      subject(:hook) { build(:system_hook, organization: organization) }
+
+      it { is_expected.to be_valid }
+
+      context 'when another organization is at the limit' do
+        before do
+          create(:system_hook, organization: create(:organization))
+        end
+
+        it { is_expected.to be_valid }
+      end
+
+      context 'when the organization has a service hook' do
+        before do
+          create(:service_hook, organization_id: organization.id)
+        end
+
+        it { is_expected.to be_valid }
+      end
+
+      context 'when the organization is at the limit' do
+        let_it_be_with_reload(:existing_hook) { create(:system_hook, organization: organization) }
+
+        it 'is invalid' do
+          expect(hook).not_to be_valid
+          expect(hook.errors[:base]).to contain_exactly('Maximum number of organization hooks (1) exceeded')
+        end
+
+        it 'allows updating an existing hook' do
+          existing_hook.push_events = true
+
+          expect(existing_hook).to be_valid
+        end
+
+        context 'when the limit is 0' do
+          before do
+            plan_limits.update!(organization_hooks: 0)
+          end
+
+          it { is_expected.to be_valid }
+        end
+      end
+
+      context 'when the hook is in the default organization' do
+        let_it_be(:default_organization) { create(:organization, :default) } # rubocop:disable Gitlab/RSpec/AvoidCreateDefaultOrganization -- default organization hooks are not capped
+
+        subject(:hook) { build(:system_hook, organization: default_organization) }
+
+        before do
+          create(:system_hook, organization: default_organization)
+        end
+
+        it { is_expected.to be_valid }
+      end
+    end
+  end
+
+  describe '#default_organization?' do
+    using RSpec::Parameterized::TableSyntax
+
+    where(:organization_id, :expected) do
+      Organizations::Organization::DEFAULT_ORGANIZATION_ID | true # rubocop:disable Gitlab/AvoidConstDefaultOrganizationId -- the predicate compares against this id
+      non_existing_record_id                               | false
+      nil                                                  | false
+    end
+
+    with_them do
+      it { expect(described_class.new(organization_id: organization_id).default_organization?).to be(expected) }
     end
   end
 
   describe 'associations' do
     it { is_expected.to have_many(:web_hook_logs) }
     it { is_expected.to belong_to :organization }
+  end
+
+  describe '.for_organization' do
+    let_it_be(:organization) { create(:organization) }
+    let_it_be(:other_organization) { create(:organization) }
+    let_it_be(:hook) { create(:system_hook, organization: organization) }
+    let_it_be(:other_hook) { create(:system_hook, organization: other_organization) }
+
+    it 'returns only hooks of the given organization' do
+      expect(described_class.for_organization(organization)).to contain_exactly(hook)
+      expect(described_class.for_organization(other_organization)).to contain_exactly(other_hook)
+    end
+
+    it 'accepts an organization id' do
+      expect(described_class.for_organization(organization.id)).to contain_exactly(hook)
+    end
+
+    it 'returns no hooks when the organization is nil' do
+      expect(described_class.for_organization(nil)).to be_empty
+    end
+  end
+
+  describe '#reload' do
+    let_it_be(:organization) { create(:organization) }
+    let_it_be_with_reload(:hook) { create(:system_hook, organization: organization) }
+
+    it 'scopes the query to the organization of the hook' do
+      expect { hook.reload }.not_to query_system_hooks_without_organization_id
+      expect { hook.reset }.not_to query_system_hooks_without_organization_id
+      expect { hook.reload(lock: true) }.not_to query_system_hooks_without_organization_id
+    end
+
+    it 'refreshes the attributes in place' do
+      described_class.id_in(hook.id).update_all(recent_failures: 5)
+
+      expect(hook.reset).to equal(hook)
+      expect(hook.recent_failures).to eq(5)
+    end
   end
 
   describe '#destroy' do

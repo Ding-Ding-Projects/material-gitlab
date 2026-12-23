@@ -56,7 +56,7 @@ describe('Description field component', () => {
     });
 
     it('triggers update', () => {
-      expect(eventHub.$emit).toHaveBeenCalledWith('update.issuable');
+      expect(eventHub.$emit).toHaveBeenCalledWith('update-issuable');
     });
 
     it('tracks event', () => {
@@ -67,11 +67,17 @@ describe('Description field component', () => {
     });
   });
 
-  it('emits input event when MarkdownEditor emits input event', () => {
-    const markdown = 'markdown';
+  describe('when MarkdownEditor emits input event', () => {
+    let markdown;
 
-    findMarkdownEditor().vm.$emit('input', markdown);
+    beforeEach(() => {
+      markdown = 'markdown';
 
-    expect(wrapper.emitted('input')).toEqual([[markdown]]);
+      findMarkdownEditor().vm.$emit('input', markdown);
+    });
+
+    it('emits input event', () => {
+      expect(wrapper.emitted('input')).toEqual([[markdown]]);
+    });
   });
 });

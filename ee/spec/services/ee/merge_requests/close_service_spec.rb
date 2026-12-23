@@ -42,6 +42,25 @@ RSpec.describe MergeRequests::CloseService, feature_category: :code_review_workf
       end
     end
 
+    context 'with a code owner rule sync' do
+      before do
+        create(:merge_requests_code_owner_rule_sync, :synced, merge_request: merge_request)
+      end
+
+      it 'deletes it' do
+        expect { execute }.to change { MergeRequests::CodeOwnerRuleSync.exists?(merge_request.id) }.to(false)
+      end
+
+      context 'when the merge request is not closed' do
+        let(:current_user) { create(:user) }
+
+        it 'keeps it' do
+          expect { execute }.not_to change { MergeRequests::CodeOwnerRuleSync.exists?(merge_request.id) }
+          expect(merge_request.reload).to be_opened
+        end
+      end
+    end
+
     context 'when a temporary unapproval is needed for the MR' do
       it 'removes the unmergeable flag after the service is run' do
         merge_request.approval_state.temporarily_unapprove!
@@ -79,7 +98,9 @@ RSpec.describe MergeRequests::CloseService, feature_category: :code_review_workf
       include_examples 'audit event logging' do
         let(:operation) { service.execute(merge_request) }
         let(:event_type) { 'merge_request_closed_by_project_bot' }
-        let(:fail_condition!) { expect(project_bot).to receive(:project_bot?).and_return(false) }
+        def fail_condition!
+          expect(project_bot).to receive(:project_bot?).and_return(false)
+        end
         let(:attributes) do
           {
             author_id: project_bot.id,

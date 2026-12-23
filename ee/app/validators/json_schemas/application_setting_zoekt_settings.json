@@ -79,6 +79,12 @@
     "zoekt_max_restarts_15m": {
       "type": "number",
       "description": "Maximum number of process restarts within 15 minutes for nodes."
+    },
+    "zoekt_initial_indexing_limit": {
+      "type": "number",
+      "minimum": 1,
+      "maximum": 100,
+      "description": "Number of pending indices per node to start initial indexing for in each scheduling run."
     }
   }
 }

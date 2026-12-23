@@ -19,7 +19,7 @@ RSpec.shared_examples 'a valid diff note with after commit callback' do
             ActiveRecord::RecordInvalid,
             "Validation failed: Failed to find diff line for: #{diff_file_from_repository.file_path}, "\
             "old_line: #{position.old_line}"\
-            ", new_line: #{position.new_line}"
+            ", new_line: #{position.new_line} (MR: #{subject.noteable.iid})"
           )
         end
       end
@@ -36,7 +36,7 @@ RSpec.shared_examples 'a valid diff note with after commit callback' do
             ::DiffNote::NoteDiffFileCreationError,
             "Failed to find diff line for: #{diff_file_from_repository.file_path}, "\
             "old_line: #{position.old_line}"\
-            ", new_line: #{position.new_line}"
+            ", new_line: #{position.new_line} (MR: #{subject.noteable.iid})"
           )
         end
       end
@@ -70,7 +70,10 @@ RSpec.shared_examples 'a valid diff note with after commit callback' do
 
       it 'raises validation error' do
         allow(subject).to receive(:diff_file).and_return(nil)
-        expect { subject.save! }.to raise_error(ActiveRecord::RecordInvalid, /Validation failed: Failed to find diff file/)
+        expect { subject.save! }.to raise_error(
+          ActiveRecord::RecordInvalid,
+          "Validation failed: Failed to find diff file (MR: #{subject.noteable.iid})"
+        )
       end
     end
 
@@ -82,7 +85,10 @@ RSpec.shared_examples 'a valid diff note with after commit callback' do
       it 'raises an error' do
         allow(subject).to receive(:diff_file).and_return(nil)
 
-        expect { subject.save! }.to raise_error(::DiffNote::NoteDiffFileCreationError, 'Failed to find diff file')
+        expect { subject.save! }.to raise_error(
+          ::DiffNote::NoteDiffFileCreationError,
+          "Failed to find diff file (MR: #{subject.noteable.iid})"
+        )
       end
     end
   end

@@ -2,7 +2,7 @@
 data_category: optional
 key_path: counts.requirements_created
 description: Count of requirements created
-product_group: product_planning
+product_group: portfolio_planning
 product_categories:
 - requirements_management
 value_type: number

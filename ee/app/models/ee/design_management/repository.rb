@@ -19,11 +19,6 @@ module EE
           class_name: 'Geo::DesignManagementRepositoryState',
           foreign_key: 'design_management_repository_id'
 
-        scope :with_verification_state, ->(state) {
-          joins(:design_management_repository_state)
-            .where(design_management_repository_states: { verification_state: verification_state_value(state) })
-        }
-
         scope :project_id_in, ->(ids) { where(project_id: ids) }
       end
 

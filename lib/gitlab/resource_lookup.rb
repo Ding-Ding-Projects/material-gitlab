@@ -27,6 +27,30 @@ module Gitlab
         scope.find_by_full_path(id)
       end
     end
+
+    def lookup_projects(ids, scope: ::Project.without_deleted.not_hidden)
+      numeric, paths = partition_identifiers(ids)
+      found = numeric.present? ? projects_with_root_ancestors(scope.id_in(numeric)) : []
+
+      found + paths.filter_map { |path| lookup_project(path, scope: scope) }
+    end
+
+    def lookup_groups(ids, scope: ::Group.all)
+      numeric, paths = partition_identifiers(ids)
+      found = numeric.present? ? scope.id_in(numeric).to_a : []
+
+      found + paths.filter_map { |path| lookup_group(path, scope: scope) }
+    end
+
+    def partition_identifiers(ids)
+      Array(ids).compact.partition { |id| INTEGER_ID_REGEX.match?(id.to_s) }
+    end
+
+    def projects_with_root_ancestors(relation)
+      ::Namespaces::Preloaders::ProjectRootAncestorPreloader.new(relation).execute
+
+      relation.to_a
+    end
     # rubocop: enable CodeReuse/ActiveRecord
   end
 end

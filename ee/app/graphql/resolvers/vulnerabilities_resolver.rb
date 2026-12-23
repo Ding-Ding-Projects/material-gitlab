@@ -2,11 +2,14 @@
 
 module Resolvers
   class VulnerabilitiesResolver < VulnerabilitiesBaseResolver
-    include Gitlab::Utils::StrongMemoize
     include LooksAhead
     include Gitlab::InternalEventsTracking
 
     OWASP_IDENTIFIER_PATTERN = /\AA\d{1,2}:(2017|2021|2025)-/
+
+    AI_WORKFLOW_SESSION_PRELOADS = {
+      vulnerability_finding: { triggered_workflows: { workflow: :project } }
+    }.freeze
 
     type Types::VulnerabilityType, null: true
 
@@ -30,30 +33,30 @@ module Resolvers
       required: false,
       as: :owasp_top_10,
       description: 'Filter vulnerabilities by OWASP Top 10 2017 category. Wildcard value `NONE` is also supported ' \
-                   'but it cannot be combined with other OWASP top 10 values.'
+        'but it cannot be combined with other OWASP top 10 values.'
 
     argument :owasp_top_ten_2021, [::Types::Vulnerabilities::Owasp2021Top10Enum],
       required: false,
       as: :owasp_top_10_2021,
       experiment: { milestone: '18.1' },
       description: 'Filter vulnerabilities by OWASP Top 10 2021 category. Wildcard value `NONE` is also supported ' \
-                   'but it cannot be combined with other OWASP top 10 2021 values. ' \
-                   'To use this argument, you must have advanced search configured and advanced vulnerability management set up. ' \
-                   'Not supported on Instance Security Dashboard queries.'
+        'but it cannot be combined with other OWASP top 10 2021 values. ' \
+        'To use this argument, you must have advanced search configured and advanced vulnerability management set up. ' \
+        'Not supported on Instance Security Dashboard queries.'
 
     argument :owasp_top_ten_2025, [::Types::Vulnerabilities::Owasp2025Top10Enum],
       required: false,
       as: :owasp_top_10_2025,
       experiment: { milestone: '19.0' },
       description: 'Filter vulnerabilities by OWASP Top 10 2025 category. Wildcard value `NONE` is also supported ' \
-                   'but it cannot be combined with other OWASP top 10 2025 values. ' \
-                   'To use this argument, you must have advanced search configured and advanced vulnerability management set up. ' \
-                   'Not supported on Instance Security Dashboard queries.'
+        'but it cannot be combined with other OWASP top 10 2025 values. ' \
+        'To use this argument, you must have advanced search configured and advanced vulnerability management set up. ' \
+        'Not supported on Instance Security Dashboard queries.'
 
     argument :identifier_name, GraphQL::Types::String,
       required: false,
       description: 'Filter vulnerabilities by identifier name. ' \
-                   'Ignored when applied on instance security dashboard queries.'
+        'Ignored when applied on instance security dashboard queries.'
 
     argument :scanner, [GraphQL::Types::String],
       required: false,
@@ -87,20 +90,20 @@ module Resolvers
     argument :image, [GraphQL::Types::String],
       required: false,
       description: "Filter vulnerabilities by location image. When this filter is present, "\
-                   "the response only matches entries for a `reportType` "\
-                   "that includes #{::Vulnerabilities::Finding::REPORT_TYPES_WITH_LOCATION_IMAGE.map { |type| "`#{type}`" }.join(', ')}."
+        "the response only matches entries for a `reportType` "\
+        "that includes #{::Vulnerabilities::Finding::REPORT_TYPES_WITH_LOCATION_IMAGE.map { |type| "`#{type}`" }.join(', ')}."
 
     argument :cluster_id, [::Types::GlobalIDType[::Clusters::Cluster]],
-      prepare: ->(ids, _) { ids.map(&:model_id) },
+      prepare: ->(ids, _) { Array(ids).map(&:model_id) },
       required: false,
       description: "Filter vulnerabilities by `cluster_id`. Vulnerabilities with a `reportType` "\
-                   "of `cluster_image_scanning` are only included with this filter."
+        "of `cluster_image_scanning` are only included with this filter."
 
     argument :cluster_agent_id, [::Types::GlobalIDType[::Clusters::Agent]],
-      prepare: ->(ids, _) { ids.map(&:model_id) },
+      prepare: ->(ids, _) { Array(ids).map(&:model_id) },
       required: false,
       description: "Filter vulnerabilities by `cluster_agent_id`. Vulnerabilities with a `reportType` "\
-                   "of `cluster_image_scanning` are only included with this filter."
+        "of `cluster_image_scanning` are only included with this filter."
 
     argument :dismissal_reason, [Types::Vulnerabilities::DismissalReasonEnum],
       required: false,
@@ -143,20 +146,64 @@ module Resolvers
 
     argument :malware, GraphQL::Types::Boolean,
       required: false,
-      experiment: { milestone: '19.0' },
       description: 'Filter vulnerabilities by malware status. ' \
         'When true, returns only malware vulnerabilities (identified by GLAM-* identifiers). ' \
         'When false, returns only non-malware vulnerabilities. ' \
         'To use this argument, you must have advanced search configured and advanced vulnerability management set up. ' \
+        'Not supported on Instance Security Dashboard queries. ' \
+        'Cannot be combined with `trackedRefsScope: ALL_REFS` or with ' \
+        '`trackedRefIds` referring to a non-default-branch ref.'
+
+    argument :due_date_after, ::Types::DateType,
+      required: false,
+      experiment: { milestone: '19.6' },
+      description: 'Returns only the vulnerabilities due on or after the date. ' \
+        'To use this argument, you must have advanced search configured and advanced vulnerability management set up ' \
+        'and the `vulnerability_due_date_filter` feature flag enabled. ' \
+        'Not supported on Instance Security Dashboard queries.'
+
+    argument :due_date_before, ::Types::DateType,
+      required: false,
+      experiment: { milestone: '19.6' },
+      description: 'Returns only the vulnerabilities due on or before the date. ' \
+        'To use this argument, you must have advanced search configured and advanced vulnerability management set up ' \
+        'and the `vulnerability_due_date_filter` feature flag enabled. ' \
+        'Not supported on Instance Security Dashboard queries.'
+
+    argument :due_date_wildcard, ::Types::Vulnerabilities::DueDateWildcardIdEnum,
+      required: false,
+      experiment: { milestone: '19.6' },
+      description: 'Filter vulnerabilities by whether they have a due date. ' \
+        'Cannot be combined with `dueDateAfter` or `dueDateBefore`. ' \
+        'To use this argument, you must have advanced search configured and advanced vulnerability management set up ' \
+        'and the `vulnerability_due_date_filter` feature flag enabled. ' \
+        'Not supported on Instance Security Dashboard queries.'
+
+    argument :detected_after, ::Types::DateType,
+      required: false,
+      experiment: { milestone: '19.8' },
+      description: 'Returns only the vulnerabilities detected on or after the start of the date in UTC. ' \
+        'To use this argument, you must have advanced search configured and advanced vulnerability management set up ' \
+        'and the `vulnerability_detected_date_filter` feature flag enabled. ' \
+        'Returns an error if the filter is unavailable or `detectedAfter` is later than `detectedBefore`. ' \
+        'Not supported on Instance Security Dashboard queries.'
+
+    argument :detected_before, ::Types::DateType,
+      required: false,
+      experiment: { milestone: '19.8' },
+      description: 'Returns only the vulnerabilities detected on or before the end of the date in UTC. ' \
+        'To use this argument, you must have advanced search configured and advanced vulnerability management set up ' \
+        'and the `vulnerability_detected_date_filter` feature flag enabled. ' \
+        'Returns an error if the filter is unavailable or `detectedAfter` is later than `detectedBefore`. ' \
         'Not supported on Instance Security Dashboard queries.'
 
     argument :tracked_ref_ids, [::Types::GlobalIDType[::Security::ProjectTrackedContext]],
       as: :security_project_tracked_context_id,
-      prepare: ->(ids, _) { ids.map(&:model_id) },
+      prepare: ->(ids, _) { Array(ids).map(&:model_id) },
       required: false,
       experiment: { milestone: '18.10' },
       description: 'Filter vulnerabilities by tracked ref IDs. ' \
-               'To use this argument, you must have advanced search configured and advanced vulnerability management set up.'
+        'To use this argument, you must have advanced search configured and advanced vulnerability management set up.'
 
     argument :tracked_refs_scope, ::Types::Security::TrackedRefScopeEnum,
       required: false,
@@ -165,6 +212,42 @@ module Resolvers
         'To use this argument, you must have advanced search configured and ' \
         'advanced vulnerability management set up and the ' \
         '`vulnerabilities_across_contexts` feature flag enabled.'
+
+    argument :security_attributes_filters, [Types::Security::AttributeFilterInputType],
+      required: false,
+      validates: { length: { maximum: VulnerabilityFilterable::MAX_SECURITY_ATTRIBUTE_FILTERS } },
+      description: 'Filter vulnerabilities by the security attributes of their projects. ' \
+        "Up to #{VulnerabilityFilterable::MAX_SECURITY_ATTRIBUTE_FILTERS} filters. " \
+        'To use this argument, you must have advanced search configured and advanced vulnerability management set up. ' \
+        'Available on group queries only.'
+
+    argument :security_boundary, [::Types::Vulnerabilities::SecurityBoundaryFilterEnum],
+      required: false,
+      experiment: { milestone: '19.6' },
+      validates: { length: { maximum: ::Types::BaseArgument::MAX_ARRAY_SIZE } },
+      description: 'Filter vulnerabilities by the security boundary of their component. ' \
+        "#{VulnerabilityFilterable::SECURITY_CONTEXT_FILTER_DESCRIPTION}"
+
+    argument :authentication, [::Types::Vulnerabilities::AuthenticationFilterEnum],
+      required: false,
+      experiment: { milestone: '19.6' },
+      validates: { length: { maximum: ::Types::BaseArgument::MAX_ARRAY_SIZE } },
+      description: 'Filter vulnerabilities by whether their component requires authentication. ' \
+        "#{VulnerabilityFilterable::SECURITY_CONTEXT_FILTER_DESCRIPTION}"
+
+    argument :authorization, [::Types::Vulnerabilities::AuthorizationFilterEnum],
+      required: false,
+      experiment: { milestone: '19.6' },
+      validates: { length: { maximum: ::Types::BaseArgument::MAX_ARRAY_SIZE } },
+      description: 'Filter vulnerabilities by whether their component requires elevated privileges. ' \
+        "#{VulnerabilityFilterable::SECURITY_CONTEXT_FILTER_DESCRIPTION}"
+
+    argument :sensitive_data, [::Types::Vulnerabilities::SensitiveDataFilterEnum],
+      required: false,
+      experiment: { milestone: '19.6' },
+      validates: { length: { maximum: ::Types::BaseArgument::MAX_ARRAY_SIZE } },
+      description: 'Filter vulnerabilities by whether their component handles sensitive data. ' \
+        "#{VulnerabilityFilterable::SECURITY_CONTEXT_FILTER_DESCRIPTION}"
 
     def resolve_with_lookahead(**args)
       return Vulnerability.none unless vulnerable&.feature_available?(:security_dashboard)
@@ -208,10 +291,15 @@ module Resolvers
         merge_requests: :merge_request_links,
         state_comment: :state_transitions,
         state_transitions: :state_transitions,
-        false_positive: { findings: :vulnerability_flags },
+        false_positive: { vulnerability_finding: :vulnerability_flags },
+        flags: { vulnerability_finding: [:vulnerability_flags, :project] },
+        latest_flag: { vulnerability_finding: [:vulnerability_flags, :project] },
+        ai_workflows: { vulnerability_finding: [:project, :triggered_workflows] },
+        [:ai_workflows, :nodes, :workflow] => AI_WORKFLOW_SESSION_PRELOADS,
+        [:ai_workflows, :edges, :node, :workflow] => AI_WORKFLOW_SESSION_PRELOADS,
         representation_information: :representation_information,
         details: :representation_information,
-        location: [{ findings: :latest_finding_pipeline }, :representation_information],
+        location: [{ vulnerability_finding: :latest_finding_pipeline }, :representation_information],
         links: { findings: :finding_links },
         external_issue_links: :external_issue_links,
         primary_identifier: { findings: :primary_identifier },
@@ -220,6 +308,7 @@ module Resolvers
         policy_auto_dismissed: [:dismissed_by, :group],
         tracked_ref: { vulnerability_read: :tracked_context },
         due_date: { findings: :finding_due_date },
+        custom_risk_score: { findings: :finding_custom_risk_score },
         duo_sast_vr_workflow_enabled: { project: :project_setting }
       }
 
@@ -251,6 +340,8 @@ module Resolvers
     end
 
     def vulnerabilities_from_es(finder_params)
+      finder_params = with_security_attributes_as_project_ids(finder_params)
+
       apply_lookahead(::Search::AdvancedFinders::Security::Vulnerability::SearchFinder.new(vulnerable, finder_params).execute)
     end
 
@@ -275,7 +366,7 @@ module Resolvers
 
       decoded_cursor = Base64.urlsafe_decode64(cursor_value)
 
-      Gitlab::Json.parse(decoded_cursor)['severity']
+      Gitlab::Json.safe_parse(decoded_cursor)['severity']
     rescue ArgumentError, JSON::ParserError
     end
 

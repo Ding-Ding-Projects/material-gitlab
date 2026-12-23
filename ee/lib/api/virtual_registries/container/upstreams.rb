@@ -56,6 +56,7 @@ module API
               detail 'This feature was introduced in GitLab 18.5. \
                   This feature is behind the `container_virtual_registries` feature flag.'
               success code: 200, model: Entities::VirtualRegistries::Container::Upstream
+              is_array true
               failure [
                 { code: 400, message: 'Bad Request' },
                 { code: 401, message: 'Unauthorized' },
@@ -100,6 +101,7 @@ module API
               optional :password, type: String, desc: 'The password of the container virtual registry upstream'
               all_or_none_of :username, :password
             end
+            route_setting :lifecycle, :experiment
             route_setting :authorization, permissions: :test_container_virtual_registry_upstream,
               boundary_type: :group
             post :test do
@@ -169,8 +171,8 @@ module API
                     desc: 'The description of the container virtual registry upstream'
                   optional :username, type: String, desc: 'The username of the container virtual registry upstream'
                   optional :password, type: String, desc: 'The password of the container virtual registry upstream'
-                  optional :cache_validity_hours, type: Integer, desc: 'The cache validity in hours. Defaults to 24'
-
+                  optional :cache_validity_hours, type: Integer, default: 24, values: 0..,
+                    desc: 'The cache validity in hours.'
                   all_or_none_of :username, :password
                 end
 
@@ -249,6 +251,8 @@ module API
                 render_validation_error!(upstream) unless upstream.update(declared_params(include_missing: false))
 
                 status :ok
+                # Clients may read this body; see https://gitlab.com/gitlab-org/gitlab/-/work_items/648435
+                body 200
               end
 
               desc 'Delete a container virtual registry upstream' do
@@ -267,7 +271,7 @@ module API
               route_setting :authorization, permissions: :delete_container_virtual_registry_upstream,
                 boundary: -> { upstream.group }, boundary_type: :group
               delete do
-                authorize! :destroy_virtual_registry, upstream
+                authorize! :delete_virtual_registry, upstream
 
                 destroy_conditionally!(upstream) do
                   upstream.transaction do
@@ -294,7 +298,7 @@ module API
               route_setting :authorization, permissions: :purge_container_virtual_registry_upstream_cache,
                 boundary: -> { upstream.group }, boundary_type: :group
               delete :cache do
-                authorize! :destroy_virtual_registry, upstream
+                authorize! :delete_virtual_registry, upstream
 
                 destroy_conditionally!(upstream) { upstream.purge_cache! }
               end

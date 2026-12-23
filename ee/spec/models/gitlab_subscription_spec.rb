@@ -6,7 +6,7 @@ RSpec.describe GitlabSubscription, :saas, feature_category: :subscription_manage
   using RSpec::Parameterized::TableSyntax
 
   ['free', *Plan::PAID_HOSTED_PLANS].map { |name| "#{name}_plan" }.each do |plan| # rubocop:disable RSpec/UselessDynamicDefinition -- `plan` used in `let_it_be`
-    let_it_be(plan) { create(plan) } # rubocop:disable Rails/SaveBang -- It is creating the factory record
+    let_it_be(plan) { ::GitlabSubscriptions::SystemDefined::Plan.find_by(name: plan.delete_suffix('_plan')) }
   end
 
   it { is_expected.to delegate_method(:exclude_guests?).to(:namespace) }
@@ -30,6 +30,14 @@ RSpec.describe GitlabSubscription, :saas, feature_category: :subscription_manage
     it { is_expected.to validate_uniqueness_of(:namespace_id) }
 
     it { is_expected.to validate_inclusion_of(:contract_overages_allowed).in_array([true, false]) }
+
+    it 'rejects a uid with no system-defined plan behind it' do
+      subscription = build(:gitlab_subscription, namespace: namespace, hosted_plan: nil)
+      subscription.hosted_plan_name_uid = 999
+
+      expect(subscription).not_to be_valid
+      expect(subscription.errors[:hosted_plan_name_uid]).to include('is not included in the list')
+    end
 
     context 'without trial' do
       it { is_expected.not_to validate_presence_of(:trial_ends_on) }
@@ -61,7 +69,47 @@ RSpec.describe GitlabSubscription, :saas, feature_category: :subscription_manage
 
   describe 'associations' do
     it { is_expected.to belong_to(:namespace) }
-    it { is_expected.to belong_to(:hosted_plan) }
+
+    describe '#hosted_plan' do
+      it 'reads the plan from hosted_plan_name_uid' do
+        subscription = build(:gitlab_subscription, hosted_plan_name_uid: premium_plan.id)
+
+        expect(subscription.hosted_plan).to eq(premium_plan)
+      end
+    end
+
+    describe '#hosted_plan=' do
+      let(:subscription) { build(:gitlab_subscription, hosted_plan_name_uid: free_plan.id) }
+
+      it 'writes the uid of a fixed item' do
+        subscription.hosted_plan = premium_plan
+
+        expect(subscription.hosted_plan_name_uid).to eq(premium_plan.id)
+        expect(subscription.hosted_plan).to eq(premium_plan)
+      end
+
+      it 'clears the uid for nil' do
+        subscription.hosted_plan = nil
+
+        expect(subscription.hosted_plan_name_uid).to be_nil
+      end
+
+      it 'writes the uid of an AR plan, not its id' do
+        subscription = described_class.new
+        # On GitLab.com early_adopter is plans.id 1, which is also the default plan's uid.
+        plan_row = create(:plan, id: 1, name: 'early_adopter')
+
+        subscription.hosted_plan = plan_row
+
+        expect(subscription.hosted_plan_name_uid)
+          .to eq(::GitlabSubscriptions::SystemDefined::Plan.find_by(name: 'early_adopter').id)
+        expect(subscription.hosted_plan.name).to eq('early_adopter')
+      end
+
+      it 'raises for any other object' do
+        expect { subscription.hosted_plan = 'premium' }.to raise_error(ActiveRecord::AssociationTypeMismatch)
+      end
+    end
   end
 
   describe 'scopes' do
@@ -79,23 +127,49 @@ RSpec.describe GitlabSubscription, :saas, feature_category: :subscription_manage
         expect(described_class.with_hosted_plan('gold')).to contain_exactly(gold_subscription)
         expect(described_class.with_hosted_plan('bronze')).to be_empty
       end
+
+      it 'accepts a list of plan names' do
+        expect(described_class.with_hosted_plan(%w[ultimate premium]))
+          .to contain_exactly(ultimate_subscription, premium_subscription)
+      end
+
+      it 'ignores unknown plan names' do
+        expect(described_class.with_hosted_plan('unknown')).to be_empty
+        expect(described_class.with_hosted_plan(%w[unknown ultimate])).to contain_exactly(ultimate_subscription)
+      end
     end
 
-    describe '.by_hosted_plan_ids' do
+    describe '.with_a_paid_hosted_plan' do
+      let_it_be(:ultimate_subscription) { create(:gitlab_subscription, hosted_plan: ultimate_plan) }
+      let_it_be(:premium_subscription) { create(:gitlab_subscription, hosted_plan: premium_plan) }
+      let_it_be(:gold_subscription) { create(:gitlab_subscription, hosted_plan: gold_plan, trial: nil) }
+      let_it_be(:free_subscription) { create(:gitlab_subscription, :free) }
+      let_it_be(:trial_subscription) { create(:gitlab_subscription, :active_trial, hosted_plan: ultimate_plan) }
+
+      it 'returns non-trial subscriptions on a paid plan' do
+        expect(described_class.with_a_paid_hosted_plan)
+          .to contain_exactly(ultimate_subscription, premium_subscription, gold_subscription)
+      end
+    end
+
+    describe '.by_hosted_plan_name_uids' do
       let_it_be(:ultimate_subscription) { create(:gitlab_subscription, hosted_plan: ultimate_plan) }
       let_it_be(:premium_subscription) { create(:gitlab_subscription, hosted_plan: premium_plan) }
       let_it_be_with_reload(:trial_subscription) do
         create(:gitlab_subscription, :active_trial, hosted_plan: ultimate_plan)
       end
 
-      it 'returns subscriptions by their plan ids' do
-        expect(described_class.by_hosted_plan_ids(ultimate_plan.id)).to match_array(
+      it 'returns subscriptions by their plan name uids' do
+        ultimate_uid = Plan::PLAN_NAME_UID_LIST[:ultimate]
+        premium_uid = Plan::PLAN_NAME_UID_LIST[:premium]
+
+        expect(described_class.by_hosted_plan_name_uids(ultimate_uid)).to match_array(
           [ultimate_subscription, trial_subscription]
         )
-        expect(described_class.by_hosted_plan_ids([ultimate_plan.id, premium_plan.id])).to match_array(
+        expect(described_class.by_hosted_plan_name_uids([ultimate_uid, premium_uid])).to match_array(
           [ultimate_subscription, premium_subscription, trial_subscription]
         )
-        expect(described_class.by_hosted_plan_ids(non_existing_record_id)).to be_empty
+        expect(described_class.by_hosted_plan_name_uids(0)).to be_empty
       end
     end
 
@@ -267,6 +341,42 @@ RSpec.describe GitlabSubscription, :saas, feature_category: :subscription_manage
       it 'returns empty when no records have greater id' do
         expect(described_class.id_greater_than(subscription3.id)).to be_empty
       end
+    end
+  end
+
+  describe '.many_active_paid_or_trial_for_namespaces?' do
+    let_it_be(:premium_subscription) { create(:gitlab_subscription, hosted_plan: premium_plan) }
+    let_it_be(:ultimate_subscription) { create(:gitlab_subscription, hosted_plan: ultimate_plan) }
+    let_it_be(:trial_subscription) { create(:gitlab_subscription, :active_trial, hosted_plan: ultimate_trial_plan) }
+    let_it_be(:free_subscription) { create(:gitlab_subscription, :free) }
+    let_it_be(:expired_trial_subscription) do
+      create(:gitlab_subscription, :expired_trial, hosted_plan: ultimate_trial_plan)
+    end
+
+    subject { described_class.many_active_paid_or_trial_for_namespaces?(subscriptions.map(&:namespace_id)) }
+
+    context 'when more than one namespace has a paid plan' do
+      let(:subscriptions) { [premium_subscription, ultimate_subscription] }
+
+      it { is_expected.to be(true) }
+    end
+
+    context 'when one namespace has a paid plan and another is on a trial' do
+      let(:subscriptions) { [premium_subscription, trial_subscription] }
+
+      it { is_expected.to be(true) }
+    end
+
+    context 'when one namespace has a paid plan and another is on an expired trial' do
+      let(:subscriptions) { [premium_subscription, expired_trial_subscription] }
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'when only one namespace has a paid plan' do
+      let(:subscriptions) { [premium_subscription, free_subscription] }
+
+      it { is_expected.to be(false) }
     end
   end
 
@@ -598,6 +708,83 @@ RSpec.describe GitlabSubscription, :saas, feature_category: :subscription_manage
     end
   end
 
+  describe '#active_paid_or_trial?', :freeze_time do
+    using RSpec::Parameterized::TableSyntax
+
+    shared_examples 'agrees with .with_active_paid_or_trial_hosted_plan' do
+      it 'returns the expected result from both the predicate and the scope' do
+        expect(subscription.active_paid_or_trial?).to be(expected)
+        expect(described_class.with_active_paid_or_trial_hosted_plan.exists?(subscription.id)).to be(expected)
+      end
+    end
+
+    context 'when the subscription is not a trial' do
+      where(:plan_trait, :end_date_offset, :expected) do
+        :premium    | nil | true
+        :premium    | 30  | true
+        :premium    | 0   | true
+        :premium    | -1  | false
+        :ultimate   | -1  | false
+        :opensource | 30  | true
+        :free       | 30  | false
+        :default    | 30  | false
+      end
+
+      with_them do
+        let(:subscription) do
+          create(
+            :gitlab_subscription,
+            plan_trait,
+            start_date: Date.current - 60,
+            end_date: end_date_offset && (Date.current + end_date_offset)
+          )
+        end
+
+        it_behaves_like 'agrees with .with_active_paid_or_trial_hosted_plan'
+      end
+    end
+
+    context 'when the subscription is a trial' do
+      where(:plan_trait, :trial_ends_on_offset, :expected) do
+        :ultimate_trial | 0  | true
+        :ultimate_trial | -1 | false
+        :premium_trial  | 15 | true
+        :ultimate       | -1 | false
+      end
+
+      with_them do
+        let(:subscription) do
+          create(
+            :gitlab_subscription,
+            plan_trait,
+            trial: true,
+            trial_starts_on: Date.current - 30,
+            trial_ends_on: Date.current + trial_ends_on_offset
+          )
+        end
+
+        it_behaves_like 'agrees with .with_active_paid_or_trial_hosted_plan'
+      end
+
+      context 'when end_date has passed but the trial is still running' do
+        let(:expected) { true }
+        let(:subscription) do
+          create(
+            :gitlab_subscription,
+            :ultimate,
+            trial: true,
+            start_date: Date.current - 60,
+            end_date: Date.current - 1,
+            trial_starts_on: Date.current - 30,
+            trial_ends_on: Date.current + 15
+          )
+        end
+
+        it_behaves_like 'agrees with .with_active_paid_or_trial_hosted_plan'
+      end
+    end
+  end
+
   describe '#has_a_paid_hosted_plan?' do
     using RSpec::Parameterized::TableSyntax
 
@@ -611,7 +798,7 @@ RSpec.describe GitlabSubscription, :saas, feature_category: :subscription_manage
 
     with_them do
       before do
-        plan = build(:plan, name: plan_name)
+        plan = ::GitlabSubscriptions::SystemDefined::Plan.find_by(name: plan_name)
         subscription.assign_attributes(hosted_plan: plan, seats: seats)
       end
 
@@ -636,7 +823,7 @@ RSpec.describe GitlabSubscription, :saas, feature_category: :subscription_manage
 
       with_them do
         before do
-          plan = build(:plan, name: plan_name)
+          plan = ::GitlabSubscriptions::SystemDefined::Plan.find_by(name: plan_name)
           allow(subscription).to receive(:expired?) { expired }
           allow(subscription).to receive(:has_a_paid_hosted_plan?) { has_a_paid_hosted_plan }
           subscription.assign_attributes(hosted_plan: plan)
@@ -658,7 +845,7 @@ RSpec.describe GitlabSubscription, :saas, feature_category: :subscription_manage
 
       with_them do
         before do
-          plan = build(:plan, name: plan_name)
+          plan = ::GitlabSubscriptions::SystemDefined::Plan.find_by(name: plan_name)
           allow(subscription).to receive(:expired?) { expired }
           allow(subscription).to receive(:has_a_paid_hosted_plan?) { has_a_paid_hosted_plan }
           subscription.assign_attributes(hosted_plan: plan)
@@ -734,7 +921,7 @@ RSpec.describe GitlabSubscription, :saas, feature_category: :subscription_manage
 
           context 'when in free plan' do
             let(:gitlab_subscription) do
-              build(:gitlab_subscription, :active_trial, namespace: namespace, seats: seats, hosted_plan_id: nil)
+              build(:gitlab_subscription, :active_trial, namespace: namespace, seats: seats, hosted_plan: nil)
             end
 
             it 'does not index the namespace' do
@@ -778,6 +965,112 @@ RSpec.describe GitlabSubscription, :saas, feature_category: :subscription_manage
         end
       end
 
+      context 'for enable_zoekt_namespace', :saas, :zoekt_settings_enabled do
+        let_it_be(:namespace) { create(:group) }
+
+        let_it_be_with_reload(:gitlab_subscription) { create(:gitlab_subscription, :free, namespace: namespace) }
+
+        let(:enabled_namespaces) { Search::Zoekt::EnabledNamespace.for_root_namespace_id(namespace.id) }
+
+        before do
+          allow(Search::Zoekt::RolloutWorker).to receive(:perform_async)
+        end
+
+        it 'enables the namespace and queues the rollout on create' do
+          group = create(:group)
+
+          expect(Search::Zoekt::RolloutWorker).to receive(:perform_async)
+          expect { create(:gitlab_subscription, :ultimate, namespace: group) }
+            .to change { Search::Zoekt::EnabledNamespace.for_root_namespace_id(group.id).count }.from(0).to(1)
+        end
+
+        where(:attributes) do
+          [
+            [{ plan_code: 'ultimate' }],
+            [{ plan_code: 'ultimate_trial', trial: true, trial_starts_on: Date.current,
+               trial_ends_on: 30.days.from_now.to_date }]
+          ]
+        end
+
+        with_them do
+          it 'enables the namespace and queues the rollout when it becomes eligible' do
+            expect(Search::Zoekt::RolloutWorker).to receive(:perform_async)
+            expect { gitlab_subscription.update!(attributes) }.to change { enabled_namespaces.count }.from(0).to(1)
+          end
+        end
+
+        shared_examples 'does not enable the namespace' do
+          it 'does not create the enabled namespace or queue the rollout' do
+            expect(Search::Zoekt::RolloutWorker).not_to receive(:perform_async)
+            expect { gitlab_subscription.update!(plan_code: 'ultimate') }
+              .not_to change { Search::Zoekt::EnabledNamespace.count }
+          end
+        end
+
+        context 'when the namespace is already enabled' do
+          before do
+            create(:zoekt_enabled_namespace, namespace: namespace)
+          end
+
+          it_behaves_like 'does not enable the namespace'
+        end
+
+        context 'when the subscription has expired' do
+          before do
+            gitlab_subscription.update_columns(start_date: 1.year.ago.to_date, end_date: 1.day.ago.to_date)
+          end
+
+          it_behaves_like 'does not enable the namespace'
+        end
+
+        context 'when the namespace is not a root namespace' do
+          let_it_be(:subgroup) { create(:group, parent: namespace) }
+          let_it_be_with_reload(:gitlab_subscription) { create(:gitlab_subscription, :free, namespace: subgroup) }
+
+          it_behaves_like 'does not enable the namespace'
+        end
+
+        context 'when not on GitLab.com' do
+          before do
+            stub_saas_features(exact_code_search: false)
+          end
+
+          it_behaves_like 'does not enable the namespace'
+        end
+
+        context 'when Zoekt is not licensed or indexing is disabled' do
+          before do
+            allow(::Search::Zoekt).to receive(:licensed_and_indexing_enabled?).and_return(false)
+          end
+
+          it_behaves_like 'does not enable the namespace'
+        end
+
+        it 'does not check eligibility when unrelated attributes change' do
+          gitlab_subscription.update!(plan_code: 'ultimate')
+          Search::Zoekt::EnabledNamespace.delete_all
+
+          expect(Search::Zoekt::RolloutWorker).not_to receive(:perform_async)
+          expect { gitlab_subscription.update!(seats: 20, max_seats_used: 5) }
+            .not_to change { Search::Zoekt::EnabledNamespace.count }
+        end
+
+        context 'when enabling the namespace raises' do
+          let(:error) { ActiveRecord::StatementInvalid.new('boom') }
+
+          before do
+            allow(Search::Zoekt::EnabledNamespace).to receive(:insert_all).and_raise(error)
+          end
+
+          it 'tracks the error and still runs the other after_commit callbacks' do
+            expect(Gitlab::ErrorTracking).to receive(:track_exception).with(error, namespace_id: namespace.id)
+            expect(gitlab_subscription).to receive(:index_namespace)
+
+            expect { gitlab_subscription.update!(plan_code: 'ultimate') }.not_to raise_error
+          end
+        end
+      end
+
       context 'for reset_seats_usage_callouts' do
         let_it_be(:namespace) { create(:namespace) }
 
@@ -795,11 +1088,14 @@ RSpec.describe GitlabSubscription, :saas, feature_category: :subscription_manage
     end
 
     it 'has all attributes listed in the subscription history table' do
+      # New columns are tracked by default; only list one here when it deliberately should not be tracked.
+      omitted_attributes = %w[seats_owed max_seats_used_changed_at last_seat_refresh_at]
+
       expect(described_class.attribute_names)
         .to match_array(
           GitlabSubscriptions::SubscriptionHistory::PREFIXED_ATTRIBUTES +
           GitlabSubscriptions::SubscriptionHistory::TRACKED_ATTRIBUTES +
-          GitlabSubscriptions::SubscriptionHistory::OMITTED_ATTRIBUTES
+          omitted_attributes
         )
     end
 
@@ -840,7 +1136,22 @@ RSpec.describe GitlabSubscription, :saas, feature_category: :subscription_manage
             end.to change { GitlabSubscriptions::SubscriptionHistory.count }.by(1)
 
             expect(GitlabSubscriptions::SubscriptionHistory.last.attributes)
-              .to include('hosted_plan_id' => free_plan.id)
+              .to include('hosted_plan_name_uid' => free_plan.id)
+          end
+
+          context 'when the plans have plans rows' do
+            let!(:free_plan_row) { create(:free_plan) }
+            let!(:premium_plan_row) { create(:premium_plan) }
+
+            it 'logs the previous hosted_plan_id and syncs the new one' do
+              gitlab_subscription.update!(hosted_plan: premium_plan)
+
+              expect(GitlabSubscriptions::SubscriptionHistory.last.attributes).to include(
+                'hosted_plan_id' => free_plan_row.id,
+                'hosted_plan_name_uid' => free_plan.id
+              )
+              expect(gitlab_subscription.reload.hosted_plan_id).to eq(premium_plan_row.id)
+            end
           end
         end
       end
@@ -1148,7 +1459,7 @@ RSpec.describe GitlabSubscription, :saas, feature_category: :subscription_manage
           'max_seats_used' => 37,
           'seats' => 11,
           'namespace_id' => group.id,
-          'hosted_plan_id' => bronze_plan.id,
+          'hosted_plan_name_uid' => bronze_plan.id,
           'gitlab_subscription_created_at' => db_created_at
         )
       end
@@ -1175,77 +1486,263 @@ RSpec.describe GitlabSubscription, :saas, feature_category: :subscription_manage
     end
   end
 
-  describe '#set_hosted_plan_name_uid' do
+  describe '#plan_code=' do
     let_it_be(:namespace) { create(:namespace) }
 
-    context 'on create' do
-      it 'sets hosted_plan_name_uid from the associated hosted_plan' do
-        subscription = build(:gitlab_subscription, namespace: namespace, hosted_plan: premium_plan)
+    it 'sets hosted_plan_name_uid from the plan name' do
+      subscription = build(:gitlab_subscription, namespace: namespace, hosted_plan: nil)
 
-        expect { subscription.save! }
-          .to change { subscription.hosted_plan_name_uid }
-          .from(nil).to(Plan::PLAN_NAME_UID_LIST[:premium])
-      end
+      subscription.plan_code = 'premium'
+      subscription.save!
 
-      it 'leaves hosted_plan_name_uid as nil when hosted_plan is nil' do
-        subscription = create(:gitlab_subscription, namespace: namespace, hosted_plan: nil)
+      expect(subscription.reload.hosted_plan_name_uid).to eq(premium_plan.id)
+    end
 
-        expect(subscription.hosted_plan_name_uid).to be_nil
+    it 'sets the free plan when the code is nil' do
+      subscription = build(:gitlab_subscription, namespace: namespace)
+
+      subscription.plan_code = nil
+
+      expect(subscription.hosted_plan_name_uid).to eq(free_plan.id)
+    end
+  end
+
+  describe '#set_hosted_plan_name_uid' do
+    let_it_be(:namespace) { create(:namespace) }
+    let_it_be(:premium_plan_row) { create(:premium_plan) }
+    let_it_be(:ultimate_plan_row) { create(:ultimate_plan) }
+    # No example in this file creates a plans row for early_adopter.
+    let(:early_adopter_uid) { ::GitlabSubscriptions::SystemDefined::Plan.find_by(name: 'early_adopter').id }
+
+    it 'derives hosted_plan_id when the uid changes' do
+      subscription = create(:gitlab_subscription, namespace: namespace, hosted_plan: premium_plan)
+
+      expect { subscription.update!(hosted_plan_name_uid: ultimate_plan.id) }
+        .to change { subscription.reload.hosted_plan_id }
+        .from(premium_plan_row.id).to(ultimate_plan_row.id)
+    end
+
+    it 'derives hosted_plan_id on create from a uid-only write' do
+      subscription = build(:gitlab_subscription, namespace: namespace, hosted_plan: nil)
+      subscription.hosted_plan_name_uid = premium_plan.id
+
+      subscription.save!
+
+      expect(subscription.reload.hosted_plan_id).to eq(premium_plan_row.id)
+    end
+
+    it 'clears hosted_plan_id when the uid is cleared' do
+      subscription = create(:gitlab_subscription, namespace: namespace, hosted_plan: premium_plan)
+
+      expect { subscription.update!(hosted_plan_name_uid: nil) }
+        .to change { subscription.reload.hosted_plan_id }
+        .from(premium_plan_row.id).to(nil)
+    end
+
+    it 'sets hosted_plan_id to nil when no plans row matches the uid' do
+      subscription = create(:gitlab_subscription, namespace: namespace, hosted_plan: premium_plan)
+
+      subscription.update!(hosted_plan_name_uid: early_adopter_uid)
+
+      expect(subscription.reload.hosted_plan_id).to be_nil
+    end
+
+    it 'keeps a uid-only write when validations run more than once before the save' do
+      subscription = create(:gitlab_subscription, namespace: namespace, hosted_plan: premium_plan)
+
+      subscription.hosted_plan_name_uid = early_adopter_uid
+      subscription.valid?
+      subscription.save!
+
+      expect(subscription.reload).to have_attributes(hosted_plan_name_uid: early_adopter_uid, hosted_plan_id: nil)
+    end
+
+    it 'saves a blank uid next to a hosted_plan_id without filling it' do
+      subscription = create(:gitlab_subscription, namespace: namespace, hosted_plan: premium_plan)
+      subscription.update_column(:hosted_plan_name_uid, nil)
+
+      subscription.reload.update!(seats: 100)
+
+      expect(subscription.reload).to have_attributes(hosted_plan_name_uid: nil, hosted_plan_id: premium_plan_row.id)
+    end
+
+    it 'leaves the uid alone when hosted_plan_id changes alone' do
+      subscription = create(:gitlab_subscription, namespace: namespace, hosted_plan: premium_plan)
+
+      subscription.update!(hosted_plan_id: ultimate_plan_row.id)
+
+      expect(subscription.reload)
+        .to have_attributes(hosted_plan_name_uid: premium_plan.id, hosted_plan_id: ultimate_plan_row.id)
+    end
+
+    it 'gives the uid precedence when both change in one save' do
+      subscription = create(:gitlab_subscription, namespace: namespace, hosted_plan: free_plan)
+
+      subscription.assign_attributes(hosted_plan_id: ultimate_plan_row.id, hosted_plan_name_uid: premium_plan.id)
+      subscription.save!
+
+      expect(subscription.reload)
+        .to have_attributes(hosted_plan_name_uid: premium_plan.id, hosted_plan_id: premium_plan_row.id)
+    end
+
+    it 'does not query plans when the uid does not change' do
+      subscription = create(:gitlab_subscription, namespace: namespace, hosted_plan: premium_plan)
+
+      recorder = ActiveRecord::QueryRecorder.new { subscription.update!(seats: subscription.seats + 1) }
+
+      expect(recorder.log).not_to include(a_string_including('"plans"'))
+    end
+  end
+
+  describe '#premium_plan_not_renewed?' do
+    let(:subscription) do
+      create(:gitlab_subscription, hosted_plan: premium_plan,
+        start_date: Date.new(2026, 1, 1), end_date: Date.new(2027, 1, 1))
+    end
+
+    let(:premium_uid) { ::GitlabSubscriptions::SystemDefined::Plan.find_by(name: ::Plan::PREMIUM).id }
+
+    def create_premium_history(start_date:, end_date:)
+      create(:gitlab_subscription_history).tap do |history|
+        history.update_columns(
+          gitlab_subscription_id: subscription.id,
+          hosted_plan_name_uid: premium_uid,
+          start_date: start_date,
+          end_date: end_date
+        )
       end
     end
 
-    context 'on update' do
-      it 'updates hosted_plan_name_uid when hosted_plan changes' do
-        subscription = create(:gitlab_subscription, namespace: namespace, hosted_plan: premium_plan)
+    context 'when the latest premium history matches the current term' do
+      it 'returns true, matching the history via hosted_plan_name_uid' do
+        create_premium_history(start_date: subscription.start_date, end_date: subscription.end_date)
 
-        expect { subscription.update!(hosted_plan: ultimate_plan) }
-          .to change { subscription.reload.hosted_plan_name_uid }
-          .from(Plan::PLAN_NAME_UID_LIST[:premium])
-          .to(Plan::PLAN_NAME_UID_LIST[:ultimate])
-      end
-
-      it 'does not change hosted_plan_name_uid when hosted_plan stays the same' do
-        subscription = create(:gitlab_subscription, namespace: namespace, hosted_plan: premium_plan)
-        original_uid = subscription.hosted_plan_name_uid
-
-        subscription.update!(seats: 50)
-
-        expect(subscription.reload.hosted_plan_name_uid).to eq(original_uid)
-        expect(original_uid).to eq(Plan::PLAN_NAME_UID_LIST[:premium])
+        expect(subscription.send(:premium_plan_not_renewed?)).to be(true)
       end
     end
 
-    context 'when using plan_code= setter' do
-      it 'sets hosted_plan_name_uid via the setter' do
-        subscription = build(:gitlab_subscription, namespace: namespace)
-        subscription.plan_code = 'premium'
+    context 'when the latest premium history has a different term' do
+      it 'returns false' do
+        create_premium_history(
+          start_date: subscription.start_date - 1.year,
+          end_date: subscription.end_date - 1.year
+        )
 
-        expect { subscription.save! }
-          .to change { subscription.hosted_plan_name_uid }
-          .from(nil).to(Plan::PLAN_NAME_UID_LIST[:premium])
+        expect(subscription.send(:premium_plan_not_renewed?)).to be(false)
       end
     end
 
-    context 'when hosted_plan is set to nil' do
-      it 'clears hosted_plan_name_uid' do
-        subscription = create(:gitlab_subscription, namespace: namespace, hosted_plan: premium_plan)
-
-        expect { subscription.update!(hosted_plan: nil) }
-          .to change { subscription.reload.hosted_plan_name_uid }
-          .from(Plan::PLAN_NAME_UID_LIST[:premium])
-          .to(nil)
+    context 'when the subscription has no premium history' do
+      it 'returns false' do
+        expect(subscription.send(:premium_plan_not_renewed?)).to be(false)
       end
     end
+  end
 
-    context 'when hosted_plan_name_uid is missing' do
-      it 'populates hosted_plan_name_uid on save' do
-        subscription = create(:gitlab_subscription, namespace: namespace, hosted_plan: premium_plan)
-        subscription.update_column(:hosted_plan_name_uid, nil)
+  describe '#involves_ultimate_trial_paid_customer_plan?' do
+    let(:ultimate_trial_paid_customer_uid) do
+      ::GitlabSubscriptions::SystemDefined::Plan.find_by(name: ::Plan::ULTIMATE_TRIAL_PAID_CUSTOMER).id
+    end
 
-        subscription.reload.update!(seats: 100)
+    it 'is true when hosted_plan_name_uid is assigned the ultimate_trial_paid_customer uid' do
+      subscription = create(:gitlab_subscription, hosted_plan: premium_plan)
+      subscription.hosted_plan_name_uid = ultimate_trial_paid_customer_uid
 
-        expect(subscription.reload.hosted_plan_name_uid).to eq(Plan::PLAN_NAME_UID_LIST[:premium])
+      expect(subscription.send(:involves_ultimate_trial_paid_customer_plan?)).to be(true)
+    end
+
+    it 'is true when the persisted plan is ultimate_trial_paid_customer' do
+      subscription = create(:gitlab_subscription, hosted_plan: ultimate_trial_paid_customer_plan)
+
+      expect(subscription.send(:involves_ultimate_trial_paid_customer_plan?)).to be(true)
+    end
+
+    it 'is false when neither the current nor the previous uid is ultimate_trial_paid_customer' do
+      subscription = create(:gitlab_subscription, hosted_plan: premium_plan)
+      subscription.hosted_plan_name_uid = ::GitlabSubscriptions::SystemDefined::Plan.find_by(name: ::Plan::ULTIMATE).id
+
+      expect(subscription.send(:involves_ultimate_trial_paid_customer_plan?)).to be(false)
+    end
+  end
+
+  describe '#reset_involves_ultimate_trial_paid_customer_plan?' do
+    let(:ultimate_trial_paid_customer_uid) do
+      ::GitlabSubscriptions::SystemDefined::Plan.find_by(name: ::Plan::ULTIMATE_TRIAL_PAID_CUSTOMER).id
+    end
+
+    let(:subscription) do
+      create(:gitlab_subscription, hosted_plan: ultimate_trial_paid_customer_plan,
+        start_date: Date.new(2026, 1, 1), end_date: Date.new(2027, 1, 1))
+    end
+
+    it 'is true when the uid moves off ultimate_trial_paid_customer to ultimate' do
+      subscription.hosted_plan_name_uid = ::GitlabSubscriptions::SystemDefined::Plan.find_by(name: ::Plan::ULTIMATE).id
+
+      expect(subscription.send(:reset_involves_ultimate_trial_paid_customer_plan?)).to be(true)
+    end
+
+    it 'is false when the uid does not change' do
+      expect(subscription.send(:reset_involves_ultimate_trial_paid_customer_plan?)).to be(false)
+    end
+
+    it 'is false when the uid moves onto ultimate_trial_paid_customer' do
+      subscription = create(:gitlab_subscription, hosted_plan: premium_plan)
+      subscription.hosted_plan_name_uid = ultimate_trial_paid_customer_uid
+
+      expect(subscription.send(:reset_involves_ultimate_trial_paid_customer_plan?)).to be(false)
+    end
+
+    it 'is false when the uid moves back to a premium term that was not renewed' do
+      premium_uid = ::GitlabSubscriptions::SystemDefined::Plan.find_by(name: ::Plan::PREMIUM).id
+      create(:gitlab_subscription_history).tap do |history|
+        history.update_columns(
+          gitlab_subscription_id: subscription.id,
+          hosted_plan_name_uid: premium_uid,
+          start_date: subscription.start_date,
+          end_date: subscription.end_date
+        )
       end
+
+      subscription.hosted_plan_name_uid = premium_uid
+
+      expect(subscription.send(:reset_involves_ultimate_trial_paid_customer_plan?)).to be(false)
+    end
+  end
+
+  describe '.with_ultimate_trial_ending_on' do
+    let_it_be(:ultimate_trial_plan) { create(:ultimate_trial_plan) }
+    let_it_be(:paid_customer_trial_plan) { create(:ultimate_trial_paid_customer_plan) }
+
+    let_it_be(:ending_tomorrow) do
+      create(:gitlab_subscription, :active_trial, hosted_plan: ultimate_trial_plan, trial_ends_on: Date.current + 1)
+    end
+
+    let_it_be(:ending_in_two_days) do
+      create(:gitlab_subscription, :active_trial, hosted_plan: paid_customer_trial_plan,
+        trial_ends_on: Date.current + 2)
+    end
+
+    let_it_be(:ending_in_three_days) do
+      create(:gitlab_subscription, :active_trial, hosted_plan: ultimate_trial_plan, trial_ends_on: Date.current + 3)
+    end
+
+    let_it_be(:ended_today) do
+      create(:gitlab_subscription, :active_trial, hosted_plan: ultimate_trial_plan, trial_ends_on: Date.current)
+    end
+
+    let_it_be(:paid_ultimate_with_trial_dates) do
+      create(:gitlab_subscription, hosted_plan: create(:ultimate_plan), trial: false,
+        trial_starts_on: 20.days.ago.to_date, trial_ends_on: Date.current + 1)
+    end
+
+    let_it_be(:premium_trial_ending_tomorrow) do
+      create(:gitlab_subscription, :active_trial, hosted_plan: create(:premium_trial_plan),
+        trial_ends_on: Date.current + 1)
+    end
+
+    it 'returns only active Ultimate trials that end on the given day', :aggregate_failures do
+      expect(described_class.with_ultimate_trial_ending_on(Date.current + 1)).to contain_exactly(ending_tomorrow)
+      expect(described_class.with_ultimate_trial_ending_on(Date.current + 2)).to contain_exactly(ending_in_two_days)
     end
   end
 end

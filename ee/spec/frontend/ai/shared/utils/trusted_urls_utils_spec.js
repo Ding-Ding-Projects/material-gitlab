@@ -15,10 +15,26 @@ describe('computeTrustedUrls', () => {
     expect(result).toContain('docs.gitlab.com');
   });
 
-  it('includes the current GitLab instance hostname when gon.gitlab_url is set', () => {
-    window.gon.gitlab_url = 'https://gitlab.example.com';
+  it('trusts only the exact default hostnames #security', () => {
     const result = computeTrustedUrls();
-    expect(result).toContain('gitlab.example.com');
+
+    expect(result).toEqual([
+      'gitlab.com',
+      'docs.gitlab.com',
+      'handbook.gitlab.com',
+      'about.gitlab.com',
+    ]);
+  });
+
+  describe('when gon.gitlab_url is set', () => {
+    beforeEach(() => {
+      window.gon.gitlab_url = 'https://gitlab.example.com';
+    });
+
+    it('includes the current GitLab instance hostname', () => {
+      const result = computeTrustedUrls();
+      expect(result).toContain('gitlab.example.com');
+    });
   });
 
   it('includes additional URLs passed as parameter', () => {

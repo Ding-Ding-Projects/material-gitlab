@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLab Hardening Recommendations
 ---
 
@@ -19,7 +19,7 @@ of the techniques apply to any GitLab deployment, such as GitLab.com or GitLab S
 techniques apply to the underlying OS.
 
 These techniques are a work in progress, and have not been tested at scale
-(such as large environments with many users). They have been tested on a self-managed
+(such as large environments with many users). They have been tested on a GitLab Self-Managed
 single instance running a Linux package installation, and while many of the techniques can
 be translated to other deployment types, they may not all work or apply.
 

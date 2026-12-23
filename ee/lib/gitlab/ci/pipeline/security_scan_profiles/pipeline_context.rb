@@ -14,7 +14,7 @@ module Gitlab
             @injected_job_names_metadata_map = {}
           end
 
-          delegate :eligible?, :applicable_profiles_triggers, to: :eligibility_service
+          delegate :eligible?, :applicable_profiles_triggers, :merge_train_pipeline?, to: :eligibility_service
 
           def collect_injected_job_names_with_metadata(template_with_metadata)
             job_name_with_metadata = extract_job_names_and_metadata(template_with_metadata)

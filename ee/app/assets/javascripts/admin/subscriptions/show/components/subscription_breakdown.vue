@@ -1,7 +1,6 @@
 <script>
 import { defineAsyncComponent } from 'vue';
-// eslint-disable-next-line no-restricted-imports
-import { mapState, mapActions } from 'vuex';
+import { mapState, mapActions } from 'pinia';
 import { GlButton, GlModalDirective, GlModal } from '@gitlab/ui';
 import { uniqueId } from 'lodash-es';
 import SafeHtml from '~/vue_shared/directives/safe_html';
@@ -10,6 +9,7 @@ import { logError } from '~/lib/logger';
 import { __, sprintf } from '~/locale';
 import SubscriptionDetailsHistory from 'jh_else_ee/admin/subscriptions/show/components/subscription_details_history.vue';
 import { glListenersMixin } from '~/lib/utils/vue3compat/gl_listeners_mixin';
+import { useAdminSubscription } from '../store';
 import {
   addActivationCode,
   licensedToHeaderText,
@@ -17,6 +17,7 @@ import {
   subscriptionDetailsHeaderText,
 } from '../constants';
 import CreditPurchaseCard from './credit_purchase_card.vue';
+import FutureDatedLicenseAlert from './future_dated_license_alert.vue';
 import SubscriptionActivationModal from './subscription_activation_modal.vue';
 import SubscriptionDetailsCard from './subscription_details_card.vue';
 import SubscriptionDetailsUserInfo from './subscription_details_user_info.vue';
@@ -58,6 +59,7 @@ export default {
   },
   components: {
     CreditPurchaseCard,
+    FutureDatedLicenseAlert,
     GlButton,
     GlModal,
     SubscriptionActivationModal,
@@ -88,7 +90,7 @@ export default {
     };
   },
   computed: {
-    ...mapState(['breakdown']),
+    ...mapState(useAdminSubscription, ['breakdown']),
     licenseError() {
       return this.breakdown.licenseError;
     },
@@ -131,7 +133,7 @@ export default {
     },
   },
   methods: {
-    ...mapActions(['removeLicense']),
+    ...mapActions(useAdminSubscription, ['removeLicense']),
     showAlert(errorMsg) {
       createAlert({ message: errorMsg });
     },
@@ -166,6 +168,7 @@ export default {
     <subscription-sync-notifications v-if="shouldShowNotifications" class="gl-mb-4" />
 
     <div class="gl-flex gl-flex-col gl-gap-5">
+      <future-dated-license-alert :subscription-list="subscriptionList" />
       <div class="gl-grid gl-gap-5 @sm/panel:gl-grid-cols-2">
         <subscription-details-card
           :details-fields="subscriptionDetailsFields"

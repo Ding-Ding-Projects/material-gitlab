@@ -33,39 +33,57 @@ describe('Issues Analytics utils', () => {
       ]);
     });
 
-    it('does not return the final month when `endDate` is the first of the month', () => {
-      const chartDateRangeData = generateChartDateRangeData(
-        new Date('2023-08-04'),
-        new Date('2023-09-01'),
-      );
+    describe('when `endDate` is the first of the month', () => {
+      let chartDateRangeData;
 
-      expect(chartDateRangeData).toEqual([
-        {
-          fromDate: '2023-08-04',
-          toDate: '2023-09-01',
-          month: 'Aug',
-          year: 2023,
-          identifier: 'query_2023_8',
-        },
-      ]);
+      beforeEach(() => {
+        chartDateRangeData = generateChartDateRangeData(
+          new Date('2023-08-04'),
+          new Date('2023-09-01'),
+        );
+      });
+
+      it('does not return the final month', () => {
+        expect(chartDateRangeData).toEqual([
+          {
+            fromDate: '2023-08-04',
+            toDate: '2023-09-01',
+            month: 'Aug',
+            year: 2023,
+            identifier: 'query_2023_8',
+          },
+        ]);
+      });
     });
 
-    it('returns an empty array when the same date is used for `startDate`/`endDate`', () => {
-      const chartDateRangeData = generateChartDateRangeData(
-        new Date('2023-08-04'),
-        new Date('2023-08-04'),
-      );
+    describe('when the same date is used for `startDate`/`endDate`', () => {
+      let chartDateRangeData;
 
-      expect(chartDateRangeData).toEqual([]);
+      beforeEach(() => {
+        chartDateRangeData = generateChartDateRangeData(
+          new Date('2023-08-04'),
+          new Date('2023-08-04'),
+        );
+      });
+
+      it('returns an empty array', () => {
+        expect(chartDateRangeData).toEqual([]);
+      });
     });
 
-    it('returns an empty array when `endDate` comes before `startDate`', () => {
-      const chartDateRangeData = generateChartDateRangeData(
-        new Date('2023-09-15'),
-        new Date('2023-07-04'),
-      );
+    describe('when `endDate` comes before `startDate`', () => {
+      let chartDateRangeData;
 
-      expect(chartDateRangeData).toEqual([]);
+      beforeEach(() => {
+        chartDateRangeData = generateChartDateRangeData(
+          new Date('2023-09-15'),
+          new Date('2023-07-04'),
+        );
+      });
+
+      it('returns an empty array', () => {
+        expect(chartDateRangeData).toEqual([]);
+      });
     });
   });
 });

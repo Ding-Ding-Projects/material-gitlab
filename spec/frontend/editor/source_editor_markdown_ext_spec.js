@@ -201,13 +201,17 @@ describe('Markdown Extension for Source Editor', () => {
       expect(selectionToString()).toBe(`[3,1 -> 3,${toSelect.length + 1}]`);
     });
 
-    it('does not fail when only `toSelect` is supplied and fetches the text from selection', () => {
+    describe('when only `toSelect` is supplied', () => {
       const toSelect = 'string';
-      selectSecondAndThirdLines();
 
-      instance.selectWithinSelection(toSelect);
+      beforeEach(() => {
+        selectSecondAndThirdLines();
+        instance.selectWithinSelection(toSelect);
+      });
 
-      expect(selectionToString()).toBe(`[3,1 -> 3,${toSelect.length + 1}]`);
+      it('does not fail and fetches the text from selection', () => {
+        expect(selectionToString()).toBe(`[3,1 -> 3,${toSelect.length + 1}]`);
+      });
     });
 
     it('does nothing if no `toSelect` is supplied', () => {

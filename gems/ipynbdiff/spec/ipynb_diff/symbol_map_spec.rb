@@ -34,6 +34,21 @@ describe IpynbDiff::SymbolMap do
       it { is_expected.to match_array(res(['.obj1', 2], ['.obj1.obj2', 3])) }
     end
 
+    context 'when a number is directly followed by a newline' do
+      let(:source) { { obj1: { obj2: 1 }, obj3: [2], obj4: 3.5, obj5: -4 } }
+
+      it 'counts the newline' do
+        expect(symbol_map).to match_array(
+          res(['.obj1', 2],
+            ['.obj1.obj2', 3],
+            ['.obj3', 5],
+            ['.obj3.0', 6],
+            ['.obj4', 8],
+            ['.obj5', 9])
+        )
+      end
+    end
+
     context 'when object has inner object and number, string and array with object' do
       let(:source) { { obj1: { obj2: [123, 2, true], obj3: "hel\nlo", obj4: true, obj5: 123, obj6: 'a' } } }
 

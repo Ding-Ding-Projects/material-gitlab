@@ -17,20 +17,23 @@ module Namespaces
       ScheduledDeletionError = ServiceResponse.error(
         message: 'Cannot archive group since it is scheduled for deletion.'
       )
+      DeletionInProgressError = ServiceResponse.error(
+        message: 'Cannot archive group since its deletion is in progress.'
+      )
 
       Error = Class.new(StandardError)
       UpdateError = Class.new(Error)
 
       def execute
-        return NotAuthorizedError unless can?(current_user, :archive_group, group)
+        return NotAuthorizedError unless Ability.allowed?(current_user, :archive_group, group)
         return AlreadyArchivedError if group.self_archived?
         return AncestorAlreadyArchivedError if group.ancestors_archived?
+        return DeletionInProgressError if group.self_deletion_in_progress?
         return ScheduledDeletionError if group.scheduled_for_deletion_in_hierarchy_chain?
 
         group.transaction do
           archive_group
-          group.unarchive_descendants!
-          group.unarchive_all_projects!
+          UnarchiveDescendantsService.new(group).execute
         end
 
         after_archive
@@ -51,7 +54,7 @@ module Namespaces
 
       def after_archive
         system_hook_service.execute_hooks_for(group, :update)
-        publish_events
+        publish_events unless group.state_propagation_queued?
         unlink_project_forks
       end
 

@@ -37,7 +37,7 @@ RSpec.describe GitlabSubscriptions::RefreshSeatsWorker, :saas, feature_category:
       end
 
       context 'when the DB is not read-only' do
-        let_it_be(:premium_plan) { create(:premium_plan) }
+        let_it_be(:premium_plan) { ::GitlabSubscriptions::SystemDefined::Plan.find_by(name: 'premium') }
 
         let(:subscription_attrs) { nil }
 
@@ -49,6 +49,8 @@ RSpec.describe GitlabSubscriptions::RefreshSeatsWorker, :saas, feature_category:
           let(:subscription_attrs) { { hosted_plan: premium_plan } }
 
           before do
+            stub_feature_flags(shadow_seats_calculator_in_refresh_seats_worker: false)
+
             allow_next_found_instance_of(GitlabSubscription) do |subscription|
               allow(subscription).to receive(:refresh_seat_attributes) do
                 subscription.max_seats_used = subscription.seats + 3
@@ -77,6 +79,47 @@ RSpec.describe GitlabSubscriptions::RefreshSeatsWorker, :saas, feature_category:
 
               perform_work
             end
+          end
+        end
+
+        context 'when shadowing the seats calculator', :click_house do
+          let_it_be(:group) { create(:group) }
+          let_it_be(:owner) { create(:user) }
+
+          let(:subscription_attrs) { { namespace: group, hosted_plan: premium_plan } }
+
+          before_all do
+            group.add_owner(owner)
+          end
+
+          before do
+            insert_users_to_click_house([owner])
+            insert_members_to_click_house(group.members)
+          end
+
+          context 'when shadow_seats_calculator_in_refresh_seats_worker is disabled' do
+            before do
+              stub_feature_flags(shadow_seats_calculator_in_refresh_seats_worker: false)
+            end
+
+            it 'does not log a parity check result' do
+              perform_work
+
+              expect(worker.logging_extras).not_to have_key(
+                'extra.gitlab_subscriptions_refresh_seats_worker.production_billable_total'
+              )
+            end
+          end
+
+          it 'logs the parity check result' do
+            perform_work
+
+            expect(worker.logging_extras).to include(
+              'extra.gitlab_subscriptions_refresh_seats_worker.gl_root_namespace_id' => group.id,
+              'extra.gitlab_subscriptions_refresh_seats_worker.production_billable_total' => 1,
+              'extra.gitlab_subscriptions_refresh_seats_worker.click_house_billable_total' => 1,
+              'extra.gitlab_subscriptions_refresh_seats_worker.billable_total_difference' => 0
+            )
           end
         end
 

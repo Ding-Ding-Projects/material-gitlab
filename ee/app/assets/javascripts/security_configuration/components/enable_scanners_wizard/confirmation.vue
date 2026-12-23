@@ -2,6 +2,7 @@
 import { GlEmptyState, GlButton, GlSprintf, GlCard, GlTable, GlIcon } from '@gitlab/ui';
 import confirmationSvgPath from '@gitlab/svgs/dist/illustrations/empty-state/empty-devops-md.svg?url';
 import { __, s__, n__, sprintf } from '~/locale';
+import { mergeUrlParams } from '~/lib/utils/url_utility';
 import ScanTypeCell from '~/security_configuration/components/scan_profiles/scan_type_cell.vue';
 
 export default {
@@ -15,24 +16,80 @@ export default {
     GlIcon,
     ScanTypeCell,
   },
-  inject: ['enableScanners'],
+  inject: ['wizard'],
+  props: {
+    title: {
+      type: String,
+      required: false,
+      default: () => s__('SecurityConfiguration|Security scanning is rolling out'),
+    },
+    securityConfigurationTab: {
+      type: String,
+      required: false,
+      default: '',
+    },
+    itemsRolloutMessage: {
+      type: String,
+      required: false,
+      default: () =>
+        s__(
+          'SecurityConfiguration|Your configuration has been applied and is rolling out to projects in batches. Profiles will be applied to %{strongStart}%{itemCount}%{strongEnd} as each batch completes — this may take a few minutes.',
+        ),
+    },
+    whatsNext: {
+      type: Object,
+      required: false,
+      default: null,
+    },
+    whatsNextProps: {
+      type: Object,
+      required: false,
+      default: () => ({}),
+    },
+  },
   computed: {
+    exitLink() {
+      if (!this.securityConfigurationTab) return { to: '/' };
+      return {
+        href: mergeUrlParams({ tab: this.securityConfigurationTab }, window.location.pathname),
+      };
+    },
     projectCount() {
-      return this.enableScanners.selectedItems.length;
+      return this.wizard.selectedItems.length;
+    },
+    attachModeOption() {
+      if (!this.wizard.hasModeStep) return null;
+      return this.wizard.attachModeOptions.find(({ value }) => value === this.wizard.attachMode);
+    },
+    itemsLabel() {
+      if (this.attachModeOption) return this.attachModeOption.label;
+      return this.wizard.areAllItemsSelected ? __('All') : this.projectCount;
     },
     rolloutMessage() {
-      if (this.enableScanners.areAllItemsSelected) {
+      if (this.wizard.hasModeStep) {
+        const option = this.wizard.attachModeOptions.find(
+          ({ value }) => value === this.wizard.attachMode,
+        );
+        if (!option) return '';
+
+        return sprintf(
+          option.rolloutMessage,
+          { profileName: this.wizard.selectedProfiles[0]?.name },
+          false,
+        );
+      }
+
+      if (this.wizard.areAllItemsSelected) {
         return s__(
           'SecurityConfiguration|Your configuration has been applied and is rolling out to projects in batches. Profiles will be applied to %{strongStart}all uncovered projects%{strongEnd} as each batch completes — this may take a few minutes.',
         );
       }
 
       return sprintf(
-        s__(
-          'SecurityConfiguration|Your configuration has been applied and is rolling out to projects in batches. Profiles will be applied to %{strongStart}%{itemCount}%{strongEnd} as each batch completes — this may take a few minutes.',
-        ),
+        this.itemsRolloutMessage,
         {
           itemCount: n__('%d item', '%d items', this.projectCount),
+          profileName: this.wizard.selectedProfiles[0]?.name,
         },
         false,
       );
@@ -48,10 +105,7 @@ export default {
 </script>
 <template>
   <div>
-    <gl-empty-state
-      :title="s__('SecurityConfiguration|Security scanning is rolling out')"
-      :svg-path="$options.confirmationSvgPath"
-    >
+    <gl-empty-state :title="title" :svg-path="$options.confirmationSvgPath">
       <template #description>
         <gl-sprintf :message="rolloutMessage">
           <template #strong="{ content }">
@@ -60,7 +114,7 @@ export default {
         </gl-sprintf>
       </template>
       <template #actions>
-        <gl-button category="primary" variant="confirm" to="/">{{
+        <gl-button category="primary" variant="confirm" v-bind="exitLink">{{
           s__('SecurityConfiguration|Go to security configuration')
         }}</gl-button>
       </template>
@@ -75,17 +129,19 @@ export default {
       </template>
       <gl-table
         :fields="$options.tableFields"
-        :items="enableScanners.selectedScanners"
+        :items="wizard.selectedProfiles"
         table-class="!gl-bg-transparent !gl-border-collapse"
         borderless
       >
         <template #cell(scanType)="{ item }">
-          <scan-type-cell :scan-type="item.scanType" :is-configured="false" solid />
+          <scan-type-cell :scan-type="item.scanType" solid />
         </template>
         <template #cell(items)>
-          {{ enableScanners.areAllItemsSelected ? __('All') : projectCount }}
+          {{ itemsLabel }}
         </template>
       </gl-table>
     </gl-card>
+
+    <component :is="whatsNext" v-if="whatsNext" v-bind="whatsNextProps" />
   </div>
 </template>

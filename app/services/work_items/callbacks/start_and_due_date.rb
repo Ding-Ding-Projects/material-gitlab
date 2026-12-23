@@ -35,9 +35,33 @@ module WorkItems
         # instance in memory for all the changes and then use the same object
         # to build the GraphQL response
         work_item.assign_attributes(dates_source_attributes.slice(:start_date, :due_date))
-        (work_item.dates_source || work_item.build_dates_source).then do |dates_source|
-          dates_source.assign_attributes(dates_source_attributes)
-        end
+        find_or_insert_dates_source.assign_attributes(dates_source_attributes)
+      end
+
+      # A concurrent request or rollup job can create the row after the work item was loaded,
+      # so insert with ON CONFLICT DO NOTHING instead of building one in memory.
+      def find_or_insert_dates_source
+        return work_item.dates_source if work_item.dates_source
+        return work_item.build_dates_source if work_item.new_record?
+
+        # Current DB dates, because the AFTER INSERT trigger copies the row's dates back to issues.
+        start_date = work_item.start_date_in_database
+        due_date = work_item.due_date_in_database
+
+        ::WorkItems::DatesSource.insert(
+          {
+            issue_id: work_item.id,
+            namespace_id: work_item.namespace_id,
+            start_date: start_date,
+            due_date: due_date,
+            start_date_fixed: start_date,
+            due_date_fixed: due_date
+          },
+          unique_by: :issue_id,
+          returning: false
+        )
+
+        work_item.reload_dates_source
       end
 
       def dates_source_attributes

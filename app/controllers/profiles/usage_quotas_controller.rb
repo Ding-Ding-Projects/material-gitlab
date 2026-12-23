@@ -4,7 +4,7 @@ module Profiles
   class UsageQuotasController < Profiles::ApplicationController
     include OneTrustCSP
 
-    feature_category :consumables_cost_management
+    feature_category :usage_visibility
     urgency :low
 
     def index

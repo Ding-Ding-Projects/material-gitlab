@@ -12,7 +12,7 @@ module WorkhorseLfsHelpers
     uploaded_file =
       if with_tempfile
         upload_path = LfsObjectUploader.workhorse_local_upload_path
-        file_path = upload_path + '/' + lfs_tmp
+        file_path = "#{upload_path}/#{lfs_tmp}"
 
         FileUtils.mkdir_p(upload_path)
         FileUtils.touch(file_path)

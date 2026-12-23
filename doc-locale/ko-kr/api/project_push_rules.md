@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: 프로젝트 푸시 규칙 API
 description: "프로젝트 푸시 규칙을 관리하여 커밋 표준을 적용하고, 메시지의 유효성을 검사하며, 비밀을 방지하고, 리포지토리 작업을 제어합니다."
 ---

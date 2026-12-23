@@ -70,6 +70,20 @@ RSpec.describe Ci::Workloads::WorkloadDefinition, feature_category: :continuous_
       })
     end
 
+    it 'adds artifacts_access to the artifacts' do
+      definition.artifacts_reports = { 'sast' => ['gl-sast-report.json'] }
+      definition.artifacts_access = 'developer'
+      expect(definition.to_job_hash[:artifacts]).to eq({
+        reports: { 'sast' => ['gl-sast-report.json'] },
+        access: 'developer'
+      })
+    end
+
+    it 'does not include artifacts when only artifacts_access is set' do
+      definition.artifacts_access = 'developer'
+      expect(definition.to_job_hash).not_to have_key(:artifacts)
+    end
+
     it 'does not include artifacts when neither paths nor reports are set' do
       expect(definition.to_job_hash).not_to have_key(:artifacts)
     end
@@ -123,6 +137,15 @@ RSpec.describe Ci::Workloads::WorkloadDefinition, feature_category: :continuous_
     it 'does not include id_tokens when empty' do
       definition.id_tokens = {}
       expect(definition.to_job_hash).not_to have_key(:id_tokens)
+    end
+
+    it 'includes allow_failure exit codes when present' do
+      definition.allow_failure_exit_codes = [75]
+      expect(definition.to_job_hash[:allow_failure]).to eq({ exit_codes: [75] })
+    end
+
+    it 'does not include allow_failure when nil' do
+      expect(definition.to_job_hash).not_to have_key(:allow_failure)
     end
 
     it 'raises ArgumentError if image is not present' do
@@ -239,18 +262,18 @@ RSpec.describe Ci::Workloads::WorkloadDefinition, feature_category: :continuous_
       expect(definition.suspend_on_failure).to be true
     end
 
-    it 'allows setting environment_key' do
-      definition.environment_key = 'runner-1/executor-specific-data'
-      expect(definition.environment_key).to eq('runner-1/executor-specific-data')
+    it 'allows setting runtime_environment_key' do
+      definition.runtime_environment_key = 'runner-1/executor-specific-data'
+      expect(definition.runtime_environment_key).to eq('runner-1/executor-specific-data')
     end
 
     it 'does not include suspend options in job hash' do
       definition.suspend_on_success = true
       definition.suspend_on_failure = true
-      definition.environment_key = 'runner-1/executor-specific-data'
+      definition.runtime_environment_key = 'runner-1/executor-specific-data'
       expect(definition.to_job_hash).not_to have_key(:suspend_on_success)
       expect(definition.to_job_hash).not_to have_key(:suspend_on_failure)
-      expect(definition.to_job_hash).not_to have_key(:environment_key)
+      expect(definition.to_job_hash).not_to have_key(:runtime_environment_key)
     end
   end
 end

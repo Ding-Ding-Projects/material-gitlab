@@ -9,10 +9,28 @@ RSpec.describe Ci::Processable, feature_category: :continuous_integration do
   describe 'associations' do
     it { is_expected.to have_one(:trigger).through(:pipeline) }
     it { is_expected.to have_one(:job_environment).class_name('Environments::Job').inverse_of(:job) }
-    it { is_expected.to have_one(:job_definition_instance) }
+
+    it 'has one job source through composite keys' do
+      is_expected.to have_one(:job_source).class_name('Ci::BuildSource').inverse_of(:job)
+        .with_query_constraints([:build_id, :partition_id]).with_primary_key([:id, :partition_id])
+    end
+
+    it 'has one job definition instance through composite keys' do
+      is_expected.to have_one(:job_definition_instance).class_name('Ci::JobDefinitionInstance').inverse_of(:job)
+        .with_query_constraints([:job_id, :partition_id]).with_primary_key([:id, :partition_id])
+    end
+
     it { is_expected.to have_one(:job_definition).through(:job_definition_instance) }
-    it { is_expected.to have_many(:job_messages).class_name('Ci::JobMessage').inverse_of(:job) }
-    it { is_expected.to have_many(:error_job_messages).class_name('Ci::JobMessage').inverse_of(:job) }
+
+    it 'has many job messages through composite keys' do
+      is_expected.to have_many(:job_messages).class_name('Ci::JobMessage').inverse_of(:job)
+        .with_query_constraints([:job_id, :partition_id]).with_primary_key([:id, :partition_id])
+    end
+
+    it 'has many error job messages through composite keys' do
+      is_expected.to have_many(:error_job_messages).class_name('Ci::JobMessage').inverse_of(:job)
+        .with_query_constraints([:job_id, :partition_id]).with_primary_key([:id, :partition_id])
+    end
   end
 
   describe 'delegations' do
@@ -61,7 +79,7 @@ RSpec.describe Ci::Processable, feature_category: :continuous_integration do
 
       context 'when processable is degenerated' do
         before do
-          processable.degenerate!
+          processable.job_definition_instance.destroy!
           processable.reload
         end
 
@@ -69,8 +87,11 @@ RSpec.describe Ci::Processable, feature_category: :continuous_integration do
       end
 
       context 'when a canceled processable has been retried already' do
-        before do
+        before_all do
           project.add_developer(create(:user))
+        end
+
+        before do
           processable.cancel!
           processable.update!(retried: true)
         end
@@ -146,7 +167,7 @@ RSpec.describe Ci::Processable, feature_category: :continuous_integration do
 
       context 'when job is degenerated' do
         before do
-          job.degenerate!
+          job.job_definition_instance.destroy!
           job.reload
         end
 
@@ -271,10 +292,8 @@ RSpec.describe Ci::Processable, feature_category: :continuous_integration do
 
       it 'returns all needs attributes' do
         is_expected.to contain_exactly(
-          { 'artifacts' => true, 'name' => 'test1', 'optional' => false, 'partition_id' => build.partition_id,
-            'project_id' => build.project_id },
-          { 'artifacts' => true, 'name' => 'test2', 'optional' => false, 'partition_id' => build.partition_id,
-            'project_id' => build.project_id }
+          { 'artifacts' => true, 'name' => 'test1', 'optional' => false, 'project_id' => build.project_id },
+          { 'artifacts' => true, 'name' => 'test2', 'optional' => false, 'project_id' => build.project_id }
         )
       end
     end
@@ -444,14 +463,38 @@ RSpec.describe Ci::Processable, feature_category: :continuous_integration do
     end
   end
 
+  describe '#job_description' do
+    subject(:job_description) { job.job_description }
+
+    context 'when the job options have a description' do
+      let(:job) { build(:ci_build, options: { script: 'echo', description: 'Unit tests' }) }
+
+      it { is_expected.to eq('Unit tests') }
+    end
+
+    context 'when the job options have no description' do
+      let(:job) { build(:ci_build, options: { script: 'echo' }) }
+
+      it { is_expected.to be_nil }
+    end
+
+    context 'when the job is a bridge' do
+      let(:job) { build(:ci_bridge, options: { trigger: { project: 'my/project' }, description: 'Deploy' }) }
+
+      it { is_expected.to eq('Deploy') }
+    end
+  end
+
   describe 'state transition: any => [:failed]' do
     using RSpec::Parameterized::TableSyntax
 
     let!(:processable) { create(:ci_build, :running, pipeline: pipeline, user: create(:user)) }
 
     before do
-      allow(processable).to receive(:can_auto_cancel_pipeline_on_job_failure?).and_return(can_auto_cancel_pipeline_on_job_failure)
-      allow(processable).to receive(:allow_failure?).and_return(allow_failure)
+      allow(processable).to receive_messages(
+        can_auto_cancel_pipeline_on_job_failure?: can_auto_cancel_pipeline_on_job_failure,
+        allow_failure?: allow_failure
+      )
     end
 
     where(:can_auto_cancel_pipeline_on_job_failure, :allow_failure, :result) do
@@ -595,6 +638,60 @@ RSpec.describe Ci::Processable, feature_category: :continuous_integration do
   describe '#run_steps' do
     it 'returns an empty array for run_steps' do
       expect(subject.run_steps).to eq([])
+    end
+  end
+
+  describe '.with_interruptible_true' do
+    let_it_be(:interruptible_build) do
+      create(:ci_build, :interruptible, project: project, pipeline: pipeline)
+    end
+
+    let_it_be(:non_interruptible_build) do
+      create(:ci_build, project: project, pipeline: pipeline)
+    end
+
+    subject(:relation) { described_class.with_interruptible_true }
+
+    it 'returns builds with an interruptible job definition' do
+      expect(relation).to include(interruptible_build)
+      expect(relation).not_to include(non_interruptible_build)
+    end
+
+    it 'emits the correlated partition equality twice: in the inner join ON and the WHERE' do
+      sql = relation.to_sql
+      correlated_equality =
+        %("p_ci_job_definition_instances"."partition_id" = "p_ci_builds"."partition_id")
+
+      # This is important because it blocks the NOT EXISTS-to-join pull-up and prevents
+      # the plan from flipping to many seq scans.
+      expect(sql.scan(correlated_equality).size).to eq(2)
+    end
+  end
+
+  describe '.with_interruptible_false' do
+    let_it_be(:interruptible_build) do
+      create(:ci_build, :interruptible, project: project, pipeline: pipeline)
+    end
+
+    let_it_be(:non_interruptible_build) do
+      create(:ci_build, project: project, pipeline: pipeline)
+    end
+
+    subject(:relation) { described_class.with_interruptible_false }
+
+    it 'returns builds without an interruptible job definition' do
+      expect(relation).to include(non_interruptible_build)
+      expect(relation).not_to include(interruptible_build)
+    end
+
+    it 'emits the correlated partition equality twice: in the inner join ON and the WHERE' do
+      sql = relation.to_sql
+      correlated_equality =
+        %("p_ci_job_definition_instances"."partition_id" = "p_ci_builds"."partition_id")
+
+      # This is important because it blocks the NOT EXISTS-to-join pull-up and prevents
+      # the plan from flipping to many seq scans.
+      expect(sql.scan(correlated_equality).size).to eq(2)
     end
   end
 end

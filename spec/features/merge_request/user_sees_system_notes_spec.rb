@@ -27,7 +27,7 @@ RSpec.describe 'Merge request > User sees system notes', :js, feature_category: 
     it 'hides the system note' do
       visit project_merge_request_path(public_project, merge_request)
 
-      expect(page).not_to have_css('.system-note')
+      expect(page).to have_no_css('.system-note')
     end
   end
 end

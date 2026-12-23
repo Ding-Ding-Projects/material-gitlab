@@ -1,6 +1,7 @@
 <script>
-import { createAlert } from '~/alert';
-import { s__ } from '~/locale';
+import { isEqual } from 'lodash-es';
+import { createAlert, VARIANT_WARNING } from '~/alert';
+import { formatNumber, s__, sprintf } from '~/locale';
 
 import groupMilestones from '../queries/group_milestones.query.graphql';
 import localRoadmapSettingsQuery from '../queries/local_roadmap_settings.query.graphql';
@@ -12,7 +13,13 @@ import {
 } from '../utils/roadmap_item_utils';
 
 import eventHub from '../event_hub';
-import { MILESTONES_GROUP, MILESTONES_SUBGROUP, MILESTONES_PROJECT } from '../constants';
+import {
+  MILESTONES_GROUP,
+  MILESTONES_SUBGROUP,
+  MILESTONES_PROJECT,
+  MILESTONES_PAGE_SIZE,
+  MILESTONES_MAX_REQUEST_COUNT,
+} from '../constants';
 
 import EpicsListSection from './epics_list_section.vue';
 import MilestonesListSection from './milestones_list_section.vue';
@@ -25,7 +32,7 @@ export default {
     MilestonesListSection,
     RoadmapTimelineSection,
   },
-  inject: ['fullPath', 'epicIid'],
+  inject: ['fullPath'],
   props: {
     epics: {
       type: Array,
@@ -43,9 +50,13 @@ export default {
   emits: ['scrolled-to-end'],
   data() {
     return {
-      containerStyles: {},
       canCalculateEpicsListHeight: false,
       milestones: [],
+      milestonesRequestCount: 0,
+      milestonesRequestVariables: null,
+      milestonesRequestedPages: new Set(),
+      milestonesFailedPages: new Set(),
+      milestonesCapAlert: null,
       // eslint-disable-next-line vue/no-unused-properties -- This is used in Apollo query
       localRoadmapSettings: {},
     };
@@ -54,29 +65,18 @@ export default {
     milestones: {
       query: groupMilestones,
       variables() {
-        return {
-          fullPath: this.fullPath,
-          state: 'active',
-          ...getEpicsTimeframeRange({
-            presetType: this.presetType,
-            timeframe: this.timeframe,
-          }),
-          includeDescendants: true,
-          includeAncestors: true,
-          searchTitle: this.filterParams.milestoneTitle,
-        };
+        return this.milestonesQueryVariables;
       },
       skip() {
         return !this.isShowingMilestones;
       },
       update(data) {
         const rawMilestones = data.group.milestones.nodes;
+        const startDate = timeframeStartDate(this.presetType, this.timeframe);
+        const endDate = timeframeEndDate(this.presetType, this.timeframe);
+
         return rawMilestones.reduce((filteredMilestones, milestone) => {
-          const formattedMilestone = formatRoadmapItemDetails(
-            milestone,
-            timeframeStartDate(this.presetType, this.timeframe),
-            timeframeEndDate(this.presetType, this.timeframe),
-          );
+          const formattedMilestone = formatRoadmapItemDetails(milestone, startDate, endDate);
           // Exclude any Milestone that has invalid dates
           // or is already present in Roadmap timeline
           if (formattedMilestone.startDate.getTime() <= formattedMilestone.endDate.getTime()) {
@@ -85,10 +85,34 @@ export default {
           return filteredMilestones;
         }, []);
       },
+      result({ data }) {
+        const { nodes, pageInfo } = data?.group?.milestones ?? {};
+
+        if (!isEqual(this.milestonesRequestVariables, this.milestonesQueryVariables)) {
+          this.milestonesRequestVariables = this.milestonesQueryVariables;
+          this.milestonesRequestCount = 1;
+        }
+
+        if (!pageInfo?.hasNextPage) {
+          return;
+        }
+
+        if (
+          this.milestonesRequestCount < MILESTONES_MAX_REQUEST_COUNT &&
+          nodes.length < MILESTONES_PAGE_SIZE * MILESTONES_MAX_REQUEST_COUNT
+        ) {
+          this.fetchNextMilestonesPage(pageInfo.endCursor);
+        } else {
+          this.milestonesCapAlert = createAlert({
+            message: sprintf(s__('GroupRoadmap|Maximum number of milestones loaded (%{count})'), {
+              count: formatNumber(MILESTONES_PAGE_SIZE * MILESTONES_MAX_REQUEST_COUNT),
+            }),
+            variant: VARIANT_WARNING,
+          });
+        }
+      },
       error() {
-        createAlert({
-          message: s__('GroupRoadmap|Something went wrong while fetching milestones'),
-        });
+        this.showMilestonesFetchError();
       },
     },
     localRoadmapSettings: {
@@ -104,8 +128,22 @@ export default {
       'filterParams',
       'presetType',
     ]),
-    isScopedRoadmap() {
-      return Boolean(this.epicIid);
+    milestonesQueryVariables() {
+      return {
+        fullPath: this.fullPath,
+        state: 'active',
+        ...getEpicsTimeframeRange({
+          presetType: this.presetType,
+          timeframe: this.timeframe,
+        }),
+        includeDescendants: true,
+        includeAncestors: true,
+        searchTitle: this.filterParams.milestoneTitle,
+        first: MILESTONES_PAGE_SIZE,
+      };
+    },
+    shownMilestonesQueryVariables() {
+      return this.isShowingMilestones ? this.milestonesQueryVariables : null;
     },
     displayMilestones() {
       return Boolean(this.milestones.length) && this.isShowingMilestones;
@@ -122,29 +160,56 @@ export default {
           return this.milestones;
       }
     },
-    footerMessageHeight() {
-      return document.querySelector('.footer-message')?.getBoundingClientRect().height || 0;
-    },
     epicsHaveChildren() {
       return this.epics.some((epic) => epic.hasChildren);
     },
   },
-  mounted() {
-    this.$nextTick(() => {
-      this.containerStyles = this.getContainerStyles();
-    });
+  watch: {
+    shownMilestonesQueryVariables(variables, previousVariables) {
+      if (previousVariables && !isEqual(variables, previousVariables)) {
+        this.dismissMilestonesCapAlert();
+      }
+    },
+  },
+  beforeUnmount() {
+    this.dismissMilestonesCapAlert();
   },
   methods: {
+    fetchNextMilestonesPage(endCursor) {
+      const page = JSON.stringify({ ...this.milestonesQueryVariables, after: endCursor });
+      if (this.milestonesRequestedPages.has(page)) {
+        if (this.milestonesFailedPages.has(page)) {
+          this.showMilestonesFetchError();
+        }
+        return;
+      }
+      this.milestonesRequestedPages.add(page);
+      this.milestonesRequestCount += 1;
+
+      this.$apollo.queries.milestones
+        .fetchMore({
+          variables: {
+            after: endCursor,
+          },
+        })
+        .catch(() => {
+          this.milestonesFailedPages.add(page);
+          this.showMilestonesFetchError();
+        });
+    },
+    dismissMilestonesCapAlert() {
+      this.milestonesCapAlert?.dismiss();
+      this.milestonesCapAlert = null;
+    },
+    showMilestonesFetchError() {
+      createAlert({
+        message: s__('GroupRoadmap|Something went wrong while fetching milestones'),
+      });
+    },
     handleScroll() {
       const { scrollTop, scrollLeft, clientHeight, scrollHeight } = this.$el;
 
-      eventHub.$emit('epicsListScrolled', { scrollTop, scrollLeft, clientHeight, scrollHeight });
-    },
-    getContainerStyles() {
-      const { top } = this.$el.getBoundingClientRect();
-      return {
-        height: this.isScopedRoadmap ? '100%' : `calc(100vh - ${top + this.footerMessageHeight}px)`,
-      };
+      eventHub.$emit('epics-list-scrolled', { scrollTop, scrollLeft, clientHeight, scrollHeight });
     },
     toggleCanCalculateEpicsListHeight() {
       this.canCalculateEpicsListHeight = true;
@@ -155,9 +220,8 @@ export default {
 
 <template>
   <div
-    class="js-roadmap-shell gl-relative gl-w-full gl-overflow-x-auto"
+    class="js-roadmap-shell gl-relative gl-min-h-0 gl-w-full gl-flex-1 gl-overflow-x-auto"
     data-testid="roadmap-shell"
-    :style="containerStyles"
     @scroll="handleScroll"
   >
     <roadmap-timeline-section

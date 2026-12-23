@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Package Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: パッケージレジストリのストレージを削減する
 ---
 
@@ -32,7 +32,7 @@ title: パッケージレジストリのストレージを削減する
 
 パッケージレジストリにパッケージを公開した後、編集することはできません。代わりに、パッケージを削除して再公開する必要があります。
 
-前提要件: 
+前提条件: 
 
 - メンテナーロール以上が必要です。
 
@@ -58,7 +58,7 @@ title: パッケージレジストリのストレージを削減する
 
 ストレージを削減するには、パッケージに関連付けられたアセットを削除します。
 
-前提要件: 
+前提条件: 
 
 - デベロッパーロール以上が必要です。
 
@@ -88,7 +88,7 @@ title: パッケージレジストリのストレージを削減する
 
 ### クリーンアップポリシーを有効にする {#enable-the-cleanup-policy}
 
-前提要件: 
+前提条件: 
 
 - メンテナーロール以上が必要です。
 

@@ -6,8 +6,8 @@ RSpec.describe API::Scim::InstanceScim, feature_category: :system_access do
   include LoginHelpers
 
   let_it_be(:organization) { create(:organization) }
-  let(:user) { create(:user, organizations: [organization]) }
-  let(:scim_token) { create(:scim_oauth_access_token, group: nil, organization: organization) }
+  let_it_be_with_reload(:user) { create(:user, organizations: [organization]) }
+  let_it_be(:scim_token) { create(:scim_oauth_access_token, organization: organization) }
 
   before do
     stub_licensed_features(instance_level_scim: true)
@@ -46,6 +46,26 @@ RSpec.describe API::Scim::InstanceScim, feature_category: :system_access do
   shared_examples 'SCIM token authenticated' do
     context 'without token auth' do
       let(:scim_token) { nil }
+
+      it 'responds with 401' do
+        api_request
+
+        expect(response).to have_gitlab_http_status(:unauthorized)
+      end
+    end
+
+    context 'with an unknown token' do
+      let(:scim_token) { instance_double(ScimOauthAccessToken, token: 'glsoat-unknown') }
+
+      it 'responds with 401' do
+        api_request
+
+        expect(response).to have_gitlab_http_status(:unauthorized)
+      end
+    end
+
+    context 'with a group SCIM token' do
+      let(:scim_token) { create(:group_scim_auth_access_token) }
 
       it 'responds with 401' do
         api_request
@@ -135,13 +155,13 @@ RSpec.describe API::Scim::InstanceScim, feature_category: :system_access do
       end
 
       context 'when the user belongs to SCIM groups' do
-        let(:scim_group_uid) { SecureRandom.uuid }
-        let(:saml_group_name) { 'Engineering' }
+        let_it_be(:scim_group_uid) { SecureRandom.uuid }
+        let_it_be(:saml_group_name) { 'Engineering' }
         let(:user_resource) do
           json_response['Resources'].find { |r| r['id'] == identity.extern_uid }
         end
 
-        before do
+        before_all do
           create(:saml_group_link, saml_group_name: saml_group_name, scim_group_uid: scim_group_uid)
           create(:scim_group_membership, user: user, scim_group_uid: scim_group_uid)
         end
@@ -652,11 +672,28 @@ RSpec.describe API::Scim::InstanceScim, feature_category: :system_access do
     it_behaves_like 'SCIM API endpoints'
   end
 
+  describe 'organization resolution' do
+    context 'when more than one organization exists' do
+      let_it_be(:other_organization) { create(:organization) }
+      let_it_be(:other_scim_oauth_access_token) do
+        create(:scim_oauth_access_token, organization: other_organization)
+      end
+
+      it 'uses the organization of the authenticating token' do
+        expect(other_organization.id).to be > organization.id
+
+        expect(::Current).to receive(:organization=).with(other_organization).and_call_original
+
+        get api('scim/v2/application/Users', user, version: '', access_token: other_scim_oauth_access_token)
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+    end
+  end
+
   describe 'resource :Groups' do
     shared_context 'with BSO (block seat overages) enabled', :sidekiq_inline do
       before do
-        stub_feature_flags(bso_minimal_access_fallback: true)
-
         stub_licensed_features(
           instance_level_scim: true,
           minimal_access_role: true
@@ -700,27 +737,12 @@ RSpec.describe API::Scim::InstanceScim, feature_category: :system_access do
           expect(member.access_level).to eq(Gitlab::Access::GUEST)
         end
       end
-
-      context 'when feature flag is disabled' do
-        before do
-          stub_feature_flags(bso_minimal_access_fallback: false)
-        end
-
-        it 'adds the user with the configured access level' do
-          api_request
-
-          expect(response).to be_successful
-
-          member = saml_group_link.group.all_group_members.find_by(user: identity.user)
-          expect(member.access_level).to eq(Gitlab::Access::GUEST)
-        end
-      end
     end
 
     describe 'POST api/scim/v2/application/Groups' do
-      let(:group_name) { 'Engineering' }
+      let_it_be(:group_name) { 'Engineering' }
       let(:scim_group_uid) { SecureRandom.uuid }
-      let!(:saml_group_link) { create(:saml_group_link, saml_group_name: group_name) }
+      let_it_be_with_reload(:saml_group_link) { create(:saml_group_link, saml_group_name: group_name) }
       let(:post_params) do
         {
           displayName: group_name,
@@ -820,8 +842,8 @@ RSpec.describe API::Scim::InstanceScim, feature_category: :system_access do
     end
 
     describe 'GET api/scim/v2/application/Groups/:id' do
-      let(:scim_group_uid) { SecureRandom.uuid }
-      let!(:saml_group_link) do
+      let_it_be(:scim_group_uid) { SecureRandom.uuid }
+      let_it_be(:saml_group_link) do
         create(:saml_group_link, saml_group_name: 'engineering', scim_group_uid: scim_group_uid)
       end
 
@@ -961,7 +983,7 @@ RSpec.describe API::Scim::InstanceScim, feature_category: :system_access do
       it_behaves_like 'sets current organization'
 
       context 'with groups' do
-        before do
+        before_all do
           create(:saml_group_link, saml_group_name: 'Engineering', scim_group_uid: SecureRandom.uuid)
           create(:saml_group_link, saml_group_name: 'Marketing', scim_group_uid: SecureRandom.uuid)
         end
@@ -1031,10 +1053,10 @@ RSpec.describe API::Scim::InstanceScim, feature_category: :system_access do
         let_it_be(:user_a) { create(:user, name: 'Alice Example') }
         let_it_be(:user_b) { create(:user, name: 'Bob Example') }
 
-        let(:group_uid_1) { SecureRandom.uuid }
+        let_it_be(:group_uid_1) { SecureRandom.uuid }
         let(:group_uid_2) { SecureRandom.uuid }
 
-        before do
+        before_all do
           create(:scim_identity, user: user_a, group: nil, extern_uid: 'extern-a')
           create(:scim_identity, user: user_b, group: nil, extern_uid: 'extern-b')
           create(:saml_group_link, saml_group_name: 'Engineering', scim_group_uid: group_uid_1)
@@ -1090,31 +1112,30 @@ RSpec.describe API::Scim::InstanceScim, feature_category: :system_access do
     end
 
     describe 'PATCH api/scim/v2/application/Groups/:id' do
-      let(:scim_group_uid) { SecureRandom.uuid }
-      let!(:saml_group_link) do
+      let_it_be(:scim_group_uid) { SecureRandom.uuid }
+      let_it_be(:saml_group_link) do
         create(:saml_group_link, saml_group_name: 'engineering', scim_group_uid: scim_group_uid)
       end
 
-      let!(:identity) { create(:scim_identity, user: create(:user), group: nil) }
+      let_it_be(:identity) { create(:scim_identity, user: create(:user), group: nil) }
 
-      let(:patch_params) do
-        {
-          schemas: ['urn:ietf:params:scim:api:messages:2.0:PatchOp'],
-          Operations: [
-            {
-              op: 'Add',
-              path: 'members',
-              value: [
-                { value: identity.extern_uid }
-              ]
-            }
-          ]
-        }
+      let(:operations) do
+        [
+          {
+            op: 'Add',
+            path: 'members',
+            value: [
+              { value: identity.extern_uid }
+            ]
+          }
+        ]
       end
+
+      let(:patch_params) { { schemas: ['urn:ietf:params:scim:api:messages:2.0:PatchOp'], Operations: operations } }
 
       subject(:api_request) do
         patch api("scim/v2/application/Groups/#{scim_group_uid}", user, version: '', access_token: scim_token),
-          params: patch_params
+          params: patch_params.to_json, headers: { 'Content-Type' => 'application/scim+json' }
       end
 
       it_behaves_like 'Not available to SaaS customers'
@@ -1122,6 +1143,21 @@ RSpec.describe API::Scim::InstanceScim, feature_category: :system_access do
       it_behaves_like 'SCIM token authenticated'
       it_behaves_like 'SAML SSO must be enabled'
       it_behaves_like 'sets current organization'
+
+      shared_examples 'rejects the request in the SCIM error format' do |detail|
+        it 'responds with 400 Bad Request without scheduling a membership change' do
+          expect(Authn::SyncScimGroupMembersWorker).not_to receive(:perform_async)
+
+          api_request
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(json_response).to include(
+            'schemas' => ['urn:ietf:params:scim:api:messages:2.0:Error'],
+            'detail' => detail,
+            'status' => 400
+          )
+        end
+      end
 
       context 'with add operation' do
         it 'responds with 204 No Content and schedules the worker' do
@@ -1176,23 +1212,20 @@ RSpec.describe API::Scim::InstanceScim, feature_category: :system_access do
       end
 
       context 'with remove operation' do
-        before do
+        before_all do
           saml_group_link.group.add_member(identity.user, Gitlab::Access::DEVELOPER)
         end
 
-        let(:patch_params) do
-          {
-            schemas: ['urn:ietf:params:scim:api:messages:2.0:PatchOp'],
-            Operations: [
-              {
-                op: 'Remove',
-                path: 'members',
-                value: [
-                  { value: identity.extern_uid }
-                ]
-              }
-            ]
-          }
+        let(:operations) do
+          [
+            {
+              op: 'Remove',
+              path: 'members',
+              value: [
+                { value: identity.extern_uid }
+              ]
+            }
+          ]
         end
 
         it 'responds with 204 No Content and schedules the worker' do
@@ -1215,11 +1248,11 @@ RSpec.describe API::Scim::InstanceScim, feature_category: :system_access do
             user = identity.user
             group = saml_group_link.group
 
-            expect(group.member?(user)).to be_truthy
+            expect(group.member?(user)).to be(true)
 
             api_request
 
-            expect(group.member?(user)).to be_falsey
+            expect(group.member?(user)).to be(false)
           end
         end
 
@@ -1271,13 +1304,13 @@ RSpec.describe API::Scim::InstanceScim, feature_category: :system_access do
             group = saml_group_link.group
             another_group = another_group_link.group
 
-            expect(group.member?(user)).to be_truthy
-            expect(another_group.member?(user)).to be_truthy
+            expect(group.member?(user)).to be(true)
+            expect(another_group.member?(user)).to be(true)
 
             api_request
 
-            expect(group.member?(user)).to be_falsey
-            expect(another_group.member?(user)).to be_falsey
+            expect(group.member?(user)).to be(false)
+            expect(another_group.member?(user)).to be(false)
           end
         end
 
@@ -1303,6 +1336,271 @@ RSpec.describe API::Scim::InstanceScim, feature_category: :system_access do
             api_request
 
             expect(response).to have_gitlab_http_status(:no_content)
+          end
+        end
+
+        context 'with filter expression path' do
+          let(:patch_params) do
+            {
+              schemas: ['urn:ietf:params:scim:api:messages:2.0:PatchOp'],
+              Operations: [
+                {
+                  op: 'remove',
+                  path: "members[value eq \"#{identity.extern_uid}\"]"
+                }
+              ]
+            }
+          end
+
+          it 'responds with 204 No Content and removes the user from the group', :sidekiq_inline do
+            user = identity.user
+            group = saml_group_link.group
+
+            expect(group.member?(user)).to be(true)
+
+            api_request
+
+            expect(response).to have_gitlab_http_status(:no_content)
+            expect(group.member?(user)).to be(false)
+          end
+        end
+
+        context 'with members path and no value' do
+          let_it_be(:other_identity) { create(:scim_identity, user: create(:user), group: nil) }
+          let_it_be(:member_added_in_gitlab) { create(:user) }
+
+          let(:operations) { [{ op: 'remove', path: 'members' }] }
+
+          before_all do
+            group = saml_group_link.group
+            group.add_member(other_identity.user, Gitlab::Access::DEVELOPER)
+            group.add_member(member_added_in_gitlab, Gitlab::Access::DEVELOPER)
+            create(:scim_group_membership, user: identity.user, scim_group_uid: scim_group_uid)
+            create(:scim_group_membership, user: other_identity.user, scim_group_uid: scim_group_uid)
+          end
+
+          it 'responds with 204 No Content and removes only the members synced through the SCIM group',
+            :sidekiq_inline do
+            expect { api_request }.to change { GroupMember.where(source: saml_group_link.group).pluck(:user_id) }
+              .from(contain_exactly(identity.user_id, other_identity.user_id, member_added_in_gitlab.id))
+              .to(contain_exactly(member_added_in_gitlab.id))
+
+            expect(response).to have_gitlab_http_status(:no_content)
+          end
+        end
+
+        context 'with an unsupported filter path' do
+          let(:operations) { [{ op: 'remove', path: "members[display eq \"#{identity.extern_uid}\"]" }] }
+
+          it_behaves_like 'rejects the request in the SCIM error format',
+            'Filter paths are only supported for removing a member with members[value eq "<id>"]'
+        end
+
+        context 'without a path' do
+          let(:operations) { [{ op: 'remove', value: { members: [{ value: identity.extern_uid }] } }] }
+
+          it_behaves_like 'rejects the request in the SCIM error format', 'Removing from a group requires a path'
+        end
+
+        context 'when the same member is also added in the request' do
+          let(:operations) do
+            [
+              { op: 'add', path: 'members', value: [{ value: identity.extern_uid }] },
+              { op: 'remove', path: "members[value eq \"#{identity.extern_uid}\"]" }
+            ]
+          end
+
+          it_behaves_like 'rejects the request in the SCIM error format',
+            "The same member can't be added and removed in the same request"
+        end
+      end
+
+      context 'with add operation and the members in a value without a path' do
+        let(:operations) { [{ op: 'add', value: { members: [{ value: identity.extern_uid }] } }] }
+
+        it 'responds with 204 No Content and adds the user to the group', :sidekiq_inline do
+          expect { api_request }.to change { saml_group_link.group.member?(identity.user) }.from(false).to(true)
+
+          expect(response).to have_gitlab_http_status(:no_content)
+        end
+      end
+
+      context 'with add operation and a members filter path' do
+        let(:operations) { [{ op: 'add', path: "members[value eq \"#{identity.extern_uid}\"]" }] }
+
+        it_behaves_like 'rejects the request in the SCIM error format',
+          'Filter paths are only supported for removing a member with members[value eq "<id>"]'
+      end
+
+      context 'with members that are not objects with a string value' do
+        where(:operations) do
+          [
+            [[{ op: 'add', value: { members: ['abc'] } }]],
+            [[{ op: 'add', path: 'members', value: ['abc'] }]],
+            [[{ op: 'add', path: 'members', value: [{ display: 'abc' }] }]],
+            [[{ op: 'add', path: 'members', value: [{ value: 1 }] }]],
+            [[{ op: 'add', path: 'members', value: [{ value: ['abc'] }] }]],
+            [[{ op: 'remove', path: 'members', value: ['abc'] }]],
+            [[{ op: 'replace', path: 'members', value: 'abc' }]]
+          ]
+        end
+
+        with_them do
+          it_behaves_like 'rejects the request in the SCIM error format',
+            'Group members must be a list of objects that each have a string value'
+        end
+      end
+
+      context 'with replace operation' do
+        let(:patch_params) do
+          {
+            schemas: ['urn:ietf:params:scim:api:messages:2.0:PatchOp'],
+            Operations: [
+              {
+                op: 'replace',
+                value: { id: scim_group_uid, displayName: 'engineering' }
+              }
+            ]
+          }
+        end
+
+        it 'responds with 204 No Content without scheduling a worker' do
+          expect(Authn::SyncScimGroupMembersWorker).not_to receive(:perform_async)
+
+          api_request
+
+          expect(response).to have_gitlab_http_status(:no_content)
+        end
+
+        context 'with displayName path, as sent by Microsoft Entra' do
+          let(:patch_params) do
+            {
+              schemas: ['urn:ietf:params:scim:api:messages:2.0:PatchOp'],
+              Operations: [{ op: 'Replace', path: 'displayName', value: 'engineering' }]
+            }
+          end
+
+          it 'responds with 204 No Content without scheduling a worker' do
+            expect(Authn::SyncScimGroupMembersWorker).not_to receive(:perform_async)
+
+            api_request
+
+            expect(response).to have_gitlab_http_status(:no_content)
+          end
+        end
+
+        context 'when the operation replaces the member list' do
+          let_it_be(:new_identity) { create(:scim_identity, user: create(:user), group: nil) }
+
+          let(:members) { [{ value: new_identity.extern_uid }] }
+          let(:patch_params) do
+            { schemas: ['urn:ietf:params:scim:api:messages:2.0:PatchOp'], Operations: [operation] }
+          end
+
+          before_all do
+            saml_group_link.group.add_member(identity.user, Gitlab::Access::DEVELOPER)
+            create(:scim_group_membership, user: identity.user, scim_group_uid: scim_group_uid)
+          end
+
+          shared_examples 'replaces the group members' do
+            it 'responds with 204 No Content and replaces the group members with the given list', :sidekiq_inline do
+              group = saml_group_link.group
+
+              api_request
+
+              expect(response).to have_gitlab_http_status(:no_content)
+              expect(group.member?(identity.user)).to be(false)
+              expect(group.member?(new_identity.user)).to be(true)
+            end
+          end
+
+          context 'with path members' do
+            let(:operation) { { op: 'replace', path: 'members', value: members } }
+
+            it_behaves_like 'replaces the group members'
+
+            context 'with an empty members list' do
+              let(:members) { [] }
+
+              it 'removes all members synced through the SCIM group', :sidekiq_inline do
+                api_request
+
+                expect(response).to have_gitlab_http_status(:no_content)
+                expect(saml_group_link.group.member?(identity.user)).to be(false)
+              end
+            end
+          end
+
+          context 'with members in a value without a path' do
+            let(:operation) { { op: 'replace', value: { displayName: 'engineering', members: members } } }
+
+            it_behaves_like 'replaces the group members'
+          end
+        end
+
+        context 'with a members filter path' do
+          let(:patch_params) do
+            {
+              schemas: ['urn:ietf:params:scim:api:messages:2.0:PatchOp'],
+              Operations: [{ op: 'replace', path: 'members[value eq "x"]', value: { display: 'x' } }]
+            }
+          end
+
+          before_all do
+            saml_group_link.group.add_member(identity.user, Gitlab::Access::DEVELOPER)
+          end
+
+          it 'responds with 400 Bad Request in the SCIM error format' do
+            expect(Authn::SyncScimGroupMembersWorker).not_to receive(:perform_async)
+
+            api_request
+
+            expect(response).to have_gitlab_http_status(:bad_request)
+            expect(json_response['schemas']).to eq(['urn:ietf:params:scim:api:messages:2.0:Error'])
+            expect(json_response['detail']).to eq(
+              'Filter paths are only supported for removing a member with members[value eq "<id>"]'
+            )
+            expect(json_response['status']).to eq(400)
+          end
+
+          it 'leaves the group membership unchanged' do
+            api_request
+
+            expect(saml_group_link.group.member?(identity.user)).to be(true)
+          end
+        end
+
+        context 'when the members replace is combined with another member change' do
+          let(:patch_params) do
+            {
+              schemas: ['urn:ietf:params:scim:api:messages:2.0:PatchOp'],
+              Operations: [
+                { op: 'replace', path: 'members', value: [{ value: 'other-identity' }] },
+                { op: 'add', path: 'members', value: [{ value: identity.extern_uid }] }
+              ]
+            }
+          end
+
+          before_all do
+            saml_group_link.group.add_member(identity.user, Gitlab::Access::DEVELOPER)
+          end
+
+          it 'responds with 400 Bad Request in the SCIM error format' do
+            expect(Authn::SyncScimGroupMembersWorker).not_to receive(:perform_async)
+
+            api_request
+
+            expect(response).to have_gitlab_http_status(:bad_request)
+            expect(json_response['schemas']).to eq(['urn:ietf:params:scim:api:messages:2.0:Error'])
+            expect(json_response['detail']).to eq(
+              "Replacing or removing all group members can't be combined with other member changes in the same request"
+            )
+          end
+
+          it 'leaves the group membership unchanged' do
+            api_request
+
+            expect(saml_group_link.group.member?(identity.user)).to be(true)
           end
         end
       end
@@ -1333,7 +1631,7 @@ RSpec.describe API::Scim::InstanceScim, feature_category: :system_access do
           it 'returns a 400 bad request with operation validation error' do
             api_request
             expect(response).to have_gitlab_http_status(:bad_request)
-            expect(json_response['error']).to include('Operations[0][op] is missing')
+            expect(json_response['error']).to include('Operations is empty')
           end
         end
 
@@ -1416,7 +1714,7 @@ RSpec.describe API::Scim::InstanceScim, feature_category: :system_access do
               {
                 op: 'Add',
                 path: 'externalId',
-                value: 'new-external-id'
+                value: scim_group_uid
               }
             ]
           }
@@ -1431,10 +1729,64 @@ RSpec.describe API::Scim::InstanceScim, feature_category: :system_access do
         end
       end
 
+      shared_examples 'rejects the PATCH with a mutability error' do |detail|
+        it 'responds with 400 Bad Request in the SCIM error format without scheduling a worker' do
+          expect(Authn::SyncScimGroupMembersWorker).not_to receive(:perform_async)
+
+          api_request
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(json_response).to include(
+            'schemas' => ['urn:ietf:params:scim:api:messages:2.0:Error'],
+            'scimType' => 'mutability',
+            'detail' => detail,
+            'status' => 400
+          )
+        end
+      end
+
+      context 'with a rename to a different name, as sent by Okta' do
+        let(:patch_params) do
+          {
+            schemas: ['urn:ietf:params:scim:api:messages:2.0:PatchOp'],
+            Operations: [{ op: 'replace', value: { id: scim_group_uid, displayName: 'platform' } }]
+          }
+        end
+
+        it_behaves_like 'rejects the PATCH with a mutability error',
+          "Renaming a group isn't supported. Create a SAML group link named \"platform\", " \
+            "provision the group again from your identity provider, and then remove the old link."
+      end
+
+      context 'with a rename to a different name, as sent by Microsoft Entra' do
+        let(:patch_params) do
+          {
+            schemas: ['urn:ietf:params:scim:api:messages:2.0:PatchOp'],
+            Operations: [{ op: 'Replace', path: 'displayName', value: 'Engineering' }]
+          }
+        end
+
+        it_behaves_like 'rejects the PATCH with a mutability error',
+          "Renaming a group isn't supported. Create a SAML group link named \"Engineering\", " \
+            "provision the group again from your identity provider, and then remove the old link."
+      end
+
+      context 'with a different externalId' do
+        let(:patch_params) do
+          {
+            schemas: ['urn:ietf:params:scim:api:messages:2.0:PatchOp'],
+            Operations: [{ op: 'Add', path: 'externalId', value: 'another-id' }]
+          }
+        end
+
+        it_behaves_like 'rejects the PATCH with a mutability error',
+          "Changing the externalId of a group isn't supported"
+      end
+
       context 'with non-existent SCIM group ID' do
         subject(:api_request) do
           patch api("scim/v2/application/Groups/non-existent-id", user, version: '', access_token: scim_token),
-            params: patch_params
+            params: patch_params.to_json, headers: { 'Content-Type' => 'application/scim+json' }
         end
 
         it 'returns a 404 not found' do
@@ -1472,17 +1824,17 @@ RSpec.describe API::Scim::InstanceScim, feature_category: :system_access do
     end
 
     describe 'PUT api/scim/v2/application/Groups/:id' do
-      let(:scim_group_uid) { SecureRandom.uuid }
-      let!(:saml_group_link) do
+      let_it_be(:scim_group_uid) { SecureRandom.uuid }
+      let_it_be(:saml_group_link) do
         create(:saml_group_link, saml_group_name: 'engineering', scim_group_uid: scim_group_uid)
       end
 
-      let!(:identity) { create(:scim_identity, user: create(:user), group: nil) }
+      let_it_be(:identity) { create(:scim_identity, user: create(:user), group: nil) }
 
       let(:put_params) do
         {
           schemas: ['urn:ietf:params:scim:schemas:core:2.0:Group'],
-          displayName: 'Engineering',
+          displayName: 'engineering',
           members: [
             { value: identity.extern_uid, display: identity.user.name }
           ]
@@ -1584,7 +1936,7 @@ RSpec.describe API::Scim::InstanceScim, feature_category: :system_access do
         let(:put_params) do
           {
             schemas: ['urn:ietf:params:scim:schemas:core:2.0:Group'],
-            displayName: 'Engineering',
+            displayName: 'engineering',
             members: []
           }
         end
@@ -1601,6 +1953,44 @@ RSpec.describe API::Scim::InstanceScim, feature_category: :system_access do
 
           api_request
         end
+      end
+
+      shared_examples 'rejects the PUT with a mutability error' do |detail|
+        it 'responds with 400 Bad Request in the SCIM error format without scheduling a worker' do
+          expect(Authn::SyncScimGroupMembersWorker).not_to receive(:perform_async)
+
+          api_request
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(json_response).to include(
+            'schemas' => ['urn:ietf:params:scim:api:messages:2.0:Error'],
+            'scimType' => 'mutability',
+            'detail' => detail
+          )
+        end
+      end
+
+      context 'with a different displayName' do
+        let(:put_params) do
+          { schemas: ['urn:ietf:params:scim:schemas:core:2.0:Group'], displayName: 'platform', members: [] }
+        end
+
+        it_behaves_like 'rejects the PUT with a mutability error',
+          "Renaming a group isn't supported. Create a SAML group link named \"platform\", " \
+            "provision the group again from your identity provider, and then remove the old link."
+      end
+
+      context 'with a different externalId' do
+        let(:put_params) do
+          {
+            schemas: ['urn:ietf:params:scim:schemas:core:2.0:Group'],
+            displayName: 'engineering',
+            externalId: 'another-id',
+            members: []
+          }
+        end
+
+        it_behaves_like 'rejects the PUT with a mutability error', "Changing the externalId of a group isn't supported"
       end
 
       context 'with non-existent SCIM group ID' do
@@ -1636,7 +2026,7 @@ RSpec.describe API::Scim::InstanceScim, feature_category: :system_access do
         let(:put_params) do
           {
             schemas: ['urn:ietf:params:scim:schemas:core:2.0:Group'],
-            displayName: 'Engineering',
+            displayName: 'engineering',
             members: [
               { value: 'non-existent-identity' }
             ]
@@ -1659,9 +2049,70 @@ RSpec.describe API::Scim::InstanceScim, feature_category: :system_access do
       end
     end
 
+    describe 'renaming a group with the documented steps' do
+      let_it_be(:group_owner) { create(:user) }
+      let_it_be(:group) { create(:group, owners: group_owner) }
+      let_it_be(:old_scim_group_uid) { SecureRandom.uuid }
+      let_it_be(:old_link) do
+        create(:saml_group_link, group: group, saml_group_name: 'engineering', scim_group_uid: old_scim_group_uid)
+      end
+
+      let_it_be(:identity) { create(:scim_identity, user: create(:user), group: nil) }
+      let_it_be(:old_membership) do
+        create(:scim_group_membership, user: identity.user, scim_group_uid: old_scim_group_uid)
+      end
+
+      let(:headers) { { 'Content-Type' => 'application/scim+json' } }
+      let(:patch_op) { 'urn:ietf:params:scim:api:messages:2.0:PatchOp' }
+
+      before do
+        stub_licensed_features(instance_level_scim: true, saml_group_sync: true)
+      end
+
+      def scim_request(method, path, body)
+        send(method, api("scim/v2/application/#{path}", user, version: '', access_token: scim_token),
+          params: body.to_json, headers: headers)
+      end
+
+      it 'moves SCIM sync to the new SAML group link', :sidekiq_inline do
+        scim_request(:patch, "Groups/#{old_scim_group_uid}",
+          { schemas: [patch_op], Operations: [{ op: 'replace', value: { displayName: 'platform' } }] })
+        expect(response).to have_gitlab_http_status(:bad_request)
+
+        create_result = ::GroupSaml::SamlGroupLinks::CreateService.new(current_user: group_owner, group: group,
+          params: { saml_group_name: 'platform', access_level: old_link.access_level }).execute
+        expect(create_result).to be_success
+        new_link = group.saml_group_links.find_by!(saml_group_name: 'platform')
+        expect(new_link.scim_group_uid).to be_nil
+
+        scim_request(:post, 'Groups',
+          { schemas: ['urn:ietf:params:scim:schemas:core:2.0:Group'], displayName: 'platform' })
+        expect(response).to have_gitlab_http_status(:created)
+        new_scim_group_uid = json_response['id']
+        expect(new_link.reload.scim_group_uid).to eq(new_scim_group_uid)
+
+        destroy_result = ::GroupSaml::SamlGroupLinks::DestroyService.new(current_user: group_owner, group: group,
+          saml_group_link: old_link).execute
+        expect(destroy_result).to be_success
+        expect(::Authn::ScimGroupMembership.exists?(old_membership.id)).to be(false)
+
+        scim_request(:patch, "Groups/#{new_scim_group_uid}",
+          { schemas: [patch_op], Operations: [
+            { op: 'replace', value: { id: new_scim_group_uid, displayName: 'platform' } },
+            { op: 'add', path: 'members', value: [{ value: identity.extern_uid }] }
+          ] })
+        expect(response).to have_gitlab_http_status(:no_content)
+        expect(new_link.group.member?(identity.user)).to be(true)
+
+        scim_request(:patch, "Groups/#{old_scim_group_uid}",
+          { schemas: [patch_op], Operations: [{ op: 'add', path: 'members', value: [] }] })
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
+
     describe 'DELETE api/scim/v2/application/Groups/:id' do
-      let(:scim_group_uid) { SecureRandom.uuid }
-      let!(:saml_group_link) do
+      let_it_be(:scim_group_uid) { SecureRandom.uuid }
+      let_it_be(:saml_group_link) do
         create(:saml_group_link, saml_group_name: 'engineering', scim_group_uid: scim_group_uid)
       end
 

@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Service accounts
 description: Create non-human accounts for automated processes and third-party service integrations.
 ---
@@ -37,7 +37,7 @@ stable regardless of changes to your team's membership.
 
 Service accounts authenticate with a [personal access token](personal_access_tokens.md).
 They can interact with [package and container registries](../packages/_index.md),
-perform [Git operations](personal_access_tokens.md#clone-repository-using-personal-access-token),
+perform [Git operations](personal_access_tokens.md#use-git-over-https),
 and access the API.
 
 Service accounts have the following characteristics:
@@ -47,7 +47,8 @@ Service accounts have the following characteristics:
 - They are always marked as [external users](../../administration/external_users.md).
 - They cannot sign in to GitLab through the UI.
 - They cannot be managed through services such as LDAP.
-- They cannot create top-level groups or other service accounts when provisioned by a subgroup or project.
+- They cannot create top-level groups.
+- They cannot create other service accounts when provisioned by a subgroup or project.
 - They are listed in group and project membership lists as service accounts, not as regular users.
 - They do not receive notification emails unless you add a [custom email address](../../api/service_accounts.md#create-an-instance-service-account).
 - They are available on [trial versions](https://gitlab.com/-/trial_registrations/new?glm_source=docs.gitlab.com&glm_content=free-user-limit-faq/ee/user/free_user_limit.html)
@@ -85,9 +86,10 @@ Prerequisites:
 
 {{< tab title="Group service accounts" >}}
 
-Group service accounts are created by a specific group and can be invited to the group where they
-were created or to any descendant subgroups or projects. They cannot create top-level groups or
-service accounts.
+Group service accounts are created by a specific group. A service account created in a top-level
+group can be invited to any group or project on the instance. A service account created in a
+subgroup can be invited only to that subgroup and its descendant subgroups or projects, and it
+cannot create other service accounts.
 
 Prerequisites:
 
@@ -113,6 +115,10 @@ Prerequisites:
 {{< /tab >}}
 
 {{< /tabs >}}
+
+GitLab also creates service accounts automatically, for example when you turn on a flow in the
+GitLab Duo Agent Platform or create a
+[scheduled automation](../duo_agent_platform/automations/_index.md#service-account-for-scheduled-automations).
 
 ## View and manage service accounts
 
@@ -222,9 +228,17 @@ different role in each group, subgroup, or project.
 Service account access depends on the type of service account:
 
 - Instance service accounts: Can be invited to any group or project on the instance.
-- Group service accounts: Can be invited to the group where they were created or to any
+- Group service accounts: If created in a top-level group, can be invited to any group or project
+  on the instance. If created in a subgroup, can be invited only to that subgroup and its
   descendant subgroups or projects.
 - Project service accounts: Can be invited only to the project where they were created.
+
+If the top-level group [enforces SSO](../group/saml_sso/_index.md#sso-enforcement), only service
+accounts created in that top-level group or its subgroups and projects can be invited.
+
+On GitLab.com, service accounts with a [composite identity](../duo_agent_platform/composite_identity.md),
+which GitLab creates for GitLab Duo Agent Platform flows, can be invited only to the group where
+they were created and its subgroups and projects.
 
 When you [share a group with another group](../project/members/sharing_projects_groups.md#invite-a-group-to-a-group),
 all members of the shared group, including service accounts, gain access to the group it's shared with.
@@ -320,20 +334,24 @@ To view the personal access tokens page for a service account:
 
 To use a service account, you must create a personal access token to authenticate requests.
 
+[Fine-grained token enforcement](../../auth/tokens/fine_grained_access_tokens.md#enforce-fine-grained-personal-access-tokens)
+does not apply to service account tokens.
+
 To create a personal access token for a service account:
 
 1. Go to the [Service accounts](#view-and-manage-service-accounts) page.
 1. Identify a service account.
 1. Select the vertical ellipsis ({{< icon name="ellipsis_v" >}}) > **Manage access tokens**.
-1. Select **Add new token**.
+1. Select **Generate token**.
 1. In **Token name**, enter a name for the token.
-1. Optional. In **Token description**, enter a description for the token.
+1. Optional. In **Description**, enter a description for the token.
 1. In **Expiration date**, enter an expiration date for the token.
    - The token expires on that date at midnight UTC. A token with the expiration date of 2024-01-01 expires at 00:00:00 UTC on 2024-01-01.
    - If you do not enter an expiry date, the expiry date is automatically set to 365 days later than the current date.
+   - If expiration dates are not required, the token is created with no expiry date.
    - By default, this date can be a maximum of 365 days later than the current date. In GitLab 17.6 or later, you can [extend this limit to 400 days](https://gitlab.com/gitlab-org/gitlab/-/issues/461901).
 1. Select the [desired scopes](../../security/tokens/access_token_scopes.md).
-1. Select **Create personal access token**.
+1. Select **Generate token**.
 
 ### Rotate a personal access token
 
@@ -367,11 +385,22 @@ To revoke a personal access token for a service account:
 1. Select **Revoke**.
 1. On the confirmation dialog, select **Revoke**.
 
+## Service account emails
+
+When you create a service account, GitLab generates a no-reply email address with one of the following prefixes:
+
+- Instance: `service_account_`
+- Group: `service_account_group_`
+- Project: `service_account_project_`
+
+Custom email addresses require confirmation, unless the top-level group has a matching [verified domain](../enterprise_user/_index.md#manage-group-domains)
+or email confirmation settings are [turned off](../../administration/settings/sign_up_restrictions.md#confirm-user-email).
+
 ## Rate limits
 
 [Rate limits](../../rate_limits/_index.md) apply to service accounts:
 
-- On GitLab.com, [GitLab.com-specific rate limits](../gitlab_com/_index.md#rate-limits-on-gitlabcom) apply.
+- On GitLab.com, [GitLab.com-specific rate limits](../gitlab_com/rate_limits.md) apply.
 - On GitLab Self-Managed and GitLab Dedicated, these rate limits apply:
   - [Configurable rate limits](../../rate_limits/_index.md#configuration-options)
   - [Non-configurable rate limits](../../rate_limits/non_configurable.md)

@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::Ci::Config::Entry::Bridge, feature_category: :pipeline_composition do
-  subject { described_class.new(config, name: :my_bridge) }
+  subject(:bridge) { described_class.new(config, name: :my_bridge) }
 
   describe '.matching?' do
     subject { described_class.matching?(name, config) }
@@ -20,7 +20,7 @@ RSpec.describe Gitlab::Ci::Config::Entry::Bridge, feature_category: :pipeline_co
 
   describe '.new' do
     before do
-      subject.compose!
+      bridge.compose!
     end
 
     let(:base_config) do
@@ -42,7 +42,7 @@ RSpec.describe Gitlab::Ci::Config::Entry::Bridge, feature_category: :pipeline_co
 
       describe '#value' do
         it 'is returns a bridge job configuration' do
-          expect(subject.value).to eq(name: :my_bridge,
+          expect(bridge.value).to eq(name: :my_bridge,
             needs: { bridge: [{ pipeline: 'some/project' }] },
             ignore: false,
             stage: 'test',
@@ -63,7 +63,7 @@ RSpec.describe Gitlab::Ci::Config::Entry::Bridge, feature_category: :pipeline_co
 
       describe '#value' do
         it 'is returns a bridge job configuration' do
-          expect(subject.value).to eq(name: :my_bridge,
+          expect(bridge.value).to eq(name: :my_bridge,
             trigger: { project: 'some/project' },
             needs: { job: [{ name: 'some_job', artifacts: true, optional: false }] },
             ignore: false,
@@ -97,7 +97,7 @@ RSpec.describe Gitlab::Ci::Config::Entry::Bridge, feature_category: :pipeline_co
 
       describe '#errors' do
         it 'is returns an error about empty trigger config' do
-          expect(subject.errors.first).to eq('bridge config should contain either a trigger or a needs:pipeline')
+          expect(bridge.errors.first).to eq('bridge config should contain either a trigger or a needs:pipeline')
         end
       end
     end
@@ -115,7 +115,7 @@ RSpec.describe Gitlab::Ci::Config::Entry::Bridge, feature_category: :pipeline_co
 
       describe '#errors' do
         it 'returns an error message' do
-          expect(subject.errors).to include('bridge config should contain at most one bridge need')
+          expect(bridge.errors).to include('bridge config should contain at most one bridge need')
         end
       end
     end
@@ -129,7 +129,7 @@ RSpec.describe Gitlab::Ci::Config::Entry::Bridge, feature_category: :pipeline_co
 
       describe '#errors' do
         it 'is returns an error about empty upstream config' do
-          expect(subject.errors.first).to eq('bridge config should contain either a trigger or a needs:pipeline')
+          expect(bridge.errors.first).to eq('bridge config should contain either a trigger or a needs:pipeline')
         end
       end
     end
@@ -169,7 +169,7 @@ RSpec.describe Gitlab::Ci::Config::Entry::Bridge, feature_category: :pipeline_co
 
       describe '#errors' do
         it 'returns an error cross dependencies' do
-          expect(subject.errors).to contain_exactly('needs config uses invalid types: cross_dependency')
+          expect(bridge.errors).to contain_exactly('needs config uses invalid types: cross_dependency')
         end
       end
     end
@@ -188,7 +188,7 @@ RSpec.describe Gitlab::Ci::Config::Entry::Bridge, feature_category: :pipeline_co
 
       describe '#errors' do
         it 'returns an error about too many bridge needs' do
-          expect(subject.errors).to contain_exactly('bridge config should contain at most one bridge need')
+          expect(bridge.errors).to contain_exactly('bridge config should contain at most one bridge need')
         end
       end
     end

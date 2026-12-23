@@ -89,14 +89,6 @@ RSpec.describe Gitlab::Checks::SecretPushProtection::EligibilityChecker, feature
             context 'when security_scan_profiles licensed feature is available' do
               let(:additional_licensed_features) { { security_scan_profiles: true } }
 
-              context 'and feature flag is disabled' do
-                before do
-                  stub_feature_flags(security_scan_profiles_feature: false)
-                end
-
-                it_behaves_like 'skips the push check'
-              end
-
               context 'when scan profile does not have git_push_event trigger' do
                 it_behaves_like 'skips the push check'
               end

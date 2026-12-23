@@ -20,7 +20,7 @@ RSpec.describe 'Protected Environments', :js, feature_category: :environment_man
   end
 
   it 'shows Protected Environments settings' do
-    expect(page).to have_selector(".protected-environments-settings")
+    expect(page).to have_css(".protected-environments-settings")
   end
 
   it 'shows environment tiers in the creation form' do
@@ -37,7 +37,7 @@ RSpec.describe 'Protected Environments', :js, feature_category: :environment_man
       click_button('Select users')
       expect(page).to have_content(developer_group.name)
       expect(page).to have_content(operator_group.name)
-      expect(page).not_to have_content(unrelated_group.name)
+      expect(page).to have_no_content(unrelated_group.name)
     end
   end
 
@@ -48,7 +48,7 @@ RSpec.describe 'Protected Environments', :js, feature_category: :environment_man
       click_button('Select users')
       expect(page).to have_content(developer_group.name)
       expect(page).to have_content(operator_group.name)
-      expect(page).not_to have_content(unrelated_group.name)
+      expect(page).to have_no_content(unrelated_group.name)
     end
   end
 
@@ -123,7 +123,7 @@ RSpec.describe 'Protected Environments', :js, feature_category: :environment_man
         end
 
         expect(page).to have_content('developer-group')
-        expect(page).not_to have_content('operator-group')
+        expect(page).to have_no_content('operator-group')
       end
     end
 
@@ -136,7 +136,7 @@ RSpec.describe 'Protected Environments', :js, feature_category: :environment_man
       find('.js-modal-action-primary').click
 
       within_testid('protected-environments-list') do
-        expect(page).not_to have_content('production')
+        expect(page).to have_no_content('production')
       end
     end
   end
@@ -149,7 +149,7 @@ RSpec.describe 'Protected Environments', :js, feature_category: :environment_man
     end
 
     it 'does not show the Protected Environments settings' do
-      expect(page).not_to have_selector(".protected-environments-settings")
+      expect(page).to have_no_css(".protected-environments-settings")
     end
   end
 
@@ -157,7 +157,7 @@ RSpec.describe 'Protected Environments', :js, feature_category: :environment_man
     let(:current_user) { organization_maintainer }
 
     it 'does not show the Protected Environments settings' do
-      expect(page).not_to have_selector(".protected-environments-settings")
+      expect(page).to have_no_css(".protected-environments-settings")
     end
   end
 

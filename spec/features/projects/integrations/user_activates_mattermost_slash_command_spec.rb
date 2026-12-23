@@ -90,7 +90,7 @@ RSpec.describe 'Set up Mattermost slash commands', :js, feature_category: :integ
 
         click_link 'Add to Mattermost'
 
-        expect(page).to have_selector('.gl-alert')
+        expect(page).to have_css('.gl-alert')
         expect(page).to have_content('test mattermost error message')
       end
 

@@ -3,8 +3,11 @@
 require 'spec_helper'
 
 RSpec.describe 'projects/commits/_commit.html.haml', feature_category: :source_code_management do
+  include RenderedHtml
+
+  let_it_be_with_reload(:project) { create(:project, :repository) } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- needs a real Gitaly repository for commits
+
   let(:template) { 'projects/commits/commit' }
-  let(:project) { create(:project, :repository) }
   let(:commit) { project.repository.commit(ref) }
 
   before do
@@ -21,27 +24,26 @@ RSpec.describe 'projects/commits/_commit.html.haml', feature_category: :source_c
         commit: commit
       }
 
-      within '.signature-badge' do
-        expect(page).not_to have_css('.gl-spinner')
-      end
+      expect(rendered_html.find('.js-loading-signature-badge')).to have_no_css('.gl-spinner')
     end
   end
 
   context 'with ci status' do
-    let(:ref) { 'master' }
-
-    let_it_be(:user) { create(:user) }
-
-    before do
-      allow(view).to receive(:current_user).and_return(user)
-
-      create(
-        :ci_empty_pipeline,
+    let_it_be(:user) { create(:user) } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- project.add_developer needs a persisted user
+    let_it_be(:pipeline) do
+      create( # rubocop:disable RSpec/FactoryBot/AvoidCreate -- the view looks the pipeline up in the database by sha
+        :ci_pipeline,
         ref: 'master',
-        sha: commit.id,
+        sha: project.repository.commit('master').id,
         status: 'success',
         project: project
       )
+    end
+
+    let(:ref) { 'master' }
+
+    before do
+      allow(view).to receive(:current_user).and_return(user)
     end
 
     context 'when pipelines are disabled' do
@@ -56,13 +58,13 @@ RSpec.describe 'projects/commits/_commit.html.haml', feature_category: :source_c
           commit: commit
         }
 
-        expect(rendered).not_to have_css("[data-testid='ci-icon']")
+        expect(rendered).to have_no_testid('ci-icon')
       end
     end
 
     context 'when pipelines are enabled' do
       context 'when user has access' do
-        before do
+        before_all do
           project.add_developer(user)
         end
 
@@ -73,7 +75,7 @@ RSpec.describe 'projects/commits/_commit.html.haml', feature_category: :source_c
             commit: commit
           }
 
-          expect(rendered).to have_css("[data-testid='ci-icon']")
+          expect(rendered).to have_css("[data-testid='ci-icon'][aria-label='Pipeline: passed']")
         end
       end
 
@@ -85,58 +87,65 @@ RSpec.describe 'projects/commits/_commit.html.haml', feature_category: :source_c
             commit: commit
           }
 
-          expect(rendered).not_to have_css("[data-testid='ci-icon']")
+          expect(rendered).to have_no_testid('ci-icon')
         end
       end
     end
   end
 
-  it 'does not render history button' do
-    allow(view).to receive(:project_commits_path).and_return('/commits/123')
-    expect(rendered).not_to have_css('#js-commit-history-link')
+  describe 'short SHA' do
+    let(:ref) { 'master' }
+    let(:sha_label) { format(_('View commit %{commit_id}'), commit_id: commit.short_id) }
+
+    it 'links to the commit with an accessible name' do
+      render partial: template, formats: :html, locals: { project: project, ref: ref, commit: commit }
+
+      expect(rendered).to have_link(commit.short_id, href: project_commit_path(project, commit))
+      expect(rendered).to have_css("a[aria-label='#{sha_label}']", text: commit.short_id)
+    end
+
+    it 'carries the link data attributes of the title link' do
+      render partial: template, formats: :html, locals: {
+        project: project, ref: ref, commit: commit, link_data_attrs: { track_action: 'click_search_result' }
+      }
+
+      expect(rendered).to have_css(
+        "a[aria-label='#{sha_label}'][data-track-action='click_search_result']"
+      )
+    end
+
+    context 'with an unsaved merge request' do
+      let(:merge_request) { build(:merge_request, source_project: project) }
+
+      it 'links to the commit in the source project' do
+        render partial: template, formats: :html, locals: { merge_request: merge_request, commit: commit }
+
+        expect(rendered).to have_link(commit.short_id, href: project_commit_path(project, commit))
+      end
+    end
+
+    context 'with a merge request' do
+      let(:merge_request) { build_stubbed(:merge_request, source_project: project) }
+
+      it 'links to the commit in the merge request' do
+        render partial: template, formats: :html, locals: { merge_request: merge_request, commit: commit }
+
+        expect(rendered).to have_link(
+          commit.short_id,
+          href: diffs_project_merge_request_path(project, merge_request, commit_id: commit.id)
+        )
+      end
+    end
   end
 
-  context 'with agent session badge' do
+  context 'when it is not blob page' do
     let(:ref) { 'master' }
-    let(:badge_selector) { "[data-testid='commit-agent-session-badge']" }
 
-    before do
+    it 'does not render history button' do
       allow(view).to receive(:project_commits_path).and_return('/commits/123')
-    end
+      render partial: template, formats: :html, locals: { project: project, ref: ref, commit: commit }
 
-    subject(:render_commit) do
-      render partial: template, formats: :html, locals: {
-        project: project,
-        ref: ref,
-        commit: commit
-      }
-      rendered
-    end
-
-    context 'when commit responds to has_agent_session? and returns true' do
-      before do
-        allow(commit).to receive_messages(has_agent_session?: true)
-      end
-
-      it 'renders the agent session badge' do
-        expect(render_commit).to have_css(badge_selector)
-      end
-    end
-
-    context 'when commit responds to has_agent_session? and returns false' do
-      before do
-        allow(commit).to receive_messages(has_agent_session?: false)
-      end
-
-      it 'does not render the agent session badge' do
-        expect(render_commit).not_to have_css(badge_selector)
-      end
-    end
-
-    context 'when commit does not respond to has_agent_session?' do
-      it 'does not render the agent session badge' do
-        expect(render_commit).not_to have_css(badge_selector)
-      end
+      expect(rendered).to have_no_css('#js-commit-history-link')
     end
   end
 
@@ -158,11 +167,10 @@ RSpec.describe 'projects/commits/_commit.html.haml', feature_category: :source_c
     end
 
     it 'only renders commit details when expanded' do
-      expect(rendered).to have_selector('.js-toggle-content')
-      within('.js-toggle-content') do
-        expect(rendered).to have_selector('.commit-row-description')
-        expect(rendered).to have_content(commit.short_id)
-      end
+      toggle_content = rendered_html.find('.gl-hidden.js-toggle-content')
+
+      expect(toggle_content).to have_css('.commit-row-description')
+      expect(toggle_content).to have_css('.commit-row-message')
     end
   end
 end

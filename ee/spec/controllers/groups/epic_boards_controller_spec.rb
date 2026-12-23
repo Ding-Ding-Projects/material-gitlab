@@ -35,6 +35,8 @@ RSpec.describe Groups::EpicBoardsController, feature_category: :planning_views d
         expect { list_boards }.to change { group.epic_boards.count }.by(1)
       end
 
+      it_behaves_like 'default board creation allowed on GET'
+
       it 'returns correct response' do
         list_boards
 
@@ -128,6 +130,8 @@ RSpec.describe Groups::EpicBoardsController, feature_category: :planning_views d
 
   describe 'GET show' do
     let_it_be(:board) { create(:epic_board, group: group) }
+
+    it_behaves_like 'recent board visit allowed on GET'
 
     context 'with epics disabled' do
       before do

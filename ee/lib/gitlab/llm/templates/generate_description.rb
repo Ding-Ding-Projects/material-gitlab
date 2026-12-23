@@ -4,8 +4,6 @@ module Gitlab
   module Llm
     module Templates
       class GenerateDescription
-        include Gitlab::Utils::StrongMemoize
-
         PROMPT_WITH_TEMPLATE = <<~PROMPT
         \n\nHuman: You are a helpful assistant
         Your job is to rewrite a text to follow the given template.

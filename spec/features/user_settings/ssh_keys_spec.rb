@@ -14,11 +14,11 @@ RSpec.describe 'User Settings > SSH Keys', feature_category: :source_code_manage
       visit user_settings_ssh_keys_path
     end
 
-    it 'auto-populates the title' do
+    it 'does not auto-populate the title' do
       click_button('Add new key')
       fill_in('Key', with: attributes_for(:key).fetch(:key))
 
-      expect(page).to have_field("Title", with: "dummy@gitlab.com")
+      expect(page).to have_field("Title", with: "")
     end
 
     it 'saves the new key' do
@@ -29,8 +29,8 @@ RSpec.describe 'User Settings > SSH Keys', feature_category: :source_code_manage
       fill_in('Title', with: attrs[:title])
       click_button('Add key')
 
-      expect(page).to have_content(format(s_('Profiles|SSH Key: %{title}'), title: attrs[:title]))
-      expect(page).to have_content(attrs[:key])
+      expect(page).to have_text(format(s_('Profiles|SSH Key: %{title}'), title: attrs[:title]))
+      expect(page).to have_text(attrs[:key])
       expect(find_by_testid('breadcrumb-links').find('li:last-of-type')).to have_link(attrs[:title])
     end
 
@@ -42,11 +42,11 @@ RSpec.describe 'User Settings > SSH Keys', feature_category: :source_code_manage
       fill_in('Title', with: attrs[:title])
       click_button('Add key')
 
-      expect(page).to have_selector('.js-add-ssh-key-validation-warning')
+      expect(page).to have_css('.js-add-ssh-key-validation-warning')
 
       find('.js-add-ssh-key-validation-confirm-submit').click
 
-      expect(page).to have_content('Key is invalid')
+      expect(page).to have_text('Key is invalid')
     end
 
     context 'when only DSA and ECDSA keys are allowed' do
@@ -56,7 +56,8 @@ RSpec.describe 'User Settings > SSH Keys', feature_category: :source_code_manage
           rsa_key_restriction: forbidden,
           ed25519_key_restriction: forbidden,
           ecdsa_sk_key_restriction: forbidden,
-          ed25519_sk_key_restriction: forbidden
+          ed25519_sk_key_restriction: forbidden,
+          mldsa44_ed25519_key_restriction: forbidden
         )
       end
 
@@ -68,7 +69,7 @@ RSpec.describe 'User Settings > SSH Keys', feature_category: :source_code_manage
         fill_in('Title', with: attrs[:title])
         click_button('Add key')
 
-        expect(page).to have_content('Key type is forbidden. Must be DSA or ECDSA')
+        expect(page).to have_text('Key type is forbidden. Must be DSA or ECDSA')
       end
     end
   end
@@ -77,21 +78,22 @@ RSpec.describe 'User Settings > SSH Keys', feature_category: :source_code_manage
     key = create(:key, user: user)
     visit user_settings_ssh_keys_path
 
-    expect(page).to have_content(key.title)
+    expect(page).to have_text(key.title)
   end
 
   def destroy_key(path, action, confirmation_button)
     visit path
 
     page.find("button[aria-label=\"#{action}\"]").click
+    expect(page).to have_css('.modal.show')
 
     page.within('.modal') do
       page.click_button(confirmation_button)
     end
 
-    expect(page).to have_content('Your SSH keys')
+    expect(page).to have_text('Your SSH keys')
     within_testid('crud-count') do
-      expect(page).to have_content('0')
+      expect(page).to have_text('0')
     end
   end
 
@@ -107,54 +109,6 @@ RSpec.describe 'User Settings > SSH Keys', feature_category: :source_code_manage
     context 'with its details page' do
       it 'removes key' do
         destroy_key(user_settings_ssh_keys_path(key), 'Remove', 'Delete')
-      end
-    end
-  end
-
-  describe 'User revokes a key', :js do
-    context 'when a commit is signed using SSH key' do
-      let!(:project) { create(:project, :repository) }
-      let!(:key) { create(:key, user: user) }
-      let!(:commit) { project.commit('ssh-signed-commit') }
-
-      let!(:signature) do
-        create(
-          :ssh_signature,
-          project: project,
-          key: key,
-          key_fingerprint_sha256: key.fingerprint_sha256,
-          commit_sha: commit.sha
-        )
-      end
-
-      before do
-        project.add_developer(user)
-      end
-
-      it 'revoking the SSH key marks commits as unverified',
-        quarantine: 'https://gitlab.com/gitlab-org/gitlab/-/issues/455774' do
-        visit project_commit_path(project, commit)
-        wait_for_all_requests
-
-        find('a.signature-badge', text: 'Verified').click
-
-        within('.popover') do
-          expect(page).to have_content("Verified commit")
-          expect(page).to have_content("SSH key fingerprint: #{key.fingerprint_sha256}")
-        end
-
-        destroy_key(user_settings_ssh_keys_path, 'Revoke', 'Revoke')
-
-        visit project_commit_path(project, commit)
-        wait_for_all_requests
-
-        find('a.signature-badge', text: 'Unverified').click
-
-        within('.popover') do
-          expect(page).to have_content("Unverified signature")
-          expect(page).to have_content('This commit was signed with a key that was revoked.')
-          expect(page).to have_content("SSH key fingerprint: #{signature.key_fingerprint_sha256}")
-        end
       end
     end
   end

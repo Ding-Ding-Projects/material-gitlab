@@ -12,6 +12,8 @@ import clearState from '../helpers';
 
 jest.mock('~/alert');
 
+const responseHeaders = { 'x-page': '1', 'x-next-page': '2', 'x-total-pages': '2' };
+
 describe('actions', () => {
   const mockAddEndpoint = 'mock-add_endpoint';
   const mockListEndpoint = 'mock-list_endpoint';
@@ -101,22 +103,24 @@ describe('actions', () => {
   });
 
   describe('receiveAddProjectsToDashboardSuccess', () => {
-    it('fetches projects when new projects are added to the dashboard', () => {
-      return testAction(
-        actions.receiveAddProjectsToDashboardSuccess,
-        {
-          added: [1],
-          invalid: [],
-          duplicate: [],
-        },
-        store.state,
-        [],
-        [
+    describe('when new projects are added to the dashboard', () => {
+      it('fetches projects', () => {
+        return testAction(
+          actions.receiveAddProjectsToDashboardSuccess,
           {
-            type: 'forceProjectsRequest',
+            added: [1],
+            invalid: [],
+            duplicate: [],
           },
-        ],
-      );
+          store.state,
+          [],
+          [
+            {
+              type: 'forceProjectsRequest',
+            },
+          ],
+        );
+      });
     });
 
     const errorMessage =
@@ -136,30 +140,42 @@ describe('actions', () => {
         duplicate: [],
       });
 
-    it('displays an error when user tries to add one invalid project to dashboard', () => {
-      selectProjects(1);
-      addInvalidProjects([0]);
+    describe('when user tries to add one invalid project to dashboard', () => {
+      beforeEach(() => {
+        selectProjects(1);
+        addInvalidProjects([0]);
+      });
 
-      expect(createAlert).toHaveBeenCalledWith({
-        message: `Unable to add mock-name. ${errorMessage}`,
+      it('displays an error', () => {
+        expect(createAlert).toHaveBeenCalledWith({
+          message: `Unable to add mock-name. ${errorMessage}`,
+        });
       });
     });
 
-    it('displays an error when user tries to add two invalid projects to dashboard', () => {
-      selectProjects(2);
-      addInvalidProjects([0, 1]);
+    describe('when user tries to add two invalid projects to dashboard', () => {
+      beforeEach(() => {
+        selectProjects(2);
+        addInvalidProjects([0, 1]);
+      });
 
-      expect(createAlert).toHaveBeenCalledWith({
-        message: `Unable to add mock-name and mock-name. ${errorMessage}`,
+      it('displays an error', () => {
+        expect(createAlert).toHaveBeenCalledWith({
+          message: `Unable to add mock-name and mock-name. ${errorMessage}`,
+        });
       });
     });
 
-    it('displays an error when user tries to add more than two invalid projects to dashboard', () => {
-      selectProjects(3);
-      addInvalidProjects([0, 1, 2]);
+    describe('when user tries to add more than two invalid projects to dashboard', () => {
+      beforeEach(() => {
+        selectProjects(3);
+        addInvalidProjects([0, 1, 2]);
+      });
 
-      expect(createAlert).toHaveBeenCalledWith({
-        message: `Unable to add mock-name, mock-name, and mock-name. ${errorMessage}`,
+      it('displays an error', () => {
+        expect(createAlert).toHaveBeenCalledWith({
+          message: `Unable to add mock-name, mock-name, and mock-name. ${errorMessage}`,
+        });
       });
     });
   });
@@ -201,7 +217,7 @@ describe('actions', () => {
             page,
           },
         })
-        .replyOnce(HTTP_STATUS_OK, { projects: mockProjects }, mockHeaders);
+        .replyOnce(HTTP_STATUS_OK, { projects: mockProjects }, responseHeaders);
 
       return testAction(
         actions.fetchProjects,
@@ -211,7 +227,7 @@ describe('actions', () => {
           {
             type: 'RECEIVE_PROJECTS_SUCCESS',
             payload: {
-              headers: mockHeaders,
+              headers: expect.objectContaining(responseHeaders),
               projects: mockProjects,
             },
           },
@@ -386,31 +402,35 @@ describe('actions', () => {
       );
     });
 
-    it(`dispatches the correct actions when the query is valid`, () => {
-      mockAxios.onAny().reply(HTTP_STATUS_OK, mockProjects, mockHeaders);
-      store.state.searchQuery = 'mock-query';
+    describe('when the query is valid', () => {
+      beforeEach(() => {
+        mockAxios.onAny().reply(HTTP_STATUS_OK, mockProjects, responseHeaders);
+        store.state.searchQuery = 'mock-query';
+      });
 
-      return testAction(
-        actions.fetchSearchResults,
-        null,
-        store.state,
-        [],
-        [
-          {
-            type: 'requestSearchResults',
-          },
-          {
-            type: 'receiveSearchResultsSuccess',
-            payload: { data: mockProjects, headers: mockHeaders },
-          },
-        ],
-      );
+      it('dispatches the correct actions', () => {
+        return testAction(
+          actions.fetchSearchResults,
+          null,
+          store.state,
+          [],
+          [
+            {
+              type: 'requestSearchResults',
+            },
+            {
+              type: 'receiveSearchResultsSuccess',
+              payload: { data: mockProjects, headers: expect.objectContaining(responseHeaders) },
+            },
+          ],
+        );
+      });
     });
   });
 
   describe('fetchNextPage', () => {
     it(`fetches the next page`, () => {
-      mockAxios.onAny().reply(HTTP_STATUS_OK, mockProjects, mockHeaders);
+      mockAxios.onAny().reply(HTTP_STATUS_OK, mockProjects, responseHeaders);
       store.state.pageInfo = mockHeaders.pageInfo;
 
       return testAction(
@@ -421,18 +441,66 @@ describe('actions', () => {
         [
           {
             type: 'receiveNextPageSuccess',
-            payload: { data: mockProjects, headers: mockHeaders },
+            payload: { data: mockProjects, headers: expect.objectContaining(responseHeaders) },
           },
         ],
       );
     });
 
     it(`stops fetching if current page is the last page`, () => {
-      mockAxios.onAny().reply(HTTP_STATUS_OK, mockProjects, mockHeaders);
+      mockAxios.onAny().reply(HTTP_STATUS_OK, mockProjects, responseHeaders);
       store.state.pageInfo.totalPages = 3;
       store.state.pageInfo.currentPage = 3;
+      store.state.pageInfo.nextPage = NaN;
 
       return testAction(actions.fetchNextPage, mockHeaders, store.state, [], []);
+    });
+
+    describe('when the response has no total headers', () => {
+      const headersWithoutTotals = { 'x-page': '1', 'x-next-page': '2' };
+
+      beforeEach(() => {
+        mockAxios.onAny().reply(HTTP_STATUS_OK, mockProjects, headersWithoutTotals);
+      });
+
+      describe('when on the last page', () => {
+        beforeEach(() => {
+          store.state.pageInfo = {
+            currentPage: 3,
+            nextPage: NaN,
+            totalPages: NaN,
+            totalResults: 0,
+          };
+        });
+
+        it(`stops fetching`, () => {
+          return testAction(actions.fetchNextPage, mockHeaders, store.state, [], []);
+        });
+      });
+
+      describe('when there is a next page', () => {
+        beforeEach(() => {
+          store.state.pageInfo = { currentPage: 1, nextPage: 2, totalPages: NaN, totalResults: 0 };
+        });
+
+        it(`fetches the next page`, () => {
+          return testAction(
+            actions.fetchNextPage,
+            null,
+            store.state,
+            [],
+            [
+              {
+                type: 'receiveNextPageSuccess',
+                payload: {
+                  data: mockProjects,
+                  headers: expect.objectContaining(headersWithoutTotals),
+                },
+              },
+            ],
+          );
+        });
+      });
     });
   });
 

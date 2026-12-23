@@ -26,7 +26,7 @@ module Types
             value: { field: feature, direction: :asc }
 
           # Event-level sorting (individual events within features)
-          Gitlab::Tracking::AiTracking.registered_events(feature).each_key do |event_name|
+          Gitlab::Tracking::AiTracking.registered_user_action_events(feature).each_key do |event_name|
             value "#{event_name}_DESC".upcase,
               description: "#{event_name.to_s.titleize} event count in descending order.",
               value: { field: event_name, direction: :desc }

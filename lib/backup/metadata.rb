@@ -50,7 +50,7 @@ module Backup
     def save!
       Dir.chdir(File.dirname(manifest_filepath)) do
         File.open(manifest_filepath, 'w+') do |file|
-          file << backup_information.to_h.to_yaml.gsub(/^---\n/, '')
+          file << serializable_backup_information.to_yaml.gsub(/^---\n/, '')
         end
       end
     end
@@ -67,6 +67,14 @@ module Backup
     end
 
     private
+
+    # Dumps backup_created_at as a plain UTC Time. On Rails 8.1, a TimeWithZone at a zero UTC offset shares
+    # one Time object between its utc and time values, which YAML writes as an alias that safe_load rejects.
+    def serializable_backup_information
+      data = backup_information.to_h
+      data[:backup_created_at] = data[:backup_created_at]&.getutc
+      data
+    end
 
     def load_from_file
       YAML.safe_load_file(

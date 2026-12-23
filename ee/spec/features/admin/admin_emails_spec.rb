@@ -57,23 +57,29 @@ RSpec.describe 'Admin::Emails', :clean_gitlab_redis_shared_state, feature_catego
 
   context 'when `send_emails_from_admin_area` feature is licensed', :js, feature_category: :system_access do
     let(:rate_limited_alert) do
-      'An email notification was recently sent from the admin panel. '\
-      'Please wait 10 minutes before attempting to send another message.'
+      'An email notification was recently sent from the admin panel. ' \
+        'Please wait 10 minutes before attempting to send another message.'
     end
 
-    let(:submit_button) { within('#admin-emails-form') { find('button[type="submit"]') } }
+    # `have_button(disabled:)` rather than reading the native property: the submit is a GlButton,
+    # which signals unavailability with `aria-disabled`. Capybara's filter knows both forms.
+    def expect_submit_button_disabled(disabled)
+      within('#admin-emails-form') do
+        expect(page).to have_button('Send message', disabled: disabled)
+      end
+    end
 
     before do
       stub_licensed_features(send_emails_from_admin_area: true)
     end
 
     context 'when emails from admin area are not rate limited' do
-      it 'does not show the waiting period alert'\
+      it 'does not show the waiting period alert ' \
         'and the submit button is in enabled state' do
         visit admin_email_path
 
-        expect(page).not_to have_content(rate_limited_alert)
-        expect(submit_button.disabled?).to be(false)
+        expect(page).to have_no_text(rate_limited_alert)
+        expect_submit_button_disabled(false)
       end
     end
 
@@ -86,12 +92,12 @@ RSpec.describe 'Admin::Emails', :clean_gitlab_redis_shared_state, feature_catego
         stub_exclusive_lease(lease_key, timeout: timeout)
       end
 
-      it 'shows the waiting period alert'\
+      it 'shows the waiting period alert ' \
         'and the submit button is in disabled state' do
         visit admin_email_path
 
-        expect(page).to have_content(rate_limited_alert)
-        expect(submit_button.disabled?).to be(true)
+        expect(page).to have_text(rate_limited_alert)
+        expect_submit_button_disabled(true)
       end
     end
   end

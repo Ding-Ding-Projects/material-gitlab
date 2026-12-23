@@ -14,11 +14,13 @@ import {
   AI_CATALOG_TYPE_AGENT,
   AI_CATALOG_TYPE_FLOW,
   AI_CATALOG_TYPE_FOUNDATIONAL_AGENT,
+  VERIFICATION_LEVEL_GITLAB_MAINTAINED,
   VERSION_PINNED,
   VERSION_PINNED_GROUP,
   VERSION_LATEST,
+  VERSION_EFFECTIVE,
 } from 'ee/ai/catalog/constants';
-import { AI_CATALOG_FOUNDATIONAL_AGENTS_SHOW_ROUTE } from 'ee/ai/catalog/router/constants';
+import { breadcrumbState } from 'ee/ai/catalog/router/breadcrumb_state';
 import * as utils from 'ee/ai/catalog/utils';
 import {
   mockAiCatalogAgentResponse,
@@ -62,6 +64,7 @@ const TEST_CASES = [
       ...mockAgent,
       project: mockProjectWithGroup,
       isEnabledInManagedByProject: false,
+      hasDirectProjectConfigurationsInGroup: false,
       configurationForProject: mockAgentConfigurationForProject,
       configurationForGroup: mockItemConfigurationForGroup,
     },
@@ -76,6 +79,7 @@ const TEST_CASES = [
     invalidItemType: 'FLOW',
     expectedPageTitle: 'My Agent · Agents · Automate · GitLab',
     itemName: 'My Agent',
+    extraQueryVariables: () => ({}),
   },
   {
     description: 'AiCatalogItem (flow)',
@@ -87,6 +91,7 @@ const TEST_CASES = [
     mockItemWithBothConfigs: {
       ...mockFlow,
       isEnabledInManagedByProject: false,
+      hasDirectProjectConfigurationsInGroup: false,
       configurationForProject: mockFlowConfigurationForProject,
       configurationForGroup: mockFlowConfigurationForGroup,
     },
@@ -101,6 +106,7 @@ const TEST_CASES = [
     invalidItemType: 'AGENT',
     expectedPageTitle: 'My Flow · Flows · Automate · GitLab',
     itemName: 'My Flow',
+    extraQueryVariables: (withVariables) => ({ withVariables }),
   },
 ];
 
@@ -124,6 +130,7 @@ describe.each(TEST_CASES)(
     invalidItemType,
     expectedPageTitle,
     itemName,
+    extraQueryVariables,
   }) => {
     let wrapper;
     let mockApollo;
@@ -165,6 +172,7 @@ describe.each(TEST_CASES)(
     afterEach(() => {
       mockQueryHandler.mockRestore();
       mockNullQueryHandler.mockRestore();
+      breadcrumbState.clearName();
     });
 
     describe('loading', () => {
@@ -214,6 +222,11 @@ describe.each(TEST_CASES)(
       it(`renders the router view`, () => {
         expect(findRouterView().exists()).toBe(true);
       });
+
+      it('sets the breadcrumb name for the item', () => {
+        expect(breadcrumbState.name).toBe(mockItem.name);
+        expect(breadcrumbState.itemKey).toBe(itemId);
+      });
     });
 
     describe('when displaying soft-deleted items', () => {
@@ -230,6 +243,9 @@ describe.each(TEST_CASES)(
           projectId: 'gid://gitlab/Project/1',
           hasGroup: true,
           groupId: 'gid://gitlab/Group/1',
+          versionForProjectId: 'gid://gitlab/Project/1',
+          versionForGroupId: null,
+          ...extraQueryVariables(false),
         });
       });
 
@@ -246,7 +262,26 @@ describe.each(TEST_CASES)(
           projectId: 'gid://gitlab/Project/0',
           hasGroup: false,
           groupId: 'gid://gitlab/Group/0',
+          versionForProjectId: null,
+          versionForGroupId: null,
+          ...extraQueryVariables(false),
         });
+      });
+    });
+
+    describe('when resolving the effective version', () => {
+      it('passes only the group id in the group area', async () => {
+        createComponent({
+          provide: { groupId: '1', projectId: null, isGroupNamespace: true },
+        });
+        await waitForPromises();
+
+        expect(mockQueryHandler).toHaveBeenCalledWith(
+          expect.objectContaining({
+            versionForProjectId: null,
+            versionForGroupId: 'gid://gitlab/Group/1',
+          }),
+        );
       });
     });
 
@@ -290,132 +325,192 @@ describe.each(TEST_CASES)(
         resolveVersionSpy.mockRestore();
       });
 
-      it('should show latest version when in the explore area', async () => {
-        createComponent({
-          provide: { isGlobalNamespace: true },
-        });
-        await waitForPromises();
-
-        const routerView = findRouterView();
-        expect(routerView.props('version')).toMatchObject({
-          isUpdateAvailable: false,
-          activeVersionKey: VERSION_LATEST,
-        });
-      });
-
-      it('should show group pinned version when in the group area', async () => {
-        resolveVersionSpy.mockReturnValue({
-          ...mockGroupPinnedVersion,
-          key: VERSION_PINNED_GROUP,
+      describe('when in the explore area', () => {
+        beforeEach(async () => {
+          createComponent({
+            provide: { isGlobalNamespace: true },
+          });
+          await waitForPromises();
         });
 
-        createComponent({
-          provide: { groupId: '1', projectId: null, isGroupNamespace: true },
-        });
-        await waitForPromises();
-
-        expect(resolveVersionSpy).toHaveBeenCalledWith(expect.any(Object), {
-          isGlobalNamespace: false,
-          isGroupNamespace: true,
-        });
-
-        const routerView = findRouterView();
-        expect(routerView.props('version')).toMatchObject({
-          isUpdateAvailable: true,
-          activeVersionKey: VERSION_PINNED_GROUP,
+        it('should show latest version', () => {
+          expect(resolveVersionSpy).toHaveBeenCalledWith(expect.objectContaining(mockItem), {
+            isGlobalNamespace: true,
+            isGroupNamespace: false,
+          });
         });
       });
 
-      it('should show project pinned version when in project area', async () => {
-        resolveVersionSpy.mockReturnValue({
-          ...mockPinnedVersion,
-          key: VERSION_PINNED,
+      describe('when in the group area', () => {
+        beforeEach(async () => {
+          resolveVersionSpy.mockReturnValue({
+            ...mockGroupPinnedVersion,
+            key: VERSION_PINNED_GROUP,
+          });
+
+          createComponent({
+            provide: { groupId: '1', projectId: null, isGroupNamespace: true },
+          });
+          await waitForPromises();
         });
 
-        createComponent({
-          provide: { projectId: '1', rootGroupId: '1' },
-          queryHandler: mockItemBothConfigsHandler,
-        });
-        await waitForPromises();
+        it('should show group pinned version', () => {
+          expect(resolveVersionSpy).toHaveBeenCalledWith(expect.any(Object), {
+            isGlobalNamespace: false,
+            isGroupNamespace: true,
+          });
 
-        expect(resolveVersionSpy).toHaveBeenCalledWith(mockItemWithBothConfigs, {
-          isGlobalNamespace: false,
-          isGroupNamespace: false,
-        });
-
-        const routerView = findRouterView();
-        expect(routerView.props('version')).toMatchObject({
-          isUpdateAvailable: true,
-          activeVersionKey: VERSION_PINNED,
-        });
-      });
-
-      it('should show the latest version when in the project area without a project configuration', async () => {
-        resolveVersionSpy.mockReturnValue({
-          ...mockVersion,
-          key: VERSION_LATEST,
-        });
-
-        const aiCatalogItemWithGroupConfigOnly = {
-          ...mockItem,
-          isEnabledInManagedByProject: false,
-          configurationForProject: null,
-          configurationForGroup: configForGroup,
-        };
-
-        const mockItemWithGroupConfigOnlyHandler = jest.fn().mockResolvedValue({
-          data: { aiCatalogItem: aiCatalogItemWithGroupConfigOnly },
-        });
-
-        createComponent({
-          provide: { projectId: '1', rootGroupId: '1' },
-          queryHandler: mockItemWithGroupConfigOnlyHandler,
-        });
-        await waitForPromises();
-
-        expect(resolveVersionSpy).toHaveBeenCalledWith(aiCatalogItemWithGroupConfigOnly, {
-          isGlobalNamespace: false,
-          isGroupNamespace: false,
-        });
-
-        const routerView = findRouterView();
-        expect(routerView.props('version')).toMatchObject({
-          isUpdateAvailable: false,
-          activeVersionKey: VERSION_LATEST,
+          const routerView = findRouterView();
+          expect(routerView.props('version')).toMatchObject({
+            isUpdateAvailable: true,
+            activeVersionKey: VERSION_PINNED_GROUP,
+          });
         });
       });
 
-      it('should show latest version when in the project area without a group nor project configuration', async () => {
-        resolveVersionSpy.mockReturnValue({
-          ...mockVersion,
-          key: VERSION_LATEST,
+      describe('when in project area', () => {
+        beforeEach(async () => {
+          resolveVersionSpy.mockReturnValue({
+            ...mockPinnedVersion,
+            key: VERSION_PINNED,
+          });
+
+          createComponent({
+            provide: { projectId: '1', rootGroupId: '1' },
+            queryHandler: mockItemBothConfigsHandler,
+          });
+          await waitForPromises();
         });
 
-        const aiCatalogItemWithNoConfig = {
-          ...mockItem,
-          isEnabledInManagedByProject: false,
-          configurationForProject: null,
-        };
+        it('should show project pinned version', () => {
+          expect(resolveVersionSpy).toHaveBeenCalledWith(mockItemWithBothConfigs, {
+            isGlobalNamespace: false,
+            isGroupNamespace: false,
+          });
 
-        const mockItemWithNoConfigHandler = jest.fn().mockResolvedValue({
-          data: { aiCatalogItem: aiCatalogItemWithNoConfig },
+          const routerView = findRouterView();
+          expect(routerView.props('version')).toMatchObject({
+            isUpdateAvailable: true,
+            activeVersionKey: VERSION_PINNED,
+          });
+        });
+      });
+
+      describe('when in the project area without a project configuration', () => {
+        let itemWithoutProjectConfig;
+
+        beforeEach(async () => {
+          resolveVersionSpy.mockReturnValue({
+            ...mockPinnedVersion,
+            key: VERSION_EFFECTIVE,
+          });
+
+          itemWithoutProjectConfig = {
+            ...mockItem,
+            isEnabledInManagedByProject: false,
+            hasDirectProjectConfigurationsInGroup: false,
+            configurationForProject: null,
+            configurationForGroup: null,
+          };
+
+          createComponent({
+            provide: { projectId: '1', rootGroupId: '1' },
+            queryHandler: jest.fn().mockResolvedValue({
+              data: { aiCatalogItem: itemWithoutProjectConfig },
+            }),
+          });
+          await waitForPromises();
         });
 
-        createComponent({
-          provide: { projectId: '1' },
-          queryHandler: mockItemWithNoConfigHandler,
-        });
-        await waitForPromises();
+        it('should show the effective version', () => {
+          expect(resolveVersionSpy).toHaveBeenCalledWith(itemWithoutProjectConfig, {
+            isGlobalNamespace: false,
+            isGroupNamespace: false,
+          });
 
-        expect(resolveVersionSpy).toHaveBeenCalledWith(aiCatalogItemWithNoConfig, {
-          isGlobalNamespace: false,
-          isGroupNamespace: false,
+          expect(findRouterView().props('version')).toMatchObject({
+            isUpdateAvailable: false,
+            activeVersionKey: VERSION_EFFECTIVE,
+          });
+        });
+      });
+
+      describe('when in the project area with only a group configuration', () => {
+        let aiCatalogItemWithGroupConfigOnly;
+
+        beforeEach(async () => {
+          resolveVersionSpy.mockReturnValue({
+            ...mockVersion,
+            key: VERSION_LATEST,
+          });
+
+          aiCatalogItemWithGroupConfigOnly = {
+            ...mockItem,
+            isEnabledInManagedByProject: false,
+            hasDirectProjectConfigurationsInGroup: false,
+            configurationForProject: null,
+            configurationForGroup: configForGroup,
+          };
+
+          createComponent({
+            provide: { projectId: '1', rootGroupId: '1' },
+            queryHandler: jest.fn().mockResolvedValue({
+              data: { aiCatalogItem: aiCatalogItemWithGroupConfigOnly },
+            }),
+          });
+          await waitForPromises();
         });
 
-        const routerView = findRouterView();
-        expect(routerView.props('version')).toMatchObject({
-          isUpdateAvailable: false,
-          activeVersionKey: VERSION_LATEST,
+        it('should show the latest version', () => {
+          expect(resolveVersionSpy).toHaveBeenCalledWith(aiCatalogItemWithGroupConfigOnly, {
+            isGlobalNamespace: false,
+            isGroupNamespace: false,
+          });
+
+          const routerView = findRouterView();
+          expect(routerView.props('version')).toMatchObject({
+            isUpdateAvailable: false,
+            activeVersionKey: VERSION_LATEST,
+          });
+        });
+      });
+
+      describe('when in the project area without a group nor project configuration', () => {
+        let aiCatalogItemWithNoConfig;
+
+        beforeEach(async () => {
+          resolveVersionSpy.mockReturnValue({
+            ...mockVersion,
+            key: VERSION_LATEST,
+          });
+
+          aiCatalogItemWithNoConfig = {
+            ...mockItem,
+            isEnabledInManagedByProject: false,
+            hasDirectProjectConfigurationsInGroup: false,
+            configurationForProject: null,
+          };
+
+          createComponent({
+            provide: { projectId: '1' },
+            queryHandler: jest.fn().mockResolvedValue({
+              data: { aiCatalogItem: aiCatalogItemWithNoConfig },
+            }),
+          });
+          await waitForPromises();
+        });
+
+        it('should show latest version', () => {
+          expect(resolveVersionSpy).toHaveBeenCalledWith(aiCatalogItemWithNoConfig, {
+            isGlobalNamespace: false,
+            isGroupNamespace: false,
+          });
+
+          const routerView = findRouterView();
+          expect(routerView.props('version')).toMatchObject({
+            isUpdateAvailable: false,
+            activeVersionKey: VERSION_LATEST,
+          });
         });
       });
     });
@@ -427,6 +522,7 @@ describe.each(TEST_CASES)(
             aiCatalogItem: {
               ...mockItem,
               isEnabledInManagedByProject: false,
+              hasDirectProjectConfigurationsInGroup: false,
               itemType: invalidItemType,
             },
           },
@@ -449,6 +545,7 @@ describe.each(TEST_CASES)(
             ...mockItem,
             name,
             isEnabledInManagedByProject: false,
+            hasDirectProjectConfigurationsInGroup: false,
             configurationForProject: configForProject,
             configurationForGroup: configForGroup,
           },
@@ -492,25 +589,65 @@ describe.each(TEST_CASES)(
         expect(document.title).toBe(`${updatedName} · ${pageTitle}`);
       });
 
-      it('prepends the section title when document.title does not include it', async () => {
+      describe('when document.title does not include the section title', () => {
         const baseDocTitle = 'GitLab';
-        document.title = baseDocTitle;
 
-        const sectionTitle = pageTitle.split(' · ')[0];
+        beforeEach(async () => {
+          document.title = baseDocTitle;
 
-        const mockItemWithNameHandler = jest.fn().mockResolvedValue(makeItemResponse(itemName));
-
-        createComponent({
-          queryHandler: mockItemWithNameHandler,
-          provide: { projectId: '1', rootGroupId: '1' },
+          createComponent({
+            queryHandler: jest.fn().mockResolvedValue(makeItemResponse(itemName)),
+            provide: { projectId: '1', rootGroupId: '1' },
+          });
+          await waitForPromises();
         });
-        await waitForPromises();
 
-        expect(document.title).toBe(`${itemName} · ${sectionTitle} · ${baseDocTitle}`);
+        it('prepends the section title', () => {
+          const sectionTitle = pageTitle.split(' · ')[0];
+
+          expect(document.title).toBe(`${itemName} · ${sectionTitle} · ${baseDocTitle}`);
+        });
       });
     });
   },
 );
+
+describe('AiCatalogItem (flow) variables', () => {
+  let mockQueryHandler;
+
+  const createComponent = ({ provide = {} } = {}) => {
+    shallowMount(AiCatalogItem, {
+      apolloProvider: createMockApollo([[aiCatalogFlowQuery, mockQueryHandler]]),
+      provide: { isGlobalNamespace: false, isGroupNamespace: false, ...provide },
+      propsData: { itemType: AI_CATALOG_TYPE_FLOW },
+      mocks: { $route: { params: { id: 1 } } },
+      stubs: { RouterView: RouterViewStub },
+    });
+  };
+
+  beforeEach(() => {
+    mockQueryHandler = jest.fn().mockResolvedValue(mockAiCatalogFlowResponse);
+  });
+
+  afterEach(() => {
+    breadcrumbState.clearName();
+  });
+
+  describe('on a project page with the flag on', () => {
+    beforeEach(async () => {
+      createComponent({
+        provide: { projectId: '1', rootGroupId: '1', glFeatures: { aiCatalogFlowVariables: true } },
+      });
+      await waitForPromises();
+    });
+
+    it('asks for flow variables', () => {
+      expect(mockQueryHandler).toHaveBeenCalledWith(
+        expect.objectContaining({ withVariables: true }),
+      );
+    });
+  });
+});
 
 describe('AiCatalogItem (foundational agent)', () => {
   let wrapper;
@@ -525,7 +662,9 @@ describe('AiCatalogItem (foundational agent)', () => {
     version: '1.0',
     avatarUrl: null,
     systemPrompt: 'You are a helpful assistant',
-    tools: [{ id: 'tool-1', title: 'Search', description: 'Search tool' }],
+    visibility: 'PUBLIC',
+    tools: [{ id: 'tool-1', name: 'search', title: 'Search', description: 'Search tool' }],
+    flowConfig: { flowVersion: '^1.0.0' },
   };
 
   const mockFoundationalChatAgentResponse = {
@@ -538,18 +677,19 @@ describe('AiCatalogItem (foundational agent)', () => {
 
   const mockFoundationalHandler = jest.fn().mockResolvedValue(mockFoundationalChatAgentResponse);
 
+  let mockRoute;
+
   const createComponent = () => {
     mockApollo = createMockApollo([[aiFoundationalChatAgentQuery, mockFoundationalHandler]]);
+
+    mockRoute = { params: { reference: 'gitlab-duo-chat' } };
 
     wrapper = shallowMount(AiCatalogItem, {
       apolloProvider: mockApollo,
       provide: { isGlobalNamespace: false },
       propsData: { itemType: AI_CATALOG_TYPE_FOUNDATIONAL_AGENT },
       mocks: {
-        $route: {
-          params: { reference: 'gitlab-duo-chat' },
-          matched: [{ name: AI_CATALOG_FOUNDATIONAL_AGENTS_SHOW_ROUTE }],
-        },
+        $route: mockRoute,
       },
       stubs: {
         RouterView: RouterViewStub,
@@ -575,11 +715,54 @@ describe('AiCatalogItem (foundational agent)', () => {
     const item = routerView.props('aiCatalogItem');
     expect(item.itemType).toBe(AI_CATALOG_TYPE_FOUNDATIONAL_AGENT);
     expect(item.foundational).toBe(true);
+    expect(item.verificationLevel).toBe(VERIFICATION_LEVEL_GITLAB_MAINTAINED);
     expect(item.name).toBe(mockFoundationalChatAgent.name);
     expect(item.description).toBe(mockFoundationalChatAgent.description);
     expect(item.latestVersion.systemPrompt).toBe(mockFoundationalChatAgent.systemPrompt);
     expect(item.latestVersion.tools.nodes).toEqual(mockFoundationalChatAgent.tools);
     expect(item.latestVersion.mcpServers.nodes).toEqual([]);
-    expect(item.latestVersion.humanVersionName).toBe('1.0');
+    expect(item.latestVersion.versionName).toBe(mockFoundationalChatAgent.flowConfig.flowVersion);
+    expect(item.latestVersion.humanVersionName).toBe(
+      mockFoundationalChatAgent.flowConfig.flowVersion,
+    );
+    expect(item.foundationalAgentReference).toBe(mockFoundationalChatAgent.reference);
+  });
+
+  it('sets the breadcrumb name and item key for the agent', async () => {
+    createComponent();
+    await waitForPromises();
+
+    expect(breadcrumbState.name).toBe(mockFoundationalChatAgent.name);
+    expect(breadcrumbState.itemKey).toBe('gitlab-duo-chat');
+  });
+
+  describe('when destroyed', () => {
+    beforeEach(async () => {
+      createComponent();
+      await waitForPromises();
+
+      wrapper.destroy();
+    });
+
+    it('clears the breadcrumb name', () => {
+      expect(breadcrumbState.name).toBe('');
+      expect(breadcrumbState.itemKey).toBe(null);
+    });
+  });
+
+  it('updates the breadcrumb item key after a same-named agent loads for a new route', async () => {
+    createComponent();
+    await waitForPromises();
+
+    // A second foundational agent shares the display name but has a different
+    // reference (chat vs agentic_chat). Navigating there refetches the query;
+    // the result hook must rewrite breadcrumbState to the new reference even
+    // though the name is unchanged.
+    mockRoute.params.reference = 'gitlab-duo-agentic-chat';
+    await wrapper.vm.$apollo.queries.aiCatalogItem.refetch();
+    await waitForPromises();
+
+    expect(breadcrumbState.name).toBe(mockFoundationalChatAgent.name);
+    expect(breadcrumbState.itemKey).toBe('gitlab-duo-agentic-chat');
   });
 });

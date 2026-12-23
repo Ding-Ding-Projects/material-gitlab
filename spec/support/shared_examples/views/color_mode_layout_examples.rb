@@ -8,7 +8,7 @@ RSpec.shared_examples "a layout which reflects the application color mode settin
       it 'renders with the default color' do
         render
 
-        expect(rendered).to have_selector("html.#{default_color_class}")
+        expect(rendered).to have_css("html.#{default_color_class}")
       end
     end
 
@@ -23,7 +23,7 @@ RSpec.shared_examples "a layout which reflects the application color mode settin
         it "renders with the #{params[:chosen_color_mode].name} color mode" do
           render
 
-          expect(rendered).to have_selector("html.#{chosen_color_mode.css_class}")
+          expect(rendered).to have_css("html.#{chosen_color_mode.css_class}")
         end
       end
     end

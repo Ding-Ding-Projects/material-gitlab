@@ -9,12 +9,16 @@ module Gitlab
         DEFAULT_TOP_K = 40
         DEFAULT_TOP_P = 0.95
 
-        delegate :host, :url, :payload, :as_json, to: :model_config
+        delegate :host, :payload, :as_json, to: :model_config
 
         def initialize(model_config:, user:, unit_primitive:)
           @model_config = model_config
           @user = user
           @unit_primitive = unit_primitive
+        end
+
+        def url
+          model_config.url(unit_primitive: unit_primitive)
         end
 
         def self.default_payload_parameters
@@ -31,14 +35,16 @@ module Gitlab
         end
 
         def headers
+          governing_namespace = ::Ai::UserAuthorizer.for(user).governing_namespace
+
           {
             "Accept" => "application/json",
             "Host" => model_config.host,
             'X-Gitlab-Unit-Primitive' => unit_primitive
           }.merge(Gitlab::AiGateway.headers(user: user, unit_primitive_name: unit_primitive,
             ai_feature_name: :vertex_ai_proxy,
-            organization_id: user.governing_namespace&.organization_id,
-            governing_namespace_id: user.governing_namespace&.id))
+            organization_id: governing_namespace&.organization_id,
+            governing_namespace_id: governing_namespace&.id))
         end
 
         private

@@ -9,7 +9,7 @@ module Resolvers
 
       delegate :project, to: :agent
 
-      def resolve(**args)
+      def resolve(**_args)
         return ::Clusters::Agents::ActivityEvent.none unless can_view_activity_events?
 
         agent.activity_events
@@ -18,7 +18,7 @@ module Resolvers
       private
 
       def can_view_activity_events?
-        current_user.can?(:admin_cluster, project)
+        Ability.allowed?(current_user, :admin_cluster, project)
       end
     end
   end

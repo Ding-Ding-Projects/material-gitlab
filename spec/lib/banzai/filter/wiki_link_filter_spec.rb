@@ -36,7 +36,19 @@ RSpec.describe Banzai::Filter::WikiLinkFilter, feature_category: :wiki do
     it "does not store original url in the data-canonical-src attribute" do
       filtered_link = filter("<a href='/uploads/a.test'>Link</a>", wiki: wiki).children[0]
 
-      expect(filtered_link.value?('data-canonical-src')).to eq(false)
+      expect(filtered_link.key?('data-canonical-src')).to be(false)
+    end
+  end
+
+  describe 'when a node already carries a canonical src' do
+    it 'keeps the value an earlier filter recorded' do
+      original_path = "#{repository_upload_folder}/a.jpg"
+      filtered_link = filter(
+        "<a href='#{original_path}' data-canonical-src='typed/by/the/author.jpg'>Link</a>",
+        wiki: wiki
+      ).children[0]
+
+      expect(filtered_link.attribute('data-canonical-src').value).to eq('typed/by/the/author.jpg')
     end
   end
 
@@ -69,7 +81,7 @@ RSpec.describe Banzai::Filter::WikiLinkFilter, feature_category: :wiki do
     context 'with "img" html tag' do
       let(:path) { "#{wiki.wiki_base_path}/#{repository_upload_folder}/a.jpg" }
 
-      context 'inside an "a" html tag' do
+      context 'when inside an "a" html tag' do
         it 'rewrites links' do
           filtered_elements = filter("<a href='#{repository_upload_folder}/a.jpg'><img src='#{repository_upload_folder}/a.jpg'>example</img></a>", wiki: wiki)
 
@@ -78,7 +90,7 @@ RSpec.describe Banzai::Filter::WikiLinkFilter, feature_category: :wiki do
         end
       end
 
-      context 'outside an "a" html tag' do
+      context 'when outside an "a" html tag' do
         it 'rewrites links' do
           filtered_link = filter("<img src='#{repository_upload_folder}/a.jpg'>example</img>", wiki: wiki).children[0]
 

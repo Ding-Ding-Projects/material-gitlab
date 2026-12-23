@@ -20,11 +20,11 @@ RSpec.describe Mutations::Dast::Profiles::Delete, feature_category: :dynamic_app
   specify { expect(described_class).to require_graphql_authorizations(:create_on_demand_dast_scan) }
 
   describe '#resolve' do
-    subject { mutation.resolve(id: dast_profile_gid) }
+    subject(:resolve_mutation) { mutation.resolve(id: dast_profile_gid) }
 
     context 'when the user cannot read the project' do
       it 'raises an exception' do
-        expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+        expect { resolve_mutation }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
       end
     end
 
@@ -34,14 +34,14 @@ RSpec.describe Mutations::Dast::Profiles::Delete, feature_category: :dynamic_app
       end
 
       it 'deletes the profile' do
-        expect { subject }.to change { Dast::Profile.count }.by(-1)
+        expect { resolve_mutation }.to change { Dast::Profile.count }.by(-1)
       end
 
       context 'when the dast_profile does not exist' do
         let(:dast_profile_gid) { global_id_of(id: 'does_not_exist', model_name: 'Dast::Profile') }
 
         it 'raises an exception' do
-          expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+          expect { resolve_mutation }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
         end
       end
 
@@ -49,7 +49,7 @@ RSpec.describe Mutations::Dast::Profiles::Delete, feature_category: :dynamic_app
         let_it_be(:dast_profile) { create(:dast_profile, branch_name: project.default_branch) }
 
         it 'raises an exception' do
-          expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+          expect { resolve_mutation }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
         end
       end
 
@@ -61,7 +61,7 @@ RSpec.describe Mutations::Dast::Profiles::Delete, feature_category: :dynamic_app
             )
           end
 
-          expect(subject[:errors]).to include('Profile failed to delete')
+          expect(resolve_mutation[:errors]).to include('Profile failed to delete')
         end
       end
     end

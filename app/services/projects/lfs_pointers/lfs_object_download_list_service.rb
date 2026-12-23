@@ -11,6 +11,7 @@ module Projects
       HEAD_REV = 'HEAD'
       LFS_ENDPOINT_PATTERN = /^\t?url\s*=\s*(.+)$/
       LFS_BATCH_API_ENDPOINT = '/info/lfs/objects/batch'
+      OIDS_BATCH_SIZE = 1000
 
       LfsObjectDownloadListError = Class.new(StandardError)
       LfsObjectDownloadListUnauthorizedError = Class.new(LfsObjectDownloadListError)
@@ -21,7 +22,7 @@ module Projects
         # Downloading the required information and gathering it inside an
         #   LfsDownloadObject for each oid
         LfsDownloadLinkListService
-          .new(project, remote_uri: current_endpoint_uri)
+          .new(project, remote_uri: current_endpoint_uri, **authorization_options)
           .each_link(missing_lfs_files, &block)
       rescue LfsDownloadLinkListService::DownloadLinksRequestUnauthorizedError => e
         raise LfsObjectDownloadListUnauthorizedError,
@@ -34,6 +35,7 @@ module Projects
 
       def context_valid?
         return false unless project&.lfs_enabled?
+        return true if authorization_header.present?
         return true unless external_lfs_endpoint?
 
         # If the endpoint host is different from the import_url it means
@@ -45,6 +47,16 @@ module Projects
 
       def external_lfs_endpoint?
         lfsconfig_endpoint_uri && lfsconfig_endpoint_uri.host != import_uri.host
+      end
+
+      def authorization_header
+        params[:http_authorization_header]
+      end
+
+      def authorization_options
+        return {} if authorization_header.blank?
+
+        { authorization_header: authorization_header, authorization_origin: import_uri }
       end
 
       def disable_lfs!
@@ -72,8 +84,19 @@ module Projects
         end
       end
 
+      def existing_lfs_oids
+        return existing_lfs_objects_hash.keys unless updated_revisions_listed?
+        return existing_lfs_objects_hash.keys if lfs_pointers_in_repository.size > OIDS_BATCH_SIZE
+
+        project.valid_lfs_oids(lfs_pointers_in_repository.keys)
+      end
+
+      def updated_revisions_listed?
+        params[:updated_revisions].present? && params[:updated_revisions] != ['--all']
+      end
+
       def missing_lfs_files
-        lfs_pointers_in_repository.except(*existing_lfs_objects_hash.keys)
+        lfs_pointers_in_repository.except(*existing_lfs_oids)
       end
 
       def lfsconfig_endpoint_uri
@@ -95,7 +118,7 @@ module Projects
       end
 
       def import_uri
-        @import_uri ||= URI.parse(project.unsafe_import_url)
+        @import_uri ||= URI.parse(params[:import_url].presence || project.unsafe_import_url)
       rescue URI::InvalidURIError
         raise LfsObjectDownloadListError, 'Invalid project import URL'
       end

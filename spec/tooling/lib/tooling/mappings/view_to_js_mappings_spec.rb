@@ -31,7 +31,7 @@ RSpec.describe Tooling::Mappings::ViewToJsMappings, feature_category: :tooling d
   describe '#execute' do
     let(:changed_files) { %W[#{view_base_folder}/index.html] }
 
-    subject { instance.execute }
+    subject(:execute) { instance.execute }
 
     context 'when no view files have been changed' do
       before do
@@ -39,7 +39,7 @@ RSpec.describe Tooling::Mappings::ViewToJsMappings, feature_category: :tooling d
       end
 
       it 'returns empty array' do
-        expect(subject).to be_empty
+        expect(execute).to be_empty
       end
     end
 
@@ -57,7 +57,7 @@ RSpec.describe Tooling::Mappings::ViewToJsMappings, feature_category: :tooling d
         end
 
         it 'returns empty array' do
-          expect(subject).to be_empty
+          expect(execute).to be_empty
         end
       end
 
@@ -74,7 +74,7 @@ RSpec.describe Tooling::Mappings::ViewToJsMappings, feature_category: :tooling d
 
         context 'when no matching JS files are found' do
           it 'returns empty array' do
-            expect(subject).to be_empty
+            expect(execute).to be_empty
           end
         end
 
@@ -94,7 +94,7 @@ RSpec.describe Tooling::Mappings::ViewToJsMappings, feature_category: :tooling d
           end
 
           it 'adds the matching JS files to the output' do
-            expect(subject).to match_array(["#{js_base_folder}/index.js"])
+            expect(execute).to match_array(["#{js_base_folder}/index.js"])
           end
         end
       end
@@ -138,13 +138,13 @@ RSpec.describe Tooling::Mappings::ViewToJsMappings, feature_category: :tooling d
       end
 
       it 'scans those partials for the HTML attribute value' do
-        expect(subject).to match_array(["#{js_base_folder}/index.js"])
+        expect(execute).to match_array(["#{js_base_folder}/index.js"])
       end
     end
   end
 
   describe '#filter_files' do
-    subject { instance.filter_files }
+    subject(:filter_files) { instance.filter_files }
 
     before do
       File.write("#{js_base_folder}/index.js", "index.js")
@@ -155,7 +155,7 @@ RSpec.describe Tooling::Mappings::ViewToJsMappings, feature_category: :tooling d
       let(:changed_files) { [] }
 
       it 'returns an empty array' do
-        expect(subject).to be_empty
+        expect(filter_files).to be_empty
       end
     end
 
@@ -163,7 +163,7 @@ RSpec.describe Tooling::Mappings::ViewToJsMappings, feature_category: :tooling d
       let(:changed_files) { ["#{js_base_folder}/index.js"] }
 
       it 'returns an empty array' do
-        expect(subject).to be_empty
+        expect(filter_files).to be_empty
       end
     end
 
@@ -171,7 +171,7 @@ RSpec.describe Tooling::Mappings::ViewToJsMappings, feature_category: :tooling d
       let(:changed_files) { ["#{js_base_folder}/index.js", "#{view_base_folder}/index.html"] }
 
       it 'returns the path to the view files' do
-        expect(subject).to match_array(["#{view_base_folder}/index.html"])
+        expect(filter_files).to match_array(["#{view_base_folder}/index.html"])
       end
     end
 
@@ -179,13 +179,13 @@ RSpec.describe Tooling::Mappings::ViewToJsMappings, feature_category: :tooling d
       let(:changed_files) { ["#{js_base_folder}/index.js", "#{view_base_folder}/deleted.html"] }
 
       it 'returns an empty array' do
-        expect(subject).to be_empty
+        expect(filter_files).to be_empty
       end
     end
   end
 
   describe '#find_partials' do
-    subject { instance.find_partials(file_path) }
+    subject(:find_partials) { instance.find_partials(file_path) }
 
     let(:file_path) { "#{view_base_folder}/my_html_file.html" }
 
@@ -210,7 +210,7 @@ RSpec.describe Tooling::Mappings::ViewToJsMappings, feature_category: :tooling d
         end
 
         it "returns the partial file path" do
-          expect(subject).to match_array(["#{view_base_folder}/_my-partial.html.haml"])
+          expect(find_partials).to match_array(["#{view_base_folder}/_my-partial.html.haml"])
         end
       end
 
@@ -245,7 +245,7 @@ RSpec.describe Tooling::Mappings::ViewToJsMappings, feature_category: :tooling d
         end
 
         it "returns the partials file path" do
-          expect(subject).to match_array([
+          expect(find_partials).to match_array([
             "#{view_base_folder}/subfolder/_my-partial1.html.haml",
             "#{view_base_folder}/subfolder/_my-partial2.html.haml",
             "#{view_base_folder}/subfolder/_my-partial3.html.haml",
@@ -271,15 +271,16 @@ RSpec.describe Tooling::Mappings::ViewToJsMappings, feature_category: :tooling d
         end
 
         it 'returns an empty array' do
-          expect(subject).to be_empty
+          expect(find_partials).to be_empty
         end
       end
     end
   end
 
   describe '#find_pattern_in_file' do
-    let(:subject) { instance.find_pattern_in_file(file.path, /pattern/) }
-    let(:file)    { Tempfile.new('find_pattern_in_file') }
+    subject(:find_pattern) { instance.find_pattern_in_file(file.path, /pattern/) }
+
+    let(:file) { Tempfile.new('find_pattern_in_file') }
 
     before do
       file.write(file_content)
@@ -300,7 +301,7 @@ RSpec.describe Tooling::Mappings::ViewToJsMappings, feature_category: :tooling d
       end
 
       it 'returns the pattern once' do
-        expect(subject).to match_array(%w[pattern])
+        expect(find_pattern).to match_array(%w[pattern])
       end
     end
 
@@ -313,7 +314,7 @@ RSpec.describe Tooling::Mappings::ViewToJsMappings, feature_category: :tooling d
       end
 
       it 'returns an empty array' do
-        expect(subject).to be_empty
+        expect(find_pattern).to be_empty
       end
     end
   end

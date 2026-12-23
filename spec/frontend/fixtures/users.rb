@@ -4,29 +4,12 @@ require 'spec_helper'
 
 RSpec.describe 'Users (JavaScript fixtures)', feature_category: :user_profile do
   include JavaScriptFixturesHelpers
-  include ApiHelpers
   include DesignManagementTestHelpers
 
-  let_it_be(:followers, freeze: false) { create_list(:user, 5) }
-  let_it_be(:followees, freeze: false) { create_list(:user, 5) }
-  let_it_be(:user, freeze: false) { create(:user, followers: followers, followees: followees) }
-
-  describe API::Users, '(JavaScript fixtures)', type: :request do
-    it 'api/users/followers/get.json' do
-      get api("/users/#{user.id}/followers", user)
-
-      expect(response).to be_successful
-    end
-
-    it 'api/users/following/get.json' do
-      get api("/users/#{user.id}/following", user)
-
-      expect(response).to be_successful
-    end
-  end
+  let_it_be(:user, freeze: false) { create(:user) }
 
   describe UsersController, '(JavaScript fixtures)', type: :controller do
-    let_it_be(:group, freeze: false) { create(:group) }
+    let_it_be(:group, freeze: false) { create(:group, owners: user) }
     let_it_be(:project, freeze: false) { create(:project_empty_repo, group: group) }
 
     if Gitlab.ee?
@@ -38,8 +21,6 @@ RSpec.describe 'Users (JavaScript fixtures)', feature_category: :user_profile do
     before do
       enable_design_management
       stub_licensed_features(epics: true, requirements: true)
-      group.add_owner(user)
-      project.add_maintainer(user)
       sign_in(user)
     end
 

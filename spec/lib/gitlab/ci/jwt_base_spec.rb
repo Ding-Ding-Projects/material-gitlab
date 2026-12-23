@@ -25,7 +25,7 @@ RSpec.describe Gitlab::Ci::JwtBase, :freeze_time, feature_category: :secrets_man
   end
 
   shared_examples 'raises NoSigningKeyError' do
-    it do
+    it 'raises NoSigningKeyError' do
       expect { subject }.to raise_error(described_class::NoSigningKeyError)
     end
   end

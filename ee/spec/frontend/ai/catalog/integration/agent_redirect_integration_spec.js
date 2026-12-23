@@ -1,5 +1,4 @@
 import waitForPromises from 'helpers/wait_for_promises';
-import { SkipReason, itSkipVue3 } from 'helpers/vue3_conditional';
 import { AI_CATALOG_TYPE_AGENT } from 'ee/ai/catalog/constants';
 import AiCatalogItemNew from 'ee/ai/catalog/pages/ai_catalog_item_new.vue';
 import AiCatalogItemEdit from 'ee/ai/catalog/pages/ai_catalog_item_edit.vue';
@@ -17,7 +16,7 @@ describe('Agent — protected page redirects integration', () => {
   ];
 
   it('user without item admin permission is redirected away from create page', async () => {
-    const { router } = createIntegrationWrapper(AiCatalogItemNew, {
+    const { router } = await createIntegrationWrapper(AiCatalogItemNew, {
       provide: {
         ...PROJECT_PROVIDE,
         glAbilities: { adminAiCatalogItem: false },
@@ -33,52 +32,36 @@ describe('Agent — protected page redirects integration', () => {
     expect(router.currentRoute.name).toBe('ai-catalog-agents');
   });
 
-  itSkipVue3(
-    new SkipReason({
-      name: 'user without item admin permission is redirected away from edit page',
-      reason: '$route.params.id unavailable in created() with Vue Router 4',
-      issue: 'https://gitlab.com/gitlab-org/gitlab/-/issues/593908',
-    }),
-    async () => {
-      const agent = createAgentWithPermissions({ adminAiCatalogItem: false });
-      const { router } = createIntegrationWrapper(AiCatalogItemEdit, {
-        provide: PROJECT_PROVIDE,
-        props: {
-          aiCatalogItem: agent,
-          version: mockVersionProp,
-        },
-        apolloHandlers: [...formQueryHandlers],
-        route: ROUTE_PRESETS.agentEdit,
-      });
-      await waitForPromises();
+  it('user without item admin permission is redirected away from edit page', async () => {
+    const agent = createAgentWithPermissions({ adminAiCatalogItem: false });
+    const { router } = await createIntegrationWrapper(AiCatalogItemEdit, {
+      provide: PROJECT_PROVIDE,
+      props: {
+        aiCatalogItem: agent,
+        version: mockVersionProp,
+      },
+      apolloHandlers: [...formQueryHandlers],
+      route: ROUTE_PRESETS.agentEdit,
+    });
+    await waitForPromises();
 
-      // eslint-disable-next-line jest/no-standalone-expect
-      expect(router.currentRoute.name).toBe('ai-catalog-agents-show');
-    },
-  );
+    expect(router.currentRoute.name).toBe('ai-catalog-agents-show');
+  });
 
-  itSkipVue3(
-    new SkipReason({
-      name: 'user without item admin permission is redirected away from duplicate page',
-      reason: '$route.params.id unavailable in created() with Vue Router 4',
-      issue: 'https://gitlab.com/gitlab-org/gitlab/-/issues/593908',
-    }),
-    async () => {
-      const agent = createAgentWithPermissions({ adminAiCatalogItem: false });
-      const { router } = createIntegrationWrapper(AiCatalogItemDuplicate, {
-        provide: {
-          ...PROJECT_PROVIDE,
-          glAbilities: { adminAiCatalogItem: false },
-          glFeatures: {},
-        },
-        props: { aiCatalogItem: agent },
-        apolloHandlers: [...formQueryHandlers],
-        route: ROUTE_PRESETS.agentDuplicate,
-      });
-      await waitForPromises();
+  it('user without item admin permission is redirected away from duplicate page', async () => {
+    const agent = createAgentWithPermissions({ adminAiCatalogItem: false });
+    const { router } = await createIntegrationWrapper(AiCatalogItemDuplicate, {
+      provide: {
+        ...PROJECT_PROVIDE,
+        glAbilities: { adminAiCatalogItem: false },
+        glFeatures: {},
+      },
+      props: { aiCatalogItem: agent },
+      apolloHandlers: [...formQueryHandlers],
+      route: ROUTE_PRESETS.agentDuplicate,
+    });
+    await waitForPromises();
 
-      // eslint-disable-next-line jest/no-standalone-expect
-      expect(router.currentRoute.name).toBe('ai-catalog-agents-show');
-    },
-  );
+    expect(router.currentRoute.name).toBe('ai-catalog-agents-show');
+  });
 });

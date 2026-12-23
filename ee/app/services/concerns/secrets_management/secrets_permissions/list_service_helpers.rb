@@ -6,7 +6,7 @@ module SecretsManagement
       extend ActiveSupport::Concern
 
       def execute
-        return secrets_manager_inactive_response unless resource.secrets_manager&.active?
+        return secrets_manager_inactive_response unless resource.secrets_manager&.usable_after_refresh?
 
         secrets_permissions = list_secrets_permissions(resource)
 
@@ -116,8 +116,6 @@ module SecretsManagement
             ['User', path_parts[2].sub('user_', '').to_i]
           elsif path_parts[2].start_with?('member_role_')
             ['MemberRole', path_parts[2].sub('member_role_', '').to_i]
-          elsif path_parts[2].start_with?('group_')
-            ['Group', path_parts[2].sub('group_', '').to_i]
           end
         when 'roles'
           role_id = path_parts[2]

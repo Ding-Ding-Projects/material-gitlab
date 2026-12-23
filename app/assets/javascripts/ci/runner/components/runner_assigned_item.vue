@@ -67,9 +67,11 @@ export default {
       <gl-avatar v-bind="avatarProps" />
     </gl-avatar-link>
     <gl-avatar v-else v-bind="avatarProps" />
-    <div>
+    <div class="gl-min-w-0">
       <div class="gl-flex gl-items-center gl-gap-2">
-        <gl-link :href="href" class="gl-font-bold !gl-text-default">{{ fullName }}</gl-link>
+        <gl-link :href="href" class="gl-font-bold !gl-text-default gl-break-anywhere">{{
+          fullName
+        }}</gl-link>
         <gl-badge v-if="isOwner" variant="info">{{ s__('Runners|Owner') }}</gl-badge>
       </div>
       <p v-if="description" class="gl-mb-0 gl-text-sm gl-text-subtle">{{ description }}</p>

@@ -2,6 +2,9 @@
 
 module Users
   class MergeRequestInteraction
+    # The granular token boundary extractor reads the project from the object.
+    delegate :project, to: :merge_request
+
     def initialize(user:, merge_request:, current_user: nil)
       @user = user
       @merge_request = merge_request
@@ -18,7 +21,7 @@ module Users
     end
 
     def can_update?
-      user.can?(:update_merge_request, merge_request)
+      Ability.allowed?(user, :update_merge_request, merge_request)
     end
 
     def review_state
@@ -30,7 +33,11 @@ module Users
     end
 
     def approved?
-      merge_request.approvals.any? { |app| app.user_id == user.id }
+      approval.present?
+    end
+
+    def approved_at
+      approval&.created_at
     end
 
     def updated_at
@@ -38,6 +45,10 @@ module Users
     end
 
     private
+
+    def approval
+      @approval ||= merge_request.approvals.find { |app| app.user_id == user.id }
+    end
 
     def reviewer
       @reviewer ||= merge_request.merge_request_reviewers.find { |r| r.user_id == user.id }

@@ -10,7 +10,7 @@ module Namespaces
     # in a higher-precedence state will not be overwritten by a lower-precedence
     # propagation. The precedence order is maintenance > deletion_scheduled >
     # archived > ancestor_inherited. Forward propagation overwrites states below
-    # the target's precedence; a reversal (transitioning back to the default
+    # the target's precedence; a reversal (transitioning to a lower-precedence
     # state, or exiting maintenance) overwrites states up to and including the
     # source's precedence.
     module StatePrecedence
@@ -38,11 +38,11 @@ module Namespaces
       #   every state with strictly lower precedence than the target. This always
       #   includes :ancestor_inherited (precedence 0, the default state).
       #
-      # - Reversal (transitioning back to :ancestor_inherited, or exiting
-      #   maintenance): overwrite every non-default state up to and including the
+      # - Reversal (transitioning back to :ancestor_inherited, cancelling :deletion_scheduled,
+      #   or exiting maintenance): overwrite every non-default state up to and including the
       #   source's precedence. For example:
       #     - unarchive (archived -> ancestor_inherited): [:archived]
-      #     - restore (deletion_scheduled -> ancestor_inherited):
+      #     - restore (deletion_scheduled -> ancestor_inherited or archived):
       #       [:archived, :deletion_scheduled]
       #     - exit maintenance (maintenance -> *):
       #       [:archived, :deletion_scheduled, :maintenance]
@@ -80,10 +80,22 @@ module Namespaces
         end
       end
 
-      # A reversal is either an explicit transition back to the default state, or
-      # exiting maintenance (the highest-precedence state) to any state.
+      # Returns the highest-precedence (most restrictive) of the given states.
+      # States without a precedence (nil or non-propagated) are ignored.
+      #
+      # @param states [Array<Symbol, String, nil>] the states to compare
+      # @return [Symbol, nil] the highest-precedence state, or nil when none has a precedence
+      def self.highest(*states)
+        states.compact.map(&:to_sym)
+          .select { |state| STATE_PRECEDENCE.key?(state) }
+          .max_by { |state| STATE_PRECEDENCE[state] }
+      end
+
       def self.reversal?(source_state, target_state)
-        target_state == :ancestor_inherited || source_state == :maintenance
+        return true if source_state == :maintenance
+        return true if source_state == :deletion_scheduled && target_state == :archived
+
+        target_state == :ancestor_inherited
       end
 
       def self.log_non_propagatable_state(source_state, target_state, target_precedence, source_precedence)
@@ -100,7 +112,7 @@ module Namespaces
         )
       end
 
-      private_class_method :log_non_propagatable_state, :reversal?
+      private_class_method :log_non_propagatable_state
     end
   end
 end

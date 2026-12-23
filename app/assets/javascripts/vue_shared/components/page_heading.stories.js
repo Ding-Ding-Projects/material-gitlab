@@ -2,7 +2,7 @@ import PageHeading from './page_heading.vue';
 
 export default {
   component: PageHeading,
-  title: 'vue_shared/page_heading',
+  title: 'vue_shared/components/page_heading',
 };
 
 const Template = (args, { argTypes }) => ({

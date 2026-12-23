@@ -6,7 +6,9 @@ product_categories:
 - code_review_workflow
 performance_indicator_type: []
 value_type: number
-status: active
+status: removed
+removed_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/269613
+milestone_removed: '19.6'
 milestone: '19.0'
 introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/231357
 time_frame:

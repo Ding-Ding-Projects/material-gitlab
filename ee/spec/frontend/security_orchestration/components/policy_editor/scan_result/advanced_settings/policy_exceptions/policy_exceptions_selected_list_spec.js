@@ -81,16 +81,24 @@ describe('PolicyExceptionsSelectedList', () => {
   });
 
   describe('interactions', () => {
-    it('emits edit-item event when item is selected for editing', async () => {
-      await findSelectedItems().at(0).vm.$emit('select-item', 'roles');
+    describe('when item is selected for editing', () => {
+      beforeEach(async () => {
+        await findSelectedItems().at(0).vm.$emit('select-item', 'roles');
+      });
 
-      expect(wrapper.emitted('edit-item')).toEqual([['roles']]);
+      it('emits edit-item event', () => {
+        expect(wrapper.emitted('edit-item')).toEqual([['roles']]);
+      });
     });
 
-    it('emits remove event when item is removed', async () => {
-      await findSelectedItems().at(1).vm.$emit('remove', 'branches');
+    describe('when item is removed', () => {
+      beforeEach(async () => {
+        await findSelectedItems().at(1).vm.$emit('remove', 'branches');
+      });
 
-      expect(wrapper.emitted('remove')).toEqual([['branches']]);
+      it('emits remove event', () => {
+        expect(wrapper.emitted('remove')).toEqual([['branches']]);
+      });
     });
 
     it('handles multiple interactions correctly', async () => {

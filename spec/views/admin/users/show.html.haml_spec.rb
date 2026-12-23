@@ -32,7 +32,7 @@ RSpec.describe 'admin/users/show.html.haml', feature_category: :system_access do
       end
 
       it 'does not show Disable link button' do
-        expect(two_factor_status).not_to have_link 'Disable'
+        expect(two_factor_status).to have_no_link 'Disable'
       end
     end
 
@@ -57,7 +57,7 @@ RSpec.describe 'admin/users/show.html.haml', feature_category: :system_access do
         let(:admin?) { false }
 
         it 'does not show Disable link button' do
-          expect(two_factor_status).not_to have_link 'Disable'
+          expect(two_factor_status).to have_no_link 'Disable'
         end
       end
     end

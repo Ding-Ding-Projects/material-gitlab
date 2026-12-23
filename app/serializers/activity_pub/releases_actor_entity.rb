@@ -17,7 +17,7 @@ module ActivityPub
     end
 
     expose :name do |project|
-      "#{_('Releases')} - #{project.name}"
+      format(_('Releases - %{project_name}'), project_name: project.name)
     end
 
     expose :description, as: :content

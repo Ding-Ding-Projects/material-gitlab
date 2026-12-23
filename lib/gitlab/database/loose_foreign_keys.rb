@@ -6,6 +6,7 @@ module Gitlab
       ALLOWED_WORKER_CLASSES = [
         'LooseForeignKeys::CleanupWorker',
         'LooseForeignKeys::CiPipelinesBuildsCleanupCronWorker',
+        'LooseForeignKeys::CiRunnersCleanupCronWorker',
         'LooseForeignKeys::MergeRequestDiffCommitCleanupWorker'
       ].freeze
 
@@ -13,7 +14,9 @@ module Gitlab
       # the generic bulk `DELETE` because that would orphan the underlying files.
       # They opt into a dedicated cleaner via the `cleaner_class` config key.
       ALLOWED_CLEANER_CLASSES = [
-        'Ci::JobArtifacts::LooseForeignKeyCleanerService'
+        'Ci::JobArtifacts::LooseForeignKeyCleanerService',
+        'Vulnerabilities::Exports::LooseForeignKeyCleanerService',
+        'Vulnerabilities::Exports::PartsLooseForeignKeyCleanerService'
       ].freeze
 
       def self.definitions_by_table
@@ -51,15 +54,25 @@ module Gitlab
             target_column: config['target_column'],
             target_value: config['target_value'],
             delete_limit: config['delete_limit'],
+            update_limit: config['update_limit'],
             conditions: conditions,
             worker_class: worker_class_name.constantize,
-            cleaner_class: cleaner_class_name&.constantize
+            cleaner_class: resolve_cleaner_class(cleaner_class_name)
           }
         )
       end
 
+      # FOSS pipelines remove `ee/`, so an EE-only cleaner cannot resolve there and the
+      # generic cleaner takes over. On EE an unresolvable name is a real error.
+      def self.resolve_cleaner_class(cleaner_class_name)
+        return unless cleaner_class_name
+        return cleaner_class_name.safe_constantize unless Gitlab.ee?
+
+        cleaner_class_name.constantize
+      end
+
       def self.loose_foreign_keys_yaml
-        @loose_foreign_keys_yaml ||= YAML.load_file(self.loose_foreign_keys_yaml_path)
+        @loose_foreign_keys_yaml ||= YAML.load_file(loose_foreign_keys_yaml_path)
       end
 
       def self.loose_foreign_keys_yaml_path
@@ -67,6 +80,7 @@ module Gitlab
       end
 
       private_class_method :build_definition
+      private_class_method :resolve_cleaner_class
       private_class_method :loose_foreign_keys_yaml
     end
   end

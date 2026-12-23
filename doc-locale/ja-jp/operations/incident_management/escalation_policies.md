@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Platform Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: 重要なアラートが適切に処理され、オンコールのレスポンダーにルーティングされるように、GitLabでエスカレーションポリシーを作成、編集、削除する方法について説明します。
 title: エスカレーションポリシー
 ---
@@ -17,7 +17,7 @@ title: エスカレーションポリシー
 
 ## エスカレーションポリシーを追加 {#add-an-escalation-policy}
 
-前提要件:
+前提条件:
 
 - メンテナーロール以上が必要です。
 - 少なくともメンテナーロールが必要です。[オンコールスケジュール](oncall_schedules.md)が必要です。

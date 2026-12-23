@@ -1,6 +1,6 @@
 <script>
 import { GlLink } from '@gitlab/ui';
-import { joinPaths } from '~/lib/utils/url_utility';
+import { projectIncidentManagementEscalationPoliciesPath } from 'ee/lib/utils/path_helpers/project';
 import { TYPE_ISSUE } from '~/issues/constants';
 import { IssuableAttributeType } from '../../constants';
 import SidebarDropdownWidget from '../sidebar_dropdown_widget.vue';
@@ -9,7 +9,6 @@ import EscalationPolicyCollapsedState from './escalation_policy_collapsed_state.
 
 export default {
   name: 'SidebarEscalationPolicy',
-  INDEX_PATH: '-/escalation_policies',
   components: {
     SidebarDropdownWidget,
     EscalationPolicyCollapsedState,
@@ -33,7 +32,7 @@ export default {
   },
   computed: {
     policiesPath() {
-      return joinPaths(gon.relative_url_root || '/', this.projectPath, this.$options.INDEX_PATH);
+      return projectIncidentManagementEscalationPoliciesPath(this.projectPath);
     },
   },
   created() {

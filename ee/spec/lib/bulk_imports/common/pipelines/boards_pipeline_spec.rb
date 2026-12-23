@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe BulkImports::Common::Pipelines::BoardsPipeline, feature_category: :importers do
   let_it_be(:user, freeze: false) { create(:user) }
   let_it_be(:group, freeze: false) { create(:group, owners: user) }
-  let_it_be(:bulk_import, freeze: false) { create(:bulk_import, user: user) }
+  let_it_be(:bulk_import, freeze: false) { create(:bulk_import, :with_configuration, user: user) }
   let_it_be(:filepath, freeze: false) { 'ee/spec/fixtures/bulk_imports/gz/boards.ndjson.gz' }
 
   let_it_be(:entity, freeze: false) do
@@ -29,7 +29,7 @@ RSpec.describe BulkImports::Common::Pipelines::BoardsPipeline, feature_category:
     FileUtils.copy_file(filepath, File.join(tmpdir, 'boards.ndjson.gz'))
   end
 
-  subject { described_class.new(context) }
+  subject(:pipeline) { described_class.new(context) }
 
   describe '#run' do
     it 'imports group boards into destination group and removes tmpdir' do
@@ -38,9 +38,9 @@ RSpec.describe BulkImports::Common::Pipelines::BoardsPipeline, feature_category:
         allow(service).to receive(:execute)
       end
 
-      allow(subject).to receive(:set_source_objects_counter)
+      allow(pipeline).to receive(:set_source_objects_counter)
 
-      expect { subject.run }.to change { Board.count }.by(2)
+      expect { pipeline.run }.to change { Board.count }.by(2)
 
       lists = group.boards.find_by(name: 'first board').lists
       board_one = group.boards.find_by(name: 'first board')

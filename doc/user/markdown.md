@@ -1,7 +1,7 @@
 ---
 stage: Plan
-group: Knowledge
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Planner Intelligence
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLab Flavored Markdown (GLFM)
 description: Formatting, inline HTML, GitLab-specific references, diagrams, and flowcharts.
 ---
@@ -49,7 +49,7 @@ To see exact examples of how GitLab renders any of these examples:
 1. Copy the relevant raw Markdown example (not the rendered version of the example).
 1. Paste the Markdown somewhere in GitLab that supports Markdown previews, for example
    issue or merge request comments or descriptions, or a new Markdown file.
-1. Select **Preview** to view the GitLab-rendered Markdown.
+1. Select {{< ui text="Preview" >}} to view the GitLab-rendered Markdown.
 
 ## Differences with standard Markdown
 
@@ -114,7 +114,7 @@ Ensure that there is only one `h1` element on a page, that heading levels are no
 ### Accessible tables
 
 To keep tables accessible and scannable, tables should not have any empty cells.
-If there is no otherwise meaningful value for a cell, consider entering **N/A** for "not applicable" or **None**.
+If there is no otherwise meaningful value for a cell, consider entering "N/A" or "None".
 
 ### Accessible images and videos
 
@@ -184,7 +184,7 @@ The anchors are generated from the content of the heading according to the follo
 1. All text is converted to lowercase.
 1. All characters except letters, numbers, hyphens, and underscores are removed.
 1. All spaces are converted to hyphens.
-1. If a heading with the same anchor has already been generated,
+1. If a heading or description list term with the same anchor has already been generated,
    a unique incrementing number is appended, starting at 1.
 
 Example:
@@ -309,6 +309,8 @@ When rendered, the example looks similar to:
 > Combined emphasis with **asterisks and _underscores_**.
 >
 > Strikethrough with double tildes. ~~Scratch this.~~
+
+A single tilde (`~Scratch this.~`) also creates strikethrough.
 
 ### Mid-word emphasis
 
@@ -446,7 +448,7 @@ Examples:
 <!--
 The "2." and "4." in the previous example are changed to "1." in the following example,
 to match the style standards on <https://docs.gitlab.com>.
-See <https://docs.gitlab.com/development/documentation/styleguide/#lists>.
+See <https://docs.gitlab.com/development/documentation/styleguide/markdown/#lists>.
 -->
 
 When rendered, the example looks similar to:
@@ -482,7 +484,7 @@ They can even:
 <!--
 The "*" and "+" in the previous example are changed to "-" in the following example,
 to match the style standards on <https://docs.gitlab.com>.
-See <https://docs.gitlab.com/development/documentation/styleguide/#lists>.
+See <https://docs.gitlab.com/development/documentation/styleguide/markdown/#lists>.
 -->
 
 When rendered, the example looks similar to:
@@ -570,7 +572,7 @@ When rendered, the example looks similar to:
 >
 >   5. First ordered list item
 
-<!-- markdownlint-disable MD029 -->
+<!-- markdownlint-enable MD029 -->
 
 If the blank line is missing, the second list item renders as part of the first one:
 
@@ -613,12 +615,19 @@ CommonMark ignores the blank line and renders this as one list with paragraph sp
 {{< history >}}
 
 - Description lists [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/26314) in GitLab 17.7.
+- Term anchors [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/606644) in GitLab 19.7.
 
 {{< /history >}}
 
 A description list is a list of terms with corresponding descriptions.
 Each term can have multiple descriptions.
 In HTML this is represented with `<dl>`, `<dt>`, and `<dd>` tags.
+
+GitLab adds an anchor to each term, so you can link to it.
+Term anchors follow the same rules as heading anchors and share their numbering.
+For example, if a term and a later heading are both `Setup`, the term anchor is `#setup`
+and the heading anchor is `#setup-1`.
+Unlike headings, terms don't show a link on hover.
 
 To create a description list, place the term on one line, with the description on the next line beginning with a colon.
 
@@ -655,7 +664,7 @@ You can add task lists anywhere Markdown is supported.
 - In all other places, you cannot select the boxes. You must edit the Markdown manually
   by adding or removing an `x` in the brackets.
 
-Besides complete and incomplete, tasks can also be **inapplicable**. Selecting an inapplicable checkbox
+Besides complete and incomplete, tasks can also be inapplicable. Selecting an inapplicable checkbox
 in an issue, merge request, epic, or comment has no effect.
 
 To create a task list, follow the format of an ordered or unordered list:
@@ -684,6 +693,10 @@ to stay in sync with the image.
 ![Task list as rendered by GitLab](img/completed_tasks_v15_3.png)
 
 You can also add task lists to [table cells](#task-lists-in-tables).
+
+To mark a task complete, use `x` or `X` in the brackets.
+To mark a task inapplicable, use `~`.
+Put a space after the closing bracket, or the item renders as plain text.
 
 ## Links
 
@@ -769,9 +782,11 @@ When rendered, the example looks similar to:
 
 > - <https://example.com>
 > - <ftp://ftp.us.debian.org/debian/>
-> - <a href="smb://foo/bar/baz/">smb://foo/bar/baz</a>
-> - <a href="irc://irc.freenode.net">irc://irc.freenode.net</a>
+> - <a href="smb://foo/bar/baz">smb://foo/bar/baz</a>
+> - <a href="irc://irc.freenode.net/">irc://irc.freenode.net/</a>
 > - <http://localhost:3000>
+
+Punctuation at the end of a URL, like a period or comma, is not part of the link.
 
 ## GitLab-specific references
 
@@ -810,22 +825,22 @@ GitLab Flavored Markdown recognizes the following:
 | Issue                                                                                | ``#123``, `GL-123`, or `[issue:123]`                  | `namespace/project#123` or `[issue:namespace/project/123]` | `project#123` or `[issue:project/123]` |
 | [Work item](work_items/_index.md)                                                    | `[work_item:123]`                                     | `[work_item:namespace/project/123]`            | `[work_item:project/123]`          |
 | Merge request                                                                        | `!123`                                                | `namespace/project!123`                        | `project!123`                      |
-| Snippet <sup>3</sup>                                                                              | `$123`                                                | `namespace/project$123`                        | `project$123`                      |
-| Personal snippet <sup>3</sup>                                                                     | `$123`                                                |                                                |                                    |
+| Snippet[^snippet-ids-unique]                                                                              | `$123`                                                | `namespace/project$123`                        | `project$123`                      |
+| Personal snippet[^snippet-ids-unique]                                                                     | `$123`                                                |                                                |                                    |
 | [Epic](group/epics/_index.md)                                                        | `#123`, `&123`, `[work_item:123]`, or `[epic:123]`    | `group1/subgroup#123`, `group1/subgroup&123`, `[work_item:group1/subgroup/123]`, or `[epic:group1/subgroup/123]` |  |
 | [Iteration](group/iterations/_index.md)                                              | `*iteration:"iteration title"`                        |                                                |                                    |
-| [Iteration cadence](group/iterations/_index.md) by ID<sup>1</sup>                    | `[cadence:123]`                                       |                                                |                                    |
-| [Iteration cadence](group/iterations/_index.md) by title (one word)<sup>1</sup>      | `[cadence:plan]`                                      |                                                |                                    |
-| [Iteration cadence](group/iterations/_index.md) by title (multiple words)<sup>1</sup> | `[cadence:"plan a"]`                                 |                                                |                                    |
+| [Iteration cadence](group/iterations/_index.md) by ID[^iteration-cadence-references]                    | `[cadence:123]`                                       |                                                |                                    |
+| [Iteration cadence](group/iterations/_index.md) by title (one word)[^iteration-cadence-references]      | `[cadence:plan]`                                      |                                                |                                    |
+| [Iteration cadence](group/iterations/_index.md) by title (multiple words)[^iteration-cadence-references] | `[cadence:"plan a"]`                                 |                                                |                                    |
 | [Vulnerability](application_security/vulnerabilities/_index.md)                       | `[vulnerability:123]`                                | `[vulnerability:namespace/project/123]`        | `[vulnerability:project/123]`      |
 | Feature flag                                                                         | `[feature_flag:123]`                                  | `[feature_flag:namespace/project/123]`         | `[feature_flag:project/123]`       |
-| Label by ID <sup>2</sup>                                                             | `~123`                                                | `namespace/project~123`                        | `project~123`                      |
-| Label by name (one word) <sup>2</sup>                                                | `~bug`                                                | `namespace/project~bug`                        | `project~bug`                      |
-| Label by name (multiple words) <sup>2</sup>                                          | `~"feature request"`                                  | `namespace/project~"feature request"`          | `project~"feature request"`        |
-| Label by name (scoped) <sup>2</sup>                                                  | `~"priority::high"`                                   | `namespace/project~"priority::high"`           | `project~"priority::high"`         |
-| Project milestone by ID <sup>2</sup>                                                 | `%123`                                                | `namespace/project%123`                        | `project%123`                      |
-| Milestone by name (one word) <sup>2</sup>                                            | `%v1.23`                                              | `namespace/project%v1.23`                      | `project%v1.23`                    |
-| Milestone by name (multiple words) <sup>2</sup>                                      | `%"release candidate"`                                | `namespace/project%"release candidate"`        | `project%"release candidate"`      |
+| Label by ID[^labels-milestones-prepend]                                                             | `~123`                                                | `namespace/project~123`                        | `project~123`                      |
+| Label by name (one word)[^labels-milestones-prepend]                                                | `~bug`                                                | `namespace/project~bug`                        | `project~bug`                      |
+| Label by name (multiple words)[^labels-milestones-prepend]                                          | `~"feature request"`                                  | `namespace/project~"feature request"`          | `project~"feature request"`        |
+| Label by name (scoped)[^labels-milestones-prepend]                                                  | `~"priority::high"`                                   | `namespace/project~"priority::high"`           | `project~"priority::high"`         |
+| Project milestone by ID[^labels-milestones-prepend]                                                 | `%123`                                                | `namespace/project%123`                        | `project%123`                      |
+| Milestone by name (one word)[^labels-milestones-prepend]                                            | `%v1.23`                                              | `namespace/project%v1.23`                      | `project%v1.23`                    |
+| Milestone by name (multiple words)[^labels-milestones-prepend]                                      | `%"release candidate"`                                | `namespace/project%"release candidate"`        | `project%"release candidate"`      |
 | Commit (specific)                                                                    | `9ba12248`                                            | `namespace/project@9ba12248`                   | `project@9ba12248`                 |
 | Commit range comparison                                                              | `9ba12248...b19a04f5`                                 | `namespace/project@9ba12248...b19a04f5`        | `project@9ba12248...b19a04f5`      |
 | Repository file reference                                                            | `[README](doc/README.md)`                             |                                                |                                    |
@@ -835,15 +850,13 @@ GitLab Flavored Markdown recognizes the following:
 | [Wiki page](project/wiki/_index.md) (if the page slug is the same as the title)      | `[[Home]]` or `[wiki_page:Home]`                      | `[wiki_page:namespace/project:Home]` or `[wiki_page:group1/subgroup:Home]` |        |
 | [Wiki page](project/wiki/_index.md) (if the page slug is different from the title)   | `[[How to use GitLab\|how-to-use-gitlab]]`            |                                                |                                    |
 
-**Footnotes**:
-
-1. Iteration cadence references are always rendered following the format `[cadence:<ID>]`.
-   For example, the text reference `[cadence:"plan"]` renders as `[cadence:1]` if the referenced
-   iterations cadence's ID is `1`.
-1. For labels or milestones, prepend a `/` before `namespace/project` to specify the exact label
-   or milestone, removing any possible ambiguity.
-1. Snippet IDs are unique across personal and project snippets, so a given ID always identifies
-   a single snippet.
+[^iteration-cadence-references]: Iteration cadence references are always rendered following the format `[cadence:<ID>]`.
+    For example, the text reference `[cadence:"plan"]` renders as `[cadence:1]` if the referenced
+    iterations cadence's ID is `1`.
+[^labels-milestones-prepend]: For labels or milestones, prepend a `/` before `namespace/project` to specify the exact label
+    or milestone, removing any possible ambiguity.
+[^snippet-ids-unique]: Snippet IDs are unique across personal and project snippets, so a given ID always identifies
+    a single snippet.
 
 For example, referencing an issue by using `#123` formats the output as a link
 to issue number 123 with text `#123`. Likewise, a link to issue number 123 is
@@ -924,15 +937,18 @@ When creating tables:
 
 - The first line contains the headers, separated by pipe characters (`|`).
 - The second line separates the headers from the cells.
-  - The cells can contain only empty spaces, hyphens, and (optionally) colons for horizontal alignment.
+  - The cells can contain only hyphens, with an optional colon at the start, the end, or both,
+    for horizontal alignment.
+    Spaces are allowed before and after the hyphens, but not between them.
   - Each cell must contain at least one hyphen, but adding more hyphens to a cell does not change the cell's rendering.
-  - Any content other than hyphens, whitespace, or colons is not allowed
+  - The number of cells must match the header row.
+    Otherwise, the table renders as plain text.
 - The third, and any following lines, contain the cell values.
-  - You **can't** have cells separated over many lines in the Markdown, they must be kept to single lines, but they can be very long. You can also include HTML `<br>` tags to force newlines if needed.
-  - The cell sizes **don't** have to match each other. They are flexible, but must be separated by pipes (`|`).
-  - You **can** have blank cells.
+  - You cannot have cells separated over many lines in the Markdown, they must be kept to single lines, but they can be very long. You can also include HTML `<br>` tags to force newlines if needed.
+  - The cell sizes do not have to match each other. They are flexible, but must be separated by pipes (`|`).
+  - You can have blank cells.
 - Column widths are calculated dynamically based on the content of the cells.
-- To use the pipe character (`|`) in the text and not as table delimiter, you must [escape](#escape-characters) it with a backslash (`\|`).
+- To use the pipe character (`|`) in the text and not as table delimiter, you must [escape](#escape-characters) it with a backslash (`\|`), including inside code spans.
 
 Example:
 
@@ -993,6 +1009,69 @@ When rendered, the example looks similar to:
 > | Item1 | This text is on one line |
 > | Item2 | This item has:<br>- Multiple items<br>- That we want listed separately |
 
+### Grid tables
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/279401) in GitLab 19.7.
+
+{{< /history >}}
+
+Use a grid table when a table needs cells that span rows or columns, or cells that contain
+block content like lists, code blocks, or more than one paragraph.
+Grid tables use the [Pandoc grid table syntax](https://pandoc.org/MANUAL.html#extension-grid_tables).
+
+When creating grid tables:
+
+- Draw the borders of each row with `+` at the corners and `-` between them.
+- Separate cells in a row with `|`.
+- Keep every border and separator at the same column on each line.
+  Otherwise, the table renders as plain text.
+- To make the first row a header, use `=` instead of `-` in the border below it.
+- To make the last row a footer, use `=` instead of `-` in the border above it and in the
+  bottom border.
+- To make a cell span columns, leave out the `|` between the cells it covers.
+- To make a cell span rows, leave out the `-` between the rows it covers.
+- To align a column, add colons to the border below the header, or to the top border
+  if the table has no header.
+  Use the same positions as in the second line of a [Markdown table](#alignment).
+- Each column renders as wide as it is in the source, measured in characters.
+  Text that doesn't fit in a column wraps onto more lines.
+
+For example:
+
+```markdown
++------------------+------------------+------------------+
+| Task             | Owner            | Status           |
++:=================+:================:+=================:+
+| - [x] Backend    | Sidney Jones     | Spans two rows   |
+| - [ ] Frontend   |                  |                  |
++------------------+------------------+                  |
+| Documentation, which has two        |                  |
+| paragraphs.                         |                  |
+|                                     |                  |
+| This cell also spans two columns.   |                  |
++==================+==================+==================+
+| Total            | 2 owners         | In progress      |
++==================+==================+==================+
+```
+
+In this example:
+
+- The columns are left, center, and right aligned.
+- The first cell contains a task list.
+- The cell in the last column spans the two body rows.
+- The cell in the second body row spans the first two columns and contains two paragraphs.
+- The last row is a footer.
+
+The [rich text editor](rich_text_editor.md) rewrites grid tables when you save a description
+or comment, even if you didn't change the table:
+
+- Tables with cells that span rows or columns, or cells with block content, become HTML tables.
+- Other tables become Markdown tables if they have a header row, and HTML tables otherwise.
+
+Column widths aren't kept, and the footer row becomes a regular row.
+
 ### Task lists in tables
 
 {{< history >}}
@@ -1017,7 +1096,7 @@ When rendered, the example looks similar to:
 ![Rendered task list in a Markdown table.](img/task_list_in_table_v18_9.png)
 
 To add multiple task items in a single cell, or task items with additional text,
-use an HTML table with Markdown in the cells:
+use a [grid table](#grid-tables), or an HTML table with Markdown in the cells:
 
 ```html
 <table>
@@ -1058,6 +1137,51 @@ entry and paste the spreadsheet:
 
 ![Paste to Markdown table](img/markdown_paste_table_v12_7.png)
 
+### Sort tables
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/239559) as a [beta](../policy/development_stages_support.md#beta) in GitLab 19.3 [with a feature flag](../administration/feature_flags/_index.md) named `markdown_sortable_table_columns`. Disabled by default.
+- [Generally available](https://gitlab.com/groups/gitlab-org/-/work_items/23004) in GitLab 19.5. Feature flag `markdown_sortable_table_columns` removed.
+
+{{< /history >}}
+
+In a rendered table, you can sort the rows by the values in a column.
+
+To sort a table:
+
+1. In a column header, select {{< ui text="Table|Sort ascending" >}} ({{< icon name="sort-lowest" >}}).
+1. Select {{< ui text="Table|Sort descending" >}} ({{< icon name="sort-highest" >}}).
+1. Select {{< ui text="Table|Reset sorting" >}} ({{< icon name="redo" >}}) to restore the original row order.
+
+You can also select anywhere in the column header cell, including text and empty space,
+to perform the same sort actions.
+Links in headers open without sorting the table.
+
+The button's icon and tooltip show the next action.
+To view the tooltip, hover over the button or move keyboard focus to it.
+To sort with a keyboard, move focus to the column header or its sort button and press
+<kbd>Enter</kbd> or <kbd>Space</kbd>.
+
+Sorting behavior:
+
+- Values sort alphabetically and are case-insensitive.
+- Numbers and dates sort as text, not by their numeric or chronological value.
+- Empty cells always sort to the bottom of the table, in both ascending and descending order.
+
+You can sort by only one column at a time.
+When you sort by a different column, the previous sort clears.
+
+Exclusions:
+
+- Tables with fewer than two rows of data or more than 1,000 rows.
+- Tables with no header row or more than one header row.
+- Tables with cells that span multiple rows or columns.
+- Tables with more than one `<tbody>` section.
+- Tables inside another table.
+- [JSON tables](#json-tables).
+- Tables in the [rich text editor](rich_text_editor.md).
+
 ### JSON tables
 
 {{< history >}}
@@ -1082,15 +1206,6 @@ Watch the following video walkthrough of this feature:
 <figure class="video-container">
   <iframe src="https://www.youtube-nocookie.com/embed/12yWKw1AdKY" frameborder="0" allowfullscreen> </iframe>
 </figure>
-
-> [!note]
-> Administrators can enable rendering of iframes in Markdown and configure the allowed iframe `src`
-> hosts for an instance.
-> You can manage these settings with the [application settings API](../api/settings.md#available-settings) using:
->
-> - `iframe_rendering_enabled`
-> - `iframe_rendering_allowlist`
-> - `iframe_rendering_allowlist_raw`.
 
 The `items` attribute is a list of objects representing the data points.
 
@@ -1284,10 +1399,10 @@ For more information, see [accessible images and videos](#accessible-images-and-
 
 When an image is selected, it opens in an overlay.
 
-If an image has transparent areas, hover over it and select **Toggle transparency checkerboard**
+If an image has transparent areas, hover over it and select {{< ui text="Toggle transparency checkerboard" >}}
 to show a checkerboard background.
 The checkerboard makes transparent areas visible against any theme.
-**Toggle transparency checkerboard** appears on PNG, WebP, and GIF images if at least 5% of their pixels have some degree of transparency (are not fully opaque).
+{{< ui text="Toggle transparency checkerboard" >}} appears on PNG, WebP, and GIF images if at least 5% of their pixels have some degree of transparency (are not fully opaque).
 Images with fewer than 5% transparent pixels do not show the toggle.
 
 ### Videos
@@ -1309,9 +1424,12 @@ This example only works when [rendered in GitLab](https://gitlab.com/gitlab-org/
 
 You can control the width and height of an image or video by following the image with
 an attribute list.
-The value must an integer with a unit of either `px` (default) or `%`.
+Set each value in pixels, such as `100` or `100px`, or as a percentage, such as `75%`.
+The attribute list can span multiple lines.
+If the attribute list has a syntax error, such as `foo` in `{width=100 foo}`,
+GitLab shows the whole list as text.
 
-For example
+For example:
 
 ```markdown
 ![GitLab logo](img/markdown_logo_v17_11.png "Title Text"){width=100 height=100px}
@@ -1324,15 +1442,62 @@ This example only works when [rendered in GitLab](https://gitlab.com/gitlab-org/
 > ![GitLab logo](img/markdown_logo_v17_11.png "Title Text"){width=100 height=100px}
 
 You can also use the `img` HTML tag instead of Markdown and set its `height` and
-`width` parameters.
+`width` attributes.
 
-When you paste a higher resolution PNG image into a Markdown text box [in GitLab 17.1 and later](https://gitlab.com/gitlab-org/gitlab/-/issues/419913),
-dimensions are always appended. The dimensions are automatically adjusted to
-accommodate for retina (and other higher-resolution) displays. For instance,
-a 144ppi image is resized to 50% of its dimensions, whereas a 96ppi image is
-resized to 75% of its dimensions.
+When you paste, drag, or attach an image or video in a Markdown text box, GitLab appends its dimensions [in GitLab 18.6 and later](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/210676).
+If the browser cannot read the dimensions from the file, GitLab does not append them.
+
+GitLab adjusts the appended dimensions in these cases:
+
+- A PNG image with a pixel density higher than 72ppi is resized to
+  accommodate for retina (and other higher-resolution) displays.
+  For instance, a 144ppi image is resized to 50% of its dimensions,
+  whereas a 96ppi image is resized to 75% of its dimensions.
+  This resizing applies [in GitLab 17.1 and later](https://gitlab.com/gitlab-org/gitlab/-/issues/419913).
+- Any other file with a name that ends in `@2x`, like `screenshot@2x.png`,
+  is resized to 50% of its dimensions.
+- Dimensions greater than 900 pixels wide or 600 pixels high are reduced to fit.
+  The aspect ratio does not change.
 
 When selected, images open in an overlay scaled to either 100% or the largest size that fits in the window.
+
+### Float an image beside text
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/224950) in GitLab 19.4.
+
+{{< /history >}}
+
+A floated image sits on the left or right side of the content, and text wraps around it.
+To float an image, follow it with an attribute list that contains a float class:
+
+- `.float-left` floats the image to the left.
+- `.float-right` floats the image to the right.
+- `.float-none` doesn't float the image, which is the default.
+
+You can combine a float class with [image dimensions](#change-image-or-video-dimensions).
+For example:
+
+```markdown
+![GitLab logo](img/markdown_logo_v17_11.png "Title Text"){.float-right width=100}
+This text wraps around the left side of the image.
+```
+
+This example only works when [rendered in GitLab](https://gitlab.com/gitlab-org/gitlab/-/blob/master/doc/user/markdown.md#float-an-image-beside-text):
+
+> ![GitLab logo](img/markdown_logo_v17_11.png "Title Text"){.float-right width=100}
+> This text wraps around the left side of the image.
+
+You can also use the `img` HTML tag with a `float-left`, `float-right`, or `float-none` class:
+
+```html
+<img src="img/markdown_logo_v17_11.png" alt="GitLab logo" class="float-right" width="100">
+```
+
+GitLab removes any other classes from the image.
+
+You can't float videos or audio.
 
 ### Audio
 
@@ -1348,6 +1513,88 @@ Here's an example audio clip:
 This example only works when [rendered in GitLab](https://gitlab.com/gitlab-org/gitlab/-/blob/master/doc/user/markdown.md#audio):
 
 > ![Sample Audio](img/markdown_audio.mp3)
+
+### Hide the video or audio download option
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/634250) in GitLab 19.6.
+
+{{< /history >}}
+
+To hide the download option of a video or audio player, follow the video or audio with
+the `controlslist=nodownload` attribute. You can also write the attribute as `controlsList`.
+
+For example:
+
+```markdown
+![Sample Audio](img/markdown_audio.mp3){controlslist=nodownload}
+```
+
+The attribute has no effect on images.
+Some browsers don't support the `controlslist` attribute and still show the download option.
+
+This setting doesn't prevent downloads. Anyone who can view the video or audio can still
+download the file, for example from its URL.
+
+### Embedded content
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/204952) as an [experiment](../policy/development_stages_support.md#experiment) in GitLab 18.5 [with a feature flag](../administration/feature_flags/_index.md) named `allow_iframes_in_markdown`. Disabled by default.
+- Embed providers [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/599713) in GitLab 19.5. Embed providers replace the allowlist of domains.
+- Option to load external content on request [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/254949) in GitLab 19.5.
+- [Generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/596742) in GitLab 19.7. Feature flag `allow_iframes_in_markdown` removed.
+
+{{< /history >}}
+
+Image tags that link to content from an allowed embed provider render as embedded content.
+The content loads in a browser sandbox, below a banner that shows the host the content loads from.
+To open the content on the provider's site in a new tab, in the banner, select {{< ui text="ExternalContent|Open in new tab" >}}.
+When the content loads, the provider receives your IP address and browser information.
+
+Some providers do not load content automatically.
+For these providers, a placeholder shows the provider and host instead.
+To load the content, select {{< ui text="ExternalContent|Load external content" >}}.
+
+If a URL does not match an allowed provider, does not use HTTPS, or is inside a link, it renders as
+a standard image.
+Where embedded content cannot load, like in email notifications, it displays as a link to the
+content on the provider's site.
+
+GitLab defines a set of embed providers.
+On GitLab Self-Managed, administrators can also add their own.
+Administrators [choose which embed providers to allow](../administration/settings/embedded-content.md).
+
+GitLab defines the following embed providers:
+
+| Provider | ID        | Loads automatically | Accepted URLs |
+|----------|-----------|---------------------|---------------|
+| YouTube  | `youtube` | Yes                 | `https://www.youtube.com/watch?v=<id>`, `https://youtu.be/<id>`, or `https://www.youtube.com/embed/<id>` |
+| Figma    | `figma`   | No                  | `https://www.figma.com/<type>/<id>` or `https://embed.figma.com/<type>/<id>`, where `<type>` is `proto`, `design`, `board`, `file`, or `slides` |
+| Miro     | `miro`    | No                  | `https://miro.com/app/board/<id>` or `https://miro.com/app/live-embed/<id>` |
+
+On GitLab.com, the YouTube and Figma embed providers are allowed.
+To add embedded content in the rich text editor, see
+[embed external content](rich_text_editor.md#embed-external-content).
+
+For example, if the YouTube provider is allowed:
+
+```markdown
+![Demo: JSON Tables in Markdown](https://www.youtube.com/watch?v=12yWKw1AdKY)
+```
+
+You can also paste the `<iframe>` embed code from the provider.
+GitLab uses only the `src`, `width`, and `height` attributes of the embed code.
+For example:
+
+```html
+<iframe width="560" height="315" src="https://www.youtube.com/embed/12yWKw1AdKY"></iframe>
+```
+
+To change the size of embedded content, use the same syntax as for
+[images and videos](#change-image-or-video-dimensions), and set both the width and the height.
+If you set neither, embedded content is 560 pixels wide and 315 pixels high.
 
 ## Blockquotes
 
@@ -1468,9 +1715,9 @@ The three previous examples render as:
 
 ### Syntax highlighting
 
-GitLab uses the [Rouge Ruby library](https://github.com/rouge-ruby/rouge) for more colorful syntax
+GitLab uses the [Rouge Ruby library](https://codeberg.org/rouge-ruby/rouge) for more colorful syntax
 highlighting in code blocks. For a list of supported languages visit the
-[Rouge project wiki](https://github.com/rouge-ruby/rouge/wiki/List-of-supported-languages-and-lexers).
+[Rouge project](https://codeberg.org/rouge-ruby/rouge/src/branch/main/docs/Languages.md).
 Syntax highlighting is supported only in code blocks, so you can't highlight inline code.
 
 To fence and apply syntax highlighting to a block of code, append the code language
@@ -1494,6 +1741,72 @@ When rendered, the example looks similar to:
 > But let's throw in a <b>tag</b>.
 > ```
 
+## Embed code from a repository
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/246838) in GitLab 19.4 [with a feature flag](../administration/feature_flags/_index.md) named `blob_permalink_embed`. Disabled by default.
+- Generally available in GitLab 19.5. Feature flag `blob_permalink_embed` removed.
+
+{{< /history >}}
+
+When you paste a [permalink](project/repository/files/_index.md#create-permalinks) to lines of a file
+in a repository, GitLab replaces the link with a syntax-highlighted snippet of those lines.
+The embed header shows the path to the file and the lines the embed displays.
+To go to the file at that commit, select the header or a line number.
+
+To embed code from a repository:
+
+1. [Create a permalink](project/repository/files/_index.md#create-permalinks) to a single line, or to
+   a range of lines, in a file.
+1. Paste the permalink in a comment or description, in a paragraph of its own.
+
+For example:
+
+```markdown
+The external URL is configured here:
+
+https://gitlab.com/gitlab-org/gitlab/-/blob/d768310246d88433a5534576776939d81846f19e/config/gitlab.yml.example#L35-37
+```
+
+The permalink must:
+
+- Point to a project on the same GitLab instance.
+- Contain the full 40-character commit SHA. Links that use a branch or tag name are not embedded.
+- End with a line or line range anchor, like `#L27` or `#L27-30`.
+- Be the only content in its paragraph, and its link text must match its URL.
+  A permalink pasted as plain text meets both of these conditions.
+
+### Limits
+
+GitLab does not embed:
+
+- Ranges of more than 100 lines, or ranges that end after line 5000.
+- Ranges that start after the last line of the file.
+- Binary files, files larger than 10 MB, and files stored in [Git LFS](../topics/git/lfs/_index.md).
+- More than 10 embeds in a single Markdown document.
+
+If a range ends after the last line of the file, GitLab still embeds it, and the embed stops at the
+last line.
+
+### Cross-project permalinks
+
+A permalink to a different project is embedded only for users who can view the code in that project.
+Other users see the permalink instead, so you and the readers of your comment might not see the same
+content.
+
+### Email notifications
+
+GitLab embeds code in an email notification only when diff previews are turned on for both of the following:
+
+- The project or group the notification comes from.
+- The project the permalink points to.
+
+GitLab never embeds code in Service Desk emails. In these situations, the email shows the permalink
+instead. You can turn off diff previews for a
+[project](project/settings/_index.md#turn-off-diff-previews-in-project-email-notifications) or for
+[all projects in a group](group/manage.md#disable-diff-previews-in-email-notifications).
+
 ## Diagrams and flowcharts
 
 You can generate diagrams from text by using:
@@ -1506,12 +1819,18 @@ In wikis, you can also add and edit diagrams created with the [diagrams.net edit
 
 ### Mermaid
 
+{{< history >}}
+
+- Support for `treeView-beta` diagrams [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/612879) in GitLab 19.4.
+
+{{< /history >}}
+
 Visit the [official page](https://mermaidjs.github.io/) for more details. The
-[Mermaid Live Editor](https://mermaid-js.github.io/mermaid-live-editor/) helps you
+[Mermaid Live Editor](https://mermaid.live/edit) helps you
 learn Mermaid and debug issues in your Mermaid code. Use it to identify and resolve
 issues in your diagrams.
 
-GitLab.com supports Mermaid version 10.
+GitLab supports Mermaid version 12.
 
 To generate a diagram or flowchart, write your text inside the `mermaid` block:
 
@@ -1593,6 +1912,35 @@ graph TB
   end
 ```
 
+To render a file or directory tree, use a `treeView-beta` diagram.
+Indentation defines the hierarchy, and a trailing `/` marks a directory:
+
+````markdown
+```mermaid
+treeView-beta
+    accTitle: Mermaid file tree diagram
+    accDescr: A file tree with a project directory containing a src directory, index.js, package.json, and a README file.
+    my-project/
+        src/
+            index.js
+        package.json
+        README.md
+```
+````
+
+When rendered, the example looks similar to:
+
+```mermaid
+treeView-beta
+    accTitle: Mermaid file tree diagram
+    accDescr: A file tree with a project directory containing a src directory, index.js, package.json, and a README file.
+    my-project/
+        src/
+            index.js
+        package.json
+        README.md
+```
+
 ### PlantUML
 
 PlantUML integration is enabled on GitLab.com. To make PlantUML available in GitLab Self-Managed
@@ -1625,7 +1973,7 @@ This syntax also works in AsciiDoc wikis and files using `:stem: latexmath`. For
 the [Asciidoctor user manual](https://asciidoctor.org/docs/user-manual/#activating-stem-support).
 
 To prevent malicious activity, GitLab renders only the first 1000 inline math instances.
-You can disable this limit [for a group](../api/graphql/reference/_index.md#mutationgroupupdate)
+You can disable this limit [for a group](../api/graphql/reference/mutations.md#groupupdate)
 or for the entire [GitLab Self-Managed instance](../administration/instance_limits.md#math-rendering-limits).
 
 The number of math blocks is also limited based on render time. If the limit is exceeded,
@@ -2105,7 +2453,24 @@ The syntax is `%{PLACEHOLDER}`.
 | `%{current_ref}`          | `feature-branch`    | Current ref (branch, tag, or commit SHA) being viewed |
 | `%{commit_sha}`           | `ad10e011ce65492322037633ebc054efde37b143` | ID of the most recent commit to the default branch of a project's repository |
 | `%{latest_tag}`           | `v17.10.7-ee`       | Latest tag added to the project's repository |
-| `%{merge_request_iid}`    | `57`                | Project-level IID of a merge request URL. Available only after the merge request is created. |
+| `%{merge_request_iid}`    | `57`                | IID of the merge request in the project. Available only in the description of a merge request, after the merge request is created. |
+
+GitLab replaces placeholders in text, link URLs, and image URLs.
+It doesn't replace placeholders in link or image titles, or in raw HTML blocks like `<table>`.
+In the host of a URL, GitLab replaces only `%{gitlab_server}` and `%{gitlab_pages_domain}`.
+It replaces other placeholders only in the path, query, or fragment of a URL.
+
+If the value of a placeholder is unavailable, for example because you don't have access to the
+project, the placeholder is removed from the rendered text.
+The exception is `%{merge_request_iid}`.
+When no merge request is available, like in a comment or before the merge request is created,
+the placeholder text shows as unchanged.
+
+GitLab replaces placeholders in up to 100 places in each field, like a description or comment.
+Each placeholder in text counts as one. A link or image URL counts as one, no matter how many
+placeholders it contains. Any additional placeholders are shown unchanged.
+
+To display a placeholder without replacing it, put it in a code span or code block.
 
 ## Escape characters
 
@@ -2270,6 +2635,8 @@ class for the list of allowed HTML tags and attributes. In addition to the defau
 
 When rendered, the example looks similar to:
 
+<!-- markdownlint-disable MD027 -->
+
 > <dl>
 >   <dt>Definition list</dt>
 >   <dd>Is something people use sometimes.</dd>
@@ -2277,6 +2644,8 @@ When rendered, the example looks similar to:
 >   <dt>Markdown in HTML</dt>
 >   <dd>Does *not* work **very** well. HTML <em>tags</em> do <b>work</b>, in most cases.</dd>
 > </dl>
+
+<!-- markdownlint-enable MD027 -->
 
 It's still possible to use Markdown inside HTML tags, but only if the lines containing Markdown
 are separated into their own lines:
@@ -2392,7 +2761,7 @@ When rendered, the example looks similar to:
 
 ### Superscripts and subscripts
 
-GitLab Flavored Markdown doesn't support the Redcarpet superscript syntax ( `x^2` ).
+GitLab Flavored Markdown doesn't support the Redcarpet superscript syntax (`x^2`).
 For superscripts and subscripts, use the standard HTML syntax:
 
 ```html
@@ -2409,7 +2778,7 @@ When rendered, the example looks similar to:
 
 <!-- vale gitlab_base.Spelling = YES -->
 
-GitLab Flavored Markdown doesn't support the Redcarpet superscript syntax ( `x^2` ).
+GitLab Flavored Markdown doesn't support the Redcarpet superscript syntax (`x^2`).
 
 ### HTML comments
 
@@ -2463,3 +2832,7 @@ HTML comments inside code blocks are treated as literal text and are displayed:
 <div>Content</div>
 ```
 ````
+
+## Related topics
+
+- [Comrak Markdown extension specifications](https://comrak.ee/docs.html)

@@ -5,7 +5,8 @@ module Gitlab
     module Transaction
       class Settings
         ALLOWED_CONFIGS = %w[
-          LOCK_TIMEOUT
+          lock_timeout
+          statement_timeout
         ].freeze
 
         InvalidConfigError = Class.new(StandardError)
@@ -37,7 +38,7 @@ module Gitlab
           end
 
           def check_allowed!(config_name)
-            return if ALLOWED_CONFIGS.include?(config_name)
+            return if ALLOWED_CONFIGS.include?(Gitlab::Database.fold_identifier(config_name))
 
             raise InvalidConfigError, "Config #{config_name} is not allowed"
           end

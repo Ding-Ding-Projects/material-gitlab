@@ -60,6 +60,11 @@ export default {
       required: false,
       default: () => [],
     },
+    addColumnFormVisible: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
   },
   emits: ['move-list', 'set-active-list', 'set-filters'],
   data() {
@@ -118,15 +123,19 @@ export default {
     isLoadingMoreEpics() {
       return this.isLoadingMore;
     },
-    canAdminEpic() {
-      return this.epics[0]?.userPermissions?.adminEpic;
+    canUpdateEpic() {
+      return this.epics[0]?.userPermissions?.updateEpic;
     },
     treeRootWrapper() {
       return this.canAdminList ? Draggable : DRAGGABLE_TAG;
     },
+    listDragDisabled() {
+      return !this.canAdminList || this.addColumnFormVisible;
+    },
     treeRootOptions() {
       const options = {
         ...defaultSortableOptions,
+        disabled: this.listDragDisabled,
         fallbackOnBody: false,
         group: 'board-swimlanes',
         tag: DRAGGABLE_TAG,
@@ -182,13 +191,6 @@ export default {
     },
     isListDraggable(list) {
       return isListDraggable(list);
-    },
-    afterFormEnters() {
-      const container = this.$refs.scrollableContainer;
-      container.scrollTo({
-        left: container.scrollWidth,
-        behavior: 'smooth',
-      });
     },
     toggleUnassignedLane() {
       this.isUnassignedCollapsed = !this.isUnassignedCollapsed;
@@ -260,6 +262,7 @@ export default {
             :list="list"
             :filter-params="filters"
             :is-swimlanes-header="true"
+            :list-drag-disabled="listDragDisabled"
             :board-id="boardId"
             class="gl-rounded-base"
             @toggle-new-form="toggleNewForm(list.id)"
@@ -287,7 +290,7 @@ export default {
             :board-id="boardId"
             :filter-params="filters"
             :highlighted-lists="highlightedLists"
-            :can-admin-epic="canAdminEpic"
+            :can-update-epic="canUpdateEpic"
             :total-issues-count-by-list-id="totalIssuesCountByListId"
             :row-index="index"
             @set-filters="$emit('set-filters', $event)"
@@ -361,7 +364,7 @@ export default {
                 :filter-params="filters"
                 :is-loading-more-issues="isLoadingMoreIssues"
                 :highlighted-lists="highlightedLists"
-                :can-admin-epic="canAdminEpic"
+                :can-update-epic="canUpdateEpic"
                 :lists="lists"
                 :row-index="epics.length"
                 :column-index="index"
@@ -394,10 +397,8 @@ export default {
       <div v-else class="gl-pb-5"></div>
     </div>
 
-    <slot name="create-list-button"></slot>
+    <slot name="create-list-button" />
 
-    <transition name="slide" @after-enter="afterFormEnters">
-      <slot></slot>
-    </transition>
+    <slot />
   </div>
 </template>

@@ -29,8 +29,11 @@ RSpec.describe API::Commits, feature_category: :source_code_management do
 
     let!(:url) { api("/projects/#{project_id}/repository/commits", user) }
 
-    context "create" do
-      let(:message) { "Created a new file with a very very looooooooooooooooooooooooooooooooooooooooooooooong commit message" }
+    context "when creating a file" do
+      let(:message) do
+        "Created a new file with a very very looooooooooooooooooooooooooooooooooooooooooooooong commit message"
+      end
+
       let(:file_path) { "foo/bar/baz.txt" }
       let(:valid_c_params) do
         {
@@ -46,7 +49,7 @@ RSpec.describe API::Commits, feature_category: :source_code_management do
         }
       end
 
-      context "a new file that does not match a codeowners entry" do
+      context "with a new file that does not match a codeowners entry" do
         before do
           perform_workhorse_json_body_upload(url, valid_c_params.to_json)
         end
@@ -59,7 +62,7 @@ RSpec.describe API::Commits, feature_category: :source_code_management do
         end
       end
 
-      context "a new file that matches a codeowner entry" do
+      context "with a new file that matches a codeowner entry" do
         context "when codeowners are required" do
           let(:code_owner_approval_required) { true }
           let(:params) { valid_c_params }
@@ -82,7 +85,12 @@ RSpec.describe API::Commits, feature_category: :source_code_management do
         let(:scopes) { ::Gitlab::Auth::AI_WORKFLOW_SCOPES + ['api'] + ["user:#{user.id}"] }
 
         let(:service_account) do
-          create(:user, :service_account, composite_identity_enforced: true, organization: organization, organizations: [organization, project.organization])
+          create(
+            :user, :service_account,
+            composite_identity_enforced: true,
+            organization: organization,
+            organizations: [organization, project.organization]
+          )
         end
 
         let(:token) do
@@ -108,7 +116,7 @@ RSpec.describe API::Commits, feature_category: :source_code_management do
       end
     end
 
-    context "delete" do
+    context "when deleting a file" do
       let(:message) { "Deleted file" }
       let(:valid_d_params) do
         {
@@ -123,7 +131,7 @@ RSpec.describe API::Commits, feature_category: :source_code_management do
         }
       end
 
-      context "a deleted file that does not match a codeowner entry" do
+      context "with a deleted file that does not match a codeowner entry" do
         it "creates the commit" do
           perform_workhorse_json_body_upload(url, valid_d_params.to_json)
 
@@ -132,7 +140,7 @@ RSpec.describe API::Commits, feature_category: :source_code_management do
         end
       end
 
-      context "a deleted file that matches a codeowner entry" do
+      context "with a deleted file that matches a codeowner entry" do
         let(:code_owner_approval_required) { true }
         let(:params) { valid_d_params }
         let(:branch) { valid_d_params[:branch] }
@@ -159,7 +167,7 @@ RSpec.describe API::Commits, feature_category: :source_code_management do
         }
       end
 
-      context "a deleted file that does not match a codeowner entry" do
+      context "with a moved file that does not match a codeowner entry" do
         it "creates the commit" do
           perform_workhorse_json_body_upload(url, valid_m_params.to_json)
 
@@ -168,7 +176,7 @@ RSpec.describe API::Commits, feature_category: :source_code_management do
         end
       end
 
-      context "a moved file that matches a codeowner entry" do
+      context "with a moved file that matches a codeowner entry" do
         let(:code_owner_approval_required) { true }
         let(:params) { valid_m_params }
         let(:branch) { valid_m_params[:branch] }
@@ -190,7 +198,7 @@ RSpec.describe API::Commits, feature_category: :source_code_management do
 
     subject(:request) { post api(route, user), params: { branch: branch } }
 
-    context "no file in the cherry-picked commit matches a codeowner entry" do
+    context "when no file in the cherry-picked commit matches a codeowner entry" do
       it "cherry-picks the ref commit" do
         post api(route, user), params: { branch: branch }
 
@@ -205,7 +213,7 @@ RSpec.describe API::Commits, feature_category: :source_code_management do
       end
     end
 
-    context "a file in the cherry-picked commit matches a codeowner entry" do
+    context "when a file in the cherry-picked commit matches a codeowner entry" do
       context "when codeowners are required" do
         let(:code_owner_approval_required) { true }
         let(:paths) { commit.raw_deltas.flat_map { |diff| [diff.new_path, diff.old_path] }.uniq }
@@ -246,7 +254,7 @@ RSpec.describe API::Commits, feature_category: :source_code_management do
 
     subject(:request) { post api(route, user), params: { branch: branch } }
 
-    context "no file in the revert commit matches a codeowner entry" do
+    context "when no file in the revert commit matches a codeowner entry" do
       it "reverts the ref commit" do
         post api(route, user), params: { branch: branch }
 
@@ -260,7 +268,7 @@ RSpec.describe API::Commits, feature_category: :source_code_management do
       end
     end
 
-    context "a file in the revert commit matches a codeowner entry" do
+    context "when a file in the revert commit matches a codeowner entry" do
       context "when codeowners are required" do
         let(:code_owner_approval_required) { true }
         let(:paths) { commit.raw_deltas.flat_map { |diff| [diff.new_path, diff.old_path] }.uniq }
@@ -287,6 +295,43 @@ RSpec.describe API::Commits, feature_category: :source_code_management do
 
         expect(response).to have_gitlab_http_status(:bad_request)
         expect(json_response['message']).to eq(size_checker.error_message.commit_error)
+      end
+    end
+  end
+
+  describe "POST /projects/:id/repository/commits/:sha/comments" do
+    let(:url) { "/projects/#{project_id}/repository/commits/#{project.repository.commit.sha}/comments" }
+
+    def post_comment(note, scopes:)
+      token = create(:oauth_access_token, user: user, scopes: scopes)
+
+      post api(url, oauth_access_token: token), params: { note: note }
+    end
+
+    context 'with an ai_workflows token' do
+      it 'rejects /tag without creating the tag or the comment #security', :aggregate_failures do
+        expect { post_comment("ship it\n/tag v-ai-workflows", scopes: [:ai_workflows]) }
+          .not_to change { Note.count }
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+        expect(json_response['message'])
+          .to eq('403 Forbidden - Quick actions tag cannot be used with AI workflows or MCP.')
+        expect(project.repository.find_tag('v-ai-workflows')).to be_nil
+      end
+
+      it 'creates a comment without quick actions' do
+        expect { post_comment('Regular comment', scopes: [:ai_workflows]) }.to change { Note.count }.by(1)
+
+        expect(response).to have_gitlab_http_status(:created)
+      end
+    end
+
+    context 'with an api token' do
+      it 'creates the tag', :aggregate_failures do
+        post_comment("ship it\n/tag v-api-scope", scopes: [:api])
+
+        expect(response).to have_gitlab_http_status(:created)
+        expect(project.repository.find_tag('v-api-scope')).to be_present
       end
     end
   end

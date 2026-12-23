@@ -17,7 +17,7 @@ module EE
     def after_sign_in(resource)
       audit_changes(:email, as: 'email address', model: resource, event_type: 'user_email_changed_and_user_signed_in')
 
-      super(resource)
+      super
     end
 
     override :sign_in_path
@@ -27,7 +27,7 @@ module EE
       if group
         sso_group_saml_providers_path(group, token: group.saml_discovery_token)
       else
-        super(user_or_email)
+        super
       end
     end
   end

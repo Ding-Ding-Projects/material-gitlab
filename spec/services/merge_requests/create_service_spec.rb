@@ -44,6 +44,46 @@ RSpec.describe MergeRequests::CreateService, :clean_gitlab_redis_shared_state, f
         service.execute
       end
 
+      context 'when the user is throttled' do
+        before do
+          allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+          allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+            .with(:merge_requests_create, hash_including(scope: { user: user })).and_return(true)
+        end
+
+        it 'raises an error without creating the merge request' do
+          expect(NewMergeRequestWorker).not_to receive(:perform_async)
+
+          expect { service.execute }
+            .to raise_error(RateLimitedService::RateLimitedError)
+            .and not_change { MergeRequest.count }
+        end
+      end
+
+      context 'when the user exceeds the merge request create limit', :clean_gitlab_redis_rate_limiting do
+        before do
+          stub_application_setting(merge_requests_create_limit: 1)
+        end
+
+        it 'raises an error on the second create' do
+          described_class.new(project: project, current_user: user, params: opts).execute
+
+          expect { service.execute }.to raise_error(RateLimitedService::RateLimitedError)
+        end
+      end
+
+      context 'when the merge request create limit is 0', :clean_gitlab_redis_rate_limiting do
+        before do
+          stub_application_setting(merge_requests_create_limit: 0)
+        end
+
+        it 'does not limit merge request creation' do
+          described_class.new(project: project, current_user: user, params: opts).execute
+
+          expect { service.execute }.not_to raise_error
+        end
+      end
+
       it 'does not execute hooks' do
         expect(project).not_to receive(:execute_hooks)
 
@@ -457,6 +497,43 @@ RSpec.describe MergeRequests::CreateService, :clean_gitlab_redis_shared_state, f
           expect(merge_request.milestone).to eq(milestone)
         end
       end
+
+      context 'with labels in params and unlabel command' do
+        let(:merge_request) { described_class.new(project: project, current_user: user, params: opts).execute }
+        let(:labels) { create_pair(:label, project: project) }
+
+        let(:opts) do
+          {
+            label_ids: labels.map(&:id),
+            title: 'Title',
+            description: description,
+            source_branch: 'feature',
+            target_branch: 'master'
+          }
+        end
+
+        before_all do
+          project.add_maintainer(user)
+        end
+
+        context 'when a label is given' do
+          let(:description) { %(/unlabel ~"#{labels.first.title}") }
+
+          it 'removes the label from the issuable', :aggregate_failures do
+            expect(merge_request).to be_persisted
+            expect(merge_request.labels).to contain_exactly(labels.second)
+          end
+        end
+
+        context 'when no label is given' do
+          let(:description) { '/unlabel' }
+
+          it 'removes all labels from the issuable', :aggregate_failures do
+            expect(merge_request).to be_persisted
+            expect(merge_request.labels).to be_empty
+          end
+        end
+      end
     end
 
     context 'merge request create service' do
@@ -667,9 +744,8 @@ RSpec.describe MergeRequests::CreateService, :clean_gitlab_redis_shared_state, f
       end
 
       context 'when user can not access target project' do
-        before do
-          target_project.add_developer(user2)
-          target_project.add_maintainer(user)
+        before_all do
+          project.add_developer(user)
         end
 
         it 'raises an error' do
@@ -714,6 +790,82 @@ RSpec.describe MergeRequests::CreateService, :clean_gitlab_redis_shared_state, f
     end
 
     it_behaves_like 'when source and target projects are different'
+
+    context 'with merge schedule params' do
+      let(:base_opts) do
+        {
+          title: 'Awesome merge_request',
+          source_branch: 'feature',
+          target_branch: 'master'
+        }
+      end
+
+      before_all do
+        project.add_maintainer(user)
+      end
+
+      context 'when merge_after is before merge_before' do
+        it 'creates the merge request and persists the schedule' do
+          merge_after = 1.hour.from_now
+          merge_before = 2.hours.from_now
+
+          merge_request = described_class.new(
+            project: project,
+            current_user: user,
+            params: base_opts.merge(merge_after: merge_after, merge_before: merge_before)
+          ).execute
+
+          expect(merge_request).to be_persisted
+          expect(merge_request.merge_schedule.merge_after).to be_within(1.second).of(merge_after)
+          expect(merge_request.merge_schedule.merge_before).to be_within(1.second).of(merge_before)
+        end
+
+        it 'creates a merge schedule system note' do
+          merge_request = described_class.new(
+            project: project,
+            current_user: user,
+            params: base_opts.merge(merge_after: Time.utc(2026, 11, 27, 14, 30), merge_before: Time.utc(2026, 11, 28, 9))
+          ).execute
+
+          expect(merge_request.notes.system.pluck(:note)).to include(
+            'set the merge schedule to merge between November 27, 2026 14:30 UTC and November 28, 2026 09:00 UTC'
+          )
+        end
+      end
+
+      context 'when merge_after is after merge_before' do
+        it 'does not create the merge request and adds an error' do
+          merge_request = described_class.new(
+            project: project,
+            current_user: user,
+            params: base_opts.merge(merge_after: 2.hours.from_now, merge_before: 1.hour.from_now)
+          ).execute
+
+          expect(merge_request).not_to be_persisted
+          expect(merge_request.errors['merge_schedule.merge_before']).to include(_('must be after the start time'))
+        end
+      end
+
+      context 'when the user cannot set merge request metadata on the target project' do
+        let_it_be(:target_project) { create(:project, :public, :repository) }
+        let(:source_project) { fork_project(target_project, user2, repository: true) }
+
+        it 'creates the merge request without a merge schedule', :aggregate_failures do
+          merge_request = described_class.new(
+            project: source_project,
+            current_user: user2,
+            params: base_opts.merge(
+              merge_after: 1.hour.from_now,
+              merge_before: 2.hours.from_now,
+              target_project_id: target_project.id
+            )
+          ).execute
+
+          expect(merge_request).to be_persisted
+          expect(merge_request.merge_schedule).to be_nil
+        end
+      end
+    end
 
     context 'when user sets source project id' do
       let(:another_project) { create(:project) }

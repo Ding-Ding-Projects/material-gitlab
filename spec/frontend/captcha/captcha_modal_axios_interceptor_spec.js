@@ -85,7 +85,7 @@ describe('registerCaptchaModalInterceptor', () => {
   describe.each(supportedMethods)('For HTTP method %s', (method) => {
     describe('error requests with needs_captcha_response_errors', () => {
       const submittedData = { ID: 12345 };
-      const submittedHeaders = { 'Submitted-Header': 67890 };
+      const submittedHeaders = { 'Submitted-Header': '67890' };
 
       it('re-submits request if captcha was solved correctly', async () => {
         waitForCaptchaToBeSolved.mockResolvedValueOnce(CAPTCHA_RESPONSE);

@@ -48,7 +48,7 @@ module QA
           resource.file_name = 'new_file.md'
           resource.file_content = '# This is a new file'
           resource.commit_message = 'Add new_file.md'
-          resource.branch_name = branch_name
+          resource.branch_name = branch
           resource.new_branch = false
           resource.wait_for_push = false
         end

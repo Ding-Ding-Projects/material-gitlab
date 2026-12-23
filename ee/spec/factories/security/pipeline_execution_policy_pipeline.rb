@@ -7,7 +7,7 @@ FactoryBot.define do
     :pipeline_execution_policy_pipeline,
     class: '::Security::PipelineExecutionPolicy::Pipeline'
   ) do
-    pipeline factory: :ci_empty_pipeline
+    pipeline factory: :ci_pipeline
 
     trait :no_pipeline_allowed do
       policy_config factory: [:pipeline_execution_policy_config, :no_pipeline_allowed]

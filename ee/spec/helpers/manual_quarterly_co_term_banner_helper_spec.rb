@@ -6,7 +6,7 @@ RSpec.describe ManualQuarterlyCoTermBannerHelper do
   describe '#manual_quarterly_co_term_banner' do
     subject(:manual_quarterly_co_term_banner) { helper.manual_quarterly_co_term_banner }
 
-    let_it_be(:current_user) { create(:admin) }
+    let(:current_user) { build_stubbed(:admin) }
 
     before do
       allow(helper).to receive(:current_user).and_return(current_user)

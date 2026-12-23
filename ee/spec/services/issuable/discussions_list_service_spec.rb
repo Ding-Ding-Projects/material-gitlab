@@ -161,6 +161,27 @@ RSpec.describe Issuable::DiscussionsListService, feature_category: :team_plannin
           expect(discussions_service.execute).to be_empty
         end
       end
+
+      context 'when the notes include a note attached to another noteable' do
+        let_it_be(:other_group) { create(:group, :private) }
+        let_it_be(:other_work_item) { create(:work_item, :group_level, namespace: other_group) }
+        let_it_be(:own_note) { create(:note, noteable: issuable, project: nil, namespace: group) }
+        let_it_be(:other_note) { create(:note, noteable: other_work_item, project: nil, namespace: other_group) }
+
+        before_all do
+          group.add_developer(current_user)
+        end
+
+        # Group-level items don't load notes from other noteables yet, so stub `notes` (read by both
+        # NotesFinder and pagination) to make sure such notes would still be permission-checked.
+        before do
+          allow(issuable).to receive(:notes).and_return(Note.id_in([own_note.id, other_note.id]))
+        end
+
+        it 'returns only the notes the user can read' do
+          expect(discussions_service.execute.flat_map(&:notes)).to contain_exactly(own_note)
+        end
+      end
     end
 
     context 'when fetching system notes with references' do
@@ -204,6 +225,39 @@ RSpec.describe Issuable::DiscussionsListService, feature_category: :team_plannin
 
           expect(notes).not_to be_empty
         end
+      end
+    end
+  end
+
+  describe 'preloading Duo associations' do
+    let_it_be(:issuable) { create(:issue, project: project) }
+    let_it_be(:note) { create(:note, project: project, noteable: issuable) }
+
+    before_all do
+      project.add_developer(current_user)
+    end
+
+    it 'does not preload Duo associations', :aggregate_failures do
+      notes = discussions_service.execute.flat_map(&:notes)
+
+      expect(notes).to contain_exactly(note)
+      expect(notes.first.association(:duo_metadata)).not_to be_loaded
+      expect(notes.first.association(:duo_workflow_links)).not_to be_loaded
+      expect(notes.first.association(:duo_created_workflow_link)).not_to be_loaded
+    end
+
+    context 'when preload_duo_associations is true' do
+      it 'preloads Duo associations', :aggregate_failures do
+        service = described_class.new(
+          current_user, issuable, finder_params_for_issuable, preload_duo_associations: true
+        )
+
+        notes = service.execute.flat_map(&:notes)
+
+        expect(notes).to contain_exactly(note)
+        expect(notes.first.association(:duo_metadata)).to be_loaded
+        expect(notes.first.association(:duo_workflow_links)).to be_loaded
+        expect(notes.first.association(:duo_created_workflow_link)).to be_loaded
       end
     end
   end

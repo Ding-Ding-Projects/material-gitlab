@@ -5,6 +5,10 @@ FactoryBot.define do
     merge_request
     scheduled_at { 1.day.ago }
 
+    trait :skip_diff_creation do
+      association :merge_request, :skip_diff_creation
+    end
+
     trait :running do
       status { MergeRequest::CleanupSchedule::STATUSES[:running] }
     end

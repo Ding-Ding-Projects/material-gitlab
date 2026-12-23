@@ -5,11 +5,13 @@ import {
   CUSTOM_FIELDS_TYPE_TEXT,
   CUSTOM_FIELDS_TYPE_SINGLE_SELECT,
   CUSTOM_FIELDS_TYPE_MULTI_SELECT,
+  CUSTOM_FIELDS_TYPE_DATE,
 } from '~/work_items/constants';
 import WorkItemCustomFieldNumber from './work_item_custom_fields_number.vue';
 import WorkItemCustomFieldText from './work_item_custom_fields_text.vue';
 import WorkItemCustomFieldSingleSelect from './work_item_custom_fields_single_select.vue';
 import WorkItemCustomFieldMultiSelect from './work_item_custom_fields_multi_select.vue';
+import WorkItemCustomFieldDate from './work_item_custom_fields_date.vue';
 
 export default {
   name: 'WorkItemCustomFields',
@@ -18,6 +20,7 @@ export default {
     WorkItemCustomFieldText,
     WorkItemCustomFieldSingleSelect,
     WorkItemCustomFieldMultiSelect,
+    WorkItemCustomFieldDate,
   },
   props: {
     workItemId: {
@@ -57,6 +60,8 @@ export default {
           return WorkItemCustomFieldSingleSelect;
         case CUSTOM_FIELDS_TYPE_MULTI_SELECT:
           return WorkItemCustomFieldMultiSelect;
+        case CUSTOM_FIELDS_TYPE_DATE:
+          return WorkItemCustomFieldDate;
         default:
           Sentry.captureException(new Error(`Unknown custom field type: ${customField.fieldType}`));
           return null;
@@ -67,7 +72,7 @@ export default {
 </script>
 
 <template>
-  <div v-if="hasCustomFields" data-testid="work-item-custom-field">
+  <div v-if="hasCustomFields" class="gl-contents" data-testid="work-item-custom-field">
     <component
       :is="customFieldComponent(customFieldData.customField)"
       v-for="customFieldData in customFields"

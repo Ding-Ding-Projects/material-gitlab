@@ -46,26 +46,34 @@ describe('Identity Verification Captcha component', () => {
       expect(wrapper.emitted('captcha-shown')).toHaveLength(1);
     });
 
-    it('emits `captcha-solved` event when `challenge-solved` event is emitted', async () => {
-      findArkose().vm.$emit('challenge-solved', 'mock-arkose-token');
-      await nextTick();
-
-      expect(wrapper.emitted('captcha-solved')[0]).toEqual([
-        { arkose_labs_token: 'mock-arkose-token' },
-      ]);
-    });
-
-    it('when `verificationAttempts` prop is changed, it resets captcha', async () => {
-      // setProps is justified here because we are testing the component's
-      // reactive behavior which constitutes an exception
-      // see https://docs.gitlab.com/ee/development/fe_guide/style/vue.html#setting-component-state
-
-      await wrapper.setProps({
-        verificationAttempts: 1,
+    describe('when `challenge-solved` event is emitted', () => {
+      beforeEach(async () => {
+        findArkose().vm.$emit('challenge-solved', 'mock-arkose-token');
+        await nextTick();
       });
 
-      expect(findArkose().props()).toMatchObject({
-        resetSession: true,
+      it('emits `captcha-solved` event', () => {
+        expect(wrapper.emitted('captcha-solved')[0]).toEqual([
+          { arkose_labs_token: 'mock-arkose-token' },
+        ]);
+      });
+    });
+
+    describe('when `verificationAttempts` prop is changed', () => {
+      beforeEach(async () => {
+        // setProps is justified here because we are testing the component's
+        // reactive behavior which constitutes an exception
+        // see https://docs.gitlab.com/ee/development/fe_guide/style/vue.html#setting-component-state
+
+        await wrapper.setProps({
+          verificationAttempts: 1,
+        });
+      });
+
+      it('resets captcha', () => {
+        expect(findArkose().props()).toMatchObject({
+          resetSession: true,
+        });
       });
     });
   });
@@ -92,26 +100,34 @@ describe('Identity Verification Captcha component', () => {
       expect(wrapper.emitted('captcha-shown')).toHaveLength(1);
     });
 
-    it('emits `captcha-solved` event when `received-captcha-response` event is emitted', async () => {
-      findRecaptcha().vm.$emit('received-captcha-response', 'mock-recaptcha-token');
-      await nextTick();
-
-      expect(wrapper.emitted('captcha-solved')[0]).toEqual([
-        { 'g-recaptcha-response': 'mock-recaptcha-token' },
-      ]);
-    });
-
-    it('when `verificationAttempts` prop is changed, it resets captcha', async () => {
-      // setProps is justified here because we are testing the component's
-      // reactive behavior which constitutes an exception
-      // see https://docs.gitlab.com/ee/development/fe_guide/style/vue.html#setting-component-state
-
-      await wrapper.setProps({
-        verificationAttempts: 1,
+    describe('when `received-captcha-response` event is emitted', () => {
+      beforeEach(async () => {
+        findRecaptcha().vm.$emit('received-captcha-response', 'mock-recaptcha-token');
+        await nextTick();
       });
 
-      expect(findRecaptcha().props()).toMatchObject({
-        resetSession: true,
+      it('emits `captcha-solved` event', () => {
+        expect(wrapper.emitted('captcha-solved')[0]).toEqual([
+          { 'g-recaptcha-response': 'mock-recaptcha-token' },
+        ]);
+      });
+    });
+
+    describe('when `verificationAttempts` prop is changed', () => {
+      beforeEach(async () => {
+        // setProps is justified here because we are testing the component's
+        // reactive behavior which constitutes an exception
+        // see https://docs.gitlab.com/ee/development/fe_guide/style/vue.html#setting-component-state
+
+        await wrapper.setProps({
+          verificationAttempts: 1,
+        });
+      });
+
+      it('resets captcha', () => {
+        expect(findRecaptcha().props()).toMatchObject({
+          resetSession: true,
+        });
       });
     });
   });

@@ -63,7 +63,7 @@ module Gitlab
           end
 
           def eql?(other)
-            super(other) ||
+            super ||
               (id && other.id && id.eql?(other.id)) ||
               (name && other.name && name.casecmp?(other.name))
           end

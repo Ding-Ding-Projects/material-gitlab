@@ -7,6 +7,8 @@ module Types
       graphql_name 'StandardsAdherenceChecksStatus'
       description 'Progress of standards adherence checks'
 
+      authorize_granular_token parent_authorizes: :read_compliance_dashboard
+
       field :started_at, Types::TimeType,
         null: false,
         description: 'UTC timestamp when the adherence checks scan was started.'

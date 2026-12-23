@@ -1,7 +1,7 @@
 ---
-stage: Create
+stage: GitLab Dedicated
 group: Import
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Post-migration contribution and membership mapping
 ---
 
@@ -21,6 +21,7 @@ title: Post-migration contribution and membership mapping
 - Enabled on GitLab.com in GitLab 17.7 for [Bitbucket Server](https://gitlab.com/gitlab-org/gitlab/-/issues/509897), [Gitea](https://gitlab.com/gitlab-org/gitlab/-/issues/498390), and [GitHub](https://gitlab.com/gitlab-org/gitlab/-/issues/499993).
 - Enabled on GitLab Self-Managed in GitLab 17.8 for [Bitbucket Server](https://gitlab.com/gitlab-org/gitlab/-/issues/509897), [Gitea](https://gitlab.com/gitlab-org/gitlab/-/issues/498390), and [GitHub](https://gitlab.com/gitlab-org/gitlab/-/issues/499993).
 - Reassigning contributions to a personal namespace owner when importing to a personal namespace [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/525342) in GitLab 18.3 [with a feature flag](../../../administration/feature_flags/_index.md) named `user_mapping_to_personal_namespace_owner`. Disabled by default.
+- Feature flag `importer_user_mapping` [removed](https://gitlab.com/gitlab-org/gitlab/-/work_items/508944) in GitLab 18.3.
 - [Generally available](https://gitlab.com/gitlab-org/gitlab/-/issues/508945) in GitLab 18.4 for direct transfer. Feature flag `bulk_import_importer_user_mapping` removed.
 - Reassigning contributions to service accounts, project bots, and group
   bots [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/573124) in GitLab
@@ -48,7 +49,7 @@ Post-migration user contribution and membership mapping is available by default 
 - [Gitea](../gitea.md)
 
 When you import projects to a [personal namespace](../../namespace/_index.md#types-of-namespaces), user contribution mapping
-and membership mapping is not supported and all contributions are assigned to the personal namespace owner. These
+and membership mapping are not supported and all contributions are assigned to the personal namespace owner. These
 contributions cannot be reassigned.
 
 ## Prerequisites
@@ -85,13 +86,35 @@ When you reassign contributions to a user on the destination instance, the user 
 {{< history >}}
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/510673) in GitLab 18.0.
+- [Added an opt-in for non-enterprise member reassignment](https://gitlab.com/gitlab-org/gitlab/-/issues/593295) in GitLab 19.5 [with a feature flag](../../../administration/feature_flags/_index.md) named `setting_allow_non_enterprise_placeholder_reassignment`. Disabled by default.
 
 {{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+> This feature is available for testing, but not ready for production use.
 
 If your top-level group has at least one [enterprise user](../../enterprise_user/_index.md), you can reassign contributions
 only to enterprise users in your organization.
 
 This means you cannot accidentally reassign to users outside your organization.
+
+A group Owner can also allow reassignment to non-enterprise users who are already members of the group.
+To turn this on:
+
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your group.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="General" >}}.
+1. Expand {{< ui text="Permissions and group features" >}}.
+1. Select the {{< ui text="UserMapping|Allow reassigning placeholder users to all group members" >}} checkbox.
+
+When you turn on this setting, you can reassign contributions to any active member of the top-level group,
+its subgroups, or its projects who has at least the Guest role.
+Members of groups invited to any of these groups or projects also qualify.
+Pending invitations, access requests, and Minimal Access members do not qualify.
+Members of a group invited with Minimal Access do not qualify either.
+In the {{< ui text="UserMapping|Reassign to" >}} dropdown list, enterprise users have an {{< ui text="Enterprise" >}} badge.
+This setting does not expose GitLab.com users outside your group's membership as reassignment targets.
 
 ## Deleted users
 
@@ -126,7 +149,7 @@ A placeholder user is not created in these scenarios:
 
 ### Placeholder user attributes
 
-Placeholder users are different to regular users and cannot:
+Placeholder users are different from regular users and cannot:
 
 - Sign in.
 - Perform any actions. For example, running pipelines.
@@ -157,10 +180,10 @@ Prerequisites:
 Placeholder users are created on the destination instance while a group or project is imported.
 To view placeholder users created during imports to a top-level group and its subgroups:
 
-1. In the top bar, select **Search or go to** and find your group.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your group.
    This group must be at the top level.
-1. In the left sidebar, select **Manage** > **Members**.
-1. Select the **Placeholders** tab.
+1. In the left sidebar, select {{< ui text="Navigation|Manage" >}} > {{< ui text="Members" >}}.
+1. Select the {{< ui text="UserMapping|Placeholders" >}} tab.
 
 ### Filter for placeholder users
 
@@ -183,9 +206,9 @@ Prerequisites:
 Placeholder users are created on the destination instance while a group or project is imported.
 To filter for placeholder users created during imports for an entire instance:
 
-1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Overview** > **Users**.
-1. In the search box, filter users by **type**.
+1. In the upper-right corner, select {{< ui text="Navigation|Admin" >}}.
+1. In the left sidebar, select {{< ui text="Admin|Instance overview" >}} > {{< ui text="Users" >}}.
+1. In the search box, filter users by {{< ui text="Type" >}}.
 
 ### Creating placeholder users
 
@@ -200,7 +223,7 @@ Placeholder users are created per import source and per top-level group:
 > Placeholder users are associated only with the top-level group.
 > When you delete a subgroup or project, their placeholder users
 > no longer reference any contributions in the top-level group.
-> For testing, you should use a designated top-level group.
+> For testing, see [test a migration](../_index.md#test-a-migration).
 > Deleting placeholder users is proposed in [issue 519391](https://gitlab.com/gitlab-org/gitlab/-/issues/519391)
 > and [issue 537340](https://gitlab.com/gitlab-org/gitlab/-/issues/537340).
 
@@ -249,9 +272,9 @@ A GitLab administrator can [set a placeholder limit](../../../administration/ins
 
 To view your current placeholder user usage and limits:
 
-1. In the top bar, select **Search or go to** and find your group. This group must be at the top level.
-1. Select **Settings** > **Usage quotas**.
-1. Select the **Import** tab.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your group. This group must be at the top level.
+1. Select {{< ui text="Settings" >}} > {{< ui text="UsageQuota|Usage quotas" >}}.
+1. Select the {{< ui text="Import" >}} tab.
 
 You cannot determine the number of placeholder users you need in advance.
 

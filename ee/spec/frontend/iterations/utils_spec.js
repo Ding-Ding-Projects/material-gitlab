@@ -6,25 +6,28 @@ import {
 import { mockIterationsWithCadences, mockIterationsWithoutCadences } from './mock_data';
 
 describe('getIterationPeriod', () => {
-  it.each`
+  describe.each`
     scenario                                                                                                       | startYear | dueYear | currentYear | expected
     ${'formatted for use in an issue and the start and due years are different'}                                   | ${2021}   | ${2022} | ${2024}     | ${'Feb 10, 2021 – Feb 17, 2022'}
     ${'formatted for use in an issue and the start, due and current years are all the same'}                       | ${2021}   | ${2021} | ${2021}     | ${'Feb 10 – 17, 2021'}
     ${'formatted for use in an issue and the start and due years are the same, but they are not the current year'} | ${2021}   | ${2021} | ${2024}     | ${'Feb 10 – 17, 2021'}
     ${'the start and due years are different'}                                                                     | ${2021}   | ${2022} | ${2024}     | ${'Feb 10, 2021 – Feb 17, 2022'}
     ${'the start and due years are the same'}                                                                      | ${2021}   | ${2021} | ${2024}     | ${'Feb 10 – 17, 2021'}
-  `(
-    'returns correctly formatted iteration period when $scenario',
-    ({ startYear, dueYear, currentYear, expected }) => {
-      const iterationDates = {
+  `('when $scenario', ({ startYear, dueYear, currentYear, expected }) => {
+    let iterationDates;
+
+    beforeEach(() => {
+      iterationDates = {
         startDate: new Date(startYear, 1, 10),
         dueDate: new Date(dueYear, 1, 17),
       };
       Date.now = jest.fn(() => new Date(currentYear, 1, 10));
+    });
 
+    it('returns correctly formatted iteration period', () => {
       expect(getIterationPeriod(iterationDates)).toBe(expected);
-    },
-  );
+    });
+  });
 });
 
 describe('groupByIterationCadences', () => {
@@ -52,12 +55,16 @@ describe('groupByIterationCadences', () => {
     expect(groupByIterationCadences(mockIterationsWithCadences)).toStrictEqual(expected);
   });
 
-  it('returns empty array when iterations do not have cadences', () => {
-    expect(groupByIterationCadences(mockIterationsWithoutCadences)).toEqual([]);
+  describe('when iterations do not have cadences', () => {
+    it('returns empty array', () => {
+      expect(groupByIterationCadences(mockIterationsWithoutCadences)).toEqual([]);
+    });
   });
 
-  it('returns empty array when passed an empty array', () => {
-    expect(groupByIterationCadences([])).toEqual([]);
+  describe('when passed an empty array', () => {
+    it('returns empty array', () => {
+      expect(groupByIterationCadences([])).toEqual([]);
+    });
   });
 });
 
@@ -84,11 +91,15 @@ describe('groupOptionsByIterationCadences', () => {
     expect(groupOptionsByIterationCadences(mockIterationsWithCadences)).toStrictEqual(expected);
   });
 
-  it('returns empty array when iterations do not have cadences', () => {
-    expect(groupOptionsByIterationCadences(mockIterationsWithoutCadences)).toEqual([]);
+  describe('when iterations do not have cadences', () => {
+    it('returns empty array', () => {
+      expect(groupOptionsByIterationCadences(mockIterationsWithoutCadences)).toEqual([]);
+    });
   });
 
-  it('returns empty array when passed an empty array', () => {
-    expect(groupOptionsByIterationCadences([])).toEqual([]);
+  describe('when passed an empty array', () => {
+    it('returns empty array', () => {
+      expect(groupOptionsByIterationCadences([])).toEqual([]);
+    });
   });
 });

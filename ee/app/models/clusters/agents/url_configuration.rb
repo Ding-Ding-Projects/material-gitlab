@@ -15,7 +15,11 @@ module Clusters
       belongs_to :project, class_name: '::Project', optional: false
       belongs_to :created_by_user, class_name: 'User', optional: true
 
-      validates :url, url: { schemes: %w[grpc grpcs] }
+      # KAS connects to this URL, so it can't reach the local network unless an administrator allows it.
+      # Checked only on change, so that records stored before the check can still be updated. The presence
+      # check covers a new record with no URL, which url_changed? misses, and reports a blank URL only once.
+      validates :url, presence: true
+      validates :url, public_url: { schemes: %w[grpc grpcs] }, allow_blank: true, if: :url_changed?
 
       validates :ca_cert, certificate: true, allow_blank: true
       validates :tls_host, host: true, allow_blank: true

@@ -35,7 +35,7 @@ module Gitlab
           Payload = Struct.new(:enabled, :models, :group, keyword_init: true)
           Model = Struct.new(
             :ref, :name, :model_provider, :model_description, :cost_indicator,
-            :allowed, :currently_chosen_model_for_feature, :group,
+            :requires_paid_credits, :allowed, :currently_chosen_model_for_feature, :group,
             keyword_init: true
           )
 
@@ -44,8 +44,8 @@ module Gitlab
           # @param model_definition_parser
           #   [Gitlab::Ai::ModelSelection::ModelDefinitionResponseParser]
           # @param offered_models [Array<Hash>] selectable model rows already
-          #   resolved by the decorator (string- or symbol-keyed). Each row
-          #   must include `ref` and the offered-model display attributes.
+          #   resolved by the decorator (symbol-keyed). Each row must include
+          #   `ref` and the offered-model display attributes.
           # @param group [Group, nil] authorization boundary for the
           #   namespace surface; `nil` on the instance/admin surface.
           # @return [Payload] `#enabled`, `#models`, `#group`
@@ -57,24 +57,21 @@ module Gitlab
               enabled: feature_setting.model_allowlist_enabled,
               group: group,
               models: Array(offered_models).map do |model|
-                ref = attribute_for(model, :ref)
+                ref = model[:ref]
 
                 Model.new(
                   ref: ref,
-                  name: attribute_for(model, :name),
-                  model_provider: attribute_for(model, :model_provider),
-                  model_description: attribute_for(model, :model_description),
-                  cost_indicator: attribute_for(model, :cost_indicator),
+                  name: model[:name],
+                  model_provider: model[:model_provider],
+                  model_description: model[:model_description],
+                  cost_indicator: model[:cost_indicator],
+                  requires_paid_credits: model[:requires_paid_credits],
                   allowed: effective_refs.include?(ref),
                   currently_chosen_model_for_feature: ref == chosen_ref,
                   group: group
                 )
               end
             )
-          end
-
-          def attribute_for(model, key)
-            model.key?(key) ? model[key] : model[key.to_s]
           end
         end
       end

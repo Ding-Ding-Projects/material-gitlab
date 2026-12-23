@@ -11,7 +11,7 @@ module API
           expose :description, documentation: { type: 'String' }
           expose(:user_id, documentation: { type: 'String' }) { |model| model.user_id.to_s }
           expose :metadata, as: :tags, using: ::API::Entities::Ml::Mlflow::KeyValue, documentation: { is_array: true }
-          expose :versions, as: :latest_versions, using: ::API::Entities::Ml::Mlflow::ModelVersion, documentation: { is_array: true }
+          expose :latest_versions, using: ::API::Entities::Ml::Mlflow::ModelVersion, documentation: { is_array: true }
 
           private
 
@@ -25,6 +25,12 @@ module API
 
           def description
             object.description.to_s
+          end
+
+          def latest_versions
+            return [object.latest_version].compact if options[:latest_version_only]
+
+            object.versions
           end
         end
       end

@@ -3,137 +3,130 @@
 require 'spec_helper'
 
 RSpec.describe UserPolicy, feature_category: :user_management do
-  let(:current_user) { create(:user) }
-  let(:user) { create(:user) }
+  let_it_be(:admin) { create(:admin) }
+  let_it_be(:ghost) { create(:user, :ghost) }
+  let_it_be(:other_user) { create(:user) }
+  let_it_be_with_reload(:user) { create(:user) }
+
+  let(:current_user) { other_user }
 
   subject { described_class.new(current_user, user) }
 
   shared_examples 'changing a user' do |ability|
     context 'when a regular user tries to update another regular user' do
-      it { is_expected.not_to be_allowed(ability) }
+      it { expect_disallowed(ability) }
     end
 
     context 'when a regular user tries to update themselves' do
       let(:current_user) { user }
 
-      it { is_expected.to be_allowed(ability) }
+      it { expect_allowed(ability) }
     end
 
     context 'when an admin user tries to update a regular user' do
-      let(:current_user) { create(:user, :admin) }
+      let(:current_user) { admin }
 
       context 'when admin mode enabled', :enable_admin_mode do
-        it { is_expected.to be_allowed(ability) }
+        it { expect_allowed(ability) }
       end
 
       context 'when admin mode disabled' do
-        it { is_expected.not_to be_allowed(ability) }
+        it { expect_disallowed(ability) }
       end
     end
 
     context 'when an admin user tries to update a ghost user' do
-      let(:current_user) { create(:user, :admin) }
-      let(:user) { create(:user, :ghost) }
+      let(:current_user) { admin }
+      let(:user) { ghost }
 
       context 'when admin mode enabled', :enable_admin_mode do
-        it { is_expected.not_to be_allowed(ability) }
+        it { expect_disallowed(ability) }
       end
 
       context 'when admin mode disabled' do
-        it { is_expected.not_to be_allowed(ability) }
+        it { expect_disallowed(ability) }
       end
     end
   end
 
   describe "updating a user's name" do
-    context 'when `disable_name_update_for_users` feature is available' do
-      before do
-        stub_licensed_features(disable_name_update_for_users: true)
-      end
+    let(:current_user) { user }
 
-      context 'when the ability to update their name is not disabled for users' do
-        before do
-          stub_application_setting(updating_name_disabled_for_users: false)
-        end
+    it { expect_allowed(:update_name) }
 
-        it_behaves_like 'changing a user', :update_name
-      end
+    context 'when the user cannot update the user' do
+      let(:current_user) { other_user }
 
-      context 'when the ability to update their name is disabled for users' do
-        before do
-          stub_application_setting(updating_name_disabled_for_users: true)
-        end
-
-        context 'for a regular user' do
-          it { is_expected.not_to be_allowed(:update_name) }
-        end
-
-        context 'for a ghost user' do
-          let(:current_user) { create(:user, :ghost) }
-
-          it { is_expected.not_to be_allowed(:update_name) }
-        end
-
-        context 'for an admin user' do
-          let(:current_user) { create(:admin) }
-
-          context 'when admin mode enabled', :enable_admin_mode do
-            it { is_expected.to be_allowed(:update_name) }
-          end
-
-          context 'when admin mode disabled' do
-            it { is_expected.not_to be_allowed(:update_name) }
-          end
-
-          context 'when admin mode is disabled, and then enabled following sessionless login' do
-            def policy
-              # method, because we want a fresh cache each time.
-              described_class.new(current_user, user)
-            end
-
-            it 'changes from prevented to allowed', :request_store do
-              expect { Gitlab::Auth::CurrentUserMode.bypass_session!(current_user.id) }
-                .to change { policy.allowed?(:update_name) }.from(false).to(true)
-            end
-          end
-        end
-      end
+      it { expect_disallowed(:update_name) }
     end
 
-    context 'when `disable_name_update_for_users` feature is not available' do
+    context 'when updating names is disabled for users' do
       before do
-        stub_licensed_features(disable_name_update_for_users: false)
+        stub_licensed_features(disable_name_update_for_users: true)
+        stub_application_setting(updating_name_disabled_for_users: true)
       end
 
-      it_behaves_like 'changing a user', :update_name
+      it { expect_disallowed(:update_name) }
+
+      context 'for an admin user' do
+        let(:current_user) { admin }
+
+        context 'when admin mode enabled', :enable_admin_mode do
+          it { expect_allowed(:update_name) }
+        end
+
+        context 'when admin mode disabled' do
+          it { expect_disallowed(:update_name) }
+        end
+
+        context 'when admin mode is disabled, and then enabled following sessionless login' do
+          def policy
+            # method, because we want a fresh cache each time.
+            described_class.new(current_user, user)
+          end
+
+          it 'changes from prevented to allowed', :request_store do
+            expect { Gitlab::Auth::CurrentUserMode.bypass_session!(current_user.id) }
+              .to change { policy.allowed?(:update_name) }.from(false).to(true)
+          end
+        end
+      end
+
+      context 'when `disable_name_update_for_users` feature is not available' do
+        before do
+          stub_licensed_features(disable_name_update_for_users: false)
+        end
+
+        it { expect_allowed(:update_name) }
+      end
     end
   end
 
-  describe ':destroy_user' do
+  describe ':delete_user' do
     context 'when user is not self', :enable_admin_mode do
-      let(:current_user) { create(:user, :admin) }
+      let(:current_user) { admin }
 
-      it { is_expected.to be_allowed(:destroy_user) }
+      it { expect_allowed(:delete_user) }
     end
 
     context 'when user is self' do
       let(:current_user) { user }
 
-      it { is_expected.to be_allowed(:destroy_user) }
+      it { expect_allowed(:delete_user) }
 
       context 'when the user password is automatically set' do
         before do
           current_user.update!(password_automatically_set: true)
         end
 
-        it { is_expected.to be_allowed(:destroy_user) }
+        it { expect_allowed(:delete_user) }
 
         context 'on GitLab.com' do
           before do
             allow(::Gitlab).to receive(:com?).and_return(true)
           end
 
-          it { is_expected.not_to be_allowed(:destroy_user) }
+          it { expect_disallowed(:delete_user) }
         end
       end
     end
@@ -142,7 +135,6 @@ RSpec.describe UserPolicy, feature_category: :user_management do
       let(:enterprise_group) { create(:group) }
       let(:enterprise_user) { create(:user, enterprise_group: enterprise_group) }
 
-      let(:current_user) { create(:user) }
       let(:user) { enterprise_user }
 
       before do
@@ -154,14 +146,14 @@ RSpec.describe UserPolicy, feature_category: :user_management do
           enterprise_group.add_owner(current_user)
         end
 
-        it { is_expected.to be_allowed(:destroy_user) }
+        it { expect_allowed(:delete_user) }
 
         context 'when the GitLab instance is not GitLab.com' do
           before do
             allow(::Gitlab).to receive(:com?).and_return(false)
           end
 
-          it { is_expected.not_to be_allowed(:destroy_user) }
+          it { expect_disallowed(:delete_user) }
         end
 
         context 'when the domain verification feature is not available' do
@@ -169,19 +161,19 @@ RSpec.describe UserPolicy, feature_category: :user_management do
             stub_licensed_features(domain_verification: false)
           end
 
-          it { is_expected.not_to be_allowed(:destroy_user) }
+          it { expect_disallowed(:delete_user) }
         end
 
         context 'when the user is not an enterprise user' do
           let(:user) { create(:user) }
 
-          it { is_expected.not_to be_allowed(:destroy_user) }
+          it { expect_disallowed(:delete_user) }
         end
 
         context 'when the user is an enterprise user of another enterprise group' do
           let(:user) { create(:enterprise_user) }
 
-          it { is_expected.not_to be_allowed(:destroy_user) }
+          it { expect_disallowed(:delete_user) }
         end
       end
 
@@ -190,7 +182,7 @@ RSpec.describe UserPolicy, feature_category: :user_management do
           enterprise_group.add_maintainer(current_user)
         end
 
-        it { is_expected.not_to be_allowed(:destroy_user) }
+        it { expect_disallowed(:delete_user) }
       end
     end
   end
@@ -203,7 +195,7 @@ RSpec.describe UserPolicy, feature_category: :user_management do
         stub_ee_application_setting(personal_access_tokens_disabled?: true)
       end
 
-      it { is_expected.to be_disallowed(:create_personal_access_token) }
+      it { expect_disallowed(:create_personal_access_token) }
     end
 
     context 'when personal access tokens are disabled by enterprise group' do
@@ -222,13 +214,71 @@ RSpec.describe UserPolicy, feature_category: :user_management do
       context 'for non-enterprise users of the group' do
         let(:current_user) { enterprise_user_of_another_group }
 
-        it { is_expected.to be_allowed(:create_personal_access_token) }
+        it { expect_allowed(:create_personal_access_token) }
       end
 
       context 'for enterprise users of the group' do
         let(:current_user) { enterprise_user_of_the_group }
 
-        it { is_expected.to be_disallowed(:create_personal_access_token) }
+        it { expect_disallowed(:create_personal_access_token) }
+      end
+    end
+  end
+
+  describe 'tokens for a Duo automation service account' do
+    include_context 'with scheduled triggers available'
+
+    let_it_be(:project) { create(:project, group: create(:group)) }
+    let_it_be_with_reload(:user) do
+      create(:user, :service_account, composite_identity_enforced: false,
+        provisioned_by_project: project, developer_of: project)
+    end
+
+    let(:current_user) { admin }
+
+    context 'when admin mode is enabled', :enable_admin_mode do
+      it { expect_allowed(:create_personal_access_token, :rotate_personal_access_token) }
+
+      context 'when the account backs an automation' do
+        before do
+          create(:ai_flow_trigger, :for_catalog_consumer, project: project,
+            event_types: [::Ai::FlowTrigger::EVENT_TYPES[:scheduled]],
+            autonomous_service_account: user)
+        end
+
+        it { expect_disallowed(:create_personal_access_token, :rotate_personal_access_token) }
+
+        context 'when the account is the current user' do
+          let(:current_user) { user }
+
+          it { expect_disallowed(:create_personal_access_token, :rotate_personal_access_token) }
+        end
+      end
+    end
+
+    context 'when the current user administers the project service accounts' do
+      using RSpec::Parameterized::TableSyntax
+
+      where(:role) { %i[maintainer owner] }
+
+      with_them do
+        let(:current_user) { other_user }
+
+        before do
+          project.add_member(other_user, role)
+        end
+
+        it { expect_allowed(:create_personal_access_token, :rotate_personal_access_token) }
+
+        context 'when the account backs an automation' do
+          before do
+            create(:ai_flow_trigger, :for_catalog_consumer, project: project,
+              event_types: [::Ai::FlowTrigger::EVENT_TYPES[:scheduled]],
+              autonomous_service_account: user)
+          end
+
+          it { expect_disallowed(:create_personal_access_token, :rotate_personal_access_token) }
+        end
       end
     end
   end
@@ -253,18 +303,18 @@ RSpec.describe UserPolicy, feature_category: :user_management do
         end
 
         context 'for a regular user' do
-          it { is_expected.not_to be_allowed(:make_profile_private) }
+          it { expect_disallowed(:make_profile_private) }
         end
 
         context 'for an admin user' do
-          let(:current_user) { create(:admin) }
+          let(:current_user) { admin }
 
           context 'when admin mode enabled', :enable_admin_mode do
-            it { is_expected.to be_allowed(:make_profile_private) }
+            it { expect_allowed(:make_profile_private) }
           end
 
           context 'when admin mode disabled' do
-            it { is_expected.not_to be_allowed(:make_profile_private) }
+            it { expect_disallowed(:make_profile_private) }
           end
         end
       end
@@ -303,7 +353,7 @@ RSpec.describe UserPolicy, feature_category: :user_management do
         stub_application_setting(make_profile_private: make_profile_private?)
       end
 
-      it { is_expected.to(allowed? ? be_allowed(:read_user_profile) : be_disallowed(:read_user_profile)) }
+      it { allowed? ? expect_allowed(:read_user_profile) : expect_disallowed(:read_user_profile) }
     end
   end
 end

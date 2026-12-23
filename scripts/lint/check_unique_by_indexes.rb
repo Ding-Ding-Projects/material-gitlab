@@ -16,6 +16,7 @@
 #
 
 require 'open3'
+require_relative '../../tooling/lib/tooling/domains'
 
 class UniqueByIndexChecker
   UNIQUE_BY_PATTERNS = [
@@ -31,11 +32,20 @@ class UniqueByIndexChecker
   ].freeze
 
   STRUCTURE_SQL_PATTERNS = [
-    /CREATE UNIQUE INDEX\s+\S+\s+ON\s+(?:ONLY\s+)?(\S+)\s+USING\s+\w+\s*\(([^)]+)\)/i,
-    /ADD CONSTRAINT\s+\S+\s+UNIQUE\s*\(([^)]+)\)/i
+    /CREATE UNIQUE INDEX\s+(\S+)\s+ON\s+(?:ONLY\s+)?\S+\s+USING\s+\w+\s*\(([^)]+)\)/i,
+    /ADD CONSTRAINT\s+(\S+)\s+UNIQUE\s*\(([^)]+)\)/i
   ].freeze
 
-  def initialize
+  PRIMARY_KEY_PATTERN = /ADD CONSTRAINT\s+\S+\s+PRIMARY KEY\s*\(([^)]+)\)/i
+
+  SPEC_PATH = %r{\A#{Tooling::Domains::PATH_PREFIX}(?:ee/)?spec/}
+
+  MIGRATE_INDEX_NAME_PATTERN = /\bname:\s*(?:[:'"](?<literal>\w+)|(?<constant>[A-Z][A-Z0-9_]*))/
+
+  MIGRATE_INDEX_CALL_START = /(?=\b(?:add_\w*index|prepare_async_index|remove_\w*index\w*|t\.index)\b)/
+
+  def initialize(base_sha = nil)
+    @base_sha = base_sha unless base_sha.to_s.empty?
     @errors = []
   end
 
@@ -67,11 +77,16 @@ class UniqueByIndexChecker
   private
 
   def changed_files
-    @changed_files ||= run_git_command('diff', '--name-only', "#{base_ref}...HEAD").split("\n")
+    @changed_files ||= run_git_command('diff', '--name-only', diff_range).split("\n")
   end
 
   def base_ref
-    @base_ref ||= ENV.fetch('CI_MERGE_REQUEST_DIFF_BASE_SHA', 'origin/master')
+    @base_sha || 'origin/master'
+  end
+
+  # CI passes the base commit but not the history to it, so a three-dot diff finds no merge base.
+  def diff_range
+    @base_sha ? "#{@base_sha}..HEAD" : "#{base_ref}...HEAD"
   end
 
   def run_git_command(*args)
@@ -87,9 +102,8 @@ class UniqueByIndexChecker
 
   def code_file?(file)
     return false unless file.end_with?('.rb')
-    return false if file.start_with?('db/')
-    return false if file.start_with?('spec/')
-    return false if file.start_with?('ee/spec/')
+    return false if file.start_with?('db/', 'ee/db/')
+    return false if file.match?(SPEC_PATH)
 
     true
   end
@@ -100,7 +114,7 @@ class UniqueByIndexChecker
     files.each do |file|
       next unless File.exist?(file)
 
-      diff = run_git_command('diff', "#{base_ref}...HEAD", '--', file)
+      diff = run_git_command('diff', diff_range, '--', file)
 
       diff.each_line do |line|
         next unless line.start_with?('+') && !line.start_with?('+++')
@@ -124,11 +138,14 @@ class UniqueByIndexChecker
     return indexes if base_structure.empty?
 
     STRUCTURE_SQL_PATTERNS.each do |pattern|
-      base_structure.scan(pattern) do |match|
-        columns_str = match.last
-        columns = parse_sql_columns(columns_str)
-        indexes << columns
+      base_structure.scan(pattern) do |name, columns_str|
+        indexes << parse_sql_columns(columns_str)
+        indexes << name.delete('"')
       end
+    end
+
+    base_structure.scan(PRIMARY_KEY_PATTERN) do |(columns_str)|
+      indexes << parse_sql_columns(columns_str)
     end
 
     indexes
@@ -148,9 +165,26 @@ class UniqueByIndexChecker
           indexes << parse_columns(match[0])
         end
       end
+
+      indexes.merge(extract_index_names(content))
     end
 
     indexes
+  end
+
+  def extract_index_names(content)
+    content.split(MIGRATE_INDEX_CALL_START).filter_map do |chunk|
+      next unless chunk.start_with?('add_concurrent_index') && chunk.match?(/unique:\s*true/)
+
+      match = chunk.match(MIGRATE_INDEX_NAME_PATTERN)
+      next unless match
+
+      match[:literal] || constant_value(content, match[:constant])
+    end
+  end
+
+  def constant_value(content, constant)
+    content[/\b#{constant}\s*=\s*[:'"](\w+)/, 1]
   end
 
   def parse_columns(match_str)
@@ -173,6 +207,7 @@ class UniqueByIndexChecker
   def check_violations(unique_bys, safe_indexes)
     unique_bys.each do |ub|
       next if safe_indexes.include?(ub[:columns])
+      next if ub[:columns].one? && safe_indexes.include?(ub[:columns].first)
 
       @errors << ub
     end
@@ -202,4 +237,4 @@ class UniqueByIndexChecker
   end
 end
 
-exit UniqueByIndexChecker.new.run if $PROGRAM_NAME == __FILE__
+exit UniqueByIndexChecker.new(ARGV[0]).run if $PROGRAM_NAME == __FILE__

@@ -2,10 +2,8 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Rails YAML safe load' do
+RSpec.describe 'Rails YAML safe load', feature_category: :database do
   let_it_be(:project_namespace) { create(:project_namespace) }
-
-  let(:unsafe_load) { false }
 
   let(:klass) do
     Class.new(ActiveRecord::Base) do
@@ -22,7 +20,7 @@ RSpec.describe 'Rails YAML safe load' do
     let(:data) do
       {
         'time' => Time.now,
-        'date' => Date.today,
+        'date' => Date.current,
         'number' => 1,
         'hashie-array' => Hashie::Array.new([1, 2]),
         'array' => [5, 6]

@@ -36,11 +36,7 @@ RSpec.describe Namespaces::ServiceAccounts::BaseCreateService, feature_category:
   end
 
   describe '#creation_allowed?' do
-    context 'when SaaS', :saas do
-      before do
-        stub_saas_features(gitlab_com_subscriptions: true)
-      end
-
+    context 'when SaaS', :saas, :saas_gitlab_com_subscriptions do
       it 'delegates to Authn::ServiceAccounts.creation_allowed_for_saas?', :enable_admin_mode do
         expect(::Authn::ServiceAccounts).to receive(:creation_allowed_for_saas?)
           .with(group)
@@ -67,11 +63,7 @@ RSpec.describe Namespaces::ServiceAccounts::BaseCreateService, feature_category:
   context 'when resource is nil (root_namespace is nil)' do
     let(:resource_for_test) { nil }
 
-    context 'on SaaS', :saas, :enable_admin_mode do
-      before do
-        stub_saas_features(gitlab_com_subscriptions: true)
-      end
-
+    context 'on SaaS', :saas, :enable_admin_mode, :saas_gitlab_com_subscriptions do
       it 'returns an error due to nil resource' do
         result = service.execute
 

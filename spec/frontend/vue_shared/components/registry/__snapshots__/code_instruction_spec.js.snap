@@ -25,7 +25,6 @@ exports[`Package code instruction multiline to match the snapshot 1`] = `
       text="this is some
 multiline text"
       title="Copy the command"
-      toastmessage="Copied to clipboard."
       tooltipplacement="top"
       variant="default"
     />

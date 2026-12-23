@@ -25,4 +25,29 @@ RSpec.describe Ml::ModelMetadata, feature_category: :mlops do
       end.to raise_error.with_message(/Model must exist/)
     end
   end
+
+  describe '.bulk_create!' do
+    let_it_be(:model) { create(:ml_models) }
+
+    def build_records(*names)
+      names.map { |name| described_class.new(model: model, project_id: model.project_id, name: name, value: 'v') }
+    end
+
+    it 'raises an error when a name is already taken by an existing record' do
+      create(:ml_model_metadata, model: model, name: 'tag1')
+
+      expect { described_class.bulk_create!(build_records('tag2', 'tag1'), existing: model.metadata) }
+        .to raise_error(ActiveRecord::RecordInvalid, "Validation failed: Name 'tag1' already taken")
+        .and not_change { model.metadata.count }
+    end
+
+    it 'persists every attribute of the records' do
+      described_class.bulk_create!(build_records('tag1'), existing: model.metadata)
+
+      record = model.metadata.find_by(name: 'tag1')
+      expect(record).to have_attributes(value: 'v', project_id: model.project_id)
+      expect(record.created_at).to be_present
+      expect(record.updated_at).to be_present
+    end
+  end
 end

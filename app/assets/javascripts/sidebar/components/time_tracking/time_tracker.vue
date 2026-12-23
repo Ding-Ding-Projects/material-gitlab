@@ -9,7 +9,8 @@ import {
 } from '@gitlab/ui';
 import { TYPE_ISSUE, TYPE_MERGE_REQUEST } from '~/issues/constants';
 import { BV_SHOW_MODAL } from '~/lib/utils/constants';
-import { s__, __ } from '~/locale';
+import { localizeTimeTrackingDuration } from '~/lib/utils/datetime_utility';
+import { s__ } from '~/locale';
 
 import { timeTrackingQueries } from '../../queries/constants';
 import eventHub from '../../event_hub';
@@ -24,8 +25,6 @@ import SetTimeEstimateForm from './set_time_estimate_form.vue';
 export default {
   name: 'IssuableTimeTracker',
   i18n: {
-    noTimeTrackingText: __('No estimate or time spent'),
-    estimatedOnlyText: s__('TimeTracking|Estimated:'),
     addTimeEntryText: s__('TimeTracking|Add time entry'),
   },
   components: {
@@ -111,6 +110,9 @@ export default {
   apollo: {
     // eslint-disable-next-line @gitlab/vue-no-undef-apollo-properties
     issuableTimeTracking: {
+      context: {
+        batchKey: 'MRSidebarData',
+      },
       query() {
         return timeTrackingQueries[this.issuableType].query;
       },
@@ -145,7 +147,7 @@ export default {
   },
   computed: {
     isTimeTrackingInfoLoading() {
-      return this.$apollo?.queries.issuableTimeTracking?.loading ?? false;
+      return this.$apollo.queries.issuableTimeTracking.loading;
     },
     timeEstimate() {
       return this.timeTracking?.timeEstimate || 0;
@@ -154,10 +156,10 @@ export default {
       return this.timeTracking?.totalTimeSpent || 0;
     },
     humanTimeEstimate() {
-      return this.timeTracking?.humanTimeEstimate || '';
+      return localizeTimeTrackingDuration(this.timeTracking?.humanTimeEstimate || '');
     },
     humanTotalTimeSpent() {
-      return this.timeTracking?.humanTotalTimeSpent || '';
+      return localizeTimeTrackingDuration(this.timeTracking?.humanTotalTimeSpent || '');
     },
     hasTotalTimeSpent() {
       return Boolean(this.totalTimeSpent);
@@ -197,7 +199,7 @@ export default {
     },
   },
   created() {
-    eventHub.$on('timeTracker:refresh', this.refresh);
+    eventHub.$on('time-tracker-refresh', this.refresh);
   },
   methods: {
     refresh() {
@@ -252,14 +254,14 @@ export default {
     </div>
     <div v-if="!isTimeTrackingInfoLoading" class="hide-collapsed">
       <div v-if="showEstimateOnlyState" data-testid="estimateOnlyPane">
-        {{ $options.i18n.estimatedOnlyText }} {{ humanTimeEstimate }}
+        {{ s__('TimeTracking|Estimated:') }} {{ humanTimeEstimate }}
       </div>
       <time-tracking-spent-only-pane
         v-if="showSpentOnlyState"
         :time-spent-human-readable="humanTotalTimeSpent"
       />
       <div v-if="showNoTimeTrackingState" data-testid="noTrackingPane">
-        <span class="gl-text-subtle">{{ $options.i18n.noTimeTrackingText }}</span>
+        <span class="gl-text-subtle">{{ __('No estimate or time spent') }}</span>
       </div>
       <time-tracking-comparison-pane
         v-if="showComparisonState"

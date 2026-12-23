@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::Graphql::Pagination::ElasticConnection, feature_category: :global_search do
-  let(:context) { instance_double(GraphQL::Query::Context, schema: GitlabSchema) }
+  let(:context) { instance_double(GraphQL::Query::Context, schema: GitlabSchema, namespace: {}) }
   let(:all_nodes) { instance_double(Search::Elastic::Relation) }
   let(:arguments) { {} }
   let(:connection_options) { { context: context }.merge(arguments) }

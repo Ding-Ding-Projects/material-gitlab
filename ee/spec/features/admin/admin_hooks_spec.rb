@@ -16,7 +16,7 @@ RSpec.describe 'Admin::Hooks EE', feature_category: :webhooks do
     it 'renders EE hook events' do
       visit admin_hooks_path
       click_button 'Add new webhook'
-      expect(page).to have_content('Member approval events')
+      expect(page).to have_text('Member approval events')
     end
 
     it 'adds new Hook' do
@@ -30,7 +30,7 @@ RSpec.describe 'Admin::Hooks EE', feature_category: :webhooks do
         click_button 'Add webhook'
 
         expect(page).to have_current_path(admin_hooks_path, ignore_query: true)
-        expect(page).to have_content(url)
+        expect(page).to have_text(url)
       end.to change { SystemHook.count }.by(1)
 
       # Verify the checkbox is checked on the page

@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Rails Endpoints
 ---
 
@@ -49,9 +49,9 @@ Response:
 }
 ```
 
-### List new, resolved, and existing merge request code quality findings
+### List new and resolved merge request code quality findings
 
-Get a list of new, resolved, and existing code quality Findings, if any.
+Get a list of new and resolved code quality findings, if any.
 
 ```plaintext
 GET /projects/:id/merge_requests/:merge_request_iid/codequality_reports.json
@@ -71,7 +71,6 @@ GET /projects/:id/merge_requests/:merge_request_iid/codequality_reports.json
     }
   ],
   "resolved_errors": [],
-  "existing_errors": [],
   "summary": { "total": 1, "resolved": 0, "errored": 1 }
 }
 ```

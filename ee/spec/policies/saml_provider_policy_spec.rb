@@ -1,70 +1,46 @@
 # frozen_string_literal: true
+
 require 'spec_helper'
 
 RSpec.describe SamlProviderPolicy, feature_category: :system_access do
-  let(:group_visibility) { :public }
-  let(:group) { create(:group, group_visibility) }
+  let_it_be(:public_group) { create(:group, :public) }
+  let_it_be_with_reload(:private_group) { create(:group, :private) }
+
+  let(:group) { private_group }
   let(:saml_provider) { create(:saml_provider, group: group) }
 
-  context 'with a user' do
-    let(:user) { create(:user) }
+  subject(:policy) { described_class.new(actor, saml_provider) }
 
-    subject { described_class.new(user, saml_provider) }
+  specify { expect(described_class).to delegate_to(GroupPolicy) }
 
-    it 'allows access to public groups' do
-      is_expected.to be_allowed(:sign_in_with_saml_provider)
-    end
+  context 'when the group is public' do
+    let(:group) { public_group }
+    let(:actor) { nil }
 
-    it 'allows access to private groups' do
-      group.update!(visibility_level: Gitlab::VisibilityLevel::PRIVATE)
-
-      is_expected.to be_allowed(:sign_in_with_saml_provider)
-    end
+    it { expect_allowed(:sign_in_with_saml_provider) }
   end
 
-  context 'with a token actor' do
-    subject { described_class.new(token_actor, saml_provider) }
+  context 'when the user is signed in' do
+    let(:actor) { create(:user) }
 
-    context 'valid token' do
-      let(:token_actor) { Gitlab::Auth::GroupSaml::TokenActor.new(group.saml_discovery_token) }
-
-      it 'allows access to public groups' do
-        is_expected.to be_allowed(:sign_in_with_saml_provider)
-      end
-
-      it 'allows access to private groups' do
-        group.update!(visibility_level: Gitlab::VisibilityLevel::PRIVATE)
-
-        is_expected.to be_allowed(:sign_in_with_saml_provider)
-      end
-    end
-
-    context 'invalid or missing token' do
-      let(:token_actor) { Gitlab::Auth::GroupSaml::TokenActor.new("xyz") }
-
-      it 'allows anonymous access to public groups' do
-        is_expected.to be_allowed(:sign_in_with_saml_provider)
-      end
-
-      it 'prevents access to private groups' do
-        group.update!(visibility_level: Gitlab::VisibilityLevel::PRIVATE)
-
-        is_expected.not_to be_allowed(:sign_in_with_saml_provider)
-      end
-    end
+    it { expect_allowed(:sign_in_with_saml_provider) }
   end
 
-  context 'without a user or actor' do
-    subject { described_class.new(nil, saml_provider) }
+  context 'with a valid discovery token' do
+    let(:actor) { Gitlab::Auth::GroupSaml::TokenActor.new(group.saml_discovery_token) }
 
-    it 'allows access to public groups' do
-      is_expected.to be_allowed(:sign_in_with_saml_provider)
-    end
+    it { expect_allowed(:sign_in_with_saml_provider) }
+  end
 
-    it 'prevents access to private groups' do
-      group.update!(visibility_level: Gitlab::VisibilityLevel::PRIVATE)
+  context 'with an invalid discovery token' do
+    let(:actor) { Gitlab::Auth::GroupSaml::TokenActor.new('xyz') }
 
-      is_expected.not_to be_allowed(:sign_in_with_saml_provider)
-    end
+    it { expect_disallowed(:sign_in_with_saml_provider) }
+  end
+
+  context 'without a user or token' do
+    let(:actor) { nil }
+
+    it { expect_disallowed(:sign_in_with_saml_provider) }
   end
 end

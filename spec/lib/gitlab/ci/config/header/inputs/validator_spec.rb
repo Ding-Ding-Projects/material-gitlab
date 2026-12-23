@@ -16,9 +16,7 @@ RSpec.describe Gitlab::Ci::Config::Header::Inputs::Validator, feature_category: 
 
   describe '#validate!' do
     before do
-      Gitlab::Ci::Config::FeatureFlags.with_actor(nil) do
-        inputs.compose!
-      end
+      Gitlab::Ci::Config::FeatureFlags.with_actor(nil) { inputs.compose! }
     end
 
     context 'when inputs are valid' do
@@ -60,6 +58,25 @@ RSpec.describe Gitlab::Ci::Config::Header::Inputs::Validator, feature_category: 
         validator.validate!
         expect(inputs).not_to be_valid
         expect(inputs.errors).to include(match(/rule\[0\] references undefined inputs: undefined_input/))
+      end
+    end
+
+    context 'when a rule references an undefined input through a negation' do
+      let(:inputs_hash) do
+        {
+          region: {
+            rules: [
+              { if: '!$[[ inputs.missing ]]', options: %w[eu], default: 'eu' },
+              { options: %w[us], default: 'us' }
+            ]
+          }
+        }
+      end
+
+      it 'adds an error for undefined input reference', :aggregate_failures do
+        validator.validate!
+        expect(inputs).not_to be_valid
+        expect(inputs.errors).to include(match(/rule\[0\] references undefined inputs: missing/))
       end
     end
 
@@ -186,6 +203,25 @@ RSpec.describe Gitlab::Ci::Config::Header::Inputs::Validator, feature_category: 
       end
 
       it 'detects and reports circular dependency' do
+        validator.validate!
+        expect(inputs).not_to be_valid
+        expect(inputs.errors).to include(match(/circular dependency detected/))
+      end
+    end
+
+    context 'when there is a circular dependency through a negation' do
+      let(:inputs_hash) do
+        {
+          region: {
+            rules: [{ if: '!($[[ inputs.size ]] == "large")', options: %w[us], default: 'us' }]
+          },
+          size: {
+            rules: [{ if: '!$[[ inputs.region ]]', options: %w[large], default: 'large' }]
+          }
+        }
+      end
+
+      it 'detects and reports circular dependency', :aggregate_failures do
         validator.validate!
         expect(inputs).not_to be_valid
         expect(inputs.errors).to include(match(/circular dependency detected/))

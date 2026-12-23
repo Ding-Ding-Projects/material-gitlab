@@ -32,7 +32,6 @@ module RemoteDevelopment
     scope :with_variable_type_environment, -> { where(variable_type: ENVIRONMENT_TYPE) }
     scope :with_variable_type_file, -> { where(variable_type: FILE_TYPE) }
 
-    scope :by_workspace_ids, ->(ids) { where(workspace_id: ids) }
     scope :by_project_ids, ->(ids) { where(project_id: ids) }
 
     scope :user_provided, -> {

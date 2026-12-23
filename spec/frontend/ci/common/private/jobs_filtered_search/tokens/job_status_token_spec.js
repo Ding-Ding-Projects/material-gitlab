@@ -37,6 +37,7 @@ describe('Job Status Token', () => {
         GlFilteredSearchToken: stubComponent(GlFilteredSearchToken, {
           template: `<div><slot name="suggestions"></slot></div>`,
         }),
+        GlFilteredSearchSuggestion: stubComponent(GlFilteredSearchSuggestion),
       },
     });
   };
@@ -54,5 +55,20 @@ describe('Job Status Token', () => {
 
     expect(findAllFilteredSearchSuggestions()).toHaveLength(expectedLength);
     expect(findAllGlIcons()).toHaveLength(expectedLength);
+  });
+
+  it('renders a named icon for every suggestion', () => {
+    findAllGlIcons().wrappers.forEach((icon) => {
+      expect(icon.props('name')).toEqual(expect.any(String));
+    });
+  });
+
+  it('renders the WAITING_FOR_RESOURCE suggestion with its label and icon', () => {
+    const suggestion = findAllFilteredSearchSuggestions().wrappers.find(
+      (item) => item.props('value') === 'WAITING_FOR_RESOURCE',
+    );
+
+    expect(suggestion.text()).toBe('Waiting for resource');
+    expect(suggestion.findComponent(GlIcon).props('name')).toBe('status-waiting');
   });
 });

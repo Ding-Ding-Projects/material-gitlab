@@ -51,40 +51,52 @@ describe('getInitialCategoryKey', () => {
     ).toBe('exposure');
   });
 
-  it('returns null when only reserved keys are present', () => {
-    expect(
-      getInitialCategoryKey({
-        projects: { including: [{ id: 5 }] },
-      }),
-    ).toBe(null);
+  describe('when only reserved keys are present', () => {
+    it('returns null', () => {
+      expect(
+        getInitialCategoryKey({
+          projects: { including: [{ id: 5 }] },
+        }),
+      ).toBe(null);
+    });
   });
 
-  it('returns null when the candidate key has no including or excluding', () => {
-    expect(getInitialCategoryKey({ business_impact: {} })).toBe(null);
+  describe('when the candidate key has no including or excluding', () => {
+    it('returns null', () => {
+      expect(getInitialCategoryKey({ business_impact: {} })).toBe(null);
+    });
   });
 });
 
 describe('getInitialExceptionType', () => {
-  it('returns "including" when no category is present', () => {
-    expect(getInitialExceptionType({})).toBe('including');
+  describe('when no category is present', () => {
+    it('returns "including"', () => {
+      expect(getInitialExceptionType({})).toBe('including');
+    });
   });
 
-  it('returns "including" when the category uses the including key', () => {
-    expect(getInitialExceptionType({ business_impact: { including: [{ id: 1 }] } })).toBe(
-      'including',
-    );
+  describe('when the category uses the including key', () => {
+    it('returns "including"', () => {
+      expect(getInitialExceptionType({ business_impact: { including: [{ id: 1 }] } })).toBe(
+        'including',
+      );
+    });
   });
 
-  it('returns "excluding" when the category uses the excluding key', () => {
-    expect(getInitialExceptionType({ business_impact: { excluding: [{ id: 2 }] } })).toBe(
-      'excluding',
-    );
+  describe('when the category uses the excluding key', () => {
+    it('returns "excluding"', () => {
+      expect(getInitialExceptionType({ business_impact: { excluding: [{ id: 2 }] } })).toBe(
+        'excluding',
+      );
+    });
   });
 });
 
 describe('getInitialIncludingAttributeIds', () => {
-  it('returns an empty array when no category is selected', () => {
-    expect(getInitialIncludingAttributeIds({})).toEqual([]);
+  describe('when no category is selected', () => {
+    it('returns an empty array', () => {
+      expect(getInitialIncludingAttributeIds({})).toEqual([]);
+    });
   });
 
   it('maps numeric ids to GraphQL ids from the including list', () => {
@@ -93,20 +105,26 @@ describe('getInitialIncludingAttributeIds', () => {
     ).toEqual(['gid://gitlab/Security::Attribute/1', 'gid://gitlab/Security::Attribute/2']);
   });
 
-  it('returns an empty array when including is missing, even if excluding is set', () => {
-    expect(
-      getInitialIncludingAttributeIds({ business_impact: { excluding: [{ id: 3 }] } }),
-    ).toEqual([]);
+  describe('when including is missing', () => {
+    it('returns an empty array, even if excluding is set', () => {
+      expect(
+        getInitialIncludingAttributeIds({ business_impact: { excluding: [{ id: 3 }] } }),
+      ).toEqual([]);
+    });
   });
 
-  it('returns an empty array when including is not an array', () => {
-    expect(getInitialIncludingAttributeIds({ business_impact: { including: null } })).toEqual([]);
+  describe('when including is not an array', () => {
+    it('returns an empty array', () => {
+      expect(getInitialIncludingAttributeIds({ business_impact: { including: null } })).toEqual([]);
+    });
   });
 });
 
 describe('getInitialExcludingAttributeIds', () => {
-  it('returns an empty array when no category is selected', () => {
-    expect(getInitialExcludingAttributeIds({})).toEqual([]);
+  describe('when no category is selected', () => {
+    it('returns an empty array', () => {
+      expect(getInitialExcludingAttributeIds({})).toEqual([]);
+    });
   });
 
   it('maps numeric ids to GraphQL ids from the excluding list', () => {
@@ -115,10 +133,12 @@ describe('getInitialExcludingAttributeIds', () => {
     ).toEqual(['gid://gitlab/Security::Attribute/3', 'gid://gitlab/Security::Attribute/4']);
   });
 
-  it('returns an empty array when excluding is missing', () => {
-    expect(
-      getInitialExcludingAttributeIds({ business_impact: { including: [{ id: 1 }] } }),
-    ).toEqual([]);
+  describe('when excluding is missing', () => {
+    it('returns an empty array', () => {
+      expect(
+        getInitialExcludingAttributeIds({ business_impact: { including: [{ id: 1 }] } }),
+      ).toEqual([]);
+    });
   });
 
   it('hydrates independently from the including list', () => {
@@ -152,13 +172,15 @@ describe('getNonReservedScope', () => {
     });
   });
 
-  it('returns an empty object when only reserved keys are present', () => {
-    expect(
-      getNonReservedScope({
-        projects: { including: [{ id: 1 }] },
-        compliance_frameworks: [{ id: 2 }],
-      }),
-    ).toEqual({});
+  describe('when only reserved keys are present', () => {
+    it('returns an empty object', () => {
+      expect(
+        getNonReservedScope({
+          projects: { including: [{ id: 1 }] },
+          compliance_frameworks: [{ id: 2 }],
+        }),
+      ).toEqual({});
+    });
   });
 
   it('preserves category values unchanged (no deep clone)', () => {
@@ -191,12 +213,14 @@ describe('getReservedScope', () => {
     });
   });
 
-  it('returns an empty object when only category keys are present', () => {
-    expect(
-      getReservedScope({
-        business_impact: { including: [{ id: 1 }] },
-      }),
-    ).toEqual({});
+  describe('when only category keys are present', () => {
+    it('returns an empty object', () => {
+      expect(
+        getReservedScope({
+          business_impact: { including: [{ id: 1 }] },
+        }),
+      ).toEqual({});
+    });
   });
 
   it('is complementary with getNonReservedScope', () => {
@@ -216,16 +240,20 @@ describe('buildRows', () => {
     expect(rows[0].id).toEqual(expect.stringMatching(/^scope-row-/));
   });
 
-  it('returns a single empty row when scope is undefined', () => {
-    const rows = buildRows();
-    expect(rows).toHaveLength(1);
-    expect(rows[0].scope).toEqual({});
+  describe('when scope is undefined', () => {
+    it('returns a single empty row', () => {
+      const rows = buildRows();
+      expect(rows).toHaveLength(1);
+      expect(rows[0].scope).toEqual({});
+    });
   });
 
-  it('returns a single empty row when only reserved keys are present', () => {
-    const rows = buildRows({ projects: { including: [{ id: 1 }] } });
-    expect(rows).toHaveLength(1);
-    expect(rows[0].scope).toEqual({});
+  describe('when only reserved keys are present', () => {
+    it('returns a single empty row', () => {
+      const rows = buildRows({ projects: { including: [{ id: 1 }] } });
+      expect(rows).toHaveLength(1);
+      expect(rows[0].scope).toEqual({});
+    });
   });
 
   it('builds one row per non-reserved category key, preserving values', () => {

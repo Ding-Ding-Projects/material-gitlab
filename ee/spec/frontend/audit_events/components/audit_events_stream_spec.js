@@ -9,11 +9,6 @@ import waitForPromises from 'helpers/wait_for_promises';
 import groupStreamingDestinationsQuery from 'ee/audit_events/graphql/queries/get_group_streaming_destinations.query.graphql';
 import instanceStreamingDestinationsQuery from 'ee/audit_events/graphql/queries/get_instance_streaming_destinations.query.graphql';
 
-import {
-  AUDIT_STREAMS_NETWORK_ERRORS,
-  ADD_STREAM_MESSAGE,
-  DELETE_STREAM_MESSAGE,
-} from 'ee/audit_events/constants';
 import AuditEventsStream from 'ee/audit_events/components/audit_events_stream.vue';
 import StreamDestinationEditor from 'ee/audit_events/components/stream/stream_destination_editor.vue';
 import StreamItem from 'ee/audit_events/components/stream/stream_item.vue';
@@ -40,11 +35,10 @@ describe('AuditEventsStream', () => {
     .fn()
     .mockResolvedValue(instanceStreamingDestinationDataPopulator(mockAllAPIDestinations));
 
-  const createComponent = ({ apolloProvider, provide = {} } = {}) => {
+  const createComponent = ({ apolloProvider } = {}) => {
     wrapper = mountExtended(AuditEventsStream, {
       provide: {
         groupPath: providedGroupPath,
-        ...provide,
       },
       apolloProvider,
       stubs: {
@@ -83,31 +77,40 @@ describe('AuditEventsStream', () => {
         expect(findLoadingIcon().exists()).toBe(true);
       });
 
-      it('should render empty state when no data is returned', async () => {
-        const destinationQuerySpy = jest
-          .fn()
-          .mockResolvedValue(groupStreamingDestinationDataPopulator([]));
-        const apolloProvider = createMockApollo([
-          [groupStreamingDestinationsQuery, destinationQuerySpy],
-        ]);
-        createComponent({ apolloProvider });
-        await waitForPromises();
+      describe('when no data is returned', () => {
+        beforeEach(async () => {
+          const destinationQuerySpy = jest
+            .fn()
+            .mockResolvedValue(groupStreamingDestinationDataPopulator([]));
+          const apolloProvider = createMockApollo([
+            [groupStreamingDestinationsQuery, destinationQuerySpy],
+          ]);
+          createComponent({ apolloProvider });
+          await waitForPromises();
+        });
 
-        expect(findLoadingIcon().exists()).toBe(false);
-        expect(findStreamEmptyState().exists()).toBe(true);
+        it('should render empty state', () => {
+          expect(findLoadingIcon().exists()).toBe(false);
+          expect(findStreamEmptyState().exists()).toBe(true);
+        });
       });
 
-      it('should report error when server error occurred', async () => {
-        const destinationQuerySpy = jest.fn().mockRejectedValue({});
-        const apolloProvider = createMockApollo([
-          [groupStreamingDestinationsQuery, destinationQuerySpy],
-        ]);
-        createComponent({ apolloProvider });
-        await waitForPromises();
+      describe('when server error occurred', () => {
+        beforeEach(async () => {
+          const destinationQuerySpy = jest.fn().mockRejectedValue({});
+          const apolloProvider = createMockApollo([
+            [groupStreamingDestinationsQuery, destinationQuerySpy],
+          ]);
+          createComponent({ apolloProvider });
+          await waitForPromises();
+        });
 
-        expect(findLoadingIcon().exists()).toBe(false);
-        expect(createAlert).toHaveBeenCalledWith({
-          message: AUDIT_STREAMS_NETWORK_ERRORS.FETCHING_ERROR,
+        it('should report error', () => {
+          expect(findLoadingIcon().exists()).toBe(false);
+          expect(createAlert).toHaveBeenCalledWith({
+            message:
+              'An error occurred when fetching external audit event streams. Please try it again',
+          });
         });
       });
     });
@@ -122,31 +125,35 @@ describe('AuditEventsStream', () => {
         return waitForPromises();
       });
 
-      it('shows destination editor when entering edit mode', async () => {
-        expect(findLoadingIcon().exists()).toBe(false);
-        expect(findStreamDestinationEditor().exists()).toBe(false);
+      describe('when entering edit mode', () => {
+        it('shows destination editor', async () => {
+          expect(findLoadingIcon().exists()).toBe(false);
+          expect(findStreamDestinationEditor().exists()).toBe(false);
 
-        expect(findAddDestinationButton().props('toggleText')).toBe('Add streaming destination');
+          expect(findAddDestinationButton().props('toggleText')).toBe('Add streaming destination');
 
-        await findHttpDropdownItem().trigger('click');
+          await findHttpDropdownItem().trigger('click');
 
-        expect(findStreamDestinationEditor().exists()).toBe(true);
+          expect(findStreamDestinationEditor().exists()).toBe(true);
+        });
       });
 
-      it('exits edit mode when a destination is added', async () => {
-        expect(findLoadingIcon().exists()).toBe(false);
-        expect(findStreamDestinationEditor().exists()).toBe(false);
+      describe('when a destination is added', () => {
+        it('exits edit mode', async () => {
+          expect(findLoadingIcon().exists()).toBe(false);
+          expect(findStreamDestinationEditor().exists()).toBe(false);
 
-        await findHttpDropdownItem().trigger('click');
+          await findHttpDropdownItem().trigger('click');
 
-        const streamDestinationEditorComponent = findStreamDestinationEditor();
+          const streamDestinationEditorComponent = findStreamDestinationEditor();
 
-        expect(streamDestinationEditorComponent.exists()).toBe(true);
+          expect(streamDestinationEditorComponent.exists()).toBe(true);
 
-        streamDestinationEditorComponent.vm.$emit('added');
-        await waitForPromises();
+          streamDestinationEditorComponent.vm.$emit('added');
+          await waitForPromises();
 
-        expect(findSuccessMessage().text()).toBe(ADD_STREAM_MESSAGE);
+          expect(findSuccessMessage().text()).toBe('Stream added successfully');
+        });
       });
 
       it('clears the success message if an error occurs afterwards', async () => {
@@ -155,7 +162,7 @@ describe('AuditEventsStream', () => {
         findStreamDestinationEditor().vm.$emit('added');
         await waitForPromises();
 
-        expect(findSuccessMessage().text()).toBe(ADD_STREAM_MESSAGE);
+        expect(findSuccessMessage().text()).toBe('Stream added successfully');
 
         await findHttpDropdownItem().trigger('click');
 
@@ -183,45 +190,49 @@ describe('AuditEventsStream', () => {
         });
       });
 
-      it('captures an error when the destination category is not recognized', async () => {
-        const unknownAPIDestination = {
-          __typename: 'GroupAuditEventStreamingDestination',
-          id: 'mock-streaming-destination-1',
-          name: 'Unknown Destination 1',
-          category: 'something_else',
-          secretToken: '',
-          config: {},
-          eventTypeFilters: [],
-          namespaceFilters: [],
-          active: true,
-        };
-        const streamingDestinationsQueryUnknownCategory = jest
-          .fn()
-          .mockResolvedValue(groupStreamingDestinationDataPopulator([unknownAPIDestination]));
-        const apolloProvider = createMockApollo([
-          [groupStreamingDestinationsQuery, streamingDestinationsQueryUnknownCategory],
-        ]);
-        createComponent({
-          apolloProvider,
+      describe('when the destination category is not recognized', () => {
+        beforeEach(async () => {
+          const unknownAPIDestination = {
+            __typename: 'GroupAuditEventStreamingDestination',
+            id: 'mock-streaming-destination-1',
+            name: 'Unknown Destination 1',
+            category: 'something_else',
+            secretToken: '',
+            config: {},
+            eventTypeFilters: [],
+            namespaceFilters: [],
+            active: true,
+          };
+          const streamingDestinationsQueryUnknownCategory = jest
+            .fn()
+            .mockResolvedValue(groupStreamingDestinationDataPopulator([unknownAPIDestination]));
+          const apolloProvider = createMockApollo([
+            [groupStreamingDestinationsQuery, streamingDestinationsQueryUnknownCategory],
+          ]);
+          createComponent({
+            apolloProvider,
+          });
+          await waitForPromises();
         });
-        await waitForPromises();
 
-        expect(Sentry.captureException).toHaveBeenCalledWith(
-          new Error('Unknown destination category: something_else'),
-        );
+        it('captures an error', () => {
+          expect(Sentry.captureException).toHaveBeenCalledWith(
+            new Error('Unknown destination category: something_else'),
+          );
+        });
       });
 
-      it('updates list when destination is removed', async () => {
-        await waitForPromises();
+      describe('when destination is removed', () => {
+        it('updates list', async () => {
+          expect(findLoadingIcon().exists()).toBe(false);
+          expect(streamingDestinationsQuerySpy).toHaveBeenCalledTimes(1);
 
-        expect(findLoadingIcon().exists()).toBe(false);
-        expect(streamingDestinationsQuerySpy).toHaveBeenCalledTimes(1);
-
-        const currentLength = findStreamItems().length;
-        findStreamItems().at(0).vm.$emit('deleted');
-        await waitForPromises();
-        expect(findStreamItems()).toHaveLength(currentLength - 1);
-        expect(findSuccessMessage().text()).toBe(DELETE_STREAM_MESSAGE);
+          const currentLength = findStreamItems().length;
+          findStreamItems().at(0).vm.$emit('deleted');
+          await waitForPromises();
+          expect(findStreamItems()).toHaveLength(currentLength - 1);
+          expect(findSuccessMessage().text()).toBe('Stream deleted successfully');
+        });
       });
     });
   });
@@ -246,31 +257,40 @@ describe('AuditEventsStream', () => {
         expect(findLoadingIcon().exists()).toBe(true);
       });
 
-      it('should render empty state when no data is returned', async () => {
-        const destinationQuerySpy = jest
-          .fn()
-          .mockResolvedValue(instanceStreamingDestinationDataPopulator([]));
-        const apolloProvider = createMockApollo([
-          [instanceStreamingDestinationsQuery, destinationQuerySpy],
-        ]);
-        createComponent({ apolloProvider });
-        await waitForPromises();
+      describe('when no data is returned', () => {
+        beforeEach(async () => {
+          const destinationQuerySpy = jest
+            .fn()
+            .mockResolvedValue(instanceStreamingDestinationDataPopulator([]));
+          const apolloProvider = createMockApollo([
+            [instanceStreamingDestinationsQuery, destinationQuerySpy],
+          ]);
+          createComponent({ apolloProvider });
+          await waitForPromises();
+        });
 
-        expect(findLoadingIcon().exists()).toBe(false);
-        expect(findStreamEmptyState().exists()).toBe(true);
+        it('should render empty state', () => {
+          expect(findLoadingIcon().exists()).toBe(false);
+          expect(findStreamEmptyState().exists()).toBe(true);
+        });
       });
 
-      it('should report error when server error occurred', async () => {
-        const instanceDestinationQuerySpy = jest.fn().mockRejectedValue({});
-        const apolloProvider = createMockApollo([
-          [instanceStreamingDestinationsQuery, instanceDestinationQuerySpy],
-        ]);
-        createComponent({ apolloProvider });
-        await waitForPromises();
+      describe('when server error occurred', () => {
+        beforeEach(async () => {
+          const instanceDestinationQuerySpy = jest.fn().mockRejectedValue({});
+          const apolloProvider = createMockApollo([
+            [instanceStreamingDestinationsQuery, instanceDestinationQuerySpy],
+          ]);
+          createComponent({ apolloProvider });
+          await waitForPromises();
+        });
 
-        expect(findLoadingIcon().exists()).toBe(false);
-        expect(createAlert).toHaveBeenCalledWith({
-          message: AUDIT_STREAMS_NETWORK_ERRORS.FETCHING_ERROR,
+        it('should report error', () => {
+          expect(findLoadingIcon().exists()).toBe(false);
+          expect(createAlert).toHaveBeenCalledWith({
+            message:
+              'An error occurred when fetching external audit event streams. Please try it again',
+          });
         });
       });
     });
@@ -289,27 +309,31 @@ describe('AuditEventsStream', () => {
         expect(findLoadingIcon().exists()).toBe(false);
       });
 
-      it('shows destination editor when entering edit mode', async () => {
-        expect(findStreamDestinationEditor().exists()).toBe(false);
+      describe('when entering edit mode', () => {
+        it('shows destination editor', async () => {
+          expect(findStreamDestinationEditor().exists()).toBe(false);
 
-        expect(findAddDestinationButton().props('toggleText')).toBe('Add streaming destination');
+          expect(findAddDestinationButton().props('toggleText')).toBe('Add streaming destination');
 
-        await findHttpDropdownItem().trigger('click');
+          await findHttpDropdownItem().trigger('click');
 
-        expect(findStreamDestinationEditor().exists()).toBe(true);
+          expect(findStreamDestinationEditor().exists()).toBe(true);
+        });
       });
 
-      it('exits edit mode when a destination is added', async () => {
-        expect(findStreamDestinationEditor().exists()).toBe(false);
+      describe('when a destination is added', () => {
+        it('exits edit mode', async () => {
+          expect(findStreamDestinationEditor().exists()).toBe(false);
 
-        await findHttpDropdownItem().trigger('click');
+          await findHttpDropdownItem().trigger('click');
 
-        expect(findStreamDestinationEditor().exists()).toBe(true);
+          expect(findStreamDestinationEditor().exists()).toBe(true);
 
-        findStreamDestinationEditor().vm.$emit('added');
-        await waitForPromises();
+          findStreamDestinationEditor().vm.$emit('added');
+          await waitForPromises();
 
-        expect(findSuccessMessage().text()).toBe(ADD_STREAM_MESSAGE);
+          expect(findSuccessMessage().text()).toBe('Stream added successfully');
+        });
       });
 
       it('clears the success message if an error occurs afterwards', async () => {
@@ -318,7 +342,7 @@ describe('AuditEventsStream', () => {
         findStreamDestinationEditor().vm.$emit('added');
         await waitForPromises();
 
-        expect(findSuccessMessage().text()).toBe(ADD_STREAM_MESSAGE);
+        expect(findSuccessMessage().text()).toBe('Stream added successfully');
 
         await findHttpDropdownItem().trigger('click');
 
@@ -346,17 +370,17 @@ describe('AuditEventsStream', () => {
         });
       });
 
-      it('updates list when destination is removed', async () => {
-        await waitForPromises();
+      describe('when destination is removed', () => {
+        it('updates list', async () => {
+          expect(findLoadingIcon().exists()).toBe(false);
+          expect(instanceStreamingDestinationsQuerySpy).toHaveBeenCalledTimes(1);
 
-        expect(findLoadingIcon().exists()).toBe(false);
-        expect(instanceStreamingDestinationsQuerySpy).toHaveBeenCalledTimes(1);
-
-        const currentLength = findStreamItems().length;
-        findStreamItems().at(0).vm.$emit('deleted');
-        await waitForPromises();
-        expect(findStreamItems()).toHaveLength(currentLength - 1);
-        expect(findSuccessMessage().text()).toBe(DELETE_STREAM_MESSAGE);
+          const currentLength = findStreamItems().length;
+          findStreamItems().at(0).vm.$emit('deleted');
+          await waitForPromises();
+          expect(findStreamItems()).toHaveLength(currentLength - 1);
+          expect(findSuccessMessage().text()).toBe('Stream deleted successfully');
+        });
       });
     });
   });

@@ -31,19 +31,21 @@ RSpec.describe 'Merge request > User sees threads', :js, feature_category: :code
       visit project_merge_request_path(project, merge_request)
     end
 
-    context 'active threads' do
+    context 'with active threads' do
       it 'shows a link to the diff' do
         within(".discussion[data-discussion-id='#{active_discussion.id}']") do
-          path = diffs_project_merge_request_path(project, merge_request, anchor: active_discussion.line_code)
+          path = diffs_project_merge_request_path(project, merge_request,
+            file_path: active_discussion.position.new_path, anchor: "note_#{active_discussion.first_note.id}")
           expect(page).to have_link('the diff', href: path)
         end
       end
     end
 
-    context 'outdated threads' do
+    context 'with outdated threads' do
       it 'shows a link to the outdated diff' do
         within(".discussion[data-discussion-id='#{outdated_discussion.id}']") do
-          path = diffs_project_merge_request_path(project, merge_request, diff_id: old_merge_request_diff.id, anchor: outdated_discussion.line_code)
+          path = diffs_project_merge_request_path(project, merge_request, diff_id: old_merge_request_diff.id,
+            file_path: outdated_discussion.position.new_path, anchor: "note_#{outdated_discussion.first_note.id}")
           expect(page).to have_link('an old version of the diff', href: path)
         end
       end
@@ -76,7 +78,7 @@ RSpec.describe 'Merge request > User sees threads', :js, feature_category: :code
     #   it_behaves_like 'a functional discussion'
     # end
 
-    context 'a commit diff comment' do
+    context 'for a commit diff comment' do
       let!(:note) { create(:diff_note_on_commit, project: project) }
 
       before do
@@ -86,11 +88,11 @@ RSpec.describe 'Merge request > User sees threads', :js, feature_category: :code
       it_behaves_like 'a functional discussion'
 
       it 'displays correct header' do
-        expect(page).to have_content "started a thread on commit #{note.commit_id[0...7]}"
+        expect(page).to have_text "started a thread on commit #{note.commit_id[0...7]}"
       end
     end
 
-    context 'a commit non-diff discussion' do
+    context 'for a commit non-diff discussion' do
       let!(:note) { create(:discussion_note_on_commit, project: project) }
 
       before do
@@ -99,7 +101,7 @@ RSpec.describe 'Merge request > User sees threads', :js, feature_category: :code
 
       it 'displays correct header' do
         page.within(find("#note_#{note.id}", match: :first)) do
-          expect(page).to have_content "commented on commit #{note.commit_id[0...7]}"
+          expect(page).to have_text "commented on commit #{note.commit_id[0...7]}"
         end
       end
     end

@@ -14,78 +14,36 @@ RSpec.describe 'Unified free flow for user picking my team and converting to a t
   end
 
   with_them do
-    context 'when remove_onboarding_tutorial_pages is enabled' do
-      it 'registers the user, applies a trial, and reaches the new project page', :sidekiq_inline do
-        sign_up_method.call
+    it 'registers the user, applies a trial, and reaches the new project page', :sidekiq_inline do
+      sign_up_method.call
 
-        ensure_onboarding { expect_to_see_unified_welcome_form }
+      ensure_onboarding { expect_to_see_unified_welcome_form }
 
-        fills_in_trial_welcome_form(product_interaction: 'SaaS Trial - defaulted')
+      fills_in_trial_welcome_form(product_interaction: 'SaaS Trial - defaulted')
 
-        click_on 'Continue'
+      click_on 'Continue'
 
-        expect(page).to have_current_path(new_project_path, ignore_query: true)
-      end
-    end
-
-    context 'when remove_onboarding_tutorial_pages is disabled' do
-      it 'registers the user, applies a trial, and reaches onboarding', :sidekiq_inline do
-        stub_feature_flags(remove_onboarding_tutorial_pages: false)
-
-        sign_up_method.call
-
-        ensure_onboarding { expect_to_see_unified_welcome_form }
-
-        fills_in_trial_welcome_form(product_interaction: 'SaaS Trial - defaulted')
-
-        click_on 'Continue'
-
-        expect_to_be_in_get_started
-      end
+      expect(page).to have_current_path(new_project_path, ignore_query: true)
     end
   end
 
   context 'when last name is missing from the SSO provider' do
-    context 'when remove_onboarding_tutorial_pages is enabled' do
-      it 'shows the name fields on the welcome form, completes the trial, and reaches the new project page',
-        :sidekiq_inline do
-        sso_sign_up(name: 'Registering')
+    it 'shows the name fields on the welcome form, completes the trial, and reaches the new project page',
+      :sidekiq_inline do
+      sso_sign_up(name: 'Registering')
 
-        ensure_onboarding { expect_to_see_unified_welcome_form }
+      ensure_onboarding { expect_to_see_unified_welcome_form }
 
-        expect(page).to have_field('first_name')
-        expect(page).to have_field('last_name')
+      expect(page).to have_field('first_name')
+      expect(page).to have_field('last_name')
 
-        fill_in 'last_name', with: 'User'
+      fill_in 'last_name', with: 'User'
 
-        fills_in_trial_welcome_form(product_interaction: 'SaaS Trial - defaulted')
+      fills_in_trial_welcome_form(product_interaction: 'SaaS Trial - defaulted')
 
-        click_on 'Continue'
+      click_on 'Continue'
 
-        expect(page).to have_current_path(new_project_path, ignore_query: true)
-      end
-    end
-
-    context 'when remove_onboarding_tutorial_pages is disabled' do
-      it 'shows the name fields on the welcome form, completes the trial, and reaches onboarding',
-        :sidekiq_inline do
-        stub_feature_flags(remove_onboarding_tutorial_pages: false)
-
-        sso_sign_up(name: 'Registering')
-
-        ensure_onboarding { expect_to_see_unified_welcome_form }
-
-        expect(page).to have_field('first_name')
-        expect(page).to have_field('last_name')
-
-        fill_in 'last_name', with: 'User'
-
-        fills_in_trial_welcome_form(product_interaction: 'SaaS Trial - defaulted')
-
-        click_on 'Continue'
-
-        expect_to_be_in_get_started
-      end
+      expect(page).to have_current_path(new_project_path, ignore_query: true)
     end
   end
 

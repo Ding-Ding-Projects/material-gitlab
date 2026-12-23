@@ -45,7 +45,7 @@ module Mutations
             vulnerability: vulnerability,
             merge_request: merge_request,
             readiness_score: readiness_score,
-            created_by_ai_workflow: created_by_ai_workflow?
+            source: source
           }
         ).execute
 
@@ -62,9 +62,9 @@ module Mutations
 
       # Links created by a Duo Agent Platform workflow authenticate with the `ai_workflows`
       # token scope. The one-shot Duo VR creates links directly as the user without that scope, so
-      # it is recorded as false.
-      def created_by_ai_workflow?
-        context[:scope_validator]&.ai_workflow_request? || false
+      # it is recorded as unknown.
+      def source
+        context[:scope_validator]&.ai_workflow_request? ? :ai_workflow : :unknown
       end
     end
   end

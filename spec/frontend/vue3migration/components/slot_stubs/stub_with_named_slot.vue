@@ -5,9 +5,9 @@ export default {
 </script>
 <template>
   <div>
-    <slot></slot>
+    <slot />
     <div class="help-section">
-      <slot name="help"></slot>
+      <slot name="help" />
     </div>
   </div>
 </template>

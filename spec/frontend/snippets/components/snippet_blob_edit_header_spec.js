@@ -38,16 +38,24 @@ describe('Snippet Blob Header Editing', () => {
   });
 
   describe('functionality', () => {
-    it('emits input event when the blob name is changed', () => {
-      const inputComponent = findFormInput();
-      const newValue = 'bar.txt';
+    describe('when the blob name is changed', () => {
+      let newValue;
 
-      // update `name` with `newValue`
-      inputComponent.vm.$emit('input', newValue);
-      // trigger change event which emits input event on wrapper
-      inputComponent.vm.$emit('change');
+      beforeEach(() => {
+        const inputComponent = findFormInput();
 
-      expect(wrapper.emitted().input).toEqual([[newValue]]);
+        newValue = 'bar.txt';
+
+        // update `name` with `newValue`
+        inputComponent.vm.$emit('input', newValue);
+
+        // trigger change event which emits input event on wrapper
+        inputComponent.vm.$emit('change');
+      });
+
+      it('emits input event', () => {
+        expect(wrapper.emitted().input).toEqual([[newValue]]);
+      });
     });
   });
 
@@ -73,7 +81,7 @@ describe('Snippet Blob Header Editing', () => {
       createComponent({ showDelete: true, canDelete: true });
     });
 
-    it('emits delete when clicked', () => {
+    it('emits delete on click', () => {
       expect(wrapper.emitted().delete).toBeUndefined();
 
       findDeleteButton().vm.$emit('click');

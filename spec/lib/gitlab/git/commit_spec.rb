@@ -51,7 +51,7 @@ RSpec.describe Gitlab::Git::Commit, feature_category: :source_code_management do
       )
     end
 
-    context 'non-ASCII content' do
+    context 'when non-ASCII content' do
       let(:body) do
         body = +<<~BODY
           Äpfel
@@ -75,7 +75,7 @@ RSpec.describe Gitlab::Git::Commit, feature_category: :source_code_management do
       end
     end
 
-    context 'non-UTC dates' do
+    context 'when non-UTC dates' do
       let(:seconds) { Time.now.to_i }
 
       it 'sets timezones correctly' do
@@ -101,14 +101,14 @@ RSpec.describe Gitlab::Git::Commit, feature_category: :source_code_management do
       end
     end
 
-    context 'body_size != body.size' do
+    context 'when body_size != body.size' do
       let(:body) { (+"").force_encoding('ASCII-8BIT') }
 
-      context 'zero body_size' do
+      context 'when zero body_size' do
         it { expect(commit.safe_message).to eq(commit_subject) }
       end
 
-      context 'body_size less than threshold' do
+      context 'when body_size less than threshold' do
         let(:body_size) { 123 }
 
         it 'fetches commit message separately' do
@@ -118,7 +118,7 @@ RSpec.describe Gitlab::Git::Commit, feature_category: :source_code_management do
         end
       end
 
-      context 'body_size greater than threshold' do
+      context 'when body_size greater than threshold' do
         let(:body_size) { described_class::MAX_COMMIT_MESSAGE_DISPLAY_SIZE + 1 }
 
         it 'returns the subject plus a notice about message size' do
@@ -126,7 +126,7 @@ RSpec.describe Gitlab::Git::Commit, feature_category: :source_code_management do
         end
       end
 
-      context "large commit message" do
+      context "when large commit message" do
         let(:user) { create(:user) }
         let(:sha) { create_commit_with_large_message }
         let(:commit) { repository.commit(sha) }
@@ -141,25 +141,15 @@ RSpec.describe Gitlab::Git::Commit, feature_category: :source_code_management do
         end
 
         it 'returns a String' do
-          # When #message is called, its encoding is forced from
-          # ASCII-8BIT to UTF-8, and the method returns a
-          # string. Calling #message again may cause BatchLoader to
-          # return since the encoding has been modified to UTF-8, and
-          # the encoding helper will return the original object unmodified.
-          #
-          # To ensure #fetch_body_from_gitaly returns a String, invoke
-          # #to_s. In the test below, do a strict type check to ensure
-          # that a String is always returned. Note that the Rspec
-          # matcher be_instance_of(String) appears to evaluate the
-          # BatchLoader result, so we have to do a strict comparison
-          # here.
+          # #message may return a BatchLoader; be_instance_of(String) evaluates it, so use a
+          # strict `String === commit.message` check, called twice to cover the re-encoded case.
           2.times { expect(String === commit.message).to be true }
         end
       end
     end
   end
 
-  context 'Class methods' do
+  context 'when Class methods' do
     shared_examples '.find' do
       it "returns first head commit if without params" do
         expect(described_class.last(repository).id).to eq(
@@ -219,7 +209,7 @@ RSpec.describe Gitlab::Git::Commit, feature_category: :source_code_management do
     end
 
     describe '.last_for_path' do
-      context 'no path' do
+      context 'when no path' do
         subject { described_class.last_for_path(repository, 'master') }
 
         describe '#id' do
@@ -229,7 +219,7 @@ RSpec.describe Gitlab::Git::Commit, feature_category: :source_code_management do
         end
       end
 
-      context 'path' do
+      context 'when path' do
         subject { described_class.last_for_path(repository, 'master', 'files/ruby') }
 
         describe '#id' do
@@ -239,7 +229,7 @@ RSpec.describe Gitlab::Git::Commit, feature_category: :source_code_management do
         end
       end
 
-      context 'pathspec' do
+      context 'when pathspec' do
         let(:pathspec) { 'files/ruby/*' }
 
         context 'with default literal_pathspec value' do
@@ -267,7 +257,7 @@ RSpec.describe Gitlab::Git::Commit, feature_category: :source_code_management do
         end
       end
 
-      context 'ref + path' do
+      context 'when ref + path' do
         subject { described_class.last_for_path(repository, SeedRepo::Commit::ID, 'encoding') }
 
         describe '#id' do
@@ -278,8 +268,8 @@ RSpec.describe Gitlab::Git::Commit, feature_category: :source_code_management do
       end
     end
 
-    context 'path is empty string' do
-      subject do
+    context 'when path is empty string' do
+      subject(:commit_result) do
         commits = described_class.where(
           repo: repository,
           ref: 'master',
@@ -291,14 +281,14 @@ RSpec.describe Gitlab::Git::Commit, feature_category: :source_code_management do
       end
 
       it 'has 10 elements' do
-        expect(subject.size).to eq(10)
+        expect(commit_result.size).to eq(10)
       end
 
       it { is_expected.to include(TestEnv::BRANCH_SHA['master']) }
     end
 
-    context 'path is nil' do
-      subject do
+    context 'when path is nil' do
+      subject(:commit_result) do
         commits = described_class.where(
           repo: repository,
           ref: 'master',
@@ -310,14 +300,14 @@ RSpec.describe Gitlab::Git::Commit, feature_category: :source_code_management do
       end
 
       it 'has 10 elements' do
-        expect(subject.size).to eq(10)
+        expect(commit_result.size).to eq(10)
       end
 
       it { is_expected.to include(TestEnv::BRANCH_SHA['master']) }
     end
 
-    context 'ref is commit id' do
-      subject do
+    context 'when ref is commit id' do
+      subject(:commit_result) do
         commits = described_class.where(
           repo: repository,
           ref: "874797c3a73b60d2187ed6e2fcabd289ff75171e",
@@ -330,15 +320,15 @@ RSpec.describe Gitlab::Git::Commit, feature_category: :source_code_management do
       end
 
       it 'has 3 elements' do
-        expect(subject.size).to eq(3)
+        expect(commit_result.size).to eq(3)
       end
 
       it { is_expected.to include("2f63565e7aac07bcdadb654e253078b727143ec4") }
       it { is_expected.not_to include(SeedRepo::Commit::ID) }
     end
 
-    context 'ref is tag' do
-      subject do
+    context 'when ref is tag' do
+      subject(:commit_result) do
         commits = described_class.where(
           repo: repository,
           ref: 'v1.0.0',
@@ -351,7 +341,7 @@ RSpec.describe Gitlab::Git::Commit, feature_category: :source_code_management do
       end
 
       it 'has 3 elements' do
-        expect(subject.size).to eq(3)
+        expect(commit_result.size).to eq(3)
       end
 
       it { is_expected.to include("874797c3a73b60d2187ed6e2fcabd289ff75171e") }
@@ -364,14 +354,14 @@ RSpec.describe Gitlab::Git::Commit, feature_category: :source_code_management do
 
       subject(:commits) { described_class.between(repository, from, to, limit: limit) }
 
-      context 'requesting a single commit' do
+      context 'when requesting a single commit' do
         let(:from) { SeedRepo::Commit::PARENT_ID }
         let(:to) { SeedRepo::Commit::ID }
 
         it { expect(commit_ids).to contain_exactly(to) }
       end
 
-      context 'requesting a commit range' do
+      context 'when requesting a commit range' do
         let(:from) { 'v1.0.0' }
         let(:to) { 'v1.1.0' }
 
@@ -382,11 +372,11 @@ RSpec.describe Gitlab::Git::Commit, feature_category: :source_code_management do
           ]
         end
 
-        context 'no limit' do
+        context 'when no limit' do
           it { expect(commit_ids).to eq(commits_in_range) }
         end
 
-        context 'limited' do
+        context 'when limited' do
           let(:limit) { 1 }
 
           it { expect(commit_ids).to eq(commits_in_range.last(1)) }
@@ -509,13 +499,13 @@ RSpec.describe Gitlab::Git::Commit, feature_category: :source_code_management do
     end
 
     describe '.extract_signature_lazily' do
-      subject { described_class.extract_signature_lazily(repository, commit_id).itself }
+      subject(:commit_result) { described_class.extract_signature_lazily(repository, commit_id).itself }
 
       context 'when the commit is signed' do
         let(:commit_id) { '0b4bc9a49b562e85de7cc9e834518ea6828729b9' }
 
         it 'returns signature and signed text' do
-          signature, signed_text, signer = subject.values_at(:signature, :signed_text, :signer)
+          signature, signed_text, signer = commit_result.values_at(:signature, :signed_text, :signer)
 
           expected_signature = <<~SIGNATURE
             -----BEGIN PGP SIGNATURE-----
@@ -556,7 +546,7 @@ RSpec.describe Gitlab::Git::Commit, feature_category: :source_code_management do
         let(:commit_id) { '4b4918a572fa86f9771e5ba40fbd48e1eb03e2c6' }
 
         it 'returns nil' do
-          expect(subject).to be_nil
+          expect(commit_result).to be_nil
         end
       end
 
@@ -564,7 +554,7 @@ RSpec.describe Gitlab::Git::Commit, feature_category: :source_code_management do
         let(:commit_id) { Gitlab::Git::SHA1_BLANK_SHA }
 
         it 'returns nil' do
-          expect(subject).to be_nil
+          expect(commit_result).to be_nil
         end
       end
 
@@ -572,7 +562,7 @@ RSpec.describe Gitlab::Git::Commit, feature_category: :source_code_management do
         let(:commit_id) { '4b4918a572fa86f9771e5ba40fbd48e' }
 
         it 'raises ArgumentError' do
-          expect { subject }.to raise_error(ArgumentError)
+          expect { commit_result }.to raise_error(ArgumentError)
         end
       end
 
@@ -583,7 +573,7 @@ RSpec.describe Gitlab::Git::Commit, feature_category: :source_code_management do
             described_class.extract_signature_lazily(repository, commit_id)
           end
 
-          other_repository = double(:repository)
+          other_repository = instance_double(Gitlab::Git::Repository)
           described_class.extract_signature_lazily(other_repository, commit_ids.first)
 
           expect(described_class).to receive(:batch_signature_extraction)
@@ -622,6 +612,21 @@ RSpec.describe Gitlab::Git::Commit, feature_category: :source_code_management do
 
       it "doesn't return tree id for non-Gitaly commits" do
         is_expected.to be_nil
+      end
+    end
+  end
+
+  describe '#committed_date and #authored_date' do
+    let(:commit) { described_class.new(repository, build(:gitaly_commit)) }
+
+    context 'when raw_commit is nil' do
+      before do
+        commit.raw_commit = nil
+      end
+
+      it 'returns nil', :aggregate_failures do
+        expect(commit.committed_date).to be_nil
+        expect(commit.authored_date).to be_nil
       end
     end
   end
@@ -679,20 +684,20 @@ RSpec.describe Gitlab::Git::Commit, feature_category: :source_code_management do
   end
 
   describe '#diffs' do
-    subject { commit.diffs }
+    subject(:commit_result) { commit.diffs }
 
     it { is_expected.to be_kind_of Gitlab::Git::DiffCollection }
-    it { expect(subject.count).to eq(2) }
-    it { expect(subject.first).to be_kind_of Gitlab::Git::Diff }
+    it { expect(commit_result.count).to eq(2) }
+    it { expect(commit_result.first).to be_kind_of Gitlab::Git::Diff }
   end
 
   describe '#ref_names' do
     let(:commit) { described_class.find(repository, 'master') }
 
-    subject { commit.ref_names(repository) }
+    subject(:commit_result) { commit.ref_names(repository) }
 
     it 'has 3 elements' do
-      expect(subject.size).to eq(3)
+      expect(commit_result.size).to eq(3)
     end
 
     it { is_expected.to include("master") }
@@ -710,12 +715,12 @@ RSpec.describe Gitlab::Git::Commit, feature_category: :source_code_management do
   describe '.get_message' do
     let(:commit_ids) { %w[6d394385cf567f80a8fd85055db1ab4c5295806f cfe32cf61b73a0d5e9f13e774abde7ff789b1660] }
 
-    subject do
+    subject(:commit_result) do
       commit_ids.map { |id| described_class.get_message(repository, id) }
     end
 
     it 'gets commit messages' do
-      expect(subject).to contain_exactly(
+      expect(commit_result).to contain_exactly(
         "Added contributing guide\n\nSigned-off-by: Dmitriy Zaporozhets <dmitriy.zaporozhets@gmail.com>\n",
         "Add submodule\n\nSigned-off-by: Dmitriy Zaporozhets <dmitriy.zaporozhets@gmail.com>\n"
       )
@@ -724,7 +729,7 @@ RSpec.describe Gitlab::Git::Commit, feature_category: :source_code_management do
     it 'gets messages in one batch', :request_store do
       repository # preload repository so that the project factory does not pollute request counts
 
-      expect { subject.map(&:itself) }.to change { Gitlab::GitalyClient.get_request_count }.by(1)
+      expect { commit_result.map(&:itself) }.to change { Gitlab::GitalyClient.get_request_count }.by(1)
     end
   end
 
@@ -805,7 +810,7 @@ RSpec.describe Gitlab::Git::Commit, feature_category: :source_code_management do
         end
       end
 
-      context 'abbreviated SHA pattern' do
+      context 'when abbreviated SHA pattern' do
         let(:pattern) { described_class::SHA_PATTERN }
 
         context "with minimum length" do
@@ -825,7 +830,7 @@ RSpec.describe Gitlab::Git::Commit, feature_category: :source_code_management do
         it_behaves_like 'a SHA pattern'
       end
 
-      context 'full SHA pattern' do
+      context 'when full SHA pattern' do
         let(:pattern) { described_class::FULL_SHA_PATTERN }
 
         context 'with abbreviated length' do
@@ -838,13 +843,13 @@ RSpec.describe Gitlab::Git::Commit, feature_category: :source_code_management do
       end
     end
 
-    context 'SHA1' do
+    context 'when SHA1' do
       let(:sha) { "5716ca5987cbf97d6bb54920bea6adde242d87e6" }
 
       it_behaves_like 'a SHA-matching pattern'
     end
 
-    context 'SHA256' do
+    context 'when SHA256' do
       let(:sha) { "a52e146ac2ab2d0efbb768ab8ebd1e98a6055764c81fe424fbae4522f5b4cb92" }
 
       it_behaves_like 'a SHA-matching pattern'

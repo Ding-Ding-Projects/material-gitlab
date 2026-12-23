@@ -21,16 +21,16 @@ RSpec.describe Analytics::DevopsAdoption::Snapshots::UpdateService do
   end
 
   it 'updates the snapshot' do
-    expect(subject).to be_success
-    expect(snapshot).to have_attributes(params)
+    expect(service_response).to be_success
+    expect(snapshot).to have_attributes(params.merge(recorded_at: be_like_time(params[:recorded_at])))
   end
 
   context 'when params are invalid' do
     let(:params) { super().merge(recorded_at: nil) }
 
     it 'does not update the snapshot' do
-      expect(subject).to be_error
-      expect(subject.message).to eq('Validation error')
+      expect(service_response).to be_error
+      expect(service_response.message).to eq('Validation error')
       expect(snapshot.reload.recorded_at).not_to be_nil
     end
   end

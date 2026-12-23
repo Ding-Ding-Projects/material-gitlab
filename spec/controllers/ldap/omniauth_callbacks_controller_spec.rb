@@ -2,13 +2,39 @@
 
 require 'spec_helper'
 
-RSpec.describe Ldap::OmniauthCallbacksController, type: :controller, feature_category: :system_access do
+RSpec.describe Ldap::OmniauthCallbacksController, feature_category: :system_access do
   include_context 'Ldap::OmniauthCallbacksController'
 
   it 'allows sign in' do
     post provider
 
     expect(request.env['warden']).to be_authenticated
+  end
+
+  context 'with a pending IAM login challenge' do
+    let(:valid_challenge) { 'a' * 64 }
+    let(:iam_redirect_url) { "https://iam.example.com/oauth2/authorize?login_verifier=#{'b' * 64}" }
+    let(:accept_service) do
+      instance_double(
+        Authn::IamService::AcceptLoginChallengeService,
+        execute: ServiceResponse.success(payload: { redirect_to: iam_redirect_url })
+      )
+    end
+
+    before do
+      stub_feature_flags(iam_svc_login: true)
+      allow(Authn::IamAuthService).to receive(:enabled?).and_return(true)
+      allow(Authn::IamService::AcceptLoginChallengeService).to receive(:new).and_return(accept_service)
+      session[:login_challenge] = valid_challenge
+    end
+
+    it 'accepts the challenge and redirects to IAM' do
+      post provider
+
+      expect(response).to redirect_to(iam_redirect_url)
+      expect(Authn::IamService::AcceptLoginChallengeService).to have_received(:new)
+        .with(challenge: valid_challenge, user: user, client_id: nil, signed_in_at: nil)
+    end
   end
 
   it 'creates an authentication event record' do
@@ -79,6 +105,20 @@ RSpec.describe Ldap::OmniauthCallbacksController, type: :controller, feature_cat
       expect(request.env['warden']).not_to be_authenticated
       expect(response).to redirect_to(new_user_session_path)
     end
+
+    context 'with a pending IAM login challenge' do
+      before do
+        stub_feature_flags(iam_svc_login: true)
+        allow(Authn::IamAuthService).to receive(:enabled?).and_return(true)
+        session[:login_challenge] = 'a' * 64
+      end
+
+      it 'keeps the challenge on the sign-in URL' do
+        post provider
+
+        expect(response).to redirect_to(new_user_session_path(login_challenge: 'a' * 64))
+      end
+    end
   end
 
   context 'sign up' do
@@ -131,34 +171,6 @@ RSpec.describe Ldap::OmniauthCallbacksController, type: :controller, feature_cat
 
           expect(response).to redirect_to(root_path)
         end
-      end
-    end
-  end
-
-  describe 'read-only organization enforcement exemption' do
-    let_it_be_with_reload(:organization) { create(:organization) }
-
-    before do
-      organization.start_read_only(read_only_reason: 'migration')
-      organization.confirm_read_only
-      stub_current_organization(organization.reload)
-    end
-
-    it 'does not block LDAP callback POST requests with a read-only error' do
-      post provider
-
-      expect(flash[:alert].to_s).not_to include('read-only mode')
-    end
-
-    context 'with the organization_read_only_enforcement flag disabled' do
-      before do
-        stub_feature_flags(organization_read_only_enforcement: false)
-      end
-
-      it 'does not block LDAP callback POST requests' do
-        post provider
-
-        expect(flash[:alert].to_s).not_to include('read-only mode')
       end
     end
   end

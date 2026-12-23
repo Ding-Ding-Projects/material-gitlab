@@ -24,9 +24,8 @@ module WorkItems
         normalize_author_username
         normalize_label_names
         normalize_work_item_type_ids
-        normalize_attribute(:milestone_title, :milestone_ids, method: :find_milestone_ids)
-        normalize_attribute(:release_tag, :release_ids, method: :find_release_ids,
-          condition: -> { container.is_a?(Project) })
+        normalize_with_context(:milestone_title, :milestone_ids) { |titles| find_milestone_ids(titles) }
+        normalize_with_context(:release_tag, :release_ids) { |tags| find_release_ids(tags) } if container.is_a?(Project)
 
         normalize_simple_id(:crm_contact_id)
         normalize_simple_id(:crm_organization_id)
@@ -58,26 +57,6 @@ module WorkItems
         end
       end
 
-      # Normalize attributes with a custom finder method
-      def normalize_attribute(input_key, output_key, method: nil, condition: nil)
-        return if condition && !condition.call
-
-        normalize_with_context(input_key, output_key) do |values|
-          if block_given?
-            yield values
-          elsif method
-            case method
-            when :find_milestone_ids then find_milestone_ids(values)
-            when :find_release_ids then find_release_ids(values)
-            else
-              raise ArgumentError, "Unknown normalization method: #{method}"
-            end
-          else
-            raise ArgumentError, "Must provide either method: or a block"
-          end
-        end
-      end
-
       # Normalize an attribute, and if applicable, it's negation (NOT) and union (OR)
       def normalize_with_context(input_key, output_key)
         normalized_filters[output_key] = yield(filters[input_key]) if filters[input_key]
@@ -102,19 +81,19 @@ module WorkItems
       end
 
       def find_label_ids(label_names)
-        root_namespace = container.root_ancestor
-
-        finder_params = if root_namespace.is_a?(Group)
-                          { group: root_namespace, include_descendant_groups: true, title: label_names }
+        # A project's work items only use its own labels and those of its ancestor groups
+        finder_params = if container.is_a?(Project)
+                          { project: container, include_ancestor_groups: true, title: label_names }
                         else
-                          { project: container, title: label_names }
+                          { group: container.root_ancestor, include_descendant_groups: true, title: label_names }
                         end
 
         LabelsFinder.new(current_user, finder_params).execute.map(&:id)
       end
 
       def find_milestone_ids(titles)
-        finder_params = { title: titles }
+        # The filter bar offers closed milestones too, so don't drop them here.
+        finder_params = { title: titles, state: 'all' }
         milestones_finder_params = if container.is_a?(Project)
                                      finder_params.merge(project_finder_params(container, { include_ancestors: true }))
                                    else
@@ -184,24 +163,25 @@ module WorkItems
       end
 
       def normalize_label_names
-        if filters[:label_name]
-          label_names = Array.wrap(filters[:label_name])
-          idx = label_names.find_index { |name| label_wildcard?(name) }
+        assign_label_filters(filters[:label_name], normalized_filters)
 
-          if idx
-            normalized_filters[:label_wildcard_id] = label_names.delete_at(idx).to_s
-            filters.delete(:label_name) if label_names.empty?
-          end
-        end
-
-        normalize_with_context(:label_name, :label_ids) do |label_name_or_names|
-          find_label_ids(Array.wrap(label_name_or_names))
+        if filters.dig(:not, :label_name)
+          normalized_filters[:not] ||= {}
+          assign_label_filters(filters[:not][:label_name], normalized_filters[:not])
         end
 
         return unless filters.dig(:or, :label_names)
 
         normalized_filters[:or] ||= {}
-        normalized_filters[:or][:label_ids] = find_label_ids(filters[:or][:label_names])
+        assign_label_filters(filters[:or][:label_names], normalized_filters[:or])
+      end
+
+      # Wildcards match no label record, so they are stored verbatim instead of as IDs
+      def assign_label_filters(names, target)
+        wildcards, titles = Array.wrap(names).partition { |name| label_wildcard?(name) }
+
+        target[:label_wildcard_ids] = wildcards.map(&:to_s) if wildcards.any?
+        target[:label_ids] = find_label_ids(titles) if titles.any?
       end
 
       def normalize_negated_parent_ids

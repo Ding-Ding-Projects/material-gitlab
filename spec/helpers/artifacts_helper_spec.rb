@@ -12,10 +12,10 @@ RSpec.describe ArtifactsHelper, feature_category: :job_artifacts do
       allow(helper).to receive(:can?).with(user, :delete_job_artifact, project).and_return(false)
     end
 
-    subject { helper.artifacts_app_data(project) }
+    subject(:app_data) { helper.artifacts_app_data(project) }
 
     it 'returns expected data' do
-      expect(subject).to include({
+      expect(app_data).to include({
         project_path: project.full_path,
         project_id: project.id,
         job_artifacts_count_limit: 100
@@ -24,13 +24,13 @@ RSpec.describe ArtifactsHelper, feature_category: :job_artifacts do
 
     describe 'can_destroy_artifacts' do
       it 'returns false without permission' do
-        expect(subject[:can_destroy_artifacts]).to eq('false')
+        expect(app_data[:can_destroy_artifacts]).to eq('false')
       end
 
       it 'returns true when user has permission' do
         allow(helper).to receive(:can?).with(user, :delete_job_artifact, project).and_return(true)
 
-        expect(subject[:can_destroy_artifacts]).to eq('true')
+        expect(app_data[:can_destroy_artifacts]).to eq('true')
       end
     end
   end

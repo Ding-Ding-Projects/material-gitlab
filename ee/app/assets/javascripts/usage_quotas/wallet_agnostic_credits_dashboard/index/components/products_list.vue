@@ -13,16 +13,16 @@ export default {
       type: Array,
       required: true,
     },
-    totalUsedCredits: {
+    totalCredits: {
       type: Number,
       required: true,
     },
   },
   methods: {
     formatNumber,
-    calculateShare(creditsUsed) {
-      if (!this.totalUsedCredits) return 0;
-      return Math.round((creditsUsed / this.totalUsedCredits) * 100);
+    calculateShare(creditsUsedTotal) {
+      if (!this.totalCredits) return 0;
+      return Math.round((creditsUsedTotal / this.totalCredits) * 100);
     },
   },
   tableFields: [
@@ -37,7 +37,7 @@ export default {
       tdClass: 'gl-text-right',
     },
     {
-      key: 'creditsUsed',
+      key: 'creditsUsedTotal',
       label: s__('UsageBilling|Credits used'),
       thAlignRight: true,
       tdClass: 'gl-text-right',
@@ -64,16 +64,16 @@ export default {
         <div class="gl-flex gl-justify-end">{{ label }}</div>
       </template>
 
-      <template #head(creditsUsed)="{ label }">
+      <template #head(creditsUsedTotal)="{ label }">
         <div class="gl-flex gl-justify-end">{{ label }}</div>
       </template>
 
       <template #cell(share)="{ item: product }">
-        {{ calculateShare(product.creditsUsed) }}%
+        {{ calculateShare(product.creditsUsedTotal) }}%
       </template>
 
-      <template #cell(creditsUsed)="{ item: product }">
-        {{ formatNumber(product.creditsUsed) }}
+      <template #cell(creditsUsedTotal)="{ item: product }">
+        {{ formatNumber(product.creditsUsedTotal) }}
       </template>
 
       <template #empty>

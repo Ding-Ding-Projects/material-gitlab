@@ -3,7 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::SidekiqMiddleware::ConcurrencyLimit::QueueManager,
-  :clean_gitlab_redis_shared_state, :request_store, feature_category: :global_search do
+  :clean_gitlab_redis_shared_state, :clean_gitlab_redis_concurrency_limit, :request_store,
+  feature_category: :global_search do
   let(:worker_class) do
     Class.new do
       def self.name
@@ -41,6 +42,26 @@ RSpec.describe Gitlab::SidekiqMiddleware::ConcurrencyLimit::QueueManager,
 
   before do
     stub_const(worker_class_name, worker_class)
+    stub_feature_flags(sidekiq_concurrency_limit_use_free_slots_DummyWorker: false)
+  end
+
+  describe '#head_job_buffered_at' do
+    it 'is nil for an empty queue' do
+      expect(service.head_job_buffered_at).to be_nil
+    end
+
+    it 'returns when the oldest queued job was deferred' do
+      travel_to(10.minutes.ago) { service.add_to_queue!(job, worker_context) }
+      service.add_to_queue!(job.merge('jid' => 'newer'), worker_context)
+
+      expect(service.head_job_buffered_at).to be_within(1).of(10.minutes.ago.to_f)
+    end
+
+    it 'is nil when the oldest entry is malformed' do
+      Gitlab::Redis::ConcurrencyLimit.with { |redis| redis.rpush(service.redis_key, 'not json') }
+
+      expect(service.head_job_buffered_at).to be_nil
+    end
   end
 
   describe '#add_to_queue!' do
@@ -61,7 +82,7 @@ RSpec.describe Gitlab::SidekiqMiddleware::ConcurrencyLimit::QueueManager,
     it 'stores context information' do
       add_to_queue!
 
-      Gitlab::Redis::SharedState.with do |r|
+      Gitlab::Redis::ConcurrencyLimit.with do |r|
         set_key = service.redis_key
         stored_job = service.send(:deserialize, r.lrange(set_key, 0, -1).first)
 
@@ -72,7 +93,7 @@ RSpec.describe Gitlab::SidekiqMiddleware::ConcurrencyLimit::QueueManager,
     it 'stores the jid' do
       add_to_queue!
 
-      Gitlab::Redis::SharedState.with do |r|
+      Gitlab::Redis::ConcurrencyLimit.with do |r|
         set_key = service.redis_key
         stored_job = service.send(:deserialize, r.lrange(set_key, 0, -1).first)
 
@@ -83,11 +104,29 @@ RSpec.describe Gitlab::SidekiqMiddleware::ConcurrencyLimit::QueueManager,
     it 'stores no size-limiter compression markers for an uncompressed job' do
       add_to_queue!
 
-      Gitlab::Redis::SharedState.with do |r|
+      Gitlab::Redis::ConcurrencyLimit.with do |r|
         stored_job = service.send(:deserialize, r.lrange(service.redis_key, 0, -1).first)
 
         # `Compressor.compressed?` keys off `has_key?`, so a nil-valued marker looks compressed.
         expect(Gitlab::SidekiqMiddleware::SizeLimiter::Compressor).not_to be_compressed(stored_job)
+      end
+    end
+
+    context 'with a concurrency limit scope key' do
+      subject(:add_to_queue!) { service.add_to_queue!(job.merge('concurrency_limit_scope' => 'namespace:1'), {}) }
+
+      it 'stores the job with its scope key in the scope queue', :aggregate_failures do
+        add_to_queue!
+
+        Gitlab::Redis::ConcurrencyLimit.with do |c|
+          expect(c.llen(service.redis_key)).to eq(0)
+          expect(Gitlab::Json::SafeParser.parse(c.lpop("#{service.redis_key}:scope:namespace:1")))
+            .to include('concurrency_limit_scope' => 'namespace:1')
+        end
+      end
+
+      it 'counts as jobs in the queue' do
+        expect { add_to_queue! }.to change { service.has_jobs_in_queue? }.from(false).to(true)
       end
     end
 
@@ -97,7 +136,7 @@ RSpec.describe Gitlab::SidekiqMiddleware::ConcurrencyLimit::QueueManager,
       it 'stores wal locations' do
         add_to_queue!
 
-        Gitlab::Redis::SharedState.with do |r|
+        Gitlab::Redis::ConcurrencyLimit.with do |r|
           set_key = service.redis_key
           stored_job = service.send(:deserialize, r.lrange(set_key, 0, -1).first)
 
@@ -126,7 +165,7 @@ RSpec.describe Gitlab::SidekiqMiddleware::ConcurrencyLimit::QueueManager,
     it 'leaves non-matching jobs intact' do
       service.drop_jobs!(matching_context, timeout: 10)
 
-      Gitlab::Redis::SharedState.with do |redis|
+      Gitlab::Redis::ConcurrencyLimit.with do |redis|
         remaining = redis.lrange(service.redis_key, 0, -1).map { |j| service.send(:deserialize, j) }
         expect(remaining.map { |j| j['context']['meta.user'] }).to contain_exactly('other_user')
       end
@@ -182,7 +221,7 @@ RSpec.describe Gitlab::SidekiqMiddleware::ConcurrencyLimit::QueueManager,
       service.send(:request_drop!, 15)
 
       drop_key = service.instance_variable_get(:@drop_request_key)
-      ttl = Gitlab::Redis::SharedState.with { |redis| redis.ttl(drop_key) }
+      ttl = Gitlab::Redis::ConcurrencyLimit.with { |redis| redis.ttl(drop_key) }
 
       expect(service.send(:drop_requested?)).to be_truthy
       expect(ttl).to be_between(1, 15)
@@ -210,9 +249,22 @@ RSpec.describe Gitlab::SidekiqMiddleware::ConcurrencyLimit::QueueManager,
       end
     end
 
+    context 'when the queue holds a malformed entry' do
+      before do
+        Gitlab::Redis::ConcurrencyLimit.with { |redis| redis.lpush(service.redis_key, 'not json') }
+      end
+
+      it 'skips it and still removes the matching jobs', :aggregate_failures do
+        result = service.drop_jobs!(matching_context, timeout: 10)
+
+        expect(result).to eq(completed: true, deleted_jobs: 1)
+        expect(service.queue_size).to eq(2)
+      end
+    end
+
     context 'when the queue is empty' do
       before do
-        Gitlab::Redis::SharedState.with { |redis| redis.del(service.redis_key) }
+        Gitlab::Redis::ConcurrencyLimit.with { |redis| redis.del(service.redis_key) }
       end
 
       it 'skips the drop-request/lock handshake and reports completed', :aggregate_failures do
@@ -240,11 +292,62 @@ RSpec.describe Gitlab::SidekiqMiddleware::ConcurrencyLimit::QueueManager,
     end
   end
 
+  describe '#pipeline_main_queue_size and #pipeline_scope_count' do
+    def pipelined_counts
+      main = scopes = nil
+
+      Gitlab::Redis::ConcurrencyLimit.with do |redis|
+        redis.pipelined do |pipeline|
+          main = service.pipeline_main_queue_size(pipeline)
+          scopes = service.pipeline_scope_count(pipeline)
+        end
+      end
+
+      [main.value, scopes.value]
+    end
+
+    it 'counts the main queue and the scopes with queued jobs' do
+      2.times { service.add_to_queue!(job, worker_context) }
+      service.add_to_queue!(job.merge('concurrency_limit_scope' => 'namespace:1'), {})
+      2.times { service.add_to_queue!(job.merge('concurrency_limit_scope' => 'namespace:2'), {}) }
+
+      expect(pipelined_counts).to eq([2, 2])
+    end
+
+    it 'returns zeros for an empty queue' do
+      expect(pipelined_counts).to eq([0, 0])
+    end
+  end
+
+  describe '#estimated_queue_size' do
+    it 'counts the main queue of an unscoped worker' do
+      2.times { service.add_to_queue!(job, worker_context) }
+
+      expect(service.estimated_queue_size).to eq(2)
+    end
+  end
+
   describe '#has_jobs_in_queue?' do
     it 'uses queue_size' do
       expect { service.add_to_queue!(job, worker_context) }
         .to change { service.has_jobs_in_queue? }
         .from(false).to(true)
+    end
+  end
+
+  describe 'backing Redis store' do
+    it 'routes through Gitlab::Redis::ConcurrencyLimit' do
+      expect(Gitlab::Redis::ConcurrencyLimit).to receive(:with).and_call_original
+
+      service.add_to_queue!(job, worker_context)
+    end
+
+    it 'writes the job to the ConcurrencyLimit store' do
+      service.add_to_queue!(job, worker_context)
+
+      stored = Gitlab::Redis::ConcurrencyLimit.with { |r| r.lrange(service.redis_key, 0, -1) }
+
+      expect(stored.size).to eq(1)
     end
   end
 
@@ -321,6 +424,17 @@ RSpec.describe Gitlab::SidekiqMiddleware::ConcurrencyLimit::QueueManager,
       end
     end
 
+    it 'calls the resumed hook of the worker for each resumed job' do
+      allow(worker_class).to receive(:bulk_perform_async)
+
+      expect(Gitlab::SidekiqMiddleware::ConcurrencyLimit::WorkerHooks)
+        .to receive(:resumed).with(worker_class, hash_including('args' => [1])).ordered
+      expect(Gitlab::SidekiqMiddleware::ConcurrencyLimit::WorkerHooks)
+        .to receive(:resumed).with(worker_class, hash_including('args' => [2])).ordered
+
+      service.resume_processing!
+    end
+
     it 'drops resumed jobs from the queue' do
       expect_next_instance_of(Gitlab::ExclusiveLease) do |el|
         expect(el).to receive(:try_obtain).and_call_original
@@ -352,6 +466,17 @@ RSpec.describe Gitlab::SidekiqMiddleware::ConcurrencyLimit::QueueManager,
 
       expect(service.resume_processing!).to eq(1)
       expect(service.queue_size).to eq(0)
+    end
+
+    context 'with a high-precision float argument' do
+      let(:epoch) { 1791998486.3111272 }
+      let(:jobs) { [{ 'args' => [{ 'started_at' => epoch }], 'jid' => 'jid1' }] }
+
+      it 'resumes the job with the argument still a float' do
+        expect(worker_class).to receive(:bulk_perform_async).with([[{ 'started_at' => eq(epoch).and(be_a(Float)) }]])
+
+        service.resume_processing!
+      end
     end
 
     context 'when processing longer than deadline' do
@@ -409,23 +534,424 @@ RSpec.describe Gitlab::SidekiqMiddleware::ConcurrencyLimit::QueueManager,
 
         service.resume_processing!
       end
+
+      it 'leaves the remaining jobs deferred if the worker pauses after the first batch', :aggregate_failures do
+        expect(worker_class).to receive(:bulk_perform_async).with([[1]]) do
+          worker_class.concurrency_limit -> { -1 }
+        end
+
+        expect(service.resume_processing!).to eq(1)
+        expect(service.queue_size).to eq(2)
+      end
     end
 
-    context 'when concurrency_limit_eager_resume_processing FF is disabled' do
+    context 'when the worker uses free slots' do
+      let(:resumed_args) { [] }
+
       before do
-        stub_feature_flags(concurrency_limit_eager_resume_processing: false)
+        stub_feature_flags(sidekiq_concurrency_limit_use_free_slots_DummyWorker: true)
+        allow(worker_class).to receive(:bulk_perform_async) { |args| resumed_args.concat(args) }
       end
 
-      it 'resumes processing once' do
-        expect_next_instance_of(Gitlab::ExclusiveLease) do |el|
-          expect(el).to receive(:try_obtain).and_call_original
-        end
-        expect(worker_class).to receive(:bulk_perform_async).once.and_call_original
+      it 'reserves a slot per resumed job instead of using the pending counter', :aggregate_failures do
+        expect(service.resume_processing!).to eq(2)
 
-        resumed = service.resume_processing!
-
-        expect(resumed).to eq(2)
+        expect(resumed_args).to contain_exactly([1], [2])
+        expect(concurrency_service.concurrent_worker_count(worker_class_name)).to eq(2)
+        expect(concurrency_service.pending_resumed_jobs_count(worker_class_name)).to eq(0)
         expect(service.queue_size).to eq(1)
+      end
+
+      it 'marks the resumed jobs as reserved' do
+        metadata = []
+        allow(Gitlab::SafeRequestStore).to receive(:write).with(metadata_key, kind_of(Queue)) do |_key, queue|
+          metadata.concat(Array.new(queue.size) { queue.pop })
+        end
+
+        service.resume_processing!
+
+        expect(metadata).to all(include('concurrency_limit_reserved' => true))
+      end
+
+      context 'when the oldest queued job is past the age cap' do
+        let(:buffered_at) { 10.minutes.ago }
+
+        it 'reserves against the full limit, not the admission limit' do
+          expect(service.resume_processing!).to eq(2)
+        end
+      end
+
+      context 'when the worker limit is 0' do
+        before do
+          allow(worker_class).to receive(:get_concurrency_limit).and_return(0)
+        end
+
+        it 'resumes without reserving', :aggregate_failures do
+          expect(service.resume_processing!).to eq(3)
+          expect(concurrency_service.concurrent_worker_count(worker_class_name)).to eq(0)
+        end
+      end
+    end
+
+    context 'with a concurrency limit scope' do
+      let(:worker_class) do
+        Class.new do
+          def self.name
+            'DummyWorker'
+          end
+
+          include ApplicationWorker
+
+          concurrency_limit -> { 4 }
+          concurrency_limit_scope(:root_namespace, enabled: -> { true }, max_percentage: 0.5)
+        end
+      end
+
+      let(:jobs) do
+        [
+          ['a1', 'namespace:1'], ['a2', 'namespace:1'], ['a3', 'namespace:1'],
+          ['b1', 'namespace:2'], ['u1', nil], ['a4', 'namespace:1']
+        ].each_with_index.map do |(jid, scope_key), index|
+          { 'args' => [index + 1], 'jid' => jid, 'wal_locations' => wal_locations,
+            'concurrency_limit_scope' => scope_key }.compact
+        end
+      end
+
+      let(:resumed_args) { [] }
+
+      def queued_jids(scope_key = nil)
+        key = scope_key ? "#{service.redis_key}:scope:#{scope_key}" : service.redis_key
+        Gitlab::Redis::ConcurrencyLimit.with do |c|
+          c.lrange(key, 0, -1).map { |j| Gitlab::Json::SafeParser.parse(j)['jid'] }
+        end
+      end
+
+      def queued_scopes
+        Gitlab::Redis::ConcurrencyLimit.with { |c| c.smembers("some_prefix:throttled_scopes:{dummy_worker}") }
+      end
+
+      # Commands touching the scopes set, as [name, *args]. A pipeline is one entry, named by its first command.
+      def scopes_set_commands(&)
+        RedisCommands::Recorder.new(pattern: 'throttled_scopes', &).log.map do |name, *args|
+          [name.to_s.downcase, *args]
+        end
+      end
+
+      def command_names(log)
+        log.map(&:first)
+      end
+
+      before do
+        stub_feature_flags(disable_sidekiq_concurrency_limit_scope_DummyWorker: false)
+        allow(worker_class).to receive(:bulk_perform_async) { |args| resumed_args.concat(args) }
+      end
+
+      it 'queues jobs with a scope key per scope' do
+        expect(queued_jids).to eq(%w[u1])
+        expect(queued_jids('namespace:1')).to eq(%w[a1 a2 a3 a4])
+        expect(queued_jids('namespace:2')).to eq(%w[b1])
+        expect(queued_scopes).to contain_exactly('namespace:1', 'namespace:2')
+        expect(service.queue_size).to eq(6)
+      end
+
+      it 'resumes each scope up to its share, keeping the rest queued', :aggregate_failures do
+        expect(service.resume_processing!).to eq(4)
+
+        expect(resumed_args).to contain_exactly([1], [2], [4], [5])
+        expect(queued_jids('namespace:1')).to eq(%w[a3 a4])
+        expect(queued_scopes).to contain_exactly('namespace:1')
+        expect(service.queue_size).to eq(2)
+      end
+
+      it 'reserves a slot per resumed job instead of using the pending counter', :aggregate_failures do
+        service.resume_processing!
+
+        expect(concurrency_service.concurrent_counts_by_scope(worker_class_name))
+          .to eq('namespace:1' => 2, 'namespace:2' => 1)
+        expect(concurrency_service.concurrent_worker_count(worker_class_name)).to eq(4)
+        expect(concurrency_service.pending_resumed_jobs_count(worker_class_name)).to eq(0)
+      end
+
+      context 'when the worker also uses free slots' do
+        before do
+          stub_feature_flags(sidekiq_concurrency_limit_use_free_slots_DummyWorker: true)
+        end
+
+        it 'still resumes each scope up to its share with scoped reservations', :aggregate_failures do
+          expect(service.resume_processing!).to eq(4)
+
+          expect(concurrency_service.concurrent_counts_by_scope(worker_class_name))
+            .to eq('namespace:1' => 2, 'namespace:2' => 1)
+          expect(queued_jids('namespace:1')).to eq(%w[a3 a4])
+          expect(service.queue_size).to eq(2)
+        end
+      end
+
+      context 'when the scope is turned off and the worker uses free slots' do
+        before do
+          stub_feature_flags(disable_sidekiq_concurrency_limit_scope_DummyWorker: true,
+            sidekiq_concurrency_limit_use_free_slots_DummyWorker: true)
+        end
+
+        it 'resumes the scope-queued jobs with unscoped reservations', :aggregate_failures do
+          expect(service.resume_processing!).to eq(4)
+
+          expect(concurrency_service.concurrent_worker_count(worker_class_name)).to eq(4)
+          expect(concurrency_service.concurrent_counts_by_scope(worker_class_name)).to eq({})
+          expect(concurrency_service.pending_resumed_jobs_count(worker_class_name)).to eq(0)
+          expect(service.queue_size).to eq(2)
+        end
+      end
+
+      it 'replays the scope key and the reservation onto the resumed jobs' do
+        metadata = []
+        allow(Gitlab::SafeRequestStore).to receive(:write).with(metadata_key, kind_of(Queue)) do |_key, queue|
+          metadata.concat(Array.new(queue.size) { queue.pop })
+        end
+
+        service.resume_processing!
+
+        expect(metadata.map { |m| m['concurrency_limit_scope'] })
+          .to contain_exactly('namespace:1', 'namespace:1', 'namespace:2', nil)
+        expect(metadata).to all(include('concurrency_limit_reserved' => true))
+      end
+
+      context 'when other scopes fill the worker limit' do
+        before do
+          concurrency_service.reserve_resumed_jobs(worker_class_name, %w[x1 x2], scope_for_worker, 'namespace:8')
+          concurrency_service.reserve_resumed_jobs(worker_class_name, %w[x3 x4], scope_for_worker, 'namespace:9')
+        end
+
+        let(:scope_for_worker) { Gitlab::SidekiqMiddleware::ConcurrencyLimit::Scope.for(worker_class) }
+
+        it 'resumes only up to the worker limit across all scopes' do
+          expect(service.resume_processing!).to eq(0)
+          expect(service.queue_size).to eq(6)
+        end
+      end
+
+      context 'when a scope with a long backlog is at its share' do
+        before do
+          concurrency_service.reserve_resumed_jobs(worker_class_name, %w[x1 x2],
+            Gitlab::SidekiqMiddleware::ConcurrencyLimit::Scope.for(worker_class), 'namespace:1')
+        end
+
+        it 'still resumes the other scopes' do
+          expect(service.resume_processing!).to eq(2)
+
+          expect(resumed_args).to contain_exactly([4], [5])
+          expect(queued_jids('namespace:1')).to eq(%w[a1 a2 a3 a4])
+        end
+      end
+
+      context 'when bulk_perform_async raises a transient error for a scope' do
+        before do
+          allow(worker_class).to receive(:bulk_perform_async).with([[1], [2]]).and_raise(Redis::ConnectionError)
+        end
+
+        it 'releases that scope reservations and keeps its jobs queued', :aggregate_failures do
+          expect { service.resume_processing! }.to raise_error(Redis::ConnectionError)
+
+          expect(concurrency_service.concurrent_counts_by_scope(worker_class_name)).not_to have_key('namespace:1')
+          expect(queued_jids('namespace:1')).to eq(%w[a1 a2 a3 a4])
+        end
+      end
+
+      context 'when a resumed job of a scope is a poison job' do
+        before do
+          poison = Gitlab::SidekiqMiddleware::SizeLimiter::ExceedLimitError.new(worker_class, 1, 0)
+          allow(worker_class).to receive(:bulk_perform_async).with([[1], [2]]).and_raise(poison)
+          allow(worker_class).to receive(:bulk_perform_async).with([[2]]).and_raise(poison)
+        end
+
+        it 'drops the poison job and uses its slot for the next job in the same scope', :aggregate_failures do
+          expect(service.resume_processing!).to eq(5)
+
+          expect(resumed_args).to contain_exactly([1], [3], [4], [5])
+          expect(queued_jids('namespace:1')).to eq(%w[a4])
+          expect(concurrency_service.concurrent_counts_by_scope(worker_class_name)['namespace:1']).to eq(2)
+        end
+      end
+
+      context 'when a job sent individually raises a transient error' do
+        before do
+          poison = Gitlab::SidekiqMiddleware::SizeLimiter::ExceedLimitError.new(worker_class, 1, 0)
+          allow(worker_class).to receive(:bulk_perform_async).with([[1], [2]]).and_raise(poison)
+          allow(worker_class).to receive(:bulk_perform_async).with([[1]]).and_raise(poison)
+          allow(worker_class).to receive(:bulk_perform_async).with([[2]]).and_raise(Redis::ConnectionError)
+        end
+
+        it 'releases the reservations of the jobs it did not send and trims the dropped one', :aggregate_failures do
+          expect { service.resume_processing! }.to raise_error(Redis::ConnectionError)
+
+          expect(concurrency_service.concurrent_counts_by_scope(worker_class_name)).not_to have_key('namespace:1')
+          expect(queued_jids('namespace:1')).to eq(%w[a2 a3 a4])
+        end
+      end
+
+      context 'when a queued job of a scope is malformed' do
+        before do
+          # Queues are visited in random order: leave room for all of them so the malformed one is always reached.
+          worker_class.concurrency_limit -> { 10 }
+          Gitlab::Redis::ConcurrencyLimit.with do |c|
+            c.lpush("#{service.redis_key}:scope:namespace:3", 'not json')
+            c.sadd("some_prefix:throttled_scopes:{dummy_worker}", 'namespace:3')
+          end
+        end
+
+        it 'drops it without reserving a slot for it', :aggregate_failures do
+          service.resume_processing!
+
+          expect(concurrency_service.concurrent_counts_by_scope(worker_class_name)).not_to have_key('namespace:3')
+          expect(queued_jids('namespace:3')).to be_empty
+        end
+      end
+
+      context 'when the scope is not enabled' do
+        before do
+          allow(worker_class.get_concurrency_limit_scope[:enabled]).to receive(:call).and_return(false)
+        end
+
+        it 'still drains the scope queues, under the worker limit only, without reservations' do
+          expect(service.resume_processing!).to eq(4)
+
+          expect(service.queue_size).to eq(2)
+          expect(concurrency_service.concurrent_worker_count(worker_class_name)).to eq(0)
+          expect(concurrency_service.pending_resumed_jobs_count(worker_class_name)).to eq(4)
+        end
+      end
+
+      describe '#drop_jobs!' do
+        it 'drops matching jobs from every queue and forgets emptied scopes' do
+          result = service.drop_jobs!({ 'index' => 4 }, timeout: 10)
+
+          expect(result).to eq(completed: true, deleted_jobs: 1)
+          expect(queued_scopes).to contain_exactly('namespace:1')
+          expect(service.queue_size).to eq(5)
+        end
+
+        it 'drops across several queues' do
+          result = service.drop_jobs!({ 'correlation_id' => 'context_correlation_id' }, timeout: 10)
+
+          expect(result).to eq(completed: true, deleted_jobs: 6)
+          expect(service.queue_size).to eq(0)
+          expect(queued_scopes).to be_empty
+        end
+
+        it 'stops before the remaining queues once the timeout is exceeded' do
+          allow(service).to receive(:monotonic_time).and_return(0, 100)
+
+          result = service.drop_jobs!({ 'correlation_id' => 'context_correlation_id' }, timeout: 10)
+
+          expect(result).to eq(completed: false, deleted_jobs: 0)
+          expect(service.queue_size).to eq(6)
+          expect(service).to have_received(:monotonic_time).twice
+        end
+
+        it 'scans the scopes set in batches instead of reading it whole', :aggregate_failures do
+          stub_const("#{described_class}::MAX_SCOPE_SAMPLE", 1)
+
+          log = scopes_set_commands do
+            expect(service.drop_jobs!({ 'correlation_id' => 'context_correlation_id' }, timeout: 10))
+              .to eq(completed: true, deleted_jobs: 6)
+          end
+
+          expect(command_names(log)).to include('sscan')
+          expect(command_names(log)).not_to include('smembers')
+        end
+      end
+
+      describe 'sampling the queued scopes' do
+        def resumed_jids
+          resumed_args.map { |(index)| "j#{index}" }
+        end
+
+        it 'draws once when fewer scopes are queued than requested, so the whole set is served' do
+          log = scopes_set_commands { expect(service.resume_processing!).to eq(4) }
+
+          expect(command_names(log).count('srandmember')).to eq(1)
+        end
+
+        context 'with more scopes queued than a pass can serve' do
+          let(:jobs) do
+            Array.new(20) do |index|
+              { 'args' => [index], 'jid' => "j#{index}", 'wal_locations' => wal_locations,
+                'concurrency_limit_scope' => "namespace:#{index}" }
+            end
+          end
+
+          it 'draws a bounded sample per pass and serves every scope across passes', :aggregate_failures do
+            per_pass = []
+
+            log = scopes_set_commands do
+              10.times do
+                break unless service.has_jobs_in_queue?
+
+                per_pass << service.resume_processing!
+                concurrency_service.release_reserved_jobs(worker_class_name, resumed_jids)
+              end
+            end
+
+            expect(per_pass).to eq([4] * 5)
+            expect(resumed_args.flatten).to match_array(0...20)
+            expect(command_names(log)).not_to include('smembers')
+            expect(log.select { |name, *| name == 'srandmember' }.map { |*, count| count.to_i }).to all(be <= 8)
+          end
+        end
+
+        context 'when the drawn scopes are at their share' do
+          let(:jobs) do
+            %w[a1 a2 a3].map do |jid|
+              { 'args' => [1], 'jid' => jid, 'wal_locations' => wal_locations,
+                'concurrency_limit_scope' => 'namespace:1' }
+            end
+          end
+
+          before do
+            stub_const("#{described_class}::MAX_SCOPE_SAMPLE", 1)
+            concurrency_service.reserve_resumed_jobs(worker_class_name, %w[x1 x2],
+              Gitlab::SidekiqMiddleware::ConcurrencyLimit::Scope.for(worker_class), 'namespace:1')
+          end
+
+          it 'redraws while slots remain, a bounded number of times', :aggregate_failures do
+            log = scopes_set_commands { expect(service.resume_processing!).to eq(0) }
+
+            expect(command_names(log).count('srandmember')).to eq(described_class::MAX_SCOPE_DRAWS)
+            expect(queued_jids('namespace:1')).to eq(%w[a1 a2 a3])
+          end
+        end
+      end
+
+      describe 'counting the queued jobs' do
+        let(:jobs) do
+          [['a1', 'namespace:1'], ['b1', 'namespace:2'], ['b2', 'namespace:2'], ['b3', 'namespace:2']].map do |jid, key|
+            { 'args' => [1], 'jid' => jid, 'wal_locations' => wal_locations, 'concurrency_limit_scope' => key }
+          end
+        end
+
+        describe '#queue_size' do
+          it 'counts every scope queue exactly, scanning the scopes set in batches', :aggregate_failures do
+            stub_const("#{described_class}::MAX_SCOPE_SAMPLE", 1)
+
+            log = scopes_set_commands { expect(service.queue_size).to eq(4) }
+
+            expect(command_names(log)).to include('sscan')
+            expect(command_names(log)).not_to include('smembers', 'srandmember')
+          end
+        end
+
+        describe '#estimated_queue_size' do
+          it 'counts every scope queue while the scopes set fits in one sample' do
+            expect(service.estimated_queue_size).to eq(4)
+          end
+
+          it 'extrapolates from a sample of the scope queues beyond that' do
+            stub_const("#{described_class}::MAX_SCOPE_SAMPLE", 1)
+
+            # One of the two scopes is sampled, holding 1 or 3 jobs.
+            expect(service.estimated_queue_size).to be_in([2, 6])
+          end
+        end
       end
     end
 
@@ -505,6 +1031,21 @@ RSpec.describe Gitlab::SidekiqMiddleware::ConcurrencyLimit::QueueManager,
       end
     end
 
+    context 'when a job sent individually raises a transient error' do
+      before do
+        poison = Gitlab::SidekiqMiddleware::SizeLimiter::ExceedLimitError.new('DummyWorker', 2_000_000, 1_000_000)
+        allow(worker_class).to receive(:bulk_perform_async).with([[1], [2]]).and_raise(poison)
+        allow(worker_class).to receive(:bulk_perform_async).with([[1]]).and_return(nil)
+        allow(worker_class).to receive(:bulk_perform_async).with([[2]]).and_raise(Redis::ConnectionError)
+      end
+
+      it 'trims the jobs already sent and keeps the rest queued' do
+        expect { service.resume_processing! }.to raise_error(Redis::ConnectionError)
+
+        expect(service.queue_size).to eq(2)
+      end
+    end
+
     context 'when bulk_perform_async raises a transient error' do
       it 're-raises the error without advancing the queue' do
         expect_next_instance_of(Gitlab::ExclusiveLease) do |el|
@@ -524,10 +1065,6 @@ RSpec.describe Gitlab::SidekiqMiddleware::ConcurrencyLimit::QueueManager,
     end
 
     context 'when lease needs to be renewed during processing' do
-      before do
-        stub_feature_flags(concurrency_limit_eager_resume_processing: true)
-      end
-
       it 'renews the lease before each batch to prevent expiration' do
         lease_instance = instance_double(Gitlab::ExclusiveLease)
         allow(lease_instance).to receive_messages(try_obtain: 'lease_uuid', renew: 'lease_uuid')
@@ -580,6 +1117,26 @@ RSpec.describe Gitlab::SidekiqMiddleware::ConcurrencyLimit::QueueManager,
 
         compressor.decompress(resumed_job)
         expect(resumed_job['args']).to eq(original_args)
+      end
+    end
+
+    # IP restrictions check a job enqueued with `with_ip_address_state` against the IP it was enqueued with.
+    context 'when a buffered job carries a client IP' do
+      let(:jobs) do
+        [{ 'args' => [1], 'jid' => 'jid1', 'wal_locations' => wal_locations, 'ip_address_state' => '203.0.113.7' }]
+      end
+
+      it 'resumes the job with it' do
+        captured_metadata = nil
+        allow(Gitlab::SafeRequestStore).to receive(:write).and_call_original
+        allow(Gitlab::SafeRequestStore).to receive(:write).with(metadata_key, kind_of(Queue)) do |_key, queue|
+          captured_metadata = queue.pop
+        end
+        allow(worker_class).to receive(:bulk_perform_async)
+
+        service.resume_processing!
+
+        expect(captured_metadata).to include('jid' => 'jid1', 'ip_address_state' => '203.0.113.7')
       end
     end
   end

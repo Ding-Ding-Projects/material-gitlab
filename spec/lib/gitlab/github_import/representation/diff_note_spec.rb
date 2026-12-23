@@ -9,29 +9,17 @@ RSpec.describe Gitlab::GithubImport::Representation::DiffNote, feature_category:
     +Hello world'
   end
 
-  let(:merge_request) do
-    double(
-      :merge_request,
-      id: 54,
-      diff_refs: double(
-        :refs,
-        base_sha: 'base',
-        start_sha: 'start',
-        head_sha: 'head'
-      )
-    )
-  end
-
-  let(:project) { double(:project, id: 836) }
   let(:note_id) { 1 }
   let(:in_reply_to_id) { nil }
   let(:start_line) { nil }
   let(:end_line) { 23 }
+  let(:original_start_line) { nil }
+  let(:original_end_line) { nil }
   let(:note_body) { 'Hello world' }
   let(:user_data) { { id: 4, login: 'alice' } }
   let(:side) { 'RIGHT' }
-  let(:created_at) { Time.new(2017, 1, 1, 12, 00) }
-  let(:updated_at) { Time.new(2017, 1, 1, 12, 15) }
+  let(:created_at) { Time.zone.local(2017, 1, 1, 12, 0) }
+  let(:updated_at) { Time.zone.local(2017, 1, 1, 12, 15) }
 
   shared_examples 'a DiffNote representation' do
     context 'when note body is present' do
@@ -88,10 +76,10 @@ RSpec.describe Gitlab::GithubImport::Representation::DiffNote, feature_category:
 
       describe '#diff_position' do
         before do
-          note.merge_request = double(
-            :merge_request,
-            diff_refs: double(
-              :refs,
+          note.merge_request = instance_double(
+            MergeRequest,
+            diff_refs: instance_double(
+              Gitlab::Diff::DiffRefs,
               base_sha: 'base',
               start_sha: 'start',
               head_sha: 'head'
@@ -132,6 +120,36 @@ RSpec.describe Gitlab::GithubImport::Representation::DiffNote, feature_category:
               start_sha: 'start',
               ignore_whitespace_change: false
             )
+          end
+        end
+
+        context 'when the diff position is outdated and end_line is nil' do
+          let(:end_line) { nil }
+          let(:original_end_line) { 30 }
+
+          context 'when the diff is an addition' do
+            it 'falls back to original_end_line' do
+              expect(note.diff_position.new_line).to eq(30)
+              expect(note.diff_position.old_line).to be_nil
+            end
+          end
+
+          context 'when the diff is a deletion' do
+            let(:side) { 'LEFT' }
+
+            it 'falls back to original_end_line' do
+              expect(note.diff_position.old_line).to eq(30)
+              expect(note.diff_position.new_line).to be_nil
+            end
+          end
+
+          context 'when original_end_line is also nil' do
+            let(:original_end_line) { nil }
+
+            it 'leaves both line numbers nil' do
+              expect(note.diff_position.new_line).to be_nil
+              expect(note.diff_position.old_line).to be_nil
+            end
           end
         end
       end
@@ -187,6 +205,19 @@ RSpec.describe Gitlab::GithubImport::Representation::DiffNote, feature_category:
             expect(note.diff_hunk).to eq("@@ -20,1 +20,1 @@\ncontext not found")
           end
 
+          it 'generates a default diff_hunk using original_end_line when end_line is nil' do
+            note = described_class.new(
+              diff_hunk: nil,
+              file_path: 'README.md',
+              line: 20,
+              end_line: nil,
+              original_end_line: 30,
+              original_commit_id: 'abc123'
+            )
+
+            expect(note.diff_hunk).to eq("@@ -30,1 +30,1 @@\ncontext not found")
+          end
+
           it 'generates a default diff_hunk with line 1 when both end_line and line are nil' do
             note = described_class.new(
               diff_hunk: nil,
@@ -230,12 +261,12 @@ RSpec.describe Gitlab::GithubImport::Representation::DiffNote, feature_category:
               )
 
               file_content = "Line 1\nLine 2\nLine 3\n"
-              blob = double(:blob, data: file_content)
-              repository = double(:repository)
+              blob = instance_double(Blob, data: file_content)
+              repository = instance_double(Repository)
               allow(repository).to receive(:blob_at).with('abc123', 'README.md').and_return(blob)
 
-              project = double(:project, repository: repository)
-              merge_request = double(:merge_request, project: project)
+              project = instance_double(Project, repository: repository)
+              merge_request = instance_double(MergeRequest, project: project)
               note.merge_request = merge_request
 
               expect(note.diff_hunk).to eq("@@ -2,1 +2,1 @@\nLine 2")
@@ -249,11 +280,11 @@ RSpec.describe Gitlab::GithubImport::Representation::DiffNote, feature_category:
                 original_commit_id: 'abc123'
               )
 
-              repository = double(:repository)
+              repository = instance_double(Repository)
               allow(repository).to receive(:blob_at).with('abc123', 'README.md').and_return(nil)
 
-              project = double(:project, repository: repository)
-              merge_request = double(:merge_request, project: project)
+              project = instance_double(Project, repository: repository)
+              merge_request = instance_double(MergeRequest, project: project)
               note.merge_request = merge_request
 
               expect(note.diff_hunk).to eq("@@ -2,1 +2,1 @@\ncontext not found")
@@ -265,7 +296,7 @@ RSpec.describe Gitlab::GithubImport::Representation::DiffNote, feature_category:
       describe '#note and #contains_suggestion?' do
         it 'includes the note body' do
           expect(note.note).to eq('Hello world')
-          expect(note.contains_suggestion?).to eq(false)
+          expect(note.contains_suggestion?).to be(false)
         end
 
         context 'when the note have a suggestion' do
@@ -283,7 +314,7 @@ RSpec.describe Gitlab::GithubImport::Representation::DiffNote, feature_category:
             Hello World
             ```
             BODY
-            expect(note.contains_suggestion?).to eq(true)
+            expect(note.contains_suggestion?).to be(true)
           end
         end
 
@@ -304,7 +335,30 @@ RSpec.describe Gitlab::GithubImport::Representation::DiffNote, feature_category:
             Hello World
             ```
             BODY
-            expect(note.contains_suggestion?).to eq(true)
+            expect(note.contains_suggestion?).to be(true)
+          end
+        end
+
+        context 'when the diff position is outdated and end_line is nil' do
+          let(:start_line) { 426 }
+          let(:end_line) { nil }
+          let(:original_start_line) { 374 }
+          let(:original_end_line) { 375 }
+          let(:note_body) do
+            <<~BODY
+            ```suggestion
+            Hello World
+            ```
+            BODY
+          end
+
+          it 'falls back to the original line numbers' do
+            expect(note.note).to eq <<~BODY
+            ```suggestion:-1+0
+            Hello World
+            ```
+            BODY
+            expect(note.contains_suggestion?).to be(true)
           end
         end
 
@@ -346,6 +400,8 @@ RSpec.describe Gitlab::GithubImport::Representation::DiffNote, feature_category:
         updated_at: updated_at,
         line: end_line,
         start_line: start_line,
+        original_line: original_end_line,
+        original_start_line: original_start_line,
         in_reply_to_id: in_reply_to_id
       }
     end
@@ -387,6 +443,8 @@ RSpec.describe Gitlab::GithubImport::Representation::DiffNote, feature_category:
           'updated_at' => updated_at.to_s,
           'end_line' => end_line,
           'start_line' => start_line,
+          'original_end_line' => original_end_line,
+          'original_start_line' => original_start_line,
           'in_reply_to_id' => in_reply_to_id,
           'discussion_id' => 'FIRST_DISCUSSION_ID'
         }

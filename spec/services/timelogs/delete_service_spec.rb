@@ -11,18 +11,18 @@ RSpec.describe Timelogs::DeleteService, feature_category: :team_planning do
   let(:service) { described_class.new(timelog, user) }
 
   describe '#execute' do
-    subject { service.execute }
+    subject(:delete_result) { service.execute }
 
     context 'when the timelog exists' do
       let(:user) { author }
 
       it 'removes the timelog' do
-        expect { subject }.to change { Timelog.count }.by(-1)
+        expect { delete_result }.to change { Timelog.count }.by(-1)
       end
 
       it 'returns the removed timelog' do
         is_expected.to be_success
-        expect(subject.payload[:timelog]).to eq(timelog)
+        expect(delete_result.payload[:timelog]).to eq(timelog)
       end
     end
 
@@ -32,8 +32,8 @@ RSpec.describe Timelogs::DeleteService, feature_category: :team_planning do
 
       it 'returns an error' do
         is_expected.to be_error
-        expect(subject.message).to eq('Timelog doesn\'t exist or you don\'t have permission to delete it')
-        expect(subject.http_status).to eq(404)
+        expect(delete_result.message).to eq('Timelog doesn\'t exist or you don\'t have permission to delete it')
+        expect(delete_result.http_status).to eq(404)
       end
     end
 
@@ -42,8 +42,8 @@ RSpec.describe Timelogs::DeleteService, feature_category: :team_planning do
 
       it 'returns an error' do
         is_expected.to be_error
-        expect(subject.message).to eq('Timelog doesn\'t exist or you don\'t have permission to delete it')
-        expect(subject.http_status).to eq(404)
+        expect(delete_result.message).to eq('Timelog doesn\'t exist or you don\'t have permission to delete it')
+        expect(delete_result.http_status).to eq(404)
       end
     end
 
@@ -57,8 +57,8 @@ RSpec.describe Timelogs::DeleteService, feature_category: :team_planning do
 
       it 'returns an error' do
         is_expected.to be_error
-        expect(subject.message).to eq('Failed to remove timelog')
-        expect(subject.http_status).to eq(400)
+        expect(delete_result.message).to eq('Failed to remove timelog')
+        expect(delete_result.http_status).to eq(400)
       end
     end
   end

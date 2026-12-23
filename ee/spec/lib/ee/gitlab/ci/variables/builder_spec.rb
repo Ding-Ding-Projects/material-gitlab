@@ -316,6 +316,127 @@ RSpec.describe Gitlab::Ci::Variables::Builder, feature_category: :pipeline_compo
     end
   end
 
+  describe 'Duo flow variables' do
+    let_it_be(:item_consumer) { create(:ai_catalog_item_consumer, :for_flow, project: project) }
+    let_it_be(:flow_variable) do
+      create(:ai_catalog_item_consumer_variable, item_consumer: item_consumer, key: 'FLOW_TOKEN',
+        value: 'secret-value-1')
+    end
+
+    # Start paths set only the item version, never ai_catalog_item.
+    let_it_be(:workflow) do
+      create(:duo_workflows_workflow, project: project, ai_catalog_item_version: item_consumer.item.latest_version)
+    end
+
+    subject(:scoped_variables) { builder.scoped_variables(job, environment: nil, dependencies: false) }
+
+    context 'when the pipeline is a duo_workflow workload' do
+      before do
+        pipeline.update!(source: :duo_workflow)
+        workload = create(:ci_workload, pipeline: pipeline)
+        create(:duo_workflows_workload, workflow: workflow, workload: workload)
+      end
+
+      it 'includes the flow variables as masked variables' do
+        item = scoped_variables.find { |v| v.key == 'FLOW_TOKEN' }
+
+        expect(item.value).to eq('secret-value-1')
+        expect(item.masked?).to be(true)
+      end
+
+      it 'does not replace a variable the job definition sets' do
+        allow(job).to receive(:yaml_variables).and_return([{ key: 'FLOW_TOKEN', value: 'from-yaml' }])
+
+        expect(scoped_variables.to_hash['FLOW_TOKEN']).to eq('from-yaml')
+      end
+
+      it 'does not replace an ID token of the job' do
+        allow(job).to receive(:id_tokens).and_return({ 'FLOW_TOKEN' => { 'aud' => 'https://vault.example.com' } })
+
+        expect(scoped_variables.map(&:key)).not_to include('FLOW_TOKEN')
+      end
+
+      it 'does not replace a CI/CD variable the workload includes' do
+        create(:ci_variable, project: project, key: 'FLOW_TOKEN', value: 'from-ci-variable')
+        create(:ci_workload_variable_inclusion, workload: pipeline.workload, project: project,
+          variable_name: 'FLOW_TOKEN')
+
+        expect(scoped_variables.all('FLOW_TOKEN').map(&:value)).to eq(['from-ci-variable'])
+      end
+
+      it 'adds at most 7 queries to the job variables' do
+        build_variables = -> do
+          described_class.new(pipeline.reload).scoped_variables(job.reload, environment: nil, dependencies: false)
+        end
+
+        stub_feature_flags(ai_catalog_flow_variables: false)
+        control = ActiveRecord::QueryRecorder.new(skip_cached: false, &build_variables)
+        stub_feature_flags(ai_catalog_flow_variables: true)
+
+        expect(&build_variables).not_to exceed_all_query_limit(control).with_threshold(7)
+      end
+
+      context 'when the feature flag is disabled' do
+        before do
+          stub_feature_flags(ai_catalog_flow_variables: false)
+        end
+
+        it 'does not include the flow variables' do
+          expect(scoped_variables.map(&:key)).not_to include('FLOW_TOKEN')
+        end
+
+        it 'does not look up the workload or the workflow' do
+          expect { scoped_variables }
+            .not_to make_queries_matching(/p_ci_workloads|duo_workflows_workloads|duo_workflows_workflows/)
+        end
+      end
+    end
+
+    context 'when the pipeline is a duo_workflow pipeline without a workload' do
+      before do
+        pipeline.update!(source: :duo_workflow)
+      end
+
+      it 'does not include the flow variables' do
+        expect(scoped_variables.map(&:key)).not_to include('FLOW_TOKEN')
+      end
+
+      context 'when the job definition names the workflow' do
+        before do
+          allow(job).to receive(:yaml_variables)
+            .and_return(yaml_variables + [{ key: 'DUO_WORKFLOW_WORKFLOW_ID', value: workflow.id.to_s }])
+        end
+
+        it 'includes the flow variables' do
+          expect(scoped_variables.map(&:key)).to include('FLOW_TOKEN')
+        end
+      end
+
+      context 'when the job definition names a workflow of another project' do
+        let_it_be(:other_variable) { create(:ai_catalog_item_consumer_variable, key: 'OTHER_TOKEN') }
+        let_it_be(:other_workflow) do
+          create(:duo_workflows_workflow,
+            project: other_variable.project, ai_catalog_item: other_variable.item_consumer.item)
+        end
+
+        before do
+          allow(job).to receive(:yaml_variables)
+            .and_return([{ key: 'DUO_WORKFLOW_WORKFLOW_ID', value: other_workflow.id.to_s }])
+        end
+
+        it 'does not include the variables of that workflow' do
+          expect(scoped_variables.map(&:key)).not_to include('OTHER_TOKEN', 'FLOW_TOKEN')
+        end
+      end
+    end
+
+    context 'when the pipeline is a regular pipeline' do
+      it 'does not include the flow variables' do
+        expect(scoped_variables.map(&:key)).not_to include('FLOW_TOKEN')
+      end
+    end
+  end
+
   describe '#scoped_variables_for_pipeline_seed' do
     let(:environment_name) { job.expanded_environment_name }
     let(:kubernetes_namespace) { job.expanded_kubernetes_namespace }
@@ -553,6 +674,89 @@ RSpec.describe Gitlab::Ci::Variables::Builder, feature_category: :pipeline_compo
             expect(scoped_variables_for_pipeline_seed.to_hash).not_to include('L')
           end
         end
+      end
+    end
+  end
+
+  describe 'analyzer image variables' do
+    using RSpec::Parameterized::TableSyntax
+
+    let(:key) { 'SECURE_ANALYZERS_PREFIX' }
+    let(:template_value) { '$CI_TEMPLATE_REGISTRY_HOST/security-products' }
+    let(:override_value) { 'registry.example.com/custom' }
+    let(:sep_options) { { policy: { name: 'Policy', variables_override: { allowed: true } } } }
+    let(:pep_options) do
+      { policy: { name: 'Policy', pipeline_execution_policy_job: true, variables_override: { allowed: true } } }
+    end
+
+    subject(:value) do
+      builder.scoped_variables(job, environment: nil, dependencies: false).to_hash[key]
+    end
+
+    before do
+      stub_ci_job_definition(job, options: job.options.merge(job_options), yaml_variables: [
+        { key: key, value: template_value }
+      ])
+
+      # `reload` on let_it_be records does not clear strong_memoize
+      pipeline.clear_memoization(:variables)
+      job.clear_memoization(:manual_variables)
+
+      case source
+      when :pipeline
+        create(:ci_pipeline_variable, pipeline: pipeline, key: key, value: override_value)
+      when :schedule
+        schedule = create(:ci_pipeline_schedule, project: project, owner: user)
+        schedule.variables.create!(key: key, value: override_value)
+        pipeline.update!(pipeline_schedule: schedule)
+      when :manual
+        job.job_variables.create!(key: key, value: override_value)
+      when :instance
+        create(:ci_instance_variable, key: key, value: override_value)
+      when :group
+        create(:ci_group_variable, group: group, key: key, value: override_value)
+      when :project
+        create(:ci_variable, project: project, key: key, value: override_value)
+      end
+    end
+
+    after do
+      pipeline.clear_memoization(:variables)
+      job.clear_memoization(:manual_variables)
+    end
+
+    where(:job_kind, :source, :overridden) do
+      :sep     | :pipeline | false
+      :sep     | :schedule | false
+      :sep     | :manual   | false
+      :sep     | :instance | true
+      :sep     | :group    | true
+      :sep     | :project  | true
+      :regular | :pipeline | true
+      :regular | :schedule | true
+      :regular | :manual   | true
+      :pep     | :pipeline | true
+      :pep     | :schedule | true
+      :pep     | :manual   | true
+    end
+
+    with_them do
+      let(:job_options) { { sep: sep_options, regular: {}, pep: pep_options }.fetch(job_kind) }
+
+      it 'only lets the expected sources change the analyzer image' do
+        expect(value).to eq(overridden ? override_value : template_value)
+      end
+    end
+
+    context 'with a source checkout variable from a pipeline variable in a scan execution policy job' do
+      let(:key) { 'GIT_STRATEGY' }
+      let(:template_value) { 'fetch' }
+      let(:override_value) { 'none' }
+      let(:source) { :pipeline }
+      let(:job_options) { sep_options }
+
+      it 'keeps the template value' do
+        expect(value).to eq(template_value)
       end
     end
   end

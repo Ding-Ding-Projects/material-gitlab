@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe BulkImports::Common::Pipelines::MilestonesPipeline, feature_category: :importers do
   let(:user) { create(:user) }
   let(:group) { create(:group) }
-  let(:bulk_import) { create(:bulk_import, user: user) }
+  let(:bulk_import) { create(:bulk_import, :with_configuration, user: user) }
   let(:tracker) { create(:bulk_import_tracker, entity: entity) }
   let(:context) { BulkImports::Pipeline::Context.new(tracker) }
   let(:source_project_id) { nil } # if set, then exported_milestone is a project milestone
@@ -42,6 +42,8 @@ RSpec.describe BulkImports::Common::Pipelines::MilestonesPipeline, feature_categ
     }
   end
 
+  subject(:pipeline) { described_class.new(context) }
+
   before do
     group.add_owner(user)
 
@@ -49,17 +51,15 @@ RSpec.describe BulkImports::Common::Pipelines::MilestonesPipeline, feature_categ
       allow(extractor).to receive(:extract).and_return(BulkImports::Pipeline::ExtractedData.new(data: exported_milestones))
     end
 
-    allow(subject).to receive(:set_source_objects_counter)
+    allow(pipeline).to receive(:set_source_objects_counter)
   end
-
-  subject { described_class.new(context) }
 
   shared_examples 'bulk_imports milestones pipeline' do
     let(:tested_entity) { nil }
 
     describe '#run' do
       it 'imports milestones into destination' do
-        expect { subject.run }.to change { Milestone.count }.by(1)
+        expect { pipeline.run }.to change { Milestone.count }.by(1)
 
         imported_milestone = tested_entity.milestones.first
 
@@ -79,13 +79,13 @@ RSpec.describe BulkImports::Common::Pipelines::MilestonesPipeline, feature_categ
 
           expect(milestone).to receive(:save!)
 
-          subject.load(context, milestone)
+          pipeline.load(context, [milestone, {}])
         end
       end
 
       context 'when milestone is missing' do
         it 'returns' do
-          expect(subject.load(context, nil)).to be_nil
+          expect(pipeline.load(context, nil)).to be_nil
         end
       end
     end
@@ -130,16 +130,37 @@ RSpec.describe BulkImports::Common::Pipelines::MilestonesPipeline, feature_categ
       let(:tested_entity) { project }
       let(:source_project_id) { 1 }
 
-      it 'imports events' do
-        subject.run
+      it 'does not import an event whose author is missing from the source instance' do
+        expect { pipeline.run }.not_to change { BulkImports::Failure.count }
 
-        imported_event = tested_entity.milestones.first.events.first
+        expect(tested_entity.milestones.first.events).to be_empty
+      end
 
-        expect(imported_event.created_at).to eq("2021-08-12T19:12:49.810Z")
-        expect(imported_event.updated_at).to eq("2021-08-12T19:12:49.810Z")
-        expect(imported_event.target_type).to eq("Milestone")
-        expect(imported_event.fingerprint).to eq("f270eb9b27d0")
-        expect(imported_event.action).to eq("created")
+      context 'when the event author already has a source user' do
+        let_it_be(:placeholder_user) { create(:user, :import_user) }
+
+        before do
+          create(:import_source_user,
+            import_type: ::Import::SOURCE_DIRECT_TRANSFER,
+            namespace: group,
+            source_user_identifier: 9,
+            source_hostname: bulk_import.configuration.url,
+            placeholder_user: placeholder_user
+          )
+        end
+
+        it 'imports the event authored by the placeholder user' do
+          pipeline.run
+
+          imported_event = tested_entity.milestones.first.events.first
+
+          expect(imported_event.author).to eq(placeholder_user)
+          expect(imported_event.created_at).to eq("2021-08-12T19:12:49.810Z")
+          expect(imported_event.updated_at).to eq("2021-08-12T19:12:49.810Z")
+          expect(imported_event.target_type).to eq("Milestone")
+          expect(imported_event.fingerprint).to eq("f270eb9b27d0")
+          expect(imported_event.action).to eq("created")
+        end
       end
     end
   end

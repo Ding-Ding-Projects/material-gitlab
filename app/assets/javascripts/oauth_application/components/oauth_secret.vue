@@ -53,7 +53,12 @@ export default {
   },
   created() {
     if (!this.secret) {
-      this.alert = createAlert({ message: WARNING_NO_SECRET, variant: VARIANT_WARNING });
+      // Keep the flash messages the server rendered, such as the notice after an update
+      this.alert = createAlert({
+        message: WARNING_NO_SECRET,
+        variant: VARIANT_WARNING,
+        preservePrevious: true,
+      });
     }
   },
   methods: {

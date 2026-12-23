@@ -5,11 +5,11 @@ module Gitlab
     class ProjectConfig
       class Compliance < Gitlab::Ci::ProjectConfig::Source
         # rubocop:disable Gitlab/NoCodeCoverageComment -- overridden and tested in EE
-        # :nocov:
+        # simplecov:disable
         def content
           nil
         end
-        # :nocov:
+        # simplecov:enable
         # rubocop:enable Gitlab/NoCodeCoverageComment
 
         def internal_include_prepended?

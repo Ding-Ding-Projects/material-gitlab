@@ -1,9 +1,8 @@
 <script>
-import { s__ } from '~/locale';
 import { dashboardProjectsPath } from '~/lib/utils/path_helpers/dashboard';
+import { projectPath } from '~/lib/utils/path_helpers/project';
 import currentUserFrecentProjectsQuery from '~/super_sidebar/graphql/queries/current_user_frecent_projects.query.graphql';
 import { FREQUENTLY_VISITED_PROJECTS_HANDLE } from '~/super_sidebar/components/global_search/command_palette/constants';
-import { glListenersMixin } from '~/lib/utils/vue3compat/gl_listeners_mixin';
 import FrequentItems from './frequent_items.vue';
 
 export default {
@@ -11,10 +10,13 @@ export default {
   components: {
     FrequentItems,
   },
-  mixins: [glListenersMixin],
   emits: ['action', 'nothing-to-render'],
+  data() {
+    return {
+      frecentProjects: undefined,
+    };
+  },
   apollo: {
-    // eslint-disable-next-line @gitlab/vue-no-undef-apollo-properties
     frecentProjects: {
       query: currentUserFrecentProjectsQuery,
       skip() {
@@ -25,20 +27,18 @@ export default {
       },
     },
   },
-  i18n: {
-    groupName: s__('Navigation|Frequently visited projects'),
-    viewAllText: s__('Navigation|View all my projects'),
-    emptyStateText: s__('Navigation|Projects you visit often will appear here.'),
-  },
   computed: {
     isLoggedIn() {
       return Boolean(gon.current_username);
     },
     items() {
-      return this.frecentProjects || [];
+      return (this.frecentProjects || []).map((project) => ({
+        ...project,
+        webPath: projectPath(project.fullPath),
+      }));
     },
     viewAllItemsPath() {
-      return dashboardProjectsPath();
+      return dashboardProjectsPath({ organizationPath: null });
     },
   },
   created() {
@@ -54,14 +54,13 @@ export default {
   <frequent-items
     v-if="isLoggedIn"
     :loading="$apollo.queries.frecentProjects.loading"
-    :empty-state-text="$options.i18n.emptyStateText"
-    :group-name="$options.i18n.groupName"
+    :empty-state-text="s__('Navigation|Projects you visit often will appear here.')"
+    :group-name="s__('Navigation|Frequently visited projects')"
     :items="items"
     view-all-items-icon="project"
-    :view-all-items-text="$options.i18n.viewAllText"
+    :view-all-items-text="s__('Navigation|View all my projects')"
     :view-all-items-path="viewAllItemsPath"
     v-bind="$attrs"
-    v-on="glListeners()"
     @action="$emit('action', $options.FREQUENTLY_VISITED_PROJECTS_HANDLE)"
   />
 </template>

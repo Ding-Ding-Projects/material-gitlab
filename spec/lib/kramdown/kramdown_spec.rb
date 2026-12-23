@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe 'Ensure kramdown detects invalid syntax highlighting formatters' do
-  subject { Kramdown::Document.new(options + "\n" + code).to_html }
+  subject(:html) { Kramdown::Document.new(options + "\n" + code).to_html }
 
   let(:code) do
     <<-RUBY
@@ -22,7 +22,7 @@ RSpec.describe 'Ensure kramdown detects invalid syntax highlighting formatters' 
       expect(CSV).not_to receive(:new)
       expect(::Rouge::Formatters::HTML).to receive(:new).and_call_original
 
-      expect(subject).to be_present
+      expect(html).to be_present
     end
   end
 
@@ -32,7 +32,7 @@ RSpec.describe 'Ensure kramdown detects invalid syntax highlighting formatters' 
     it 'allows formatter' do
       expect(::Rouge::Formatters::HTMLLegacy).to receive(:new).and_call_original
 
-      expect(subject).to be_present
+      expect(html).to be_present
     end
   end
 end

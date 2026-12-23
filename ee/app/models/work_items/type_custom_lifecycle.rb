@@ -26,7 +26,7 @@ module WorkItems
     def validate_status_widget_availability
       return if work_item_type.nil?
       return if namespace.nil?
-      return if work_item_type.widgets(namespace).map(&:widget_type).include?('status')
+      return if ::WorkItems::Statuses::Availability.status_widget_defined?(work_item_type, namespace.root_ancestor)
 
       errors.add(:work_item_type, 'does not support status widget')
     end

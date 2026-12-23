@@ -21,6 +21,7 @@ module EE
         ::Epics::TransferService.new(current_user, group, project).execute
 
         transfer_status_data
+        clear_moved_duo_template_projects
       end
 
       override :post_update_hooks
@@ -28,12 +29,16 @@ module EE
         super
 
         ::Elastic::ProjectTransferWorker.perform_async(project.id, old_namespace.id, new_namespace.id)
-        ::Search::Zoekt::ProjectTransferWorker.perform_async(project.id, old_namespace.id)
+        ::Search::Zoekt.with_project_context(project) do
+          ::Search::Zoekt::ProjectTransferWorker.perform_async(project.id, old_namespace.id)
+        end
 
         delete_compliance_framework_setting(old_group)
         update_compliance_standards_adherence
         delete_compliance_statuses
         sync_security_policies
+        sync_inherited_service_accounts
+        sync_duo_code_suggestions_setting
         deprovision_secrets_manager(project.secrets_manager)
       end
 
@@ -42,8 +47,24 @@ module EE
         ::EE::Projects::RemovePaidFeaturesService.new(project).execute(new_namespace)
       end
 
+      def sync_inherited_service_accounts
+        ::Ai::Catalog::ItemConsumers::SyncTransferredProjectsService.new(
+          ::Project.id_in(project.id),
+          old_root_namespace_id: old_namespace.root_ancestor.id,
+          new_root_namespace_id: project.root_ancestor.id,
+          current_user: current_user
+        ).execute
+      end
+
+      def sync_duo_code_suggestions_setting
+        inherited_value = project.group&.duo_code_suggestions_enabled
+        inherited_value = ::Gitlab::CurrentSettings.duo_code_suggestions_enabled if inherited_value.nil?
+
+        ::ProjectSetting.for_projects(project.id).update_all(duo_code_suggestions_enabled: inherited_value)
+      end
+
       def sync_security_policies
-        return unless project.licensed_feature_available?(:security_orchestration_policies)
+        return unless ::Security::PolicyAvailability.available?(project, :security_orchestration_policies)
 
         ::Security::Policies::ProjectTransferWorker.perform_async(
           project.id, current_user.id, old_namespace.id, new_namespace.id
@@ -84,25 +105,26 @@ module EE
         ).execute
       end
 
-      # When this hook runs the project has already been transferred,
-      # but the SM row is still anchored to the OLD context (it carries
-      # the OLD `organization_id` / `root_namespace_id` in its
-      # denormalized columns, set on create and never updated). The
-      # service destroys the SM, which fires the AFTER DELETE trigger
-      # and inserts a deprovision maintenance task with those OLD
-      # snapshot ids; the cron worker tears down the OLD OpenBao path.
-      # See gitlab-org/gitlab#600290.
-      #
-      # `enqueue_worker: false` because this runs inside the transfer
-      # transaction. `perform_async` here could fire before commit; the
-      # cron picks the task up within ~1 minute via the `:unprocessed`
-      # scope (`last_processed_at IS NULL` on trigger-created tasks).
+      def clear_moved_duo_template_projects
+        ::Namespaces::ClearMovedDuoTemplateProjectsService.new(
+          ::Namespaces::TemplateSetting.with_duo_template_project_ids(project.id)
+        ).execute
+      end
+
+      # @note `enqueue_worker: false` because the maintenance cron picks the task up.
       def deprovision_secrets_manager(secrets_manager)
         return unless secrets_manager
+        return unless root_namespace_changed?
 
         ::SecretsManagement::ProjectSecretsManagers::InitiateDeprovisionService
           .new(secrets_manager, current_user, project_id: secrets_manager.project_id)
           .execute(enqueue_worker: false)
+      end
+
+      # @note Compares the roots of the transfer, not the stored `root_namespace_id`, which can be stale.
+      #   The new root is read again here, because the target group can change its root before the commit.
+      def root_namespace_changed?
+        old_namespace.root_ancestor.id != ::Namespace.find(project.namespace_id).traversal_ids.first
       end
     end
   end

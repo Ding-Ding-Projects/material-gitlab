@@ -27,13 +27,13 @@ RSpec.describe API::NugetGroupPackages, feature_category: :package_registry do
 
   shared_examples 'handling all endpoints' do
     describe 'GET /api/v4/groups/:id/-/packages/nuget' do
-      it_behaves_like 'handling nuget service requests' do
+      it_behaves_like 'handling nuget service requests', allow_full_path: true do
         let(:url) { "/groups/#{target.id}/-/packages/nuget/index.json" }
       end
     end
 
     describe 'GET /api/v4/groups/:id/-/packages/nuget/v2' do
-      it_behaves_like 'handling nuget service requests', v2: true do
+      it_behaves_like 'handling nuget service requests', v2: true, allow_full_path: true do
         let(:url) { "/groups/#{target.id}/-/packages/nuget/v2" }
       end
     end
@@ -42,6 +42,7 @@ RSpec.describe API::NugetGroupPackages, feature_category: :package_registry do
       let(:url) { "/groups/#{target.id}/-/packages/nuget/metadata/#{package_name}/index.json" }
 
       it_behaves_like 'handling nuget metadata requests with package name',
+        allow_full_path: true,
         example_names_with_status:
         {
           anonymous_requests_example_name: 'rejects nuget packages access',
@@ -57,6 +58,7 @@ RSpec.describe API::NugetGroupPackages, feature_category: :package_registry do
       let(:url) { "/groups/#{target.id}/-/packages/nuget/metadata/#{package_name}/#{package.version}.json" }
 
       it_behaves_like 'handling nuget metadata requests with package name and package version',
+        allow_full_path: true,
         example_names_with_status:
         {
           anonymous_requests_example_name: 'rejects nuget packages access',
@@ -72,6 +74,7 @@ RSpec.describe API::NugetGroupPackages, feature_category: :package_registry do
       let(:url) { "/groups/#{target.id}/-/packages/nuget/query?#{query_parameters.to_query}" }
 
       it_behaves_like 'handling nuget search requests',
+        allow_full_path: true,
         example_names_with_status: {
           anonymous_requests_example_name: 'rejects nuget packages access',
           anonymous_requests_status: :unauthorized
@@ -94,9 +97,47 @@ RSpec.describe API::NugetGroupPackages, feature_category: :package_registry do
 
     it_behaves_like 'handling all endpoints'
 
+    describe 'GET /api/v4/groups/:id/-/packages/nuget/index.json with a URL-encoded path' do
+      let(:url) { "/groups/#{CGI.escape(target.full_path)}/-/packages/nuget/index.json" }
+
+      it 'returns the service index and uses numeric IDs in resource URLs' do
+        get api(url)
+
+        expect(response).to have_gitlab_http_status(:success)
+        expect(json_response['resources']).not_to be_empty
+        expect(json_response['resources']).to all(
+          include('@id' => a_string_including("/groups/#{target.id}/-/"))
+        )
+      end
+    end
+
+    describe 'GET /api/v4/groups/:id/-/packages/nuget/query with a URL-encoded path' do
+      let_it_be(:path_package) do
+        create(:nuget_package, project: project, name: 'Dummy.PathPackage', without_package_files: true)
+      end
+
+      let(:url) { "/groups/#{CGI.escape(target.full_path)}/-/packages/nuget/query?q=PathPackage" }
+
+      before_all do
+        subgroup.add_developer(user)
+        [project, subgroup, group].each do |record|
+          record.update!(visibility_level: Gitlab::VisibilityLevel::PRIVATE)
+        end
+      end
+
+      it 'resolves the path on a private group and returns packages' do
+        get api(url), headers: basic_auth_header(user.username, personal_access_token.token)
+
+        expect(response).to have_gitlab_http_status(:success)
+        expect(json_response['data']).to include(
+          a_hash_including('id' => 'Dummy.PathPackage')
+        )
+      end
+    end
+
     def update_visibility_to(visibility)
-      project.update!(visibility_level: visibility)
-      subgroup.update!(visibility_level: visibility)
+      project.reload.update!(visibility_level: visibility)
+      subgroup.reload.update!(visibility_level: visibility)
     end
   end
 
@@ -105,9 +146,39 @@ RSpec.describe API::NugetGroupPackages, feature_category: :package_registry do
 
     it_behaves_like 'handling all endpoints'
 
+    describe 'GET /api/v4/groups/:id/-/packages/nuget/index.json with a full group path' do
+      let(:url) { "/groups/#{target.full_path}/-/packages/nuget/index.json" }
+
+      it 'returns the service index and uses numeric IDs in resource URLs' do
+        get api(url)
+
+        expect(response).to have_gitlab_http_status(:success)
+        expect(json_response['resources']).not_to be_empty
+        expect(json_response['resources']).to all(
+          include('@id' => a_string_including("/groups/#{target.id}/-/"))
+        )
+      end
+    end
+
+    describe 'GET /api/v4/groups/:id/-/packages/nuget/v2 with a full group path' do
+      let(:url) { "/groups/#{target.full_path}/-/packages/nuget/v2" }
+
+      it 'returns the v2 service index and uses numeric IDs in resource URLs' do
+        get api(url)
+
+        expect(response).to have_gitlab_http_status(:success)
+        expect(response.body).to include("/groups/#{target.id}/-/")
+      end
+    end
+
     context 'with dummy packages and anonymous request' do
       let_it_be(:package_name) { 'Dummy.Package' }
-      let_it_be(:packages) { create_list(:nuget_package, 5, :with_metadatum, name: package_name, project: project) }
+      let_it_be(:packages) do
+        create_list(
+          :nuget_package, 5, :with_metadatum, name: package_name, project: project, without_package_files: true
+        )
+      end
+
       let_it_be(:tags) { packages.each { |pkg| create(:packages_tag, package: pkg, name: 'test') } }
 
       let(:search_term) { 'umm' }
@@ -160,8 +231,8 @@ RSpec.describe API::NugetGroupPackages, feature_category: :package_registry do
 
     context 'with a reporter of subgroup' do
       let_it_be(:package_name) { 'Dummy.Package' }
-      let_it_be(:package, freeze: false) do
-        create(:nuget_package, :with_metadatum, name: package_name, project: project)
+      let_it_be(:package) do
+        create(:nuget_package, :with_metadatum, name: package_name, project: project, without_package_files: true)
       end
 
       let(:headers) { basic_auth_header(user.username, personal_access_token.token) }
@@ -200,6 +271,36 @@ RSpec.describe API::NugetGroupPackages, feature_category: :package_registry do
 
         it_behaves_like 'returning response status', :success
       end
+
+      context 'when the project package registry is disabled' do
+        before do
+          project.project_feature.update!(package_registry_access_level: ::ProjectFeature::DISABLED)
+        end
+
+        describe 'GET /api/v4/groups/:id/-/packages/nuget/metadata/*package_name/index' do
+          let(:url) { "/groups/#{group.id}/-/packages/nuget/metadata/#{package_name}/index.json" }
+
+          it_behaves_like 'returning response status', :not_found
+        end
+
+        describe 'GET /api/v4/groups/:id/-/packages/nuget/metadata/*package_name/*package_version' do
+          let(:url) { "/groups/#{group.id}/-/packages/nuget/metadata/#{package_name}/#{package.version}.json" }
+
+          it_behaves_like 'returning response status', :not_found
+        end
+
+        describe 'GET /api/v4/groups/:id/-/packages/nuget/query' do
+          let(:url) { "/groups/#{group.id}/-/packages/nuget/query?#{{ q: 'uMmy' }.to_query}" }
+
+          it 'returns no packages' do
+            get api(url), headers: headers
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(json_response['totalHits']).to eq(0)
+            expect(json_response['data']).to be_empty
+          end
+        end
+      end
     end
 
     describe 'GET /api/v4/groups/:id/-/packages/nuget/token/*token/symbolfiles/*file_name/*signature/*file_name' do
@@ -233,9 +334,9 @@ RSpec.describe API::NugetGroupPackages, feature_category: :package_registry do
     end
 
     def update_visibility_to(visibility)
-      project.update!(visibility_level: visibility)
-      subgroup.update!(visibility_level: visibility)
-      group.update!(visibility_level: visibility)
+      project.reload.update!(visibility_level: visibility)
+      subgroup.reload.update!(visibility_level: visibility)
+      group.reload.update!(visibility_level: visibility)
     end
   end
 end

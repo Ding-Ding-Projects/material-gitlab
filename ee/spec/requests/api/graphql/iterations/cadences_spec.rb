@@ -38,16 +38,16 @@ RSpec.describe 'getting iterations', feature_category: :team_planning do
       expect_iteration_cadences_response(:group, [iteration_cadence1, iteration_cadence2])
     end
 
-    context 'by global id' do
+    context 'when querying by global id' do
       let(:cadence_id) { iteration_cadence1.to_global_id.to_s }
       let(:expected_result) { [iteration_cadence1] }
 
-      context 'fetching cadences from group level' do
+      context 'when fetching cadences from group level' do
         let(:group_or_project) { group }
 
         it_behaves_like 'returns cadence by id'
 
-        context 'from a different group' do
+        context 'with a different group' do
           let(:other_group) { create(:group) }
           let(:group_or_project) { other_group }
           let(:expected_result) { [] }
@@ -56,7 +56,7 @@ RSpec.describe 'getting iterations', feature_category: :team_planning do
         end
       end
 
-      context 'fetching cadences from project level' do
+      context 'when fetching cadences from project level' do
         let(:group_or_project) { project }
 
         it_behaves_like 'returns cadence by id'
@@ -113,7 +113,7 @@ RSpec.describe 'getting iterations', feature_category: :team_planning do
     actual_cadences = graphql_data_at(group_or_project.to_sym, :iterationCadences, :nodes).map { |cadence| cadence['id'] }
     expected_cadences = cadences.map { |cadence| cadence.to_global_id.to_s }
 
-    expect(actual_cadences).to contain_exactly(*expected_cadences)
+    expect(actual_cadences).to match_array(expected_cadences)
     expect(graphql_errors).to be_nil
   end
 end

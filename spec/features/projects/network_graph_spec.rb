@@ -43,7 +43,7 @@ RSpec.describe 'Project Network Graph', :js, feature_category: :groups_and_proje
       end
 
       it 'renders project network' do
-        expect(page).to have_selector ".network-graph"
+        expect(page).to have_css ".network-graph"
         expect(page).to have_selector ref_selector, text: "master"
         page.within '.network-graph' do
           expect(page).to have_content 'master'
@@ -80,7 +80,7 @@ RSpec.describe 'Project Network Graph', :js, feature_category: :groups_and_proje
           click_button 'Search revision and rerender the graph'
         end
 
-        expect(page).to have_selector ".network-graph"
+        expect(page).to have_css ".network-graph"
         expect(page).to have_selector ref_selector, text: "master"
         page.within '.network-graph' do
           expect(page).to have_content 'v1.0.0'
@@ -101,7 +101,7 @@ RSpec.describe 'Project Network Graph', :js, feature_category: :groups_and_proje
         end
 
         page.within '.network-graph' do
-          expect(page).not_to have_content 'Change some files'
+          expect(page).to have_no_content 'Change some files'
         end
 
         select_display_option('Display full history')
@@ -120,7 +120,7 @@ RSpec.describe 'Project Network Graph', :js, feature_category: :groups_and_proje
           click_button 'Search revision and rerender the graph'
         end
 
-        expect(page).to have_selector '[data-testid="alert-danger"]', text: "Git revision ';' does not exist."
+        expect(page).to have_css '[data-testid="alert-danger"]', text: "Git revision ';' does not exist."
       end
     end
 

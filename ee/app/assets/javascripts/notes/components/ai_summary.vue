@@ -17,7 +17,6 @@ import SafeHtml from '~/vue_shared/directives/safe_html';
 import { TYPENAME_USER } from '~/graphql_shared/constants';
 import { MAX_REQUEST_TIMEOUT } from 'ee/notes/constants';
 import { renderGFM } from '~/behaviors/markdown/render_gfm';
-import Tracking from '~/tracking';
 import { concatStreamedChunks } from 'ee/ai/utils';
 
 export default {
@@ -30,7 +29,7 @@ export default {
     GlSkeletonLoader,
   },
   directives: { SafeHtml },
-  mixins: [Tracking.mixin(), GlToastMixin],
+  mixins: [GlToastMixin],
   trackingLabel: 'ai_discussion_summary',
   inject: ['resourceGlobalId', 'summarizeClientSubscriptionId'],
   props: {
@@ -73,7 +72,7 @@ export default {
   mounted() {
     this.timeout = window.setTimeout(this.handleError, MAX_REQUEST_TIMEOUT);
   },
-  destroyed() {
+  unmounted() {
     if (this.timeout) {
       clearTimeout(this.timeout);
     }
@@ -92,6 +91,8 @@ export default {
           this.handleError(error);
         },
         async result({ data }) {
+          // TODO: Remove this null check. Subscriptions no longer start with a null payload.
+          // https://gitlab.com/gitlab-org/gitlab/-/work_items/629373
           if (!data?.aiCompletionResponse) {
             return;
           }
@@ -139,9 +140,6 @@ export default {
   },
   feedback: {
     link: 'https://gitlab.com/gitlab-org/gitlab/-/issues/407779',
-  },
-  i18n: {
-    onlyVisibleToYou: __('Only visible to you'),
   },
   items: {
     copy: { text: __('Copy to clipboard') },
@@ -194,7 +192,7 @@ export default {
 
         <div class="gl-text-sm gl-text-subtle">
           <gl-icon name="eye-slash" class="gl-mr-2" :size="12" variant="subtle" />{{
-            $options.i18n.onlyVisibleToYou
+            __('Only visible to you')
           }}
           &middot;
           <gl-link :href="$options.feedback.link" target="_blank" class="gl-text-sm">{{

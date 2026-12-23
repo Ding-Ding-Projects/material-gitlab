@@ -59,9 +59,9 @@ module Gitlab
           #
           # @return [Command::Result] Captured output from executing a process
           def capture
-            start = Time.now
+            start = Time.current
             stdout, stderr, status = Open3.capture3(env, *cmd_args, chdir: chdir)
-            duration = Time.now - start
+            duration = Time.current - start
 
             Result.new(stdout: stdout, stderr: stderr, status: status, duration: duration)
           end
@@ -74,7 +74,7 @@ module Gitlab
           # @yieldparam [String] output
           # @return [Command::Result] -- Captured output from executing a process
           def capture_each
-            start = Time.now
+            start = Time.current
 
             stdout = +''
             stderr = +''
@@ -103,7 +103,7 @@ module Gitlab
               wait_thread.value
             end
 
-            duration = Time.now - start
+            duration = Time.current - start
             Result.new(stdout: stdout, stderr: stderr, status: status, duration: duration)
           end
 
@@ -113,7 +113,7 @@ module Gitlab
           # @param [IO|String|Array] output stdout redirection
           # @return [Command::SinglePipelineResult]
           def run_single_pipeline!(input: nil, output: nil)
-            start = Time.now
+            start = Time.current
             input = typecast_input!(input)
             output = typecast_output!(output)
 
@@ -128,7 +128,7 @@ module Gitlab
             options[:out] = output if output # redirect stdout
 
             status_list = Open3.pipeline(cmd_args(with_env: true), chdir: chdir, **options)
-            duration = Time.now - start
+            duration = Time.current - start
 
             err_write.close # close the pipe before reading
             stderr = err_read.read

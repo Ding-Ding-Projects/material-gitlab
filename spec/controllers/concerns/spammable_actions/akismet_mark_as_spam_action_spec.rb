@@ -9,19 +9,17 @@ RSpec.describe SpammableActions::AkismetMarkAsSpamAction do
     include SpammableActions::AkismetMarkAsSpamAction
   end
 
-  let(:spammable_type) { 'SpammableType' }
-  let(:spammable) { double(:spammable, spammable_entity_type: double(:spammable_entity_type, titlecase: spammable_type)) }
+  let(:spammable) { instance_double(Issue, spammable_entity_type: 'issue') }
   let(:current_user) { create(:admin) }
 
   before do
     allow(Gitlab::Recaptcha).to receive(:load_configurations!).and_return(true)
     routes.draw { get 'mark_as_spam' => 'anonymous#mark_as_spam' }
-    allow(controller).to receive(:current_user) { double(:current_user, admin?: admin) }
     allow(controller).to receive(:current_user).and_return(current_user)
   end
 
   describe '#mark_as_spam' do
-    subject { post :mark_as_spam }
+    subject(:mark_as_spam) { post :mark_as_spam }
 
     before do
       allow(controller).to receive(:spammable) { spammable }
@@ -32,14 +30,12 @@ RSpec.describe SpammableActions::AkismetMarkAsSpamAction do
     end
 
     context 'when user is admin', :enable_admin_mode do
-      let(:admin) { true }
-
       context 'when service returns truthy' do
         let(:execute_result) { true }
 
         it 'redirects with notice' do
-          expect(subject).to redirect_to('/fake_spammable_path')
-          expect(subject.request.flash[:notice]).to match(/#{spammable_type}.*submitted.*successfully/)
+          expect(mark_as_spam).to redirect_to('/fake_spammable_path')
+          expect(mark_as_spam.request.flash[:notice]).to match(/Issue.*submitted.*successfully/)
         end
       end
 
@@ -47,20 +43,20 @@ RSpec.describe SpammableActions::AkismetMarkAsSpamAction do
         let(:execute_result) { false }
 
         it 'redirects with notice' do
-          expect(subject).to redirect_to('/fake_spammable_path')
-          expect(subject.request.flash[:alert]).to match(/Error/)
+          expect(mark_as_spam).to redirect_to('/fake_spammable_path')
+          expect(mark_as_spam.request.flash[:alert]).to match(/Error/)
         end
       end
     end
 
     context 'when user is not admin' do
-      let(:admin) { false }
+      let(:current_user) { build_stubbed(:user) }
       let(:execute_result) { true }
 
       it 'calls #access_denied!' do
         expect(controller).to receive(:access_denied!).and_return(false)
 
-        subject
+        mark_as_spam
       end
     end
   end

@@ -24,10 +24,6 @@ module Clusters
       end
     end
 
-    def can_read_cluster?
-      can?(current_user, :read_cluster, cluster)
-    end
-
     def show_path(params: {})
       if cluster.project_type?
         project_cluster_path(project, cluster, params)

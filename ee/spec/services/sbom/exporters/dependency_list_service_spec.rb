@@ -77,6 +77,36 @@ RSpec.describe Sbom::Exporters::DependencyListService, feature_category: :depend
         expect { render }.not_to exceed_query_limit(control).with_threshold(3)
       end
 
+      it 'resolves malware for the whole export with a single advisory lookup', :request_store do
+        create_list(:sbom_occurrence, 3, :mit, project: project)
+
+        output = nil
+        recorder = ::ActiveRecord::QueryRecorder.new do
+          output = Gitlab::Json.parse(
+            described_class.new(dependency_list_export, project.sbom_occurrences).generate
+          )
+        end
+
+        # Asserted first so the query count cannot pass vacuously if the field stops rendering.
+        expect(output['dependencies']).to all(have_key('malware'))
+        expect(recorder.log.count { |sql| sql.include?('pm_malware_affected_packages') }).to eq(1)
+      end
+
+      it 'reads the source of all occurrences with a single query', :request_store do
+        create_list(:sbom_occurrence, 3, :mit, project: project)
+
+        output = nil
+        recorder = ::ActiveRecord::QueryRecorder.new do
+          output = Gitlab::Json.parse(
+            described_class.new(dependency_list_export, project.sbom_occurrences).generate
+          )
+        end
+
+        # Asserted first so the query count cannot pass vacuously if the field stops rendering.
+        expect(output['dependencies']).to all(include('location' => include('blob_path' => be_present)))
+        expect(recorder.log.count { |sql| sql.include?('FROM "sbom_sources"') }).to eq(1)
+      end
+
       context 'when license overrides are configured' do
         let(:overridden_licenses) { [{ 'spdx_identifier' => 'Apache-2.0', 'name' => 'Apache-2.0', 'url' => nil }] }
         let(:applicator) { instance_double(Security::LicenseOverrideApplicator, overrides?: true) }

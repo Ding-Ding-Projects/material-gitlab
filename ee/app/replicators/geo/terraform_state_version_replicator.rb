@@ -12,6 +12,11 @@ module Geo
       ::Terraform::StateVersion
     end
 
+    # The uploader reads terraform_state to build the path.
+    def self.blob_location_preloads
+      [:terraform_state]
+    end
+
     # @return [String] human-readable title.
     def self.replicable_title
       s_('Geo|Terraform State Version')
@@ -22,17 +27,13 @@ module Geo
       s_('Geo|Terraform State Versions')
     end
 
-    override :calculate_checksum
-    def calculate_checksum
-      raise not_checksummable_error unless checksummable?
+    # The path is keyed by state uuid and serial, and a re-pushed serial reuses it.
+    override :blob_location_in_use?
+    def blob_location_in_use?(blob_path, _uploader_class)
+      version = File.basename(blob_path)[/\A(\d+)\.tfstate\z/, 1]
+      return false unless version
 
-      state = model_record.verification_state_object
-
-      # this is a temporary change, to be kept while records are migrated to the states table
-      # https://gitlab.com/gitlab-org/gitlab/-/issues/515874
-      return model_record.read_attribute(:verification_checksum).presence || super if state.verification_fields_default?
-
-      super
+      model.for_state_uuid_and_version(File.basename(File.dirname(blob_path)), version.to_i).exists?
     end
   end
 end

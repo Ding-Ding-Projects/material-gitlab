@@ -53,7 +53,7 @@ RSpec.describe Shard do
     end
 
     it 'returns existing record if creation races' do
-      shard_created_by_others = double(described_class)
+      shard_created_by_others = instance_double(described_class)
 
       expect(described_class)
         .to receive(:find_by)

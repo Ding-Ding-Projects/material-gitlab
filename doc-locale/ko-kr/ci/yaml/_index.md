@@ -1,21 +1,21 @@
 ---
 stage: Verify
 group: Pipeline Authoring
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: CI/CD YAML 구문 참고
 description: "파이프라인 구성 키워드, 구문, 예제 및 입력."
 ---
 
 {{< details >}}
 
-- 티어: Free, Premium, Ultimate
-- 제공 서비스: GitLab.com, GitLab Self-Managed, GitLab Dedicated
+- 티어:  Free, Premium, Ultimate
+- 제공 서비스:  GitLab.com, GitLab Self-Managed, GitLab Dedicated
 
 {{< /details >}}
 
 이 문서는 GitLab `.gitlab-ci.yml` 파일의 구성 옵션을 나열합니다. 이 파일은 파이프라인을 구성하는 CI/CD 작업을 정의하는 위치입니다.
 
-- [기본 CI/CD 개념](../_index.md)에 이미 익숙한 경우 자습서를 따라 `.gitlab-ci.yml` 파일을 직접 만들어보세요. 이 자습서는 [간단한](../quick_start/_index.md) 또는 [복잡한](../quick_start/tutorial.md) 파이프라인을 보여줍니다.
+- [기본 CI/CD 개념](../_index.md)에 이미 익숙하다면 `.gitlab-ci.yml` 파일을 직접 만들어 [기본](../quick_start/_index.md) 또는 [복잡한](../quick_start/tutorial.md) 파이프라인을 시연하는 튜토리얼을 따라 시도해 보세요.
 - 예제 모음은 [GitLab CI/CD 예제](../examples/_index.md)를 참조하세요.
 - 엔터프라이즈에서 사용되는 대규모 `.gitlab-ci.yml` 파일을 보려면 [`.gitlab-ci.yml` for `gitlab`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/.gitlab-ci.yml)를 참조하세요.
 
@@ -181,13 +181,13 @@ rspec 2.7:
 **Additional details**:
 
 - [특정 CI/CD 변수](includes.md#use-variables-with-include)만 `include` 키워드와 함께 사용할 수 있습니다.
-- 병합을 사용하여 로컬로 포함된 CI/CD 구성을 사용자 정의하고 재정의합니다.
+- 병합을 사용하여 포함된 CI/CD 구성을 로컬 구성으로 사용자 지정하고 재정의합니다.
 - `.gitlab-ci.yml` 파일에서 동일한 작업 이름 또는 전역 키워드를 사용하여 포함된 구성을 재정의할 수 있습니다. 두 구성이 병합되고, `.gitlab-ci.yml` 파일의 구성이 포함된 구성보다 우선합니다.
 - 다음을 다시 실행하는 경우:
   - 작업이면 `include` 파일이 다시 페칭되지 않습니다. 파이프라인의 모든 작업은 파이프라인이 생성될 때 페칭된 구성을 사용합니다. 소스 `include` 파일에 대한 모든 변경 사항은 작업 재실행에 영향을 주지 않습니다.
   - 파이프라인이면 `include` 파일이 다시 페칭됩니다. 마지막 파이프라인 실행 이후 변경된 경우, 새 파이프라인은 변경된 구성을 사용합니다.
 - 파이프라인당 최대 150개의 포함을 가질 수 있으며, [중첩된](includes.md#use-nested-includes) 것을 포함합니다. 추가로:
-  - [GitLab 16.0 이상](https://gitlab.com/gitlab-org/gitlab/-/issues/207270)에서 GitLab Self-Managed의 사용자는 [최대 포함](../../administration/cicd/limits.md#maximum-number-of-includes) 값을 변경할 수 있습니다.
+  - GitLab Self-Managed에 사용자는 [최대 포함 항목](../../administration/cicd/limits.md#maximum-number-of-includes) 값을 변경할 수 있습니다.
   - 중첩된 포함에서 동일한 파일이 여러 번 포함될 수 있지만, 중복된 포함은 제한에 포함됩니다.
 
 ---
@@ -209,7 +209,7 @@ include:
 
 **Additional details**:
 
-- 구성 요소의 소스 프로젝트가 비공개인 경우, 파이프라인을 실행하는 사용자는 최소한 Reporter 역할이 필요합니다. 내부 프로젝트의 경우, 인증된 비외부 사용자는 구성 요소에 액세스할 수 있습니다. 공개 프로젝트의 경우, 멤버십이 필요하지 않습니다.
+- 컴포넌트의 원본 프로젝트가 비공개인 경우, 파이프라인을 실행하는 사용자는 최소한 리포터 역할 이상이 필요합니다. 내부 프로젝트의 경우 인증된 비외부 사용자는 컴포넌트에 액세스할 수 있습니다. 공개 프로젝트의 경우, 멤버십이 필요하지 않습니다.
 
 **Related topics**:
 
@@ -262,7 +262,7 @@ include: '.gitlab-ci-production.yml'
 
 - `include:project`: 전체 GitLab 프로젝트 경로입니다.
 - `include:file` 루트 디렉터리(`/`)를 기준으로 한 전체 파일 경로 또는 파일 경로 배열입니다. YAML 파일에는 `.yml` 또는 `.yaml` 확장자가 있어야 합니다.
-- `include:ref`: 선택 사항. 파일을 검색할 ref입니다. 지정하지 않으면 프로젝트의 `HEAD`로 기본값이 지정됩니다.
+- `include:ref`: 선택사항. 파일을 검색할 ref입니다. 지정하지 않으면 프로젝트의 `HEAD`로 기본값이 지정됩니다. 브랜치 이름, 태그 이름 또는 커밋 SHA일 수 있습니다. 같은 이름의 브랜치와 태그 간의 모호함을 피하려면 `refs/heads/<branch>` 또는 `refs/tags/<tag>`처럼 완전히 정규화된 ref를 사용하세요.
 - [특정 CI/CD 변수](includes.md#use-variables-with-include)를 사용할 수 있습니다.
 
 **`include:project`의 예**:
@@ -282,10 +282,13 @@ include:
 ```yaml
 include:
   - project: 'my-group/my-project'
-    ref: main                                      # Git branch
+    ref: refs/heads/main                           # Git branch, fully qualified
     file: '/templates/.gitlab-ci-template.yml'
   - project: 'my-group/my-project'
-    ref: v1.0.0                                    # Git Tag
+    ref: refs/tags/v1.0.0                          # Git tag, fully qualified
+    file: '/templates/.gitlab-ci-template.yml'
+  - project: 'my-group/my-project'
+    ref: main                                      # Git branch or tag, short form
     file: '/templates/.gitlab-ci-template.yml'
   - project: 'my-group/my-project'
     ref: 787123b47f14b552955ca2786bc9542ae66fee5b  # Git SHA
@@ -299,6 +302,7 @@ include:
 - `include:project`의 모든 비공개 프로젝트에 대해 파이프라인을 실행하는 사용자는 최소한 Reporter 역할이 필요합니다. 내부 프로젝트의 경우, 인증된 비외부 사용자는 포함된 파일에 액세스할 수 있습니다. 공개 프로젝트의 경우, 멤버십이 필요하지 않습니다. 포함된 프로젝트에 대한 충분한 권한이 없으면 `not found or access denied` 오류가 표시됩니다.
 - 다른 프로젝트의 CI/CD 구성 파일을 포함할 때는 주의하세요. CI/CD 구성 파일이 변경되면 파이프라인 또는 알림이 트리거되지 않습니다. 보안 관점에서, 이는 타사 종속성을 가져오는 것과 유사합니다. `ref`의 경우 다음을 고려하세요:
   - 특정 SHA 해시를 사용합니다. 이것이 가장 안정적인 옵션이어야 합니다. 전체 40자 SHA 해시를 사용하여 원하는 커밋이 참조되도록 합니다. `ref`에 짧은 SHA 해시를 사용하면 모호할 수 있기 때문입니다.
+  - `main`처럼 짧은 이름 대신 `refs/heads/<branch>` 또는 `refs/tags/<tag>`처럼 완전히 정규화된 ref를 사용합니다. 짧은 이름은 브랜치와 태그 모두와 일치할 수 있습니다. 둘 다 존재하면 같은 이름의 보호된 브랜치에서 파일을 포함하려고 의도했더라도 파일이 태그에서 검색됩니다.
   - 다른 프로젝트의 `ref`에 [보호된 브랜치](../../user/project/repository/branches/protected.md)와 [보호된 태그](../../user/project/protected_tags.md#prevent-tag-creation-with-branch-names) 규칙을 모두 적용합니다. 보호된 태그 및 브랜치는 변경 전에 변경 관리를 통과할 가능성이 더 높습니다.
 
 ---
@@ -369,7 +373,6 @@ include:
 
 {{< history >}}
 
-- GitLab 15.11에서 베타 기능으로 [도입](https://gitlab.com/gitlab-org/gitlab/-/issues/391331)되었습니다.
 - GitLab 17.0에서 [일반적으로 사용 가능](https://gitlab.com/gitlab-com/www-gitlab-com/-/merge_requests/134062)하게 되었습니다.
 
 {{< /history >}}
@@ -473,12 +476,12 @@ include:
 
 {{< history >}}
 
-- [GitLab 18.9에 도입됨](https://gitlab.com/gitlab-org/gitlab/-/issues/351252) [실험](../../policy/development_stages_support.md#experiment)으로 [기능 플래그](../../administration/feature_flags/_index.md) `ci_cache_remote_includes` 이름으로. 기본적으로 비활성화되어 있습니다.
-- GitLab 19.0에서 [일반적으로 사용 가능](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/235028)합니다. 기능 플래그 `ci_cache_remote_includes`이 제거되었습니다.
+- [GitLab 18.9에 도입됨](https://gitlab.com/gitlab-org/gitlab/-/issues/351252) [실험](../../policy/development_stages_support.md#experiment)으로 [기능 플래그](../../administration/feature_flags/_index.md) `ci_cache_remote_includes` 이름으로. 기본적으로 비활성화되었습니다.
+- GitLab 19.0에서 [일반적으로 사용 가능](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/235028)합니다. 기능 플래그 `ci_cache_remote_includes`가 제거되었습니다.
 
 {{< /history >}}
 
-`cache`을 `include:remote`와 함께 사용하여 페칭된 원격 파일 내용을 캐시하고 HTTP 요청을 줄입니다. 활성화되면 원격 파일이 지정된 TTL(Time-To-Live) 기간 동안 캐시되어 동일한 원격 포함을 반복적으로 사용하는 구성의 파이프라인 성능이 향상됩니다.
+`cache`을 `include:remote`와 함께 사용하여 페칭된 원격 파일 내용을 캐시하고 HTTP 요청을 줄입니다. 활성화되면 원격 파일은 지정된 TTL(생존 시간) 동안 캐시됩니다. 이 캐싱은 같은 원격 포함 항목을 재사용하는 구성의 파이프라인 성능을 향상합니다.
 
 캐시 기간을 설정할 때 성능과 신선도 간의 균형을 고려하세요. 캐시 기간이 길수록 성능이 향상되지만 원격 파일이 자주 변경되면 오래된 내용이 사용될 수 있습니다.
 
@@ -651,6 +654,12 @@ job3:
 
 #### `workflow:name` {#workflowname}
 
+{{< history >}}
+
+- 긴 이름은 255자로 잘리며, GitLab 19.6에서 `ci_truncate_workflow_name`라는 [기능 플래그와 함께](../../administration/feature_flags/_index.md) [도입](https://gitlab.com/gitlab-org/gitlab/-/work_items/632045)되었습니다. 기본적으로 활성화되어 있습니다.
+
+{{< /history >}}
+
 `name`을 `workflow:`에서 사용하여 파이프라인 이름을 정의할 수 있습니다.
 
 모든 파이프라인에는 정의된 이름이 할당됩니다. 이름의 모든 선행 또는 후행 공백이 제거됩니다.
@@ -663,7 +672,7 @@ job3:
 
 **`workflow:name`의 예**:
 
-사전 정의된 변수가 포함된 간단한 파이프라인 이름:
+미리 정의된 변수가 있는 파이프라인 이름:
 
 ```yaml
 workflow:
@@ -690,6 +699,7 @@ workflow:
 
 **Additional details**:
 
+- CI/CD 변수 확장 후 이름이 255자보다 길면 255자로 잘립니다.
 - 이름이 빈 문자열이면 파이프라인에 이름이 할당되지 않습니다. CI/CD 변수로만 구성된 이름은 모든 변수도 비어 있으면 빈 문자열로 평가될 수 있습니다.
 - `workflow:rules:variables`은 모든 작업에서 사용 가능한 [기본 변수](#default-variables)가 되며, [`trigger`](#trigger) 작업을 포함합니다. 이는 기본적으로 다운스트림 파이프라인에 변수를 전달합니다. 다운스트림 파이프라인이 동일한 변수를 사용하면 [변수가 업스트림 변수 값으로 덮어쓰기됩니다](../variables/_index.md#cicd-variable-precedence). 다음 중 하나를 확인하세요:
   - `PROJECT1_PIPELINE_NAME` 같은 모든 프로젝트 파이프라인 구성에서 고유한 변수 이름을 사용합니다.
@@ -856,7 +866,7 @@ test-job2:
 
 ### `spec` {#spec}
 
-구성이 `include` 키워드를 사용하여 파이프라인에 추가될 때 파이프라인의 동작을 구성하려면 YAML 파일의 헤더에 `spec` 섹션을 추가하세요.
+YAML 파일의 헤더에 `spec` 섹션을 추가하여 파일을 포함하는 파이프라인이 동작하는 방식을 제어합니다.
 
 스펙은 `---`로 구성의 나머지 부분과 분리된 헤더 섹션의 구성 파일 맨 위에 선언해야 합니다.
 
@@ -964,7 +974,6 @@ spec:
 
 {{< history >}}
 
-- GitLab 16.6에서 [도입](https://gitlab.com/gitlab-org/gitlab/-/issues/393401)되었습니다.
 - 배열 유형 입력 지원은 [GitLab 19.0에 도입됨](https://gitlab.com/gitlab-org/gitlab/-/issues/566155).
 
 {{< /history >}}
@@ -1126,8 +1135,9 @@ spec:
 
 {{< history >}}
 
-- GitLab 18.6에서 `ci_file_inputs` [플래그](../../administration/feature_flags/_index.md)로 [도입](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/206931)되었습니다. 기본적으로 비활성화되어 있습니다.
-- GitLab 18.9에서 [일반적으로 사용 가능](https://gitlab.com/gitlab-org/gitlab/-/issues/579240)합니다. 기능 플래그 `ci_file_inputs`이 제거되었습니다.
+- GitLab 18.6에서 `ci_file_inputs` [기능 플래그](../../administration/feature_flags/_index.md)로 [도입](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/206931)되었습니다. 기본적으로 비활성화되었습니다.
+- GitLab 18.9에서 [일반적으로 사용 가능](https://gitlab.com/gitlab-org/gitlab/-/issues/579240)합니다. 기능 플래그 `ci_file_inputs`가 제거되었습니다.
+- GitLab 19.4에서 `ci_spec_include_own_context`라는 [기능 플래그와 함께](../../administration/feature_flags/_index.md) [변경](https://gitlab.com/gitlab-org/gitlab/-/issues/590532)되었습니다. 기본적으로 비활성화되었습니다.
 
 {{< /history >}}
 
@@ -1179,6 +1189,8 @@ deploy:
 - 인라인 입력은 포함된 입력과 동일한 이름을 가질 수 없습니다.
 - 여러 입력 파일을 포함하면 지정된 순서로 병합됩니다.
 - [`local`](#includelocal), [`remote`](#includeremote) 및 [`project`](#includeproject) 포함 유형을 지원합니다. `template`, `component` 또는 `artifact` 포함은 지원하지 않습니다.
+- 포함 위치는 `spec` 섹션을 포함하는 파일의 리포지토리 및 ref에 대해 확인되며, 이를 포함한 파일에 대해서는 확인되지 않습니다. `local` 위치는 `spec:include`를 선언하는 파일에 대해 로컬입니다.
+- [`include:remote`](#includeremote) 또는 [`include:template`](#includetemplate)로 추가된 파일에서 `local` 위치를 사용할 수 없습니다. 왜냐하면 이러한 파일에는 확인할 리포지토리가 없기 때문입니다. 대신 [`include:project`](#includeproject)를 사용하세요.
 
 **Related topics**:
 
@@ -1190,8 +1202,8 @@ deploy:
 
 {{< history >}}
 
-- GitLab 18.6에서 [베타](../../policy/development_stages_support.md#beta)로 [도입](https://gitlab.com/gitlab-org/gitlab/-/issues/438275)되었으며 [플래그](../../administration/feature_flags/_index.md) 이름은 `ci_component_context_interpolation`입니다. 기본적으로 활성화됩니다.
-- GitLab 18.7에서 [일반 공급 개시](https://gitlab.com/gitlab-org/gitlab/-/issues/571986)됨. 기능 플래그 `ci_component_context_interpolation`이 제거되었습니다.
+- `ci_component_context_interpolation`라는 이름의 [기능 플래그](../../administration/feature_flags/_index.md)와 함께 GitLab 18.6에 [베타](../../policy/development_stages_support.md#beta)로 [도입](https://gitlab.com/gitlab-org/gitlab/-/issues/438275)되었습니다. 기본적으로 활성화되어 있습니다.
+- GitLab 18.7에서 [일반 공급 개시](https://gitlab.com/gitlab-org/gitlab/-/issues/571986)됨. 기능 플래그 `ci_component_context_interpolation`가 제거되었습니다.
 
 {{< /history >}}
 
@@ -1287,11 +1299,11 @@ scan-job:
 
 {{< history >}}
 
-- 취소된 작업에 대해 `after_script` 명령 실행 [GitLab 17.0에서 도입됨](https://gitlab.com/groups/gitlab-org/-/epics/10158).
+- 취소된 작업에 대해 `after_script` 명령 실행은 GitLab 17.0에서 [도입](https://gitlab.com/groups/gitlab-org/-/work_items/10158)되었습니다.
 
 {{< /history >}}
 
-`after_script`을 사용하여 작업의 `before_script` 및 `script` 섹션이 완료된 후 마지막으로 실행할 명령 배열을 정의합니다. `after_script` 명령은 다음의 경우에도 실행됩니다:
+`after_script`를 사용하여 작업의 `before_script` 및 `script` 섹션 완료 후에 마지막으로 실행할 명령을 정의합니다. `after_script` 명령은 다음 경우에도 실행됩니다:
 
 - `before_script` 또는 `script` 섹션이 여전히 실행 중인 동안 작업이 취소됩니다.
 - 작업이 `script_failure`의 실패 유형으로 실패하지만 [다른 실패 유형](#retrywhen)으로는 실패하지 않습니다.
@@ -1300,7 +1312,7 @@ scan-job:
 
 **Keyword type**: 작업 키워드입니다. 작업의 일부로 또는 [`default` 섹션](#default)에서만 사용할 수 있습니다.
 
-**Supported values**: 다음을 포함하는 배열:
+**Supported values**: 다음을 포함하는 문자열 또는 문자열 배열:
 
 - 한 줄 명령.
 - 여러 줄로 [분할된](script.md#split-long-commands) 긴 명령.
@@ -1326,7 +1338,7 @@ job:
 - `before_script` 또는 `script`에 정의된 명령으로 인한 변경 사항에 접근할 수 없습니다. 여기에는 다음이 포함됩니다:
   - `script` 스크립트에서 내보낸 명령 별칭 및 변수.
   - `before_script` 또는 `script` 스크립트로 설치된 소프트웨어 등 작업 트리 외부의 변경 사항(러너 실행기에 따라 다름).
-- 별도의 타임아웃을 갖습니다. GitLab Runner 16.4 이상의 경우 기본값은 5분이며 [`RUNNER_AFTER_SCRIPT_TIMEOUT`](../runners/configure_runners.md#set-script-and-after_script-timeouts) 변수로 구성할 수 있습니다. GitLab 16.3 이전 버전에서는 타임아웃이 5분으로 고정되어 있습니다.
+- 별도의 타임아웃을 갖습니다. 이는 기본값이 5분이며 [`RUNNER_AFTER_SCRIPT_TIMEOUT` 변수](../runners/configure_runners.md#set-script-and-after_script-timeouts)로 구성할 수 있습니다.
 - 작업의 종료 코드에 영향을 주지 않습니다. `script` 섹션이 성공하고 `after_script`가 시간 초과되거나 실패하면 작업은 코드 `0`(`Job Succeeded`)으로 종료됩니다.
 - 시간이 초과된 작업의 경우:
   - `after_script` 명령은 기본적으로 실행되지 않습니다.
@@ -1367,7 +1379,7 @@ job:
       - output.txt  # Will include the "modified in after_script" line
 ```
 
-자세한 내용은 [작업 실행 흐름](../jobs/job_execution.md)을 참조하세요.
+자세한 내용은 [작업 실행 플로우](../jobs/job_execution.md)를 참조하세요.
 
 **Related topics**:
 
@@ -1384,10 +1396,10 @@ job:
 
 `allow_failure`을 사용하여 작업이 실패할 때 파이프라인이 계속 실행되어야 하는지 여부를 결정합니다.
 
-- 파이프라인이 계속 실행되도록 하려면 `allow_failure: true`을 사용합니다.
+- 파이프라인이 후속 작업을 계속 실행하도록 하려면 `allow_failure: true`를 사용합니다.
 - 파이프라인이 후속 작업 실행을 중지하도록 하려면 `allow_failure: false`을 사용합니다.
 
-작업이 실패하도록 허용되면(`allow_failure: true`) 주황색 경고({{< icon name="status_warning" >}})가 작업이 실패했음을 나타냅니다. 하지만 파이프라인은 성공하고 연결된 커밋은 경고 없이 통과로 표시됩니다.
+작업이 실패할 수 있을 때(`allow_failure: true`) 주황색 경고({{< icon name="status_warning" >}})는 작업이 실패했음을 나타냅니다. 하지만 파이프라인은 성공하고 연결된 커밋은 경고 없이 통과로 표시됩니다.
 
 이 동일한 경고는 다음의 경우에 표시됩니다:
 
@@ -1506,7 +1518,7 @@ test_job_2:
 **Supported values**:
 
 - 프로젝트 디렉터리를 기준으로 한 파일 경로 배열입니다.
-- [glob](https://en.wikipedia.org/wiki/Glob_(programming)) 패턴 및 [`doublestar.Glob`](https://pkg.go.dev/github.com/bmatcuk/doublestar@v1.2.2?tab=doc#Match) 패턴을 사용하는 와일드카드를 사용할 수 있습니다.
+- [glob](https://en.wikipedia.org/wiki/Glob_(programming)) 패턴과 [`doublestar.Glob`](https://pkg.go.dev/github.com/bmatcuk/doublestar@v1.2.2?tab=doc#Match) 패턴을 사용하는 와일드카드를 사용할 수 있습니다.
 - [GitLab Pages 작업](#pages)의 경우:
   - [GitLab 17.10 이상](https://gitlab.com/gitlab-org/gitlab/-/issues/428018)에서 [`pages.publish`](#pagespublish) 경로가 자동으로 `artifacts:paths`에 추가되므로 다시 지정할 필요가 없습니다.
   - [GitLab 17.10 이상](https://gitlab.com/gitlab-org/gitlab/-/issues/428018)에서 [`pages.publish`](#pagespublish) 경로가 지정되지 않으면 `public` 디렉터리가 자동으로 `artifacts:paths`에 추가됩니다.
@@ -1574,7 +1586,7 @@ artifacts:
 
 `expire_in`을 사용하여 [작업 아티팩트](../jobs/job_artifacts.md)가 만료되고 삭제되기 전에 저장되는 기간을 지정합니다. `expire_in` 설정은 다음에 영향을 주지 않습니다:
 
-- 최신 작업의 아티팩트. 다만 [프로젝트 수준](../jobs/job_artifacts.md#keep-artifacts-from-most-recent-successful-jobs)에서 또는 [인스턴스 전체](../../administration/settings/continuous_integration.md#keep-artifacts-from-latest-successful-pipelines)에서 최신 작업 아티팩트 보관이 비활성화되지 않은 경우는 제외됩니다.
+- 최신 작업의 아티팩트. 단, 최신 작업 아티팩트 유지가 [프로젝트](../jobs/job_artifacts.md#keep-artifacts-from-most-recent-successful-jobs) 또는 [인스턴스 전체](../../administration/settings/continuous_integration.md#keep-artifacts-from-latest-successful-pipelines)에서 비활성화된 경우는 제외합니다.
 
 만료 후 아티팩트는 기본적으로 시간당 한 번씩(크론 작업 사용) 삭제되며 더 이상 액세스할 수 없습니다.
 
@@ -1768,7 +1780,7 @@ rspec:
 **Additional details**:
 
 - [자식 파이프라인의 아티팩트](#needspipelinejob)를 사용하여 부모 파이프라인에서 리포트를 결합하는 것은 지원되지 않습니다. 자세한 내용은 [에픽 8205](https://gitlab.com/groups/gitlab-org/-/work_items/8205)를 참조하세요.
-- 리포트 출력 파일을 찾아보고 다운로드할 수 있도록 [`artifacts:paths`](#artifactspaths) 키워드를 포함합니다. 이렇게 하면 아티팩트가 두 번 업로드되고 저장됩니다.
+- 보고서 출력 파일을 찾아보고 다운로드하려면 [`artifacts:paths` 키워드](#artifactspaths)를 포함하세요. 이렇게 하면 아티팩트가 두 번 업로드되고 저장됩니다.
 - `artifacts: reports`에 대해 생성된 아티팩트는 작업 결과(성공 또는 실패) 관계없이 항상 업로드됩니다. [`artifacts:expire_in`](#artifactsexpire_in)을 사용하여 아티팩트의 만료 날짜를 설정할 수 있습니다.
 
 ---
@@ -1827,11 +1839,11 @@ job:
 
 ### `before_script` {#before_script}
 
-`before_script`을 사용하여 각 작업의 `script` 명령 전에 실행되어야 하지만 [아티팩트](#artifacts)가 복원된 후에 실행되는 명령 배열을 정의합니다.
+`before_script`를 사용하여 각 작업의 `script` 명령 전에 실행되지만 [아티팩트](#artifacts) 복원 후에 실행될 명령을 정의합니다.
 
 **Keyword type**: 작업 키워드입니다. 작업의 일부로 또는 [`default` 섹션](#default)에서만 사용할 수 있습니다.
 
-**Supported values**: 다음을 포함하는 배열:
+**Supported values**: 다음을 포함하는 문자열 또는 문자열 배열:
 
 - 한 줄 명령.
 - 여러 줄로 [분할된](script.md#split-long-commands) 긴 명령.
@@ -1868,7 +1880,6 @@ job:
 
 {{< history >}}
 
-- [GitLab 15.0에서 도입됨](https://gitlab.com/gitlab-org/gitlab/-/issues/330047), 캐시는 보호된 브랜치와 보호되지 않은 브랜치 간에 공유되지 않습니다.
 - [업데이트됨](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/5543) GitLab Runner 18.1에서. 캐싱 프로세스 중에 `symlinks`은 더 이상 따라가지 않으며, 이는 이전 러너 버전의 일부 엣지 케이스에서 발생했습니다.
 
 {{< /history >}}
@@ -1978,13 +1989,22 @@ cache-job:
 
 ##### `cache:key:files` {#cachekeyfiles}
 
+{{< history >}}
+
+- 파일 경로 제한이 GitLab 19.5에서 `increase_ci_cache_key_files_limit`라는 [기능 플래그와 함께](../../administration/feature_flags/_index.md) 10으로 [변경](https://gitlab.com/gitlab-org/gitlab/-/work_items/301161)되었습니다. 기본적으로 비활성화되었습니다.
+
+{{< /history >}}
+
+> [!flag]
+> 이 기능의 가용성은 기능 플래그로 제어됩니다. 자세한 내용은 기록을 참조하세요.
+
 `cache:key:files`을 사용하여 지정된 파일의 내용이 변경되면 새 캐시 키를 생성합니다. 내용이 변경되지 않으면 캐시 키는 브랜치와 파이프라인에서 일관되게 유지됩니다. 캐시를 재사용하고 덜 자주 다시 빌드할 수 있으므로 후속 파이프라인 실행 속도가 높아집니다.
 
 **Keyword type**: 작업 키워드입니다. 작업의 일부로 또는 [`default` 섹션](#default)에서만 사용할 수 있습니다.
 
 **Supported values**:
 
-- 최대 2개의 파일 경로 또는 패턴 배열입니다.
+- 최대 10개의 파일 경로 또는 패턴 배열입니다.
 
 CI/CD 변수는 지원되지 않습니다.
 
@@ -2010,7 +2030,7 @@ cache-job:
 
 - 캐시 `key`은 나열된 파일의 내용에서 계산된 SHA입니다. 파일이 없으면 키 계산에서 무시됩니다. 지정된 파일이 없으면 폴백 키는 `default`입니다.
 - `**/package.json`과 같은 와일드카드 패턴을 사용할 수 있습니다.
-- 최대 2개의 파일을 지정할 수 있습니다. 허용된 경로 또는 패턴의 수를 늘리는 업데이트는 [이슈 301161](https://gitlab.com/gitlab-org/gitlab/-/work_items/301161)을 참조하세요.
+- 최대 10개의 파일을 지정할 수 있습니다.
 
 ---
 
@@ -2114,7 +2134,7 @@ rspec:
 
 **Additional details**:
 
-- `cache:untracked`을 `cache:paths`와 결합하여 구성된 경로의 모든 파일뿐만 아니라 추적되지 않은 모든 파일을 캐시할 수 있습니다. `cache:paths`을 사용하여 추적된 파일을 포함한 특정 파일이나 작업 디렉터리 외부의 파일을 캐시하고, `cache: untracked`을 사용하여 추적되지 않은 모든 파일도 캐시합니다. 예를 들어:
+- `cache:untracked`와 `cache:paths`를 결합하여 모든 추적되지 않은 파일과 구성된 경로의 파일을 캐시할 수 있습니다. `cache:paths`을 사용하여 추적된 파일을 포함한 특정 파일이나 작업 디렉터리 외부의 파일을 캐시하고, `cache: untracked`을 사용하여 추적되지 않은 모든 파일도 캐시합니다. 예를 들어:
 
   ```yaml
   rspec:
@@ -2125,17 +2145,11 @@ rspec:
         - binaries/
   ```
 
-  이 예에서 작업은 리포지토리의 모든 추적되지 않은 파일 및 `binaries/`의 모든 파일을 캐시합니다. `binaries/`에 추적되지 않은 파일이 있으면 두 키워드 모두 다룹니다.
+  이 예제에서 작업은 리포지토리의 모든 추적되지 않은 파일과 `binaries/`의 모든 파일을 캐시합니다. `binaries/`에 추적되지 않은 파일이 있으면 두 키워드 모두 다룹니다.
 
 ---
 
 #### `cache:unprotect` {#cacheunprotect}
-
-{{< history >}}
-
-- GitLab 15.8에서 [도입](https://gitlab.com/gitlab-org/gitlab/-/issues/362114)되었습니다.
-
-{{< /history >}}
 
 `cache:unprotect`을 사용하여 [보호된](../../user/project/repository/branches/protected.md) 브랜치와 보호되지 않은 브랜치 간에 공유되는 캐시를 설정합니다.
 
@@ -2273,7 +2287,7 @@ rspec:
 
 **Supported values**:
 
-- RE2 정규식입니다. `/`로 시작하고 끝나야 합니다. 커버리지 번호와 일치해야 합니다. 주변 텍스트와도 일치할 수 있으므로 정확한 번호를 캡처하기 위해 정규식 문자 그룹을 사용할 필요가 없습니다. RE2 구문을 사용하므로 모든 그룹은 캡처되지 않아야 합니다.
+- RE2 정규식입니다. `/`로 시작하고 끝나야 합니다. 커버리지 번호와 일치해야 합니다. 주변 텍스트와도 일치할 수 있으므로 정확한 번호를 캡처하기 위해 정규식 문자 그룹을 사용할 필요가 없습니다. 일치한 줄에 다른 숫자가 포함될 때 범위 백분율을 선택하려면 캡처 그룹을 사용하세요.
 
 **`coverage`의 예**:
 
@@ -2292,6 +2306,7 @@ job1:
 
 - 작업 출력에 두 개 이상의 일치하는 줄이 있으면 마지막 줄이 사용됩니다.
 - 단일 줄에 여러 일치가 있으면 마지막 일치가 사용됩니다.
+- 정규 표현식이 캡처 그룹을 사용하면 마지막 일치한 캡처가 조각으로 사용됩니다.
 - 일치하는 조각에 여러 커버리지 번호가 있으면 첫 번째 번호가 사용됩니다.
 - 선행 0은 제거됩니다.
 - [자식 파이프라인](../pipelines/downstream_pipelines.md#parent-child-pipelines)의 커버리지 출력은 기록되지 않습니다. [이슈 280818](https://gitlab.com/gitlab-org/gitlab/-/issues/280818)을 참조하세요.
@@ -2308,8 +2323,8 @@ job1:
 
 {{< details >}}
 
-- 티어: Ultimate
-- 제공 서비스: GitLab.com, GitLab Self-Managed, GitLab Dedicated
+- 티어:  Ultimate
+- 제공 서비스:  GitLab.com, GitLab Self-Managed, GitLab Dedicated
 
 {{< /details >}}
 
@@ -2539,8 +2554,7 @@ stop_review_app:
 
 {{< history >}}
 
-- CI/CD 변수 지원이 GitLab 15.4에서 [도입](https://gitlab.com/gitlab-org/gitlab/-/issues/365140)되었습니다.
-- GitLab 17.7에서 `prepare`, `access` 및 `verify` 환경 동작을 지원하도록 [업데이트](https://gitlab.com/gitlab-org/gitlab/-/issues/437133)되었습니다.
+- GitLab 17.7에서 `prepare`, `access`, `verify` 환경 작업을 지원하도록 [업데이트](https://gitlab.com/gitlab-org/gitlab/-/issues/437133)되었습니다.
 
 {{< /history >}}
 
@@ -2681,7 +2695,7 @@ deploy:
 **Additional details**:
 
 - 이 작업 정의에서 생성된 환경에는 이 값을 기반으로 [티어](../environments/_index.md#deployment-tier-of-environments)가 할당됩니다.
-- 기존 환경은 나중에 이 값을 추가하면 티어가 업데이트되지 않습니다. 기존 환경은 [환경 API](../../api/environments.md#update-an-existing-environment)를 통해 티어를 업데이트해야 합니다.
+- 기존 환경은 나중에 이 값을 추가하면 티어가 업데이트되지 않습니다. 기존 환경은 [환경 API](../../api/environments.md#update-an-existing-environment)를 사용하여 티어를 업데이트해야 합니다.
 
 **Related topics**:
 
@@ -2772,13 +2786,6 @@ rubocop:
 
 ### `hooks` {#hooks}
 
-{{< history >}}
-
-- GitLab 15.6에서 `ci_hooks_pre_get_sources_script`라는 [플래그](../../administration/feature_flags/_index.md)와 함께 [도입](https://gitlab.com/gitlab-org/gitlab/-/issues/356850)되었습니다. 기본적으로 비활성화되어 있습니다.
-- GitLab 15.10에서 [일반적으로 사용 가능](https://gitlab.com/gitlab-org/gitlab/-/issues/381840)합니다. 기능 플래그 `ci_hooks_pre_get_sources_script`이 제거되었습니다.
-
-{{< /history >}}
-
 `hooks`을 사용하여 Git 리포지토리 검색 전과 같은 작업 실행의 특정 스테이지에서 러너에서 실행할 명령 목록을 지정하세요.
 
 작업 구성과 기본 구성은 함께 병합되지 않습니다. 파이프라인에 [`default:hooks`](#default)가 정의되어 있고 작업에도 `hooks`이 있으면 작업 구성이 우선적으로 적용되고 기본 구성은 사용되지 않습니다.
@@ -2792,13 +2799,6 @@ rubocop:
 ---
 
 #### `hooks:pre_get_sources_script` {#hookspre_get_sources_script}
-
-{{< history >}}
-
-- GitLab 15.6에서 `ci_hooks_pre_get_sources_script`라는 [플래그](../../administration/feature_flags/_index.md)와 함께 [도입](https://gitlab.com/gitlab-org/gitlab/-/issues/356850)되었습니다. 기본적으로 비활성화되어 있습니다.
-- GitLab 15.10에서 [일반적으로 사용 가능](https://gitlab.com/gitlab-org/gitlab/-/issues/381840)합니다. 기능 플래그 `ci_hooks_pre_get_sources_script`이 제거되었습니다.
-
-{{< /history >}}
 
 `hooks:pre_get_sources_script`을 사용하여 Git 리포지토리 및 모든 서브모듈을 복제하기 전에 러너에서 실행할 명령 목록을 지정하세요. 예를 들어 다음 용도로 사용할 수 있습니다:
 
@@ -2833,16 +2833,16 @@ job1:
 
 {{< details >}}
 
-- 티어: Free, Premium, Ultimate
-- 제공 서비스: GitLab.com
+- 티어:  Free, Premium, Ultimate
+- 제공 서비스:  GitLab.com
 - 상태:  베타
 
 {{< /details >}}
 
 {{< history >}}
 
-- GitLab 16.9에서 `google_cloud_support_feature_flag` [플래그](../../administration/feature_flags/_index.md)로 [도입](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/142054)되었습니다. 이 기능은 [베타](../../policy/development_stages_support.md) 단계입니다.
-- GitLab 17.1에서 [GitLab.com에서 활성화](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/150472)되었습니다. 기능 플래그 `google_cloud_support_feature_flag`이 제거되었습니다.
+- GitLab 16.9에서 `google_cloud_support_feature_flag`라는 [기능 플래그와 함께](../../administration/feature_flags/_index.md) [도입](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/142054)되었습니다. 이 기능은 [베타](../../policy/development_stages_support.md) 단계입니다.
+- GitLab 17.1에서 [GitLab.com에서 활성화](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/150472)되었습니다. 기능 플래그 `google_cloud_support_feature_flag`가 제거되었습니다.
 
 {{< /history >}}
 
@@ -2867,18 +2867,12 @@ job_with_workload_identity:
 
 **Related topics**:
 
-- [워크로드 ID 페더레이션](https://cloud.google.com/iam/docs/workload-identity-federation).
+- [워크로드 ID 페더레이션](https://docs.cloud.google.com/iam/docs/workload-identity-federation)입니다.
 - [Google Cloud IAM 통합](../../integration/google_cloud_iam.md).
 
 ---
 
 ### `id_tokens` {#id_tokens}
-
-{{< history >}}
-
-- [GitLab 15.7에서 도입됨](https://gitlab.com/gitlab-org/gitlab/-/issues/356986)
-
-{{< /history >}}
 
 `id_tokens`을 사용하여 제3자 서비스로 인증하기 위해 [ID 토큰](../secrets/id_token_authentication.md)을 생성하세요. 이렇게 생성된 모든 JWT는 OIDC 인증을 지원합니다. 필수 `aud` 부분-키워드는 JWT의 `aud` 클레임을 구성하는 데 사용됩니다.
 
@@ -3019,13 +3013,6 @@ test-job:
 
 #### `image:docker` {#imagedocker}
 
-{{< history >}}
-
-- GitLab 16.7에서 [도입](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/27919)되었습니다. GitLab Runner 16.7 이상이 필요합니다.
-- `user` 입력 옵션이 GitLab 16.8에서 [도입](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/137907)되었습니다.
-
-{{< /history >}}
-
 `image:docker`을 사용하여 [Docker 실행기](https://docs.gitlab.com/runner/executors/docker/) 또는 [Kubernetes 실행기](https://docs.gitlab.com/runner/executors/kubernetes/)를 사용하는 러너에 옵션을 전달하세요. 이 키워드는 다른 실행기 유형과 함께 작동하지 않습니다.
 
 **Keyword type**: 작업 키워드입니다. 작업의 일부로 또는 [`default` 섹션](#default)에서만 사용할 수 있습니다.
@@ -3053,6 +3040,7 @@ arm-sql-job:
 
 - `image:docker:platform`은 [`docker pull --platform` 옵션](https://docs.docker.com/reference/cli/docker/image/pull/#options)에 매핑됩니다.
 - `image:docker:user`은 [`docker run --user` 옵션](https://docs.docker.com/reference/cli/docker/container/run/#options)에 매핑됩니다.
+- Docker 실행기를 사용할 때, 러너 호스트와 다른 아키텍처용으로 구축된 이미지를 실행하려면 호스트가 `binfmt_misc`로 등록된 에뮬레이션 지원을 보유해야 합니다. 예를 들어, [QEMU 에뮬레이터를 설치](https://docs.docker.com/build/building/multi-platform/#install-qemu-manually)하려면 호스트에서 `docker run --privileged --rm tonistiigi/binfmt --install all`를 실행하세요. 에뮬레이션 지원 없이는 작업이 `exec format error` 메시지로 실패합니다. GitLab Runner 19.1 이상에서는 호스트와 일치하지 않는 `platform` 값이 자동으로 무시되었으며 컨테이너가 호스트 아키텍처 대신에 실행되었습니다.
 
 ---
 
@@ -3101,15 +3089,6 @@ arm-sql-job:
 ---
 
 #### `image:pull_policy` {#imagepull_policy}
-
-{{< history >}}
-
-- GitLab 15.1에서 `ci_docker_image_pull_policy` [플래그](../../administration/feature_flags/_index.md)로 [도입](https://gitlab.com/gitlab-org/gitlab/-/issues/21619)되었습니다. 기본적으로 비활성화되어 있습니다.
-- GitLab 15.2에서 [GitLab.com 및 GitLab Self-Managed에서 활성화](https://gitlab.com/gitlab-org/gitlab/-/issues/363186)되었습니다.
-- GitLab 15.4에서 [일반적으로 사용 가능](https://gitlab.com/gitlab-org/gitlab/-/issues/363186)합니다. [기능 플래그 `ci_docker_image_pull_policy`](https://gitlab.com/gitlab-org/gitlab/-/issues/363186)가 제거되었습니다.
-- GitLab Runner 15.1 이상이 필요합니다.
-
-{{< /history >}}
 
 러너가 Docker 이미지를 가져오는 데 사용하는 끌어오기 정책.
 
@@ -3404,13 +3383,9 @@ job2:
 
 ### `interruptible` {#interruptible}
 
-{{< history >}}
+`interruptible`를 사용하여 [중복 파이프라인 자동 취소](../pipelines/settings.md#auto-cancel-redundant-pipelines) 기능을 구성합니다. 이 기능은 새 커밋의 같은 ref에 파이프라인이 시작되면 작업 완료 전에 취소합니다. 비활성화되면 키워드는 효과가 없습니다.
 
-- `trigger` 작업 지원이 GitLab 16.8에서 [도입](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/138508)되었습니다.
-
-{{< /history >}}
-
-`interruptible`을 사용하여 동일한 ref의 새 파이프라인이 새 커밋에 대해 시작되면 작업이 완료되기 전에 취소하도록 [중복 파이프라인의 자동 취소](../pipelines/settings.md#auto-cancel-redundant-pipelines) 기능을 구성하세요. 기능이 비활성화되면 키워드는 효과가 없습니다. 새 파이프라인은 새로운 변경 사항이 있는 커밋에 대한 것이어야 합니다. 예를 들어 **중복 파이프라인의 자동 취소** 기능은 UI에서 **새 파이프라인**을 선택하여 동일한 커밋에 대한 파이프라인을 실행하는 경우 효과가 없습니다.
+예를 들어, **새 파이프라인**으로 같은 커밋에 대해 파이프라인을 다시 실행하면 키워드는 효과가 없습니다.
 
 **중복 파이프라인의 자동 취소** 기능의 동작은 [`workflow:auto_cancel:on_new_commit`](#workflowauto_cancelon_new_commit) 설정으로 제어할 수 있습니다.
 
@@ -3562,7 +3537,7 @@ production:
 - `needs`이 [`parallel`](#parallel) 키워드를 사용하는 작업을 참조하면 단일 작업이 아닌 병렬로 생성된 모든 작업에 따라 달라집니다. 기본적으로 모든 병렬 작업에서 아티팩트도 다운로드합니다. 아티팩트의 이름이 같으면 서로 덮어쓰기되고 마지막으로 다운로드된 것만 저장됩니다.
   - `needs`이 병렬화된 모든 작업이 아닌 작업의 부분 집합을 참조하도록 하려면 [`needs:parallel:matrix`](#needsparallelmatrix) 키워드를 사용하세요.
 - 구성 중인 작업과 동일한 스테이지의 작업을 참조할 수 있습니다.
-- `needs`이 `only`, `except` 또는 `rules`로 인해 파이프라인에 추가되지 않을 수 있는 작업을 참조하면 파이프라인 생성이 실패할 수 있습니다. 실패한 파이프라인 생성을 해결하려면 [`needs:optional`](#needsoptional) 키워드를 사용하세요.
+- `needs`이 `only`, `except` 또는 `rules`에 의해 파이프라인에서 제외될 수 있는 작업을 참조하면 파이프라인 생성이 실패할 수 있습니다. 실패한 파이프라인 생성을 해결하려면 [`needs:optional`](#needsoptional) 키워드를 사용하세요.
 - 파이프라인에 `needs: []`이 있는 작업과 [`.pre`](#stage-pre) 스테이지의 작업이 있으면 모두 파이프라인이 생성되는 즉시 시작됩니다. `needs: []`이 있는 작업은 즉시 시작되고 `.pre` 스테이지의 작업도 즉시 시작됩니다.
 
 ---
@@ -3618,8 +3593,8 @@ test-job3:
 
 {{< details >}}
 
-- 티어: Premium, Ultimate
-- 제공 서비스: GitLab.com, GitLab Self-Managed, GitLab Dedicated
+- 티어:  Premium, Ultimate
+- 제공 서비스:  GitLab.com, GitLab Self-Managed, GitLab Dedicated
 
 {{< /details >}}
 
@@ -3689,7 +3664,13 @@ build_job:
 
 #### `needs:pipeline:job` {#needspipelinejob}
 
-[하위 파이프라인](../pipelines/downstream_pipelines.md#parent-child-pipelines)은(는) 상위 파이프라인 또는 동일한 상위-하위 파이프라인 계층 구조의 다른 하위 파이프라인에서 성공적으로 완료된 작업의 아티팩트를 다운로드할 수 있습니다.
+{{< history >}}
+
+- `optional` 옵션은 GitLab 19.5에서 [도입](https://gitlab.com/gitlab-org/gitlab/-/issues/349538)되었습니다.
+
+{{< /history >}}
+
+[하위 파이프라인](../pipelines/downstream_pipelines.md#parent-child-pipelines)은 성공적으로 완료된 작업에서 아티팩트를 다운로드할 수 있습니다. 작업은 상위 파이프라인 또는 같은 계층의 다른 하위 파이프라인에 있을 수 있습니다.
 
 **Keyword type**: 작업 키워드입니다. 작업의 일부로만 사용할 수 있습니다.
 
@@ -3697,6 +3678,7 @@ build_job:
 
 - `needs:pipeline`: 파이프라인 ID입니다. 동일한 상위-하위 파이프라인 계층 구조에 있어야 하는 파이프라인이어야 합니다.
 - `job`: 아티팩트를 다운로드할 작업입니다.
+- `optional`: [`needs:optional`](#needsoptional)과 함께 사용하여 상위 파이프라인에 존재하지 않을 수도 있는 작업이 필요합니다.
 
 **`needs:pipeline:job`의 예**:
 
@@ -3744,7 +3726,7 @@ build_job:
 
 #### `needs:optional` {#needsoptional}
 
-파이프라인에 없는 경우도 있는 작업이 필요한 경우 `optional: true`을(를) `needs` 구성에 추가합니다. 정의되지 않으면 `optional: false`이(가) 기본값입니다.
+파이프라인에 없는 경우도 있는 작업이 필요한 경우 `optional: true`을(를) `needs` 구성에 추가합니다. 정의되지 않으면 `optional: false`이(가) 기본값입니다. `optional: true`를 [`needs:pipeline:job`](#needspipelinejob)과 함께 사용하여 상위 또는 다른 하위 파이프라인에 존재하지 않을 수도 있는 작업이 필요합니다.
 
 [`rules`](#rules), [`only`, 또는 `except`](deprecated_keywords.md#only--except)을(를) 사용하고 [`include`](#include)을(를) 추가하는 작업은(는) 항상 파이프라인에 추가되지 않을 수 있습니다. GitLab은 파이프라인을 시작하기 전에 `needs` 관계를 확인합니다:
 
@@ -3828,13 +3810,7 @@ upstream_status:
 
 #### `needs:parallel:matrix` {#needsparallelmatrix}
 
-{{< history >}}
-
-- GitLab 16.3에서 [도입](https://gitlab.com/gitlab-org/gitlab/-/issues/254821)되었습니다.
-
-{{< /history >}}
-
-작업은 [`parallel:matrix`](#parallelmatrix)을(를) 사용하여 단일 파이프라인에서 작업을(를) 여러 번 병렬로 실행할 수 있지만 작업의 각 인스턴스에 대해 다른 변수 값을 사용합니다.
+작업은 [`parallel:matrix`](#parallelmatrix)를 사용하여 단일 파이프라인에서 병렬로 여러 번 작업을 실행할 수 있습니다. 작업의 각 인스턴스는 다른 변수 값을 사용합니다.
 
 병렬화된 작업에 따라 작업을 비순서대로 실행하려면 `needs:parallel:matrix`을(를) 사용합니다.
 
@@ -3910,12 +3886,12 @@ linux:rspec
 다음을 수행해야 합니다:
 
 - `pages: true`을(를) 정의하여 `public` 이름의 디렉터리를 게시합니다.
-- 또는 다른 콘텐츠 디렉터리를 사용하려는 경우 [`pages.publish`](#pagespublish)을(를) 정의합니다.
+- 다른 콘텐츠 디렉토리를 사용하려면 [`pages.publish`](#pagespublish)를 정의하세요.
 - 콘텐츠 디렉터리의 루트에 비어 있지 않은 `index.html` 파일이 있어야 합니다.
 
 **Keyword type**: 작업 키워드 또는 작업 이름 (더 이상 사용되지 않음). 작업의 일부로만 사용할 수 있습니다.
 
-**Supported Values**:
+**Supported values**:
 
 - 부울입니다. `true`로 설정하면 기본 구성을 사용합니다.
 - 구성 옵션의 해시입니다. 자세한 내용은 다음 섹션을 참조하세요.
@@ -3963,7 +3939,6 @@ create-pages:
 
 {{< history >}}
 
-- [GitLab 16.1에 도입됨](https://gitlab.com/gitlab-org/gitlab/-/issues/415821).
 - GitLab 17.9에서 `publish` 속성에 전달될 때 변수를 허용하도록 [변경되었습니다](https://gitlab.com/gitlab-org/gitlab/-/issues/500000).
 - GitLab 17.9에서 `publish` 속성을 `pages` 키워드 아래로 [이동했습니다](https://gitlab.com/gitlab-org/gitlab/-/issues/428018).
 - GitLab 17.10에서 `pages.publish` 경로를 자동으로 `artifacts:paths`에 [추가](https://gitlab.com/gitlab-org/gitlab/-/issues/428018)했습니다.
@@ -3990,7 +3965,7 @@ create-pages:
   environment: production
 ```
 
-이 예제에서는 [Eleventy](https://www.11ty.dev)를 사용하여 정적 웹 사이트를 생성하고 생성된 HTML 파일을 `dist/` 디렉터리에 출력합니다. 이 디렉터리는 아티팩트로 내보내지고 GitLab Pages와 함께 게시됩니다.
+이 예제는 [Eleventy](https://www.11ty.dev)를 사용하여 정적 웹 사이트를 생성하고 생성된 HTML 파일을 `dist/` 디렉토리로 출력합니다. 이 디렉터리는 아티팩트로 내보내지고 GitLab Pages와 함께 게시됩니다.
 
 `pages.publish` 필드에서 변수를 사용할 수도 있습니다. 예를 들어:
 
@@ -4021,18 +3996,18 @@ create-pages:
 
 {{< details >}}
 
-- 티어: Premium, Ultimate
-- 제공 서비스: GitLab.com, GitLab Self-Managed, GitLab Dedicated
+- 티어:  Premium, Ultimate
+- 제공 서비스:  GitLab.com, GitLab Self-Managed, GitLab Dedicated
 - 상태:  베타
 
 {{< /details >}}
 
 {{< history >}}
 
-- GitLab 16.7에서 `pages_multiple_versions_setting` 이름의 [플래그](../../administration/feature_flags/_index.md)가 있는 [실험](../../policy/development_stages_support.md)으로 [도입되었습니다](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/129534). 기본적으로 비활성화되어 있습니다.
+- GitLab 16.7에서 [실험](../../policy/development_stages_support.md)으로 [도입](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/129534)되었으며, 기본적으로 비활성화된 `pages_multiple_versions_setting`라는 [기능 플래그와 함께](../../administration/feature_flags/_index.md)입니다.
 - GitLab 17.4에서 [GitLab.com, GitLab Self-Managed, GitLab Dedicated에서 활성화됨](https://gitlab.com/gitlab-org/gitlab/-/issues/422145).
 - GitLab 17.8에서 마침표를 허용하도록 [변경됨](https://gitlab.com/gitlab-org/gitlab/-/issues/507423).
-- GitLab 17.9에서 [일반 공급 가능](https://gitlab.com/gitlab-org/gitlab/-/issues/487161). 기능 플래그 `pages_multiple_versions_setting`이 제거되었습니다.
+- GitLab 17.9에서 [일반적으로 사용 가능](https://gitlab.com/gitlab-org/gitlab/-/issues/487161)합니다. 기능 플래그 `pages_multiple_versions_setting`가 제거되었습니다.
 
 {{< /history >}}
 
@@ -4067,8 +4042,8 @@ create-pages:
 
 {{< details >}}
 
-- 티어: Premium, Ultimate
-- 제공 서비스: GitLab.com, GitLab Self-Managed, GitLab Dedicated
+- 티어:  Premium, Ultimate
+- 제공 서비스:  GitLab.com, GitLab Self-Managed, GitLab Dedicated
 
 {{< /details >}}
 
@@ -4113,12 +4088,6 @@ create-pages:
 
 ### `parallel` {#parallel}
 
-{{< history >}}
-
-- GitLab 15.9에서 `parallel`의 최대값이 50에서 200으로 [증가했습니다](https://gitlab.com/gitlab-org/gitlab/-/issues/336576).
-
-{{< /history >}}
-
 `parallel`을(를) 사용하여 단일 파이프라인에서 작업을(를) 여러 번 병렬로 실행합니다.
 
 여러 러너가 있거나 단일 러너가 여러 작업을(를) 동시에 실행하도록 구성되어야 합니다.
@@ -4155,12 +4124,6 @@ test:
 ---
 
 #### `parallel:matrix` {#parallelmatrix}
-
-{{< history >}}
-
-- GitLab 15.9에서 최대 순열 수가 50에서 200으로 [증가했습니다](https://gitlab.com/gitlab-org/gitlab/-/issues/336576).
-
-{{< /history >}}
 
 `parallel:matrix`을(를) 사용하여 단일 파이프라인에서 작업을(를) 여러 번 병렬로 실행하되 작업의 각 인스턴스에 대해 다른 변수 값을 사용합니다.
 
@@ -4235,11 +4198,11 @@ deploystacks:
 
 `release`을(를) 사용하여 [릴리스](../../user/project/releases/_index.md)를 만듭니다.
 
-릴리스 작업은 [`glab` CLI](https://gitlab.com/gitlab-org/cli)에 액세스해야 하며 `$PATH`에 있어야 합니다.
+릴리스 작업은 [`glab` CLI](https://docs.gitlab.com/cli/)에 액세스할 수 있어야 하며, 이는 `$PATH`에 있어야 합니다.
 
 [Docker 실행기](https://docs.gitlab.com/runner/executors/docker/)를 사용하는 경우 GitLab 컨테이너 레지스트리에서 이 이미지를 사용할 수 있습니다: `registry.gitlab.com/gitlab-org/cli:latest`
 
-[Shell 실행기](https://docs.gitlab.com/runner/executors/shell/) 또는 유사한 것을 사용하는 경우 러너가 등록된 서버에 [`glab` CLI 설치](https://gitlab.com/gitlab-org/cli#installation)합니다.
+[셸 실행기](https://docs.gitlab.com/runner/executors/shell/)나 유사한 것을 사용하면 러너가 등록된 서버에 [`glab` CLI를 설치](https://docs.gitlab.com/cli/#install-the-cli)하세요.
 
 **Keyword type**: 작업 키워드입니다. 작업의 일부로만 사용할 수 있습니다.
 
@@ -4289,10 +4252,12 @@ release_job:
 - `release` 섹션은 `script` 키워드 후에 실행되고 `after_script` 전에 실행됩니다.
 - 릴리스는 작업의 주 스크립트가 성공한 경우에만 생성됩니다.
 - 릴리스가 이미 있으면 업데이트되지 않으며 `release` 키워드가 있는 작업이 실패합니다.
+- `release` 키워드는 [`glab` CLI](https://docs.gitlab.com/cli/)를 사용하고 `glab release create`로 릴리스를 생성합니다. 릴리스는 기본적으로 [`CI_JOB_TOKEN`](../jobs/ci_job_token.md)로 인증됩니다. 이러한 CI/CD 변수 중 하나라도 작업에 정의되면 `glab`은 해당 토큰을 대신 사용합니다. 이 순서대로: `GITLAB_TOKEN`, `GITLAB_ACCESS_TOKEN`, 또는 `OAUTH_TOKEN`. 이러한 토큰은 `glab`의 토큰 해석에서 `CI_JOB_TOKEN`보다 [우선순위](https://docs.gitlab.com/cli/authentication/#token-precedence)가 높습니다. 이 토큰이 필요한 API 범위가 없으면 릴리스가 401 권한 없음 오류로 실패할 수 있습니다.
 
 **Related topics**:
 
 - [`release` 키워드의 CI/CD 예](../../user/project/releases/_index.md#creating-a-release-by-using-a-cicd-job).
+- [`release-cli`에서 `glab` CLI로 마이그레이션](../../user/project/releases/release_cli.md)
 - [단일 파이프라인에서 여러 릴리스 생성](../../user/project/releases/_index.md#create-multiple-releases-in-a-single-pipeline).
 - [사용자 지정 SSL CA 인증서 사용](../../user/project/releases/_index.md#use-a-custom-ssl-ca-certificate-authority).
 
@@ -4538,7 +4503,7 @@ test_advanced:
     exit_codes: 137
 ```
 
-`test_advanced`은(는) 종료 코드가 `137`이거나 러너 시스템 실패가 있으면 최대 2번까지 재시도됩니다.
+`test_advanced`은 종료 코드가 `137`이거나 러너 시스템 오류가 발생하면 최대 2회까지 재시도됩니다.
 
 ---
 
@@ -4565,12 +4530,23 @@ test_advanced:
 - `script_failure`: 다음의 경우 재시도합니다:
   - 스크립트가 실패했습니다.
   - 러너가 Docker 이미지를 가져오지 못했습니다. `docker`, `docker+machine`, `kubernetes` [실행기](https://docs.gitlab.com/runner/executors/)의 경우.
+  - GitLab 19.1에 도입되었으며, 일부 오류가 `script_failure`에서 더 정확한 `runner_configuration_error`로 변경되었습니다.
 - `api_failure`: API 실패 시 재시도합니다.
-- `stuck_or_timeout_failure`: 작업이 막혔거나 시간 초과된 경우 재시도합니다.
+- `stuck_or_timeout_failure`: 작업이 중단되거나 시간이 초과될 때 재시도합니다. GitLab 19.1에서 지원 중단되었습니다. `stuck_pending_with_matching_runners`, `stuck_pending_no_matching_runners`, `no_updates_running`, 또는 `no_updates_canceling` 중 하나에서 재시도합니다. 대신 이 값을 사용하세요. GitLab 19.0 이상에서 이 이유는 과거 데이터만을 위해 유지됩니다. 새 작업은 아래 나열된 더 구체적인 이유 중 하나를 사용합니다. 이런 경우 작업을 재시도하려면 새 이유를 구성하세요.
+- `stuck_pending_with_matching_runners`: 일치하는 러너를 사용할 수 있는데도 작업이 대기 중 상태에 머물러 있을 때 재시도합니다.
+- `stuck_pending_no_matching_runners`: 작업의 요구 사항(예: 태그 또는 보호된 상태)과 일치하는 러너가 없어 작업이 대기 중 상태에 머물러 있을 때 재시도합니다.
+- `no_updates_running`: 작업 스크립트가 중단되거나 러너가 연결을 잃는 등의 이유로 작업이 실행 중 상태에 있지만 확장된 기간 동안 활동을 표시하지 않을 때 재시도합니다.
+- `no_updates_canceling`: 작업이 취소 중 상태에 있지만 확장된 기간 동안 활동을 표시하지 않을 때 재시도합니다.
 - `runner_system_failure`: 러너 시스템 실패(작업 설정 실패 등)가 있으면 재시도합니다.
+  - GitLab 19.1에 도입되었으며, 일부 오류가 `runner_system_failure`에서 더 정확한 `runner_external_dependency_failure` 또는 `runner_interrupted`로 변경되었습니다.
+- `runner_configuration_error`: 예를 들어 잘못된 이미지 또는 태그, 호환되지 않는 끌어오기 정책 또는 잘못 구성된 러너와 같은 CI/CD 또는 러너 구성 오류로 인해 작업이 실패하면 재시도합니다.
+- `runner_external_dependency_failure`: 네트워크 또는 DNS 문제로 인해 러너가 이미지 레지스트리와 같은 외부 종속성에 도달할 수 없으면 재시도합니다.
+- `runner_interrupted`: 예를 들어 재시작, 종료 또는 호스트 회수로 인해 작업 실행 중에 러너가 중단되면 재시도합니다.
 - `runner_unsupported`: 러너가 지원되지 않으면 재시도합니다.
 - `stale_schedule`: 지연된 작업을(를) 실행할 수 없으면 재시도합니다.
-- `job_execution_timeout`: 스크립트가 작업에 설정된 최대 실행 시간을 초과한 경우 재시도합니다.
+- `job_execution_timeout`: 스크립트가 작업에 설정된 최대 실행 시간을 초과한 경우 재시도합니다. GitLab 19.1에서 지원 중단되었습니다. `server_timeout_running` 또는 `server_timeout_canceling`에서 재시도합니다. 대신 이 값을 사용하세요.
+- `server_timeout_running`: 실행 중인 작업이 최대 실행 시간을 초과하고 서버 측 시간 초과 적용이 작업을 중단할 때 재시도합니다.
+- `server_timeout_canceling`: 취소 중인 작업이 최대 실행 시간을 초과하고 서버 측 시간 초과 적용이 취소 중에 작업을 중단할 때 재시도합니다.
 - `archived_failure`: 작업이 보관되어 실행할 수 없으면 재시도합니다.
 - `unmet_prerequisites`: 작업이 필수 구성 요소 작업을 완료하지 못한 경우 재시도합니다.
 - `scheduler_failure`: 스케줄러가 작업을(를) 러너에 할당하지 못하면 재시도합니다.
@@ -4597,7 +4573,9 @@ test:
     max: 2
     when:
       - runner_system_failure
-      - stuck_or_timeout_failure
+      - stuck_pending_with_matching_runners
+      - stuck_pending_no_matching_runners
+      - no_updates_running
 ```
 
 ---
@@ -4606,9 +4584,9 @@ test:
 
 {{< history >}}
 
-- GitLab 16.10에서 `ci_retry_on_exit_codes` [플래그](../../administration/feature_flags/_index.md)로 [도입](https://gitlab.com/gitlab-org/gitlab/-/issues/430037)되었습니다. 기본적으로 비활성화되어 있습니다.
+- GitLab 16.10에서 `ci_retry_on_exit_codes`라는 [기능 플래그와 함께](../../administration/feature_flags/_index.md) [도입](https://gitlab.com/gitlab-org/gitlab/-/issues/430037)되었습니다. 기본적으로 비활성화되었습니다.
 - GitLab 16.11에서 [GitLab.com 및 GitLab Self-Managed에서 활성화됨](https://gitlab.com/gitlab-org/gitlab/-/issues/430037).
-- GitLab 17.5에서 [일반 공급 가능](https://gitlab.com/gitlab-org/gitlab/-/issues/452412). 기능 플래그 `ci_retry_on_exit_codes`이 제거되었습니다.
+- GitLab 17.5에서 [일반 공급 가능](https://gitlab.com/gitlab-org/gitlab/-/issues/452412). 기능 플래그 `ci_retry_on_exit_codes`가 제거되었습니다.
 
 {{< /history >}}
 
@@ -4698,6 +4676,8 @@ test_job_2:
 - [CI/CD 변수](../variables/_index.md) 또는 [미리 정의된 CI/CD 변수](../variables/predefined_variables.md)의 값을 기반으로 [일부 예외](../variables/where_variables_can_be_used.md#gitlab-ciyml-file)가 있습니다.
 - 순서대로 [`rules` 실행 플로우](#rules)를 따릅니다.
 
+작업 간의 불일치한 규칙은 예상치 못한 동작으로 이어질 수 있지만, [`workflow`](#workflow) 규칙은 이 문제를 완화하는 데 도움이 될 수 있습니다. 예를 들어, [중복 파이프라인](../jobs/job_rules.md#avoid-duplicate-pipelines)을 유발하는 작업을 실수로 구성할 수 있습니다.
+
 **Keyword type**: 작업 특정 및 파이프라인 특정입니다. 작업의 일부로 작업 동작을 구성하거나 [`workflow`](#workflow)을(를) 사용하여 파이프라인 동작을 구성할 수 있습니다.
 
 **Supported values**:
@@ -4730,7 +4710,6 @@ job:
 **Related topics**:
 
 - [`rules`에 대한 일반적인 `if` 식](../jobs/job_rules.md#common-if-clauses-with-predefined-variables).
-- [중복 파이프라인 방지](../jobs/job_rules.md#avoid-duplicate-pipelines).
 - [`rules`를 사용하여 머지 리퀘스트 파이프라인 실행](../pipelines/merge_request_pipelines.md#configure-merge-request-pipelines).
 
 ---
@@ -4741,7 +4720,7 @@ job:
 
 새 브랜치 파이프라인이거나 Git `push` 이벤트가 없을 때 `rules: changes`은(는) 항상 참으로 계산되고 작업은(는) 항상 실행됩니다. 태그 파이프라인, 예약된 파이프라인, 수동 파이프라인과 같은 파이프라인은 모두 관련된 Git `push` 이벤트가 없습니다. 이러한 경우를 해결하려면 [`rules: changes: compare_to`](#ruleschangescompare_to)을(를) 사용하여 파이프라인 ref와 비교할 브랜치를 지정합니다.
 
-`compare_to`을(를) 사용하지 않으면 [브랜치 파이프라인](../pipelines/pipeline_types.md#branch-pipeline) 또는 [머지 리퀘스트 파이프라인](../pipelines/merge_request_pipelines.md)에서만 `rules: changes`을(를) 사용해야 하지만 `rules: changes`은(는) 새 브랜치를 생성할 때 여전히 참으로 계산됩니다. 다음:
+`compare_to`를 사용하지 않으면 `rules: changes`를 [브랜치 파이프라인](../pipelines/pipeline_types.md#branch-pipeline) 또는 [머지 리퀘스트 파이프라인](../pipelines/merge_request_pipelines.md)에만 사용해야 합니다. 하지만 `rules: changes`는 새 브랜치를 생성할 때 true로 계속 계산됩니다. 다음:
 
 - 머지 리퀘스트 파이프라인, `rules:changes`은(는) 대상 머지 리퀘스트 브랜치의 변경 사항을 비교합니다.
 - 브랜치 파이프라인, `rules:changes`은(는) 브랜치의 이전 커밋과 변경 사항을 비교합니다.
@@ -4756,7 +4735,7 @@ job:
 - 와일드카드 경로:
   - 단일 디렉터리(예: `path/to/directory/*`)입니다.
   - 디렉터리 및 모든 하위 디렉터리(예: `path/to/directory/**/*`)입니다.
-- 와일드카드 [glob](https://en.wikipedia.org/wiki/Glob_(programming)) 경로는 동일한 확장명 또는 여러 확장명을 가진 모든 파일(예: `*.md` 또는 `path/to/directory/*.{rb,py,sh}`)입니다.
+- 와일드카드 [glob](https://en.wikipedia.org/wiki/Glob_(programming)) 경로는 동일한 확장명 또는 여러 확장명을 가진 모든 파일(예: `*.md` 또는 `path/to/directory/*.{rb,py,sh}`)입니다. `*`로 시작하는 경로는 큰따옴표(`"`)로 감싸야 합니다.
 - 루트 디렉터리 또는 모든 디렉터리의 파일에 대한 와일드카드 경로(큰따옴표로 묶임)입니다. 예를 들어 `"*.json"` 또는 `"**/*.json"`입니다.
 
 **`rules:changes`의 예**:
@@ -4806,12 +4785,6 @@ docker build alternative:
 
 ##### `rules:changes:paths` {#ruleschangespaths}
 
-{{< history >}}
-
-- [GitLab 15.2에서 도입됨](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/90171)
-
-{{< /history >}}
-
 `rules:changes`을(를) 사용하여 특정 파일이 변경된 경우에만 파이프라인에 작업을(를) 추가하도록 지정하고 `rules:changes:paths`을(를) 사용하여 파일을 지정합니다.
 
 `rules:changes:paths`은(는) 하위 키 없이 [`rules:changes`](#ruleschanges)을(를) 사용하는 것과 동일합니다. 모든 추가 세부 정보 및 관련 항목은 동일합니다.
@@ -4849,8 +4822,6 @@ docker-build-2:
 
 {{< history >}}
 
-- GitLab 15.3에서 [도입되었으며](https://gitlab.com/gitlab-org/gitlab/-/issues/293645) [플래그](../../administration/feature_flags/_index.md)의 이름은 `ci_rules_changes_compare`입니다. 기본적으로 활성화됩니다.
-- GitLab 15.5에서 [일반적으로 사용 가능합니다](https://gitlab.com/gitlab-org/gitlab/-/issues/366412). 기능 플래그 `ci_rules_changes_compare`이 제거되었습니다.
 - CI/CD 변수 지원은 GitLab 17.2에서 [도입되었습니다](https://gitlab.com/gitlab-org/gitlab/-/issues/369916).
 
 {{< /history >}}
@@ -4894,11 +4865,56 @@ docker build:
 
 ---
 
+##### `rules:changes:regexp` {#ruleschangesregexp}
+
+{{< history >}}
+
+- GitLab 19.2에서 [도입](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/236982)되었습니다.
+
+{{< /history >}}
+
+`rules:changes:regexp`를 사용하여 glob 패턴 대신 Ruby 정규식을 사용하여 변경된 파일 경로를 일치시킵니다.
+
+`regexp:`와 `paths:`는 상호 배타적입니다. `rules:changes` 블록당 정확히 하나를 사용하세요.
+
+**Keyword type**: 작업 키워드입니다. 작업의 일부로만 사용할 수 있습니다.
+
+**Supported values**:
+
+- Ruby 정규식 문자열입니다. 최대 길이는 255자입니다. 패턴은 각 변경된 파일 경로에 대해 일치합니다. 최소한 하나의 경로가 일치하면 규칙이 만족됩니다.
+
+CI/CD 변수 [지원됨](../variables/where_variables_can_be_used.md#gitlab-ciyml-file). 패턴이 일치하기 전에 패턴의 변수가 확장됩니다. 255자 제한은 확장된 패턴에도 적용됩니다.
+
+**`rules:changes:regexp`의 예**:
+
+```yaml
+backend-tests:
+  script: rspec
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes:
+        regexp: '\A(?!docs/).*'
+```
+
+이 예제에서 `backend-tests`은 최소한 하나의 변경된 파일이 `docs/` 디렉토리 밖에 있을 때 실행됩니다.
+
+**Additional details**:
+
+- 패턴은 고정하지 않으면 경로의 모든 부분과 일치합니다. 전체 경로를 일치시키려면 `\A`과 `\z`로 패턴을 고정하세요.
+- `^`과 `$` 대신 `\A`과 `\z`로 패턴을 고정하세요. Git은 파일 경로에서 줄 바꿈을 허용하고 `^`와 `$`은 줄 바꿈 경계에서 일치합니다. `^(?!docs/)`처럼 패턴은 `docs/` 아래의 파일 다음에 줄 바꿈이 있는 다른 경로로 이어지는 조작된 경로를 일치시킬 수 있습니다.
+- RE2를 사용하는 `rules:if`와 달리 `rules:changes:regexp`는 [Ruby의 기본 정규식 엔진](https://docs.ruby-lang.org/en/3.3/Regexp.html)을 사용합니다.
+- 전방 탐색 및 후방 탐색이 지원됩니다.
+- ReDoS 공격을 방지하기 위해 패턴은 두 개의 시간 초과로 제한됩니다. 각 단일 경로 일치에 50밀리초 시간 초과가 있고, 모든 경로 평가에 2초의 총 예산이 있습니다. 시간 초과를 초과하면 파이프라인이 구성 오류로 실패합니다.
+- 확장된 패턴이 255자보다 길면 파이프라인이 구성 오류로 실패합니다.
+- 성능상의 이유로 50,000개 이상의 파일이 변경되면 규칙은 패턴을 실행하지 않고 `true`로 계산됩니다.
+- `regexp:`을 `compare_to:`와 결합하여 비교할 ref를 제어할 수 있습니다.
+
+---
+
 #### `rules:exists` {#rulesexists}
 
 {{< history >}}
 
-- CI/CD 변수 지원이 GitLab 15.6에서 [도입](https://gitlab.com/gitlab-org/gitlab/-/issues/283881)되었습니다.
 - `exists` 패턴 또는 파일 경로에 대한 최대 검사 수가 GitLab 17.7에서 10,000에서 50,000으로 [증가](https://gitlab.com/gitlab-org/gitlab/-/issues/227632)했습니다.
 - 디렉터리 경로 지원이 GitLab 18.2에서 [도입](https://gitlab.com/gitlab-org/gitlab/-/issues/327485)되었습니다.
 
@@ -4954,8 +4970,8 @@ job2:
 
 {{< history >}}
 
-- GitLab 16.11에서 `ci_support_rules_exists_paths_and_project` [플래그](../../administration/feature_flags/_index.md)로 [도입](https://gitlab.com/gitlab-org/gitlab/-/issues/386040)되었습니다. 기본적으로 비활성화되어 있습니다.
-- GitLab 17.0에서 [일반적으로 사용 가능](https://gitlab.com/gitlab-org/gitlab/-/issues/386040)합니다. 기능 플래그 `ci_support_rules_exists_paths_and_project`이 제거되었습니다.
+- GitLab 16.11에서 `ci_support_rules_exists_paths_and_project`라는 [기능 플래그와 함께](../../administration/feature_flags/_index.md) [도입](https://gitlab.com/gitlab-org/gitlab/-/issues/386040)되었습니다. 기본적으로 비활성화되었습니다.
+- GitLab 17.0에서 [일반적으로 사용 가능](https://gitlab.com/gitlab-org/gitlab/-/issues/386040)합니다. 기능 플래그 `ci_support_rules_exists_paths_and_project`가 제거되었습니다.
 
 {{< /history >}}
 
@@ -4994,8 +5010,8 @@ docker-build-2:
 
 {{< history >}}
 
-- GitLab 16.11에서 `ci_support_rules_exists_paths_and_project` [플래그](../../administration/feature_flags/_index.md)로 [도입](https://gitlab.com/gitlab-org/gitlab/-/issues/386040)되었습니다. 기본적으로 비활성화되어 있습니다.
-- GitLab 17.0에서 [일반적으로 사용 가능](https://gitlab.com/gitlab-org/gitlab/-/issues/386040)합니다. 기능 플래그 `ci_support_rules_exists_paths_and_project`이 제거되었습니다.
+- GitLab 16.11에서 `ci_support_rules_exists_paths_and_project`라는 [기능 플래그와 함께](../../administration/feature_flags/_index.md) [도입](https://gitlab.com/gitlab-org/gitlab/-/issues/386040)되었습니다. 기본적으로 비활성화되었습니다.
+- GitLab 17.0에서 [일반적으로 사용 가능](https://gitlab.com/gitlab-org/gitlab/-/issues/386040)합니다. 기능 플래그 `ci_support_rules_exists_paths_and_project`가 제거되었습니다.
 
 {{< /history >}}
 
@@ -5006,7 +5022,7 @@ docker-build-2:
 **Supported values**:
 
 - `exists:project`: 네임스페이스와 그룹을 포함한 전체 프로젝트 경로입니다.
-- `exists:ref`: 선택 사항. 파일을 검색할 때 사용할 커밋 ref입니다. ref는 태그, 브랜치 이름 또는 SHA일 수 있습니다. 지정하지 않으면 프로젝트의 `HEAD`로 기본값이 지정됩니다.
+- `exists:ref`: 선택사항. 파일을 검색할 때 사용할 커밋 ref입니다. ref는 태그, 브랜치 이름 또는 SHA일 수 있습니다. 지정하지 않으면 프로젝트의 `HEAD`로 기본값이 지정됩니다.
 
 **`rules:exists:project`의 예**:
 
@@ -5022,6 +5038,51 @@ docker build:
 ```
 
 이 예에서 `docker build` 작업은 `v1.0.0` 태그가 지정된 커밋에서 프로젝트 `my-group/my-project`에 `Dockerfile`이 존재할 때만 포함됩니다.
+
+---
+
+##### `rules:exists:regexp` {#rulesexistsregexp}
+
+{{< history >}}
+
+- GitLab 19.2에서 [도입](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/236982)되었습니다.
+
+{{< /history >}}
+
+`rules:exists:regexp`를 사용하여 glob 패턴 대신 Ruby 정규식을 사용하여 리포지토리의 파일 경로를 일치시킵니다.
+
+`regexp:`와 `paths:`는 상호 배타적입니다. `rules:exists` 블록당 정확히 하나를 사용하세요.
+
+**Keyword type**: 작업 키워드입니다. 작업의 일부 또는 [`include`](#include)으로 사용할 수 있습니다.
+
+**Supported values**:
+
+- Ruby 정규식 문자열입니다. 최대 길이는 255자입니다. 패턴은 리포지토리의 모든 파일 경로에 대해 일치합니다. 최소한 하나의 경로가 일치하면 규칙이 만족됩니다.
+
+CI/CD 변수 [지원됨](../variables/where_variables_can_be_used.md#gitlab-ciyml-file). 패턴이 일치하기 전에 패턴의 변수가 확장됩니다. 255자 제한은 확장된 패턴에도 적용됩니다.
+
+**`rules:exists:regexp`의 예**:
+
+```yaml
+run-if-go-files-exist:
+  script: go test ./...
+  rules:
+    - exists:
+        regexp: '\.go$'
+```
+
+이 예제에서 리포지토리의 어디서나 `.go` 파일이 존재하면 작업이 실행됩니다.
+
+**Additional details**:
+
+- 패턴은 고정하지 않으면 경로의 모든 부분과 일치합니다. 전체 경로를 일치시키려면 `\A`과 `\z`로 패턴을 고정하세요.
+- `^`과 `$` 대신 `\A`과 `\z`로 패턴을 고정하세요. Git은 파일 경로에서 줄 바꿈을 허용하고 `^`와 `$`은 줄 바꿈 경계에서 일치합니다. `^(?!docs/)`처럼 패턴은 `docs/` 아래의 파일 다음에 줄 바꿈이 있는 다른 경로로 이어지는 조작된 경로를 일치시킬 수 있습니다.
+- RE2를 사용하는 `rules:if`와 달리 `rules:exists:regexp`는 [Ruby의 기본 정규식 엔진](https://docs.ruby-lang.org/en/3.3/Regexp.html)을 사용합니다.
+- 전방 탐색 및 후방 탐색이 지원됩니다.
+- ReDoS 공격을 방지하기 위해 패턴은 두 개의 시간 초과로 제한됩니다. 각 단일 경로 일치에 50밀리초 시간 초과가 있고, 모든 경로 평가에 2초의 총 예산이 있습니다. 시간 초과를 초과하면 파이프라인이 구성 오류로 실패합니다.
+- 확장된 패턴이 255자보다 길면 파이프라인이 구성 오류로 실패합니다.
+- 성능상의 이유로 리포지토리에 50,000개 이상의 파일이 있으면 규칙은 패턴을 실행하지 않고 `true`로 계산됩니다.
+- `regexp:`을 `project:`와 `ref:`과 결합하여 다른 프로젝트에서 검색할 수 있습니다.
 
 ---
 
@@ -5105,13 +5166,6 @@ job:
 
 #### `rules:needs` {#rulesneeds}
 
-{{< history >}}
-
-- GitLab 16.0에서 [도입](https://gitlab.com/gitlab-org/gitlab/-/issues/31581)되었으며, `introduce_rules_with_needs`이라는 [플래그](../../administration/feature_flags/_index.md)를 사용합니다. 기본적으로 비활성화되어 있습니다.
-- GitLab 16.2에서 [일반 공개](https://gitlab.com/gitlab-org/gitlab/-/issues/408871)되었습니다. 기능 플래그 `introduce_rules_with_needs`이 제거되었습니다.
-
-{{< /history >}}
-
 규칙에서 `needs`을 사용하여 특정 조건에 대한 작업의 [`needs`](#needs)을 업데이트합니다. 조건이 규칙과 일치하면 작업의 `needs` 구성이 규칙의 `needs`로 완전히 대체됩니다.
 
 **Keyword type**: 작업별입니다. 작업의 일부로만 사용할 수 있습니다.
@@ -5191,12 +5245,6 @@ job:
 
 #### `rules:interruptible` {#rulesinterruptible}
 
-{{< history >}}
-
-- GitLab 16.10에서 [도입](https://gitlab.com/gitlab-org/gitlab/-/issues/194023)되었습니다.
-
-{{< /history >}}
-
 규칙에서 `interruptible`을 사용하여 특정 조건에 대한 작업의 [`interruptible`](#interruptible) 값을 업데이트합니다.
 
 **Keyword type**: 작업별입니다. 작업의 일부로만 사용할 수 있습니다.
@@ -5227,13 +5275,13 @@ job:
 
 {{< details >}}
 
-- 상태:  실험적 기능
+- 상태:  실험
 
 {{< /details >}}
 
 {{< history >}}
 
-- GitLab 17.3에서 [도입](https://gitlab.com/gitlab-org/gitlab/-/issues/440487) 되었으며 [플래그](../../administration/feature_flags/_index.md) `pipeline_run_keyword`라는 이름입니다. 기본적으로 비활성화되어 있습니다. GitLab Runner 17.1이 필요합니다.
+- `pipeline_run_keyword`라는 이름의 [기능 플래그](../../administration/feature_flags/_index.md)로 GitLab 17.3에서 [도입](https://gitlab.com/gitlab-org/gitlab/-/issues/440487)되었습니다. 기본적으로 비활성화되었습니다. GitLab Runner 17.1이 필요합니다.
 - 기능 플래그 `pipeline_run_keyword`이 GitLab 17.5에서 [제거](https://gitlab.com/gitlab-org/gitlab/-/issues/471925)되었습니다.
 
 {{< /history >}}
@@ -5253,8 +5301,8 @@ job:
   - `name`: 단계의 이름을 나타내는 문자열입니다.
   - `script`: 실행할 셸 명령을 포함하는 문자열입니다.
   - `step`: 실행할 사전 정의된 단계를 식별하는 문자열입니다.
-  - `env`: 선택 사항. 이 단계에만 해당하는 환경 변수의 해시입니다.
-  - `inputs`: 선택 사항. 사전 정의된 단계에 대한 입력 매개변수의 해시입니다.
+  - `env`: 선택사항. 이 단계에만 해당하는 환경 변수의 해시입니다.
+  - `inputs`: 선택사항. 사전 정의된 단계에 대한 입력 매개변수의 해시입니다.
 
 각 배열 항목은 `name`을 포함해야 하며, `script` 또는 `step` 중 하나만 포함해야 합니다(둘 다는 아님).
 
@@ -5294,7 +5342,7 @@ job:
 
 **Keyword type**: 작업 키워드입니다. 작업의 일부로만 사용할 수 있습니다.
 
-**Supported values**: 다음을 포함하는 배열:
+**Supported values**: 다음을 포함하는 문자열 또는 문자열 배열:
 
 - 한 줄 명령.
 - 여러 줄로 [분할된](script.md#split-long-commands) 긴 명령.
@@ -5330,8 +5378,8 @@ job2:
 
 {{< details >}}
 
-- 티어: Premium, Ultimate
-- 제공 서비스: GitLab.com, GitLab Self-Managed, GitLab Dedicated
+- 티어:  Premium, Ultimate
+- 제공 서비스:  GitLab.com, GitLab Self-Managed, GitLab Dedicated
 
 {{< /details >}}
 
@@ -5343,12 +5391,6 @@ job2:
 ---
 
 #### `secrets:vault` {#secretsvault}
-
-{{< history >}}
-
-- `generic` 엔진 옵션이 GitLab Runner 16.11에서 [도입](https://gitlab.com/gitlab-org/gitlab/-/issues/366492)되었습니다.
-
-{{< /history >}}
 
 `secrets:vault`을 사용하여 [HashiCorp Vault](https://www.vaultproject.io/)에서 제공한 비밀을 지정합니다.
 
@@ -5399,12 +5441,6 @@ job:
 
 #### `secrets:gcp_secret_manager` {#secretsgcp_secret_manager}
 
-{{< history >}}
-
-- GitLab 16.8 및 GitLab Runner 16.8에서 [도입](https://gitlab.com/groups/gitlab-org/-/epics/11739)되었습니다.
-
-{{< /history >}}
-
 `secrets:gcp_secret_manager`을 사용하여 [GCP Secret Manager](https://cloud.google.com/security/products/secret-manager)에서 제공한 비밀을 지정합니다.
 
 **Keyword type**: 작업 키워드입니다. 작업의 일부로만 사용할 수 있습니다.
@@ -5431,13 +5467,36 @@ job:
 
 ---
 
-#### `secrets:azure_key_vault` {#secretsazure_key_vault}
+#### `secrets:gitlab_secrets_manager` {#secretsgitlab_secrets_manager}
 
 {{< history >}}
 
-- GitLab 16.3 및 GitLab Runner 16.3에서 [도입](https://gitlab.com/gitlab-org/gitlab/-/issues/271271)되었습니다.
+- GitLab 19.0에서 [도입](https://gitlab.com/groups/gitlab-org/-/work_items/21731)되었습니다. GitLab Runner 19.0 이상이 필요합니다.
 
 {{< /history >}}
+
+`secrets:gitlab_secrets_manager`을 사용하여 [GitLab 시크릿 관리자](../secrets/secrets_manager/_index.md)에서 시크릿을 지정합니다.
+
+**Keyword type**: 작업 키워드입니다. 작업의 일부로만 사용할 수 있습니다.
+
+**Supported values**:
+
+- `name`: 비밀의 이름입니다.
+- `source`: 선택사항. 시크릿의 원본입니다. 지정되지 않으면 기본값이 현재 프로젝트입니다. 그룹 시크릿의 경우 `group/<full-path-to-group>`를 사용하세요. 그룹은 프로젝트의 그룹이거나 상위 그룹 중 하나여야 합니다.
+
+**`secrets:gitlab_secrets_manager`의 예**:
+
+```yaml
+job:
+  secrets:
+    MY_DEPLOY_SECRET:
+      gitlab_secrets_manager:
+        name: deployment_token
+```
+
+---
+
+#### `secrets:azure_key_vault` {#secretsazure_key_vault}
 
 `secrets:azure_key_vault`을 사용하여 [Azure Key Vault](https://azure.microsoft.com/en-us/products/key-vault/)에서 제공한 비밀을 지정합니다.
 
@@ -5497,13 +5556,6 @@ job:
 
 #### `secrets:token` {#secretstoken}
 
-{{< history >}}
-
-- GitLab 15.8에서 [도입](https://gitlab.com/gitlab-org/gitlab/-/issues/356986)되었으며 **Limit JSON Web Token (JWT) access** 설정으로 제어됩니다.
-- GitLab 16.0에서 항상 사용 가능하게 만들어졌으며 [**Limit JSON Web Token (JWT) access** 설정이 제거](https://gitlab.com/gitlab-org/gitlab/-/issues/366798)되었습니다.
-
-{{< /history >}}
-
 `secrets:token`을 사용하여 토큰의 CI/CD 변수를 참조하여 외부 비밀 공급자로 인증할 때 사용할 토큰을 명시적으로 선택합니다.
 
 **Keyword type**: 작업 키워드입니다. 작업의 일부로만 사용할 수 있습니다.
@@ -5529,7 +5581,7 @@ job:
 
 **Additional details**:
 
-- `token` 키워드가 설정되지 않았고 정의된 토큰이 하나뿐일 때 정의된 토큰이 자동으로 사용됩니다.
+- `token` 키워드가 설정되지 않았고 정의된 토큰이 하나만 있으면 정의된 토큰이 자동으로 사용됩니다.
 - 정의된 토큰이 두 개 이상이면 `token` 키워드를 설정하여 사용할 토큰을 지정해야 합니다. 사용할 토큰을 지정하지 않으면 작업이 실행될 때마다 어떤 토큰이 사용되는지 예측할 수 없습니다.
 
 ---
@@ -5541,7 +5593,7 @@ job:
 작업 구성과 기본 구성은 함께 병합되지 않습니다. 파이프라인에 [`default:services`](#default)가 정의되어 있고 작업에도 `services`이 있으면 작업 구성이 우선적으로 적용되고 기본 구성은 사용되지 않습니다.
 
 > [!warning]
-> 서비스 간 네트워킹을 활성화하려면 `FF_NETWORK_PER_BUILD`을 `true`으로 설정합니다. 이 플래그가 없으면 서비스가 제대로 작동하지 않을 수 있습니다. 자세한 내용은 [기능 플래그](https://docs.gitlab.com/runner/configuration/feature-flags)를 참조하세요.
+> 서비스 간 네트워킹을 활성화하려면 `FF_NETWORK_PER_BUILD`을 `true`으로 설정합니다. 이 플래그가 없으면 서비스가 제대로 작동하지 않을 수 있습니다. 자세한 내용은 [기능 플래그](https://docs.gitlab.com/runner/configuration/feature-flags/)를 참조하세요.
 
 **Keyword type**: 작업 키워드입니다. 작업의 일부로 또는 [`default` 섹션](#default)에서만 사용할 수 있습니다.
 
@@ -5656,13 +5708,6 @@ services:
 
 #### `services:docker` {#servicesdocker}
 
-{{< history >}}
-
-- GitLab 16.7에서 [도입](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/27919)되었습니다. GitLab Runner 16.7 이상이 필요합니다.
-- `user` 입력 옵션이 GitLab 16.8에서 [도입](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/137907)되었습니다.
-
-{{< /history >}}
-
 `services:docker`을 사용하여 러너의 Docker 실행기에 옵션을 전달합니다.
 
 **Keyword type**: 작업 키워드입니다. 작업의 일부로 또는 [`default` 섹션](#default)에서만 사용할 수 있습니다.
@@ -5691,6 +5736,7 @@ arm-sql-job:
 
 - `services:docker:platform`은 [`docker pull --platform` 옵션](https://docs.docker.com/reference/cli/docker/image/pull/#options)에 매핑됩니다.
 - `services:docker:user`은 [`docker run --user` 옵션](https://docs.docker.com/reference/cli/docker/container/run/#options)에 매핑됩니다.
+- Docker 실행기를 사용할 때, 러너 호스트와 다른 아키텍처용으로 구축된 서비스 이미지를 실행하려면 호스트가 `binfmt_misc`로 등록된 에뮬레이션 지원을 보유해야 합니다. 자세한 내용은 [`image:docker`](#imagedocker)를 참조하세요.
 
 ---
 
@@ -5813,15 +5859,7 @@ services:
 
 #### `services:pull_policy` {#servicespull_policy}
 
-{{< history >}}
-
-- GitLab 15.1에서 `ci_docker_image_pull_policy` [플래그](../../administration/feature_flags/_index.md)로 [도입](https://gitlab.com/gitlab-org/gitlab/-/issues/21619)되었습니다. 기본적으로 비활성화되어 있습니다.
-- GitLab 15.2에서 [GitLab.com 및 GitLab Self-Managed에서 활성화](https://gitlab.com/gitlab-org/gitlab/-/issues/363186)되었습니다.
-- GitLab 15.4에서 [일반적으로 사용 가능](https://gitlab.com/gitlab-org/gitlab/-/issues/363186)합니다. [기능 플래그 `ci_docker_image_pull_policy`](https://gitlab.com/gitlab-org/gitlab/-/issues/363186)가 제거되었습니다.
-
-{{< /history >}}
-
-러너가 Docker 이미지를 가져오는 데 사용하는 끌어오기 정책. GitLab Runner 15.1 이상이 필요합니다.
+러너가 Docker 이미지를 가져오는 데 사용하는 끌어오기 정책.
 
 **Keyword type**: 작업 키워드입니다. 작업의 일부로 또는 [`default` 섹션](#default)에서만 사용할 수 있습니다.
 
@@ -6028,7 +6066,7 @@ job:
 
 `timeout`을 사용하여 특정 작업에 대한 시간 초과를 구성합니다. 작업이 시간 초과보다 오래 실행되면 작업이 실패합니다.
 
-작업 수준 시간 초과는 [프로젝트 수준 시간 초과](../pipelines/settings.md#set-a-limit-for-how-long-jobs-can-run)보다 길 수 있지만 [러너의 시간 초과](../runners/configure_runners.md#set-the-maximum-job-timeout)보다 길 수 없습니다.
+작업 수준 시간 초과는 [프로젝트 시간 초과](../pipelines/settings.md#set-a-limit-for-how-long-jobs-can-run)보다 길 수 있지만 [러너의 시간 초과](../runners/configure_runners.md#set-the-maximum-job-timeout)보다 길 수 없습니다.
 
 **Keyword type**: 작업 키워드입니다. 작업의 일부로만 사용할 수 있습니다.
 
@@ -6058,12 +6096,6 @@ test:
 
 ### `trigger` {#trigger}
 
-{{< history >}}
-
-- `environment`에 대한 지원이 GitLab 16.4에서 [도입](https://gitlab.com/gitlab-org/gitlab/-/issues/369061)되었습니다.
-
-{{< /history >}}
-
 `trigger`을 사용하여 다음 중 하나인 [다운스트림 파이프라인](../pipelines/downstream_pipelines.md)을 시작하는 "트리거 작업"이라는 작업을 선언합니다:
 
 - [다중 프로젝트 파이프라인](../pipelines/downstream_pipelines.md#multi-project-pipelines).
@@ -6088,7 +6120,7 @@ test:
 
 **Supported values**:
 
-- 다중 프로젝트 파이프라인의 경우 다운스트림 프로젝트의 경로입니다. CI/CD 변수는 GitLab 15.3 이상에서 [지원되지만](../variables/where_variables_can_be_used.md#gitlab-ciyml-file) [작업 전용 변수](../variables/predefined_variables.md#variable-availability)는 아닙니다. 또는 [`trigger:project`](#triggerproject)를 사용합니다.
+- 다중 프로젝트 파이프라인의 경우 다운스트림 프로젝트의 경로입니다. CI/CD 변수는 [지원](../variables/where_variables_can_be_used.md#gitlab-ciyml-file)되지만 [작업 전용 변수](../variables/predefined_variables.md#variable-availability)는 아닙니다. 또는 [`trigger:project`](#triggerproject)를 사용합니다.
 - 자식 파이프라인의 경우 [`trigger:include`](#triggerinclude)를 사용합니다.
 
 **`trigger`의 예**:
@@ -6145,6 +6177,8 @@ trigger:
 **Supported values**:
 
 - 자식 파이프라인 구성 파일의 경로입니다.
+
+경로의 CI/CD 변수 지원은 제한적이며, [`trigger:include` 경로가 비어 있거나 예상치 못한 값이 있음](../pipelines/downstream_pipelines_troubleshooting.md#variable-in-a-triggerinclude-path-is-empty-or-has-an-unexpected-value)을 참조하세요. 대신 [입력값](../inputs/_index.md) 사용을 고려하세요.
 
 **`trigger:include`의 예**:
 
@@ -6215,7 +6249,7 @@ trigger-job:
 
 **Supported values**:
 
-- 다운스트림 프로젝트의 경로입니다. CI/CD 변수는 GitLab 15.3 이상에서 [지원되지만](../variables/where_variables_can_be_used.md#gitlab-ciyml-file) [작업 전용 변수](../variables/predefined_variables.md#variable-availability)는 아닙니다.
+- 다운스트림 프로젝트의 경로입니다. CI/CD 변수는 [지원](../variables/where_variables_can_be_used.md#gitlab-ciyml-file)되지만 [작업 전용 변수](../variables/predefined_variables.md#variable-availability)는 아닙니다.
 
 **`trigger:project`의 예**:
 
@@ -6277,18 +6311,12 @@ trigger_job:
 - 기본적으로 나중 스테이지의 작업은 트리거 작업이 완료될 때까지 시작되지 않습니다.
 - 다운스트림 파이프라인의 [차단 수동 작업](../jobs/job_control.md#types-of-manual-jobs)은 트리거 작업이 성공 또는 실패로 표시되기 전에 실행되어야 합니다.
 - `strategy:depend`을(를) 사용할 때(더 이상 권장하지 않으며, 대신 `strategy:mirror`을(를) 사용하세요):
-  - 트리거 작업은 다운스트림 파이프라인 상태가 수동 작업으로 인해 **수동 실행 대기 중**({{< icon name="status_manual" >}})인 경우 **실행 중**({{< icon name="status_running" >}})을 표시합니다.
+  - 수동 작업으로 인해 다운스트림 파이프라인 상태가 **수동 실행 대기 중**({{< icon name="status_manual" >}})이면 트리거 작업은 **실행 중**({{< icon name="status_running" >}})을 표시합니다.
   - 다운스트림 파이프라인에 실패한 작업이 있지만 작업이 [`allow_failure: true`](#allow_failure)를 사용하면 다운스트림 파이프라인이 성공한 것으로 간주되고 트리거 작업은 **성공**을 표시합니다.
 
 ---
 
 #### `trigger:forward` {#triggerforward}
-
-{{< history >}}
-
-- GitLab 15.1에서 [일반적으로 사용 가능](https://gitlab.com/gitlab-org/gitlab/-/issues/355572)합니다. [기능 플래그 `ci_trigger_forward_variables`](https://gitlab.com/gitlab-org/gitlab/-/issues/355572)가 제거되었습니다.
-
-{{< /history >}}
 
 `trigger:forward`을 사용하여 다운스트림 파이프라인으로 전달할 항목을 지정합니다. [상위-하위 파이프라인](../pipelines/downstream_pipelines.md#parent-child-pipelines) 및 [다중 프로젝트 파이프라인](../pipelines/downstream_pipelines.md#multi-project-pipelines) 모두로 전달할 항목을 제어할 수 있습니다.
 
@@ -6296,8 +6324,8 @@ trigger_job:
 
 **Supported values**:
 
-- `yaml_variables`: `true`(기본값) 또는 `false`. `true`일 때 트리거 작업에 정의된 변수가 다운스트림 파이프라인으로 전달됩니다.
-- `pipeline_variables`: `true` 또는 `false`(기본값). `true`일 때 [파이프라인 변수](../variables/_index.md#cicd-variable-precedence)가 다운스트림 파이프라인으로 전달됩니다.
+- `yaml_variables`: `true`(기본값) 또는 `false`. `true`일 때 트리거 작업에 정의된 변수가 다운스트림 파이프라인으로 전달됩니다. 여기에는 작업이 상속하는 [기본 변수](#default-variables)와 트리거 작업의 `variables` 블록에 직접 정의된 변수가 포함됩니다.
+- `pipeline_variables`: `true` 또는 `false`(기본값). `true`일 때 [파이프라인 변수](../variables/_index.md#use-pipeline-variables)가 다운스트림 파이프라인으로 전달됩니다. 여기에는 수동 파이프라인 실행, 예약된 파이프라인, `needs`에 나열된 작업의 dotenv 변수가 포함됩니다.
 
 **`trigger:forward`의 예**:
 
@@ -6354,6 +6382,7 @@ child3:
 **Additional details**:
 
 - `trigger:forward`로 다운스트림 파이프라인으로 전달된 CI/CD 변수는 [파이프라인 변수](../variables/_index.md#cicd-variable-precedence)이며 높은 우선순위를 가집니다. 동일한 이름의 변수가 다운스트림 파이프라인에 정의되어 있으면 해당 변수는 일반적으로 전달된 변수에 의해 덮어씌워집니다.
+- `forward:yaml_variables`은 [`trigger:include`](#triggerinclude) 경로의 CI/CD 변수에도 영향을 미칩니다. 자세한 내용은 [`trigger:include` 경로가 비어 있거나 예상치 못한 값이 있음](../pipelines/downstream_pipelines_troubleshooting.md#variable-in-a-triggerinclude-path-is-empty-or-has-an-unexpected-value)을 참조하세요.
 
 ---
 
@@ -6504,7 +6533,7 @@ deploy_production:
 **Additional details**:
 
 - 타이머는 이전 작업이 완료될 때가 아니라 작업의 스테이지가 시작될 때 시작됩니다.
-- 지연된 작업을 수동으로 즉시 시작하려면 파이프라인 보기에서 **Play**({{< icon name="play" >}})을 선택합니다.
+- 지연된 작업을 즉시 수동으로 시작하려면 파이프라인 보기에서 **Play**({{< icon name="play" >}})를 선택하세요.
 - 최소 지연 기간은 1초이고 최대 지연은 1주일입니다.
 - `start_in`은 [`when`](#when)이 `delayed`로 설정되어 있을 때만 작동합니다. `when`에 다른 값을 사용하면 구성이 유효하지 않습니다. 작업이 `rules`을(를) 사용하면 `start_in` 및 `when`을(를) `rules`에 정의해야 하며 작업 수준에서는 안 됩니다. 그렇지 않으면 유효성 검사 오류가 발생합니다: `config key may not be used with 'rules': start_in`.
 - `start_in`은 `workflow:rules`에서 지원되지 않지만 구문 위반을 발생하지 않습니다.
@@ -6659,12 +6688,6 @@ variables:
 
 #### `variables:options` {#variablesoptions}
 
-{{< history >}}
-
-- [GitLab 15.7에서 도입됨](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/105502)
-
-{{< /history >}}
-
 `variables:options`을 사용하여 [파이프라인을 수동으로 실행할 때 UI에서 선택 가능한](../pipelines/_index.md#configure-a-list-of-selectable-prefilled-variable-values) 값의 배열을 정의합니다.
 
 `variables: value`과 함께 사용해야 하며 `value`에 정의된 문자열:
@@ -6696,15 +6719,6 @@ variables:
 ---
 
 ### `variables:expand` {#variablesexpand}
-
-{{< history >}}
-
-- GitLab 15.6에서 `ci_raw_variables_in_yaml_config`라는 [플래그](../../administration/feature_flags/_index.md)와 함께 [도입](https://gitlab.com/gitlab-org/gitlab/-/issues/353991)되었습니다. 기본적으로 비활성화되어 있습니다.
-- GitLab 15.6에서 [GitLab.com에서 활성화](https://gitlab.com/gitlab-org/gitlab/-/issues/375034)되었습니다.
-- GitLab 15.7에서 [GitLab Self-Managed에서 활성화](https://gitlab.com/gitlab-org/gitlab/-/issues/375034)되었습니다.
-- GitLab 15.8에서 [일반적으로 사용 가능](https://gitlab.com/gitlab-org/gitlab/-/issues/375034)합니다. 기능 플래그 `ci_raw_variables_in_yaml_config`이 제거되었습니다.
-
-{{< /history >}}
 
 `expand` 키워드를 사용하여 변수를 확장 가능하거나 확장 불가능하도록 구성합니다.
 

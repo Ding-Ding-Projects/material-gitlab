@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Upload do
+RSpec.describe Upload, feature_category: :geo_replication do
   describe 'associations' do
     it { is_expected.to belong_to(:model) }
   end
@@ -17,13 +17,13 @@ RSpec.describe Upload do
   describe 'callbacks' do
     context 'for a file above the checksum threshold' do
       it 'schedules checksum calculation' do
-        stub_const('UploadChecksumWorker', spy)
+        stub_const('UploadChecksumWorker', class_spy(UploadChecksumWorker))
 
         upload = described_class.create!(
           path: __FILE__,
           size: described_class::CHECKSUM_THRESHOLD + 1.kilobyte,
           model: create(:user),
-          uploader: double('ExampleUploader'),
+          uploader: AvatarUploader.name,
           store: ObjectStorage::Store::LOCAL
         )
 
@@ -38,7 +38,7 @@ RSpec.describe Upload do
           path: __FILE__,
           size: described_class::CHECKSUM_THRESHOLD,
           model: create(:user),
-          uploader: double('ExampleUploader'),
+          uploader: AvatarUploader.name,
           store: ObjectStorage::Store::LOCAL
         )
 
@@ -165,7 +165,7 @@ RSpec.describe Upload do
     end
 
     it "delegates to the uploader's absolute_path method" do
-      uploader = spy('FakeUploader')
+      uploader = class_spy(FileUploader)
       upload = described_class.new(path: 'secret/file.jpg', store: ObjectStorage::Store::LOCAL)
       expect(upload).to receive(:uploader_class).and_return(uploader)
 
@@ -177,7 +177,7 @@ RSpec.describe Upload do
 
   describe '#relative_path' do
     it "delegates to the uploader's relative_path method" do
-      uploader = spy('FakeUploader')
+      uploader = class_spy(FileUploader)
       upload = described_class.new(path: '/tmp/secret/file.jpg', store: ObjectStorage::Store::LOCAL)
       expect(upload).to receive(:uploader_class).and_return(uploader)
 
@@ -316,7 +316,7 @@ RSpec.describe Upload do
         it 'increments a metric counter to signal a problem' do
           upload = create(:upload, :issuable_upload)
 
-          counter = double(:counter)
+          counter = instance_double(Prometheus::Client::Counter)
           expect(counter).to receive(:increment)
           expect(Gitlab::Metrics).to receive(:counter).with(:upload_file_does_not_exist_total, 'The number of times an upload record could not find its file').and_return(counter)
 
@@ -394,9 +394,5 @@ RSpec.describe Upload do
 
       upload
     end
-  end
-
-  it_behaves_like 'it has loose foreign keys' do
-    let(:factory_name) { :upload }
   end
 end

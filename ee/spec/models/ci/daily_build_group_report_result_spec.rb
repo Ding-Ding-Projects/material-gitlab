@@ -7,16 +7,13 @@ RSpec.describe Ci::DailyBuildGroupReportResult do
   let_it_be_with_reload(:group) { create(:group, projects: [project]) }
 
   let(:recent_build_group_report_result) { create(:ci_daily_build_group_report_result, project: project) }
-  let(:old_build_group_report_result) do
-    create(:ci_daily_build_group_report_result, date: 1.week.ago, project: project)
-  end
 
   describe 'scopes' do
     describe '.latest' do
-      subject { described_class.latest }
+      subject(:latest) { described_class.latest }
 
       it 'returns the most recent records by date and projects' do
-        expect(subject).to contain_exactly(recent_build_group_report_result)
+        expect(latest).to contain_exactly(recent_build_group_report_result)
       end
     end
 
@@ -61,7 +58,7 @@ RSpec.describe Ci::DailyBuildGroupReportResult do
         end
 
         it 'executes only 1 SQL query' do
-          query_count = ActiveRecord::QueryRecorder.new { subject }.count
+          query_count = ActiveRecord::QueryRecorder.new { summary }.count
 
           expect(query_count).to eq(1)
         end
@@ -69,11 +66,11 @@ RSpec.describe Ci::DailyBuildGroupReportResult do
 
       context 'when project does not have coverage' do
         it 'returns an empty hash' do
-          expect(subject).to eq({})
+          expect(summary).to eq({})
         end
 
         it 'executes only 1 SQL query' do
-          query_count = ActiveRecord::QueryRecorder.new { subject }.count
+          query_count = ActiveRecord::QueryRecorder.new { summary }.count
 
           expect(query_count).to eq(1)
         end

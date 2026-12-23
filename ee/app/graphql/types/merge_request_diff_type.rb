@@ -7,6 +7,8 @@ module Types
 
     authorize :read_merge_request
 
+    authorize_granular_token parent_authorizes: :read_merge_request
+
     field :created_at, Types::TimeType,
       null: false,
       description: 'Timestamp of when the diff was created.'

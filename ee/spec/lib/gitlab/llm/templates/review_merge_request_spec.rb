@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Llm::Templates::ReviewMergeRequest, feature_category: :duo_code_review do
+RSpec.describe Gitlab::Llm::Templates::ReviewMergeRequest, feature_category: :dap_code_review do
   let(:diffs_and_paths) do
     {
       'UPDATED.md' => <<~RAWDIFF

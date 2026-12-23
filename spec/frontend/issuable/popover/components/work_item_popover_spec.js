@@ -2,8 +2,7 @@ import { GlIcon, GlPopover, GlSkeletonLoader, GlAvatarsInline } from '@gitlab/ui
 import { shallowMount } from '@vue/test-utils';
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
-import issueQueryResponse from 'test_fixtures/graphql/issuable/popover/queries/issue.query.graphql.json';
-import issueQueryWithFeaturesResponse from 'test_fixtures/graphql/issuable/popover/queries/issue.query.graphql_with_features.json';
+import issueQueryResponse from 'test_fixtures/graphql/issuable/popover/queries/issue.query.graphql_with_features.json';
 import issueQuery from 'ee_else_ce/issuable/popover/queries/issue.query.graphql';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
@@ -28,7 +27,7 @@ describe('IssuePopover component', () => {
   const findAvatarsInline = () => wrapper.findComponent(GlAvatarsInline);
   const findWorkItemIcon = () => wrapper.findComponent(WorkItemTypeIcon);
 
-  const mountComponent = ({ queryResponse = queryResponseHandler, provide = {} } = {}) => {
+  const mountComponent = ({ queryResponse = queryResponseHandler } = {}) => {
     wrapper = shallowMount(WorkItemPopover, {
       apolloProvider: createMockApollo([[issueQuery, queryResponse]]),
       propsData: {
@@ -36,10 +35,6 @@ describe('IssuePopover component', () => {
         namespacePath: 'foo/bar',
         iid: '1',
         cachedTitle,
-      },
-      provide: {
-        glFeatures: {},
-        ...provide,
       },
     });
   };
@@ -98,6 +93,30 @@ describe('IssuePopover component', () => {
       expect(wrapper.text()).toContain(workItem.fullReference);
     });
 
+    describe('when the work item is an epic', () => {
+      beforeEach(async () => {
+        mountComponent({
+          queryResponse: jest.fn().mockResolvedValue({
+            data: {
+              namespace: {
+                ...issueQueryResponse.data.namespace,
+                workItem: {
+                  ...workItem,
+                  workItemType: { ...workItem.workItemType, name: 'Epic' },
+                },
+              },
+            },
+          }),
+        });
+        findGlPopover().vm.$emit('show');
+        await waitForPromises();
+      });
+
+      it('shows the reference with an ampersand', () => {
+        expect(wrapper.text()).toContain(workItem.fullReference.replaceAll('#', '&'));
+      });
+    });
+
     it('shows confidential icon', () => {
       expect(wrapper.findComponent(GlIcon).props('name')).toBe('eye-slash');
     });
@@ -119,8 +138,7 @@ describe('IssuePopover component', () => {
     });
 
     it('shows assignees', () => {
-      const workItemAssignees = workItem.widgets.find((w) => w.type === 'ASSIGNEES').assignees
-        .nodes;
+      const workItemAssignees = workItem.features.assignees.assignees.nodes;
       const assignees = findAvatarsInline();
       expect(assignees.exists()).toBe(true);
       expect(assignees.props()).toEqual(
@@ -138,77 +156,6 @@ describe('IssuePopover component', () => {
     });
   });
 
-  describe('when workItemFeaturesField feature flag is enabled', () => {
-    const featuresQueryHandler = jest.fn().mockResolvedValue(issueQueryWithFeaturesResponse);
-
-    beforeEach(async () => {
-      mountComponent({
-        queryResponse: featuresQueryHandler,
-        provide: { glFeatures: { workItemFeaturesField: true } },
-      });
-      findGlPopover().vm.$emit('show');
-      await waitForPromises();
-    });
-
-    it('passes useWorkItemFeatures variable to query', () => {
-      expect(featuresQueryHandler).toHaveBeenCalledWith(
-        expect.objectContaining({ useWorkItemFeatures: true }),
-      );
-    });
-
-    it('uses features.milestone over widgets milestone', () => {
-      const featuresMilestone =
-        issueQueryWithFeaturesResponse.data.namespace.workItem.features.milestone.milestone;
-
-      expect(wrapper.findComponent(IssueMilestone).props('milestone')).toMatchObject({
-        title: featuresMilestone.title,
-        startDate: featuresMilestone.startDate,
-        dueDate: featuresMilestone.dueDate,
-      });
-    });
-
-    it('uses features.assignees over widgets assignees', () => {
-      const featuresAssignees =
-        issueQueryWithFeaturesResponse.data.namespace.workItem.features.assignees.assignees.nodes;
-
-      const assignees = findAvatarsInline();
-      expect(assignees.props('avatars')).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            src: featuresAssignees[0].avatarUrl,
-            alt: featuresAssignees[0].name,
-          }),
-        ]),
-      );
-    });
-  });
-
-  describe('when the flag is only available via gon.features (standalone mount)', () => {
-    const featuresQueryHandler = jest.fn().mockResolvedValue(issueQueryWithFeaturesResponse);
-    let originalGonFeatures;
-
-    beforeEach(async () => {
-      // Simulates the real root-mount, where `glFeatures` cannot be injected and
-      // the flag must be read from `gon.features` instead.
-      originalGonFeatures = window.gon.features;
-      window.gon.features = { ...window.gon.features, workItemFeaturesField: true };
-      mountComponent({ queryResponse: featuresQueryHandler });
-      findGlPopover().vm.$emit('show');
-      await waitForPromises();
-    });
-
-    afterEach(() => {
-      // `window` is shared across tests, so restore to avoid leaking the flag.
-      window.gon.features = originalGonFeatures;
-    });
-
-    it('passes useWorkItemFeatures: true using the gon fallback', () => {
-      expect(featuresQueryHandler).toHaveBeenCalledWith(
-        expect.objectContaining({ useWorkItemFeatures: true }),
-      );
-    });
-  });
-
   describe('when request returns null', () => {
     const emptyResponseHandler = jest.fn().mockResolvedValue({ data: { namespace: null } });
 
@@ -218,12 +165,8 @@ describe('IssuePopover component', () => {
       await waitForPromises();
     });
 
-    it('shows cached title', () => {
-      expect(wrapper.find('[data-testid="popover-title"]').text()).toBe(cachedTitle);
-    });
-
-    it('does not show status badge', () => {
-      expect(wrapper.findComponent(StatusBadge).exists()).toBe(false);
+    it('removes the popover so nothing shows for the reference', () => {
+      expect(findGlPopover().exists()).toBe(false);
     });
   });
 });

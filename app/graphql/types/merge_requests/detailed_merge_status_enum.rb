@@ -48,6 +48,10 @@ module Types
       value 'JIRA_ASSOCIATION',
         value: :jira_association_missing,
         description: 'Either the title or description must reference a Jira issue.'
+      value 'MISSING_LINKED_WORK_ITEM',
+        value: :missing_linked_work_item,
+        description: 'Merge request must have a Closes or Related link to a work item.',
+        experiment: { milestone: '19.8' }
       value 'CONFLICT',
         value: :conflict,
         description: 'There are conflicts between the source and target branches.'
@@ -65,7 +69,7 @@ module Types
         description: 'Merge request includes locked LFS files.'
       value 'MERGE_TIME',
         value: :merge_time,
-        description: 'Merge request may not be merged until after the specified time.'
+        description: 'Merge request may not be merged outside the specified time frame.'
       value 'SECURITY_POLICIES_VIOLATIONS',
         value: :security_policy_violations,
         description: 'All policy rules must be satisfied.'

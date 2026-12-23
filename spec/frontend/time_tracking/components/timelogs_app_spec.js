@@ -10,6 +10,7 @@ import { createAlert } from '~/alert';
 import { mountExtended, extendedWrapper } from 'helpers/vue_test_utils_helper';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
+import { setLanguage } from 'helpers/locale_helper';
 import * as urlUtility from '~/lib/utils/url_utility';
 import getTimelogsQuery from '~/time_tracking/components/queries/get_timelogs.query.graphql';
 import TimelogsApp from '~/time_tracking/components/timelogs_app.vue';
@@ -102,7 +103,7 @@ describe('Timelogs app', () => {
   });
 
   describe('the content', () => {
-    it('shows the form and the loading icon when loading', () => {
+    it('shows the form and the loading icon while loading', () => {
       mountComponent();
 
       expect(findForm().exists()).toBe(true);
@@ -110,22 +111,28 @@ describe('Timelogs app', () => {
       expect(findTableContainer().exists()).toBe(false);
     });
 
-    it('shows the form and the table container when finished loading', async () => {
-      mountComponent();
+    describe('when finished loading', () => {
+      beforeEach(async () => {
+        mountComponent();
+        await waitForPromises();
+      });
 
-      await waitForPromises();
-
-      expect(findForm().exists()).toBe(true);
-      expect(findLoadingIcon().exists()).toBe(false);
-      expect(findTableContainer().exists()).toBe(true);
+      it('shows the form and the table container', () => {
+        expect(findForm().exists()).toBe(true);
+        expect(findLoadingIcon().exists()).toBe(false);
+        expect(findTableContainer().exists()).toBe(true);
+      });
     });
 
-    it('does not show the filter prompt when the user can read all resources', async () => {
-      mountComponent();
+    describe('when the user can read all resources', () => {
+      beforeEach(async () => {
+        mountComponent();
+        await waitForPromises();
+      });
 
-      await waitForPromises();
-
-      expect(findEmptyState().exists()).toBe(false);
+      it('does not show the filter prompt', () => {
+        expect(findEmptyState().exists()).toBe(false);
+      });
     });
   });
 
@@ -156,16 +163,19 @@ describe('Timelogs app', () => {
       expect(findTableContainer().exists()).toBe(true);
     });
 
-    it('keeps the prompt and skips the query when only dates are submitted', async () => {
-      mountComponent({ props: { canReadAllResources: false } });
+    describe('when only dates are submitted', () => {
+      beforeEach(async () => {
+        mountComponent({ props: { canReadAllResources: false } });
+        findFromDatepicker().vm.$emit('input', new Date('2023-02-28'));
+        submitForm();
+        await waitForPromises();
+      });
 
-      findFromDatepicker().vm.$emit('input', new Date('2023-02-28'));
-      submitForm();
-      await waitForPromises();
-
-      expect(resolvedEmptyListMock).not.toHaveBeenCalled();
-      expect(findEmptyState().exists()).toBe(true);
-      expect(createAlert).not.toHaveBeenCalled();
+      it('keeps the prompt and skips the query', () => {
+        expect(resolvedEmptyListMock).not.toHaveBeenCalled();
+        expect(findEmptyState().exists()).toBe(true);
+        expect(createAlert).not.toHaveBeenCalled();
+      });
     });
   });
 
@@ -235,38 +245,43 @@ describe('Timelogs app', () => {
           expect(findToDatepicker().props('value')).toEqual(new Date('2023-02-28'));
         });
 
-        it('auto-runs the report when URL parameters are present', async () => {
-          const urlParams = {
-            username: 'testuser',
-          };
-
-          urlUtility.queryToObject.mockReturnValue(urlParams);
-
-          mountComponent();
-          await nextTick();
-
-          expect(resolvedEmptyListMock).toHaveBeenCalledWith(
-            expect.objectContaining({
+        describe('when URL parameters are present', () => {
+          beforeEach(async () => {
+            const urlParams = {
               username: 'testuser',
-            }),
-          );
+            };
+            urlUtility.queryToObject.mockReturnValue(urlParams);
+            mountComponent();
+            await nextTick();
+          });
+
+          it('auto-runs the report', () => {
+            expect(resolvedEmptyListMock).toHaveBeenCalledWith(
+              expect.objectContaining({
+                username: 'testuser',
+              }),
+            );
+          });
         });
 
-        it('does not auto-run the report when no URL parameters are present', async () => {
-          urlUtility.queryToObject.mockReturnValue({});
+        describe('when no URL parameters are present', () => {
+          beforeEach(async () => {
+            urlUtility.queryToObject.mockReturnValue({});
+            mountComponent();
+            await nextTick();
+          });
 
-          mountComponent();
-          await nextTick();
-
-          // The query is called once for initial load, but not with any filters
-          expect(resolvedEmptyListMock).toHaveBeenCalledTimes(1);
-          expect(resolvedEmptyListMock).toHaveBeenCalledWith(
-            expect.objectContaining({
-              username: null,
-              groupId: null,
-              projectId: null,
-            }),
-          );
+          it('does not auto-run the report', () => {
+            // The query is called once for initial load, but not with any filters
+            expect(resolvedEmptyListMock).toHaveBeenCalledTimes(1);
+            expect(resolvedEmptyListMock).toHaveBeenCalledWith(
+              expect.objectContaining({
+                username: null,
+                groupId: null,
+                projectId: null,
+              }),
+            );
+          });
         });
 
         it('handles partial URL parameters correctly', async () => {
@@ -287,35 +302,37 @@ describe('Timelogs app', () => {
       });
 
       describe('when running reports', () => {
-        it('updates URL parameters when the form is submitted', async () => {
-          mountComponent();
+        describe('when the form is submitted', () => {
+          let username;
 
-          const username = 'johnsmith';
-          const fromDateTime = new Date('2023-02-28');
-          const toDateTime = new Date('2023-03-28');
-
-          await findUsernameInput().setValue(username);
-          findFromDatepicker().vm.$emit('input', fromDateTime);
-          findToDatepicker().vm.$emit('input', toDateTime);
-          findGroupSelect().vm.$emit('input', { id: 123 });
-
-          urlUtility.objectToQuery.mockReturnValue(
-            'username=johnsmith&group_id=123&from_date=2023-02-28&to_date=2023-03-28',
-          );
-
-          submitForm();
-          await waitForPromises();
-
-          expect(urlUtility.objectToQuery).toHaveBeenCalledWith({
-            username: 'johnsmith',
-            group_id: '123',
-            from_date: '2023-02-28',
-            to_date: '2023-03-28',
+          beforeEach(async () => {
+            mountComponent();
+            username = 'johnsmith';
+            const fromDateTime = new Date('2023-02-28');
+            const toDateTime = new Date('2023-03-28');
+            await findUsernameInput().setValue(username);
+            findFromDatepicker().vm.$emit('input', fromDateTime);
+            findToDatepicker().vm.$emit('input', toDateTime);
+            findGroupSelect().vm.$emit('input', { id: 123 });
+            urlUtility.objectToQuery.mockReturnValue(
+              'username=johnsmith&group_id=123&from_date=2023-02-28&to_date=2023-03-28',
+            );
+            submitForm();
+            await waitForPromises();
           });
 
-          expect(urlUtility.updateHistory).toHaveBeenCalledWith({
-            url: '/-/timelogs?username=johnsmith&group_id=123&from_date=2023-02-28&to_date=2023-03-28',
-            replace: true,
+          it('updates URL parameters', () => {
+            expect(urlUtility.objectToQuery).toHaveBeenCalledWith({
+              username: 'johnsmith',
+              group_id: '123',
+              from_date: '2023-02-28',
+              to_date: '2023-03-28',
+            });
+
+            expect(urlUtility.updateHistory).toHaveBeenCalledWith({
+              url: '/-/timelogs?username=johnsmith&group_id=123&from_date=2023-02-28&to_date=2023-03-28',
+              replace: true,
+            });
           });
         });
 
@@ -339,22 +356,23 @@ describe('Timelogs app', () => {
           );
         });
 
-        it('removes URL parameters when filters are cleared', async () => {
-          mountComponent();
+        describe('when filters are cleared', () => {
+          beforeEach(async () => {
+            mountComponent();
+            await findUsernameInput().setValue('testuser');
+            submitForm();
+            await waitForPromises();
+            await findUsernameInput().setValue('');
+            urlUtility.objectToQuery.mockReturnValue('');
+            submitForm();
+            await waitForPromises();
+          });
 
-          await findUsernameInput().setValue('testuser');
-          submitForm();
-          await waitForPromises();
-
-          await findUsernameInput().setValue('');
-          urlUtility.objectToQuery.mockReturnValue('');
-
-          submitForm();
-          await waitForPromises();
-
-          expect(urlUtility.updateHistory).toHaveBeenLastCalledWith({
-            url: '/-/timelogs',
-            replace: false,
+          it('removes URL parameters', () => {
+            expect(urlUtility.updateHistory).toHaveBeenLastCalledWith({
+              url: '/-/timelogs',
+              replace: false,
+            });
           });
         });
 
@@ -415,66 +433,106 @@ describe('Timelogs app', () => {
       expect(Sentry.captureException).not.toHaveBeenCalled();
     });
 
-    it('shows an alert an logs to sentry when the mutation is rejected', async () => {
-      mountComponent({}, rejectedMock);
-
-      await waitForPromises();
-
-      expect(createAlert).toHaveBeenCalledWith({
-        message: 'Something went wrong. Please try again.',
+    describe('when the mutation is rejected', () => {
+      beforeEach(async () => {
+        mountComponent({}, rejectedMock);
+        await waitForPromises();
       });
-      expect(Sentry.captureException).toHaveBeenCalled();
+
+      it('shows an alert an logs to sentry', () => {
+        expect(createAlert).toHaveBeenCalledWith({
+          message: 'Something went wrong. Please try again.',
+        });
+        expect(Sentry.captureException).toHaveBeenCalled();
+      });
     });
   });
 
   describe('the total time spent container', () => {
-    it('is not visible when there are no timelogs', async () => {
-      mountComponent();
+    describe('when there are no timelogs', () => {
+      beforeEach(async () => {
+        mountComponent();
+        await waitForPromises();
+      });
 
-      await waitForPromises();
-
-      expect(findTotalTimeSpentContainer().exists()).toBe(false);
+      it('is not visible', () => {
+        expect(findTotalTimeSpentContainer().exists()).toBe(false);
+      });
     });
 
-    it('shows the correct value when `limitToHours` is false', async () => {
-      mountComponent({}, resolvedNonPaginatedListMock);
+    describe('when `limitToHours` is false', () => {
+      beforeEach(async () => {
+        mountComponent({}, resolvedNonPaginatedListMock);
+        await waitForPromises();
+      });
 
-      await waitForPromises();
-
-      expect(findTotalTimeSpentContainer().exists()).toBe(true);
-      expect(findTotalTimeSpentContainer().text()).toBe('3d');
+      it('shows the correct value', () => {
+        expect(findTotalTimeSpentContainer().exists()).toBe(true);
+        expect(findTotalTimeSpentContainer().text()).toBe('3d');
+      });
     });
 
-    it('shows the correct value when `limitToHours` is true', async () => {
-      mountComponent({ props: { limitToHours: true } }, resolvedNonPaginatedListMock);
+    describe('when `limitToHours` is true', () => {
+      beforeEach(async () => {
+        mountComponent({ props: { limitToHours: true } }, resolvedNonPaginatedListMock);
+        await waitForPromises();
+      });
 
-      await waitForPromises();
+      it('shows the correct value', () => {
+        expect(findTotalTimeSpentContainer().exists()).toBe(true);
+        expect(findTotalTimeSpentContainer().text()).toBe('24h');
+      });
+    });
 
-      expect(findTotalTimeSpentContainer().exists()).toBe(true);
-      expect(findTotalTimeSpentContainer().text()).toBe('24h');
+    describe('when the language is not English', () => {
+      beforeEach(() => {
+        setLanguage('de');
+      });
+
+      afterEach(() => {
+        setLanguage(null);
+      });
+
+      it('shows the value with localized units', async () => {
+        mountComponent({}, resolvedNonPaginatedListMock);
+
+        await waitForPromises();
+
+        expect(findTotalTimeSpentContainer().text()).toBe(
+          new Intl.NumberFormat('de', { style: 'unit', unit: 'day', unitDisplay: 'short' }).format(
+            3,
+          ),
+        );
+      });
     });
   });
 
   describe('the table', () => {
-    it('gets created with the right props when `limitToHours` is false', async () => {
-      mountComponent({}, resolvedNonPaginatedListMock);
+    describe('when `limitToHours` is false', () => {
+      beforeEach(async () => {
+        mountComponent({}, resolvedNonPaginatedListMock);
+        await waitForPromises();
+      });
 
-      await waitForPromises();
-
-      expect(findTable().props()).toMatchObject({
-        limitToHours: false,
-        entries: getNonPaginatedTimelogsResponse.data.timelogs.nodes,
+      it('gets created with the right props', () => {
+        expect(findTable().props()).toMatchObject({
+          limitToHours: false,
+          entries: getNonPaginatedTimelogsResponse.data.timelogs.nodes,
+        });
       });
     });
 
-    it('gets created with the right props when `limitToHours` is true', async () => {
-      mountComponent({ props: { limitToHours: true } }, resolvedNonPaginatedListMock);
+    describe('when `limitToHours` is true', () => {
+      beforeEach(async () => {
+        mountComponent({ props: { limitToHours: true } }, resolvedNonPaginatedListMock);
+        await waitForPromises();
+      });
 
-      await waitForPromises();
-
-      expect(findTable().props()).toMatchObject({
-        limitToHours: true,
-        entries: getNonPaginatedTimelogsResponse.data.timelogs.nodes,
+      it('gets created with the right props', () => {
+        expect(findTable().props()).toMatchObject({
+          limitToHours: true,
+          entries: getNonPaginatedTimelogsResponse.data.timelogs.nodes,
+        });
       });
     });
   });

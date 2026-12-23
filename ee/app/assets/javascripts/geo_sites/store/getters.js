@@ -1,17 +1,104 @@
 import { convertToCamelCase } from '~/lib/utils/text_utility';
+import { REPLICABLE_GROUP_TITLES } from '../constants';
+
+const compareReplicableTypes = (a, b) => {
+  if (a.dataTypeSortOrder === b.dataTypeSortOrder) {
+    return a.name.localeCompare(b.name);
+  }
+
+  return a.dataTypeSortOrder - b.dataTypeSortOrder;
+};
 
 export const sortedReplicableTypes = (state) => {
-  const replicableTypes = [...state.replicableTypes];
+  return [...state.replicableTypes].sort(compareReplicableTypes);
+};
 
-  replicableTypes.sort((a, b) => {
-    if (a.dataTypeSortOrder === b.dataTypeSortOrder) {
-      return a.name.localeCompare(b.name);
+const buildReplicableGroup = (replicableGroup, children) => {
+  const [{ dataType, dataTypeTitle, dataTypeSortOrder }] = children;
+
+  return {
+    dataType,
+    dataTypeTitle,
+    dataTypeSortOrder,
+    name: replicableGroup,
+    namePlural: replicableGroup,
+    titlePlural: REPLICABLE_GROUP_TITLES[replicableGroup],
+    replicationEnabled: children.some((child) => child.replicationEnabled),
+    verificationEnabled: children.some((child) => child.verificationEnabled),
+    replicableGroup: null,
+    children,
+  };
+};
+
+export const groupedReplicableTypes = (_, getters) => {
+  const replicableTypes = getters.sortedReplicableTypes;
+
+  // While the legacy replicable sharing the group's key is still enabled (dual-run),
+  // it already covers the group's data, so its partitions are hidden instead of grouped.
+  const isSuppressed = (replicableGroup) =>
+    replicableTypes.some((replicable) => replicable.namePlural === replicableGroup);
+
+  return replicableTypes
+    .reduce((acc, replicable) => {
+      const { replicableGroup } = replicable;
+
+      if (!replicableGroup) {
+        return [...acc, replicable];
+      }
+
+      if (isSuppressed(replicableGroup)) {
+        return acc;
+      }
+
+      if (acc.some((entry) => entry.children && entry.namePlural === replicableGroup)) {
+        return acc;
+      }
+
+      const children = replicableTypes.filter((r) => r.replicableGroup === replicableGroup);
+
+      return [...acc, buildReplicableGroup(replicableGroup, children)];
+    }, [])
+    .sort(compareReplicableTypes);
+};
+
+const aggregateValues = (valuesList) => {
+  const enabledValues = valuesList.filter(Boolean);
+
+  if (!enabledValues.length) {
+    return null;
+  }
+
+  return enabledValues.reduce(
+    (acc, values) => ({
+      total: acc.total + (Number(values.total) || 0),
+      success: acc.success + (Number(values.success) || 0),
+      failed: acc.failed + (Number(values.failed) || 0),
+    }),
+    { total: 0, success: 0, failed: 0 },
+  );
+};
+
+const groupInfo = (flatInfo, groupedTypes, enabledKey) => {
+  const infoFor = ({ namePlural }) => flatInfo.find((info) => info.namePlural === namePlural);
+
+  return groupedTypes.map((replicable) => {
+    if (!replicable.children) {
+      return infoFor(replicable);
     }
 
-    return a.dataTypeSortOrder - b.dataTypeSortOrder;
-  });
+    const children = replicable.children.map(infoFor);
+    const { dataType, dataTypeTitle, namePlural, titlePlural } = replicable;
 
-  return replicableTypes;
+    return {
+      dataType,
+      dataTypeTitle,
+      namePlural,
+      titlePlural,
+      [enabledKey]: replicable[enabledKey],
+      values: aggregateValues(children.map((child) => child.values)),
+      children,
+    };
+  });
 };
 
 export const verificationInfo = (state, getters) => (id) => {
@@ -84,6 +171,12 @@ export const syncInfo = (state, getters) => (id) => {
     },
   );
 };
+
+export const groupedVerificationInfo = (_, getters) => (id) =>
+  groupInfo(getters.verificationInfo(id), getters.groupedReplicableTypes, 'verificationEnabled');
+
+export const groupedSyncInfo = (_, getters) => (id) =>
+  groupInfo(getters.syncInfo(id), getters.groupedReplicableTypes, 'replicationEnabled');
 
 export const dataTypes = (_, getters) => {
   return getters.sortedReplicableTypes.reduce((acc, replicable) => {

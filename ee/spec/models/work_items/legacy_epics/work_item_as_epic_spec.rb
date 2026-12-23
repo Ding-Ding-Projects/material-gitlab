@@ -4,9 +4,42 @@ require 'spec_helper'
 
 RSpec.describe WorkItems::LegacyEpics::WorkItemAsEpic, feature_category: :portfolio_management do
   let_it_be(:group) { create(:group) }
-  let_it_be(:parent_epic) { create(:epic, group: group) }
-  let_it_be_with_reload(:epic) { create(:epic, group: group, parent: parent_epic) }
+  let_it_be(:author) { create(:user) }
+  let_it_be(:project) { create(:project, group: group, creator: author) }
+  let_it_be(:label1) { create(:group_label, group: group, title: 'Label 1') }
+  let_it_be(:label2) { create(:group_label, group: group, title: 'Label 2') }
+  let_it_be(:parent_epic) { create(:epic, group: group, author: author) }
+  let_it_be_with_reload(:epic) { create(:epic, group: group, parent: parent_epic, author: author) }
   let_it_be_with_reload(:work_item) { epic.work_item }
+  let_it_be(:epic_work_item) { parent_epic.work_item }
+
+  let_it_be(:epic_with_attributes) do
+    epic = create(:epic,
+      group: group,
+      title: 'Epic Title',
+      description: 'Epic Description',
+      state: :closed,
+      author: author,
+      confidential: true,
+      labels: [label1, label2],
+      created_at: Time.zone.parse('2022-01-01 10:00:00'),
+      updated_at: Time.zone.parse('2022-01-10 15:30:00'))
+
+    epic.work_item.update!(
+      closed_at: Time.zone.parse('2022-01-15 12:00:00'),
+      imported_from: 'github',
+      start_date: Date.new(2022, 1, 1),
+      due_date: Date.new(2022, 12, 31)
+    )
+
+    epic
+  end
+
+  let_it_be(:work_item_with_attributes) { epic_with_attributes.work_item }
+  let_it_be(:child_issue_1) { create(:work_item, :issue, project: project) }
+  let_it_be(:child_issue_2) { create(:work_item, :issue, project: project) }
+  let_it_be(:child_issue_3) { create(:work_item, :issue, project: project) }
+  let_it_be(:extra_issue) { create(:work_item, :issue, project: project) }
 
   subject(:adapter) { described_class.new(work_item) }
 
@@ -17,28 +50,6 @@ RSpec.describe WorkItems::LegacyEpics::WorkItemAsEpic, feature_category: :portfo
   end
 
   describe 'core attributes' do
-    let_it_be(:author) { create(:user) }
-    let_it_be(:epic_with_attributes) do
-      epic = create(:epic,
-        group: group,
-        title: 'Epic Title',
-        description: 'Epic Description',
-        state: :closed,
-        author: author,
-        confidential: true,
-        created_at: Time.zone.parse('2022-01-01 10:00:00'),
-        updated_at: Time.zone.parse('2022-01-10 15:30:00'))
-
-      epic.work_item.update!(
-        closed_at: Time.zone.parse('2022-01-15 12:00:00'),
-        imported_from: 'github'
-      )
-
-      epic
-    end
-
-    let_it_be(:work_item_with_attributes) { epic_with_attributes.work_item }
-
     subject(:adapter) { described_class.new(work_item_with_attributes) }
 
     describe '#id' do
@@ -132,13 +143,6 @@ RSpec.describe WorkItems::LegacyEpics::WorkItemAsEpic, feature_category: :portfo
     end
 
     describe '#labels' do
-      let_it_be(:label1) { create(:group_label, group: group, title: 'Label 1') }
-      let_it_be(:label2) { create(:group_label, group: group, title: 'Label 2') }
-      let_it_be(:epic_with_labels) { create(:epic, group: group, labels: [label1, label2]) }
-      let_it_be(:work_item_with_labels) { epic_with_labels.work_item }
-
-      subject(:adapter) { described_class.new(work_item_with_labels) }
-
       it 'returns work item labels' do
         expect(adapter.labels).to match_array([label1, label2])
       end
@@ -192,18 +196,7 @@ RSpec.describe WorkItems::LegacyEpics::WorkItemAsEpic, feature_category: :portfo
   end
 
   describe 'date attributes' do
-    let_it_be(:epic_with_dates) do
-      epic = create(:epic, group: group)
-      epic.work_item.update!(
-        start_date: Date.new(2022, 1, 1),
-        due_date: Date.new(2022, 12, 31)
-      )
-      epic
-    end
-
-    let_it_be(:work_item_with_dates) { epic_with_dates.work_item }
-
-    subject(:adapter) { described_class.new(work_item_with_dates) }
+    subject(:adapter) { described_class.new(work_item_with_attributes) }
 
     describe '#start_date' do
       it 'returns start_date from widget' do
@@ -267,15 +260,14 @@ RSpec.describe WorkItems::LegacyEpics::WorkItemAsEpic, feature_category: :portfo
   end
 
   describe 'parent relationship attributes' do
+    let_it_be(:work_item_without_parent) { parent_epic.work_item }
+
     describe '#parent_id' do
       it 'returns parent epic id' do
         expect(adapter.parent_id).to eq(parent_epic.id)
       end
 
       context 'when epic has no parent' do
-        let_it_be(:epic_without_parent) { create(:epic, group: group) }
-        let_it_be(:work_item_without_parent) { epic_without_parent.work_item }
-
         subject(:adapter) { described_class.new(work_item_without_parent) }
 
         it 'returns nil' do
@@ -290,9 +282,6 @@ RSpec.describe WorkItems::LegacyEpics::WorkItemAsEpic, feature_category: :portfo
       end
 
       context 'when epic has no parent' do
-        let_it_be(:epic_without_parent) { create(:epic, group: group) }
-        let_it_be(:work_item_without_parent) { epic_without_parent.work_item }
-
         subject(:adapter) { described_class.new(work_item_without_parent) }
 
         it 'returns nil' do
@@ -307,9 +296,6 @@ RSpec.describe WorkItems::LegacyEpics::WorkItemAsEpic, feature_category: :portfo
       end
 
       context 'when epic has no parent' do
-        let_it_be(:epic_without_parent) { create(:epic, group: group) }
-        let_it_be(:work_item_without_parent) { epic_without_parent.work_item }
-
         subject(:adapter) { described_class.new(work_item_without_parent) }
 
         it 'returns nil' do
@@ -324,9 +310,6 @@ RSpec.describe WorkItems::LegacyEpics::WorkItemAsEpic, feature_category: :portfo
       end
 
       context 'when epic has no parent' do
-        let_it_be(:epic_without_parent) { create(:epic, group: group) }
-        let_it_be(:work_item_without_parent) { epic_without_parent.work_item }
-
         subject(:adapter) { described_class.new(work_item_without_parent) }
 
         it 'returns false' do
@@ -341,9 +324,6 @@ RSpec.describe WorkItems::LegacyEpics::WorkItemAsEpic, feature_category: :portfo
       end
 
       context 'when epic has no parent' do
-        let_it_be(:epic_without_parent) { create(:epic, group: group) }
-        let_it_be(:work_item_without_parent) { epic_without_parent.work_item }
-
         subject(:adapter) { described_class.new(work_item_without_parent) }
 
         it 'returns nil' do
@@ -359,9 +339,12 @@ RSpec.describe WorkItems::LegacyEpics::WorkItemAsEpic, feature_category: :portfo
 
       context 'when parent is in a different group' do
         let_it_be(:other_group) { create(:group) }
-        let_it_be(:parent_epic_other_group) { create(:epic, group: other_group) }
-        let_it_be(:epic_cross_group) { create(:epic, group: group, parent: parent_epic_other_group) }
-        let_it_be(:work_item_cross_group) { epic_cross_group.work_item }
+        let_it_be(:parent_work_item_other_group) { create(:work_item, :epic, namespace: other_group, author: author) }
+        let_it_be(:work_item_cross_group) { create(:work_item, :epic, namespace: group, author: author) }
+
+        let_it_be(:parent_link_cross_group) do
+          create(:parent_link, work_item_parent: parent_work_item_other_group, work_item: work_item_cross_group)
+        end
 
         subject(:adapter) { described_class.new(work_item_cross_group) }
 
@@ -372,9 +355,6 @@ RSpec.describe WorkItems::LegacyEpics::WorkItemAsEpic, feature_category: :portfo
       end
 
       context 'when epic has no parent' do
-        let_it_be(:epic_without_parent) { create(:epic, group: group) }
-        let_it_be(:work_item_without_parent) { epic_without_parent.work_item }
-
         subject(:adapter) { described_class.new(work_item_without_parent) }
 
         it 'returns nil' do
@@ -389,9 +369,6 @@ RSpec.describe WorkItems::LegacyEpics::WorkItemAsEpic, feature_category: :portfo
       end
 
       context 'when epic has no parent' do
-        let_it_be(:epic_without_parent) { create(:epic, group: group) }
-        let_it_be(:work_item_without_parent) { epic_without_parent.work_item }
-
         subject(:adapter) { described_class.new(work_item_without_parent) }
 
         it 'returns nil' do
@@ -402,6 +379,9 @@ RSpec.describe WorkItems::LegacyEpics::WorkItemAsEpic, feature_category: :portfo
   end
 
   describe 'epic-specific methods' do
+    let_it_be(:user1) { create(:user) }
+    let_it_be(:user2) { create(:user) }
+
     describe '#to_reference' do
       context 'with full: false' do
         it 'delegates to epic' do
@@ -422,9 +402,6 @@ RSpec.describe WorkItems::LegacyEpics::WorkItemAsEpic, feature_category: :portfo
       end
 
       context 'with award emoji on work item' do
-        let_it_be(:user1) { create(:user) }
-        let_it_be(:user2) { create(:user) }
-
         before do
           create(:award_emoji, name: 'thumbsup', awardable: work_item, user: user1)
           create(:award_emoji, name: 'thumbsup', awardable: work_item, user: user2)
@@ -436,9 +413,6 @@ RSpec.describe WorkItems::LegacyEpics::WorkItemAsEpic, feature_category: :portfo
       end
 
       context 'with award emoji on epic (legacy)' do
-        let_it_be(:user1) { create(:user) }
-        let_it_be(:user2) { create(:user) }
-
         before do
           create(:award_emoji, name: 'thumbsup', awardable: epic, user: user1)
           create(:award_emoji, name: 'thumbsup', awardable: epic, user: user2)
@@ -450,14 +424,10 @@ RSpec.describe WorkItems::LegacyEpics::WorkItemAsEpic, feature_category: :portfo
       end
 
       context 'with award emoji on both work item and epic' do
-        let_it_be(:user1) { create(:user) }
-        let_it_be(:user2) { create(:user) }
-        let_it_be(:user3) { create(:user) }
-
         before do
           create(:award_emoji, name: 'thumbsup', awardable: work_item, user: user1)
           create(:award_emoji, name: 'thumbsup', awardable: epic, user: user2)
-          create(:award_emoji, name: 'thumbsup', awardable: epic, user: user3)
+          create(:award_emoji, name: 'thumbsup', awardable: epic, user: author)
         end
 
         it 'returns combined count from both via unified association' do
@@ -472,9 +442,6 @@ RSpec.describe WorkItems::LegacyEpics::WorkItemAsEpic, feature_category: :portfo
       end
 
       context 'with award emoji on work item' do
-        let_it_be(:user1) { create(:user) }
-        let_it_be(:user2) { create(:user) }
-
         before do
           create(:award_emoji, name: 'thumbsdown', awardable: work_item, user: user1)
           create(:award_emoji, name: 'thumbsdown', awardable: work_item, user: user2)
@@ -486,9 +453,6 @@ RSpec.describe WorkItems::LegacyEpics::WorkItemAsEpic, feature_category: :portfo
       end
 
       context 'with award emoji on epic (legacy)' do
-        let_it_be(:user1) { create(:user) }
-        let_it_be(:user2) { create(:user) }
-
         before do
           create(:award_emoji, name: 'thumbsdown', awardable: epic, user: user1)
           create(:award_emoji, name: 'thumbsdown', awardable: epic, user: user2)
@@ -500,14 +464,10 @@ RSpec.describe WorkItems::LegacyEpics::WorkItemAsEpic, feature_category: :portfo
       end
 
       context 'with award emoji on both work item and epic' do
-        let_it_be(:user1) { create(:user) }
-        let_it_be(:user2) { create(:user) }
-        let_it_be(:user3) { create(:user) }
-
         before do
           create(:award_emoji, name: 'thumbsdown', awardable: work_item, user: user1)
           create(:award_emoji, name: 'thumbsdown', awardable: epic, user: user2)
-          create(:award_emoji, name: 'thumbsdown', awardable: epic, user: user3)
+          create(:award_emoji, name: 'thumbsdown', awardable: epic, user: author)
         end
 
         it 'returns combined count from both via unified association' do
@@ -517,7 +477,7 @@ RSpec.describe WorkItems::LegacyEpics::WorkItemAsEpic, feature_category: :portfo
     end
 
     describe '#subscribed?' do
-      let(:user) { create(:user) }
+      let(:user) { build_stubbed(:user) }
 
       it 'delegates to epic' do
         expect(adapter.subscribed?(user)).to be(false)
@@ -552,12 +512,7 @@ RSpec.describe WorkItems::LegacyEpics::WorkItemAsEpic, feature_category: :portfo
   end
 
   describe '#epic_issues' do
-    let_it_be(:project) { create(:project, group: group) }
-    let_it_be(:epic_work_item) { create(:work_item, :epic, namespace: group) }
-    let_it_be(:child_issue_1) { create(:work_item, :issue, project: project) }
-    let_it_be(:child_issue_2) { create(:work_item, :issue, project: project) }
-    let_it_be(:child_issue_3) { create(:work_item, :issue, project: project) }
-    let_it_be(:child_epic) { create(:work_item, :epic, namespace: group) }
+    let_it_be(:child_epic) { create(:work_item, :epic, namespace: group, author: author) }
 
     let_it_be(:parent_link_1) do
       create(:parent_link, work_item_parent: epic_work_item, work_item: child_issue_1, relative_position: 200)
@@ -581,6 +536,18 @@ RSpec.describe WorkItems::LegacyEpics::WorkItemAsEpic, feature_category: :portfo
       expect(adapter.epic_issues).to contain_exactly(child_issue_1, child_issue_2, child_issue_3)
     end
 
+    context 'when a child is a ticket' do
+      let_it_be(:child_ticket) { create(:work_item, :ticket, project: project) }
+
+      before_all do
+        create(:parent_link, work_item_parent: epic_work_item, work_item: child_ticket, relative_position: 400)
+      end
+
+      it 'includes the ticket' do
+        expect(adapter.epic_issues).to include(child_ticket)
+      end
+    end
+
     it 'orders by relative_position ASC NULLS LAST, then by parent_link id ASC' do
       expect(adapter.epic_issues.to_a).to eq([child_issue_2, child_issue_1, child_issue_3])
     end
@@ -600,44 +567,34 @@ RSpec.describe WorkItems::LegacyEpics::WorkItemAsEpic, feature_category: :portfo
       control = ActiveRecord::QueryRecorder.new { adapter.epic_issues.to_a }
 
       create(:parent_link, work_item_parent: epic_work_item,
-        work_item: create(:work_item, :issue, project: project),
+        work_item: extra_issue,
         relative_position: 300)
 
       expect { described_class.new(epic_work_item).epic_issues.to_a }.not_to exceed_query_limit(control)
     end
 
     context 'when epic has no child issues' do
-      let_it_be(:empty_epic) { create(:work_item, :epic, namespace: group) }
-
       it 'returns an empty relation' do
-        expect(described_class.new(empty_epic).epic_issues).to be_empty
+        expect(described_class.new(child_epic).epic_issues).to be_empty
       end
     end
 
     context 'when work item is not an epic' do
-      let_it_be(:issue_work_item) { create(:work_item, :issue, project: project) }
-
       it 'returns none' do
-        expect(described_class.new(issue_work_item).epic_issues).to be_empty
+        expect(described_class.new(child_issue_1).epic_issues).to be_empty
       end
     end
 
     context 'with epic_issue association on parent_link' do
-      let_it_be_with_reload(:legacy_epic) { create(:epic, :with_synced_work_item, group: group) }
-      let_it_be(:legacy_epic_work_item) { legacy_epic.work_item }
-      let_it_be_with_reload(:child_for_legacy) { create(:work_item, :issue, project: project) }
-
       let_it_be_with_reload(:parent_link_with_epic_issue) do
-        create(:parent_link, work_item_parent: legacy_epic_work_item, work_item: child_for_legacy,
+        create(:parent_link, work_item_parent: epic_work_item, work_item: extra_issue,
           relative_position: 100)
       end
 
       let_it_be_with_reload(:epic_issue_record) do
-        create(:epic_issue, epic: legacy_epic, issue: child_for_legacy,
+        create(:epic_issue, epic: parent_epic, issue: extra_issue,
           work_item_parent_link: parent_link_with_epic_issue)
       end
-
-      subject(:adapter) { described_class.new(legacy_epic_work_item) }
 
       it 'preloads epic_issue association without extra queries' do
         issues = described_class.epic_issue_api_preloads(adapter.epic_issues).to_a
@@ -650,37 +607,30 @@ RSpec.describe WorkItems::LegacyEpics::WorkItemAsEpic, feature_category: :portfo
       end
 
       it 'allows access to epic_issue_id through parent_link' do
-        result = described_class.epic_issue_api_preloads(adapter.epic_issues).find { |i| i.id == child_for_legacy.id }
+        result = described_class.epic_issue_api_preloads(adapter.epic_issues).find { |i| i.id == extra_issue.id }
         expect(result.parent_link.epic_issue.id).to eq(epic_issue_record.id)
       end
     end
   end
 
   describe '#find_child_issue' do
-    let_it_be(:project) { create(:project, group: group) }
-    let_it_be(:epic_work_item) { create(:work_item, :epic, namespace: group) }
-    let_it_be(:child_issue) { create(:work_item, :issue, project: project) }
-    let_it_be(:other_issue) { create(:work_item, :issue, project: project) }
-
     let_it_be(:parent_link) do
-      create(:parent_link, work_item_parent: epic_work_item, work_item: child_issue)
+      create(:parent_link, work_item_parent: epic_work_item, work_item: child_issue_1)
     end
 
     subject(:adapter) { described_class.new(epic_work_item) }
 
     it 'returns the child work item when it exists' do
-      expect(adapter.find_child_issue(child_issue.id)).to eq(child_issue)
+      expect(adapter.find_child_issue(child_issue_1.id)).to eq(child_issue_1)
     end
 
     it 'returns nil when child is not linked to parent' do
-      expect(adapter.find_child_issue(other_issue.id)).to be_nil
+      expect(adapter.find_child_issue(extra_issue.id)).to be_nil
     end
 
     context 'when work item is not an epic' do
-      let_it_be(:issue_work_item) { create(:work_item, :issue, project: project) }
-
       it 'returns nil' do
-        expect(described_class.new(issue_work_item).find_child_issue(child_issue.id)).to be_nil
+        expect(described_class.new(extra_issue).find_child_issue(child_issue_1.id)).to be_nil
       end
     end
   end

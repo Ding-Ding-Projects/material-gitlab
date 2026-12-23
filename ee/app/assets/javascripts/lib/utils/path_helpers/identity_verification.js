@@ -3,7 +3,7 @@
 // To regenerate, run: bin/rake gitlab:js:routes
 
 import { __jsr } from '~/lib/utils/path_helpers/core';
-import { hasOrganizationScopedPaths } from '~/lib/utils/path_helpers/utils';
+import { resolveOrganizationScope } from '~/lib/utils/path_helpers/utils';
 
 
 /**
@@ -17,16 +17,7 @@ import { hasOrganizationScopedPaths } from '~/lib/utils/path_helpers/utils';
  * @param {object | undefined} options
  * @returns {string} route path
  */
-export const verificationStateSignupIdentityVerificationPath = /*#__PURE__*/ (...args) => {
-  const _verificationStateOrganizationSignupIdentityVerificationPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[6,"identity_verification"],[2,[7,"/"],[2,[6,"verification_state"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
-  const _verificationStateSignupIdentityVerificationPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[6,"identity_verification"],[2,[7,"/"],[2,[6,"verification_state"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
-
-  if (hasOrganizationScopedPaths()) {
-    return _verificationStateOrganizationSignupIdentityVerificationPath(gon.current_organization.path, ...args);
-  }
-
-  return _verificationStateSignupIdentityVerificationPath(...args);
-};
+export const verificationStateSignupIdentityVerificationPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[6,"identity_verification"],[2,[7,"/"],[2,[6,"verification_state"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
 /**
  * Generates the Rails route:
@@ -37,17 +28,20 @@ export const verificationStateSignupIdentityVerificationPath = /*#__PURE__*/ (..
  * - controller#action: `users/registrations_identity_verification#verify_email_code`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const verifyEmailCodeSignupIdentityVerificationPath = /*#__PURE__*/ (...args) => {
   const _verifyEmailCodeOrganizationSignupIdentityVerificationPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[6,"identity_verification"],[2,[7,"/"],[2,[6,"verify_email_code"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
   const _verifyEmailCodeSignupIdentityVerificationPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[6,"identity_verification"],[2,[7,"/"],[2,[6,"verify_email_code"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _verifyEmailCodeOrganizationSignupIdentityVerificationPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _verifyEmailCodeOrganizationSignupIdentityVerificationPath(organizationPath, ...routeArgs);
   }
 
-  return _verifyEmailCodeSignupIdentityVerificationPath(...args);
+  return _verifyEmailCodeSignupIdentityVerificationPath(...routeArgs);
 };
 
 /**
@@ -59,17 +53,20 @@ export const verifyEmailCodeSignupIdentityVerificationPath = /*#__PURE__*/ (...a
  * - controller#action: `users/registrations_identity_verification#resend_email_code`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const resendEmailCodeSignupIdentityVerificationPath = /*#__PURE__*/ (...args) => {
   const _resendEmailCodeOrganizationSignupIdentityVerificationPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[6,"identity_verification"],[2,[7,"/"],[2,[6,"resend_email_code"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
   const _resendEmailCodeSignupIdentityVerificationPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[6,"identity_verification"],[2,[7,"/"],[2,[6,"resend_email_code"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _resendEmailCodeOrganizationSignupIdentityVerificationPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _resendEmailCodeOrganizationSignupIdentityVerificationPath(organizationPath, ...routeArgs);
   }
 
-  return _resendEmailCodeSignupIdentityVerificationPath(...args);
+  return _resendEmailCodeSignupIdentityVerificationPath(...routeArgs);
 };
 
 /**
@@ -81,17 +78,20 @@ export const resendEmailCodeSignupIdentityVerificationPath = /*#__PURE__*/ (...a
  * - controller#action: `users/registrations_identity_verification#send_phone_verification_code`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const sendPhoneVerificationCodeSignupIdentityVerificationPath = /*#__PURE__*/ (...args) => {
   const _sendPhoneVerificationCodeOrganizationSignupIdentityVerificationPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[6,"identity_verification"],[2,[7,"/"],[2,[6,"send_phone_verification_code"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
   const _sendPhoneVerificationCodeSignupIdentityVerificationPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[6,"identity_verification"],[2,[7,"/"],[2,[6,"send_phone_verification_code"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _sendPhoneVerificationCodeOrganizationSignupIdentityVerificationPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _sendPhoneVerificationCodeOrganizationSignupIdentityVerificationPath(organizationPath, ...routeArgs);
   }
 
-  return _sendPhoneVerificationCodeSignupIdentityVerificationPath(...args);
+  return _sendPhoneVerificationCodeSignupIdentityVerificationPath(...routeArgs);
 };
 
 /**
@@ -103,17 +103,20 @@ export const sendPhoneVerificationCodeSignupIdentityVerificationPath = /*#__PURE
  * - controller#action: `users/registrations_identity_verification#verify_phone_verification_code`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const verifyPhoneVerificationCodeSignupIdentityVerificationPath = /*#__PURE__*/ (...args) => {
   const _verifyPhoneVerificationCodeOrganizationSignupIdentityVerificationPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[6,"identity_verification"],[2,[7,"/"],[2,[6,"verify_phone_verification_code"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
   const _verifyPhoneVerificationCodeSignupIdentityVerificationPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[6,"identity_verification"],[2,[7,"/"],[2,[6,"verify_phone_verification_code"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _verifyPhoneVerificationCodeOrganizationSignupIdentityVerificationPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _verifyPhoneVerificationCodeOrganizationSignupIdentityVerificationPath(organizationPath, ...routeArgs);
   }
 
-  return _verifyPhoneVerificationCodeSignupIdentityVerificationPath(...args);
+  return _verifyPhoneVerificationCodeSignupIdentityVerificationPath(...routeArgs);
 };
 
 /**
@@ -125,17 +128,20 @@ export const verifyPhoneVerificationCodeSignupIdentityVerificationPath = /*#__PU
  * - controller#action: `users/registrations_identity_verification#verify_arkose_labs_session`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const verifyArkoseLabsSessionSignupIdentityVerificationPath = /*#__PURE__*/ (...args) => {
   const _verifyArkoseLabsSessionOrganizationSignupIdentityVerificationPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[6,"identity_verification"],[2,[7,"/"],[2,[6,"verify_arkose_labs_session"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
   const _verifyArkoseLabsSessionSignupIdentityVerificationPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[6,"identity_verification"],[2,[7,"/"],[2,[6,"verify_arkose_labs_session"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _verifyArkoseLabsSessionOrganizationSignupIdentityVerificationPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _verifyArkoseLabsSessionOrganizationSignupIdentityVerificationPath(organizationPath, ...routeArgs);
   }
 
-  return _verifyArkoseLabsSessionSignupIdentityVerificationPath(...args);
+  return _verifyArkoseLabsSessionSignupIdentityVerificationPath(...routeArgs);
 };
 
 /**
@@ -147,17 +153,20 @@ export const verifyArkoseLabsSessionSignupIdentityVerificationPath = /*#__PURE__
  * - controller#action: `users/registrations_identity_verification#toggle_phone_exemption`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const togglePhoneExemptionSignupIdentityVerificationPath = /*#__PURE__*/ (...args) => {
   const _togglePhoneExemptionOrganizationSignupIdentityVerificationPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[6,"identity_verification"],[2,[7,"/"],[2,[6,"toggle_phone_exemption"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
   const _togglePhoneExemptionSignupIdentityVerificationPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[6,"identity_verification"],[2,[7,"/"],[2,[6,"toggle_phone_exemption"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _togglePhoneExemptionOrganizationSignupIdentityVerificationPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _togglePhoneExemptionOrganizationSignupIdentityVerificationPath(organizationPath, ...routeArgs);
   }
 
-  return _togglePhoneExemptionSignupIdentityVerificationPath(...args);
+  return _togglePhoneExemptionSignupIdentityVerificationPath(...routeArgs);
 };
 
 /**
@@ -169,17 +178,20 @@ export const togglePhoneExemptionSignupIdentityVerificationPath = /*#__PURE__*/ 
  * - controller#action: `users/registrations_identity_verification#arkose_labs_challenge`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const arkoseLabsChallengeSignupIdentityVerificationPath = /*#__PURE__*/ (...args) => {
   const _arkoseLabsChallengeOrganizationSignupIdentityVerificationPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[6,"identity_verification"],[2,[7,"/"],[2,[6,"arkose_labs_challenge"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
   const _arkoseLabsChallengeSignupIdentityVerificationPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[6,"identity_verification"],[2,[7,"/"],[2,[6,"arkose_labs_challenge"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _arkoseLabsChallengeOrganizationSignupIdentityVerificationPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _arkoseLabsChallengeOrganizationSignupIdentityVerificationPath(organizationPath, ...routeArgs);
   }
 
-  return _arkoseLabsChallengeSignupIdentityVerificationPath(...args);
+  return _arkoseLabsChallengeSignupIdentityVerificationPath(...routeArgs);
 };
 
 /**
@@ -191,17 +203,20 @@ export const arkoseLabsChallengeSignupIdentityVerificationPath = /*#__PURE__*/ (
  * - controller#action: `users/registrations_identity_verification#verify_credit_card`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const verifyCreditCardSignupIdentityVerificationPath = /*#__PURE__*/ (...args) => {
   const _verifyCreditCardOrganizationSignupIdentityVerificationPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[6,"identity_verification"],[2,[7,"/"],[2,[6,"verify_credit_card"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
   const _verifyCreditCardSignupIdentityVerificationPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[6,"identity_verification"],[2,[7,"/"],[2,[6,"verify_credit_card"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _verifyCreditCardOrganizationSignupIdentityVerificationPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _verifyCreditCardOrganizationSignupIdentityVerificationPath(organizationPath, ...routeArgs);
   }
 
-  return _verifyCreditCardSignupIdentityVerificationPath(...args);
+  return _verifyCreditCardSignupIdentityVerificationPath(...routeArgs);
 };
 
 /**
@@ -213,17 +228,20 @@ export const verifyCreditCardSignupIdentityVerificationPath = /*#__PURE__*/ (...
  * - controller#action: `users/registrations_identity_verification#verify_credit_card_captcha`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const verifyCreditCardCaptchaSignupIdentityVerificationPath = /*#__PURE__*/ (...args) => {
   const _verifyCreditCardCaptchaOrganizationSignupIdentityVerificationPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[6,"identity_verification"],[2,[7,"/"],[2,[6,"verify_credit_card_captcha"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
   const _verifyCreditCardCaptchaSignupIdentityVerificationPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[6,"identity_verification"],[2,[7,"/"],[2,[6,"verify_credit_card_captcha"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _verifyCreditCardCaptchaOrganizationSignupIdentityVerificationPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _verifyCreditCardCaptchaOrganizationSignupIdentityVerificationPath(organizationPath, ...routeArgs);
   }
 
-  return _verifyCreditCardCaptchaSignupIdentityVerificationPath(...args);
+  return _verifyCreditCardCaptchaSignupIdentityVerificationPath(...routeArgs);
 };
 
 /**
@@ -235,17 +253,20 @@ export const verifyCreditCardCaptchaSignupIdentityVerificationPath = /*#__PURE__
  * - controller#action: `users/registrations_identity_verification#success`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const successSignupIdentityVerificationPath = /*#__PURE__*/ (...args) => {
   const _successOrganizationSignupIdentityVerificationPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[6,"identity_verification"],[2,[7,"/"],[2,[6,"success"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
   const _successSignupIdentityVerificationPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[6,"identity_verification"],[2,[7,"/"],[2,[6,"success"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _successOrganizationSignupIdentityVerificationPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _successOrganizationSignupIdentityVerificationPath(organizationPath, ...routeArgs);
   }
 
-  return _successSignupIdentityVerificationPath(...args);
+  return _successSignupIdentityVerificationPath(...routeArgs);
 };
 
 /**
@@ -257,17 +278,20 @@ export const successSignupIdentityVerificationPath = /*#__PURE__*/ (...args) => 
  * - controller#action: `users/registrations_identity_verification#restricted`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const restrictedSignupIdentityVerificationPath = /*#__PURE__*/ (...args) => {
   const _restrictedOrganizationSignupIdentityVerificationPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[6,"identity_verification"],[2,[7,"/"],[2,[6,"restricted"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
   const _restrictedSignupIdentityVerificationPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[6,"identity_verification"],[2,[7,"/"],[2,[6,"restricted"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _restrictedOrganizationSignupIdentityVerificationPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _restrictedOrganizationSignupIdentityVerificationPath(organizationPath, ...routeArgs);
   }
 
-  return _restrictedSignupIdentityVerificationPath(...args);
+  return _restrictedSignupIdentityVerificationPath(...routeArgs);
 };
 
 /**
@@ -279,17 +303,20 @@ export const restrictedSignupIdentityVerificationPath = /*#__PURE__*/ (...args) 
  * - controller#action: `users/registrations_identity_verification#show`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const signupIdentityVerificationPath = /*#__PURE__*/ (...args) => {
   const _organizationSignupIdentityVerificationPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[6,"identity_verification"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]);
   const _signupIdentityVerificationPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[6,"identity_verification"],[1,[2,[8,"."],[3,"format"]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _organizationSignupIdentityVerificationPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _organizationSignupIdentityVerificationPath(organizationPath, ...routeArgs);
   }
 
-  return _signupIdentityVerificationPath(...args);
+  return _signupIdentityVerificationPath(...routeArgs);
 };
 
 /**
@@ -303,16 +330,7 @@ export const signupIdentityVerificationPath = /*#__PURE__*/ (...args) => {
  * @param {object | undefined} options
  * @returns {string} route path
  */
-export const verificationStateIdentityVerificationPath = /*#__PURE__*/ (...args) => {
-  const _verificationStateOrganizationIdentityVerificationPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"identity_verification"],[2,[7,"/"],[2,[6,"verification_state"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
-  const _verificationStateIdentityVerificationPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"identity_verification"],[2,[7,"/"],[2,[6,"verification_state"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
-
-  if (hasOrganizationScopedPaths()) {
-    return _verificationStateOrganizationIdentityVerificationPath(gon.current_organization.path, ...args);
-  }
-
-  return _verificationStateIdentityVerificationPath(...args);
-};
+export const verificationStateIdentityVerificationPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"identity_verification"],[2,[7,"/"],[2,[6,"verification_state"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
 /**
  * Generates the Rails route:
@@ -323,17 +341,20 @@ export const verificationStateIdentityVerificationPath = /*#__PURE__*/ (...args)
  * - controller#action: `users/identity_verification#send_phone_verification_code`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const sendPhoneVerificationCodeIdentityVerificationPath = /*#__PURE__*/ (...args) => {
   const _sendPhoneVerificationCodeOrganizationIdentityVerificationPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"identity_verification"],[2,[7,"/"],[2,[6,"send_phone_verification_code"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
   const _sendPhoneVerificationCodeIdentityVerificationPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"identity_verification"],[2,[7,"/"],[2,[6,"send_phone_verification_code"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _sendPhoneVerificationCodeOrganizationIdentityVerificationPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _sendPhoneVerificationCodeOrganizationIdentityVerificationPath(organizationPath, ...routeArgs);
   }
 
-  return _sendPhoneVerificationCodeIdentityVerificationPath(...args);
+  return _sendPhoneVerificationCodeIdentityVerificationPath(...routeArgs);
 };
 
 /**
@@ -345,17 +366,20 @@ export const sendPhoneVerificationCodeIdentityVerificationPath = /*#__PURE__*/ (
  * - controller#action: `users/identity_verification#verify_phone_verification_code`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const verifyPhoneVerificationCodeIdentityVerificationPath = /*#__PURE__*/ (...args) => {
   const _verifyPhoneVerificationCodeOrganizationIdentityVerificationPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"identity_verification"],[2,[7,"/"],[2,[6,"verify_phone_verification_code"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
   const _verifyPhoneVerificationCodeIdentityVerificationPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"identity_verification"],[2,[7,"/"],[2,[6,"verify_phone_verification_code"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _verifyPhoneVerificationCodeOrganizationIdentityVerificationPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _verifyPhoneVerificationCodeOrganizationIdentityVerificationPath(organizationPath, ...routeArgs);
   }
 
-  return _verifyPhoneVerificationCodeIdentityVerificationPath(...args);
+  return _verifyPhoneVerificationCodeIdentityVerificationPath(...routeArgs);
 };
 
 /**
@@ -367,17 +391,20 @@ export const verifyPhoneVerificationCodeIdentityVerificationPath = /*#__PURE__*/
  * - controller#action: `users/identity_verification#toggle_phone_exemption`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const togglePhoneExemptionIdentityVerificationPath = /*#__PURE__*/ (...args) => {
   const _togglePhoneExemptionOrganizationIdentityVerificationPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"identity_verification"],[2,[7,"/"],[2,[6,"toggle_phone_exemption"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
   const _togglePhoneExemptionIdentityVerificationPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"identity_verification"],[2,[7,"/"],[2,[6,"toggle_phone_exemption"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _togglePhoneExemptionOrganizationIdentityVerificationPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _togglePhoneExemptionOrganizationIdentityVerificationPath(organizationPath, ...routeArgs);
   }
 
-  return _togglePhoneExemptionIdentityVerificationPath(...args);
+  return _togglePhoneExemptionIdentityVerificationPath(...routeArgs);
 };
 
 /**
@@ -389,17 +416,20 @@ export const togglePhoneExemptionIdentityVerificationPath = /*#__PURE__*/ (...ar
  * - controller#action: `users/identity_verification#verify_credit_card`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const verifyCreditCardIdentityVerificationPath = /*#__PURE__*/ (...args) => {
   const _verifyCreditCardOrganizationIdentityVerificationPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"identity_verification"],[2,[7,"/"],[2,[6,"verify_credit_card"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
   const _verifyCreditCardIdentityVerificationPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"identity_verification"],[2,[7,"/"],[2,[6,"verify_credit_card"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _verifyCreditCardOrganizationIdentityVerificationPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _verifyCreditCardOrganizationIdentityVerificationPath(organizationPath, ...routeArgs);
   }
 
-  return _verifyCreditCardIdentityVerificationPath(...args);
+  return _verifyCreditCardIdentityVerificationPath(...routeArgs);
 };
 
 /**
@@ -411,17 +441,20 @@ export const verifyCreditCardIdentityVerificationPath = /*#__PURE__*/ (...args) 
  * - controller#action: `users/identity_verification#verify_credit_card_captcha`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const verifyCreditCardCaptchaIdentityVerificationPath = /*#__PURE__*/ (...args) => {
   const _verifyCreditCardCaptchaOrganizationIdentityVerificationPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"identity_verification"],[2,[7,"/"],[2,[6,"verify_credit_card_captcha"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
   const _verifyCreditCardCaptchaIdentityVerificationPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"identity_verification"],[2,[7,"/"],[2,[6,"verify_credit_card_captcha"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _verifyCreditCardCaptchaOrganizationIdentityVerificationPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _verifyCreditCardCaptchaOrganizationIdentityVerificationPath(organizationPath, ...routeArgs);
   }
 
-  return _verifyCreditCardCaptchaIdentityVerificationPath(...args);
+  return _verifyCreditCardCaptchaIdentityVerificationPath(...routeArgs);
 };
 
 /**
@@ -433,17 +466,20 @@ export const verifyCreditCardCaptchaIdentityVerificationPath = /*#__PURE__*/ (..
  * - controller#action: `users/identity_verification#success`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const successIdentityVerificationPath = /*#__PURE__*/ (...args) => {
   const _successOrganizationIdentityVerificationPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"identity_verification"],[2,[7,"/"],[2,[6,"success"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
   const _successIdentityVerificationPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"identity_verification"],[2,[7,"/"],[2,[6,"success"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _successOrganizationIdentityVerificationPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _successOrganizationIdentityVerificationPath(organizationPath, ...routeArgs);
   }
 
-  return _successIdentityVerificationPath(...args);
+  return _successIdentityVerificationPath(...routeArgs);
 };
 
 /**
@@ -455,16 +491,19 @@ export const successIdentityVerificationPath = /*#__PURE__*/ (...args) => {
  * - controller#action: `users/identity_verification#show`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const identityVerificationPath = /*#__PURE__*/ (...args) => {
   const _organizationIdentityVerificationPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"identity_verification"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]);
   const _identityVerificationPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"-"],[2,[7,"/"],[2,[6,"identity_verification"],[1,[2,[8,"."],[3,"format"]]]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _organizationIdentityVerificationPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _organizationIdentityVerificationPath(organizationPath, ...routeArgs);
   }
 
-  return _identityVerificationPath(...args);
+  return _identityVerificationPath(...routeArgs);
 };
 

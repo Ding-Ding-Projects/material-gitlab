@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe BulkImports::ExportUpload, type: :model, feature_category: :importers do
+RSpec.describe BulkImports::ExportUpload, feature_category: :importers do
   let(:export) { create(:bulk_import_export) }
 
   subject(:bulk_import_export) { described_class.new(export: export) }
@@ -11,16 +11,36 @@ RSpec.describe BulkImports::ExportUpload, type: :model, feature_category: :impor
     it { is_expected.to belong_to(:export) }
   end
 
+  describe 'scopes' do
+    let_it_be(:export) { create(:bulk_import_export) }
+    let_it_be(:batch) { create(:bulk_import_export_batch, export: export, upload: nil) }
+    let_it_be(:batch_upload) { create(:bulk_import_export_upload, export: export, batch: batch) }
+    let_it_be(:export_upload) { create(:bulk_import_export_upload, export: export) }
+    let_it_be(:other_batch_upload) { create(:bulk_import_export_upload, batch: create(:bulk_import_export_batch)) }
+
+    describe '.for_batches' do
+      it 'returns the uploads of the given batches' do
+        expect(described_class.for_batches(export.batches)).to contain_exactly(batch_upload)
+      end
+    end
+
+    describe '.without_batch' do
+      it 'returns the uploads that do not belong to a batch' do
+        expect(described_class.without_batch).to contain_exactly(export_upload)
+      end
+    end
+  end
+
   it 'stores export file' do
     method = 'export_file'
     filename = 'labels.ndjson.gz'
 
-    subject.public_send("#{method}=", fixture_file_upload("spec/fixtures/bulk_imports/gz/#{filename}"))
-    subject.save!
+    bulk_import_export.public_send("#{method}=", fixture_file_upload("spec/fixtures/bulk_imports/gz/#{filename}"))
+    bulk_import_export.save!
 
-    url = "/uploads/-/system/bulk_imports/export_upload/export_file/#{subject.id}/#{filename}"
+    url = "/uploads/-/system/bulk_imports/export_upload/export_file/#{bulk_import_export.id}/#{filename}"
 
-    expect(subject.public_send(method).url).to eq(url)
+    expect(bulk_import_export.public_send(method).url).to eq(url)
   end
 
   describe 'ActiveRecord callbacks' do

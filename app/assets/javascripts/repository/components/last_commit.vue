@@ -1,20 +1,24 @@
 <script>
-import { GlTooltipDirective, GlButton, GlButtonGroup } from '@gitlab/ui';
+import { GlButton, GlButtonGroup } from '@gitlab/ui';
 import { cloneDeep } from 'lodash-es';
 import { InternalEvents } from '~/tracking';
 import { HISTORY_BUTTON_CLICK } from '~/tracking/constants';
 import { logError } from '~/lib/logger';
 import { captureException } from '~/sentry/sentry_browser_wrapper';
-import SafeHtml from '~/vue_shared/directives/safe_html';
 import pathLastCommitQuery from 'shared_queries/repository/path_last_commit.query.graphql';
 import CiIcon from '~/vue_shared/components/ci_icon/ci_icon.vue';
 import ClipboardButton from '~/vue_shared/components/clipboard_button.vue';
 import SignatureBadge from '~/commit/components/signature_badge.vue';
-import glFeatureFlagMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import { setupQueryPollingByVisibility } from '~/graphql_shared/utils';
+import {
+  REPO_LAST_COMMIT_RENDERED,
+  REPO_TREE_LAST_COMMIT,
+  REPO_BLOB_LAST_COMMIT,
+} from '~/performance/constants';
 import pipelineStatusUpdatedSubscription from '../subscriptions/pipeline_status_updated.subscription.graphql';
 import getRefMixin from '../mixins/get_ref';
 import { getRefType } from '../utils/ref_type';
+import { markRepositoryContent } from '../utils/performance';
 import projectPathQuery from '../queries/project_path.query.graphql';
 import eventHub from '../event_hub';
 import { FORK_UPDATED_EVENT } from '../constants';
@@ -35,11 +39,7 @@ export default {
     GlButtonGroup,
     GlButton,
   },
-  directives: {
-    GlTooltip: GlTooltipDirective,
-    SafeHtml,
-  },
-  mixins: [getRefMixin, glFeatureFlagMixin(), trackingMixin],
+  mixins: [getRefMixin, trackingMixin],
   apollo: {
     projectPath: {
       query: projectPathQuery,
@@ -55,8 +55,10 @@ export default {
         };
       },
       update: (data) => {
-        const lastCommit = data.project?.repository?.lastCommit ?? {};
-        const pipelines = lastCommit?.pipelines?.edges;
+        const lastCommit = data.project?.repository?.lastCommit;
+        if (!lastCommit) return null;
+
+        const pipelines = lastCommit.pipelines?.edges;
 
         return {
           ...lastCommit,
@@ -64,6 +66,8 @@ export default {
         };
       },
       result() {
+        this.recordCommitRendered();
+
         // Pipeline ID has possiblity of changing every 30 seconds
         const currentPipelineId = this.commit?.pipeline?.id;
 
@@ -94,11 +98,12 @@ export default {
                 },
               },
             ) {
+              // TODO: Remove this null check. Subscriptions no longer start with a null payload.
+              // https://gitlab.com/gitlab-org/gitlab/-/work_items/629373
               if (ciPipelineStatusUpdated) {
                 const updatedData = cloneDeep(previousData);
                 const pipeline =
-                  updatedData.project?.repository?.paginatedTree?.nodes[0]?.lastCommit?.pipelines
-                    ?.edges[0]?.node || {};
+                  updatedData.project?.repository?.lastCommit?.pipelines?.edges[0]?.node || {};
 
                 pipeline.detailedStatus = ciPipelineStatusUpdated.detailedStatus;
 
@@ -143,6 +148,7 @@ export default {
       isSubscribed: false,
       subscribedPipelineId: null,
       pipelineSubscription: null,
+      commitRecorded: false,
     };
   },
   computed: {
@@ -156,6 +162,7 @@ export default {
   watch: {
     currentPath() {
       this.commit = null;
+      this.commitRecorded = false;
     },
   },
   mounted() {
@@ -166,7 +173,7 @@ export default {
       POLL_INTERVAL,
     );
   },
-  beforeDestroy() {
+  beforeUnmount() {
     this.pollingVisibilityCleanup?.();
     eventHub.$off(FORK_UPDATED_EVENT, this.refetchLastCommit);
     if (this.pipelineSubscription?.unsubscribe) {
@@ -174,6 +181,19 @@ export default {
     }
   },
   methods: {
+    recordCommitRendered() {
+      // Polling refreshes the commit every 30 seconds, so only the first result of a visit counts.
+      if (this.commitRecorded || this.isLoading || !this.commit?.sha) return;
+      this.commitRecorded = true;
+
+      this.$nextTick(() => {
+        markRepositoryContent(this.$route, {
+          mark: REPO_LAST_COMMIT_RENDERED,
+          treeMeasure: REPO_TREE_LAST_COMMIT,
+          blobMeasure: REPO_BLOB_LAST_COMMIT,
+        });
+      });
+    },
     refetchLastCommit() {
       this.$apollo.queries.commit.refetch();
     },
@@ -185,54 +205,60 @@ export default {
 </script>
 
 <template>
-  <div
-    v-if="isLoading"
-    class="gl-flex gl-items-center gl-gap-3 gl-px-5 gl-py-4"
-    data-testid="last-commit-loading"
-    aria-hidden="true"
-  >
-    <div class="gl-animate-skeleton-loader gl-h-7 gl-w-7 gl-shrink-0 gl-rounded-full"></div>
-    <div class="gl-flex gl-grow gl-flex-col gl-gap-2">
-      <div class="gl-animate-skeleton-loader gl-h-4 gl-w-30 gl-max-w-full gl-rounded-default"></div>
-      <div class="gl-animate-skeleton-loader gl-h-3 gl-w-20 gl-max-w-full gl-rounded-default"></div>
-    </div>
-  </div>
-
-  <div v-else-if="commit">
-    <commit-info :commit="commit" class="gl-hidden @sm/panel:gl-flex">
-      <div class="commit-actions gl-my-2 gl-flex gl-items-start gl-gap-3">
-        <signature-badge v-if="commit.signature" :signature="commit.signature" class="gl-h-7" />
-        <div v-if="commit.pipeline.id" class="gl-flex gl-h-7 gl-items-center">
-          <ci-icon :status="commit.pipeline.detailedStatus" class="gl-mr-2" />
-        </div>
-        <gl-button-group class="js-commit-sha-group gl-flex gl-items-center">
-          <gl-button
-            label
-            class="gl-font-monospace dark:!gl-bg-strong"
-            data-testid="last-commit-id-label"
-            >{{ showCommitId }}</gl-button
-          >
-          <clipboard-button
-            :text="commit.sha"
-            :title="__('Copy commit SHA')"
-            class="input-group-text dark:!gl-border-l-section"
-          />
-        </gl-button-group>
-        <gl-button
-          category="secondary"
-          data-testid="last-commit-history"
-          :href="historyUrl"
-          class="!gl-ml-0"
-          @click="handleHistoryClick"
-        >
-          {{ __('History') }}
-        </gl-button>
+  <div data-testid="last-commit">
+    <div
+      v-if="isLoading"
+      class="gl-flex gl-items-center gl-gap-3 gl-p-4"
+      data-testid="last-commit-loading"
+      aria-hidden="true"
+    >
+      <div class="gl-animate-skeleton-loader gl-h-7 gl-w-7 gl-shrink-0 gl-rounded-full"></div>
+      <div class="gl-flex gl-grow gl-flex-col gl-gap-2">
+        <div
+          class="gl-animate-skeleton-loader gl-h-4 gl-w-30 gl-max-w-full gl-rounded-default"
+        ></div>
+        <div
+          class="gl-animate-skeleton-loader gl-h-3 gl-w-20 gl-max-w-full gl-rounded-default"
+        ></div>
       </div>
-    </commit-info>
-    <collapsible-commit-info
-      :commit="commit"
-      :history-url="historyUrl"
-      class="gl-block !gl-border-t-0 @sm/panel:gl-hidden"
-    />
+    </div>
+    <template v-else-if="commit">
+      <commit-info :commit="commit" :project-path="projectPath" class="gl-hidden @sm/panel:gl-flex">
+        <div class="commit-actions gl-my-2 gl-flex gl-items-start gl-gap-3">
+          <signature-badge v-if="commit.signature" :signature="commit.signature" class="gl-h-7" />
+          <div v-if="commit.pipeline?.id" class="gl-flex gl-h-7 gl-items-center">
+            <ci-icon :status="commit.pipeline.detailedStatus" class="gl-mr-2" />
+          </div>
+          <gl-button-group class="js-commit-sha-group gl-flex gl-items-center">
+            <gl-button
+              label
+              class="gl-font-monospace dark:!gl-bg-strong"
+              data-testid="last-commit-id-label"
+              >{{ showCommitId }}</gl-button
+            >
+            <clipboard-button
+              :text="commit.sha"
+              :title="__('Copy commit SHA')"
+              class="input-group-text dark:!gl-border-l-section"
+            />
+          </gl-button-group>
+          <gl-button
+            category="secondary"
+            data-testid="last-commit-history"
+            :href="historyUrl"
+            class="!gl-ml-0"
+            @click="handleHistoryClick"
+          >
+            {{ __('History') }}
+          </gl-button>
+        </div>
+      </commit-info>
+      <collapsible-commit-info
+        :commit="commit"
+        :history-url="historyUrl"
+        :project-path="projectPath"
+        class="gl-block !gl-border-t-0 @sm/panel:gl-hidden"
+      />
+    </template>
   </div>
 </template>

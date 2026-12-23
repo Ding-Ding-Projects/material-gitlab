@@ -1,9 +1,9 @@
 <script>
-import { GlModal, GlModalDirective, GlSprintf } from '@gitlab/ui';
-// eslint-disable-next-line no-restricted-imports
-import { mapActions } from 'vuex';
+import { GlModal, GlSprintf } from '@gitlab/ui';
+import { mapActions } from 'pinia';
 import { createAlert } from '~/alert';
 import { __, s__, sprintf } from '~/locale';
+import { useStatusChecks } from '../store';
 
 const i18n = {
   cancelButton: __('Cancel'),
@@ -18,9 +18,6 @@ export default {
   components: {
     GlModal,
     GlSprintf,
-  },
-  directives: {
-    GlModal: GlModalDirective,
   },
   props: {
     statusCheck: {
@@ -42,7 +39,7 @@ export default {
     },
   },
   methods: {
-    ...mapActions(['deleteStatusCheck']),
+    ...mapActions(useStatusChecks, ['deleteStatusCheck']),
     async submit() {
       const { id, name } = this.statusCheck;
 

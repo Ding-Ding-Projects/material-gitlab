@@ -4,6 +4,7 @@ module Mutations
   module ReleaseAssetLinks
     class Update < BaseMutation
       graphql_name 'ReleaseAssetLinkUpdate'
+      feature_category :release_orchestration
 
       authorize :update_release
       authorize_granular_token permissions: :update_release_link,

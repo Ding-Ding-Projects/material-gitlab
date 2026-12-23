@@ -7,15 +7,24 @@ RSpec.describe Resolvers::MergeRequestsResolver, feature_category: :code_review_
   include SortingHelper
   include MrResolverHelpers
 
-  let_it_be(:project, freeze: false) { create(:project, :repository) }
-  let_it_be(:other_project) { create(:project, :repository) }
-  let_it_be(:milestone, freeze: false) { create(:milestone, project: project) }
   let_it_be(:current_user, freeze: false) { create(:user) }
+  let_it_be(:project, freeze: false) { create(:project, :repository, developers: current_user) }
+  let_it_be(:other_project) { create(:project, :repository, developers: current_user) }
+  let_it_be(:milestone, freeze: false) { create(:milestone, project: project) }
   let_it_be(:other_user) { create(:user) }
   let_it_be(:common_attrs, freeze: false) { { author: current_user, source_project: project, target_project: project } }
-  let_it_be(:merge_request_1, freeze: false) { create(:merge_request, :simple, reviewers: create_list(:user, 2), **common_attrs) }
-  let_it_be(:merge_request_2, freeze: false) { create(:merge_request, :rebased, reviewers: [current_user], **common_attrs) }
-  let_it_be(:merge_request_3, freeze: false) { create(:merge_request, :unique_branches, assignees: [current_user], **common_attrs) }
+  let_it_be(:merge_request_1, freeze: false) do
+    create(:merge_request, :simple, reviewers: create_list(:user, 2), **common_attrs)
+  end
+
+  let_it_be(:merge_request_2, freeze: false) do
+    create(:merge_request, :rebased, reviewers: [current_user], **common_attrs)
+  end
+
+  let_it_be(:merge_request_3, freeze: false) do
+    create(:merge_request, :unique_branches, assignees: [current_user], **common_attrs)
+  end
+
   let_it_be(:merge_request_4, freeze: false) { create(:merge_request, :unique_branches, :locked, **common_attrs) }
   let_it_be(:merge_request_5, freeze: false) { create(:merge_request, :simple, :locked, **common_attrs) }
   let_it_be(:merge_request_6, freeze: false) do
@@ -34,23 +43,10 @@ RSpec.describe Resolvers::MergeRequestsResolver, feature_category: :code_review_
   let(:iid_2) { merge_request_2.iid }
   let(:other_iid) { other_merge_request.iid }
 
-  before do
-    project.add_developer(current_user)
-    other_project.add_developer(current_user)
-  end
-
   describe '#resolve' do
-    # One for the initial auth, then MRs, and the load of project and project_feature (for further auth):
-    # SELECT MAX("project_authorizations"."access_level") AS maximum_access_level,
-    #   "project_authorizations"."user_id" AS project_authorizations_user_id
-    #   FROM "project_authorizations"
-    #   WHERE "project_authorizations"."project_id" = 2 AND "project_authorizations"."user_id" = 2
-    #   GROUP BY "project_authorizations"."user_id"
-    # SELECT "merge_requests".* FROM "merge_requests" WHERE "merge_requests"."target_project_id" = 2
-    #   AND "merge_requests"."iid" = 1 ORDER BY "merge_requests"."id" DESC
-    # SELECT "projects".* FROM "projects" WHERE "projects"."id" = 2
-    # SELECT "project_features".* FROM "project_features" WHERE "project_features"."project_id" = 2
-    let(:queries_per_project) { 4 }
+    # Auth (project_group_links and members, !263759), MRs, then project and author for further auth.
+    # The first example to run also loads namespace_bans and organization_users, which are memoized on the user.
+    let(:queries_per_project) { 7 }
 
     context 'without arguments' do
       it 'returns all merge requests' do
@@ -71,7 +67,6 @@ RSpec.describe Resolvers::MergeRequestsResolver, feature_category: :code_review_
 
     context 'with iid alone' do
       it 'batch-resolves by target project full path and individual IID', :request_store do
-        # 1 query for project_authorizations, and 1 for merge_requests
         result = batch_sync(max_queries: queries_per_project) do
           [iid_1, iid_2].map { |iid| resolve_mr_single(project, iid) }
         end
@@ -223,7 +218,9 @@ RSpec.describe Resolvers::MergeRequestsResolver, feature_category: :code_review_
         it 'takes one argument' do
           result = resolve_mr(project, draft: false)
 
-          expect(result).not_to contain_exactly(merge_request_1, merge_request_2, merge_request_3, merge_request_5, merge_request_6)
+          expect(result).not_to contain_exactly(
+            merge_request_1, merge_request_2, merge_request_3, merge_request_5, merge_request_6
+          )
         end
       end
     end
@@ -280,7 +277,9 @@ RSpec.describe Resolvers::MergeRequestsResolver, feature_category: :code_review_
       end
 
       it 'returns argument error' do
-        expect_graphql_error_to_be_created(Gitlab::Graphql::Errors::ArgumentError, 'You must provide both closedAfter and closedBefore.') do
+        expect_graphql_error_to_be_created(
+          Gitlab::Graphql::Errors::ArgumentError, 'You must provide both closedAfter and closedBefore.'
+        ) do
           resolve_mr(project, closed_before: 5.days.ago)
         end
       end
@@ -292,7 +291,9 @@ RSpec.describe Resolvers::MergeRequestsResolver, feature_category: :code_review_
       end
 
       it 'returns argument error' do
-        expect_graphql_error_to_be_created(Gitlab::Graphql::Errors::ArgumentError, 'You must provide both closedAfter and closedBefore.') do
+        expect_graphql_error_to_be_created(
+          Gitlab::Graphql::Errors::ArgumentError, 'You must provide both closedAfter and closedBefore.'
+        ) do
           resolve_mr(project, closed_after: 5.days.ago)
         end
       end
@@ -304,13 +305,17 @@ RSpec.describe Resolvers::MergeRequestsResolver, feature_category: :code_review_
       end
 
       it 'returns argument error if time between dates is more than 2 years' do
-        expect_graphql_error_to_be_created(Gitlab::Graphql::Errors::ArgumentError, 'Time between closedAfter and closedBefore must be 2 years or less.') do
+        expect_graphql_error_to_be_created(
+          Gitlab::Graphql::Errors::ArgumentError, 'Time between closedAfter and closedBefore must be 2 years or less.'
+        ) do
           resolve_mr(project, closed_before: 5.days.ago, closed_after: 3.years.ago)
         end
       end
 
       it 'returns argument error if closed before is after closed after' do
-        expect_graphql_error_to_be_created(Gitlab::Graphql::Errors::ArgumentError, 'closedBefore must be on or after closedAfter.') do
+        expect_graphql_error_to_be_created(
+          Gitlab::Graphql::Errors::ArgumentError, 'closedBefore must be on or after closedAfter.'
+        ) do
           resolve_mr(project, closed_before: 5.days.ago, closed_after: 3.days.ago)
         end
       end
@@ -349,7 +354,10 @@ RSpec.describe Resolvers::MergeRequestsResolver, feature_category: :code_review_
     end
 
     context 'with release argument' do
-      let_it_be(:release_in_project, freeze: false) { create(:release, :with_milestones, project: merge_request_1.project) }
+      let_it_be(:release_in_project, freeze: false) do
+        create(:release, :with_milestones, project: merge_request_1.project)
+      end
+
       let_it_be(:milestone, freeze: false) { release_in_project.milestones.last }
 
       before_all do
@@ -523,7 +531,10 @@ RSpec.describe Resolvers::MergeRequestsResolver, feature_category: :code_review_
       end
 
       let(:all_mrs) do
-        [merge_request_1, merge_request_2, merge_request_3, merge_request_4, merge_request_5, merge_request_6, merge_request_with_milestone]
+        [
+          merge_request_1, merge_request_2, merge_request_3, merge_request_4, merge_request_5, merge_request_6,
+          merge_request_with_milestone
+        ]
       end
 
       it 'returns merge requests created within a given period' do
@@ -583,8 +594,14 @@ RSpec.describe Resolvers::MergeRequestsResolver, feature_category: :code_review_
       let_it_be(:parent) { project }
       let_it_be(:issuable1) { create(:merge_request, :unique_branches, title: 'Fixed a bug', **common_attrs) }
       let_it_be(:issuable1) { create(:merge_request, :unique_branches, title: 'first created', **common_attrs) }
-      let_it_be(:issuable2) { create(:merge_request, :unique_branches, title: 'second created', description: 'text 1', **common_attrs) }
-      let_it_be(:issuable3) { create(:merge_request, :unique_branches, title: 'third', description: 'text 2', **common_attrs) }
+      let_it_be(:issuable2) do
+        create(:merge_request, :unique_branches, title: 'second created', description: 'text 1', **common_attrs)
+      end
+
+      let_it_be(:issuable3) do
+        create(:merge_request, :unique_branches, title: 'third', description: 'text 2', **common_attrs)
+      end
+
       let_it_be(:issuable4, freeze: false) { create(:merge_request, :unique_branches, **common_attrs) }
 
       let_it_be(:finder_class) { MergeRequestsFinder }
@@ -618,7 +635,10 @@ RSpec.describe Resolvers::MergeRequestsResolver, feature_category: :code_review_
     end
 
     context 'with blob path argument' do
-      subject(:resolve_query) { resolve_mr(project, blob_path: blob_path, target_branches: target_branches, state: state, created_after: created_after) }
+      subject(:resolve_query) do
+        resolve_mr(project, blob_path: blob_path, target_branches: target_branches, state: state,
+          created_after: created_after)
+      end
 
       let(:blob_path) { 'files/ruby/feature.rb' }
       let(:state) { 'opened' }
@@ -633,7 +653,9 @@ RSpec.describe Resolvers::MergeRequestsResolver, feature_category: :code_review_
         let(:state) { nil }
 
         it 'raises an ArgumentError' do
-          expect_graphql_error_to_be_created(Gitlab::Graphql::Errors::ArgumentError, 'state field must be specified to filter by blobPath') do
+          expect_graphql_error_to_be_created(
+            Gitlab::Graphql::Errors::ArgumentError, 'state field must be specified to filter by blobPath'
+          ) do
             resolve_query
           end
         end
@@ -643,7 +665,9 @@ RSpec.describe Resolvers::MergeRequestsResolver, feature_category: :code_review_
         let(:target_branches) { nil }
 
         it 'raises an ArgumentError' do
-          expect_graphql_error_to_be_created(Gitlab::Graphql::Errors::ArgumentError, 'targetBranches field must be specified to filter by blobPath') do
+          expect_graphql_error_to_be_created(
+            Gitlab::Graphql::Errors::ArgumentError, 'targetBranches field must be specified to filter by blobPath'
+          ) do
             resolve_query
           end
         end
@@ -653,7 +677,9 @@ RSpec.describe Resolvers::MergeRequestsResolver, feature_category: :code_review_
         let(:created_after) { nil }
 
         it 'raises an ArgumentError' do
-          expect_graphql_error_to_be_created(Gitlab::Graphql::Errors::ArgumentError, 'createdAfter field must be specified to filter by blobPath') do
+          expect_graphql_error_to_be_created(
+            Gitlab::Graphql::Errors::ArgumentError, 'createdAfter field must be specified to filter by blobPath'
+          ) do
             resolve_query
           end
         end
@@ -663,7 +689,9 @@ RSpec.describe Resolvers::MergeRequestsResolver, feature_category: :code_review_
         let(:created_after) { 31.days.ago }
 
         it 'raises an ArgumentError' do
-          expect_graphql_error_to_be_created(Gitlab::Graphql::Errors::ArgumentError, 'createdAfter must be within the last 30 days to filter by blobPath') do
+          expect_graphql_error_to_be_created(
+            Gitlab::Graphql::Errors::ArgumentError, 'createdAfter must be within the last 30 days to filter by blobPath'
+          ) do
             resolve_query
           end
         end
@@ -692,18 +720,24 @@ RSpec.describe Resolvers::MergeRequestsResolver, feature_category: :code_review_
 
     context 'when using negated argument' do
       context 'with assignee' do
-        it do
+        it 'excludes merge requests assigned to the user' do
           result = resolve_mr(project, not: { assignee_usernames: [current_user.username] })
 
-          expect(result).to contain_exactly(merge_request_1, merge_request_2, merge_request_4, merge_request_5, merge_request_6, merge_request_with_milestone)
+          expect(result).to contain_exactly(
+            merge_request_1, merge_request_2, merge_request_4, merge_request_5, merge_request_6,
+            merge_request_with_milestone
+          )
         end
       end
 
       context 'with reviewer' do
-        it do
+        it 'excludes merge requests the user is reviewing' do
           result = resolve_mr(project, not: { reviewer_username: current_user.username })
 
-          expect(result).to contain_exactly(merge_request_1, merge_request_3, merge_request_4, merge_request_5, merge_request_6, merge_request_with_milestone)
+          expect(result).to contain_exactly(
+            merge_request_1, merge_request_3, merge_request_4, merge_request_5, merge_request_6,
+            merge_request_with_milestone
+          )
         end
       end
     end
@@ -777,7 +811,7 @@ RSpec.describe Resolvers::MergeRequestsResolver, feature_category: :code_review_
       end
 
       context 'when sorting by title' do
-        let_it_be(:project, freeze: false) { create(:project, :repository) }
+        let_it_be(:project, freeze: false) { create(:project, :repository, developers: current_user) }
         let_it_be(:mr1) { create(:merge_request, :unique_branches, title: 'foo', source_project: project) }
         let_it_be(:mr2) { create(:merge_request, :unique_branches, title: 'bar', source_project: project) }
         let_it_be(:mr3) { create(:merge_request, :unique_branches, title: 'baz', source_project: project) }
@@ -799,7 +833,7 @@ RSpec.describe Resolvers::MergeRequestsResolver, feature_category: :code_review_
     let(:test_resolver_class) do
       Class.new(Resolvers::MergeRequestsResolver) do
         # Make private methods public
-        public :prepare_finder_params, :prepare_assignee_username_params, :rewrite_param_name
+        public :prepare_finder_params, :rewrite_param_name
       end
     end
 
@@ -811,7 +845,7 @@ RSpec.describe Resolvers::MergeRequestsResolver, feature_category: :code_review_
 
     describe '#prepare_finder_params' do
       it 'converts :not to a hash' do
-        args = { not: { assignee_usernames: [current_user.username] } }
+        args = { not: { assignee_username: [current_user.username] } }
         result = resolver.prepare_finder_params(args)
 
         expect(result[:not]).to eq({ assignee_username: [current_user.username] })
@@ -835,38 +869,12 @@ RSpec.describe Resolvers::MergeRequestsResolver, feature_category: :code_review_
       it 'handles nested conditions' do
         args = {
           or: { assignee_usernames: ['user1'] },
-          not: { assignee_usernames: ['user2'] }
+          not: { assignee_username: ['user2'] }
         }
         result = resolver.prepare_finder_params(args)
 
         expect(result[:or]).to include(assignee_username: ['user1'])
         expect(result[:not]).to include(assignee_username: ['user2'])
-      end
-    end
-
-    describe '#prepare_assignee_username_params' do
-      it 'rewrites assignee_usernames to assignee_username in the main args' do
-        args = { assignee_usernames: %w[user1 user2] }
-        resolver.prepare_assignee_username_params(args)
-
-        expect(args[:assignee_username]).to eq(%w[user1 user2])
-        expect(args[:assignee_usernames]).to be_nil
-      end
-
-      it 'rewrites assignee_usernames in :or conditions' do
-        args = { or: { assignee_usernames: %w[user1 user2] } }
-        resolver.prepare_assignee_username_params(args)
-
-        expect(args[:or][:assignee_username]).to eq(%w[user1 user2])
-        expect(args[:or][:assignee_usernames]).to be_nil
-      end
-
-      it 'rewrites assignee_usernames in :not conditions' do
-        args = { not: { assignee_usernames: %w[user1 user2] } }
-        resolver.prepare_assignee_username_params(args)
-
-        expect(args[:not][:assignee_username]).to eq(%w[user1 user2])
-        expect(args[:not][:assignee_usernames]).to be_nil
       end
     end
 

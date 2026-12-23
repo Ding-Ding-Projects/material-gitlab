@@ -60,7 +60,8 @@ export default {
 <template>
   <gl-disclosure-dropdown
     v-gl-tooltip.left="s__('WorkItem|Checklist item actions')"
-    class="task-list-item-actions-wrapper"
+    class="task-list-item-actions-wrapper gl-select-none"
+    data-gfm-ignore
     category="tertiary"
     icon="ellipsis_v"
     no-caret

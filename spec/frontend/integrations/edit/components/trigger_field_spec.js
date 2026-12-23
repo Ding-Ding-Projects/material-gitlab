@@ -29,7 +29,7 @@ describe('TriggerField', () => {
 
     wrapper = shallowMount(TriggerField, {
       propsData: { ...defaultProps, ...props },
-      pinia,
+      global: { plugins: [pinia] },
     });
   };
 
@@ -44,10 +44,14 @@ describe('TriggerField', () => {
       expect(findGlFormCheckbox().attributes('disabled')).toBeUndefined();
     });
 
-    it('when isInheriting is true, renders disabled GlFormCheckbox', () => {
-      createComponent({ isInheriting: true });
+    describe('when isInheriting is true', () => {
+      beforeEach(() => {
+        createComponent({ isInheriting: true });
+      });
 
-      expect(findGlFormCheckbox().attributes('disabled')).toBeDefined();
+      it('renders disabled GlFormCheckbox', () => {
+        expect(findGlFormCheckbox().attributes('disabled')).toBeDefined();
+      });
     });
 
     it('renders correct title', () => {
@@ -56,6 +60,18 @@ describe('TriggerField', () => {
       expect(findGlFormCheckbox().text()).toMatchInterpolatedText(
         integrationTriggerEventTitles[defaultProps.event.name],
       );
+    });
+
+    describe('with the merge request event', () => {
+      beforeEach(() => {
+        createComponent({ props: { event: { name: 'merge_requests_events' } } });
+      });
+
+      it('renders the merge request title', () => {
+        expect(findGlFormCheckbox().text()).toBe(
+          'A merge request is created, merged, approved, closed, or reopened',
+        );
+      });
     });
 
     it('sets default value for hidden input', () => {

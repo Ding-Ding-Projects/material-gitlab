@@ -24,15 +24,23 @@ describe('MethodStep', () => {
     expect(findImportPanel().exists()).toBe(true);
   });
 
-  it('emits select-blank when the blank panel is clicked', async () => {
-    await findBlankPanel().trigger('click');
+  describe('when the blank panel is clicked', () => {
+    beforeEach(async () => {
+      await findBlankPanel().trigger('click');
+    });
 
-    expect(wrapper.emitted('select-blank')).toEqual([[]]);
+    it('emits select-blank', () => {
+      expect(wrapper.emitted('select-blank')).toEqual([[]]);
+    });
   });
 
-  it('emits select-template when the template panel is clicked', async () => {
-    await findTemplatePanel().trigger('click');
+  describe('when the template panel is clicked', () => {
+    beforeEach(async () => {
+      await findTemplatePanel().trigger('click');
+    });
 
-    expect(wrapper.emitted('select-template')).toEqual([[]]);
+    it('emits select-template', () => {
+      expect(wrapper.emitted('select-template')).toEqual([[]]);
+    });
   });
 });

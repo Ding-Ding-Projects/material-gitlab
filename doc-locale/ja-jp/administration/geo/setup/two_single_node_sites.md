@@ -1,7 +1,7 @@
 ---
 stage: Runtime
 group: Geo
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: ディザスターリカバリーのために、2つのシングルノードサイト間でGitLab Geoのレプリケーションを構成し、LinuxパッケージとDockerのインストールをサポートします。
 title: 2つの単一ノードサイト用のGeoをセットアップする
 ---
@@ -15,7 +15,7 @@ title: 2つの単一ノードサイト用のGeoをセットアップする
 
 このガイドでは、外部サービスを設定せずに、2つのLinuxパッケージインスタンスを使用する2つのシングルノードサイトインストール用にGitLab Geoをデプロイする方法について、簡潔な手順を説明します。このガイドは、[Docker](../../../install/docker/_index.md)に基づくインストールにも適用できます。
 
-前提要件: 
+前提条件: 
 
 - 少なくとも2つの独立して動作するGitLabサイトが必要です。サイトを作成するには、[GitLabのリファレンスアーキテクチャのドキュメント](../../reference_architectures/_index.md)を参照してください。
   - 1つのGitLabサイトが**Geo primary site**（Geoプライマリサイト）として機能します。各Geoサイトに異なるリファレンスアーキテクチャのサイズを使用できます。すでに動作しているGitLabインスタンスがある場合は、プライマリサイトとして使用できます。
@@ -25,7 +25,7 @@ title: 2つの単一ノードサイト用のGeoをセットアップする
 
 ## Linuxパッケージ（Omnibus）でのGeoの設定 {#set-up-geo-for-linux-package-omnibus}
 
-前提要件: 
+前提条件: 
 
 - [`pg_basebackup`ツール](https://www.postgresql.org/docs/16/app-pgbasebackup.html)を含むPostgreSQL 12以降を使用します。
 

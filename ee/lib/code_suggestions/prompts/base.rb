@@ -19,10 +19,6 @@ module CodeSuggestions
         params.dig(:current_file, :file_name).to_s
       end
 
-      def file_path_info
-        File.path(file_name)
-      end
-
       def extension
         File.extname(file_name).delete_prefix('.')
       end

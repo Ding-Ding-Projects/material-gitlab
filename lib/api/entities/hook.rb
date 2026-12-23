@@ -5,8 +5,15 @@ module API
     class Hook < Grape::Entity
       expose :id, documentation: { type: 'Integer', format: 'int64', example: 1 }
       expose :url, documentation: { type: 'String', example: 'https://webhook.site' }
-      expose :name, documentation: { type: 'String', example: 'Hook name' }
-      expose :description, documentation: { type: 'String', example: 'Hook description' }
+      expose :name, documentation: {
+        type: 'String', example: 'Hook name',
+        desc: 'Name of the hook. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/460887) in GitLab 17.1.'
+      }
+      expose :description, documentation: {
+        type: 'String', example: 'Hook description',
+        desc: 'Description of the hook. ' \
+          '[Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/460887) in GitLab 17.1.'
+      }
       expose :created_at, documentation: { type: 'DateTime', example: '2012-05-28T04:42:42-07:00' }
       expose :push_events, documentation: { type: 'Boolean' }
       expose :tag_push_events, documentation: { type: 'Boolean' }
@@ -14,10 +21,10 @@ module API
       expose :repository_update_events, documentation: { type: 'Boolean' }
       expose :enable_ssl_verification, documentation: { type: 'Boolean' }
       expose :organization_id,
-        if: ->(hook, _) { hook.is_a?(SystemHook) },
+        if: ->(hook, _) { hook.is_a?(::SystemHook) },
         documentation: { type: 'Integer', example: 1 }
 
-      expose :alert_status, documentation: { type: 'Symbol', example: :executable }
+      expose :alert_status, documentation: { type: 'String', example: 'executable' }
       expose :disabled_until, documentation: { type: 'DateTime', example: '2012-05-28T04:42:42-07:00' }
       expose :url_variables,
         if: ->(_, options) { options[:with_url_variables] != false },
@@ -31,14 +38,20 @@ module API
         documentation: { type: 'Hash', example: [{ "X-Custom-Header" => "value" }], is_array: true }
 
       expose :token_present,
-        documentation: { type: 'Boolean', example: false,
-                         desc: 'Whether a secret token is configured' } do |hook|
+        documentation: {
+          type: 'Boolean', example: false,
+          desc: 'Whether a secret token is configured. ' \
+            '[Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/231325) in GitLab 19.0.'
+        } do |hook|
         hook.token.present?
       end
 
       expose :signing_token_present,
-        documentation: { type: 'Boolean', example: false,
-                         desc: 'Whether an HMAC signing token is configured' } do |hook|
+        documentation: {
+          type: 'Boolean', example: false,
+          desc: 'Whether an HMAC signing token is configured. ' \
+            '[Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/231325) in GitLab 19.0.'
+        } do |hook|
         hook.signing_token.present?
       end
 

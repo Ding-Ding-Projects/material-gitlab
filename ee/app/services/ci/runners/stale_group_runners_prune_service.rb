@@ -17,7 +17,7 @@ module Ci
         Ci::Runner.belonging_to_group(namespace_id_batch).stale
       end
 
-      # rubocop: disable CodeReuse/ActiveRecord
+      # rubocop: disable CodeReuse/ActiveRecord -- pruning queries used only by this service
       def delete_stale_group_runners(namespace_ids)
         return 0 if namespace_ids.empty?
 

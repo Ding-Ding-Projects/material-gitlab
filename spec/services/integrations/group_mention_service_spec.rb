@@ -477,4 +477,58 @@ RSpec.describe Integrations::GroupMentionService, feature_category: :integration
       expect(execute).to be_success
     end
   end
+
+  describe '#mentioned_groups_with_integrations?' do
+    subject(:mentioned_groups_with_integrations?) do
+      described_class.new(mentionable, hook_data: nil, is_confidential: false).mentioned_groups_with_integrations?
+    end
+
+    let_it_be(:group_with_public_mention_events) { create(:group) }
+    let(:project) { public_project_without_group }
+    let(:description) { "@#{group_1.full_path}" }
+    let(:mentionable) do
+      create(:merge_request, source_project: project, author: author, description: description)
+    end
+
+    before_all do
+      create(:integrations_slack, :group, group: group_with_public_mention_events, group_mention_events: true,
+        group_confidential_mention_events: false)
+    end
+
+    context 'when no group is mentioned' do
+      let(:description) { nil }
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'when no mentioned group has group mention integrations' do
+      let(:description) { "@#{group_3.full_path}" }
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'when a mentioned group has group mention integrations' do
+      let(:description) { "@#{group_3.full_path} @#{group_1.full_path}" }
+
+      it { is_expected.to be(true) }
+
+      it 'does not check the visibility of the mentioned groups' do
+        expect(mentionable).not_to receive(:referenced_groups)
+
+        mentioned_groups_with_integrations?
+      end
+    end
+
+    context 'when a mentioned group only has non-confidential group mention integrations' do
+      let(:description) { "@#{group_with_public_mention_events.full_path}" }
+
+      it { is_expected.to be(true) }
+
+      context 'in a private project' do
+        let(:project) { private_project_without_group }
+
+        it { is_expected.to be(false) }
+      end
+    end
+  end
 end

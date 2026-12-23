@@ -89,13 +89,15 @@ describe('IdentityVerificationArkoseApp', () => {
     });
   });
 
-  it('shows a loading icon and removes it when Arkose Labs calls `onShown`', async () => {
-    expect(findLoadingIcon().exists()).toBe(true);
+  describe('when Arkose Labs calls `onShown`', () => {
+    it('shows a loading icon and removes it', async () => {
+      expect(findLoadingIcon().exists()).toBe(true);
 
-    onShown();
-    await nextTick();
+      onShown();
+      await nextTick();
 
-    expect(findLoadingIcon().exists()).toBe(false);
+      expect(findLoadingIcon().exists()).toBe(false);
+    });
   });
 
   describe('when Arkose Labs calls `onCompleted`', () => {

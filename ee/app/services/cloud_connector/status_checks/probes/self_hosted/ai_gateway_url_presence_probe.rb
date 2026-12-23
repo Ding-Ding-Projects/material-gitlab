@@ -24,16 +24,16 @@ module CloudConnector
           override :success_message
           def success_message
             format(_(
-              "Self hosted AI Gateway URL is set to %{url}. " \
+              "Local AI Gateway URL is set to %{url}. " \
                 "It can be changed in the GitLab Duo configuration."
             ), url: self_hosted_url)
           end
 
           def failure_message
-            format(_(
-              "Self hosted AI Gateway URL is not set. " \
-                "It can be changed in the GitLab Duo configuration." \
-            ))
+            _(
+              "Local AI Gateway URL is not set. " \
+                "Set it in the GitLab Duo configuration."
+            )
           end
         end
       end

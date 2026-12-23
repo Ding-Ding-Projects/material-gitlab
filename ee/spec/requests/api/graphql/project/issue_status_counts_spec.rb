@@ -8,7 +8,7 @@ RSpec.describe 'getting Issue counts by status', feature_category: :team_plannin
   let_it_be(:group) { create(:group) }
   let_it_be(:iteration) { create(:iteration, group: group) }
   let_it_be(:epic) { create(:epic, group: group) }
-  let_it_be(:project) { create(:project, :repository, group: group) }
+  let_it_be(:project) { create(:project, group: group) }
   let_it_be(:current_user) { create(:user) }
   let_it_be(:issue_opened1) { create(:issue, project: project, weight: 3, epic: epic) }
   let_it_be(:issue_opened2) { create(:issue, project: project, iteration: iteration) }

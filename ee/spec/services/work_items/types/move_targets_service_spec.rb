@@ -9,8 +9,7 @@ RSpec.describe WorkItems::Types::MoveTargetsService, feature_category: :team_pla
   let_it_be(:source_project) { create(:project, group: source_group) }
   let_it_be(:target_project) { create(:project, group: target_group) }
 
-  let(:source_provider) { WorkItems::TypesFramework::Provider.new(source_project.project_namespace) }
-  let(:issue_type) { source_provider.find_by_base_type(:issue) }
+  let(:issue_type) { build(:work_item_system_defined_type, :issue) }
 
   before do
     stub_licensed_features(epics: true)

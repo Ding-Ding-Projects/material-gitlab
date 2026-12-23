@@ -11,8 +11,8 @@ RSpec.shared_examples 'zoom quick actions' do
         fill_in 'Add a reply', with: "/zoom #{zoom_link}"
         click_button 'Comment'
 
-        expect(page).not_to have_content('Zoom meeting added')
-        expect(page).not_to have_content('Failed to add a Zoom meeting')
+        expect(page).to have_no_content('Zoom meeting added')
+        expect(page).to have_no_content('Failed to add a Zoom meeting')
         expect(ZoomMeeting.canonical_meeting_url(issue.reload)).not_to eq(zoom_link)
       end
     end
@@ -35,7 +35,7 @@ RSpec.shared_examples 'zoom quick actions' do
         click_button 'Comment'
 
         expect(page).to have_content('Failed to add a Zoom meeting')
-        expect(page).not_to have_content(zoom_link)
+        expect(page).to have_no_content(zoom_link)
       end
     end
 

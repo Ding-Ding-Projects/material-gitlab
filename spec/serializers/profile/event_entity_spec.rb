@@ -3,35 +3,10 @@
 require 'spec_helper'
 
 RSpec.describe Profile::EventEntity, feature_category: :user_profile do
-  # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-  # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-  # subject, or an in-memory mutation that survives reload/refind). Do not
-  # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-  # (see gitlab-org/gitlab#602925).
-  let_it_be(:group, freeze: false) { create(:group) } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- needs a persisted record for the serializer
-  # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-  # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-  # subject, or an in-memory mutation that survives reload/refind). Do not
-  # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-  # (see gitlab-org/gitlab#602925).
+  let_it_be(:group) { create(:group) } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- needs a persisted record for the serializer
   let_it_be(:project, freeze: false) { build(:project_empty_repo, group: group) }
-  # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-  # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-  # subject, or an in-memory mutation that survives reload/refind). Do not
-  # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-  # (see gitlab-org/gitlab#602925).
-  let_it_be(:user, freeze: false) { create(:user) } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- needs persisted user for merge_request author and event ownership
-  # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-  # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-  # subject, or an in-memory mutation that survives reload/refind). Do not
-  # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-  # (see gitlab-org/gitlab#602925).
-  let_it_be(:merge_request, freeze: false) { create(:merge_request, source_project: project, target_project: project) } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- needs persisted merge request for note association
-  # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-  # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-  # subject, or an in-memory mutation that survives reload/refind). Do not
-  # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-  # (see gitlab-org/gitlab#602925).
+  let_it_be(:user) { create(:user) } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- needs persisted user for merge_request author and event ownership
+  let_it_be(:merge_request) { create(:merge_request, source_project: project, target_project: project) } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- needs persisted merge request for note association
   let_it_be(:note, freeze: false) { build(:note_on_merge_request, noteable: merge_request, project: project) }
 
   let(:target_user) { user }
@@ -116,16 +91,44 @@ RSpec.describe Profile::EventEntity, feature_category: :user_profile do
                     "merge_request%5Bsource_branch%5D=#{event.branch_name}"
       expect(subject[:commit][:create_mr_path]).to eq(new_mr_path)
     end
+
+    context 'for a batch push' do
+      before do
+        build(:push_event_payload, event: event, action: :created, ref: nil, ref_count: 4, commit_to: nil,
+          commit_count: 0)
+      end
+
+      it 'exposes the ref count without a ref path' do
+        expect(subject[:ref]).to include(count: 4, name: nil, path: nil, is_new: true)
+      end
+
+      it 'does not expose commit' do
+        expect(subject).not_to have_key(:commit)
+      end
+    end
   end
 
   context 'for noteable events' do
+    let(:note) { build_stubbed(:note_on_merge_request, noteable: merge_request, project: project) }
     let(:event) { build(:event, :commented, project: project, target: note, author: target_user) }
+    let(:merge_request_url) { Gitlab::UrlBuilder.build(merge_request) }
 
     it 'exposes noteable fields' do
       expect(subject[:noteable][:type]).to eq(note.noteable_type)
       expect(subject[:noteable][:reference_link_text]).to eq(note.noteable.reference_link_text)
-      expect(subject[:noteable][:web_url]).to be_present
+      expect(subject[:noteable][:web_url]).to eq("#{merge_request_url}#note_#{note.id}")
       expect(subject[:noteable][:first_line_in_markdown]).to be_present
+    end
+
+    context 'when the note has no URL' do
+      before do
+        allow(Gitlab::UrlBuilder).to receive(:build).and_call_original
+        allow(Gitlab::UrlBuilder).to receive(:build).with(note).and_return(nil)
+      end
+
+      it 'exposes the noteable URL' do
+        expect(subject[:noteable][:web_url]).to eq(merge_request_url)
+      end
     end
   end
 

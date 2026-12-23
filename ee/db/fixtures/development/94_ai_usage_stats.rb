@@ -16,7 +16,6 @@ require 'active_support/testing/time_helpers'
 # The retention cohort is tunable via env vars, each falling back to the default
 # alongside its constant below: ie RETENTION_PERIOD_DAYS (capped at 90)
 
-# rubocop:disable Rails/Output -- this is a seed script
 class Gitlab::Seeder::AiUsageStats # rubocop:disable Style/ClassAndModuleChildren -- this is a seed script
   extend ActiveSupport::Testing::TimeHelpers
 
@@ -63,7 +62,6 @@ class Gitlab::Seeder::AiUsageStats # rubocop:disable Style/ClassAndModuleChildre
 
   def self.sync_to_postgres
     ::UsageEvents::DumpWriteBufferCronWorker.new.perform
-    ::Analytics::AiAnalytics::EventsCountAggregationWorker.new.perform
     ::Analytics::DumpAiUserMetricsWriteBufferCronWorker.new.perform
   end
 
@@ -74,14 +72,14 @@ class Gitlab::Seeder::AiUsageStats # rubocop:disable Style/ClassAndModuleChildre
     organization = namespace.organization
 
     # Find or create a Duo Pro add-on purchase for the namespace
-    add_on = GitlabSubscriptions::AddOn.find_by(name: 'duo_enterprise') ||
-      GitlabSubscriptions::AddOn.find_by(name: 'duo_pro')
+    add_on = GitlabSubscriptions::SystemDefined::AddOn.find_by(name: 'duo_enterprise') ||
+      GitlabSubscriptions::SystemDefined::AddOn.find_by(name: 'duo_pro')
     return unless add_on
 
     travel_to(TIME_PERIOD_DAYS.days.ago) do
       GitlabSubscriptions::AddOnPurchase.find_or_create_by!(
         namespace: namespace.root_ancestor,
-        subscription_add_on_id: add_on.id
+        subscription_add_on_uid: add_on.id
       ) do |purchase|
         purchase.organization = organization
         purchase.quantity = project.users.count
@@ -268,6 +266,9 @@ class Gitlab::Seeder::AiUsageStats # rubocop:disable Style/ClassAndModuleChildre
       generate_agent_platform_extras
     when /mcp/
       generate_mcp_extras
+    when /tool_.*_duo_chat/
+      # One read, one write and one unknown tool so toolAccess has every value.
+      { tool_name: %w[get_issue create_issue some_mcp_tool].sample, session_id: rand(1..1000), flow_type: 'chat' }
     else
       {}
     end
@@ -320,18 +321,18 @@ class Gitlab::Seeder::AiUsageStats # rubocop:disable Style/ClassAndModuleChildre
   end
 
   def generate_mcp_extras
-    has_tool_call_success = [true, false].sample.tap do |success|
-      break { failure_reason: nil, error_status: nil } if success
-
-      { failure_reason: %w[timeout permission_denied not_found].sample,
-        error_status: [404, 500, 403].sample }
-    end
-
-    {
-      session_id: rand(1..10000000),
+    success = [true, false].sample
+    extras = {
+      request_id: rand(1..10000000),
       tool_name: %w[get_file search_code list_files execute_command].sample,
-      has_tool_call_success: has_tool_call_success
+      has_tool_call_success: success
     }
+    return extras if success
+
+    extras.merge(
+      failure_reason: %w[bad_request unauthorized not_found rate_limited error].sample,
+      error_status: [404, 500, 403].sample
+    )
   end
 end
 
@@ -360,7 +361,7 @@ Gitlab::Seeder.quiet do
 
     In a Rails console session, enable ClickHouse for analytics and the feature flags:
 
-    Gitlab::CurrentSettings.current_application_settings.update(use_clickhouse_for_analytics: true)
+    Gitlab::CurrentSettings.update(use_clickhouse_for_analytics: true)
     "
   end
 
@@ -380,4 +381,3 @@ Gitlab::Seeder.quiet do
   puts "Successfully seeded '#{project.full_path}' for Ai Analytics!"
   puts "URL: #{Rails.application.routes.url_helpers.project_url(project)}"
 end
-# rubocop:enable Rails/Output

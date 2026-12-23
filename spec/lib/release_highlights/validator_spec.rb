@@ -8,12 +8,12 @@ RSpec.describe ReleaseHighlights::Validator, feature_category: :activation do
   let(:invalid_yaml_path) { 'spec/fixtures/whats_new/invalid.yml' }
 
   describe '#valid?' do
-    subject { validator.valid? }
+    subject(:valid) { validator.valid? }
 
     context 'with a valid file' do
       it 'passes entries to entry validator and returns true' do
         expect(ReleaseHighlights::Validator::Entry).to receive(:new).exactly(:twice).and_call_original
-        expect(subject).to be true
+        expect(valid).to be true
         expect(validator.errors).to be_empty
       end
     end
@@ -22,14 +22,14 @@ RSpec.describe ReleaseHighlights::Validator, feature_category: :activation do
       let(:yaml_path) { invalid_yaml_path }
 
       it 'returns false and has errors' do
-        expect(subject).to be false
+        expect(valid).to be false
         expect(validator.errors).not_to be_empty
       end
     end
   end
 
   describe '.validate_all!' do
-    subject { described_class.validate_all! }
+    subject(:validate_all) { described_class.validate_all! }
 
     before do
       allow(ReleaseHighlight).to receive(:file_paths).and_return(yaml_paths)
@@ -49,7 +49,7 @@ RSpec.describe ReleaseHighlights::Validator, feature_category: :activation do
   end
 
   describe '.error_message' do
-    subject do
+    subject(:error_message) do
       described_class.validate_all!
       described_class.error_message
     end
@@ -66,7 +66,7 @@ RSpec.describe ReleaseHighlights::Validator, feature_category: :activation do
       let(:yaml_path) { invalid_yaml_path }
 
       it 'returns a nice error message' do
-        expect(subject).to eq(<<-MESSAGE.strip_heredoc)
+        expect(error_message).to eq(<<-MESSAGE.strip_heredoc)
          ---------------------------------------------------------
          Validation failed for spec/fixtures/whats_new/invalid.yml
          ---------------------------------------------------------
@@ -80,7 +80,17 @@ RSpec.describe ReleaseHighlights::Validator, feature_category: :activation do
   describe 'when validating all files' do
     # Permit DNS requests to validate all URLs in the YAML files
     it 'they should have no errors', :permit_dns do
+      resolve_each_lookup_once
+
       expect(described_class.validate_all!).to be_truthy, described_class.error_message
+    end
+  end
+
+  def resolve_each_lookup_once
+    lookups = {}
+
+    allow(Addrinfo).to receive(:getaddrinfo).and_wrap_original do |original, *args, **kwargs|
+      lookups[[args, kwargs]] ||= original.call(*args, **kwargs)
     end
   end
 end

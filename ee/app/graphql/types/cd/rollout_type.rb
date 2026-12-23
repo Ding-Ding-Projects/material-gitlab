@@ -4,6 +4,7 @@ module Types
   module Cd
     class RolloutType < ::Types::BaseObject
       graphql_name 'CdRollout'
+      feature_category :continuous_delivery
       description 'Continuous deployment rollout.'
 
       connection_type_class Types::CountableConnectionType
@@ -87,6 +88,27 @@ module Types
         description: 'User who triggered the rollout, derived from its transition journal. ' \
           'Null if the rollout was triggered by a non-user principal (for example, a policy or schedule).',
         experiment: { milestone: '19.3' }
+
+      field :awaiting_approval, GraphQL::Types::Boolean,
+        null: false,
+        description: 'Indicates whether the rollout has an open approval gate awaiting a decision, ' \
+          'derived from its transition journal.',
+        experiment: { milestone: '19.3' }
+
+      field :gates, [::Types::Cd::RolloutGateType],
+        null: true,
+        description: 'Approval gates recorded against the rollout, in the order they were opened, ' \
+          'derived from its transition journal.',
+        resolver: ::Resolvers::Cd::RolloutGatesResolver,
+        experiment: { milestone: '19.4' }
+
+      def awaiting_approval
+        BatchLoader::GraphQL.for(object.id).batch do |rollout_ids, loader|
+          open_gate_rollout_ids = ::Cd::RolloutTransition.open_gate_rollout_ids(rollout_ids).to_set
+
+          rollout_ids.each { |rollout_id| loader.call(rollout_id, open_gate_rollout_ids.include?(rollout_id)) }
+        end
+      end
 
       def application
         ::Gitlab::Graphql::Loaders::BatchModelLoader.new(::Cd::Application, object.application_id).find

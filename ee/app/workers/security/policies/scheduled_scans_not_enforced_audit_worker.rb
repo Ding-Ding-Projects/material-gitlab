@@ -18,7 +18,7 @@ module Security
 
       def perform(project_id, current_user_id, schedule_id, branch)
         project = Project.find_by_id(project_id) || return
-        return unless project.licensed_feature_available?(:security_orchestration_policies)
+        return unless ::Security::PolicyAvailability.available?(project, :security_orchestration_policies)
 
         schedule = Security::OrchestrationPolicyRuleSchedule.find_by_id(schedule_id) || return
         current_user = User.find_by_id(current_user_id) || return

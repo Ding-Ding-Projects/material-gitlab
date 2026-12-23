@@ -9,7 +9,15 @@ module Geo
     end
 
     def user
-      @user ||= identify_using_ssh_key(gl_id)
+      @user ||=
+        case gl_id
+        when /\Akey-\d+\z/
+          identify_using_ssh_key(gl_id)
+        when /\Auser-\d+\z/
+          identify_using_user(gl_id)
+        when /\Ausername-[a-zA-Z0-9_\-.]+\z/
+          identify_using_username(gl_id)
+        end
     end
 
     def deploy_key

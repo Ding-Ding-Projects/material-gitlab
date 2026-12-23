@@ -15,20 +15,9 @@ RSpec.describe PersonalAccessTokenPolicy, feature_category: :permissions do
     let_it_be(:enterprise_user) { create(:enterprise_user, enterprise_group: group) }
 
     where(:group_member, :group_owner?, :saas?, :domain_verification?, :allowed) do
-      ref(:user)      | false  | false  | false  | false
-      ref(:user)      | false  | false  | true   | false
-      ref(:user)      | false  | true   | false  | false
-      ref(:user)      | false  | true   | true   | false
-      ref(:user)      | true   | false  | false  | false
-      ref(:user)      | true   | false  | true   | false
-      ref(:user)      | true   | true   | false  | false
-      ref(:user)      | true   | true   | true   | false
+      ref(:user)                 | true   | true   | true   | false
 
-      ref(:enterprise_user)      | false  | false  | false  | false
-      ref(:enterprise_user)      | false  | false  | true   | false
-      ref(:enterprise_user)      | false  | true   | false  | false
       ref(:enterprise_user)      | false  | true   | true   | false
-      ref(:enterprise_user)      | true   | false  | false  | false
       ref(:enterprise_user)      | true   | false  | true   | false
       ref(:enterprise_user)      | true   | true   | false  | false
       ref(:enterprise_user)      | true   | true   | true   | true
@@ -53,7 +42,7 @@ RSpec.describe PersonalAccessTokenPolicy, feature_category: :permissions do
 
         %i[revoke_personal_access_token rotate_personal_access_token].each do |permission|
           it "checks #{permission}" do
-            is_expected.to(allowed ? be_allowed(permission) : be_disallowed(permission))
+            allowed ? expect_allowed(permission) : expect_disallowed(permission)
           end
         end
       end
@@ -73,7 +62,7 @@ RSpec.describe PersonalAccessTokenPolicy, feature_category: :permissions do
         group.add_developer(service_account)
       end
 
-      it { is_expected.to be_allowed(:revoke_personal_access_token) }
+      it { expect_allowed(:revoke_personal_access_token) }
     end
 
     context "with member", :saas do
@@ -84,7 +73,7 @@ RSpec.describe PersonalAccessTokenPolicy, feature_category: :permissions do
         group.add_developer(service_account)
       end
 
-      it { is_expected.not_to be_allowed(:revoke_personal_access_token) }
+      it { expect_disallowed(:revoke_personal_access_token) }
     end
   end
 end

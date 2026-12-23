@@ -1,9 +1,11 @@
 <script>
 import { GlButton, GlLink, GlTooltipDirective } from '@gitlab/ui';
 import { __ } from '~/locale';
+import { projectPath } from '~/lib/utils/path_helpers/project';
 import ProjectAvatar from '~/vue_shared/components/project_avatar.vue';
 
 export default {
+  name: 'ProjectHeader',
   components: {
     ProjectAvatar,
     GlButton,
@@ -20,6 +22,9 @@ export default {
   },
   emits: ['remove'],
   computed: {
+    projectHref() {
+      return projectPath(this.project.path_with_namespace);
+    },
     title() {
       return __('Remove card');
     },
@@ -44,7 +49,7 @@ export default {
       <gl-link
         v-gl-tooltip
         class="gl-text-default"
-        :href="project.web_url"
+        :href="projectHref"
         :title="project.name_with_namespace"
         data-testid="project-link"
       >

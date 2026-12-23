@@ -12,7 +12,7 @@ RSpec.describe RegistrationsController, :with_current_organization, feature_cate
 
   before do
     allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_return(false)
-    allow(::AntiAbuse::IdentityVerification::Settings).to receive(:arkose_enabled?).and_return(false)
+    allow(::AntiAbuse::IdentityVerification::Settings).to receive(:arkose_challenge_required?).and_return(false)
   end
 
   describe 'GET #new' do
@@ -400,7 +400,7 @@ RSpec.describe RegistrationsController, :with_current_organization, feature_cate
     describe 'phone verification service daily transaction limit check' do
       it 'sets high risk attribute when phone verification limit is exceeded' do
         allow(Gitlab::ApplicationRateLimiter).to receive(:peek)
-          .with(:soft_phone_verification_transactions_limit, scope: :global)
+          .with(:soft_phone_verification_transactions_limit, scope: { scope: :global })
           .and_return(true)
         create_user
         expect(

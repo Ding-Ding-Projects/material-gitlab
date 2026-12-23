@@ -5,6 +5,7 @@ module Types
     graphql_name 'InstanceSecurityDashboard'
 
     authorize :read_instance_security_dashboard
+    authorize_granular_token permissions: :read_security_dashboard, boundary: :user, boundary_type: :user
 
     field :projects,
       Types::ProjectType.connection_type,

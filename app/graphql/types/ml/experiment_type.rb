@@ -7,6 +7,8 @@ module Types
       graphql_name 'MlExperiment'
       description 'Machine learning experiment in model experiments'
 
+      authorize_granular_token permissions: :read_ml_experiment, boundary: :project, boundary_type: :project
+
       connection_type_class Types::LimitedCountableConnectionType
 
       present_using ::Ml::ExperimentPresenter
@@ -34,7 +36,8 @@ module Types
       field :model_id, ::Types::GlobalIDType[::Ml::Model], null: true, description: 'ID of the model.'
 
       field :candidates, ::Types::Ml::CandidateType.connection_type, null: true,
-        description: 'Candidates of the experiment.'
+        description: 'Candidates of the experiment.',
+        resolver: ::Resolvers::Ml::CandidatesResolver
     end
   end
   # rubocop: enable Graphql/AuthorizeTypes

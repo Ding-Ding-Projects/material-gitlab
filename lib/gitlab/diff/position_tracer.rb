@@ -5,10 +5,7 @@
 module Gitlab
   module Diff
     class PositionTracer
-      attr_accessor :project
-      attr_accessor :old_diff_refs
-      attr_accessor :new_diff_refs
-      attr_accessor :paths
+      attr_accessor :project, :old_diff_refs, :new_diff_refs, :paths
 
       def initialize(project:, old_diff_refs:, new_diff_refs:, paths: nil)
         @project = project

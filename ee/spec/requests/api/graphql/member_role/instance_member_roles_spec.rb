@@ -38,10 +38,8 @@ RSpec.describe 'Query.instance_member_role', feature_category: :system_access do
     end
 
     context 'for an instance admin' do
-      context 'when on SaaS' do
+      context 'when on SaaS', :saas_gitlab_com_subscriptions do
         before do
-          stub_saas_features(gitlab_com_subscriptions: true)
-
           post_graphql(member_roles_query, current_user: admin)
         end
 
@@ -75,10 +73,8 @@ RSpec.describe 'Query.instance_member_role', feature_category: :system_access do
     end
 
     context 'for a group owner' do
-      context 'when on SaaS' do
+      context 'when on SaaS', :saas_gitlab_com_subscriptions do
         before do
-          stub_saas_features(gitlab_com_subscriptions: true)
-
           post_graphql(member_roles_query, current_user: user)
         end
 

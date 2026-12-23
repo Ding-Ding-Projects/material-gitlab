@@ -142,7 +142,7 @@ RSpec.describe Mutations::Issues::Create, feature_category: :team_planning do
           inputs.merge(expected_attributes).merge(epic_id: epic.to_global_id)
         end
 
-        context 'epics are available' do
+        context 'when epics are available' do
           before do
             stub_licensed_features(epics: true)
           end
@@ -152,7 +152,7 @@ RSpec.describe Mutations::Issues::Create, feature_category: :team_planning do
             expect(mutated_issue).to have_attributes(epic: epic)
           end
 
-          context 'the project is not in a group' do
+          context 'when the project is not in a group' do
             let(:project) { create(:project) }
 
             it 'is successful, but it does not add the epic' do
@@ -164,7 +164,7 @@ RSpec.describe Mutations::Issues::Create, feature_category: :team_planning do
           end
         end
 
-        context 'epics are unavailable' do
+        context 'when epics are unavailable' do
           it 'is unsuccessful' do
             expect(resolved_mutation[:errors]).to contain_exactly(/^Couldn't find Epic/)
           end

@@ -8,7 +8,7 @@ RSpec.describe 'querying duoWorkflowRunnerAvailable', feature_category: :duo_age
   let_it_be(:project) { create(:project, :with_duo_features_enabled) }
   let_it_be(:current_user) { create(:user, maintainer_of: project) }
 
-  let(:workload_tag) { ::Ai::DuoWorkflows::Workflow::WORKLOAD_TAG }
+  let(:workload_tag) { ::Ai::DuoWorkflows::Workflow.workload_tag_for(project) }
 
   def query_field(user: current_user)
     result = GitlabSchema.execute(%(
@@ -26,7 +26,10 @@ RSpec.describe 'querying duoWorkflowRunnerAvailable', feature_category: :duo_age
     # Stub the entitlement seams so the real :duo_workflow policy grant is exercised.
     allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :duo_workflow).and_return(true)
     allow(::Ai::DuoWorkflow).to receive(:duo_agent_platform_available?).with(project).and_return(true)
-    allow(current_user).to receive(:allowed_to_use?).and_return(true)
+    allow(::Ai::UserAuthorizer).to receive(:new).and_call_original
+    allow_next_instance_of(::Ai::UserAuthorizer, current_user) do |authorizer|
+      allow(authorizer).to receive(:allowed_to_use?).and_return(true)
+    end
   end
 
   it 'is false when the project has no runner that could pick up the workload' do
@@ -35,7 +38,7 @@ RSpec.describe 'querying duoWorkflowRunnerAvailable', feature_category: :duo_age
 
   it 'is true once a usable runner exists' do
     runner = create(:ci_runner, :instance, :online, tag_list: [workload_tag])
-    create(:ci_runner_machine, runner: runner, executor_type: :docker)
+    create(:ci_runner_manager, runner: runner, executor_type: :docker)
 
     expect(query_field).to be(true)
   end
@@ -56,7 +59,7 @@ RSpec.describe 'querying duoWorkflowRunnerAvailable', feature_category: :duo_age
 
     it 'is the type of the runner that satisfied the check' do
       runner = create(:ci_runner, :instance, :online, tag_list: [workload_tag])
-      create(:ci_runner_machine, runner: runner, executor_type: :docker)
+      create(:ci_runner_manager, runner: runner, executor_type: :docker)
 
       expect(query_both).to eq(
         'duoWorkflowRunnerAvailable' => true,
@@ -88,5 +91,19 @@ RSpec.describe 'querying duoWorkflowRunnerAvailable', feature_category: :duo_age
     GitlabSchema.execute(%(
       query { project(fullPath: "#{project.full_path}") { id } }
     ), context: { current_user: current_user })
+  end
+
+  it 'can be requested for at most 10 projects in one query', :aggregate_failures do
+    query_for = ->(count) do
+      aliases = Array.new(count) do |i|
+        %(p#{i}: project(fullPath: "#{project.full_path}") { duoWorkflowRunnerAvailable })
+      end
+
+      GitlabSchema.execute("query { #{aliases.join("\n")} }", context: { current_user: current_user }).as_json
+    end
+
+    expect(query_for.call(10)['errors']).to be_nil
+    expect(query_for.call(11)['errors'].pluck('message'))
+      .to include('"duoWorkflowRunnerAvailable" field can be requested only for 10 Project(s) at a time.')
   end
 end

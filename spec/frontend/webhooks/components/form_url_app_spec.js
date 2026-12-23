@@ -199,14 +199,20 @@ describe('FormUrlApp', () => {
     });
 
     describe('token will be cleared warning', () => {
-      it('is hidden when URL has not changed', () => {
-        expect(findAlert().exists()).toBe(false);
+      describe('when URL has not changed', () => {
+        it('is hidden', () => {
+          expect(findAlert().exists()).toBe(false);
+        });
       });
 
-      it('is hidden when URL has changed but webhook has no secret token', async () => {
-        await findUrlInput().vm.$emit('input', 'another_url');
+      describe('when URL has changed but webhook has no secret token', () => {
+        beforeEach(async () => {
+          await findUrlInput().vm.$emit('input', 'another_url');
+        });
 
-        expect(findAlert().exists()).toBe(false);
+        it('is hidden', () => {
+          expect(findAlert().exists()).toBe(false);
+        });
       });
 
       describe('when webhook has a secret token', () => {
@@ -220,14 +226,20 @@ describe('FormUrlApp', () => {
           });
         });
 
-        it('is hidden when URL has not changed', () => {
-          expect(findAlert().exists()).toBe(false);
+        describe('when URL has not changed', () => {
+          it('is hidden', () => {
+            expect(findAlert().exists()).toBe(false);
+          });
         });
 
-        it('is displayed when URL has changed', async () => {
-          await findUrlInput().vm.$emit('input', 'another_url');
+        describe('when URL has changed', () => {
+          beforeEach(async () => {
+            await findUrlInput().vm.$emit('input', 'another_url');
+          });
 
-          expect(findAlert().exists()).toBe(true);
+          it('is displayed', () => {
+            expect(findAlert().exists()).toBe(true);
+          });
         });
       });
     });
@@ -244,24 +256,28 @@ describe('FormUrlApp', () => {
       resetHTMLFixture();
     });
 
-    it.each`
+    describe.each`
       url                       | state        | scrollToElementCalls
       ${null}                   | ${undefined} | ${1}
       ${''}                     | ${undefined} | ${1}
       ${'https://example.com/'} | ${'true'}    | ${0}
-    `('when URL is `$url`, state is `$state`', async ({ url, state, scrollToElementCalls }) => {
-      createComponent();
+    `('when URL is `$url`', ({ url, state, scrollToElementCalls }) => {
+      beforeEach(async () => {
+        createComponent();
 
-      findUrlInput().vm.$emit('input', url);
+        findUrlInput().vm.$emit('input', url);
 
-      await submitForm();
+        await submitForm();
+      });
 
-      expect(findUrlInputGroup().attributes('state')).toBe(state);
-      expect(findUrlInputGroup().attributes('invalid-feedback')).toBe('A URL is required.');
-      expect(scrollToElement).toHaveBeenCalledTimes(scrollToElementCalls);
+      it('sets the input state and feedback', () => {
+        expect(findUrlInputGroup().attributes('state')).toBe(state);
+        expect(findUrlInputGroup().props('invalidFeedback')).toBe('A URL is required.');
+        expect(scrollToElement).toHaveBeenCalledTimes(scrollToElementCalls);
+      });
     });
 
-    it.each`
+    describe.each`
       key      | value       | keyInvalidFeedback   | valueInvalidFeedback        | scrollToElementCalls
       ${null}  | ${null}     | ${inputRequiredText} | ${inputRequiredText}        | ${1}
       ${null}  | ${'random'} | ${inputRequiredText} | ${'Must match part of URL'} | ${1}
@@ -270,22 +286,28 @@ describe('FormUrlApp', () => {
       ${'key'} | ${'secret'} | ${null}              | ${null}                     | ${0}
     `(
       'when key is `$key` and value is `$value`',
-      async ({ key, value, keyInvalidFeedback, valueInvalidFeedback, scrollToElementCalls }) => {
-        createComponent();
+      ({ key, value, keyInvalidFeedback, valueInvalidFeedback, scrollToElementCalls }) => {
+        let maskItem;
 
-        findUrlInput().vm.$emit('input', 'http://example.com?password=secret');
+        beforeEach(async () => {
+          createComponent();
 
-        await findAddItemButton().vm.$emit('click');
+          findUrlInput().vm.$emit('input', 'http://example.com?password=secret');
 
-        const maskItem = findAllUrlMaskItems().at(0);
-        const mockInput = { index: 0, key, value };
-        maskItem.vm.$emit('input', mockInput);
+          await findAddItemButton().vm.$emit('click');
 
-        await submitForm();
+          maskItem = findAllUrlMaskItems().at(0);
+          const mockInput = { index: 0, key, value };
+          maskItem.vm.$emit('input', mockInput);
 
-        expect(maskItem.props('keyInvalidFeedback')).toBe(keyInvalidFeedback);
-        expect(maskItem.props('valueInvalidFeedback')).toBe(valueInvalidFeedback);
-        expect(scrollToElement).toHaveBeenCalledTimes(scrollToElementCalls);
+          await submitForm();
+        });
+
+        it('shows the expected validation feedback', () => {
+          expect(maskItem.props('keyInvalidFeedback')).toBe(keyInvalidFeedback);
+          expect(maskItem.props('valueInvalidFeedback')).toBe(valueInvalidFeedback);
+          expect(scrollToElement).toHaveBeenCalledTimes(scrollToElementCalls);
+        });
       },
     );
 

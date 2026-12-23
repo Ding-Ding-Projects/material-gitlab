@@ -7,7 +7,6 @@ import { formatGraphQLError } from 'ee/ci/secrets/utils';
 import CrudComponent from '~/vue_shared/components/crud_component.vue';
 import { ACCESS_LEVELS_INTEGER_TO_STRING } from '~/access_level/constants';
 import {
-  PERMISSION_CATEGORY_GROUP,
   PERMISSION_CATEGORY_ROLE,
   PERMISSION_CATEGORY_USER,
   ALERT_CONTAINER_CLASSNAME,
@@ -56,6 +55,7 @@ export default {
       query() {
         return this.contextConfig.getPermissions.query;
       },
+      context: { featureCategory: 'secrets_management' },
       variables() {
         return {
           fullPath: this.fullPath,
@@ -89,14 +89,12 @@ export default {
         return '';
       }
 
-      const { id, type, user, group } = this.permissionToBeDeleted;
+      const { id, type, user } = this.permissionToBeDeleted;
       const role = ACCESS_LEVELS_INTEGER_TO_STRING[id] || '';
       let principalName = upperFirst(role.toLowerCase());
 
       if (type === PERMISSION_CATEGORY_USER) {
         principalName = user.name;
-      } else if (type === PERMISSION_CATEGORY_GROUP) {
-        principalName = group.name;
       }
 
       return sprintf(
@@ -125,13 +123,6 @@ export default {
     },
     isLoading() {
       return this.$apollo.queries.permissions.loading;
-    },
-    groupPermissions() {
-      return (
-        this.permissions.filter(
-          (permission) => permission.principal.type === PERMISSION_CATEGORY_GROUP,
-        ) || []
-      );
     },
     rolePermissions() {
       return (
@@ -166,6 +157,7 @@ export default {
               type: this.permissionToBeDeleted.type,
             },
           },
+          context: { featureCategory: 'secrets_management' },
         });
 
         const error = data?.secretsPermissionDelete.errors[0];
@@ -211,20 +203,15 @@ export default {
   },
   CREATE_OPTIONS: [
     {
-      text: __('Users'),
-      value: PERMISSION_CATEGORY_USER,
-    },
-    {
-      text: __('Groups'),
-      value: PERMISSION_CATEGORY_GROUP,
-    },
-    {
       text: __('Roles'),
       value: PERMISSION_CATEGORY_ROLE,
     },
+    {
+      text: __('Users'),
+      value: PERMISSION_CATEGORY_USER,
+    },
   ],
   ALERT_CONTAINER_CLASSNAME,
-  PERMISSION_CATEGORY_GROUP,
   PERMISSION_CATEGORY_ROLE,
   PERMISSION_CATEGORY_USER,
 };
@@ -256,10 +243,7 @@ export default {
       </div>
     </gl-modal>
     <div :class="$options.ALERT_CONTAINER_CLASSNAME" class="gl-mt-5"></div>
-    <crud-component
-      :title="s__('SecretsManagerPermissions|Secrets manager user permissions')"
-      class="gl-mt-5"
-    >
+    <crud-component :title="s__('SecretsManagerPermissions|User permissions')" class="gl-mt-5">
       <template #actions>
         <gl-collapsible-listbox
           v-if="canManageSecretsManager"
@@ -271,23 +255,17 @@ export default {
       </template>
       <template #default>
         <gl-loading-icon v-if="isLoading" />
-        <gl-tabs v-else>
-          <permissions-table
-            :can-delete="canManageSecretsManager"
-            :items="userPermissions"
-            :permission-category="$options.PERMISSION_CATEGORY_USER"
-            @delete-permission="openDeleteModal"
-          />
-          <permissions-table
-            :can-delete="canManageSecretsManager"
-            :items="groupPermissions"
-            :permission-category="$options.PERMISSION_CATEGORY_GROUP"
-            @delete-permission="openDeleteModal"
-          />
+        <gl-tabs v-else content-class="!gl-pt-0">
           <permissions-table
             :can-delete="canManageSecretsManager"
             :items="rolePermissions"
             :permission-category="$options.PERMISSION_CATEGORY_ROLE"
+            @delete-permission="openDeleteModal"
+          />
+          <permissions-table
+            :can-delete="canManageSecretsManager"
+            :items="userPermissions"
+            :permission-category="$options.PERMISSION_CATEGORY_USER"
             @delete-permission="openDeleteModal"
           />
         </gl-tabs>

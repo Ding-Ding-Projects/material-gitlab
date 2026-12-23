@@ -10,6 +10,7 @@ module Mutations
           boundary_argument: :group_path, boundary_type: :group
 
         include ::AuditEvents::LegacyDestinationSyncHelper
+        include ::Mutations::AuditEvents::DestinationRateLimitable
 
         argument :name, GraphQL::Types::String,
           required: false,
@@ -41,6 +42,8 @@ module Mutations
 
         def resolve(group_path:, access_key_xid:, secret_access_key:, bucket_name:, aws_region:, name: nil)
           group = authorized_find!(group_path)
+          return destination_rate_limited_response if destination_rate_limited?
+
           config_attributes = {
             group: group,
             access_key_xid: access_key_xid,

@@ -21,7 +21,6 @@ module EE
     def update_dependency_proxy_size
       super
 
-      self.dependency_proxy_size += ::VirtualRegistries::Packages::Maven::Cache::Entry.for_group(namespace).sum(:size)
       self.dependency_proxy_size += ::VirtualRegistries::Packages::Maven::Cache::Remote::Entry
                                       .for_group(namespace)
                                       .sum(:size)

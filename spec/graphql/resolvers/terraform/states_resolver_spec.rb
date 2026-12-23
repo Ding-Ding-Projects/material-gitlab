@@ -18,10 +18,10 @@ RSpec.describe Resolvers::Terraform::StatesResolver do
     let(:ctx) { Hash(current_user: user) }
     let(:user) { create(:user, developer_of: project) }
 
-    subject { resolve(described_class, obj: project, ctx: ctx) }
+    subject(:resolved) { resolve(described_class, obj: project, ctx: ctx) }
 
     it 'returns states associated with the agent' do
-      expect(subject).to contain_exactly(production_state, staging_state)
+      expect(resolved).to contain_exactly(production_state, staging_state)
     end
 
     context 'user does not have permission' do
@@ -36,16 +36,16 @@ RSpec.describe Resolvers::Terraform::StatesResolver.single do
   it { expect(described_class).to be < Resolvers::Terraform::StatesResolver }
 
   describe 'arguments' do
-    subject { described_class.arguments[argument] }
+    subject(:argument_def) { described_class.arguments[argument] }
 
     describe 'name' do
       let(:argument) { 'name' }
 
-      it do
-        expect(subject).to be_present
-        expect(subject.type).to be_kind_of GraphQL::Schema::NonNull
-        expect(subject.type.unwrap).to eq GraphQL::Types::String
-        expect(subject.description).to be_present
+      it 'is a required String argument with a description' do
+        expect(argument_def).to be_present
+        expect(argument_def.type).to be_kind_of GraphQL::Schema::NonNull
+        expect(argument_def.type.unwrap).to eq GraphQL::Types::String
+        expect(argument_def.description).to be_present
       end
     end
   end

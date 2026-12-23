@@ -52,7 +52,7 @@ RSpec.describe WorkItems::CreateService, feature_category: :team_planning do
 
         context 'when template is set on the instance level' do
           let(:opts) { { title: 'Awesome work_item', description: description, work_item_type: type } }
-          let(:application_settings) { ::Gitlab::CurrentSettings.current_application_settings }
+          let(:application_settings) { ::Gitlab::CurrentSettings.writable_application_settings }
 
           before do
             application_settings.update!(file_template_project_id: template_project.id)
@@ -165,6 +165,29 @@ RSpec.describe WorkItems::CreateService, feature_category: :team_planning do
           end
         end
 
+        describe 'without the status license' do
+          before do
+            stub_licensed_features(epics: true, subepics: true, epic_colors: true, custom_file_templates: true,
+              work_item_status: false)
+          end
+
+          it 'still writes the default status row' do
+            expect { service_result }.to change { WorkItems::Statuses::CurrentStatus.count }.by(1)
+            expect(service_result[:status]).to be(:success)
+          end
+
+          context 'when rows are not written without a license' do
+            before do
+              stub_feature_flags(work_item_status_rows_without_license: false)
+            end
+
+            it 'does not write a status row' do
+              expect { service_result }.not_to change { WorkItems::Statuses::CurrentStatus.count }
+              expect(service_result[:status]).to be(:success)
+            end
+          end
+        end
+
         describe 'for custom statuses widget' do
           let(:status) { build(:work_item_system_defined_status, :to_do) }
 
@@ -189,6 +212,21 @@ RSpec.describe WorkItems::CreateService, feature_category: :team_planning do
                 expect(service_result[:message])
                   .to eq('State event and status widget cannot be changed at the same time')
               end
+            end
+          end
+
+          context "when state_event and a status name are both present" do
+            let(:widget_params) { { status_widget: { name: 'Done' } } }
+
+            before do
+              opts[:state_event] = "close"
+            end
+
+            it 'returns an error' do
+              expect { service_result }.not_to change { WorkItem.count }
+              expect(service_result[:status]).to eq(:error)
+              expect(service_result[:message])
+                .to eq('State event and status widget cannot be changed at the same time')
             end
           end
 
@@ -411,6 +449,47 @@ RSpec.describe WorkItems::CreateService, feature_category: :team_planning do
         expect { service_result }
           .to not_change { WorkItem.count }
           .and not_change { Epic.count }
+      end
+    end
+  end
+
+  describe 'a Service Desk ticket without the status license' do
+    let_it_be(:group) { create(:group) }
+    let_it_be(:project) { create(:project, :private, group: group, service_desk_enabled: true) }
+
+    let(:ticket_type) { ::WorkItems::TypesFramework::Provider.new(group).find_by_base_type(:ticket) }
+    let(:service_result) do
+      described_class.new(
+        container: project,
+        current_user: Users::Internal.in_organization(project.organization_id).support_bot,
+        params: { title: 'From email', work_item_type_id: ticket_type.id, external_author: 'user@example.com' },
+        perform_spam_check: false
+      ).execute
+    end
+
+    before do
+      allow(::ServiceDesk).to receive(:supported?).and_return(true)
+      stub_licensed_features(work_item_status: false)
+    end
+
+    it 'creates the ticket without a status row' do
+      expect(service_result[:status]).to be(:success)
+      expect(service_result[:work_item].current_status).to be_nil
+    end
+
+    context 'when the group has custom lifecycles' do
+      let_it_be(:open_status) { create(:work_item_custom_status, :open, namespace: group) }
+
+      before do
+        create(:work_item_custom_lifecycle, :for_issues, namespace: group, default_open_status: open_status)
+      end
+
+      it 'writes the Issue lifecycle default status and persists the ticket lifecycle connection',
+        :aggregate_failures do
+        expect(service_result[:status]).to be(:success)
+        expect(service_result[:work_item].current_status.custom_status).to eq(open_status)
+        expect(::WorkItems::TypeCustomLifecycle.with_namespace_id(group.id).exists?(work_item_type_id: ticket_type.id))
+          .to be(true)
       end
     end
   end

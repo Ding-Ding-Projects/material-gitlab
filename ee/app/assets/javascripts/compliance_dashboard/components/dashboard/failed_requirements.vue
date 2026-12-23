@@ -24,8 +24,8 @@ export default {
   },
   computed: {
     isEmpty() {
-      const { passed, failed, pending } = this.failedRequirements;
-      return passed + failed + pending === 0;
+      const { passed, failed, pending, notApplicable } = this.failedRequirements;
+      return passed + failed + pending + (notApplicable ?? 0) === 0;
     },
   },
 

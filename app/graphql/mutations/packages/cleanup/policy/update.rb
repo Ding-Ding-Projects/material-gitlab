@@ -26,6 +26,15 @@ module Mutations
               :keep_n_duplicated_package_files
             )
 
+          argument :delete_generic_packages_not_downloaded_in_days,
+            GraphQL::Types::Int,
+            required: false,
+            experiment: { milestone: '19.6' },
+            description: copy_field_description(
+              Types::Packages::Cleanup::PolicyType,
+              :delete_generic_packages_not_downloaded_in_days
+            )
+
           field :packages_cleanup_policy,
             Types::Packages::Cleanup::PolicyType,
             null: true,

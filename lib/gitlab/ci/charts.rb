@@ -36,7 +36,7 @@ module Gitlab
         # rubocop: disable CodeReuse/ActiveRecord
         def collect
           created_at_arel = ::Ci::Pipeline.arel_table['created_at']
-          pipelines_by_interval = project.all_pipelines
+          pipelines_by_interval = ::Ci::ProjectPipelines.new(project).all_pipelines
             .where(created_at_arel.gteq(@from))
             .where(created_at_arel.lteq(@to))
             .group("date_trunc('#{interval}', #{::Ci::Pipeline.table_name}.created_at)")
@@ -130,7 +130,7 @@ module Gitlab
         end
 
         def collect
-          commits = project.all_pipelines.last(30)
+          commits = ::Ci::ProjectPipelines.new(project).all_pipelines.last(30)
 
           commits.each do |commit|
             @labels << commit.short_sha

@@ -16,34 +16,31 @@ module API
       end
 
       params :shared_params do
-        optional :user_id, type: Integer, desc: 'The ID of a user with access to the project'
-        optional :group_id, type: Integer, desc: 'The ID of a group with access to the project'
+        optional :user_id, type: Integer, desc: 'ID of the user to grant access to.'
+        optional :group_id, type: Integer, desc: 'ID of the group to grant access to.'
         optional :group_inheritance_type,
           type: Integer,
           values: ::ProtectedEnvironments::Authorizable::GROUP_INHERITANCE_TYPE.values,
-          desc: 'Specify whether to take inherited group membership into account. Use `0` for direct ' \
-                'group membership or `1` for all inherited groups. Default is `0`'
+          desc: 'Whether to include inherited group membership. Use `0` for direct group membership only, or `1` to include inherited groups. Defaults to `0`.'
       end
 
       params :shared_update_params do
-        optional :id, type: Integer, desc: 'The ID of the approval rule to update'
-        optional :_destroy, type: Boolean, desc: 'Deletes the object when true'
+        optional :id, type: Integer, desc: 'ID of an existing entry to update.'
+        optional :_destroy, type: Boolean, desc: 'If `true`, deletes the object.'
       end
 
       params :deploy_access_levels do
         requires :deploy_access_levels,
           as: :deploy_access_levels_attributes,
           type: Array,
-          desc: 'Array of access levels allowed to deploy, with each described by a hash. One of ' \
-                '`user_id`, `group_id` or `access_level`. They take the form of `{user_id: integer}`, ' \
-                '`{group_id: integer}` or `{access_level: integer}` respectively.' do
+          desc: 'Array of access levels allowed to deploy to the environment, with each entry specifying a user, group, or access level.' do
           use :shared_params
 
           # rubocop:disable API/AccessLevelStringType -- Introduced before the cop
           optional :access_level,
             type: Integer,
             values: ::ProtectedEnvironments::DeployAccessLevel::ALLOWED_ACCESS_LEVELS,
-            desc: 'The access levels allowed to deploy'
+            desc: 'Access level allowed to deploy to the environment.'
           # rubocop:enable API/AccessLevelStringType
         end
       end
@@ -52,10 +49,7 @@ module API
         optional :approval_rules,
           as: :approval_rules_attributes,
           type: Array,
-          desc: 'Array of access levels allowed to approve, with each described by a hash. One of ' \
-                '`user_id`, `group_id` or `access_level`. They take the form of `{user_id: integer}`, ' \
-                '`{group_id: integer}` or `{access_level: integer}` respectively. You can also specify the ' \
-                'number of required approvals from the specified entity with `required_approvals` field.' do
+          desc: 'Array of access levels allowed to approve deployments to the environment, with each entry specifying a user, group, or access level. Use `required_approvals` to set the number of approvals required from each entry.' do
           use :shared_params
           use :shared_update_params
 
@@ -63,13 +57,13 @@ module API
           optional :access_level,
             type: Integer,
             values: ::ProtectedEnvironments::ApprovalRule::ALLOWED_ACCESS_LEVELS,
-            desc: 'The access levels allowed to approve'
+            desc: 'Access level allowed to approve deployments to the environment.'
           # rubocop:enable API/AccessLevelStringType
 
           optional :required_approvals,
             type: Integer,
             default: 1,
-            desc: 'The number of approvals required for this rule'
+            desc: 'Number of approvals required for this rule.'
 
           given _destroy: ->(value) { value != true } do
             at_least_one_of :access_level, :user_id, :group_id
@@ -78,7 +72,7 @@ module API
       end
 
       params :optional_deploy_access_levels do
-        optional :deploy_access_levels, as: :deploy_access_levels_attributes, type: Array, desc: 'An array of users/groups allowed to deploy environment' do
+        optional :deploy_access_levels, as: :deploy_access_levels_attributes, type: Array, desc: 'Array of access levels allowed to deploy to the environment, with each entry specifying a user, group, or access level.' do
           use :shared_params
           use :shared_update_params
 
@@ -86,14 +80,14 @@ module API
           optional :access_level,
             type: Integer,
             values: ::ProtectedEnvironments::DeployAccessLevel::ALLOWED_ACCESS_LEVELS,
-            desc: 'The access levels allowed to deploy'
+            desc: 'Access level allowed to deploy to the environment.'
           # rubocop:enable API/AccessLevelStringType
         end
       end
     end
 
     params do
-      requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the project owned by the authenticated user'
+      requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.'
     end
 
     resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
@@ -109,6 +103,7 @@ module API
         detail 'Lists all protected environments for a specified project.'
         success ::API::Entities::ProtectedEnvironment
         failure [
+          { code: '403', message: 'Forbidden' },
           { code: '404', message: 'Not found' }
         ]
         is_array true
@@ -117,6 +112,7 @@ module API
       params do
         use :pagination
       end
+      route_setting :tier, :premium
       route_setting :authorization, permissions: :read_protected_environment, boundary_type: :project
       get ':id/protected_environments' do
         protected_environments = user_project.protected_environments.sorted_by_name
@@ -128,22 +124,26 @@ module API
         detail 'Retrieves a specified protected environment for a project.'
         success ::API::Entities::ProtectedEnvironment
         failure [
+          { code: '403', message: 'Forbidden' },
           { code: '404', message: 'Not found' }
         ]
         tags protected_environments_tags
       end
       params do
-        requires :name, type: String, desc: 'The name of the protected environment'
+        requires :name, type: String, desc: 'Name of the protected environment.'
       end
+      route_setting :tier, :premium
       route_setting :authorization, permissions: :read_protected_environment, boundary_type: :project
       get ':id/protected_environments/:name', requirements: ENVIRONMENT_ENDPOINT_REQUIREMENTS do
         present protected_environment, with: ::API::Entities::ProtectedEnvironment, project: user_project
       end
 
       desc 'Protect an environment for a project' do
-        detail 'Protects a specified environment for a project.'
+        detail 'Protects a specified environment for a project. Each `user_id` must belong to a user with at least the ' \
+          'Developer role for the project. Each `group_id` must belong to a group the project is shared with.'
         success ::API::Entities::ProtectedEnvironment
         failure [
+          { code: '403', message: 'Forbidden' },
           { code: '409', message: 'Conflict' },
           { code: '404', message: 'Not found' },
           { code: '422', message: 'Unprocessable entity' }
@@ -151,12 +151,13 @@ module API
         tags protected_environments_tags
       end
       params do
-        requires :name, type: String, desc: 'The name of the environment'
-        optional :required_approval_count, type: Integer, desc: '[DEPRECATED] The number of approvals required to deploy to this environment', default: 0
+        requires :name, type: String, desc: 'Name of the environment.'
+        optional :required_approval_count, type: Integer, desc: 'Number of approvals required to deploy to the environment. Values greater than `0` are rejected. Deprecated. Use `approval_rules` instead.', default: 0
 
         use :deploy_access_levels
         use :optional_approval_rules
       end
+      route_setting :tier, :premium
       route_setting :authorization, permissions: :create_protected_environment, boundary_type: :project
       post ':id/protected_environments' do
         if has_deprecated_approval_rules_params?
@@ -181,21 +182,25 @@ module API
       end
 
       desc 'Update a protected environment for a project' do
-        detail 'Updates a specified protected environment for a project.'
+        detail 'Updates a specified protected environment for a project. Each `user_id` must belong to a user with at ' \
+          'least the Developer role for the project. Each `group_id` must belong to a group the project is shared ' \
+          'with. To update an existing entry, pass its `id` in the `deploy_access_levels` or `approval_rules` hash.'
         success ::API::Entities::ProtectedEnvironment
         failure [
+          { code: '403', message: 'Forbidden' },
           { code: '404', message: 'Not found' },
           { code: '422', message: 'Unprocessable entity' }
         ]
         tags protected_environments_tags
       end
       params do
-        requires :name, type: String, desc: 'The name of the environment'
-        optional :required_approval_count, type: Integer, desc: '[DEPRECATED] The number of approvals required to deploy to this environment'
+        requires :name, type: String, desc: 'Name of the environment.'
+        optional :required_approval_count, type: Integer, desc: 'Number of approvals required to deploy to the environment. Values greater than `0` are rejected. Deprecated. Use `approval_rules` instead.'
 
         use :optional_deploy_access_levels
         use :optional_approval_rules
       end
+      route_setting :tier, :premium
       route_setting :authorization, permissions: :update_protected_environment, boundary_type: :project
       put ':id/protected_environments/:name', requirements: ENVIRONMENT_ENDPOINT_REQUIREMENTS do
         not_found! unless protected_environment
@@ -221,10 +226,16 @@ module API
         detail 'Unprotects a specified protected environment for a project.'
         success code: 204, message: 'Resource deleted'
         tags protected_environments_tags
+        failure [
+          { code: 403, message: 'Forbidden' },
+          { code: 404, message: 'Not found' },
+          { code: 412, message: 'Precondition failed' }
+        ]
       end
       params do
-        requires :name, type: String, desc: 'The name of the protected environment'
+        requires :name, type: String, desc: 'Name of the protected environment.'
       end
+      route_setting :tier, :premium
       route_setting :authorization, permissions: :delete_protected_environment, boundary_type: :project
       delete ':id/protected_environments/:name', requirements: ENVIRONMENT_ENDPOINT_REQUIREMENTS do
         destroy_conditionally!(protected_environment) do
@@ -234,7 +245,7 @@ module API
     end
 
     params do
-      requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the group maintained by the authenticated user'
+      requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of a group maintained by the authenticated user.'
     end
     resource :groups, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
       helpers do
@@ -251,6 +262,7 @@ module API
         detail 'Lists all protected environments for a specified group.'
         success ::API::Entities::ProtectedEnvironment
         failure [
+          { code: '403', message: 'Forbidden' },
           { code: '404', message: 'Not found' }
         ]
         is_array true
@@ -259,6 +271,7 @@ module API
       params do
         use :pagination
       end
+      route_setting :tier, :premium
       route_setting :authorization, permissions: :read_protected_environment, boundary_type: :group
       get ':id/protected_environments' do
         protected_environments = user_group.protected_environments.sorted_by_name
@@ -270,6 +283,8 @@ module API
         detail 'Retrieves a specified protected environment for a group.'
         success ::API::Entities::ProtectedEnvironment
         failure [
+          { code: '400', message: 'Bad request' },
+          { code: '403', message: 'Forbidden' },
           { code: '404', message: 'Not found' }
         ]
         tags protected_environments_tags
@@ -277,18 +292,23 @@ module API
       params do
         requires :name,
           type: String,
-          desc: 'The deployment tier of the protected environment. ' \
-                'One of `production`, `staging`, `testing`, `development`, or `other`'
+          values: ::Environment.tiers.keys,
+          desc: 'The deployment tier of the protected environment.'
       end
+      route_setting :tier, :premium
       route_setting :authorization, permissions: :read_protected_environment, boundary_type: :group
       get ':id/protected_environments/:name' do
         present protected_environment, with: ::API::Entities::ProtectedEnvironment
       end
 
       desc 'Protect an environment for a group' do
-        detail 'Protects a specified environment for a group.'
+        detail 'Protects a specified environment for a group. Each `user_id` must belong to a user with at least the ' \
+          'Maintainer role for the group. Each `group_id` must belong to the group, one of its subgroups, or a ' \
+          'group it is shared with.'
         success ::API::Entities::ProtectedEnvironment
         failure [
+          { code: '400', message: 'Bad request' },
+          { code: '403', message: 'Forbidden' },
           { code: '409', message: 'Conflict' },
           { code: '404', message: 'Not found' },
           { code: '422', message: 'Unprocessable entity' }
@@ -298,17 +318,18 @@ module API
       params do
         requires :name,
           type: String,
-          desc: 'The deployment tier of the protected environment. ' \
-                'One of `production`, `staging`, `testing`, `development`, or `other`'
+          values: ::Environment.tiers.keys,
+          desc: 'The deployment tier of the protected environment.'
 
         optional :required_approval_count,
           type: Integer,
-          desc: '[DEPRECATED] The number of approvals required to deploy to this environment',
+          desc: 'Number of approvals required to deploy to the environment. Values greater than `0` are rejected. Deprecated. Use `approval_rules` instead.',
           default: 0
 
         use :deploy_access_levels
         use :optional_approval_rules
       end
+      route_setting :tier, :premium
       route_setting :authorization, permissions: :create_protected_environment, boundary_type: :group
       post ':id/protected_environments' do
         if has_deprecated_approval_rules_params?
@@ -317,9 +338,7 @@ module API
 
         protected_environment = user_group.protected_environments.find_by_name(params[:name])
 
-        if protected_environment
-          conflict!("Protected environment '#{params[:name]}' already exists")
-        end
+        conflict!("Protected environment '#{params[:name]}' already exists") if protected_environment
 
         declared_params = declared_params(include_missing: false)
         protected_environment = ::ProtectedEnvironments::CreateService
@@ -333,9 +352,14 @@ module API
       end
 
       desc 'Update a protected environment for a group' do
-        detail 'Updates a specified protected environment for a group.'
+        detail 'Updates a specified protected environment for a group. Each `user_id` must belong to a user with at ' \
+          'least the Maintainer role for the group. Each `group_id` must belong to the group, one of its ' \
+          'subgroups, or a group it is shared with. To update an existing entry, pass its `id` in the ' \
+          '`deploy_access_levels` or `approval_rules` hash.'
         success ::API::Entities::ProtectedEnvironment
         failure [
+          { code: '400', message: 'Bad request' },
+          { code: '403', message: 'Forbidden' },
           { code: '404', message: 'Not found' },
           { code: '422', message: 'Unprocessable entity' }
         ]
@@ -344,17 +368,18 @@ module API
       params do
         requires :name,
           type: String,
-          desc: 'The deployment tier of the protected environment. ' \
-                'One of production, staging, testing, development, or other'
+          values: ::Environment.tiers.keys,
+          desc: 'The deployment tier of the protected environment.'
 
         optional :required_approval_count,
           type: Integer,
-          desc: '[DEPRECATED] The number of approvals required to deploy to this environment',
+          desc: 'Number of approvals required to deploy to the environment. Values greater than `0` are rejected. Deprecated. Use `approval_rules` instead.',
           default: 0
 
         use :optional_deploy_access_levels
         use :optional_approval_rules
       end
+      route_setting :tier, :premium
       route_setting :authorization, permissions: :update_protected_environment, boundary_type: :group
       put ':id/protected_environments/:name' do
         not_found! unless protected_environment
@@ -380,10 +405,16 @@ module API
         detail 'Unprotects a specified protected environment for a group.'
         success code: 204, message: 'Resource deleted'
         tags protected_environments_tags
+        failure [
+          { code: 403, message: 'Forbidden' },
+          { code: 404, message: 'Not found' },
+          { code: 412, message: 'Precondition failed' }
+        ]
       end
       params do
-        requires :name, type: String, desc: 'The tier name of the protected environment'
+        requires :name, type: String, desc: '[Deployment tier](https://docs.gitlab.com/ci/environments/#deployment-tier-of-environments) of the protected environment. Possible values are `production`, `staging`, `testing`, `development`, and `other`.'
       end
+      route_setting :tier, :premium
       route_setting :authorization, permissions: :delete_protected_environment, boundary_type: :group
       delete ':id/protected_environments/:name' do
         destroy_conditionally!(protected_environment) do

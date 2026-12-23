@@ -12,7 +12,10 @@ import WikiDiscussion from '~/wikis/wiki_notes/components/wiki_discussion.vue';
 import WikiPageAwardEmoji from '~/wikis/components/wiki_page_award_emoji.vue';
 import wikiPageQuery from '~/wikis/graphql/wiki_page.query.graphql';
 import createMockApollo from 'helpers/mock_apollo_helper';
+import { scrollToElement } from '~/lib/utils/scroll_utils';
 import { noteableId, queryVariables } from '../mock_data';
+
+jest.mock('~/lib/utils/scroll_utils', () => ({ scrollToElement: jest.fn() }));
 
 Vue.use(VueApollo);
 
@@ -169,15 +172,19 @@ describe('WikiNotesApp', () => {
     expect(placeholderNote.exists()).toBe(false);
   });
 
-  it('should render placeholder note correctly when set', async () => {
-    await createWrapper();
-    await waitForPromises();
-    wrapper.vm.setPlaceHolderNote({ body: 'a placeholder' });
-    await nextTick();
+  describe('when a placeholder note is set', () => {
+    beforeEach(async () => {
+      await createWrapper();
+      await waitForPromises();
+      wrapper.vm.setPlaceHolderNote({ body: 'a placeholder' });
+      await nextTick();
+    });
 
-    const placeholderNote = wrapper.findComponent(PlaceholderNote);
+    it('should render placeholder note correctly', () => {
+      const placeholderNote = wrapper.findComponent(PlaceholderNote);
 
-    expect(placeholderNote.props('note')).toMatchObject({ body: 'a placeholder' });
+      expect(placeholderNote.props('note')).toMatchObject({ body: 'a placeholder' });
+    });
   });
 
   describe('when there is an error while fetching discussions', () => {
@@ -209,12 +216,16 @@ describe('WikiNotesApp', () => {
       expect(skeletonNotes).toHaveLength(0);
     });
 
-    it('should attempt to fetch Discussions when retry button is clicked', async () => {
-      const errorAlert = wrapper.findComponent(GlAlert);
+    describe('when retry button is clicked', () => {
+      beforeEach(async () => {
+        const errorAlert = wrapper.findComponent(GlAlert);
+        jest.spyOn(wrapper.vm.$apollo.queries.wikiPage, 'refetch');
+        await errorAlert.vm.$emit('primary-action');
+      });
 
-      jest.spyOn(wrapper.vm.$apollo.queries.wikiPage, 'refetch');
-      await errorAlert.vm.$emit('primaryAction');
-      expect(wrapper.vm.$apollo.queries.wikiPage.refetch).toHaveBeenCalled();
+      it('should attempt to fetch Discussions', () => {
+        expect(wrapper.vm.$apollo.queries.wikiPage.refetch).toHaveBeenCalled();
+      });
     });
   });
 
@@ -318,14 +329,18 @@ describe('WikiNotesApp', () => {
       });
     });
 
-    it('should delete note correctly when there are no replies', async () => {
-      wrapper.findComponent(WikiDiscussion).vm.$emit('note-deleted');
-      await nextTick();
+    describe('when there are no replies', () => {
+      beforeEach(async () => {
+        wrapper.findComponent(WikiDiscussion).vm.$emit('note-deleted');
+        await nextTick();
+      });
 
-      expect(wrapper.findAllComponents(WikiDiscussion)).toHaveLength(2);
+      it('should delete note correctly', () => {
+        expect(wrapper.findAllComponents(WikiDiscussion)).toHaveLength(2);
+      });
     });
 
-    it('should delete note correctly when there are replies', async () => {
+    it('should delete note correctly for a discussion with replies', async () => {
       const wikiDiscussions = wrapper.findAllComponents(WikiDiscussion);
 
       // delete first note
@@ -370,12 +385,12 @@ describe('WikiNotesApp', () => {
       return variablesSpy.mock.results[0].value;
     };
 
-    it('should set variable data when containerType is group', () => {
+    it('should set variable data for a group container', () => {
       const variables = setUpAndReturnVariables({ namespaceId: 'gid://gitlab/Group/7' });
       expect(variables).toMatchObject({ slug: 'home', namespaceId: 'gid://gitlab/Group/7' });
     });
 
-    it('should set variable data when containerType is project', () => {
+    it('should set variable data for a project container', () => {
       const variables = setUpAndReturnVariables({ projectId: 'gid://gitlab/Project/7' });
 
       expect(variables).toMatchObject({ slug: 'home', projectId: 'gid://gitlab/Project/7' });
@@ -388,49 +403,59 @@ describe('WikiNotesApp', () => {
       setupCacheMock();
     });
 
-    it('should setPlaceHolder correctly when "creating-note-start" is called', async () => {
-      const commentForm = wrapper.findComponent(WikiCommentForm);
-
-      commentForm.vm.$emit('creating-note-start', { body: 'example placeholder' });
-      await nextTick();
-
-      const placeholderNote = wrapper.findComponent(PlaceholderNote);
-      expect(placeholderNote.props('note')).toMatchObject({ body: 'example placeholder' });
-    });
-
-    it('should removePlaceholder when "creating-note-done" is called', async () => {
-      wrapper.vm.setPlaceHolderNote({ body: 'example placeholder' });
-      const commentForm = wrapper.findComponent(WikiCommentForm);
-      commentForm.vm.$emit('creating-note-done');
-      await nextTick();
-
-      expect(wrapper.vm.placeholderNote).toMatchObject({});
-    });
-
-    it('should call writeQuery with the correct data when "creating-note-success" is called', async () => {
-      const newDiscussion = {
-        id: '2',
-      };
-      const commentForm = wrapper.findComponent(WikiCommentForm);
-      commentForm.vm.$emit('creating-note-success', newDiscussion);
-      await nextTick();
-
-      wikiPage.discussions.nodes.push({
-        ...newDiscussion,
-        replyId: null,
-        resolvable: false,
-        resolved: false,
-        resolvedAt: null,
-        resolvedBy: null,
+    describe('when "creating-note-start" is called', () => {
+      beforeEach(async () => {
+        const commentForm = wrapper.findComponent(WikiCommentForm);
+        commentForm.vm.$emit('creating-note-start', { body: 'example placeholder' });
+        await nextTick();
       });
 
-      expect(apolloCache.writeQuery).toHaveBeenCalledWith({
-        query: wikiPageQuery,
-        variables: queryVariables,
-        data: {
-          noteableId: '7',
-          wikiPage,
-        },
+      it('should setPlaceHolder correctly', () => {
+        const placeholderNote = wrapper.findComponent(PlaceholderNote);
+        expect(placeholderNote.props('note')).toMatchObject({ body: 'example placeholder' });
+      });
+    });
+
+    describe('when "creating-note-done" is called', () => {
+      beforeEach(async () => {
+        wrapper.vm.setPlaceHolderNote({ body: 'example placeholder' });
+        const commentForm = wrapper.findComponent(WikiCommentForm);
+        commentForm.vm.$emit('creating-note-done');
+        await nextTick();
+      });
+
+      it('should removePlaceholder', () => {
+        expect(wrapper.vm.placeholderNote).toMatchObject({});
+      });
+    });
+
+    describe('when "creating-note-success" is called', () => {
+      beforeEach(async () => {
+        const newDiscussion = {
+          id: '2',
+        };
+        const commentForm = wrapper.findComponent(WikiCommentForm);
+        commentForm.vm.$emit('creating-note-success', newDiscussion);
+        await nextTick();
+        wikiPage.discussions.nodes.push({
+          ...newDiscussion,
+          replyId: null,
+          resolvable: false,
+          resolved: false,
+          resolvedAt: null,
+          resolvedBy: null,
+        });
+      });
+
+      it('should call writeQuery with the correct data', () => {
+        expect(apolloCache.writeQuery).toHaveBeenCalledWith({
+          query: wikiPageQuery,
+          variables: queryVariables,
+          data: {
+            noteableId: '7',
+            wikiPage,
+          },
+        });
       });
     });
   });
@@ -506,6 +531,32 @@ describe('WikiNotesApp', () => {
       it('passes canAwardEmoji as false', () => {
         expect(findWikiPageAwardEmoji().props('canAwardEmoji')).toBe(false);
       });
+    });
+  });
+
+  describe('when the URL points at the comments', () => {
+    afterEach(() => {
+      window.location.hash = '';
+    });
+
+    it('scrolls to the comments once they load', async () => {
+      window.location.hash = '#notes-list';
+      await createWrapper();
+      await waitForPromises();
+      await nextTick();
+
+      expect(scrollToElement).toHaveBeenCalledTimes(1);
+      expect(scrollToElement).toHaveBeenCalledWith('#notes-list');
+    });
+  });
+
+  describe('when the URL does not point at the comments', () => {
+    it('does not scroll', async () => {
+      await createWrapper();
+      await waitForPromises();
+      await nextTick();
+
+      expect(scrollToElement).not.toHaveBeenCalled();
     });
   });
 });

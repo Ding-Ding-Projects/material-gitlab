@@ -100,7 +100,7 @@ export default {
       if (this.selectedAssignee) {
         listboxItems.push({
           text: __('Selected'),
-          options: [this.selectedAssignee].map(formatUserForListbox),
+          options: [this.selectedAssignee].map((user) => formatUserForListbox(user)),
         });
       }
 
@@ -118,7 +118,7 @@ export default {
       listboxItems.push({
         text: __('All'),
         textSrOnly: true,
-        options: allOptions.map(formatUserForListbox),
+        options: allOptions.map((user) => formatUserForListbox(user)),
       });
 
       return listboxItems;

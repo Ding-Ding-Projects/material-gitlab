@@ -10,94 +10,145 @@ RSpec.describe Gitlab::Middleware::RequestCost, :request_store, feature_category
   let(:status) { 200 }
   let(:headers) { {} }
   let(:body) { ['OK'] }
+  let(:root_namespace) { 'my-group' }
 
   before do
     allow(app).to receive(:call).with(env).and_return([status, headers, body])
-    stub_feature_flags(request_cost_headers: true)
+    allow(Gitlab::ApplicationContext).to receive(:current_context_attribute)
+      .with(:root_namespace).and_return(root_namespace)
   end
 
   describe '#call' do
-    context 'when the feature flag is disabled' do
+    subject(:result_headers) { middleware.call(env)[1] }
+
+    context 'when both feature flags are disabled' do
       before do
-        stub_feature_flags(request_cost_headers: false)
+        stub_feature_flags(root_namespace_response_header: false, request_cost_headers: false)
         Gitlab::RequestCost.current.add(5, resource: :gitaly)
-        allow(Gitlab::ApplicationContext).to receive(:current_context_attribute)
-          .with(:root_namespace).and_return('my-group')
       end
 
       it 'does not read cost or emit headers' do
         expect(Gitlab::RequestCost).not_to receive(:current)
 
-        _status, result_headers, _body = middleware.call(env)
-
         expect(result_headers).not_to have_key('x-gitlab-score-gitaly')
         expect(result_headers).not_to have_key('x-gitlab-namespace')
       end
     end
 
-    context 'when no Gitaly cost is present' do
+    context 'when only root_namespace_response_header is enabled' do
       before do
-        allow(Gitlab::ApplicationContext).to receive(:current_context_attribute)
-          .with(:root_namespace).and_return('my-group')
+        stub_feature_flags(request_cost_headers: false)
       end
 
-      it 'omits both score and namespace headers' do
-        # Namespace is the bucketing characteristic for the score-based
-        # Cloudflare rules.
-        _status, result_headers, _body = middleware.call(env)
-
-        expect(result_headers).not_to have_key('x-gitlab-score-gitaly')
-        expect(result_headers).not_to have_key('x-gitlab-namespace')
-      end
-    end
-
-    context 'with Gitaly cost' do
-      before do
-        Gitlab::RequestCost.current.add(3, resource: :gitaly)
-        allow(Gitlab::ApplicationContext).to receive(:current_context_attribute)
-          .with(:root_namespace).and_return('my-group')
-      end
-
-      it 'sets gitaly score and namespace headers' do
-        _status, result_headers, _body = middleware.call(env)
-
-        expect(result_headers['x-gitlab-score-gitaly']).to eq('3')
+      it 'sets the namespace header without a Gitaly cost' do
         expect(result_headers['x-gitlab-namespace']).to eq('my-group')
-      end
-    end
-
-    context 'without a namespace' do
-      before do
-        Gitlab::RequestCost.current.add(2, resource: :gitaly)
-        allow(Gitlab::ApplicationContext).to receive(:current_context_attribute)
-          .with(:root_namespace).and_return(nil)
-      end
-
-      it 'omits both score and namespace headers' do
-        # The score is only actionable when paired with a namespace bucket
-        # for Cloudflare; emitting it alone would skew the no-bucket pool.
-        _status, result_headers, _body = middleware.call(env)
-
         expect(result_headers).not_to have_key('x-gitlab-score-gitaly')
-        expect(result_headers).not_to have_key('x-gitlab-namespace')
+      end
+
+      context 'with Gitaly cost' do
+        before do
+          Gitlab::RequestCost.current.add(3, resource: :gitaly)
+        end
+
+        it 'sets the namespace header only' do
+          expect(result_headers['x-gitlab-namespace']).to eq('my-group')
+          expect(result_headers).not_to have_key('x-gitlab-score-gitaly')
+        end
+      end
+
+      context 'without a namespace' do
+        let(:root_namespace) { nil }
+
+        it 'omits both headers' do
+          expect(result_headers).not_to have_key('x-gitlab-score-gitaly')
+          expect(result_headers).not_to have_key('x-gitlab-namespace')
+        end
       end
     end
 
-    context 'when response already has headers' do
-      let(:headers) { { 'X-Custom' => 'value' } }
-
+    context 'when only request_cost_headers is enabled' do
       before do
-        Gitlab::RequestCost.current.add(1, resource: :gitaly)
-        allow(Gitlab::ApplicationContext).to receive(:current_context_attribute)
-          .with(:root_namespace).and_return('my-group')
+        stub_feature_flags(root_namespace_response_header: false)
       end
 
-      it 'preserves existing headers' do
-        _status, result_headers, _body = middleware.call(env)
+      context 'with Gitaly cost' do
+        before do
+          Gitlab::RequestCost.current.add(3, resource: :gitaly)
+        end
 
-        expect(result_headers['X-Custom']).to eq('value')
-        expect(result_headers['x-gitlab-score-gitaly']).to eq('1')
-        expect(result_headers['x-gitlab-namespace']).to eq('my-group')
+        it 'sets the score header only' do
+          expect(result_headers['x-gitlab-score-gitaly']).to eq('3')
+          expect(result_headers).not_to have_key('x-gitlab-namespace')
+        end
+      end
+
+      context 'when no Gitaly cost is present' do
+        it 'omits both headers' do
+          expect(result_headers).not_to have_key('x-gitlab-score-gitaly')
+          expect(result_headers).not_to have_key('x-gitlab-namespace')
+        end
+      end
+
+      context 'without a namespace' do
+        let(:root_namespace) { nil }
+
+        before do
+          Gitlab::RequestCost.current.add(2, resource: :gitaly)
+        end
+
+        it 'omits both headers' do
+          # The score is only actionable when paired with a namespace bucket
+          # for Cloudflare; emitting it alone would skew the no-bucket pool.
+          expect(result_headers).not_to have_key('x-gitlab-score-gitaly')
+          expect(result_headers).not_to have_key('x-gitlab-namespace')
+        end
+      end
+    end
+
+    context 'when both feature flags are enabled' do
+      context 'with Gitaly cost' do
+        before do
+          Gitlab::RequestCost.current.add(3, resource: :gitaly)
+        end
+
+        it 'sets gitaly score and namespace headers' do
+          expect(result_headers['x-gitlab-score-gitaly']).to eq('3')
+          expect(result_headers['x-gitlab-namespace']).to eq('my-group')
+        end
+      end
+
+      context 'when no Gitaly cost is present' do
+        it 'sets the namespace header only' do
+          expect(result_headers['x-gitlab-namespace']).to eq('my-group')
+          expect(result_headers).not_to have_key('x-gitlab-score-gitaly')
+        end
+      end
+
+      context 'without a namespace' do
+        let(:root_namespace) { nil }
+
+        before do
+          Gitlab::RequestCost.current.add(2, resource: :gitaly)
+        end
+
+        it 'omits both headers' do
+          expect(result_headers).not_to have_key('x-gitlab-score-gitaly')
+          expect(result_headers).not_to have_key('x-gitlab-namespace')
+        end
+      end
+
+      context 'when response already has headers' do
+        let(:headers) { { 'X-Custom' => 'value' } }
+
+        before do
+          Gitlab::RequestCost.current.add(1, resource: :gitaly)
+        end
+
+        it 'preserves existing headers' do
+          expect(result_headers['X-Custom']).to eq('value')
+          expect(result_headers['x-gitlab-score-gitaly']).to eq('1')
+          expect(result_headers['x-gitlab-namespace']).to eq('my-group')
+        end
       end
     end
   end

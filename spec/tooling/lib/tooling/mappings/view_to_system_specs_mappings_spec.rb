@@ -11,8 +11,6 @@ RSpec.describe Tooling::Mappings::ViewToSystemSpecsMappings, feature_category: :
     described_class.new(changed_files, view_base_folder: view_base_folder)
   end
 
-  let(:changed_files_content) { %w[changed_file1 changed_file2] }
-
   around do |example|
     Dir.mktmpdir do |tmp_views_base_folder|
       self.view_base_folder = tmp_views_base_folder
@@ -25,7 +23,7 @@ RSpec.describe Tooling::Mappings::ViewToSystemSpecsMappings, feature_category: :
   end
 
   describe '#execute' do
-    subject { instance.execute }
+    subject(:execute) { instance.execute }
 
     let(:changed_files) { ["#{view_base_folder}/app/views/dashboard/my_view.html.haml"] }
 
@@ -47,7 +45,7 @@ RSpec.describe Tooling::Mappings::ViewToSystemSpecsMappings, feature_category: :
           end
 
           it 'returns feature spec' do
-            expect(subject).to match_array([expected_feature_spec])
+            expect(execute).to match_array([expected_feature_spec])
           end
         end
 
@@ -68,7 +66,7 @@ RSpec.describe Tooling::Mappings::ViewToSystemSpecsMappings, feature_category: :
           end
 
           it 'returns all of the feature specs for the parent folder' do
-            expect(subject).to match_array(expected_feature_specs)
+            expect(execute).to match_array(expected_feature_specs)
           end
         end
       end

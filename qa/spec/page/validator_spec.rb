@@ -29,7 +29,7 @@ RSpec.describe QA::Page::Validator do
   end
 
   context 'when checking validation errors' do
-    let(:view) { spy('view') }
+    let(:view) { instance_double(QA::Page::View) }
 
     before do
       allow(QA::Page::Admin::Settings::Network)

@@ -65,7 +65,7 @@ RSpec.describe Groups::GroupLinksController, feature_category: :system_access do
         expect(link.group_access).to eq(Gitlab::Access::DEVELOPER)
         expect(link.expires_at).to be_nil
 
-        subject
+        update_group_link
 
         link.reload
 
@@ -77,7 +77,7 @@ RSpec.describe Groups::GroupLinksController, feature_category: :system_access do
         it 'returns correct json response' do
           travel_to Time.now.utc.beginning_of_day
 
-          subject
+          update_group_link
 
           expect(json_response).to eq({ "expires_in" => controller.helpers.time_ago_with_tooltip(expiry_date),
                                         "expires_soon" => false })
@@ -88,26 +88,69 @@ RSpec.describe Groups::GroupLinksController, feature_category: :system_access do
         let(:expiry_date) { nil }
 
         it 'returns empty json response' do
-          subject
+          update_group_link
 
           expect(json_response).to be_empty
         end
       end
 
       it 'updates project permissions', :sidekiq_inline do
-        expect { subject }.to change { group_member.can?(:create_release, project) }.from(true).to(false)
+        expect { update_group_link }
+          .to change { Ability.allowed?(group_member, :create_release, project) }.from(true).to(false)
       end
     end
 
     context 'when user does not have admin access to the shared group' do
       it 'renders 404' do
-        subject
+        update_group_link
 
         expect(response).to have_gitlab_http_status(:not_found)
       end
     end
 
     include_examples 'placeholder is passed as `id` parameter', :update
+
+    context 'when rate limited' do
+      before_all do
+        shared_group.add_owner(user)
+      end
+
+      it_behaves_like 'rate limited endpoint', rate_limit_key: :group_link_mutation, use_second_scope: false do
+        let(:current_user) { user }
+
+        def request
+          post :update, params: {
+            group_id: shared_group,
+            id: link.id,
+            group_link: { group_access: Gitlab::Access::GUEST }
+          }, format: :json
+        end
+      end
+
+      context 'when the group_link_rate_limit feature flag is disabled' do
+        before do
+          stub_feature_flags(group_link_rate_limit: false)
+        end
+
+        it 'counts the request in log mode', :clean_gitlab_redis_rate_limiting, :request_store do
+          rate_limit_state = []
+          allow(Gitlab::Instrumentation::RateLimitState)
+            .to receive(:track).and_wrap_original do |original, *args|
+            original.call(*args)
+            rate_limit_state = Gitlab::Instrumentation::RateLimitState.payload.fetch(:rate_limit_state, [])
+          end
+
+          post :update, params: {
+            group_id: shared_group,
+            id: link.id,
+            group_link: { group_access: Gitlab::Access::GUEST }
+          }, format: :json
+
+          expect(rate_limit_state)
+            .to include('applimiter_group_link_mutation:limit_group_link_changes_by_user_log:allow')
+        end
+      end
+    end
   end
 
   describe '#destroy' do
@@ -129,7 +172,7 @@ RSpec.describe Groups::GroupLinksController, feature_category: :system_access do
       end
 
       it 'deletes existing link' do
-        expect { subject }.to change { GroupGroupLink.count }.by(-1)
+        expect { destroy_group_link }.to change { GroupGroupLink.count }.by(-1)
 
         expect(response).to have_gitlab_http_status(:found)
         expect(response).to redirect_to(group_group_members_path(shared_group))
@@ -139,18 +182,53 @@ RSpec.describe Groups::GroupLinksController, feature_category: :system_access do
       end
 
       it 'updates project permissions', :sidekiq_inline do
-        expect { subject }.to change { group_member.can?(:create_release, project) }.from(true).to(false)
+        expect { destroy_group_link }
+          .to change { Ability.allowed?(group_member, :create_release, project) }.from(true).to(false)
       end
     end
 
     context 'when user does not have admin access to the shared group' do
       it 'renders 404' do
-        subject
+        destroy_group_link
 
         expect(response).to have_gitlab_http_status(:not_found)
       end
     end
 
     include_examples 'placeholder is passed as `id` parameter', :destroy
+
+    context 'when rate limited' do
+      before_all do
+        shared_group.add_owner(user)
+      end
+
+      it_behaves_like 'rate limited endpoint', rate_limit_key: :group_link_mutation, use_second_scope: false do
+        let(:current_user) { user }
+
+        def request
+          post :destroy, params: { group_id: shared_group, id: link.id }
+        end
+      end
+
+      context 'when the group_link_rate_limit feature flag is disabled' do
+        before do
+          stub_feature_flags(group_link_rate_limit: false)
+        end
+
+        it 'counts the request in log mode', :clean_gitlab_redis_rate_limiting, :request_store do
+          rate_limit_state = []
+          allow(Gitlab::Instrumentation::RateLimitState)
+            .to receive(:track).and_wrap_original do |original, *args|
+            original.call(*args)
+            rate_limit_state = Gitlab::Instrumentation::RateLimitState.payload.fetch(:rate_limit_state, [])
+          end
+
+          post :destroy, params: { group_id: shared_group, id: link.id }
+
+          expect(rate_limit_state)
+            .to include('applimiter_group_link_mutation:limit_group_link_changes_by_user_log:allow')
+        end
+      end
+    end
   end
 end

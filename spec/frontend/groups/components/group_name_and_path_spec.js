@@ -1,7 +1,7 @@
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
 import { merge } from 'lodash-es';
-import { GlCollapsibleListbox } from '@gitlab/ui';
+import { GlCollapsibleListbox, GlFormGroup } from '@gitlab/ui';
 import { mountExtended, extendedWrapper } from 'helpers/vue_test_utils_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import createMockApollo from 'helpers/mock_apollo_helper';
@@ -77,7 +77,7 @@ describe('GroupNameAndPath', () => {
   const findChangeUrlAlert = () => extendedWrapper(wrapper.findByTestId('changing-url-alert'));
   const findDotInPathAlert = () => extendedWrapper(wrapper.findByTestId('dot-in-path-alert'));
   const findFormGroupByLabelFor = (labelFor) =>
-    wrapper.findAllComponents({ name: 'BFormGroup' }).wrappers.find((formGroup) => {
+    wrapper.findAllComponents(GlFormGroup).wrappers.find((formGroup) => {
       return formGroup.props('labelFor') === labelFor;
     });
   const findGroupNameFormGroup = () => findFormGroupByLabelFor(defaultProvide.fields.name.id);
@@ -111,21 +111,29 @@ describe('GroupNameAndPath', () => {
         expect(findGroupUrlField().element.value).toBe(mockGroupUrl);
       });
 
-      it('adds auto-generated class to `Group URL` field when name is typed', async () => {
-        createComponent();
+      describe('when name is typed', () => {
+        beforeEach(async () => {
+          createComponent();
 
-        await findGroupNameField().setValue(mockGroupName);
+          await findGroupNameField().setValue(mockGroupName);
+        });
 
-        expect(findGroupUrlField().classes()).toContain('!gl-bg-feedback-info');
+        it('adds auto-generated class to `Group URL` field', () => {
+          expect(findGroupUrlField().classes()).toContain('!gl-bg-feedback-info');
+        });
       });
 
-      it('removes auto-generated class when user manually edits `Group URL`', async () => {
-        createComponent();
+      describe('when user manually edits `Group URL`', () => {
+        beforeEach(async () => {
+          createComponent();
 
-        await findGroupNameField().setValue(mockGroupName);
-        await findGroupUrlField().setValue('custom-slug');
+          await findGroupNameField().setValue(mockGroupName);
+          await findGroupUrlField().setValue('custom-slug');
+        });
 
-        expect(findGroupUrlField().classes()).not.toContain('!gl-bg-feedback-info');
+        it('removes auto-generated class', () => {
+          expect(findGroupUrlField().classes()).not.toContain('!gl-bg-feedback-info');
+        });
       });
     });
 
@@ -139,38 +147,50 @@ describe('GroupNameAndPath', () => {
         expect(findSelectedGroup().props('noResultsText')).toBe('');
       });
 
-      it('shows correct state when dropdown is opened', async () => {
-        findSelectedGroup().vm.$emit('shown');
-        await nextTick();
+      describe('when dropdown is opened', () => {
+        beforeEach(async () => {
+          findSelectedGroup().vm.$emit('shown');
+          await nextTick();
+        });
 
-        expect(findSelectedGroup().props('loading')).toBe(true);
-        expect(findSelectedGroup().props('noResultsText')).toBe('');
+        it('shows correct state', () => {
+          expect(findSelectedGroup().props('loading')).toBe(true);
+          expect(findSelectedGroup().props('noResultsText')).toBe('');
+        });
       });
 
-      it('shows no-results text when query completes with no results', async () => {
-        // Mock the GraphQL query to return empty results
-        const mockQuery = jest.fn().mockResolvedValue({
-          data: {
-            currentUser: {
-              groups: {
-                nodes: [],
+      describe('when query completes with no results', () => {
+        beforeEach(async () => {
+          // Mock the GraphQL query to return empty results
+          const mockQuery = jest.fn().mockResolvedValue({
+            data: {
+              currentUser: {
+                groups: {
+                  nodes: [],
+                },
               },
             },
-          },
+          });
+          wrapper.vm.$apollo.query = mockQuery;
+
+          findSelectedGroup().vm.$emit('shown');
+          await waitForPromises();
         });
-        wrapper.vm.$apollo.query = mockQuery;
 
-        findSelectedGroup().vm.$emit('shown');
-        await waitForPromises();
-
-        expect(findSelectedGroup().props('noResultsText')).toBe('No matches found');
+        it('shows no-results text', () => {
+          expect(findSelectedGroup().props('noResultsText')).toBe('No matches found');
+        });
       });
 
-      it('shows searching state when user types in search', async () => {
-        findSelectedGroup().vm.$emit('search', 'test');
-        await nextTick();
+      describe('when user types in search', () => {
+        beforeEach(async () => {
+          findSelectedGroup().vm.$emit('search', 'test');
+          await nextTick();
+        });
 
-        expect(findSelectedGroup().props('searching')).toBe(true);
+        it('shows searching state', () => {
+          expect(findSelectedGroup().props('searching')).toBe(true);
+        });
       });
 
       it('updates `Subgroup slug` field as user types', async () => {
@@ -399,14 +419,16 @@ describe('GroupNameAndPath', () => {
       expect(findGroupNameFormGroup().props('invalidFeedback')).toBe(null);
     });
 
-    it('shows the required error when the field is cleared', async () => {
-      await findGroupNameField().setValue('-bad');
-      expect(findGroupNameFormGroup().props('invalidFeedback')).toBe(
-        'Group name must start with a letter, digit, emoji, or underscore.',
-      );
+    describe('when the field is cleared', () => {
+      it('shows the required error', async () => {
+        await findGroupNameField().setValue('-bad');
+        expect(findGroupNameFormGroup().props('invalidFeedback')).toBe(
+          'Group name must start with a letter, digit, emoji, or underscore.',
+        );
 
-      await findGroupNameField().setValue('');
-      expect(findGroupNameFormGroup().props('invalidFeedback')).toBe('Group name is required.');
+        await findGroupNameField().setValue('');
+        expect(findGroupNameFormGroup().props('invalidFeedback')).toBe('Group name is required.');
+      });
     });
 
     it('blocks form submission by marking the field invalid with the format message', async () => {
@@ -432,19 +454,27 @@ describe('GroupNameAndPath', () => {
       createComponent();
     });
 
-    it('shows the required message when the field is empty', async () => {
-      await findGroupNameField().trigger('invalid');
+    describe('when the field is empty', () => {
+      beforeEach(async () => {
+        await findGroupNameField().trigger('invalid');
+      });
 
-      expect(findGroupNameFormGroup().props('invalidFeedback')).toBe('Group name is required.');
+      it('shows the required message', () => {
+        expect(findGroupNameFormGroup().props('invalidFeedback')).toBe('Group name is required.');
+      });
     });
 
-    it('shows the granular format message when the value has a format error', async () => {
-      await findGroupNameField().setValue('-bad');
-      await findGroupNameField().trigger('invalid');
+    describe('when the value has a format error', () => {
+      beforeEach(async () => {
+        await findGroupNameField().setValue('-bad');
+        await findGroupNameField().trigger('invalid');
+      });
 
-      expect(findGroupNameFormGroup().props('invalidFeedback')).toBe(
-        'Group name must start with a letter, digit, emoji, or underscore.',
-      );
+      it('shows the granular format message', () => {
+        expect(findGroupNameFormGroup().props('invalidFeedback')).toBe(
+          'Group name must start with a letter, digit, emoji, or underscore.',
+        );
+      });
     });
   });
 
@@ -533,31 +563,41 @@ describe('GroupNameAndPath', () => {
       },
     );
 
-    it('does not show the loading message when the format is invalid', async () => {
-      createComponent();
+    describe('when the format is invalid', () => {
+      beforeEach(async () => {
+        createComponent();
 
-      await findGroupUrlField().setValue('-abc');
+        await findGroupUrlField().setValue('-abc');
+      });
 
-      expect(findGroupPathFormGroup().props('description')).toBe('');
+      it('does not show the loading message', () => {
+        expect(findGroupPathFormGroup().props('description')).toBe('');
+      });
     });
 
-    it('aborts an in-flight availability request when the format becomes invalid', async () => {
-      apiMockLoading();
+    describe('when the format becomes invalid', () => {
+      let abortSpy;
 
-      const abortSpy = jest.spyOn(AbortController.prototype, 'abort');
+      beforeEach(() => {
+        apiMockLoading();
 
-      createComponent();
+        abortSpy = jest.spyOn(AbortController.prototype, 'abort');
 
-      await findGroupUrlField().setValue(mockGroupUrl);
-      expectLoadingMessageExists();
+        createComponent();
+      });
 
-      await findGroupUrlField().setValue('-abc');
+      it('aborts an in-flight availability request', async () => {
+        await findGroupUrlField().setValue(mockGroupUrl);
+        expectLoadingMessageExists();
 
-      expect(abortSpy).toHaveBeenCalled();
-      expect(findGroupPathFormGroup().props('description')).toBe('');
-      expect(findGroupPathFormGroup().props('invalidFeedback')).toBe(
-        'Group URL must start with a letter, digit, underscore, or period.',
-      );
+        await findGroupUrlField().setValue('-abc');
+
+        expect(abortSpy).toHaveBeenCalled();
+        expect(findGroupPathFormGroup().props('description')).toBe('');
+        expect(findGroupPathFormGroup().props('invalidFeedback')).toBe(
+          'Group URL must start with a letter, digit, underscore, or period.',
+        );
+      });
     });
 
     it('triggers the availability check once the format becomes valid again', async () => {
@@ -575,12 +615,16 @@ describe('GroupNameAndPath', () => {
       expect(findGroupPathFormGroup().props('state')).toBe(true);
     });
 
-    it('shows the required message when the native `invalid` event fires on an empty field', async () => {
-      createComponent();
+    describe('when the native `invalid` event fires on an empty field', () => {
+      beforeEach(async () => {
+        createComponent();
 
-      await findGroupUrlField().trigger('invalid');
+        await findGroupUrlField().trigger('invalid');
+      });
 
-      expect(findGroupPathFormGroup().props('invalidFeedback')).toBe('Group URL is required.');
+      it('shows the required message', () => {
+        expect(findGroupPathFormGroup().props('invalidFeedback')).toBe('Group URL is required.');
+      });
     });
 
     it.each`
@@ -613,16 +657,24 @@ describe('GroupNameAndPath', () => {
   });
 
   describe('mattermost', () => {
-    it('adds `data-bind-in` attribute when enabled', () => {
-      createComponent({ provide: { mattermostEnabled: true } });
+    describe('when enabled', () => {
+      beforeEach(() => {
+        createComponent({ provide: { mattermostEnabled: true } });
+      });
 
-      expect(findGroupUrlField().attributes('data-bind-in')).toBe('create_chat_team');
+      it('adds `data-bind-in` attribute', () => {
+        expect(findGroupUrlField().attributes('data-bind-in')).toBe('create_chat_team');
+      });
     });
 
-    it('does not add `data-bind-in` attribute when disabled', () => {
-      createComponent();
+    describe('when disabled', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(findGroupUrlField().attributes('data-bind-in')).toBeUndefined();
+      it('does not add `data-bind-in` attribute', () => {
+        expect(findGroupUrlField().attributes('data-bind-in')).toBeUndefined();
+      });
     });
   });
 

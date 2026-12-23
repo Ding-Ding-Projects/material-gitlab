@@ -67,6 +67,118 @@ RSpec.describe Ci::PipelineSchedules::CreateService, feature_category: :continuo
         expect(result.success?).to be(true)
       end
 
+      context 'when the user acts through a composite identity token', :request_store do
+        let(:human) { create(:user, maintainer_of: project) }
+        let(:service_account) do
+          create(:user, :service_account, composite_identity_enforced: true, maintainer_of: project)
+        end
+
+        subject(:service) { described_class.new(project, human, params) }
+
+        before do
+          # Mirrors Gitlab::Auth::AuthFinders, which links the service account and hands the
+          # scoped human to the request as current_user.
+          ::Gitlab::Auth::Identity.new(service_account).link!(human)
+          human.composite_identity_enforced!
+        end
+
+        it 'does not create the schedule', :aggregate_failures do
+          result = nil
+
+          expect { result = service.execute }.not_to change { Ci::PipelineSchedule.count }
+          expect(result.error?).to be(true)
+          expect(result.message)
+            .to match_array([_('The current user is not authorized to create the pipeline schedule')])
+        end
+
+        context 'when the human is loaded without the request override, as in a background job' do
+          subject(:service) { described_class.new(project, User.find(human.id), params) }
+
+          it 'creates the schedule' do
+            expect(service.execute.success?).to be(true)
+          end
+        end
+      end
+
+      context 'when a plan limit is exceeded' do
+        let(:params) { super().merge(variables_attributes: variables_attributes) }
+        let(:variables_attributes) do
+          [{ key: 'A', value: '11' }, { key: 'B', value: '22' }, { key: 'C', value: '33' }]
+        end
+
+        it 'reports the count limit once for the whole batch' do
+          project.actual_limits.update!(ci_pipeline_schedule_variables_count: 2)
+
+          result = service.execute
+
+          expect(result.error?).to be(true)
+          expect(result.message).to contain_exactly(
+            'The number of pipeline schedule variables exceeds the limit of 2. ' \
+              "For more information, see #{Ci::PipelineScheduleVariable.limits_doc_link}"
+          )
+          expect(project.pipeline_schedules.count).to eq(0)
+        end
+
+        # Counting the params instead of the association would read an index-keyed
+        # hash as one variable and skip the limit.
+        context 'when the variables arrive as a hash keyed by index' do
+          let(:variables_attributes) do
+            { '0' => { key: 'A', value: '11' },
+              '1' => { key: 'B', value: '22' },
+              '2' => { key: 'C', value: '33' } }
+          end
+
+          it 'still reports the count limit' do
+            project.actual_limits.update!(ci_pipeline_schedule_variables_count: 2)
+
+            result = service.execute
+
+            expect(result.error?).to be(true)
+            expect(result.message).to contain_exactly(
+              'The number of pipeline schedule variables exceeds the limit of 2. ' \
+                "For more information, see #{Ci::PipelineScheduleVariable.limits_doc_link}"
+            )
+            expect(project.pipeline_schedules.count).to eq(0)
+          end
+
+          it 'still reports an oversized value' do
+            project.actual_limits.update!(ci_variable_value_size: 1)
+
+            result = service.execute
+
+            expect(result.error?).to be(true)
+            expect(result.message).to include(
+              a_string_including('Value for variable A exceeds the 1 B limit')
+            )
+          end
+        end
+
+        it 'saves the batch when it fits within the count limit' do
+          project.actual_limits.update!(ci_pipeline_schedule_variables_count: 3)
+
+          result = service.execute
+
+          expect(result.success?).to be(true)
+          expect(result.payload.variables.count).to eq(3)
+        end
+
+        it 'reports an oversized value and names the variable' do
+          project.actual_limits.update!(ci_variable_value_size: 1)
+
+          result = service.execute
+
+          expect(result.error?).to be(true)
+          expect(result.message).to contain_exactly(
+            'Value for variable A exceeds the 1 B limit. ' \
+              "For more information, see #{Ci::PipelineScheduleVariable.limits_doc_link}",
+            'Value for variable B exceeds the 1 B limit. ' \
+              "For more information, see #{Ci::PipelineScheduleVariable.limits_doc_link}",
+            'Value for variable C exceeds the 1 B limit. ' \
+              "For more information, see #{Ci::PipelineScheduleVariable.limits_doc_link}"
+          )
+        end
+      end
+
       context 'when the ref is ambiguous' do
         let(:ref) { 'ambiguous' }
 
@@ -105,8 +217,7 @@ RSpec.describe Ci::PipelineSchedules::CreateService, feature_category: :continuo
           errors.add(:base, 'An error occurred')
 
           allow_next_instance_of(Ci::PipelineSchedule) do |instance|
-            allow(instance).to receive(:save).and_return(false)
-            allow(instance).to receive(:errors).and_return(errors)
+            allow(instance).to receive_messages(save: false, errors: errors)
           end
         end
 
@@ -121,5 +232,31 @@ RSpec.describe Ci::PipelineSchedules::CreateService, feature_category: :continuo
     end
 
     it_behaves_like 'pipeline schedules checking variables permission'
+
+    context 'with rate limiting', :clean_gitlab_redis_rate_limiting, :freeze_time do
+      let(:unauthorized_user) { reporter }
+
+      def grant_access(member)
+        project.add_maintainer(member)
+      end
+
+      def execute_service(actor = user, target_project = project)
+        described_class.new(target_project, actor,
+          { description: 'desc', ref: 'refs/heads/master', cron: '*/1 * * * *', cron_timezone: 'UTC' }).execute
+      end
+
+      it_behaves_like 'a rate limited pipeline schedule management action'
+
+      context 'when the rate limit is reached' do
+        before do
+          stub_application_setting(pipeline_schedule_management_limit_per_user: 1)
+          execute_service
+        end
+
+        it 'creates no schedule' do
+          expect { execute_service }.not_to change { Ci::PipelineSchedule.count }
+        end
+      end
+    end
   end
 end

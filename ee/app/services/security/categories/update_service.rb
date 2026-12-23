@@ -16,7 +16,8 @@ module Security
         update_params = params.except(:namespace, :editable_state, :template_type, :multiple_selection)
         return error unless update_params.present? && category.update(update_params)
 
-        create_audit_event(update_params)
+        changed_params = update_params.select { |key, _| category.saved_changes.key?(key.to_s) }
+        create_audit_event(changed_params) if changed_params.any?
         success
       end
 
@@ -25,7 +26,7 @@ module Security
       private
 
       def permitted?
-        current_user.can?(:admin_security_attributes, category.namespace)
+        Ability.allowed?(current_user, :admin_security_attributes, category.namespace)
       end
 
       def editable?
@@ -50,6 +51,7 @@ module Security
           target: category,
           message: "Updated security category #{category.name}",
           additional_details: {
+            organization_id: category.namespace.organization_id,
             category_name: category.name,
             updated_fields: update_params.keys
           }.merge(update_params)

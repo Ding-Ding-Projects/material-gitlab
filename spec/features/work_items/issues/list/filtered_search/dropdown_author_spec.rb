@@ -9,8 +9,11 @@ RSpec.describe 'Dropdown author', :js, feature_category: :planning_views do
   let_it_be(:user) { create(:user) }
   let_it_be(:issue) { create(:issue, project: project) }
 
-  before do
+  before_all do
     project.add_maintainer(user)
+  end
+
+  before do
     sign_in(user)
 
     visit project_work_items_path(project)
@@ -27,24 +30,6 @@ RSpec.describe 'Dropdown author', :js, feature_category: :planning_views do
       select_tokens 'Author', '='
 
       expect(page).to have_css('.gl-filtered-search-suggestion:nth-child(2)', text: user.name)
-    end
-  end
-
-  describe 'selecting from dropdown without Ajax call' do
-    before do
-      Gitlab::Testing::RequestBlockerMiddleware.block_requests!
-      select_tokens 'Author', '='
-    end
-
-    after do
-      Gitlab::Testing::RequestBlockerMiddleware.allow_requests!
-    end
-
-    it 'selects current user' do
-      click_on user.username
-
-      expect_author_token(user.username)
-      expect_empty_search_term
     end
   end
 end

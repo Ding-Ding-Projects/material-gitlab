@@ -2,10 +2,11 @@
 
 module Ci
   class GenerateKubeconfigService
-    def initialize(pipeline, token:, environment:)
+    def initialize(pipeline, token:, environment:, protected_ref:)
       @pipeline = pipeline
       @token = token
       @environment = environment
+      @protected_ref = protected_ref
 
       @template = Gitlab::Kubernetes::Kubeconfig::Template.new
     end
@@ -38,13 +39,13 @@ module Ci
 
     private
 
-    attr_reader :pipeline, :token, :environment, :template
+    attr_reader :pipeline, :token, :environment, :protected_ref, :template
 
     def agent_authorizations
       ::Clusters::Agents::Authorizations::CiAccess::FilterService.new(
         pipeline.cluster_agent_authorizations,
         { environment: environment,
-          protected_ref: pipeline.protected_ref? },
+          protected_ref: protected_ref },
         pipeline.project
       ).execute
     end

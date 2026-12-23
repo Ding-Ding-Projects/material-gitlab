@@ -11,7 +11,7 @@ class X509Certificate < ApplicationRecord
     revoked: 1
   }
 
-  belongs_to :x509_issuer, class_name: 'X509Issuer', foreign_key: 'x509_issuer_id', optional: false
+  belongs_to :x509_issuer, class_name: 'X509Issuer', optional: false
   belongs_to :project, optional: false
 
   has_many :x509_commit_signatures, class_name: 'CommitSignatures::X509CommitSignature', inverse_of: 'x509_certificate'
@@ -46,6 +46,6 @@ class X509Certificate < ApplicationRecord
   end
 
   def mark_commit_signatures_unverified
-    X509CertificateRevokeWorker.perform_async(self.id) if revoked?
+    X509CertificateRevokeWorker.perform_async(id) if revoked?
   end
 end

@@ -1,12 +1,18 @@
 import { nextTick } from 'vue';
-import { shallowMount } from '@vue/test-utils';
 import { GlButton, GlSearchBoxByType, GlDisclosureDropdown } from '@gitlab/ui';
 import { stubComponent } from 'helpers/stub_component';
 import waitForPromises from 'helpers/wait_for_promises';
+import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import VirtualList from '~/emoji/components/virtual_list.vue';
+import EmojiList from '~/emoji/components/emoji_list.vue';
 import EmojiPicker from '~/emoji/components/picker.vue';
+import SkinToneSelector from '~/emoji/components/skin_tone_selector.vue';
 import * as utils from '~/emoji/components/utils';
 import { CATEGORY_NAMES, FREQUENTLY_USED_KEY } from '~/emoji/constants';
+import { setUserSkinTone } from '~/emoji/skin_tone';
+import { updateSkinTonePreference } from '~/emoji/skin_tone_preference';
+
+jest.mock('~/emoji/skin_tone_preference', () => ({ updateSkinTonePreference: jest.fn() }));
 
 describe('Emoji Picker component', () => {
   let wrapper;
@@ -15,7 +21,7 @@ describe('Emoji Picker component', () => {
     { newCustomEmojiPath = '', customEmojiPath = '', ...rest } = {},
     stubs = {},
   ) => {
-    wrapper = shallowMount(EmojiPicker, {
+    wrapper = shallowMountExtended(EmojiPicker, {
       stubs: {
         GlDisclosureDropdown,
         EmojiList: {
@@ -35,12 +41,13 @@ describe('Emoji Picker component', () => {
 
   const findDropdown = () => wrapper.findComponent(GlDisclosureDropdown);
   const findSearchBox = () => wrapper.findComponent(GlSearchBoxByType);
-  const findCategoryButtons = () => wrapper.find('[data-testid="category-buttons"]');
-  const findCategoryButtonComponents = () =>
-    wrapper.find('[data-testid="category-buttons"]').findAllComponents(GlButton);
+  const findCategoryButtons = () => wrapper.findByTestId('category-buttons');
+  const findCategoryButtonComponents = () => findCategoryButtons().findAllComponents(GlButton);
   const findVirtualList = () => wrapper.findComponent(VirtualList);
-  const findCreateNewEmojiLink = () => wrapper.find('[data-testid="create-new-emoji"]');
-  const findReactionToggle = () => wrapper.findComponent('[data-testid="add-reaction-button"]');
+  const findCreateNewEmojiLink = () => wrapper.findByTestId('create-new-emoji');
+  const findSkinToneSelector = () => wrapper.findComponent(SkinToneSelector);
+  const findEmojiList = () => wrapper.findComponent(EmojiList);
+  const findReactionToggle = () => wrapper.findComponentByTestId('add-reaction-button');
 
   const showDropdown = async () => {
     await findDropdown().vm.$emit('shown');
@@ -105,6 +112,17 @@ describe('Emoji Picker component', () => {
         expect(findSearchBox().exists()).toBe(false);
         expect(findCategoryButtons().exists()).toBe(false);
       });
+
+      it('reopens at the top of the list', async () => {
+        jest.spyOn(utils, 'getEmojiCategories').mockResolvedValue({});
+        jest.spyOn(utils, 'hasFrequentlyUsedEmojis').mockReturnValue(false);
+        await showDropdown();
+        await findVirtualList().vm.$emit('scroll', { offset: 500 });
+        await findDropdown().vm.$emit('hidden');
+        await showDropdown();
+
+        expect(findVirtualList().props('scrollTop')).toBe(0);
+      });
     });
   });
 
@@ -150,26 +168,38 @@ describe('Emoji Picker component', () => {
         );
       });
 
-      it('highlights the second tab when scrolled past the first category', async () => {
-        const firstCategoryHeight = hasFreqUsed ? 73 : 200;
-        await emitScroll(firstCategoryHeight);
+      describe('when scrolled past the first category', () => {
+        let buttons;
 
-        const buttons = findCategoryButtonComponents();
-        expect(buttons.at(0).classes()).not.toContain('emoji-picker-category-active');
-        expect(buttons.at(1).classes()).toContain('emoji-picker-category-active');
-        expect(buttons.at(1).attributes('aria-label')).toBe(
-          hasFreqUsed ? 'Smileys & Emotion' : 'People & Body',
-        );
+        beforeEach(async () => {
+          const firstCategoryHeight = hasFreqUsed ? 73 : 200;
+          await emitScroll(firstCategoryHeight);
+          buttons = findCategoryButtonComponents();
+        });
+
+        it('highlights the second tab', () => {
+          expect(buttons.at(0).classes()).not.toContain('emoji-picker-category-active');
+          expect(buttons.at(1).classes()).toContain('emoji-picker-category-active');
+          expect(buttons.at(1).attributes('aria-label')).toBe(
+            hasFreqUsed ? 'Smileys & Emotion' : 'People & Body',
+          );
+        });
       });
 
-      it('highlights Flags (last tab) when scrolled to the end', async () => {
-        const lastCategory = categories.Flags;
-        await emitScroll(lastCategory.top + 10);
+      describe('when scrolled to the end', () => {
+        let lastButton;
 
-        const buttons = findCategoryButtonComponents();
-        const lastButton = buttons.at(buttons.length - 1);
-        expect(lastButton.classes()).toContain('emoji-picker-category-active');
-        expect(lastButton.attributes('aria-label')).toBe('Flags');
+        beforeEach(async () => {
+          const lastCategory = categories.Flags;
+          await emitScroll(lastCategory.top + 10);
+          const buttons = findCategoryButtonComponents();
+          lastButton = buttons.at(buttons.length - 1);
+        });
+
+        it('highlights Flags (last tab)', () => {
+          expect(lastButton.classes()).toContain('emoji-picker-category-active');
+          expect(lastButton.attributes('aria-label')).toBe('Flags');
+        });
       });
 
       it('highlights the correct tab for a mid-range offset', async () => {
@@ -200,13 +230,16 @@ describe('Emoji Picker component', () => {
       });
     });
 
-    it('when customEmojiPath prop is present', async () => {
-      createComponent({ customEmojiPath: mockCustomEmojiPath });
+    describe('when customEmojiPath prop is present', () => {
+      beforeEach(async () => {
+        createComponent({ customEmojiPath: mockCustomEmojiPath });
+        await showDropdown();
+      });
 
-      await showDropdown();
-
-      expect(findCreateNewEmojiLink().exists()).toBe(true);
-      expect(findCreateNewEmojiLink().attributes('href')).toBe(mockCustomEmojiPath);
+      it('shows the emoji with custom link', () => {
+        expect(findCreateNewEmojiLink().exists()).toBe(true);
+        expect(findCreateNewEmojiLink().attributes('href')).toBe(mockCustomEmojiPath);
+      });
     });
 
     it('Injected newCustomEmojiPath is prioritized over customEmojiPath prop', async () => {
@@ -216,6 +249,89 @@ describe('Emoji Picker component', () => {
 
       expect(findCreateNewEmojiLink().exists()).toBe(true);
       expect(findCreateNewEmojiLink().attributes('href')).toBe(mockCustomEmojiPath);
+    });
+  });
+
+  describe('skin tone selector', () => {
+    const mockCustomEmojiPath = '/groups/gitlab-org/-/custom_emoji/new';
+
+    it('is not rendered for a signed-out viewer', async () => {
+      createComponent({ customEmojiPath: mockCustomEmojiPath });
+      await showDropdown();
+
+      expect(findSkinToneSelector().exists()).toBe(false);
+      expect(findCreateNewEmojiLink().exists()).toBe(true);
+    });
+
+    describe('for a signed-in user', () => {
+      beforeEach(() => {
+        window.gon = { current_user_id: 1, emoji_skin_tone: 'medium' };
+      });
+
+      it('renders the footer with the selector even without a create link', async () => {
+        createComponent();
+        await showDropdown();
+
+        expect(findSkinToneSelector().props('value')).toBe('medium');
+        expect(findCreateNewEmojiLink().exists()).toBe(false);
+      });
+
+      it('hides the create link while the selector is expanded', async () => {
+        createComponent({ customEmojiPath: mockCustomEmojiPath });
+        await showDropdown();
+
+        expect(findCreateNewEmojiLink().exists()).toBe(true);
+
+        await findSkinToneSelector().vm.$emit('expand');
+
+        expect(findCreateNewEmojiLink().exists()).toBe(false);
+
+        await findSkinToneSelector().vm.$emit('collapse');
+
+        expect(findCreateNewEmojiLink().exists()).toBe(true);
+      });
+
+      it('saves the chosen tone', async () => {
+        createComponent();
+        await showDropdown();
+
+        await findSkinToneSelector().vm.$emit('input', 'dark');
+
+        expect(updateSkinTonePreference).toHaveBeenCalledWith('dark');
+      });
+
+      it('follows the tone set on the page and rebuilds the list for it', async () => {
+        createComponent();
+        await showDropdown();
+        const listBefore = findEmojiList().vm;
+
+        setUserSkinTone('dark');
+        await nextTick();
+
+        expect(findSkinToneSelector().props('value')).toBe('dark');
+        expect(findEmojiList().vm).not.toBe(listBefore);
+      });
+
+      describe('when the list is rebuilt for the new tone', () => {
+        beforeEach(async () => {
+          jest.spyOn(utils, 'getEmojiCategories').mockResolvedValue({});
+          jest.spyOn(utils, 'hasFrequentlyUsedEmojis').mockReturnValue(false);
+          updateSkinTonePreference.mockImplementation((tone) => {
+            setUserSkinTone(tone);
+            return Promise.resolve(tone);
+          });
+          createComponent();
+          await showDropdown();
+          await findVirtualList().vm.$emit('scroll', { offset: 500 });
+          await findSkinToneSelector().vm.$emit('input', 'dark');
+          await waitForPromises();
+        });
+
+        it('keeps the scroll position', () => {
+          expect(findSkinToneSelector().props('value')).toBe('dark');
+          expect(findVirtualList().props('scrollTop')).toBe(500);
+        });
+      });
     });
   });
 });

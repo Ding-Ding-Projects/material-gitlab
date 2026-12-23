@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::ImportExport::Base::ObjectBuilder do
+RSpec.describe Gitlab::ImportExport::Base::ObjectBuilder, feature_category: :importers do
   let(:project) do
     create(
       :project, :repository,
@@ -16,7 +16,7 @@ RSpec.describe Gitlab::ImportExport::Base::ObjectBuilder do
   let(:klass) { Milestone }
   let(:attributes) { { 'title' => 'Test Base::ObjectBuilder Milestone', 'project' => project } }
 
-  subject { described_class.build(klass, attributes) }
+  subject(:built_object) { described_class.build(klass, attributes) }
 
   describe '#build' do
     context 'when object exists' do
@@ -30,13 +30,13 @@ RSpec.describe Gitlab::ImportExport::Base::ObjectBuilder do
         let!(:milestone) { create(:milestone, title: attributes['title'], project: project) }
 
         it 'finds existing object instead of creating one' do
-          expect(subject).to eq(milestone)
+          expect(built_object).to eq(milestone)
         end
       end
 
       context 'when where_clauses are not implemented' do
         it 'raises NotImplementedError' do
-          expect { subject }.to raise_error(NotImplementedError)
+          expect { built_object }.to raise_error(NotImplementedError)
         end
       end
     end
@@ -49,7 +49,7 @@ RSpec.describe Gitlab::ImportExport::Base::ObjectBuilder do
       end
 
       it 'creates new object' do
-        expect { subject }.to change { Milestone.count }.from(0).to(1)
+        expect { built_object }.to change { Milestone.count }.from(0).to(1)
       end
     end
   end

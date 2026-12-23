@@ -23,8 +23,11 @@ module Auth
       @authentication_abilities = authentication_abilities
       @personal_access_token = personal_access_token
 
-      return error('dependency proxy not enabled', 404) unless ::Gitlab.config.dependency_proxy.enabled
-      return error('access forbidden', 403) unless valid_user_actor?
+      unless ::Gitlab.config.dependency_proxy.enabled
+        return error('UNAVAILABLE', status: 404, message: 'dependency proxy not enabled')
+      end
+
+      return error('DENIED', status: 403, message: 'access forbidden') unless valid_user_actor?
 
       { token: authorized_token.encoded }
     end
@@ -33,22 +36,34 @@ module Auth
       include ::Gitlab::Utils::StrongMemoize
 
       def secret
-        OpenSSL::HMAC.hexdigest(
-          'sha256',
-          ::Gitlab::Encryption::KeyProvider[:db_key_base].encryption_key.secret,
-          HMAC_KEY
-        )
+        derive_secret(::Gitlab::Encryption::KeyProvider[:db_key_base].encryption_key.secret)
       end
       strong_memoize_attr :secret
 
+      # Current key first, so tokens signed before a db_key_base rotation still verify
+      def secrets
+        ::Gitlab::Encryption::KeyProvider[:db_key_base].decryption_keys_current_first
+          .map { |key| derive_secret(key.secret) }
+      end
+
       def token_expire_at
         Time.current + Gitlab::CurrentSettings.container_registry_token_expire_delay.minutes
+      end
+
+      private
+
+      def derive_secret(db_key_base)
+        OpenSSL::HMAC.hexdigest('sha256', db_key_base, HMAC_KEY)
       end
     end
 
     private
 
     attr_reader :authentication_abilities
+
+    def error(code, status:, message:)
+      { errors: [{ code: code, message: message }], http_status: status }
+    end
 
     def valid_user_actor?
       has_required_abilities? &&

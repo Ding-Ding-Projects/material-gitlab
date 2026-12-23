@@ -43,7 +43,7 @@ RSpec.describe Gitlab::Database::QueryAnalyzers::PreventCrossDatabaseModificatio
     end
 
     context "within #{model} transaction" do
-      it do
+      it "does not raise an error" do
         model.transaction do
           expect { run_queries }.not_to raise_error
         end
@@ -51,7 +51,7 @@ RSpec.describe Gitlab::Database::QueryAnalyzers::PreventCrossDatabaseModificatio
     end
 
     context "within nested #{model} transaction" do
-      it do
+      it "does not raise an error" do
         model.transaction(requires_new: true) do
           model.transaction(requires_new: true) do
             expect { run_queries }.not_to raise_error

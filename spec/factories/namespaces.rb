@@ -18,12 +18,17 @@ FactoryBot.define do
         create(:common_organization)
     end
 
-    after(:create) do |namespace, evaluator|
+    after(:create) do |namespace, _evaluator|
       # simulating ::Namespaces::ProcessSyncEventsWorker because most tests don't run Sidekiq inline
       # Note: we need to get refreshed `traversal_ids` it is updated via SQL query
       #       in `Namespaces::Traversal::Linear#sync_traversal_ids` (see the NOTE in that method).
       #       We cannot use `.reload` because it cleans other on-the-fly attributes.
-      namespace.create_ci_namespace_mirror(traversal_ids: Namespace.find(namespace.id).traversal_ids) unless namespace.ci_namespace_mirror
+      unless namespace.ci_namespace_mirror
+        namespace.create_ci_namespace_mirror(
+          traversal_ids: Namespace.find(namespace.id).traversal_ids,
+          organization_id: namespace.organization_id
+        )
+      end
     end
 
     trait :with_aggregation_schedule do

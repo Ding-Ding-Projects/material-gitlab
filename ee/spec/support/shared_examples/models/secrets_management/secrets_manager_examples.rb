@@ -228,12 +228,12 @@ RSpec.shared_examples 'a secrets manager' do
         end
       end
 
-      context 'for Group principal type' do
+      context 'for the removed Group principal type' do
         let(:principal_type) { 'Group' }
         let(:principal_id) { 3 }
 
-        it 'generates the correct policy name with group ID' do
-          expect(policy_name).to eq("users/direct/group_3")
+        it 'returns no policy name' do
+          expect(policy_name).to be_nil
         end
       end
     end
@@ -377,6 +377,233 @@ RSpec.shared_examples 'a secrets manager' do
 
         it 'falls back to server_url' do
           expect(secrets_manager.class.jwt_audience).to eq('http://openbao-external:8200')
+        end
+      end
+    end
+  end
+
+  describe '#usable?' do
+    it 'returns false while provisioning' do
+      expect(secrets_manager.usable?).to be(false)
+    end
+
+    context 'when active' do
+      before do
+        secrets_manager.activate!
+      end
+
+      it 'returns true while the stored root namespace is the current one' do
+        expect(secrets_manager.root_namespace_id).to eq(secrets_manager.current_root_namespace_id)
+        expect(secrets_manager.usable?).to be(true)
+      end
+
+      # A transfer changes the root the OpenBao path is built from, but not the stored id.
+      context 'when the stored root namespace is not the current one' do
+        before do
+          secrets_manager.update_column(:root_namespace_id, non_existing_record_id)
+        end
+
+        it 'returns false and stays active for the cleanup', :aggregate_failures do
+          expect(secrets_manager.usable?).to be(false)
+          expect(secrets_manager).to be_active
+        end
+      end
+    end
+
+    context 'when deprovisioning' do
+      before do
+        secrets_manager.activate!
+        secrets_manager.initiate_deprovision!
+      end
+
+      it 'returns false' do
+        expect(secrets_manager.usable?).to be(false)
+      end
+    end
+  end
+
+  # https://gitlab.com/gitlab-org/gitlab/-/work_items/633014: the activation is a Sidekiq write,
+  # so readers in web requests are not stuck to the primary for it.
+  describe 'read-your-writes after activation' do
+    let(:sticking) { secrets_manager.class.sticking }
+    let(:namespace) { secrets_manager.class.sticking_namespace }
+
+    describe '#stick_activation!' do
+      it 'records the primary write location under the owner id' do
+        expect(sticking).to receive(:stick).with(namespace, secrets_manager.sticking_id).and_call_original
+
+        secrets_manager.stick_activation!
+      end
+    end
+
+    describe '#active_after_refresh?' do
+      before do
+        allow(secrets_manager.class.load_balancer).to receive(:primary_only?).and_return(false)
+      end
+
+      it 'returns false while provisioning' do
+        expect(secrets_manager.active_after_refresh?).to be(false)
+      end
+
+      context 'when the row already reads active' do
+        before do
+          secrets_manager.activate!
+        end
+
+        it 'returns true' do
+          expect(secrets_manager.active_after_refresh?).to be(true)
+        end
+      end
+
+      context 'when the primary has activated the provisioning row' do
+        before do
+          secrets_manager.class.find(secrets_manager.id).activate!
+        end
+
+        it 'refreshes the row before returning true', :aggregate_failures do
+          expect(secrets_manager).to be_provisioning
+          expect(secrets_manager.active_after_refresh?).to be(true)
+          expect(secrets_manager).to be_active
+        end
+      end
+
+      context 'when the row has been deleted' do
+        before do
+          secrets_manager.class.find(secrets_manager.id).destroy!
+        end
+
+        it 'returns false' do
+          expect(secrets_manager.active_after_refresh?).to be(false)
+        end
+      end
+
+      context 'when the row reads deprovisioning' do
+        before do
+          secrets_manager.activate!
+          secrets_manager.initiate_deprovision!
+        end
+
+        it 'returns false' do
+          expect(secrets_manager.active_after_refresh?).to be(false)
+        end
+      end
+    end
+
+    describe '#usable_after_refresh?' do
+      before do
+        allow(secrets_manager.class.load_balancer).to receive(:primary_only?).and_return(false)
+      end
+
+      it 'returns false while provisioning' do
+        expect(secrets_manager.usable_after_refresh?).to be(false)
+      end
+
+      context 'when the primary has activated the provisioning row' do
+        before do
+          secrets_manager.class.find(secrets_manager.id).activate!
+        end
+
+        it 'refreshes the row before returning true' do
+          expect(secrets_manager.usable_after_refresh?).to be(true)
+        end
+      end
+
+      context 'when the active row stores an old root namespace' do
+        before do
+          secrets_manager.activate!
+          secrets_manager.update_column(:root_namespace_id, non_existing_record_id)
+        end
+
+        it 'returns false' do
+          expect(secrets_manager.usable_after_refresh?).to be(false)
+        end
+      end
+
+      context 'when the row has been deleted' do
+        before do
+          secrets_manager.class.find(secrets_manager.id).destroy!
+        end
+
+        it 'returns false' do
+          expect(secrets_manager.usable_after_refresh?).to be(false)
+        end
+      end
+    end
+
+    describe '#refreshed_after_activation' do
+      before do
+        # The test database has no replicas; the method is a no-op without them.
+        allow(secrets_manager.class.load_balancer).to receive(:primary_only?).and_return(false)
+      end
+
+      context 'without replicas' do
+        before do
+          allow(secrets_manager.class.load_balancer).to receive(:primary_only?).and_return(true)
+        end
+
+        it 'returns itself without consulting the load balancer' do
+          expect(sticking).not_to receive(:find_caught_up_replica)
+
+          expect(secrets_manager.refreshed_after_activation).to equal(secrets_manager)
+        end
+      end
+
+      context 'when the row was activated and deprovisioned on the primary meanwhile' do
+        before do
+          secrets_manager.class.find(secrets_manager.id).destroy!
+        end
+
+        it 'returns nil instead of raising' do
+          expect(secrets_manager).to be_provisioning
+
+          expect(secrets_manager.refreshed_after_activation).to be_nil
+        end
+      end
+
+      context 'when the row already reads active' do
+        before do
+          secrets_manager.activate!
+        end
+
+        it 'returns itself without consulting the load balancer' do
+          expect(sticking).not_to receive(:find_caught_up_replica)
+
+          expect(secrets_manager.refreshed_after_activation).to equal(secrets_manager)
+        end
+      end
+
+      context 'when the row still reads provisioning but the primary has the activation' do
+        before do
+          # Another process (the worker) activated the row; this instance is what a lagging
+          # replica handed to the request.
+          secrets_manager.class.find(secrets_manager.id).activate!
+        end
+
+        it 'asks for a caught-up host and re-reads the row' do
+          expect(secrets_manager).to be_provisioning
+          expect(sticking).to receive(:find_caught_up_replica)
+            .with(namespace, secrets_manager.sticking_id).and_call_original
+
+          expect(secrets_manager.refreshed_after_activation).to be_active
+        end
+      end
+
+      context 'when the row is provisioning on the primary too' do
+        it 'still reads provisioning' do
+          expect(secrets_manager.refreshed_after_activation).to be_provisioning
+        end
+      end
+
+      context 'when the row reads deprovisioning' do
+        before do
+          secrets_manager.activate!
+          secrets_manager.initiate_deprovision!
+        end
+
+        it 'returns itself without consulting the load balancer' do
+          expect(sticking).not_to receive(:find_caught_up_replica)
+
+          expect(secrets_manager.refreshed_after_activation).to equal(secrets_manager)
         end
       end
     end

@@ -10,7 +10,7 @@ RSpec.describe Vulnerabilities::Scanner, feature_category: :vulnerability_manage
   end
 
   describe 'validations' do
-    let!(:scanner) { create(:vulnerabilities_scanner) }
+    let_it_be(:scanner) { create(:vulnerabilities_scanner) }
 
     it { is_expected.to validate_presence_of(:name) }
     it { is_expected.to validate_presence_of(:project) }
@@ -43,14 +43,15 @@ RSpec.describe Vulnerabilities::Scanner, feature_category: :vulnerability_manage
 
   describe '.report_type' do
     let(:report_type) { 'sast' }
-    let(:scan_type) { 'dast' }
+    let_it_be(:scan_type) { 'dast' }
     let(:report_type_value) { ::Enums::Vulnerability.report_types[report_type] }
-    let(:scan_type_value) { ::Enums::Vulnerability.report_types[scan_type] }
-    let(:scanner) { create(:vulnerabilities_scanner, scan_type: scan_type_value) }
-    let!(:finding) { create(:vulnerabilities_finding, scanner: scanner, report_type: report_type) }
+    let_it_be(:scan_type_value) { ::Enums::Vulnerability.report_types[scan_type] }
+    let_it_be(:scanner) { create(:vulnerabilities_scanner, scan_type: scan_type_value) }
 
     context 'when the scanner has a report type attribute' do
-      let(:finding) { create(:vulnerabilities_finding, scanner: scanner) }
+      let!(:finding) do
+        create(:vulnerabilities_finding, scanner: scanner, project: scanner.project, report_type: report_type)
+      end
 
       it 'returns the attribute value' do
         found_scanner = described_class.with_report_type.find(scanner.id)

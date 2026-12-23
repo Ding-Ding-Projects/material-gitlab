@@ -33,7 +33,7 @@ export default {
 
 <template>
   <div
-    v-gl-tooltip.left.viewport
+    v-gl-tooltip.left
     :title="tooltipText"
     class="sidebar-collapsed-icon"
     data-testid="sidebar-collapsed-attribute-title"

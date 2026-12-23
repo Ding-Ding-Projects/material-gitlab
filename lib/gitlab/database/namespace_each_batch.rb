@@ -43,6 +43,19 @@ module Gitlab
         'Namespaces::ProjectNamespace' => 'Project'
       }.freeze
 
+      # @note False when a namespace on the cursor's path was deleted or moved, so a walk resumed from it would end
+      #   early or follow the wrong path. Also false after the last batch, whose depth is empty.
+      def self.resumable?(cursor)
+        current_id, depth = cursor.values_at(:current_id, :depth)
+        return false if current_id.nil? || depth.blank?
+
+        # current_id is the last namespace in depth, or a descendant of it after the walk moved up levels.
+        traversal_ids = Namespace.id_in(current_id).pick(:traversal_ids)
+        start = traversal_ids&.index(depth.first)
+
+        start.present? && traversal_ids[start, depth.size] == depth
+      end
+
       def initialize(namespace_class:, cursor:)
         @namespace_class = derive_namespace_class(namespace_class)
         @type = derive_type(namespace_class)

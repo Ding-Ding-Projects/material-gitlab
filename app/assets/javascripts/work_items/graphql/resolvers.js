@@ -1,16 +1,15 @@
 import { set, isEmpty } from 'lodash-es';
 import { produce } from 'immer';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
-import { findWidget } from '~/work_items/list/utils';
 import { newDate, toISODateFormat } from '~/lib/utils/datetime_utility';
 import { updateDraft } from '~/lib/utils/autosave';
 import {
+  findCrmContactsWidget,
   findCustomFieldsWidget,
   findStartAndDueDateWidget,
   getNewWorkItemAutoSaveKey,
   getNewWorkItemWidgetsAutoSaveKey,
   newWorkItemFullPath,
-  getWorkItemWidgets,
   getWorkItemFeatures,
 } from '../utils';
 import {
@@ -29,9 +28,11 @@ import {
   CUSTOM_FIELDS_TYPE_SINGLE_SELECT,
   CUSTOM_FIELDS_TYPE_MULTI_SELECT,
   CUSTOM_FIELDS_TYPE_TEXT,
+  CUSTOM_FIELDS_TYPE_DATE,
   WIDGET_TYPE_STATUS,
 } from '../constants';
 import workItemByIidQuery from './work_item_by_iid.query.graphql';
+import workItemCrmContactsQuery from './work_item_crm_contacts.query.graphql';
 
 // Explicit mapping of widget type constants to feature attribute names
 // This ensures the transformation from WIDGET_TYPE_* constants to camelCase feature keys is intentional
@@ -49,18 +50,6 @@ const WIDGET_TYPE_TO_FEATURE_ATTRIBUTE = {
   [WIDGET_TYPE_HIERARCHY]: 'hierarchy',
   [WIDGET_TYPE_STATUS]: 'status',
   [WIDGET_TYPE_CUSTOM_FIELDS]: 'customFields',
-};
-
-// eslint-disable-next-line max-params
-const updateWidget = (draftData, widgetType, newData, nodePath) => {
-  /** set all other values other than when it is undefined including null/0 or empty array as well */
-  /** we have to make sure we do not pass values when custom types are introduced */
-  if (newData === undefined) return;
-
-  if (draftData.namespace) {
-    const widget = findWidget(widgetType, draftData.namespace.workItem);
-    set(widget, nodePath, newData);
-  }
 };
 
 // eslint-disable-next-line max-params
@@ -94,6 +83,23 @@ const updateDatesWidget = (draftData, dates) => {
   });
 };
 
+// Writes the selection through to the CRM contacts query and returns the widget for the draft.
+const updateCrmContactsWidget = ({ cache, variables, crmContacts }) => {
+  if (crmContacts !== undefined) {
+    cache.updateQuery({ query: workItemCrmContactsQuery, variables }, (sourceData) =>
+      sourceData
+        ? produce(sourceData, (draftData) => {
+            updateFeatures(draftData, WIDGET_TYPE_CRM_CONTACTS, crmContacts, 'contacts.nodes');
+          })
+        : sourceData,
+    );
+  }
+
+  return findCrmContactsWidget(
+    cache.readQuery({ query: workItemCrmContactsQuery, variables })?.namespace?.workItem,
+  );
+};
+
 const updateCustomFieldsWidget = (sourceData, draftData, customField) => {
   if (!customField) return;
 
@@ -115,6 +121,9 @@ const updateCustomFieldsWidget = (sourceData, draftData, customField) => {
       if (field.customField.fieldType === CUSTOM_FIELDS_TYPE_TEXT) {
         return { ...field, value: customField.textValue };
       }
+      if (field.customField.fieldType === CUSTOM_FIELDS_TYPE_DATE) {
+        return { ...field, value: customField.dateValue };
+      }
       return { ...field, value: customField.numberValue };
     }
     return field;
@@ -133,7 +142,6 @@ export const updateNewWorkItemCache = (input, cache) => {
     healthStatus,
     fullPath,
     workItemType,
-    useWorkItemFeatures = false,
     assignees,
     color,
     title,
@@ -155,7 +163,6 @@ export const updateNewWorkItemCache = (input, cache) => {
     const variables = {
       fullPath: newWorkItemFullPath(fullPath, workItemType),
       iid: NEW_WORK_ITEM_IID,
-      useWorkItemFeatures,
     };
 
     cache.updateQuery({ query, variables }, (sourceData) =>
@@ -175,11 +182,6 @@ export const updateNewWorkItemCache = (input, cache) => {
             widgetType: WIDGET_TYPE_COLOR,
             newData: color,
             nodePath: 'color',
-          },
-          {
-            widgetType: WIDGET_TYPE_CRM_CONTACTS,
-            newData: crmContacts,
-            nodePath: 'contacts.nodes',
           },
           {
             widgetType: WIDGET_TYPE_DESCRIPTION,
@@ -219,9 +221,7 @@ export const updateNewWorkItemCache = (input, cache) => {
         ];
 
         widgetUpdates.forEach(({ widgetType, newData, nodePath }) => {
-          const updateFn = useWorkItemFeatures ? updateFeatures : updateWidget;
-
-          updateFn(draftData, widgetType, newData, nodePath);
+          updateFeatures(draftData, widgetType, newData, nodePath);
         });
 
         updateDatesWidget(draftData, rolledUpDates);
@@ -235,6 +235,12 @@ export const updateNewWorkItemCache = (input, cache) => {
       }),
     );
 
+    const crmContactsWidget = updateCrmContactsWidget({
+      cache,
+      variables,
+      crmContacts,
+    });
+
     const newData = cache.readQuery({ query, variables });
 
     const autosaveKey = getNewWorkItemAutoSaveKey({
@@ -247,15 +253,19 @@ export const updateNewWorkItemCache = (input, cache) => {
     const isQueryDataValid = !isEmpty(newData) && newData?.namespace?.workItem;
 
     if (isQueryDataValid && autosaveKey) {
-      const cacheFn = newData?.namespace?.workItem?.features
-        ? getWorkItemFeatures
-        : getWorkItemWidgets;
-      const featuresData = JSON.stringify(cacheFn(newData));
+      const draftWidgets = getWorkItemFeatures(newData);
+
+      if (crmContactsWidget) {
+        draftWidgets[WIDGET_TYPE_CRM_CONTACTS] = {
+          ...draftWidgets[WIDGET_TYPE_CRM_CONTACTS],
+          ...crmContactsWidget,
+        };
+      }
 
       updateDraft(autosaveKey, JSON.stringify(newData));
       updateDraft(
         getNewWorkItemWidgetsAutoSaveKey({ fullPath, context, relatedItemId }),
-        featuresData,
+        JSON.stringify(draftWidgets),
       );
     }
   } catch (e) {

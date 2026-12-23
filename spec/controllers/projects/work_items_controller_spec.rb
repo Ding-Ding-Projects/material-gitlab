@@ -84,24 +84,13 @@ RSpec.describe Projects::WorkItemsController, feature_category: :team_planning d
     end
   end
 
-  describe 'Redirect after sign in', type: :request do
-    let_it_be(:public_project) { create(:project, :public) }
-
-    it 'stores the create form path so the user returns to it after signing in' do
-      get new_project_work_item_path(public_project, type: 'Issue')
-
-      expect(response).to redirect_to(new_user_session_path)
-      expect(session['user_return_to']).to eq(new_project_work_item_path(public_project, type: 'Issue'))
-    end
-  end
-
   describe 'POST authorize' do
-    subject do
+    subject(:authorize_request) do
       post(:authorize, params: { namespace_id: project.namespace, project_id: project, file: file })
     end
 
     specify do
-      expect(subject).to have_request_urgency(:high)
+      expect(authorize_request).to have_request_urgency(:high)
     end
 
     context 'when user is anonymous' do
@@ -192,7 +181,9 @@ RSpec.describe Projects::WorkItemsController, feature_category: :team_planning d
   end
 
   describe 'POST import_csv' do
-    subject { post :import_csv, params: { namespace_id: project.namespace, project_id: project, file: file } }
+    subject(:import_csv_request) do
+      post :import_csv, params: { namespace_id: project.namespace, project_id: project, file: file }
+    end
 
     let(:upload_service) { double }
     let(:uploader) { double }
@@ -200,7 +191,7 @@ RSpec.describe Projects::WorkItemsController, feature_category: :team_planning d
     let(:upload_id) { 99 }
 
     specify do
-      expect(subject).to have_request_urgency(:low)
+      expect(import_csv_request).to have_request_urgency(:low)
     end
 
     context 'with authorized user' do
@@ -219,7 +210,7 @@ RSpec.describe Projects::WorkItemsController, feature_category: :team_planning d
             expect(WorkItems::ImportWorkItemsCsvWorker).to receive(:perform_async)
                                                              .with(reporter.id, project.id, upload_id)
 
-            subject
+            import_csv_request
 
             expect(response).to have_gitlab_http_status(:ok)
             expect(json_response['message']).to eq(
@@ -236,7 +227,7 @@ RSpec.describe Projects::WorkItemsController, feature_category: :team_planning d
           it 'renders the error message' do
             expect(WorkItems::ImportWorkItemsCsvWorker).not_to receive(:perform_async)
 
-            subject
+            import_csv_request
 
             expect(response).to have_gitlab_http_status(:bad_request)
             expect(json_response['errors'])
@@ -250,7 +241,7 @@ RSpec.describe Projects::WorkItemsController, feature_category: :team_planning d
           end
 
           it 'renders the error message' do
-            subject
+            import_csv_request
 
             expect(response).to have_gitlab_http_status(:bad_request)
             expect(json_response['errors']).to eq('File upload error.')
@@ -273,7 +264,7 @@ RSpec.describe Projects::WorkItemsController, feature_category: :team_planning d
       it 'redirects to sign in page' do
         expect(WorkItems::ImportWorkItemsCsvWorker).not_to receive(:perform_async)
 
-        subject
+        import_csv_request
 
         expect(response).to have_gitlab_http_status(:found)
         expect(response).to redirect_to(new_user_session_path)

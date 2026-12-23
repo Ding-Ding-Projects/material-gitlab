@@ -183,6 +183,73 @@ RSpec.describe Integrations::Base::ChatNotification, feature_category: :integrat
 
       it_behaves_like 'notifies the chat integration'
 
+      context 'when a merge request update changes reviewers' do
+        let(:merge_request) { build_stubbed(:merge_request, source_project: project) }
+        let(:jane) { { name: 'Jane Doe', username: 'jane', state: 'unreviewed', re_requested: false } }
+        let(:john) { { name: 'John Roe', username: 'john', state: 'unreviewed', re_requested: false } }
+        let(:previous_reviewers) { [] }
+        let(:current_reviewers) { [jane] }
+
+        let(:data) do
+          merge_request.to_hook_data(user).tap do |hook_data|
+            hook_data[:object_attributes][:action] = 'update'
+            hook_data[:changes] = { reviewers: { previous: previous_reviewers, current: current_reviewers } }
+          end
+        end
+
+        context 'when a review is requested' do
+          it_behaves_like 'notifies the chat integration'
+        end
+
+        context 'when a review is requested again' do
+          let(:previous_reviewers) { [jane.merge(state: 'reviewed')] }
+          let(:current_reviewers) { [jane.merge(re_requested: true)] }
+
+          it_behaves_like 'notifies the chat integration'
+        end
+
+        context 'when a reviewer is removed' do
+          let(:previous_reviewers) { [jane, john] }
+          let(:current_reviewers) { [jane] }
+
+          it_behaves_like 'notifies the chat integration'
+        end
+
+        context 'when all reviewers are removed' do
+          let(:previous_reviewers) { [jane, john] }
+          let(:current_reviewers) { [] }
+
+          it_behaves_like 'notifies the chat integration'
+        end
+
+        context 'when only the reviewer state changes' do
+          where(:new_state) { %w[reviewed requested_changes approved unapproved] }
+
+          with_them do
+            let(:previous_reviewers) { [jane] }
+            let(:current_reviewers) { [jane.merge(state: new_state)] }
+
+            it_behaves_like 'does not notify the chat integration'
+          end
+        end
+
+        context 'when the acting user adds themselves as reviewer' do
+          let(:current_reviewers) { [{ name: user.name, username: user.username, state: 'approved' }] }
+
+          it_behaves_like 'does not notify the chat integration'
+        end
+
+        context 'when the update leaves reviewers unchanged' do
+          let(:data) do
+            merge_request.to_hook_data(user).tap do |hook_data|
+              hook_data[:object_attributes][:action] = 'update'
+            end
+          end
+
+          it_behaves_like 'does not notify the chat integration'
+        end
+      end
+
       context 'with label filter' do
         subject(:integration) { integration_class.new(labels_to_be_notified: '~Bug') }
 
@@ -505,6 +572,113 @@ RSpec.describe Integrations::Base::ChatNotification, feature_category: :integrat
     end
   end
 
+  describe '#should_enqueue?' do
+    using RSpec::Parameterized::TableSyntax
+
+    let(:webhook_url) { 'https://example.gitlab.com/' }
+    let(:ref_status_name) { nil }
+    let(:status) { 'failed' }
+    let(:data) do
+      {
+        object_kind: 'pipeline',
+        object_attributes: { status: status, ref: 'master', ref_status_name: ref_status_name }
+      }.with_indifferent_access
+    end
+
+    before do
+      allow(integration).to receive(:webhook).and_return(webhook_url)
+      integration.active = true
+    end
+
+    context 'with a pipeline event' do
+      where(:status, :notify_only_broken_pipelines, :expected) do
+        'failed'   | true  | true
+        'failed'   | false | true
+        'success'  | true  | false
+        'success'  | false | true
+        'running'  | false | false
+        'pending'  | false | false
+        'created'  | false | false
+        'canceled' | false | false
+        'skipped'  | false | false
+      end
+
+      with_them do
+        before do
+          allow(integration).to receive_messages(
+            notify_only_broken_pipelines?: notify_only_broken_pipelines,
+            notify_only_when_pipeline_status_changes?: false
+          )
+        end
+
+        it { expect(integration.should_enqueue?(data)).to be(expected) }
+      end
+
+      it 'does not check the ref, which would call Gitaly' do
+        allow(integration).to receive_messages(
+          notify_only_broken_pipelines?: false,
+          notify_only_when_pipeline_status_changes?: false
+        )
+        expect(integration).not_to receive(:notify_for_ref?)
+
+        integration.should_enqueue?(data)
+      end
+
+      context 'when only notifying on status changes' do
+        before do
+          allow(integration).to receive_messages(
+            notify_only_broken_pipelines?: false,
+            notify_only_when_pipeline_status_changes?: true
+          )
+        end
+
+        context 'with a failed pipeline that is not broken' do
+          let(:status) { 'failed' }
+          let(:ref_status_name) { 'still_failing' }
+
+          it { expect(integration.should_enqueue?(data)).to be(false) }
+        end
+
+        context 'with a successful pipeline that is fixed' do
+          let(:status) { 'success' }
+          let(:ref_status_name) { 'fixed' }
+
+          it { expect(integration.should_enqueue?(data)).to be(true) }
+        end
+      end
+    end
+
+    context 'with an event other than pipeline' do
+      let(:data) { { object_kind: 'push' }.with_indifferent_access }
+
+      it { expect(integration.should_enqueue?(data)).to be(true) }
+    end
+
+    context 'when the event is not supported' do
+      before do
+        allow(integration).to receive(:supported_events).and_return(['foo'])
+      end
+
+      it { expect(integration.should_enqueue?(data)).to be(false) }
+    end
+
+    context 'when the webhook is blank' do
+      let(:webhook_url) { '' }
+
+      it { expect(integration.should_enqueue?(data)).to be(false) }
+
+      context 'when the webhook is not required' do
+        let(:data) { { object_kind: 'push' }.with_indifferent_access }
+
+        before do
+          allow(integration.class).to receive(:requires_webhook?).and_return(false)
+        end
+
+        it { expect(integration.should_enqueue?(data)).to be(true) }
+      end
+    end
+  end
+
   describe '#default_channel_placeholder' do
     it 'raises an error' do
       expect { integration.default_channel_placeholder }.to raise_error(NotImplementedError)
@@ -577,6 +751,477 @@ RSpec.describe Integrations::Base::ChatNotification, feature_category: :integrat
 
       expect(field_names).to include('notify_only_when_pipeline_status_changes')
       expect(field_names).to include('other_field')
+    end
+  end
+
+  describe 'filter validation' do
+    let_it_be(:filter_project) { create(:project) }
+
+    let(:allowed_scopes) { described_class::ALLOWED_FILTER_FIELDS.keys.join(', ') }
+
+    subject(:integration) { integration_class.new(project: filter_project) }
+
+    before do
+      integration.filter = filter
+      integration.valid?
+    end
+
+    shared_examples 'an accepted filter' do
+      it 'does not add a filter error' do
+        expect(integration.errors[:filter]).to be_empty
+      end
+    end
+
+    shared_examples 'a filter rejected only by the JSON schema' do
+      it 'does not add a rule error on top of the schema error' do
+        expect(integration.errors[:filter]).to contain_exactly('must be a valid json schema')
+      end
+    end
+
+    shared_examples 'a rejected filter' do
+      it 'adds the expected filter error' do
+        expect(integration.errors[:filter]).to contain_exactly(expected_error)
+      end
+    end
+
+    context 'when the filter is empty' do
+      let(:filter) { {} }
+
+      it_behaves_like 'an accepted filter'
+    end
+
+    context 'with nested groups of allowed rules' do
+      let(:filter) do
+        {
+          'merge_request' => {
+            'type' => 'group',
+            'match' => 'all',
+            'rules' => [
+              { 'field' => 'object_attributes.action', 'operator' => 'in', 'value' => %w[approved merge] },
+              {
+                'type' => 'group',
+                'match' => 'any',
+                'rules' => [
+                  { 'field' => 'user.username', 'operator' => 'eq', 'value' => 'alice' },
+                  { 'field' => 'object_attributes.target_branch', 'operator' => 'eq', 'value' => 'main' }
+                ]
+              }
+            ]
+          }
+        }
+      end
+
+      it_behaves_like 'an accepted filter'
+    end
+
+    context 'with a symbol scope key' do
+      let(:filter) do
+        { merge_request: { 'rules' => [{ 'field' => 'user.username', 'operator' => 'eq', 'value' => 'alice' }] } }
+      end
+
+      it_behaves_like 'an accepted filter'
+    end
+
+    context 'with a global scope' do
+      let(:filter) do
+        { 'global' => { 'rules' => [{ 'field' => 'user.username', 'operator' => 'eq', 'value' => 'alice' }] } }
+      end
+
+      let(:expected_error) do
+        "contains unsupported event scopes: global. Allowed scopes are: #{allowed_scopes}"
+      end
+
+      it_behaves_like 'a rejected filter'
+    end
+
+    context 'with a confidential scope that never reaches the filter' do
+      let(:filter) do
+        {
+          'confidential_issue' => {
+            'rules' => [{ 'field' => 'user.username', 'operator' => 'eq', 'value' => 'alice' }]
+          }
+        }
+      end
+
+      let(:expected_error) do
+        "contains unsupported event scopes: confidential_issue. Allowed scopes are: #{allowed_scopes}"
+      end
+
+      it_behaves_like 'a rejected filter'
+    end
+
+    context 'with a work_item scope, which the issue scope already covers' do
+      let(:filter) do
+        { 'work_item' => { 'rules' => [{ 'field' => 'user.username', 'operator' => 'eq', 'value' => 'alice' }] } }
+      end
+
+      let(:expected_error) do
+        "contains unsupported event scopes: work_item. Allowed scopes are: #{allowed_scopes}"
+      end
+
+      it_behaves_like 'a rejected filter'
+    end
+
+    context 'with an unsupported scope' do
+      let(:filter) do
+        { 'banana' => { 'rules' => [{ 'field' => 'user.id', 'operator' => 'eq', 'value' => 1 }] } }
+      end
+
+      let(:expected_error) do
+        "contains unsupported event scopes: banana. Allowed scopes are: #{allowed_scopes}"
+      end
+
+      it_behaves_like 'a rejected filter'
+    end
+
+    context 'with a rule on an event the integration supports but cannot filter' do
+      let(:filter) do
+        { 'push' => { 'rules' => [{ 'field' => 'user.username', 'operator' => 'eq', 'value' => 'alice' }] } }
+      end
+
+      let(:expected_error) do
+        "contains unsupported event scopes: push. Allowed scopes are: #{allowed_scopes}"
+      end
+
+      it_behaves_like 'a rejected filter'
+    end
+
+    context 'when the filter is not a hash' do
+      let(:filter) { [] }
+
+      it_behaves_like 'a filter rejected only by the JSON schema'
+    end
+
+    context 'when the filter becomes blank after holding rules' do
+      let(:filter) { {} }
+
+      before do
+        integration.filter = { 'merge_request' => { 'rules' => [{ 'field' => 'user.username',
+                                                                  'operator' => 'eq', 'value' => 'alice' }] } }
+        integration.save!
+        integration.filter = filter
+        integration.valid?
+      end
+
+      it_behaves_like 'an accepted filter'
+    end
+
+    context 'when a scope holds something other than a rule group' do
+      let(:filter) { { 'merge_request' => 'not a group' } }
+
+      it_behaves_like 'a filter rejected only by the JSON schema'
+    end
+
+    context 'when a rules array holds something other than a rule' do
+      let(:filter) { { 'merge_request' => { 'rules' => ['not a rule'] } } }
+
+      it_behaves_like 'a filter rejected only by the JSON schema'
+    end
+
+    context 'with an operator outside the schema' do
+      let(:filter) do
+        { 'merge_request' => { 'rules' => [{ 'field' => 'user.id', 'operator' => 'regex', 'value' => 'a' }] } }
+      end
+
+      it_behaves_like 'a filter rejected only by the JSON schema'
+    end
+
+    context 'with a nil rule value' do
+      let(:filter) do
+        { 'merge_request' => { 'rules' => [{ 'field' => 'user.id', 'operator' => 'eq', 'value' => nil }] } }
+      end
+
+      let(:expected_error) { "user.id values for merge_request can't be blank" }
+
+      it_behaves_like 'a rejected filter'
+    end
+
+    context 'with a nested group missing its type' do
+      let(:filter) do
+        {
+          'merge_request' => {
+            'rules' => [
+              { 'rules' => [{ 'field' => 'user.username', 'operator' => 'eq', 'value' => 'alice' }] }
+            ]
+          }
+        }
+      end
+
+      let(:expected_error) do
+        'for merge_request has a rule without a field. Nested groups need "type": "group"'
+      end
+
+      it_behaves_like 'a rejected filter'
+    end
+
+    context 'with an empty rule group' do
+      let(:filter) { { 'merge_request' => { 'match' => 'any', 'rules' => [] } } }
+
+      let(:expected_error) { 'for merge_request has a rule group with no rules' }
+
+      it_behaves_like 'a rejected filter'
+    end
+
+    context 'with an empty nested rule group' do
+      let(:filter) do
+        {
+          'merge_request' => {
+            'rules' => [
+              { 'field' => 'user.username', 'operator' => 'eq', 'value' => 'alice' },
+              { 'type' => 'group', 'match' => 'any', 'rules' => [] }
+            ]
+          }
+        }
+      end
+
+      let(:expected_error) { 'for merge_request has a rule group with no rules' }
+
+      it_behaves_like 'a rejected filter'
+    end
+
+    context 'with rule groups nested deeper than the evaluator walks' do
+      let(:filter) do
+        deepest = { 'rules' => [{ 'field' => 'user.id', 'operator' => 'eq', 'value' => 1 }] }
+        nested = (Gitlab::FilterEvaluator::MAX_DEPTH + 1).times.reduce(deepest) do |inner, _|
+          { 'type' => 'group', 'rules' => [inner.merge('type' => 'group')] }
+        end
+
+        { 'merge_request' => nested }
+      end
+
+      let(:expected_error) do
+        "for merge_request nests rule groups deeper than #{Gitlab::FilterEvaluator::MAX_DEPTH} levels"
+      end
+
+      it_behaves_like 'a rejected filter'
+    end
+
+    context 'with an email field' do
+      let(:filter) do
+        {
+          'issue' => {
+            'rules' => [{ 'field' => 'user.email', 'operator' => 'eq', 'value' => 'a@example.com' }]
+          }
+        }
+      end
+
+      let(:expected_error) do
+        'contains invalid fields for issue: user.email. ' \
+          'Allowed fields are: user.id, user.username, object_attributes.action'
+      end
+
+      it_behaves_like 'a rejected filter'
+    end
+
+    context 'with a disallowed field inside a nested group' do
+      let(:filter) do
+        {
+          'merge_request' => {
+            'type' => 'group',
+            'rules' => [
+              { 'type' => 'group', 'rules' => [
+                { 'field' => 'labels', 'operator' => 'eq', 'value' => 'bug' }
+              ] }
+            ]
+          }
+        }
+      end
+
+      let(:expected_error) do
+        'contains invalid fields for merge_request: labels. Allowed fields are: user.id, user.username, ' \
+          'object_attributes.action, object_attributes.target_branch, object_attributes.source_branch'
+      end
+
+      it_behaves_like 'a rejected filter'
+    end
+
+    context 'with an action value that is not allowed for the scope' do
+      let(:filter) do
+        {
+          'issue' => {
+            'rules' => [{ 'field' => 'object_attributes.action', 'operator' => 'eq', 'value' => 'merge' }]
+          }
+        }
+      end
+
+      let(:expected_error) do
+        'contains invalid object_attributes.action values for issue: merge. ' \
+          'Allowed values are: open, close, reopen'
+      end
+
+      it_behaves_like 'a rejected filter'
+    end
+
+    context 'with an issue action that chat integrations never notify for' do
+      let(:filter) do
+        {
+          'issue' => {
+            'rules' => [{ 'field' => 'object_attributes.action', 'operator' => 'eq', 'value' => 'update' }]
+          }
+        }
+      end
+
+      let(:expected_error) do
+        'contains invalid object_attributes.action values for issue: update. ' \
+          'Allowed values are: open, close, reopen'
+      end
+
+      it_behaves_like 'a rejected filter'
+    end
+
+    context 'with a blank rule value' do
+      let(:filter) do
+        { 'merge_request' => { 'rules' => [{ 'field' => 'user.username', 'operator' => 'eq', 'value' => '' }] } }
+      end
+
+      let(:expected_error) { "user.username values for merge_request can't be blank" }
+
+      it_behaves_like 'a rejected filter'
+    end
+
+    context 'with an empty array rule value' do
+      let(:filter) do
+        { 'merge_request' => { 'rules' => [{ 'field' => 'user.username', 'operator' => 'in', 'value' => [] }] } }
+      end
+
+      let(:expected_error) { "user.username values for merge_request can't be blank" }
+
+      it_behaves_like 'a rejected filter'
+    end
+
+    describe 'rule value shapes' do
+      using RSpec::Parameterized::TableSyntax
+
+      let(:filter) do
+        { 'merge_request' => { 'rules' => [{ 'field' => 'user.id', 'operator' => operator, 'value' => value }] } }
+      end
+
+      let(:list_error) do
+        'user.id values for merge_request must be an array of strings, numbers, or booleans ' \
+          "for the #{operator} operator"
+      end
+
+      let(:scalar_error) do
+        "user.id values for merge_request must be a single string, number, or boolean for the #{operator} operator"
+      end
+
+      let(:number_error) { "user.id values for merge_request must be a number for the #{operator} operator" }
+
+      where(:operator, :value, :error) do
+        'in'           | 'open,close'      | :list_error
+        'not_in'       | 'open'            | :list_error
+        'in'           | [['nested']]      | :list_error
+        'in'           | [{ 'a' => 1 }]    | :list_error
+        'eq'           | %w[a b]           | :scalar_error
+        'ne'           | { 'a' => 1 }      | :scalar_error
+        'contains'     | %w[a]             | :scalar_error
+        'not_contains' | [1]               | :scalar_error
+        'gt'           | 'abc'             | :number_error
+        'lt'           | '12abc'           | :number_error
+        'gt'           | true              | :number_error
+        'lt'           | [1]               | :number_error
+        'gt'           | '0x1A'            | :number_error
+        'in'           | ['a', 1, true]    | nil
+        'gt'           | '-1.5e3'          | nil
+        'not_in'       | [false]           | nil
+        'eq'           | 'a'               | nil
+        'ne'           | 42                | nil
+        'eq'           | false             | nil
+        'contains'     | 'a'               | nil
+        'gt'           | 5                 | nil
+        'lt'           | '5.5'             | nil
+      end
+
+      with_them do
+        it 'matches the expected outcome' do
+          expect(integration.errors[:filter]).to eq(error ? [public_send(error)] : [])
+        end
+      end
+    end
+
+    context 'when built from a parent integration storing an invalid value shape' do
+      let(:filter) { {} }
+
+      let(:parent) do
+        integration_class.new(
+          group: create(:group),
+          filter: { 'merge_request' => { 'rules' => [{ 'field' => 'user.id', 'operator' => 'in', 'value' => 'a,b' }] } }
+        ).tap { |record| record.save!(validate: false) }
+      end
+
+      it 'does not fail validation on the copied filter' do
+        copy = integration_class.build_from_integration(parent, project_id: filter_project.id)
+
+        expect(copy).to be_valid
+      end
+
+      it 'validates a filter changed after the copy', :aggregate_failures do
+        copy = integration_class.build_from_integration(parent, project_id: filter_project.id)
+        copy.filter = {
+          'merge_request' => { 'rules' => [{ 'field' => 'user.id', 'operator' => 'in', 'value' => 'c' }] }
+        }
+
+        expect(copy).not_to be_valid
+        expect(copy.errors[:filter]).to include(a_string_matching(/must be an array/))
+      end
+    end
+
+    context 'with the maximum number of rules in a scope' do
+      let(:filter) do
+        {
+          'merge_request' => {
+            'rules' => Array.new(10) { { 'field' => 'user.id', 'operator' => 'eq', 'value' => 1 } }
+          }
+        }
+      end
+
+      it_behaves_like 'an accepted filter'
+    end
+
+    context 'with more rules in a scope than allowed' do
+      let(:filter) do
+        {
+          'merge_request' => {
+            'rules' => [
+              *Array.new(6) { { 'field' => 'user.id', 'operator' => 'eq', 'value' => 1 } },
+              {
+                'type' => 'group',
+                'rules' => Array.new(5) { { 'field' => 'user.id', 'operator' => 'eq', 'value' => 1 } }
+              }
+            ]
+          }
+        }
+      end
+
+      let(:expected_error) { 'for merge_request has more than 10 rules' }
+
+      it_behaves_like 'a rejected filter'
+    end
+
+    context 'with the maximum number of values in a rule' do
+      let(:filter) do
+        {
+          'merge_request' => {
+            'rules' => [{ 'field' => 'user.id', 'operator' => 'in', 'value' => (1..50).to_a }]
+          }
+        }
+      end
+
+      it_behaves_like 'an accepted filter'
+    end
+
+    context 'with more values in a rule than allowed' do
+      let(:filter) do
+        {
+          'merge_request' => {
+            'rules' => [{ 'field' => 'user.id', 'operator' => 'in', 'value' => (1..51).to_a }]
+          }
+        }
+      end
+
+      let(:expected_error) { 'for merge_request has a rule with more than 50 values' }
+
+      it_behaves_like 'a rejected filter'
     end
   end
 end

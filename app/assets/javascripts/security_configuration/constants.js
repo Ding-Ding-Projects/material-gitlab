@@ -1,6 +1,6 @@
-import kontraLogo from 'images/vulnerability/kontra-logo.svg?raw';
-import scwLogo from 'images/vulnerability/scw-logo.svg?raw';
-import secureflagLogo from 'images/vulnerability/secureflag-logo.svg?raw';
+import kontraLogo from 'images/vulnerability/kontra-logo.svg?url';
+import scwLogo from 'images/vulnerability/scw-logo.svg?url';
+import secureflagLogo from 'images/vulnerability/secureflag-logo.svg?url';
 import { __, s__ } from '~/locale';
 import { helpPagePath } from '~/helpers/help_page_helper';
 
@@ -95,15 +95,9 @@ export const AUTO_DEVOPS_ENABLED_ALERT_DISMISSED_STORAGE_KEY =
 // Fetch the svg path from the GraphQL query once this issue is resolved
 // https://gitlab.com/gitlab-org/gitlab/-/issues/346899
 export const TEMP_PROVIDER_LOGOS = {
-  Kontra: {
-    svg: kontraLogo,
-  },
-  [__('Secure Code Warrior')]: {
-    svg: scwLogo,
-  },
-  SecureFlag: {
-    svg: secureflagLogo,
-  },
+  Kontra: kontraLogo,
+  [__('Secure Code Warrior')]: scwLogo,
+  SecureFlag: secureflagLogo,
 };
 
 // Use the `url` field from the GraphQL query once this issue is resolved
@@ -143,6 +137,7 @@ export const i18n = {
        successfully executed and it has generated valid artifacts.`,
   ),
   securityConfiguration: __('Security configuration'),
+  triageAndRemediation: s__('SecurityConfiguration|Automated Triage and Remediation'),
   vulnerabilityManagement: s__('SecurityConfiguration|Vulnerability management'),
   securityTraining: s__('SecurityConfiguration|Security training'),
   securityTrainingDescription: s__(
@@ -158,15 +153,17 @@ export const i18n = {
 export const SCAN_PROFILE_TYPE_SECRET_DETECTION = 'SECRET_DETECTION';
 export const SCAN_PROFILE_TYPE_SAST = 'SAST';
 export const SCAN_PROFILE_TYPE_DEPENDENCY_SCANNING = 'DEPENDENCY_SCANNING';
+export const SCAN_PROFILE_TYPE_BUSINESS_LOGIC = 'BUSINESS_LOGIC';
+export const SCAN_PROFILE_TYPE_TRIAGE_AND_REMEDIATION = 'TRIAGE_AND_REMEDIATION';
+export const SCAN_PROFILE_TYPE_SKILL_ANALYZER = 'SKILL_ANALYZER';
 
 export const SCAN_TRIGGER_DEFINITIONS = {
   GIT_PUSH_EVENT: {
     anchor: 'secret-push-protection',
     icon: 'push-rules',
     title: s__('ScanProfiles|Secret push protection'),
-    subtitle: s__('ScanProfiles|Scan all Git push events and block pushes with detected secrets.'),
-    description: s__(
-      'ScanProfiles|Block secrets such as keys and API tokens from being pushed to your repositories. Secret detection is triggered when commits are pushed to a repository. If any secrets are detected, the push is blocked.',
+    infoDescription: s__(
+      'ScanProfiles|GitLab checks each push for secrets and blocks the push if it finds any.',
     ),
     helpLink: helpPagePath(
       '/user/application_security/secret_detection/secret_push_protection/_index.md',
@@ -176,25 +173,39 @@ export const SCAN_TRIGGER_DEFINITIONS = {
     anchor: 'merge-request-pipeline',
     icon: 'merge-request',
     title: s__('ScanProfiles|Merge Request Pipelines'),
-    subtitle: s__('ScanProfiles|Scans new commits to merge requests · All branches'),
-    description: s__(
-      'ScanProfiles|A scan is automatically run each time new commits are pushed to a branch associated with an open merge request. The full repository is scanned, but only vulnerabilities introduced by the merge request are highlighted. This helps identify security issues early, before code is merged.',
+    infoDescription: s__(
+      'ScanProfiles|GitLab scans each new commit pushed to a branch with an open merge request.',
     ),
     targetBranch: s__('ScanProfiles|All'),
-    scope: s__('ScanProfiles|Full repository'),
     results: s__('ScanProfiles|New vulnerabilities only'),
   },
   DEFAULT_BRANCH_PIPELINE: {
     anchor: 'default-branch-pipeline',
     icon: 'branch',
     title: s__('ScanProfiles|Branch pipelines (default only)'),
-    subtitle: s__('ScanProfiles|Scans commits to the default branch'),
-    description: s__(
-      "ScanProfiles|A scan is automatically run when changes are merged or pushed to the default branch. All vulnerabilities found are reported, providing a complete picture of your default branch's security posture.",
+    infoDescription: s__(
+      'ScanProfiles|GitLab scans the default branch when changes are merged or pushed to it.',
     ),
     targetBranch: s__('ScanProfiles|Default'),
-    scope: s__('ScanProfiles|Full repository'),
     results: s__('ScanProfiles|All vulnerabilities'),
+  },
+};
+
+// Per-scan-type trigger text, for scans whose trigger behaves unlike the generic definition.
+export const SCAN_TRIGGER_DEFINITION_OVERRIDES = {
+  [SCAN_PROFILE_TYPE_BUSINESS_LOGIC]: {
+    MERGE_REQUEST_PIPELINE: {
+      infoDescription: s__(
+        "ScanProfiles|GitLab scans the files a merge request changes after the merge request's head pipeline succeeds.",
+      ),
+    },
+  },
+  [SCAN_PROFILE_TYPE_SKILL_ANALYZER]: {
+    DEFAULT_BRANCH_PIPELINE: {
+      infoDescription: s__(
+        'ScanProfiles|GitLab scans the AI agent skill files on the default branch after a default branch pipeline succeeds.',
+      ),
+    },
   },
 };
 
@@ -231,6 +242,40 @@ export const SCAN_PROFILE_CATEGORIES = {
     ),
     helpLink: helpPagePath('/user/application_security/dependency_scanning/_index'),
   },
+  // The Business Logic preset is hidden from the profile list while the bl_security_analyzer flag is off.
+  [SCAN_PROFILE_TYPE_BUSINESS_LOGIC]: {
+    name: s__('SecurityProfiles|Business logic'),
+    displayName: s__('SecurityProfiles|Business logic'),
+    label: 'BL',
+    helpTitle: s__('SecurityProfiles|What is business logic scanning?'),
+    helpDescription: s__(
+      'SecurityProfiles|Uses an AI agent to find business logic vulnerabilities in your source code, like missing authorization, broken object-level access, and mass assignment. %{linkStart}Learn more%{linkEnd}.',
+    ),
+    helpLink: helpPagePath('/user/application_security/business_logic_scanning/_index'),
+  },
+  [SCAN_PROFILE_TYPE_TRIAGE_AND_REMEDIATION]: {
+    name: s__('SecurityProfiles|Automated Triage and Remediation'),
+    displayName: s__('SecurityProfiles|Automated Triage and Remediation'),
+    label: 'ATR',
+    helpTitle: s__('SecurityProfiles|What is Automated Triage and Remediation?'),
+    helpDescription: s__(
+      'SecurityProfiles|Opens fix merge requests, flags likely false positives, and adds risk context across code, dependencies, and secrets.',
+    ),
+  },
+  // ScanProfilesResolver already filters SkillGuard out while skillguard_analyzer is off, so this
+  // entry needs no frontend gate.
+  [SCAN_PROFILE_TYPE_SKILL_ANALYZER]: {
+    name: s__('SecurityProfiles|Skill Analyzer'),
+    displayName: s__('SecurityProfiles|Skill Analyzer'),
+    label: 'SA',
+    helpTitle: s__('SecurityProfiles|What is Skill Analyzer?'),
+    helpDescription: s__(
+      'SecurityProfiles|Uses an AI agent to find security risks in the AI agent skill files in your repository, like prompt injection, credential exfiltration, and unsafe command execution. %{linkStart}Learn more%{linkEnd}.',
+    ),
+    helpLink: helpPagePath(
+      '/user/application_security/configuration/security_configuration_profiles',
+    ),
+  },
 };
 
 export const SCAN_PROFILE_PROMO_ITEMS = [
@@ -241,11 +286,9 @@ export const SCAN_PROFILE_PROMO_ITEMS = [
 
 export const SCAN_PROFILE_I18N = {
   noProfile: s__('SecurityProfiles|No profile applied'),
-  notConfigured: s__('SecurityProfiles|Unconfigured'),
   applyToEnable: s__('SecurityProfiles|Apply profile to enable'),
   awaitingFirstPipeline: s__('SecurityProfiles|Awaiting first pipeline'),
   coverageMayBeOutdated: s__('SecurityProfiles|Coverage may be outdated'),
-  active: s__('SecurityProfiles|Active'),
   profileHelpTitle: s__('SecurityProfiles|What are configuration profiles?'),
   profileHelpDescription: s__(
     'SecurityProfiles|Configuration profiles are reusable settings templates for security tools. Create and manage profiles once, then apply them to multiple projects to ensure consistent security coverage. %{linkStart}Learn more%{linkEnd}.',
@@ -269,6 +312,18 @@ export const SCAN_PROFILE_I18N = {
   tooltipTitle: s__('SecurityProfiles|Action unavailable'),
   accessLevelTooltipDescription: s__(
     'SecurityProfiles|Only a project maintainer or owner can apply or disable profiles.',
+  ),
+  noCreatePermission: s__(
+    'SecurityProfiles|To create scan profiles, you need the Security Manager, Maintainer, or Owner role in the top-level group.',
+  ),
+  noUpdatePermission: s__(
+    'SecurityProfiles|To edit scan profiles, you need the Security Manager, Maintainer, or Owner role in the top-level group.',
+  ),
+  noDeletePermission: s__(
+    'SecurityProfiles|To delete scan profiles, you need the Security Manager, Maintainer, or Owner role in the top-level group.',
+  ),
+  noManagePermission: s__(
+    'SecurityProfiles|To edit or delete scan profiles, you need the Security Manager, Maintainer, or Owner role in the top-level group.',
   ),
 };
 export const SCAN_PROFILE_STATUS_APPLIED = 'enabled';
@@ -314,3 +369,13 @@ export const GRAPHQL_STATUS_MAP = {
   FAILED: SCAN_PROFILE_SCANNER_HEALTH_FAILED,
   STALE: SCAN_PROFILE_SCANNER_HEALTH_STALE,
 };
+
+export const BOOLEAN_OPTIONS = [
+  { value: true, text: __('Enabled') },
+  { value: false, text: __('Disabled') },
+];
+
+export const TRIAGE_AND_REMEDIATION_TAB_NEW_LABEL = 'triage_and_remediation_tab_new_label';
+
+// Value of the `tab` query parameter that selects the Automated Triage and Remediation tab.
+export const TRIAGE_AND_REMEDIATION_TAB_QUERY_VALUE = 'automated-triage-and-remediation';

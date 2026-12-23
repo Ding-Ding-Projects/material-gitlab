@@ -12,7 +12,7 @@ query getDownstreamSubscriptions($fullPath: ID!) {
             id
             name
           }
-          webUrl
+          webPath
         }
       }
     }

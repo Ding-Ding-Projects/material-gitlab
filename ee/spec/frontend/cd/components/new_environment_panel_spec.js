@@ -11,10 +11,10 @@ import DynamicPanel from '~/vue_shared/components/dynamic_panel.vue';
 import NewEnvironmentPanel from 'ee/cd/components/new_environment_panel.vue';
 import PanelFormField from 'ee/cd/components/shared/panel_form_field.vue';
 import PanelFormGroup from 'ee/cd/components/shared/panel_form_group.vue';
-import cdEnvironmentCreateMutation from 'ee/cd/graphql/cd_environment_create.mutation.graphql';
-import cdEnvironmentTiersQuery from 'ee/cd/graphql/cd_environment_tiers.query.graphql';
-import cdAvailableAgentsQuery from 'ee/cd/graphql/cd_available_agents.query.graphql';
-import cdEnvironmentsQuery from 'ee/cd/graphql/cd_environments.query.graphql';
+import cdEnvironmentCreateMutation from 'ee/cd/graphql/environments/cd_environment_create.mutation.graphql';
+import cdEnvironmentTiersQuery from 'ee/cd/graphql/environments/cd_environment_tiers.query.graphql';
+import cdAvailableAgentsQuery from 'ee/cd/graphql/environments/cd_available_agents.query.graphql';
+import cdEnvironmentsQuery from 'ee/cd/graphql/environments/cd_environments.query.graphql';
 import { ENVIRONMENT_DRIVER_REF } from 'ee/cd/constants';
 import {
   buildQueryResponse,

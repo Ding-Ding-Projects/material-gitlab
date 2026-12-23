@@ -1,8 +1,8 @@
 <script>
 import { GlFormInput, GlCollapsibleListbox } from '@gitlab/ui';
 import { debounce } from 'lodash-es';
+import { isNumeric } from '@gitlab/frontend-utils';
 import { DEFAULT_DEBOUNCE_AND_THROTTLE_MS } from '~/lib/utils/constants';
-import { isNumeric } from '~/lib/utils/number_utils';
 import {
   DEFAULT_TIME_PER_UNIT,
   DEFAULT_TIME_WINDOW,
@@ -74,7 +74,7 @@ export default {
       DEFAULT_DEBOUNCE_AND_THROTTLE_MS,
     );
   },
-  destroyed() {
+  unmounted() {
     this.handleUpdateDuration.cancel();
   },
   methods: {

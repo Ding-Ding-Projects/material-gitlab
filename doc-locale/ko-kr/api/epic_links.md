@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Product Planning
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: 에픽 링크 API(더 이상 사용되지 않음)
 description: "에픽 링크에 대한 GitLab API 문서를 검토하세요. 부모 및 자식 에픽 관계를 프로그래밍 방식으로 관리, 생성 및 제거하는 방법을 알아보세요."
 ---

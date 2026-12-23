@@ -5,7 +5,16 @@ require "spec_helper"
 RSpec.describe ServiceDeskEmailReceiverWorker, :mailer, feature_category: :service_desk do
   describe '#perform' do
     let(:worker) { described_class.new }
-    let(:email) { fixture_file('emails/service_desk_custom_address.eml') }
+    let(:author_email) { 'jake@adventuretime.ooo' }
+    let(:email) do
+      <<~EMAIL
+      From: #{author_email}
+      To: support+project_slug-project_key@example.com
+      Subject: Issue title
+
+      Issue description
+      EMAIL
+    end
 
     context 'when service_desk_email config is enabled' do
       before do
@@ -34,7 +43,7 @@ RSpec.describe ServiceDeskEmailReceiverWorker, :mailer, feature_category: :servi
 
           reply = ActionMailer::Base.deliveries.last
           expect(reply).not_to be_nil
-          expect(reply.to).to eq(['jake@adventuretime.ooo'])
+          expect(reply.to).to eq([author_email])
           expect(reply.subject).to include('Rejected')
         end
       end

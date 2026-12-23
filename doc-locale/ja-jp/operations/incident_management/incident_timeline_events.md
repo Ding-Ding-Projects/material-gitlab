@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Platform Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: インシデントの表示、作成、編集、解決、およびインシデントの重大度、ステータス、エスカレーションポリシーの変更を行います。
 title: タイムラインイベント
 ---
@@ -44,7 +44,7 @@ GitLabでは、さまざまな方法でタイムラインイベントを作成�
 
 フォームを使用して、手動でタイムラインイベントを作成します。
 
-前提要件:
+前提条件:
 
 - プロジェクトのデベロッパーロール以上を持っている必要があります。
 
@@ -76,7 +76,7 @@ GitLabでは、さまざまな方法でタイムラインイベントを作成�
 
 {{< /history >}}
 
-前提要件:
+前提条件:
 
 - プロジェクトのデベロッパーロール以上を持っている必要があります。
 
@@ -140,7 +140,7 @@ GitLabでは、さまざまな方法でタイムラインイベントを作成�
 
 タイムラインイベントを削除することもできます。
 
-前提要件:
+前提条件:
 
 - プロジェクトのデベロッパーロール以上を持っている必要があります。
 

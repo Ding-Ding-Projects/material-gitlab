@@ -21,7 +21,9 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
       enabled: true, api_url: 'http://registry.gitlab', host_port: 'registry.gitlab'
     )
 
-    stub_request(:get, "http://registry.gitlab/v2/group/test/my_image/tags/list?n=#{::ContainerRegistry::Client::DEFAULT_TAGS_PAGE_SIZE}")
+    stub_request(
+      :get, "http://registry.gitlab/v2/group/test/my_image/tags/list?n=#{::ContainerRegistry::Client::DEFAULT_TAGS_PAGE_SIZE}"
+    )
       .with(headers: { 'Accept' => ContainerRegistry::Client::ACCEPTED_TYPES.join(', ') })
       .to_return(
         status: 200,
@@ -29,69 +31,82 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
         headers: { 'Content-Type' => 'application/json' })
   end
 
+  shared_context 'with a stubbed repository' do
+    let(:group) { build_stubbed(:group, name: 'group') }
+    let(:project) { build_stubbed(:project, path: 'test', group: group) }
+    let(:repository) { build_stubbed(:container_repository, name: 'my_image', project: project) }
+  end
+
   it_behaves_like 'having unique enum values'
 
   describe 'associations' do
+    include_context 'with a stubbed repository'
+
     it 'belongs to the project' do
       expect(repository).to belong_to(:project)
     end
   end
 
-  context 'when triggering registry API requests' do
-    let(:repository_state) { nil }
-    let(:repository) { create(:container_repository, repository_state) }
-
-    shared_examples 'a state machine configured with use_transactions: false' do
-      it 'executes the registry API request outside of a transaction', :delete do
-        expect(repository).to receive(:save).and_call_original do
-          expect(ApplicationRecord.connection.transaction_open?).to be true
-        end
-
-        subject
-      end
-    end
-  end
-
   describe '#last_published_at' do
-    subject { repository.last_published_at }
+    include_context 'with a stubbed repository'
+
+    subject(:last_published_at) { repository.last_published_at }
 
     context 'when the GitLab API is supported' do
       before do
         stub_container_registry_gitlab_api_support(supported: true)
-        expect(repository.gitlab_api_client).to receive(:repository_details).with(repository.path, sizing: :self).and_return(response)
+        allow(repository.gitlab_api_client)
+          .to receive(:repository_details).with(repository.path, sizing: :self).and_return(response)
       end
 
       context 'with a size_bytes field' do
         let(:timestamp_string) { '2024-04-30T06:07:36.225Z' }
         let(:response) { { 'last_published_at' => timestamp_string } }
 
-        it { is_expected.to eq(DateTime.iso8601(timestamp_string)) }
+        it 'returns the parsed timestamp' do
+          expect(last_published_at).to eq(DateTime.iso8601(timestamp_string))
+          expect(repository.gitlab_api_client)
+            .to have_received(:repository_details).with(repository.path, sizing: :self).once
+        end
       end
 
       context 'without a last_published_at field' do
         let(:response) { { 'foo' => 'bar' } }
 
-        it { is_expected.to be_nil }
+        it 'returns nil' do
+          expect(last_published_at).to be_nil
+          expect(repository.gitlab_api_client)
+            .to have_received(:repository_details).with(repository.path, sizing: :self).once
+        end
       end
 
       context 'with an invalid value for the last_published_at field' do
         let(:response) { { 'last_published_at' => 'foobar' } }
 
-        it { is_expected.to be_nil }
+        it 'returns nil' do
+          expect(last_published_at).to be_nil
+          expect(repository.gitlab_api_client)
+            .to have_received(:repository_details).with(repository.path, sizing: :self).once
+        end
       end
     end
 
     context 'when the GitLab API is not supported' do
       before do
         stub_container_registry_gitlab_api_support(supported: false)
-        expect(repository.gitlab_api_client).not_to receive(:repository_details)
+        allow(repository.gitlab_api_client).to receive(:repository_details)
       end
 
-      it { is_expected.to be_nil }
+      it 'returns nil without fetching the repository details' do
+        expect(last_published_at).to be_nil
+        expect(repository.gitlab_api_client).not_to have_received(:repository_details)
+      end
     end
   end
 
   describe '#tag' do
+    include_context 'with a stubbed repository'
+
     shared_examples 'returning an instantiated tag' do
       it 'returns an instantiated tag' do
         allow(ContainerRegistry::Tag).to receive(:new).and_call_original
@@ -116,7 +131,7 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
         let_it_be(:response_body) do
           {
             pagination: {},
-            response_body: ::Gitlab::Json.parse(tags_response.to_json)
+            response_body: Gitlab::Json::SafeParser.parse(tags_response.to_json)
           }
         end
 
@@ -200,6 +215,8 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
   end
 
   describe '#path' do
+    include_context 'with a stubbed repository'
+
     context 'when project path does not contain uppercase letters' do
       it 'returns a full path to the repository' do
         expect(repository.path).to eq('group/test/my_image')
@@ -207,7 +224,7 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
     end
 
     context 'when path contains uppercase letters' do
-      let(:project) { create(:project, :repository, path: 'MY_PROJECT', group: group) }
+      let(:project) { build_stubbed(:project, path: 'MY_PROJECT', group: group) }
 
       it 'returns a full path without capital letters' do
         expect(repository.path).to eq('group/my_project/my_image')
@@ -216,12 +233,16 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
   end
 
   describe '#manifest' do
+    include_context 'with a stubbed repository'
+
     it 'returns non-empty manifest' do
       expect(repository.manifest).not_to be_nil
     end
   end
 
   describe '#image_manifest' do
+    include_context 'with a stubbed repository'
+
     let(:ref) { 'latest' }
     let(:manifest_content) { '{"data":"example"}' }
 
@@ -237,12 +258,16 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
   end
 
   describe '#valid?' do
+    include_context 'with a stubbed repository'
+
     it 'is a valid repository' do
       expect(repository).to be_valid
     end
   end
 
   describe '#tags' do
+    include_context 'with a stubbed repository'
+
     shared_examples 'returning the non-empty tags list' do
       it 'returns non-empty tags list' do
         expect(repository.tags).not_to be_empty
@@ -300,10 +325,20 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
       end
 
       it_behaves_like 'returning the non-empty tags list'
+
+      context 'when the manifest has no tags' do
+        let_it_be(:manifest_body) { {}.to_json }
+
+        it 'returns an empty array' do
+          expect(repository.tags).to eq([])
+        end
+      end
     end
   end
 
   describe '#each_tags_page' do
+    include_context 'with a stubbed repository'
+
     let(:page_size) { 100 }
 
     before do
@@ -342,20 +377,23 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
       end
 
       context 'with a nil created_at' do
-        let(:client_response_tags) { ['name' => '0.1.0', 'created_at' => nil] }
+        let(:client_response_tags) { [{ 'name' => '0.1.0', 'created_at' => nil }] }
 
         it_behaves_like 'iterating through a page'
       end
 
       context 'with an invalid created_at' do
-        let(:client_response_tags) { ['name' => '0.1.0', 'created_at' => 'not_a_timestamp'] }
+        let(:client_response_tags) { [{ 'name' => '0.1.0', 'created_at' => 'not_a_timestamp' }] }
 
         it_behaves_like 'iterating through a page'
       end
     end
 
     context 'with two pages' do
-      let(:client_response1) { { pagination: { next: { uri: URI('http://localhost/next?last=latest') } }, response_body: client_response_tags1 } }
+      let(:client_response1) do
+        { pagination: { next: { uri: URI('http://localhost/next?last=latest') } }, response_body: client_response_tags1 }
+      end
+
       let(:client_response_tags1) do
         [
           {
@@ -391,7 +429,9 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
                                                   .with(repository.path, page_size: page_size, last: 'latest')
                                                   .and_return(client_response2)
         expect { |b| repository.each_tags_page(page_size: page_size, &b) }
-          .to yield_successive_args(expected_tags_from(client_response_tags1), expected_tags_from(client_response_tags2))
+          .to yield_successive_args(
+            expected_tags_from(client_response_tags1), expected_tags_from(client_response_tags2)
+          )
       end
     end
 
@@ -401,7 +441,7 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
       end
 
       it 'raises an error' do
-        expect { repository.each_tags_page(page_size: page_size) {} }
+        expect { repository.each_tags_page(page_size: page_size) { nil } }
           .to raise_error(StandardError, 'too many pages requested')
       end
     end
@@ -440,13 +480,14 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
       it_behaves_like 'iterating through a page', expected_tags: false
     end
 
-    context 'when the Gitlab API is is not supported' do
+    context 'when the Gitlab API is not supported' do
       before do
         allow(repository.gitlab_api_client).to receive(:supports_gitlab_api?).and_return(false)
       end
 
       it 'raises an Argument error' do
-        expect { repository.each_tags_page }.to raise_error(ArgumentError, _('GitLab container registry API not supported'))
+        expect { repository.each_tags_page }
+          .to raise_error(ArgumentError, _('GitLab container registry API not supported'))
       end
     end
 
@@ -464,6 +505,8 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
   end
 
   describe '#tags_page' do
+    include_context 'with a stubbed repository'
+
     let_it_be(:page_size) { 100 }
     let_it_be(:before) { 'before' }
     let_it_be(:last) { 'last' }
@@ -472,7 +515,7 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
     let_it_be(:referrers) { true }
     let_it_be(:referrer_type) { 'application/example' }
 
-    subject do
+    subject(:tags_page_result) do
       repository.tags_page(before: before, last: last, sort: sort, name: name, page_size: page_size,
         referrers: referrers, referrer_type: referrer_type)
     end
@@ -487,7 +530,7 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
         repository.path, page_size: page_size, before: before, last: last, sort: sort, name: name,
         referrers: referrers, referrer_type: referrer_type)
 
-      subject
+      tags_page_result
     end
 
     context 'with a call to tags' do
@@ -532,7 +575,7 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
             previous: { uri: URI('/test?before=prev-cursor') },
             next: { uri: URI('/test?last=next-cursor') }
           },
-          response_body: ::Gitlab::Json.parse(tags_response.to_json)
+          response_body: Gitlab::Json::SafeParser.parse(tags_response.to_json)
         }
       end
 
@@ -541,7 +584,7 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
       end
 
       it 'returns tags and parses the previous and next cursors' do
-        return_value = subject
+        return_value = tags_page_result
 
         expect(return_value[:pagination]).to eq(response_body[:pagination])
 
@@ -573,7 +616,7 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
       end
     end
 
-    context 'when the Gitlab API is is not supported' do
+    context 'when the Gitlab API is not supported' do
       before do
         allow(repository.gitlab_api_client).to receive(:supports_gitlab_api?).and_return(false)
       end
@@ -585,12 +628,16 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
   end
 
   describe '#tags_count' do
+    include_context 'with a stubbed repository'
+
     it 'returns the count of tags' do
       expect(repository.tags_count).to eq(1)
     end
   end
 
   describe '#has_tags?' do
+    include_context 'with a stubbed repository'
+
     subject { repository.has_tags? }
 
     context 'when the Gitlab API is supported' do
@@ -640,8 +687,10 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
   end
 
   describe '#delete_tags!' do
+    include_context 'with a stubbed repository'
+
     let(:repository) do
-      create(
+      build_stubbed(
         :container_repository,
         name: 'my_image',
         tags: { latest: '123', rc1: '234' },
@@ -696,8 +745,10 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
   end
 
   describe '#delete_tag' do
+    include_context 'with a stubbed repository'
+
     let(:repository) do
-      create(
+      build_stubbed(
         :container_repository,
         name: 'my_image',
         tags: { latest: '123', rc1: '234' },
@@ -729,6 +780,8 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
   end
 
   describe '#location' do
+    include_context 'with a stubbed repository'
+
     context 'when registry is running on a custom port' do
       before do
         stub_container_registry_config(
@@ -746,7 +799,7 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
   end
 
   describe '#start_expiration_policy!' do
-    subject { repository.start_expiration_policy! }
+    subject(:start_policy) { repository.start_expiration_policy! }
 
     before do
       repository.update_column(:last_cleanup_deleted_tags_count, 10)
@@ -754,7 +807,7 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
 
     it 'sets the expiration policy started at to now' do
       freeze_time do
-        expect { subject }
+        expect { start_policy }
           .to change { repository.expiration_policy_started_at }.from(nil).to(Time.zone.now)
           .and change { repository.expiration_policy_cleanup_status }.from('cleanup_unscheduled').to('cleanup_ongoing')
           .and change { repository.last_cleanup_deleted_tags_count }.from(10).to(nil)
@@ -763,44 +816,61 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
   end
 
   describe '#size' do
-    subject { repository.size }
+    include_context 'with a stubbed repository'
+
+    subject(:size) { repository.size }
 
     context 'when the Gitlab API is supported' do
       before do
-        expect(repository.gitlab_api_client).to receive(:supports_gitlab_api?).and_return(true)
-        expect(repository.gitlab_api_client).to receive(:repository_details).with(repository.path, sizing: :self).and_return(response)
+        allow(repository.gitlab_api_client).to receive(:supports_gitlab_api?).and_return(true)
+        allow(repository.gitlab_api_client)
+          .to receive(:repository_details).with(repository.path, sizing: :self).and_return(response)
       end
 
       context 'with a size_bytes field' do
         let(:response) { { 'size_bytes' => 12345 } }
 
-        it { is_expected.to eq(12345) }
+        it 'returns the size' do
+          expect(size).to eq(12345)
+          expect(repository.gitlab_api_client).to have_received(:supports_gitlab_api?).once
+          expect(repository.gitlab_api_client)
+            .to have_received(:repository_details).with(repository.path, sizing: :self).once
+        end
       end
 
       context 'without a size_bytes field' do
         let(:response) { { 'foo' => 'bar' } }
 
-        it { is_expected.to be_nil }
+        it 'returns nil' do
+          expect(size).to be_nil
+          expect(repository.gitlab_api_client).to have_received(:supports_gitlab_api?).once
+          expect(repository.gitlab_api_client)
+            .to have_received(:repository_details).with(repository.path, sizing: :self).once
+        end
       end
     end
 
     context 'when the Gitlab API is not supported' do
       before do
-        expect(repository.gitlab_api_client).to receive(:supports_gitlab_api?).and_return(false)
-        expect(repository.gitlab_api_client).not_to receive(:repository_details)
+        allow(repository.gitlab_api_client).to receive(:supports_gitlab_api?).and_return(false)
+        allow(repository.gitlab_api_client).to receive(:repository_details)
       end
 
-      it { is_expected.to be_nil }
+      it 'returns nil without fetching the repository details' do
+        expect(size).to be_nil
+        expect(repository.gitlab_api_client).to have_received(:supports_gitlab_api?).once
+        expect(repository.gitlab_api_client).not_to have_received(:repository_details)
+      end
     end
   end
 
   describe '#set_delete_ongoing_status', :freeze_time do
     let(:repository) { create(:container_repository, next_delete_attempt_at: Time.zone.now) }
 
-    subject { repository.set_delete_ongoing_status }
+    subject(:set_ongoing) { repository.set_delete_ongoing_status }
 
     it 'updates deletion status attributes' do
-      expect { subject }.to change { repository.status }.from(nil).to('delete_ongoing')
+      expect { set_ongoing }.to change { repository.status }.from(nil).to('delete_ongoing')
                               .and change { repository.delete_started_at }.from(nil).to(Time.zone.now)
                               .and change { repository.status_updated_at }.from(nil).to(Time.zone.now)
                               .and change { repository.next_delete_attempt_at }.to(nil)
@@ -808,7 +878,7 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
   end
 
   describe '#set_delete_scheduled_status', :freeze_time do
-    subject { repository.set_delete_scheduled_status }
+    subject(:set_scheduled) { repository.set_delete_scheduled_status }
 
     let_it_be_with_reload(:repository) do
       create(
@@ -819,12 +889,12 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
     end
 
     where(:current_failed_count, :new_failed_count, :minutes_delay) do
-      0 |  1  | 1
-      1 |  2  | 2
-      2 |  3  | 4
-      3 |  4  | 8
-      4 |  5  | 16
-      5 |  6  | 32
+      0 | 1 | 1
+      1 | 2 | 2
+      2 | 3 | 4
+      3 | 4 | 8
+      4 | 5 | 16
+      5 | 6 | 32
     end
 
     with_them do
@@ -833,9 +903,10 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
       end
 
       it 'updates delete attributes' do
-        expect { subject }.to change { repository.status }.from('delete_ongoing').to('delete_scheduled')
+        expect { set_scheduled }.to change { repository.status }.from('delete_ongoing').to('delete_scheduled')
                                 .and change { repository.delete_started_at }.to(nil)
-                                .and change { repository.failed_deletion_count }.from(current_failed_count).to(new_failed_count)
+                                .and change { repository.failed_deletion_count }
+                                  .from(current_failed_count).to(new_failed_count)
                                 .and change { repository.next_delete_attempt_at }.to(minutes_delay.minute.from_now)
 
         expect(repository.status_updated_at).to eq(Time.zone.now)
@@ -844,12 +915,14 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
   end
 
   describe '#set_delete_failed_status', :freeze_time do
-    let_it_be_with_reload(:repository) { create(:container_repository, :status_delete_ongoing, delete_started_at: 3.minutes.ago) }
+    let_it_be_with_reload(:repository) do
+      create(:container_repository, :status_delete_ongoing, delete_started_at: 3.minutes.ago)
+    end
 
-    subject { repository.set_delete_failed_status }
+    subject(:set_failed) { repository.set_delete_failed_status }
 
     it 'updates delete attributes' do
-      expect { subject }.to change { repository.status }.from('delete_ongoing').to('delete_failed')
+      expect { set_failed }.to change { repository.status }.from('delete_ongoing').to('delete_failed')
                               .and change { repository.delete_started_at }.to(nil)
                               .and change { repository.status_updated_at }.to(Time.zone.now)
     end
@@ -861,7 +934,8 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
     %i[delete_scheduled delete_ongoing delete_failed].each do |status|
       context "when status is updated to #{status}" do
         it 'updates status_changed_at' do
-          expect { repository.update!(status: status) }.to change { repository.status_updated_at }.from(nil).to(Time.zone.now)
+          expect { repository.update!(status: status) }
+            .to change { repository.status_updated_at }.from(nil).to(Time.zone.now)
         end
       end
     end
@@ -878,9 +952,17 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
   describe '.pending_destruction' do
     let_it_be(:delete_failed_repository) { create(:container_repository, :status_delete_failed) }
     let_it_be(:delete_ongoing_repository) { create(:container_repository, :status_delete_ongoing) }
-    let_it_be(:delete_scheduled_in_the_future) { create(:container_repository, :status_delete_scheduled, next_delete_attempt_at: 2.hours.from_now) }
-    let_it_be(:delete_scheduled_in_the_past) { create(:container_repository, :status_delete_scheduled, next_delete_attempt_at: 2.hours.ago) }
-    let_it_be(:delete_scheduled_no_next_delete_attempt_at) { create(:container_repository, :status_delete_scheduled, next_delete_attempt_at: nil) }
+    let_it_be(:delete_scheduled_in_the_future) do
+      create(:container_repository, :status_delete_scheduled, next_delete_attempt_at: 2.hours.from_now)
+    end
+
+    let_it_be(:delete_scheduled_in_the_past) do
+      create(:container_repository, :status_delete_scheduled, next_delete_attempt_at: 2.hours.ago)
+    end
+
+    let_it_be(:delete_scheduled_no_next_delete_attempt_at) do
+      create(:container_repository, :status_delete_scheduled, next_delete_attempt_at: nil)
+    end
 
     it 'returns repositories that are delete_scheduled and next_delete_attempt_at is nil or has_passed' do
       expect(described_class.pending_destruction).to include(
@@ -897,7 +979,7 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
 
   describe '.build_from_path' do
     let(:registry_path) do
-      ContainerRegistry::Path.new(project.full_path + '/some/image')
+      ContainerRegistry::Path.new("#{project.full_path}/some/image")
     end
 
     let(:repository) do
@@ -925,7 +1007,7 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
     let(:repository_path) { ContainerRegistry::Path.new(path) }
 
     context 'when received multi-level repository path' do
-      let(:path) { project.full_path + '/some/image' }
+      let(:path) { "#{project.full_path}/some/image" }
 
       it 'fabricates repository assigned to a correct project' do
         expect(repository.project).to eq project
@@ -938,7 +1020,7 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
 
     context 'when path is too long' do
       let(:path) do
-        project.full_path + '/a/b/c/d/e/f/g/h/i/j/k/l/n/o/p/s/t/u/x/y/z'
+        "#{project.full_path}/a/b/c/d/e/f/g/h/i/j/k/l/n/o/p/s/t/u/x/y/z"
       end
 
       it 'does not create repository and raises error' do
@@ -949,7 +1031,7 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
 
     context 'when received multi-level repository with nested groups' do
       let(:group) { create(:group, :nested, name: 'nested') }
-      let(:path) { project.full_path + '/some/image' }
+      let(:path) { "#{project.full_path}/some/image" }
 
       it 'fabricates repository assigned to a correct project' do
         expect(repository.project).to eq project
@@ -977,7 +1059,7 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
     end
 
     context 'when repository already exists' do
-      let(:path) { project.full_path + '/some/image' }
+      let(:path) { "#{project.full_path}/some/image" }
 
       it 'returns the existing repository' do
         container_repository = create(:container_repository, project: project, name: 'some/image')
@@ -987,7 +1069,7 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
     end
 
     context 'when many of the same repository are created at the same time' do
-      let(:path) { ContainerRegistry::Path.new(project.full_path + '/some/image') }
+      let(:path) { ContainerRegistry::Path.new("#{project.full_path}/some/image") }
 
       it 'does not throw validation errors and only creates one repository' do
         expect { repository_creation_race(path) }.to change { described_class.count }.by(1)
@@ -1004,7 +1086,7 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
       # create a race condition - structure from https://blog.arkency.com/2015/09/testing-race-conditions/
       wait_for_it = true
 
-      threads = Array.new(10) do |i|
+      threads = Array.new(10) do
         Thread.new do
           true while wait_for_it
 
@@ -1020,21 +1102,21 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
     let_it_be(:container_repository) { create(:container_repository) }
     let_it_be(:repository_path) { container_repository.project.full_path }
 
-    let(:path) { ContainerRegistry::Path.new(repository_path + '/' + container_repository.name) }
+    let(:path) { ContainerRegistry::Path.new("#{repository_path}/#{container_repository.name}") }
 
-    subject { described_class.find_by_path(path) }
+    subject(:found_repository) { described_class.find_by_path(path) }
 
     context 'when repository exists' do
       it 'finds the repository' do
-        expect(subject).to eq(container_repository)
+        expect(found_repository).to eq(container_repository)
       end
     end
 
     context 'when repository does not exist' do
-      let(:path) { ContainerRegistry::Path.new(repository_path + '/some/image') }
+      let(:path) { ContainerRegistry::Path.new("#{repository_path}/some/image") }
 
       it 'returns nil' do
-        expect(subject).to be_nil
+        expect(found_repository).to be_nil
       end
     end
   end
@@ -1043,21 +1125,21 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
     let_it_be(:container_repository) { create(:container_repository) }
     let_it_be(:repository_path) { container_repository.project.full_path }
 
-    let(:path) { ContainerRegistry::Path.new(repository_path + '/' + container_repository.name) }
+    let(:path) { ContainerRegistry::Path.new("#{repository_path}/#{container_repository.name}") }
 
-    subject { described_class.find_by_path!(path) }
+    subject(:found_repository) { described_class.find_by_path!(path) }
 
     context 'when repository exists' do
       it 'finds the repository' do
-        expect(subject).to eq(container_repository)
+        expect(found_repository).to eq(container_repository)
       end
     end
 
     context 'when repository does not exist' do
-      let(:path) { ContainerRegistry::Path.new(repository_path + '/some/image') }
+      let(:path) { ContainerRegistry::Path.new("#{repository_path}/some/image") }
 
       it 'raises an exception' do
-        expect { subject }.to raise_error(ActiveRecord::RecordNotFound)
+        expect { found_repository }.to raise_error(ActiveRecord::RecordNotFound)
       end
     end
   end
@@ -1108,7 +1190,7 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
       it { is_expected.to contain_exactly(repository, another_repository) }
     end
 
-    context 'group without container_repositories' do
+    context 'when group has no container_repositories' do
       let(:test_group) { create(:group) }
 
       it { is_expected.to eq([]) }
@@ -1131,6 +1213,28 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
     it { is_expected.to contain_exactly(repository) }
   end
 
+  describe '.counts_by_project_id' do
+    let_it_be(:other_project) { create(:project) }
+    let_it_be(:other_repositories) { create_list(:container_repository, 2, project: other_project) }
+    let_it_be(:project_without_repositories) { create(:project) }
+
+    subject { described_class.for_project_id([project.id, other_project.id]).counts_by_project_id }
+
+    before do
+      repository
+    end
+
+    it { is_expected.to eq(project.id => 1, other_project.id => 2) }
+
+    it 'omits projects without container repositories' do
+      expect(described_class.for_project_id(project_without_repositories.id).counts_by_project_id).to be_empty
+    end
+
+    it 'ignores any ordering already applied to the relation' do
+      expect(described_class.ordered.for_project_id(project.id).counts_by_project_id).to eq(project.id => 1)
+    end
+  end
+
   describe '.expiration_policy_started_at_nil_or_before' do
     let_it_be(:repository1) { create(:container_repository, expiration_policy_started_at: nil) }
     let_it_be(:repository2) { create(:container_repository, expiration_policy_started_at: 1.day.ago) }
@@ -1144,9 +1248,17 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
 
   describe '.with_stale_ongoing_cleanup' do
     let_it_be(:repository1) { create(:container_repository, :cleanup_ongoing, expiration_policy_started_at: 1.day.ago) }
-    let_it_be(:repository2) { create(:container_repository, :cleanup_ongoing, expiration_policy_started_at: 25.minutes.ago) }
-    let_it_be(:repository3) { create(:container_repository, :cleanup_ongoing, expiration_policy_started_at: 1.week.ago) }
-    let_it_be(:repository4) { create(:container_repository, :cleanup_unscheduled, expiration_policy_started_at: 25.minutes.ago) }
+    let_it_be(:repository2) do
+      create(:container_repository, :cleanup_ongoing, expiration_policy_started_at: 25.minutes.ago)
+    end
+
+    let_it_be(:repository3) do
+      create(:container_repository, :cleanup_ongoing, expiration_policy_started_at: 1.week.ago)
+    end
+
+    let_it_be(:repository4) do
+      create(:container_repository, :cleanup_unscheduled, expiration_policy_started_at: 25.minutes.ago)
+    end
 
     subject { described_class.with_stale_ongoing_cleanup(27.minutes.ago) }
 
@@ -1161,16 +1273,6 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
     subject { described_class.with_stale_delete_at(27.minutes.ago) }
 
     it { is_expected.to contain_exactly(repository1, repository3) }
-  end
-
-  describe '.waiting_for_cleanup' do
-    let_it_be(:repository_cleanup_scheduled) { create(:container_repository, :cleanup_scheduled) }
-    let_it_be(:repository_cleanup_unfinished) { create(:container_repository, :cleanup_unfinished) }
-    let_it_be(:repository_cleanup_ongoing) { create(:container_repository, :cleanup_ongoing) }
-
-    subject { described_class.waiting_for_cleanup }
-
-    it { is_expected.to contain_exactly(repository_cleanup_scheduled, repository_cleanup_unfinished) }
   end
 
   describe '.exists_by_path?' do
@@ -1252,6 +1354,8 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
   end
 
   describe '#registry' do
+    include_context 'with a stubbed repository'
+
     it 'caches the client' do
       registry = repository.registry
       registry1 = repository.registry
@@ -1267,6 +1371,8 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
   end
 
   describe '#tag_details' do
+    include_context 'with a stubbed repository'
+
     let(:tag_name) { 'my-tag' }
     let(:raw_response) do
       {
@@ -1275,13 +1381,17 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
         'published_at' => nil,
         'image' => {
           'size_bytes' => 4321,
-          'manifest' => { 'digest' => 'sha256:abc123', 'media_type' => 'application/vnd.oci.image.index.v1+json', 'references' => nil },
+          'manifest' => {
+            'digest' => 'sha256:abc123',
+            'media_type' => 'application/vnd.oci.image.index.v1+json',
+            'references' => nil
+          },
           'config' => { 'platform' => nil }
         }
       }
     end
 
-    subject { repository.tag_details(name: tag_name) }
+    subject(:tag_details) { repository.tag_details(name: tag_name) }
 
     context 'when the GitLab API is not supported' do
       before do
@@ -1299,7 +1409,7 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
       end
 
       it 'calls fetch_tag_details and transform_tag_details and returns a Tag' do
-        result = subject
+        result = tag_details
 
         expect(result).to be_a(ContainerRegistry::Tag)
         expect(result.name).to eq(tag_name)
@@ -1308,7 +1418,9 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
   end
 
   describe '#transform_tag_details' do
-    subject { repository.send(:transform_tag_details, response) }
+    include_context 'with a stubbed repository'
+
+    subject(:transformed_tag) { repository.send(:transform_tag_details, response) }
 
     context 'when response is nil' do
       let(:response) { nil }
@@ -1337,7 +1449,7 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
       end
 
       it 'builds a Tag with the correct attributes' do
-        result = subject
+        result = transformed_tag
 
         expect(result).to be_a(ContainerRegistry::Tag)
         expect(result.name).to eq('stable')
@@ -1362,14 +1474,24 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
               'media_type' => 'application/vnd.oci.image.index.v1+json',
               'references' => [
                 {
-                  'manifest' => { 'digest' => 'sha256:amd64ref', 'media_type' => 'application/vnd.oci.image.manifest.v1+json' },
+                  'manifest' => {
+                    'digest' => 'sha256:amd64ref',
+                    'media_type' => 'application/vnd.oci.image.manifest.v1+json'
+                  },
                   'size_bytes' => 10000,
-                  'config' => { 'platform' => { 'architecture' => 'amd64', 'os' => 'linux', 'os_version' => nil, 'variant' => nil } }
+                  'config' => {
+                    'platform' => { 'architecture' => 'amd64', 'os' => 'linux', 'os_version' => nil, 'variant' => nil }
+                  }
                 },
                 {
-                  'manifest' => { 'digest' => 'sha256:arm64ref', 'media_type' => 'application/vnd.oci.image.manifest.v1+json' },
+                  'manifest' => {
+                    'digest' => 'sha256:arm64ref',
+                    'media_type' => 'application/vnd.oci.image.manifest.v1+json'
+                  },
                   'size_bytes' => 10000,
-                  'config' => { 'platform' => { 'architecture' => 'arm64', 'os' => 'linux', 'os_version' => nil, 'variant' => nil } }
+                  'config' => {
+                    'platform' => { 'architecture' => 'arm64', 'os' => 'linux', 'os_version' => nil, 'variant' => nil }
+                  }
                 }
               ]
             },
@@ -1379,7 +1501,7 @@ RSpec.describe ContainerRepository, :aggregate_failures, feature_category: :cont
       end
 
       it 'builds a Tag with manifests populated and platform nil' do
-        result = subject
+        result = transformed_tag
 
         expect(result).to be_a(ContainerRegistry::Tag)
         expect(result.name).to eq('latest')

@@ -63,29 +63,33 @@ describe('Diff File Toggle Behavior', () => {
     expect(get('body').hidden).toEqual(false);
   });
 
-  it('marks the body hidden and focuses the other button when the hide button is clicked', () => {
-    const show = get('show');
-    const hide = get('hide');
-    const body = get('body');
+  describe('when the hide button is clicked', () => {
+    let show;
+    let body;
+    let file;
+    let scrollIntoViewSpy;
 
-    delegatedClick(hide);
-
-    expect(body.open).toEqual(false);
-    expect(document.activeElement).toEqual(show);
-  });
-
-  it('scrolls collapsed file into view when hide button is clicked', () => {
-    const file = get('file');
-    const scrollIntoViewSpy = jest.spyOn(file.diffElement, 'scrollIntoView');
-
-    delegatedClick(get('hide'));
-
-    expect(scrollIntoViewSpy).toHaveBeenCalledWith({
-      block: 'nearest',
-      inline: 'nearest',
-      behavior: 'instant',
+    beforeEach(() => {
+      show = get('show');
+      body = get('body');
+      file = get('file');
+      scrollIntoViewSpy = jest.spyOn(file.diffElement, 'scrollIntoView');
+      delegatedClick(get('hide'));
     });
-    expect(scrollPastCoveringElements).toHaveBeenCalledWith(file.diffElement);
+
+    it('marks the body hidden and focuses the other button', () => {
+      expect(body.open).toEqual(false);
+      expect(document.activeElement).toEqual(show);
+    });
+
+    it('scrolls collapsed file into view', () => {
+      expect(scrollIntoViewSpy).toHaveBeenCalledWith({
+        block: 'nearest',
+        inline: 'nearest',
+        behavior: 'instant',
+      });
+      expect(scrollPastCoveringElements).toHaveBeenCalledWith(file.diffElement);
+    });
   });
 
   it('collapses file', () => {
@@ -94,14 +98,19 @@ describe('Diff File Toggle Behavior', () => {
     expect(get('file').diffElement.dataset.collapsed).toEqual('true');
   });
 
-  it('does not scroll when collapsed via COLLAPSE_FILE event', () => {
-    const file = get('file');
-    const scrollIntoViewSpy = jest.spyOn(file.diffElement, 'scrollIntoView');
+  describe('when collapsed via COLLAPSE_FILE event', () => {
+    let scrollIntoViewSpy;
 
-    get('file').trigger(COLLAPSE_FILE);
+    beforeEach(() => {
+      const file = get('file');
+      scrollIntoViewSpy = jest.spyOn(file.diffElement, 'scrollIntoView');
+      get('file').trigger(COLLAPSE_FILE);
+    });
 
-    expect(scrollIntoViewSpy).not.toHaveBeenCalled();
-    expect(scrollPastCoveringElements).not.toHaveBeenCalled();
+    it('does not scroll', () => {
+      expect(scrollIntoViewSpy).not.toHaveBeenCalled();
+      expect(scrollPastCoveringElements).not.toHaveBeenCalled();
+    });
   });
 
   it('collapses file and scrolls into view via COLLAPSE_FILE_BY_USER event', () => {

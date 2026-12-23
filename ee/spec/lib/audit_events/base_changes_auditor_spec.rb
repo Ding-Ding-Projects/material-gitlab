@@ -7,9 +7,9 @@ RSpec.describe AuditEvents::BaseChangesAuditor, feature_category: :audit_events 
   let_it_be(:group) { build_stubbed(:group) }
   let_it_be(:project) { build_stubbed(:project, group: group) }
 
-  subject { described_class.new(user, project) }
+  subject(:auditor) { described_class.new(user, project) }
 
   describe '#attributes_from_auditable_model' do
-    it { expect { subject.send(:attributes_from_auditable_model, nil) }.to raise_error(NotImplementedError) }
+    it { expect { auditor.send(:attributes_from_auditable_model, nil) }.to raise_error(NotImplementedError) }
   end
 end

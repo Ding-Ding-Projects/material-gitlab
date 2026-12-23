@@ -39,6 +39,52 @@ RSpec.describe Authn::IamService::UpdateRelationshipsClient, feature_category: :
 
       client.grant_roles(assignments, organization_uuid: organization_uuid, token: user_token)
     end
+
+    it 'names no ancestor when no parent is given' do
+      expect(client).to receive(:write_relationships) do |inputs, **_kwargs|
+        expect(inputs.map { |i| i.object.ancestors.to_a }).to all(be_empty)
+
+        write_response
+      end
+
+      client.grant_roles(assignments, organization_uuid: organization_uuid, token: user_token)
+    end
+
+    context 'when a parent is given' do
+      let(:parent_id) { Gitlab::Utils.uuid_v7 }
+      let(:assignments) do
+        [
+          { assignee_id: 2, resource_id: resource_id, role_id: role_id, parent_id: parent_id },
+          { assignee_id: 3, resource_id: other_resource_id, role_id: role_id }
+        ]
+      end
+
+      # IAM reads only the first ancestor, so the list holds exactly one.
+      it 'names it as the sole ancestor, per assignment', :aggregate_failures do
+        expect(client).to receive(:write_relationships) do |inputs, **_kwargs|
+          with_parent = inputs.find { |i| i.object.id == resource_id }
+          without = inputs.find { |i| i.object.id == other_resource_id }
+
+          expect(with_parent.object.ancestors.map(&:id)).to eq([parent_id])
+          expect(without.object.ancestors.to_a).to be_empty
+
+          write_response
+        end
+
+        client.grant_roles(assignments, organization_uuid: organization_uuid, token: user_token)
+      end
+    end
+
+    context 'when a required key is missing' do
+      let(:assignments) { [{ assignee_id: 2, resource_id: resource_id }] }
+
+      it 'raises rather than sending a request IAM would reject', :aggregate_failures do
+        expect(client).not_to receive(:write_relationships)
+
+        expect { client.grant_roles(assignments, organization_uuid: organization_uuid, token: user_token) }
+          .to raise_error(KeyError)
+      end
+    end
   end
 
   describe '#revoke_roles' do
@@ -64,6 +110,51 @@ RSpec.describe Authn::IamService::UpdateRelationshipsClient, feature_category: :
 
       client.revoke_roles(keys, organization_uuid: organization_uuid, token: user_token)
     end
+
+    it 'names no ancestor when no parent is given' do
+      expect(client).to receive(:delete_relationships) do |inputs, **_kwargs|
+        expect(inputs.map { |i| i.object.ancestors.to_a }).to all(be_empty)
+
+        delete_response
+      end
+
+      client.revoke_roles(keys, organization_uuid: organization_uuid, token: user_token)
+    end
+
+    context 'when a parent is given' do
+      let(:parent_id) { Gitlab::Utils.uuid_v7 }
+      let(:keys) do
+        [
+          { assignee_id: 2, resource_id: resource_id, parent_id: parent_id },
+          { assignee_id: 3, resource_id: other_resource_id }
+        ]
+      end
+
+      it 'names it as the sole ancestor, per key', :aggregate_failures do
+        expect(client).to receive(:delete_relationships) do |inputs, **_kwargs|
+          with_parent = inputs.find { |i| i.object.id == resource_id }
+          without = inputs.find { |i| i.object.id == other_resource_id }
+
+          expect(with_parent.object.ancestors.map(&:id)).to eq([parent_id])
+          expect(without.object.ancestors.to_a).to be_empty
+
+          delete_response
+        end
+
+        client.revoke_roles(keys, organization_uuid: organization_uuid, token: user_token)
+      end
+    end
+
+    context 'when a required key is missing' do
+      let(:keys) { [{ resource_id: resource_id }] }
+
+      it 'raises rather than sending a request IAM would reject', :aggregate_failures do
+        expect(client).not_to receive(:delete_relationships)
+
+        expect { client.revoke_roles(keys, organization_uuid: organization_uuid, token: user_token) }
+          .to raise_error(KeyError)
+      end
+    end
   end
 
   describe '#grant_roles request metadata and error handling' do
@@ -72,6 +163,7 @@ RSpec.describe Authn::IamService::UpdateRelationshipsClient, feature_category: :
     before do
       allow(Authn::IamDataAccessService).to receive_messages(
         grpc_address: 'localhost:5005',
+        grpc_secure?: false,
         secret: iam_secret
       )
       allow(::Gitlab::Iam::Update::V1::UpdateService::Stub).to receive(:new).and_return(update_stub)
@@ -178,6 +270,7 @@ RSpec.describe Authn::IamService::UpdateRelationshipsClient, feature_category: :
     before do
       allow(Authn::IamDataAccessService).to receive_messages(
         grpc_address: 'localhost:5005',
+        grpc_secure?: false,
         secret: iam_secret
       )
       allow(::Gitlab::Iam::Update::V1::UpdateService::Stub).to receive(:new).and_return(update_stub)
@@ -229,13 +322,36 @@ RSpec.describe Authn::IamService::UpdateRelationshipsClient, feature_category: :
     end
   end
 
-  describe 'insecure channel guard' do
-    it 'refuses an insecure channel outside development and test' do
-      allow(Gitlab).to receive(:dev_or_test_env?).and_return(false)
-      allow(Authn::IamDataAccessService).to receive(:grpc_address).and_return('localhost:5005')
+  describe 'channel transport' do
+    let(:tls_credentials) { instance_double(GRPC::Core::ChannelCredentials) }
 
-      expect { client.grant_roles([], organization_uuid: organization_uuid, token: 'tok') }
-        .to raise_error(Authn::IamService::BaseClient::InsecureChannelError)
+    before do
+      allow(Authn::IamDataAccessService).to receive_messages(
+        grpc_address: 'iam.test:5005',
+        secret: iam_secret
+      )
+      allow(::Gitlab::X509::Certificate).to receive(:ca_certs_bundle).and_return('cert-data')
+      allow(GRPC::Core::ChannelCredentials).to receive(:new).with('cert-data').and_return(tls_credentials)
+      allow(::Gitlab::Iam::Update::V1::UpdateService::Stub).to receive(:new).and_return(update_stub)
+      allow(update_stub).to receive(:write_relationships).and_return(write_response)
+    end
+
+    it 'builds the stub with TLS credentials when the data access service is secure' do
+      allow(Authn::IamDataAccessService).to receive(:grpc_secure?).and_return(true)
+
+      client.grant_roles([], organization_uuid: organization_uuid, token: 'tok')
+
+      expect(::Gitlab::Iam::Update::V1::UpdateService::Stub)
+        .to have_received(:new).with('iam.test:5005', tls_credentials, any_args)
+    end
+
+    it 'builds the stub with a plain text channel when the data access service is not secure' do
+      allow(Authn::IamDataAccessService).to receive(:grpc_secure?).and_return(false)
+
+      client.grant_roles([], organization_uuid: organization_uuid, token: 'tok')
+
+      expect(::Gitlab::Iam::Update::V1::UpdateService::Stub)
+        .to have_received(:new).with('iam.test:5005', :this_channel_is_insecure, any_args)
     end
   end
 end

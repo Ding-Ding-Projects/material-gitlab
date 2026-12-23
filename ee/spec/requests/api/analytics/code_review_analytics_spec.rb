@@ -85,6 +85,31 @@ RSpec.describe API::Analytics::CodeReviewAnalytics, feature_category: :value_str
       end
     end
 
+    context 'when computing the diff stats' do
+      let_it_be(:project) { create(:project, :repository, namespace: group, reporters: [reporter]) }
+
+      let!(:merge_request) { create(:merge_request, :opened, source_project: project, source_branch: 'fix', target_branch: 'master') }
+
+      def diff_file_queries
+        ActiveRecord::QueryRecorder.new { api_call }.log.grep(/FROM "merge_request_diff_files"/)
+      end
+
+      it 'does not load the diff files' do
+        expect(diff_file_queries).to be_empty
+        expect(json_response.first['diff_stats']).to include('additions' => 5, 'deletions' => 2)
+      end
+
+      it 'avoids N+1 queries' do
+        control = ActiveRecord::QueryRecorder.new { get api("/analytics/code_review?#{query_params.to_query}", current_user) }
+
+        create(:merge_request, :opened, source_project: project, source_branch: 'feature', target_branch: 'master')
+        create(:merge_request, :opened, source_project: project, source_branch: 'markdown', target_branch: 'master')
+
+        expect { api_call }.not_to exceed_query_limit(control)
+        expect(json_response.size).to eq(3)
+      end
+    end
+
     context 'when user has no authorization' do
       let(:current_user) { guest }
 

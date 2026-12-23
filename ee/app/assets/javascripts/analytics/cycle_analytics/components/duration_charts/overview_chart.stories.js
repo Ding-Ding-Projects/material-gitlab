@@ -3,7 +3,7 @@ import { overviewChartData } from './stories_constants';
 
 export default {
   component: OverviewChart,
-  title: 'ee/analytics/cycle_analytics/components/overview_chart',
+  title: 'ee/analytics/cycle_analytics/components/duration_charts/overview_chart',
 };
 
 const Template = (args, { argTypes }) => ({

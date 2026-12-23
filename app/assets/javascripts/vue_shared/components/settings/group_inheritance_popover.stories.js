@@ -2,7 +2,7 @@ import GroupInheritancePopover from './group_inheritance_popover.vue';
 
 export default {
   component: GroupInheritancePopover,
-  title: 'vue_shared/settings/group_inheritance_popover',
+  title: 'vue_shared/components/settings/group_inheritance_popover',
   argTypes: {
     hasGroupPermissions: {
       control: 'boolean',

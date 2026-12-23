@@ -20,15 +20,15 @@ RSpec.describe EE::Namespace::RootStorageStatistics, feature_category: :consumab
 
         query = ActiveRecord::QueryRecorder.new { statistics_list.map(&:namespace).map(&:namespace_limit) }
 
-        expect(query.count).to eq(5)
+        expect(query.count).to eq(4)
       end
 
-      it 'preloads the namespace subscription and plan associations' do
+      it 'preloads the namespace subscription' do
         statistics_list
 
         query = ActiveRecord::QueryRecorder.new { statistics_list.map(&:namespace).map(&:paid?) }
 
-        expect(query.count).to eq(5)
+        expect(query.count).to eq(4)
       end
     end
   end

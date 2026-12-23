@@ -1,7 +1,7 @@
 ---
 stage: Agent Foundations
 group: AI Catalog
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Connect custom agents in the AI Catalog to external data sources and third-party services using MCP servers.
 title: MCP servers in the AI Catalog
 ---
@@ -17,6 +17,7 @@ title: MCP servers in the AI Catalog
 {{< history >}}
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/590708) in GitLab 18.10 [with a feature flag](../../../administration/feature_flags/_index.md) named `ai_catalog_mcp_servers`. Disabled by default.
+- Enabled on GitLab.com in GitLab 18.11.
 
 {{< /history >}}
 
@@ -47,9 +48,9 @@ at both the group and project level.
 
 - Meet the [prerequisites for the GitLab Duo Agent Platform](../../duo_agent_platform/_index.md#prerequisites).
 - On GitLab.com, be a member of a top-level group that has
-  [turned on GitLab Duo experiment and beta features](../turn_on_off.md#on-gitlabcom-2).
+  [turned on GitLab Duo experiment and beta features](../turn_on_off.md#turn-on-beta-and-experimental-features).
 - On GitLab Self-Managed, your instance has
-  [GitLab Duo experiment and beta features turned on](../turn_on_off.md#on-gitlab-self-managed-2).
+  [GitLab Duo experiment and beta features turned on](../turn_on_off.md#turn-on-beta-and-experimental-features).
 - On GitLab Self-Managed, an administrator has enabled the `mcp_client`
   [feature flag](../../../administration/feature_flags/_index.md).
 - The MCP server must be a:
@@ -75,9 +76,8 @@ On GitLab Self-Managed and GitLab Dedicated, instance administrators can add an 
 
 To add an MCP server to the AI Catalog:
 
-1. In the left sidebar, select **Search or go to** and find your group.
-1. Select **Build** > **AI Catalog**.
-1. Select the **MCP** tab.
+1. In the top bar, select **Search or go to** > **Explore**.
+1. In the left sidebar, select **AI Catalog**, then select the **MCP** tab.
 1. Select **New MCP server**.
 1. Complete the fields:
    - **Name**: A descriptive name for the MCP server (for example, `Jira`).
@@ -89,7 +89,7 @@ To add an MCP server to the AI Catalog:
    - **Authentication type**: Select one of the following:
      - **None**: No authentication required.
      - **OAuth**: Authenticate with OAuth 2.0. If the server supports
-       [OAuth 2.0 Dynamic Client Registration](https://tools.ietf.org/html/rfc7591),
+       [OAuth 2.0 Dynamic Client Registration](https://datatracker.ietf.org/doc/html/rfc7591),
        GitLab automatically registers itself as an OAuth client on first connection.
 1. Select **Create MCP server**.
 
@@ -114,9 +114,8 @@ On GitLab Self-Managed and GitLab Dedicated, instance administrators can edit an
 
 To edit an MCP server:
 
-1. In the left sidebar, select **Search or go to** and find your group.
-1. Select **Build** > **AI Catalog**.
-1. Select the **MCP** tab.
+1. In the top bar, select **Search or go to** > **Explore**.
+1. In the left sidebar, select **AI Catalog**, then select the **MCP** tab.
 1. Select the MCP server you want to edit.
 1. Select **Edit**.
 1. Update the fields as needed.
@@ -126,14 +125,16 @@ To edit an MCP server:
 
 To connect an MCP server to a custom agent:
 
-1. In the left sidebar, select **Search or go to** and find your group.
-1. Select **Build** > **AI Catalog**.
-1. Select the **Agents** tab.
-1. Select the agent you want to configure, then select **Edit**.
+1. In the top bar, select **Search or go to** and find your group or project.
+1. Select **AI** > **Agents**.
+1. Select the agent you want to configure.
+1. In the upper-right corner, select **Edit**.
 1. In the **MCP servers** section, select the MCP servers to associate with this agent.
 1. Select **Save changes**.
 
 The agent can now use all tools provided by the associated MCP server during execution.
+For an OAuth-enabled MCP server, the agent can use the server only after you
+[authenticate with it](#authenticate-with-an-mcp-server).
 
 You cannot restrict an agent from using specific MCP server tools.
 
@@ -141,14 +142,13 @@ You cannot restrict an agent from using specific MCP server tools.
 
 To view which MCP servers are connected to a custom agent:
 
-1. In the left sidebar, select **Search or go to** and find your group.
-1. Select **Build** > **AI Catalog**.
-1. Select the **Agents** tab.
+1. In the top bar, select **Search or go to** and find your group or project.
+1. Select **AI** > **Agents**.
 1. Select the agent.
 
 The agent detail page lists all connected MCP servers.
 
-## Disconnect an MCP server from custom agents
+## Disconnect from an MCP server
 
 {{< history >}}
 
@@ -156,17 +156,21 @@ The agent detail page lists all connected MCP servers.
 
 {{< /history >}}
 
-You can disconnect an MCP server from all custom agents that it has a connection
-to. You cannot disconnect an MCP server from a specific agent.
+You can disconnect from an OAuth-enabled MCP server that you
+[authenticated with](#authenticate-with-an-mcp-server). When you disconnect,
+your access token for the server is revoked. It does not remove the MCP server from any
+custom agents. To stop an agent from using an MCP server, [edit the agent](#connect-an-mcp-server-to-a-custom-agent)
+and remove the server from the **MCP servers** section.
 
 After disconnecting, existing custom agent chats can still reference content
 already retrieved from the MCP server. However, agents are no longer able to
-fetch new content or perform any actions.
+fetch new content or perform any actions with the server until you connect again.
 
-1. In the left sidebar, select **Search or go to** and find your group.
-1. Select **Build** > **AI Catalog**.
-1. Select the **MCP** tab.
-1. For the MCP server you want to disconnect, select **Disconnect**.
+To disconnect from an MCP server:
+
+1. In the top bar, select **Search or go to** and find your group or project.
+1. Select **AI** > **MCP servers**.
+1. For the MCP server you want to disconnect from, select **Disconnect**.
 1. In the confirmation dialog, select **Disconnect**.
 
 ## View MCP servers for a namespace
@@ -181,7 +185,7 @@ This page is available at both the group and project level:
 
 To view MCP servers at the group or project level:
 
-1. In the left sidebar, select **Search or go to** and find your group or project.
+1. In the top bar, select **Search or go to** and find your group or project.
 1. Select **AI** > **MCP servers**.
 
 For OAuth-enabled servers that you have not yet authenticated with, an option to **Connect** is displayed.
@@ -190,13 +194,13 @@ For OAuth-enabled servers that you have not yet authenticated with, an option to
 
 To authenticate with an OAuth-enabled MCP server:
 
-1. In the left sidebar, select **Search or go to** and find your group or project.
+1. In the top bar, select **Search or go to** and find your group or project.
 1. Select **AI** > **MCP servers**.
 1. Find the MCP server and select **Connect**.
 1. Review and approve the authorization request on the MCP server's authorization page.
 1. GitLab stores the access token securely for future requests.
 
-If the server supports [OAuth 2.0 Dynamic Client Registration](https://tools.ietf.org/html/rfc7591),
+If the server supports [OAuth 2.0 Dynamic Client Registration](https://datatracker.ietf.org/doc/html/rfc7591),
 GitLab automatically registers itself as an OAuth client on first connection.
 You do not need to provide OAuth credentials manually.
 
@@ -299,3 +303,18 @@ To allow the request, ask your instance administrator to do either of the follow
 - Add only the MCP server's domain or IP address (and port, if needed) to the outbound request
   allowlist. This option is more restrictive, because it does not open access to the entire
   local network.
+
+### MCP server tools missing from a session
+
+When a session starts, GitLab waits up to 10 seconds for MCP servers to connect and
+list their tools. If an MCP server takes longer, the session starts without that server's tools,
+and the agent cannot use them.
+
+To resolve this issue:
+
+- Check that the MCP server is available and responds to GitLab in less than 10 seconds.
+- Wait until the MCP server is ready, then start a new session.
+
+On GitLab Self-Managed, an administrator can confirm the cause in the
+[Workhorse logs](../../../administration/logs/_index.md#workhorse-logs). The log has a
+`Failed to initialize MCP server` entry with `context deadline exceeded` for that server.

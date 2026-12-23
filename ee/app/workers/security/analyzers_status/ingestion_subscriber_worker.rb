@@ -11,7 +11,9 @@ module Security
 
       def handle_event(event)
         pipeline = ::Ci::Pipeline.find_by_id(event.data[:pipeline_id])
-        return unless pipeline&.default_branch?
+        return unless pipeline
+        # A business logic security scan runs on a synthetic ref, so default_branch? is false for it.
+        return unless pipeline.default_branch? || ::Security::AgenticAnalyzer.default_branch_scan?(pipeline)
 
         ::Security::PipelineAnalyzersStatusUpdateWorker.perform_async(pipeline.id)
       end

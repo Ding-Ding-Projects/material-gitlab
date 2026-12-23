@@ -3,6 +3,7 @@
 module RapidDiffs
   class MergeRequestPresenter < BasePresenter
     include ::Gitlab::Utils::StrongMemoize
+    include CommentTemplatePaths
     delegator_override_with ::Gitlab::Utils::StrongMemoize
     extend ::Gitlab::Utils::Override
 
@@ -66,7 +67,9 @@ module RapidDiffs
     end
 
     def only_context_commits?
-      request_params&.dig(:only_context_commits) == 'true'
+      return true if request_params&.dig(:only_context_commits) == 'true'
+
+      request_params&.dig(:commit_id).blank? && resource.has_no_commits?
     end
 
     def sorted?
@@ -97,7 +100,7 @@ module RapidDiffs
 
     def user_permissions
       {
-        can_create_note: can?(@current_user, :create_note, resource)
+        can_create_note: Ability.allowed?(@current_user, :create_note, resource)
       }
     end
 
@@ -122,6 +125,10 @@ module RapidDiffs
         Gitlab::Suggestions::CommitMessage::DEFAULT_SUGGESTION_COMMIT_MESSAGE
     end
 
+    def suggestion_commit_message_values
+      Gitlab::Suggestions::CommitMessage.context_values(current_user, resource.project, resource.source_branch)
+    end
+
     def register_path
       new_user_registration_path(redirect_to_referer: 'yes')
     end
@@ -132,13 +139,6 @@ module RapidDiffs
 
     def report_abuse_path
       add_category_abuse_reports_path
-    end
-
-    def new_comment_template_paths
-      [{
-        text: _('Your comment templates'),
-        href: profile_comment_templates_path
-      }]
     end
 
     def code_review_enabled
@@ -153,7 +153,7 @@ module RapidDiffs
         diff_id: request_params[:diff_id],
         start_sha: request_params[:start_sha],
         commit_id: request_params[:commit_id],
-        only_context_commits: request_params[:only_context_commits]
+        only_context_commits: only_context_commits?
       ).as_json
     end
 
@@ -207,12 +207,9 @@ module RapidDiffs
 
     private
 
-    override(:loaded_diffs_slice)
-    def loaded_diffs_slice
-      return if offset.nil? || offset == 0
-
-      @loaded_diffs_slice ||= resource.first_diffs_slice(offset,
-        diff_options.merge(only_context_commits: only_context_commits?))
+    override(:fetch_diffs_slice)
+    def fetch_diffs_slice(limit)
+      resource.first_diffs_slice(limit, diff_options.merge(only_context_commits: only_context_commits?))
     end
 
     def collection_unfolder

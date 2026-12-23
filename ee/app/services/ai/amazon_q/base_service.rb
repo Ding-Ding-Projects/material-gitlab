@@ -7,14 +7,16 @@ module Ai
 
       UUID_MISMATCH_ERROR_MESSAGE = "GitLab instance UUID does not match the registered Identity Provider UUID in AWS"
 
-      def initialize(user, params = {})
+      def initialize(user, params = {}, organization:)
         @user = user
         @params = params
+        @organization = organization
       end
 
       private
 
       attr_accessor :user, :params
+      attr_reader :organization
 
       def availability_param_error
         return ServiceResponse.error(message: 'Missing availability parameter') unless params[:availability].present?
@@ -27,18 +29,11 @@ module Ai
       strong_memoize_attr :availability_param_error
 
       def application_settings
-        ::Gitlab::CurrentSettings.current_application_settings
+        ::Gitlab::CurrentSettings.reload_current_application_settings
       end
       strong_memoize_attr :application_settings
 
-      def ai_settings
-        # Admin-area request context: the organization is assigned by the
-        # request middleware.
-        Ai::Setting.for_organization(::Current.organization) # rubocop:disable Gitlab/AvoidCurrentOrganization -- see request-context note above
-      end
-      strong_memoize_attr :ai_settings
-
-      def create_audit_event(audit_availability:, audit_ai_settings:, exclude_columns: [])
+      def create_audit_event(ai_settings:, audit_availability:, audit_ai_settings:, exclude_columns: [])
         message = 'Changed '
         message += "availability to #{application_settings.duo_availability}, " if audit_availability
 
@@ -59,13 +54,12 @@ module Ai
         })
       end
 
-      def update_integration(params)
+      def update_integration(params, ai_settings:)
         integration = Integration.find_or_initialize_non_project_specific_integration(
           'amazon_q',
-          instance: true
+          instance: true,
+          organization_id: ai_settings.organization_id
         )
-
-        integration.organization_id = params[:organization_id] if integration&.new_record?
 
         unless integration
           ai_settings.errors.add(:base,

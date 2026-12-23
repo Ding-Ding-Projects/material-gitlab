@@ -7,7 +7,7 @@ RSpec.describe SessionsController, :geo, feature_category: :system_access do
   include EE::GeoHelpers
 
   before do
-    set_devise_mapping(context: @request)
+    set_devise_mapping(context: request)
   end
 
   describe '#new' do
@@ -67,7 +67,7 @@ RSpec.describe SessionsController, :geo, feature_category: :system_access do
 
     context 'when login fails' do
       before do
-        @request.env["warden.options"] = { action: 'unauthenticated' }
+        request.env["warden.options"] = { action: 'unauthenticated' }
       end
 
       context 'for a non existent user' do
@@ -222,7 +222,7 @@ RSpec.describe SessionsController, :geo, feature_category: :system_access do
         post(:create, params: { user: { login: user.username, password: user.password } })
 
         expect(response).to have_gitlab_http_status(:ok)
-        expect(@request.env['warden']).not_to be_authenticated
+        expect(request.env['warden']).not_to be_authenticated
         expect(flash[:alert]).to include(I18n.t('devise.failure.invalid'))
       end
     end

@@ -3,7 +3,6 @@
 module Security
   class Policy < ApplicationRecord
     include Auditable
-    include EachBatch
     include Security::Policies::VulnerabilityManagement
     include Gitlab::Utils::StrongMemoize
 
@@ -17,12 +16,16 @@ module Security
     POLICY_CONTENT_FIELDS = {
       approval_policy: %i[actions approval_settings fallback_behavior policy_tuning bypass_settings enforcement_type],
       scan_execution_policy: %i[actions skip_ci no_pipeline],
-      pipeline_execution_policy: %i[content pipeline_config_strategy suffix skip_ci variables_override no_pipeline],
+      pipeline_execution_policy: %i[
+        content pipeline_config_strategy suffix skip_ci variables_override no_pipeline enforce_on_child_pipelines
+      ],
       vulnerability_management_policy: %i[actions],
       pipeline_execution_schedule_policy: %i[content schedules variables_override],
-      dependency_firewall_policy: %i[rules name enabled enforcement_type bypass_settings]
+      dependency_firewall_policy: %i[rules name enabled enforcement_type bypass_settings fallback_behavior]
     }.freeze
-    APPROVAL_MERGE_REQUEST_RULES_BATCH_SIZE = 5000
+    APPROVAL_MERGE_REQUEST_RULES_BATCH_SIZE = 1000
+    APPROVAL_RULES_DELETE_BATCH_SIZE = 1000
+    SCAN_RESULT_POLICY_READS_DELETE_BATCH_SIZE = 1000
 
     belongs_to :security_orchestration_policy_configuration, class_name: 'Security::OrchestrationPolicyConfiguration'
     belongs_to :security_policy_management_project, class_name: 'Project'
@@ -101,18 +104,37 @@ module Security
     scope :for_rule_schedule, ->(rule_schedule) {
       type_scan_execution_policy
         .for_policy_configuration(rule_schedule.security_orchestration_policy_configuration_id)
-        .where(policy_index: rule_schedule.policy_index)
+        .undeleted
+        .enabled
+        .order_by_index
+        .offset(rule_schedule.policy_index)
+        .limit(1)
     }
     scope :undeleted, -> { where('policy_index >= 0') }
+    scope :deleted, -> { where('policy_index < 0') }
     scope :order_by_index, -> { order(policy_index: :asc) }
     scope :enabled, -> { where(enabled: true) }
     scope :for_policy_index, ->(policy_index) { where(policy_index: policy_index) }
+    scope :with_active_projects, -> do
+      active_links = Security::PolicyProjectLink
+        .joins(:project)
+        .merge(Project.non_archived)
+        .where(Security::PolicyProjectLink.arel_table[:security_policy_id].eq(arel_table[:id]))
+
+      where_exists(active_links)
+    end
     scope :for_policy_configuration, ->(policy_configuration) {
       where(security_orchestration_policy_configuration: policy_configuration)
     }
     scope :for_policy_configuration_ids, ->(policy_configuration_ids) {
       where(security_orchestration_policy_configuration_id: policy_configuration_ids)
     }
+
+    def self.policy_identifiers_with_active_projects(config_ids)
+      for_policy_configuration_ids(config_ids)
+        .with_active_projects
+        .pluck(:security_orchestration_policy_configuration_id, :type, :policy_index) # rubocop:disable Database/AvoidUsingPluckWithoutLimit -- bounded by the per-configuration policy limits (max 20 per type)
+    end
     scope :for_projects, ->(project_ids) {
       joins(:security_policy_project_links)
         .where(security_policy_project_links: { project_id: project_ids })
@@ -150,6 +172,7 @@ module Security
 
     scope :including_security_policy_management_project, -> { includes(:security_policy_management_project) }
 
+    scope :preload_pipeline_execution_config_link, -> { preload(:security_pipeline_execution_policy_config_link) }
     scope :preload_approval_policy_rules, -> { preload(:undeleted_approval_policy_rules) }
     scope :preload_dependency_firewall_policy_rules, -> { preload(:undeleted_dependency_firewall_policy_rules) }
     scope :preload_configuration_namespace_and_project, -> {
@@ -209,12 +232,59 @@ module Security
       policy
     end
 
-    def self.delete_by_ids(ids)
-      id_in(ids).delete_all
+    def self.skip_unsupported_rule?(policy_type, rule_hash, policy_configuration)
+      return false unless policy_type == :dependency_firewall_policy
+
+      type = rule_hash[:type].to_s
+      return true unless Security::DependencyFirewallPolicyRule.types.key?(type)
+
+      case type
+      when 'age'
+        !::Security::DependencyFirewall::Availability.age_rules_enabled?(policy_configuration.source)
+      when 'package_version'
+        !::Security::DependencyFirewall::Availability.package_version_rules_enabled?(policy_configuration.source)
+      else
+        false
+      end
     end
 
     def self.next_deletion_index
       (maximum("ABS(policy_index)") || 0) + 1
+    end
+
+    # Rules carry their own management project FK (ON DELETE CASCADE), so they must be rebound
+    # together with the policy or deleting the old project would drop the rules of a live policy.
+    def self.update_security_policy_management_project!(management_project_id)
+      stale_policies = where.not(security_policy_management_project_id: management_project_id)
+        .pluck(:id, :type) # rubocop:disable Database/AvoidUsingPluckWithoutLimit -- bounded by the per-configuration policy limits (max 20 per type)
+      return if stale_policies.empty?
+
+      attributes = { security_policy_management_project_id: management_project_id, updated_at: Time.current }
+
+      transaction do
+        id_in(stale_policies.map(&:first)).update_all(attributes)
+
+        stale_policies.group_by(&:last).each do |policy_type, policies|
+          next unless Security::PolicyRule::SUPPORTED_POLICY_TYPES.include?(policy_type.to_sym)
+
+          Security::PolicyRule.for_policy_type(policy_type.to_sym)
+            .where(security_policy_id: policies.map(&:first))
+            .update_all(attributes)
+        end
+      end
+    end
+
+    def self.soft_delete_all!(policies)
+      return if policies.empty?
+
+      transaction do
+        max_index = policies.first.security_orchestration_policy_configuration
+          .security_policies.next_deletion_index
+
+        policies.each_with_index do |policy, index|
+          policy.update_columns(policy_index: -(max_index + index), enabled: false)
+        end
+      end
     end
 
     def has_enrichment_filters?
@@ -241,8 +311,19 @@ module Security
       end
     end
 
+    def deleted?
+      policy_index < 0
+    end
+
     def linked_to_project?(project)
       security_policy_project_links.for_project(project).exists?
+    end
+
+    # At most one link per project (unique index), so the limit never truncates
+    def linked_project_ids(project_ids)
+      return [] if project_ids.blank?
+
+      security_policy_project_links.for_project(project_ids).limit(project_ids.size).pluck(:project_id)
     end
 
     def update_project_approval_policy_rule_links(project, created_rules, deleted_rules)
@@ -257,11 +338,14 @@ module Security
 
       security_pipeline_execution_policy_config_link&.destroy!
 
-      config_project = Project.find_by_full_path(pipeline_execution_ci_config['project'])
+      config_project = Project.in_organization(source.organization_id)
+        .find_by_full_path(pipeline_execution_ci_config['project'])
       create_security_pipeline_execution_policy_config_link!(project: config_project) if config_project
     end
 
     def upsert_rule(rule_index, rule_hash)
+      return if self.class.skip_unsupported_rule?(type.to_sym, rule_hash, security_orchestration_policy_configuration)
+
       rule = Security::PolicyRule
         .for_policy_type(type.to_sym)
         .find_or_initialize_by(security_policy_id: id, rule_index: rule_index)
@@ -300,6 +384,10 @@ module Security
     end
 
     def rules
+      if type_approval_policy? && association(:undeleted_approval_policy_rules).loaded?
+        return undeleted_approval_policy_rules
+      end
+
       Array.wrap(all_rules&.undeleted)
     end
 
@@ -316,11 +404,6 @@ module Security
         policy_scope_checker = Security::SecurityOrchestrationPolicies::PolicyScopeChecker.new(project: project)
         policy_scope_checker.security_policy_applicable?(self)
       end
-    end
-
-    def scope_has_framework?(compliance_framework_id)
-      scope_hash[:compliance_frameworks].to_a
-        .any? { |framework| framework[:id] == compliance_framework_id }
     end
 
     def framework_ids_from_scope
@@ -340,36 +423,33 @@ module Security
     strong_memoize_attr :policy_scope
 
     def delete_approval_policy_rules
+      # Links first: a merge request sync writes no rule for a policy rule without a link,
+      # so none is re-created behind the deletion.
+      delete_approval_policy_rule_project_links
       delete_approval_rules
       delete_policy_violations
       delete_software_license_policies
+      delete_scan_result_policy_reads_in_batches
 
+      rule_ids = Security::ApprovalPolicyRule.where(security_policy_id: id).ids
       approval_policy_rules.delete_all(:delete_all)
+
+      # A sync that loaded the policy before the soft-delete can write merge request rules until the
+      # cascade above removes its link, and no foreign key removes those rules.
+      delete_merge_request_rules(rule_ids)
     end
 
+    # Reads go before approval_project_rules: the FK cascade drops each rule with its read in one
+    # statement, so an interrupted run can't leave a read whose rule is gone (which CreateService
+    # never recreates). See https://gitlab.com/gitlab-org/gitlab/-/issues/625031
     def delete_approval_policy_rules_for_project(project, rules)
-      policy_configuration = security_orchestration_policy_configuration
-
-      policy_configuration.approval_project_rules.where(project_id: project.id).each_batch do |batch|
-        batch.for_approval_policy_rules(rules).delete_all
-      end
-
-      policy_configuration
-        .approval_merge_request_rules
-        .each_batch(of: APPROVAL_MERGE_REQUEST_RULES_BATCH_SIZE) do |batch|
-          batch
-            .for_unmerged_merge_requests
-            .for_merge_request_project(project.id)
-            .for_approval_policy_rules(rules)
-            .delete_all
-        end
-
-      project.scan_result_policy_violations.each_batch do |batch|
-        batch.where(approval_policy_rule_id: rules).delete_all
-      end
-
+      delete_scan_result_policy_violations_for_project(project, rules)
       delete_software_license_policies_for_project(project, rules)
+      delete_merge_request_rule_sources_for_project(project, rules)
+      unlink_merge_request_rules_from_reads_for_project(project, rules)
       delete_scan_result_policy_reads_for_project(project, rules)
+      delete_approval_merge_request_rules_for_project(project, rules)
+      delete_approval_project_rules_for_project(project, rules)
     end
 
     def delete_software_license_policies_for_project(project, rules)
@@ -430,14 +510,6 @@ module Security
       metadata['enforced_scans'] = scans
     end
 
-    def prefill_variables
-      metadata.fetch('prefill_variables', {})
-    end
-
-    def prefill_variables=(variables)
-      metadata['prefill_variables'] = variables
-    end
-
     def bypass_settings
       if type_dependency_firewall_policy?
         return Security::DependencyFirewallPolicies::BypassSettings.new(policy_content[:bypass_settings])
@@ -489,6 +561,18 @@ module Security
     end
     strong_memoize_attr :dependency_firewall_policy
 
+    # Position among enabled scan execution policies, which is how rule schedules index them
+    def rule_schedule_index
+      return unless type_scan_execution_policy? && enabled? && !deleted?
+
+      self.class.type_scan_execution_policy
+        .for_policy_configuration(security_orchestration_policy_configuration_id)
+        .enabled
+        .for_policy_index(0...policy_index)
+        .count
+    end
+    strong_memoize_attr :rule_schedule_index
+
     def supports_policy_rules?
       Security::PolicyRule::SUPPORTED_POLICY_TYPES.include?(type.to_sym)
     end
@@ -502,23 +586,34 @@ module Security
       policy_tuning.security_report_time_window
     end
 
-    def create_merge_request_bypass_event!(project:, user:, reason:, merge_request:)
+    def create_merge_request_bypass_event!(project:, user:, reason:, merge_request:, merge_request_diff: nil)
       approval_policy_merge_request_bypass_events.create!(
         project: project,
         user: user,
         reason: reason,
-        merge_request: merge_request
+        merge_request: merge_request,
+        merge_request_diff: merge_request_diff
       )
     end
 
     def merge_request_bypassed?(merge_request)
-      return false unless type_approval_policy?
+      merge_request_bypass_event(merge_request).present?
+    end
 
-      if association(:approval_policy_merge_request_bypass_events).loaded?
-        approval_policy_merge_request_bypass_events.any? { |e| e.merge_request_id == merge_request.id }
-      else
-        approval_policy_merge_request_bypass_events.where(merge_request: merge_request).exists?
-      end
+    def merge_request_automatically_bypassed?(merge_request)
+      !!merge_request_bypass_event(merge_request)&.automatic?
+    end
+
+    def merge_request_bypass_event(merge_request)
+      return unless type_approval_policy?
+
+      event = if association(:approval_policy_merge_request_bypass_events).loaded?
+                approval_policy_merge_request_bypass_events.find { |e| e.merge_request_id == merge_request.id }
+              else
+                approval_policy_merge_request_bypass_events.find_by(merge_request: merge_request)
+              end
+
+      event if event&.applies_to?(merge_request)
     end
 
     def merge_request_bypass_allowed?(merge_request, user)
@@ -530,10 +625,71 @@ module Security
 
     private
 
-    def dependency_firewall_feature_flag_enabled
-      return if ::Security::DependencyFirewall::Availability.feature_flag_enabled?(source)
+    def delete_merge_request_rule_sources_for_project(project, rules)
+      project_rules = security_orchestration_policy_configuration.approval_project_rules
+        .for_project(project.id).for_approval_policy_rules(rules)
 
-      errors.add(:base, 'dependency_firewall_phase1 feature flag is disabled')
+      delete_merge_request_rule_sources_in_batches(project_rules.select(:id))
+    end
+
+    # @note Otherwise deleting a read nullifies all of its merge request rules, thousands for
+    #   some reads, in one statement.
+    def unlink_merge_request_rules_from_reads_for_project(project, rules)
+      reads = project.scan_result_policy_reads.for_approval_policy_rules(rules).select(:id)
+      linked_rules = ApprovalMergeRequestRule.where(scan_result_policy_id: reads)
+
+      loop do
+        batch = linked_rules.limit(APPROVAL_RULES_DELETE_BATCH_SIZE).select(:id)
+        updated = ApprovalMergeRequestRule.id_in(batch).update_all(scan_result_policy_id: nil)
+
+        break if updated == 0
+      end
+    end
+
+    def delete_approval_project_rules_for_project(project, rules)
+      security_orchestration_policy_configuration.approval_project_rules.for_project(project.id)
+        .each_batch do |batch|
+          batch.for_approval_policy_rules(rules).delete_all
+        end
+    end
+
+    def delete_approval_merge_request_rules_for_project(project, rules)
+      # Materialized so the planner reads only the project's rows; with the other filters inline it
+      # walks the configuration-wide (configuration, policy rule, id) index instead.
+      project_rules = Gitlab::SQL::CTE.new(
+        :project_approval_merge_request_rules,
+        ApprovalMergeRequestRule.for_project(project.id)
+          .select(:id, :merge_request_id, :security_orchestration_policy_configuration_id, :approval_policy_rule_id),
+        materialized: true
+      )
+
+      rules_to_delete = ApprovalMergeRequestRule
+        .with(project_rules.to_arel)
+        .from(project_rules.alias_to(ApprovalMergeRequestRule.arel_table))
+        .for_policy_configuration(security_orchestration_policy_configuration_id)
+        .for_approval_policy_rules(rules)
+        .for_unmerged_merge_requests
+
+      loop do
+        ids = rules_to_delete
+          .limit(APPROVAL_MERGE_REQUEST_RULES_BATCH_SIZE)
+          .pluck(ApprovalMergeRequestRule.arel_table[:id])
+        break if ids.empty?
+
+        ApprovalMergeRequestRule.id_in(ids).delete_all
+      end
+    end
+
+    def delete_scan_result_policy_violations_for_project(project, rules)
+      project.scan_result_policy_violations.each_batch do |batch|
+        batch.where(approval_policy_rule_id: rules).delete_all
+      end
+    end
+
+    def dependency_firewall_feature_flag_enabled
+      return if ::Security::DependencyFirewall::Availability.access_enabled?(source)
+
+      errors.add(:base, 'dependency_firewall_access feature flag is disabled')
     end
 
     def bot_bypass_allowed?(user)
@@ -576,18 +732,58 @@ module Security
       Security::ApprovalPolicyRuleProjectLink.for_project(project).for_policy_rules(policy_rules).delete_all
     end
 
+    def delete_approval_policy_rule_project_links
+      delete_in_batches(
+        Security::ApprovalPolicyRuleProjectLink.where(approval_policy_rule_id: approval_policy_rules.select(:id))
+      )
+    end
+
+    # Reads only this policy's rows through the (configuration, policy rule, id) index,
+    # not every rule of the configuration.
     def delete_approval_rules
       policy_configuration = security_orchestration_policy_configuration
-      rule_ids = approval_policy_rules.select(:id)
-      policy_configuration.approval_project_rules.each_batch do |project_rules_batch|
-        project_rules_batch.where(approval_policy_rule_id: rule_ids).delete_all
-      end
+      rule_ids = Security::ApprovalPolicyRule.where(security_policy_id: id).ids
 
-      policy_configuration.approval_merge_request_rules.each_batch(order_hint: :updated_at) do |mr_rules_batch|
-        mr_rules_batch
-          .for_unmerged_merge_requests
-          .where(approval_policy_rule_id: rule_ids)
-          .delete_all
+      delete_project_rules_in_batches(
+        policy_configuration.approval_project_rules.where(approval_policy_rule_id: rule_ids))
+
+      delete_merge_request_rules(rule_ids)
+    end
+
+    # @note Merged rules stay, so walk them by id per rule instead of re-reading them in every
+    #   batch, and unlink them from their read so deleting it doesn't nullify them in one statement.
+    def delete_merge_request_rules(rule_ids)
+      policy_configuration = security_orchestration_policy_configuration
+
+      rule_ids.each do |rule_id|
+        policy_configuration.approval_merge_request_rules.where(approval_policy_rule_id: rule_id)
+          .each_batch(of: APPROVAL_RULES_DELETE_BATCH_SIZE) do |batch|
+          batch.for_unmerged_merge_requests.delete_all
+          batch.where.not(scan_result_policy_id: nil).update_all(scan_result_policy_id: nil)
+        end
+      end
+    end
+
+    def delete_project_rules_in_batches(rules)
+      loop do
+        ids = rules.limit(APPROVAL_RULES_DELETE_BATCH_SIZE).pluck(:id)
+        break if ids.empty?
+
+        delete_merge_request_rule_sources_in_batches(ids)
+        ApprovalProjectRule.id_in(ids).delete_all
+      end
+    end
+
+    # @note Not left to the project rule cascade: one batch of project rules can be the source of
+    #   enough merge request rules to run past the statement timeout.
+    def delete_merge_request_rule_sources_in_batches(project_rule_ids)
+      sources = ApprovalMergeRequestRuleSource.where(approval_project_rule_id: project_rule_ids)
+
+      loop do
+        batch = sources.limit(APPROVAL_RULES_DELETE_BATCH_SIZE).select(:id)
+        deleted = ApprovalMergeRequestRuleSource.id_in(batch).delete_all
+
+        break if deleted == 0
       end
     end
 
@@ -599,6 +795,21 @@ module Security
 
     def delete_software_license_policies
       delete_in_batches(SoftwareLicensePolicy.where(approval_policy_rule_id: approval_policy_rules.select(:id)))
+    end
+
+    # @note Not left to the policy rule cascade: each read also nullifies its merge request rules,
+    #   so deleting all reads of a large policy in one statement runs for minutes.
+    # @todo Remove with https://gitlab.com/gitlab-org/gitlab/-/issues/617802
+    def delete_scan_result_policy_reads_in_batches
+      rule_ids = Security::ApprovalPolicyRule.where(security_policy_id: id).ids
+      reads = Security::ScanResultPolicyRead.where(approval_policy_rule_id: rule_ids)
+
+      loop do
+        batch = reads.limit(SCAN_RESULT_POLICY_READS_DELETE_BATCH_SIZE).select(:id)
+        deleted = Security::ScanResultPolicyRead.id_in(batch).delete_all
+
+        break if deleted == 0
+      end
     end
 
     def delete_in_batches(relation)

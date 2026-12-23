@@ -85,6 +85,16 @@ FactoryBot.define do
       end
     end
 
+    trait :secret_detection_full_scan_observability do
+      file_format { :raw }
+      file_type { :secret_detection }
+
+      after(:stub, :build) do |artifact, _|
+        artifact.file = fixture_file_upload(
+          Rails.root.join('ee/spec/fixtures/security_reports/master/gl-secret-detection-report-observability-full-scan.json'), 'application/json')
+      end
+    end
+
     trait :gitlab_secrets_scanner_observability do
       file_format { :raw }
       file_type { :secret_detection }
@@ -578,6 +588,61 @@ FactoryBot.define do
       end
     end
 
+    trait :sarif_invalid_rule_help do
+      file_format { :raw }
+      file_type { :sarif }
+
+      after(:build) do |artifact, _|
+        artifact.file = fixture_file_upload(
+          Rails.root.join('ee/spec/fixtures/security_reports/sarif/invalid_rule_help_missing_text.sarif.json'),
+          'application/json')
+      end
+    end
+
+    trait :sarif_multi_run_sast do
+      file_format { :raw }
+      file_type { :sarif }
+
+      after(:build) do |artifact, _|
+        artifact.file = fixture_file_upload(
+          Rails.root.join('ee/spec/fixtures/security_reports/sarif/multi_run.sarif.json'),
+          'application/json')
+      end
+    end
+
+    trait :sarif_multi_type do
+      file_format { :raw }
+      file_type { :sarif }
+
+      after(:build) do |artifact, _|
+        artifact.file = fixture_file_upload(
+          Rails.root.join('ee/spec/fixtures/security_reports/sarif/multi_type.sarif.json'),
+          'application/json')
+      end
+    end
+
+    trait :sarif_empty_runs do
+      file_format { :raw }
+      file_type { :sarif }
+
+      after(:build) do |artifact, _|
+        artifact.file = fixture_file_upload(
+          Rails.root.join('ee/spec/fixtures/security_reports/sarif/empty_runs.sarif.json'),
+          'application/json')
+      end
+    end
+
+    trait :sarif_no_results do
+      file_format { :raw }
+      file_type { :sarif }
+
+      after(:build) do |artifact, _|
+        artifact.file = fixture_file_upload(
+          Rails.root.join('ee/spec/fixtures/security_reports/sarif/no_results.sarif.json'),
+          'application/json')
+      end
+    end
+
     trait :cyclonedx do
       file_format { :gzip }
       file_type { :cyclonedx }
@@ -585,6 +650,17 @@ FactoryBot.define do
       after(:build) do |artifact, _|
         artifact.file = fixture_file_upload(
           Rails.root.join('ee/spec/fixtures/sbom/gl-sbom.cdx.json.gz'),
+          'application/x-gzip')
+      end
+    end
+
+    trait :cyclonedx_incomplete_graph do
+      file_format { :gzip }
+      file_type { :cyclonedx }
+
+      after(:build) do |artifact, _|
+        artifact.file = fixture_file_upload(
+          Rails.root.join('ee/spec/fixtures/sbom/gl-sbom-incomplete-graph.cdx.json.gz'),
           'application/x-gzip')
       end
     end

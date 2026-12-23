@@ -43,6 +43,17 @@ module GitlabSubscriptions
       }
     end
 
+    def promotion_hand_raise_lead_data(location)
+      location = location.to_s
+
+      {
+        glm_content: location,
+        button_text: s_('Promotions|Talk to sales'),
+        button_attributes: { variant: 'confirm' }.to_json,
+        cta_tracking: { action: 'click_button', label: 'promotion_talk_to_sales', property: location }.to_json
+      }
+    end
+
     def group_trial_status(group)
       strong_memoize_with(:group_trial_status, group) do
         group.trial_active? ? 'trial_active' : 'trial_expired'

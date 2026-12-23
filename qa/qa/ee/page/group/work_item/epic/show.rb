@@ -18,10 +18,6 @@ module QA
                 element 'work-item-token-select-input'
               end
 
-              view 'app/assets/javascripts/work_items/components/work_item_actions.vue' do
-                element 'work-item-actions-dropdown'
-              end
-
               view 'app/assets/javascripts/work_items/components/work_item_links/work_item_links_form.vue' do
                 element 'add-child-form-button'
               end
@@ -37,7 +33,7 @@ module QA
               def add_child_issue_to_epic(issue)
                 within_element('work-item-tree') do
                   click_element('add-tree-child-button')
-                  click_element('disclosure-dropdown-item', text: 'Existing Issue')
+                  click_element('disclosure-dropdown-item', text: 'Existing issue')
                   fill_element('work-item-token-select-input', issue.web_url)
                   wait_for_requests
                   # Capybara code is used below due to the dropdown being defined in the @gitlab/ui project
@@ -58,28 +54,12 @@ module QA
                 end
               end
 
-              def close_epic
-                toggle_actions_dropdown
-                click_element("state-toggle-action", text: 'Close epic')
-                toggle_actions_dropdown
-              end
-
-              def reopen_epic
-                toggle_actions_dropdown
-                click_element("state-toggle-action", text: 'Reopen epic')
-                toggle_actions_dropdown
-              end
-
               def has_child_issue_item?
                 has_element?('links-child')
               end
 
               def has_no_child_issue_item?
                 has_no_element?('links-child')
-              end
-
-              def toggle_actions_dropdown
-                click_element('work-item-actions-dropdown')
               end
             end
           end

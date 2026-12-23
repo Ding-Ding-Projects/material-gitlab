@@ -126,6 +126,25 @@ RSpec.describe Gitlab::Ci::Config::Entry::Bridge, feature_category: :continuous_
       end
     end
 
+    context 'when description is specified' do
+      let(:config) { { trigger: 'some/project', description: 'Deploy downstream' } }
+
+      it { is_expected.to be_valid }
+
+      it 'includes the description in the value' do
+        expect(subject.value).to include(description: 'Deploy downstream')
+      end
+    end
+
+    context 'when description is longer than 128 characters' do
+      let(:config) { { trigger: 'some/project', description: 'a' * 129 } }
+
+      it 'returns error about the length' do
+        expect(subject).not_to be_valid
+        expect(subject.errors).to include 'bridge job description is too long (maximum is 128 characters)'
+      end
+    end
+
     context 'when bridge trigger is a hash' do
       let(:config) do
         { trigger: { project: 'some/project', branch: 'feature' } }

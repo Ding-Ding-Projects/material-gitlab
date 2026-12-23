@@ -19,15 +19,15 @@ RSpec.describe 'Create a milestone or assignee board list', feature_category: :p
     stub_licensed_features(board_assignee_lists: true, board_milestone_lists: true)
   end
 
-  context 'the user is not allowed to read board lists' do
+  context 'when the user is not allowed to read board lists' do
     let(:input) { { board_id: board.to_global_id.to_s, milestone_id: milestone.to_global_id.to_s } }
 
     it_behaves_like 'a mutation that returns a top-level access error'
   end
 
   context 'when user has permissions to admin board lists' do
-    before do
-      group.add_reporter(current_user)
+    before_all do
+      group.add_reporter(user)
       group.add_guest(guest)
     end
 

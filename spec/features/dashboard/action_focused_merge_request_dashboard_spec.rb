@@ -41,9 +41,8 @@ RSpec.describe 'Action focused merge request dashboard', :js, feature_category: 
   end
 
   it 'passes axe automated accessibility testing' do
-    expect(page).to have_selector('[data-testid="merge-request"]', count: 3)
+    expect(page).to have_css('[data-testid="merge-request"]', count: 3)
 
-    # TODO: Remove the skipping test when we change the search tab to be part of the Vue app
-    expect(page).to be_axe_clean.within('#content-body').skipping :'aria-required-children'
+    expect(page).to be_axe_clean.within('#content-body')
   end
 end

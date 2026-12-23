@@ -17,6 +17,10 @@ module Dora
         klass.after_create do |issue|
           Dora::Watchers.process_event(issue, :created)
         end
+
+        klass.after_destroy do |issue|
+          Dora::Watchers.process_event(issue, :deleted)
+        end
       end
 
       attr_reader :issue, :event
@@ -35,26 +39,38 @@ module Dora
       private
 
       def schedule_metrics_refresh_job
-        date = refresh_date.to_date.iso8601
+        dates = refresh_dates
         env_id = production_env_id
+        project = issue.project
 
         # Use run_after_commit here
         # to avoid issue object being dirty
         # when the RefreshWorker job runs.
         issue.run_after_commit do
-          ::Dora::DailyMetrics::RefreshWorker.perform_async(env_id, date)
+          Gitlab::ApplicationContext.with_context(project: project, organization: project.organization) do
+            dates.each do |date|
+              ::Dora::DailyMetrics::RefreshWorker.perform_async(env_id, date)
+            end
+          end
         end
       end
 
-      def refresh_date
-        @refresh_date ||= case event
-                          when :created
-                            issue.created_at
-                          when :closed
-                            issue.closed_at
-                          when :reopened
-                            issue.closed_at_was
-                          end
+      def refresh_dates
+        timestamps = case event
+                     when :created
+                       [issue.created_at]
+                     when :closed
+                       [issue.closed_at]
+                     when :reopened
+                       [issue.closed_at_was]
+                     when :deleted
+                       # A deleted incident affects both the day it was opened
+                       # (change failure rate) and the day it was closed
+                       # (time to restore service).
+                       [issue.created_at, issue.closed_at]
+                     end
+
+        timestamps.compact.map { |timestamp| timestamp.to_date.iso8601 }.uniq
       end
 
       def production_env_id

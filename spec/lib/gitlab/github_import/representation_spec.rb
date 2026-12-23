@@ -10,10 +10,10 @@ RSpec.describe Gitlab::GithubImport::Representation, feature_category: :importer
       expect(hash).to eq({ number: 10 })
     end
 
-    it 'parses timestamp fields into Time instances' do
+    it 'parses timestamp fields into time zone aware Time instances' do
       hash = described_class.symbolize_hash('created_at' => '2017-01-01 12:00')
 
-      expect(hash[:created_at]).to be_an_instance_of(Time)
+      expect(hash[:created_at]).to be_an_instance_of(ActiveSupport::TimeWithZone)
     end
   end
 end

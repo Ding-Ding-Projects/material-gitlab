@@ -12,11 +12,11 @@ RSpec.describe Packages::Policies::DependencyProxy::GroupPolicy, feature_categor
 
   describe 'dependency proxy' do
     shared_examples 'disallows dependency proxy read access' do
-      it { is_expected.to be_disallowed(:read_dependency_proxy) }
+      it { expect_disallowed(:read_dependency_proxy) }
     end
 
     shared_examples 'allows dependency proxy read access' do
-      it { is_expected.to be_allowed(:read_dependency_proxy) }
+      it { expect_allowed(:read_dependency_proxy) }
     end
 
     context 'with feature disabled' do
@@ -79,7 +79,7 @@ RSpec.describe Packages::Policies::DependencyProxy::GroupPolicy, feature_categor
         end
 
         context 'when a member of the group' do
-          before do
+          before_all do
             group.add_guest(bot_user)
           end
 
@@ -97,7 +97,7 @@ RSpec.describe Packages::Policies::DependencyProxy::GroupPolicy, feature_categor
             let_it_be(:auth_token) { create(:personal_access_token, user: user_for_user_type) }
 
             context 'when the user has sufficient access' do
-              before do
+              before_all do
                 group.add_guest(user_for_user_type)
               end
 

@@ -85,7 +85,7 @@ RSpec.describe Security::Attributes::UpdateProjectAttributesService, feature_cat
   shared_examples 'update project security attributes' do
     context 'when exceeding processing attribute limit' do
       let(:add_attribute_ids) { (1..described_class::MAX_ATTRIBUTES).to_a }
-      let(:remove_attribute_ids) { (described_class::MAX_ATTRIBUTES..described_class::MAX_ATTRIBUTES + 5).to_a }
+      let(:remove_attribute_ids) { (described_class::MAX_ATTRIBUTES..(described_class::MAX_ATTRIBUTES + 5)).to_a }
 
       it 'returns error' do
         expect(execute).to be_error
@@ -167,6 +167,22 @@ RSpec.describe Security::Attributes::UpdateProjectAttributesService, feature_cat
         expect(execute.payload[:removed_count]).to eq(0)
       end
 
+      it 'triggers an attach internal event for each attribute', :clean_gitlab_redis_shared_state do
+        expect { execute }
+          .to trigger_internal_events('attach_security_attribute_to_project').with(
+            category: described_class.name,
+            user: user,
+            project: project,
+            namespace: root_namespace,
+            additional_properties: { label: 'custom' }
+          ).twice.and increment_usage_metrics(
+            'redis_hll_counters.count_distinct_user_id_from_attach_security_attribute_to_project_monthly',
+            'redis_hll_counters.count_distinct_user_id_from_attach_security_attribute_to_project_weekly',
+            'redis_hll_counters.count_distinct_namespace_id_from_attach_security_attribute_to_project_monthly',
+            'redis_hll_counters.count_distinct_namespace_id_from_attach_security_attribute_to_project_weekly'
+          ).and not_trigger_internal_events('detach_security_attribute_from_project')
+      end
+
       it 'creates audit events for attached attributes', :request_store do
         expect(::Gitlab::Audit::Auditor).to receive(:audit).with({
           author: user,
@@ -185,6 +201,7 @@ RSpec.describe Security::Attributes::UpdateProjectAttributesService, feature_cat
         audit_events.each do |audit_event|
           expect(audit_event.details).to include(
             event_name: 'security_attribute_attached_to_project',
+            organization_id: project.organization_id,
             author_name: user.name,
             project_name: project.name,
             project_path: project.full_path
@@ -224,6 +241,22 @@ RSpec.describe Security::Attributes::UpdateProjectAttributesService, feature_cat
         expect(execute.payload[:removed_count]).to eq(1)
       end
 
+      it 'triggers only a detach internal event', :clean_gitlab_redis_shared_state do
+        expect { execute }
+          .to trigger_internal_events('detach_security_attribute_from_project').with(
+            category: described_class.name,
+            user: user,
+            project: project,
+            namespace: root_namespace,
+            additional_properties: { label: 'custom' }
+          ).once.and increment_usage_metrics(
+            'redis_hll_counters.count_distinct_user_id_from_detach_security_attribute_from_project_monthly',
+            'redis_hll_counters.count_distinct_user_id_from_detach_security_attribute_from_project_weekly',
+            'redis_hll_counters.count_distinct_namespace_id_from_detach_security_attribute_from_project_monthly',
+            'redis_hll_counters.count_distinct_namespace_id_from_detach_security_attribute_from_project_weekly'
+          ).and not_trigger_internal_events('attach_security_attribute_to_project')
+      end
+
       it 'creates audit event for detached attribute', :request_store do
         expect(::Gitlab::Audit::Auditor).to receive(:audit).with({
           author: user,
@@ -241,6 +274,7 @@ RSpec.describe Security::Attributes::UpdateProjectAttributesService, feature_cat
         audit_event = AuditEventReader.last
         expect(audit_event.details).to include(
           event_name: 'security_attribute_detached_from_project',
+          organization_id: project.organization_id,
           author_name: user.name,
           custom_message: "Detached security attribute #{other_attribute.name} from project #{project.name}",
           attribute_name: other_attribute.name,
@@ -411,6 +445,10 @@ RSpec.describe Security::Attributes::UpdateProjectAttributesService, feature_cat
         expect { execute }.not_to change { project.security_attributes.count }
         expect(execute).to be_success
       end
+
+      it 'does not trigger an attach internal event' do
+        expect { execute }.not_to trigger_internal_events('attach_security_attribute_to_project')
+      end
     end
 
     context 'when mixing add and remove operations' do
@@ -436,6 +474,32 @@ RSpec.describe Security::Attributes::UpdateProjectAttributesService, feature_cat
         expect(execute).to be_success
         expect(execute.payload[:added_count]).to eq(1)
         expect(execute.payload[:removed_count]).to eq(1)
+      end
+
+      it 'triggers an attach and a detach internal event', :clean_gitlab_redis_shared_state do
+        expect { execute }
+          .to trigger_internal_events('attach_security_attribute_to_project').with(
+            category: described_class.name,
+            user: user,
+            project: project,
+            namespace: root_namespace,
+            additional_properties: { label: 'custom' }
+          ).once.and trigger_internal_events('detach_security_attribute_from_project').with(
+            category: described_class.name,
+            user: user,
+            project: project,
+            namespace: root_namespace,
+            additional_properties: { label: 'custom' }
+          ).once.and increment_usage_metrics(
+            'redis_hll_counters.count_distinct_user_id_from_attach_security_attribute_to_project_monthly',
+            'redis_hll_counters.count_distinct_user_id_from_attach_security_attribute_to_project_weekly',
+            'redis_hll_counters.count_distinct_namespace_id_from_attach_security_attribute_to_project_monthly',
+            'redis_hll_counters.count_distinct_namespace_id_from_attach_security_attribute_to_project_weekly',
+            'redis_hll_counters.count_distinct_user_id_from_detach_security_attribute_from_project_monthly',
+            'redis_hll_counters.count_distinct_user_id_from_detach_security_attribute_from_project_weekly',
+            'redis_hll_counters.count_distinct_namespace_id_from_detach_security_attribute_from_project_monthly',
+            'redis_hll_counters.count_distinct_namespace_id_from_detach_security_attribute_from_project_weekly'
+          )
       end
     end
 
@@ -526,6 +590,20 @@ RSpec.describe Security::Attributes::UpdateProjectAttributesService, feature_cat
       end
 
       it_behaves_like 'does not change project security attributes count'
+
+      context 'when also removing an attribute' do
+        let(:remove_attribute_ids) { [other_attribute.id] }
+
+        before do
+          create(:project_to_security_attribute, project: project, security_attribute: other_attribute)
+        end
+
+        it 'does not trigger an internal event' do
+          expect { execute }
+            .to not_trigger_internal_events('attach_security_attribute_to_project')
+            .and not_trigger_internal_events('detach_security_attribute_from_project')
+        end
+      end
     end
   end
 
@@ -553,11 +631,37 @@ RSpec.describe Security::Attributes::UpdateProjectAttributesService, feature_cat
     it_behaves_like 'update project security attributes'
   end
 
+  context 'when user has a custom role granting admin_security_attributes' do
+    let_it_be(:role) { create(:member_role, :reporter, :admin_security_attributes, namespace: root_namespace) }
+
+    before do
+      stub_licensed_features(security_attributes: true, custom_roles: true)
+    end
+
+    context 'and the role is granted at the group' do
+      before_all do
+        create(:group_member, :reporter, member_role: role, user: user, group: root_namespace)
+      end
+
+      it_behaves_like 'update project security attributes'
+    end
+
+    context 'and the role is granted at the project only' do
+      before_all do
+        create(:project_member, :reporter, member_role: role, user: user, source: project)
+      end
+
+      it_behaves_like 'update project security attributes'
+    end
+  end
+
   def security_attribute_attached_event?(event)
-    event.is_a?(AuditEvent) && event.details[:event_name] == 'security_attribute_attached_to_project'
+    event.is_a?(AuditEvents::ProjectAuditEvent) &&
+      event.details[:event_name] == 'security_attribute_attached_to_project'
   end
 
   def security_attribute_detached_event?(event)
-    event.is_a?(AuditEvent) && event.details[:event_name] == 'security_attribute_detached_from_project'
+    event.is_a?(AuditEvents::ProjectAuditEvent) &&
+      event.details[:event_name] == 'security_attribute_detached_from_project'
   end
 end

@@ -1,13 +1,13 @@
 import { mount } from '@vue/test-utils';
-import { GlCollapsibleListbox } from '@gitlab/ui';
+import { GlCollapsibleListbox, GlModal } from '@gitlab/ui';
 import { merge } from 'lodash-es';
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
 import createMockApollo from 'helpers/mock_apollo_helper';
+import { stubComponent } from 'helpers/stub_component';
 import ConfigurationForm from 'ee/security_configuration/api_fuzzing/components/configuration_form.vue';
 import { SCAN_MODES } from 'ee/security_configuration/api_fuzzing/constants';
 import ConfigurationSnippetModal from 'ee/security_configuration/components/configuration_snippet_modal.vue';
-import { CONFIGURATION_SNIPPET_MODAL_ID } from 'ee/security_configuration/constants';
 import DropdownInput from 'ee/security_configuration/components/dropdown_input.vue';
 import DynamicFields from 'ee/security_configuration/components/dynamic_fields.vue';
 import FormInput from 'ee/security_configuration/components/form_input.vue';
@@ -173,13 +173,20 @@ describe('EE - ApiFuzzingConfigurationForm', () => {
       expect(findScanProfileYamlViewer().exists()).toBe(false);
     });
 
-    it('when a scan profile is selected, its YAML is visible', async () => {
-      const [selectedScanProfile] = apiFuzzingCiConfiguration.scanProfiles;
-      findScanProfileDropdownInput().vm.$emit('input', selectedScanProfile.name);
-      await nextTick();
+    describe('when a scan profile is selected', () => {
+      let selectedScanProfile;
 
-      expect(findScanProfileYamlViewer().exists()).toBe(true);
-      expect(findScanProfileYamlViewer().text()).toBe(selectedScanProfile.yaml.trim());
+      beforeEach(() => {
+        [selectedScanProfile] = apiFuzzingCiConfiguration.scanProfiles;
+      });
+
+      it('its YAML is visible', async () => {
+        findScanProfileDropdownInput().vm.$emit('input', selectedScanProfile.name);
+        await nextTick();
+
+        expect(findScanProfileYamlViewer().exists()).toBe(true);
+        expect(findScanProfileYamlViewer().text()).toBe(selectedScanProfile.yaml.trim());
+      });
     });
   });
 
@@ -218,13 +225,21 @@ describe('EE - ApiFuzzingConfigurationForm', () => {
     });
 
     it('opens the modal with the correct props', async () => {
-      createWrapper();
-      jest.spyOn(wrapper.vm.$refs[CONFIGURATION_SNIPPET_MODAL_ID], 'show');
+      const showModal = jest.fn();
+      createWrapper({
+        stubs: {
+          GlModal: stubComponent(GlModal, {
+            methods: { show: showModal },
+          }),
+        },
+      });
       await setFormData();
-      wrapper.find('form').trigger('submit');
-      await nextTick();
 
-      expect(wrapper.vm.$refs[CONFIGURATION_SNIPPET_MODAL_ID].show).toHaveBeenCalled();
+      expect(showModal).not.toHaveBeenCalled();
+
+      await wrapper.find('form').trigger('submit');
+
+      expect(showModal).toHaveBeenCalled();
       expect(findConfigurationSnippetModal().props()).toEqual({
         ciYamlEditUrl: '/ci/editor',
         yaml: 'configuration YAML',

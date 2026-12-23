@@ -69,19 +69,10 @@ module Gitlab
         # Routing rules are defaulted to [['*', 'default']] if not specified.
         # This means all jobs go to 'default' queue and mailer jobs go to 'mailers' queue.
         # See config/initializers/1_settings.rb and Settings.build_sidekiq_routing_rules.
-        available_queues = queues_from_routing_rules.empty? ? DEFAULT_QUEUES : [*queues_from_routing_rules, 'mailers'].freeze
+        all_queues = queues_from_routing_rules.empty? ? DEFAULT_QUEUES : [*queues_from_routing_rules, 'mailers']
+        available_queues = (all_queues - SidekiqCluster::PRIVILEGED_QUEUES).freeze
 
-        queue_groups = argv.map do |queues|
-          if /[\r\n]/.match?(queues)
-            raise CommandError,
-              'The queue arguments cannot contain newlines'
-          end
-
-          # Empty routing rules means Sidekiq only needs to listen to DEFAULT_QUEUES.
-          next available_queues if queues == SidekiqConfig::WorkerMatcher::WILDCARD_MATCH || routing_rules.empty?
-
-          queues.split(',')
-        end
+        queue_groups = argv.map { |queues| queue_group(queues, available_queues) }
 
         if queue_groups.all?(&:empty?)
           raise CommandError,
@@ -151,6 +142,35 @@ module Gitlab
         end
 
         exit 1 unless exit_statuses.compact.all?(&:success?)
+      end
+
+      def queue_group(queues, available_queues)
+        raise CommandError, 'The queue arguments cannot contain newlines' if /[\r\n]/.match?(queues)
+
+        group = queues.split(',')
+        validate_privileged_queue_group!(group)
+
+        # Keep a privileged group as written, even with no routing rules,
+        # so its process listens only to privileged queues.
+        return group if SidekiqCluster.privileged_queue_group?(group)
+
+        # Empty routing rules means Sidekiq only needs to listen to DEFAULT_QUEUES.
+        return available_queues if queues == SidekiqConfig::WorkerMatcher::WILDCARD_MATCH || routing_rules.empty?
+
+        group
+      end
+
+      # @note A process listening to privileged queues gets the privileged database credential, so a group
+      #   that mixes them would run the other queues with that credential too.
+      # @raise [CommandError] if the group mixes privileged and other queues
+      def validate_privileged_queue_group!(group)
+        privileged = group & SidekiqCluster::PRIVILEGED_QUEUES
+        others = group - SidekiqCluster::PRIVILEGED_QUEUES
+        return if privileged.empty? || others.empty?
+
+        raise CommandError,
+          "Queue group '#{group.join(',')}' mixes privileged queues (#{privileged.join(',')}) with other queues " \
+            "(#{others.join(',')}). Put privileged queues in their own queue group."
       end
 
       def start_metrics_server
@@ -223,11 +243,11 @@ module Gitlab
             @soft_timeout_seconds = timeout.to_i
           end
 
-          opt.on('-d', '--dryrun', 'Print commands that would be run without this flag, and quit') do |int|
+          opt.on('-d', '--dryrun', 'Print commands that would be run without this flag, and quit') do |_int|
             @dryrun = true
           end
 
-          opt.on('--list-queues', 'List matching queues, and quit') do |int|
+          opt.on('--list-queues', 'List matching queues, and quit') do |_int|
             @list_queues = true
           end
         end

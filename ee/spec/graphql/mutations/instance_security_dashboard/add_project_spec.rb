@@ -10,15 +10,14 @@ RSpec.describe Mutations::InstanceSecurityDashboard::AddProject, feature_categor
     let_it_be(:project) { create(:project) }
     let_it_be(:my_project) { create(:project) }
     let_it_be(:already_added_project) { create(:project) }
+    let_it_be(:sc_disabled_project) { create(:project, :security_and_compliance_disabled) }
 
-    let_it_be(:current_user, freeze: false) { create(:user, security_dashboard_projects: [already_added_project]) }
+    let_it_be(:current_user, freeze: false) do
+      create(:user, developer_of: [my_project, already_added_project, sc_disabled_project],
+        security_dashboard_projects: [already_added_project])
+    end
 
     let(:selected_project) { project }
-
-    before do
-      my_project.add_developer(current_user)
-      already_added_project.add_developer(current_user)
-    end
 
     subject(:mutation_response) { mutation.resolve(id: GitlabSchema.id_from_object(selected_project)) }
 
@@ -47,6 +46,16 @@ RSpec.describe Mutations::InstanceSecurityDashboard::AddProject, feature_categor
             expect(current_user.security_dashboard_projects).to include(already_added_project)
           end
         end
+
+        context 'when Security and compliance is also disabled for the project' do
+          let(:selected_project) { sc_disabled_project }
+
+          it 'returns the license message', :aggregate_failures do
+            expect(mutation_response[:project]).to be_nil
+            expect(mutation_response[:errors]).to include(
+              _('Only projects created under a Ultimate license are available in Security Dashboards.'))
+          end
+        end
       end
 
       context 'when security_dashboard is enabled' do
@@ -61,6 +70,18 @@ RSpec.describe Mutations::InstanceSecurityDashboard::AddProject, feature_categor
             expect(mutation_response[:project]).to eq(my_project)
             expect(mutation_response[:errors]).to be_empty
             expect(current_user.security_dashboard_projects).to include(my_project)
+          end
+        end
+
+        context 'when Security and compliance is disabled for the project' do
+          let(:selected_project) { sc_disabled_project }
+
+          it 'does not add project and returns an accurate error', :aggregate_failures do
+            expect(mutation_response[:project]).to be_nil
+            expect(mutation_response[:errors]).to include(
+              _('Security and compliance is disabled for this project. ' \
+                'Enable it in the project settings to add it to Security Dashboards.'))
+            expect(current_user.security_dashboard_projects).not_to include(sc_disabled_project)
           end
         end
 

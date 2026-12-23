@@ -37,6 +37,21 @@ RSpec.describe 'Setting an admin-locked GitLab Duo availability override', featu
     end
 
     context 'when the user is an admin', :enable_admin_mode do
+      let(:read_availability_scope) do
+        { boundary: ::Authz::Boundary.for(:instance), permissions: :read_namespace_duo_availability }
+      end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL', :lock_namespace_duo_feature do
+        let(:user) { admin }
+        let(:boundary_object) { group }
+        let(:authz_mutation) { graphql_mutation(mutation_name, mutation_params, 'errors') }
+        let(:request) { post_graphql_mutation(authz_mutation, token: { personal_access_token: pat }) }
+
+        before_all do
+          group.add_owner(admin)
+        end
+      end
+
       it 'sets the admin-locked override and returns the resolved availability' do
         request
 
@@ -117,6 +132,27 @@ RSpec.describe 'Setting an admin-locked GitLab Duo availability override', featu
           expect(result['errors']).to be_present
           expect(sub_group.namespace_settings.reload.admin_locked_duo_features_enabled).to be(false)
         end
+
+        it 'returns the locking ancestor to a granular token that can also read GitLab Duo availability',
+          :aggregate_failures do
+          pat = create(:granular_pat, user: admin, boundary: ::Authz::Boundary.for(sub_group),
+            permissions: :lock_namespace_duo_feature, additional_scopes: [read_availability_scope])
+
+          post_graphql_mutation(mutation, token: { personal_access_token: pat })
+
+          expect(graphql_errors).to be_nil
+          expect(graphql_mutation_response(mutation_name)['conflictingAncestor'])
+            .to include('fullPath' => group.full_path)
+        end
+
+        it_behaves_like 'denying a granular token that only authorizes the parent of a field',
+          :lock_namespace_duo_feature do
+          let(:user) { admin }
+          let(:boundary_object) { sub_group }
+          let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+          let(:parent_data_path) { %i[admin_set_duo_availability errors] }
+          let(:field_data_path) { %i[admin_set_duo_availability conflicting_ancestor] }
+        end
       end
 
       context 'when a subgroup is already admin-locked' do
@@ -154,6 +190,29 @@ RSpec.describe 'Setting an admin-locked GitLab Duo availability override', featu
           expect(result['affectedAdminLockedDescendants']['nodes'])
             .to contain_exactly(a_hash_including('fullPath' => sub_group.full_path))
           expect(group.namespace_settings.reload.admin_locked_duo_features_enabled).to be(false)
+        end
+
+        it 'returns the locked subgroups to a granular token that can also read GitLab Duo availability',
+          :aggregate_failures do
+          pat = create(:granular_pat, user: admin, boundary: ::Authz::Boundary.for(group),
+            permissions: :lock_namespace_duo_feature, additional_scopes: [read_availability_scope])
+
+          post_graphql_mutation(mutation, token: { personal_access_token: pat })
+
+          expect(graphql_errors).to be_nil
+          expect(graphql_mutation_response(mutation_name)['affectedAdminLockedDescendants']['nodes'])
+            .to contain_exactly(a_hash_including('fullPath' => sub_group.full_path))
+        end
+
+        it 'does not return the locked subgroups to a granular token that can only lock', :aggregate_failures do
+          pat = create(:granular_pat, user: admin, boundary: ::Authz::Boundary.for(group),
+            permissions: :lock_namespace_duo_feature)
+
+          post_graphql_mutation(mutation, token: { personal_access_token: pat })
+
+          expect(graphql_errors).to be_nil
+          expect(graphql_mutation_response(mutation_name)['errors']).to be_present
+          expect(graphql_mutation_response(mutation_name)['affectedAdminLockedDescendants']['nodes']).to eq([])
         end
       end
 

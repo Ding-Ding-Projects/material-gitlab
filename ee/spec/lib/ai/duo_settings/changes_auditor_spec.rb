@@ -49,6 +49,69 @@ RSpec.describe Ai::DuoSettings::ChangesAuditor, feature_category: :ai_abstractio
       end
     end
 
+    context 'when require_sandbox is changed' do
+      before do
+        ai_setting.update!(require_sandbox: true)
+      end
+
+      it 'creates an audit event with the old and new values', :aggregate_failures do
+        expect { auditor.execute }.to change { AuditEventReader.count }.by(1)
+
+        event = AuditEventReader.last
+        expect(event.details[:change]).to eq "require_sandbox"
+        expect(event.details[:from]).to be false
+        expect(event.details[:to]).to be true
+      end
+    end
+
+    context 'when web_search_enabled is changed' do
+      before do
+        ai_setting.update!(web_search_enabled: true)
+      end
+
+      it 'creates an audit event for the feature settings change', :aggregate_failures do
+        expect { auditor.execute }.to change { AuditEventReader.count }.by(1)
+
+        event = AuditEventReader.last
+        expect(event.details[:change]).to eq "feature_settings"
+        expect(event.details[:to]).to include("web_search_enabled" => true)
+      end
+    end
+
+    context 'when web_search_denied_domains is changed' do
+      before do
+        ai_setting.update!(web_search_denied_domains: ['example.com'])
+      end
+
+      it 'creates an audit event with the old and new lists', :aggregate_failures do
+        expect { auditor.execute }.to change { AuditEventReader.count }.by(1)
+
+        event = AuditEventReader.last
+        expect(event.details[:change]).to eq "web_search_denied_domains"
+        expect(event.details[:from]).to eq []
+        expect(event.details[:to]).to eq ['example.com']
+      end
+    end
+
+    context 'when claude_oauth_application_id is changed' do
+      let(:application) do
+        create(:oauth_application, :without_owner, organization: ai_setting.organization, scopes: 'mcp')
+      end
+
+      before do
+        ai_setting.update!(claude_oauth_application: application)
+      end
+
+      it 'creates an audit event with the old and new IDs', :aggregate_failures do
+        expect { auditor.execute }.to change { AuditEventReader.count }.by(1)
+
+        event = AuditEventReader.last
+        expect(event.details[:change]).to eq "claude_oauth_application_id"
+        expect(event.details[:from]).to be_nil
+        expect(event.details[:to]).to eq application.id
+      end
+    end
+
     context 'when multiple settings are changed' do
       let(:ai_setting) { create(:ai_settings, duo_core_features_enabled: false).tap(&:reload) }
 
@@ -68,7 +131,7 @@ RSpec.describe Ai::DuoSettings::ChangesAuditor, feature_category: :ai_abstractio
       before do
         application_settings.update!(
           ai_gateway_url: "http://new-gateway:5052",
-          ai_gateway_timeout_seconds: 120,
+          ai_gateway_timeout_seconds: Gitlab::AiGateway.timeout + 1,
           duo_agent_platform_service_url: "grpc://dap.example.com:50052"
         )
       end
@@ -81,6 +144,24 @@ RSpec.describe Ai::DuoSettings::ChangesAuditor, feature_category: :ai_abstractio
           "ai_gateway_timeout_seconds",
           "duo_agent_platform_service_url"
         )
+      end
+    end
+
+    context 'when auto_model_routing_enabled changes on ApplicationSetting' do
+      let(:application_settings) { create(:application_setting).tap(&:reload) }
+      let(:auditor) { described_class.new(user, application_settings) }
+
+      before do
+        application_settings.update!(auto_model_routing_enabled: true)
+      end
+
+      it 'creates an audit event with the old and new values', :aggregate_failures do
+        expect { auditor.execute }.to change { AuditEventReader.count }.by(1)
+
+        event = AuditEventReader.last
+        expect(event.details[:change]).to eq "auto_model_routing_enabled"
+        expect(event.details[:from]).to be_nil
+        expect(event.details[:to]).to be true
       end
     end
 

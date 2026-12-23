@@ -36,9 +36,9 @@ RSpec.describe 'MCP API Context Exclusion', feature_category: :mcp_server do
           "/projects/#{project.id}/merge_requests/#{merge_request.iid}/diffs",
           user,
           oauth_access_token: mcp_token
-        )
+        ), env: mcp_tool_dispatch_env
 
-        diffs = Gitlab::Json.parse(response.body)
+        diffs = ::Gitlab::Json::SafeParser.parse(response.body)
         # Should not include files matching *.md pattern
         md_files = diffs.select { |d| d['new_path']&.end_with?('.md') || d['old_path']&.end_with?('.md') }
 
@@ -54,9 +54,9 @@ RSpec.describe 'MCP API Context Exclusion', feature_category: :mcp_server do
             "/projects/#{project.id}/merge_requests/#{merge_request.iid}/diffs",
             user,
             oauth_access_token: mcp_token
-          )
+          ), env: mcp_tool_dispatch_env
 
-          diffs = Gitlab::Json.parse(response.body)
+          diffs = ::Gitlab::Json::SafeParser.parse(response.body)
 
           expect(response).to have_gitlab_http_status(:ok)
           expect(diffs.size).to eq(merge_request.diffs.size)
@@ -72,7 +72,7 @@ RSpec.describe 'MCP API Context Exclusion', feature_category: :mcp_server do
           oauth_access_token: api_token
         )
 
-        diffs = Gitlab::Json.parse(response.body)
+        diffs = ::Gitlab::Json::SafeParser.parse(response.body)
 
         expect(response).to have_gitlab_http_status(:ok)
         expect(diffs.size).to eq(merge_request.diffs.size)
@@ -83,7 +83,7 @@ RSpec.describe 'MCP API Context Exclusion', feature_category: :mcp_server do
       it 'does not filter excluded files' do
         get api("/projects/#{project.id}/merge_requests/#{merge_request.iid}/diffs")
 
-        diffs = Gitlab::Json.parse(response.body)
+        diffs = ::Gitlab::Json::SafeParser.parse(response.body)
 
         expect(response).to have_gitlab_http_status(:ok)
         expect(diffs.size).to eq(merge_request.diffs.size)

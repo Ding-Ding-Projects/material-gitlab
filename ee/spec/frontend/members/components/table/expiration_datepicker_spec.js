@@ -18,23 +18,27 @@ describe('ExpirationDatepicker', () => {
 
   const findDatepicker = () => wrapper.findComponent(GlDatepicker);
 
-  it.each`
+  describe.each`
     canOverride | isOverridden | expected
     ${true}     | ${true}      | ${false}
     ${true}     | ${false}     | ${true}
     ${false}    | ${false}     | ${false}
   `(
-    'sets `disabled` prop to $expected when `canOverride` is $canOverride and `member.isOverridden` is $isOverridden',
+    'when `canOverride` is $canOverride and `member.isOverridden` is $isOverridden',
     ({ canOverride, isOverridden, expected }) => {
-      createComponent({
-        permissions: {
-          canUpdate: true,
-          canOverride,
-        },
-        member: { ...member, isOverridden },
+      beforeEach(() => {
+        createComponent({
+          permissions: {
+            canUpdate: true,
+            canOverride,
+          },
+          member: { ...member, isOverridden },
+        });
       });
 
-      expect(findDatepicker().props('disabled')).toBe(expected);
+      it('sets `disabled` prop to the expected value', () => {
+        expect(findDatepicker().props('disabled')).toBe(expected);
+      });
     },
   );
 });

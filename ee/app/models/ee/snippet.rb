@@ -9,7 +9,7 @@ module EE
       include Elastic::SnippetsSearch
       include UsageStatistics
 
-      scope :for_projects, ->(projects) { where(project: projects) }
+      scope :preload_for_indexing, -> { preload(:author, project: :project_feature) }
       scope :by_repository_storage, ->(storage) do
         joins(snippet_repository: :shard).where(shards: { name: storage })
       end

@@ -13,9 +13,8 @@ RSpec.describe Gitlab::BackgroundMigration::CreateMissingExternalLinksForVulnera
   let(:vulnerability_external_issue_links) { table(:vulnerability_external_issue_links, database: :sec) }
   let(:vulnerabilities) { table(:vulnerabilities, database: :sec) }
   let(:vulnerability_findings) { table(:vulnerability_occurrences, database: :sec) }
-  let(:vulnerability_identifiers) { table(:vulnerability_identifiers, database: :sec) }
+  let(:vulnerability_identifiers) { table(:vulnerability_identifiers, primary_key: :id, database: :sec) }
   let(:integrations) { table(:integrations) }
-  let(:jira_tracker_data_table) { table(:jira_tracker_data) }
 
   let!(:organization) { table(:organizations).create!(name: 'organization', path: 'organization') }
   let!(:namespace) do
@@ -207,7 +206,7 @@ RSpec.describe Gitlab::BackgroundMigration::CreateMissingExternalLinksForVulnera
     end
 
     let(:mock_jira_integration) do
-      instance_double(described_class::JiraIntegration, client: client, project_keys: ["key1, key2"])
+      instance_double(described_class::JiraIntegration, client: client, project_keys: %w[key1 key2])
     end
 
     let(:jira_issues) do
@@ -237,10 +236,24 @@ RSpec.describe Gitlab::BackgroundMigration::CreateMissingExternalLinksForVulnera
 
     it "makes a call to the correct jira url" do
       expect(finder).to receive(:request)
-                          .with("/rest/api/2/search?jql=project+in+%28key1%2C+key2%29+AND+description+~+%" \
-                            "22Issue+created+from+vulnerability%22+order+by+created+DESC&startAt=0&" \
+                          .with("/rest/api/2/search?jql=project+in+%28%22key1%22%2C%22key2%22%29+AND+" \
+                            "description+~+%22Issue+created+from+vulnerability%22+order+by+created+DESC&startAt=0&" \
                             "maxResults=100&fields=description,project")
       finder.execute(1, 100)
+    end
+
+    context "when a project key is a reserved JQL word" do
+      let(:mock_jira_integration) do
+        instance_double(described_class::JiraIntegration, client: client, project_keys: ["INT"])
+      end
+
+      it "quotes the project key in the jql" do
+        expect(finder).to receive(:request)
+                            .with("/rest/api/2/search?jql=project+in+%28%22INT%22%29+AND+description+~+%" \
+                              "22Issue+created+from+vulnerability%22+order+by+created+DESC&startAt=0&" \
+                              "maxResults=100&fields=description,project")
+        finder.execute(1, 100)
+      end
     end
 
     it "returns payload with is_last as true if we are on the last page" do

@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Platform Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: GitLab for Slackアプリを使用して、SlackからGitLabインシデントを直接管理します。インシデントの宣言、クイックアクションの使用、通知の受信などが可能です。
 title: Slackでのインシデント管理
 ---
@@ -38,7 +38,7 @@ Slackのインシデント管理は、GitLab.comでのみ利用可能です。�
 
 ## Slackからインシデントを管理する {#manage-an-incident-from-slack}
 
-前提要件:
+前提条件:
 
 1. [GitLab for Slackアプリ](../../user/project/integrations/gitlab_slack_application.md)をインストールします。これにより、Slackでスラッシュコマンドを使用して、GitLabインシデントを作成および更新できます。
 1. [Slackの通知](../../user/project/integrations/gitlab_slack_application.md#slack-notifications)を有効にします。`Incident`イベントの通知を有効にし、関連する通知を受信するSlackチャンネルを定義してください。

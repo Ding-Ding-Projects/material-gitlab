@@ -16,42 +16,42 @@ RSpec.describe ::SystemNotes::MergeRequestsService, feature_category: :code_revi
   describe '.merge_when_checks_pass' do
     let(:pipeline) { build(:ci_pipeline) }
 
-    subject { service.merge_when_checks_pass(pipeline.sha) }
+    subject(:system_note) { service.merge_when_checks_pass(pipeline.sha) }
 
     it_behaves_like 'a system note' do
       let(:action) { 'merge' }
     end
 
     it "posts the 'merge when merge checks pass' system note" do
-      expect(subject.note).to match(%r{enabled an automatic merge when all merge checks for #{pipeline.sha} pass})
+      expect(system_note.note).to match(%r{enabled an automatic merge when all merge checks for #{pipeline.sha} pass})
     end
   end
 
   describe '.cancel_auto_merge' do
-    subject { service.cancel_auto_merge }
+    subject(:system_note) { service.cancel_auto_merge }
 
     it_behaves_like 'a system note' do
       let(:action) { 'merge' }
     end
 
     it "posts the 'canceled auto merge' system note" do
-      expect(subject.note).to eq "canceled the automatic merge"
+      expect(system_note.note).to eq "canceled the automatic merge"
     end
   end
 
   describe '.abort_auto_merge' do
-    subject { service.abort_auto_merge('merge request was closed') }
+    subject(:system_note) { service.abort_auto_merge('the merge request was closed') }
 
     it_behaves_like 'a system note' do
       let(:action) { 'merge' }
     end
 
     it "posts the 'abort auto merge' system note" do
-      expect(subject.note).to eq "aborted the automatic merge because merge request was closed"
+      expect(system_note.note).to eq "aborted the automatic merge because the merge request was closed"
     end
 
     context "when reason is upcased" do
-      subject { service.abort_auto_merge(::Ci::Pipeline.workflow_rules_failure_message) }
+      subject(:system_note) { service.abort_auto_merge(::Ci::Pipeline.workflow_rules_failure_message) }
 
       let(:expected_note) do
         reason = ::Ci::Pipeline.workflow_rules_failure_message
@@ -60,62 +60,148 @@ RSpec.describe ::SystemNotes::MergeRequestsService, feature_category: :code_revi
       end
 
       it "formats the system note correctly" do
-        expect(subject.note).to eq expected_note
+        expect(system_note.note).to eq expected_note
+      end
+    end
+
+    context 'with an action' do
+      subject(:system_note) do
+        service.abort_auto_merge('the target branch was updated.', action: 'auto_merge_aborted_target_branch_updated')
+      end
+
+      it_behaves_like 'a system note' do
+        let(:action) { 'auto_merge_aborted_target_branch_updated' }
       end
     end
   end
 
-  describe '.handle_merge_request_draft' do
-    context 'adding draft note' do
-      let(:noteable) { create(:merge_request, source_project: project, title: 'Draft: Lorem ipsum') }
+  describe '#change_merge_schedule' do
+    let(:merge_after) { Time.utc(2026, 11, 27, 14, 30) }
+    let(:merge_before) { Time.utc(2026, 11, 28, 9, 0) }
 
-      subject { service.handle_merge_request_draft }
+    subject(:system_note) { service.change_merge_schedule(merge_schedule) }
+
+    context 'when the merge schedule was just created' do
+      let(:merge_schedule) { create(:merge_request_merge_schedule, merge_request: noteable, merge_after: merge_after) }
 
       it_behaves_like 'a system note' do
-        let(:action) { 'title' }
+        let(:action) { 'merge_schedule' }
       end
 
-      it 'sets the note text' do
-        expect(subject.note).to eq 'marked this merge request as **draft**'
+      it 'posts the set note' do
+        expect(system_note.note).to eq('set the merge schedule to merge after November 27, 2026 14:30 UTC')
+      end
+
+      context 'when the merge schedule has an end time' do
+        let(:merge_schedule) do
+          create(:merge_request_merge_schedule, merge_request: noteable, merge_after: merge_after,
+            merge_before: merge_before)
+        end
+
+        it 'posts the set note with the time range' do
+          expect(system_note.note).to eq(
+            'set the merge schedule to merge between November 27, 2026 14:30 UTC and November 28, 2026 09:00 UTC'
+          )
+        end
       end
     end
 
-    context 'removing draft note' do
-      subject { service.handle_merge_request_draft }
+    context 'when an existing merge schedule was changed' do
+      let(:merge_schedule) do
+        create(:merge_request_merge_schedule, merge_request: noteable).tap do |schedule|
+          schedule.update!(merge_after: merge_after, merge_before: merge_before)
+        end
+      end
+
+      it 'posts the changed note' do
+        expect(system_note.note).to eq(
+          'changed the merge schedule to merge between November 27, 2026 14:30 UTC and November 28, 2026 09:00 UTC'
+        )
+      end
+    end
+
+    context 'when the merge schedule was removed' do
+      let(:merge_schedule) { create(:merge_request_merge_schedule, merge_request: noteable).tap(&:destroy!) }
+
+      it_behaves_like 'a system note' do
+        let(:action) { 'merge_schedule' }
+      end
+
+      it 'posts the removed note' do
+        expect(system_note.note).to eq('removed the merge schedule')
+      end
+    end
+  end
+
+  describe '#remove_stale_merge_schedule' do
+    subject(:note) { service.remove_stale_merge_schedule }
+
+    it_behaves_like 'a system note' do
+      let(:action) { 'merge_schedule' }
+    end
+
+    it 'posts the stale schedule note' do
+      expect(note.note).to eq('removed the merge schedule because its date passed more than a week ago')
+    end
+
+    it 'does not touch the merge request' do
+      noteable.update_column(:updated_at, 1.year.ago)
+
+      expect { note }.not_to change { noteable.reload.updated_at }
+    end
+  end
+
+  describe '.handle_merge_request_draft' do
+    context 'when adding draft note' do
+      let(:noteable) { create(:merge_request, source_project: project, title: 'Draft: Lorem ipsum') }
+
+      subject(:system_note) { service.handle_merge_request_draft }
 
       it_behaves_like 'a system note' do
         let(:action) { 'title' }
       end
 
       it 'sets the note text' do
-        expect(subject.note).to eq 'marked this merge request as **ready**'
+        expect(system_note.note).to eq 'marked this merge request as **draft**'
+      end
+    end
+
+    context 'when removing draft note' do
+      subject(:system_note) { service.handle_merge_request_draft }
+
+      it_behaves_like 'a system note' do
+        let(:action) { 'title' }
+      end
+
+      it 'sets the note text' do
+        expect(system_note.note).to eq 'marked this merge request as **ready**'
       end
     end
   end
 
   describe '.add_merge_request_draft_from_commit' do
-    subject { service.add_merge_request_draft_from_commit(noteable.diff_head_commit) }
+    subject(:system_note) { service.add_merge_request_draft_from_commit(noteable.diff_head_commit) }
 
     it_behaves_like 'a system note' do
       let(:action) { 'title' }
     end
 
     it "posts the 'marked this merge request as draft from commit' system note" do
-      expect(subject.note).to match(
+      expect(system_note.note).to match(
         /marked this merge request as \*\*draft\*\* from #{Commit.reference_pattern}/
       )
     end
   end
 
   describe '.resolve_all_discussions' do
-    subject { service.resolve_all_discussions }
+    subject(:system_note) { service.resolve_all_discussions }
 
     it_behaves_like 'a system note' do
       let(:action) { 'discussion' }
     end
 
     it 'sets the note text' do
-      expect(subject.note).to eq 'resolved all threads'
+      expect(system_note.note).to eq 'resolved all threads'
     end
   end
 
@@ -129,7 +215,7 @@ RSpec.describe ::SystemNotes::MergeRequestsService, feature_category: :code_revi
       MergeRequest.find(merge_request.id)
     end
 
-    subject { service.diff_discussion_outdated(discussion, change_position) }
+    subject(:system_note) { service.diff_discussion_outdated(discussion, change_position) }
 
     it_behaves_like 'a system note' do
       let(:expected_noteable) { discussion.first_note.noteable }
@@ -138,8 +224,9 @@ RSpec.describe ::SystemNotes::MergeRequestsService, feature_category: :code_revi
 
     context 'when the change_position is valid for the discussion' do
       it 'creates a new note in the discussion' do
-        # we need to completely rebuild the merge request object, or the `@discussions` on the merge request are not reloaded.
-        expect { subject }.to change { reloaded_merge_request.discussions.first.notes.size }.by(1)
+        # we need to completely rebuild the merge request object, or the `@discussions` on the merge request
+        # are not reloaded.
+        expect { system_note }.to change { reloaded_merge_request.discussions.first.notes.size }.by(1)
       end
 
       it 'links to the diff in the system note' do
@@ -147,10 +234,10 @@ RSpec.describe ::SystemNotes::MergeRequestsService, feature_category: :code_revi
         line_code = change_position.line_code(project.repository)
         link = diffs_project_merge_request_path(project, merge_request, diff_id: diff_id, anchor: line_code)
 
-        expect(subject.note).to eq("changed this line in [version 1 of the diff](#{link})")
+        expect(system_note.note).to eq("changed this line in [version 1 of the diff](#{link})")
       end
 
-      context 'discussion is on an image' do
+      context 'when discussion is on an image' do
         let(:discussion) { create(:image_diff_note_on_merge_request, project: project).to_discussion }
 
         it 'links to the diff in the system note' do
@@ -158,7 +245,7 @@ RSpec.describe ::SystemNotes::MergeRequestsService, feature_category: :code_revi
           file_hash = change_position.file_hash
           link = diffs_project_merge_request_path(project, merge_request, diff_id: diff_id, anchor: file_hash)
 
-          expect(subject.note).to eq("changed this file in [version 1 of the diff](#{link})")
+          expect(system_note.note).to eq("changed this file in [version 1 of the diff](#{link})")
         end
       end
     end
@@ -169,12 +256,13 @@ RSpec.describe ::SystemNotes::MergeRequestsService, feature_category: :code_revi
       end
 
       it 'creates a new note in the discussion' do
-        # we need to completely rebuild the merge request object, or the `@discussions` on the merge request are not reloaded.
-        expect { subject }.to change { reloaded_merge_request.discussions.first.notes.size }.by(1)
+        # we need to completely rebuild the merge request object, or the `@discussions` on the merge request
+        # are not reloaded.
+        expect { system_note }.to change { reloaded_merge_request.discussions.first.notes.size }.by(1)
       end
 
       it 'does not create a link' do
-        expect(subject.note).to eq('changed this line in version 1 of the diff')
+        expect(system_note.note).to eq('changed this line in version 1 of the diff')
       end
     end
 
@@ -182,12 +270,13 @@ RSpec.describe ::SystemNotes::MergeRequestsService, feature_category: :code_revi
       let(:change_position) { nil }
 
       it 'creates a new note in the discussion' do
-        # we need to completely rebuild the merge request object, or the `@discussions` on the merge request are not reloaded.
-        expect { subject }.to change { reloaded_merge_request.discussions.first.notes.size }.by(1)
+        # we need to completely rebuild the merge request object, or the `@discussions` on the merge request
+        # are not reloaded.
+        expect { system_note }.to change { reloaded_merge_request.discussions.first.notes.size }.by(1)
       end
 
       it 'does not create a link' do
-        expect(subject.note).to eq('changed this file in version 1 of the diff')
+        expect(system_note.note).to eq('changed this file in version 1 of the diff')
       end
     end
   end
@@ -199,38 +288,40 @@ RSpec.describe ::SystemNotes::MergeRequestsService, feature_category: :code_revi
     it_behaves_like 'a system note' do
       let(:action) { 'branch' }
 
-      subject { service.change_branch('target', 'update', old_branch, new_branch) }
+      subject(:system_note) { service.change_branch('target', 'update', old_branch, new_branch) }
     end
 
     context 'when target branch name changed' do
       context 'on update' do
-        subject { service.change_branch('target', 'update', old_branch, new_branch) }
+        subject(:system_note) { service.change_branch('target', 'update', old_branch, new_branch) }
 
         it 'sets the note text' do
-          expect(subject.note).to eq "changed target branch from `#{old_branch}` to `#{new_branch}`"
+          expect(system_note.note).to eq "changed target branch from `#{old_branch}` to `#{new_branch}`"
         end
       end
 
       context 'on delete' do
-        subject { service.change_branch('target', 'delete', old_branch, new_branch) }
+        subject(:system_note) { service.change_branch('target', 'delete', old_branch, new_branch) }
 
         it 'sets the note text' do
-          expect(subject.note).to eq "deleted the `#{old_branch}` branch. This merge request now targets the `#{new_branch}` branch"
+          expect(system_note.note).to eq(
+            "deleted the `#{old_branch}` branch. This merge request now targets the `#{new_branch}` branch"
+          )
         end
       end
 
       context 'for invalid event_type' do
-        subject { service.change_branch('target', 'invalid', old_branch, new_branch) }
+        subject(:system_note) { service.change_branch('target', 'invalid', old_branch, new_branch) }
 
         it 'raises exception' do
-          expect { subject }.to raise_error(/invalid value for event_type/)
+          expect { system_note }.to raise_error(/invalid value for event_type/)
         end
       end
     end
   end
 
   describe '.change_branch_presence' do
-    subject { service.change_branch_presence(:source, 'feature', :delete) }
+    subject(:system_note) { service.change_branch_presence(:source, 'feature', :delete) }
 
     it_behaves_like 'a system note' do
       let(:action) { 'branch' }
@@ -238,7 +329,7 @@ RSpec.describe ::SystemNotes::MergeRequestsService, feature_category: :code_revi
 
     context 'when source branch deleted' do
       it 'sets the note text' do
-        expect(subject.note).to eq "deleted source branch `feature`"
+        expect(system_note.note).to eq "deleted source branch `feature`"
       end
     end
   end
@@ -246,7 +337,7 @@ RSpec.describe ::SystemNotes::MergeRequestsService, feature_category: :code_revi
   describe '.new_issue_branch' do
     let(:branch) { '1-mepmep' }
 
-    subject { service.new_issue_branch(branch, branch_project: branch_project) }
+    subject(:system_note) { service.new_issue_branch(branch, branch_project: branch_project) }
 
     shared_examples_for 'a system note for new issue branch' do
       it_behaves_like 'a system note' do
@@ -255,18 +346,18 @@ RSpec.describe ::SystemNotes::MergeRequestsService, feature_category: :code_revi
 
       context 'when a branch is created from the new branch button' do
         it 'sets the note text' do
-          expect(subject.note).to start_with("created branch [`#{branch}`]")
+          expect(system_note.note).to start_with("created branch [`#{branch}`]")
         end
       end
     end
 
-    context 'branch_project is set' do
+    context 'when branch_project is set' do
       let(:branch_project) { create(:project, :repository) }
 
       it_behaves_like 'a system note for new issue branch'
     end
 
-    context 'branch_project is not set' do
+    context 'when branch_project is not set' do
       let(:branch_project) { nil }
 
       it_behaves_like 'a system note for new issue branch'
@@ -274,16 +365,20 @@ RSpec.describe ::SystemNotes::MergeRequestsService, feature_category: :code_revi
   end
 
   describe '.new_merge_request' do
-    subject { service.new_merge_request(merge_request) }
+    subject(:system_note) { service.new_merge_request(merge_request) }
 
-    let!(:merge_request) { create(:merge_request, source_project: project, source_branch: generate(:branch), target_project: project) }
+    let!(:merge_request) do
+      create(:merge_request, source_project: project, source_branch: generate(:branch), target_project: project)
+    end
 
     it_behaves_like 'a system note' do
       let(:action) { 'merge' }
     end
 
     it 'sets the new merge request note text' do
-      expect(subject.note).to eq("created merge request #{merge_request.to_reference(project)} to address this issue")
+      expect(system_note.note).to eq(
+        "created merge request #{merge_request.to_reference(project)} to address this issue"
+      )
     end
   end
 
@@ -292,24 +387,27 @@ RSpec.describe ::SystemNotes::MergeRequestsService, feature_category: :code_revi
     let(:commit_sha) { project.commit.sha }
     let(:merge_request) { noteable }
 
-    subject { service.picked_into_branch(branch_name, commit_sha) }
+    subject(:system_note) { service.picked_into_branch(branch_name, commit_sha) }
 
     it_behaves_like 'a system note' do
       let(:action) { 'cherry_pick' }
     end
 
     it "posts the 'picked merge request' system note" do
-      expect(subject.note).to eq("picked the changes into the branch [`#{branch_name}`](/#{project.full_path}/-/tree/#{branch_name}) with commit #{commit_sha}")
+      expect(system_note.note).to eq(
+        "picked the changes into the branch [`#{branch_name}`](/#{project.full_path}/-/tree/#{branch_name}) " \
+          "with commit #{commit_sha}"
+      )
     end
 
     it 'links the merge request and the cherry-pick commit' do
-      expect(subject.noteable).to eq(merge_request)
-      expect(subject.commit_id).to eq(commit_sha)
+      expect(system_note.noteable).to eq(merge_request)
+      expect(system_note.commit_id).to eq(commit_sha)
     end
   end
 
   describe '#approve_mr' do
-    subject { described_class.new(noteable: noteable, container: project, author: author).approve_mr }
+    subject(:system_note) { described_class.new(noteable: noteable, container: project, author: author).approve_mr }
 
     it_behaves_like 'a system note' do
       let(:action) { 'approved' }
@@ -317,13 +415,15 @@ RSpec.describe ::SystemNotes::MergeRequestsService, feature_category: :code_revi
 
     context 'when merge request approved' do
       it 'sets the note text' do
-        expect(subject.note).to eq "approved this merge request"
+        expect(system_note.note).to eq "approved this merge request"
       end
     end
   end
 
   describe '#requested_changes' do
-    subject { described_class.new(noteable: noteable, container: project, author: author).requested_changes }
+    subject(:system_note) do
+      described_class.new(noteable: noteable, container: project, author: author).requested_changes
+    end
 
     it_behaves_like 'a system note' do
       let(:action) { 'requested_changes' }
@@ -331,13 +431,13 @@ RSpec.describe ::SystemNotes::MergeRequestsService, feature_category: :code_revi
 
     context 'when the user has requested changes' do
       it 'sets the note text' do
-        expect(subject.note).to eq "requested changes"
+        expect(system_note.note).to eq "requested changes"
       end
     end
   end
 
   describe '#reviewed' do
-    subject { described_class.new(noteable: noteable, container: project, author: author).reviewed }
+    subject(:system_note) { described_class.new(noteable: noteable, container: project, author: author).reviewed }
 
     it_behaves_like 'a system note' do
       let(:action) { 'reviewed' }
@@ -345,7 +445,7 @@ RSpec.describe ::SystemNotes::MergeRequestsService, feature_category: :code_revi
 
     context 'when the user submits the review without approving or requesting changes' do
       it 'sets the note text' do
-        expect(subject.note).to eq "left review comments"
+        expect(system_note.note).to eq "left review comments"
       end
     end
   end

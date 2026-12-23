@@ -76,6 +76,31 @@ RSpec.describe Gitlab::VersionInfo, feature_category: :shared do
     it { expect(@v1_0_1_rc1).not_to eq(@v1_0_1_rc2) }
   end
 
+  describe '#<=>' do
+    context 'when the suffixes hold a word and a number at the same position' do
+      let(:release_candidate) { described_class.parse('16.0.0-rc1', parse_suffix: true) }
+      let(:numbered) { described_class.parse('16.0.0-1', parse_suffix: true) }
+
+      it 'sorts the word before the number', :aggregate_failures do
+        expect(release_candidate <=> numbered).to eq(-1)
+        expect(numbered <=> release_candidate).to eq(1)
+        expect(release_candidate).to be < numbered
+        expect([numbered, release_candidate].sort).to eq([release_candidate, numbered])
+        expect([release_candidate, numbered].max).to eq(numbered)
+      end
+    end
+
+    context 'when one suffix is the beginning of the other' do
+      let(:short) { described_class.parse('16.0.0-rc', parse_suffix: true) }
+      let(:long) { described_class.parse('16.0.0-rc1', parse_suffix: true) }
+
+      it 'sorts the shorter suffix first', :aggregate_failures do
+        expect(short <=> long).to eq(-1)
+        expect(long <=> short).to eq(1)
+      end
+    end
+  end
+
   describe '.unknown' do
     it { expect(@unknown).not_to be @v0_0_1 }
     it { expect(@unknown).not_to be described_class.new }
@@ -111,6 +136,7 @@ RSpec.describe Gitlab::VersionInfo, feature_category: :shared do
         v13.10.0-pre
         v13.10.0-rc1
         v13.10.0-rc2
+        v13.10.0-1
         v13.10.0
         v13.10.1~beta.1574.gf6ea9389
         v13.10.1~beta.1575.gf6ea9389
@@ -189,6 +215,23 @@ RSpec.describe Gitlab::VersionInfo, feature_category: :shared do
     it { expect(described_class.parse("1.0.0.1").hash).to eq(@v1_0_0.hash) }
     it { expect(described_class.parse("1.0.1b1").hash).to eq(@v1_0_1.hash) }
     it { expect(described_class.parse("1.0.1-rc1", parse_suffix: true).hash).to eq(@v1_0_1_rc1.hash) }
+
+    context 'when two suffixes are written differently but compare as equal' do
+      let(:dotted) { described_class.parse("1.0.1.pre.rc1", parse_suffix: true) }
+      let(:zero_padded) { described_class.parse("1.0.1-rc01", parse_suffix: true) }
+
+      it 'returns the same hash', :aggregate_failures do
+        expect(dotted).to eq(@v1_0_1_rc1)
+        expect(dotted.hash).to eq(@v1_0_1_rc1.hash)
+        expect(zero_padded).to eq(@v1_0_1_rc1)
+        expect(zero_padded.hash).to eq(@v1_0_1_rc1.hash)
+      end
+
+      it 'is found as a Hash key and removed by uniq', :aggregate_failures do
+        expect({ @v1_0_1_rc1 => true }).to have_key(dotted)
+        expect([@v1_0_1_rc1, dotted, zero_padded].uniq).to eq([@v1_0_1_rc1])
+      end
+    end
   end
 
   describe '.eql?' do

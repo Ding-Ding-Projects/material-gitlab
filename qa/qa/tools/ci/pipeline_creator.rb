@@ -20,7 +20,7 @@ module QA
         # These are only values permitted in scenario class pipeline mappings
         #
         # @return [Array]
-        FUNCTIONAL_E2E_PIPELINE_TYPES = %i[test_on_cng test_on_gdk test_on_omnibus].freeze
+        FUNCTIONAL_E2E_PIPELINE_TYPES = %i[test_on_cng test_on_omnibus].freeze
 
         # Additional pipeline types that will be created by simply copying pipeline definition without applying
         #   dynamic scaling logic
@@ -40,10 +40,9 @@ module QA
         # @return [Hash]
         #  RUNTIME_COEFFICIENT can be overridden with env variables
         RUNTIME_COEFFICIENT = {
-          test_on_cng: ENV.fetch('E2E_RUNTIME_COEFFICIENT_CNG', 0.7).to_f, # cng supports parallel_tests,
-          # so less jobs are needed to retain target runtime
-          test_on_gdk: ENV.fetch('E2E_RUNTIME_COEFFICIENT_GDK', 0.8).to_f, # gdk supports parallel_tests
-          # but is in general slower than other environments
+          # cng jobs default to 4 parallel_tests processes, and each job spends ~8 minutes deploying
+          # before tests start, so fewer, longer jobs cost less
+          test_on_cng: ENV.fetch('E2E_RUNTIME_COEFFICIENT_CNG', 0.5).to_f,
           test_on_omnibus: ENV.fetch('E2E_RUNTIME_COEFFICIENT_OMNIBUS', 1.0).to_f
         }.freeze
 
@@ -96,14 +95,15 @@ module QA
 
         # Create noop pipeline definitions for each supported pipeline type
         #
+        # @param pipeline_types [Array] pipeline types to replace with a noop
         # @return [void]
-        def create_noop(reason: nil)
-          (FUNCTIONAL_E2E_PIPELINE_TYPES + NON_FUNCTIONAL_PIPELINE_TYPES).each do |type|
+        def create_noop(reason: nil, pipeline_types: FUNCTIONAL_E2E_PIPELINE_TYPES + NON_FUNCTIONAL_PIPELINE_TYPES)
+          pipeline_types.each do |type|
             reason_text = reason || "no-op run, nothing will be executed!"
             noop_yml = noop_pipeline_yml(reason_text, pipeline_type: type)
             File.write(generated_yml_file_name(type), noop_yml)
           end
-          logger.info("Created noop pipeline definitions for all E2E test pipelines")
+          logger.info("Created noop pipeline definitions for #{pipeline_types} E2E test pipelines")
         end
 
         private

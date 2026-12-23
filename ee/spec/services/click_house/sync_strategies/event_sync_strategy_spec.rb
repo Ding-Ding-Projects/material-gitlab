@@ -116,10 +116,29 @@ RSpec.describe ClickHouse::SyncStrategies::EventSyncStrategy, feature_category: 
       context 'when the clickhouse database is configured the feature flag is enabled' do
         before do
           allow(Gitlab::ClickHouse).to receive(:configured?).and_return(true)
+          allow(Gitlab::ClickHouse).to receive(:siphon_enabled?).with('events').and_return(siphon_enabled)
         end
 
-        it 'returns true' do
-          expect(strategy.send(:enabled?)).to be_truthy
+        context 'when Siphon is not replicating events' do
+          let(:siphon_enabled) { false }
+
+          it 'returns true' do
+            expect(strategy.send(:enabled?)).to be_truthy
+          end
+        end
+
+        context 'when Siphon is replicating events' do
+          let(:siphon_enabled) { true }
+
+          it 'returns false' do
+            expect(strategy.send(:enabled?)).to be_falsey
+          end
+
+          it 'reports the disabled status without syncing' do
+            expect(ClickHouse::SyncCursor).not_to receive(:update_cursor_for)
+
+            expect(strategy.execute).to eq({ status: :disabled })
+          end
         end
       end
 

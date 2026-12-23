@@ -57,28 +57,30 @@ RSpec.describe UserStatus do
   end
 
   describe '#customized?' do
-    it 'is customized when message text is present' do
-      subject.message = 'My custom status'
+    subject(:status) { described_class.new }
 
-      expect(subject).to be_customized
+    it 'is customized when message text is present' do
+      status.message = 'My custom status'
+
+      expect(status).to be_customized
     end
 
     it 'is not customized when message text is absent' do
-      subject.message = nil
+      status.message = nil
 
-      expect(subject).not_to be_customized
+      expect(status).not_to be_customized
     end
 
     it 'is customized without message but with custom emoji' do
-      subject.emoji = 'bow'
+      status.emoji = 'bow'
 
-      expect(subject).to be_customized
+      expect(status).to be_customized
     end
 
     it 'is not customized without message but with default custom emoji' do
-      subject.emoji = 'speech_balloon'
+      status.emoji = 'speech_balloon'
 
-      expect(subject).not_to be_customized
+      expect(status).not_to be_customized
     end
   end
 end

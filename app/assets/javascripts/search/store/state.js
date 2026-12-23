@@ -8,7 +8,6 @@ const createState = ({
   searchLevel,
   advancedSearchAvailable,
   zoektAvailable,
-  zoektLanguageAggregationsEnabled,
   groupInitialJson,
   projectInitialJson,
   workItemTypes,
@@ -25,7 +24,6 @@ const createState = ({
     [GROUPS_LOCAL_STORAGE_KEY]: [],
     [PROJECTS_LOCAL_STORAGE_KEY]: [],
   },
-  sidebarDirty: false,
   navigation,
   aggregations: {
     error: false,
@@ -38,7 +36,6 @@ const createState = ({
   searchLevel,
   advancedSearchAvailable,
   zoektAvailable,
-  zoektLanguageAggregationsEnabled,
   groupInitialJson,
   projectInitialJson,
   defaultBranchName,

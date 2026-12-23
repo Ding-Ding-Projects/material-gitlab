@@ -90,10 +90,18 @@ describe('NamespaceLimitsSection', () => {
 
     describe('changing limits', () => {
       describe('when input is valid', () => {
-        it('emits limit-change event when modal is confirmed', () => {
+        beforeEach(() => {
           findInput().setValue(150);
-          findModal().vm.$emit('primary');
-          expect(wrapper.emitted('limit-change')).toStrictEqual([['150']]);
+        });
+
+        describe('when modal is confirmed', () => {
+          beforeEach(() => {
+            findModal().vm.$emit('primary');
+          });
+
+          it('emits limit-change event', () => {
+            expect(wrapper.emitted('limit-change')).toStrictEqual([['150']]);
+          });
         });
       });
 
@@ -113,14 +121,16 @@ describe('NamespaceLimitsSection', () => {
           expect(findAlert().text()).toEqual('Enter a valid number greater or equal to zero.');
         });
 
-        it('clears any previous error message when resubmitting', async () => {
-          expect(findAlert().exists()).toBe(true);
+        describe('when resubmitting', () => {
+          beforeEach(async () => {
+            findInput().setValue(10);
+            findModal().vm.$emit('primary');
+            await nextTick();
+          });
 
-          findInput().setValue(10);
-          findModal().vm.$emit('primary');
-          await nextTick();
-
-          expect(findAlert().exists()).toBe(false);
+          it('clears any previous error message', () => {
+            expect(findAlert().exists()).toBe(false);
+          });
         });
       });
     });

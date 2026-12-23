@@ -138,10 +138,10 @@ func TestProxyReadTimeout(t *testing.T) {
 
 	rt := badgateway.NewRoundTripper(false, &http.Transport{
 		Proxy: http.ProxyFromEnvironment,
-		Dial: (&net.Dialer{
+		DialContext: (&net.Dialer{
 			Timeout:   30 * time.Second,
 			KeepAlive: 30 * time.Second,
-		}).Dial,
+		}).DialContext,
 		TLSHandshakeTimeout:   10 * time.Second,
 		ResponseHeaderTimeout: time.Millisecond,
 	})

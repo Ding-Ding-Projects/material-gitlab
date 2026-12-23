@@ -5,7 +5,8 @@ module RuboCop
     module Gitlab
       # Checks for direct use of organization-scoped URL route helpers.
       #
-      # All routes are cloned under the `/o/:organization_path` scope, generating
+      # Organization-level pages (dashboard, explore, search, new group or project,
+      # and so on) are cloned under the `/o/:organization_path` scope, generating
       # helpers prefixed with `organization_` (e.g. `organization_projects_path`).
       # Developers should use the standard (global) helpers instead (e.g.
       # `projects_path`), which automatically become organization-aware via
@@ -16,12 +17,10 @@ module RuboCop
       #   # bad
       #   organization_root_path(org)
       #   organization_projects_url(namespace, organization_path: org.path)
-      #   organization_project_issues_path(project, organization_path: org.path)
       #
       #   # good - standard helpers auto-redirect based on Current.organization
       #   root_path
       #   projects_url(namespace)
-      #   project_issues_path(project)
       #
       #   # good - organization resource routes (not org-scoped clones)
       #   organization_path(org)

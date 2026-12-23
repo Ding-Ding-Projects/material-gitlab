@@ -20,6 +20,10 @@ module Arkose
       @response = response
     end
 
+    def fallback?
+      false
+    end
+
     def invalid_token?
       response&.key?('error')
     end

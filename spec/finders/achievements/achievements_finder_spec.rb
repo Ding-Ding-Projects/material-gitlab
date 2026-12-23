@@ -9,17 +9,17 @@ RSpec.describe Achievements::AchievementsFinder, feature_category: :user_profile
   let(:params) { {} }
 
   describe '#execute' do
-    subject { described_class.new(group, params).execute }
+    subject(:execute) { described_class.new(group, params).execute }
 
     it 'returns all achievements' do
-      expect(subject).to match_array(achievements)
+      expect(execute).to match_array(achievements)
     end
 
     context 'when ids param provided' do
       let(:params) { { ids: [achievements[0].id, achievements[1].id] } }
 
       it 'returns specified achievements' do
-        expect(subject).to contain_exactly(achievements[0], achievements[1])
+        expect(execute).to contain_exactly(achievements[0], achievements[1])
       end
     end
   end

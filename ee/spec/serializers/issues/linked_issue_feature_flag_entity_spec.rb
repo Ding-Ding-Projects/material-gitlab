@@ -3,18 +3,17 @@
 require 'spec_helper'
 
 RSpec.describe Issues::LinkedIssueFeatureFlagEntity do
-  let_it_be(:project) { create(:project) }
-  let_it_be(:developer) { create(:user, developer_of: project) }
+  let(:project) { build_stubbed(:project) }
+  let(:developer) { build_stubbed(:user) }
 
   describe '#as_json' do
     it 'returns json' do
-      issue = create(:issue, project: project)
-      feature_flag = create(:operations_feature_flag, project: project)
-      link = create(:feature_flag_issue, feature_flag: feature_flag, issue: issue)
+      issue = build_stubbed(:issue, project: project)
+      feature_flag = build_stubbed(:operations_feature_flag, project: project, iid: 1)
+      link = build_stubbed(:feature_flag_issue, feature_flag: feature_flag, issue: issue)
       allow(issue).to receive(:link_id).and_return(link.id)
       request = double('request')
-      allow(request).to receive(:current_user).and_return(developer)
-      allow(request).to receive(:issuable).and_return(issue)
+      allow(request).to receive_messages(current_user: developer, issuable: issue)
       entity = described_class.new(feature_flag, request: request, current_user: developer)
 
       expect(entity.as_json.slice(:link_type, :path, :reference)).to eq({

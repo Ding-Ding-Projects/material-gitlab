@@ -17,7 +17,7 @@ module IncidentManagement
       end
 
       def execute
-        return error_no_permissions unless allowed?
+        return error_no_permissions unless Ability.allowed?(current_user, :create_escalation_policy, project)
         return error_no_rules if params[:rules_attributes].blank?
         return error_too_many_rules if too_many_rules?
         return error_bad_schedules if invalid_schedules?

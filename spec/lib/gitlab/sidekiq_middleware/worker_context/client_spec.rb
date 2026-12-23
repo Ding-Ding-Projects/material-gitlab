@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::SidekiqMiddleware::WorkerContext::Client do
+RSpec.describe Gitlab::SidekiqMiddleware::WorkerContext::Client, feature_category: :scalability do
   let(:worker_class) do
     Class.new do
       def self.name
@@ -65,6 +65,136 @@ RSpec.describe Gitlab::SidekiqMiddleware::WorkerContext::Client do
 
         job = TestWithContextWorker.jobs.last
         expect(job['meta.root_caller_id']).to eq('ROOT_CALLER')
+      end
+    end
+
+    context 'root_started_at' do
+      it 'uses root_started_at of the current context' do
+        Gitlab::ApplicationContext.with_context(root_started_at: 1234.5) do
+          TestWithContextWorker.perform_async
+        end
+
+        job = TestWithContextWorker.jobs.last
+        expect(job['meta.root_started_at']).to eq(1234.5)
+      end
+
+      it 'uses the request start time when enqueued during a request', :request_store do
+        Gitlab::RequestContext.instance.request_start_time = 1234.5
+
+        TestWithContextWorker.perform_async
+
+        job = TestWithContextWorker.jobs.last
+        expect(job['meta.root_started_at']).to eq(1234.5)
+      end
+
+      it 'uses the current time when enqueued outside a request' do
+        freeze_time do
+          TestWithContextWorker.perform_async
+
+          job = TestWithContextWorker.jobs.last
+          expect(job['meta.root_started_at']).to eq(Time.now.utc.to_f)
+        end
+      end
+
+      context 'when the log_correlation_duration feature flag is disabled' do
+        before do
+          stub_feature_flags(log_correlation_duration: false)
+        end
+
+        it 'does not start a new chain' do
+          TestWithContextWorker.perform_async
+
+          job = TestWithContextWorker.jobs.last
+          expect(job).not_to have_key('meta.root_started_at')
+        end
+      end
+    end
+
+    context 'correlation_depth' do
+      it 'is one deeper than the job of the current context' do
+        Gitlab::ApplicationContext.with_context(correlation_depth: 3) do
+          TestWithContextWorker.perform_async
+        end
+
+        job = TestWithContextWorker.jobs.last
+        expect(job['meta.correlation_depth']).to eq(4)
+      end
+
+      it 'starts a chain at depth 1 when enqueued outside a job' do
+        TestWithContextWorker.perform_async
+
+        job = TestWithContextWorker.jobs.last
+        expect(job['meta.correlation_depth']).to eq(1)
+      end
+
+      context 'when the log_correlation_duration feature flag is disabled' do
+        before do
+          stub_feature_flags(log_correlation_duration: false)
+        end
+
+        it 'does not set the depth' do
+          TestWithContextWorker.perform_async
+
+          job = TestWithContextWorker.jobs.last
+          expect(job).not_to have_key('meta.correlation_depth')
+        end
+      end
+    end
+
+    context 'when the job hash already carries its chain, like a retried or scheduled job' do
+      let(:job) do
+        {
+          'class' => TestWithContextWorker,
+          'args' => [],
+          'meta.root_started_at' => 1234.5,
+          'meta.correlation_depth' => 3
+        }
+      end
+
+      it 'keeps root_started_at and correlation_depth of the job when pushed outside a job' do
+        Sidekiq::Client.push(job)
+
+        pushed = TestWithContextWorker.jobs.last
+        expect(pushed['meta.root_started_at']).to eq(1234.5)
+        expect(pushed['meta.correlation_depth']).to eq(3)
+      end
+
+      it 'keeps root_started_at and correlation_depth of the job when pushed from another job' do
+        Gitlab::ApplicationContext.with_context(root_started_at: 99.5, correlation_depth: 7) do
+          Sidekiq::Client.push(job)
+        end
+
+        pushed = TestWithContextWorker.jobs.last
+        expect(pushed['meta.root_started_at']).to eq(1234.5)
+        expect(pushed['meta.correlation_depth']).to eq(3)
+      end
+
+      it 'derives both again when the carried values are not valid' do
+        job.merge!('meta.root_started_at' => '2019-06-01T00:00:00Z', 'meta.correlation_depth' => 0)
+
+        Gitlab::ApplicationContext.with_context(root_started_at: 99.5, correlation_depth: 7) do
+          Sidekiq::Client.push(job)
+        end
+
+        pushed = TestWithContextWorker.jobs.last
+        expect(pushed['meta.root_started_at']).to eq(99.5)
+        expect(pushed['meta.correlation_depth']).to eq(8)
+      end
+
+      context 'when the log_correlation_duration feature flag is disabled' do
+        before do
+          stub_feature_flags(log_correlation_duration: false)
+        end
+
+        it 'drops both from the job and does not inherit them from the context' do
+          Gitlab::ApplicationContext.with_context(root_started_at: 99.5, correlation_depth: 7) do
+            Sidekiq::Client.push(job)
+          end
+
+          pushed = TestWithContextWorker.jobs.last
+          expect(pushed).not_to have_key('meta.root_started_at')
+          expect(pushed).not_to have_key('meta.correlation_depth')
+        end
       end
     end
 

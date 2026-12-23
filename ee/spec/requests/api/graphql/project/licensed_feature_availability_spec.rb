@@ -16,6 +16,23 @@ RSpec.describe 'project.licensedFeatureAvailability', feature_category: :subscri
 
   it_behaves_like 'licensed feature availability query'
 
+  context 'when authenticated with a granular personal access token' do
+    let(:query) do
+      graphql_query_for(:project, { full_path: project.full_path },
+        'licensedFeatureAvailability(feature: SECURITY_DASHBOARD) { available requiredPlan }')
+    end
+
+    before do
+      stub_licensed_features(security_dashboard: true)
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type', :read_project do
+      let(:boundary_object) { project }
+      let(:skipped_data_path) { [:project, :licensed_feature_availability] }
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+    end
+  end
+
   context 'when unauthenticated' do
     let(:query) do
       <<~GQL

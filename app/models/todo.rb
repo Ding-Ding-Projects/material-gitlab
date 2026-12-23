@@ -2,8 +2,6 @@
 
 class Todo < ApplicationRecord
   include Sortable
-  include FromUnion
-  include EachBatch
 
   # Time to wait for todos being removed when not visible for user anymore.
   # Prevents TODOs being removed by mistake, for example, removing access from a user
@@ -31,6 +29,9 @@ class Todo < ApplicationRecord
   DUO_CORE_ACCESS_GRANTED = 18 # This is an EE-only feature
   DUO_WORKFLOW_INPUT_REQUIRED = 19 # This is an EE-only feature
   TRANSFER_FAILED = 20
+  ORBIT_ACCESS_GRANTED = 21 # This is an EE-only feature
+  REVIEW_APPROVED = 22
+  REVIEW_CHANGES_REQUESTED = 23
 
   # EE Action names should be defined in EE_ACTION_NAMES in ee/app/models/ee/todo.rb
   ACTION_NAMES = {
@@ -44,12 +45,24 @@ class Todo < ApplicationRecord
     DIRECTLY_ADDRESSED => :directly_addressed,
     MEMBER_ACCESS_REQUESTED => :member_access_requested,
     REVIEW_SUBMITTED => :review_submitted,
+    REVIEW_APPROVED => :review_approved,
+    REVIEW_CHANGES_REQUESTED => :review_changes_requested,
     SSH_KEY_EXPIRED => :ssh_key_expired,
     SSH_KEY_EXPIRING_SOON => :ssh_key_expiring_soon,
     TRANSFER_FAILED => :transfer_failed
   }.freeze
 
   ACTIONS_MULTIPLE_ALLOWED = [Todo::MENTIONED, Todo::DIRECTLY_ADDRESSED, Todo::MEMBER_ACCESS_REQUESTED].freeze
+
+  # The to-do items a submitted review raises: one action per decision, so a
+  # review is filterable by its outcome (TodoService#create_review_submitted_todo).
+  REVIEW_ACTIONS = [REVIEW_SUBMITTED, REVIEW_APPROVED, REVIEW_CHANGES_REQUESTED].freeze
+
+  # Actions whose pending to-do is one per author rather than one per target:
+  # a review is one reviewer's, so another reviewer's review raises a to-do of
+  # its own, and a reviewer's next review supersedes their earlier one (see
+  # TodoService#create_review_submitted_todo).
+  ACTIONS_UNIQUE_PER_AUTHOR = REVIEW_ACTIONS
 
   # EE parentless action types should be defined in EE_PARENTLESS_ACTION_TYPES in ee/app/models/ee/todo.rb
   PARENTLESS_ACTION_TYPES = [
@@ -58,15 +71,19 @@ class Todo < ApplicationRecord
   ].freeze
 
   BATCH_DELETE_SIZE = 100
+  RETENTION_PERIOD = 90.days
+  PENDING_COUNT_LIMIT = 10_000
 
   belongs_to :author, class_name: "User"
   belongs_to :note
   belongs_to :project
   belongs_to :group
   belongs_to :organization, class_name: 'Organizations::Organization'
+  has_one :review_link, class_name: 'Todos::ReviewLink', inverse_of: :todo
+  has_one :pipeline_link, class_name: 'Todos::PipelineLink', inverse_of: :todo
   belongs_to :target, -> {
-    if self.klass.respond_to?(:with_api_entity_associations)
-      self.with_api_entity_associations
+    if klass.respond_to?(:with_api_entity_associations)
+      with_api_entity_associations
     else
       self
     end
@@ -107,19 +124,32 @@ class Todo < ApplicationRecord
   scope :for_commit, ->(id) { where(commit_id: id) }
   scope :not_in_users, ->(user_ids) { where.not('todos.user_id' => user_ids) }
   scope :with_entity_associations, -> do
-    preload(:target, :author, :note, group: :route, project: [:route, :group, { namespace: [:route, :owner] }, :project_setting])
+    preload(:target, :author, { note: :system_note_metadata }, group: :route,
+      project: [:route, :group, { namespace: [:route, :owner] }, :project_setting])
   end
   scope :joins_issue_and_assignees, -> { left_joins(issue: :assignees) }
   scope :for_internal_notes, -> { joins(:note).where(note: { internal: true }) }
   scope :with_preloaded_user, -> { preload(:user) }
+  # NotePolicy and the granular token check both read the noteable's project and namespace.
+  # Resolving `read_issue` reads `project.group`, a separate association from `project.namespace`.
+  # MergeRequest exposes its project as `target_project`, so preload that too.
+  scope :with_preloaded_note, -> do
+    preload(note: { noteable: [
+      { namespace: :parent },
+      { project: [:group, :namespace, :project_feature, :project_namespace] },
+      { target_project: [:group, :namespace, :project_feature, :project_namespace] }
+    ] })
+  end
   scope :with_preloaded_user_and_push_subscriptions, -> do
     preload(
       :author,
       :note,
       :target,
+      :pipeline_link,
+      :review_link,
       project: [:route, { namespace: :route }],
       group: :route,
-      user: :mobile_device_push_subscriptions
+      user: [:mobile_device_push_subscriptions, :user_preference]
     )
   end
   scope :without_banned_user, -> { joins("LEFT JOIN banned_users ON todos.author_id = banned_users.user_id").where(banned_users: { user_id: nil }) }
@@ -138,24 +168,54 @@ class Todo < ApplicationRecord
   end
 
   class << self
-    # Returns all todos for the given group ids and their descendants.
+    # Returns all todos for the given group ids and their descendants by checking the ancestors of each
+    # todo's namespace, without expanding the groups' hierarchies. Its cost grows with the number of todos
+    # checked, not with the size of the hierarchies.
     #
     # group_ids - Group Ids to retrieve todos for.
     #
     # Returns an `ActiveRecord::Relation`.
     def for_group_ids_and_descendants(group_ids)
-      groups_and_descendants_cte = Gitlab::SQL::CTE.new(
-        :groups_and_descendants_ids,
-        Group.where(id: group_ids).self_and_descendant_ids
-      )
+      # Out-of-range ids can't match a group and would make the bigint[] cast fail.
+      ids = Array.wrap(group_ids).map(&:to_i).select { |id| id.between?(1, Gitlab::Database::MAX_BIGINT_VALUE) }
+      return none if ids.empty?
 
-      groups_and_descendants = Namespace.from(groups_and_descendants_cte.table)
+      # The scalar subqueries keep Postgres looking up one namespace per todo by primary key; a join would let
+      # it expand the hierarchies through the traversal_ids indexes instead. traversal_ids is integer[] on some
+      # instances, so both sides are bigint to let Postgres hash the constant array.
+      where(<<~SQL.squish, group_ids: ids)
+        (todos.project_id IS NOT NULL AND EXISTS (
+          SELECT 1
+          FROM unnest((
+            SELECT todo_namespaces.traversal_ids::bigint[]
+            FROM projects todo_projects
+            INNER JOIN namespaces todo_namespaces ON todo_namespaces.id = todo_projects.namespace_id
+            WHERE todo_projects.id = todos.project_id AND todo_namespaces.type = 'Group'
+          )) AS ancestors(id)
+          WHERE ancestors.id = ANY(ARRAY[:group_ids]::bigint[])
+        ))
+        OR (todos.group_id IS NOT NULL AND EXISTS (
+          SELECT 1
+          FROM unnest((
+            SELECT todo_namespaces.traversal_ids::bigint[]
+            FROM namespaces todo_namespaces
+            WHERE todo_namespaces.id = todos.group_id AND todo_namespaces.type = 'Group'
+          )) AS ancestors(id)
+          WHERE ancestors.id = ANY(ARRAY[:group_ids]::bigint[])
+        ))
+      SQL
+    end
 
-      with(groups_and_descendants_cte.to_arel)
-        .from_union([
-          for_project(Project.for_group(groups_and_descendants)),
-          for_group(groups_and_descendants)
-        ], remove_duplicates: false)
+    # @note Each to-do has exactly one sharding key, so this matches whichever one is set. The left joins keep
+    #   the user_id-leading indexes driving the query and cost one primary key lookup per to-do, unlike
+    #   `IN (subquery)` conditions that would read every project and namespace of the Organization.
+    def for_organization(organization_id)
+      relation = left_joins(:project, :group)
+      organization_filter = { organization_id: organization_id }
+
+      relation.where(projects: organization_filter)
+        .or(relation.where(group: organization_filter))
+        .or(relation.where(organization_filter))
     end
 
     def pending_for_expiring_ssh_keys(ssh_key_ids)
@@ -207,6 +267,7 @@ class Todo < ApplicationRecord
       # Only update those that have different state
       base = todos_to_update.where.not(state: new_attributes[:state]).except(:order)
       ids = base.pluck(:id)
+      return ids if ids.empty?
 
       base.update_all(new_attributes.merge(updated_at: Time.current))
 
@@ -233,7 +294,7 @@ class Todo < ApplicationRecord
     end
 
     def sort_by_snoozed_and_creation_dates(direction: :desc)
-      coalesced_arel = Arel.sql('timestamp_coalesce(todos.snoozed_until, todos.created_at)')
+      coalesced_arel = snooze_sort_timestamp
       attribute_name = 'coalesced_date'
 
       order = Gitlab::Pagination::Keyset::Order.build([
@@ -244,6 +305,11 @@ class Todo < ApplicationRecord
           reversed_order_expression: direction == :asc ? coalesced_arel.desc : coalesced_arel.asc,
           nullable: :not_nullable,
           order_direction: direction
+        ),
+        Gitlab::Pagination::Keyset::ColumnOrderDefinition.new(
+          attribute_name: 'id',
+          order_expression: direction == :asc ? Todo.arel_table[:id].asc : Todo.arel_table[:id].desc,
+          nullable: :not_nullable
         )
       ])
 
@@ -299,12 +365,76 @@ class Todo < ApplicationRecord
       reorder(nil).distinct.pluck(:user_id)
     end
 
-    # Count pending todos grouped by user_id and state
-    # so we can utilize the index on state / user id.
-    def pending_count_by_user_id
-      where(state: :pending)
-        .group(:user_id)
-        .count(:id)
+    def bounded_pending_count?(user)
+      Feature.enabled?(:todos_pending_count_bounded, user)
+    end
+
+    def next_snooze_expiry_by_user_id(user_ids, from:, before:)
+      return {} if user_ids.empty?
+
+      user_id = Arel.sql('user_ids.id')
+      next_snooze = next_snooze_expiry_for_user(user_id, from: from, before: before)
+
+      unscoped
+        .from(sanitize_sql_array(['unnest(ARRAY[?]::bigint[]) AS user_ids (id)', user_ids.uniq]))
+        .joins("CROSS JOIN LATERAL (#{next_snooze.to_sql}) next_snooze")
+        .pluck(user_id, Arel.sql('next_snooze.snoozed_until'))
+        .to_h
+    end
+
+    # @note Checks todos_pending_count_bounded per user, as User#todos_pending_count does, so users with the flag get
+    #   the same count from both.
+    def pending_count_by_user_id(user_ids)
+      bounded_ids, other_ids = user_ids.uniq.partition { |id| bounded_pending_count?(User.actor_from_id(id)) }
+      other_counts = other_ids.empty? ? {} : for_user(other_ids).pending.group(:user_id).count(:id)
+
+      other_counts.merge(bounded_pending_count_by_user_id(bounded_ids))
+    end
+
+    private
+
+    # @note Matches TodosFinder. Grouping by author checks banned_users once per author rather than once per todo.
+    #   Banned authors are left out after the limit: before it, the scan would read all of their todos, unbounded.
+    def bounded_pending_count_by_user_id(user_ids)
+      return {} if user_ids.empty?
+
+      user_id = Arel.sql('user_ids.id')
+      by_author = pending_count_by_author(user_id)
+
+      unscoped
+        .from(sanitize_sql_array(['unnest(ARRAY[?]::bigint[]) AS user_ids (id)', user_ids]))
+        .joins("CROSS JOIN LATERAL (#{by_author.to_sql}) by_author")
+        .joins('LEFT JOIN banned_users ON banned_users.user_id = by_author.author_id')
+        .group(user_id)
+        .pluck(user_id, Arel.sql(<<~SQL.squish))
+          CASE WHEN SUM(by_author.todos_count) > #{PENDING_COUNT_LIMIT} THEN #{PENDING_COUNT_LIMIT + 1}
+          ELSE COALESCE(SUM(by_author.todos_count) FILTER (WHERE banned_users.user_id IS NULL), 0) END
+        SQL
+        .to_h { |id, count| [id, count.to_i] }
+    end
+
+    def snooze_sort_timestamp
+      Arel.sql('timestamp_coalesce(todos.snoozed_until, todos.created_at)')
+    end
+
+    def next_snooze_expiry_for_user(user_id, from:, before:)
+      # Use the snooze sort index to stop at the first matching snooze for each user.
+      sort_timestamp = snooze_sort_timestamp
+
+      pending
+        .where(arel_table[:user_id].eq(user_id))
+        .where(sort_timestamp.gt(from).and(sort_timestamp.lt(before)))
+        .where(arel_table[:snoozed_until].gt(from).and(arel_table[:snoozed_until].lt(before)))
+        .order(sort_timestamp.asc)
+        .select(:snoozed_until)
+        .limit(1)
+    end
+
+    def pending_count_by_author(user_id)
+      todos = pending.not_snoozed.where(arel_table[:user_id].eq(user_id)).select(:author_id)
+        .limit(PENDING_COUNT_LIMIT + 1)
+
+      unscoped.from(todos, :todos).group(:author_id).select(:author_id, Arel.star.count.as('todos_count'))
     end
   end
 
@@ -319,12 +449,26 @@ class Todo < ApplicationRecord
     end
   end
 
+  def transfer_failure_reason
+    return unless transfer_failed?
+
+    transfer_state_namespace&.transfer_last_error
+  end
+
   def resource_parent
     project || group
   end
 
   def build_failed?
     action == BUILD_FAILED
+  end
+
+  # Id of the pipeline whose job failure raised a build_failed to-do, recorded
+  # when the to-do was created; nil for to-dos that predate todo_pipeline_links.
+  def pipeline_id
+    return unless build_failed?
+
+    pipeline_link&.pipeline_id
   end
 
   def assigned?
@@ -337,6 +481,26 @@ class Todo < ApplicationRecord
 
   def transfer_failed?
     action == TRANSFER_FAILED
+  end
+
+  # Raised by a submitted review, whichever decision it names; these are the
+  # to-do items TodoService#create_review_submitted_todo links to their review.
+  def review_submitted?
+    REVIEW_ACTIONS.include?(action)
+  end
+
+  # The review whose publication raised a review_submitted to-do; nil for a
+  # lone comment and for Duo Code Review's note-only to-dos.
+  def review
+    return unless review_submitted?
+
+    review_link&.review
+  end
+
+  def review_id
+    return unless review_submitted?
+
+    review_link&.review_id
   end
 
   def member_access_type
@@ -423,7 +587,36 @@ class Todo < ApplicationRecord
     end
   end
 
+  # The note of a to-do item hangs off records the to-do item already holds: its noteable is the
+  # target, and its project and author are the to-do item's. Hand those over so that authorizing
+  # and rendering the note does not load them again, one to-do item at a time.
+  def share_associations_with_note
+    return if note.nil?
+
+    note.author = author if author && note.author_id == author_id
+    note.project = project if project && note.project_id == project_id
+    note.noteable = target if shares_target_with_note?
+  end
+
   private
+
+  def shares_target_with_note?
+    return false if for_commit? || target_id.nil?
+    return false unless note.noteable_type == target_type && note.noteable_id == target_id
+
+    target.present?
+  end
+
+  # The namespace carrying the transfer state: a group is its own namespace, a project keeps it
+  # on its project namespace.
+  def transfer_state_namespace
+    case target
+    when Group
+      target
+    when Project
+      target.project_namespace
+    end
+  end
 
   def transfer_failed_destination_path
     return unless target

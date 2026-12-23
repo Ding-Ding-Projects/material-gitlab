@@ -50,7 +50,59 @@ RSpec.shared_examples 'a service for deleting secrets permissions' do |resource_
           expect_policy_not_to_exist(namespace_path, policy_name)
         end
 
+        it 'expires the cached capabilities of the user' do
+          expect(SecretsManagement::UserPermissions::EffectiveCapabilitiesService)
+            .to receive(:expire_for_user).with(secrets_manager: secrets_manager, user_id: user.id)
+
+          expect(result).to be_success
+        end
+
         it_behaves_like "an operation requiring an exclusive #{resource_type} secret operation lease"
+      end
+
+      context 'when the principal is a role' do
+        let(:principal_type) { 'Role' }
+        let(:principal_id) { Gitlab::Access::MAINTAINER }
+
+        before do
+          update_permission(user: user, actions: %w[read], principal: { id: principal_id, type: principal_type })
+        end
+
+        # A role grant fans out to every member holding it, so the cache is left to expire.
+        it 'does not expire any cached capabilities' do
+          expect(SecretsManagement::UserPermissions::EffectiveCapabilitiesService).not_to receive(:expire_for_user)
+
+          expect(result).to be_success
+        end
+      end
+
+      context 'when the principal is the Owner role' do
+        let(:principal_type) { 'Role' }
+        let(:principal_id) { Gitlab::Access::OWNER }
+
+        it 'returns an error and keeps the policy', :aggregate_failures do
+          policy_name = secrets_manager.policy_name_for_principal(
+            principal_type: principal_type,
+            principal_id: principal_id
+          )
+
+          expect_policy_to_exist(full_namespace_path, policy_name)
+
+          expect(result).to be_error
+          expect(result.message).to eq('The permissions of the Owner role cannot be deleted')
+
+          expect_policy_to_exist(full_namespace_path, policy_name)
+        end
+      end
+
+      context 'when a user ID equals the Owner access level' do
+        let(:principal_type) { 'User' }
+        let(:principal_id) { Gitlab::Access::OWNER }
+
+        # No policy exists for this user. The delete is idempotent, so it still succeeds.
+        it 'succeeds because the Owner role guard does not match a User principal' do
+          expect(result).to be_success
+        end
       end
 
       context 'when the permission grants read_value' do
@@ -112,6 +164,46 @@ RSpec.shared_examples 'a service for deleting secrets permissions' do |resource_
           expect(result).to be_error
           expect(result.message).to eq('Invalid principal')
         end
+      end
+
+      context 'when principal type is the removed Group' do
+        let(:principal_type) { 'Group' }
+        let(:principal_id) { create(:group).id }
+
+        it 'returns an error and leaves any leftover policy untouched' do
+          create_legacy_group_policies(secrets_manager, principal_id)
+
+          expect(result).to be_error
+          expect(result.message).to eq('Invalid principal')
+          expect_policy_to_exist(full_namespace_path, "users/direct/group_#{principal_id}")
+        end
+      end
+    end
+
+    context "when the active #{resource_type} secrets manager stores an old root namespace" do
+      before do
+        provision_secrets_manager(secrets_manager, user)
+      end
+
+      include_context 'with an active secrets manager on an old root namespace'
+
+      it 'fails with inactive error' do
+        expect(result).to be_error
+        expect(result.message).to eq('Secrets manager is not active')
+      end
+    end
+
+    context "when the #{resource_type} secrets manager was read from a replica that has not replayed the activation" do
+      before do
+        provision_secrets_manager(secrets_manager, user)
+        update_permission(user: user, actions: %w[write read], principal: { id: principal_id, type: principal_type })
+      end
+
+      include_context 'with a secrets manager read from a replica that has not replayed the activation'
+
+      it 'deletes the permission' do
+        expect(result).to be_success
+        expect(result.payload[:secrets_permission]).to be_nil
       end
     end
 

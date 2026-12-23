@@ -81,12 +81,32 @@ RSpec.describe 'Mutation.securityAttributeDestroy', feature_category: :security_
       let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
     end
 
+    it 'triggers an internal event', :clean_gitlab_redis_shared_state do
+      expect { post_graphql_mutation(mutation, current_user: current_user) }
+        .to trigger_internal_events('delete_security_attribute').with(
+          category: 'Mutations::Security::Attributes::Destroy',
+          user: current_user,
+          namespace: namespace,
+          additional_properties: { label: 'custom' }
+        ).and increment_usage_metrics(
+          'redis_hll_counters.count_distinct_user_id_from_delete_security_attribute_monthly',
+          'redis_hll_counters.count_distinct_user_id_from_delete_security_attribute_weekly',
+          'redis_hll_counters.count_distinct_namespace_id_from_delete_security_attribute_monthly',
+          'redis_hll_counters.count_distinct_namespace_id_from_delete_security_attribute_weekly'
+        )
+    end
+
     context 'when destroying an editable attribute' do
       it_behaves_like 'successfully destroys attribute'
     end
 
     context 'when trying to destroy a locked attribute' do
       let(:attribute_id) { locked_attribute.to_global_id.to_s }
+
+      it 'does not trigger an internal event' do
+        expect { post_graphql_mutation(mutation, current_user: current_user) }
+          .not_to trigger_internal_events('delete_security_attribute')
+      end
 
       it 'returns an error and does not destroy the attribute' do
         mutation = graphql_mutation(:security_attribute_destroy, arguments)

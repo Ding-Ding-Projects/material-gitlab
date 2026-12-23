@@ -4,11 +4,14 @@ import { mountExtended } from 'helpers/vue_test_utils_helper';
 import { stubComponent } from 'helpers/stub_component';
 import CodeBlockBubbleMenu from '~/content_editor/components/bubble_menus/code_block_bubble_menu.vue';
 import eventHubFactory from '~/helpers/event_hub_factory';
+import { copyToClipboard } from '~/lib/utils/copy_to_clipboard';
 import BubbleMenu from '~/content_editor/components/bubble_menus/bubble_menu.vue';
 import CodeBlockHighlight from '~/content_editor/extensions/code_block_highlight';
 import Diagram from '~/content_editor/extensions/diagram';
 import codeBlockLanguageLoader from '~/content_editor/services/code_block_language_loader';
 import { createTestEditor, emitEditorEvent } from '../../test_utils';
+
+jest.mock('~/lib/utils/copy_to_clipboard');
 
 describe('content_editor/components/bubble_menus/code_block_bubble_menu', () => {
   let wrapper;
@@ -99,13 +102,12 @@ describe('content_editor/components/bubble_menus/code_block_bubble_menu', () => 
   describe('copy button', () => {
     it('copies the text of the code block', async () => {
       const content = 'var a = Math.PI / 2;';
-      jest.spyOn(navigator.clipboard, 'writeText');
 
       tiptapEditor.commands.insertContent(preTag({ language: 'javascript', content }));
 
       await wrapper.findComponentByTestId('copy-code-block').vm.$emit('click');
 
-      expect(navigator.clipboard.writeText).toHaveBeenCalledWith(content);
+      expect(copyToClipboard).toHaveBeenCalledWith(content);
     });
   });
 

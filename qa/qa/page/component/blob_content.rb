@@ -22,7 +22,7 @@ module QA
             element 'copy-contents-button'
           end
 
-          base.view 'app/assets/javascripts/vue_shared/components/source_viewer/source_viewer.vue' do
+          base.view 'app/assets/javascripts/blob/components/source_viewer/source_viewer.vue' do
             element 'blob-viewer-file-content'
           end
         end
@@ -56,13 +56,15 @@ module QA
         end
 
         def has_normalized_ws_text?(text, wait: Capybara.default_max_wait_time)
-          if has_element?('blob-viewer-file-content', wait: 1)
-            # The blob viewer renders line numbers and whitespace in a way that doesn't match the source file
-            # This isn't a visual validation test, so we ignore line numbers and whitespace
-            find_element('blob-viewer-file-content', wait: 0).text.gsub(/^\d+\s|\s*/, '')
-              .start_with?(text.gsub(/\s*/, ''))
-          else
-            has_text?(text.gsub(/\s+/, " "), wait: wait)
+          wait_until(max_duration: wait, reload: false, raise_on_failure: false) do
+            if has_element?('blob-viewer-file-content', wait: 0)
+              # The blob viewer renders line numbers and whitespace in a way that doesn't match the source file
+              # This isn't a visual validation test, so we ignore line numbers and whitespace
+              find_element('blob-viewer-file-content', wait: 0).text.gsub(/^\d+\s|\s*/, '')
+                .start_with?(text.gsub(/\s*/, ''))
+            else
+              has_text?(text.gsub(/\s+/, " "), wait: 0)
+            end
           end
         end
 

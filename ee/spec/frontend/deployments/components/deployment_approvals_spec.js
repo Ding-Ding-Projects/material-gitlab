@@ -53,10 +53,16 @@ describe('ee/deployments/components/deployment_approvals.vue', () => {
     );
   });
 
-  it('shows the approval table when deployment needs approval', () => {
-    createComponent();
+  describe('when the deployment requires approvals', () => {
+    beforeEach(() => {
+      createComponent();
+    });
 
-    expect(findMultipleApprovalRulesTable().props('rules')).toBe(deployment.approvalSummary.rules);
+    it('shows the approval table', () => {
+      expect(findMultipleApprovalRulesTable().props('rules')).toBe(
+        deployment.approvalSummary.rules,
+      );
+    });
   });
 
   describe('has approved', () => {
@@ -64,7 +70,7 @@ describe('ee/deployments/components/deployment_approvals.vue', () => {
       createComponent();
     });
 
-    it('should hide the comment form', () => {
+    it('hides the comment form', () => {
       expect(findCommentBox().exists()).toBe(false);
       expect(findButtons()).toHaveLength(0);
     });
@@ -92,24 +98,27 @@ describe('ee/deployments/components/deployment_approvals.vue', () => {
       expect(findCommentBox().exists()).toBe(true);
     });
 
-    it.each`
+    describe.each`
       buttonFinder         | otherButton          | status
       ${findApproveButton} | ${findRejectButton}  | ${'APPROVED'}
       ${findRejectButton}  | ${findApproveButton} | ${'REJECTED'}
-    `(
-      'fires the $status action when appropriate button clicked',
-      async ({ buttonFinder, otherButton, status }) => {
-        let resolveFn;
+    `('when the $status button is clicked', ({ buttonFinder, otherButton, status }) => {
+      let resolveFn;
+      let button;
+
+      beforeEach(async () => {
         mockApprove.mockReturnValue(
           new Promise((resolve) => {
             resolveFn = resolve;
           }),
         );
-        const button = buttonFinder();
+        button = buttonFinder();
         button.vm.$emit('click');
 
         await nextTick();
+      });
 
+      it(`fires the ${status} action`, async () => {
         expect(button.props('loading')).toBe(true);
         expect(otherButton().props('disabled')).toBe(true);
         expect(otherButton().props('loading')).toBe(false);
@@ -127,8 +136,8 @@ describe('ee/deployments/components/deployment_approvals.vue', () => {
 
         expect(wrapper.emitted('change')).toEqual([[]]);
         expect(findCommentBox().props('value')).toBe('');
-      },
-    );
+      });
+    });
 
     it('shows an error message if one is returned', async () => {
       const error = 'ERROR!!!';
@@ -180,18 +189,24 @@ describe('ee/deployments/components/deployment_approvals.vue', () => {
       },
     );
 
-    it('uses the correct `representedAs` when get `selectedRule` from the multiple approval rules table', () => {
+    describe('when a rule is selected in the multiple approval rules table', () => {
       const selectedRule = 'Maintainers';
-      findMultipleApprovalRulesTable().vm.$emit('select-rule', selectedRule);
-      findApproveButton().vm.$emit('click');
 
-      expect(mockApprove).toHaveBeenCalledWith({
-        input: {
-          comment: '',
-          id: deployment.id,
-          representedAs: selectedRule,
-          status: 'APPROVED',
-        },
+      beforeEach(() => {
+        findMultipleApprovalRulesTable().vm.$emit('select-rule', selectedRule);
+      });
+
+      it('uses the correct `representedAs`', () => {
+        findApproveButton().vm.$emit('click');
+
+        expect(mockApprove).toHaveBeenCalledWith({
+          input: {
+            comment: '',
+            id: deployment.id,
+            representedAs: selectedRule,
+            status: 'APPROVED',
+          },
+        });
       });
     });
   });

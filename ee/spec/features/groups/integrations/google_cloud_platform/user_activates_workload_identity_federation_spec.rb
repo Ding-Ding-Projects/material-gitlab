@@ -29,6 +29,6 @@ RSpec.describe 'User activates Workload Identity Federation', feature_category: 
 
     click_save_integration
 
-    expect(page).to have_content("#{integration.title} settings saved and active.")
+    expect(page).to have_text("#{integration.title} settings saved and active.")
   end
 end

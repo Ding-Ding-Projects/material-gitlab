@@ -9,7 +9,6 @@ RSpec.shared_examples 'a GraphQL mutation for updating secrets permissions' do |
   # - provision_secrets_manager (method to provision the secrets manager)
   # - params (the mutation parameters)
   # - service_class (the service class for deleting permissions)
-  # - feature_flag_name (the feature flag name to check)
   # - update_permission (method to setup and create the permission to delete)
 
   let_it_be(:other_user, freeze: false) { create(:user) }
@@ -118,6 +117,23 @@ RSpec.shared_examples 'a GraphQL mutation for updating secrets permissions' do |
           it_behaves_like 'a successful update'
         end
 
+        context 'when update is granted without create' do
+          let(:actions) { %w[READ UPDATE] }
+
+          it_behaves_like 'a successful update'
+        end
+
+        context 'when create and update are both granted' do
+          let(:actions) { %w[READ CREATE UPDATE] }
+
+          it 'returns write in place of create and update' do
+            post_mutation
+
+            expect(mutation_response['errors']).to be_empty
+            expect(graphql_data_at(mutation_name, :secrets_permission, :actions)).to contain_exactly('READ', 'WRITE')
+          end
+        end
+
         context 'when read_value is granted then revoked' do
           # Note: the including spec must also define `secrets_manager_namespace_path`.
           let(:api_policy_name) do
@@ -142,54 +158,26 @@ RSpec.shared_examples 'a GraphQL mutation for updating secrets permissions' do |
         end
       end
 
-      context 'and principal is a Group' do
-        let(:principal_group) { shared_group }
-        let(:principal) { principal_group }
+      context 'and principal type is the removed GROUP value' do
         let(:principal_type) { 'GROUP' }
+        let(:principal_params) { { id: shared_group.id, type: principal_type } }
 
-        let(:principal_params) do
-          { group_path: principal_group.full_path, type: principal_type }
+        it 'is rejected by the schema' do
+          post_mutation
+          expect_graphql_errors_to_include(
+            /was provided invalid value for principal\.type \(Expected "GROUP" to be one of/
+          )
         end
+      end
 
-        it_behaves_like 'a successful update'
+      context 'and principal id is missing' do
+        let(:principal_params) { { type: principal_type } }
 
-        context 'when principal is a Group using id (backward compatibility)' do
-          let(:principal_params) do
-            { id: principal_group.id, type: principal_type }
-          end
-
-          it_behaves_like 'a successful update'
-        end
-
-        context 'when group_path does not exist' do
-          let(:principal_params) do
-            { group_path: 'non/existent/group', type: principal_type }
-          end
-
-          it 'returns an error' do
-            post_mutation
-            expect_graphql_errors_to_include("Group 'non/existent/group' not found")
-          end
-        end
-
-        context 'when neither id nor group_path is provided' do
-          let(:principal_params) do
-            { type: principal_type }
-          end
-
-          it 'returns an error' do
-            post_mutation
-            expect_graphql_errors_to_include('Either id or group_path must be provided to identify the principal group')
-          end
-        end
-
-        context 'when group_path is used with non-Group type without id' do
-          let(:principal_type) { 'USER' }
-
-          it 'returns an error' do
-            post_mutation
-            expect_graphql_errors_to_include('id must be provided to identify the principal')
-          end
+        it 'is rejected by the schema' do
+          post_mutation
+          expect_graphql_errors_to_include(
+            /was provided invalid value for principal\.id \(Expected value to not be null\)/
+          )
         end
       end
 
@@ -212,14 +200,5 @@ RSpec.shared_examples 'a GraphQL mutation for updating secrets permissions' do |
         end
       end
     end
-  end
-
-  context "and feature flag is disabled" do
-    before do
-      stub_feature_flags(feature_flag_name => false)
-      resource.add_owner(current_user)
-    end
-
-    it_behaves_like 'a mutation on an unauthorized resource'
   end
 end

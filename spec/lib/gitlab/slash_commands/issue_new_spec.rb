@@ -2,26 +2,26 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::SlashCommands::IssueNew do
+RSpec.describe Gitlab::SlashCommands::IssueNew, feature_category: :integrations do
   describe '#execute' do
     let(:project) { create(:project) }
     let(:user) { create(:user) }
-    let(:chat_name) { double(:chat_name, user: user) }
+    let(:chat_name) { instance_double(ChatName, user: user) }
     let(:regex_match) { described_class.match("issue create bird is the word") }
 
     before do
       project.add_maintainer(user)
     end
 
-    subject do
+    subject(:execute) do
       described_class.new(project, chat_name).execute(regex_match)
     end
 
     context 'without description' do
       it 'creates the issue' do
-        expect { subject }.to change { project.issues.count }.by(1)
+        expect { execute }.to change { project.issues.count }.by(1)
 
-        expect(subject[:response_type]).to be(:in_channel)
+        expect(execute[:response_type]).to be(:in_channel)
       end
     end
 
@@ -30,7 +30,7 @@ RSpec.describe Gitlab::SlashCommands::IssueNew do
       let(:regex_match) { described_class.match("issue create bird is the word\n#{description}") }
 
       it 'creates the issue with description' do
-        subject
+        execute
 
         expect(Issue.last.description).to eq(description)
       end
@@ -41,7 +41,7 @@ RSpec.describe Gitlab::SlashCommands::IssueNew do
       let(:regex_match) { described_class.match("issue create bird is the word\n\n#{description}\n") }
 
       it 'creates the issue' do
-        expect { subject }.to change { project.issues.count }.by(1)
+        expect { execute }.to change { project.issues.count }.by(1)
       end
     end
 
@@ -50,8 +50,8 @@ RSpec.describe Gitlab::SlashCommands::IssueNew do
       let(:regex_match) { described_class.match("issue create #{'a' * 512}}") }
 
       it 'displays the errors' do
-        expect(subject[:response_type]).to be(:ephemeral)
-        expect(subject[:text]).to match("- Title is too long")
+        expect(execute[:response_type]).to be(:ephemeral)
+        expect(execute[:text]).to match("- Title is too long")
       end
 
       context 'when create issue service return an unrecoverable error' do
@@ -64,8 +64,8 @@ RSpec.describe Gitlab::SlashCommands::IssueNew do
         end
 
         it 'displays the errors' do
-          expect(subject[:response_type]).to be(:ephemeral)
-          expect(subject[:text]).to eq('unauthorized')
+          expect(execute[:response_type]).to be(:ephemeral)
+          expect(execute[:text]).to eq('unauthorized')
         end
       end
     end

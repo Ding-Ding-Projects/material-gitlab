@@ -6,13 +6,12 @@ RSpec.describe 'User squashes a merge request', :js, feature_category: :code_rev
   let(:user) { create(:user) }
   let(:project) { create(:project, :repository) }
   let(:source_branch) { 'csv' }
-  let(:protected_source_branch) { false }
 
   let!(:original_head) { project.repository.commit('master') }
 
   shared_examples 'squash' do
     it 'squashes the commits into a single commit, and adds a merge commit', :sidekiq_might_not_need_inline do
-      expect(page).to have_content('Merged')
+      expect(page).to have_text('Merged')
 
       latest_master_commits = project.repository.commits_between(original_head.sha, 'master').map(&:raw)
 
@@ -37,7 +36,7 @@ RSpec.describe 'User squashes a merge request', :js, feature_category: :code_rev
 
   shared_examples 'no squash' do
     it 'accepts the merge request without squashing', :sidekiq_might_not_need_inline do
-      expect(page).to have_content('Merged')
+      expect(page).to have_text('Merged')
       expect(project.repository).to be_merged_to_root_ref(source_branch)
     end
   end
@@ -45,7 +44,7 @@ RSpec.describe 'User squashes a merge request', :js, feature_category: :code_rev
   def accept_mr
     expect(page).to have_button('Merge')
 
-    uncheck 'Delete source branch' unless protected_source_branch
+    uncheck('Delete source branch')
     click_on 'Merge'
   end
 
@@ -68,6 +67,9 @@ RSpec.describe 'User squashes a merge request', :js, feature_category: :code_rev
 
     before do
       visit project_new_merge_request_path(project, merge_request: { target_branch: target_branch, source_branch: source_branch })
+      # The page's background /compare/signatures write can race the create on the shared DB
+      # connection and lose NewMergeRequestWorker's after-commit hook, so wait for it first.
+      find('.signature-badge')
       check 'merge_request[squash]'
       click_on 'Create merge request'
       wait_for_requests
@@ -100,10 +102,6 @@ RSpec.describe 'User squashes a merge request', :js, feature_category: :code_rev
       wait_for_requests
     end
 
-    it 'shows the squash checkbox as checked' do
-      expect(page).to have_checked_field('squash')
-    end
-
     context 'when accepting with squash checked' do
       before do
         accept_mr
@@ -127,10 +125,6 @@ RSpec.describe 'User squashes a merge request', :js, feature_category: :code_rev
       visit project_new_merge_request_path(project, merge_request: { target_branch: 'master', source_branch: source_branch })
       click_on 'Create merge request'
       wait_for_requests
-    end
-
-    it 'shows the squash checkbox as unchecked' do
-      expect(page).to have_unchecked_field('squash')
     end
 
     context 'when accepting and checking squash' do

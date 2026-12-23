@@ -13,14 +13,14 @@ RSpec.describe VirtualRegistries::Packages::Maven::Local::Upstreams::BaseService
   subject(:execute) { service.execute }
 
   describe '#execute' do
-    it 'raises NotImplementedError for allowed?' do
-      expect { execute }.to raise_error(NotImplementedError, /must implement #allowed\?/)
+    it 'raises Gitlab::AbstractMethodError for allowed?' do
+      expect { execute }.to raise_error(::Gitlab::AbstractMethodError, /must implement #allowed\?/)
     end
 
     context 'when allowed? is stubbed' do
-      it 'raises NotImplementedError for process_upstream' do
+      it 'raises Gitlab::AbstractMethodError for process_upstream' do
         expect(service).to receive(:allowed?).and_return(true)
-        expect { execute }.to raise_error(NotImplementedError, /must implement #process_upstream/)
+        expect { execute }.to raise_error(::Gitlab::AbstractMethodError, /must implement #process_upstream/)
       end
     end
   end

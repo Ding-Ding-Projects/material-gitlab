@@ -11,11 +11,11 @@ RSpec.shared_examples 'renders registration features settings link' do
     end
 
     it 'does not render settings link', :aggregate_failures do
-      expect(rendered).not_to have_link(s_('RegistrationFeatures|Enable Service Ping and register for this feature.'))
+      expect(rendered).to have_no_link(s_('RegistrationFeatures|Enable Service Ping and register for this feature.'))
     end
   end
 
-  context 'as admin' do
+  context 'as admin', :enable_admin_mode do
     before do
       allow(view).to receive(:current_user) { admin }
       allow(view).to receive(:can?).with(admin, :admin_group, anything).and_return(true)

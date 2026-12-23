@@ -22,7 +22,7 @@ RSpec.describe 'Epic in issue sidebar', :js, feature_category: :team_planning do
   let_it_be(:subissue) { create(:issue, project: subproject) }
 
   shared_examples 'epic in issue sidebar' do
-    context 'projects within a group' do
+    context 'for projects within a group' do
       before do
         visit project_issue_path(project, issue)
       end
@@ -49,7 +49,7 @@ RSpec.describe 'Epic in issue sidebar', :js, feature_category: :team_planning do
       end
     end
 
-    context 'project within a subgroup' do
+    context 'for a project within a subgroup' do
       before do
         visit project_issue_path(subproject, issue)
       end
@@ -63,7 +63,7 @@ RSpec.describe 'Epic in issue sidebar', :js, feature_category: :team_planning do
       end
     end
 
-    context 'personal projects' do
+    context 'for personal projects' do
       # TODO update test to not expect testid once https://gitlab.com/gitlab-org/gitlab/-/issues/553969 is complete
       it 'does not show epic in issue sidebar' do
         personal_project = create(:project, :public)
@@ -89,7 +89,7 @@ RSpec.describe 'Epic in issue sidebar', :js, feature_category: :team_planning do
         stub_application_setting(check_namespace_plan: true)
       end
 
-      context 'group has license' do
+      context 'when group has license' do
         before do
           create(:gitlab_subscription, :ultimate, namespace: group)
         end
@@ -97,7 +97,7 @@ RSpec.describe 'Epic in issue sidebar', :js, feature_category: :team_planning do
         it_behaves_like 'epic in issue sidebar'
       end
 
-      context 'group has no license' do
+      context 'when group has no license' do
         # TODO update test to not expect testid once https://gitlab.com/gitlab-org/gitlab/-/issues/553969 is complete
         it 'does not show epic for public projects and groups' do
           visit project_issue_path(project, issue)
@@ -109,9 +109,12 @@ RSpec.describe 'Epic in issue sidebar', :js, feature_category: :team_planning do
   end
 
   context 'when epics unavailable' do
+    before_all do
+      group.add_owner(user)
+    end
+
     before do
       stub_licensed_features(epics: false)
-      group.add_owner(user)
       sign_in(user)
     end
 

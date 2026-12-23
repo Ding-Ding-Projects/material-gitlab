@@ -3,7 +3,7 @@
 module Gitlab
   module SidekiqMiddleware
     class QueryAnalyzer
-      def call(worker, job, queue)
+      def call(_worker, _job, _queue)
         ::Gitlab::Database::QueryAnalyzer.instance.within { yield }
       end
     end

@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Your project's merge method determines whether to squash commits before merging, and if merge commits are created when work merges.
 title: Merge methods
 ---
@@ -119,7 +119,7 @@ The squash merge graph is also equivalent to these commands:
   ```
 
 If you continue working on a long-running source branch after a squash merge, subsequent
-merge requests may show previously merged commits and a warning that the source branch is behind the target branch.
+merge requests might show previously merged commits and a warning that the source branch is behind the target branch.
 For more information, see [long-running branch behavior](../squash_and_merge.md#long-running-branch-behavior).
 
 ## Merge commit with semi-linear history
@@ -266,7 +266,7 @@ conditions are true:
 - The target branch is ahead of the source branch.
 - A conflict-free rebase is not possible.
 
-Rebasing may be required before squashing, even though squashing can itself be
+Rebasing might be required before squashing, even though squashing can itself be
 considered equivalent to rebasing.
 
 ### Automatic rebase before merge
@@ -323,7 +323,9 @@ To rebase a merge request's branch without triggering a CI/CD pipeline, select
 This option is:
 
 - Available when fast-forward merge is not possible but a conflict-free rebase is possible.
-- Not available when the **Pipelines must succeed** option is enabled.
+- Not available when the **Pipelines must succeed** option is enabled, unless
+  [**Skipped pipelines are considered successful**](../auto_merge.md#allow-merge-after-skipped-pipelines)
+  is also enabled.
 
 Rebasing without a CI/CD pipeline saves resources in projects with a semi-linear
 workflow that requires frequent rebases.

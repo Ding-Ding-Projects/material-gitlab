@@ -24,5 +24,15 @@ RSpec.describe 'Projects::Settings::BranchRules', feature_category: :source_code
 
       expect(response).to have_gitlab_http_status(:ok)
     end
+
+    context 'when user is an auditor' do
+      let(:user) { create(:user, :auditor) }
+
+      it 'returns not_found' do
+        get project_settings_repository_branch_rules_path(project)
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
   end
 end

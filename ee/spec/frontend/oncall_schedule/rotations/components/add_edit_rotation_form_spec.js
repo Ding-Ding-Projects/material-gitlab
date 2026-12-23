@@ -13,13 +13,8 @@ const schedule =
 describe('AddEditRotationForm', () => {
   let wrapper;
 
-  const createComponent = ({ data = {}, props = {} } = {}) => {
+  const createComponent = ({ props = {} } = {}) => {
     wrapper = shallowMountExtended(AddEditRotationForm, {
-      data() {
-        return {
-          ...data,
-        };
-      },
       propsData: merge(
         {
           schedule,
@@ -54,19 +49,18 @@ describe('AddEditRotationForm', () => {
       createComponent();
     });
 
-    it.each`
+    describe.each`
       index | type                | validationState | value
       ${0}  | ${'name'}           | ${true}         | ${'true'}
       ${1}  | ${'participants'}   | ${false}        | ${undefined}
       ${2}  | ${'rotationLength'} | ${false}        | ${undefined}
       ${3}  | ${'startsAt'}       | ${false}        | ${undefined}
-    `(
-      'form validation for $type returns $value when passed validate state of $validationState',
-      ({ index, value }) => {
+    `('when $type is passed a validation state of $validationState', ({ index, value }) => {
+      it('passes the matching state to its form group', () => {
         const formGroup = findRotationFormGroups();
         expect(formGroup.at(index).attributes('state')).toBe(value);
-      },
-    );
+      });
+    });
   });
 
   describe('Rotation length and start time', () => {
@@ -259,7 +253,7 @@ describe('AddEditRotationForm', () => {
       expect(findUserSelector().emitted().input[0][0]).toEqual(participants);
     });
 
-    it('when text input is blurred the text input clears', () => {
+    it('clears the text input on blur', () => {
       const tokenSelector = findUserSelector();
       tokenSelector.vm.$emit('blur');
 

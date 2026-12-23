@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Admin::GitlabCreditsDashboardController, :enable_admin_mode, feature_category: :consumables_cost_management do
+RSpec.describe Admin::GitlabCreditsDashboardController, :enable_admin_mode, feature_category: :usage_visibility do
   let(:admin) { create(:admin) }
 
   before do
@@ -56,12 +56,6 @@ RSpec.describe Admin::GitlabCreditsDashboardController, :enable_admin_mode, feat
 
         expect(response.body).to include('gon.display_gitlab_credits_user_data=true')
       end
-    end
-
-    it 'pushes wallet_agnostic_credits_dashboard feature flag to the frontend' do
-      request
-
-      expect(response.body).to include('"walletAgnosticCreditsDashboard":true')
     end
   end
 end

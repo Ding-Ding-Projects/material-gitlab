@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe 'Creating bridge with inputs', feature_category: :pipeline_composition do
   let_it_be(:project) { create(:project, :small_repo) }
-  let_it_be(:user) { create(:user) }
+  let_it_be(:user) { create(:user, maintainer_of: project) }
 
   let_it_be(:spec_inputs_config) do
     <<~YAML
@@ -38,7 +38,6 @@ RSpec.describe 'Creating bridge with inputs', feature_category: :pipeline_compos
       branch_name: 'master')
     project.repository.create_file(user, 'child.yml', spec_inputs_config, message: 'spec inputs',
       branch_name: 'master')
-    project.add_maintainer(user)
   end
 
   context 'when a trigger job contains inputs', :sidekiq_inline do

@@ -9,21 +9,6 @@ module API
       urgency :low
 
       helpers do
-        def ensure_knowledge_graph_enabled!
-          # Backend admin API for indexer namespace enrollment: gated on knowledge_graph_infra.
-          return if Feature.enabled?(:knowledge_graph_infra, :instance)
-
-          error!(
-            'knowledge_graph_infra feature flag is not enabled', 400
-          )
-        end
-
-        def ensure_orbit_enroll_namespace_enabled!(namespace)
-          return if Feature.enabled?(:orbit_enroll_namespace, namespace)
-
-          error!('orbit_enroll_namespace feature flag is not enabled', 400)
-        end
-
         def ensure_orbit_licensed!
           forbidden! unless ::License.feature_available?(:orbit)
         end
@@ -32,6 +17,14 @@ module API
           return if namespace.root?
 
           error!('Namespace must be a root namespace', 400)
+        end
+
+        def render_turn_on_error!(result)
+          case result.reason
+          when :forbidden, :trial_required, :purchase_required, :trial_ended then forbidden!(result.message)
+          when :unavailable then service_unavailable!(result.message)
+          else bad_request!(result.message)
+          end
         end
       end
 
@@ -45,6 +38,7 @@ module API
           desc 'Get all enabled namespaces for Knowledge Graph' do
             detail 'This endpoint retrieves all namespaces that have Knowledge Graph enabled'
             success Entities::Analytics::KnowledgeGraph::EnabledNamespace
+            is_array true
             failure [
               { code: 400, message: '400 Bad Request' },
               { code: 401, message: '401 Unauthorized' },
@@ -52,11 +46,11 @@ module API
             ]
             tags ['knowledge_graph']
           end
+          route_setting :tier, :premium
           route_setting :authorization,
-            permissions: :read_knowledge_graph_enabled_namespace, boundary_type: :instance
-          get do
-            ensure_knowledge_graph_enabled!
-
+            permissions: :read_knowledge_graph_enabled_namespace, boundary_type: :instance,
+            assignable_when: [:admin]
+          get do # rubocop:disable API/ListEndpointPagination -- capped at MAX_RESULTS (20)
             enabled_namespaces = ::Analytics::KnowledgeGraph::EnabledNamespace.recent.with_limit(MAX_RESULTS)
 
             present enabled_namespaces, with: Entities::Analytics::KnowledgeGraph::EnabledNamespace
@@ -69,26 +63,29 @@ module API
               { code: 400, message: '400 Bad Request' },
               { code: 401, message: '401 Unauthorized' },
               { code: 403, message: '403 Forbidden' },
-              { code: 404, message: '404 Not found' }
+              { code: 404, message: '404 Not found' },
+              { code: 503, message: '503 Service Unavailable' }
             ]
             tags ['knowledge_graph']
           end
           params do
-            requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the namespace'
+            requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the namespace.'
           end
+          route_setting :tier, :premium
           route_setting :authorization,
-            permissions: :create_knowledge_graph_enabled_namespace, boundary_type: :instance
+            permissions: :create_knowledge_graph_enabled_namespace, boundary_type: :instance,
+            assignable_when: [:admin]
           put ':id' do
-            ensure_knowledge_graph_enabled!
-
             namespace = find_namespace!(params[:id])
             ensure_root_namespace!(namespace)
-            ensure_orbit_enroll_namespace_enabled!(namespace)
 
-            enabled_namespace = ::Analytics::KnowledgeGraph::EnabledNamespace
-              .create_or_find_by(root_namespace_id: namespace.id) # rubocop:disable Performance/ActiveRecordSubtransactionMethods -- only called from this API
+            result = ::Analytics::KnowledgeGraph::ToggleNamespaceService
+              .new(group: namespace, current_user: current_user, enabled: true)
+              .execute
+            render_turn_on_error!(result) if result.error?
 
-            present enabled_namespace, with: Entities::Analytics::KnowledgeGraph::EnabledNamespace
+            present namespace.knowledge_graph_enabled_namespace,
+              with: Entities::Analytics::KnowledgeGraph::EnabledNamespace
           end
 
           desc 'Disable a namespace for Knowledge Graph' do
@@ -103,13 +100,13 @@ module API
             tags ['knowledge_graph']
           end
           params do
-            requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the namespace'
+            requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the namespace.'
           end
+          route_setting :tier, :premium
           route_setting :authorization,
-            permissions: :delete_knowledge_graph_enabled_namespace, boundary_type: :instance
+            permissions: :delete_knowledge_graph_enabled_namespace, boundary_type: :instance,
+            assignable_when: [:admin]
           delete ':id' do
-            ensure_knowledge_graph_enabled!
-
             namespace = find_namespace!(params[:id])
             ensure_root_namespace!(namespace)
 

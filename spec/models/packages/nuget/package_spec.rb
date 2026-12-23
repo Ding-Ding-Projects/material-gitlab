@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Packages::Nuget::Package, type: :model, feature_category: :package_registry do
+RSpec.describe Packages::Nuget::Package, feature_category: :package_registry do
   using RSpec::Parameterized::TableSyntax
 
   describe 'relationships' do
@@ -35,7 +35,9 @@ RSpec.describe Packages::Nuget::Package, type: :model, feature_category: :packag
   end
 
   describe '.with_nuget_version_or_normalized_version' do
-    let_it_be(:nuget_package) { create(:nuget_package, :with_metadatum, version: '1.0.7+r3456') }
+    let_it_be(:nuget_package) do
+      create(:nuget_package, :with_metadatum, version: '1.0.7+r3456', without_package_files: true)
+    end
 
     subject { described_class.with_nuget_version_or_normalized_version(version, with_normalized: with_normalized) }
 
@@ -44,6 +46,8 @@ RSpec.describe Packages::Nuget::Package, type: :model, feature_category: :packag
       '1.0.7'       | false | []
       '1.0.7+r3456' | true  | [ref(:nuget_package)]
       '1.0.7+r3456' | false | [ref(:nuget_package)]
+      '1.0.7.0'     | false | []
+      '1.0.7+other' | false | []
     end
 
     with_them do
@@ -51,19 +55,87 @@ RSpec.describe Packages::Nuget::Package, type: :model, feature_category: :packag
     end
   end
 
-  describe '.without_nuget_temporary_name' do
-    let!(:package1) { create(:nuget_package) }
-    let!(:package2) { create(:nuget_package, name: Packages::Nuget::TEMPORARY_PACKAGE_NAME) }
+  describe '.order_exact_version_first' do
+    let_it_be(:four_parts) do
+      create(:nuget_package, name: 'MyPackage', version: '3.0.0.0', created_at: 2.days.ago, without_package_files: true)
+    end
 
-    subject(:result) { described_class.without_nuget_temporary_name }
+    let_it_be(:two_parts) do
+      create(:nuget_package, name: 'MyPackage', version: '3.0', created_at: 1.day.ago, without_package_files: true)
+    end
 
-    it 'does not include nuget temporary packages' do
-      expect(result).to eq([package1])
+    let_it_be(:three_parts) do
+      create(:nuget_package, name: 'MyPackage', version: '3.0.0', created_at: 3.days.ago, without_package_files: true)
+    end
+
+    subject { described_class.id_in([four_parts, two_parts, three_parts]).order_exact_version_first(version) }
+
+    where(:version, :expected) do
+      '3.0.0.0' | [ref(:four_parts), ref(:two_parts), ref(:three_parts)]
+      '3.0.0'   | [ref(:three_parts), ref(:two_parts), ref(:four_parts)]
+      '3.0'     | [ref(:two_parts), ref(:four_parts), ref(:three_parts)]
+      '3.00'    | [ref(:two_parts), ref(:four_parts), ref(:three_parts)]
+    end
+
+    with_them do
+      it { is_expected.to eq(expected) }
+    end
+
+    context 'with build metadata' do
+      let_it_be(:prerelease) do
+        create(
+          :nuget_package, name: 'MyPackage', version: '2.0.0-alpha', created_at: 3.days.ago,
+          without_package_files: true
+        )
+      end
+
+      let_it_be(:with_metadata) do
+        create(
+          :nuget_package, name: 'MyPackage', version: '2.0.0-alpha+Build', created_at: 2.days.ago,
+          without_package_files: true
+        )
+      end
+
+      let_it_be(:longer_label) do
+        create(
+          :nuget_package, name: 'MyPackage', version: '2.0.0-alphabet', created_at: 1.day.ago,
+          without_package_files: true
+        )
+      end
+
+      subject { described_class.id_in([prerelease, with_metadata, longer_label]).order_exact_version_first(version) }
+
+      where(:version, :expected) do
+        '2.0.0-alpha'       | [ref(:with_metadata), ref(:prerelease), ref(:longer_label)]
+        '2.0.0-ALPHA'       | [ref(:with_metadata), ref(:prerelease), ref(:longer_label)]
+        '2.0.0-alpha+build' | [ref(:with_metadata), ref(:prerelease), ref(:longer_label)]
+        '2.0.0-alpha+other' | [ref(:with_metadata), ref(:prerelease), ref(:longer_label)]
+        '+'                 | [ref(:longer_label), ref(:with_metadata), ref(:prerelease)]
+      end
+
+      with_them do
+        it { is_expected.to eq(expected) }
+      end
+    end
+
+    context 'with the CASE branches' do
+      subject(:sql) { described_class.order_exact_version_first(version).to_sql }
+
+      # Without build metadata, a branch for the version without it would repeat the first one.
+      where(:version, :branches) do
+        '3.0'               | 1
+        '2.0.0-alpha'       | 1
+        '2.0.0-alpha+build' | 2
+      end
+
+      with_them do
+        it { expect(sql.scan(/\bWHEN\b/).size).to eq(branches) }
+      end
     end
   end
 
   describe '.including_dependency_links_with_nuget_metadatum' do
-    let_it_be(:package) { create(:nuget_package) }
+    let_it_be(:package) { create(:nuget_package, without_package_files: true) }
     let_it_be(:packages_dependency_link) { create(:packages_dependency_link, :with_nuget_metadatum, package: package) }
 
     subject(:result) { described_class.including_dependency_links_with_nuget_metadatum }
@@ -79,7 +151,7 @@ RSpec.describe Packages::Nuget::Package, type: :model, feature_category: :packag
   end
 
   describe '.preload_nuget_metadatum' do
-    let_it_be(:package) { create(:nuget_package, :with_metadatum) }
+    let_it_be(:package) { create(:nuget_package, :with_metadatum, without_package_files: true) }
 
     subject(:result) { described_class.preload_nuget_metadatum }
 
@@ -98,13 +170,63 @@ RSpec.describe Packages::Nuget::Package, type: :model, feature_category: :packag
     end
   end
 
-  describe '#normalized_nuget_version' do
-    let_it_be(:package) { create(:nuget_package, :with_metadatum, version: '1.0') }
+  describe '#nuget_file_name' do
+    let(:package) { build(:nuget_package, name: 'MyPackage', version: version) }
 
-    let(:normalized_version) { '1.0.0' }
+    subject { package.nuget_file_name(pushed_version, symbol: symbol) }
 
-    subject { package.normalized_nuget_version }
+    where(:version, :pushed_version, :symbol, :expected) do
+      '1.0.0'         | '1.0.0'             | false | 'mypackage.1.0.0.nupkg'
+      '1.0.0'         | '1.0.0'             | true  | 'mypackage.1.0.0.snupkg'
+      '1.0.0'         | '1.0.0.0'           | false | 'mypackage.1.0.0.nupkg'
+      '1.0.0.0'       | '1.0'               | true  | 'mypackage.1.0.0.0.snupkg'
+      '1.0.0'         | '1.0.0+Meta'        | false | 'mypackage.1.0.0.nupkg'
+      '1.0-RC.1'      | '1.0-rc.1'          | false | 'mypackage.1.0-rc.1.nupkg'
+      '1.0-rc.1.0'    | '1.0-rc.1'          | false | 'mypackage.1.0-rc.1.nupkg'
+      '1.0-beta'      | '1.0-beta.0'        | true  | 'mypackage.1.0-beta.0.snupkg'
+      '2.0.0-alpha+b' | '2.0.0-alpha'       | false | 'mypackage.2.0.0-alpha+b.nupkg'
+      '2.0.0-alpha'   | '2.0.0-Alpha+Build' | true  | 'mypackage.2.0.0-alpha.snupkg'
+      '2.0.0-alpha+b' | '2.0.0-alpha+c'     | false | 'mypackage.2.0.0-alpha+b.nupkg'
+    end
 
-    it { is_expected.to eq(normalized_version) }
+    with_them do
+      it { is_expected.to eq(expected) }
+    end
+  end
+
+  describe '#same_version_as?' do
+    let(:package) { build(:nuget_package, version: version) }
+
+    subject { package.same_version_as?(other_version) }
+
+    where(:version, :other_version, :expected) do
+      '1.0.0'       | '1.0.0.0+Meta'      | true
+      '2.0.0-alpha' | '2.0.0-ALPHA+build' | true
+      '1.0-rc.1.0'  | '1.0-rc.1'          | false
+      '1.0-beta'    | '1.0-beta.0+build'  | false
+    end
+
+    with_them do
+      it { is_expected.to eq(expected) }
+    end
+  end
+
+  describe '.installable_statuses' do
+    it 'excludes deprecated because it does not apply to NuGet' do
+      expect(described_class.installable_statuses).to contain_exactly(:default, :hidden)
+    end
+  end
+
+  describe '.installable' do
+    let_it_be(:default_package) { create(:nuget_package, :default, without_package_files: true) }
+    let_it_be(:hidden_package) { create(:nuget_package, :hidden, without_package_files: true) }
+    let_it_be(:deprecated_package) { create(:nuget_package, :deprecated, without_package_files: true) }
+
+    subject { described_class.installable }
+
+    it 'includes default and hidden packages but not deprecated', :aggregate_failures do
+      is_expected.to include(default_package, hidden_package)
+      is_expected.not_to include(deprecated_package)
+    end
   end
 end

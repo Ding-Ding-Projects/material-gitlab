@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe AppSec::Fuzzing::API::CiConfiguration do
+RSpec.describe AppSec::Fuzzing::API::CiConfiguration, feature_category: :fuzz_testing do
   include StubRequests
 
   describe '#scan_profiles' do
@@ -13,7 +13,7 @@ RSpec.describe AppSec::Fuzzing::API::CiConfiguration do
           described_class::PROFILES_DEFINITION_FILE
         ).to_return(body: profiles_yaml)
 
-        profiles = described_class.new(project: double(Project)).scan_profiles
+        profiles = described_class.new(project: instance_double(Project)).scan_profiles
 
         expect(profiles.first.name).to eq('Quick-10')
       end
@@ -22,7 +22,7 @@ RSpec.describe AppSec::Fuzzing::API::CiConfiguration do
         profiles_yaml = [{ Name: 'Quick-10' }]
         allow(Rails.cache).to receive(:fetch).and_return(profiles_yaml)
 
-        profiles = described_class.new(project: double(Project)).scan_profiles
+        profiles = described_class.new(project: instance_double(Project)).scan_profiles
 
         expect(profiles.first.name).to eq('Quick-10')
         expect(Rails.cache).to have_received(:fetch)
@@ -36,7 +36,7 @@ RSpec.describe AppSec::Fuzzing::API::CiConfiguration do
             described_class::PROFILES_DEFINITION_FILE
           ).to_return(body: profiles_yaml)
 
-          profiles = described_class.new(project: double(Project)).scan_profiles
+          profiles = described_class.new(project: instance_double(Project)).scan_profiles
 
           expect(profiles).to be_empty
         end
@@ -47,7 +47,19 @@ RSpec.describe AppSec::Fuzzing::API::CiConfiguration do
       it 'returns an empty array' do
         allow(Gitlab::HTTP).to receive(:try_get)
 
-        profiles = described_class.new(project: double(Project)).scan_profiles
+        profiles = described_class.new(project: instance_double(Project)).scan_profiles
+
+        expect(profiles).to be_empty
+      end
+    end
+
+    context 'when the response body is not a YAML hash' do
+      it 'returns an empty array' do
+        stub_full_request(
+          described_class::PROFILES_DEFINITION_FILE
+        ).to_return(body: '')
+
+        profiles = described_class.new(project: instance_double(Project)).scan_profiles
 
         expect(profiles).to be_empty
       end
@@ -59,7 +71,7 @@ RSpec.describe AppSec::Fuzzing::API::CiConfiguration do
           described_class::PROFILES_DEFINITION_FILE
         ).to_return(status: [500, 'everything is broken'])
 
-        profiles = described_class.new(project: double(Project)).scan_profiles
+        profiles = described_class.new(project: instance_double(Project)).scan_profiles
 
         expect(profiles).to be_empty
       end

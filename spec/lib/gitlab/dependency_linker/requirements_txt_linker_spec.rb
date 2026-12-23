@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::DependencyLinker::RequirementsTxtLinker do
+RSpec.describe Gitlab::DependencyLinker::RequirementsTxtLinker, feature_category: :source_code_management do
   describe '.support?' do
     it 'supports requirements.txt' do
       expect(described_class.support?('requirements.txt')).to be_truthy
@@ -61,37 +61,39 @@ RSpec.describe Gitlab::DependencyLinker::RequirementsTxtLinker do
       CONTENT
     end
 
-    subject { Gitlab::Highlight.highlight(file_name, file_content) }
+    subject(:highlighted_text) { Gitlab::Highlight.highlight(file_name, file_content) }
 
     def link(name, url)
       %(<a href="#{url}" rel="nofollow noreferrer noopener" target="_blank">#{name}</a>)
     end
 
     it 'links dependencies' do
-      expect(subject).to include(link('nose', 'https://pypi.org/project/nose/'))
-      expect(subject).to include(link('nose-cov', 'https://pypi.org/project/nose-cov/'))
-      expect(subject).to include(link('beautifulsoup4', 'https://pypi.org/project/beautifulsoup4/'))
-      expect(subject).to include(link('docopt', 'https://pypi.org/project/docopt/'))
-      expect(subject).to include(link('keyring', 'https://pypi.org/project/keyring/'))
-      expect(subject).to include(link('coverage', 'https://pypi.org/project/coverage/'))
-      expect(subject).to include(link('Mopidy-Dirble', 'https://pypi.org/project/Mopidy-Dirble/'))
-      expect(subject).to include(link('rejected', 'https://pypi.org/project/rejected/'))
-      expect(subject).to include(link('green', 'https://pypi.org/project/green/'))
-      expect(subject).to include(link('Jinja2', 'https://pypi.org/project/Jinja2/'))
-      expect(subject).to include(link('Pygments', 'https://pypi.org/project/Pygments/'))
-      expect(subject).to include(link('Sphinx', 'https://pypi.org/project/Sphinx/'))
-      expect(subject).to include(link('docutils', 'https://pypi.org/project/docutils/'))
-      expect(subject).to include(link('markupsafe', 'https://pypi.org/project/markupsafe/'))
-      expect(subject).to include(link('pytest', 'https://pypi.org/project/pytest/'))
-      expect(subject).to include(link('foop', 'https://pypi.org/project/foop/'))
+      expect(highlighted_text).to include(link('nose', 'https://pypi.org/project/nose/'))
+      expect(highlighted_text).to include(link('nose-cov', 'https://pypi.org/project/nose-cov/'))
+      expect(highlighted_text).to include(link('beautifulsoup4', 'https://pypi.org/project/beautifulsoup4/'))
+      expect(highlighted_text).to include(link('docopt', 'https://pypi.org/project/docopt/'))
+      expect(highlighted_text).to include(link('keyring', 'https://pypi.org/project/keyring/'))
+      expect(highlighted_text).to include(link('coverage', 'https://pypi.org/project/coverage/'))
+      expect(highlighted_text).to include(link('Mopidy-Dirble', 'https://pypi.org/project/Mopidy-Dirble/'))
+      expect(highlighted_text).to include(link('rejected', 'https://pypi.org/project/rejected/'))
+      expect(highlighted_text).to include(link('green', 'https://pypi.org/project/green/'))
+      expect(highlighted_text).to include(link('Jinja2', 'https://pypi.org/project/Jinja2/'))
+      expect(highlighted_text).to include(link('Pygments', 'https://pypi.org/project/Pygments/'))
+      expect(highlighted_text).to include(link('Sphinx', 'https://pypi.org/project/Sphinx/'))
+      expect(highlighted_text).to include(link('docutils', 'https://pypi.org/project/docutils/'))
+      expect(highlighted_text).to include(link('markupsafe', 'https://pypi.org/project/markupsafe/'))
+      expect(highlighted_text).to include(link('pytest', 'https://pypi.org/project/pytest/'))
+      expect(highlighted_text).to include(link('foop', 'https://pypi.org/project/foop/'))
     end
 
     it 'links URLs' do
-      expect(subject).to include(link('http://wxpython.org/Phoenix/snapshot-builds/wxPython_Phoenix-3.0.3.dev1820+49a8884-cp34-none-win_amd64.whl', 'http://wxpython.org/Phoenix/snapshot-builds/wxPython_Phoenix-3.0.3.dev1820+49a8884-cp34-none-win_amd64.whl'))
+      url = 'http://wxpython.org/Phoenix/snapshot-builds/wxPython_Phoenix-3.0.3.dev1820+49a8884-cp34-none-win_amd64.whl'
+
+      expect(highlighted_text).to include(link(url, url))
     end
 
     it 'does not contain link with a newline as package name' do
-      expect(subject).not_to include(link("\n", "https://pypi.org/project/\n"))
+      expect(highlighted_text).not_to include(link("\n", "https://pypi.org/project/\n"))
     end
   end
 end

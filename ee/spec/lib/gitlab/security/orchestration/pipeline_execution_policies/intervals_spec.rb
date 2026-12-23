@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require 'fugit'
 
 RSpec.describe Gitlab::Security::Orchestration::PipelineExecutionPolicies::Intervals, feature_category: :security_policy_management do
   describe '.from_schedules' do

@@ -5,20 +5,23 @@ RSpec.describe 'PostgreSQL primary keys', feature_category: :database do
   let(:connection) { ApplicationRecord.connection }
 
   describe 'Rails version guard' do
-    it 'raises error if Rails 8.1.0 or higher is detected' do
+    let(:initializer) { Rails.root.join('config/initializers/0_postgresql_primary_keys.rb') }
+    let(:adapter) { ActiveRecord::ConnectionAdapters::PostgreSQLAdapter }
+
+    it 'does not apply the patch on Rails 8.1.0 or higher' do
       allow(Rails).to receive(:gem_version).and_return(Gem::Version.new('8.1.0'))
 
-      expect do
-        load Rails.root.join('config/initializers/0_postgresql_primary_keys.rb')
-      end.to raise_error(RuntimeError, /PostgreSQLAdapterCustomPrimaryKeys patch is no longer needed/)
+      expect(adapter).not_to receive(:prepend)
+
+      load initializer
     end
 
-    it 'does not raise error for versions less than Rails 8.1.0' do
-      allow(Rails).to receive(:gem_version).and_return(Gem::Version.new('7.2.0'))
+    it 'applies the patch for versions less than Rails 8.1.0' do
+      allow(Rails).to receive(:gem_version).and_return(Gem::Version.new('8.0.0'))
 
-      expect do
-        load Rails.root.join('config/initializers/0_postgresql_primary_keys.rb')
-      end.not_to raise_error
+      expect(adapter).to receive(:prepend).with(PostgreSQLAdapterCustomPrimaryKeys)
+
+      load initializer
     end
   end
 

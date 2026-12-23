@@ -9,22 +9,26 @@ module API
 
     helpers ::API::Helpers::ProjectApprovalRulesHelpers
 
-    feature_category :source_code_management
+    feature_category :repository_services
 
     params do
-      requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the project'
+      requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.'
     end
     resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
       segment ':id/approval_rules' do
         desc 'List all approval rules for a project' do
           detail 'Lists all approval rules and any associated details for a specified project. To restrict the list ' \
-            'of approval rules, use the `page` and `per_page` pagination parameters.'
+            'of approval rules, use the `page` and `per_page` pagination parameters. Each rule in the response ' \
+            'includes `eligible_approvers`, the users who can approve a merge request the rule applies to. ' \
+            'Eligible approvers depend on the rule configuration and on project and group membership.'
           success ::API::Entities::ProjectApprovalRule
+          is_array true
           tags %w[approval_rules]
         end
         params do
           use :pagination
         end
+        route_setting :tier, :premium
         route_setting :authorization, permissions: :read_approval_rule, boundary_type: :project
         get do
           authorize_read_project_approval_rule!
@@ -33,20 +37,25 @@ module API
         end
 
         desc 'Create an approval rule for a project' do
-          detail 'Creates an approval rule for a specified project.'
+          detail 'Creates an approval rule for a specified project. The `rule_type` field supports these rule ' \
+            'types: `any_approver`, a pre-configured default rule with `approvals_required` set to `0`; ' \
+            '`regular`, for regular merge request approval rules; and `report_approver`, used when GitLab ' \
+            'creates an approval rule from configured and enabled merge request approval policies. Do not use ' \
+            '`report_approver` when creating approval rules with this API.'
           success ::API::Entities::ProjectApprovalRule
           tags %w[approval_rules]
         end
         params do
           use :create_project_approval_rule
         end
+        route_setting :tier, :premium
         route_setting :authorization, permissions: :create_approval_rule, boundary_type: :project
         post do
           create_project_approval_rule(present_with: ::API::Entities::ProjectApprovalRule)
         end
 
         params do
-          requires :approval_rule_id, type: Integer, desc: 'The ID of an approval rule'
+          requires :approval_rule_id, type: Integer, desc: 'ID of the approval rule.'
         end
         segment ':approval_rule_id' do
           desc 'Retrieve an approval rule for a project' do
@@ -54,6 +63,7 @@ module API
             success ::API::Entities::ProjectApprovalRule
             tags %w[approval_rules]
           end
+          route_setting :tier, :premium
           route_setting :authorization, permissions: :read_approval_rule, boundary_type: :project
           get do
             authorize_read_project_approval_rule!
@@ -75,6 +85,7 @@ module API
           params do
             use :update_project_approval_rule
           end
+          route_setting :tier, :premium
           route_setting :authorization, permissions: :update_approval_rule, boundary_type: :project
           put do
             update_project_approval_rule(present_with: ::API::Entities::ProjectApprovalRule)
@@ -88,6 +99,7 @@ module API
           params do
             use :delete_project_approval_rule
           end
+          route_setting :tier, :premium
           route_setting :authorization, permissions: :delete_approval_rule, boundary_type: :project
           delete do
             destroy_project_approval_rule

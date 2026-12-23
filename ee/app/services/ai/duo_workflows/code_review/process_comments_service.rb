@@ -19,6 +19,8 @@ module Ai
             :draft_notes_created,
             :total_comments
 
+          attr_reader :comments_by_severity
+
           def initialize
             @comments_with_valid_path = 0
             @comments_with_valid_line = 0
@@ -26,6 +28,7 @@ module Ai
             @comments_line_matched_by_content = 0
             @draft_notes_created = 0
             @total_comments = 0
+            @comments_by_severity = Hash.new(0)
           end
         end
 
@@ -35,6 +38,7 @@ module Ai
           @review_bot = review_bot
           @review_output = review_output
           @metrics = Metrics.new
+          @comments_by_draft_note = {}
         end
 
         def execute
@@ -42,7 +46,6 @@ module Ai
 
           message =
             if draft_notes.empty?
-              track_review_merge_request_event('find_no_issues_duo_code_review_after_review')
               build_no_comments_message
             else
               build_summary
@@ -52,32 +55,51 @@ module Ai
             message: message,
             payload: {
               metrics: metrics,
-              draft_notes: draft_notes
+              draft_notes: draft_notes,
+              comments_by_draft_note: comments_by_draft_note,
+              no_issues_found: no_issues_found?
             }
           )
         end
 
         private
 
-        attr_reader :user, :merge_request, :review_bot, :review_output, :metrics
+        attr_reader :user, :merge_request, :review_bot, :review_output, :metrics, :comments_by_draft_note
+
+        # A refusal or a truncated response also parses to zero comments, so require the
+        # summary the model writes when it finished and found nothing.
+        def no_issues_found?
+          parsed_body.comments.empty? &&
+            parsed_body.comments_summary.blank? &&
+            parsed_body.no_issues_summary.present?
+        end
 
         def parsed_body
-          @parsed_body ||=
-            ::Gitlab::Llm::AiGateway::Completions::ReviewMergeRequest::ResponseBodyParser.new(review_output)
+          @parsed_body ||= ::Ai::DuoWorkflows::CodeReview::FindingsParser.new(review_output)
         end
 
         def build_no_comments_message
           comments_summary = parsed_body.comments_summary
 
           if comments_summary.present?
-            exclusion_message_for_excluded_files +
-              ::Gitlab::Duo::CodeReview::Messages.comments_not_posted_message(comments_summary)
+            exclusion_message_for_excluded_files + summary_message_for(comments_summary)
           else
             no_issues_summary = parsed_body.no_issues_summary
             base_message = exclusion_message_for_excluded_files + ::Gitlab::Duo::CodeReview::Messages.nothing_to_comment
             return base_message if no_issues_summary.blank?
 
             "#{base_message}\n\n#{no_issues_summary}"
+          end
+        end
+
+        # A summary with no comments at all means the review deliberately left none, because
+        # every finding it had was already covered by an existing discussion thread.
+        # Otherwise a summary without comments means none of them could be anchored to a line.
+        def summary_message_for(comments_summary)
+          if parsed_body.comments.empty?
+            ::Gitlab::Duo::CodeReview::Messages.no_new_comments_message(comments_summary)
+          else
+            ::Gitlab::Duo::CodeReview::Messages.comments_not_posted_message(comments_summary)
           end
         end
 
@@ -113,9 +135,37 @@ module Ai
             metrics.comments_with_valid_line += 1
             metrics.comments_with_custom_instructions += 1 if comment.content&.match?(CUSTOM_INSTRUCTIONS_REGEXP)
 
-            draft_note_instance = build_draft_note_instance(comment.content, diff_file, diff_line, diff_refs)
-            draft_notes << draft_note_instance if draft_note_instance
+            note = note_body_for(comment, diff_line, diff_file.diff_lines)
+            draft_note_instance = build_draft_note_instance(note, diff_file, diff_line, diff_refs)
+            next unless draft_note_instance
+
+            metrics.comments_by_severity[comment.severity] += 1 if comment.severity
+            comments_by_draft_note[draft_note_instance] = comment
+            draft_notes << draft_note_instance
           end
+        end
+
+        def note_body_for(comment, diff_line, diff_lines)
+          return comment.content if comment.suggestion.nil?
+
+          span = suggestion_span(comment, diff_line, diff_lines)
+          return comment.content if span.nil?
+
+          "#{comment.content}\n" \
+            "#{::Gitlab::Llm::Utils::CodeSuggestionFormatter.suggestion_block(comment.from, comment.suggestion, span)}"
+        end
+
+        # nil when a line between the anchor and `end_line` is missing from the diff, so the
+        # suggestion is withheld instead of rewriting lines the reader cannot see.
+        def suggestion_span(comment, diff_line, diff_lines)
+          start_line = diff_line.new_line
+          end_line = comment.end_line
+          return 1 if end_line.nil? || start_line.nil? || end_line <= start_line
+
+          covered = diff_lines.count { |line| line.new_line&.between?(start_line + 1, end_line) }
+          return unless covered == end_line - start_line
+
+          end_line - start_line + 1
         end
 
         def build_draft_note_instance(comment, diff_file, line, diff_refs)

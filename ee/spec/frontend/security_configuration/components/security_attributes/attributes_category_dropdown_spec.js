@@ -152,23 +152,33 @@ describe('AttributesCategoryDropdown', () => {
   });
 
   describe('footer section', () => {
-    it('shows Manage Attributes link when permission is true', () => {
-      createComponent({
-        category: mockSingleSelection.category,
-        attributes: mockSingleSelection.attributes,
-        canManageAttributes: true,
+    describe('when permission is true', () => {
+      beforeEach(() => {
+        createComponent({
+          category: mockSingleSelection.category,
+          attributes: mockSingleSelection.attributes,
+          canManageAttributes: true,
+        });
       });
-      expect(findButton().exists()).toBe(true);
-      expect(findButton().text()).toContain('Manage security attributes');
+
+      it('shows Manage Attributes link', () => {
+        expect(findButton().exists()).toBe(true);
+        expect(findButton().text()).toContain('Manage security attributes');
+      });
     });
 
-    it('does not show link when permission is false', () => {
-      createComponent({
-        category: mockSingleSelection.category,
-        attributes: mockSingleSelection.attributes,
-        canManageAttributes: false,
+    describe('when permission is false', () => {
+      beforeEach(() => {
+        createComponent({
+          category: mockSingleSelection.category,
+          attributes: mockSingleSelection.attributes,
+          canManageAttributes: false,
+        });
       });
-      expect(findButton().exists()).toBe(false);
+
+      it('does not show link', () => {
+        expect(findButton().exists()).toBe(false);
+      });
     });
   });
 });

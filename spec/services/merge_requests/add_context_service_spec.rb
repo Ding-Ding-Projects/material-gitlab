@@ -7,9 +7,12 @@ RSpec.describe MergeRequests::AddContextService, feature_category: :code_review_
   let(:admin) { create(:admin) }
   let(:merge_request) { create(:merge_request, source_project: project, target_project: project, author: admin) }
   let(:commits) { ["874797c3a73b60d2187ed6e2fcabd289ff75171e"] }
-  let(:raw_repository) { project.repository.raw }
 
-  subject(:service) { described_class.new(project: project, current_user: admin, params: { merge_request: merge_request, commits: commits }) }
+  subject(:service) do
+    described_class.new(
+      project: project, current_user: admin, params: { merge_request: merge_request, commits: commits }
+    )
+  end
 
   describe "#execute" do
     context "when admin mode is enabled", :enable_admin_mode do
@@ -22,7 +25,7 @@ RSpec.describe MergeRequests::AddContextService, feature_category: :code_review_
 
     context "when admin mode is disabled" do
       it "doesn't add context commit" do
-        subject.execute
+        service.execute
 
         expect(merge_request.merge_request_context_commit_diff_files.length).to eq(0)
       end
@@ -30,22 +33,29 @@ RSpec.describe MergeRequests::AddContextService, feature_category: :code_review_
 
     context "when user doesn't have permission to update merge request" do
       let(:user) { create(:user) }
-      let(:merge_request1) { create(:merge_request, source_project: project, author: user) }
 
-      subject(:service) { described_class.new(project: project, current_user: user, params: { merge_request: merge_request, commits: commits }) }
+      subject(:service) do
+        described_class.new(
+          project: project, current_user: user, params: { merge_request: merge_request, commits: commits }
+        )
+      end
 
       it "doesn't add context commit" do
-        subject.execute
+        service.execute
 
         expect(merge_request.merge_request_context_commit_diff_files.length).to eq(0)
       end
     end
 
     context "when the commits array is empty" do
-      subject(:service) { described_class.new(project: project, current_user: admin, params: { merge_request: merge_request, commits: [] }) }
+      subject(:service) do
+        described_class.new(
+          project: project, current_user: admin, params: { merge_request: merge_request, commits: [] }
+        )
+      end
 
       it "doesn't add context commit" do
-        subject.execute
+        service.execute
 
         expect(merge_request.merge_request_context_commit_diff_files.length).to eq(0)
       end

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Llm::Embeddings::Client, :aggregate_failures, feature_category: :code_suggestions do
+RSpec.describe Gitlab::Llm::Embeddings::Client, :aggregate_failures, feature_category: :semantic_code_search do
   let(:model_definition) do
     Gitlab::Llm::Embeddings::ModelDefinition.for_gitlab_provided_code_embeddings(
       identifier: 'text_embedding_005_vertex',
@@ -57,6 +57,14 @@ RSpec.describe Gitlab::Llm::Embeddings::Client, :aggregate_failures, feature_cat
       ).once
     end
 
+    it 'sets the index read timeout on the HTTP request' do
+      expect(Gitlab::HTTP).to receive(:post)
+        .with(index_endpoint, hash_including(read_timeout: described_class::INDEX_READ_TIMEOUT))
+        .and_call_original
+
+      result
+    end
+
     it 'returns a Gitlab::Llm::Embeddings::Response' do
       expect(result).to be_a(Gitlab::Llm::Embeddings::Response)
       expect(result.success?).to be(true)
@@ -106,6 +114,14 @@ RSpec.describe Gitlab::Llm::Embeddings::Client, :aggregate_failures, feature_cat
             contents: contents
           }.to_json
         ).once
+      end
+
+      it 'does not set a read timeout, keeping the Gitlab::HTTP default' do
+        expect(Gitlab::HTTP).to receive(:post)
+          .with(search_endpoint, hash_excluding(:read_timeout))
+          .and_call_original
+
+        result
       end
 
       it 'logs the correct information' do
@@ -226,6 +242,97 @@ RSpec.describe Gitlab::Llm::Embeddings::Client, :aggregate_failures, feature_cat
       end
     end
 
+    context 'when the cloud connector access token is in question' do
+      let(:reason) do
+        'An offline cloud license is not issued a cloud connector access token, so this request would ' \
+          'reach the cloud connector without one.'
+      end
+
+      shared_examples 'requesting the AI Gateway' do
+        it 'requests the AI Gateway' do
+          expect(result).to be_success
+          expect(a_request(:post, index_endpoint)).to have_been_made
+        end
+      end
+
+      shared_examples 'refusing the request' do
+        it 'raises an embeddings generation error naming the setting and does not request the AI Gateway' do
+          expect(Gitlab::HTTP).not_to receive(:post)
+
+          expect { result }.to raise_error(
+            Gitlab::Llm::Embeddings::CodeEmbeddings::EmbeddingsGenerationError, "#{reason} #{action}"
+          )
+        end
+      end
+
+      context 'when the instance is on an offline cloud license' do
+        before do
+          create_current_license(cloud_licensing_enabled: true, offline_cloud_licensing_enabled: true)
+        end
+
+        it_behaves_like 'refusing the request' do
+          let(:action) { 'Set the "Local AI Gateway URL" in your GitLab Duo settings' }
+        end
+
+        context 'and the AI Gateway URL is set' do
+          before do
+            stub_application_setting(ai_gateway_url: aigw_url)
+          end
+
+          it_behaves_like 'refusing the request' do
+            let(:reason) do
+              'An offline cloud license is not issued a cloud connector access token, so the Local AI Gateway ' \
+                'would reject this request.'
+            end
+
+            let(:action) do
+              'Assign a self-hosted model to the "Code Embeddings" feature settings in your GitLab Duo settings'
+            end
+          end
+
+          context 'and code embeddings is self-hosted' do
+            before do
+              create(:ai_feature_setting, feature: :embeddings_code,
+                self_hosted_model: create(:ai_self_hosted_model, :embedding))
+            end
+
+            it_behaves_like 'requesting the AI Gateway'
+          end
+
+          context 'and the model definition routes to the cloud AI Gateway' do
+            let(:model_definition) do
+              Gitlab::Llm::Embeddings::ModelDefinition.for_gitlab_provided_code_embeddings(
+                identifier: 'text_embedding_005_vertex',
+                use_cloud_aigw: true
+              )
+            end
+
+            it_behaves_like 'refusing the request' do
+              let(:action) do
+                'Assign a self-hosted model to the "Code Embeddings" feature settings in your GitLab Duo settings'
+              end
+            end
+          end
+        end
+      end
+
+      context 'when the instance is on an online cloud license' do
+        before do
+          create_current_license(cloud_licensing_enabled: true)
+        end
+
+        it_behaves_like 'requesting the AI Gateway'
+      end
+
+      context 'when the instance has no license' do
+        before do
+          allow(License).to receive(:current).and_return(nil)
+        end
+
+        it_behaves_like 'requesting the AI Gateway'
+      end
+    end
+
     describe 'headers' do
       let_it_be(:group) { create(:group) }
       let(:user) { build(:user, id: 246) }
@@ -247,7 +354,9 @@ RSpec.describe Gitlab::Llm::Embeddings::Client, :aggregate_failures, feature_cat
 
         context 'when user governing namespace is nil' do
           before do
-            allow(user).to receive(:governing_namespace).and_return(nil)
+            allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+              allow(authorizer).to receive(:governing_namespace).and_return(nil)
+            end
           end
 
           it 'sets the user info header' do
@@ -273,7 +382,9 @@ RSpec.describe Gitlab::Llm::Embeddings::Client, :aggregate_failures, feature_cat
 
         context 'when user governing namespace is present' do
           before do
-            allow(user).to receive(:governing_namespace).and_return(group)
+            allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+              allow(authorizer).to receive(:governing_namespace).and_return(group)
+            end
           end
 
           it 'sets the user and namespace headers' do
@@ -326,7 +437,9 @@ RSpec.describe Gitlab::Llm::Embeddings::Client, :aggregate_failures, feature_cat
         let(:client) { described_class.new(user: user, root_namespace_id: 123) }
 
         it 'sets namespace headers from the root_namespace_id' do
-          allow(user).to receive(:governing_namespace).and_return(group)
+          allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+            allow(authorizer).to receive(:governing_namespace).and_return(group)
+          end
 
           expect(client).to receive(:log_info).with(
             hash_including(

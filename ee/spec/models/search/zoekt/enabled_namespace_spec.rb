@@ -80,6 +80,15 @@ RSpec.describe ::Search::Zoekt::EnabledNamespace, feature_category: :global_sear
       end
     end
 
+    describe '.ordered_by_id' do
+      it 'returns ordered by id asc' do
+        zoekt_enabled_namespace_2 = create(:zoekt_enabled_namespace)
+
+        expect(described_class.ordered_by_id).to match([zoekt_enabled_namespace, zoekt_enabled_namespace_2])
+        expect(described_class.ordered_by_id.to_sql).to include('ORDER BY "zoekt_enabled_namespaces"."id" ASC')
+      end
+    end
+
     describe '.search_enabled' do
       it 'returns namespaces that are enabled for search' do
         create(:zoekt_enabled_namespace, search: false)
@@ -190,6 +199,73 @@ RSpec.describe ::Search::Zoekt::EnabledNamespace, feature_category: :global_sear
 
       it 'returns namespaces with zero replicas' do
         expect(collection).to include(enabled_namespace_with_no_replicas)
+      end
+
+      context 'when a replica is retiring' do
+        before do
+          enabled_namespace_with_exact_replicas.replicas.first.update!(retiring_at: Time.current)
+        end
+
+        it 'does not count it' do
+          expect(collection).to include(enabled_namespace_with_exact_replicas)
+        end
+
+        it 'returns the namespace with the exact number once it has a replacement' do
+          create(:zoekt_replica, zoekt_enabled_namespace: enabled_namespace_with_exact_replicas)
+
+          expect(collection).not_to include(enabled_namespace_with_exact_replicas)
+        end
+      end
+    end
+
+    describe '.being_moved' do
+      let_it_be(:moving) { create(:zoekt_enabled_namespace) }
+      let_it_be(:staying) { create(:zoekt_enabled_namespace) }
+
+      before_all do
+        create(:zoekt_replica, zoekt_enabled_namespace: moving, retiring_at: Time.current)
+        create(:zoekt_replica, zoekt_enabled_namespace: staying)
+      end
+
+      it 'returns namespaces with a retiring replica' do
+        expect(described_class.id_in([moving.id, staying.id]).being_moved).to contain_exactly(moving)
+      end
+    end
+
+    describe '.with_paid_subscription', :saas do
+      let_it_be(:paid) do
+        create(:zoekt_enabled_namespace, namespace: create(:gitlab_subscription, :ultimate).namespace)
+      end
+
+      let_it_be(:trial) do
+        create(:zoekt_enabled_namespace, namespace: create(:gitlab_subscription, :ultimate, :active_trial).namespace)
+      end
+
+      let_it_be(:expired) do
+        create(:zoekt_enabled_namespace, namespace: create(:gitlab_subscription, :ultimate, :expired).namespace)
+      end
+
+      let_it_be(:free) { create(:zoekt_enabled_namespace, namespace: create(:gitlab_subscription, :free).namespace) }
+
+      it 'returns only namespaces with an active paid subscription' do
+        expect(described_class.id_in([paid, trial, expired, free]).with_paid_subscription).to contain_exactly(paid)
+      end
+    end
+
+    describe '.without_replicas' do
+      include_context 'with mismatched replica namespaces'
+
+      it 'returns only namespaces that have no replicas' do
+        expect(described_class.id_in(namespace_ids).without_replicas).to contain_exactly(
+          enabled_namespace_with_no_replicas
+        )
+      end
+
+      it 'returns only namespaces after after_id' do
+        newer = create(:zoekt_enabled_namespace)
+
+        expect(described_class.without_replicas(after_id: enabled_namespace_with_no_replicas.id))
+          .to contain_exactly(newer)
       end
     end
 

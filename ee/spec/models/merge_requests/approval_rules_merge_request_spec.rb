@@ -2,8 +2,8 @@
 
 require 'spec_helper'
 
-RSpec.describe MergeRequests::ApprovalRulesMergeRequest, type: :model, feature_category: :code_review_workflow do
-  let(:merge_request) { create(:merge_request) }
+RSpec.describe MergeRequests::ApprovalRulesMergeRequest, feature_category: :code_review_workflow do
+  let(:merge_request) { create(:merge_request, :skip_diff_creation) }
 
   describe 'associations' do
     it { is_expected.to belong_to(:approval_rule) }
@@ -51,7 +51,7 @@ RSpec.describe MergeRequests::ApprovalRulesMergeRequest, type: :model, feature_c
         end
 
         context 'when approval rule is associated with multiple merge requests' do
-          let(:merge_request_2) { create(:merge_request) }
+          let(:merge_request_2) { create(:merge_request, :skip_diff_creation) }
           let!(:approval_rule_mr_join_2) do
             create(:merge_requests_approval_rules_merge_request, approval_rule: approval_rule,
               merge_request: merge_request_2, project_id: merge_request_2.project_id)

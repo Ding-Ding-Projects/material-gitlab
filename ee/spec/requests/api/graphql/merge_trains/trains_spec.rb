@@ -87,7 +87,7 @@ RSpec.describe 'Query.project.mergeTrains.cars', feature_category: :merge_trains
     end
 
     it 'returns relevant merge trains' do
-      expect(result).to contain_exactly(*expected_branches)
+      expect(result).to match_array(expected_branches)
     end
 
     it 'does not have N+1 problem', :use_sql_query_cache do

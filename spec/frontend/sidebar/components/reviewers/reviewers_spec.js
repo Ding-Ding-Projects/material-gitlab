@@ -32,6 +32,29 @@ describe('Reviewer component', () => {
     });
   };
 
+  describe('re-request review', () => {
+    const findRequestReviewButton = () => wrapper.find('[data-testid="re-request-button"]');
+
+    describe.each`
+      editable | canRerequest | shown
+      ${false} | ${true}      | ${true}
+      ${true}  | ${false}     | ${false}
+    `(
+      'with editable=$editable and canRerequest=$canRerequest',
+      ({ editable, canRerequest, shown }) => {
+        beforeEach(() => {
+          const user = usersMock();
+          user.mergeRequestInteraction.reviewState = 'REQUESTED_CHANGES';
+          createWrapper({ ...getDefaultProps(), users: [user], editable, canRerequest });
+        });
+
+        it(`shows button is ${shown}`, () => {
+          expect(findRequestReviewButton().exists()).toBe(shown);
+        });
+      },
+    );
+  });
+
   describe('Two or more reviewers/users', () => {
     it('Shows two reviewers', () => {
       const users = [usersMock(), usersMock(2)];

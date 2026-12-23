@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Platform Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: 統合エラートラッキング
 ---
 
@@ -20,7 +20,7 @@ GitLab可観測性によって提供されるエラートラッキングは、[S
 
 使用するプログラミング言語に関係なく、最初にGitLabプロジェクトのエラートラッキングを有効にする必要があります。このガイドでは、`GitLab.com`インスタンスを使用します。
 
-前提要件:
+前提条件:
 
 - エラートラッキングを有効にするプロジェクトが必要です。[プロジェクトの作成](../user/project/_index.md)方法を参照してください。
 
@@ -122,7 +122,7 @@ Sentryによると、[DSNを公開しても安全](https://docs.sentry.io/concep
 
 {{< /alert >}}
 
-前提要件:
+前提条件:
 
 - プロジェクトの数値[プロジェクトID](../user/project/working_with_projects.md#find-the-project-id)が必要です。
 

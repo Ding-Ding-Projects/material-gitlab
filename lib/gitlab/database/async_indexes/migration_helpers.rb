@@ -23,9 +23,7 @@ module Gitlab
 
           return unless async_index_creation_available?
 
-          PostgresAsyncIndex.find_by(name: index_name).try do |async_index|
-            async_index.destroy!
-          end
+          PostgresAsyncIndex.find_by(name: index_name).try(&:destroy!)
         end
 
         # Prepares an index for asynchronous creation.
@@ -140,6 +138,8 @@ module Gitlab
         # If the requested index has already been removed, it is not stored in the table for
         # asynchronous destruction.
         def prepare_async_index_removal(table_name, column_name, options = {})
+          Gitlab::Database::QueryAnalyzers::RestrictAllowedSchemas.require_ddl_mode!
+
           index_name = options.fetch(:name)
           raise 'prepare_async_index_removal must get an index name defined' if index_name.blank?
 

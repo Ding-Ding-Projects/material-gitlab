@@ -8,6 +8,17 @@ module EE
 
         private
 
+        override :forbidden_response
+        def forbidden_response
+          return super unless runner.gitlab_operated_hosted_runner?
+
+          ServiceResponse.error(
+            message: s_('Runners|GitLab manages the authentication token of this hosted runner. ' \
+              'To rotate it, contact GitLab Support.'),
+            reason: :forbidden
+          )
+        end
+
         override :validate_reset
         def validate_reset
           return super unless runner.token_rotation_deadline.present?

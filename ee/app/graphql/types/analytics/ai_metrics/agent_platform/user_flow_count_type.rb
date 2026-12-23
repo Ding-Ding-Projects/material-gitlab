@@ -7,7 +7,9 @@ module Types
         # rubocop: disable Graphql/AuthorizeTypes -- authorized by parent type
         class UserFlowCountType < BaseObject
           graphql_name 'AgentPlatformUserFlowCount'
-          description 'Agent platform flow counts aggergated per user'
+          description 'Agent platform flow counts aggregated per user'
+
+          authorize_granular_token parent_authorizes: :read_pro_ai_analytics
 
           field :user,
             Types::UserType,

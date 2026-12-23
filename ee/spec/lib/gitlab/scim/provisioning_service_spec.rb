@@ -126,6 +126,35 @@ RSpec.describe ::Gitlab::Scim::ProvisioningService, feature_category: :system_ac
           end
         end
       end
+
+      context 'when validating username length' do
+        using RSpec::Parameterized::TableSyntax
+
+        subject(:result) { service.execute }
+
+        let(:service_params) do
+          {
+            email: 'work@example.com',
+            name: 'Test Name',
+            extern_uid: 'test_uid',
+            username: 'a' * username_length,
+            organization_id: organization.id
+          }
+        end
+
+        where(:username_length, :expected_status, :expected_message, :expected_user_count_change) do
+          255 | :success | nil                                              | 1
+          256 | :error   | 'Username cannot be longer than 255 characters.' | 0
+        end
+
+        with_them do
+          it 'returns the expected result' do
+            expect { result }.to change { User.count }.by(expected_user_count_change)
+            expect(result.status).to eq(expected_status)
+            expect(result.message).to eq(expected_message)
+          end
+        end
+      end
     end
 
     context 'when invalid params' do

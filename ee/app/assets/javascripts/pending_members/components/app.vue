@@ -294,7 +294,7 @@ export default {
           class="gl-flex gl-justify-between gl-border-0 !gl-border-b-1 gl-border-solid gl-border-default gl-p-5"
           data-testid="pending-members-content"
         >
-          <gl-avatar-link target="blank" :href="item.webUrl" :alt="item.name">
+          <gl-avatar-link target="_blank" :href="item.user?.webPath" :alt="item.name">
             <gl-avatar-labeled
               :src="item.avatarUrl"
               :size="$options.avatarSize"

@@ -95,10 +95,14 @@ describe('Viewed Adapter', () => {
   });
 
   describe('MOUNTED', () => {
-    it('does not enable the checkbox when code review is not enabled', () => {
-      mount([], { codeReviewEnabled: false });
+    describe('when code review is not enabled', () => {
+      beforeEach(() => {
+        mount([], { codeReviewEnabled: false });
+      });
 
-      expect(get('checkbox').disabled).toBe(true);
+      it('does not enable the checkbox', () => {
+        expect(get('checkbox').disabled).toBe(true);
+      });
     });
 
     it('enables the checkbox', () => {
@@ -107,33 +111,43 @@ describe('Viewed Adapter', () => {
       expect(get('checkbox').disabled).toBe(false);
     });
 
-    it('sets checkbox to unchecked when file is not viewed', () => {
-      mount([]);
+    describe('when file is not viewed', () => {
+      beforeEach(() => {
+        mount([]);
+      });
 
-      expect(get('checkbox').checked).toBe(false);
-      expect(Object.hasOwn(get('file').diffElement.dataset, 'viewed')).toBe(false);
+      it('sets checkbox to unchecked', () => {
+        expect(get('checkbox').checked).toBe(false);
+        expect(Object.hasOwn(get('file').diffElement.dataset, 'viewed')).toBe(false);
+      });
     });
 
-    it('sets checkbox to checked when file is viewed', () => {
-      mount([CODE_REVIEW_ID]);
+    describe('when file is viewed', () => {
+      beforeEach(() => {
+        mount([CODE_REVIEW_ID]);
+      });
 
-      expect(get('checkbox').checked).toBe(true);
-      expect(Object.hasOwn(get('file').diffElement.dataset, 'viewed')).toBe(true);
+      it('sets checkbox to checked', () => {
+        expect(get('checkbox').checked).toBe(true);
+        expect(Object.hasOwn(get('file').diffElement.dataset, 'viewed')).toBe(true);
+      });
+
+      it('sets data-collapsed', () => {
+        expect(get('file').diffElement.dataset.collapsed).toBe('true');
+      });
     });
 
-    it('sets data-collapsed when file is viewed', () => {
-      mount([CODE_REVIEW_ID]);
+    describe('when the viewed file is the linked file', () => {
+      beforeEach(() => {
+        useDiffsList().setLinkedFileData({ old_path: OLD_PATH, new_path: NEW_PATH });
+        mount([CODE_REVIEW_ID]);
+      });
 
-      expect(get('file').diffElement.dataset.collapsed).toBe('true');
-    });
-
-    it('does not collapse a viewed file when it is the linked file', () => {
-      useDiffsList().setLinkedFileData({ old_path: OLD_PATH, new_path: NEW_PATH });
-      mount([CODE_REVIEW_ID]);
-
-      expect(get('checkbox').checked).toBe(true);
-      expect(get('body').open).toBe(true);
-      expect(Object.hasOwn(get('file').diffElement.dataset, 'collapsed')).toBe(false);
+      it('does not collapse a viewed file', () => {
+        expect(get('checkbox').checked).toBe(true);
+        expect(get('body').open).toBe(true);
+        expect(Object.hasOwn(get('file').diffElement.dataset, 'collapsed')).toBe(false);
+      });
     });
 
     it('removes FOUC style tag on mount', () => {
@@ -151,40 +165,51 @@ describe('Viewed Adapter', () => {
   });
 
   describe('toggleViewed click', () => {
-    it('marks file as viewed and collapses with scroll when checkbox is checked', () => {
-      mount([]);
-      const scrollIntoViewSpy = jest.spyOn(get('file').diffElement, 'scrollIntoView');
+    describe('when checkbox is checked', () => {
+      let scrollIntoViewSpy;
 
-      delegatedClick(get('checkbox'));
+      beforeEach(() => {
+        mount([]);
+        scrollIntoViewSpy = jest.spyOn(get('file').diffElement, 'scrollIntoView');
+        delegatedClick(get('checkbox'));
+      });
 
-      expect(JSON.parse(localStorage.getItem(STORAGE_KEY))).toContain(CODE_REVIEW_ID);
-      expect(Object.hasOwn(get('file').diffElement.dataset, 'viewed')).toBe(true);
-      expect(get('body').open).toBe(false);
-      expect(scrollIntoViewSpy).toHaveBeenCalledWith({
-        block: 'nearest',
-        inline: 'nearest',
-        behavior: 'instant',
+      it('marks file as viewed and collapses with scroll', () => {
+        expect(JSON.parse(localStorage.getItem(STORAGE_KEY))).toContain(CODE_REVIEW_ID);
+        expect(Object.hasOwn(get('file').diffElement.dataset, 'viewed')).toBe(true);
+        expect(get('body').open).toBe(false);
+        expect(scrollIntoViewSpy).toHaveBeenCalledWith({
+          block: 'nearest',
+          inline: 'nearest',
+          behavior: 'instant',
+        });
       });
     });
 
-    it('marks file as not viewed and expands when checkbox is unchecked', () => {
-      mount([CODE_REVIEW_ID]);
+    describe('when checkbox is unchecked', () => {
+      beforeEach(() => {
+        mount([CODE_REVIEW_ID]);
+        delegatedClick(get('checkbox'));
+      });
 
-      delegatedClick(get('checkbox'));
-
-      expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
-      expect(Object.hasOwn(get('file').diffElement.dataset, 'viewed')).toBe(false);
-      expect(get('body').open).toBe(true);
+      it('marks file as not viewed and expands', () => {
+        expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
+        expect(Object.hasOwn(get('file').diffElement.dataset, 'viewed')).toBe(false);
+        expect(get('body').open).toBe(true);
+      });
     });
 
-    it('does not add style tags when toggling viewed state', () => {
-      mount([]);
+    describe('when toggling viewed state', () => {
+      beforeEach(() => {
+        mount([]);
+        delegatedClick(get('checkbox'));
+      });
 
-      delegatedClick(get('checkbox'));
-
-      expect(
-        document.querySelector(`style[data-viewed-file-style="${CODE_REVIEW_ID}"]`),
-      ).toBeNull();
+      it('does not add style tags', () => {
+        expect(
+          document.querySelector(`style[data-viewed-file-style="${CODE_REVIEW_ID}"]`),
+        ).toBeNull();
+      });
     });
   });
 });

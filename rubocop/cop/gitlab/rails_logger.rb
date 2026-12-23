@@ -8,7 +8,7 @@ module RuboCop
       class RailsLogger < ::RuboCop::Cop::Base
         include CodeReuseHelpers
 
-        # This cop checks for the Rails.logger log methods in the codebase
+        # Checks for the Rails.logger log methods in the codebase
         #
         # @example
         #
@@ -21,7 +21,7 @@ module RuboCop
         #   # OK
         #   Rails.logger.level
         MSG = 'Use a structured JSON logger instead of `Rails.logger`. ' \
-          'https://docs.gitlab.com/ee/development/logging.html'
+          'https://docs.gitlab.com/development/logging/'
 
         # See supported log methods:
         # https://ruby-doc.org/stdlib-2.6.6/libdoc/logger/rdoc/Logger.html

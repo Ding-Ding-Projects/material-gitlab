@@ -12,14 +12,21 @@ module Analytics
     end
 
     # Single source of truth for Orbit availability: the service must be
-    # configured on this instance AND the rollout flag on for the user.
-    def self.enabled_for?(user)
-      service_configured? && ::Feature.enabled?(:knowledge_graph, user)
+    # configured on this instance.
+    def self.enabled_for?(_user)
+      service_configured?
     end
 
     # Availability plus the licensing/tier check (delegated to OrbitLicense).
     def self.accessible_for?(user)
       enabled_for?(user) && OrbitLicense.available_for?(user)
+    end
+
+    # On GitLab.com each check reads Redis, and one GraphQL request can ask for many groups.
+    def self.status_accessible_for_request?(user)
+      ::Gitlab::SafeRequestStore.fetch([:orbit_status_accessible_for, user&.id]) do
+        enabled_for?(user) && OrbitLicense.status_available_for?(user)
+      end
     end
   end
 end

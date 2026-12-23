@@ -1,7 +1,7 @@
 import { GlLoadingIcon, GlCollapsibleListbox, GlAlert } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
+import { HTTP_STATUS_INTERNAL_SERVER_ERROR } from '@gitlab/frontend-utils';
 import MetricChart from 'ee/analytics/productivity_analytics/components/metric_chart.vue';
-import { HTTP_STATUS_INTERNAL_SERVER_ERROR } from '~/lib/utils/http_status';
 
 describe('MetricChart component', () => {
   let wrapper;
@@ -145,10 +145,14 @@ describe('MetricChart component', () => {
             expect(findMetricDropdown().props('items')).toHaveLength(2);
           });
 
-          it('should emit `metric-type-change` event when dropdown item gets clicked', () => {
-            findMetricDropdown().vm.$emit('select', metricTypes[0].key);
+          describe('when dropdown item gets clicked', () => {
+            beforeEach(() => {
+              findMetricDropdown().vm.$emit('select', metricTypes[0].key);
+            });
 
-            expect(wrapper.emitted('metric-type-change')).toEqual([['time_to_merge']]);
+            it('should emit `metric-type-change` event', () => {
+              expect(wrapper.emitted('metric-type-change')).toEqual([['time_to_merge']]);
+            });
           });
 
           it('should render the default dropdown label', () => {

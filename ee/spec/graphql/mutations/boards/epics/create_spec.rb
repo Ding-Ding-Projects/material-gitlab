@@ -25,7 +25,7 @@ RSpec.describe Mutations::Boards::Epics::Create, feature_category: :planning_vie
 
   subject(:mutation_result) { mutation.resolve(**epic_create_params) }
 
-  context 'field tests' do
+  context 'with field tests' do
     subject { described_class }
 
     it { is_expected.to have_graphql_arguments(:clientMutationId, :boardId, :listId, :title, :groupPath) }

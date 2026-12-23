@@ -17,7 +17,7 @@ RSpec.describe JiraImport::StartImportService, feature_category: :integrations d
     ]
   end
 
-  subject { described_class.new(user, project, key, mapping).execute }
+  subject(:execute) { described_class.new(user, project, key, mapping).execute }
 
   context 'when an error is returned from the project validation' do
     before do
@@ -43,9 +43,9 @@ RSpec.describe JiraImport::StartImportService, feature_category: :integrations d
     end
 
     context 'when correct data provided' do
-      let(:fake_key)  { 'some-key' }
+      let(:fake_key) { 'some-key' }
 
-      subject { described_class.new(user, project, fake_key, mapping).execute }
+      subject(:execute) { described_class.new(user, project, fake_key, mapping).execute }
 
       context 'when import is already running' do
         let_it_be(:jira_import_state) { create(:jira_import_state, :started, project: project) }
@@ -63,7 +63,7 @@ RSpec.describe JiraImport::StartImportService, feature_category: :integrations d
         it_behaves_like 'responds with error', 'Unexpected failure.'
 
         it 'saves the error message' do
-          subject
+          execute
 
           expect(JiraImportState.last.error_message).to eq('Unexpected failure.')
         end
@@ -76,18 +76,18 @@ RSpec.describe JiraImport::StartImportService, feature_category: :integrations d
           end
 
           it 'returns success response' do
-            expect(subject).to be_a(ServiceResponse)
-            expect(subject).to be_success
+            expect(execute).to be_a(ServiceResponse)
+            expect(execute).to be_success
           end
 
           it 'schedules Jira import' do
-            subject
+            execute
 
             expect(project.latest_jira_import).to be_scheduled
           end
 
           it 'creates Jira import data', :aggregate_failures do
-            jira_import = subject.payload[:import_data]
+            jira_import = execute.payload[:import_data]
 
             expect(jira_import.jira_project_xid).to eq(0)
             expect(jira_import.jira_project_name).to eq(fake_key)
@@ -96,11 +96,11 @@ RSpec.describe JiraImport::StartImportService, feature_category: :integrations d
           end
 
           it 'creates Jira import label' do
-            expect { subject }.to change { Label.count }.by(1)
+            expect { execute }.to change { Label.count }.by(1)
           end
 
           it 'creates Jira label title with correct number' do
-            jira_import = subject.payload[:import_data]
+            jira_import = execute.payload[:import_data]
             label_title = "jira-import::#{jira_import.jira_project_key}-1"
 
             expect(jira_import.label.title).to eq(label_title)
@@ -113,8 +113,8 @@ RSpec.describe JiraImport::StartImportService, feature_category: :integrations d
           it 'returns success response' do
             expect(Gitlab::JiraImport).not_to receive(:cache_users_mapping)
 
-            expect(subject).to be_a(ServiceResponse)
-            expect(subject).to be_success
+            expect(execute).to be_a(ServiceResponse)
+            expect(execute).to be_success
           end
         end
 
@@ -129,8 +129,8 @@ RSpec.describe JiraImport::StartImportService, feature_category: :integrations d
           it 'returns success response' do
             expect(Gitlab::JiraImport).not_to receive(:cache_users_mapping)
 
-            expect(subject).to be_a(ServiceResponse)
-            expect(subject).to be_success
+            expect(execute).to be_a(ServiceResponse)
+            expect(execute).to be_success
           end
         end
       end
@@ -139,7 +139,7 @@ RSpec.describe JiraImport::StartImportService, feature_category: :integrations d
         let!(:jira_imports) { create_list(:jira_import_state, 3, :finished, project: project, jira_project_key: fake_key) }
 
         it 'creates Jira label title with correct number' do
-          jira_import = subject.payload[:import_data]
+          jira_import = execute.payload[:import_data]
           label_title = "jira-import::#{jira_import.jira_project_key}-4"
 
           expect(jira_import.label.title).to eq(label_title)

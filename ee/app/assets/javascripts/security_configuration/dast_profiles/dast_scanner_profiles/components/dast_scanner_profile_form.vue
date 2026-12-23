@@ -12,6 +12,7 @@ import { initFormField } from 'ee/security_configuration/utils';
 import { serializeFormObject } from '~/lib/utils/forms';
 import { s__ } from '~/locale';
 import { glListenersMixin } from '~/lib/utils/vue3compat/gl_listeners_mixin';
+import validation from '~/vue_shared/directives/validation';
 import BaseDastProfileForm from '../../components/base_dast_profile_form.vue';
 import dastProfileFormMixin from '../../dast_profile_form_mixin';
 import { SCAN_TYPE, SCAN_TYPE_OPTIONS } from '../constants';
@@ -41,6 +42,9 @@ export default {
     GlFormRadio,
     GlInputGroupText,
     TooltipIcon,
+  },
+  directives: {
+    validation: validation(),
   },
   mixins: [dastProfileFormMixin(), glListenersMixin],
   data() {

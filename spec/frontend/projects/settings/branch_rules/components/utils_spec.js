@@ -8,17 +8,28 @@ describe('utils', () => {
       { label: 'Option 3', value: 'value3' },
     ];
 
-    it('returns the value when option with matching value is found', () => {
-      expect(findSelectedOptionValueByLabel(options, 'Option 2')).toBe('value2');
+    describe('when option with matching value is found', () => {
+      it('returns the value', () => {
+        expect(findSelectedOptionValueByLabel(options, 'Option 2')).toBe('value2');
+      });
     });
 
-    it('returns first option value when no option with matching value is found', () => {
-      expect(findSelectedOptionValueByLabel(options, 'non-existent-label')).toBe('value1');
+    describe('when no option with matching value is found', () => {
+      it('returns first option value', () => {
+        expect(findSelectedOptionValueByLabel(options, 'non-existent-label')).toBe('value1');
+      });
     });
 
-    it('returns undefined when options array is empty', () => {
-      const emptyOptions = [];
-      expect(findSelectedOptionValueByLabel(emptyOptions, 'value1')).toBeUndefined();
+    describe('when options array is empty', () => {
+      let emptyOptions;
+
+      beforeEach(() => {
+        emptyOptions = [];
+      });
+
+      it('returns undefined', () => {
+        expect(findSelectedOptionValueByLabel(emptyOptions, 'value1')).toBeUndefined();
+      });
     });
   });
 });

@@ -18,7 +18,9 @@ module Git
       changes_by_action = group_changes_by_action(changes)
 
       changes_by_action.each do |action, changes|
-        process_changes(ref_type, action, changes, execute_project_hooks: execute_project_hooks?(changes)) if changes.any?
+        if changes.any?
+          process_changes(ref_type, action, changes, execute_project_hooks: execute_project_hooks?(changes))
+        end
       end
     end
 
@@ -49,6 +51,8 @@ module Git
       merge_request_source_branches = pushed_branches_service&.open_source_branches || []
 
       changes.each do |change|
+        pipeline_creation_request = params[:pipeline_creation_requests]&.dig(change[:ref])
+
         options = {
           change: change,
           push_options: params[:push_options],
@@ -60,6 +64,7 @@ module Git
           create_push_event: !create_bulk_push_event
         }
 
+        options[:pipeline_creation_request] = pipeline_creation_request if pipeline_creation_request
         options[:process_commit_worker_pool] = process_commit_worker_pool if ref_type == :branch
 
         push_service_class.new(

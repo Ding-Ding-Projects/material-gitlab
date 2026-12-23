@@ -2,12 +2,15 @@ import Vue from 'vue';
 import VueApollo from 'vue-apollo';
 import { GlSprintf } from '@gitlab/ui';
 import { shallowMount, config } from '@vue/test-utils';
+import { createMockSubscription as createMockApolloSubscription } from 'mock-apollo-client';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import BlockingMergeRequestsReport from 'ee/vue_merge_request_widget/components/blocking_merge_requests/blocking_merge_requests_report.vue';
 import ReportSection from '~/ci/reports/components/report_section.vue';
 import { status as reportStatus } from '~/ci/reports/constants';
+import { MERGEABILITY_CHECK_MERGE_REQUEST_BLOCKED } from '~/vue_merge_request_widget/constants';
 import blockingMergeRequestsQuery from 'ee/vue_merge_request_widget/queries/blocking_merge_requests.query.graphql';
+import blockingMergeRequestsStatusSubscription from 'ee/vue_merge_request_widget/queries/blocking_merge_requests_status.subscription.graphql';
 
 Vue.use(VueApollo);
 
@@ -28,7 +31,7 @@ function createMergeRequest(override = {}) {
           id: 1,
           name: 'root',
           username: 'root',
-          webUrl: 'https://gitlab.com',
+          webPath: '/root',
           avatarUrl: 'https://gitlab.com',
         },
       ],
@@ -36,7 +39,7 @@ function createMergeRequest(override = {}) {
     headPipeline: null,
     createdAt: null,
     mergedAt: null,
-    webUrl: 'https://gitlab.com',
+    webPath: '/gitlab-org/gitlab/-/merge_requests/1',
     state: 'opened',
     title: 'Merge request title',
     ...override,
@@ -46,6 +49,8 @@ function createMergeRequest(override = {}) {
 describe('BlockingMergeRequestsReport', () => {
   let wrapper;
   let blockingMergeRequests;
+  let blockingMergeRequestsQueryHandler;
+  let mockedSubscription;
 
   // Remove these hooks once we update @vue/test-utils
   // See this issue: https://github.com/vuejs/vue-test-utils/issues/973
@@ -69,19 +74,20 @@ describe('BlockingMergeRequestsReport', () => {
     };
   });
 
-  const createComponent = () => {
+  const createComponent = ({ mr = {} } = {}) => {
+    mockedSubscription = createMockApolloSubscription();
+    blockingMergeRequestsQueryHandler = jest.fn().mockResolvedValue({
+      data: { project: { id: 1, mergeRequest: { id: 1, blockingMergeRequests } } },
+    });
+
     const apolloProvider = createMockApollo([
-      [
-        blockingMergeRequestsQuery,
-        jest.fn().mockResolvedValue({
-          data: { project: { id: 1, mergeRequest: { id: 1, blockingMergeRequests } } },
-        }),
-      ],
+      [blockingMergeRequestsQuery, blockingMergeRequestsQueryHandler],
+      [blockingMergeRequestsStatusSubscription, () => mockedSubscription],
     ]);
 
     wrapper = shallowMount(BlockingMergeRequestsReport, {
       propsData: {
-        mr: {},
+        mr,
       },
       apolloProvider,
       stubs: {
@@ -120,22 +126,38 @@ describe('BlockingMergeRequestsReport', () => {
     expect(reportSectionProps.unresolvedIssues.map((issue) => issue.id)).toEqual([2, 1]);
   });
 
-  it('sets status to "ERROR" when there are unmerged blocking MRs', async () => {
+  it('passes merge request and assignee `webPath` from the query', async () => {
     createComponent();
 
     await waitForPromises();
+    const [mergeRequest] = wrapper.findComponent(ReportSection).props('unresolvedIssues');
 
-    expect(wrapper.findComponent(ReportSection).props().status).toBe(reportStatus.ERROR);
+    expect(mergeRequest.webPath).toBe('/gitlab-org/gitlab/-/merge_requests/1');
+    expect(mergeRequest.assignees.nodes[0].webPath).toBe('/root');
   });
 
-  it('sets status to "SUCCESS" when all blocking MRs are merged', async () => {
-    blockingMergeRequests.totalCount = 1;
-    blockingMergeRequests.visibleMergeRequests = [createMergeRequest({ state: 'merged' })];
-    createComponent();
+  describe('when there are unmerged blocking MRs', () => {
+    beforeEach(async () => {
+      createComponent();
+      await waitForPromises();
+    });
 
-    await waitForPromises();
+    it('sets status to "ERROR"', () => {
+      expect(wrapper.findComponent(ReportSection).props().status).toBe(reportStatus.ERROR);
+    });
+  });
 
-    expect(wrapper.findComponent(ReportSection).props().status).toBe(reportStatus.SUCCESS);
+  describe('when all blocking MRs are merged', () => {
+    beforeEach(async () => {
+      blockingMergeRequests.totalCount = 1;
+      blockingMergeRequests.visibleMergeRequests = [createMergeRequest({ state: 'merged' })];
+      createComponent();
+      await waitForPromises();
+    });
+
+    it('sets status to "SUCCESS"', () => {
+      expect(wrapper.findComponent(ReportSection).props().status).toBe(reportStatus.SUCCESS);
+    });
   });
 
   describe('blockedByText', () => {
@@ -159,25 +181,33 @@ describe('BlockingMergeRequestsReport', () => {
       expect(wrapper.findComponent(GlSprintf).attributes('message')).not.toContain('closed');
     });
 
-    it('states when all blocking mrs are closed', async () => {
-      blockingMergeRequests.visibleMergeRequests = [createMergeRequest({ state: 'closed' })];
-      createComponent();
+    describe('when all blocking mrs are closed', () => {
+      beforeEach(async () => {
+        blockingMergeRequests.visibleMergeRequests = [createMergeRequest({ state: 'closed' })];
+        createComponent();
 
-      await waitForPromises();
+        await waitForPromises();
+      });
 
-      expect(wrapper.findComponent(GlSprintf).attributes('message')).toContain(
-        'Depends on %{strongStart}1 closed%{strongEnd} merge request.',
-      );
+      it('states the number of closed dependencies', () => {
+        expect(wrapper.findComponent(GlSprintf).attributes('message')).toContain(
+          'Depends on %{strongStart}1 closed%{strongEnd} merge request.',
+        );
+      });
     });
 
-    it('when all blocking mrs are merged', async () => {
-      blockingMergeRequests.visibleMergeRequests = [createMergeRequest({ state: 'merged' })];
-      createComponent();
+    describe('when all blocking mrs are merged', () => {
+      beforeEach(async () => {
+        blockingMergeRequests.visibleMergeRequests = [createMergeRequest({ state: 'merged' })];
+        createComponent();
 
-      await waitForPromises();
+        await waitForPromises();
+      });
 
-      expect(wrapper.text()).toContain('All merge request dependencies have been merged');
-      expect(wrapper.text()).toContain('(3 merged)');
+      it('shows the merged dependencies message', () => {
+        expect(wrapper.text()).toContain('All merge request dependencies have been merged');
+        expect(wrapper.text()).toContain('(3 merged)');
+      });
     });
   });
 
@@ -204,6 +234,58 @@ describe('BlockingMergeRequestsReport', () => {
       );
 
       expect(closedIndex).toBe(0);
+    });
+  });
+
+  describe('merge checks subscription', () => {
+    it('refetches blocking merge requests after a blocked check fails', async () => {
+      createComponent({ mr: createMergeRequest() });
+
+      await waitForPromises();
+
+      expect(blockingMergeRequestsQueryHandler).toHaveBeenCalledTimes(1);
+
+      mockedSubscription.next({
+        data: {
+          mergeRequestMergeStatusUpdated: {
+            mergeabilityChecks: [
+              {
+                identifier: MERGEABILITY_CHECK_MERGE_REQUEST_BLOCKED,
+                status: 'FAILED',
+              },
+            ],
+          },
+        },
+      });
+
+      await waitForPromises();
+
+      expect(blockingMergeRequestsQueryHandler).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not refetch blocking merge requests if the blocked check does not fail', async () => {
+      createComponent({ mr: createMergeRequest() });
+
+      await waitForPromises();
+
+      expect(blockingMergeRequestsQueryHandler).toHaveBeenCalledTimes(1);
+
+      mockedSubscription.next({
+        data: {
+          mergeRequestMergeStatusUpdated: {
+            mergeabilityChecks: [
+              {
+                identifier: MERGEABILITY_CHECK_MERGE_REQUEST_BLOCKED,
+                status: 'SUCCESS',
+              },
+            ],
+          },
+        },
+      });
+
+      await waitForPromises();
+
+      expect(blockingMergeRequestsQueryHandler).toHaveBeenCalledTimes(1);
     });
   });
 });

@@ -6,10 +6,10 @@ module API
 
     helpers Helpers::RemoteMirrorsHelpers
 
-    feature_category :source_code_management
+    feature_category :repository_services
 
     before do
-      unauthorized! unless can?(current_user, :admin_remote_mirror, user_project)
+      unauthorized! unless Ability.allowed?(current_user, :admin_remote_mirror, user_project)
     end
 
     helpers do
@@ -32,7 +32,7 @@ module API
     end
 
     params do
-      requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the project'
+      requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.'
     end
     resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
       desc 'List all remote mirrors for a project' do
@@ -64,7 +64,7 @@ module API
         tags %w[remote_mirrors]
       end
       params do
-        requires :mirror_id, type: String, desc: 'The ID of a remote mirror'
+        requires :mirror_id, type: String, desc: 'ID of the remote mirror.'
       end
       route_setting :authorization, permissions: :read_remote_mirror, boundary_type: :project
       get ':id/remote_mirrors/:mirror_id' do
@@ -84,7 +84,7 @@ module API
         tags %w[remote_mirrors]
       end
       params do
-        requires :mirror_id, type: String, desc: 'The ID of a remote mirror'
+        requires :mirror_id, type: String, desc: 'ID of the remote mirror.'
       end
       route_setting :authorization, permissions: :sync_remote_mirror, boundary_type: :project
       post ':id/remote_mirrors/:mirror_id/sync' do
@@ -100,7 +100,7 @@ module API
       end
 
       desc 'Create a push mirror' do
-        detail 'Creates a push mirror.'
+        detail 'Creates a push mirror. Each project can have a maximum of 10 enabled push mirrors.'
         success code: 201, model: Entities::RemoteMirror
         failure [
           { code: 400, message: 'Bad request' },
@@ -110,11 +110,13 @@ module API
         tags %w[remote_mirrors]
       end
       params do
-        requires :url, type: String, desc: 'The URL for a remote mirror', documentation: { example: 'https://*****:*****@example.com/gitlab/example.git' }
-        optional :enabled, type: Boolean, desc: 'Determines if the mirror is enabled', documentation: { example: false }
-        optional :auth_method, type: String, desc: 'Determines the mirror authentication method',
+        requires :url, type: String, desc: 'Target URL to which the repository is mirrored.',
+          documentation: { example: 'https://*****:*****@example.com/gitlab/example.git' }
+        optional :enabled, type: Boolean, desc: 'If `true`, the mirror is enabled. Default is `false`.',
+          documentation: { example: false }
+        optional :auth_method, type: String, desc: 'Mirror authentication method.',
           values: %w[ssh_public_key password]
-        optional :keep_divergent_refs, type: Boolean, desc: 'Determines if divergent refs are kept on the target',
+        optional :keep_divergent_refs, type: Boolean, desc: 'If `true`, divergent refs are kept when mirroring.',
           documentation: { example: false }
         use :mirror_branches_setting
         use :host_key_params
@@ -149,10 +151,11 @@ module API
         tags %w[remote_mirrors]
       end
       params do
-        requires :mirror_id, type: String, desc: 'The ID of a remote mirror'
-        optional :enabled, type: Boolean, desc: 'Determines if the mirror is enabled', documentation: { example: true }
-        optional :auth_method, type: String, desc: 'Determines the mirror authentication method'
-        optional :keep_divergent_refs, type: Boolean, desc: 'Determines if divergent refs are kept on the target',
+        requires :mirror_id, type: String, desc: 'ID of the remote mirror.'
+        optional :enabled, type: Boolean, desc: 'If `true`, the mirror is enabled.', documentation: { example: true }
+        optional :auth_method, type: String,
+          desc: 'Mirror authentication method. Accepted values are `ssh_public_key` and `password`.'
+        optional :keep_divergent_refs, type: Boolean, desc: 'If `true`, divergent refs are kept when mirroring.',
           documentation: { example: false }
         use :mirror_branches_setting
         use :host_key_params
@@ -186,7 +189,7 @@ module API
         tags %w[remote_mirrors]
       end
       params do
-        requires :mirror_id, type: String, desc: 'The ID of a remote mirror'
+        requires :mirror_id, type: String, desc: 'ID of the remote mirror.'
       end
       route_setting :authorization, permissions: :delete_remote_mirror, boundary_type: :project
       delete ':id/remote_mirrors/:mirror_id' do
@@ -200,7 +203,8 @@ module API
       end
 
       desc 'Retrieve a public key for a remote mirror' do
-        detail 'Retrieves the public key of a specified remote mirror that uses SSH authentication.'
+        detail 'Retrieves the public key of a specified remote mirror that uses SSH authentication. This feature ' \
+          'was introduced in GitLab 17.9.'
         success code: 200
         failure [
           { code: 401, message: 'Unauthorized' },
@@ -209,7 +213,7 @@ module API
         tags %w[remote_mirrors]
       end
       params do
-        requires :mirror_id, type: String, desc: 'The ID of a remote mirror'
+        requires :mirror_id, type: String, desc: 'ID of the remote mirror.'
       end
       route_setting :authorization, permissions: :read_remote_mirror_public_key, boundary_type: :project
       get ':id/remote_mirrors/:mirror_id/public_key' do

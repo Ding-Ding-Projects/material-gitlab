@@ -137,7 +137,7 @@ module DuoChatFixtureHelpers
     Dir.entries(fixture_path)
       .select { |f| f.match(/.json/) }
       .map { |f| File.join(fixture_path, f) }
-      .map { |f| Gitlab::Json.parse(File.read(f)) }
+      .map { |f| ::Gitlab::Json::SafeParser.parse(File.read(f)) }
       .map(&:deep_symbolize_keys)
   end
 

@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Global Search
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Zoekt
 ---
 
@@ -9,7 +9,6 @@ title: Zoekt
 
 - Tier: Premium, Ultimate
 - Offering: GitLab.com, GitLab Self-Managed
-- Status: Limited availability
 
 {{< /details >}}
 
@@ -22,13 +21,9 @@ title: Zoekt
 - Feature flag `zoekt_rollout_worker` [added](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/175666) in GitLab 17.9. Disabled by default.
 - [Changed](https://gitlab.com/groups/gitlab-org/-/work_items/17918) from beta to limited availability in GitLab 18.6.
 - Feature flags [`zoekt_cross_namespace_search`](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/213413) and [`zoekt_rollout_worker`](https://gitlab.com/gitlab-org/gitlab/-/issues/519660) removed in GitLab 18.7.
+- [Generally available](https://gitlab.com/groups/gitlab-org/-/work_items/9804) in GitLab 19.5.
 
 {{< /history >}}
-
-> [!warning]
-> This feature is in [limited availability](../../policy/development_stages_support.md#limited-availability).
-> For more information, see [epic 9404](https://gitlab.com/groups/gitlab-org/-/work_items/9404).
-> Provide feedback in [issue 420920](https://gitlab.com/gitlab-org/gitlab/-/issues/420920).
 
 Zoekt is an open-source search engine designed specifically to search for code.
 
@@ -45,11 +40,14 @@ You can use exact match and regular expression modes to search for code in a gro
 
 ## Version compatibility
 
+<!-- Keeps::UpdateZoektCompatibilityMatrix regenerates the table below. Do not edit it manually. -->
+
 Each GitLab version comes with a specific `gitlab-zoekt-indexer` and `gitlab-zoekt` chart version.
 
 | GitLab version | `gitlab-zoekt-indexer` version | `gitlab-zoekt` chart version |
 |----------------|--------------------------------|------------------------------|
-| 19.1           | 1.16.1                         | 4.1.0                        |
+| 19.4           | 1.19.0                         | 4.1.0                        |
+| 19.1 to 19.3   | 1.16.1                         | 4.1.0                        |
 | 19.0           | 1.14.2                         | 4.0.0                        |
 | 18.11          | 1.13.1                         | 3.11.0                       |
 | 18.10          | 1.11.2                         | 3.10.0                       |
@@ -76,6 +74,22 @@ The following installation methods are available for testing, not for production
 - [Docker Compose](https://gitlab.com/gitlab-org/gitlab-zoekt-indexer/-/tree/main/example/docker-compose)
 - [Ansible playbook](https://gitlab.com/gitlab-org/search-team/code-search/ansible-gitlab-zoekt)
 
+### Search URLs for multiple nodes
+
+Each Zoekt node registers a search URL with GitLab.
+For group and global searches, one node forwards the search to the other nodes at their search URLs.
+If you run more than one Zoekt node, each search URL must be reachable from GitLab and from every other Zoekt node.
+
+A loopback address like `http://localhost:6070` or `http://127.0.0.1:6070` works only when all nodes share one network host.
+For example, Zoekt nodes in separate containers cannot reach each other at `localhost`.
+When a node cannot reach another node's search URL, group and global searches can return no results
+without an error.
+
+The Zoekt chart sets the search URLs for you.
+When you run the Zoekt container image without the chart, the search URL is `GITLAB_ZOEKT_SEARCH_URL` if set,
+or `GITLAB_ZOEKT_SELF_URL` otherwise.
+To check the search URL of each node, see [check indexing status](#check-indexing-status).
+
 ## Enable exact code search
 
 ### From the GitLab UI
@@ -90,8 +104,23 @@ To enable [exact code search](../../user/search/exact_code_search.md) from the G
 1. In the upper-right corner, select **Admin**.
 1. In the left sidebar, select **Settings** > **Search**.
 1. Expand **Exact code search**.
-1. Select the **Enable indexing** and **Enable searching** checkboxes.
+1. Select the **Enable indexing** checkbox.
+1. Do one of the following:
+   - To index all root namespaces, select the **Index root namespaces automatically** checkbox.
+   - To index only specific top-level groups, see [configure Zoekt in GitLab](https://docs.gitlab.com/charts/charts/gitlab/gitlab-zoekt/#configure-zoekt-in-gitlab).
 1. Select **Save changes**.
+1. Wait until all replicas and indices are ready. For `EnabledNamespace count`
+   in the `gitlab:zoekt:info` Rake task output, wait for a total above zero with
+   `without indices: 0` (for example, `8 (without indices: 0)`).
+   For `Replicas count` and `Indices count`, wait until `ready` is the only
+   state listed (for example, `ready: 8`).
+   For more information, see [check indexing status](#check-indexing-status).
+1. Select the **Enable searching** checkbox.
+1. Select **Save changes**.
+
+Global code search returns results only from indexed repositories.
+If you select the **Enable searching** checkbox before the initial indexing finishes,
+global code search results are incomplete.
 
 ### With Rake tasks
 
@@ -120,6 +149,7 @@ This task enables `zoekt_indexing_enabled`, `zoekt_search_enabled`,
 and `zoekt_auto_index_root_namespace`.
 `RolloutWorker` indexes all root namespaces automatically, and
 search becomes available when indices are ready.
+Until the initial indexing finishes, global code search results are incomplete.
 
 #### Disable indexing and search
 
@@ -233,53 +263,54 @@ The `gitlab:zoekt:info` Rake task returns an output similar to the following:
 
 ```console
 Exact Code Search
-GitLab version:                                                 19.1.0
-Enable indexing:                                                yes
-Enable searching:                                               yes
-Pause indexing:                                                 no
-Index root namespaces automatically:                            yes
-Cache search results for five minutes:                          yes
-Indexing CPU to tasks multiplier:                               1.0
-Probability of random force reindexing (percentage):            0.25
-Number of parallel processes per indexing task:                 1
-Number of namespaces per indexing rollout:                      32
-Offline nodes automatically deleted after:                      20m
-Indexing timeout per project:                                   30m
-Maximum number of files per project to be indexed:              500000
-Maximum file size for indexing:                                 1MB
-Maximum trigrams per file:                                      20000
-Retry interval for failed namespaces:                           1d
-Number of replicas per namespace:                               1
-Maximum number of projects for legacy search:                   1000
-Maximum number of process restarts within 15 minutes for nodes: 3
+GitLab version:                                                  19.5.0
+Enable indexing:                                                 yes
+Enable searching:                                                yes
+Pause indexing:                                                  no
+Index root namespaces automatically:                             yes
+Cache search results for five minutes:                           yes
+Indexing CPU to tasks multiplier:                                1.0
+Probability of random force reindexing (percentage):             0.25
+Number of parallel processes per indexing task:                  1
+Number of namespaces per indexing rollout:                       32
+Offline nodes automatically deleted after:                       20m
+Indexing timeout per project:                                    30m
+Maximum number of files per project to be indexed:               500000
+Maximum file size for indexing:                                  1MB
+Maximum trigrams per file:                                       20000
+Retry interval for failed namespaces:                            1d
+Number of replicas per namespace:                                1
+Maximum number of projects for legacy search:                    1000
+Maximum number of process restarts within 15 minutes for nodes:  3
+Number of pending indices to start indexing per node:            1
 
 Nodes
 # Number of Zoekt nodes and their status
-Node count:                   2 (online: 2, offline: 0)
-Last seen at:                 2026-04-16 22:58:09 UTC (less than a minute ago)
-Max schema_version:           2601
-Storage reserved / usable:    71.1 MiB / 124 GiB (0.06%)
-Storage indexed / reserved:   42.7 MiB / 71.1 MiB (60.0%)
-Storage used / total:         797 GiB / 921 GiB (86.54%)
-Online node watermark levels: 2
-  - low: 2
+Node count:                    2 (online: 2, offline: 0)
+Last seen at:                  2026-10-28 14:32:41 UTC (less than a minute ago)
+Max schema_version:            2602
+Storage reserved / usable:     335 GiB / 999 GiB (33.53%)
+Storage indexed / reserved:    279 GiB / 335 GiB (83.28%)
+Storage used / total:          304 GiB / 1 TiB (29.69%)
+Online node watermark levels:  2
+  - normal: 2
 
 Indexing status
-Group count:                      8
+Group count:                       46
 # Number of enabled namespaces and their status
-EnabledNamespace count:           8 (without indices: 0, rollout blocked: 0, with search disabled: 0)
-Replicas count:                   8
-  - ready: 8
-Indices count:                    8
-  - ready: 8
-Indices watermark levels:         8
-  - healthy: 8
-Repositories count:               10
-  - ready: 10
-Tasks count:                      10
-  - done: 10
-Tasks pending/processing by type: (none)
-Storage buffer factor:            0.831× [dynamic (observed)]
+EnabledNamespace count:            46 (without indices: 0, rollout blocked: 0, with search disabled: 0)
+Replicas count:                    46
+  - ready: 46
+Indices count:                     46
+  - ready: 46
+Indices watermark levels:          46
+  - healthy: 46
+Repositories count:                3812
+  - ready: 3812
+Tasks count:                       214
+  - done: 214
+Tasks pending/processing by type:  (none)
+Storage buffer factor:             1.214× [dynamic (observed)]
 
 Feature Flags (Non-Default Values)
 Feature flags:  none
@@ -288,22 +319,60 @@ Feature Flags (Default Values)
 Feature flags:  none
 
 Node Details
-Node 1 - test-zoekt-hostname-1:
-  Status:                       Online
-  Last seen at:                 2026-04-16 22:58:09 UTC (less than a minute ago)
-  Disk utilization:             86.54%
-  Unclaimed storage:            62 GiB
+Node 1 - gitlab-gitlab-zoekt-0:
+  Status:                        Online
+  # Must be reachable from GitLab and from every other Zoekt node.
+  Search URL:                    http://gitlab-gitlab-zoekt-gateway.gitlab.svc.cluster.local:8080/nodes/gitlab-gitlab-zoekt-0.gitlab-gitlab-zoekt.gitlab.svc.cluster.local
+  Index URL:                     http://gitlab-gitlab-zoekt-gateway.gitlab.svc.cluster.local:8080/nodes/gitlab-gitlab-zoekt-0.gitlab-gitlab-zoekt.gitlab.svc.cluster.local
+  Last seen at:                  2026-10-28 14:32:41 UTC (less than a minute ago)
+  Disk utilization:              31.45%
+  Unclaimed storage:             322 GiB
   # Zoekt build version on the node. Must match GitLab version.
-  Zoekt version:                2026.04.15-v1.4.0-1-g89a8871
-  Schema version:               2601
-Node 2 - test-zoekt-hostname-2:
-  Status:                       Online
-  Last seen at:                 2026-04-16 22:58:09 UTC (less than a minute ago)
-  Disk utilization:             86.54%
-  Unclaimed storage:            62 GiB
-  Zoekt version:                2026.04.15-v1.4.0-1-g89a8871
-  Schema version:               2601
+  Zoekt version:                 2026.09.22-v1.19.2
+  Schema version:                2602
+Node 2 - gitlab-gitlab-zoekt-1:
+  Status:                        Online
+  Search URL:                    http://gitlab-gitlab-zoekt-gateway.gitlab.svc.cluster.local:8080/nodes/gitlab-gitlab-zoekt-1.gitlab-gitlab-zoekt.gitlab.svc.cluster.local
+  Index URL:                     http://gitlab-gitlab-zoekt-gateway.gitlab.svc.cluster.local:8080/nodes/gitlab-gitlab-zoekt-1.gitlab-gitlab-zoekt.gitlab.svc.cluster.local
+  Last seen at:                  2026-10-28 14:32:41 UTC (less than a minute ago)
+  Disk utilization:              27.93%
+  Unclaimed storage:             342 GiB
+  Zoekt version:                 2026.09.22-v1.19.2
+  Schema version:                2602
+
+Process Health
+Node 1 - gitlab-gitlab-zoekt-0:
+  Indexer uptime:                   6d 3h 41m
+  Indexer RSS memory:               1.18 GiB
+  Indexer mmap (current/max, %):    412/262144 (0.2%) [OK]
+  Indexer restarts (1m/5m/15m):     0 / 0 / 0
+  Webserver uptime:                 6d 3h 41m
+  Webserver RSS memory:             3.42 GiB
+  Webserver mmap (current/max, %):  9418/262144 (3.6%) [OK]
+  Webserver restarts (1m/5m/15m):   0 / 0 / 0
+  Webserver loaded shards:          1184
+  Webserver last reported:          2026-10-28 14:32:41 UTC (less than a minute ago)
+Node 2 - gitlab-gitlab-zoekt-1:
+  Indexer uptime:                   6d 3h 39m
+  Indexer RSS memory:               1.06 GiB
+  Indexer mmap (current/max, %):    398/262144 (0.2%) [OK]
+  Indexer restarts (1m/5m/15m):     0 / 0 / 0
+  Webserver uptime:                 2d 19h 7m
+  Webserver RSS memory:             3.07 GiB
+  Webserver mmap (current/max, %):  8305/262144 (3.2%) [OK]
+  Webserver restarts (1m/5m/15m):   0 / 0 / 0
+  Webserver loaded shards:          1043
+  Webserver last reported:          2026-10-28 14:32:41 UTC (less than a minute ago)
 ```
+
+When more than one node is online and at least one node has a loopback search URL,
+the `Nodes` section also shows a `Loopback search URLs` line. For example:
+
+```console
+Loopback search URLs:          2 of 2 online nodes (reachable by other nodes only if all nodes share one network host)
+```
+
+For more information, see [search URLs for multiple nodes](#search-urls-for-multiple-nodes).
 
 ## Run a health check
 
@@ -556,6 +625,40 @@ To set the number of namespaces per indexing rollout:
 1. In the **Number of namespaces per indexing rollout** text box,
    enter a number greater than zero.
 1. Select **Save changes**.
+
+## Set an initial indexing limit
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/630717) in GitLab 19.5.
+
+{{< /history >}}
+
+Prerequisites:
+
+- Administrator access.
+
+You can set how many pending indices start initial indexing on each Zoekt node every minute.
+The default value is `1`, and the maximum value is `100`.
+
+With the default value, each node starts initial indexing for one pending index per minute.
+If you enable exact code search for many namespaces at once, such as during the first rollout,
+namespaces can wait hours before indexing starts.
+To start indexing sooner, increase this value.
+Higher values increase the load on Zoekt nodes and the database.
+
+This setting is not available in the Admin area.
+To set an initial indexing limit:
+
+1. Start a [Rails console session](../../administration/operations/rails_console.md#starting-a-rails-console-session).
+1. Run this command:
+
+   ```ruby
+   ApplicationSetting.current.update!(zoekt_initial_indexing_limit: 100)
+   ```
+
+You can also modify the `zoekt_initial_indexing_limit` setting with the
+[application settings API](../../api/settings.md#update-application-settings).
 
 ## Define when offline nodes are automatically deleted
 
@@ -813,8 +916,78 @@ Prerequisites:
 
 To run Zoekt on a different server than GitLab:
 
-1. [Change the Gitaly listening interface](../../administration/gitaly/configure_gitaly.md#change-the-gitaly-listening-interface).
+1. [Configure Gitaly to listen on TCP](#configure-gitaly-for-an-external-zoekt-server).
 1. [Install Zoekt](#install-zoekt).
+
+### Configure Gitaly for an external Zoekt server
+
+Zoekt indexes repositories by connecting to Gitaly, so Gitaly must listen on a
+TCP address the Zoekt server can reach. By default, Gitaly listens on a Unix
+socket, which is available only to processes on the same server.
+
+The [general instructions](../../administration/gitaly/configure_gitaly.md#change-the-gitaly-listening-interface)
+cover a multi-server installation. When Gitaly runs on the same server as GitLab
+and only Zoekt connects from outside, you need fewer settings.
+
+> [!warning]
+> `gitaly['configuration']` replaces the entire Gitaly configuration hash
+> instead of merging into it. If you already set custom Gitaly options, such as
+> additional storages or TLS, merge this snippet into your existing
+> configuration rather than pasting it as it is, and make sure `name` and `path`
+> match your storage. For the same reason, keep the `storage` array even when
+> you do not change the storage paths. Without it, Gitaly has no configured
+> storage and repository access fails.
+
+The configuration below also changes how Gitaly is reachable on the network.
+
+> [!warning]
+> `listen_addr: '0.0.0.0:8075'` makes Gitaly listen on all interfaces. Restrict
+> access to port `8075` to the Zoekt server.
+
+To configure Gitaly for an external Zoekt server:
+
+1. Generate a token:
+
+   ```shell
+   openssl rand -base64 24
+   ```
+
+1. Edit `/etc/gitlab/gitlab.rb` and add the following, replacing
+   `<your_secure_token>` with the generated token and `<ip_address>` with the
+   address the Zoekt server uses to reach Gitaly:
+
+   ```ruby
+   # Shared token for Gitaly authentication
+   gitlab_rails['gitaly_token'] = '<your_secure_token>'
+
+   # Gitaly configuration
+   gitaly['configuration'] = {
+     listen_addr: '0.0.0.0:8075',
+     auth: {
+       token: '<your_secure_token>',
+     },
+     storage: [
+       {
+         name: 'default',
+         path: '/var/opt/gitlab/git-data/repositories',
+       },
+     ]
+   }
+
+   # Tell Rails where to find Gitaly
+   gitlab_rails['repositories_storages'] = {
+     'default' => { 'gitaly_address' => 'tcp://<ip_address>:8075' },
+   }
+   ```
+
+1. Reconfigure GitLab:
+
+   ```shell
+   sudo gitlab-ctl reconfigure
+   ```
+
+After the reconfigure, Gitaly accepts TCP connections on port `8075` and the
+Zoekt server can reach it at the address you configured.
 
 ## Sizing recommendations
 
@@ -945,7 +1118,7 @@ which is mostly `3` by default.
 To view `repository_git_size`:
 
 1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Overview** > **Projects**.
+1. In the left sidebar, select **Instance overview** > **Projects**.
 1. In the **Repository** column, view the Git object size.
 
 For the initial provisioning target, start with three times

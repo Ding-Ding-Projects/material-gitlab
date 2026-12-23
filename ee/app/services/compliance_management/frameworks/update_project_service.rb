@@ -3,6 +3,8 @@
 module ComplianceManagement
   module Frameworks
     class UpdateProjectService < BaseService
+      include ::ComplianceManagement::Frameworks
+
       def initialize(project, current_user, frameworks)
         @project = project
         @current_user = current_user
@@ -16,6 +18,11 @@ module ComplianceManagement
 
         frameworks_to_be_added = frameworks - old_frameworks
         frameworks_to_be_removed = old_frameworks - frameworks
+
+        denied_framework = frameworks_to_be_removed.find do |framework|
+          !can_unassign_framework?(current_user, framework, project)
+        end
+        return unassign_not_allowed_error(denied_framework) if denied_framework
 
         frameworks_to_be_added.each do |framework|
           response = add_framework_setting(framework)
@@ -82,7 +89,13 @@ module ComplianceManagement
       end
 
       def permitted?
-        can?(current_user, :admin_compliance_framework, project)
+        Ability.allowed?(current_user, :admin_compliance_framework, project)
+      end
+
+      def unassign_not_allowed_error(framework)
+        error(format(
+          _("You are not allowed to remove framework %{name} because it has a compliance pipeline configured."),
+          name: framework.name))
       end
 
       def error(message = _("Failed to assign the framework to the project"))

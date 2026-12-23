@@ -10,7 +10,6 @@ import {
   GlFormRadio,
   GlLink,
   GlSprintf,
-  GlModalDirective,
   GlFormCheckbox,
 } from '@gitlab/ui';
 import axios from '~/lib/utils/axios_utils';
@@ -68,9 +67,6 @@ export default {
     GlLink,
     GlSprintf,
     HelpPageLink,
-  },
-  directives: {
-    GlModal: GlModalDirective,
   },
   props: {
     submitUrl: {

@@ -7,7 +7,7 @@ RSpec.describe DesignManagement::Repository, feature_category: :design_managemen
 
   describe 'Geo', feature_category: :geo_replication do
     describe 'associations' do
-      it do
+      it 'has one design_management_repository_state' do
         is_expected
           .to have_one(:design_management_repository_state)
           .class_name('Geo::DesignManagementRepositoryState')

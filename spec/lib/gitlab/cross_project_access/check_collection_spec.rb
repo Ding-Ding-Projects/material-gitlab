@@ -7,14 +7,14 @@ RSpec.describe Gitlab::CrossProjectAccess::CheckCollection do
 
   describe '#add_collection' do
     it 'merges the checks of 2 collections' do
-      initial_check = double('check')
+      initial_check = instance_double(Gitlab::CrossProjectAccess::CheckInfo)
       collection.add_check(initial_check)
 
       other_collection = described_class.new
-      other_check = double('other_check')
+      other_check = instance_double(Gitlab::CrossProjectAccess::CheckInfo)
       other_collection.add_check(other_check)
 
-      shared_check = double('shared check')
+      shared_check = instance_double(Gitlab::CrossProjectAccess::CheckInfo)
       other_collection.add_check(shared_check)
       collection.add_check(shared_check)
 
@@ -26,10 +26,8 @@ RSpec.describe Gitlab::CrossProjectAccess::CheckCollection do
 
   describe '#should_run?' do
     def fake_check(run, skip)
-      check = double("Check: run=#{run} - skip={skip}")
-      allow(check).to receive(:should_run?).and_return(run)
-      allow(check).to receive(:should_skip?).and_return(skip)
-      allow(check).to receive(:skip).and_return(skip)
+      check = instance_double(Gitlab::CrossProjectAccess::CheckInfo)
+      allow(check).to receive_messages(should_run?: run, should_skip?: skip, skip: skip)
 
       check
     end
@@ -41,7 +39,7 @@ RSpec.describe Gitlab::CrossProjectAccess::CheckCollection do
       collection.add_check(check)
       collection.add_check(other_check)
 
-      expect(collection.should_run?(double)).to be_truthy
+      expect(collection.should_run?(Object.new)).to be_truthy
     end
 
     it 'returns false if one of the check says it should be skipped' do
@@ -51,7 +49,7 @@ RSpec.describe Gitlab::CrossProjectAccess::CheckCollection do
       collection.add_check(check)
       collection.add_check(other_check)
 
-      expect(collection.should_run?(double)).to be_falsey
+      expect(collection.should_run?(Object.new)).to be_falsey
     end
   end
 end

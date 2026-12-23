@@ -3,11 +3,9 @@ import {
   GlDisclosureDropdown,
   GlDisclosureDropdownGroup,
   GlDisclosureDropdownItem,
-  GlDropdownDivider,
   GlIcon,
   GlLoadingIcon,
   GlModal,
-  GlModalDirective,
   GlTooltipDirective,
   GlToggle,
   GlToastMixin,
@@ -17,12 +15,10 @@ import { nextTick } from 'vue';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 
 import { __, s__, sprintf } from '~/locale';
-import { getModifierKey } from '~/constants';
 import Tracking from '~/tracking';
-import { shouldDisableShortcuts } from '~/behaviors/shortcuts/shortcuts_toggle';
-import glFeatureFlagMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import toast from '~/vue_shared/plugins/global_toast';
 import { isLoggedIn } from '~/lib/utils/common_utils';
+import { copyToClipboard as copyTextToClipboard } from '~/lib/utils/copy_to_clipboard';
 import { markAsSpamProjectIssuePath } from '~/lib/utils/path_helpers/issues';
 
 import WorkItemChangeTypeModal from 'ee_else_ce/work_items/components/work_item_change_type_modal.vue';
@@ -38,7 +34,7 @@ import updateWorkItemNotificationsMutation from '../graphql/update_work_item_not
 import convertWorkItemMutation from '../graphql/work_item_convert.mutation.graphql';
 import namespaceWorkItemTypesQuery from '../graphql/namespace_work_item_types.query.graphql';
 import getWorkItemNotificationsByIdQuery from '../graphql/get_work_item_notifications_by_id.query.graphql';
-import { findNotificationsWidget } from '../utils';
+import { findNotificationsWidget, lowercaseWorkItemType } from '../utils';
 import WorkItemStateToggle from './work_item_state_toggle.vue';
 import CreateWorkItemModal from './create_work_item_modal.vue';
 import MoveWorkItemModal from './move_work_item_modal.vue';
@@ -46,26 +42,19 @@ import MoveWorkItemModal from './move_work_item_modal.vue';
 export default {
   name: 'WorkItemActions',
   CREATION_CONTEXT_RELATED_ITEM,
+  newRelatedItem: { text: s__('WorkItem|New related item') },
+  promoteItem: { text: __('Promote to objective') },
+  changeTypeItem: { text: s__('WorkItem|Change type') },
+  moveItem: { text: __('Move') },
+  copyReferenceItem: { text: __('Copy reference') },
+  reportAbuseItem: { text: __('Report abuse') },
   i18n: {
-    enableConfidentiality: s__('WorkItem|Turn on confidentiality'),
-    disableConfidentiality: s__('WorkItem|Turn off confidentiality'),
-    confidentialParentTooltip: s__(
-      'WorkItem|Child items of a confidential parent must be confidential. Turn off confidentiality on the parent item first.',
-    ),
     notifications: s__('WorkItem|Notifications'),
-    notificationOn: s__('WorkItem|Notifications turned on.'),
-    notificationOff: s__('WorkItem|Notifications turned off.'),
-    copyReference: __('Copy reference'),
-    referenceCopied: __('Reference copied'),
-    emailAddressCopied: __('Email address copied'),
     moreActions: __('More actions'),
-    reportAbuse: __('Report abuse'),
-    changeWorkItemType: s__('WorkItem|Change type'),
   },
   components: {
     GlDisclosureDropdown,
     GlDisclosureDropdownItem,
-    GlDropdownDivider,
     GlDisclosureDropdownGroup,
     GlIcon,
     GlLoadingIcon,
@@ -77,11 +66,9 @@ export default {
     MoveWorkItemModal,
   },
   directives: {
-    GlModal: GlModalDirective,
     GlTooltip: GlTooltipDirective,
   },
-  mixins: [glFeatureFlagMixin(), Tracking.mixin({ label: 'actions_menu' }), GlToastMixin],
-  isLoggedIn: isLoggedIn(),
+  mixins: [Tracking.mixin({ label: 'actions_menu' }), GlToastMixin],
   inject: {
     getWorkItemTypeConfiguration: {
       default: () => {},
@@ -139,6 +126,11 @@ export default {
       default: false,
     },
     canReportSpam: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
+    hasNotes: {
       type: Boolean,
       required: false,
       default: false,
@@ -212,10 +204,10 @@ export default {
       type: Boolean,
       required: true,
     },
-    widgets: {
-      type: Array,
+    features: {
+      type: Object,
       required: false,
-      default: () => [],
+      default: null,
     },
     allowedChildTypes: {
       type: Array,
@@ -226,10 +218,6 @@ export default {
       type: String,
       required: false,
       default: '',
-    },
-    showSidebar: {
-      type: Boolean,
-      required: true,
     },
     truncationEnabled: {
       type: Boolean,
@@ -242,14 +230,12 @@ export default {
     },
   },
   emits: [
-    'deleteWorkItem',
+    'delete-work-item',
     'dropdown-show',
     'error',
-    'promotedToObjective',
-    'toggleReportAbuseModal',
-    'toggle-sidebar',
-    'toggleTruncationEnabled',
-    'toggleWorkItemConfidentiality',
+    'toggle-report-abuse-modal',
+    'toggle-truncation-enabled',
+    'toggle-work-item-confidentiality',
     'work-item-created',
     'work-item-state-updated',
     'work-item-type-changed',
@@ -287,7 +273,6 @@ export default {
       variables() {
         return {
           id: this.workItemId,
-          useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
         };
       },
       skip() {
@@ -302,6 +287,9 @@ export default {
     },
   },
   computed: {
+    isLoggedIn() {
+      return isLoggedIn();
+    },
     // eslint-disable-next-line vue/no-unused-properties
     tracking() {
       return {
@@ -311,28 +299,28 @@ export default {
     i18n() {
       return {
         deleteWorkItem: sprintf(s__('WorkItem|Delete %{workItemType}'), {
-          workItemType: this.workItemType,
+          workItemType: lowercaseWorkItemType(this.workItemType),
         }),
         convertError: sprintf(
           s__(
             'WorkItem|Something went wrong while promoting the %{workItemType}. Please try again.',
           ),
-          { workItemType: this.workItemType },
+          { workItemType: lowercaseWorkItemType(this.workItemType) },
         ),
         copyCreateNoteEmail: sprintf(s__('WorkItem|Copy %{workItemType} email address'), {
-          workItemType: this.workItemType,
+          workItemType: lowercaseWorkItemType(this.workItemType),
         }),
         copyReferenceError: sprintf(
           s__(
             'WorkItem|Something went wrong while copying the %{workItemType} reference. Please try again.',
           ),
-          { workItemType: this.workItemType },
+          { workItemType: lowercaseWorkItemType(this.workItemType) },
         ),
         copyCreateNoteEmailError: sprintf(
           s__(
             'WorkItem|Something went wrong while copying the %{workItemType} email address. Please try again.',
           ),
-          { workItemType: this.workItemType },
+          { workItemType: lowercaseWorkItemType(this.workItemType) },
         ),
       };
     },
@@ -345,7 +333,7 @@ export default {
             'WorkItem|Are you sure you want to delete the %{workItemType}? This action cannot be reversed.',
           );
       return sprintf(message, {
-        workItemType: this.workItemType,
+        workItemType: lowercaseWorkItemType(this.workItemType),
       });
     },
     workItemTypeConfiguration() {
@@ -364,17 +352,18 @@ export default {
     },
     confidentialItemText() {
       return this.isConfidential
-        ? this.$options.i18n.disableConfidentiality
-        : this.$options.i18n.enableConfidentiality;
+        ? s__('WorkItem|Turn off confidentiality')
+        : s__('WorkItem|Turn on confidentiality');
     },
     confidentialItemIcon() {
       return this.isConfidential ? 'eye' : 'eye-slash';
     },
-    confidentialItemIconVariant() {
-      return this.isParentConfidential ? 'current' : 'subtle';
-    },
     confidentialTooltip() {
-      return this.isParentConfidential ? this.$options.i18n.confidentialParentTooltip : '';
+      return this.isParentConfidential
+        ? s__(
+            'WorkItem|Child items of a confidential parent must be confidential. Turn off confidentiality on the parent item first.',
+          )
+        : '';
     },
     lockDiscussionText() {
       return this.isDiscussionLocked ? __('Unlock discussion') : __('Lock discussion');
@@ -395,8 +384,17 @@ export default {
       const href = markAsSpamProjectIssuePath(this.fullPath, { id: this.workItemIid });
       return { text: __('Submit as spam'), href };
     },
+    copyCreateNoteEmailItem() {
+      return { text: this.i18n.copyCreateNoteEmail };
+    },
+    deleteItem() {
+      return { text: this.i18n.deleteWorkItem };
+    },
     isAuthor() {
       return this.workItemAuthorId === window.gon.current_user_id;
+    },
+    showReportAndDeleteGroup() {
+      return !this.isAuthor || this.canReportSpam || this.canDelete;
     },
     relatedItemData() {
       return {
@@ -420,16 +418,6 @@ export default {
     showMoveButton() {
       return this.workItemTypeConfiguration?.supportsMoveAction && this.canMove;
     },
-    showProjectSelector() {
-      return this.workItemTypeConfiguration?.showProjectSelector;
-    },
-    toggleSidebarLabel() {
-      return this.showSidebar ? s__('WorkItem|Hide sidebar') : s__('WorkItem|Show sidebar');
-    },
-    toggleSidebarKeys() {
-      const modifierKey = getModifierKey();
-      return shouldDisableShortcuts() ? null : `${modifierKey}/`;
-    },
   },
   watch: {
     updateInProgress(newValue, oldValue) {
@@ -442,15 +430,14 @@ export default {
   methods: {
     copyToClipboard(text, message) {
       if (this.isDetailPanel) {
-        // eslint-disable-next-line no-restricted-properties
-        navigator.clipboard.writeText(text);
+        copyTextToClipboard(text);
       }
       toast(message);
       this.closeDropdown();
     },
     async handleToggleWorkItemConfidentiality() {
       this.track('click_toggle_work_item_confidentiality');
-      this.$emit('toggleWorkItemConfidentiality', !this.isConfidential);
+      this.$emit('toggle-work-item-confidentiality', !this.isConfidential);
 
       await nextTick();
 
@@ -468,7 +455,7 @@ export default {
     },
     handleDeleteWorkItem() {
       this.track('click_delete_work_item');
-      this.$emit('deleteWorkItem');
+      this.$emit('delete-work-item');
     },
     handleCancelDeleteWorkItem({ trigger }) {
       if (trigger !== 'ok') {
@@ -490,7 +477,6 @@ export default {
               id: this.workItemId,
               subscribed,
             },
-            useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
           },
           optimisticResponse: {
             workItemSubscribe: {
@@ -498,14 +484,10 @@ export default {
               workItem: {
                 __typename: 'WorkItem',
                 id: this.workItemId,
-                ...(this.glFeatures?.workItemFeaturesField
-                  ? {
-                      features: {
-                        __typename: 'WorkItemFeatures',
-                        notifications: notificationWidget,
-                      },
-                    }
-                  : { widgets: [notificationWidget] }),
+                features: {
+                  __typename: 'WorkItemFeatures',
+                  notifications: notificationWidget,
+                },
               },
             },
           },
@@ -517,7 +499,9 @@ export default {
           }
 
           toast(
-            subscribed ? this.$options.i18n.notificationOn : this.$options.i18n.notificationOff,
+            subscribed
+              ? s__('WorkItem|Notifications turned on.')
+              : s__('WorkItem|Notifications turned off.'),
           );
         })
         .catch((error) => {
@@ -530,6 +514,9 @@ export default {
     },
     closeDropdown() {
       this.$refs.workItemsMoreActions.close();
+    },
+    focusToggle() {
+      this.$refs.workItemsMoreActions.focusToggle();
     },
     toggleDiscussionLock() {
       this.isLockDiscussionUpdating = true;
@@ -544,7 +531,6 @@ export default {
                 discussionLocked: !this.isDiscussionLocked,
               },
             },
-            useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
           },
         })
         .then(({ data }) => {
@@ -585,7 +571,6 @@ export default {
         }
         this.$toast.show(s__('WorkItem|Promoted to objective.'));
         this.track('promote_kr_to_objective');
-        this.$emit('promotedToObjective');
       } catch (error) {
         this.throwConvertError();
         Sentry.captureException(error);
@@ -604,7 +589,7 @@ export default {
       this.$emit('error', error);
     },
     handleToggleReportAbuseModal() {
-      this.$emit('toggleReportAbuseModal', true);
+      this.$emit('toggle-report-abuse-modal', true);
       this.closeDropdown();
     },
     showChangeTypeModal() {
@@ -618,19 +603,24 @@ export default {
   <div>
     <gl-disclosure-dropdown
       ref="workItemsMoreActions"
-      v-gl-tooltip="showDropdownTooltip"
-      icon="ellipsis_v"
+      v-gl-tooltip.bottom="showDropdownTooltip"
+      icon="ellipsis_h"
       data-testid="work-item-actions-dropdown"
       text-sr-only
       :toggle-text="$options.i18n.moreActions"
       category="tertiary"
+      size="small"
       :auto-close="false"
       no-caret
       placement="bottom-end"
       @shown="showDropdown"
       @hidden="hideDropdown"
     >
-      <template v-if="$options.isLoggedIn && !hideSubscribe">
+      <gl-disclosure-dropdown-group
+        v-if="isLoggedIn && !hideSubscribe"
+        bordered
+        border-position="bottom"
+      >
         <gl-disclosure-dropdown-item
           class="gl-flex gl-w-full gl-justify-end"
           data-testid="notifications-toggle-form"
@@ -645,7 +635,7 @@ export default {
             >
               <template #label>
                 <span :title="$options.i18n.notifications" class="gl-flex gl-gap-3 gl-pt-1">
-                  <gl-icon name="notifications" variant="subtle" />
+                  <gl-icon name="notifications" />
                   <span class="gl-max-w-[154px] gl-truncate">{{
                     $options.i18n.notifications
                   }}</span>
@@ -654,8 +644,14 @@ export default {
             </gl-toggle>
           </template>
         </gl-disclosure-dropdown-item>
-        <gl-dropdown-divider />
-      </template>
+      </gl-disclosure-dropdown-group>
+
+      <!-- @slot Items shown first in the list, for example actions that move here from the header on narrow panels. -->
+      <slot
+        name="more-actions-prepend"
+        :close-dropdown="closeDropdown"
+        :focus-toggle="focusToggle"
+      />
 
       <work-item-state-toggle
         v-if="showStateItem"
@@ -673,114 +669,88 @@ export default {
 
       <gl-disclosure-dropdown-item
         v-if="canCreateRelatedItem && canUpdate"
+        :item="$options.newRelatedItem"
+        icon="work-item-new"
         data-testid="new-related-work-item"
         @action="isCreateWorkItemModalVisible = true"
-      >
-        <template #list-item>
-          <gl-icon name="plus" class="gl-mr-2" variant="subtle" />
-          {{ s__('WorkItem|New related item') }}
-        </template>
-      </gl-disclosure-dropdown-item>
+      />
 
       <gl-disclosure-dropdown-item
         v-if="canPromoteToObjective"
+        :item="$options.promoteItem"
+        icon="level-up"
         data-testid="promote-action"
         @action="promoteToObjective"
-      >
-        <template #list-item>
-          <gl-icon name="level-up" class="gl-mr-2" variant="subtle" />
-          {{ __('Promote to objective') }}
-        </template>
-      </gl-disclosure-dropdown-item>
+      />
 
       <gl-disclosure-dropdown-item
         v-if="showChangeType"
+        :item="$options.changeTypeItem"
+        icon="work-item-issue"
         data-testid="change-type-action"
         @action="showChangeTypeModal"
-      >
-        <template #list-item>
-          <gl-icon name="work-item-issue" class="gl-mr-2" variant="subtle" />
-          {{ $options.i18n.changeWorkItemType }}
-        </template>
-      </gl-disclosure-dropdown-item>
+      />
 
       <gl-disclosure-dropdown-item
         v-if="showMoveButton"
+        :item="$options.moveItem"
+        icon="long-arrow"
         data-testid="move-action"
         @action="isMoveWorkItemModalVisible = true"
-      >
-        <template #list-item>
-          <gl-icon name="long-arrow" class="gl-mr-2" variant="subtle" />
-          {{ __('Move') }}
-        </template>
-      </gl-disclosure-dropdown-item>
+      />
 
       <gl-disclosure-dropdown-item
-        v-if="canUpdateMetadata"
+        v-if="canUpdateMetadata && hasNotes"
         data-testid="lock-action"
         @action="toggleDiscussionLock"
       >
         <template #list-item>
           <gl-loading-icon v-if="isLockDiscussionUpdating" class="gl-mr-2" inline />
-          <gl-icon v-else :name="lockDiscussionIcon" class="gl-mr-2" variant="subtle" />
+          <gl-icon v-else :name="lockDiscussionIcon" class="gl-mr-2" />
           {{ lockDiscussionText }}
         </template>
       </gl-disclosure-dropdown-item>
 
       <gl-disclosure-dropdown-item
         v-if="canUpdateMetadata"
-        v-gl-tooltip.left.viewport.d0="confidentialTooltip"
+        v-gl-tooltip.left.d0="confidentialTooltip"
         :item="confidentialItem"
         data-testid="confidentiality-toggle-action"
         @action="handleToggleWorkItemConfidentiality"
       >
         <template #list-item>
           <gl-loading-icon v-if="updateInProgress" class="gl-mr-2" inline />
-          <gl-icon
-            v-else
-            :name="confidentialItemIcon"
-            class="gl-mr-2"
-            :variant="confidentialItemIconVariant"
-          />
+          <gl-icon v-else :name="confidentialItemIcon" class="gl-mr-2" />
           {{ confidentialItemText }}
         </template>
       </gl-disclosure-dropdown-item>
 
       <gl-disclosure-dropdown-item
+        :item="$options.copyReferenceItem"
+        icon="copy-to-clipboard"
         data-testid="copy-reference-action"
         :data-clipboard-text="workItemReference"
         class="shortcut-copy-reference"
-        @action="copyToClipboard(workItemReference, $options.i18n.referenceCopied)"
-      >
-        <template #list-item>
-          <gl-icon name="copy-to-clipboard" class="gl-mr-2" variant="subtle" />
-          {{ $options.i18n.copyReference }}
-        </template>
-      </gl-disclosure-dropdown-item>
+        @action="copyToClipboard(workItemReference, __('Reference copied'))"
+      />
 
       <gl-disclosure-dropdown-item
-        v-if="$options.isLoggedIn && workItemCreateNoteEmail"
+        v-if="isLoggedIn && workItemCreateNoteEmail && hasNotes"
+        :item="copyCreateNoteEmailItem"
+        icon="copy-to-clipboard"
         data-testid="copy-create-note-email-action"
         :data-clipboard-text="workItemCreateNoteEmail"
-        @action="copyToClipboard(workItemCreateNoteEmail, $options.i18n.emailAddressCopied)"
-      >
-        <template #list-item>
-          <gl-icon name="copy-to-clipboard" class="gl-mr-2" variant="subtle" />
-          {{ i18n.copyCreateNoteEmail }}
-        </template>
-      </gl-disclosure-dropdown-item>
+        @action="copyToClipboard(workItemCreateNoteEmail, __('Email address copied'))"
+      />
 
-      <gl-disclosure-dropdown-group bordered>
+      <gl-disclosure-dropdown-group v-if="showReportAndDeleteGroup" bordered>
         <gl-disclosure-dropdown-item
           v-if="!isAuthor"
+          :item="$options.reportAbuseItem"
+          icon="abuse"
           data-testid="report-abuse-action"
           @action="handleToggleReportAbuseModal"
-        >
-          <template #list-item>
-            <gl-icon name="abuse" class="gl-mr-2" variant="subtle" />
-            {{ $options.i18n.reportAbuse }}
-          </template>
-        </gl-disclosure-dropdown-item>
+        />
 
         <gl-disclosure-dropdown-item
           v-if="canReportSpam"
@@ -790,17 +760,12 @@ export default {
 
         <template v-if="canDelete">
           <gl-disclosure-dropdown-item
+            :item="deleteItem"
+            icon="remove"
             data-testid="delete-action"
             variant="danger"
             @action="handleDelete"
-          >
-            <template #list-item>
-              <span>
-                <gl-icon name="remove" class="gl-mr-2" variant="current" />
-                {{ i18n.deleteWorkItem }}
-              </span>
-            </template>
-          </gl-disclosure-dropdown-item>
+          />
         </template>
       </gl-disclosure-dropdown-group>
 
@@ -818,7 +783,7 @@ export default {
         <gl-disclosure-dropdown-item
           class="gl-flex gl-w-full gl-justify-end"
           data-testid="truncation-toggle-action"
-          @action="$emit('toggleTruncationEnabled')"
+          @action="$emit('toggle-truncation-enabled')"
         >
           <template #list-item>
             <gl-toggle
@@ -831,28 +796,13 @@ export default {
                   :title="s__('WorkItem|Truncate descriptions')"
                   class="gl-flex gl-gap-3 gl-pt-1"
                 >
-                  <gl-icon name="text-description" variant="subtle" />
+                  <gl-icon name="text-description" />
                   <span class="gl-max-w-[154px] gl-truncate">{{
                     s__('WorkItem|Truncate descriptions')
                   }}</span>
                 </span>
               </template>
             </gl-toggle>
-          </template>
-        </gl-disclosure-dropdown-item>
-        <gl-disclosure-dropdown-item
-          data-testid="sidebar-toggle-action"
-          class="work-item-container-xs-hidden js-sidebar-toggle-action gl-hidden @md/panel:gl-block"
-          @action="$emit('toggle-sidebar')"
-        >
-          <template #list-item>
-            <div class="gl-flex gl-items-center gl-justify-between">
-              <span>
-                <gl-icon name="sidebar-right" class="gl-mr-2" variant="subtle" />
-                {{ toggleSidebarLabel }}
-              </span>
-              <kbd v-if="toggleSidebarKeys" class="flat">{{ toggleSidebarKeys }}</kbd>
-            </div>
           </template>
         </gl-disclosure-dropdown-item>
       </gl-disclosure-dropdown-group>
@@ -872,14 +822,11 @@ export default {
     </gl-modal>
 
     <create-work-item-modal
-      :always-show-work-item-type-select="!isGroup"
       :creation-context="$options.CREATION_CONTEXT_RELATED_ITEM"
       :full-path="fullPath"
       :visible="isCreateWorkItemModalVisible"
       :related-item="relatedItemData"
       :preselected-work-item-type="workItemType"
-      :show-project-selector="showProjectSelector"
-      :namespace-full-name="namespaceFullName"
       :is-group="isGroup"
       hide-button
       @work-item-created="$emit('work-item-created')"
@@ -894,7 +841,7 @@ export default {
       :full-path="fullPath"
       :has-children="hasChildren"
       :has-parent="hasParent"
-      :widgets="widgets"
+      :features="features"
       :allowed-child-types="allowedChildTypes"
       :namespace-full-name="namespaceFullName"
       @work-item-type-changed="$emit('work-item-type-changed')"

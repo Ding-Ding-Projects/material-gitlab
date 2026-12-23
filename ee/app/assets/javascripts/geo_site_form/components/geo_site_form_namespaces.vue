@@ -12,9 +12,7 @@ const mapItemToListboxFormat = (item) => ({ ...item, value: item.id, text: item.
 export default {
   name: 'GeoSiteFormNamespaces',
   i18n: {
-    noSelectedDropdownTitle: s__('Geo|Select groups to replicate'),
     withSelectedDropdownTitle: (len) => n__('Geo|%d group selected', 'Geo|%d groups selected', len),
-    nothingFound: s__('Geo|Nothing found…'),
   },
   components: {
     GlCollapsibleListbox,
@@ -39,7 +37,7 @@ export default {
     },
     dropdownTitle() {
       if (this.selectedNamespaces.length === 0) {
-        return this.$options.i18n.noSelectedDropdownTitle;
+        return s__('Geo|Select groups to replicate');
       }
 
       return this.$options.i18n.withSelectedDropdownTitle(this.selectedNamespaces.length);
@@ -71,7 +69,7 @@ export default {
     :toggle-text="dropdownTitle"
     :selected="selectedNamespaces"
     :searching="isLoading"
-    :no-results-text="$options.i18n.nothingFound"
+    :no-results-text="s__('Geo|Nothing found…')"
     multiple
     searchable
     @shown="fetchSyncNamespaces(search)"

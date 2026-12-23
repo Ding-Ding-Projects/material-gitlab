@@ -16,9 +16,9 @@ module Geo
     feature_category :geo_replication
 
     def perform
-      Gitlab::Geo.replication_enabled_replicator_classes.each do |replicator_class|
-        replicator_class.fail_sync_timeouts
-      end
+      return unless ::Gitlab::Geo.secondary_or_org_migration_target?
+
+      Gitlab::Geo.replication_enabled_replicator_classes.each(&:fail_sync_timeouts)
     end
   end
 end

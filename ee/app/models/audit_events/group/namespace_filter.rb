@@ -4,6 +4,7 @@ module AuditEvents
   module Group
     class NamespaceFilter < ApplicationRecord
       include AuditEvents::Streaming::HTTP::NamespaceFilterable
+      include AuditEvents::NamespaceFilterLimitable
 
       self.table_name = 'audit_events_streaming_group_namespace_filters'
 

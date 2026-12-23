@@ -658,7 +658,7 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
       end
     end
 
-    context "when admin" do
+    context "when admin with admin mode" do
       context 'when sudo is defined' do
         it 'does not return 500' do
           admin_personal_access_token = create(:personal_access_token, :admin_mode, user: admin, scopes: [:sudo])
@@ -853,7 +853,7 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
 
     before do
       allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
-        .with(:users_get_by_id, scope: user, users_allowlist: []).and_return(false)
+        .with(:users_get_by_id, scope: { user: user }, users_allowlist: []).and_return(false)
     end
 
     it "returns a user by id" do
@@ -872,6 +872,34 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
       expect(json_response['bio']).to eq('**bold** [link](https://example.com)')
       # Links are removed in user bios.
       expect(json_response['bio_html']).to eq('<strong>bold</strong> link')
+    end
+
+    context 'when returning the local time' do
+      before do
+        travel_to Time.find_zone('Europe/Berlin').local(2026, 11, 28, 15, 30, 45)
+      end
+
+      it 'returns the local time as an offset-less ISO 8601 wall-clock string' do
+        user2.update!(timezone: 'Europe/Berlin')
+
+        get api("/users/#{user2.id}", user)
+
+        expect(json_response['local_time_iso8601']).to eq('2026-11-28T15:30:45')
+      end
+
+      it 'returns a null local time when the user has no timezone' do
+        user2.update!(timezone: nil)
+
+        get api("/users/#{user2.id}", user)
+
+        expect(json_response).to include('local_time_iso8601' => nil)
+      end
+    end
+
+    it 'does not return local_time_iso8601 in the users list' do
+      get api('/users', user)
+
+      expect(json_response.first).not_to include('local_time_iso8601')
     end
 
     it_behaves_like 'authorizing granular token permissions', :read_user do
@@ -972,7 +1000,7 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
     context 'when the rate limit is not exceeded' do
       it 'returns a success status' do
         expect(Gitlab::ApplicationRateLimiter)
-          .to receive(:throttled?).with(:users_get_by_id, scope: user, users_allowlist: [])
+          .to receive(:throttled?).with(:users_get_by_id, scope: { user: user }, users_allowlist: [])
           .and_return(false)
 
         get api(path, user)
@@ -985,7 +1013,7 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
       context 'when feature flag is enabled' do
         it 'returns "too many requests" status' do
           expect(Gitlab::ApplicationRateLimiter)
-            .to receive(:throttled?).with(:users_get_by_id, scope: user, users_allowlist: [])
+            .to receive(:throttled?).with(:users_get_by_id, scope: { user: user }, users_allowlist: [])
             .and_return(true)
 
           get api(path, user)
@@ -1015,7 +1043,7 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
           allow(current_settings).to receive(:users_get_by_id_limit_allowlist).and_return(allowlist)
 
           expect(Gitlab::ApplicationRateLimiter)
-            .to receive(:throttled?).with(:users_get_by_id, scope: user, users_allowlist: allowlist)
+            .to receive(:throttled?).with(:users_get_by_id, scope: { user: user }, users_allowlist: allowlist)
             .and_call_original
 
           get api(path, user)
@@ -1193,8 +1221,17 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
       end
     end
 
+    context 'when the user does not exist' do
+      it 'returns 404' do
+        get api("/users/#{non_existing_record_id}/status", user)
+
+        expect(response).to have_gitlab_http_status(:not_found)
+        expect(json_response['message']).to eq('404 User Not Found')
+      end
+    end
+
     context 'when rate limited' do
-      let(:current_user) { create(:user) }
+      let_it_be(:current_user) { create(:user) }
       let(:path) { "/users/#{user.username}/status" }
       let(:request) { get api(path, current_user) }
 
@@ -1227,7 +1264,7 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
   end
 
   describe 'POST /users/:id/follow' do
-    let(:followee) { create(:user) }
+    let_it_be(:followee) { create(:user) }
     let(:path) { "/users/#{followee.id}/follow" }
 
     context 'on an unfollowed user' do
@@ -1286,7 +1323,7 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
   end
 
   describe 'POST /users/:id/unfollow' do
-    let(:followee) { create(:user) }
+    let_it_be(:followee) { create(:user) }
     let(:path) { "/users/#{followee.id}/unfollow" }
 
     context 'on a followed user' do
@@ -1320,7 +1357,7 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
   end
 
   describe 'GET /users/:id/followers' do
-    let(:follower) { create(:user) }
+    let_it_be(:follower) { create(:user) }
     let(:path) { "/users/#{user.id}/followers" }
 
     context 'for an anonymous user' do
@@ -1370,7 +1407,7 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
     end
 
     context 'when rate limited' do
-      let(:current_user) { create(:user) }
+      let_it_be(:current_user) { create(:user) }
       let(:request) { get api(path, current_user) }
 
       context 'when user is authenticated' do
@@ -1448,7 +1485,7 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
     end
 
     context 'when rate limited' do
-      let(:current_user) { create(:user) }
+      let_it_be(:current_user) { create(:user) }
       let(:request) { get api(path, current_user) }
 
       context 'when user is authenticated' do
@@ -2492,9 +2529,9 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
 
   describe "PUT /user/:id/credit_card_validation" do
     let(:network) { 'American Express' }
-    let(:holder_name) {  'John Smith' }
-    let(:last_digits) {  '1111' }
-    let(:expiration_year) { Date.today.year + 10 }
+    let(:holder_name) { 'John Smith' }
+    let(:last_digits) { '1111' }
+    let(:expiration_year) { Date.current.year + 10 }
     let(:expiration_month) { 1 }
     let(:expiration_date) { Date.new(expiration_year, expiration_month, -1) }
     let(:credit_card_validated_at) { Time.utc(2020, 1, 1) }
@@ -2720,10 +2757,10 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
   end
 
   describe 'GET /users/:id/project_deploy_keys', feature_category: :continuous_delivery do
-    let(:project) { create(:project) }
+    let_it_be(:project) { create(:project) }
     let(:path) { "/users/#{user.id}/project_deploy_keys" }
 
-    before do
+    before_all do
       project.add_maintainer(user)
 
       deploy_key = create(:deploy_key, user: user)
@@ -2747,8 +2784,7 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
     end
 
     it 'forbids when a developer fetches maintainer keys' do
-      dev_user = create(:user)
-      project.add_developer(dev_user)
+      dev_user = create(:user, developer_of: project)
 
       get api(path, dev_user)
 
@@ -2757,12 +2793,10 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
     end
 
     context 'with multiple projects' do
-      let(:second_project) { create(:project) }
-      let(:second_user) { create(:user) }
+      let_it_be(:second_project) { create(:project) }
+      let_it_be(:second_user) { create(:user, maintainer_of: second_project) }
 
-      before do
-        second_project.add_maintainer(second_user)
-
+      before_all do
         deploy_key = create(:deploy_key, user: second_user)
         create(:deploy_keys_project, project: second_project, deploy_key_id: deploy_key.id)
       end
@@ -2777,7 +2811,7 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
       end
 
       context 'when there are common projects for user and current_user' do
-        before do
+        before_all do
           project.add_maintainer(second_user)
         end
 
@@ -2794,10 +2828,7 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
         end
 
         it 'lists only project_deploy_keys and not user deploy_keys' do
-          third_user = create(:user)
-
-          project.add_maintainer(third_user)
-          second_project.add_maintainer(third_user)
+          third_user = create(:user, maintainer_of: [project, second_project])
 
           create(:deploy_key, user: second_user)
           create(:deploy_key, user: third_user)
@@ -2876,19 +2907,19 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
 
       it 'avoids N+1 queries', :request_store do
         control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
-          request
+          get api(path)
         end
 
         create_list(:key, 2, user: user)
 
         expect do
-          request
+          get api(path)
         end.not_to exceed_all_query_limit(control)
       end
     end
 
     context 'when rate limited' do
-      let(:current_user) { create(:user) }
+      let_it_be(:current_user) { create(:user) }
       let(:request) { get api(path, current_user) }
 
       context 'when user is authenticated' do
@@ -2954,7 +2985,7 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
     context 'when the rate limit has been reached' do
       it 'returns status 429 Too Many Requests', :aggregate_failures do
         ip = '1.2.3.4'
-        expect(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).with(:user_ssh_keys, scope: ip).and_return(true)
+        expect(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).with(:user_ssh_keys, scope: { ip: ip }).and_return(true)
 
         get api(path), env: { REMOTE_ADDR: ip }
 
@@ -3002,7 +3033,7 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
     end
 
     context 'when rate limited' do
-      let(:current_user) { create(:user) }
+      let_it_be(:current_user) { create(:user) }
       let(:request) { get api(path, current_user) }
 
       context 'when user is authenticated' do
@@ -3155,7 +3186,7 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
     end
 
     context 'when rate limited' do
-      let(:current_user) { create(:user) }
+      let_it_be(:current_user) { create(:user) }
       let(:request) { get api(path, current_user) }
 
       context 'when user is authenticated' do
@@ -3220,7 +3251,7 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
     end
 
     context 'when rate limited' do
-      let(:current_user) { create(:user) }
+      let_it_be(:current_user) { create(:user) }
       let(:request) { get api(path, current_user) }
 
       context 'when user is authenticated' do
@@ -3575,7 +3606,7 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
     end
 
     context "sole owner of a group" do
-      let!(:group) { create(:group, owners: user) }
+      let_it_be(:group) { create(:group, owners: user) }
 
       context "hard delete disabled" do
         it "does not delete user" do
@@ -3596,7 +3627,7 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
           let(:subgroup) { create(:group, parent: parent_group) }
 
           before do
-            parent_group.add_owner(create(:user))
+            create(:user, owner_of: parent_group)
             subgroup.add_owner(user)
           end
 
@@ -3693,7 +3724,7 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
       end
 
       context 'with admin' do
-        let(:admin_personal_access_token) { create(:personal_access_token, :admin_mode, user: admin).token }
+        let_it_be(:admin_personal_access_token) { create(:personal_access_token, :admin_mode, user: admin).token }
 
         context 'with personal access token' do
           it 'returns 403 without private token when sudo defined' do
@@ -3760,6 +3791,37 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
         expect(json_response["show_whitespace_in_diffs"]).to eq(user.user_preference.show_whitespace_in_diffs)
       end
 
+      it "always carries the mobile push working hours, the days as names" do
+        user.user_preference.update!(
+          mobile_push_working_hours_enabled: true, mobile_push_working_hours_start: 540,
+          mobile_push_working_hours_end: 1020, mobile_push_working_days: %w[monday friday],
+          mobile_push_working_hours_time_zone: 'Europe/Berlin'
+        )
+
+        get api(path, user)
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response).to include(
+          "mobile_push_working_hours_enabled" => true,
+          "mobile_push_working_hours_start" => 540,
+          "mobile_push_working_hours_end" => 1020,
+          "mobile_push_working_days" => %w[monday friday],
+          "mobile_push_working_hours_time_zone" => 'Europe/Berlin'
+        )
+      end
+
+      it "carries the defaults for a user who never set working hours" do
+        get api(path, user)
+
+        expect(json_response).to include(
+          "mobile_push_working_hours_enabled" => false,
+          "mobile_push_working_hours_start" => nil,
+          "mobile_push_working_hours_end" => nil,
+          "mobile_push_working_days" => %w[monday tuesday wednesday thursday friday],
+          "mobile_push_working_hours_time_zone" => nil
+        )
+      end
+
       it_behaves_like 'authorizing granular token permissions', :read_user_preference do
         let(:boundary_object) { :user }
         let(:request) do
@@ -3798,6 +3860,60 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
 
         expect(json_response["view_diffs_file_by_file"]).to eq(user.view_diffs_file_by_file)
         expect(json_response["show_whitespace_in_diffs"]).to eq(user.show_whitespace_in_diffs)
+      end
+
+      it "stores the mobile push working hours alone and echoes them, days as names" do
+        put api(path, user), params: {
+          mobile_push_working_hours_enabled: true,
+          mobile_push_working_hours_start: 540,
+          mobile_push_working_hours_end: 1020,
+          mobile_push_working_days: %w[monday wednesday],
+          mobile_push_working_hours_time_zone: 'Europe/Berlin'
+        }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response).to include(
+          "mobile_push_working_hours_enabled" => true,
+          "mobile_push_working_hours_start" => 540,
+          "mobile_push_working_hours_end" => 1020,
+          "mobile_push_working_days" => %w[monday wednesday],
+          "mobile_push_working_hours_time_zone" => 'Europe/Berlin'
+        )
+
+        preference = user.user_preference.reload
+        expect(preference.mobile_push_working_days).to eq(%w[monday wednesday])
+        expect(preference.mobile_push_working_hours_time_zone).to eq('Europe/Berlin')
+      end
+
+      it "stores a weekday sent twice once" do
+        put api(path, user), params: { mobile_push_working_days: %w[monday monday] }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response["mobile_push_working_days"]).to eq(%w[monday])
+      end
+
+      it "returns the validation message for an unknown time zone" do
+        put api(path, user), params: {
+          mobile_push_working_hours_enabled: true,
+          mobile_push_working_hours_start: 540,
+          mobile_push_working_hours_end: 1020,
+          mobile_push_working_hours_time_zone: 'Mars/Olympus'
+        }
+
+        expect(response).to have_gitlab_http_status(:bad_request)
+        expect(json_response['message']).to include('is not a valid time zone')
+      end
+
+      it "rejects a weekday it does not know, minutes outside a day and a time zone longer than the column",
+        :aggregate_failures do
+        put api(path, user), params: { mobile_push_working_days: %w[funday] }
+        expect(response).to have_gitlab_http_status(:bad_request)
+
+        put api(path, user), params: { mobile_push_working_hours_start: 1440 }
+        expect(response).to have_gitlab_http_status(:bad_request)
+
+        put api(path, user), params: { mobile_push_working_hours_time_zone: "Europe/#{'x' * 60}" }
+        expect(response).to have_gitlab_http_status(:bad_request)
       end
 
       it_behaves_like 'authorizing granular token permissions', :update_user_preference do
@@ -3859,13 +3975,13 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
 
         it 'avoids N+1 queries', :request_store do
           control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
-            request
+            get api(path, user)
           end
 
           create_list(:key, 2, user: user)
 
           expect do
-            request
+            get api(path, user)
           end.not_to exceed_all_query_limit(control)
         end
       end
@@ -5268,17 +5384,12 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
 
     subject(:request) { get api(path, requesting_user, admin_mode: true) }
 
-    let_it_be(:user) { create(:user) }
     let_it_be(:project) { create(:project) }
     let_it_be(:group) { create(:group) }
+    let_it_be(:user) { create(:user, guest_of: [project, group]) }
 
     let(:requesting_user) { create(:user) }
     let(:path) { "/users/#{user.id}/memberships" }
-
-    before_all do
-      project.add_guest(user)
-      group.add_guest(user)
-    end
 
     it_behaves_like 'GET request permissions for admin mode'
 
@@ -5305,13 +5416,13 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
         expect(response).to have_gitlab_http_status(:ok)
 
         control = ActiveRecord::QueryRecorder.new do
-          request
+          get api(path, requesting_user, admin_mode: true)
         end
 
         create_list(:project, 5).map { |project| project.add_guest(user) }
 
         expect do
-          request
+          get api(path, requesting_user, admin_mode: true)
         end.not_to exceed_query_limit(control)
       end
 
@@ -5441,6 +5552,21 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
 
           expect(response).to have_gitlab_http_status(:bad_request)
           expect(json_response['message']['emoji']).to be_present
+        end
+      end
+
+      context 'when user cannot update their status' do
+        let(:params) { { emoji: 'smirk', message: 'hello world' } }
+
+        before do
+          stub_ability(user, user, update_user_status: false)
+        end
+
+        it 'returns forbidden and keeps the status unchanged', :aggregate_failures do
+          set_user_status
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+          expect(user.reset.status).to be_nil
         end
       end
     end
@@ -5658,7 +5784,9 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
       post api(path, admin, admin_mode: true)
 
       expect(response).to have_gitlab_http_status(:bad_request)
-      expect(json_response['error']).to eq('name is missing, scopes is missing')
+      expect(json_response['error']).to eq(
+        'name is missing, scopes, granular_scopes are missing, exactly one parameter must be provided'
+      )
     end
 
     it 'returns a 404 error if user not found' do
@@ -5703,6 +5831,16 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
       expect(json_response['active']).to be_truthy
       expect(json_response['revoked']).to be_falsey
       expect(json_response['token']).to be_present
+      expect(json_response).not_to have_key('granular_scopes')
+    end
+
+    it 'does not load granular scopes to present a token created with scopes', :aggregate_failures do
+      recorder = ActiveRecord::QueryRecorder.new do
+        post api(path, admin, admin_mode: true), params: params
+      end
+
+      expect(response).to have_gitlab_http_status(:created)
+      expect(recorder.log).not_to include(a_string_matching(/"(personal_access_token_)?granular_scopes"/))
     end
 
     context 'when an error is thrown by the model' do
@@ -5723,6 +5861,271 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
 
         expect(response).to have_gitlab_http_status(:unprocessable_entity)
         expect(json_response['message']).to eq(error_message)
+      end
+    end
+
+    context 'when creating a personal access token with granular scopes' do
+      using RSpec::Parameterized::TableSyntax
+
+      let(:access) { 'user' }
+      let(:granular_scopes) { [{ access: access, permissions: ['read_job'] }] }
+      let(:granular_params) do
+        { name: name, expires_at: expires_at, description: description, granular_scopes: granular_scopes }
+      end
+
+      where(:access) do
+        %w[user instance all_memberships personal_projects]
+      end
+
+      with_them do
+        it 'creates a granular personal access token for the user', :aggregate_failures do
+          post api(path, admin, admin_mode: true), params: granular_params
+
+          expect(response).to have_gitlab_http_status(:created)
+          expect(json_response['name']).to eq(name)
+          expect(json_response['description']).to eq(description)
+          expect(json_response['expires_at']).to eq(expires_at.to_date.iso8601)
+          expect(json_response['user_id']).to eq(user.id)
+          expect(json_response['granular']).to be(true)
+          expect(json_response['token']).to be_present
+          expect(json_response['granular_scopes']).to contain_exactly(
+            a_hash_including('access' => access, 'permissions' => ['read_job'])
+          )
+
+          created_token = user.personal_access_tokens.find(json_response['id'])
+          expect(created_token.impersonation).to be(false)
+          expect(created_token.granular_scopes.count).to eq(1)
+          expect(created_token.granular_scopes.first.access).to eq(access)
+          expect(created_token.granular_scopes.first.permissions).to eq(['read_job'])
+        end
+      end
+
+      it 'passes the user and creation_source api to the service' do
+        expect(::Authn::PersonalAccessTokens::CreateGranularService).to receive(:new)
+          .with(hash_including(
+            current_user: admin,
+            target_user: user,
+            params: hash_including(creation_source: PersonalAccessToken::CREATION_SOURCE_API)
+          ))
+          .and_call_original
+
+        post api(path, admin, admin_mode: true), params: granular_params
+      end
+
+      it "is listed with the user's own personal access tokens", :aggregate_failures do
+        post api(path, admin, admin_mode: true), params: granular_params
+
+        expect(response).to have_gitlab_http_status(:created)
+        token_id = json_response['id']
+
+        get api('/personal_access_tokens', user)
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response).to include(a_hash_including('id' => token_id, 'granular' => true))
+      end
+
+      it 'looks the user up once', :aggregate_failures do
+        allow(User).to receive(:find_by).and_call_original
+
+        post api(path, admin, admin_mode: true), params: granular_params
+
+        expect(response).to have_gitlab_http_status(:created)
+        expect(User).to have_received(:find_by).with(id: user.id).once
+      end
+
+      context 'when access is personal_projects' do
+        let(:access) { 'personal_projects' }
+
+        it "binds the scope to the user's namespace", :aggregate_failures do
+          post api(path, admin, admin_mode: true), params: granular_params
+
+          expect(response).to have_gitlab_http_status(:created)
+
+          created_token = user.personal_access_tokens.find(json_response['id'])
+          expect(created_token.granular_scopes.first.namespace_id).to eq(user.namespace_id)
+        end
+      end
+
+      context 'when access is selected_memberships' do
+        let(:access) { 'selected_memberships' }
+        let_it_be(:project) { create(:project, developers: [user]) }
+        let_it_be(:second_project) { create(:project, developers: [user]) }
+        let_it_be(:group) { create(:group, developers: [user]) }
+
+        let(:granular_scopes) do
+          [{ access: access, permissions: ['read_job'], project_ids: [project.id], group_ids: [group.id] }]
+        end
+
+        it 'scopes the token to the given projects and groups and returns their IDs', :aggregate_failures do
+          post api(path, admin, admin_mode: true), params: granular_params
+
+          expect(response).to have_gitlab_http_status(:created)
+          expect(json_response['granular_scopes']).to contain_exactly(
+            a_hash_including('access' => access, 'permissions' => ['read_job'],
+              'project_id' => project.id, 'group_id' => nil),
+            a_hash_including('access' => access, 'permissions' => ['read_job'],
+              'project_id' => nil, 'group_id' => group.id)
+          )
+
+          created_token = user.personal_access_tokens.find(json_response['id'])
+          expect(created_token.granular_scopes.map(&:namespace_id)).to contain_exactly(
+            group.id, project.project_namespace.id
+          )
+        end
+
+        context 'when the user cannot read the given group' do
+          let_it_be(:other_group) { create(:group, :private) }
+
+          let(:granular_scopes) do
+            [{ access: access, permissions: ['read_job'], group_ids: [other_group.id] }]
+          end
+
+          it 'returns a 404 and creates no token', :aggregate_failures do
+            expect do
+              post api(path, admin, admin_mode: true), params: granular_params
+            end.not_to change { user.personal_access_tokens.count }
+
+            expect(response).to have_gitlab_http_status(:not_found)
+          end
+        end
+
+        context 'when presenting the granular scopes of the new token' do
+          # CreateGranularService writes a row for every scope, so each token is created through it before
+          # its request, and the request presents that token as the service returned it. The requests then
+          # differ only in the number of scopes they present.
+          def create_through_service(projects)
+            scopes = projects.map do |project|
+              ::Authz::GranularScope.new(access: access, permissions: ['read_job'],
+                namespace: ::Authz::Boundary.for(project).namespace)
+            end
+
+            ::Authn::PersonalAccessTokens::CreateGranularService.new(
+              current_user: user, organization: current_organization, granular_scopes: scopes,
+              params: { name: name }
+            ).execute
+          end
+
+          def post_presenting(service_response)
+            allow_next_instance_of(::Authn::PersonalAccessTokens::CreateGranularService) do |service|
+              allow(service).to receive(:execute).and_return(service_response)
+            end
+
+            post api(path, admin, admin_mode: true), params: granular_params
+          end
+
+          it 'avoids N+1 queries', :aggregate_failures do
+            # Every token is created before the first request stubs the service.
+            warm_up = create_through_service([project])
+            one_scope = create_through_service([project])
+            two_scopes = create_through_service([project, second_project])
+
+            post_presenting(warm_up)
+
+            control = ActiveRecord::QueryRecorder.new(skip_cached: false) { post_presenting(one_scope) }
+
+            expect { post_presenting(two_scopes) }.not_to exceed_all_query_limit(control)
+            expect(json_response['granular_scopes'].pluck('project_id')).to contain_exactly(
+              project.id, second_project.id
+            )
+          end
+        end
+      end
+
+      context 'when both scopes and granular_scopes are given' do
+        it 'returns a validation error', :aggregate_failures do
+          post api(path, admin, admin_mode: true), params: granular_params.merge(scopes: %w[api])
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(json_response['error']).to eq('scopes, granular_scopes are mutually exclusive')
+        end
+      end
+
+      context 'when granular_scopes is an empty array' do
+        let(:granular_scopes) { [] }
+
+        it 'does not create a personal access token', :aggregate_failures do
+          post api(path, admin, admin_mode: true), params: granular_params, as: :json
+
+          expect(response).to have_gitlab_http_status(:unprocessable_entity)
+          expect(json_response['message']).to eq('At least one granular scope must be provided')
+        end
+      end
+
+      context 'when a permission is deprecated' do
+        it_behaves_like 'refuses a deprecated assignable permission on token create' do
+          let(:create_token) { post api(path, admin, admin_mode: true), params: granular_params }
+        end
+      end
+
+      context 'when the user does not exist' do
+        it 'returns a 404 error', :aggregate_failures do
+          post api("/users/#{non_existing_record_id}/personal_access_tokens", admin, admin_mode: true),
+            params: granular_params
+
+          expect(response).to have_gitlab_http_status(:not_found)
+          expect(json_response['message']).to eq('404 User Not Found')
+        end
+      end
+
+      context 'when authenticated with a granular token' do
+        let(:instance_boundary) { ::Authz::Boundary.for(:instance) }
+        let(:calling_token) do
+          create(:granular_pat, user: admin, boundary: instance_boundary, permissions: [:create_personal_access_token])
+        end
+
+        context 'when the new token requests permissions the calling token does not have' do
+          it 'returns a 403 error', :aggregate_failures do
+            post api(path, personal_access_token: calling_token), params: granular_params
+
+            expect(response).to have_gitlab_http_status(:forbidden)
+            expect(json_response['message']).to eq(
+              'A granular token can only create tokens with equal or lesser permissions.'
+            )
+          end
+        end
+
+        context 'when the new token requests permissions the calling token already has' do
+          let(:access) { 'instance' }
+          let(:granular_scopes) { [{ access: access, permissions: ['create_personal_access_token'] }] }
+
+          it 'creates the token for the user', :aggregate_failures do
+            post api(path, personal_access_token: calling_token), params: granular_params
+
+            expect(response).to have_gitlab_http_status(:created)
+            expect(user.personal_access_tokens.find(json_response['id']).granular_scopes.first.permissions)
+              .to eq(['create_personal_access_token'])
+          end
+        end
+      end
+    end
+
+    context 'when the instance enforces fine-grained personal access tokens' do
+      let(:granular_params) do
+        {
+          name: name, expires_at: expires_at, description: description,
+          granular_scopes: [{ access: 'user', permissions: ['read_job'] }]
+        }
+      end
+
+      before do
+        allow(Gitlab::CurrentSettings).to receive(:granular_tokens_enforced?).and_return(true)
+      end
+
+      it 'refuses a legacy token for the user', :aggregate_failures do
+        post api(path, admin, admin_mode: true), params: params
+
+        expect(response).to have_gitlab_http_status(:unprocessable_entity)
+        expect(json_response['message']).to eq(
+          'Creation of legacy personal access tokens is disabled. Use a fine-grained token instead.'
+        )
+      end
+
+      it 'creates a fine-grained token for the user', :aggregate_failures do
+        post api(path, admin, admin_mode: true), params: granular_params
+
+        expect(response).to have_gitlab_http_status(:created)
+        expect(json_response['granular']).to be(true)
+        expect(user.personal_access_tokens.find(json_response['id'])).to be_granular
       end
     end
   end
@@ -5790,6 +6193,10 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
           expect(created_token.granular_scopes.count).to eq(1)
           expect(created_token.granular_scopes.first.access).to eq(access)
           expect(created_token.granular_scopes.first.permissions).to eq(['read_job'])
+
+          expect(json_response['granular_scopes']).to contain_exactly(
+            a_hash_including('access' => access, 'permissions' => ['read_job'], 'project_id' => nil, 'group_id' => nil)
+          )
         end
       end
 
@@ -5801,6 +6208,12 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
 
           expect(response).to have_gitlab_http_status(:unprocessable_entity)
           expect(json_response['message']).to eq('At least one granular scope must be provided')
+        end
+      end
+
+      context 'when a permission is deprecated' do
+        it_behaves_like 'refuses a deprecated assignable permission on token create' do
+          let(:create_token) { post api(path, user), params: granular_params }
         end
       end
 
@@ -5828,21 +6241,61 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
           )
         end
 
-        it 'batch loads project_namespace when scoping to multiple projects', :request_store do
-          multiple_projects_params = granular_params.merge(
-            granular_scopes: [
-              { access: access, permissions: ['read_job'], project_ids: [project.id, second_project.id] }
-            ]
-          )
-
-          query_recorder = ActiveRecord::QueryRecorder.new(skip_cached: false) do
-            post api(path, user), params: multiple_projects_params
-          end
+        it 'returns the granular scopes of the new token with the ID of each project and group' do
+          post api(path, user), params: granular_params
 
           expect(response).to have_gitlab_http_status(:created)
-          expect(query_recorder).not_to exceed_query_limit(1).allow_skip_cache_inconsistency.for_query(
-            /FROM "namespaces" WHERE "namespaces"\."type" = 'Project' AND "namespaces"\."id" IN/
+          expect(json_response['granular_scopes']).to contain_exactly(
+            a_hash_including('access' => access, 'permissions' => ['read_job'],
+              'project_id' => project.id, 'group_id' => nil),
+            a_hash_including('access' => access, 'permissions' => ['read_job'],
+              'project_id' => second_project.id, 'group_id' => nil),
+            a_hash_including('access' => access, 'permissions' => ['read_job'],
+              'project_id' => nil, 'group_id' => group.id),
+            a_hash_including('access' => access, 'permissions' => ['read_job'],
+              'project_id' => nil, 'group_id' => second_group.id)
           )
+        end
+
+        context 'when presenting the granular scopes of the new token' do
+          # CreateGranularService writes a row for every scope, so each token is created through it before
+          # its request, and the request presents that token as the service returned it. The requests then
+          # differ only in the number of scopes they present.
+          def create_through_service(projects)
+            scopes = projects.map do |project|
+              ::Authz::GranularScope.new(access: access, permissions: ['read_job'],
+                namespace: ::Authz::Boundary.for(project).namespace)
+            end
+
+            ::Authn::PersonalAccessTokens::CreateGranularService.new(
+              current_user: user, organization: current_organization, granular_scopes: scopes,
+              params: { name: name }
+            ).execute
+          end
+
+          def post_presenting(service_response)
+            allow_next_instance_of(::Authn::PersonalAccessTokens::CreateGranularService) do |service|
+              allow(service).to receive(:execute).and_return(service_response)
+            end
+
+            post api(path, user), params: granular_params
+          end
+
+          it 'avoids N+1 queries' do
+            # Every token is created before the first request stubs the service.
+            warm_up = create_through_service([project])
+            one_scope = create_through_service([project])
+            two_scopes = create_through_service([project, second_project])
+
+            post_presenting(warm_up)
+
+            control = ActiveRecord::QueryRecorder.new(skip_cached: false) { post_presenting(one_scope) }
+
+            expect { post_presenting(two_scopes) }.not_to exceed_all_query_limit(control)
+            expect(json_response['granular_scopes'].pluck('project_id')).to contain_exactly(
+              project.id, second_project.id
+            )
+          end
         end
 
         context 'when a project or group ID does not exist' do
@@ -5850,11 +6303,28 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
             [{ access: access, permissions: ['read_job'], project_ids: [non_existing_record_id] }]
           end
 
-          it 'does not create a personal access token' do
+          it 'returns a 404' do
             post api(path, user), params: granular_params
 
-            expect(response).to have_gitlab_http_status(:unprocessable_entity)
-            expect(json_response['message']).to eq('At least one granular scope must be provided')
+            expect(response).to have_gitlab_http_status(:not_found)
+          end
+        end
+
+        context 'when comparing a group ID that does not exist with a private group the user cannot read' do
+          let_it_be(:private_group) { create(:group, :private) }
+
+          def response_for(group_id)
+            scopes = [{ access: access, permissions: ['read_job'], group_ids: [group_id] }]
+            post api(path, user), params: granular_params.merge(granular_scopes: scopes)
+
+            [response.status, json_response['message']]
+          end
+
+          it 'responds the same to both, so the response does not reveal which IDs exist', :aggregate_failures do
+            missing = response_for(non_existing_record_id)
+
+            expect(missing).to eq([404, '404 Not Found'])
+            expect(response_for(private_group.id)).to eq(missing)
           end
         end
 
@@ -5872,8 +6342,82 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
           end
         end
 
-        context 'when the user is not a member of the given group' do
-          let_it_be(:other_group) { create(:group) }
+        context 'when the group is in another organization' do
+          let_it_be(:other_organization) { create(:organization) }
+          let_it_be(:other_organization_group) do
+            create(:group, organization: other_organization, developers: [user])
+          end
+
+          let(:granular_scopes) do
+            [{ access: access, permissions: ['read_job'], group_ids: [other_organization_group.id] }]
+          end
+
+          it 'creates the token in the organization of the group' do
+            post api(path, user), params: granular_params
+
+            expect(response).to have_gitlab_http_status(:created)
+
+            created_token = user.personal_access_tokens.find(json_response['id'])
+            expect(created_token.organization).to eq(other_organization)
+            expect(created_token.granular_scopes.map(&:organization)).to all(eq(other_organization))
+          end
+
+          context 'when another scope is in a different organization' do
+            let(:granular_scopes) do
+              [{ access: access, permissions: ['read_job'], group_ids: [other_organization_group.id, group.id] }]
+            end
+
+            it 'does not create a personal access token' do
+              url = api(path, user)
+
+              expect { post url, params: granular_params }.not_to change { PersonalAccessToken.count }
+
+              expect(response).to have_gitlab_http_status(:unprocessable_entity)
+              expect(json_response['message']).to eq('Granular scopes must belong to a single organization')
+            end
+          end
+        end
+
+        # Membership is not what grants access: a user can act on public and internal
+        # resources without being a member, so they must be able to scope a token to
+        # them rather than fall back to the broader all_memberships access.
+        context 'when the project is public and the user is not a member' do
+          let_it_be(:public_project) { create(:project, :public) }
+
+          let(:granular_scopes) do
+            [{ access: access, permissions: ['read_job'], project_ids: [public_project.id] }]
+          end
+
+          it 'creates a token scoped to the project' do
+            post api(path, user), params: granular_params
+
+            expect(response).to have_gitlab_http_status(:created)
+
+            created_token = user.personal_access_tokens.find(json_response['id'])
+            expect(created_token.granular_scopes.map(&:namespace_id))
+              .to contain_exactly(public_project.project_namespace.id)
+          end
+        end
+
+        context 'when the group is internal and the user is not a member' do
+          let_it_be(:internal_group) { create(:group, :internal) }
+
+          let(:granular_scopes) do
+            [{ access: access, permissions: ['read_job'], group_ids: [internal_group.id] }]
+          end
+
+          it 'creates a token scoped to the group' do
+            post api(path, user), params: granular_params
+
+            expect(response).to have_gitlab_http_status(:created)
+
+            created_token = user.personal_access_tokens.find(json_response['id'])
+            expect(created_token.granular_scopes.map(&:namespace_id)).to contain_exactly(internal_group.id)
+          end
+        end
+
+        context 'when the user cannot read the given group' do
+          let_it_be(:other_group) { create(:group, :private) }
 
           let(:granular_scopes) do
             [{ access: access, permissions: ['read_job'], group_ids: [other_group.id] }]
@@ -5886,8 +6430,8 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
           end
         end
 
-        context 'when the user is a member of one given group but not another' do
-          let_it_be(:other_group) { create(:group) }
+        context 'when the user is a member of one given group but cannot read another' do
+          let_it_be(:other_group) { create(:group, :private) }
 
           let(:granular_scopes) do
             [{ access: access, permissions: ['read_job'], group_ids: [group.id, other_group.id] }]
@@ -5909,20 +6453,6 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
 
           expect(response).to have_gitlab_http_status(:bad_request)
           expect(json_response['error']).to eq('scopes, granular_scopes are mutually exclusive')
-        end
-      end
-
-      context 'when the granular_personal_access_tokens feature flag is disabled' do
-        let(:access) { 'user' }
-
-        before do
-          stub_feature_flags(granular_personal_access_tokens: false)
-        end
-
-        it 'returns a 404' do
-          post api(path, user), params: granular_params
-
-          expect(response).to have_gitlab_http_status(:not_found)
         end
       end
 
@@ -6026,8 +6556,18 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
           expect(json_response['active']).to be_truthy
           expect(json_response['revoked']).to be_falsey
           expect(json_response['token']).to be_present
+          expect(json_response).not_to have_key('granular_scopes')
         end
       end
+    end
+
+    it 'does not load granular scopes to present a token created with scopes' do
+      recorder = ActiveRecord::QueryRecorder.new do
+        post api(path, user), params: params.merge({ scopes: %w[k8s_proxy] })
+      end
+
+      expect(response).to have_gitlab_http_status(:created)
+      expect(recorder.log).not_to include(a_string_matching(/"(personal_access_token_)?granular_scopes"/))
     end
 
     context 'when expires_at at is given' do
@@ -6106,7 +6646,7 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
       expect(json_response.size).to eq(2)
     end
 
-    it 'avoids N+1 queries when rendering last_used_ips' do
+    it 'avoids N+1 queries when listing impersonation tokens' do
       impersonation_token.last_used_ips.create!(organization: organization, ip_address: '192.0.2.30')
 
       get api(path, admin, admin_mode: true) # warm-up
@@ -6119,64 +6659,71 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
       expect { get api(path, admin, admin_mode: true) }.not_to exceed_all_query_limit(control)
     end
 
-    # Only makes sense while expose_last_used_ips_for_access_tokens is rolled out per-actor.
-    # Delete this whole context when the flag is removed - there's no more current_user-vs-token-owner
-    # mismatch to guard against once everyone is on the same (unconditional) code path.
-    context 'when the flag differs between current_user and a token owner' do
-      it 'avoids N+1 queries' do
-        # Enables the flag only for the token owner (user), not the requester (admin).
-        stub_feature_flags(expose_last_used_ips_for_access_tokens: user)
-        impersonation_token.last_used_ips.create!(organization: organization, ip_address: '192.0.2.30')
+    context 'when no impersonation token is granular' do
+      it 'does not return granular_scopes or load them' do
+        recorder = ActiveRecord::QueryRecorder.new { get api(path, admin, admin_mode: true) }
 
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response).to all(exclude('granular_scopes'))
+        expect(recorder.log).not_to include(a_string_matching(/FROM "(personal_access_token_)?granular_scopes"/))
+      end
+    end
+
+    context 'when an impersonation token is granular' do
+      let_it_be(:project) { create(:project) }
+      let_it_be(:granular_impersonation_token) do
+        create(:granular_pat, :impersonation, user: user, permissions: ['read_personal_access_token'],
+          boundary: ::Authz::Boundary.for(::Authz::GranularScope::Access::USER),
+          additional_scopes: [{ boundary: ::Authz::Boundary.for(project), permissions: ['read_job'] }])
+      end
+
+      it 'returns granular_scopes for the granular token only' do
+        get api(path, admin, admin_mode: true)
+
+        expect(response).to have_gitlab_http_status(:ok)
+
+        granular_response = json_response.find { |token| token['id'] == granular_impersonation_token.id }
+        legacy_response = json_response.find { |token| token['id'] == impersonation_token.id }
+
+        expect(granular_response['granular_scopes']).to contain_exactly(
+          a_hash_including('access' => 'user', 'permissions' => ['read_personal_access_token'],
+            'project_id' => nil, 'group_id' => nil),
+          a_hash_including('permissions' => ['read_job'], 'project_id' => project.id, 'group_id' => nil)
+        )
+        expect(legacy_response).not_to have_key('granular_scopes')
+      end
+
+      it 'avoids N+1 queries when listing granular impersonation tokens' do
         get api(path, admin, admin_mode: true) # warm-up
 
         control = ActiveRecord::QueryRecorder.new(skip_cached: false) { get api(path, admin, admin_mode: true) }
 
-        extra_token = create(:personal_access_token, :impersonation, user: user)
-        extra_token.last_used_ips.create!(organization: organization, ip_address: '192.0.2.31')
+        create(:granular_pat, :impersonation, user: user, permissions: ['read_job'],
+          boundary: ::Authz::Boundary.for(create(:project)))
 
         expect { get api(path, admin, admin_mode: true) }.not_to exceed_all_query_limit(control)
       end
     end
 
-    context 'when expose_last_used_ips_for_access_tokens feature flag is enabled' do
-      before do
-        stub_feature_flags(expose_last_used_ips_for_access_tokens: true)
-      end
+    it 'includes last_used_ips in response' do
+      get api(path, admin, admin_mode: true)
 
-      it 'includes last_used_ips in response' do
-        get api(path, admin, admin_mode: true)
-
-        expect(response).to have_gitlab_http_status(:ok)
-        expect(json_response.first).to have_key('last_used_ips')
-      end
-
-      context 'when a token has recorded last_used_ips' do
-        let(:ip_address) { '192.0.2.10' }
-
-        before do
-          impersonation_token.last_used_ips.create!(organization: organization, ip_address: ip_address)
-        end
-
-        it 'exposes last_used_ips in the response' do
-          get api(path, admin, admin_mode: true)
-
-          token_response = json_response.find { |t| t['id'] == impersonation_token.id }
-          expect(token_response['last_used_ips']).to include(ip_address)
-        end
-      end
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(json_response.first).to have_key('last_used_ips')
     end
 
-    context 'when expose_last_used_ips_for_access_tokens feature flag is disabled' do
+    context 'when a token has recorded last_used_ips' do
+      let(:ip_address) { '192.0.2.10' }
+
       before do
-        stub_feature_flags(expose_last_used_ips_for_access_tokens: false)
+        impersonation_token.last_used_ips.create!(organization: organization, ip_address: ip_address)
       end
 
-      it 'does not include last_used_ips in response' do
+      it 'exposes last_used_ips in the response' do
         get api(path, admin, admin_mode: true)
 
-        expect(response).to have_gitlab_http_status(:ok)
-        expect(json_response.first).not_to have_key('last_used_ips')
+        token_response = json_response.find { |t| t['id'] == impersonation_token.id }
+        expect(token_response['last_used_ips']).to include(ip_address)
       end
     end
 
@@ -6197,6 +6744,80 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
       expect(json_response).to be_an Array
       expect(json_response.size).to eq(1)
       expect(json_response).to all(include('active' => false))
+    end
+
+    it 'returns all impersonation tokens if state all' do
+      get api("#{path}?state=all", admin, admin_mode: true)
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(json_response.pluck('id')).to contain_exactly(impersonation_token.id, revoked_impersonation_token.id)
+    end
+
+    context 'with filter and sort params' do
+      using RSpec::Parameterized::TableSyntax
+
+      let_it_be(:filter_user) { create(:user) }
+      let_it_be(:old_token) do
+        create(:personal_access_token, :impersonation, user: filter_user, name: 'Old token',
+          created_at: 1.month.ago, expires_at: 1.week.from_now, last_used_at: 1.month.ago)
+      end
+
+      let_it_be(:new_token) do
+        create(:personal_access_token, :impersonation, user: filter_user, name: 'New token',
+          created_at: 1.day.ago, expires_at: 1.month.from_now, last_used_at: 1.day.ago)
+      end
+
+      let_it_be(:revoked_token) do
+        create(:personal_access_token, :impersonation, :revoked, user: filter_user, name: 'Revoked',
+          created_at: 2.months.ago, expires_at: 2.months.from_now, last_used_at: 2.months.ago)
+      end
+
+      let(:path) { "/users/#{filter_user.id}/impersonation_tokens" }
+
+      context 'when filtering' do
+        where(:filter, :value, :expected_tokens) do
+          :revoked          | true                     | [ref(:revoked_token)]
+          :revoked          | false                    | [ref(:old_token), ref(:new_token)]
+          :search           | 'old'                    | [ref(:old_token)]
+          :created_before   | 1.week.ago.iso8601       | [ref(:old_token), ref(:revoked_token)]
+          :created_after    | 1.week.ago.iso8601       | [ref(:new_token)]
+          :expires_before   | 2.weeks.from_now.to_date | [ref(:old_token)]
+          :expires_after    | 2.weeks.from_now.to_date | [ref(:new_token), ref(:revoked_token)]
+          :last_used_before | 1.week.ago.iso8601       | [ref(:old_token), ref(:revoked_token)]
+          :last_used_after  | 1.week.ago.iso8601       | [ref(:new_token)]
+        end
+
+        with_them do
+          it 'returns the filtered tokens' do
+            get api(path, admin, admin_mode: true), params: { filter => value }
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(json_response.pluck('id')).to match_array(expected_tokens.map(&:id))
+          end
+        end
+      end
+
+      context 'when sorting' do
+        where(:sort, :expected_tokens) do
+          'created_asc'    | [ref(:revoked_token), ref(:old_token), ref(:new_token)]
+          'created_desc'   | [ref(:new_token), ref(:old_token), ref(:revoked_token)]
+          'expires_asc'    | [ref(:old_token), ref(:new_token), ref(:revoked_token)]
+          'expires_desc'   | [ref(:revoked_token), ref(:new_token), ref(:old_token)]
+          'last_used_asc'  | [ref(:revoked_token), ref(:old_token), ref(:new_token)]
+          'last_used_desc' | [ref(:new_token), ref(:old_token), ref(:revoked_token)]
+          'name_asc'       | [ref(:new_token), ref(:old_token), ref(:revoked_token)]
+          'name_desc'      | [ref(:revoked_token), ref(:old_token), ref(:new_token)]
+        end
+
+        with_them do
+          it 'returns the sorted tokens' do
+            get api(path, admin, admin_mode: true), params: { sort: sort }
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(json_response.pluck('id')).to eq(expected_tokens.map(&:id))
+          end
+        end
+      end
     end
   end
 
@@ -6262,6 +6883,74 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
       expect(json_response['impersonation']).to eq(impersonation)
     end
 
+    context 'when expires_at is not given' do
+      let(:params) { { name: name, scopes: scopes } }
+
+      it 'sets the expiration date to the maximum allowable lifetime', :freeze_time do
+        post api(path, admin, admin_mode: true), params: params
+
+        expect(response).to have_gitlab_http_status(:created)
+        expect(json_response['expires_at'])
+          .to eq(PersonalAccessToken.max_expiration_lifetime_in_days.days.from_now.to_date.iso8601)
+      end
+
+      context 'when token expiry is not required' do
+        before do
+          stub_application_setting(require_personal_access_token_expiry: false)
+        end
+
+        it 'creates a token that does not expire' do
+          post api(path, admin, admin_mode: true), params: params
+
+          expect(response).to have_gitlab_http_status(:created)
+          expect(json_response['expires_at']).to be_nil
+        end
+      end
+    end
+
+    it 'does not email the user' do
+      expect { post api(path, admin, admin_mode: true), params: params }
+        .not_to have_enqueued_mail(Notify, :access_token_created_email)
+
+      expect(response).to have_gitlab_http_status(:created)
+    end
+
+    context 'when the instance allows only fine-grained tokens' do
+      before do
+        allow(Gitlab::CurrentSettings).to receive(:granular_tokens_enforced?).and_return(true)
+      end
+
+      it 'does not create an impersonation token' do
+        expect { post api(path, admin, admin_mode: true), params: params }
+          .not_to change { user.personal_access_tokens.count }
+
+        expect(response).to have_gitlab_http_status(:unprocessable_entity)
+        expect(json_response['message']).to eq(
+          'Creation of legacy personal access tokens is disabled. Use a fine-grained token instead.'
+        )
+      end
+    end
+
+    context 'when the user is blocked' do
+      let(:path) { "/users/#{blocked_user.id}/impersonation_tokens" }
+
+      it 'does not create an impersonation token' do
+        expect { post api(path, admin, admin_mode: true), params: params }
+          .not_to change { blocked_user.personal_access_tokens.count }
+
+        expect(response).to have_gitlab_http_status(:unprocessable_entity)
+        expect(json_response['message']).to eq('Not permitted to create')
+      end
+    end
+
+    it 'does not return granular_scopes or load them for a token created with scopes' do
+      recorder = ActiveRecord::QueryRecorder.new { post api(path, admin, admin_mode: true), params: params }
+
+      expect(response).to have_gitlab_http_status(:created)
+      expect(json_response).not_to have_key('granular_scopes')
+      expect(recorder.log).not_to include(a_string_matching(/FROM "(personal_access_token_)?granular_scopes"/))
+    end
+
     context 'when creating an impersonation token with granular scopes' do
       using RSpec::Parameterized::TableSyntax
 
@@ -6281,12 +6970,32 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
           expect(json_response['granular']).to be(true)
           expect(json_response['impersonation']).to be(true)
           expect(json_response['token']).to be_present
+          expect(json_response['granular_scopes']).to contain_exactly(
+            a_hash_including('access' => access, 'permissions' => ['read_job'], 'project_id' => nil, 'group_id' => nil)
+          )
 
           created_token = user.personal_access_tokens.find(json_response['id'])
           expect(created_token.impersonation).to be(true)
           expect(created_token.granular_scopes.count).to eq(1)
           expect(created_token.granular_scopes.first.access).to eq(access)
           expect(created_token.granular_scopes.first.permissions).to eq(['read_job'])
+        end
+      end
+
+      context 'when access is user' do
+        let(:access) { 'user' }
+
+        it 'does not email the user' do
+          expect { post api(path, admin, admin_mode: true), params: granular_params }
+            .not_to have_enqueued_mail(Notify, :access_token_created_email)
+
+          expect(response).to have_gitlab_http_status(:created)
+        end
+      end
+
+      context 'when a permission is deprecated' do
+        it_behaves_like 'refuses a deprecated assignable permission on token create' do
+          let(:create_token) { post api(path, admin, admin_mode: true), params: granular_params }
         end
       end
 
@@ -6372,8 +7081,63 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
           )
         end
 
-        context 'when the impersonated user is not a member of the given group' do
-          let_it_be(:other_group) { create(:group) }
+        it 'returns the granular scopes with their project and group IDs' do
+          post api(path, admin, admin_mode: true), params: granular_params
+
+          expect(response).to have_gitlab_http_status(:created)
+          expect(json_response['granular_scopes']).to contain_exactly(
+            a_hash_including('access' => access, 'permissions' => ['read_job'],
+              'project_id' => project.id, 'group_id' => nil),
+            a_hash_including('access' => access, 'permissions' => ['read_job'],
+              'project_id' => nil, 'group_id' => group.id)
+          )
+        end
+
+        context 'when presenting the granular scopes of the new token', :enable_admin_mode do
+          let_it_be(:second_project) { create(:project, developers: [user]) }
+
+          # CreateGranularService writes a row for every scope, so each token is created through it before
+          # its request, and the request presents that token as the service returned it. The requests then
+          # differ only in the number of scopes they present.
+          def create_through_service(projects)
+            scopes = projects.map do |project|
+              ::Authz::GranularScope.new(access: access, permissions: ['read_job'],
+                namespace: ::Authz::Boundary.for(project).namespace)
+            end
+
+            ::Authn::PersonalAccessTokens::CreateGranularService.new(
+              current_user: admin, target_user: user, organization: current_organization, granular_scopes: scopes,
+              params: { name: name, impersonation: true }
+            ).execute
+          end
+
+          def post_presenting(service_response)
+            allow_next_instance_of(::Authn::PersonalAccessTokens::CreateGranularService) do |service|
+              allow(service).to receive(:execute).and_return(service_response)
+            end
+
+            post api(path, admin, admin_mode: true), params: granular_params
+          end
+
+          it 'avoids N+1 queries' do
+            # Every token is created before the first request stubs the service.
+            warm_up = create_through_service([project])
+            one_scope = create_through_service([project])
+            two_scopes = create_through_service([project, second_project])
+
+            post_presenting(warm_up)
+
+            control = ActiveRecord::QueryRecorder.new(skip_cached: false) { post_presenting(one_scope) }
+
+            expect { post_presenting(two_scopes) }.not_to exceed_all_query_limit(control)
+            expect(json_response['granular_scopes'].pluck('project_id')).to contain_exactly(
+              project.id, second_project.id
+            )
+          end
+        end
+
+        context 'when the impersonated user cannot read the given group' do
+          let_it_be(:other_group) { create(:group, :private) }
 
           let(:granular_scopes) do
             [{ access: access, permissions: ['read_job'], group_ids: [other_group.id] }]
@@ -6395,20 +7159,6 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
 
           expect(response).to have_gitlab_http_status(:bad_request)
           expect(json_response['error']).to eq('scopes, granular_scopes are mutually exclusive')
-        end
-      end
-
-      context 'when the granular_personal_access_tokens feature flag is disabled' do
-        let(:access) { 'user' }
-
-        before do
-          stub_feature_flags(granular_personal_access_tokens: false)
-        end
-
-        it 'returns a 404' do
-          post api(path, admin, admin_mode: true), params: granular_params
-
-          expect(response).to have_gitlab_http_status(:not_found)
         end
       end
 
@@ -6512,6 +7262,51 @@ RSpec.describe API::Users, :with_current_organization, :aggregate_failures, feat
       expect(response).to have_gitlab_http_status(:ok)
       expect(json_response['token']).not_to be_present
       expect(json_response['impersonation']).to be_truthy
+    end
+
+    context 'when the impersonation token is not granular' do
+      it 'does not return granular_scopes or load them' do
+        recorder = ActiveRecord::QueryRecorder.new { get api(path, admin, admin_mode: true) }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response).not_to have_key('granular_scopes')
+        expect(recorder.log).not_to include(a_string_matching(/FROM "(personal_access_token_)?granular_scopes"/))
+      end
+    end
+
+    context 'when the impersonation token is granular' do
+      let_it_be(:project) { create(:project) }
+      let_it_be(:granular_impersonation_token) do
+        create(:granular_pat, :impersonation, user: user, permissions: ['read_personal_access_token'],
+          boundary: ::Authz::Boundary.for(::Authz::GranularScope::Access::USER),
+          additional_scopes: [{ boundary: ::Authz::Boundary.for(project), permissions: ['read_job'] }])
+      end
+
+      let(:path) { "/users/#{user.id}/impersonation_tokens/#{granular_impersonation_token.id}" }
+
+      it 'returns granular_scopes with the project_id of a project scope' do
+        get api(path, admin, admin_mode: true)
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response['granular_scopes']).to contain_exactly(
+          a_hash_including('access' => 'user', 'permissions' => ['read_personal_access_token'],
+            'project_id' => nil, 'group_id' => nil),
+          a_hash_including('permissions' => ['read_job'], 'project_id' => project.id, 'group_id' => nil)
+        )
+      end
+
+      it 'avoids N+1 queries when the token has multiple project-scoped granular scopes' do
+        get api(path, admin, admin_mode: true) # warm-up
+
+        control = ActiveRecord::QueryRecorder.new(skip_cached: false) { get api(path, admin, admin_mode: true) }
+
+        other_scope = create(:granular_scope, boundary: ::Authz::Boundary.for(create(:project)),
+          permissions: ['read_job'], organization: granular_impersonation_token.organization)
+        create(:personal_access_token_granular_scope, personal_access_token: granular_impersonation_token,
+          granular_scope: other_scope, organization: granular_impersonation_token.organization)
+
+        expect { get api(path, admin, admin_mode: true) }.not_to exceed_all_query_limit(control)
+      end
     end
   end
 

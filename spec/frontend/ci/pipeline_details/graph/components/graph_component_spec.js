@@ -1,16 +1,23 @@
 import { nextTick } from 'vue';
 import mockPipelineResponse from 'test_fixtures/pipelines/pipeline_details.json';
+import linkedPipelineResponse from 'test_fixtures/pipelines/pipeline_details_with_linked_pipelines.json';
 import { shallowMountExtended, mountExtended } from 'helpers/vue_test_utils_helper';
 import { stubComponent } from 'helpers/stub_component';
-import { LAYER_VIEW, STAGE_VIEW } from '~/ci/pipeline_details/graph/constants';
+import {
+  DOWNSTREAM,
+  LAYER_VIEW,
+  STAGE_VIEW,
+  UPSTREAM,
+} from '~/ci/pipeline_details/graph/constants';
 import PipelineGraph from '~/ci/pipeline_details/graph/components/graph_component.vue';
 import JobItem from '~/ci/pipeline_details/graph/components/job_item.vue';
 import LinkedPipelinesColumn from '~/ci/pipeline_details/graph/components/linked_pipelines_column.vue';
 import StageColumnComponent from '~/ci/pipeline_details/graph/components/stage_column_component.vue';
 import { calculatePipelineLayersInfo } from '~/ci/pipeline_details/graph/utils';
 import LinksLayer from '~/ci/common/private/job_links_layer.vue';
+import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 
-import { generateResponse, pipelineWithUpstreamDownstream } from '../mock_data';
+import { generateResponse } from '../mock_data';
 
 describe('graph component', () => {
   let wrapper;
@@ -26,7 +33,6 @@ describe('graph component', () => {
 
   const pipeline = generateResponse(mockPipelineResponse, 'root/fungi-xoxo');
   const userPermissions = {
-    122: { updatePipeline: false },
     [pipeline.id]: { updatePipeline: true },
   };
   const defaultProps = {
@@ -102,7 +108,7 @@ describe('graph component', () => {
       });
 
       it('refresh-pipeline-graph is emitted', () => {
-        expect(wrapper.emitted()['refresh-pipeline-graph']).toHaveLength(1);
+        expect(wrapper.emitted('refresh-pipeline-graph')).toHaveLength(1);
       });
     });
 
@@ -112,7 +118,7 @@ describe('graph component', () => {
       });
 
       it('set-skip-retry-modal is emitted', () => {
-        expect(wrapper.emitted()['set-skip-retry-modal']).toHaveLength(1);
+        expect(wrapper.emitted('set-skip-retry-modal')).toHaveLength(1);
       });
     });
 
@@ -127,7 +133,7 @@ describe('graph component', () => {
       });
 
       it('dims unrelated jobs', () => {
-        expect(findLinksLayer().emitted()['highlighted-jobs-change']).toHaveLength(1);
+        expect(findLinksLayer().emitted('highlighted-jobs-change')).toHaveLength(1);
         expect(findJobItem().classes('gl-opacity-3')).toBe(true);
       });
     });
@@ -146,10 +152,19 @@ describe('graph component', () => {
   });
 
   describe('when linked pipelines are present', () => {
+    const { upstream, downstream } = linkedPipelineResponse.data.project.pipeline;
+    const linkedPipeline = generateResponse(linkedPipelineResponse, upstream.project.fullPath);
+    const linkedPipelinePermissions = {
+      [linkedPipeline.id]: { updatePipeline: true },
+      [getIdFromGraphQLId(upstream.id)]: { updatePipeline: false },
+    };
+    const findColumnByType = (type) =>
+      findLinkedColumns().wrappers.find((column) => column.props('type') === type);
+
     beforeEach(async () => {
       createComponent({
         mountFn: mountExtended,
-        props: { pipeline: pipelineWithUpstreamDownstream(mockPipelineResponse) },
+        props: { pipeline: linkedPipeline, userPermissions: linkedPipelinePermissions },
       });
 
       await nextTick();
@@ -160,7 +175,36 @@ describe('graph component', () => {
     });
 
     it('should provide user permissions', () => {
-      expect(findLinkedColumns().at(0).props('userPermissions')).toEqual(userPermissions);
+      expect(findColumnByType(UPSTREAM).props('userPermissions')).toEqual(
+        linkedPipelinePermissions,
+      );
+      expect(findColumnByType(DOWNSTREAM).props('userPermissions')).toEqual(
+        linkedPipelinePermissions,
+      );
+    });
+
+    it('passes the matching pipeline IDs to each linked column', () => {
+      const pipelineIdsFor = (type) =>
+        findColumnByType(type)
+          .props('linkedPipelines')
+          .map(({ id }) => id);
+
+      expect(pipelineIdsFor(UPSTREAM)).toEqual([getIdFromGraphQLId(upstream.id)]);
+      expect(pipelineIdsFor(DOWNSTREAM).sort()).toEqual(
+        downstream.nodes.map(({ id }) => getIdFromGraphQLId(id)).sort(),
+      );
+    });
+
+    describe('when a job is hovered', () => {
+      beforeEach(async () => {
+        findStageColumns().at(0).vm.$emit('job-hover', 'trigger_job');
+        await nextTick();
+      });
+
+      it('passes the hovered job name to the downstream column only', () => {
+        expect(findColumnByType(DOWNSTREAM).props('jobHovered')).toBe('trigger_job');
+        expect(findColumnByType(UPSTREAM).props('jobHovered')).toBe('');
+      });
     });
   });
 
@@ -181,26 +225,6 @@ describe('graph component', () => {
 
     it('displays the stage name on the job', () => {
       expect(findStageNameInJob().exists()).toBe(true);
-    });
-  });
-
-  describe('downstream pipelines', () => {
-    beforeEach(() => {
-      createComponent({
-        mountFn: mountExtended,
-        props: {
-          pipeline: pipelineWithUpstreamDownstream(mockPipelineResponse),
-        },
-      });
-    });
-
-    it('filters pipelines spawned from the same trigger job', async () => {
-      const DownstreamColumn = (
-        await import('~/ci/pipeline_details/graph/components/linked_pipelines_column.vue')
-      ).default;
-
-      expect(wrapper.findComponent(DownstreamColumn).exists()).toBe(true);
-      expect(wrapper.findComponent(DownstreamColumn).props('linkedPipelines')).toHaveLength(1);
     });
   });
 

@@ -7,7 +7,7 @@ RSpec.describe 'Update of an existing issue', feature_category: :team_planning d
 
   let_it_be(:group) { create(:group) }
   let_it_be(:current_user) { create(:user) }
-  let_it_be(:project) { create(:project, :public, group: group) }
+  let_it_be(:project) { create(:project, :public, group: group, reporters: current_user) }
   let_it_be_with_refind(:issue) { create(:issue, project: project) }
 
   let(:input) do
@@ -23,7 +23,6 @@ RSpec.describe 'Update of an existing issue', feature_category: :team_planning d
 
   before do
     stub_licensed_features(issuable_health_status: true)
-    project.add_reporter(current_user)
   end
 
   it 'updates the issue' do
@@ -33,16 +32,19 @@ RSpec.describe 'Update of an existing issue', feature_category: :team_planning d
     expect(mutated_issue).to include(input)
   end
 
-  context 'setting epic' do
+  context 'when setting epic' do
     let(:epic) { create(:epic, group: group) }
 
     let(:input) do
       { iid: issue.iid.to_s, epic_id: global_id_of(epic) }
     end
 
+    before_all do
+      group.add_guest(current_user)
+    end
+
     before do
       stub_licensed_features(epics: true)
-      group.add_guest(current_user)
     end
 
     it 'sets the epic' do
@@ -55,7 +57,7 @@ RSpec.describe 'Update of an existing issue', feature_category: :team_planning d
       )
     end
 
-    context 'the epic is not readable to the current user' do
+    context 'when the epic is not readable to the current user' do
       let(:epic) { create(:epic, :confidential, group: group) }
 
       it 'does not set the epic' do
@@ -68,7 +70,7 @@ RSpec.describe 'Update of an existing issue', feature_category: :team_planning d
       end
     end
 
-    context 'the epic is not an epic' do
+    context 'when the epic is not an epic' do
       let(:epic) { create(:user) }
 
       it 'does not set the epic' do
@@ -80,16 +82,19 @@ RSpec.describe 'Update of an existing issue', feature_category: :team_planning d
     end
   end
 
-  context 'removing epic' do
+  context 'when removing epic' do
     let(:epic) { create(:epic, group: group) }
 
     let(:input) do
       { iid: issue.iid.to_s, epic_id: nil }
     end
 
+    before_all do
+      group.add_guest(current_user)
+    end
+
     before do
       stub_licensed_features(epics: true)
-      group.add_guest(current_user)
       create(:epic_issue, epic: epic, issue: issue)
     end
 
@@ -101,7 +106,7 @@ RSpec.describe 'Update of an existing issue', feature_category: :team_planning d
       expect(mutated_issue).to include('epic' => be_nil)
     end
 
-    context 'the epic argument is not provided' do
+    context 'when the epic argument is not provided' do
       let(:input) do
         { iid: issue.iid.to_s, weight: 1 }
       end

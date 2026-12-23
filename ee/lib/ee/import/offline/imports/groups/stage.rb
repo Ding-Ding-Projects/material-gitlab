@@ -23,6 +23,11 @@ module EE
                 epic_boards: {
                   pipeline: ::BulkImports::Groups::Pipelines::EpicBoardsPipeline,
                   stage: 2
+                },
+                wiki: {
+                  pipeline: ::Import::Offline::Common::Pipelines::WikiPipeline,
+                  minimum_source_version: '19.7.0',
+                  stage: 2
                 }
               }
             end

@@ -1,3 +1,4 @@
+# @feature_category: container_registry
 query getArtifactDetails(
   $googleCloudProjectId: String!
   $image: String!

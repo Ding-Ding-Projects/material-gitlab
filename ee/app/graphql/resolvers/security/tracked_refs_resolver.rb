@@ -5,8 +5,6 @@ module Resolvers
     class TrackedRefsResolver < BaseResolver
       type Types::Security::TrackedRefType.connection_type, null: true
 
-      authorize :read_security_resource
-
       description 'Security tracked refs for vulnerability tracking'
 
       argument :state, Types::Security::TrackedRefStateEnum, required: false,

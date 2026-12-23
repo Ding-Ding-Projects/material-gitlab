@@ -45,7 +45,11 @@ module Security
         findings = findings.non_false_positives if params[:false_positive] == false
         findings = findings.fix_available if params[:fix_available] == true
         findings = findings.no_fix_available if params[:fix_available] == false
-        findings = findings.with_scan_partition_number.by_uuid(params[:uuids]) if params[:uuids].present?
+
+        if params[:uuids].present?
+          findings = findings.with_scan_partition_number.by_context_unaware_uuid(params[:uuids])
+        end
+
         findings = apply_cve_enrichment_filters(findings) if valid_cve_enrichment_params?
 
         findings

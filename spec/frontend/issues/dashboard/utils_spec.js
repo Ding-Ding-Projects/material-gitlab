@@ -1,9 +1,9 @@
 import AxiosMockAdapter from 'axios-mock-adapter';
 import fuzzaldrinPlus from 'fuzzaldrin-plus';
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import { AutocompleteCache } from '~/issues/dashboard/utils';
 import { MAX_LIST_SIZE } from '~/work_items/list/constants';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 
 describe('AutocompleteCache', () => {
   let autocompleteCache;

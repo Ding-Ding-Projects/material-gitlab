@@ -1,5 +1,6 @@
 <script>
 import { isEmpty } from 'lodash-es';
+import { normalizeHeaders } from '@gitlab/frontend-utils';
 import { s__ } from '~/locale';
 import { joinPaths } from '~/lib/utils/url_utility';
 import {
@@ -21,10 +22,6 @@ import {
 
 export default {
   name: 'WidgetLicenseCompliance',
-  i18n: {
-    loading: s__('ciReport|License Compliance test metrics results are being parsed'),
-    error: s__('ciReport|License Compliance failed loading results'),
-  },
   components: {
     MrWidget,
   },
@@ -33,6 +30,11 @@ export default {
     mr: {
       type: Object,
       required: true,
+    },
+    level: {
+      type: Number,
+      required: false,
+      default: 1,
     },
   },
   emits: ['loaded'],
@@ -118,17 +120,26 @@ export default {
     },
   },
   methods: {
+    onFetchFailed(error) {
+      this.$emit('loaded', 0, EXTENSION_ICONS.failed);
+      throw error;
+    },
     fetchCollapsedData() {
-      return axios.get(this.licenseComplianceCollapsedPath).then((res) => {
-        this.licenseComplianceData.collapsed = res.data;
+      return axios
+        .get(this.licenseComplianceCollapsedPath)
+        .then((res) => {
+          this.licenseComplianceData.collapsed = res.data;
 
-        this.$emit('loaded', this.newLicenses);
+          if (!normalizeHeaders(res.headers)['POLL-INTERVAL']) {
+            this.$emit('loaded', this.newLicenses, this.statusIcon);
+          }
 
-        return {
-          ...res,
-          data: res.data,
-        };
-      });
+          return {
+            ...res,
+            data: res.data,
+          };
+        })
+        .catch(this.onFetchFailed);
     },
     fetchExpandedData() {
       return axios(this.licenseComplianceExpandedPath).then((res) => {
@@ -154,7 +165,9 @@ export default {
   widgetHelpPopover: {
     options: { title: s__('ciReport|License scan results') },
     content: {
-      text: s__('ciReport|Detects known vulnerabilities in your software dependencies.'),
+      text: s__(
+        'ciReport|Compares the licenses of your dependencies in this merge request with the target branch.',
+      ),
       learnMorePath: helpPagePath('user/compliance/license_approval_policies', {
         anchor:
           'criteria-to-compare-licenses-detected-in-the-merge-request-branch-to-licenses-in-the-default-branch',
@@ -166,9 +179,10 @@ export default {
 
 <template>
   <mr-widget
+    :level="level"
     :action-buttons="actionButtons"
-    :error-text="$options.i18n.error"
-    :loading-text="$options.i18n.loading"
+    :error-text="s__('ciReport|License Compliance failed loading results')"
+    :loading-text="s__('ciReport|License Compliance test metrics results are being parsed')"
     :fetch-collapsed-data="fetchCollapsedData"
     :fetch-expanded-data="fetchExpandedData"
     :status-icon-name="statusIcon"

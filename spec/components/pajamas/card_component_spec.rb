@@ -2,7 +2,7 @@
 
 require "spec_helper"
 
-RSpec.describe Pajamas::CardComponent, :aggregate_failures, type: :component, feature_category: :design_system do
+RSpec.describe Pajamas::CardComponent, :aggregate_failures, feature_category: :design_system do
   let(:header) { 'Slot header' }
   let(:body) { 'Slot body' }
   let(:footer) { 'Slot footer' }
@@ -35,17 +35,17 @@ RSpec.describe Pajamas::CardComponent, :aggregate_failures, type: :component, fe
 
       it 'renders card header' do
         expect(page).to have_content(header)
-        expect(page).not_to have_content(card[:header])
+        expect(page).to have_no_content(card[:header])
       end
 
       it 'renders card body' do
         expect(page).to have_content(body)
-        expect(page).not_to have_content(card[:body])
+        expect(page).to have_no_content(card[:body])
       end
 
       it 'renders footer' do
         expect(page).to have_content(footer)
-        expect(page).not_to have_content(card[:footer])
+        expect(page).to have_no_content(card[:footer])
       end
     end
   end
@@ -56,13 +56,13 @@ RSpec.describe Pajamas::CardComponent, :aggregate_failures, type: :component, fe
     end
 
     it 'does not have a header or footer' do
-      expect(page).not_to have_selector('.gl-card-header')
-      expect(page).not_to have_selector('.gl-card-footer')
+      expect(page).to have_no_css('.gl-card-header')
+      expect(page).to have_no_css('.gl-card-footer')
     end
 
     it 'renders the card and body' do
-      expect(page).to have_selector('.gl-card')
-      expect(page).to have_selector('.gl-card-body')
+      expect(page).to have_css('.gl-card')
+      expect(page).to have_css('.gl-card-body')
     end
   end
 
@@ -80,23 +80,23 @@ RSpec.describe Pajamas::CardComponent, :aggregate_failures, type: :component, fe
     end
 
     it 'renders card options' do
-      expect(page).to have_selector('._card_class_')
-      expect(page).to have_selector('[data-testid="_card_testid_"]')
+      expect(page).to have_css('._card_class_')
+      expect(page).to have_css('[data-testid="_card_testid_"]')
     end
 
     it 'renders header options' do
-      expect(page).to have_selector('._header_class_')
-      expect(page).to have_selector('[data-testid="_header_testid_"]')
+      expect(page).to have_css('._header_class_')
+      expect(page).to have_css('[data-testid="_header_testid_"]')
     end
 
     it 'renders body options' do
-      expect(page).to have_selector('._body_class_')
-      expect(page).to have_selector('[data-testid="_body_testid_"]')
+      expect(page).to have_css('._body_class_')
+      expect(page).to have_css('[data-testid="_body_testid_"]')
     end
 
     it 'renders footer options' do
-      expect(page).to have_selector('._footer_class_')
-      expect(page).to have_selector('[data-testid="_footer_testid_"]')
+      expect(page).to have_css('._footer_class_')
+      expect(page).to have_css('[data-testid="_footer_testid_"]')
     end
   end
 
@@ -109,7 +109,7 @@ RSpec.describe Pajamas::CardComponent, :aggregate_failures, type: :component, fe
     end
 
     it 'renders 2 cards' do
-      expect(page).to have_selector('.gl-card', count: 2)
+      expect(page).to have_css('.gl-card', count: 2)
     end
 
     it 'renders all elements for first card' do
@@ -119,9 +119,9 @@ RSpec.describe Pajamas::CardComponent, :aggregate_failures, type: :component, fe
     end
 
     it 'renders only body for second card' do
-      expect(page).to have_selector('.gl-card-header', count: 1)
+      expect(page).to have_css('.gl-card-header', count: 1)
       expect(page).to have_content(second_card[:body])
-      expect(page).to have_selector('.gl-card-footer', count: 1)
+      expect(page).to have_css('.gl-card-footer', count: 1)
     end
   end
 end

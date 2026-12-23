@@ -28,16 +28,22 @@ describe('Chart Export Store', () => {
       expect(store.exporters['chart-2']).toBe(mockFn2);
     });
 
-    it('throws an error when exporter with the same id is already registered', () => {
-      const store = useChartExportStore();
-      const mockFn1 = jest.fn();
-      const mockFn2 = jest.fn();
+    describe('when exporter with the same id is already registered', () => {
+      let store;
+      let mockFn2;
 
-      store.register('test-chart', mockFn1);
+      beforeEach(() => {
+        store = useChartExportStore();
+        const mockFn1 = jest.fn();
+        mockFn2 = jest.fn();
+        store.register('test-chart', mockFn1);
+      });
 
-      expect(() => store.register('test-chart', mockFn2)).toThrow(
-        `Chart exporter with id "test-chart" is already registered.`,
-      );
+      it('throws an error', () => {
+        expect(() => store.register('test-chart', mockFn2)).toThrow(
+          `Chart exporter with id "test-chart" is already registered.`,
+        );
+      });
     });
   });
 
@@ -63,24 +69,34 @@ describe('Chart Export Store', () => {
       expect(store.nestedExporters['my-group']['key-b']).toBe(mockFn2);
     });
 
-    it('throws when groupId is already registered as a flat exporter', () => {
-      const store = useChartExportStore();
+    describe('when groupId is already registered as a flat exporter', () => {
+      let store;
 
-      store.register('my-group', jest.fn());
+      beforeEach(() => {
+        store = useChartExportStore();
+        store.register('my-group', jest.fn());
+      });
 
-      expect(() => store.registerNested('my-group', 'key-a', jest.fn())).toThrow(
-        `Chart exporter with id "my-group" is already registered as a flat exporter.`,
-      );
+      it('throws', () => {
+        expect(() => store.registerNested('my-group', 'key-a', jest.fn())).toThrow(
+          `Chart exporter with id "my-group" is already registered as a flat exporter.`,
+        );
+      });
     });
 
-    it('throws when the same group and key are already registered', () => {
-      const store = useChartExportStore();
+    describe('when the same group and key are already registered', () => {
+      let store;
 
-      store.registerNested('my-group', 'key-a', jest.fn());
+      beforeEach(() => {
+        store = useChartExportStore();
+        store.registerNested('my-group', 'key-a', jest.fn());
+      });
 
-      expect(() => store.registerNested('my-group', 'key-a', jest.fn())).toThrow(
-        `Nested chart exporter with group "my-group" and key "key-a" is already registered.`,
-      );
+      it('throws', () => {
+        expect(() => store.registerNested('my-group', 'key-a', jest.fn())).toThrow(
+          `Nested chart exporter with group "my-group" and key "key-a" is already registered.`,
+        );
+      });
     });
   });
 
@@ -95,23 +111,34 @@ describe('Chart Export Store', () => {
       expect(store.nestedExporters['my-group']).toBeUndefined();
     });
 
-    it('removes the group when the last key is unregistered', () => {
-      const store = useChartExportStore();
+    describe('when one key is left in the group', () => {
+      let store;
 
-      store.registerNested('my-group', 'key-a', jest.fn());
-      store.registerNested('my-group', 'key-b', jest.fn());
+      beforeEach(() => {
+        store = useChartExportStore();
+        store.registerNested('my-group', 'key-a', jest.fn());
+        store.registerNested('my-group', 'key-b', jest.fn());
+        store.unregisterNested('my-group', 'key-a');
+      });
 
-      store.unregisterNested('my-group', 'key-a');
-      expect(store.nestedExporters['my-group']).toHaveProperty('key-b');
+      it('removes the group after the last key is unregistered', () => {
+        expect(store.nestedExporters['my-group']).toHaveProperty('key-b');
 
-      store.unregisterNested('my-group', 'key-b');
-      expect(store.nestedExporters['my-group']).toBeUndefined();
+        store.unregisterNested('my-group', 'key-b');
+        expect(store.nestedExporters['my-group']).toBeUndefined();
+      });
     });
 
-    it('does not throw when unregistering a non-existent group or key', () => {
-      const store = useChartExportStore();
+    describe('when unregistering a non-existent group or key', () => {
+      let store;
 
-      expect(() => store.unregisterNested('non-existent-group', 'key')).not.toThrow();
+      beforeEach(() => {
+        store = useChartExportStore();
+      });
+
+      it('does not throw', () => {
+        expect(() => store.unregisterNested('non-existent-group', 'key')).not.toThrow();
+      });
     });
   });
 
@@ -127,12 +154,18 @@ describe('Chart Export Store', () => {
       expect(store.exporters['test-chart']).toBeUndefined();
     });
 
-    it('does not throw when unregistering a non-existent exporter', () => {
-      const store = useChartExportStore();
+    describe('when unregistering a non-existent exporter', () => {
+      let store;
 
-      expect(() => {
-        store.unregister('non-existent');
-      }).not.toThrow();
+      beforeEach(() => {
+        store = useChartExportStore();
+      });
+
+      it('does not throw', () => {
+        expect(() => {
+          store.unregister('non-existent');
+        }).not.toThrow();
+      });
     });
 
     it('only removes the specified exporter', () => {
@@ -151,12 +184,17 @@ describe('Chart Export Store', () => {
   });
 
   describe('getAll', () => {
-    it('returns an empty object when no exporters are registered', async () => {
-      const store = useChartExportStore();
+    describe('when no exporters are registered', () => {
+      let result;
 
-      const result = await store.getAll();
+      beforeEach(async () => {
+        const store = useChartExportStore();
+        result = await store.getAll();
+      });
 
-      expect(result).toEqual({});
+      it('returns an empty object', () => {
+        expect(result).toEqual({});
+      });
     });
 
     it('calls all registered exporters and returns their results', async () => {

@@ -24,9 +24,9 @@ RSpec.describe AlertManagement::CreateAlertIssueService, feature_category: :inci
     subject(:execute) { described_class.new(alert, user).execute }
 
     before do
-      allow(user).to receive(:can?).and_call_original
-      allow(user).to receive(:can?)
-        .with(:create_issue, project)
+      allow(Ability).to receive(:allowed?).and_call_original
+      allow(Ability).to receive(:allowed?)
+        .with(user, :create_issue, project)
         .and_return(can_create)
     end
 
@@ -81,7 +81,7 @@ RSpec.describe AlertManagement::CreateAlertIssueService, feature_category: :inci
 
       it 'checks permissions' do
         execute
-        expect(user).to have_received(:can?).with(:create_issue, project).exactly(2).times
+        expect(Ability).to have_received(:allowed?).with(user, :create_issue, project).exactly(2).times
       end
 
       context 'with alert severity' do
@@ -197,7 +197,7 @@ RSpec.describe AlertManagement::CreateAlertIssueService, feature_category: :inci
 
       it 'checks permissions' do
         execute
-        expect(user).to have_received(:can?).with(:create_issue, project)
+        expect(Ability).to have_received(:allowed?).with(user, :create_issue, project)
       end
 
       it 'responds with error' do

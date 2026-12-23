@@ -2,8 +2,8 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Database config initializer for GitLab EE', :reestablished_active_record_base do
-  subject do
+RSpec.describe 'Database config initializer for GitLab EE', :reestablished_active_record_base, feature_category: :geo_replication do
+  subject(:load_config) do
     load Rails.root.join('config/initializers/database_config.rb')
   end
 
@@ -24,7 +24,7 @@ RSpec.describe 'Database config initializer for GitLab EE', :reestablished_activ
 
         expect(old).not_to eq(18)
 
-        expect { subject }
+        expect { load_config }
           .to change { Geo::TrackingBase.connection_db_config.pool }
           .from(old)
           .to(18)
@@ -41,7 +41,7 @@ RSpec.describe 'Database config initializer for GitLab EE', :reestablished_activ
       it "adds headroom on top of the calculated size" do
         old = Geo::TrackingBase.connection_db_config.pool
 
-        expect { subject }
+        expect { load_config }
           .to change { Geo::TrackingBase.connection_db_config.pool }
           .from(old)
           .to(23)

@@ -2,12 +2,7 @@
 
 module Projects
   module Security
-    class SastConfigurationController < Projects::ApplicationController
-      include SecurityAndCompliancePermissions
-      include SecurityDashboardsPermissions
-
-      alias_method :vulnerable, :project
-
+    class SastConfigurationController < ConfigurationBaseController
       feature_category :static_application_security_testing
       urgency :low
 

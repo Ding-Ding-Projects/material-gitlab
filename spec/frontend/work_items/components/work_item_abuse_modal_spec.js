@@ -44,11 +44,17 @@ describe('WorkItemAbuseModal', () => {
       expect(findForm().exists()).toBe(true);
     });
 
-    it('should set the modal title when the `title` prop is set', () => {
-      const title = 'Report abuse to administrator';
-      createComponent({ title, showModal: true });
+    describe('when the `title` prop is set', () => {
+      let title;
 
-      expect(findAbuseModal().props().title).toBe(title);
+      beforeEach(() => {
+        title = 'Report abuse to administrator';
+        createComponent({ title, showModal: true });
+      });
+
+      it('should set the modal title', () => {
+        expect(findAbuseModal().props().title).toBe(title);
+      });
     });
 
     it('should set modal size to `sm` by default', () => {

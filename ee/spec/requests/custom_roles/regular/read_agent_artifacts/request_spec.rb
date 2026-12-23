@@ -35,10 +35,9 @@ RSpec.describe 'User with read_agent_artifacts custom role', feature_category: :
 
   before do
     stub_licensed_features(compliance_features)
-    stub_feature_flags(agent_artifacts_page: true)
-    # rubocop:disable RSpec/AnyInstanceOf -- not the next instance
-    allow_any_instance_of(User).to receive_messages(allowed_to_use?: true, allowed_to_use_for_resource?: true)
-    # rubocop:enable RSpec/AnyInstanceOf
+    allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+      allow(authorizer).to receive_messages(allowed_to_use?: true, allowed_to_use_for_resource?: true)
+    end
     allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(any_args).and_return(true)
     allow(::Gitlab::ClickHouse).to receive(:globally_enabled_for_analytics?).and_return(false)
     # The agent artifacts page hits the subscription portal for the DAP

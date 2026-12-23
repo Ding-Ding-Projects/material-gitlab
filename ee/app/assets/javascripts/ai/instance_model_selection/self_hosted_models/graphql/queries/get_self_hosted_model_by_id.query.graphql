@@ -7,6 +7,7 @@ query getSelfHostedModelById($id: AiSelfHostedModelID) {
       modelDisplayName
       provider
       identifier
+      iamRole
       endpoint
       apiToken
       featureSettings {

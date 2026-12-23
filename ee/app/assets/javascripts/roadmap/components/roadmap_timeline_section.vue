@@ -67,14 +67,14 @@ export default {
 
     window.addEventListener('resize', resizeThrottled);
   },
-  destroyed() {
+  unmounted() {
     window.removeEventListener('resize', this.setRightSpacing);
   },
   mounted() {
-    eventHub.$on('epicsListScrolled', this.handleEpicsListScroll);
+    eventHub.$on('epics-list-scrolled', this.handleEpicsListScroll);
   },
-  beforeDestroy() {
-    eventHub.$off('epicsListScrolled', this.handleEpicsListScroll);
+  beforeUnmount() {
+    eventHub.$off('epics-list-scrolled', this.handleEpicsListScroll);
   },
   methods: {
     handleEpicsListScroll({ scrollTop }) {

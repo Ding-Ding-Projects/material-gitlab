@@ -1,6 +1,6 @@
 <script>
 import { GlButton, GlModal } from '@gitlab/ui';
-import { __, s__ } from '~/locale';
+import { s__ } from '~/locale';
 import {
   ACCOUNTS,
   ROLES,
@@ -26,12 +26,6 @@ export default {
   SOURCE_BRANCH_PATTERNS,
   EXCEPTIONS_FULL_OPTIONS_MAP,
   TOKENS,
-  i18n: {
-    modalTitle: s__('ScanResultPolicy|Add policy exception'),
-    cancelAction: __('Cancel'),
-    backAction: __('Back'),
-    primaryAction: __('Add exception(s)'),
-  },
   name: 'PolicyExceptionsModal',
   components: {
     GlButton,
@@ -64,7 +58,10 @@ export default {
   },
   computed: {
     modalTitle() {
-      return EXCEPTIONS_FULL_OPTIONS_MAP[this.selectedTab]?.header || this.$options.i18n.modalTitle;
+      return (
+        EXCEPTIONS_FULL_OPTIONS_MAP[this.selectedTab]?.header ||
+        s__('ScanResultPolicy|Add policy exception')
+      );
     },
     modalSubtitle() {
       return EXCEPTIONS_FULL_OPTIONS_MAP[this.selectedTab]?.subHeader || '';
@@ -222,7 +219,7 @@ export default {
       <div v-if="!selectedTab"></div>
       <div v-else class="gl-flex gl-w-full">
         <gl-button category="secondary" variant="confirm" @click="selectTab(null)">{{
-          $options.i18n.backAction
+          __('Back')
         }}</gl-button>
         <div class="gl-ml-auto">
           <gl-button
@@ -230,11 +227,11 @@ export default {
             category="primary"
             variant="confirm"
             @click="saveChanges"
-            >{{ $options.i18n.primaryAction }}</gl-button
+            >{{ __('Add exception(s)') }}</gl-button
           >
 
           <gl-button category="secondary" variant="confirm" @click="hideModalWindow">{{
-            $options.i18n.cancelAction
+            __('Cancel')
           }}</gl-button>
         </div>
       </div>

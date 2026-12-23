@@ -4,17 +4,14 @@ import RunnerStatePausedBadge from '~/ci/runner/components/runner_paused_badge.v
 import { createMockDirective, getBinding } from 'helpers/vue_mock_directive';
 import { I18N_PAUSED } from '~/ci/runner/constants';
 
-describe('RunnerTypeBadge', () => {
+describe('RunnerStatePausedBadge', () => {
   let wrapper;
 
   const findBadge = () => wrapper.findComponent(GlBadge);
   const getTooltip = () => getBinding(findBadge().element, 'gl-tooltip');
 
-  const createComponent = ({ props = {} } = {}) => {
+  const createComponent = () => {
     wrapper = shallowMount(RunnerStatePausedBadge, {
-      propsData: {
-        ...props,
-      },
       directives: {
         GlTooltip: createMockDirective('gl-tooltip'),
       },

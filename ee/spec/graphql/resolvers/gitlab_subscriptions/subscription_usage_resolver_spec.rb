@@ -2,7 +2,8 @@
 
 require 'spec_helper'
 
-RSpec.describe Resolvers::GitlabSubscriptions::SubscriptionUsageResolver, feature_category: :consumables_cost_management do
+RSpec.describe Resolvers::GitlabSubscriptions::SubscriptionUsageResolver, :clean_gitlab_redis_rate_limiting,
+  feature_category: :usage_visibility do
   include GraphqlHelpers
 
   describe '#resolve' do
@@ -108,6 +109,87 @@ RSpec.describe Resolvers::GitlabSubscriptions::SubscriptionUsageResolver, featur
             )
           end
         end
+
+        context 'when Organization billing applies to the namespace' do
+          let_it_be(:billed_organization) { create(:organization) }
+          let_it_be_with_refind(:nominated_group) { create(:group, organization: billed_organization) }
+          let_it_be_with_refind(:billed_group) { create(:group, organization: billed_organization, owners: user) }
+
+          before do
+            stub_feature_flags(organization_billing: billed_organization)
+            create(:organization_gitlab_subscription,
+              organization: billed_organization,
+              gitlab_subscription: create(:gitlab_subscription, namespace: nominated_group,
+                start_date: Date.new(2025, 10, 10)))
+          end
+
+          it 'clamps start_date to the Organization subscription start date' do
+            expect(Gitlab::SubscriptionPortal::SubscriptionUsageClient).to receive(:new).with(
+              hash_including(
+                start_date: '2025-10-10',
+                end_date: '2025-10-31'
+              )
+            ).and_return(client_double)
+
+            resolve_usage(
+              namespace_path: billed_group.full_path,
+              start_date: Date.new(2025, 9, 1),
+              end_date: Date.new(2025, 10, 31)
+            )
+          end
+        end
+      end
+
+      describe 'rate limiting' do
+        before do
+          allow(Gitlab::SubscriptionPortal::SubscriptionUsageClient).to receive(:new)
+            .and_return(instance_double(Gitlab::SubscriptionPortal::SubscriptionUsageClient))
+        end
+
+        it_behaves_like 'subscription usage rate limited resolver' do
+          let(:rate_limit_user) { user }
+          let(:rate_limit_namespace) { group }
+          let(:expected_result_class) { GitlabSubscriptions::SubscriptionUsage }
+
+          def resolve_rate_limited
+            resolve_usage(namespace_path: group.full_path)
+          end
+
+          def resolve_unauthorized
+            resolve_usage({ namespace_path: group.full_path }, { current_user: create(:user) })
+          end
+        end
+
+        context 'with trialUsage' do
+          let(:minute_limit) do
+            Gitlab::ApplicationRateLimiter::LabkitAdapter::SupportedRateLimits.limit_for(:subscription_usage_per_minute)
+          end
+
+          before do
+            stub_saas_features(gitlab_com_subscriptions: true)
+            Gitlab::ApplicationRateLimiter.throttled?(
+              :subscription_usage_per_minute, scope: { user: user }, cost: minute_limit - 1
+            )
+            stub_feature_flags(enforce_subscription_usage_rate_limits: true)
+          end
+
+          it 'resolves when only the subscriptionUsage call counts' do
+            expect(resolve_usage(namespace_path: group.full_path)).to be_a(GitlabSubscriptions::SubscriptionUsage)
+          end
+
+          it 'shares one budget with subscriptionUsage' do
+            resolve(
+              Resolvers::GitlabSubscriptions::TrialUsageResolver,
+              args: { namespace_path: group.full_path },
+              ctx: { current_user: user }
+            )
+
+            expect_graphql_error_to_be_created(
+              Gitlab::Graphql::Errors::ResourceNotAvailable,
+              Gitlab::ApplicationRateLimiter.throttled_error_message
+            ) { resolve_usage(namespace_path: group.full_path) }
+          end
+        end
       end
     end
 
@@ -179,6 +261,38 @@ RSpec.describe Resolvers::GitlabSubscriptions::SubscriptionUsageResolver, featur
           ).and_return(client_double)
 
           resolve_usage
+        end
+      end
+
+      describe 'rate limiting' do
+        it_behaves_like 'subscription usage rate limited resolver', namespace_actor: false do
+          let(:rate_limit_user) { admin }
+          let(:rate_limit_namespace) { nil }
+          let(:expected_result_class) { GitlabSubscriptions::SubscriptionUsage }
+
+          def resolve_rate_limited
+            resolve_usage
+          end
+
+          def resolve_unauthorized
+            resolve(described_class, args: {}, ctx: { current_user: create(:user) })
+          end
+        end
+      end
+
+      context 'when organization_id is explicitly null' do
+        let(:paid_license) { build(:license, plan: License::PREMIUM_PLAN) }
+
+        before do
+          allow(License).to receive(:billable_license).and_return(paid_license)
+        end
+
+        it 'queries the instance subscription' do
+          expect(Gitlab::SubscriptionPortal::SubscriptionUsageClient).to receive(:new).with(
+            hash_including(license_key: paid_license.data)
+          ).and_return(client_double)
+
+          expect(resolve_usage(organization_id: nil).subscription_target).to eq(:instance)
         end
       end
     end

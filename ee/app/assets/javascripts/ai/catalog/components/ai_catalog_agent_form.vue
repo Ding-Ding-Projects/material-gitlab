@@ -1,7 +1,6 @@
 <script>
 import { uniqueId } from 'lodash-es';
 import {
-  GlBadge,
   GlButton,
   GlLink,
   GlForm,
@@ -56,7 +55,6 @@ export default {
     FormGroup,
     FormSection,
     FormProjectDropdown,
-    GlBadge,
     GlButton,
     GlLink,
     GlForm,
@@ -76,9 +74,6 @@ export default {
       default: null,
     },
     isGlobalNamespace: {},
-    instanceBetaFeaturesEnabled: {
-      default: false,
-    },
   },
   apollo: {
     availableBuiltInTools: {
@@ -157,7 +152,6 @@ export default {
           mcpTools: [], // agent specific
           mcpServers: [], // agent specific
           definition: DEFAULT_THIRD_PARTY_FLOW_YML_STRING, // third_party_flow specific
-          public: false,
           itemType: AI_CATALOG_TYPE_AGENT,
           visibility: VISIBILITY_LEVEL_PRIVATE,
         };
@@ -166,9 +160,6 @@ export default {
   },
   emits: ['dismiss-errors', 'select-item-type', 'submit'],
   data() {
-    const visibility = this.initialValues.public
-      ? VISIBILITY_LEVEL_PUBLIC
-      : VISIBILITY_LEVEL_PRIVATE;
     return {
       availableBuiltInTools: [],
       availableMcpTools: [],
@@ -181,9 +172,7 @@ export default {
           !this.isGlobalNamespace && this.projectId
             ? convertToGraphQLId(TYPENAME_PROJECT, this.projectId)
             : this.initialValues.projectId,
-        visibilityLevel: this.glFeatures.aiCatalogInternalVisibility
-          ? this.initialValues.visibility
-          : visibility,
+        visibilityLevel: this.initialValues.visibility,
         mcpServers: this.initialValues.mcpServers,
       },
       formErrors: [],
@@ -206,9 +195,6 @@ export default {
         glFeatures: this.glFeatures,
       });
     },
-    mcpToolsEnabled() {
-      return this.instanceBetaFeaturesEnabled;
-    },
     preferMcpToolsEnabled() {
       return Boolean(this.glFeatures.duoAgenticChatPreferMcpTools);
     },
@@ -229,11 +215,6 @@ export default {
       );
     },
     availableTools() {
-      const mcpToolsWithState = this.availableMcpTools.map((t) => ({
-        ...t,
-        disabled: !this.mcpToolsEnabled,
-      }));
-
       // Dedup mirrors AI Gateway's prefer_mcp_tools behavior: when a tool exists in
       // both DAP and the GitLab MCP server, the MCP entry wins. Saved DAP selections
       // are preserved so save/edit roundtrips never silently drop a token.
@@ -241,15 +222,15 @@ export default {
       // contains GitLab-internal MCP tools. Revisit when third-party MCP server tools
       // surface here.
       if (this.preferMcpToolsEnabled) {
-        const mcpNames = new Set(mcpToolsWithState.map((t) => t.machineName));
+        const mcpNames = new Set(this.availableMcpTools.map((t) => t.machineName));
         const selectedDapNames = new Set(this.formValues.tools);
         const dapKept = this.availableBuiltInTools.filter(
           (t) => !mcpNames.has(t.machineName) || selectedDapNames.has(t.id),
         );
-        return [...mcpToolsWithState, ...dapKept].sort((a, b) => a.name.localeCompare(b.name));
+        return [...this.availableMcpTools, ...dapKept].sort((a, b) => a.name.localeCompare(b.name));
       }
 
-      return [...this.availableBuiltInTools, ...mcpToolsWithState].sort((a, b) =>
+      return [...this.availableBuiltInTools, ...this.availableMcpTools].sort((a, b) =>
         a.name.localeCompare(b.name),
       );
     },
@@ -267,7 +248,7 @@ export default {
         (tool) => tool.source === 'mcp' && this.formValues.mcpTools.includes(tool.mcpName),
       );
       // Create placeholder tokens for saved MCP tools not in the available list
-      // (e.g., when the feature flag is off and the query was skipped)
+      // (e.g., when the GitLab MCP server is turned off or the tool was removed)
       const savedMcpPlaceholders = this.formValues.mcpTools
         .filter((name) => !availableMcpNames.has(name))
         .map((name) => ({
@@ -327,13 +308,8 @@ export default {
         name: this.formValues.name.trim(),
         description: this.formValues.description.trim(),
         itemType: this.formValues.itemType,
+        visibility: this.formValues.visibilityLevel,
       };
-
-      if (this.glFeatures.aiCatalogInternalVisibility) {
-        transformedValues.visibility = this.formValues.visibilityLevel;
-      } else {
-        transformedValues.public = this.formValues.visibilityLevel === VISIBILITY_LEVEL_PUBLIC;
-      }
 
       if (this.isThirdPartyFlow) {
         transformedValues.definition = this.formValues.definition.trim();
@@ -486,7 +462,7 @@ export default {
 </script>
 
 <template>
-  <div>
+  <div class="gl-max-w-limited">
     <errors-alert :errors="allErrors" @dismiss="dismissErrors" />
     <gl-form :id="formId" class="gl-flex gl-flex-col gl-gap-5" @submit.prevent="handleSubmit">
       <form-section :title="s__('AICatalog|Basic information')">
@@ -499,6 +475,7 @@ export default {
           <gl-form-input
             :id="$options.fields.name.id"
             v-model="formValues.name"
+            width="xl"
             :data-testid="$options.fields.name.inputAttrs['data-testid']"
             :placeholder="$options.fields.name.inputAttrs.placeholder"
             :state="state"
@@ -536,6 +513,7 @@ export default {
           <form-project-dropdown
             :id="$options.fields.projectId.id"
             v-model="formValues.projectId"
+            class="gl-form-input-xl"
             :disabled="isEditMode"
             @error="onError"
           />
@@ -599,6 +577,7 @@ export default {
             </template>
             <gl-token-selector
               :id="$options.fields.tools.id"
+              class="gl-form-input-xl"
               :selected-tokens="selectedTools"
               :dropdown-items="filteredAvailableTools"
               :placeholder="s__('AICatalog|Search tools.')"
@@ -610,30 +589,15 @@ export default {
             >
               <template #dropdown-item-content="{ dropdownItem }">
                 <span
-                  :aria-disabled="dropdownItem.disabled ? 'true' : null"
-                  :class="{ 'gl-text-disabled': dropdownItem.disabled }"
                   class="gl-flex gl-w-full gl-items-center gl-justify-between gl-gap-2"
                   data-testid="agent-form-tool-dropdown-row"
                 >
-                  <span
-                    v-gl-tooltip="
-                      dropdownItem.disabled
-                        ? s__(
-                            'AICatalog|Enable experiment and beta features in admin settings to use this tool.',
-                          )
-                        : dropdownItem.description
-                    "
-                    >{{ dropdownItem.name }}</span
-                  >
+                  <span v-gl-tooltip="dropdownItem.description">{{ dropdownItem.name }}</span>
                   <span
                     v-if="dropdownItem.source === 'mcp'"
                     class="gl-flex gl-items-center gl-gap-2"
-                    role="group"
-                    :aria-label="s__('AICatalog|GitLab MCP tool, beta')"
                   >
-                    <gl-badge size="sm" variant="neutral" aria-hidden="true">{{
-                      s__('AICatalog|Beta')
-                    }}</gl-badge>
+                    <span class="gl-sr-only">{{ s__('AICatalog|GitLab MCP') }}</span>
                     <!-- eslint-disable @gitlab/vue-require-i18n-attribute-strings -->
                     <img
                       v-if="dropdownItem.iconUrl"
@@ -659,21 +623,14 @@ export default {
                   <span
                     v-gl-tooltip="
                       token.disabled
-                        ? s__(
-                            'AICatalog|Enable experiment and beta features in admin settings to use this tool.',
-                          )
+                        ? s__('AICatalog|This GitLab MCP server tool is not available.')
                         : token.description
                     "
                     >{{ token.name }}</span
                   >
-                  <gl-badge
-                    v-if="token.source === 'mcp'"
-                    size="sm"
-                    variant="neutral"
-                    :aria-label="s__('AICatalog|GitLab MCP tool, beta')"
-                  >
-                    {{ s__('AICatalog|Beta') }}
-                  </gl-badge>
+                  <span v-if="token.source === 'mcp'" class="gl-sr-only">
+                    {{ s__('AICatalog|GitLab MCP') }}
+                  </span>
                   <!-- eslint-disable @gitlab/vue-require-i18n-attribute-strings -->
                   <img
                     v-if="token.source === 'mcp' && token.iconUrl"
@@ -695,6 +652,7 @@ export default {
           >
             <gl-token-selector
               :id="$options.fields.mcpServers.id"
+              class="gl-form-input-xl"
               :selected-tokens="selectedMcpServers"
               :dropdown-items="filteredAvailableMcpServers"
               :placeholder="s__('AICatalog|Search MCP servers.')"

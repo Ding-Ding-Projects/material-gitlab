@@ -10,7 +10,7 @@ RSpec.describe ResourceEvents::ChangeLabelsService, feature_category: :team_plan
   let(:resource) { create(:epic, group: group) }
 
   describe '.execute' do
-    subject { described_class.new(resource, user).execute(added_labels: added, removed_labels: removed) }
+    subject(:label_events) { described_class.new(resource, user).execute(added_labels: added, removed_labels: removed) }
 
     context 'when adding a label' do
       let(:added)   { [labels[0]] }
@@ -20,7 +20,7 @@ RSpec.describe ResourceEvents::ChangeLabelsService, feature_category: :team_plan
         expect(::Gitlab::UsageDataCounters::EpicActivityUniqueCounter)
           .to receive(:track_epic_labels_changed_action).with(author: user, namespace: group)
 
-        subject
+        label_events
       end
     end
 
@@ -32,7 +32,7 @@ RSpec.describe ResourceEvents::ChangeLabelsService, feature_category: :team_plan
         expect(::Gitlab::UsageDataCounters::EpicActivityUniqueCounter)
           .to receive(:track_epic_labels_changed_action).with(author: user, namespace: group)
 
-        subject
+        label_events
       end
     end
 
@@ -44,7 +44,7 @@ RSpec.describe ResourceEvents::ChangeLabelsService, feature_category: :team_plan
         expect(::Gitlab::UsageDataCounters::EpicActivityUniqueCounter)
           .to receive(:track_epic_labels_changed_action).with(author: user, namespace: group)
 
-        subject
+        label_events
       end
     end
   end

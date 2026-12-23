@@ -60,8 +60,16 @@ module Gitlab
                 period_field: period_field
               )
             else
+              # rubocop:disable CodeReuse/ActiveRecord -- query shape is specific to this reducer
+              # With only `id` selected, the finder's preloads fail on their foreign keys and `includes(:metrics)`
+              # adds a join, so keep just `labels`. Gated with the 180-day window, which bounds the labels preload.
+              if Gitlab::Insights.query_limits_enabled?(insights_entity)
+                issuables = issuables.except(:preload, :includes).preload(:labels)
+              end
+
               # Performance optimization to use Index Only Scan
-              issuables = issuables.select(:id).reorder(id: :desc) # rubocop:disable CodeReuse/ActiveRecord
+              issuables = issuables.select(:id).reorder(id: :desc)
+              # rubocop:enable CodeReuse/ActiveRecord
 
               Gitlab::Insights::Reducers::CountPerLabelReducer.reduce(
                 issuables,

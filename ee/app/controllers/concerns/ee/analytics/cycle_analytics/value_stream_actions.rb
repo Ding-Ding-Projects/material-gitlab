@@ -32,6 +32,8 @@ module EE
         end
 
         def create
+          return render_404 unless can?(current_user, :create_value_stream, value_stream_access_subject)
+
           result = ::Analytics::CycleAnalytics::ValueStreams::CreateService.new(
             namespace: namespace,
             params: create_params,
@@ -41,6 +43,8 @@ module EE
         end
 
         def update
+          return render_404 unless can?(current_user, :update_value_stream, value_stream_access_subject)
+
           result = ::Analytics::CycleAnalytics::ValueStreams::UpdateService.new(
             namespace: namespace,
             params: update_params,
@@ -65,6 +69,8 @@ module EE
         end
 
         def destroy
+          return render_404 unless can?(current_user, :delete_value_stream, value_stream_access_subject)
+
           value_stream.destroy
 
           render json: {}, status: :ok
@@ -97,7 +103,7 @@ module EE
             .merge(
               vsa_path: vsa_path,
               stage_events: stage_events.to_json,
-              group_path: project? ? namespace.group.full_path : namespace.full_path,
+              group_path: project? ? namespace.group&.full_path : namespace.full_path,
               value_stream_gid: action_name == 'edit' ? value_stream.to_global_id : nil,
               full_path: namespace.full_path,
               is_project: project?.to_s
@@ -112,10 +118,8 @@ module EE
             ::Gitlab::Analytics::CycleAnalytics.allowed?(current_user, namespace)
         end
 
-        def authorize_modification
-          subject = ::Gitlab::Analytics::CycleAnalytics.subject_for_access_check(namespace)
-
-          render_404 unless can?(current_user, :admin_value_stream, subject)
+        def value_stream_access_subject
+          ::Gitlab::Analytics::CycleAnalytics.subject_for_access_check(namespace)
         end
 
         def create_params
@@ -162,7 +166,11 @@ module EE
         end
 
         def value_stream
-          @value_stream ||= namespace.value_streams.find(params[:id])
+          @value_stream ||= namespace.value_streams.find(value_stream_id_param)
+        end
+
+        def value_stream_id_param
+          params.permit(:id)[:id]
         end
 
         def stage_events

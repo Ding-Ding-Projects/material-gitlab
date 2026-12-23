@@ -22,6 +22,7 @@ module GitlabSubscriptions
                 detail 'Used by CustomersDot to check OSS program compliance for a namespace, avoiding ' \
                   'one API call per project to fetch license data.'
                 success Entities::Internal::ProjectWithLicense
+                is_array true
                 failure [
                   { code: 401, message: 'Unauthorized' },
                   { code: 404, message: 'Not found' }

@@ -4,7 +4,6 @@ require 'spec_helper'
 
 RSpec.describe 'shared/projects/_list' do
   let_it_be(:user) { build(:user) }
-  let_it_be(:group) { create(:group) }
 
   before do
     allow(view).to receive(:projects).and_return(projects)
@@ -23,19 +22,21 @@ RSpec.describe 'shared/projects/_list' do
     end
 
     it "does not show elements a user shouldn't be able to see" do
-      allow(view).to receive(:can_show_last_commit_in_list?).and_return(false)
-      allow(view).to receive(:able_to_see_merge_requests?).and_return(false)
-      allow(view).to receive(:able_to_see_issues?).and_return(false)
+      allow(view).to receive_messages(
+        can_show_last_commit_in_list?: false,
+        able_to_see_merge_requests?: false,
+        able_to_see_issues?: false
+      )
 
       render
 
-      expect(rendered).not_to have_css('a.commit-row-message')
-      expect(rendered).not_to have_css('a.issues')
-      expect(rendered).not_to have_css('a.merge-requests')
+      expect(rendered).to have_no_css('a.commit-row-message')
+      expect(rendered).to have_no_css('a.issues')
+      expect(rendered).to have_no_css('a.merge-requests')
     end
 
     it 'renders list in list view' do
-      expect(rendered).not_to have_css('.gl-card')
+      expect(rendered).to have_no_css('.gl-card')
     end
   end
 
@@ -129,7 +130,7 @@ RSpec.describe 'shared/projects/_list' do
       it 'does not render `New project` button' do
         render
 
-        expect(rendered).not_to have_link('New project')
+        expect(rendered).to have_no_link('New project')
         expect(rendered).to have_content(
           s_("UserProfile|You cannot create projects in your personal namespace. Contact your GitLab administrator.")
         )

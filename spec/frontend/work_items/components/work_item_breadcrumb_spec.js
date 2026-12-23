@@ -1,10 +1,14 @@
 import { shallowMount } from '@vue/test-utils';
 import { GlBreadcrumb } from '@gitlab/ui';
 import { STATUS_OPEN } from '~/issues/constants';
-import { DEFAULT_PAGE_SIZE } from '~/vue_shared/issuable/list/constants';
+import { DEFAULT_PAGE_SIZE } from '~/issuable/list/constants';
 import { UPDATED_DESC } from '~/work_items/list/constants';
 import WorkItemBreadcrumb from '~/work_items/components/work_item_breadcrumb.vue';
-import { WORK_ITEM_TYPE_NAME_TICKET, ROUTES } from '~/work_items/constants';
+import {
+  ROUTES,
+  WORK_ITEM_TYPE_NAME_TEST_CASE,
+  WORK_ITEM_TYPE_NAME_TICKET,
+} from '~/work_items/constants';
 import { setPlanningViewAllItemsFilters } from '~/work_items/pages/planning_view_state';
 
 describe('WorkItemBreadcrumb', () => {
@@ -52,28 +56,33 @@ describe('WorkItemBreadcrumb', () => {
       });
     });
 
-    it('uses session filters when navigating from a saved view to All items', () => {
-      setPlanningViewAllItemsFilters({
-        sortKey: UPDATED_DESC,
-        state: STATUS_OPEN,
-        filterTokens: [],
-      });
-      createComponent({
-        $route: {
-          name: ROUTES.savedView,
-          params: { view_id: '123', type: 'work_items' },
-          path: '/views/123',
-        },
+    describe('when navigating from a saved view to All items', () => {
+      let indexCrumb;
+
+      beforeEach(() => {
+        setPlanningViewAllItemsFilters({
+          sortKey: UPDATED_DESC,
+          state: STATUS_OPEN,
+          filterTokens: [],
+        });
+        createComponent({
+          $route: {
+            name: ROUTES.savedView,
+            params: { view_id: '123', type: 'work_items' },
+            path: '/views/123',
+          },
+        });
+        indexCrumb = findBreadcrumb()
+          .props('items')
+          .find((c) => c.to?.name === ROUTES.index);
       });
 
-      const indexCrumb = findBreadcrumb()
-        .props('items')
-        .find((c) => c.to?.name === ROUTES.index);
-
-      expect(indexCrumb.to.query).toEqual({
-        sort: 'updated_desc',
-        state: STATUS_OPEN,
-        first_page_size: DEFAULT_PAGE_SIZE,
+      it('uses session filters', () => {
+        expect(indexCrumb.to.query).toEqual({
+          sort: 'updated_desc',
+          state: STATUS_OPEN,
+          first_page_size: DEFAULT_PAGE_SIZE,
+        });
       });
     });
   });
@@ -122,6 +131,21 @@ describe('WorkItemBreadcrumb', () => {
             name: ROUTES.index,
             query: undefined,
             params: { type: 'service_desk' },
+          },
+        },
+      ]);
+    });
+
+    it('renders root `Test cases` breadcrumb on test cases list page', () => {
+      createComponent({ workItemType: WORK_ITEM_TYPE_NAME_TEST_CASE });
+
+      expect(findBreadcrumb().props('items')).toEqual([
+        {
+          text: 'Test cases',
+          to: {
+            name: ROUTES.index,
+            query: undefined,
+            params: { type: 'test_cases' },
           },
         },
       ]);

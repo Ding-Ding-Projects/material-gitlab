@@ -25,7 +25,7 @@ RSpec.describe Resolvers::VulnerabilitiesCountPerDayResolver, feature_category: 
       let_it_be(:operate_on) { project }
 
       context 'when the current user has access' do
-        before do
+        before_all do
           project.add_maintainer(current_user)
         end
 
@@ -62,7 +62,7 @@ RSpec.describe Resolvers::VulnerabilitiesCountPerDayResolver, feature_category: 
       let_it_be(:operate_on) { group }
 
       context 'when the current user has access' do
-        before do
+        before_all do
           group.add_maintainer(current_user)
         end
 

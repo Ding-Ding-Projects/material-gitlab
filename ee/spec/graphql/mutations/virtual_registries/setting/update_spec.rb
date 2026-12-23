@@ -11,7 +11,7 @@ RSpec.describe Mutations::VirtualRegistries::Setting::Update, feature_category: 
   let_it_be(:current_user) { create(:user) }
   let(:params) { { full_path: group.full_path, enabled: true } }
 
-  specify { expect(described_class).to require_graphql_authorizations(:admin_virtual_registry) }
+  specify { expect(described_class).to require_graphql_authorizations(:update_virtual_registry_setting) }
 
   describe '#resolve' do
     subject { described_class.new(object: group, context: query_context, field: nil).resolve(**params) }

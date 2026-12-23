@@ -1,8 +1,8 @@
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import * as GroupsApi from 'ee/api/groups_api';
 import { DEFAULT_PER_PAGE } from '~/api';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 
 describe('GroupsApi', () => {
   const dummyApiVersion = 'v3000';

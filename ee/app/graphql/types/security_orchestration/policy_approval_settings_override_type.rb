@@ -6,6 +6,8 @@ module Types
       graphql_name 'PolicyApprovalSettingsOverride'
       description 'Represents the approval settings of merge request overridden by a policy.'
 
+      authorize_granular_token parent_authorizes: :read_security_policy
+
       field :name,
         type: GraphQL::Types::String,
         null: true,

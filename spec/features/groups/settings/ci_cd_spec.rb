@@ -26,7 +26,7 @@ RSpec.describe 'Group CI/CD settings', feature_category: :continuous_integration
     it 'clicks on toggle to enable setting', :js do
       expect(group.shared_runners_setting).to be(Namespace::SR_ENABLED)
 
-      shared_runners_toggle.find('button').click
+      shared_runners_toggle.click_button
       wait_for_requests
 
       group.reload
@@ -68,8 +68,8 @@ RSpec.describe 'Group CI/CD settings', feature_category: :continuous_integration
         visit group_settings_ci_cd_path(group)
 
         page.within '#auto-devops-settings' do
-          expect(page).not_to have_content('instance enabled')
-          expect(page).not_to have_content('group enabled')
+          expect(page).to have_no_content('instance enabled')
+          expect(page).to have_no_content('group enabled')
         end
       end
     end

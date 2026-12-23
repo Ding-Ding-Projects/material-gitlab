@@ -35,11 +35,7 @@ module Geo
       private
 
       def tables_present?
-        !needs_migration?
-      end
-
-      def needs_migration?
-        !(migrations.collect(&:version) - get_all_versions).empty?
+        !geo_health_check.tracking_database_needs_migration?
       end
 
       def database_active?
@@ -47,22 +43,6 @@ module Geo
       rescue StandardError => e
         $stdout.puts e.message
         false
-      end
-
-      def get_all_versions
-        if schema_migration.table_exists?
-          schema_migration.all_versions.map(&:to_i)
-        else
-          []
-        end
-      end
-
-      def migrations
-        database_connection.pool.migration_context.migrations
-      end
-
-      def schema_migration
-        ::Geo::TrackingBase::SchemaMigration
       end
 
       def geo_health_check

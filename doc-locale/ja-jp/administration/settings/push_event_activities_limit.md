@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 gitlab_dedicated: yes
 description: インスタンスが許可する単一プッシュイベントの数に制限を設定します。
 title: プッシュイベントアクティビティーの制限と一括プッシュイベント

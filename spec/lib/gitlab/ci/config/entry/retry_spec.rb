@@ -77,22 +77,21 @@ RSpec.describe Gitlab::Ci::Config::Entry::Retry, feature_category: :pipeline_com
     end
 
     context 'with a deprecated legacy `when` value' do
-      let(:when) { %w[stuck_or_timeout_failure] }
-
-      it 'is valid and adds a non-blocking deprecation warning', :aggregate_failures do
-        expect(entry).to be_valid
-        expect(entry.warnings)
-          .to contain_exactly(a_string_including('deprecated `when` value(s): stuck_or_timeout_failure'))
+      # `when` accepts a String or an Array, so both shapes must reach the warning
+      where(:when_config) do
+        [
+          [%w[stuck_or_timeout_failure]],
+          ['stuck_or_timeout_failure']
+        ]
       end
-    end
 
-    context 'with a deprecated legacy `when` value passed as a string' do
-      let(:when) { 'stuck_or_timeout_failure' }
+      with_them do
+        let(:when) { when_config }
 
-      it 'is valid and adds a non-blocking deprecation warning', :aggregate_failures do
-        expect(entry).to be_valid
-        expect(entry.warnings)
-          .to contain_exactly(a_string_including('deprecated `when` value(s): stuck_or_timeout_failure'))
+        it 'adds a non-blocking deprecation warning' do
+          expect(entry.warnings)
+            .to contain_exactly(a_string_including('deprecated `when` value(s): stuck_or_timeout_failure'))
+        end
       end
     end
 
@@ -109,7 +108,6 @@ RSpec.describe Gitlab::Ci::Config::Entry::Retry, feature_category: :pipeline_com
       let(:when) { %w[stuck_or_timeout_failure no_updates_running] }
 
       it 'warns only about the deprecated value', :aggregate_failures do
-        expect(entry).to be_valid
         expect(entry.warnings)
           .to contain_exactly(a_string_including('stuck_or_timeout_failure'))
         expect(entry.warnings.first).not_to include('no_updates_running')
@@ -199,6 +197,12 @@ RSpec.describe Gitlab::Ci::Config::Entry::Retry, feature_category: :pipeline_com
           script_failure
           api_failure
           stuck_or_timeout_failure
+          stuck_pending_with_matching_runners
+          stuck_pending_no_matching_runners
+          no_updates_running
+          no_updates_canceling
+          server_timeout_running
+          server_timeout_canceling
           runner_system_failure
           runner_configuration_error
           runner_external_dependency_failure

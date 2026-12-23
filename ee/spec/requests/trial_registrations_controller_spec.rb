@@ -121,6 +121,8 @@ RSpec.describe TrialRegistrationsController, :with_trial_types, :with_current_or
     context 'when the saas feature onboarding is available' do
       it { is_expected.to have_gitlab_http_status(:found) }
 
+      it { is_expected.to have_request_urgency(:low) }
+
       it_behaves_like 'creates a user with ArkoseLabs risk band on signup request' do
         let(:user_attrs) { user_params }
         let(:registration_path) { trial_registrations_path }

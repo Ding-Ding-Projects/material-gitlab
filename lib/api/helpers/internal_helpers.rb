@@ -30,6 +30,19 @@ module API
       end
       # rubocop:enable Gitlab/ModuleWithInstanceVariables
 
+      # rubocop:disable Gitlab/AvoidCurrentOrganization -- the internal API skips
+      # the global organization hook; derive the organization from the repository
+      def set_current_organization_from_repository
+        return if ::Current.organization_assigned
+        return if project.nil?
+
+        ::Current.organization =
+          ::Organizations::Organization.find_by_id_with_isolation_record(project.organization_id)
+
+        check_organization_maintenance_mode!
+      end
+      # rubocop:enable Gitlab/AvoidCurrentOrganization
+
       def access_check_result
         with_admin_mode_bypass!(actor.user&.id) do
           access_check!(actor, params)
@@ -100,18 +113,13 @@ module API
 
         return unless project && actor
 
-        Gitlab::EventStore.publish(
-          ::Users::ActivityEvent.new(data: {
-            user_id: actor.id,
-            namespace_id: project.root_ancestor.id
-          })
-        )
+        Gitlab::EventStore.publish(::Users::ActivityEvent.build(user: actor, resource_parent: project))
       end
 
       def redis_ping
-        result = Gitlab::Redis::SharedState.with { |redis| redis.ping }
-
-        result == 'PONG'
+        Gitlab::Redis::SharedState.with do |redis|
+          redis.ping == 'PONG'
+        end
       rescue StandardError => e
         Gitlab::AppLogger.warn("GitLab: An unexpected error occurred in pinging to Redis: #{e}")
         false
@@ -210,7 +218,7 @@ module API
 
         {
           repository: repository.gitaly_repository.to_h,
-          address: Gitlab::GitalyClient.address(repository.shard),
+          address: Gitlab::GitalyClient.address(repository.shard, container: repository.container),
           token: Gitlab::GitalyClient.token(repository.shard),
           features: Feature::Gitaly.server_feature_flags(
             user: ::Feature::Gitaly.user_actor(actor.user),
@@ -220,6 +228,16 @@ module API
           ),
           retry_config: Gitlab::GitalyClient.retry_policy
         }
+      end
+
+      # Overridden in EE with Groups::SshCertificates::FindService; FOSS has no group
+      # certificates, so nothing can match. It sits here rather than in the endpoint's own
+      # helpers, which EE overrides, so that the FOSS default stays reachable from a spec.
+      def group_ssh_certificate_response
+        ServiceResponse.error(
+          message: 'Certificate Not Found',
+          reason: ::Gitlab::SshCertificates::Reason::CERTIFICATE_NOT_FOUND
+        )
       end
     end
   end

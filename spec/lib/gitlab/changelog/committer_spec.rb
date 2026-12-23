@@ -148,7 +148,7 @@ RSpec.describe Gitlab::Changelog::Committer, feature_category: :source_code_mana
             'CHANGELOG.md',
             literal_pathspec: true
           )
-          .and_return(double(:commit, sha: 'foo'))
+          .and_return(instance_double(Gitlab::Git::Commit, sha: 'foo'))
 
         expect do
           committer.commit(

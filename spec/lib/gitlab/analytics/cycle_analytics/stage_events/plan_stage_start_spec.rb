@@ -3,7 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::Analytics::CycleAnalytics::StageEvents::PlanStageStart do
-  let(:subject) { described_class.new({}) }
+  subject(:event) { described_class.new({}) }
+
   let(:project) { create(:project) }
 
   it_behaves_like 'value stream analytics event'
@@ -17,7 +18,7 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::StageEvents::PlanStageStart do
 
     issue_without_metrics = create(:issue, project: project)
 
-    records = subject.apply_query_customization(Issue.all)
+    records = event.apply_query_customization(Issue.all)
     expect(records).to match_array([issue1, issue2])
     expect(records).not_to include(issue_without_metrics)
   end

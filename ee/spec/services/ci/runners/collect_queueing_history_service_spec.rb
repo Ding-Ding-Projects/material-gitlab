@@ -35,6 +35,7 @@ RSpec.describe ::Ci::Runners::CollectQueueingHistoryService,
       runner_performance_insights: licensed_feature_available,
       runner_performance_insights_for_namespace: licensed_feature_available
     )
+    allow(::Gitlab::ClickHouse).to receive(:siphon_enabled?).and_return(true)
   end
 
   subject(:result) { service.execute }
@@ -98,7 +99,7 @@ RSpec.describe ::Ci::Runners::CollectQueueingHistoryService,
           runner: runner,
           runner_manager: runner.runner_managers.first)
 
-        insert_ci_builds_to_click_house([build])
+        insert_ci_builds_to_click_house_and_siphon([build])
 
         expect(result.success?).to be(true)
         expect(result.payload).to contain_exactly(
@@ -127,7 +128,7 @@ RSpec.describe ::Ci::Runners::CollectQueueingHistoryService,
         end
 
         before do
-          insert_ci_builds_to_click_house([build])
+          insert_ci_builds_to_click_house_and_siphon([build])
         end
 
         it 'returns equal percentiles for a single build', :freeze_time do
@@ -153,7 +154,7 @@ RSpec.describe ::Ci::Runners::CollectQueueingHistoryService,
           runner_manager: runner.runner_managers.first)
       end
 
-      insert_ci_builds_to_click_house(builds)
+      insert_ci_builds_to_click_house_and_siphon(builds)
 
       expect(result.success?).to be(true)
 
@@ -179,7 +180,7 @@ RSpec.describe ::Ci::Runners::CollectQueueingHistoryService,
           runner_manager: runner.runner_managers.first)
       end
 
-      insert_ci_builds_to_click_house(builds)
+      insert_ci_builds_to_click_house_and_siphon(builds)
 
       expect(result.success?).to be(true)
 
@@ -213,7 +214,7 @@ RSpec.describe ::Ci::Runners::CollectQueueingHistoryService,
           runner_manager: runner.runner_managers.first)
       end
 
-      insert_ci_builds_to_click_house(builds)
+      insert_ci_builds_to_click_house_and_siphon(builds)
 
       expect(result.success?).to be(true)
 
@@ -252,7 +253,7 @@ RSpec.describe ::Ci::Runners::CollectQueueingHistoryService,
             runner_manager: runner.runner_managers.first)
         end
 
-        insert_ci_builds_to_click_house(builds)
+        insert_ci_builds_to_click_house_and_siphon(builds)
 
         expect(result.success?).to be(true)
 
@@ -280,12 +281,114 @@ RSpec.describe ::Ci::Runners::CollectQueueingHistoryService,
     let(:runner) { instance_runner }
   end
 
+  context 'when runner_queueing_history_siphon is disabled' do
+    before do
+      stub_feature_flags(runner_queueing_history_siphon: false)
+    end
+
+    include_examples 'calculates percentiles' do
+      let(:runner) { instance_runner }
+    end
+  end
+
+  describe 'read path' do
+    def build_with_wait(wait)
+      build_stubbed(:ci_build, :success, created_at: starting_time, queued_at: starting_time,
+        started_at: starting_time + wait, finished_at: starting_time + 3.minutes,
+        runner: runner, runner_manager: runner.runner_managers.first)
+    end
+
+    let(:legacy_payload) { [a_hash_including('time' => starting_time, 'p50' => 1.minute)] }
+    let(:siphon_payload) { [a_hash_including('time' => starting_time, 'p50' => 2.minutes)] }
+
+    # Different waits in each store show which one the service read.
+    before do
+      insert_ci_builds_to_click_house([build_with_wait(1.minute)])
+      insert_ci_builds_to_siphon([build_with_wait(2.minutes)])
+      insert_ci_runners_to_siphon([runner])
+    end
+
+    context 'for the admin dashboard' do
+      let(:runner) { instance_runner }
+
+      it 'reads siphon_p_ci_builds' do
+        expect(result.payload).to match(siphon_payload)
+      end
+
+      it 'reads the legacy aggregates when Siphon has not started replicating' do
+        allow(::Gitlab::ClickHouse).to receive(:siphon_enabled?).with(no_args).and_return(false)
+
+        expect(result.payload).to match(legacy_payload)
+      end
+
+      it 'reads the legacy aggregates when the Siphon probe fails' do
+        error = ::ClickHouse::Client::DatabaseError.new('probe failed')
+        allow(::Gitlab::ClickHouse).to receive(:siphon_enabled?).and_raise(error)
+
+        expect(::Gitlab::ErrorTracking).to receive(:log_exception).with(error)
+        expect(result.payload).to match(legacy_payload)
+      end
+
+      it 'reads the legacy aggregates when the flag is enabled only for a group' do
+        stub_feature_flags(runner_queueing_history_siphon: group)
+
+        expect(result.payload).to match(legacy_payload)
+      end
+
+      context 'when runner_type is specified' do
+        let(:runner_type) { :instance_type }
+
+        it 'reads the legacy aggregates when runners have not started replicating' do
+          allow(::Gitlab::ClickHouse).to receive(:siphon_enabled?).with('ci_runners').and_return(false)
+
+          expect(result.payload).to match(legacy_payload)
+        end
+      end
+    end
+
+    context 'for a group dashboard' do
+      let(:runner) { group_runner }
+      let(:owner_namespace) { group }
+
+      it 'reads the legacy aggregates when runner namespaces have not started replicating' do
+        stub_feature_flags(runner_queueing_history_siphon: group)
+        allow(::Gitlab::ClickHouse).to receive(:siphon_enabled?).with('ci_runner_namespaces').and_return(false)
+
+        expect(result.payload).to match(legacy_payload)
+      end
+
+      it 'reads siphon_p_ci_builds when the flag is enabled for the group' do
+        stub_feature_flags(runner_queueing_history_siphon: group)
+
+        expect(result.payload).to match(siphon_payload)
+      end
+
+      it 'reads the legacy aggregates when the flag is enabled for another group' do
+        stub_feature_flags(runner_queueing_history_siphon: create(:group))
+
+        expect(result.payload).to match(legacy_payload)
+      end
+    end
+  end
+
   context 'when owner_namespace_id is specified' do
     let_it_be(:owner_namespace) { group_runner.owner_runner_namespace&.namespace }
     let_it_be(:current_user) { create(:user, owner_of: owner_namespace) }
 
     include_examples 'calculates percentiles' do
       let(:runner) { group_runner }
+    end
+
+    it 'excludes runners owned by a subgroup' do
+      subgroup_runner = create(:ci_runner, :group, :with_runner_manager, groups: [create(:group, parent: group)])
+      build = build_stubbed(:ci_build, :success,
+        created_at: starting_time, queued_at: starting_time,
+        started_at: starting_time + 1.minute, finished_at: starting_time + 2.minutes,
+        runner: subgroup_runner, runner_manager: subgroup_runner.runner_managers.first)
+
+      insert_ci_builds_to_click_house_and_siphon([build])
+
+      expect(result.payload).to be_empty
     end
 
     it 'filters by owner_namespace' do
@@ -311,7 +414,7 @@ RSpec.describe ::Ci::Runners::CollectQueueingHistoryService,
           runner_manager: group_runner.runner_managers.first)
       ]
 
-      insert_ci_builds_to_click_house(builds)
+      insert_ci_builds_to_click_house_and_siphon(builds)
 
       expect(result.success?).to be(true)
 
@@ -325,6 +428,44 @@ RSpec.describe ::Ci::Runners::CollectQueueingHistoryService,
       let_it_be(:current_user) { create(:user, developer_of: owner_namespace) }
 
       include_examples 'returns Not allowed error'
+    end
+  end
+
+  describe 'ClickHouse query attribution' do
+    let(:captured_log_comment) do
+      comment = nil
+
+      allow(::ClickHouse::Client).to receive(:select).and_wrap_original do |original, *args|
+        comment = ::Gitlab::Json::SafeParser.parse(::ClickHouse::HttpClient.log_comment)
+        original.call(*args)
+      end
+
+      result
+
+      comment
+    end
+
+    context 'when owner_namespace is a subgroup' do
+      let_it_be(:root_group) { create(:group) }
+      let_it_be(:owner_namespace) { create(:group, parent: root_group) }
+      let_it_be(:subgroup_runner) do
+        create(:ci_runner, :group, :with_runner_manager, groups: [owner_namespace])
+      end
+
+      let_it_be(:current_user) { create(:user, owner_of: owner_namespace) }
+
+      it 'attributes the query to the root namespace, not the queried subgroup', :aggregate_failures do
+        expect(captured_log_comment).to include('root_namespace_id' => root_group.id)
+        expect(captured_log_comment).not_to include('root_namespace_id' => owner_namespace.id)
+      end
+    end
+
+    context 'when owner_namespace is nil' do
+      let(:owner_namespace) { nil }
+
+      it 'does not attribute the query to a namespace' do
+        expect(captured_log_comment).not_to have_key('root_namespace_id')
+      end
     end
   end
 
@@ -354,7 +495,7 @@ RSpec.describe ::Ci::Runners::CollectQueueingHistoryService,
           runner_manager: group_runner.runner_managers.first)
       ]
 
-      insert_ci_builds_to_click_house(builds)
+      insert_ci_builds_to_click_house_and_siphon(builds)
 
       expect(result.success?).to be(true)
 

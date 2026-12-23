@@ -6,11 +6,6 @@ RSpec.describe 'Admin Groups', feature_category: :groups_and_projects do
   context 'when current user is an admin', feature_category: :hosted_runners do
     include ::Ci::MinutesHelpers
 
-    # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-    # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-    # subject, or an in-memory mutation that survives reload/refind). Do not
-    # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-    # (see gitlab-org/gitlab#602925).
     let_it_be(:group, freeze: false) { create :group }
     let_it_be(:admin) { create(:admin) }
     let_it_be_with_reload(:project) { create(:project, namespace: group) }
@@ -32,7 +27,7 @@ RSpec.describe 'Admin Groups', feature_category: :groups_and_projects do
           it 'renders compute usage report' do
             visit admin_group_path(group)
 
-            expect(page).to have_content('Compute quota: 300 / 400')
+            expect(page).to have_text('Compute quota: 300 / 400')
           end
 
           it 'renders additional compute minutes' do
@@ -40,7 +35,7 @@ RSpec.describe 'Admin Groups', feature_category: :groups_and_projects do
 
             visit admin_group_path(group)
 
-            expect(page).to have_content('Additional compute minutes:')
+            expect(page).to have_text('Additional compute minutes:')
           end
         end
 
@@ -48,7 +43,7 @@ RSpec.describe 'Admin Groups', feature_category: :groups_and_projects do
           it 'renders compute usage report' do
             visit admin_group_path(group)
 
-            expect(page).not_to have_content('Compute quota: 300 / 400')
+            expect(page).to have_no_text('Compute quota: 300 / 400')
           end
 
           it 'does not render additional compute minutes' do
@@ -56,7 +51,7 @@ RSpec.describe 'Admin Groups', feature_category: :groups_and_projects do
 
             visit admin_group_path(group)
 
-            expect(page).not_to have_content('Additional compute minutes:')
+            expect(page).to have_no_text('Additional compute minutes:')
           end
         end
       end
@@ -76,20 +71,20 @@ RSpec.describe 'Admin Groups', feature_category: :groups_and_projects do
     end
 
     describe 'list' do
-      let_it_be(:group, freeze: false) { create(:group, :private, owners: [current_user]) }
+      let_it_be_with_reload(:group) { create(:group, :private, owners: [current_user]) }
       let_it_be(:unauthorized_group) { create(:group, :private) }
 
       it 'does not render admin-only buttons' do
         visit admin_groups_path
 
-        expect(page).not_to have_content("New group")
+        expect(page).to have_no_text("New group")
       end
 
       shared_examples 'does not render admin-only action buttons' do
         specify do
           visit admin_groups_path
 
-          expect(page).to have_content(group.name)
+          expect(page).to have_text(group.name)
 
           within_testid("groups-list-item-#{group.id}") do
             expect(has_testid?('groups-list-item-actions')).to be false
@@ -102,18 +97,18 @@ RSpec.describe 'Admin Groups', feature_category: :groups_and_projects do
       it 'displays groups the user is not a member of' do
         visit admin_groups_path
 
-        expect(page).to have_content(unauthorized_group.name)
+        expect(page).to have_text(unauthorized_group.name)
       end
     end
 
     describe 'show', :aggregate_failures do
-      let_it_be(:group, freeze: false) { create :group }
+      let_it_be_with_reload(:group) { create :group }
 
       it 'shows the group without admin-only buttons' do
         visit admin_group_path(group)
 
-        expect(page).to have_content group.name
-        expect(page).not_to have_content("Edit")
+        expect(page).to have_text group.name
+        expect(page).to have_no_text("Edit")
       end
     end
   end
@@ -127,24 +122,24 @@ RSpec.describe 'Admin Groups', feature_category: :groups_and_projects do
     end
 
     describe 'list' do
-      let_it_be(:group, freeze: false) { create(:group) }
+      let_it_be_with_reload(:group) { create(:group) }
 
       it 'renders admin-only buttons' do
         visit admin_groups_path
 
-        expect(page).to have_content("New group")
+        expect(page).to have_text("New group")
       end
 
       it 'renders admin-only action buttons' do
         visit admin_groups_path
 
-        expect(page).to have_content(group.name)
+        expect(page).to have_text(group.name)
 
         find_by_testid('groups-list-item-actions').click
 
         within_testid('groups-list-item-actions') do
-          expect(page).to have_content('Edit')
-          expect(page).to have_content('Delete')
+          expect(page).to have_text('Edit')
+          expect(page).to have_text('Delete')
         end
       end
     end

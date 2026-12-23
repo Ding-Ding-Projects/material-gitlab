@@ -1,6 +1,6 @@
 import VueApollo from 'vue-apollo';
 import Vue, { nextTick } from 'vue';
-import { GlKeysetPagination, GlTable } from '@gitlab/ui';
+import { GlKeysetPagination, GlLink, GlTable } from '@gitlab/ui';
 import { MountingPortal } from 'portal-vue';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
@@ -28,6 +28,7 @@ describe('ServiceAccountProjectMemberships', () => {
   const createComponent = (
     props = {},
     queryHandler = mockServiceAccountProjectMembershipsQueryHandler,
+    stubs = {},
   ) => {
     mockApolloClient = createMockApollo([[serviceAccountProjectMembershipsQuery, queryHandler]]);
 
@@ -45,6 +46,7 @@ describe('ServiceAccountProjectMemberships', () => {
         },
         UserDate,
         ErrorsAlert,
+        ...stubs,
       },
     });
   };
@@ -67,10 +69,28 @@ describe('ServiceAccountProjectMemberships', () => {
       expect(heading.text()).toBe('Projects using this service account');
     });
 
-    it('emits close event when the panel is closed', async () => {
-      await findDynamicPanel().vm.$emit('close');
+    describe('when the panel is closed', () => {
+      beforeEach(async () => {
+        await findDynamicPanel().vm.$emit('close');
+      });
 
-      expect(wrapper.emitted('close')).toHaveLength(1);
+      it('emits close event', () => {
+        expect(wrapper.emitted('close')).toHaveLength(1);
+      });
+    });
+  });
+
+  describe('project link', () => {
+    it('links each project to the `webPath` that the query returns', async () => {
+      createComponent({}, mockServiceAccountProjectMembershipsQueryHandler, {
+        GlTable: {
+          props: ['items'],
+          template: '<div><slot v-for="item in items" name="cell(project)" :item="item" /></div>',
+        },
+      });
+      await waitForPromises();
+
+      expect(wrapper.findAllComponents(GlLink).at(0).attributes('href')).toBe('/project-1');
     });
   });
 
@@ -89,8 +109,10 @@ describe('ServiceAccountProjectMemberships', () => {
       createComponent({ isOpen: false });
     });
 
-    it('does not fetch project memberships when drawer is closed', () => {
-      expect(findTable().exists()).toBe(false);
+    describe('when drawer is closed', () => {
+      it('does not fetch project memberships', () => {
+        expect(findTable().exists()).toBe(false);
+      });
     });
 
     it('passes the loading state to the table', async () => {
@@ -124,11 +146,15 @@ describe('ServiceAccountProjectMemberships', () => {
         );
       });
 
-      it('dismisses error when dismiss event is emitted', async () => {
-        await findErrorsAlert().vm.$emit('dismiss');
-        await nextTick();
+      describe('when dismiss event is emitted', () => {
+        beforeEach(async () => {
+          await findErrorsAlert().vm.$emit('dismiss');
+          await nextTick();
+        });
 
-        expect(findErrorsAlert().props('errors')).toHaveLength(0);
+        it('dismisses error', () => {
+          expect(findErrorsAlert().props('errors')).toHaveLength(0);
+        });
       });
     });
   });
@@ -140,37 +166,48 @@ describe('ServiceAccountProjectMemberships', () => {
         await waitForPromises();
       });
 
-      it('refetches query with correct variables when paging backward', async () => {
-        await findPagination().vm.$emit('prev');
-        expect(mockServiceAccountProjectMembershipsQueryHandler).toHaveBeenCalledWith({
-          userId: 'gid://gitlab/User/100',
-          after: null,
-          before: 'eyJpZCI6IjUxIn0',
-          first: null,
-          last: 20,
+      describe('when paging backward', () => {
+        beforeEach(async () => {
+          await findPagination().vm.$emit('prev');
+        });
+
+        it('refetches query with correct variables', () => {
+          expect(mockServiceAccountProjectMembershipsQueryHandler).toHaveBeenCalledWith({
+            userId: 'gid://gitlab/User/100',
+            after: null,
+            before: 'eyJpZCI6IjUxIn0',
+            first: null,
+            last: 20,
+          });
         });
       });
 
-      it('refetches query with correct variables when paging forward', async () => {
-        await findPagination().vm.$emit('next');
-        expect(mockServiceAccountProjectMembershipsQueryHandler).toHaveBeenCalledWith({
-          userId: 'gid://gitlab/User/100',
-          after: 'eyJpZCI6IjM1In0',
-          before: null,
-          first: 20,
-          last: null,
+      describe('when paging forward', () => {
+        beforeEach(async () => {
+          await findPagination().vm.$emit('next');
+        });
+
+        it('refetches query with correct variables', () => {
+          expect(mockServiceAccountProjectMembershipsQueryHandler).toHaveBeenCalledWith({
+            userId: 'gid://gitlab/User/100',
+            after: 'eyJpZCI6IjM1In0',
+            before: null,
+            first: 20,
+            last: null,
+          });
         });
       });
     });
 
     describe('when refetch fails', () => {
       beforeEach(async () => {
-        createComponent({ isOpen: true });
-        await waitForPromises();
+        const queryHandler = jest
+          .fn()
+          .mockResolvedValueOnce(mockServiceAccountProjectMembershipsResponse)
+          .mockRejectedValueOnce(new Error('GraphQL error'));
 
-        jest
-          .spyOn(wrapper.vm.$apollo.queries.projectMemberships, 'refetch')
-          .mockRejectedValue(new Error('GraphQL error'));
+        createComponent({ isOpen: true }, queryHandler);
+        await waitForPromises();
       });
 
       it('on prev - displays error alert', async () => {
@@ -181,6 +218,7 @@ describe('ServiceAccountProjectMemberships', () => {
         expect(findErrorsAlert().props('errors')[0]).toContain(
           'Failed to load project memberships',
         );
+        expect(Sentry.captureException).toHaveBeenCalledTimes(1);
         expect(Sentry.captureException).toHaveBeenCalledWith(expect.any(Error));
       });
 
@@ -192,6 +230,7 @@ describe('ServiceAccountProjectMemberships', () => {
         expect(findErrorsAlert().props('errors')[0]).toContain(
           'Failed to load project memberships',
         );
+        expect(Sentry.captureException).toHaveBeenCalledTimes(1);
         expect(Sentry.captureException).toHaveBeenCalledWith(expect.any(Error));
       });
     });

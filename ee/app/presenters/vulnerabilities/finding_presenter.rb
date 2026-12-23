@@ -3,6 +3,7 @@
 module Vulnerabilities
   class FindingPresenter < Gitlab::View::Presenter::Delegated
     include Vulnerabilities::SubmodulePath
+    include Vulnerabilities::RelativeUrlRootPath
 
     presents ::Vulnerabilities::Finding, as: :finding
 
@@ -20,14 +21,23 @@ module Vulnerabilities
       return '' if finding.respond_to?(:secret_redacted?) && finding.secret_redacted?
       return '' unless sha.present?
       return '' unless location.present? && location['file'].present?
+      return '' if ::Gitlab::Ci::Parsers::Sbom::Normalizer.default_path?(location['file'])
 
       add_line_numbers(location['start_line'], location['end_line'])
     end
 
     def blob_url
-      return '' if blob_path.blank?
+      path = blob_path
+      return '' if path.blank?
 
-      ::Gitlab::Utils.append_path(root_url, blob_path)
+      project_path = project_blob_path(project, File.join(sha, location['file']))
+      project_path = add_line_numbers(location['start_line'], location['end_line'], project_path)
+      if path == project_path
+        project_url = project_blob_url(project, File.join(sha, location['file']))
+        return add_line_numbers(location['start_line'], location['end_line'], project_url)
+      end
+
+      absolutize_path(path)
     end
 
     delegator_override :links
@@ -49,10 +59,10 @@ module Vulnerabilities
 
     private
 
-    def add_line_numbers(start_line, end_line)
-      return vulnerability_path unless start_line
+    def add_line_numbers(start_line, end_line, path = vulnerability_path)
+      return path unless start_line
 
-      path_with_line_numbers(vulnerability_path, start_line, end_line)
+      path_with_line_numbers(path, start_line, end_line)
     end
 
     def vulnerability_path
@@ -60,10 +70,6 @@ module Vulnerabilities
         submodule_url = resolve_submodule_blob_url(project, sha, location['file'])
         submodule_url || project_blob_path(project, File.join(sha, location['file']))
       end
-    end
-
-    def root_url
-      Gitlab::Routing.url_helpers.root_url
     end
   end
 end

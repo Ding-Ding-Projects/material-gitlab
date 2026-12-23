@@ -6,7 +6,6 @@ import {
   HEALTH_STATUS_I18N_SELECT_HEALTH_STATUS,
   healthStatusDropdownOptions,
 } from 'ee/sidebar/constants';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import {
   i18n,
   I18N_WORK_ITEM_ERROR_UPDATING,
@@ -29,7 +28,7 @@ export default {
     IssueHealthStatus,
     WorkItemSidebarDropdownWidget,
   },
-  mixins: [Tracking.mixin(), glFeatureFlagsMixin()],
+  mixins: [Tracking.mixin()],
   inject: {
     viewContext: { default: VIEW_CONTEXT.fullScreen },
   },
@@ -58,6 +57,7 @@ export default {
   emits: ['error', 'update-widget-draft'],
   data() {
     return {
+      workItem: undefined,
       updateInProgress: false,
     };
   },
@@ -90,14 +90,12 @@ export default {
     },
   },
   apollo: {
-    // eslint-disable-next-line @gitlab/vue-no-undef-apollo-properties
     workItem: {
       query: workItemByIidQuery,
       variables() {
         return {
           fullPath: this.workItemFullPath,
           iid: this.workItemIid,
-          useWorkItemFeatures: Boolean(this.glFeatures.workItemFeaturesField),
         };
       },
       update(data) {
@@ -137,7 +135,6 @@ export default {
                 healthStatus,
               },
             },
-            useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
           },
         })
         .then(({ data }) => {
@@ -172,7 +169,7 @@ export default {
     :reset-button-label="__('Clear')"
     :searchable="false"
     data-testid="work-item-health-status"
-    @updateValue="updateHealthStatus"
+    @update-value="updateHealthStatus"
   >
     <template #readonly>
       <issue-health-status

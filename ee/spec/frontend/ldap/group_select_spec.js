@@ -22,9 +22,9 @@ describe('GroupSelect', () => {
   let wrapper;
   const providerElement = document.createElement('select');
 
-  const createComponent = ({ props = {} } = {}) => {
+  const createComponent = () => {
     wrapper = mountExtended(GroupSelect, {
-      propsData: { providerElement, ...props },
+      propsData: { providerElement },
     });
   };
 
@@ -46,14 +46,14 @@ describe('GroupSelect', () => {
       expect(Api.ldapGroups).toHaveBeenCalledTimes(1);
     });
 
-    it('updates the hidden input value when a group is selected', async () => {
+    it('updates the hidden input value after a group is selected', async () => {
       const group = 'test';
       findCollapsibleListbox().vm.$emit('select', group);
       await nextTick();
       expect(findHiddenInput().attributes('value')).toBe(group);
     });
 
-    it(`updates the listbox's 'toggleText' prop when a group is selected`, async () => {
+    it(`updates the listbox's 'toggleText' prop after a group is selected`, async () => {
       expect(findCollapsibleListbox().props('toggleText')).toBe(i18n.placeholder);
       const group = 'test';
       findCollapsibleListbox().vm.$emit('select', group);

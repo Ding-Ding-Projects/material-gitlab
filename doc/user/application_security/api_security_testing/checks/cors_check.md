@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
 group: Dynamic Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: CORS
 ---
 
@@ -15,5 +15,5 @@ A misconfigured CORS implementation may be overly permissive in which domains sh
 
 ## Links
 
-- [OWASP](https://owasp.org/Top10/A01_2021-Broken_Access_Control/)
+- [OWASP](https://top10.owasp.org/A01_2021-Broken_Access_Control/)
 - [CWE](https://cwe.mitre.org/data/definitions/942.html)

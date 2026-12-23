@@ -16,20 +16,20 @@ RSpec.describe "User creates milestone", :js, feature_category: :team_planning d
       fill_in("Description", with: "# Description header")
       click_button("Create milestone")
 
-      expect(page).to have_content(title)
-        .and have_content("Work items")
+      expect(page).to have_text(title)
+        .and have_text("Work items")
         .and have_header_with_correct_id_and_link(1, "Description header", "description-header")
 
       visit(activity_project_path(project))
 
-      expect(page).to have_content("#{user.name} #{user.to_reference} opened milestone")
+      expect(page).to have_text("#{user.name} #{user.to_reference} opened milestone")
     end
   end
 
   shared_examples 'renders not found' do
     specify do
       expect(page).to have_title('Not Found')
-      expect(page).to have_content('Page not found')
+      expect(page).to have_text('Page not found')
     end
   end
 

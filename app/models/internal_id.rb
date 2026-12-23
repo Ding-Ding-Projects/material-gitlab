@@ -55,7 +55,7 @@ class InternalId < ApplicationRecord
     end
 
     def internal_id_transactions_increment(operation:, usage:)
-      self.internal_id_transactions_total.increment(
+      internal_id_transactions_total.increment(
         operation: operation,
         usage: usage.to_s,
         in_transaction: InternalId.connection.transaction_open?.to_s
@@ -107,9 +107,9 @@ class InternalId < ApplicationRecord
 
       raise ArgumentError, 'Scope is not well-defined, need at least one column for scope (given: 0)' if scope.empty?
 
-      unless InternalId.usages.has_key?(usage.to_s)
-        raise ArgumentError, "Usage '#{usage}' is unknown. Supported values are #{InternalId.usages.keys} from InternalId.usages"
-      end
+      return if InternalId.usages.has_key?(usage.to_s)
+
+      raise ArgumentError, "Usage '#{usage}' is unknown. Supported values are #{InternalId.usages.keys} from InternalId.usages"
     end
 
     # Generates next internal id and returns it
@@ -156,7 +156,7 @@ class InternalId < ApplicationRecord
 
     private
 
-    def update_record!(subject, scope, usage, new_value)
+    def update_record!(_subject, scope, usage, new_value)
       stmt = Arel::UpdateManager.new
       stmt.table(arel_table)
       stmt.set(arel_table[:last_value] => new_value)
@@ -165,7 +165,7 @@ class InternalId < ApplicationRecord
       InternalId.connection.insert(stmt, 'Update InternalId', 'last_value')
     end
 
-    def create_record!(subject, scope, usage, value)
+    def create_record!(_subject, scope, _usage, value)
       scope[:project].save! if scope[:project] && !scope[:project].persisted?
       scope[:namespace].save! if scope[:namespace] && !scope[:namespace].persisted?
 

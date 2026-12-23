@@ -1,4 +1,5 @@
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_FORBIDDEN, HTTP_STATUS_INTERNAL_SERVER_ERROR } from '@gitlab/frontend-utils';
 import axios from '~/lib/utils/axios_utils';
 import * as actions from 'ee/analytics/cycle_analytics/store/actions';
 import * as getters from 'ee/analytics/cycle_analytics/store/getters';
@@ -16,7 +17,6 @@ import {
   I18N_VSA_ERROR_STAGE_MEDIAN,
 } from '~/analytics/cycle_analytics/constants';
 import { createAlert } from '~/alert';
-import { HTTP_STATUS_FORBIDDEN, HTTP_STATUS_INTERNAL_SERVER_ERROR } from '~/lib/utils/http_status';
 import { allowedStages as stages, valueStreams } from '../mock_data';
 
 const milestonesPath = `/${namespace.restApiRequestPath}/-/milestones.json`;
@@ -233,16 +233,20 @@ describe('Value Stream Analytics actions', () => {
       );
     });
 
-    it('will alert an error when the response is not 403', () => {
-      const response = { status: HTTP_STATUS_INTERNAL_SERVER_ERROR };
-      actions.receiveCycleAnalyticsDataError(
-        {
-          commit: () => {},
-        },
-        { response },
-      );
+    describe('when the response is not 403', () => {
+      beforeEach(() => {
+        const response = { status: HTTP_STATUS_INTERNAL_SERVER_ERROR };
+        actions.receiveCycleAnalyticsDataError(
+          {
+            commit: () => {},
+          },
+          { response },
+        );
+      });
 
-      expect(createAlert).toHaveBeenCalledWith({ message: alertErrorMessage });
+      it('will alert an error', () => {
+        expect(createAlert).toHaveBeenCalledWith({ message: alertErrorMessage });
+      });
     });
   });
 

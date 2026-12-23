@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Organizations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Badges
 description: Pipeline status, group, project, and custom badges.
 ---
@@ -140,7 +140,7 @@ If you set an out of range value, GitLab automatically adjusts it to the default
 ## Project badges
 
 Badges can be added to a project by Maintainers or Owners, and are visible on the project's **Overview** page.
-If you find that you have to add the same badges to several projects, you may want to add them at the [group level](#group-badges).
+If you find that you have to add the same badges to several projects, you might want to add them at the [group level](#group-badges).
 
 ### Example project badge: Pipeline Status
 
@@ -248,7 +248,7 @@ Pipeline, coverage, release, and custom badges can be rendered in different styl
   https://gitlab.example.com/<namespace>/<project>/badges/<branch>/coverage.svg?style=flat
   ```
 
-  ![A badge rendered in the flat style.](img/badge_flat.svg)
+  ![Coverage badge showing 95.00% coverage.](img/badge_flat.svg)
 
 - Flat square:
 
@@ -256,11 +256,11 @@ Pipeline, coverage, release, and custom badges can be rendered in different styl
   https://gitlab.example.com/<namespace>/<project>/badges/<branch>/coverage.svg?style=flat-square
   ```
 
-  ![A badge rendered in the flat square style.](img/badge_flat_square.svg)
+  ![Coverage badge showing 95.00% coverage in a flat square style.](img/badge_flat_square.svg)
 
 #### Key text
 
-The text for the left side on the badge can be customize. For example, to differentiate between multiple coverage jobs that run in the same pipeline.
+The text for the left side on the badge can be customized. For example, to differentiate between multiple coverage jobs that run in the same pipeline.
 
 Customize the badge key text by adding the `key_text=custom_text` parameter to the URL:
 
@@ -268,7 +268,7 @@ Customize the badge key text by adding the `key_text=custom_text` parameter to t
 https://gitlab.example.com/gitlab-org/gitlab/badges/main/coverage.svg?job=karma&key_text=Frontend+Coverage&key_width=130
 ```
 
-![A badge rendered with custom text and adjusted width.](img/badge_custom_text.svg)
+![Frontend Coverage badge showing 95.00% coverage.](img/badge_custom_text.svg)
 
 #### Key width
 
@@ -339,7 +339,7 @@ https://gitlab.example.com/%{project_path}/-/badges/custom.svg?value_color=red
 
 #### Key color
 
-Customize the background color on the left side by adding the `value_color=color` parameter to the URL:
+Customize the background color on the left side by adding the `key_color=color` parameter to the URL:
 
 Colors can be passed as:
 
@@ -372,7 +372,7 @@ To add a custom badge with an image:
 
 1. Select **Add badge**.
 
-To use custom images generated through a pipeline, see [accessing the latest job artifacts by URL](../../ci/jobs/job_artifacts.md#from-a-url).
+To use custom images generated through a pipeline, see [accessing the latest job artifacts by URL](../../ci/jobs/job_artifacts.md#by-job-name-and-branch).
 
 ## Edit a badge
 

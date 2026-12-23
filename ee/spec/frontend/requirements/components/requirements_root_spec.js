@@ -12,7 +12,6 @@ import RequirementForm from 'ee/requirements/components/requirement_form.vue';
 import RequirementsTabs from 'ee/requirements/components/requirements_tabs.vue';
 
 import { filterState, STATE_FAILED } from 'ee/requirements/constants';
-import createRequirement from 'ee/requirements/queries/create_requirement.mutation.graphql';
 import exportRequirement from 'ee/requirements/queries/export_requirements.mutation.graphql';
 
 import projectRequirements from 'ee/requirements/queries/project_requirements.query.graphql';
@@ -28,6 +27,8 @@ import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import { createAlert } from '~/alert';
 import { queryToObject } from '~/lib/utils/url_utility';
+import createWorkItemMutation from '~/work_items/graphql/create_work_item.mutation.graphql';
+import namespaceWorkItemTypesQuery from '~/work_items/graphql/namespace_work_item_types.query.graphql';
 import {
   FILTERED_SEARCH_TERM,
   TOKEN_TYPE_AUTHOR,
@@ -49,10 +50,11 @@ import {
   mockProjectRequirementPassed,
   mockExportRequirement,
   mockCreateRequirement,
+  mockWorkItemTypes,
 } from '../mock_data';
 
 jest.mock('~/alert');
-jest.mock('~/vue_shared/issuable/list/constants', () => ({
+jest.mock('~/issuable/list/constants', () => ({
   DEFAULT_PAGE_SIZE: 2,
 }));
 
@@ -62,7 +64,6 @@ const defaultProps = {
   projectPath: 'gitlab-org/gitlab-shell',
   initialFilterBy: filterState.opened,
   initialRequirementsCount: mockRequirementsCount,
-  showCreateRequirement: false,
   emptyStatePath: '/assets/illustrations/empty-state/requirements.svg',
   canCreateRequirement: true,
   importCsvPath: '/gitlab-org/gitlab-shell/-/requirements/import_csv',
@@ -99,7 +100,8 @@ const buildHandlers = ({ nodes, opened = 1, archived = 0, pageInfo } = {}) => {
   return {
     projectRequirements: jest.fn().mockResolvedValue(mockProjectRequirementsData),
     projectRequirementsCount: jest.fn().mockResolvedValue(mockProjectRequirementCounts),
-    createRequirement: jest.fn().mockResolvedValue(mockCreateRequirement),
+    createWorkItem: jest.fn().mockResolvedValue(mockCreateRequirement),
+    namespaceWorkItemTypes: jest.fn().mockResolvedValue(mockWorkItemTypes),
     updateRequirement: jest.fn().mockResolvedValue(mockUpdateRequirementTitle),
     exportRequirement: jest.fn().mockResolvedValue(mockExportRequirement),
   };
@@ -114,7 +116,8 @@ const createMockApolloProvider = (handlers) => {
     [
       [projectRequirements, handlers.projectRequirements],
       [projectRequirementsCount, handlers.projectRequirementsCount],
-      [createRequirement, handlers.createRequirement],
+      [createWorkItemMutation, handlers.createWorkItem],
+      [namespaceWorkItemTypesQuery, handlers.namespaceWorkItemTypes],
       [updateRequirement, handlers.updateRequirement],
       [exportRequirement, handlers.exportRequirement],
     ],
@@ -183,17 +186,20 @@ describe('RequirementsRoot', () => {
         expect(findRequirementsList().exists()).toBe(false);
       });
 
-      it('does not show when filterBy value is 0', async () => {
-        createComponentWithApollo({
-          props: {
-            initialFilterBy: filterState.opened,
-          },
-          handlers: buildHandlers({ nodes: [], opened: 0 }),
+      describe('when filterBy value is 0', () => {
+        beforeEach(async () => {
+          createComponentWithApollo({
+            props: {
+              initialFilterBy: filterState.opened,
+            },
+            handlers: buildHandlers({ nodes: [], opened: 0 }),
+          });
+          await waitForPromises();
         });
 
-        await waitForPromises();
-
-        expect(findRequirementsList().exists()).toBe(false);
+        it('does not show', () => {
+          expect(findRequirementsList().exists()).toBe(false);
+        });
       });
     });
 
@@ -215,9 +221,14 @@ describe('RequirementsRoot', () => {
     });
 
     describe('showEmptyState', () => {
-      it('does not show empty state when create form is visible', () => {
-        findRequirementsTabs().vm.$emit('click-new-requirement');
-        expect(findRequirementsEmptyState().exists()).toBe(false);
+      describe('when create form is visible', () => {
+        beforeEach(() => {
+          findRequirementsTabs().vm.$emit('click-new-requirement');
+        });
+
+        it('does not show empty state', () => {
+          expect(findRequirementsEmptyState().exists()).toBe(false);
+        });
       });
     });
 
@@ -304,7 +315,7 @@ describe('RequirementsRoot', () => {
           }),
         });
 
-        findFilteredSearchBarRoot().vm.$emit('onSort', 'created_desc');
+        findFilteredSearchBarRoot().vm.$emit('on-sort', 'created_desc');
 
         expect(global.window.location.href).toBe(
           `${TEST_HOST}/?page=1&state=all&search=foo&sort=created_desc&author_username%5B%5D=root&author_username%5B%5D=john.doe`,
@@ -358,7 +369,7 @@ describe('RequirementsRoot', () => {
         });
       });
 
-      it('updateRequirement with graphql mutation and variables when it is included in object param', () => {
+      it('updateRequirement with graphql mutation and variables if it is included in object param', () => {
         findRequirementEditForm().vm.$emit('save', {
           iid: '1',
           title: 'foo',
@@ -373,7 +384,7 @@ describe('RequirementsRoot', () => {
         });
       });
 
-      it('updateRequirement with graphql mutation and variables containing `description` when it is included in object param', () => {
+      it('updateRequirement with graphql mutation and variables containing `description` if it is included in object param', () => {
         findRequirementEditForm().vm.$emit('save', {
           iid: '1',
           description: '_foo_',
@@ -388,7 +399,7 @@ describe('RequirementsRoot', () => {
         });
       });
 
-      it('updateRequirement with graphql mutation and variables containing `state` when it is included in object param', () => {
+      it('updateRequirement with graphql mutation and variables containing `state` if it is included in object param', () => {
         findRequirementEditForm().vm.$emit('save', {
           iid: '1',
           state: filterState.opened,
@@ -403,29 +414,100 @@ describe('RequirementsRoot', () => {
         });
       });
 
-      it('shows alert when request fails', () => {
+      describe('when request fails', () => {
+        beforeEach(() => {
+          createComponentWithApollo({
+            handlers: {
+              ...buildHandlers(),
+              updateRequirement: jest.fn().mockRejectedValue(new Error({})),
+            },
+          });
+        });
+
+        it('shows alert', () => {
+          return wrapper.vm
+            .updateRequirement(
+              {
+                iid: '1',
+              },
+              {
+                errorFlashMessage: 'Something went wrong',
+              },
+            )
+            .catch(() => {
+              expect(createAlert).toHaveBeenCalledWith({
+                message: 'Something went wrong',
+                captureError: true,
+              });
+            });
+        });
+      });
+    });
+
+    describe('work item types', () => {
+      it('disables saving until the requirement type ID has loaded', async () => {
         createComponentWithApollo({
           handlers: {
             ...buildHandlers(),
-            updateRequirement: jest.fn().mockRejectedValue(new Error({})),
+            namespaceWorkItemTypes: jest.fn().mockResolvedValue(mockWorkItemTypes),
           },
         });
 
-        return wrapper.vm
-          .updateRequirement(
-            {
-              iid: '1',
-            },
-            {
-              errorFlashMessage: 'Something went wrong',
-            },
-          )
-          .catch(() => {
-            expect(createAlert).toHaveBeenCalledWith({
-              message: 'Something went wrong',
-              captureError: true,
-            });
-          });
+        expect(findRequirementForm().props('saveDisabled')).toBe(true);
+
+        await waitForPromises();
+
+        expect(findRequirementForm().props('saveDisabled')).toBe(false);
+        expect(findRequirementForm().props('requirementRequestActive')).toBe(false);
+      });
+
+      it('keeps saving disabled if the response has no Requirement type', async () => {
+        const types = mockWorkItemTypes.data.namespace.workItemTypes;
+        createComponentWithApollo({
+          handlers: {
+            ...buildHandlers(),
+            namespaceWorkItemTypes: jest.fn().mockResolvedValue({
+              data: {
+                namespace: {
+                  ...mockWorkItemTypes.data.namespace,
+                  workItemTypes: {
+                    ...types,
+                    nodes: types.nodes.map((node) => ({ ...node, name: 'Task' })),
+                  },
+                },
+              },
+            }),
+          },
+        });
+        await waitForPromises();
+
+        expect(findRequirementForm().props('saveDisabled')).toBe(true);
+        expect(findRequirementForm().props('requirementRequestActive')).toBe(false);
+      });
+
+      it('shows an alert and keeps saving disabled if the query fails', async () => {
+        createComponentWithApollo({
+          handlers: {
+            ...buildHandlers(),
+            namespaceWorkItemTypes: jest.fn().mockRejectedValue(new Error()),
+          },
+        });
+        await waitForPromises();
+
+        expect(createAlert).toHaveBeenCalledWith({
+          message: 'Something went wrong when fetching work item types. Please try again',
+          captureError: true,
+          error: expect.any(Error),
+        });
+        expect(findRequirementForm().props('saveDisabled')).toBe(true);
+        expect(findRequirementForm().props('requirementRequestActive')).toBe(false);
+      });
+
+      it('does not fetch work item types for users who cannot create requirements', async () => {
+        createComponentWithApollo({ props: { canCreateRequirement: false } });
+        await waitForPromises();
+
+        expect(requestHandlers.namespaceWorkItemTypes).not.toHaveBeenCalled();
       });
     });
 
@@ -453,62 +535,115 @@ describe('RequirementsRoot', () => {
 
     describe('handleNewRequirementSave', () => {
       it('sets `createRequirementRequestActive` prop to `true`', async () => {
+        await waitForPromises();
         findRequirementForm().vm.$emit('save', { title: 'foo', description: '_bar_' });
         await nextTick();
 
         expect(findRequirementForm().props('requirementRequestActive')).toBe(true);
       });
 
-      it('calls `$apollo.mutate` with createRequirement mutation and `projectPath` & `title` as variables', () => {
-        findRequirementForm().vm.$emit('save', { title: 'foo', description: '_bar_' });
-
-        expect(requestHandlers.createRequirement).toHaveBeenCalledWith({
-          createRequirementInput: {
-            projectPath: 'gitlab-org/gitlab-shell',
-            title: 'foo',
-            description: '_bar_',
-          },
-        });
-      });
-
-      it('sets `showRequirementCreateDrawer` and `createRequirementRequestActive` props to `false` and refetches requirements count and list when request is successful', async () => {
-        findRequirementForm().vm.$emit('save', { title: 'foo', description: '_bar_' });
-        await waitForPromises();
-
-        expect(requestHandlers.projectRequirementsCount).toHaveBeenCalled();
-        expect(requestHandlers.projectRequirements).toHaveBeenCalled();
-        expect(findRequirementsTabs().props('showCreateForm')).toBe(false);
-        expect(findRequirementForm().props('requirementRequestActive')).toBe(false);
-      });
-
-      it('calls `$toast.show` with string "Requirement added successfully" when request is successful', async () => {
-        findRequirementForm().vm.$emit('save', { title: 'foo', description: '_bar_' });
-        await waitForPromises();
-
-        expect(showToast).toHaveBeenCalledWith('Requirement REQ-1 has been added');
-      });
-
-      it('sets `createRequirementRequestActive` prop to `false` and calls `createAlert` when `$apollo.mutate` request fails', () => {
-        createComponentWithApollo({
-          handlers: {
-            ...buildHandlers(),
-            createRequirement: jest.fn().mockRejectedValue(new Error()),
-          },
-        });
-
-        return wrapper.vm
-          .handleNewRequirementSave({
-            title: 'foo',
-            description: '_bar_',
-          })
-          .catch(() => {
-            expect(createAlert).toHaveBeenCalledWith({
-              message: 'Something went wrong while creating a requirement.',
-              captureError: true,
-              parent: expect.any(Object),
-            });
-            expect(findRequirementForm().props('requirementRequestActive')).toBe(false);
+      describe('when the requirement type ID has not loaded', () => {
+        beforeEach(() => {
+          createComponentWithApollo({
+            handlers: {
+              ...buildHandlers(),
+              namespaceWorkItemTypes: jest.fn().mockReturnValue(new Promise(() => {})),
+            },
           });
+        });
+
+        it('does not call the mutation or set the request as active', async () => {
+          findRequirementForm().vm.$emit('save', { title: 'foo', description: '_bar_' });
+          await nextTick();
+
+          expect(requestHandlers.createWorkItem).not.toHaveBeenCalled();
+          expect(findRequirementForm().props('requirementRequestActive')).toBe(false);
+        });
+      });
+
+      it('calls `$apollo.mutate` with createWorkItem mutation and requirement work item type', async () => {
+        await waitForPromises();
+        findRequirementForm().vm.$emit('save', { title: 'foo', description: '_bar_' });
+
+        expect(requestHandlers.createWorkItem).toHaveBeenCalledWith({
+          input: {
+            namespacePath: 'gitlab-org/gitlab-shell',
+            workItemTypeId: 'gid://gitlab/WorkItems::Type/1',
+            title: 'foo',
+            descriptionWidget: { description: '_bar_' },
+          },
+        });
+      });
+
+      describe('when request is successful', () => {
+        beforeEach(async () => {
+          await waitForPromises();
+          findRequirementForm().vm.$emit('save', { title: 'foo', description: '_bar_' });
+          await waitForPromises();
+        });
+
+        it('sets `showRequirementCreateDrawer` and `createRequirementRequestActive` props to `false` and refetches requirements count and list', () => {
+          expect(requestHandlers.projectRequirementsCount).toHaveBeenCalled();
+          expect(requestHandlers.projectRequirements).toHaveBeenCalled();
+          expect(findRequirementsTabs().props('showCreateForm')).toBe(false);
+          expect(findRequirementForm().props('requirementRequestActive')).toBe(false);
+        });
+
+        it('calls `$toast.show` with string "Requirement added successfully"', () => {
+          expect(showToast).toHaveBeenCalledWith('Requirement #1 has been added');
+        });
+      });
+
+      describe('when `$apollo.mutate` request fails', () => {
+        beforeEach(async () => {
+          createComponentWithApollo({
+            handlers: {
+              ...buildHandlers(),
+              createWorkItem: jest.fn().mockRejectedValue(new Error()),
+            },
+          });
+          await waitForPromises();
+        });
+
+        it('sets `createRequirementRequestActive` prop to `false` and calls `createAlert`', async () => {
+          findRequirementForm().vm.$emit('save', { title: 'foo', description: '_bar_' });
+          await waitForPromises();
+
+          expect(createAlert).toHaveBeenCalledWith({
+            message: 'Something went wrong while creating a requirement.',
+            captureError: true,
+            error: expect.any(Error),
+            parent: expect.any(Object),
+          });
+          expect(findRequirementForm().props('requirementRequestActive')).toBe(false);
+        });
+      });
+
+      describe('when `workItemCreate` returns errors', () => {
+        beforeEach(async () => {
+          createComponentWithApollo({
+            handlers: {
+              ...buildHandlers(),
+              createWorkItem: jest.fn().mockResolvedValue({
+                data: { workItemCreate: { workItem: null, errors: ['Title is invalid', 'Spam'] } },
+              }),
+            },
+          });
+          await waitForPromises();
+        });
+
+        it('passes the server errors to `createAlert` as the captured error', async () => {
+          findRequirementForm().vm.$emit('save', { title: 'foo', description: '_bar_' });
+          await waitForPromises();
+
+          expect(createAlert).toHaveBeenCalledWith(
+            expect.objectContaining({
+              captureError: true,
+              error: new Error('Error creating a requirement Title is invalid, Spam'),
+            }),
+          );
+          expect(showToast).not.toHaveBeenCalled();
+        });
       });
     });
 
@@ -549,31 +684,39 @@ describe('RequirementsRoot', () => {
         expect(findRequirementEditForm().props('requirementRequestActive')).toBe(false);
       });
 
-      it('calls `$toast.show` with string "Requirement updated successfully" when request is successful', async () => {
-        findRequirementEditForm().vm.$emit('save', {
-          iid: '1',
-          title: 'foo',
+      describe('when request is successful', () => {
+        beforeEach(async () => {
+          findRequirementEditForm().vm.$emit('save', {
+            iid: '1',
+            title: 'foo',
+          });
+          await waitForPromises();
         });
-        await waitForPromises();
 
-        expect(showToast).toHaveBeenCalledWith('Requirement REQ-1 has been updated');
+        it('calls `$toast.show` with string "Requirement updated successfully"', () => {
+          expect(showToast).toHaveBeenCalledWith('Requirement REQ-1 has been updated');
+        });
       });
 
-      it('disables active mode when request fails', () => {
-        createComponentWithApollo({
-          handlers: {
-            ...buildHandlers(),
-            updateRequirement: jest.fn().mockRejectedValue(new Error()),
-          },
+      describe('when request fails', () => {
+        beforeEach(() => {
+          createComponentWithApollo({
+            handlers: {
+              ...buildHandlers(),
+              updateRequirement: jest.fn().mockRejectedValue(new Error()),
+            },
+          });
         });
 
-        return wrapper.vm
-          .handleUpdateRequirementSave({
-            title: 'foo',
-          })
-          .catch(() => {
-            expect(findRequirementEditForm().props('requirementRequestActive')).toBe(false);
-          });
+        it('disables active mode', () => {
+          return wrapper.vm
+            .handleUpdateRequirementSave({
+              title: 'foo',
+            })
+            .catch(() => {
+              expect(findRequirementEditForm().props('requirementRequestActive')).toBe(false);
+            });
+        });
       });
     });
 
@@ -607,44 +750,61 @@ describe('RequirementsRoot', () => {
         ).toBe(true);
       });
 
-      it('updates requirement with object containing params and errorFlashMessage when `params.state` is "OPENED"', async () => {
-        await waitForPromises();
+      describe('when `params.state` is "OPENED"', () => {
+        beforeEach(async () => {
+          await waitForPromises();
+          findRequirementsList()
+            .findAllComponents(RequirementItem)
+            .at(0)
+            .vm.$emit('archive-click', { iid: '1', state: filterState.opened });
+          await waitForPromises();
+        });
 
-        findRequirementsList()
-          .findAllComponents(RequirementItem)
-          .at(0)
-          .vm.$emit('archive-click', { iid: '1', state: filterState.opened });
-        await waitForPromises();
+        it('updates requirement with object containing params and errorFlashMessage', () => {
+          expect(requestHandlers.updateRequirement).toHaveBeenCalledWith(
+            expect.objectContaining({
+              updateRequirementInput: {
+                iid: '1',
+                state: filterState.opened,
+                projectPath: 'gitlab-org/gitlab-shell',
+              },
+            }),
+          );
+        });
 
-        expect(requestHandlers.updateRequirement).toHaveBeenCalledWith(
-          expect.objectContaining({
-            updateRequirementInput: {
-              iid: '1',
-              state: filterState.opened,
-              projectPath: 'gitlab-org/gitlab-shell',
-            },
-          }),
-        );
+        it('calls `$toast.show` with string "Requirement has been reopened"', () => {
+          expect(showToast).toHaveBeenCalledWith('Requirement REQ-1 has been reopened');
+        });
       });
 
-      it('updates requirement with object containing params and errorFlashMessage when `params.state` is "ARCHIVED"', async () => {
-        await waitForPromises();
-
-        findRequirementsList().findAllComponents(RequirementItem).at(0).vm.$emit('archive-click', {
-          iid: '1',
-          state: filterState.archived,
-        });
-        await waitForPromises();
-
-        expect(requestHandlers.updateRequirement).toHaveBeenCalledWith(
-          expect.objectContaining({
-            updateRequirementInput: {
+      describe('when `params.state` is "ARCHIVED"', () => {
+        beforeEach(async () => {
+          await waitForPromises();
+          findRequirementsList()
+            .findAllComponents(RequirementItem)
+            .at(0)
+            .vm.$emit('archive-click', {
               iid: '1',
               state: filterState.archived,
-              projectPath: 'gitlab-org/gitlab-shell',
-            },
-          }),
-        );
+            });
+          await waitForPromises();
+        });
+
+        it('updates requirement with object containing params and errorFlashMessage', () => {
+          expect(requestHandlers.updateRequirement).toHaveBeenCalledWith(
+            expect.objectContaining({
+              updateRequirementInput: {
+                iid: '1',
+                state: filterState.archived,
+                projectPath: 'gitlab-org/gitlab-shell',
+              },
+            }),
+          );
+        });
+
+        it('calls `$toast.show` with string "Requirement has been archived"', () => {
+          expect(showToast).toHaveBeenCalledWith('Requirement REQ-1 has been archived');
+        });
       });
 
       it('disables active state', async () => {
@@ -664,39 +824,21 @@ describe('RequirementsRoot', () => {
         ).toBe(false);
       });
 
-      it('refetches requirementsCount query when request is successful', async () => {
-        await waitForPromises();
-
-        findRequirementsList().findAllComponents(RequirementItem).at(0).vm.$emit('archive-click', {
-          iid: '1',
-          state: filterState.opened,
+      describe('when request is successful', () => {
+        beforeEach(async () => {
+          await waitForPromises();
+          findRequirementsList()
+            .findAllComponents(RequirementItem)
+            .at(0)
+            .vm.$emit('archive-click', {
+              iid: '1',
+              state: filterState.opened,
+            });
         });
 
-        expect(requestHandlers.projectRequirementsCount).toHaveBeenCalled();
-      });
-
-      it('calls `$toast.show` with string "Requirement has been reopened" when `params.state` is "OPENED" and request is successful', async () => {
-        await waitForPromises();
-
-        findRequirementsList().findAllComponents(RequirementItem).at(0).vm.$emit('archive-click', {
-          iid: '1',
-          state: filterState.opened,
+        it('refetches requirementsCount query', () => {
+          expect(requestHandlers.projectRequirementsCount).toHaveBeenCalled();
         });
-        await waitForPromises();
-
-        expect(showToast).toHaveBeenCalledWith('Requirement REQ-1 has been reopened');
-      });
-
-      it('calls `$toast.show` with string "Requirement has been archived" when `params.state` is "ARCHIVED" and request is successful', async () => {
-        await waitForPromises();
-
-        findRequirementsList().findAllComponents(RequirementItem).at(0).vm.$emit('archive-click', {
-          iid: '1',
-          state: filterState.archived,
-        });
-        await waitForPromises();
-
-        expect(showToast).toHaveBeenCalledWith('Requirement REQ-1 has been archived');
       });
     });
 
@@ -717,7 +859,7 @@ describe('RequirementsRoot', () => {
         });
         await waitForPromises();
 
-        findFilteredSearchBarRoot().vm.$emit('onFilter', mockFilters);
+        findFilteredSearchBarRoot().vm.$emit('on-filter', mockFilters);
         await nextTick();
 
         const [author1, author2, status, search] =
@@ -741,26 +883,33 @@ describe('RequirementsRoot', () => {
         });
       });
 
-      it('updates props `textSearch` and `authorUsernames` with empty values when passed filters param is empty', () => {
-        createComponentWithApollo({
-          props: {
-            initialAuthorUsernames: ['root', 'john.doe'],
-            initialStatus: 'satisfied',
-            initialTextSearch: 'foo',
-          },
+      describe('when passed filters param is empty', () => {
+        let author1;
+        let author2;
+        let status;
+        let search;
+
+        beforeEach(() => {
+          createComponentWithApollo({
+            props: {
+              initialAuthorUsernames: ['root', 'john.doe'],
+              initialStatus: 'satisfied',
+              initialTextSearch: 'foo',
+            },
+          });
+          findFilteredSearchBarRoot().vm.$emit('on-filter', []);
+          [author1, author2, status, search] =
+            findFilteredSearchBarRoot().props('initialFilterValue');
         });
 
-        findFilteredSearchBarRoot().vm.$emit('onFilter', []);
+        it('updates props `textSearch` and `authorUsernames` with empty values', () => {
+          expect(author1).toEqual({ type: 'author', value: { data: 'root' } });
+          expect(author2).toEqual({ type: 'author', value: { data: 'john.doe' } });
+          expect(status).toEqual({ type: 'status', value: { data: 'satisfied' } });
+          expect(search).toEqual({ type: 'filtered-search-term', value: { data: 'foo' } });
 
-        const [author1, author2, status, search] =
-          findFilteredSearchBarRoot().props('initialFilterValue');
-
-        expect(author1).toEqual({ type: 'author', value: { data: 'root' } });
-        expect(author2).toEqual({ type: 'author', value: { data: 'john.doe' } });
-        expect(status).toEqual({ type: 'status', value: { data: 'satisfied' } });
-        expect(search).toEqual({ type: 'filtered-search-term', value: { data: 'foo' } });
-
-        expect(trackingSpy).not.toHaveBeenCalled();
+          expect(trackingSpy).not.toHaveBeenCalled();
+        });
       });
     });
 
@@ -771,7 +920,7 @@ describe('RequirementsRoot', () => {
         });
         await waitForPromises();
 
-        findFilteredSearchBarRoot().vm.$emit('onSort', 'updated_desc');
+        findFilteredSearchBarRoot().vm.$emit('on-sort', 'updated_desc');
         await nextTick();
 
         expect(findFilteredSearchBarRoot().props('initialSortBy')).toBe('updated_desc');
@@ -858,16 +1007,20 @@ describe('RequirementsRoot', () => {
       expect(findFilteredSearchBarRoot().props('recentSearchesStorageKey')).toBe('requirements');
     });
 
-    it('renders empty state when query results are empty', async () => {
-      createComponentWithApollo({
-        handlers: buildHandlers({ nodes: [], opened: 0 }),
+    describe('when query results are empty', () => {
+      beforeEach(async () => {
+        createComponentWithApollo({
+          handlers: buildHandlers({ nodes: [], opened: 0 }),
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      expect(findRequirementsEmptyState().exists()).toBe(true);
+      it('renders empty state', () => {
+        expect(findRequirementsEmptyState().exists()).toBe(true);
+      });
     });
 
-    it('renders requirements-loading component when query results are still being loaded', () => {
+    it('renders requirements-loading component while query results are still being loaded', () => {
       expect(wrapper.findComponent(RequirementsLoading).isVisible()).toBe(true);
     });
 
@@ -879,16 +1032,19 @@ describe('RequirementsRoot', () => {
       expect(findRequirementEditForm().exists()).toBe(true);
     });
 
-    it('does not render requirement-empty-state component when `showRequirementCreateDrawer` prop is `true`', async () => {
-      createComponentWithApollo({
-        handlers: buildHandlers({ nodes: [] }),
+    describe('when `showRequirementCreateDrawer` prop is `true`', () => {
+      beforeEach(async () => {
+        createComponentWithApollo({
+          handlers: buildHandlers({ nodes: [] }),
+        });
+        await waitForPromises();
+        findRequirementsTabs().vm.$emit('click-new-requirement');
+        await nextTick();
       });
-      await waitForPromises();
 
-      findRequirementsTabs().vm.$emit('click-new-requirement');
-
-      await nextTick();
-      expect(findRequirementsEmptyState().exists()).toBe(false);
+      it('does not render requirement-empty-state component', () => {
+        expect(findRequirementsEmptyState().exists()).toBe(false);
+      });
     });
 
     it('renders requirement items for all the requirements', async () => {

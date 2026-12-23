@@ -131,9 +131,9 @@ export default {
         @close="closeDrawer"
       >
         <template #title>
-          <div class="gl-text-size-h1 gl-font-bold" data-testid="audit-event-drawer-title">
+          <h2 class="gl-heading-scale-500 gl-m-0" data-testid="audit-event-drawer-title">
             {{ eventName }}
-          </div>
+          </h2>
         </template>
         <template #default>
           <div class="gl-border-b" data-testid="audit-event-drawer-summary">

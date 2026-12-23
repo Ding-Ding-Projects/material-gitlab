@@ -31,7 +31,7 @@ RSpec.describe 'User edits iteration', feature_category: :team_planning do
         let_it_be(:manual_cadence) { build(:iterations_cadence, group: group, automatic: false).tap { |cadence| cadence.save!(validate: false) } }
         let_it_be(:iteration) { create(:iteration, :skip_future_date_validation, title: 'Correct Iteration', description: 'Iteration description', start_date: now - 1.day, due_date: now, iterations_cadence: manual_cadence) }
 
-        context 'load edit page directly', :js do
+        context 'when loading edit page directly', :js do
           before do
             visit edit_iteration_page
 
@@ -42,8 +42,8 @@ RSpec.describe 'User edits iteration', feature_category: :team_planning do
             aggregate_failures do
               expect(find_field('Title').value).to eq(iteration.title)
               expect(find_field('Description').value).to eq(iteration.description)
-              expect(start_date_field.value).to have_content(iteration.start_date)
-              expect(due_date_field.value).to have_content(iteration.due_date)
+              expect(start_date_field.value).to have_text(iteration.start_date)
+              expect(due_date_field.value).to have_text(iteration.due_date)
             end
 
             updated_title = 'Updated iteration title'
@@ -57,16 +57,16 @@ RSpec.describe 'User edits iteration', feature_category: :team_planning do
             click_button('Save changes')
 
             aggregate_failures do
-              expect(page).to have_content(updated_title)
-              expect(page).to have_content(updated_desc)
-              expect(page).to have_content(new_start_date.strftime('%b %-d'))
-              expect(page).to have_content(new_due_date.strftime('%-d, %Y'))
+              expect(page).to have_text(updated_title)
+              expect(page).to have_text(updated_desc)
+              expect(page).to have_text(new_start_date.strftime('%b %-d'))
+              expect(page).to have_text(new_due_date.strftime('%-d, %Y'))
               expect(page).to have_current_path(iteration_page)
             end
           end
         end
 
-        context 'load edit page from report', :js do
+        context 'when loading edit page from report', :js do
           before do
             visit iteration_page
           end
@@ -80,15 +80,15 @@ RSpec.describe 'User edits iteration', feature_category: :team_planning do
             aggregate_failures do
               expect(find_field('Title').value).to eq(iteration.title)
               expect(find_field('Description').value).to eq(iteration.description)
-              expect(start_date_field.value).to have_content(iteration.start_date)
-              expect(due_date_field.value).to have_content(iteration.due_date)
+              expect(start_date_field.value).to have_text(iteration.start_date)
+              expect(due_date_field.value).to have_text(iteration.due_date)
               expect(page).to have_current_path(edit_iteration_page)
             end
           end
         end
       end
 
-      context 'using manual iteration cadences' do
+      context 'when using manual iteration cadences' do
         let(:iteration_page) { group_iteration_cadence_iteration_path(group, iteration_cadence_id: manual_cadence.id, id: iteration.id) }
         let(:edit_iteration_page) { edit_group_iteration_cadence_iteration_path(group, iteration_cadence_id: manual_cadence.id, id: iteration.id) }
         let(:start_date_field) { find_field('Start date') }
@@ -107,11 +107,11 @@ RSpec.describe 'User edits iteration', feature_category: :team_planning do
         it_behaves_like 'manually managed iteration'
       end
 
-      context 'using automatic iteration cadences' do
+      context 'when using automatic iteration cadences' do
         let(:iteration_page) { group_iteration_cadence_iteration_path(group, iteration_cadence_id: cadence.id, id: iteration.id) }
         let(:edit_iteration_page) { edit_group_iteration_cadence_iteration_path(group, iteration_cadence_id: cadence.id, id: iteration.id) }
 
-        context 'load edit page directly', :js do
+        context 'when loading edit page directly', :js do
           before do
             visit edit_iteration_page
 
@@ -126,11 +126,11 @@ RSpec.describe 'User edits iteration', feature_category: :team_planning do
             fill_in('Description', with: updated_desc)
             click_button('Save changes')
 
-            expect(page).to have_content(updated_desc)
+            expect(page).to have_text(updated_desc)
           end
         end
 
-        context 'load edit page from report', :js do
+        context 'when loading edit page from report', :js do
           before do
             visit iteration_page
           end
@@ -156,14 +156,14 @@ RSpec.describe 'User edits iteration', feature_category: :team_planning do
       it 'does not show edit dropdown' do
         visit group_iteration_cadence_iteration_path(iteration.group, iteration_cadence_id: cadence.id, id: iteration.id)
 
-        expect(page).to have_content(iteration.title)
-        expect(page).not_to have_selector(dropdown_selector)
+        expect(page).to have_text(iteration.title)
+        expect(page).to have_no_selector(dropdown_selector)
       end
 
       it 'redirects to cadence list page when loading edit page directly' do
         visit edit_group_iteration_cadence_iteration_path(iteration.group, iteration_cadence_id: cadence.id, id: iteration.id)
 
-        expect(page).to have_content(cadence.title)
+        expect(page).to have_text(cadence.title)
         expect(page).to have_current_path("#{group_iteration_cadences_path(group)}/")
       end
     end

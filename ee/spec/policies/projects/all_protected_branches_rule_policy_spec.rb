@@ -10,29 +10,7 @@ RSpec.describe Projects::AllProtectedBranchesRulePolicy, feature_category: :sour
 
   subject { described_class.new(user, branch_rule) }
 
-  context 'as a maintainer' do
-    before_all do
-      project.add_maintainer(user)
-    end
-
-    it_behaves_like 'allows branch rule crud'
-  end
-
-  context 'as a developer' do
-    before_all do
-      project.add_developer(user)
-    end
-
-    it_behaves_like 'disallows branch rule crud'
-  end
-
-  context 'as a guest' do
-    before_all do
-      project.add_guest(user)
-    end
-
-    it_behaves_like 'disallows branch rule crud'
-  end
+  it { is_expected.to delegate_to(::ProjectPolicy) }
 
   context 'as a guest with admin_protected_branch custom role' do
     let_it_be(:group, freeze: false) { create(:group) }
@@ -47,5 +25,41 @@ RSpec.describe Projects::AllProtectedBranchesRulePolicy, feature_category: :sour
     end
 
     it { expect_disallowed(:read_branch_rule) }
+    it { expect_disallowed(:delete_branch_rule) }
+
+    context 'when custom_roles feature is not licensed' do
+      before do
+        stub_licensed_features(custom_roles: false)
+      end
+
+      it { expect_disallowed(:read_branch_rule) }
+      it { expect_disallowed(:delete_branch_rule) }
+    end
+  end
+
+  context 'as a guest with manage_merge_request_settings custom role' do
+    let_it_be(:group, freeze: false) { create(:group) }
+    let_it_be(:project, freeze: false) { create(:project, group: group) }
+    let_it_be(:project_member, freeze: false) { create(:project_member, :guest, user: user, project: project) }
+
+    let(:branch_rule) { Projects::AllProtectedBranchesRule.new(project) }
+
+    before do
+      stub_licensed_features(custom_roles: true)
+      create(:member_role, :guest, :manage_merge_request_settings, namespace: group, members: [project_member])
+    end
+
+    it { expect_allowed(:read_branch_rule) }
+    it { expect_disallowed(:update_branch_rule) }
+    it { expect_allowed(:delete_branch_rule) }
+
+    context 'when custom_roles feature is not licensed' do
+      before do
+        stub_licensed_features(custom_roles: false)
+      end
+
+      it { expect_disallowed(:read_branch_rule) }
+      it { expect_disallowed(:delete_branch_rule) }
+    end
   end
 end

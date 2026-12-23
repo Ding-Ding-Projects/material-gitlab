@@ -8,7 +8,7 @@ module Types
 
       possible_types ::Types::Packages::Nuget::DependencyLinkMetadatumType
 
-      def self.resolve_type(object, context)
+      def self.resolve_type(object, _context)
         case object
         when ::Packages::Nuget::DependencyLinkMetadatum
           ::Types::Packages::Nuget::DependencyLinkMetadatumType

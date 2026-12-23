@@ -7,6 +7,8 @@ module Types
     graphql_name 'AccessLevel'
     description 'Represents the access level of a relationship between a User and object that it is related to'
 
+    authorize_granular_token skip_reason: :parent_authorizes
+
     field :integer_value, GraphQL::Types::Int, null: true,
       description: 'Integer number of the access level.',
       method: :to_i
@@ -23,3 +25,4 @@ module Types
     end
   end
 end
+# rubocop:enable Graphql/AuthorizeTypes

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Work item rebalancing', feature_category: :team_planning do
+RSpec.describe 'Work item rebalancing', feature_category: :planning_views do
   include Features::SortingHelpers
 
   let_it_be(:group) { create(:group) }
@@ -29,7 +29,7 @@ RSpec.describe 'Work item rebalancing', feature_category: :team_planning do
 
       visit project_board_path(project, board)
 
-      expect(page).to have_selector('.gl-alert-info', text: alert_message_regex, count: 1)
+      expect(page).to have_css('.gl-alert-info', text: alert_message_regex, count: 1)
     end
 
     it 'shows an alert in group boards' do
@@ -37,82 +37,82 @@ RSpec.describe 'Work item rebalancing', feature_category: :team_planning do
 
       visit group_board_path(group, board)
 
-      expect(page).to have_selector('.gl-alert-info', text: alert_message_regex, count: 1)
+      expect(page).to have_css('.gl-alert-info', text: alert_message_regex, count: 1)
     end
 
     it 'shows an alert in project work items list with manual sort', :js do
       visit project_work_items_path(project, sort: 'relative_position')
 
-      expect(page).to have_selector('.gl-alert-info',
+      expect(page).to have_css('.gl-alert-info',
         text: 'Sort order rebalancing in progress. Reordering is temporarily disabled.', count: 1)
     end
 
     it 'shows an alert in group work items list with manual sort', :js do
       visit group_work_items_path(group, sort: 'relative_position')
 
-      expect(page).to have_selector('.gl-alert-info',
+      expect(page).to have_css('.gl-alert-info',
         text: 'Sort order rebalancing in progress. Reordering is temporarily disabled.', count: 1)
     end
 
     it 'does not show an alert in project work items list with other sorts' do
       visit project_work_items_path(project, sort: 'created_date')
 
-      expect(page).not_to have_selector('.gl-alert-info',
+      expect(page).to have_no_css('.gl-alert-info',
         text: 'Sort order rebalancing in progress. Reordering is temporarily disabled.')
     end
 
     it 'does not show an alert in group work items list with other sorts' do
       visit group_work_items_path(group, sort: 'created_date')
 
-      expect(page).not_to have_selector('.gl-alert-info',
+      expect(page).to have_no_css('.gl-alert-info',
         text: 'Sort order rebalancing in progress. Reordering is temporarily disabled.')
     end
 
     it 'shows alert when trying to switch to manual sort via dropdown in project work items list', :js do
       visit project_work_items_path(project)
 
-      click_button 'Display'
+      click_button 'Display options'
       pajamas_sort_by 'Manual', from: 'Created date'
 
       wait_for_requests
 
-      expect(page).to have_selector('.gl-alert-info',
+      expect(page).to have_css('.gl-alert-info',
         text: 'Sort order rebalancing in progress. Reordering is temporarily disabled.')
     end
 
     it 'shows alert when trying to switch to manual sort via dropdown in group work items list', :js do
       visit group_work_items_path(group)
 
-      click_button 'Display'
+      click_button 'Display options'
       pajamas_sort_by 'Manual', from: 'Created date'
 
       wait_for_requests
 
-      expect(page).to have_selector('.gl-alert-info',
+      expect(page).to have_css('.gl-alert-info',
         text: 'Sort order rebalancing in progress. Reordering is temporarily disabled.')
     end
 
     it 'does not show alert when switching to non-manual sort via dropdown in project work items list', :js do
       visit project_work_items_path(project)
 
-      click_button 'Display'
+      click_button 'Display options'
       pajamas_sort_by 'Updated date', from: 'Created date'
 
       wait_for_requests
 
-      expect(page).not_to have_selector('.gl-alert-info',
+      expect(page).to have_no_css('.gl-alert-info',
         text: 'Sort order rebalancing in progress. Reordering is temporarily disabled.')
     end
 
     it 'does not show alert when switching to non-manual sort via dropdown in group work items list', :js do
       visit group_work_items_path(group)
 
-      click_button 'Display'
+      click_button 'Display options'
       pajamas_sort_by 'Updated date', from: 'Created date'
 
       wait_for_requests
 
-      expect(page).not_to have_selector('.gl-alert-info',
+      expect(page).to have_no_css('.gl-alert-info',
         text: 'Sort order rebalancing in progress. Reordering is temporarily disabled.')
     end
   end

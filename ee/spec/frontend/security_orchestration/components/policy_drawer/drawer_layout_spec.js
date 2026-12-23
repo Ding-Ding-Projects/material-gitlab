@@ -8,7 +8,6 @@ import {
   NOT_ENABLED_LABEL,
 } from 'ee/security_orchestration/components/policy_drawer/constants';
 import ScopeInfoRow from 'ee/security_orchestration/components/policy_drawer/scope_info_row.vue';
-import { NAMESPACE_TYPES } from 'ee/security_orchestration/constants';
 import {
   mockGroupScanExecutionPolicy,
   mockProjectScanExecutionPolicy,
@@ -29,12 +28,8 @@ describe('DrawerLayout component', () => {
   const findLink = () => wrapper.findComponent(GlLink);
   const componentStatusText = (status) => (status ? 'does' : 'does not');
 
-  const factory = ({ propsData = {}, provide = {} }) => {
+  const factory = ({ propsData = {} }) => {
     wrapper = shallowMountExtended(DrawerLayout, {
-      provide: {
-        namespaceType: NAMESPACE_TYPES.PROJECT,
-        ...provide,
-      },
       propsData: {
         type: TYPE,
         ...propsData,
@@ -78,26 +73,21 @@ describe('DrawerLayout component', () => {
   });
 
   describe('source field', () => {
-    it('displays correctly for a project-level policy being displayed on a project', () => {
-      factory({ propsData: { policy: mockProjectScanExecutionPolicy } });
-      expect(findSourceSection().text()).toBe('This is a project-level policy');
-    });
+    const groupSource = { __typename: 'GroupSecurityPolicySource', inherited: false };
 
-    it('displays correctly for a group-level policy being displayed on a group', () => {
-      factory({
-        propsData: { policy: mockProjectScanExecutionPolicy },
-        provide: { namespaceType: NAMESPACE_TYPES.GROUP },
-      });
-      expect(findSourceSection().text()).toBe('This is a group-level policy');
-    });
-
-    it('displays correctly for a instance policy being displayed on a group', () => {
-      factory({
-        propsData: { policy: { ...mockProjectScanExecutionPolicy, csp: true } },
-        provide: { namespaceType: NAMESPACE_TYPES.GROUP },
-      });
-      expect(findSourceSection().text()).toBe('This is an instance policy');
-    });
+    it.each`
+      title                    | policy                                                                   | expectedResult
+      ${'project source'}      | ${mockProjectScanExecutionPolicy}                                        | ${'This is a project-level policy'}
+      ${'group source'}        | ${{ ...mockProjectScanExecutionPolicy, source: groupSource }}            | ${'This is a group-level policy'}
+      ${'instance source'}     | ${{ ...mockProjectScanExecutionPolicy, source: groupSource, csp: true }} | ${'This is an instance policy'}
+      ${'source w/o typename'} | ${{ ...mockProjectScanExecutionPolicy, source: { inherited: false } }}   | ${'This is a group-level policy'}
+    `(
+      'displays the label for a not inherited policy with a $title',
+      ({ policy, expectedResult }) => {
+        factory({ propsData: { policy } });
+        expect(findSourceSection().text()).toBe(expectedResult);
+      },
+    );
 
     describe('inherited', () => {
       it('displays correctly for a group-level policy being displayed on a project', () => {
@@ -114,7 +104,6 @@ describe('DrawerLayout component', () => {
       it('displays correctly for a instance policy', () => {
         factory({
           propsData: { policy: { ...mockGroupScanExecutionPolicy, csp: true } },
-          provide: { namespaceType: NAMESPACE_TYPES.GROUP },
         });
         expect(trimText(findSourceSection().text())).toBe(
           'This instance policy is inherited from parent-group-name',
@@ -125,26 +114,24 @@ describe('DrawerLayout component', () => {
 
   describe('policy without source namespace', () => {
     it.each`
-      namespaceType              | inherited | expectedResult
-      ${NAMESPACE_TYPES.GROUP}   | ${true}   | ${'This policy is inherited'}
-      ${NAMESPACE_TYPES.PROJECT} | ${true}   | ${'This policy is inherited'}
-      ${NAMESPACE_TYPES.GROUP}   | ${false}  | ${'This is a group-level policy'}
-      ${NAMESPACE_TYPES.PROJECT} | ${false}  | ${'This is a project-level policy'}
+      typename                         | inherited | expectedResult
+      ${'GroupSecurityPolicySource'}   | ${true}   | ${'This policy is inherited'}
+      ${'GroupSecurityPolicySource'}   | ${false}  | ${'This is a group-level policy'}
+      ${'ProjectSecurityPolicySource'} | ${false}  | ${'This is a project-level policy'}
     `(
       'should not render link for policies without namespace',
-      ({ namespaceType, inherited, expectedResult }) => {
+      ({ typename, inherited, expectedResult }) => {
         factory({
           propsData: {
             policy: {
               ...mockProjectScanExecutionPolicy,
               source: {
-                __typename: 'GroupSecurityPolicySource',
+                __typename: typename,
                 inherited,
                 namespace: undefined,
               },
             },
           },
-          provide: { namespaceType },
         });
 
         expect(findLink().exists()).toBe(false);
@@ -154,17 +141,10 @@ describe('DrawerLayout component', () => {
   });
 
   describe('policy scope', () => {
-    it.each`
-      namespaceType
-      ${NAMESPACE_TYPES.PROJECT}
-      ${NAMESPACE_TYPES.GROUP}
-    `(`renders policy scope for $namespaceType`, ({ namespaceType }) => {
+    it('renders policy scope', () => {
       factory({
         propsData: {
           policy: mockProjectScanExecutionPolicy,
-        },
-        provide: {
-          namespaceType,
         },
       });
 
@@ -173,15 +153,23 @@ describe('DrawerLayout component', () => {
     });
   });
 
-  it('hides enabled text when showStatus is true', () => {
-    factory({ propsData: { policy: mockProjectScanExecutionPolicy, showStatus: false } });
+  describe('when showStatus is false', () => {
+    beforeEach(() => {
+      factory({ propsData: { policy: mockProjectScanExecutionPolicy, showStatus: false } });
+    });
 
-    expect(findEnabledText().exists()).toBe(false);
+    it('hides enabled text', () => {
+      expect(findEnabledText().exists()).toBe(false);
+    });
   });
 
-  it('hides scope info row component when showPolicyScope is true', () => {
-    factory({ propsData: { policy: mockProjectScanExecutionPolicy, showPolicyScope: false } });
+  describe('when showPolicyScope is false', () => {
+    beforeEach(() => {
+      factory({ propsData: { policy: mockProjectScanExecutionPolicy, showPolicyScope: false } });
+    });
 
-    expect(findScopeInfoRow().exists()).toBe(false);
+    it('hides scope info row component', () => {
+      expect(findScopeInfoRow().exists()).toBe(false);
+    });
   });
 });

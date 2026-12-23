@@ -1,7 +1,7 @@
 ---
 stage: Deploy
 group: Environments
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: GitLab CI/CDからAWS（EC2およびECSを含む）へのデプロイは、GitLabが提供するDockerイメージとCloudFormationテンプレートを使用して行います。
 title: GitLab CI/CDからAWSにデプロイする
 ---
@@ -70,7 +70,7 @@ GitLabでは、AWS CLIを含むDockerイメージを提供しています:
 
 [Amazon ECS](https://aws.amazon.com/ecs/)クラスターへのアプリケーションのデプロイを自動化できます。
 
-前提要件: 
+前提条件: 
 
 - [GitLabでAWSを認証します](#authenticate-gitlab-with-aws)。
 - Amazon ECSでクラスターを作成します。

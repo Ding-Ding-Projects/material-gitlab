@@ -5,12 +5,14 @@ module Clusters
     class AuthorizeProxyUserService < ::BaseService
       include ::Gitlab::Utils::StrongMemoize
 
-      def initialize(current_user, agent)
+      def initialize(current_user, agent, personal_access_token: nil)
         @current_user = current_user
         @agent = agent
+        @personal_access_token = personal_access_token
       end
 
       def execute
+        return token_authorization_error if token_authorization.error?
         return forbidden('`user_access` keyword is not found in agent config file.') unless user_access_config.present?
 
         access_as = user_access_config['access_as']
@@ -23,7 +25,7 @@ module Clusters
 
       private
 
-      attr_reader :current_user, :agent
+      attr_reader :current_user, :agent, :personal_access_token
 
       # Override in EE
       def handle_access(access_as)
@@ -54,6 +56,23 @@ module Clusters
         end
 
         success(payload: response_base.merge(access_as: { agent: {} }))
+      end
+
+      def token_authorization
+        return success unless personal_access_token
+
+        ::Authz::Tokens::AuthorizeGranularScopesService.new(
+          boundaries: ::Authz::Boundary.for(agent.project),
+          permissions: :use_kubernetes_api_proxy,
+          token: personal_access_token
+        ).execute
+      end
+      strong_memoize_attr :token_authorization
+
+      def token_authorization_error
+        reason = token_authorization.reason == :resource_not_found ? :not_found : :forbidden
+
+        ServiceResponse.error(reason: reason, message: token_authorization.message)
       end
 
       def user_access_config

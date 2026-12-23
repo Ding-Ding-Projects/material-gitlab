@@ -36,13 +36,9 @@ module API
             detail = error_message_detail(message)
             return detail if detail
 
-            # Bare "NNN StatusPhrase" (e.g. "403 Forbidden") carries no detail beyond the
-            # HTTP reason phrase the gem client already shows, so skip the header. A message
-            # that merely starts with three digits and a space (e.g. a gem literally named
-            # "404" yielding "404 not found") is also skipped; this is an accepted
-            # limitation. Matching the exact phrase instead is unreliable because the bare
-            # phrases are hardcoded inconsistently (e.g. bad_request! emits "400 Bad request",
-            # not Rack's "400 Bad Request"), and purely numeric gem names are not expected.
+            # Bare "NNN StatusPhrase" (e.g. "403 Forbidden") has no detail beyond the reason phrase the gem
+            # client already shows, so skip the header. A gem named "404" is skipped too, an accepted limitation,
+            # since matching the exact phrase is unreliable (bad_request! emits "400 Bad request").
             return if message.match?(/\A\d{3}\s/)
 
             # Custom message with no status prefix (e.g. the dependency resolver's

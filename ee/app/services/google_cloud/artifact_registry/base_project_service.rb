@@ -24,8 +24,6 @@ module GoogleCloud
         api_error: ServiceResponse.error(message: 'Unsuccessful Google Cloud API request')
       }.freeze
 
-      INTEGRATION_TYPE = Integrations::GoogleCloudPlatform::WorkloadIdentityFederation.name
-
       def execute
         validation_response = validate_before_execute
         return validation_response if validation_response&.error?
@@ -47,7 +45,7 @@ module GoogleCloud
       end
 
       def allowed?
-        can?(current_user, :read_google_cloud_artifact_registry, project)
+        Ability.allowed?(current_user, :read_google_cloud_artifact_registry, project)
       end
 
       def client

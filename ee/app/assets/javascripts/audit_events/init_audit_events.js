@@ -1,11 +1,13 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
+import { pinia } from '~/pinia/instance';
 import createDefaultClient from '~/lib/graphql';
-import { convertObjectPropsToCamelCase, parseBoolean } from '~/lib/utils/common_utils';
+import { convertObjectPropsToCamelCase } from '~/lib/utils/common_utils';
 import { MAX_HEADERS } from './constants';
 import AuditEventsApp from './components/audit_events_app.vue';
-import createStore from './store';
+import { useAuditEvents } from './store';
 
 Vue.use(VueApollo);
 
@@ -25,11 +27,11 @@ export default (selector) => {
     groupPath,
     emptyStateSvgPath,
     filterViewOnly,
+    viewOnlyOwnEvents,
     filterTokenValues,
     auditEventDefinitions,
   } = el.dataset;
 
-  const store = createStore();
   const parsedFilterTokenOptions = JSON.parse(filterTokenOptions).map((filterTokenOption) =>
     convertObjectPropsToCamelCase(filterTokenOption),
   );
@@ -37,12 +39,12 @@ export default (selector) => {
     defaultClient: createDefaultClient(),
   });
 
-  store.dispatch('initializeAuditEvents');
+  useAuditEvents(pinia).initializeAuditEvents();
 
   return initVueApp({
     el,
     name: 'AuditEventsView',
-    store,
+    pinia,
     provide: {
       events: JSON.parse(events) || [],
       isLastPage: parseBoolean(isLastPage) || false,
@@ -55,6 +57,7 @@ export default (selector) => {
       isProject: !groupPath,
       emptyStateSvgPath,
       filterViewOnly: parseBoolean(filterViewOnly) || false,
+      viewOnlyOwnEvents: parseBoolean(viewOnlyOwnEvents) || false,
       filterTokenValues: filterTokenValues ? JSON.parse(filterTokenValues) : [],
       auditEventDefinitions: auditEventDefinitions ? JSON.parse(auditEventDefinitions) : [],
     },

@@ -85,7 +85,7 @@ RSpec.describe Ci::Minutes::Quota, feature_category: :hosted_runners do
     end
 
     with_them do
-      it do
+      it 'returns the purchased minutes and whether any were purchased' do
         expect(quota.purchased).to eq(purchased)
         expect(quota.any_purchased?).to eq(any_purchased)
       end
@@ -93,7 +93,7 @@ RSpec.describe Ci::Minutes::Quota, feature_category: :hosted_runners do
   end
 
   describe '#recalculate_remaining_purchased_minutes!' do
-    subject { quota.recalculate_remaining_purchased_minutes! }
+    subject(:recalculate_minutes) { quota.recalculate_remaining_purchased_minutes! }
 
     where(:purchased_minutes, :namespace_monthly_quota, :previous_amount_used, :expected_purchased_limit) do
       200 | 400 | 0   | 200 # no minutes used
@@ -123,7 +123,7 @@ RSpec.describe Ci::Minutes::Quota, feature_category: :hosted_runners do
       end
 
       it 'has the expected purchased minutes' do
-        subject
+        recalculate_minutes
         expect(namespace.extra_shared_runners_minutes_limit).to eq(expected_purchased_limit)
       end
     end
@@ -160,7 +160,7 @@ RSpec.describe Ci::Minutes::Quota, feature_category: :hosted_runners do
         end
 
         it 'has the expected purchased minutes' do
-          subject
+          recalculate_minutes
           expect(namespace.extra_shared_runners_minutes_limit).to eq(expected_purchased_limit)
         end
       end

@@ -46,10 +46,14 @@ describe('RelatedIssuableItem', () => {
     });
   }
 
-  it('contains issuable-info-container class when canReorder is false', () => {
-    mountComponent({ props: { canReorder: false } });
+  describe('when canReorder is false', () => {
+    beforeEach(() => {
+      mountComponent({ props: { canReorder: false } });
+    });
 
-    expect(wrapper.classes('issuable-info-container')).toBe(true);
+    it('contains issuable-info-container class', () => {
+      expect(wrapper.classes('issuable-info-container')).toBe(true);
+    });
   });
 
   it('does not render token state', () => {
@@ -98,18 +102,26 @@ describe('RelatedIssuableItem', () => {
       expect(findIcon().attributes('arialabel')).toBe('opened');
     });
 
-    it('renders open icon when open state', () => {
-      mountComponent({ props: { state: 'opened' } });
+    describe('when open state', () => {
+      beforeEach(() => {
+        mountComponent({ props: { state: 'opened' } });
+      });
 
-      expect(findIcon().props('name')).toBe('issue-open-m');
-      expect(findIcon().attributes('variant')).toBe('success');
+      it('renders open icon', () => {
+        expect(findIcon().props('name')).toBe('issue-open-m');
+        expect(findIcon().attributes('variant')).toBe('success');
+      });
     });
 
-    it('renders close icon when close state', () => {
-      mountComponent({ props: { state: 'closed', closedAt: '2018-12-01T00:00:00.00Z' } });
+    describe('when close state', () => {
+      beforeEach(() => {
+        mountComponent({ props: { state: 'closed', closedAt: '2018-12-01T00:00:00.00Z' } });
+      });
 
-      expect(findIcon().props('name')).toBe('issue-close');
-      expect(findIcon().attributes('variant')).toBe('info');
+      it('renders close icon', () => {
+        expect(findIcon().props('name')).toBe('issue-close');
+        expect(findIcon().attributes('variant')).toBe('info');
+      });
     });
   });
 
@@ -169,14 +181,20 @@ describe('RelatedIssuableItem', () => {
       expect(findLockIcon().exists()).toBe(false);
     });
 
-    it('renders disabled button when removeDisabled', () => {
-      expect(findRemoveButton().attributes('disabled')).toBeDefined();
+    describe('when removeDisabled', () => {
+      it('renders disabled button', () => {
+        expect(findRemoveButton().attributes('disabled')).toBeDefined();
+      });
     });
 
-    it('triggers onRemoveRequest when clicked', () => {
-      findRemoveButton().vm.$emit('click');
+    describe('when clicked', () => {
+      beforeEach(() => {
+        findRemoveButton().vm.$emit('click');
+      });
 
-      expect(wrapper.emitted('related-issue-remove-request')).toEqual([[defaultProps.idKey]]);
+      it('triggers onRemoveRequest', () => {
+        expect(wrapper.emitted('related-issue-remove-request')).toEqual([[defaultProps.idKey]]);
+      });
     });
   });
 

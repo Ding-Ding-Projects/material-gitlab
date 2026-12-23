@@ -50,7 +50,7 @@ module Packages
       def valid_debian_package_type
         return if package_file&.package&.debian?
 
-        errors.add(:package_file, _('Package type must be Debian'))
+        errors.add(:package_file, format(_('Package type must be %{package_type}'), package_type: 'Debian'))
       end
 
       def requires_architecture?

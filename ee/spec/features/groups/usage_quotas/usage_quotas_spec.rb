@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Groups > Usage quotas', :saas, feature_category: :consumables_cost_management do
+RSpec.describe 'Groups > Usage quotas', :saas, feature_category: :usage_visibility do
   include ContentSecurityPolicyHelpers
 
   let_it_be_with_reload(:user) { create(:user) }
@@ -16,7 +16,7 @@ RSpec.describe 'Groups > Usage quotas', :saas, feature_category: :consumables_co
     sign_in(user)
   end
 
-  describe 'Pending members page', :js do
+  describe 'Pending members page', :js, feature_category: :seat_cost_management do
     context 'with pending members' do
       let!(:awaiting_member) { create(:group_member, :awaiting, group: group) }
 

@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Container Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Dependency proxy for container images
 description: To reduce data transfer from upstream container images, configure the GitLab Dependency Proxy for your container images.
 ---
@@ -23,6 +23,10 @@ upstream image from a registry, acting as a pull-through cache.
 
 To use the dependency proxy for container images, it must be enabled for the GitLab instance. It's enabled by default,
 but [administrators can turn it off](../../../administration/packages/dependency_proxy.md).
+
+On GitLab Self-Managed, administrators can also configure a dedicated rate limit for authenticated
+dependency proxy requests. For more information, see
+[User and IP rate limits](../../../administration/settings/user_and_ip_rate_limits.md#enable-authenticated-dependency-proxy-request-rate-limit).
 
 ### Supported images and packages
 
@@ -216,9 +220,9 @@ You can configure Docker Hub authentication using your Docker Hub credentials or
 To authenticate with Docker Hub, you can use:
 
 - Your Docker Hub username and password.
-  - This method is not compatible with Docker Hub organizations that [enforce Single Sign-On (SSO)](https://docs.docker.com/security/faqs/single-sign-on/enforcement-faqs/#does-docker-sso-support-authenticating-through-the-command-line).
-- A Docker Hub [Personal Access Token](https://docs.docker.com/security/for-developers/access-tokens/).
-- A Docker Hub [Organization Access Token](https://docs.docker.com/security/for-admins/access-tokens/).
+  - This method is not compatible with Docker Hub organizations that [enforce Single Sign-On (SSO)](https://docs.docker.com/faqs/security/#does-docker-sso-support-authenticating-through-the-command-line).
+- A Docker Hub [Personal Access Token](https://docs.docker.com/security/access-tokens/personal-access-tokens/).
+- A Docker Hub [Organization Access Token](https://docs.docker.com/security/access-tokens/organization-access-tokens/).
 
 #### Configure credentials
 

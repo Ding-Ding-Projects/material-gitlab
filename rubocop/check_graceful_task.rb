@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 require_relative 'formatter/graceful_formatter'
-require_relative '../lib/gitlab/popen'
+require 'gitlab/popen'
 
 module RuboCop
   class CheckGracefulTask
@@ -55,9 +55,12 @@ module RuboCop
     end
 
     def notify_slack
-      job_name, job_url, _ = env_values('CI_JOB_NAME', 'CI_JOB_URL', 'CI_SLACK_WEBHOOK_URL')
+      job_name, job_url = env_values('CI_JOB_NAME', 'CI_JOB_URL')
+      slack_credential = ENV.slice('CI_SLACK_BOT_TOKEN', 'CI_SLACK_WEBHOOK_URL').reject { |_, value| value.empty? }
 
-      unless job_name
+      puts 'Missing ENV keys: CI_SLACK_BOT_TOKEN or CI_SLACK_WEBHOOK_URL' if slack_credential.empty?
+
+      unless job_name && slack_credential.any?
         puts 'Skipping Slack notification.'
         return
       end
@@ -66,7 +69,7 @@ module RuboCop
       message = format(
         ':warning: `%{job_name}` passed :green: but contained <%{job_url}|silenced offenses>. ' \
         'See <%{docs_link}|docs>.',
-        docs_link: 'https://docs.gitlab.com/ee/development/rubocop_development_guide.html#silenced-offenses',
+        docs_link: 'https://docs.gitlab.com/development/rubocop_development_guide/#silenced-offenses',
         job_name: job_name,
         job_url: job_url)
 
@@ -75,7 +78,8 @@ module RuboCop
 
       puts "Notifying Slack ##{channel}."
 
-      _output, result = Gitlab::Popen.popen(['scripts/slack', channel, message, emoji, user_name])
+      output, result = Gitlab::Popen.popen(['scripts/slack', channel, message, emoji, user_name])
+      puts output unless output.empty?
       puts "Failed to notify Slack channel ##{channel}." if result.nonzero?
     end
 

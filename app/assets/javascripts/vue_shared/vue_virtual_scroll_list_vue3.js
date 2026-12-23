@@ -9,9 +9,18 @@
  * pagemode, start, offset, debounce, totop, tobottom, onscroll, wstyle.
  * Refactored for Vue 3 compatibility.
  */
-import { h, defineComponent } from 'vue';
+import { h, defineComponent, Fragment } from 'vue';
+
+// A compiled `v-for`, or a forwarded `<slot>`, reaches the default slot as one Fragment.
+const flattenFragments = (vnodes) =>
+  vnodes.flatMap((vnode) =>
+    vnode?.type === Fragment && Array.isArray(vnode.children)
+      ? flattenFragments(vnode.children)
+      : [vnode],
+  );
 
 export default defineComponent({
+  name: 'VueVirtualScrollListVue3',
   compatConfig: {
     MODE: 3,
   },
@@ -224,14 +233,23 @@ export default defineComponent({
 
     filter() {
       const { delta } = this;
-      // eslint-disable-next-line @gitlab/vue-prefer-dollar-scopedslots
       const defaultSlot = this.$slots.default;
-      const slots = (typeof defaultSlot === 'function' ? defaultSlot() : defaultSlot) || [];
+      const slots = flattenFragments(
+        (typeof defaultSlot === 'function' ? defaultSlot() : defaultSlot) || [],
+      );
 
       if (!slots.length) {
         delta.start = 0;
       }
+      const totalChanged = delta.total !== slots.length;
       delta.total = slots.length;
+
+      // The zone was sized for the previous total, in `beforeUpdate` or `onScroll`.
+      if (totalChanged) {
+        const zone = this.getZone(delta.start);
+        delta.start = zone.start;
+        delta.end = zone.end;
+      }
 
       const hasPadding = delta.total > delta.keeps;
       const allHeight = this.size * delta.total;

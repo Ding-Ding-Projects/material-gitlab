@@ -4,6 +4,7 @@ module EE
   module Issue
     extend ActiveSupport::Concern
     extend ::Gitlab::Utils::Override
+    include ::Gitlab::Utils::StrongMemoize
 
     prepended do
       WEIGHT_RANGE = (0..20)
@@ -11,6 +12,7 @@ module EE
       WEIGHT_ANY = 'Any'
       WEIGHT_NONE = 'None'
       ELASTICSEARCH_PERMISSION_TRACKED_FIELDS = %w[assignee_ids author_id confidential].freeze
+      BLOCKING_ISSUES_COUNT_BATCH_SIZE = 100
 
       include ::Elastic::ApplicationVersionedSearch
       include UsageStatistics
@@ -109,7 +111,10 @@ module EE
           namespace: [:route, :parent]
         )
       end
-      scope :searchable, -> { where.not(project_id: nil) }
+      # Excludes group level epics: `Epic` writes the same work_items document
+      # through its own `elastic_reference`, so tracking the row here too would
+      # double-track it. Row predicate, not a subquery, to stay index-only.
+      scope :searchable, -> { where.not(project_id: nil).or(without_issue_type(:epic)) }
       scope :preload_iteration, -> { preload(:iteration) }
 
       belongs_to :iteration, foreign_key: 'sprint_id', inverse_of: :issues
@@ -152,12 +157,11 @@ module EE
       validate :validate_confidential_epic
 
       state_machine :state_id do
-        after_transition do |issue|
-          issue.refresh_blocking_and_blocked_issues_cache!
-        end
+        after_transition :refresh_blocking_and_blocked_issues_cache!
       end
 
       before_destroy :set_old_epic_id
+      before_destroy :refresh_blocking_issues_count_after_destroy
       after_save :set_epic_id_to_update_cache
 
       delegate :promoted_to_epic, to: :work_item_transition, allow_nil: true
@@ -237,13 +241,11 @@ module EE
     end
 
     def maintain_elasticsearch_issue_notes_update
-      ::Note.searchable.where(noteable: self).find_each do |note|
-        note.maintain_elasticsearch_update
-      end
+      ::Note.searchable.where(noteable: self).find_each(&:maintain_elasticsearch_update)
     end
 
     def elasticsearch_issue_notes_need_updating?
-      changed_fields = self.previous_changes.keys
+      changed_fields = previous_changes.keys
       changed_fields && (changed_fields & ELASTICSEARCH_PERMISSION_TRACKED_FIELDS).any?
     end
 
@@ -271,7 +273,7 @@ module EE
       return false unless group
 
       persisted? && supports_epic? && !work_item_transition.promoted? &&
-        user.can?(:admin_issue, project) && user.can?(:create_epic, group)
+        Ability.allowed?(user, :admin_issue, project) && Ability.allowed?(user, :create_epic, group)
     end
 
     override :clear_closure_reason_references
@@ -319,6 +321,18 @@ module EE
       def weight_options
         [WEIGHT_NONE, WEIGHT_ANY] + WEIGHT_RANGE.to_a
       end
+
+      # Recounts issues whose blocked issues were deleted by a cascade, after
+      # the delete is committed: an issue that cannot be saved keeps its count.
+      def update_blocking_issues_count_for(issue_ids)
+        issue_ids.each_slice(BLOCKING_ISSUES_COUNT_BATCH_SIZE) do |batch_ids|
+          id_in(batch_ids).find_each do |blocking_issue|
+            blocking_issue.update_blocking_issues_count!
+          rescue ActiveRecord::RecordInvalid, ActiveRecord::RecordNotSaved => e
+            ::Gitlab::ErrorTracking.track_exception(e, issue_id: blocking_issue.id)
+          end
+        end
+      end
     end
 
     def update_blocking_issues_count!
@@ -332,9 +346,10 @@ module EE
     end
 
     def refresh_blocking_and_blocked_issues_cache!
-      self_and_blocking_issues_ids = [self.id] + blocking_issues_ids
-      blocking_issues_count_by_id =
-        self.class.related_link_class.blocking_issuables_for_collection(self_and_blocking_issues_ids).to_sql
+      link_class = self.class.related_link_class
+      # Closed blockers count this issue too, so recount them, not only the open ones in blocking_issues_ids.
+      blocking_ids = link_class.blocks.for_target(self).limit(link_class::MAX_LINKS_COUNT).pluck(:source_id)
+      blocking_issues_count_by_id = link_class.blocking_issuables_for_collection([id] + blocking_ids).to_sql
 
       self.class.connection.execute <<~SQL
         UPDATE issues
@@ -370,9 +385,12 @@ module EE
 
     override :update_upvotes_count
     def update_upvotes_count
-      maintain_elasticsearch_update if maintaining_elasticsearch?
-
       super
+      return unless maintaining_elasticsearch?
+
+      self.class.current_transaction.after_commit do
+        maintain_elasticsearch_update(updated_attributes: ['upvotes_count'])
+      end
     end
 
     def has_epic?
@@ -426,6 +444,11 @@ module EE
       super
     end
 
+    override :work_item_type
+    def work_item_type
+      super || out_of_scope_custom_type_fallback
+    end
+
     override :epic_work_item?
     def epic_work_item?
       return false unless work_item_type
@@ -434,6 +457,17 @@ module EE
     end
 
     private
+
+    def out_of_scope_custom_type_fallback
+      strong_memoize_with(:out_of_scope_custom_type_fallback, work_item_type_id) do
+        custom_type = ::WorkItems::TypesFramework::Custom::Type.find_by_id(work_item_type_id)
+        next unless custom_type
+
+        # Match by name first so the item keeps a same-named type and its lifecycle.
+        work_items_types_provider.all.find { |type| type.name.casecmp?(custom_type.name) } ||
+          work_items_types_provider.find_by_base_type(custom_type.base_type)
+      end
+    end
 
     def okr_work_item?
       work_item_type&.objective? || work_item_type&.key_result?
@@ -450,9 +484,7 @@ module EE
     def validate_confidential_epic
       return unless epic
 
-      if !confidential? && epic.confidential?
-        errors.add :base, confidentiality_error
-      end
+      errors.add :base, confidentiality_error if !confidential? && epic.confidential?
     end
 
     def confidentiality_error
@@ -472,6 +504,22 @@ module EE
       return unless epic_issue
 
       register_epic_id_for_cache_update(epic_issue.epic_id)
+    end
+
+    # The links that point at this issue are removed by an ON DELETE CASCADE
+    # foreign key, which runs no link callback, so the issues it was blocked by
+    # are read before the delete and recounted once it is committed. Blockers
+    # count only open issues, so deleting a closed one changes no count.
+    def refresh_blocking_issues_count_after_destroy
+      return unless opened?
+
+      link_class = self.class.related_link_class
+      blocking_issue_ids = link_class.blocks.for_target(self).limit(link_class::MAX_LINKS_COUNT).pluck(:source_id)
+      return if blocking_issue_ids.empty?
+
+      run_after_commit do
+        self.class.update_blocking_issues_count_for(blocking_issue_ids)
+      end
     end
 
     override :allowed_work_item_type_change

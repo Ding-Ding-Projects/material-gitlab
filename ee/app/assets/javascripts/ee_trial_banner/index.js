@@ -1,8 +1,13 @@
-import EETrialBanner from './ee_trial_banner';
-
-export default function initEETrialBanner() {
+export default async function initEETrialBanner() {
   const trialBanner = document.querySelector('.js-gitlab-ee-license-banner');
-  if (trialBanner) {
-    new EETrialBanner(trialBanner).init();
+
+  if (!trialBanner) {
+    return;
   }
+
+  const { default: EETrialBanner } = await import(
+    /* webpackChunkName: 'eeTrialBanner' */ './ee_trial_banner'
+  );
+
+  new EETrialBanner(trialBanner).init();
 }

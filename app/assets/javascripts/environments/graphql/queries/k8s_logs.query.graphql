@@ -1,3 +1,4 @@
+# @feature_category: continuous_delivery
 #import "~/kubernetes_dashboard/graphql/queries/workload_item.fragment.graphql"
 
 query getK8sLogs(

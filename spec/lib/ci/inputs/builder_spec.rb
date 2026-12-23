@@ -2,6 +2,7 @@
 
 require 'fast_spec_helper'
 require 'oj'
+require 'tsort'
 require_relative Rails.root.join('lib/ci/inputs/builder.rb')
 
 RSpec.describe Ci::Inputs::Builder, feature_category: :pipeline_composition do
@@ -138,7 +139,7 @@ RSpec.describe Ci::Inputs::Builder, feature_category: :pipeline_composition do
   describe '#validate_input_params!' do
     subject(:validate) { spec_inputs.validate_input_params!(params) }
 
-    let(:spec_inputs) { described_class.new(specs) }
+    let(:spec_inputs) { described_class.new(specs, interpolate_defaults: true) }
 
     let(:specs) do
       {
@@ -346,6 +347,115 @@ RSpec.describe Ci::Inputs::Builder, feature_category: :pipeline_composition do
         end
       end
     end
+
+    context 'with an interpolated default that is overridden' do
+      let(:specs) do
+        {
+          'env' => { default: 'prod' },
+          'job' => { default: '$[[ inputs.env ]]-job', regex: '^[a-z-]+$' }
+        }
+      end
+
+      let(:params) { { 'env' => 'Prod', 'job' => 'custom-job' } }
+
+      it 'does not validate the unused default', :aggregate_failures do
+        result = validate
+        expect(spec_inputs.errors).to be_empty
+        expect(result['job']).to eq('custom-job')
+      end
+    end
+
+    context 'with an interpolated default and a regex' do
+      let(:specs) do
+        {
+          'env' => { default: 'prod' },
+          'job' => { default: '$[[ inputs.env ]]-job', regex: '^[a-z-]+$' }
+        }
+      end
+
+      context 'when the interpolated default matches the regex' do
+        let(:params) { {} }
+
+        it 'accepts the default' do
+          validate
+
+          expect(spec_inputs.errors).to be_empty
+        end
+      end
+
+      context 'when the interpolated default does not match the regex' do
+        let(:params) { { 'env' => 'Prod' } }
+
+        it 'reports the invalid default' do
+          validate
+
+          expect(spec_inputs.errors).to contain_exactly(
+            '`job` input: default value does not match required RegEx pattern'
+          )
+        end
+      end
+    end
+
+    context 'with an interpolated default that is not in the options' do
+      let(:specs) do
+        {
+          'env' => { default: 'prod' },
+          'job' => { default: '$[[ inputs.env ]]-job', options: %w[prod-job dev-job] }
+        }
+      end
+
+      let(:params) { { 'env' => 'staging' } }
+
+      it 'reports the invalid default' do
+        validate
+
+        expect(spec_inputs.errors).to contain_exactly(
+          '`job` input: `staging-job` cannot be used because it is not in the list of allowed options'
+        )
+      end
+    end
+
+    context 'with typed inputs whose default is another input' do
+      let(:specs) do
+        {
+          'base' => { type: 'number', default: 3 },
+          'replicas' => { type: 'number', default: '$[[ inputs.base ]]' },
+          'enabled' => { type: 'boolean', default: true },
+          'deploy' => { type: 'boolean', default: '$[[ inputs.enabled ]]' }
+        }
+      end
+
+      let(:params) { { 'base' => 5, 'enabled' => false } }
+
+      it 'passes type validation with the referenced values', :aggregate_failures do
+        result = validate
+
+        expect(spec_inputs.errors).to be_empty
+        expect(result).to include('replicas' => 5, 'deploy' => false)
+      end
+    end
+
+    context 'with a static rule default when another rule default is interpolated' do
+      let(:specs) do
+        {
+          'env' => { default: 'prod' },
+          'job' => {
+            regex: '^[a-z-]+$',
+            rules: [{ if: '$[[ inputs.env ]] == "prod"', default: '$[[ inputs.env ]]-job' }, { default: 'BAD' }]
+          }
+        }
+      end
+
+      let(:params) { { 'env' => 'dev', 'job' => 'custom-job' } }
+
+      it 'still validates the static default' do
+        validate
+
+        expect(spec_inputs.errors).to contain_exactly(
+          '`job` input: default value does not match required RegEx pattern'
+        )
+      end
+    end
   end
 
   describe '#to_params' do
@@ -356,7 +466,7 @@ RSpec.describe Ci::Inputs::Builder, feature_category: :pipeline_composition do
       }
     end
 
-    let(:spec_inputs) { described_class.new(specs) }
+    let(:spec_inputs) { described_class.new(specs, interpolate_defaults: true) }
 
     context 'with provided params' do
       let(:params) do
@@ -460,6 +570,480 @@ RSpec.describe Ci::Inputs::Builder, feature_category: :pipeline_composition do
             'region' => 'us-east-1',
             'az' => 'us-east-1a'
           )
+        end
+      end
+    end
+
+    context 'when a default interpolates another input' do
+      let(:specs) do
+        {
+          'stage' => { default: 'test' },
+          'job' => { default: '$[[ inputs.stage ]]-job' }
+        }
+      end
+
+      context 'when neither input is provided' do
+        it 'derives the default from the referenced input default' do
+          expect(spec_inputs.to_params({})).to eq(
+            'stage' => 'test',
+            'job' => 'test-job'
+          )
+        end
+      end
+
+      context 'when the referenced input is overridden' do
+        it 'derives the default from the provided value' do
+          expect(spec_inputs.to_params({ 'stage' => 'deploy' })).to eq(
+            'stage' => 'deploy',
+            'job' => 'deploy-job'
+          )
+        end
+      end
+
+      context 'when the interpolating input is overridden' do
+        it 'uses the provided value and ignores the default' do
+          expect(spec_inputs.to_params({ 'job' => 'custom-job' })).to eq(
+            'stage' => 'test',
+            'job' => 'custom-job'
+          )
+        end
+      end
+
+      context 'when the reference is chained across several inputs' do
+        let(:specs) do
+          {
+            'a' => { default: 'x' },
+            'b' => { default: '$[[ inputs.a ]]-b' },
+            'c' => { default: '$[[ inputs.b ]]-c' }
+          }
+        end
+
+        it 'resolves the whole chain' do
+          expect(spec_inputs.to_params({})).to eq(
+            'a' => 'x',
+            'b' => 'x-b',
+            'c' => 'x-b-c'
+          )
+        end
+      end
+
+      context 'when a non-string input is referenced' do
+        let(:specs) do
+          {
+            'count' => { type: 'number', default: 3 },
+            'label' => { default: 'items-$[[ inputs.count ]]' }
+          }
+        end
+
+        it 'interpolates the referenced value into the string' do
+          expect(spec_inputs.to_params({})).to eq(
+            'count' => 3,
+            'label' => 'items-3'
+          )
+        end
+      end
+    end
+
+    context 'when a default references an input declared after it' do
+      let(:specs) do
+        {
+          'job' => { default: '$[[ inputs.stage ]]-job' },
+          'stage' => { default: 'test' }
+        }
+      end
+
+      it 'resolves the forward reference', :aggregate_failures do
+        spec_inputs.validate_input_params!({})
+
+        expect(spec_inputs.errors).to be_empty
+        expect(spec_inputs.to_params({})).to eq(
+          'job' => 'test-job',
+          'stage' => 'test'
+        )
+      end
+    end
+
+    context 'when a default falls back to an input declared after it' do
+      let(:specs) do
+        {
+          'image' => { default: '$[[ inputs.tag | default(inputs.version) ]]' },
+          'tag' => { default: '' },
+          'version' => { default: '1.0' }
+        }
+      end
+
+      it 'resolves the fallback input', :aggregate_failures do
+        spec_inputs.validate_input_params!({})
+
+        expect(spec_inputs.errors).to be_empty
+        expect(spec_inputs.to_params({})).to include('image' => '1.0')
+        expect(spec_inputs.to_params({ 'tag' => 'v2' })).to include('image' => 'v2')
+      end
+    end
+
+    context 'when a chain of defaults is declared in reverse order' do
+      let(:specs) do
+        {
+          'c' => { default: '$[[ inputs.b ]]-c' },
+          'b' => { default: '$[[ inputs.a ]]-b' },
+          'a' => { default: 'x' }
+        }
+      end
+
+      it 'resolves each default from its dependencies' do
+        expect(spec_inputs.to_params({})).to eq(
+          'a' => 'x',
+          'b' => 'x-b',
+          'c' => 'x-b-c'
+        )
+      end
+    end
+
+    context 'when a rule references an input declared after it' do
+      let(:specs) do
+        {
+          'region' => {
+            rules: [{ if: '$[[ inputs.env ]] == "prod"', default: 'us-east-1' }]
+          },
+          'env' => { default: 'prod' }
+        }
+      end
+
+      it 'resolves the forward reference' do
+        expect(spec_inputs.to_params({})).to eq(
+          'env' => 'prod',
+          'region' => 'us-east-1'
+        )
+      end
+    end
+
+    context 'when a rule default interpolates another input' do
+      let(:specs) do
+        {
+          'region' => {
+            rules: [
+              { if: '$[[ inputs.env ]] == "prod"', default: '$[[ inputs.env ]]-east' },
+              { default: 'dev-west' }
+            ]
+          },
+          'env' => { default: 'prod' }
+        }
+      end
+
+      it 'derives the default from the referenced input' do
+        expect(spec_inputs.to_params({})).to eq(
+          'env' => 'prod',
+          'region' => 'prod-east'
+        )
+      end
+
+      context 'when the rule does not match' do
+        it 'uses the fallback default' do
+          expect(spec_inputs.to_params({ 'env' => 'staging' })).to eq(
+            'env' => 'staging',
+            'region' => 'dev-west'
+          )
+        end
+      end
+    end
+
+    context 'when rules read each other in a loop' do
+      let(:specs) do
+        {
+          'env' => { rules: [{ if: '$[[ inputs.region ]] == "us"', default: 'prod' }, { default: 'dev' }] },
+          'region' => { rules: [{ if: '$[[ inputs.env ]] == "prod"', default: 'us' }, { default: 'eu' }] }
+        }
+      end
+
+      it 'reports only the cycle and skips resolving the inputs', :aggregate_failures do
+        expect(spec_inputs.to_params({})).to eq('env' => nil, 'region' => nil)
+        expect(spec_inputs.errors).to contain_exactly(
+          'circular dependency detected between inputs: topological sort failed: ["env", "region"]'
+        )
+      end
+    end
+
+    context 'when defaults form a circular dependency' do
+      let(:specs) do
+        {
+          'job' => { default: '$[[ inputs.stage ]]-job' },
+          'stage' => { default: '$[[ inputs.job ]]-stage' }
+        }
+      end
+
+      it 'reports only the cycle and skips resolving the inputs', :aggregate_failures do
+        expect(spec_inputs.to_params({})).to eq('job' => nil, 'stage' => nil)
+        expect(spec_inputs.errors).to contain_exactly(
+          'circular dependency detected between inputs: topological sort failed: ["job", "stage"]'
+        )
+      end
+    end
+
+    context 'when a default references its own input' do
+      let(:specs) do
+        {
+          'job' => { default: '$[[ inputs.job ]]-job' }
+        }
+      end
+
+      it 'reports only the cycle and skips resolving the input', :aggregate_failures do
+        expect(spec_inputs.to_params({})).to eq('job' => nil)
+        expect(spec_inputs.errors).to contain_exactly(
+          'circular dependency detected between inputs: self-dependency: job'
+        )
+      end
+    end
+
+    context 'when default interpolation is not requested' do
+      let(:spec_inputs) { described_class.new(specs) }
+      let(:specs) do
+        {
+          'job' => { default: '$[[ inputs.stage ]]-job' },
+          'stage' => { default: 'test' }
+        }
+      end
+
+      it 'keeps the default uninterpolated and resolves in declaration order', :aggregate_failures do
+        spec_inputs.all_inputs.each { |input| expect(input).not_to receive(:dependencies) }
+
+        spec_inputs.validate_input_params!({})
+
+        expect(spec_inputs.errors).to be_empty
+        expect(spec_inputs.to_params({})).to eq(
+          'job' => '$[[ inputs.stage ]]-job',
+          'stage' => 'test'
+        )
+      end
+    end
+
+    context 'when an array default references another input' do
+      let(:specs) do
+        {
+          'base' => { default: 'src' },
+          'paths' => { type: 'array', default: ['$[[ inputs.base ]]/a', 'b'] }
+        }
+      end
+
+      it 'keeps the array default uninterpolated', :aggregate_failures do
+        spec_inputs.validate_input_params!({})
+
+        expect(spec_inputs.errors).to be_empty
+        expect(spec_inputs.to_params({})).to eq(
+          'base' => 'src',
+          'paths' => ['$[[ inputs.base ]]/a', 'b']
+        )
+      end
+    end
+
+    context 'when a default references only a context other than inputs' do
+      let(:specs) do
+        { 'image' => { default: 'registry.example.com/tool:$[[ component.version ]]' } }
+      end
+
+      it 'keeps the default uninterpolated, as when the flag is disabled', :aggregate_failures do
+        spec_inputs.validate_input_params!({})
+
+        expect(spec_inputs.errors).to be_empty
+        expect(spec_inputs.to_params({})).to eq(
+          'image' => 'registry.example.com/tool:$[[ component.version ]]'
+        )
+      end
+
+      it 'accepts an overriding value', :aggregate_failures do
+        params = { 'image' => 'registry.example.com/tool:1.2.0' }
+
+        spec_inputs.validate_input_params!(params)
+
+        expect(spec_inputs.errors).to be_empty
+        expect(spec_inputs.to_params(params)).to eq(params)
+      end
+    end
+
+    context 'when a default references both inputs and another context' do
+      let(:specs) do
+        {
+          'registry' => { default: 'registry.example.com' },
+          'image' => { default: '$[[ inputs.registry ]]/tool:$[[ component.version ]]' }
+        }
+      end
+
+      it 'reports an error when the default is used' do
+        spec_inputs.validate_input_params!({})
+
+        expect(spec_inputs.errors).to contain_exactly(
+          a_string_matching(
+            /`image` input: unable to interpolate default value.*unknown interpolation provided: `component`/m
+          )
+        )
+      end
+
+      it 'accepts an overriding value' do
+        params = { 'image' => 'registry.example.com/tool:1.2.0' }
+
+        spec_inputs.validate_input_params!(params)
+
+        expect(spec_inputs.errors).to be_empty
+      end
+    end
+
+    context 'when a default references an undefined input' do
+      let(:specs) do
+        {
+          'job' => { default: '$[[ inputs.stage ]]-job' }
+        }
+      end
+
+      it 'reports a single, actionable error' do
+        spec_inputs.validate_input_params!({})
+        spec_inputs.to_params({})
+
+        expect(spec_inputs.errors).to contain_exactly(
+          a_string_matching(
+            /`job` input: unable to interpolate default value.*unknown interpolation provided: `stage`/m
+          )
+        )
+      end
+    end
+
+    context 'when an unreferenced input value is a deeply nested hash' do
+      let(:specs) do
+        {
+          'stage' => { default: 'test' },
+          'job' => { default: '$[[ inputs.stage ]]-job' },
+          'config' => { default: 'none' }
+        }
+      end
+
+      let(:params) { { 'config' => { 'a' => { 'b' => 'c' } } } }
+
+      it 'interpolates the default', :aggregate_failures do
+        spec_inputs.validate_input_params!(params)
+
+        expect(spec_inputs.errors).to be_empty
+        expect(spec_inputs.to_params(params)['job']).to eq('test-job')
+      end
+    end
+
+    context 'when a referenced input value is a deeply nested hash' do
+      let(:specs) do
+        {
+          'count' => { type: 'number', default: 1 },
+          'label' => { default: 'items-$[[ inputs.count ]]' }
+        }
+      end
+
+      let(:params) { { 'count' => { 'a' => { 'b' => 'c' } } } }
+
+      it 'reports an error instead of raising' do
+        spec_inputs.validate_input_params!(params)
+
+        expect(spec_inputs.errors).to include(
+          a_string_matching(/`label` input: unable to interpolate default value/)
+        )
+      end
+    end
+
+    context 'when an interpolated default is exactly at the size limit' do
+      let(:specs) do
+        {
+          'a' => { default: 'x' * 10.kilobytes },
+          'b' => { default: '$[[ inputs.a ]]' }
+        }
+      end
+
+      it 'accepts the value', :aggregate_failures do
+        spec_inputs.validate_input_params!({})
+
+        expect(spec_inputs.errors).to be_empty
+        expect(spec_inputs.to_params({})['b'].bytesize).to eq(10.kilobytes)
+      end
+    end
+
+    context 'when an interpolated default exceeds the size limit' do
+      let(:specs) do
+        {
+          'a' => { default: 'x' * 6.kilobytes },
+          'b' => { default: '$[[ inputs.a ]]$[[ inputs.a ]]' }
+        }
+      end
+
+      it 'reports an error without building the value' do
+        expect(Gitlab::Ci::Config::Interpolation::Template).not_to receive(:new)
+
+        spec_inputs.validate_input_params!({})
+
+        expect(spec_inputs.errors).to contain_exactly(
+          "`b` input: interpolated default value exceeds the maximum size of #{10.kilobytes} bytes"
+        )
+      end
+    end
+
+    context 'when a function grows an interpolated default beyond the size limit' do
+      let(:specs) do
+        {
+          'a' => { default: "'" * 6.kilobytes },
+          'b' => { default: '$[[ inputs.a | posix_escape ]]' }
+        }
+      end
+
+      it 'reports an error' do
+        spec_inputs.validate_input_params!({})
+
+        expect(spec_inputs.errors).to contain_exactly(
+          "`b` input: interpolated default value exceeds the maximum size of #{10.kilobytes} bytes"
+        )
+      end
+    end
+
+    context 'when chained defaults grow exponentially' do
+      let(:specs) do
+        (1..30).each_with_object({ 'i0' => { default: 'x' } }) do |index, specs|
+          specs["i#{index}"] = { default: "$[[ inputs.i#{index - 1} ]]$[[ inputs.i#{index - 1} ]]" }
+        end
+      end
+
+      it 'stops the growth at the size limit', :aggregate_failures do
+        spec_inputs.validate_input_params!({})
+        params = spec_inputs.to_params({})
+
+        expect(spec_inputs.errors).to contain_exactly(
+          "`i14` input: interpolated default value exceeds the maximum size of #{10.kilobytes} bytes"
+        )
+        expect(params.values.sum { |value| value.to_s.bytesize }).to be <= 20.kilobytes
+      end
+    end
+
+    context 'when interpolated defaults exceed the total size limit' do
+      let(:specs) do
+        {
+          'a' => { default: 'abcdef' },
+          'b' => { default: '$[[ inputs.a ]]' },
+          'c' => { default: '$[[ inputs.a ]]' },
+          'd' => { default: '$[[ inputs.a ]]' }
+        }
+      end
+
+      before do
+        stub_const("#{described_class}::MAX_INTERPOLATED_DEFAULTS_BYTESIZE", 10)
+      end
+
+      it 'reports a single error and leaves the remaining inputs unresolved', :aggregate_failures do
+        spec_inputs.validate_input_params!({})
+        params = spec_inputs.to_params({})
+
+        expect(spec_inputs.errors).to contain_exactly(described_class::INTERPOLATED_DEFAULTS_TOO_LARGE_ERROR)
+        expect(params).to eq('a' => 'abcdef', 'b' => 'abcdef', 'c' => 'abcdef', 'd' => nil)
+      end
+
+      context 'when values are passed for the interpolated inputs' do
+        let(:values) { { 'b' => 'b' * 10, 'c' => 'c' * 10, 'd' => 'd' * 10 } }
+
+        it 'does not count them towards the total size', :aggregate_failures do
+          spec_inputs.validate_input_params!(values)
+          params = spec_inputs.to_params(values)
+
+          expect(spec_inputs.errors).to be_empty
+          expect(params).to eq('a' => 'abcdef', **values)
         end
       end
     end

@@ -30,6 +30,15 @@ RSpec.describe Gitlab::Diff::FileCollection::PaginatedMergeRequestDiff, feature_
       expect(diff_files).to be_a(Gitlab::Git::DiffCollection)
     end
 
+    it 'skips charset detection' do
+      diffable
+
+      expect(Gitlab::Git::DiffCollection).to receive(:new)
+        .with(anything, hash_including(skip_charset_detection: true)).and_call_original
+
+      diff_files
+    end
+
     context 'when first page' do
       it 'returns correct diff files' do
         expect(diff_files.map(&:new_path)).to eq(expected_batch_files)

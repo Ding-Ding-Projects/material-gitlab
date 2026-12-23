@@ -73,6 +73,10 @@ RSpec.describe Slack::Manifest, feature_category: :integrations do
       expect(described_class.to_h(duo_enabled: false)).to eq(base_manifest)
     end
 
+    it 'does not include the agent_view feature when duo_enabled is false' do
+      expect(described_class.to_h(duo_enabled: false).dig(:features, :agent_view)).to be_nil
+    end
+
     context 'when duo_enabled is true' do
       subject(:manifest) { described_class.to_h(duo_enabled: true) }
 
@@ -81,23 +85,70 @@ RSpec.describe Slack::Manifest, feature_category: :integrations do
       end
 
       it 'adds the Duo bot events' do
-        expect(manifest.dig(:settings, :event_subscriptions, :bot_events)).to include(*described_class::DUO_BOT_EVENTS)
+        expect(manifest.dig(:settings, :event_subscriptions, :bot_events)).to include('app_mention', 'message.im')
       end
 
       it 'retains the base bot events' do
         expect(manifest.dig(:settings, :event_subscriptions, :bot_events)).to include(*described_class::BASE_BOT_EVENTS)
       end
 
+      it 'does not subscribe to group DM messages' do
+        expect(manifest.dig(:settings, :event_subscriptions, :bot_events)).not_to include('message.mpim')
+      end
+
       it 'does not change display_information' do
         expect(manifest[:display_information]).to eq(base_manifest[:display_information])
       end
 
-      it 'does not change features' do
-        expect(manifest[:features]).to eq(base_manifest[:features])
+      it 'enables the agent feature', :aggregate_failures do
+        expect(manifest.dig(:features, :agent_view)).to include(
+          agent_description: a_string_including('GitLab Duo')
+        )
+        expect(manifest.dig(:features, :app_home)).to eq(
+          home_tab_enabled: true,
+          messages_tab_enabled: true,
+          messages_tab_read_only_enabled: false
+        )
+      end
+
+      it 'does not change bot_user or slash_commands features', :aggregate_failures do
+        expect(manifest.dig(:features, :bot_user)).to eq(base_manifest.dig(:features, :bot_user))
+        expect(manifest.dig(:features, :slash_commands)).to eq(base_manifest.dig(:features, :slash_commands))
       end
 
       it 'does not change interactivity settings' do
         expect(manifest.dig(:settings, :interactivity)).to eq(base_manifest.dig(:settings, :interactivity))
+      end
+
+      it 'does not add the MCP user scopes or setting', :aggregate_failures do
+        expect(manifest.dig(:oauth_config, :scopes)).not_to have_key(:user)
+        expect(manifest[:settings]).not_to have_key(:is_mcp_enabled)
+      end
+    end
+
+    context 'when mcp_enabled is true' do
+      subject(:manifest) { described_class.to_h(duo_enabled: true, mcp_enabled: true) }
+
+      it 'adds the MCP user scopes, with files:read' do
+        expect(manifest.dig(:oauth_config, :scopes, :user)).to eq(%w[channels:history search:read.public files:read])
+      end
+
+      context 'when slack_duo_mcp_file_read is disabled' do
+        before do
+          stub_feature_flags(slack_duo_mcp_file_read: false)
+        end
+
+        it 'adds the MCP user scopes without files:read' do
+          expect(manifest.dig(:oauth_config, :scopes, :user)).to eq(%w[channels:history search:read.public])
+        end
+      end
+
+      it 'turns on the MCP setting' do
+        expect(manifest.dig(:settings, :is_mcp_enabled)).to be(true)
+      end
+
+      it 'keeps the Duo bot scopes' do
+        expect(manifest.dig(:oauth_config, :scopes, :bot)).to eq(SlackIntegration.scopes_for(duo_enabled: true))
       end
     end
   end
@@ -132,6 +183,12 @@ RSpec.describe Slack::Manifest, feature_category: :integrations do
       it_behaves_like 'a manifest that matches the JSON schema'
     end
 
+    context 'when mcp_enabled is true' do
+      subject(:to_json) { described_class.to_json(duo_enabled: true, mcp_enabled: true) }
+
+      it_behaves_like 'a manifest that matches the JSON schema'
+    end
+
     context 'when the host name is very long' do
       subject(:to_json) { described_class.to_json }
 
@@ -145,15 +202,21 @@ RSpec.describe Slack::Manifest, feature_category: :integrations do
 
   describe '.share_url' do
     it 'URI encodes the manifest with default arguments' do
-      allow(described_class).to receive(:to_h).with(duo_enabled: false).and_return({ foo: 'bar' })
+      allow(described_class).to receive(:to_h).with(duo_enabled: false, mcp_enabled: false).and_return({ foo: 'bar' })
 
       expect(described_class.share_url).to eq('https://api.slack.com/apps?new_app=1&manifest_json=%7B%22foo%22%3A%22bar%22%7D')
     end
 
     it 'URI encodes the Duo manifest when duo_enabled is true' do
-      allow(described_class).to receive(:to_h).with(duo_enabled: true).and_return({ foo: 'baz' })
+      allow(described_class).to receive(:to_h).with(duo_enabled: true, mcp_enabled: false).and_return({ foo: 'baz' })
 
       expect(described_class.share_url(duo_enabled: true)).to eq('https://api.slack.com/apps?new_app=1&manifest_json=%7B%22foo%22%3A%22baz%22%7D')
+    end
+
+    it 'URI encodes the MCP manifest when mcp_enabled is true' do
+      allow(described_class).to receive(:to_h).with(duo_enabled: true, mcp_enabled: true).and_return({ foo: 'qux' })
+
+      expect(described_class.share_url(duo_enabled: true, mcp_enabled: true)).to eq('https://api.slack.com/apps?new_app=1&manifest_json=%7B%22foo%22%3A%22qux%22%7D')
     end
   end
 end

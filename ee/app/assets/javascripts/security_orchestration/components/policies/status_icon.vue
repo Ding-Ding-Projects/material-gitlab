@@ -3,12 +3,6 @@ import { GlIcon, GlTooltipDirective } from '@gitlab/ui';
 import { __ } from '~/locale';
 
 export default {
-  i18n: {
-    statusEnabled: __('The policy is enabled'),
-    statusDisabled: __('The policy is disabled'),
-    disabledText: __('Not enabled'),
-    enabledText: __('Enabled'),
-  },
   name: 'StatusIcon',
   components: {
     GlIcon,
@@ -25,10 +19,10 @@ export default {
   },
   computed: {
     statusText() {
-      return this.enabled ? this.$options.i18n.enabledText : this.$options.i18n.disabledText;
+      return this.enabled ? __('Enabled') : __('Not enabled');
     },
     tooltipContent() {
-      return this.enabled ? this.$options.i18n.statusEnabled : this.$options.i18n.statusDisabled;
+      return this.enabled ? __('The policy is enabled') : __('The policy is disabled');
     },
     variant() {
       return this.enabled ? 'success' : 'disabled';

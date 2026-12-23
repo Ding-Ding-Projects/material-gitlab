@@ -20,10 +20,10 @@ RSpec.describe 'Users > Terms', :js, feature_category: :user_profile do
   it 'does not show buttons to accept, decline or sign out', :aggregate_failures do
     visit terms_path
 
-    expect(page).not_to have_css('.footer-block')
-    expect(page).not_to have_content('Accept terms')
-    expect(page).not_to have_content('Decline and sign out')
-    expect(page).not_to have_content('Continue')
+    expect(page).to have_no_css('.footer-block')
+    expect(page).to have_no_content('Accept terms')
+    expect(page).to have_no_content('Decline and sign out')
+    expect(page).to have_no_content('Continue')
   end
 
   context 'when user is a project bot' do
@@ -36,7 +36,7 @@ RSpec.describe 'Users > Terms', :js, feature_category: :user_profile do
     it 'auto accepts the terms' do
       visit terms_path
 
-      expect(page).not_to have_content('Accept terms')
+      expect(page).to have_no_content('Accept terms')
       expect(project_bot.terms_accepted?).to be(true)
     end
   end
@@ -51,14 +51,13 @@ RSpec.describe 'Users > Terms', :js, feature_category: :user_profile do
     it 'auto accepts the terms' do
       visit terms_path
 
-      expect(page).not_to have_content('Accept terms')
+      expect(page).to have_no_content('Accept terms')
       expect(service_account.terms_accepted?).to be(true)
     end
   end
 
   context 'when signed in' do
     let(:user) { create(:user) }
-    let(:current_organization) { user.organization }
 
     before do
       sign_in(user)
@@ -70,7 +69,7 @@ RSpec.describe 'Users > Terms', :js, feature_category: :user_profile do
 
         click_button 'Decline and sign out'
 
-        expect(page).not_to have_content(term.terms)
+        expect(page).to have_no_content(term.terms)
         expect(user.reload.terms_accepted?).to be(false)
       end
     end
@@ -81,7 +80,7 @@ RSpec.describe 'Users > Terms', :js, feature_category: :user_profile do
 
         click_button 'Accept terms'
 
-        expect(page).not_to have_content(term.terms)
+        expect(page).to have_no_content(term.terms)
         expect(user.reload.terms_accepted?).to be(true)
       end
     end
@@ -128,8 +127,10 @@ RSpec.describe 'Users > Terms', :js, feature_category: :user_profile do
         end
       end
 
-      # Disabled until https://gitlab.com/gitlab-org/gitlab-foss/issues/37162 is solved properly
-      xit 'redirects back to the page the user was trying to save' do
+      it(
+        'redirects back to the page the user was trying to save',
+        skip: 'Disabled until https://gitlab.com/gitlab-org/gitlab-foss/issues/37162 is solved properly'
+      ) do
         visit new_project_issue_path(project)
 
         fill_in :issue_title, with: 'Hello world, a new issue'

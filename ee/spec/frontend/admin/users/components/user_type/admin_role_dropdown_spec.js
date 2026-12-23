@@ -106,10 +106,14 @@ describe('AdminRoleDropdown component', () => {
     });
   });
 
-  it('disables dropdown when the role is LDAP assigned', () => {
-    createWrapper({ role: ldapRole });
+  describe('when the role is LDAP assigned', () => {
+    beforeEach(() => {
+      createWrapper({ role: ldapRole });
+    });
 
-    expect(findDropdown().props('disabled')).toBe(true);
+    it('disables dropdown', () => {
+      expect(findDropdown().props('disabled')).toBe(true);
+    });
   });
 
   describe('after roles are loaded', () => {
@@ -145,10 +149,14 @@ describe('AdminRoleDropdown component', () => {
       expect(findDropdown().props('toggleText')).toBe('');
     });
 
-    it('navigates to manage roles page when Manage roles button is clicked', () => {
-      findDropdown().vm.$emit('reset');
+    describe('when Manage roles button is clicked', () => {
+      beforeEach(() => {
+        findDropdown().vm.$emit('reset');
+      });
 
-      expect(visitUrl).toHaveBeenCalledWith('manage/roles/path');
+      it('navigates to manage roles page', () => {
+        expect(visitUrl).toHaveBeenCalledWith('manage/roles/path');
+      });
     });
 
     describe.each(adminRoles)('when $name role is selected', (role) => {

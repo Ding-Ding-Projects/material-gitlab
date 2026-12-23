@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe API::Helpers::AuditEventsCursorHelper, feature_category: :audit_events do
-  let(:helper) { Class.new.include(described_class).new }
+  let(:helper) { Class.new { attr_accessor :params }.include(described_class).new }
   let(:group) { create(:group) }
   let(:project) { create(:project) }
 
@@ -127,6 +127,32 @@ RSpec.describe API::Helpers::AuditEventsCursorHelper, feature_category: :audit_e
         expect(Gitlab::ErrorTracking).to receive(:track_exception).with(kind_of(StandardError))
         result = helper.strip_created_at_from_cursor(malformed_cursor)
         expect(result).to eq(malformed_cursor)
+      end
+    end
+  end
+
+  describe '#limit_keyset_per_page!' do
+    before do
+      helper.params = { per_page: per_page }
+    end
+
+    context 'when per_page exceeds the maximum' do
+      let(:per_page) { Kaminari.config.max_per_page + 1 }
+
+      it 'lowers per_page to the maximum' do
+        helper.limit_keyset_per_page!
+
+        expect(helper.params[:per_page]).to eq(Kaminari.config.max_per_page)
+      end
+    end
+
+    context 'when per_page is within the maximum' do
+      let(:per_page) { 20 }
+
+      it 'leaves per_page unchanged' do
+        helper.limit_keyset_per_page!
+
+        expect(helper.params[:per_page]).to eq(20)
       end
     end
   end

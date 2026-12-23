@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe DependencyProxy::Manifest, type: :model, feature_category: :virtual_registry do
+RSpec.describe DependencyProxy::Manifest, feature_category: :virtual_registry do
   it_behaves_like 'ttl_expirable'
   it_behaves_like 'destructible', factory: :dependency_proxy_manifest
 
@@ -76,18 +76,18 @@ RSpec.describe DependencyProxy::Manifest, type: :model, feature_category: :virtu
 
     subject { described_class.find_by_file_name_or_digest(file_name: file_name, digest: digest) }
 
-    context 'no manifest exists' do
+    context 'when no manifest exists' do
       it { is_expected.to be_nil }
     end
 
-    context 'manifest exists and matches file_name' do
+    context 'when manifest exists and matches file_name' do
       let_it_be(:dependency_proxy_manifest) { create(:dependency_proxy_manifest) }
       let_it_be(:file_name) { dependency_proxy_manifest.file_name }
 
       it { is_expected.to eq(dependency_proxy_manifest) }
     end
 
-    context 'manifest exists and matches digest' do
+    context 'when manifest exists and matches digest' do
       let_it_be(:dependency_proxy_manifest) { create(:dependency_proxy_manifest) }
       let_it_be(:digest) { dependency_proxy_manifest.digest }
 

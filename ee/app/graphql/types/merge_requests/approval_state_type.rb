@@ -13,7 +13,7 @@ module Types
         description: 'Indicates if the merge request approval rules are overwritten for the merge request.'
 
       field :rules, [::Types::ApprovalRuleType],
-        null: true, complexity: 5, method: :wrapped_approval_rules,
+        null: true, complexity: 5, method: :grouped_approval_rules,
         description: 'List of approval rules associated with the merge request.'
 
       field :invalid_approvers_rules,

@@ -39,18 +39,18 @@ RSpec.describe 'Projects > Files > Open MRs dropdown', :js, feature_category: :s
     visit project_blob_path(project, "master/#{file_path}")
 
     badge = find_by_testid('open-mr-badge')
-    expect(badge).to have_content('2 Open')
+    expect(badge).to have_text('2 Open')
 
     badge.click
     wait_for_requests
 
     within_testid('disclosure-content') do
-      expect(page).to have_content(mr_title)
-      expect(page).to have_content(another_mr_title)
+      expect(page).to have_text(mr_title)
+      expect(page).to have_text(another_mr_title)
 
       click_link mr_title
     end
 
-    expect(page).to have_content(mr_title)
+    expect(page).to have_text(mr_title)
   end
 end

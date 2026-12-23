@@ -15,8 +15,7 @@ RSpec.describe Gitlab::Ci::Parsers::Security::Common, feature_category: :vulnera
 
       before do
         allow_next_instance_of(described_class) do |parser|
-          allow(parser).to receive(:create_location).and_return(location)
-          allow(parser).to receive(:tracking_data).and_return(tracking_data)
+          allow(parser).to receive_messages(create_location: location, tracking_data: tracking_data)
         end
 
         artifact.each_blob { |blob| described_class.parse!(blob, report, signatures_enabled: signatures_enabled) }
@@ -38,8 +37,7 @@ RSpec.describe Gitlab::Ci::Parsers::Security::Common, feature_category: :vulnera
 
           before do
             allow_next_instance_of(validator_class) do |instance|
-              allow(instance).to receive(:valid?).and_return(valid?)
-              allow(instance).to receive(:errors).and_return(['foo'])
+              allow(instance).to receive_messages(valid?: valid?, errors: ['foo'])
             end
 
             allow(parser).to receive_messages(create_scanner: true, create_scan: true, collate_remediations: [])
@@ -73,27 +71,11 @@ RSpec.describe Gitlab::Ci::Parsers::Security::Common, feature_category: :vulnera
         let(:expected_remediation) { create(:ci_reports_security_remediation, diff: 'dG90YWxseSBsZWdpdGltYXRlIGRpZmYsIDEwLzEwIHdvdWxkIGFwcGx5') }
 
         context 'when one remediation closes two CVEs' do
-          it 'assigns it to both findings' do
+          it 'assigns it to both findings', :aggregate_failures do
             vulnerability1 = report.findings[2]
             vulnerability2 = report.findings[3]
 
             remediation = {
-              'fixes' => [
-                {
-                  'id' => 'vulnerability-3',
-                  __oj_introspection: {
-                    start_byte: 12403,
-                    end_byte: 12447
-                  }
-                },
-                {
-                  'id' => 'vulnerability-4',
-                  __oj_introspection: {
-                    start_byte: 12458,
-                    end_byte: 12502
-                  }
-                }
-              ],
               'summary' => 'this remediates the third and fourth vulnerability',
               'diff' => 'dG90YWxseSBsZWdpdGltYXRlIGRpZmYsIDEwLzEwIHdvdWxkIGFwcGx5',
               __oj_introspection: {
@@ -102,24 +84,20 @@ RSpec.describe Gitlab::Ci::Parsers::Security::Common, feature_category: :vulnera
               }
             }.deep_stringify_keys
 
-            expect(Gitlab::Json.parse(vulnerability1.raw_metadata)['remediations'].first).to include remediation
-            expect(Gitlab::Json.parse(vulnerability2.raw_metadata)['remediations'].first).to include remediation
+            [vulnerability1, vulnerability2].each do |vulnerability|
+              stored_remediation = Gitlab::Json.parse(vulnerability.raw_metadata)['remediations'].first
+
+              expect(stored_remediation).to include remediation
+              expect(stored_remediation).not_to have_key('fixes')
+              expect(vulnerability.remediations.first.byte_offsets).to eq(start_byte: 12376, end_byte: 12661)
+            end
           end
         end
 
-        it 'finds remediation with same id' do
+        it 'finds remediation with same id', :aggregate_failures do
           finding = report.findings[5]
 
           remediation = {
-            'fixes' => [
-              {
-                'id' => 'vulnerability-6',
-                __oj_introspection: {
-                  start_byte: 13117,
-                  end_byte: 13161
-                }
-              }
-            ],
             'summary' => 'this fixed CVE',
             'diff' => 'dG90YWxseSBsZWdpdGltYXRlIGRpZmYsIDEwLzEwIHdvdWxkIGFwcGx5',
             __oj_introspection: {
@@ -127,8 +105,10 @@ RSpec.describe Gitlab::Ci::Parsers::Security::Common, feature_category: :vulnera
               end_byte: 13284
             }
           }.deep_stringify_keys
+          stored_remediation = Gitlab::Json.parse(finding.raw_metadata)['remediations'].first
 
-          expect(Gitlab::Json.parse(finding.raw_metadata)['remediations'].first).to include remediation
+          expect(stored_remediation).to include remediation
+          expect(stored_remediation).not_to have_key('fixes')
           expect(finding.remediations.first.checksum).to eq(expected_remediation.checksum)
         end
 
@@ -137,6 +117,21 @@ RSpec.describe Gitlab::Ci::Parsers::Security::Common, feature_category: :vulnera
 
           expect(Gitlab::Json.parse(finding.raw_metadata)['remediations'].first).to be_nil
           expect(finding.remediations).to match([])
+        end
+
+        context 'when a remediation fix has no id' do
+          it 'does not assign the remediation to a finding without an id', :aggregate_failures do
+            report_data = Gitlab::Json.parse(fixture_file('security_reports/master/gl-common-scanning-report.json'))
+            report_data['vulnerabilities'].last.delete('id')
+            report_data['remediations'] << { 'fixes' => [{}], 'summary' => 'fix without id', 'diff' => 'ZGlmZg==' }
+            report_without_ids = Gitlab::Ci::Reports::Security::Report.new(artifact.file_type, pipeline, 2.weeks.ago)
+
+            described_class.parse!(Gitlab::Json.dump(report_data), report_without_ids, signatures_enabled: signatures_enabled)
+            finding = report_without_ids.findings.last
+
+            expect(Gitlab::Json.parse(finding.raw_metadata)).not_to have_key('id')
+            expect(finding.remediations).to be_empty
+          end
         end
       end
 

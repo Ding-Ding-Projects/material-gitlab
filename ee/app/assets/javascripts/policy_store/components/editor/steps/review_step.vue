@@ -1,24 +1,12 @@
 <script>
-import { GlAlert, GlButton } from '@gitlab/ui';
+import { GlAlert } from '@gitlab/ui';
 import { s__, n__, sprintf } from '~/locale';
-import { EMPTY_CATALOGS } from '../../../catalog/catalogs';
-import { ENFORCEMENT_ENFORCE, ENFORCEMENT_MODES } from '../constants';
-
-const MODE_MESSAGES = {
-  enforce: s__(
-    'PolicyStore|This policy will be enabled for %{scope} in Enforce mode. Violations will be blocked.',
-  ),
-  warn: s__(
-    'PolicyStore|This policy will be enabled for %{scope} in Warn mode. Users will see warnings but will not be blocked.',
-  ),
-  audit: s__(
-    'PolicyStore|This policy will be enabled for %{scope} in Audit mode. Events will be logged only.',
-  ),
-};
+import { EMPTY_CATALOGS } from '../../../utils';
+import { ENFORCEMENT_DEFAULT, ENFORCEMENT_MODES } from '../constants';
 
 export default {
   name: 'ReviewStep',
-  components: { GlAlert, GlButton },
+  components: { GlAlert },
   props: {
     policy: {
       type: Object,
@@ -30,23 +18,19 @@ export default {
       required: false,
       default: () => EMPTY_CATALOGS,
     },
-  },
-  emits: ['edit'],
-  i18n: {
-    policyConfig: s__('PolicyStore|Policy configuration'),
-    policyConfigSubtitle: s__(
-      'PolicyStore|Review your settings before enabling. Use Edit to go back and make changes.',
-    ),
-    details: s__('PolicyStore|Details'),
-    editPolicy: s__('PolicyStore|Edit policy'),
+    saveBlockers: {
+      type: Array,
+      required: false,
+      default: () => [],
+    },
   },
   computed: {
-    policyMode() {
-      return this.policy.mode || ENFORCEMENT_ENFORCE;
-    },
+    // A mode the catalog does not know still has to render as something; the
+    // default is the honest choice, since it is what an unset mode saves as.
     selectedMode() {
       return (
-        ENFORCEMENT_MODES.find(({ value }) => value === this.policyMode) || ENFORCEMENT_MODES[0]
+        ENFORCEMENT_MODES.find(({ value }) => value === this.policy.mode) ||
+        ENFORCEMENT_MODES.find(({ value }) => value === ENFORCEMENT_DEFAULT)
       );
     },
     policyScope() {
@@ -75,12 +59,15 @@ export default {
     alertScope() {
       return this.isTargeted ? this.projectCount : s__('PolicyStore|all projects in the group');
     },
+    // GlAlert has no neutral variant, so Audit's badge variant reads as info here.
     alertVariant() {
-      return this.selectedMode.variant;
+      const { variant } = this.selectedMode;
+      return variant === 'neutral' ? 'info' : variant;
     },
     alertMessage() {
-      return sprintf(MODE_MESSAGES[this.policyMode] || MODE_MESSAGES.enforce, {
+      return sprintf(s__('PolicyStore|This policy will be enabled for %{scope} in %{mode} mode.'), {
         scope: this.alertScope,
+        mode: this.selectedMode.text,
       });
     },
     detailRows() {
@@ -124,9 +111,6 @@ export default {
     },
   },
   methods: {
-    onEdit() {
-      this.$emit('edit');
-    },
     summaryFor(ids, catalog) {
       if (!ids?.length) return s__('PolicyStore|None added');
 
@@ -139,14 +123,20 @@ export default {
 <template>
   <div class="gl-mx-auto gl-flex gl-max-w-3xl gl-flex-col gl-gap-5">
     <div>
-      <h3 class="gl-heading-3 gl-mb-1">{{ $options.i18n.policyConfig }}</h3>
-      <p class="gl-mb-0 gl-text-subtle">{{ $options.i18n.policyConfigSubtitle }}</p>
+      <h3 class="gl-heading-3 gl-mb-1">{{ s__('PolicyStore|Policy configuration') }}</h3>
+      <p class="gl-mb-0 gl-text-subtle">
+        {{
+          s__(
+            'PolicyStore|Review your settings before enabling. Use Back or the steps above to make changes.',
+          )
+        }}
+      </p>
     </div>
 
     <div class="gl-overflow-hidden gl-rounded-base gl-border-1 gl-border-solid gl-border-default">
       <section class="gl-p-5">
         <h4 class="gl-mb-4 gl-text-sm gl-font-bold gl-uppercase gl-text-subtle">
-          {{ $options.i18n.details }}
+          {{ s__('PolicyStore|Details') }}
         </h4>
         <dl class="gl-m-0 gl-flex gl-flex-col gl-gap-3">
           <div
@@ -178,24 +168,23 @@ export default {
           </div>
         </dl>
       </div>
-
-      <div
-        class="gl-flex gl-justify-end gl-border-t-1 gl-border-t-default gl-bg-subtle gl-px-5 gl-py-3 gl-border-t-solid"
-      >
-        <gl-button
-          category="tertiary"
-          size="small"
-          icon="pencil"
-          data-testid="edit-policy"
-          @click="onEdit"
-        >
-          {{ $options.i18n.editPolicy }}
-        </gl-button>
-      </div>
     </div>
 
+    <gl-alert
+      v-if="saveBlockers.length"
+      variant="warning"
+      :title="s__('PolicyStore|Complete the policy before saving')"
+      :dismissible="false"
+      data-testid="save-blockers"
+    >
+      <ul class="gl-mb-0 gl-pl-5">
+        <li v-for="blocker in saveBlockers" :key="blocker">{{ blocker }}</li>
+      </ul>
+    </gl-alert>
+
     <gl-alert :variant="alertVariant" :dismissible="false" data-testid="impact-alert">
-      {{ alertMessage }}
+      <span>{{ alertMessage }}</span>
+      <span>{{ selectedMode.description }}</span>
     </gl-alert>
   </div>
 </template>

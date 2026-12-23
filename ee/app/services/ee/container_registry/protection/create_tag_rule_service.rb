@@ -14,7 +14,7 @@ module EE
             return _('Immutable tag rules require an Ultimate license')
           end
 
-          return if can?(current_user, :create_container_registry_protection_immutable_tag_rule, project)
+          return if Ability.allowed?(current_user, :create_container_registry_protection_immutable_tag_rule, project)
 
           _('Unauthorized to create an immutable protection rule for container image tags')
         end

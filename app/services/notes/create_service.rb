@@ -24,6 +24,8 @@ module Notes
       # only, there is no need be create a note!
 
       execute_quick_actions(note) do |only_commands|
+        next if note.errors.present?
+
         note.check_for_spam(action: :create, user: current_user) if check_for_spam?(only_commands)
 
         after_commit(note) unless importing
@@ -52,7 +54,7 @@ module Notes
 
     def build_note(executing_user)
       Notes::BuildService
-        .new(project, current_user, params.except(:merge_request_diff_head_sha, :scope_validator))
+        .new(project, current_user, params.except(:merge_request_diff_head_sha, :scope_validator, :on_behalf_of_user))
         .execute(executing_user: executing_user)
     end
 
@@ -61,23 +63,57 @@ module Notes
     end
 
     def after_commit(note)
+      worker_params = new_note_worker_params(note)
+
       note.run_after_commit do
         # Complete more expensive operations like sending
         # notifications and post processing in a background worker.
-        NewNoteWorker.perform_async(note.id)
+        if worker_params.empty?
+          NewNoteWorker.perform_async(note.id)
+        else
+          NewNoteWorker.perform_async(note.id, worker_params)
+        end
       end
     end
 
+    def new_note_worker_params(_note)
+      {}
+    end
+
     def execute_quick_actions(note)
-      return yield(false) unless quick_actions_supported?(note)
+      return yield(false) if current_user.support_bot? || !quick_actions_supported?(note)
 
       content, update_params, message, command_names = quick_actions_service.execute(note, quick_action_options)
       only_commands = content.empty?
       note.note = content
 
+      # Handle /internal_note quick action - applies to the note itself, not the noteable
+      if update_params.delete(:internal_note)
+        return yield(false) unless internal_note_valid?(note)
+
+        note.confidential = true
+      end
+
       yield(only_commands)
+      # Commands-only notes are never saved. Any other note must be saved before its update params apply.
+      # A failed note may be resubmitted (e.g. a kept draft), which would apply them again.
+      # Commands that act while being interpreted (e.g. /approve) have already run at this point.
+      return unless only_commands || note.persisted?
 
       do_commands(note, update_params, message, command_names, only_commands)
+    end
+
+    def internal_note_valid?(note)
+      if note.note.blank?
+        note.errors.add(:base, _('Cannot make an empty comment internal'))
+        return false
+      end
+
+      return true if note.start_of_discussion?
+      return true if note.discussion.first_note.confidential?
+
+      note.errors.add(:base, _('Cannot make this reply internal unless the thread is already internal'))
+      false
     end
 
     def quick_actions_supported?(note)
@@ -92,10 +128,10 @@ module Notes
       # Ensure that individual notes that are promoted into discussions are
       # updated in a transaction with the note creation to avoid inconsistencies:
       # https://gitlab.com/gitlab-org/gitlab/-/issues/301237
-      if note.part_of_discussion? && note.discussion.can_convert_to_discussion?
-        note.discussion.convert_to_discussion!.save
-        note.clear_memoization(:discussion)
-      end
+      return unless note.part_of_discussion? && note.discussion.can_convert_to_discussion?
+
+      note.discussion.convert_to_discussion!.save
+      note.clear_memoization(:discussion)
     end
 
     def when_saved(note, skip_capture_diff_note_position: false, skip_merge_status_trigger: false)
@@ -105,34 +141,42 @@ module Notes
       increment_usage_counter(note)
       track_event(note, current_user)
 
-      if note.for_merge_request? && note.start_of_discussion?
-        if !skip_capture_diff_note_position && note.diff_note?
-          Discussions::CaptureDiffNotePositionService.new(note.noteable, note.diff_file&.paths).execute(note.discussion)
-        end
+      return unless note.for_merge_request? && note.start_of_discussion?
 
-        if !skip_merge_status_trigger && note.to_be_resolved?
-          GraphqlTriggers.merge_request_merge_status_updated(note.noteable)
-        end
+      if !skip_capture_diff_note_position && note.diff_note?
+        Discussions::CaptureDiffNotePositionService.new(note.noteable, note.diff_file&.paths).execute(note.discussion)
       end
+
+      return if skip_merge_status_trigger || !note.to_be_resolved?
+
+      GraphqlTriggers.merge_request_merge_status_updated(note.noteable)
     end
 
     def do_commands(note, update_params, message, command_names, only_commands)
       status = ::Notes::QuickActionsStatus.new(
         command_names: command_names&.flatten,
         commands_only: only_commands)
-      status.add_message(message)
 
+      commands_executed = quick_actions_service.commands_executed_count.to_i > 0
+      update_error = quick_actions_update_errors(note, update_params) if commands_executed
+      status.add_message(message_for_status(message, update_error, update_params))
       note.quick_actions_status = status
 
-      return if quick_actions_service.commands_executed_count.to_i == 0
+      return unless commands_executed
 
-      update_error = quick_actions_update_errors(note, update_params)
       if update_error
         note.errors.add(:validation, update_error)
         status.add_error(update_error)
       end
 
       status.add_error(_('Failed to apply commands.')) if only_commands && message.blank?
+    end
+
+    def message_for_status(message, update_error, update_params)
+      return message if update_error.blank?
+      return message unless update_params[:work_item_type] || update_params[:promote_to_epic]
+
+      quick_actions_service.remove_type_change_success_message(message)
     end
 
     def quick_actions_update_errors(note, params)
@@ -161,7 +205,19 @@ module Notes
         "Reviewers #{note.noteable.class.max_number_of_assignees_or_reviewers_message}"
       elsif invalid_assignees?(update_params)
         "Assignees #{note.noteable.class.max_number_of_assignees_or_reviewers_message}"
+      elsif invalid_labels?(note.noteable, update_params)
+        note.noteable.labels_limit_exceeded_message
       end
+    end
+
+    def invalid_labels?(noteable, update_params)
+      return false unless update_params.key?(:add_label_ids) || update_params.key?(:label_ids)
+
+      new_label_ids = update_params[:label_ids] || noteable.label_ids
+      new_label_ids |= update_params[:add_label_ids] if update_params[:add_label_ids]
+      new_label_ids -= update_params[:remove_label_ids] if update_params[:remove_label_ids]
+
+      noteable.labels_limit_exceeded?(new_label_ids.uniq)
     end
 
     def invalid_reviewers?(update_params)
@@ -194,19 +250,10 @@ module Notes
       track_incident_action(user, note.noteable, 'incident_comment') if note.for_issue?
       track_note_creation_in_ipynb(note)
 
-      if note.for_design?
-        track_note_creation(note.noteable.issue,
-          Gitlab::WorkItems::Instrumentation::EventActions::DESIGN_NOTE_CREATE)
-      end
-    end
+      return unless note.for_design?
 
-    def tracking_data_for(note)
-      label = Gitlab.ee? && note.author == Users::Internal.visual_review_bot ? 'anonymous_visual_review_note' : 'note'
-
-      {
-        label: label,
-        value: note.id
-      }
+      track_note_creation(note.noteable.issue,
+        Gitlab::WorkItems::Instrumentation::EventActions::DESIGN_NOTE_CREATE)
     end
 
     def track_note_creation_usage_for_issues(note)

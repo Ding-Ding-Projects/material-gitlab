@@ -34,10 +34,10 @@ RSpec.describe Snippets::CountService, :with_current_organization, feature_categ
   end
 
   describe '#execute' do
-    subject { described_class.new(user, organization_id: current_organization.id, author: user).execute }
+    subject(:counts) { described_class.new(user, organization_id: current_organization.id, author: user).execute }
 
     it 'returns a hash of counts' do
-      expect(subject).to match({
+      expect(counts).to match({
         are_public: 0,
         are_internal: 0,
         are_private: 0,
@@ -51,7 +51,7 @@ RSpec.describe Snippets::CountService, :with_current_organization, feature_categ
       create(:project_snippet, :private, author: user)
       create(:project_snippet, :private, author: create(:user))
 
-      expect(subject).to match({
+      expect(counts).to match({
         are_public: 0,
         are_internal: 0,
         are_private: 1,
@@ -65,7 +65,7 @@ RSpec.describe Snippets::CountService, :with_current_organization, feature_categ
         allow(instance).to receive(:snippet_counts).and_return(nil)
       end
 
-      expect(subject).to match({})
+      expect(counts).to match({})
     end
   end
 end

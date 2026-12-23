@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Groups > Usage quotas > Storage tab', :with_trial_types, :js, :saas, feature_category: :consumables_cost_management do
+RSpec.describe 'Groups > Usage quotas > Storage tab', :with_trial_types, :js, :saas, feature_category: :usage_visibility do
   include NamespaceStorageHelpers
 
   let_it_be(:user) { create(:user) }
@@ -86,7 +86,7 @@ RSpec.describe 'Groups > Usage quotas > Storage tab', :with_trial_types, :js, :s
           visit_usage_quotas_page('storage-quota-tab')
 
           expect(page).to have_css('td[data-label="Total"]', text: '100.0 MiB')
-          expect(page).not_to have_text('of 100.0 MiB')
+          expect(page).to have_no_text('of 100.0 MiB')
         end
       end
     end
@@ -119,7 +119,7 @@ RSpec.describe 'Groups > Usage quotas > Storage tab', :with_trial_types, :js, :s
 
     context 'when user is not allowed to add storage' do
       it 'opens limited access modal' do
-        expect(page).to have_selector('[data-testid="limited-access-modal-id"]')
+        expect(page).to have_css('[data-testid="limited-access-modal-id"]')
         expect(page).to have_content('Changes to subscriptions from GitLab partners require assistance')
       end
     end

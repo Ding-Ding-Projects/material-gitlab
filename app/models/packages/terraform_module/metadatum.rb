@@ -3,7 +3,6 @@
 module Packages
   module TerraformModule
     class Metadatum < ApplicationRecord
-      include Gitlab::Utils::StrongMemoize
       include SemanticVersionable
 
       self.primary_key = :package_id

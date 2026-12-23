@@ -11,7 +11,8 @@ module AuditEvents
         destination.class.respond_to?(:limit_relation)
 
       active_count, limits = if destination.class.limit_scope == Limitable::GLOBAL_SCOPE
-                               [destination.class.active.count, Plan.default.actual_limits]
+                               [destination.class.active.count,
+                                 ::GitlabSubscriptions::SystemDefined::Plan.default.actual_limits]
                              else
                                scope_relation = destination.public_send(destination.class.limit_scope) # rubocop:disable GitlabSecurity/PublicSend -- Need value from Limitable
                                return unless scope_relation

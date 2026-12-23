@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Code Review
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: 머지 리퀘스트 제목 템플릿을 사용하여 프로젝트의 새로운 머지 리퀘스트에 대한 기본 제목 형식을 설정합니다.
 title: 머지 리퀘스트 제목 템플릿
 ---

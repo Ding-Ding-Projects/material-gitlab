@@ -35,7 +35,7 @@ module Database
         end
       end
 
-      def remaining_work_count(*args)
+      def remaining_work_count(*_args)
         0 # the cron worker is the only source of new jobs
       end
 
@@ -109,3 +109,5 @@ module Database
     end
   end
 end
+
+Database::BatchedBackgroundMigration::ExecutionWorker.prepend_mod

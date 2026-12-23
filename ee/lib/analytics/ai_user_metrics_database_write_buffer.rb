@@ -3,11 +3,25 @@
 module Analytics
   # Stores last attributes set for each `user_id` in Redis hash.
   class AiUserMetricsDatabaseWriteBuffer < DatabaseWriteBuffer
+    # One hash replaces what is buffered for that user. The hash is bounded by distinct users, not capped.
     def add(attributes)
-      hkey = attributes[:user_id]
-
       Gitlab::Redis::SharedState.with do |redis|
-        redis.hset(buffer_key, hkey.to_s, attributes.to_json)
+        redis.hset(buffer_key, user_key(attributes), attributes.to_json)
+      end
+    end
+
+    # A failed batch being put back must not overwrite a value tracked since the pop: that one is newer.
+    def requeue(attributes)
+      Gitlab::Redis::SharedState.with do |redis|
+        redis.pipelined do |pipeline|
+          attributes.each { |attrs| pipeline.hsetnx(buffer_key, user_key(attrs), attrs.to_json) }
+        end
+      end
+    end
+
+    def pending
+      Gitlab::Redis::SharedState.with do |redis|
+        redis.hlen(buffer_key).to_i
       end
     end
 
@@ -24,6 +38,13 @@ module Analytics
 
         attributes.compact.map { |attrs| Gitlab::Json.safe_parse(attrs) }
       end
+    end
+
+    private
+
+    # Buffered hashes come back from Redis with string keys.
+    def user_key(attrs)
+      (attrs[:user_id] || attrs['user_id']).to_s
     end
   end
 end

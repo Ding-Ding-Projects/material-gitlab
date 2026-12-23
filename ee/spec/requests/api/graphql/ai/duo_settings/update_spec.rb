@@ -20,7 +20,7 @@ RSpec.describe 'Updating an AI Feature setting', feature_category: :"self-hosted
     )
   end
 
-  let(:application_settings) { ::Gitlab::CurrentSettings.current_application_settings }
+  let(:application_settings) { ::Gitlab::CurrentSettings.writable_application_settings }
 
   let(:mutation_name) { :duo_settings_update }
   let(:mutation_params) do
@@ -88,7 +88,7 @@ RSpec.describe 'Updating an AI Feature setting', feature_category: :"self-hosted
           stub_licensed_features(self_hosted_models: false)
         end
 
-        it_behaves_like 'performs the right authorization'
+        it_behaves_like 'performs the right authorization', :update_ai_self_hosted_model_setting
 
         it 'returns an error about the missing permission' do
           request
@@ -107,7 +107,7 @@ RSpec.describe 'Updating an AI Feature setting', feature_category: :"self-hosted
           stub_licensed_features(self_hosted_models: false)
         end
 
-        it_behaves_like 'performs the right authorization'
+        it_behaves_like 'performs the right authorization', :update_ai_self_hosted_model_setting
 
         it 'returns an error about the missing permission' do
           request
@@ -148,7 +148,7 @@ RSpec.describe 'Updating an AI Feature setting', feature_category: :"self-hosted
           stub_licensed_features(self_hosted_models: false)
         end
 
-        it_behaves_like 'performs the right authorization'
+        it_behaves_like 'performs the right authorization', :update_ai_self_hosted_model_setting
 
         it 'returns an error about the missing permission' do
           request
@@ -200,6 +200,27 @@ RSpec.describe 'Updating an AI Feature setting', feature_category: :"self-hosted
         end
       end
 
+      context 'when attempting to update duo_project_memory_enabled' do
+        let(:mutation_params) { { duo_project_memory_enabled: true } }
+
+        before do
+          stub_licensed_features(code_suggestions: false, ai_chat: false)
+        end
+
+        it 'returns an error about the missing permission' do
+          request
+
+          expect(graphql_errors).to be_present
+          expect(graphql_errors.pluck('message')).to match_array(
+            "You don't have permission to update the setting duo_project_memory_enabled."
+          )
+        end
+
+        it 'does not update the database value' do
+          expect { request }.not_to change { duo_settings.reload.duo_project_memory_enabled }
+        end
+      end
+
       context 'when attempting to update ai minimum access level settings' do
         before do
           stub_licensed_features(code_suggestions: false, ai_chat: false)
@@ -239,6 +260,9 @@ RSpec.describe 'Updating an AI Feature setting', feature_category: :"self-hosted
             include_recommended_allowed
             allow_all_unix_sockets
             allow_project_extension
+            require_sandbox
+            web_search_enabled
+            auto_model_routing_enabled
           ]
         end
 
@@ -258,7 +282,40 @@ RSpec.describe 'Updating an AI Feature setting', feature_category: :"self-hosted
     end
 
     context 'when the user has write access' do
-      it_behaves_like 'performs the right authorization'
+      it_behaves_like 'authorizing granular token permissions for GraphQL', :update_duo_setting do
+        let(:user) { current_user }
+        let(:boundary_object) { :instance }
+        let(:authz_mutation) { graphql_mutation(mutation_name, mutation_params, 'errors') }
+        let(:request) { post_graphql_mutation(authz_mutation, token: { personal_access_token: pat }) }
+      end
+
+      context 'with a granular token' do
+        let(:settings_mutation) do
+          graphql_mutation(mutation_name, mutation_params, 'errors duoSettings { aiGatewayTimeoutSeconds }')
+        end
+
+        it 'returns the settings to a token that can also read them', :aggregate_failures do
+          pat = create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(:instance),
+            permissions: %i[update_duo_setting read_duo_setting])
+
+          post_graphql_mutation(settings_mutation, token: { personal_access_token: pat })
+
+          expect_graphql_errors_to_be_empty
+          expect(graphql_mutation_response(mutation_name).dig('duoSettings', 'aiGatewayTimeoutSeconds')).to eq(100)
+        end
+
+        it 'does not return the settings to a token that can only update them', :aggregate_failures do
+          pat = create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(:instance),
+            permissions: :update_duo_setting)
+
+          post_graphql_mutation(settings_mutation, token: { personal_access_token: pat })
+
+          expect(graphql_mutation_response(mutation_name)).to be_nil
+          expect(application_settings.reload.ai_gateway_timeout_seconds).to eq(100)
+        end
+      end
+
+      it_behaves_like 'performs the right authorization', :update_ai_self_hosted_model_setting
       it_behaves_like 'performs the right authorization for duo_core_features_enabled'
 
       context 'when on a Dedicated instance without self_hosted_models license' do
@@ -622,6 +679,58 @@ RSpec.describe 'Updating an AI Feature setting', feature_category: :"self-hosted
           end
         end
 
+        context 'when updating require_sandbox' do
+          let(:mutation_params) { { require_sandbox: true } }
+
+          it 'updates the field' do
+            request
+
+            result = json_response['data']['duoSettingsUpdate']
+
+            expect(duo_settings.reload.require_sandbox).to be(true)
+            expect(result['duoSettings']).to include(
+              'requireSandbox' => true
+            )
+          end
+        end
+
+        context 'when updating web_search_enabled' do
+          let(:mutation_params) { { web_search_enabled: true } }
+
+          it 'updates the field' do
+            request
+
+            result = json_response['data']['duoSettingsUpdate']
+
+            expect(duo_settings.reload.web_search_enabled).to be(true)
+            expect(result['duoSettings']).to include('webSearchEnabled' => true)
+          end
+        end
+
+        context 'when updating auto_model_routing_enabled' do
+          let(:mutation_params) { { auto_model_routing_enabled: false } }
+
+          it 'updates the field' do
+            request
+
+            expect(json_response['data']['duoSettingsUpdate']['errors']).to eq([])
+            expect(application_settings.reload.auto_model_routing_enabled).to be(false)
+          end
+
+          context 'when duo_developer_model_routing is disabled' do
+            before do
+              stub_feature_flags(duo_developer_model_routing: false)
+            end
+
+            it 'ignores the value' do
+              request
+
+              expect(json_response['data']['duoSettingsUpdate']['errors']).to eq([])
+              expect(application_settings.reload.auto_model_routing_enabled).to be_nil
+            end
+          end
+        end
+
         context 'when updating duo_cli_enabled' do
           let(:mutation_params) { { duo_cli_enabled: false } }
 
@@ -647,6 +756,22 @@ RSpec.describe 'Updating an AI Feature setting', feature_category: :"self-hosted
           end
         end
 
+        context 'when updating duo_project_memory_enabled' do
+          let(:mutation_params) { { duo_project_memory_enabled: true } }
+
+          it 'updates the duo_project_memory_enabled setting' do
+            expect(duo_settings.duo_project_memory_enabled).to be(false)
+
+            request
+
+            result = json_response['data']['duoSettingsUpdate']
+
+            expect(result['errors']).to eq([])
+            expect(result['duoSettings']).to include('duoProjectMemoryEnabled' => true)
+            expect { duo_settings.reload }.to change { duo_settings.duo_project_memory_enabled }.from(false).to(true)
+          end
+        end
+
         context 'when re-enabling duo_cli_enabled' do
           let(:mutation_params) { { duo_cli_enabled: true } }
 
@@ -662,6 +787,73 @@ RSpec.describe 'Updating an AI Feature setting', feature_category: :"self-hosted
             expect(result['errors']).to eq([])
             expect { duo_settings.reload }.to change { duo_settings.duo_cli_enabled }.from(false).to(true)
           end
+        end
+      end
+    end
+
+    context 'when updating claude_oauth_application_id' do
+      let_it_be(:claude_app) do
+        create(:oauth_application, :without_owner, organization: current_user.organization, scopes: 'mcp')
+      end
+
+      let(:mutation_params) { { claude_oauth_application_id: claude_app.to_global_id.to_s } }
+      let(:result) { graphql_mutation_response(mutation_name) }
+
+      it 'stores the application and returns it' do
+        request
+
+        expect(result['errors']).to eq([])
+        expect(result['duoSettings']['claudeOauthApplicationId']).to eq(claude_app.to_global_id.to_s)
+        expect(duo_settings.reload.claude_oauth_application).to eq(claude_app)
+      end
+
+      context 'when the value is null' do
+        let(:mutation_params) { { claude_oauth_application_id: nil } }
+
+        before do
+          duo_settings.update!(claude_oauth_application: claude_app)
+        end
+
+        it 'clears the application' do
+          request
+
+          expect(result['errors']).to eq([])
+          expect(duo_settings.reload.claude_oauth_application_id).to be_nil
+        end
+      end
+
+      context 'when the argument is omitted' do
+        let(:mutation_params) { { duo_cli_enabled: false } }
+
+        before do
+          duo_settings.update!(claude_oauth_application: claude_app)
+        end
+
+        it 'keeps the stored application' do
+          request
+
+          expect(result['errors']).to eq([])
+          expect(duo_settings.reload.claude_oauth_application_id).to eq(claude_app.id)
+        end
+      end
+
+      context 'when the application is owned by a user' do
+        let_it_be(:user_app) { create(:oauth_application, organization: current_user.organization, scopes: 'mcp') }
+
+        let(:mutation_params) { { claude_oauth_application_id: user_app.to_global_id.to_s } }
+        let(:instance_wide_error) do
+          s_('AiSettings|The Claude OAuth application must be an instance-wide application added by an administrator.')
+        end
+
+        before do
+          duo_settings.update!(claude_oauth_application: claude_app)
+        end
+
+        it 'returns an error and keeps the current value' do
+          request
+
+          expect(result['errors']).to contain_exactly(instance_wide_error)
+          expect(duo_settings.reload.claude_oauth_application_id).to eq(claude_app.id)
         end
       end
     end

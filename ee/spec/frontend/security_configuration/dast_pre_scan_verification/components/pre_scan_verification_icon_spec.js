@@ -36,11 +36,15 @@ describe('PreScanVerificationIcon', () => {
     expect(findLoadingIcon().exists()).toBe(false);
   });
 
-  it('should render loading icon when in progress', () => {
-    createComponent({ status: PRE_SCAN_VERIFICATION_STATUS.IN_PROGRESS });
+  describe('when in progress', () => {
+    beforeEach(() => {
+      createComponent({ status: PRE_SCAN_VERIFICATION_STATUS.IN_PROGRESS });
+    });
 
-    expect(findLoadingIcon().exists()).toBe(true);
-    expect(findBasicIcon().exists()).toBe(false);
+    it('should render loading icon', () => {
+      expect(findLoadingIcon().exists()).toBe(true);
+      expect(findBasicIcon().exists()).toBe(false);
+    });
   });
 
   it('should fall back to a default styling if status is invalid', () => {

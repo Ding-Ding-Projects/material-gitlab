@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe Mcp::Tools::WorkItems::GetWorkItemNotesTool, feature_category: :mcp_server do
+  let(:not_found_error) { ::Mcp::Tools::Concerns::ResourceFinder::ResourceNotFoundError }
+
   let_it_be(:user) { create(:user) }
   let_it_be(:project) { create(:project, :public) }
   let_it_be(:work_item) { create(:work_item, :issue, project: project, iid: 42) }
@@ -10,19 +12,24 @@ RSpec.describe Mcp::Tools::WorkItems::GetWorkItemNotesTool, feature_category: :m
   let_it_be(:note2) { create(:note, noteable: work_item, project: project, author: user, note: 'Second comment') }
 
   let(:params) { { project_id: project.id.to_s, work_item_iid: work_item.iid } }
-  let(:tool) { described_class.new(current_user: user, params: params) }
+  let(:tool) { described_class.new(current_user: user, params: params, access_token: nil) }
 
   before_all do
     project.add_developer(user)
   end
 
+  describe 'cursor-only backward pagination' do
+    let(:params) { super().merge(before: 'previous_page') }
+
+    it 'uses the notes page size and retains the backward cursor' do
+      expect(tool.build_variables.slice(:first, :after, :last, :before))
+        .to eq(last: 100, before: 'previous_page')
+    end
+  end
+
   describe 'versioning' do
     it 'registers version 0.1.0' do
-      expect(tool.version).to eq(Mcp::Tools::Concerns::Constants::VERSIONS[:v0_1_0])
-    end
-
-    it 'has correct operation name for version 0.1.0' do
-      expect(tool.operation_name).to eq('workItem')
+      expect(tool.version).to eq('0.1.0')
     end
 
     it 'has correct GraphQL operation for version 0.1.0' do
@@ -45,50 +52,38 @@ RSpec.describe Mcp::Tools::WorkItems::GetWorkItemNotesTool, feature_category: :m
       expect(tool).to have_received(:resolve_work_item_id)
     end
 
-    it 'omits pagination parameters when not provided' do
+    it 'defaults to forward pagination when no pagination params are provided', :aggregate_failures do
       variables = tool.build_variables
 
+      expect(variables[:first]).to eq(described_class::DEFAULT_NOTES_PAGE_SIZE)
       expect(variables).not_to have_key(:after)
       expect(variables).not_to have_key(:before)
-      expect(variables).not_to have_key(:first)
       expect(variables).not_to have_key(:last)
     end
 
-    it 'includes after parameter when provided' do
-      params[:after] = 'cursor123'
+    it 'uses forward pagination with after cursor', :aggregate_failures do
+      params[:first] = 25
+      params[:after] = 'cursor1'
       variables = tool.build_variables
 
-      expect(variables[:after]).to eq('cursor123')
+      expect(variables[:first]).to eq(25)
+      expect(variables[:after]).to eq('cursor1')
     end
 
-    it 'includes before parameter when provided' do
-      params[:before] = 'cursor456'
-      variables = tool.build_variables
-
-      expect(variables[:before]).to eq('cursor456')
-    end
-
-    it 'includes first parameter when provided' do
-      params[:first] = 20
-      variables = tool.build_variables
-
-      expect(variables[:first]).to eq(20)
-    end
-
-    it 'includes last parameter when provided' do
+    it 'uses backward pagination when only last is provided' do
       params[:last] = 10
       variables = tool.build_variables
 
       expect(variables[:last]).to eq(10)
     end
 
-    it 'includes all pagination parameters when provided' do
-      params[:after] = 'cursor1'
-      params[:first] = 25
+    it 'uses backward pagination with before cursor', :aggregate_failures do
+      params[:last] = 10
+      params[:before] = 'cursor456'
       variables = tool.build_variables
 
-      expect(variables[:after]).to eq('cursor1')
-      expect(variables[:first]).to eq(25)
+      expect(variables[:last]).to eq(10)
+      expect(variables[:before]).to eq('cursor456')
     end
   end
 
@@ -133,7 +128,7 @@ RSpec.describe Mcp::Tools::WorkItems::GetWorkItemNotesTool, feature_category: :m
       let(:result) do
         {
           'errors' => ['Some error occurred'],
-          'data' => { 'workItem' => { 'widgets' => [] } }
+          'data' => { 'workItem' => { 'features' => { 'notes' => nil } } }
         }
       end
 
@@ -163,7 +158,7 @@ RSpec.describe Mcp::Tools::WorkItems::GetWorkItemNotesTool, feature_category: :m
     context 'when no notes are found' do
       let(:result) do
         {
-          'data' => { 'workItem' => { 'widgets' => [] } }
+          'data' => { 'workItem' => { 'features' => { 'notes' => nil } } }
         }
       end
 
@@ -178,7 +173,7 @@ RSpec.describe Mcp::Tools::WorkItems::GetWorkItemNotesTool, feature_category: :m
   end
 
   describe '#extract_notes' do
-    context 'when widgets contain notes with count' do
+    context 'when the notes feature has notes with count' do
       let(:notes_data) do
         {
           'count' => 5,
@@ -187,17 +182,9 @@ RSpec.describe Mcp::Tools::WorkItems::GetWorkItemNotesTool, feature_category: :m
         }
       end
 
-      let(:structured_content) do
-        {
-          'widgets' => [
-            { 'type' => 'DESCRIPTION' },
-            { 'notes' => notes_data },
-            { 'type' => 'ASSIGNEES' }
-          ]
-        }
-      end
+      let(:structured_content) { { 'features' => { 'notes' => { 'notes' => notes_data } } } }
 
-      it 'extracts notes with count from widgets array' do
+      it 'extracts notes with count from the notes feature' do
         result = tool.send(:extract_notes, structured_content)
 
         expect(result).to eq(notes_data)
@@ -205,15 +192,8 @@ RSpec.describe Mcp::Tools::WorkItems::GetWorkItemNotesTool, feature_category: :m
       end
     end
 
-    context 'when widgets do not contain notes' do
-      let(:structured_content) do
-        {
-          'widgets' => [
-            { 'type' => 'DESCRIPTION' },
-            { 'type' => 'ASSIGNEES' }
-          ]
-        }
-      end
+    context 'when the notes feature is null' do
+      let(:structured_content) { { 'features' => { 'notes' => nil } } }
 
       it 'returns nil' do
         result = tool.send(:extract_notes, structured_content)
@@ -222,8 +202,8 @@ RSpec.describe Mcp::Tools::WorkItems::GetWorkItemNotesTool, feature_category: :m
       end
     end
 
-    context 'when widgets is nil' do
-      let(:structured_content) { { 'widgets' => nil } }
+    context 'when features is nil' do
+      let(:structured_content) { { 'features' => nil } }
 
       it 'returns nil' do
         result = tool.send(:extract_notes, structured_content)
@@ -235,16 +215,6 @@ RSpec.describe Mcp::Tools::WorkItems::GetWorkItemNotesTool, feature_category: :m
     context 'when structured_content is nil' do
       it 'returns nil' do
         result = tool.send(:extract_notes, nil)
-
-        expect(result).to be_nil
-      end
-    end
-
-    context 'when widgets is empty array' do
-      let(:structured_content) { { 'widgets' => [] } }
-
-      it 'returns nil' do
-        result = tool.send(:extract_notes, structured_content)
 
         expect(result).to be_nil
       end
@@ -313,11 +283,36 @@ RSpec.describe Mcp::Tools::WorkItems::GetWorkItemNotesTool, feature_category: :m
       end
     end
 
+    it 'continues backward using only the returned start cursor', :aggregate_failures do
+      result = described_class.new(current_user: user, params: params.merge(last: 1), access_token: nil).execute
+      last_page = result[:structuredContent]
+      cursor = last_page['pageInfo']['startCursor']
+
+      result = described_class.new(current_user: user, params: params.merge(before: cursor), access_token: nil).execute
+      previous_page = result[:structuredContent]
+
+      expect(result[:isError]).to be(false)
+      expect(previous_page['nodes'].pluck('id')).to include(note1.to_global_id.to_s)
+      expect(previous_page['nodes'].pluck('id')).not_to include(last_page['nodes'].first['id'])
+    end
+
+    context 'when both first and last are provided' do
+      let(:params) { super().merge(first: 10, last: 5) }
+
+      it 'succeeds using forward pagination', :aggregate_failures do
+        result = tool.execute
+
+        expect(result[:isError]).to be(false)
+        expect(result[:structuredContent]['nodes']).to be_an(Array)
+      end
+    end
+
     context 'when work item does not exist' do
       let(:params) { { project_id: project.id.to_s, work_item_iid: non_existing_record_iid } }
 
       it 'raises error before executing GraphQL' do
-        expect { tool.execute }.to raise_error(ArgumentError, "Work item ##{non_existing_record_iid} not found")
+        expect { tool.execute }
+          .to raise_error(not_found_error, "Work item ##{non_existing_record_iid} not found or inaccessible")
       end
     end
 
@@ -326,8 +321,8 @@ RSpec.describe Mcp::Tools::WorkItems::GetWorkItemNotesTool, feature_category: :m
       let_it_be(:private_work_item) { create(:work_item, :issue, project: private_project, iid: 1) }
       let(:params) { { project_id: private_project.id.to_s, work_item_iid: private_work_item.iid } }
 
-      it 'raises error before executing GraphQL' do
-        expect { tool.execute }.to raise_error(ArgumentError, /Access denied to project/)
+      it 'raises a uniform not-found error before executing GraphQL' do
+        expect { tool.execute }.to raise_error(StandardError, /not found or inaccessible/)
       end
     end
   end

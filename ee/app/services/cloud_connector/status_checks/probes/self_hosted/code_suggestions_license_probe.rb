@@ -33,6 +33,12 @@ module CloudConnector
             return unless user
             return if Ability.allowed?(user, :access_code_suggestions)
 
+            unless ::Gitlab::CurrentSettings.duo_code_suggestions_enabled
+              errors.add(:base, _('Code Suggestions is turned off for this instance.'))
+
+              return
+            end
+
             if ::License.feature_available?(:code_suggestions)
               text = _(
                 'License includes access to Code Suggestions, but you lack the necessary ' \

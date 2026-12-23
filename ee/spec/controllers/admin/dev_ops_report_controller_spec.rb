@@ -8,7 +8,7 @@ RSpec.describe Admin::DevOpsReportController, feature_category: :devops_reports 
       expect(controller.show_adoption?).to be false
     end
 
-    context "'devops_adoption' license feature is enabled" do
+    context "when 'devops_adoption' license feature is enabled" do
       before do
         stub_licensed_features(devops_adoption: true)
       end
@@ -18,7 +18,7 @@ RSpec.describe Admin::DevOpsReportController, feature_category: :devops_reports 
       end
     end
 
-    context "'devops_adoption' is enabled through usage ping features" do
+    context "when 'devops_adoption' is enabled through usage ping features" do
       before do
         stub_usage_ping_features(true)
       end

@@ -25,9 +25,11 @@ module GitlabSubscriptions
             quantity > 0
           end
 
+          # rubocop: disable CodeReuse/ActiveRecord -- SystemDefined::AddOn is a fixed items model, not a real AR model
           def add_on
-            GitlabSubscriptions::AddOn.find_or_create_by_name(name)
+            GitlabSubscriptions::SystemDefined::AddOn.find_by!(name: name.to_s)
           end
+          # rubocop: enable CodeReuse/ActiveRecord
           strong_memoize_attr :add_on
 
           def starts_at
@@ -65,7 +67,9 @@ module GitlabSubscriptions
             return [] unless add_ons_in_license
 
             add_ons_in_license.map do |info_hash|
-              attributes = info_hash.slice(:quantity, :started_on, :expires_on, :purchase_xid, :trial)
+              attributes = info_hash.slice(
+                :quantity, :started_on, :expires_on, :purchase_xid, :trial, :exclude_classic_duo
+              )
 
               Info.new(**attributes)
             end.filter(&:active?)

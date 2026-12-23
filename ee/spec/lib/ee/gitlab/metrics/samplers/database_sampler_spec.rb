@@ -3,12 +3,12 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::Metrics::Samplers::DatabaseSampler, feature_category: :database do
-  subject { described_class.new }
+  subject(:sampler) { described_class.new }
 
   describe '#sample' do
     before do
       described_class::METRIC_DESCRIPTIONS.each_key do |metric|
-        allow(subject.metrics[metric]).to receive(:set)
+        allow(sampler.metrics[metric]).to receive(:set)
       end
     end
 
@@ -17,13 +17,13 @@ RSpec.describe Gitlab::Metrics::Samplers::DatabaseSampler, feature_category: :da
 
       context 'when Geo is enabled' do
         it 'samples connection pool statistics' do
-          expect(subject.metrics[:size]).to receive(:set).with(labels, a_value >= 1)
-          expect(subject.metrics[:connections]).to receive(:set).with(labels, a_value >= 0)
-          expect(subject.metrics[:busy]).to receive(:set).with(labels, a_value >= 0)
-          expect(subject.metrics[:dead]).to receive(:set).with(labels, a_value >= 0)
-          expect(subject.metrics[:waiting]).to receive(:set).with(labels, a_value >= 0)
+          expect(sampler.metrics[:size]).to receive(:set).with(labels, a_value >= 1)
+          expect(sampler.metrics[:connections]).to receive(:set).with(labels, a_value >= 0)
+          expect(sampler.metrics[:busy]).to receive(:set).with(labels, a_value >= 0)
+          expect(sampler.metrics[:dead]).to receive(:set).with(labels, a_value >= 0)
+          expect(sampler.metrics[:waiting]).to receive(:set).with(labels, a_value >= 0)
 
-          subject.sample
+          sampler.sample
         end
       end
 
@@ -33,15 +33,15 @@ RSpec.describe Gitlab::Metrics::Samplers::DatabaseSampler, feature_category: :da
         end
 
         it 'records no samples' do
-          expect(subject.metrics[:size]).not_to receive(:set).with(labels, anything)
+          expect(sampler.metrics[:size]).not_to receive(:set).with(labels, anything)
 
-          subject.sample
+          sampler.sample
         end
 
         it 'still records samples for other connections' do
-          expect(subject.metrics[:size]).to receive(:set)
+          expect(sampler.metrics[:size]).to receive(:set)
 
-          subject.sample
+          sampler.sample
         end
       end
     end

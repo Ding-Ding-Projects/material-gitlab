@@ -1,7 +1,7 @@
 ---
 stage: GitLab Delivery
 group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: GitLabのすべてのコンポーネントを、4つの標準化されたサイズのCloud Nativeリファレンスアーキテクチャと外部のPostgreSQL、Redis、オブジェクトストレージを使用してKubernetesにデプロイします。
 title: 'リファレンスアーキテクチャ: Cloud Native'
 ---

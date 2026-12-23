@@ -4,6 +4,7 @@ module Security
   module ScanProfiles
     class CleanOldNamespaceConnectionsService
       include Gitlab::ExclusiveLeaseHelpers
+      include Security::ScanProfiles::SchedulesTriageCoverageUpdate
 
       NAMESPACE_BATCH_SIZE = 200
       PROJECT_BATCH_SIZE = 100
@@ -95,7 +96,10 @@ module Security
       end
 
       def delete_scan_profile_projects(project_ids)
-        Security::ScanProfileProject.by_project_id(project_ids).not_in_root_namespace(root_ancestor).delete_all
+        scope = Security::ScanProfileProject.by_project_id(project_ids).not_in_root_namespace(root_ancestor)
+        deleted_rows = scope.delete_all_returning(:project_id, :security_scan_profile_id)
+
+        enqueue_triage_coverage_update(remediation_project_ids(deleted_rows))
       end
 
       def lock_retry_options

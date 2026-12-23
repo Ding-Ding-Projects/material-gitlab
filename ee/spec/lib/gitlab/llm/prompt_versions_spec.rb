@@ -112,7 +112,6 @@ RSpec.describe Gitlab::Llm::PromptVersions, feature_category: :ai_abstraction_la
     "generate_description" | "claude_3" | "^1.0.0"
     "generate_description" | "amazon_q" | "^1.0.0"
     "glab_ask_git_command" | nil | "^1.0.0"
-    "measure_comment_temperature" | nil | "^1.0.0"
     "model_configuration/check" | "claude_3" | "^1.0.0"
     "model_configuration/check" | "codegemma" | "^1.0.0"
     "model_configuration/check" | "codellama" | "^1.0.0"

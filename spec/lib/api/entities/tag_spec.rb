@@ -52,6 +52,18 @@ RSpec.describe API::Entities::Tag, feature_category: :source_code_management do
           is_expected.to include(release: nil)
         end
       end
+
+      context 'when the user cannot read releases' do
+        let(:entity) { described_class.new(tag, project: project, releases: releases, current_user: user) }
+
+        before do
+          project.update!(visibility_level: Gitlab::VisibilityLevel::PRIVATE)
+        end
+
+        it 'does not expose the release' do
+          is_expected.not_to have_key(:release)
+        end
+      end
     end
   end
 end

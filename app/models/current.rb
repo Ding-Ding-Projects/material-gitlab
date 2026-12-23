@@ -16,18 +16,27 @@ class Current < ActiveSupport::CurrentAttributes
 
   # watch background jobs need to reset on each job if using
   attribute :organization, :organization_assigned
+
+  # The Gitlab::Current::Organization resolver behind #organization - only
+  # ever set from a real HTTP request, unlike #organization itself.
+  attribute :organization_resolver
+
   attribute :data_context
   attribute :token_info
   attribute :granular_denied_permissions
 
   attribute :cells_claims_leases
 
-  # TODO: After updating to Rails 7.2, move this logic to the attribute default.
+  # Deliberately lazy rather than a CurrentAttributes default: a default is
+  # resolved on reset, which in specs happens before stub_config_cell applies,
+  # silently disabling claiming.
+  #
+  # skip_sequence_alteration gates the other Topology Service calls in the DB
+  # configure path (cell enabled but no reachable service); claiming follows suit.
   def cells_claims_leases?
     if cells_claims_leases.nil?
       self.cells_claims_leases =
-        Gitlab.config.cell.enabled &&
-        Feature.enabled?(:cells_unique_claims) # rubocop:disable Gitlab/FeatureFlagWithoutActor -- We can't easily tie this to an actor
+        Gitlab.config.cell.enabled && !Gitlab.config.cell.database.skip_sequence_alteration
     end
 
     cells_claims_leases
@@ -47,7 +56,14 @@ class Current < ActiveSupport::CurrentAttributes
 
     Gitlab::ApplicationContext.push(organization: value)
 
-    super(value)
+    super
+  end
+
+  def data_context=(value)
+    # Sidekiq jobs get the data context from the application context of their caller.
+    Gitlab::ApplicationContext.push(data_context: value)
+
+    super
   end
 
   def organization
@@ -58,6 +74,21 @@ class Current < ActiveSupport::CurrentAttributes
     Gitlab::Organizations::FallbackOrganizationTracker.trigger
 
     super
+  end
+
+  # @note Bypasses the one-shot `organization=` on purpose; only WorkerContext#with_context calls this.
+  def with_organization(organization)
+    block_attributes = %i[organization organization_assigned data_context]
+    previous = attributes.slice(*block_attributes)
+    self.attributes = attributes.merge(
+      organization: organization,
+      organization_assigned: true,
+      data_context: Gitlab::Current::DataContext.new(organization: organization)
+    )
+
+    yield
+  ensure
+    self.attributes = attributes.except(*block_attributes).merge(previous)
   end
 
   def add_granular_denied_permissions(permissions)
@@ -74,7 +105,7 @@ class Current < ActiveSupport::CurrentAttributes
 
   # Do not allow to reset this
   def organization_assigned=(value)
-    organization_assigned || super(value)
+    organization_assigned || super
   end
 end
 # rubocop:enable Gitlab/NamespacedClass

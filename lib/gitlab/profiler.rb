@@ -18,7 +18,7 @@ module Gitlab
       lib/gitlab/tracing/
       lib/gitlab/profiler.rb
       lib/gitlab/correlation_id.rb
-      lib/gitlab/webpack/dev_server_middleware.rb
+      lib/gitlab/rspack/dev_server_middleware.rb
       lib/gitlab/sidekiq_status/
       lib/gitlab/sidekiq_logging/
       lib/gitlab/sidekiq_middleware/
@@ -109,7 +109,7 @@ module Gitlab
             super
 
             Gitlab::BacktraceCleaner.clean_backtrace(caller).each do |caller_line|
-              stripped_caller_line = caller_line.sub("#{Rails.root}/", '')
+              stripped_caller_line = caller_line.sub("#{Rails.root}#{File::SEPARATOR}", '')
 
               super("  ↳ #{stripped_caller_line}")
             end

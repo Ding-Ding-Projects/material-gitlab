@@ -1,8 +1,9 @@
 ---
 stage: Plan
-group: Knowledge
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Planner Intelligence
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Create a GitLab Pages website from a project template
+description: Create a GitLab Pages website from a project template for a static site generator.
 ---
 
 {{< details >}}
@@ -18,15 +19,15 @@ You can create a new project from a template and run the CI/CD pipeline to gener
 Use a template when you want to test GitLab Pages or start a new project that's already
 configured to generate a Pages site.
 
-1. In the upper-right corner, select **Create new** ({{< icon name="plus" >}}) and **New project/repository**.
-1. Select **Create from Template**.
-1. Next to one of the templates starting with **Pages**, select **Use template**.
-1. Complete the form and select **Create project**.
-1. In the left sidebar, select **Build** > **Pipelines**
-   and select **New pipeline** to trigger GitLab CI/CD to build and deploy your
+1. In the upper-right corner, select {{< ui text="Create new" >}} ({{< icon name="plus" >}}) and {{< ui text="New project/repository" >}}.
+1. Select {{< ui text="ProjectsNew|Create from template" >}}.
+1. Next to one of the templates starting with **Pages**, select {{< ui text="Use template" >}}.
+1. Complete the form and select {{< ui text="Create project" >}}.
+1. In the left sidebar, select {{< ui text="Navigation|Build" >}} > {{< ui text="Pipelines" >}}
+   and select {{< ui text="Pipeline|New pipeline" >}} to trigger GitLab CI/CD to build and deploy your
    site.
 
-When the pipeline is finished, go to **Deploy** > **Pages** to find the link to
+When the pipeline is finished, go to {{< ui text="Navigation|Deploy" >}} > {{< ui text="Pages" >}} to find the link to
 your Pages website.
 
 For every change pushed to your repository, GitLab CI/CD runs a new pipeline

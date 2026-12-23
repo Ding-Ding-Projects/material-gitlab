@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 gitlab_dedicated: no
 title: LDAP Rake tasks
 ---
@@ -308,5 +308,5 @@ echo -e "main:\n  password: '123'" | sudo RAILS_ENV=production -u git -H bundle 
   It can also be used as a receiving application for secrets out of Google Cloud:
 
   ```shell
-  gcloud secrets versions access latest --secret="my-test-secret" > $1 | sudo gitlab-rake gitlab:ldap:secret:write
+  gcloud secrets versions access latest --secret="my-test-secret" | sudo gitlab-rake gitlab:ldap:secret:write
   ```

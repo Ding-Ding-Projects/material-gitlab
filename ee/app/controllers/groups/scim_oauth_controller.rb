@@ -4,9 +4,10 @@ class Groups::ScimOauthController < Groups::ApplicationController
   include SamlAuthorization
 
   before_action :require_top_level_group
-  before_action :authorize_manage_saml!
+  before_action :authorize_reset_scim_token!
   before_action :check_group_saml_available!
   before_action :check_group_saml_configured
+  before_action :check_group_saml_provider_enabled!, unless: :existing_scim_token?
 
   feature_category :user_management
 
@@ -31,4 +32,10 @@ class Groups::ScimOauthController < Groups::ApplicationController
     end
   end
   # rubocop: enable CodeReuse/ActiveRecord
+
+  private
+
+  def existing_scim_token?
+    GroupScimAuthAccessToken.find_by_group_id(@group.id).present?
+  end
 end

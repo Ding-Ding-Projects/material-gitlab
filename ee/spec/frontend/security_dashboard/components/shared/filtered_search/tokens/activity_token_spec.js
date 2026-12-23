@@ -147,140 +147,170 @@ describe('ActivityToken', () => {
     const policyViolationsGroupHeaders = ['Policy violations'];
     const policyActionsGroupHeaders = ['Policy actions'];
 
-    it.each`
+    describe.each`
       resolveVulnerabilityWithAi | expectedOptions
       ${true}                    | ${[...baseOptions, ...aiResolutionOptions, ...policyActionsOptions]}
       ${false}                   | ${[...baseOptions, ...policyActionsOptions]}
     `(
-      'shows the dropdown with correct options when resolveVulnerabilityWithAi=$resolveVulnerabilityWithAi',
+      'when resolveVulnerabilityWithAi=$resolveVulnerabilityWithAi',
       ({ resolveVulnerabilityWithAi, expectedOptions }) => {
-        createWrapperWithAbility({ resolveVulnerabilityWithAi });
-        const findDropdownOptions = () =>
-          wrapper.findAllComponents(SearchSuggestion).wrappers.map((c) => c.text());
+        beforeEach(() => {
+          createWrapperWithAbility({ resolveVulnerabilityWithAi });
+        });
 
-        expect(findDropdownOptions()).toEqual(expectedOptions);
+        it('shows the dropdown with correct options', () => {
+          const findDropdownOptions = () =>
+            wrapper.findAllComponents(SearchSuggestion).wrappers.map((c) => c.text());
+
+          expect(findDropdownOptions()).toEqual(expectedOptions);
+        });
       },
     );
 
-    it.each`
+    describe.each`
       accessAdvancedVulnerabilityManagement | duoAgentPlatformAvailable | expectedOptions
       ${true}                               | ${true}                   | ${[...baseOptions, ...aiFpOptions]}
       ${true}                               | ${false}                  | ${baseOptions}
       ${false}                              | ${true}                   | ${baseOptions}
     `(
-      'shows the dropdown with correct options when ' +
-        'accessAdvancedVulnerabilityManagement=$accessAdvancedVulnerabilityManagement and ' +
+      'when accessAdvancedVulnerabilityManagement=$accessAdvancedVulnerabilityManagement and ' +
         'duoAgentPlatformAvailable=$duoAgentPlatformAvailable',
       ({ accessAdvancedVulnerabilityManagement, duoAgentPlatformAvailable, expectedOptions }) => {
-        createWrapperWithAbility({
-          accessAdvancedVulnerabilityManagement,
-          provide: {
-            duoAgentPlatformAvailable,
-            dashboardType: DASHBOARD_TYPE_INSTANCE,
-          },
+        beforeEach(() => {
+          createWrapperWithAbility({
+            accessAdvancedVulnerabilityManagement,
+            provide: {
+              duoAgentPlatformAvailable,
+              dashboardType: DASHBOARD_TYPE_INSTANCE,
+            },
+          });
         });
-        const findDropdownOptions = () =>
-          wrapper.findAllComponents(SearchSuggestion).wrappers.map((c) => c.text());
 
-        expect(findDropdownOptions()).toEqual(expectedOptions);
+        it('shows the dropdown with correct options', () => {
+          const findDropdownOptions = () =>
+            wrapper.findAllComponents(SearchSuggestion).wrappers.map((c) => c.text());
+
+          expect(findDropdownOptions()).toEqual(expectedOptions);
+        });
       },
     );
 
-    it.each`
+    describe.each`
       dashboardType              | accessAdvancedVulnerabilityManagement | expectedOptions
       ${DASHBOARD_TYPE_PROJECT}  | ${true}                               | ${[...baseOptions, ...policyViolationOptions, ...policyActionsOptions]}
       ${DASHBOARD_TYPE_PROJECT}  | ${false}                              | ${[...baseOptions, ...policyActionsOptions]}
       ${DASHBOARD_TYPE_GROUP}    | ${true}                               | ${[...baseOptions, ...policyViolationOptions, ...policyActionsOptions]}
       ${DASHBOARD_TYPE_INSTANCE} | ${true}                               | ${baseOptions}
     `(
-      'shows the dropdown with correct options when dashboardType=$dashboardType and accessAdvancedVulnerabilityManagement=$accessAdvancedVulnerabilityManagement',
+      'when dashboardType=$dashboardType and accessAdvancedVulnerabilityManagement=$accessAdvancedVulnerabilityManagement',
       ({ dashboardType, accessAdvancedVulnerabilityManagement, expectedOptions }) => {
-        createWrapperWithAbility({
-          accessAdvancedVulnerabilityManagement,
-          provide: { dashboardType },
+        beforeEach(() => {
+          createWrapperWithAbility({
+            accessAdvancedVulnerabilityManagement,
+            provide: { dashboardType },
+          });
         });
 
-        const findDropdownOptions = () =>
-          wrapper.findAllComponents(SearchSuggestion).wrappers.map((c) => c.text());
+        it('shows the dropdown with correct options', () => {
+          const findDropdownOptions = () =>
+            wrapper.findAllComponents(SearchSuggestion).wrappers.map((c) => c.text());
 
-        expect(findDropdownOptions()).toEqual(expectedOptions);
+          expect(findDropdownOptions()).toEqual(expectedOptions);
+        });
       },
     );
 
-    it('shows the dropdown with correct options when both the resolveVulnerabilityWithAi and accessAdvancedVulnerabilityManagement are true', () => {
-      createWrapperWithAbility({
-        accessAdvancedVulnerabilityManagement: true,
-        resolveVulnerabilityWithAi: true,
-      });
-
+    describe('when both the resolveVulnerabilityWithAi and accessAdvancedVulnerabilityManagement are true', () => {
       const findDropdownOptions = () =>
         wrapper.findAllComponents(SearchSuggestion).wrappers.map((c) => c.text());
 
-      expect(findDropdownOptions()).toEqual([
-        ...baseOptions,
-        ...aiResolutionOptions,
-        ...policyViolationOptions,
-        ...policyActionsOptions,
-      ]);
+      beforeEach(() => {
+        createWrapperWithAbility({
+          accessAdvancedVulnerabilityManagement: true,
+          resolveVulnerabilityWithAi: true,
+        });
+      });
+
+      it('shows the dropdown with correct options', () => {
+        expect(findDropdownOptions()).toEqual([
+          ...baseOptions,
+          ...aiResolutionOptions,
+          ...policyViolationOptions,
+          ...policyActionsOptions,
+        ]);
+      });
     });
 
-    it.each`
+    describe.each`
       resolveVulnerabilityWithAi | expectedGroups
       ${true}                    | ${[...baseGroupHeaders, ...aiResolutionHeaders, ...policyActionsGroupHeaders]}
       ${false}                   | ${[...baseGroupHeaders, ...policyActionsGroupHeaders]}
     `(
-      'shows the group headers correctly resolveVulnerabilityWithAi=$resolveVulnerabilityWithAi',
+      'when resolveVulnerabilityWithAi=$resolveVulnerabilityWithAi',
       ({ resolveVulnerabilityWithAi, expectedGroups }) => {
-        createWrapperWithAbility({ resolveVulnerabilityWithAi });
-        const findDropdownGroupHeaders = () =>
-          wrapper.findAllComponents(GlDropdownSectionHeader).wrappers.map((c) => c.text());
+        beforeEach(() => {
+          createWrapperWithAbility({ resolveVulnerabilityWithAi });
+        });
 
-        expect(findDropdownGroupHeaders()).toEqual(expectedGroups);
+        it('shows the group headers correctly', () => {
+          const findDropdownGroupHeaders = () =>
+            wrapper.findAllComponents(GlDropdownSectionHeader).wrappers.map((c) => c.text());
+
+          expect(findDropdownGroupHeaders()).toEqual(expectedGroups);
+        });
       },
     );
 
-    it.each`
+    describe.each`
       accessAdvancedVulnerabilityManagement | duoAgentPlatformAvailable | expectedGroups
       ${true}                               | ${true}                   | ${[...baseGroupHeaders, ...aiFpHeaders]}
       ${true}                               | ${false}                  | ${baseGroupHeaders}
       ${false}                              | ${true}                   | ${baseGroupHeaders}
     `(
-      'shows the group headers correctly when ' +
-        'accessAdvancedVulnerabilityManagement=$accessAdvancedVulnerabilityManagement and ' +
+      'when accessAdvancedVulnerabilityManagement=$accessAdvancedVulnerabilityManagement and ' +
         'duoAgentPlatformAvailable=$duoAgentPlatformAvailable',
       ({ accessAdvancedVulnerabilityManagement, duoAgentPlatformAvailable, expectedGroups }) => {
-        createWrapperWithAbility({
-          accessAdvancedVulnerabilityManagement,
-          provide: {
-            duoAgentPlatformAvailable,
-            dashboardType: DASHBOARD_TYPE_INSTANCE,
-          },
+        beforeEach(() => {
+          createWrapperWithAbility({
+            accessAdvancedVulnerabilityManagement,
+            provide: {
+              duoAgentPlatformAvailable,
+              dashboardType: DASHBOARD_TYPE_INSTANCE,
+            },
+          });
         });
-        const findDropdownGroupHeaders = () =>
-          wrapper.findAllComponents(GlDropdownSectionHeader).wrappers.map((c) => c.text());
 
-        expect(findDropdownGroupHeaders()).toEqual(expectedGroups);
+        it('shows the group headers correctly', () => {
+          const findDropdownGroupHeaders = () =>
+            wrapper.findAllComponents(GlDropdownSectionHeader).wrappers.map((c) => c.text());
+
+          expect(findDropdownGroupHeaders()).toEqual(expectedGroups);
+        });
       },
     );
 
-    it.each`
+    describe.each`
       dashboardType              | accessAdvancedVulnerabilityManagement | expectedGroups
       ${DASHBOARD_TYPE_PROJECT}  | ${true}                               | ${[...baseGroupHeaders, ...policyViolationsGroupHeaders, ...policyActionsGroupHeaders]}
       ${DASHBOARD_TYPE_PROJECT}  | ${false}                              | ${[...baseGroupHeaders, ...policyActionsGroupHeaders]}
       ${DASHBOARD_TYPE_GROUP}    | ${true}                               | ${[...baseGroupHeaders, ...policyViolationsGroupHeaders, ...policyActionsGroupHeaders]}
       ${DASHBOARD_TYPE_INSTANCE} | ${true}                               | ${baseGroupHeaders}
     `(
-      'shows the correct group headers when dashboardType=$dashboardType and accessAdvancedVulnerabilityManagement=$accessAdvancedVulnerabilityManagement',
+      'when dashboardType=$dashboardType and accessAdvancedVulnerabilityManagement=$accessAdvancedVulnerabilityManagement',
       ({ dashboardType, accessAdvancedVulnerabilityManagement, expectedGroups }) => {
-        createWrapperWithAbility({
-          accessAdvancedVulnerabilityManagement,
-          provide: { dashboardType },
+        beforeEach(() => {
+          createWrapperWithAbility({
+            accessAdvancedVulnerabilityManagement,
+            provide: { dashboardType },
+          });
         });
 
-        const findDropdownGroupHeaders = () =>
-          wrapper.findAllComponents(GlDropdownSectionHeader).wrappers.map((c) => c.text());
+        it('shows the correct group headers', () => {
+          const findDropdownGroupHeaders = () =>
+            wrapper.findAllComponents(GlDropdownSectionHeader).wrappers.map((c) => c.text());
 
-        expect(findDropdownGroupHeaders()).toEqual(expectedGroups);
+          expect(findDropdownGroupHeaders()).toEqual(expectedGroups);
+        });
       },
     );
 
@@ -301,52 +331,65 @@ describe('ActivityToken', () => {
       },
     );
 
-    it('shows the correct group headers when both resolveVulnerabilityWithAi and accessAdvancedVulnerabilityManagement are true', () => {
-      createWrapperWithAbility({
-        accessAdvancedVulnerabilityManagement: true,
-        resolveVulnerabilityWithAi: true,
-      });
-
+    describe('when both resolveVulnerabilityWithAi and accessAdvancedVulnerabilityManagement are true', () => {
       const findDropdownGroupHeaders = () =>
         wrapper.findAllComponents(GlDropdownSectionHeader).wrappers.map((c) => c.text());
 
-      expect(findDropdownGroupHeaders()).toEqual([
-        ...baseGroupHeaders,
-        ...aiResolutionHeaders,
-        ...policyViolationsGroupHeaders,
-        ...policyActionsGroupHeaders,
-      ]);
+      beforeEach(() => {
+        createWrapperWithAbility({
+          accessAdvancedVulnerabilityManagement: true,
+          resolveVulnerabilityWithAi: true,
+        });
+      });
+
+      it('shows the correct group headers', () => {
+        expect(findDropdownGroupHeaders()).toEqual([
+          ...baseGroupHeaders,
+          ...aiResolutionHeaders,
+          ...policyViolationsGroupHeaders,
+          ...policyActionsGroupHeaders,
+        ]);
+      });
     });
 
     describe('badges', () => {
       const defaultBadges = ['check-circle-dashed', 'work-item-issue', 'merge-request', 'bulb'];
 
-      it.each`
+      describe.each`
         resolveVulnerabilityWithAi | expectedBadges
         ${true}                    | ${[...defaultBadges, 'tanuki-ai', 'clear-all']}
         ${false}                   | ${[...defaultBadges, 'clear-all']}
       `(
-        'shows the correct badges when resolveVulnerabilityWithAi=$resolveVulnerabilityWithAi',
+        'when resolveVulnerabilityWithAi=$resolveVulnerabilityWithAi',
         ({ resolveVulnerabilityWithAi, expectedBadges }) => {
-          createWrapperWithAbility({ resolveVulnerabilityWithAi });
-          expect(findAllBadges().wrappers.map((component) => component.props('icon'))).toEqual(
-            expectedBadges,
-          );
+          beforeEach(() => {
+            createWrapperWithAbility({ resolveVulnerabilityWithAi });
+          });
+
+          it('shows the correct badges', () => {
+            expect(findAllBadges().wrappers.map((component) => component.props('icon'))).toEqual(
+              expectedBadges,
+            );
+          });
         },
       );
 
-      it.each`
+      describe.each`
         accessAdvancedVulnerabilityManagement | expectedBadges
         ${true}                               | ${[...defaultBadges, 'flag', 'clear-all']}
         ${false}                              | ${[...defaultBadges, 'clear-all']}
       `(
-        'shows the correct badges when accessAdvancedVulnerabilityManagement=$accessAdvancedVulnerabilityManagement',
+        'when accessAdvancedVulnerabilityManagement=$accessAdvancedVulnerabilityManagement',
         ({ accessAdvancedVulnerabilityManagement, expectedBadges }) => {
-          createWrapperWithAbility({ accessAdvancedVulnerabilityManagement });
+          beforeEach(() => {
+            createWrapperWithAbility({ accessAdvancedVulnerabilityManagement });
+          });
 
-          expect(findAllBadges().wrappers.map((component) => component.props('icon'))).toEqual(
-            expectedBadges,
-          );
+          it('shows the correct badges', () => {
+            expect(findAllBadges().wrappers.map((component) => component.props('icon'))).toEqual(
+              expectedBadges,
+            );
+          });
         },
       );
 
@@ -359,21 +402,25 @@ describe('ActivityToken', () => {
         ]);
       });
 
-      it('shows the correct badges when resolveVulnerabilityWithAi and accessAdvancedVulnerabilityManagement is true', () => {
-        createWrapperWithAbility({
-          accessAdvancedVulnerabilityManagement: true,
-          resolveVulnerabilityWithAi: true,
+      describe('when resolveVulnerabilityWithAi and accessAdvancedVulnerabilityManagement is true', () => {
+        beforeEach(() => {
+          createWrapperWithAbility({
+            accessAdvancedVulnerabilityManagement: true,
+            resolveVulnerabilityWithAi: true,
+          });
         });
 
-        expect(findAllBadges().wrappers.map((component) => component.props('icon'))).toEqual([
-          'check-circle-dashed',
-          'work-item-issue',
-          'merge-request',
-          'bulb',
-          'tanuki-ai',
-          'flag',
-          'clear-all',
-        ]);
+        it('shows the correct badges', () => {
+          expect(findAllBadges().wrappers.map((component) => component.props('icon'))).toEqual([
+            'check-circle-dashed',
+            'work-item-issue',
+            'merge-request',
+            'bulb',
+            'tanuki-ai',
+            'flag',
+            'clear-all',
+          ]);
+        });
       });
     });
   });
@@ -400,23 +447,31 @@ describe('ActivityToken', () => {
       expect(isOptionChecked('ALL')).toBe(false);
     });
 
-    it('selects only "All activity" when that item is selected', async () => {
-      await clickDropdownItem('HAS_ISSUE', 'HAS_MERGE_REQUEST', 'ALL');
-
-      allOptionsExcept('ALL').forEach((value) => {
-        expect(isOptionChecked(value)).toBe(false);
+    describe('when "All activity" is selected after other items', () => {
+      beforeEach(async () => {
+        await clickDropdownItem('HAS_ISSUE', 'HAS_MERGE_REQUEST', 'ALL');
       });
-      expect(isOptionChecked('ALL')).toBe(true);
+
+      it('selects only "All activity"', () => {
+        allOptionsExcept('ALL').forEach((value) => {
+          expect(isOptionChecked(value)).toBe(false);
+        });
+        expect(isOptionChecked('ALL')).toBe(true);
+      });
     });
 
-    it('selects "All activity" when last selected item is deselected', async () => {
-      // Select and deselect "Has issue"
-      await clickDropdownItem('HAS_ISSUE', 'HAS_ISSUE');
-
-      allOptionsExcept('ALL').forEach((value) => {
-        expect(isOptionChecked(value)).toBe(false);
+    describe('when last selected item is deselected', () => {
+      beforeEach(async () => {
+        // Select and deselect "Has issue"
+        await clickDropdownItem('HAS_ISSUE', 'HAS_ISSUE');
       });
-      expect(isOptionChecked('ALL')).toBe(true);
+
+      it('selects "All activity"', () => {
+        allOptionsExcept('ALL').forEach((value) => {
+          expect(isOptionChecked(value)).toBe(false);
+        });
+        expect(isOptionChecked('ALL')).toBe(true);
+      });
     });
   });
 
@@ -432,24 +487,44 @@ describe('ActivityToken', () => {
       await clickDropdownItem('ALL');
     });
 
-    it('shows "Has issue" when only "Has issue" is selected', async () => {
-      await clickDropdownItem('HAS_ISSUE');
-      expect(findViewSlot().text()).toBe('Has issue');
+    describe('when only "Has issue" is selected', () => {
+      beforeEach(async () => {
+        await clickDropdownItem('HAS_ISSUE');
+      });
+
+      it('shows "Has issue"', () => {
+        expect(findViewSlot().text()).toBe('Has issue');
+      });
     });
 
-    it('shows "Has issue, Has merge request" when "Has issue" and another option is selected', async () => {
-      await clickDropdownItem('HAS_ISSUE', 'HAS_MERGE_REQUEST');
-      expect(findViewSlot().text()).toBe('Has issue, Has merge request');
+    describe('when "Has issue" and another option is selected', () => {
+      beforeEach(async () => {
+        await clickDropdownItem('HAS_ISSUE', 'HAS_MERGE_REQUEST');
+      });
+
+      it('shows "Has issue, Has merge request"', () => {
+        expect(findViewSlot().text()).toBe('Has issue, Has merge request');
+      });
     });
 
-    it('shows "Still detected, Has issue +1 more" when more than 2 options are selected', async () => {
-      await clickDropdownItem('STILL_DETECTED', 'HAS_ISSUE', 'HAS_MERGE_REQUEST');
-      expect(findViewSlot().text()).toBe('Still detected, Has issue +1 more');
+    describe('when more than 2 options are selected', () => {
+      beforeEach(async () => {
+        await clickDropdownItem('STILL_DETECTED', 'HAS_ISSUE', 'HAS_MERGE_REQUEST');
+      });
+
+      it('shows "Still detected, Has issue +1 more"', () => {
+        expect(findViewSlot().text()).toBe('Still detected, Has issue +1 more');
+      });
     });
 
-    it('shows "All activity" when "All activity" is selected', async () => {
-      await clickDropdownItem('ALL');
-      expect(findViewSlot().text()).toBe('All activity');
+    describe('when "All activity" is selected', () => {
+      beforeEach(async () => {
+        await clickDropdownItem('ALL');
+      });
+
+      it('shows "All activity"', () => {
+        expect(findViewSlot().text()).toBe('All activity');
+      });
     });
   });
 
@@ -460,14 +535,18 @@ describe('ActivityToken', () => {
       window.gon = originalGon;
     });
 
-    it('returns base filters when given an empty array', () => {
-      window.gon = { abilities: {} };
+    describe('when given an empty array', () => {
+      beforeEach(() => {
+        window.gon = { abilities: {} };
+      });
 
-      expect(ActivityToken.transformFilters([], defaultOptions)).toEqual({
-        hasResolution: undefined,
-        hasIssues: undefined,
-        hasMergeRequest: undefined,
-        hasRemediations: undefined,
+      it('returns base filters', () => {
+        expect(ActivityToken.transformFilters([], defaultOptions)).toEqual({
+          hasResolution: undefined,
+          hasIssues: undefined,
+          hasMergeRequest: undefined,
+          hasRemediations: undefined,
+        });
       });
     });
 
@@ -535,80 +614,117 @@ describe('ActivityToken', () => {
         });
       });
 
-      it('does not include hasAiResolution when resolveVulnerabilityWithAi ability is false', () => {
-        window.gon = { abilities: { resolveVulnerabilityWithAi: false } };
+      describe('when resolveVulnerabilityWithAi ability is false', () => {
+        let result;
 
-        const result = ActivityToken.transformFilters(['AI_RESOLUTION_AVAILABLE'], defaultOptions);
+        beforeEach(() => {
+          window.gon = { abilities: { resolveVulnerabilityWithAi: false } };
+          result = ActivityToken.transformFilters(['AI_RESOLUTION_AVAILABLE'], defaultOptions);
+        });
 
-        expect(result).not.toHaveProperty('hasAiResolution');
+        it('does not include hasAiResolution', () => {
+          expect(result).not.toHaveProperty('hasAiResolution');
+        });
       });
     });
 
     describe('AI FP filter', () => {
-      it.each`
+      describe.each`
         accessAdvancedVulnerabilityManagement | queryParam       | expected
         ${true}                               | ${['AI_FP']}     | ${true}
         ${true}                               | ${['AI_NON_FP']} | ${false}
         ${false}                              | ${['AI_NON_FP']} | ${undefined}
         ${false}                              | ${[]}            | ${undefined}
       `(
-        'when accessAdvancedVulnerabilityManagement=$accessAdvancedVulnerabilityManagement it sets falsePositive=$expected',
+        'when accessAdvancedVulnerabilityManagement=$accessAdvancedVulnerabilityManagement and ' +
+          'the filter is $queryParam',
         ({ accessAdvancedVulnerabilityManagement, queryParam, expected }) => {
-          window.gon = {
-            abilities: { accessAdvancedVulnerabilityManagement },
-          };
+          beforeEach(() => {
+            window.gon = {
+              abilities: { accessAdvancedVulnerabilityManagement },
+            };
+          });
 
-          expect(ActivityToken.transformFilters(queryParam, defaultOptions).falsePositive).toBe(
-            expected,
-          );
+          it('sets falsePositive to the expected value', () => {
+            expect(ActivityToken.transformFilters(queryParam, defaultOptions).falsePositive).toBe(
+              expected,
+            );
+          });
         },
       );
     });
 
     describe('policy violation filter', () => {
-      it.each([DASHBOARD_TYPE_PROJECT, DASHBOARD_TYPE_GROUP])(
-        'includes policyViolations when DISMISSED_IN_MR is in filters and dashboardType is %s',
+      describe.each([DASHBOARD_TYPE_PROJECT, DASHBOARD_TYPE_GROUP])(
+        'when DISMISSED_IN_MR is in filters and dashboardType is %s',
         (dashboardType) => {
-          window.gon = { abilities: { accessAdvancedVulnerabilityManagement: true } };
+          let result;
 
-          const result = ActivityToken.transformFilters(['DISMISSED_IN_MR'], { dashboardType });
+          beforeEach(() => {
+            window.gon = { abilities: { accessAdvancedVulnerabilityManagement: true } };
 
-          expect(result.policyViolations).toBe('DISMISSED_IN_MR');
+            result = ActivityToken.transformFilters(['DISMISSED_IN_MR'], { dashboardType });
+          });
+
+          it('includes policyViolations', () => {
+            expect(result.policyViolations).toBe('DISMISSED_IN_MR');
+          });
         },
       );
 
-      it('does not include policyViolations when dashboardType is instance', () => {
-        window.gon = { abilities: { accessAdvancedVulnerabilityManagement: true } };
+      describe('when dashboardType is instance', () => {
+        let result;
 
-        const result = ActivityToken.transformFilters(['DISMISSED_IN_MR'], {
-          dashboardType: DASHBOARD_TYPE_INSTANCE,
+        beforeEach(() => {
+          window.gon = { abilities: { accessAdvancedVulnerabilityManagement: true } };
+          result = ActivityToken.transformFilters(['DISMISSED_IN_MR'], {
+            dashboardType: DASHBOARD_TYPE_INSTANCE,
+          });
         });
 
-        expect(result).not.toHaveProperty('policyViolations');
+        it('does not include policyViolations', () => {
+          expect(result).not.toHaveProperty('policyViolations');
+        });
       });
 
-      it('does not include policyViolations when feature flags are disabled', () => {
-        window.gon = { abilities: { accessAdvancedVulnerabilityManagement: false } };
+      describe('when feature flags are disabled', () => {
+        let result;
 
-        const result = ActivityToken.transformFilters(['DISMISSED_IN_MR'], defaultOptions);
+        beforeEach(() => {
+          window.gon = { abilities: { accessAdvancedVulnerabilityManagement: false } };
+          result = ActivityToken.transformFilters(['DISMISSED_IN_MR'], defaultOptions);
+        });
 
-        expect(result).not.toHaveProperty('policyViolations');
+        it('does not include policyViolations', () => {
+          expect(result).not.toHaveProperty('policyViolations');
+        });
       });
 
-      it('does not include policyViolations when DISMISSED_IN_MR is not in filters', () => {
-        window.gon = { abilities: { accessAdvancedVulnerabilityManagement: true } };
+      describe('when DISMISSED_IN_MR is not in filters', () => {
+        let result;
 
-        const result = ActivityToken.transformFilters(['HAS_ISSUE'], defaultOptions);
+        beforeEach(() => {
+          window.gon = { abilities: { accessAdvancedVulnerabilityManagement: true } };
+          result = ActivityToken.transformFilters(['HAS_ISSUE'], defaultOptions);
+        });
 
-        expect(result).not.toHaveProperty('policyViolations');
+        it('does not include policyViolations', () => {
+          expect(result).not.toHaveProperty('policyViolations');
+        });
       });
     });
 
     describe('policy auto-dismiss filter', () => {
-      it('includes policyAutoDismissed when DISMISSED_BY_POLICY is selected', () => {
-        const result = ActivityToken.transformFilters(['DISMISSED_BY_POLICY'], defaultOptions);
+      describe('when DISMISSED_BY_POLICY is selected', () => {
+        let result;
 
-        expect(result.policyAutoDismissed).toBe(true);
+        beforeEach(() => {
+          result = ActivityToken.transformFilters(['DISMISSED_BY_POLICY'], defaultOptions);
+        });
+
+        it('includes policyAutoDismissed', () => {
+          expect(result.policyAutoDismissed).toBe(true);
+        });
       });
     });
 
@@ -631,8 +747,10 @@ describe('ActivityToken', () => {
   });
 
   describe('transformQueryParams', () => {
-    it('returns "ALL" when filters is an empty array', () => {
-      expect(ActivityToken.transformQueryParams([])).toBe('ALL');
+    describe('when filters is an empty array', () => {
+      it('returns "ALL"', () => {
+        expect(ActivityToken.transformQueryParams([])).toBe('ALL');
+      });
     });
 
     it('joins the filters in comma-separated string otherwise', () => {

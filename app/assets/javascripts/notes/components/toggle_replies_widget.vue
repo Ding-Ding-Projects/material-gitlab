@@ -16,8 +16,6 @@ export default {
   name: 'ToggleRepliesWidget',
   i18n: {
     collapseReplies: s__('Notes|Collapse replies'),
-    expandReplies: s__('Notes|Expand replies'),
-    lastReplyBy: s__('Notes|Last reply by %{name}'),
   },
   components: {
     GlButton,
@@ -55,7 +53,7 @@ export default {
       return uniqBy(authors, 'username');
     },
     buttonLabel() {
-      return this.collapsed ? this.$options.i18n.expandReplies : this.$options.i18n.collapseReplies;
+      return this.collapsed ? s__('Notes|Expand replies') : this.$options.i18n.collapseReplies;
     },
     ariaState() {
       return String(!this.collapsed);
@@ -100,7 +98,7 @@ export default {
         <template #avatar="{ avatar }">
           <gl-avatar-link
             target="_blank"
-            :href="avatar.path || avatar.webUrl"
+            :href="avatar.path || avatar.webPath"
             :data-user-id="avatar.id"
             :data-username="avatar.username"
             class="js-user-link"
@@ -117,10 +115,10 @@ export default {
       >
         {{ n__('%d reply', '%d replies', replies.length) }}
       </gl-button>
-      <gl-sprintf :message="$options.i18n.lastReplyBy">
+      <gl-sprintf :message="s__('Notes|Last reply by %{name}')">
         <template #name>
           <gl-link
-            :href="lastReply.author.path || lastReply.author.webUrl"
+            :href="lastReply.author.path || lastReply.author.webPath"
             class="gl-mx-2 !gl-text-default !gl-no-underline"
           >
             {{ lastReply.author.name }}

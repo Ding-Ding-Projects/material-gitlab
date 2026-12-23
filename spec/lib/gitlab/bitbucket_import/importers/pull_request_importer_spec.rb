@@ -24,7 +24,7 @@ RSpec.describe Gitlab::BitbucketImport::Importers::PullRequestImporter, :clean_g
     {
       author: '{123}',
       author_nickname: 'bitbucket_user',
-      created_at: Date.today,
+      created_at: Date.current,
       description: 'description',
       iid: 11,
       source_branch_name: 'source-branch-name',
@@ -33,7 +33,7 @@ RSpec.describe Gitlab::BitbucketImport::Importers::PullRequestImporter, :clean_g
       target_branch_name: 'destination-branch-name',
       target_branch_sha: target_branch_sha,
       title: 'title',
-      updated_at: Date.today,
+      updated_at: Date.current,
       reviewers: %w[user_2 user_3],
       closed_by: '{345}'
     }
@@ -61,7 +61,7 @@ RSpec.describe Gitlab::BitbucketImport::Importers::PullRequestImporter, :clean_g
       expect(merge_request.author).to eq(bitbucket_user)
       expect(merge_request.title).to eq('title')
       expect(merge_request.merged?).to be_truthy
-      expect(merge_request.created_at).to eq(Date.today)
+      expect(merge_request.created_at).to eq(Date.current)
       expect(merge_request.description).to eq('description')
       expect(merge_request.source_project_id).to eq(project.id)
       expect(merge_request.target_project_id).to eq(project.id)

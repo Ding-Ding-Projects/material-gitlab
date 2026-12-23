@@ -13,6 +13,13 @@
 |---------|-----------|
 | | |
 
+# Proposed engineering direction
+<!-- Engineering direction for whoever implements this (a person or an agent): where the change goes (page, component,
+     service, entry point) and how control and candidate differ in code terms.
+     Call out anything that cannot be discovered from this repository alone -- behaviour of other projects or services
+     (e.g. CustomersDot / the Customers Portal), URL or API contracts, default values, existing helpers to reuse -- and
+     link the source where possible. Open decisions can be left as questions; they are settled during implementation planning. -->
+
 # UX Transition Considerations
 <!-- Consider what happens to users when they move between control and candidate groups, or when the experiment is cleaned up.
      Some experiments involve persistent user state (e.g. pinned items, saved settings, layout preferences) that is tied to
@@ -45,6 +52,16 @@
 | sequence | activity | action | label | FE/BE |
 | -------- | -------- | ----- | ------- | ----- |
 |  |  |  |  |  |
+
+# Closing this issue
+
+Before closing, run the AI-tooling retro on this issue so we capture how AI performed on the implementation:
+
+- [ ] Run `/ai-retro <this-issue-url>` (the [ai-retro skill](https://gitlab.com/gitlab-org/growth/ai/skills/-/tree/main/skills/ai-retro)) and post the graded retro to this issue.
+
+<!-- Manual step for now. ai-retro grades AI usage (L0-L4), runs a short retro with you, and rolls each
+     issue up into the milestone's Growth Planning Issue synopsis. A refined AI Catalog workflow + rollup
+     is planned for Experiminator v2. -->
 
 /label ~"growth experiment"
 /label ~"experiment::implementation"

@@ -52,9 +52,7 @@ module EE
           def member_dns(nested_groups_to_skip = [])
             dns = []
 
-            if active_directory? && adapter
-              dns.concat(active_directory_members(entry, nested_groups_to_skip))
-            end
+            dns.concat(active_directory_members(entry, nested_groups_to_skip)) if active_directory? && adapter
 
             dns.concat(entry_member_dns(entry))
 

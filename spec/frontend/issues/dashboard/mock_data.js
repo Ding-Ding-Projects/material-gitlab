@@ -17,6 +17,7 @@ export const issuesQueryResponse = {
           mergeRequestsCount: false,
           moved: false,
           reference: 'group/project#123456',
+          startDate: null,
           state: 'opened',
           title: 'Issue title',
           titleHtml: 'Issue title',
@@ -58,6 +59,7 @@ export const issuesQueryResponse = {
                 color: '#333',
                 title: 'Label title',
                 description: 'Label description',
+                archived: false,
               },
             ],
           },
@@ -101,9 +103,6 @@ export const issuesCountsQueryResponse = {
     },
     closedIssues: {
       count: 2,
-    },
-    allIssues: {
-      count: 3,
     },
   },
 };

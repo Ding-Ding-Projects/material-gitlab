@@ -83,6 +83,22 @@ RSpec.describe 'User with manage_merge_request_settings custom role', feature_ca
         end
       end
     end
+
+    describe API::GroupApprovalRules do
+      before do
+        stub_licensed_features(custom_roles: true, merge_request_approvers: true)
+      end
+
+      let_it_be(:url) { "/groups/#{group.id}/approval_rules" }
+
+      describe 'GET' do
+        it 'user has access via a custom role' do
+          get api(url, user)
+
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+      end
+    end
   end
 
   describe 'project repository settings' do

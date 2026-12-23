@@ -31,6 +31,10 @@ RSpec.describe Import::Offline::Imports::Projects::Stage, feature_category: :imp
           stage: 1
         }),
         hash_including({
+          pipeline: Import::Offline::Projects::Pipelines::MembersPipeline,
+          stage: 1
+        }),
+        hash_including({
           pipeline: BulkImports::Common::Pipelines::LabelsPipeline,
           stage: 2
         }),
@@ -39,8 +43,21 @@ RSpec.describe Import::Offline::Imports::Projects::Stage, feature_category: :imp
           stage: 2
         }),
         hash_including({
+          pipeline: Import::Offline::Projects::Pipelines::BadgesPipeline,
+          minimum_source_version: '19.5.0',
+          stage: 2
+        }),
+        hash_including({
           pipeline: BulkImports::Projects::Pipelines::IssuesPipeline,
           stage: 3
+        }),
+        hash_including({
+          pipeline: BulkImports::Projects::Pipelines::SnippetsPipeline,
+          stage: 3
+        }),
+        hash_including({
+          pipeline: Import::Offline::Projects::Pipelines::SnippetsRepositoryPipeline,
+          stage: 4
         }),
         hash_including({
           pipeline: BulkImports::Common::Pipelines::BoardsPipeline,
@@ -71,6 +88,10 @@ RSpec.describe Import::Offline::Imports::Projects::Stage, feature_category: :imp
           stage: 4
         }),
         hash_including({
+          pipeline: BulkImports::Projects::Pipelines::CiCdSettingsPipeline,
+          stage: 4
+        }),
+        hash_including({
           pipeline: BulkImports::Projects::Pipelines::ReleasesPipeline,
           stage: 4
         }),
@@ -80,6 +101,11 @@ RSpec.describe Import::Offline::Imports::Projects::Stage, feature_category: :imp
         }),
         hash_including({
           pipeline: BulkImports::Projects::Pipelines::CommitNotesPipeline,
+          stage: 5
+        }),
+        hash_including({
+          pipeline: Import::Offline::Common::Pipelines::WikiPipeline,
+          minimum_source_version: '19.7.0',
           stage: 5
         }),
         hash_including({

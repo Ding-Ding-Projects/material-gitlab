@@ -1,7 +1,7 @@
 ---
 stage: Plan
-group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Work Items
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: To-Do List
 description: Task management, actions, and access changes.
 ---
@@ -49,25 +49,44 @@ To sort the To-Do List:
 > [!note]
 > On the **Snoozed** and **Done** tabs, **Recommended** sorts items by their creation date only.
 
+### Group the To-Do List
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/261843) in GitLab 19.6 [with a feature flag](../administration/feature_flags/_index.md) named `todos_grouped_view`. Disabled by default.
+- [Generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/634772) in GitLab 19.6. Feature flag `todos_grouped_view` removed.
+
+{{< /history >}}
+
+You can group to-do items by the issue, merge request, or other item they relate to.
+Each group lists its to-do items and shows how many there are.
+
+To group the To-Do List:
+
+- On the {{< ui text="Todos|To Do" >}} tab, in the upper-right corner, select {{< ui text="Todos|Grouped" >}}.
+
+GitLab saves your choice in your browser for the next time you visit the To-Do List.
+To show the to-do items as a list again, select {{< ui text="Todos|List" >}}.
+
+Only the to-do items on the current page are grouped.
+Other pages might have more to-do items for the same item.
+
 ## Actions that create to-do items
 
 {{< history >}}
 
-- Multiple to-do items [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/28355) in GitLab 13.8 [with a feature flag](../administration/feature_flags/_index.md) named `multiple_todos`. Disabled by default.
-- Multiple to-do items [enabled on GitLab.com](https://gitlab.com/gitlab-org/gitlab/-/issues/28355) in GitLab 16.2.
 - Multiple to-do items [enabled on GitLab Self-Managed](https://gitlab.com/gitlab-org/gitlab/-/issues/28355) in GitLab 17.8. Feature flag `multiple_todos` enabled by default.
+- Multiple to-do items [generally available](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/178897) in GitLab 17.9. Feature flag `multiple_todos` removed.
+- Review to-do items [changed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/260625) to one per reviewer in GitLab 19.5.
+- To-do items [no longer created](https://gitlab.com/gitlab-org/gitlab/-/work_items/340655) when you assign yourself or request your own review in GitLab 19.6.
 
 {{< /history >}}
-
-> [!flag]
-> The availability of this feature is controlled by a feature flag.
-> For more information, see the history.
 
 Many to-do items are created automatically.
 Some of the actions that add a to-do item to your To-Do List:
 
-- An issue or merge request is assigned to you.
-- A merge request review is requested.
+- Someone else assigns an issue or merge request to you.
+- Someone else requests your review on a merge request.
 - You're mentioned in the description or
   comment of an issue, merge request, or epic.
 - You're mentioned in a comment on a commit or design.
@@ -77,13 +96,22 @@ Some of the actions that add a to-do item to your To-Do List:
   - You're the author.
   - You're the user that set the merge request to automatically merge after a
     pipeline succeeds.
+- GitLab cancels [auto-merge](project/merge_requests/auto_merge.md) on your merge request
+  for one of these reasons:
+  - Its target branch was merged and deleted.
+  - Its target branch has new commits, and you must rebase your merge request.
 - A merge request is removed from a [merge train](../ci/pipelines/merge_trains.md), and you're the user that added it.
 - A member access request is raised for a group or project you're an owner of.
+
+If a flow or external agent assigns you or requests your review, you still get a to-do item, even if you triggered it.
 
 In GitLab 17.8 and later, you receive a new to-do notification every time someone mentions you, even in the same issue or merge request.
 
 For other actions that create to-do items like assignments or review requests,
 you receive only one notification per action type, even if that action occurs multiple times in the same issue or merge request.
+
+When someone reviews your merge request, you receive one to-do item per reviewer.
+When the same reviewer reviews it again, their earlier to-do item is marked as done and a new one is created.
 
 To-do items aren't affected by [GitLab notification email settings](profile/notifications.md).
 The only exception: If your notification setting is set to **Custom** and **Merge request you're eligible to approve is created** is
@@ -103,7 +131,7 @@ You can manually add an item to your To-Do List.
    - Objective or key result
    - Task
 
-1. In the upper-right corner, select **Add a to-do item** ({{< icon name="todo-add" >}}).
+1. In the upper-right corner, select **Add to To-Do List** ({{< icon name="todo-add" >}}).
 
 ### Create a to-do item by mentioning someone
 
@@ -124,6 +152,39 @@ Hey @erin, this is what they said:
 Hi, please message @frank :incoming_envelope:
 ```
 ````
+
+### Create a to-do item for a comment
+
+{{< details >}}
+
+- Status: Beta
+
+{{< /details >}}
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/251726) as a [beta](../policy/development_stages_support.md#beta) in GitLab 19.6 [with a feature flag](../administration/feature_flags/_index.md) named `todo_for_comment`. Disabled by default.
+- [Enabled on GitLab.com](https://gitlab.com/gitlab-org/gitlab/-/work_items/639189) in GitLab 19.7.
+- [Enabled on GitLab Self-Managed and GitLab Dedicated](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/278320) in GitLab 19.7.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
+You can add a to-do item for one comment on an issue, merge request, epic, or task.
+The to-do item links to the comment.
+You cannot add a to-do item for a comment on a commit's page, even when the comment appears in a merge request.
+
+To create a to-do item for a comment:
+
+1. Go to your issue, merge request, epic, or task.
+1. Find the comment.
+1. In the upper-right corner of the comment, select {{< ui text="More actions" >}} ({{< icon name="ellipsis_v" >}}).
+1. Select {{< ui text="Todos|Add a to-do" >}}.
+
+To mark the to-do item as done from the comment, select {{< ui text="More actions" >}} ({{< icon name="ellipsis_v" >}}) > {{< ui text="Todos|Mark as done" >}}.
 
 ## Actions that mark a to-do item as done
 
@@ -154,7 +215,7 @@ If someone else closes or takes action on an issue or epic, your to-do item
 remains pending.
 
 When a merge request is merged or closed, to-do items for all users that were
-assigned, added as reviewers or approvers, or required to approve are marked as done. This includes to do items related to failed pipelines.
+assigned, added as reviewers or approvers, or required to approve are marked as done. This includes to-do items related to failed pipelines.
 
 ## Mark a to-do item as done
 
@@ -184,7 +245,7 @@ The to-do item is now visible in the **To Do** tab of the To-Do List.
 
 {{< /history >}}
 
-You can snooze to-do items to temporarily hide them from your main To-Do List. This allows you to focus on more urgent tasks and return to snoozed items later.
+You can snooze to-do items to temporarily hide them from your main To-Do List. You can then focus on more urgent tasks and return to snoozed items later.
 
 To snooze a to-do item:
 

@@ -1,4 +1,4 @@
-import { GlLink, GlSprintf } from '@gitlab/ui';
+import { GlButton, GlLink, GlSprintf } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
 import TooLargeViewer from '~/repository/components/blob_viewers/too_large_viewer.vue';
 
@@ -19,13 +19,14 @@ describe('Too Large Viewer', () => {
     href: DEFAULT_BLOB_DATA.rawPath,
   };
 
-  const createComponent = (blobData = {}) => {
+  const createComponent = (blobData = {}, props = {}) => {
     wrapper = shallowMount(TooLargeViewer, {
       propsData: {
         blob: {
           ...DEFAULT_BLOB_DATA,
           ...blobData,
         },
+        ...props,
       },
       stubs: { GlSprintf },
     });
@@ -52,6 +53,49 @@ describe('Too Large Viewer', () => {
     it('renders correct description text', () => {
       expect(wrapper.text()).toContain('You can either view the raw file or download it.');
     });
+  });
+
+  describe('when the file can be expanded', () => {
+    const findExpandButton = () => wrapper.findComponent(GlButton);
+
+    beforeEach(() => createComponent({}, { canExpand: true }));
+
+    it('renders the description with a load it anyway action', () => {
+      expect(wrapper.text()).toContain(
+        'You can load it anyway, view the raw file, or download it.',
+      );
+    });
+
+    describe('when load it anyway is clicked', () => {
+      beforeEach(() => {
+        findExpandButton().vm.$emit('click');
+      });
+
+      it('emits expand', () => {
+        expect(wrapper.emitted('expand')).toHaveLength(1);
+      });
+    });
+  });
+
+  describe('when a line is too long to display', () => {
+    beforeEach(() => createComponent({}, { isLineTooLong: true }));
+
+    it('explains that a line is too long', () => {
+      expect(wrapper.text()).toContain(
+        'The file could not be displayed because it contains a line that is too long.',
+      );
+      expect(wrapper.text()).not.toContain('because it is too large');
+    });
+
+    it('renders links for raw view and download', () => {
+      expect(findLinks()).toHaveLength(2);
+    });
+  });
+
+  it('does not render a load it anyway action by default', () => {
+    createComponent();
+
+    expect(wrapper.findComponent(GlButton).exists()).toBe(false);
   });
 
   describe('when using external storage', () => {

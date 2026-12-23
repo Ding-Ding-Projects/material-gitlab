@@ -41,8 +41,8 @@ RSpec.describe SecretsManagement::ProjectUserJwt, feature_category: :secrets_man
       expect(payload[:role_id]).to eq(user.max_member_access_for_project(project.id).to_s)
     end
 
-    it 'includes group_ids' do
-      expect(payload[:groups]).to be_an(Array)
+    it 'does not include a groups claim' do
+      expect(payload).not_to have_key(:groups)
     end
 
     describe 'role_id with inherited access' do

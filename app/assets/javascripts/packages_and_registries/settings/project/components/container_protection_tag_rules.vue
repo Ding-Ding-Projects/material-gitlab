@@ -263,7 +263,7 @@ export default {
     @show-form="openNewFormDrawer"
   >
     <template v-if="glSlots().description" #description>
-      <slot name="description"></slot>
+      <slot name="description" />
     </template>
 
     <template v-if="containsTableItems" #count>
@@ -322,7 +322,7 @@ export default {
             <span data-testid="tag-name-pattern" class="gl-break-all">
               {{ item.tagNamePattern }}
             </span>
-            <slot name="tag-badge" :item="item"></slot>
+            <slot name="tag-badge" :item="item" />
           </span>
         </template>
 
@@ -373,7 +373,7 @@ export default {
         @close="closeDrawer"
       >
         <template #title>
-          <h2 class="gl-my-0 gl-text-size-h2 gl-leading-24">
+          <h2 class="gl-heading-scale-500 gl-my-0">
             {{ drawerTitle }}
           </h2>
         </template>

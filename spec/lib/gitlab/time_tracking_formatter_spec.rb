@@ -6,25 +6,25 @@ RSpec.describe Gitlab::TimeTrackingFormatter, feature_category: :team_planning d
   describe '#parse' do
     let(:keep_zero) { false }
 
-    subject { described_class.parse(duration_string, keep_zero: keep_zero) }
+    subject(:parsed_duration) { described_class.parse(duration_string, keep_zero: keep_zero) }
 
-    context 'positive durations' do
+    context 'for positive durations' do
       let(:duration_string) { '3h 20m' }
 
-      it { expect(subject).to eq(12_000) }
+      it { expect(parsed_duration).to eq(12_000) }
     end
 
-    context 'negative durations' do
+    context 'for negative durations' do
       let(:duration_string) { '-3h 20m' }
 
-      it { expect(subject).to eq(-12_000) }
+      it { expect(parsed_duration).to eq(-12_000) }
     end
 
-    context 'durations with months' do
+    context 'for durations with months' do
       let(:duration_string) { '1mo' }
 
       it 'uses our custom conversions' do
-        expect(subject).to eq(576_000)
+        expect(parsed_duration).to eq(576_000)
       end
     end
 
@@ -32,7 +32,7 @@ RSpec.describe Gitlab::TimeTrackingFormatter, feature_category: :team_planning d
       let(:duration_string) { nil }
 
       it 'returns nil' do
-        expect(subject).to be_nil
+        expect(parsed_duration).to be_nil
       end
     end
 
@@ -41,7 +41,7 @@ RSpec.describe Gitlab::TimeTrackingFormatter, feature_category: :team_planning d
 
       context 'when keep_zero is false' do
         it 'returns nil' do
-          expect(subject).to be_nil
+          expect(parsed_duration).to be_nil
         end
       end
 
@@ -49,7 +49,7 @@ RSpec.describe Gitlab::TimeTrackingFormatter, feature_category: :team_planning d
         let(:keep_zero) { true }
 
         it 'returns zero' do
-          expect(subject).to eq(0)
+          expect(parsed_duration).to eq(0)
         end
       end
     end
@@ -58,28 +58,28 @@ RSpec.describe Gitlab::TimeTrackingFormatter, feature_category: :team_planning d
   describe '#output' do
     let(:num_seconds) { 178_800 }
 
-    subject { described_class.output(num_seconds) }
+    subject(:formatted_output) { described_class.output(num_seconds) }
 
-    context 'time_tracking_limit_to_hours setting is true' do
+    context 'when time_tracking_limit_to_hours setting is true' do
       before do
         stub_application_setting(time_tracking_limit_to_hours: true)
       end
 
-      it { expect(subject).to eq('49h 40m') }
+      it { expect(formatted_output).to eq('49h 40m') }
     end
 
-    context 'time_tracking_limit_to_hours setting is false' do
+    context 'when time_tracking_limit_to_hours setting is false' do
       before do
         stub_application_setting(time_tracking_limit_to_hours: false)
       end
 
-      it { expect(subject).to eq('1w 1d 1h 40m') }
+      it { expect(formatted_output).to eq('1w 1d 1h 40m') }
     end
 
-    context 'handles negative time input' do
+    context 'with negative time input' do
       let(:num_seconds) { -178_800 }
 
-      it { expect(subject).to eq('-1w 1d 1h 40m') }
+      it { expect(formatted_output).to eq('-1w 1d 1h 40m') }
     end
   end
 end

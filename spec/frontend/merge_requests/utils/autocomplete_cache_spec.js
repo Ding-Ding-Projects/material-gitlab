@@ -1,9 +1,9 @@
 import AxiosMockAdapter from 'axios-mock-adapter';
 import fuzzaldrinPlus from 'fuzzaldrin-plus';
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import { AutocompleteCache } from '~/merge_requests/utils/autocomplete_cache';
 import { MAX_LIST_SIZE } from '~/merge_requests/constants';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 
 function mutator(data) {
   return data.map((entry, index) => ({ ...entry, id: index }));
@@ -128,7 +128,7 @@ describe('AutocompleteCache', () => {
     it('does not touch the data if no mutator is provided', async () => {
       await autocompleteCache.updateLocalCache(url);
 
-      expect(autocompleteCache.cache.get(url)).toBe(data);
+      expect(autocompleteCache.cache.get(url)).toStrictEqual(data);
     });
 
     it('modifies data before storing it if a mutator is provided', async () => {
@@ -164,7 +164,7 @@ describe('AutocompleteCache', () => {
       autocompleteCache.setUpCache({ url, formatter });
       autocompleteCache.retrieveFromLocalCache(url);
 
-      expect(autocompleteCache.cache.get(url)).toBe(data);
+      expect(autocompleteCache.cache.get(url)).toStrictEqual(data);
     });
   });
 });

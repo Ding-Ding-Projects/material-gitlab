@@ -32,23 +32,22 @@ RSpec.describe 'Group > Settings > Packages and registries', :aggregate_failures
       it 'sub-group settings page does not have section' do
         visit_sub_group_settings_page
 
-        expect(page).not_to have_selector('h2', text: 'Virtual registry')
+        expect(page).to have_no_css('h2', text: 'Virtual registry')
       end
 
       it 'group settings page has section and toggling off setting disallows access' do
         visit_settings_page
-        wait_for_requests
 
-        expect(page).to have_selector('h2', text: 'Virtual registry')
+        expect(page).to have_css('h2', text: 'Virtual registry')
 
         within_testid 'virtual-registries-setting' do
           click_button class: 'gl-toggle'
         end
 
-        expect(find('.gl-toast')).to have_content('Settings saved successfully.')
+        expect(find('.gl-toast')).to have_text('Settings saved successfully.')
 
         visit group_virtual_registries_path(group)
-        expect(page).to have_content 'Page not found'
+        expect(page).to have_text 'Page not found'
       end
 
       context 'when the setting is already disabled for the group' do
@@ -58,9 +57,8 @@ RSpec.describe 'Group > Settings > Packages and registries', :aggregate_failures
 
         it 'still renders the toggle so the setting can be re-enabled' do
           visit_settings_page
-          wait_for_requests
 
-          expect(page).to have_selector('h2', text: 'Virtual registry')
+          expect(page).to have_css('h2', text: 'Virtual registry')
 
           within_testid 'virtual-registries-setting' do
             expect(page).to have_button(class: 'gl-toggle')
@@ -72,22 +70,21 @@ RSpec.describe 'Group > Settings > Packages and registries', :aggregate_failures
         it 'cleanup policy page has a page title set' do
           visit_virtual_registry_cleanup_policy_page
 
-          expect(page).to have_selector('h1', text: 'Virtual registry cache cleanup policy')
+          expect(page).to have_css('h1', text: 'Virtual registry cache cleanup policy')
 
           within_testid('super-sidebar') do
-            expect(page).to have_selector('button[aria-expanded="true"]', text: 'Settings')
-            expect(page).to have_selector('[aria-current="page"]', text: 'Packages and registries')
+            expect(page).to have_css('button[aria-expanded="true"]', text: 'Settings')
+            expect(page).to have_css('[aria-current="page"]', text: 'Packages and registries')
           end
         end
 
         it 'renders the cleanup policy form fields' do
           visit_virtual_registry_cleanup_policy_page
-          wait_for_requests
 
-          expect(page).to have_content('Enable cleanup policy')
-          expect(page).to have_content('Run cleanup')
-          expect(page).to have_content('Delete caches not accessed in the last (days)')
-          expect(page).to have_content('Email notifications')
+          expect(page).to have_text('Enable cleanup policy')
+          expect(page).to have_text('Run cleanup')
+          expect(page).to have_text('Delete caches not accessed in the last (days)')
+          expect(page).to have_text('Email notifications')
           expect(page).to have_button('Save changes')
           expect(page).to have_button('Cancel')
         end
@@ -95,18 +92,17 @@ RSpec.describe 'Group > Settings > Packages and registries', :aggregate_failures
         context 'without an existing policy' do
           it 'creates a new cleanup policy and redirects with success alert' do
             visit_virtual_registry_cleanup_policy_page
-            wait_for_requests
+            expect(page).to have_text('Enable cleanup policy')
 
             click_button class: 'gl-toggle'
             select 'Every month', from: 'cadence-select'
             fill_in 'keep-n-days-input', with: '14'
             click_button 'Save changes'
-            wait_for_requests
 
             expect(page).to have_current_path(group_settings_packages_and_registries_path(group))
-            expect(page).to have_content('Cleanup policy has been successfully saved.')
-            expect(page).to have_content('every month')
-            expect(page).to have_content('14 days')
+            expect(page).to have_text('Cleanup policy has been successfully saved.')
+            expect(page).to have_text('every month')
+            expect(page).to have_text('14 days')
           end
         end
 
@@ -118,23 +114,22 @@ RSpec.describe 'Group > Settings > Packages and registries', :aggregate_failures
 
           it 'updates the policy and redirects with success alert' do
             visit_virtual_registry_cleanup_policy_page
-            wait_for_requests
+            expect(page).to have_text('Enable cleanup policy')
 
             select 'Every two weeks', from: 'cadence-select'
             fill_in 'keep-n-days-input', with: '60'
             click_button 'Save changes'
-            wait_for_requests
 
             expect(page).to have_current_path(group_settings_packages_and_registries_path(group))
-            expect(page).to have_content('Cleanup policy has been successfully saved.')
-            expect(page).to have_content('every two weeks')
-            expect(page).to have_content('60 days')
+            expect(page).to have_text('Cleanup policy has been successfully saved.')
+            expect(page).to have_text('every two weeks')
+            expect(page).to have_text('60 days')
           end
         end
 
         it 'redirects to settings page on cancel' do
           visit_virtual_registry_cleanup_policy_page
-          wait_for_requests
+          expect(page).to have_button('Cancel')
 
           click_button 'Cancel'
 

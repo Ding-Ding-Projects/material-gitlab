@@ -23,7 +23,7 @@ module Gitlab
           ).call
           project.team.max_member_access_for_user_ids(input_users.map(&:id))
 
-          input_users.select { |user| user.can?(:update_merge_request, project) }
+          input_users.select { |user| Ability.allowed?(user, :update_merge_request, project) }
         end
         strong_memoize_attr :output_users
 

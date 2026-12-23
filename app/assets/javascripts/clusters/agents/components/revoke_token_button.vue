@@ -43,17 +43,6 @@ export default {
   },
   i18n: {
     revokeButton: s__('ClusterAgents|Revoke token'),
-    dropdownDisabledHint: s__(
-      'ClusterAgents|Requires a Maintainer or greater role to perform this action',
-    ),
-    modalTitle: s__('ClusterAgents|Revoke access token?'),
-    modalBody: s__(
-      'ClusterAgents|Are you sure you want to revoke this token? You cannot undo this action.',
-    ),
-    modalInputLabel: s__('ClusterAgents|To revoke the token, type %{name} to confirm:'),
-    modalCancel: __('Cancel'),
-    successMessage: s__('ClusterAgents|%{name} successfully revoked'),
-    defaultError: __('An error occurred. Please try again.'),
   },
   data() {
     return {
@@ -89,7 +78,7 @@ export default {
     },
     cancelModalProps() {
       return {
-        text: this.$options.i18n.modalCancel,
+        text: __('Cancel'),
         attributes: {},
       };
     },
@@ -114,10 +103,10 @@ export default {
           throw new Error(errors[0]);
         }
       } catch (error) {
-        this.error = error?.message || this.$options.i18n.defaultError;
+        this.error = error?.message || __('An error occurred. Please try again.');
       } finally {
         this.loading = false;
-        const successMessage = sprintf(this.$options.i18n.successMessage, {
+        const successMessage = sprintf(s__('ClusterAgents|%{name} successfully revoked'), {
           name: this.tokenName,
         });
 
@@ -173,25 +162,31 @@ export default {
       <gl-tooltip
         v-if="!canAdminCluster"
         :target="() => $refs.revokeToken"
-        :title="$options.i18n.dropdownDisabledHint"
+        :title="s__('ClusterAgents|Requires a Maintainer or greater role to perform this action')"
       />
     </div>
 
     <gl-modal
       ref="modal"
       :modal-id="modalId"
-      :title="$options.i18n.modalTitle"
+      :title="s__('ClusterAgents|Revoke access token?')"
       :action-primary="primaryModalProps"
       :action-cancel="cancelModalProps"
       size="sm"
       @primary="revokeToken"
       @hide="hideModal"
     >
-      <p>{{ $options.i18n.modalBody }}</p>
+      <p>
+        {{
+          s__(
+            'ClusterAgents|Are you sure you want to revoke this token? You cannot undo this action.',
+          )
+        }}
+      </p>
 
       <gl-form-group>
         <template #label>
-          <gl-sprintf :message="$options.i18n.modalInputLabel">
+          <gl-sprintf :message="s__('ClusterAgents|To revoke the token, type %{name} to confirm:')">
             <template #name>
               <code>{{ token.name }}</code>
             </template>

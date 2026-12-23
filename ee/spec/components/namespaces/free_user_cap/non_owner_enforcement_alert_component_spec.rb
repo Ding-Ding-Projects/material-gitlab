@@ -32,7 +32,7 @@ RSpec.describe Namespaces::FreeUserCap::NonOwnerEnforcementAlertComponent, :saas
       it 'has content for the alert' do
         render_inline(component)
 
-        expect(page).to have_content(title)
+        expect(page).to have_text(title)
         expect(page).to have_link('read-only', href: help_page_path('user/free_user_limit.md'))
 
         expect(page).to have_css(".#{content_class}")
@@ -61,7 +61,7 @@ RSpec.describe Namespaces::FreeUserCap::NonOwnerEnforcementAlertComponent, :saas
       it 'does not render the alert' do
         render_inline(component)
 
-        expect(page).not_to have_content(title)
+        expect(page).to have_no_text(title)
       end
     end
   end
@@ -74,7 +74,7 @@ RSpec.describe Namespaces::FreeUserCap::NonOwnerEnforcementAlertComponent, :saas
     it 'does not render the alert' do
       render_inline(component)
 
-      expect(page).not_to have_content(title)
+      expect(page).to have_no_text(title)
     end
   end
 
@@ -84,7 +84,7 @@ RSpec.describe Namespaces::FreeUserCap::NonOwnerEnforcementAlertComponent, :saas
     it 'does not render the alert' do
       render_inline(component)
 
-      expect(page).not_to have_content(title)
+      expect(page).to have_no_text(title)
     end
   end
 end

@@ -33,7 +33,7 @@ module Security
       attr_reader :root_namespace, :current_user
 
       def permitted?
-        current_user.can?(:admin_security_attributes, root_namespace)
+        Ability.allowed?(current_user, :admin_security_attributes, root_namespace)
       end
 
       def has_categories?

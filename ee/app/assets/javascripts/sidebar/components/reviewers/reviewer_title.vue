@@ -1,6 +1,6 @@
 <script>
-import { GlLoadingIcon, GlTooltipDirective } from '@gitlab/ui';
-import { n__, s__ } from '~/locale';
+import { GlLoadingIcon } from '@gitlab/ui';
+import { n__ } from '~/locale';
 import ReviewerDropdown from '~/merge_requests/components/reviewers/reviewer_dropdown.vue';
 
 export default {
@@ -8,9 +8,6 @@ export default {
   components: {
     GlLoadingIcon,
     ReviewerDropdown,
-  },
-  directives: {
-    Tooltip: GlTooltipDirective,
   },
   props: {
     loading: {
@@ -37,9 +34,6 @@ export default {
       const reviewers = this.numberOfReviewers;
       return n__('Reviewer', `%d Reviewers`, reviewers);
     },
-  },
-  i18n: {
-    changeReviewer: s__('MergeRequest|Change reviewer'),
   },
 };
 </script>

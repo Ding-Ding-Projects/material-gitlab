@@ -25,7 +25,7 @@ module GoogleCloud
       # +ArgumentError+ if one or more of the parameters is blank.
       # +RuntimeError+ if this is used outside the Saas instance.
       def initialize(wlif_integration:, user:)
-        super(wlif_integration: wlif_integration, user: user)
+        super
 
         raise ArgumentError, ARTIFACT_REGISTRY_INTEGRATION_DISABLED unless artifact_registry_integration&.activated?
       end

@@ -103,7 +103,7 @@ export default {
 </script>
 
 <template>
-  <div data-testid="file-discussions">
+  <div class="rd-diff-file-discussions-list" data-testid="file-discussions">
     <diff-file-discussion-expansion
       v-if="collapsedDiscussions.length"
       :discussions="collapsedDiscussions"

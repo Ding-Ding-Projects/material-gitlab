@@ -7,6 +7,8 @@ module Analytics
 
       included do
         belongs_to :namespace, class_name: 'Namespace', foreign_key: :group_id, optional: false # rubocop: disable Rails/InverseOf -- this relation is not present on Namespace
+
+        scope :with_namespace_organization, -> { preload(namespace: :organization) }
       end
     end
   end

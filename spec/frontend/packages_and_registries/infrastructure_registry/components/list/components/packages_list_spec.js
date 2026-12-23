@@ -50,7 +50,7 @@ describe('packages_list', () => {
     createStore(packages, isLoading);
 
     wrapper = mount(PackagesList, {
-      pinia,
+      global: { plugins: [pinia] },
       provide: {
         isGroupPage,
       },
@@ -71,7 +71,7 @@ describe('packages_list', () => {
       });
     });
 
-    it('shows skeleton loader when loading', () => {
+    it('shows skeleton loader', () => {
       expect(findPackagesListLoader().exists()).toBe(true);
     });
   });
@@ -81,7 +81,7 @@ describe('packages_list', () => {
       mountComponent();
     });
 
-    it('does not show skeleton loader when not loading', () => {
+    it('does not show skeleton loader', () => {
       expect(findPackagesListLoader().exists()).toBe(false);
     });
   });
@@ -124,10 +124,14 @@ describe('packages_list', () => {
       expect(wrapper.emitted('package-delete')[0]).toEqual([itemToBeDeleted]);
     });
 
-    it.each(['ok', 'cancel'])('resets itemToBeDeleted when modal emits %s', async (event) => {
-      await findPackageListDeleteModal().vm.$emit(event);
+    describe.each(['ok', 'cancel'])('when modal emits %s', (event) => {
+      beforeEach(async () => {
+        await findPackageListDeleteModal().vm.$emit(event);
+      });
 
-      expect(findPackageListDeleteModal().props('itemToBeDeleted')).toBeNull();
+      it('resets itemToBeDeleted', () => {
+        expect(findPackageListDeleteModal().props('itemToBeDeleted')).toBeNull();
+      });
     });
   });
 
@@ -158,9 +162,14 @@ describe('packages_list', () => {
       modelEvent = pagination.vm.$options.model.event;
     });
 
-    it('emits page-changed events when the page changes', () => {
-      pagination.vm.$emit(modelEvent, 2);
-      expect(wrapper.emitted('page-changed')).toEqual([[2]]);
+    describe('when the page changes', () => {
+      beforeEach(() => {
+        pagination.vm.$emit(modelEvent, 2);
+      });
+
+      it('emits page-changed events', () => {
+        expect(wrapper.emitted('page-changed')).toEqual([[2]]);
+      });
     });
   });
 

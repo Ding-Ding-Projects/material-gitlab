@@ -1,7 +1,7 @@
 ---
 stage: Agent Foundations
 group: Agent Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Learn which predefined, environment, and ID token variables are available in the jobs that execute flows, and which are not.
 title: Flow execution variables
 ---
@@ -143,7 +143,8 @@ for projects, groups, or the instance are not available.
 
 Custom CI/CD variables include protected variables, unprotected variables, masked variables, and file variables.
 
-All flow configuration must be provided in `agent-config.yml` or through the
+To pass credentials or settings to a flow, use [flow variables](../custom.md#manage-flow-variables).
+Provide all other flow configuration in `agent-config.yml` or through the
 [available environment variables](#environment-variables).
 
 ## Accessing the GitLab instance URL

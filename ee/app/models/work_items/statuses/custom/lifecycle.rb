@@ -43,7 +43,7 @@ module WorkItems
         validate :validate_statuses_limit
 
         def work_item_types(_namespace = nil)
-          type_custom_lifecycles.map(&:work_item_type)
+          lifecycle_provider.types_for(self)
         end
 
         def work_item_type_ids
@@ -84,7 +84,8 @@ module WorkItems
         end
 
         def in_use?(namespace_id)
-          type_custom_lifecycles.where(namespace_id: namespace_id).exists?
+          type_custom_lifecycles.where(namespace_id: namespace_id).exists? ||
+            lifecycle_provider.masked_types_for(self).any?
         end
 
         def has_status_id?(status_id)
@@ -112,6 +113,10 @@ module WorkItems
         end
 
         private
+
+        def lifecycle_provider
+          ::WorkItems::Statuses::Lifecycles::Provider.new(namespace_id)
+        end
 
         def ensure_default_statuses_in_lifecycle
           return unless default_open_status && default_closed_status && default_duplicate_status

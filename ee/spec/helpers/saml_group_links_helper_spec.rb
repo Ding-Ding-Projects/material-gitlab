@@ -119,14 +119,6 @@ RSpec.describe SamlGroupLinksHelper, feature_category: :system_access do
   describe '#saml_restricted_access_warning_for_instance?' do
     subject { helper.saml_restricted_access_warning_for_instance? }
 
-    context 'when bso_minimal_access_fallback is disabled' do
-      before do
-        stub_feature_flags(bso_minimal_access_fallback: false)
-      end
-
-      it { is_expected.to be false }
-    end
-
     context 'when restricted access is disabled' do
       it { is_expected.to be false }
     end
@@ -144,14 +136,6 @@ RSpec.describe SamlGroupLinksHelper, feature_category: :system_access do
     let(:group) { build(:group) }
 
     subject { helper.saml_restricted_access_warning?(group) }
-
-    context 'when bso_minimal_access_fallback is disabled' do
-      before do
-        stub_feature_flags(bso_minimal_access_fallback: false)
-      end
-
-      it { is_expected.to be false }
-    end
 
     context 'on saas', :saas do
       context 'when restricted access is disabled' do

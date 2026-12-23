@@ -110,7 +110,7 @@ describe('MergeChecksApp', () => {
       );
     });
 
-    it('should be locked and unchecked when preceding condition unmet', async () => {
+    it('should be locked and unchecked once the preceding condition is unmet', async () => {
       createWrapper({
         pipelineMustSucceed: {
           value: true,

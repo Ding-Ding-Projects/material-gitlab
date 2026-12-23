@@ -1,6 +1,5 @@
 # frozen_string_literal: true
 
-# rubocop:disable API/DescriptionSuccessResponse -- search api responds with multiple entity types
 module API
   class Search < ::API::Base
     include PaginationParams
@@ -12,6 +11,7 @@ module API
       issues: Entities::IssueBasic,
       work_items: Entities::WorkItem,
       projects: Entities::BasicProjectDetails,
+      groups: Entities::BasicGroupDetails,
       milestones: Entities::Milestone,
       notes: Entities::Note,
       commits: Entities::CommitDetail,
@@ -21,13 +21,39 @@ module API
       users: Entities::UserBasic
     }.freeze
 
+    SCOPE_AVAILABILITY_DETAIL = <<~DETAIL.chomp.freeze
+      The `blobs` scope searches code. It is available only when advanced search or exact code search is enabled.
+      The `wiki_blobs` scope searches wikis. The `commits`, `notes`, and `wiki_blobs` scopes are available only
+      when advanced search is enabled.
+    DETAIL
+
+    SCOPE_USAGE_DETAIL = <<~DETAIL.chomp.freeze
+      The `blobs` and `wiki_blobs` scopes support the `filename`, `path`, and `extension` filters. To use a filter,
+      include it in the search query, for example `a query filename:some_name*`. Filters support wildcards (`*`)
+      for glob matching. Elasticsearch syntax might not work with exact code search. For exact code search, use
+      regular expressions instead of Elasticsearch wildcard queries.
+
+      In `blobs` and `wiki_blobs` results, `filename` is deprecated in favor of `path`. Both return the full path
+      of the file in the repository. In a future release, `filename` is planned to return only the file name.
+
+      In `issues` results, `assignee` is deprecated in favor of `assignees`.
+
+      To filter `work_items` results by more than one type, pass `type` as an array, for example
+      `type[]=task&type[]=issue`.
+    DETAIL
+
+    def self.success_responses(scopes)
+      scopes.map { |scope| SCOPE_ENTITY.fetch(scope.to_sym) }.uniq.map do |entity|
+        { code: 200, model: entity, is_array: true }
+      end
+    end
+
     before do
       authenticate!
-      set_current_organization
 
       check_rate_limit!(
         :search_rate_limit,
-        scope: [current_user],
+        scope: { user: current_user },
         users_allowlist: Gitlab::CurrentSettings.current_application_settings.search_rate_limit_allowlist
       )
     end
@@ -50,6 +76,7 @@ module API
           issues: :with_api_entity_associations,
           work_items: :with_api_entity_associations,
           milestones: :with_api_entity_associations,
+          notes: :with_api_search_entity_associations,
           commits: :with_api_commit_entity_associations
         }.freeze
       end
@@ -72,9 +99,17 @@ module API
         params_hash = keys.filter_map do |key|
           [key, params[key]] if params.key?(key)
         end.to_h
+        params_hash[:not] = negated_search_params if params[:not].respond_to?(:key?)
         params_hash[:snippets] = snippets?
         params_hash[:source] = 'api'
         params_hash
+      end
+
+      # Copying the hash whole would apply filters nothing here declares.
+      def negated_search_params
+        Helpers::SearchHelpers.search_negated_param_keys.filter_map do |key|
+          [key, params[:not][key]] if params[:not].key?(key)
+        end.to_h
       end
 
       def search(additional_params = {})
@@ -94,6 +129,7 @@ module API
           bad_request!("Scope '#{params[:scope]}' is not available for this search")
         end
 
+        @search_attempted = true
         @search_duration_s = Benchmark.realtime do
           @results = search_service.search_objects(preload_method)
         end
@@ -110,22 +146,54 @@ module API
           search_scope: search_service.scope
         )
 
-        Gitlab::InternalEvents.track_event('perform_search', category: 'API::Search', user: current_user)
+        Gitlab::InternalEvents.track_event(
+          'perform_search',
+          category: 'API::Search',
+          user: current_user,
+          additional_properties: search_event_properties(additional_params)
+        )
+        record_search_relevancy_counters(search_service, additional_params)
 
         preload_search_associations
 
         paginate(@results)
       ensure
+        # Skip requests that never attempted a search -- they are not search errors.
+        #
         # If we raise an error somewhere in the @search_duration_s benchmark block, we will end up here
         # with a 200 status code, but an empty @search_duration_s.
         # Errors record the user requested scope, otherwise the scope executed is recorded
+        if @search_attempted
+          search_service = search_service(additional_params)
+          Gitlab::Metrics::GlobalSearchSlis.record_error_rate(
+            error: @search_duration_s.nil? || status >= 500,
+            search_type: search_type(additional_params),
+            search_level: search_service.level,
+            search_scope: @search_duration_s.nil? ? user_requested_search_scope : search_service.scope
+          )
+        end
+      end
 
+      def search_event_properties(additional_params)
         search_service = search_service(additional_params)
-        Gitlab::Metrics::GlobalSearchSlis.record_error_rate(
-          error: @search_duration_s.nil? || status >= 500,
+
+        {
+          label: search_service.scope,
           search_type: search_type(additional_params),
           search_level: search_service.level,
-          search_scope: @search_duration_s.nil? ? user_requested_search_scope : search_service.scope
+          value: search_service.page,
+          **search_service.event_properties
+        }.merge(::Search::ZeroResultSignal.properties(
+          @results, page: params[:page], abuse_detected: search_service.abuse_detected?
+        ))
+      end
+
+      def record_search_relevancy_counters(search_service, additional_params)
+        Gitlab::Metrics::GlobalSearchRelevancyCounters.record_search(
+          search_type: search_type(additional_params),
+          scope: search_service.scope,
+          zero_results: @results.blank?,
+          source: 'api'
         )
       end
 
@@ -160,6 +228,8 @@ module API
 
       def verify_ee_param_fields!(_); end
 
+      def verify_ee_param_mr_filters!(_); end
+
       def search_type(additional_params = {})
         @search_type ||= search_service(additional_params).search_type
       end
@@ -192,15 +262,20 @@ module API
       end
 
       params :params_common do
-        optional :state, type: String, desc: 'Filter results by state', values: Helpers::SearchHelpers.search_states
-        optional :confidential, type: Boolean, desc: 'Filter results by confidentiality'
+        optional :state, type: String, desc: 'Filter results by state. Applies only to the ' \
+                                         '`issues`, `work_items`, and `merge_requests` ' \
+                                         'scopes.', values: Helpers::SearchHelpers.search_states
+        optional :confidential, type: Boolean, desc: 'If `true`, returns only confidential results. If `false`, ' \
+                                                 'returns only non-confidential results. Applies only to the ' \
+                                                 '`issues` and `work_items` scopes.'
         optional :type, type: Array[String], coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce,
           desc: Helpers::SearchHelpers.work_item_type_filter_desc
       end
 
       params :param_archived_filter do
         optional :include_archived, type: Boolean, default: false,
-          desc: 'Includes archived projects in the search. Introduced in GitLab 18.9.'
+          desc: 'If `true`, includes archived projects in the search. ' \
+            '[Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/493281) in GitLab 18.7.'
       end
 
       params :ee_param_fields do
@@ -218,6 +293,10 @@ module API
       params :ee_param_regex do
         # Overridden in EE
       end
+
+      params :ee_param_mr_filters do
+        # Overridden in EE
+      end
     end
 
     # rubocop: disable Cop/InjectEnterpriseEditionModule -- params helper needs to be included before the endpoints
@@ -226,14 +305,35 @@ module API
 
     resource :search do
       desc 'Search an instance' do
-        detail 'Searches for a term across the entire GitLab instance. The response depends on the requested scope.'
+        detail <<~DETAIL
+          Searches for a term across the entire GitLab instance. The response depends on the requested scope.
+
+          #{SCOPE_AVAILABILITY_DETAIL}
+
+          #{SCOPE_USAGE_DETAIL}
+        DETAIL
+        success Search.success_responses(Helpers::SearchHelpers.global_search_scopes)
+        failure [
+          { code: 400, message: 'Bad request' },
+          { code: 401, message: 'Unauthorized' },
+          { code: 403, message: 'Forbidden' },
+          { code: 408, message: 'Request timed out' },
+          { code: 429, message: 'Too many requests' },
+          { code: 503, message: 'Service unavailable' }
+        ]
         tags ['search']
       end
 
       params do
-        requires :search, type: String, desc: 'The expression it should be searched for'
-        requires :scope, type: String, desc: 'The scope of the search',
-          values: Helpers::SearchHelpers.global_search_scopes
+        requires :search, type: String, desc: 'Search query.'
+        requires :scope, type: String,
+          desc: 'Scope of the search. The `blobs` scope requires advanced search or exact code search. ' \
+            'The `commits`, `notes`, and `wiki_blobs` scopes require advanced search.',
+          values: {
+            value: Helpers::SearchHelpers.global_search_scopes,
+            message: "does not have a valid value. Accepted values are: " \
+              "#{Helpers::SearchHelpers.global_search_scopes.join(', ')}"
+          }
 
         use :params_common
         use :param_archived_filter
@@ -241,15 +341,17 @@ module API
         use :ee_param_exclude_forks
         use :ee_param_num_context_lines
         use :ee_param_regex
+        use :ee_param_mr_filters
         use :pagination
       end
       route_setting :authorization, permissions: :use_global_search, boundary_type: :user
       route_setting :mcp, tool_name: :gitlab_search_in_instance,
         params: Helpers::SearchHelpers.gitlab_search_mcp_params, aggregators: [::Mcp::Tools::Search::SearchService]
-      get do
+      get do # rubocop:disable API/PaginatedEndpointIsArray -- Search.success_responses sets is_array
         verify_search_scope_for_ee!(search_type)
         verify_ee_blob_search_params!(search_type)
         verify_ee_param_fields!(search_type)
+        verify_ee_param_mr_filters!(search_type)
 
         set_headers('Content-Transfer-Encoding' => 'binary')
 
@@ -259,15 +361,35 @@ module API
 
     resource :groups, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
       desc 'Search on GitLab within a group' do
-        detail 'This feature was introduced in GitLab 10.5.'
+        detail <<~DETAIL
+          The `groups` scope returns the subgroups of the specified group, not the group itself.
+
+          #{SCOPE_AVAILABILITY_DETAIL}
+
+          #{SCOPE_USAGE_DETAIL}
+        DETAIL
+        success Search.success_responses(Helpers::SearchHelpers.group_search_scopes)
+        failure [
+          { code: 400, message: 'Bad request' },
+          { code: 401, message: 'Unauthorized' },
+          { code: 403, message: 'Forbidden' },
+          { code: 404, message: 'Not found' },
+          { code: 408, message: 'Request timed out' },
+          { code: 429, message: 'Too many requests' },
+          { code: 503, message: 'Service unavailable' }
+        ]
         tags %w[search]
       end
 
       params do
-        requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the group'
-        requires :search, type: String, desc: 'The expression it should be searched for'
-        requires :scope, type: String, desc: 'The scope of the search',
-          values: Helpers::SearchHelpers.group_search_scopes
+        requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the group.'
+        requires :search, type: String, desc: 'Search query.'
+        requires :scope, type: String, desc: 'Scope of the search.',
+          values: {
+            value: Helpers::SearchHelpers.group_search_scopes,
+            message: "does not have a valid value. Accepted values are: " \
+              "#{Helpers::SearchHelpers.group_search_scopes.join(', ')}"
+          }
 
         use :params_common
         use :param_archived_filter
@@ -275,18 +397,20 @@ module API
         use :ee_param_exclude_forks
         use :ee_param_num_context_lines
         use :ee_param_regex
+        use :ee_param_mr_filters
         use :pagination
       end
       route_setting :authorization, permissions: :use_global_search, boundary_type: :group
       route_setting :mcp, tool_name: :gitlab_search_in_group,
         params: Helpers::SearchHelpers.gitlab_search_mcp_params, aggregators: [::Mcp::Tools::Search::SearchService],
         resource_name: "group"
-      get ':id/(-/)search' do
+      get ':id/(-/)search' do # rubocop:disable API/PaginatedEndpointIsArray -- Search.success_responses sets is_array
         additional_params = { group_id: user_group.id }
         search_type = search_type(additional_params)
         verify_search_scope_for_ee!(search_type)
         verify_ee_blob_search_params!(search_type)
         verify_ee_param_fields!(search_type)
+        verify_ee_param_mr_filters!(search_type)
 
         set_headers
 
@@ -296,34 +420,59 @@ module API
 
     resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
       desc 'Search a project' do
-        detail 'Searches for content in a specified project.'
+        detail <<~DETAIL
+          Searches for content in a specified project.
+
+          The `blobs` scope searches code and the `wiki_blobs` scope searches wikis. Both search filenames and
+          contents. Results found in filenames are listed before results found in contents. A blob can appear in
+          more than one result, because the search string can match both its filename and its content, or appear
+          several times in its content.
+
+          #{SCOPE_USAGE_DETAIL}
+        DETAIL
+        success Search.success_responses(Helpers::SearchHelpers.project_search_scopes)
+        failure [
+          { code: 400, message: 'Bad request' },
+          { code: 401, message: 'Unauthorized' },
+          { code: 403, message: 'Forbidden' },
+          { code: 404, message: 'Not found' },
+          { code: 408, message: 'Request timed out' },
+          { code: 429, message: 'Too many requests' },
+          { code: 503, message: 'Service unavailable' }
+        ]
         tags %w[search projects]
       end
 
       params do
-        requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the project'
-        requires :search, type: String, desc: 'The expression it should be searched for'
-        requires :scope, type: String, desc: 'The scope of the search',
-          values: Helpers::SearchHelpers.project_search_scopes
+        requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.'
+        requires :search, type: String, desc: 'Search query.'
+        requires :scope, type: String, desc: 'Scope of the search.',
+          values: {
+            value: Helpers::SearchHelpers.project_search_scopes,
+            message: "does not have a valid value. Accepted values are: " \
+              "#{Helpers::SearchHelpers.project_search_scopes.join(', ')}"
+          }
 
         optional :ref, type: String,
-          desc: 'The name of a repository branch or tag. If not given, the default branch is used'
+          desc: 'Name of the repository branch or tag. If omitted, uses the default branch.'
 
         use :params_common
         use :ee_param_fields
         use :ee_param_num_context_lines
         use :ee_param_regex
+        use :ee_param_mr_filters
         use :pagination
       end
       route_setting :authorization, permissions: :use_global_search, boundary_type: :project
       route_setting :mcp, tool_name: :gitlab_search_in_project,
         params: Helpers::SearchHelpers.gitlab_search_mcp_params, aggregators: [::Mcp::Tools::Search::SearchService],
         resource_name: "project"
-      get ':id/(-/)search' do
+      get ':id/(-/)search' do # rubocop:disable API/PaginatedEndpointIsArray -- Search.success_responses sets is_array
         additional_params = { project_id: user_project.id, repository_ref: params[:ref] }
         search_type = search_type(additional_params)
         verify_ee_blob_search_params!(search_type)
         verify_ee_param_fields!(search_type)
+        verify_ee_param_mr_filters!(search_type)
 
         set_headers
 
@@ -332,4 +481,3 @@ module API
     end
   end
 end
-# rubocop:enable API/DescriptionSuccessResponse

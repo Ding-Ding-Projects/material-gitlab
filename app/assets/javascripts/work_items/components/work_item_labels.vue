@@ -1,7 +1,6 @@
 <script>
-import { GlButton, GlDisclosureDropdown, GlLabel } from '@gitlab/ui';
+import { GlCollapsibleListboxFooterButton, GlDisclosureDropdown, GlLabel } from '@gitlab/ui';
 import { difference, unionBy } from 'lodash-es';
-import fuzzaldrinPlus from 'fuzzaldrin-plus';
 import { NAMESPACE_GROUP, NAMESPACE_PROJECT } from '~/issues/constants';
 import { __, createListFormat, s__, sprintf } from '~/locale';
 import WorkItemSidebarDropdownWidget from '~/work_items/components/shared/work_item_sidebar_dropdown_widget.vue';
@@ -9,9 +8,9 @@ import DropdownContentsCreateView from '~/sidebar/components/labels/labels_selec
 import groupLabelsQuery from '~/sidebar/components/labels/labels_select_widget/graphql/group_labels.query.graphql';
 import projectLabelsQuery from '~/sidebar/components/labels/labels_select_widget/graphql/project_labels.query.graphql';
 import { isScopedLabel } from '~/lib/utils/common_utils';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import Tracking from '~/tracking';
 import { ISSUABLE_CHANGE_LABEL } from '~/behaviors/shortcuts/keybindings';
+import { filterLabelsByTitle } from '~/labels/utils';
 import workItemByIidQuery from '../graphql/work_item_by_iid.query.graphql';
 import updateWorkItemMutation from '../graphql/update_work_item.mutation.graphql';
 import { i18n, TRACKING_CATEGORY_SHOW, VIEW_CONTEXT, WORK_ITEM_TYPE_NAME_EPIC } from '../constants';
@@ -27,14 +26,14 @@ export default {
   ISSUABLE_CHANGE_LABEL,
   components: {
     DropdownContentsCreateView,
-    GlButton,
+    GlCollapsibleListboxFooterButton,
     GlDisclosureDropdown,
     GlLabel,
     WorkItemSidebarDropdownWidget,
   },
-  mixins: [Tracking.mixin(), glFeatureFlagsMixin()],
+  mixins: [Tracking.mixin()],
   inject: {
-    canAdminLabel: 'canAdminLabel',
+    canCreateLabel: 'canCreateLabel',
     issuesListPath: 'issuesListPath',
     labelsManagePath: 'labelsManagePath',
     epicsListPath: { default: '' },
@@ -67,7 +66,7 @@ export default {
       default: false,
     },
   },
-  emits: ['error', 'labelsUpdated', 'update-widget-draft'],
+  emits: ['error', 'labels-updated', 'update-widget-draft'],
   data() {
     return {
       searchLabels: [],
@@ -124,21 +123,28 @@ export default {
     },
     fuzzyFilteredLabels() {
       return this.searchTerm
-        ? fuzzaldrinPlus.filter(this.searchLabels, this.searchTerm, { key: ['title'] })
+        ? filterLabelsByTitle(this.searchLabels, this.searchTerm)
         : this.searchLabels;
     },
     listboxItems() {
-      const listboxLabels = this.fuzzyFilteredLabels.map(formatLabelForListbox);
+      const listboxLabels = this.fuzzyFilteredLabels.map((label) => formatLabelForListbox(label));
 
       if (this.searchTerm || this.widgetLabelsIds.length === 0) {
         return listboxLabels;
       }
 
-      const selectedLabels = this.labelsToShowAtTopOfListbox.map(formatLabelForListbox);
+      const selectedLabels = this.labelsToShowAtTopOfListbox.map((label) =>
+        formatLabelForListbox(label),
+      );
+      const selectedValues = selectedLabels.map(({ value }) => value);
 
       return [
         { text: __('Selected'), options: selectedLabels },
-        { text: __('All'), textSrOnly: true, options: listboxLabels },
+        {
+          text: __('All'),
+          textSrOnly: true,
+          options: listboxLabels.filter(({ value }) => !selectedValues.includes(value)),
+        },
       ];
     },
     labelsWidget() {
@@ -182,7 +188,6 @@ export default {
         return {
           fullPath: this.workItemFullPath,
           iid: this.workItemIid,
-          useWorkItemFeatures: Boolean(this.glFeatures.workItemFeaturesField),
         };
       },
       update(data) {
@@ -291,7 +296,6 @@ export default {
                   removeLabelIds,
                 },
               },
-              useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
             },
           });
 
@@ -301,7 +305,7 @@ export default {
 
           this.track('updated_labels');
         }
-        this.$emit('labelsUpdated', [...addLabelIds, ...removeLabelIds]);
+        this.$emit('labels-updated', [...addLabelIds, ...removeLabelIds]);
       } catch {
         this.$emit('error', i18n.updateError);
       } finally {
@@ -319,6 +323,8 @@ export default {
       this.showLabelForm = false;
       this.createdLabelId = label.id;
       this.selectedLabelsIds.push(label.id);
+      // The cache patch is skipped on a cold cache, so refetch to be sure the label is listed.
+      this.$apollo.queries.searchLabels.refetch();
     },
   },
 };
@@ -342,10 +348,10 @@ export default {
     multi-select
     clear-search-on-item-select
     data-testid="work-item-labels"
-    @dropdownShown="onDropdownShown"
-    @searchStarted="search"
-    @updateValue="submitLabels"
-    @updateSelected="setLabels"
+    @dropdown-shown="onDropdownShown"
+    @search-started="search"
+    @update-value="submitLabels"
+    @update-selected="setLabels"
   >
     <template #list-item="{ item }">
       <div class="gl-flex gl-items-center gl-gap-3 gl-break-anywhere">
@@ -373,25 +379,16 @@ export default {
       </div>
     </template>
     <template #footer>
-      <gl-button
-        v-if="canAdminLabel"
-        class="!gl-justify-start"
-        block
-        category="tertiary"
+      <gl-collapsible-listbox-footer-button
+        v-if="canCreateLabel"
         data-testid="create-label"
         @click="showLabelForm = true"
       >
         {{ createLabelText }}
-      </gl-button>
-      <gl-button
-        class="!gl-mt-2 !gl-justify-start"
-        block
-        category="tertiary"
-        :href="labelsManagePath"
-        data-testid="manage-labels"
-      >
+      </gl-collapsible-listbox-footer-button>
+      <gl-collapsible-listbox-footer-button :href="labelsManagePath" data-testid="manage-labels">
         {{ manageLabelText }}
-      </gl-button>
+      </gl-collapsible-listbox-footer-button>
     </template>
     <template v-if="showLabelForm" #body>
       <gl-disclosure-dropdown
@@ -412,8 +409,8 @@ export default {
           :label-create-type="workspaceType"
           :search-key="searchTerm"
           :workspace-type="workspaceType"
-          @hideCreateView="showLabelForm = false"
-          @labelCreated="handleLabelCreated"
+          @hide-create-view="showLabelForm = false"
+          @label-created="handleLabelCreated"
         />
       </gl-disclosure-dropdown>
     </template>

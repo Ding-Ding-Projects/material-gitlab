@@ -15,7 +15,7 @@ describe('RunnerFormFields', () => {
         value,
       },
       provide: {
-        glFeatures: {
+        glLicensedFeatures: {
           runnerMaintenanceNote: true,
         },
       },

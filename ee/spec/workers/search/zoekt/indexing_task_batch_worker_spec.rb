@@ -5,6 +5,8 @@ require 'spec_helper'
 RSpec.describe Search::Zoekt::IndexingTaskBatchWorker, feature_category: :global_search do
   it_behaves_like 'worker with data consistency', described_class, data_consistency: :delayed
 
+  it_behaves_like 'a Zoekt worker deferring on autovacuum of', [:zoekt_repositories, :zoekt_tasks]
+
   describe '#perform', :zoekt_settings_enabled do
     let_it_be(:project) { create(:project) }
     let_it_be(:project2) { create(:project) }

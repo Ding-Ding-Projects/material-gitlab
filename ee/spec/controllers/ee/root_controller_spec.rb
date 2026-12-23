@@ -68,7 +68,7 @@ RSpec.describe RootController, feature_category: :geo_replication do
         allow(controller).to receive(:current_user).and_return(user)
       end
 
-      context 'who has customized their dashboard setting for operations' do
+      context 'when user has customized their dashboard setting for operations' do
         before do
           user.dashboard = 'operations'
         end
@@ -90,10 +90,37 @@ RSpec.describe RootController, feature_category: :geo_replication do
             stub_licensed_features(operations_dashboard: false)
           end
 
-          it 'renders the default dashboard' do
+          it 'renders the personal homepage' do
             get :index
 
-            expect(response).to render_template 'dashboard/projects/index'
+            expect(response).to render_template 'root/index'
+          end
+        end
+      end
+
+      context 'when user has customized their dashboard setting for duo_home' do
+        before do
+          user.dashboard = 'duo_home'
+          allow(controller.helpers).to receive(:duo_home_available?).and_return(duo_home_available)
+        end
+
+        context 'when the Duo home page is available' do
+          let(:duo_home_available) { true }
+
+          it 'redirects to the Duo home page' do
+            get :index
+
+            expect(response).to redirect_to duo_home_dashboard_path
+          end
+        end
+
+        context 'when the Duo home page is unavailable' do
+          let(:duo_home_available) { false }
+
+          it 'renders the personal homepage' do
+            get :index
+
+            expect(response).to render_template 'root/index'
           end
         end
       end

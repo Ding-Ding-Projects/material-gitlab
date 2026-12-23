@@ -36,5 +36,26 @@ RSpec.describe Geo::Console::ShowPrimaryChecksumFailuresForReplicatorClassAction
       expect(output_stream.string).to match(/"Foo"\s*=>\s*2,/)
       expect(output_stream.string).to match(/"Bar"\s*=>\s*1/)
     end
+
+    context "when the model table still has the legacy verification columns" do
+      let(:action) do
+        described_class.new(
+          replicator_class: Geo::PackageFileReplicator,
+          input_stream: input_stream,
+          output_stream: output_stream)
+      end
+
+      it "groups by the state table column" do
+        create(:package_file, :verification_failed, verification_failure: "Foo")
+        create(:package_file, :verification_failed, verification_failure: "Bar")
+        create(:package_file, :verification_failed, verification_failure: "Foo")
+
+        action.open
+
+        expect(output_stream.string).to include("Total failed to checksum on the primary: 3")
+        expect(output_stream.string).to match(/"Foo"\s*=>\s*2,/)
+        expect(output_stream.string).to match(/"Bar"\s*=>\s*1/)
+      end
+    end
   end
 end

@@ -13,11 +13,11 @@ RSpec.describe Ci::Minutes::TrackLiveConsumptionService, :saas, feature_category
   let(:service) { described_class.new(build) }
 
   describe '#execute', :clean_gitlab_redis_shared_state do
-    subject { service.execute }
+    subject(:execute) { service.execute }
 
     shared_examples 'returns early' do |error_message|
       it 'returns an error response' do
-        response = subject
+        response = execute
 
         expect(response).to be_error
         expect(response.message).to eq(error_message)
@@ -26,7 +26,7 @@ RSpec.describe Ci::Minutes::TrackLiveConsumptionService, :saas, feature_category
 
     shared_examples 'limit not exceeded' do |expected_balance, expected_consumption|
       it 'does not drop the build', :aggregate_failures do
-        response = subject
+        response = execute
         expect(response).to be_success
         expect(response.message).to eq('Compute minutes limit not exceeded')
         expect(response.payload.fetch(:current_balance).round).to eq(expected_balance)
@@ -37,7 +37,7 @@ RSpec.describe Ci::Minutes::TrackLiveConsumptionService, :saas, feature_category
 
     shared_examples 'limit exceeded' do |balance|
       it 'drops the build' do
-        response = subject
+        response = execute
         expect(response).to be_success
         expect(response.message).to eq('Build dropped due to compute minutes limit exceeded')
         expect(response.payload.fetch(:current_balance).round).to eq(balance)
@@ -58,7 +58,7 @@ RSpec.describe Ci::Minutes::TrackLiveConsumptionService, :saas, feature_category
           user_id: user&.id,
           username: user&.username)
 
-        subject
+        execute
       end
     end
 
@@ -84,7 +84,7 @@ RSpec.describe Ci::Minutes::TrackLiveConsumptionService, :saas, feature_category
 
     context 'when namespace has unlimited minutes' do
       before do
-        usage = double('usage', quota_enabled?: false)
+        usage = instance_double(Ci::Minutes::Usage, quota_enabled?: false)
         allow(project).to receive(:ci_minutes_usage).and_return(usage)
       end
 
@@ -93,7 +93,7 @@ RSpec.describe Ci::Minutes::TrackLiveConsumptionService, :saas, feature_category
 
     context 'when build has not been tracked recently' do
       it 'considers the current consumption as zero' do
-        response = subject
+        response = execute
         expect(response).to be_success
         expect(response.message).to eq('Build consumption is zero')
       end
@@ -131,7 +131,7 @@ RSpec.describe Ci::Minutes::TrackLiveConsumptionService, :saas, feature_category
       it 'caches the paid namespace check', :use_clean_rails_memory_store_caching do
         cache_key = "ci:minutes:user:#{build.user_id}:paid_namespace"
 
-        expect { subject }.to change {
+        expect { execute }.to change {
           Rails.cache.read(cache_key)
         }.from(nil).to(false)
       end
@@ -182,7 +182,7 @@ RSpec.describe Ci::Minutes::TrackLiveConsumptionService, :saas, feature_category
   end
 
   describe '#live_consumption', :clean_gitlab_redis_shared_state do
-    subject { service.live_consumption }
+    subject(:live_consumption) { service.live_consumption }
 
     context 'when build has not been tracked' do
       it { is_expected.to be_zero }
@@ -194,7 +194,7 @@ RSpec.describe Ci::Minutes::TrackLiveConsumptionService, :saas, feature_category
           service.time_last_tracked_consumption!(3.minutes.ago)
           service.execute
 
-          expect(subject).to eq(3.0)
+          expect(live_consumption).to eq(3.0)
         end
       end
     end
@@ -215,7 +215,7 @@ RSpec.describe Ci::Minutes::TrackLiveConsumptionService, :saas, feature_category
       end
 
       it 'accumulates the consumption over different runs' do
-        expect(subject.to_i).to eq(17)
+        expect(live_consumption.to_i).to eq(17)
       end
     end
   end

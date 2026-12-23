@@ -1,7 +1,11 @@
 <script>
 import { GlAlert, GlSearchBoxByType, GlTab, GlTabs } from '@gitlab/ui';
 import { s__, sprintf } from '~/locale';
-import { EMPTY_CATALOGS } from '../../../catalog/catalogs';
+import { disabledActionReasons, disabledRuleReasons } from '../../../catalog/compatibility';
+import { hiddenCatalogIds } from '../../../catalog/hidden';
+import { RULES } from '../../../catalog/rules';
+import { entryFieldBlockers } from '../../../catalog/validation';
+import { EMPTY_CATALOGS } from '../../../utils';
 import { BUILD_TAB_ACTIONS, BUILD_TAB_RULES, BUILD_TAB_TRIGGERS } from '../constants';
 import BuilderSection from '../builder_section.vue';
 import CatalogGroup from '../catalog_group.vue';
@@ -10,6 +14,13 @@ import { groupCatalogItems } from '../utils';
 import { TABS } from './constants';
 
 const PANE_MIN_HEIGHT = { minHeight: 'max(24rem, calc(100vh - 16rem))' };
+const TRIGGERS_TAB = TABS.find(({ id }) => id === BUILD_TAB_TRIGGERS);
+const RULES_TAB = TABS.find(({ id }) => id === BUILD_TAB_RULES);
+const ACTIONS_TAB = TABS.find(({ id }) => id === BUILD_TAB_ACTIONS);
+// Shared so the prop keeps its identity across renders of a tab that disables nothing.
+const NO_DISABLED_ITEMS = Object.freeze({});
+// Shared so an entry with nothing wrong keeps its prop identity across renders.
+const NO_FIELD_ERRORS = Object.freeze({});
 
 export default {
   name: 'BuildPolicyStep',
@@ -24,25 +35,7 @@ export default {
   },
   TABS,
   PANE_MIN_HEIGHT,
-  i18n: {
-    triggers: s__('PolicyStore|Triggers'),
-    triggersDesc: s__('PolicyStore|When should this policy be evaluated?'),
-    rules: s__('PolicyStore|Rules'),
-    rulesDesc: s__('PolicyStore|What conditions must be met?'),
-    actions: s__('PolicyStore|Actions'),
-    actionsDesc: s__('PolicyStore|What happens when rules are matched?'),
-    searchPlaceholder: s__('PolicyStore|Search…'),
-    addTrigger: s__('PolicyStore|Add trigger'),
-    addRule: s__('PolicyStore|Add rule'),
-    addAction: s__('PolicyStore|Add action'),
-    noResults: s__('PolicyStore|No building blocks match your search.'),
-    catalogsError: s__(
-      'PolicyStore|The available %{catalog} could not be fetched from the Policy Store API. Refresh the page to try again.',
-    ),
-    catalogTriggers: s__('PolicyStore|triggers'),
-    catalogRules: s__('PolicyStore|rules'),
-    catalogActions: s__('PolicyStore|actions'),
-  },
+  inject: ['features'],
   props: {
     policyData: {
       type: Object,
@@ -59,6 +52,13 @@ export default {
       default: false,
     },
     failedCatalogs: {
+      type: Array,
+      required: false,
+      default: () => [],
+    },
+    // The entries whose field errors are revealed without waiting for the author to edit
+    // the control. The wizard decides which, since only it survives a step change.
+    revealedEntryIds: {
       type: Array,
       required: false,
       default: () => [],
@@ -83,8 +83,25 @@ export default {
         this.activeTabId = TABS[index].id;
       },
     },
+    // What the active tab offers an author. `catalogFor` stays whole, so a policy that already
+    // uses a hidden entry keeps resolving its label and configuration fields.
+    offerable() {
+      const hiddenIds = hiddenCatalogIds({
+        toolCallPolicies: this.features.ai_agent_tool_call_policies,
+      });
+      const hidden = hiddenIds[this.activeTab.id] || [];
+
+      return this.catalogFor(this.activeTab).filter(({ id }) => !hidden.includes(id));
+    },
     activeGroups() {
-      return groupCatalogItems(this.catalogFor(this.activeTab), this.search);
+      return groupCatalogItems(this.offerable, this.search);
+    },
+    // Keyed on what the tab offers rather than on the search box: a tab offering nothing
+    // has nothing to match, so blaming the author's search for it would be wrong.
+    activeTabEmptyMessage() {
+      return this.offerable.length
+        ? s__('PolicyStore|No building blocks match your search.')
+        : s__('PolicyStore|No building blocks are available yet.');
     },
     // Each catalog fails independently, so the alert belongs to the tab whose
     // catalog failed; the other tabs keep rendering their entries.
@@ -93,32 +110,49 @@ export default {
     },
     catalogsErrorMessage() {
       const names = {
-        [BUILD_TAB_TRIGGERS]: this.$options.i18n.catalogTriggers,
-        [BUILD_TAB_RULES]: this.$options.i18n.catalogRules,
-        [BUILD_TAB_ACTIONS]: this.$options.i18n.catalogActions,
+        [BUILD_TAB_TRIGGERS]: s__('PolicyStore|triggers'),
+        [BUILD_TAB_RULES]: s__('PolicyStore|rules'),
+        [BUILD_TAB_ACTIONS]: s__('PolicyStore|actions'),
       };
 
-      return sprintf(this.$options.i18n.catalogsError, { catalog: names[this.activeTabId] });
+      return sprintf(
+        s__(
+          'PolicyStore|The available %{catalog} could not be fetched from the Policy Store API. Refresh the page to try again.',
+        ),
+        { catalog: names[this.activeTabId] },
+      );
+    },
+    disabledActions() {
+      return this.actionReasonsFor(this.policyData.trigger);
+    },
+    disabledRules() {
+      return this.ruleReasonsFor(this.policyData.trigger);
     },
     sections() {
-      return TABS.map((tab) => ({
-        ...tab,
-        heading: this.tabLabel(tab),
-        description: this.descriptionFor(tab),
-        addLabel: this.addLabelFor(tab),
-        entries: this.selectedIds(tab).map((id) => ({
-          ...this.entryDefinition(tab, id),
-          config: this.configFor(tab, id),
-        })),
-      }));
+      return TABS.map((tab) => {
+        const errors = this.fieldErrorsFor(tab);
+
+        return {
+          ...tab,
+          heading: this.tabLabel(tab),
+          description: this.descriptionFor(tab),
+          addLabel: this.addLabelFor(tab),
+          entries: this.selectedIds(tab).map((id) => ({
+            ...this.entryDefinition(tab, id),
+            config: this.configFor(tab, id),
+            fieldErrors: errors[id] ?? NO_FIELD_ERRORS,
+            showFieldErrors: this.revealedEntryIds.includes(id),
+          })),
+        };
+      });
     },
   },
   methods: {
     tabLabel({ id }) {
       return {
-        [BUILD_TAB_TRIGGERS]: this.$options.i18n.triggers,
-        [BUILD_TAB_RULES]: this.$options.i18n.rules,
-        [BUILD_TAB_ACTIONS]: this.$options.i18n.actions,
+        [BUILD_TAB_TRIGGERS]: s__('PolicyStore|Triggers'),
+        [BUILD_TAB_RULES]: s__('PolicyStore|Rules'),
+        [BUILD_TAB_ACTIONS]: s__('PolicyStore|Actions'),
       }[id];
     },
     tabLinkAttributes({ id }) {
@@ -127,16 +161,16 @@ export default {
     },
     descriptionFor({ id }) {
       return {
-        [BUILD_TAB_TRIGGERS]: this.$options.i18n.triggersDesc,
-        [BUILD_TAB_RULES]: this.$options.i18n.rulesDesc,
-        [BUILD_TAB_ACTIONS]: this.$options.i18n.actionsDesc,
+        [BUILD_TAB_TRIGGERS]: s__('PolicyStore|When should this policy be evaluated?'),
+        [BUILD_TAB_RULES]: s__('PolicyStore|What conditions must be met?'),
+        [BUILD_TAB_ACTIONS]: s__('PolicyStore|What happens when rules are matched?'),
       }[id];
     },
     addLabelFor({ id }) {
       return {
-        [BUILD_TAB_TRIGGERS]: this.$options.i18n.addTrigger,
-        [BUILD_TAB_RULES]: this.$options.i18n.addRule,
-        [BUILD_TAB_ACTIONS]: this.$options.i18n.addAction,
+        [BUILD_TAB_TRIGGERS]: s__('PolicyStore|Add trigger'),
+        [BUILD_TAB_RULES]: s__('PolicyStore|Add rule'),
+        [BUILD_TAB_ACTIONS]: s__('PolicyStore|Add action'),
       }[id];
     },
     catalogFor({ id }) {
@@ -168,6 +202,21 @@ export default {
     isSelected(tab, id) {
       return this.selectedIds(tab).includes(id);
     },
+    // Rules are the only building block the save button field-validates, and it validates
+    // them against the static catalog so blockers survive a fetch failure (step_wizard's
+    // saveBlockers). Both choices are repeated here: an inline message naming a gap the
+    // save button does not also report would send the author after nothing.
+    fieldErrorsFor(tab) {
+      if (tab.id !== BUILD_TAB_RULES) return NO_FIELD_ERRORS;
+
+      const ids = this.selectedIds(tab);
+      // Through `configFor`, so a single-selection tab's un-keyed config still resolves if
+      // this ever validates one: reading `policyData[configKey]` flat would hand every id
+      // the same object.
+      const configs = Object.fromEntries(ids.map((id) => [id, this.configFor(tab, id)]));
+
+      return entryFieldBlockers(RULES, ids, configs);
+    },
     configFor({ configKey, single }, id) {
       const configs = this.policyData[configKey] || {};
 
@@ -176,11 +225,61 @@ export default {
     emit(changes) {
       this.$emit('update', { ...this.policyData, ...changes });
     },
+    disabledItemsFor({ id }) {
+      if (id === BUILD_TAB_ACTIONS) return this.disabledActions;
+      if (id === BUILD_TAB_RULES) return this.disabledRules;
+
+      return NO_DISABLED_ITEMS;
+    },
+    // Resolved against the fetched catalog rather than the static TRIGGERS import, so the
+    // kind comes from the same entry the picker rendered. That entry is still the local one:
+    // `presentable` keeps the local catalog's fields for any id it knows.
+    actionReasonsFor(triggerId) {
+      return disabledActionReasons(
+        this.definition(TRIGGERS_TAB, triggerId),
+        this.catalogFor(ACTIONS_TAB),
+      );
+    },
+    ruleReasonsFor(triggerId) {
+      return disabledRuleReasons(
+        this.definition(TRIGGERS_TAB, triggerId),
+        this.catalogFor(RULES_TAB),
+      );
+    },
+    rulesAllowedBy(triggerId) {
+      const reasons = this.ruleReasonsFor(triggerId);
+
+      return {
+        [RULES_TAB.selectionKey]: this.selectedIds(RULES_TAB).filter((id) => !reasons[id]),
+      };
+    },
+    // Changing the trigger can invalidate an action already selected, so the same emit that
+    // replaces the trigger deselects those actions. That clears the pairings this rule rules
+    // out, not every pairing the store could refuse.
+    //
+    // Their configuration stays: only selected actions are serialized, so an author who
+    // switches triggers to compare and switches back still has what they typed.
+    actionsAllowedBy(triggerId) {
+      const reasons = this.actionReasonsFor(triggerId);
+
+      return {
+        [ACTIONS_TAB.selectionKey]: this.selectedIds(ACTIONS_TAB).filter((id) => !reasons[id]),
+      };
+    },
     add(tab, id) {
       const { single, selectionKey, configKey } = tab;
 
+      // Triggers are the only single-selection tab, and the trigger is what the action
+      // compatibility rule reads.
       if (single) {
-        this.emit({ [selectionKey]: this.isSelected(tab, id) ? null : id, [configKey]: {} });
+        const selected = this.isSelected(tab, id) ? null : id;
+
+        this.emit({
+          [selectionKey]: selected,
+          [configKey]: {},
+          ...this.actionsAllowedBy(selected),
+          ...this.rulesAllowedBy(selected),
+        });
       } else {
         const selected = this.selectedIds(tab);
 
@@ -243,7 +342,7 @@ export default {
         <div class="gl-flex gl-flex-shrink-0 gl-items-center gl-gap-2 gl-px-3 gl-pb-2 gl-pt-3">
           <gl-search-box-by-type
             v-model="search"
-            :placeholder="$options.i18n.searchPlaceholder"
+            :placeholder="s__('PolicyStore|Search…')"
             class="gl-flex-1"
           />
         </div>
@@ -266,10 +365,10 @@ export default {
           <template v-else-if="!activeTabFailed">
             <p
               v-if="!activeGroups.length"
-              :data-testid="`${activeTab.id}-no-results`"
+              :data-testid="`${activeTab.id}-empty`"
               class="gl-mb-0 gl-text-subtle"
             >
-              {{ $options.i18n.noResults }}
+              {{ activeTabEmptyMessage }}
             </p>
 
             <catalog-group
@@ -277,6 +376,7 @@ export default {
               :key="group.label"
               :group="group"
               :selected-ids="selectedIds(activeTab)"
+              :disabled-items="disabledItemsFor(activeTab)"
               :option-testid="`${activeTab.id}-option`"
               @select="add(activeTab, $event)"
             />

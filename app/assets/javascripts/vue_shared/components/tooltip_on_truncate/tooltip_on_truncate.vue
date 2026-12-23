@@ -22,11 +22,6 @@ export default {
       required: false,
       default: 'top',
     },
-    boundary: {
-      type: String,
-      required: false,
-      default: '',
-    },
     truncateTarget: {
       type: [String, Function],
       required: false,
@@ -50,8 +45,6 @@ export default {
         title: this.title,
         placement: this.placement,
         disabled: this.tooltipDisabled,
-        // Only set the tooltip boundary if it's truthy
-        ...(this.boundary && { boundary: this.boundary }),
       };
     },
   },
@@ -73,7 +66,7 @@ export default {
         return this.truncateTarget(this.$el);
       }
       if (this.truncateTarget === 'child') {
-        return this.$el.childNodes[0];
+        return this.$el.firstElementChild;
       }
       return this.$el;
     },
@@ -89,6 +82,6 @@ export default {
 
 <template>
   <span v-gl-tooltip="tooltip" v-gl-resize-observer="onResize" :class="classes" class="gl-min-w-0">
-    <slot></slot>
+    <slot />
   </span>
 </template>

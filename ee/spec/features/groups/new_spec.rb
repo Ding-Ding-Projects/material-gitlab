@@ -14,11 +14,11 @@ RSpec.describe 'New Group page', :js, feature_category: :groups_and_projects do
 
     describe 'when selecting options from the "Who will be using this group?" question' do
       it 'toggles the invite members section' do
-        expect(page).to have_content('Invite Members')
+        expect(page).to have_text('Invite Members')
         choose 'Just me'
-        expect(page).not_to have_content('Invite Members')
+        expect(page).to have_no_text('Invite Members')
         choose 'My company or team'
-        expect(page).to have_content('Invite Members')
+        expect(page).to have_text('Invite Members')
       end
     end
   end

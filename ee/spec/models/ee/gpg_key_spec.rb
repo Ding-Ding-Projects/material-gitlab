@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe GpgKey do
+RSpec.describe GpgKey, feature_category: :source_code_management do
   let_it_be(:gpg_key) { create(:gpg_key) }
   let_it_be(:gpg_key_2) { create(:another_gpg_key) }
   let_it_be(:user) { gpg_key.user }

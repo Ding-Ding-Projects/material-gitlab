@@ -1,11 +1,11 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
 RSpec.describe Gitlab::CIDR do
   using RSpec::Parameterized::TableSyntax
 
-  context 'validation' do
+  context 'with validation' do
     it 'raises an exception when an octet is invalid' do
       expect { described_class.new("192.1.1.257") }.to raise_error(described_class::ValidationError)
     end
@@ -19,7 +19,7 @@ RSpec.describe Gitlab::CIDR do
     end
   end
 
-  context 'matching' do
+  context 'with matching' do
     where(:values, :ip, :match) do
       "192.1.1.1"                  | "192.1.1.1"        | true
       "192.1.1.1"                  | "::ffff:192.1.1.1" | true

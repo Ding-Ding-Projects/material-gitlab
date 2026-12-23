@@ -100,7 +100,7 @@ RSpec.describe Gitlab::Bullet::Exclusions, feature_category: :durability_metrics
         File.basename(file)
       end
 
-      subject { described_class.new(config_file).validate_paths! }
+      subject(:validate) { described_class.new(config_file).validate_paths! }
 
       before do
         FileUtils.touch(source_file)
@@ -115,7 +115,7 @@ RSpec.describe Gitlab::Bullet::Exclusions, feature_category: :durability_metrics
 
         context 'when source file for exclusion exists' do
           specify do
-            expect { subject }.not_to raise_error
+            expect { validate }.not_to raise_error
           end
         end
 
@@ -123,7 +123,7 @@ RSpec.describe Gitlab::Bullet::Exclusions, feature_category: :durability_metrics
           let(:exclude) { %w[_bogus_file_ _method_] }
 
           specify do
-            expect { subject }.to raise_error(RuntimeError)
+            expect { validate }.to raise_error(RuntimeError)
           end
         end
       end
@@ -133,7 +133,7 @@ RSpec.describe Gitlab::Bullet::Exclusions, feature_category: :durability_metrics
 
         context 'when source file for exclusion exists' do
           specify do
-            expect { subject }.not_to raise_error
+            expect { validate }.not_to raise_error
           end
         end
 
@@ -141,7 +141,7 @@ RSpec.describe Gitlab::Bullet::Exclusions, feature_category: :durability_metrics
           let(:exclude) { '_bogus_file_' }
 
           specify do
-            expect { subject }.to raise_error(RuntimeError)
+            expect { validate }.to raise_error(RuntimeError)
           end
         end
       end
@@ -161,7 +161,7 @@ RSpec.describe Gitlab::Bullet::Exclusions, feature_category: :durability_metrics
         end
 
         specify do
-          expect { subject }.not_to raise_error
+          expect { validate }.not_to raise_error
         end
       end
     end

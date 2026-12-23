@@ -45,7 +45,6 @@ export default {
     return {
       offsetLeft: 0,
       showBottomShadow: false,
-      roadmapShellEl: null,
       milestonesExpanded: true,
     };
   },
@@ -73,16 +72,15 @@ export default {
     },
   },
   mounted() {
-    eventHub.$on('epicsListScrolled', this.handleEpicsListScroll);
+    eventHub.$on('epics-list-scrolled', this.handleEpicsListScroll);
     this.initMounted();
     this.$emit('milestones-mounted');
   },
-  beforeDestroy() {
-    eventHub.$off('epicsListScrolled', this.handleEpicsListScroll);
+  beforeUnmount() {
+    eventHub.$off('epics-list-scrolled', this.handleEpicsListScroll);
   },
   methods: {
     initMounted() {
-      this.roadmapShellEl = this.$root.$el && this.$root.$el.firstChild;
       this.$apollo.mutate({
         mutation: updateLocalRoadmapSettingsMutation,
         variables: {
@@ -121,10 +119,9 @@ export default {
     >
       <div class="gl-flex gl-items-center">
         <span
-          v-gl-tooltip.hover.topright="{
+          v-gl-tooltip.hover.top="{
             title: expandButton.tooltip,
             offset: 15,
-            boundary: 'viewport',
           }"
           data-testid="expandButton"
         >

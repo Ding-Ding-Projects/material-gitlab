@@ -6,9 +6,10 @@ RSpec.describe Projects::PipelineHelper do
   include Ci::BuildsHelper
 
   let_it_be_with_reload(:user) { create(:user) }
-  let_it_be_with_reload(:project) { create(:project, :small_repo, owners: user) }
-  let_it_be_with_reload(:raw_pipeline) { create(:ci_pipeline, project: project, ref: 'master', sha: project.commit.id) }
-  let_it_be(:pipeline, freeze: false) { Ci::PipelinePresenter.new(raw_pipeline, current_user: user) }
+  let_it_be_with_reload(:project) { create(:project, owners: user) }
+  let_it_be_with_reload(:raw_pipeline) { create(:ci_pipeline, project: project, ref: 'master') }
+
+  let(:pipeline) { Ci::PipelinePresenter.new(raw_pipeline, current_user: user) }
 
   describe '#js_pipeline_tabs_data' do
     subject(:pipeline_tabs_data) { helper.js_pipeline_tabs_data(project, pipeline, user) }
@@ -34,8 +35,31 @@ RSpec.describe Projects::PipelineHelper do
         tests_count: pipeline.test_report_summary.total[:count],
         can_read_variables: true.to_s,
         manual_variables_count: pipeline.variables.count,
+        manual_variables_file_missing: 'false',
         display_pipeline_variables: pipeline.project.ci_display_pipeline_variables?.to_s
       })
+    end
+
+    context 'when the user cannot read pipeline variables' do
+      before do
+        stub_ability(user, pipeline, read_pipeline_variable: false)
+      end
+
+      it 'returns can_read_variables as false' do
+        expect(pipeline_tabs_data).to include(can_read_variables: 'false')
+      end
+    end
+
+    context 'when the pipeline variables file is missing from storage' do
+      let(:raw_pipeline) { create(:ci_pipeline, project: project) }
+
+      before do
+        create(:ci_pipeline_artifact, :with_pipeline_variables, pipeline: raw_pipeline).file.remove!
+      end
+
+      it 'returns the variables file as missing' do
+        expect(pipeline_tabs_data).to include(manual_variables_count: nil, manual_variables_file_missing: 'true')
+      end
     end
   end
 
@@ -53,6 +77,12 @@ RSpec.describe Projects::PipelineHelper do
         pipeline_iid: pipeline.iid,
         pipelines_path: project_pipelines_path(project)
       })
+    end
+  end
+
+  describe '#identity_verification_required?', unless: Gitlab.ee?, feature_category: :pipeline_composition do
+    it 'returns false' do
+      expect(helper.identity_verification_required?(pipeline)).to be(false)
     end
   end
 end

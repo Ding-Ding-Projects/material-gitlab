@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Project release API
 ---
 
@@ -42,6 +42,8 @@ GET /projects/:id/releases
 | `order_by`    | string         | no       | The field to use as order. Either `released_at` (default) or `created_at`. |
 | `sort`        | string         | no       | The direction of the order. Either `desc` (default) for descending order or `asc` for ascending order. |
 | `include_html_description` | boolean        | no       | If `true`, a response includes HTML rendered Markdown of the release description.   |
+| `updated_after`  | datetime       | no       | Return releases updated on or after the specified time. Expected in ISO 8601 format (`2019-03-15T08:00:00Z`). |
+| `updated_before` | datetime       | no       | Return releases updated on or before the specified time. Expected in ISO 8601 format (`2019-03-15T08:00:00Z`). |
 
 If successful, returns [`200 OK`](../rest/troubleshooting.md#status-codes) and the following
 response attributes:
@@ -393,7 +395,8 @@ Example response:
        "sha": "760d6cdfb0879c3ffedec13af470e0f71cf52c6cde4d",
        "filepath": "https://gitlab.example.com/root/awesome-app/-/releases/v0.1/evidence.json",
        "collected_at": "2019-07-16T14:00:12.256Z"
-     },
+     }
+   ],
    "_links": {
       "closed_issues_url": "https://gitlab.example.com/root/awesome-app/-/issues?release_tag=v0.1&scope=all&state=closed",
       "closed_merge_requests_url": "https://gitlab.example.com/root/awesome-app/-/merge_requests?release_tag=v0.1&scope=all&state=closed",
@@ -403,7 +406,6 @@ Example response:
       "opened_merge_requests_url": "https://gitlab.example.com/root/awesome-app/-/merge_requests?release_tag=v0.1&scope=all&state=opened",
       "self": "https://gitlab.example.com/root/awesome-app/-/releases/v0.1"
     }
-  ]
 }
 ```
 
@@ -458,7 +460,21 @@ By default, GitLab fetches the release using `released_at` time. The use of the 
 
 ## Create a release
 
+{{< history >}}
+
+- `warnings` response attribute [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/269740) in GitLab 19.6 [with a feature flag](../../administration/feature_flags/_index.md) named `release_evidence_size_limit`. Disabled by default.
+
+{{< /history >}}
+
 Creates a release. Developer level access to the project is required to create a release.
+Each request counts toward per-user and per-project
+[rate limits](../../rate_limits/api/releases.md).
+
+If the release evidence would exceed the
+[release evidence size limit](../../user/project/releases/release_evidence.md#release-evidence-size-limit)
+even without its issues, the release is still created and the response includes a `warnings` array. For an upcoming release,
+the warning says that no evidence is collected on the release date if the release still exceeds
+the limit then.
 
 ```plaintext
 POST /projects/:id/releases
@@ -472,11 +488,12 @@ POST /projects/:id/releases
 | `tag_message`      | string          | no                          | Message to use if creating a new annotated tag.                                                                                  |
 | `description`      | string          | no                          | The description of the release. You can use [Markdown](../../user/markdown.md).                                                  |
 | `ref`              | string          | yes, if `tag_name` doesn't exist | If a tag specified in `tag_name` doesn't exist, the release is created from `ref` and tagged with `tag_name`. It can be a commit SHA, another tag name, or a branch name. |
-| `milestones`       | array of string | no                          | The title of each milestone the release is associated with. [GitLab Premium](https://about.gitlab.com/pricing/) customers can specify group milestones.                                                                      |
+| `milestones`       | array of string | no                          | The title of each milestone the release is associated with. [GitLab Premium](https://about.gitlab.com/pricing/) customers can specify group milestones. Cannot be combined with `milestone_ids`. |
+| `milestone_ids`    | array of integer | no                         | The ID of each milestone the release is associated with. In GitLab Premium and Ultimate, you can specify group milestones. Cannot be combined with `milestones`. |
 | `assets:links`     | array of hash   | no                          | An array of assets links.                                                                                                        |
 | `assets:links:name`| string          | required by: `assets:links` | The name of the link. Link names must be unique within the release.                                                              |
 | `assets:links:url` | string          | required by: `assets:links` | The URL of the link. Link URLs must be unique within the release.                                                                |
-| `assets:links:direct_asset_path` | string     | no | Optional path for a [direct asset link](../../user/project/releases/release_fields.md#permanent-links-to-release-assets). |
+| `assets:links:direct_asset_path` | string     | no | Optional path for a [direct asset link](../../user/project/releases/release_fields.md#permanent-links-to-release-assets). Start the path with a slash (`/`) and use only ASCII letters (`a-z`, `A-Z`), digits, `_`, `-`, `.`, and `/`. |
 | `assets:links:link_type` | string     | no | The type of the link: `other`, `runbook`, `image`, `package`. Defaults to `other`. |
 | `released_at`      | datetime        | no                          | Date and time for the release. Defaults to the current time. Expected in ISO 8601 format (`2019-03-15T08:00:00Z`). Only provide this field if creating an [upcoming](../../user/project/releases/_index.md#upcoming-releases) or [historical](../../user/project/releases/_index.md#historical-releases) release.  |
 
@@ -612,12 +629,23 @@ adding milestones for ancestor groups raises an error.
 
 {{< details >}}
 
-- Tier: Premium, Ultimate
-- Offering: GitLab Self-Managed, GitLab Dedicated
+- Tier: Free, Premium, Ultimate
+- Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated
 
 {{< /details >}}
 
+{{< history >}}
+
+- `422 Unprocessable Entity` response for evidence over the size limit [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/269740) in GitLab 19.6 [with a feature flag](../../administration/feature_flags/_index.md) named `release_evidence_size_limit`. Disabled by default.
+
+{{< /history >}}
+
 Creates an evidence for an existing release.
+Each request counts toward a per-user [rate limit](../../rate_limits/api/releases.md).
+
+If the evidence would exceed the
+[release evidence size limit](../../user/project/releases/release_evidence.md#release-evidence-size-limit),
+returns `422 Unprocessable Entity` and collects no evidence.
 
 ```plaintext
 POST /projects/:id/releases/:tag_name/evidence
@@ -643,6 +671,8 @@ Example response:
 ## Update a release
 
 Updates a release. Developer level access to the project is required to update a release.
+Each request counts toward per-user and per-project
+[rate limits](../../rate_limits/api/releases.md).
 
 ```plaintext
 PUT /projects/:id/releases/:tag_name
@@ -654,7 +684,8 @@ PUT /projects/:id/releases/:tag_name
 | `tag_name`    | string          | yes      | The Git tag the release is associated with.                                                                 |
 | `name`        | string          | no       | The release name.                                                                                           |
 | `description` | string          | no       | The description of the release. You can use [Markdown](../../user/markdown.md).                             |
-| `milestones`  | array of string | no       | The title of each milestone to associate with the release. [GitLab Premium](https://about.gitlab.com/pricing/) customers can specify group milestones. To remove all milestones from the release, specify `[]`. |
+| `milestones`  | array of string | no       | The title of each milestone to associate with the release. [GitLab Premium](https://about.gitlab.com/pricing/) customers can specify group milestones. Cannot be combined with `milestone_ids`. To remove all milestones from the release, specify `[]`. |
+| `milestone_ids` | array of integer | no    | The ID of each milestone to associate with the release. In GitLab Premium and Ultimate, you can specify group milestones. Cannot be combined with `milestones`. To remove all milestones from the release, specify `[]`. |
 | `released_at` | datetime        | no       | The date when the release is/was ready. Expected in ISO 8601 format (`2019-03-15T08:00:00Z`).          |
 
 Example request:

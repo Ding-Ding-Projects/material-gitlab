@@ -10,9 +10,7 @@ module Resolvers
       authorize :read_security_resource
       authorizes_object!
 
-      def resolve(**args)
-        return Vulerabilities::Read.none unless vulnerable
-
+      def resolve(**_args)
         authorize!
         vulnerable.vulnerability_reads.container_images
       end

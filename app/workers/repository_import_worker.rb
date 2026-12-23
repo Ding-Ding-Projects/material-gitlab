@@ -15,6 +15,8 @@ class RepositoryImportWorker # rubocop:disable Scalability/IdempotentWorker
   sidekiq_options status_expiration: Gitlab::Import::StuckImportJob::IMPORT_JOBS_EXPIRATION
   worker_resource_boundary :memory
 
+  concurrency_limit -> { Gitlab::CurrentSettings.import_jobs_concurrency_limit }
+
   sidekiq_interruptions_exhausted do |job|
     new.perform_failure(job['args'].first)
   end
@@ -32,7 +34,7 @@ class RepositoryImportWorker # rubocop:disable Scalability/IdempotentWorker
 
     # Some importers may perform their work asynchronously. In this case it's up
     # to those importers to mark the import process as complete.
-    return if service.async?
+    return if service.async? && !result[:import_source_disabled]
 
     if result[:status] == :error
       project.reset_counters_and_iids

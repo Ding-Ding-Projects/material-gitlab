@@ -11,7 +11,7 @@ RSpec.describe 'Admin::CredentialsInventory', feature_category: :user_management
     enable_admin_mode!(admin)
   end
 
-  context 'unlicensed' do
+  context 'when unlicensed' do
     before do
       stub_licensed_features(credentials_inventory: false)
     end
@@ -23,12 +23,12 @@ RSpec.describe 'Admin::CredentialsInventory', feature_category: :user_management
     end
   end
 
-  context 'licensed' do
+  context 'when licensed' do
     before do
       stub_licensed_features(credentials_inventory: true)
     end
 
-    context 'links', :js do
+    context 'with links', :js do
       before do
         visit admin_credentials_path
       end
@@ -39,7 +39,7 @@ RSpec.describe 'Admin::CredentialsInventory', feature_category: :user_management
         end
       end
 
-      context 'tabs' do
+      context 'with tabs' do
         it 'contains the relevant filter tabs' do
           expect(page).to have_link('Personal access tokens', href: admin_credentials_path(filter: 'personal_access_tokens'))
           expect(page).to have_link('SSH keys', href: admin_credentials_path(filter: 'ssh_keys'))
@@ -49,8 +49,8 @@ RSpec.describe 'Admin::CredentialsInventory', feature_category: :user_management
       end
     end
 
-    context 'filtering' do
-      context 'by personal access tokens' do
+    context 'with filtering' do
+      context 'when filtering by personal access tokens' do
         let(:credentials_path) { admin_credentials_path(filter: 'personal_access_tokens') }
 
         it_behaves_like 'credentials inventory personal access tokens'
@@ -73,13 +73,13 @@ RSpec.describe 'Admin::CredentialsInventory', feature_category: :user_management
         end
       end
 
-      context 'by SSH keys' do
+      context 'when filtering by SSH keys' do
         let(:credentials_path) { admin_credentials_path(filter: 'ssh_keys') }
 
         it_behaves_like 'credentials inventory SSH keys'
       end
 
-      context 'by resource access tokens',
+      context 'when filtering by resource access tokens',
         quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/3361' do
         let_it_be(:credentials_path) { admin_credentials_path(filter: 'resource_access_tokens') }
         let_it_be(:group) { create(:group) }
@@ -87,7 +87,7 @@ RSpec.describe 'Admin::CredentialsInventory', feature_category: :user_management
         it_behaves_like 'credentials inventory resource access tokens'
       end
 
-      context 'by GPG keys' do
+      context 'when filtering by GPG keys' do
         let(:credentials_path) { admin_credentials_path(filter: 'gpg_keys') }
 
         context 'when a GPG key is verified' do

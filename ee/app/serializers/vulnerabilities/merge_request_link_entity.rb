@@ -8,7 +8,9 @@ module Vulnerabilities
       expose :human?, as: :human, documentation: { type: 'boolean', example: true }
     end
 
-    expose :merge_request_iid, if: ->(link, _) { link.merge_request.present? } do |merge_request_link|
+    expose :merge_request_iid, documentation: { type: 'Integer' }, if: ->(link, _) {
+      link.merge_request.present?
+    } do |merge_request_link|
       merge_request_link.merge_request.iid
     end
 
@@ -29,7 +31,7 @@ module Vulnerabilities
 
     def can_read_merge_request?
       merge_request_link.merge_request.present? &&
-        can?(current_user, :read_merge_request, merge_request_link.merge_request)
+        Ability.allowed?(current_user, :read_merge_request, merge_request_link.merge_request)
     end
 
     # The request can be either nil or an instance of `EntityRequest`.

@@ -43,8 +43,10 @@ describe('BranchPatternSelector', () => {
       expect(findHelpLink().text()).toBe('Learn more');
     });
 
-    it('creates a default pattern item when no patterns are provided', () => {
-      expect(findBranchPatternItems()).toHaveLength(1);
+    describe('when no patterns are provided', () => {
+      it('creates a default pattern item', () => {
+        expect(findBranchPatternItems()).toHaveLength(1);
+      });
     });
 
     it('renders the add pattern button with correct text', () => {
@@ -73,21 +75,28 @@ describe('BranchPatternSelector', () => {
   });
 
   describe('user interactions', () => {
-    it('adds a new pattern when add button is clicked', async () => {
-      expect(findBranchPatternItems()).toHaveLength(1);
+    describe('when add button is clicked', () => {
+      it('adds a new pattern', async () => {
+        expect(findBranchPatternItems()).toHaveLength(1);
 
-      await findAddPatternButton().vm.$emit('click');
+        await findAddPatternButton().vm.$emit('click');
 
-      expect(findBranchPatternItems()).toHaveLength(2);
+        expect(findBranchPatternItems()).toHaveLength(2);
+      });
     });
 
-    it('removes a pattern when remove event is emitted', async () => {
-      await findAddPatternButton().vm.$emit('click');
-      expect(findBranchPatternItems()).toHaveLength(2);
+    describe('when remove event is emitted', () => {
+      beforeEach(async () => {
+        await findAddPatternButton().vm.$emit('click');
+      });
 
-      await findBranchPatternItems().at(0).vm.$emit('remove');
+      it('removes a pattern', async () => {
+        expect(findBranchPatternItems()).toHaveLength(2);
 
-      expect(findBranchPatternItems()).toHaveLength(1);
+        await findBranchPatternItems().at(0).vm.$emit('remove');
+
+        expect(findBranchPatternItems()).toHaveLength(1);
+      });
     });
 
     it('saves selected branch patterns', async () => {

@@ -5,16 +5,11 @@ require 'spec_helper'
 RSpec.describe Mutations::Security::ProjectTrackedContexts::Destroy, feature_category: :vulnerability_management do
   include GraphqlHelpers
 
-  let_it_be(:project) { create(:project, :repository) }
   let_it_be(:maintainer) { create(:user) }
   let_it_be(:guest) { create(:user) }
+  let_it_be(:project) { create(:project, :small_repo, maintainers: maintainer, guests: guest) }
 
   let(:current_user) { maintainer }
-
-  before_all do
-    project.add_maintainer(maintainer)
-    project.add_guest(guest)
-  end
 
   before do
     stub_licensed_features(security_dashboard: true)
@@ -55,17 +50,15 @@ RSpec.describe Mutations::Security::ProjectTrackedContexts::Destroy, feature_cat
     subject(:result) { GitlabSchema.execute(query, variables: variables, context: { current_user: current_user }) }
 
     context 'when user has permission' do
-      it 'returns the expected payload structure' do
+      it 'destroys the tracked context and returns the expected payload', :aggregate_failures do
+        expect { result }.to change { Security::ProjectTrackedContext.count }.by(-1)
+
         expect(result['errors']).to be_blank
         expect(result.dig('data', 'securityRefsUntrack')).to include(
           'untrackedRefIds' => [tracked_context.to_global_id.to_s],
           'errors' => [],
           'clientMutationId' => 'test-mutation-id'
         )
-      end
-
-      it 'destroys the tracked context' do
-        expect { result }.to change { Security::ProjectTrackedContext.count }.by(-1)
       end
 
       context 'when untracking multiple refs' do
@@ -89,7 +82,9 @@ RSpec.describe Mutations::Security::ProjectTrackedContexts::Destroy, feature_cat
           }
         end
 
-        it 'processes multiple refs through GraphQL' do
+        it 'destroys multiple tracked contexts and returns the expected payload', :aggregate_failures do
+          expect { result }.to change { Security::ProjectTrackedContext.count }.by(-2)
+
           expect(result['errors']).to be_blank
           untracked_ref_ids = result.dig('data', 'securityRefsUntrack', 'untrackedRefIds')
           expect(untracked_ref_ids.size).to eq(2)
@@ -99,10 +94,6 @@ RSpec.describe Mutations::Security::ProjectTrackedContexts::Destroy, feature_cat
           )
           expect(result.dig('data', 'securityRefsUntrack', 'errors')).to be_empty
           expect(result.dig('data', 'securityRefsUntrack', 'clientMutationId')).to eq('multi-ref-test')
-        end
-
-        it 'destroys multiple tracked contexts' do
-          expect { result }.to change { Security::ProjectTrackedContext.count }.by(-2)
         end
       end
 
@@ -115,16 +106,14 @@ RSpec.describe Mutations::Security::ProjectTrackedContexts::Destroy, feature_cat
             is_default: true)
         end
 
-        it 'prevents deletion and returns error' do
+        it 'prevents deletion, returns error, and does not destroy the tracked context', :aggregate_failures do
+          expect { result }.not_to change { Security::ProjectTrackedContext.count }
+
           expect(result['errors']).to be_blank
           expect(result.dig('data', 'securityRefsUntrack', 'errors')).to include(
             match(/Cannot untrack default branch/)
           )
           expect(result.dig('data', 'securityRefsUntrack', 'untrackedRefIds')).to be_empty
-        end
-
-        it 'does not destroy the tracked context' do
-          expect { result }.not_to change { Security::ProjectTrackedContext.count }
         end
       end
 

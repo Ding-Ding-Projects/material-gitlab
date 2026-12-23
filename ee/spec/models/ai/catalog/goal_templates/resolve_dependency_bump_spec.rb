@@ -4,7 +4,9 @@ require 'spec_helper'
 
 RSpec.describe Ai::Catalog::GoalTemplates::ResolveDependencyBump, feature_category: :duo_agent_platform do
   let_it_be(:project) { create(:project) }
-  let_it_be(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
+  let_it_be(:merge_request) do
+    create(:merge_request, :skip_diff_creation, source_project: project, target_project: project)
+  end
 
   describe '.resolve' do
     it 'returns the merge request URL as the goal' do

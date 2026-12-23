@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::Metrics::Methods do
-  subject { Class.new { include Gitlab::Metrics::Methods } }
+  subject(:klass) { Class.new { include Gitlab::Metrics::Methods } }
 
   shared_context 'metric' do |metric_type, *args|
     let(:docstring) { 'description' }
@@ -11,16 +11,16 @@ RSpec.describe Gitlab::Metrics::Methods do
 
     describe "#define_metrics" do
       define_method(:call_define_metric_method) do |**args|
-        subject.__send__(:define_metric, metric_type, metric_name, **args)
+        klass.__send__(:define_metric, metric_type, metric_name, **args)
       end
 
       context 'metrics access method not defined' do
         it "defines metrics accessing method" do
-          expect(subject).not_to respond_to(metric_name)
+          expect(klass).not_to respond_to(metric_name)
 
           call_define_metric_method(docstring: docstring)
 
-          expect(subject).to respond_to(metric_name)
+          expect(klass).to respond_to(metric_name)
         end
       end
 
@@ -35,21 +35,21 @@ RSpec.describe Gitlab::Metrics::Methods do
 
         context 'metric is not cached' do
           it 'calls fetch_metric' do
-            expect(subject).to receive(:init_metric).with(metric_type, metric_name, { docstring: docstring })
+            expect(klass).to receive(:init_metric).with(metric_type, metric_name, { docstring: docstring })
 
-            subject.public_send(metric_name)
+            klass.public_send(metric_name)
           end
         end
 
         context 'metric is cached' do
           before do
-            subject.public_send(metric_name)
+            klass.public_send(metric_name)
           end
 
           it 'returns cached metric' do
-            expect(subject).not_to receive(:init_metric)
+            expect(klass).not_to receive(:init_metric)
 
-            subject.public_send(metric_name)
+            klass.public_send(metric_name)
           end
         end
       end
@@ -59,7 +59,7 @@ RSpec.describe Gitlab::Metrics::Methods do
       let(:null_metric) { Gitlab::Metrics::NullMetric.instance }
 
       define_method(:call_fetch_metric_method) do |**args|
-        subject.__send__(:fetch_metric, metric_type, metric_name, **args)
+        klass.__send__(:fetch_metric, metric_type, metric_name, **args)
       end
 
       context "when #{metric_type} is not cached" do
@@ -85,7 +85,7 @@ RSpec.describe Gitlab::Metrics::Methods do
 
         context 'when metric is reloaded' do
           before do
-            subject.reload_metric!(metric_name)
+            klass.reload_metric!(metric_name)
           end
 
           it "initializes #{metric_type} metric" do

@@ -20,6 +20,9 @@ module API
     PACKAGE_FILENAME = 'package.nupkg'
     SYMBOL_PACKAGE_FILENAME = 'package.snupkg'
     API_KEY_HEADER = 'X-Nuget-Apikey'
+    # See ::API::JSON_FORMAT_SUFFIX_REQUIREMENT; the route reads the matched suffix back out
+    # of params[:format] to tell a package from a symbol package.
+    PACKAGE_FORMAT_SUFFIX_REQUIREMENT = { format: /nupkg|snupkg/ }.freeze
 
     default_format :json
 
@@ -166,12 +169,12 @@ module API
         :read_package
       end
 
+      # @note The name a push gave the file, see {Packages::Nuget::Package#nuget_file_name}.
       def format_filename(package)
-        return "#{params[:package_filename]}.#{params[:format]}" if package.version == params[:package_version]
+        requested_version = params[:package_version]
+        file_version = package.same_version_as?(requested_version) ? package.version : requested_version
 
-        return unless package.normalized_nuget_version == params[:package_version]
-
-        "#{params[:package_filename].sub(params[:package_version], package.version)}.#{params[:format]}"
+        "#{params[:package_filename].sub(requested_version, file_version)}.#{params[:format]}"
       end
 
       def present_odata_entry
@@ -206,7 +209,7 @@ module API
     end
 
     params do
-      requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the project',
+      requires :id, types: [String, Integer], desc: 'ID of the project.',
         regexp: ::API::Concerns::Packages::Nuget::PrivateEndpoints::POSITIVE_INTEGER_REGEX
     end
     resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
@@ -237,7 +240,8 @@ module API
             end
 
             desc 'The NuGet Content Service - index request' do
-              detail 'This feature was introduced in GitLab 12.8'
+              detail 'Retrieves the index for a specified package, which includes a list of available versions. ' \
+                'This feature was introduced in GitLab 12.8'
               success code: 200, model: ::API::Entities::Nuget::PackagesVersions
               failure [
                 { code: 401, message: 'Unauthorized' },
@@ -247,13 +251,16 @@ module API
               tags %w[packages_nuget]
             end
             route_setting :authorization, permissions: :read_nuget_package, boundary_type: :project
-            get 'index', format: :json, urgency: :low do
+            get 'index', format: :json, urgency: :low,
+              requirements: ::API::JSON_FORMAT_SUFFIX_REQUIREMENT do
               present ::Packages::Nuget::PackagesVersionsPresenter.new(find_packages),
                 with: ::API::Entities::Nuget::PackagesVersions
             end
 
             desc 'The NuGet Content Service - content request' do
-              detail 'This feature was introduced in GitLab 12.8'
+              detail 'Downloads a specified NuGet package file for a project. The package metadata service ' \
+                'provides this URL. This endpoint exists only at the project-level route prefix, so a request ' \
+                'with the group-level prefix returns `404`. This feature was introduced in GitLab 12.8'
               success code: 200
               failure [
                 { code: 401, message: 'Unauthorized' },
@@ -269,7 +276,8 @@ module API
                 regexp: ::API::NO_SLASH_URL_PART_REGEX, documentation: { example: 'mynugetpkg.1.3.0.17.nupkg' }
             end
             route_setting :authorization, permissions: :download_nuget_package, boundary_type: :project
-            get '*package_version/*package_filename', format: [:nupkg, :snupkg], urgency: :low do
+            get '*package_version/*package_filename', format: [:nupkg, :snupkg], urgency: :low,
+              requirements: PACKAGE_FORMAT_SUFFIX_REQUIREMENT do
               package = find_package
               filename = format_filename(package)
               package_file = ::Packages::PackageFileFinder.new(package, filename, with_file_name_like: true)
@@ -375,7 +383,7 @@ module API
           end
 
           desc 'The NuGet Package Delete endpoint' do
-            detail 'This feature was introduced in GitLab 16.5'
+            detail 'Deletes a specified NuGet package. This feature was introduced in GitLab 16.5'
             success code: 204
             failure [
               { code: 401, message: 'Unauthorized' },
@@ -392,7 +400,7 @@ module API
           end
           route_setting :authorization, permissions: :delete_nuget_package, boundary_type: :project
           delete '*package_name/*package_version', urgency: :low, requirements: ::API::NO_FORMAT_SUFFIX_REQUIREMENT do
-            authorize_destroy_package!(project_or_group)
+            authorize_delete_package!(project_or_group)
 
             destroy_conditionally!(find_package) do |pkg|
               result = ::Packages::MarkPackageForDestructionService
@@ -443,14 +451,17 @@ module API
     end
 
     params do
-      requires :project_id, types: [String, Integer], desc: 'The ID or URL-encoded path of the project',
+      requires :project_id, types: [String, Integer], desc: 'ID of the project.',
         regexp: ::API::Concerns::Packages::Nuget::PrivateEndpoints::POSITIVE_INTEGER_REGEX
     end
     resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
       namespace ':project_id/packages/nuget/v2' do
         # https://joelverhagen.github.io/NuGetUndocs/?http#endpoint-find-packages-by-id
         desc 'The NuGet V2 Feed Find Packages by ID endpoint' do
-          detail 'This feature was introduced in GitLab 16.4'
+          detail 'Returns an OData XML document that contains information about the package with the given name. ' \
+            'The endpoint does not receive an authentication token, so it cannot return the latest version of ' \
+            'the package. The version must be provided when a package is installed or upgraded with the NuGet ' \
+            'v2 feed. This feature was introduced in GitLab 16.4'
           success code: 200
           failure [
             { code: 404, message: 'Not Found' },
@@ -461,7 +472,7 @@ module API
 
         params do
           requires :id, as: :package_name, type: String, allow_blank: false, coerce_with: ->(val) { val.delete("'") },
-            desc: 'The NuGet package name', regexp: Gitlab::Regex.nuget_package_name_regex,
+            desc: 'Name of the NuGet package.', regexp: Gitlab::Regex.nuget_package_name_regex,
             documentation: { example: 'mynugetpkg' }
         end
         route_setting :authorization, skip_granular_token_authorization: :public_endpoint
@@ -471,7 +482,10 @@ module API
 
         # https://joelverhagen.github.io/NuGetUndocs/?http#endpoint-enumerate-packages
         desc 'The NuGet V2 Feed Enumerate Packages endpoint' do
-          detail 'This feature was introduced in GitLab 16.4'
+          detail 'Returns an OData XML document that contains information about the package with the given name. ' \
+            'The endpoint does not receive an authentication token, so it cannot return the latest version of ' \
+            'the package. The version must be provided when a package is installed or upgraded with the NuGet ' \
+            'v2 feed. This feature was introduced in GitLab 16.4'
           success code: 200
           failure [
             { code: 404, message: 'Not Found' },
@@ -483,7 +497,8 @@ module API
         params do
           requires :$filter, as: :package_name, type: String, allow_blank: false,
             coerce_with: ->(val) { val.match(/tolower\(Id\) eq '(.+?)'/)&.captures&.first },
-            desc: 'The NuGet package name', regexp: Gitlab::Regex.nuget_package_name_regex,
+            desc: "OData filter expression with the NuGet package name, in the form `tolower(Id) eq '<package_name>'`.",
+            regexp: Gitlab::Regex.nuget_package_name_regex,
             documentation: { example: 'mynugetpkg' }
         end
         route_setting :authorization, skip_granular_token_authorization: :public_endpoint
@@ -493,7 +508,8 @@ module API
 
         # https://joelverhagen.github.io/NuGetUndocs/?http#endpoint-get-a-single-package
         desc 'The NuGet V2 Feed Single Package Metadata endpoint' do
-          detail 'This feature was introduced in GitLab 16.4'
+          detail 'Returns an OData XML document that contains information about the package with the given name ' \
+            'and version. This feature was introduced in GitLab 16.4'
           success code: 200
           failure [
             { code: 404, message: 'Not Found' },

@@ -1,3 +1,12 @@
+import emptyDashboardSvgUrl from '@gitlab/svgs/dist/illustrations/empty-state/empty-dashboard-md.svg?url';
+import {
+  groupAnalyticsProductivityAnalyticsPath,
+  groupIssuesAnalyticsPath,
+} from 'ee/lib/utils/path_helpers/group';
+import {
+  projectAnalyticsIssuesAnalyticsPath,
+  projectAnalyticsMergeRequestAnalyticsPath,
+} from 'ee/lib/utils/path_helpers/project';
 import { s__, __ } from '~/locale';
 
 export const CHART_TYPES = {
@@ -12,7 +21,7 @@ export const EMPTY_STATE_TITLE = __('Invalid Insights config file detected');
 export const EMPTY_STATE_DESCRIPTION = __(
   'Please check the configuration file to ensure that it is available and the YAML is valid',
 );
-export const EMPTY_STATE_SVG_PATH = '/assets/illustrations/empty-state/empty-dashboard-md.svg';
+export const EMPTY_STATE_SVG_PATH = emptyDashboardSvgUrl;
 
 export const INSIGHTS_CONFIGURATION_TEXT = s__(
   'Insights|Configure a custom report for insights into your group processes such as amount of issues, bugs, and merge requests per month. %{linkStart}How do I configure an insights report?%{linkEnd}',
@@ -36,13 +45,13 @@ export const INSIGHTS_CHART_ITEM_TRACKING_CLICK_ACTION = 'insights_chart_item_cl
 
 export const INSIGHTS_CHART_ITEM_SETTINGS = {
   [ISSUABLE_TYPES.ISSUE]: {
-    groupPathSuffix: '-/issues_analytics',
-    projectPathSuffix: '-/analytics/issues_analytics',
+    groupDrillDownPath: groupIssuesAnalyticsPath,
+    projectDrillDownPath: projectAnalyticsIssuesAnalyticsPath,
     trackingClickAction: 'insights_issue_chart_item_clicked',
   },
   [ISSUABLE_TYPES.MERGE_REQUEST]: {
-    groupPathSuffix: '-/analytics/productivity_analytics',
-    projectPathSuffix: '-/analytics/merge_request_analytics',
+    groupDrillDownPath: groupAnalyticsProductivityAnalyticsPath,
+    projectDrillDownPath: projectAnalyticsMergeRequestAnalyticsPath,
     trackingClickAction: 'insights_merge_request_chart_item_clicked',
   },
 };

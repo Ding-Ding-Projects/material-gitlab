@@ -13,13 +13,13 @@ module Namespaces
       enable :create_project_fork
       enable :import_projects
       enable :admin_namespace
-      enable :admin_runners
+      enable :update_runners_setting
       enable :read_namespace
       enable :read_namespace_via_membership
       enable :read_statistics
       enable :create_jira_connect_subscription
       enable :admin_package
-      enable :read_billing
+      enable :read_package_setting
       enable :edit_billing
       enable :transfer_projects
     end

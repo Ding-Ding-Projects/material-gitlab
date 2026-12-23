@@ -124,6 +124,14 @@
           },
           "enabled": {
             "type": "boolean"
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "public",
+              "internal"
+            ],
+            "description": "Specifies whether the `send_bot_message` comment is publicly visible or an internal note. Defaults to `public`."
           }
         },
         "allOf": [
@@ -204,6 +212,9 @@
         "remove_approvals_with_new_commit": {
           "type": "boolean"
         },
+        "remove_code_owner_approvals_with_new_commit": {
+          "type": "boolean"
+        },
         "require_password_to_approve": {
           "type": "boolean"
         },
@@ -244,6 +255,20 @@
               ]
             }
           ]
+        }
+      },
+      "not": {
+        "required": [
+          "remove_approvals_with_new_commit",
+          "remove_code_owner_approvals_with_new_commit"
+        ],
+        "properties": {
+          "remove_approvals_with_new_commit": {
+            "const": true
+          },
+          "remove_code_owner_approvals_with_new_commit": {
+            "const": true
+          }
         }
       }
     },

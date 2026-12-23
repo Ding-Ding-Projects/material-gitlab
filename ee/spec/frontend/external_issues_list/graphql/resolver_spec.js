@@ -1,11 +1,11 @@
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_BAD_REQUEST, HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import createApolloProvider from 'ee/external_issues_list/graphql';
 import getExternalIssues from 'ee/integrations/zentao/issues_list/graphql/queries/get_zentao_issues.query.graphql';
 import { externalIssuesResolverFactory } from 'ee/external_issues_list/graphql/resolver';
-import { DEFAULT_PAGE_SIZE } from '~/vue_shared/issuable/list/constants';
+import { DEFAULT_PAGE_SIZE } from '~/issuable/list/constants';
 import { i18n } from '~/work_items/list/constants';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_BAD_REQUEST, HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import { mockExternalIssues } from '../mock_data';
 
 const DEFAULT_ISSUES_FETCH_PATH = '/test/issues/fetch';
@@ -65,9 +65,9 @@ describe('ee/external_issues_list/graphql/resolvers', () => {
     ...props
   }) => ({
     __typename: `${issueTrackerName}Issue`,
-    assignees: assignees.map(createUserCore),
+    assignees: assignees.map((user) => createUserCore(user)),
     author: createUserCore(author),
-    labels: labels.map(createLabel),
+    labels: labels.map((label) => createLabel(label)),
     closedAt,
     createdAt,
     gitlabWebUrl,
@@ -158,7 +158,7 @@ describe('ee/external_issues_list/graphql/resolvers', () => {
           __typename: TYPE_EXTERNAL_ISSUES,
           errors: [],
           pageInfo: createPageInfo({ page: 10, total: 13 }),
-          nodes: mockExternalIssues.map(createExternalIssue),
+          nodes: mockExternalIssues.map((issue) => createExternalIssue(issue)),
         },
       });
     });

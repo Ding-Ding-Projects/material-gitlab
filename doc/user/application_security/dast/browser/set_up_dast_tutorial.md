@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
 group: Dynamic Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: 'Tutorial: Set up DAST to scan your web application'
 ---
 
@@ -11,7 +11,7 @@ Learn how to integrate Dynamic Application Security Testing (DAST) into your CI/
 
 Static analysis finds vulnerabilities in source code. DAST identifies runtime security issues
 that only appear when your application runs in a real environment and interacts with services
-and user workflows. With GitLab-integrated DAST solution, you can set up GitLab DAST to
+and user workflows. With a GitLab-integrated DAST solution, you can set up GitLab DAST to
 automatically check for these issues every time you deploy code to a test environment.
 
 In this tutorial, you'll learn how to:

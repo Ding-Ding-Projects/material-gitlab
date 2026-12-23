@@ -5,7 +5,10 @@ module Types
     # rubocop: disable Graphql/AuthorizeTypes
     class GroupEnvironmentScopeType < BaseObject
       graphql_name 'CiGroupEnvironmentScope'
+      feature_category :pipeline_composition
       description 'CI/CD environment scope for a group.'
+
+      authorize_granular_token parent_authorizes: :read_variable
 
       connection_type_class Types::Ci::GroupEnvironmentScopeConnectionType
 

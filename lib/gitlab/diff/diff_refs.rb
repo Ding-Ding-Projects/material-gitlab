@@ -3,9 +3,7 @@
 module Gitlab
   module Diff
     class DiffRefs
-      attr_reader :base_sha
-      attr_reader :start_sha
-      attr_reader :head_sha
+      attr_reader :base_sha, :start_sha, :head_sha
 
       def initialize(base_sha:, head_sha:, start_sha: base_sha)
         @base_sha = base_sha

@@ -1,10 +1,10 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
 RSpec.describe Gitlab::Ci::Parsers::Metrics::Generic, feature_category: :pipeline_composition do
   describe '#parse!' do
-    subject { described_class.new.parse!(data, report) }
+    subject(:parse) { described_class.new.parse!(data, report) }
 
     let(:report) { Gitlab::Ci::Reports::Metrics::Report.new }
 
@@ -12,11 +12,11 @@ RSpec.describe Gitlab::Ci::Parsers::Metrics::Generic, feature_category: :pipelin
       let(:data) { File.read(Rails.root.join('ee/spec/fixtures/metrics.txt')) }
 
       it 'parses without error' do
-        expect { subject }.not_to raise_error
+        expect { parse }.not_to raise_error
       end
 
       it 'parses all metrics' do
-        expect { subject }.to change { report.metrics.count }.from(0).to(2)
+        expect { parse }.to change { report.metrics.count }.from(0).to(2)
       end
     end
 
@@ -24,11 +24,11 @@ RSpec.describe Gitlab::Ci::Parsers::Metrics::Generic, feature_category: :pipelin
       let(:data) { '# metric_name metric_value' }
 
       it 'parses without error' do
-        expect { subject }.not_to raise_error
+        expect { parse }.not_to raise_error
       end
 
       it 'does not parse comments' do
-        expect { subject }.not_to change { report.metrics.count }.from(0)
+        expect { parse }.not_to change { report.metrics.count }.from(0)
       end
     end
 
@@ -36,15 +36,15 @@ RSpec.describe Gitlab::Ci::Parsers::Metrics::Generic, feature_category: :pipelin
       let(:data) { 'metric_name{label_name="label value"}      metric_value' }
 
       it 'parses without error' do
-        expect { subject }.not_to raise_error
+        expect { parse }.not_to raise_error
       end
 
       it 'parses the metric with labels' do
-        expect { subject }.to change { report.metrics.count }.from(0).to(1)
+        expect { parse }.to change { report.metrics.count }.from(0).to(1)
       end
 
       it 'stores the labels with the metric name' do
-        subject
+        parse
 
         expect(report.metrics['metric_name{label_name=label value}']).to eq('metric_value')
       end
@@ -54,15 +54,15 @@ RSpec.describe Gitlab::Ci::Parsers::Metrics::Generic, feature_category: :pipelin
       let(:data) { 'metric_name metric_value metric_second_value' }
 
       it 'parses without error' do
-        expect { subject }.not_to raise_error
+        expect { parse }.not_to raise_error
       end
 
       it 'parses the metric with multiple values' do
-        expect { subject }.to change { report.metrics.count }.from(0).to(1)
+        expect { parse }.to change { report.metrics.count }.from(0).to(1)
       end
 
       it 'stores only the first metric value' do
-        subject
+        parse
 
         expect(report.metrics['metric_name']).to eq('metric_value')
       end
@@ -73,11 +73,11 @@ RSpec.describe Gitlab::Ci::Parsers::Metrics::Generic, feature_category: :pipelin
         let(:data) { 'just_the_name' }
 
         it 'parses without error' do
-          expect { subject }.not_to raise_error
+          expect { parse }.not_to raise_error
         end
 
         it 'does not parse the metric' do
-          expect { subject }.not_to change { report.metrics.count }.from(0)
+          expect { parse }.not_to change { report.metrics.count }.from(0)
         end
       end
 
@@ -85,11 +85,11 @@ RSpec.describe Gitlab::Ci::Parsers::Metrics::Generic, feature_category: :pipelin
         let(:data) { '' }
 
         it 'parses without error' do
-          expect { subject }.not_to raise_error
+          expect { parse }.not_to raise_error
         end
 
         it 'does not parse the metric' do
-          expect { subject }.not_to change { report.metrics.count }.from(0)
+          expect { parse }.not_to change { report.metrics.count }.from(0)
         end
       end
     end

@@ -2,6 +2,14 @@
 
 module Projects
   class ProjectChangesAuditor < ::AuditEvents::BaseChangesAuditor
+    CI_CD_COLUMNS = {
+      public_builds: 'public pipelines',
+      ci_config_path: 'CI/CD configuration file',
+      build_allow_git_fetch: 'git fetch strategy for pipelines',
+      build_timeout: 'job timeout',
+      auto_cancel_pending_pipelines: 'auto-cancel redundant pipelines'
+    }.freeze
+
     def execute
       audit_changes(:description, as: 'description', model: model,
         event_type: 'project_description_updated')
@@ -26,6 +34,12 @@ module Projects
         as: 'packages_enabled',
         model: model,
         event_type: 'project_packages_enabled_updated'
+      )
+      audit_changes(
+        :service_desk_enabled,
+        as: 'service_desk_enabled',
+        model: model,
+        event_type: 'project_service_desk_enabled_updated'
       )
 
       audit_changes(
@@ -108,6 +122,7 @@ module Projects
         )
       end
 
+      audit_ci_cd_changes
       audit_merge_method
       audit_project_feature_changes
       audit_project_setting_changes
@@ -116,6 +131,14 @@ module Projects
     end
 
     private
+
+    def audit_ci_cd_changes
+      CI_CD_COLUMNS.each do |column, as|
+        next unless should_audit?(column)
+
+        audit_changes(column, as: as, model: model, event_type: "project_#{column}_updated")
+      end
+    end
 
     def audit_merge_method
       return unless model.previous_changes.has_key?(:merge_requests_ff_only_enabled) ||

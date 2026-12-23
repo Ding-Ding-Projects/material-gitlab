@@ -17,15 +17,14 @@ RSpec.describe Gitlab::ImportExport::Project::ProjectHooksRestorer, feature_cate
         job_events: random_boolean.call,
         releases_events: random_boolean.call,
         project: source_project,
-        token: SecureRandom.hex(8),
-        created_at: Time.zone.now
+        token: SecureRandom.hex(8)
       )
     end
   end
 
   let_it_be(:importable) { create(:project) }
 
-  subject do
+  subject(:restorer) do
     described_class.new(
       project: importable,
       shared: importable.import_export_shared,
@@ -39,17 +38,17 @@ RSpec.describe Gitlab::ImportExport::Project::ProjectHooksRestorer, feature_cate
       allow(user).to receive(:can_admin_all_resources?).and_return(true)
     end
 
-    it 'has the same amount of project hooks as the source' do
-      subject.restore
-      importable_hook = importable.hooks.order_by(created_at: :asc)
+    it 'has the same amount of project hooks as the source', :aggregate_failures do
+      restorer.restore
+      importable_hooks = importable.hooks.order_id_asc
 
-      expect(importable_hook.count).to eq(source_hooks.count)
-      expect(importable_hook.all?(&:persisted?)).to be(true)
+      expect(importable_hooks.count).to eq(source_hooks.count)
+      expect(importable_hooks.all?(&:persisted?)).to be(true)
     end
 
-    it 'has different encrypted values compared to source' do
-      subject.restore
-      importable_hooks = importable.hooks.order_by(created_at: :asc)
+    it 'has different encrypted values compared to source', :aggregate_failures do
+      restorer.restore
+      importable_hooks = importable.hooks.order_id_asc
 
       source_hooks.each_with_index do |source_hook, i|
         target_hook = importable_hooks[i]
@@ -64,10 +63,9 @@ RSpec.describe Gitlab::ImportExport::Project::ProjectHooksRestorer, feature_cate
       end
     end
 
-    it 'has equal decrypted values compared to source',
-      quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/24067' do
-      subject.restore
-      importable_hooks = importable.hooks.order_by(created_at: :asc)
+    it 'has equal decrypted values compared to source', :aggregate_failures do
+      restorer.restore
+      importable_hooks = importable.hooks.order_id_asc
 
       source_hooks.each_with_index do |source_hook, i|
         target_hook = importable_hooks[i]
@@ -78,10 +76,9 @@ RSpec.describe Gitlab::ImportExport::Project::ProjectHooksRestorer, feature_cate
       end
     end
 
-    it 'has equal plain values compared to source',
-      quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/24067' do
-      subject.restore
-      importable_hooks = importable.hooks.order_by(created_at: :asc)
+    it 'has equal plain values compared to source', :aggregate_failures do
+      restorer.restore
+      importable_hooks = importable.hooks.order_id_asc
       normal_attributes = ProjectHook.column_names
                                      .reject { |string| string.include?("encrypted_") }
                                      .reject { |string| string.include?("_at") }
@@ -105,7 +102,7 @@ RSpec.describe Gitlab::ImportExport::Project::ProjectHooksRestorer, feature_cate
     let(:user) { create(:user) }
 
     it 'raises an error and logs user' do
-      expect { subject.restore }.to raise_exception(StandardError, 'Unauthorized service')
+      expect { restorer.restore }.to raise_exception(StandardError, 'Unauthorized service')
     end
 
     it 'logs the unauthorized user' do
@@ -116,26 +113,26 @@ RSpec.describe Gitlab::ImportExport::Project::ProjectHooksRestorer, feature_cate
         service: described_class.name,
         error: 'Unauthorized service'
       )
-      expect { subject.restore }.to raise_exception(StandardError)
+      expect { restorer.restore }.to raise_exception(StandardError)
     end
   end
 
   context 'when all hooks are not duplicated' do
     before do
       allow(user).to receive(:can_admin_all_resources?).and_return(true)
-      allow(subject).to receive(:duplicate_source_hooks).and_return(false)
+      allow(restorer).to receive(:duplicate_source_hooks).and_return(false)
     end
 
     it 'reports the failure' do
-      subject.restore
+      restorer.restore
       excepted_msg = 'Could not duplicate all project hooks from custom template Project'
 
       expect(importable.import_failures.last.exception_message).to eq(excepted_msg)
-      expect(subject.restore).to be(true)
+      expect(restorer.restore).to be(true)
     end
 
     it 'returns true' do
-      expect(subject.restore).to be(true)
+      expect(restorer.restore).to be(true)
     end
   end
 end

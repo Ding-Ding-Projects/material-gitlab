@@ -25,9 +25,11 @@ module SecretsManagement
           group_secret.protected = protected unless protected.nil?
 
           break error_response(group_secret) unless group_secret.valid_for_update?
+          break error_response(group_secret) if secret_value_too_large?(group_secret, value)
 
           group_secret.rotation_info = build_secret_rotation_info(group_secret, metadata_cas, rotation_interval_days)
 
+          # If the OpenBao write below fails, the rotation reminder cron cleans up this orphaned row.
           if !group_secret.rotation_info&.upsert && group_secret.rotation_info&.invalid?
             break secret_rotation_info_invalid_error(group_secret)
           end
@@ -51,7 +53,8 @@ module SecretsManagement
 
       def read_secret(name)
         # No need to include rotation info in this case because we just want to upsert if ever
-        GroupSecrets::ReadMetadataService.new(group, current_user).execute(name, include_rotation_info: false)
+        GroupSecrets::ReadMetadataService.new(group, current_user)
+          .execute(name, include_rotation_info: false, write_capability: BaseSecretsPermission::CAPABILITIES[:update])
       end
 
       def build_secret_rotation_info(secret, metadata_cas, rotation_interval_days)
@@ -65,9 +68,7 @@ module SecretsManagement
         )
       end
 
-      def refresh_policies_before_update(group_secret)
-        # Refresh policies BEFORE updating metadata so that the old metadata is still in OpenBao
-        # This allows the refresher to correctly count secrets for the old policy
+      def refresh_policies_after_update(group_secret)
         refresh_secret_ci_policies(group_secret)
       end
     end

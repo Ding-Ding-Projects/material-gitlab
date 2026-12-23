@@ -3,14 +3,15 @@
 module SecretsManagement
   module ProjectSecrets
     class ReadMetadataService < ProjectBaseService
-      def execute(name, include_rotation_info: true)
-        return secrets_manager_inactive_response unless project.secrets_manager&.active?
+      include Secrets::ReadMetadataServiceHelpers
+
+      # @param write_capability [String, nil] set by create, update and delete; see
+      #   {Secrets::ReadMetadataServiceHelpers#read_secret_metadata_for}
+      def execute(name, include_rotation_info: true, write_capability: nil)
+        return secrets_manager_inactive_response unless secrets_manager_usable?
         return invalid_name_response unless /\A[a-zA-Z0-9_]+\z/.match?(name)
 
-        secret_metadata = user_client.read_secret_metadata(
-          project.secrets_manager.ci_secrets_mount_path,
-          project.secrets_manager.ci_data_path(name)
-        )
+        secret_metadata = read_secret_metadata_for(name, write_capability)
 
         if secret_metadata
           build_success_response(name, secret_metadata, include_rotation_info)
@@ -20,6 +21,8 @@ module SecretsManagement
       end
 
       private
+
+      delegate :secrets_manager, to: :project
 
       def build_success_response(name, secret_metadata, include_rotation_info)
         custom_metadata = secret_metadata["custom_metadata"] || {}
@@ -34,15 +37,16 @@ module SecretsManagement
           create_started_at: secret_metadata["created_time"],
           create_completed_at: custom_metadata["create_completed_at"],
           update_started_at: custom_metadata["update_started_at"],
-          update_completed_at: custom_metadata["update_completed_at"]
+          update_completed_at: custom_metadata["update_completed_at"],
+          migrated_from_variable_id: custom_metadata["migrated_from_variable_id"]
         )
 
         if include_rotation_info
           current_version = project_secret.metadata_version
 
           project_secret.rotation_info =
-            ProjectSecretRotationInfo.for_secret(project, project_secret.name, current_version) ||
-            ProjectSecretRotationInfo.for_secret(project, project_secret.name, current_version - 1)
+            ProjectSecretRotationInfo.find_by_version(project, project_secret.name, current_version) ||
+            ProjectSecretRotationInfo.find_by_version(project, project_secret.name, current_version - 1)
         end
 
         ServiceResponse.success(payload: { secret: project_secret })

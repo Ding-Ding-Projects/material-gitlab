@@ -65,6 +65,15 @@ RSpec.describe Geo::RepositoryReplicatorGenerator, feature_category: :geo_replic
     expect(Dir.glob(File.join(destination_root, 'db/migrate/*_create_cool_widget_states.rb'))).not_to be_empty
   end
 
+  it 'generates a registry migration without the blob location columns' do
+    file = Dir.glob(File.join(destination_root, 'ee/db/geo/migrate/*_create_cool_widget_registry.rb')).first
+    content = File.read(file)
+
+    expect(content).to include('create_table :cool_widget_registry')
+    expect(content).not_to include('blob_path')
+    expect(content).not_to include('uploader_class')
+  end
+
   it 'generates the finder, resolver and GraphQL type', :aggregate_failures do
     assert_file('ee/app/finders/geo/cool_widget_registry_finder.rb')
     assert_file('ee/app/graphql/resolvers/geo/cool_widget_registries_resolver.rb')

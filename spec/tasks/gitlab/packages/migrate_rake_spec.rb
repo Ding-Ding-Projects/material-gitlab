@@ -64,7 +64,7 @@ RSpec.describe 'gitlab:packages namespace rake task', :silence_stdout, feature_c
         context 'with NuGet symbol' do
           let_it_be(:nuget_symbol) do
             create(:nuget_symbol, file_store: local,
-              package: create(:nuget_package, project: project))
+              package: create(:nuget_package, project: project, without_package_files: true))
           end
 
           it 'migrates NuGet symbols stored locally to object storage' do
@@ -116,7 +116,8 @@ RSpec.describe 'gitlab:packages namespace rake task', :silence_stdout, feature_c
 
         context 'with NuGet symbol' do
           let!(:nuget_symbol) do
-            create(:nuget_symbol, :object_storage, package: create(:nuget_package, project: project))
+            create(:nuget_symbol, :object_storage,
+              package: create(:nuget_package, project: project, without_package_files: true))
           end
 
           it 'migrates NuGet symbols from object storage to local' do

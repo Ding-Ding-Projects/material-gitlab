@@ -9,11 +9,15 @@ module Ai
       class ServiceAccountProvisionedAuditor
         EVENT_NAME = 'duo_service_account_provisioned'
 
-        def initialize(current_user:, service_account:, item:, item_consumer:)
+        def initialize(
+          current_user:, service_account:, item:, item_consumer:,
+          access_level: CreateService::SERVICE_ACCOUNT_ACCESS_LEVEL
+        )
           @current_user = current_user
           @service_account = service_account
           @item = item
           @item_consumer = item_consumer
+          @access_level = access_level
         end
 
         def audit
@@ -24,7 +28,7 @@ module Ai
 
         private
 
-        attr_reader :current_user, :service_account, :item, :item_consumer
+        attr_reader :current_user, :service_account, :item, :item_consumer, :access_level
 
         def audit_context
           {
@@ -61,7 +65,7 @@ module Ai
             item_name: item_name,
             foundational_flow_reference: foundational_reference,
             item_consumer_id: item_consumer&.id,
-            access_level: CreateService::SERVICE_ACCOUNT_ACCESS_LEVEL
+            access_level: access_level
           }
         end
 

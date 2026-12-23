@@ -1,5 +1,11 @@
 <script>
-import { GlButton, GlCollapsibleListbox, GlDisclosureDropdown, GlLoadingIcon } from '@gitlab/ui';
+import {
+  GlCollapsibleListbox,
+  GlCollapsibleListboxFooter,
+  GlCollapsibleListboxFooterButton,
+  GlDisclosureDropdown,
+  GlLoadingIcon,
+} from '@gitlab/ui';
 import issuableLabelsSubscription from 'ee_else_ce/sidebar/queries/issuable_labels.subscription.graphql';
 import { mutationOperationMode, getIdFromGraphQLId } from '~/graphql_shared/utils';
 import { createAlert } from '~/alert';
@@ -11,7 +17,6 @@ import {
   TYPE_TEST_CASE,
 } from '~/issues/constants';
 import { __ } from '~/locale';
-import { glSlotsMixin } from '~/lib/utils/vue3compat/gl_slots_mixin';
 import { issuableLabelsQueries } from '../../../queries/constants';
 import DropdownContents from './dropdown_contents.vue';
 import DropdownContentsCreateView from './dropdown_contents_create_view.vue';
@@ -37,12 +42,12 @@ export default {
     DropdownValue,
     EditToggleButton,
     EmbeddedLabelsList,
-    GlButton,
     GlCollapsibleListbox,
+    GlCollapsibleListboxFooter,
+    GlCollapsibleListboxFooterButton,
     GlDisclosureDropdown,
     GlLoadingIcon,
   },
-  mixins: [glSlotsMixin],
   inject: {
     allowLabelEdit: {
       default: false,
@@ -146,7 +151,7 @@ export default {
       default: () => [],
     },
   },
-  emits: ['label-removed', 'toggleCollapse', 'updateSelectedLabels'],
+  emits: ['label-removed', 'toggle-collapse', 'update-selected-labels'],
   data() {
     return {
       issuable: null,
@@ -188,7 +193,7 @@ export default {
       }
 
       return [
-        { text: __('Selected'), options: this.issuableLabels.map(toItem) },
+        { text: __('Selected'), options: this.issuableLabels.map((label) => toItem(label)) },
         {
           text: __('All'),
           textSrOnly: true,
@@ -201,6 +206,9 @@ export default {
   },
   apollo: {
     issuable: {
+      context: {
+        batchKey: 'MRSidebarData',
+      },
       query() {
         return issuableLabelsQueries[this.issuableType].issuableQuery;
       },
@@ -239,17 +247,22 @@ export default {
             },
           },
         ) {
+          // TODO: Remove this null check. Subscriptions no longer start with a null payload.
+          // https://gitlab.com/gitlab-org/gitlab/-/work_items/629373
           if (issuableLabelsUpdated) {
             const {
               id,
               labels: { nodes },
             } = issuableLabelsUpdated;
-            this.$emit('updateSelectedLabels', { id, labels: nodes });
+            this.$emit('update-selected-labels', { id, labels: nodes });
           }
         },
       },
     },
     searchLabels: {
+      context: {
+        batchKey: 'MRSidebarData',
+      },
       query() {
         return this.workspaceType === NAMESPACE_GROUP ? groupLabelsQuery : projectLabelsQuery;
       },
@@ -263,7 +276,7 @@ export default {
         return !this.dropdownOpened;
       },
       update(data) {
-        return (data.namespace?.labels?.nodes ?? []).map(toItem);
+        return (data.namespace?.labels?.nodes ?? []).map((label) => toItem(label));
       },
       debounce: 250,
     },
@@ -282,7 +295,7 @@ export default {
   mounted() {
     document.addEventListener('toggleSidebarRevealLabelsDropdown', this.onCollapsedValueClick);
   },
-  beforeDestroy() {
+  beforeUnmount() {
     document.removeEventListener('toggleSidebarRevealLabelsDropdown', this.onCollapsedValueClick);
   },
   methods: {
@@ -292,7 +305,7 @@ export default {
       this.oldIid = null;
     },
     onCollapsedValueClick() {
-      this.$emit('toggleCollapse');
+      this.$emit('toggle-collapse');
       this.$nextTick(() => this.$refs.listbox?.open());
     },
     onSearch(value) {
@@ -319,7 +332,7 @@ export default {
       if (this.iid !== '') {
         this.updateSelectedLabels(this.getUpdateVariables(labels));
       } else {
-        this.$emit('updateSelectedLabels', { labels });
+        this.$emit('update-selected-labels', { labels });
       }
     },
     getUpdateVariables(labels) {
@@ -367,7 +380,7 @@ export default {
             throw new Error();
           }
 
-          this.$emit('updateSelectedLabels', {
+          this.$emit('update-selected-labels', {
             id: data.updateIssuableLabels?.issuable?.id,
             labels: data.updateIssuableLabels?.issuable?.labels?.nodes,
           });
@@ -473,26 +486,20 @@ export default {
             </div>
           </template>
           <template #footer>
-            <div class="gl-border-t-1 gl-border-t-dropdown gl-p-2 gl-border-t-solid">
-              <gl-button
+            <gl-collapsible-listbox-footer>
+              <gl-collapsible-listbox-footer-button
                 v-if="allowLabelCreate"
-                block
-                category="tertiary"
                 data-testid="create-label"
-                class="!gl-justify-start"
                 @click.stop="showLabelForm = true"
-                >{{ footerCreateLabelTitle }}</gl-button
+                >{{ footerCreateLabelTitle }}</gl-collapsible-listbox-footer-button
               >
-              <gl-button
+              <gl-collapsible-listbox-footer-button
                 v-if="labelsManagePath"
-                class="!gl-mt-2 !gl-justify-start"
-                block
-                category="tertiary"
                 :href="labelsManagePath"
                 data-testid="manage-labels"
-                >{{ footerManageLabelTitle }}</gl-button
+                >{{ footerManageLabelTitle }}</gl-collapsible-listbox-footer-button
               >
-            </div>
+            </gl-collapsible-listbox-footer>
           </template>
         </gl-collapsible-listbox>
         <gl-disclosure-dropdown
@@ -520,8 +527,8 @@ export default {
             :label-create-type="labelCreateType"
             :search-key="searchTerm"
             :workspace-type="workspaceType"
-            @hideCreateView="showLabelForm = false"
-            @labelCreated="handleLabelCreated"
+            @hide-create-view="showLabelForm = false"
+            @label-created="handleLabelCreated"
           />
         </gl-disclosure-dropdown>
       </div>
@@ -534,10 +541,10 @@ export default {
         :labels-filter-base-path="labelsFilterBasePath"
         :labels-filter-param="labelsFilterParam"
         class="gl-pt-2"
-        @onCollapsedValueClick="onCollapsedValueClick"
+        @on-collapsed-value-click="onCollapsedValueClick"
         @label-removed="handleLabelRemove"
       >
-        <template v-if="glSlots().default" #default><slot></slot></template>
+        <slot>{{ __('None') }}</slot>
       </dropdown-value>
     </template>
     <template v-else>
@@ -556,7 +563,7 @@ export default {
         :workspace-type="workspaceType"
         :attr-workspace-path="attrWorkspacePath"
         :label-create-type="labelCreateType"
-        @setLabels="handleDropdownClose"
+        @set-labels="handleDropdownClose"
       />
       <embedded-labels-list
         v-if="isLabelListEnabled"

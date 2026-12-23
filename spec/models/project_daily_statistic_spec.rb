@@ -33,7 +33,7 @@ RSpec.describe ProjectDailyStatistic, feature_category: :groups_and_projects do
   end
 
   describe '#find_or_create_project_daily_statistic' do
-    let(:date) { Date.today }
+    let(:date) { Date.current }
 
     subject(:find_or_create) { described_class.find_or_create_project_daily_statistic(project.id, date) }
 
@@ -45,13 +45,15 @@ RSpec.describe ProjectDailyStatistic, feature_category: :groups_and_projects do
 
         expect(created_stat.fetch_count).to eq(0)
         expect(created_stat.project).to eq(project)
-        expect(created_stat.date).to eq(Date.today)
+        expect(created_stat.date).to eq(Date.current)
         expect(find_or_create).to eq(created_stat)
       end
     end
 
     context 'when the record already exists for today' do
-      let!(:project_daily_stat) { create(:project_daily_statistic, fetch_count: 5, project: project, date: Date.today) }
+      let!(:project_daily_stat) do
+        create(:project_daily_statistic, fetch_count: 5, project: project, date: Date.current)
+      end
 
       it 'does not create a record' do
         expect { find_or_create }.not_to change { described_class.count }

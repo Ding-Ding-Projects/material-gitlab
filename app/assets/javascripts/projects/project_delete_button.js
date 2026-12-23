@@ -1,8 +1,8 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 import createDefaultClient from '~/lib/graphql';
-import { parseBoolean } from '~/lib/utils/common_utils';
 import DeleteButton from './components/shared/delete_button.vue';
 
 Vue.use(VueApollo);
@@ -26,15 +26,17 @@ export default (selector = '#js-project-delete-button') => {
     forksCount,
     starsCount,
     buttonText,
+    buttonCategory,
     markedForDeletion,
     permanentDeletionDate,
+    triggerDeleteLocation = 'setting',
   } = el.dataset;
 
   initVueApp({
     el,
     name: 'DeleteButtonRoot',
     apolloProvider,
-    provide: { triggerDeleteLocation: 'setting' },
+    provide: { triggerDeleteLocation },
     component: DeleteButton,
     props: {
       confirmPhrase,
@@ -46,6 +48,7 @@ export default (selector = '#js-project-delete-button') => {
       forksCount: parseInt(forksCount, 10),
       starsCount: parseInt(starsCount, 10),
       buttonText,
+      buttonCategory,
       markedForDeletion: parseBoolean(markedForDeletion),
       permanentDeletionDate,
     },

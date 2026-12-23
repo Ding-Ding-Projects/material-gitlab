@@ -5,9 +5,9 @@ require 'spec_helper'
 RSpec.describe Sidebars::Projects::Context, feature_category: :navigation do
   let(:project) { build(:project) }
 
-  subject { described_class.new(current_user: nil, container: project) }
+  subject(:sidebar_context) { described_class.new(current_user: nil, container: project) }
 
   it 'sets project attribute reader' do
-    expect(subject.project).to eq(project)
+    expect(sidebar_context.project).to eq(project)
   end
 end

@@ -20,6 +20,28 @@ module WorkerAttributes
     [lb.name, DEFAULT_DATA_CONSISTENCY]
   end.freeze
 
+  ENV_CONCURRENCY_LIMITS = Concurrent::Map.new
+
+  # @note EXPERIMENT. Call it from the `concurrency_limit` lambda to let an administrator override that limit with
+  #   GITLAB_SIDEKIQ_CONCURRENCY_LIMIT_<worker name, `::` as `__`>. Set it on every Rails node. It may change or go.
+  def self.env_concurrency_limit(worker, default)
+    limit = ENV_CONCURRENCY_LIMITS.compute_if_absent(worker.name) do
+      name = "GITLAB_SIDEKIQ_CONCURRENCY_LIMIT_#{worker.name.gsub('::', '__')}"
+      raw = ENV.fetch(name, '')
+      parsed = Integer(raw, 10, exception: false)
+      valid = parsed&.positive?
+
+      if raw.present? && !valid
+        Gitlab::AppLogger.warn(message: 'Invalid Sidekiq concurrency limit override, using default',
+          env_var: name, raw_value: raw)
+      end
+
+      parsed if valid
+    end
+
+    limit || default
+  end
+
   NAMESPACE_WEIGHTS = {
     auto_devops: 2,
     auto_merge: 3,
@@ -47,8 +69,11 @@ module WorkerAttributes
     throttled: 0.15
   }.freeze
 
+  EXCLUSIVE_LIMITS_MESSAGE = 'concurrency_limit and opportunistic_concurrency_limit cannot both be declared: ' \
+    'the first makes the middleware enforce the limit, the second leaves it to the worker.'
+
   class_methods do
-    def feature_category(value, *extras)
+    def feature_category(value, *_extras)
       set_class_attribute(:feature_category, value)
     end
 
@@ -205,21 +230,70 @@ module WorkerAttributes
 
     def concurrency_limit(max_jobs)
       raise ArgumentError, 'max_jobs must be a Proc instance' if max_jobs && !max_jobs.is_a?(Proc)
+      raise ArgumentError, EXCLUSIVE_LIMITS_MESSAGE if max_jobs && get_opportunistic_concurrency_limit
 
       set_class_attribute(:concurrency_limit, max_jobs)
+    end
+
+    # @note Lets the concurrency limit sampler raise this worker's limit from min towards max while its shard
+    #   has spare threads. The worker enforces the limit itself (LimitedCapacity::Worker), so the middleware
+    #   only tracks its jobs. The limit starts at min.
+    def opportunistic_concurrency_limit(min:, max:)
+      unless [min, max].all?(Integer) && min > 0 && max >= min
+        raise ArgumentError, "min and max must be integers with 0 < min <= max, got: #{min.inspect}, #{max.inspect}"
+      end
+
+      unless include?(LimitedCapacity::Worker)
+        raise ArgumentError, 'opportunistic_concurrency_limit needs a worker that enforces its own limit, ' \
+          'which is LimitedCapacity::Worker. Include it first.'
+      end
+
+      raise ArgumentError, EXCLUSIVE_LIMITS_MESSAGE if get_class_attribute(:concurrency_limit)
+
+      set_class_attribute(:opportunistic_concurrency_limit, min..max)
+    end
+
+    def get_opportunistic_concurrency_limit
+      get_class_attribute(:opportunistic_concurrency_limit)
+    end
+
+    def opportunistic_concurrency_limit_enabled?
+      get_opportunistic_concurrency_limit.present? &&
+        Feature.enabled?(:sidekiq_opportunistic_concurrency_limit, :instance, type: :ops)
     end
 
     # Returns an integer value where:
     # - positive value is returned to enforce a valid concurrency limit
     # - 0 value is returned for workers without concurrency limits
     # - negative value is returned for paused workers
-    def get_concurrency_limit
+    # @param calculated_default [Proc, nil] lazily supplies a default from the destination shard
+    # @return [Integer]
+    def get_concurrency_limit(calculated_default: nil)
       return 0 if Feature.disabled?(:sidekiq_concurrency_limit_middleware, Feature.current_request, type: :ops)
 
-      limit = get_class_attribute(:concurrency_limit)&.call
+      limit = declared_concurrency_limit
       return limit.to_i unless limit.nil?
 
+      if calculated_default &&
+          Feature.enabled?(:sidekiq_concurrency_limit_default_calculation, Feature.current_request, type: :ops)
+        value = calculated_default.call
+        return value unless value.nil?
+      end
+
       calculate_default_limit_from_max_percentage
+    end
+
+    def configured_concurrency_limit
+      get_class_attribute(:concurrency_limit)&.call
+    end
+
+    # @note The minimum of an opportunistic concurrency limit counts as declared while its feature flag is on.
+    #   Nil means the worker relies on the shard-derived default.
+    def declared_concurrency_limit
+      limit = configured_concurrency_limit
+      return limit unless limit.nil?
+
+      get_opportunistic_concurrency_limit.min if opportunistic_concurrency_limit_enabled?
     end
 
     def calculate_default_limit_from_max_percentage
@@ -250,6 +324,22 @@ module WorkerAttributes
 
     def get_max_concurrency_limit_percentage
       get_class_attribute(:max_concurrency_limit_percentage) || DEFAULT_CONCURRENCY_LIMIT_PERCENTAGE_BY_URGENCY.fetch(get_urgency)
+    end
+
+    # Caps each root namespace, project or user at `max_percentage` of the worker's concurrency limit and/or at
+    # the absolute `limit`, whichever is lower. An optional `enabled` lambda gates it further.
+    # See doc/development/sidekiq/worker_attributes.md for how jobs are attributed.
+    def concurrency_limit_scope(scope, enabled: nil, max_percentage: nil, limit: nil)
+      raise ArgumentError, 'enabled must be a Proc instance' if enabled && !enabled.is_a?(Proc)
+
+      ::Gitlab::SidekiqMiddleware::ConcurrencyLimit::Scope.validate!(scope, max_percentage, limit)
+
+      set_class_attribute(:concurrency_limit_scope,
+        { type: scope, enabled: enabled, max_percentage: max_percentage, limit: limit })
+    end
+
+    def get_concurrency_limit_scope
+      get_class_attribute(:concurrency_limit_scope)
     end
 
     def get_weight
@@ -294,11 +384,8 @@ module WorkerAttributes
       !!get_class_attribute(:big_payload)
     end
 
-    # Workers that create their own composite identity should call this
-    # to prevent inheriting composite identity from the enqueuing context.
-    # This is needed when a worker is triggered from a request that uses
-    # composite identity, but the worker needs to establish its own
-    # composite identity for workflow execution.
+    # Keeps the composite identity of the enqueuing context out of the job. Workers call it when they
+    # create their own composite identity, or when they act for a stored user, not for the caller.
     def skip_composite_identity_passthrough!
       set_class_attribute(:skip_composite_identity_passthrough, true)
     end
@@ -307,10 +394,11 @@ module WorkerAttributes
       !!get_class_attribute(:skip_composite_identity_passthrough)
     end
 
-    def defer_on_database_health_signal(gitlab_schema, tables = [], delay_by = DEFAULT_DEFER_DELAY, &block)
+    def defer_on_database_health_signal(
+      gitlab_schema, tables = [], delay_by = DEFAULT_DEFER_DELAY, indicators: nil, &block)
       set_class_attribute(
         :database_health_check_attrs,
-        { gitlab_schema: gitlab_schema, tables: tables, delay_by: delay_by, block: block }
+        { gitlab_schema: gitlab_schema, tables: tables, delay_by: delay_by, indicators: indicators, block: block }
       )
     end
 

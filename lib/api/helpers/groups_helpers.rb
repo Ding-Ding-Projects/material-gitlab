@@ -11,22 +11,22 @@ module API
         optional :visibility, type: String,
           values: Gitlab::VisibilityLevel.string_values,
           desc: 'The visibility of the group'
-        optional :avatar, type: ::API::Validations::Types::WorkhorseFile, desc: 'Avatar image for the group', documentation: { type: 'file' }
-        optional :share_with_group_lock, type: Boolean, desc: 'Prevent sharing a project with another group within this group'
+        optional :avatar, type: ::API::Validations::Types::WorkhorseFile, desc: 'Avatar image for the group. On update, a blank value removes the avatar.', documentation: { type: 'file' }
+        optional :share_with_group_lock, type: Boolean, allow_blank: false, desc: 'Prevent sharing a project with another group within this group'
         optional :require_two_factor_authentication, type: Boolean, desc: 'Require all users in this group to setup Two-factor authentication'
-        optional :two_factor_grace_period, type: Integer, desc: 'Time before Two-factor authentication is enforced'
+        optional :two_factor_grace_period, type: Integer, desc: 'Time before Two-factor authentication is enforced, in hours.'
         optional :project_creation_level, type: String, values: ::Gitlab::Access.project_creation_string_values, desc: 'Determine if developers can create projects in the group', as: :project_creation_level_str
         optional :auto_devops_enabled, type: Boolean, desc: 'Default to Auto DevOps pipeline for all projects within this group'
         optional :subgroup_creation_level, type: String, values: ::Gitlab::Access.subgroup_creation_string_values, desc: 'Allowed to create subgroups', as: :subgroup_creation_level_str
-        optional :emails_disabled, type: Boolean, desc: '_(Deprecated)_ Disable email notifications. Use: emails_enabled'
+        optional :emails_disabled, type: Boolean, desc: 'Disable email notifications. [Deprecated](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/127899) in GitLab 16.5. Use `emails_enabled` instead.'
         optional :emails_enabled, type: Boolean, desc: 'Enable email notifications'
         optional :show_diff_preview_in_email, type: Boolean, desc: 'Include the code diff preview in merge request notification emails'
         optional :mentions_disabled, type: Boolean, desc: 'Disable a group from getting mentioned'
         optional :lfs_enabled, type: Boolean, desc: 'Enable/disable LFS for the projects in this group'
         optional :request_access_enabled, type: Boolean, desc: 'Allow users to request member access'
         optional :default_branch, type: String, desc: "The default branch of group's projects", documentation: { example: 'main' }, as: :default_branch_name
-        optional :default_branch_protection, type: Integer, values: ::Gitlab::Access.protection_values, desc: 'Determine if developers can push to default branch'
-        optional :default_branch_protection_defaults, type: Hash, desc: 'Determine if developers can push to default branch' do
+        optional :default_branch_protection, type: Integer, values: ::Gitlab::Access.protection_values, desc: 'Determine if developers can push to default branch. `0`: no protection. Users with the Developer or Maintainer role can push new commits, force push, and delete the branch. `1`: partial protection. Users with the Developer or Maintainer role can push new commits. `2`: full protection. Only users with the Maintainer role can push new commits. `3`: protected against pushes. Users with the Maintainer role can push new commits, force push, and accept merge requests. Users with the Developer role can accept merge requests. `4`: full protection after initial push. Users with the Developer role can push commits to an empty repository. Users with the Maintainer role can push new commits and accept merge requests. [Deprecated](https://gitlab.com/gitlab-org/gitlab/-/issues/408314) in GitLab 17.0. Use `default_branch_protection_defaults` instead.'
+        optional :default_branch_protection_defaults, type: Hash, desc: 'Determine if developers can push to default branch. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/408314) in GitLab 17.0.' do
           optional :allowed_to_push, type: Array, desc: 'An array of access levels allowed to push' do
             # rubocop:disable API/AccessLevelStringType -- Introduced before the cop
             requires :access_level, type: Integer, values: ProtectedBranch::PushAccessLevel.allowed_access_levels, desc: 'A valid access level'
@@ -52,6 +52,7 @@ module API
       end
 
       params :optional_params_ee do
+        # Overridden in EE
       end
 
       params :optional_update_params do
@@ -59,13 +60,16 @@ module API
         optional :step_up_auth_required_oauth_provider,
           type: String,
           allow_blank: true,
-          desc: 'OAuth provider required for step-up authentication. Pass empty string to disable.'
+          desc: 'OAuth provider required for step-up authentication. Pass empty string to disable. Behind a feature flag named `omniauth_step_up_auth_for_namespace`, disabled by default. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/556943) in GitLab 18.4.'
         optional :lock_math_rendering_limits_enabled, type: Boolean, desc: 'Indicates if math rendering limits are locked for all descendent groups.'
         optional :math_rendering_limits_enabled, type: Boolean, desc: 'Indicates if math rendering limits are used for this group.'
-        optional :max_artifacts_size, type: Integer, desc: "Set the maximum file size for each job's artifacts"
+        optional :require_sha_for_merge, type: Boolean, desc: 'Indicates whether merge requests in this group require a valid commit SHA for calls to the merge a merge request endpoint. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/256966) in GitLab 19.5.'
+        optional :lock_require_sha_for_merge, type: Boolean, desc: 'Enforce the require_sha_for_merge setting for all descendant groups. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/256966) in GitLab 19.5.'
+        optional :max_artifacts_size, type: Integer, desc: "Set the maximum file size, in MB, for each job's artifacts"
       end
 
       params :optional_update_params_ee do
+        # Overridden in EE
       end
 
       params :optional_params do
@@ -74,9 +78,11 @@ module API
       end
 
       params :optional_projects_params_ee do
+        # Overridden in EE
       end
 
       params :optional_group_list_params_ee do
+        # Overridden in EE
       end
 
       params :optional_projects_params do

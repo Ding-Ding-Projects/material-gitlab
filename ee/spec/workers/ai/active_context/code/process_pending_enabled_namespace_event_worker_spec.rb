@@ -2,9 +2,9 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::ActiveContext::Code::ProcessPendingEnabledNamespaceEventWorker, feature_category: :global_search do
+RSpec.describe Ai::ActiveContext::Code::ProcessPendingEnabledNamespaceEventWorker, feature_category: :semantic_code_search do
   let(:event_class) { Ai::ActiveContext::Code::ProcessPendingEnabledNamespaceEvent }
-  let(:event) { event_class.new(data: {}) }
+  let(:event) { event_class.build }
   let_it_be(:connection) do
     create(:ai_active_context_connection, :elasticsearch)
   end
@@ -107,7 +107,7 @@ RSpec.describe Ai::ActiveContext::Code::ProcessPendingEnabledNamespaceEventWorke
 
         it 'emits another event' do
           expect(Gitlab::EventStore).to receive(:publish).with(
-            an_object_having_attributes(class: event_class, data: {})
+            an_object_having_attributes(class: event_class, event_data: {})
           )
 
           execute

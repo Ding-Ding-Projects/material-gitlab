@@ -22,6 +22,7 @@ class Notify < ApplicationMailer
   include Emails::RemoteMirrors
   include Emails::Releases
   include Emails::Groups
+  include Emails::Organizations
   include Emails::Reviews
   include Emails::ServiceDesk
   include Emails::AdminNotification
@@ -44,15 +45,6 @@ class Notify < ApplicationMailer
 
   after_action :check_rate_limit
 
-  def test_email(recipient_email, subject, body)
-    mail_with_locale(
-      to: recipient_email,
-      subject: subject,
-      body: body.html_safe,
-      content_type: 'text/html'
-    )
-  end
-
   # Splits "gitlab.corp.company.com" up into "gitlab.corp.company.com",
   # "corp.company.com" and "company.com".
   # Respects set tld length so "company.co.uk" won't match "somethingelse.uk"
@@ -65,6 +57,15 @@ class Notify < ApplicationMailer
     end while domain_parts.length > ActionDispatch::Http::URL.tld_length
 
     allowed_domains
+  end
+
+  def test_email(recipient_email, subject, body)
+    mail_with_locale(
+      to: recipient_email,
+      subject: subject,
+      body: body.html_safe,
+      content_type: 'text/html'
+    )
   end
 
   def can_send_from_user_email?(sender)
@@ -81,7 +82,7 @@ class Notify < ApplicationMailer
   # Return an email address that displays the name of the sender.
   # Override sender_email if you want to hard replace the sender address (e.g. custom email for Service Desk)
   def sender(sender_id, send_from_user_email: false, sender_name: nil, sender_email: nil)
-    return unless sender = User.find(sender_id)
+    sender = User.find(sender_id)
 
     address = default_sender_address
     address.display_name = encode_display_name(sender_name.presence || "#{sender.name} (#{sender.to_reference})")
@@ -323,7 +324,7 @@ class Notify < ApplicationMailer
   def throttled?(peek: false)
     ::Gitlab::ApplicationRateLimiter.throttled?(
       :notification_emails,
-      scope: [rate_limit_scope, @recipient].flatten,
+      scope: ::Gitlab::ApplicationRateLimiter.parent_scope(rate_limit_scope).merge(user: @recipient),
       peek: peek
     )
   end

@@ -4,14 +4,11 @@ import { s__ } from '~/locale';
 import { glListenersMixin } from '~/lib/utils/vue3compat/gl_listeners_mixin';
 
 export default {
+  name: 'LogsAttributeSearchToken',
   components: {
     BaseToken,
   },
   mixins: [glListenersMixin],
-  i18n: {
-    placeholderName: s__('ObservabilityLogs|name'),
-    placeholderValue: s__('ObservabilityLogs|value'),
-  },
   props: {
     active: {
       type: Boolean,
@@ -29,7 +26,7 @@ export default {
   computed: {
     inputAttributes() {
       return {
-        placeholder: `${this.$options.i18n.placeholderName}=${this.$options.i18n.placeholderValue}`,
+        placeholder: `${s__('ObservabilityLogs|name')}=${s__('ObservabilityLogs|value')}`,
       };
     },
     tokenConfig() {

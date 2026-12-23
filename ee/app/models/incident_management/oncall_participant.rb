@@ -8,7 +8,7 @@ module IncidentManagement
     enum :color_weight, Enums::DataVisualizationPalette.weights
 
     belongs_to :rotation, class_name: 'OncallRotation', foreign_key: :oncall_rotation_id
-    belongs_to :user, class_name: 'User', foreign_key: :user_id
+    belongs_to :user, class_name: 'User'
     belongs_to :project
     has_many :shifts, class_name: 'OncallShift', inverse_of: :participant, foreign_key: :participant_id
 

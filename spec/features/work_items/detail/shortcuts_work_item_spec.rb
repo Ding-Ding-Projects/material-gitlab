@@ -21,33 +21,35 @@ RSpec.describe 'Work item keyboard shortcuts', :js, feature_category: :team_plan
       sign_in(user)
       visit work_items_path
 
-      wait_for_requests
+      wait_for_keyboard_shortcuts('ShortcutsWorkItem', 'ShortcutsNavigation', 'ShortcutsWorkItemNotes')
+      # Waits for the seeded note to render, which the `pressing r` examples select text from.
+      find('.notes .note-comment', text: note_text)
     end
 
     describe 'sidebar' do
       it 'pressing m opens milestones dropdown for editing' do
         find('body').native.send_key('m')
 
-        expect(find_by_testid('work-item-milestone')).to have_selector('.gl-new-dropdown-panel')
+        expect(find_by_testid('work-item-milestone')).to have_css('.gl-new-dropdown-panel')
       end
 
       it 'pressing l opens labels dropdown for editing' do
         find('body').native.send_key('l')
 
-        expect(find_by_testid('work-item-labels')).to have_selector('.gl-new-dropdown-panel')
+        expect(find_by_testid('work-item-labels')).to have_css('.gl-new-dropdown-panel')
       end
 
       it 'pressing a opens assignee dropdown for editing' do
         find('body').native.send_key('a')
 
-        expect(find_by_testid('work-item-assignees')).to have_selector('.gl-new-dropdown-panel')
+        expect(find_by_testid('work-item-assignees')).to have_css('.gl-new-dropdown-panel')
       end
 
       it 'pressing e starts editing mode' do
         find('body').native.send_key('e')
 
-        expect(page).to have_selector('[data-testid="work-item-title-input"]')
-        expect(page).to have_selector('form textarea#work-item-description')
+        expect(page).to have_css('[data-testid="work-item-title-input"]')
+        expect(page).to have_css('form textarea#work-item-description')
       end
     end
 
@@ -55,7 +57,7 @@ RSpec.describe 'Work item keyboard shortcuts', :js, feature_category: :team_plan
       it 'focuses main comment field by default' do
         find('body').native.send_key('r')
 
-        expect(page).to have_selector('.js-main-target-form .js-gfm-input:focus')
+        expect(page).to have_css('.js-main-target-form .js-gfm-input:focus')
       end
 
       it 'quotes the selected text in the discussion reply form' do

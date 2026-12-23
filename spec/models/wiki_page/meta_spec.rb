@@ -145,7 +145,7 @@ RSpec.describe WikiPage::Meta, feature_category: :wiki do
     it { is_expected.to have_many(:todos) }
     it { is_expected.to have_many(:notes) }
 
-    it do
+    it 'has many Wikis::UserMention user_mentions keyed by wiki_page_meta_id' do
       is_expected
         .to have_many(:user_mentions)
         .class_name('Wikis::UserMention')
@@ -186,10 +186,10 @@ RSpec.describe WikiPage::Meta, feature_category: :wiki do
   end
 
   describe '#resource_parent' do
-    subject { described_class.new(title: 'some title', project: project) }
+    subject(:meta_record) { described_class.new(title: 'some title', project: project) }
 
     it 'returns container' do
-      expect(subject.resource_parent).to eq(project)
+      expect(meta_record.resource_parent).to eq(project)
     end
   end
 
@@ -229,13 +229,13 @@ RSpec.describe WikiPage::Meta, feature_category: :wiki do
   end
 
   describe '#canonical_slug' do
-    subject { described_class.find(meta.id) }
+    subject(:meta_record) { described_class.find(meta.id) }
 
     let_it_be(:meta) do
       described_class.create!(title: generate(:wiki_page_title), project: project)
     end
 
-    context 'there are no slugs' do
+    context 'when there are no slugs' do
       it { is_expected.to have_attributes(canonical_slug: be_nil) }
     end
 
@@ -245,31 +245,31 @@ RSpec.describe WikiPage::Meta, feature_category: :wiki do
       expect(meta.canonical_slug).to eq('foo')
     end
 
-    context 'we have some non-canonical slugs' do
+    context 'when we have some non-canonical slugs' do
       before do
-        create_list(:wiki_page_slug, 2, wiki_page_meta: subject)
+        create_list(:wiki_page_slug, 2, wiki_page_meta: meta_record)
       end
 
       it { is_expected.to have_attributes(canonical_slug: be_nil) }
 
       it 'issues at most one query' do
-        expect { subject.canonical_slug }.not_to exceed_query_limit(1)
+        expect { meta_record.canonical_slug }.not_to exceed_query_limit(1)
       end
 
       it 'issues no queries if we already know the slug' do
-        subject.canonical_slug
+        meta_record.canonical_slug
 
-        expect { subject.canonical_slug }.not_to exceed_query_limit(0)
+        expect { meta_record.canonical_slug }.not_to exceed_query_limit(0)
       end
     end
 
-    context 'we have a canonical slug' do
+    context 'when we have a canonical slug' do
       before do
-        create_list(:wiki_page_slug, 2, wiki_page_meta: subject)
+        create_list(:wiki_page_slug, 2, wiki_page_meta: meta_record)
       end
 
       it 'has the correct value' do
-        slug = create(:wiki_page_slug, :canonical, wiki_page_meta: subject)
+        slug = create(:wiki_page_slug, :canonical, wiki_page_meta: meta_record)
 
         is_expected.to have_attributes(canonical_slug: slug.slug)
       end
@@ -283,36 +283,36 @@ RSpec.describe WikiPage::Meta, feature_category: :wiki do
         let(:other_slug) { generate(:sluggified_title) }
 
         it 'changes it to the correct value' do
-          subject.canonical_slug = slug
+          meta_record.canonical_slug = slug
 
-          expect(subject).to have_attributes(canonical_slug: slug)
+          expect(meta_record).to have_attributes(canonical_slug: slug)
         end
 
         it 'ensures the slug is in the db' do
-          subject.canonical_slug = slug
+          meta_record.canonical_slug = slug
 
-          expect(subject.slugs.canonical.where(slug: slug)).to exist
+          expect(meta_record.slugs.canonical.where(slug: slug)).to exist
         end
 
         it 'issues at most N queries' do
-          expect { subject.canonical_slug = slug }.not_to exceed_query_limit(upper_query_limit)
+          expect { meta_record.canonical_slug = slug }.not_to exceed_query_limit(upper_query_limit)
         end
 
         it 'issues fewer queries if we already know the current slug' do
-          subject.canonical_slug = other_slug
+          meta_record.canonical_slug = other_slug
 
-          expect { subject.canonical_slug = slug }.not_to exceed_query_limit(lower_query_limit)
+          expect { meta_record.canonical_slug = slug }.not_to exceed_query_limit(lower_query_limit)
         end
       end
 
-      context 'the slug is not known to us' do
+      context 'when the slug is not known to us' do
         let(:slug) { generate(:sluggified_title) }
         let(:query_limit) { 8 }
 
         include_examples 'canonical_slug setting examples'
       end
 
-      context 'the slug is already in the DB (but not canonical)' do
+      context 'when the slug is already in the DB (but not canonical)' do
         let_it_be(:slug_record) { create(:wiki_page_slug, wiki_page_meta: meta) }
 
         let(:slug) { slug_record.slug }
@@ -321,7 +321,7 @@ RSpec.describe WikiPage::Meta, feature_category: :wiki do
         include_examples 'canonical_slug setting examples'
       end
 
-      context 'the slug is already in the DB (and canonical)' do
+      context 'when the slug is already in the DB (and canonical)' do
         let_it_be(:slug_record) { create(:wiki_page_slug, :canonical, wiki_page_meta: meta) }
 
         let(:slug) { slug_record.slug }
@@ -330,11 +330,11 @@ RSpec.describe WikiPage::Meta, feature_category: :wiki do
         include_examples 'canonical_slug setting examples'
       end
 
-      context 'the slug is up to date and in the DB' do
+      context 'when the slug is up to date and in the DB' do
         let(:slug) { generate(:sluggified_title) }
 
         before do
-          subject.canonical_slug = slug
+          meta_record.canonical_slug = slug
         end
 
         include_examples 'canonical_slug setting examples' do
@@ -351,10 +351,52 @@ RSpec.describe WikiPage::Meta, feature_category: :wiki do
       create(:wiki_page_meta, :for_wiki_page, container: project, wiki_page: wiki_page)
     end
 
-    subject { meta.wiki_page }
+    subject(:wiki_page_of_meta) { meta.wiki_page }
 
     it 'finds the wiki page for the meta record' do
-      expect(subject).to eq(wiki_page)
+      expect(wiki_page_of_meta).to eq(wiki_page)
+    end
+  end
+
+  describe '#last_version' do
+    let_it_be(:wiki_page, freeze: false) { create(:wiki_page, container: project) }
+    let(:meta) { create(:wiki_page_meta, :for_wiki_page, container: project, wiki_page: wiki_page) }
+
+    it 'returns the last commit of the wiki page' do
+      expect(meta.last_version.sha).to eq(wiki_page.last_version.sha)
+    end
+
+    context 'with a listed page' do
+      it 'returns the last version of the listed page without loading the wiki page' do
+        last_version = wiki_page.last_version
+        meta.listed_page = instance_double(WikiPage, last_version: last_version)
+
+        expect(meta.wiki).not_to receive(:find_page)
+        expect(meta.last_version).to eq(last_version)
+      end
+    end
+
+    context 'when the wiki has no page for the canonical slug' do
+      let(:meta) { create(:wiki_page_meta, container: project, canonical_slug: 'no-such-page') }
+
+      it 'returns nil' do
+        expect(meta.last_version).to be_nil
+      end
+    end
+  end
+
+  describe '.find_or_create_for_pages' do
+    it_behaves_like 'finding or creating wiki page meta records for a list of pages' do
+      let(:container) { project }
+      let(:other_container) { other_project }
+    end
+  end
+
+  describe '.find_for_pages' do
+    it_behaves_like 'finding wiki page meta records for a list of pages' do
+      let(:container) { project }
+      let(:other_container) { other_project }
+      let(:sharding_key) { :project_id }
     end
   end
 
@@ -377,7 +419,7 @@ RSpec.describe WikiPage::Meta, feature_category: :wiki do
           title: wiki_page.title,
           container: wiki_page.wiki.container
         )
-        expect(meta.updated_at).to eq(wiki_page.version.commit.committed_date)
+        expect(meta.updated_at).to be_like_time(wiki_page.version.commit.committed_date)
         expect(meta.created_at).not_to be_after(meta.updated_at)
         expect(meta.slugs.where(slug: last_known_slug)).to exist
         expect(meta.slugs.canonical.where(slug: wiki_page.slug)).to exist
@@ -395,7 +437,7 @@ RSpec.describe WikiPage::Meta, feature_category: :wiki do
       let(:other_container) { other_project }
     end
 
-    context 'no existing record exists' do
+    context 'when no existing record exists' do
       include_examples 'metadata examples' do
         # The base case is 5 queries:
         #  - 2 for the outer transaction
@@ -426,9 +468,10 @@ RSpec.describe WikiPage::Meta, feature_category: :wiki do
       end
     end
 
-    context 'the commit happened a day ago' do
+    context 'when the commit happened a day ago' do
       before do
-        allow(wiki_page.version.commit).to receive(:committed_date).and_return(1.day.ago)
+        # Commit dates have whole seconds, which Rails 8.2 does not round on assignment
+        allow(wiki_page.version.commit).to receive(:committed_date).and_return(1.day.ago.round)
       end
 
       include_examples 'metadata examples' do
@@ -438,7 +481,7 @@ RSpec.describe WikiPage::Meta, feature_category: :wiki do
       end
     end
 
-    context 'the last_known_slug is the same as the current slug, as on creation' do
+    context 'when the last_known_slug is the same as the current slug, as on creation' do
       let(:last_known_slug) { current_slug }
 
       include_examples 'metadata examples' do
@@ -448,7 +491,7 @@ RSpec.describe WikiPage::Meta, feature_category: :wiki do
       end
     end
 
-    context 'a record exists in the DB in the correct state' do
+    context 'when a record exists in the DB in the correct state' do
       let(:last_known_slug) { current_slug }
       let(:old_title) { title }
 
@@ -474,7 +517,7 @@ RSpec.describe WikiPage::Meta, feature_category: :wiki do
       end
     end
 
-    context 'a record exists in the DB, but we need to update timestamps' do
+    context 'when a record exists in the DB, but we need to update timestamps' do
       let(:last_known_slug) { current_slug }
       let(:old_title) { title }
 
@@ -502,7 +545,7 @@ RSpec.describe WikiPage::Meta, feature_category: :wiki do
       end
     end
 
-    context 'we need to update the slug, but not the title' do
+    context 'when we need to update the slug, but not the title' do
       let(:old_title) { title }
 
       before do
@@ -542,7 +585,7 @@ RSpec.describe WikiPage::Meta, feature_category: :wiki do
       end
     end
 
-    context 'we need to update the title, but not the slug' do
+    context 'when we need to update the title, but not the slug' do
       let(:last_known_slug) { wiki_page.slug }
 
       before do
@@ -570,7 +613,7 @@ RSpec.describe WikiPage::Meta, feature_category: :wiki do
       end
     end
 
-    context 'we want to change the slug back to a previous version' do
+    context 'when we want to change the slug back to a previous version' do
       let(:slug_1) { generate(:sluggified_title) }
       let(:slug_2) { generate(:sluggified_title) }
 
@@ -588,7 +631,7 @@ RSpec.describe WikiPage::Meta, feature_category: :wiki do
       end
     end
 
-    context 'we want to change the slug a bunch of times' do
+    context 'when we want to change the slug a bunch of times' do
       let(:slugs) { generate_list(:sluggified_title, 3) }
 
       before do
@@ -602,7 +645,7 @@ RSpec.describe WikiPage::Meta, feature_category: :wiki do
       end
     end
 
-    context 'we need to update the title and the slug' do
+    context 'when we need to update the title and the slug' do
       before do
         create_previous_version
       end

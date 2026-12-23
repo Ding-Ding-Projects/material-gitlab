@@ -2,18 +2,18 @@
 
 require 'spec_helper'
 
-RSpec.describe Geo::SecondaryUsageData, :geo, type: :model, feature_category: :geo_replication do
-  subject { create(:geo_secondary_usage_data) }
+RSpec.describe Geo::SecondaryUsageData, :geo, feature_category: :geo_replication do
+  subject(:usage_data) { create(:geo_secondary_usage_data) }
 
   let(:prometheus_client) { Gitlab::PrometheusClient.new('http://localhost:9090') }
 
   it 'is valid' do
-    expect(subject).to be_valid
+    expect(usage_data).to be_valid
   end
 
   it 'cannot have undefined fields in the payload' do
-    subject.payload['nope_does_not_exist'] = 'whatever'
-    expect(subject).not_to be_valid
+    usage_data.payload['nope_does_not_exist'] = 'whatever'
+    expect(usage_data).not_to be_valid
   end
 
   shared_examples_for 'a payload count field' do |field|

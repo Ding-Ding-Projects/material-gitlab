@@ -1,6 +1,9 @@
+import { normalizeHeaders } from '@gitlab/frontend-utils';
 import { getUser, getProjectMembers, getGroupMembers } from '~/rest_api';
 import Api from 'ee/api';
-import { normalizeHeaders, parseIntPagination } from '~/lib/utils/common_utils';
+import { createAlert } from '~/alert';
+import { parseIntPagination } from '~/lib/utils/common_utils';
+import { s__, sprintf } from '~/locale';
 import {
   INHERITED_GROUPS,
   NON_INHERITED_GROUPS,
@@ -8,6 +11,19 @@ import {
   GROUP_INHERITANCE_KEY,
 } from '../../constants';
 import * as types from './mutation_types';
+
+// The server detail goes through a %{detail} placeholder so translators
+// control where it lands in the sentence rather than it being appended here.
+// sprintf escapes the detail: it is server-controlled text, so it must be
+// safe here no matter how the alert ends up being rendered.
+const alertRequestError = ({ message, messageWithDetail }, error) => {
+  const detail = error?.response?.data?.message;
+  const parts = [].concat(detail).filter((part) => typeof part === 'string');
+
+  createAlert({
+    message: parts.length ? sprintf(messageWithDetail, { detail: parts.join(', ') }) : message,
+  });
+};
 
 const fetchUsersForRuleForProject = (
   entityId,
@@ -140,8 +156,9 @@ export const updateRule = ({ dispatch, state, commit }, { environment, ruleKey, 
     name: environment.name,
     [ruleKey]: [Object.fromEntries(updatedRuleEntries)],
   };
-  return dispatch('updateEnvironment', updatedEnvironment).then(() => {
-    commit(types.RECEIVE_RULE_UPDATED, rule);
+  return dispatch('updateEnvironment', updatedEnvironment).then((updated) => {
+    // keep the edit form open on failure so the user's input survives
+    if (updated) commit(types.RECEIVE_RULE_UPDATED, rule);
   });
 };
 
@@ -152,9 +169,22 @@ export const updateEnvironment = ({ state, commit, dispatch }, environment) => {
     .then(({ data }) => {
       commit(types.RECEIVE_UPDATE_PROTECTED_ENVIRONMENT_SUCCESS, data);
       dispatch('fetchAllMembersForEnvironment', data);
+
+      return true;
     })
     .catch((error) => {
       commit(types.RECEIVE_UPDATE_PROTECTED_ENVIRONMENT_ERROR, error);
+      alertRequestError(
+        {
+          message: s__('ProtectedEnvironments|Failed to update the protected environment.'),
+          messageWithDetail: s__(
+            'ProtectedEnvironments|Failed to update the protected environment. %{detail}',
+          ),
+        },
+        error,
+      );
+
+      return false;
     });
 };
 
@@ -187,5 +217,14 @@ export const unprotectEnvironment = ({ state, commit, dispatch }, environment) =
     })
     .catch((error) => {
       commit(types.RECEIVE_UPDATE_PROTECTED_ENVIRONMENT_ERROR, error);
+      alertRequestError(
+        {
+          message: s__('ProtectedEnvironments|Failed to unprotect the environment.'),
+          messageWithDetail: s__(
+            'ProtectedEnvironments|Failed to unprotect the environment. %{detail}',
+          ),
+        },
+        error,
+      );
     });
 };

@@ -80,51 +80,91 @@ module API
           false
         end
 
-        def process_audit_log_sync(raw_audit_log_json)
-          # Fully qualified: the new API::SecretsManagement namespace (access tokens)
-          # otherwise shadows the top-level SecretsManagement model constant here.
-          audit_log = ::SecretsManagement::AuditLog.new(raw_audit_log_json)
-          audit_log.log!
+        def log_route_scope_mismatch(raw_audit_log_json)
+          route_scope, route_id = if params[:project_id].present?
+                                    [:project, params[:project_id].to_s]
+                                  elsif params[:group_id].present?
+                                    [:group, params[:group_id].to_s]
+                                  end
 
-          ::SecretsManagement::BillableEvents::SecretsReadEmitter.emit!(audit_log)
-        rescue StandardError => e
-          # OpenBao blocks on this response and drops the audit line on any
-          # failure, so the synchronous fallback keeps the historical
-          # never-raise contract that AuditLog#log! itself no longer provides.
-          Gitlab::ErrorTracking.track_exception(e)
+          return unless route_scope
+
+          parsed = ::Gitlab::Json.safe_parse(raw_audit_log_json)
+          return unless parsed.is_a?(Hash)
+
+          auth = parsed['auth']
+          return unless auth.is_a?(Hash)
+
+          metadata = auth['metadata']
+          return unless metadata.is_a?(Hash)
+
+          payload_id = metadata["#{route_scope}_id"].to_s
+          return if payload_id == route_id
+
+          ::Gitlab::AppLogger.warn(
+            message: 'Secrets Manager audit log route ID does not match payload metadata',
+            route_scope: route_scope,
+            route_id: route_id,
+            payload_id: payload_id
+          )
+        rescue JSON::ParserError
+          # The worker handles malformed payloads through the normal error pipeline.
+          nil
+        end
+
+        def ingest_audit_log
+          raw_audit_log_json = request.body.read
+          log_route_scope_mismatch(raw_audit_log_json)
+
+          # Audit logging is independent of entitlement: OpenBao already served the
+          # request by the time this fires, so any resulting action must be auditable
+          # regardless of the namespace's Secrets Manager entitlement state.
+          #
+          # OpenBao blocks its own response on this endpoint, so the audit
+          # pipeline (~10 queries incl. writes on the primary) is processed
+          # asynchronously to keep the response independent of DB latency.
+          unless request_type_log?(raw_audit_log_json)
+            # rubocop:disable CodeReuse/Worker -- fire-and-forget ingest endpoint; a service object would only wrap the enqueue
+            ::SecretsManagement::AuditLogWorker.perform_async(raw_audit_log_json)
+            # rubocop:enable CodeReuse/Worker
+          end
+
+          accepted!
         end
       end
 
       namespace 'internal' do
         namespace 'secrets_manager' do
-          resource :audit_logs do
-            desc 'Instrument a new audit log' do
-              detail 'Creates a new audit log entry for an action performed in Openbao.'
-              tags 'secrets_manager'
-              success code: 202
-            end
-            route_setting :authorization, skip_granular_token_authorization: :openbao_token_auth
-            post do
-              raw_audit_log_json = request.body.read
-
-              # Audit logging is independent of entitlement: OpenBao already served the
-              # request by the time this fires, so any resulting action must be auditable
-              # regardless of the namespace's Secrets Manager entitlement state.
-              #
-              # OpenBao blocks its own response on this endpoint, so the audit
-              # pipeline (~10 queries incl. writes on the primary) is processed
-              # asynchronously to keep the response independent of DB latency.
-              if Feature.enabled?(:secrets_manager_async_audit_logs, :instance)
-                unless request_type_log?(raw_audit_log_json)
-                  # rubocop:disable CodeReuse/Worker -- fire-and-forget ingest endpoint; a service object would only wrap the enqueue
-                  ::SecretsManagement::AuditLogWorker.perform_async(raw_audit_log_json)
-                  # rubocop:enable CodeReuse/Worker
-                end
-              else
-                process_audit_log_sync(raw_audit_log_json)
+          define_audit_logs_route = ->(summary_suffix = '') do
+            resource :audit_logs do
+              desc "Instrument a new audit log#{summary_suffix}" do
+                detail 'Creates a new audit log entry for an action performed in Openbao.'
+                tags 'secrets_manager'
+                success code: 202
+                failure [
+                  { code: 400, message: 'Bad request' },
+                  { code: 401, message: 'Unauthorized' }
+                ]
               end
+              route_setting :authorization, skip_granular_token_authorization: :openbao_token_auth
+              post do
+                ingest_audit_log
+              end
+            end
+          end
 
-              accepted!
+          define_audit_logs_route.call
+
+          # The HTTP Router reads the project and group IDs in these paths to pick the owning
+          # cell. Rails reads the IDs from the body, and logs a warning when they do not match.
+          [
+            { resource: :projects, param: :project_id, scope: 'project' },
+            { resource: :groups, param: :group_id, scope: 'group' }
+          ].each do |route|
+            resource route[:resource] do
+              route_param route[:param], type: Integer, desc: "The ID of the #{route[:scope]}" do
+                define_audit_logs_route.call(" for a #{route[:scope]}")
+              end
             end
           end
         end

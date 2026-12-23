@@ -26,8 +26,7 @@ module QA
           set_prevent_forking_outside_group('disabled')
         end
 
-        it 'allows forking outside of group',
-          testcase: 'https://gitlab.com/gitlab-org/gitlab/-/quality/test_cases/347870' do
+        it 'allows forking outside of group' do
           project.visit!(reload_page: true)
 
           Page::Project::Show.perform(&:fork_project)

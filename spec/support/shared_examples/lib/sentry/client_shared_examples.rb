@@ -51,7 +51,7 @@ RSpec.shared_examples 'maps Sentry exceptions' do |http_method|
         ).to_raise(exception)
       end
 
-      it do
+      it 'raises a SentryClient error' do
         expect { subject }
           .to raise_exception(ErrorTracking::SentryClient::Error, message)
       end
@@ -103,7 +103,30 @@ RSpec.shared_examples 'Sentry API response size limit' do
     it 'raises an exception' do
       expect { subject }.to raise_error(
         ErrorTracking::SentryClient::ResponseInvalidSizeError,
-        /Sentry API response is too big\. Limit is \d+(\.\d+)? \w+\. Got \d+ bytes\./
+        /\ASentry API response is too big\. Limit is \d+(\.\d+)? \w+\.\z/
+      )
+    end
+  end
+
+  context 'when response body is too large only after decompression' do
+    let(:decompressed_body) { "[#{' ' * 2.kilobytes}]" }
+
+    before do
+      stub_const('ErrorTracking::SentryClient::RESPONSE_SIZE_LIMIT', 1.kilobyte)
+
+      stub_request(:any, /#{Regexp.escape(URI(sentry_url).host)}/).to_return(
+        status: 200,
+        headers: { 'Content-Type' => 'application/json', 'Content-Encoding' => 'zstd' },
+        body: Zstd.compress(decompressed_body)
+      )
+    end
+
+    it 'raises an exception before parsing the body' do
+      expect(Gitlab::HttpResponseParser).not_to receive(:call)
+
+      expect { subject }.to raise_error(
+        ErrorTracking::SentryClient::ResponseInvalidSizeError,
+        /\ASentry API response is too big\. Limit is \d+(\.\d+)? \w+\. Got #{decompressed_body.bytesize} bytes\.\z/
       )
     end
   end

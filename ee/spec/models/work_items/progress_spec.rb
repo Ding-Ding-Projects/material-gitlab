@@ -20,6 +20,40 @@ RSpec.describe WorkItems::Progress, feature_category: :team_planning do
     end
   end
 
+  describe 'scopes' do
+    let_it_be(:group) { create(:group) }
+    let_it_be(:project) { create(:project, group: create(:group, parent: group)) }
+    let_it_be(:other_project) { create(:project) }
+    let_it_be(:low) { create(:progress, work_item: create(:work_item, :objective, project: project), progress: 10) }
+    let_it_be(:high) { create(:progress, work_item: create(:work_item, :objective, project: project), progress: 90) }
+    let_it_be(:other) do
+      create(:progress, work_item: create(:work_item, :objective, project: other_project), progress: 50)
+    end
+
+    describe '.with_progress_between' do
+      it 'returns progresses in the inclusive range' do
+        expect(described_class.with_progress_between(10, 50)).to contain_exactly(low, other)
+      end
+
+      it 'supports open-ended ranges' do
+        expect(described_class.with_progress_between(50, nil)).to contain_exactly(high, other)
+        expect(described_class.with_progress_between(nil, 10)).to contain_exactly(low)
+      end
+    end
+
+    describe '.in_namespace' do
+      it 'returns progresses in the namespace' do
+        expect(described_class.in_namespace(project.project_namespace_id)).to contain_exactly(low, high)
+      end
+    end
+
+    describe '.in_root_namespace_hierarchy' do
+      it 'returns progresses anywhere under the root namespace' do
+        expect(described_class.in_root_namespace_hierarchy(group)).to contain_exactly(low, high)
+      end
+    end
+  end
+
   describe 'custom validations' do
     describe 'check_start_end_values_to_not_be_same' do
       context 'when start and end values are different' do

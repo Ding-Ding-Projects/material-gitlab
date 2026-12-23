@@ -10,7 +10,9 @@ module CodeSuggestions
     # It is case-insensitive.
     # It searches for the last instance of a match by looking for the end
     # of a text block and an optional line break.
-    FIRST_COMMENT_REGEX = "(?<comment>%{comment_format})[ \\t]*(?<instruction>[^\\r\\n]{10,})\\s*\\Z"
+    # `{10}[^\r\n]*` rather than `{10,}`, and no `[ \t]*` before it: Onigmo can then memoize
+    # failed positions, so a long line that fails near its end is matched in linear time.
+    FIRST_COMMENT_REGEX = "(?<comment>%{comment_format})(?<instruction>[^\\r\\n]{10}[^\\r\\n]*)\\s*\\Z"
     ALWAYS_GENERATE_CONTENT_ABOVE_CURSOR = %r{.*?}
 
     EMPTY_LINES_LIMIT = 1

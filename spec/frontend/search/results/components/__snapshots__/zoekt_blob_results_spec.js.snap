@@ -16,6 +16,7 @@ exports[`ZoektBlobResults when component loads normally renders component proper
         <blob-header-stub
           filepath="test/test-main.js"
           fileurl="http://127.0.0.1:3000/flightjs/Flight/-/blob/master/test/test-main.js"
+          position="1"
           projectpath="flightjs/Flight"
           systemcolorscheme="gl-light"
         />
@@ -38,6 +39,7 @@ exports[`ZoektBlobResults when component loads normally renders component proper
         <blob-header-stub
           filepath="test/spec/fn_spec.js"
           fileurl="http://127.0.0.1:3000/flightjs/Flight/-/blob/master/test/spec/fn_spec.js"
+          position="2"
           projectpath="flightjs/Flight"
           systemcolorscheme="gl-light"
         />
@@ -69,6 +71,7 @@ exports[`ZoektBlobResults when component loads normally renders component proper
           filepath="test/spec/test_utils_spec.js"
           fileurl="http://127.0.0.1:3000/flightjs/Flight/-/blob/master/test/spec/utils_spec.js"
           isheaderonly="true"
+          position="3"
           projectpath="flightjs/Flight"
           systemcolorscheme="gl-light"
         />

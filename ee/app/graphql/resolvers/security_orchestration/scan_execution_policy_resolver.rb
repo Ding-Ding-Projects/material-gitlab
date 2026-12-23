@@ -6,11 +6,19 @@ module Resolvers
       include ResolvesOrchestrationPolicy
       include ConstructScanExecutionPolicies
 
+      # A project namespace is checked on its project, as Types::NamespaceType does.
+      authorize_granular_token permissions: :read_security_policy,
+        boundaries: [
+          { boundary: :itself, boundary_type: :project },
+          { boundary: :project, boundary_type: :project },
+          { boundary: :itself, boundary_type: :group }
+        ]
+
       type Types::SecurityOrchestration::ScanExecutionPolicyType, null: true
 
       argument :action_scan_types, [::Types::Security::ReportTypeEnum],
-        description: "Filters policies by the action scan type. "\
-                   "Only these scan types are supported: #{::Security::ScanExecutionPolicy::SCAN_TYPES.map { |type| "`#{type}`" }.join(', ')}.",
+        description: "Filters policies by the action scan type. " \
+          "Only these scan types are supported: #{::Security::ScanExecutionPolicy::SCAN_TYPES.map { |type| "`#{type}`" }.join(', ')}.",
         required: false
 
       argument :relationship, ::Types::SecurityOrchestration::SecurityPolicyRelationTypeEnum,

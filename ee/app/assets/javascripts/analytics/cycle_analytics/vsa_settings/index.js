@@ -1,9 +1,10 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 import { s__ } from '~/locale';
 import { createAlert } from '~/alert';
-import { parseBoolean, convertObjectPropsToCamelCase } from '~/lib/utils/common_utils';
+import { convertObjectPropsToCamelCase } from '~/lib/utils/common_utils';
 import { defaultClient } from '~/analytics/shared/graphql/client';
 import { capitalizeFirstCharacter } from '~/lib/utils/text_utility';
 import VSASettingsApp from './components/app.vue';

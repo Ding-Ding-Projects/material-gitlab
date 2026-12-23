@@ -52,9 +52,7 @@ module EE
         return unless ranges_to_be_deleted.present?
 
         group.ip_restrictions.each do |ip_restriction|
-          if ranges_to_be_deleted.include? ip_restriction.range
-            ip_restriction.mark_for_destruction
-          end
+          ip_restriction.mark_for_destruction if ranges_to_be_deleted.include? ip_restriction.range
         end
       end
 

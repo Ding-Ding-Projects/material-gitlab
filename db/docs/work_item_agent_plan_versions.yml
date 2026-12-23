@@ -1,0 +1,13 @@
+---
+table_name: work_item_agent_plan_versions
+classes:
+- WorkItems::AgentPlanVersion
+feature_categories:
+- team_planning
+description: Stores the version history of work item agent plans. The content of each version is in object storage.
+introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/283778
+milestone: '19.8'
+gitlab_schema: gitlab_main_org
+sharding_key:
+  namespace_id: namespaces
+table_size: small

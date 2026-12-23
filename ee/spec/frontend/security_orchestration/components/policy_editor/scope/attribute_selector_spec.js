@@ -112,12 +112,15 @@ describe('AttributeSelector', () => {
       expect(requestHandler).toHaveBeenCalledWith({ fullPath: 'gitlab-org-root' });
     });
 
-    it('emits error event when query fails', async () => {
-      createComponent({ handler: jest.fn().mockRejectedValue(new Error('fail')) });
+    describe('when query fails', () => {
+      beforeEach(async () => {
+        createComponent({ handler: jest.fn().mockRejectedValue(new Error('fail')) });
+        await waitForPromises();
+      });
 
-      await waitForPromises();
-
-      expect(wrapper.emitted('error')).toHaveLength(1);
+      it('emits error event', () => {
+        expect(wrapper.emitted('error')).toHaveLength(1);
+      });
     });
   });
 
@@ -146,11 +149,15 @@ describe('AttributeSelector', () => {
       ]);
     });
 
-    it('disables dropdown when disabled prop is true', async () => {
-      createComponent({ propsData: { disabled: true } });
-      await waitForPromises();
+    describe('when disabled prop is true', () => {
+      beforeEach(async () => {
+        createComponent({ propsData: { disabled: true } });
+        await waitForPromises();
+      });
 
-      expect(findCategoryDropdown().props('disabled')).toBe(true);
+      it('disables dropdown', () => {
+        expect(findCategoryDropdown().props('disabled')).toBe(true);
+      });
     });
 
     it('renders only the including selector before category selection', () => {
@@ -179,25 +186,29 @@ describe('AttributeSelector', () => {
       ]);
     });
 
-    it('clears its selection when switching categories', async () => {
-      await findCategoryDropdown().vm.$emit('select', 'business_impact');
-      await findIncludingSelector().vm.$emit('select', ['gid://gitlab/Security::Attribute/1']);
+    describe('when switching categories', () => {
+      it('clears its selection', async () => {
+        await findCategoryDropdown().vm.$emit('select', 'business_impact');
+        await findIncludingSelector().vm.$emit('select', ['gid://gitlab/Security::Attribute/1']);
 
-      await findCategoryDropdown().vm.$emit('select', 'exposure');
+        await findCategoryDropdown().vm.$emit('select', 'exposure');
 
-      expect(findIncludingSelector().props('selected')).toEqual([]);
+        expect(findIncludingSelector().props('selected')).toEqual([]);
+      });
     });
 
-    it('emits @changed with the including ids when values are selected', async () => {
-      await findCategoryDropdown().vm.$emit('select', 'business_impact');
-      await findIncludingSelector().vm.$emit('select', [
-        'gid://gitlab/Security::Attribute/1',
-        'gid://gitlab/Security::Attribute/2',
-      ]);
+    describe('when values are selected', () => {
+      it('emits @changed with the including ids', async () => {
+        await findCategoryDropdown().vm.$emit('select', 'business_impact');
+        await findIncludingSelector().vm.$emit('select', [
+          'gid://gitlab/Security::Attribute/1',
+          'gid://gitlab/Security::Attribute/2',
+        ]);
 
-      expect(wrapper.emitted('changed').at(-1)).toEqual([
-        { business_impact: { including: [{ id: 1 }, { id: 2 }] } },
-      ]);
+        expect(wrapper.emitted('changed').at(-1)).toEqual([
+          { business_impact: { including: [{ id: 1 }, { id: 2 }] } },
+        ]);
+      });
     });
 
     it('handles @select-all and @reset by forwarding to the including list', async () => {
@@ -215,31 +226,35 @@ describe('AttributeSelector', () => {
       expect(wrapper.emitted('changed').at(-1)).toEqual([{ business_impact: { including: [] } }]);
     });
 
-    it('marks the category as empty when no attributes exist', async () => {
-      createComponent({
-        handler: jest.fn().mockResolvedValue({
-          data: {
-            group: {
-              id: 'gid://gitlab/Group/1',
-              securityCategories: [
-                {
-                  id: 'gid://gitlab/Security::Category/99',
-                  name: 'Application',
-                  description: '',
-                  multipleSelection: false,
-                  templateType: 'APPLICATION',
-                  securityAttributes: [],
-                },
-              ],
+    describe('when no attributes exist', () => {
+      beforeEach(async () => {
+        createComponent({
+          handler: jest.fn().mockResolvedValue({
+            data: {
+              group: {
+                id: 'gid://gitlab/Group/1',
+                securityCategories: [
+                  {
+                    id: 'gid://gitlab/Security::Category/99',
+                    name: 'Application',
+                    description: '',
+                    multipleSelection: false,
+                    templateType: 'APPLICATION',
+                    securityAttributes: [],
+                  },
+                ],
+              },
             },
-          },
-        }),
+          }),
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      await findCategoryDropdown().vm.$emit('select', 'application');
+      it('marks the category as empty', async () => {
+        await findCategoryDropdown().vm.$emit('select', 'application');
 
-      expect(findIncludingSelector().props('isCategoryEmpty')).toBe(true);
+        expect(findIncludingSelector().props('isCategoryEmpty')).toBe(true);
+      });
     });
   });
 
@@ -257,7 +272,7 @@ describe('AttributeSelector', () => {
       expect(findExceptionDropdown().props('selected')).toBe('including');
     });
 
-    it('reveals the excluding selector only when exceptions is picked', async () => {
+    it('reveals the excluding selector only after exceptions is picked', async () => {
       await findCategoryDropdown().vm.$emit('select', 'business_impact');
       expect(findExcludingSelector().exists()).toBe(false);
 
@@ -277,15 +292,17 @@ describe('AttributeSelector', () => {
       ]);
     });
 
-    it('clears excluding selection and hides the selector when toggled back to no-exceptions', async () => {
-      await findCategoryDropdown().vm.$emit('select', 'business_impact');
-      await findExceptionDropdown().vm.$emit('select', 'excluding');
-      await findExcludingSelector().vm.$emit('select', ['gid://gitlab/Security::Attribute/2']);
+    describe('when toggled back to no-exceptions', () => {
+      it('clears excluding selection and hides the selector', async () => {
+        await findCategoryDropdown().vm.$emit('select', 'business_impact');
+        await findExceptionDropdown().vm.$emit('select', 'excluding');
+        await findExcludingSelector().vm.$emit('select', ['gid://gitlab/Security::Attribute/2']);
 
-      await findExceptionDropdown().vm.$emit('select', 'including');
+        await findExceptionDropdown().vm.$emit('select', 'including');
 
-      expect(findExcludingSelector().exists()).toBe(false);
-      expect(wrapper.emitted('changed').at(-1)).toEqual([{ business_impact: { including: [] } }]);
+        expect(findExcludingSelector().exists()).toBe(false);
+        expect(wrapper.emitted('changed').at(-1)).toEqual([{ business_impact: { including: [] } }]);
+      });
     });
 
     it('hydrates both selectors from an existing scope with both lists', async () => {
@@ -325,26 +342,28 @@ describe('AttributeSelector', () => {
       expect(wrapper.emitted('changed')).toEqual([[{ business_impact: { including: [] } }]]);
     });
 
-    it('emits only the newly selected category key when switching categories', async () => {
-      await findCategoryDropdown().vm.$emit('select', 'business_impact');
-      await findCategoryDropdown().vm.$emit('select', 'exposure');
+    describe('when switching categories', () => {
+      it('emits only the newly selected category key', async () => {
+        await findCategoryDropdown().vm.$emit('select', 'business_impact');
+        await findCategoryDropdown().vm.$emit('select', 'exposure');
 
-      expect(wrapper.emitted('changed')).toEqual([
-        [{ business_impact: { including: [] } }],
-        [{ exposure: { including: [] } }],
-      ]);
-    });
+        expect(wrapper.emitted('changed')).toEqual([
+          [{ business_impact: { including: [] } }],
+          [{ exposure: { including: [] } }],
+        ]);
+      });
 
-    it('resets the exception type to including when switching categories', async () => {
-      await findCategoryDropdown().vm.$emit('select', 'business_impact');
-      await findExceptionDropdown().vm.$emit('select', 'excluding');
-      await findExcludingSelector().vm.$emit('select', ['gid://gitlab/Security::Attribute/1']);
+      it('resets the exception type to including', async () => {
+        await findCategoryDropdown().vm.$emit('select', 'business_impact');
+        await findExceptionDropdown().vm.$emit('select', 'excluding');
+        await findExcludingSelector().vm.$emit('select', ['gid://gitlab/Security::Attribute/1']);
 
-      await findCategoryDropdown().vm.$emit('select', 'exposure');
+        await findCategoryDropdown().vm.$emit('select', 'exposure');
 
-      expect(wrapper.emitted('changed').at(-1)).toEqual([{ exposure: { including: [] } }]);
-      expect(findExceptionDropdown().props('selected')).toBe('including');
-      expect(findExcludingSelector().exists()).toBe(false);
+        expect(wrapper.emitted('changed').at(-1)).toEqual([{ exposure: { including: [] } }]);
+        expect(findExceptionDropdown().props('selected')).toBe('including');
+        expect(findExcludingSelector().exists()).toBe(false);
+      });
     });
 
     it('converts GraphQL IDs to numeric IDs in payload', async () => {
@@ -377,22 +396,25 @@ describe('AttributeSelector', () => {
       ]);
     });
 
-    it('ignores reserved scope keys when deriving the selected category', async () => {
-      createComponent({
-        propsData: {
-          policyScope: {
-            projects: { including: [{ id: 5 }] },
-            exposure: { including: [{ id: 3 }] },
+    describe('when policyScope has reserved keys alongside a category', () => {
+      beforeEach(async () => {
+        createComponent({
+          propsData: {
+            policyScope: {
+              projects: { including: [{ id: 5 }] },
+              exposure: { including: [{ id: 3 }] },
+            },
           },
-        },
+        });
+        await waitForPromises();
       });
 
-      await waitForPromises();
-
-      expect(findCategoryDropdown().props('selected')).toBe('exposure');
-      expect(findIncludingSelector().props('selected')).toEqual([
-        'gid://gitlab/Security::Attribute/3',
-      ]);
+      it('selects the category key', () => {
+        expect(findCategoryDropdown().props('selected')).toBe('exposure');
+        expect(findIncludingSelector().props('selected')).toEqual([
+          'gid://gitlab/Security::Attribute/3',
+        ]);
+      });
     });
 
     it('treats a non-array including value as an empty selection', async () => {

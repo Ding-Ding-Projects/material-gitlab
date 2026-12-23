@@ -9,8 +9,7 @@ RSpec.shared_examples 'namespace storage limit alert' do
     enforce_namespace_storage_limit(namespace)
 
     allow_next_instance_of(Namespaces::Storage::NamespaceLimit::AlertComponent) do |alert_component|
-      allow(alert_component).to receive(:alert_title).and_return("Alert Title")
-      allow(alert_component).to receive(:alert_message).and_return(["Alert Message"])
+      allow(alert_component).to receive_messages(alert_title: "Alert Title", alert_message: ["Alert Message"])
     end
 
     allow_next_instance_of(Namespaces::Storage::RootSize) do |size_checker|
@@ -32,15 +31,14 @@ RSpec.shared_examples 'namespace storage limit alert' do
 
   context 'when user has dismissed already' do
     before do
-      allow(user).to receive(:dismissed_callout?).and_return(true)
-      allow(user).to receive(:dismissed_callout_for_group?).and_return(true)
+      allow(user).to receive_messages(dismissed_callout?: true, dismissed_callout_for_group?: true)
     end
 
     it 'does not render alert' do
       subject
 
       expect(response.body).not_to match(/Alert Title/)
-      expect(response.body).not_to have_css('.js-namespace-storage-alert')
+      expect(response.body).to have_no_css('.js-namespace-storage-alert')
     end
   end
 end

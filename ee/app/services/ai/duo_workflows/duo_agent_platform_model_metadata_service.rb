@@ -9,12 +9,16 @@ module Ai
         feature_name:,
         root_namespace: nil,
         current_user: nil,
-        user_selected_model_identifier: nil
+        user_selected_model_identifier: nil,
+        user_selected_effort: nil,
+        log: true
       )
         @root_namespace = root_namespace
         @current_user = current_user
         @user_selected_model_identifier = user_selected_model_identifier.to_s
+        @user_selected_effort = user_selected_effort.presence
         @feature_name = feature_name&.to_sym
+        @log = log
       end
 
       def execute
@@ -23,9 +27,17 @@ module Ai
         resolve_gitlab_com_model_metadata
       end
 
+      def user_selected_model_credit_gated?
+        return false if user_selected_model_identifier.blank?
+        return self_managed_user_selected_model_credit_gated? if self_managed?
+
+        gitlab_com_user_selected_model_credit_gated?
+      end
+
       private
 
-      attr_reader :root_namespace, :current_user, :user_selected_model_identifier, :feature_name
+      attr_reader :root_namespace, :current_user, :user_selected_model_identifier, :user_selected_effort,
+        :feature_name, :log
 
       def self_managed?
         !::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
@@ -67,12 +79,9 @@ module Ai
       # 2. User model selection (users can override instance defaults)
       def resolve_cloud_connected_model_metadata
         # Priority 1: Instance-level model selection
-        instance_setting = ::Ai::ModelSelection::InstanceModelSelectionFeatureSetting
-                            .find_or_initialize_by_feature(feature_name)
+        return {} unless instance_model_selection_setting
 
-        return {} unless instance_setting
-
-        resolve_model_metadata_with_user_selection(instance_setting)
+        resolve_model_metadata_with_user_selection(instance_model_selection_setting)
       end
 
       # GitLab.com Priority:
@@ -82,12 +91,38 @@ module Ai
         return {} unless root_namespace
 
         # Priority 1: Namespace-level model selection
-        namespace_setting = ::Ai::ModelSelection::NamespaceFeatureSetting
-                             .find_or_initialize_by_feature(root_namespace, feature_name)
+        return {} unless namespace_model_selection_setting
 
-        return {} unless namespace_setting
+        resolve_model_metadata_with_user_selection(namespace_model_selection_setting)
+      end
 
-        resolve_model_metadata_with_user_selection(namespace_setting)
+      def self_managed_user_selected_model_credit_gated?
+        return false if duo_agent_platform_in_self_hosted_duo?
+
+        user_selected_model_credit_gated_for?(instance_model_selection_setting)
+      end
+
+      def gitlab_com_user_selected_model_credit_gated?
+        return false unless root_namespace
+
+        user_selected_model_credit_gated_for?(namespace_model_selection_setting)
+      end
+
+      def instance_model_selection_setting
+        ::Ai::ModelSelection::InstanceModelSelectionFeatureSetting.find_or_initialize_by_feature(feature_name)
+      end
+      strong_memoize_attr :instance_model_selection_setting
+
+      def namespace_model_selection_setting
+        ::Ai::ModelSelection::NamespaceFeatureSetting
+          .find_or_initialize_by_feature(root_namespace, feature_name)
+      end
+      strong_memoize_attr :namespace_model_selection_setting
+
+      def user_selected_model_credit_gated_for?(setting)
+        return false unless setting
+
+        user_model_selection(setting).user_selected_model_credit_gated?(user_selected_model_identifier)
       end
 
       def resolve_model_metadata_with_user_selection(setting)
@@ -100,9 +135,22 @@ module Ai
       end
 
       def model_metadata_from_setting(setting_record)
+        # The admin's default or pinned model can be a "credit-gated" model.
+        # By returning an empty hash here, AI Gateway will use its own default instead of blocking the session.
+        # A user picking a gated model is refused earlier, at the /ws handshake.
+        return {} if credit_gated?(setting_record)
+
         ::Gitlab::Llm::AiGateway::AgentPlatform::ModelMetadata.new(
-          feature_setting: setting_record
+          feature_setting: setting_record,
+          user: current_user,
+          effort: user_selected_effort,
+          log: log
         ).execute
+      end
+
+      def credit_gated?(setting_record)
+        user_model_selection(setting_record)
+          .credit_gated?(setting_record.try(:offered_model_ref))
       end
 
       def do_not_consider_user_selected_model?(setting)

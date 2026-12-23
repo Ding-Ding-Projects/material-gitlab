@@ -8,7 +8,7 @@ RSpec.describe Resolvers::ErrorTracking::SentryErrorCollectionResolver do
   let_it_be(:project) { create(:project) }
   let_it_be(:current_user) { create(:user, developer_of: project) }
 
-  let(:list_issues_service) { instance_double('ErrorTracking::ListIssuesService') }
+  let(:list_issues_service) { instance_double(ErrorTracking::ListIssuesService) }
 
   before do
     allow(ErrorTracking::ListIssuesService)

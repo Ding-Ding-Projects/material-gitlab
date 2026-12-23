@@ -35,8 +35,17 @@ RSpec.describe Suggestions::CreateService, feature_category: :continuous_integra
 
   describe '#execute' do
     let_it_be(:service_account) { create(:user, :ai_service_account, provisioned_by_group: group) }
+    let_it_be(:workflow) do
+      create(:duo_workflows_workflow, project: project, user: user, service_account: service_account)
+    end
 
-    context 'when note author is a Fix Pipeline service account' do
+    def create_session_note(author:)
+      create_note(author: author).tap do |note|
+        create(:duo_workflows_workflow_note, workflow: workflow, note: note)
+      end
+    end
+
+    context 'when a Fix Pipeline session posted the note' do
       let_it_be(:catalog_item) do
         create(:ai_catalog_item, :with_foundational_flow_reference, organization: group.organization)
       end
@@ -46,7 +55,7 @@ RSpec.describe Suggestions::CreateService, feature_category: :continuous_integra
           item: catalog_item, group: group, service_account: service_account)
       end
 
-      let(:note) { create_note(author: service_account) }
+      let(:note) { create_session_note(author: service_account) }
 
       it 'tracks fix_pipeline_suggestion_posted with correct properties' do
         allow(Gitlab::InternalEvents).to receive(:track_event).and_call_original
@@ -65,6 +74,21 @@ RSpec.describe Suggestions::CreateService, feature_category: :continuous_integra
             value: note.id
           }
         )
+      end
+
+      context 'when the session user is the stored author' do
+        let(:note) { create_session_note(author: user) }
+
+        it 'tracks the event as the service account' do
+          allow(Gitlab::InternalEvents).to receive(:track_event).and_call_original
+
+          service.execute
+
+          expect(Gitlab::InternalEvents).to have_received(:track_event).with(
+            'fix_pipeline_suggestion_posted',
+            hash_including(user: service_account)
+          )
+        end
       end
 
       context 'when the merge request is from a fork' do
@@ -93,7 +117,16 @@ RSpec.describe Suggestions::CreateService, feature_category: :continuous_integra
       end
     end
 
-    context 'when note author is a service account for a different flow' do
+    context 'when the service account posted the note outside a session' do
+      let(:note) { create_note(author: service_account) }
+
+      it 'does not track fix_pipeline_suggestion_posted' do
+        expect { service.execute }
+          .not_to trigger_internal_events('fix_pipeline_suggestion_posted')
+      end
+    end
+
+    context 'when a session for a different flow posted the note' do
       let_it_be(:other_catalog_item) do
         create(:ai_catalog_flow, :public,
           foundational_flow_reference: "code_review/v1", organization: group.organization)
@@ -104,7 +137,7 @@ RSpec.describe Suggestions::CreateService, feature_category: :continuous_integra
           item: other_catalog_item, group: group, service_account: service_account)
       end
 
-      let(:note) { create_note(author: service_account) }
+      let(:note) { create_session_note(author: service_account) }
 
       it 'does not track fix_pipeline_suggestion_posted' do
         expect { service.execute }

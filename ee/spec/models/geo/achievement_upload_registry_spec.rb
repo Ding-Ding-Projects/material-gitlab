@@ -10,4 +10,5 @@ RSpec.describe Geo::AchievementUploadRegistry, :geo, feature_category: :geo_repl
   end
 
   include_examples 'a Geo framework registry'
+  include_examples 'a Geo framework partition upload registry'
 end

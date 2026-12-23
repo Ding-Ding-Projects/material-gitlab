@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Filtering outbound requests
 ---
 
@@ -51,7 +51,7 @@ To prevent exploitation of insecure internal web services, all webhook and integ
 
 - The current GitLab instance server address.
 - Private network addresses, including `127.0.0.1`, `::1`, `0.0.0.0`, `10.0.0.0/8`, `172.16.0.0/12`,
-  `192.168.0.0/16`, and IPv6 site-local (`ffc0::/10`) addresses.
+  `192.168.0.0/16`, and IPv6 site-local (`fec0::/10`) addresses.
 
 To allow access to these addresses:
 
@@ -66,12 +66,40 @@ Prerequisites:
 
 - You must have administrator access to the instance.
 
-[System hooks](../administration/system_hooks.md) can make requests to the local network by default. To prevent system hook requests to the local network:
+[System hooks](../administration/system_hooks.md) can make requests to the local network by default.
+
+The **Allow requests to the local network from system hooks** setting applies only to system hooks in the
+[default organization](../user/organization/_index.md#the-default-organization).
+System hooks in other organizations are managed by organization administrators. They follow the
+**Allow requests to the local network from webhooks and integrations** setting instead.
+
+To prevent system hook requests to the local network:
 
 1. In the upper-right corner, select **Admin**.
 1. In the left sidebar, select **Settings** > **Network**.
 1. Expand **Outbound requests**.
 1. Clear the **Allow requests to the local network from system hooks** checkbox.
+
+### Cloud metadata endpoints are always blocked
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/628701) in GitLab 19.5.
+
+{{< /history >}}
+
+Cloud instance metadata services (IMDS) can return IAM credentials to any
+process that can reach them. GitLab always blocks outbound webhook and
+integration requests to these endpoints, regardless of the other outbound
+request settings on this page. The block cannot be lifted through the
+[allowlist](#allow-outbound-requests-to-certain-ip-addresses-and-domains).
+
+Blocked endpoints:
+
+- `169.254.169.254` (AWS, GCP, Azure, and OpenStack IMDS, and the alias `metadata.google.internal`).
+- `fd00:ec2::254` (AWS IPv6 IMDS).
+- `100.100.100.200` (Alibaba Cloud IMDS).
+- `192.0.0.192` (legacy Oracle Cloud Infrastructure IMDS).
 
 ### Enforce DNS rebinding attack protection
 
@@ -112,7 +140,9 @@ To resolve this issue, add the hostname to the
 [allowlist](#allow-outbound-requests-to-certain-ip-addresses-and-domains),
 even if GitLab never needs to make an outbound connection to that host.
 
-This setting is respected by the main GitLab application only, so other services like Gitaly can still make requests that break the rule.
+This setting is respected by the main GitLab application and by GitLab Relay (KAS) when it connects to
+[receptive agents](../user/clusters/agent/_index.md#receptive-agents).
+Other services like Gitaly can still make requests that break the rule.
 Additionally, [some areas of GitLab](https://gitlab.com/groups/gitlab-org/-/work_items/8029) do not respect outbound filtering
 rules.
 

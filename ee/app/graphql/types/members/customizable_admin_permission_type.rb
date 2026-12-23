@@ -6,6 +6,9 @@ module Types
     class CustomizableAdminPermissionType < ::Types::MemberRoles::CustomizablePermissionType
       graphql_name 'CustomizableAdminPermission'
 
+      authorize_granular_token permissions: :read_admin_role, boundary: :instance, boundary_type: :instance,
+        assignable_when: [:admin]
+
       field :requirements,
         type: [Types::Members::CustomizableAdminPermissionsEnum],
         null: true,
@@ -18,7 +21,7 @@ module Types
         method: :itself
 
       def permission
-        MemberRole.all_customizable_admin_permissions[object]
+        ::Gitlab::CustomRoles::Definition.admin[object]
       end
       strong_memoize_attr :permission
     end

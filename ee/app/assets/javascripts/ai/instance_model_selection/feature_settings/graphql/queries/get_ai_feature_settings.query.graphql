@@ -8,19 +8,25 @@ query getAiFeatureSetting {
       releaseState
       selfHostedModel {
         id
+        name
         releaseState
       }
       defaultGitlabModel {
         name
         ref
-        modelProvider @gl_introduced(version: "18.6.0")
-        modelDescription @gl_introduced(version: "18.7.0")
-        costIndicator @gl_introduced(version: "18.7.0")
+        modelProvider
+        modelDescription
+        costIndicator
+        requiresPaidCredits
       }
       gitlabModel {
         name
         ref
-        modelProvider @gl_introduced(version: "18.6.0")
+        modelProvider
+      }
+      pinnedGitlabModel @gl_introduced(version: "19.7.0") {
+        name
+        ref
       }
       validModels {
         nodes {
@@ -35,12 +41,13 @@ query getAiFeatureSetting {
         nodes {
           name
           ref
-          modelProvider @gl_introduced(version: "18.6.0")
-          modelDescription @gl_introduced(version: "18.7.0")
-          costIndicator @gl_introduced(version: "18.7.0")
+          modelProvider
+          modelDescription
+          costIndicator
+          requiresPaidCredits
         }
       }
-      allowList @gl_introduced(version: "19.1.0") {
+      allowList {
         enabled
         models {
           nodes {
@@ -48,6 +55,7 @@ query getAiFeatureSetting {
             name
             modelDescription
             costIndicator
+            requiresPaidCredits
             allowed
           }
         }

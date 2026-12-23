@@ -9,7 +9,7 @@ import {
   GlDisclosureDropdownItem,
   GlFriendlyWrap,
 } from '@gitlab/ui';
-import { s__, __ } from '~/locale';
+import { __ } from '~/locale';
 import { helpPagePath } from '~/helpers/help_page_helper';
 import CrudComponent from '~/vue_shared/components/crud_component.vue';
 import { getEmptyVariable } from 'ee/security_configuration/dast_profiles/constants';
@@ -17,14 +17,6 @@ import DastVariablesModal from './dast_variables_modal.vue';
 
 export default {
   name: 'DastVariablesFormGroup',
-  i18n: {
-    label: s__('DastProfiles|Additional variables'),
-    helpText: s__(
-      'DastProfiles| Customize the behavior of DAST using additional variables. For a full list of available variables, refer to the %{linkStart}DAST documentation%{linkEnd}.',
-    ),
-    addVariableButtonLabel: s__('DastProfiles|Add variable'),
-    optionalText: __('(optional)'),
-  },
   dastDocumentationPath: helpPagePath(
     'user/application_security/dast/browser/configuration/variables',
   ),
@@ -124,11 +116,17 @@ export default {
     <gl-form-group
       class="gl-col-md-12 gl-mb-0"
       :optional="true"
-      :optional-text="$options.i18n.optionalText"
-      :label="$options.i18n.label"
+      :optional-text="__('(optional)')"
+      :label="s__('DastProfiles|Additional variables')"
     >
       <template #label-description>
-        <gl-sprintf :message="$options.i18n.helpText">
+        <gl-sprintf
+          :message="
+            s__(
+              'DastProfiles| Customize the behavior of DAST using additional variables. For a full list of available variables, refer to the %{linkStart}DAST documentation%{linkEnd}.',
+            )
+          "
+        >
           <template #link="{ content }">
             <gl-link :href="$options.dastDocumentationPath" target="_blank">{{ content }}</gl-link>
           </template>
@@ -177,7 +175,7 @@ export default {
         category="secondary"
         @click="showAddVariableModal"
       >
-        {{ $options.i18n.addVariableButtonLabel }}
+        {{ s__('DastProfiles|Add variable') }}
       </gl-button>
     </gl-form-group>
     <dast-variables-modal

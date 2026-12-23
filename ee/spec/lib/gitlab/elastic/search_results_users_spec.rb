@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe Gitlab::Elastic::SearchResults, 'users', feature_category: :global_search do
   let(:query) { 'hello world' }
   let_it_be(:user) { create(:user) }
-  let_it_be(:project) { create(:project, :public, :repository, :wiki_repo) }
+  let_it_be(:project) { create(:project, :public, :wiki_repo) }
 
   before do
     stub_ee_application_setting(elasticsearch_search: true, elasticsearch_indexing: true)

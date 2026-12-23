@@ -20,7 +20,7 @@
           = gl_badge_tag s_('TagsPage|protected'), variant: :success
 
       - if user
-        = link_to user_path(user) do
+        = link_to user_path(user), class: 'gl-flex gl-w-fit' do
           %div
             = user_avatar_without_link(user: user, size: 32, css_class: "!gl-mt-2 !gl-mb-2")
 
@@ -29,7 +29,7 @@
             %div= user.to_reference
 
       - elsif user_email
-        = mail_to user_email do
+        = mail_to user_email, class: 'gl-flex gl-w-fit' do
           %div
             = user_avatar_without_link(user_email: user_email, size: 32, css_class: "!gl-mt-2 !gl-mb-2")
 
@@ -55,17 +55,16 @@
         .gl-mr-3
           = render 'ci/status/icon', status: @pipeline_status
 
-      - if can?(current_user, :admin_tag, @project)
-        = render 'edit_release_button', tag: @tag, project: @project, release: @release
+      = render 'edit_release_button', tag: @tag, project: @project, release: @release
       = link_button_to nil, project_tree_path(@project, @tag.name, ref_type: :tags), class: 'has-tooltip', title: s_('TagsPage|Browse files'), icon: 'folder-open'
       = link_button_to nil, project_commits_path(@project, @tag.name), class: 'has-tooltip', title: s_('TagsPage|Browse commits'), icon: 'history'
       = render 'projects/buttons/download', project: @project, ref: @tag.name, ref_type: :tags
-      - if can?(current_user, :admin_tag, @project)
+      - if can?(current_user, :delete_repository_tag, @project)
         = render 'projects/buttons/remove_tag', project: @project, tag: @tag
 
   - if @tag.message.present?
     %pre.wrap{ data: { testid: 'tag-message-content' } }
       = strip_signature(@tag.message)
 
-  - if can?(current_user, :admin_tag, @project)
+  - if can?(current_user, :delete_repository_tag, @project)
     .js-delete-tag-modal

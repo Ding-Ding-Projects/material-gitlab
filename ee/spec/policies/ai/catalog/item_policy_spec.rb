@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::Catalog::ItemPolicy, :with_current_organization, feature_category: :workflow_catalog do
+RSpec.describe Ai::Catalog::ItemPolicy, :with_current_organization, feature_category: :ai_catalog_curation do
   subject(:policy) { described_class.new(current_user, item) }
 
   let_it_be(:organization_owner) { create(:organization_user, :owner, organization: current_organization).user }
@@ -60,51 +60,46 @@ RSpec.describe Ai::Catalog::ItemPolicy, :with_current_organization, feature_cate
         stub_application_setting(abuse_notification_email: nil)
       end
 
-      it { is_expected.to be_disallowed(:report_ai_catalog_item) }
+      it { expect_disallowed(:report_ai_catalog_item) }
     end
   end
 
-  shared_examples 'no permissions' do
+  # Admin and organization owner examples override current_user, so `admin: false` skips them where the same item
+  # and gates are already covered under another role.
+  shared_examples 'no permissions' do |admin: true|
     it 'disallows all permissions' do
-      is_expected.to be_disallowed(:admin_ai_catalog_item)
-      is_expected.to be_disallowed(:delete_ai_catalog_item)
-      is_expected.to be_disallowed(:read_ai_catalog_item)
-      is_expected.to be_disallowed(:restore_ai_catalog_item)
+      expect_disallowed(:admin_ai_catalog_item, :delete_ai_catalog_item, :read_ai_catalog_item,
+        :restore_ai_catalog_item)
     end
 
     it_behaves_like 'report_ai_catalog_item permission', allowed: false
 
-    include_examples 'admin permissions when can admin organization'
+    include_examples 'admin permissions when can admin organization' if admin
   end
 
-  shared_examples 'read-only permissions' do
+  shared_examples 'read-only permissions' do |admin: true|
     it 'disallows admin and delete permissions but allows read' do
-      is_expected.to be_disallowed(:admin_ai_catalog_item)
-      is_expected.to be_disallowed(:delete_ai_catalog_item)
-      is_expected.to be_disallowed(:restore_ai_catalog_item)
-      is_expected.to be_allowed(:read_ai_catalog_item)
+      expect_disallowed(:admin_ai_catalog_item, :delete_ai_catalog_item, :restore_ai_catalog_item)
+      expect_allowed(:read_ai_catalog_item)
     end
 
-    include_examples 'admin permissions when can admin organization'
+    include_examples 'admin permissions when can admin organization' if admin
 
-    it_behaves_like 'no permissions when StageCheck :ai_catalog is false, unless item is public'
-    it_behaves_like 'no permissions when project Duo features disabled, unless item is public'
-    it_behaves_like 'read-only permissions with deleted item'
+    it_behaves_like 'no permissions when StageCheck :ai_catalog is false, unless item is public', admin: admin
+    it_behaves_like 'no permissions when project Duo features disabled, unless item is public', admin: admin
+    it_behaves_like 'read-only permissions with deleted item', admin: admin
   end
 
-  shared_examples 'read-write permissions' do
+  shared_examples 'read-write permissions' do |admin: true|
     it 'allows admin and delete permissions' do
-      is_expected.to be_allowed(:admin_ai_catalog_item)
-      is_expected.to be_allowed(:delete_ai_catalog_item)
-      is_expected.to be_allowed(:restore_ai_catalog_item)
-      is_expected.to be_allowed(:read_ai_catalog_item)
+      expect_allowed(:admin_ai_catalog_item, :delete_ai_catalog_item, :restore_ai_catalog_item, :read_ai_catalog_item)
     end
 
-    include_examples 'admin permissions when can admin organization'
+    include_examples 'admin permissions when can admin organization' if admin
 
-    it_behaves_like 'no permissions when StageCheck :ai_catalog is false, unless item is public'
-    it_behaves_like 'no permissions when project Duo features disabled, unless item is public'
-    it_behaves_like 'read-only permissions with deleted item'
+    it_behaves_like 'no permissions when StageCheck :ai_catalog is false, unless item is public', admin: admin
+    it_behaves_like 'no permissions when project Duo features disabled, unless item is public', admin: admin
+    it_behaves_like 'read-only permissions with deleted item', admin: admin
   end
 
   shared_examples 'admin permissions when can admin organization' do
@@ -112,10 +107,7 @@ RSpec.describe Ai::Catalog::ItemPolicy, :with_current_organization, feature_cate
       let(:current_user) { admin }
 
       it 'allows all permissions' do
-        is_expected.to be_allowed(:admin_ai_catalog_item)
-        is_expected.to be_allowed(:delete_ai_catalog_item)
-        is_expected.to be_allowed(:restore_ai_catalog_item)
-        is_expected.to be_allowed(:read_ai_catalog_item)
+        expect_allowed(:admin_ai_catalog_item, :delete_ai_catalog_item, :restore_ai_catalog_item, :read_ai_catalog_item)
       end
     end
 
@@ -123,36 +115,29 @@ RSpec.describe Ai::Catalog::ItemPolicy, :with_current_organization, feature_cate
       let(:current_user) { organization_owner }
 
       it 'allows admin, delete, and read' do
-        is_expected.to be_allowed(:admin_ai_catalog_item)
-        is_expected.to be_allowed(:delete_ai_catalog_item)
-        is_expected.to be_allowed(:restore_ai_catalog_item)
-        is_expected.to be_allowed(:read_ai_catalog_item)
+        expect_allowed(:admin_ai_catalog_item, :delete_ai_catalog_item, :restore_ai_catalog_item, :read_ai_catalog_item)
       end
     end
   end
 
-  shared_examples 'read-only permissions with deleted item' do
+  shared_examples 'read-only permissions with deleted item' do |admin: true|
     before do
       item.deleted_at = 1.day.ago
     end
 
     it 'disallows admin and delete permissions but allows read' do
-      is_expected.to be_disallowed(:admin_ai_catalog_item)
-      is_expected.to be_disallowed(:delete_ai_catalog_item)
-      is_expected.to be_disallowed(:restore_ai_catalog_item)
-      is_expected.to be_allowed(:read_ai_catalog_item)
+      expect_disallowed(:admin_ai_catalog_item, :delete_ai_catalog_item, :restore_ai_catalog_item)
+      expect_allowed(:read_ai_catalog_item)
     end
 
-    include_examples 'admin permissions when can admin organization'
+    include_examples 'admin permissions when can admin organization' if admin
   end
 
-  shared_examples 'no permissions when StageCheck :ai_catalog is false, unless item is public' do
+  shared_examples 'no permissions when StageCheck :ai_catalog is false, unless item is public' do |admin: true|
     let(:ai_catalog_available) { false }
 
     it 'disallows admin and delete permissions' do
-      is_expected.to be_disallowed(:admin_ai_catalog_item)
-      is_expected.to be_disallowed(:delete_ai_catalog_item)
-      is_expected.to be_disallowed(:restore_ai_catalog_item)
+      expect_disallowed(:admin_ai_catalog_item, :delete_ai_catalog_item, :restore_ai_catalog_item)
     end
 
     it 'is expected not to allow read_ai_catalog_item, unless item is public' do
@@ -161,16 +146,14 @@ RSpec.describe Ai::Catalog::ItemPolicy, :with_current_organization, feature_cate
       expect(policy.allowed?(:read_ai_catalog_item)).to eq(allowed)
     end
 
-    include_examples 'admin permissions when can admin organization'
+    include_examples 'admin permissions when can admin organization' if admin
   end
 
-  shared_examples 'no permissions when project Duo features disabled, unless item is public' do
+  shared_examples 'no permissions when project Duo features disabled, unless item is public' do |admin: true|
     let(:duo_features_enabled) { false }
 
     it 'disallows admin and delete permissions' do
-      is_expected.to be_disallowed(:admin_ai_catalog_item)
-      is_expected.to be_disallowed(:delete_ai_catalog_item)
-      is_expected.to be_disallowed(:restore_ai_catalog_item)
+      expect_disallowed(:admin_ai_catalog_item, :delete_ai_catalog_item, :restore_ai_catalog_item)
     end
 
     it 'is expected not to allow read_ai_catalog_item, unless item is public' do
@@ -179,7 +162,7 @@ RSpec.describe Ai::Catalog::ItemPolicy, :with_current_organization, feature_cate
       expect(policy.allowed?(:read_ai_catalog_item)).to eq(allowed)
     end
 
-    include_examples 'admin permissions when can admin organization'
+    include_examples 'admin permissions when can admin organization' if admin
   end
 
   context 'when user is not a member' do
@@ -231,10 +214,7 @@ RSpec.describe Ai::Catalog::ItemPolicy, :with_current_organization, feature_cate
       end
 
       it 'enables the catalog permissions' do
-        is_expected.to be_allowed(:admin_ai_catalog_item)
-        is_expected.to be_allowed(:delete_ai_catalog_item)
-        is_expected.to be_allowed(:restore_ai_catalog_item)
-        is_expected.to be_allowed(:read_ai_catalog_item)
+        expect_allowed(:admin_ai_catalog_item, :delete_ai_catalog_item, :restore_ai_catalog_item, :read_ai_catalog_item)
       end
 
       it_behaves_like 'report_ai_catalog_item permission', allowed: true
@@ -242,10 +222,8 @@ RSpec.describe Ai::Catalog::ItemPolicy, :with_current_organization, feature_cate
 
     context 'when catalog is not available for user' do
       it 'disables the catalog permissions' do
-        is_expected.to be_disallowed(:admin_ai_catalog_item)
-        is_expected.to be_disallowed(:delete_ai_catalog_item)
-        is_expected.to be_disallowed(:restore_ai_catalog_item)
-        is_expected.to be_disallowed(:read_ai_catalog_item)
+        expect_disallowed(:admin_ai_catalog_item, :delete_ai_catalog_item, :restore_ai_catalog_item,
+          :read_ai_catalog_item)
       end
 
       it_behaves_like 'report_ai_catalog_item permission', allowed: false
@@ -261,10 +239,10 @@ RSpec.describe Ai::Catalog::ItemPolicy, :with_current_organization, feature_cate
     context 'when the user is a member elsewhere in the item TLG hierarchy' do
       let(:current_user) { insider }
 
-      it { is_expected.to be_allowed(:read_ai_catalog_item) }
-      it { is_expected.to be_disallowed(:admin_ai_catalog_item) }
-      it { is_expected.to be_disallowed(:delete_ai_catalog_item) }
-      it { is_expected.to be_disallowed(:restore_ai_catalog_item) }
+      it { expect_allowed(:read_ai_catalog_item) }
+      it { expect_disallowed(:admin_ai_catalog_item) }
+      it { expect_disallowed(:delete_ai_catalog_item) }
+      it { expect_disallowed(:restore_ai_catalog_item) }
 
       it_behaves_like 'report_ai_catalog_item permission', allowed: true
     end
@@ -272,13 +250,17 @@ RSpec.describe Ai::Catalog::ItemPolicy, :with_current_organization, feature_cate
     context 'when the user is a member of the owning project' do
       let(:current_user) { developer }
 
-      it { is_expected.to be_allowed(:read_ai_catalog_item) }
+      it 'allows reading without loading the user authorized root ancestors' do
+        expect(current_user).not_to receive(:authorized_root_ancestor_ids)
+
+        expect_allowed(:read_ai_catalog_item)
+      end
     end
 
     context 'when the user has no membership in the item TLG hierarchy' do
       let(:current_user) { outsider }
 
-      it { is_expected.to be_disallowed(:read_ai_catalog_item) }
+      it { expect_disallowed(:read_ai_catalog_item) }
 
       it_behaves_like 'report_ai_catalog_item permission', allowed: false
     end
@@ -286,35 +268,67 @@ RSpec.describe Ai::Catalog::ItemPolicy, :with_current_organization, feature_cate
     context 'when the user is anonymous' do
       let(:current_user) { nil }
 
-      it { is_expected.to be_disallowed(:read_ai_catalog_item) }
+      it { expect_disallowed(:read_ai_catalog_item) }
+    end
+  end
+
+  context 'when the user is banned from the item top-level group' do
+    let_it_be(:sibling_project) { create(:project, group: project.group) }
+    let_it_be_with_reload(:banned_guest) { create(:user, guest_of: project) }
+    let_it_be_with_reload(:banned_insider) { create(:user, developer_of: sibling_project) }
+
+    before do
+      stub_licensed_features(unique_project_download_limit: true)
     end
 
-    context 'when ai_catalog_internal_visibility is disabled' do
+    context 'with a private item' do
+      let(:current_user) { banned_guest }
+      let(:item) { private_item }
+
+      context 'without a ban' do
+        it { expect_allowed(:read_ai_catalog_item) }
+      end
+
+      context 'with a ban' do
+        before do
+          create(:namespace_ban, user: banned_guest, namespace: project.root_ancestor)
+        end
+
+        it { expect_disallowed(:read_ai_catalog_item) }
+
+        it_behaves_like 'report_ai_catalog_item permission', allowed: false
+
+        context 'when the ban feature is not licensed' do
+          before do
+            stub_licensed_features(unique_project_download_limit: false)
+          end
+
+          it { expect_allowed(:read_ai_catalog_item) }
+        end
+      end
+    end
+
+    context 'with a restricted item' do
+      let_it_be_with_reload(:item) { create(:ai_catalog_item, :restricted, project: project) }
+
+      let(:current_user) { banned_insider }
+
       before do
-        stub_feature_flags(ai_catalog_internal_visibility: false)
+        create(:namespace_ban, user: banned_insider, namespace: project.root_ancestor)
       end
 
-      context 'when the user is a member elsewhere in the item TLG hierarchy' do
-        let(:current_user) { insider }
+      it { expect_disallowed(:read_ai_catalog_item) }
+    end
 
-        it 'treats the restricted item like a private item' do
-          is_expected.to be_disallowed(:read_ai_catalog_item)
-        end
+    context 'with a public item' do
+      let(:current_user) { banned_guest }
+      let(:item) { public_item }
+
+      before do
+        create(:namespace_ban, user: banned_guest, namespace: project.root_ancestor)
       end
 
-      context 'when the user is a member elsewhere in the TLG hierarchy but not the owning project' do
-        let(:current_user) { outsider }
-
-        it 'treats the restricted item like a private item' do
-          is_expected.to be_disallowed(:read_ai_catalog_item)
-        end
-      end
-
-      context 'when the user is a member of the owning project' do
-        let(:current_user) { developer }
-
-        it { is_expected.to be_allowed(:read_ai_catalog_item) }
-      end
+      it { expect_allowed(:read_ai_catalog_item) }
     end
   end
 
@@ -346,8 +360,6 @@ RSpec.describe Ai::Catalog::ItemPolicy, :with_current_organization, feature_cate
     let(:current_user) { maintainer }
     let(:item) { public_item }
 
-    it_behaves_like 'read-write permissions'
-
     context 'when duo_custom_agents_enabled is false' do
       before do
         item.project.root_ancestor.namespace_settings.update!(duo_custom_agents_enabled: false)
@@ -356,14 +368,6 @@ RSpec.describe Ai::Catalog::ItemPolicy, :with_current_organization, feature_cate
       it_behaves_like 'read-only permissions'
       it_behaves_like 'report_ai_catalog_item permission', allowed: true
     end
-  end
-
-  context 'when not flow' do
-    let(:current_user) { maintainer }
-    let(:item) { public_item }
-
-    it_behaves_like 'read-write permissions'
-    it_behaves_like 'report_ai_catalog_item permission', allowed: true
   end
 
   context 'when third_party_flow' do
@@ -402,9 +406,6 @@ RSpec.describe Ai::Catalog::ItemPolicy, :with_current_organization, feature_cate
     let(:current_user) { maintainer }
     let(:item) { public_item }
 
-    it_behaves_like 'read-write permissions'
-    it_behaves_like 'report_ai_catalog_item permission', allowed: true
-
     context 'with ai_catalog_third_party_flows is disabled' do
       before do
         stub_feature_flags(ai_catalog_third_party_flows: false)
@@ -422,20 +423,73 @@ RSpec.describe Ai::Catalog::ItemPolicy, :with_current_organization, feature_cate
     end
   end
 
+  context 'when software_factory' do
+    let_it_be_with_reload(:software_factory_item) do
+      create(:ai_catalog_software_factory, :restricted, project: project)
+    end
+
+    let(:current_user) { maintainer }
+    let(:item) { software_factory_item }
+
+    context 'when ai_catalog_dap_factories is enabled for the item project' do
+      before do
+        stub_feature_flags(ai_catalog_dap_factories: project)
+      end
+
+      it 'allows all permissions except restore' do
+        expect_allowed(:admin_ai_catalog_item, :delete_ai_catalog_item, :read_ai_catalog_item)
+        expect_disallowed(:restore_ai_catalog_item)
+      end
+
+      it_behaves_like 'report_ai_catalog_item permission', allowed: true
+
+      context 'when admin', :enable_admin_mode do
+        let(:current_user) { admin }
+
+        it { expect_disallowed(:restore_ai_catalog_item) }
+      end
+    end
+
+    context 'when ai_catalog_dap_factories is enabled for another project only' do
+      before do
+        stub_feature_flags(ai_catalog_dap_factories: create(:project))
+      end
+
+      it_behaves_like 'no permissions', admin: false
+    end
+
+    context 'when ai_catalog_dap_factories is disabled' do
+      before do
+        stub_feature_flags(ai_catalog_dap_factories: false)
+      end
+
+      it_behaves_like 'no permissions', admin: false
+
+      context 'when admin', :enable_admin_mode do
+        let(:current_user) { admin }
+
+        it 'disallows all permissions' do
+          expect_disallowed(:admin_ai_catalog_item, :delete_ai_catalog_item, :read_ai_catalog_item,
+            :restore_ai_catalog_item)
+        end
+      end
+    end
+  end
+
   context 'when developer' do
     let(:current_user) { developer }
 
     context 'with private item' do
       let(:item) { private_item }
 
-      it_behaves_like 'read-only permissions'
+      it_behaves_like 'read-only permissions', admin: false
       it_behaves_like 'report_ai_catalog_item permission', allowed: true
     end
 
     context 'with public item' do
       let(:item) { public_item }
 
-      it_behaves_like 'read-only permissions'
+      it_behaves_like 'read-only permissions', admin: false
       it_behaves_like 'report_ai_catalog_item permission', allowed: true
     end
   end
@@ -446,14 +500,14 @@ RSpec.describe Ai::Catalog::ItemPolicy, :with_current_organization, feature_cate
     context 'with private item' do
       let(:item) { private_item }
 
-      it_behaves_like 'read-only permissions'
+      it_behaves_like 'read-only permissions', admin: false
       it_behaves_like 'report_ai_catalog_item permission', allowed: true
     end
 
     context 'with public item' do
       let(:item) { public_item }
 
-      it_behaves_like 'read-only permissions'
+      it_behaves_like 'read-only permissions', admin: false
       it_behaves_like 'report_ai_catalog_item permission', allowed: true
     end
   end
@@ -464,13 +518,13 @@ RSpec.describe Ai::Catalog::ItemPolicy, :with_current_organization, feature_cate
     context 'with private item' do
       let(:item) { private_item }
 
-      it_behaves_like 'no permissions'
+      it_behaves_like 'no permissions', admin: false
     end
 
     context 'with public item' do
       let(:item) { public_item }
 
-      it_behaves_like 'read-only permissions'
+      it_behaves_like 'read-only permissions', admin: false
       it_behaves_like 'report_ai_catalog_item permission', allowed: false
     end
   end

@@ -75,7 +75,7 @@ RSpec.describe AuditEvents::ProtectedBranchAuditEventService, :request_store, fe
         end
 
         it_behaves_like 'sends correct event type in audit event stream' do
-          let(:subject) { service.execute }
+          subject { service.execute }
 
           let_it_be(:event_type) { event_type }
         end
@@ -84,6 +84,35 @@ RSpec.describe AuditEvents::ProtectedBranchAuditEventService, :request_store, fe
 
     include_examples 'loggable', :add, 'protected_branch_created'
     include_examples 'loggable', :remove, 'protected_branch_removed'
+
+    context 'when an access level references a private group the author cannot read #security' do
+      let_it_be(:private_group) { create(:group, :private, name: 'private group 1234') }
+      let_it_be(:private_group_branch) do
+        create(:protected_branch, :no_one_can_push, project: entity, name: 'private-group-branch')
+      end
+
+      let(:service) { described_class.new(author, private_group_branch, :add) }
+
+      before do
+        stub_licensed_features(admin_audit_log: true, protected_refs_for_users: true)
+        create(:project_group_link, project: entity, group: private_group, group_access: Gitlab::Access::DEVELOPER)
+        create(:protected_branch_push_access_level, protected_branch: private_group_branch, group: private_group)
+        create(:protected_branch_merge_access_level, protected_branch: private_group_branch, group: private_group)
+        private_group_branch.reload
+      end
+
+      it 'stores the real group name in the audit event', :aggregate_failures do
+        expect(Ability.allowed?(author, :read_group, private_group)).to be(false)
+
+        expect { service.execute }.to change { AuditEventReader.count }.by(1)
+
+        details = AuditEventReader.last.details
+
+        expect(details[:push_access_levels]).to include(private_group.name)
+        expect(details[:merge_access_levels]).to include(private_group.name)
+        expect(details[:custom_message]).to include(private_group.name)
+      end
+    end
 
     context 'when not licensed' do
       let(:service) { described_class.new(author, protected_branch, :add) }

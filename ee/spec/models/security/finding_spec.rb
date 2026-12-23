@@ -2,11 +2,14 @@
 
 require 'spec_helper'
 
-RSpec.describe Security::Finding, feature_category: :vulnerability_management do
+RSpec.describe Security::Finding, factory_default: :keep, feature_category: :vulnerability_management do
   let_it_be(:scan_1) { create(:security_scan, :latest_successful, scan_type: :sast) }
   let_it_be(:scan_2) { create(:security_scan, :latest_successful, scan_type: :dast) }
   let_it_be_with_refind(:finding_1) { create(:security_finding, :with_finding_data, scan: scan_1) }
   let_it_be_with_refind(:finding_2) { create(:security_finding, :with_finding_data, scan: scan_2) }
+  let_it_be(:default_scanner) { create_default(:vulnerabilities_scanner) }
+  let_it_be(:default_author) { create_default(:user) }
+  let_it_be(:default_vulnerabilities_identifier) { create(:vulnerabilities_identifier, project: scan_1.project) }
 
   describe 'associations' do
     it { is_expected.to belong_to(:scan).required }
@@ -15,7 +18,7 @@ RSpec.describe Security::Finding, feature_category: :vulnerability_management do
     it { is_expected.to have_one(:build).through(:scan) }
     it { is_expected.to have_one(:vulnerability).through(:vulnerability_finding) }
 
-    it do
+    it 'has one token_status keyed by security_finding_id' do
       is_expected.to have_one(:token_status)
                                 .class_name('Security::FindingTokenStatus')
                                 .with_foreign_key('security_finding_id')
@@ -28,14 +31,14 @@ RSpec.describe Security::Finding, feature_category: :vulnerability_management do
     it { is_expected.to have_many(:merge_request_links).through(:vulnerability) }
     it { is_expected.to have_many(:severity_overrides).through(:vulnerability) }
 
-    it do
+    it 'has many feedbacks keyed by uuid to finding_uuid' do
       is_expected.to have_many(:feedbacks)
                   .with_primary_key('uuid')
                   .class_name('Vulnerabilities::Feedback')
                   .with_foreign_key('finding_uuid')
     end
 
-    it do
+    it 'has many finding_enrichments keyed by uuid to finding_uuid' do
       is_expected.to have_many(:finding_enrichments)
                   .with_primary_key('uuid')
                   .with_foreign_key('finding_uuid')
@@ -43,7 +46,7 @@ RSpec.describe Security::Finding, feature_category: :vulnerability_management do
                   .inverse_of(:security_finding)
     end
 
-    it do
+    it 'has many cve_enrichments through finding_enrichments' do
       is_expected.to have_many(:cve_enrichments)
                   .through(:finding_enrichments)
                   .source(:cve_enrichment)
@@ -79,6 +82,52 @@ RSpec.describe Security::Finding, feature_category: :vulnerability_management do
     end
   end
 
+  describe 'factory :from_report_finding trait' do
+    let_it_be(:project) { create(:project) }
+    let_it_be(:scan) { create(:security_scan, project: project) }
+
+    let(:report_findings) do
+      report_scanner = create(:ci_reports_security_scanner, external_id: 'semgrep', name: 'Semgrep')
+
+      [
+        create(:ci_reports_security_finding, severity: :high, scanner: report_scanner),
+        create(:ci_reports_security_finding, severity: :low, scanner: report_scanner)
+      ]
+    end
+
+    subject(:findings) do
+      report_findings.map do |report_finding|
+        create(:security_finding, :from_report_finding, report_finding: report_finding, scan: scan)
+      end
+    end
+
+    it 'copies uuid, severity and deduplicated from the report finding' do
+      expect(findings.map(&:uuid)).to eq(report_findings.map(&:uuid))
+      expect(findings.map(&:severity)).to eq(%w[high low])
+      expect(findings).to all(be_deduplicated)
+    end
+
+    it 'reuses a single scanner built from the report scanner' do
+      expect(findings.map(&:scanner).uniq.size).to eq(1)
+      expect(findings.first.scanner).to have_attributes(project_id: project.id, external_id: 'semgrep',
+        name: 'Semgrep')
+    end
+
+    it 'builds valid finding_data' do
+      expect(findings).to all(be_valid)
+      expect(findings.first.finding_data).to include('name' => 'Test finding')
+    end
+
+    context 'when the report finding has no scanner' do
+      let(:report_findings) { [create(:ci_reports_security_finding, scanner: nil)] }
+
+      it 'falls back to a scanner in the scan project instead of the factory default' do
+        expect(findings.first.scanner).to have_attributes(project_id: project.id)
+        expect(findings.first.scanner).not_to eq(default_scanner)
+      end
+    end
+  end
+
   describe 'delegations' do
     it { is_expected.to delegate_method(:scan_type).to(:scan).allow_nil }
   end
@@ -107,6 +156,16 @@ RSpec.describe Security::Finding, feature_category: :vulnerability_management do
     subject { described_class.by_uuid(finding_1.uuid) }
 
     it { is_expected.to match_array([finding_1]) }
+  end
+
+  describe '.by_context_unaware_uuid' do
+    let_it_be(:context_aware_finding) { create(:security_finding, context_unaware_uuid: SecureRandom.uuid) }
+
+    it 'matches context_unaware_uuid, falling back to uuid when it is not set', :aggregate_failures do
+      expect(described_class.by_context_unaware_uuid([context_aware_finding.context_unaware_uuid, finding_1.uuid]))
+        .to contain_exactly(context_aware_finding, finding_1)
+      expect(described_class.by_context_unaware_uuid([context_aware_finding.uuid])).to be_empty
+    end
   end
 
   describe '.by_build_ids' do
@@ -198,7 +257,8 @@ RSpec.describe Security::Finding, feature_category: :vulnerability_management do
       subject(:findings) { described_class.by_state(:detected) }
 
       before do
-        create(:vulnerabilities_finding, :detected, uuid: finding_2.uuid)
+        create(:vulnerabilities_finding, :detected, uuid: finding_2.uuid, project: finding_2.project,
+          scanner: default_scanner, primary_identifier: default_vulnerabilities_identifier)
       end
 
       it 'returns findings that are associated with "detected vulnerabilities" along with the recently detected ones' do
@@ -210,7 +270,8 @@ RSpec.describe Security::Finding, feature_category: :vulnerability_management do
       subject { described_class.by_state(:dismissed) }
 
       before do
-        create(:vulnerabilities_finding, :dismissed, uuid: finding_1.uuid)
+        create(:vulnerabilities_finding, :dismissed, uuid: finding_1.uuid, project: finding_1.project,
+          scanner: default_scanner, primary_identifier: default_vulnerabilities_identifier)
       end
 
       it { is_expected.to match_array([finding_1]) }
@@ -220,7 +281,8 @@ RSpec.describe Security::Finding, feature_category: :vulnerability_management do
       subject { described_class.by_state(:confirmed) }
 
       before do
-        create(:vulnerabilities_finding, :confirmed, uuid: finding_1.uuid)
+        create(:vulnerabilities_finding, :confirmed, uuid: finding_1.uuid, project: finding_1.project,
+          scanner: default_scanner, primary_identifier: default_vulnerabilities_identifier)
       end
 
       it { is_expected.to match_array([finding_1]) }
@@ -230,7 +292,8 @@ RSpec.describe Security::Finding, feature_category: :vulnerability_management do
       subject { described_class.by_state(:resolved) }
 
       before do
-        create(:vulnerabilities_finding, :resolved, uuid: finding_1.uuid)
+        create(:vulnerabilities_finding, :resolved, uuid: finding_1.uuid, project: finding_1.project,
+          scanner: default_scanner, primary_identifier: default_vulnerabilities_identifier)
       end
 
       it { is_expected.to match_array([finding_1]) }
@@ -246,21 +309,24 @@ RSpec.describe Security::Finding, feature_category: :vulnerability_management do
     let_it_be(:finding_1) do
       create(:security_finding,
         :with_finding_data,
-        scan: create(:security_scan, project: project, pipeline: pipeline_1, status: :succeeded)
+        scan: create(:security_scan, project: project, pipeline: pipeline_1, status: :succeeded,
+          build: create(:ci_build, :success, pipeline: pipeline_1))
       )
     end
 
     let_it_be(:finding_2) do
       create(:security_finding,
         :with_finding_data,
-        scan: create(:security_scan, project: project, pipeline: pipeline_2, status: :succeeded)
+        scan: create(:security_scan, project: project, pipeline: pipeline_2, status: :succeeded,
+          build: create(:ci_build, :success, pipeline: pipeline_2))
       )
     end
 
     let_it_be(:finding_3) do
       create(:security_finding,
         :with_finding_data,
-        scan: create(:security_scan, project: project, pipeline: pipeline_3, status: :succeeded)
+        scan: create(:security_scan, project: project, pipeline: pipeline_3, status: :succeeded,
+          build: create(:ci_build, :success, pipeline: pipeline_3))
       )
     end
 
@@ -285,17 +351,17 @@ RSpec.describe Security::Finding, feature_category: :vulnerability_management do
 
     let_it_be(:scan_a1) do
       create(:security_scan, project: project_a, pipeline: pipeline_a1, scan_type: :secret_detection,
-        status: :succeeded)
+        status: :succeeded, build: create(:ci_build, :success, pipeline: pipeline_a1))
     end
 
     let_it_be(:scan_a2) do
       create(:security_scan, project: project_a, pipeline: pipeline_a2, scan_type: :secret_detection,
-        status: :succeeded)
+        status: :succeeded, build: create(:ci_build, :success, pipeline: pipeline_a2))
     end
 
     let_it_be(:scan_b1) do
       create(:security_scan, project: project_b, pipeline: pipeline_b1, scan_type: :secret_detection,
-        status: :succeeded)
+        status: :succeeded, build: create(:ci_build, :success, pipeline: pipeline_b1))
     end
 
     let_it_be(:uuid) { SecureRandom.uuid }
@@ -337,19 +403,20 @@ RSpec.describe Security::Finding, feature_category: :vulnerability_management do
     subject { described_class.undismissed_by_vulnerability }
 
     before do
-      create(:vulnerabilities_finding, :dismissed, uuid: finding_1.uuid)
+      create(:vulnerabilities_finding, :dismissed, uuid: finding_1.uuid, project: finding_1.project,
+        scanner: default_scanner, primary_identifier: default_vulnerabilities_identifier)
     end
 
     it { is_expected.to match_array(expected_findings) }
   end
 
   describe '.ordered' do
-    let_it_be(:finding_3) { create(:security_finding, :with_finding_data, severity: :critical) }
-    let_it_be(:finding_4) { create(:security_finding, :with_finding_data, severity: :critical) }
+    let_it_be(:finding_3) { create(:security_finding, :with_finding_data, severity: :critical, scan: scan_1) }
+    let_it_be(:finding_4) { create(:security_finding, :with_finding_data, severity: :critical, scan: scan_1) }
 
     let(:expected_findings) { [finding_3, finding_4, finding_1, finding_2] }
 
-    before do
+    before_all do
       finding_1.update!(severity: :high)
       finding_2.update!(severity: :low)
     end
@@ -393,78 +460,90 @@ RSpec.describe Security::Finding, feature_category: :vulnerability_management do
 
     subject { described_class.latest_scan }
 
-    it do
+    it 'excludes findings from scans that are not the latest' do
       expect(described_class.by_report_types(:dast)).to contain_exactly(finding_old, finding_2)
       is_expected.to match_array(expected_findings)
     end
   end
 
-  describe '.false_positives' do
-    let_it_be(:finding_without_data) { create(:security_finding) }
-    let_it_be(:finding_1) { create(:security_finding, :with_finding_data, false_positive: true) }
-    let_it_be(:finding_2) { create(:security_finding, :with_finding_data, false_positive: false) }
+  describe '.false_positives and .non_false_positives' do
+    let_it_be(:finding_without_data) { create(:security_finding, scan: scan_1) }
+    let_it_be(:finding_1) { create(:security_finding, :with_finding_data, false_positive: true, scan: scan_1) }
+    let_it_be(:finding_2) { create(:security_finding, :with_finding_data, false_positive: false, scan: scan_1) }
 
-    subject { described_class.false_positives }
+    describe '.false_positives' do
+      subject { described_class.false_positives }
 
-    it { is_expected.to contain_exactly(finding_1) }
+      it { is_expected.to contain_exactly(finding_1) }
+    end
+
+    describe '.non_false_positives' do
+      subject { described_class.non_false_positives }
+
+      it { is_expected.to include(finding_2) }
+
+      it { is_expected.not_to include(finding_1) }
+    end
   end
 
-  describe '.non_false_positives' do
-    let_it_be(:finding_1) { create(:security_finding, :with_finding_data, false_positive: true) }
-    let_it_be(:finding_2) { create(:security_finding, :with_finding_data, false_positive: false) }
-
-    subject { described_class.non_false_positives }
-
-    it { is_expected.to include(finding_2) }
-
-    it { is_expected.not_to include(finding_1) }
-  end
-
-  describe '.fix_available' do
+  describe '.fix_available and .no_fix_available' do
     let_it_be(:finding_with_remediation_without_solution) do
       create(:security_finding, :with_finding_data, solution: '',
-        remediation_byte_offsets: [{ "end_byte" => 2, "start_byte" => 1 }])
+        remediation_byte_offsets: [{ "end_byte" => 2, "start_byte" => 1 }], scan: scan_1)
     end
 
     let_it_be(:finding_without_remediation_with_solution) do
-      create(:security_finding, :with_finding_data, remediation_byte_offsets: [])
+      create(:security_finding, :with_finding_data, remediation_byte_offsets: [], scan: scan_1)
     end
 
     let_it_be(:finding_without_remediation_without_solution) do
-      create(:security_finding, :with_finding_data, remediation_byte_offsets: [], solution: '')
+      create(:security_finding, :with_finding_data, remediation_byte_offsets: [], solution: '', scan: scan_1)
     end
 
-    subject { described_class.fix_available }
-
-    it do
-      is_expected.to contain_exactly(
-        finding_1,
-        finding_2,
-        finding_with_remediation_without_solution,
-        finding_without_remediation_with_solution
-      )
-    end
-  end
-
-  describe '.no_fix_available' do
-    let_it_be(:finding_with_solution_without_remediation) do
-      create(:security_finding, :with_finding_data, remediation_byte_offsets: [])
+    let_it_be(:placeholder_findings) do
+      [
+        "Unfortunately, there is no solution available yet.",
+        "unfortunately there is no solution available",
+        "UNFORTUNATELY,   there is no solution available",
+        "Some context.\nUnfortunately, there is no solution available"
+      ].map do |solution|
+        create(:security_finding, :with_finding_data, remediation_byte_offsets: [], solution: solution, scan: scan_1)
+      end
     end
 
-    let_it_be(:finding_with_remediation_without_solution) do
-      create(:security_finding,
-        :with_finding_data,
-        solution: '', remediation_byte_offsets: [{ "end_byte" => 1, "start_byte" => 2 }]
-      )
+    let_it_be(:finding_with_placeholder_and_remediation) do
+      create(:security_finding, :with_finding_data, scan: scan_1,
+        solution: 'Unfortunately, there is no solution available yet.',
+        remediation_byte_offsets: [{ "end_byte" => 2, "start_byte" => 1 }])
     end
 
-    let_it_be(:finding_without_remediation_without_solution) do
-      create(:security_finding, :with_finding_data, solution: '', remediation_byte_offsets: [])
+    let_it_be(:finding_with_placeholder_text_mid_line) do
+      create(:security_finding, :with_finding_data, remediation_byte_offsets: [], scan: scan_1,
+        solution: 'Note: unfortunately, there is no solution available for 1.x, upgrade to 2.x')
     end
 
-    subject { described_class.no_fix_available }
+    describe '.fix_available' do
+      subject { described_class.fix_available }
 
-    it { is_expected.to contain_exactly(finding_without_remediation_without_solution) }
+      it 'returns findings that have a remediation or a solution' do
+        is_expected.to contain_exactly(
+          finding_1,
+          finding_2,
+          finding_with_remediation_without_solution,
+          finding_without_remediation_with_solution,
+          finding_with_placeholder_and_remediation,
+          finding_with_placeholder_text_mid_line
+        )
+      end
+    end
+
+    describe '.no_fix_available' do
+      subject { described_class.no_fix_available }
+
+      it 'returns findings without a remediation whose solution is empty or a placeholder' do
+        is_expected.to contain_exactly(finding_without_remediation_without_solution, *placeholder_findings)
+      end
+    end
   end
 
   describe '.count_by_scan_type' do
@@ -472,7 +551,7 @@ RSpec.describe Security::Finding, feature_category: :vulnerability_management do
 
     let_it_be(:finding_3) { create(:security_finding, :with_finding_data, scan: scan_1) }
 
-    it do
+    it 'returns the finding count per scan type' do
       is_expected.to eq({
         'dast' => 1,
         'sast' => 2
@@ -493,8 +572,8 @@ RSpec.describe Security::Finding, feature_category: :vulnerability_management do
     using RSpec::Parameterized::TableSyntax
 
     where(:partition_size, :considered_full?) do
-      101.gigabytes     | true
-      100.gigabytes     | true
+      101.gigabytes | true
+      100.gigabytes | true
       (100.gigabytes - 1) | false
     end
 
@@ -510,7 +589,7 @@ RSpec.describe Security::Finding, feature_category: :vulnerability_management do
   end
 
   describe '.oldest_record_stale?' do
-    let(:partition_number) { 1 }
+    let_it_be(:partition_number) { 1 }
     let(:mock_partition) do
       instance_double(Gitlab::Database::Partitioning::SingleNumericListPartition, value: partition_number)
     end
@@ -522,8 +601,8 @@ RSpec.describe Security::Finding, feature_category: :vulnerability_management do
     end
 
     context 'when there are records in the partition' do
-      let!(:findings) do
-        create_list(:security_finding, 3, :with_finding_data, partition_number: partition_number)
+      let_it_be(:findings) do
+        create_list(:security_finding, 3, :with_finding_data, partition_number: partition_number, scan: scan_1)
       end
 
       context 'when the oldest record is stale' do
@@ -542,8 +621,14 @@ RSpec.describe Security::Finding, feature_category: :vulnerability_management do
     end
   end
 
+  describe 'partitioning configuration' do
+    it 'sets analyze_interval to keep planner statistics fresh on rotated partitions' do
+      expect(described_class.partitioning_strategy.analyze_interval).to eq(1.day)
+    end
+  end
+
   describe 'partitioning next_partition_if condition' do
-    let(:partition_number) { 1 }
+    let_it_be(:partition_number) { 1 }
     let(:mock_partition) do
       instance_double(
         Gitlab::Database::Partitioning::SingleNumericListPartition,
@@ -552,8 +637,8 @@ RSpec.describe Security::Finding, feature_category: :vulnerability_management do
       )
     end
 
-    let!(:findings) do
-      create_list(:security_finding, 3, :with_finding_data, partition_number: partition_number)
+    let_it_be(:findings) do
+      create_list(:security_finding, 3, :with_finding_data, partition_number: partition_number, scan: scan_1)
     end
 
     let(:partition_size) { 50.gigabytes }
@@ -666,48 +751,88 @@ RSpec.describe Security::Finding, feature_category: :vulnerability_management do
 
   describe '.distinct_uuids' do
     it 'returns distinct uuids of findings' do
-      create(:security_finding, :with_finding_data, uuid: finding_1.uuid)
+      create(:security_finding, :with_finding_data, uuid: finding_1.uuid, scan: scan_2)
 
       expect(described_class.distinct_context_aware_uuids).to contain_exactly(finding_1.uuid, finding_2.uuid)
     end
   end
 
-  describe '.distinct_by_uuid' do
-    let_it_be(:scan_a) { create(:security_scan, :latest_successful, scan_type: :sast) }
+  describe '.distinct_context_unaware_uuids_with_location' do
+    it 'returns the context-unaware uuid and location of each finding once' do
+      create(:security_finding, :with_finding_data, uuid: finding_1.uuid, scan: scan_2)
+
+      expect(described_class.by_uuid(finding_1.uuid).distinct_context_unaware_uuids_with_location)
+        .to match_array([[finding_1.context_unaware_uuid || finding_1.uuid, finding_1.finding_data['location']]])
+    end
+
+    it 'returns one row per location when a uuid has different locations' do
+      other_location = { 'file' => 'other/Gemfile.lock', 'dependency' => { 'version' => '2.0.0' } }
+      create(:security_finding, :with_finding_data, uuid: finding_1.uuid, scan: scan_2, location: other_location)
+
+      expect(described_class.by_uuid(finding_1.uuid).distinct_context_unaware_uuids_with_location).to contain_exactly(
+        [finding_1.context_unaware_uuid || finding_1.uuid, finding_1.finding_data['location']],
+        [finding_1.context_unaware_uuid || finding_1.uuid, other_location]
+      )
+    end
+  end
+
+  describe '.distinct_by_context_unaware_uuid' do
     let_it_be(:scan_b) { create(:security_scan, :latest_successful, scan_type: :sast) }
     let_it_be(:uuid) { SecureRandom.uuid }
-    let_it_be(:finding_a) { create(:security_finding, :with_finding_data, uuid: uuid, scan: scan_a) }
+    let_it_be(:finding_a) { create(:security_finding, :with_finding_data, uuid: uuid, scan: scan_1) }
     let_it_be(:finding_b) { create(:security_finding, :with_finding_data, uuid: uuid, scan: scan_b) }
-    let_it_be(:finding_c) { create(:security_finding, :with_finding_data, scan: scan_a) }
+    let_it_be(:finding_c) { create(:security_finding, :with_finding_data, scan: scan_1) }
+    let_it_be(:finding_d) do
+      create(:security_finding, :with_finding_data, context_unaware_uuid: uuid, scan: scan_b)
+    end
 
-    it 'returns one finding per unique uuid' do
-      result = described_class.by_uuid([uuid, finding_c.uuid]).distinct_by_uuid.order(:uuid).load
+    it 'returns one finding per unique context-unaware uuid' do
+      result = described_class.by_context_unaware_uuid([uuid, finding_c.uuid]).distinct_by_context_unaware_uuid.load
 
-      expect(result.map(&:uuid)).to contain_exactly(uuid, finding_c.uuid)
+      expect(result.map(&:policy_comparison_uuid)).to contain_exactly(uuid, finding_c.uuid)
+    end
+
+    it 'keeps the newest finding for each key' do
+      result = described_class.by_context_unaware_uuid([uuid, finding_c.uuid]).distinct_by_context_unaware_uuid.load
+
+      expect(result).to contain_exactly(finding_d, finding_c)
     end
   end
 
-  describe '.except_scanners' do
-    it 'returns findings except the ones associated to scanners as parameter' do
-      expect(described_class.except_scanners(finding_1.scanner)).to contain_exactly(finding_2)
+  describe '.with_state_transitions' do
+    let_it_be(:vulnerability) { create(:vulnerability, :with_finding, project: scan_1.project) }
+    let_it_be(:finding) do
+      create(:security_finding, :with_finding_data, scan: scan_1, uuid: vulnerability.finding.uuid)
     end
-  end
 
-  describe '.with_finding_enrichments' do
-    let_it_be(:finding_with_enrichment) do
-      create(:security_finding, :with_finding_data, scan: scan_1).tap do |finding|
-        create(:security_finding_enrichment, finding_uuid: finding.uuid)
+    def load_transition_authors
+      described_class.id_in(finding.id).with_state_transitions.each do |f|
+        f.state_transitions.each(&:author)
       end
     end
 
-    subject(:findings) { described_class.with_finding_enrichments }
+    it 'preloads the state transition authors' do
+      create(:vulnerability_state_transition, vulnerability: vulnerability, author: create(:user))
 
-    it 'eager loads finding enrichments' do
-      expect do
-        findings.each do |f|
-          f.finding_enrichments.each(&:id)
-        end
-      end.not_to exceed_query_limit(2)
+      control = ActiveRecord::QueryRecorder.new(skip_cached: false) { load_transition_authors }
+
+      2.times { create(:vulnerability_state_transition, vulnerability: vulnerability, author: create(:user)) }
+
+      expect { load_transition_authors }.not_to exceed_all_query_limit(control)
+    end
+  end
+
+  describe '.preload_report_associations' do
+    let_it_be(:finding) { create(:security_finding, :with_finding_data, scan: scan_1) }
+
+    subject(:loaded_finding) { described_class.id_in(finding.id).preload_report_associations.first }
+
+    it 'eager loads the associations the report serializer reads' do
+      expect(loaded_finding.association(:scan)).to be_loaded
+      expect(loaded_finding.association(:scanner)).to be_loaded
+      expect(loaded_finding.association(:vulnerability)).to be_loaded
+      expect(loaded_finding.association(:state_transitions)).to be_loaded
+      expect(loaded_finding.association(:feedbacks)).to be_loaded
     end
   end
 
@@ -716,14 +841,14 @@ RSpec.describe Security::Finding, feature_category: :vulnerability_management do
 
     let_it_be(:record_with_enrichment) do
       create(:security_finding, :with_finding_data, scan: scan_1).tap do |finding|
-        create(:security_finding_enrichment, finding_uuid: finding.uuid,
+        create(:security_finding_enrichment, finding_uuid: finding.uuid, project: finding.project,
           cve_enrichment_id: pm_cve_enrichment.id, epss_score: 0.75, is_known_exploit: true)
       end
     end
 
     let_it_be(:record_with_enrichment_no_exploit) do
       create(:security_finding, :with_finding_data, scan: scan_1).tap do |finding|
-        create(:security_finding_enrichment, finding_uuid: finding.uuid,
+        create(:security_finding_enrichment, finding_uuid: finding.uuid, project: finding.project,
           cve_enrichment_id: pm_cve_enrichment.id, epss_score: 0.30, is_known_exploit: false)
       end
     end
@@ -734,7 +859,8 @@ RSpec.describe Security::Finding, feature_category: :vulnerability_management do
 
     let_it_be(:record_with_unenriched_cves) do
       create(:security_finding, :with_finding_data, scan: scan_1).tap do |finding|
-        create(:security_finding_enrichment, finding_uuid: finding.uuid, cve_enrichment_id: nil)
+        create(:security_finding_enrichment, finding_uuid: finding.uuid, project: finding.project,
+          cve_enrichment_id: nil)
       end
     end
 
@@ -751,7 +877,8 @@ RSpec.describe Security::Finding, feature_category: :vulnerability_management do
 
       context 'when there is an associated dismissal feedback' do
         before do
-          create(:vulnerability_feedback, :dismissal, finding_uuid: finding_1.uuid)
+          create(:vulnerability_feedback, :dismissal, finding_uuid: finding_1.uuid, project: finding_1.project,
+            pipeline: finding_1.scan.pipeline)
         end
 
         it { is_expected.to eq('dismissed') }
@@ -762,7 +889,8 @@ RSpec.describe Security::Finding, feature_category: :vulnerability_management do
       where(:state) { %i[detected confirmed dismissed resolved] }
 
       before do
-        create(:vulnerabilities_finding, state, uuid: finding_1.uuid)
+        create(:vulnerabilities_finding, state, uuid: finding_1.uuid, project: finding_1.project,
+          scanner: default_scanner, primary_identifier: default_vulnerabilities_identifier)
       end
 
       with_them { it { is_expected.to eq(state.to_s) } }
@@ -770,7 +898,7 @@ RSpec.describe Security::Finding, feature_category: :vulnerability_management do
   end
 
   describe '#severity' do
-    let_it_be_with_reload(:finding) { create(:security_finding, severity: :low) }
+    let_it_be_with_reload(:finding) { create(:security_finding, severity: :low, scan: scan_1) }
 
     subject(:severity) { finding.severity }
 
@@ -780,8 +908,10 @@ RSpec.describe Security::Finding, feature_category: :vulnerability_management do
 
     context 'when there is an associated vulnerability' do
       let_it_be(:vulnerability) do
-        vulnerability_finding = create(:vulnerabilities_finding, severity: :critical, uuid: finding.uuid)
-        create(:vulnerability, severity: :critical, findings: [vulnerability_finding])
+        vulnerability_finding = create(:vulnerabilities_finding, severity: :critical, uuid: finding.uuid,
+          project: finding.project, scanner: default_scanner, primary_identifier: default_vulnerabilities_identifier)
+        create(:vulnerability, severity: :critical, project: finding.project,
+          vulnerability_finding: vulnerability_finding, findings: [vulnerability_finding])
       end
 
       it 'returns the severity from the security_finding record' do
@@ -812,7 +942,10 @@ RSpec.describe Security::Finding, feature_category: :vulnerability_management do
       end
 
       context 'when there is an associated dismissal feedback' do
-        let!(:feedback) { create(:vulnerability_feedback, type, finding_uuid: finding_1.uuid) }
+        let!(:feedback) do
+          create(:vulnerability_feedback, type, finding_uuid: finding_1.uuid, project: finding_1.project,
+            pipeline: finding_1.scan.pipeline)
+        end
 
         it { is_expected.to eq(feedback) }
       end
@@ -881,7 +1014,7 @@ RSpec.describe Security::Finding, feature_category: :vulnerability_management do
   end
 
   describe '#remediations', :aggregate_failures do
-    let(:finding) { create(:security_finding, finding_data: finding_data) }
+    let(:finding) { build_stubbed(:security_finding, finding_data: finding_data) }
     let(:mock_remediations) { [Object.new] }
     let(:mock_proxy) { instance_double(Security::RemediationsProxy, by_byte_offsets: mock_remediations) }
 
@@ -912,44 +1045,81 @@ RSpec.describe Security::Finding, feature_category: :vulnerability_management do
 
   describe '#token_type' do
     it 'returns gitleaks_rule_id external_id when present' do
-      finding = create(:security_finding, :with_finding_data,
-        identifiers: [{ external_type: 'gitleaks_rule_id', external_id: 'AWS' }])
+      finding = build_stubbed(:security_finding, :with_finding_data,
+        identifiers: [
+          { external_type: ::Security::SecretDetection::RuleIdentifiers::GITLEAKS_TYPE, external_id: 'AWS' }
+        ], scan: scan_1)
 
       expect(finding.token_type).to eq('AWS')
     end
 
     it 'returns nil when gitleaks_rule_id not present' do
-      finding = create(:security_finding, :with_finding_data)
+      finding = build_stubbed(:security_finding, :with_finding_data, scan: scan_1)
 
       expect(finding.token_type).to be_nil
+    end
+
+    it 'returns the GSS rule identifier value when present' do
+      finding = build_stubbed(:security_finding, :with_finding_data,
+        identifiers: [{ external_type: ::Security::SecretDetection::RuleIdentifiers::GSS_TYPE, external_id: 'AWS' }],
+        scan: scan_1)
+
+      expect(finding.token_type).to eq('AWS')
+    end
+
+    it 'prefers the GSS rule identifier over the gitleaks one' do
+      finding = build_stubbed(:security_finding, :with_finding_data,
+        identifiers: [
+          { external_type: ::Security::SecretDetection::RuleIdentifiers::GITLEAKS_TYPE, external_id: 'gitleaks value' },
+          { external_type: ::Security::SecretDetection::RuleIdentifiers::GSS_TYPE, external_id: 'gss value' }
+        ], scan: scan_1)
+
+      expect(finding.token_type).to eq('gss value')
     end
   end
 
   describe '#token_value' do
     it 'returns raw_source_code_extract from finding_data' do
-      finding = create(:security_finding, :with_finding_data)
+      finding = build_stubbed(:security_finding, :with_finding_data, scan: scan_1)
 
       expect(finding.token_value).to eq('AES/ECB/NoPadding')
     end
 
     it 'returns nil when raw_source_code_extract not present' do
-      finding = create(:security_finding, :with_finding_data,
-        finding_data: { name: 'Test' })
+      finding = build_stubbed(:security_finding, :with_finding_data,
+        finding_data: { name: 'Test' }, scan: scan_1)
 
       expect(finding.token_value).to be_nil
+    end
+  end
+
+  describe '#identifier_types' do
+    it 'returns the external type of every identifier' do
+      finding = build_stubbed(:security_finding, :with_finding_data,
+        identifiers: [{ external_type: ::Security::SecretDetection::RuleIdentifiers::GSS_TYPE, external_id: 'AWS' }],
+        scan: scan_1)
+
+      expect(finding.identifier_types).to eq([::Security::SecretDetection::RuleIdentifiers::GSS_TYPE])
+    end
+
+    it 'returns an empty array when the finding has no identifiers' do
+      finding = build_stubbed(:security_finding, scan: scan_1)
+
+      expect(finding.identifier_types).to be_empty
     end
   end
 
   describe '#sha' do
     let_it_be(:pipeline) { create(:ee_ci_pipeline, sha: 'pipeline_sha_abc123') }
     let_it_be(:secret_detection_scan) do
-      create(:security_scan, :latest_successful, scan_type: :secret_detection, pipeline: pipeline)
+      create(:security_scan, :latest_successful, scan_type: :secret_detection, pipeline: pipeline,
+        build: create(:ci_build, :success, pipeline: pipeline))
     end
 
     subject(:sha) { finding.sha }
 
     context 'when the finding is not a secret detection finding' do
-      let(:finding) { create(:security_finding, :with_finding_data, scan: scan_1) }
+      let(:finding) { build_stubbed(:security_finding, :with_finding_data, scan: scan_1) }
 
       it 'returns the pipeline SHA' do
         expect(sha).to eq(finding.pipeline.sha)
@@ -959,7 +1129,7 @@ RSpec.describe Security::Finding, feature_category: :vulnerability_management do
     context 'when the finding is a secret detection finding' do
       context 'when location contains a commit SHA' do
         let(:finding) do
-          create(:security_finding, :with_finding_data, scan: secret_detection_scan,
+          build_stubbed(:security_finding, :with_finding_data, scan: secret_detection_scan,
             location: { commit: { sha: 'historic_commit_sha_def456' } })
         end
 
@@ -970,7 +1140,7 @@ RSpec.describe Security::Finding, feature_category: :vulnerability_management do
 
       context 'when location contains the placeholder SHA' do
         let(:finding) do
-          create(:security_finding, :with_finding_data, scan: secret_detection_scan,
+          build_stubbed(:security_finding, :with_finding_data, scan: secret_detection_scan,
             location: { commit: { sha: ::Vulnerabilities::Finding::SECRET_DETECTION_DEFAULT_COMMIT_SHA } })
         end
 
@@ -981,7 +1151,7 @@ RSpec.describe Security::Finding, feature_category: :vulnerability_management do
 
       context 'when location does not contain a commit SHA' do
         let(:finding) do
-          create(:security_finding, :with_finding_data, scan: secret_detection_scan,
+          build_stubbed(:security_finding, :with_finding_data, scan: secret_detection_scan,
             location: { file: 'config/secrets.yml' })
         end
 
@@ -992,7 +1162,7 @@ RSpec.describe Security::Finding, feature_category: :vulnerability_management do
 
       context 'when location is not provided' do
         let(:finding) do
-          create(:security_finding, :with_finding_data, scan: secret_detection_scan)
+          build_stubbed(:security_finding, :with_finding_data, scan: secret_detection_scan)
         end
 
         it 'falls back to the pipeline SHA' do
@@ -1114,7 +1284,7 @@ RSpec.describe Security::Finding, feature_category: :vulnerability_management do
 
     context 'when location has file key' do
       let(:finding) do
-        create(:security_finding, :with_finding_data, location: { file: 'src/main.rb' })
+        build_stubbed(:security_finding, :with_finding_data, location: { file: 'src/main.rb' }, scan: scan_1)
       end
 
       it { is_expected.to eq('src/main.rb') }
@@ -1122,7 +1292,8 @@ RSpec.describe Security::Finding, feature_category: :vulnerability_management do
 
     context 'when location does not have file key' do
       let(:finding) do
-        create(:security_finding, :with_finding_data, location: { report_type: 'coverage_fuzzing' })
+        build_stubbed(:security_finding, :with_finding_data, location: { report_type: 'coverage_fuzzing' },
+          scan: scan_1)
       end
 
       it { is_expected.to be_nil }
@@ -1130,7 +1301,7 @@ RSpec.describe Security::Finding, feature_category: :vulnerability_management do
 
     context 'when location is empty' do
       let(:finding) do
-        create(:security_finding, :with_finding_data, location: {})
+        build_stubbed(:security_finding, :with_finding_data, location: {}, scan: scan_1)
       end
 
       it { is_expected.to be_nil }
@@ -1138,7 +1309,7 @@ RSpec.describe Security::Finding, feature_category: :vulnerability_management do
 
     context 'when location is nil' do
       let(:finding) do
-        create(:security_finding, location: nil)
+        build_stubbed(:security_finding, location: nil, scan: scan_1)
       end
 
       it { is_expected.to be_nil }
@@ -1147,27 +1318,33 @@ RSpec.describe Security::Finding, feature_category: :vulnerability_management do
 
   it_behaves_like 'policy auto-dismissable' do
     let_it_be(:policy_rule_attributes) { { file_path: 'test/**/*' } }
-    let_it_be(:scan) { create(:security_scan, project: project) }
+    let_it_be(:scan) do
+      create(:security_scan, project: project,
+        build: create(:ci_build, :success, pipeline: create(:ee_ci_pipeline, :success, project: project)))
+    end
 
-    let!(:matching_finding) do
+    let_it_be_with_refind(:matching_finding) do
       create(:security_finding, :with_finding_data, scan: scan, location: { file: 'test/spec/example_spec.rb' })
     end
 
-    let!(:non_matching_finding) do
+    let_it_be_with_refind(:non_matching_finding) do
       create(:security_finding, :with_finding_data, scan: scan, location: { file: 'src/main.c' })
     end
   end
 
   it_behaves_like 'policy severity overridable' do
     let_it_be(:policy_rule_attributes) { { file_path: 'test/**/*' } }
-    let_it_be(:scan) { create(:security_scan, project: project) }
+    let_it_be(:scan) do
+      create(:security_scan, project: project,
+        build: create(:ci_build, :success, pipeline: create(:ee_ci_pipeline, :success, project: project)))
+    end
 
-    let!(:matching_finding) do
+    let_it_be_with_refind(:matching_finding) do
       create(:security_finding, :with_finding_data, scan: scan, severity: :low,
         location: { file: 'test/spec/example_spec.rb' })
     end
 
-    let!(:non_matching_finding) do
+    let_it_be_with_refind(:non_matching_finding) do
       create(:security_finding, :with_finding_data, scan: scan, severity: :low,
         location: { file: 'src/main.c' })
     end

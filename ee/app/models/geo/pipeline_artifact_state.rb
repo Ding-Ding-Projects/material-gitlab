@@ -9,11 +9,11 @@ module Geo
     self.primary_key = :pipeline_artifact_id
 
     belongs_to :pipeline_artifact,
-      ->(artifact_state) { in_partition(artifact_state) },
       inverse_of: :pipeline_artifact_state,
-      partition_foreign_key: :partition_id,
-      class_name: '::Ci::PipelineArtifact'
+      class_name: '::Ci::PipelineArtifact',
+      foreign_key: [:pipeline_artifact_id, :partition_id],
+      primary_key: [:id, :partition_id]
 
-    partitionable scope: :pipeline_artifact, partitioned: true
+    partitionable partitioned: true
   end
 end

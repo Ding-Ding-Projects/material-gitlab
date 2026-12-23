@@ -8,6 +8,7 @@ import {
 } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
 import waitForPromises from 'helpers/wait_for_promises';
+import { stubComponent } from 'helpers/stub_component';
 import { mockTracking } from 'helpers/tracking_helper';
 import NoteActions from '~/rapid_diffs/app/discussions/note_actions.vue';
 import UserAccessRoleBadge from '~/vue_shared/components/user_access_role_badge.vue';
@@ -78,6 +79,15 @@ describe('NoteActions', () => {
       .at(0);
   const findFeedbackButton = () => wrapper.find('[data-testid="amazon-q-feedback-button"]');
   const findFeedbackModal = () => wrapper.findComponent({ ref: 'feedbackModal' });
+  const findCompactActionsGroup = () => wrapper.find('[data-testid="compact-actions-group"]');
+  const findEditMenuItem = () => wrapper.findComponent('[data-testid="edit-note-action"]');
+  const findViewSessionMenuItem = () =>
+    wrapper.findComponent('[data-testid="view-session-action"]');
+  const findInlineViewSessionButton = () =>
+    wrapper
+      .findAllComponents({ name: 'ViewSessionButton' })
+      .filter((button) => !button.props('asDropdownItem'))
+      .at(0);
 
   const createComponent = (props = {}) => {
     wrapper = shallowMount(NoteActions, {
@@ -93,6 +103,13 @@ describe('NoteActions', () => {
       },
       stubs: {
         EmojiPicker,
+        ViewSessionButton: stubComponent({
+          name: 'ViewSessionButton',
+          props: {
+            sessionId: { type: Number, required: true },
+            asDropdownItem: { type: Boolean, required: false, default: false },
+          },
+        }),
       },
     });
   };
@@ -108,11 +125,18 @@ describe('NoteActions', () => {
     describe('Author Badge', () => {
       const getBadge = () => findAccessRoleBadgeByText('Author');
 
-      it('renders the badge when isAuthor is true', () => {
-        createComponent({ isAuthor: true, noteableType: constants.COMMIT_NOTEABLE_TYPE });
-        const badge = getBadge();
-        expect(badge.exists()).toBe(true);
-        expect(badge.text()).toBe('Author');
+      describe('when isAuthor is true', () => {
+        let badge;
+
+        beforeEach(() => {
+          createComponent({ isAuthor: true, noteableType: constants.COMMIT_NOTEABLE_TYPE });
+          badge = getBadge();
+        });
+
+        it('renders the badge', () => {
+          expect(badge.exists()).toBe(true);
+          expect(badge.text()).toBe('Author');
+        });
       });
 
       it.each`
@@ -130,26 +154,40 @@ describe('NoteActions', () => {
     describe('Member Badge', () => {
       const getBadge = () => findAccessRoleBadgeByText('Maintainer');
 
-      it('renders the badge when accessLevel is provided', () => {
-        createComponent({ accessLevel: 'Maintainer', projectName: 'GitLab' });
-        const badge = getBadge();
-        expect(badge.exists()).toBe(true);
-        expect(badge.attributes('title')).toBe(
-          'This user has the maintainer role in the GitLab project.',
-        );
+      describe('when accessLevel is provided', () => {
+        let badge;
+
+        beforeEach(() => {
+          createComponent({ accessLevel: 'Maintainer', projectName: 'GitLab' });
+          badge = getBadge();
+        });
+
+        it('renders the badge', () => {
+          expect(badge.exists()).toBe(true);
+          expect(badge.attributes('title')).toBe(
+            'This user has the maintainer role in the GitLab project.',
+          );
+        });
       });
     });
 
     describe('Contributor Badge', () => {
       const getBadge = () => findAccessRoleBadgeByText('Contributor');
 
-      it('renders the badge when isContributor is true and no accessLevel is provided', () => {
-        createComponent({ isContributor: true, projectName: 'GitLab' });
-        const badge = getBadge();
-        expect(badge.exists()).toBe(true);
-        expect(badge.attributes('title')).toBe(
-          'This user has previously committed to the GitLab project.',
-        );
+      describe('when isContributor is true and no accessLevel is provided', () => {
+        let badge;
+
+        beforeEach(() => {
+          createComponent({ isContributor: true, projectName: 'GitLab' });
+          badge = getBadge();
+        });
+
+        it('renders the badge', () => {
+          expect(badge.exists()).toBe(true);
+          expect(badge.attributes('title')).toBe(
+            'This user has previously committed to the GitLab project.',
+          );
+        });
       });
 
       it('does not render if accessLevel is present', () => {
@@ -165,68 +203,117 @@ describe('NoteActions', () => {
   });
 
   describe('Main Actions', () => {
-    it('renders the EmojiPicker when canAwardEmoji is true', () => {
-      createComponent({ canAwardEmoji: true });
-      expect(findEmojiPicker().exists()).toBe(true);
+    describe('when canAwardEmoji is true', () => {
+      beforeEach(() => {
+        createComponent({ canAwardEmoji: true });
+      });
+
+      it('renders the EmojiPicker', () => {
+        expect(findEmojiPicker().exists()).toBe(true);
+      });
     });
 
-    it('emits award event when EmojiPicker is clicked', () => {
-      createComponent({ canAwardEmoji: true });
-      findEmojiPicker().vm.$emit('click', 'thumbsup');
-      expect(wrapper.emitted('award')).toEqual([['thumbsup']]);
+    describe('when EmojiPicker is clicked', () => {
+      beforeEach(() => {
+        createComponent({ canAwardEmoji: true });
+        findEmojiPicker().vm.$emit('click', 'thumbsup');
+      });
+
+      it('emits award event', () => {
+        expect(wrapper.emitted('award')).toEqual([['thumbsup']]);
+      });
     });
 
-    it('renders the ReplyButton when showReply is true', () => {
-      createComponent({ showReply: true });
-      expect(findReplyButton().exists()).toBe(true);
+    describe('when showReply is true', () => {
+      beforeEach(() => {
+        createComponent({ showReply: true });
+      });
+
+      it('renders the ReplyButton', () => {
+        expect(findReplyButton().exists()).toBe(true);
+      });
     });
 
-    it('emits start-replying when ReplyButton emits start-replying', () => {
-      createComponent({ showReply: true });
-      findReplyButton().vm.$emit('start-replying');
-      expect(wrapper.emitted('start-replying')).toEqual([[]]);
+    describe('when ReplyButton emits start-replying', () => {
+      beforeEach(() => {
+        createComponent({ showReply: true });
+        findReplyButton().vm.$emit('start-replying');
+      });
+
+      it('emits start-replying', () => {
+        expect(wrapper.emitted('start-replying')).toEqual([[]]);
+      });
     });
 
-    it('renders the Edit button when canEdit is true', () => {
-      createComponent({ canEdit: true });
-      const editButton = findEditButton();
-      expect(editButton.exists()).toBe(true);
-      expect(editButton.attributes('icon')).toBe('pencil');
-      expect(editButton.attributes('title')).toBe('Edit comment');
+    describe('when canEdit is true', () => {
+      let editButton;
+
+      beforeEach(() => {
+        createComponent({ canEdit: true });
+        editButton = findEditButton();
+      });
+
+      it('renders the Edit button', () => {
+        expect(editButton.exists()).toBe(true);
+        expect(editButton.attributes('icon')).toBe('pencil');
+        expect(editButton.attributes('title')).toBe('Edit comment');
+      });
     });
 
-    it('emits start-editing when the Edit button is clicked', () => {
-      createComponent({ canEdit: true });
-      findEditButton().vm.$emit('click');
-      expect(wrapper.emitted('start-editing')).toEqual([[]]);
+    describe('when the Edit button is clicked', () => {
+      beforeEach(() => {
+        createComponent({ canEdit: true });
+        findEditButton().vm.$emit('click');
+      });
+
+      it('emits start-editing', () => {
+        expect(wrapper.emitted('start-editing')).toEqual([[]]);
+      });
     });
 
     describe('Delete Button', () => {
-      it('renders the standalone Delete button when canDelete is true and canReportAsAbuse and noteUrl are false', () => {
-        createComponent({ canDelete: true, canReportAsAbuse: false, noteUrl: '' });
-        const deleteButton = findDeleteButton();
-        expect(deleteButton.exists()).toBe(true);
-        expect(deleteButton.attributes('icon')).toBe('remove');
-        expect(deleteButton.attributes('title')).toBe('Delete comment');
+      describe('when canDelete is true and canReportAsAbuse and noteUrl are false', () => {
+        let deleteButton;
+
+        beforeEach(() => {
+          createComponent({ canDelete: true, canReportAsAbuse: false, noteUrl: '' });
+          deleteButton = findDeleteButton();
+        });
+
+        it('renders the standalone Delete button', () => {
+          expect(deleteButton.exists()).toBe(true);
+          expect(deleteButton.attributes('icon')).toBe('remove');
+          expect(deleteButton.attributes('title')).toBe('Delete comment');
+        });
       });
 
-      it('emits delete event when the standalone Delete button is clicked', () => {
-        createComponent({ canDelete: true, canReportAsAbuse: false, noteUrl: '' });
-        findDeleteButton().vm.$emit('click');
-        expect(wrapper.emitted('delete')).toEqual([[]]);
+      describe('when the standalone Delete button is clicked', () => {
+        beforeEach(() => {
+          createComponent({ canDelete: true, canReportAsAbuse: false, noteUrl: '' });
+          findDeleteButton().vm.$emit('click');
+        });
+
+        it('emits delete event', () => {
+          expect(wrapper.emitted('delete')).toEqual([[]]);
+        });
       });
 
-      it.each`
+      describe.each`
         canDelete | canReportAsAbuse | noteUrl  | shouldShowStandalone
         ${true}   | ${false}         | ${''}    | ${true}
         ${false}  | ${false}         | ${''}    | ${false}
         ${true}   | ${true}          | ${''}    | ${false}
         ${true}   | ${false}         | ${'url'} | ${false}
       `(
-        'showDeleteAction is $shouldShowStandalone when canDelete is $canDelete, canReportAsAbuse is $canReportAsAbuse, and noteUrl is "$noteUrl"',
+        'canDelete is $canDelete, canReportAsAbuse is $canReportAsAbuse, and noteUrl is "$noteUrl"',
         ({ canDelete, canReportAsAbuse, noteUrl, shouldShowStandalone }) => {
-          createComponent({ canDelete, canReportAsAbuse, noteUrl });
-          expect(findAllDeleteButtons()).toHaveLength(shouldShowStandalone ? 1 : 0);
+          beforeEach(() => {
+            createComponent({ canDelete, canReportAsAbuse, noteUrl });
+          });
+
+          it(`showDeleteAction is ${shouldShowStandalone}`, () => {
+            expect(findAllDeleteButtons()).toHaveLength(shouldShowStandalone ? 1 : 0);
+          });
         },
       );
     });
@@ -239,74 +326,119 @@ describe('NoteActions', () => {
       expect(findMoreActionsDropdown().exists()).toBe(false);
     });
 
-    it('renders the dropdown when standalone delete button is not shown and logged in', () => {
-      createComponent({ canReportAsAbuse: true });
-      expect(findMoreActionsDropdown().exists()).toBe(true);
+    describe('when standalone delete button is not shown and logged in', () => {
+      beforeEach(() => {
+        createComponent({ canReportAsAbuse: true });
+      });
+
+      it('renders the dropdown', () => {
+        expect(findMoreActionsDropdown().exists()).toBe(true);
+      });
     });
 
     describe('Copy Link Action', () => {
-      it('shows Copy Link when noteUrl is provided', () => {
-        createComponent({ noteUrl: 'http://note.url' });
-        expect(findMoreActionsDropdown().text().includes('Copy link')).toBe(true);
+      describe('when noteUrl is provided', () => {
+        beforeEach(() => {
+          createComponent({ noteUrl: 'http://note.url' });
+        });
+
+        it('shows Copy Link', () => {
+          expect(findMoreActionsDropdown().text().includes('Copy link')).toBe(true);
+        });
       });
 
-      it('hides Copy Link when noteUrl is empty', () => {
-        createComponent({ noteUrl: '' });
-        expect(findMoreActionsDropdown().text().includes('Copy link')).toBe(false);
+      describe('when noteUrl is empty', () => {
+        beforeEach(() => {
+          createComponent({ noteUrl: '' });
+        });
+
+        it('hides Copy Link', () => {
+          expect(findMoreActionsDropdown().text().includes('Copy link')).toBe(false);
+        });
       });
 
-      it('copies URL and shows toast when copy link is clicked', async () => {
-        copyToClipboard.mockResolvedValue();
-        createComponent({ noteUrl: 'http://note.url' });
+      describe('when copy link is clicked', () => {
+        beforeEach(async () => {
+          copyToClipboard.mockResolvedValue();
+          createComponent({ noteUrl: 'http://note.url' });
 
-        findCopyLinkButton().vm.$emit('action');
-        await waitForPromises();
+          findCopyLinkButton().vm.$emit('action');
+          await waitForPromises();
+        });
 
-        expect(copyToClipboard).toHaveBeenCalledWith('http://note.url');
-        expect(toast.show).toHaveBeenCalledWith('Link copied to clipboard.');
+        it('copies URL and shows toast', () => {
+          expect(copyToClipboard).toHaveBeenCalledWith('http://note.url');
+          expect(toast.show).toHaveBeenCalledWith('Link copied to clipboard.');
+        });
       });
 
-      it('shows toast even when clipboard copy fails', async () => {
-        copyToClipboard.mockRejectedValue(new Error('Copy failed'));
-        createComponent({ noteUrl: 'http://note.url' });
+      describe('when clipboard copy fails', () => {
+        beforeEach(async () => {
+          copyToClipboard.mockRejectedValue(new Error('Copy failed'));
+          createComponent({ noteUrl: 'http://note.url' });
 
-        findCopyLinkButton().vm.$emit('action');
-        await waitForPromises();
+          findCopyLinkButton().vm.$emit('action');
+          await waitForPromises();
+        });
 
-        expect(toast.show).toHaveBeenCalledWith('Link copied to clipboard.');
+        it('still shows toast', () => {
+          expect(toast.show).toHaveBeenCalledWith('Link copied to clipboard.');
+        });
       });
     });
 
     describe('Grouped Actions', () => {
       it('renders a bordered group for reporting abuse and editing', () => {
         createComponent({ canReportAsAbuse: true, canEdit: true });
-        expect(wrapper.findComponent(GlDisclosureDropdownGroup).props('bordered')).toBe(true);
+        const groups = wrapper.findAllComponents(GlDisclosureDropdownGroup);
+        expect(groups).toHaveLength(2);
+        expect(groups.at(1).props('bordered')).toBe(true);
       });
 
-      it('renders Report abuse when canReportAsAbuse is true', () => {
-        createComponent({ canReportAsAbuse: true });
-        expect(findReportAbuseItem().exists()).toBe(true);
-        expect(findReportAbuseItem().text()).toBe('Report abuse');
+      describe('when canReportAsAbuse is true', () => {
+        beforeEach(() => {
+          createComponent({ canReportAsAbuse: true });
+        });
+
+        it('renders Report abuse', () => {
+          expect(findReportAbuseItem().exists()).toBe(true);
+          expect(findReportAbuseItem().text()).toBe('Report abuse');
+        });
       });
 
-      it('renders Delete comment dropdown item when canEdit is true', () => {
-        createComponent({ canEdit: true, canReportAsAbuse: true });
-        expect(findDropdownDeleteButton().exists()).toBe(true);
+      describe('when canEdit is true', () => {
+        beforeEach(() => {
+          createComponent({ canEdit: true, canReportAsAbuse: true });
+        });
+
+        it('renders Delete comment dropdown item', () => {
+          expect(findDropdownDeleteButton().exists()).toBe(true);
+        });
       });
 
-      it('does not render Delete comment dropdown item when canEdit is false', () => {
-        createComponent({ canEdit: false, canReportAsAbuse: true });
-        expect(
-          wrapper
-            .findAllComponents(GlDisclosureDropdownItem)
-            .filter((item) => item.text() === 'Delete comment'),
-        ).toHaveLength(0);
+      describe('when canEdit is false', () => {
+        beforeEach(() => {
+          createComponent({ canEdit: false, canReportAsAbuse: true });
+        });
+
+        it('does not render Delete comment dropdown item', () => {
+          expect(
+            wrapper
+              .findAllComponents(GlDisclosureDropdownItem)
+              .filter((item) => item.text() === 'Delete comment'),
+          ).toHaveLength(0);
+        });
       });
 
-      it('emits delete event when the dropdown Delete comment item is clicked', () => {
-        createComponent({ canEdit: true, canReportAsAbuse: true });
-        findDropdownDeleteButton().vm.$emit('action');
-        expect(wrapper.emitted('delete')).toEqual([[]]);
+      describe('when the dropdown Delete comment item is clicked', () => {
+        beforeEach(() => {
+          createComponent({ canEdit: true, canReportAsAbuse: true });
+          findDropdownDeleteButton().vm.$emit('action');
+        });
+
+        it('emits delete event', () => {
+          expect(wrapper.emitted('delete')).toEqual([[]]);
+        });
       });
     });
   });
@@ -315,40 +447,69 @@ describe('NoteActions', () => {
     const findResolveButton = () =>
       wrapper.findComponent('[data-testid="resolve-discussion-button"]');
 
-    it('renders when canResolve is true', () => {
-      createComponent({ canResolve: true });
-      expect(findResolveButton().exists()).toBe(true);
+    describe('when canResolve is true', () => {
+      beforeEach(() => {
+        createComponent({ canResolve: true });
+      });
+
+      it('renders', () => {
+        expect(findResolveButton().exists()).toBe(true);
+      });
     });
 
-    it('does not render when canResolve is false', () => {
-      createComponent({ canResolve: false });
-      expect(findResolveButton().exists()).toBe(false);
+    describe('when canResolve is false', () => {
+      beforeEach(() => {
+        createComponent({ canResolve: false });
+      });
+
+      it('does not render', () => {
+        expect(findResolveButton().exists()).toBe(false);
+      });
     });
 
-    it('shows check-circle icon when unresolved', () => {
-      createComponent({ canResolve: true, isResolved: false });
-      expect(findResolveButton().props('icon')).toBe('check-circle');
+    describe('when unresolved', () => {
+      beforeEach(() => {
+        createComponent({ canResolve: true, isResolved: false });
+      });
+
+      it('shows check-circle icon', () => {
+        expect(findResolveButton().props('icon')).toBe('check-circle');
+      });
     });
 
-    it('shows check-circle-filled icon when resolved', () => {
-      createComponent({ canResolve: true, isResolved: true });
-      expect(findResolveButton().props('icon')).toBe('check-circle-filled');
+    describe('when resolved', () => {
+      beforeEach(() => {
+        createComponent({ canResolve: true, isResolved: true });
+      });
+
+      it('shows check-circle-filled icon', () => {
+        expect(findResolveButton().props('icon')).toBe('check-circle-filled');
+      });
+
+      it('applies success text class', () => {
+        expect(findResolveButton().classes()).toContain('!gl-text-success');
+      });
     });
 
-    it('applies success text class when resolved', () => {
-      createComponent({ canResolve: true, isResolved: true });
-      expect(findResolveButton().classes()).toContain('!gl-text-success');
+    describe('when resolving', () => {
+      beforeEach(() => {
+        createComponent({ canResolve: true, isResolving: true });
+      });
+
+      it('shows loading state', () => {
+        expect(findResolveButton().props('loading')).toBe(true);
+      });
     });
 
-    it('shows loading state when resolving', () => {
-      createComponent({ canResolve: true, isResolving: true });
-      expect(findResolveButton().props('loading')).toBe(true);
-    });
+    describe('when clicked', () => {
+      beforeEach(() => {
+        createComponent({ canResolve: true });
+        findResolveButton().vm.$emit('click');
+      });
 
-    it('emits resolve event when clicked', () => {
-      createComponent({ canResolve: true });
-      findResolveButton().vm.$emit('click');
-      expect(wrapper.emitted('resolve')).toEqual([[]]);
+      it('emits resolve event', () => {
+        expect(wrapper.emitted('resolve')).toEqual([[]]);
+      });
     });
 
     it('shows correct tooltip for unresolved thread', () => {
@@ -368,31 +529,54 @@ describe('NoteActions', () => {
       expect(findAbuseDrawer().exists()).toBe(false);
     });
 
-    it('opens the drawer when Report abuse is clicked', async () => {
-      createComponent({ canReportAsAbuse: true, noteUrl: 'url' });
-      findReportAbuseItem().vm.$emit('action');
-      await nextTick();
-      const abuseDrawer = findAbuseDrawer();
+    describe('when Report abuse is clicked', () => {
+      let abuseDrawer;
 
-      expect(abuseDrawer.exists()).toBe(true);
-      expect(abuseDrawer.props()).toMatchObject({
-        reportedUserId: defaultProps.authorId,
-        reportedFromUrl: 'url',
-        showDrawer: true,
+      beforeEach(async () => {
+        createComponent({ canReportAsAbuse: true, noteUrl: 'url' });
+        findReportAbuseItem().vm.$emit('action');
+        await nextTick();
+        abuseDrawer = findAbuseDrawer();
+      });
+
+      it('opens the drawer', () => {
+        expect(abuseDrawer.exists()).toBe(true);
+        expect(abuseDrawer.props()).toMatchObject({
+          reportedUserId: defaultProps.authorId,
+          reportedFromUrl: 'url',
+          showDrawer: true,
+        });
       });
     });
 
-    it('closes the drawer when close-drawer is emitted', async () => {
-      createComponent({ canReportAsAbuse: true });
-      findReportAbuseItem().vm.$emit('action');
+    describe('when close-drawer is emitted', () => {
+      beforeEach(async () => {
+        createComponent({ canReportAsAbuse: true });
+        findReportAbuseItem().vm.$emit('action');
 
-      await nextTick();
+        await nextTick();
 
-      const abuseDrawer = findAbuseDrawer();
-      abuseDrawer.vm.$emit('close-drawer');
-      await nextTick();
+        const abuseDrawer = findAbuseDrawer();
+        abuseDrawer.vm.$emit('close-drawer');
+        await nextTick();
+      });
 
-      expect(findAbuseDrawer().exists()).toBe(false);
+      it('closes the drawer', () => {
+        expect(findAbuseDrawer().exists()).toBe(false);
+      });
+    });
+
+    describe('when a posting user is given', () => {
+      beforeEach(() => {
+        createComponent({ canReportAsAbuse: true, reportedUserId: 99 });
+      });
+
+      it('reports the posting user', async () => {
+        findReportAbuseItem().vm.$emit('action');
+        await nextTick();
+
+        expect(findAbuseDrawer().props('reportedUserId')).toBe(99);
+      });
     });
   });
 
@@ -406,27 +590,36 @@ describe('NoteActions', () => {
         expect(findFeedbackButton().exists()).toBe(true);
       });
 
-      it('renders the feedback modal when feedback has not been received', () => {
-        expect(findFeedbackModal().exists()).toBe(true);
+      describe('when feedback has not been received', () => {
+        it('renders the feedback modal', () => {
+          expect(findFeedbackModal().exists()).toBe(true);
+        });
       });
 
-      it('tracks feedback with the correct parameters when submitted', () => {
-        const trackingSpy = mockTracking(undefined, wrapper.element, jest.spyOn);
-        const feedbackData = {
-          feedbackOptions: ['helpful'],
-          extendedFeedback: 'Great review!',
-        };
+      describe('when submitted', () => {
+        let trackingSpy;
+        let feedbackData;
 
-        findFeedbackModal().vm.$emit('feedback-submitted', feedbackData);
+        beforeEach(() => {
+          trackingSpy = mockTracking(undefined, wrapper.element, jest.spyOn);
+          feedbackData = {
+            feedbackOptions: ['helpful'],
+            extendedFeedback: 'Great review!',
+          };
 
-        expect(trackingSpy).toHaveBeenCalledWith(undefined, 'amazon_q_code_review_feedback', {
-          action: 'amazon_q',
-          label: 'code_review_feedback',
-          property: feedbackData.feedbackOptions,
-          extra: {
-            extendedFeedback: feedbackData.extendedFeedback,
-            note_id: 1,
-          },
+          findFeedbackModal().vm.$emit('feedback-submitted', feedbackData);
+        });
+
+        it('tracks feedback with the correct parameters', () => {
+          expect(trackingSpy).toHaveBeenCalledWith(undefined, 'amazon_q_code_review_feedback', {
+            action: 'amazon_q',
+            label: 'code_review_feedback',
+            property: feedbackData.feedbackOptions,
+            extra: {
+              extendedFeedback: feedbackData.extendedFeedback,
+              note_id: 1,
+            },
+          });
         });
       });
 
@@ -451,6 +644,91 @@ describe('NoteActions', () => {
       it('does not render the feedback modal', () => {
         expect(findFeedbackModal().exists()).toBe(false);
       });
+    });
+  });
+
+  describe('view session button', () => {
+    const findViewSessionButton = () => wrapper.findComponent({ name: 'ViewSessionButton' });
+
+    describe('when the note has no linked session', () => {
+      beforeEach(() => {
+        createComponent();
+      });
+
+      it('does not render the view session button', () => {
+        expect(findViewSessionButton().exists()).toBe(false);
+      });
+    });
+
+    describe('when the note has a linked session', () => {
+      beforeEach(() => {
+        createComponent({ duoSessionId: 42 });
+      });
+
+      it('renders the view session button', () => {
+        expect(findViewSessionButton().exists()).toBe(true);
+      });
+
+      it('passes the session id to the view session button', () => {
+        expect(findViewSessionButton().props('sessionId')).toBe(42);
+      });
+    });
+  });
+
+  describe('narrow-width actions', () => {
+    it('hides the inline view session and edit buttons below the discussion sm breakpoint', () => {
+      createComponent({ canEdit: true, duoSessionId: 42 });
+
+      expect(findInlineViewSessionButton().classes()).toContain('@max-sm/discussion:gl-hidden');
+      expect(findEditButton().classes()).toContain('@max-sm/discussion:gl-hidden');
+    });
+
+    it('renders the actions group first in the overflow menu, hidden at the discussion sm breakpoint', () => {
+      createComponent({ canEdit: true, duoSessionId: 42 });
+
+      expect(findCompactActionsGroup().classes()).toContain('@sm/discussion:gl-hidden');
+      expect(wrapper.findAllComponents(GlDisclosureDropdownGroup).at(0).element).toBe(
+        findCompactActionsGroup().element,
+      );
+    });
+
+    describe('when the note has a linked session', () => {
+      it('renders the view session menu item', () => {
+        createComponent({ duoSessionId: 42 });
+
+        expect(findViewSessionMenuItem().props()).toMatchObject({
+          sessionId: 42,
+          asDropdownItem: true,
+        });
+        expect(findEditMenuItem().exists()).toBe(false);
+      });
+    });
+
+    describe('when there is no linked session', () => {
+      beforeEach(() => {
+        createComponent({ canEdit: true });
+      });
+
+      it('renders only the edit menu item', () => {
+        expect(findViewSessionMenuItem().exists()).toBe(false);
+        expect(findEditMenuItem().text()).toBe('Edit comment');
+      });
+    });
+
+    it('does not render the actions group without a linked session or edit permission', () => {
+      createComponent({ canReportAsAbuse: true });
+
+      expect(findMoreActionsDropdown().exists()).toBe(true);
+      expect(findCompactActionsGroup().exists()).toBe(false);
+    });
+
+    it('emits start-editing from the edit menu item, like the inline button', () => {
+      createComponent({ canEdit: true });
+
+      findEditMenuItem().vm.$emit('action');
+      findEditButton().vm.$emit('click');
+
+      expect(wrapper.emitted('start-editing')).toEqual([[], []]);
     });
   });
 });

@@ -18,9 +18,8 @@ module Users
         user_cache_key
       ]
 
-      if forked_from = event.project.forked_from_project
-        keys << project_cache_key(forked_from)
-      end
+      forked_from = event.project.forked_from_project
+      keys << project_cache_key(forked_from) if forked_from
 
       keys.each { |key| set_key(key, event.id) }
     end
@@ -46,7 +45,8 @@ module Users
 
       return unless event_id
 
-      unless (event = find_event_in_database(event_id))
+      event = find_event_in_database(event_id)
+      unless event
         # We don't want to keep querying the same data over and over when a
         # merge request has been created, thus we remove the key if no event
         # (meaning an MR was created) is returned.

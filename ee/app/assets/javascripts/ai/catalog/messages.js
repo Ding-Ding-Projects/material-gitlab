@@ -3,6 +3,7 @@ import {
   AI_CATALOG_TYPE_AGENT,
   AI_CATALOG_TYPE_FLOW,
   AI_CATALOG_TYPE_THIRD_PARTY_FLOW,
+  AI_CATALOG_TYPE_SKILL,
 } from './constants';
 
 export const AGENT_MESSAGES = {
@@ -21,7 +22,7 @@ export const AGENT_MESSAGES = {
       'AICatalog|Are you sure you want to disable agent %{name}? The agent will no longer work in this project.',
     ),
     confirmMessageGroup: s__(
-      'AICatalog|Are you sure you want to disable agent %{name}? The agent will also be disabled from any projects in this group.',
+      'AICatalog|Are you sure you want to disable agent %{name}? The agent will no longer work for any projects in this group.',
     ),
   },
   index: {
@@ -95,7 +96,7 @@ export const FLOW_MESSAGES = {
       'AICatalog|Are you sure you want to disable flow %{name}? The flow, its service account, and any associated triggers will no longer work in this project.',
     ),
     confirmMessageGroup: s__(
-      'AICatalog|Are you sure you want to disable flow %{name}? The flow will also be disabled from any projects in this group.',
+      'AICatalog|Are you sure you want to disable flow %{name}? The flow will no longer work for any projects in this group.',
     ),
   },
   index: {
@@ -169,8 +170,56 @@ export const THIRD_PARTY_FLOW_MESSAGES = {
   },
 };
 
+export const SKILL_MESSAGES = {
+  common: {
+    label: s__('AICatalog|skill'),
+    pluralLabel: s__('AICatalog|skills'),
+    pageTitle: s__('AICatalog|Skills'),
+    errorMessage: s__('AICatalog|Skill does not exist'),
+    notFoundTitle: s__('AICatalog|Skill not found.'),
+  },
+  disable: {
+    success: s__('AICatalog|Skill disabled in this %{namespaceType}.'),
+    error: s__('AICatalog|Failed to disable skill'),
+    confirmTitleTemplate: s__('AICatalog|Disable skill from this %{namespaceType}'),
+    confirmMessageProject: s__(
+      'AICatalog|Are you sure you want to disable skill %{name}? The skill will no longer be enabled in this project.',
+    ),
+    confirmMessageGroup: s__(
+      'AICatalog|Are you sure you want to disable skill %{name}? The skill will also be disabled from any projects in this group.',
+    ),
+  },
+  index: {
+    errorMessage: s__('AICatalog|There was a problem fetching skills.'),
+    exploreEmptyStateTitle: s__('AICatalog|Give agents expertise for specific tasks'),
+    exploreEmptyStateDescription: s__(
+      'AICatalog|A skill includes the knowledge and workflow for a specific task, like reviewing Terraform plans or writing release notes.',
+    ),
+    exploreEmptyStateHelpText: s__('AICatalog|Learn how to add a skill'),
+    emptyStateTitleTemplate: s__('AICatalog|Use skills in your %{namespaceType}.'),
+    emptyStateDescription: s__(
+      'AICatalog|Skills extend agents with instructions kept in a project repository.',
+    ),
+    itemTypeDisabledCanAdminAlert: s__('AICatalog|Skills are inactive for all projects.'),
+    itemTypeDisabledAlert: s__('AICatalog|Skills are inactive for all projects.'),
+    duoSettingsDisabledEnabledTooltip: s__(
+      'AICatalog|Enabling skills is turned off. Contact an administrator to change this.',
+    ),
+  },
+  show: {
+    enableErrorTitle: s__('AICatalog|Could not enable skill'),
+    enableToastTemplate: s__('AICatalog|Skill enabled in %{name}.'),
+    enableErrorTemplate: s__(
+      'AICatalog|Could not enable skill in the %{target}. Check that the %{target} meets the %{linkStart}prerequisites%{linkEnd} and try again.',
+    ),
+    disableErrorTemplate: s__('AICatalog|Failed to disable skill. %{error}'),
+    reportErrorTemplate: s__('AICatalog|Failed to report skill. %{error}'),
+  },
+};
+
 export const MESSAGES_BY_TYPE = {
   [AI_CATALOG_TYPE_AGENT]: AGENT_MESSAGES,
   [AI_CATALOG_TYPE_FLOW]: FLOW_MESSAGES,
   [AI_CATALOG_TYPE_THIRD_PARTY_FLOW]: THIRD_PARTY_FLOW_MESSAGES,
+  [AI_CATALOG_TYPE_SKILL]: SKILL_MESSAGES,
 };

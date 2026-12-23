@@ -8,6 +8,7 @@ module Types
         description 'Composer metadata'
 
         authorize :read_package
+        authorize_granular_token parent_authorizes: :read_package
 
         field :composer_json, Types::Packages::Composer::JsonType, null: false,
           description: 'Data of the Composer JSON file.'

@@ -4,6 +4,7 @@ import { mountExtended, extendedWrapper } from 'helpers/vue_test_utils_helper';
 import DependenciesTable from 'ee/dependencies/components/dependencies_table.vue';
 import DependencyLicenseLinks from 'ee/dependencies/components/dependency_license_links.vue';
 import DependencyVulnerabilities from 'ee/dependencies/components/dependency_vulnerabilities.vue';
+import MalwareBadge from 'ee/vulnerability_management_domain/components/malware_badge.vue';
 import DependencyLocationCount from 'ee/dependencies/components/dependency_location_count.vue';
 import DependencyProjectCount from 'ee/dependencies/components/dependency_project_count.vue';
 import DependencyRefCount from 'ee/dependencies/components/dependency_ref_count.vue';
@@ -38,7 +39,7 @@ describe('DependenciesTable component', () => {
         DependencyLocationCount: false,
       },
       provide: {
-        glFeatures: { maliciousPackageDetection: true },
+        glFeatures: {},
         ...basicAppProps,
         ...provide,
       },
@@ -240,7 +241,7 @@ describe('DependenciesTable component', () => {
             makeDependency({ vulnerabilities: [], vulnerabilityCount: 0, occurrenceId: 2 }),
             // Guarantee that the component doesn't mutate these, but still
             // maintains its row-toggling behaviour (i.e., via _showDetails)
-          ].map(Object.freeze);
+          ].map((dependency) => Object.freeze(dependency));
 
           createComponent({
             propsData: {
@@ -338,8 +339,10 @@ describe('DependenciesTable component', () => {
       });
     });
 
-    it('displays unknown when packager is not set', () => {
-      expect(wrapper.findByTestId('packager-cell').text()).toBe('unknown');
+    describe('when packager is not set', () => {
+      it('displays unknown', () => {
+        expect(wrapper.findByTestId('packager-cell').text()).toBe('unknown');
+      });
     });
   });
 
@@ -349,7 +352,14 @@ describe('DependenciesTable component', () => {
     const createComponentWithRefs = ({ propsData, provide } = {}) => {
       createComponent({
         propsData: {
-          dependencies: [makeDependency({ trackedRefsCount: mockTrackedRefsCount })],
+          dependencies: [
+            makeDependency({
+              trackedRefsCount: mockTrackedRefsCount,
+              componentId: 1,
+              componentVersionId: 2,
+              projectCount: 1,
+            }),
+          ],
           isLoading: false,
           ...propsData,
         },
@@ -373,25 +383,33 @@ describe('DependenciesTable component', () => {
       expect(findDependencyRefCount().props('trackedRefsCount')).toBe(mockTrackedRefsCount);
     });
 
-    it.each`
+    describe.each`
       scenario                        | provide
       ${'the namespace is a group'}   | ${{ namespaceType: 'group' }}
       ${'projectFullPath is missing'} | ${{ projectFullPath: '' }}
-    `('does not render the "Refs" header when $scenario', ({ provide }) => {
-      createComponentWithRefs({ provide });
+    `('when $scenario', ({ provide }) => {
+      beforeEach(() => {
+        createComponentWithRefs({ provide });
+      });
 
-      expect(findHeaderLabels()).not.toContain('Refs');
+      it('does not render the "Refs" header', () => {
+        expect(findHeaderLabels()).not.toContain('Refs');
+      });
     });
 
-    it.each`
+    describe.each`
       scenario                                       | glFeatures
       ${'vulnerabilitiesAcrossContexts is disabled'} | ${{ vulnerabilitiesAcrossContexts: false, projectDependencyTrackedRef: true }}
       ${'projectDependencyTrackedRef is disabled'}   | ${{ vulnerabilitiesAcrossContexts: true, projectDependencyTrackedRef: false }}
       ${'both FFs are disabled'}                     | ${{ vulnerabilitiesAcrossContexts: false, projectDependencyTrackedRef: false }}
-    `('does not render the "Refs" header when $scenario', ({ glFeatures }) => {
-      createComponentWithRefs({ provide: { glFeatures } });
+    `('when $scenario', ({ glFeatures }) => {
+      beforeEach(() => {
+        createComponentWithRefs({ provide: { glFeatures } });
+      });
 
-      expect(findHeaderLabels()).not.toContain('Refs');
+      it('does not render the "Refs" header', () => {
+        expect(findHeaderLabels()).not.toContain('Refs');
+      });
     });
   });
 
@@ -410,17 +428,21 @@ describe('DependenciesTable component', () => {
         });
       });
 
-      it('passes the correct prop to the DependencyPathDrawer component when triggered', async () => {
-        const { name, version } = dependency;
+      describe('when triggered', () => {
+        beforeEach(async () => {
+          findDependencyLocation().vm.$emit('click-dependency-path');
 
-        findDependencyLocation().vm.$emit('click-dependency-path');
+          await nextTick();
+        });
 
-        await nextTick();
+        it('passes the correct prop to the DependencyPathDrawer component', () => {
+          const { name, version } = dependency;
 
-        expect(findDependencyPathDrawer().props()).toMatchObject({
-          showDrawer: true,
-          component: { name, version },
-          occurrenceId: 1,
+          expect(findDependencyPathDrawer().props()).toMatchObject({
+            showDrawer: true,
+            component: { name, version },
+            occurrenceId: 1,
+          });
         });
       });
     });
@@ -446,32 +468,37 @@ describe('DependenciesTable component', () => {
         expect(findDependencyPathButtons()).toHaveLength(0);
       });
 
-      it('passes the correct props and only locations with dependency paths to the DependencyPathDrawer component when triggered', async () => {
-        const { name, version } = dependency;
-        const emittedItem = [
-          {
-            project: { name: 'emitted-project', fullPath: 'group-1/emitted-project' },
+      describe('when triggered', () => {
+        beforeEach(async () => {
+          const emittedItem = [
+            {
+              project: { name: 'emitted-project', fullPath: 'group-1/emitted-project' },
+              occurrenceId: 1,
+              hasDependencyPaths: true,
+            },
+            {
+              project: { name: 'emitted-project-2', fullPath: 'group-1/emitted-project-2' },
+              occurrenceId: 2,
+              hasDependencyPaths: false,
+            },
+          ];
+
+          findDependencyLocationCount().vm.$emit('click-dependency-path', emittedItem);
+
+          await nextTick();
+        });
+
+        it('passes the correct props and only locations with dependency paths to the DependencyPathDrawer component', () => {
+          const { name, version } = dependency;
+
+          expect(findDependencyPathDrawer().props()).toMatchObject({
+            showDrawer: true,
+            component: { name, version },
+            dropdownItems: [
+              { value: 1, text: 'emitted-project', fullPath: 'group-1/emitted-project' },
+            ],
             occurrenceId: 1,
-            hasDependencyPaths: true,
-          },
-          {
-            project: { name: 'emitted-project-2', fullPath: 'group-1/emitted-project-2' },
-            occurrenceId: 2,
-            hasDependencyPaths: false,
-          },
-        ];
-
-        findDependencyLocationCount().vm.$emit('click-dependency-path', emittedItem);
-
-        await nextTick();
-
-        expect(findDependencyPathDrawer().props()).toMatchObject({
-          showDrawer: true,
-          component: { name, version },
-          dropdownItems: [
-            { value: 1, text: 'emitted-project', fullPath: 'group-1/emitted-project' },
-          ],
-          occurrenceId: 1,
+          });
         });
       });
     });
@@ -483,7 +510,8 @@ describe('DependenciesTable component', () => {
         { name: 'malicious-pkg', malware: true, occurrenceId: 1 },
         { name: 'safe-pkg', malware: false, occurrenceId: 2 },
       ];
-      const createMalwareDependencies = () => dependencies.map(makeDependency);
+      const createMalwareDependencies = () =>
+        dependencies.map((dependency) => makeDependency(dependency));
 
       const findMalwareBadge = () => wrapper.findByTestId('malware-badge');
 
@@ -497,8 +525,7 @@ describe('DependenciesTable component', () => {
       });
 
       it('displays the malware badge for dependencies flagged as malware', () => {
-        expect(findMalwareBadge().attributes('variant')).toBe('danger');
-        expect(findMalwareBadge().attributes('icon')).toBe('bug');
+        expect(findMalwareBadge().exists()).toBe(true);
       });
 
       it.each(dependencies)(
@@ -519,26 +546,10 @@ describe('DependenciesTable component', () => {
         expect(safeRow.findByTestId('malware-badge').exists()).toBe(false);
       });
 
-      it('shows a tooltip on the malware badge', () => {
-        expect(findMalwareBadge().attributes('title')).toBe(
+      it('hands the malware badge the package-specific tooltip', () => {
+        expect(wrapper.findComponent(MalwareBadge).props('tooltip')).toBe(
           'This package has been identified as malware',
         );
-      });
-
-      describe('when maliciousPackageDetection feature flag is disabled', () => {
-        it('does not display the malware badge', () => {
-          createComponent({
-            propsData: {
-              dependencies: createMalwareDependencies(),
-              isLoading: false,
-            },
-            provide: {
-              glFeatures: { maliciousPackageDetection: false },
-            },
-          });
-
-          expect(findMalwareBadge().exists()).toBe(false);
-        });
       });
     });
 
@@ -559,7 +570,7 @@ describe('DependenciesTable component', () => {
           }),
           // Guarantee that the component doesn't mutate these, but still
           // maintains its row-toggling behaviour (i.e., via _showDetails)
-        ].map(Object.freeze);
+        ].map((dependency) => Object.freeze(dependency));
 
         createComponent({
           propsData: {
@@ -604,7 +615,7 @@ describe('DependenciesTable component', () => {
               componentId: 2,
               policyDismissals: [],
             }),
-          ].map(Object.freeze);
+          ].map((dependency) => Object.freeze(dependency));
 
           createComponent({
             propsData: {
@@ -634,33 +645,37 @@ describe('DependenciesTable component', () => {
           expect(badges).toHaveLength(0);
         });
 
-        it('renders a single policy violation badge when vulnerability policy violations and dismissals both exist', () => {
-          createComponent({
-            propsData: {
-              dependencies: [
-                makeDependency({
-                  name: 'lodash',
-                  occurrenceCount: 1,
-                  projectCount: 1,
-                  componentId: 1,
-                  vulnerabilities: { nodes: [{ id: 1, policyViolations: true }] },
-                  vulnerabilityCount: 1,
-                  policyDismissals: [
-                    {
-                      id: 1,
-                      projectId: 10,
-                      projectName: 'Project A',
-                      projectPath: 'group/project-a',
-                    },
-                  ],
-                }),
-              ],
-              isLoading: false,
-            },
-            provide: { namespaceType: 'group' },
+        describe('when vulnerability policy violations and dismissals both exist', () => {
+          beforeEach(() => {
+            createComponent({
+              propsData: {
+                dependencies: [
+                  makeDependency({
+                    name: 'lodash',
+                    occurrenceCount: 1,
+                    projectCount: 1,
+                    componentId: 1,
+                    vulnerabilities: { nodes: [{ id: 1, policyViolations: true }] },
+                    vulnerabilityCount: 1,
+                    policyDismissals: [
+                      {
+                        id: 1,
+                        projectId: 10,
+                        projectName: 'Project A',
+                        projectPath: 'group/project-a',
+                      },
+                    ],
+                  }),
+                ],
+                isLoading: false,
+              },
+              provide: { namespaceType: 'group' },
+            });
           });
 
-          expect(wrapper.findAllByTestId('policy-violation-badge')).toHaveLength(1);
+          it('renders a single policy violation badge', () => {
+            expect(wrapper.findAllByTestId('policy-violation-badge')).toHaveLength(1);
+          });
         });
       });
 
@@ -677,7 +692,7 @@ describe('DependenciesTable component', () => {
                 { id: 2, projectId: 10, projectName: 'Project A', projectPath: 'group/project-a' },
               ],
             }),
-          ].map(Object.freeze);
+          ].map((dependency) => Object.freeze(dependency));
 
           createComponent({
             propsData: {
@@ -713,7 +728,7 @@ describe('DependenciesTable component', () => {
         makeDependency({ vulnerabilities: [], vulnerabilityCount: 0, occurrenceId: 2 }),
         // Guarantee that the component doesn't mutate these, but still
         // maintains its row-toggling behaviour (i.e., via _showDetails)
-      ].map(Object.freeze);
+      ].map((dependency) => Object.freeze(dependency));
 
       createComponent({
         propsData: {

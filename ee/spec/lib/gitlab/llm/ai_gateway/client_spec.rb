@@ -11,7 +11,6 @@ RSpec.describe Gitlab::Llm::AiGateway::Client, feature_category: :ai_abstraction
 
   let(:expected_body) { { prompt: 'anything' } }
   let(:timeout) { Gitlab::AiGateway.timeout }
-  let(:service) { instance_double(CloudConnector::BaseAvailableServiceData, name: :test) }
   let(:enabled_by_namespace_ids) { [1, 2] }
   let(:enablement_type) { 'add_on' }
   let(:auth_response) do
@@ -47,7 +46,7 @@ RSpec.describe Gitlab::Llm::AiGateway::Client, feature_category: :ai_abstraction
   let(:response_body) { expected_response.to_json }
   let(:http_status) { 200 }
   let(:response_headers) { { 'Content-Type' => 'application/json' } }
-  let(:logger) { instance_double('Gitlab::Llm::Logger') }
+  let(:logger) { instance_double(Gitlab::Llm::Logger) }
 
   before do
     allow(Gitlab::Llm::Logger).to receive(:build).and_return(logger)
@@ -138,49 +137,125 @@ RSpec.describe Gitlab::Llm::AiGateway::Client, feature_category: :ai_abstraction
     end
 
     context 'when response includes token usage' do
-      let(:expected_response) do
-        { "response" => "Response", "usage" => { "input_tokens" => 100, "output_tokens" => 42 } }
-      end
+      let(:expected_response) { { "content" => "Response", "usage" => usage } }
 
-      let(:response_body) { expected_response.to_json }
-
-      it 'logs input_tokens and output_tokens' do
-        complete
-
-        expect(logger).to have_received(:conditional_info)
-          .with(user, a_hash_including(
-            message: "Received response from AI Gateway",
-            response_from_llm: response_body,
-            input_tokens: 100,
-            output_tokens: 42
-          ))
-      end
-    end
-
-    context 'when response is a non-Hash JSON value' do
-      shared_examples 'logs the response without token fields' do
-        it 'does not raise and logs the response without token fields', :aggregate_failures do
-          expect { complete }.not_to raise_error
+      shared_examples 'logs the token usage of each model' do
+        it 'logs one token usage entry for each model' do
+          complete
 
           expect(logger).to have_received(:conditional_info)
             .with(user, a_hash_including(
               message: "Received response from AI Gateway",
-              response_from_llm: response_body))
-          expect(logger).not_to have_received(:conditional_info)
-            .with(user, a_hash_including(:input_tokens))
+              response_from_llm: response_body,
+              token_usage: token_usage
+            ))
         end
       end
 
+      context 'with one model' do
+        let(:usage) { { "claude-sonnet-4-5" => { "input_tokens" => 100, "output_tokens" => 42 } } }
+        let(:token_usage) { [{ model_name: "claude-sonnet-4-5", input_tokens: 100, output_tokens: 42 }] }
+
+        it_behaves_like 'logs the token usage of each model'
+      end
+
+      context 'with two models' do
+        let(:usage) do
+          {
+            "claude-sonnet-4-5" => { "input_tokens" => 100, "output_tokens" => 42 },
+            "claude-haiku-4-5" => { "input_tokens" => 7, "output_tokens" => 3 }
+          }
+        end
+
+        let(:token_usage) do
+          [
+            { model_name: "claude-sonnet-4-5", input_tokens: 100, output_tokens: 42 },
+            { model_name: "claude-haiku-4-5", input_tokens: 7, output_tokens: 3 }
+          ]
+        end
+
+        it_behaves_like 'logs the token usage of each model'
+      end
+
+      context 'with every count zero' do
+        let(:usage) { { "gpt-3.5-turbo" => { "input_tokens" => 0, "output_tokens" => 0 } } }
+        let(:token_usage) { [{ model_name: "gpt-3.5-turbo", input_tokens: 0, output_tokens: 0 }] }
+
+        it_behaves_like 'logs the token usage of each model'
+      end
+
+      context 'with a model whose counts are not an object' do
+        let(:usage) do
+          { "claude-sonnet-4-5" => { "input_tokens" => 100, "output_tokens" => 42 }, "claude-haiku-4-5" => 7 }
+        end
+
+        let(:token_usage) { [{ model_name: "claude-sonnet-4-5", input_tokens: 100, output_tokens: 42 }] }
+
+        it_behaves_like 'logs the token usage of each model'
+      end
+
+      context 'with a count missing' do
+        let(:usage) do
+          { "claude-sonnet-4-5" => { "output_tokens" => 42 }, "claude-haiku-4-5" => { "input_tokens" => 7 } }
+        end
+
+        let(:token_usage) do
+          [
+            { model_name: "claude-sonnet-4-5", input_tokens: nil, output_tokens: 42 },
+            { model_name: "claude-haiku-4-5", input_tokens: 7, output_tokens: nil }
+          ]
+        end
+
+        it_behaves_like 'logs the token usage of each model'
+      end
+    end
+
+    shared_examples 'logs the response without token usage' do
+      it 'does not raise and logs the response without token usage', :aggregate_failures do
+        expect { complete }.not_to raise_error
+
+        expect(logger).to have_received(:conditional_info)
+          .with(user, a_hash_including(
+            message: "Received response from AI Gateway",
+            response_from_llm: response_body))
+        expect(logger).not_to have_received(:conditional_info)
+          .with(user, a_hash_including(:token_usage))
+      end
+    end
+
+    context 'when response carries no usage' do
+      it_behaves_like 'logs the response without token usage'
+    end
+
+    context 'when usage is an empty object' do
+      let(:expected_response) { { "content" => "Response", "usage" => {} } }
+
+      it_behaves_like 'logs the response without token usage'
+    end
+
+    context 'when usage is not an object' do
+      let(:expected_response) { { "content" => "Response", "usage" => "unavailable" } }
+
+      it_behaves_like 'logs the response without token usage'
+    end
+
+    context 'when no model has counts that are an object' do
+      let(:expected_response) { { "content" => "Response", "usage" => { "claude-sonnet-4-5" => 7 } } }
+
+      it_behaves_like 'logs the response without token usage'
+    end
+
+    context 'when response is a non-Hash JSON value' do
       context 'with a JSON scalar body' do
         let(:response_body) { 'git log -10 --pretty=%s'.to_json }
 
-        it_behaves_like 'logs the response without token fields'
+        it_behaves_like 'logs the response without token usage'
       end
 
       context 'with a JSON array body' do
         let(:response_body) { %w[a b].to_json }
 
-        it_behaves_like 'logs the response without token fields'
+        it_behaves_like 'logs the response without token usage'
       end
     end
 
@@ -226,10 +301,12 @@ RSpec.describe Gitlab::Llm::AiGateway::Client, feature_category: :ai_abstraction
 
     context 'when governing_namespace is set' do
       before do
-        allow(user).to receive(:governing_namespace).and_return(group)
+        allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+          allow(authorizer).to receive(:governing_namespace).and_return(group)
+        end
       end
 
-      it 'passes non-nil organization_id to headers' do
+      it 'passes the organization_id and governing_namespace_id to headers' do
         allow(Gitlab::AiGateway).to receive(:headers).and_call_original
 
         expect(Gitlab::HTTP).to receive(:post)
@@ -237,16 +314,19 @@ RSpec.describe Gitlab::Llm::AiGateway::Client, feature_category: :ai_abstraction
           .and_call_original
         expect(complete.parsed_response).to eq(expected_response)
         expect(Gitlab::AiGateway).to have_received(:headers)
-          .with(hash_including(organization_id: group.organization_id))
+          .with(hash_including(organization_id: group.organization_id, governing_namespace_id: group.id,
+            root_namespace: group))
       end
     end
 
     context 'when governing_namespace is not set' do
       before do
-        allow(user).to receive(:governing_namespace).and_return(nil)
+        allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+          allow(authorizer).to receive(:governing_namespace).and_return(nil)
+        end
       end
 
-      it 'passes nil organization_id to headers' do
+      it 'passes nil organization_id and governing_namespace_id to headers' do
         allow(Gitlab::AiGateway).to receive(:headers).and_call_original
 
         expect(Gitlab::HTTP).to receive(:post)
@@ -254,7 +334,7 @@ RSpec.describe Gitlab::Llm::AiGateway::Client, feature_category: :ai_abstraction
           .and_call_original
         expect(complete.parsed_response).to eq(expected_response)
         expect(Gitlab::AiGateway).to have_received(:headers)
-          .with(hash_including(organization_id: nil))
+          .with(hash_including(organization_id: nil, governing_namespace_id: nil))
       end
     end
   end
@@ -307,6 +387,23 @@ RSpec.describe Gitlab::Llm::AiGateway::Client, feature_category: :ai_abstraction
   describe '#stream' do
     subject { ai_client.stream(url: url, body: expected_body) }
 
+    context 'when a feature setting is given' do
+      let(:feature_setting) { build(:ai_feature_setting) }
+
+      it 'passes it to the headers so the token is minted for that setting' do
+        allow(Gitlab::HTTP).to receive(:post) do |*_args, **_kwargs, &block|
+          block&.call('Hello')
+          instance_double(HTTParty::Response, success?: true)
+        end
+
+        expect(Gitlab::AiGateway).to receive(:headers)
+          .with(hash_including(feature_setting: feature_setting))
+          .and_return({})
+
+        expect(ai_client.stream(url: url, body: expected_body, feature_setting: feature_setting)).to eq('Hello')
+      end
+    end
+
     context 'when streaming the request' do
       let(:response_body) { expected_response }
 
@@ -348,8 +445,24 @@ RSpec.describe Gitlab::Llm::AiGateway::Client, feature_category: :ai_abstraction
           let(:url) { "http://127.0.0.1:5000" }
 
           it 'sends requests to this host instead' do
+            expect(Gitlab::HTTP).to receive(:post).with(url, anything).and_call_original
+
             ai_client.stream(url: url, body: expected_body)
           end
+        end
+      end
+
+      context 'when the response is one frame that reports usage' do
+        let(:frame) { { content: 'Hello', usage: { 'claude-sonnet-4-5' => { input_tokens: 10, output_tokens: 20 } } } }
+        let(:expected_response) { "#{Gitlab::Json.dump(frame)}\n" }
+
+        it 'leaves the token usage to the caller that reads the frames', :aggregate_failures do
+          expect(ai_client.stream(url: url, body: expected_body)).to eq(expected_response)
+
+          expect(logger).to have_received(:conditional_info)
+            .with(user, a_hash_including(message: "Received response from AI Gateway",
+              response_from_llm: expected_response))
+          expect(logger).not_to have_received(:conditional_info).with(user, a_hash_including(:token_usage))
         end
       end
 
@@ -392,11 +505,10 @@ RSpec.describe Gitlab::Llm::AiGateway::Client, feature_category: :ai_abstraction
             headers: response_headers,
             body: response_body,
             forbidden?: forbidden_status,
-            parsed_response: Gitlab::Json.parse(response_body)
+            parsed_response: Gitlab::Json::SafeParser.parse(response_body)
           )
         end
 
-        # rubocop:disable RSpec/MultipleMemoizedHelpers -- All helpers are needed
         before do
           allow(ai_client).to receive(:perform_completion_request).and_yield(response_body).and_return(failure)
           allow(logger).to receive(:error)
@@ -451,7 +563,6 @@ RSpec.describe Gitlab::Llm::AiGateway::Client, feature_category: :ai_abstraction
           end
         end
       end
-      # rubocop:enable RSpec/MultipleMemoizedHelpers
     end
   end
 
@@ -478,5 +589,57 @@ RSpec.describe Gitlab::Llm::AiGateway::Client, feature_category: :ai_abstraction
       expect(Gitlab::AiGateway).to have_received(:headers)
         .with(hash_including(namespace_id: 10, project_id: 20, governing_namespace_id: 30))
     end
+  end
+
+  describe '#complete with a governing namespace ID' do
+    let(:ai_client_with_governing_namespace) do
+      described_class.new(user, unit_primitive_name: :test, tracking_context: tracking_context,
+        governing_namespace_id: group.id)
+    end
+
+    it 'scopes the governing namespace to that namespace' do
+      allow(Gitlab::AiGateway).to receive(:headers).and_call_original
+      expect_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+        expect(authorizer).to receive(:governing_namespace).with(group).and_return(group)
+      end
+
+      ai_client_with_governing_namespace.complete(url: url, body: expected_body)
+
+      expect(Gitlab::AiGateway).to have_received(:headers)
+        .with(hash_including(organization_id: group.organization_id, root_namespace: group))
+    end
+  end
+
+  describe 'request API key logging #security' do
+    let(:output) { StringIO.new }
+    let(:logger) { Gitlab::Llm::Logger.new(output) }
+    let(:expected_body) do
+      { prompt: 'anything', model_metadata: { api_key: 'test-api-key', name: 'test-model' } }
+    end
+
+    before do
+      stub_application_setting(enabled_instance_verbose_ai_logs: true)
+      stub_feature_flags(expanded_ai_logging: false)
+      allow(logger).to receive(:conditional_info).and_call_original
+      allow(logger).to receive(:info).and_call_original
+    end
+
+    shared_examples 'preserves the request API key' do |method|
+      it 'filters only the log output', :aggregate_failures do
+        original_body = expected_body.deep_dup
+
+        ai_client.public_send(method, url: url, body: expected_body)
+
+        expect(WebMock).to have_requested(:post, url).with(body: Gitlab::Json.dump(original_body))
+        entry = output.string.lines.map { |line| Gitlab::Json::SafeParser.parse(line) }
+          .find { |record| record['ai_event_name'] == 'performing_request' }
+        expect(entry.dig('body', 'model_metadata')).to eq('api_key' => '[FILTERED]', 'name' => 'test-model')
+        expect(expected_body).to eq(original_body)
+        expect(output.string).not_to include('test-api-key')
+      end
+    end
+
+    it_behaves_like 'preserves the request API key', :complete
+    it_behaves_like 'preserves the request API key', :stream
   end
 end

@@ -25,7 +25,7 @@ RSpec.describe 'Protected Environments', feature_category: :environment_manageme
     sign_in(user)
   end
 
-  context 'logged in as developer' do
+  context 'when logged in as a developer' do
     before do
       project.add_developer(user)
 
@@ -37,7 +37,7 @@ RSpec.describe 'Protected Environments', feature_category: :environment_manageme
     end
   end
 
-  context 'logged in as a maintainer' do
+  context 'when logged in as a maintainer' do
     before do
       project.add_maintainer(user)
       visit project_settings_ci_cd_path(project)
@@ -64,7 +64,7 @@ RSpec.describe 'Protected Environments', feature_category: :environment_manageme
 
       it 'allows creating explicit protected environments', :js do
         within_testid('new-protected-environment') do
-          click_button s_('ProtectedEnvironment|Protect an environment')
+          click_button s_('ProtectedEnvironments|Protect an environment')
           set_protected_environment('staging')
           set_allowed_to_deploy('Developers + Maintainers')
           set_allowed_to_approve('Developers + Maintainers')
@@ -137,7 +137,7 @@ RSpec.describe 'Protected Environments', feature_category: :environment_manageme
         wait_for_requests
 
         within_protected_environments_list do
-          expect(page).not_to have_content('production')
+          expect(page).to have_no_content('production')
         end
       end
     end

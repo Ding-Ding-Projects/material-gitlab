@@ -11,12 +11,12 @@ import {
   TYPENAME_USER,
 } from '~/graphql_shared/constants';
 import { Mousetrap, suppressShortcutsUntilInputFocus } from '~/lib/mousetrap';
+import { markShortcutExtensionReady } from '~/behaviors/shortcuts';
 import { ISSUABLE_COMMENT_OR_REPLY, keysFor } from '~/behaviors/shortcuts/keybindings';
 import { CopyAsGFM } from '~/behaviors/markdown/copy_as_gfm';
 import AccessorUtilities from '~/lib/utils/accessor';
 import SystemNote from '~/work_items/components/notes/system_note.vue';
 import gfmEventHub from '~/vue_shared/components/markdown/eventhub';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import WorkItemNotesLoading from '~/work_items/components/notes/work_item_notes_loading.vue';
 import WorkItemNotesActivityHeader from '~/work_items/components/notes/work_item_notes_activity_header.vue';
 import {
@@ -29,15 +29,21 @@ import {
   NEW_WORK_ITEM_IID,
 } from '~/work_items/constants';
 import { ASC, DESC, DISCUSSIONS_SORT_ENUM, ISSUE_NOTEABLE_TYPE } from '~/notes/constants';
-import { autocompleteDataSources, findNotesWidget } from '~/work_items/utils';
+import {
+  autocompleteDataSources,
+  canCompareDescriptionVersion,
+  findNotesWidget,
+} from '~/work_items/utils';
 import {
   updateCacheAfterCreatingNote,
   updateCacheAfterDeletingNote,
 } from '~/work_items/graphql/cache_utils';
 import { convertToGraphQLId, getIdFromGraphQLId } from '~/graphql_shared/utils';
 import { scrollToTargetOnResize } from '~/lib/utils/resize_observer';
+import { handleLocationHash } from '~/lib/utils/common_utils';
 import { getLocationHash } from '~/lib/utils/url_utility';
 import { collapseSystemNotes } from '~/work_items/notes/collapse_utils';
+import decisionDescriptionVersionsMixin from 'ee_else_ce/work_items/mixins/decision_description_versions';
 import WorkItemDiscussion from '~/work_items/components/notes/work_item_discussion.vue';
 import WorkItemHistoryOnlyFilterNote from '~/work_items/components/notes/work_item_history_only_filter_note.vue';
 import namespacePathsQuery from '~/work_items/graphql/namespace_paths.query.graphql';
@@ -48,6 +54,7 @@ import deleteNoteMutation from '../graphql/notes/delete_work_item_notes.mutation
 import workItemNoteQuery from '../graphql/notes/work_item_note.query.graphql';
 import workItemNotesByIidQuery from '../graphql/notes/work_item_notes_by_iid.query.graphql';
 import WorkItemAddNote from './notes/work_item_add_note.vue';
+import WorkItemNoteReplying from './notes/work_item_note_replying.vue';
 
 export default {
   name: 'WorkItemNotes',
@@ -55,13 +62,21 @@ export default {
     GlModal,
     SystemNote,
     WorkItemAddNote,
+    WorkItemNoteReplying,
     WorkItemDiscussion,
     WorkItemNotesActivityHeader,
     WorkItemHistoryOnlyFilterNote,
     WorkItemNotesLoading,
   },
-  mixins: [glFeatureFlagsMixin()],
+  mixins: [decisionDescriptionVersionsMixin],
   inject: ['isGroup'],
+  // Read from the uncollapsed and unfiltered notes, so a version merged into another
+  // description note, or hidden by the comments-only filter, still resolves.
+  provide() {
+    return {
+      getDescriptionVersionNote: (versionId) => this.descriptionVersionNotes[versionId] ?? null,
+    };
+  },
   props: {
     fullPath: {
       type: String,
@@ -140,10 +155,19 @@ export default {
       default: false,
     },
   },
-  emits: ['blur', 'error', 'focus', 'openReportAbuse', 'start-editing', 'stop-editing'],
+  emits: [
+    'blur',
+    'duo-question-answered',
+    'error',
+    'focus',
+    'open-report-abuse',
+    'start-editing',
+    'stop-editing',
+  ],
   data() {
     return {
       isLoadingMore: false,
+      locationHash: getLocationHash(),
       initialSortOrder:
         (AccessorUtilities.canUseLocalStorage()
           ? localStorage.getItem(WORK_ITEM_NOTES_SORT_ORDER_KEY)
@@ -156,6 +180,7 @@ export default {
       previewNote: null,
       workItemNotes: [],
       notesCached: null,
+      pendingComment: null,
     };
   },
   computed: {
@@ -213,10 +238,25 @@ export default {
     notesSource() {
       return this.notesCached ?? this.workItemNotes;
     },
+    descriptionVersionNotes() {
+      return Object.fromEntries(
+        (this.notesSource.nodes ?? [])
+          .flatMap((discussion) => discussion.notes?.nodes ?? [])
+          .filter(({ systemNoteMetadata }) => canCompareDescriptionVersion(systemNoteMetadata))
+          .map(({ id, createdAt, systemNoteMetadata }) => [
+            systemNoteMetadata.descriptionVersion.id,
+            { id, createdAt },
+          ]),
+      );
+    },
     notesArray() {
       const notes = this.notesSource.nodes || [];
 
-      let visibleNotes = collapseSystemNotes(notes, this.initialSortOrder);
+      let visibleNotes = collapseSystemNotes(
+        notes,
+        this.initialSortOrder,
+        this.decisionDescriptionVersionIds,
+      );
 
       visibleNotes = visibleNotes.filter((note) => {
         const isSystemNote = this.isSystemNote(note);
@@ -245,6 +285,11 @@ export default {
       }
 
       return visibleNotes;
+    },
+    renderedNotes() {
+      if (this.markdownPathsLoaded) return this.notesArray;
+
+      return this.notesArray.filter((discussion) => this.isSystemNote(discussion));
     },
     userComments() {
       return this.notesArray
@@ -280,20 +325,28 @@ export default {
       }
 
       const notes = this.notesSource?.nodes || [];
-      const n = notes.find(matchingNoteId);
+      const n = notes.find((note) => matchingNoteId(note));
       return Boolean(n);
     },
   },
   mounted() {
+    window.addEventListener('hashchange', this.handleHashChange);
     if (this.shouldScrollToTargetNote) {
-      this.cleanupScrollListener = scrollToTargetOnResize();
+      this.cleanupScrollListener = scrollToTargetOnResize({
+        stopOnInteractionWithin: this.$refs.notesRoot,
+      });
     }
     if (this.canCreateNote) {
       Mousetrap.bind(keysFor(ISSUABLE_COMMENT_OR_REPLY), (e) => this.quoteReply(e));
+      // Not a class-based Shortcuts extension, just a name feature specs can
+      // wait on via `wait_for_keyboard_shortcuts('ShortcutsWorkItemNotes')`.
+      markShortcutExtensionReady('ShortcutsWorkItemNotes');
       gfmEventHub.$on('edit-current-user-last-note', this.editCurrentUserLastNote);
     }
   },
-  beforeDestroy() {
+  beforeUnmount() {
+    window.removeEventListener('hashchange', this.handleHashChange);
+    this.cleanupScrollListener?.();
     if (this.canCreateNote) {
       Mousetrap.unbind(keysFor(ISSUABLE_COMMENT_OR_REPLY), this.quoteReply);
       gfmEventHub.$off('edit-current-user-last-note', this.editCurrentUserLastNote);
@@ -343,7 +396,6 @@ export default {
           after: this.after,
           pageSize: DEFAULT_PAGE_SIZE_NOTES,
           sort: DISCUSSIONS_SORT_ENUM[this.initialSortOrder],
-          useWorkItemFeatures: Boolean(this.glFeatures.workItemFeaturesField),
         };
       },
       update(data) {
@@ -369,9 +421,15 @@ export default {
         {
           document: workItemNoteCreatedSubscription,
           updateQuery(previousResult, { subscriptionData: { data } }) {
-            return updateCacheAfterCreatingNote(previousResult, data?.workItemNoteCreated, {
+            // A resource event without a synthetic note, such as a work item link event,
+            // arrives as a null note: updateCacheAfterCreatingNote must keep its null check.
+            const result = updateCacheAfterCreatingNote(previousResult, data?.workItemNoteCreated, {
               prepend: this.initialSortOrder === DESC,
             });
+            // `previousResult` can be partial, and writing it back logs "Missing field" errors.
+            // The helper returns the exact same reference (not an equal copy) when it changed
+            // nothing, so `===` detects a no-op, and returning nothing skips the write.
+            return result === previousResult ? undefined : result;
           },
           variables() {
             return {
@@ -385,7 +443,9 @@ export default {
         {
           document: workItemNoteDeletedSubscription,
           updateQuery(previousResult, { subscriptionData }) {
-            return updateCacheAfterDeletingNote(previousResult, subscriptionData);
+            const result = updateCacheAfterDeletingNote(previousResult, subscriptionData);
+            // Same reference means nothing changed, see the created-note subscription above.
+            return result === previousResult ? undefined : result;
           },
           variables() {
             return {
@@ -432,6 +492,12 @@ export default {
     },
   },
   methods: {
+    setPendingComment(text, isInternal = false) {
+      this.pendingComment = { text, isInternal: Boolean(isInternal) };
+    },
+    clearPendingComment() {
+      this.pendingComment = null;
+    },
     editCurrentUserLastNote(e) {
       const currentUserId = convertToGraphQLId(TYPENAME_USER, gon.current_user_id);
       const isToplevelCommentForm = Boolean(e.target.closest('.js-comment-form'));
@@ -477,7 +543,9 @@ export default {
       suppressShortcutsUntilInputFocus();
 
       const discussionId = this.getDiscussionIdFromSelection();
-      const text = await CopyAsGFM.selectionToGfm();
+      // The split-view panel is portaled outside #content-body, which is selectionToGfm's default root.
+      const root = this.isDrawer ? this.$el.closest('.js-paneled-view') : undefined;
+      const text = await CopyAsGFM.selectionToGfm(root);
 
       // Prevent 'r' being written.
       if (e && typeof e.preventDefault === 'function') {
@@ -519,19 +587,56 @@ export default {
       this.discussionFilter = filterValue;
     },
     reportAbuse(isOpen, reply = {}) {
-      this.$emit('openReportAbuse', reply);
+      this.$emit('open-report-abuse', reply);
     },
     noteId(note) {
       return getIdFromGraphQLId(note.id);
     },
+    async handleHashChange() {
+      this.locationHash = getLocationHash();
+
+      if (!this.locationHash?.startsWith('note_') || this.isDrawer) {
+        return;
+      }
+
+      await this.$nextTick();
+      handleLocationHash();
+    },
     isHashTargeted(discussion) {
       return (
         discussion.notes.nodes.length &&
-        discussion.notes.nodes.some((note) => this.targetNoteHash === `note_${this.noteId(note)}`)
+        discussion.notes.nodes.some((note) => this.locationHash === `note_${this.noteId(note)}`)
       );
     },
     isDiscussionExpandedOnLoad(discussion) {
       return !discussion.resolved || this.isHashTargeted(discussion);
+    },
+    noteKey(discussion) {
+      return this.isSystemNote(discussion)
+        ? discussion.notes.nodes[0].id
+        : this.getDiscussionKey(discussion);
+    },
+    noteProps(discussion) {
+      if (this.isSystemNote(discussion)) return { note: discussion.notes.nodes[0] };
+
+      return {
+        discussion,
+        fullPath: this.fullPath,
+        workItemId: this.workItemId,
+        workItemIid: this.workItemIid,
+        workItemType: this.workItemType,
+        autocompleteDataSources: this.autocompleteDataSources,
+        markdownPreviewPath: this.markdownPreviewPath,
+        newCommentTemplatePaths: this.newCommentTemplatePaths,
+        assignees: this.assignees,
+        canReply: this.canCreateNote,
+        canSetWorkItemMetadata: this.canSetWorkItemMetadata,
+        isDiscussionLocked: this.isDiscussionLocked,
+        isWorkItemConfidential: this.isWorkItemConfidential,
+        isExpandedOnLoad: this.isDiscussionExpandedOnLoad(discussion),
+        hideFullscreenMarkdownButton: this.hideFullscreenMarkdownButton,
+        uploadsPath: this.uploadsPath,
+      };
     },
     async fetchMoreNotes() {
       this.isLoadingMore = true;
@@ -605,7 +710,7 @@ export default {
 </script>
 
 <template>
-  <div class="work-item-notes">
+  <div ref="notesRoot" class="work-item-notes">
     <work-item-notes-activity-header
       :can-summarize-comments="canSummarizeComments"
       :sort-order="sortOrder"
@@ -630,46 +735,38 @@ export default {
             @start-editing="$emit('start-editing')"
             @stop-editing="$emit('stop-editing')"
             @error="$emit('error', $event)"
-            @updateCount="updateDiscussionsCount"
+            @update-count="updateDiscussionsCount"
+            @replying="setPendingComment"
+            @replied="clearPendingComment"
           />
         </ul>
       </div>
-      <ul class="notes main-notes-list timeline">
-        <template v-for="discussion in notesArray">
-          <system-note
-            v-if="isSystemNote(discussion)"
-            :key="discussion.notes.nodes[0].id"
-            :note="discussion.notes.nodes[0]"
-          />
-          <work-item-discussion
-            v-else-if="markdownPathsLoaded"
-            :key="getDiscussionKey(discussion)"
-            ref="workItemDiscussion"
-            :discussion="discussion"
-            :full-path="fullPath"
-            :work-item-id="workItemId"
-            :work-item-iid="workItemIid"
-            :work-item-type="workItemType"
-            :autocomplete-data-sources="autocompleteDataSources"
-            :markdown-preview-path="markdownPreviewPath"
-            :new-comment-template-paths="newCommentTemplatePaths"
-            :assignees="assignees"
-            :can-reply="canCreateNote"
-            :can-set-work-item-metadata="canSetWorkItemMetadata"
-            :is-discussion-locked="isDiscussionLocked"
-            :is-work-item-confidential="isWorkItemConfidential"
-            :is-expanded-on-load="isDiscussionExpandedOnLoad(discussion)"
-            :hide-fullscreen-markdown-button="hideFullscreenMarkdownButton"
-            :uploads-path="uploadsPath"
-            @delete-note="showDeleteNoteModal($event, discussion)"
-            @report-abuse="reportAbuse(true, $event)"
-            @error="$emit('error', $event)"
-            @start-editing="$emit('start-editing')"
-            @cancel-editing="$emit('stop-editing')"
-          />
-        </template>
+      <ul class="notes main-notes-list timeline" data-testid="work-item-notes-list">
+        <work-item-note-replying
+          v-if="pendingComment && formAtTop"
+          :body="pendingComment.text"
+          :is-internal-note="pendingComment.isInternal"
+        />
+        <!-- Keep v-for on one element: compat drops keys on <template v-for> items -->
+        <component
+          :is="isSystemNote(discussion) ? 'system-note' : 'work-item-discussion'"
+          v-for="discussion in renderedNotes"
+          :key="noteKey(discussion)"
+          v-bind="noteProps(discussion)"
+          @delete-note="showDeleteNoteModal($event, discussion)"
+          @report-abuse="reportAbuse(true, $event)"
+          @duo-question-answered="$emit('duo-question-answered')"
+          @error="$emit('error', $event)"
+          @start-editing="$emit('start-editing')"
+          @cancel-editing="$emit('stop-editing')"
+        />
 
         <work-item-history-only-filter-note v-if="commentsDisabled" @change-filter="setFilter" />
+        <work-item-note-replying
+          v-if="pendingComment && !formAtTop"
+          :body="pendingComment.text"
+          :is-internal-note="pendingComment.isInternal"
+        />
       </ul>
       <work-item-notes-loading v-if="initialLoading || (isLoadingMore && !notesCached)" />
       <div v-if="!formAtTop && !commentsDisabled && markdownPathsLoaded" class="js-comment-form">
@@ -685,7 +782,9 @@ export default {
             @error="$emit('error', $event)"
             @focus="$emit('focus')"
             @blur="$emit('blur')"
-            @updateCount="updateDiscussionsCount"
+            @update-count="updateDiscussionsCount"
+            @replying="setPendingComment"
+            @replied="clearPendingComment"
           />
         </ul>
       </div>

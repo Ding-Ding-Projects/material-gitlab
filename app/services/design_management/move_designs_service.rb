@@ -13,7 +13,7 @@ module DesignManagement
 
     def execute
       return error(:no_focus) unless current_design.present?
-      return error(:cannot_move) unless current_user.can?(:move_design, current_design)
+      return error(:cannot_move) unless Ability.allowed?(current_user, :move_design, current_design)
       return error(:no_neighbors) unless neighbors.present?
       return error(:not_distinct) unless all_distinct?
       return error(:not_same_issue) unless all_same_issue?

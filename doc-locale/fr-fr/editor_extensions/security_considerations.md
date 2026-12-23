@@ -1,7 +1,7 @@
 ---
 stage: AI-powered
 group: Editor Extensions
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "Considérations de sécurité relatives à l'utilisation des extensions d'éditeur GitLab et des outils CLI avec l'exécution locale d'agent d'IA."
 title: "Considérations de sécurité pour les extensions d'éditeur et les outils CLI"
 ---

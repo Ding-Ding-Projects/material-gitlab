@@ -51,7 +51,7 @@ export default {
     <gl-avatar-link
       v-if="boardListType === ListType.assignee"
       class="js-assignee"
-      :href="activeListObject.webUrl"
+      :href="activeListObject.webPath"
     >
       <gl-avatar-labeled
         :size="32"
@@ -68,7 +68,7 @@ export default {
       <gl-icon :name="statusIconName" :size="12" class="gl-mr-2" :style="{ color: statusColor }" />
       <span>{{ statusName }}</span>
     </div>
-    <gl-link v-else class="js-list-title" :href="activeListObject.webUrl">
+    <gl-link v-else class="js-list-title" :href="activeListObject.webPath">
       {{ activeListObject.title }}
     </gl-link>
   </div>

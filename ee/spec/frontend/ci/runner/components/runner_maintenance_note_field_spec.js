@@ -24,7 +24,7 @@ describe('RunnerMaintenanceNoteField', () => {
     let mockInput;
 
     const provide = {
-      glFeatures: { runnerMaintenanceNote: true },
+      glLicensedFeatures: { runnerMaintenanceNote: true },
     };
 
     beforeEach(() => {
@@ -52,11 +52,25 @@ describe('RunnerMaintenanceNoteField', () => {
     });
   });
 
+  describe('when runner_maintenance_note_for_namespace is enabled', () => {
+    beforeEach(() => {
+      createComponent({
+        provide: {
+          glLicensedFeatures: { runnerMaintenanceNoteForNamespace: true },
+        },
+      });
+    });
+
+    it('renders field', () => {
+      expect(findTextarea().element.value).toBe(mockValue);
+    });
+  });
+
   describe('when runner_maintenance_note is disabled', () => {
     beforeEach(() => {
       createComponent({
         provide: {
-          glFeatures: { runnerMaintenanceNote: false },
+          glLicensedFeatures: { runnerMaintenanceNote: false },
         },
       });
     });

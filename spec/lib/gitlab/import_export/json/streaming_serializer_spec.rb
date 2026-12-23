@@ -22,7 +22,7 @@ RSpec.describe Gitlab::ImportExport::Json::StreamingSerializer, :clean_gitlab_re
 
   let(:exportable_path) { 'project' }
   let(:logger) { Gitlab::Export::Logger.build }
-  let(:json_writer) { instance_double('Gitlab::ImportExport::Json::NdjsonWriter') }
+  let(:json_writer) { instance_double(Gitlab::ImportExport::Json::NdjsonWriter) }
   let(:hash) { { name: exportable.name, description: exportable.description }.stringify_keys }
   let(:include) { [] }
   let(:custom_orderer) { nil }
@@ -52,6 +52,8 @@ RSpec.describe Gitlab::ImportExport::Json::StreamingSerializer, :clean_gitlab_re
     end
 
     context 'with many relations' do
+      include WorkItemPositionsHelpers
+
       let(:include) do
         [{ issues: { include: [] } }]
       end
@@ -64,6 +66,7 @@ RSpec.describe Gitlab::ImportExport::Json::StreamingSerializer, :clean_gitlab_re
         create_list(:issue, 3, project: exportable, relative_position: 0) # ascending ids, duplicate positions
         create_list(:issue, 3, project: exportable, relative_position: nil, closed_by: closing_user) # no position, closed by a user
         create_list(:issue, 3, :with_desc_relative_position, project: exportable) # ascending ids, descending position
+        copy_work_item_positions_to_issues
       end
 
       it 'calls json_writer.write_relation_array with proper params and clears SafeRequestStore' do
@@ -459,9 +462,14 @@ RSpec.describe Gitlab::ImportExport::Json::StreamingSerializer, :clean_gitlab_re
 
       shared_examples 'record with exportable associations' do
         it 'includes exportable association' do
-          expect(json_writer).to receive(:write_relation_array).with(exportable_path, :issues, array_including(expected_issue))
+          exported_items = nil
+          expect(json_writer).to receive(:write_relation_array).with(exportable_path, :issues, anything) do |_, _, items|
+            exported_items = items.to_a
+          end
 
           subject.execute
+
+          expect(exported_items).to match(array_including(expected_issue))
         end
       end
 
@@ -603,7 +611,7 @@ RSpec.describe Gitlab::ImportExport::Json::StreamingSerializer, :clean_gitlab_re
 
         subject.serialize_relation({ merge_requests: { include: [] } })
 
-        expect(Dir.exist?(cache_dir)).to eq(false)
+        expect(Dir.exist?(cache_dir)).to be(false)
       end
     end
 

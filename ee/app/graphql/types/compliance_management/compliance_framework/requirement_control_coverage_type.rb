@@ -16,6 +16,9 @@ module Types
 
         field :pending, GraphQL::Types::Int,
           null: false, description: 'Number of controls pending evaluation.'
+
+        field :not_applicable, GraphQL::Types::Int,
+          null: false, description: 'Number of controls not applicable to the project.'
       end
       # rubocop: enable Graphql/AuthorizeTypes
     end

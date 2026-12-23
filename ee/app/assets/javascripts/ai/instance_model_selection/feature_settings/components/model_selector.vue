@@ -1,11 +1,37 @@
 <script>
-import { GlButton, GlIcon, GlTooltipDirective, GlToastMixin } from '@gitlab/ui';
+import {
+  GlCollapsibleListboxFooter,
+  GlCollapsibleListboxFooterButton,
+  GlIcon,
+  GlIntersectionObserver,
+  GlLink,
+  GlSprintf,
+  GlToastMixin,
+} from '@gitlab/ui';
 import { s__, sprintf } from '~/locale';
 import { createAlert } from '~/alert';
+import { mergeUrlParams } from '~/lib/utils/url_utility';
+import { InternalEvents } from '~/tracking';
 import ModelSelectDropdown from 'ee/ai/shared/feature_settings/model_select_dropdown.vue';
+import UnavailableModelNotice from 'ee/ai/shared/feature_settings/unavailable_model_notice.vue';
+import { createCreditsSaveErrorAlert } from 'ee/ai/shared/feature_settings/credits_save_error_alert';
+import { REQUIRES_PAID_CREDITS_MESSAGE } from 'ee/ai/shared/feature_settings/constants';
 import getSelfHostedModelsQuery from 'ee/ai/instance_model_selection/self_hosted_models/graphql/queries/get_self_hosted_models.query.graphql';
 import { getTypeFromGraphQLId } from '~/graphql_shared/utils';
-import { formatDefaultModelData } from 'ee/ai/shared/utils/model_selection_utils';
+import {
+  formatDefaultModelData,
+  buildAutoModelOption,
+  reorderAutoOptionFirst,
+  isDuoDeveloperAutoRouted,
+} from 'ee/ai/shared/utils/model_selection_utils';
+import {
+  LOAD_BALANCED_MODEL_REF_PREFIX,
+  EVENT_VIEW_GATED_MODEL_DEFAULT_SETTING_VALIDATION,
+  EVENT_CLICK_GATED_MODEL_DEFAULT_SETTING_PURCHASE_CREDITS,
+  GATED_MODEL_TRACKING_PROPERTY,
+  GATED_MODEL_PURCHASE_REF_SOURCE,
+  ERROR_CODE_MODEL_REQUIRES_CREDITS,
+} from 'ee/ai/model_selection/constants';
 import {
   RELEASE_STATES,
   INSTANCE_MODEL_SELECTION_ROUTE_NAMES,
@@ -19,16 +45,23 @@ import GitlabManagedModelsDisclaimerModal from './gitlab_managed_models_disclaim
 export default {
   name: 'ModelSelector',
   components: {
-    GlButton,
+    GlLink,
+    GlSprintf,
+    GlCollapsibleListboxFooter,
+    GlCollapsibleListboxFooterButton,
     GlIcon,
+    GlIntersectionObserver,
     ModelSelectDropdown,
     GitlabManagedModelsDisclaimerModal,
+    UnavailableModelNotice,
   },
-  directives: {
-    GlTooltip: GlTooltipDirective,
+  mixins: [GlToastMixin, InternalEvents.mixin()],
+  inject: {
+    canCreateSelfHostedModels: {},
+    canManageDapSelfHostedModels: {},
+    autoRoutingEnabled: {},
+    purchaseCreditsPath: { default: '' },
   },
-  mixins: [GlToastMixin],
-  inject: ['canManageSelfHostedModels', 'canManageDapSelfHostedModels'],
   props: {
     aiFeatureSetting: {
       type: Object,
@@ -38,69 +71,42 @@ export default {
       type: Boolean,
       required: true,
     },
-    hasMixedSources: {
-      type: Boolean,
+    unavailableModelName: {
+      type: String,
       required: false,
-      default: false,
+      default: null,
     },
   },
   emits: ['update:is-saving'],
   i18n: {
-    defaultErrorMessage: s__(
-      'AdminSelfHostedModels|An error occurred while updating the self-hosted model, please try again.',
-    ),
-    successMessage: s__('AdminSelfHostedModels|Successfully updated %{mainFeature} / %{title}'),
+    requiresPaidCredits: REQUIRES_PAID_CREDITS_MESSAGE,
   },
   data() {
     return {
       isSaving: false,
+      gatedModelViewTracked: false,
     };
   },
   computed: {
+    hasLoadBalancedDefaultModels() {
+      const validGitlabModels = this.aiFeatureSetting.validGitlabModels?.nodes || [];
+
+      return validGitlabModels.some(({ ref }) => ref?.startsWith(LOAD_BALANCED_MODEL_REF_PREFIX));
+    },
+    isDuoDeveloperAutoEnabled() {
+      return isDuoDeveloperAutoRouted(this.autoRoutingEnabled, this.aiFeatureSetting.feature);
+    },
     canAddSelfHostedModel() {
       if (DAP_FEATURES.includes(this.aiFeatureSetting.feature)) {
         return this.canManageDapSelfHostedModels;
       }
 
-      return this.canManageSelfHostedModels;
+      return this.canCreateSelfHostedModels;
     },
     isGitlabManagedModelSelected() {
       const { provider, gitlabModel } = this.aiFeatureSetting;
       // Refers to the GitLab managed models offered by instance-level model selection
       return provider === PROVIDERS.VENDORED && gitlabModel?.ref;
-    },
-    isSelfHostedModelSelected() {
-      return this.aiFeatureSetting.provider === PROVIDERS.SELF_HOSTED;
-    },
-    sourceSubtext() {
-      if (!this.hasMixedSources) return null;
-
-      if (this.isSelfHostedModelSelected) {
-        return s__('AdminSelfHostedModels|Self-hosted model');
-      }
-
-      if (this.isGitlabManagedModelSelected || this.isDefaultGitlabModelSelected) {
-        return s__('AdminSelfHostedModels|GitLab managed model');
-      }
-
-      return null;
-    },
-    sourceTooltip() {
-      if (!this.hasMixedSources) return null;
-
-      if (this.isSelfHostedModelSelected) {
-        return s__(
-          'AdminSelfHostedModels|This feature is using a self-hosted model, deployed on your own infrastructure.',
-        );
-      }
-
-      if (this.isGitlabManagedModelSelected || this.isDefaultGitlabModelSelected) {
-        return s__(
-          'AdminSelfHostedModels|This feature is using a GitLab managed model, external to your infrastructure.',
-        );
-      }
-
-      return null;
     },
     isDefaultGitlabModelSelected() {
       const { provider, gitlabModel, defaultGitlabModel } = this.aiFeatureSetting;
@@ -127,17 +133,15 @@ export default {
         selected = GITLAB_DEFAULT_MODEL;
       }
 
-      const match = this.listItems
-        .flatMap((item) => item.options ?? item)
-        .find((item) => item.value === selected);
+      const options = this.listItems.flatMap((item) => item.options ?? item);
+      const findOption = (value) => options.find((item) => item.value === value);
+      const option = findOption(selected);
 
-      if (!match) return null;
-
-      if (this.sourceSubtext) {
-        return { ...match, subtext: this.sourceSubtext };
+      if (!option && this.isGitlabManagedModelSelected) {
+        return findOption(GITLAB_DEFAULT_MODEL) ?? null;
       }
 
-      return match;
+      return option ?? null;
     },
     listItems() {
       const { selfHostedModels, gitlabManagedModels } = this;
@@ -158,7 +162,7 @@ export default {
 
       if (gitlabManagedModels.length) {
         items.push({
-          text: s__('AdminSelfHostedModels|GitLab managed models'),
+          text: s__('AdminSelfHostedModels|GitLab-managed models'),
           options: gitlabManagedModels,
         });
       }
@@ -183,27 +187,101 @@ export default {
       const validGitlabModels = this.aiFeatureSetting.validGitlabModels?.nodes || [];
       const { defaultGitlabModel } = this.aiFeatureSetting;
 
-      const models = validGitlabModels.map(
-        ({ name, ref, modelProvider, modelDescription, costIndicator }) => ({
-          value: ref,
-          text: name,
-          provider: modelProvider,
-          description: modelDescription,
-          costIndicator,
-        }),
-      );
-
+      let formattedDefaultGitLabModel;
       if (defaultGitlabModel) {
-        const formattedDefaultGitLabModel = formatDefaultModelData(defaultGitlabModel);
+        formattedDefaultGitLabModel = this.isDuoDeveloperAutoEnabled
+          ? buildAutoModelOption()
+          : formatDefaultModelData(defaultGitlabModel);
+      }
 
-        models.push(formattedDefaultGitLabModel);
+      let models;
+      if (this.hasLoadBalancedDefaultModels) {
+        models = validGitlabModels.map(
+          ({ name, ref, modelProvider, modelDescription, costIndicator, requiresPaidCredits }) => {
+            const isDefaultModel = ref === defaultGitlabModel?.ref;
+
+            if (isDefaultModel) {
+              return formattedDefaultGitLabModel;
+            }
+
+            return {
+              value: ref,
+              text: name,
+              provider: modelProvider,
+              description: modelDescription,
+              costIndicator,
+              requiresPaidCredits,
+            };
+          },
+        );
+      } else {
+        models = validGitlabModels.map(
+          ({ name, ref, modelProvider, modelDescription, costIndicator, requiresPaidCredits }) => ({
+            value: ref,
+            text: name,
+            provider: modelProvider,
+            description: modelDescription,
+            costIndicator,
+            requiresPaidCredits,
+          }),
+        );
+
+        if (formattedDefaultGitLabModel) {
+          models.push(formattedDefaultGitLabModel);
+        }
+      }
+
+      if (this.isDuoDeveloperAutoEnabled) {
+        return reorderAutoOptionFirst(models);
       }
 
       return models;
     },
-  },
+    selectedModelRequiresCredits() {
+      return Boolean(this.selectedOption?.requiresPaidCredits);
+    },
+    gatedModelRef() {
+      if (!this.selectedModelRequiresCredits) return null;
 
+      const { gitlabModel, defaultGitlabModel } = this.aiFeatureSetting;
+
+      return this.isDefaultGitlabModelSelected ? defaultGitlabModel?.ref : gitlabModel?.ref;
+    },
+    trackedPurchaseCreditsPath() {
+      return mergeUrlParams(
+        { ref_source: GATED_MODEL_PURCHASE_REF_SOURCE },
+        this.purchaseCreditsPath,
+      );
+    },
+  },
   methods: {
+    showCreditsSaveErrorAlert(modelRef) {
+      createCreditsSaveErrorAlert({
+        modelRef,
+        modelName:
+          this.gitlabManagedModels.find(({ value }) => value === modelRef)?.text ?? modelRef,
+        feature: this.aiFeatureSetting.feature,
+        purchaseCreditsPath: this.purchaseCreditsPath,
+        trackEvent: this.trackEvent,
+      });
+    },
+    trackGatedModelEvent(event) {
+      this.trackEvent(event, {
+        label: this.gatedModelRef,
+        property: GATED_MODEL_TRACKING_PROPERTY,
+        feature: this.aiFeatureSetting.feature,
+      });
+    },
+    onCreditValidationAppear() {
+      // The observer emits on every scroll into view; count one view per row per page load.
+      if (this.gatedModelViewTracked) return;
+
+      this.gatedModelViewTracked = true;
+      this.trackGatedModelEvent(EVENT_VIEW_GATED_MODEL_DEFAULT_SETTING_VALIDATION);
+    },
+    onPurchaseCreditsClick() {
+      this.trackGatedModelEvent(EVENT_CLICK_GATED_MODEL_DEFAULT_SETTING_PURCHASE_CREDITS);
+    },
     async onSelect(selectedOptionValue) {
       const provider = this.getProvider(selectedOptionValue);
 
@@ -240,16 +318,19 @@ export default {
             { query: getSelfHostedModelsQuery },
             { query: getAiFeatureSettingsQuery },
           ],
+          awaitRefetchQueries: true,
         });
 
         if (data) {
-          const { errors } = data.aiFeatureSettingUpdate;
+          const { errors, errorCodes } = data.aiFeatureSettingUpdate;
 
-          if (errors.length > 0) {
+          if (errorCodes?.includes(ERROR_CODE_MODEL_REQUIRES_CREDITS)) {
+            this.showCreditsSaveErrorAlert(offeredModelRef);
+          } else if (errors.length > 0) {
             throw new Error(errors[0]);
+          } else {
+            this.$toast.show(this.successMessage(this.aiFeatureSetting));
           }
-
-          this.$toast.show(this.successMessage(this.aiFeatureSetting));
         }
       } catch (error) {
         createAlert({
@@ -275,13 +356,17 @@ export default {
       return PROVIDERS.VENDORED;
     },
     errorMessage(error) {
-      return error.message || this.$options.i18n.defaultErrorMessage;
+      return (
+        error.message ||
+        s__(
+          'AdminSelfHostedModels|An error occurred while updating the self-hosted model, please try again.',
+        )
+      );
     },
     successMessage(aiFeatureSetting) {
       return sprintf(
-        this.$options.i18n.successMessage,
+        s__('AdminSelfHostedModels|Updated model for %{title}'),
         {
-          mainFeature: aiFeatureSetting.mainFeature,
           title: aiFeatureSetting.title,
         },
         false,
@@ -292,39 +377,55 @@ export default {
 };
 </script>
 <template>
-  <div class="gl-flex gl-items-center gl-gap-3">
-    <gitlab-managed-models-disclaimer-modal ref="disclaimerModal" @confirm="updateSelectedModel" />
-    <model-select-dropdown
-      class="gl-w-34 lg:gl-w-48"
-      :header-text="s__('AdminAIPoweredFeatures|Compatible models')"
-      :selected-option="selectedOption"
-      :items="listItems"
-      :placeholder-dropdown-text="s__('AdminAIPoweredFeatures|Select a model')"
-      :is-loading="isSaving || batchUpdateIsSaving"
-      @select="onSelect"
+  <div class="gl-flex gl-flex-col gl-items-end">
+    <div class="gl-flex gl-items-center gl-justify-end gl-gap-3">
+      <gitlab-managed-models-disclaimer-modal
+        ref="disclaimerModal"
+        @confirm="updateSelectedModel"
+      />
+      <div class="gl-flex gl-w-34 gl-items-center gl-gap-2 lg:gl-w-48">
+        <unavailable-model-notice v-if="unavailableModelName" :model-name="unavailableModelName" />
+        <model-select-dropdown
+          class="gl-min-w-0 gl-grow"
+          :header-text="s__('AdminAIPoweredFeatures|Compatible models')"
+          :selected-option="selectedOption"
+          :items="listItems"
+          :placeholder-dropdown-text="s__('AdminAIPoweredFeatures|Select a model')"
+          :is-loading="isSaving || batchUpdateIsSaving"
+          @select="onSelect"
+        >
+          <template v-if="canAddSelfHostedModel" #footer>
+            <gl-collapsible-listbox-footer>
+              <gl-collapsible-listbox-footer-button
+                data-testid="add-self-hosted-model-button"
+                :to="{ name: $options.INSTANCE_MODEL_SELECTION_ROUTE_NAMES.NEW }"
+              >
+                {{ s__('AdminAIPoweredFeatures|Add self-hosted model') }}
+              </gl-collapsible-listbox-footer-button>
+            </gl-collapsible-listbox-footer>
+          </template>
+        </model-select-dropdown>
+      </div>
+    </div>
+    <gl-intersection-observer
+      v-if="selectedModelRequiresCredits"
+      class="gl-mt-3"
+      @appear="onCreditValidationAppear"
     >
-      <template v-if="canAddSelfHostedModel" #footer>
-        <div class="gl-border-t-1 gl-border-t-dropdown !gl-p-2 gl-border-t-solid">
-          <gl-button
-            data-testid="add-self-hosted-model-button"
-            category="tertiary"
-            block
-            class="!gl-justify-start"
-            :to="{ name: $options.INSTANCE_MODEL_SELECTION_ROUTE_NAMES.NEW }"
-          >
-            {{ s__('AdminAIPoweredFeatures|Add self-hosted model') }}
-          </gl-button>
-        </div>
-      </template>
-    </model-select-dropdown>
-    <gl-icon
-      v-if="sourceTooltip"
-      v-gl-tooltip="{ title: sourceTooltip, placement: 'bottom' }"
-      name="information-o"
-      variant="info"
-      tabindex="0"
-      :aria-label="sourceTooltip"
-      data-testid="model-source-info"
-    />
+      <span class="gl-text-sm gl-text-subtle" data-testid="requires-paid-credits-validation">
+        <gl-icon name="information-o" :size="12" variant="subtle" />
+        <gl-sprintf :message="$options.i18n.requiresPaidCredits">
+          <template #link="{ content }">
+            <gl-link
+              :href="trackedPurchaseCreditsPath"
+              target="_blank"
+              data-testid="purchase-credits-link"
+              @click="onPurchaseCreditsClick"
+              >{{ content }}</gl-link
+            >
+          </template>
+        </gl-sprintf>
+      </span>
+    </gl-intersection-observer>
   </div>
 </template>

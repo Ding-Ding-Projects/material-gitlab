@@ -27,6 +27,7 @@ module Search
         @chunk_size = options.fetch(:chunk_size)
         @filters = options.fetch(:filters)
         @count_only = options.fetch(:count_only)
+        @known_languages = options.fetch(:known_languages, [])
       end
 
       def fetch
@@ -46,7 +47,7 @@ module Search
       private
 
       attr_reader :current_user, :query, :project_id, :group_id, :per_page, :current_page, :max_per_page, :search_mode,
-        :chunk_size, :filters, :count_only
+        :chunk_size, :filters, :count_only, :known_languages
 
       def enabled?
         return false unless Gitlab::CurrentSettings.zoekt_cache_response?
@@ -76,7 +77,9 @@ module Search
 
       def search_fingerprint
         scope_key = "g#{group_id}-p#{project_id}"
-        data = "#{query}-#{scope_key}-#{search_mode}-#{chunk_size}-#{Gitlab::Json.generate(filters.sort)}"
+        filters_key = Gitlab::Json.generate(filters.sort)
+        languages_key = Gitlab::Json.generate(known_languages.sort)
+        data = "#{query}-#{scope_key}-#{search_mode}-#{chunk_size}-#{filters_key}-#{languages_key}"
         OpenSSL::Digest.hexdigest('SHA256', data)
       end
 
@@ -99,7 +102,8 @@ module Search
             (0..MAX_PAGES).each do |page_idx|
               result = search_results[page_idx]
               # For count-only queries, result will be nil/empty, but we still want to cache page 0
-              next unless result || (count_only && page_idx == 0)
+              count_only_first_page = count_only && page_idx == 0
+              next unless result || count_only_first_page
 
               cached_result = [{ page_idx => result }, total_count, file_count]
 

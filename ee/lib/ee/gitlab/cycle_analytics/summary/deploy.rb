@@ -33,7 +33,7 @@ module EE
           def dora_aggregate_metrics_params
             {
               start_date: options[:from].to_date,
-              end_date: (options[:to] || Date.today).to_date,
+              end_date: options[:to].presence&.to_date || Date.current,
               interval: 'all',
               environment_tiers: %w[production],
               metrics: ['deployment_frequency']

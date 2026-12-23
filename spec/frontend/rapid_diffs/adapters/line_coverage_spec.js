@@ -72,12 +72,17 @@ describe('lineCoverageAdapter', () => {
     resetHTMLFixture();
   });
 
-  it('does nothing when coverage data has not loaded', () => {
-    setupFixture();
-    mountWithAdapter();
-    getSlots().forEach((slot) => {
-      expect(slot.dataset.coverage).toBeUndefined();
-      expect(slot.title).toBe('');
+  describe('when coverage data has not loaded', () => {
+    beforeEach(() => {
+      setupFixture();
+      mountWithAdapter();
+    });
+
+    it('does nothing', () => {
+      getSlots().forEach((slot) => {
+        expect(slot.dataset.coverage).toBeUndefined();
+        expect(slot.title).toBe('');
+      });
     });
   });
 
@@ -136,15 +141,18 @@ describe('lineCoverageAdapter', () => {
     expect(slot7.dataset.coverage).toBe('miss');
   });
 
-  it('does nothing when the file has no newPath', () => {
-    setupFixture({ filePath: '' });
-    mountWithAdapter();
+  describe('when the file has no newPath', () => {
+    beforeEach(() => {
+      setupFixture({ filePath: '' });
+      mountWithAdapter();
+      store.files = { '': { 5: 3 } };
+      store.loaded = true;
+    });
 
-    store.files = { '': { 5: 3 } };
-    store.loaded = true;
-
-    getSlots().forEach((slot) => {
-      expect(slot.dataset.coverage).toBeUndefined();
+    it('does nothing', () => {
+      getSlots().forEach((slot) => {
+        expect(slot.dataset.coverage).toBeUndefined();
+      });
     });
   });
 });

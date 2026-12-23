@@ -1,6 +1,7 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
-import { GlEmptyState } from '@gitlab/ui';
+import { GlEmptyState, GlSprintf } from '@gitlab/ui';
+import { useLocalStorageSpy } from 'helpers/local_storage_helper';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
@@ -9,7 +10,8 @@ import EnvironmentsIndex from 'ee/cd/components/environments_index.vue';
 import EnvironmentList from 'ee/cd/components/environment_list.vue';
 import NewEnvironmentPanel from 'ee/cd/components/new_environment_panel.vue';
 import FilterBar from 'ee/cd/components/shared/filter_bar.vue';
-import cdEnvironmentsQuery from 'ee/cd/graphql/cd_environments.query.graphql';
+import { VIEW_GRID, VIEW_LIST, VIEW_MODE_KEY } from 'ee/cd/constants';
+import cdEnvironmentsQuery from 'ee/cd/graphql/environments/cd_environments.query.graphql';
 import PageHeading from '~/vue_shared/components/page_heading.vue';
 import {
   buildEnvironmentsQueryResponse,
@@ -18,6 +20,8 @@ import {
 } from './mock_data';
 
 jest.mock('~/sentry/sentry_browser_wrapper');
+
+useLocalStorageSpy();
 
 Vue.use(VueApollo);
 
@@ -37,12 +41,15 @@ describe('EnvironmentsIndex', () => {
   const findPageLoader = () => wrapper.findComponentByTestId('page-loader');
   const findFilterEmptyState = () => wrapper.findComponent(GlEmptyState);
   const findClearFiltersButton = () => wrapper.findComponentByTestId('clear-filters-button');
+  const findGridViewButton = () => wrapper.findComponentByTestId('grid-view-button');
+  const findListViewButton = () => wrapper.findComponentByTestId('list-view-button');
 
   const createComponent = ({ handler } = {}) => {
     queryHandler = handler ?? jest.fn().mockResolvedValue(buildEnvironmentsQueryResponse());
 
     wrapper = shallowMountExtended(EnvironmentsIndex, {
       apolloProvider: createMockApollo([[cdEnvironmentsQuery, queryHandler]]),
+      stubs: { GlSprintf },
     });
   };
 
@@ -77,16 +84,22 @@ describe('EnvironmentsIndex', () => {
   });
 
   describe('loading state', () => {
-    it('renders the large page loader while the first load is in flight', () => {
-      createComponent();
+    describe('while the first load is in flight', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(findPageLoader().props('size')).toBe('lg');
-      expect(findEnvironmentList().exists()).toBe(false);
+      it('renders the large page loader', () => {
+        expect(findPageLoader().props('size')).toBe('lg');
+        expect(findEnvironmentList().exists()).toBe(false);
+      });
     });
 
-    it('hides the page loader and stops the list loading once the first load resolves', () => {
-      expect(findPageLoader().exists()).toBe(false);
-      expect(findEnvironmentList().props('loading')).toBe(false);
+    describe('when the first load resolves', () => {
+      it('hides the page loader and stops the list loading', () => {
+        expect(findPageLoader().exists()).toBe(false);
+        expect(findEnvironmentList().props('loading')).toBe(false);
+      });
     });
 
     describe.each([
@@ -221,7 +234,7 @@ describe('EnvironmentsIndex', () => {
       ]);
     });
 
-    it('tells the list there is no next page', () => {
+    it('passes hasNextPage as false to the list', () => {
       expect(findEnvironmentList().props('hasNextPage')).toBe(false);
     });
   });
@@ -245,7 +258,7 @@ describe('EnvironmentsIndex', () => {
     describe('when there is a next page', () => {
       beforeEach(() => createComponentWithNextPage());
 
-      it('tells the list there is a next page', () => {
+      it('passes hasNextPage as true to the list', () => {
         expect(findEnvironmentList().props('hasNextPage')).toBe(true);
         expect(findEnvironmentList().props('loadingMore')).toBe(false);
       });
@@ -273,7 +286,7 @@ describe('EnvironmentsIndex', () => {
           ]);
         });
 
-        it('tells the list there are no more pages', () => {
+        it('passes hasNextPage as false to the list', () => {
           expect(findEnvironmentList().props('hasNextPage')).toBe(false);
           expect(findEnvironmentList().props('loadingMore')).toBe(false);
         });
@@ -339,6 +352,122 @@ describe('EnvironmentsIndex', () => {
 
     it('renders the list with no environments', () => {
       expect(findEnvironmentList().props('environments')).toEqual([]);
+    });
+
+    it('hides the page loader instead of leaving it stuck', () => {
+      expect(findPageLoader().exists()).toBe(false);
+    });
+  });
+
+  describe('environments count', () => {
+    describe('when there are no environments', () => {
+      it('shows 0 of 0 environments', () => {
+        expect(wrapper.text().replace(/\s+/g, ' ')).toContain('0 of 0 environments');
+      });
+    });
+
+    describe('when no filter is active', () => {
+      beforeEach(async () => {
+        createComponent({
+          handler: jest
+            .fn()
+            .mockResolvedValue(buildEnvironmentsQueryResponse(mockCdEnvironments, {}, 13)),
+        });
+        await waitForPromises();
+      });
+
+      it('shows the same count on both sides', () => {
+        expect(wrapper.text().replace(/\s+/g, ' ')).toContain('13 of 13 environments');
+      });
+    });
+
+    describe('when a filter narrows the results', () => {
+      beforeEach(async () => {
+        createComponent({
+          handler: jest
+            .fn()
+            .mockResolvedValueOnce(buildEnvironmentsQueryResponse(mockCdEnvironments, {}, 13))
+            .mockResolvedValueOnce(buildEnvironmentsQueryResponse([mockCdEnvironments[0]], {}, 4)),
+        });
+        await waitForPromises();
+
+        findFilterBar().vm.$emit('filter-selected', 'PRODUCTION');
+        await waitForPromises();
+      });
+
+      it('keeps showing the unfiltered organization total captured on the first load', () => {
+        expect(wrapper.text().replace(/\s+/g, ' ')).toContain('4 of 13 environments');
+      });
+    });
+  });
+
+  describe('view mode', () => {
+    describe('when nothing is stored in localStorage', () => {
+      beforeEach(async () => {
+        createComponent();
+        await waitForPromises();
+      });
+
+      it('defaults to grid view', () => {
+        expect(findGridViewButton().props('selected')).toBe(true);
+        expect(findListViewButton().props('selected')).toBe(false);
+        expect(findEnvironmentList().props('isGridView')).toBe(true);
+      });
+    });
+
+    it('reads the persisted view mode from localStorage on load', async () => {
+      localStorage.setItem(VIEW_MODE_KEY, VIEW_LIST);
+      createComponent();
+      await waitForPromises();
+
+      expect(findGridViewButton().props('selected')).toBe(false);
+      expect(findListViewButton().props('selected')).toBe(true);
+      expect(findEnvironmentList().props('isGridView')).toBe(false);
+    });
+
+    describe('when the list view button is clicked', () => {
+      beforeEach(async () => {
+        createComponent();
+        await waitForPromises();
+
+        await findListViewButton().vm.$emit('click');
+      });
+
+      it('selects the list view button and deselects the grid view button', () => {
+        expect(findListViewButton().props('selected')).toBe(true);
+        expect(findGridViewButton().props('selected')).toBe(false);
+      });
+
+      it('persists the list view to localStorage', () => {
+        expect(localStorage.setItem).toHaveBeenCalledWith(VIEW_MODE_KEY, VIEW_LIST);
+      });
+
+      it('passes isGridView as false to the environment list', () => {
+        expect(findEnvironmentList().props('isGridView')).toBe(false);
+      });
+    });
+
+    describe('when the grid view button is clicked after switching to list view', () => {
+      beforeEach(async () => {
+        localStorage.setItem(VIEW_MODE_KEY, VIEW_LIST);
+        createComponent();
+        await waitForPromises();
+
+        await findGridViewButton().vm.$emit('click');
+      });
+
+      it('selects the grid view button and deselects the list view button', () => {
+        expect(findGridViewButton().props('selected')).toBe(true);
+        expect(findListViewButton().props('selected')).toBe(false);
+      });
+
+      it('persists the grid view to localStorage', () => {
+        expect(localStorage.setItem).toHaveBeenCalledWith(VIEW_MODE_KEY, VIEW_GRID);
+      });
+
+      it('passes isGridView as true to the environment list', () => {
+        expect(findEnvironmentList().props('isGridView')).toBe(true);
+      });
     });
   });
 

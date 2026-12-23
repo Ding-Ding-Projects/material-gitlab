@@ -11,6 +11,7 @@ describe('RequirementStatus', () => {
         pendingCount: 0,
         passCount: 0,
         failCount: 0,
+        notApplicableCount: 0,
         ...props,
       },
     });
@@ -66,19 +67,90 @@ describe('RequirementStatus', () => {
         expect(wrapper.text()).toContain('Passed');
       });
     });
+
+    describe('when all controls are not applicable', () => {
+      beforeEach(() => {
+        createComponent({ pendingCount: 0, passCount: 0, failCount: 0, notApplicableCount: 3 });
+      });
+
+      it('renders neutral icon', () => {
+        expect(findIcon().props('name')).toBe('status_skipped');
+        expect(findIcon().classes()).toContain('gl-fill-status-neutral');
+        expect(findLoadingIcon().exists()).toBe(false);
+      });
+
+      it('displays not applicable text', () => {
+        expect(wrapper.text()).toBe('Not applicable');
+      });
+    });
+
+    describe('when notApplicableCount is not provided', () => {
+      it('defaults to passed status', () => {
+        wrapper = mount(RequirementStatus, {
+          propsData: { pendingCount: 0, passCount: 2, failCount: 0 },
+        });
+
+        expect(findIcon().props('name')).toBe('status_success');
+      });
+    });
+  });
+
+  describe('not applicable precedence', () => {
+    describe('when passed and not applicable controls exist', () => {
+      beforeEach(() => {
+        createComponent({ passCount: 2, notApplicableCount: 1 });
+      });
+
+      it('shows passed', () => {
+        expect(findIcon().props('name')).toBe('status_success');
+        expect(wrapper.text()).toBe('Passed');
+      });
+    });
+
+    describe('when failed and not applicable controls exist', () => {
+      beforeEach(() => {
+        createComponent({ passCount: 1, failCount: 1, notApplicableCount: 3 });
+      });
+
+      it('shows failed, excluding N/A from total', () => {
+        expect(findIcon().props('name')).toBe('status_failed');
+        expect(wrapper.text()).toContain('1/2 controls failed');
+      });
+    });
+
+    describe('when pending and not applicable controls exist', () => {
+      beforeEach(() => {
+        createComponent({ pendingCount: 1, notApplicableCount: 3 });
+      });
+
+      it('shows pending', () => {
+        expect(findLoadingIcon().exists()).toBe(true);
+        expect(wrapper.text()).toBe('Pending');
+      });
+    });
   });
 
   describe('count calculations', () => {
-    it('correctly identifies pending status when any pending items exist', () => {
-      createComponent({ pendingCount: 1, passCount: 3, failCount: 0 });
-      expect(findLoadingIcon().exists()).toBe(true);
-      expect(wrapper.text()).toContain('Pending');
+    describe('when any pending items exist', () => {
+      beforeEach(() => {
+        createComponent({ pendingCount: 1, passCount: 3, failCount: 0 });
+      });
+
+      it('correctly identifies pending status', () => {
+        expect(findLoadingIcon().exists()).toBe(true);
+        expect(wrapper.text()).toContain('Pending');
+      });
     });
 
-    it('correctly identifies failed status when any failed items exist', () => {
-      createComponent({ pendingCount: 0, passCount: 3, failCount: 1 });
-      expect(findIcon().props('name')).toBe('status_failed');
-      expect(wrapper.text()).toContain('1/4 controls failed');
+    describe('when any failed items exist', () => {
+      beforeEach(() => {
+        createComponent({ pendingCount: 0, passCount: 3, failCount: 1 });
+      });
+
+      it('correctly identifies failed status', () => {
+        expect(findIcon().props('name')).toBe('status_failed');
+        expect(wrapper.text()).toContain('1/4 controls failed');
+      });
     });
 
     it('prioritizes failed over pending status', () => {

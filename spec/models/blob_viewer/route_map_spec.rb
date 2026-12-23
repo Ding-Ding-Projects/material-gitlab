@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe BlobViewer::RouteMap do
+RSpec.describe BlobViewer::RouteMap, feature_category: :review_apps do
   include FakeBlobHelpers
 
   let(:project) { build_stubbed(:project) }
@@ -16,18 +16,18 @@ RSpec.describe BlobViewer::RouteMap do
 
   let(:blob) { fake_blob(path: '.gitlab/route-map.yml', data: data) }
 
-  subject { described_class.new(blob) }
+  subject(:viewer) { described_class.new(blob) }
 
   describe '#validation_message' do
     it 'calls prepare! on the viewer' do
-      expect(subject).to receive(:prepare!)
+      expect(viewer).to receive(:prepare!)
 
-      subject.validation_message
+      viewer.validation_message
     end
 
     context 'when the configuration is valid' do
       it 'returns nil' do
-        expect(subject.validation_message).to be_nil
+        expect(viewer.validation_message).to be_nil
       end
     end
 
@@ -35,7 +35,7 @@ RSpec.describe BlobViewer::RouteMap do
       let(:data) { 'oof' }
 
       it 'returns the error message' do
-        expect(subject.validation_message).to eq('Route map is not an array')
+        expect(viewer.validation_message).to eq('Route map is not an array')
       end
     end
   end

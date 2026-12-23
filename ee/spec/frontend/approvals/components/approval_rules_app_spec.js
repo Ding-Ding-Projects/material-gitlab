@@ -189,26 +189,38 @@ describe('EE Approvals App', () => {
       });
 
       describe('shows the correct rules count', () => {
-        it('when renders on the merge request edit page', () => {
-          factory();
+        describe('when rendered on the merge request edit page', () => {
+          beforeEach(() => {
+            factory();
+          });
 
-          expect(findRulesCount().text()).toBe('1');
+          it('shows the rules count', () => {
+            expect(findRulesCount().text()).toBe('1');
+          });
         });
 
-        it('when renders on the `Branch rule` project settings page', () => {
-          store.modules.approvals.state.rulesPagination.total = 25;
+        describe('when rendered on the `Branch rule` project settings page', () => {
+          beforeEach(() => {
+            store.modules.approvals.state.rulesPagination.total = 25;
 
-          factory({ isBranchRulesEdit: true });
+            factory({ isBranchRulesEdit: true });
+          });
 
-          expect(findRulesCount().text()).toBe('1');
+          it('shows the rules count', () => {
+            expect(findRulesCount().text()).toBe('1');
+          });
         });
 
-        it('when renders on the `Merge requests` project settings page', () => {
-          store.modules.approvals.state.rulesPagination.total = 25;
+        describe('when rendered on the `Merge requests` project settings page', () => {
+          beforeEach(() => {
+            store.modules.approvals.state.rulesPagination.total = 25;
 
-          factory({ isMrEdit: false });
+            factory({ isMrEdit: false });
+          });
 
-          expect(findRulesCount().text()).toBe('25');
+          it('shows the rules count', () => {
+            expect(findRulesCount().text()).toBe('25');
+          });
         });
       });
 
@@ -227,20 +239,26 @@ describe('EE Approvals App', () => {
         expect(button.text()).toBe('Add approval rule');
       });
 
-      it('opens create drawer when add button is clicked', () => {
-        factory();
+      describe('when add button is clicked', () => {
+        beforeEach(() => {
+          factory();
+          findAddButton().vm.$emit('click');
+        });
 
-        findAddButton().vm.$emit('click');
-
-        expect(store.modules.approvals.actions.openCreateDrawer).toHaveBeenCalled();
+        it('opens create drawer', () => {
+          expect(store.modules.approvals.actions.openCreateDrawer).toHaveBeenCalled();
+        });
       });
 
-      it('closes the drawer when a close event is emitted', () => {
-        factory();
+      describe('when a close event is emitted', () => {
+        beforeEach(() => {
+          factory();
+          findRuleCreateDrawer().vm.$emit('close');
+        });
 
-        findRuleCreateDrawer().vm.$emit('close');
-
-        expect(store.modules.approvals.actions.closeCreateDrawer).toHaveBeenCalled();
+        it('closes the drawer', () => {
+          expect(store.modules.approvals.actions.closeCreateDrawer).toHaveBeenCalled();
+        });
       });
     });
   });
@@ -311,13 +329,18 @@ describe('EE Approvals App', () => {
   });
 
   describe('description slot', () => {
-    it('renders description slot content when provided', () => {
-      const descriptionText = 'Custom description text';
-      slots.description = `<div class="custom-description">${descriptionText}</div>`;
+    describe('when provided', () => {
+      let descriptionText;
 
-      factory();
+      beforeEach(() => {
+        descriptionText = 'Custom description text';
+        slots.description = `<div class="custom-description">${descriptionText}</div>`;
+        factory();
+      });
 
-      expect(wrapper.find('.custom-description').text()).toBe(descriptionText);
+      it('renders description slot content', () => {
+        expect(wrapper.find('.custom-description').text()).toBe(descriptionText);
+      });
     });
   });
 });

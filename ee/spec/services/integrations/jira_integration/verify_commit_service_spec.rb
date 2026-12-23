@@ -231,6 +231,14 @@ RSpec.describe Integrations::JiraIntegration::VerifyCommitService, feature_categ
   end
 
   describe '#find_jira_integration' do
+    it 'uses the instance integration from the project organization' do
+      matching = create(:jira_integration, :instance, organization: project.organization)
+      create(:jira_integration, :instance, organization: create(:organization))
+      allow(project).to receive_messages(jira_integration: nil, group: nil)
+
+      expect(service.send(:find_jira_integration)).to eq(matching)
+    end
+
     it 'returns project-level integration if it exists and is activated' do
       allow(project).to receive(:jira_integration).and_return(integration)
       allow(integration).to receive(:activated?).and_return(true)

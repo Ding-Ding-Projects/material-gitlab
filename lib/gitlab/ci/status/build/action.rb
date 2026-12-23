@@ -16,7 +16,7 @@ module Gitlab
             end
           end
 
-          def self.matches?(build, user)
+          def self.matches?(build, _user)
             build.playable?
           end
         end

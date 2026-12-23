@@ -28,6 +28,6 @@ RSpec.describe 'Groups > Comment templates > User updated comment template', :js
 
     wait_for_requests
 
-    expect(page).to have_selector('[data-testid="comment-template-name"]', text: 'test')
+    expect(page).to have_css('[data-testid="comment-template-name"]', text: 'test')
   end
 end

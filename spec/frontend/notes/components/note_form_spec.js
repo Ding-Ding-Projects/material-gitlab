@@ -17,7 +17,7 @@ import { useLegacyDiffs } from '~/diffs/stores/legacy_diffs';
 import { useNotes } from '~/notes/store/legacy_notes';
 import { useBatchComments } from '~/batch_comments/store';
 import currentUserQuery from '~/graphql_shared/queries/current_user.query.graphql';
-import { noteableDataMock, notesDataMock, discussionMock } from '../mock_data';
+import { noteableDataMock, notesDataMock, discussionMock, userDataMock } from '../mock_data';
 
 jest.mock('~/lib/utils/autosave');
 
@@ -33,7 +33,7 @@ describe('issue_note_form component', () => {
 
   const createComponentWrapper = (propsData = {}, provide = {}, stubs = {}) => {
     wrapper = mountExtended(NoteForm, {
-      pinia,
+      global: { plugins: [pinia] },
       apolloProvider: createMockApollo([
         [currentUserQuery, jest.fn().mockResolvedValue({ data: { currentUser: null } })],
       ]),
@@ -63,7 +63,6 @@ describe('issue_note_form component', () => {
     useBatchComments().$patch({ isMergeRequest: true });
 
     props = {
-      isEditing: false,
       noteBody: 'Magni suscipit eius consectetur enim et ex et commodi.',
       noteId: '545',
     };
@@ -79,12 +78,16 @@ describe('issue_note_form component', () => {
       expect(wrapper.vm.noteHash).toBe(`#note_${props.noteId}`);
     });
 
-    it('return note hash as `#` when `noteId` is empty', () => {
-      createComponentWrapper({
-        noteId: '',
+    describe('when `noteId` is empty', () => {
+      beforeEach(() => {
+        createComponentWrapper({
+          noteId: '',
+        });
       });
 
-      expect(wrapper.vm.noteHash).toBe('#');
+      it('return note hash as `#`', () => {
+        expect(wrapper.vm.noteHash).toBe('#');
+      });
     });
   });
 
@@ -92,6 +95,26 @@ describe('issue_note_form component', () => {
     createComponentWrapper();
 
     expect(wrapper.text()).toContain('Switch to rich text editing');
+  });
+
+  describe('markdown editor', () => {
+    it('shows markdown editor', () => {
+      createComponentWrapper();
+
+      expect(wrapper.findComponent(MarkdownEditor).exists()).toBe(true);
+    });
+
+    it('passes the thread participants to the editor', () => {
+      createComponentWrapper({ threadParticipants: ['arlie'] });
+
+      expect(wrapper.findComponent(MarkdownEditor).props('threadParticipants')).toEqual(['arlie']);
+    });
+
+    it('passes down restoreFromAutosave prop to the editor', () => {
+      createComponentWrapper({ restoreFromAutosave: true });
+
+      expect(wrapper.findComponent(MarkdownEditor).props('restoreFromAutosave')).toBe(true);
+    });
   });
 
   describe('conflicts editing', () => {
@@ -135,13 +158,38 @@ describe('issue_note_form component', () => {
       expect(textarea.attributes('data-supports-quick-actions')).toBe('true');
     });
 
+    it('does not opt out of any quick action by default', () => {
+      expect(
+        wrapper.findComponent(MarkdownEditor).attributes('data-exclude-commands'),
+      ).toBeUndefined();
+    });
+
     it.each`
+      context                             | formProps
+      ${'a diff comment'}                 | ${{ diffFile: { file_path: 'file.rb', diff_refs: {} } }}
+      ${'a reply draft on a diff thread'} | ${{ isDraft: true, note: { id: 1 }, discussion: { diff_file: { file_path: 'file.rb', diff_refs: {} } } }}
+    `('opts $context out of the /internal_note quick action', ({ formProps }) => {
+      createComponentWrapper(formProps);
+
+      expect(wrapper.findComponent(MarkdownEditor).attributes('data-exclude-commands')).toBe(
+        'internal_note',
+      );
+    });
+
+    it('keeps the /internal_note quick action on a top-level draft', () => {
+      createComponentWrapper({ isDraft: true, note: { id: 1 } });
+
+      expect(
+        wrapper.findComponent(MarkdownEditor).attributes('data-exclude-commands'),
+      ).toBeUndefined();
+    });
+
+    describe.each`
       confidential | placeholder
       ${false}     | ${'Write a comment or drag your files here…'}
       ${true}      | ${'Write an internal note or drag your files here…'}
-    `(
-      'should set correct textarea placeholder text when discussion confidentiality is $internal',
-      async ({ confidential, placeholder }) => {
+    `('when discussion confidentiality is $confidential', ({ confidential, placeholder }) => {
+      beforeEach(async () => {
         props.discussion = {
           ...discussionMock,
           confidential,
@@ -149,10 +197,12 @@ describe('issue_note_form component', () => {
         createComponentWrapper();
 
         await nextTick();
+      });
 
+      it('should set correct textarea placeholder text', () => {
         expect(wrapper.find('textarea').attributes('placeholder')).toBe(placeholder);
-      },
-    );
+      });
+    });
 
     it('should link to markdown docs', () => {
       expect(findMarkdownField().props('markdownDocsPath')).toBe(notesDataMock.markdownDocsPath);
@@ -164,36 +214,61 @@ describe('issue_note_form component', () => {
       });
 
       describe('up', () => {
-        it('should ender edit mode', () => {
+        it('does not emit `enter-edit-mode` while the form still has content', () => {
           const eventHubSpy = jest.spyOn(notesEventHub, '$emit');
 
           textarea.trigger('keydown.up');
 
           expect(eventHubSpy).not.toHaveBeenCalled();
         });
+
+        describe('when the form is empty', () => {
+          let noteId;
+          let eventHubSpy;
+
+          beforeEach(() => {
+            noteId = 42;
+            useNotes().userData = userDataMock;
+            createComponentWrapper({
+              noteBody: '',
+              discussion: { ...discussionMock, notes: [{ id: noteId, author: userDataMock }] },
+            });
+            eventHubSpy = jest.spyOn(notesEventHub, '$emit');
+          });
+
+          it('emits `enter-edit-mode` with your last note', () => {
+            textarea.trigger('keydown.up');
+
+            expect(eventHubSpy).toHaveBeenCalledWith('enter-edit-mode', { noteId });
+          });
+        });
       });
 
       describe('enter', () => {
-        it('should save note when cmd+enter is pressed', () => {
-          textarea.trigger('keydown.enter', { metaKey: true });
+        describe('when cmd+enter is pressed', () => {
+          it('should save note', () => {
+            textarea.trigger('keydown.enter', { metaKey: true });
 
-          expect(wrapper.emitted('handleFormUpdate')).toHaveLength(1);
+            expect(wrapper.emitted('handle-form-update')).toHaveLength(1);
+          });
         });
 
-        it('should save note when ctrl+enter is pressed', () => {
-          textarea.trigger('keydown.enter', { ctrlKey: true });
+        describe('when ctrl+enter is pressed', () => {
+          it('should save note', () => {
+            textarea.trigger('keydown.enter', { ctrlKey: true });
 
-          expect(wrapper.emitted('handleFormUpdate')).toHaveLength(1);
-        });
+            expect(wrapper.emitted('handle-form-update')).toHaveLength(1);
+          });
 
-        it('should disable textarea when ctrl+enter is pressed', async () => {
-          textarea.trigger('keydown.enter', { ctrlKey: true });
+          it('should disable textarea', async () => {
+            textarea.trigger('keydown.enter', { ctrlKey: true });
 
-          expect(textarea.attributes('disabled')).toBeUndefined();
+            expect(textarea.attributes('disabled')).toBeUndefined();
 
-          await nextTick();
+            await nextTick();
 
-          expect(textarea.attributes('disabled')).toBeDefined();
+            expect(textarea.attributes('disabled')).toBeDefined();
+          });
         });
       });
     });
@@ -226,19 +301,23 @@ describe('issue_note_form component', () => {
         const saveButton = wrapper.findComponent('.js-vue-issue-save');
         saveButton.vm.$emit('click');
 
-        expect(wrapper.emitted('handleFormUpdate')).toHaveLength(1);
+        expect(wrapper.emitted('handle-form-update')).toHaveLength(1);
       });
 
-      it('tracks event when save button is clicked', () => {
-        createComponentWrapper();
+      describe('when save button is clicked', () => {
+        beforeEach(() => {
+          createComponentWrapper();
+        });
 
-        textarea.setValue('Foo');
-        const saveButton = wrapper.findComponent('.js-vue-issue-save');
-        saveButton.vm.$emit('click');
+        it('tracks event', () => {
+          textarea.setValue('Foo');
+          const saveButton = wrapper.findComponent('.js-vue-issue-save');
+          saveButton.vm.$emit('click');
 
-        expect(trackingSpy).toHaveBeenCalledWith(undefined, 'save_markdown', {
-          label: 'markdown_editor',
-          property: 'Issue_note',
+          expect(trackingSpy).toHaveBeenCalledWith(undefined, 'save_markdown', {
+            label: 'markdown_editor',
+            property: 'Issue_note',
+          });
         });
       });
 
@@ -255,38 +334,86 @@ describe('issue_note_form component', () => {
   });
 
   describe('resolve checkbox', () => {
-    it('hides resolve checkbox when discussion is not resolvable', () => {
-      createComponentWrapper({
-        discussion: {
-          ...discussionMock,
-          notes: [
-            ...discussionMock.notes.map((n) => ({
-              ...n,
-              resolvable: false,
-              current_user: { ...n.current_user, can_resolve_discussion: false },
-            })),
-          ],
-        },
+    describe('when discussion is not resolvable', () => {
+      beforeEach(() => {
+        createComponentWrapper({
+          discussion: {
+            ...discussionMock,
+            notes: [
+              ...discussionMock.notes.map((n) => ({
+                ...n,
+                resolvable: false,
+                current_user: { ...n.current_user, can_resolve_discussion: false },
+              })),
+            ],
+          },
+        });
       });
 
-      expect(wrapper.findComponent(GlFormCheckbox).exists()).toBe(false);
+      it('hides resolve checkbox', () => {
+        expect(wrapper.findComponent(GlFormCheckbox).exists()).toBe(false);
+      });
     });
 
-    it('shows resolve checkbox when discussion is resolvable', () => {
-      createComponentWrapper({
-        discussion: {
-          ...discussionMock,
-          notes: [
-            ...discussionMock.notes.map((n) => ({
+    describe('when discussion is resolvable', () => {
+      beforeEach(() => {
+        createComponentWrapper({
+          discussion: {
+            ...discussionMock,
+            notes: [
+              ...discussionMock.notes.map((n) => ({
+                ...n,
+                resolvable: true,
+                current_user: { ...n.current_user, can_resolve_discussion: true },
+              })),
+            ],
+          },
+        });
+      });
+
+      it('shows resolve checkbox', () => {
+        expect(wrapper.findComponent(GlFormCheckbox).exists()).toBe(true);
+      });
+    });
+
+    describe('when the checkbox changes the resolved state', () => {
+      const submitAndRunCallback = async (...callbackArgs) => {
+        createComponentWrapper({
+          discussion: {
+            ...discussionMock,
+            notes: discussionMock.notes.map((n) => ({
               ...n,
               resolvable: true,
               current_user: { ...n.current_user, can_resolve_discussion: true },
             })),
-          ],
-        },
+          },
+        });
+
+        await wrapper.findComponent(GlFormCheckbox).find('input').setChecked();
+        textarea.setValue('Foo');
+        wrapper.findComponent('.js-vue-issue-save').vm.$emit('click');
+
+        const [, , callback] = wrapper.emitted('handle-form-update')[0];
+        callback(...callbackArgs);
+      };
+
+      beforeEach(() => {
+        useNotes().toggleResolveNote.mockResolvedValue();
       });
 
-      expect(wrapper.findComponent(GlFormCheckbox).exists()).toBe(true);
+      it('toggles the resolved state after the note saves', async () => {
+        await submitAndRunCallback();
+
+        expect(useNotes().toggleResolveNote).toHaveBeenCalledTimes(1);
+      });
+
+      describe('when the save request already toggled the resolved state', () => {
+        it('does not toggle the resolved state', async () => {
+          await submitAndRunCallback(undefined, { resolvedStateSaved: true });
+
+          expect(useNotes().toggleResolveNote).not.toHaveBeenCalled();
+        });
+      });
     });
   });
 
@@ -312,26 +439,30 @@ describe('issue_note_form component', () => {
     });
 
     describe('on enter', () => {
-      it('should start review or add to review when cmd+enter is pressed', async () => {
-        textarea.setValue('Foo');
-        textarea.trigger('keydown.enter', { metaKey: true });
+      describe('when cmd+enter is pressed', () => {
+        it('should start review or add to review', async () => {
+          textarea.setValue('Foo');
+          textarea.trigger('keydown.enter', { metaKey: true });
 
-        await nextTick();
+          await nextTick();
 
-        expect(wrapper.emitted('handleFormUpdateAddToReview')).toStrictEqual([
-          ['Foo', false, wrapper.vm.$refs.editNoteForm, expect.any(Function)],
-        ]);
+          expect(wrapper.emitted('handle-form-update-add-to-review')).toStrictEqual([
+            ['Foo', false, wrapper.vm.$refs.editNoteForm, expect.any(Function)],
+          ]);
+        });
       });
     });
 
     describe('on shift cmd enter', () => {
-      it('should add comment now when shift-cmd+enter is pressed', async () => {
-        textarea.setValue('Foo');
-        textarea.trigger('keydown.enter', { metaKey: true, shiftKey: true });
+      describe('when shift-cmd+enter is pressed', () => {
+        it('should add comment now', async () => {
+          textarea.setValue('Foo');
+          textarea.trigger('keydown.enter', { metaKey: true, shiftKey: true });
 
-        await nextTick();
+          await nextTick();
 
-        expect(wrapper.emitted('handleFormUpdate')).toHaveLength(1);
+          expect(wrapper.emitted('handle-form-update')).toHaveLength(1);
+        });
       });
     });
 
@@ -350,8 +481,8 @@ describe('issue_note_form component', () => {
 
         findAddToStartReviewButton().trigger('click');
 
-        expect(notesEventHub.$emit).toHaveBeenCalledWith('noteFormAddToReview', {
-          name: 'noteFormAddToReview',
+        expect(notesEventHub.$emit).toHaveBeenCalledWith('note-form-add-to-review', {
+          name: 'note-form-add-to-review',
         });
       });
 
@@ -364,8 +495,8 @@ describe('issue_note_form component', () => {
 
         findAddToStartReviewButton().trigger('click');
 
-        expect(notesEventHub.$emit).toHaveBeenCalledWith('noteFormStartReview', {
-          name: 'noteFormStartReview',
+        expect(notesEventHub.$emit).toHaveBeenCalledWith('note-form-start-review', {
+          name: 'note-form-start-review',
         });
       });
     });
@@ -401,50 +532,69 @@ describe('issue_note_form component', () => {
       rich_text: '<span id="LC2" class="line" lang="plaintext"></span>\n',
     };
 
-    it('returns base preview path when no line or diffParams are present', () => {
-      createComponentWrapper();
-
-      expect(wrapper.vm.markdownPreviewPath).toBe(noteableDataMock.preview_note_path);
-    });
-
-    it('includes preview_suggestions as boolean when line and diffParams are present', () => {
-      createComponentWrapper({
-        diffFile,
-        line,
+    describe('when no line or diffParams are present', () => {
+      beforeEach(() => {
+        createComponentWrapper();
       });
 
-      const previewPath = wrapper.vm.markdownPreviewPath;
-
-      expect(previewPath).toContain('preview_suggestions=true');
-      expect(previewPath).toContain('line=42');
-      expect(previewPath).toContain('file_path=app%2Fmodels%2Fuser.rb');
-      expect(previewPath).toContain('base_sha=abc123');
-      expect(previewPath).toContain('start_sha=def456');
-      expect(previewPath).toContain('head_sha=ghi789');
+      it('returns base preview path', () => {
+        expect(wrapper.vm.markdownPreviewPath).toBe(noteableDataMock.preview_note_path);
+      });
     });
 
-    it('does not include preview_suggestions when line is missing', () => {
-      createComponentWrapper({
-        diffFile,
-        line: null,
+    describe('when line and diffParams are present', () => {
+      let previewPath;
+
+      beforeEach(() => {
+        createComponentWrapper({
+          diffFile,
+          line,
+        });
+        previewPath = wrapper.vm.markdownPreviewPath;
       });
 
-      const previewPath = wrapper.vm.markdownPreviewPath;
-
-      expect(previewPath).not.toContain('preview_suggestions');
-      expect(previewPath).toBe(noteableDataMock.preview_note_path);
+      it('includes preview_suggestions as boolean', () => {
+        expect(previewPath).toContain('preview_suggestions=true');
+        expect(previewPath).toContain('line=42');
+        expect(previewPath).toContain('file_path=app%2Fmodels%2Fuser.rb');
+        expect(previewPath).toContain('base_sha=abc123');
+        expect(previewPath).toContain('start_sha=def456');
+        expect(previewPath).toContain('head_sha=ghi789');
+      });
     });
 
-    it('does not include preview_suggestions when diffParams is missing', () => {
-      createComponentWrapper({
-        diffFile: null,
-        line,
+    describe('when line is missing', () => {
+      let previewPath;
+
+      beforeEach(() => {
+        createComponentWrapper({
+          diffFile,
+          line: null,
+        });
+        previewPath = wrapper.vm.markdownPreviewPath;
       });
 
-      const previewPath = wrapper.vm.markdownPreviewPath;
+      it('does not include preview_suggestions', () => {
+        expect(previewPath).not.toContain('preview_suggestions');
+        expect(previewPath).toBe(noteableDataMock.preview_note_path);
+      });
+    });
 
-      expect(previewPath).not.toContain('preview_suggestions');
-      expect(previewPath).toBe(noteableDataMock.preview_note_path);
+    describe('when diffParams is missing', () => {
+      let previewPath;
+
+      beforeEach(() => {
+        createComponentWrapper({
+          diffFile: null,
+          line,
+        });
+        previewPath = wrapper.vm.markdownPreviewPath;
+      });
+
+      it('does not include preview_suggestions', () => {
+        expect(previewPath).not.toContain('preview_suggestions');
+        expect(previewPath).toBe(noteableDataMock.preview_note_path);
+      });
     });
   });
 
@@ -453,56 +603,80 @@ describe('issue_note_form component', () => {
       wrapper.findComponent(MarkdownEditor).props('codeSuggestionsConfig');
 
     describe('lines normalization', () => {
-      it('uses text directly when present on the line object', () => {
-        createComponentWrapper({
-          line: { text: 'plain text', rich_text: '<b>ignored</b>', type: 'new', new_line: 1 },
-          lines: [],
+      describe('when text is present on the line object', () => {
+        beforeEach(() => {
+          createComponentWrapper({
+            line: { text: 'plain text', rich_text: '<b>ignored</b>', type: 'new', new_line: 1 },
+            lines: [],
+          });
         });
 
-        expect(findMarkdownEditorConfig().lines).toEqual(['plain text']);
+        it('uses text directly', () => {
+          expect(findMarkdownEditorConfig().lines).toEqual(['plain text']);
+        });
       });
 
-      it('strips HTML and unescapes entities from rich_text when text is absent', () => {
-        createComponentWrapper({
-          line: { rich_text: '<span>&lt;div&gt;</span>', type: 'new', new_line: 1 },
-          lines: [],
+      describe('when text is absent', () => {
+        beforeEach(() => {
+          createComponentWrapper({
+            line: { rich_text: '<span>&lt;div&gt;</span>', type: 'new', new_line: 1 },
+            lines: [],
+          });
         });
 
-        expect(findMarkdownEditorConfig().lines).toEqual(['<div>']);
+        it('strips HTML and unescapes entities from rich_text', () => {
+          expect(findMarkdownEditorConfig().lines).toEqual(['<div>']);
+        });
       });
 
-      it('uses the lines prop when provided, ignoring the single line', () => {
-        createComponentWrapper({
-          line: { text: 'first', type: 'new', new_line: 1 },
-          lines: [
-            { text: 'line one', type: 'new', new_line: 1 },
-            { text: 'line two', type: 'new', new_line: 2 },
-          ],
+      describe('when the lines prop is provided', () => {
+        beforeEach(() => {
+          createComponentWrapper({
+            line: { text: 'first', type: 'new', new_line: 1 },
+            lines: [
+              { text: 'line one', type: 'new', new_line: 1 },
+              { text: 'line two', type: 'new', new_line: 2 },
+            ],
+          });
         });
 
-        expect(findMarkdownEditorConfig().lines).toEqual(['line one', 'line two']);
+        it('uses the lines prop, ignoring the single line', () => {
+          expect(findMarkdownEditorConfig().lines).toEqual(['line one', 'line two']);
+        });
       });
 
-      it('passes empty lines array when no line or lines provided', () => {
-        createComponentWrapper({ line: null, lines: [] });
+      describe('when no line or lines provided', () => {
+        beforeEach(() => {
+          createComponentWrapper({ line: null, lines: [] });
+        });
 
-        expect(findMarkdownEditorConfig().lines).toEqual([]);
+        it('passes empty lines array', () => {
+          expect(findMarkdownEditorConfig().lines).toEqual([]);
+        });
       });
     });
 
     describe('lineType', () => {
-      it('passes the line type when line is provided', () => {
-        createComponentWrapper({
-          line: { text: 'foo', type: 'new', new_line: 1 },
+      describe('when line is provided', () => {
+        beforeEach(() => {
+          createComponentWrapper({
+            line: { text: 'foo', type: 'new', new_line: 1 },
+          });
         });
 
-        expect(findMarkdownEditorConfig().lineType).toBe('new');
+        it('passes the line type', () => {
+          expect(findMarkdownEditorConfig().lineType).toBe('new');
+        });
       });
 
-      it('passes empty string when line is null', () => {
-        createComponentWrapper({ line: null });
+      describe('when line is null', () => {
+        beforeEach(() => {
+          createComponentWrapper({ line: null });
+        });
 
-        expect(findMarkdownEditorConfig().lineType).toBe('');
+        it('passes empty string', () => {
+          expect(findMarkdownEditorConfig().lineType).toBe('');
+        });
       });
     });
 
@@ -513,20 +687,28 @@ describe('issue_note_form component', () => {
         expect(findMarkdownEditorConfig().canSuggest).toBe(false);
       });
 
-      it('is falsy when line.can_receive_suggestion is false', () => {
-        createComponentWrapper({
-          line: { text: 'foo', type: 'new', new_line: 1, can_receive_suggestion: false },
+      describe('when line.can_receive_suggestion is false', () => {
+        beforeEach(() => {
+          createComponentWrapper({
+            line: { text: 'foo', type: 'new', new_line: 1, can_receive_suggestion: false },
+          });
         });
 
-        expect(findMarkdownEditorConfig().canSuggest).toBe(false);
+        it('is falsy', () => {
+          expect(findMarkdownEditorConfig().canSuggest).toBe(false);
+        });
       });
     });
 
     describe('lineRange', () => {
-      it('is null when no line is provided', () => {
-        createComponentWrapper({ line: null, lines: [] });
+      describe('when no line is provided', () => {
+        beforeEach(() => {
+          createComponentWrapper({ line: null, lines: [] });
+        });
 
-        expect(findMarkdownEditorConfig().lineRange).toBeNull();
+        it('is null', () => {
+          expect(findMarkdownEditorConfig().lineRange).toBeNull();
+        });
       });
 
       it('sets start and end to the single line number', () => {
@@ -567,22 +749,30 @@ describe('issue_note_form component', () => {
         expect(findMarkdownEditorConfig().blobRawPath).toBe('/foo/-/raw/abc/foo.rb');
       });
 
-      it('is null when no diffFile is provided', () => {
-        createComponentWrapper({ line: { text: 'foo', type: 'new', new_line: 1 } });
-
-        expect(findMarkdownEditorConfig().blobRawPath).toBeNull();
-      });
-
-      it('is null when diffFile has no view_path', () => {
-        createComponentWrapper({
-          line: { text: 'foo', type: 'new', new_line: 1 },
-          diffFile: {
-            file_path: 'foo.rb',
-            diff_refs: { base_sha: 'abc', start_sha: 'def', head_sha: 'ghi' },
-          },
+      describe('when no diffFile is provided', () => {
+        beforeEach(() => {
+          createComponentWrapper({ line: { text: 'foo', type: 'new', new_line: 1 } });
         });
 
-        expect(findMarkdownEditorConfig().blobRawPath).toBeNull();
+        it('is null', () => {
+          expect(findMarkdownEditorConfig().blobRawPath).toBeNull();
+        });
+      });
+
+      describe('when diffFile has no view_path', () => {
+        beforeEach(() => {
+          createComponentWrapper({
+            line: { text: 'foo', type: 'new', new_line: 1 },
+            diffFile: {
+              file_path: 'foo.rb',
+              diff_refs: { base_sha: 'abc', start_sha: 'def', head_sha: 'ghi' },
+            },
+          });
+        });
+
+        it('is null', () => {
+          expect(findMarkdownEditorConfig().blobRawPath).toBeNull();
+        });
       });
     });
   });

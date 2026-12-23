@@ -94,15 +94,17 @@ describe('Cluster Token component', () => {
       ]);
     });
 
-    it('shows the loading icon when cluster agents are not yet loaded', async () => {
-      expect(findLoadingIcon().exists()).toBe(true);
+    describe('when cluster agents are not yet loaded', () => {
+      it('shows the loading icon', async () => {
+        expect(findLoadingIcon().exists()).toBe(true);
 
-      await waitForPromises();
+        await waitForPromises();
 
-      expect(findLoadingIcon().exists()).toBe(false);
+        expect(findLoadingIcon().exists()).toBe(false);
+      });
     });
 
-    it('transforms filters correclty', () => {
+    it('transforms filters correctly', () => {
       expect(
         ClusterToken.transformFilters([
           { value: 'test-agent-1', gid: 'gid://GitLab/Agent/4' },
@@ -111,7 +113,7 @@ describe('Cluster Token component', () => {
       ).toEqual({ clusterAgentId: ['gid://GitLab/Agent/4', 'gid://GitLab/Agent/5'] });
     });
 
-    it('transforms query parameters correclty', () => {
+    it('transforms query parameters correctly', () => {
       expect(
         ClusterToken.transformQueryParams([
           { value: 'test-agent-1', gid: 'gid://GitLab/Agent/4' },
@@ -135,32 +137,44 @@ describe('Cluster Token component', () => {
       createWrapper();
     });
 
-    it('toggles the item selection when clicked on', async () => {
-      await clickDropdownItem('primary-agent', 'james-bond-agent');
+    describe('when clicked on', () => {
+      beforeEach(async () => {
+        await clickDropdownItem('primary-agent', 'james-bond-agent');
+      });
 
-      expect(isOptionChecked('primary-agent')).toBe(true);
-      expect(isOptionChecked('james-bond-agent')).toBe(true);
-      expect(isOptionChecked('jason-bourne-agent')).toBe(false);
-      expect(isOptionChecked('ALL')).toBe(false);
+      it('toggles the item selection', () => {
+        expect(isOptionChecked('primary-agent')).toBe(true);
+        expect(isOptionChecked('james-bond-agent')).toBe(true);
+        expect(isOptionChecked('jason-bourne-agent')).toBe(false);
+        expect(isOptionChecked('ALL')).toBe(false);
+      });
     });
 
-    it('selects only "All clusters" when that item is selected', async () => {
-      await clickDropdownItem('primary-agent', 'ALL');
+    describe('when "All clusters" is selected after other items', () => {
+      beforeEach(async () => {
+        await clickDropdownItem('primary-agent', 'ALL');
+      });
 
-      expect(isOptionChecked('primary-agent')).toBe(false);
-      expect(isOptionChecked('james-bond-agent')).toBe(false);
-      expect(isOptionChecked('jason-bourne-agent')).toBe(false);
-      expect(isOptionChecked('ALL')).toBe(true);
+      it('selects only "All clusters"', () => {
+        expect(isOptionChecked('primary-agent')).toBe(false);
+        expect(isOptionChecked('james-bond-agent')).toBe(false);
+        expect(isOptionChecked('jason-bourne-agent')).toBe(false);
+        expect(isOptionChecked('ALL')).toBe(true);
+      });
     });
 
-    it('selects "All clusters" when last selected item is deselected', async () => {
-      // Select and deselect "primary-agent"
-      await clickDropdownItem('primary-agent', 'primary-agent');
+    describe('when last selected item is deselected', () => {
+      beforeEach(async () => {
+        // Select and deselect "primary-agent"
+        await clickDropdownItem('primary-agent', 'primary-agent');
+      });
 
-      expect(isOptionChecked('primary-agent')).toBe(false);
-      expect(isOptionChecked('james-bond-agent')).toBe(false);
-      expect(isOptionChecked('jason-bourne-agent')).toBe(false);
-      expect(isOptionChecked('ALL')).toBe(true);
+      it('selects "All clusters"', () => {
+        expect(isOptionChecked('primary-agent')).toBe(false);
+        expect(isOptionChecked('james-bond-agent')).toBe(false);
+        expect(isOptionChecked('jason-bourne-agent')).toBe(false);
+        expect(isOptionChecked('ALL')).toBe(true);
+      });
     });
   });
 
@@ -171,19 +185,34 @@ describe('Cluster Token component', () => {
       createWrapper({ mountFn: mountExtended });
     });
 
-    it('shows "primary-agent, james-bond-agent" when primary-agent, james-bond-agent are selected', async () => {
-      await clickDropdownItem('primary-agent', 'james-bond-agent');
-      expect(findSlotView().text()).toBe('primary-agent, james-bond-agent');
+    describe('when primary-agent and james-bond-agent are selected', () => {
+      beforeEach(async () => {
+        await clickDropdownItem('primary-agent', 'james-bond-agent');
+      });
+
+      it('shows "primary-agent, james-bond-agent"', () => {
+        expect(findSlotView().text()).toBe('primary-agent, james-bond-agent');
+      });
     });
 
-    it('shows "primary-agent, james-bond-agent +1 more" when primary-agent, james-bond-agent, and jason-bourne-agent are selected', async () => {
-      await clickDropdownItem('primary-agent', 'james-bond-agent', 'jason-bourne-agent');
-      expect(findSlotView().text()).toBe('primary-agent, james-bond-agent +1 more');
+    describe('when primary-agent, james-bond-agent, and jason-bourne-agent are selected', () => {
+      beforeEach(async () => {
+        await clickDropdownItem('primary-agent', 'james-bond-agent', 'jason-bourne-agent');
+      });
+
+      it('shows "primary-agent, james-bond-agent +1 more"', () => {
+        expect(findSlotView().text()).toBe('primary-agent, james-bond-agent +1 more');
+      });
     });
 
-    it('shows "primary-agent" when only primary-agent is selected', async () => {
-      await clickDropdownItem('primary-agent');
-      expect(findSlotView().text()).toBe('primary-agent');
+    describe('when only primary-agent is selected', () => {
+      beforeEach(async () => {
+        await clickDropdownItem('primary-agent');
+      });
+
+      it('shows "primary-agent"', () => {
+        expect(findSlotView().text()).toBe('primary-agent');
+      });
     });
   });
 });

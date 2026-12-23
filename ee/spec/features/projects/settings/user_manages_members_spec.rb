@@ -12,7 +12,7 @@ RSpec.describe "User manages members", feature_category: :user_profile do
   end
 
   context "as project maintainer" do
-    before do
+    before_all do
       project.add_maintainer(user)
     end
 
@@ -23,9 +23,9 @@ RSpec.describe "User manages members", feature_category: :user_profile do
         visit(project_project_members_path(project))
       end
 
-      it { expect(page).to have_selector(".js-invite-members-trigger") }
-      it { expect(page).to have_selector(".js-import-project-members-trigger") }
-      it { expect(page).to have_no_selector(".js-invite-group-trigger") }
+      it { expect(page).to have_css(".js-invite-members-trigger") }
+      it { expect(page).to have_css(".js-import-project-members-trigger") }
+      it { expect(page).to have_no_css(".js-invite-group-trigger") }
     end
 
     context "when group membership is locked" do
@@ -35,13 +35,13 @@ RSpec.describe "User manages members", feature_category: :user_profile do
         visit(project_project_members_path(project))
       end
 
-      it { expect(page).to have_no_selector(".js-invite-members-trigger") }
-      it { expect(page).to have_no_selector(".js-invite-group-trigger") }
+      it { expect(page).to have_no_css(".js-invite-members-trigger") }
+      it { expect(page).to have_no_css(".js-invite-group-trigger") }
     end
   end
 
   context "as group owner" do
-    before do
+    before_all do
       group.add_owner(user)
     end
 
@@ -52,9 +52,9 @@ RSpec.describe "User manages members", feature_category: :user_profile do
         visit(project_project_members_path(project))
       end
 
-      it { expect(page).to have_selector(".js-invite-members-trigger") }
-      it { expect(page).to have_selector(".js-invite-group-trigger") }
-      it { expect(page).to have_selector(".js-import-project-members-trigger") }
+      it { expect(page).to have_css(".js-invite-members-trigger") }
+      it { expect(page).to have_css(".js-invite-group-trigger") }
+      it { expect(page).to have_css(".js-import-project-members-trigger") }
     end
 
     context "when group membership is locked" do
@@ -64,8 +64,8 @@ RSpec.describe "User manages members", feature_category: :user_profile do
         visit(project_project_members_path(project))
       end
 
-      it { expect(page).to have_no_selector(".js-invite-members-trigger") }
-      it { expect(page).to have_selector(".js-invite-group-trigger") }
+      it { expect(page).to have_no_css(".js-invite-members-trigger") }
+      it { expect(page).to have_css(".js-invite-group-trigger") }
     end
   end
 end

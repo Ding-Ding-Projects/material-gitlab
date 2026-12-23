@@ -11,6 +11,7 @@ module Types
       connection_type_class Types::CountableConnectionType
 
       authorize :read_package
+      authorize_granular_token permissions: :read_package, boundary: :project, boundary_type: :project
 
       expose_permissions Types::PermissionTypes::Package
 
@@ -56,7 +57,7 @@ module Types
       # type: `Types::Packages::MetadataType`.
       #
       # `Types::Packages::MetadataType.resolve_type(metadata, ctx)` must never raise.
-      # rubocop: disable GraphQL/ResolverMethodLength
+      # rubocop: disable GraphQL/ResolverMethodLength -- One branch per package type keeps the method in sync with the metadata union type
       def metadata
         case object.package_type
         when 'composer'

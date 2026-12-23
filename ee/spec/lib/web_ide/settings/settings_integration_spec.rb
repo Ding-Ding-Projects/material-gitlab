@@ -21,7 +21,7 @@ RSpec.describe ::WebIde::Settings, feature_category: :web_ide do # rubocop:disab
   end
 
   describe "default - enterprise group has extensions marketplace disabled" do
-    it do
+    it 'disables the marketplace with the enterprise_group_disabled reason' do
       is_expected.to include(vscode_extension_marketplace_metadata: {
         disabled_reason: :enterprise_group_disabled,
         enabled: false
@@ -34,7 +34,7 @@ RSpec.describe ::WebIde::Settings, feature_category: :web_ide do # rubocop:disab
       group.update!(enterprise_users_extensions_marketplace_enabled: true)
     end
 
-    it do
+    it 'enables the marketplace' do
       is_expected.to include(vscode_extension_marketplace_metadata: {
         enabled: true
       })

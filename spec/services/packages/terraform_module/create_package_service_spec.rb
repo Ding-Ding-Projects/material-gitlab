@@ -42,7 +42,7 @@ RSpec.describe Packages::TerraformModule::CreatePackageService, feature_category
       end
     end
 
-    shared_examples 'with duplicate regex exception, allow creation of matching package' do
+    shared_examples 'with duplicate regex exception' do |on_match:, on_no_match:|
       before do
         package_settings.update_columns(terraform_module_duplicate_exception_regex: regex)
       end
@@ -50,31 +50,31 @@ RSpec.describe Packages::TerraformModule::CreatePackageService, feature_category
       context 'when regex matches' do
         let(:regex) { ".*#{existing_package.name.last(3)}.*" }
 
-        it_behaves_like 'creating a package and its metadatum'
+        it_behaves_like on_match
       end
 
       context 'when regex does not match' do
         let(:regex) { '.*not-a-match.*' }
 
-        it_behaves_like 'duplicate package error'
-      end
-    end
-
-    shared_examples 'with duplicate regex exception, prevent creation of matching package' do
-      before do
-        package_settings.update_columns(terraform_module_duplicate_exception_regex: regex)
+        it_behaves_like on_no_match
       end
 
-      context 'when regex matches' do
-        let(:regex) { ".*#{existing_package.name.last(3)}.*" }
+      context 'when one alternative of the regex matches the whole name' do
+        let(:regex) { "not-a-match|#{existing_package.name}" }
 
-        it_behaves_like 'duplicate package error'
+        it_behaves_like on_match
       end
 
-      context 'when regex does not match' do
-        let(:regex) { '.*not-a-match.*' }
+      context 'when the alternatives of the regex match only the start and the end of the name' do
+        let(:regex) { "#{existing_package.name.first(2)}|#{existing_package.name.last(2)}" }
 
-        it_behaves_like 'creating a package and its metadatum'
+        it_behaves_like on_no_match
+      end
+
+      context 'when the regex quotes the whole name with a \Q that is not closed' do
+        let(:regex) { "\\Q#{existing_package.name}" }
+
+        it_behaves_like on_match
       end
     end
 
@@ -95,7 +95,8 @@ RSpec.describe Packages::TerraformModule::CreatePackageService, feature_category
         end
 
         it_behaves_like 'duplicate package error'
-        it_behaves_like 'with duplicate regex exception, allow creation of matching package'
+        it_behaves_like 'with duplicate regex exception',
+          on_match: 'creating a package and its metadatum', on_no_match: 'duplicate package error'
       end
 
       context 'when duplicates allowed' do
@@ -104,7 +105,8 @@ RSpec.describe Packages::TerraformModule::CreatePackageService, feature_category
         end
 
         it_behaves_like 'creating a package and its metadatum'
-        it_behaves_like 'with duplicate regex exception, prevent creation of matching package'
+        it_behaves_like 'with duplicate regex exception',
+          on_match: 'duplicate package error', on_no_match: 'creating a package and its metadatum'
       end
 
       context 'for ancestor namespace' do

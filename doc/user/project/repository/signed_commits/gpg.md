@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Sign commits and tags in your GitLab repository with GPG (GNU Privacy Guard) keys.
 title: Sign commits and tags with GPG
 ---
@@ -25,7 +25,8 @@ For GitLab to consider a commit verified:
 - The committer must have a GPG public/private key pair.
 - The committer's public key must be uploaded to their GitLab account.
 - One of the email addresses in the GPG public key must match a verified email address
-  used by the committer in GitLab. To keep this address private, use the automatically generated
+  used by the committer in GitLab. GitLab ignores email addresses from revoked user IDs.
+  To keep this address private, use the automatically generated
   [private commit email address](../../../profile/_index.md#use-an-automatically-generated-private-commit-email)
   GitLab provides in your profile.
 - The committer's email address must match the verified email address from the
@@ -127,8 +128,12 @@ To add a GPG key to your user settings:
 1. To add the key to your account, select **Add key**.
 
 GitLab shows the key's fingerprint, email address, and creation date.
+If you revoke a user ID in your GPG key, GitLab does not show its email address.
+Commits that use that address as the committer email are marked as unverified when
+GitLab checks them.
+Commits with that address that are already verified keep their status when you update the key.
 
-After you add a key, you cannot edit it. Instead, remove the offending key and re-add it.
+To change a key after you add it, [update the key](#update-a-gpg-key).
 
 ### Associate your GPG key with Git
 
@@ -206,7 +211,7 @@ Prerequisites:
 1. In your alternative `.gitconfig-gitlab` file, add the configuration overrides to
    use when you're committing to a GitLab repository. All settings from your
    main `~/.gitconfig` file are retained unless you explicitly override them.
-   In this example,
+   In this example:
 
    ```ini
    # Alternative ~/.gitconfig-gitlab file
@@ -253,6 +258,80 @@ you can sign your tags:
    git config --global tag.gpgsign true
    ```
 
+## Update a GPG key
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/296977) in GitLab 19.7.
+- Email about an updated key [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/296977) in GitLab 19.7 [with a feature flag](../../../../administration/feature_flags/_index.md) named `updated_gpg_key_email`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of the email about an updated key is controlled by a feature flag.
+> For more information, see the history.
+
+Update your GPG key in GitLab after you use GnuPG to:
+
+- Extend the expiration date of the key or of a subkey.
+- Add a subkey or a user ID.
+- Revoke a subkey or a user ID.
+
+You cannot update a key with the [REST API](../../../../api/user_keys.md#add-a-gpg-key).
+
+GitLab merges the new version into the key it already has, as `gpg --import` does.
+GitLab keeps what the new version adds and does not remove anything.
+For example, a subkey or user ID that you delete with GnuPG stays in GitLab.
+To stop GitLab from using a subkey or user ID, revoke it with GnuPG, then update the key.
+If you remove the key and add it again without the subkey, a later update from an older
+copy can add the subkey back.
+
+You cannot update a key if the new version revokes the key itself, or if the key is
+still expired after the update.
+To stop GitLab from verifying commits signed with a key,
+[revoke the key](#revoke-a-gpg-key) in GitLab.
+
+When an update adds a subkey or a user ID, GitLab sends you an email.
+
+To update a GPG key:
+
+1. To show the new version of your public key, run this command, replacing `<ID>`
+   with the GPG key ID:
+
+   ```shell
+   gpg --armor --export <ID>
+   ```
+
+1. Copy the public key, including the `BEGIN PGP PUBLIC KEY BLOCK` and
+   `END PGP PUBLIC KEY BLOCK` lines.
+1. In the upper-right corner, select your avatar.
+1. Select {{< ui text="CurrentUser|Edit profile" >}}.
+1. In the left sidebar, select {{< ui text="Access" >}} > {{< ui text="GPG keys" >}}.
+1. Select {{< ui text="Add new key" >}}.
+1. In {{< ui text="Profiles|Key" >}}, paste the public key.
+1. Select {{< ui text="Profiles|Add key" >}}.
+
+GitLab shows {{< ui text="Profiles|GPG key updated." >}}
+If the new version adds nothing to the key, GitLab shows
+{{< ui text="Profiles|This GPG key is already up to date." >}}
+
+After the update, GitLab checks these commits again in the background:
+
+- Commits signed with the key or one of its subkeys that are not verified.
+- Commits signed with a subkey that the update added.
+
+Commits that are already verified keep their status, even when the subkey that signed them
+expired after they were signed.
+Commits signed with a subkey that you revoked are marked as unverified.
+GitLab shows that they were signed with a revoked key, or with an expired key if that
+subkey has also expired.
+
+When you revoke a user ID, commits that are already verified with that user ID's email
+address keep their status.
+To check them again, remove the key and add it again.
+GitLab then checks every commit signed with the key again.
+Commits signed with a subkey that has expired are then marked as unverified.
+
 ## Revoke a GPG key
 
 If a GPG key becomes compromised, revoke it. Revoking a key changes both future and past commits:
@@ -260,12 +339,18 @@ If a GPG key becomes compromised, revoke it. Revoking a key changes both future 
 - Past commits signed by this key are marked as unverified.
 - Future commits signed by this key are marked as unverified.
 
+Revoking a key in GitLab is not the same as revoking one of the key's user IDs
+with GnuPG.
+If you revoke a user ID and [update the key](#update-a-gpg-key), commits that use its
+email address as the committer email are marked as unverified.
+This applies only to the commits that GitLab checks after the update.
+
 To revoke a GPG key:
 
 1. In the upper-right corner, select your avatar.
 1. Select **Edit profile**.
 1. In the left sidebar, select **Access** > **GPG keys**.
-1. Select **Revoke** next to the GPG key you want to delete.
+1. Select **Revoke** next to the GPG key you want to revoke.
 
 ## Remove a GPG key
 
@@ -336,4 +421,4 @@ If the password entry prompt doesn't appear:
    - Run `source ~/.bashrc` or `source ~/.zshrc`.
 
 > [!note]
-> The exact steps may vary depending on your operating system and shell configuration.
+> The exact steps might vary depending on your operating system and shell configuration.

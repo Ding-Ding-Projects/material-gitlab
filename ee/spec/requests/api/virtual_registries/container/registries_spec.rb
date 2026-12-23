@@ -17,7 +17,7 @@ RSpec.describe API::VirtualRegistries::Container::Registries, :aggregate_failure
         api_request
 
         expect(response).to have_gitlab_http_status(:ok)
-        expect(Gitlab::Json.parse(response.body)).to contain_exactly(registry.as_json)
+        expect(::Gitlab::Json::SafeParser.parse(response.body)).to contain_exactly(registry.as_json)
       end
     end
 
@@ -66,7 +66,7 @@ RSpec.describe API::VirtualRegistries::Container::Registries, :aggregate_failure
         expect { api_request }.to change { registry_class.count }.by(1)
 
         expect(response).to have_gitlab_http_status(:created)
-        expect(Gitlab::Json.parse(response.body)).to eq(registry_class.last.as_json)
+        expect(::Gitlab::Json::SafeParser.parse(response.body)).to eq(registry_class.last.as_json)
       end
     end
 
@@ -190,7 +190,7 @@ RSpec.describe API::VirtualRegistries::Container::Registries, :aggregate_failure
         api_request
 
         expect(response).to have_gitlab_http_status(:ok)
-        expect(Gitlab::Json.parse(response.body)).to eq(registry_as_json)
+        expect(::Gitlab::Json::SafeParser.parse(response.body)).to eq(registry_as_json)
       end
     end
 

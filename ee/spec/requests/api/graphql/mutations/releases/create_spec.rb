@@ -7,7 +7,7 @@ RSpec.describe 'Creation of a new release', feature_category: :release_orchestra
   include Presentable
 
   let_it_be(:group) { create(:group) }
-  let_it_be(:project) { create(:project, :public, :repository, group: group) }
+  let_it_be(:project) { create(:project, :public, :small_repo, group: group) }
   let_it_be(:milestone_12_3) { create(:milestone, project: project, title: '12.3') }
   let_it_be(:milestone_12_4) { create(:milestone, project: project, title: '12.4') }
   let_it_be(:group_milestone) { create(:milestone, group: group, title: '13.1') }

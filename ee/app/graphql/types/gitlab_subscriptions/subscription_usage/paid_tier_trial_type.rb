@@ -7,6 +7,8 @@ module Types
         graphql_name 'GitlabSubscriptionPaidTierTrial'
         description 'Describes paid tier trial information for the subscription'
 
+        authorize_granular_token parent_authorizes: :read_subscription_usage
+
         authorize :read_subscription_usage
 
         field :is_active,

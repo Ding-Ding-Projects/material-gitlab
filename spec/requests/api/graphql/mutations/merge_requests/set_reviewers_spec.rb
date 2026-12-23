@@ -7,9 +7,9 @@ RSpec.describe 'Setting reviewers of a merge request', :assume_throttled, featur
 
   let_it_be(:project) { create(:project) }
   let_it_be(:current_user) { create(:user, developer_of: project) }
-  let_it_be(:reviewer) { create(:user) }
-  let_it_be(:reviewer2) { create(:user) }
-  let_it_be_with_reload(:merge_request) { create(:merge_request, source_project: project) }
+  let_it_be(:reviewer) { create(:user, developer_of: project) }
+  let_it_be(:reviewer2) { create(:user, developer_of: project) }
+  let_it_be_with_reload(:merge_request) { create(:merge_request, :skip_diff_creation, source_project: project) }
 
   let(:input) { { reviewer_usernames: [reviewer.username] } }
   let(:expected_result) do
@@ -52,9 +52,6 @@ RSpec.describe 'Setting reviewers of a merge request', :assume_throttled, featur
   end
 
   before do
-    project.add_developer(reviewer)
-    project.add_developer(reviewer2)
-
     merge_request.update!(reviewers: [])
   end
 
@@ -107,6 +104,23 @@ RSpec.describe 'Setting reviewers of a merge request', :assume_throttled, featur
 
       expect(response).to have_gitlab_http_status(:success)
       expect(mutation_reviewer_nodes).to match_array(expected_result)
+    end
+  end
+
+  context 'when a username does not match a visible user' do
+    let(:input) { { reviewer_usernames: [reviewer.username, 'does-not-exist'] } }
+
+    before do
+      merge_request.reviewers = [reviewer2]
+      merge_request.save!
+    end
+
+    it 'reports the unresolved username and assigns the ones that did resolve' do
+      run_mutation!
+
+      expect(response).to have_gitlab_http_status(:success)
+      expect(mutation_response['errors']).to contain_exactly('Reviewers not able to be set: does-not-exist')
+      expect(mutation_reviewer_nodes).to match_array([{ 'username' => reviewer.username }])
     end
   end
 

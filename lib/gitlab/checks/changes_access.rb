@@ -7,6 +7,11 @@ module Gitlab
 
       ATTRIBUTES = %i[user_access project protocol changes logger push_options gitaly_context].freeze
 
+      ERROR_MESSAGES = {
+        ref_limit: 'This push updates %{count} refs, more than the limit of %{limit}. ' \
+          'Push the refs in smaller batches.'
+      }.freeze
+
       attr_reader(*ATTRIBUTES)
 
       def initialize(
@@ -24,6 +29,7 @@ module Gitlab
       def validate!
         return if changes.empty?
 
+        check_ref_count!
         single_access_checks!
 
         logger.log_timed("Running checks for #{changes.length} changes") do
@@ -121,11 +127,35 @@ module Gitlab
 
       protected
 
+      # @note Runs before any per-ref check, because every one of those costs Gitaly calls
+      #   and database queries that this limit exists to bound.
+      # @return [void]
+      def check_ref_count!
+        limit = Gitlab::CurrentSettings.max_refs_per_push
+        return if limit == 0
+        return if changes.length <= limit
+
+        unless ::Feature.enabled?(:git_push_ref_limit_enforce, project)
+          log_ref_count_over_limit(limit)
+          return
+        end
+
+        raise ::Gitlab::GitAccess::ForbiddenError,
+          format(ERROR_MESSAGES[:ref_limit], count: changes.length, limit: limit)
+      end
+
+      def log_ref_count_over_limit(limit)
+        Gitlab::AppJsonLogger.info(
+          message: 'Push exceeds the ref limit but was not rejected because enforcement is disabled',
+          ref_limit: limit,
+          total_ref_count: changes.length,
+          **Gitlab::ApplicationContext.current
+        )
+      end
+
       def single_access_checks!
         # Iterate over all changes to find if user allowed all of them to be applied
-        single_change_accesses.each do |single_change_access|
-          single_change_access.validate!
-        end
+        single_change_accesses.each(&:validate!)
       end
 
       def bulk_access_checks!
@@ -154,7 +184,8 @@ module Gitlab
 
       def changes_access_logger
         @changes_access_logger ||= ChangesAccessLogger.new(
-          project: project
+          project: project,
+          total_ref_count: changes.length
         )
       end
     end

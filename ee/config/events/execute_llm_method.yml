@@ -13,12 +13,12 @@ additional_properties:
   property:
     description: Success of request
   client:
-    description: Client such as 'web' or 'vscode'
+    description: Client such as 'web', 'vscode' or 'mobile'
   requestId:
     description: Request id
 product_group: duo_chat
 product_categories:
-- duo_chat
+- chat_engine
 milestone: '16.0'
 introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/117877
 tiers:

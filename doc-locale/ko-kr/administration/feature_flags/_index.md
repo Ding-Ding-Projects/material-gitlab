@@ -1,7 +1,7 @@
 ---
 stage: GitLab Delivery
 group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: 'GitLab 관리자: 기능 플래그 뒤에 배포된 GitLab 기능 활성화 및 비활성화'
 title: 기능 플래그 뒤에 배포된 GitLab 기능 활성화 및 비활성화
 ---

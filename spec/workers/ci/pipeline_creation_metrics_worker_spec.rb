@@ -31,6 +31,62 @@ RSpec.describe Ci::PipelineCreationMetricsWorker, feature_category: :continuous_
         end
       end
 
+      context 'when pipeline has several builds', :clean_gitlab_redis_shared_state do
+        let(:several_pipeline) { create(:ci_pipeline, project: project, user: user) }
+        let(:several_stage) { create(:ci_stage, pipeline: several_pipeline, project: project) }
+
+        def create_builds(count)
+          create_list(:ci_build, count,
+            pipeline: several_pipeline, ci_stage: several_stage, project: project, user: user)
+        end
+
+        def perform_for_several
+          described_class.new.perform(several_pipeline.id)
+        end
+
+        def create_ci_build_counters
+          Gitlab::Redis::SharedState.with do |redis|
+            redis.scan_each(match: '{event_counters}_create_ci_build*').index_with { |key| redis.get(key).to_i }
+          end
+        end
+
+        it 'increments the create_ci_build counters once per build' do
+          create_builds(4)
+
+          expect { perform_for_several }
+            .to trigger_internal_events('create_ci_build').exactly(4).times
+
+          counters = create_ci_build_counters
+          expect(counters.size).to eq(2)
+          expect(counters.values).to all(eq(4))
+        end
+
+        it 'does not write the event counters once per build' do
+          create_builds(1)
+          perform_for_several
+
+          control = RedisCommands::Recorder.new(pattern: 'event_counters') { perform_for_several }
+
+          create_builds(3)
+
+          recorder = RedisCommands::Recorder.new(pattern: 'event_counters') { perform_for_several }
+
+          expect(recorder).not_to exceed_redis_calls_limit(control.count)
+        end
+
+        it 'does not write the event counters once per batch' do
+          create_builds(6)
+
+          control = RedisCommands::Recorder.new(pattern: 'event_counters') { perform_for_several }
+
+          stub_const("#{described_class}::BUILD_BATCH_SIZE", 2)
+
+          recorder = RedisCommands::Recorder.new(pattern: 'event_counters') { perform_for_several }
+
+          expect(recorder).not_to exceed_redis_calls_limit(control.count)
+        end
+      end
+
       context 'when pipeline has builds with id_tokens' do
         let_it_be(:build_with_tokens) do
           create(:ci_build, pipeline: pipeline, ci_stage: stage, project: project,
@@ -67,8 +123,90 @@ RSpec.describe Ci::PipelineCreationMetricsWorker, feature_category: :continuous_
         end
       end
 
+      context 'when pipeline has builds with id_tokens that have no user' do
+        let_it_be(:build_without_user) do
+          create(:ci_build, pipeline: pipeline, ci_stage: stage, project: project,
+            user: nil, id_tokens: { 'ID_TOKEN_1' => { aud: 'developers' } })
+        end
+
+        it 'does not track the id_tokens HLL event' do
+          expect(::Gitlab::UsageDataCounters::HLLRedisCounter).not_to receive(:track_event)
+
+          perform
+        end
+      end
+
+      context 'when pipeline has more builds than one batch', :clean_gitlab_redis_shared_state do
+        let_it_be(:users) { create_list(:user, 3) }
+        let(:batched_pipeline) { create(:ci_pipeline, project: project, user: user) }
+        let(:batched_stage) { create(:ci_stage, pipeline: batched_pipeline, project: project) }
+        let(:id_tokens) { { 'ID_TOKEN_1' => { aud: 'developers' } } }
+
+        subject(:perform_batched) { described_class.new.perform(batched_pipeline.id) }
+
+        before do
+          stub_const("#{described_class}::BUILD_BATCH_SIZE", 2)
+
+          create_list(:ci_build, 3, pipeline: batched_pipeline, ci_stage: batched_stage, project: project, user: user)
+
+          [users[0], users[1], users[0], users[2], users[1]].each do |token_user|
+            create(:ci_build, pipeline: batched_pipeline, ci_stage: batched_stage, project: project,
+              user: token_user, id_tokens: id_tokens)
+          end
+        end
+
+        it 'tracks the create_ci_build event for every build' do
+          expect { perform_batched }.to trigger_internal_events('create_ci_build').exactly(8).times
+        end
+
+        it 'tracks a Snowplow event for every build with id_tokens' do
+          expect(Gitlab::Tracking)
+            .to receive(:event)
+            .with('Ci::Build', 'create_id_tokens', hash_including(namespace: project.namespace))
+            .exactly(5).times
+
+          perform_batched
+        end
+
+        it 'tracks the distinct user ids in a single HLL call' do
+          expect(::Gitlab::UsageDataCounters::HLLRedisCounter)
+            .to receive(:track_event)
+            .with('i_ci_secrets_management_id_tokens_build_created', values: match_array(users.map(&:id)))
+            .once
+
+          perform_batched
+        end
+      end
+
+      context 'when preloading builds across several batches', :clean_gitlab_redis_shared_state do
+        before do
+          stub_const("#{described_class}::BUILD_BATCH_SIZE", 3)
+        end
+
+        def create_pipeline_with_builds(count)
+          new_pipeline = create(:ci_pipeline, project: project, user: user)
+          new_stage = create(:ci_stage, pipeline: new_pipeline, project: project)
+
+          count.times do
+            create(:ci_build, pipeline: new_pipeline, ci_stage: new_stage, project: create(:project),
+              user: create(:user), id_tokens: { 'ID_TOKEN_1' => { aud: 'developers' } })
+          end
+
+          new_pipeline
+        end
+
+        it 'does not run queries per build when both pipelines span two batches' do
+          control_pipeline = create_pipeline_with_builds(4)
+          control = ActiveRecord::QueryRecorder.new { described_class.new.perform(control_pipeline.id) }
+
+          larger_pipeline = create_pipeline_with_builds(6)
+
+          expect { described_class.new.perform(larger_pipeline.id) }.not_to exceed_query_limit(control)
+        end
+      end
+
       context 'when pipeline has no builds' do
-        let_it_be(:empty_pipeline) { create(:ci_empty_pipeline, project: project, user: user) }
+        let_it_be(:empty_pipeline) { create(:ci_pipeline, project: project, user: user) }
 
         it 'does not track any build events' do
           expect(Gitlab::InternalEvents).not_to receive(:track_event).with('create_ci_build', anything)

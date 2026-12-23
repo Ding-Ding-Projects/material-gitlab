@@ -12,7 +12,7 @@ RSpec.describe GitlabSubscriptions::SelfManaged::ResubmitComponent, feature_cate
     subject(:component) { render_inline(described_class.new(hidden_fields: hidden_fields, submit_path: submit_path)) }
 
     it 'includes the resubmit button tracking event' do
-      expect(component).to have_selector('[data-event-tracking]')
+      expect(component).to have_css('[data-event-tracking]')
       expect(component).to trigger_internal_events('sm_trial_create_form_resubmit_click').on_click
     end
   end

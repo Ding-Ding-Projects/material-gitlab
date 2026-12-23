@@ -36,7 +36,7 @@ RSpec.describe "Group maintainer sees runner list", :freeze_time, :js, feature_c
 
       it 'shows a group runner badge' do
         within_runner_row(group_runner.id) do
-          expect(page).to have_selector '.badge', text: s_('Runners|Group')
+          expect(page).to have_css '.badge', text: s_('Runners|Group')
         end
       end
 
@@ -72,7 +72,7 @@ RSpec.describe "Group maintainer sees runner list", :freeze_time, :js, feature_c
 
     it 'shows a project runner badge' do
       within_runner_row(project_runner.id) do
-        expect(page).to have_selector '.badge', text: s_('Runners|Project')
+        expect(page).to have_css '.badge', text: s_('Runners|Project')
       end
     end
   end

@@ -18,6 +18,7 @@ module EE
 
           expose(
             :email,
+            documentation: { type: 'String' },
             if: ->(member, options) {
               options[:current_user]&.can_admin_all_resources? || member.user&.can_read_email_enterprise_user?(options[:current_user], group: member.source&.root_ancestor)
             }
@@ -25,12 +26,12 @@ module EE
             member.user&.email
           end
 
-          expose :is_using_seat, if: ->(_, options) { options[:show_seat_info] }
+          expose :is_using_seat, documentation: { type: 'Boolean', nullable: true }, if: ->(_, options) { options[:show_seat_info] }
 
-          expose :override, if: ->(member, _) { member.source_type == 'Namespace' && member.ldap? }
+          expose :override, documentation: { type: 'Boolean' }, if: ->(member, _) { member.source_type == 'Namespace' && member.ldap? }
 
-          expose :human_state_name, as: :membership_state
-          expose :member_role, with: ::API::Entities::MemberRole, expose_nil: false
+          expose :human_state_name, as: :membership_state, documentation: { type: 'String' }
+          expose :member_role, using: ::API::Entities::MemberRole, expose_nil: false
         end
       end
     end

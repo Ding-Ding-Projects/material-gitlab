@@ -34,7 +34,7 @@ RSpec.describe SubscriptionsHelper, feature_category: :subscription_management d
 
     it { is_expected.to eq('Bronze') }
 
-    context 'no plan_id URL parameter present' do
+    context 'without plan_id URL parameter' do
       before do
         allow(helper).to receive(:params).and_return({})
       end
@@ -42,7 +42,7 @@ RSpec.describe SubscriptionsHelper, feature_category: :subscription_management d
       it { is_expected.to be_nil }
     end
 
-    context 'a non-existing plan_id URL parameter present' do
+    context 'with a non-existing plan_id URL parameter' do
       before do
         allow(helper).to receive(:params).and_return(plan_id: 'xxx')
       end

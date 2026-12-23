@@ -1,7 +1,7 @@
 ---
 stage: Create
-group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Repository Services
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Troubleshooting Git LFS
 ---
 
@@ -48,7 +48,7 @@ These problems can cause `501` errors:
   1. Check the Git configuration of your project for traces of the deprecated API
      with `git lfs -l`. If your configuration sets `batch = false`,
      remove the line, then update your Git LFS client. GitLab supports only
-     versions 1.0.1 and newer.
+     versions 1.0.1 and later.
 
 ## Credentials are always required when pushing an object
 

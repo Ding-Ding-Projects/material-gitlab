@@ -1,7 +1,7 @@
 import { nextTick } from 'vue';
 import { GlSkeletonLoader } from '@gitlab/ui';
 import MockAdapter from 'axios-mock-adapter';
-import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import { mountExtended } from 'helpers/vue_test_utils_helper';
 import axios from '~/lib/utils/axios_utils';
 import waitForPromises from 'helpers/wait_for_promises';
 import CollationCheckerApp from '~/admin/database_diagnostics/components/collation_checker_app.vue';
@@ -27,19 +27,10 @@ describe('CollationCheckerApp component', () => {
   const collationCheckResultsUrl = '/admin/database_diagnostics/collation_check_results.json';
 
   const createComponent = () => {
-    wrapper = shallowMountExtended(CollationCheckerApp, {
+    wrapper = mountExtended(CollationCheckerApp, {
       provide: {
         runCollationCheckUrl,
         collationCheckResultsUrl,
-      },
-      stubs: {
-        DbDiagnosticResults: false,
-        DbCollationMismatches: false,
-        DbCorruptedIndexes: false,
-        DbSkippedIndexes: false,
-        DbIssuesCta: false,
-        GlCard: false,
-        NumberToHumanSize: true,
       },
     });
   };
@@ -119,11 +110,18 @@ describe('CollationCheckerApp component', () => {
       expect(findLastRun().text()).toMatchInterpolatedText('Last checked: Jul 23, 2025, 10:00 AM');
     });
 
-    it('displays the issues CTA when corrupted indexes are found', () => {
-      const results = findDiagnosticResults();
-      const mainDbData = results.at(0).props('dbDiagnosticResult');
-      expect(mainDbData.corrupted_indexes).toBeDefined();
-      expect(mainDbData.corrupted_indexes.length).toBeGreaterThan(0);
+    describe('when corrupted indexes are found', () => {
+      let mainDbData;
+
+      beforeEach(() => {
+        const results = findDiagnosticResults();
+        mainDbData = results.at(0).props('dbDiagnosticResult');
+      });
+
+      it('displays the issues CTA', () => {
+        expect(mainDbData.corrupted_indexes).toBeDefined();
+        expect(mainDbData.corrupted_indexes.length).toBeGreaterThan(0);
+      });
     });
   });
 
@@ -153,59 +151,202 @@ describe('CollationCheckerApp component', () => {
       await waitForPromises();
     });
 
-    it('shows loading state and disables button when run button is clicked', async () => {
-      await clickRunDiagnosticsButton();
-      await waitForPromises();
+    describe('when run button is clicked', () => {
+      beforeEach(async () => {
+        await clickRunDiagnosticsButton();
+        await waitForPromises();
+      });
 
-      expect(findRunButton().props('disabled')).toBe(true);
-      expect(findSkeletonLoader().exists()).toBe(true);
+      it('shows loading state and disables button', () => {
+        expect(findRunButton().props('disabled')).toBe(true);
+        expect(findSkeletonLoader().exists()).toBe(true);
+      });
+
+      it('makes the correct API call', () => {
+        expect(mockAxios.history.post).toHaveLength(1);
+        expect(mockAxios.history.post[0].url).toBe(runCollationCheckUrl);
+      });
     });
 
-    it('makes the correct API call when run button is clicked', async () => {
-      await clickRunDiagnosticsButton();
-      await waitForPromises();
+    describe('when results are available after fetching', () => {
+      beforeEach(async () => {
+        await clickRunDiagnosticsButton();
+        await waitForPromises();
 
-      expect(mockAxios.history.post).toHaveLength(1);
-      expect(mockAxios.history.post[0].url).toBe(runCollationCheckUrl);
+        mockAxios.onGet(collationCheckResultsUrl).reply(200, collationMismatchResults);
+
+        jest.runOnlyPendingTimers();
+        await waitForPromises();
+      });
+
+      it('updates the view', () => {
+        expect(findSkeletonLoader().exists()).toBe(false);
+        expect(findDiagnosticResults()).toHaveLength(2);
+      });
+    });
+  });
+
+  describe('when a run replaces an earlier result', () => {
+    const withJobId = (results, jobId) => ({
+      ...results,
+      metadata: { ...results.metadata, job_id: jobId },
+    });
+    const earlierResult = withJobId(collationMismatchResults, 'earlier-job');
+    const freshResult = withJobId(noIssuesResults, 'new-job');
+
+    beforeEach(async () => {
+      mockAxios.onGet(collationCheckResultsUrl).reply(200, earlierResult);
+      mockAxios.onPost(runCollationCheckUrl).reply(200, { status: 'scheduled', job_id: 'new-job' });
+      createComponent();
+      await waitForPromises();
     });
 
-    it('updates the view when results are available after fetching', async () => {
+    it('keeps polling while the cache holds the earlier result', async () => {
+      expect(findDiagnosticResults()).toHaveLength(2);
+
       await clickRunDiagnosticsButton();
       await waitForPromises();
 
       expect(findSkeletonLoader().exists()).toBe(true);
 
-      mockAxios.onGet(collationCheckResultsUrl).reply(200, collationMismatchResults);
-
+      mockAxios.onGet(collationCheckResultsUrl).reply(200, freshResult);
       jest.runOnlyPendingTimers();
       await waitForPromises();
 
       expect(findSkeletonLoader().exists()).toBe(false);
-      expect(findDiagnosticResults()).toHaveLength(2);
+      expect(findDiagnosticResults()).toHaveLength(1);
+    });
+
+    describe('when the run fails', () => {
+      beforeEach(async () => {
+        await clickRunDiagnosticsButton();
+        await waitForPromises();
+        mockAxios.onGet(collationCheckResultsUrl).reply(200, {
+          error: true,
+          message: 'PG::QueryCanceled: canceling statement due to statement timeout',
+          metadata: { last_run_at: '2025-07-23T10:00:00Z', job_id: 'new-job' },
+        });
+        jest.runOnlyPendingTimers();
+        await waitForPromises();
+      });
+
+      it('replaces the earlier result with the error', () => {
+        expect(findErrorAlert().text()).toBe(
+          'PG::QueryCanceled: canceling statement due to statement timeout',
+        );
+        expect(findDiagnosticResults()).toHaveLength(0);
+      });
+    });
+
+    it('gives each run its own retry budget', async () => {
+      const runUntilResult = async (jobId, stalePolls) => {
+        mockAxios.onPost(runCollationCheckUrl).reply(200, { status: 'scheduled', job_id: jobId });
+        await clickRunDiagnosticsButton();
+        await waitForPromises();
+
+        // The click made the first stale poll.
+        await [...Array(stalePolls - 1)].reduce(async (promise) => {
+          await promise;
+          jest.runOnlyPendingTimers();
+          await waitForPromises();
+        }, Promise.resolve());
+
+        mockAxios.onGet(collationCheckResultsUrl).reply(200, withJobId(freshResult, jobId));
+        jest.runOnlyPendingTimers();
+        await waitForPromises();
+      };
+
+      // The first run spends its whole budget on the earlier result, and the second
+      // run then polls the first run's result.
+      await runUntilResult('new-job', 60);
+      await runUntilResult('later-job', 1);
+
+      expect(findErrorAlert().exists()).toBe(false);
+      expect(findSkeletonLoader().exists()).toBe(false);
+    });
+
+    describe('when the run joins a run that is already queued', () => {
+      const queuedResult = withJobId(freshResult, 'queued-job');
+
+      const runJoiningQueuedRun = async (previousJobId) => {
+        mockAxios
+          .onPost(runCollationCheckUrl)
+          .reply(200, { status: 'already_scheduled', previous_job_id: previousJobId });
+        await clickRunDiagnosticsButton();
+        await waitForPromises();
+      };
+
+      const pollQueuedResult = async () => {
+        mockAxios.onGet(collationCheckResultsUrl).reply(200, queuedResult);
+        jest.runOnlyPendingTimers();
+        await waitForPromises();
+      };
+
+      it('keeps polling until another job replaces the cached result', async () => {
+        await runJoiningQueuedRun('earlier-job');
+
+        expect(findSkeletonLoader().exists()).toBe(true);
+
+        await pollQueuedResult();
+
+        expect(findSkeletonLoader().exists()).toBe(false);
+        expect(findDiagnosticResults()).toHaveLength(1);
+      });
+
+      it('keeps polling past a newer result that the page did not show', async () => {
+        mockAxios.onGet(collationCheckResultsUrl).reply(200, withJobId(freshResult, 'other-job'));
+
+        await runJoiningQueuedRun('other-job');
+
+        expect(findSkeletonLoader().exists()).toBe(true);
+
+        await pollQueuedResult();
+
+        expect(findSkeletonLoader().exists()).toBe(false);
+        expect(findDiagnosticResults()).toHaveLength(1);
+      });
+    });
+
+    it('takes a result without a job ID, which an earlier worker wrote', async () => {
+      mockAxios.onGet(collationCheckResultsUrl).reply(200, noIssuesResults);
+
+      await clickRunDiagnosticsButton();
+      await waitForPromises();
+
+      expect(findSkeletonLoader().exists()).toBe(false);
+      expect(
+        mockAxios.history.get.filter((req) => req.url === collationCheckResultsUrl),
+      ).toHaveLength(2);
     });
   });
 
   describe('error handling', () => {
-    it('displays error alert when initial API request fails', async () => {
-      mockAxios.onGet(collationCheckResultsUrl).reply(500, {
-        error: 'Internal server error',
+    describe('when initial API request fails', () => {
+      beforeEach(async () => {
+        mockAxios.onGet(collationCheckResultsUrl).reply(500, {
+          error: 'Internal server error',
+        });
+        createComponent();
+        await waitForPromises();
       });
 
-      createComponent();
-      await waitForPromises();
-
-      expect(findErrorAlert().text()).toBe('Internal server error');
+      it('displays error alert', () => {
+        expect(findErrorAlert().text()).toBe('Internal server error');
+      });
     });
 
-    it('displays error alert when run diagnostic request fails', async () => {
-      // The component uses error.message when the post request fails
-      mockAxios.onPost(runCollationCheckUrl).replyOnce(500);
+    describe('when run diagnostic request fails', () => {
+      beforeEach(async () => {
+        // The component uses error.message when the post request fails
+        mockAxios.onPost(runCollationCheckUrl).replyOnce(500);
+        createComponent();
+        await clickRunDiagnosticsButton();
+        await waitForPromises();
+      });
 
-      createComponent();
-      await clickRunDiagnosticsButton();
-      await waitForPromises();
-
-      expect(findErrorAlert().text()).toBe('Request failed with status code 500');
+      it('displays error alert', () => {
+        expect(findErrorAlert().text()).toBe('Request failed with status code 500');
+      });
     });
   });
 

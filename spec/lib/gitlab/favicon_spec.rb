@@ -41,23 +41,23 @@ RSpec.describe Gitlab::Favicon, :request_store do
   end
 
   describe '.ci_status_overlay' do
-    subject { described_class.ci_status_overlay('favicon_status_created') }
+    subject(:overlay) { described_class.ci_status_overlay('favicon_status_created') }
 
     it 'returns the overlay for the status' do
-      expect(subject).to match_asset_path '/assets/ci_favicons/favicon_status_created.png'
+      expect(overlay).to match_asset_path '/assets/ci_favicons/favicon_status_created.png'
     end
   end
 
   describe '.mr_status_overlay' do
-    subject { described_class.mr_status_overlay('favicon_status_merged') }
+    subject(:overlay) { described_class.mr_status_overlay('favicon_status_merged') }
 
     it 'returns the overlay for the status' do
-      expect(subject).to match_asset_path '/assets/mr_favicons/favicon_status_merged.png'
+      expect(overlay).to match_asset_path '/assets/mr_favicons/favicon_status_merged.png'
     end
   end
 
   describe '.web_ide_favicon' do
-    subject { described_class.web_ide_favicon }
+    subject(:favicon) { described_class.web_ide_favicon }
 
     it { is_expected.to match_asset_path '/assets/web_ide_favicons/favicon.png' }
 
@@ -68,10 +68,10 @@ RSpec.describe Gitlab::Favicon, :request_store do
   end
 
   describe '.available_status_names' do
-    subject { described_class.available_status_names }
+    subject(:status_names) { described_class.available_status_names }
 
     it 'returns the available status names' do
-      expect(subject).to eq %w[
+      expect(status_names).to eq %w[
         favicon_status_canceled
         favicon_status_created
         favicon_status_failed

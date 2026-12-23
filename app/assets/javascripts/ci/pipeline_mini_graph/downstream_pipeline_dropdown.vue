@@ -87,7 +87,7 @@ export default {
       return sprintf(__('View Pipeline: %{title}'), { title: this.pipelineName });
     },
     dropdownHeaderText() {
-      return `${__('Pipeline')}: ${this.pipelineName}`;
+      return sprintf(__('Pipeline: %{title}'), { title: this.pipelineName }, false);
     },
     dropdownTooltipTitle() {
       const status = this.pipeline?.detailedStatus?.label || __('unknown');
@@ -116,7 +116,7 @@ export default {
       this.$apollo.queries.pipelineJobs,
     );
   },
-  beforeDestroy() {
+  beforeUnmount() {
     this.pollingVisibilityCleanup?.();
   },
   methods: {

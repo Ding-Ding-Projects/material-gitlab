@@ -8,7 +8,6 @@ import {
   GlFormTextarea,
   GlSprintf,
 } from '@gitlab/ui';
-import { __ } from '~/locale';
 
 export default {
   name: 'CommitForm',
@@ -21,7 +20,6 @@ export default {
     GlFormTextarea,
     GlSprintf,
   },
-  expose: ['resetCommitMessage'],
   props: {
     currentBranch: {
       type: String,
@@ -48,6 +46,7 @@ export default {
     },
   },
   emits: ['submit', 'reset-content'],
+  expose: ['resetCommitMessage'],
   data() {
     return {
       message: this.defaultMessage,
@@ -81,25 +80,13 @@ export default {
       this.message = this.defaultMessage;
     },
   },
-  i18n: {
-    commitMessage: __('Commit message'),
-    sourceBranch: __('Branch'),
-    startMergeRequest: __('Start a %{new_merge_request} with these changes'),
-    newMergeRequest: __('new merge request'),
-    commitChanges: __('Commit changes'),
-    resetContent: __('Reset'),
-  },
 };
 </script>
 
 <template>
   <div>
     <gl-form @submit.prevent="onSubmit" @reset.prevent="onReset">
-      <gl-form-group
-        id="commit-group"
-        :label="$options.i18n.commitMessage"
-        label-for="commit-message"
-      >
+      <gl-form-group id="commit-group" :label="__('Commit message')" label-for="commit-message">
         <gl-form-textarea
           id="commit-message"
           v-model="message"
@@ -109,11 +96,7 @@ export default {
           :placeholder="defaultMessage"
         />
       </gl-form-group>
-      <gl-form-group
-        id="source-branch-group"
-        :label="$options.i18n.sourceBranch"
-        label-for="source-branch-field"
-      >
+      <gl-form-group id="source-branch-group" :label="__('Branch')" label-for="source-branch-field">
         <gl-form-input
           id="source-branch-field"
           v-model="sourceBranch"
@@ -127,9 +110,9 @@ export default {
           data-testid="new-mr-checkbox"
           class="gl-mt-3"
         >
-          <gl-sprintf :message="$options.i18n.startMergeRequest">
+          <gl-sprintf :message="__('Start a %{new_merge_request} with these changes')">
             <template #new_merge_request>
-              <strong>{{ $options.i18n.newMergeRequest }}</strong>
+              <strong>{{ __('new merge request') }}</strong>
             </template>
           </gl-sprintf>
         </gl-form-checkbox>
@@ -144,10 +127,10 @@ export default {
           :disabled="isSubmitDisabled"
           :loading="isSaving"
         >
-          {{ $options.i18n.commitChanges }}
+          {{ __('Commit changes') }}
         </gl-button>
         <gl-button type="reset" category="secondary" class="gl-mr-3">
-          {{ $options.i18n.resetContent }}
+          {{ __('Reset') }}
         </gl-button>
       </div>
     </gl-form>

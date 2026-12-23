@@ -7,8 +7,10 @@ module WorkItems
         include Gitlab::Utils::StrongMemoize
 
         def after_save
-          return unless target_root_ancestor&.licensed_feature_available?(:work_item_status)
-          return unless target_work_item.get_widget(:status)
+          return unless status_row_allowed?
+
+          ensure_target_lifecycle_connection!
+          return unless target_lifecycle
 
           current_status = target_work_item.build_current_status
 
@@ -27,10 +29,25 @@ module WorkItems
 
         private
 
-        def find_matching_status
-          lifecycle = work_item.work_item_type.status_lifecycle_for(work_item.resource_parent&.root_ancestor&.id)
-          status = work_item.status_with_fallback
+        def status_row_allowed?
+          ::WorkItems::Statuses::Availability.write_status_row?(
+            target_work_item.work_item_type.base_type, target_root_ancestor
+          )
+        end
 
+        # A masked type (e.g. epic) needs its real type<->lifecycle row before the
+        # CurrentStatus validations run, otherwise custom_status_enabled? is false.
+        def ensure_target_lifecycle_connection!
+          ::WorkItems::Statuses::Lifecycles::Provider
+            .new(target_root_ancestor.id)
+            .ensure_connection!(target_work_item.work_item_type)
+        end
+
+        def find_matching_status
+          status = work_item.current_status_with_fallback&.status
+          return default_status_for_target_work_item_state unless status
+
+          lifecycle = work_item.find_lifecycle
           return status if lifecycle == target_lifecycle
 
           ::WorkItems::Widgets::Statuses::StatusMatcherService.new(status, target_lifecycle).find_fallback

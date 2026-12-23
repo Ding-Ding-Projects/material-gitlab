@@ -26,11 +26,11 @@ RSpec.describe Network::Graph, feature_category: :source_code_management do
     it 'sorts children before parents for commits with the same timestamp' do
       commits_by_time = graph.commits.group_by(&:date)
 
-      commits_by_time.each do |_, commits|
+      commits_by_time.each_value do |commits|
         commit_ids = commits.map(&:id)
 
         commits.each_with_index do |commit, index|
-          parent_indexes = commit.parent_ids.map { |parent_id| commit_ids.find_index(parent_id) }.compact
+          parent_indexes = commit.parent_ids.filter_map { |parent_id| commit_ids.find_index(parent_id) }
 
           # All parents of the current commit should appear after it
           expect(parent_indexes).to all(be > index)

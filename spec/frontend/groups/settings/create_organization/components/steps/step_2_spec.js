@@ -12,15 +12,20 @@ import { mockOrganizations, mockNewOrganization, mockDefaultOrganization } from 
 describe('ReconciliationStep2', () => {
   let wrapper;
 
+  const defaultOrgGroupIds = mockDefaultOrganization.groups.nodes.map((group) => group.id);
+
   const createComponent = ({ props = {} } = {}) => {
     wrapper = mountExtended(Step2, {
       propsData: {
         organizations: mockOrganizations,
         initialDefaultOrgGroupIds: [],
+        shouldCreateNewOrganization: true,
         ...props,
       },
       stubs: {
-        Draggable: stubComponent(Draggable, { props: ['group', 'fallbackClass'] }),
+        Draggable: stubComponent(Draggable, {
+          props: ['group', 'filter', 'fallbackClass', 'move'],
+        }),
       },
     });
   };
@@ -39,33 +44,58 @@ describe('ReconciliationStep2', () => {
     expect(findBaseStep().props('title')).toBe('Assign top-level groups');
   });
 
-  describe('step description', () => {
-    it('renders the singular description when the default organization has one group', () => {
-      createComponent();
+  it('renders BaseStep with default button text', () => {
+    createComponent();
 
-      expect(findBaseStep().text()).toContain(
-        'You have 1 other top-level group. Drag unassigned groups to your organization, or leave the structure as is. Unassigned groups will not be included in the organization.',
-      );
+    expect(findBaseStep().props()).toMatchObject({
+      prevButtonText: 'Back',
+      nextButtonText: 'Continue',
     });
+  });
 
-    it('renders the plural description when the default organization has multiple groups', () => {
-      const [group] = mockDefaultOrganization.groups.nodes;
+  it('emits prev event on BaseStep prev event', () => {
+    createComponent();
 
-      createComponent({
-        props: {
-          organizations: [
-            mockNewOrganization,
-            {
-              ...mockDefaultOrganization,
-              groups: { ...mockDefaultOrganization.groups, nodes: [group, { ...group, id: 2 }] },
-            },
-          ],
-        },
+    findBaseStep().vm.$emit('prev');
+
+    expect(wrapper.emitted('prev')).toEqual([[]]);
+  });
+
+  it('emits next event on BaseStep next event', () => {
+    createComponent();
+
+    findBaseStep().vm.$emit('next');
+
+    expect(wrapper.emitted('next')).toEqual([[]]);
+  });
+
+  describe('step description', () => {
+    describe('when the default organization initially had one group', () => {
+      beforeEach(() => {
+        createComponent({ props: { initialDefaultOrgGroupIds: defaultOrgGroupIds } });
       });
 
-      expect(findBaseStep().text()).toContain(
-        'You have 2 other top-level groups. Drag unassigned groups to your organization, or leave the structure as is. Unassigned groups will not be included in the organization.',
-      );
+      it('renders the singular description', () => {
+        expect(findBaseStep().text()).toContain(
+          'You have 1 other top-level group. Drag unassigned groups to your organization, or leave the structure as is. Unassigned groups will not be included in the organization.',
+        );
+      });
+    });
+
+    describe('when the default organization initially had multiple groups', () => {
+      beforeEach(() => {
+        createComponent({
+          props: {
+            initialDefaultOrgGroupIds: [...defaultOrgGroupIds, 'gid://gitlab/Group/9'],
+          },
+        });
+      });
+
+      it('renders the plural description', () => {
+        expect(findBaseStep().text()).toContain(
+          'You have 2 other top-level groups. Drag unassigned groups to your organization, or leave the structure as is. Unassigned groups will not be included in the organization.',
+        );
+      });
     });
   });
 
@@ -78,7 +108,21 @@ describe('ReconciliationStep2', () => {
   it('passes organization prop to organization card', () => {
     createComponent();
 
-    expect(findAllOrganizationCards().at(0).props('organization')).toEqual(mockOrganizations[0]);
+    expect(findAllOrganizationCards().at(0).props()).toEqual({
+      organization: mockOrganizations[0],
+      allowEditMode: true,
+    });
+  });
+
+  describe('when organization card emits update event', () => {
+    beforeEach(() => {
+      createComponent();
+      findAllOrganizationCards().at(0).vm.$emit('update', mockNewOrganization);
+    });
+
+    it('emits update-organization event', () => {
+      expect(wrapper.emitted('update-organization')).toEqual([[mockNewOrganization]]);
+    });
   });
 
   describe('when organization has groups', () => {
@@ -157,6 +201,68 @@ describe('ReconciliationStep2', () => {
       });
     });
 
+    it('puts every draggable in the same group so groups can be moved between organizations', () => {
+      createComponent();
+
+      findAllDraggableComponents().wrappers.forEach((draggable) => {
+        expect(draggable.props('group')).toBe('organizationGroups');
+      });
+    });
+
+    describe('which groups can be dragged', () => {
+      const DRAGGING_DISABLED_CSS_CLASS = 'organizations-reconciliation-draggable-disabled';
+      const NEW_ORG_INDEX = 0;
+      const DEFAULT_ORG_INDEX = 1;
+
+      const findGroupCardAt = (cardIndex) => findAllGroupCards(findCardAt(cardIndex)).at(0);
+
+      beforeEach(() => {
+        createComponent({ props: { initialDefaultOrgGroupIds: defaultOrgGroupIds } });
+      });
+
+      it('filters out groups that were not originally in the default organization', () => {
+        findAllDraggableComponents().wrappers.forEach((draggable) => {
+          expect(draggable.props('filter')).toBe(`.${DRAGGING_DISABLED_CSS_CLASS}`);
+        });
+      });
+
+      it('marks groups that were originally in the default organization as draggable', () => {
+        const classes = findGroupCardAt(DEFAULT_ORG_INDEX).classes();
+
+        expect(classes).not.toContain(DRAGGING_DISABLED_CSS_CLASS);
+        expect(classes).toContain('hover:gl-cursor-grab');
+        expect(classes).toContain('hover:gl-shadow-md');
+      });
+
+      it('marks groups that were not originally in the default organization as not draggable', () => {
+        const classes = findGroupCardAt(NEW_ORG_INDEX).classes();
+
+        expect(classes).toContain(DRAGGING_DISABLED_CSS_CLASS);
+        expect(classes).not.toContain('hover:gl-cursor-grab');
+        expect(classes).not.toContain('hover:gl-shadow-md');
+      });
+
+      describe('move', () => {
+        const createMoveEvent = (relatedCssClasses) => {
+          const related = document.createElement('div');
+          related.classList.add(...relatedCssClasses);
+
+          return { related };
+        };
+
+        const callMove = (relatedCssClasses) =>
+          findDraggable1().props('move')(createMoveEvent(relatedCssClasses));
+
+        it('places the dragged group after groups that cannot be dragged', () => {
+          expect(callMove([DRAGGING_DISABLED_CSS_CLASS])).toBe(1);
+        });
+
+        it('lets SortableJS position the dragged group over a group that can be dragged', () => {
+          expect(callMove(['hover:gl-cursor-grab'])).toBe(true);
+        });
+      });
+    });
+
     describe('when component is destroyed', () => {
       const FALLBACK_CSS_CLASS = 'organizations-reconciliation-draggable-fallback';
 
@@ -172,7 +278,7 @@ describe('ReconciliationStep2', () => {
         expect(document.querySelector(`.${FALLBACK_CSS_CLASS}`)).toBe(null);
       });
 
-      it('does not throw when no fallback element is present', () => {
+      it('does not throw without a fallback element', () => {
         createComponent();
 
         expect(() => wrapper.destroy()).not.toThrow();
@@ -209,115 +315,71 @@ describe('ReconciliationStep2', () => {
       });
     });
 
-    describe('when group is moved between organizations', () => {
-      it('emits update event once with updated organization structure', async () => {
-        createComponent();
+    it('emits update event once with updated organization structure after a group is moved between organizations', async () => {
+      createComponent();
 
-        const draggable1 = findDraggable1();
-        const draggable2 = findDraggable2();
+      const draggable1 = findDraggable1();
+      const draggable2 = findDraggable2();
 
-        draggable1.vm.$emit('input', [...mockNewOrganization.groups.nodes, groupToMove]);
-        draggable2.vm.$emit('input', []);
-        draggable2.vm.$emit('end');
+      draggable1.vm.$emit('input', [...mockNewOrganization.groups.nodes, groupToMove]);
+      draggable2.vm.$emit('input', []);
+      draggable2.vm.$emit('end');
 
-        await nextTick();
+      await nextTick();
 
-        expect(wrapper.emitted('update')).toEqual([[updatedOrganizations]]);
-      });
+      expect(wrapper.emitted('update')).toEqual([[updatedOrganizations]]);
     });
 
-    describe('default organization drop zone', () => {
+    describe('drop zones', () => {
       const OTHER_ORG_INDEX = 0;
       const DEFAULT_ORG_INDEX = 1;
 
-      const startDragFromOrg = async (orgIndex) => {
-        findAllDraggableComponents().at(orgIndex).vm.$emit('start', { oldIndex: 1 });
-        await nextTick();
-      };
-
-      describe('when all initial groups are still in the default organization', () => {
+      describe('when the default organization still holds all of the groups it started with', () => {
         beforeEach(() => {
           createComponent({
             props: {
               organizations: mockOrganizations,
-              initialDefaultOrgGroupIds: mockDefaultOrganization.groups.nodes.map(
-                (group) => group.id,
-              ),
+              initialDefaultOrgGroupIds: defaultOrgGroupIds,
             },
           });
+        });
+
+        it('always shows the drop zone for the organization being created', () => {
+          expect(findDropZone(OTHER_ORG_INDEX).exists()).toBe(true);
         });
 
         it('hides the default organization drop zone', () => {
           expect(findDropZone(DEFAULT_ORG_INDEX).exists()).toBe(false);
         });
-
-        it('always shows the non default organization drop zone', () => {
-          expect(findDropZone(OTHER_ORG_INDEX).exists()).toBe(true);
-        });
       });
 
-      describe('when a group has been removed from the default organization', () => {
+      describe('when a group has been moved out of the default organization', () => {
         beforeEach(() => {
           createComponent({
             props: {
               organizations: updatedOrganizations,
-              initialDefaultOrgGroupIds: mockDefaultOrganization.groups.nodes.map(
-                (group) => group.id,
-              ),
+              initialDefaultOrgGroupIds: defaultOrgGroupIds,
             },
           });
         });
 
-        it('shows the drop zone', () => {
+        it('shows the default organization drop zone', () => {
           expect(findDropZone(DEFAULT_ORG_INDEX).exists()).toBe(true);
         });
       });
 
-      describe('when dragging a group that was originally in the default organization', () => {
-        beforeEach(async () => {
-          createComponent({
-            props: {
-              organizations: updatedOrganizations,
-              initialDefaultOrgGroupIds: mockDefaultOrganization.groups.nodes.map(
-                (group) => group.id,
-              ),
-            },
-          });
-          await startDragFromOrg(OTHER_ORG_INDEX);
-        });
-
-        it('shows the drop zone', () => {
-          expect(findDropZone(DEFAULT_ORG_INDEX).exists()).toBe(true);
-        });
-
-        it('sets the default organization group `put` to true', () => {
-          const defaultOrgDraggable = findAllDraggableComponents().at(DEFAULT_ORG_INDEX);
-          const group = defaultOrgDraggable.props('group');
-
-          expect(group.put()).toBe(true);
-        });
-      });
-
-      describe('when dragging a group that was not originally in the default organization', () => {
-        beforeEach(async () => {
+      describe('when the default organization started with no groups', () => {
+        beforeEach(() => {
           createComponent({
             props: {
               organizations: updatedOrganizations,
               initialDefaultOrgGroupIds: [],
             },
           });
-          await startDragFromOrg(OTHER_ORG_INDEX);
         });
 
-        it('hides the drop zone', () => {
+        it('hides the default organization drop zone', () => {
           expect(findDropZone(DEFAULT_ORG_INDEX).exists()).toBe(false);
-        });
-
-        it('sets the default organization group `put` to false', () => {
-          const defaultOrgDraggable = findAllDraggableComponents().at(DEFAULT_ORG_INDEX);
-          const group = defaultOrgDraggable.props('group');
-
-          expect(group.put()).toBe(false);
         });
       });
     });

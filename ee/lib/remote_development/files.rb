@@ -17,11 +17,10 @@ module RemoteDevelopment
       # When updating DEFAULT_DEVFILE_YAML contents in `default_devfile.yaml`, update the user facing doc as well.
       # https://docs.gitlab.com/ee/user/workspace/#gitlab-default-devfile
       #
-      # The container image is pinned to linux/amd64 digest, instead of the tag digest.
-      # This is to prevent Rancher Desktop from pulling the linux/arm64 architecture of the image
-      # which will disrupt local development since vscode fork and workspace tools image does not support
-      # that architecture yet and thus the workspace won't start.
-      # This will be fixed in https://gitlab.com/gitlab-org/gitlab/-/issues/550128
+      # The container image is pinned by the digest of its multi-platform image index (linux/amd64 and
+      # linux/arm64), so the container runtime pulls the variant matching the node. It must be built for the
+      # same platforms as WORKSPACE_TOOLS_IMAGE: the injected tools are built for the node's architecture and
+      # cannot run in a container image built only for another architecture.
       read_file("settings/default_devfile.yaml")
     end
 

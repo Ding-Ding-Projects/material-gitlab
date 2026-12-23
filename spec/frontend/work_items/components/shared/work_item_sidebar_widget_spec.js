@@ -71,10 +71,14 @@ describe('WorkItemSidebarWidget component', () => {
         expect(wrapper.text()).not.toContain('Editing');
       });
 
-      it('emits "start-editing" event when edit button is clicked', () => {
-        findEditButton().vm.$emit('click');
+      describe('when edit button is clicked', () => {
+        beforeEach(() => {
+          findEditButton().vm.$emit('click');
+        });
 
-        expect(wrapper.emitted('start-editing')).toEqual([[]]);
+        it('emits "start-editing" event', () => {
+          expect(wrapper.emitted('start-editing')).toEqual([[]]);
+        });
       });
 
       it('renders tooltip', () => {
@@ -104,21 +108,73 @@ describe('WorkItemSidebarWidget component', () => {
         expect(wrapper.text()).toContain('Editing');
       });
 
-      it('emits "stopEditing" event when apply button is clicked', () => {
-        findApplyButton().vm.$emit('click');
+      describe('when apply button is clicked', () => {
+        beforeEach(() => {
+          findApplyButton().vm.$emit('click');
+        });
 
-        expect(wrapper.emitted('stopEditing')).toEqual([[]]);
+        it('emits "stop-editing" event', () => {
+          expect(wrapper.emitted('stop-editing')).toEqual([[]]);
+        });
       });
 
-      it('stops editing when the Esc key is pressed', async () => {
-        Mousetrap.trigger('esc');
+      describe('when the Esc key is pressed', () => {
+        beforeEach(async () => {
+          Mousetrap.trigger('esc');
+          await nextTick();
+        });
+
+        it('stops editing', () => {
+          expect(wrapper.text()).toContain('Content');
+          expect(findEditButton().exists()).toBe(true);
+          expect(wrapper.text()).not.toContain('Editing');
+          expect(findApplyButton().exists()).toBe(false);
+          expect(wrapper.emitted('stop-editing')).toEqual([[]]);
+        });
+      });
+    });
+
+    describe('when clicking outside while editing', () => {
+      let outsideElement;
+
+      const startEditing = async () => {
+        createComponent({ canUpdate: true });
+        findEditButton().vm.$emit('click');
+        await nextTick();
+      };
+
+      beforeEach(() => {
+        outsideElement = document.createElement('div');
+        document.body.appendChild(outsideElement);
+      });
+
+      afterEach(() => {
+        outsideElement.remove();
+      });
+
+      it('stops editing', async () => {
+        await startEditing();
+
+        outsideElement.click();
         await nextTick();
 
         expect(wrapper.text()).toContain('Content');
-        expect(findEditButton().exists()).toBe(true);
-        expect(wrapper.text()).not.toContain('Editing');
         expect(findApplyButton().exists()).toBe(false);
-        expect(wrapper.emitted('stopEditing')).toEqual([[]]);
+        expect(wrapper.emitted('stop-editing')).toEqual([[]]);
+      });
+
+      it('keeps editing after a click in a datepicker calendar', async () => {
+        await startEditing();
+        outsideElement.classList.add('gl-datepicker-theme');
+        const calendarDay = document.createElement('span');
+        outsideElement.appendChild(calendarDay);
+
+        calendarDay.click();
+        await nextTick();
+
+        expect(wrapper.text()).toContain('Editing');
+        expect(findApplyButton().exists()).toBe(true);
+        expect(wrapper.emitted('stop-editing')).toBeUndefined();
       });
     });
 

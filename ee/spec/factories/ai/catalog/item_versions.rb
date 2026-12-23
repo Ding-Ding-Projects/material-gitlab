@@ -11,6 +11,8 @@ FactoryBot.define do
     factory :ai_catalog_flow_version, traits: [:for_flow]
     factory :ai_catalog_agent_referenced_flow_version, traits: [:for_agent_referenced_flow]
     factory :ai_catalog_third_party_flow_version, traits: [:for_third_party_flow]
+    factory :ai_catalog_skill_version, traits: [:for_skill]
+    factory :ai_catalog_software_factory_version, traits: [:for_software_factory]
 
     trait :released do
       release_date { Time.current }
@@ -100,6 +102,45 @@ FactoryBot.define do
               - VAL2
           YAML
         }
+      end
+    end
+
+    trait :for_skill do
+      transient do
+        # Item#name must match the skill directory, so default to the item's name.
+        directory { item&.name }
+      end
+
+      schema_version { ::Ai::Catalog::ItemVersion::SKILL_SCHEMA_VERSION }
+      item { association :ai_catalog_skill }
+      sequence(:definition) do |n|
+        {
+          'path' => "skills/#{directory || "skill-#{n}"}/SKILL.md",
+          'git_ref' => 'main',
+          'blob_sha' => format('%040x', n)
+        }
+      end
+    end
+
+    trait :for_software_factory do
+      transient do
+        triage { nil }
+        triage_status { nil }
+        review { nil }
+      end
+
+      item { association :ai_catalog_software_factory }
+      definition do
+        stage = { 'enabled' => true, 'manual' => false, 'checkpoint' => false, 'mark_merge_requests_ready' => false }
+        stages = {
+          'triage' => (stage.merge(triage) if triage),
+          # Review is always a checkpoint, see ProjectConfiguration::ALWAYS_CHECKPOINT_STAGES.
+          'review' => (stage.merge('checkpoint' => true).merge(review) if review)
+        }.compact
+
+        { 'schema' => 2, 'name' => 'My factory', 'status' => ({ 'triage' => triage_status } if triage_status),
+          'stages' => stages, 'system' => { 'definition_version' => 1 },
+          'yaml_definition' => "schema: 2\nname: My factory\n" }.compact
       end
     end
 

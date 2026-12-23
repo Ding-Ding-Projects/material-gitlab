@@ -133,4 +133,10 @@ RSpec.describe 'Getting the current Geo node', feature_category: :geo_replicatio
       end
     end
   end
+
+  it_behaves_like 'authorizing granular token permissions for GraphQL', :read_geo_node do
+    let(:user) { current_user }
+    let(:boundary_object) { :instance }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+  end
 end

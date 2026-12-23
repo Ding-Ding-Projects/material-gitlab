@@ -13,7 +13,9 @@ describe('statusesInfo', () => {
 
       approvalControls.forEach((controlName) => {
         expect(statusesInfo[controlName]).toHaveProperty('projectSettingsPath');
-        expect(statusesInfo[controlName].projectSettingsPath).toBe('/-/settings/merge_requests');
+        expect(statusesInfo[controlName].projectSettingsPath('group/project')).toBe(
+          '/group/project/-/settings/merge_requests',
+        );
       });
     });
 
@@ -24,11 +26,14 @@ describe('statusesInfo', () => {
         'restrict_push_merge_access',
         'force_push_disabled',
         'push_protection_enabled',
+        'agent_branch_restrictions_enforced',
       ];
 
       repositoryControls.forEach((controlName) => {
         expect(statusesInfo[controlName]).toHaveProperty('projectSettingsPath');
-        expect(statusesInfo[controlName].projectSettingsPath).toBe('/-/settings/repository');
+        expect(statusesInfo[controlName].projectSettingsPath('group/project')).toBe(
+          '/group/project/-/settings/repository',
+        );
       });
     });
 
@@ -40,16 +45,25 @@ describe('statusesInfo', () => {
 
       cicdControls.forEach((controlName) => {
         expect(statusesInfo[controlName]).toHaveProperty('projectSettingsPath');
-        expect(statusesInfo[controlName].projectSettingsPath).toBe('/-/settings/ci_cd');
+        expect(statusesInfo[controlName].projectSettingsPath('group/project')).toBe(
+          '/group/project/-/settings/ci_cd',
+        );
       });
     });
 
     it('includes projectSettingsPath for general project settings controls', () => {
-      const generalControls = ['project_visibility_not_internal', 'issue_tracking_enabled'];
+      const generalControls = [
+        'project_visibility_not_internal',
+        'issue_tracking_enabled',
+        'model_registry_access_level_configured',
+        'model_experiments_access_level_configured',
+      ];
 
       generalControls.forEach((controlName) => {
         expect(statusesInfo[controlName]).toHaveProperty('projectSettingsPath');
-        expect(statusesInfo[controlName].projectSettingsPath).toBe('/-/edit');
+        expect(statusesInfo[controlName].projectSettingsPath('group/project')).toBe(
+          '/group/project/edit',
+        );
       });
     });
 
@@ -77,6 +91,12 @@ describe('statusesInfo', () => {
         'terraform_enabled',
         'project_repo_exists',
         'gitlab_license_level_ultimate',
+        'duo_agentic_flow_audit_events_streaming',
+        'mcp_server_catalog_approved',
+        'delete_tools_require_approval',
+        'prompt_injection_detection_enabled',
+        'agent_instructions_documented',
+        'agent_identity_composite_enforced',
       ];
 
       nonActionableControls.forEach((controlName) => {
@@ -84,6 +104,15 @@ describe('statusesInfo', () => {
           expect(statusesInfo[controlName]).not.toHaveProperty('projectSettingsPath');
         }
       });
+    });
+  });
+
+  describe('code_owner_approval_required', () => {
+    it('suggests creating a CODEOWNERS file', () => {
+      const [fix] = statusesInfo.code_owner_approval_required.fixes;
+
+      expect(fix.title).toBe('Create a CODEOWNERS file');
+      expect(fix.link).toBe('/help/user/project/codeowners/_index.md#codeowners-file');
     });
   });
 
@@ -113,8 +142,8 @@ describe('statusesInfo', () => {
       expect(controlsWithSettings.length).toBeGreaterThan(0);
 
       controlsWithSettings.forEach(([, statusInfo]) => {
-        expect(typeof statusInfo.projectSettingsPath).toBe('string');
-        expect(statusInfo.projectSettingsPath).toMatch(/^\/.*$/); // Should start with /
+        expect(typeof statusInfo.projectSettingsPath).toBe('function');
+        expect(statusInfo.projectSettingsPath('group/project')).toMatch(/^\/group\/project\//);
         expect(statusInfo.fixes.length).toBeGreaterThan(0); // Should have fixes
       });
     });

@@ -2,7 +2,7 @@
 
 require "spec_helper"
 
-RSpec.describe Pajamas::RadioComponent, :aggregate_failures, type: :component do
+RSpec.describe Pajamas::RadioComponent, :aggregate_failures do
   include FormBuilderHelpers
 
   let_it_be(:method) { :access_level }
@@ -63,7 +63,7 @@ RSpec.describe Pajamas::RadioComponent, :aggregate_failures, type: :component do
     end
 
     it 'adds CSS class to label' do
-      expect(page).to have_selector('label.label-foo-bar')
+      expect(page).to have_css('label.label-foo-bar')
     end
   end
 

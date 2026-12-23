@@ -54,9 +54,7 @@ module QA
 
         merge_request.visit!
 
-        Page::MergeRequest::Show.perform do |show|
-          show.click_approve
-        end
+        Page::MergeRequest::Show.perform(&:click_approve)
 
         # Confirm that an approval was granted but it is not yet fully approved
         Page::MergeRequest::Show.perform do |show|
@@ -71,9 +69,7 @@ module QA
 
         merge_request.visit!
 
-        Page::MergeRequest::Show.perform do |show|
-          show.click_approve
-        end
+        Page::MergeRequest::Show.perform(&:click_approve)
 
         # Confirm that the MR is fully approved
         Page::MergeRequest::Show.perform do |show|

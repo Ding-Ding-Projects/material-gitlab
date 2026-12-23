@@ -20,7 +20,7 @@ additional_properties:
     description: Model used during the session
 product_group: duo_chat
 product_categories:
-- duo_chat
+- chat_engine
 milestone: '18.11'
 introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/229629
 tiers:

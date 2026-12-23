@@ -168,7 +168,7 @@ RSpec.describe Groups::SyncService, feature_category: :system_access do
           member = group1.member(user)
 
           expect(member.access_level).to eq(::Gitlab::Access::DEVELOPER)
-          expect(member.member_role).to eq(nil)
+          expect(member.member_role).to be_nil
         end
       end
     end
@@ -238,11 +238,11 @@ RSpec.describe Groups::SyncService, feature_category: :system_access do
               allow(::Gitlab::EventStore).to receive(:publish).and_call_original
             end
 
-            shared_examples 'does not publish MembershipModifiedByAdminEvent' do
-              it 'does not publish MembershipModifiedByAdminEvent' do
+            shared_examples 'does not publish MembershipModifiedByAdminCloudEvent' do
+              it 'does not publish MembershipModifiedByAdminCloudEvent' do
                 expect(::Gitlab::EventStore).not_to receive(:publish).with(
-                  an_instance_of(::Members::MembershipModifiedByAdminEvent).and(
-                    having_attributes(data: { member_user_id: user.id })
+                  an_instance_of(::Members::MembershipModifiedByAdminCloudEvent).and(
+                    having_attributes(event_data: { member_user_id: user.id })
                   )
                 )
 
@@ -250,11 +250,14 @@ RSpec.describe Groups::SyncService, feature_category: :system_access do
               end
             end
 
-            shared_examples 'publishes MembershipModifiedByAdminEvent' do
-              it 'publishes MembershipModifiedByAdminEvent' do
+            shared_examples 'publishes MembershipModifiedByAdminCloudEvent' do
+              it 'publishes MembershipModifiedByAdminCloudEvent without an actor' do
                 expect(::Gitlab::EventStore).to receive(:publish).with(
-                  an_instance_of(::Members::MembershipModifiedByAdminEvent).and(
-                    having_attributes(data: { member_user_id: user.id })
+                  an_instance_of(::Members::MembershipModifiedByAdminCloudEvent).and(
+                    having_attributes(
+                      event_data: { member_user_id: user.id },
+                      data: hash_excluding(:gitlab_user_id)
+                    )
                   )
                 )
 
@@ -269,7 +272,7 @@ RSpec.describe Groups::SyncService, feature_category: :system_access do
                 [create(:saml_group_link, group: top_level_group, access_level: Gitlab::Access::GUEST)]
               end
 
-              it_behaves_like 'does not publish MembershipModifiedByAdminEvent'
+              it_behaves_like 'does not publish MembershipModifiedByAdminCloudEvent'
             end
 
             context 'when sync updates user on a billable access level' do
@@ -284,13 +287,13 @@ RSpec.describe Groups::SyncService, feature_category: :system_access do
               end
 
               context 'when there are pending promotions' do
-                it_behaves_like 'publishes MembershipModifiedByAdminEvent'
+                it_behaves_like 'publishes MembershipModifiedByAdminCloudEvent'
               end
 
               context 'when there are no pending promotions' do
                 let!(:member_approval) { nil }
 
-                it_behaves_like 'does not publish MembershipModifiedByAdminEvent'
+                it_behaves_like 'does not publish MembershipModifiedByAdminCloudEvent'
               end
             end
           end
@@ -334,7 +337,7 @@ RSpec.describe Groups::SyncService, feature_category: :system_access do
           expect(sync.payload).to include({ added: 1, removed: 0, updated: 1 })
 
           expect(member.access_level).to eq(::Gitlab::Access::GUEST)
-          expect(member.member_role).to eq(nil)
+          expect(member.member_role).to be_nil
         end
 
         it 'updates the user\'s user_group_member_roles' do
@@ -417,6 +420,402 @@ RSpec.describe Groups::SyncService, feature_category: :system_access do
       end
     end
 
+    describe 'authorized projects refresh', feature_category: :permissions do
+      let(:high) { UserProjectAccessChangedService::HIGH_PRIORITY }
+      let(:medium) { UserProjectAccessChangedService::MEDIUM_PRIORITY }
+
+      def expect_single_refresh(priority)
+        expect(AuthorizedProjectsWorker).not_to receive(:new)
+        expect_next_instance_of(UserProjectAccessChangedService, user.id) do |service|
+          expect(service).to receive(:execute).with(priority: priority)
+        end
+      end
+
+      context 'when the sync only adds memberships' do
+        it 'refreshes once at medium priority' do
+          expect_single_refresh(medium)
+
+          expect(sync.payload).to include(added: 2, removed: 0)
+        end
+
+        context 'when the memberships are not created' do
+          before do
+            allow(Members::Groups::CreatorService).to receive(:add_member) { GroupMember.new }
+          end
+
+          it 'does not refresh' do
+            expect(UserProjectAccessChangedService).not_to receive(:new)
+
+            expect(sync.payload).to include(added: 0, removed: 0)
+          end
+
+          context 'when the sync also removes a membership' do
+            before do
+              create(:group_member, :maintainer, group: group2, user: user)
+            end
+
+            it 'refreshes once at high priority' do
+              expect_single_refresh(high)
+
+              expect(sync.payload).to include(added: 0, removed: 1)
+            end
+          end
+        end
+
+        context 'when one membership is created and another is not' do
+          before do
+            allow(Members::Groups::CreatorService).to receive(:add_member).and_call_original
+            allow(Members::Groups::CreatorService).to receive(:add_member)
+              .with(group1, any_args) { GroupMember.new }
+          end
+
+          it 'refreshes once at medium priority' do
+            expect_single_refresh(medium)
+
+            expect(sync.payload).to include(added: 1, removed: 0)
+          end
+        end
+
+        context 'when a membership is saved and then the add raises' do
+          before do
+            allow(Members::Groups::CreatorService).to receive(:add_member).and_wrap_original do |add, *args, **kwargs|
+              add.call(*args, **kwargs)
+
+              raise ActiveRecord::QueryCanceled
+            end
+          end
+
+          it 'still refreshes at medium priority' do
+            expect_single_refresh(medium)
+
+            expect { sync }.to raise_error(ActiveRecord::QueryCanceled)
+            expect(group1.member?(user)).to be(true)
+          end
+        end
+
+        context 'when an add updates a record the sync did not count as a membership' do
+          before do
+            create(:group_member, :developer, :access_request, group: group1, user: user)
+          end
+
+          it 'refreshes once at high priority' do
+            expect_single_refresh(high)
+
+            sync
+          end
+        end
+      end
+
+      context 'when the sync only updates an access level' do
+        before do
+          group1.add_member(user, Gitlab::Access::REPORTER)
+          top_level_group.add_member(user, Gitlab::Access::GUEST)
+        end
+
+        it 'refreshes once at high priority' do
+          expect_single_refresh(high)
+
+          expect(sync.payload).to include(added: 0, updated: 1, removed: 0)
+        end
+
+        context 'when the update raises' do
+          before do
+            allow(Members::Groups::CreatorService).to receive(:add_member).and_raise(ActiveRecord::QueryCanceled)
+          end
+
+          it 'still refreshes at high priority' do
+            expect_single_refresh(high)
+
+            expect { sync }.to raise_error(ActiveRecord::QueryCanceled)
+          end
+        end
+      end
+
+      context 'when the sync removes a membership' do
+        before do
+          group2.add_member(user, Gitlab::Access::MAINTAINER)
+        end
+
+        it 'refreshes once at high priority' do
+          expect_single_refresh(high)
+
+          expect(sync.payload).to include(added: 2, removed: 1)
+        end
+
+        context 'when it only removes memberships' do
+          let(:group_links) { [] }
+
+          it 'refreshes once at high priority' do
+            expect_single_refresh(high)
+
+            expect(sync.payload).to include(added: 0, removed: 1)
+          end
+        end
+
+        context 'when a later membership change raises' do
+          before do
+            allow(Members::Groups::CreatorService).to receive(:add_member).and_raise(ActiveRecord::QueryCanceled)
+          end
+
+          it 'still refreshes after the removal' do
+            expect_single_refresh(high)
+
+            expect { sync }.to raise_error(ActiveRecord::QueryCanceled)
+            expect(group2.member?(user)).to be(false)
+          end
+        end
+
+        context 'when the sync runs inside a transaction' do
+          it 'refreshes only after the transaction commits' do
+            allow(UserProjectAccessChangedService).to receive(:new).and_call_original
+
+            ApplicationRecord.transaction do
+              sync
+
+              expect(UserProjectAccessChangedService).not_to have_received(:new)
+            end
+
+            expect(UserProjectAccessChangedService).to have_received(:new).with(user.id).once
+          end
+
+          it 'does not refresh when the transaction rolls back' do
+            expect(UserProjectAccessChangedService).not_to receive(:new)
+
+            ApplicationRecord.transaction do
+              sync
+
+              raise ActiveRecord::Rollback
+            end
+          end
+        end
+
+        context 'with a project in the removed group', :sidekiq_inline do
+          let_it_be(:project) { create(:project, group: group2) }
+          let(:group_links) { [] }
+
+          it 'removes the project authorization' do
+            expect { sync }.to change { user.project_authorizations.for_project(project).exists? }.from(true).to(false)
+          end
+        end
+      end
+
+      context 'when no memberships change' do
+        let(:manage_group_ids) { [] }
+        let(:group_links) { [] }
+
+        it 'does not refresh' do
+          expect(UserProjectAccessChangedService).not_to receive(:new)
+
+          sync
+        end
+      end
+
+      context 'when the sync runs for a subgroup' do
+        subject(:sync) do
+          described_class.new(group1, user, group_links: group_links, manage_group_ids: [group1.id]).execute
+        end
+
+        it 'refreshes once' do
+          expect_single_refresh(medium)
+
+          sync
+        end
+      end
+    end
+
+    describe 'audit events' do
+      let_it_be(:group_links) do
+        [create(:saml_group_link, group: group1, access_level: Gitlab::Access::DEVELOPER)]
+      end
+
+      let_it_be(:manage_group_ids) { [group1.id] }
+
+      before do
+        stub_licensed_features(extended_audit_events: true)
+      end
+
+      def group_events(event_name)
+        AuditEventReader.by_entity('Group', group1.id).select { |event| event.details[:event_name] == event_name }
+      end
+
+      context 'when the sync adds a membership' do
+        it 'records a member_created event from the system that gives group sync as the reason', :aggregate_failures do
+          expect { sync }.to change { AuditEventReader.count }.by(1)
+
+          event = group_events('member_created').first
+
+          expect(event.author_name).to eq('(System)')
+          expect(event.details).to include(
+            target_id: user.id,
+            target_details: user.name,
+            custom_message: 'Membership created',
+            add: 'user_access',
+            as: 'Default role: Developer',
+            member_id: group1.member(user).id,
+            member_role_id: nil,
+            expires_at: nil,
+            system_event: true,
+            reason: 'Group sync'
+          )
+        end
+
+        context 'when the sync runs inside a transaction that rolls back' do
+          it 'does not keep the audit event' do
+            expect do
+              ApplicationRecord.transaction do
+                sync
+
+                raise ActiveRecord::Rollback
+              end
+            end.not_to change { AuditEventReader.count }
+          end
+        end
+
+        context 'when admin audit log is licensed and the synced user has signed in before' do
+          let(:user) { create(:user, current_sign_in_ip: '198.51.100.7') }
+
+          before do
+            stub_licensed_features(admin_audit_log: true, extended_audit_events: true)
+          end
+
+          it "does not record the synced user's last sign-in IP address" do
+            sync
+
+            expect(group_events('member_created').first.ip_address).to be_nil
+          end
+        end
+
+        context 'when audit events are not licensed' do
+          before do
+            stub_licensed_features(admin_audit_log: false, audit_events: false, extended_audit_events: false)
+          end
+
+          it 'does not record an audit event' do
+            expect { sync }.not_to change { AuditEventReader.count }
+          end
+        end
+      end
+
+      context 'when the group link assigns a custom role' do
+        let_it_be(:group_links) do
+          [create(:saml_group_link, group: group1, access_level: Gitlab::Access::DEVELOPER, member_role: member_role)]
+        end
+
+        before do
+          stub_licensed_features(custom_roles: true, extended_audit_events: true)
+        end
+
+        it 'records the custom role' do
+          sync
+
+          expect(group_events('member_created').first.details).to include(
+            as: "Custom role: #{member_role.name}",
+            member_role_id: member_role.id
+          )
+        end
+
+        context 'when the user already has the base role' do
+          before do
+            group1.add_member(user, Gitlab::Access::DEVELOPER)
+          end
+
+          it 'records the change to the custom role' do
+            sync
+
+            expect(group_events('member_updated').first.details).to include(
+              from: 'Default role: Developer',
+              to: "Custom role: #{member_role.name}",
+              member_role_id: member_role.id
+            )
+          end
+        end
+      end
+
+      context 'when the sync changes an access level' do
+        before do
+          group1.add_member(user, Gitlab::Access::MAINTAINER)
+        end
+
+        it 'records a member_updated event from the system with the previous and new role', :aggregate_failures do
+          expect { sync }.to change { AuditEventReader.count }.by(1)
+
+          event = group_events('member_updated').first
+
+          expect(event.author_name).to eq('(System)')
+          expect(event.details).to include(
+            target_id: user.id,
+            target_details: user.name,
+            custom_message: 'Membership updated',
+            change: 'access_level',
+            from: 'Default role: Maintainer',
+            to: 'Default role: Developer',
+            expiry_from: nil,
+            expiry_to: nil,
+            as: 'Default role: Developer',
+            member_id: group1.member(user).id,
+            member_role_id: nil,
+            system_event: true,
+            reason: 'Group sync'
+          )
+        end
+
+        context 'when the membership has an expiry date' do
+          let(:expires_at) { 1.month.from_now.to_date }
+
+          before do
+            group1.members.find_by(user_id: user.id).update!(expires_at: expires_at)
+          end
+
+          it 'records the previous expiry and the cleared one' do
+            sync
+
+            expect(group_events('member_updated').first.details).to include(expiry_from: expires_at, expiry_to: nil)
+          end
+        end
+      end
+
+      context 'when the membership already has the synced role' do
+        before do
+          group1.add_member(user, Gitlab::Access::DEVELOPER)
+        end
+
+        it 'does not record an audit event' do
+          expect { sync }.not_to change { AuditEventReader.count }
+        end
+      end
+
+      context 'when the membership cannot be updated' do
+        before do
+          group1.add_member(user, Gitlab::Access::MAINTAINER)
+          top_level_group.add_member(user, Gitlab::Access::MAINTAINER)
+        end
+
+        it 'treats the rejected update as no change', :aggregate_failures do
+          allow(Gitlab::AppLogger).to receive(:info).and_call_original
+          expect(Gitlab::AppLogger).not_to receive(:info).with(hash_including(class: described_class.name))
+
+          result = nil
+
+          expect { result = sync }.not_to change { AuditEventReader.count }
+
+          expect(result.payload).to include(added: 0, removed: 0, updated: 0)
+          expect(group1.member(user).access_level).to eq(Gitlab::Access::MAINTAINER)
+        end
+      end
+
+      context 'when the sync accepts an access request' do
+        before do
+          create(:group_member, :access_request, group: group1, user: user)
+        end
+
+        it 'records only the event for the accepted request' do
+          expect { sync }.to change { AuditEventReader.count }.by(1)
+
+          expect(AuditEventReader.last.details).to include(event_name: 'member_created').and exclude(:reason)
+        end
+      end
+    end
+
     context 'when the user has an access request' do
       before do
         create(:group_member, :access_request, group: group1, user: user)
@@ -466,7 +865,6 @@ RSpec.describe Groups::SyncService, feature_category: :system_access do
 
     before do
       stub_saas_features(gitlab_com_subscriptions: false)
-      stub_feature_flags(bso_minimal_access_fallback: true)
       stub_licensed_features(minimal_access_role: true)
     end
 
@@ -517,11 +915,32 @@ RSpec.describe Groups::SyncService, feature_category: :system_access do
       it 'audits minimal access role adjustment' do
         sync
 
-        audit_event = AuditEventReader.find_by(target_id: user.id)
+        audit_event = AuditEventReader.find_by(
+          target_id: user.id, event_name: 'group_minimal_access_role_adjusted_seat_limit'
+        )
 
         expect(audit_event.entity).to eq(group)
         expect(audit_event.details[:user_id]).to eq(user.id)
         expect(audit_event.details[:requested_access_level]).to eq(Gitlab::Access::GUEST)
+      end
+
+      context 'when the sync lowers an existing subgroup member to Minimal Access' do
+        let(:subgroup) { create(:group, parent: group) }
+        let(:group_links) { [create(:saml_group_link, group: subgroup, access_level: Gitlab::Access::GUEST)] }
+        let(:manage_group_ids) { [subgroup.id] }
+
+        before do
+          subgroup.add_member(user, Gitlab::Access::DEVELOPER)
+        end
+
+        it 'treats the rejected update as no change', :aggregate_failures do
+          allow(::Gitlab::Audit::Auditor).to receive(:audit).and_call_original
+          expect(::Gitlab::Audit::Auditor).not_to receive(:audit)
+            .with(hash_including(name: 'group_minimal_access_role_adjusted_seat_limit'))
+
+          expect(sync.payload[:updated]).to eq(0)
+          expect(subgroup.members.find_by(user_id: user.id).access_level).to eq(Gitlab::Access::DEVELOPER)
+        end
       end
     end
 
@@ -552,14 +971,6 @@ RSpec.describe Groups::SyncService, feature_category: :system_access do
           expect(redis.sismember(instance_key, user.id.to_s)).to be false
         end
       end
-    end
-
-    context 'when feature flag is disabled' do
-      before do
-        stub_feature_flags(bso_minimal_access_fallback: false)
-      end
-
-      it_behaves_like 'adds users with the configured access level'
     end
 
     context 'when BSO is not enabled' do

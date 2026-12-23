@@ -1,9 +1,11 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
 import VueRouter from 'vue-router';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import createDefaultClient from '~/lib/graphql';
-import { parseBoolean } from '~/lib/utils/common_utils';
 import { injectVueAppBreadcrumbs } from '~/lib/utils/breadcrumbs';
+import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
+import SpaRouterView from '~/vue_shared/spa/components/router_view.vue';
 import ComplianceDashboardBreadcrumbs from './components/compliance_dashboard_breadcrumbs.vue';
 import { createRouter } from './router';
 import {
@@ -50,7 +52,6 @@ export default () => {
     featureViolationsReportEnabled,
     featureProjectsReportEnabled,
     featureSecurityPoliciesEnabled,
-    violationsV2Enabled,
     policyDisplayLimit,
     activeComplianceFrameworks,
     designatedAsCsp,
@@ -90,7 +91,7 @@ export default () => {
 
   injectVueAppBreadcrumbs(router, ComplianceDashboardBreadcrumbs);
 
-  return new Vue({
+  return initVueApp({
     el,
     apolloProvider,
     name: 'ComplianceReportsApp',
@@ -117,12 +118,10 @@ export default () => {
       groupSecurityPoliciesPath,
       frameworkImportUrl,
       featureSecurityPoliciesEnabled: parseBoolean(featureSecurityPoliciesEnabled),
-      violationsV2Enabled: parseBoolean(violationsV2Enabled),
       policyDisplayLimit: Number(policyDisplayLimit),
       activeComplianceFrameworks: parseBoolean(activeComplianceFrameworks),
       designatedAsCsp: parseBoolean(designatedAsCsp),
     },
-
-    render: (createElement) => createElement('router-view'),
+    component: SpaRouterView,
   });
 };

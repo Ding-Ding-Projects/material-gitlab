@@ -10,7 +10,7 @@ module Import
       end
 
       def allowed?
-        return false unless reassigned_by_user.can?(:admin_namespace, group)
+        return false unless Ability.allowed?(reassigned_by_user, :admin_namespace, group)
         return false unless assignee_user&.project_bot?
 
         bot_root_namespace_id = assignee_user.bot_namespace&.root_ancestor&.id

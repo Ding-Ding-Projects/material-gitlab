@@ -1,20 +1,33 @@
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
-import { GlModal, GlTooltip } from '@gitlab/ui';
+import {
+  GlBadge,
+  GlDisclosureDropdown,
+  GlDisclosureDropdownGroup,
+  GlModal,
+  GlTooltip,
+} from '@gitlab/ui';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import { isLoggedIn } from '~/lib/utils/common_utils';
+import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_helper';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import PanelActionsPortal from '~/vue_shared/components/panel_actions_portal.vue';
 import AiCatalogItemActions from 'ee/ai/catalog/components/ai_catalog_item_actions.vue';
 import AiCatalogItemConsumerModal from 'ee/ai/catalog/components/ai_catalog_item_consumer_modal.vue';
 import AiCatalogItemDeleteModal from 'ee/ai/catalog/components/ai_catalog_item_delete_modal.vue';
+import ProjectRedirectModal from 'ee/ai/catalog/components/project_redirect_modal.vue';
 import StarButton from 'ee/ai/catalog/components/star_button.vue';
 import aiCatalogProjectsMaintainerQuery from 'ee/ai/catalog/graphql/queries/ai_catalog_projects_maintainer.query.graphql';
+import aiCatalogProjectConsumerQuery from 'ee/ai/catalog/graphql/queries/ai_catalog_project_consumer.query.graphql';
 import {
   AI_CATALOG_TYPE_FLOW,
   AI_CATALOG_TYPE_AGENT,
   AI_CATALOG_TYPE_THIRD_PARTY_FLOW,
+  VISIBILITY_LEVEL_PUBLIC,
+  VISIBILITY_LEVEL_PRIVATE,
+  VISIBILITY_LEVEL_RESTRICTED,
   EVENT_ITEM_TYPE_CUSTOM_AGENT,
   EVENT_ITEM_TYPE_CUSTOM_FLOW,
   TRACK_EVENT_ENABLE_AI_CATALOG_ITEM,
@@ -31,6 +44,8 @@ import {
   mockAgent,
   mockFoundationalAgent,
   mockFoundationalCatalogAgent,
+  mockFoundationalCatalogFlow,
+  mockFoundationalChatAgentCatalogItem,
   mockProjectsMaintainerResponse,
   mockProjectFactory,
 } from '../mock_data';
@@ -72,6 +87,16 @@ describe('AiCatalogItemActions', () => {
     .fn()
     .mockResolvedValue(mockProjectsMaintainerResponse);
 
+  const mockConsumerForItemResponse = (consumer = null) => ({
+    data: {
+      project: {
+        id: 'gid://gitlab/Project/1',
+        aiCatalogItemConsumerForItem: consumer,
+      },
+    },
+  });
+  let mockConsumerForItemQueryHandler;
+
   const defaultProvide = {
     isGlobalNamespace: false,
     isProjectNamespace: false,
@@ -82,10 +107,12 @@ describe('AiCatalogItemActions', () => {
     props = {},
     provide = {},
     glAbilities = {},
-    glFeatures = {},
+    consumerForItemQueryHandler = jest.fn().mockResolvedValue(mockConsumerForItemResponse()),
   } = {}) => {
+    mockConsumerForItemQueryHandler = consumerForItemQueryHandler;
     mockApollo = createMockApollo([
       [aiCatalogProjectsMaintainerQuery, mockProjectsMaintainerQueryHandler],
+      [aiCatalogProjectConsumerQuery, mockConsumerForItemQueryHandler],
     ]);
 
     wrapper = shallowMountExtended(AiCatalogItemActions, {
@@ -102,7 +129,6 @@ describe('AiCatalogItemActions', () => {
         $router: {
           push: jest.fn(),
         },
-        glFeatures,
       },
       stubs: { GlModal },
     });
@@ -111,7 +137,6 @@ describe('AiCatalogItemActions', () => {
   const findStarButton = () => wrapper.findComponent(StarButton);
   const findEditButton = () => wrapper.findComponentByTestId('edit-button');
   const findDisableButton = () => wrapper.findComponentByTestId('disable-button');
-  const findDisableDropdownItem = () => wrapper.findComponentByTestId('disable-dropdown-item');
   const findEnableButton = () => wrapper.findComponentByTestId('enable-button');
   const findMoreActions = () => wrapper.findByTestId('more-actions-dropdown');
   const findDuplicateButton = () => wrapper.findComponentByTestId('duplicate-button');
@@ -120,6 +145,12 @@ describe('AiCatalogItemActions', () => {
   const findDeleteModal = () => wrapper.findComponent(AiCatalogItemDeleteModal);
   const findDropdownTooltip = () => wrapper.findComponent(GlTooltip);
   const findConsumerModal = () => wrapper.findComponent(AiCatalogItemConsumerModal);
+  const findEnabledFromGroupBadge = () => wrapper.findComponent(GlBadge);
+
+  const findPanelActionsPortal = () => wrapper.findComponent(PanelActionsPortal);
+  const findMoreActionsDropdown = () => wrapper.findComponent(GlDisclosureDropdown);
+  const findDropdownGroups = () => wrapper.findAllComponents(GlDisclosureDropdownGroup);
+  const findDangerActionsGroup = () => wrapper.findComponentByTestId('danger-actions-group');
 
   const openDeleteModal = async () => {
     findDeleteButton().vm.$emit('action');
@@ -136,6 +167,83 @@ describe('AiCatalogItemActions', () => {
     });
   });
 
+  describe('panel header placement', () => {
+    const adminItem = { ...mockAgent, userPermissions: { adminAiCatalogItem: true } };
+
+    beforeEach(() => {
+      isLoggedIn.mockReturnValue(true);
+      createComponent({
+        props: { item: adminItem },
+        provide: { isGlobalNamespace: true },
+        glAbilities: { readAiCatalog: true },
+      });
+    });
+
+    afterEach(() => {
+      isLoggedIn.mockReset();
+    });
+
+    it('wraps the actions in PanelActionsPortal', () => {
+      const portal = findPanelActionsPortal();
+
+      expect(portal.findComponent(StarButton).exists()).toBe(true);
+      expect(portal.findComponent(GlDisclosureDropdown).exists()).toBe(true);
+      expect(portal.find('[data-testid="enable-button"]').exists()).toBe(true);
+    });
+
+    it('renders the "More actions" dropdown as a small tertiary horizontal ellipsis', () => {
+      expect(findMoreActionsDropdown().props()).toMatchObject({
+        icon: 'ellipsis_h',
+        category: 'tertiary',
+        size: 'small',
+        placement: 'bottom-end',
+        noCaret: true,
+        textSrOnly: true,
+        toggleText: 'More actions',
+      });
+    });
+
+    it('renders a small Enable button', () => {
+      expect(findEnableButton().props('size')).toBe('small');
+    });
+
+    it('renders Edit with the pencil icon in the first dropdown group, before Duplicate', () => {
+      const [firstGroup] = findDropdownGroups().wrappers;
+      const items = firstGroup.findAllComponents({ name: 'GlDisclosureDropdownItem' });
+
+      expect(items.at(0).props('item')).toMatchObject({ text: 'Edit', icon: 'pencil' });
+      expect(items.at(1).props('item')).toMatchObject({ text: 'Duplicate', icon: 'duplicate' });
+    });
+
+    it('renders Delete in a bordered second group', () => {
+      expect(findDangerActionsGroup().props('bordered')).toBe(true);
+      expect(findDangerActionsGroup().findComponentByTestId('delete-button').exists()).toBe(true);
+    });
+  });
+
+  describe('when only report is available in the dropdown', () => {
+    beforeEach(() => {
+      createComponent({
+        props: {
+          item: {
+            ...mockAgent,
+            verificationLevel: 'UNVERIFIED',
+            userPermissions: { adminAiCatalogItem: false },
+          },
+        },
+        glAbilities: { reportAiCatalogItem: true },
+      });
+    });
+
+    it('does not render the Edit and Duplicate group', () => {
+      expect(findDropdownGroups()).toHaveLength(1);
+    });
+
+    it('does not add a border to the remaining group', () => {
+      expect(findDangerActionsGroup().props('bordered')).toBe(false);
+    });
+  });
+
   describe('star button', () => {
     afterEach(() => {
       isLoggedIn.mockReset();
@@ -148,18 +256,26 @@ describe('AiCatalogItemActions', () => {
       expect(findStarButton().props('item')).toEqual(mockAgent);
     });
 
-    it('passes disabled=true to the star button when user is not logged in', () => {
-      isLoggedIn.mockReturnValue(false);
-      createComponent();
+    describe('when user is not logged in', () => {
+      beforeEach(() => {
+        isLoggedIn.mockReturnValue(false);
+        createComponent();
+      });
 
-      expect(findStarButton().props('disabled')).toBe(true);
+      it('passes disabled=true to the star button', () => {
+        expect(findStarButton().props('disabled')).toBe(true);
+      });
     });
 
-    it('passes disabled=false to the star button when user is logged in', () => {
-      isLoggedIn.mockReturnValue(true);
-      createComponent();
+    describe('when user is logged in', () => {
+      beforeEach(() => {
+        isLoggedIn.mockReturnValue(true);
+        createComponent();
+      });
 
-      expect(findStarButton().props('disabled')).toBe(false);
+      it('passes disabled=false to the star button', () => {
+        expect(findStarButton().props('disabled')).toBe(false);
+      });
     });
 
     it('does not render for foundational agents', () => {
@@ -170,52 +286,64 @@ describe('AiCatalogItemActions', () => {
   });
 
   describe('report button visibility', () => {
-    it('renders when user has reportAiCatalogItem permission and item is not GitLab-maintained', () => {
-      createComponent({
-        props: {
-          item: {
-            ...mockAgent,
-            verificationLevel: 'UNVERIFIED',
+    describe('when user has reportAiCatalogItem permission and item is not GitLab-maintained', () => {
+      beforeEach(() => {
+        createComponent({
+          props: {
+            item: {
+              ...mockAgent,
+              verificationLevel: 'UNVERIFIED',
+            },
           },
-        },
-        glAbilities: {
-          reportAiCatalogItem: true,
-        },
+          glAbilities: {
+            reportAiCatalogItem: true,
+          },
+        });
       });
 
-      expect(findReportButton().exists()).toBe(true);
+      it('renders', () => {
+        expect(findReportButton().exists()).toBe(true);
+      });
     });
 
-    it('does not render when item is GitLab-maintained', () => {
-      createComponent({
-        props: {
-          item: {
-            ...mockAgent,
-            verificationLevel: 'GITLAB_MAINTAINED',
+    describe('when item is GitLab-maintained', () => {
+      beforeEach(() => {
+        createComponent({
+          props: {
+            item: {
+              ...mockAgent,
+              verificationLevel: 'GITLAB_MAINTAINED',
+            },
           },
-        },
-        glAbilities: {
-          reportAiCatalogItem: true,
-        },
+          glAbilities: {
+            reportAiCatalogItem: true,
+          },
+        });
       });
 
-      expect(findReportButton().exists()).toBe(false);
+      it('does not render', () => {
+        expect(findReportButton().exists()).toBe(false);
+      });
     });
 
-    it('does not render when user lacks reportAiCatalogItem permission', () => {
-      createComponent({
-        props: {
-          item: {
-            ...mockAgent,
-            verificationLevel: 'UNVERIFIED',
+    describe('when user lacks reportAiCatalogItem permission', () => {
+      beforeEach(() => {
+        createComponent({
+          props: {
+            item: {
+              ...mockAgent,
+              verificationLevel: 'UNVERIFIED',
+            },
           },
-        },
-        glAbilities: {
-          reportAiCatalogItem: false,
-        },
+          glAbilities: {
+            reportAiCatalogItem: false,
+          },
+        });
       });
 
-      expect(findReportButton().exists()).toBe(false);
+      it('does not render', () => {
+        expect(findReportButton().exists()).toBe(false);
+      });
     });
   });
 
@@ -252,6 +380,52 @@ describe('AiCatalogItemActions', () => {
 
       it('renders AiCatalogItemConsumerModal', () => {
         expect(findConsumerModal().props('canEnable')).toBe(true);
+      });
+    });
+  });
+
+  describe('for a synthetic foundational agent', () => {
+    describe.each`
+      namespace    | provide
+      ${'Project'} | ${{ isProjectNamespace: true, glFeatures: { aiCatalogGroupInheritedConsumers: true } }}
+      ${'Group'}   | ${{ isGroupNamespace: true, glFeatures: { aiCatalogGroupInheritedConsumers: true } }}
+    `('at the $namespace level', ({ provide }) => {
+      beforeEach(() => {
+        isLoggedIn.mockReturnValue(true);
+        createComponent({
+          props: { item: mockFoundationalChatAgentCatalogItem },
+          provide,
+          glAbilities: { adminAiCatalogItemConsumer: true },
+        });
+      });
+
+      it('does not render "Enable" button', () => {
+        expect(findEnableButton().exists()).toBe(false);
+      });
+
+      it('does not query the project consumer for the item', async () => {
+        await waitForPromises();
+
+        expect(mockConsumerForItemQueryHandler).not.toHaveBeenCalled();
+      });
+    });
+
+    describe.each`
+      namespace    | provide                         | configuration
+      ${'Project'} | ${{ isProjectNamespace: true }} | ${{ configurationForProject: { enabled: true } }}
+      ${'Group'}   | ${{ isGroupNamespace: true }}   | ${{ configurationForGroup: { enabled: true, consumerKind: 'INHERITANCE' } }}
+    `('when enabled at the $namespace level', ({ provide, configuration }) => {
+      beforeEach(() => {
+        isLoggedIn.mockReturnValue(true);
+        createComponent({
+          props: { item: { ...mockFoundationalChatAgentCatalogItem, ...configuration } },
+          provide,
+          glAbilities: { adminAiCatalogItemConsumer: true },
+        });
+      });
+
+      it('does not render "Disable" button', () => {
+        expect(findDisableButton().exists()).toBe(false);
       });
     });
   });
@@ -330,10 +504,10 @@ describe('AiCatalogItemActions', () => {
         isLoggedIn.mockReturnValue(canUse);
       });
 
-      it(`${editBtn ? 'renders' : 'does not render'} Edit button`, () => {
+      it(`${editBtn ? 'renders' : 'does not render'} Edit item in the "More actions" dropdown`, () => {
         expect(findEditButton().exists()).toBe(editBtn);
         if (editBtn) {
-          expect(findEditButton().props('to')).toMatchObject({
+          expect(findEditButton().props('item').to).toMatchObject({
             name: defaultProps.itemRoutes.edit,
             params: { id: routeParams.id },
           });
@@ -471,7 +645,38 @@ describe('AiCatalogItemActions', () => {
         await waitForPromises();
       });
 
-      it('renders enabled Enable button (modal handles no-project state)', () => {
+      it('renders disabled Enable button', () => {
+        expect(findEnableButton().exists()).toBe(true);
+        expect(findEnableButton().props('disabled')).toBe(true);
+      });
+
+      it('shows "Contact maintainer to enable" tooltip', () => {
+        const tooltipWrapper = wrapper.findByTestId('enable-button-wrapper');
+        expect(tooltipWrapper.attributes('title')).toBe('Contact maintainer to enable');
+      });
+    });
+
+    describe('when user has readAiCatalog ability and is maintainer of a project', () => {
+      beforeEach(async () => {
+        isLoggedIn.mockReturnValue(true);
+        createComponent({
+          props: {
+            item: {
+              ...mockAgent,
+              userPermissions: {
+                adminAiCatalogItem: false,
+              },
+            },
+          },
+          provide: {
+            isGlobalNamespace: true,
+          },
+          glAbilities: { readAiCatalog: true },
+        });
+        await waitForPromises();
+      });
+
+      it('renders enabled Enable button', () => {
         expect(findEnableButton().exists()).toBe(true);
         expect(findEnableButton().props('disabled')).toBe(false);
       });
@@ -479,6 +684,51 @@ describe('AiCatalogItemActions', () => {
       it('does not show tooltip', () => {
         const tooltipWrapper = wrapper.findByTestId('enable-button-wrapper');
         expect(tooltipWrapper.attributes('title')).toBeUndefined();
+      });
+    });
+
+    describe('for a private item owned by another project', () => {
+      const createPrivateItemComponent = (createAiCatalogItemConsumer) => {
+        isLoggedIn.mockReturnValue(true);
+        createComponent({
+          props: {
+            item: {
+              ...mockAgent,
+              public: false,
+              visibility: 'PRIVATE',
+              userPermissions: { adminAiCatalogItem: false },
+              project: {
+                ...mockAgent.project,
+                userPermissions: { createAiCatalogItemConsumer },
+              },
+            },
+          },
+          provide: {
+            isGlobalNamespace: true,
+          },
+          glAbilities: { readAiCatalog: true },
+        });
+        return waitForPromises();
+      };
+
+      describe('when the user can enable in the owning project', () => {
+        beforeEach(async () => {
+          await createPrivateItemComponent(true);
+        });
+
+        it('enables the button', () => {
+          expect(findEnableButton().props('disabled')).toBe(false);
+        });
+      });
+
+      describe('when the user cannot enable in the owning project', () => {
+        beforeEach(async () => {
+          await createPrivateItemComponent(false);
+        });
+
+        it('disables the button', () => {
+          expect(findEnableButton().props('disabled')).toBe(true);
+        });
       });
     });
   });
@@ -544,12 +794,13 @@ describe('AiCatalogItemActions', () => {
           },
         });
         isLoggedIn.mockReturnValue(canUse);
+        return waitForPromises();
       });
 
-      it(`${editBtn ? 'renders' : 'does not render'} Edit button`, () => {
+      it(`${editBtn ? 'renders' : 'does not render'} Edit item in the "More actions" dropdown`, () => {
         expect(findEditButton().exists()).toBe(editBtn);
         if (editBtn) {
-          expect(findEditButton().props('to')).toMatchObject({
+          expect(findEditButton().props('item').to).toMatchObject({
             name: defaultProps.itemRoutes.edit,
             params: { id: routeParams.id },
           });
@@ -558,10 +809,6 @@ describe('AiCatalogItemActions', () => {
 
       it(`${disableBtn ? 'renders' : 'does not render'} "Disable" button`, () => {
         expect(findDisableButton().exists()).toBe(disableBtn);
-      });
-
-      it('does not render "Disable" in More actions dropdown', () => {
-        expect(findDisableDropdownItem().exists()).toBe(false);
       });
 
       it(`${enableBtn ? 'renders' : 'does not render'} "Enable" button`, () => {
@@ -605,6 +852,37 @@ describe('AiCatalogItemActions', () => {
     },
   );
 
+  describe('at the Project level, when viewing an enabled foundational external agent', () => {
+    beforeEach(() => {
+      createComponent({
+        glAbilities: { adminAiCatalogItemConsumer: true },
+        props: {
+          item: {
+            ...mockAgent,
+            itemType: AI_CATALOG_TYPE_THIRD_PARTY_FLOW,
+            foundational: true,
+            userPermissions: { adminAiCatalogItem: true },
+            configurationForProject: {
+              id: 'gid://gitlab/Ai::Catalog::ItemConsumer/1',
+              enabled: true,
+            },
+          },
+        },
+        provide: {
+          isGlobalNamespace: false,
+          isProjectNamespace: true,
+          projectPath: 'gitlab-duo/test',
+        },
+      });
+      isLoggedIn.mockReturnValue(true);
+      return waitForPromises();
+    });
+
+    it('renders "Disable" button', () => {
+      expect(findDisableButton().exists()).toBe(true);
+    });
+  });
+
   describe('at the Project level, when user lacks adminAiCatalogItemConsumer permission', () => {
     const createProjectComponent = ({ isEnabled }) => {
       createComponent({
@@ -633,11 +911,12 @@ describe('AiCatalogItemActions', () => {
         },
       });
       isLoggedIn.mockReturnValue(true);
+      return waitForPromises();
     };
 
     describe('when item is not enabled', () => {
       beforeEach(() => {
-        createProjectComponent({ isEnabled: false });
+        return createProjectComponent({ isEnabled: false });
       });
 
       it('renders the Enable button in a disabled state', () => {
@@ -657,11 +936,11 @@ describe('AiCatalogItemActions', () => {
 
     describe('when item is enabled', () => {
       beforeEach(() => {
-        createProjectComponent({ isEnabled: true });
+        return createProjectComponent({ isEnabled: true });
       });
 
       it('renders the Disable button in a disabled state', () => {
-        expect(findDisableButton().exists()).toBe(true);
+        expect(findDisableButton().text()).toBe('Disable');
         expect(findDisableButton().props('disabled')).toBe(true);
       });
 
@@ -676,14 +955,208 @@ describe('AiCatalogItemActions', () => {
     });
   });
 
+  describe('at the Project level, consumer for item query', () => {
+    const projectProvide = {
+      isGlobalNamespace: false,
+      isProjectNamespace: true,
+      projectPath: 'gitlab-duo/test',
+      duoSettings: {
+        duoCustomAgentsEnabled: true,
+        duoCustomFlowsEnabled: true,
+        duoExternalAgentsEnabled: true,
+      },
+      glFeatures: { aiCatalogGroupInheritedConsumers: true },
+    };
+
+    const inheritedConsumer = {
+      id: 'gid://gitlab/Ai::Catalog::ItemConsumer/1',
+      consumerKind: 'INHERITANCE',
+      webPath: '/groups/group-1/-/automate/agents/1',
+      group: {
+        id: 'gid://gitlab/Group/1',
+        fullName: 'Group 1',
+        webPath: '/groups/group-1',
+      },
+      flowTriggers: [],
+      userPermissions: { adminAiCatalogItemConsumer: true },
+    };
+
+    const createProjectComponent = ({
+      item = mockAgent,
+      consumer = null,
+      consumerForItemQueryHandler,
+      provide = {},
+    } = {}) => {
+      createComponent({
+        glAbilities: { adminAiCatalogItemConsumer: true },
+        props: {
+          item: {
+            ...item,
+            userPermissions: {
+              adminAiCatalogItem: false,
+            },
+            configurationForProject: null,
+          },
+        },
+        provide: { ...projectProvide, ...provide },
+        consumerForItemQueryHandler:
+          consumerForItemQueryHandler ??
+          jest.fn().mockResolvedValue(mockConsumerForItemResponse(consumer)),
+      });
+      isLoggedIn.mockReturnValue(true);
+    };
+
+    it('queries the consumer for the item in the current project', async () => {
+      createProjectComponent();
+      await waitForPromises();
+
+      expect(mockConsumerForItemQueryHandler).toHaveBeenCalledWith({
+        itemId: mockAgent.id,
+        fullPath: 'gitlab-duo/test',
+      });
+    });
+
+    it.each`
+      scenario                               | item                                    | queried
+      ${'custom agent'}                      | ${mockAgent}                            | ${true}
+      ${'foundational flow'}                 | ${mockFoundationalCatalogFlow}          | ${true}
+      ${'foundational agent'}                | ${mockFoundationalCatalogAgent}         | ${false}
+      ${'synthetic foundational chat agent'} | ${mockFoundationalChatAgentCatalogItem} | ${false}
+    `('for a $scenario, queries the consumer: $queried', async ({ item, queried }) => {
+      createProjectComponent({ item });
+      await waitForPromises();
+
+      expect(mockConsumerForItemQueryHandler).toHaveBeenCalledTimes(queried ? 1 : 0);
+    });
+
+    describe('when aiCatalogGroupInheritedConsumers feature flag is disabled', () => {
+      beforeEach(() => {
+        createProjectComponent({
+          consumer: inheritedConsumer,
+          provide: { glFeatures: { aiCatalogGroupInheritedConsumers: false } },
+        });
+        return waitForPromises();
+      });
+
+      it('does not query the consumer for the item', () => {
+        expect(mockConsumerForItemQueryHandler).not.toHaveBeenCalled();
+      });
+
+      it('renders the Enable button', () => {
+        expect(findEnableButton().exists()).toBe(true);
+      });
+
+      it('does not render the "Enabled by" badge', () => {
+        expect(findEnabledFromGroupBadge().exists()).toBe(false);
+      });
+    });
+
+    it('does not render the Enable button while the query is loading', () => {
+      createProjectComponent();
+
+      expect(findEnableButton().exists()).toBe(false);
+    });
+
+    it('reports query errors to Sentry and renders the Enable button', async () => {
+      const error = new Error('GraphQL error');
+      createProjectComponent({ consumerForItemQueryHandler: jest.fn().mockRejectedValue(error) });
+      await waitForPromises();
+
+      expect(Sentry.captureException).toHaveBeenCalled();
+      expect(findEnableButton().exists()).toBe(true);
+      expect(findEnabledFromGroupBadge().exists()).toBe(false);
+    });
+
+    describe('when the project has no consumer for the item', () => {
+      beforeEach(() => {
+        createProjectComponent({ consumer: null });
+        return waitForPromises();
+      });
+
+      it('does not render the "Enabled by" badge', () => {
+        expect(findEnabledFromGroupBadge().exists()).toBe(false);
+      });
+
+      it('renders the Enable button', () => {
+        expect(findEnableButton().exists()).toBe(true);
+      });
+    });
+
+    describe('when item is inherited from the group', () => {
+      beforeEach(() => {
+        createProjectComponent({ consumer: inheritedConsumer });
+        return waitForPromises();
+      });
+
+      it('renders the "Enabled by" badge', () => {
+        expect(findEnabledFromGroupBadge().text()).toBe('Enabled by Group 1');
+        expect(findEnabledFromGroupBadge().attributes('aria-label')).toBe('Enabled by Group 1');
+      });
+
+      it('does not render the Enable button', () => {
+        expect(findEnableButton().exists()).toBe(false);
+      });
+
+      it('does not render the Disable button', () => {
+        expect(findDisableButton().exists()).toBe(false);
+      });
+    });
+
+    describe.each`
+      canAdminGroupConsumer | tooltip                                         | href
+      ${true}               | ${'Go to Group 1 to disable'}                   | ${'/groups/group-1/-/automate/agents/1'}
+      ${false}              | ${'Contact a maintainer of Group 1 to disable'} | ${undefined}
+    `(
+      'when canAdminGroupConsumer is $canAdminGroupConsumer',
+      ({ canAdminGroupConsumer, tooltip, href }) => {
+        beforeEach(() => {
+          createProjectComponent({
+            consumer: {
+              ...inheritedConsumer,
+              userPermissions: { adminAiCatalogItemConsumer: canAdminGroupConsumer },
+            },
+          });
+          return waitForPromises();
+        });
+
+        it('renders the badge tooltip', () => {
+          expect(findEnabledFromGroupBadge().element.parentElement.getAttribute('title')).toBe(
+            tooltip,
+          );
+        });
+
+        it('sets the badge link', () => {
+          expect(findEnabledFromGroupBadge().attributes('href')).toBe(href);
+        });
+      },
+    );
+
+    describe('when the project has its own consumer for the item', () => {
+      beforeEach(() => {
+        createProjectComponent({
+          consumer: {
+            ...inheritedConsumer,
+            consumerKind: 'DIRECT',
+            group: null,
+          },
+        });
+        return waitForPromises();
+      });
+
+      it('does not render the "Enabled by" badge', () => {
+        expect(findEnabledFromGroupBadge().exists()).toBe(false);
+      });
+    });
+  });
+
   describe('at the Group level', () => {
     describe('when viewing an enabled item', () => {
       describe.each`
-        scenario                              | canAdmin | canUse   | disableBtn | moreActions | itemType                 | isEnabled
-        ${'not logged in'}                    | ${false} | ${false} | ${false}   | ${false}    | ${AI_CATALOG_TYPE_AGENT} | ${true}
-        ${'logged in, not admin of item'}     | ${false} | ${true}  | ${false}   | ${false}    | ${AI_CATALOG_TYPE_AGENT} | ${true}
-        ${'logged in, admin of enabled item'} | ${true}  | ${true}  | ${true}    | ${true}     | ${AI_CATALOG_TYPE_AGENT} | ${true}
-      `('when $scenario', ({ canAdmin, canUse, disableBtn, moreActions, itemType, isEnabled }) => {
+        scenario                              | canAdmin | canUse   | itemType                 | isEnabled
+        ${'not logged in'}                    | ${false} | ${false} | ${AI_CATALOG_TYPE_AGENT} | ${true}
+        ${'logged in, not admin of item'}     | ${false} | ${true}  | ${AI_CATALOG_TYPE_AGENT} | ${true}
+        ${'logged in, admin of enabled item'} | ${true}  | ${true}  | ${AI_CATALOG_TYPE_AGENT} | ${true}
+      `('when $scenario', ({ canAdmin, canUse, itemType, isEnabled }) => {
         beforeEach(() => {
           createComponent({
             glAbilities: { adminAiCatalogItemConsumer: canAdmin },
@@ -716,10 +1189,6 @@ describe('AiCatalogItemActions', () => {
           expect(findEditButton().exists()).toBe(false);
         });
 
-        it(`${disableBtn ? 'renders' : 'does not render'} "Disable" item in dropdown`, () => {
-          expect(findDisableDropdownItem().exists()).toBe(disableBtn);
-        });
-
         it('does not render primary Disable button', () => {
           expect(findDisableButton().exists()).toBe(false);
         });
@@ -728,8 +1197,8 @@ describe('AiCatalogItemActions', () => {
           expect(findEnableButton().exists()).toBe(false);
         });
 
-        it(`${moreActions ? 'renders' : 'does not render'} more actions`, () => {
-          expect(findMoreActions().exists()).toBe(moreActions);
+        it('does not render more actions', () => {
+          expect(findMoreActions().exists()).toBe(false);
         });
 
         it('does not render Duplicate button', () => {
@@ -743,6 +1212,46 @@ describe('AiCatalogItemActions', () => {
         it('does not render Delete button', () => {
           expect(findDeleteButton().exists()).toBe(false);
         });
+      });
+    });
+
+    describe('when viewing an enabled foundational item', () => {
+      describe.each`
+        scenario                | baseItem
+        ${'foundational agent'} | ${mockFoundationalCatalogAgent}
+        ${'foundational flow'}  | ${mockFoundationalCatalogFlow}
+      `('when viewing a $scenario as consumer admin', ({ baseItem }) => {
+        beforeEach(() => {
+          createComponent({
+            props: {
+              item: {
+                ...baseItem,
+                configurationForGroup: { enabled: true, consumerKind: 'INHERITANCE' },
+              },
+            },
+            provide: { isGroupNamespace: true },
+          });
+        });
+
+        it('does not render "Disable" button', () => {
+          expect(findDisableButton().exists()).toBe(false);
+        });
+      });
+
+      it('renders "Disable" button for a foundational external agent', () => {
+        createComponent({
+          props: {
+            item: {
+              ...mockAgent,
+              itemType: AI_CATALOG_TYPE_THIRD_PARTY_FLOW,
+              foundational: true,
+              configurationForGroup: { enabled: true, consumerKind: 'INHERITANCE' },
+            },
+          },
+          provide: { isGroupNamespace: true },
+        });
+
+        expect(findDisableButton().exists()).toBe(true);
       });
     });
 
@@ -789,10 +1298,6 @@ describe('AiCatalogItemActions', () => {
           expect(findEnableButton().exists()).toBe(false);
         });
 
-        it('does not render "Disable" item in dropdown', () => {
-          expect(findDisableDropdownItem().exists()).toBe(false);
-        });
-
         it('does not render primary "Disable" button', () => {
           expect(findDisableButton().exists()).toBe(false);
         });
@@ -811,6 +1316,98 @@ describe('AiCatalogItemActions', () => {
 
         it('does not render Delete button', () => {
           expect(findDeleteButton().exists()).toBe(false);
+        });
+      });
+    });
+
+    describe('when aiCatalogGroupInheritedConsumers feature flag is enabled', () => {
+      const directConfig = {
+        id: 'gid://gitlab/Ai::Catalog::ItemConsumer/1',
+        enabled: true,
+        consumerKind: 'DIRECT',
+      };
+      const inheritedConfig = { ...directConfig, consumerKind: 'INHERITANCE' };
+
+      const createGroupComponent = ({ item = {}, canAdmin = true } = {}) => {
+        createComponent({
+          glAbilities: { adminAiCatalogItemConsumer: canAdmin },
+          props: { item: { ...mockAgent, ...item } },
+          provide: {
+            isGroupNamespace: true,
+            groupPath: 'test-group',
+            duoSettings: { duoCustomAgentsEnabled: true, duoCustomFlowsEnabled: true },
+            glFeatures: { aiCatalogGroupInheritedConsumers: true },
+          },
+        });
+      };
+
+      beforeEach(() => {
+        isLoggedIn.mockReturnValue(true);
+      });
+
+      describe.each`
+        scenario                                   | configurationForGroup
+        ${'item is not configured in the group'}   | ${null}
+        ${'item is directly enabled in the group'} | ${directConfig}
+      `('when $scenario', ({ configurationForGroup }) => {
+        beforeEach(() => {
+          createGroupComponent({ item: { configurationForGroup } });
+        });
+
+        it('renders an enabled "Enable for all projects" button', () => {
+          expect(findEnableButton().text()).toBe('Enable for all projects');
+          expect(findEnableButton().props('disabled')).toBe(false);
+        });
+
+        it('passes canEnable to the consumer modal', () => {
+          expect(findConsumerModal().props('canEnable')).toBe(true);
+        });
+      });
+
+      describe('when item is already enabled for all projects', () => {
+        beforeEach(() => {
+          createGroupComponent({ item: { configurationForGroup: inheritedConfig } });
+        });
+
+        it('does not render "Enable" button', () => {
+          expect(findEnableButton().exists()).toBe(false);
+        });
+
+        it('renders primary "Disable for all projects" button', () => {
+          expect(findDisableButton().text()).toBe('Disable for all projects');
+        });
+
+        it('does not query the project consumer for the item', async () => {
+          await waitForPromises();
+
+          expect(mockConsumerForItemQueryHandler).not.toHaveBeenCalled();
+        });
+      });
+
+      describe('when user cannot admin item consumers', () => {
+        beforeEach(() => {
+          createGroupComponent({ canAdmin: false });
+        });
+
+        it('renders a disabled "Enable" button with a tooltip', () => {
+          expect(findEnableButton().props('disabled')).toBe(true);
+          expect(wrapper.findByTestId('enable-button-wrapper').attributes('title')).toBe(
+            'Contact maintainer to enable',
+          );
+        });
+      });
+
+      describe.each`
+        scenario                | baseItem
+        ${'foundational agent'} | ${mockFoundationalCatalogAgent}
+        ${'foundational flow'}  | ${mockFoundationalCatalogFlow}
+      `('when viewing a $scenario', ({ baseItem }) => {
+        beforeEach(() => {
+          createGroupComponent({ item: { ...baseItem, configurationForGroup: null } });
+        });
+
+        it('does not render "Enable" button', () => {
+          expect(findEnableButton().exists()).toBe(false);
         });
       });
     });
@@ -844,14 +1441,16 @@ describe('AiCatalogItemActions', () => {
       expect(findDeleteModal().props('deleteFn')).toBe(defaultProps.deleteFn);
     });
 
-    it('is hidden when the modal emits close', async () => {
-      await openDeleteModal();
-      expect(findDeleteModal().exists()).toBe(true);
+    describe('when the modal emits close', () => {
+      beforeEach(async () => {
+        await openDeleteModal();
+        findDeleteModal().vm.$emit('close');
+        await nextTick();
+      });
 
-      findDeleteModal().vm.$emit('close');
-      await nextTick();
-
-      expect(findDeleteModal().exists()).toBe(false);
+      it('is hidden', () => {
+        expect(findDeleteModal().exists()).toBe(false);
+      });
     });
   });
 
@@ -889,6 +1488,7 @@ describe('AiCatalogItemActions', () => {
               },
             },
           });
+          return waitForPromises();
         });
 
         it(`tracks event  ${TRACK_EVENT_ENABLE_AI_CATALOG_ITEM} with correct properties`, async () => {
@@ -913,19 +1513,18 @@ describe('AiCatalogItemActions', () => {
     );
 
     describe.each`
-      scenario                            | itemType                 | isGlobalNamespace | isEnabled | buttonFinder               | buttonEvent | expectedOrigin                | projectPath          | groupPath
-      ${'Disable agent at Project level'} | ${AI_CATALOG_TYPE_AGENT} | ${false}          | ${true}   | ${findDisableButton}       | ${'click'}  | ${TRACK_EVENT_ORIGIN_PROJECT} | ${'gitlab-duo/test'} | ${undefined}
-      ${'Disable flow at Project level'}  | ${AI_CATALOG_TYPE_FLOW}  | ${false}          | ${true}   | ${findDisableButton}       | ${'click'}  | ${TRACK_EVENT_ORIGIN_PROJECT} | ${'gitlab-duo/test'} | ${undefined}
-      ${'Disable agent at Group level'}   | ${AI_CATALOG_TYPE_AGENT} | ${false}          | ${true}   | ${findDisableDropdownItem} | ${'action'} | ${TRACK_EVENT_ORIGIN_GROUP}   | ${undefined}         | ${'test-group'}
-      ${'Disable flow at Group level'}    | ${AI_CATALOG_TYPE_FLOW}  | ${false}          | ${true}   | ${findDisableDropdownItem} | ${'action'} | ${TRACK_EVENT_ORIGIN_GROUP}   | ${undefined}         | ${'test-group'}
+      scenario                            | itemType                 | isGlobalNamespace | isEnabled | consumerKind     | expectedOrigin                | projectPath          | groupPath
+      ${'Disable agent at Project level'} | ${AI_CATALOG_TYPE_AGENT} | ${false}          | ${true}   | ${'DIRECT'}      | ${TRACK_EVENT_ORIGIN_PROJECT} | ${'gitlab-duo/test'} | ${undefined}
+      ${'Disable flow at Project level'}  | ${AI_CATALOG_TYPE_FLOW}  | ${false}          | ${true}   | ${'DIRECT'}      | ${TRACK_EVENT_ORIGIN_PROJECT} | ${'gitlab-duo/test'} | ${undefined}
+      ${'Disable agent at Group level'}   | ${AI_CATALOG_TYPE_AGENT} | ${false}          | ${true}   | ${'INHERITANCE'} | ${TRACK_EVENT_ORIGIN_GROUP}   | ${undefined}         | ${'test-group'}
+      ${'Disable flow at Group level'}    | ${AI_CATALOG_TYPE_FLOW}  | ${false}          | ${true}   | ${'INHERITANCE'} | ${TRACK_EVENT_ORIGIN_GROUP}   | ${undefined}         | ${'test-group'}
     `(
       'when clicking $scenario',
       ({
         itemType,
         isGlobalNamespace,
         isEnabled,
-        buttonFinder,
-        buttonEvent,
+        consumerKind,
         expectedOrigin,
         projectPath,
         groupPath,
@@ -948,6 +1547,7 @@ describe('AiCatalogItemActions', () => {
                 configurationForGroup: {
                   id: 'gid://gitlab/Ai::Catalog::ItemConsumer/2',
                   enabled: isEnabled,
+                  consumerKind,
                 },
               },
               disableConfirmMessage: 'Are you sure you want to disable this agent?',
@@ -965,7 +1565,7 @@ describe('AiCatalogItemActions', () => {
         it(`tracks event  ${TRACK_EVENT_DISABLE_AI_CATALOG_ITEM} with correct properties`, async () => {
           const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
 
-          await buttonFinder().vm.$emit(buttonEvent);
+          await findDisableButton().vm.$emit('click');
 
           await nextTick();
 
@@ -1024,6 +1624,7 @@ describe('AiCatalogItemActions', () => {
             duoSettings: { duoCustomAgentsEnabled: true },
           },
         });
+        await waitForPromises();
 
         const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
 
@@ -1242,13 +1843,16 @@ describe('AiCatalogItemActions', () => {
     const owningProjectName = 'Group 1 / Project 1';
     const mockPrivateAgent = {
       ...mockAgent,
-      public: false,
-      project: mockProjectFactory({
-        id: `gid://gitlab/Project/${owningProjectId}`,
-        name: 'Project 1',
-        nameWithNamespace: owningProjectName,
-        webUrl: 'https://gitlab.com/group-1/project-1',
-      }),
+      visibility: VISIBILITY_LEVEL_PRIVATE,
+      project: {
+        ...mockProjectFactory({
+          id: `gid://gitlab/Project/${owningProjectId}`,
+          name: 'Project 1',
+          nameWithNamespace: owningProjectName,
+          webUrl: 'https://gitlab.com/group-1/project-1',
+        }),
+        userPermissions: { createAiCatalogItemConsumer: true },
+      },
     };
 
     const findEnableTooltipWrapper = () => wrapper.findByTestId('enable-button-wrapper');
@@ -1267,9 +1871,11 @@ describe('AiCatalogItemActions', () => {
         await waitForPromises();
       });
 
-      it('does not disable the Enable button (Explore is not gated)', () => {
-        expect(findEnableButton().exists()).toBe(true);
-        expect(findEnableButton().props('disabled')).toBe(false);
+      describe('when the user can enable in the owning project', () => {
+        it('does not disable the Enable button', () => {
+          expect(findEnableButton().exists()).toBe(true);
+          expect(findEnableButton().props('disabled')).toBe(false);
+        });
       });
 
       it('does not show the managing-project tooltip', () => {
@@ -1345,7 +1951,7 @@ describe('AiCatalogItemActions', () => {
           props: {
             item: {
               ...mockPrivateAgent,
-              public: true,
+              visibility: VISIBILITY_LEVEL_PUBLIC,
               configurationForProject: { enabled: false },
             },
           },
@@ -1374,14 +1980,17 @@ describe('AiCatalogItemActions', () => {
     const owningProjectName = 'Group 1 / Project 1';
     const mockPrivateEnabledAgent = {
       ...mockAgent,
-      public: false,
+      visibility: VISIBILITY_LEVEL_PRIVATE,
       isEnabledInManagedByProject: true,
-      project: mockProjectFactory({
-        id: `gid://gitlab/Project/${owningProjectId}`,
-        name: 'Project 1',
-        nameWithNamespace: owningProjectName,
-        webUrl: 'https://gitlab.com/group-1/project-1',
-      }),
+      project: {
+        ...mockProjectFactory({
+          id: `gid://gitlab/Project/${owningProjectId}`,
+          name: 'Project 1',
+          nameWithNamespace: owningProjectName,
+          webUrl: 'https://gitlab.com/group-1/project-1',
+        }),
+        userPermissions: { createAiCatalogItemConsumer: true },
+      },
     };
 
     const findEnableTooltipWrapper = () => wrapper.findByTestId('enable-button-wrapper');
@@ -1409,9 +2018,39 @@ describe('AiCatalogItemActions', () => {
         expect(findEnableButton().text()).toBe('Enabled');
       });
 
-      it('shows the "already enabled" tooltip', () => {
+      it('names the project the item is enabled in', () => {
         expect(findEnableTooltipWrapper().attributes('title')).toBe(
-          'This agent is already enabled.',
+          `This private agent is enabled in ${owningProjectName}.`,
+        );
+      });
+    });
+
+    describe('from Explore when the user cannot enable in the owning project', () => {
+      beforeEach(async () => {
+        createComponent({
+          props: {
+            item: {
+              ...mockPrivateEnabledAgent,
+              project: {
+                ...mockPrivateEnabledAgent.project,
+                userPermissions: { createAiCatalogItemConsumer: false },
+              },
+            },
+          },
+          provide: { isGlobalNamespace: true },
+          glAbilities: { readAiCatalog: true },
+        });
+        await waitForPromises();
+      });
+
+      it('renders the Enable button as disabled and labelled "Enabled"', () => {
+        expect(findEnableButton().props('disabled')).toBe(true);
+        expect(findEnableButton().text()).toBe('Enabled');
+      });
+
+      it('names the project the item is enabled in', () => {
+        expect(findEnableTooltipWrapper().attributes('title')).toBe(
+          `This private agent is enabled in ${owningProjectName}.`,
         );
       });
     });
@@ -1440,6 +2079,47 @@ describe('AiCatalogItemActions', () => {
 
       it('does not render the Enable button (replaced by Disable action)', () => {
         expect(findEnableButton().exists()).toBe(false);
+      });
+    });
+
+    describe('from inside a different project', () => {
+      // The item is enabled in its owning project but not here, so the page
+      // must not offer Disable or claim it is already enabled.
+      beforeEach(async () => {
+        createComponent({
+          props: {
+            item: {
+              ...mockPrivateEnabledAgent,
+              configurationForProject: null,
+            },
+          },
+          provide: {
+            isProjectNamespace: true,
+            projectId: '99',
+            projectPath: 'group-1/sibling-project',
+            duoSettings: {
+              duoCustomAgentsEnabled: true,
+            },
+          },
+          glAbilities: { adminAiCatalogItemConsumer: true, readAiCatalog: true },
+        });
+        await waitForPromises();
+      });
+
+      it('does not render the Disable button', () => {
+        expect(findDisableButton().exists()).toBe(false);
+      });
+
+      it('renders the Enable button as disabled and labelled "Enable"', () => {
+        expect(findEnableButton().exists()).toBe(true);
+        expect(findEnableButton().props('disabled')).toBe(true);
+        expect(findEnableButton().text()).toBe('Enable');
+      });
+
+      it('explains the visibility limitation instead of "already enabled"', () => {
+        expect(findEnableTooltipWrapper().attributes('title')).toBe(
+          `This private agent is managed by ${owningProjectName} and can't be enabled from this project.`,
+        );
       });
     });
 
@@ -1480,7 +2160,7 @@ describe('AiCatalogItemActions', () => {
           props: {
             item: {
               ...mockAgent,
-              public: true,
+              visibility: VISIBILITY_LEVEL_PUBLIC,
               isEnabledInManagedByProject: true,
               configurationForProject: { enabled: false },
             },
@@ -1511,8 +2191,7 @@ describe('AiCatalogItemActions', () => {
     const owningProjectName = 'Group 1 / Project 1';
     const mockRestrictedAgent = {
       ...mockAgent,
-      public: false,
-      visibility: 'RESTRICTED',
+      visibility: VISIBILITY_LEVEL_RESTRICTED,
       project: mockProjectFactory({
         id: `gid://gitlab/Project/${owningProjectId}`,
         name: 'Project 1',
@@ -1540,7 +2219,6 @@ describe('AiCatalogItemActions', () => {
             projectId: '99',
             projectPath: 'group-1/sibling-project',
             duoSettings: { duoCustomAgentsEnabled: true },
-            glFeatures: { aiCatalogInternalVisibility: true },
           },
           glAbilities: { adminAiCatalogItemConsumer: true, readAiCatalog: true },
         });
@@ -1575,7 +2253,6 @@ describe('AiCatalogItemActions', () => {
             projectId: '99',
             projectPath: 'group-1/sibling-project',
             duoSettings: { duoCustomAgentsEnabled: true },
-            glFeatures: { aiCatalogInternalVisibility: true },
           },
           glAbilities: { adminAiCatalogItemConsumer: true, readAiCatalog: true },
         });
@@ -1587,30 +2264,64 @@ describe('AiCatalogItemActions', () => {
         expect(findEnableButton().exists()).toBe(false);
       });
     });
+  });
 
-    describe('when the flag is off (falls back to private behaviour)', () => {
-      beforeEach(async () => {
+  describe('duplicate action', () => {
+    const findProjectRedirectModal = () => wrapper.findComponent(ProjectRedirectModal);
+
+    beforeEach(() => {
+      isLoggedIn.mockReturnValue(true);
+    });
+
+    describe('at the Explore level', () => {
+      beforeEach(() => {
         createComponent({
-          props: {
-            item: {
-              ...mockRestrictedAgent,
-              configurationForProject: { enabled: false },
-            },
-          },
-          provide: {
-            isProjectNamespace: true,
-            projectId: '99',
-            projectPath: 'group-1/sibling-project',
-            duoSettings: { duoCustomAgentsEnabled: true },
-          },
-          glAbilities: { adminAiCatalogItemConsumer: true, readAiCatalog: true },
+          props: { item: mockFoundationalCatalogAgent },
+          provide: { isGlobalNamespace: true },
         });
-        await waitForPromises();
       });
 
-      it('disables the Enable button (treated as private)', () => {
-        expect(findEnableButton().exists()).toBe(true);
-        expect(findEnableButton().props('disabled')).toBe(true);
+      it('does not render the project redirect modal before the action is triggered', () => {
+        expect(findProjectRedirectModal().exists()).toBe(false);
+      });
+
+      it('opens the project redirect modal for the item instead of navigating', async () => {
+        await findDuplicateButton().vm.$emit('action');
+
+        expect(findProjectRedirectModal().props()).toMatchObject({
+          item: mockFoundationalCatalogAgent,
+          open: true,
+        });
+        expect(wrapper.vm.$router.push).not.toHaveBeenCalled();
+      });
+
+      describe('when the project redirect modal emits hide', () => {
+        beforeEach(async () => {
+          await findDuplicateButton().vm.$emit('action');
+          await findProjectRedirectModal().vm.$emit('hide');
+        });
+
+        it('closes the project redirect modal', () => {
+          expect(findProjectRedirectModal().exists()).toBe(false);
+        });
+      });
+    });
+
+    describe('at the Project level', () => {
+      beforeEach(() => {
+        createComponent({
+          provide: { isProjectNamespace: true, duoSettings: { duoCustomAgentsEnabled: true } },
+        });
+      });
+
+      it('routes to the duplicate page without opening the project redirect modal', async () => {
+        await findDuplicateButton().vm.$emit('action');
+
+        expect(wrapper.vm.$router.push).toHaveBeenCalledWith({
+          name: defaultProps.itemRoutes.duplicate,
+          params: routeParams,
+        });
+        expect(findProjectRedirectModal().exists()).toBe(false);
       });
     });
   });

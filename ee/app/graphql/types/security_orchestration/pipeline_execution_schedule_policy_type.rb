@@ -9,10 +9,6 @@ module Types
       graphql_name 'PipelineExecutionSchedulePolicy'
       description 'Represents the pipeline execution schedule policy'
 
-      # Skip granular PAT authorization at this level. Authorization is handled by child types
-      # (e.g., PipelineExecutionProjectScheduleType) which perform boundary-based checks.
-      authorize_granular_token skip_reason: :child_authorizes
-
       implements OrchestrationPolicyType
 
       field :schedule_pipelines, Types::Security::PolicySchedulePipelineType.connection_type,

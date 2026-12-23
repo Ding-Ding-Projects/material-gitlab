@@ -6,7 +6,6 @@ module BatchedGitRefUpdates
 
     include BulkInsertSafe
     include PartitionedTable
-    include EachBatch
 
     self.table_name = 'p_batched_git_ref_updates_deletions'
     self.primary_key = :id

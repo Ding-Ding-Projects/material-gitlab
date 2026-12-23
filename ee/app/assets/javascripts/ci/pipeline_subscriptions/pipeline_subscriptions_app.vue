@@ -10,26 +10,6 @@ import PipelineSubscriptionsTable from './components/pipeline_subscriptions_tabl
 
 export default {
   name: 'PipelineSubscriptionsApp',
-  i18n: {
-    upstreamFetchError: s__(
-      'PipelineSubscriptions|An error occurred while fetching upstream pipeline subscriptions.',
-    ),
-    downstreamFetchError: s__(
-      'PipelineSubscriptions|An error occurred while fetching downstream pipeline subscriptions.',
-    ),
-    upstreamTitle: s__('PipelineSubscriptions|Subscriptions'),
-    downstreamTitle: s__('PipelineSubscriptions|Subscribed to this project'),
-    upstreamEmptyText: s__(
-      'PipelineSubscriptions|This project is not subscribed to any project pipelines.',
-    ),
-    downstreamEmptyText: s__(
-      'PipelineSubscriptions|No project subscribes to the pipelines in this project.',
-    ),
-    deleteError: s__(
-      'PipelineSubscriptions|An error occurred while deleting this pipeline subscription.',
-    ),
-    deleteSuccess: s__('PipelineSubscriptions|Subscription successfully deleted.'),
-  },
   components: {
     DeleteSubscriptionConfirmationModal,
     GlLoadingIcon,
@@ -60,7 +40,11 @@ export default {
         };
       },
       error() {
-        createAlert({ message: this.$options.i18n.upstreamFetchError });
+        createAlert({
+          message: s__(
+            'PipelineSubscriptions|An error occurred while fetching upstream pipeline subscriptions.',
+          ),
+        });
       },
     },
     downstreamSubscriptions: {
@@ -82,7 +66,11 @@ export default {
         };
       },
       error() {
-        createAlert({ message: this.$options.i18n.downstreamFetchError });
+        createAlert({
+          message: s__(
+            'PipelineSubscriptions|An error occurred while fetching downstream pipeline subscriptions.',
+          ),
+        });
       },
     },
   },
@@ -120,11 +108,18 @@ export default {
           createAlert({ message: data.projectSubscriptionDelete.errors[0] });
           this.subscriptionToDelete = null;
         } else {
-          createAlert({ message: this.$options.i18n.deleteSuccess, variant: 'success' });
+          createAlert({
+            message: s__('PipelineSubscriptions|Subscription successfully deleted.'),
+            variant: 'success',
+          });
           this.refetchUpstreamSubscriptions();
         }
       } catch {
-        createAlert({ message: this.$options.i18n.deleteError });
+        createAlert({
+          message: s__(
+            'PipelineSubscriptions|An error occurred while deleting this pipeline subscription.',
+          ),
+        });
         this.subscriptionToDelete = null;
       }
     },
@@ -150,8 +145,10 @@ export default {
       v-else
       :count="upstreamSubscriptions.count"
       :subscriptions="upstreamSubscriptions.nodes"
-      :title="$options.i18n.upstreamTitle"
-      :empty-text="$options.i18n.upstreamEmptyText"
+      :title="s__('PipelineSubscriptions|Subscriptions')"
+      :empty-text="
+        s__('PipelineSubscriptions|This project is not subscribed to any project pipelines.')
+      "
       show-actions
       data-testid="upstream-project-subscriptions"
       @show-modal="showModal"
@@ -163,8 +160,10 @@ export default {
       v-else
       :count="downstreamSubscriptions.count"
       :subscriptions="downstreamSubscriptions.nodes"
-      :title="$options.i18n.downstreamTitle"
-      :empty-text="$options.i18n.downstreamEmptyText"
+      :title="s__('PipelineSubscriptions|Subscribed to this project')"
+      :empty-text="
+        s__('PipelineSubscriptions|No project subscribes to the pipelines in this project.')
+      "
       data-testid="downstream-project-subscriptions"
     />
 

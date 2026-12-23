@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Namespaces::CascadeDuoFeaturesEnabledWorker, type: :worker, feature_category: :ai_abstraction_layer do
+RSpec.describe Namespaces::CascadeDuoFeaturesEnabledWorker, feature_category: :ai_abstraction_layer do
   let(:group) { create(:group) }
   let(:duo_features_enabled) { true }
 
@@ -16,6 +16,14 @@ RSpec.describe Namespaces::CascadeDuoFeaturesEnabledWorker, type: :worker, featu
       end
 
       worker.perform(group.id)
+    end
+
+    context 'when the group does not exist' do
+      it 'does not raise an error and does not cascade the setting' do
+        expect(Ai::CascadeDuoSettingsService).not_to receive(:new)
+
+        expect { worker.perform(non_existing_record_id) }.not_to raise_error
+      end
     end
   end
 end

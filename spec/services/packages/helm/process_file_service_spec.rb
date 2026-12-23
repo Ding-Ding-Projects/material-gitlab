@@ -30,7 +30,10 @@ RSpec.describe Packages::Helm::ProcessFileService, feature_category: :package_re
           .to not_change { Packages::Package.count }
           .and not_change { Packages::PackageFile.count }
           .and not_change { Packages::Helm::FileMetadatum.count }
-          .and raise_error(Packages::Helm::ProcessFileService::ExtractionError, 'Helm chart was not processed - package_file is not set')
+          .and raise_error(
+            Packages::Helm::ProcessFileService::ExtractionError,
+            'Helm chart was not processed - package_file is not set'
+          )
       end
     end
 
@@ -55,7 +58,8 @@ RSpec.describe Packages::Helm::ProcessFileService, feature_category: :package_re
           .and not_change { package.version }
           .and not_change { package.status }
           .and not_change { Packages::PackageFile.count }
-          .and change { package_file.file_name }.from(package_file.file_name).to("#{expected['name']}-#{expected['version']}.tgz")
+          .and change { package_file.file_name }
+            .from(package_file.file_name).to("#{expected['name']}-#{expected['version']}.tgz")
           .and change { Packages::Helm::FileMetadatum.count }.from(1).to(2)
           .and change { package_file.helm_file_metadatum }.from(nil)
 
@@ -66,7 +70,7 @@ RSpec.describe Packages::Helm::ProcessFileService, feature_category: :package_re
         expect(package_file.helm_file_metadatum.metadata).to eq(expected)
       end
 
-      context 'marked as pending_destruction' do
+      context 'when marked as pending_destruction' do
         before do
           existing_package.pending_destruction!
         end
@@ -90,7 +94,8 @@ RSpec.describe Packages::Helm::ProcessFileService, feature_category: :package_re
           .and change { package.version }.from(package.version).to(expected['version'])
           .and change { package.status }.from('processing').to('default')
           .and not_change { Packages::PackageFile.count }
-          .and change { package_file.file_name }.from(package_file.file_name).to("#{expected['name']}-#{expected['version']}.tgz")
+          .and change { package_file.file_name }
+            .from(package_file.file_name).to("#{expected['name']}-#{expected['version']}.tgz")
           .and change { Packages::Helm::FileMetadatum.count }.by(1)
           .and change { package_file.helm_file_metadatum }.from(nil)
 
@@ -100,35 +105,69 @@ RSpec.describe Packages::Helm::ProcessFileService, feature_category: :package_re
     end
 
     context 'without Chart.yaml' do
+      let(:entries) { [] }
+
       before do
-        expect_next_instances_of(Gem::Package::TarReader::Entry, 14) do |entry|
-          expect(entry).to receive(:full_name).exactly(:once).and_wrap_original do |m, *args|
-            m.call(*args) + '_suffix'
+        allow_next_instances_of(Gem::Package::TarReader::Entry, 14) do |entry|
+          entries << entry
+          allow(entry).to receive(:full_name).and_wrap_original do |m, *args|
+            "#{m.call(*args)}_suffix"
           end
         end
       end
 
-      it { expect { execute }.to raise_error(Packages::Helm::ExtractFileMetadataService::ExtractionError, 'Chart.yaml not found within a directory') }
+      it 'raises an error after reading the full name of each entry once', :aggregate_failures do
+        expect { execute }.to raise_error(
+          Packages::Helm::ExtractFileMetadataService::ExtractionError, 'Chart.yaml not found within a directory'
+        )
+
+        expect(entries.size).to eq(14)
+        expect(entries).to all(have_received(:full_name).once)
+      end
     end
 
     context 'with Chart.yaml at root' do
+      let(:entries) { [] }
+
       before do
-        expect_next_instances_of(Gem::Package::TarReader::Entry, 14) do |entry|
-          expect(entry).to receive(:full_name).exactly(:once).and_return('Chart.yaml')
+        allow_next_instances_of(Gem::Package::TarReader::Entry, 14) do |entry|
+          entries << entry
+          allow(entry).to receive(:full_name).and_return('Chart.yaml')
         end
       end
 
-      it { expect { execute }.to raise_error(Packages::Helm::ExtractFileMetadataService::ExtractionError, 'Chart.yaml not found within a directory') }
+      it 'raises an error after reading the full name of each entry once', :aggregate_failures do
+        expect { execute }.to raise_error(
+          Packages::Helm::ExtractFileMetadataService::ExtractionError, 'Chart.yaml not found within a directory'
+        )
+
+        expect(entries.size).to eq(14)
+        expect(entries).to all(have_received(:full_name).once)
+      end
     end
 
     context 'with an invalid YAML' do
+      let(:entries) { [] }
+      let(:expected_error_message) do
+        'Error while parsing Chart.yaml: (<unknown>): ' \
+          'did not find expected node content while parsing a flow node at line 2 column 1'
+      end
+
       before do
-        expect_next_instance_of(Gem::Package::TarReader::Entry) do |entry|
-          expect(entry).to receive(:read).and_return('{')
+        allow_next_instance_of(Gem::Package::TarReader::Entry) do |entry|
+          entries << entry
+          allow(entry).to receive(:read).and_return('{')
         end
       end
 
-      it { expect { execute }.to raise_error(Packages::Helm::ExtractFileMetadataService::ExtractionError, 'Error while parsing Chart.yaml: (<unknown>): did not find expected node content while parsing a flow node at line 2 column 1') }
+      it 'raises an error after reading the entry', :aggregate_failures do
+        expect { execute }.to raise_error(
+          Packages::Helm::ExtractFileMetadataService::ExtractionError, expected_error_message
+        )
+
+        expect(entries.size).to eq(1)
+        expect(entries.first).to have_received(:read).once
+      end
     end
   end
 end

@@ -10,6 +10,7 @@ module Types
     present_using ::Dast::SiteProfilePresenter
 
     authorize :read_on_demand_dast_scan
+    authorize_granular_token permissions: :read_on_demand_dast_scan, boundary: :project, boundary_type: :project
 
     expose_permissions Types::PermissionTypes::DastSiteProfile
 
@@ -37,7 +38,7 @@ module Types
     field :request_headers, GraphQL::Types::String,
       null: true,
       description: 'Comma-separated list of request header names and values to be ' \
-                   'added to every request made by DAST.'
+        'added to every request made by DAST.'
 
     field :validation_status, Types::DastSiteProfileValidationStatusEnum,
       null: true,

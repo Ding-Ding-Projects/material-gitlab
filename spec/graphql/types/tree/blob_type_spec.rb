@@ -2,8 +2,12 @@
 
 require 'spec_helper'
 
-RSpec.describe Types::Tree::BlobType do
+RSpec.describe Types::Tree::BlobType, feature_category: :source_code_management do
   specify { expect(described_class.graphql_name).to eq('Blob') }
 
-  specify { expect(described_class).to have_graphql_fields(:id, :sha, :name, :type, :path, :flat_path, :web_url, :web_path, :lfs_oid, :mode) }
+  specify do
+    expect(described_class).to have_graphql_fields(
+      :id, :sha, :name, :type, :path, :flat_path, :web_url, :web_path, :lfs_oid, :mode
+    )
+  end
 end

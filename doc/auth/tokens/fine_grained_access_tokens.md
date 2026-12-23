@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authorization
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Fine-grained personal access tokens
 ---
 
@@ -16,11 +16,12 @@ title: Fine-grained personal access tokens
 
 - [Introduced](https://gitlab.com/groups/gitlab-org/-/work_items/18555) as a [beta](../../policy/development_stages_support.md#beta) in GitLab 18.10.
 - [Generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/596613) in GitLab 19.2.
+- Feature flag `granular_personal_access_tokens` [removed](https://gitlab.com/gitlab-org/gitlab/-/work_items/584414) in GitLab 19.6.
 
 {{< /history >}}
 
-Fine-grained personal access tokens are scoped to only access the specific resources and permissions
-you define. When creating the token, you define the following attributes:
+Fine-grained personal access tokens are scoped to the resources and permissions you define. When
+creating the token, you define the following attributes:
 
 - Resources: A collection of API operations. Resources are grouped into larger boundaries (
   `Group and project`, `User`, and `Global`).
@@ -50,6 +51,17 @@ To create a fine-grained personal access token:
 
 A personal access token is displayed. Save the personal access token somewhere safe. After you leave
 or refresh the page, you cannot view it again.
+
+## How fine-grained tokens authorize each request
+
+Every API request made with a fine-grained personal access token passes two checks. Both of the
+following must be true:
+
+- The token has a permission for the operation, on the resource in the request path.
+- You, as the token owner, can perform that operation.
+
+The token check controls which API operations the token can call, and on which resource. After that
+check passes, your own access decides whether the operation is allowed.
 
 ## Impersonate users with sudo
 
@@ -81,12 +93,41 @@ calls:
 - [Fine-grained permissions for GraphQL API](fine_grained_access_tokens_graphql.md)
 - [Fine-grained permissions for Git and other operations](fine_grained_access_tokens_other.md)
 
+On the REST API and GraphQL API pages, each resource heading matches a resource in
+{{< ui text="AccessTokens|Add resource permissions" >}}.
+The **Action** column matches the permission you select for that resource.
+
+### Requests without the required permission
+
+When a token does not have the permission an operation requires, or the operation is not listed
+on these pages, the request fails as follows:
+
+- REST API: GitLab returns `403 Forbidden` with the `insufficient_granular_scope` error.
+  If the endpoint is listed, the error message names the permission to add, for example
+  `[Work Item: Read]`.
+- GraphQL API mutations: GitLab returns an error. If the mutation is listed, the error names the
+  permission to add.
+- GraphQL API queries: the field returns `null` or an empty list, and GitLab does not return an error.
+
+On a public project or group, a request without the required permission might not fail.
+Instead, GitLab handles the request as if it were anonymous and returns only public data.
+For example, the response does not include confidential issues.
+
+If a request returns less data than you expect, check that the token has the permission listed
+for each endpoint, type, and field in the request.
+
+To call an operation that is not listed, use a legacy personal access token with the required scope.
+You cannot use a legacy token on resources in a top-level group that enforces fine-grained tokens.
+On GitLab Self-Managed, if the instance enforces fine-grained tokens, you cannot create a legacy token.
+
 ## Enforce fine-grained personal access tokens
 
 {{< history >}}
 
 - [Introduced](https://gitlab.com/groups/gitlab-org/-/work_items/20180) in GitLab 18.11 [with flags](../../administration/feature_flags/_index.md) named `granular_personal_access_tokens_enforcement` and `granular_personal_access_tokens_enforcement_saas`. Disabled by default.
 - [Generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/596613) on GitLab Self-Managed in GitLab 19.2.
+- Feature flag `granular_personal_access_tokens_enforcement` [removed](https://gitlab.com/gitlab-org/gitlab/-/work_items/594831) in GitLab 19.6.
+- Top-level group enforcement [made available](https://gitlab.com/gitlab-org/gitlab/-/work_items/605192) on GitLab Self-Managed and GitLab Dedicated in GitLab 19.6. Feature flag `granular_personal_access_tokens_enforcement_saas` removed.
 
 {{< /history >}}
 
@@ -94,10 +135,15 @@ You can require your users to adopt fine-grained personal access tokens after a 
 date. After this date, any existing legacy personal access tokens remain listed in user profiles, but
 cannot be used to access resources.
 
-Enforcement works differently on GitLab.com and GitLab Self-Managed:
+You can enforce fine-grained tokens:
 
-- On GitLab.com, enforcement is applied to a top-level group and inherited by all subgroups and projects.
-- On GitLab Self-Managed, enforcement is applied to the entire instance.
+- For a top-level group. The group's subgroups and projects inherit the enforcement.
+- For the entire instance, on GitLab Self-Managed.
+
+Enforcement does not apply to tokens for [service accounts](../../user/profile/service_accounts.md),
+[group access tokens](../../user/group/settings/group_access_tokens.md), or
+[project access tokens](../../user/project/settings/project_access_tokens.md).
+These tokens continue to work after the enforcement date, and you can still create and rotate them.
 
 ### Enforce fine-grained tokens for a top-level group
 
@@ -105,11 +151,9 @@ Prerequisites:
 
 - You must have the Owner role for the top-level group.
 
-On GitLab.com, enforcement applies to the group and its subgroups and projects, and blocks legacy
+Enforcement applies to the group and its subgroups and projects, and blocks legacy
 personal access tokens from accessing those resources after the enforcement date. Users can still
 create legacy tokens, but those tokens cannot access the enforced resources for the group.
-
-This setting is not available on GitLab Self-Managed.
 
 You can enforce fine-grained tokens only on a top-level group.
 

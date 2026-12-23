@@ -7,7 +7,7 @@ RSpec.describe Security::ScanResultPolicies::AuditWarnModeGroupProtectedBranches
 
   shared_examples 'does not call service' do
     specify do
-      expect(Security::ScanResultPolicies::AuditWarnModeGroupProtectedBranchesOverridesService).not_to receive(:perform)
+      expect(Security::ScanResultPolicies::AuditWarnModeGroupProtectedBranchesOverridesService).not_to receive(:new)
 
       perform
     end
@@ -25,6 +25,10 @@ RSpec.describe Security::ScanResultPolicies::AuditWarnModeGroupProtectedBranches
     context 'when group has protected branches' do
       let_it_be(:protected_branch) { create(:protected_branch, :group, group: group) }
 
+      before do
+        stub_licensed_features(group_protected_branches: true)
+      end
+
       specify do
         expect_next_instance_of(Security::ScanResultPolicies::AuditWarnModeGroupProtectedBranchesOverridesService,
           group: group) do |service|
@@ -34,9 +38,21 @@ RSpec.describe Security::ScanResultPolicies::AuditWarnModeGroupProtectedBranches
         perform
       end
 
+      context 'when the group_protected_branches feature is not licensed' do
+        before do
+          stub_licensed_features(group_protected_branches: false)
+        end
+
+        it 'does not call the service' do
+          expect(Security::ScanResultPolicies::AuditWarnModeGroupProtectedBranchesOverridesService).not_to receive(:new)
+
+          perform
+        end
+      end
+
       context 'when group is archived' do
         before do
-          group.archive
+          group.namespace_settings.update!(archived: true)
         end
 
         include_examples "does not call service"
@@ -46,7 +62,7 @@ RSpec.describe Security::ScanResultPolicies::AuditWarnModeGroupProtectedBranches
         let_it_be(:user) { create(:user) }
 
         before do
-          group.create_deletion_schedule(marked_for_deletion_on: 1.day.from_now, user_id: user.id)
+          group.schedule_deletion!(transition_user: user)
         end
 
         include_examples "does not call service"

@@ -8,10 +8,14 @@ module Gitlab
 
       MAX_MSG_SIZE = 128.kilobytes.freeze
 
-      def self.exists?(remote_url)
+      def self.exists?(remote_url, resolved_address: '')
         storage = GitalyClient.random_storage
 
-        request = Gitaly::FindRemoteRepositoryRequest.new(remote: remote_url, storage_name: storage)
+        request = Gitaly::FindRemoteRepositoryRequest.new(
+          remote: remote_url,
+          storage_name: storage,
+          resolved_address: resolved_address
+        )
 
         response = GitalyClient.call(storage,
           :remote_service,

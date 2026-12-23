@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Namespaces::ProjectNamespace, type: :model, feature_category: :groups_and_projects do
+RSpec.describe Namespaces::ProjectNamespace, feature_category: :groups_and_projects do
   let_it_be(:organization) { create(:organization) }
 
   describe 'relationships' do
@@ -32,41 +32,6 @@ RSpec.describe Namespaces::ProjectNamespace, type: :model, feature_category: :gr
 
       expect { project_namespace.reload }.to raise_error(ActiveRecord::RecordNotFound)
       expect { project.reload }.to raise_error(ActiveRecord::RecordNotFound)
-    end
-  end
-
-  describe '.create_from_project!' do
-    context 'when namespace does not exist' do
-      it 'new project_namespace is not saved' do
-        expect_any_instance_of(described_class) do |instance|
-          expect(instance).not_to receive(:save!)
-        end
-
-        project = Project.new(namespace: nil)
-        described_class.create_from_project!(project)
-      end
-    end
-
-    context 'for new record when namespace exists' do
-      let(:project) { build(:project, organization: organization) }
-      let(:project_namespace) { project.project_namespace }
-
-      it 'syncs the project attributes to project namespace' do
-        project_name = 'project 1 name'
-        project.name = project_name
-
-        described_class.create_from_project!(project)
-        expect(project.project_namespace.name).to eq(project_name)
-        expect(project.project_namespace.organization_id).to eq(project.organization_id)
-      end
-
-      context 'when project has an unsaved project namespace' do
-        it 'saves the same project namespace' do
-          described_class.create_from_project!(project)
-
-          expect(project_namespace).to be_persisted
-        end
-      end
     end
   end
 
@@ -141,16 +106,6 @@ RSpec.describe Namespaces::ProjectNamespace, type: :model, feature_category: :gr
     end
 
     it { expect { combined_calls }.not_to raise_error }
-  end
-
-  describe '#markdown_placeholders_feature_flag_enabled? is delegated' do
-    let(:project) { create(:project) }
-    let(:project_namespace) { project.project_namespace }
-
-    it 'delegates to project' do
-      expect(project_namespace.markdown_placeholders_feature_flag_enabled?).to be_truthy
-      expect(project_namespace.project.markdown_placeholders_feature_flag_enabled?).to be_truthy
-    end
   end
 
   describe '#max_member_access_for_user' do

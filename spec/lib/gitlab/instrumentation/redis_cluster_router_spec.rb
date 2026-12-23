@@ -53,13 +53,13 @@ RSpec.describe Gitlab::Instrumentation::RedisClusterRouter, feature_category: :r
     where(:input, :output) do
       [1, 2, 3, 4, 5, 6, 7] | "1-7" # contiguous
       [1, 2, 3, 5, 6, 7, 9, 10] | "1-3,5-7,9-10" # non-contiguous
-      [1, 2, 3, 4, 5, 7] | "1-5,7-7" # contigious with 1 ending slot
+      [1, 2, 3, 4, 5, 7] | "1-5,7-7" # contiguous with 1 ending slot
       [] | "" # empty
-      [1, 1, 1, 1] | "1-1" # homogenuous array
+      [1, 1, 1, 1] | "1-1" # homogeneous array
     end
 
     with_them do
-      it do
+      it 'formats the input as comma-separated ranges' do
         expect(described_class.compact_array(input)).to eq(output)
       end
     end

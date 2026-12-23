@@ -3,9 +3,9 @@
 module Feature
   class Definition
     include ::Feature::Shared
+    include ::Gitlab::Utils::StrongMemoize
 
-    attr_reader :path
-    attr_reader :attributes
+    attr_reader :path, :attributes
 
     VALID_FEATURE_NAME = %r{^#{Gitlab::Regex.sep_by_1('_', /[a-z0-9]+/)}$}
 
@@ -15,7 +15,7 @@ module Feature
       end
     end
 
-    TYPES.each do |type, _|
+    TYPES.each_key do |type|
       define_method("#{type}?") do
         attributes[:type].to_sym == type
       end
@@ -36,17 +36,11 @@ module Feature
     end
 
     def validate!
-      unless name.present?
-        raise Feature::InvalidFeatureFlagError, "Feature flag is missing name"
-      end
+      raise Feature::InvalidFeatureFlagError, "Feature flag is missing name" unless name.present?
 
-      unless VALID_FEATURE_NAME.match?(name)
-        raise Feature::InvalidFeatureFlagError, "Feature flag '#{name}' is invalid"
-      end
+      raise Feature::InvalidFeatureFlagError, "Feature flag '#{name}' is invalid" unless VALID_FEATURE_NAME.match?(name)
 
-      unless path.present?
-        raise Feature::InvalidFeatureFlagError, "Feature flag '#{name}' is missing path"
-      end
+      raise Feature::InvalidFeatureFlagError, "Feature flag '#{name}' is missing path" unless path.present?
 
       unless type.present?
         raise Feature::InvalidFeatureFlagError, "Feature flag '#{name}' is missing `type`. Ensure to update #{path}"
@@ -98,6 +92,7 @@ module Feature
 
       Gitlab::VersionInfo.parse(milestone + '.999') >= Gitlab.version_info
     end
+    strong_memoize_attr :for_upcoming_milestone?
 
     def force_log_state_changes?
       attributes[:log_state_changes]
@@ -105,7 +100,7 @@ module Feature
 
     class << self
       def paths
-        @paths ||= [Rails.root.join('config', 'feature_flags', '**', '*.yml')]
+        @paths ||= [Rails.root.join('config/feature_flags/**/*.yml')]
       end
 
       def definitions
@@ -127,28 +122,38 @@ module Feature
         definitions.has_key?(key.to_sym)
       end
 
+      # @note The definition predicates are checked before the `feature_flag_state_logs` flag because
+      #   they are cheap and false for nearly every flag, while the flag check is itself a
+      #   `Feature.enabled?` call on the hot path of every other flag check.
       def log_states?(key)
         return false if key == :feature_flag_state_logs
-        return false if Feature.disabled?(:feature_flag_state_logs)
-        return false unless (feature = get(key))
 
-        feature.force_log_state_changes? || feature.for_upcoming_milestone?
+        feature = get(key)
+        return false unless feature
+        return false unless feature.force_log_state_changes? || feature.for_upcoming_milestone?
+
+        Feature.enabled?(:feature_flag_state_logs)
       end
 
       def valid_usage!(key, type:)
-        if definition = get(key)
+        definition = get(key)
+
+        if definition
           definition.valid_usage!(type_in_code: type)
         elsif type.nil?
           raise InvalidFeatureFlagError, "Missing type for undefined feature `#{key}`"
-        elsif type_definition = self::TYPES[type]
-          raise InvalidFeatureFlagError, "Missing feature definition for `#{key}`" unless type_definition[:optional]
         else
-          raise InvalidFeatureFlagError, "Unknown feature flag type used: `#{type}`"
+          type_definition = self::TYPES[type]
+
+          raise InvalidFeatureFlagError, "Unknown feature flag type used: `#{type}`" unless type_definition
+          raise InvalidFeatureFlagError, "Missing feature definition for `#{key}`" unless type_definition[:optional]
         end
       end
 
       def default_enabled?(key, default_enabled_if_undefined: nil)
-        if definition = get(key)
+        definition = get(key)
+
+        if definition
           definition.default_enabled
         elsif !default_enabled_if_undefined.nil?
           default_enabled_if_undefined
@@ -185,7 +190,7 @@ module Feature
         definition = YAML.safe_load(definition)
         definition.deep_symbolize_keys!
 
-        self.new(path, definition).tap(&:validate!)
+        new(path, definition).tap(&:validate!)
       rescue StandardError => e
         raise Feature::InvalidFeatureFlagError, "Invalid definition for `#{path}`: #{e.message}"
       end
@@ -194,7 +199,9 @@ module Feature
         Dir.glob(glob_path).each do |path|
           definition = load_from_file(path)
 
-          if previous = definitions[definition.key]
+          previous = definitions[definition.key]
+
+          if previous
             raise InvalidFeatureFlagError, "Feature flag '#{definition.key}' is already defined in '#{previous.path}'"
           end
 

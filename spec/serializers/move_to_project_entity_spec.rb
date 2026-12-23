@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe MoveToProjectEntity do
+RSpec.describe MoveToProjectEntity, feature_category: :groups_and_projects do
   describe '#as_json' do
     let(:project) { build(:project, id: 1) }
 

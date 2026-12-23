@@ -35,7 +35,7 @@ describe('GroupsSelector', () => {
       const formGroup = findFormGroup();
       expect(formGroup.exists()).toBe(true);
       expect(formGroup.attributes('id')).toBe('groups-list');
-      expect(formGroup.attributes('label-for')).toBe('groups-list');
+      expect(formGroup.props('labelFor')).toBe('groups-list');
       expect(formGroup.classes()).toContain('gl-w-full');
     });
 
@@ -48,30 +48,48 @@ describe('GroupsSelector', () => {
   });
 
   describe('ScopedGroupsDropdown props', () => {
-    it('passes correct fullPath when assignedPolicyProject exists', () => {
-      createWrapper();
-      const dropdown = findScopedGroupsDropdown();
+    describe('when assignedPolicyProject exists', () => {
+      beforeEach(() => {
+        createWrapper();
+      });
 
-      expect(dropdown.props('fullPath')).toBe(defaultProvide.assignedPolicyProject.fullPath);
+      it('passes correct fullPath', () => {
+        const dropdown = findScopedGroupsDropdown();
+
+        expect(dropdown.props('fullPath')).toBe(defaultProvide.assignedPolicyProject.fullPath);
+      });
     });
 
-    it('passes empty string as fullPath when assignedPolicyProject is null', () => {
-      createWrapper({ provide: { assignedPolicyProject: null } });
-      const dropdown = findScopedGroupsDropdown();
+    describe('when assignedPolicyProject is null', () => {
+      beforeEach(() => {
+        createWrapper({ provide: { assignedPolicyProject: null } });
+      });
 
-      expect(dropdown.props('fullPath')).toBe('');
+      it('passes empty string as fullPath', () => {
+        const dropdown = findScopedGroupsDropdown();
+
+        expect(dropdown.props('fullPath')).toBe('');
+      });
     });
 
-    it('passes empty string as fullPath when assignedPolicyProject has no fullPath', () => {
-      createWrapper({ provide: { assignedPolicyProject: {} } });
+    describe('when assignedPolicyProject has no fullPath', () => {
+      beforeEach(() => {
+        createWrapper({ provide: { assignedPolicyProject: {} } });
+      });
 
-      expect(findScopedGroupsDropdown().props('fullPath')).toBe('');
+      it('passes empty string as fullPath', () => {
+        expect(findScopedGroupsDropdown().props('fullPath')).toBe('');
+      });
     });
 
-    it('passes empty selected array when no selectedGroups provided', () => {
-      createWrapper();
+    describe('when no selectedGroups provided', () => {
+      beforeEach(() => {
+        createWrapper();
+      });
 
-      expect(findScopedGroupsDropdown().props('selected')).toEqual([]);
+      it('passes empty selected array', () => {
+        expect(findScopedGroupsDropdown().props('selected')).toEqual([]);
+      });
     });
 
     it('converts selectedGroups to GraphQL IDs and passes to dropdown', () => {
@@ -89,13 +107,16 @@ describe('GroupsSelector', () => {
       createWrapper();
     });
 
-    it('emits set-groups event when dropdown select event is triggered', async () => {
-      const dropdown = findScopedGroupsDropdown();
+    describe('when dropdown select event is triggered', () => {
       const newGroups = [{ id: 1 }];
 
-      await dropdown.vm.$emit('select', newGroups);
+      beforeEach(async () => {
+        await findScopedGroupsDropdown().vm.$emit('select', newGroups);
+      });
 
-      expect(wrapper.emitted('set-groups')).toEqual([[[{ id: 1 }]]]);
+      it('emits set-groups event', () => {
+        expect(wrapper.emitted('set-groups')).toEqual([[[{ id: 1 }]]]);
+      });
     });
 
     it('converts GraphQL IDs back to regular IDs in emitted event', async () => {
@@ -106,10 +127,14 @@ describe('GroupsSelector', () => {
       expect(wrapper.emitted('set-groups')[0]).toEqual([[{ id: 1 }]]);
     });
 
-    it('emits empty array when no groups are selected', async () => {
-      await findScopedGroupsDropdown().vm.$emit('select', []);
+    describe('when no groups are selected', () => {
+      beforeEach(async () => {
+        await findScopedGroupsDropdown().vm.$emit('select', []);
+      });
 
-      expect(wrapper.emitted('set-groups')[0]).toEqual([[]]);
+      it('emits empty array', () => {
+        expect(wrapper.emitted('set-groups')[0]).toEqual([[]]);
+      });
     });
 
     it('handles multiple groups selection correctly', () => {

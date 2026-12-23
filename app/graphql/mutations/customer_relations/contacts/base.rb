@@ -12,8 +12,6 @@ module Mutations
           null: true,
           description: 'Contact after the mutation.'
 
-        authorize :admin_crm_contact
-
         def set_organization!(args)
           return unless args[:organization_id]
 

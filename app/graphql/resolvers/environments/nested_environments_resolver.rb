@@ -9,6 +9,7 @@ module Resolvers
 
       authorizes_object!
       authorize :read_environment
+      authorize_granular_token permissions: :read_environment, boundary: :itself, boundary_type: :project
 
       def resolve(**args)
         offset_pagination(super.nested)

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Autocomplete::UsersFinder do
+RSpec.describe Autocomplete::UsersFinder, feature_category: :user_profile do
   # TODO update when multiple owners are possible in projects
   # https://gitlab.com/gitlab-org/gitlab/-/issues/21432
 
@@ -21,7 +21,7 @@ RSpec.describe Autocomplete::UsersFinder do
     let_it_be(:project) { nil }
     let_it_be(:group) { nil }
 
-    subject { described_class.new(params: params, current_user: current_user, project: project, group: group).execute.to_a }
+    subject(:execute) { described_class.new(params: params, current_user: current_user, project: project, group: group).execute.to_a }
 
     context 'when current_user not passed or nil' do
       let(:current_user) { nil }
@@ -74,7 +74,7 @@ RSpec.describe Autocomplete::UsersFinder do
         end
 
         it 'allows partial matches' do
-          expect(subject).to contain_exactly(user1)
+          expect(execute).to contain_exactly(user1)
         end
       end
     end
@@ -92,7 +92,7 @@ RSpec.describe Autocomplete::UsersFinder do
         let(:params) { { search: 'zz' } }
 
         it 'allows partial matches' do
-          expect(subject).to contain_exactly(user1)
+          expect(execute).to contain_exactly(user1)
         end
       end
     end
@@ -110,7 +110,7 @@ RSpec.describe Autocomplete::UsersFinder do
       let!(:child_project_user) { create(:project_member, :developer, project: child_project).user }
 
       it 'includes users from parent groups, descendant groups, and descendant projects' do
-        expect(subject).to contain_exactly(
+        expect(execute).to contain_exactly(
           grandparent_user,
           parent_user,
           child_user,
@@ -130,7 +130,7 @@ RSpec.describe Autocomplete::UsersFinder do
         let(:params) { { search: 'zz' } }
 
         it 'does not allow partial matches' do
-          expect(subject).to be_empty
+          expect(execute).to be_empty
         end
       end
     end
@@ -174,7 +174,7 @@ RSpec.describe Autocomplete::UsersFinder do
     end
 
     it 'preloads the status association' do
-      associations = subject.map { |user| user.association(:status) }
+      associations = execute.map { |user| user.association(:status) }
       expect(associations).to all(be_loaded)
     end
 

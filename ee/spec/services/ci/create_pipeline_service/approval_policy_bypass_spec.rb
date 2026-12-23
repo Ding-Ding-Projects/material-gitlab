@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Ci::CreatePipelineService, feature_category: :security_policy_management do # rubocop:disable RSpec/SpecFilePathFormat -- Per-feature specs for this service live in this directory
-  let_it_be_with_reload(:project) { create(:project, :repository) }
+  let_it_be_with_reload(:project) { create(:project, :small_repo) }
   let_it_be(:bot_user) { create(:user, :project_bot) }
   let_it_be(:personal_access_token) { create(:personal_access_token, user: bot_user) }
 

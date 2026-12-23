@@ -9,6 +9,7 @@ project:
   - _read_public_ci_cd_analytics
   - _read_public_pipeline
   - _read_public_pipeline_schedule
+  - download_cargo_package
   - download_code
   - download_debian_package
   - download_generic_package
@@ -24,7 +25,9 @@ project:
   - read_approval_rule
   - read_avatar
   - read_badge
+  - read_boundary
   - read_branch
+  - read_cargo_package
   - read_code
   - read_code_review_analytics
   - read_commit
@@ -90,6 +93,8 @@ project:
   - read_merge_request_state_event
   - read_merge_request_time_statistic
   - read_milestone
+  - read_model_experiments
+  - read_model_registry
   - read_model_version
   - read_note
   - read_npm_package
@@ -98,6 +103,10 @@ project:
   - read_package
   - read_package_pipeline
   - read_pipeline
+  - read_pipeline_bridge
+  - read_pipeline_job
+  - read_pipeline_test_report
+  - read_pipeline_test_report_summary
   - read_project
   - read_project_for_iids
   - read_project_member
@@ -121,6 +130,7 @@ project:
   - read_snippet_note
   - read_snippet_note_award_emoji
   - read_starring_user
+  - read_swift_package
   - read_upload
   - read_wiki
   - read_wiki_page_meta_note
@@ -132,6 +142,7 @@ group:
   - download_pypi_package
   - read_avatar
   - read_badge
+  - read_boundary
   - read_composer_package
   - read_descendant_group
   - read_epic_award_emoji
@@ -143,6 +154,7 @@ group:
   - read_epic_note
   - read_epic_note_award_emoji
   - read_epic_state_event
+  - read_event
   - read_group
   - read_issue_statistic
   - read_markdown_upload

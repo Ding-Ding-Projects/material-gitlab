@@ -254,7 +254,7 @@ RSpec.describe 'Admin Groups', :with_current_organization, feature_category: :gr
       fill_in 'group_admin_note_attributes_note', with: ''
       click_button 'Save changes'
 
-      expect(page).not_to have_content(s_('Admin|Admin notes'))
+      expect(page).to have_no_content(s_('Admin|Admin notes'))
     end
   end
 

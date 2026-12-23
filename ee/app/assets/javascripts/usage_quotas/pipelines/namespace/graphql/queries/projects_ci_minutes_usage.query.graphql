@@ -24,7 +24,7 @@ query getProjectsCiMinutesUsage(
         name
         nameWithNamespace
         avatarUrl
-        webUrl
+        webPath
       }
     }
     pageInfo {

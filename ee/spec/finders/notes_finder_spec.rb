@@ -13,23 +13,27 @@ RSpec.describe NotesFinder, feature_category: :portfolio_management do
   end
 
   describe '#target' do
-    subject { described_class.new(user, { target_id: epic.id, target_type: 'epic', group_id: group.id }).target }
+    subject(:target) do
+      described_class.new(user, { target_id: epic.id, target_type: 'epic', group_id: group.id }).target
+    end
 
     it 'returns an epic' do
-      expect(subject).to eq(epic)
+      expect(target).to eq(epic)
     end
 
     it 'fails if group id is missing' do
-      expect {  described_class.new(user, { target_id: epic.id, target_type: 'epic' }).target }.to raise_error(ArgumentError)
+      expect { described_class.new(user, { target_id: epic.id, target_type: 'epic' }).target }.to raise_error(ArgumentError)
     end
   end
 
   describe '#execute' do
     context 'when using target id and type of epics' do
-      subject { described_class.new(user, { target_id: epic.id, target_type: 'epic', group_id: group.id }).execute }
+      subject(:notes) do
+        described_class.new(user, { target_id: epic.id, target_type: 'epic', group_id: group.id }).execute
+      end
 
       it 'returns the expected notes' do
-        expect(subject).to eq([note])
+        expect(notes).to eq([note])
       end
 
       it 'fails if group id is missing' do
@@ -38,10 +42,10 @@ RSpec.describe NotesFinder, feature_category: :portfolio_management do
     end
 
     context 'when using an explicit epic target' do
-      subject { described_class.new(user, { target: epic }).execute }
+      subject(:notes) { described_class.new(user, { target: epic }).execute }
 
       it 'returns the expected notes' do
-        expect(subject).to eq([note])
+        expect(notes).to eq([note])
       end
     end
 
@@ -63,6 +67,32 @@ RSpec.describe NotesFinder, feature_category: :portfolio_management do
       it 'shows only public notes when the current_user has guest access' do
         notes = described_class.new(guest_member, target: epic).execute
         expect(notes).to contain_exactly public_note
+      end
+    end
+
+    context 'with a workplan session token', :request_store do
+      let_it_be(:project) { create(:project) }
+      let_it_be(:developer) { create(:user, developer_of: project) }
+      let_it_be(:issue) { create(:issue, project: project) }
+      let_it_be(:public_note) { create(:note, project: project, noteable: issue) }
+      let_it_be(:internal_note) { create(:note, project: project, noteable: issue, confidential: true) }
+      let_it_be(:workplan_workflow) do
+        create(:duo_workflows_workflow, project: project, user: developer,
+          workflow_definition: ::Ai::Catalog::FoundationalFlow.workplan_v1.reference)
+      end
+
+      subject(:notes) { described_class.new(developer, project: project, target: issue).execute }
+
+      it 'excludes internal notes' do
+        ::Current.token_info = { token_scopes: [:ai_workflows, :"duo_workflow:#{workplan_workflow.id}"] }
+
+        expect(notes).to contain_exactly(public_note)
+      end
+
+      it 'keeps internal notes for a token not bound to a session' do
+        ::Current.token_info = { token_scopes: [:ai_workflows] }
+
+        expect(notes).to contain_exactly(public_note, internal_note)
       end
     end
   end

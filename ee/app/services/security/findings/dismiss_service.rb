@@ -3,7 +3,6 @@
 module Security
   module Findings
     class DismissService < BaseProjectService
-      include Gitlab::Allowable
       include Security::ScanResultPolicies::SyncOnVulnerabilityStateChange
 
       def initialize(user:, security_finding:, comment: nil, dismissal_reason: nil)
@@ -22,7 +21,7 @@ module Security
       private
 
       def authorized?
-        can?(@current_user, :admin_vulnerability, @project)
+        Ability.allowed?(@current_user, :dismiss_vulnerability, @project)
       end
 
       def dismiss_finding
@@ -30,8 +29,11 @@ module Security
         @vulnerability = nil
 
         SecApplicationRecord.transaction do
-          create_or_update_feedback
+          @vulnerability_existed = vulnerability_exists?
+          # The vulnerability comes first: FeedbackPolicy lets dismiss_vulnerability users
+          # record dismissal feedback only for a finding that already has one.
           create_and_dismiss_vulnerability
+          create_or_update_feedback
         end
 
         if @error_message
@@ -85,12 +87,21 @@ module Security
           present_on_default_branch: false
         ).execute
 
-        return unless result.success?
+        unless result.success?
+          @error_message = result.message
+          raise ActiveRecord::Rollback
+        end
 
         @vulnerability = result.payload[:vulnerability]
       end
 
+      def vulnerability_exists?
+        Vulnerabilities::Finding.by_uuid(@security_finding.uuid).attached_to_vulnerability.exists?
+      end
+
       def trigger_webhook_event
+        return unless @vulnerability_existed
+
         @vulnerability&.trigger_webhook_event
       end
 

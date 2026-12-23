@@ -1,5 +1,6 @@
 import { STATUS_CLOSED, STATUS_REOPENED } from '~/issues/constants';
 import { isInMRPage } from '~/lib/utils/common_utils';
+import { isOtherToneOfSameEmoji } from '~/emoji/skin_tone';
 import createState from '~/notes/stores/state';
 import { useDiscussions } from '~/notes/store/discussions';
 import * as constants from '../../constants';
@@ -121,8 +122,18 @@ export default {
     useDiscussions().discussions = [];
   },
 
-  [types.ADD_OR_UPDATE_DISCUSSIONS](discussionsData) {
-    discussionsData.forEach((d) => {
+  // `prepend` takes a newest-first batch that is older than every discussion in the store
+  [types.ADD_OR_UPDATE_DISCUSSIONS](discussionsData, { prepend = false } = {}) {
+    const newDiscussions = [];
+    const addDiscussion = (discussion) => {
+      if (prepend) {
+        newDiscussions.push(discussion);
+      } else {
+        useDiscussions().addDiscussion(discussion);
+      }
+    };
+
+    (prepend ? [...discussionsData].reverse() : discussionsData).forEach((d) => {
       const discussion = { ...d };
       const diffData = {};
 
@@ -150,7 +161,7 @@ export default {
           if (oldDiscussion) {
             useDiscussions().replaceDiscussion(oldDiscussion, newDiscussion);
           } else {
-            useDiscussions().addDiscussion(newDiscussion);
+            addDiscussion(newDiscussion);
           }
         });
       } else {
@@ -163,10 +174,12 @@ export default {
             expanded: oldDiscussion.expanded,
           });
         } else {
-          useDiscussions().addDiscussion({ ...discussion, ...diffData });
+          addDiscussion({ ...discussion, ...diffData });
         }
       }
     });
+
+    if (newDiscussions.length) useDiscussions().prependDiscussions(newDiscussions);
   },
 
   [types.SET_LAST_FETCHED_AT](fetchedAt) {
@@ -210,6 +223,10 @@ export default {
       // If current user has awarded this emoji, remove it.
       note.award_emoji.splice(note.award_emoji.indexOf(hasEmojiAwardedByCurrentUser[0]), 1);
     } else {
+      // The server keeps one tone per user and emoji, so the other tones leave with the add.
+      note.award_emoji = note.award_emoji.filter(
+        (emoji) => !(emoji.user.id === id && isOtherToneOfSameEmoji(awardName, emoji.name)),
+      );
       note.award_emoji.push({
         name: awardName,
         user: { id, name, username },

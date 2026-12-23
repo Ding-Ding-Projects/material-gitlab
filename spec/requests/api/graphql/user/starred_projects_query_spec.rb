@@ -20,7 +20,7 @@ RSpec.describe 'Getting starredProjects of the user', feature_category: :groups_
     create(:project, :private, name: 'ProjectC', path: 'Project-C', star_count: 10)
   end
 
-  let_it_be_with_reload(:user) { create(:user) }
+  let_it_be_with_reload(:user) { create(:user, reporter_of: [project_b, project_c]) }
 
   let_it_be(:path) { %i[user starred_projects nodes] }
 
@@ -33,12 +33,9 @@ RSpec.describe 'Getting starredProjects of the user', feature_category: :groups_
   end
 
   before do
-    project_b.add_reporter(user)
-    project_c.add_reporter(user)
-
-    user.toggle_star(project_a)
-    user.toggle_star(project_b)
-    user.toggle_star(project_c)
+    Projects::ToggleStarService.new(project: project_a, current_user: user).execute
+    Projects::ToggleStarService.new(project: project_b, current_user: user).execute
+    Projects::ToggleStarService.new(project: project_c, current_user: user).execute
   end
 
   context 'anonymous access' do
@@ -81,7 +78,7 @@ RSpec.describe 'Getting starredProjects of the user', feature_category: :groups_
 
         project_d = create(:project, :public, name: 'ProjectD', path: 'Project-D', star_count: 30)
         project_d.add_reporter(user)
-        user.toggle_star(project_d)
+        Projects::ToggleStarService.new(project: project_d, current_user: user).execute
 
         # There is an N+1 query related to custom roles - https://gitlab.com/gitlab-org/gitlab/-/issues/515675
         # There is an N+1 query for duo_features_enabled cascading setting - https://gitlab.com/gitlab-org/gitlab/-/issues/442164
@@ -98,7 +95,7 @@ RSpec.describe 'Getting starredProjects of the user', feature_category: :groups_
 
     let(:current_user) { other_user }
 
-    before do
+    before_all do
       project_b.add_reporter(other_user)
     end
 
@@ -326,7 +323,7 @@ RSpec.describe 'Getting starredProjects of the user', feature_category: :groups_
 
     before_all do
       project_with_owner_access.add_owner(user)
-      user.toggle_star(project_with_owner_access)
+      Projects::ToggleStarService.new(project: project_with_owner_access, current_user: user).execute
     end
 
     context 'when min_access_level is OWNER' do

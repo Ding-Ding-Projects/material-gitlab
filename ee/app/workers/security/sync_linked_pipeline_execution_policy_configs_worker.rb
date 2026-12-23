@@ -11,26 +11,31 @@ module Security
 
     feature_category :security_policy_management
 
-    def perform(project_id, current_user_id, oldrev, newrev, ref)
+    def perform(project_id, _current_user_id, oldrev, newrev, ref)
       project = Project.find_by_id(project_id) || return
-      current_user = User.find_by_id(current_user_id) || return
 
       modified_paths = modified_paths_by_push(project, oldrev, newrev, ref)
       return if modified_paths.blank?
 
       affected_policies = policies_affected_by_push(project, ref, modified_paths)
-      analyze_affected_configs(project, current_user, affected_policies)
+      analyze_affected_configs(project, affected_policies)
     end
 
     private
 
-    def analyze_affected_configs(project, current_user, affected_policies)
-      # The same config can be referenced by multiple policies.
-      # Group by content to avoid analyzing the same config multiple times
-      affected_policy_configs = affected_policies.group_by { |policy| policy.content['content'] }
-      affected_policy_configs.each do |content, policies|
+    def analyze_affected_configs(project, affected_policies)
+      # The result is stored on the author's policy, so analyze as the author: it only reflects what they can read.
+      # Policies sharing content and configuration are analyzed once.
+      affected_policy_configs = affected_policies.group_by do |policy|
+        [policy.content['content'], policy.security_orchestration_policy_configuration]
+      end
+
+      affected_policy_configs.each do |(content, configuration), policies|
+        author = configuration.policy_last_updated_by
+        next unless author&.active?
+
         Security::SyncPipelineExecutionPolicyMetadataWorker
-          .perform_async(project.id, current_user.id, content, policies.map(&:id))
+          .perform_async(project.id, author.id, content, policies.map(&:id))
       end
     end
 

@@ -13,7 +13,7 @@ RSpec.describe Iterations::Cadences::CreateService, feature_category: :team_plan
     end
   end
 
-  context 'iterations feature enabled' do
+  context 'when iterations feature is enabled' do
     before do
       stub_licensed_features(iterations: true)
     end
@@ -34,18 +34,18 @@ RSpec.describe Iterations::Cadences::CreateService, feature_category: :team_plan
       let(:iteration_cadence) { response.payload[:iteration_cadence] }
       let(:errors) { response.errors }
 
-      context 'valid params' do
+      context 'with valid params' do
         it 'creates an iteration cadence' do
           expect(response).to be_success
           expect(iteration_cadence).to be_persisted
           expect(iteration_cadence.title).to eq('My iteration cadence')
           expect(iteration_cadence.duration_in_weeks).to eq(1)
           expect(iteration_cadence.iterations_in_advance).to eq(1)
-          expect(iteration_cadence.active).to eq(true)
-          expect(iteration_cadence.automatic).to eq(true)
+          expect(iteration_cadence.active).to be(true)
+          expect(iteration_cadence.automatic).to be(true)
         end
 
-        context 'create manual cadence' do
+        context 'when creating manual cadence' do
           context 'when duration_in_weeks: nil, start_date: nil and iterations_in_advance: nil' do
             before do
               params.merge!(automatic: false, duration_in_weeks: nil, iterations_in_advance: nil, start_date: nil)
@@ -57,14 +57,14 @@ RSpec.describe Iterations::Cadences::CreateService, feature_category: :team_plan
               expect(iteration_cadence.title).to eq('My iteration cadence')
               expect(iteration_cadence.duration_in_weeks).to be_nil
               expect(iteration_cadence.iterations_in_advance).to be_nil
-              expect(iteration_cadence.active).to eq(true)
-              expect(iteration_cadence.automatic).to eq(false)
+              expect(iteration_cadence.active).to be(true)
+              expect(iteration_cadence.automatic).to be(false)
               expect(iteration_cadence.start_date).to be_nil
             end
           end
         end
 
-        context 'create automatic cadence' do
+        context 'when creating automatic cadence' do
           context 'when start_date is not provided' do
             before do
               params.merge!(automatic: true, duration_in_weeks: 2, iterations_in_advance: 1, start_date: nil)
@@ -75,7 +75,7 @@ RSpec.describe Iterations::Cadences::CreateService, feature_category: :team_plan
         end
       end
 
-      context 'invalid params' do
+      context 'with invalid params' do
         let(:params) do
           {
             title: 'My iteration cadence'
@@ -103,7 +103,7 @@ RSpec.describe Iterations::Cadences::CreateService, feature_category: :team_plan
         end
       end
 
-      context 'no permissions' do
+      context 'without permissions' do
         before_all do
           group.add_guest(user)
         end
@@ -160,7 +160,7 @@ RSpec.describe Iterations::Cadences::CreateService, feature_category: :team_plan
     end
   end
 
-  context 'iterations feature disabled' do
+  context 'when iterations feature is disabled' do
     before do
       stub_licensed_features(iterations: false)
     end

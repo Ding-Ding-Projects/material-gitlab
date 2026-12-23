@@ -1,4 +1,5 @@
 import MockAdapter from 'axios-mock-adapter';
+import setWindowLocation from 'helpers/set_window_location_helper';
 import { TEST_HOST } from 'helpers/test_constants';
 import testAction from 'helpers/vuex_action_helper';
 import {
@@ -23,7 +24,6 @@ import {
   receiveJobsForStageError,
   hideSidebar,
   showSidebar,
-  toggleSidebar,
   receiveTestSummarySuccess,
   requestTestSummary,
   enterFullscreenSuccess,
@@ -85,22 +85,6 @@ describe('Job State actions', () => {
   describe('showSidebar', () => {
     it('should commit SHOW_SIDEBAR mutation', () => {
       return testAction(showSidebar, null, mockedState, [{ type: types.SHOW_SIDEBAR }], []);
-    });
-  });
-
-  describe('toggleSidebar', () => {
-    describe('when isSidebarOpen is true', () => {
-      it('should dispatch hideSidebar', () => {
-        return testAction(toggleSidebar, null, mockedState, [], [{ type: 'hideSidebar' }]);
-      });
-    });
-
-    describe('when isSidebarOpen is false', () => {
-      it('should dispatch showSidebar', () => {
-        mockedState.isSidebarOpen = false;
-
-        return testAction(toggleSidebar, null, mockedState, [], [{ type: 'showSidebar' }]);
-      });
     });
   });
 
@@ -228,6 +212,7 @@ describe('Job State actions', () => {
       mock.restore();
       stopPolling();
       clearEtagPoll();
+      setWindowLocation('https://gitlab.test/job');
     });
 
     describe('success', () => {
@@ -235,6 +220,9 @@ describe('Job State actions', () => {
 
       beforeEach(() => {
         isScrolledToBottom.mockReturnValue(false);
+        // Simulate a subsequent poll (not the initial load) so the first-load
+        // auto-scroll doesn't interfere with these assertions.
+        mockedState.jobLogState = 'some-state';
       });
 
       describe('when job is complete', () => {
@@ -257,6 +245,34 @@ describe('Job State actions', () => {
                 type: types.RECEIVE_JOB_LOG_SUCCESS,
                 payload: jobLogPayload,
               },
+            ],
+            [{ type: 'stopPollingJobLog' }, { type: 'requestTestSummary' }],
+          );
+        });
+      });
+
+      describe('when job log is archived', () => {
+        beforeEach(() => {
+          jobLogPayload = {
+            html: 'I, [2018-08-17T22:57:45.707325 #1841]  INFO -- :',
+            complete: true,
+            archived: true,
+          };
+
+          mock.onGet(mockLogEndpoint).replyOnce(HTTP_STATUS_OK, jobLogPayload);
+        });
+
+        it('commits RECEIVE_ARCHIVED_JOB_LOG', () => {
+          return testAction(
+            fetchJobLog,
+            null,
+            mockedState,
+            [
+              {
+                type: types.RECEIVE_JOB_LOG_SUCCESS,
+                payload: jobLogPayload,
+              },
+              { type: types.RECEIVE_ARCHIVED_JOB_LOG },
             ],
             [{ type: 'stopPollingJobLog' }, { type: 'requestTestSummary' }],
           );
@@ -288,21 +304,25 @@ describe('Job State actions', () => {
           );
         });
 
-        it('does not dispatch startPollingJobLog when timeout is non-empty', () => {
-          mockedState.jobLogTimeout = 1;
+        describe('when timeout is non-empty', () => {
+          beforeEach(() => {
+            mockedState.jobLogTimeout = 1;
+          });
 
-          return testAction(
-            fetchJobLog,
-            null,
-            mockedState,
-            [
-              {
-                type: types.RECEIVE_JOB_LOG_SUCCESS,
-                payload: jobLogPayload,
-              },
-            ],
-            [],
-          );
+          it('does not dispatch startPollingJobLog', () => {
+            return testAction(
+              fetchJobLog,
+              null,
+              mockedState,
+              [
+                {
+                  type: types.RECEIVE_JOB_LOG_SUCCESS,
+                  payload: jobLogPayload,
+                },
+              ],
+              [],
+            );
+          });
         });
       });
 
@@ -335,6 +355,62 @@ describe('Job State actions', () => {
               { type: 'scrollBottom' },
             ],
           );
+        });
+      });
+
+      describe('on the initial log fetch', () => {
+        beforeEach(() => {
+          // Not scrolled to bottom, and the initial fetch is marked by a null
+          // jobLogState, so the log should still land at the bottom.
+          isScrolledToBottom.mockReturnValue(false);
+          mockedState.jobLogState = null;
+
+          jobLogPayload = {
+            html: 'I, [2018-08-17T22:57:45.707325 #1841]  INFO -- :',
+            complete: true,
+          };
+
+          mock.onGet(mockLogEndpoint).replyOnce(HTTP_STATUS_OK, jobLogPayload);
+        });
+
+        it('auto scrolls to the bottom by dispatching scrollBottom', () => {
+          return testAction(
+            fetchJobLog,
+            null,
+            mockedState,
+            [
+              {
+                type: types.RECEIVE_JOB_LOG_SUCCESS,
+                payload: jobLogPayload,
+              },
+            ],
+            [
+              { type: 'stopPollingJobLog' },
+              { type: 'requestTestSummary' },
+              { type: 'scrollBottom' },
+            ],
+          );
+        });
+
+        describe('when deep-linking to a line via the URL hash', () => {
+          beforeEach(() => {
+            setWindowLocation('https://gitlab.test/job#L10');
+          });
+
+          it('does not auto scroll', () => {
+            return testAction(
+              fetchJobLog,
+              null,
+              mockedState,
+              [
+                {
+                  type: types.RECEIVE_JOB_LOG_SUCCESS,
+                  payload: jobLogPayload,
+                },
+              ],
+              [{ type: 'stopPollingJobLog' }, { type: 'requestTestSummary' }],
+            );
+          });
         });
       });
     });

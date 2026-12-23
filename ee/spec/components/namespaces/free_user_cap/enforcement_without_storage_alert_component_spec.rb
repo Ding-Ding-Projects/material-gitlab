@@ -9,7 +9,7 @@ RSpec.describe Namespaces::FreeUserCap::EnforcementWithoutStorageAlertComponent,
   let_it_be(:user) { build_stubbed(:user) }
   let(:content_class) { '_content_class_' }
   let(:over_limit?) { true }
-  let(:premium_plan) { Hashie::Mash.new(id: 'premium_plan_id', code: ::Plan::PREMIUM) }
+  let(:premium_plan) { Hashie::Mash.new(id: 'premium_plan_id', code: ::Plan::PREMIUM, price_per_month: 29) }
   let(:plans_data) { [premium_plan] }
   let(:title) do
     "Your namespace #{namespace.name} has been placed in a read-only state"
@@ -41,19 +41,24 @@ RSpec.describe Namespaces::FreeUserCap::EnforcementWithoutStorageAlertComponent,
     it 'renders the alert' do
       render_inline(component)
 
-      expect(page).to have_content(title)
+      expect(page).to have_text(title)
       expect(page).to have_link('a read-only state',
         href: help_page_path('user/read_only_namespaces.md', anchor: 'read-only-namespaces')
       )
       expect(page).to have_link('the 5 user limit',
         href: help_page_path('user/free_user_limit.md')
       )
-      expect(page).to have_content(
-        'Your private namespace is over the 5 user limit.'
+      expect(page).to have_text(
+        'Your private namespace is over the 5 user limit. To remove the read-only state, an Owner can ' \
+          'upgrade to a paid tier. For a limited time, you can start a Premium subscription for $19 per ' \
+          'user per month instead of $29.'
       )
-      expect(page).to have_content(
-        'If you need more time, you can start a free 30-day Ultimate trial or re-trial ' \
-          '(available 120 days after your last trial started) to get unlimited users.'
+      expect(page).to have_text(
+        'Alternatively, reduce the number of users in the namespace to 5 or fewer, make the namespace ' \
+          'public, or start a free 30-day Ultimate trial to give yourself more time.'
+      )
+      expect(page).to have_text(
+        'View your seat usage to see who counts toward the limit across your namespace.'
       )
       expect(page).to have_link('View your seat usage',
         href: group_usage_quotas_path(namespace, anchor: 'seats-quota-tab')
@@ -80,7 +85,12 @@ RSpec.describe Namespaces::FreeUserCap::EnforcementWithoutStorageAlertComponent,
     it 'renders the promo CTA linking to subscription checkout with promo code' do
       expected_url = ::Gitlab::Utils.add_url_parameters(
         ::Gitlab::Routing.url_helpers.subscription_portal_new_subscription_url,
-        { plan_id: premium_plan.id, gl_namespace_id: namespace.id, promo_code: described_class::PROMO_CODE }
+        {
+          auto_submit_sso: 'true',
+          plan_id: premium_plan.id,
+          gl_namespace_id: namespace.id,
+          promo_code: described_class::PROMO_CODE
+        }
       )
 
       render_inline(component)
@@ -96,9 +106,24 @@ RSpec.describe Namespaces::FreeUserCap::EnforcementWithoutStorageAlertComponent,
       end
 
       with_them do
-        it 'falls back to the default primary CTA' do
+        it 'falls back to the default body and primary CTA' do
           render_inline(component)
 
+          expect(page).to have_text(
+            'Your private namespace is over the 5 user limit. To remove the read-only state, an Owner can ' \
+              'reduce the number of users in the namespace to 5 or fewer, make the namespace public, or ' \
+              'upgrade to a paid tier.'
+          )
+          expect(page).to have_text(
+            'If you need more time, you can start a free 30-day Ultimate trial or re-trial ' \
+              '(available 120 days after your last trial started) to get unlimited users.'
+          )
+          expect(page).to have_text(
+            'View your seat usage to see who counts toward the limit across your namespace.'
+          )
+          expect(page).to have_link('View your seat usage',
+            href: group_usage_quotas_path(namespace, anchor: 'seats-quota-tab')
+          )
           expect(page).to have_link('Explore paid plans or re-trial',
             href: group_billings_path(namespace, source: 'user-limit-alert-enforcement')
           )
@@ -128,17 +153,38 @@ RSpec.describe Namespaces::FreeUserCap::EnforcementWithoutStorageAlertComponent,
         stub_feature_flags(free_user_cap_enforcement_promo_cta: false)
       end
 
-      it 'renders the default primary CTA linking to billings' do
+      it 'renders the default body and primary CTA linking to billings' do
         render_inline(component)
 
-        expect(page).to have_link(
-          'Explore paid plans or re-trial',
+        property = 'enforcement_without_storage_user_limit_banner'
+
+        expect(page).to have_text(
+          'Your private namespace is over the 5 user limit. To remove the read-only state, an Owner can ' \
+            'reduce the number of users in the namespace to 5 or fewer, make the namespace public, or ' \
+            'upgrade to a paid tier.'
+        )
+        expect(page).to have_text(
+          'If you need more time, you can start a free 30-day Ultimate trial or re-trial ' \
+            '(available 120 days after your last trial started) to get unlimited users.'
+        )
+        expect(page).to have_text(
+          'View your seat usage to see who counts toward the limit across your namespace.'
+        )
+        expect(page).to have_link('View your seat usage',
+          href: group_usage_quotas_path(namespace, anchor: 'seats-quota-tab')
+        )
+        expect(page).to have_tracking(
+          action: 'click_link',
+          label: 'view_seat_usage',
+          property: property
+        )
+        expect(page).to have_link('Explore paid plans or re-trial',
           href: group_billings_path(namespace, source: 'user-limit-alert-enforcement')
         )
         expect(page).to have_tracking(
           action: 'click_button',
           label: 'explore_paid_plans',
-          property: 'enforcement_without_storage_user_limit_banner'
+          property: property
         )
       end
     end
@@ -149,7 +195,7 @@ RSpec.describe Namespaces::FreeUserCap::EnforcementWithoutStorageAlertComponent,
       it 'does not render the alert' do
         render_inline(component)
 
-        expect(page).not_to have_content(title)
+        expect(page).to have_no_text(title)
       end
     end
   end
@@ -162,7 +208,7 @@ RSpec.describe Namespaces::FreeUserCap::EnforcementWithoutStorageAlertComponent,
     it 'does not render the alert' do
       render_inline(component)
 
-      expect(page).not_to have_content(title)
+      expect(page).to have_no_text(title)
     end
   end
 
@@ -172,7 +218,7 @@ RSpec.describe Namespaces::FreeUserCap::EnforcementWithoutStorageAlertComponent,
     it 'does not render the alert' do
       render_inline(component)
 
-      expect(page).not_to have_content(title)
+      expect(page).to have_no_text(title)
     end
   end
 end

@@ -30,7 +30,7 @@ RSpec.describe Gitlab::TreeSummary, feature_category: :source_code_management do
       let(:offset) { described_class::MAX_OFFSET + 1 }
 
       it 'sets offset to the maximum' do
-        expect(subject.offset).to eq(described_class::MAX_OFFSET)
+        expect(summary.offset).to eq(described_class::MAX_OFFSET)
       end
     end
   end
@@ -58,7 +58,7 @@ RSpec.describe Gitlab::TreeSummary, feature_category: :source_code_management do
           )
           expect(project.lfs_enabled?).to be false
           expect(entries.first).not_to have_key(:lock_label)
-          expect(summary.resolved_commits.values).to match_array(entries.map { |entry| entry[:commit] })
+          expect(summary.resolved_commits.values).to match_array(entries.pluck(:commit))
         end
       end
     end
@@ -85,7 +85,7 @@ RSpec.describe Gitlab::TreeSummary, feature_category: :source_code_management do
               )
             )
             expect(project.lfs_enabled?).to be true
-            expect(summary.resolved_commits.values).to match_array(entries.map { |entry| entry[:commit] })
+            expect(summary.resolved_commits.values).to match_array(entries.pluck(:commit))
           end
         end
       end
@@ -120,7 +120,7 @@ RSpec.describe Gitlab::TreeSummary, feature_category: :source_code_management do
     context 'with caching', :use_clean_rails_memory_store_caching do
       subject { Rails.cache.fetch(key) }
 
-      context 'Commits list cache' do
+      context 'with commits list cache' do
         let(:offset) { 0 }
         let(:limit) { 25 }
         let(:key) { ['projects', project.id, 'last_commits', commit.id, path, offset, limit + 1] }
@@ -143,7 +143,7 @@ RSpec.describe Gitlab::TreeSummary, feature_category: :source_code_management do
           end
 
           let(:message) { 'a' * 1025 }
-          let(:expected_message) { message[0...1021] + '...' }
+          let(:expected_message) { "#{message[0...1021]}..." }
 
           it 'truncates commit message to 1 kilobyte' do
             entries
@@ -217,7 +217,7 @@ RSpec.describe Gitlab::TreeSummary, feature_category: :source_code_management do
       it { is_expected.to be_empty }
     end
 
-    context 'custom offset and limit' do
+    context 'with custom offset and limit' do
       let(:offset) { 4 }
 
       it 'returns entries from the offset' do
@@ -225,7 +225,7 @@ RSpec.describe Gitlab::TreeSummary, feature_category: :source_code_management do
       end
     end
 
-    context 'next offset' do
+    context 'for next offset' do
       subject { summary.fetch_logs.last }
 
       context 'when there are more entries to fetch' do
@@ -306,7 +306,7 @@ RSpec.describe Gitlab::TreeSummary, feature_category: :source_code_management do
       end
     end
 
-    context 'rendering commits' do
+    context 'when rendering commits' do
       it 'does not perform N + 1 request' do
         summary
 

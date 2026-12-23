@@ -235,6 +235,21 @@ RSpec.describe ComplianceManagement::ComplianceFramework::ComplianceRequirements
         end
       end
 
+      context 'when an internal control is specified by name only' do
+        let(:controls) { [{ name: 'default_branch_protected' }] }
+
+        it 'creates the control with the predefined expression', :aggregate_failures do
+          requirement = requirement_creator_response.payload[:requirement]
+          control = requirement.compliance_requirements_controls.sole
+
+          expect(requirement_creator_response.success?).to be true
+          expect(control.name).to eq('default_branch_protected')
+          expect(control.control_type).to eq('internal')
+          expect(control.expression_as_hash(symbolize_names: true))
+            .to eq({ field: 'default_branch_protected', operator: '=', value: true })
+        end
+      end
+
       context 'when a control specifies ping_enabled' do
         where(:ping_enabled_param, :persisted_ping_enabled) do
           false | false

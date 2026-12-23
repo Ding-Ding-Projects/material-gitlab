@@ -42,9 +42,7 @@ module ContainerRegistry
 
       def with_dummy_client(return_value_if_disabled: nil, token_config: { type: :full_access_token, path: nil })
         registry_config = Gitlab.config.registry
-        unless registry_config.enabled && registry_config.api_url.present?
-          return return_value_if_disabled
-        end
+        return return_value_if_disabled unless registry_config.enabled && registry_config.api_url.present?
 
         yield new(registry_config.api_url, token: token_from(token_config))
       end

@@ -39,37 +39,49 @@ describe('Pipeline Wizard - Step Navigation Component', () => {
     expect(nextButton.text()).toBe('Next');
   });
 
-  it('emits "back" events when clicking prev button', async () => {
-    createComponent();
+  describe('when clicking prev button', () => {
+    beforeEach(async () => {
+      createComponent();
+      await prevButton.trigger('click');
+    });
 
-    await prevButton.trigger('click');
-    expect(wrapper.emitted().back).toHaveLength(1);
+    it('emits "back" events', () => {
+      expect(wrapper.emitted().back).toHaveLength(1);
+    });
   });
 
-  it('emits "next" events when clicking next button', async () => {
-    createComponent();
+  describe('when clicking next button', () => {
+    beforeEach(async () => {
+      createComponent();
+      await nextButton.trigger('click');
+    });
 
-    await nextButton.trigger('click');
-    expect(wrapper.emitted().next).toHaveLength(1);
+    it('emits "next" events', () => {
+      expect(wrapper.emitted().next).toHaveLength(1);
+    });
   });
 
   it('enables the next button if nextButtonEnabled ist set to true', () => {
     createComponent({ nextButtonEnabled: true });
 
-    expect(nextButton.attributes('disabled')).toBeUndefined();
+    expect(nextButton.attributes('aria-disabled')).toBeUndefined();
   });
 
   it('disables the next button if nextButtonEnabled ist set to false', () => {
     createComponent({ nextButtonEnabled: false });
 
-    expect(nextButton.attributes('disabled')).toBeDefined();
+    expect(nextButton.attributes('aria-disabled')).toBe('true');
   });
 
-  it('does not emit "next" event when clicking next button while nextButtonEnabled ist set to false', async () => {
-    createComponent({ nextButtonEnabled: false });
+  describe('when nextButtonEnabled is false', () => {
+    beforeEach(() => {
+      createComponent({ nextButtonEnabled: false });
+    });
 
-    await nextButton.trigger('click');
+    it('does not emit "next" after clicking the next button', async () => {
+      await nextButton.trigger('click');
 
-    expect(wrapper.emitted().next).toBe(undefined);
+      expect(wrapper.emitted().next).toBe(undefined);
+    });
   });
 });

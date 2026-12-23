@@ -1,7 +1,7 @@
 ---
 stage: Growth
 group: Acquisition
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: ブロードキャストメッセージAPI
 description: ユーザーロールのターゲティング、パスフィルタリング、カスタマイズ可能なテーマでブロードキャストメッセージを管理します。
 ---
@@ -84,7 +84,7 @@ curl "https://gitlab.example.com/api/v4/broadcast_messages"
 GET /broadcast_messages/:id
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性 | 型    | 必須 | 説明                          |
 |:----------|:--------|:---------|:-------------------------------------|
@@ -125,7 +125,7 @@ curl "https://gitlab.example.com/api/v4/broadcast_messages/1"
 POST /broadcast_messages
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性              | 型              | 必須 | 説明 |
 |:-----------------------|:------------------|:---------|:------------|
@@ -199,7 +199,7 @@ curl --data "message=Deploy in progress&target_access_levels[]=10&target_access_
 PUT /broadcast_messages/:id
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性              | 型              | 必須 | 説明 |
 |:-----------------------|:------------------|:---------|:------------|
@@ -271,7 +271,7 @@ curl --request PUT \
 DELETE /broadcast_messages/:id
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性 | 型    | 必須 | 説明                        |
 |:----------|:--------|:---------|:-----------------------------------|

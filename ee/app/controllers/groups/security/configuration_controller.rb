@@ -3,15 +3,27 @@
 module Groups
   module Security
     class ConfigurationController < Groups::ApplicationController
+      include ::Security::DismissesNavIndicator
+
       layout 'group'
 
       before_action :authorize_security_configuration!
+      before_action -> { dismiss_security_nav_indicator(:configuration, group.root_ancestor) }, only: :show
 
       feature_category :security_testing_configuration
 
       def show
-        push_frontend_feature_flag(:security_inventory_filtering, group.root_ancestor)
-        push_frontend_feature_flag(:security_scan_profiles_status_indicators, group.root_ancestor)
+        push_force_frontend_feature_flag(:bl_security_analyzer,
+          ::Ai::Catalog::FoundationalFlow::BlSecurity::Definition.scan_profiles_enabled_for?(group.root_ancestor))
+        push_frontend_feature_flag(:triage_and_remediation_profiles_ui, group.root_ancestor)
+        push_frontend_feature_flag(:triage_and_remediation_profile_authoring, group.root_ancestor)
+        push_frontend_feature_flag(:triage_and_remediation_credit_estimate, group.root_ancestor)
+        push_frontend_feature_flag(:vulnerability_context_profile_trigger, group.root_ancestor)
+        push_frontend_feature_flag(:dependency_management_batch_updates_settings, group.root_ancestor)
+        push_force_frontend_feature_flag(:skillguard_analyzer,
+          ::Ai::Catalog::FoundationalFlow::SkillguardScan::Definition.scan_profiles_enabled_for?(group))
+        push_frontend_feature_flag(:scanner_wizard_attach_modes, group.root_ancestor)
+        push_frontend_feature_flag(:scan_profile_projects_tab, group.root_ancestor)
       end
 
       private

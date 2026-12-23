@@ -10,7 +10,7 @@ RSpec.describe SystemNotes::CommitService, feature_category: :code_review_workfl
   let(:commit_service) { described_class.new(noteable: noteable, container: project, author: author) }
 
   describe '#add_commits' do
-    subject { commit_service.add_commits(new_commits, old_commits, oldrev) }
+    subject(:system_note) { commit_service.add_commits(new_commits, old_commits, oldrev) }
 
     let(:noteable)    { create(:merge_request, source_project: project, target_project: project) }
     let(:new_commits) { create_commits(10) }
@@ -23,7 +23,7 @@ RSpec.describe SystemNotes::CommitService, feature_category: :code_review_workfl
     end
 
     describe 'note body' do
-      let(:note_lines) { subject.note.split("\n").reject(&:blank?) }
+      let(:note_lines) { system_note.note.split("\n").reject(&:blank?) }
 
       describe 'comparison diff link line' do
         it 'adds the comparison text' do
@@ -37,18 +37,22 @@ RSpec.describe SystemNotes::CommitService, feature_category: :code_review_workfl
         end
 
         it 'adds a message for each commit' do
-          decoded_note_content = HTMLEntities.new.decode(subject.note)
+          decoded_note_content = HTMLEntities.new.decode(system_note.note)
 
           new_commits.each do |commit|
-            expect(decoded_note_content).to include("<li>#{commit.short_id} - #{commit.title}</li>")
+            expect(decoded_note_content).to include("<li>#{commit.id} - #{commit.title}</li>")
           end
         end
 
         context 'with HTML content' do
-          let(:new_commits) { [double(title: '<pre>This is a test</pre>', short_id: '12345678')] }
+          let(:new_commits) do
+            [double(title: '<pre>This is a test</pre>', id: '1234567890abcdef1234567890abcdef12345678')]
+          end
 
           it 'escapes HTML titles' do
-            expect(note_lines[1]).to eq("<ul><li>12345678 - &lt;pre&gt;This is a test&lt;/pre&gt;</li></ul>")
+            expect(note_lines[1]).to eq(
+              "<ul><li>1234567890abcdef1234567890abcdef12345678 - &lt;pre&gt;This is a test&lt;/pre&gt;</li></ul>"
+            )
           end
         end
 
@@ -57,14 +61,14 @@ RSpec.describe SystemNotes::CommitService, feature_category: :code_review_workfl
           let(:earlier_commit_summary_line) { note_lines[1] }
 
           it 'includes the truncated new commits summary' do
-            expect(earlier_commit_summary_line).to start_with("<ul><li>#{new_commits[0].short_id} - 1 earlier commit")
+            expect(earlier_commit_summary_line).to start_with("<ul><li>#{new_commits[0].id} - 1 earlier commit")
           end
 
           context 'with oldrev' do
             let(:oldrev) { '12345678abcd' }
 
             it 'includes the truncated new commits summary with the oldrev' do
-              expect(earlier_commit_summary_line).to start_with("<ul><li>#{new_commits[0].short_id} - 1 earlier commit")
+              expect(earlier_commit_summary_line).to start_with("<ul><li>#{new_commits[0].id} - 1 earlier commit")
             end
           end
         end
@@ -74,14 +78,16 @@ RSpec.describe SystemNotes::CommitService, feature_category: :code_review_workfl
           let(:earlier_commit_summary_line) { note_lines[1] }
 
           it 'includes the truncated new commits summary' do
-            expect(earlier_commit_summary_line).to start_with("<ul><li>#{new_commits[0].short_id}..#{new_commits[2].short_id} - 3 earlier commits")
+            expect(earlier_commit_summary_line)
+              .to start_with("<ul><li>#{new_commits[0].id}..#{new_commits[2].id} - 3 earlier commits")
           end
 
           context 'with oldrev' do
             let(:oldrev) { '12345678abcd' }
 
             it 'includes the truncated new commits summary with the oldrev' do
-              expect(earlier_commit_summary_line).to start_with("<ul><li>12345678...#{new_commits[2].short_id} - 3 earlier commits")
+              expect(earlier_commit_summary_line)
+                .to start_with("<ul><li>12345678abcd...#{new_commits[2].id} - 3 earlier commits")
             end
           end
         end
@@ -94,7 +100,8 @@ RSpec.describe SystemNotes::CommitService, feature_category: :code_review_workfl
           let(:old_commits) { [noteable.commits.last] }
 
           it 'includes the existing commit' do
-            expect(summary_line).to start_with("<ul><li>#{old_commits.first.short_id} - 1 commit from branch <code>feature</code>")
+            expect(summary_line)
+              .to start_with("<ul><li>#{old_commits.first.id} - 1 commit from branch <code>feature</code>")
           end
 
           context 'with new commits exceeding the display limit' do
@@ -102,7 +109,10 @@ RSpec.describe SystemNotes::CommitService, feature_category: :code_review_workfl
             let(:new_commits) { create_commits(13) }
 
             it 'includes the existing commit as well as the truncated new commit summary' do
-              expect(summary_line).to start_with("<ul><li>#{old_commits.first.short_id} - 1 commit from branch <code>feature</code></li><li>#{old_commits.last.short_id}...#{new_commits[2].short_id} - 3 earlier commits")
+              expect(summary_line).to start_with(
+                "<ul><li>#{old_commits.first.id} - 1 commit from branch <code>feature</code></li>" \
+                  "<li>#{old_commits.last.id}...#{new_commits[2].id} - 3 earlier commits"
+              )
             end
           end
         end
@@ -115,7 +125,9 @@ RSpec.describe SystemNotes::CommitService, feature_category: :code_review_workfl
 
             it 'includes a commit range and count' do
               expect(summary_line)
-                .to start_with("<ul><li>#{Commit.truncate_sha(oldrev)}...#{old_commits.last.short_id} - 26 commits from branch <code>feature</code>")
+                .to start_with(
+                  "<ul><li>#{oldrev}...#{old_commits.last.id} - 26 commits from branch <code>feature</code>"
+                )
             end
 
             context 'with new commits exceeding the display limit' do
@@ -123,7 +135,10 @@ RSpec.describe SystemNotes::CommitService, feature_category: :code_review_workfl
 
               it 'includes the existing commit as well as the truncated new commit summary' do
                 expect(summary_line)
-                  .to start_with("<ul><li>#{Commit.truncate_sha(oldrev)}...#{old_commits.last.short_id} - 26 commits from branch <code>feature</code></li><li>#{old_commits.last.short_id}...#{new_commits[2].short_id} - 3 earlier commits")
+                  .to start_with(
+                    "<ul><li>#{oldrev}...#{old_commits.last.id} - 26 commits from branch <code>feature</code></li>" \
+                      "<li>#{old_commits.last.id}...#{new_commits[2].id} - 3 earlier commits"
+                  )
               end
             end
           end
@@ -131,7 +146,9 @@ RSpec.describe SystemNotes::CommitService, feature_category: :code_review_workfl
           context 'without oldrev' do
             it 'includes a commit range and count' do
               expect(summary_line)
-                .to start_with("<ul><li>#{old_commits[0].short_id}..#{old_commits[-1].short_id} - 26 commits from branch <code>feature</code>")
+                .to start_with(
+                  "<ul><li>#{old_commits[0].id}..#{old_commits[-1].id} - 26 commits from branch <code>feature</code>"
+                )
             end
 
             context 'with new commits exceeding the display limit' do
@@ -139,18 +156,22 @@ RSpec.describe SystemNotes::CommitService, feature_category: :code_review_workfl
 
               it 'includes the existing commit as well as the truncated new commit summary' do
                 expect(summary_line)
-                  .to start_with("<ul><li>#{old_commits.first.short_id}..#{old_commits.last.short_id} - 26 commits from branch <code>feature</code></li><li>#{old_commits.last.short_id}...#{new_commits[2].short_id} - 3 earlier commits")
+                  .to start_with(
+                    "<ul><li>#{old_commits.first.id}..#{old_commits.last.id} - 26 commits from branch " \
+                      "<code>feature</code></li><li>#{old_commits.last.id}...#{new_commits[2].id} - 3 earlier commits"
+                  )
               end
             end
           end
 
           context 'on a fork' do
             before do
-              expect(noteable).to receive(:for_fork?).and_return(true)
+              allow(noteable).to receive(:for_fork?).and_return(true)
             end
 
             it 'includes the project namespace' do
               expect(summary_line).to include("<code>#{noteable.target_project_namespace}:feature</code>")
+              expect(noteable).to have_received(:for_fork?).once
             end
           end
         end
@@ -162,7 +183,7 @@ RSpec.describe SystemNotes::CommitService, feature_category: :code_review_workfl
     let(:noteable) { project.commit }
     let(:tag_name) { 'v1.2.3' }
 
-    subject { commit_service.tag_commit(tag_name) }
+    subject(:system_note) { commit_service.tag_commit(tag_name) }
 
     it_behaves_like 'a system note' do
       let(:action) { 'tag' }
@@ -171,13 +192,13 @@ RSpec.describe SystemNotes::CommitService, feature_category: :code_review_workfl
     it 'sets the note text' do
       link = "/#{project.full_path}/-/tags/#{tag_name}"
 
-      expect(subject.note).to eq "tagged commit #{noteable.sha} to [`#{tag_name}`](#{link})"
+      expect(system_note.note).to eq "tagged commit #{noteable.sha} to [`#{tag_name}`](#{link})"
     end
   end
 
   def create_commits(count)
     Array.new(count) do |i|
-      double(title: "Test commit #{i}", short_id: "abcd00#{i}")
+      double(title: "Test commit #{i}", id: format('abcd%036d', i))
     end
   end
 end

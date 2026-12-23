@@ -30,23 +30,29 @@ describe('UserAvatar', () => {
     getUser.mockResolvedValue({ data: user });
   });
 
-  it('renders an icon when loading', () => {
-    createComponent();
+  describe('when loading', () => {
+    it('renders an icon', () => {
+      createComponent();
 
-    expect(findLoadingIcon().exists()).toBe(true);
-    expect(findAvatar().exists()).toBe(false);
+      expect(findLoadingIcon().exists()).toBe(true);
+      expect(findAvatar().exists()).toBe(false);
+    });
   });
 
-  it('renders avatar when not loading', async () => {
-    createComponent();
-    await waitForPromises();
+  describe('when not loading', () => {
+    beforeEach(async () => {
+      createComponent();
+      await waitForPromises();
+    });
 
-    expect(findLoadingIcon().exists()).toBe(false);
-    expect(findAvatar().attributes()).toMatchObject({
-      label: user.name,
-      sublabel: `@${user.username}`,
-      src: user.avatar_url,
-      size: '32',
+    it('renders avatar', () => {
+      expect(findLoadingIcon().exists()).toBe(false);
+      expect(findAvatar().attributes()).toMatchObject({
+        label: user.name,
+        sublabel: `@${user.username}`,
+        src: user.avatar_url,
+        size: '32',
+      });
     });
   });
 

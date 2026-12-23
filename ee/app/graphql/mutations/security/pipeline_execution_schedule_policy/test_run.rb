@@ -11,6 +11,9 @@ module Mutations
 
         authorize :create_policy_schedule_test_run
 
+        authorize_granular_token permissions: :create_policy_schedule_test_run,
+          boundary_argument: :project_path, boundary_type: :project
+
         argument :policy_id, ::Types::GlobalIDType[::Security::Policy],
           required: true,
           description: 'Global ID of the pipeline execution schedule policy to test.'

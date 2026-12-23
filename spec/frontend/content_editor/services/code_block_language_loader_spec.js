@@ -92,7 +92,7 @@ describe('content_editor/services/code_block_language_loader', () => {
   });
 
   describe('isLanguageLoaded', () => {
-    it('returns true when a language is registered', async () => {
+    it('returns true once a language is registered', async () => {
       const language = 'javascript';
 
       expect(languageLoader.isLanguageLoaded(language)).toBe(false);

@@ -44,6 +44,8 @@ export default {
           };
         },
         result({ data: { aiCompletionResponse } }) {
+          // TODO: Remove this null check. Subscriptions no longer start with a null payload.
+          // https://gitlab.com/gitlab-org/gitlab/-/work_items/629373
           if (aiCompletionResponse) {
             const { content } = aiCompletionResponse;
             const textArea = document.querySelector('textarea.js-gfm-input');

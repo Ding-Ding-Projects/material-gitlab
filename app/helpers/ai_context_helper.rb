@@ -1,21 +1,48 @@
 # frozen_string_literal: true
 
 module AiContextHelper
-  GLAB_CLI_PROJECT_ID = 34675721
-  GLAB_CLI_URL = "https://gitlab.com/api/v4/projects/#{GLAB_CLI_PROJECT_ID}/repository/files/README.md/raw?ref=HEAD".freeze
+  GLAB_CLI_URL = "https://docs.gitlab.com/cli/" # rubocop:disable Gitlab/DocumentationLinks/HardcodedUrl -- glab docs live in gitlab-org/cli, not in doc/
+
+  def ai_context_enabled?(resource_parent)
+    Feature.enabled?(:ai_context_block, resource_parent.root_ancestor)
+  end
 
   def ai_context_block(resource_parent)
-    return unless resource_parent.is_a?(Project)
+    return unless resource_parent.is_a?(Project) || resource_parent.is_a?(Group)
+    return unless ai_context_enabled?(resource_parent)
 
     lines = []
     lines << "GitLab AI Context"
-    lines.concat(ai_context_project_lines(resource_parent))
+    lines.concat(ai_context_resource_lines(resource_parent))
+    lines.concat(ai_context_custom_instruction_lines(resource_parent))
     lines.concat(ai_context_tools_lines)
 
     content_tag(:div, lines.join("\n"), class: 'gl-hidden', data: { testid: 'ai-context' })
   end
 
   private
+
+  def ai_context_resource_lines(resource_parent)
+    case resource_parent
+    when Project
+      ai_context_project_lines(resource_parent)
+    when Group
+      ["Group: #{resource_parent.full_path}", "Instance: #{instance_url}"]
+    else
+      []
+    end
+  end
+
+  def ai_context_custom_instruction_lines(resource_parent)
+    entries = Gitlab::Ai::CustomInstructionsResolver.new(resource_parent).resolve
+    return [] if entries.empty?
+
+    lines = ["", "Custom instructions:"]
+    entries.each do |level_label, text|
+      lines << "[#{level_label}] #{text.gsub(/\R+/, ' ')}"
+    end
+    lines
+  end
 
   def ai_context_project_lines(project)
     lines = ["Project: #{project.full_path}", "Instance: #{instance_url}"]
@@ -29,7 +56,7 @@ module AiContextHelper
     key_files = ai_context_key_files(project, repo_url, default_branch)
     if key_files.any?
       lines << ""
-      lines << "Before proposing or making any changes, READ each of these files and FOLLOW their guidance:"
+      lines << "Key files in this repository:"
       lines.concat(key_files)
     end
 
@@ -42,7 +69,7 @@ module AiContextHelper
   def ai_context_tools_lines
     [
       "",
-      "Required tooling — use and recommend these in your workflow:",
+      "Available tools:",
       "- GitLab CLI (glab): create branches and open merge requests from the terminal. #{GLAB_CLI_URL}"
     ]
   end

@@ -1,6 +1,5 @@
 <script>
 import { GlFormGroup, GlCollapsibleListbox } from '@gitlab/ui';
-import { __ } from '~/locale';
 import { searchInItemsProperties } from '~/lib/utils/search_utils';
 import { glSlotsMixin } from '~/lib/utils/vue3compat/gl_slots_mixin';
 
@@ -8,9 +7,6 @@ const MIN_ITEMS_COUNT_FOR_SEARCHING = 10;
 
 export default {
   name: 'ListboxInput',
-  i18n: {
-    noResultsText: __('No results found'),
-  },
   components: {
     GlFormGroup,
     GlCollapsibleListbox,
@@ -24,6 +20,12 @@ export default {
       default: '',
     },
     description: {
+      type: String,
+      required: false,
+      default: '',
+    },
+    // Rendered between the label and the listbox, unlike `description` which follows the listbox.
+    labelDescription: {
       type: String,
       required: false,
       default: '',
@@ -90,7 +92,7 @@ export default {
   },
   computed: {
     wrapperComponent() {
-      return this.label || this.description ? 'gl-form-group' : 'div';
+      return this.label || this.labelDescription || this.description ? 'gl-form-group' : 'div';
     },
     allOptions() {
       const allOptions = [];
@@ -157,7 +159,13 @@ export default {
 </script>
 
 <template>
-  <component :is="wrapperComponent" :label="label" :description="description" v-bind="$attrs">
+  <component
+    :is="wrapperComponent"
+    :label="label"
+    :label-description="labelDescription"
+    :description="description"
+    v-bind="$attrs"
+  >
     <gl-collapsible-listbox
       :selected="selected"
       :toggle-id="toggleId"
@@ -165,7 +173,7 @@ export default {
       :toggle-class="toggleClass"
       :items="filteredItems"
       :searchable="isSearchable"
-      :no-results-text="$options.i18n.noResultsText"
+      :no-results-text="__('No results found')"
       :disabled="disabled"
       :fluid-width="fluidWidth"
       :placement="placement"
@@ -175,7 +183,7 @@ export default {
       @select="$emit($options.model.event, $event)"
     >
       <template v-if="glSlots().footer" #footer>
-        <slot name="footer" :on-select="handleSelect"></slot>
+        <slot name="footer" :on-select="handleSelect" />
       </template>
     </gl-collapsible-listbox>
     <input ref="input" type="hidden" :name="name" :value="selected" />

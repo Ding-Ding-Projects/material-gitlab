@@ -21,8 +21,8 @@ RSpec.describe 'admin issues labels', :with_current_organization, feature_catego
 
     it 'renders labels list' do
       page.within '.manage-labels-list' do
-        expect(page).to have_content('bug')
-        expect(page).to have_content('feature')
+        expect(page).to have_text('bug')
+        expect(page).to have_text('feature')
       end
     end
 
@@ -33,18 +33,18 @@ RSpec.describe 'admin issues labels', :with_current_organization, feature_catego
       end
 
       within_modal do
-        expect(page).to have_content("#{bug_label.title} will be permanently deleted. This cannot be undone.")
+        expect(page).to have_text("#{bug_label.title} will be permanently deleted. This cannot be undone.")
 
         click_link 'Delete label'
       end
 
       page.within '.manage-labels-list' do
-        expect(page).not_to have_content('bug')
+        expect(page).to have_no_text('bug')
       end
     end
 
     it 'deletes all labels', :js do
-      page.all('.labels [data-testid="label-actions-dropdown-toggle"]').each do |actions_toggle|
+      page.find_all('.labels [data-testid="label-actions-dropdown-toggle"]').each do |actions_toggle|
         actions_toggle.click
         click_button 'Delete'
         within_modal do
@@ -71,7 +71,7 @@ RSpec.describe 'admin issues labels', :with_current_organization, feature_catego
       click_button 'Create label'
 
       page.within '.manage-labels-list' do
-        expect(page).to have_content('support')
+        expect(page).to have_text('support')
       end
     end
 
@@ -81,7 +81,7 @@ RSpec.describe 'admin issues labels', :with_current_organization, feature_catego
       click_button 'Create label'
 
       page.within '.label-form' do
-        expect(page).to have_content('Color must be a valid color code')
+        expect(page).to have_text('Color must be a valid color code')
       end
     end
 
@@ -91,7 +91,7 @@ RSpec.describe 'admin issues labels', :with_current_organization, feature_catego
       click_button 'Create label'
 
       page.within '.label-form' do
-        expect(page).to have_content 'Title has already been taken'
+        expect(page).to have_text 'Title has already been taken'
       end
     end
   end
@@ -105,7 +105,7 @@ RSpec.describe 'admin issues labels', :with_current_organization, feature_catego
       click_button 'Save changes'
 
       page.within '.manage-labels-list' do
-        expect(page).to have_content('fix')
+        expect(page).to have_text('fix')
       end
     end
 
@@ -115,12 +115,12 @@ RSpec.describe 'admin issues labels', :with_current_organization, feature_catego
       click_button 'Delete'
 
       within_modal do
-        expect(page).to have_content("#{bug_label.title} will be permanently deleted. This cannot be undone.")
+        expect(page).to have_text("#{bug_label.title} will be permanently deleted. This cannot be undone.")
 
         click_link 'Delete label'
       end
 
-      expect(page).to have_content("#{bug_label.title} was removed").and have_no_content("#{bug_label.title}</span>")
+      expect(page).to have_text("#{bug_label.title} was removed").and have_no_text("#{bug_label.title}</span>")
     end
   end
 end

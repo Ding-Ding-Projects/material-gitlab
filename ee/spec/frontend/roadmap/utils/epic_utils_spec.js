@@ -46,18 +46,80 @@ describe('generateKey', () => {
 });
 
 describe('scrollToCurrentDay', () => {
-  it('scrolls current day indicator into view', () => {
-    const currentDayIndicator = document.createElement('div');
-    currentDayIndicator.classList.add('js-current-day-indicator');
-    document.body.appendChild(currentDayIndicator);
+  const createShell = ({ withIndicator = true } = {}) => {
+    document.body.innerHTML = `
+      <div class="js-roadmap-shell">
+        <div class="section">
+          ${withIndicator ? '<span class="js-current-day-indicator"></span>' : ''}
+        </div>
+      </div>`;
 
-    jest.spyOn(currentDayIndicator, 'scrollIntoView').mockImplementation();
+    const shell = document.querySelector('.js-roadmap-shell');
+    const section = document.querySelector('.section');
+    const indicator = document.querySelector('.js-current-day-indicator');
 
-    epicUtils.scrollToCurrentDay(document.body);
+    jest.spyOn(shell, 'getBoundingClientRect').mockReturnValue({ left: 100 });
+    Object.defineProperty(shell, 'clientWidth', { value: 400, configurable: true });
+    shell.scrollLeft = 50;
 
-    expect(currentDayIndicator.scrollIntoView).toHaveBeenCalledWith({
-      block: 'nearest',
-      inline: 'center',
+    if (indicator) {
+      jest.spyOn(indicator, 'scrollIntoView').mockImplementation();
+      jest.spyOn(indicator, 'getBoundingClientRect').mockReturnValue({ left: 700, width: 2 });
+    }
+
+    return { shell, section, indicator };
+  };
+
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  it('horizontally centers the current day indicator within the roadmap shell', () => {
+    const { shell, section } = createShell();
+
+    epicUtils.scrollToCurrentDay(section);
+
+    // 700 - 100 + 50 (offset in content) + 1 (half indicator) - 200 (half shell)
+    expect(shell.scrollLeft).toBe(451);
+  });
+
+  it('does not call `scrollIntoView`, which would scroll ancestors and vertically', () => {
+    const { section, indicator } = createShell();
+
+    epicUtils.scrollToCurrentDay(section);
+
+    expect(indicator.scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  describe('when there is no current day indicator', () => {
+    let shell;
+    let section;
+
+    beforeEach(() => {
+      ({ shell, section } = createShell({ withIndicator: false }));
+      epicUtils.scrollToCurrentDay(section);
+    });
+
+    it('does nothing', () => {
+      expect(shell.scrollLeft).toBe(50);
+    });
+  });
+
+  describe('when there is no roadmap shell', () => {
+    let section;
+    let indicator;
+
+    beforeEach(() => {
+      document.body.innerHTML =
+        '<div class="section"><span class="js-current-day-indicator"></span></div>';
+      section = document.querySelector('.section');
+      indicator = document.querySelector('.js-current-day-indicator');
+      jest.spyOn(indicator, 'scrollIntoView').mockImplementation();
+    });
+
+    it('does nothing', () => {
+      expect(() => epicUtils.scrollToCurrentDay(section)).not.toThrow();
+      expect(indicator.scrollIntoView).not.toHaveBeenCalled();
     });
   });
 });

@@ -2,9 +2,9 @@
 
 FactoryBot.define do
   factory :sbom_graph_path, class: 'Sbom::GraphPath' do
-    ancestor { association :sbom_occurrence }
-    descendant { association :sbom_occurrence }
+    ancestor { association(:sbom_occurrence, **@overrides.slice(:project).compact) }
+    descendant { association(:sbom_occurrence, project: ancestor.project) }
+    project { ancestor.project }
     path_length { 1 }
-    association :project, factory: :project
   end
 end

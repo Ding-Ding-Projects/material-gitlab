@@ -8,7 +8,7 @@ RSpec.describe 'Query.project(fullPath).securityPolicies.linkedProjectsCount',
 
   let_it_be(:group) { create(:group) }
   let_it_be(:project) { create(:project, group: group) }
-  let_it_be(:policy_management_project) { create(:project, :repository) }
+  let_it_be(:policy_management_project) { create(:project) }
   let_it_be(:user) { create(:user) }
   let_it_be(:commit) { create(:commit, committed_date: Time.zone.now) }
 

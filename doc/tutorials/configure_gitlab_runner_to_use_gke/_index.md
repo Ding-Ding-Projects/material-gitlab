@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Learn how to configure GitLab Runner to run CI/CD jobs in Google Kubernetes Engine using the Kubernetes Operator.
 title: 'Tutorial: Configure GitLab Runner to use the Google Kubernetes Engine'
 ---
@@ -30,7 +30,7 @@ Before you can configure GitLab Runner to use the GKE you must:
 
 Install the tools to configure and use GitLab Runner in the GKE.
 
-1. [Install and configure Google Cloud CLI](https://cloud.google.com/sdk/docs/install). You use Google Cloud CLI to connect to the cluster.
+1. [Install and configure Google Cloud CLI](https://docs.cloud.google.com/sdk/docs/install-sdk). You use Google Cloud CLI to connect to the cluster.
 1. [Install and configure kubectl](https://kubernetes.io/docs/tasks/tools/). You use kubectl to communicate with the remote cluster from your local environment.
 
 ## Create and connect to a cluster

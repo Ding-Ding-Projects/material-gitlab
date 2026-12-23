@@ -11,12 +11,12 @@ RSpec.describe Gitlab::Usage::Metrics::Instrumentations::ProjectRunnerTokenExpir
     let_it_be(:project) { create(:project, group: group) }
 
     where(:application_setting, :namespace_setting, :expected_value) do
-      nil | nil  | false
-      0.0 | nil  | false
-      nil | 0.0  | false
-      1.0 | nil  | true
-      nil | 1.0  | true
-      1.0 | 1.0  | true
+      nil | nil | false
+      0.0 | nil | false
+      nil | 0.0 | false
+      1.0 | nil | true
+      nil | 1.0 | true
+      1.0 | 1.0 | true
     end
 
     with_them do

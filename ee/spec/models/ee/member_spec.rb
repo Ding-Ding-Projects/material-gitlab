@@ -81,7 +81,7 @@ RSpec.describe Member, feature_category: :groups_and_projects do
       end
     end
 
-    context 'member role namespace' do
+    context 'with member role namespace' do
       let_it_be_with_reload(:member) { create(:group_member, :maintainer) }
 
       before do
@@ -103,7 +103,7 @@ RSpec.describe Member, feature_category: :groups_and_projects do
           end
         end
 
-        context 'member role for a group' do
+        context 'with member role for a group' do
           let_it_be(:member_role) do
             create(:member_role, members: [member], namespace: member.group, base_access_level: member.access_level)
           end
@@ -140,6 +140,115 @@ RSpec.describe Member, feature_category: :groups_and_projects do
 
       it_behaves_like 'model with member role relation' do
         subject(:model) { build(:group_member, source: group) }
+      end
+    end
+
+    context 'with role restrictions based on seat type', :saas do
+      let_it_be(:group) { create(:group, :seat_assignment_model_enabled) }
+      let_it_be(:sub_group) { create(:group, parent: group) }
+      let_it_be(:project) { create(:project, namespace: group) }
+
+      let(:seat_type) { :free }
+
+      let(:seat_type_error) do
+        "is not permitted by the seat type. An Owner of #{group.name} can change the seat type."
+      end
+
+      let!(:seat_assignment) do
+        create(:gitlab_subscription_seat_assignment, namespace: group, user: user, seat_type: seat_type)
+      end
+
+      context 'when the seat_assignment_model feature flag is disabled' do
+        before do
+          stub_feature_flags(seat_assignment_model: false)
+        end
+
+        it 'does not enforce seat type to role restrictions' do
+          expect(build(:group_member, :developer, source: group, user: user)).to be_valid
+        end
+      end
+
+      context 'when the seat type permits the role' do
+        it 'is valid' do
+          expect(build(:group_member, :guest, source: group, user: user)).to be_valid
+        end
+      end
+
+      context 'when the seat type does not permit the role' do
+        it 'is invalid' do
+          member = build(:group_member, :developer, source: group, user: user)
+
+          expect(member).to be_invalid
+          expect(member.errors[:access_level]).to include(seat_type_error)
+        end
+      end
+
+      context 'with a subgroup or project' do
+        it "enforces the root namespace's seat type for a subgroup membership" do
+          expect(build(:group_member, :developer, source: sub_group, user: user)).to be_invalid
+        end
+
+        it "enforces the root namespace's seat type for a project membership" do
+          expect(build(:project_member, :developer, source: project, user: user)).to be_invalid
+        end
+      end
+
+      context "when promoting an existing member's access level beyond the permitted seat type" do
+        it 'is invalid' do
+          existing_member = create(:group_member, :guest, source: group, user: user)
+
+          existing_member.access_level = ::Gitlab::Access::DEVELOPER
+
+          expect(existing_member).to be_invalid
+        end
+      end
+
+      context 'when access_level is not changed' do
+        let(:seat_type) { :base }
+
+        it 'skips the seat type validation' do
+          existing_member = create(:group_member, :developer, source: group, user: user)
+
+          # Once downgrade protection lands, this seat type change won't be
+          # reachable, see https://gitlab.com/gitlab-org/gitlab/-/work_items/607662
+          seat_assignment.update!(seat_type: :free)
+
+          existing_member.expires_at = 1.week.from_now.to_date
+
+          expect(existing_member).to be_valid
+        end
+      end
+
+      context 'with a custom role' do
+        before do
+          stub_licensed_features(custom_roles: true)
+        end
+
+        it 'enforces the seat type validation' do
+          existing_member = create(:group_member, :guest, source: group, user: user)
+          member_role = create(:member_role, :billable, namespace: group, base_access_level: ::Gitlab::Access::GUEST)
+
+          existing_member.member_role = member_role
+
+          expect(existing_member).to be_invalid
+          expect(existing_member.errors[:access_level]).to include(seat_type_error)
+        end
+      end
+
+      context 'without a seat assignment' do
+        let(:seat_assignment) { nil }
+
+        it 'is valid' do
+          expect(build(:group_member, :developer, source: group, user: user)).to be_valid
+        end
+      end
+
+      context 'when the seat assignment has nil seat type' do
+        let(:seat_type) { nil }
+
+        it 'is valid' do
+          expect(build(:group_member, :developer, source: group, user: user)).to be_valid
+        end
       end
     end
   end
@@ -251,14 +360,33 @@ RSpec.describe Member, feature_category: :groups_and_projects do
     end
   end
 
-  describe '#notification_service' do
-    it 'returns a NullNotificationService instance for LDAP users' do
-      member = described_class.new
+  describe 'membership notifications' do
+    context 'when the membership is managed by LDAP' do
+      it 'does not enqueue the access granted mailer when the member is created' do
+        expect { create(:group_member, :developer, ldap: true) }
+          .not_to have_enqueued_mail(Members::AccessGrantedMailer, :email)
+      end
 
-      allow(member).to receive(:ldap).and_return(true)
+      it 'does not enqueue the access granted mailer when the access level changes' do
+        ldap_member = create(:group_member, :developer, ldap: true)
 
-      expect(member.__send__(:notification_service))
-        .to be_instance_of(::EE::NullNotificationService)
+        expect { ldap_member.update!(access_level: Member::MAINTAINER) }
+          .not_to have_enqueued_mail(Members::AccessGrantedMailer, :email)
+      end
+    end
+
+    context 'when the membership is not managed by LDAP' do
+      it 'enqueues the access granted mailer when the member is created' do
+        expect { create(:group_member, :developer) }
+          .to have_enqueued_mail(Members::AccessGrantedMailer, :email)
+      end
+
+      it 'enqueues the access granted mailer when the access level changes' do
+        regular_member = create(:group_member, :developer)
+
+        expect { regular_member.update!(access_level: Member::MAINTAINER) }
+          .to have_enqueued_mail(Members::AccessGrantedMailer, :email)
+      end
     end
   end
 
@@ -269,6 +397,8 @@ RSpec.describe Member, feature_category: :groups_and_projects do
 
     shared_examples 'a blocked invite acceptance' do
       it 'does not accept the invite and leaves it pending', :aggregate_failures do
+        expect(::Members::InviteAcceptedAuditor).not_to receive(:new)
+
         expect(accept_invite).to be false
         expect(member.reload.invite_token).not_to be_nil
         expect(member.invite_accepted_at).to be_nil
@@ -290,6 +420,64 @@ RSpec.describe Member, feature_category: :groups_and_projects do
       let(:user) { nil }
 
       it_behaves_like 'a blocked invite acceptance'
+    end
+
+    context 'for the audit event' do
+      let_it_be(:inviter) { create(:user) }
+
+      let(:event_name) { 'member_invite_accepted' }
+      let(:member) do
+        create(:project_member, :developer, :invited,
+          source: project, invite_email: 'user@example.com', created_by: inviter)
+      end
+
+      context 'when licensed' do
+        before do
+          stub_licensed_features(admin_audit_log: true, audit_events: true, extended_audit_events: true)
+        end
+
+        it 'records who accepted the invitation and who created it', :aggregate_failures do
+          expect { accept_invite }.to change { AuditEventReader.where(event_name: event_name).count }.by(1)
+
+          audit_event = AuditEventReader.find_by(event_name: event_name)
+
+          expect(audit_event.author).to eq(user)
+          expect(audit_event.entity).to eq(project)
+          expect(audit_event.target_id).to eq(user.id)
+          expect(audit_event.target_type).to eq('User')
+          expect(audit_event.target_details).to eq(user.name)
+          expect(audit_event.details).to include(
+            custom_message: 'Membership invitation accepted',
+            as: 'Default role: Developer',
+            member_id: member.id,
+            member_username: user.username,
+            invited_by_id: inviter.id,
+            invited_by_username: inviter.username
+          )
+          expect(audit_event.details).not_to have_key(:invite_email)
+        end
+
+        it 'records the event against the group for a group invitation', :aggregate_failures do
+          group_member = create(:group_member, :developer, :invited, source: group, invite_email: 'user@example.com')
+
+          expect { group_member.accept_invite!(user) }
+            .to change { AuditEventReader.where(event_name: event_name).count }.by(1)
+
+          expect(AuditEventReader.find_by(event_name: event_name).entity).to eq(group)
+        end
+      end
+
+      context 'when unlicensed' do
+        before do
+          stub_licensed_features(admin_audit_log: false, audit_events: false, extended_audit_events: false)
+        end
+
+        it 'accepts the invitation without recording an audit event', :aggregate_failures do
+          expect { accept_invite }.not_to change { AuditEventReader.count }
+
+          expect(member.reload.user).to eq(user)
+        end
+      end
     end
 
     context 'when on saas', :saas do
@@ -331,6 +519,24 @@ RSpec.describe Member, feature_category: :groups_and_projects do
           end
 
           it_behaves_like 'a successful invite acceptance'
+        end
+      end
+
+      context 'when the user cap fills up between invite and acceptance' do
+        before do
+          group.namespace_settings.update!(seat_control: :user_cap, new_user_signups_cap: 2)
+        end
+
+        it 'accepts the invite but leaves it pending owner approval', :aggregate_failures do
+          member = create(:group_member, :developer, :invited, source: group)
+
+          expect(member).to be_active
+
+          group.add_owner(create(:user))
+
+          expect(member.reload.accept_invite!(user)).to be true
+          expect(member.reload.user).to eq(user)
+          expect(member).to be_awaiting
         end
       end
     end
@@ -383,6 +589,37 @@ RSpec.describe Member, feature_category: :groups_and_projects do
           end
 
           it_behaves_like 'a successful invite acceptance'
+        end
+      end
+
+      context 'when the project belongs to a personal namespace' do
+        let_it_be(:owner) { create(:user) }
+        let_it_be(:personal_project) { create(:project, namespace: owner.namespace) }
+
+        let(:member) do
+          create(:project_member, :developer, source: personal_project, invite_email: 'user@example.com', user: nil)
+        end
+
+        context 'when restricted access is enabled' do
+          before do
+            stub_application_setting(seat_control: ::EE::ApplicationSetting::SEAT_CONTROL_BLOCK_OVERAGES)
+          end
+
+          context 'when there are not enough seats' do
+            before do
+              allow(license).to receive(:seats).and_return(seats_used)
+            end
+
+            it_behaves_like 'a blocked invite acceptance'
+          end
+
+          context 'when there are enough seats' do
+            before do
+              allow(license).to receive(:seats).and_return(seats_used + 1)
+            end
+
+            it_behaves_like 'a successful invite acceptance'
+          end
         end
       end
     end
@@ -666,7 +903,7 @@ RSpec.describe Member, feature_category: :groups_and_projects do
     end
   end
 
-  context 'check if user cap has been reached', :saas do
+  context 'when checking if user cap has been reached', :saas do
     let_it_be_with_refind(:group) do
       create(
         :group_with_plan,
@@ -939,7 +1176,7 @@ RSpec.describe Member, feature_category: :groups_and_projects do
     end
   end
 
-  shared_examples 'maintain_elasticsearch' do |parameter|
+  shared_examples 'maintain_elasticsearch' do
     context 'when user exists' do
       let_it_be(:member, freeze: false) { create(:group_member, :owner, group: group) }
 
@@ -1043,6 +1280,77 @@ RSpec.describe Member, feature_category: :groups_and_projects do
     end
   end
 
+  describe '.search_by_invite_email_or_user' do
+    context 'with an enterprise group' do
+      let_it_be(:enterprise_group) { create(:group) }
+      let_it_be(:enterprise_user) do
+        create(:enterprise_user, enterprise_group: enterprise_group, name: 'Work Person', email: 'work.person@company.example')
+      end
+
+      let_it_be(:enterprise_member) { create(:group_member, :awaiting, user: enterprise_user, group: enterprise_group) }
+      let_it_be(:other_enterprise_user) do
+        create(:enterprise_user, enterprise_group: create(:group), email: 'other.person@company.example')
+      end
+
+      let_it_be(:other_enterprise_member) do
+        create(:group_member, :awaiting, user: other_enterprise_user, group: enterprise_group)
+      end
+
+      let_it_be(:regular_user) { create(:user, email: 'regular.person@company.example') }
+      let_it_be(:regular_member) { create(:group_member, :awaiting, user: regular_user, group: enterprise_group) }
+
+      before_all do
+        create(:email, user: enterprise_user, email: 'work.alias@company.example', confirmed_at: Time.current)
+        create(:email, user: enterprise_user, email: 'work.unconfirmed@company.example', confirmed_at: nil)
+      end
+
+      def search(query, group = enterprise_group)
+        described_class.search_by_invite_email_or_user(query, enterprise_group: group)
+      end
+
+      it 'matches an enterprise user of the group by their primary email, ignoring case' do
+        expect(search('Work.Person@Company.example')).to contain_exactly(enterprise_member)
+      end
+
+      it 'ignores spaces around the email' do
+        expect(search(' work.person@company.example ')).to contain_exactly(enterprise_member)
+      end
+
+      it 'matches an enterprise user of the group by a confirmed secondary email' do
+        expect(search('work.alias@company.example')).to contain_exactly(enterprise_member)
+      end
+
+      it 'does not match an unconfirmed secondary email' do
+        expect(search('work.unconfirmed@company.example')).to be_empty
+      end
+
+      it 'does not match a partial email' do
+        expect(search('work.person@company')).to be_empty
+      end
+
+      it 'does not match an enterprise user of another group' do
+        expect(search('other.person@company.example')).to be_empty
+      end
+
+      it 'does not match the private email of a user who is not an enterprise user' do
+        expect(search('regular.person@company.example')).to be_empty
+      end
+
+      it 'does not match private emails without an enterprise group' do
+        expect(search('work.person@company.example', nil)).to be_empty
+      end
+
+      it 'still matches by name and username' do
+        expect(search('Work Person')).to contain_exactly(enterprise_member)
+        expect(search("@#{enterprise_user.username}")).to contain_exactly(enterprise_member)
+      end
+
+      it 'returns nothing when the search is only @' do
+        expect(search('@')).to be_empty
+      end
+    end
+  end
+
   describe '.banned_from scope' do
     let!(:group) { create :group }
     let!(:member1) { create :group_member, :developer, source: group }
@@ -1101,114 +1409,6 @@ RSpec.describe Member, feature_category: :groups_and_projects do
     it 'returns only members above guest or guests with elevated role' do
       expect(described_class.with_elevated_guests).to match_array([member1, member2])
       expect(described_class.with_elevated_guests).not_to include(member3)
-    end
-  end
-
-  # TODO: remove when `use_user_group_member_roles_members_page` is rolled out
-  # and is being cleaned up, https://gitlab.com/gitlab-org/gitlab/-/issues/576194
-  describe '.shared_members', feature_category: :permissions do
-    let_it_be(:user, freeze: false) { create(:user) }
-    let_it_be(:shared_group) { create(:group) }
-    let_it_be(:invited_group) { create(:group) }
-
-    where(:user_access, :group_access, :expected_access_level, :expected_member_role) do
-      10 | 30 | 10 | ref(:user_role)
-      30 | 10 | 10 | ref(:group_role)
-      10 | 10 | 10 | ref(:user_role)
-    end
-
-    with_them do
-      let(:user_role) { create(:member_role, base_access_level: user_access, namespace: invited_group) }
-      let(:group_role) { create(:member_role, base_access_level: group_access, namespace: shared_group) }
-
-      let(:member) do
-        create(:group_member,
-          user: user,
-          source: invited_group,
-          member_role: user_role,
-          access_level: user_access
-        )
-      end
-
-      before do
-        create(:group_group_link,
-          group_access: group_access,
-          shared_group: shared_group,
-          shared_with_group: invited_group,
-          member_role: group_role
-        )
-      end
-
-      subject(:members) do
-        described_class
-          .shared_members(shared_group)
-          .id_in(member.id).to_a
-      end
-
-      shared_examples 'invited group members' do
-        it 'returns minimum access level and expected member role' do
-          expect(members.size).to eq(1)
-          expect(members.first.access_level).to eq(expected_access_level)
-          expect(members.first.member_role_id).to eq expected_member_role.id
-        end
-
-        context 'when user is also a direct member of the group' do
-          let_it_be(:role) { create(:member_role, :developer, namespace: shared_group) }
-
-          let_it_be(:direct_member, freeze: false) do
-            create(:group_member,
-              user: user,
-              source: shared_group,
-              member_role: role,
-              access_level: Gitlab::Access::DEVELOPER
-            )
-          end
-
-          it 'returns minimum access level and expected member role' do
-            expect(members.size).to eq(1)
-            expect(members.first.access_level).to eq(expected_access_level)
-            expect(members.first.member_role_id).to eq expected_member_role.id
-          end
-        end
-      end
-
-      context 'when custom roles are enabled' do
-        before do
-          allow(shared_group).to receive(:custom_roles_enabled?).and_return(true)
-        end
-
-        context 'when `use_user_group_member_roles_members_page` feature flag is disabled' do
-          before do
-            stub_feature_flags(use_user_group_member_roles_members_page: false)
-          end
-
-          it_behaves_like 'invited group members'
-        end
-
-        context 'when `use_user_group_member_roles_members_page` feature flag is enabled' do
-          before do
-            stub_feature_flags(use_user_group_member_roles_members_page: true)
-          end
-
-          it 'returns minimum access level and nil member role' do
-            expect(members.size).to eq(1)
-            expect(members.first.access_level).to eq(expected_access_level)
-            expect(members.first.member_role_id).to be_nil
-          end
-        end
-      end
-
-      context 'when custom roles are not enabled' do
-        before do
-          allow(shared_group).to receive(:custom_roles_enabled?).and_return(false)
-        end
-
-        it 'returns minimum access level and nil member role' do
-          expect(members.size).to eq(1)
-          expect(members.first.access_level).to eq(expected_access_level)
-          expect(members.first.member_role_id).to be_nil
-        end
-      end
     end
   end
 
@@ -1282,23 +1482,7 @@ RSpec.describe Member, feature_category: :groups_and_projects do
           allow(shared_group).to receive(:custom_roles_enabled?).and_return(true)
         end
 
-        context 'when `use_user_group_member_roles_members_page` feature flag is enabled' do
-          before do
-            stub_feature_flags(use_user_group_member_roles_members_page: true)
-          end
-
-          it_behaves_like 'invited group members'
-        end
-
-        context 'when `use_user_group_member_roles_members_page` feature flag is disabled' do
-          before do
-            stub_feature_flags(use_user_group_member_roles_members_page: false)
-          end
-
-          it 'returns an empty result' do
-            expect(members).to be_empty
-          end
-        end
+        it_behaves_like 'invited group members'
       end
 
       context 'when custom roles are not enabled' do
@@ -1308,6 +1492,63 @@ RSpec.describe Member, feature_category: :groups_and_projects do
 
         it 'returns an empty result' do
           expect(members).to be_empty
+        end
+      end
+    end
+
+    context 'when the invited group is shared with more than one group' do
+      let_it_be(:root_group) { create(:group) }
+      let_it_be(:custom_role) { create(:member_role, :guest, namespace: root_group) }
+
+      let_it_be(:invitee_group) { create(:group, parent: root_group) }
+      let_it_be(:invitee_member, freeze: false) do
+        create(:group_member, :developer, user: user, source: invitee_group)
+      end
+
+      let_it_be(:invitee_member2, freeze: false) do
+        create(:group_member, :owner, user: create(:user), source: invitee_group)
+      end
+
+      let_it_be(:group_shared_with_owner_role) { create(:group, parent: root_group) }
+      let_it_be(:group_shared_with_custom_role) { create(:group, parent: root_group) }
+
+      before do
+        stub_licensed_features(custom_roles: true)
+
+        create(:group_group_link, :owner,
+          shared_group: group_shared_with_owner_role,
+          shared_with_group: invitee_group)
+        create(:group_group_link, :guest,
+          shared_group: group_shared_with_custom_role,
+          shared_with_group: invitee_group,
+          member_role: custom_role)
+      end
+
+      subject(:members) do
+        described_class
+          .id_in([invitee_member.id, invitee_member2.id])
+          .shared_members_with_member_role(queried_group)
+          .to_a
+      end
+
+      context 'when the group link of the queried group assigns a static role only' do
+        let(:queried_group) { group_shared_with_owner_role }
+
+        it 'does not return the member role assigned by the custom role group link' do
+          expect(members).to be_empty
+        end
+      end
+
+      context 'when the group link of the queried group assigns a member role' do
+        let(:queried_group) { group_shared_with_custom_role }
+
+        it 'returns the member role assigned to the custom role group link for every invited group member', :aggregate_failures do
+          expect(members.map(&:user_id)).to match_array([invitee_member.user_id, invitee_member2.user_id])
+          expect(members.map(&:member_role_id)).to all(eq(custom_role.id))
+        end
+
+        it 'caps the access level to the one granted by the custom role group link' do
+          expect(members.map(&:access_level)).to all(eq(Gitlab::Access::GUEST))
         end
       end
     end
@@ -1333,7 +1574,7 @@ RSpec.describe Member, feature_category: :groups_and_projects do
       it_behaves_like "updates the user's Authz::UserGroupMemberRole records"
     end
 
-    context "after invite is accepted" do
+    context "when invite is accepted" do
       let(:user) { build(:user, email: member.invite_email) }
 
       subject(:call_method) { member.accept_invite!(user) }
@@ -1341,10 +1582,359 @@ RSpec.describe Member, feature_category: :groups_and_projects do
       it_behaves_like "updates the user's Authz::UserGroupMemberRole records", [:invited]
     end
 
-    context "after access request is granted" do
+    context "when access request is granted" do
       subject(:call_method) { member.accept_request(create(:user)) }
 
       it_behaves_like "updates the user's Authz::UserGroupMemberRole records", [:access_request]
+    end
+  end
+
+  describe '#refresh_member_authorized_projects' do
+    context 'on update' do
+      let_it_be(:guest_role) { create(:member_role, :guest, :read_code, namespace: group) }
+      let_it_be_with_reload(:member) { create(:group_member, :guest, group: group, member_role: guest_role) }
+
+      subject(:update_member) { member.update!(attributes) }
+
+      before do
+        stub_licensed_features(custom_roles: true)
+      end
+
+      context 'when the member role changes to one with a different base access level' do
+        let_it_be(:developer_role) { create(:member_role, :developer, :admin_merge_request, namespace: group) }
+
+        let(:attributes) { { member_role: developer_role, access_level: Gitlab::Access::DEVELOPER } }
+
+        it 'refreshes authorized projects' do
+          expect(member).to receive(:refresh_member_authorized_projects)
+
+          update_member
+        end
+      end
+
+      context 'when the member role changes to one with the same base access level' do
+        let_it_be(:other_guest_role) { create(:member_role, :guest, :read_vulnerability, namespace: group) }
+
+        let(:attributes) { { member_role: other_guest_role } }
+
+        it 'does not refresh authorized projects' do
+          expect(member).not_to receive(:refresh_member_authorized_projects)
+
+          update_member
+        end
+      end
+    end
+  end
+
+  # prodeng#30183: a membership change must drop the requester's cached plan tier,
+  # or a user who joins a paid group keeps Free rate limits for up to ten minutes.
+  describe 'plan tier cache expiry', :saas_gitlab_com_subscriptions do
+    let_it_be(:tier_user, freeze: false) { create(:user) }
+    let_it_be(:paid_group) { create(:group) }
+
+    let(:cached_plan_tier) { ::GitlabSubscriptions::CachedPlanTier }
+
+    context 'when the membership changes' do
+      it 'expires the cached tier when a membership is created' do
+        expect(cached_plan_tier).to receive(:expire_for_user).with(tier_user.id)
+
+        create(:group_member, :developer, group: paid_group, user: tier_user)
+      end
+
+      it 'expires the cached tier when a membership is updated' do
+        membership = create(:group_member, :developer, group: paid_group, user: tier_user)
+
+        expect(cached_plan_tier).to receive(:expire_for_user).with(tier_user.id)
+
+        membership.update!(access_level: Gitlab::Access::MAINTAINER)
+      end
+
+      it 'expires the cached tier when a membership is destroyed' do
+        membership = create(:group_member, :developer, group: paid_group, user: tier_user)
+
+        expect(cached_plan_tier).to receive(:expire_for_user).with(tier_user.id)
+
+        membership.destroy!
+      end
+
+      it 'sticks the user to the primary before expiring the cached tier' do
+        membership = create(:group_member, :developer, group: paid_group, user: tier_user)
+
+        expect(::User.sticking).to receive(:stick).with(:user, tier_user.id).ordered
+        expect(cached_plan_tier).to receive(:expire_for_user).with(tier_user.id).ordered
+
+        membership.update!(access_level: Gitlab::Access::MAINTAINER)
+      end
+
+      # The EE commit hook runs before CE's, so an error here must not skip CE's access refresh.
+      context 'when sticking or expiring raises' do
+        let(:error) { StandardError.new('unavailable') }
+        let(:membership) { create(:group_member, :developer, group: paid_group, user: tier_user) }
+
+        before do
+          membership
+          allow(::Gitlab::ErrorTracking).to receive(:track_exception)
+        end
+
+        it 'tracks the sticking error and still expires the cached tier and refreshes access', :aggregate_failures do
+          allow(::User.sticking).to receive(:stick).and_raise(error)
+
+          expect(cached_plan_tier).to receive(:expire_for_user).with(tier_user.id)
+          expect(membership).to receive(:refresh_member_authorized_projects)
+
+          membership.update!(access_level: Gitlab::Access::MAINTAINER)
+
+          expect(::Gitlab::ErrorTracking).to have_received(:track_exception).with(error, user_id: tier_user.id)
+        end
+
+        it 'tracks the expiry error and still refreshes access', :aggregate_failures do
+          allow(cached_plan_tier).to receive(:expire_for_user).and_raise(error)
+
+          expect(membership).to receive(:refresh_member_authorized_projects)
+
+          membership.update!(access_level: Gitlab::Access::MAINTAINER)
+
+          expect(::Gitlab::ErrorTracking).to have_received(:track_exception).with(error, user_id: tier_user.id)
+        end
+
+        # The new user is expired first, so failing it shows a later expiry still runs.
+        it 'tracks an error for the new user and still expires the previous one', :aggregate_failures do
+          new_user = create(:user)
+          allow(cached_plan_tier).to receive(:expire_for_user)
+          allow(cached_plan_tier).to receive(:expire_for_user).with(new_user.id).and_raise(error)
+
+          membership.update!(user: new_user)
+
+          expect(cached_plan_tier).to have_received(:expire_for_user).with(tier_user.id)
+          expect(::Gitlab::ErrorTracking).to have_received(:track_exception).with(error, user_id: new_user.id)
+        end
+      end
+
+      # Imported members are always real users (Member rejects placeholder users), so they are stuck too.
+      context 'when the member is being imported' do
+        it 'sticks the user to the primary and expires the cached tier' do
+          membership = build(:group_member, :developer, group: paid_group, user: tier_user)
+          membership.importing = true
+
+          expect(::User.sticking).to receive(:stick).with(:user, tier_user.id).ordered
+          expect(cached_plan_tier).to receive(:expire_for_user).with(tier_user.id).ordered
+
+          membership.save!
+        end
+      end
+
+      # Multiple saves in a single transaction
+      it 'expires the cached tier when a created member is saved again in the same transaction' do
+        allow(cached_plan_tier).to receive(:expire_for_user)
+
+        ::Member.transaction do
+          member = create(:group_member, :developer, group: paid_group, user: tier_user)
+          member.update!(expires_at: 2.days.from_now)
+        end
+
+        expect(cached_plan_tier).to have_received(:expire_for_user).with(tier_user.id)
+      end
+
+      # Changing the user_id from A->B should trigger cleanup for both
+      it 'expires the cached tier of both users when a membership moves to another user' do
+        new_user = create(:user)
+        member = create(:group_member, :developer, group: paid_group, user: tier_user)
+
+        allow(cached_plan_tier).to receive(:expire_for_user)
+        member.update!(user: new_user)
+
+        expect(cached_plan_tier).to have_received(:expire_for_user).with(tier_user.id)
+        expect(cached_plan_tier).to have_received(:expire_for_user).with(new_user.id)
+      end
+
+      # Accepting an invite is an update: user_id goes from nil to the user.
+      it 'expires the cached tier when an invite is accepted' do
+        invite = create(:group_member, :invited, :developer, group: paid_group)
+
+        expect(cached_plan_tier).to receive(:expire_for_user).with(tier_user.id)
+
+        invite.accept_invite!(tier_user)
+      end
+
+      # Approving clears requested_at, which turns the request into a real membership.
+      it 'expires the cached tier when an access request is approved' do
+        request = create(:group_member, :developer, :access_request, group: paid_group, user: tier_user)
+
+        expect(cached_plan_tier).to receive(:expire_for_user).with(tier_user.id)
+
+        request.accept_request(create(:user))
+      end
+
+      it 'expires the cached tier when a membership moves to awaiting' do
+        membership = create(:group_member, :developer, group: paid_group, user: tier_user)
+
+        expect(cached_plan_tier).to receive(:expire_for_user).with(tier_user.id)
+
+        membership.update!(state: ::Member::STATE_AWAITING)
+      end
+    end
+
+    # Only the columns the tier query reads can change the tier, so other updates skip the delete.
+    context 'when an update does not touch a column the tier depends on' do
+      let_it_be_with_reload(:membership) { create(:group_member, :developer, group: paid_group, user: tier_user) }
+
+      where(:attributes) do
+        [
+          [{ notification_level: NotificationSetting.levels[:disabled] }],
+          [{ expires_at: 1.month.from_now.to_date }],
+          [{ expiry_notified_at: Time.current }]
+        ]
+      end
+
+      with_them do
+        it 'does not expire the cached tier' do
+          expect(cached_plan_tier).not_to receive(:expire_for_user)
+
+          membership.update!(attributes)
+        end
+      end
+
+      it 'expires the cached tier when an irrelevant column changes together with a relevant one' do
+        expect(cached_plan_tier).to receive(:expire_for_user).with(tier_user.id)
+
+        membership.update!(notification_level: NotificationSetting.levels[:disabled],
+          access_level: Gitlab::Access::MAINTAINER)
+      end
+    end
+
+    # Self-managed resolves every id to free, so there is no cache to clear.
+    context 'when not hosted on GL.com' do
+      before do
+        stub_saas_features(gitlab_com_subscriptions: false)
+      end
+
+      it 'does not expire the cached tier when a membership is created, updated or destroyed' do
+        expect(cached_plan_tier).not_to receive(:expire_for_user)
+
+        membership = create(:group_member, :developer, group: paid_group, user: tier_user)
+        membership.update!(access_level: Gitlab::Access::MAINTAINER)
+        membership.destroy!
+      end
+    end
+
+    # A typo or a renamed column in the list would silently stop expiry for that column.
+    it 'lists only real members columns in PLAN_TIER_COLUMNS' do
+      expect(::Member.column_names).to include(*::EE::Member::PLAN_TIER_COLUMNS)
+    end
+
+    # A pending email invite has no user, so there is no cache key to clear.
+    it 'does not expire anything for a pending invite' do
+      expect(cached_plan_tier).not_to receive(:expire_for_user)
+
+      create(:group_member, :invited, :developer, group: paid_group)
+    end
+
+    # Rails runs after_commit once the outer transaction commits, not per save.
+    it 'expires after the transaction commits, not before' do
+      allow(cached_plan_tier).to receive(:expire_for_user)
+
+      ::Member.transaction do
+        create(:group_member, :developer, group: paid_group, user: tier_user)
+
+        expect(cached_plan_tier).not_to have_received(:expire_for_user)
+      end
+
+      expect(cached_plan_tier).to have_received(:expire_for_user).with(tier_user.id)
+    end
+
+    # The Learn Labs scenario end to end: Free cached, join an Ultimate group,
+    # the next request sees Ultimate.
+    context 'with real caching', :request_store,
+      :use_clean_rails_memory_store_caching do
+      before do
+        create(:gitlab_subscription, :ultimate, namespace: paid_group)
+      end
+
+      it 'gives the user the paid tier on their next request after joining', :aggregate_failures do
+        expect(cached_plan_tier.for_user_id(tier_user.id)).to eq('free')
+
+        create(:group_member, :developer, group: paid_group, user: tier_user)
+        ::Gitlab::SafeRequestStore.clear! # the user's next request starts with an empty request store
+
+        expect(cached_plan_tier.for_user_id(tier_user.id)).to eq('ultimate')
+      end
+
+      it 'gives the user the paid tier on their next request after joining a project in a paid group' do
+        paid_project = create(:project, group: paid_group)
+        expect(cached_plan_tier.for_user_id(tier_user.id)).to eq('free')
+        create(:project_member, :developer, project: paid_project, user: tier_user)
+        ::Gitlab::SafeRequestStore.clear! # the user's next request starts with an empty request store
+
+        expect(cached_plan_tier.for_user_id(tier_user.id)).to eq('ultimate')
+      end
+
+      it 'drops the user back to free on their next request after leaving', :aggregate_failures do
+        membership = create(:group_member, :developer, group: paid_group, user: tier_user)
+        expect(cached_plan_tier.for_user_id(tier_user.id)).to eq('ultimate')
+
+        membership.destroy!
+        ::Gitlab::SafeRequestStore.clear!
+
+        expect(cached_plan_tier.for_user_id(tier_user.id)).to eq('free')
+      end
+
+      it 'keeps the cached tier when an update does not touch a column the tier depends on' do
+        membership = create(:group_member, :developer, group: paid_group, user: tier_user)
+        cached_plan_tier.for_user_id(tier_user.id)
+
+        expect { membership.update!(notification_level: NotificationSetting.levels[:disabled]) }
+          .not_to change { Rails.cache.read("plan_tier:user:#{tier_user.id}") }.from('ultimate')
+      end
+    end
+  end
+
+  describe 'MCP namespace access cache invalidation on invite acceptance', :use_clean_rails_redis_caching do
+    let_it_be(:group) { create(:group, :public) }
+    let_it_be_with_reload(:invited_user) { create(:user) }
+
+    let(:cache_keys) do
+      %w[group_with_mcp_server_enabled root_group_ids].map { |key| ['users', invited_user.id, key] }
+    end
+
+    before do
+      stub_saas_features(mcp_server_saas_only: true)
+    end
+
+    it 'clears cached denial when pending invitations are accepted automatically', :aggregate_failures do
+      member = create(:group_member, :invited, group: group, invite_email: invited_user.email)
+      cache_keys.each { |key| Rails.cache.write(key, false) }
+
+      accepted_members = invited_user.accept_pending_invitations!
+
+      expect(group.projects).to be_empty
+      expect(accepted_members).to contain_exactly(member)
+      expect(member.reload.user_id).to eq(invited_user.id)
+      expect(member).not_to be_invite
+      expect(cache_keys.map { |key| Rails.cache.exist?(key) }).to match_array([false, false])
+    end
+
+    it 'preserves invitation caches when the SaaS feature is unavailable', :aggregate_failures do
+      stub_saas_features(mcp_server_saas_only: false)
+      member = create(:group_member, :invited, group: group, invite_email: invited_user.email)
+      cache_keys.each { |key| Rails.cache.write(key, false) }
+
+      expect(invited_user.accept_pending_invitations!).to contain_exactly(member)
+
+      expect(member.reload).not_to be_invite
+      expect(cache_keys.map { |key| Rails.cache.exist?(key) }).to match_array([true, true])
+    end
+
+    it 'preserves invitation caches when the outer transaction rolls back', :aggregate_failures do
+      member = create(:group_member, :invited, group: group, invite_email: invited_user.email)
+      cache_keys.each { |key| Rails.cache.write(key, false) }
+
+      Member.transaction do
+        member.accept_invite!(invited_user)
+        raise ActiveRecord::Rollback
+      end
+
+      expect(member.reload).to be_invite
+      expect(cache_keys.map { |key| Rails.cache.exist?(key) }).to match_array([true, true])
     end
   end
 end

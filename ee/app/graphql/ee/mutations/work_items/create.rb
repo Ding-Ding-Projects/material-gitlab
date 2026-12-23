@@ -47,6 +47,11 @@ module EE
             required: false,
             description: 'Input for agent plan widget.',
             experiment: { milestone: '19.0' }
+
+          argument :escalation_policy_widget, ::Types::WorkItems::Widgets::EscalationPolicyInputType,
+            required: false,
+            description: 'Input for escalation policy widget.',
+            experiment: { milestone: '19.7' }
         end
 
         override :resolve
@@ -73,7 +78,7 @@ module EE
 
           return super unless container.is_a?(Project) && type.epic?
 
-          raise_resource_not_available_error! unless current_user.can?(:create_epic, container)
+          raise_resource_not_available_error! unless Ability.allowed?(current_user, :create_epic, container)
         end
 
         def check_custom_type_feature!(container, type)

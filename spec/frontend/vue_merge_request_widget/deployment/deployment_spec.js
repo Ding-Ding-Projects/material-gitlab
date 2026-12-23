@@ -29,7 +29,6 @@ describe('Deployment component', () => {
     factory({
       propsData: {
         deployment: deploymentMockData,
-        showMetrics: false,
       },
     });
   });
@@ -103,7 +102,6 @@ describe('Deployment component', () => {
 
           factory({
             propsData: {
-              showMetrics: false,
               deployment: {
                 ...deploymentMockData,
                 ...updatedDeploymentData,
@@ -120,6 +118,7 @@ describe('Deployment component', () => {
           describe('renders the expected button group', () => {
             actionButtons.forEach((button) => {
               it(`renders ${button}`, () => {
+                // eslint-disable-next-line unicorn/no-array-callback-reference -- Vue Test Utils expects a selector.
                 expect(wrapper.find(button).exists()).toBe(true);
               });
             });
@@ -130,6 +129,7 @@ describe('Deployment component', () => {
           describe('does not render the button group', () => {
             defaultGroup.forEach((button) => {
               it(`does not render ${button}`, () => {
+                // eslint-disable-next-line unicorn/no-array-callback-reference -- Vue Test Utils expects a selector.
                 expect(wrapper.find(button).exists()).toBe(false);
               });
             });
@@ -154,7 +154,6 @@ describe('Deployment component', () => {
       beforeEach(() => {
         factory({
           propsData: {
-            showMetrics: false,
             deployment: {
               ...deploymentMockData,
               ...mockRedeployProps,
@@ -184,7 +183,6 @@ describe('Deployment component', () => {
         factory({
           propsData: {
             deployment: { ...deploymentMockData, external_url_formatted: null },
-            showMetrics: false,
           },
         });
       });
@@ -199,7 +197,6 @@ describe('Deployment component', () => {
         factory({
           propsData: {
             deployment: { ...deploymentMockData, external_url: null },
-            showMetrics: false,
           },
         });
       });

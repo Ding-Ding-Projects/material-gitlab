@@ -18,13 +18,13 @@ RSpec.describe Deployments::AutoRollbackService, :clean_gitlab_redis_rate_limiti
 
   shared_examples_for 'rollback failure' do
     it 'returns an error' do
-      expect(subject[:status]).to eq(:error)
-      expect(subject[:message]).to eq(message)
+      expect(result[:status]).to eq(:error)
+      expect(result[:message]).to eq(message)
     end
   end
 
   describe '#execute' do
-    subject { service.execute(environment) }
+    subject(:result) { service.execute(environment) }
 
     before do
       stub_licensed_features(auto_rollback: true)
@@ -32,10 +32,10 @@ RSpec.describe Deployments::AutoRollbackService, :clean_gitlab_redis_rate_limiti
     end
 
     it 'successfully rolls back a deployment' do
-      expect { subject }.to change { Deployment.count }.by(1)
+      expect { result }.to change { Deployment.count }.by(1)
 
-      expect(subject[:status]).to eq(:success)
-      expect(subject[:deployment].sha).to eq(commits[1].id)
+      expect(result[:status]).to eq(:success)
+      expect(result[:deployment].sha).to eq(commits[1].id)
     end
 
     context 'when RetryJobService fails to retry the deployable' do
@@ -122,7 +122,7 @@ RSpec.describe Deployments::AutoRollbackService, :clean_gitlab_redis_rate_limiti
 
     context "when rollback target's deployable is not retryable" do
       before do
-        environment.all_deployments.first.deployable.degenerate!
+        environment.all_deployments.first.deployable.job_definition_instance.destroy!
       end
 
       it_behaves_like 'rollback failure' do
@@ -138,7 +138,7 @@ RSpec.describe Deployments::AutoRollbackService, :clean_gitlab_redis_rate_limiti
       end
 
       it 'raises an error' do
-        expect { subject }.to raise_error(Gitlab::Access::AccessDeniedError)
+        expect { result }.to raise_error(Gitlab::Access::AccessDeniedError)
       end
     end
 

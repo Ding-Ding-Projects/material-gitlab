@@ -2,7 +2,7 @@
 
 require "spec_helper"
 
-RSpec.describe "vulnerabilities/issue_description.md.erb", type: :view, feature_category: :vulnerability_management do
+RSpec.describe "vulnerabilities/issue_description.md.erb", feature_category: :vulnerability_management do
   let(:finding) { build_stubbed(:vulnerabilities_finding, identifiers: identifiers, scan: scan) }
   let(:identifier) { build_stubbed(:vulnerabilities_identifier, project: project) }
   let(:project) { build_stubbed(:project, :repository) }

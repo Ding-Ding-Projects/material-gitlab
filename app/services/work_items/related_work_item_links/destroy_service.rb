@@ -12,7 +12,7 @@ module WorkItems
       end
 
       def execute
-        return error(_('No work item found.'), 403) unless can_admin_work_item_link?(work_item)
+        return error(_('No work item found.'), 403) unless can_delete_work_item_link?(work_item)
         return error(_('No work item IDs provided.'), 409) if params[:item_ids].empty?
 
         destroy_links_for(params[:item_ids])
@@ -28,8 +28,8 @@ module WorkItems
 
       attr_reader :work_item, :current_user, :failed_ids, :removed_ids
 
-      def can_admin_work_item_link?(resource)
-        can?(current_user, :admin_work_item_link, resource)
+      def can_delete_work_item_link?(resource)
+        Ability.allowed?(current_user, :delete_work_item_link, resource)
       end
 
       def destroy_links_for(item_ids)
@@ -41,7 +41,7 @@ module WorkItems
         WorkItems::RelatedWorkItemLink.for_source_and_target(source, target).each do |link|
           linked_item = link.try(direction)
 
-          if can_admin_work_item_link?(linked_item)
+          if can_delete_work_item_link?(linked_item)
             create_notes(link) if perform_destroy_link(link, linked_item)
           else
             failed_ids << linked_item.id

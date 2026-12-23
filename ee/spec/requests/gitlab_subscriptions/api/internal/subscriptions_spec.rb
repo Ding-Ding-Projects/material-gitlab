@@ -9,6 +9,60 @@ RSpec.describe GitlabSubscriptions::API::Internal::Subscriptions, :aggregate_fai
     internal_api("namespaces/#{namespace_id}/gitlab_subscription")
   end
 
+  describe 'Current.organization resolution' do
+    let(:organization) { create(:organization) }
+    let(:namespace) { create(:group, organization: organization) }
+
+    before do
+      stub_internal_api_authentication
+    end
+
+    it 'assigns the organization of the namespace' do
+      expect(::API::API::LOG_FORMATTER).to receive(:call) do |_severity, _datetime, _, data|
+        expect(data.stringify_keys).to include('meta.organization_id' => organization.id)
+      end
+
+      get subscription_path(namespace.id), headers: internal_api_headers
+
+      expect(response).to have_gitlab_http_status(:ok)
+    end
+
+    context 'when the namespace organization cannot be found' do
+      it 'returns not found' do
+        allow(::Organizations::Organization).to receive(:find_by_id_with_isolation_record)
+          .with(namespace.organization_id).and_return(nil)
+
+        get subscription_path(namespace.id), headers: internal_api_headers
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
+
+    context 'when an organization is already assigned' do
+      let(:other_organization) { create(:organization) }
+
+      before do
+        allow(::Current).to receive_messages(organization_assigned: true, organization: other_organization)
+      end
+
+      it 'does not overwrite the assigned organization' do
+        expect(::Current).not_to receive(:organization=)
+
+        get subscription_path(namespace.id), headers: internal_api_headers
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+    end
+
+    context 'when the namespace organization is in maintenance mode' do
+      def request
+        get subscription_path(namespace.id), headers: internal_api_headers
+      end
+
+      it_behaves_like 'an API request enforcing organization maintenance mode'
+    end
+  end
+
   describe 'GET /internal/gitlab_subscriptions/namespaces/:id/gitlab_subscription', :saas do
     let_it_be(:namespace) { create(:group) }
 

@@ -30,14 +30,12 @@ module Bitbucket
       @oauth_options = options[:oauth_options]
     end
 
+    # OAuth2::Client raises OAuth2::Error for 4xx/5xx responses before we receive
+    # a response object, so validation happens via the existing OAuth2::Error rescue
+    # in ExponentialBackoff. Unlike ApiConnection (HTTParty), we don't need to
+    # validate the response here.
     def get(path, extra_query = {})
       get_with_retry(path, extra_query).parsed
-    end
-
-    def get_response_code(path, extra_query = {})
-      get_with_retry(path, extra_query).status
-    rescue OAuth2::Error => e
-      e.response.status
     end
 
     delegate :expired?, to: :connection

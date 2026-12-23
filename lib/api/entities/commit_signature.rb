@@ -3,7 +3,9 @@
 module API
   module Entities
     class CommitSignature < Grape::Entity
-      expose :signature_type, documentation: { type: 'String', example: 'PGP' }
+      expose :signature_type, documentation: {
+        type: 'String', example: 'PGP', desc: 'Type of the signature: `PGP`, `SSH`, or `X509`.'
+      }
 
       expose :signature, merge: true, documentation: { type: 'Hash' } do |commit, options|
         case commit.signature
@@ -16,7 +18,9 @@ module API
         end
       end
 
-      expose :commit_source, documentation: { type: 'String', example: 'gitaly' } do |_commit, _|
+      expose :commit_source, documentation: {
+        type: 'String', example: 'gitaly', desc: 'Source of the commit. Always `gitaly`.'
+      } do |_commit, _|
         "gitaly"
       end
 

@@ -9,9 +9,7 @@ module EE
       def execute(note)
         updated_note = super
 
-        if updated_note&.errors&.empty?
-          ::Gitlab::StatusPage.trigger_publish(project, current_user, updated_note)
-        end
+        ::Gitlab::StatusPage.trigger_publish(project, current_user, updated_note) if updated_note&.errors&.empty?
 
         note.usage_ping_track_updated_epic_note(current_user) if note.for_epic?
 

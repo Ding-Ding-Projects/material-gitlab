@@ -6,11 +6,6 @@ import { __ } from '~/locale';
 
 export default {
   name: 'GeoSiteActionsMobile',
-  i18n: {
-    toggleText: __('Actions'),
-    editButtonLabel: __('Edit'),
-    removeButtonLabel: __('Remove'),
-  },
   components: {
     GlDisclosureDropdown,
   },
@@ -26,11 +21,11 @@ export default {
     dropdownItems() {
       return [
         {
-          text: this.$options.i18n.editButtonLabel,
+          text: __('Edit'),
           href: this.site.webEditUrl,
         },
         {
-          text: this.$options.i18n.removeButtonLabel,
+          text: __('Remove'),
           action: () => {
             this.$emit('remove');
           },
@@ -52,7 +47,7 @@ export default {
 <template>
   <gl-disclosure-dropdown
     icon="ellipsis_v"
-    :toggle-text="$options.i18n.toggleText"
+    :toggle-text="__('Actions')"
     text-sr-only
     category="tertiary"
     no-caret

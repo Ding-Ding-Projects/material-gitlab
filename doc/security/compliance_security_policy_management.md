@@ -1,7 +1,7 @@
 ---
 stage: Security Risk Management
 group: Security Policies
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Learn how to apply security policies and compliance frameworks across multiple groups and projects from a single, centralized location.
 title: Instance-wide compliance and security policy management
 ---
@@ -87,6 +87,12 @@ For more information, see the [policy settings API documentation](../api/complia
 
 The selected group becomes your compliance and security policy group, serving as the central place to manage security policies and compliance frameworks across your instance.
 
+If the compliance and security policy group transfers to a different organization,
+the group is no longer the compliance and security policy group of its previous organization.
+GitLab removes the group's compliance frameworks from all projects, including projects in the group,
+the same as when you [change the compliance and security policy group](../user/compliance/compliance_frameworks/centralized_compliance_frameworks.md#changing-the-compliance-and-security-policy-group).
+To keep managing security policies and compliance frameworks centrally, designate a different group.
+
 ### Security policy management in the compliance and security policy group
 
 See the [compliance and security policy group](../user/application_security/policies/enforcement/compliance_and_security_policy_groups.md) documentation for security policies.
@@ -110,13 +116,13 @@ For detailed instructions on creating and managing centralized compliance framew
 
 Instance administrators can:
 
-1. **Designate a compliance and security policy group** from your existing top-level groups
-1. **Create security policies** in the designated group
-1. **Create compliance frameworks** in the designated group
-1. **Configure policy scope** to determine where policies apply
-1. **Scope policies to compliance frameworks** to enforce policies on projects with specific frameworks
-1. **View policy coverage** to understand which policies are active across groups and projects
-1. **Edit and manage** centralized policies and frameworks as needed
+- Designate a compliance and security policy group from your existing top-level groups.
+- Create security policies in the designated group.
+- Create compliance frameworks in the designated group.
+- Configure policy scope to determine where policies apply.
+- Scope policies to compliance frameworks to enforce policies on projects with specific frameworks.
+- View policy coverage to understand which policies are active across groups and projects.
+- Edit and manage centralized policies and frameworks as needed.
 
 ### Group administrators and owners
 

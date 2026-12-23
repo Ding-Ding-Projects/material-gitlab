@@ -8,7 +8,7 @@ RSpec.describe Ci::PipelineProcessing::AtomicProcessingService, feature_category
   describe 'Pipeline Processing Service' do
     let_it_be(:project) { create(:project, :repository) }
     let(:pipeline) do
-      create(:ci_empty_pipeline, ref: 'master', project: project)
+      create(:ci_pipeline, ref: 'master', project: project)
     end
 
     let_it_be(:user) { create(:user) }

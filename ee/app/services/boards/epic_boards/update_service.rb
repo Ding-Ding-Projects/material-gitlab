@@ -19,9 +19,7 @@ module Boards
       def permitted_params
         permitted = PERMITTED_PARAMS
 
-        if parent.feature_available?(:scoped_issue_board)
-          permitted += %i[labels label_ids]
-        end
+        permitted += %i[labels label_ids] if parent.feature_available?(:scoped_issue_board)
 
         permitted += %i[display_colors]
 

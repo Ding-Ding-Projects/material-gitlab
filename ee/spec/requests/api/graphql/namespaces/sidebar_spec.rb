@@ -6,7 +6,7 @@ RSpec.describe 'Namespace.sidebar', feature_category: :navigation do
   include GraphqlHelpers
 
   let_it_be(:group) { create(:group, :private) }
-  let_it_be(:project) { create(:project, :repository, namespace: group) }
+  let_it_be(:project) { create(:project, namespace: group) }
 
   let_it_be(:reporter) { create(:user, reporter_of: group) }
 
@@ -41,6 +41,28 @@ RSpec.describe 'Namespace.sidebar', feature_category: :navigation do
       expect(graphql_data_at(:namespace, :sidebar)).to eq({
         'openEpicsCount' => 2
       })
+    end
+
+    context 'when epic count query times out' do
+      before do
+        allow_next_instance_of(::Groups::EpicsCountService) do |service|
+          allow(service).to receive(:count).and_raise(ActiveRecord::QueryCanceled)
+        end
+      end
+
+      it 'logs the error and returns a null epic count' do
+        expect(Gitlab::ErrorTracking).to receive(:log_exception).with(
+          ActiveRecord::QueryCanceled, group_id: namespace.id, query: 'group_sidebar_epics_count'
+        ).and_call_original
+
+        post_graphql(query, current_user: reporter)
+
+        expect(response).to have_gitlab_http_status(:ok)
+
+        expect(graphql_data_at(:namespace, :sidebar)).to eq({
+          'openEpicsCount' => nil
+        })
+      end
     end
   end
 

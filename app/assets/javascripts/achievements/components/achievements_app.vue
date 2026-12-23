@@ -43,7 +43,15 @@ export default {
   },
   mixins: [GlToastMixin],
   inject: {
-    canAdminAchievement: {
+    canCreateAchievement: {
+      type: Boolean,
+      required: true,
+    },
+    canUpdateAchievement: {
+      type: Boolean,
+      required: true,
+    },
+    canDeleteAchievement: {
       type: Boolean,
       required: true,
     },
@@ -134,7 +142,7 @@ export default {
     },
     awardedUsers(userCount) {
       return sprintf(
-        this.$options.i18n.users,
+        s__('Achievements|%{userCount} awarded users'),
         {
           userCount,
         },
@@ -185,8 +193,10 @@ export default {
       };
     },
     achievementActions(achievement) {
-      return [
-        {
+      const actions = [];
+
+      if (this.canUpdateAchievement) {
+        actions.push({
           text: s__('Achievements|Edit achievement'),
           action: () => {
             this.$refs[`dropdown-${achievement.id}`]?.[0]?.close();
@@ -195,16 +205,21 @@ export default {
               params: { id: getIdFromGraphQLId(achievement.id) },
             });
           },
-        },
-        {
+        });
+      }
+
+      if (this.canDeleteAchievement) {
+        actions.push({
           text: s__('Achievements|Delete achievement'),
           variant: 'danger',
           action: () => {
             this.achievementToDelete = achievement;
             this.showDeleteModal = true;
           },
-        },
-      ];
+        });
+      }
+
+      return actions;
     },
     async confirmDelete() {
       const achievement = this.achievementToDelete;
@@ -235,15 +250,7 @@ export default {
     },
   },
   i18n: {
-    title: s__('Achievements|Achievements'),
-    emptyStateTitle: s__('Achievements|There are currently no achievements.'),
     newAchievement: s__('Achievements|New achievement'),
-    notYetAwarded: s__('Achievements|Not yet awarded.'),
-    users: s__('Achievements|%{userCount} awarded users'),
-    moreActions: s__('Achievements|More actions'),
-    deleteModalBody: s__(
-      'Achievements|Are you sure you want to delete %{name}? This action cannot be undone.',
-    ),
   },
   NEW_ROUTE_NAME,
   EDIT_ROUTE_NAME,
@@ -270,7 +277,12 @@ export default {
       @primary="confirmDelete"
       @canceled="achievementToDelete = null"
     >
-      <gl-sprintf v-if="achievementToDelete" :message="$options.i18n.deleteModalBody">
+      <gl-sprintf
+        v-if="achievementToDelete"
+        :message="
+          s__('Achievements|Are you sure you want to delete %{name}? This action cannot be undone.')
+        "
+      >
         <template #name>
           <strong>{{ achievementToDelete.name }}</strong>
         </template>
@@ -278,20 +290,20 @@ export default {
     </gl-modal>
     <gl-empty-state
       v-if="!isLoading && !achievements.length"
-      :title="$options.i18n.emptyStateTitle"
+      :title="s__('Achievements|There are currently no achievements.')"
       illustration-name="empty-search-md"
     >
       <template #description>
-        <router-link v-if="canAdminAchievement" :to="{ name: $options.NEW_ROUTE_NAME }">
+        <router-link v-if="canCreateAchievement" :to="{ name: $options.NEW_ROUTE_NAME }">
           <gl-button variant="confirm" data-testid="new-achievement-button" class="gl-my-3">
             {{ $options.i18n.newAchievement }}
           </gl-button>
         </router-link>
       </template>
     </gl-empty-state>
-    <page-heading v-else :heading="$options.i18n.title">
+    <page-heading v-else :heading="s__('Achievements|Achievements')">
       <template #actions>
-        <router-link v-if="canAdminAchievement" :to="{ name: $options.NEW_ROUTE_NAME }">
+        <router-link v-if="canCreateAchievement" :to="{ name: $options.NEW_ROUTE_NAME }">
           <gl-button variant="confirm" data-testid="new-achievement-button" class="gl-my-3">
             {{ $options.i18n.newAchievement }}
           </gl-button>
@@ -321,12 +333,12 @@ export default {
             :achievement-name="achievement.name"
           />
           <gl-disclosure-dropdown
-            v-if="canAdminAchievement"
+            v-if="canUpdateAchievement || canDeleteAchievement"
             :ref="`dropdown-${achievement.id}`"
             icon="ellipsis_v"
             category="tertiary"
             no-caret
-            :toggle-text="$options.i18n.moreActions"
+            :toggle-text="s__('Achievements|More actions')"
             text-sr-only
             :items="achievementActions(achievement)"
             data-testid="achievement-actions-dropdown"
@@ -343,7 +355,7 @@ export default {
           :is-loading="loadingUsers[achievement.id]"
           @load-more="loadMoreUsers(achievement.id, achievement.uniqueUsers.pageInfo.endCursor)"
         />
-        <span v-else class="gl-text-subtle">{{ $options.i18n.notYetAwarded }}</span>
+        <span v-else class="gl-text-subtle">{{ s__('Achievements|Not yet awarded.') }}</span>
       </crud-component>
       <gl-keyset-pagination
         v-if="showPagination"

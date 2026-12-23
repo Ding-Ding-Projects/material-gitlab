@@ -11,16 +11,22 @@ module Types
 
       connection_type_class Types::CountableConnectionType
 
-      authorize :read_security_project_tracked_ref
+      authorize :read_vulnerability
+
+      def self.authorization_scopes
+        super + [:ai_workflows]
+      end
 
       field :id, GraphQL::Types::ID, null: false,
         description: 'Global ID of the tracked ref.'
 
       field :name, GraphQL::Types::String, null: false,
+        scopes: [:api, :read_api, :ai_workflows],
         description: 'Name of the ref (branch or tag name).',
         method: :context_name
 
       field :ref_type, Types::Security::TrackedRefTypeEnum, null: false,
+        scopes: [:api, :read_api, :ai_workflows],
         description: 'Type of the ref being tracked.'
 
       field :is_default, GraphQL::Types::Boolean, null: false,

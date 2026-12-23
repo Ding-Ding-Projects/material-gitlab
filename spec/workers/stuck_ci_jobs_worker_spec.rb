@@ -9,24 +9,24 @@ RSpec.describe StuckCiJobsWorker, feature_category: :continuous_integration do
   let(:lease_uuid) { SecureRandom.uuid }
 
   describe '#perform' do
-    subject { worker.perform }
+    subject(:perform_worker) { worker.perform }
 
     it 'enqueues a Ci::StuckBuilds::DropRunningWorker job' do
       expect(Ci::StuckBuilds::DropRunningWorker).to receive(:perform_in).with(15.minutes).exactly(:once)
 
-      subject
+      perform_worker
     end
 
     it 'enqueues a Ci::StuckBuilds::DropScheduledWorker job' do
       expect(Ci::StuckBuilds::DropScheduledWorker).to receive(:perform_in).with(30.minutes).exactly(:once)
 
-      subject
+      perform_worker
     end
 
     it 'enqueues a Ci::StuckBuilds::DropCancelingWorker job' do
       expect(Ci::StuckBuilds::DropCancelingWorker).to receive(:perform_in).with(45.minutes).exactly(:once)
 
-      subject
+      perform_worker
     end
 
     it 'executes an instance of Ci::StuckBuilds::DropPendingService' do
@@ -38,7 +38,7 @@ RSpec.describe StuckCiJobsWorker, feature_category: :continuous_integration do
 
       expect_to_cancel_exclusive_lease(worker.lease_key, lease_uuid)
 
-      subject
+      perform_worker
     end
   end
 end

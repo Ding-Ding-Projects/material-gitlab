@@ -12,7 +12,7 @@ RSpec.describe API::AuditEvents, :aggregate_failures, feature_category: :audit_e
       project.add_member(current_user, :maintainer)
     end
 
-    context 'after calling all audit_events APIs as a single licensed user', :enable_admin_mode do
+    context 'when calling all audit_events APIs as a single licensed user', :enable_admin_mode do
       before do
         stub_licensed_features(admin_audit_log: true)
       end
@@ -56,13 +56,13 @@ RSpec.describe API::AuditEvents, :aggregate_failures, feature_category: :audit_e
     context 'when authenticated, as an admin' do
       let_it_be(:admin) { create(:admin) }
 
-      context 'audit events feature is not available' do
+      context 'when audit events feature is not available' do
         it_behaves_like '403 response' do
           let(:request) { get api(url, admin, admin_mode: true) }
         end
       end
 
-      context 'audit events feature is available' do
+      context 'when audit events feature is available' do
         before do
           stub_licensed_features(admin_audit_log: true)
         end
@@ -75,6 +75,20 @@ RSpec.describe API::AuditEvents, :aggregate_failures, feature_category: :audit_e
           let(:boundary_object) { :instance }
           let(:user) { admin }
           let(:request) { get api(url, personal_access_token: pat) }
+        end
+
+        it_behaves_like 'rate limited endpoint', rate_limit_key: :audit_events_api do
+          let_it_be(:second_admin) { create(:admin) }
+
+          let(:current_user) { admin }
+
+          def request
+            get api(url, admin, admin_mode: true)
+          end
+
+          def request_with_second_scope
+            get api(url, second_admin, admin_mode: true)
+          end
         end
 
         let_it_be(:new_project_audit_event2) do
@@ -101,9 +115,9 @@ RSpec.describe API::AuditEvents, :aggregate_failures, feature_category: :audit_e
           create(:audit_events_instance_audit_event, created_at: Time.zone.parse('2024-01-15 10:00:00'))
         end
 
-        context 'parameters' do
-          context 'entity_id parameter' do
-            context 'requires entity_type parameter to be present' do
+        context 'with parameters' do
+          context 'with entity_id parameter' do
+            context 'without entity_type parameter' do
               it_behaves_like '400 response' do
                 let(:request) { get api(url, admin, admin_mode: true), params: { entity_id: 1 } }
               end
@@ -605,13 +619,13 @@ RSpec.describe API::AuditEvents, :aggregate_failures, feature_category: :audit_e
     context 'when authenticated, as an admin' do
       let(:admin) { create(:admin) }
 
-      context 'audit events feature is not available' do
+      context 'when audit events feature is not available' do
         it_behaves_like '403 response' do
           let(:request) { get api(url, admin, admin_mode: true) }
         end
       end
 
-      context 'audit events feature is available' do
+      context 'when audit events feature is available' do
         let_it_be(:new_user_audit_event) { create(:audit_events_user_audit_event) }
         let_it_be(:new_project_audit_event) { create(:audit_events_project_audit_event) }
         let_it_be(:new_group_audit_event) { create(:audit_events_group_audit_event) }
@@ -631,7 +645,7 @@ RSpec.describe API::AuditEvents, :aggregate_failures, feature_category: :audit_e
           let(:request) { get api(url, personal_access_token: pat) }
         end
 
-        context 'audit event does not exist' do
+        context 'when audit event does not exist' do
           it_behaves_like '404 response' do
             let(:url) { "/audit_events/10001" }
             let(:request) { get api(url, admin, admin_mode: true) }

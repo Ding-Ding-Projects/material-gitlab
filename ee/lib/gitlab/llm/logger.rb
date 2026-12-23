@@ -46,6 +46,14 @@ module Gitlab
 
       private
 
+      def dump_json(data)
+        super(parameter_filter.filter(data))
+      end
+
+      def parameter_filter
+        @parameter_filter ||= ActiveSupport::ParameterFilter.new([/\Aapi_key\z/i])
+      end
+
       def should_log_expanded?(user, namespace: nil)
         # Instance setting takes precedence (for self-hosted instances)
         return true if ::Gitlab::CurrentSettings.enabled_expanded_logging

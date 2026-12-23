@@ -8,7 +8,7 @@ RSpec.describe Environments::CanaryIngress::UpdateWorker, feature_category: :con
   let(:worker) { described_class.new }
 
   describe '#perform' do
-    subject { worker.perform(environment_id, params) }
+    subject(:perform_worker) { worker.perform(environment_id, params) }
 
     let(:environment_id) { environment.id }
     let(:params) { { 'weight' => 50 } }
@@ -18,7 +18,7 @@ RSpec.describe Environments::CanaryIngress::UpdateWorker, feature_category: :con
         expect(service).to receive(:execute).with(environment)
       end
 
-      subject
+      perform_worker
     end
 
     context 'when an environment does not exist' do
@@ -27,7 +27,7 @@ RSpec.describe Environments::CanaryIngress::UpdateWorker, feature_category: :con
       it 'does not execute the update service' do
         expect(Environments::CanaryIngress::UpdateService).not_to receive(:new)
 
-        subject
+        perform_worker
       end
     end
   end

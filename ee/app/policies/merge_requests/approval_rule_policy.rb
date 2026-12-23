@@ -8,13 +8,8 @@ module MergeRequests
 
     condition(:merge_request_origin, scope: :subject, score: 0) { @subject.originates_from_merge_request? }
     condition(:merge_request_readable) { can?(:read_merge_request, @subject.merge_request) }
-    condition(:approval_rules_editable) do
-      if !@subject.user_defined?
-        false
-      else
-        can?(:update_approvers, @subject.merge_request)
-      end
-    end
+    condition(:user_defined, scope: :subject, score: 0) { @subject.user_defined? }
+    condition(:approvers_updatable) { can?(:update_approvers, @subject.merge_request) }
 
     condition(:locked_approval_rules, scope: :subject) do
       License.feature_available?(:admin_merge_request_approvers_rules) &&
@@ -25,9 +20,24 @@ module MergeRequests
     end
 
     rule { project_origin & project_readable }.enable :read_approval_rule
-    rule { project_origin & project_editable }.enable :edit_approval_rule
     rule { merge_request_origin & merge_request_readable }.enable :read_approval_rule
-    rule { merge_request_origin & approval_rules_editable }.enable :edit_approval_rule
-    rule { locked_approval_rules & ~admin }.prevent :edit_approval_rule
+
+    rule { project_origin & project_editable }.policy do
+      enable :create_approval_rule
+      enable :update_approval_rule
+      enable :delete_approval_rule
+    end
+
+    rule { merge_request_origin & user_defined & approvers_updatable }.policy do
+      enable :create_approval_rule
+      enable :update_approval_rule
+      enable :delete_approval_rule
+    end
+
+    rule { locked_approval_rules & ~admin }.policy do
+      prevent :create_approval_rule
+      prevent :update_approval_rule
+      prevent :delete_approval_rule
+    end
   end
 end

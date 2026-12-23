@@ -7,15 +7,32 @@ class Projects::MergeRequests::ApplicationController < Projects::ApplicationCont
 
   feature_category :code_review_workflow
 
+  rescue_from ::Issuable::Callbacks::Base::Error do |e|
+    respond_to do |format|
+      format.html do
+        redirect_back_or_default(default: project_merge_requests_path(project), options: { alert: e.message })
+      end
+      format.json { render json: { errors: [e.message] }, status: :unprocessable_entity }
+    end
+  end
+
   helper_method :rapid_diffs_presenter
 
   before_action do
-    push_force_frontend_feature_flag(:glql_load_on_click, !!project&.glql_load_on_click_feature_flag_enabled?)
+    push_force_frontend_feature_flag(:glql_load_on_click, Banzai::FeatureFlags.glql_load_on_click_enabled?(project))
   end
 
   private
 
   PIPELINE_DISPLAY_LIMIT = 100
+
+  def id_param
+    params.permit(:id)[:id]
+  end
+
+  def commit_id_param
+    params.permit(:commit_id)[:commit_id]
+  end
 
   def rapid_diffs_presenter
     @rapid_diffs_presenter ||= ::RapidDiffs::MergeRequestPresenter.new(
@@ -23,20 +40,29 @@ class Projects::MergeRequests::ApplicationController < Projects::ApplicationCont
       diff_view: diff_view,
       diff_options: rapid_diff_options,
       current_user: current_user,
-      request_params: params,
+      request_params: rapid_diff_params,
       conflicts: conflicts_with_types
     )
   end
 
-  def rapid_diff_options
-    permitted = params.permit(:diff_id, :start_sha, :commit_id, :only_context_commits)
+  # Every key RapidDiffs::MergeRequestPresenter and its BasePresenter read.
+  def rapid_diff_params
+    @rapid_diff_params ||= params.permit(
+      :diff_id, :start_sha, :commit_id, :only_context_commits, :old_path, :new_path, :file_path, :line
+    )
+  end
 
+  def rapid_diff_options
     {
-      diff_id: permitted[:diff_id],
-      start_sha: permitted[:start_sha],
-      commit_id: permitted[:commit_id],
-      only_context_commits: permitted[:only_context_commits]
+      diff_id: rapid_diff_params[:diff_id],
+      start_sha: rapid_diff_params[:start_sha],
+      commit_id: rapid_diff_params[:commit_id],
+      only_context_commits: rapid_diff_params[:only_context_commits] || (true if context_commits_by_default?)
     }.compact.merge(diff_options)
+  end
+
+  def context_commits_by_default?
+    rapid_diff_params[:commit_id].blank? && merge_request.has_no_commits?
   end
 
   # Normally the methods with `check_(\w+)_available!` pattern are
@@ -51,10 +77,26 @@ class Projects::MergeRequests::ApplicationController < Projects::ApplicationCont
     ProjectPolicy.new(current_user, project)
   end
 
+  # One bucket for diffs_stream, diffs_stats and diff_files_metadata, which a Changes page view calls once each.
+  def check_diff_resources_rate_limit!
+    check_rate_limit_by_user_or_ip!(:merge_request_diff_resources)
+  end
+
+  # Runs before the Workhorse send-data header is set, the last point where a
+  # .diff or .patch stream from Gitaly can be refused.
+  def check_diff_download_rate_limit!
+    check_rate_limit_by_user_or_ip!(:merge_request_diff_download)
+  end
+
+  # @return [Boolean] whether the request asks for a raw .diff or .patch
+  def diff_download_format?
+    request.format.symbol.in?(%i[diff patch])
+  end
+
   def merge_request
     @issuable =
       @merge_request ||=
-        merge_request_includes(@project.merge_requests).find_by_iid!(params[:id])
+        merge_request_includes(@project.merge_requests).find_by_iid!(id_param)
 
     return render_404 unless can?(current_user, :read_merge_request, @issuable)
 
@@ -92,6 +134,7 @@ class Projects::MergeRequests::ApplicationController < Projects::ApplicationCont
       :discussion_locked,
       :issue_iid,
       :merge_after,
+      :merge_before,
       { label_ids: [],
         assignee_ids: [],
         reviewer_ids: [],
@@ -114,12 +157,15 @@ class Projects::MergeRequests::ApplicationController < Projects::ApplicationCont
   end
 
   def commit
-    @commit ||= ::Gitlab::MergeRequests::CommitResolver.new(@merge_request, params[:commit_id]).resolve
+    @commit ||= ::Gitlab::MergeRequests::CommitResolver.new(@merge_request, commit_id_param)
+      .resolve
   end
 
   def build_merge_request
-    params[:merge_request] ||= ActionController::Parameters.new(source_project: @project)
-    new_params = merge_request_params.merge(diff_options: diff_options)
+    new_params = build_merge_request_params.merge(
+      diff_options: diff_options,
+      cherry_picked_merge_request_id: cherry_picked_merge_request_id
+    )
 
     # Gitaly N+1 issue: https://gitlab.com/gitlab-org/gitlab-foss/issues/58096
     Gitlab::GitalyClient.allow_n_plus_1_calls do
@@ -127,6 +173,22 @@ class Projects::MergeRequests::ApplicationController < Projects::ApplicationCont
         .new(project: project, current_user: current_user, params: new_params)
         .execute
     end
+  end
+
+  # Delegates so EE's `merge_request_params` override still clamps `approvals_before_merge`.
+  # `new` and the branch_from/branch_to partials are reachable with no `merge_request` key.
+  def build_merge_request_params
+    merge_request_params
+  rescue ActionController::ParameterMissing
+    ActionController::Parameters.new.permit!
+  end
+
+  # Only the form prefills a description; the other actions that build a merge
+  # request render diffs or a branch dropdown.
+  def cherry_picked_merge_request_id
+    return unless action_name == 'new'
+
+    params.permit(:cherry_picked_merge_request_id)[:cherry_picked_merge_request_id]
   end
 end
 

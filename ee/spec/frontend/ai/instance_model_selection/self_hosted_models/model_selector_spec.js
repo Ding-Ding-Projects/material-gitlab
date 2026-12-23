@@ -8,7 +8,7 @@ describe('ModelSelector', () => {
   let wrapper;
 
   const selectedModel = 'MISTRAL';
-  const createComponent = ({ props = {} } = {}) => {
+  const createComponent = () => {
     wrapper = shallowMount(ModelSelector, {
       provide: {
         modelOptions: SELF_HOSTED_MODEL_OPTIONS,
@@ -16,7 +16,6 @@ describe('ModelSelector', () => {
       propsData: {
         selectedModel,
         isLoading: false,
-        ...props,
       },
     });
   };
@@ -54,7 +53,7 @@ describe('ModelSelector', () => {
     });
   });
 
-  it('emits an update event when the model is changed', () => {
+  it('emits an update event on model change', () => {
     findModelSelectDropdown().vm.$emit('select', 'MISTRAL');
 
     expect(wrapper.emitted('update:model')).toEqual([['MISTRAL']]);

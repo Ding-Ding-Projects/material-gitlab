@@ -130,21 +130,26 @@ describe('TracingDrawer', () => {
     });
   });
 
-  it('renders gl-link when a value is a link', () => {
+  describe('when a value is a link', () => {
     const link = 'https://gitlab.com/gitlab-org/gitlab/-/pipelines/1090600528';
-    mountComponent({
-      span: {
-        ...mockSpan,
-        operation: link,
-        service: 'not-a-link',
-      },
+
+    beforeEach(() => {
+      mountComponent({
+        span: {
+          ...mockSpan,
+          operation: link,
+          service: 'not-a-link',
+        },
+      });
     });
 
-    expect(getSectionLineWrapperByName('service').findComponent(GlLink).exists()).toBe(false);
+    it('renders gl-link', () => {
+      expect(getSectionLineWrapperByName('service').findComponent(GlLink).exists()).toBe(false);
 
-    const operation = getSectionLineWrapperByName('operation');
-    expect(operation.findComponent(GlLink).exists()).toBe(true);
-    expect(operation.findComponent(GlLink).attributes('href')).toBe(link);
+      const operation = getSectionLineWrapperByName('operation');
+      expect(operation.findComponent(GlLink).exists()).toBe(true);
+      expect(operation.findComponent(GlLink).attributes('href')).toBe(link);
+    });
   });
 
   describe('error code', () => {

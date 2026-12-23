@@ -11,11 +11,8 @@ FactoryBot.modify do
       verification_failure { 'Could not calculate the checksum' }
       verification_state { ::Packages::PackageFile.verification_state_value(:verification_failed) }
 
-      # Geo::VerifiableReplicator#after_verifiable_update tries to verify the replicable async and
-      # marks it as verification pending when the model record is created/updated.
-      #
-      # Tip: You must set current node to primary, or else you can get a PG::ForeignKeyViolation
-      # because save_verification_details is returning early.
+      # Set the current Geo node to primary to avoid a foreign key violation when saving verification details.
+      # The create callback resets verification to pending, so restore the trait state after creation.
       after(:create) do |instance, evaluator|
         instance.verification_failure = evaluator.verification_failure
         instance.verification_failed!

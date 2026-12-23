@@ -6,8 +6,8 @@ RSpec.describe Members::DestroyService, feature_category: :groups_and_projects d
   let_it_be(:group) { create(:group) }
   let_it_be(:admin_bot) { create(:user, :admin_bot) }
 
-  let(:current_user) { create(:user) }
-  let(:member_user) { create(:user) }
+  let_it_be(:current_user) { create(:user) }
+  let_it_be(:member_user) { create(:user) }
   let(:member) { group.members.find_by(user_id: member_user.id) }
   let(:member_role) { nil }
 
@@ -90,13 +90,13 @@ RSpec.describe Members::DestroyService, feature_category: :groups_and_projects d
       let_it_be(:project) { create(:project, group: group) }
 
       context 'when member is in an on-call rotation' do
-        let(:project_1_schedule) {  create(:incident_management_oncall_schedule, project: project) }
-        let(:project_1_rotation) {  create(:incident_management_oncall_rotation, schedule: project_1_schedule) }
+        let(:project_1_schedule) { create(:incident_management_oncall_schedule, project: project) }
+        let(:project_1_rotation) { create(:incident_management_oncall_rotation, schedule: project_1_schedule) }
         let!(:project_1_participant) { create(:incident_management_oncall_participant, rotation: project_1_rotation, user: member_user) }
 
         let(:project_2) { create(:project, group: group) }
-        let(:project_2_schedule) {  create(:incident_management_oncall_schedule, project: project_2) }
-        let(:project_2_rotation) {  create(:incident_management_oncall_rotation, schedule: project_2_schedule) }
+        let(:project_2_schedule) { create(:incident_management_oncall_schedule, project: project_2) }
+        let(:project_2_rotation) { create(:incident_management_oncall_rotation, schedule: project_2_schedule) }
         let!(:project_2_participant) { create(:incident_management_oncall_participant, rotation: project_2_rotation, user: member_user) }
 
         context 'when group member is removed' do
@@ -105,8 +105,8 @@ RSpec.describe Members::DestroyService, feature_category: :groups_and_projects d
 
             described_class.new(member, current_user: current_user).execute
 
-            expect(project_1_participant.reload.is_removed).to eq(true)
-            expect(project_2_participant.reload.is_removed).to eq(true)
+            expect(project_1_participant.reload.is_removed).to be(true)
+            expect(project_2_participant.reload.is_removed).to be(true)
           end
         end
 
@@ -118,8 +118,8 @@ RSpec.describe Members::DestroyService, feature_category: :groups_and_projects d
 
             described_class.new(project_member, current_user: current_user).execute
 
-            expect(project_1_participant.reload.is_removed).to eq(true)
-            expect(project_2_participant.reload.is_removed).to eq(false)
+            expect(project_1_participant.reload.is_removed).to be(true)
+            expect(project_2_participant.reload.is_removed).to be(false)
           end
         end
       end
@@ -204,6 +204,16 @@ RSpec.describe Members::DestroyService, feature_category: :groups_and_projects d
           subject
         end
       end
+
+      context 'when the member is an email invitation' do
+        let(:member) { create(:group_member, :invited, group: group) }
+
+        it 'does not enqueue the CleanUpGroupProtectedBranchRulesWorker' do
+          expect(worker_class).not_to receive(:perform_async)
+
+          described_class.new(member, current_user: current_user, skip_authorization: true).execute
+        end
+      end
     end
 
     context 'when user is a security_policy_bot' do
@@ -228,7 +238,7 @@ RSpec.describe Members::DestroyService, feature_category: :groups_and_projects d
         end
 
         it 'clears AI access cache' do
-          expect(User).to receive(:clear_group_with_ai_available_cache).with(member_user.id)
+          expect(::Ai::UserAuthorizer).to receive(:clear_group_with_ai_available_cache).with(member_user.id)
 
           described_class.new(member, current_user: current_user).execute
         end
@@ -240,7 +250,7 @@ RSpec.describe Members::DestroyService, feature_category: :groups_and_projects d
         end
 
         it 'does not clear the AI access cache' do
-          expect(User).not_to receive(:clear_group_with_ai_available_cache)
+          expect(::Ai::UserAuthorizer).not_to receive(:clear_group_with_ai_available_cache)
 
           described_class.new(member, current_user: current_user).execute
         end
@@ -395,14 +405,6 @@ RSpec.describe Members::DestroyService, feature_category: :groups_and_projects d
 
           it_behaves_like 'enqueues a DestroyForGroupWorker job'
         end
-
-        context 'when Authz::UserProjectMemberRole records exists for the user through member.source' do
-          before do
-            create(:user_project_member_role, user: member.user, shared_with_group: member.source)
-          end
-
-          it_behaves_like 'enqueues a DestroyForGroupWorker job'
-        end
       end
     end
   end
@@ -425,7 +427,7 @@ RSpec.describe Members::DestroyService, feature_category: :groups_and_projects d
           described_class.new(member, current_user: nil, skip_authorization: true).execute
           details = AuditEventReader.last.details
 
-          expect(details[:system_event]).to eq(true)
+          expect(details[:system_event]).to be(true)
           expect(details[:reason]).to include('access expired on')
         end
       end
@@ -452,10 +454,16 @@ RSpec.describe Members::DestroyService, feature_category: :groups_and_projects d
           described_class.new(member, current_user: nil, skip_authorization: true).execute
           details = AuditEventReader.last.details
 
-          expect(details[:system_event]).to eq(true)
+          expect(details[:system_event]).to be(true)
           expect(details[:author_name]).to eq('(System)')
           expect(details[:author_class]).to eq(Gitlab::Audit::UnauthenticatedAuthor.name)
-          expect(details[:reason]).to eq('SCIM')
+          expect(details[:reason]).to be_nil
+        end
+
+        it 'logs the given audit reason' do
+          described_class.new(member, current_user: nil, skip_authorization: true, audit_reason: 'SCIM').execute
+
+          expect(AuditEventReader.last.details[:reason]).to eq('SCIM')
         end
       end
 
@@ -498,6 +506,21 @@ RSpec.describe Members::DestroyService, feature_category: :groups_and_projects d
 
         event = ::AuditEvents::GroupAuditEvent.last
         expect(event.ip_address).to eq(ip_address)
+      end
+
+      it 'records a system event without a reason when no audit reason is given' do
+        destroy_service.execute
+
+        details = ::AuditEvents::GroupAuditEvent.last.details
+        expect(details[:system_event]).to be(true)
+        expect(details[:author_name]).to eq('(System)')
+        expect(details).not_to have_key(:reason)
+      end
+
+      it 'records the given audit reason' do
+        described_class.new(member, current_user: admin_bot, audit_reason: 'Dormant member removal').execute
+
+        expect(::AuditEvents::GroupAuditEvent.last.details[:reason]).to eq('Dormant member removal')
       end
 
       context 'with multiple memberships' do

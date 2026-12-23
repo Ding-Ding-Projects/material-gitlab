@@ -6,38 +6,57 @@ module Ai
       include ::Gitlab::Utils::StrongMemoize
 
       AI_WORKFLOWS_SCOPES = (::Gitlab::Auth::AI_WORKFLOW_SCOPES + [::Gitlab::Auth::MCP_SCOPE]).to_set.freeze
+      EMPTY_TOOL_POLICIES = ::Ai::ToolRules::SessionPolicyService::EMPTY_TOOL_POLICIES
 
-      def initialize(
-        current_user:, organization:, workflow_definition: nil, container: nil, service_account: nil,
-        environment: nil)
+      # `surface` must come from Ai::ToolRules::GovernanceSurface.
+      def initialize( # rubocop:disable Metrics/ParameterLists -- all keyword args
+        current_user:, organization:, surface:, workflow_definition: nil, container: nil, service_account: nil,
+        trigger_source: nil, additional_context: nil, workflow_id: nil)
         @current_user = current_user
         @container = container
         @organization = organization
         @service_account = service_account
         @workflow_definition = workflow_definition
-        @environment = environment
+        @surface = surface
+        @trigger_source = trigger_source
+        @additional_context = additional_context
+        @workflow_id = workflow_id
       end
 
       def generate_oauth_token
         ::Ai::DuoWorkflows::CreateOauthAccessTokenService.new(
           current_user: current_user,
           organization: organization,
-          workflow_definition: workflow_definition
+          workflow_definition: workflow_definition,
+          workflow_id: workflow_id
         ).execute
       end
 
-      def generate_composite_oauth_token
+      def generate_composite_oauth_token(
+        expires_in: ::Ai::DuoWorkflows::CreateCompositeOauthAccessTokenService::TOKEN_EXPIRES_IN)
         ::Ai::DuoWorkflows::CreateCompositeOauthAccessTokenService.new(
           current_user: current_user,
           organization: organization,
           service_account: service_account,
-          container: container
+          container: container,
+          workflow_id: workflow_id,
+          expires_in: expires_in
         ).execute
       end
 
-      def generate_workflow_token
+      # A caller with no workflow to anchor to must not sign a policy resolved from a namespace
+      # the caller named.
+      def generate_workflow_token(
+        flow_config_id: nil, flow_version: nil, flow_config_schema_version: nil, flow_config: nil,
+        workflow_id: nil, resolve_governance: true)
         feature_setting = duo_agent_platform_feature_setting
-        tool_policies = resolve_tools
+        if ::Gitlab::DuoWorkflow::Client.service_unavailable_for?(feature_setting)
+          return ServiceResponse.error(
+            message: ::Gitlab::DuoWorkflow::Client.cloud_service_unavailable_message(ai_feature, feature_setting),
+            reason: :feature_unavailable)
+        end
+
+        tool_policies = resolve_governance ? resolve_tools : EMPTY_TOOL_POLICIES
 
         ::Ai::DuoWorkflow::DuoWorkflowService::Client.new(
           duo_workflow_service_url: Gitlab::DuoWorkflow::Client.url_for(
@@ -45,18 +64,49 @@ module Ai
             user: current_user
           ),
           current_user: current_user,
+          subject: billing_subject(workflow_id),
           secure: Gitlab::DuoWorkflow::Client.secure?(feature_setting: feature_setting),
+          feature_setting: feature_setting,
+          container: container,
           pre_approved_tools: tool_policies[:pre_approved_tools],
-          denied_tools: tool_policies[:denied_tools]
-        ).generate_token
+          denied_tools: tool_policies[:denied_tools],
+          ask_tools: tool_policies.fetch(:ask_tools, []),
+          # Only a governed policy carries the ceiling, matching ConnectionConfigService.
+          ceiling: tool_policies != EMPTY_TOOL_POLICIES && governance_ceiling_enabled?
+        ).generate_token(
+          flow_config_id: flow_config_id,
+          flow_version: flow_version,
+          flow_config_schema_version: flow_config_schema_version,
+          flow_config: flow_config,
+          workflow_id: workflow_id
+        )
       end
 
-      def generate_oauth_token_with_composite_identity_support
-        if composite_identity_enabled?
-          generate_composite_oauth_token
+      def generate_oauth_token_with_composite_identity_support(expires_in: nil)
+        if autonomous_execution?
+          generate_autonomous_oauth_token(expires_in: expires_in)
+        elsif composite_identity_enabled?
+          generate_composite_oauth_token(expires_in: expires_in)
         else
           generate_oauth_token
         end
+      end
+
+      # @note True when generate_oauth_token_with_composite_identity_support mints the token for the service account,
+      #   so the job connects as that account.
+      def service_account_token?
+        autonomous_execution? || composite_identity_enabled?
+      end
+
+      def generate_autonomous_oauth_token(
+        expires_in: ::Ai::DuoWorkflows::CreateAutonomousOauthAccessTokenService::TOKEN_EXPIRES_IN)
+        ::Ai::DuoWorkflows::CreateAutonomousOauthAccessTokenService.new(
+          service_account: service_account,
+          organization: organization,
+          container: container,
+          trigger_source: trigger_source,
+          expires_in: expires_in
+        ).execute
       end
 
       # Returns true when the given access_token already carries all required AI workflow
@@ -64,7 +114,30 @@ module Ai
       def already_scoped_for_ai_workflows?(access_token)
         return false unless access_token&.scopes
 
-        token_scopes = access_token.scopes.map(&:to_sym).to_set
+        return false unless ::Ai::DuoWorkflows::WorkflowTokenScope.allows_workflow?(access_token.scopes, workflow_id)
+
+        token_scopes = ::Ai::DuoWorkflows::WorkflowTokenScope.without(access_token.scopes).map(&:to_sym).to_set
+
+        # StatelessAccessToken JWTs carry composite identity in the gitlab.identities
+        # claim, not a `user:<id>` scope, so composite-ness must be read from the
+        # token directly rather than trusted from composite_identity_enabled? alone.
+        if access_token.is_a?(::Authn::Tokens::StatelessAccessToken)
+          return false unless token_scopes == AI_WORKFLOWS_SCOPES
+
+          token_is_composite = access_token.identities.present?
+          return false if composite_identity_mismatch?(token_is_composite)
+
+          # Non-composite: the subject must be the requesting user, mirroring
+          # the service account subject check on the composite path below.
+          return access_token.user == current_user unless composite_identity_enabled?
+
+          # Also confirm the token's own subject is this service account: two
+          # service accounts could otherwise share a reusable token merely by
+          # embedding the same human in their identities claim.
+          return false unless access_token.user == @service_account
+
+          return access_token.identity_user == current_user
+        end
 
         expected_scopes = if composite_identity_enabled?
                             (AI_WORKFLOWS_SCOPES + [:"user:#{current_user.id}"]).to_set
@@ -84,50 +157,53 @@ module Ai
 
       private
 
-      attr_reader :current_user, :container, :organization, :workflow_definition, :service_account, :environment
+      attr_reader :current_user, :container, :organization, :workflow_definition, :service_account, :surface,
+        :trigger_source, :additional_context, :workflow_id
+
+      def billing_subject(token_workflow_id)
+        workflow = ::Ai::DuoWorkflows::Workflow.find_by_id(token_workflow_id) if token_workflow_id
+        ::Ai::DuoWorkflows::BillingSubject.for(workflow: workflow, current_user: current_user)
+      end
+
+      # Autonomous execution: SA acts alone with no human user. Keyed on
+      # trigger_source because an SA authenticating as itself is the normal state
+      # for any SA-owned token, so the identity check alone would also reroute
+      # pre-existing API callers.
+      def autonomous_execution?
+        return false unless Workflow::AUTONOMOUS_TRIGGER_SOURCES.include?(trigger_source.to_s)
+
+        current_user&.service_account? && service_account == current_user
+      end
 
       def composite_identity_enabled?
-        @service_account&.composite_identity_enforced
+        !!@service_account&.composite_identity_enforced
+      end
+
+      # True when the flag and the token's actual identities claim disagree
+      # about whether this should be a composite-identity token.
+      def composite_identity_mismatch?(token_is_composite)
+        composite_identity_enabled? != token_is_composite
       end
 
       def ai_feature
-        code_review_v1 = ::Ai::Catalog::FoundationalFlow['code_review/v1'].foundational_flow_reference
-        sast_fp_detection_v1 = ::Ai::Catalog::FoundationalFlow['sast_fp_detection/v1'].foundational_flow_reference
-        secrets_fp_detection_v1 = ::Ai::Catalog::FoundationalFlow['secrets_fp_detection/v1'].foundational_flow_reference
-        resolve_sast_vuln_v1 =
-          ::Ai::Catalog::FoundationalFlow['resolve_sast_vulnerability/v1'].foundational_flow_reference
+        flow = ::Ai::Catalog::FoundationalFlow[workflow_definition]
+        flow&.resolve_ai_feature(
+          current_user: current_user, container: container, additional_context: additional_context
+        )&.to_sym ||
+          :duo_agent_platform
+      end
 
-        security_review_v1 = ::Ai::Catalog::FoundationalFlow['security_review/v1'].foundational_flow_reference
-
-        resolve_dependency_bump_v1 =
-          ::Ai::Catalog::FoundationalFlow['resolve_dependency_bump/experimental'].foundational_flow_reference
-
-        return :review_merge_request_dap if workflow_definition == code_review_v1
-        return :sast_vulnerability_fp_detection if workflow_definition == sast_fp_detection_v1
-        return :secret_vulnerability_fp_detection if workflow_definition == secrets_fp_detection_v1
-        return :sast_vulnerability_resolution if workflow_definition == resolve_sast_vuln_v1
-        return :security_review if workflow_definition == security_review_v1
-        return :resolve_dependency_bump if workflow_definition == resolve_dependency_bump_v1
-
-        :duo_agent_platform
+      def governance_ceiling_enabled?
+        ::Ai::DuoWorkflows::GovernanceCeiling.enabled?(container)
       end
 
       def resolve_tools
-        empty_hash = { pre_approved_tools: [], denied_tools: [] }
-        return empty_hash unless container
-        return empty_hash unless Feature.enabled?(:gitlab_duo_governance_settings, container)
+        ::Ai::ToolRules::SessionPolicyService.new(container: container, surface: surface, user: acting_user).execute
+      end
 
-        namespace = container.root_ancestor
-
-        result = ::Ai::ToolRules::ResolutionService.new(
-          namespace: namespace,
-          surface: ::Ai::ToolRules::GovernanceSurface.for(
-            environment: environment, container: container, workflow_definition: workflow_definition
-          ) || :web,
-          project: container.is_a?(::Project) ? container : nil
-        ).execute
-
-        result.success? ? result.payload : empty_hash
+      # The workflow's own user, as in ToolAccessPoliciesService: the caller can be its service account.
+      def acting_user
+        workflow_id ? ::Ai::DuoWorkflows::Workflow.find(workflow_id).user : current_user
       end
     end
   end

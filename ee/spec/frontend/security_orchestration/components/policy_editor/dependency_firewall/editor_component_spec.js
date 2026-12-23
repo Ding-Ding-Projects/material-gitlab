@@ -1,185 +1,531 @@
 import Ajv from 'ajv/dist/2020';
-import AjvFormats from 'ajv-formats';
-import { safeLoad } from 'js-yaml';
-import waitForPromises from 'helpers/wait_for_promises';
+import { parse } from 'yaml';
+import { GlSegmentedControl } from '@gitlab/ui';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import { RENDER_ALL_SLOTS_TEMPLATE, stubComponent } from 'helpers/stub_component';
 import EditorComponent, {
   DEFAULT_DEPENDENCY_FIREWALL_POLICY,
 } from 'ee/security_orchestration/components/policy_editor/dependency_firewall/editor_component.vue';
 import EditorLayout from 'ee/security_orchestration/components/policy_editor/editor_layout.vue';
+import RuleList from 'ee/security_orchestration/components/policy_editor/dependency_firewall/rule/rule_list.vue';
+import PolicyDetailsCard from 'ee/security_orchestration/components/policy_editor/dependency_firewall/components/policy_details_card.vue';
+import PolicyScopeCard from 'ee/security_orchestration/components/policy_editor/dependency_firewall/components/policy_scope_card.vue';
+import SectionHeading from 'ee/security_orchestration/components/policy_editor/dependency_firewall/components/section_heading.vue';
+import DisabledSection from 'ee/security_orchestration/components/policy_editor/disabled_section.vue';
+import BypassSettings from 'ee/security_orchestration/components/policy_editor/dependency_firewall/advanced_settings/bypass_settings.vue';
+import FallbackBehaviorSettings from 'ee/security_orchestration/components/policy_editor/dependency_firewall/advanced_settings/fallback_behavior_settings.vue';
+import { buildDefaultRuleForType } from 'ee/security_orchestration/components/policy_editor/dependency_firewall/utils';
+import { removeIdsFromPolicy } from 'ee/security_orchestration/components/policy_editor/utils';
 import {
+  RULE_TYPE_LICENSE,
+  RULE_TYPE_MALICIOUS,
+  RULE_TYPE_PACKAGE_VERSION,
+  RULE_TYPE_RISK_SEVERITY,
+  RULE_TYPE_AGE,
+} from 'ee/security_orchestration/components/policy_editor/dependency_firewall/constants';
+import {
+  EDITOR_MODE_RULE,
   EDITOR_MODE_YAML,
-  SECURITY_POLICY_ACTIONS,
+  SETTING_SECTION_DISABLE_ERROR,
 } from 'ee/security_orchestration/components/policy_editor/constants';
-import { DEPENDENCY_FIREWALL_POLICY_TYPE } from 'ee/security_orchestration/components/constants';
-import { ASSIGNED_POLICY_PROJECT } from 'ee_jest/security_orchestration/mocks/mock_data';
 import PolicySchema from '../../../../../../app/validators/json_schemas/security_orchestration_policy.json';
 
-const mockExistingPolicy = {
-  name: 'existing-dfw-policy',
-  enabled: true,
-  enforcement_type: 'enforced',
-  rules: [{ type: 'license' }],
-};
+// ajv cannot compile the full policy schema - an unrelated cron `pattern` in it is not a
+// valid unicode-mode regex - so validate against the `dependency_firewall_policy` subtree,
+// carrying `$defs` over for its `$ref`s. Strict mode is off because the schema declares
+// draft 2020-12 but still uses the draft-07 `additionalItems` keyword.
+const ajv = new Ajv({ strict: false, allowMatchingProperties: true });
+const validate = ajv.compile({
+  $schema: PolicySchema.$schema,
+  $defs: PolicySchema.$defs,
+  type: 'object',
+  required: ['dependency_firewall_policy'],
+  properties: {
+    dependency_firewall_policy: PolicySchema.properties.dependency_firewall_policy,
+  },
+});
 
-const mockExistingPolicyYaml = `dependency_firewall_policy:
-  - name: existing-dfw-policy
-    enabled: true
-    enforcement_type: enforced
-    rules:
-      - type: license
-`;
-
-describe('DependencyFirewall EditorComponent', () => {
+describe('DependencyFirewallEditorComponent', () => {
   let wrapper;
 
-  const factory = ({ propsData = {} } = {}) => {
+  const createWrapper = ({ propsData = {}, features = {}, stubs = {} } = {}) => {
     wrapper = shallowMountExtended(EditorComponent, {
       propsData: {
-        selectedPolicyType: DEPENDENCY_FIREWALL_POLICY_TYPE,
+        existingPolicy: null,
         isCreating: false,
         isDeleting: false,
         isEditing: false,
+        selectedPolicyType: 'dependency_firewall_policy',
         ...propsData,
       },
+      provide: { features },
+      stubs,
     });
   };
 
-  const factoryWithExistingPolicy = ({ policy = {} } = {}) => {
-    return factory({
+  const findEditorLayout = () => wrapper.findComponent(EditorLayout);
+
+  it('defaults to rule mode with both modes available', () => {
+    createWrapper();
+    expect(findEditorLayout().props('defaultEditorMode')).toBe(EDITOR_MODE_RULE);
+    expect(findEditorLayout().props('editorModes')).toEqual([
+      expect.objectContaining({ value: EDITOR_MODE_RULE }),
+      expect.objectContaining({ value: EDITOR_MODE_YAML }),
+    ]);
+  });
+
+  it('renders the rule list seeded from the default policy YAML with no rules', () => {
+    createWrapper();
+    expect(wrapper.findComponent(RuleList).props('rules')).toEqual([]);
+  });
+
+  it('renders the policy details card seeded from the default policy YAML', () => {
+    createWrapper();
+    expect(wrapper.findComponent(PolicyDetailsCard).props('enforcementType')).toBe('warn');
+  });
+
+  it('updates the yaml editor value when a rule changes', async () => {
+    createWrapper();
+    const initialYaml = findEditorLayout().props('yamlEditorValue');
+
+    await wrapper.findComponent(RuleList).vm.$emit('changed', [{ type: 'license', denied: [] }]);
+
+    expect(findEditorLayout().props('yamlEditorValue')).not.toBe(initialYaml);
+    expect(findEditorLayout().props('yamlEditorValue')).toContain('type: license');
+  });
+
+  it('updates the yaml editor value when the enforcement type changes', async () => {
+    createWrapper();
+    await wrapper.findComponent(PolicyDetailsCard).vm.$emit('change-enforcement-type', 'enforced');
+    expect(findEditorLayout().props('yamlEditorValue')).toContain('enforcement_type: enforced');
+  });
+
+  it('updates the yaml editor value when the policy details card changes a property', async () => {
+    createWrapper();
+    await wrapper.findComponent(PolicyDetailsCard).vm.$emit('update-property', 'name', 'Card name');
+    expect(findEditorLayout().props('yamlEditorValue')).toContain('name: Card name');
+  });
+
+  it('removes the policy scope when the policy scope card emits remove-property', async () => {
+    createWrapper();
+    expect(findEditorLayout().props('yamlEditorValue')).toContain('policy_scope:');
+
+    await wrapper.findComponent(PolicyScopeCard).vm.$emit('remove-property', 'policy_scope');
+
+    expect(findEditorLayout().props('yamlEditorValue')).not.toContain('policy_scope:');
+  });
+
+  it('updates the yaml editor value when a policy property changes', async () => {
+    createWrapper();
+    await findEditorLayout().vm.$emit('update-property', 'name', 'My DFW Policy');
+    expect(findEditorLayout().props('yamlEditorValue')).toContain('name: My DFW Policy');
+  });
+
+  it('re-parses the policy object when the yaml pane is edited directly', async () => {
+    createWrapper();
+    await findEditorLayout().vm.$emit(
+      'update-yaml',
+      'dependency_firewall_policy:\n  - name: x\n    enabled: true\n    enforcement_type: warn\n    rules: []\n',
+    );
+    expect(wrapper.findComponent(RuleList).props('rules')).toEqual([]);
+  });
+
+  it('ignores an update-yaml echo of the value it just set, preserving rule ids', async () => {
+    createWrapper();
+    await wrapper
+      .findComponent(RuleList)
+      .vm.$emit('changed', [{ type: 'malicious', denied: [{ is_malicious: true }] }]);
+
+    const rulesBefore = wrapper.findComponent(RuleList).props('rules');
+    const yamlEcho = findEditorLayout().props('yamlEditorValue');
+
+    // Simulates the underlying Monaco editor firing its change event for the
+    // programmatic :value update we just made (not a genuine user edit).
+    await findEditorLayout().vm.$emit('update-yaml', yamlEcho);
+
+    const rulesAfter = wrapper.findComponent(RuleList).props('rules');
+    expect(rulesAfter).toBe(rulesBefore);
+    expect(rulesAfter[0].id).toBe(rulesBefore[0].id);
+  });
+
+  it('emits save with the yaml built from the current yaml editor value', async () => {
+    createWrapper();
+    await findEditorLayout().vm.$emit('save-policy', 'APPEND');
+    expect(wrapper.emitted('save')[0][0]).toMatchObject({ action: 'APPEND' });
+  });
+
+  it('disables the rules and bypass settings sections when the yaml pane has unparseable content', async () => {
+    createWrapper();
+    await findEditorLayout().vm.$emit('update-yaml', 'not: valid: yaml: [');
+
+    const disabledSections = wrapper.findAllComponents(DisabledSection);
+
+    expect(disabledSections).toHaveLength(2);
+    expect(disabledSections.at(0).props('disabled')).toBe(true);
+    expect(disabledSections.at(1).props('disabled')).toBe(true);
+  });
+
+  describe('rules subtitle', () => {
+    const createWrapperWithTitleSlot = (features) => {
+      wrapper = shallowMountExtended(EditorComponent, {
+        propsData: {
+          existingPolicy: null,
+          isCreating: false,
+          isDeleting: false,
+          isEditing: false,
+          selectedPolicyType: 'dependency_firewall_policy',
+        },
+        provide: { features },
+        stubs: {
+          EditorLayout: { template: '<div><slot name="rules" /></div>' },
+          DisabledSection: { template: '<div><slot name="title" /></div>' },
+        },
+      });
+    };
+
+    const findRulesSubtitle = () => wrapper.findComponent(SectionHeading).props('subtitle');
+
+    it.each`
+      features                                                                             | subtitle
+      ${{}}                                                                                | ${'Three kinds of rule, all in one policy.'}
+      ${{ dependency_firewall_package_version: true }}                                     | ${'Four kinds of rule, all in one policy.'}
+      ${{ dependency_firewall_age_rule: true }}                                            | ${'Four kinds of rule, all in one policy.'}
+      ${{ dependency_firewall_package_version: true, dependency_firewall_age_rule: true }} | ${'Five kinds of rule, all in one policy.'}
+    `('shows "$subtitle" with flags $features', ({ features, subtitle }) => {
+      createWrapperWithTitleSlot(features);
+
+      expect(findRulesSubtitle()).toBe(subtitle);
+    });
+  });
+
+  it('renders bypass settings seeded from the default policy YAML', () => {
+    createWrapper();
+    expect(wrapper.findComponent(BypassSettings).props('bypassSettings')).toEqual({});
+  });
+
+  it('updates the yaml editor value when bypass settings change', async () => {
+    createWrapper();
+    await wrapper
+      .findComponent(BypassSettings)
+      .vm.$emit('changed', 'bypass_settings', { users: [{ id: 1 }] });
+
+    expect(findEditorLayout().props('yamlEditorValue')).toContain('bypass_settings');
+    expect(wrapper.findComponent(BypassSettings).props('bypassSettings')).toEqual({
+      users: [{ id: 1 }],
+    });
+  });
+  describe('fallback behavior section', () => {
+    const createFallbackWrapper = ({
+      existingPolicy = null,
+      features = { dependency_firewall_fallback_behavior: true },
+    } = {}) => {
+      createWrapper({
+        propsData: { existingPolicy },
+        features,
+        stubs: {
+          EditorLayout: stubComponent(EditorLayout, { template: RENDER_ALL_SLOTS_TEMPLATE }),
+          DisabledSection,
+          FallbackBehaviorSettings,
+        },
+      });
+    };
+
+    const buildPolicy = (policy) => ({
+      name: 'Fallback policy',
+      enabled: true,
+      enforcement_type: 'enforced',
+      rules: [],
+      ...policy,
+    });
+
+    const findSectionTitles = () =>
+      wrapper.findAllComponents(SectionHeading).wrappers.map((heading) => heading.props('title'));
+    const findFallbackRow = (key) => wrapper.findByTestId(`fallback-behavior-${key}`);
+    const findSelectedAction = (key) =>
+      findFallbackRow(key).findComponent(GlSegmentedControl).props('value');
+    const selectAction = (key, action) =>
+      findFallbackRow(key).findComponent(GlSegmentedControl).vm.$emit('input', action);
+    const findInvalidValueAlert = () => wrapper.findByTestId('fallback-behavior-error');
+    const findRowError = (key) => wrapper.findByTestId(`fallback-behavior-${key}-error`);
+    const findPolicyYaml = () =>
+      parse(findEditorLayout().props('yamlEditorValue')).dependency_firewall_policy[0];
+
+    describe('with dependencyFirewallFallbackBehavior disabled', () => {
+      beforeEach(() => {
+        createFallbackWrapper({ features: {} });
+      });
+
+      it('does not show the "What happens when data is unavailable?" section', () => {
+        expect(findSectionTitles()).not.toContain('What happens when data is unavailable?');
+        expect(wrapper.findComponent(FallbackBehaviorSettings).exists()).toBe(false);
+      });
+    });
+
+    describe('with dependencyFirewallFallbackBehavior enabled', () => {
+      it('shows the section between the rules and "Who can bypass it?"', () => {
+        createFallbackWrapper();
+
+        expect(findSectionTitles()).toEqual([
+          'What should it look for?',
+          'What happens when data is unavailable?',
+          'Who can bypass it?',
+          'Which groups and projects should it apply to?',
+        ]);
+      });
+
+      it('says what the section decides and that the strictest policy wins', () => {
+        createFallbackWrapper();
+
+        const heading = wrapper
+          .findAllComponents(SectionHeading)
+          .wrappers.find((h) => h.props('title') === 'What happens when data is unavailable?');
+
+        expect(heading.props('subtitle')).toBe(
+          "What to do when a package can't be evaluated. The strictest policy wins.",
+        );
+      });
+
+      it('writes only version_unknown to the YAML when Warn is picked for Version', async () => {
+        createFallbackWrapper();
+
+        await selectAction('version-unknown', 'warn');
+
+        expect(findPolicyYaml().fallback_behavior).toEqual({ version_unknown: 'warn' });
+      });
+
+      it('drops a value from the YAML when its row is set back to the default', async () => {
+        createFallbackWrapper({
+          existingPolicy: buildPolicy({
+            fallback_behavior: { version_unknown: 'warn', package_unknown: 'block' },
+          }),
+        });
+
+        await selectAction('version-unknown', 'allow');
+
+        expect(findPolicyYaml().fallback_behavior).toEqual({ package_unknown: 'block' });
+      });
+
+      it('removes fallback_behavior from the YAML when its last value is set back to the default', async () => {
+        createFallbackWrapper({
+          existingPolicy: buildPolicy({ fallback_behavior: { version_unknown: 'warn' } }),
+        });
+
+        await selectAction('version-unknown', 'allow');
+
+        expect(findPolicyYaml()).not.toHaveProperty('fallback_behavior');
+      });
+
+      it('updates the rows when fallback_behavior is edited in the YAML pane', async () => {
+        createFallbackWrapper();
+
+        await findEditorLayout().vm.$emit(
+          'update-yaml',
+          'dependency_firewall_policy:\n  - name: x\n    enabled: true\n    rules: []\n    fallback_behavior:\n      package_unknown: block\n',
+        );
+
+        expect(findSelectedAction('package-unknown')).toBe('block');
+      });
+
+      it('keeps a key it does not know when another row is changed', async () => {
+        createFallbackWrapper({
+          existingPolicy: buildPolicy({ fallback_behavior: { age_unknown: 'block' } }),
+        });
+
+        await selectAction('version-unknown', 'warn');
+
+        expect(findPolicyYaml().fallback_behavior).toEqual({
+          age_unknown: 'block',
+          version_unknown: 'warn',
+        });
+      });
+
+      it('keeps license_unknown and its row when the license rule is removed', async () => {
+        createFallbackWrapper({
+          existingPolicy: buildPolicy({
+            rules: [{ type: 'license', denied: [{ name: 'GPL-3.0' }] }],
+            fallback_behavior: { license_unknown: 'block' },
+          }),
+        });
+
+        await wrapper.findComponent(RuleList).vm.$emit('changed', []);
+
+        expect(findPolicyYaml().fallback_behavior).toEqual({ license_unknown: 'block' });
+        expect(findSelectedAction('license-unknown')).toBe('block');
+      });
+
+      it('emits save with YAML that keeps fallback_behavior', async () => {
+        createFallbackWrapper({
+          existingPolicy: buildPolicy({ fallback_behavior: { version_unknown: 'warn' } }),
+        });
+
+        await findEditorLayout().vm.$emit('save-policy', 'APPEND');
+
+        expect(parse(wrapper.emitted('save')[0][0].policy).fallback_behavior).toEqual({
+          version_unknown: 'warn',
+        });
+      });
+
+      it('disables the section when the yaml pane has unparseable content', async () => {
+        createFallbackWrapper();
+        await findEditorLayout().vm.$emit('update-yaml', 'not: valid: yaml: [');
+
+        const disabledSections = wrapper.findAllComponents(DisabledSection);
+
+        expect(disabledSections).toHaveLength(3);
+        expect(disabledSections.wrappers.every((section) => section.props('disabled'))).toBe(true);
+      });
+
+      it('explains in the settings message that the section cannot be edited', async () => {
+        createFallbackWrapper();
+        await findEditorLayout().vm.$emit('update-yaml', 'not: valid: yaml: [');
+
+        const settingErrors = wrapper
+          .findAllComponents(DisabledSection)
+          .wrappers.filter((section) => section.props('error') === SETTING_SECTION_DISABLE_ERROR);
+
+        expect(settingErrors).toHaveLength(1);
+      });
+
+      describe('with an invalid value for a row', () => {
+        beforeEach(() => {
+          createFallbackWrapper({
+            existingPolicy: buildPolicy({ fallback_behavior: { version_unknown: 'deny' } }),
+          });
+        });
+
+        it('shows the error on that row and leaves the YAML as written', () => {
+          expect(findRowError('version-unknown').text()).toBe(
+            "This value isn't valid. Select Allow, Warn, or Block.",
+          );
+          expect(findInvalidValueAlert().exists()).toBe(false);
+          expect(findPolicyYaml().fallback_behavior).toEqual({ version_unknown: 'deny' });
+        });
+
+        it('clears the error once a value is picked', async () => {
+          await selectAction('version-unknown', 'warn');
+
+          expect(findRowError('version-unknown').exists()).toBe(false);
+          expect(findPolicyYaml().fallback_behavior).toEqual({ version_unknown: 'warn' });
+        });
+      });
+
+      describe('with fallback_behavior written as a string', () => {
+        beforeEach(() => {
+          createFallbackWrapper({ existingPolicy: buildPolicy({ fallback_behavior: 'warn' }) });
+        });
+
+        it('shows the invalid value alert', () => {
+          expect(findInvalidValueAlert().exists()).toBe(true);
+        });
+
+        it('removes fallback_behavior when a row default is picked', async () => {
+          await selectAction('version-unknown', 'allow');
+
+          expect(findPolicyYaml()).not.toHaveProperty('fallback_behavior');
+          expect(findInvalidValueAlert().exists()).toBe(false);
+        });
+      });
+    });
+  });
+});
+
+describe('DependencyFirewallEditorComponent with an existing policy', () => {
+  let wrapper;
+
+  const existingPolicy = {
+    name: 'Existing DFW policy',
+    description: 'Blocks GPL licenses',
+    enabled: true,
+    enforcement_type: 'enforced',
+    policy_scope: { projects: { excluding: [] } },
+    rules: [{ type: 'license', denied: [{ name: 'GPL-3.0' }] }],
+    bypass_settings: { users: [{ id: 7 }] },
+  };
+
+  const createWrapper = () => {
+    wrapper = shallowMountExtended(EditorComponent, {
       propsData: {
-        assignedPolicyProject: ASSIGNED_POLICY_PROJECT,
-        existingPolicy: { ...mockExistingPolicy, ...policy },
+        existingPolicy,
+        isCreating: false,
+        isDeleting: false,
         isEditing: true,
+        selectedPolicyType: 'dependency_firewall_policy',
       },
     });
   };
 
   const findEditorLayout = () => wrapper.findComponent(EditorLayout);
 
-  describe('default state (new policy)', () => {
-    beforeEach(() => {
-      factory();
-    });
-
-    it('renders EditorLayout', () => {
-      expect(findEditorLayout().exists()).toBe(true);
-    });
-
-    it('initializes with default YAML', () => {
-      expect(findEditorLayout().props('yamlEditorValue')).toBe(DEFAULT_DEPENDENCY_FIREWALL_POLICY);
-    });
-
-    it('starts in YAML-only mode', () => {
-      expect(findEditorLayout().props('defaultEditorMode')).toBe(EDITOR_MODE_YAML);
-    });
-
-    it('exposes only YAML mode option', () => {
-      const modes = findEditorLayout().props('editorModes');
-      expect(modes).toHaveLength(1);
-      expect(modes[0].value).toBe(EDITOR_MODE_YAML);
-    });
-
-    it('passes correct loading state props', () => {
-      expect(findEditorLayout().props('isEditing')).toBe(false);
-      expect(findEditorLayout().props('isRemovingPolicy')).toBe(false);
-      expect(findEditorLayout().props('isUpdatingPolicy')).toBe(false);
-    });
-  });
-
-  describe('with existing policy', () => {
-    beforeEach(() => {
-      factoryWithExistingPolicy();
-    });
-
-    it('initializes YAML from existing policy', () => {
-      expect(findEditorLayout().props('yamlEditorValue')).toBe(mockExistingPolicyYaml);
-    });
-
-    it('passes isEditing prop', () => {
-      expect(findEditorLayout().props('isEditing')).toBe(true);
-    });
-  });
-
-  describe('YAML update', () => {
-    it('updates yamlEditorValue when update-yaml is emitted', async () => {
-      factory();
-      const newYaml = `dependency_firewall_policy:\n  - name: updated\n    enabled: false\n    enforcement_type: enforced\n    rules:\n      - type: license\n`;
-
-      await findEditorLayout().vm.$emit('update-yaml', newYaml);
-
-      expect(findEditorLayout().props('yamlEditorValue')).toBe(newYaml);
-    });
-  });
-
-  describe('save flow', () => {
-    it('emits save with correct action on save-policy', async () => {
-      factory();
-      findEditorLayout().vm.$emit('save-policy');
-      await waitForPromises();
-
-      expect(wrapper.emitted('save')).toHaveLength(1);
-      expect(wrapper.emitted('save')[0][0]).toMatchObject({
-        action: undefined,
-      });
-      expect(wrapper.emitted('save')[0][0].policy).toContain('type: dependency_firewall_policy');
-    });
-
-    it('emits save with REPLACE action when save-policy emits action', async () => {
-      factoryWithExistingPolicy();
-      findEditorLayout().vm.$emit('save-policy', SECURITY_POLICY_ACTIONS.REPLACE);
-      await waitForPromises();
-
-      expect(wrapper.emitted('save')[0][0]).toMatchObject({
-        action: SECURITY_POLICY_ACTIONS.REPLACE,
-      });
-    });
-
-    it('emits save with REMOVE action on remove-policy', async () => {
-      factoryWithExistingPolicy();
-      findEditorLayout().vm.$emit('remove-policy');
-      await waitForPromises();
-
-      expect(wrapper.emitted('save')[0][0]).toMatchObject({
-        action: SECURITY_POLICY_ACTIONS.REMOVE,
-      });
+  it('seeds the yaml editor and rule list from the existing policy, not the defaults', () => {
+    createWrapper();
+    expect(findEditorLayout().props('yamlEditorValue')).toContain('name: Existing DFW policy');
+    expect(wrapper.findComponent(RuleList).props('rules')).toEqual([
+      expect.objectContaining(existingPolicy.rules[0]),
+    ]);
+    expect(wrapper.findComponent(PolicyDetailsCard).props('enforcementType')).toBe('enforced');
+    expect(wrapper.findComponent(BypassSettings).props('bypassSettings')).toEqual({
+      users: [{ id: 7 }],
     });
   });
 });
 
 describe('DEFAULT_DEPENDENCY_FIREWALL_POLICY', () => {
-  // ajv cannot compile the full policy schema - an unrelated cron `pattern` in it is not a
-  // valid unicode-mode regex - so validate against the `dependency_firewall_policy` subtree,
-  // carrying `$defs` over for its `$ref`s. Strict mode is off because the schema declares
-  // draft 2020-12 but still uses the draft-07 `additionalItems` keyword.
-  const ajv = new Ajv({ strict: false, allowMatchingProperties: true });
-  AjvFormats(ajv);
-  const validate = ajv.compile({
-    $schema: PolicySchema.$schema,
-    $defs: PolicySchema.$defs,
-    type: 'object',
-    required: ['dependency_firewall_policy'],
-    properties: {
-      dependency_firewall_policy: PolicySchema.properties.dependency_firewall_policy,
-    },
+  const parsed = () => parse(DEFAULT_DEPENDENCY_FIREWALL_POLICY);
+
+  it('is intentionally invalid until a name and at least one rule are added', () => {
+    // By design: an empty name and no rules guide the user to fill them in,
+    // rather than showing pre-filled example data that looks real.
+    // minLength/minItems in the schema surface that at save time.
+    expect(parsed()).not.toValidateJsonSchema(validate);
+
+    const policy = parsed().dependency_firewall_policy[0];
+    expect(policy.name).toBe('');
+    expect(policy.rules).toEqual([]);
   });
 
-  const parsed = () => safeLoad(DEFAULT_DEPENDENCY_FIREWALL_POLICY, { json: true });
+  it('rejects a risk_severity rule whose row has no severity selected yet', () => {
+    const policy = parsed();
+    policy.dependency_firewall_policy[0].name = 'A valid name';
+    policy.dependency_firewall_policy[0].rules = [
+      removeIdsFromPolicy(buildDefaultRuleForType(RULE_TYPE_RISK_SEVERITY)),
+    ];
 
-  it('is valid against the security orchestration policy schema', () => {
-    expect(parsed()).toValidateJsonSchema(validate);
-  });
-
-  it('offers all three dependency firewall rule types', () => {
-    const { rules } = parsed().dependency_firewall_policy[0];
-
-    expect(rules.map(({ type }) => type)).toEqual(['license', 'vulnerability', 'malicious']);
+    expect(policy).not.toValidateJsonSchema(validate);
   });
 
   it('rejects a rule that omits both denied and allowed', () => {
     const policy = parsed();
+    policy.dependency_firewall_policy[0].name = 'A valid name';
     policy.dependency_firewall_policy[0].rules = [{ type: 'license' }];
 
     expect(policy).not.toValidateJsonSchema(validate);
+  });
+
+  it('validates a fully filled-in policy covering all rule types', () => {
+    const policy = parsed();
+    const firstPolicy = policy.dependency_firewall_policy[0];
+
+    firstPolicy.name = 'A fully configured policy';
+    firstPolicy.description =
+      'Covers license, malicious, risk_severity, package_version and age rules';
+    firstPolicy.rules = [
+      { ...buildDefaultRuleForType(RULE_TYPE_LICENSE), denied: [{ name: 'MIT' }] },
+      buildDefaultRuleForType(RULE_TYPE_MALICIOUS),
+      {
+        ...buildDefaultRuleForType(RULE_TYPE_RISK_SEVERITY),
+        // The default row has no severity yet, which the schema rejects on purpose.
+        denied: [{ severity: 'critical', threshold: 0 }],
+      },
+      {
+        ...buildDefaultRuleForType(RULE_TYPE_PACKAGE_VERSION),
+        denied: [{ name: 'lodash', version: '4.17.20' }],
+        allowed: [{ name: 'left-pad', version: '1.3.0' }],
+      },
+      buildDefaultRuleForType(RULE_TYPE_AGE),
+    ];
+    firstPolicy.bypass_settings = { users: [{ id: 1 }], access_tokens: [{ id: 2 }] };
+    policy.dependency_firewall_policy[0] = removeIdsFromPolicy(firstPolicy);
+
+    expect(policy).toValidateJsonSchema(validate);
   });
 });

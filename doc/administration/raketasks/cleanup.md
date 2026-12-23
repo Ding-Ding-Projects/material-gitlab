@@ -1,7 +1,7 @@
 ---
-stage: GitLab Delivery
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Clean up Rake tasks
 ---
 
@@ -94,6 +94,58 @@ Example output:
 $ sudo gitlab-rake gitlab:cleanup:orphan_lfs_files
 I, [2020-01-08T20:51:17.148765 #43765]  INFO -- : Removed unreferenced LFS files: 12
 ```
+
+### Remove untracked LFS objects from object storage
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/391317) in GitLab 19.8.
+
+{{< /history >}}
+
+The `gitlab:cleanup:orphan_lfs_files` task removes only unreferenced `lfs_objects` database records
+and their associated files.
+To clean up untracked files in object storage,
+which are files with no matching `lfs_objects` database record,
+run `gitlab:cleanup:untracked_object_storage_files` with `BUCKETS=lfs`.
+
+Prerequisites:
+
+- Object storage enabled for LFS, with no bucket prefix.
+
+To find untracked files without changing object storage,
+run the task in dry-run mode, which is the default:
+
+{{< tabs >}}
+
+{{< tab title="Linux package (Omnibus)" >}}
+
+```shell
+sudo gitlab-rake gitlab:cleanup:untracked_object_storage_files BUCKETS=lfs
+```
+
+{{< /tab >}}
+
+{{< tab title="Self-compiled (source)" >}}
+
+```shell
+bundle exec rake gitlab:cleanup:untracked_object_storage_files BUCKETS=lfs RAILS_ENV=production
+```
+
+{{< /tab >}}
+
+{{< /tabs >}}
+
+For the `lfs` bucket, the task skips objects modified in the last 24 hours or without a modification time.
+This protects LFS uploads that are still in progress.
+Other buckets have no such skip, so keep `BUCKETS=lfs` in the command.
+
+To change object storage, add one of these options to the command:
+
+- Set `DRY_RUN=false` to move untracked files to the `lost_and_found` directory in the bucket.
+- Set `DRY_RUN=false DELETE=true` to permanently delete untracked files instead of moving them to `lost_and_found`.
+
+If you omit `BUCKETS`, the task processes all supported buckets and lists them in its output.
 
 ## Clean up project upload files
 
@@ -209,7 +261,7 @@ This command:
 
 - Scans through the entire artifacts folder.
 - Checks which files still have a record in the database.
-- If no database record is found, the file and directory is deleted from disk.
+- If no database record is found, the file and directory are deleted from disk.
 
 By default, this task does not delete anything but shows what it can
 delete. Run the command with `DRY_RUN=false` if you actually want to
@@ -240,6 +292,148 @@ level with `NICENESS`. Below are the valid levels, but consult
 - `1` or `Realtime`
 - `2` or `Best-effort` (default)
 - `3` or `Idle`
+
+## Clean up orphaned package files
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/632256) in GitLab 19.6.
+
+{{< /history >}}
+
+> [!note]
+> This task doesn't work for packages stored on
+> [object storage](../object_storage.md).
+
+When you delete a project, its package files can remain on disk in the
+[package registry local storage path](../packages/_index.md#change-the-local-storage-path).
+To find and move these orphaned package files:
+
+{{< tabs >}}
+
+{{< tab title="Linux package (Omnibus)" >}}
+
+```shell
+sudo gitlab-rake gitlab:cleanup:orphan_package_files
+```
+
+{{< /tab >}}
+
+{{< tab title="Self-compiled (source)" >}}
+
+```shell
+bundle exec rake gitlab:cleanup:orphan_package_files RAILS_ENV=production
+```
+
+{{< /tab >}}
+
+{{< /tabs >}}
+
+This task:
+
+- Scans the top-level hashed directories of the packages storage path.
+- Checks each directory against the projects in the database, and the groups that have Debian distributions.
+- Lists each directory without a matching project or group, with its size and the total size.
+- Skips a directory with a file changed in the last 24 hours. A later run handles it.
+
+By default, the task doesn't change anything.
+To move the orphaned directories to the lost and found directory, run the task with `DRY_RUN=false`:
+
+```shell
+sudo gitlab-rake gitlab:cleanup:orphan_package_files DRY_RUN=false
+```
+
+The task moves directories to `<packages storage path>/-/package-lost-found/` and keeps their relative paths.
+The task never deletes files.
+If the task cannot measure or move a directory, it logs an error for that directory and ends with the count of failed directories.
+After you confirm the package registry works as expected, delete the lost and found directory.
+To restore a directory, move it back to the same relative path under the packages storage path.
+
+Example output:
+
+```shell
+$ sudo gitlab-rake gitlab:cleanup:orphan_package_files
+
+I, [2026-10-07T10:15:02.123456 #4321]  INFO -- : Looking for orphaned package files to clean up. Dry run...
+I, [2026-10-07T10:15:03.234567 #4321]  INFO -- : Can move to lost and found /var/opt/gitlab/gitlab-rails/shared/packages/4f/c8/4fc82b26aecb47d2868c4efbe3581732a3e7cbcc6c2efb32062c08170a05eeb8 -> /var/opt/gitlab/gitlab-rails/shared/packages/-/package-lost-found/4f/c8/4fc82b26aecb47d2868c4efbe3581732a3e7cbcc6c2efb32062c08170a05eeb8 (12.5 MB)
+I, [2026-10-07T10:15:03.345678 #4321]  INFO -- : Found 1 orphaned package directories, total size 12.5 MB
+I, [2026-10-07T10:15:03.456789 #4321]  INFO -- : To clean up these files run this command with DRY_RUN=false
+
+$ sudo gitlab-rake gitlab:cleanup:orphan_package_files DRY_RUN=false
+
+I, [2026-10-07T10:16:10.123456 #4400]  INFO -- : Looking for orphaned package files to clean up...
+I, [2026-10-07T10:16:11.234567 #4400]  INFO -- : Did move to lost and found /var/opt/gitlab/gitlab-rails/shared/packages/4f/c8/4fc82b26aecb47d2868c4efbe3581732a3e7cbcc6c2efb32062c08170a05eeb8 -> /var/opt/gitlab/gitlab-rails/shared/packages/-/package-lost-found/4f/c8/4fc82b26aecb47d2868c4efbe3581732a3e7cbcc6c2efb32062c08170a05eeb8 (12.5 MB)
+I, [2026-10-07T10:16:11.345678 #4400]  INFO -- : Moved 1 orphaned package directories, total size 12.5 MB
+```
+
+## Remove orphaned pool repository records for removed storages
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/616939) in GitLab 19.4.
+
+{{< /history >}}
+
+If you permanently remove a Gitaly storage from your configuration, database
+records for object deduplication pools on that storage can be left behind.
+These records cannot be cleaned up by regular housekeeping because the
+storage they reference no longer exists.
+
+This Rake task deletes `pool_repositories` database records that:
+
+- Are on one of the storages you specify.
+- Have no source project.
+- Are not referenced by any project.
+
+Records still referenced by a project are never deleted, and are reported in
+the task output instead.
+
+> [!warning]
+> Only pass storages that have been permanently removed and whose data is
+> gone. The task refuses to run if any given storage is present in your
+> current Gitaly configuration. Deleted records can only be restored from the
+> generated CSV file.
+> Run this task on a node that has your complete Gitaly storage
+> configuration, such as a Rails node. On a node with only partial
+> configuration, the safety check cannot detect that a storage is still
+> in use.
+
+By default, the task runs in dry-run mode: it writes the records it would
+delete to the CSV file given in `OUTPUT_FILE` without deleting anything.
+Review that file first:
+
+```shell
+sudo gitlab-rake gitlab:pool_repositories:cleanup_orphaned_on_missing_shards \
+  SHARD_NAMES=old-storage-1,old-storage-2 OUTPUT_FILE=/tmp/orphaned_pools.csv
+```
+
+To delete the records, run the command again with `DRY_RUN=false`.
+Set the required `DELETED_IDS_FILE` to a path different from `OUTPUT_FILE`:
+
+```shell
+sudo gitlab-rake gitlab:pool_repositories:cleanup_orphaned_on_missing_shards \
+  SHARD_NAMES=old-storage-1,old-storage-2 OUTPUT_FILE=/tmp/deleted_pools.csv \
+  DELETED_IDS_FILE=/tmp/deleted_pool_ids.csv DRY_RUN=false
+```
+
+`OUTPUT_FILE` is a recovery CSV with all database columns and the shard name.
+Keep this file safe for recovery.
+The task writes and flushes each batch to the CSV before deletion, then deletes only backed-up IDs
+that still meet the original conditions.
+Backed-up records can survive if they gain a source or member project.
+Newly eligible records without a backup wait for the next run.
+
+Real runs also create the file specified by `DELETED_IDS_FILE`, an audit CSV with a single `Pool ID` column
+from the actual `DELETE RETURNING` results.
+This file identifies deleted records, while the recovery CSV can include records that survived.
+A crash after deletion but before the audit write can leave the audit incomplete.
+The recovery data has already been written.
+Dry runs require only `OUTPUT_FILE` and create only the recovery CSV.
+
+Completion logs report the total records in the recovery CSV and the total deleted IDs.
+The CSV files contain headers and data only, with no total row.
+The task refuses to run if any file it would write already exists.
+Use a new output path for each run.
 
 ## Remove expired ActiveSession lookup keys
 

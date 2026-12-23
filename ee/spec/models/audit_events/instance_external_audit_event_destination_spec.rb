@@ -9,28 +9,6 @@ RSpec.describe AuditEvents::InstanceExternalAuditEventDestination, feature_categ
     subject(:destination_without_verification_token) do
       create(:instance_external_audit_event_destination, verification_token: nil)
     end
-
-    let_it_be(:audit_event) { create(:audit_event, :instance_event) }
-    let_it_be(:audit_operation) { 'event_type_filters_created' }
-    let_it_be(:destination_with_filters_of_given_type) { create(:instance_external_audit_event_destination) }
-    let_it_be(:filter1) do
-      create(:audit_events_streaming_instance_event_type_filter,
-        instance_external_audit_event_destination: destination_with_filters_of_given_type,
-        audit_event_type: 'event_type_filters_created')
-    end
-
-    let_it_be(:filter2) do
-      create(:audit_events_streaming_instance_event_type_filter,
-        instance_external_audit_event_destination: destination_with_filters_of_given_type,
-        audit_event_type: 'event_type_filters_deleted')
-    end
-
-    let_it_be(:destination_with_filters) { create(:instance_external_audit_event_destination) }
-    let!(:filter3) do
-      create(:audit_events_streaming_instance_event_type_filter,
-        instance_external_audit_event_destination: destination_with_filters,
-        audit_event_type: 'event_type_filters_deleted')
-    end
   end
 
   it_behaves_like 'includes Limitable concern'

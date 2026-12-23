@@ -25,7 +25,7 @@ RSpec.describe Groups::SshCertificates::CreateService, '#execute', feature_categ
 
     it 'fails with validation error' do
       response = service.execute
-      expect(response.success?).to eq(false)
+      expect(response.success?).to be(false)
       expect(response.errors.first).to eq("Validation failed: Title can't be blank")
     end
   end
@@ -35,7 +35,7 @@ RSpec.describe Groups::SshCertificates::CreateService, '#execute', feature_categ
 
     it 'fails with validation error' do
       response = service.execute
-      expect(response.success?).to eq(false)
+      expect(response.success?).to be(false)
       expect(response.errors.first).to eq("Validation failed: Invalid key")
     end
   end
@@ -45,7 +45,7 @@ RSpec.describe Groups::SshCertificates::CreateService, '#execute', feature_categ
 
     it 'fails with validation error' do
       response = service.execute
-      expect(response.success?).to eq(false)
+      expect(response.success?).to be(false)
       expect(response.errors.first).to eq("Validation failed: Invalid key")
     end
   end

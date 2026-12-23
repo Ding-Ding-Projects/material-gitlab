@@ -8,7 +8,9 @@ module Gitlab
           attr_reader :dast_profile, :current_user
 
           def initialize(query_ctx, dast_profile)
-            raise ArgumentError, 'only DastSiteProfile or DastScannerProfile are allowed' if !dast_profile.is_a?(DastSiteProfile) && !dast_profile.is_a?(DastScannerProfile)
+            if !dast_profile.is_a?(DastSiteProfile) && !dast_profile.is_a?(DastScannerProfile)
+              raise ArgumentError, 'only DastSiteProfile or DastScannerProfile are allowed'
+            end
 
             @dast_profile = Gitlab::Graphql::Lazy.force(dast_profile)
             @current_user = query_ctx[:current_user]

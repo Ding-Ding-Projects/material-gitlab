@@ -8,8 +8,8 @@ module EE
       include Loggable
 
       override :execute
-      def execute(skip_authorization: false)
-        super(skip_authorization: skip_authorization).tap do |protected_branch_service|
+      def execute(skip_authorization: false, skip_rate_limit: false)
+        super.tap do |protected_branch_service|
           log_audit_event(protected_branch_service, :add)
         end
       end
@@ -18,12 +18,13 @@ module EE
 
       override :save_protected_branch
       def save_protected_branch
-        protected_branch.code_owner_approval_required = false unless project_or_group.feature_available?(:code_owner_approval_required)
+        unless project_or_group.feature_available?(:code_owner_approval_required)
+          protected_branch.code_owner_approval_required = false
+        end
 
         super
 
         sync_code_owner_approval_rules
-        track_onboarding_progress
 
         protected_branch
       end
@@ -48,26 +49,24 @@ module EE
       end
 
       def merge_requests_for_wildcard_branch
-        project_or_group.merge_requests
-          .open_and_closed
+        candidate_merge_requests
           .by_target_branch_wildcard(protected_branch.name)
           .preload_source_project
           .select(&:source_project)
       end
 
       def merge_requests_for_branch
-        project_or_group.merge_requests
-          .open_and_closed
+        candidate_merge_requests
           .by_target_branch(protected_branch.name)
           .preload_source_project
           .select(&:source_project)
       end
 
-      def track_onboarding_progress
-        return if project_or_group.is_a?(Group) # Group-level MVC does not support this currently
-        return unless protected_branch.code_owner_approval_required
-
-        ::Onboarding::ProgressService.new(project_or_group.namespace).execute(action: :code_owners_enabled)
+      # A closed merge request cannot be merged, and reopening one clears its merge
+      # ref so the next mergeability check reloads the merge head diff and resyncs
+      # code owner rules. Syncing here only adds Gitaly calls to the request.
+      def candidate_merge_requests
+        project_or_group.merge_requests.opened
       end
     end
   end

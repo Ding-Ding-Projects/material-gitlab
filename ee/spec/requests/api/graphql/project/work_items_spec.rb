@@ -8,10 +8,12 @@ RSpec.describe 'getting a work item list for a project', feature_category: :team
   let_it_be(:group) { create(:group) }
   let_it_be(:project) { create(:project, :public, group: group) }
   let_it_be(:current_user) { create(:user) }
+  let_it_be(:current_user_pat) { create(:personal_access_token, user: current_user) }
 
   let(:items_data) { graphql_data['project']['workItems']['edges'] }
   let(:item_ids) { graphql_dig_at(items_data, :node, :id) }
   let(:item_filter_params) { {} }
+  let(:api_tokens) { { current_user_pat.user => current_user_pat } }
 
   let(:fields) do
     <<~QUERY
@@ -74,6 +76,8 @@ RSpec.describe 'getting a work item list for a project', feature_category: :team
       end
 
       it 'avoids N+1 queries', :use_sql_query_cache do
+        post_graphql(query, current_user: current_user)
+
         control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
           post_graphql(query, current_user: current_user)
         end
@@ -97,11 +101,62 @@ RSpec.describe 'getting a work item list for a project', feature_category: :team
       end
     end
 
+    context 'when filtering by progress widget' do
+      let_it_be(:low) { create(:work_item, :objective, project: project) }
+      let_it_be(:high) { create(:work_item, :objective, project: project) }
+      let_it_be(:without_progress) { create(:work_item, :objective, project: project) }
+
+      let(:fields) { 'edges { node { id } }' }
+
+      before_all do
+        create(:progress, work_item: low, progress: 20)
+        create(:progress, work_item: high, progress: 80)
+      end
+
+      before do
+        stub_licensed_features(okrs: true)
+      end
+
+      context 'with a range' do
+        let(:item_filter_params) { 'progressWidget: { greaterThanOrEqualTo: 50, lessThanOrEqualTo: 100 }' }
+
+        it 'returns work items with progress in the range' do
+          post_graphql(query, current_user: current_user)
+
+          expect(response).to have_gitlab_http_status(:success)
+          expect(item_ids).to contain_exactly(high.to_global_id.to_s)
+        end
+      end
+
+      context 'without bounds' do
+        let(:item_filter_params) { 'progressWidget: {}' }
+
+        it 'returns an error' do
+          post_graphql(query, current_user: current_user)
+
+          expect_graphql_errors_to_include(/At least one of \[greaterThanOrEqualTo, lessThanOrEqualTo\] arguments/)
+        end
+      end
+
+      context 'with a value out of range' do
+        let(:item_filter_params) { 'progressWidget: { greaterThanOrEqualTo: 101 }' }
+
+        it 'returns an error' do
+          post_graphql(query, current_user: current_user)
+
+          expect_graphql_errors_to_include(/greaterThanOrEqualTo must be less than or equal to 100/)
+        end
+      end
+    end
+
     context 'with legacy requirement widget' do
       let_it_be(:work_item1) { create(:work_item, :requirement, project: project) }
       let_it_be(:work_item2) { create(:work_item, :requirement, project: project) }
       let_it_be(:work_item3) { create(:work_item, :requirement, project: project) }
-      let_it_be(:work_item3_different_project) { create(:work_item, :requirement, iid: work_item3.iid) }
+      let_it_be(:work_item3_different_project) do
+        create(:work_item, :requirement, iid: work_item3.iid,
+          project: create(:project, group: group, creator: project.creator))
+      end
 
       let(:fields) do
         <<~QUERY
@@ -190,11 +245,76 @@ RSpec.describe 'getting a work item list for a project', feature_category: :team
       end
 
       it 'avoids N+1 queries', :use_sql_query_cache do
+        post_graphql(query, current_user: current_user)
+
         control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
           post_graphql(query, current_user: current_user)
         end
 
         create_list(:work_item, 3, :objective, project: project)
+
+        expect { post_graphql(query, current_user: current_user) }.not_to exceed_all_query_limit(control)
+      end
+    end
+
+    context 'with decision log widget' do
+      let_it_be(:work_item1) { create(:work_item, project: project) }
+      let_it_be(:decision1) do
+        create(:work_item_decision, :resolved, work_item: work_item1,
+          resolving_note: create(:note, noteable: work_item1, project: project))
+      end
+
+      let_it_be(:decision1_option) { create(:work_item_decision_option, :selected, decision: decision1) }
+
+      let(:fields) do
+        <<~QUERY
+          edges {
+            node {
+              id
+              widgets {
+                type
+                ... on WorkItemWidgetDecisionLog {
+                  decisions {
+                    nodes {
+                      id
+                      question
+                      resolvedAt
+                      noteUrl
+                      author { id name }
+                      resolvedBy { id name avatarUrl }
+                      options { nodes { id content selected } }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        QUERY
+      end
+
+      before_all do
+        # The decision_log widget is only visible with update_work_item
+        project.add_reporter(current_user)
+      end
+
+      before do
+        stub_licensed_features(ai_workflows: true)
+      end
+
+      it 'avoids N+1 queries', :use_sql_query_cache do
+        post_graphql(query, current_user: current_user)
+
+        control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
+          post_graphql(query, current_user: current_user)
+        end
+
+        # `decisions` is capped at one work item per query (FieldCallCount
+        # limit: 1), so scale decisions within the work item instead
+        3.times do
+          decision = create(:work_item_decision, :resolved, work_item: work_item1,
+            resolving_note: create(:note, noteable: work_item1, project: project))
+          create(:work_item_decision_option, :selected, decision: decision)
+        end
 
         expect { post_graphql(query, current_user: current_user) }.not_to exceed_all_query_limit(control)
       end
@@ -293,7 +413,7 @@ RSpec.describe 'getting a work item list for a project', feature_category: :team
 
     context 'with iteration widget' do
       let_it_be(:iteration_cadence) { create(:iterations_cadence, group: project.group) }
-      let_it_be(:iteration) { create(:iteration, iterations_cadence: iteration_cadence) }
+      let_it_be(:iteration) { create(:iteration, iterations_cadence: iteration_cadence, group: group) }
       let_it_be(:work_item1) { create(:work_item, :issue, project: project, iteration: iteration) }
 
       let(:fields) do
@@ -327,7 +447,7 @@ RSpec.describe 'getting a work item list for a project', feature_category: :team
         end
 
         create_list(:iterations_cadence, 3, group: project.group) do |cadence|
-          iteration = create(:iteration, iterations_cadence: cadence)
+          iteration = create(:iteration, iterations_cadence: cadence, group: group)
           create(:work_item, :issue, project: project, iteration: iteration)
         end
 
@@ -365,6 +485,8 @@ RSpec.describe 'getting a work item list for a project', feature_category: :team
 
       RSpec.shared_examples 'checks for N+1 queries' do
         it 'avoids N+1 queries', :use_sql_query_cache do
+          post_graphql(query, current_user: current_user)
+
           control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
             post_graphql(query, current_user: current_user)
           end
@@ -486,6 +608,8 @@ RSpec.describe 'getting a work item list for a project', feature_category: :team
                 create(:work_item_current_status, :custom, custom_status: custom_status,
                   work_item: work_item_2)
 
+                post_graphql(query, current_user: current_user)
+
                 control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
                   post_graphql(query, current_user: current_user)
                 end
@@ -564,14 +688,15 @@ RSpec.describe 'getting a work item list for a project', feature_category: :team
       describe 'with ai workflow token' do
         let_it_be(:work_item1) { create(:work_item, project: project) }
         let_it_be(:work_item2) { create(:work_item, project: project) }
-        let_it_be(:other_project) { create(:project, :repository, :public, group: group) }
+        let_it_be(:other_project) { create(:project, :repository, :public, group: group, creator: project.creator) }
         let_it_be(:other_milestone) { create(:milestone, project: other_project) }
         let_it_be(:related_items) do
           create_list(:work_item, 3, project: other_project, milestone: other_milestone)
         end
 
         let_it_be(:ai_workflows_oauth_token) do
-          create(:oauth_access_token, user: current_user, scopes: [:ai_workflows])
+          create(:oauth_access_token, user: current_user, scopes: [:ai_workflows],
+            application: create(:oauth_application, owner: current_user))
         end
 
         let(:fields) do
@@ -610,7 +735,7 @@ RSpec.describe 'getting a work item list for a project', feature_category: :team
 
         let(:linked_items) { graphql_dig_at(items_data, 'features', 'linkedItems', 'linkedItems', 'nodes', 'workItem') }
 
-        before do
+        before_all do
           create(:work_item_link, source: work_item1, target: related_items[0], link_type: 'relates_to')
           create(:work_item_link, source: work_item2, target: related_items[0], link_type: 'relates_to')
         end
@@ -632,6 +757,70 @@ RSpec.describe 'getting a work item list for a project', feature_category: :team
           expect(linked_items_web_urls).to include(web_url)
         end
       end
+    end
+  end
+
+  context 'with custom fields widget' do
+    let_it_be(:text_field) do
+      create(:custom_field, namespace: group, field_type: 'text',
+        work_item_types: [build(:work_item_system_defined_type, :issue)])
+    end
+
+    let_it_be(:text_value) do
+      create(:work_item_text_field_value, work_item: create(:work_item, :issue, project: project),
+        custom_field: text_field, value: 'text value')
+    end
+
+    let_it_be(:select_field) do
+      create(:custom_field, namespace: group, field_type: 'single_select',
+        work_item_types: [build(:work_item_system_defined_type, :issue)])
+    end
+
+    let_it_be(:select_option) { create(:custom_field_select_option, custom_field: select_field) }
+
+    let_it_be(:select_value) do
+      create(:work_item_select_field_value, work_item: text_value.work_item, custom_field: select_field,
+        custom_field_select_option: select_option)
+    end
+
+    let(:fields) do
+      <<~QUERY
+        edges {
+          node {
+            widgets {
+              ... on WorkItemWidgetCustomFields {
+                customFieldValues {
+                  customField { id }
+                  ... on WorkItemTextFieldValue { value }
+                  ... on WorkItemSelectFieldValue { selectedOptions { id } }
+                }
+              }
+            }
+          }
+        }
+      QUERY
+    end
+
+    before do
+      stub_licensed_features(custom_fields: true)
+    end
+
+    it 'avoids N+1 queries', :use_sql_query_cache do
+      post_graphql(query, current_user: current_user) # warmup
+
+      control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
+        post_graphql(query, current_user: current_user)
+      end
+      expect(graphql_data_at(:project, :work_items, :edges).size).to eq(1)
+
+      create_list(:work_item, 2, :issue, project: project).each do |work_item|
+        create(:work_item_text_field_value, work_item: work_item, custom_field: text_field, value: 'more text')
+        create(:work_item_select_field_value, work_item: work_item, custom_field: select_field,
+          custom_field_select_option: select_option)
+      end
+
+      expect { post_graphql(query, current_user: current_user) }.not_to exceed_all_query_limit(control)
+      expect(graphql_data_at(:project, :work_items, :edges).size).to eq(3)
     end
   end
 
@@ -717,6 +906,7 @@ RSpec.describe 'getting a work item list for a project', feature_category: :team
   context 'with agent plan widget' do
     let_it_be(:agent_plan_work_item1) { create(:work_item, project: project) }
     let_it_be(:agent_plan_work_item2) { create(:work_item, project: project) }
+    let_it_be(:requester) { create(:user, developer_of: project) }
     let_it_be(:agent_plan1) do
       create(:work_item_agent_plan, work_item: agent_plan_work_item1, content: 'plan 1')
     end
@@ -802,6 +992,335 @@ RSpec.describe 'getting a work item list for a project', feature_category: :team
         expect_graphql_errors_to_be_empty
       end
     end
+
+    context 'for readinessScoreStatus field' do
+      let_it_be(:scored_work_item) { create(:work_item, project: project) }
+      let_it_be(:evaluating_work_item) { create(:work_item, project: project) }
+      let_it_be(:pending_work_item) { create(:work_item, project: project) }
+      let_it_be(:regenerating_work_item) { create(:work_item, project: project) }
+      let_it_be(:rescoring_work_item) { create(:work_item, project: project) }
+      let_it_be(:canceled_work_item) { create(:work_item, project: project) }
+      let_it_be(:canceled_without_plan_work_item) { create(:work_item, project: project) }
+      let_it_be(:failed_work_item) { create(:work_item, project: project) }
+      let_it_be(:failed_without_plan_work_item) { create(:work_item, project: project) }
+
+      let(:fields) do
+        <<~GRAPHQL
+          nodes {
+            iid
+            widgets {
+              type
+              ... on WorkItemWidgetAgentPlan {
+                readinessScoreStatus
+              }
+            }
+          }
+        GRAPHQL
+      end
+
+      before_all do
+        travel_to(1.hour.ago) do
+          create(:work_item_agent_plan, work_item: regenerating_work_item, readiness_score: 90, content: 'Old plan')
+        end
+        create(:duo_workflows_workflow, :running, project: project, user: requester,
+          issue_id: regenerating_work_item.id, workflow_definition: 'workplan/v1', created_at: 1.minute.ago)
+
+        {
+          scored_work_item => [:finished, 90, 'Plan'],
+          rescoring_work_item => [:running, 90, 'Plan'],
+          evaluating_work_item => [:running, nil, 'Plan'],
+          pending_work_item => [:running, nil, nil],
+          canceled_work_item => [:stopped, nil, 'Plan'],
+          canceled_without_plan_work_item => [:stopped, nil, nil],
+          failed_work_item => [:failed, nil, 'Plan'],
+          failed_without_plan_work_item => [:failed, nil, nil]
+        }.each do |work_item, (trait, score, content)|
+          create(:duo_workflows_workflow, trait, project: project, user: requester,
+            issue_id: work_item.id, workflow_definition: 'workplan/v1', created_at: 2.minutes.ago)
+          travel_to(1.minute.ago) do
+            create(:work_item_agent_plan, work_item: work_item, readiness_score: score, content: content)
+          end
+        end
+      end
+
+      it 'resolves every status to a valid enum value', :aggregate_failures do
+        post_graphql(query, current_user: current_user)
+
+        expect_graphql_errors_to_be_empty
+
+        nodes = graphql_data.dig('project', 'workItems', 'nodes')
+        status_by_iid = nodes.each_with_object({}) do |node, result|
+          widget = node['widgets'].find { |w| w['type'] == 'AGENT_PLAN' }
+          result[node['iid']] = widget['readinessScoreStatus'] if widget
+        end
+
+        expect(status_by_iid).to include(
+          scored_work_item.iid.to_s => 'EVALUATED',
+          rescoring_work_item.iid.to_s => 'EVALUATING',
+          evaluating_work_item.iid.to_s => 'EVALUATING',
+          pending_work_item.iid.to_s => 'NOT_EVALUATED',
+          regenerating_work_item.iid.to_s => 'EVALUATED',
+          canceled_work_item.iid.to_s => 'CANCELED',
+          canceled_without_plan_work_item.iid.to_s => 'NOT_EVALUATED',
+          failed_work_item.iid.to_s => 'FAILED',
+          failed_without_plan_work_item.iid.to_s => 'NOT_EVALUATED'
+        )
+      end
+
+      it 'does not read plan content from object storage' do
+        allow_next_found_instances_of(WorkItems::AgentPlan, nil) do |agent_plan|
+          expect(agent_plan).not_to receive(:read_external_payload)
+        end
+
+        post_graphql(query, current_user: current_user)
+
+        expect_graphql_errors_to_be_empty
+      end
+
+      it 'loads the latest workflow once when queried together with generationStatus' do
+        both_fields = fields.sub('readinessScoreStatus', 'readinessScoreStatus generationStatus')
+        recorder = ActiveRecord::QueryRecorder.new do
+          post_graphql(graphql_query_for('project', { 'fullPath' => project.full_path },
+            query_graphql_field('workItems', {}, both_fields)), current_user: current_user)
+        end
+
+        workflow_queries = recorder.log.grep(/FROM "duo_workflows_workflows" WHERE/)
+
+        expect(workflow_queries.size).to eq(1)
+      end
+
+      it 'avoids N+1 queries when resolved for multiple work items', :use_sql_query_cache do
+        control_query = graphql_query_for(
+          'project',
+          { 'fullPath' => project.full_path },
+          query_graphql_field('workItems', { iids: [evaluating_work_item.iid.to_s] }, fields)
+        )
+
+        post_graphql(control_query, current_user: current_user)
+
+        control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
+          post_graphql(control_query, current_user: current_user)
+        end
+
+        expect { post_graphql(query, current_user: current_user) }.not_to exceed_all_query_limit(control)
+      end
+    end
+
+    context 'for generationStatus field' do
+      let_it_be(:needs_input_work_item) { create(:work_item, project: project) }
+      let_it_be(:needs_input_workflow) do
+        create(:duo_workflows_workflow, :input_required, project: project, user: requester,
+          issue_id: needs_input_work_item.id, workflow_definition: 'workplan/v1')
+      end
+
+      let_it_be(:completed_work_item) { create(:work_item, project: project) }
+      let_it_be(:completed_workflow) do
+        create(:duo_workflows_workflow, :finished, project: project, user: requester,
+          issue_id: completed_work_item.id, workflow_definition: 'workplan/v1')
+      end
+
+      let_it_be(:failed_work_item) { create(:work_item, project: project) }
+      let_it_be(:failed_workflow) do
+        create(:duo_workflows_workflow, :failed, project: project, user: requester,
+          issue_id: failed_work_item.id, workflow_definition: 'workplan/v1')
+      end
+
+      let_it_be(:canceled_work_item) { create(:work_item, project: project) }
+      let_it_be(:canceled_workflow) do
+        create(:duo_workflows_workflow, :stopped, project: project, user: requester,
+          issue_id: canceled_work_item.id, workflow_definition: 'workplan/v1')
+      end
+
+      let(:item_filter_params) do
+        {
+          iids: [
+            needs_input_work_item.iid.to_s,
+            completed_work_item.iid.to_s,
+            failed_work_item.iid.to_s,
+            canceled_work_item.iid.to_s
+          ]
+        }
+      end
+
+      let(:fields) do
+        <<~GRAPHQL
+          nodes {
+            iid
+            widgets {
+              type
+              ... on WorkItemWidgetAgentPlan {
+                generationStatus
+              }
+            }
+          }
+        GRAPHQL
+      end
+
+      # Exercises the real enum coercion path: the widget maps a workflow to a Ruby Symbol,
+      # which must resolve against AgentPlanGenerationStatusEnum's registered values - a
+      # mismatch surfaces as an "Internal server error" instead of a normal GraphQL error.
+      it 'resolves every flow status to a valid enum value', :aggregate_failures do
+        post_graphql(query, current_user: current_user)
+
+        expect_graphql_errors_to_be_empty
+
+        nodes = graphql_data.dig('project', 'workItems', 'nodes')
+        status_by_iid = nodes.to_h do |node|
+          widget = node['widgets'].find { |w| w['type'] == 'AGENT_PLAN' }
+          [node['iid'], widget['generationStatus']]
+        end
+
+        expect(status_by_iid).to eq(
+          needs_input_work_item.iid.to_s => 'NEEDS_INPUT',
+          completed_work_item.iid.to_s => 'COMPLETED',
+          failed_work_item.iid.to_s => 'FAILED',
+          canceled_work_item.iid.to_s => 'CANCELED'
+        )
+      end
+
+      it 'avoids N+1 queries when resolved for multiple work items', :use_sql_query_cache do
+        control_query = graphql_query_for(
+          'project',
+          { 'fullPath' => project.full_path },
+          query_graphql_field('workItems', { iids: [needs_input_work_item.iid.to_s] }, fields)
+        )
+
+        # First request of the example pays one-time sign-in bookkeeping (token lookup,
+        # last_activity_on). Recording that into the control would inflate it and hide
+        # an N+1 in the comparison.
+        post_graphql(control_query, current_user: current_user)
+
+        control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
+          post_graphql(control_query, current_user: current_user)
+        end
+
+        expect { post_graphql(query, current_user: current_user) }.not_to exceed_all_query_limit(control)
+      end
+    end
+
+    context 'for latestWorkflowId field' do
+      let_it_be(:session_reader) { create(:user, developer_of: project) }
+      let_it_be(:session_reader_pat) { create(:personal_access_token, user: session_reader) }
+      let_it_be(:developer_without_seat) { create(:user, developer_of: project) }
+
+      let_it_be(:rerun_work_item) { create(:work_item, project: project) }
+      let_it_be(:rerun_latest_workflow) do
+        create(:duo_workflows_workflow, :failed, project: project, user: requester, environment: :web,
+          issue_id: rerun_work_item.id, workflow_definition: 'workplan/v1')
+        create(:duo_workflows_workflow, :running, project: project, user: requester, environment: :web,
+          issue_id: rerun_work_item.id, workflow_definition: 'workplan/v1')
+      end
+
+      let_it_be(:other_flow_work_item) { create(:work_item, project: project) }
+
+      let(:item_filter_params) { { iids: [rerun_work_item.iid.to_s] } }
+      let(:api_tokens) { super().merge(session_reader => session_reader_pat) }
+
+      let(:fields) do
+        <<~GRAPHQL
+          nodes {
+            widgets {
+              type
+              ... on WorkItemWidgetAgentPlan {
+                latestWorkflowId
+              }
+            }
+          }
+        GRAPHQL
+      end
+
+      let(:latest_workflow_id) do
+        widgets = graphql_data.dig('project', 'workItems', 'nodes', 0, 'widgets')
+        widgets.find { |widget| widget['type'] == 'AGENT_PLAN' }.fetch('latestWorkflowId')
+      end
+
+      before_all do
+        create(:duo_workflows_workflow, :running, project: project, user: requester, environment: :web,
+          issue_id: other_flow_work_item.id, workflow_definition: 'software_development')
+
+        add_on_purchase = create(:gitlab_subscription_add_on_purchase, :duo_enterprise, :self_managed)
+        create(:gitlab_subscription_user_add_on_assignment, user: session_reader, add_on_purchase: add_on_purchase)
+      end
+
+      before do
+        stub_licensed_features(ai_workflows: true, ai_features: true)
+        allow(::Gitlab::Llm::StageCheck).to receive(:available?).and_return(true)
+      end
+
+      it 'returns the global ID of the latest workplan/v1 workflow the user can read' do
+        post_graphql(query, current_user: session_reader)
+
+        expect_graphql_errors_to_be_empty
+        expect(latest_workflow_id).to eq(rerun_latest_workflow.to_global_id.to_s)
+      end
+
+      context 'when no workplan/v1 workflow ran on the work item' do
+        let(:item_filter_params) { { iids: [other_flow_work_item.iid.to_s] } }
+
+        it 'returns null' do
+          post_graphql(query, current_user: session_reader)
+
+          expect_graphql_errors_to_be_empty
+          expect(latest_workflow_id).to be_nil
+        end
+      end
+
+      context 'when the user cannot read the workflow' do
+        it 'returns null for a Reporter' do
+          post_graphql(query, current_user: current_user)
+
+          expect_graphql_errors_to_be_empty
+          expect(latest_workflow_id).to be_nil
+        end
+
+        it 'returns null for a Developer without a GitLab Duo seat' do
+          post_graphql(query, current_user: developer_without_seat)
+
+          expect_graphql_errors_to_be_empty
+          expect(latest_workflow_id).to be_nil
+        end
+      end
+
+      it 'returns an error when requested for more than one work item' do
+        params = { iids: [rerun_work_item.iid.to_s, other_flow_work_item.iid.to_s] }
+        multi_item_query = graphql_query_for(
+          'project',
+          { 'fullPath' => project.full_path },
+          query_graphql_field('workItems', params, fields)
+        )
+
+        post_graphql(multi_item_query, current_user: session_reader)
+
+        expect_graphql_errors_to_include(
+          '"latestWorkflowId" field can be requested only for 1 WorkItemWidgetAgentPlan(s) at a time.'
+        )
+      end
+
+      describe 'granular personal access token authorization' do
+        let(:user) { session_reader }
+        let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+        # The public project lets the token reach the work item through the public-access
+        # bypass, so the field's own `read_duo_workflow` permission is what gets checked.
+        it_behaves_like 'authorizing granular token permissions for GraphQL', :read_duo_workflow do
+          let(:boundary_object) { :user }
+        end
+
+        context 'when the token only authorizes the work item' do
+          let(:pat) do
+            assignable = ::Authz::PermissionGroups::Assignable.preferred_for_permission(:read_work_item).name
+            create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(project), permissions: [assignable])
+          end
+
+          it 'returns the work item without the workflow ID', :aggregate_failures do
+            request
+
+            expect(graphql_data.dig('project', 'workItems', 'nodes')).to be_present
+            expect(latest_workflow_id).to be_nil
+          end
+        end
+      end
+    end
   end
 
   context 'when work item epics are present' do
@@ -848,6 +1367,11 @@ RSpec.describe 'getting a work item list for a project', feature_category: :team
         expect(item_ids).to contain_exactly(issue.to_global_id.to_s)
       end
     end
+  end
+
+  def api(path, user = nil, **options)
+    token = api_tokens[user]
+    token ? super(path, nil, personal_access_token: token, **options) : super
   end
 
   def create_feature_flag_for(work_item)

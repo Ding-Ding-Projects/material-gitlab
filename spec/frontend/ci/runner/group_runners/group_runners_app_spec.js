@@ -1,5 +1,6 @@
 import Vue, { nextTick } from 'vue';
-import { GlButton, GlLink, GlToast } from '@gitlab/ui';
+import { cloneDeep } from 'lodash-es';
+import { GlButton, GlLink } from '@gitlab/ui';
 import VueApollo from 'vue-apollo';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import setWindowLocation from 'helpers/set_window_location_helper';
@@ -21,6 +22,7 @@ import RunnerList from '~/ci/runner/components/runner_list.vue';
 import RunnerListEmptyState from '~/ci/runner/components/runner_list_empty_state.vue';
 import RunnerStats from '~/ci/runner/components/stat/runner_stats.vue';
 import RunnerActionsCell from '~/ci/runner/components/cells/runner_actions_cell.vue';
+import RunnerPauseButton from '~/ci/runner/components/runner_pause_button.vue';
 import RegistrationDropdown from '~/ci/runner/components/registration/registration_dropdown.vue';
 import RunnerPagination from '~/ci/runner/components/runner_pagination.vue';
 import RunnerMembershipToggle from '~/ci/runner/components/runner_membership_toggle.vue';
@@ -49,6 +51,7 @@ import {
 import groupRunnersQuery from 'ee_else_ce/ci/runner/graphql/list/group_runners.query.graphql';
 import groupRunnersCountQuery from 'ee_else_ce/ci/runner/graphql/list/group_runners_count.query.graphql';
 import runnerJobCountQuery from '~/ci/runner/graphql/list/runner_job_count.query.graphql';
+import runnerTogglePausedMutation from '~/ci/runner/graphql/shared/runner_toggle_paused.mutation.graphql';
 import GroupRunnersApp from '~/ci/runner/group_runners/group_runners_app.vue';
 import { captureException } from '~/sentry/sentry_browser_wrapper';
 import {
@@ -62,7 +65,6 @@ import {
 } from '../mock_data';
 
 Vue.use(VueApollo);
-Vue.use(GlToast);
 
 const mockGroupFullPath = 'group1';
 const mockGroupRunnersEdges = groupRunnersData.data.group.runners.edges;
@@ -71,6 +73,7 @@ const mockGroupRunnersCount = mockGroupRunnersEdges.length;
 const mockGroupRunnersHandler = jest.fn();
 const mockGroupRunnersCountHandler = jest.fn();
 const mockRunnerJobCountHandler = jest.fn();
+const mockRunnerTogglePausedHandler = jest.fn();
 
 jest.mock('~/alert');
 jest.mock('~/sentry/sentry_browser_wrapper');
@@ -98,7 +101,6 @@ describe('GroupRunnersApp', () => {
 
   const createComponent = ({
     props = {},
-    provide = {},
     mountFn = shallowMountExtended,
     stubs,
     ...options
@@ -109,6 +111,7 @@ describe('GroupRunnersApp', () => {
       [groupRunnersQuery, mockGroupRunnersHandler],
       [groupRunnersCountQuery, mockGroupRunnersCountHandler],
       [runnerJobCountQuery, mockRunnerJobCountHandler],
+      [runnerTogglePausedMutation, mockRunnerTogglePausedHandler],
     ];
 
     wrapper = mountFn(GroupRunnersApp, {
@@ -121,7 +124,6 @@ describe('GroupRunnersApp', () => {
       },
       provide: {
         localMutations,
-        ...provide,
       },
       stubs: {
         RunnerFilteredSearchBar: true,
@@ -142,12 +144,24 @@ describe('GroupRunnersApp', () => {
     mockGroupRunnersHandler.mockResolvedValue(groupRunnersData);
     mockGroupRunnersCountHandler.mockResolvedValue(groupRunnersCountData);
     mockRunnerJobCountHandler.mockResolvedValue(runnerJobCountData);
+    mockRunnerTogglePausedHandler.mockImplementation(({ input }) =>
+      Promise.resolve({
+        data: {
+          runnerUpdate: {
+            __typename: 'RunnerUpdatePayload',
+            errors: [],
+            runner: { __typename: 'CiRunner', id: input.id, paused: input.paused },
+          },
+        },
+      }),
+    );
   });
 
   afterEach(() => {
     mockGroupRunnersHandler.mockReset();
     mockGroupRunnersCountHandler.mockReset();
     mockRunnerJobCountHandler.mockReset();
+    mockRunnerTogglePausedHandler.mockReset();
   });
 
   it('shows the runner tabs with a runner count for each type', async () => {
@@ -296,23 +310,81 @@ describe('GroupRunnersApp', () => {
       });
     });
 
-    it('When runner is paused or unpaused, some data is refetched', () => {
+    it('fetches count data on load', () => {
       expect(mockGroupRunnersCountHandler).toHaveBeenCalledTimes(COUNT_QUERIES);
-
-      findRunnerActionsCell().vm.$emit('toggled-paused');
-
-      expect(mockGroupRunnersCountHandler).toHaveBeenCalledTimes(
-        COUNT_QUERIES + FILTERED_COUNT_QUERIES,
-      );
-
-      expect(showToast).toHaveBeenCalledTimes(0);
     });
 
-    it('When runner is deleted, data is refetched and a toast message is shown', () => {
-      findRunnerActionsCell().vm.$emit('deleted', { message: 'Runner deleted' });
+    describe('when runner is paused or unpaused', () => {
+      beforeEach(() => {
+        findRunnerActionsCell().vm.$emit('toggled-paused');
+      });
 
-      expect(showToast).toHaveBeenCalledTimes(1);
-      expect(showToast).toHaveBeenCalledWith('Runner deleted');
+      it('refetches some data', () => {
+        expect(mockGroupRunnersCountHandler).toHaveBeenCalledTimes(
+          COUNT_QUERIES + FILTERED_COUNT_QUERIES,
+        );
+
+        expect(showToast).toHaveBeenCalledTimes(0);
+      });
+    });
+
+    describe('when runner is deleted', () => {
+      beforeEach(() => {
+        findRunnerActionsCell().vm.$emit('deleted', { message: 'Runner deleted' });
+      });
+
+      it('shows a toast message', () => {
+        expect(showToast).toHaveBeenCalledTimes(1);
+        expect(showToast).toHaveBeenCalledWith('Runner deleted');
+      });
+    });
+  });
+
+  describe('when a runner is paused and quickly resumed', () => {
+    const groupRunnersDataWithPaused = (paused) => {
+      const data = cloneDeep(groupRunnersData);
+      data.data.group.runners.edges[0].node.paused = paused;
+      return data;
+    };
+
+    const findPauseButton = () => wrapper.findComponent(RunnerPauseButton).find('button');
+
+    const togglePausedAndTriggerRefetch = async () => {
+      await findPauseButton().trigger('click');
+      await waitForPromises();
+
+      // The cache broadcast that triggers the list refetch fires via setTimeout,
+      // so fake timers must be advanced for it to run.
+      jest.runOnlyPendingTimers();
+      await waitForPromises();
+    };
+
+    beforeEach(async () => {
+      await createComponent({ mountFn: mountExtended });
+    });
+
+    it('ignores a stale list response that is overtaken by a newer mutation', async () => {
+      const pendingListQueries = [];
+      mockGroupRunnersHandler.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            pendingListQueries.push(resolve);
+          }),
+      );
+
+      await togglePausedAndTriggerRefetch();
+      await togglePausedAndTriggerRefetch();
+
+      expect(pendingListQueries).toHaveLength(2);
+
+      // The fresh response (paused: false) overtakes the stale one (paused: true)
+      const [resolveStaleQuery, resolveFreshQuery] = pendingListQueries;
+      resolveFreshQuery(groupRunnersDataWithPaused(false));
+      await waitForPromises();
+      resolveStaleQuery(groupRunnersDataWithPaused(true));
+      await waitForPromises();
+
+      expect(findRunnerList().props('runners')[0].paused).toBe(false);
     });
   });
 
@@ -394,7 +466,92 @@ describe('GroupRunnersApp', () => {
     });
   });
 
-  it('when runners have not loaded, shows a loading state', () => {
+  describe('when the user navigates back or forward in the browser history', () => {
+    beforeEach(async () => {
+      setWindowLocation(`/groups/${mockGroupFullPath}/-/runners`);
+      await createComponent({ mountFn: mountExtended });
+
+      setWindowLocation(
+        `?status[]=${STATUS_ONLINE}&runner_type[]=${INSTANCE_TYPE}&membership[]=${MEMBERSHIP_ALL_AVAILABLE}`,
+      );
+      window.dispatchEvent(new PopStateEvent('popstate'));
+      await waitForPromises();
+    });
+
+    it('sets the filters from the url in the search bar', () => {
+      expect(findRunnerFilteredSearchBar().props('value')).toEqual({
+        runnerType: INSTANCE_TYPE,
+        membership: MEMBERSHIP_ALL_AVAILABLE,
+        filters: [{ type: PARAM_KEY_STATUS, value: { data: STATUS_ONLINE, operator: '=' } }],
+        sort: DEFAULT_SORT,
+        pagination: {},
+      });
+    });
+
+    it('sets the membership toggle from the url', () => {
+      expect(findRunnerMembershipToggle().props('value')).toBe(MEMBERSHIP_ALL_AVAILABLE);
+    });
+
+    it('requests the runners with the filters from the url', () => {
+      expect(mockGroupRunnersHandler).toHaveBeenLastCalledWith({
+        groupFullPath: mockGroupFullPath,
+        status: STATUS_ONLINE,
+        type: INSTANCE_TYPE,
+        membership: MEMBERSHIP_ALL_AVAILABLE,
+        sort: DEFAULT_SORT,
+        first: RUNNER_PAGE_SIZE,
+      });
+    });
+
+    it('does not add a browser history entry', () => {
+      expect(updateHistory).not.toHaveBeenCalled();
+    });
+
+    describe('when the url spells out a default value', () => {
+      beforeEach(async () => {
+        setWindowLocation(`?runner_type[]=${INSTANCE_TYPE}&membership[]=${MEMBERSHIP_DESCENDANTS}`);
+        window.dispatchEvent(new PopStateEvent('popstate'));
+        await waitForPromises();
+      });
+
+      it('does not add a browser history entry', () => {
+        expect(updateHistory).not.toHaveBeenCalled();
+      });
+    });
+
+    it('adds a browser history entry for the next change by the user', async () => {
+      findRunnerMembershipToggle().vm.$emit('input', MEMBERSHIP_DESCENDANTS);
+      await nextTick();
+
+      expect(updateHistory).toHaveBeenCalledTimes(1);
+      expect(updateHistory).toHaveBeenLastCalledWith({
+        title: expect.any(String),
+        url: expect.not.stringContaining('membership'),
+      });
+    });
+  });
+
+  describe('when destroyed', () => {
+    let removeEventListenerSpy;
+    let onPopState;
+
+    beforeEach(async () => {
+      const addEventListenerSpy = jest.spyOn(window, 'addEventListener');
+      removeEventListenerSpy = jest.spyOn(window, 'removeEventListener');
+
+      await createComponent();
+
+      [, onPopState] = addEventListenerSpy.mock.calls.find(([type]) => type === 'popstate');
+
+      wrapper.destroy();
+    });
+
+    it('removes the popstate listener', () => {
+      expect(removeEventListenerSpy).toHaveBeenCalledWith('popstate', onPopState);
+    });
+  });
+
+  it('shows a loading state before the runners have loaded', () => {
     createComponent();
     expect(findRunnerList().props('loading')).toBe(true);
     expect(findRunnerPagination().attributes('disabled')).toBeDefined();
@@ -426,10 +583,9 @@ describe('GroupRunnersApp', () => {
     });
 
     it('shows an empty state', () => {
-      expect(findRunnerListEmptyState().props()).toMatchObject({
+      expect(findRunnerListEmptyState().props()).toEqual({
         isSearchFiltered: false,
         newRunnerPath,
-        registrationToken: mockRegistrationToken,
       });
     });
   });

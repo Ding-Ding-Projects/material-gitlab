@@ -3,8 +3,6 @@
 module DependencyManagement
   module SecurityUpdate
     class VulnerableSbomOccurrencesFinder
-      include Gitlab::Utils::StrongMemoize
-
       # After testing this with various batch sizes on large
       # projects like gitlab.com/gitlab-org/gitlab we determined
       # that this was an optimal batch size to iterate through
@@ -36,7 +34,7 @@ module DependencyManagement
       # @return [ActiveRecord::Relation] Relation of Sbom::Occurrence with active vulnerabilities
       # @return [Nil] If project is archived
       def execute_in_batches
-        return if project.archived?
+        return if project.self_or_ancestors_archived?
 
         scope.distinct_each_batch(of: BATCH_SIZE, column: :id) do |batch|
           # `distinct_each_batch` uses `unscoped` internally, which strips relation

@@ -6,12 +6,14 @@ fragment State on TerraformState {
   errorMessages @client
   loadingLock @client
   loadingRemove @client
+  loadingRestore @client
 
   id
   name
   lockedAt
   updatedAt
   deletedAt
+  permanentDeletionAt
 
   lockedByUser {
     ...User

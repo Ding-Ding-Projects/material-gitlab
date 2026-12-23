@@ -27,7 +27,6 @@ describe('ml/model_registry/components/candidate_list.vue', () => {
   const findEmptyState = () => wrapper.findComponent(GlEmptyState);
 
   const mountComponent = ({
-    props = {},
     resolver = jest.fn().mockResolvedValue(modelCandidatesQuery()),
   } = {}) => {
     const requestHandlers = [[getModelCandidatesQuery, resolver]];
@@ -37,7 +36,6 @@ describe('ml/model_registry/components/candidate_list.vue', () => {
       apolloProvider,
       propsData: {
         modelId: 'gid://gitlab/Ml::Model/2',
-        ...props,
       },
       stubs: {
         SearchableTable,
@@ -121,19 +119,23 @@ describe('ml/model_registry/components/candidate_list.vue', () => {
       expect(resolver).toHaveBeenCalledTimes(1);
     });
 
-    it('when list emits fetch-page fetches the next set of records', async () => {
-      findSearchableTable().vm.$emit('fetch-page', {
-        after: 'eyJpZCI6IjIifQ',
-        first: 30,
-        id: 'gid://gitlab/Ml::Model/2',
+    describe('when list emits fetch-page', () => {
+      beforeEach(async () => {
+        findSearchableTable().vm.$emit('fetch-page', {
+          after: 'eyJpZCI6IjIifQ',
+          first: 30,
+          id: 'gid://gitlab/Ml::Model/2',
+        });
+
+        await waitForPromises();
       });
 
-      await waitForPromises();
-
-      expect(resolver).toHaveBeenLastCalledWith({
-        after: graphqlPageInfo.endCursor,
-        first: GRAPHQL_PAGE_SIZE,
-        id: 'gid://gitlab/Ml::Model/2',
+      it('fetches the next set of records', () => {
+        expect(resolver).toHaveBeenLastCalledWith({
+          after: graphqlPageInfo.endCursor,
+          first: GRAPHQL_PAGE_SIZE,
+          id: 'gid://gitlab/Ml::Model/2',
+        });
       });
     });
   });

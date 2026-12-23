@@ -5,6 +5,26 @@ class GroupPolicy < Namespaces::GroupProjectNamespaceSharedPolicy
   include ::Authz::RolePermissions
   include ::Authn::SubgroupProvisionedServiceAccountRestriction
 
+  # Holding any of these permissions gives access to the group edit (general settings) page.
+  # If a feature moves its settings off that page, remove its permission from this list.
+  EDIT_PAGE_PERMISSIONS = %i[
+    remove_group
+    archive_group
+    update_merge_request_setting
+  ].freeze
+
+  # Holding any of these permissions gives access to the group CI/CD settings page
+  # and its sidebar entry. If the page gates on another permission, add it here.
+  CICD_SETTINGS_PERMISSIONS = %i[
+    admin_cicd_variables
+    admin_protected_environments
+    update_runners_setting
+  ].freeze
+
+  def self.preload_for_batch_checks(groups, user)
+    Preloaders::GroupPolicyPreloader.new(groups, user).execute
+  end
+
   define_role_permissions(:group)
 
   desc "Group is public"
@@ -26,19 +46,19 @@ class GroupPolicy < Namespaces::GroupProjectNamespaceSharedPolicy
   condition(:can_read_group_member) { can_read_group_member? }
 
   desc "User is a project bot"
-  condition(:project_bot) { user&.project_bot? && access_level >= GroupMember::GUEST }
+  condition(:project_bot) { user_is_user? && user.project_bot? && access_level >= GroupMember::GUEST }
 
   condition(:has_projects) do
     # GUEST routes Users through the fast auth-only path
     # (visible_to_user_and_access_level). Non-User actors stay on nil so
     # the finder takes their visibility branches - DeployToken doesn't
-    # respond to authorized_projects, and anonymous needs public_only.
+    # respond to project_authorizations, and anonymous needs public_only.
     min_access_level = ::Gitlab::Access::GUEST if @user.is_a?(User)
     group_projects_for(user: @user, group: @subject, min_access_level: min_access_level).any?
   end
 
   desc "User owns the group's organization"
-  condition(:organization_owner) { owns_organization?(@subject.organization) }
+  condition(:organization_owner) { user_is_organization_admin?(@subject.organization) }
 
   rule { admin | organization_owner }.enable :update_organization
 
@@ -70,7 +90,9 @@ class GroupPolicy < Namespaces::GroupProjectNamespaceSharedPolicy
   end
 
   condition(:design_management_enabled) do
-    group_projects_for(user: @user, group: @subject, exclude_shared: false).any? { |p| p.design_management_enabled? }
+    group_projects_for(user: @user, group: @subject, exclude_shared: false).any? do |project|
+      DesignManagement.enabled_for?(project)
+    end
   end
 
   condition(:dependency_proxy_available, scope: :subject) do
@@ -82,7 +104,7 @@ class GroupPolicy < Namespaces::GroupProjectNamespaceSharedPolicy
   end
 
   condition(:ai_service_account_with_composite_identity) do
-    next false unless @user&.ai_service_account?
+    next false unless @user&.composite_ai_service_account?
 
     identity = ::Gitlab::Auth::Identity.fabricate(@user)
     identity&.linked?
@@ -122,9 +144,20 @@ class GroupPolicy < Namespaces::GroupProjectNamespaceSharedPolicy
   end
 
   condition(:archived, scope: :subject) { @subject.self_or_ancestors_archived? }
-  condition(:group_scheduled_for_deletion, scope: :subject) { @subject.scheduled_for_deletion_in_hierarchy_chain? }
 
-  rule { archived }.policy do
+  desc "Group is being deleted, or it or an ancestor is scheduled for deletion"
+  condition(:group_deletion_pending, scope: :subject) do
+    # The model method checks the group's own in-progress state regardless of the flag, so gate it here to keep
+    # the legacy behavior while the flag is off. Remove the else branch with the flag:
+    # https://gitlab.com/gitlab-org/gitlab/-/work_items/600367
+    if Feature.enabled?(:replace_group_deletion_schedule, @subject)
+      @subject.deletion_in_progress_or_scheduled_in_hierarchy_chain?
+    else
+      @subject.scheduled_for_deletion_in_hierarchy_chain?
+    end
+  end
+
+  rule { archived | group_deletion_pending }.policy do
     prevent(*Authz::PermissionGroups::Internal.get('group:archived').permissions)
   end
 
@@ -138,15 +171,6 @@ class GroupPolicy < Namespaces::GroupProjectNamespaceSharedPolicy
 
   rule { admin }.policy do
     enable(*Authz::Role.get(:admin).permissions(:group))
-  end
-
-  rule { archived & ~group_scheduled_for_deletion }.policy do
-    prevent :delete_custom_emoji
-    prevent :delete_o11y_settings
-    prevent :destroy_issue
-    prevent :destroy_package
-    prevent :destroy_upload
-    prevent :destroy_user_achievement
   end
 
   rule { can?(:read_group) & design_management_enabled }.policy do
@@ -227,38 +251,41 @@ class GroupPolicy < Namespaces::GroupProjectNamespaceSharedPolicy
   rule { (dependency_proxy_access_allowed | ai_service_account_with_composite_identity) & dependency_proxy_available }
     .enable :read_dependency_proxy
 
-  rule { ~dependency_proxy_available }.prevent :admin_dependency_proxy
+  rule { ~dependency_proxy_available }.prevent :admin_dependency_proxy, :read_dependency_proxy_setting
 
   rule { project_bot }.enable :project_bot_access
 
   rule { ~resource_access_token_feature_available }.policy do
-    prevent :read_resource_access_tokens
-    prevent :destroy_resource_access_tokens
+    prevent :read_resource_access_token
+    prevent :delete_resource_access_token
   end
 
   rule { ~resource_access_token_create_feature_available }.policy do
-    prevent :admin_setting_to_allow_resource_access_token_creation
+    prevent :update_resource_access_token_setting
   end
 
-  rule { resource_access_token_creation_allowed & can?(:read_resource_access_tokens) }.policy do
-    enable :create_resource_access_tokens
-    enable :manage_resource_access_tokens
+  rule { resource_access_token_creation_allowed & can?(:read_resource_access_token) }.policy do
+    enable :create_resource_access_token
+    enable :rotate_resource_access_token
   end
 
   rule { can?(:project_bot_access) }.policy do
-    prevent :create_resource_access_tokens
-    prevent :manage_resource_access_tokens
+    prevent :create_resource_access_token
+    prevent :rotate_resource_access_token
   end
 
   rule { support_bot & has_project_with_service_desk_enabled }.policy do
     enable :read_label
+    enable :read_milestone
   end
 
   rule { ~crm_enabled }.policy do
     prevent :read_crm_contact
     prevent :read_crm_organization
-    prevent :admin_crm_contact
-    prevent :admin_crm_organization
+    prevent :create_crm_contact
+    prevent :update_crm_contact
+    prevent :create_crm_organization
+    prevent :update_crm_organization
   end
 
   rule { ~admin & ~group_runner_registration_allowed }.policy do
@@ -271,8 +298,6 @@ class GroupPolicy < Namespaces::GroupProjectNamespaceSharedPolicy
     prevent :read_runners_registration_token
     prevent :update_runners_registration_token
   end
-
-  rule { can?(:admin_runners) }.enable :admin_group_or_admin_runners
 
   rule { can?(:remove_group) | can?(:archive_group) }.enable :view_edit_page
 

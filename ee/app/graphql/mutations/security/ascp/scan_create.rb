@@ -10,6 +10,9 @@ module Mutations
 
         authorize :create_ascp_scan
 
+        authorize_granular_token permissions: :create_ascp_scan,
+          boundary_argument: :project_path, boundary_type: :project
+
         def self.authorization_scopes
           super + [:ai_workflows]
         end

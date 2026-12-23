@@ -27,7 +27,7 @@ describe('JiraTriggerFields', () => {
 
     wrapper = mountExtended(JiraTriggerFields, {
       propsData: { ...defaultProps, ...props },
-      pinia,
+      global: { plugins: [pinia] },
     });
   };
 
@@ -112,19 +112,30 @@ describe('JiraTriggerFields', () => {
     });
 
     describe('initialJiraIssueTransitionAutomatic is false, initialJiraIssueTransitionId is not set', () => {
-      it('selects automatic transitions when enabling transitions', async () => {
+      it('starts with transitions disabled', () => {
         createComponent({
           initialTriggerCommit: true,
           initialEnableComments: true,
         });
 
-        const checkbox = findIssueTransitionEnabled();
-        expect(checkbox.element.checked).toBe(false);
-        await checkbox.setChecked(true);
+        expect(findIssueTransitionEnabled().element.checked).toBe(false);
+      });
 
-        const [radio1, radio2] = findIssueTransitionModeRadios().wrappers;
-        expect(radio1.element.checked).toBe(true);
-        expect(radio2.element.checked).toBe(false);
+      describe('when enabling transitions', () => {
+        beforeEach(async () => {
+          createComponent({
+            initialTriggerCommit: true,
+            initialEnableComments: true,
+          });
+
+          await findIssueTransitionEnabled().setChecked(true);
+        });
+
+        it('selects automatic transitions', () => {
+          const [radio1, radio2] = findIssueTransitionModeRadios().wrappers;
+          expect(radio1.element.checked).toBe(true);
+          expect(radio2.element.checked).toBe(false);
+        });
       });
     });
 

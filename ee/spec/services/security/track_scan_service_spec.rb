@@ -87,6 +87,227 @@ RSpec.describe Security::TrackScanService, feature_category: :security_policy_ma
           property: 'dast')
       end
     end
+
+    context 'when the build has a SARIF artifact with two same-type (sast) tool runs' do
+      let_it_be(:sarif_artifact) { create(:ee_ci_job_artifact, :sarif_multi_run_sast, job: build) }
+
+      before do
+        allow(Digest::SHA256).to receive(:hexdigest).and_call_original
+        allow(Digest::SHA256).to receive(:hexdigest)
+          .with("#{project.id}::#{build.id}::sast::semgrep").and_return('semgrep-key')
+        allow(Digest::SHA256).to receive(:hexdigest)
+          .with("#{project.id}::#{build.id}::sast::eslint").and_return('eslint-key')
+      end
+
+      it 'emits two distinct secure::scan events, one per scanner identity', :snowplow, :aggregate_failures do
+        subject
+
+        expect_snowplow_event(
+          category: 'secure::scan',
+          action: 'scan',
+          context: [{
+            schema: described_class::SECURE_SCAN_SCHEMA_URL,
+            data: hash_including(scan_type: 'sast', scanner: 'semgrep', findings_count: 1)
+          }],
+          idempotency_key: 'semgrep-key',
+          user: user,
+          project: project.id,
+          label: nil,
+          property: 'sast')
+
+        expect_snowplow_event(
+          category: 'secure::scan',
+          action: 'scan',
+          context: [{
+            schema: described_class::SECURE_SCAN_SCHEMA_URL,
+            data: hash_including(scan_type: 'sast', scanner: 'eslint', findings_count: 1)
+          }],
+          idempotency_key: 'eslint-key',
+          user: user,
+          project: project.id,
+          label: nil,
+          property: 'sast')
+      end
+    end
+
+    context 'when the build has both a native sast artifact and a SARIF artifact inferring sast' do
+      let_it_be(:sast_artifact) { create(:ee_ci_job_artifact, :sast, job: build) }
+      let_it_be(:sarif_artifact) { create(:ee_ci_job_artifact, :sarif_multi_type, job: build) }
+
+      before do
+        allow(Digest::SHA256).to receive(:hexdigest).and_call_original
+        allow(Digest::SHA256).to receive(:hexdigest)
+          .with("#{project.id}::#{build.id}::sast::2022-08-10T21:37:00").and_return('native-sast-key')
+        allow(Digest::SHA256).to receive(:hexdigest)
+          .with("#{project.id}::#{build.id}::sast::semgrep").and_return('sarif-sast-key')
+      end
+
+      it 'emits two distinct sast events from the two sources', :snowplow, :aggregate_failures do
+        subject
+
+        expect_snowplow_event(
+          category: 'secure::scan',
+          action: 'scan',
+          context: [{
+            schema: described_class::SECURE_SCAN_SCHEMA_URL,
+            data: hash_including(scan_type: 'sast', scanner: 'find_sec_bugs')
+          }],
+          idempotency_key: 'native-sast-key',
+          user: user,
+          project: project.id,
+          label: 'find_sec_bugs_analyzer',
+          property: 'sast')
+
+        expect_snowplow_event(
+          category: 'secure::scan',
+          action: 'scan',
+          context: [{
+            schema: described_class::SECURE_SCAN_SCHEMA_URL,
+            data: hash_including(scan_type: 'sast', scanner: 'semgrep')
+          }],
+          idempotency_key: 'sarif-sast-key',
+          user: user,
+          project: project.id,
+          label: nil,
+          property: 'sast')
+      end
+    end
+
+    context 'when the build has a SARIF artifact fanning out into multiple scan types' do
+      let_it_be(:sarif_artifact) { create(:ee_ci_job_artifact, :sarif_multi_type, job: build) }
+
+      before do
+        allow(Digest::SHA256).to receive(:hexdigest).and_call_original
+        allow(Digest::SHA256).to receive(:hexdigest)
+          .with("#{project.id}::#{build.id}::sast::semgrep").and_return('sast-key')
+        allow(Digest::SHA256).to receive(:hexdigest)
+          .with("#{project.id}::#{build.id}::secret_detection::semgrep").and_return('secret-key')
+      end
+
+      it 'emits one event per typed sub-report with correct data', :snowplow, :aggregate_failures do
+        subject
+
+        expect_snowplow_event(
+          category: 'secure::scan',
+          action: 'scan',
+          context: [{
+            schema: described_class::SECURE_SCAN_SCHEMA_URL,
+            data: {
+              analyzer: nil,
+              analyzer_vendor: nil,
+              analyzer_version: nil,
+              end_time: nil,
+              findings_count: 1,
+              scan_type: 'sast',
+              scanner: 'semgrep',
+              scanner_vendor: nil,
+              scanner_version: '1.50.0',
+              start_time: nil,
+              status: 'success',
+              report_schema_version: nil
+            }
+          }],
+          idempotency_key: 'sast-key',
+          user: user,
+          project: project.id,
+          label: nil,
+          property: 'sast')
+
+        expect_snowplow_event(
+          category: 'secure::scan',
+          action: 'scan',
+          context: [{
+            schema: described_class::SECURE_SCAN_SCHEMA_URL,
+            data: {
+              analyzer: nil,
+              analyzer_vendor: nil,
+              analyzer_version: nil,
+              end_time: nil,
+              findings_count: 1,
+              scan_type: 'secret_detection',
+              scanner: 'semgrep',
+              scanner_vendor: nil,
+              scanner_version: '1.50.0',
+              start_time: nil,
+              status: 'success',
+              report_schema_version: nil
+            }
+          }],
+          idempotency_key: 'secret-key',
+          user: user,
+          project: project.id,
+          label: nil,
+          property: 'secret_detection')
+      end
+    end
+
+    context 'when the build has an empty SARIF artifact' do
+      let_it_be(:sarif_artifact) { create(:ee_ci_job_artifact, :sarif_empty_runs, job: build) }
+
+      before do
+        allow(Digest::SHA256).to receive(:hexdigest).and_call_original
+        allow(Digest::SHA256).to receive(:hexdigest)
+          .with("#{project.id}::#{build.id}::sarif::").and_return('sarif-key')
+      end
+
+      it 'emits a single sarif event with no findings', :snowplow, :aggregate_failures do
+        subject
+
+        expect_snowplow_event(
+          category: 'secure::scan',
+          action: 'scan',
+          context: [{
+            schema: described_class::SECURE_SCAN_SCHEMA_URL,
+            data: {
+              analyzer: nil,
+              analyzer_vendor: nil,
+              analyzer_version: nil,
+              end_time: nil,
+              findings_count: 0,
+              scan_type: 'sarif',
+              scanner: nil,
+              scanner_vendor: nil,
+              scanner_version: nil,
+              start_time: nil,
+              status: 'success',
+              report_schema_version: nil
+            }
+          }],
+          idempotency_key: 'sarif-key',
+          user: user,
+          project: project.id,
+          label: nil,
+          property: 'sarif')
+      end
+    end
+
+    context 'when the build has a SARIF run with no results' do
+      let_it_be(:sarif_artifact) { create(:ee_ci_job_artifact, :sarif_no_results, job: build) }
+
+      before do
+        allow(Digest::SHA256).to receive(:hexdigest).and_call_original
+        allow(Digest::SHA256).to receive(:hexdigest)
+          .with("#{project.id}::#{build.id}::sarif::govulncheck").and_return('govulncheck-key')
+      end
+
+      it 'emits a single sarif event with the scanner and no findings', :snowplow, :aggregate_failures do
+        subject
+
+        expect_snowplow_event(
+          category: 'secure::scan',
+          action: 'scan',
+          context: [{
+            schema: described_class::SECURE_SCAN_SCHEMA_URL,
+            data: hash_including(scan_type: 'sarif', scanner: 'govulncheck', scanner_version: 'v1.9.0',
+              findings_count: 0)
+          }],
+          idempotency_key: 'govulncheck-key',
+          user: user,
+          project: project.id,
+          label: nil,
+          property: 'sarif')
+      end
+    end
   end
 
   describe '#normalize_time' do

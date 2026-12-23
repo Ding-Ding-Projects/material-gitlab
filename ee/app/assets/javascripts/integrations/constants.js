@@ -7,7 +7,7 @@ import {
   integrationFormSectionComponents as integrationFormSectionComponentsCE,
 } from '~/integrations/constants';
 
-/* eslint-disable import/export */
+/* eslint-disable import-x/export */
 export * from '~/integrations/constants';
 
 export const integrationTriggerEvents = {
@@ -31,4 +31,4 @@ export const integrationFormSectionComponents = {
   ...integrationFormSectionComponentsCE,
   [integrationFormSections.JIRA_VERIFICATION]: 'IntegrationSectionJiraVerification',
 };
-/* eslint-enable import/export */
+/* eslint-enable import-x/export */

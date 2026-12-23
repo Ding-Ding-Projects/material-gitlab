@@ -58,11 +58,7 @@ describe('RolesExceptions', () => {
 
   const createFailureHandler = () => jest.fn().mockRejectedValue(new Error('GraphQL error'));
 
-  const createComponent = ({
-    propsData = {},
-    apolloHandler = createSuccessHandler(),
-    provide = {},
-  } = {}) => {
+  const createComponent = ({ propsData = {}, apolloHandler = createSuccessHandler() } = {}) => {
     mockApollo = createMockApolloProvider(apolloHandler);
 
     wrapper = shallowMountExtended(RolesExceptions, {
@@ -71,7 +67,6 @@ describe('RolesExceptions', () => {
       provide: {
         namespacePath,
         namespaceType,
-        ...provide,
       },
     });
   };
@@ -88,19 +83,23 @@ describe('RolesExceptions', () => {
 
     it('renders accordion with correct header level', () => {
       expect(findAccordion().exists()).toBe(true);
-      expect(findAccordion().props('headerLevel')).toBe(3);
+      expect(findAccordion().props('headerLevel')).toBe(5);
     });
 
-    it('displays correct title with zero count when no roles provided', () => {
-      expect(findAccordionItem().props('title')).toBe('Roles (0)');
+    describe('when no roles provided', () => {
+      it('displays correct title with zero count', () => {
+        expect(findAccordionItem().props('title')).toBe('Roles (0)');
+      });
     });
 
     it('does not show loading state initially', () => {
       expect(findLoader().exists()).toBe(false);
     });
 
-    it('does not render any role items when arrays are empty', () => {
-      expect(findRoleItems()).toHaveLength(0);
+    describe('when arrays are empty', () => {
+      it('does not render any role items', () => {
+        expect(findRoleItems()).toHaveLength(0);
+      });
     });
   });
 
@@ -157,25 +156,33 @@ describe('RolesExceptions', () => {
       });
     });
 
-    it('loads custom roles when accordion is opened', async () => {
-      const accordionItem = findAccordionItem();
+    describe('when accordion is opened', () => {
+      beforeEach(async () => {
+        const accordionItem = findAccordionItem();
 
-      await accordionItem.vm.$emit('input', true);
+        await accordionItem.vm.$emit('input', true);
+      });
 
-      expect(findLoader().exists()).toBe(true);
-      expect(findLoader().props('label')).toBe('Loading custom roles');
+      it('loads custom roles', async () => {
+        expect(findLoader().exists()).toBe(true);
+        expect(findLoader().props('label')).toBe('Loading custom roles');
 
-      await waitForPromises();
+        await waitForPromises();
 
-      expect(findLoader().exists()).toBe(false);
+        expect(findLoader().exists()).toBe(false);
+      });
     });
 
-    it('does not load custom roles when accordion is closed', () => {
-      const accordionItem = findAccordionItem();
+    describe('when accordion is closed', () => {
+      beforeEach(() => {
+        const accordionItem = findAccordionItem();
 
-      accordionItem.vm.$emit('input', false);
+        accordionItem.vm.$emit('input', false);
+      });
 
-      expect(findLoader().exists()).toBe(false);
+      it('does not load custom roles', () => {
+        expect(findLoader().exists()).toBe(false);
+      });
     });
   });
 
@@ -219,10 +226,17 @@ describe('RolesExceptions', () => {
       await waitForPromises();
     });
 
-    it('displays fallback custom role IDs when loading fails', () => {
-      const roleItems = findRoleItems();
-      expect(roleItems.at(0).text()).toBe('id: 1');
-      expect(roleItems.at(1).text()).toBe('id: 2');
+    describe('when loading fails', () => {
+      let roleItems;
+
+      beforeEach(() => {
+        roleItems = findRoleItems();
+      });
+
+      it('displays fallback custom role IDs', () => {
+        expect(roleItems.at(0).text()).toBe('id: 1');
+        expect(roleItems.at(1).text()).toBe('id: 2');
+      });
     });
 
     it('hides loading state after failed load', () => {

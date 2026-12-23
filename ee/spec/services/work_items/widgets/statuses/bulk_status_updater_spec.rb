@@ -122,6 +122,20 @@ RSpec.describe WorkItems::Widgets::Statuses::BulkStatusUpdater, feature_category
               .and not_change { work_item6.reload.current_status }
           end
         end
+
+        context "when the work item is a ticket" do
+          # Not let_it_be: the status validation for tickets needs the license stubbed in the before block.
+          let!(:ticket) do
+            create(:work_item, :ticket, project: project) do |work_item|
+              create(:work_item_current_status, work_item: work_item, status: system_in_progress)
+            end
+          end
+
+          it "updates the status based on the status mapping" do
+            expect { updater.execute }
+              .to change { ticket.current_status.reload.status }.from(system_in_progress).to(custom_in_progress)
+          end
+        end
       end
 
       context "for updating custom statuses to system_defined statuses" do

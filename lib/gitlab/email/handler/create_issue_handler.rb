@@ -63,6 +63,8 @@ module Gitlab
             },
             perform_spam_check: false
           ).execute
+        rescue ::Issuable::Callbacks::Base::Error => e
+          raise InvalidIssueError, e.message
         end
       end
     end

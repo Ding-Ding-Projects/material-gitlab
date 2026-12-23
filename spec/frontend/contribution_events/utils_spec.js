@@ -18,24 +18,28 @@ describe('getValueByEventTarget', () => {
     fallback: fallbackValue,
   };
 
-  it.each`
+  describe.each`
     event                                       | expected
     ${eventMilestoneCreated()}                  | ${milestoneValue}
     ${eventTaskCreated()}                       | ${taskValue}
     ${{ target: { type: 'unsupported type' } }} | ${fallbackValue}
-  `('returns $expected when event is $event', ({ event, expected }) => {
-    expect(getValueByEventTarget(map, event)).toBe(expected);
+  `('when event is $event', ({ event, expected }) => {
+    it(`returns ${expected}`, () => {
+      expect(getValueByEventTarget(map, event)).toBe(expected);
+    });
   });
 });
 
 describe('isValidVariant', () => {
-  it.each`
+  describe.each`
     variant            | expected
     ${VARIANT_AVATAR}  | ${true}
     ${VARIANT_DEFAULT} | ${true}
     ${'invalid'}       | ${false}
     ${''}              | ${false}
-  `('returns $expected when variant is $variant', ({ variant, expected }) => {
-    expect(isValidVariant(variant)).toBe(expected);
+  `('when variant is $variant', ({ variant, expected }) => {
+    it(`returns ${expected}`, () => {
+      expect(isValidVariant(variant)).toBe(expected);
+    });
   });
 });

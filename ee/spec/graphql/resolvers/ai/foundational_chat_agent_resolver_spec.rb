@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Resolvers::Ai::FoundationalChatAgentResolver, feature_category: :workflow_catalog do
+RSpec.describe Resolvers::Ai::FoundationalChatAgentResolver, feature_category: :ai_catalog_curation do
   include GraphqlHelpers
 
   describe '#resolve' do

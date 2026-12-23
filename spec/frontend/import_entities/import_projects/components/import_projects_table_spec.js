@@ -1,17 +1,20 @@
 import { GlLoadingIcon, GlButton, GlIntersectionObserver, GlSearchBoxByClick } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
 import Vue, { nextTick } from 'vue';
-// eslint-disable-next-line no-restricted-imports
-import Vuex from 'vuex';
+import { createTestingPinia } from '@pinia/testing';
+import { PiniaVuePlugin } from 'pinia';
 import { STATUSES } from '~/import_entities/constants';
 import ImportProjectsTable from '~/import_entities/import_projects/components/import_projects_table.vue';
 import ProviderRepoTableRow from '~/import_entities/import_projects/components/provider_repo_table_row.vue';
 import AdvancedSettingsPanel from '~/import_entities/import_projects/components/advanced_settings.vue';
-import * as getters from '~/import_entities/import_projects/store/getters';
-import state from '~/import_entities/import_projects/store/state';
+import { useImportProjects } from '~/import_entities/import_projects/store';
+
+Vue.use(PiniaVuePlugin);
 
 describe('ImportProjectsTable', () => {
   let wrapper;
+  let store;
+  let pinia;
 
   const USER_NAMESPACE = 'root';
 
@@ -35,38 +38,21 @@ describe('ImportProjectsTable', () => {
   const findImportAllModal = () => wrapper.findComponent({ ref: 'importAllModal' });
   const findIntersectionObserver = () => wrapper.findComponent(GlIntersectionObserver);
 
-  const importAllFn = jest.fn();
   const importAllModalShowFn = jest.fn();
-  const fetchReposFn = jest.fn();
 
   function createComponent({
     state: initialState,
-    getters: customGetters,
     slots,
     filterable,
     paginatable,
     optionalStages,
   } = {}) {
-    Vue.use(Vuex);
-
-    const store = new Vuex.Store({
-      state: { ...state(), defaultTargetNamespace: USER_NAMESPACE, ...initialState },
-      getters: {
-        ...getters,
-        ...customGetters,
-      },
-      actions: {
-        fetchRepos: fetchReposFn,
-        fetchJobs: jest.fn(),
-        importAll: importAllFn,
-        stopJobsPolling: jest.fn(),
-        clearJobsEtagPoll: jest.fn(),
-        setFilter: jest.fn(),
-      },
-    });
+    pinia = createTestingPinia();
+    store = useImportProjects();
+    Object.assign(store, { defaultTargetNamespace: USER_NAMESPACE, ...initialState });
 
     wrapper = shallowMount(ImportProjectsTable, {
-      store,
+      pinia,
       propsData: {
         providerTitle,
         filterable,
@@ -94,7 +80,7 @@ describe('ImportProjectsTable', () => {
     ];
 
     createComponent({
-      state: { namespaces: [{ fullPath: 'path' }], repositories },
+      state: { repositories },
     });
 
     expect(wrapper.findComponent(GlLoadingIcon).exists()).toBe(false);
@@ -109,51 +95,55 @@ describe('ImportProjectsTable', () => {
     expect(wrapper.findAllComponents(ProviderRepoTableRow)).toHaveLength(repositories.length);
   });
 
-  it.each`
+  describe.each`
     hasIncompatibleRepos | count | buttonText
     ${false}             | ${1}  | ${'Import 1 repository'}
     ${true}              | ${1}  | ${'Import 1 compatible repository'}
     ${false}             | ${5}  | ${'Import 5 repositories'}
     ${true}              | ${5}  | ${'Import 5 compatible repositories'}
   `(
-    'import all button has "$buttonText" text when hasIncompatibleRepos is $hasIncompatibleRepos and repos count is $count',
+    'when hasIncompatibleRepos is $hasIncompatibleRepos and repos count is $count',
     ({ hasIncompatibleRepos, buttonText, count }) => {
-      createComponent({
-        state: {
-          providerRepos: [providerRepo],
-        },
-        getters: {
-          hasIncompatibleRepos: () => hasIncompatibleRepos,
-          importAllCount: () => count,
-        },
+      beforeEach(() => {
+        const repositories = Array.from({ length: count }, (_, index) => ({
+          importSource: { id: index, sanitizedName: 'sanitizedName' },
+          importedProject: null,
+        }));
+        if (hasIncompatibleRepos) {
+          repositories.push({ importSource: { id: 'incompatible', incompatible: true } });
+        }
+
+        createComponent({
+          state: { repositories },
+        });
       });
 
-      expect(findImportAllButton().text()).toBe(buttonText);
+      it(`import all button has "${buttonText}" text`, () => {
+        expect(findImportAllButton().text()).toBe(buttonText);
+      });
     },
   );
 
-  it.each`
+  describe.each`
     importingRepoCount | buttonMessage
     ${1}               | ${'Importing 1 repository'}
     ${5}               | ${'Importing 5 repositories'}
-  `(
-    'sets the button text to "$buttonMessage" when importing repos',
-    ({ importingRepoCount, buttonMessage }) => {
-      createComponent({
-        state: {
-          providerRepos: [providerRepo],
-        },
-        getters: {
-          hasIncompatibleRepos: () => false,
-          importAllCount: () => 10,
-          isImportingAnyRepo: () => true,
-          importingRepoCount: () => importingRepoCount,
-        },
-      });
+  `('when importing $importingRepoCount repos', ({ importingRepoCount, buttonMessage }) => {
+    beforeEach(() => {
+      const repositories = Array.from({ length: importingRepoCount }, (_, index) => ({
+        importSource: { id: index },
+        importedProject: { importStatus: STATUSES.STARTED },
+      }));
 
+      createComponent({
+        state: { repositories },
+      });
+    });
+
+    it(`sets the button text to "${buttonMessage}"`, () => {
       expect(findImportAllButton().text()).toBe(buttonMessage);
-    },
-  );
+    });
+  });
 
   it('renders an empty state if there are no repositories available', () => {
     createComponent({ state: { repositories: [] } });
@@ -162,28 +152,40 @@ describe('ImportProjectsTable', () => {
     expect(wrapper.text()).toContain(`No ${providerTitle} repositories found`);
   });
 
-  it('opens confirmation modal when import all button is clicked', async () => {
-    createComponent({ state: { repositories: [providerRepo] } });
+  describe('when import all button is clicked', () => {
+    it('opens confirmation modal', async () => {
+      createComponent({ state: { repositories: [providerRepo] } });
 
-    findImportAllButton().vm.$emit('click');
-    await nextTick();
+      findImportAllButton().vm.$emit('click');
+      await nextTick();
 
-    expect(importAllModalShowFn).toHaveBeenCalled();
+      expect(importAllModalShowFn).toHaveBeenCalled();
+    });
   });
 
-  it('triggers importAll action when modal is confirmed', async () => {
-    createComponent({ state: { providerRepos: [providerRepo] } });
+  describe('when modal is confirmed', () => {
+    it('triggers importAll action', async () => {
+      createComponent();
 
-    findImportAllModal().vm.$emit('ok');
-    await nextTick();
+      findImportAllModal().vm.$emit('ok');
+      await nextTick();
 
-    expect(importAllFn).toHaveBeenCalled();
+      expect(store.importAll).toHaveBeenCalledWith({ optionalStages: {} });
+    });
   });
 
-  it('shows loading spinner when import is in progress', () => {
-    createComponent({ getters: { isImportingAnyRepo: () => true, importallCount: () => 1 } });
+  describe('when import is in progress', () => {
+    it('shows loading spinner', () => {
+      createComponent({
+        state: {
+          repositories: [
+            { importSource: { id: 1 }, importedProject: { importStatus: STATUSES.STARTED } },
+          ],
+        },
+      });
 
-    expect(findImportAllButton().props().loading).toBe(true);
+      expect(findImportAllButton().props().loading).toBe(true);
+    });
   });
 
   it('renders filtering input field by default', () => {
@@ -192,15 +194,16 @@ describe('ImportProjectsTable', () => {
     expect(findFilterField().exists()).toBe(true);
   });
 
-  it('does not render filtering input field when filterable is false', () => {
-    createComponent({ filterable: false });
+  describe('when filterable is false', () => {
+    it('does not render filtering input field', () => {
+      createComponent({ filterable: false });
 
-    expect(findFilterField()).toBeUndefined();
+      expect(findFilterField()).toBeUndefined();
+    });
   });
 
   describe('when paginatable is set to true', () => {
     const initState = {
-      namespaces: [{ fullPath: 'path' }],
       pageInfo: { page: 1, hasNextPage: false },
       repositories: [
         { importSource: { id: 1 }, importedProject: null, importStatus: STATUSES.NONE },
@@ -222,10 +225,8 @@ describe('ImportProjectsTable', () => {
 
     describe('with hasNextPage true', () => {
       beforeEach(() => {
-        initState.pageInfo.hasNextPage = true;
-
         createComponent({
-          state: initState,
+          state: { ...initState, pageInfo: { page: 1, hasNextPage: true } },
           paginatable: true,
         });
       });
@@ -234,12 +235,14 @@ describe('ImportProjectsTable', () => {
         expect(findIntersectionObserver().exists()).toBe(true);
       });
 
-      it('calls fetchRepos again when intersection observer appears', async () => {
-        findIntersectionObserver().vm.$emit('appear');
+      describe('when intersection observer appears', () => {
+        it('calls fetchRepos again', async () => {
+          findIntersectionObserver().vm.$emit('appear');
 
-        await nextTick();
+          await nextTick();
 
-        expect(fetchReposFn).toHaveBeenCalledTimes(2);
+          expect(store.fetchRepos).toHaveBeenCalledTimes(2);
+        });
       });
     });
   });
@@ -247,7 +250,7 @@ describe('ImportProjectsTable', () => {
   it('calls fetchRepos on mount', () => {
     createComponent();
 
-    expect(fetchReposFn).toHaveBeenCalled();
+    expect(store.fetchRepos).toHaveBeenCalledTimes(1);
   });
 
   it.each`
@@ -258,12 +261,12 @@ describe('ImportProjectsTable', () => {
     '$action incompatible-repos-warning slot if hasIncompatibleRepos is $hasIncompatibleRepos',
     ({ hasIncompatibleRepos, shouldRenderSlot }) => {
       const INCOMPATIBLE_TEXT = 'INCOMPATIBLE!';
+      const repositories = hasIncompatibleRepos
+        ? [{ importSource: { id: 1, incompatible: true } }]
+        : [];
 
       createComponent({
-        getters: {
-          hasIncompatibleRepos: () => hasIncompatibleRepos,
-        },
-
+        state: { repositories },
         slots: {
           'incompatible-repos-warning': INCOMPATIBLE_TEXT,
         },
@@ -273,22 +276,88 @@ describe('ImportProjectsTable', () => {
     },
   );
 
-  it('should not render advanced settings panel when no optional steps are passed', () => {
-    createComponent({ state: { providerRepos: [providerRepo] } });
+  describe('when no notice slot is passed', () => {
+    it('renders the repositories hint', () => {
+      createComponent();
 
-    expect(wrapper.findComponent(AdvancedSettingsPanel).exists()).toBe(false);
+      expect(wrapper.find('p').text()).toBe('Select the repositories you want to import');
+    });
   });
 
-  it('should render advanced settings panel when no optional steps are passed', () => {
-    const OPTIONAL_STAGES = [{ name: 'step1', label: 'Step 1', selected: true }];
-    createComponent({ state: { providerRepos: [providerRepo] }, optionalStages: OPTIONAL_STAGES });
+  it('renders the repositories notice slot in place of the hint', () => {
+    createComponent({ slots: { 'repositories-notice': 'CUSTOM NOTICE' } });
 
-    expect(wrapper.findComponent(AdvancedSettingsPanel).exists()).toBe(true);
-    expect(wrapper.findComponent(AdvancedSettingsPanel).props('stages')).toStrictEqual(
-      OPTIONAL_STAGES,
-    );
-    expect(wrapper.findComponent(AdvancedSettingsPanel).props('value')).toStrictEqual({
-      step1: true,
+    expect(wrapper.find('p').text()).toBe('CUSTOM NOTICE');
+  });
+
+  describe('when no optional steps are passed', () => {
+    it('should not render advanced settings panel', () => {
+      createComponent();
+
+      expect(wrapper.findComponent(AdvancedSettingsPanel).exists()).toBe(false);
+    });
+  });
+
+  describe('when optional steps are passed', () => {
+    it('should render advanced settings panel', () => {
+      const OPTIONAL_STAGES = [{ name: 'step1', label: 'Step 1', selected: true }];
+      createComponent({ optionalStages: OPTIONAL_STAGES });
+
+      expect(wrapper.findComponent(AdvancedSettingsPanel).exists()).toBe(true);
+      expect(wrapper.findComponent(AdvancedSettingsPanel).props('stages')).toStrictEqual(
+        OPTIONAL_STAGES,
+      );
+      expect(wrapper.findComponent(AdvancedSettingsPanel).props('value')).toStrictEqual({
+        step1: true,
+      });
+    });
+  });
+
+  describe('when the user collapsed the advanced settings panel before an import starts', () => {
+    it('keeps the advanced settings panel collapsed', async () => {
+      const OPTIONAL_STAGES = [{ name: 'step1', label: 'Step 1', selected: true }];
+      const repo = { importSource: { id: 10, fullName: 'fullName' }, importedProject: null };
+      createComponent({
+        state: { repositories: [repo] },
+        optionalStages: OPTIONAL_STAGES,
+      });
+      expect(wrapper.findComponent(AdvancedSettingsPanel).props('expanded')).toBe(true);
+
+      wrapper.findComponent(AdvancedSettingsPanel).vm.$emit('update:expanded', false);
+      await nextTick();
+      expect(wrapper.findComponent(AdvancedSettingsPanel).props('expanded')).toBe(false);
+
+      store.repositories[0].importedProject = {
+        importStatus: STATUSES.SCHEDULING,
+        fullPath: `/${USER_NAMESPACE}/newName`,
+      };
+      await nextTick();
+
+      expect(findImportAllButton().props('loading')).toBe(true);
+      expect(wrapper.findComponent(AdvancedSettingsPanel).props('expanded')).toBe(false);
+    });
+  });
+
+  describe('when a row cannot keep updates on', () => {
+    const repo = { importSource: { id: 10, fullName: 'fullName' }, importedProject: null };
+
+    beforeEach(() => {
+      createComponent({ state: { repositories: [repo] } });
+    });
+
+    it('disables import all while the importable row is in the sync error state', async () => {
+      wrapper.findComponent(ProviderRepoTableRow).vm.$emit('sync-blocked-change', true);
+      await nextTick();
+
+      expect(findImportAllButton().props('disabled')).toBe(true);
+    });
+
+    it('enables import all again once the row is allowed', async () => {
+      wrapper.findComponent(ProviderRepoTableRow).vm.$emit('sync-blocked-change', true);
+      wrapper.findComponent(ProviderRepoTableRow).vm.$emit('sync-blocked-change', false);
+      await nextTick();
+
+      expect(findImportAllButton().props('disabled')).toBe(false);
     });
   });
 });

@@ -4,7 +4,6 @@ class ProtectedBranch < ApplicationRecord
   include ProtectedRef
   include Gitlab::SQL::Pattern
   include FromUnion
-  include EachBatch
   include Presentable
 
   belongs_to :group, foreign_key: :namespace_id, touch: true, inverse_of: :protected_branches, optional: true
@@ -38,14 +37,9 @@ class ProtectedBranch < ApplicationRecord
 
   protected_ref_access_levels :merge, :push
 
-  def self.get_ids_by_name(name)
-    where(name: name).pluck(:id)
-  end
-
   def self.protected_ref_accessible_to?(ref, user, project:, action:, protected_refs: nil)
     if project.empty_repo?
-      # Admins are always allowed to create the default branch
-      return true if user.admin? || user.can?(:admin_project, project)
+      return true if Ability.allowed?(user, :push_code_to_protected_branches, project)
 
       member_access = project.team.max_member_access(user.id)
       branch_protection = Gitlab::Access::DefaultBranchProtection.new(
@@ -66,13 +60,24 @@ class ProtectedBranch < ApplicationRecord
   end
 
   # Check if branch name is marked as protected in the system
-  def self.protected?(project, ref_name)
+  def self.protected?(project, ref_name, skip_cache: false)
     return true if project.empty_repo? && project.default_branch_protected?
     return false if ref_name.blank?
 
+    # The Redis cache is keyed per ref name, so a bulk push touching many new
+    # refs costs one round trip per ref with no cache hits. There, match against
+    # the preloaded all_protected_branches in Ruby instead (as ProtectedTag does).
+    return matches_protection_rule?(project, ref_name) if skip_cache
+
     ProtectedBranches::CacheService.new(project).fetch(ref_name) do # rubocop: disable CodeReuse/ServiceClass
-      self.matching(ref_name, protected_refs: protected_refs(project)).present?
+      matches_protection_rule?(project, ref_name)
     end
+  end
+
+  # Returns whether any protected-branch rule matches the ref. Uses `any?` so it
+  # stops at the first match, rather than `matching` which collects every match.
+  def self.matches_protection_rule?(project, ref_name)
+    protected_refs(project).any? { |protected_ref| protected_ref.matches?(ref_name) }
   end
 
   def self.allow_force_push?(project, ref_name)
@@ -139,4 +144,4 @@ class ProtectedBranch < ApplicationRecord
   end
 end
 
-ProtectedBranch.prepend_mod_with('ProtectedBranch')
+ProtectedBranch.prepend_mod

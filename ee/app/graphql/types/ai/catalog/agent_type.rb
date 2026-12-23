@@ -7,6 +7,7 @@ module Types
         graphql_name 'AiCatalogAgent'
         description 'An AI catalog agent'
         authorize :read_ai_catalog_item
+        authorize_granular_token permissions: :read_ai_catalog_item, boundary: :user, boundary_type: :user
 
         implements ::Types::Ai::Catalog::ItemInterface
 

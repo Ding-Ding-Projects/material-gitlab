@@ -102,16 +102,23 @@ describe('MergeRequestByEmail', () => {
       );
     });
 
-    it('tracks the internal event when clicked', () => {
-      createComponent();
+    describe('when clicked', () => {
+      let trackEventSpy;
 
-      const { triggerEvent, trackEventSpy } = bindInternalEventDocument(wrapper.element);
-      triggerEvent(findModalButton().element);
+      beforeEach(() => {
+        createComponent();
 
-      expect(trackEventSpy).toHaveBeenCalledWith(
-        'click_email_merge_request_project_merge_requests_list_page',
-        {},
-      );
+        const internalEvents = bindInternalEventDocument(wrapper.element);
+        trackEventSpy = internalEvents.trackEventSpy;
+        internalEvents.triggerEvent(findModalButton().element);
+      });
+
+      it('tracks the internal event', () => {
+        expect(trackEventSpy).toHaveBeenCalledWith(
+          'click_email_merge_request_project_merge_requests_list_page',
+          {},
+        );
+      });
     });
   });
 
@@ -142,36 +149,46 @@ describe('MergeRequestByEmail', () => {
         expect(mockAxios.history.put[0].url).toBe(resetPath);
       });
 
-      it('should update the email when the request succeeds', async () => {
-        const newEmail = 'incoming+project-123-newtoken-merge-request@example.com';
-        mockAxios.onPut(resetPath).reply(200, { new_address: newEmail });
+      describe('when the request succeeds', () => {
+        let newEmail;
 
-        createComponent();
-        await clickResetEmail();
+        beforeEach(async () => {
+          newEmail = 'incoming+project-123-newtoken-merge-request@example.com';
+          mockAxios.onPut(resetPath).reply(200, { new_address: newEmail });
+          createComponent();
+          await clickResetEmail();
+        });
 
-        expect(findFormInputGroup().props('value')).toBe(newEmail);
+        it('should update the email', () => {
+          expect(findFormInputGroup().props('value')).toBe(newEmail);
+        });
       });
 
-      it('should show a toast message and report to Sentry when the request fails', async () => {
-        mockAxios.onPut(resetPath).reply(500);
+      describe('when the request fails', () => {
+        beforeEach(async () => {
+          mockAxios.onPut(resetPath).reply(500);
+          createComponent();
+          await clickResetEmail();
+        });
 
-        createComponent();
-
-        await clickResetEmail();
-
-        expect(mockToastShow).toHaveBeenCalledWith(
-          'There was an error when resetting email token.',
-        );
-        expect(Sentry.captureException).toHaveBeenCalled();
-        expect(findFormInputGroup().props('value')).toBe(initialEmail);
+        it('should show a toast message and report to Sentry', () => {
+          expect(mockToastShow).toHaveBeenCalledWith(
+            'There was an error when resetting email token.',
+          );
+          expect(Sentry.captureException).toHaveBeenCalled();
+          expect(findFormInputGroup().props('value')).toBe(initialEmail);
+        });
       });
 
-      it('does not send a request when resetPath is not provided', async () => {
-        createComponent({ resetPath: '' });
+      describe('when resetPath is not provided', () => {
+        beforeEach(async () => {
+          createComponent({ resetPath: '' });
+          await clickResetEmail();
+        });
 
-        await clickResetEmail();
-
-        expect(mockAxios.history.put).toHaveLength(0);
+        it('does not send a request', () => {
+          expect(mockAxios.history.put).toHaveLength(0);
+        });
       });
 
       it('does not send a second request while a reset is already in progress', async () => {

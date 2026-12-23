@@ -78,7 +78,9 @@ module Packages
             # We consider `apt-get update` can take at most one hour
             # We keep all generations younger than one hour
             # and the previous generation
-            @oldest_kept_generated_at = @distribution.component_files.updated_before(release_date - ONE_HOUR).maximum(:updated_at)
+            @oldest_kept_generated_at = @distribution.component_files
+                                                     .updated_before(release_date - ONE_HOUR)
+                                                     .maximum(:updated_at)
             generate_component_files
             generate_release
             destroy_old_component_files
@@ -157,8 +159,9 @@ module Packages
       end
 
       def package_dirname(package_file)
-        letter = package_file.package.name.start_with?('lib') ? package_file.package.name[0..3] : package_file.package.name[0]
-        "#{pool_prefix(package_file)}/#{letter}/#{package_file.package.name}/#{package_file.package.version}"
+        package_name = package_file.package.name
+        letter = package_name.start_with?('lib') ? package_name[0..3] : package_name[0]
+        "#{pool_prefix(package_file)}/#{letter}/#{package_name}/#{package_file.package.version}"
       end
 
       def pool_prefix(package_file)
@@ -234,10 +237,14 @@ module Packages
           rfc822_field('Date', release_date.to_formatted_s(:rfc822)),
           valid_until_field,
           rfc822_field('NotAutomatic', !@distribution.automatic, !@distribution.automatic),
-          rfc822_field('ButAutomaticUpgrades', @distribution.automatic_upgrades, !@distribution.automatic && @distribution.automatic_upgrades),
+          rfc822_field(
+            'ButAutomaticUpgrades',
+            @distribution.automatic_upgrades,
+            !@distribution.automatic && @distribution.automatic_upgrades
+          ),
           rfc822_field('Acquire-By-Hash', 'yes'),
-          rfc822_field('Architectures', @distribution.architectures.map { |architecture| architecture.name }.sort.join(' ')),
-          rfc822_field('Components', @distribution.components.map { |component| component.name }.sort.join(' ')),
+          rfc822_field('Architectures', @distribution.architectures.map(&:name).sort.join(' ')),
+          rfc822_field('Components', @distribution.components.map(&:name).sort.join(' ')),
           rfc822_field('Description', @distribution.description)
         ].flatten.compact.join('')
       end
@@ -263,18 +270,22 @@ module Packages
       def valid_until_field
         return unless @distribution.valid_time_duration_seconds
 
-        rfc822_field('Valid-Until', release_date.since(@distribution.valid_time_duration_seconds).to_formatted_s(:rfc822))
+        rfc822_field(
+          'Valid-Until',
+          release_date.since(@distribution.valid_time_duration_seconds).to_formatted_s(:rfc822)
+        )
       end
 
       def destroy_old_component_files
         return if @oldest_kept_generated_at.nil?
 
-        @distribution.component_files.updated_before(@oldest_kept_generated_at).destroy_all # rubocop:disable Cop/DestroyAll
+        @distribution.component_files.updated_before(@oldest_kept_generated_at).destroy_all # rubocop:disable Cop/DestroyAll -- Files must be destroyed by Ruby code to remove carrierwave uploads
       end
 
       # used by ExclusiveLeaseGuard
       def lease_key
-        "packages:debian:generate_distribution_service:#{@distribution.class.container_type}_distribution:#{@distribution.id}"
+        container_type = @distribution.class.container_type
+        "packages:debian:generate_distribution_service:#{container_type}_distribution:#{@distribution.id}"
       end
 
       # used by ExclusiveLeaseGuard

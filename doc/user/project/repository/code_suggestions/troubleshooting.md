@@ -1,7 +1,7 @@
 ---
 stage: AI Coding
-group: DAP Repository Flows
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: DAP Adoption
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Troubleshooting tips for common problems in Code Suggestions.
 title: Troubleshooting Code Suggestions
 ---
@@ -23,7 +23,7 @@ If suggestions are not displayed, ensure that you:
 - Have [configured GitLab Duo correctly](../../../gitlab_duo/turn_on_off.md).
 - Are using a [supported language](supported_extensions.md#supported-languages-by-ide)
   and [editor extension](supported_extensions.md#supported-editor-extensions).
-- Have [configured your editor extension correctly](set_up.md#configure-editor-extension).
+- Have [configured your editor extension correctly](set_up.md#configure-an-editor-extension).
 
 If suggestions are still not displayed, try the following troubleshooting steps
 for the different IDEs:
@@ -49,7 +49,7 @@ If GitLab has access to the cloud server, try
 
 ## Authentication troubleshooting
 
-The problem might be driven to the recent changes in authentication,
+The problem might be driven by the recent changes in authentication,
 specifically the token system. To resolve the issue:
 
 1. Remove the existing personal access token from your GitLab account settings.
@@ -77,8 +77,8 @@ For all other GitLab for VS Code troubleshooting, see [troubleshooting the GitLa
 If you are on GitLab Self-Managed, ensure that Code Suggestions for the [GitLab Web IDE](../../web_ide/_index.md) is enabled. The same settings apply to VS Code as local IDE.
 
 1. In your IDE, open the Settings editor:
-   - For macOS, select **Code** > **Preferences** > **Settings**.
-   - For Windows or Linux, select **File** > **Preferences** > **Settings**.
+   - For macOS, press <kbd>Command</kbd>+<kbd>,</kbd>.
+   - For Windows or Linux, press <kbd>Control</kbd>+<kbd>,</kbd>.
 1. Go to the **GitLab Duo** settings:
    - In VS Code, select **Extensions** > **GitLab** > **GitLab Duo**.
    - In GitLab Web IDE, select **Extensions** > **GitLab Workflow** > **GitLab Duo**.
@@ -89,8 +89,8 @@ If you are on GitLab Self-Managed, ensure that Code Suggestions for the [GitLab 
 If Code Suggestions is enabled for the IDE, but suggestions are still not displayed:
 
 1. In your IDE, open the Settings editor:
-   - For macOS, select **Code** > **Preferences** > **Settings**.
-   - For Windows or Linux, select **File** > **Preferences** > **Settings**.
+   - For macOS, press <kbd>Command</kbd>+<kbd>,</kbd>.
+   - For Windows or Linux, press <kbd>Control</kbd>+<kbd>,</kbd>.
 1. Go to the **Other** settings:
    - In VS Code, select **Extensions** > **GitLab** > **Other**.
    - In GitLab Web IDE, select **Extensions** > **GitLab Workflow** > **Other**.
@@ -113,8 +113,8 @@ Disabling streaming means that code generation requests might be perceived
 as taking longer to resolve. To disable streaming:
 
 1. In VS Code, open the Settings editor:
-   - For macOS, select **Code** > **Preferences** > **Settings**.
-   - For Windows or Linux, select **File** > **Preferences** > **Settings**.
+   - For macOS, press <kbd>Command</kbd>+<kbd>,</kbd>.
+   - For Windows or Linux, press <kbd>Control</kbd>+<kbd>,</kbd>.
 1. In the upper-right corner, select **Open Settings (JSON)** to edit your `settings.json` file:
 
    ![The icons in the upper-right corner of VS Code, including 'Open Settings.'](img/open_settings_v17_5.png)
@@ -166,7 +166,7 @@ For non-Code Suggestions troubleshooting for JetBrains IDEs, see [JetBrains trou
 
 ### Suggestions not displayed in JetBrains IDEs
 
-1. From the **Tools** > **GitLab Duo** menu, select **Verify setup**. Make sure the health check passes.
+1. From the **Tools** > **GitLab Duo** menu, select **Verify Setup**. Make sure the health check passes.
 1. Verify that your JetBrains IDE natively supports the language of the file you are
    working on. Go to **Settings** > **Languages & Frameworks** to see the full list of
    languages and frameworks supported by your JetBrains IDE.
@@ -174,7 +174,7 @@ For non-Code Suggestions troubleshooting for JetBrains IDEs, see [JetBrains trou
 ### Error: `unable to find valid certification path to requested target`
 
 The GitLab Duo plugin verifies TLS certificate information before connecting to your GitLab instance.
-You can [add a custom SSL certificate](set_up.md#add-a-custom-certificate-for-code-suggestions).
+You can [add a custom SSL certificate](../../../../editor_extensions/jetbrains_ide/setup.md#add-a-custom-certificate-for-code-suggestions).
 
 ### Error: `Failed to check token`
 
@@ -183,9 +183,9 @@ GitLab Language Server process are invalid. To re-enable Code Suggestions:
 
 1. In your IDE, in the top bar, select your IDE name, then select **Settings**.
 1. In the left sidebar, select **Tools** > **GitLab Duo**.
-1. Under **Connection**, select **Verify setup**.
+1. Under **Connection**, select **Verify Setup**.
 1. Update your **Connection** details as needed.
-1. Select **Verify setup**, and confirm that authentication succeeds.
+1. Select **Verify Setup**, and confirm that authentication succeeds.
 1. Select **OK** or **Save**.
 
 ## Microsoft Visual Studio troubleshooting
@@ -228,7 +228,7 @@ To fix this problem, install the IntelliCode component:
 
 ### Suggestions not displayed in Microsoft Visual Studio
 
-1. Ensure you have properly [set up the extension](https://gitlab.com/gitlab-org/editor-extensions/gitlab-visual-studio-extension#setup).
+1. Ensure you have properly [set up the extension](../../../../editor_extensions/visual_studio/setup.md).
 1. From the **Tools** > **Options** menu, find the **GitLab** option. Ensure **Log Level** is set to **Debug**.
 1. In **View** > **Output**, open the extension log. Change the dropdown list to **GitLab Extension** as the log filter.
 1. Verify that the debug log contains similar output:
@@ -277,7 +277,7 @@ For non-Code Suggestions troubleshooting for Neovim, see [Neovim troubleshooting
 
 If you are assigned a seat in a project that has a specific model selected for code completion:
 
-- Your IDE extension disables the [direct connection to the AI Gateway](../../../../administration/gitlab_duo/gateway.md#region-support)
+- Your IDE extension disables the [direct connection to the AI Gateway](_index.md#direct-and-indirect-connections)
 - Code completion requests go through the GitLab monolith, which then selects the specified model to respond to these requests.
 
 This might cause increased latency with code completion requests.

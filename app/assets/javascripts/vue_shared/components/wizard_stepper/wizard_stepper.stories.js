@@ -2,7 +2,7 @@ import WizardStepper from './wizard_stepper.vue';
 
 export default {
   component: WizardStepper,
-  title: 'vue_shared/wizard_stepper',
+  title: 'vue_shared/components/wizard_stepper/wizard_stepper',
 };
 
 const baseSteps = [

@@ -36,7 +36,7 @@ RSpec.describe Gitlab::Checks::ChangesAccess, feature_category: :source_code_man
         expect(instance).to receive(:validate!)
       end
 
-      subject.validate!
+      changes_access.validate!
     end
 
     context 'with denylisted files check' do
@@ -71,7 +71,7 @@ RSpec.describe Gitlab::Checks::ChangesAccess, feature_category: :source_code_man
 
           it "returns an error if a new or renamed filed doesn't match the file name regex" do
             expect do
-              subject.validate!
+              changes_access.validate!
             end.to raise_error(Gitlab::GitAccess::ForbiddenError,
               /File name #{file_path} was prohibited by the pattern/)
           end
@@ -81,7 +81,7 @@ RSpec.describe Gitlab::Checks::ChangesAccess, feature_category: :source_code_man
           let(:file_path) { 'aws/not_credentials' }
 
           it 'does not raise an error' do
-            expect(subject.validate!).to be_truthy
+            expect(changes_access.validate!).to be_truthy
           end
         end
       end

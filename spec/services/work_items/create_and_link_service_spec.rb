@@ -47,7 +47,9 @@ RSpec.describe WorkItems::CreateAndLinkService, feature_category: :portfolio_man
   end
 
   describe '#execute' do
-    subject(:service_result) { described_class.new(project: project, current_user: user, params: params, link_params: link_params).execute }
+    subject(:service_result) do
+      described_class.new(project: project, current_user: user, params: params, link_params: link_params).execute
+    end
 
     context 'when work item params are valid' do
       it { is_expected.to be_success }
@@ -92,7 +94,7 @@ RSpec.describe WorkItems::CreateAndLinkService, feature_category: :portfolio_man
         end
 
         it 'returns a link creation error message' do
-          expect(service_result.errors).to contain_exactly(/it's not allowed to add this type of parent item/)
+          expect(service_result.errors).to contain_exactly(/Task items cannot have Task items as children/)
         end
       end
     end

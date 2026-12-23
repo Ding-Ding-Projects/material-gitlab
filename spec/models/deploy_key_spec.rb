@@ -6,28 +6,28 @@ RSpec.describe DeployKey, :mailer, feature_category: :continuous_delivery do
   describe "Associations" do
     it { is_expected.to have_many(:deploy_keys_projects) }
 
-    it do
+    it "has many deploy_keys_projects_with_write_access where can_push is true" do
       is_expected.to have_many(:deploy_keys_projects_with_write_access)
         .conditions(can_push: true)
         .class_name('DeployKeysProject')
         .inverse_of(:deploy_key)
     end
 
-    it do
+    it "has many projects_with_write_access through the write access deploy keys projects" do
       is_expected.to have_many(:projects_with_write_access)
         .class_name('Project')
         .through(:deploy_keys_projects_with_write_access)
         .source(:project)
     end
 
-    it do
+    it "has many deploy_keys_projects_with_readonly_access where can_push is false" do
       is_expected.to have_many(:deploy_keys_projects_with_readonly_access)
         .conditions(can_push: false)
         .class_name('DeployKeysProject')
         .inverse_of(:deploy_key)
     end
 
-    it do
+    it "has many projects_with_readonly_access through the readonly deploy keys projects" do
       is_expected.to have_many(:projects_with_readonly_access)
         .class_name('Project')
         .through(:deploy_keys_projects_with_readonly_access)
@@ -52,8 +52,8 @@ RSpec.describe DeployKey, :mailer, feature_category: :continuous_delivery do
   end
 
   describe '#user' do
-    let(:deploy_key) { create(:deploy_key) }
-    let(:user) { create(:user) }
+    let(:deploy_key) { build_stubbed(:deploy_key) }
+    let(:user) { build_stubbed(:user) }
 
     context 'when user is set' do
       before do
@@ -155,29 +155,29 @@ RSpec.describe DeployKey, :mailer, feature_category: :continuous_delivery do
       end
     end
 
-    describe '#can?' do
-      it { expect(user.can?(:read_project, project)).to be true }
+    describe 'permissions' do
+      it { expect(Ability.allowed?(user, :read_project, project)).to be true }
 
       context 'when a read deploy key is enabled in the project' do
         let_it_be(:deploy_keys_project) { create(:deploy_keys_project, project: project, deploy_key: deploy_key) }
 
-        it { expect(subject.can?(:read_project, project)).to be false }
-        it { expect(subject.can?(:download_code, project)).to be true }
-        it { expect(subject.can?(:push_code, project)).to be false }
+        it { expect(Ability.allowed?(subject, :read_project, project)).to be false }
+        it { expect(Ability.allowed?(subject, :download_code, project)).to be true }
+        it { expect(Ability.allowed?(subject, :push_code, project)).to be false }
       end
 
       context 'when a write deploy key is enabled in the project' do
         let_it_be(:deploy_keys_project) { create(:deploy_keys_project, :write_access, project: project, deploy_key: deploy_key) }
 
-        it { expect(subject.can?(:read_project, project)).to be false }
-        it { expect(subject.can?(:download_code, project)).to be true }
-        it { expect(subject.can?(:push_code, project)).to be true }
+        it { expect(Ability.allowed?(subject, :read_project, project)).to be false }
+        it { expect(Ability.allowed?(subject, :download_code, project)).to be true }
+        it { expect(Ability.allowed?(subject, :push_code, project)).to be true }
       end
 
       context 'when the deploy key is not enabled in the project' do
-        it { expect(subject.can?(:read_project, project)).to be false }
-        it { expect(subject.can?(:download_code, project)).to be false }
-        it { expect(subject.can?(:push_code, project)).to be false }
+        it { expect(Ability.allowed?(subject, :read_project, project)).to be false }
+        it { expect(Ability.allowed?(subject, :download_code, project)).to be false }
+        it { expect(Ability.allowed?(subject, :push_code, project)).to be false }
       end
     end
 

@@ -140,7 +140,7 @@ export default {
     @blur="handleBlur"
   >
     <template #user-defined-token-content="{ inputText }">
-      <slot name="user-defined-token-content" :input-text="inputText"></slot>
+      <slot name="user-defined-token-content" :input-text="inputText" />
     </template>
     <template #no-results-content>
       <span class="gl-text-danger">{{ computedErrorMessage }}</span>

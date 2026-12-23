@@ -1,7 +1,7 @@
 ---
-stage: Create
+stage: GitLab Dedicated
 group: Import
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 gitlab_dedicated: yes
 title: System hooks
 description: "Use system hooks to trigger HTTP POST requests from GitLab events. Includes JSON payload examples."
@@ -18,9 +18,21 @@ System hooks send HTTP POST requests to external URLs or
 run local scripts on the server when specific events occur.
 
 Unlike project webhooks, system hooks monitor events across
-the entire GitLab instance, not just individual projects.
+an entire organization, not just individual projects.
 These hooks capture events such as user creation, project and
-group changes, and repository pushes from any project.
+group changes, and repository pushes from any project in the organization.
+On an instance that has only the default organization,
+system hooks cover the entire instance.
+
+A system hook belongs to one organization. It runs only for events
+that occur in that organization and never for events in another organization.
+The [system hooks API](../api/system_hooks.md) and **Admin** > **System hooks**
+list only the hooks of the current organization.
+
+You can manage system hooks in two places:
+
+- Instance administrators manage hooks in the default organization in the **Admin** area.
+- Organization administrators manage hooks in their own organization in the {{< ui text="Organization Admin" >}} area.
 
 ## Triggered events
 
@@ -57,6 +69,10 @@ group changes, and repository pushes from any project.
 | `tag_push`                                | A tag is added or deleted. |
 | `merge_request`                           | A merge request is created, updated, merged, or closed. |
 
+User events (`user_create`, `user_destroy`, `user_rename`, `user_failed_login`) and key events
+(`key_create`, `key_destroy`) run only in the organization that owns the user or key.
+Membership and access request events run in the organization of the group or project.
+
 > [!note]
 > For push and tag events, the same structure and deprecations are followed as
 > [project and group webhooks](../user/project/integrations/webhooks.md).
@@ -67,8 +83,13 @@ group changes, and repository pushes from any project.
 {{< history >}}
 
 - **URL masking**, **Custom headers**, and **Custom webhook template** text boxes [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/503457) in GitLab 19.0.
+- **Delivery logging** checkboxes [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/643569) in GitLab 19.7.
 
 {{< /history >}}
+
+Use these steps to create a system hook in the default organization.
+To create a system hook in another organization, see
+[manage system hooks as an organization administrator](#manage-system-hooks-as-an-organization-administrator).
 
 Prerequisites:
 
@@ -83,6 +104,9 @@ To create a system hook:
    Use percent-encoding for special characters.
 1. Optional. In the **Name** text box, enter a name for the webhook.
 1. Optional. In the **Description** text box, enter a description for the webhook.
+1. Optional. To sign requests, select {{< ui text="Webhooks|Generate signing token" >}}.
+   Save the token now because you can access it only once.
+   For more information, see [signing tokens](../user/project/integrations/webhooks.md#signing-tokens).
 1. Optional. In the **Secret token** text box, enter a secret token to validate requests.
 
    The token is sent with the webhook request in the `X-Gitlab-Token` HTTP header.
@@ -98,7 +122,9 @@ To create a system hook:
    For more information, see [custom webhook template](#custom-webhook-template).
 1. Optional. Clear the **Enable SSL verification** checkbox
    to disable [SSL verification](../user/project/integrations/_index.md#ssl-verification).
-1. Select **Add system hook**.
+1. Optional. Under {{< ui text="Webhooks|Delivery logging" >}}, choose which deliveries GitLab records in {{< ui text="Recent events" >}}.
+   For more information, see [delivery logging](#delivery-logging).
+1. Select **Add webhook**.
 
 ### Mask sensitive portions of system hook URLs
 
@@ -142,6 +168,79 @@ group documentation for [filter push events by branch](../user/project/integrati
 Custom webhook templates work the same as for project and group webhooks. For usage and examples, see project and group
 documentation for [custom webhook template](../user/project/integrations/webhooks.md#custom-webhook-template).
 
+### Delivery logging
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/643569) in GitLab 19.7.
+
+{{< /history >}}
+
+Delivery logging for system hooks works the same as for project and group webhooks.
+For the defaults and what GitLab records, see project and group documentation for
+[turn delivery logs on or off for a webhook](../user/project/integrations/webhooks.md#turn-delivery-logs-on-or-off-for-a-webhook).
+
+Prerequisites:
+
+- Administrator access.
+
+To turn delivery logs on or off for a system hook:
+
+1. In the upper-right corner, select {{< ui text="Navigation|Admin" >}}.
+1. In the left sidebar, select {{< ui text="Webhooks|System hooks" >}}.
+1. Select {{< ui text="Edit" >}} for the system hook.
+1. Under {{< ui text="Webhooks|Delivery logging" >}}, select or clear the checkboxes:
+   - {{< ui text="Webhooks|Log successful deliveries" >}}
+   - {{< ui text="Webhooks|Log failed deliveries" >}}
+1. Select {{< ui text="Save changes" >}}.
+
+To turn delivery logs on or off for a system hook in another organization, see
+[manage system hooks as an organization administrator](#manage-system-hooks-as-an-organization-administrator).
+
+## Manage system hooks as an organization administrator
+
+{{< details >}}
+
+- Offering: GitLab Self-Managed
+- Status: Beta
+
+{{< /details >}}
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/632598) as a [beta](../policy/development_stages_support.md#beta) in GitLab 19.6 [with a feature flag](feature_flags/_index.md) named `org_admin_hooks`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+> You can enable the flag for each organization.
+
+Create and manage system hooks for your organization without an instance administrator.
+Organization administrators cannot use the system hooks API.
+
+Prerequisites:
+
+- Organization administrator access.
+- An organization other than the default organization.
+
+To create a system hook in your organization:
+
+1. In the left sidebar, select {{< ui text="Organization|Organizations" >}}.
+1. From the dropdown list, select the organization you want to go to.
+1. In the left sidebar, select {{< ui text="Organization|Manage organization" >}}. The {{< ui text="Organization Admin" >}} area opens.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="Webhooks" >}}.
+1. Select {{< ui text="Add new webhook" >}}.
+1. Complete the form. The fields are the same as when you
+   [create a system hook](#create-a-system-hook).
+1. Select {{< ui text="Add webhook" >}}.
+
+To test, edit, or delete a system hook, next to the hook,
+select {{< ui text="Test" >}}, {{< ui text="Edit" >}}, or {{< ui text="Delete" >}}.
+The {{< ui text="Recent events" >}} section at the bottom of the edit page lists recent deliveries.
+Select {{< ui text="View details" >}} to see the request and response for an event.
+
 ## System hook limits
 
 System hooks are subject to the same push event limits as project webhooks. By default, system hooks are not triggered when a single push includes more than 3 branches or tags.
@@ -149,6 +248,27 @@ System hooks are subject to the same push event limits as project webhooks. By d
 This limit is controlled by the `push_event_hooks_limit` setting
 (default: `3`). For GitLab Self-Managed instances, administrators can modify this limit using the
 [Application settings API](../api/settings.md#available-settings).
+
+Each organization other than the default organization can have a limited number of system hooks.
+For more information, see [number of webhooks](instance_limits.md#number-of-webhooks).
+
+An administrator can rate limit system hooks for each organization except the default organization.
+The limit is off by default.
+For more information, see [webhook rate limit](instance_limits.md#webhook-rate-limit).
+
+Creating and testing system hooks in the {{< ui text="Organization Admin" >}} area is also rate limited.
+For more information, see [webhook operations rate limits](settings/rate-limit-on-webhook-operations.md).
+
+System hooks managed by organization administrators are
+[auto-disabled](../user/project/integrations/webhooks.md#auto-disabled-webhooks) after repeated failures,
+the same as project webhooks. System hooks managed by instance administrators are not auto-disabled.
+Auto-disabling is controlled by the `auto_disabling_web_hooks` [feature flag](feature_flags/_index.md),
+which is disabled by default.
+
+To re-enable a disabled system hook, from the {{< ui text="Test" >}} dropdown list for the hook, select an event type.
+The hook is re-enabled if the test request returns a response code in the `2xx` range.
+For more information, see
+[re-enable disabled webhooks](../user/project/integrations/webhooks.md#re-enable-disabled-webhooks).
 
 ## Hooks request example
 
@@ -985,6 +1105,10 @@ User denied on a billable role by instance admin:
 
 [Requests to local network by system hooks](../security/webhooks.md) can be allowed
 or blocked by an administrator.
+
+The **Allow requests to the local network from system hooks** setting applies only to system hooks
+in the default organization. System hooks in other organizations follow the
+**Allow requests to the local network from webhooks and integrations** setting.
 
 ## Related topics
 

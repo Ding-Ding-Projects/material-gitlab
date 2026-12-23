@@ -9,7 +9,7 @@ RSpec.describe IncidentManagement::PendingEscalations::IssueCreateWorker, featur
   let_it_be(:issue) { escalation_status.issue }
 
   describe '#perform' do
-    subject { worker.perform(*args) }
+    subject(:perform) { worker.perform(*args) }
 
     context 'with valid issue' do
       let(:args) { [issue.id.to_s] }
@@ -19,7 +19,7 @@ RSpec.describe IncidentManagement::PendingEscalations::IssueCreateWorker, featur
           expect(service).to receive(:execute)
         end
 
-        subject
+        perform
       end
     end
 
@@ -28,7 +28,7 @@ RSpec.describe IncidentManagement::PendingEscalations::IssueCreateWorker, featur
 
       it 'does nothing' do
         expect(IncidentManagement::PendingEscalations::CreateService).not_to receive(:new)
-        expect { subject }.not_to raise_error
+        expect { perform }.not_to raise_error
       end
     end
   end

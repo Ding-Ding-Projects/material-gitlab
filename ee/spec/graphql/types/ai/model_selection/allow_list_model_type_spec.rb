@@ -10,6 +10,7 @@ RSpec.describe GitlabSchema.types['AiModelSelectionAllowListModel'], feature_cat
       model_provider
       model_description
       cost_indicator
+      requires_paid_credits
       allowed
       currently_chosen_model_for_feature
     ]

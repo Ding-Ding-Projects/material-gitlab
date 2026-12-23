@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
 RSpec.describe Gitlab::Ci::Reports::LicenseScanning::License do
   describe 'url', feature_category: :software_composition_analysis do
@@ -76,17 +76,17 @@ RSpec.describe Gitlab::Ci::Reports::LicenseScanning::License do
       it { expect([v2_apache] - [v1_mit]).to match_array([v2_apache]) }
       it { expect(blank).not_to eql(v1_mit) }
       it { expect(blank).not_to eql(v2_mit) }
-      it { expect(blank).to eql(blank) }
+      it { expect(blank.eql?(blank)).to be(true) }
       it { expect(v1_mit).not_to eql(blank) }
       it { expect(v1_mit).not_to eql(v1_apache) }
       it { expect(v1_mit).not_to eql(v2_apache) }
-      it { expect(v1_mit).to eql(v1_mit) }
+      it { expect(v1_mit.eql?(v1_mit)).to be(true) }
       it { expect(v1_mit).to eql(v2_mit) }
       it { expect(v2_mit).not_to eql(blank) }
       it { expect(v2_mit).not_to eql(v1_apache) }
       it { expect(v2_mit).not_to eql(v2_apache) }
       it { expect(v2_mit).to eql(v1_mit) }
-      it { expect(v2_mit).to eql(v2_mit) }
+      it { expect(v2_mit.eql?(v2_mit)).to be(true) }
       it { expect(v2_mit).to eql(described_class.new(id: v2_mit.id, name: '', url: '')) }
     end
 
@@ -99,9 +99,9 @@ RSpec.describe Gitlab::Ci::Reports::LicenseScanning::License do
 
   describe '#canonical_id', feature_category: :security_policy_management do
     context 'when the license was produced from a v1 report' do
-      subject { described_class.new(id: nil, name: 'MIT License', url: nil) }
+      subject(:license) { described_class.new(id: nil, name: 'MIT License', url: nil) }
 
-      it { expect(subject.canonical_id).to eql(subject.name.downcase) }
+      it { expect(license.canonical_id).to eql(license.name.downcase) }
     end
 
     context 'when the name matches a known legacy software license name' do
@@ -136,17 +136,17 @@ RSpec.describe Gitlab::Ci::Reports::LicenseScanning::License do
       end
 
       with_them do
-        subject { described_class.new(id: nil, name: name, url: nil) }
+        subject(:license) { described_class.new(id: nil, name: name, url: nil) }
 
-        it { expect(subject.id).to eql(spdx_id) }
-        it { expect(subject.canonical_id).to eql(spdx_id) }
+        it { expect(license.id).to eql(spdx_id) }
+        it { expect(license.canonical_id).to eql(spdx_id) }
       end
     end
 
     context 'when the license was produced from a v2 report' do
-      subject { described_class.new(id: 'MIT', name: 'MIT License', url: nil) }
+      subject(:license) { described_class.new(id: 'MIT', name: 'MIT License', url: nil) }
 
-      it { expect(subject.canonical_id).to eql(subject.id) }
+      it { expect(license.canonical_id).to eql(license.id) }
     end
   end
 end

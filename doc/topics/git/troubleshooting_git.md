@@ -1,7 +1,7 @@
 ---
 stage: Create
-group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Repository Services
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Troubleshooting Git
 description: Troubleshoot and resolve common Git errors and connection issues.
 ---
@@ -130,8 +130,17 @@ RPC failed; curl 92 HTTP/2 stream 0 was not closed cleanly: INTERNAL_ERROR (err 
 
 If you use Git over HTTP instead of SSH, try one of these fixes:
 
-- Increase the POST buffer size in the Git configuration with `git config http.postBuffer 52428800`.
-- Switch to the `HTTP/1.1` protocol with `git config http.version HTTP/1.1`.
+- Increase the POST buffer size in the Git configuration:
+
+  ```shell
+  git config http.postBuffer 52428800
+  ```
+
+- Switch to the `HTTP/1.1` protocol:
+
+  ```shell
+  git config http.version HTTP/1.1
+  ```
 
 If neither approach fixes the error, you may need a different internet service provider.
 
@@ -182,7 +191,7 @@ git push
 
 ### Upgrade your Git client
 
-In case you're running an older version of Git (< 2.9), consider upgrading
+In case you're running an earlier version of Git (< 2.9), consider upgrading
 to >= 2.9. For more information, see [broken pipe when pushing to Git repository](https://stackoverflow.com/questions/19120120/broken-pipe-when-pushing-to-git-repository/36971469#36971469).
 
 ## `ssh_exchange_identification` error
@@ -216,18 +225,46 @@ This error usually indicates that the SSH daemon's `MaxStartups` value is thrott
 SSH connections. This setting specifies the maximum number of concurrent, unauthenticated
 connections to the SSH daemon. This affects users with proper authentication
 credentials (SSH keys) because every connection is 'unauthenticated' in the
-beginning. The [default value](https://man.openbsd.org/sshd_config#MaxStartups) is `10`.
+beginning. The [default value](https://man.openbsd.org/sshd_config#MaxStartups) is `10:30:100`.
 
-This can be verified by examining the host's [`sshd`](https://en.wikibooks.org/wiki/OpenSSH/Logging_and_Troubleshooting#Server_Logs)
-logs. For systems in the Debian family, refer to `/var/log/auth.log`, and for RHEL derivatives,
-check `/var/log/secure` for the following errors:
+To verify, search the [`sshd`](https://en.wikibooks.org/wiki/OpenSSH/Logging_and_Troubleshooting#Server_Logs)
+logs on the GitLab server for `MaxStartups`.
+The search ignores case because OpenSSH versions spell the word differently:
+
+```shell
+# Debian or Ubuntu
+sudo journalctl -u ssh | grep -i maxstartups
+
+# AlmaLinux, RHEL, Oracle Linux, Amazon Linux 2023, or SUSE
+sudo journalctl -u sshd | grep -i maxstartups
+```
+
+If `rsyslog` is installed, the same lines are also in `/var/log/auth.log` (Debian or Ubuntu),
+`/var/log/secure` (AlmaLinux, RHEL, or Oracle Linux), or `/var/log/messages` (SUSE).
+Debian 12 and later, and Amazon Linux 2023, don't install `rsyslog` by default.
+
+For a Docker installation, `sshd` in the container logs to `/var/log/gitlab/sshd/current`.
+This file is in the logs volume on the host, for example `$GITLAB_HOME/logs/sshd/current`:
+
+```shell
+sudo docker exec -it gitlab grep -i maxstartups /var/log/gitlab/sshd/current
+```
+
+If `sshd` is throttling connections, the output includes lines like these:
 
 ```plaintext
 sshd[17242]: error: beginning MaxStartups throttling
-sshd[17242]: drop connection #1 from [CLIENT_IP]:52114 on [CLIENT_IP]:22 past MaxStartups
+sshd[17242]: drop connection #1 from [CLIENT_IP]:52114 on [SERVER_IP]:22 past MaxStartups
 ```
 
-The absence of this error suggests that the SSH daemon is not limiting connections,
+OpenSSH 10.0 and later do not log the `beginning MaxStartups throttling` line.
+In these versions, the `drop connection` lines look like this:
+
+```plaintext
+sshd[17242]: drop connection #1 from [CLIENT_IP]:52114 on [SERVER_IP]:22 Maxstartups
+```
+
+The absence of these lines suggests that the SSH daemon is not limiting connections,
 indicating that the underlying issue may be network-related.
 
 ### Increase the number of unauthenticated concurrent SSH connections
@@ -239,8 +276,12 @@ by adding or modifying the value in `/etc/ssh/sshd_config`:
 MaxStartups 100:30:200
 ```
 
-`100:30:200` means up to 100 SSH sessions are allowed without restriction,
-after which 30% of connections are dropped until reaching an absolute maximum of 200.
+`100:30:200` means:
+
+- `100`: `sshd` accepts up to 100 unauthenticated connections without restriction.
+- `30`: Above 100, `sshd` refuses each new connection with a 30% probability.
+- `200`: The probability increases linearly until `sshd` refuses all new connections
+  at 200 unauthenticated connections.
 
 After you modify the value of `MaxStartups`, check for any errors in the configuration.
 
@@ -252,12 +293,19 @@ If the configuration check runs without errors, it should be safe to restart the
 SSH daemon for the change to take effect.
 
 ```shell
-# Debian/Ubuntu
+# Debian or Ubuntu
 sudo systemctl restart ssh
 
-# CentOS/RHEL
-sudo service sshd restart
+# AlmaLinux, RHEL, Oracle Linux, Amazon Linux 2023, or SUSE
+sudo systemctl restart sshd
 ```
+
+For a Docker installation, `sshd` reads `/assets/sshd_config` instead of `/etc/ssh/sshd_config`.
+The GitLab Docker image already sets `MaxStartups 100:30:200` in this file.
+A drop-in file in `/etc/gitlab/sshd_config.d/` doesn't change `MaxStartups`.
+Unlike most settings, OpenSSH 9.6 in the image uses the last `MaxStartups` value it reads.
+OpenSSH reads the drop-in files before the `MaxStartups` line in `/assets/sshd_config`.
+The Docker image provides no setting to change `MaxStartups`.
 
 ## Timeout during `git push` / `git pull`
 
@@ -303,7 +351,7 @@ fatal: index-pack failed
 ```
 
 This problem is common in Git itself, due to its inability to handle large files or large quantities of files.
-[Git LFS](https://about.gitlab.com/blog/getting-started-with-git-lfs-tutorial/) was created to work around this problem; however, even it has limitations. It's usually due to one of these reasons:
+[Git LFS](https://about.gitlab.com/blog/getting-started-with-git-lfs-tutorial/) was created to work around this problem. However, even it has limitations. It's usually due to one of these reasons:
 
 - The number of files in the repository.
 - The number of revisions in the history.
@@ -317,7 +365,7 @@ To decrease the cloning depth to `1`, run:
 
   ```shell
   variables:
-    GIT_DEPTH: 1
+    GIT_DEPTH: "1"
   ```
 
 ## `Your password expired` error on Git fetch with SSH for LDAP user
@@ -395,6 +443,18 @@ To resolve this, specify a username string. Use one of the following methods, re
   git config --global url."https://<USERNAME>@gitlab.com/".insteadOf "https://gitlab.com/"
   ```
 
+This error can also occur if your Git credential helper stores an expired, revoked, or rotated token.
+
+To remove the stored credential, run the following command, replacing `gitlab.com` with
+the hostname of your GitLab instance:
+
+```shell
+printf "protocol=https\nhost=gitlab.com\n" | git credential reject
+```
+
+The next time you run a Git command over HTTPS, Git prompts you for credentials.
+Enter your GitLab username, and your new token as the password.
+
 ## `401` errors logged during successful `git clone`
 
 {{< details >}}
@@ -467,7 +527,7 @@ fatal: unable to access 'https://gitlab.com/group/project.git/': The requested U
 
 The failed authentication ban limits differ depending on whether you are using a
 [GitLab Self-Managed](../../rate_limits/abuse_bans.md#failed-authentication-ban-for-git-and-container-registry)
-or [GitLab.com](../../user/gitlab_com/_index.md#ip-blocks).
+or [GitLab.com](../../user/gitlab_com/rate_limits.md#ip-blocks).
 
 ### Check logs for failed authentications
 

@@ -106,7 +106,7 @@ module ErrorTracking
       end
 
       def map_to_errors(issues)
-        issues.map { map_to_error(_1) }
+        issues.map { |issue| map_to_error(issue) }
       end
 
       def map_to_error(issue)
@@ -125,7 +125,7 @@ module ErrorTracking
           external_url: issue_url(id),
           short_id: issue.fetch('shortId', nil),
           status: issue.fetch('status', nil),
-          frequency: issue.dig('stats', '24h'),
+          frequency: sanitize_frequency(issue.dig('stats', '24h')),
           project_id: issue.dig('project', 'id'),
           project_name: issue.dig('project', 'name'),
           project_slug: issue.dig('project', 'slug')
@@ -150,7 +150,7 @@ module ErrorTracking
           external_base_url: project_url,
           short_id: issue.fetch('shortId', nil),
           status: issue.fetch('status', nil),
-          frequency: issue.dig('stats', '24h'),
+          frequency: sanitize_frequency(issue.dig('stats', '24h')),
           gitlab_issue: parse_gitlab_issue(issue),
           project_id: issue.dig('project', 'id'),
           project_name: issue.dig('project', 'name'),
@@ -170,6 +170,19 @@ module ErrorTracking
           level: issue.fetch('level', nil),
           logger: issue.fetch('logger', nil)
         }
+      end
+
+      def sanitize_frequency(stats)
+        Array(stats).filter_map do |point|
+          time, count =
+            case point
+            when Array then point
+            when Hash then [point['time'], point['count']]
+            end
+          next if !(time.is_a?(Numeric) || time.is_a?(String)) || !count.is_a?(Numeric)
+
+          [time, count]
+        end
       end
     end
   end

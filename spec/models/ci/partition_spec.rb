@@ -125,7 +125,7 @@ RSpec.describe Ci::Partition, feature_category: :ci_scaling do
     describe '.next_available' do
       subject(:next_available) { described_class.next_available(ci_partition.id) }
 
-      let!(:next_ci_partition) { create(:ci_partition, :ready) }
+      let_it_be(:next_ci_partition) { create(:ci_partition, :ready) }
 
       context 'when one partition is ready' do
         it { is_expected.to eq(next_ci_partition) }
@@ -142,32 +142,140 @@ RSpec.describe Ci::Partition, feature_category: :ci_scaling do
       end
     end
 
-    describe '.provisioning' do
-      subject(:provisioning) { described_class.provisioning(ci_partition.id) }
+    describe '.exists_after?' do
+      subject(:exists_after) { described_class.exists_after?(ci_partition.id) }
 
-      let!(:next_ci_partition) { create(:ci_partition) }
+      context 'when a later partition exists' do
+        let_it_be(:next_ci_partition) { create(:ci_partition) }
 
-      context 'when one partition is preparing' do
-        it { is_expected.to eq(next_ci_partition) }
+        it { is_expected.to be(true) }
+
+        it 'is false for the id of the last partition' do
+          expect(described_class.exists_after?(next_ci_partition.id)).to be(false)
+        end
+
+        it 'reads ci_partitions once within the cache TTL' do
+          described_class.exists_after?(ci_partition.id)
+
+          expect { described_class.exists_after?(ci_partition.id) }.not_to exceed_all_query_limit(0)
+        end
       end
 
-      context 'when multiple partitions are preparing' do
-        before do
-          create_list(:ci_partition, 2)
-        end
+      context 'when no later partition exists' do
+        it { is_expected.to be(false) }
+      end
+    end
 
-        it 'returns the first ci_partition' do
-          expect(provisioning).to eq(next_ci_partition)
+    describe '.all_archived?' do
+      subject(:all_archived) { described_class.all_archived?(ids) }
+
+      let_it_be(:archived) { create(:ci_partition, :archived) }
+      let_it_be(:also_archived) { create(:ci_partition, :archived) }
+      let_it_be(:active) { create(:ci_partition, :active) }
+
+      context 'when every id is archived' do
+        let(:ids) { [archived.id, also_archived.id] }
+
+        it { is_expected.to be(true) }
+      end
+
+      context 'when one id is not archived' do
+        let(:ids) { [archived.id, active.id] }
+
+        it { is_expected.to be(false) }
+      end
+
+      context 'when an id has no ci_partitions row' do
+        let(:ids) { [archived.id, non_existing_record_id] }
+
+        it { is_expected.to be(false) }
+      end
+
+      context 'when an id is repeated' do
+        let(:ids) { [archived.id, archived.id] }
+
+        it { is_expected.to be(true) }
+      end
+
+      context 'when no ids are given' do
+        let(:ids) { [] }
+
+        it { is_expected.to be(false) }
+      end
+
+      it 'reads ci_partitions once within the cache TTL' do
+        described_class.all_archived?([archived.id])
+
+        expect { described_class.all_archived?([archived.id]) }.not_to exceed_all_query_limit(0)
+      end
+    end
+
+    describe '.archived_since' do
+      subject(:archived_since) { described_class.archived_since(ids) }
+
+      let_it_be(:archived) { create(:ci_partition, :archived, updated_at: 3.weeks.ago) }
+      let_it_be(:archived_later) { create(:ci_partition, :archived, updated_at: 1.week.ago) }
+      let_it_be(:active) { create(:ci_partition, :active) }
+
+      context 'when every id is archived' do
+        let(:ids) { [archived.id, archived_later.id] }
+
+        it 'returns when the last of them was archived' do
+          expect(archived_since).to be_within(1.second).of(archived_later.updated_at)
         end
       end
 
-      context 'when the next partition has a different status' do
-        before do
-          next_ci_partition.ready!
-        end
+      context 'when one id is not archived' do
+        let(:ids) { [archived.id, active.id] }
 
-        it 'allows the next partition to be considered' do
-          expect(provisioning).to eq(next_ci_partition)
+        it { is_expected.to be_nil }
+      end
+
+      context 'when no ids are given' do
+        let(:ids) { [] }
+
+        it { is_expected.to be_nil }
+      end
+    end
+  end
+
+  describe '.cached_current_id' do
+    subject(:cached_current_id) { described_class.cached_current_id }
+
+    context 'when no ci_partition is marked as current' do
+      it { is_expected.to be_nil }
+
+      it 'does not cache the missing partition' do
+        cached_current_id
+
+        ci_partition.update!(status: described_class.statuses[:current])
+
+        expect(described_class.cached_current_id).to eq(ci_partition.id)
+      end
+    end
+
+    context 'when a given ci_partition is marked as current' do
+      before do
+        ci_partition.update!(status: described_class.statuses[:current])
+      end
+
+      it { is_expected.to eq(ci_partition.id) }
+
+      it 'reads the database once within the cache TTL' do
+        cached_current_id
+
+        expect { described_class.cached_current_id }.not_to exceed_all_query_limit(0)
+      end
+
+      it 'reads the database again once the cache TTL has passed' do
+        cached_current_id
+        ci_partition.update!(status: described_class.statuses[:active])
+        next_partition = create(:ci_partition, id: ci_partition.id.next, status: described_class.statuses[:current])
+
+        expect(described_class.cached_current_id).to eq(ci_partition.id)
+
+        travel(described_class::CURRENT_ID_CACHE_TTL + 1.second) do
+          expect(described_class.cached_current_id).to eq(next_partition.id)
         end
       end
     end
@@ -286,13 +394,13 @@ RSpec.describe Ci::Partition, feature_category: :ci_scaling do
     subject(:all_partitions_exist) { ci_partition.all_partitions_exist? }
 
     context 'when all partitions exist' do
-      it { is_expected.to eq(true) }
+      it { is_expected.to be(true) }
     end
 
     context 'when database partitions does not exist for ci_partition record' do
       let(:ci_partition) { create(:ci_partition, id: non_existing_record_id) }
 
-      it { is_expected.to eq(false) }
+      it { is_expected.to be(false) }
     end
   end
 
@@ -307,7 +415,7 @@ RSpec.describe Ci::Partition, feature_category: :ci_scaling do
     context 'when current_from is nil' do
       it 'returns false' do
         ci_partition.assign_attributes(current_from: nil)
-        expect(exceeded).to eq(false)
+        expect(exceeded).to be(false)
       end
     end
 
@@ -316,20 +424,20 @@ RSpec.describe Ci::Partition, feature_category: :ci_scaling do
         stub_application_setting(ci_partitions_in_seconds_limit: nil)
       end
 
-      it { is_expected.to eq(false) }
+      it { is_expected.to be(false) }
     end
 
     context 'when elapsed' do
       it 'returns true for "31 days"' do
         ci_partition.assign_attributes(current_from: 31.days.ago)
-        expect(exceeded).to eq(true)
+        expect(exceeded).to be(true)
       end
     end
 
     context 'when not elapsed' do
       it 'returns false for "29 days"' do
         ci_partition.assign_attributes(current_from: 29.days.ago)
-        expect(exceeded).to eq(false)
+        expect(exceeded).to be(false)
       end
     end
   end

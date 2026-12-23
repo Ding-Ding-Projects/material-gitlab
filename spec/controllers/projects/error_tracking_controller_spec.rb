@@ -21,7 +21,7 @@ RSpec.describe Projects::ErrorTrackingController do
       end
 
       context 'with insufficient permissions' do
-        before do
+        before_all do
           project.add_guest(user)
         end
 
@@ -61,7 +61,7 @@ RSpec.describe Projects::ErrorTrackingController do
     end
 
     describe 'format json' do
-      let(:list_issues_service) { instance_double('ErrorTracking::ListIssuesService') }
+      let(:list_issues_service) { instance_double(ErrorTracking::ListIssuesService) }
       let(:external_url) { 'http://example.com' }
 
       context 'with no data' do
@@ -98,10 +98,10 @@ RSpec.describe Projects::ErrorTrackingController do
 
         context 'when service result is successful' do
           before do
-            allow(list_issues_service).to receive(:execute)
-              .and_return(status: :success, issues: [error], pagination: {})
-            allow(list_issues_service).to receive(:external_url)
-              .and_return(external_url)
+            allow(list_issues_service).to receive_messages(
+              execute: { status: :success, issues: [error], pagination: {} },
+              external_url: external_url
+            )
 
             get :index, params: params
           end
@@ -131,10 +131,10 @@ RSpec.describe Projects::ErrorTrackingController do
 
         context 'when service result is successful' do
           before do
-            allow(list_issues_service).to receive(:execute)
-              .and_return(status: :success, issues: [error], pagination: {})
-            allow(list_issues_service).to receive(:external_url)
-              .and_return(external_url)
+            allow(list_issues_service).to receive_messages(
+              execute: { status: :success, issues: [error], pagination: {} },
+              external_url: external_url
+            )
           end
 
           let(:error) { build(:error_tracking_sentry_error) }
@@ -187,6 +187,23 @@ RSpec.describe Projects::ErrorTrackingController do
               expect(json_response['message']).to eq(error_message)
             end
           end
+
+          context 'when the Sentry cache entry limit is reached' do
+            before do
+              allow(list_issues_service).to receive(:execute).and_return(
+                status: :error,
+                message: error_message,
+                http_status: :too_many_requests
+              )
+            end
+
+            it 'returns 429 with message' do
+              get :index, params: project_params(format: :json)
+
+              expect(response).to have_gitlab_http_status(:too_many_requests)
+              expect(json_response['message']).to eq(error_message)
+            end
+          end
         end
       end
     end
@@ -204,7 +221,7 @@ RSpec.describe Projects::ErrorTrackingController do
   describe 'GET #issue_details' do
     let_it_be(:issue_id) { non_existing_record_id }
 
-    let(:issue_details_service) { instance_double('ErrorTracking::IssueDetailsService') }
+    let(:issue_details_service) { instance_double(ErrorTracking::IssueDetailsService) }
 
     let(:permitted_params) do
       ActionController::Parameters.new(
@@ -309,13 +326,30 @@ RSpec.describe Projects::ErrorTrackingController do
             expect(json_response['message']).to eq(error_message)
           end
         end
+
+        context 'when the Sentry cache entry limit is reached' do
+          before do
+            allow(issue_details_service).to receive(:execute).and_return(
+              status: :error,
+              message: error_message,
+              http_status: :too_many_requests
+            )
+          end
+
+          it 'returns 429 with message' do
+            get :details, params: issue_params(issue_id: issue_id, format: :json)
+
+            expect(response).to have_gitlab_http_status(:too_many_requests)
+            expect(json_response['message']).to eq(error_message)
+          end
+        end
       end
     end
   end
 
   describe 'PUT #update' do
     let(:issue_id) { non_existing_record_id }
-    let(:issue_update_service) { instance_double('ErrorTracking::IssueUpdateService') }
+    let(:issue_update_service) { instance_double(ErrorTracking::IssueUpdateService) }
     let(:permitted_params) do
       ActionController::Parameters.new(
         { issue_id: issue_id.to_s, status: 'resolved' }
@@ -334,7 +368,7 @@ RSpec.describe Projects::ErrorTrackingController do
 
     describe 'format json' do
       context 'when user is a reporter' do
-        before do
+        before_all do
           project.add_reporter(user)
         end
 

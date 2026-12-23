@@ -18,12 +18,23 @@ module DependencyManagement
         pipeline = Ci::Pipeline.find_by_id_and_partition(event.data[:pipeline_id], event.data[:partition_id])
         return unless pipeline
         return unless pipeline.dependency_management_security_update? # source enum guard
-        return unless pipeline.success?
+
+        unless pipeline.success?
+          return BatchCreateMergeRequestService.release_claim(pipeline, reason: :pipeline_unsuccessful)
+        end
 
         project = pipeline.project
-        return unless project.licensed_feature_available?(:dependency_scanning)
+        unless project.licensed_feature_available?(:dependency_scanning)
+          return BatchCreateMergeRequestService.release_claim(pipeline, reason: :unlicensed)
+        end
 
-        vulnerability = find_vulnerability(pipeline, project)
+        workload_job = pipeline.find_job_with_archive_artifacts(WORKLOAD_JOB_NAME)
+        # Without the artifact the batch service never runs, so the single-dependency path below only logs it.
+        BatchCreateMergeRequestService.release_claim(pipeline, reason: :artifact_missing) unless workload_job
+        raw_remediations = workload_job&.variables&.[](UpdateService::REMEDIATIONS_VARIABLE)&.value
+        return handle_batch(pipeline, project, raw_remediations) if raw_remediations.present?
+
+        vulnerability = find_vulnerability(pipeline, project, workload_job)
         return unless vulnerability
 
         result = ::DependencyManagement::SecurityUpdate::CreateMergeRequestService.new(
@@ -37,9 +48,27 @@ module DependencyManagement
 
       private
 
-      def find_vulnerability(pipeline, project)
-        workload_job = pipeline.find_job_with_archive_artifacts(WORKLOAD_JOB_NAME)
+      def handle_batch(pipeline, project, raw_remediations)
+        result = ::DependencyManagement::SecurityUpdate::BatchCreateMergeRequestService.new(
+          project: project,
+          pipeline: pipeline,
+          raw_remediations: raw_remediations
+        ).execute
 
+        payload = build_structured_payload_labkit(
+          message: 'DependencyManagement: batch merge request result',
+          Labkit::Fields::GL_PIPELINE_ID => pipeline.id,
+          Labkit::Fields::GL_PROJECT_ID => project.id,
+          result_status: result.status,
+          merge_request_id: result.payload[:merge_request]&.id,
+          skipped: result.payload[:skipped].present?
+        )
+        return Gitlab::AppLogger.info(payload) if result.success?
+
+        Gitlab::AppLogger.error(payload.merge(Labkit::Fields::ERROR_MESSAGE => result.message))
+      end
+
+      def find_vulnerability(pipeline, project, workload_job)
         unless workload_job
           Gitlab::AppLogger.error(
             message: 'DependencyManagement::SecurityUpdate::CreateMergeRequestWorker: job producing artifact not found',
@@ -50,7 +79,7 @@ module DependencyManagement
           return
         end
 
-        vulnerability_id = workload_job.variables['DEPENDENCY_MANAGEMENT_VULNERABILITY_ID']&.value.to_i
+        vulnerability_id = workload_job.variables[UpdateService::VULNERABILITY_ID_VARIABLE]&.value.to_i
 
         return unless vulnerability_id.nonzero?
 

@@ -115,22 +115,23 @@ describe('ee/dependencies/components/filtered_search/tokens/project_token.vue', 
       );
     });
 
-    it.each([
+    describe.each([
       { active: true, expectedValue: { data: null } },
       { active: false, expectedValue: { data: [] } },
-    ])(
-      'passes "$expectedValue" to the search-token when the dropdown is open: "$active"',
-      ({ active, expectedValue }) => {
+    ])('when the dropdown is open: "$active"', ({ active, expectedValue }) => {
+      beforeEach(() => {
         createComponent({
           propsData: {
             active,
             value: { data: [] },
           },
         });
+      });
 
+      it('passes the expected value to the search-token', () => {
         expect(findFilteredSearchToken().props('value')).toEqual(expectedValue);
-      },
-    );
+      });
+    });
   });
 
   describe('when the projects have been fetched successfully', () => {
@@ -176,7 +177,7 @@ describe('ee/dependencies/components/filtered_search/tokens/project_token.vue', 
         expect(findFirstSearchSuggestionIcon().classes()).not.toContain('gl-invisible');
       });
 
-      it('shows a comma seperated list of selected projects', async () => {
+      it('shows a comma separated list of selected projects', async () => {
         await selectProject(TEST_PROJECTS[0]);
         await selectProject(TEST_PROJECTS[1]);
 
@@ -185,30 +186,12 @@ describe('ee/dependencies/components/filtered_search/tokens/project_token.vue', 
         );
       });
 
-      it(`emits the selected project's IDs without the GraphQL prefix`, async () => {
-        const tokenData = {
-          id: 'project_id',
-          type: 'project',
-          operator: '=',
-        };
-
-        const expectedIds = TEST_PROJECTS.map((project) =>
-          Number(project.id.replace('gid://gitlab/Project/', '')),
-        );
-
+      it(`passes the selected project's IDs without the GraphQL prefix to the search-token`, async () => {
         await selectProject(TEST_PROJECTS[0]);
         await selectProject(TEST_PROJECTS[1]);
 
-        findFilteredSearchToken().vm.$emit('input', tokenData);
-
-        expect(wrapper.emitted('input')).toEqual([
-          [
-            {
-              ...tokenData,
-              data: expectedIds,
-            },
-          ],
-        ]);
+        expect(findFilteredSearchToken().props('multiSelectValues')).toEqual([1, 2]);
+        expect(findFilteredSearchToken().props('value')).toEqual({ data: [1, 2] });
       });
     });
   });

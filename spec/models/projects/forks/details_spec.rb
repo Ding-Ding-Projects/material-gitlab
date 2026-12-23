@@ -131,6 +131,12 @@ RSpec.describe Projects::Forks::Details, feature_category: :source_code_manageme
     end
   end
 
+  describe '#fork_source' do
+    it 'returns the project the fork is compared with' do
+      expect(described_class.new(fork_repo.project, fork_branch).fork_source).to eq(source_repo.project)
+    end
+  end
+
   describe '#has_conflicts', :use_clean_rails_redis_caching do
     it 'returns whether merge for the stored commits failed due to conflicts' do
       details = described_class.new(fork_repo.project, fork_branch)

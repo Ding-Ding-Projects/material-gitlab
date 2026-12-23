@@ -113,68 +113,85 @@ describe('FormCustomHeaders', () => {
       return event;
     };
 
-    it('prevents submit event when form is invalid', async () => {
-      createComponent({ props: { initialCustomHeaders: [{ key: 'key', value: '' }] } });
+    describe('when form is invalid', () => {
+      let fakeEvent;
 
-      const fakeEvent = createFakeSubmitEvent();
-      submitForm(fakeEvent);
-      await nextTick();
+      beforeEach(async () => {
+        createComponent({ props: { initialCustomHeaders: [{ key: 'key', value: '' }] } });
 
-      expect(fakeEvent.preventDefault).toHaveBeenCalled();
-      expect(fakeEvent.stopPropagation).toHaveBeenCalled();
-      expect(scrollToElement).toHaveBeenCalledTimes(1);
+        fakeEvent = createFakeSubmitEvent();
+        submitForm(fakeEvent);
+        await nextTick();
+      });
+
+      it('prevents submit event', () => {
+        expect(fakeEvent.preventDefault).toHaveBeenCalled();
+        expect(fakeEvent.stopPropagation).toHaveBeenCalled();
+        expect(scrollToElement).toHaveBeenCalledTimes(1);
+      });
     });
 
-    it('does not prevent submit event when form is valid', async () => {
-      createComponent({ props: { initialCustomHeaders: [{ key: 'key', value: 'value' }] } });
+    describe('when form is valid', () => {
+      let fakeEvent;
 
-      const fakeEvent = createFakeSubmitEvent();
-      submitForm(fakeEvent);
-      await nextTick();
+      beforeEach(async () => {
+        createComponent({ props: { initialCustomHeaders: [{ key: 'key', value: 'value' }] } });
 
-      expect(fakeEvent.preventDefault).not.toHaveBeenCalled();
-      expect(fakeEvent.stopPropagation).not.toHaveBeenCalled();
-      expect(scrollToElement).not.toHaveBeenCalled();
+        fakeEvent = createFakeSubmitEvent();
+        submitForm(fakeEvent);
+        await nextTick();
+      });
+
+      it('does not prevent submit event', () => {
+        expect(fakeEvent.preventDefault).not.toHaveBeenCalled();
+        expect(fakeEvent.stopPropagation).not.toHaveBeenCalled();
+        expect(scrollToElement).not.toHaveBeenCalled();
+      });
     });
 
-    it('prevents submit when header name exceeds maximum length', async () => {
-      const longName = 'a'.repeat(256);
-      createComponent({ props: { initialCustomHeaders: [{ key: longName, value: 'value' }] } });
-      await nextTick();
+    describe('when header name exceeds maximum length', () => {
+      let fakeEvent;
 
-      const fakeEvent = createFakeSubmitEvent();
-      submitForm(fakeEvent);
-      await nextTick();
+      beforeEach(async () => {
+        const longName = 'a'.repeat(256);
+        createComponent({ props: { initialCustomHeaders: [{ key: longName, value: 'value' }] } });
+        await nextTick();
 
-      expect(fakeEvent.preventDefault).toHaveBeenCalled();
-      expect(fakeEvent.stopPropagation).toHaveBeenCalled();
+        fakeEvent = createFakeSubmitEvent();
+        submitForm(fakeEvent);
+        await nextTick();
+      });
+
+      it('prevents submit', () => {
+        expect(fakeEvent.preventDefault).toHaveBeenCalled();
+        expect(fakeEvent.stopPropagation).toHaveBeenCalled();
+      });
+
+      it('shows length error feedback', () => {
+        const firstItem = findAllCustomHeaderItems().at(0);
+        expect(firstItem.props('invalidKeyFeedback')).toBe(
+          'Header name is too long (maximum is 255 characters).',
+        );
+      });
     });
 
-    it('allows submit when header name is at maximum length', async () => {
-      const maxName = 'a'.repeat(255);
-      createComponent({ props: { initialCustomHeaders: [{ key: maxName, value: 'value' }] } });
-      await nextTick();
+    describe('when header name is at maximum length', () => {
+      let fakeEvent;
 
-      const fakeEvent = createFakeSubmitEvent();
-      submitForm(fakeEvent);
-      await nextTick();
+      beforeEach(async () => {
+        const maxName = 'a'.repeat(255);
+        createComponent({ props: { initialCustomHeaders: [{ key: maxName, value: 'value' }] } });
+        await nextTick();
 
-      expect(fakeEvent.preventDefault).not.toHaveBeenCalled();
-      expect(fakeEvent.stopPropagation).not.toHaveBeenCalled();
-    });
+        fakeEvent = createFakeSubmitEvent();
+        submitForm(fakeEvent);
+        await nextTick();
+      });
 
-    it('shows length error feedback when header name exceeds maximum length', async () => {
-      const longName = 'a'.repeat(256);
-      createComponent({ props: { initialCustomHeaders: [{ key: longName, value: 'value' }] } });
-      await nextTick();
-
-      submitForm(createFakeSubmitEvent());
-      await nextTick();
-
-      const firstItem = findAllCustomHeaderItems().at(0);
-      expect(firstItem.props('invalidKeyFeedback')).toBe(
-        'Header name is too long (maximum is 255 characters).',
-      );
+      it('allows submit', () => {
+        expect(fakeEvent.preventDefault).not.toHaveBeenCalled();
+        expect(fakeEvent.stopPropagation).not.toHaveBeenCalled();
+      });
     });
   });
 });

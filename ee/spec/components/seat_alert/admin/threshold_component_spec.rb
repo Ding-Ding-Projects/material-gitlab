@@ -20,7 +20,7 @@ RSpec.describe SeatAlert::Admin::ThresholdComponent, :aggregate_failures, featur
   end
 
   it 'renders the threshold title' do
-    expect(component).to have_content('Your instance is approaching its seat limit')
+    expect(component).to have_text('Your instance is approaching its seat limit')
   end
 
   it 'renders info variant alert' do
@@ -35,11 +35,11 @@ RSpec.describe SeatAlert::Admin::ThresholdComponent, :aggregate_failures, featur
     let(:restricted_access_enabled) { true }
 
     it 'renders the seat count' do
-      expect(component).to have_content('95 of 100 seats')
+      expect(component).to have_text('95 of 100 seats')
     end
 
     it 'renders text about restricted access blocking new users' do
-      expect(component).to have_content('restricted access will block new users')
+      expect(component).to have_text('restricted access will block new users')
     end
 
     it 'renders turn off restricted access button' do
@@ -51,15 +51,15 @@ RSpec.describe SeatAlert::Admin::ThresholdComponent, :aggregate_failures, featur
     let(:restricted_access_enabled) { false }
 
     it 'renders the seat count' do
-      expect(component).to have_content('95 of 100 seats')
+      expect(component).to have_text('95 of 100 seats')
     end
 
     it 'renders text suggesting to turn on restricted access' do
-      expect(component).to have_content('turn on restricted access to block new users automatically')
+      expect(component).to have_text('turn on restricted access to block new users automatically')
     end
 
     it 'presents the actions as alternative suggestions' do
-      expect(component).to have_content('more seats or turn on restricted access')
+      expect(component).to have_text('more seats or turn on restricted access')
     end
 
     it 'renders turn on restricted access button' do

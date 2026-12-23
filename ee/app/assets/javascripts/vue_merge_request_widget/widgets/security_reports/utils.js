@@ -1,5 +1,35 @@
 import { CRITICAL, HIGH } from 'ee/vulnerabilities/constants';
 import { SECURITY_SCAN_TO_REPORT_TYPE } from '~/vue_merge_request_widget/constants';
+import { reportTypes } from './i18n';
+
+export const POLL_INTERVAL = 3000;
+export const MAX_POLL_INTERVAL = 30000;
+export const POLL_INTERVAL_GROWTH_FACTOR = 1.5;
+
+/**
+ * The wait before the next poll, growing like the `SmartInterval` pollers so stuck reports back off.
+ * @param {number} attempt - the number of polls already made, starting at 0
+ * @returns {number} milliseconds
+ */
+export const getPollInterval = (attempt) =>
+  Math.min(Math.round(POLL_INTERVAL * POLL_INTERVAL_GROWTH_FACTOR ** attempt), MAX_POLL_INTERVAL);
+
+/**
+ * Groups the reports by report type, in the order of `reportTypes`.
+ * @param {{full: Object, partial: Object}} reportsByScanType - reports keyed by scan mode, then report type
+ * @returns {Array<{reportType: string, full: Object, partial: Object}>}
+ */
+export const reportsFromScanTypes = ({ full, partial }) =>
+  Object.keys(reportTypes)
+    .filter((reportType) => full[reportType] || partial[reportType])
+    .map((reportType) => ({ reportType, full: full[reportType], partial: partial[reportType] }));
+
+/**
+ * @param {Array} reports - from `reportsFromScanTypes`
+ * @param {string} key - a count on each report, for example 'numberOfNewFindings'
+ */
+export const sumReports = (reports, key) =>
+  reports.reduce((sum, { full, partial }) => sum + (full?.[key] || 0) + (partial?.[key] || 0), 0);
 
 export function highlightsFromReport(report, highlights = { [HIGH]: 0, [CRITICAL]: 0, other: 0 }) {
   // The data we receive from GraphQL is something like:
@@ -7,18 +37,29 @@ export function highlightsFromReport(report, highlights = { [HIGH]: 0, [CRITICAL
   //   full: { added: [{ severity: 'HIGH' ... }] },
   //   partial: { added: [{ severity: 'CRITICAL' ... }] }
   // }
-  return [...(report.full?.added || []), ...(report.partial?.added || [])].reduce((acc, vuln) => {
-    const severity = vuln.severity?.toLowerCase();
-    if (severity === HIGH) {
-      acc[HIGH] += 1;
-    } else if (severity === CRITICAL) {
-      acc[CRITICAL] += 1;
-    } else {
-      acc.other += 1;
-    }
-    return acc;
-  }, highlights);
+  return [...(report.full?.added || []), ...(report.partial?.added || [])].reduce(
+    (acc, vuln) => {
+      const severity = vuln.severity?.toLowerCase();
+      if (severity === HIGH) {
+        acc[HIGH] += 1;
+      } else if (severity === CRITICAL) {
+        acc[CRITICAL] += 1;
+      } else {
+        acc.other += 1;
+      }
+      return acc;
+    },
+    { ...highlights },
+  );
 }
+
+/**
+ * Without a base pipeline (`baseReportCreatedAt: null`) every head finding comes back as added.
+ * @param {Object} report - a report type entry with optional `full` and `partial` reports
+ * @returns {boolean} whether the report type had no base pipeline to compare with
+ */
+export const isReportNotCompared = (report) =>
+  Boolean(report.full?.notCompared || report.partial?.notCompared);
 
 const getEnabledScanTypes = (scanData, scanMode) => {
   if (!scanData) return [];

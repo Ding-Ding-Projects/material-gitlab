@@ -7,7 +7,8 @@ module Mutations
         graphql_name 'MemberRoleAdminCreate'
 
         authorize :create_admin_role
-        authorize_granular_token permissions: :create_admin_member_role, boundary: :instance, boundary_type: :instance
+        authorize_granular_token permissions: :create_admin_member_role, boundary: :instance, boundary_type: :instance,
+          assignable_when: [:admin]
 
         def resolve(**args)
           params = canonicalize_for_create(args)

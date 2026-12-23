@@ -48,13 +48,15 @@ module Gitlab
 
           raise NotImplementedError, "#{klass}\##{method_name} doesn't exist!" unless overridden_parent
 
+          sub_method_arity ||= find_direct_method(method_owner(klass), method_name).arity
+
           super_method_arity = find_direct_method(overridden_parent, method_name).arity
 
           return if arity_compatible?(sub_method_arity, super_method_arity)
 
           raise NotImplementedError,
             "#{subject}\##{method_name} has arity of #{sub_method_arity}, " \
-            "but #{overridden_parent}\##{method_name} has arity of #{super_method_arity}"
+              "but #{overridden_parent}\##{method_name} has arity of #{super_method_arity}"
         end
 
         def add_method_name(method_name, arity = nil)
@@ -74,6 +76,11 @@ module Gitlab
         def instance_method_defined?(klass, name)
           klass.method_defined?(name, false) ||
             klass.private_method_defined?(name, false)
+        end
+
+        # For a module, klass is the class it was mixed into, not the owner of the method.
+        def method_owner(klass)
+          subject.is_a?(Class) ? klass : subject
         end
 
         def find_direct_method(klass, name)
@@ -132,7 +139,9 @@ module Gitlab
       def override(method_name)
         return unless Gitlab::Environment.static_verification?
 
-        Override.extensions[self] ||= Extension.new(self)
+        Override.extensions[self] ||= Extension.new(self).tap do |extension|
+          extension.add_class(self) if singleton_class?
+        end
         Override.extensions[self].add_method_name(method_name)
       end
 

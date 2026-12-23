@@ -3,6 +3,7 @@
 module NotesActions
   include RendersNotes
   include Gitlab::Utils::StrongMemoize
+  include Gitlab::NotesUpdateRateLimit
   extend ActiveSupport::Concern
 
   # last_fetched_at is an integer number of microseconds, which is the same
@@ -15,13 +16,15 @@ module NotesActions
     before_action :set_polling_interval_header, only: [:index]
     before_action :require_last_fetched_at_header!, only: [:index]
     before_action :require_noteable!, only: [:index, :create]
-    before_action :authorize_admin_note!, only: [:update, :destroy]
+    before_action :authorize_update_note!, only: [:update]
+    before_action :authorize_delete_note!, only: [:destroy]
     before_action :note_project, only: [:create]
     before_action -> {
       check_rate_limit!(:notes_create,
-        scope: current_user,
+        scope: { user: current_user },
         users_allowlist: Gitlab::CurrentSettings.current_application_settings.notes_create_limit_allowlist)
     }, only: [:create]
+    before_action :check_notes_update_rate_limit!, only: [:update]
   end
 
   def index
@@ -40,6 +43,8 @@ module NotesActions
   # rubocop:disable Gitlab/ModuleWithInstanceVariables
   def create
     @note = Notes::CreateService.new(note_project, current_user, create_note_params).execute
+
+    update_discussion_resolved_state(@note) if @note.persisted?
 
     respond_to do |format|
       format.json do
@@ -116,7 +121,9 @@ module NotesActions
   def gather_all_notes
     now = Time.current
 
-    notes = notes_finder.execute.inc_relations_for_view(noteable).limit(MAX_NOTES_LIMIT)
+    notes = notes_finder.execute.inc_relations_for_view(noteable)
+    notes = notes.inc_duo_relations_for_view(noteable) if use_note_serializer?
+    notes = notes.limit(MAX_NOTES_LIMIT)
     notes = merge_resource_events(notes)
 
     [notes, { last_fetched_at: (now.to_i * MICROSECOND) + now.usec }]
@@ -188,10 +195,10 @@ module NotesActions
 
     on_image = discussion.on_image?
 
-    if params[:view] == 'parallel' && !on_image
+    if notes_query_params[:view] == 'parallel' && !on_image
       template = "discussions/_parallel_diff_discussion"
       locals =
-        if params[:line_type] == 'old'
+        if notes_query_params[:line_type] == 'old'
           { discussions_left: [discussion], discussions_right: nil }
         else
           { discussions_left: nil, discussions_right: [discussion] }
@@ -222,22 +229,17 @@ module NotesActions
     )
   end
 
-  def authorize_admin_note!
-    access_denied! unless can?(current_user, :admin_note, note)
+  def authorize_update_note!
+    access_denied! unless can?(current_user, :update_note, note)
+  end
+
+  def authorize_delete_note!
+    access_denied! unless can?(current_user, :delete_note, note)
   end
 
   def create_note_params
-    params.require(:note).permit(
-      :type,
-      :note,
-      :line_code, # LegacyDiffNote
-      :position, # DiffNote
-      :confidential,
-      :internal
-    ).tap do |create_params|
-      create_params.merge!(
-        params.permit(:merge_request_diff_head_sha, :in_reply_to_discussion_id)
-      )
+    submitted_note_params.tap do |create_params|
+      create_params.merge!(note_context_params)
 
       # These params are also sent by the client but we need to set these based on
       # target_type and target_id because we're checking permissions based on that
@@ -249,11 +251,48 @@ module NotesActions
       when MergeRequest
         create_params[:noteable_id] = noteable.id
         # Notes on MergeRequest can have an extra `commit_id` context
-        create_params[:commit_id] = params.dig(:note, :commit_id)
+        create_params[:commit_id] = note_commit_id_param
       else
         create_params[:noteable_id] = noteable.id
       end
     end
+  end
+
+  def submitted_note_params
+    params.require(:note).permit(
+      :type,
+      :note,
+      :line_code, # LegacyDiffNote
+      :position, # DiffNote
+      :confidential,
+      :internal
+    )
+  end
+
+  def note_context_params
+    params.permit(:merge_request_diff_head_sha, :in_reply_to_discussion_id)
+  end
+
+  def update_discussion_resolved_state(note)
+    resolve = Gitlab::Utils.to_boolean(params.permit(:resolve_discussion)[:resolve_discussion])
+    return if resolve.nil?
+
+    note.discussion.tap do |discussion|
+      break unless discussion.can_resolve?(current_user)
+
+      if resolve
+        Discussions::ResolveService.new(note.project, current_user, one_or_more_discussions: discussion)
+          .execute_without_rate_limiting
+      else
+        Discussions::UnresolveService.new(discussion, current_user).execute_without_rate_limiting
+      end
+
+      note.reset
+    end
+  end
+
+  def note_commit_id_param
+    params.require(:note).permit(:commit_id)[:commit_id]
   end
 
   def update_note_params
@@ -289,7 +328,7 @@ module NotesActions
   strong_memoize_attr :last_fetched_at
 
   def notes_filter
-    current_user&.notes_filter_for(params[:target_type])
+    current_user&.notes_filter_for(notes_query_params[:target_type])
   end
 
   def notes_finder
@@ -313,7 +352,7 @@ module NotesActions
   def note_project
     return unless project
 
-    note_project_id = params[:note_project_id]
+    note_project_id = notes_query_params[:note_project_id]
 
     the_project =
       if note_project_id.present?
@@ -329,17 +368,21 @@ module NotesActions
   strong_memoize_attr :note_project
 
   def return_discussion?
-    Gitlab::Utils.to_boolean(params[:return_discussion])
+    Gitlab::Utils.to_boolean(notes_query_params[:return_discussion])
   end
 
   def use_note_serializer?
-    return false if params['html']
+    return false if notes_query_params['html']
 
     noteable.discussions_rendered_on_frontend?
   end
 
   def use_rapid_diffs_serializer?
-    Gitlab::Utils.to_boolean(params[:rapid_diffs])
+    Gitlab::Utils.to_boolean(notes_query_params[:rapid_diffs])
+  end
+
+  def notes_query_params
+    params.permit(:view, :line_type, :target_type, :note_project_id, :return_discussion, :html, :rapid_diffs)
   end
 
   def rapid_diffs_serializer_options

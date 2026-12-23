@@ -92,12 +92,17 @@ module QA
 
           pipeline = workflow.workload_pipeline
 
-          Flow::Pipeline.wait_for_pipeline_to_have_status_by_id(
-            project: project,
-            pipeline_id: pipeline[:id],
-            status: 'success',
-            wait: 600
-          )
+          begin
+            Flow::Pipeline.wait_for_pipeline_to_have_status_by_id(
+              project: project,
+              pipeline_id: pipeline[:id],
+              status: 'success',
+              wait: 600
+            )
+          rescue Support::Repeater::WaitExceededError
+            workflow.log_workload_job_traces
+            raise
+          end
 
           terminal_statuses = %w[finished failed stopped]
           workflow_status = nil

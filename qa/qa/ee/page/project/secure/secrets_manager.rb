@@ -6,8 +6,12 @@ module QA
       module Project
         module Secure
           class SecretsManager < QA::Page::Base
-            view 'ee/app/assets/javascripts/ci/secrets/components/secrets_table/secrets_table.vue' do
+            view 'ee/app/assets/javascripts/ci/secrets/components/secrets_empty_state.vue' do
               element 'empty-state-new-secret-button'
+              element 'no-read-access-alert'
+            end
+
+            view 'ee/app/assets/javascripts/ci/secrets/components/secrets_table/secrets_table.vue' do
               element 'new-secret-button'
               element 'secret-details-link'
               element 'secret-created-at'
@@ -26,6 +30,10 @@ module QA
               element 'delete-secret-modal'
             end
 
+            view 'ee/app/assets/javascripts/ci/secrets/components/secret_details/secret_details.vue' do
+              element 'secret-details-name'
+            end
+
             view 'ee/app/assets/javascripts/ci/secrets/components/secret_details/secret_details_wrapper.vue' do
               element 'secret-edit-button'
             end
@@ -39,7 +47,7 @@ module QA
             end
 
             def has_new_secret_button?
-              has_link?('New secret', class: 'btn gl-button btn-default btn-md') ||
+              has_element?('empty-state-new-secret-button') ||
                 has_element?('new-secret-button')
             end
 
@@ -103,19 +111,13 @@ module QA
               end
             end
 
-            def has_permissions_error?
-              has_css?('[data-testid="alert-danger"]', wait: 15) ||
-                has_css?('.gl-alert.gl-alert-danger', wait: 5) ||
-                has_css?('[role="alert"]', wait: 5)
-            end
-
             def has_secret_in_table?(name)
               wait_for_requests
 
               if has_text?('Stored secrets')
                 has_element?('secret-details-link', text: name)
               else
-                has_css?('h1.page-title', text: name)
+                has_element?('secret-details-name', text: name)
               end
             end
 
@@ -150,7 +152,7 @@ module QA
               wait_for_requests
             end
 
-            def delete_secret(name: nil, expect_error: false)
+            def delete_secret(name: nil)
               within('tr', text: name) do
                 find('[data-testid="ellipsis_v-icon"]').ancestor('button').click
               end
@@ -160,7 +162,15 @@ module QA
 
               find('input.gl-form-input.form-control').set(name)
               page.execute_script("document.querySelector('.js-modal-action-primary').click();")
-              wait_for_requests unless expect_error
+              wait_for_requests
+            end
+
+            def has_read_denied_alert?
+              has_element?('no-read-access-alert')
+            end
+
+            def has_no_empty_state_new_secret_button?
+              has_no_element?('empty-state-new-secret-button')
             end
 
             def has_no_secret?(name)
@@ -170,9 +180,11 @@ module QA
             def go_back_to_secrets_list
               return if has_text?('Stored secrets')
 
+              # URI::HTTP keeps a non-default port (gdk.test:3000) and drops a default one.
               uri = URI.parse(current_url)
-              base_path = uri.path.split('/-/secrets/').first
-              visit("#{uri.scheme}://#{uri.host}#{base_path}/-/secrets")
+              uri.path = "#{uri.path.split('/-/secrets/').first}/-/secrets"
+              uri.query = nil
+              visit(uri.to_s)
               wait_for_requests
             end
 

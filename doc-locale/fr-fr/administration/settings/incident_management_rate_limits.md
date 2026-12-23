@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Platform Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "Configurez les limites de débit pour les alertes entrantes de gestion des incidents. Définissez le nombre maximum de requêtes par projet et les périodes de temps pour éviter la surcharge d'alertes."
 gitlab_dedicated: yes
 title: Limites de débit de la gestion des incidents

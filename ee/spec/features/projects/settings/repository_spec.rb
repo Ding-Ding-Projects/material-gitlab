@@ -15,7 +15,7 @@ RSpec.describe 'EE Project Repository settings', :js, feature_category: :source_
 
   shared_examples "does not show the settings section" do
     it 'does not show the setting section' do
-      expect(page).not_to have_selector('#js-general-settings')
+      expect(page).to have_no_css('#js-general-settings')
     end
   end
 
@@ -30,7 +30,7 @@ RSpec.describe 'EE Project Repository settings', :js, feature_category: :source_
         end
 
         it 'shows the setting section' do
-          expect(page).to have_selector('#js-general-settings')
+          expect(page).to have_css('#js-general-settings')
         end
 
         it 'shows web-based commit signing section as unchecked and enabled' do

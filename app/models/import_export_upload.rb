@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 class ImportExportUpload < ApplicationRecord
-  include EachBatch
   include WithUploads
 
   belongs_to :project

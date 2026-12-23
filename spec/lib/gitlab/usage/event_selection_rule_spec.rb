@@ -3,13 +3,16 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::Usage::EventSelectionRule, feature_category: :service_ping do
+  before do
+    described_class.clear_memoization(:key_overrides)
+  end
+
   after do
     described_class.clear_memoization(:key_overrides)
   end
 
   describe '.key_overrides' do
-    it 'returns the content of the YAML file as a Hash',
-      quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/5925' do
+    it 'returns the content of the YAML file as a Hash' do
       stub_file_read(Gitlab::UsageDataCounters::HLLRedisCounter::KEY_OVERRIDES_PATH,
         content: 'an_event-filter:[label:foo]: a_legacy_key')
       expect(YAML).to receive(:safe_load).once.and_call_original
@@ -34,7 +37,7 @@ RSpec.describe Gitlab::Usage::EventSelectionRule, feature_category: :service_pin
       )
 
       expect(event_selection_rule.name).to eq('an_event')
-      expect(event_selection_rule.time_framed?).to eq(true)
+      expect(event_selection_rule.time_framed?).to be(true)
       expect(event_selection_rule.filter).to eq({ label: 'a_label' })
       expect(event_selection_rule.unique_identifier_name).to eq(:user)
     end
@@ -252,13 +255,13 @@ RSpec.describe Gitlab::Usage::EventSelectionRule, feature_category: :service_pin
     context 'when it has unique_identifier_name' do
       let(:unique_identifier_name) { 'user' }
 
-      it { is_expected.to eq false }
+      it { is_expected.to be false }
     end
 
     context 'when it has no unique_identifier_name' do
       let(:unique_identifier_name) { nil }
 
-      it { is_expected.to eq true }
+      it { is_expected.to be true }
     end
   end
 
@@ -276,13 +279,13 @@ RSpec.describe Gitlab::Usage::EventSelectionRule, feature_category: :service_pin
       context "with no additional_properties" do
         let(:additional_properties) { {} }
 
-        it { is_expected.to eq true }
+        it { is_expected.to be true }
       end
 
       context "with additional_properties" do
         let(:additional_properties) { { label: 'label1' } }
 
-        it { is_expected.to eq true }
+        it { is_expected.to be true }
       end
     end
 
@@ -292,19 +295,19 @@ RSpec.describe Gitlab::Usage::EventSelectionRule, feature_category: :service_pin
       context "with matching additional_properties" do
         let(:additional_properties) { { label: 'label1', proeprty: 'prop1' } }
 
-        it { is_expected.to eq true }
+        it { is_expected.to be true }
       end
 
       context "with not matching additional_properties" do
         let(:additional_properties) { { proeprty: 'prop1' } }
 
-        it { is_expected.to eq false }
+        it { is_expected.to be false }
       end
 
       context "with no additional_properties" do
         let(:additional_properties) { {} }
 
-        it { is_expected.to eq false }
+        it { is_expected.to be false }
       end
     end
   end

@@ -22,6 +22,12 @@ RSpec.describe 'Editing of a machine learning model', feature_category: :mlops d
   let(:mutation) { graphql_mutation(:ml_model_edit, edit_input, nil, ['version']) }
   let(:mutation_response) { graphql_mutation_response(:ml_model_edit) }
 
+  it_behaves_like 'authorizing granular token permissions for GraphQL', :update_ml_model do
+    let(:user) { current_user }
+    let(:boundary_object) { project }
+    let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+  end
+
   context 'when user is not allowed write changes' do
     before do
       allow(Ability).to receive(:allowed?).and_call_original
@@ -50,6 +56,14 @@ RSpec.describe 'Editing of a machine learning model', feature_category: :mlops d
 
         expect(mutation_response['errors']).not_to be_empty
         expect(mutation_response['errors']).to match_array(['Model not found'])
+      end
+    end
+
+    context 'when description is omitted' do
+      it 'returns a validation error' do
+        edit_input.delete(:description)
+        post_graphql_mutation(mutation, current_user: current_user)
+        expect_graphql_errors_to_include('mlModelEdit must include the following argument: description.')
       end
     end
 

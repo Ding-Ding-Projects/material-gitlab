@@ -3,15 +3,21 @@
 require 'spec_helper'
 
 RSpec.describe RunnerEntity do
-  let(:project) { create(:project) }
-  let(:runner) { create(:ci_runner, :project, projects: [project]) }
+  let(:owner) { build_stubbed(:user) }
+  let(:project) { build_stubbed(:project, namespace: build_stubbed(:namespace, owner: owner)) }
+  let(:runner) do
+    build_stubbed(:ci_runner, :project, projects: [project], uuid: uuid).tap do |stubbed_runner|
+      stubbed_runner.set_token('abcdefghij1234567890')
+    end
+  end
+
+  let(:uuid) { '01966aa0-f383-7a6b-b694-cd4f2f96cca1' }
   let(:entity) { described_class.new(runner, request: request, current_user: user) }
   let(:request) { double('request') }
   let(:user) { project.first_owner }
 
   before do
-    allow(request).to receive(:current_user).and_return(user)
-    allow(request).to receive(:project).and_return(project)
+    allow(request).to receive_messages(current_user: user, project: project)
   end
 
   describe '#as_json' do
@@ -21,6 +27,10 @@ RSpec.describe RunnerEntity do
       expect(subject).to include(:id, :description)
       expect(subject).to include(:edit_path)
       expect(subject).to include(:short_sha)
+    end
+
+    it 'contains the runner uuid' do
+      expect(subject[:uuid]).to eq(uuid)
     end
 
     it 'contains edit_path field' do
@@ -34,7 +44,7 @@ RSpec.describe RunnerEntity do
     end
 
     context 'with admin permissions', :enable_admin_mode do
-      let_it_be(:user) { create(:user, :admin) }
+      let(:user) { build_stubbed(:user, :admin) }
 
       it 'contains admin_path field' do
         expect(subject).to include(:admin_path)

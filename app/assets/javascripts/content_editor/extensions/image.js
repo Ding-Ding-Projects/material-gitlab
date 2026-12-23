@@ -2,9 +2,12 @@ import { Image } from '@tiptap/extension-image';
 import { VueNodeViewRenderer } from '@tiptap/vue-2';
 import { PARSE_HTML_PRIORITY_HIGH } from '../constants';
 import ImageWrapper from '../components/wrappers/image.vue';
+import { parseCanonicalSrc } from '../services/utils';
 
 const resolveImageEl = (element) =>
   element.nodeName === 'IMG' ? element : element.querySelector('img');
+
+const FLOATS = ['left', 'right', 'none'];
 
 export default Image.extend({
   draggable: true,
@@ -37,7 +40,7 @@ export default Image.extend({
       },
       canonicalSrc: {
         default: null,
-        parseHTML: (element) => element.dataset.canonicalSrc,
+        parseHTML: (element) => parseCanonicalSrc(resolveImageEl(element)),
         renderHTML: () => '',
       },
       alt: {
@@ -72,6 +75,14 @@ export default Image.extend({
           return img.getAttribute('height');
         },
       },
+      float: {
+        default: null,
+        parseHTML: (element) => {
+          const img = resolveImageEl(element);
+
+          return FLOATS.find((float) => img.classList.contains(`glfm-float-${float}`)) || null;
+        },
+      },
       isReference: {
         default: false,
         renderHTML: () => '',
@@ -98,6 +109,7 @@ export default Image.extend({
         title: HTMLAttributes.title,
         width: HTMLAttributes.width,
         height: HTMLAttributes.height,
+        class: HTMLAttributes.float && `glfm-float-${HTMLAttributes.float}`,
       },
     ];
   },

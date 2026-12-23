@@ -3,16 +3,12 @@
 require 'spec_helper'
 
 RSpec.describe Ci::TimedOutBuilds::DropCancelingService, feature_category: :continuous_integration do
-  let_it_be(:ci_partition) { create(:ci_partition) }
+  let_it_be(:ci_partition) { create(:ci_partition, id: Ci::Pipeline.current_partition_value) }
   let!(:runner) { create :ci_runner }
   let(:timeout) { 600 }
   let!(:job) { create(:ci_build, :canceling, started_at: started_at, runner: runner, timeout: timeout) }
 
   subject(:service) { described_class.new }
-
-  before_all do
-    FactoryBot::Internal.sequences[:ci_partition_id].rewind
-  end
 
   context 'when job timeout has been exceeded' do
     let(:started_at) { timeout.seconds.ago - described_class::MINUTE_BUFFER }

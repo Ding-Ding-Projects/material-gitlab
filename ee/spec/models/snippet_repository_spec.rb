@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe SnippetRepository, type: :model, feature_category: :source_code_management do
+RSpec.describe SnippetRepository, feature_category: :source_code_management do
   describe '.search' do
     let_it_be_with_reload(:snippet_repository1) { create(:snippet_repository) }
     let_it_be(:snippet_repository2) { create(:snippet_repository) }
@@ -33,7 +33,7 @@ RSpec.describe SnippetRepository, type: :model, feature_category: :source_code_m
         end
 
         with_them do
-          it do
+          it 'returns only the record whose attribute matches the query' do
             result = described_class.search('any_keyword')
 
             expect(result).to contain_exactly(snippet_repository1)
@@ -45,7 +45,7 @@ RSpec.describe SnippetRepository, type: :model, feature_category: :source_code_m
 
   describe 'Geo', feature_category: :geo_replication do
     describe 'associations' do
-      it do
+      it 'has one non-autosaved snippet_repository_state' do
         is_expected
             .to have_one(:snippet_repository_state)
             .class_name('Geo::SnippetRepositoryState')
@@ -181,19 +181,19 @@ RSpec.describe SnippetRepository, type: :model, feature_category: :source_code_m
 
             context 'with selective sync by namespace' do
               include_examples 'selective sync scope tests with personal snippets', :namespaces, -> {
-                secondary.update!(selective_sync_type: 'namespaces', namespaces: [group_1])
+                enable_selective_sync_by_namespaces
               }
             end
 
             context 'with selective sync by organizations' do
               include_examples 'selective sync scope tests with personal snippets', :organizations, -> {
-                secondary.update!(selective_sync_type: 'organizations', organizations: [group_1.organization])
+                enable_selective_sync_by_organizations
               }
             end
 
             context 'with selective sync by shard' do
               include_examples 'selective sync scope tests with personal snippets', :shards, -> {
-                secondary.update!(selective_sync_type: 'shards', selective_sync_shards: ['default'])
+                enable_selective_sync_by_shards
               }
             end
 

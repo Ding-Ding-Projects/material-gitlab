@@ -51,13 +51,47 @@ RSpec.describe 'getting Incident Management on-call shifts', feature_category: :
     graphql_mutation_response(:oncall_rotation_update)
   end
 
-  context 'updating name only' do
+  context 'when updating name only' do
     let(:params) { { name: 'Test rotation mutation' } }
 
     it_behaves_like 'authorizing granular token permissions for GraphQL', :update_oncall_rotation do
       let(:user) { current_user }
       let(:boundary_object) { project }
       let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+    end
+
+    context 'when authenticated with a granular personal access token' do
+      let(:mutation) { graphql_mutation(:oncall_rotation_update, update_params, 'errors oncallRotation { id name }') }
+      let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+      let(:pat) do
+        create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(project),
+          permissions: permissions.map do |permission|
+            ::Authz::PermissionGroups::Assignable.preferred_for_permission(permission).name
+          end)
+      end
+
+      context 'with update_oncall_rotation and read_incident_management_oncall_schedule' do
+        let(:permissions) { [:update_oncall_rotation, :read_incident_management_oncall_schedule] }
+
+        it 'returns the updated rotation', :aggregate_failures do
+          request
+
+          expect_graphql_errors_to_be_empty
+          expect(mutation_response.dig('oncallRotation', 'name')).to eq(params[:name])
+        end
+      end
+
+      context 'with only update_oncall_rotation' do
+        let(:permissions) { [:update_oncall_rotation] }
+
+        it 'updates the rotation without returning it', :aggregate_failures do
+          request
+
+          expect_graphql_errors_to_be_empty
+          expect(mutation_response['oncallRotation']).to be_nil
+          expect(rotation.reload.name).to eq(params[:name])
+        end
+      end
     end
 
     it 'updates the rotation' do
@@ -70,7 +104,7 @@ RSpec.describe 'getting Incident Management on-call shifts', feature_category: :
     end
   end
 
-  context 'removing participants' do
+  context 'when removing participants' do
     let(:params) { { participants: [] } }
 
     it 'updates the rotation and removes participants' do
@@ -86,11 +120,11 @@ RSpec.describe 'getting Incident Management on-call shifts', feature_category: :
     end
   end
 
-  context 'adding participants' do
-    let(:new_user) { create(:user) }
+  context 'when adding participants' do
+    let_it_be_with_reload(:new_user) { create(:user) }
     let(:params) { { participants: [*existing_participant_params, participant_params(new_user)] } }
 
-    before do
+    before_all do
       project.add_reporter(new_user)
     end
 
@@ -112,8 +146,8 @@ RSpec.describe 'getting Incident Management on-call shifts', feature_category: :
     end
   end
 
-  context 'errors' do
-    context 'user cannot be found' do
+  context 'with errors' do
+    context 'when user cannot be found' do
       let(:params) { { participants: [{ username: 'unknown' }] } }
 
       it 'raises an error' do

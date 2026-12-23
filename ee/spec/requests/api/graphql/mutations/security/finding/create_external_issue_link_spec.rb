@@ -13,6 +13,12 @@ RSpec.describe 'Creating an External Issue Link from a Security::Finding', featu
   let_it_be(:project) { create(:project, :repository) }
   let_it_be(:pipeline) { create(:ci_pipeline, :success, project: project) }
 
+  # Ingested projects already have a default-branch tracked context. Without one the
+  # request also has to lock and create it, pushing this spec past the GraphQL query limit.
+  let_it_be(:tracked_context) do
+    create(:security_project_tracked_context, :default, project: project, context_name: project.default_branch)
+  end
+
   let_it_be(:build_sast) { create(:ci_build, :success, name: 'sast', pipeline: pipeline) }
   let_it_be(:artifact_sast) do
     create(:ee_ci_job_artifact, :sast, job: build_sast)

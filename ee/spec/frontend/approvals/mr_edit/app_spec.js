@@ -17,14 +17,9 @@ describe('EE Approvals MREditApp', () => {
   let store;
   let axiosMock;
 
-  const factory = (mrCollapsedApprovalRules = false) => {
+  const factory = () => {
     wrapper = mountExtended(MREditApp, {
       store: new Vuex.Store(store),
-      provide: {
-        glFeatures: {
-          mrCollapsedApprovalRules,
-        },
-      },
     });
   };
 
@@ -51,7 +46,7 @@ describe('EE Approvals MREditApp', () => {
     store.state.settings.canUpdateApprovers = true;
     store.state.settings.showCodeOwnerTip = true;
 
-    factory(true);
+    factory();
 
     expect(findCodeownersTip().exists()).toBe(true);
   });
@@ -91,7 +86,7 @@ describe('EE Approvals MREditApp', () => {
     describe('summary text', () => {
       it('optional approvals', () => {
         store.modules.approvals.state.rules = [];
-        factory(true, true);
+        factory();
 
         expect(findSummaryText().text()).toEqual('Approvals are optional.');
       });
@@ -101,7 +96,7 @@ describe('EE Approvals MREditApp', () => {
           { ruleType: 'any_approver', approvalsRequired: 0 },
           { ruleType: 'regular', approvalsRequired: 0, approvers: [] },
         ];
-        factory(true, true);
+        factory();
 
         expect(findSummaryText().text()).toEqual('Approvals are optional.');
       });
@@ -113,7 +108,7 @@ describe('EE Approvals MREditApp', () => {
             approvalsRequired: 1,
           },
         ];
-        factory(true, true);
+        factory();
 
         expect(findSummaryText().text()).toEqual(
           '1 member must approve to merge. Anyone with role Developer or higher can approve.',
@@ -132,7 +127,7 @@ describe('EE Approvals MREditApp', () => {
             approvers: [],
           },
         ];
-        factory(true, true);
+        factory();
 
         expect(findSummaryText().text()).toEqual(
           '2 approval rules require eligible members to approve before merging.',
@@ -156,7 +151,7 @@ describe('EE Approvals MREditApp', () => {
             approvers: [],
           },
         ];
-        factory(true, true);
+        factory();
 
         expect(findSummaryText().text()).toEqual(
           '3 approval rules require eligible members to approve before merging.',

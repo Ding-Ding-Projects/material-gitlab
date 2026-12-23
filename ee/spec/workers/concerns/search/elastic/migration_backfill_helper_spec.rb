@@ -337,6 +337,300 @@ RSpec.describe Search::Elastic::MigrationBackfillHelper, feature_category: :glob
     end
   end
 
+  describe 'search_after cursor' do
+    let(:bookkeeping_service) { class_double(Elastic::ProcessInitialBookkeepingService) }
+    let(:batch_size) { 2 }
+    let(:full_batch) do
+      [
+        { '_id' => '1', '_source' => { 'id' => 1 }, 'sort' => [10] },
+        { '_id' => '2', '_source' => { 'id' => 2 }, 'sort' => [11] }
+      ]
+    end
+
+    let(:search_bodies) { [] }
+    let(:count_response) { { 'aggregations' => { 'documents' => { 'doc_count' => 5 } } } }
+
+    before do
+      allow(migration).to receive_messages(bookkeeping_service: bookkeeping_service, batch_size: batch_size)
+      allow(bookkeeping_service).to receive(:track!)
+    end
+
+    # The progress count is sampled on an interval, so a batch does not always issue a count
+    # query. Dispatch on the body shape rather than on call order. deep_dup because
+    # process_batch! maps the hits array in place.
+    def stub_searches(*responses)
+      batch_responses = responses.reject { |response| response.key?('aggregations') }
+
+      allow(client).to receive(:search) do |args|
+        body = args[:body]
+        search_bodies << body
+
+        (body.key?(:aggs) ? count_response : batch_responses.shift).deep_dup
+      end
+    end
+
+    it 'sorts by the reference primary key so the result order is stable between batches' do
+      stub_searches({ 'hits' => { 'hits' => full_batch } })
+
+      migration.migrate
+
+      expect(search_bodies.last[:sort]).to eq([{ 'id' => { order: 'asc' } }])
+    end
+
+    it 'omits search_after on the first batch and sends it on the next one' do
+      stub_searches(
+        { 'hits' => { 'hits' => full_batch } },
+        { 'hits' => { 'hits' => full_batch } }
+      )
+
+      migration.migrate
+      migration.migrate
+
+      batch_queries = search_bodies.select { |body| body.key?(:query) }
+
+      expect(batch_queries.first).not_to have_key(:search_after)
+      expect(batch_queries.last[:search_after]).to eq([11])
+    end
+
+    it 'persists the last hit sort value as the cursor' do
+      stub_searches({ 'hits' => { 'hits' => full_batch } })
+
+      migration.migrate
+
+      expect(migration.migration_state[:search_after]).to eq([11])
+    end
+
+    # Negative control: without a cursor both batches issue an identical query and re-select the
+    # same documents, because the async reindex has not cleared them from missing_field_filter yet.
+    it 'advances past documents the previous batch already enqueued' do
+      second_batch = [
+        { '_id' => '3', '_source' => { 'id' => 3 }, 'sort' => [12] },
+        { '_id' => '4', '_source' => { 'id' => 4 }, 'sort' => [13] }
+      ]
+
+      stub_searches(
+        { 'hits' => { 'hits' => full_batch } },
+        { 'hits' => { 'hits' => second_batch } }
+      )
+
+      migration.migrate
+      migration.migrate
+
+      batch_queries = search_bodies.select { |body| body.key?(:query) }
+
+      expect(batch_queries.first[:search_after]).to be_nil
+      expect(batch_queries.last[:search_after]).to eq([11])
+      expect(batch_queries.first).not_to eq(batch_queries.last)
+      expect(migration.migration_state[:search_after]).to eq([13])
+    end
+
+    it 'resets the cursor when a batch returns fewer hits than the batch size' do
+      short_batch = [{ '_id' => '3', '_source' => { 'id' => 3 }, 'sort' => [12] }]
+
+      stub_searches(
+        { 'hits' => { 'hits' => full_batch } },
+        { 'hits' => { 'hits' => short_batch } }
+      )
+
+      migration.migrate
+
+      expect(migration.migration_state[:search_after]).to eq([11])
+
+      migration.migrate
+
+      expect(migration.migration_state[:search_after]).to be_nil
+    end
+
+    it 'does not advance the cursor when tracking the batch raises' do
+      migration.set_migration_state(search_after: [9])
+      stub_searches({ 'hits' => { 'hits' => full_batch } })
+      allow(bookkeeping_service).to receive(:track!).and_raise(StandardError.new('bookkeeping down'))
+      allow(migration).to receive(:log_raise)
+
+      migration.migrate
+
+      batch_queries = search_bodies.select { |body| body.key?(:query) }
+
+      expect(migration).to have_received(:log_raise)
+      expect(batch_queries.last[:search_after]).to eq([9])
+      expect(migration.migration_state[:search_after]).to eq([9])
+    end
+
+    it 're-reads the same batch on the run after a tracking failure' do
+      stub_searches(
+        { 'hits' => { 'hits' => full_batch } },
+        { 'hits' => { 'hits' => full_batch } }
+      )
+      allow(migration).to receive(:log_raise)
+      allow(bookkeeping_service).to receive(:track!).and_raise(StandardError.new('bookkeeping down'))
+
+      migration.migrate
+
+      allow(bookkeeping_service).to receive(:track!)
+
+      # Each worker run is a fresh object, so the count is not memoized across runs.
+      migration.clear_memoization(:remaining_documents_count)
+
+      migration.migrate
+
+      batch_queries = search_bodies.select { |body| body.key?(:query) }
+
+      expect(batch_queries.map { |body| body[:search_after] }).to eq([nil, nil])
+      expect(migration.migration_state[:search_after]).to eq([11])
+    end
+
+    it 'clears the stored cursor once the migration completes' do
+      migration.set_migration_state(search_after: [11])
+      allow(client).to receive(:search).and_return(
+        { 'aggregations' => { 'documents' => { 'doc_count' => 0 } } }
+      )
+
+      migration.migrate
+
+      expect(migration.migration_state[:search_after]).to be_nil
+    end
+
+    it 'leaves the cursor alone when the batch ends on the sort value it started from' do
+      migration.send(:set_migration_state, search_after: [11], documents_remaining: 5_000,
+        documents_remaining_sampled_at: Time.current.to_i)
+      stub_searches({ 'hits' => { 'hits' => full_batch } })
+
+      migration.migrate
+
+      expect(migration.migration_state[:search_after]).to eq([11])
+    end
+
+    it 'starts the next sweep from the beginning after a reset' do
+      short_batch = [{ '_id' => '3', '_source' => { 'id' => 3 }, 'sort' => [12] }]
+
+      stub_searches(
+        { 'hits' => { 'hits' => full_batch } },
+        { 'hits' => { 'hits' => short_batch } },
+        { 'hits' => { 'hits' => full_batch } }
+      )
+
+      3.times { migration.migrate }
+
+      batch_queries = search_bodies.select { |body| body.key?(:query) }
+
+      expect(batch_queries.map { |body| body[:search_after] }).to eq([nil, [11], nil])
+    end
+  end
+
+  describe 'progress count sampling' do
+    let(:bookkeeping_service) { class_double(Elastic::ProcessInitialBookkeepingService) }
+    let(:remaining) { 5_000 }
+    let(:batch_hits) do
+      Array.new(100) { |i| { '_id' => i.to_s, '_source' => { 'id' => i }, 'sort' => [i] } }
+    end
+
+    before do
+      allow(migration).to receive(:bookkeeping_service).and_return(bookkeeping_service)
+      allow(bookkeeping_service).to receive(:track!)
+      allow(client).to receive(:search) do |args|
+        if args[:body].key?(:aggs)
+          { 'aggregations' => { 'documents' => { 'doc_count' => remaining } } }
+        else
+          { 'hits' => { 'hits' => batch_hits } }
+        end
+      end
+    end
+
+    # Negative control: before the count was sampled, every one of these batches forced its own
+    # refresh_index, so this expected 5 and not 1.
+    it 'refreshes the index fewer times than the number of batches' do
+      5.times { migration.migrate }
+
+      expect(helper).to have_received(:refresh_index).once
+    end
+
+    it 're-samples once the interval has elapsed so the count keeps advancing' do
+      migration.migrate
+
+      travel_to(Time.current + described_class::COUNT_SAMPLE_INTERVAL + 1.second) do
+        migration.migrate
+      end
+
+      expect(helper).to have_received(:refresh_index).twice
+    end
+
+    it 'records when the count was sampled' do
+      migration.migrate
+
+      expect(migration.migration_state[:documents_remaining_sampled_at]).to be_within(5).of(Time.current.to_i)
+    end
+
+    context 'when the cached count is at zero' do
+      let(:remaining) { 10 }
+
+      before do
+        migration.migrate
+        allow(migration).to receive(:migration_state).and_return(
+          documents_remaining: 0, documents_remaining_sampled_at: Time.current.to_i
+        )
+      end
+
+      it 'does not report completed on the cached zero' do
+        expect(migration.completed?).to be false
+      end
+
+      it 'refreshes the index before deciding' do
+        migration.completed?
+
+        expect(helper).to have_received(:refresh_index).with(index_name: 'test_index').twice
+      end
+    end
+
+    context 'when the cached count is within a batch of zero' do
+      it 'ignores the cache and takes a fresh count' do
+        allow(migration).to receive(:migration_state).and_return(
+          documents_remaining: 100, documents_remaining_sampled_at: Time.current.to_i
+        )
+
+        migration.completed?
+
+        expect(client).to have_received(:search).with(index: 'test_index', body: include(aggs: be_present))
+      end
+    end
+
+    context 'when the index reports zero remaining' do
+      let(:remaining) { 0 }
+      let(:batch_hits) { [{ '_id' => '1', '_source' => { 'id' => 1 }, 'sort' => [1] }] }
+
+      it 'reports completed on a fresh count once a short batch ends the sweep' do
+        migration.send(:set_migration_state, documents_remaining: 9_999,
+          documents_remaining_sampled_at: Time.current.to_i)
+
+        migration.migrate
+
+        expect(migration.completed?).to be true
+        expect(helper).to have_received(:refresh_index).with(index_name: 'test_index')
+      end
+    end
+  end
+
+  describe 'count sampling without a batch size' do
+    # Some migrations including this helper define no batch_size, so the sample floor falls back
+    # to zero and any cached non-zero count is good enough to skip a refresh.
+    let(:floorless_klass) do
+      Class.new(migration_klass) { undef_method :batch_size }
+    end
+
+    subject(:floorless_migration) { floorless_klass.new }
+
+    before do
+      allow(floorless_migration).to receive_messages(helper: helper, client: client)
+    end
+
+    it 'trusts a cached count of one document' do
+      floorless_migration.send(:set_migration_state, documents_remaining: 1,
+        documents_remaining_sampled_at: Time.current.to_i)
+
+      expect(floorless_migration.completed?).to be false
+      expect(helper).not_to have_received(:refresh_index)
+    end
+  end
+
   describe 'when required methods are not implemented' do
     let(:incomplete_migration_klass) do
       Class.new do

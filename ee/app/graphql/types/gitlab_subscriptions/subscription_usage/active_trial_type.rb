@@ -7,6 +7,8 @@ module Types
         graphql_name 'ActiveTrial'
         description 'Active trial information'
 
+        authorize_granular_token parent_authorizes: :read_subscription_usage
+
         authorize :read_subscription_usage
 
         field :start_date, GraphQL::Types::ISO8601Date,

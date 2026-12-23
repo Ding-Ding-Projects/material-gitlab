@@ -8,6 +8,8 @@ module Gitlab
         include ::Ai::ModelSelection::SelectionApplicable
         include Langsmith::RunHelpers
         include ::Gitlab::Llm::Concerns::Logger
+        include ::Gitlab::InternalEventsTracking
+        include ::Gitlab::DuoChatResourceHelper
 
         ToolNotFoundError = Class.new(StandardError)
         EmptyEventsError = Class.new(StandardError)
@@ -37,6 +39,7 @@ module Gitlab
           @thread = thread
           @tools = tools
           @context = context
+          @resource = context.resource
           @iterations = 0
           @response_handler = response_handler
           @stream_response_handler = stream_response_handler
@@ -47,7 +50,9 @@ module Gitlab
             @retry_attempt = 0
             events = with_agent_retry { step_forward }
 
-            raise EmptyEventsError if events.empty?
+            # A stream carrying only metadata has no answer to process, so it is as empty as
+            # one carrying no events at all. Retrying it would reissue the same request.
+            raise EmptyEventsError if events.all?(&:metadata?)
 
             answer = process_final_answer(events) ||
               process_tool_action(events) ||
@@ -62,6 +67,8 @@ module Gitlab
 
             answer = save_agent_steps_to_answer(answer)
 
+            track_completion(answer)
+
             return answer
           end
 
@@ -69,7 +76,7 @@ module Gitlab
         rescue StandardError => error
           Gitlab::ErrorTracking.track_exception(error)
           record_first_token_error(true)
-          error_answer(error)
+          error_answer(error).tap { |answer| track_completion(answer) }
         end
         traceable :execute, name: 'Run ReAct'
 
@@ -97,12 +104,7 @@ module Gitlab
               error_code: "A1000"
             )
           when Gitlab::Llm::AiGateway::Client::ConnectionError
-            Gitlab::Llm::Chain::Answer.error_answer(
-              error: error,
-              context: context,
-              source: "chat_v2",
-              error_code: "A1001"
-            )
+            connection_error_answer(error)
           when EmptyEventsError
             Gitlab::Llm::Chain::Answer.error_answer(
               error: error,
@@ -120,14 +122,7 @@ module Gitlab
             )
           when AgentEventError
             if error.message.present? && error.message.include?("prompt is too long")
-              Gitlab::Llm::Chain::Answer.error_answer(
-                error: error,
-                context: context,
-                content: _("I'm sorry, you've entered too many prompts. Please run /clear " \
-                  "or /reset before asking the next question."),
-                source: "chat_v2",
-                error_code: "A1005"
-              )
+              prompt_too_long_answer(error)
             elsif error.message.include?("tool not available")
               Gitlab::Llm::Chain::Answer.error_answer(
                 error: error,
@@ -145,6 +140,8 @@ module Gitlab
                 error_code: "A1004"
               )
             end
+          when Gitlab::AiGateway::RequestTooLargeError
+            prompt_too_long_answer(error)
           when ExhaustedLoopError
             Gitlab::Llm::Chain::Answer.error_answer(
               error: error,
@@ -180,6 +177,36 @@ module Gitlab
               error_code: "A9999"
             )
           end
+        end
+
+        # Builds the answer for a conversation that is too large to send, whether the model or the AI Gateway
+        # rejected it. Both cases tell the user to clear the conversation, because a retry sends the same request.
+        #
+        # @param [StandardError] error the error that ended the request
+        # @return [Gitlab::Llm::Chain::Answer]
+        def prompt_too_long_answer(error)
+          Gitlab::Llm::Chain::Answer.error_answer(
+            error: error,
+            context: context,
+            content: _("I'm sorry, you've entered too many prompts. Please run /clear " \
+              "or /reset before asking the next question."),
+            source: "chat_v2",
+            error_code: "A1005"
+          )
+        end
+
+        def connection_error_answer(error)
+          args = { error: error, context: context, source: "chat_v2", error_code: "A1001" }
+
+          if error.is_a?(Gitlab::AiGateway::NoCloudConnectorTokenError)
+            args[:content] = [
+              _("I'm sorry, but I can't answer on this instance."),
+              error.message,
+              _("Please contact your administrator.")
+            ].join("\n\n")
+          end
+
+          Gitlab::Llm::Chain::Answer.error_answer(**args)
         end
 
         def process_final_answer(events)
@@ -258,6 +285,18 @@ module Gitlab
               raise AgentEventError, event.message
             end
 
+            if event.instance_of?(Gitlab::Duo::Chat::AgentEvents::Usage) && event.usage.present? &&
+                ::Ai::Setting.for_current_or_default_organization.duo_token_usage_tracking_enabled
+              track_internal_event(
+                'report_duo_chat_token_usage',
+                user: context.current_user,
+                project: context.project,
+                namespace: namespace,
+                request_id: context.request_id,
+                usage: event.usage
+              )
+            end
+
             next unless stream_response_handler
             next unless event.instance_of? Gitlab::Duo::Chat::AgentEvents::FinalAnswerDelta
 
@@ -309,10 +348,11 @@ module Gitlab
           %w[Pipelines Vulnerabilities]
         end
 
-        attr_reader :stream_response_handler
+        attr_reader :stream_response_handler, :resource
 
         def model_metadata_params
-          ::Gitlab::Llm::AiGateway::ModelMetadata.new(feature_setting: chat_feature_setting).to_params
+          ::Gitlab::Llm::AiGateway::ModelMetadata.new(feature_setting: chat_feature_setting, user: current_user)
+            .to_params
         end
 
         def conversation
@@ -392,6 +432,17 @@ module Gitlab
           Gitlab::Metrics::Sli::ErrorRate[:llm_chat_first_token].increment(
             labels: SLI_LABEL,
             error: failed
+          )
+        end
+
+        def track_completion(answer)
+          track_internal_event(
+            'complete_duo_chat_response',
+            user: context.current_user,
+            project: context.project,
+            namespace: namespace,
+            request_id: context.request_id,
+            error_code: answer.error_code
           )
         end
 

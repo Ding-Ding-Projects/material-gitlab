@@ -8,8 +8,8 @@ module Security
         ci_config_path = ::Ci::Pipeline::DEFAULT_CONFIG_PATH)
         super(auto_devops_enabled, existing_gitlab_ci_content, ci_config_path)
         @params = params || {}
-        @variables = @params[:initialize_with_secret_detection] ? { 'SECRET_DETECTION_ENABLED' => 'true' } : {}
-        @default_values_overwritten = false
+        @variables = {}
+        @default_values_overwritten = @params[:initialize_with_secret_detection].present?
       end
 
       private
@@ -72,7 +72,6 @@ module Security
 
       def global_variables
         %w[
-          SECRET_DETECTION_ENABLED
           SECURE_ANALYZERS_PREFIX
         ]
       end

@@ -13,7 +13,7 @@ module Ci
       end
 
       def execute
-        unless current_user&.can?(:assign_runner, runner)
+        unless Ability.allowed?(current_user, :assign_runner, runner)
           return ServiceResponse.error(message: _('user not allowed to assign runner'),
             reason: :not_authorized_to_assign_runner)
         end

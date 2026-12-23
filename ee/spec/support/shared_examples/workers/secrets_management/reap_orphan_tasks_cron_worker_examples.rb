@@ -144,6 +144,95 @@ RSpec.shared_examples 'a secrets manager reap orphan tasks cron worker' do
       expect(executed_tasks).to include(task_b.id)
     end
 
+    context 'when the deprovision raises' do
+      let!(:parent) { build_parent }
+      let!(:task) do
+        build_task(parent: parent, action: :deprovision, retry_count: max_retries,
+          last_processed_at: past_grace)
+      end
+
+      before do
+        allow_next_instance_of(deprovision_service_class) do |service|
+          allow(service).to receive(:execute).and_raise(StandardError, 'boom')
+        end
+      end
+
+      it 'records the failed reap on the task', :freeze_time do
+        worker.perform
+
+        expect(task.reload).to have_attributes(retry_count: max_retries + 1, last_processed_at: Time.current)
+      end
+
+      it 'tracks a failure to record the failed reap without raising' do
+        allow_next_found_instance_of(task.class) do |found_task|
+          allow(found_task).to receive(:update!).and_raise(ActiveRecord::StatementInvalid, 'db down')
+        end
+
+        expect(Gitlab::ErrorTracking).to receive(:track_exception)
+          .with(instance_of(StandardError), a_hash_including(task_id: task.id))
+        expect(Gitlab::ErrorTracking).to receive(:track_exception)
+          .with(instance_of(ActiveRecord::StatementInvalid), a_hash_including(task_id: task.id))
+
+        expect { worker.perform }.not_to raise_error
+      end
+    end
+
+    context 'with a task that already failed to reap' do
+      let!(:parent) { build_parent }
+      let!(:task) do
+        build_task(parent: parent, action: :deprovision, retry_count: max_retries + 2,
+          last_processed_at: last_processed_at)
+      end
+
+      context 'when the doubled wait has not passed' do
+        let(:last_processed_at) { ((grace_period * 4) - 1.minute).ago }
+
+        it 'leaves it alone' do
+          worker.perform
+
+          expect(executed_tasks).not_to include(task.id)
+        end
+      end
+
+      context 'when the doubled wait has passed' do
+        let(:last_processed_at) { ((grace_period * 4) + 1.minute).ago }
+
+        it 'reaps it' do
+          worker.perform
+
+          expect(executed_tasks).to include(task.id)
+        end
+      end
+    end
+
+    context 'with a task that failed to reap many times' do
+      let!(:parent) { build_parent }
+      let!(:task) do
+        build_task(parent: parent, action: :deprovision, retry_count: max_retries + 20,
+          last_processed_at: last_processed_at)
+      end
+
+      context 'when less than a day has passed' do
+        let(:last_processed_at) { 23.hours.ago }
+
+        it 'leaves it alone' do
+          worker.perform
+
+          expect(executed_tasks).not_to include(task.id)
+        end
+      end
+
+      context 'when a day has passed' do
+        let(:last_processed_at) { 25.hours.ago }
+
+        it 'reaps it, since the wait never grows past a day' do
+          worker.perform
+
+          expect(executed_tasks).to include(task.id)
+        end
+      end
+    end
+
     context 'when the database is in read-only mode' do
       before do
         allow(Gitlab::Database).to receive(:read_only?).and_return(true)

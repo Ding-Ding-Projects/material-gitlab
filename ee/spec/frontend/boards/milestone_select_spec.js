@@ -40,7 +40,6 @@ describe('Milestone select component', () => {
   const milestonesQueryHandlerFailure = jest.fn().mockRejectedValue(new Error(errorMessage));
 
   const createComponent = ({
-    props = {},
     milestonesQueryHandler = milestonesQueryHandlerSuccess,
     groupMilestonesQueryHandler = groupMilestonesQueryHandlerSuccess,
     isGroupBoard = false,
@@ -55,7 +54,6 @@ describe('Milestone select component', () => {
       propsData: {
         board: boardObj,
         canEdit: true,
-        ...props,
       },
       provide: {
         fullPath: 'gitlab-org',
@@ -143,21 +141,25 @@ describe('Milestone select component', () => {
     expect(notCalledHandler).not.toHaveBeenCalled();
   });
 
-  it.each`
+  describe.each`
     boardType
     ${BoardType.group}
     ${BoardType.project}
-  `('set error when fetching $boardType milestones fails', async ({ boardType }) => {
-    createComponent({
-      isProjectBoard: boardType === BoardType.project,
-      isGroupBoard: boardType === BoardType.group,
-      groupMilestonesQueryHandler: milestonesQueryHandlerFailure,
-      milestonesQueryHandler: milestonesQueryHandlerFailure,
+  `('when fetching $boardType milestones fails', ({ boardType }) => {
+    beforeEach(async () => {
+      createComponent({
+        isProjectBoard: boardType === BoardType.project,
+        isGroupBoard: boardType === BoardType.group,
+        groupMilestonesQueryHandler: milestonesQueryHandlerFailure,
+        milestonesQueryHandler: milestonesQueryHandlerFailure,
+      });
+
+      findEditButton().vm.$emit('click');
+      await waitForPromises();
     });
 
-    findEditButton().vm.$emit('click');
-    await waitForPromises();
-
-    expect(cacheUpdates.setError).toHaveBeenCalled();
+    it('sets error', () => {
+      expect(cacheUpdates.setError).toHaveBeenCalled();
+    });
   });
 });

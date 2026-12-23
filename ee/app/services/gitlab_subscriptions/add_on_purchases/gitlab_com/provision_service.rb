@@ -5,11 +5,13 @@ module GitlabSubscriptions
     module GitlabCom
       class ProvisionService
         extend ::Gitlab::Utils::Override
+        include Gitlab::InternalEventsTracking
 
         DUO_CORE = :duo_core
         DUO_PRO = :duo_pro
         DUO_ENTERPRISE = :duo_enterprise
         ADD_ON_MAPPING = { duo_pro: :code_suggestions }.freeze
+        CODE_REVIEW_ADD_ONS = %i[duo_core code_suggestions duo_enterprise gitlab_credits].freeze
 
         attr_accessor :add_on_products, :namespace
 
@@ -58,9 +60,14 @@ module GitlabSubscriptions
           return success unless executable?(add_on_purchase, product, name)
 
           enable_duo_core_for_new_subscription(name, product)
+          mark_code_review_pending = should_mark_duo_code_review_as_pending?(name, add_on_purchase, product)
 
           attributes = attributes(product).merge(add_on_purchase: add_on_purchase)
-          service_class(add_on_purchase).new(namespace, add_on(name), attributes).execute
+          result = service_class(add_on_purchase).new(namespace, add_on(name), attributes).execute
+
+          mark_duo_code_review_as_pending(name) if result.success? && mark_code_review_pending
+
+          result
         end
 
         def enable_duo_core_for_new_subscription(name, product)
@@ -74,6 +81,34 @@ module GitlabSubscriptions
 
         def duo_core_from_new_subscription?(name, product)
           name == DUO_CORE && Gitlab::Utils.to_boolean(product[:new_subscription])
+        end
+
+        def should_mark_duo_code_review_as_pending?(name, add_on_purchase, product)
+          return false unless Feature.enabled?(:auto_enable_duo_code_review_on_duo_add_on_purchase, namespace)
+          return false unless namespace.root?
+          return false unless create?(add_on_purchase, product)
+          return false unless mapped_name(name).in?(CODE_REVIEW_ADD_ONS)
+
+          namespace_settings = namespace.namespace_settings
+          return false unless namespace_settings.enable_duo_code_review_by_default_never?
+          return false unless namespace_settings[:auto_duo_code_review_enabled].nil?
+
+          !active_code_review_add_on_purchase?
+        end
+
+        def mark_duo_code_review_as_pending(name)
+          namespace.namespace_settings.update!(enable_duo_code_review_by_default: :pending)
+
+          track_internal_event(
+            'enable_duo_code_review_by_default_marked_pending',
+            namespace: namespace,
+            additional_properties: { label: mapped_name(name).to_s }
+          )
+        end
+
+        def active_code_review_add_on_purchase?
+          GitlabSubscriptions::AddOnPurchase.by_namespace(namespace)
+            .by_add_on_name(CODE_REVIEW_ADD_ONS).active.exists?
         end
 
         def executable?(add_on_purchase, product, name)
@@ -109,8 +144,16 @@ module GitlabSubscriptions
         end
 
         def add_on(name)
-          GitlabSubscriptions::AddOn.find_or_create_by_name(mapped_name(name))
+          add_on_by_name(mapped_name(name))
         end
+
+        # rubocop: disable CodeReuse/ActiveRecord -- SystemDefined::AddOn is a fixed items model, not a real AR model
+        def add_on_by_name(mapped)
+          GitlabSubscriptions::SystemDefined::AddOn.find_by!(name: mapped.to_s)
+        rescue ActiveRecord::FixedItemsModel::RecordNotFound
+          raise ArgumentError, "'#{mapped}' is not a valid name"
+        end
+        # rubocop: enable CodeReuse/ActiveRecord
 
         def add_on_purchase(name)
           if name == DUO_PRO || name == DUO_ENTERPRISE

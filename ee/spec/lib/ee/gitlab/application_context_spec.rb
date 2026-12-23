@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::ApplicationContext, :request_store do
+RSpec.describe Gitlab::ApplicationContext, :request_store, feature_category: :scalability do
   describe '#to_lazy_hash' do
     let(:user) { build(:user) }
     let(:project) { create(:project) }
@@ -23,7 +23,7 @@ RSpec.describe Gitlab::ApplicationContext, :request_store do
       context = described_class.new(namespace: -> { subgroup })
 
       expect(result(context))
-        .to include(root_namespace: namespace.full_path,
+        .to include(root_namespace: namespace.path,
           subscription_plan: 'free')
     end
 
@@ -34,12 +34,12 @@ RSpec.describe Gitlab::ApplicationContext, :request_store do
 
       expect(result(context))
         .to include(project: project.full_path,
-          root_namespace: project.full_path_components.first,
+          root_namespace: project.root_ancestor.path,
           subscription_plan: 'premium')
     end
   end
 
-  context 'only include values for which an option was specified' do
+  context 'when including only values for which an option was specified' do
     using RSpec::Parameterized::TableSyntax
 
     where(:provided_options, :expected_context_keys) do
@@ -58,10 +58,10 @@ RSpec.describe Gitlab::ApplicationContext, :request_store do
     with_them do
       specify do
         # Build a hash that has all `provided_options` as keys, and `nil` as value
-        provided_values = provided_options.index_with { |key| nil }
+        provided_values = provided_options.index_with { |_key| nil }
         context = described_class.new(**provided_values)
 
-        expect((context.to_lazy_hash.keys - described_class.known_keys)).to eq([])
+        expect(context.to_lazy_hash.keys - described_class.known_keys).to eq([])
       end
     end
   end

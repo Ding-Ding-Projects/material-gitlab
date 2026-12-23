@@ -18,17 +18,6 @@ export default {
     CreateTokenModal,
     RevokeTokenButton,
   },
-  i18n: {
-    createdBy: s__('ClusterAgents|Created by'),
-    createToken: s__('ClusterAgents|You will need to create a token to connect to your agent'),
-    dateCreated: s__('ClusterAgents|Date created'),
-    description: s__('ClusterAgents|Description'),
-    lastUsed: s__('ClusterAgents|Last contact'),
-    name: s__('ClusterAgents|Name'),
-    neverUsed: s__('ClusterAgents|Never'),
-    noTokens: s__('ClusterAgents|This agent has no tokens'),
-    unknownUser: s__('ClusterAgents|Unknown user'),
-  },
   props: {
     tokens: {
       required: true,
@@ -49,31 +38,31 @@ export default {
       return [
         {
           key: 'name',
-          label: this.$options.i18n.name,
+          label: s__('ClusterAgents|Name'),
           tdAttr: { 'data-testid': 'agent-token-name' },
           tdClass,
         },
         {
           key: 'lastUsed',
-          label: this.$options.i18n.lastUsed,
+          label: s__('ClusterAgents|Last contact'),
           tdAttr: { 'data-testid': 'agent-token-used' },
           tdClass,
         },
         {
           key: 'createdAt',
-          label: this.$options.i18n.dateCreated,
+          label: s__('ClusterAgents|Date created'),
           tdAttr: { 'data-testid': 'agent-token-created-time' },
           tdClass,
         },
         {
           key: 'createdBy',
-          label: this.$options.i18n.createdBy,
+          label: s__('ClusterAgents|Created by'),
           tdAttr: { 'data-testid': 'agent-token-created-user' },
           tdClass,
         },
         {
           key: 'description',
-          label: this.$options.i18n.description,
+          label: s__('ClusterAgents|Description'),
           tdAttr: { 'data-testid': 'agent-token-description' },
           tdClass,
         },
@@ -88,7 +77,7 @@ export default {
   },
   methods: {
     createdByName(token) {
-      return token?.createdByUser?.name || this.$options.i18n.unknownUser;
+      return token?.createdByUser?.name || s__('ClusterAgents|Unknown user');
     },
   },
 };
@@ -109,7 +98,7 @@ export default {
       >
         <template #cell(lastUsed)="{ item }">
           <time-ago-tooltip v-if="item.lastUsedAt" :time="item.lastUsedAt" />
-          <span v-else>{{ $options.i18n.neverUsed }}</span>
+          <span v-else>{{ s__('ClusterAgents|Never') }}</span>
         </template>
 
         <template #cell(createdAt)="{ item }">
@@ -121,14 +110,10 @@ export default {
         </template>
 
         <template #cell(description)="{ item }">
-          <div v-if="item.description" :id="`tooltip-description-container-${item.id}`">
+          <div v-if="item.description">
             <gl-truncate :id="`tooltip-description-${item.id}`" :text="item.description" />
 
-            <gl-tooltip
-              :container="`tooltip-description-container-${item.id}`"
-              :target="`tooltip-description-${item.id}`"
-              placement="top"
-            >
+            <gl-tooltip :target="`tooltip-description-${item.id}`" placement="top">
               {{ item.description }}
             </gl-tooltip>
           </div>
@@ -140,7 +125,7 @@ export default {
       </gl-table>
     </div>
 
-    <gl-empty-state v-else :title="$options.i18n.noTokens">
+    <gl-empty-state v-else :title="s__('ClusterAgents|This agent has no tokens')">
       <template #actions>
         <create-token-button />
       </template>

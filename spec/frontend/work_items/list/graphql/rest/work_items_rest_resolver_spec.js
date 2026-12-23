@@ -1,20 +1,15 @@
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_OK, HTTP_STATUS_INTERNAL_SERVER_ERROR } from '@gitlab/frontend-utils';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK, HTTP_STATUS_INTERNAL_SERVER_ERROR } from '~/lib/utils/http_status';
 import { workItemsRestResolver } from '~/work_items/list/graphql/rest/work_items_rest_resolver';
 
 const FULL_PATH = 'gitlab-org/gitlab-shell';
 const ENCODED_PATH = encodeURIComponent(FULL_PATH);
 const ENDPOINT = `/api/v4/namespaces/${ENCODED_PATH}/-/work_items`;
 
-const makeNamespace = (
-  fullPath = FULL_PATH,
-  id = 'gid://gitlab/Namespaces::ProjectNamespace/26',
-) => ({
-  id,
+const makeNamespace = (fullPath = FULL_PATH, { isGroup = false } = {}) => ({
   fullPath,
-  name: 'Gitlab Shell',
-  __typename: 'Namespace',
+  isGroup,
 });
 
 const makeRestItem = (overrides = {}) => ({
@@ -50,13 +45,6 @@ const makeRestItem = (overrides = {}) => ({
   features: null,
   ...overrides,
 });
-
-const basePaginationHeaders = {
-  'x-page': '1',
-  'x-per-page': '20',
-  'x-total': '50',
-  'x-total-pages': '3',
-};
 
 describe('workItemsRestResolver', () => {
   let mockAxios;
@@ -95,17 +83,39 @@ describe('workItemsRestResolver', () => {
       expect(mockAxios.history.get[0].url).toContain(encodedSlashPath);
     });
 
-    it('uses the /groups/:full_path/-/work_items endpoint for group namespaces', async () => {
-      const groupNamespace = makeNamespace('my-group', 'gid://gitlab/Group/7');
-      const encodedGroupPath = encodeURIComponent('my-group');
-      mockAxios
-        .onGet(`/api/v4/groups/${encodedGroupPath}/-/work_items`)
-        .reply(HTTP_STATUS_OK, [], {});
+    it('uses the /namespaces/:full_path/-/work_items endpoint for group namespaces', async () => {
+      mockAxios.onGet('/api/v4/namespaces/my-group/-/work_items').reply(HTTP_STATUS_OK, [], {});
 
-      await workItemsRestResolver(groupNamespace, {});
+      await workItemsRestResolver(makeNamespace('my-group', { isGroup: true }), {});
 
       expect(mockAxios.history.get).toHaveLength(1);
-      expect(mockAxios.history.get[0].url).toBe(`/api/v4/groups/${encodedGroupPath}/-/work_items`);
+      expect(mockAxios.history.get[0].url).toBe('/api/v4/namespaces/my-group/-/work_items');
+    });
+
+    it('requests only the features available in CE', async () => {
+      mockAxios.onGet(ENDPOINT).reply(HTTP_STATUS_OK, [], {});
+
+      await workItemsRestResolver(makeNamespace(), {});
+
+      expect(mockAxios.history.get[0].params.get('features')).toBe(
+        'labels,assignees,milestone,start_and_due_date,hierarchy,award_emoji,development',
+      );
+    });
+
+    it('includes work items from archived projects for project namespaces', async () => {
+      mockAxios.onGet(ENDPOINT).reply(HTTP_STATUS_OK, [], {});
+
+      await workItemsRestResolver(makeNamespace(), {});
+
+      expect(mockAxios.history.get[0].params.get('include_archived')).toBe('true');
+    });
+
+    it('does not include work items from archived projects for group namespaces', async () => {
+      mockAxios.onGet('/api/v4/namespaces/my-group/-/work_items').reply(HTTP_STATUS_OK, [], {});
+
+      await workItemsRestResolver(makeNamespace('my-group', { isGroup: true }), {});
+
+      expect(mockAxios.history.get[0].params.has('include_archived')).toBe(false);
     });
 
     it('maps REST item fields to the GraphQL WorkItem shape', async () => {
@@ -146,6 +156,24 @@ describe('workItemsRestResolver', () => {
       const { nodes } = await workItemsRestResolver(makeNamespace(), {});
 
       expect(nodes[0].confidential).toBe(true);
+    });
+
+    it('maps externalAuthor field with default value of null', async () => {
+      const item = makeRestItem();
+      mockAxios.onGet(ENDPOINT).reply(HTTP_STATUS_OK, [item], {});
+
+      const { nodes } = await workItemsRestResolver(makeNamespace(), {});
+
+      expect(nodes[0].externalAuthor).toBeNull();
+    });
+
+    it('maps externalAuthor field when present', async () => {
+      const item = makeRestItem({ external_author: 'user@example.com' });
+      mockAxios.onGet(ENDPOINT).reply(HTTP_STATUS_OK, [item], {});
+
+      const { nodes } = await workItemsRestResolver(makeNamespace(), {});
+
+      expect(nodes[0].externalAuthor).toBe('user@example.com');
     });
 
     it('maps hidden field with default value of false', async () => {
@@ -238,7 +266,7 @@ describe('workItemsRestResolver', () => {
           full_path: 'test-org/test-project',
         },
       });
-      const testNamespace = makeNamespace('test-org', 'gid://gitlab/Namespaces::GroupNamespace/35');
+      const testNamespace = makeNamespace('test-org');
       const testEndpoint = `/api/v4/namespaces/${encodeURIComponent('test-org')}/-/work_items`;
       mockAxios.onGet(testEndpoint).reply(HTTP_STATUS_OK, [item], {});
 
@@ -317,66 +345,26 @@ describe('workItemsRestResolver', () => {
       });
     });
 
-    describe('offset pagination (page-based)', () => {
-      describe('when x-next-page header is present', () => {
-        beforeEach(() => {
-          mockAxios.onGet(ENDPOINT).reply(HTTP_STATUS_OK, [], {
-            ...basePaginationHeaders,
-            'x-next-page': '2',
-          });
-        });
-
-        it('sets hasNextPage true', async () => {
-          const { pageInfo } = await workItemsRestResolver(makeNamespace(), {});
-
-          expect(pageInfo).toMatchObject({
-            __typename: 'PageInfo',
-            hasNextPage: true,
-            endCursor: '2',
-          });
-        });
+    it('ignores page-number headers', async () => {
+      mockAxios.onGet(ENDPOINT).reply(HTTP_STATUS_OK, [], {
+        'x-page': '2',
+        'x-next-page': '3',
+        'x-prev-page': '1',
       });
 
-      describe('when x-prev-page header is present', () => {
-        beforeEach(() => {
-          mockAxios.onGet(ENDPOINT).reply(HTTP_STATUS_OK, [], {
-            ...basePaginationHeaders,
-            'x-page': '2',
-            'x-prev-page': '1',
-          });
-        });
+      const { pageInfo } = await workItemsRestResolver(makeNamespace(), {});
 
-        it('sets hasPreviousPage true', async () => {
-          const { pageInfo } = await workItemsRestResolver(makeNamespace(), {});
-
-          expect(pageInfo.hasPreviousPage).toBe(true);
-          expect(pageInfo.startCursor).toBe('1');
-        });
-      });
-
-      it('sets hasNextPage false on last page', async () => {
-        mockAxios.onGet(ENDPOINT).reply(HTTP_STATUS_OK, [], {
-          ...basePaginationHeaders,
-          'x-page': '3',
-        });
-
-        const { pageInfo } = await workItemsRestResolver(makeNamespace(), {});
-
-        expect(pageInfo.hasNextPage).toBe(false);
-      });
-
-      it('sets hasPreviousPage false on first page', async () => {
-        mockAxios.onGet(ENDPOINT).reply(HTTP_STATUS_OK, [], basePaginationHeaders);
-
-        const { pageInfo } = await workItemsRestResolver(makeNamespace(), {});
-
-        expect(pageInfo.hasPreviousPage).toBe(false);
+      expect(pageInfo).toMatchObject({
+        hasNextPage: false,
+        hasPreviousPage: false,
+        endCursor: null,
+        startCursor: null,
       });
     });
   });
 
-  describe('LABELS widget mapping', () => {
-    it('maps labels from features.labels to the LABELS widget', async () => {
+  describe('features.labels mapping', () => {
+    it('maps labels from features.labels to features.labels', async () => {
       const item = makeRestItem({
         features: {
           labels: {
@@ -396,7 +384,7 @@ describe('workItemsRestResolver', () => {
       mockAxios.onGet(ENDPOINT).reply(HTTP_STATUS_OK, [item], {});
 
       const { nodes } = await workItemsRestResolver(makeNamespace(), {});
-      const labelsWidget = nodes[0].widgets.find((w) => w.type === 'LABELS');
+      const labelsWidget = nodes[0].features.labels;
 
       expect(labelsWidget).toMatchObject({
         __typename: 'WorkItemWidgetLabels',
@@ -414,7 +402,7 @@ describe('workItemsRestResolver', () => {
     });
   });
 
-  describe('ASSIGNEES widget mapping', () => {
+  describe('features.assignees mapping', () => {
     describe('when features is null', () => {
       beforeEach(() => {
         const item = makeRestItem({ features: null });
@@ -423,7 +411,7 @@ describe('workItemsRestResolver', () => {
 
       it('returns an empty assignees array', async () => {
         const { nodes } = await workItemsRestResolver(makeNamespace(), {});
-        const assigneesWidget = nodes[0].widgets.find((w) => w.type === 'ASSIGNEES');
+        const assigneesWidget = nodes[0].features.assignees;
 
         expect(assigneesWidget).toMatchObject({
           __typename: 'WorkItemWidgetAssignees',
@@ -440,7 +428,7 @@ describe('workItemsRestResolver', () => {
 
       it('returns an empty assignees array', async () => {
         const { nodes } = await workItemsRestResolver(makeNamespace(), {});
-        const assigneesWidget = nodes[0].widgets.find((w) => w.type === 'ASSIGNEES');
+        const assigneesWidget = nodes[0].features.assignees;
 
         expect(assigneesWidget.assignees.nodes).toEqual([]);
       });
@@ -464,7 +452,7 @@ describe('workItemsRestResolver', () => {
       mockAxios.onGet(ENDPOINT).reply(HTTP_STATUS_OK, [item], {});
 
       const { nodes } = await workItemsRestResolver(makeNamespace(), {});
-      const assigneesWidget = nodes[0].widgets.find((w) => w.type === 'ASSIGNEES');
+      const assigneesWidget = nodes[0].features.assignees;
 
       expect(assigneesWidget.assignees.nodes).toHaveLength(1);
       expect(assigneesWidget.assignees.nodes[0]).toMatchObject({
@@ -504,7 +492,7 @@ describe('workItemsRestResolver', () => {
       mockAxios.onGet(ENDPOINT).reply(HTTP_STATUS_OK, [item], {});
 
       const { nodes } = await workItemsRestResolver(makeNamespace(), {});
-      const assigneesWidget = nodes[0].widgets.find((w) => w.type === 'ASSIGNEES');
+      const assigneesWidget = nodes[0].features.assignees;
 
       expect(assigneesWidget.assignees.nodes).toHaveLength(2);
       expect(assigneesWidget.assignees.nodes[0].username).toBe('jdoe');
@@ -526,7 +514,7 @@ describe('workItemsRestResolver', () => {
       mockAxios.onGet(ENDPOINT).reply(HTTP_STATUS_OK, [item], {});
 
       const { nodes } = await workItemsRestResolver(makeNamespace(), {});
-      const assigneesWidget = nodes[0].widgets.find((w) => w.type === 'ASSIGNEES');
+      const assigneesWidget = nodes[0].features.assignees;
 
       expect(assigneesWidget.assignees.nodes[0]).toMatchObject({
         __typename: 'UserCore',
@@ -540,7 +528,7 @@ describe('workItemsRestResolver', () => {
     });
   });
 
-  describe('MILESTONE widget mapping', () => {
+  describe('features.milestone mapping', () => {
     describe('when features is null', () => {
       beforeEach(() => {
         const item = makeRestItem({ features: null });
@@ -549,7 +537,7 @@ describe('workItemsRestResolver', () => {
 
       it('returns null milestone', async () => {
         const { nodes } = await workItemsRestResolver(makeNamespace(), {});
-        const milestoneWidget = nodes[0].widgets.find((w) => w.type === 'MILESTONE');
+        const milestoneWidget = nodes[0].features.milestone;
 
         expect(milestoneWidget).toMatchObject({
           __typename: 'WorkItemWidgetMilestone',
@@ -566,7 +554,7 @@ describe('workItemsRestResolver', () => {
 
       it('returns null milestone', async () => {
         const { nodes } = await workItemsRestResolver(makeNamespace(), {});
-        const milestoneWidget = nodes[0].widgets.find((w) => w.type === 'MILESTONE');
+        const milestoneWidget = nodes[0].features.milestone;
 
         expect(milestoneWidget.milestone).toBeNull();
       });
@@ -587,7 +575,7 @@ describe('workItemsRestResolver', () => {
       mockAxios.onGet(ENDPOINT).reply(HTTP_STATUS_OK, [item], {});
 
       const { nodes } = await workItemsRestResolver(makeNamespace(), {});
-      const milestoneWidget = nodes[0].widgets.find((w) => w.type === 'MILESTONE');
+      const milestoneWidget = nodes[0].features.milestone;
 
       expect(milestoneWidget.milestone).toMatchObject({
         __typename: 'Milestone',
@@ -596,8 +584,8 @@ describe('workItemsRestResolver', () => {
         dueDate: '2024-12-31',
         startDate: '2024-01-01',
         webPath: '/groups/my-group/-/milestones/1',
-        webUrl: 'https://gitlab.example.com/groups/my-group/-/milestones/1',
       });
+      expect(milestoneWidget.milestone).not.toHaveProperty('webUrl');
     });
 
     it('handles missing optional milestone fields', async () => {
@@ -612,7 +600,7 @@ describe('workItemsRestResolver', () => {
       mockAxios.onGet(ENDPOINT).reply(HTTP_STATUS_OK, [item], {});
 
       const { nodes } = await workItemsRestResolver(makeNamespace(), {});
-      const milestoneWidget = nodes[0].widgets.find((w) => w.type === 'MILESTONE');
+      const milestoneWidget = nodes[0].features.milestone;
 
       expect(milestoneWidget.milestone).toMatchObject({
         __typename: 'Milestone',
@@ -621,32 +609,30 @@ describe('workItemsRestResolver', () => {
         dueDate: null,
         startDate: null,
         webPath: null,
-        webUrl: null,
       });
     });
   });
 
-  describe('START_AND_DUE_DATE widget mapping', () => {
+  describe('features.startAndDueDate mapping', () => {
     describe('when features.start_and_due_date is not present', () => {
       beforeEach(() => {
         const item = makeRestItem({ features: null });
         mockAxios.onGet(ENDPOINT).reply(HTTP_STATUS_OK, [item], {});
       });
 
-      it('includes START_AND_DUE_DATE widget with null dates', async () => {
+      it('returns null dates', async () => {
         const { nodes } = await workItemsRestResolver(makeNamespace(), {});
-        const startAndDueDateWidget = nodes[0].widgets.find((w) => w.type === 'START_AND_DUE_DATE');
+        const startAndDueDateWidget = nodes[0].features.startAndDueDate;
 
         expect(startAndDueDateWidget).toMatchObject({
           __typename: 'WorkItemWidgetStartAndDueDate',
-          type: 'START_AND_DUE_DATE',
           startDate: null,
           dueDate: null,
         });
       });
     });
 
-    it('maps start_date and due_date to the START_AND_DUE_DATE widget', async () => {
+    it('maps start_date and due_date to features.startAndDueDate', async () => {
       const item = makeRestItem({
         features: {
           start_and_due_date: {
@@ -658,11 +644,10 @@ describe('workItemsRestResolver', () => {
       mockAxios.onGet(ENDPOINT).reply(HTTP_STATUS_OK, [item], {});
 
       const { nodes } = await workItemsRestResolver(makeNamespace(), {});
-      const startAndDueDateWidget = nodes[0].widgets.find((w) => w.type === 'START_AND_DUE_DATE');
+      const startAndDueDateWidget = nodes[0].features.startAndDueDate;
 
       expect(startAndDueDateWidget).toMatchObject({
         __typename: 'WorkItemWidgetStartAndDueDate',
-        type: 'START_AND_DUE_DATE',
         startDate: '2024-01-01',
         dueDate: '2024-01-31',
       });
@@ -680,31 +665,29 @@ describe('workItemsRestResolver', () => {
       mockAxios.onGet(ENDPOINT).reply(HTTP_STATUS_OK, [item], {});
 
       const { nodes } = await workItemsRestResolver(makeNamespace(), {});
-      const startAndDueDateWidget = nodes[0].widgets.find((w) => w.type === 'START_AND_DUE_DATE');
+      const startAndDueDateWidget = nodes[0].features.startAndDueDate;
 
       expect(startAndDueDateWidget).toMatchObject({
         __typename: 'WorkItemWidgetStartAndDueDate',
-        type: 'START_AND_DUE_DATE',
         startDate: null,
         dueDate: null,
       });
     });
   });
 
-  describe('AWARD_EMOJI widget mapping', () => {
+  describe('features.awardEmoji mapping', () => {
     describe('when features.award_emoji is not present', () => {
       beforeEach(() => {
         const item = makeRestItem({ features: null });
         mockAxios.onGet(ENDPOINT).reply(HTTP_STATUS_OK, [item], {});
       });
 
-      it('includes AWARD_EMOJI widget with zero counts', async () => {
+      it('returns zero counts', async () => {
         const { nodes } = await workItemsRestResolver(makeNamespace(), {});
-        const awardEmojiWidget = nodes[0].widgets.find((w) => w.type === 'AWARD_EMOJI');
+        const awardEmojiWidget = nodes[0].features.awardEmoji;
 
         expect(awardEmojiWidget).toMatchObject({
           __typename: 'WorkItemWidgetAwardEmoji',
-          type: 'AWARD_EMOJI',
           upvotes: 0,
           downvotes: 0,
         });
@@ -718,33 +701,18 @@ describe('workItemsRestResolver', () => {
       mockAxios.onGet(ENDPOINT).reply(HTTP_STATUS_OK, [item], {});
 
       const { nodes } = await workItemsRestResolver(makeNamespace(), {});
-      const awardEmojiWidget = nodes[0].widgets.find((w) => w.type === 'AWARD_EMOJI');
+      const awardEmojiWidget = nodes[0].features.awardEmoji;
 
       expect(awardEmojiWidget).toMatchObject({
         __typename: 'WorkItemWidgetAwardEmoji',
-        type: 'AWARD_EMOJI',
         upvotes: 3,
         downvotes: 1,
       });
     });
   });
 
-  describe('DEVELOPMENT widget mapping', () => {
-    describe('when features.development is not present', () => {
-      beforeEach(() => {
-        const item = makeRestItem({ features: {} });
-        mockAxios.onGet(ENDPOINT).reply(HTTP_STATUS_OK, [item], {});
-      });
-
-      it('does not include the DEVELOPMENT widget', async () => {
-        const { nodes } = await workItemsRestResolver(makeNamespace(), {});
-        const developmentWidget = nodes[0].widgets.find((w) => w.type === 'DEVELOPMENT');
-
-        expect(developmentWidget).toBeUndefined();
-      });
-    });
-
-    it('maps closing_merge_requests_count to the DEVELOPMENT widget', async () => {
+  describe('features.development mapping', () => {
+    it('maps closing_merge_requests_count to features.development', async () => {
       const item = makeRestItem({
         features: {
           development: {
@@ -755,11 +723,10 @@ describe('workItemsRestResolver', () => {
       mockAxios.onGet(ENDPOINT).reply(HTTP_STATUS_OK, [item], {});
 
       const { nodes } = await workItemsRestResolver(makeNamespace(), {});
-      const developmentWidget = nodes[0].widgets.find((w) => w.type === 'DEVELOPMENT');
+      const developmentWidget = nodes[0].features.development;
 
       expect(developmentWidget).toMatchObject({
         __typename: 'WorkItemWidgetDevelopment',
-        type: 'DEVELOPMENT',
         closingMergeRequests: {
           count: 3,
           __typename: 'WorkItemClosingMergeRequestConnection',
@@ -777,265 +744,309 @@ describe('workItemsRestResolver', () => {
   });
 
   describe('features mapping', () => {
-    describe('when the flag is enabled', () => {
-      beforeEach(() => {
-        window.gon = { api_version: 'v4', features: { workItemFeaturesField: true } };
+    it('returns populated features on each work item', async () => {
+      const item = makeRestItem();
+      mockAxios.onGet(ENDPOINT).reply(HTTP_STATUS_OK, [item], {});
+
+      const { nodes } = await workItemsRestResolver(makeNamespace(), {});
+
+      expect(nodes[0].features).toMatchObject({
+        __typename: 'WorkItemFeatures',
+        labels: { __typename: 'WorkItemWidgetLabels' },
       });
+    });
 
-      it('returns populated features (alongside widgets) on each work item', async () => {
-        const item = makeRestItem();
-        mockAxios.onGet(ENDPOINT).reply(HTTP_STATUS_OK, [item], {});
-
-        const { nodes } = await workItemsRestResolver(makeNamespace(), {});
-
-        expect(nodes[0].features).toMatchObject({ __typename: 'WorkItemFeatures' });
-        expect(nodes[0].features.labels).not.toBeNull();
-        expect(nodes[0].widgets.length).toBeGreaterThan(0);
-      });
-
-      it('maps labels to features.labels', async () => {
-        const item = makeRestItem({
-          features: {
-            labels: {
-              allows_scoped_labels: true,
-              labels: [
-                {
-                  id: 10,
-                  title: 'bug',
-                  color: '#e11',
-                  text_color: '#fff',
-                  description: 'A bug',
-                },
-              ],
-            },
-          },
-        });
-        mockAxios.onGet(ENDPOINT).reply(HTTP_STATUS_OK, [item], {});
-
-        const { nodes } = await workItemsRestResolver(makeNamespace(), {});
-
-        expect(nodes[0].features.labels).toMatchObject({
-          __typename: 'WorkItemWidgetLabels',
-          allowsScopedLabels: true,
-        });
-        expect(nodes[0].features.labels.labels.nodes).toHaveLength(1);
-        expect(nodes[0].features.labels.labels.nodes[0]).toMatchObject({
-          __typename: 'Label',
-          id: 'gid://gitlab/Label/10',
-          title: 'bug',
-          color: '#e11',
-          textColor: '#fff',
-          description: 'A bug',
-        });
-      });
-
-      it('maps assignees to features.assignees', async () => {
-        const item = makeRestItem({
-          features: {
-            assignees: [
+    it('maps labels to features.labels', async () => {
+      const item = makeRestItem({
+        features: {
+          labels: {
+            allows_scoped_labels: true,
+            labels: [
               {
-                id: 100,
-                name: 'John Doe',
-                username: 'jdoe',
-                avatar_url: 'https://example.com/avatar.png',
-                web_url: 'https://gitlab.example.com/jdoe',
-                web_path: '/jdoe',
+                id: 10,
+                title: 'bug',
+                color: '#e11',
+                text_color: '#fff',
+                description: 'A bug',
               },
             ],
           },
-        });
-        mockAxios.onGet(ENDPOINT).reply(HTTP_STATUS_OK, [item], {});
-
-        const { nodes } = await workItemsRestResolver(makeNamespace(), {});
-
-        expect(nodes[0].features.assignees).toMatchObject({
-          __typename: 'WorkItemWidgetAssignees',
-        });
-        expect(nodes[0].features.assignees.assignees.nodes).toHaveLength(1);
-        expect(nodes[0].features.assignees.assignees.nodes[0]).toMatchObject({
-          __typename: 'UserCore',
-          id: 'gid://gitlab/User/100',
-          name: 'John Doe',
-          username: 'jdoe',
-          avatarUrl: 'https://example.com/avatar.png',
-          webUrl: 'https://gitlab.example.com/jdoe',
-          webPath: '/jdoe',
-        });
+        },
       });
+      mockAxios.onGet(ENDPOINT).reply(HTTP_STATUS_OK, [item], {});
 
-      it('maps milestone to features.milestone', async () => {
-        const item = makeRestItem({
-          features: {
-            milestone: {
-              id: 50,
-              title: 'v1.0',
-              due_date: '2024-12-31',
-              start_date: '2024-01-01',
-              web_url: 'https://gitlab.example.com/groups/my-group/-/milestones/1',
+      const { nodes } = await workItemsRestResolver(makeNamespace(), {});
+
+      expect(nodes[0].features.labels).toMatchObject({
+        __typename: 'WorkItemWidgetLabels',
+        allowsScopedLabels: true,
+      });
+      expect(nodes[0].features.labels.labels.nodes).toHaveLength(1);
+      expect(nodes[0].features.labels.labels.nodes[0]).toMatchObject({
+        __typename: 'Label',
+        id: 'gid://gitlab/Label/10',
+        title: 'bug',
+        color: '#e11',
+        textColor: '#fff',
+        description: 'A bug',
+      });
+    });
+
+    it('maps assignees to features.assignees', async () => {
+      const item = makeRestItem({
+        features: {
+          assignees: [
+            {
+              id: 100,
+              name: 'John Doe',
+              username: 'jdoe',
+              avatar_url: 'https://example.com/avatar.png',
+              web_url: 'https://gitlab.example.com/jdoe',
+              web_path: '/jdoe',
             },
-          },
-        });
-        mockAxios.onGet(ENDPOINT).reply(HTTP_STATUS_OK, [item], {});
+          ],
+        },
+      });
+      mockAxios.onGet(ENDPOINT).reply(HTTP_STATUS_OK, [item], {});
 
-        const { nodes } = await workItemsRestResolver(makeNamespace(), {});
+      const { nodes } = await workItemsRestResolver(makeNamespace(), {});
 
-        expect(nodes[0].features.milestone).toMatchObject({
-          __typename: 'WorkItemWidgetMilestone',
+      expect(nodes[0].features.assignees).toMatchObject({
+        __typename: 'WorkItemWidgetAssignees',
+      });
+      expect(nodes[0].features.assignees.assignees.nodes).toHaveLength(1);
+      expect(nodes[0].features.assignees.assignees.nodes[0]).toMatchObject({
+        __typename: 'UserCore',
+        id: 'gid://gitlab/User/100',
+        name: 'John Doe',
+        username: 'jdoe',
+        avatarUrl: 'https://example.com/avatar.png',
+        webUrl: 'https://gitlab.example.com/jdoe',
+        webPath: '/jdoe',
+      });
+    });
+
+    it('maps milestone to features.milestone', async () => {
+      const item = makeRestItem({
+        features: {
           milestone: {
-            __typename: 'Milestone',
-            id: 'gid://gitlab/Milestone/50',
+            id: 50,
             title: 'v1.0',
-            dueDate: '2024-12-31',
-            startDate: '2024-01-01',
-            webPath: '/groups/my-group/-/milestones/1',
-            webUrl: 'https://gitlab.example.com/groups/my-group/-/milestones/1',
+            due_date: '2024-12-31',
+            start_date: '2024-01-01',
+            web_url: 'https://gitlab.example.com/groups/my-group/-/milestones/1',
           },
-        });
+        },
       });
+      mockAxios.onGet(ENDPOINT).reply(HTTP_STATUS_OK, [item], {});
 
-      it('maps start_and_due_date to features.startAndDueDate', async () => {
-        const item = makeRestItem({
-          features: {
-            start_and_due_date: {
-              start_date: '2024-01-01',
-              due_date: '2024-01-31',
-            },
-          },
-        });
-        mockAxios.onGet(ENDPOINT).reply(HTTP_STATUS_OK, [item], {});
+      const { nodes } = await workItemsRestResolver(makeNamespace(), {});
 
-        const { nodes } = await workItemsRestResolver(makeNamespace(), {});
-
-        expect(nodes[0].features.startAndDueDate).toMatchObject({
-          __typename: 'WorkItemWidgetStartAndDueDate',
+      expect(nodes[0].features.milestone).toMatchObject({
+        __typename: 'WorkItemWidgetMilestone',
+        milestone: {
+          __typename: 'Milestone',
+          id: 'gid://gitlab/Milestone/50',
+          title: 'v1.0',
+          dueDate: '2024-12-31',
           startDate: '2024-01-01',
-          dueDate: '2024-01-31',
-        });
+          webPath: '/groups/my-group/-/milestones/1',
+        },
       });
+    });
 
-      it('maps hierarchy parent to features.hierarchy', async () => {
-        const item = makeRestItem({
-          features: {
-            hierarchy: {
-              parent: {
-                global_id: 'gid://gitlab/WorkItem/10',
-                iid: 5,
-                title: 'Parent work item',
-                title_html: '<p>Parent work item</p>',
-                confidential: true,
-                web_url: 'https://gitlab.example.com/work_items/10',
-                work_item_type: {
-                  id: 1,
-                  name: 'Epic',
-                  icon_name: 'issue-type-epic',
-                },
+    it('maps start_and_due_date to features.startAndDueDate', async () => {
+      const item = makeRestItem({
+        features: {
+          start_and_due_date: {
+            start_date: '2024-01-01',
+            due_date: '2024-01-31',
+          },
+        },
+      });
+      mockAxios.onGet(ENDPOINT).reply(HTTP_STATUS_OK, [item], {});
+
+      const { nodes } = await workItemsRestResolver(makeNamespace(), {});
+
+      expect(nodes[0].features.startAndDueDate).toMatchObject({
+        __typename: 'WorkItemWidgetStartAndDueDate',
+        startDate: '2024-01-01',
+        dueDate: '2024-01-31',
+      });
+    });
+
+    it('maps hierarchy parent to features.hierarchy', async () => {
+      const item = makeRestItem({
+        features: {
+          hierarchy: {
+            parent: {
+              global_id: 'gid://gitlab/WorkItem/10',
+              iid: 5,
+              title: 'Parent work item',
+              title_html: '<p>Parent work item</p>',
+              confidential: true,
+              web_url: 'https://gitlab.example.com/work_items/10',
+              web_path: '/work_items/10',
+              namespace: {
+                id: 10,
+                kind: 'project',
+                full_path: FULL_PATH,
+              },
+              work_item_type: {
+                id: 1,
+                name: 'Epic',
+                icon_name: 'issue-type-epic',
               },
             },
           },
-        });
-        mockAxios.onGet(ENDPOINT).reply(HTTP_STATUS_OK, [item], {});
+        },
+      });
+      mockAxios.onGet(ENDPOINT).reply(HTTP_STATUS_OK, [item], {});
 
-        const { nodes } = await workItemsRestResolver(makeNamespace(), {});
+      const { nodes } = await workItemsRestResolver(makeNamespace(), {});
 
-        expect(nodes[0].features.hierarchy).toMatchObject({
-          __typename: 'WorkItemWidgetHierarchy',
-          parent: {
-            __typename: 'WorkItem',
-            id: 'gid://gitlab/WorkItem/10',
-            iid: '5',
-            title: 'Parent work item',
-            titleHtml: '<p>Parent work item</p>',
-            confidential: true,
-            webUrl: 'https://gitlab.example.com/work_items/10',
+      expect(nodes[0].features.hierarchy).toMatchObject({
+        __typename: 'WorkItemWidgetHierarchy',
+        parent: {
+          __typename: 'WorkItem',
+          id: 'gid://gitlab/WorkItem/10',
+          iid: '5',
+          title: 'Parent work item',
+          titleHtml: '<p>Parent work item</p>',
+          confidential: true,
+          webPath: '/work_items/10',
+          namespace: makeNamespace(),
+        },
+      });
+    });
+
+    it('maps the parent its own namespace when it differs from the list namespace', async () => {
+      const item = makeRestItem({
+        features: {
+          hierarchy: {
+            parent: {
+              global_id: 'gid://gitlab/WorkItem/10',
+              iid: 5,
+              title: 'Parent work item',
+              title_html: '<p>Parent work item</p>',
+              confidential: false,
+              web_url: 'https://gitlab.example.com/groups/other-group/-/work_items/10',
+              web_path: '/groups/other-group/-/work_items/10',
+              namespace: {
+                id: 77,
+                kind: 'group',
+                full_path: 'other-group',
+              },
+              work_item_type: {
+                id: 1,
+                name: 'Epic',
+                icon_name: 'issue-type-epic',
+              },
+            },
           },
-        });
+        },
       });
+      mockAxios.onGet(ENDPOINT).reply(HTTP_STATUS_OK, [item], {});
 
-      it('maps award_emoji to features.awardEmoji', async () => {
-        const item = makeRestItem({
-          features: { award_emoji: { upvotes: 5, downvotes: 2 } },
-        });
-        mockAxios.onGet(ENDPOINT).reply(HTTP_STATUS_OK, [item], {});
+      const { nodes } = await workItemsRestResolver(makeNamespace(), {});
 
-        const { nodes } = await workItemsRestResolver(makeNamespace(), {});
-
-        expect(nodes[0].features.awardEmoji).toMatchObject({
-          __typename: 'WorkItemWidgetAwardEmoji',
-          upvotes: 5,
-          downvotes: 2,
-        });
+      expect(nodes[0].features.hierarchy.parent.namespace).toEqual({
+        __typename: 'Namespace',
+        id: 'gid://gitlab/Namespaces::GroupNamespace/77',
+        fullPath: 'other-group',
       });
+    });
 
-      it('maps development to features.development', async () => {
-        const item = makeRestItem({
-          features: { development: { closing_merge_requests_count: 1 } },
-        });
-        mockAxios.onGet(ENDPOINT).reply(HTTP_STATUS_OK, [item], {});
-
-        const { nodes } = await workItemsRestResolver(makeNamespace(), {});
-
-        expect(nodes[0].features.development).toMatchObject({
-          __typename: 'WorkItemWidgetDevelopment',
-          closingMergeRequests: {
-            count: 1,
-            __typename: 'WorkItemClosingMergeRequestConnection',
+    it('falls back to the list namespace when the parent has no namespace', async () => {
+      const item = makeRestItem({
+        features: {
+          hierarchy: {
+            parent: {
+              global_id: 'gid://gitlab/WorkItem/10',
+              iid: 5,
+              title: 'Parent work item',
+              title_html: '<p>Parent work item</p>',
+              confidential: false,
+              web_url: 'https://gitlab.example.com/work_items/10',
+              web_path: '/work_items/10',
+              work_item_type: {
+                id: 1,
+                name: 'Epic',
+                icon_name: 'issue-type-epic',
+              },
+            },
           },
-        });
+        },
+      });
+      mockAxios.onGet(ENDPOINT).reply(HTTP_STATUS_OK, [item], {});
+
+      const { nodes } = await workItemsRestResolver(makeNamespace(), {});
+
+      expect(nodes[0].features.hierarchy.parent.namespace).toEqual(makeNamespace());
+    });
+
+    it('maps award_emoji to features.awardEmoji', async () => {
+      const item = makeRestItem({
+        features: { award_emoji: { upvotes: 5, downvotes: 2 } },
+      });
+      mockAxios.onGet(ENDPOINT).reply(HTTP_STATUS_OK, [item], {});
+
+      const { nodes } = await workItemsRestResolver(makeNamespace(), {});
+
+      expect(nodes[0].features.awardEmoji).toMatchObject({
+        __typename: 'WorkItemWidgetAwardEmoji',
+        upvotes: 5,
+        downvotes: 2,
+      });
+    });
+
+    it('maps development to features.development', async () => {
+      const item = makeRestItem({
+        features: { development: { closing_merge_requests_count: 1 } },
+      });
+      mockAxios.onGet(ENDPOINT).reply(HTTP_STATUS_OK, [item], {});
+
+      const { nodes } = await workItemsRestResolver(makeNamespace(), {});
+
+      expect(nodes[0].features.development).toMatchObject({
+        __typename: 'WorkItemWidgetDevelopment',
+        closingMergeRequests: {
+          count: 1,
+          __typename: 'WorkItemClosingMergeRequestConnection',
+        },
+      });
+    });
+
+    describe('when REST features are absent', () => {
+      beforeEach(() => {
+        const item = makeRestItem({ features: null });
+        mockAxios.onGet(ENDPOINT).reply(HTTP_STATUS_OK, [item], {});
       });
 
-      describe('when REST features are absent', () => {
-        beforeEach(() => {
-          const item = makeRestItem({ features: null });
-          mockAxios.onGet(ENDPOINT).reply(HTTP_STATUS_OK, [item], {});
-        });
+      it('returns null values for features', async () => {
+        const { nodes } = await workItemsRestResolver(makeNamespace(), {});
 
-        it('returns null values for features', async () => {
-          const { nodes } = await workItemsRestResolver(makeNamespace(), {});
-
-          expect(nodes[0].features.milestone.milestone).toBeNull();
-          expect(nodes[0].features.assignees.assignees.nodes).toEqual([]);
-          expect(nodes[0].features.startAndDueDate.startDate).toBeNull();
-          expect(nodes[0].features.hierarchy.parent).toBeNull();
-          expect(nodes[0].features.awardEmoji).toMatchObject({ upvotes: 0, downvotes: 0 });
-          expect(nodes[0].features.development).toBeNull();
-        });
-      });
-
-      describe('when development feature is not present', () => {
-        beforeEach(() => {
-          const item = makeRestItem({ features: {} });
-          mockAxios.onGet(ENDPOINT).reply(HTTP_STATUS_OK, [item], {});
-        });
-
-        it('returns null for features.development', async () => {
-          const { nodes } = await workItemsRestResolver(makeNamespace(), {});
-
-          expect(nodes[0].features.development).toBeNull();
+        expect(nodes[0].features).toMatchObject({
+          milestone: { milestone: null },
+          assignees: { assignees: { nodes: [] } },
+          startAndDueDate: { startDate: null },
+          hierarchy: { parent: null },
+          awardEmoji: { upvotes: 0, downvotes: 0 },
+          development: null,
         });
       });
     });
 
-    describe('when the flag is disabled', () => {
+    describe('when development feature is not present', () => {
       beforeEach(() => {
-        window.gon = { api_version: 'v4', features: { workItemFeaturesField: false } };
+        const item = makeRestItem({ features: {} });
+        mockAxios.onGet(ENDPOINT).reply(HTTP_STATUS_OK, [item], {});
       });
 
-      it('returns widgets (and a null-valued features placeholder)', async () => {
-        const item = makeRestItem();
-        mockAxios.onGet(ENDPOINT).reply(HTTP_STATUS_OK, [item], {});
-
+      it('returns null for features.development', async () => {
         const { nodes } = await workItemsRestResolver(makeNamespace(), {});
 
-        expect(nodes[0].widgets.length).toBeGreaterThan(0);
-        expect(nodes[0].features).toMatchObject({
-          __typename: 'WorkItemFeatures',
-          labels: null,
-          assignees: null,
-          milestone: null,
-          startAndDueDate: null,
-          hierarchy: null,
-          awardEmoji: null,
-        });
+        expect(nodes[0].features.development).toBeNull();
       });
     });
   });

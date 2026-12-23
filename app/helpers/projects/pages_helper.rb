@@ -3,7 +3,7 @@
 module Projects
   module PagesHelper
     def can_create_pages_custom_domains?(current_user, project)
-      current_user.can?(:update_pages, project) &&
+      Ability.allowed?(current_user, :update_pages, project) &&
         (Gitlab.config.pages.external_http ||
           Gitlab.config.pages.external_https ||
           pages_custom_domain_enabled?) &&

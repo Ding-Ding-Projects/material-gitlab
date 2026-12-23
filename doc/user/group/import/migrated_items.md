@@ -1,7 +1,7 @@
 ---
-stage: Create
+stage: GitLab Dedicated
 group: Import
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Items migrated when using direct transfer
 description: "Project and group items included or excluded when using direct transfer."
 ---
@@ -14,6 +14,10 @@ description: "Project and group items included or excluded when using direct tra
 {{< /details >}}
 
 Many items are migrated when using the direct transfer method, and some are excluded.
+
+> [!note]
+> Emoji reactions that use custom emoji are migrated only if a custom emoji with the same name exists on the
+> destination. Reactions that reference a custom emoji missing from the destination are skipped.
 
 ## Migrated group items
 
@@ -88,7 +92,7 @@ In addition, users and any [personal access tokens](../../profile/personal_acces
 If you choose to migrate projects when you [select groups to migrate](direct_transfer_migrations.md#select-the-groups-and-projects-to-import),
 project items are migrated with the projects.
 
-The project items that are migrated depends on the version of GitLab you use on the destination. To determine if a
+The project items that are migrated depend on the version of GitLab you use on the destination. To determine if a
 specific project item is migrated:
 
 1. Check the [`projects/stage.rb`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/lib/bulk_imports/projects/stage.rb)
@@ -119,10 +123,13 @@ Project items that are migrated to the destination GitLab instance include:
   > These settings might cause an unprotected branch to be imported as protected.
 
 - CI pipelines
+  - Pipeline and job records, such as status, stage, and timestamps, are migrated.
+    Job logs and job artifacts are not migrated.
 
-  > [!note]
-  > Pipeline and job records, such as status, stage, and timestamps, are migrated.
-  > Job logs and job artifacts are not migrated. For more information, see [excluded items](#excluded-items-1).
+  > [!warning]
+  > Imported pipelines for merge requests retain their source status and can satisfy **Pipelines must succeed** and
+  > the [security policy pipeline check](../../application_security/policies/pipeline_execution_policies.md#security-policy-pipeline-check)
+  > on the destination instance without running again. Run a new pipeline on any imported merge requests before you merge them.
 
 - Commit comments
 - Designs
@@ -187,6 +194,7 @@ Merge request-related project items that are migrated to the destination GitLab 
 Setting-related project items that are migrated to the destination GitLab instance include:
 
 - Avatar
+- CI/CD settings
 - Container expiration policy
 - Project properties
 - Service Desk

@@ -66,10 +66,14 @@ describe('CsvImportModal', () => {
         expect(findModal().props('actionPrimary')).toEqual({ text: 'Import issues' });
       });
 
-      it('submits the form when the primary action is clicked', () => {
-        findModal().vm.$emit('primary');
+      describe('when the primary action is clicked', () => {
+        beforeEach(() => {
+          findModal().vm.$emit('primary');
+        });
 
-        expect(formSubmitSpy).toHaveBeenCalled();
+        it('submits the form', () => {
+          expect(formSubmitSpy).toHaveBeenCalled();
+        });
       });
 
       it('displays the cancel button', () => {

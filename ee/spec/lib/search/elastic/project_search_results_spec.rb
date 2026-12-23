@@ -111,21 +111,29 @@ RSpec.describe Search::Elastic::ProjectSearchResults, :elastic, feature_category
 
       context 'for merge_requests' do
         let(:scope) { 'merge_requests' }
-        let!(:note_merge_request) do
-          create(:merge_request, source_project: project, source_branch: 'open-1', title: 'Hello world, here I am!')
+        let_it_be(:note_merge_request) do
+          create(:merge_request, :skip_diff_creation, source_project: project, source_branch: 'open-1',
+            title: 'Hello world, here I am!')
         end
 
-        let!(:note) do
+        let_it_be(:note) do
           create(:note_on_merge_request, note: 'Goodbye foo', noteable: note_merge_request,
             project: note_merge_request.project)
         end
 
-        let_it_be(:opened_result) { create(:merge_request, :opened, source_project: project, title: 'foo opened') }
-        let_it_be(:closed_result) { create(:merge_request, :closed, source_project: project, title: 'foo closed') }
+        let_it_be(:opened_result) do
+          create(:merge_request, :skip_diff_creation, :opened, source_project: project, title: 'foo opened')
+        end
+
+        let_it_be(:closed_result) do
+          create(:merge_request, :skip_diff_creation, :closed, source_project: project, title: 'foo closed')
+        end
 
         before do
           ::Elastic::ProcessInitialBookkeepingService.track!(opened_result)
           ::Elastic::ProcessInitialBookkeepingService.track!(closed_result)
+          ::Elastic::ProcessInitialBookkeepingService.track!(note_merge_request)
+          ::Elastic::ProcessBookkeepingService.track!(note)
           ensure_elasticsearch_index!
         end
 
@@ -251,18 +259,6 @@ RSpec.describe Search::Elastic::ProjectSearchResults, :elastic, feature_category
 
     include_examples 'calls Elasticsearch the expected number of times',
       scopes: (allowed_scopes - scopes_with_notes_query), scopes_with_multiple: scopes_with_notes_query
-
-    allowed_scopes_and_index_names = [
-      %W[notes #{Note.index_name}],
-      %W[blobs #{Repository.index_name}],
-      %W[wiki_blobs #{Wiki.index_name}],
-      %W[commits #{Elastic::Latest::CommitConfig.index_name}],
-      %W[issues #{::Search::Elastic::References::WorkItem.index}],
-      %W[merge_requests #{MergeRequest.index_name}],
-      %W[milestones #{Milestone.index_name}],
-      %W[users #{User.index_name}]
-    ]
-    include_examples 'does not load results for count only queries', allowed_scopes_and_index_names
   end
 
   describe '#aggregations' do
@@ -364,6 +360,57 @@ RSpec.describe Search::Elastic::ProjectSearchResults, :elastic, feature_category
       expect(Note).to receive(:elastic_search).and_call_original
 
       results.send(:scope_options, :merge_requests)
+    end
+  end
+
+  describe 'a merge request matched only by one of its comments', :sidekiq_inline do
+    let_it_be(:planner) { create(:user) }
+    let_it_be(:reporter) { create(:user) }
+    let_it_be(:guest) { create(:user) }
+    let_it_be(:comment_project) do
+      create(:project, :private, :repository, planners: [planner], reporters: [reporter], guests: [guest])
+    end
+
+    let_it_be(:commented_merge_request) do
+      create(:merge_request, :skip_diff_creation, target_project: comment_project, source_project: comment_project,
+        title: 'unrelated')
+    end
+
+    let_it_be(:matching_note) do
+      create(:note, project: comment_project, noteable: commented_merge_request, note: 'zzsearchtermzz lives only here')
+    end
+
+    let(:query) { 'zzsearchtermzz' }
+
+    subject(:results) { described_class.new(current_user, query, project: comment_project) }
+
+    before do
+      Elastic::ProcessInitialBookkeepingService.track!(commented_merge_request, matching_note)
+      ensure_elasticsearch_index!
+    end
+
+    context 'with a Planner member' do
+      let(:current_user) { planner }
+
+      it 'returns the merge request' do
+        expect(results.objects('merge_requests')).to contain_exactly(commented_merge_request)
+      end
+    end
+
+    context 'with a Reporter member' do
+      let(:current_user) { reporter }
+
+      it 'returns the merge request' do
+        expect(results.objects('merge_requests')).to contain_exactly(commented_merge_request)
+      end
+    end
+
+    context 'with a Guest member' do
+      let(:current_user) { guest }
+
+      it 'returns nothing, matching read_merge_request' do
+        expect(results.objects('merge_requests')).to be_empty
+      end
     end
   end
 end

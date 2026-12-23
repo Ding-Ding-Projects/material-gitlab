@@ -10,7 +10,10 @@ RSpec.describe Subscriptions::Ci::PipelineCreationRequestsUpdated, feature_categ
 
   describe '#resolve' do
     let_it_be(:project) { create(:project, :repository) }
-    let_it_be(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
+    let_it_be(:merge_request) do
+      create(:merge_request, :skip_diff_creation, source_project: project, target_project: project)
+    end
+
     let_it_be(:unauthorized_user) { create(:user) }
     let_it_be(:guest_user) { create(:user) }
     let_it_be(:developer_user) { create(:user) }
@@ -84,9 +87,7 @@ RSpec.describe Subscriptions::Ci::PipelineCreationRequestsUpdated, feature_categ
 
       context 'when user cannot read the merge request' do
         before do
-          allow(Ability).to receive(:allowed?)
-                  .with(current_user, :read_merge_request, merge_request)
-                  .and_return(false)
+          stub_ability(current_user, merge_request, read_merge_request: false)
         end
 
         it 'unsubscribes the user' do

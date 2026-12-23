@@ -46,7 +46,7 @@ module SystemCheck
 
       def mail_room_config_path
         @mail_room_config_path ||=
-          Rails.root.join('config', 'mail_room.yml').to_s
+          Rails.root.join('config/mail_room.yml').to_s
       end
 
       def load_config

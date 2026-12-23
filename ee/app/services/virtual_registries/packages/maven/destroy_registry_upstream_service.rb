@@ -10,7 +10,7 @@ module VirtualRegistries
           ::VirtualRegistries::Packages::Maven.virtual_registry_available?(
             registry_upstream.group,
             current_user,
-            :destroy_virtual_registry
+            :delete_virtual_registry
           )
         end
       end

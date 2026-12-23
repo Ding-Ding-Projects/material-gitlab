@@ -88,4 +88,18 @@ RSpec.describe RemoteDevelopment::WorkspaceOperations::Create::InternalPoststart
       expect(returned_value[:processed_devfile]).to eq(expected_processed_devfile)
     end
   end
+
+  context "when project_ref contains non-ASCII characters" do
+    let(:project_ref) { "feature/günter-überarbeitung" }
+
+    before do
+      context[:params][:project_ref] = project_ref
+    end
+
+    it "interpolates the shell-escaped branch name without surrounding double quotes" do
+      expect(clone_command[:exec][:commandLine]).to include(
+        "--branch #{Shellwords.shellescape(project_ref)} "
+      )
+    end
+  end
 end

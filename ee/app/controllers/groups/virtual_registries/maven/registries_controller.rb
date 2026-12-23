@@ -7,7 +7,7 @@ module Groups
         before_action :verify_read_virtual_registry!, only: [:show]
         before_action :verify_create_virtual_registry!, only: [:new, :create]
         before_action :verify_update_virtual_registry!, only: [:edit, :update]
-        before_action :verify_destroy_virtual_registry!, only: [:destroy]
+        before_action :verify_delete_virtual_registry!, only: [:destroy]
         before_action :set_registry, only: [:show, :edit, :update, :destroy]
 
         before_action :push_abilities, only: [:show]
@@ -62,7 +62,7 @@ module Groups
             resource: group.virtual_registry_policy_subject, user: current_user)
           push_frontend_ability(ability: :create_virtual_registry,
             resource: group.virtual_registry_policy_subject, user: current_user)
-          push_frontend_ability(ability: :destroy_virtual_registry,
+          push_frontend_ability(ability: :delete_virtual_registry,
             resource: group.virtual_registry_policy_subject, user: current_user)
         end
 

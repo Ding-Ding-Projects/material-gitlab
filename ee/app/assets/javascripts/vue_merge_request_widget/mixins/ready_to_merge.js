@@ -25,13 +25,7 @@ export default {
   mixins: [glFeatureFlagsMixin()],
   computed: {
     isMergeButtonDisabled() {
-      const { commitMessage } = this;
-      return Boolean(
-        !commitMessage.length ||
-        !this.shouldShowMergeControls ||
-        this.isMakingRequest ||
-        this.mr.preventMerge,
-      );
+      return CEReadyToMergeMixin.computed.isMergeButtonDisabled.call(this);
     },
     pipelineMustSucceedConflictText() {
       return PIPELINE_MUST_SUCCEED_CONFLICT_TEXT;

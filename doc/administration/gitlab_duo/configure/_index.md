@@ -1,7 +1,7 @@
 ---
-stage: AI-powered
-group: AI Framework
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: AI Platform
+group: AI Model Services
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Configure GitLab Duo for your GitLab instance.
 title: Configure GitLab Duo
 ---
@@ -14,13 +14,13 @@ title: Configure GitLab Duo
 
 GitLab Duo is an AI-native assistant that helps you across the software development lifecycle.
 
-You can configure GitLab Duo to use:
+To configure GitLab Duo, use one of the following options:
 
-- Cloud-based AI Gateway (default): GitLab-hosted AI Gateway with vendor language models.
-- Self-hosted models: Your own AI Gateway and language models
+- [GitLab-managed AI Gateway](../gateway.md): The default GitLab-managed AI Gateway with vendor language models.
+- [Self-hosted models](../../gitlab_duo_self_hosted/_index.md): [Your own AI Gateway](../../../install/install_ai_gateway.md) and language models
   for full control over your data and security.
-- Hybrid configuration: Self-hosted models for some features
-  and cloud-based models for others.
+- [Hybrid configuration](../../gitlab_duo_self_hosted/_index.md#hybrid-ai-gateway-and-model-configuration):
+  Self-hosted models for some features and GitLab-managed models for others.
 
 ## Prerequisites
 
@@ -33,7 +33,7 @@ You can configure GitLab Duo to use:
 ## Allow outbound connections from the GitLab instance to GitLab Duo
 
 - GitLab application nodes must connect to the GitLab Duo Workflow at `https://duo-workflow-svc.runway.gitlab.net` with HTTP/2. The application and service communicate with gRPC.
-- For GitLab Duo Agent Platform features your firewalls and HTTP/S proxy servers must allow outbound
+- For GitLab Duo Agent Platform features, your firewalls and HTTP/S proxy servers must allow outbound
   connections to `duo-workflow-svc.runway.gitlab.net` on port `443` with `https://` and support for
   HTTP/2 traffic.
 - If your instance connects through an HTTP/S proxy server, the host must still be
@@ -67,7 +67,19 @@ If you have issues:
 - If you use reverse proxies like Apache, you might see GitLab Duo Chat connection issues in your
   logs, like **WebSocket connection to .... failures**.
 
-To resolve this issue, edit your proxy settings:
+To resolve this issue, edit your proxy settings.
+
+For Apache 2.4.47 and later, add `upgrade=websocket` to the `ProxyPass` directive
+so that Apache upgrades the connection for WebSocket traffic:
+
+```apache
+# Needs proxy_http and proxy_wstunnel enabled
+ProxyPass / http://127.0.0.1:8181/ upgrade=websocket
+ProxyPassReverse / http://127.0.0.1:8181/
+```
+
+For earlier Apache versions, use rewrite rules to route WebSocket
+traffic to the `ws://` protocol:
 
 ```apache
 # Enable WebSocket reverse Proxy
@@ -77,10 +89,16 @@ To resolve this issue, edit your proxy settings:
   RewriteRule ^/?(.*) "ws://127.0.0.1:8181/$1" [P,L]
 ```
 
+A missing WebSocket upgrade on the proxy also breaks other GitLab features that
+stream over Action Cable (`/-/cable`), like live updates of merge request and
+pipeline status.
+
 ## Allow connections from the runner
 
 For GitLab Duo Agent Platform features that make use of runners, like flows,
 the runner must be able to connect to the GitLab instance.
+For more information, see
+[configure runners to execute flows](../../../user/duo_agent_platform/flows/execution/_index.md#configure-runners-to-execute-flows).
 
 The same [inbound connections from clients to the GitLab instance](#allow-inbound-connections-from-clients-to-the-gitlab-instance)
 must be allowed as outbound connections from the runner to the GitLab instance.
@@ -89,12 +107,12 @@ In addition, runners must be able to connect to:
 
 | Destination | Port | Purpose |
 |-------------|------|---------|
-| `registry.npmjs.org` | `443` | Download the Duo CLI package at runtime |
+| `gitlab.com` | `443` | Download the GitLab Duo CLI binary from the package registry at runtime |
 | `registry.gitlab.com` | `443` | Download the default Docker image (unless using a [custom image](../../../user/duo_agent_platform/flows/execution/images.md#change-the-default-docker-image)) |
 
-If your organization cannot allow access to the public npm registry, you can use a
+If your organization cannot allow access to `gitlab.com`, you can use a
 [custom Docker image](../../../user/duo_agent_platform/flows/execution/images.md#change-the-default-docker-image)
-with the required dependencies already installed.
+with the GitLab Duo CLI already installed.
 
 > [!note]
 > The runner's connection to the GitLab Duo Agent Platform Service is routed through the
@@ -159,7 +177,7 @@ You can determine if your instance meets the requirements to use GitLab Duo.
 When the health check completes, it displays a pass or fail result and the types of issues.
 If the health check fails any of the tests, users might not be able to use GitLab Duo features in your instance.
 
-This is a [beta](../../../policy/development_stages_support.md) feature.
+The health check is a [beta](../../../policy/development_stages_support.md) feature.
 
 Prerequisites:
 
@@ -172,6 +190,13 @@ To run a health check:
 1. In the upper-right corner, select **Run health check**.
 1. Optional. In GitLab 17.5 and later, after the health check is complete, you can select **Download report** to save a detailed report of the health check results.
 
+The health check runs automatically when you open the {{< ui text="GitLab Duo" >}} page
+and each time you select {{< ui text="CodeSuggestions|Run health check" >}}.
+Each run sends one Code Suggestions request for the {{< ui text="System exchange" >}} test.
+If your subscription bills Code Suggestions with [GitLab Credits](../../../subscriptions/gitlab_credits.md),
+each run consumes credits for one Code Suggestions request.
+These credits are billed to the administrator who opened the page or ran the check.
+
 These tests are performed:
 
 | Test                      | Description |
@@ -181,28 +206,58 @@ These tests are performed:
 | Synchronization           | Tests whether your subscription: <br>- Has been activated with an activation code and can be synchronized with `customers.gitlab.com`.<br>- Has correct access credentials.<br>- Has been synchronized recently. If it hasn't or the access credentials are missing or expired, you can [manually synchronize](../../../subscriptions/manage_subscription.md#manually-synchronize-subscription-data) your subscription data. |
 | Code Suggestions          | GitLab Duo Self-Hosted models only. Tests whether Code Suggestions is available: <br>- Your license includes access to Code Suggestions.<br>- You have the necessary permissions to use the feature. |
 | GitLab Duo Agent Platform | Tests whether the backend service is operational and accessible. This service is required for agentic features like the Agent Platform and GitLab Duo Agentic Chat.<br><br>For GitLab Duo Self-Hosted, this test does not pass until you [select a self-hosted model for the GitLab Duo Agent Platform feature](../../gitlab_duo_self_hosted/configure_duo_features.md#select-a-self-hosted-model-for-a-feature).<br><br>Also verifies the following foundational flows prerequisites:<br>- The instance-level flow execution setting is enabled.<br>- The instance-level foundational flows setting is enabled.<br>- At least one active instance runner with the `gitlab--duo` tag is registered and connected, and uses a Docker-compatible executor.|
-| System exchange           | Tests whether Code Suggestions can be used in your instance. If the system exchange assessment fails, users might not be able to use GitLab Duo features. |
-| Usage billing           | Tests whether your instance can connect to usage billing endpoints, including Customers Portal, the AI Gateway, and Duo Workflow Service. |
+| System exchange           | Tests whether Code Suggestions is available on your instance by sending one Code Suggestions request as the current user. This request consumes GitLab Credits if your subscription bills Code Suggestions with credits. If the system exchange assessment fails, users might not be able to use GitLab Duo features. |
+| Usage billing | Tests whether your instance can connect to usage billing endpoints, including Customers Portal, the AI Gateway, and GitLab Duo Workflow Service. |
 
 For GitLab instances earlier than version 17.10, if you are encountering any issues with the health check,
 see the [troubleshooting page](../../../user/gitlab_duo/troubleshooting.md).
 
-## Other hosting options
+## Run a functional verification check for Agentic Chat
 
-By default, GitLab Duo uses supported AI vendor language models and sends data through a cloud-based AI Gateway that's hosted by GitLab.
+{{< details >}}
 
-If you want to host your own language models or AI Gateway:
+- Status: Beta
 
-- You can [use GitLab Duo Self-Hosted to host the AI Gateway and use any of the supported self-hosted models](../../gitlab_duo_self_hosted/_index.md#self-hosted-ai-gateway-and-llms).
-  This option provides full control over your data and security.
-- Use a [hybrid configuration](../../gitlab_duo_self_hosted/_index.md#hybrid-ai-gateway-and-model-configuration),
-  where you host your own AI Gateway and models for some features, but configure other features to use the GitLab AI Gateway and vendor models.
+{{< /details >}}
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/253398) in GitLab 19.4 as a [beta](../../../policy/development_stages_support.md#beta) [with a feature flag](../../feature_flags/_index.md) named `duo_agentic_chat_verification_check`. Enabled by default.
+- [Feature flag `duo_agentic_chat_verification_check` removed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/263338) in GitLab 19.6.
+
+{{< /history >}}
+
+Run a functional verification check to send an Agentic Chat request
+through your self-hosted model and confirm that a full response is returned.
+
+This check is available only for GitLab Duo Self-Hosted deployments
+and does not consume GitLab Credits.
+
+Prerequisites:
+
+- Administrator access.
+- A [self-hosted model selected for the feature](../../gitlab_duo_self_hosted/configure_duo_features.md#select-a-self-hosted-model-for-a-feature).
+
+To run a functional verification check:
+
+1. In the upper-right corner, select **Admin**.
+1. In the left sidebar, select **GitLab Duo**.
+1. By **Functional verification checks**, select a group.
+1. Next to **Agentic Chat**, select **Run**.
+
+The check reports one of these states:
+
+- Passed: The Agentic Chat request returned a full response from the configured model.
+- Failed: The Agentic Chat request did not complete successfully.
+
+If the check fails, select it to view the reported message. For more information, see
+[errors when running a functional verification check for Agentic Chat](#errors-when-running-a-functional-verification-check-for-agentic-chat).
 
 ## GitLab Dedicated for Government
 
 For GitLab Dedicated for Government, you must use
 GitLab Duo Self-Hosted with FedRAMP-approved models.
-The cloud-based AI Gateway and vendor models are not available for GitLab Dedicated for Government.
+The GitLab-managed AI Gateway and vendor language models are not available for GitLab Dedicated for Government.
 
 For more information, see
 [configure GitLab Duo on GitLab Dedicated for Government](gitlab_dedicated_for_government.md).
@@ -212,3 +267,23 @@ For more information, see
 - [Summary of GitLab Duo features](../../../user/gitlab_duo/feature_summary.md)
 - [Control GitLab Duo availability](../../../user/gitlab_duo/turn_on_off.md)
 - [Troubleshooting GitLab Duo](../../../user/gitlab_duo/troubleshooting.md)
+
+## Troubleshooting
+
+When you configure GitLab Duo, you might encounter the following issues.
+
+### Errors when running a functional verification check for Agentic Chat
+
+When you [run a functional verification check for Agentic Chat](#run-a-functional-verification-check-for-agentic-chat),
+the check might fail with one of these messages:
+
+- `Verification check timed out`: The check did not complete before its time limit.
+  To resolve this issue, select **Run** again.
+- A message that starts with `Reason: handshake_failed`: Your browser could not open the
+  WebSocket connection used to stream the response. If you use a reverse proxy,
+  verify that it supports WebSocket upgrades. For more information, see
+  [allow inbound connections from clients to the GitLab instance](#allow-inbound-connections-from-clients-to-the-gitlab-instance).
+- A message that starts with `Reason: timeout` or `Reason: abnormal_close`:
+  The WebSocket connection timed out or closed before the model finished responding.
+- `Duo not enabled for namespace`: The selected group does not have GitLab Duo turned on.
+  To resolve this issue, [turn on GitLab Duo Agent Platform](../../../user/duo_agent_platform/turn_on_off.md) for the group.

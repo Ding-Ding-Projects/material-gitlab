@@ -111,6 +111,10 @@ export default {
       // A "cache and network" policy prevents outdated filtered
       // results.
       fetchPolicy: fetchPolicies.CACHE_AND_NETWORK,
+      // Skip deduplication so each refetch is a real request: otherwise a
+      // stale in-flight response could overwrite newer mutation results,
+      // e.g. a "Paused" badge that never clears.
+      context: { queryDeduplication: false },
       variables() {
         return this.variables;
       },
@@ -196,16 +200,27 @@ export default {
     search: {
       deep: true,
       handler() {
-        // TODO Implement back button response using onpopstate
-        // See: https://gitlab.com/gitlab-org/gitlab/-/issues/333804
+        const url = fromSearchToUrl(this.search);
+        // Back and Forward set the search from the current URL, which needs no new entry
+        if (url === fromSearchToUrl(fromUrlQueryToSearch())) return;
+
         updateHistory({
-          url: fromSearchToUrl(this.search),
+          url,
           title: document.title,
         });
       },
     },
   },
+  mounted() {
+    window.addEventListener('popstate', this.onPopState);
+  },
+  beforeUnmount() {
+    window.removeEventListener('popstate', this.onPopState);
+  },
   methods: {
+    onPopState() {
+      this.onInput(fromUrlQueryToSearch());
+    },
     onUpdated(event) {
       // When a runner becomes paused or is deleted, the tab count can
       // become stale, refetch outdated counts.
@@ -297,7 +312,6 @@ export default {
 
     <runner-list-empty-state
       v-if="noRunnersFound"
-      :registration-token="registrationToken"
       :is-search-filtered="isSearchFiltered"
       :new-runner-path="newRunnerPath"
     />

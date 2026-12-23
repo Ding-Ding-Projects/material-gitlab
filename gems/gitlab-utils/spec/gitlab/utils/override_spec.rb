@@ -176,6 +176,25 @@ RSpec.describe Gitlab::Utils::Override do
           let(:klass) { prepending_class }
 
           it_behaves_like 'checking as intended'
+
+          it 'raises when the module marks a method it does not define' do
+            extension.module_eval do
+              override :good
+            end
+            klass
+
+            expect { described_class.verify! }.to raise_error(NameError, /undefined method ['`]good'/)
+          end
+
+          it 'checks the arity of the module method when override comes after the def' do
+            extension.module_eval do
+              def good(_num, _other); end
+              override :good
+            end
+            klass
+
+            expect { described_class.verify! }.to raise_error(NotImplementedError, /arity/)
+          end
         end
 
         context 'when subject is a module, and class is including it' do
@@ -316,6 +335,32 @@ RSpec.describe Gitlab::Utils::Override do
           let(:klass) { extending_class_methods }
 
           it_behaves_like 'checking as intended, nothing was overridden'
+        end
+
+        context 'when subject is the singleton class of a subclass' do
+          subject { Class.new(base).singleton_class.tap { |m| m.extend described_class } }
+
+          let(:klass) { subject.attached_object }
+
+          it_behaves_like 'checking as intended'
+
+          it 'checks the arity of its own method, not of a module prepended onto it' do
+            klass.singleton_class.class_eval do
+              override :good
+              def good(*)
+                super()
+              end
+            end
+            prepended = Module.new do
+              def good(_num)
+                super()
+              end
+            end
+            klass.singleton_class.prepend(prepended)
+
+            expect(klass.good(1)).to eq(0)
+            described_class.verify!
+          end
         end
       end
     end

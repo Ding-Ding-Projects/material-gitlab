@@ -4,7 +4,6 @@ module Gitlab
   module Tracking
     module Destinations
       class SnowplowMicro < Snowplow
-        include ::Gitlab::Utils::StrongMemoize
         extend ::Gitlab::Utils::Override
 
         delegate :flush, to: :tracker

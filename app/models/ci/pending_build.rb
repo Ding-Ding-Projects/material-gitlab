@@ -2,25 +2,30 @@
 
 module Ci
   class PendingBuild < Ci::ApplicationRecord
-    include EachBatch
     include Ci::Partitionable
+    include ActiveRecord::FixedItemsModel::HasOne
 
     MAX_TAGS_IDS = 50
 
     TooManyTagsError = Class.new(StandardError)
 
+    ignore_column :plan_id, remove_with: '19.7', remove_after: '2026-11-19'
+
     belongs_to :project
 
-    belongs_to :build, # rubocop: disable Rails/InverseOf -- this relation is not present on build
-      ->(pending_build) { in_partition(pending_build) },
+    # An inverse would make `Ci::Build#save!` autosave the unsaved entry that
+    # `upsert_from_args!` builds, and raise on the unique `build_id` index.
+    belongs_to :build,
       class_name: 'Ci::Build',
-      partition_foreign_key: :partition_id
+      foreign_key: [:build_id, :partition_id],
+      primary_key: [:id, :partition_id],
+      inverse_of: false
     belongs_to :namespace, inverse_of: :pending_builds, class_name: 'Namespace'
-    belongs_to :plan, # rubocop: disable Rails/InverseOf -- Plan does not declare has_many :pending_builds
-      foreign_key: :plan_name_uid,
-      primary_key: :plan_name_uid
+    belongs_to_fixed_items :plan,
+      fixed_items_class: ::GitlabSubscriptions::SystemDefined::Plan,
+      foreign_key: 'plan_name_uid'
 
-    partitionable scope: :build
+    partitionable
 
     validates :namespace, presence: true
 
@@ -40,11 +45,11 @@ module Ci
       end
 
       def upsert_from_args!(args)
-        entry = self.new(args)
+        entry = new(args)
 
         entry.validate!
 
-        self.upsert(entry.attributes.compact, returning: %w[build_id], unique_by: :build_id)
+        upsert(entry.attributes.compact, returning: %w[build_id], unique_by: :build_id)
       end
 
       def namespace_transfer_params(namespace)
@@ -67,6 +72,9 @@ module Ci
         }
 
         args.store(:namespace_traversal_ids, project.namespace.traversal_ids) if group_runners_enabled?(project)
+
+        runner_machine_id = ::Ci::JobRuntimeEnvironment.runner_machine_id_for(build)
+        args.store(:runner_machine_id, runner_machine_id) if runner_machine_id
 
         args
       end

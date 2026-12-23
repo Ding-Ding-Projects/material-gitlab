@@ -99,6 +99,61 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::ComponentUsage, feature_category: :p
       end
     end
 
+    context 'when a component resolved from a bundle' do
+      let(:bundled_component_hash) do
+        { project: nil, full_path: 'components/bundled', sha: 'bundle_sha', name: 'bundled_component' }
+      end
+
+      let(:serialized_bundled_component) do
+        { 'full_path' => 'components/bundled', 'sha' => 'bundle_sha', 'name' => 'bundled_component' }
+      end
+
+      before do
+        allow(command).to receive(:yaml_processor_result)
+          .and_return(instance_double(Gitlab::Ci::YamlProcessor::Result,
+            included_components: included_components
+          ))
+      end
+
+      context 'with source components too' do
+        let(:included_components) { [component_hash, bundled_component_hash] }
+
+        it 'tracks the source components by project ID and the bundled ones by full path' do
+          expect(::Ci::Catalog::Resources::TrackComponentUsageWorker).to receive(:perform_async)
+            .with(project.id, user.id, [
+              { 'project_id' => component.project.id, 'sha' => version.sha, 'name' => component.name },
+              serialized_bundled_component
+            ])
+
+          perform
+        end
+      end
+
+      context 'with only bundled components' do
+        let(:included_components) { [bundled_component_hash] }
+
+        it 'tracks the bundled components by full path' do
+          expect(::Ci::Catalog::Resources::TrackComponentUsageWorker).to receive(:perform_async)
+            .with(project.id, user.id, [serialized_bundled_component])
+
+          perform
+        end
+      end
+
+      context 'with a component that has neither a project nor a full path' do
+        let(:included_components) { [component_hash, { project: nil, sha: 'sha', name: 'unknown' }] }
+
+        it 'tracks only the components it can identify' do
+          expect(::Ci::Catalog::Resources::TrackComponentUsageWorker).to receive(:perform_async)
+            .with(project.id, user.id, [
+              { 'project_id' => component.project.id, 'sha' => version.sha, 'name' => component.name }
+            ])
+
+          perform
+        end
+      end
+    end
+
     context 'when current_user is nil' do
       let(:command) do
         Gitlab::Ci::Pipeline::Chain::Command.new(project: project, current_user: nil, dry_run: dry_run,

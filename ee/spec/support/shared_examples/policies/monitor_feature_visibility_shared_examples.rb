@@ -42,6 +42,6 @@ RSpec.shared_examples 'monitor feature visibility' do |allow_lowest_role:|
       project.project_feature.update!(monitor_access_level: access_level)
     end
 
-    it { is_expected.to(allowed ? be_allowed(policy) : be_disallowed(policy)) }
+    it { allowed ? expect_allowed(policy) : expect_disallowed(policy) }
   end
 end

@@ -9,7 +9,19 @@ RSpec.describe Ci::JobArtifact, feature_category: :job_artifacts do
 
   describe "Associations" do
     it { is_expected.to belong_to(:project) }
-    it { is_expected.to belong_to(:job).class_name('Ci::Build').with_foreign_key(:job_id).inverse_of(:job_artifacts) }
+
+    it 'belongs to a job through composite keys, as the inverse of its job_artifacts' do
+      is_expected.to belong_to(:job).class_name('Ci::Build')
+        .with_query_constraints([:job_id, :partition_id]).with_primary_key([:id, :partition_id])
+        .inverse_of(:job_artifacts)
+    end
+
+    it 'has one artifact report through composite keys' do
+      is_expected.to have_one(:artifact_report).class_name('Ci::JobArtifactReport')
+        .with_query_constraints([:job_artifact_id, :partition_id]).with_primary_key([:id, :partition_id])
+        .inverse_of(:job_artifact)
+    end
+
     it { is_expected.to validate_presence_of(:job) }
     it { is_expected.to validate_presence_of(:partition_id) }
     it { is_expected.to validate_length_of(:exposed_as).is_at_most(100) }
@@ -252,7 +264,7 @@ RSpec.describe Ci::JobArtifact, feature_category: :job_artifacts do
       all_types = described_class.file_types.keys
       erasable_types = all_types - Enums::Ci::JobArtifact.non_erasable_file_types
 
-      expect(subject).to contain_exactly(*erasable_types)
+      expect(subject).to match_array(erasable_types)
     end
   end
 
@@ -306,28 +318,42 @@ RSpec.describe Ci::JobArtifact, feature_category: :job_artifacts do
     end
   end
 
-  describe '.archived_trace_exists_for?' do
-    subject { described_class.archived_trace_exists_for?(job_id) }
-
-    let!(:artifact) { create(:ci_job_artifact, :trace, job: job) }
-    let(:job) { create(:ci_build) }
-
-    context 'when the specified job_id exists' do
-      let(:job_id) { job.id }
-
-      it { is_expected.to be_truthy }
-
-      context 'when the job does have archived trace' do
-        let!(:artifact) {}
-
-        it { is_expected.to be_falsy }
-      end
+  describe '.access_subjects_by_job_id' do
+    let_it_be(:other_job) do
+      create(:ci_build, pipeline: create(:ci_pipeline, project: create(:project), source: :duo_workflow))
     end
 
-    context 'when the specified job_id does not exist' do
-      let(:job_id) { 10000 }
+    let_it_be(:artifacts) do
+      [
+        create(:ci_job_artifact, :junit, :private, job: job),
+        create(:ci_job_artifact, :codequality, :maintainer_only_access, job: job),
+        create(:ci_job_artifact, :junit, :public, job: other_job)
+      ]
+    end
 
-      it { is_expected.to be_falsy }
+    let(:jobs) { Ci::Build.id_in([job, other_job]) }
+
+    # An attribute set in Authz::JobArtifactAccess.for but not here would make the test
+    # report summary authorize on a different subject than every other path.
+    it 'builds the same subjects as Authz::JobArtifactAccess.for' do
+      expected = artifacts.group_by(&:job_id).transform_values { |list| list.to_set { |a| Authz::JobArtifactAccess.for(a) } }
+
+      expect(described_class.access_subjects_by_job_id(jobs).transform_values(&:to_set)).to eq(expected)
+    end
+
+    it 'marks the artifacts of duo_workflow jobs' do
+      subjects = described_class.access_subjects_by_job_id(jobs)
+
+      expect(subjects[job.id].map(&:duo_workflow)).to all(be(false))
+      expect(subjects[other_job.id].map(&:duo_workflow)).to all(be(true))
+    end
+
+    it 'skips jobs without artifacts in the relation' do
+      expect(described_class.none.access_subjects_by_job_id(jobs)).to eq({})
+    end
+
+    it 'returns nothing without jobs' do
+      expect(described_class.access_subjects_by_job_id(Ci::Build.none)).to eq({})
     end
   end
 
@@ -356,18 +382,6 @@ RSpec.describe Ci::JobArtifact, feature_category: :job_artifacts do
     it 'returns job artifacts for a given pipeline sha' do
       expect(described_class.for_sha(first_pipeline.sha, first_pipeline.project.id)).to eq([first_artifact])
       expect(described_class.for_sha(second_pipeline.sha, first_pipeline.project.id)).to eq([second_artifact])
-    end
-  end
-
-  describe '.for_job_name' do
-    it 'returns job artifacts for a given job name' do
-      first_job = create(:ci_build, name: 'first')
-      second_job = create(:ci_build, name: 'second')
-      first_artifact = create(:ci_job_artifact, job: first_job)
-      second_artifact = create(:ci_job_artifact, job: second_job)
-
-      expect(described_class.for_job_name(first_job.name)).to eq([first_artifact])
-      expect(described_class.for_job_name(second_job.name)).to eq([second_artifact])
     end
   end
 
@@ -511,7 +525,7 @@ RSpec.describe Ci::JobArtifact, feature_category: :job_artifacts do
       end
 
       context "when #{file_type} type with other formats" do
-        described_class.file_formats.except(file_format).values.each do |other_format|
+        described_class.file_formats.except(file_format).each_value do |other_format|
           context "with #{other_format}" do
             let(:artifact) { build(:ci_job_artifact, file_type: file_type, file_format: other_format) }
 
@@ -829,28 +843,6 @@ RSpec.describe Ci::JobArtifact, feature_category: :job_artifacts do
     end
   end
 
-  describe 'partitioning' do
-    let(:job) { build(:ci_build, partition_id: 123) }
-    let(:artifact) { build(:ci_job_artifact, job: job, partition_id: nil) }
-
-    it 'copies the partition_id from job' do
-      expect { artifact.valid? }.to change { artifact.partition_id }.from(nil).to(123)
-    end
-
-    context 'when the job is missing' do
-      let(:artifact) do
-        build(:ci_job_artifact,
-          project: build_stubbed(:project),
-          job: nil,
-          partition_id: nil)
-      end
-
-      it 'does not change the partition_id value' do
-        expect { artifact.valid? }.not_to change { artifact.partition_id }
-      end
-    end
-  end
-
   describe '#filename' do
     subject { artifact.filename }
 
@@ -863,7 +855,7 @@ RSpec.describe Ci::JobArtifact, feature_category: :job_artifacts do
     let(:file_final_path) { nil }
 
     let(:artifact) do
-      create(
+      build_stubbed(
         :ci_job_artifact,
         :archive,
         :remote_store,
@@ -900,7 +892,7 @@ RSpec.describe Ci::JobArtifact, feature_category: :job_artifacts do
           let(:expire_at) { 4.hours.ago }
 
           it 'sets expire_at as pick_up_at' do
-            expect(attributes[:pick_up_at]).to eq(expire_at)
+            expect(attributes[:pick_up_at]).to be_like_time(expire_at)
           end
         end
 
@@ -950,7 +942,7 @@ RSpec.describe Ci::JobArtifact, feature_category: :job_artifacts do
 
     context 'when object storage is disabled but artifact was previously stored in object storage' do
       let(:artifact) do
-        artifact = create(
+        artifact = build_stubbed(
           :ci_job_artifact,
           :archive,
           :remote_store,
@@ -987,7 +979,7 @@ RSpec.describe Ci::JobArtifact, feature_category: :job_artifacts do
 
       context 'when the RuntimeError is storage configuration error' do
         let(:artifact) do
-          create(:ci_job_artifact, :archive, :remote_store)
+          build_stubbed(:ci_job_artifact, :archive, :remote_store)
         end
 
         before do
@@ -1012,17 +1004,100 @@ RSpec.describe Ci::JobArtifact, feature_category: :job_artifacts do
 
   describe '#each_blob' do
     let(:job_artifact) { create(:ci_job_artifact, :junit) }
+    let(:junit_fixture) { File.binread(Rails.root.join('spec/fixtures/junit/junit.xml.gz')) }
+    let(:decompressed_junit_size) { Zlib.gunzip(junit_fixture).bytesize }
 
     it 'creates a report artifact for junit reports' do
-      expect { job_artifact.each_blob { |b| } }.to change { Ci::JobArtifactReport.count }.by(1)
+      expect { job_artifact.each_blob { |_b| nil } }.to change { Ci::JobArtifactReport.count }.by(1)
       expect(job_artifact.artifact_report.status).to eq("validated")
     end
 
-    context 'when job artifact is not junit' do
-      let(:job_artifact) { create(:ci_job_artifact, :codequality) }
+    it 'stores the decompressed size on the artifact report' do
+      job_artifact.each_blob { |_b| nil }
+
+      expect(job_artifact.artifact_report.reload.decompressed_size).to eq(decompressed_junit_size)
+    end
+
+    context 'when the ci_job_artifact_reports_for_more_file_types feature flag is disabled' do
+      before do
+        stub_feature_flags(ci_job_artifact_reports_for_more_file_types: false)
+      end
+
+      it 'creates a report artifact for junit reports' do
+        expect { job_artifact.each_blob { |_b| nil } }.to change { Ci::JobArtifactReport.count }.by(1)
+      end
+    end
+
+    context 'when the artifact is stored remotely' do
+      let(:job_artifact) { create(:ci_job_artifact, :junit, :remote_store) }
+
+      before do
+        stub_artifacts_object_storage
+
+        stub_request(:get, %r{https://artifacts.+junit\.xml\.gz}).to_return(status: 200, body: junit_fixture)
+      end
+
+      it 'stores the decompressed size on the artifact report' do
+        job_artifact.each_blob { |_b| nil }
+
+        expect(job_artifact.artifact_report.reload.decompressed_size).to eq(decompressed_junit_size)
+      end
+    end
+
+    context 'when the artifact report already exists' do
+      let!(:artifact_report) { create(:ci_job_artifact_report, :validated, job_artifact: job_artifact) }
+
+      it 'does not write to the artifact report' do
+        expect { job_artifact.each_blob { |_b| nil } }.not_to change { artifact_report.reload.attributes }
+      end
+    end
+
+    context 'when the job artifact is not junit' do
+      let(:job_artifact) { create(:ci_job_artifact, :cobertura) }
 
       it 'does not create an artifact report' do
-        expect { job_artifact.each_blob { |b| } }.not_to change { Ci::JobArtifactReport.count }
+        expect { job_artifact.each_blob { |_b| nil } }.not_to change { Ci::JobArtifactReport.count }
+      end
+
+      context 'when its file type is listed in ARTIFACT_REPORT_FILE_TYPES' do
+        before do
+          stub_const("#{described_class}::ARTIFACT_REPORT_FILE_TYPES", %w[cobertura])
+        end
+
+        it 'creates an artifact report with the decompressed size', :aggregate_failures do
+          expect { job_artifact.each_blob { |_b| nil } }.to change { Ci::JobArtifactReport.count }.by(1)
+
+          expect(job_artifact.artifact_report.reload).to have_attributes(
+            status: 'validated',
+            decompressed_size: Zlib.gunzip(job_artifact.file.read).bytesize
+          )
+        end
+
+        context 'when parsing fails from size error' do
+          before do
+            allow_next_instance_of(Gitlab::Ci::Artifacts::DecompressedArtifactSizeValidator) do |instance|
+              allow(instance).to receive(:validate!)
+                .and_raise(Gitlab::Ci::Artifacts::DecompressedArtifactSizeValidator::FileDecompressionError)
+            end
+          end
+
+          it 'stores the artifact report in failed state', :aggregate_failures do
+            expect { job_artifact.each_blob { |_b| nil } }
+              .to raise_error(Gitlab::Ci::Artifacts::DecompressedArtifactSizeValidator::FileDecompressionError)
+
+            expect(job_artifact.artifact_report.reload.status).to eq('faulty')
+          end
+        end
+
+        context 'when the ci_job_artifact_reports_for_more_file_types feature flag is disabled' do
+          before do
+            stub_feature_flags(ci_job_artifact_reports_for_more_file_types: false)
+          end
+
+          it 'does not create an artifact report' do
+            expect { job_artifact.each_blob { |_b| nil } }.not_to change { Ci::JobArtifactReport.count }
+          end
+        end
       end
     end
 
@@ -1035,19 +1110,32 @@ RSpec.describe Ci::JobArtifact, feature_category: :job_artifacts do
       end
 
       it 'updates the artifact report to failed state' do
-        expect { job_artifact.each_blob { |b| } }
+        expect { job_artifact.each_blob { |_b| nil } }
           .to raise_error(Gitlab::Ci::Artifacts::DecompressedArtifactSizeValidator::FileDecompressionError)
         expect(job_artifact.artifact_report.status).to eq("faulty")
       end
     end
 
+    context 'when the junit report cannot be decompressed' do
+      before do
+        File.truncate(job_artifact.file.path, job_artifact.file.size - 8)
+      end
+
+      it 'updates the artifact report to failed state' do
+        expect { job_artifact.each_blob { |_b| nil } }
+          .to raise_error(Gitlab::Ci::Build::Artifacts::Adapters::GzipStream::InvalidStreamError)
+        expect(job_artifact.artifact_report.reload.status).to eq("faulty")
+      end
+    end
+
     context 'when the job artifact is not saved' do
-      let(:job_artifact) { build(:ci_job_artifact, :junit) }
+      let(:job_artifact) { build(:ci_job_artifact, :junit, job: create(:ci_build)) }
 
       it 'creates a report artifact for junit reports and saves when job artifact saves' do
-        job_artifact.each_blob { |b| }
+        job_artifact.each_blob { |_b| nil }
         expect { job_artifact.save! }.to change { Ci::JobArtifactReport.count }.by(1)
         expect(job_artifact.artifact_report.status).to eq("validated")
+        expect(job_artifact.artifact_report.decompressed_size).to eq(decompressed_junit_size)
       end
 
       context 'and parsing the junit fails from size error' do
@@ -1059,7 +1147,7 @@ RSpec.describe Ci::JobArtifact, feature_category: :job_artifacts do
         end
 
         it 'updates the artifact report to failed state and saves when job artifact saves' do
-          expect { job_artifact.each_blob { |b| } }.to raise_error(StandardError)
+          expect { job_artifact.each_blob { |_b| nil } }.to raise_error(StandardError)
           expect { job_artifact.save! }.to change { Ci::JobArtifactReport.count }.by(1)
           expect(job_artifact.artifact_report.status).to eq("faulty")
         end
@@ -1073,7 +1161,7 @@ RSpec.describe Ci::JobArtifact, feature_category: :job_artifacts do
         end
 
         it 'updates the artifact report to validated and saves when job artifact saves' do
-          expect { job_artifact.each_blob { |b| } }.to raise_error(StandardError)
+          expect { job_artifact.each_blob { |_b| nil } }.to raise_error(StandardError)
           expect { job_artifact.save! }.to change { Ci::JobArtifactReport.count }.by(1)
           expect(job_artifact.artifact_report.status).to eq("validated")
         end

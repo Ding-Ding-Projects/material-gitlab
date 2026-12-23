@@ -43,6 +43,18 @@ RSpec.describe AuditEvents::RunnerAuditEventService, feature_category: :runner_c
       end
     end
 
+    context 'with additional_details' do
+      let(:additional_details) { { changes: [{ change: :tag_list, from: [], to: %w[linux] }] } }
+      let(:kwargs) { { additional_details: additional_details } }
+
+      it 'passes them to the auditor' do
+        expect(::Gitlab::Audit::Auditor).to receive(:audit)
+          .with(expected_attrs.merge(additional_details: additional_details))
+
+        track_event
+      end
+    end
+
     context 'with additional kwargs' do
       let(:kwargs) { { action: 'foo' } }
       let(:expected_message) do

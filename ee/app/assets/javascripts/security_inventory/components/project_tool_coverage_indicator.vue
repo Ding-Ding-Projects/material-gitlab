@@ -1,8 +1,7 @@
 <script>
 import { GlBadge, GlPopover } from '@gitlab/ui';
-import { itemValidator } from 'ee/security_inventory/utils';
+import { itemValidator, visibleScannerGroups } from 'ee/security_inventory/utils';
 import {
-  SCANNER_POPOVER_GROUPS,
   SCANNER_TYPES,
   TOOL_ENABLED,
   TOOL_FAILED,
@@ -12,6 +11,7 @@ import {
 import ProjectToolCoverageDetails from './project_tool_coverage_details.vue';
 
 export default {
+  name: 'ProjectToolCoverageIndicator',
   components: { GlBadge, GlPopover, ProjectToolCoverageDetails },
   props: {
     item: {
@@ -23,6 +23,9 @@ export default {
   computed: {
     itemUniqueId() {
       return this.item.fullPath.replaceAll('/', '-');
+    },
+    scannerGroups() {
+      return visibleScannerGroups();
     },
   },
   methods: {
@@ -66,17 +69,22 @@ export default {
       return SCANNER_TYPES[key].textLabel;
     },
   },
-  SCANNER_POPOVER_GROUPS,
 };
 </script>
 
 <template>
   <div class="gl-flex gl-flex-row gl-flex-wrap gl-gap-2">
-    <div v-for="(value, key) in $options.SCANNER_POPOVER_GROUPS" :key="key">
+    <div
+      v-for="(value, key) in scannerGroups"
+      :id="`tool-coverage-${key}-${itemUniqueId}-container`"
+      :key="key"
+    >
       <gl-badge
         :id="`tool-coverage-${key}-${itemUniqueId}`"
+        tag="button"
+        type="button"
         v-bind="scannerStyling(value)"
-        class="gl-border gl-w-8 gl-text-xs gl-font-bold"
+        class="gl-border gl-w-8 gl-text-xs gl-font-bold focus-visible:gl-focus"
         :data-testid="`badge-${key}-${itemUniqueId}`"
       >
         {{ getLabel(key) }}
@@ -85,12 +93,12 @@ export default {
         :css-classes="['gl-max-w-full']"
         :title="getToolCoverageTitle(key)"
         :target="`tool-coverage-${key}-${itemUniqueId}`"
+        :container="`tool-coverage-${key}-${itemUniqueId}-container`"
         :data-testid="`popover-${key}-${itemUniqueId}`"
-        show-close-button
       >
         <project-tool-coverage-details
           :security-scanner="getRelevantScannerData(value)"
-          :web-url="item.webUrl"
+          :full-path="item.fullPath"
         />
       </gl-popover>
     </div>

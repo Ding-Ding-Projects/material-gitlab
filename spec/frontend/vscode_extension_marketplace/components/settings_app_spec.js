@@ -131,7 +131,7 @@ describe('~/vscode_extension_marketplace/components/settings_app.vue', () => {
       expect(submitSpy).toHaveBeenCalledTimes(1);
     });
 
-    it('when success, shows success message and stops loading', async () => {
+    it('shows success message and stops loading once the request succeeds', async () => {
       expect(toast).not.toHaveBeenCalled();
 
       await axios.waitForAll();
@@ -161,7 +161,7 @@ describe('~/vscode_extension_marketplace/components/settings_app.vue', () => {
       expect(findSettingsForm().props('initialSettings')).toBe(TEST_INIT_SETTINGS);
     });
 
-    it('when submitted, submits settings', async () => {
+    it('submits settings after the form is submitted', async () => {
       expect(submitSpy).not.toHaveBeenCalled();
 
       findSettingsForm().vm.$emit('submit', TEST_NEW_SETTINGS);

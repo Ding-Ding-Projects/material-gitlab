@@ -36,6 +36,10 @@ module GitlabSubscriptions
         consumption[:totalCreditsUsed]
       end
 
+      def non_billable_credits_used
+        consumption[:nonBillableCreditsUsed]
+      end
+
       def entity_type
         consumption[:entityType]&.downcase
       end

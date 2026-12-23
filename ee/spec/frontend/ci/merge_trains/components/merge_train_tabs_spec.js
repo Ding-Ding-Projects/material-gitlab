@@ -1,6 +1,7 @@
 import { GlBadge, GlTab, GlTabs } from '@gitlab/ui';
 import { formatNumber } from '~/locale';
 import { mountExtended, shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import { stubComponent } from 'helpers/stub_component';
 import MergeTrainTabs from 'ee/ci/merge_trains/components/merge_train_tabs.vue';
 
 describe('MergeTrainTabs', () => {
@@ -25,7 +26,7 @@ describe('MergeTrainTabs', () => {
         ...props,
       },
       stubs: {
-        GlTab,
+        GlTab: stubComponent(GlTab, { template: '<div><slot name="title" /><slot /></div>' }),
         GlBadge,
       },
     });

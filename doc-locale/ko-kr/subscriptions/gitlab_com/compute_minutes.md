@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "GitLab.com의 그룹 및 개인 네임스페이스를 위한 추가 컴퓨팅 시간 구매, 월별 이월 및 문제 해결 포함"
 title: 추가 컴퓨팅 시간 구매
 ---

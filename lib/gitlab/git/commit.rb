@@ -8,21 +8,17 @@ module Gitlab
       extend Gitlab::Git::WrapsGitalyErrors
       include Gitlab::Utils::StrongMemoize
 
-      attr_accessor :raw_commit, :head
-
       MAX_COMMIT_MESSAGE_DISPLAY_SIZE = 10.megabytes
 
-      SHA1_LENGTH = 40
-      SHA256_LENGTH = 64
+      SHA1_LENGTH = Gitlab::Git::SHA1_LENGTH
+      SHA256_LENGTH = Gitlab::Git::SHA256_LENGTH
 
       MIN_SHA_LENGTH = 7
       MAX_SHA_LENGTH = SHA256_LENGTH
 
       RAW_SHA_PATTERN = "\\h{#{MIN_SHA_LENGTH},#{MAX_SHA_LENGTH}}".freeze
       SHA_PATTERN = /#{RAW_SHA_PATTERN}/
-      # Match a full SHA. Note that because this expression is not anchored it will match any SHA that is at
-      # least SHA1_LENGTH long.
-      RAW_FULL_SHA_PATTERN = "\\h{#{SHA1_LENGTH}}(?:\\h{#{SHA256_LENGTH - SHA1_LENGTH}})?".freeze
+      RAW_FULL_SHA_PATTERN = Gitlab::Git::RAW_FULL_SHA_PATTERN
       FULL_SHA_PATTERN = /#{RAW_FULL_SHA_PATTERN}/
 
       SERIALIZE_KEYS = [
@@ -32,7 +28,7 @@ module Gitlab
         :trailers, :extended_trailers, :referenced_by
       ].freeze
 
-      attr_accessor(*SERIALIZE_KEYS)
+      attr_accessor :raw_commit, :head, *SERIALIZE_KEYS
       attr_reader :repository
 
       def ==(other)
@@ -143,7 +139,7 @@ module Gitlab
         end
 
         # ListCommits lists all commits reachable via a set of references by doing a graph walk.
-        # This deprecates FindCommits (except Follow is not yet supported).
+        # This deprecates FindCommits.
         # Any unknown revisions will cause the RPC to fail.
         def list_all(repo, options = {})
           wrapped_gitaly_errors do
@@ -258,16 +254,14 @@ module Gitlab
       end
 
       def committed_date
-        strong_memoize(:committed_date) do
-          init_date_from_gitaly(raw_commit.committer) if raw_commit
-        end
+        init_date_from_gitaly(raw_commit.committer) if raw_commit
       end
+      strong_memoize_attr :committed_date
 
       def authored_date
-        strong_memoize(:authored_date) do
-          init_date_from_gitaly(raw_commit.author) if raw_commit
-        end
+        init_date_from_gitaly(raw_commit.author) if raw_commit
       end
+      strong_memoize_attr :authored_date
 
       # Returns a diff object for the changes from this commit's first parent.
       # If there is no parent, then the diff is between this commit and an
@@ -406,7 +400,7 @@ module Gitlab
         self.log_message = raw_commit[:log_message] if raw_commit[:log_message]
 
         serialize_keys.each do |key|
-          send("#{key}=", raw_commit[key]) # rubocop:disable GitlabSecurity/PublicSend
+          send("#{key}=", raw_commit[key]) # rubocop:disable GitlabSecurity/PublicSend -- keys come from the frozen SERIALIZE_KEYS constant
         end
       end
 

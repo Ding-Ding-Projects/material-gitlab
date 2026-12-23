@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Container Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: コンテナ仮想レジストリAPI
 description: コンテナレジストリの仮想レジストリを作成および管理し、アップストリームコンテナレジストリを構成します。
 ---
@@ -48,7 +48,7 @@ description: コンテナレジストリの仮想レジストリを作成およ�
 GET /groups/:id/-/virtual_registries/container/registries
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型 | 必須 | 説明 |
 |:----------|:-----|:---------|:------------|
@@ -256,7 +256,7 @@ curl --request DELETE --header "PRIVATE-TOKEN: <your_access_token>" \
 GET /groups/:id/-/virtual_registries/container/upstreams
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型 | 必須 | 説明 |
 |:----------|:-----|:---------|:------------|
@@ -307,7 +307,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 POST /groups/:id/-/virtual_registries/container/upstreams/test
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型 | 必須 | 説明 |
 |:----------|:-----|:---------|:------------|
@@ -361,7 +361,7 @@ curl --request POST \
 GET /virtual_registries/container/registries/:id/upstreams
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型 | 必須 | 説明 |
 |:----------|:-----|:---------|:------------|
@@ -692,7 +692,7 @@ curl --request DELETE --header "PRIVATE-TOKEN: <your_access_token>" \
 POST /virtual_registries/container/upstreams/:id/test
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型 | 必須 | 説明 |
 | --------- | ---- | -------- | ----------- |
@@ -784,7 +784,7 @@ curl --request POST \
 GET /virtual_registries/container/upstreams/:id/cache_entries
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型 | 必須 | 説明 |
 |:----------|:-----|:---------|:------------|

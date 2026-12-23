@@ -1,4 +1,5 @@
 import { shallowMount } from '@vue/test-utils';
+import { GlIcon } from '@gitlab/ui';
 import SystemNote from '~/rapid_diffs/app/discussions/system_note.vue';
 import NoteAuthor from '~/rapid_diffs/app/discussions/note_author.vue';
 import TimeAgoTooltip from '~/vue_shared/components/time_ago_tooltip.vue';
@@ -7,13 +8,19 @@ import TimelineEntryItem from '~/rapid_diffs/app/discussions/timeline_entry_item
 describe('SystemNote', () => {
   let wrapper;
 
-  const createComponent = (props = {}) => {
+  const createComponent = (props = {}, { stubs } = {}) => {
     wrapper = shallowMount(SystemNote, {
-      propsData: props,
+      propsData: {
+        ...props,
+        note: { created_at: '2024-01-01T00:00:00Z', ...props.note },
+      },
+      stubs,
     });
   };
 
   const findTimelineEntryItem = () => wrapper.findComponent(TimelineEntryItem);
+  const findIcon = () => wrapper.findComponent(GlIcon);
+  const findDot = () => wrapper.find('[data-testid="system-note-dot"]');
 
   it('shows system message', () => {
     const note = { note_html: '<p id="test">test</p>' };
@@ -41,11 +48,36 @@ describe('SystemNote', () => {
     expect(wrapper.findComponent(TimeAgoTooltip).props('time')).toBe(note.created_at);
   });
 
+  it('renders icon in timeline layout', () => {
+    const note = { note_html: 'test' };
+    createComponent({ note }, { stubs: { TimelineEntryItem } });
+    expect(findIcon().props('name')).toBe('comment-dots');
+    expect(findDot().exists()).toBe(false);
+  });
+
+  describe('when not in timeline layout', () => {
+    beforeEach(() => {
+      const note = { note_html: 'test' };
+      createComponent({ note, timelineLayout: false }, { stubs: { TimelineEntryItem } });
+    });
+
+    it('renders dot instead of icon', () => {
+      expect(findDot().exists()).toBe(true);
+      expect(findIcon().exists()).toBe(false);
+    });
+  });
+
   describe('TimelineEntryItem', () => {
-    it('always passes timelineLayout as true', () => {
+    it('defaults timelineLayout to true', () => {
       const note = { note_html: 'test' };
       createComponent({ note });
       expect(findTimelineEntryItem().props('timelineLayout')).toBe(true);
+    });
+
+    it('passes timelineLayout prop', () => {
+      const note = { note_html: 'test' };
+      createComponent({ note, timelineLayout: false });
+      expect(findTimelineEntryItem().props('timelineLayout')).toBe(false);
     });
 
     it('passes isLastDiscussion prop', () => {

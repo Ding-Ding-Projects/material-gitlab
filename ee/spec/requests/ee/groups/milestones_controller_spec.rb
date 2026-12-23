@@ -10,6 +10,35 @@ RSpec.describe Groups::MilestonesController, feature_category: :team_planning do
     create(:project, :public, :issues_private, :merge_requests_private, group: public_group)
   end
 
+  describe 'GET #index' do
+    let_it_be(:group) { create(:group, :private) }
+    let_it_be(:project) { create(:project, group: group) }
+    let_it_be(:group_milestone) { create(:milestone, group: group, title: 'group-only') }
+    let_it_be(:project_milestone) { create(:milestone, project: project, title: 'project-one') }
+
+    before_all do
+      group.add_developer(user)
+    end
+
+    before do
+      sign_in(user)
+    end
+
+    it 'includes project milestones by default' do
+      get group_milestones_path(group, format: :json)
+
+      expect(json_response.pluck('title')).to include('group-only', 'project-one')
+    end
+
+    it 'excludes project milestones when only_group_milestones is set' do
+      get group_milestones_path(group, format: :json), params: { only_group_milestones: true }
+
+      titles = json_response.pluck('title')
+      expect(titles).to include('group-only')
+      expect(titles).not_to include('project-one')
+    end
+  end
+
   describe 'GET #issues' do
     let(:milestone) { create(:milestone, group: public_group) }
     let!(:lifecycle) { create(:work_item_custom_lifecycle, namespace: public_group) }

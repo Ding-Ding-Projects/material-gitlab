@@ -13,6 +13,8 @@ module Mutations
         enforces_write_entitlement_for :project_secrets_manager, find_by: :project_path
 
         authorize :admin_project_secrets_manager
+        authorize_granular_token permissions: :deprovision_secrets_manager,
+          boundary_argument: :project_path, boundary_type: :project
 
         argument :project_path, GraphQL::Types::ID,
           required: true,

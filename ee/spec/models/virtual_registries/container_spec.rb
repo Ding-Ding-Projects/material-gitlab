@@ -173,4 +173,18 @@ RSpec.describe VirtualRegistries::Container, feature_category: :virtual_registry
       it { is_expected.to be_nil }
     end
   end
+
+  describe '.sanitize_etag' do
+    subject { described_class.sanitize_etag(etag) }
+
+    where(:etag, :expected) do
+      '"sha256:abc"' | 'sha256:abc'
+      'sha256:abc'   | 'sha256:abc'
+      nil            | nil
+    end
+
+    with_them do
+      it { is_expected.to eq(expected) }
+    end
+  end
 end

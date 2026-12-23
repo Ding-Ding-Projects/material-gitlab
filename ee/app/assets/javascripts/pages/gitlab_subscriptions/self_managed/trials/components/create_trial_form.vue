@@ -10,11 +10,15 @@ import {
 } from '@gitlab/ui';
 import { formValidators } from '@gitlab/ui/src/utils';
 import csrf from '~/lib/utils/csrf';
+import { isUserEmail } from '~/lib/utils/forms';
 import { __, s__ } from '~/locale';
 import countryStateMixin from 'ee/vue_shared/mixins/country_state_mixin';
 import ListboxInput from '~/vue_shared/components/listbox_input/listbox_input.vue';
 import { PROMO_URL } from '~/constants';
 import { InternalEvents } from '~/tracking';
+
+const requiredNonBlank = (message) =>
+  formValidators.factory(message, (val) => Boolean(val?.trim()));
 
 export default {
   name: 'CreateTrialForm',
@@ -62,27 +66,32 @@ export default {
 
       const fields = {
         first_name: {
-          label: this.$options.i18n.firstNameLabel,
+          label: s__('Trial|First name'),
           groupAttrs: { class: 'gl-col-span-12 @md/panel:gl-col-span-6' },
-          validators: [formValidators.required(__('First name is required.'))],
+          validators: [requiredNonBlank(__('First name is required.'))],
         },
         last_name: {
-          label: this.$options.i18n.lastNameLabel,
+          label: s__('Trial|Last name'),
           groupAttrs: { class: 'gl-col-span-12 @md/panel:gl-col-span-6' },
-          validators: [formValidators.required(__('Last name is required.'))],
+          validators: [requiredNonBlank(__('Last name is required.'))],
         },
         email_address: {
-          label: this.$options.i18n.emailAddressLabel,
+          label: s__('Trial|Work email address'),
           groupAttrs,
-          validators: [formValidators.required(__('Email address is required.'))],
+          validators: [
+            requiredNonBlank(__('Email address is required.')),
+            formValidators.factory(s__('Trial|Please enter a valid email address.'), (val) =>
+              isUserEmail(val),
+            ),
+          ],
         },
         company_name: {
-          label: this.$options.i18n.companyNameLabel,
+          label: s__('Trial|Company name'),
           groupAttrs,
-          validators: [formValidators.required(__('Company name is required.'))],
+          validators: [requiredNonBlank(__('Company name is required.'))],
         },
         country: {
-          label: this.$options.i18n.countryLabel,
+          label: s__('Trial|Country or region'),
           groupAttrs,
           validators: [formValidators.required(__('Country or region is required.'))],
         },
@@ -90,7 +99,7 @@ export default {
 
       if (this.showState) {
         fields.state = {
-          label: this.$options.i18n.stateLabel,
+          label: s__('Trial|State or province'),
           groupAttrs,
           validators: [formValidators.required(__('State or province is required.'))],
         };
@@ -118,21 +127,7 @@ export default {
     },
   },
   i18n: {
-    firstNameLabel: s__('Trial|First name'),
-    lastNameLabel: s__('Trial|Last name'),
-    emailAddressLabel: s__('Trial|Work email address'),
-    companyNameLabel: s__('Trial|Company name'),
-    countryPrompt: s__('Trial|Select a country or region'),
-    countryLabel: s__('Trial|Country or region'),
-    statePrompt: s__('Trial|Select state or province'),
-    stateLabel: s__('Trial|State or province'),
-    consentToMarketingLabel: s__(
-      'Trial|I agree that GitLab can contact me by email about its product, services, or events.',
-    ),
     submitButtonLabel: s__('Trial|Get started'),
-    termsText: s__(
-      'Trial|By clicking %{buttonText} you accept the %{subscriptionAgreement} and acknowledge the %{privacyStatement}.',
-    ),
     subscriptionAgreement: {
       text: s__('Trial|GitLab Subscription Agreement'),
       url: `${PROMO_URL}/handbook/legal/subscription-agreement`,
@@ -208,7 +203,7 @@ export default {
           :selected="value"
           name="country"
           :items="countries"
-          :default-toggle-text="$options.i18n.countryPrompt"
+          :default-toggle-text="s__('Trial|Select a country or region')"
           :block="true"
           :loading="isLoadingCountryOrState"
           data-testid="country-dropdown"
@@ -220,7 +215,7 @@ export default {
           :selected="value"
           name="state"
           :items="states"
-          :default-toggle-text="$options.i18n.statePrompt"
+          :default-toggle-text="s__('Trial|Select state or province')"
           :block="true"
           data-testid="state-dropdown"
           @select="(val) => input && input(val)"
@@ -237,7 +232,11 @@ export default {
         data-testid="consent-checkbox"
         @change="onConsentChange"
       >
-        {{ $options.i18n.consentToMarketingLabel }}
+        {{
+          s__(
+            'Trial|I agree that GitLab can contact me by email about its product, services, or events.',
+          )
+        }}
       </gl-form-checkbox>
     </div>
 
@@ -252,7 +251,13 @@ export default {
     </gl-button>
 
     <div class="gl-mt-5 gl-text-base">
-      <gl-sprintf :message="$options.i18n.termsText">
+      <gl-sprintf
+        :message="
+          s__(
+            'Trial|By clicking %{buttonText} you accept the %{subscriptionAgreement} and acknowledge the %{privacyStatement}.',
+          )
+        "
+      >
         <template #buttonText
           ><strong>{{ $options.i18n.submitButtonLabel }}</strong></template
         >

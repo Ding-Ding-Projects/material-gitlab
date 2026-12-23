@@ -12,29 +12,7 @@ RSpec.describe Groups::SsoController, feature_category: :system_access do
     sign_in(user)
   end
 
-  describe 'read-only organization enforcement exemption' do
-    let!(:saml_provider) { create(:saml_provider, group: group) }
-
-    before do
-      allow(controller).to receive(:enforce_read_only_organization).and_call_original
-    end
-
-    it 'does not run read-only organization enforcement on #saml sign-in' do
-      post :saml, params: { group_id: group }
-
-      expect(controller).not_to have_received(:enforce_read_only_organization)
-    end
-
-    it 'still runs read-only organization enforcement on #unlink' do
-      create(:group_saml_identity, saml_provider: saml_provider, user: user)
-
-      delete :unlink, params: { group_id: group }
-
-      expect(controller).to have_received(:enforce_read_only_organization)
-    end
-  end
-
-  context 'SAML configured' do
+  context 'when SAML is configured' do
     let!(:saml_provider) { create(:saml_provider, group: group) }
 
     it 'has status 200' do
@@ -189,7 +167,7 @@ RSpec.describe Groups::SsoController, feature_category: :system_access do
     end
   end
 
-  context 'saml_provider is unconfigured for the group' do
+  context 'when saml_provider is unconfigured for the group' do
     context 'when user cannot configure Group SAML' do
       it 'renders 404' do
         get :saml, params: { group_id: group }
@@ -209,6 +187,18 @@ RSpec.describe Groups::SsoController, feature_category: :system_access do
         expect(response).to redirect_to(group_saml_providers_path)
       end
 
+      context 'without read_saml_sso_setting' do
+        before do
+          stub_ability(user, group, read_saml_sso_setting: false)
+        end
+
+        it 'renders 404' do
+          get :saml, params: { group_id: group }
+
+          expect(response).to have_gitlab_http_status(:not_found)
+        end
+      end
+
       it 'sets a flash message explaining that setup is required' do
         get :saml, params: { group_id: group }
 
@@ -217,7 +207,7 @@ RSpec.describe Groups::SsoController, feature_category: :system_access do
     end
   end
 
-  context 'group does not exist' do
+  context 'when group does not exist' do
     it 'renders 404' do
       get :saml, params: { group_id: 'not-a-group' }
 

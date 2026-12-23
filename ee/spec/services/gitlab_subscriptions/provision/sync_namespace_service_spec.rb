@@ -190,7 +190,7 @@ RSpec.describe GitlabSubscriptions::Provision::SyncNamespaceService, :aggregate_
               quantity: 1,
               trial: false
             }],
-            product_analytics: [{
+            secrets_manager: [{
               started_on: start_date,
               expires_on: end_date,
               purchase_xid: purchase_xid,
@@ -213,7 +213,7 @@ RSpec.describe GitlabSubscriptions::Provision::SyncNamespaceService, :aggregate_
           quantity: 1,
           trial: false
         )
-        expect(namespace.subscription_add_on_purchases.for_product_analytics.first).to have_attributes(
+        expect(namespace.subscription_add_on_purchases.by_add_on_name('secrets_manager').first).to have_attributes(
           started_at: Date.parse(start_date),
           expires_on: Date.parse(end_date),
           purchase_xid: purchase_xid,
@@ -269,19 +269,6 @@ RSpec.describe GitlabSubscriptions::Provision::SyncNamespaceService, :aggregate_
             contract_overages_allowed: contract_overages_allowed
           }
         }
-      end
-
-      context 'when auto_enable_restricted_access_on_saas feature flag is disabled' do
-        before do
-          stub_feature_flags(auto_enable_restricted_access_on_saas: false)
-        end
-
-        it 'does not enable restricted access' do
-          expect(result).to be_success
-          expect(result.payload[:base_product][:status]).to eq(:success)
-
-          expect(namespace.reload.namespace_settings.seat_control).not_to eq("block_overages")
-        end
       end
 
       it 'enables restricted access as part of base_product sync' do
@@ -384,7 +371,7 @@ RSpec.describe GitlabSubscriptions::Provision::SyncNamespaceService, :aggregate_
               quantity: 1,
               trial: false
             }],
-            product_analytics: [{
+            secrets_manager: [{
               started_on: start_date,
               expires_on: end_date,
               purchase_xid: 'A-S00001',
@@ -403,7 +390,7 @@ RSpec.describe GitlabSubscriptions::Provision::SyncNamespaceService, :aggregate_
         expect(namespace.extra_shared_runners_minutes_limit).to eq(90)
         expect(namespace.namespace_settings.seat_control).to eq('block_overages')
         expect(namespace.subscription_add_on_purchases.uniq_add_on_names)
-          .to match_array(%w[duo_enterprise product_analytics])
+          .to match_array(%w[duo_enterprise secrets_manager])
       end
 
       context 'when any provisioning fails' do

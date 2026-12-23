@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
-RSpec.describe Gitlab::Duo::Chat::AgentEvents::Error, feature_category: :duo_chat do
+RSpec.describe Gitlab::Duo::Chat::AgentEvents::Error, feature_category: :chat_engine do
   describe '#message' do
     subject { described_class.new(data).message }
 

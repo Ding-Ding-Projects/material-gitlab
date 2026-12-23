@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
 group: Composition Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: 依存関係スキャンのトラブルシューティング
 ---
 
@@ -70,7 +70,7 @@ The [dependency scanning CI template](https://gitlab.com/gitlab-org/gitlab/-/blo
 
 ## エラー: `dependency_scanning is used for configuration only, and its script should not be executed` {#error-dependency_scanning-is-used-for-configuration-only-and-its-script-should-not-be-executed}
 
-詳細については、[application security testing troubleshooting](../../troubleshooting_application_security.md#error-job-is-used-for-configuration-only-and-its-script-should-not-be-executed)を参照してください。
+詳細については、[アプリケーションセキュリティテストのトラブルシューティング](../../troubleshooting_application_security.md#error-job-is-used-for-configuration-only-and-its-script-should-not-be-executed)を参照してください。
 
 ## Javaベースのプロジェクトで複数の証明書をインポートする {#import-multiple-certificates-for-java-based-projects}
 
@@ -116,8 +116,8 @@ variables:
 
 特定の理由で`DS_MAJOR_VERSION`または`DS_ANALYZER_IMAGE`を手動で設定し、アナライザーの最新のパッチ適用済みバージョンを再び取得するために設定を更新する必要がある場合は、`.gitlab-ci.yml`ファイルを編集して、次のいずれかを行います:
 
-- `DS_MAJOR_VERSION`を、[dependency scanning template](https://gitlab.com/gitlab-org/gitlab/-/blob/master/lib/gitlab/ci/templates/Jobs/Dependency-Scanning.gitlab-ci.yml#L17)で参照されているバージョンと一致するように設定します。
-- `DS_ANALYZER_IMAGE`変数を直接ハードコードする場合は、[dependency scanning template](https://gitlab.com/gitlab-org/gitlab/-/blob/master/lib/gitlab/ci/templates/Jobs/Dependency-Scanning.gitlab-ci.yml)にある最新の行と一致するように変更します。行番号は、編集したスキャンジョブによって異なります。
+- `DS_MAJOR_VERSION`を、[依存関係スキャンテンプレート](https://gitlab.com/gitlab-org/gitlab/-/blob/master/lib/gitlab/ci/templates/Jobs/Dependency-Scanning.gitlab-ci.yml#L17)で参照されているバージョンと一致するように設定します。
+- `DS_ANALYZER_IMAGE`変数を直接ハードコードする場合は、[依存関係スキャンテンプレート](https://gitlab.com/gitlab-org/gitlab/-/blob/master/lib/gitlab/ci/templates/Jobs/Dependency-Scanning.gitlab-ci.yml)にある最新の行と一致するように変更します。行番号は、編集したスキャンジョブによって異なります。
 
   例えば、`gemnasium-maven-dependency_scanning`ジョブは`DS_ANALYZER_IMAGE`が`"$SECURE_ANALYZERS_PREFIX/gemnasium-maven:$DS_MAJOR_VERSION"`に設定されているため、最新の`gemnasium-maven` Dockerイメージをプルします。
 
@@ -168,9 +168,9 @@ GitLab 16.7から16.9では、未解決の依存関係が検出された場合�
 
 GitLab 17.0以降では、`gemnasium-maven`は`DS_GRADLE_RESOLUTION_POLICY`環境変数をサポートしており、これを使用して未解決の依存関係の処理方法を制御できます。デフォルトでは、未解決の依存関係が検出されると、スキャンは失敗します。ただし、`DS_GRADLE_RESOLUTION_POLICY`環境変数を`"none"`に設定すると、スキャンを続行して部分的な結果を生成できます。
 
-`build.gradle`ファイルを修正するためのガイダンスについては、[Gradle dependency resolution documentation](https://docs.gradle.org/current/userguide/dependency_resolution.html)を参照してください。詳細については、[issue 482650](https://gitlab.com/gitlab-org/gitlab/-/issues/482650)を参照してください。
+`build.gradle`ファイルを修正するためのガイダンスについては、[Gradle dependency resolution documentation](https://docs.gradle.org/current/userguide/dependency_resolution.html)を参照してください。詳細については、[イシュー482650](https://gitlab.com/gitlab-org/gitlab/-/issues/482650)を参照してください。
 
-さらに、Kotlin 2.0.0には依存関係解決に影響する既知のイシューがあり、Kotlin 2.0.20で修正される予定です。詳細については、[this issue](https://github.com/gradle/github-dependency-graph-gradle-plugin/issues/140#issuecomment-2230255380)を参照してください。
+さらに、Kotlin 2.0.0には依存関係解決に影響する既知のイシューがあり、Kotlin 2.0.20で修正される予定です。詳細については、[このイシュー](https://github.com/gradle/github-dependency-graph-gradle-plugin/issues/140#issuecomment-2230255380)を参照してください。
 
 ## Goプロジェクトをスキャンする際のビルド制約を設定する {#setting-build-constraints-when-scanning-go-projects}
 
@@ -233,7 +233,7 @@ variables:
   SBT_CLI_OPTS: "-J-Xmx8192m -J-Xms4192m -J-Xss2M"
 ```
 
-Kubernetes executorを使用している場合、デフォルトのKubernetesリソース設定を上書きする必要がある場合があります。メモリイシューを防止するためのコンテナリソースの調整方法の詳細については、[Kubernetes executor documentation](https://docs.gitlab.com/runner/executors/kubernetes/#overwrite-container-resources)を参照してください。
+Kubernetes executorを使用している場合、デフォルトのKubernetesリソース設定を上書きする必要がある場合があります。メモリイシューを防止するためのコンテナリソースの調整方法の詳細については、[Kubernetes executorドキュメント](https://docs.gitlab.com/runner/executors/kubernetes/#overwrite-container-resources)を参照してください。
 
 ## NPMプロジェクトに`package-lock.json`ファイルがない {#no-package-lockjson-file-in-npm-projects}
 
@@ -283,7 +283,7 @@ gemnasium-dependency_scanning:
 - 使用している言語とビルドツール。
 - 提供するロックファイルの種類と、それがどこで生成されるか。
 
-[dependency scanning template](https://gitlab.com/gitlab-org/gitlab/-/blob/master/lib/gitlab/ci/templates/Jobs/Dependency-Scanning.latest.gitlab-ci.yml#L269-270)に直接コントリビュートすることもできます。
+[依存関係スキャンテンプレート](https://gitlab.com/gitlab-org/gitlab/-/blob/master/lib/gitlab/ci/templates/Jobs/Dependency-Scanning.latest.gitlab-ci.yml#L269-270)に直接コントリビュートすることもできます。
 
 ## 依存関係スキャンが`gradlew: permission denied`で失敗する {#dependency-scanning-fails-with-gradlew-permission-denied}
 

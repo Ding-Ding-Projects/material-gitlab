@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe GitlabSubscriptions::AddOnPurchases::CreateService, :aggregate_failures, feature_category: :plan_provisioning do
   describe '#execute' do
-    let_it_be(:add_on) { create(:gitlab_subscription_add_on) }
+    let_it_be(:add_on) { GitlabSubscriptions::SystemDefined::AddOn.find_by!(name: 'code_suggestions') }
 
     let(:params) do
       {
@@ -77,12 +77,8 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::CreateService, :aggregate_fa
       end
     end
 
-    context 'when gitlab_com_subscriptions saas feature is available' do
+    context 'when gitlab_com_subscriptions saas feature is available', :saas_gitlab_com_subscriptions do
       let_it_be(:namespace) { create(:group) }
-
-      before do
-        stub_saas_features(gitlab_com_subscriptions: true)
-      end
 
       context 'when passing in an empty namespace' do
         let(:namespace) { nil }

@@ -1,11 +1,16 @@
 # frozen_string_literal: true
 
 class SearchService
-  include Gitlab::Allowable
   include Gitlab::Utils::StrongMemoize
 
   DEFAULT_PER_PAGE = Gitlab::SearchResults::DEFAULT_PER_PAGE
   MAX_PER_PAGE = 200
+
+  # Elasticsearch answers `from + size > index.max_result_window` with an HTTP
+  # 400, and GitLab overrides that setting nowhere, so the ES default applies.
+  # Not read back from the cluster, so raising it there has no effect here.
+  # The user-facing limit is documented in doc/api/search.md.
+  MAX_RESULT_WINDOW = 10_000
 
   def self.supported_search_types
     %w[basic]
@@ -22,14 +27,14 @@ class SearchService
     return unless params[:project_id].present?
 
     the_project = Project.find_by_id(params[:project_id])
-    can?(current_user, :read_project, the_project) ? the_project : nil
+    Ability.allowed?(current_user, :read_project, the_project) ? the_project : nil
   end
   strong_memoize_attr :project
   def group
     return unless params[:group_id].present?
 
     the_group = Group.find_by_id(params[:group_id])
-    can?(current_user, :read_group, the_group) ? the_group : nil
+    Ability.allowed?(current_user, :read_group, the_group) ? the_group : nil
   end
   strong_memoize_attr :group
 
@@ -55,7 +60,8 @@ class SearchService
   strong_memoize_attr :show_snippets?
 
   delegate :scope, to: :search_service
-  delegate :valid_terms_count?, :valid_query_length?, to: :params
+  delegate :valid_terms_count?, :valid_query_length?, :valid_date_params?, :invalid_date_params,
+    :valid_assignee_ids?, :oversized_assignee_id_params, :malformed_assignee_id_params, to: :params
 
   def search_results
     abuse_detected? ? ::Search::EmptySearchResults.new : search_service.execute
@@ -63,6 +69,8 @@ class SearchService
   strong_memoize_attr :search_results
 
   def search_objects(preload_method = nil)
+    return @search_objects ||= results_beyond_result_window if page_beyond_result_window?
+
     @search_objects ||= redact_unauthorized_results(
       search_results.objects(scope, page: page, per_page: per_page, preload_method: preload_method)
     )
@@ -114,10 +122,22 @@ class SearchService
       ::Gitlab::CurrentSettings.global_search_snippet_titles_enabled?
     when 'users'
       ::Gitlab::CurrentSettings.global_search_users_enabled?
+    when 'groups'
+      ::Gitlab::CurrentSettings.global_search_groups_enabled?
     else
       true
     end
   end
+
+  def page
+    [1, params[:page].to_i].max
+  end
+
+  # @return [Hash{Symbol => String}] the `filters` and `operators` properties of the `perform_search` event
+  def event_properties
+    Search::EventProperties.new(params: params, search_type: search_type, scope: scope).to_h
+  end
+  strong_memoize_attr :event_properties
 
   private
 
@@ -125,8 +145,25 @@ class SearchService
     Search::PipeAbuseDetector.new(search_type, params)
   end
 
-  def page
-    [1, params[:page].to_i].max
+  # Advanced search cannot reach past MAX_RESULT_WINDOW. Serving an empty page at
+  # the requested offset, rather than clamping `page`, is what keeps `X-Page` and
+  # `rel="next"` honest for a client walking pages. Basic search (SQL OFFSET) and
+  # Zoekt have no result window, so both keep serving deep pages.
+  def page_beyond_result_window?
+    search_type == 'advanced' && page > max_page
+  end
+
+  # total_count sits at Kaminari's MAX_COUNT_LIMIT so that OffsetPagination omits
+  # X-Total instead of publishing a fabricated one; a smaller value is published.
+  def results_beyond_result_window
+    Kaminari.paginate_array([], total_count: MAX_RESULT_WINDOW, limit: per_page, offset: per_page * (page - 1))
+  end
+
+  # The deepest page that keeps `from + per_page <= MAX_RESULT_WINDOW`, given
+  # that `from == per_page * (page - 1)`. The lower guard is defensive: per_page
+  # is in [1, 200] today, so max_page >= 50.
+  def max_page
+    [MAX_RESULT_WINDOW / per_page, 1].max
   end
 
   def per_page
@@ -157,6 +194,8 @@ class SearchService
   end
 
   def redact_unauthorized_results(results_collection)
+    preload_project_access_levels(results_collection)
+
     redacted_results = results_collection.reject { |object| visible_result?(object) }
 
     if redacted_results.any?
@@ -179,6 +218,16 @@ class SearchService
       limit: results_collection.limit_value,
       offset: results_collection.offset_value
     )
+  end
+
+  # ProjectPolicy resolves the current user's access level for every project it is
+  # asked about, so without this the redaction below runs one uncached access
+  # level query per result on the page.
+  def preload_project_access_levels(results_collection)
+    projects = results_collection.select { |object| object.is_a?(Project) }
+    return if projects.empty?
+
+    Preloaders::UserMaxAccessLevelInProjectsPreloader.new(projects, current_user).execute
   end
 
   def log_redacted_search_results(filtered_results)

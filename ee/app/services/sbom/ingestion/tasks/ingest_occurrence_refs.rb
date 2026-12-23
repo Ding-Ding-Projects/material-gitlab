@@ -23,31 +23,32 @@ module Sbom
         def insert_attributes
           occurrence_maps.filter_map do |occurrence_map|
             # skip if related occurrence has not changed and
-            # the occurrence_ref exists
+            # the occurrence_ref exists with the same reachability
             next if !occurrence_map.occurrence_changed &&
-              existing_ref_occurrence_ids.include?(occurrence_map.occurrence_id)
+              existing_ref_reachabilities[occurrence_map.occurrence_id] == occurrence_map.reachability
 
             {
               sbom_occurrence_id: occurrence_map.occurrence_id,
               security_project_tracked_context_id: occurrence_map.security_project_tracked_context_id,
               pipeline_id: pipeline.id,
               project_id: project.id,
-              commit_sha: commit_sha
+              commit_sha: commit_sha,
+              reachability: occurrence_map.reachability
             }
           end
         end
 
-        def existing_ref_occurrence_ids
+        def existing_ref_reachabilities
           occurrence_ids = occurrence_maps.map(&:occurrence_id)
-          return Set.new if occurrence_ids.empty?
+          return {} if occurrence_ids.empty?
 
           Sbom::OccurrenceRef
             .by_tracked_context(tracked_context_id)
             .by_occurrence(occurrence_ids)
-            .pluck(:sbom_occurrence_id) # rubocop:disable Database/AvoidUsingPluckWithoutLimit,CodeReuse/ActiveRecord -- operating on a limited batch size
-            .to_set
+            .pluck(:sbom_occurrence_id, :reachability) # rubocop:disable Database/AvoidUsingPluckWithoutLimit,CodeReuse/ActiveRecord -- operating on a limited batch size
+            .to_h
         end
-        strong_memoize_attr :existing_ref_occurrence_ids
+        strong_memoize_attr :existing_ref_reachabilities
 
         # The tracked context is resolved once per pipeline and stamped onto every
         # occurrence map before ingestion starts, so all maps share the same value.

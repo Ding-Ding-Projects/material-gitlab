@@ -3,19 +3,17 @@
 module Gitlab
   module Llm
     class Tracking
-      USER_AGENT_CLIENTS = {
-        UsageDataCounters::VSCodeExtensionActivityUniqueCounter::VS_CODE_USER_AGENT_REGEX =>
-          'vscode',
-        UsageDataCounters::JetBrainsPluginActivityUniqueCounter::JETBRAINS_USER_AGENT_REGEX =>
-          'jetbrains',
-        UsageDataCounters::JetBrainsBundledPluginActivityUniqueCounter::JETBRAINS_BUNDLED_USER_AGENT_REGEX =>
-          'jetbrains_bundled',
-        UsageDataCounters::VisualStudioExtensionActivityUniqueCounter::VISUAL_STUDIO_EXTENSION_USER_AGENT_REGEX =>
-          'visual_studio',
-        UsageDataCounters::NeovimPluginActivityUniqueCounter::NEOVIM_PLUGIN_USER_AGENT_REGEX =>
-          'neovim',
-        UsageDataCounters::GitLabCliActivityUniqueCounter::GITLAB_CLI_USER_AGENT_REGEX =>
-          'gitlab_cli'
+      # Names whose `client` value differs from their client type: the values
+      # that predate ClientIdentity, so existing dashboards keep working, plus
+      # `duo_cli`, which keeps the Duo CLI apart from the generic `cli` type.
+      LEGACY_CLIENTS = {
+        'vscode' => 'vscode',
+        'jetbrains' => 'jetbrains',
+        'jetbrains-bundled' => 'jetbrains_bundled',
+        'visual-studio' => 'visual_studio',
+        'neovim' => 'neovim',
+        'glab' => 'gitlab_cli',
+        'duo-cli' => 'duo_cli'
       }.freeze
 
       WEB_CLIENT = 'web'
@@ -30,26 +28,30 @@ module Gitlab
           label: ai_message.ai_action.to_s,
           property: ai_message.request_id,
           user: ai_message.user,
-          client: determine_client(ai_message)
+          client: client(user_agent: ai_message.context.user_agent, platform_origin: ai_message.platform_origin)
         )
       end
 
-      def self.client_for_user_agent(user_agent)
-        return unless user_agent.present?
-
-        USER_AGENT_CLIENTS.find { |regex, _client| user_agent.match?(regex) }&.last || WEB_CLIENT
-      end
-
-      def self.determine_client(ai_message)
-        client = client_for_user_agent(ai_message.context.user_agent)
+      # Prefers the identity of the request lineage (also set inside Sidekiq
+      # jobs); the User-Agent is only for callers with no such context.
+      def self.client(user_agent: nil, platform_origin: nil)
+        identity = ::Gitlab::Tracking::ClientIdentity.current ||
+          ::Gitlab::Tracking::ClientIdentity.from_user_agent(user_agent)
+        client = legacy_client(identity)
         return client unless client == WEB_CLIENT
 
         # Web IDE has the same `user agent` as web, and same `platform_origin` as the VS Code IDE.
         # So we need to look at both factors to distinguish it.
-        ai_message.platform_origin == PLATFORM_VS_CODE ? WEB_IDE_CLIENT : WEB_CLIENT
+        platform_origin == PLATFORM_VS_CODE ? WEB_IDE_CLIENT : WEB_CLIENT
       end
 
-      private_class_method :determine_client
+      def self.legacy_client(identity)
+        return WEB_CLIENT if identity.type == 'browser'
+
+        LEGACY_CLIENTS[identity.name] || identity.type
+      end
+
+      private_class_method :legacy_client
     end
   end
 end

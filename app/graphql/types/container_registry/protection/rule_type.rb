@@ -8,7 +8,10 @@ module Types
         description 'A container repository protection rule designed to prevent users with a certain ' \
           'access level or lower from altering the container registry.'
 
-        authorize :admin_container_image
+        authorize :read_container_repository_protection_rule
+
+        authorize_granular_token permissions: :read_container_repository_protection_rule, boundary: :project,
+          boundary_type: :project
 
         field :id,
           ::Types::GlobalIDType[::ContainerRegistry::Protection::Rule],
@@ -19,9 +22,9 @@ module Types
           GraphQL::Types::String,
           null: false,
           description:
-            'Container repository path pattern protected by the protection rule. ' \
-            'Must start with the project’s full path. For example: `my-project/*-prod-*`. ' \
-            'Wildcard character `*` is allowed anywhere after the project’s full path.'
+            "Container repository path pattern protected by the protection rule. " \
+            "Must start with the project's full path. For example: `my-project/*-prod-*`. " \
+            "Wildcard character `*` is allowed anywhere after the project's full path."
 
         field :minimum_access_level_for_delete,
           Types::ContainerRegistry::Protection::RuleAccessLevelEnum,

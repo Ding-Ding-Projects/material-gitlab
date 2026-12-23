@@ -1,0 +1,15 @@
+fragment ArtifactCentralRepositoryVerdicts on ArtifactCentralRepositoryPermissions {
+  readRepository
+  updateRepository
+  deleteRepository
+  createRepositoryUpstream
+  updateRepositoryUpstream
+  deleteRepositoryUpstream
+  readArtifact
+  createArtifact
+  deleteArtifact
+  readRoleAssignment
+  createRoleAssignment
+  updateRoleAssignment
+  deleteRoleAssignment
+}

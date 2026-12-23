@@ -1,7 +1,7 @@
 ---
 stage: Create
-group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Repository Services
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Use protected tags in Git to control who can create tags, and prevent accidental tag updates or deletion.
 title: Protected tags
 ---
@@ -57,7 +57,7 @@ The protected tag (or wildcard) displays in the **Protected tags** list.
 
 To set the members of a group or subgroup as Allowed to create protected tags:
 
-1. In the left sidebar, select **Search or go** to and find your project.
+1. In the left sidebar, select **Search or go to** and find your project.
 1. Select **Settings** > **Repository**.
 1. Expand **Protected tags**.
 1. Add groups to the following field:
@@ -130,7 +130,7 @@ matching the wildcard. For example:
 Two different wildcards can potentially match the same tag. For example,
 `*-stable` and `production-*` would both match a `production-stable` tag.
 In that case, if _any_ of these protected tags have a setting like
-**Allowed to create**, then `production-stable` also inherit this setting.
+**Allowed to create**, then `production-stable` also inherits this setting.
 
 If you select a protected tag's name, GitLab displays a list of
 all matching tags.
@@ -228,7 +228,7 @@ To delete a protected tag:
 1. In the top bar, select **Search or go to** and find your project.
 1. In the left sidebar, select **Code** > **Tags**.
 1. Next to the tag you want to delete, select **Delete** ({{< icon name="remove" >}}).
-1. On the confirmation dialog, enter the tag name and select **Yes, delete protected tag**.
+1. In the confirmation dialog, enter the tag name and select **Delete protected tag**.
 
 Protected tags can only be deleted by using GitLab either from the UI or API.
 These protections prevent you from accidentally deleting a tag through local

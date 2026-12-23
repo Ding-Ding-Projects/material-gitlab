@@ -10,7 +10,6 @@ module EE
         override :execute
         def execute(group_link_params)
           super.tap do
-            update_user_project_member_roles
             send_audit_event
           end
         end
@@ -47,34 +46,23 @@ module EE
 
         def audit_message
           changes = []
-          details = { change: {} }
+          details = { changes: [] }
 
           if group_link.saved_changes['group_access'].present?
             old_value, new_value = group_link.saved_changes['group_access'].map { |v| ::Gitlab::Access.human_access(v) }
             property = :group_access
             changes << "profile #{property} from #{old_value} to #{new_value}"
-            details[:change].update({ access_level: { from: old_value, to: new_value } })
+            details[:changes] << { change: :access_level, from: old_value, to: new_value }
           end
 
           if group_link.saved_changes['expires_at'].present?
             old_value, new_value = group_link.saved_changes['expires_at']
             property = :expires_at
             changes << "profile #{property} from #{old_value || 'nil'} to #{new_value || 'nil'}"
-            details[:change].update({ invite_expiry: { from: old_value || 'nil', to: new_value || 'nil' } })
+            details[:changes] << { change: :invite_expiry, from: old_value || 'nil', to: new_value || 'nil' }
           end
 
           ["Changed project group link #{changes.join(' ')}", details]
-        end
-
-        def update_user_project_member_roles
-          return if ::Feature.disabled?(:cache_user_project_member_roles, group_link.project.root_ancestor)
-
-          member_role_changed = group_link.saved_changes['member_role_id'].present?
-          access_level_changed = group_link.saved_changes['group_access'].present?
-
-          return unless member_role_changed || access_level_changed
-
-          ::Authz::UserProjectMemberRoles::UpdateForSharedProjectWorker.perform_async(group_link.id)
         end
       end
     end

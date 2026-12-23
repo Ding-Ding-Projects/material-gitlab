@@ -1,6 +1,8 @@
 import Vue from 'vue';
-import { parseBoolean } from '~/lib/utils/common_utils';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { apolloProvider } from '~/packages_and_registries/dependency_proxy/graphql';
+import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
+import SpaRouterView from '~/vue_shared/spa/components/router_view.vue';
 import Translate from '~/vue_shared/translate';
 import createRouter from './router';
 
@@ -13,7 +15,7 @@ export const initDependencyProxyApp = () => {
   }
   const { endpoint, groupPath, groupId, noManifestsIllustration, canClearCache, settingsPath } =
     el.dataset;
-  return new Vue({
+  return initVueApp({
     el,
     name: 'ContainerRegistryRouterViewRoot',
     apolloProvider,
@@ -25,8 +27,6 @@ export const initDependencyProxyApp = () => {
       canClearCache: parseBoolean(canClearCache),
       settingsPath,
     },
-    render(createElement) {
-      return createElement('router-view');
-    },
+    component: SpaRouterView,
   });
 };

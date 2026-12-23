@@ -40,9 +40,43 @@ RSpec.describe 'Updating an on-call schedule', feature_category: :incident_manag
     stub_licensed_features(oncall_schedules: true)
   end
 
-  it_behaves_like 'authorizing granular token permissions for GraphQL', :update_oncall_schedule do
+  it_behaves_like 'authorizing granular token permissions for GraphQL',
+    [:update_oncall_schedule, :read_incident_management_oncall_schedule] do
     let(:boundary_object) { project }
     let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+  end
+
+  context 'when authenticated with a granular personal access token' do
+    let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+    let(:pat) do
+      create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(project),
+        permissions: permissions.map do |permission|
+          ::Authz::PermissionGroups::Assignable.preferred_for_permission(permission).name
+        end)
+    end
+
+    context 'with update_oncall_schedule and read_incident_management_oncall_schedule' do
+      let(:permissions) { [:update_oncall_schedule, :read_incident_management_oncall_schedule] }
+
+      it 'returns the updated schedule', :aggregate_failures do
+        request
+
+        expect_graphql_errors_to_be_empty
+        expect(mutation_response.dig('oncallSchedule', 'name')).to eq(variables[:name])
+      end
+    end
+
+    context 'with only update_oncall_schedule' do
+      let(:permissions) { [:update_oncall_schedule] }
+
+      it 'updates the schedule without returning it', :aggregate_failures do
+        request
+
+        expect_graphql_errors_to_be_empty
+        expect(mutation_response['oncallSchedule']).to be_nil
+        expect(oncall_schedule.reload.name).to eq(variables[:name])
+      end
+    end
   end
 
   it 'updates the on-call schedule' do

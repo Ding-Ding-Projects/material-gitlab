@@ -22,6 +22,11 @@ module Gitlab
         end
       end
 
+      # @note For a result from a command that ran outside {#run}.
+      def record(result)
+        results << result
+      end
+
       def all_success_and_clean?
         all_success? && all_stderr_empty?
       end

@@ -6,6 +6,8 @@ module Mutations
       class Validate < BaseMutation
         graphql_name "DevfileValidate"
 
+        authorize_granular_token permissions: :validate_devfile, boundary: :user, boundary_type: :user
+
         argument :devfile_yaml,
           GraphQL::Types::String,
           required: true,

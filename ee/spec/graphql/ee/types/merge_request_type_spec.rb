@@ -6,7 +6,10 @@ RSpec.describe GitlabSchema.types['MergeRequest'], factory_default: :keep, featu
   include GraphqlHelpers
 
   let_it_be(:namespace) { create_default(:namespace).freeze }
-  let_it_be(:security_orchestration_policy_configuration) { create_default(:security_orchestration_policy_configuration) }
+  let_it_be(:security_orchestration_policy_configuration) do
+    create_default(:security_orchestration_policy_configuration)
+  end
+
   let_it_be(:blocking_project) { create(:project) }
 
   it 'exposes the expected fields' do
@@ -18,8 +21,14 @@ RSpec.describe GitlabSchema.types['MergeRequest'], factory_default: :keep, featu
 
   it { expect(described_class).to have_graphql_field(:approved, complexity: 2, calls_gitaly?: true) }
   it { expect(described_class).to have_graphql_field(:approvals_left, complexity: 2, calls_gitaly?: true) }
+  it { expect(described_class).to have_graphql_field(:grouped_approvals_left, calls_gitaly?: true) }
+  it { expect(described_class).to have_graphql_field(:grouped_approvals_required, calls_gitaly?: true) }
   it { expect(described_class).to have_graphql_field(:has_security_reports, calls_gitaly?: true) }
-  it { expect(described_class).to have_graphql_field(:security_reports_up_to_date_on_target_branch, calls_gitaly?: true) }
+
+  specify do
+    expect(described_class).to have_graphql_field(:security_reports_up_to_date_on_target_branch, calls_gitaly?: true)
+  end
+
   it { expect(described_class).to have_graphql_field(:suggested_reviewers) }
   it { expect(described_class).to have_graphql_field(:blocking_merge_requests) }
   it { expect(described_class).to have_graphql_field(:merge_request_diffs) }
@@ -29,6 +38,7 @@ RSpec.describe GitlabSchema.types['MergeRequest'], factory_default: :keep, featu
   it { expect(described_class).to have_graphql_field(:policy_bypass_statuses) }
   it { expect(described_class).to have_graphql_field(:duo_workflows) }
   it { expect(described_class).to have_graphql_field(:duo_workflow_links) }
+  it { expect(described_class).to have_graphql_field(:agent_presence) }
 
   shared_context 'with a merge train' do
     let_it_be(:project, freeze: false) { create(:project, :public) }
@@ -106,7 +116,10 @@ RSpec.describe GitlabSchema.types['MergeRequest'], factory_default: :keep, featu
   end
 
   shared_examples_for 'avoids N+1 queries' do
-    specify do
+    # `commits_table_partitioned?` only memoizes when RequestStore is active (spec_helper
+    # only enables it for :request_store-tagged examples); without it every call re-runs
+    # the query, scaling with the number of merge requests resolved.
+    specify 'avoids N+1 queries', :request_store do
       GitlabSchema.execute(query, context: { current_user: user })
 
       # Clear batch loader cache to ensure there's no N+1 if batch loading isn't cached.
@@ -119,11 +132,11 @@ RSpec.describe GitlabSchema.types['MergeRequest'], factory_default: :keep, featu
       # Clear batch loader cache to ensure there's no N+1 if batch loading isn't cached.
       BatchLoader::Executor.clear_current
 
-      # +2 as we do extra queries for:
-      # MergeRequests::Mergeability::CheckSecurityPolicyViolationService
-      # MergeRequests::Mergeability::CheckPathLocksService
-      # MergeRequest#policy_approval_settings
-      expect { GitlabSchema.execute(query, context: { current_user: user }) }.not_to exceed_query_limit(control).with_threshold(7)
+      # Threshold covers extra queries from CheckSecurityPolicyViolationsService, CheckPathLocksService
+      # and MergeRequest#policy_approval_settings.
+      expect do
+        GitlabSchema.execute(query, context: { current_user: user })
+      end.not_to exceed_query_limit(control).with_threshold(7)
     end
   end
 
@@ -290,10 +303,14 @@ RSpec.describe GitlabSchema.types['MergeRequest'], factory_default: :keep, featu
     end
 
     def setup_approval_rules(merge_request)
-      create(:approval_merge_request_rule, merge_request: merge_request, approval_project_rule: approval_project_rule_1, users: users, groups: groups)
-      create(:approval_merge_request_rule, merge_request: merge_request, approval_project_rule: approval_project_rule_2, users: users, groups: groups)
-      create(:approval_merge_request_rule, merge_request: merge_request, approval_project_rule: approval_project_rule_3, users: users, groups: groups)
-      create(:approval_merge_request_rule, merge_request: merge_request, approval_project_rule: approval_project_rule_4, users: users, groups: groups)
+      create(:approval_merge_request_rule, merge_request: merge_request,
+        approval_project_rule: approval_project_rule_1, users: users, groups: groups)
+      create(:approval_merge_request_rule, merge_request: merge_request,
+        approval_project_rule: approval_project_rule_2, users: users, groups: groups)
+      create(:approval_merge_request_rule, merge_request: merge_request,
+        approval_project_rule: approval_project_rule_3, users: users, groups: groups)
+      create(:approval_merge_request_rule, merge_request: merge_request,
+        approval_project_rule: approval_project_rule_4, users: users, groups: groups)
       create(:any_approver_rule, merge_request: merge_request)
       create(:code_owner_rule, merge_request: merge_request, users: users, groups: groups)
       create(:report_approver_rule, merge_request: merge_request, users: users, groups: groups)
@@ -405,6 +422,14 @@ RSpec.describe GitlabSchema.types['MergeRequest'], factory_default: :keep, featu
     end
 
     it_behaves_like 'field with approval rules related check'
+
+    context 'when committers cannot approve' do
+      before do
+        project.update!(merge_requests_disable_committers_approval: true)
+      end
+
+      it_behaves_like 'field with approval rules related check'
+    end
   end
 
   describe '#approved' do
@@ -445,6 +470,14 @@ RSpec.describe GitlabSchema.types['MergeRequest'], factory_default: :keep, featu
     end
 
     it_behaves_like 'field with approval rules related check'
+
+    context 'when committers cannot approve' do
+      before do
+        project.update!(merge_requests_disable_committers_approval: true)
+      end
+
+      it_behaves_like 'field with approval rules related check'
+    end
   end
 
   describe '#mergeability_checks' do
@@ -495,6 +528,38 @@ RSpec.describe GitlabSchema.types['MergeRequest'], factory_default: :keep, featu
     end
 
     it_behaves_like 'field with approval rules related check'
+  end
+
+  describe '#ai_suggested_reviewers' do
+    let_it_be(:project) { create(:project, :public) }
+    let_it_be(:reviewer, freeze: false) { create(:user) }
+    let_it_be(:current_user) { create(:user) }
+    let_it_be_with_refind(:merge_request) { create(:merge_request, source_project: project, reviewers: [reviewer]) }
+    let_it_be(:suggestion) do
+      create(:ai_suggested_reviewer, merge_request: merge_request, project: project, user: create(:user))
+    end
+
+    let(:available) { true }
+
+    subject(:suggested_reviewers) do
+      resolve_field(:ai_suggested_reviewers, merge_request, current_user: current_user)
+    end
+
+    before do
+      allow(::Gitlab::Duo::RecommendReviewers).to receive(:available?).with(project).and_return(available)
+    end
+
+    it 'returns suggestions for users who are not assigned as reviewers' do
+      create(:ai_suggested_reviewer, merge_request: merge_request, project: project, user: reviewer)
+
+      expect(suggested_reviewers).to contain_exactly(suggestion)
+    end
+
+    context 'when recommend reviewers is not available' do
+      let(:available) { false }
+
+      it { is_expected.to be_nil }
+    end
   end
 
   describe '#change_requesters' do
@@ -569,7 +634,11 @@ RSpec.describe GitlabSchema.types['MergeRequest'], factory_default: :keep, featu
     describe '#squash_read_only' do
       let_it_be(:project, freeze: false) { create(:project, :public, :repository) }
       let_it_be(:squash_option) { create :branch_rule_squash_option, squash_option: 'never', project: project }
-      let_it_be(:merge_request) { create :merge_request, target_branch: squash_option.protected_branch.name, source_project: project, target_project: project }
+      let_it_be(:merge_request) do
+        create :merge_request, target_branch: squash_option.protected_branch.name, source_project: project,
+          target_project: project
+      end
+
       let(:query) do
         %(
           query {
@@ -596,7 +665,8 @@ RSpec.describe GitlabSchema.types['MergeRequest'], factory_default: :keep, featu
         control = ActiveRecord::QueryRecorder.new { GitlabSchema.execute(query, context: { current_user: user }) }
 
         other_squash_option = create(:branch_rule_squash_option, squash_option: 'never', project: project)
-        create :merge_request, target_branch: other_squash_option.protected_branch.name, source_project: project, target_project: project
+        create :merge_request, target_branch: other_squash_option.protected_branch.name, source_project: project,
+          target_project: project
 
         # Warm up table schema and other data
         GitlabSchema.execute(query, context: { current_user: user })

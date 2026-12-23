@@ -5,9 +5,9 @@ module Projects
     class ProjectsController < Projects::ApplicationController
       respond_to :json
 
-      before_action :authorize_admin_sentry!
+      before_action :authorize_update_error_tracking_setting!
 
-      feature_category :observability
+      feature_category :incident_management
       urgency :low
 
       def index
@@ -30,8 +30,12 @@ module Projects
 
       private
 
+      def sentry_params
+        params.permit(:api_host, :token)
+      end
+
       def list_projects_params
-        { api_host: params[:api_host], token: params[:token] }
+        { api_host: sentry_params[:api_host], token: sentry_params[:token] }
       end
 
       def serialize_projects(projects)

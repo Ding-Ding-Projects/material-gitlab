@@ -36,6 +36,19 @@ RSpec.describe SecretsManagement::ApiAccess::IssueTokenService, :gitlab_secrets_
         end
       end
 
+      context 'when the active secrets manager stores an old root namespace' do
+        before do
+          provision_project_secrets_manager(secrets_manager, user)
+        end
+
+        include_context 'with an active secrets manager on an old root namespace'
+
+        it 'returns an error' do
+          expect(result).to be_error
+          expect(result.message).to include('not active')
+        end
+      end
+
       context 'when not active' do
         it 'returns an error' do
           expect(result).to be_error

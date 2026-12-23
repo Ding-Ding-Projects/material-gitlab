@@ -8,7 +8,6 @@ RSpec.describe ::Search::Zoekt::InfoService, :silence_stdout, feature_category: 
   let(:settings) { instance_double(ApplicationSetting) }
   let(:current_time) { Time.current.change(usec: 0) }
   let(:version_info) { Gitlab::VersionInfo.new(15, 0, 0) }
-  let(:online_relation) { instance_double(ActiveRecord::Relation, count: 0, to_a: []) }
   let(:options) { {} }
 
   before do
@@ -32,7 +31,8 @@ RSpec.describe ::Search::Zoekt::InfoService, :silence_stdout, feature_category: 
       zoekt_lost_node_threshold: '24h',
       zoekt_default_number_of_replicas: 1,
       zoekt_max_projects_for_legacy_search: 1000,
-      zoekt_max_restarts_15m: 1
+      zoekt_max_restarts_15m: 1,
+      zoekt_initial_indexing_limit: 1
     )
     allow(Gitlab).to receive(:version_info).and_return(version_info)
     allow(Feature).to receive_messages(
@@ -140,6 +140,60 @@ RSpec.describe ::Search::Zoekt::InfoService, :silence_stdout, feature_category: 
       end
     end
 
+    context 'when checking for loopback search URLs' do
+      using RSpec::Parameterized::TableSyntax
+
+      context 'when several online nodes include a loopback search URL' do
+        where(:first_url, :second_url, :loopback_count) do
+          'http://localhost:6070'       | 'http://zoekt-2.example.com:6070' | 1
+          'http://127.0.0.1:6070'       | 'http://127.0.0.2:6071'           | 2
+          'http://[::1]:6070'           | 'http://zoekt-2.example.com:6070' | 1
+          'http://Zoekt.LOCALHOST:6070' | 'http://zoekt-2.example.com:6070' | 1
+        end
+
+        with_them do
+          it 'warns about the loopback search URLs' do
+            create(:zoekt_node, :for_search, search_base_url: first_url)
+            create(:zoekt_node, :for_search, search_base_url: second_url)
+
+            service.execute
+
+            expect(logger).to have_received(:info).with(/Loopback search URLs:.+#{loopback_count} of 2 online nodes/)
+          end
+        end
+      end
+
+      context 'when no search URL is a loopback address' do
+        where(:first_url, :second_url) do
+          'http://zoekt-1.example.com:6070' | 'http://zoekt-2.example.com:6070'
+          'http://10.0.0.1:6070'            | 'http://not a valid url'
+          'zoekt-1.example.com:6070'        | 'http://zoekt-2.example.com:6070'
+        end
+
+        with_them do
+          it 'does not warn' do
+            create(:zoekt_node, :for_search, search_base_url: first_url)
+            create(:zoekt_node, :for_search, search_base_url: second_url)
+
+            service.execute
+
+            expect(logger).not_to have_received(:info).with(/Loopback search URLs/)
+          end
+        end
+      end
+
+      context 'when only one node is online' do
+        it 'does not warn' do
+          create(:zoekt_node, :for_search, search_base_url: 'http://localhost:6070')
+          create(:zoekt_node, :for_search, :offline, search_base_url: 'http://localhost:6071')
+
+          service.execute
+
+          expect(logger).not_to have_received(:info).with(/Loopback search URLs/)
+        end
+      end
+    end
+
     context 'when displaying node details' do
       let(:options) { { extended_mode: true } }
 
@@ -167,6 +221,8 @@ RSpec.describe ::Search::Zoekt::InfoService, :silence_stdout, feature_category: 
           # Create nodes with different watermark levels using traits
           node1 = create(:zoekt_node, :for_search, :watermark_critical,
             metadata: { 'name' => 'zoekt-node-01', 'version' => 'v1.2.1' },
+            search_base_url: 'http://zoekt-node-01.example.com:6070',
+            index_base_url: 'http://zoekt-node-01.example.com:6065',
             last_seen_at: current_time - 30.seconds,
             usable_storage_bytes: 75_000_000_000, # 75 GB
             indexed_bytes: 22_000_000_000, # 22 GB
@@ -202,6 +258,8 @@ RSpec.describe ::Search::Zoekt::InfoService, :silence_stdout, feature_category: 
           # Node 1 - Critical watermark, Online
           expect(logger).to have_received(:info).with(/Node #{node1.id} - zoekt-node-01/).at_least(:once)
           expect(logger).to have_received(:info).with(/  Status:.+#{Rainbow('Online').green}/).at_least(:once)
+          expect(logger).to have_received(:info).with(%r{  Search URL:\s+http://zoekt-node-01.example.com:6070$})
+          expect(logger).to have_received(:info).with(%r{  Index URL:\s+http://zoekt-node-01.example.com:6065$})
           expect(logger).to have_received(:info).with(/  Last seen at:.+#{(current_time - 30.seconds).utc}/)
           expect(logger).to have_received(:info).with(/  Disk utilization:.+/).at_least(:once)
           expect(logger).to have_received(:info).with(/  Zoekt version:.+v1.2.1/)

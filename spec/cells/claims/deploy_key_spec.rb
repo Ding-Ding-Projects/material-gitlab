@@ -10,12 +10,11 @@ RSpec.describe 'Claim for DeployKey', feature_category: :cell do
   it_behaves_like 'creating new claims'
   it_behaves_like 'deleting existing claims'
 
-  context 'when claims feature is disabled' do
-    before do
-      stub_feature_flags(cells_claims_keys: false)
-    end
+  context 'when created with deploy_keys_projects_attributes' do
+    let_it_be(:project) { create(:project) }
 
-    it_behaves_like 'not creating claims'
-    it_behaves_like 'not deleting claims'
+    subject! { build(:deploy_key, user: user, deploy_keys_projects_attributes: [{ project_id: project.id }]) }
+
+    it_behaves_like 'creating new claims'
   end
 end

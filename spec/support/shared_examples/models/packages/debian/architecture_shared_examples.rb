@@ -4,7 +4,10 @@ require 'spec_helper'
 
 RSpec.shared_examples 'Debian Distribution Architecture' do |factory, container, can_freeze|
   let_it_be_with_refind(:architecture) { create(factory, name: 'name1') }
-  let_it_be(:architecture_same_distribution, freeze: can_freeze) { create(factory, distribution: architecture.distribution, name: 'name2') }
+  let_it_be(:architecture_same_distribution, freeze: can_freeze) do
+    create(factory, distribution: architecture.distribution, name: 'name2')
+  end
+
   let_it_be(:architecture_same_name, freeze: can_freeze) { create(factory, name: architecture.name) }
 
   subject { architecture }

@@ -6,6 +6,12 @@ RSpec.describe Gitlab::Database::LooseForeignKeys, feature_category: :database d
   subject(:definitions) { described_class.definitions }
 
   describe 'verify all definitions' do
+    it 'does not configure loose foreign keys for transient build tables' do
+      child_tables = definitions.map(&:from_table)
+
+      expect(child_tables).not_to include('ci_pending_builds', 'ci_running_builds')
+    end
+
     it 'all definitions have assigned a known gitlab_schema and on_delete' do
       is_expected.to all(
         have_attributes(
@@ -15,7 +21,8 @@ RSpec.describe Gitlab::Database::LooseForeignKeys, feature_category: :database d
             on_delete: be_in([:async_delete, :async_nullify, :update_column_to]),
             target_column: be_a(String).or(be_a(NilClass)),
             target_value: be_a(String).or(be_a(Integer)).or(be_a(NilClass)),
-            delete_limit: be_a(Integer).or(be_a(NilClass)),
+            delete_limit: be_nil.or(be_a(Integer).and(be_positive)),
+            update_limit: be_nil.or(be_a(Integer).and(be_positive)),
             conditions: be_nil.or(
               be_an(Array).and(
                 all(
@@ -31,6 +38,19 @@ RSpec.describe Gitlab::Database::LooseForeignKeys, feature_category: :database d
           to_table: be_a(String)
         )
       )
+    end
+
+    it 'sets a batch limit only for the on_delete that uses it' do
+      aggregate_failures do
+        definitions.each do |definition|
+          options = definition.options
+
+          unused_key = options[:on_delete] == :async_delete ? :update_limit : :delete_limit
+
+          expect(options[unused_key]).to be_nil,
+            "#{definition.from_table}.#{options[:column]} sets #{unused_key}, which #{options[:on_delete]} ignores"
+        end
+      end
     end
 
     context 'ensure keys are sorted' do
@@ -54,6 +74,18 @@ RSpec.describe Gitlab::Database::LooseForeignKeys, feature_category: :database d
       end
     end
 
+    it 'assigns runner parent tables to the dedicated CI cleanup worker' do
+      runner_tables = %w[ci_runner_machines ci_runners]
+
+      runner_tables.each do |table|
+        worker_classes = described_class.definitions_by_table.fetch(table).map do |definition|
+          definition.options[:worker_class]
+        end
+
+        expect(worker_classes).to all(eq(LooseForeignKeys::CiRunnersCleanupCronWorker))
+      end
+    end
+
     context 'ensure no partitions are included' do
       let(:all_source_tables) do
         YAML
@@ -67,11 +99,11 @@ RSpec.describe Gitlab::Database::LooseForeignKeys, feature_category: :database d
       end
 
       it 'does not include partitions as source tables' do
-        expect(included_partitioned_tables).to be_blank, <<~END
+        expect(included_partitioned_tables).to be_blank, <<~TEXT
           Please remove these partitions #{included_partitioned_tables.map(&:name).join(', ')}.
           And include their partitioned tables #{included_partitioned_tables.map(&:parent_identifier)} instead
           if you haven't done so.
-        END
+        TEXT
       end
     end
 
@@ -103,10 +135,10 @@ RSpec.describe Gitlab::Database::LooseForeignKeys, feature_category: :database d
       end
 
       it 'has installed trigger for all partitioned tables' do
-        expect(partitioned_tables_without_trigger).to be_blank, <<~END
+        expect(partitioned_tables_without_trigger).to be_blank, <<~TEXT
           #{partitioned_tables_without_trigger.join(',')} need(s) LFK trigger.
           Please create migration using `track_record_deletions_override_table_name` to install the trigger.
-        END
+        TEXT
       end
     end
 
@@ -231,11 +263,11 @@ RSpec.describe Gitlab::Database::LooseForeignKeys, feature_category: :database d
     it 'all YAML tables do have `track_record_deletions` installed' do
       missing_trigger_tables = all_tables_from_yaml - all_tables_with_triggers
 
-      expect(missing_trigger_tables).to be_empty, <<~END
+      expect(missing_trigger_tables).to be_empty, <<~TEXT
         The loose foreign keys definitions require using `track_record_deletions`
         for the following tables: #{missing_trigger_tables}.
         Read more at https://docs.gitlab.com/ee/development/database/loose_foreign_keys.html."
-      END
+      TEXT
     end
 
     it 'no extra tables have `track_record_deletions` installed' do
@@ -243,12 +275,12 @@ RSpec.describe Gitlab::Database::LooseForeignKeys, feature_category: :database d
 
       pending 'This result of this test is informatory, and not critical' if extra_trigger_tables.any?
 
-      expect(extra_trigger_tables).to be_empty, <<~END
+      expect(extra_trigger_tables).to be_empty, <<~TEXT
         The following tables have unused `track_record_deletions` triggers installed,
         but they are not referenced by any of the loose foreign key definitions: #{extra_trigger_tables}.
         You can remove them in one of the future releases as part of `db/post_migrate`.
         Read more at https://docs.gitlab.com/ee/development/database/loose_foreign_keys.html."
-      END
+      TEXT
     end
   end
 
@@ -342,6 +374,55 @@ RSpec.describe Gitlab::Database::LooseForeignKeys, feature_category: :database d
       end
     end
 
+    context 'when cleaner_class is allowed but not loadable' do
+      let(:loose_foreign_keys_yaml) do
+        {
+          'projects' => [
+            {
+              'table' => 'namespaces',
+              'column' => 'namespace_id',
+              'on_delete' => 'async_delete',
+              'cleaner_class' => 'Ee::Only::Cleaner'
+            }
+          ]
+        }
+      end
+
+      subject { described_class.definitions }
+
+      before do
+        stub_const("#{described_class}::ALLOWED_CLEANER_CLASSES", ['Ee::Only::Cleaner'])
+        described_class.instance_variable_set(:@definitions, nil)
+        described_class.instance_variable_set(:@loose_foreign_keys_yaml, loose_foreign_keys_yaml)
+      end
+
+      after do
+        described_class.instance_variable_set(:@definitions, nil)
+        described_class.instance_variable_set(:@loose_foreign_keys_yaml, nil)
+      end
+
+      # EE-only cleaners are absent on FOSS, where `ee/` is removed.
+      context 'on FOSS' do
+        before do
+          allow(Gitlab).to receive(:ee?).and_return(false)
+        end
+
+        it 'leaves the cleaner_class unset so the generic cleaner is used' do
+          expect(subject.first.options[:cleaner_class]).to be_nil
+        end
+      end
+
+      context 'on EE' do
+        before do
+          allow(Gitlab).to receive(:ee?).and_return(true)
+        end
+
+        it 'raises, so a genuine load failure is not mistaken for missing EE code' do
+          expect { subject }.to raise_error(NameError)
+        end
+      end
+    end
+
     context 'when cleaner_class is in the allowed list' do
       let(:loose_foreign_keys_yaml) do
         {
@@ -376,11 +457,7 @@ RSpec.describe Gitlab::Database::LooseForeignKeys, feature_category: :database d
 
   describe 'Loose Foreign Key sharding key coverage' do
     # PENDING: Remove tables from this list as sharding keys are added
-    let(:pending_exceptions) do
-      %w[
-        merge_request_diff_commits
-      ]
-    end
+    let(:pending_exceptions) { [] }
 
     let(:tables_requiring_sharding_keys) do
       definitions.flat_map { |definition| [definition.to_table, definition.from_table] }

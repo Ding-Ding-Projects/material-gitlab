@@ -5,10 +5,10 @@ require 'spec_helper'
 RSpec.describe API::Entities::BulkImports::Entity, feature_category: :importers do
   let_it_be(:entity) { create(:bulk_import_entity) }
 
-  subject { described_class.new(entity).as_json }
+  subject(:json) { described_class.new(entity).as_json }
 
   it 'has the correct attributes' do
-    expect(subject).to include(
+    expect(json).to include(
       :id,
       :bulk_import_id,
       :status,

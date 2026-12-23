@@ -26,7 +26,7 @@ module Security
       attr_reader :project
 
       def policies
-        return [] unless project.licensed_feature_available?(:security_orchestration_policies)
+        return [] unless ::Security::PolicyAvailability.any_available?(project)
 
         project
           .vulnerability_management_policies

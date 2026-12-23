@@ -141,7 +141,7 @@ module QA
         project.visit_job(job_name)
         Page::Project::Job::Show.perform do |show|
           show.loaded?
-          expect(show.output).to have_content(expected_text),
+          expect(show.output).to have_text(expected_text),
             "Didn't find '#{expected_text}' within #{job_name}'s log:\n#{show.output}."
         end
       end

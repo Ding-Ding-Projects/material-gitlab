@@ -3,13 +3,15 @@
 module SecretsManagement
   module ProjectSecrets
     class ListService < ProjectBaseService
-      def execute(include_rotation_info: true)
-        return secrets_manager_inactive_response unless project.secrets_manager&.active?
+      def execute(include_rotation_info: true, limit: nil, after: nil)
+        return secrets_manager_inactive_response unless secrets_manager_usable?
 
         rotation_info_mapping = {}
         secrets = user_client.list_secrets(
           project.secrets_manager.ci_secrets_mount_path,
-          project.secrets_manager.ci_data_path
+          project.secrets_manager.ci_data_path,
+          limit: limit && (limit + 1),
+          after: after
         ) do |data|
           metadata = data["metadata"] || {}
           custom_metadata = metadata["custom_metadata"] || {}
@@ -24,7 +26,8 @@ module SecretsManagement
             create_started_at: metadata["created_time"],
             create_completed_at: custom_metadata["create_completed_at"],
             update_started_at: custom_metadata["update_started_at"],
-            update_completed_at: custom_metadata["update_completed_at"]
+            update_completed_at: custom_metadata["update_completed_at"],
+            migrated_from_variable_id: custom_metadata["migrated_from_variable_id"]
           )
 
           next secret unless include_rotation_info
@@ -36,9 +39,12 @@ module SecretsManagement
           secret
         end
 
+        has_next_page = !limit.nil? && secrets.size > limit
+        secrets = secrets.first(limit) if has_next_page
+
         load_rotation_info(secrets, rotation_info_mapping) if rotation_info_mapping.any?
 
-        ServiceResponse.success(payload: { secrets: secrets })
+        ServiceResponse.success(payload: { secrets: secrets, has_next_page: has_next_page })
       end
 
       private

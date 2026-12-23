@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Snippets::UpdateRepositoryStorageService, feature_category: :source_code_management do
-  subject { described_class.new(repository_storage_move) }
+  subject(:service) { described_class.new(repository_storage_move) }
 
   describe "#execute" do
     let_it_be_with_reload(:snippet) { create(:project_snippet, :repository) }
@@ -11,9 +11,13 @@ RSpec.describe Snippets::UpdateRepositoryStorageService, feature_category: :sour
     let_it_be(:checksum) { snippet.repository.checksum }
 
     let(:repository_storage_move_state) { :scheduled }
-    let(:repository_storage_move) { create(:snippet_repository_storage_move, repository_storage_move_state, container: snippet, destination_storage_name: destination) }
-    let(:snippet_repository_double) { double(:repository) }
-    let(:original_snippet_repository_double) { double(:repository) }
+    let(:repository_storage_move) do
+      create(:snippet_repository_storage_move, repository_storage_move_state,
+        container: snippet, destination_storage_name: destination)
+    end
+
+    let(:snippet_repository_double) { instance_double(Gitlab::Git::Repository) }
+    let(:original_snippet_repository_double) { instance_double(Gitlab::Git::Repository) }
 
     before do
       allow(Gitlab.config.repositories.storages).to receive(:keys).and_return(%w[default test_second_storage])
@@ -21,7 +25,10 @@ RSpec.describe Snippets::UpdateRepositoryStorageService, feature_category: :sour
       allow(Gitlab::GitalyClient).to receive(:filesystem_id).with(destination).and_return(SecureRandom.uuid)
       allow(Gitlab::Git::Repository).to receive(:new).and_call_original
       allow(Gitlab::Git::Repository).to receive(:new)
-        .with(destination, snippet.repository.raw.relative_path, snippet.repository.gl_repository, snippet.repository.full_path)
+        .with(
+          destination, snippet.repository.raw.relative_path,
+          snippet.repository.gl_repository, snippet.repository.full_path
+        )
         .and_return(snippet_repository_double)
       allow(Gitlab::Git::Repository).to receive(:new)
         .with('default', snippet.repository.raw.relative_path, nil, nil)
@@ -36,7 +43,7 @@ RSpec.describe Snippets::UpdateRepositoryStorageService, feature_category: :sour
           .and_return(checksum)
         expect(original_snippet_repository_double).to receive(:remove)
 
-        result = subject.execute
+        result = service.execute
         snippet.reload
 
         expect(result).to be_success
@@ -50,11 +57,13 @@ RSpec.describe Snippets::UpdateRepositoryStorageService, feature_category: :sour
 
     context 'when the filesystems are the same' do
       before do
-        expect(Gitlab::GitalyClient).to receive(:filesystem_id).twice.and_return(SecureRandom.uuid)
+        allow(Gitlab::GitalyClient).to receive(:filesystem_id).and_return(SecureRandom.uuid)
       end
 
       it 'updates the database without trying to move the repository', :aggregate_failures do
-        result = subject.execute
+        expect(Gitlab::GitalyClient).to receive(:filesystem_id).twice.and_return(SecureRandom.uuid)
+
+        result = service.execute
         snippet.reload
 
         expect(result).to be_success
@@ -72,7 +81,7 @@ RSpec.describe Snippets::UpdateRepositoryStorageService, feature_category: :sour
         expect(snippet_repository_double).to receive(:remove)
 
         expect do
-          subject.execute
+          service.execute
         end.to raise_error(Gitlab::Git::CommandError)
 
         expect(snippet).not_to be_repository_read_only
@@ -92,7 +101,7 @@ RSpec.describe Snippets::UpdateRepositoryStorageService, feature_category: :sour
           .and_raise(Gitlab::Git::CommandError)
 
         expect do
-          subject.execute
+          service.execute
         end.to raise_error(Gitlab::Git::CommandError)
 
         expect(repository_storage_move).to be_cleanup_failed
@@ -108,8 +117,11 @@ RSpec.describe Snippets::UpdateRepositoryStorageService, feature_category: :sour
         expect(snippet_repository_double).to receive(:remove)
 
         expect do
-          subject.execute
-        end.to raise_error(::Repositories::ReplicateService::Error, /Failed to verify snippet repository checksum from \w+ to not matching checksum/)
+          service.execute
+        end.to raise_error(
+          ::Repositories::ReplicateService::Error,
+          /Failed to verify snippet repository checksum from \w+ to not matching checksum/
+        )
 
         expect(snippet).not_to be_repository_read_only
         expect(snippet.repository_storage).to eq('default')
@@ -121,7 +133,7 @@ RSpec.describe Snippets::UpdateRepositoryStorageService, feature_category: :sour
 
       it 'is idempotent' do
         expect do
-          result = subject.execute
+          result = service.execute
 
           expect(result).to be_success
         end.not_to change { repository_storage_move.state }
@@ -133,7 +145,7 @@ RSpec.describe Snippets::UpdateRepositoryStorageService, feature_category: :sour
 
       it 'is idempotent' do
         expect do
-          result = subject.execute
+          result = service.execute
 
           expect(result).to be_success
         end.not_to change { repository_storage_move.state }
@@ -144,12 +156,13 @@ RSpec.describe Snippets::UpdateRepositoryStorageService, feature_category: :sour
       let(:repository_storage_move_state) { :started }
 
       it 'marks the move as failed and restores repository writability', :aggregate_failures do
-        result = subject.execute
+        result = service.execute
 
         expect(result).to be_error
         expect(result.message).to eq(s_('UpdateRepositoryStorage|Repository storage move was interrupted'))
         expect(repository_storage_move.reload).to be_failed
-        expect(repository_storage_move.error_message).to eq(s_('UpdateRepositoryStorage|Repository storage move was interrupted'))
+        expect(repository_storage_move.error_message)
+          .to eq(s_('UpdateRepositoryStorage|Repository storage move was interrupted'))
         expect(snippet.reload).not_to be_repository_read_only
       end
     end

@@ -26,7 +26,7 @@ RSpec.describe Ai::Catalog::ResolverValidator, feature_category: :duo_agent_plat
       it 'is invalid', :aggregate_failures do
         expect(record).to be_invalid
         expect(record.errors.messages).to eq(
-          resolver: ['must be nil or a lambda accepting keyword arguments: goal, project']
+          resolver: ['must be nil, or a lambda or class accepting keyword arguments: goal, project']
         )
       end
     end
@@ -81,6 +81,56 @@ RSpec.describe Ai::Catalog::ResolverValidator, feature_category: :duo_agent_plat
 
     context 'when the resolver is not callable' do
       let(:resolver) { 'not-a-lambda' }
+
+      include_examples 'invalid record'
+    end
+
+    context 'when the resolver is a module whose `.call` accepts the correct keywords' do
+      let(:resolver) do
+        Module.new do
+          module_function
+
+          def call(goal:, project:); end
+        end
+      end
+
+      include_examples 'valid record'
+    end
+
+    context 'when the resolver is a module whose `.call` accepts the wrong keywords' do
+      let(:resolver) do
+        Module.new do
+          module_function
+
+          def call(project:); end
+        end
+      end
+
+      include_examples 'invalid record'
+    end
+
+    context 'when the resolver is a class exposing `.call` as a class method' do
+      let(:resolver) do
+        Class.new do
+          def self.call(project:, goal:); end
+        end
+      end
+
+      include_examples 'valid record'
+    end
+
+    context 'when the resolver only exposes `call` as an instance method' do
+      let(:resolver) do
+        Class.new do
+          def call(project:, goal:); end
+        end
+      end
+
+      include_examples 'invalid record'
+    end
+
+    context 'when the resolver is a class that does not respond to `.call`' do
+      let(:resolver) { Class.new }
 
       include_examples 'invalid record'
     end

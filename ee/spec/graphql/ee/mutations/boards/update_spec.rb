@@ -17,7 +17,6 @@ RSpec.describe Mutations::Boards::Update, feature_category: :planning_views do
 
   let(:new_labels) { %w[new_label1 new_label2] }
   let(:mutation) { described_class.new(object: nil, context: query_context, field: nil) }
-  let(:mutated_board) { subject[:board] }
 
   let(:mutation_params) do
     {
@@ -33,14 +32,14 @@ RSpec.describe Mutations::Boards::Update, feature_category: :planning_views do
     }
   end
 
-  subject { mutation.resolve(**mutation_params) }
+  subject(:resolve_mutation) { mutation.resolve(**mutation_params) }
 
   specify { expect(described_class).to require_graphql_authorizations(:admin_issue_board) }
 
   describe '#resolve' do
     context 'when the user cannot admin the board' do
       it 'raises an error' do
-        expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+        expect { resolve_mutation }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
       end
     end
 
@@ -61,7 +60,7 @@ RSpec.describe Mutations::Boards::Update, feature_category: :planning_views do
           labels: contain_exactly(label1, label2)
         }
 
-        subject
+        resolve_mutation
 
         expect(board.reload).to have_attributes(expected_attributes)
       end
@@ -72,7 +71,7 @@ RSpec.describe Mutations::Boards::Update, feature_category: :planning_views do
         end
 
         it 'updates board with current iteration' do
-          subject
+          resolve_mutation
 
           expect(board.reload.iteration.id).to eq(Iteration::Predefined::Current.id)
         end
@@ -90,7 +89,7 @@ RSpec.describe Mutations::Boards::Update, feature_category: :planning_views do
 
         it 'updates iteration cadence' do
           expect do
-            subject
+            resolve_mutation
 
             board.reload
           end.to change { board.iteration_cadence }.from(nil).to(iteration_cadence)
@@ -104,7 +103,7 @@ RSpec.describe Mutations::Boards::Update, feature_category: :planning_views do
         end
 
         it 'updates board with correct labels' do
-          subject
+          resolve_mutation
 
           expect(board.reload.labels.pluck(:title)).to match_array(new_labels)
         end

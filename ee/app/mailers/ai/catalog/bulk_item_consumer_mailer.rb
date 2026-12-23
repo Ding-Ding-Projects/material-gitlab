@@ -9,14 +9,17 @@ module Ai
 
       helper_method :item_url, :total_count
 
-      def bulk_create_result_email(user:, item:, successful_count:, failures:)
+      def bulk_create_result_email(user:, item:, successful_count:, failures:, warnings: [])
         @user = user
         @item = item
         @successful_count = successful_count
         @failures = failures
+        @warnings = warnings
         @has_failures = failures.present?
+        @has_warnings = warnings.present?
         @all_failed = @has_failures && successful_count == 0
         load_failed_projects
+        load_warned_projects
 
         mail(
           to: user.notification_email_or_default,
@@ -37,6 +40,19 @@ module Ai
         end
 
         @failures.select! { |f| f[:project].present? }
+      end
+
+      def load_warned_projects
+        return if @warnings.blank?
+
+        project_ids = @warnings.pluck(:project_id) # rubocop:disable CodeReuse/ActiveRecord -- Plucking from an array, not an AR relation
+        projects_by_id = Project.id_in(project_ids).inc_routes.index_by(&:id)
+
+        @warnings.each do |warning|
+          warning[:project] = projects_by_id[warning[:project_id]]
+        end
+
+        @warnings.select! { |w| w[:project].present? }
       end
 
       def item_url

@@ -11,7 +11,7 @@ RSpec.describe MergeRequests::CleanupRefWorker, :sidekiq_inline, feature_categor
   let(:worker) { described_class.new }
   let(:only) { :all }
 
-  subject { worker.perform(merge_request.id, only) }
+  subject(:perform) { worker.perform(merge_request.id, only) }
 
   it 'does remove all merge request refs' do
     expect(MergeRequest).to receive(:find_by_id).with(merge_request.id).and_return(merge_request)
@@ -20,7 +20,7 @@ RSpec.describe MergeRequests::CleanupRefWorker, :sidekiq_inline, feature_categor
       .with(merge_request.ref_path, merge_request.merge_ref_path, merge_request.train_ref_path,
         merge_request.rebase_on_merge_path)
 
-    subject
+    perform
   end
 
   context 'when only is :train' do
@@ -32,7 +32,7 @@ RSpec.describe MergeRequests::CleanupRefWorker, :sidekiq_inline, feature_categor
         .to receive(:delete_refs)
         .with(merge_request.train_ref_path)
 
-      subject
+      perform
     end
   end
 
@@ -42,7 +42,7 @@ RSpec.describe MergeRequests::CleanupRefWorker, :sidekiq_inline, feature_categor
 
     it 'does not raise error' do
       expect(lease).to receive(:try_obtain).exactly(described_class::LOCK_RETRY + 1).times
-      expect { subject }.to raise_error(Gitlab::ExclusiveLeaseHelpers::FailedToObtainLockError)
+      expect { perform }.to raise_error(Gitlab::ExclusiveLeaseHelpers::FailedToObtainLockError)
     end
   end
 end

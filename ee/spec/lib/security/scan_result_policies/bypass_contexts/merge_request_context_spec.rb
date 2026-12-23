@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe Security::ScanResultPolicies::BypassContexts::MergeRequestContext, feature_category: :security_policy_management do
   let_it_be(:project) { create(:project) }
   let_it_be(:user) { create(:user) }
-  let_it_be(:merge_request) { create(:merge_request, source_project: project) }
+  let_it_be(:merge_request) { create(:merge_request, :skip_diff_creation, source_project: project) }
   let_it_be(:security_policy) { create(:security_policy, linked_projects: [project]) }
   let(:reason) { 'Emergency fix' }
 

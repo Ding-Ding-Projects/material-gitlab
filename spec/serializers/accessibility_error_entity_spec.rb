@@ -6,7 +6,7 @@ RSpec.describe AccessibilityErrorEntity do
   let(:entity) { described_class.new(accessibility_error) }
 
   describe '#as_json' do
-    subject { entity.as_json }
+    subject(:json) { entity.as_json }
 
     context 'when accessibility contains an error' do
       let(:accessibility_error) do
@@ -23,14 +23,14 @@ RSpec.describe AccessibilityErrorEntity do
       end
 
       it 'contains correct accessibility error details', :aggregate_failures do
-        expect(subject[:code]).to eq("WCAG2AA.Principle4.Guideline4_1.4_1_2.H91.A.NoContent")
-        expect(subject[:type]).to eq("error")
-        expect(subject[:type_code]).to eq(1)
-        expect(subject[:message]).to eq("Anchor element found with a valid href attribute, but no link content has been supplied.")
-        expect(subject[:context]).to eq("<a href=\"/\" class=\"navbar-brand animated\"><svg height=\"36\" viewBox=\"0 0 1...</a>")
-        expect(subject[:selector]).to eq("#main-nav > div:nth-child(1) > a")
-        expect(subject[:runner]).to eq("htmlcs")
-        expect(subject[:runner_extras]).to be_empty
+        expect(json[:code]).to eq("WCAG2AA.Principle4.Guideline4_1.4_1_2.H91.A.NoContent")
+        expect(json[:type]).to eq("error")
+        expect(json[:type_code]).to eq(1)
+        expect(json[:message]).to eq("Anchor element found with a valid href attribute, but no link content has been supplied.")
+        expect(json[:context]).to eq("<a href=\"/\" class=\"navbar-brand animated\"><svg height=\"36\" viewBox=\"0 0 1...</a>")
+        expect(json[:selector]).to eq("#main-nav > div:nth-child(1) > a")
+        expect(json[:runner]).to eq("htmlcs")
+        expect(json[:runner_extras]).to be_empty
       end
     end
   end

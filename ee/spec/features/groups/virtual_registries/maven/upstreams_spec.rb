@@ -41,19 +41,19 @@ RSpec.describe 'Maven virtual registry upstreams', feature_category: :virtual_re
         it 'renders all cache entries with their details' do
           visit url
 
-          expect(page).to have_selector('[data-testid="cache-entry-row"]', count: cache_entries.size)
+          expect(page).to have_css('[data-testid="cache-entry-row"]', count: cache_entries.size)
 
           cache_entries.each do |entry|
-            expect(page).to have_content(entry.relative_path)
-            expect(page).to have_content('1.00 KiB')
-            expect(page).to have_content(entry.content_type)
+            expect(page).to have_text(entry.relative_path)
+            expect(page).to have_text('1.00 KiB')
+            expect(page).to have_text(entry.content_type)
           end
         end
 
         it 'allows deletion of cache entries' do
           visit url
 
-          expect(page).to have_selector('[data-testid="cache-entry-row"]', count: 2)
+          expect(page).to have_css('[data-testid="cache-entry-row"]', count: 2)
 
           all_by_testid('delete-cache-entry-btn').first.click
 
@@ -61,7 +61,7 @@ RSpec.describe 'Maven virtual registry upstreams', feature_category: :virtual_re
             click_button 'Delete'
           end
 
-          expect(page).to have_selector('[data-testid="cache-entry-row"]', count: 1)
+          expect(page).to have_css('[data-testid="cache-entry-row"]', count: 1)
         end
       end
     end
@@ -101,7 +101,7 @@ RSpec.describe 'Maven virtual registry upstreams', feature_category: :virtual_re
         it 'allows updation of existing maven upstream' do
           visit url
 
-          expect(page).to have_selector('h1', text: 'Edit upstream')
+          expect(page).to have_css('h1', text: 'Edit upstream')
           fill_in 'Name', with: 'test maven upstream'
           fill_in 'Description (optional)', with: 'This is a test maven upstream'
           fill_in 'Password (optional)', with: 'mypassword1234'
@@ -109,7 +109,7 @@ RSpec.describe 'Maven virtual registry upstreams', feature_category: :virtual_re
 
           expect(page).to have_current_path(group_virtual_registries_maven_upstream_path(group, upstream))
           expect(page).to have_title('test maven upstream')
-          expect(page).to have_content('Maven upstream has been updated.')
+          expect(page).to have_text('Maven upstream has been updated.')
         end
 
         it 'shows error when virtual upstream name is too long' do
@@ -119,7 +119,7 @@ RSpec.describe 'Maven virtual registry upstreams', feature_category: :virtual_re
           fill_in 'Username (optional)', with: ''
           click_button 'Save changes'
 
-          expect(page).to have_content('name is too long (maximum is 255 characters)')
+          expect(page).to have_text('name is too long (maximum is 255 characters)')
         end
 
         it 'allows deletion' do
@@ -133,13 +133,13 @@ RSpec.describe 'Maven virtual registry upstreams', feature_category: :virtual_re
 
           expect(page).to have_current_path(group_virtual_registries_maven_registries_and_upstreams_path(group,
             { tab: 'upstreams' }))
-          expect(page).to have_content('Maven upstream has been deleted.')
+          expect(page).to have_text('Maven upstream has been deleted.')
         end
 
         it 'passes accessibility tests' do
           visit url
 
-          expect(page).to have_selector('h1', text: 'Edit upstream')
+          expect(page).to have_css('h1', text: 'Edit upstream')
           expect(page).to be_axe_clean
         end
       end

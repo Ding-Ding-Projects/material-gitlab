@@ -7,6 +7,52 @@ RSpec.describe Milestone, :elastic_helpers, feature_category: :shared do
     it { is_expected.to have_many(:boards) }
   end
 
+  describe '#use_elasticsearch?', feature_category: :global_search do
+    let_it_be(:group) { create(:group) }
+    let_it_be(:project) { create(:project, group: group) }
+    let_it_be(:other_group) { create(:group) }
+
+    subject(:use_elasticsearch) { milestone.use_elasticsearch? }
+
+    before_all do
+      create(:elasticsearch_indexed_namespace, namespace: group)
+    end
+
+    before do
+      stub_ee_application_setting(elasticsearch_indexing: true, elasticsearch_limit_indexing: true)
+    end
+
+    context 'with a project milestone' do
+      let(:milestone) { build_stubbed(:milestone, project: project) }
+
+      it { is_expected.to be(true) }
+
+      context 'when the project is not indexed' do
+        let(:milestone) { build_stubbed(:milestone, project: create(:project, group: other_group)) }
+
+        it { is_expected.to be(false) }
+      end
+    end
+
+    context 'with a group milestone' do
+      let(:milestone) { build_stubbed(:milestone, group: group) }
+
+      it { is_expected.to be(true) }
+
+      context 'when the group is not indexed' do
+        let(:milestone) { build_stubbed(:milestone, group: other_group) }
+
+        it { is_expected.to be(false) }
+      end
+    end
+
+    context 'with neither a project nor a group' do
+      let(:milestone) { described_class.new }
+
+      it { is_expected.to be_falsey }
+    end
+  end
+
   describe 'callbacks', feature_category: :global_search do
     let_it_be(:group) { create(:group) }
     let_it_be(:project) { create(:project, namespace: group) }

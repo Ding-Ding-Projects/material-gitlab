@@ -1,3 +1,3 @@
-import { initUserCreditsDashboard } from 'ee/usage_quotas/user_credits_dashboard/index';
+import { initPersonalCreditsDashboard } from 'ee/usage_quotas/personal_credits_dashboard/index';
 
-initUserCreditsDashboard(document.getElementById('js-user-gitlab-credits-dashboard'));
+initPersonalCreditsDashboard(document.getElementById('js-personal-gitlab-credits-dashboard'));

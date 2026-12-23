@@ -58,12 +58,14 @@ export const mapApprovalRuleResponse = (res) => ({
   minApprovalsRequired: 0,
 });
 
-export const mapApprovalSettingsResponse = (res, filter = false) => ({
-  rules: filter
-    ? res.map(mapApprovalRuleResponse)
-    : withDefaultEmptyRule(res.map(mapApprovalRuleResponse)),
-  fallbackApprovalsRequired: res.fallback_approvals_required,
-});
+export const mapApprovalSettingsResponse = (res, filter = false) => {
+  const rules = res.map((rule) => mapApprovalRuleResponse(rule));
+
+  return {
+    rules: filter ? rules : withDefaultEmptyRule(rules),
+    fallbackApprovalsRequired: res.fallback_approvals_required,
+  };
+};
 
 /**
  * Map the sourced approval rule response for the MR view
@@ -94,8 +96,8 @@ export const mapMRApprovalSettingsResponse = (res) => {
   return {
     rules: withDefaultEmptyRule(
       rules
-        .map(mapApprovalRuleResponse)
-        .map(res.approval_rules_overwritten ? (x) => x : mapMRSourceRule),
+        .map((rule) => mapApprovalRuleResponse(rule))
+        .map((rule) => (res.approval_rules_overwritten ? rule : mapMRSourceRule(rule))),
     ),
     fallbackApprovalsRequired,
     minFallbackApprovalsRequired: 0,

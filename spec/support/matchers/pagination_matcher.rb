@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-RSpec::Matchers.define :include_pagination_headers do |expected|
+RSpec::Matchers.define :include_pagination_headers do |_expected|
   pagination_headers = %w[X-Total X-Total-Pages X-Per-Page X-Page X-Next-Page X-Prev-Page Link]
 
   match do |actual|
@@ -14,7 +14,7 @@ RSpec::Matchers.define :include_pagination_headers do |expected|
   end
 end
 
-RSpec::Matchers.define :include_limited_pagination_headers do |expected|
+RSpec::Matchers.define :include_limited_pagination_headers do |_expected|
   limited_headers = %w[X-Per-Page X-Page X-Next-Page X-Prev-Page Link]
 
   match do |actual|
@@ -49,7 +49,7 @@ RSpec::Matchers.define :include_offset_url_params_in_next_link do |expected_page
   end
 end
 
-RSpec::Matchers.define :include_keyset_url_params do |expected|
+RSpec::Matchers.define :include_keyset_url_params do |_expected|
   include PaginationHelpers
 
   match do |actual|

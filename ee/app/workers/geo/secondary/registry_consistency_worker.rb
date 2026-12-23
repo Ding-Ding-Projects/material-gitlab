@@ -28,7 +28,8 @@ module Geo
 
       # @return [Boolean] true if at least 1 registry was created, else false
       def perform
-        return false unless registry_classes.any? # May as well remove this check after one registry no longer feature flags this
+        # May as well remove this check after one registry no longer feature flags this
+        return false unless registry_classes.any?
         return false unless Gitlab::Geo.secondary_or_org_migration_target?
 
         backfill

@@ -5,7 +5,13 @@ require 'spec_helper'
 RSpec.describe Gitlab::CodeOwners::Loader, feature_category: :source_code_management do
   include FakeBlobHelpers
   let_it_be(:group) { create(:group) }
-  let_it_be(:project) { create(:project, namespace: group) }
+  let_it_be(:owner_1) { create(:user, username: 'owner-1') }
+  let_it_be(:email_owner) { create(:user, username: 'owner-2') }
+  let_it_be(:documentation_owner) { create(:user, username: 'documentation-owner') }
+  let_it_be(:test_owner) { create(:user, username: 'test-owner') }
+  let_it_be(:project) do
+    create(:project, namespace: group, developers: [owner_1, email_owner, documentation_owner, test_owner])
+  end
 
   let(:codeowner_content) do
     <<~CODEOWNERS
@@ -17,22 +23,13 @@ RSpec.describe Gitlab::CodeOwners::Loader, feature_category: :source_code_manage
     CODEOWNERS
   end
 
-  let!(:owner_1) { create(:user, username: 'owner-1') }
-  let!(:email_owner) { create(:user, username: 'owner-2') }
   let!(:owner_3) { create(:user, username: 'owner-3') }
-  let!(:documentation_owner) { create(:user, username: 'documentation-owner') }
-  let!(:test_owner) { create(:user, username: 'test-owner') }
   let(:codeowner_blob) { fake_blob(path: 'CODEOWNERS', data: codeowner_content) }
   let(:paths) { 'docs/CODEOWNERS' }
 
   subject(:loader) { described_class.new(project, 'with-codeowners', paths) }
 
   before do
-    project.add_developer(owner_1)
-    project.add_developer(email_owner)
-    project.add_developer(documentation_owner)
-    project.add_developer(test_owner)
-
     create(:email, :confirmed, user: email_owner, email: 'owner2@gitlab.org')
 
     allow(project.repository).to receive(:code_owners_blob).and_return(codeowner_blob)
@@ -71,7 +68,10 @@ RSpec.describe Gitlab::CodeOwners::Loader, feature_category: :source_code_manage
     end
 
     context 'for multiple paths' do
-      let(:project) { create(:project, :public, namespace: group) }
+      let(:project) do
+        create(:project, :public, namespace: group, developers: [owner_1, email_owner, documentation_owner, test_owner])
+      end
+
       let(:paths) { ['docs/CODEOWNERS', 'spec/loader_spec.rb', 'spec/entry_spec.rb'] }
 
       it 'loads 2 entries' do
@@ -88,19 +88,14 @@ RSpec.describe Gitlab::CodeOwners::Loader, feature_category: :source_code_manage
         create(:project_group_link, project: project, group: test_group)
         create(:project_group_link, project: project, group: another_group)
 
-        # 1 for users matching conditions
-        # 3 for emails
-        # 2 for routes to find routes.source_id of groups matching paths
-        # 1 for groups belonging to the above routes
-        # 1 for preloading routes of the above groups
-        # 1 for members
-        # 1 for users
-        # Total = 10
+        # Budget covers users, emails, routes (to find groups by path), the groups
+        # themselves, their preloaded routes, and members with their users:
+        # 10 queries in total.
         expect { loader.entries }.not_to exceed_query_limit(10)
       end
     end
 
-    context 'group as a code owner' do
+    context 'when group is a code owner' do
       let(:paths) { ['spec/loader_spec.rb'] }
 
       it 'loads group members as code owners' do
@@ -120,7 +115,7 @@ RSpec.describe Gitlab::CodeOwners::Loader, feature_category: :source_code_manage
       end
     end
 
-    context 'role as a code owner' do
+    context 'when role is a code owner' do
       let(:paths) { ['app/accounts_helper.rb'] }
       let(:expected_entry) { Gitlab::CodeOwners::Entry.new('app/*', '@@developer', line_number: 4) }
 
@@ -170,7 +165,7 @@ RSpec.describe Gitlab::CodeOwners::Loader, feature_category: :source_code_manage
       end
     end
 
-    context "non-sectional codeowners_content" do
+    context "with non-sectional codeowners_content" do
       it_behaves_like "returns users for passed path"
     end
 
@@ -321,8 +316,20 @@ RSpec.describe Gitlab::CodeOwners::Loader, feature_category: :source_code_manage
       it 'sends the expected snowplow event' do
         track_validation
 
-        expect_snowplow_event(category: described_class.name, action: 'file_validation', label: 'missing_entry_owner', project: project, extra: { file_path: "CODEOWNERS", line_number: 2 })
-        expect_snowplow_event(category: described_class.name, action: 'file_validation', label: 'invalid_section_format', project: project, extra: { file_path: "CODEOWNERS", line_number: 4 })
+        expect_snowplow_event(
+          category: described_class.name,
+          action: 'file_validation',
+          label: 'missing_entry_owner',
+          project: project,
+          extra: { file_path: "CODEOWNERS", line_number: 2 }
+        )
+        expect_snowplow_event(
+          category: described_class.name,
+          action: 'file_validation',
+          label: 'invalid_section_format',
+          project: project,
+          extra: { file_path: "CODEOWNERS", line_number: 4 }
+        )
       end
     end
   end

@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: GitLab Self-Managed用にGit LFSを設定します。
 title: GitLab Git Large File Storage (LFS) の管理
 ---
@@ -17,7 +17,7 @@ Gitリポジトリのサイズを大きくしたり、パフォーマンスに�
 
 Git LFSに関するユーザー向けドキュメントは、[Git Large File Storage](../../topics/git/lfs/_index.md)を参照してください。
 
-前提要件:
+前提条件:
 
 - ユーザーは、[Git LFS client](https://git-lfs.com/)バージョン1.1.0以降、または1.0.2をインストールする必要があります。
 
@@ -397,7 +397,7 @@ Helmチャートの場合は、[オブジェクトストレージ](https://docs.
 
 ピュアSSHプロトコルのサポートが有効になっていて、`git`がSSHを使用するように設定されている場合、すべてのLFS操作はSSH経由で行われます。たとえば、Git originが`git@gitlab.com:gitlab-org/gitlab.git`の場合などです。`git`と`git-lfs`が異なるプロトコルを使用するように設定することはできません。バージョン3.0以降、`git-lfs`は最初にピュアSSHプロトコルの使用を試み、サポートが有効になっていないか利用できない場合は、HTTPの使用にフォールバックします。
 
-前提要件: 
+前提条件: 
 
 - `git-lfs`バージョンは、[v3.5.1](https://github.com/git-lfs/git-lfs/releases/tag/v3.5.1)以降である必要があります。
 

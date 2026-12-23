@@ -167,6 +167,24 @@ RSpec.describe Vulnerabilities::Statistics::AdjustmentService, feature_category:
       end
     end
 
+    context 'when the project is archived only through an ancestor' do
+      let_it_be(:archived_group) { create(:group, :archived) }
+      let_it_be_with_refind(:project) { create(:project, group: archived_group) }
+
+      before do
+        create(:vulnerability, :with_finding, :critical_severity, project: project)
+      end
+
+      it 'records the statistic as archived even though the project itself is not' do
+        expect(project.archived).to be(false)
+        expect(project.self_or_ancestors_archived?).to be(true)
+
+        adjust_statistics
+
+        expect(project.vulnerability_statistic.archived).to be(true)
+      end
+    end
+
     context 'with the diff return value' do
       let_it_be(:namespace) { project.namespace }
       let(:result) { adjust_statistics }
@@ -503,6 +521,102 @@ RSpec.describe Vulnerabilities::Statistics::AdjustmentService, feature_category:
             critical: 1,
             high: 0
           )
+        end
+
+        it 'sets the actual default branch context on the record' do
+          adjust_statistics
+
+          expect(dup_project.vulnerability_statistic.security_project_tracked_context_id).to eq(correct_context.id)
+        end
+      end
+
+      describe 'security_project_tracked_context_id' do
+        subject(:tracked_context_id) do
+          adjust_statistics
+
+          tracked_project.reload.vulnerability_statistic.security_project_tracked_context_id
+        end
+
+        context 'when there is no vulnerability_statistic record for the project' do
+          it 'sets the default branch context' do
+            expect(tracked_context_id).to eq(default_context.id)
+          end
+        end
+
+        context 'when the existing vulnerability_statistic record has no tracked context' do
+          before do
+            create(:vulnerability_statistic, project: tracked_project, security_project_tracked_context_id: nil)
+          end
+
+          it 'sets the default branch context', :aggregate_failures do
+            expect { adjust_statistics }.not_to change { Vulnerabilities::Statistic.count }
+            expect(tracked_context_id).to eq(default_context.id)
+          end
+        end
+
+        context 'when the existing vulnerability_statistic record has a different tracked context' do
+          before do
+            create(:vulnerability_statistic, project: tracked_project,
+              security_project_tracked_context_id: non_default_context.id)
+          end
+
+          it 'replaces it with the default branch context' do
+            expect(tracked_context_id).to eq(default_context.id)
+          end
+        end
+
+        context 'when the project does not have a default branch context' do
+          let_it_be(:project_without_context) { create(:project, :repository) }
+          let(:project_ids) { [project_without_context.id] }
+
+          it 'leaves the tracked context empty' do
+            adjust_statistics
+
+            expect(project_without_context.vulnerability_statistic.security_project_tracked_context_id).to be_nil
+          end
+
+          context 'when the existing record already has a tracked context' do
+            before do
+              create(:vulnerability_statistic, project: project_without_context,
+                security_project_tracked_context_id: non_default_context.id)
+            end
+
+            it 'keeps the existing tracked context' do
+              adjust_statistics
+
+              expect(project_without_context.reload.vulnerability_statistic.security_project_tracked_context_id)
+                .to eq(non_default_context.id)
+            end
+          end
+        end
+
+        context 'with multiple projects' do
+          let_it_be(:other_project) { create(:project, :repository) }
+          let_it_be(:other_default_context) do
+            create(:security_project_tracked_context, :default,
+              project: other_project, context_name: other_project.default_branch)
+          end
+
+          let_it_be(:project_without_context) { create(:project, :repository) }
+
+          let(:project_ids) { [tracked_project.id, other_project.id, project_without_context.id] }
+
+          it 'sets the default branch context of each project' do
+            adjust_statistics
+
+            expect(Vulnerabilities::Statistic.by_projects(project_ids).pluck(:project_id, :security_project_tracked_context_id))
+              .to contain_exactly(
+                [tracked_project.id, default_context.id],
+                [other_project.id, other_default_context.id],
+                [project_without_context.id, nil]
+              )
+          end
+
+          it 'does not run more queries per project' do
+            control = ActiveRecord::QueryRecorder.new { described_class.new([tracked_project.id]).execute }
+
+            expect { described_class.new(project_ids).execute }.not_to exceed_query_limit(control)
+          end
         end
       end
     end

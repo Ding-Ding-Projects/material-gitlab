@@ -18,7 +18,7 @@ module StubMetrics
 
   def debug_authentication_activity_metrics
     authentication_metrics.tap do |metrics|
-      metrics.each_counter do |name, metric|
+      metrics.each_counter do |name, _metric|
         "#{name}_increment!".tap do |incrementer|
           allow(metrics).to receive(incrementer).and_wrap_original do |method|
             puts "Authentication activity metric incremented: #{name}"

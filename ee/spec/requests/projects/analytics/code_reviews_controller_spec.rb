@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Projects::Analytics::CodeReviewsController, type: :request, feature_category: :value_stream_management do
+RSpec.describe Projects::Analytics::CodeReviewsController, feature_category: :value_stream_management do
   let(:user) { create :user }
   let(:project) { create(:project) }
 
@@ -51,7 +51,7 @@ RSpec.describe Projects::Analytics::CodeReviewsController, type: :request, featu
   end
 end
 
-RSpec.describe Projects::Analytics::CodeReviewsController, type: :controller do
+RSpec.describe Projects::Analytics::CodeReviewsController, type: :controller, feature_category: :value_stream_management do
   let(:user) { create :user }
   let(:project) { create(:project) }
 

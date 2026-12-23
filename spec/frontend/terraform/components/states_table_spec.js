@@ -6,6 +6,7 @@ import { createMockDirective, getBinding } from 'helpers/vue_mock_directive';
 import { extendedWrapper } from 'helpers/vue_test_utils_helper';
 import StatesTable from '~/terraform/components/states_table.vue';
 import StateActions from '~/terraform/components/states_table_actions.vue';
+import TimeAgoTooltip from '~/vue_shared/components/time_ago_tooltip.vue';
 
 describe('StatesTable', () => {
   let wrapper;
@@ -121,11 +122,14 @@ describe('StatesTable', () => {
     ],
   };
 
-  const createComponent = async (propsData = defaultProps) => {
+  const createComponent = async (propsData = defaultProps, { delayedDeletion = false } = {}) => {
     wrapper = extendedWrapper(
       mount(StatesTable, {
         propsData,
-        provide: { projectPath: 'path/to/project' },
+        provide: {
+          projectPath: 'path/to/project',
+          glFeatures: { terraformStateDelayedDeletion: delayedDeletion },
+        },
         directives: {
           GlTooltip: createMockDirective('gl-tooltip'),
         },
@@ -151,7 +155,7 @@ describe('StatesTable', () => {
   `(
     'displays the name and locked information "$name" for line "$lineNumber"',
     ({ name, toolTipText, hasBadge, loading, lineNumber }) => {
-      const states = wrapper.findAll('[data-testid="terraform-states-table-name"]');
+      const states = wrapper.findAllByTestId('terraform-states-table-name');
       const state = states.at(lineNumber);
 
       expect(state.text()).toContain(name);
@@ -174,7 +178,7 @@ describe('StatesTable', () => {
     ${'user-3 updated 4 days ago'} | ${2}
     ${'updated 6 days ago'}        | ${3}
   `('displays the time "$updateTime" for line "$lineNumber"', ({ updateTime, lineNumber }) => {
-    const states = wrapper.findAll('[data-testid="terraform-states-table-updated"]');
+    const states = wrapper.findAllByTestId('terraform-states-table-updated');
 
     const state = states.at(lineNumber);
 
@@ -190,7 +194,7 @@ describe('StatesTable', () => {
   `(
     'displays the pipeline information for line "$lineNumber"',
     ({ pipelineText, toolTipAdded, lineNumber }) => {
-      const states = wrapper.findAll('[data-testid="terraform-states-table-pipeline"]');
+      const states = wrapper.findAllByTestId('terraform-states-table-pipeline');
       const state = states.at(lineNumber);
 
       expect(state.findComponent(GlTooltip).exists()).toBe(toolTipAdded);
@@ -203,10 +207,106 @@ describe('StatesTable', () => {
     ${defaultProps.states[0].errorMessages[0]} | ${0}
     ${defaultProps.states[3].errorMessages[0]} | ${1}
   `('displays table error message "$errorMessage"', ({ errorMessage, lineNumber }) => {
-    const states = wrapper.findAll('[data-testid="terraform-states-table-error"]');
+    const states = wrapper.findAllByTestId('terraform-states-table-error');
     const state = states.at(lineNumber);
 
     expect(state.text()).toBe(errorMessage);
+  });
+
+  describe('when terraform_state_delayed_deletion is enabled', () => {
+    const deletedState = {
+      ...defaultProps.states[5],
+      permanentDeletionAt: '2022-02-09T00:00:00Z',
+    };
+
+    describe('when the state is scheduled for deletion', () => {
+      beforeEach(() => {
+        return createComponent({ states: [deletedState] }, { delayedDeletion: true });
+      });
+
+      it('displays a pending deletion badge', () => {
+        const badge = wrapper.findByTestId('state-badge-state-6').findComponent(GlBadge);
+
+        expect(badge.text()).toBe('Pending deletion');
+      });
+
+      it('displays the permanent deletion date in the details column', () => {
+        const deletionScheduled = wrapper.findByTestId('terraform-states-table-deletion-scheduled');
+
+        expect(deletionScheduled.findComponent(TimeAgoTooltip).props('time')).toBe(
+          '2022-02-09T00:00:00Z',
+        );
+        expect(deletionScheduled.text()).toContain('Scheduled for deletion');
+      });
+    });
+
+    describe('when the grace period has ended', () => {
+      beforeEach(() => {
+        return createComponent(
+          {
+            states: [
+              {
+                ...defaultProps.states[5],
+                deletedAt: '2020-10-07T00:00:00Z',
+                permanentDeletionAt: '2020-10-14T00:00:00Z',
+              },
+            ],
+          },
+          { delayedDeletion: true },
+        );
+      });
+
+      it('displays the deletion in progress badge', () => {
+        const badge = wrapper.findByTestId('state-badge-state-6');
+
+        expect(badge.text()).toBe('Removed');
+        expect(badge.attributes('title')).toBe('Deletion in progress');
+      });
+
+      it('does not display the permanent deletion date', () => {
+        expect(wrapper.findByTestId('terraform-states-table-deletion-scheduled').exists()).toBe(
+          false,
+        );
+      });
+    });
+
+    describe('when the state is being restored', () => {
+      beforeEach(() => {
+        return createComponent(
+          { states: [{ ...deletedState, loadingRestore: true }] },
+          { delayedDeletion: true },
+        );
+      });
+
+      it('displays a loading indicator instead of the badge', () => {
+        const state = wrapper.findByTestId('terraform-states-table-name');
+
+        expect(state.findComponent(GlLoadingIcon).exists()).toBe(true);
+        expect(state.findComponent(GlBadge).exists()).toBe(false);
+        expect(state.text()).toContain('Restoring');
+      });
+    });
+  });
+
+  describe('when terraform_state_delayed_deletion is disabled', () => {
+    beforeEach(() => {
+      return createComponent({
+        states: [{ ...defaultProps.states[5], permanentDeletionAt: '2022-02-09T00:00:00Z' }],
+      });
+    });
+
+    it('displays the existing deletion badge', () => {
+      const badge = wrapper.findByTestId('state-badge-state-6');
+
+      expect(badge.text()).toBe('Removed');
+      expect(badge.attributes('title')).toBe('Deletion in progress');
+    });
+
+    it('does not display the permanent deletion date', () => {
+      expect(wrapper.findByTestId('terraform-states-table-deletion-scheduled').exists()).toBe(
+        false,
+      );
+    });
   });
 
   it('displays an actions dropdown for each state', async () => {

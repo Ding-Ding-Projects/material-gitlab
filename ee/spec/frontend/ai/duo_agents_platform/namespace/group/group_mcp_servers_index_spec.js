@@ -191,7 +191,7 @@ describe('GroupMcpServersIndex', () => {
       });
     });
 
-    it('fetches next page when next-page is emitted', async () => {
+    it('fetches the next page on next-page', async () => {
       findMcpServersIndex().vm.$emit('next-page');
       await nextTick();
 
@@ -204,7 +204,7 @@ describe('GroupMcpServersIndex', () => {
       });
     });
 
-    it('fetches previous page when prev-page is emitted', async () => {
+    it('fetches the previous page on prev-page', async () => {
       findMcpServersIndex().vm.$emit('prev-page');
       await nextTick();
 

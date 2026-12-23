@@ -24,6 +24,11 @@ module QA
             element 'save-name-visibility-settings-button'
           end
 
+          view 'app/assets/javascripts/groups/settings/components/group_general_settings.vue' do
+            element 'group-name-field'
+            element 'save-group-general-settings-button'
+          end
+
           view 'app/views/groups/settings/_lfs.html.haml' do
             element 'lfs-checkbox'
           end
@@ -53,8 +58,17 @@ module QA
             find_element('group-name-field').set name
           end
 
+          # TODO: Only click `save-group-general-settings-button` once `group_general_settings_vue` is removed.
+          # https://gitlab.com/gitlab-org/gitlab/-/work_items/634474
           def click_save_name_visibility_settings_button
-            click_element('save-name-visibility-settings-button')
+            button = nil
+
+            retry_until(sleep_interval: 1, message: 'Waiting for the general settings save button') do
+              button = %w[save-group-general-settings-button save-name-visibility-settings-button]
+                .find { |element| has_element?(element, wait: 0) }
+            end
+
+            click_element(button)
           end
 
           def set_lfs_enabled

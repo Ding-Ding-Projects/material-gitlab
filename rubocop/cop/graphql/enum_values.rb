@@ -3,8 +3,8 @@
 module RuboCop
   module Cop
     module Graphql
-      # This cop enforces the enum value conventions from the enum style guide:
-      # https://docs.gitlab.com/ee/development/api_graphql_styleguide.html#enums
+      # Enforces the enum value conventions from the enum style guide:
+      # https://docs.gitlab.com/development/api_graphql_styleguide/#enums
       #
       # @example
       #
@@ -39,7 +39,7 @@ module RuboCop
       #   end
       class EnumValues < RuboCop::Cop::Base
         MSG = "Enum values must either be an uppercase string literal or uppercased with the `upcase` method. " \
-              "See https://docs.gitlab.com/ee/development/api_graphql_styleguide.html#enums"
+              "See https://docs.gitlab.com/development/api_graphql_styleguide/#enums"
 
         # @!method enum_value(node)
         def_node_matcher :enum_value, <<~PATTERN
@@ -65,7 +65,7 @@ module RuboCop
           value_node, params = enum_value(node)
 
           return unless value_node
-          return if params.any? { deprecated?(_1) }
+          return if params.any? { |param| deprecated?(param) }
           return if upcase_literal?(value_node) || upcase_method?(value_node)
 
           add_offense(value_node)

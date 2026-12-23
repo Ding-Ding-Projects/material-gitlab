@@ -32,18 +32,20 @@ module Gitlab
 
             rpc :Health, ::Gitlab::Iam::Lookup::V1::HealthRequest, ::Gitlab::Iam::Lookup::V1::HealthResponse
             # Bounded read for the auth path. objects required and non-empty.
-            # Unresolvable subject → NOT_FOUND.
+            # Unknown subject → empty result.
             rpc :ReadRelationships, ::Gitlab::Iam::Lookup::V1::ReadRelationshipsRequest, ::Gitlab::Iam::Lookup::V1::ReadRelationshipsResponse
             # Paginated subject-first scan for UI/admin. Not on the auth path.
-            # Unresolvable subject → NOT_FOUND (distinct from empty page).
+            # Unknown subject → empty page.
             rpc :LookupResources, ::Gitlab::Iam::Lookup::V1::LookupResourcesRequest, ::Gitlab::Iam::Lookup::V1::LookupResourcesResponse
             # Paginated object-first scan for UI/admin. Not on the auth path.
             rpc :LookupSubjects, ::Gitlab::Iam::Lookup::V1::LookupSubjectsRequest, ::Gitlab::Iam::Lookup::V1::LookupSubjectsResponse
             # Paginated org-scoped scan for UI/admin. With objects set, the scan is
             # scoped to them and the caller needs a relationships-admin grant on each;
             # without objects, the whole org is returned and the caller must be the org
-            # owner. Not on the auth path. Requires an AR-scoped token from the Rails
+            # owner. subjects narrows either scan and does not change authorization.
+            # Not on the auth path. Requires an AR-scoped token from the Rails
             # token exchange; authorization is enforced in the handler.
+            # Unknown subjects match nothing.
             rpc :LookupRelationships, ::Gitlab::Iam::Lookup::V1::LookupRelationshipsRequest, ::Gitlab::Iam::Lookup::V1::LookupRelationshipsResponse
           end
 

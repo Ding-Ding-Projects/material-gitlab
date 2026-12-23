@@ -42,6 +42,7 @@ describe('BoardContent', () => {
   const errorMessage = 'Failed to update list';
   const updateListHandlerFailure = jest.fn().mockResolvedValue(updateBoardListResponse);
   const mockUpdateCache = jest.fn();
+  const onStateUpdated = jest.fn();
 
   const createComponent = ({
     props = {},
@@ -50,6 +51,7 @@ describe('BoardContent', () => {
     isIssueBoard = true,
     isEpicBoard = false,
     handler = updateListHandler,
+    activeIssuable = { listId: 1 },
   } = {}) => {
     ({
       apolloProvider: mockApollo,
@@ -88,14 +90,15 @@ describe('BoardContent', () => {
       },
       stubs: {
         BoardDrawerWrapper: stubComponent(BoardDrawerWrapper, {
+          data: () => ({ activeItem: activeIssuable, stateUpdatedHandler: onStateUpdated }),
           template: `
             <div>
               <slot
-                :active-issuable="{ listId: 1 }"
+                :active-issuable="activeItem"
                 :onDrawerClosed="() => {}"
                 :onIssuableDeleted="() => {}"
                 :onAttributeUpdated="() => {}"
-                :onStateUpdated="() => {}"/>
+                :onStateUpdated="stateUpdatedHandler"/>
             </div>`,
         }),
         EpicsSwimlanes: stubComponent(EpicsSwimlanes, {
@@ -205,6 +208,44 @@ describe('BoardContent', () => {
     it('renders BoardAddNewColumnTrigger component', () => {
       expect(wrapper.findComponent(BoardAddNewColumnTrigger).exists()).toBe(true);
     });
+
+    const columnDragStates = () =>
+      findBoardColumns().wrappers.map((column) => column.props('listDragDisabled'));
+
+    it('pauses list dragging while the form at the end of the board is open', async () => {
+      const isDraggingDisabled = () => findDraggable().vm.$attrs.disabled;
+      expect(isDraggingDisabled()).toBe(false);
+      expect(columnDragStates()).toEqual([false, false]);
+
+      await wrapper.setProps({ addColumnFormVisible: true });
+      expect(isDraggingDisabled()).toBe(true);
+      expect(columnDragStates()).toEqual([true, true]);
+
+      await wrapper.setProps({ addColumnFormVisible: false });
+      expect(isDraggingDisabled()).toBe(false);
+      expect(columnDragStates()).toEqual([false, false]);
+    });
+
+    it('pauses list dragging until all forms between columns close', async () => {
+      const isDraggingDisabled = () => findDraggable().vm.$attrs.disabled;
+      const firstColumn = () => findBoardColumns().at(0);
+      const secondColumn = () => findBoardColumns().at(1);
+
+      firstColumn().vm.$emit('set-add-column-form-visibility', true);
+      secondColumn().vm.$emit('set-add-column-form-visibility', true);
+      await nextTick();
+      expect(isDraggingDisabled()).toBe(true);
+
+      firstColumn().vm.$emit('set-add-column-form-visibility', false);
+      await nextTick();
+      expect(isDraggingDisabled()).toBe(true);
+      expect(columnDragStates()).toEqual([true, true]);
+
+      secondColumn().vm.$emit('set-add-column-form-visibility', false);
+      await nextTick();
+      expect(isDraggingDisabled()).toBe(false);
+      expect(columnDragStates()).toEqual([false, false]);
+    });
   });
 
   describe('can not admin list', () => {
@@ -247,28 +288,102 @@ describe('BoardContent', () => {
         delete Element.prototype.scrollIntoView;
       });
 
-      it('scrolls the form into view when transition completes', async () => {
+      describe('when transition completes', () => {
+        beforeEach(async () => {
+          await waitForPromises();
+          wrapper.vm.afterFormEnters();
+        });
+
+        it('scrolls the form into view', () => {
+          expect(scrollIntoViewMock).toHaveBeenCalledWith({
+            behavior: 'smooth',
+            inline: 'end',
+            block: 'nearest',
+          });
+        });
+      });
+    });
+  });
+
+  (IS_EE ? describe : describe.skip)('with epic swimlanes', () => {
+    const findSwimlanes = () => wrapper.findComponent(EpicsSwimlanes);
+    const findTrigger = () => findSwimlanes().findComponent(BoardAddNewColumnTrigger);
+    const findForm = () => findSwimlanes().findComponent(BoardAddNewColumn);
+
+    describe('when the form is hidden', () => {
+      beforeEach(async () => {
+        createComponent({ props: { isSwimlanesOn: true } });
         await waitForPromises();
+      });
 
-        wrapper.vm.afterFormEnters();
+      it('shows the trigger and not the form', () => {
+        expect(findTrigger().exists()).toBe(true);
+        expect(findForm().exists()).toBe(false);
+      });
+    });
 
-        expect(scrollIntoViewMock).toHaveBeenCalledWith({
-          behavior: 'smooth',
-          inline: 'end',
-          block: 'nearest',
+    describe('when the form is visible', () => {
+      beforeEach(async () => {
+        createComponent({ props: { isSwimlanesOn: true, addColumnFormVisible: true } });
+        await waitForPromises();
+      });
+
+      it('shows the form and not the trigger', () => {
+        expect(findForm().exists()).toBe(true);
+        expect(findTrigger().exists()).toBe(false);
+      });
+
+      describe('when the form cancels', () => {
+        beforeEach(() => {
+          findForm().vm.$emit('set-add-column-form-visibility', false);
+        });
+
+        it('asks the parent to close the form', () => {
+          expect(wrapper.emitted('set-add-column-form-visibility')).toEqual([[false]]);
         });
       });
 
-      it('scrolls the form into view via watcher', async () => {
-        createComponent({
-          props: { addColumnFormVisible: false, isSwimlanesOn: true },
+      describe('when the form finishes entering', () => {
+        let scrollIntoViewMock;
+
+        beforeEach(() => {
+          scrollIntoViewMock = jest.fn();
+          Element.prototype.scrollIntoView = scrollIntoViewMock;
+
+          findSwimlanes().findComponent({ name: 'transition' }).vm.$emit('after-enter');
         });
-        await waitForPromises();
 
-        await wrapper.setProps({ addColumnFormVisible: true });
-        await nextTick();
+        afterEach(() => {
+          delete Element.prototype.scrollIntoView;
+        });
 
-        expect(scrollIntoViewMock).toHaveBeenCalled();
+        it('scrolls the form into view', () => {
+          expect(scrollIntoViewMock).toHaveBeenCalledWith({
+            behavior: 'smooth',
+            inline: 'end',
+            block: 'nearest',
+          });
+        });
+      });
+
+      describe('when the form closes', () => {
+        beforeEach(() => wrapper.setProps({ addColumnFormVisible: false }));
+
+        it('restores the trigger', () => {
+          expect(findTrigger().exists()).toBe(true);
+          expect(findForm().exists()).toBe(false);
+        });
+      });
+
+      (IS_EE ? describe : describe.skip)('with epic swimlanes', () => {
+        it('passes the add column form visibility to the swimlanes', async () => {
+          createComponent({ props: { isSwimlanesOn: true } });
+          await waitForPromises();
+
+          await wrapper.setProps({ addColumnFormVisible: true });
+
+          expect(wrapper.findComponent(EpicsSwimlanes).props('addColumnFormVisible')).toBe(true);
+        });
       });
     });
   });
@@ -282,15 +397,62 @@ describe('BoardContent', () => {
       expect(findDrawerWrapper().exists()).toBe(true);
     });
 
-    it('updates Apollo cache when work item in the drawer is updated', () => {
-      findWorkItemDetailPanel().vm.$emit('work-item-updated', { iid: '1' });
+    describe('when work item in the drawer is updated', () => {
+      beforeEach(() => {
+        findWorkItemDetailPanel().vm.$emit('work-item-updated', { iid: '1' });
+      });
 
-      expect(mockUpdateCache).toHaveBeenCalled();
+      it('updates Apollo cache', () => {
+        expect(mockUpdateCache).toHaveBeenCalled();
+      });
+    });
+  });
+
+  describe('work item drawer state changes', () => {
+    describe('when the work item state changes from the card state', () => {
+      it.each`
+        cardClosedAt              | state
+        ${null}                   | ${'CLOSED'}
+        ${'2026-12-01T00:00:00Z'} | ${'OPEN'}
+      `('records a state update for a $state work item', ({ cardClosedAt, state }) => {
+        createComponent({ activeIssuable: { listId: 1, closedAt: cardClosedAt } });
+
+        findWorkItemDetailPanel().vm.$emit('work-item-updated', { iid: '1', state });
+
+        expect(onStateUpdated).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    describe('when the work item state matches the card state', () => {
+      it.each`
+        cardClosedAt              | state
+        ${null}                   | ${'OPEN'}
+        ${'2026-12-01T00:00:00Z'} | ${'CLOSED'}
+      `('does not record a state update for a $state work item', ({ cardClosedAt, state }) => {
+        createComponent({ activeIssuable: { listId: 1, closedAt: cardClosedAt } });
+
+        findWorkItemDetailPanel().vm.$emit('work-item-updated', { iid: '1', state });
+
+        expect(mockUpdateCache).toHaveBeenCalled();
+        expect(onStateUpdated).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('when the work item has no state', () => {
+      it('does not record a state update for a closed card', () => {
+        createComponent({ activeIssuable: { listId: 1, closedAt: '2026-12-01T00:00:00Z' } });
+
+        findWorkItemDetailPanel().vm.$emit('work-item-updated', {});
+
+        expect(mockUpdateCache).toHaveBeenCalled();
+        expect(onStateUpdated).not.toHaveBeenCalled();
+      });
     });
   });
 
   describe('when all columns cannot find active item', () => {
     beforeEach(() => {
+      removeParams.mockReturnValue('/boards');
       createComponent();
 
       findBoardColumns().wrappers.forEach((column) => {
@@ -298,8 +460,11 @@ describe('BoardContent', () => {
       });
     });
 
-    it('calls `updateHistory`', () => {
-      expect(updateHistory).toHaveBeenCalled();
+    it('removes the invalid panel parameter without adding a history entry', () => {
+      expect(updateHistory).toHaveBeenCalledWith({
+        url: '/boards',
+        replace: true,
+      });
     });
 
     it('calls `removeParams`', () => {
@@ -307,17 +472,36 @@ describe('BoardContent', () => {
     });
   });
 
-  it('handles `draggedItemId` when dragging starts', async () => {
-    createComponent();
-    await waitForPromises();
+  describe('when browser history starts another active item lookup', () => {
+    beforeEach(() => {
+      createComponent();
+      findBoardColumns().at(0).vm.$emit('cannot-find-active-item');
 
-    findBoardColumns().wrappers[0].vm.$emit('drag-start', {
-      itemId: 'gid://gitlab/WorkItems::Type/1',
+      window.dispatchEvent(new PopStateEvent('popstate'));
+      findBoardColumns().at(0).vm.$emit('cannot-find-active-item');
     });
 
-    await nextTick();
+    it('does not combine missing columns from different lookups', () => {
+      expect(updateHistory).not.toHaveBeenCalled();
+      expect(removeParams).not.toHaveBeenCalled();
+    });
+  });
 
-    expect(findBoardColumns().at(0).props('draggedItemId')).toBe('gid://gitlab/WorkItems::Type/1');
+  describe('when dragging starts', () => {
+    beforeEach(async () => {
+      createComponent();
+      await waitForPromises();
+      findBoardColumns().wrappers[0].vm.$emit('drag-start', {
+        itemId: 'gid://gitlab/WorkItems::Type/1',
+      });
+      await nextTick();
+    });
+
+    it('handles `draggedItemId`', () => {
+      expect(findBoardColumns().at(0).props('draggedItemId')).toBe(
+        'gid://gitlab/WorkItems::Type/1',
+      );
+    });
   });
 
   describe('keyboard navigation', () => {
@@ -330,12 +514,16 @@ describe('BoardContent', () => {
       expect(findBoardColumns().at(1).props('focused')).toBe(false);
     });
 
-    it('moves focus to the next column when focus-adjacent is emitted with direction 1', async () => {
-      findBoardColumns().at(0).vm.$emit('focus-adjacent', 1);
-      await nextTick();
+    describe('when focus-adjacent is emitted with direction 1', () => {
+      beforeEach(async () => {
+        findBoardColumns().at(0).vm.$emit('focus-adjacent', 1);
+        await nextTick();
+      });
 
-      expect(findBoardColumns().at(0).props('focused')).toBe(false);
-      expect(findBoardColumns().at(1).props('focused')).toBe(true);
+      it('moves focus to the next column', () => {
+        expect(findBoardColumns().at(0).props('focused')).toBe(false);
+        expect(findBoardColumns().at(1).props('focused')).toBe(true);
+      });
     });
 
     it('does not move focus beyond the last column', async () => {

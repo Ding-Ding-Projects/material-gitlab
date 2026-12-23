@@ -31,16 +31,13 @@ describe('BaseCommentForm', () => {
     markdownPreviewPath: '/preview',
   };
 
-  const createComponent = ({ props = {}, provide = {} } = {}) => {
+  const createComponent = ({ props = {} } = {}) => {
     wrapper = shallowMountExtended(BaseCommentForm, {
       propsData: {
         ...defaultProps,
         ...props,
       },
-      provide: {
-        ...defaultProvide,
-        ...provide,
-      },
+      provide: defaultProvide,
     });
   };
 
@@ -101,11 +98,17 @@ describe('BaseCommentForm', () => {
       expect(wrapper.vm.commentText).toBe(draftContent);
     });
 
-    it('uses initial value when provided', () => {
-      const initialValue = 'Initial content';
-      createComponent({ props: { initialValue } });
+    describe('when an initial value is provided', () => {
+      let initialValue;
 
-      expect(wrapper.vm.commentText).toBe(initialValue);
+      beforeEach(() => {
+        initialValue = 'Initial content';
+        createComponent({ props: { initialValue } });
+      });
+
+      it('uses initial value', () => {
+        expect(wrapper.vm.commentText).toBe(initialValue);
+      });
     });
 
     it('prefers initial value over draft', () => {
@@ -118,57 +121,81 @@ describe('BaseCommentForm', () => {
       expect(wrapper.vm.commentText).toBe(initialValue);
     });
 
-    it('updates draft when comment text changes', async () => {
-      createComponent();
-      const newText = 'New comment text';
+    describe('when comment text changes', () => {
+      let newText;
 
-      await findMarkdownEditor().vm.$emit('input', newText);
+      beforeEach(async () => {
+        createComponent();
+        newText = 'New comment text';
+        await findMarkdownEditor().vm.$emit('input', newText);
+      });
 
-      expect(updateDraft).toHaveBeenCalledWith('test-autosave-key', newText);
-      expect(wrapper.vm.commentText).toBe(newText);
+      it('updates draft', () => {
+        expect(updateDraft).toHaveBeenCalledWith('test-autosave-key', newText);
+        expect(wrapper.vm.commentText).toBe(newText);
+      });
     });
 
-    it('does not update draft when submitting', async () => {
-      createComponent({ props: { isSubmitting: true } });
-      const newText = 'New comment text';
+    describe('when submitting', () => {
+      beforeEach(async () => {
+        createComponent({ props: { isSubmitting: true } });
+        const newText = 'New comment text';
+        await findMarkdownEditor().vm.$emit('input', newText);
+      });
 
-      await findMarkdownEditor().vm.$emit('input', newText);
-
-      expect(updateDraft).not.toHaveBeenCalled();
-      expect(wrapper.vm.commentText).toBe('');
+      it('does not update draft', () => {
+        expect(updateDraft).not.toHaveBeenCalled();
+        expect(wrapper.vm.commentText).toBe('');
+      });
     });
   });
 
   describe('form submission', () => {
-    it('disables submit button when no text is provided', () => {
-      createComponent();
+    describe('when no text is provided', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(findSubmitButton().props('disabled')).toBe(true);
+      it('disables submit button', () => {
+        expect(findSubmitButton().props('disabled')).toBe(true);
+      });
     });
 
-    it('disables submit button when only whitespace is provided', async () => {
-      createComponent();
-      wrapper.vm.commentText = '   \n\t  ';
-      await nextTick();
+    describe('when only whitespace is provided', () => {
+      beforeEach(async () => {
+        createComponent();
+        wrapper.vm.commentText = '   \n\t  ';
+        await nextTick();
+      });
 
-      expect(findSubmitButton().props('disabled')).toBe(true);
+      it('disables submit button', () => {
+        expect(findSubmitButton().props('disabled')).toBe(true);
+      });
     });
 
-    it('enables submit button when text is provided', async () => {
-      createComponent();
-      wrapper.vm.commentText = 'Test comment';
-      await nextTick();
+    describe('when text is provided', () => {
+      beforeEach(async () => {
+        createComponent();
+        wrapper.vm.commentText = 'Test comment';
+        await nextTick();
+      });
 
-      expect(findSubmitButton().props('disabled')).toBe(false);
+      it('enables submit button', () => {
+        expect(findSubmitButton().props('disabled')).toBe(false);
+      });
     });
 
-    it('disables submit button when submitting', async () => {
-      createComponent({ props: { isSubmitting: true } });
-      wrapper.vm.commentText = 'Test comment';
-      await nextTick();
+    describe('when submitting', () => {
+      beforeEach(async () => {
+        createComponent({ props: { isSubmitting: true } });
+        wrapper.vm.commentText = 'Test comment';
+        await nextTick();
+      });
 
-      expect(findSubmitButton().props('disabled')).toBe(true);
-      expect(findSubmitButton().props('loading')).toBe(true);
+      it('disables submit button', () => {
+        expect(findSubmitButton().props('disabled')).toBe(true);
+        expect(findSubmitButton().props('loading')).toBe(true);
+      });
     });
 
     it('submits form successfully', async () => {
@@ -196,128 +223,163 @@ describe('BaseCommentForm', () => {
       expect(wrapper.emitted('submit')).toBeUndefined();
     });
 
-    it('does not submit when comment text is empty', async () => {
-      createComponent();
-      wrapper.vm.commentText = '';
+    describe('when comment text is empty', () => {
+      beforeEach(async () => {
+        createComponent();
+        wrapper.vm.commentText = '';
+        await findSubmitButton().vm.$emit('click');
+        await waitForPromises();
+      });
 
-      await findSubmitButton().vm.$emit('click');
-      await waitForPromises();
-
-      expect(wrapper.emitted('submit')).toBeUndefined();
+      it('does not submit', () => {
+        expect(wrapper.emitted('submit')).toBeUndefined();
+      });
     });
   });
 
   describe('submitSuccess watcher', () => {
-    it('clears draft when submitSuccess becomes true', async () => {
-      createComponent({ props: { submitSuccess: false } });
-      wrapper.vm.commentText = 'Test comment';
+    describe('when submitSuccess becomes true', () => {
+      beforeEach(async () => {
+        createComponent({ props: { submitSuccess: false } });
+        wrapper.vm.commentText = 'Test comment';
+        await wrapper.setProps({ submitSuccess: true });
+      });
 
-      await wrapper.setProps({ submitSuccess: true });
-
-      expect(clearDraft).toHaveBeenCalledWith('test-autosave-key');
+      it('clears draft', () => {
+        expect(clearDraft).toHaveBeenCalledWith('test-autosave-key');
+      });
     });
 
-    it('clears comment text when submitSuccess becomes true and clearOnSuccess is true', async () => {
-      createComponent({ props: { submitSuccess: false, clearOnSuccess: true } });
-      wrapper.vm.commentText = 'Test comment';
+    describe('when submitSuccess becomes true and clearOnSuccess is true', () => {
+      beforeEach(async () => {
+        createComponent({ props: { submitSuccess: false, clearOnSuccess: true } });
+        wrapper.vm.commentText = 'Test comment';
+        await wrapper.setProps({ submitSuccess: true });
+      });
 
-      await wrapper.setProps({ submitSuccess: true });
-
-      expect(wrapper.vm.commentText).toBe('');
-      expect(clearDraft).toHaveBeenCalledWith('test-autosave-key');
+      it('clears comment text', () => {
+        expect(wrapper.vm.commentText).toBe('');
+        expect(clearDraft).toHaveBeenCalledWith('test-autosave-key');
+      });
     });
 
-    it('does not clear comment text when submitSuccess becomes true and clearOnSuccess is false', async () => {
-      createComponent({ props: { submitSuccess: false, clearOnSuccess: false } });
-      wrapper.vm.commentText = 'Test comment';
+    describe('when submitSuccess becomes true and clearOnSuccess is false', () => {
+      beforeEach(async () => {
+        createComponent({ props: { submitSuccess: false, clearOnSuccess: false } });
+        wrapper.vm.commentText = 'Test comment';
+        await wrapper.setProps({ submitSuccess: true });
+      });
 
-      await wrapper.setProps({ submitSuccess: true });
-
-      expect(wrapper.vm.commentText).toBe('Test comment');
-      expect(clearDraft).toHaveBeenCalledWith('test-autosave-key');
+      it('does not clear comment text', () => {
+        expect(wrapper.vm.commentText).toBe('Test comment');
+        expect(clearDraft).toHaveBeenCalledWith('test-autosave-key');
+      });
     });
 
-    it('does not clear anything when submitSuccess remains false', async () => {
-      createComponent({ props: { submitSuccess: false } });
-      wrapper.vm.commentText = 'Test comment';
+    describe('when submitSuccess remains false', () => {
+      beforeEach(async () => {
+        createComponent({ props: { submitSuccess: false } });
+        wrapper.vm.commentText = 'Test comment';
+        await wrapper.setProps({ submitSuccess: false });
+      });
 
-      await wrapper.setProps({ submitSuccess: false });
-
-      expect(wrapper.vm.commentText).toBe('Test comment');
-      expect(clearDraft).not.toHaveBeenCalled();
+      it('does not clear anything', () => {
+        expect(wrapper.vm.commentText).toBe('Test comment');
+        expect(clearDraft).not.toHaveBeenCalled();
+      });
     });
 
-    it('does not clear anything when submitSuccess changes from true to false', async () => {
-      createComponent({ props: { submitSuccess: true } });
-      wrapper.vm.commentText = 'Test comment';
+    describe('when submitSuccess changes from true to false', () => {
+      beforeEach(async () => {
+        createComponent({ props: { submitSuccess: true } });
+        wrapper.vm.commentText = 'Test comment';
+        await wrapper.setProps({ submitSuccess: false });
+      });
 
-      await wrapper.setProps({ submitSuccess: false });
-
-      expect(wrapper.vm.commentText).toBe('Test comment');
-      expect(clearDraft).not.toHaveBeenCalled();
+      it('does not clear anything', () => {
+        expect(wrapper.vm.commentText).toBe('Test comment');
+        expect(clearDraft).not.toHaveBeenCalled();
+      });
     });
   });
 
   describe('cancel editing', () => {
-    it('emits cancel when cancel button is clicked and no changes', async () => {
-      createComponent();
+    describe('when cancel button is clicked and no changes', () => {
+      beforeEach(async () => {
+        createComponent();
+        await findCancelButton().vm.$emit('click');
+      });
 
-      await findCancelButton().vm.$emit('click');
-
-      expect(confirmAction).not.toHaveBeenCalled();
-      expect(clearDraft).toHaveBeenCalledWith('test-autosave-key');
-      expect(wrapper.emitted('cancel')).toHaveLength(1);
-    });
-
-    it('shows confirmation dialog when there are unsaved changes', async () => {
-      createComponent({ props: { initialValue: 'Initial' } });
-      wrapper.vm.commentText = 'Modified content';
-
-      await findCancelButton().vm.$emit('click');
-
-      expect(confirmAction).toHaveBeenCalledWith('Are you sure you want to cancel?', {
-        primaryBtnText: 'Discard changes',
-        cancelBtnText: 'Continue editing',
-        primaryBtnVariant: 'danger',
+      it('emits cancel', () => {
+        expect(confirmAction).not.toHaveBeenCalled();
+        expect(clearDraft).toHaveBeenCalledWith('test-autosave-key');
+        expect(wrapper.emitted('cancel')).toHaveLength(1);
       });
     });
 
-    it('uses custom confirmation text when provided', async () => {
-      const customConfirmText = 'Custom confirmation message';
-      createComponent({
-        props: {
-          initialValue: 'Initial',
-          confirmCancelText: customConfirmText,
-        },
+    describe('when there are unsaved changes', () => {
+      beforeEach(async () => {
+        createComponent({ props: { initialValue: 'Initial' } });
+        wrapper.vm.commentText = 'Modified content';
+        await findCancelButton().vm.$emit('click');
       });
-      wrapper.vm.commentText = 'Modified content';
 
-      await findCancelButton().vm.$emit('click');
-
-      expect(confirmAction).toHaveBeenCalledWith(customConfirmText, expect.any(Object));
+      it('shows confirmation dialog', () => {
+        expect(confirmAction).toHaveBeenCalledWith('Are you sure you want to cancel?', {
+          primaryBtnText: 'Discard changes',
+          cancelBtnText: 'Continue editing',
+          primaryBtnVariant: 'danger',
+        });
+      });
     });
 
-    it('continues editing when confirmation is cancelled', async () => {
-      confirmAction.mockResolvedValue(false);
-      createComponent({ props: { initialValue: 'Initial' } });
-      wrapper.vm.commentText = 'Modified content';
+    describe('when custom confirmation text is provided', () => {
+      let customConfirmText;
 
-      await findCancelButton().vm.$emit('click');
+      beforeEach(async () => {
+        customConfirmText = 'Custom confirmation message';
+        createComponent({
+          props: {
+            initialValue: 'Initial',
+            confirmCancelText: customConfirmText,
+          },
+        });
+        wrapper.vm.commentText = 'Modified content';
+        await findCancelButton().vm.$emit('click');
+      });
 
-      expect(wrapper.emitted('cancel')).toBeUndefined();
-      expect(clearDraft).not.toHaveBeenCalled();
+      it('uses custom confirmation text', () => {
+        expect(confirmAction).toHaveBeenCalledWith(customConfirmText, expect.any(Object));
+      });
     });
 
-    it('clears draft and resets form when confirmed', async () => {
-      confirmAction.mockResolvedValue(true);
-      createComponent({ props: { initialValue: 'Initial' } });
-      wrapper.vm.commentText = 'Modified content';
+    describe('when confirmation is cancelled', () => {
+      beforeEach(async () => {
+        confirmAction.mockResolvedValue(false);
+        createComponent({ props: { initialValue: 'Initial' } });
+        wrapper.vm.commentText = 'Modified content';
+        await findCancelButton().vm.$emit('click');
+      });
 
-      await wrapper.vm.cancelEditing();
+      it('continues editing', () => {
+        expect(wrapper.emitted('cancel')).toBeUndefined();
+        expect(clearDraft).not.toHaveBeenCalled();
+      });
+    });
 
-      expect(clearDraft).toHaveBeenCalledWith('test-autosave-key');
-      expect(wrapper.vm.commentText).toBe('Initial');
-      expect(wrapper.emitted('cancel')).toHaveLength(1);
+    describe('when confirmed', () => {
+      beforeEach(async () => {
+        confirmAction.mockResolvedValue(true);
+        createComponent({ props: { initialValue: 'Initial' } });
+        wrapper.vm.commentText = 'Modified content';
+        await wrapper.vm.cancelEditing();
+      });
+
+      it('clears draft and resets form', () => {
+        expect(clearDraft).toHaveBeenCalledWith('test-autosave-key');
+        expect(wrapper.vm.commentText).toBe('Initial');
+        expect(wrapper.emitted('cancel')).toHaveLength(1);
+      });
     });
   });
 });

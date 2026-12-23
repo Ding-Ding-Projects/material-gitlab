@@ -17,8 +17,7 @@ RSpec.describe Spam::SpamVerdictService, feature_category: :instance_resiliency 
     subject(:execute) { service.execute }
 
     before do
-      allow(service).to receive(:get_akismet_verdict).and_return(nil)
-      allow(service).to receive(:get_spamcheck_verdict).and_return(BLOCK_USER)
+      allow(service).to receive_messages(get_akismet_verdict: nil, get_spamcheck_verdict: BLOCK_USER)
     end
 
     it 'returns a block verdict' do

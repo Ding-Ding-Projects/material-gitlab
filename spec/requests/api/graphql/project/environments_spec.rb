@@ -56,6 +56,25 @@ RSpec.describe 'Project Environments query', feature_category: :continuous_deliv
     end
   end
 
+  context 'with nested environments field' do
+    let(:nested_environments_query) do
+      graphql_query_for(:project, { full_path: project.full_path }, query_nodes(:nested_environments, [:name, :size]))
+    end
+
+    let(:boundary_object) { project }
+    let(:request) { post_graphql(nested_environments_query, token: { personal_access_token: pat }) }
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      [:read_project, :read_environment] do
+      let(:skipped_data_path) { [:project, :nested_environments, :nodes, 0, :name] }
+    end
+
+    it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_project do
+      let(:parent_data_path) { %i[project] }
+      let(:field_data_path) { %i[project nested_environments] }
+    end
+  end
+
   it 'returns the specified fields of the environment', :aggregate_failures do
     production.update!(auto_stop_at: 1.day.ago, auto_delete_at: 2.days.ago, environment_type: 'review')
 

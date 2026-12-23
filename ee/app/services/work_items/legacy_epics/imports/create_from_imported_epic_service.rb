@@ -9,13 +9,6 @@ module WorkItems
           closed_at created_at updated_at last_edited_by_id updated_by_id closed_by_id state_id
         ].freeze
 
-        # Associations from lib/gitlab/import_export/group/import_export.yml handled during epic-to-work-item import.
-        # Test coverage ensures this const is updated when the YAML changes and vice versa.
-        # Be sure to update the service to handle any new import associations should this case arise.
-        ADDITIONAL_IMPORT_ASSOCIATIONS = %w[
-          award_emoji label_links parent relative_position events notes resource_state_events
-        ].freeze
-
         def initialize(group:, current_user:, epic_object:)
           @group = group
           @current_user = current_user
@@ -39,12 +32,21 @@ module WorkItems
 
         private
 
+        # @note The base class detects create services by class name, which misses this subclass.
+        #   Callbacks that run without params, such as status, would otherwise never fire for imported epics.
+        # @return [Boolean]
+        def create_service?
+          true
+        end
+
         def handle_events(work_item_epic)
           epic_object.events.each do |event|
             event["target_type"] = "WorkItem"
             event["author_id"] = work_item_epic.author_id
             event["target_id"] = work_item_epic.id
             event["group_id"] = work_item_epic.namespace.id
+            event.project = nil
+            event.personal_namespace = nil
             event.save!
           end
         end

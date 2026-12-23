@@ -5,12 +5,10 @@ module Gitlab
     module Reports
       module Sbom
         class Component
-          include Gitlab::Utils::StrongMemoize
-
           UNKNOWN_PACKAGE = "unknown"
 
-          attr_reader :ref, :component_type, :version, :path
-          attr_accessor :properties, :purl, :source_package_name, :ancestors, :licenses
+          attr_reader :ref, :component_type, :version
+          attr_accessor :properties, :purl, :source_package_name, :ancestors, :licenses, :path, :package_manager
 
           def initialize(ref:, type:, name:, purl:, version:, properties: nil, source_package_name: nil, licenses: [])
             @ref = ref
@@ -30,6 +28,13 @@ module Gitlab
 
           def ingestible?
             supported_component_type? && supported_purl_type?
+          end
+
+          # Returns why the component is not ingestible, or nil when it is.
+          def skip_reason
+            return 'unsupported component type' unless supported_component_type?
+
+            'unsupported package URL type' unless supported_purl_type?
           end
 
           def purl_type
@@ -56,11 +61,11 @@ module Gitlab
             reachability
           end
 
-          private
-
           def supported_component_type?
             ::Enums::Sbom.component_types.include?(component_type.to_sym)
           end
+
+          private
 
           def supported_purl_type?
             # the purl type is not required as per the spec: https://cyclonedx.org/docs/1.4/json/#components_items_purl

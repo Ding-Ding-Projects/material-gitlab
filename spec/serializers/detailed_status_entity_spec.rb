@@ -5,12 +5,11 @@ require 'spec_helper'
 RSpec.describe DetailedStatusEntity do
   let(:entity) { described_class.new(status) }
   let(:status) do
-    Gitlab::Ci::Status::Success.new(double('object'), double('user'))
+    Gitlab::Ci::Status::Success.new(build_stubbed(:ci_build), build_stubbed(:user))
   end
 
   before do
-    allow(status).to receive(:has_details?).and_return(true)
-    allow(status).to receive(:details_path).and_return('some/path')
+    allow(status).to receive_messages(has_details?: true, details_path: 'some/path')
   end
 
   describe '#as_json' do

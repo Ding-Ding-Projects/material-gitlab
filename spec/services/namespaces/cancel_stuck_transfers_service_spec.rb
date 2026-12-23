@@ -28,6 +28,14 @@ RSpec.describe Namespaces::CancelStuckTransfersService, feature_category: :group
           .from('transfer_in_progress').to('ancestor_inherited')
       end
 
+      it 'marks the transfer as failed' do
+        service.execute
+
+        expect(group.reload.state).to eq('ancestor_inherited')
+        expect(group.transfer_last_error)
+          .to eq(s_("TransferGroup|The transfer didn't finish and was canceled. Try again."))
+      end
+
       it 'returns the count of cancelled transfers' do
         expect(service.execute).to eq(1)
       end
@@ -77,6 +85,13 @@ RSpec.describe Namespaces::CancelStuckTransfersService, feature_category: :group
         expect { service.execute }.to change { group.reload.state }.from('transfer_scheduled').to('ancestor_inherited')
       end
 
+      it 'marks the transfer as failed' do
+        service.execute
+
+        expect(group.reload.transfer_last_error)
+          .to eq(s_("TransferGroup|The transfer didn't finish and was canceled. Try again."))
+      end
+
       it 'returns the count of cancelled transfers' do
         expect(service.execute).to eq(1)
       end
@@ -109,6 +124,14 @@ RSpec.describe Namespaces::CancelStuckTransfersService, feature_category: :group
       it 'cancels the stuck transfer' do
         expect { service.execute }.to change { project_namespace.reload.state }
           .from('transfer_in_progress').to('ancestor_inherited')
+      end
+
+      it 'marks the transfer as failed' do
+        service.execute
+
+        expect(project_namespace.reload.state).to eq('ancestor_inherited')
+        expect(project_namespace.transfer_last_error)
+          .to eq(s_("TransferProject|The transfer didn't finish and was canceled. Try again."))
       end
 
       it 'checks the correct worker lease key' do

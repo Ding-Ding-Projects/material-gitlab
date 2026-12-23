@@ -78,6 +78,34 @@ RSpec.describe JiraConnect::SyncService, feature_category: :integrations do
     end
   end
 
+  describe '#execute when Jira reports unknown issue keys' do
+    let_it_be(:project) { create(:project) }
+    let_it_be(:installation) { create(:jira_connect_installation) }
+    let_it_be(:merge_request) { create(:merge_request, source_project: project, title: 'ABC-1 Fix login') }
+
+    before do
+      create(:jira_connect_subscription, namespace: project.namespace, installation: installation)
+      stub_request(:post, "#{installation.base_url}/rest/devinfo/0.10/bulk").to_return(
+        status: 202,
+        body: { unknownIssueKeys: %w[ABC-1], acceptedDevinfoEntities: {} }.to_json,
+        headers: { 'Content-Type' => 'application/json' }
+      )
+    end
+
+    it 'logs the keys and accepted counts at info level' do
+      expect(Gitlab::IntegrationsLogger).not_to receive(:error)
+      expect(Gitlab::IntegrationsLogger).to receive(:info)
+        .with(hash_including(message: 'response from jira dev_info api')) do |entry|
+          expect(Gitlab::Json::SafeParser.parse(entry[:jira_response])).to include(
+            'unknownIssueKeys' => %w[ABC-1],
+            'acceptedEntities' => { 'commits' => 0, 'branches' => 0, 'pullRequests' => 0 }
+          )
+        end
+
+      described_class.new(project).execute(merge_requests: [merge_request])
+    end
+  end
+
   describe '#execute when the installation registered a Forge system token' do
     let_it_be(:direct_project) { create(:project) }
     let_it_be(:forge_installation) do
@@ -100,6 +128,39 @@ RSpec.describe JiraConnect::SyncService, feature_category: :integrations do
       end
 
       described_class.new(direct_project).execute(commits: [])
+    end
+  end
+
+  describe '#execute when an installation has no usable credentials' do
+    let_it_be(:project) { create(:project) }
+    let_it_be(:unusable) { create(:jira_connect_installation, :forge, jira_api_base_url: nil, forge_system_token: nil) }
+    let_it_be(:connect_installation) { create(:jira_connect_installation) }
+
+    before do
+      create(:jira_connect_subscription, namespace: project.namespace, installation: unusable)
+      create(:jira_connect_subscription, namespace: project.namespace, installation: connect_installation)
+    end
+
+    it 'skips it, logs it, and still syncs the other installations' do
+      expect(Gitlab::IntegrationsLogger).to receive(:error).with(
+        {
+          message: 'skipped jira dev_info sync: installation has no usable credentials',
+          integration: 'JiraConnect',
+          project_id: project.id,
+          project_path: project.full_path,
+          jira_connect_installation_id: unusable.id
+        }
+      )
+
+      expect_next_instance_of(
+        Atlassian::JiraConnect::Client, connect_installation.base_url, connect_installation.shared_secret
+      ) do |client|
+        expect(client).to receive(:send_info).and_return([{ status: 'success' }])
+      end
+
+      allow(Gitlab::IntegrationsLogger).to receive(:info)
+
+      described_class.new(project).execute(commits: [])
     end
   end
 end

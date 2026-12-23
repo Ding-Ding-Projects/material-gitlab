@@ -3,7 +3,6 @@
  * force-directed attraction, and repulsion.
  * Pipeline: placeNodeClusters -> applyAttraction -> applyRepulsion.
  */
-import { forceSimulation, forceLink, forceManyBody, forceCollide, forceX, forceY } from 'd3';
 import { GRAPH_DEFAULTS, ENTITY_TYPE_COLORS } from '../constants';
 
 const {
@@ -37,25 +36,6 @@ const MULTI_NEIGHBOR_PULL = 0.3;
 const REPULSION_PUSH_FACTOR = 0.5;
 const REPULSION_PUSH_MIN = 0.01;
 const OVERLAP_THRESHOLD = 0.001;
-
-// d3-force simulation parameters
-const D3_LINK_DISTANCE = 80;
-const D3_CHARGE_SMALL = -200;
-const D3_CHARGE_LARGE = -800;
-const D3_SMALL_GRAPH_THRESHOLD = 15;
-const D3_SIMULATION_TICKS = 600;
-const D3_COLLIDE_RADIUS = 8.0;
-const D3_CENTERING_STRENGTH = 0.03;
-
-// 2D target extent for the main cluster mass (p90 normalization — isolated outliers extend further).
-// Larger radius = more physical space between nodes = readable labels without zooming.
-const FLAT_TARGET_RADIUS = 50;
-// Diameter used to scatter initial positions across [-radius, +radius]
-// Percentile of node extents used for normalization — prevents isolated outlier nodes from
-// compressing the main clusters.
-const FLAT_NORMALIZE_PERCENTILE = 0.9;
-// Below this extent the layout is effectively at the origin; skip rescaling to avoid div-by-zero
-const MIN_NORMALIZE_EXTENT = 0.01;
 
 // --- Vector math primitives ---
 
@@ -469,92 +449,6 @@ export function computeSphereLayout(nodes, edges, { pullScale = 1 } = {}) {
   placeNodeClusters(nodes, edges);
   applyAttraction(nodes, adj, pullScale);
   applyRepulsion(nodes);
-}
-
-function normalizeToRadius(nodes, targetRadius) {
-  const extents = [];
-  for (const n of nodes) {
-    if (n.position) {
-      extents.push(Math.max(Math.abs(n.position.x), Math.abs(n.position.y)));
-    }
-  }
-  if (extents.length === 0) return;
-  extents.sort((a, b) => a - b);
-  // Use p90 so isolated outlier nodes don't compress the main cluster.
-  const refExtent =
-    extents[Math.min(Math.floor(extents.length * FLAT_NORMALIZE_PERCENTILE), extents.length - 1)];
-  if (refExtent < MIN_NORMALIZE_EXTENT) return;
-  const scale = targetRadius / refExtent;
-  for (const n of nodes) {
-    if (n.position) {
-      n.position.x *= scale;
-      n.position.y *= scale;
-    }
-  }
-}
-
-/**
- * Positions nodes for 2D view using d3-force simulation seeded with
- * topology-aware initial positions. Each connected subtree gets a Fibonacci
- * spiral center; nodes within a subtree start near that center so the
- * simulation settles into topology-respecting clusters without needing
- * a pure random start.
- * @mutates nodes — positions are set in place for performance.
- */
-export function computeFlatTopologicalLayout(nodes, edges) {
-  if (nodes.length === 0) return;
-
-  const groups = groupNodesBySubtree(nodes, edges);
-  const entries = Object.entries(groups);
-  const n = entries.length;
-
-  // Seed each node near its subtree center so d3 starts from a structured state.
-  const centerScale = FLAT_TARGET_RADIUS * 1.5;
-  const seedX = new Float64Array(nodes.length);
-  const seedY = new Float64Array(nodes.length);
-  entries.forEach(([, indices], i) => {
-    const cr = centerScale * Math.sqrt((i + 0.5) / n);
-    const cphi = i * GOLDEN_ANGLE;
-    const cx = cr * Math.cos(cphi);
-    const cy = cr * Math.sin(cphi);
-    const innerSpread = Math.max(4, Math.sqrt(indices.length) * 3);
-    indices.forEach((nodeIdx, j) => {
-      const nr = innerSpread * Math.sqrt((j + 0.5) / indices.length);
-      const nphi = j * GOLDEN_ANGLE + i;
-      seedX[nodeIdx] = cx + nr * Math.cos(nphi);
-      seedY[nodeIdx] = cy + nr * Math.sin(nphi);
-    });
-  });
-
-  const simNodes = nodes.map((node, i) => ({ index: i, x: seedX[i], y: seedY[i] }));
-  const simLinks = (edges || []).map((e) => ({ source: e.source, target: e.target }));
-
-  const simulation = forceSimulation(simNodes)
-    .force(
-      'link',
-      forceLink(simLinks)
-        .id((d) => d.index)
-        .distance(D3_LINK_DISTANCE),
-    )
-    .force(
-      'charge',
-      forceManyBody().strength(
-        nodes.length < D3_SMALL_GRAPH_THRESHOLD ? D3_CHARGE_SMALL : D3_CHARGE_LARGE,
-      ),
-    )
-    .force('collide', forceCollide(D3_COLLIDE_RADIUS).strength(1))
-    .force('x', forceX(0).strength(D3_CENTERING_STRENGTH))
-    .force('y', forceY(0).strength(D3_CENTERING_STRENGTH))
-    .stop();
-
-  for (let i = 0; i < D3_SIMULATION_TICKS; i += 1) simulation.tick();
-
-  for (let i = 0; i < simNodes.length; i += 1) {
-    // eslint-disable-next-line no-param-reassign -- mutates in-place by design
-    nodes[i].position = { x: simNodes[i].x, y: simNodes[i].y, z: 0 };
-  }
-
-  normalizeToRadius(nodes, FLAT_TARGET_RADIUS);
 }
 
 // --- Node styling ---

@@ -5,14 +5,32 @@ module Mcp
     module Search
       class SearchService < Base::AggregatedService
         include Gitlab::Utils::StrongMemoize
+        include Mcp::Tools::Concerns::ResourceFinder
         extend ::Gitlab::Utils::Override
+
+        LEVEL_LABELS = {
+          global: 'instance-wide',
+          group: 'group',
+          project: 'project'
+        }.freeze
+
+        NARROWER_LEVEL_ARGUMENTS = {
+          global: { group: 'group_id', project: 'project_id' },
+          group: { project: 'project_id' },
+          project: {}
+        }.freeze
 
         # description and input_schema
         # rely upon the database and are defined
         # as methods for lazy loading
-        register_version '0.1.0', {
+        register_version VERSIONS[:v0_1_0], {
+          toolset: :core,
+          human_description: 'Search across GitLab.',
           annotations: {
-            readOnlyHint: true
+            title: 'Search GitLab',
+            readOnlyHint: true,
+            idempotentHint: true,
+            openWorldHint: false
           }
         }
 
@@ -40,7 +58,56 @@ module Mcp
           )
         end
 
+        protected
+
+        override :perform_default
+        def perform_default(arguments = {})
+          error = scope_error(arguments)
+          return error if error
+
+          super
+        end
+
         private
+
+        def scope_error(arguments)
+          level = search_level(arguments).as_sym
+          scope = arguments[:scope].to_s
+          container = search_container(arguments, level)
+          return if container == :unresolved
+
+          valid_scopes = available_search_scopes(level, container)
+          return if valid_scopes.include?(scope)
+
+          message = "scope '#{scope}' is not available for #{LEVEL_LABELS[level]} search. " \
+            "Valid scopes: #{valid_scopes.join(', ')}."
+          hint = scope_hint(level, scope)
+          message = "#{message} #{hint}" if hint
+
+          Mcp::Tools::Base::Response.error(message, reason: Mcp::Tools::Base::Response::Reason::BAD_REQUEST)
+        end
+
+        def search_container(arguments, level)
+          return if level == :global
+
+          container, ability =
+            if level == :project
+              [find_project(arguments[:project_id].to_s), :read_project]
+            else
+              [find_group(arguments[:group_id].to_s), :read_group]
+            end
+
+          container && ::Ability.allowed?(current_user, ability, container) ? container : :unresolved
+        end
+
+        def scope_hint(level, scope)
+          arguments = NARROWER_LEVEL_ARGUMENTS[level].filter_map do |narrower_level, argument|
+            argument if available_search_scopes(narrower_level).include?(scope)
+          end
+          return if arguments.empty?
+
+          "To use this scope, provide #{arguments.join(' or ')}."
+        end
 
         def properties
           state_description = <<~DESC.strip
@@ -51,12 +118,14 @@ module Mcp
             Only applies to work_items and merge_requests scopes.
           DESC
 
+          scopes = %i[global group project].index_with { |context| available_search_scopes(context) }
+
           scope_description = <<~DESC.strip
             Specify the type of content to search for. Available content types vary by search context:
 
-            - GitLab instance: #{available_search_scopes(:global).join(', ')}
-            - Group: #{available_search_scopes(:group).join(', ')}
-            - Project: #{available_search_scopes(:project).join(', ')}
+            - GitLab instance: #{scopes[:global].join(', ')}
+            - Group: #{scopes[:group].join(', ')}
+            - Project: #{scopes[:project].join(', ')}
 
             Examples:
             - Use "work_items" to search for issues, tasks, epics, and other work items
@@ -69,7 +138,7 @@ module Mcp
           order_by_description = <<~DESC.strip
             Specify how to order search results.
             - Allowed values: created_at only
-            - Default behavior:
+            - When omitted:
               * Basic search: sorted by created_at descending
               * Advanced search: sorted by relevance
           DESC
@@ -77,12 +146,12 @@ module Mcp
           sort_description = <<~DESC.strip
             Specify the sort direction for results. Works with order_by parameter
             - Allowed values: asc, desc
-            - Default: desc
           DESC
 
           properties_hash = {
             scope: {
               type: 'string',
+              enum: scopes.values.flatten.uniq,
               description: scope_description
             },
             search: {
@@ -91,11 +160,11 @@ module Mcp
             },
             group_id: {
               type: 'string',
-              description: 'Provide to search within a group. The ID or URL-encoded path of the group'
+              description: 'Provide to search within a group. The ID or full path of the group'
             },
             project_id: {
               type: 'string',
-              description: 'Provide to search within a project. The ID or URL-encoded path of the project'
+              description: 'Provide to search within a project. The ID or full path of the project'
             },
             state: {
               type: 'string',
@@ -122,6 +191,11 @@ module Mcp
         def description_parts
           [
             'Search across GitLab with automatic selection of the best available search method.',
+            'Requires `scope` and `search` (for example, `{"scope": "work_items", "search": "rate limit"}`).',
+            'Set `scope` to the type of content to find (for example, `blobs` for code, `work_items`, ' \
+              '`merge_requests`, `commits`, `notes`, `projects`); see the `scope` parameter for the ' \
+              'scopes available at each level. Keyword search matches exact terms. To list work items by ' \
+              'author, labels, or milestone without a search term, use list_work_items instead.',
             '',
             "**Capabilities:** #{search_capabilities.join(', ')}",
             '',
@@ -168,8 +242,8 @@ module Mcp
           end
         end
 
-        def available_search_scopes(context)
-          ::Search::Scopes.available_for_context(context: context, include_api_only: false)
+        def available_search_scopes(context, container = nil)
+          ::Search::Scopes.available_for_context(context: context, container: container, include_api_only: false)
         end
 
         # overridden in EE

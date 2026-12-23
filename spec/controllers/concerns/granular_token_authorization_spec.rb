@@ -37,7 +37,7 @@ RSpec.describe GranularTokenAuthorization, feature_category: :permissions do
 
   # Mirror what the auth finders record on the request.
   before do
-    ::Current.token_info = token && { token_type: 'PersonalAccessToken', token_id: token.id }
+    ::Current.token_info = token && { token_type: token.class.name, token_id: token.id }
   end
 
   def granular_pat(permissions:, boundary: project)
@@ -125,6 +125,71 @@ RSpec.describe GranularTokenAuthorization, feature_category: :permissions do
       end
     end
 
+    context 'when the project is public and the token has no scope' do
+      let_it_be(:public_project) { create(:project, :public, :repository, developers: user) }
+
+      let(:harness_project) { public_project }
+      let(:token) { create(:granular_pat, user: user) }
+
+      context "with a format served as the token's user" do
+        include DesignManagementTestHelpers
+
+        where(:request_format) { %i[rss ics design] }
+
+        before do
+          enable_design_management
+        end
+
+        with_them do
+          it 'renders 404' do
+            authorize
+
+            expect(harness.rendered_404).to be(true)
+          end
+        end
+      end
+
+      context 'with a format that returns the same data to every reader' do
+        where(:request_format) { %i[archive download] }
+
+        with_them do
+          it 'does not deny the request' do
+            authorize
+
+            expect(harness.rendered_404).to be_nil
+          end
+
+          context "with the format's default permission passed explicitly" do
+            let(:permission) { described_class::GRANULAR_FORMAT_PERMISSIONS[request_format] }
+
+            it 'does not deny the request' do
+              authorize
+
+              expect(harness.rendered_404).to be_nil
+            end
+          end
+        end
+      end
+
+      context 'with such a format and a permission other than its default' do
+        # Each format with the other's default: both are reads anonymous users have on the project.
+        where(:request_format, :permission) do
+          [
+            [:archive, :read_release],
+            [:download, :download_code]
+          ]
+        end
+
+        with_them do
+          it 'renders 404' do
+            authorize
+
+            expect(harness.rendered_404).to be(true)
+          end
+        end
+      end
+    end
+
     context 'on a user boundary (no project or group in the request)' do
       let(:request_format) { :rss }
       let(:harness_project) { nil }
@@ -176,6 +241,70 @@ RSpec.describe GranularTokenAuthorization, feature_category: :permissions do
     end
   end
 
+  context 'when authenticated with an OAuth access token' do
+    let_it_be(:application) { create(:oauth_application) }
+
+    context 'when the token is granular' do
+      let(:token) { create(:oauth_access_token, :granular, resource_owner: user, application: application) }
+
+      context 'when the consent grant carries the required permission for the request format' do
+        before do
+          create(:oauth_consent_grant, user: user, application: application,
+            boundary: ::Authz::Boundary.for(project), permissions: :download_code)
+        end
+
+        it 'does not deny the request' do
+          authorize
+
+          expect(harness.rendered_404).to be_nil
+        end
+      end
+
+      context 'when the consent grant is missing the required permission for the request format' do
+        before do
+          create(:oauth_consent_grant, user: user, application: application,
+            boundary: ::Authz::Boundary.for(project), permissions: :read_code)
+        end
+
+        it 'renders 404' do
+          authorize
+
+          expect(harness.rendered_404).to be(true)
+        end
+      end
+
+      context 'without a consent grant' do
+        it 'renders 404' do
+          authorize
+
+          expect(harness.rendered_404).to be(true)
+        end
+      end
+    end
+
+    context 'when the token is legacy' do
+      let(:token) { create(:oauth_access_token, resource_owner: user, application: application, scopes: ['api']) }
+
+      it 'does not deny the request' do
+        authorize
+
+        expect(harness.rendered_404).to be_nil
+      end
+    end
+  end
+
+  context 'when authenticated with another token type' do
+    let(:token) { create(:deploy_token, projects: [project]) }
+
+    it 'does not run the granular check' do
+      expect(::Authz::Tokens::AuthorizeGranularScopesService).not_to receive(:new)
+
+      authorize
+
+      expect(harness.rendered_404).to be_nil
+    end
+  end
+
   describe 'authentication_result-based authorization' do
     let(:authentication_result) do
       Gitlab::Auth::Result.new(user, project, :personal_access_token, [], { personal_access_token: token })
@@ -193,8 +322,8 @@ RSpec.describe GranularTokenAuthorization, feature_category: :permissions do
       instance
     end
 
-    describe '#granular_personal_access_token' do
-      subject { helper.send(:granular_personal_access_token) }
+    describe '#granular_access_token' do
+      subject { helper.send(:granular_access_token) }
 
       context 'with a granular personal access token' do
         let(:token) { create(:granular_pat, user: user) }
@@ -220,10 +349,34 @@ RSpec.describe GranularTokenAuthorization, feature_category: :permissions do
 
         it { is_expected.to be_nil }
       end
+
+      context 'with an OAuth access token' do
+        let(:authentication_result) do
+          Gitlab::Auth::Result.new(user, nil, :oauth, [], { oauth_access_token: token })
+        end
+
+        context 'when the token is granular' do
+          let(:token) { build(:oauth_access_token, :granular, resource_owner: user) }
+
+          it { is_expected.to eq(token) }
+        end
+
+        context 'when the token is legacy' do
+          let(:token) { build(:oauth_access_token, resource_owner: user, scopes: ['api']) }
+
+          it { is_expected.to be_nil }
+        end
+
+        context 'when the token is an IAM OAuth token' do
+          let(:token) { instance_double(Authn::Tokens::IamOauthToken, id: 'jti') }
+
+          it { is_expected.to be_nil }
+        end
+      end
     end
 
-    describe '#pat_authorized?' do
-      subject { helper.send(:pat_authorized?, project, :download_code) }
+    describe '#access_token_authorized?' do
+      subject { helper.send(:access_token_authorized?, project, :download_code) }
 
       context 'with a granular personal access token' do
         let(:boundary) { ::Authz::Boundary.for(project) }
@@ -240,15 +393,20 @@ RSpec.describe GranularTokenAuthorization, feature_category: :permissions do
 
           it { is_expected.to be(false) }
         end
+      end
 
-        context 'when the granular_personal_access_tokens feature flag is disabled' do
-          let(:permissions) { :download_code }
+      context 'with a granular personal access token without scope on a public project' do
+        let_it_be(:public_project) { create(:project, :public, developers: user) }
 
-          before do
-            stub_feature_flags(granular_personal_access_tokens: false)
-          end
+        let(:token) { create(:granular_pat, user: user) }
 
-          it { is_expected.to be(false) }
+        it 'denies the request' do
+          expect(helper.send(:access_token_authorized?, public_project, :download_code)).to be(false)
+        end
+
+        it 'permits the request when the caller allows public access' do
+          expect(helper.send(:access_token_authorized?, public_project, :download_code, allow_public_access: true))
+            .to be(true)
         end
       end
 
@@ -266,6 +424,52 @@ RSpec.describe GranularTokenAuthorization, feature_category: :permissions do
               granular_tokens_enforced_after: Date.current
             )
           end
+
+          it { is_expected.to be(false) }
+        end
+      end
+
+      context 'with a legacy OAuth access token' do
+        let(:token) { build(:oauth_access_token, resource_owner: user, scopes: ['api']) }
+        let(:authentication_result) do
+          Gitlab::Auth::Result.new(user, nil, :oauth, [], { oauth_access_token: token })
+        end
+
+        it { is_expected.to be(true) }
+
+        context 'when the namespace enforces granular tokens' do
+          before do
+            group.namespace_settings.update!(
+              enforce_granular_tokens: true,
+              granular_tokens_enforced_after: Date.current
+            )
+          end
+
+          it { is_expected.to be(true) }
+        end
+      end
+
+      context 'with a granular OAuth access token' do
+        let_it_be(:application) { create(:oauth_application) }
+
+        let(:token) { create(:oauth_access_token, :granular, resource_owner: user, application: application) }
+        let(:authentication_result) do
+          Gitlab::Auth::Result.new(user, nil, :oauth, [], { oauth_access_token: token })
+        end
+
+        before do
+          create(:oauth_consent_grant, user: user, application: application,
+            boundary: ::Authz::Boundary.for(project), permissions: permissions)
+        end
+
+        context 'when the consent grant has the required permission' do
+          let(:permissions) { :download_code }
+
+          it { is_expected.to be(true) }
+        end
+
+        context 'when the consent grant is missing the required permission' do
+          let(:permissions) { :push_code }
 
           it { is_expected.to be(false) }
         end

@@ -9,7 +9,7 @@ RSpec.describe Tasks::Gitlab::CustomRoles::CheckDocsTask, feature_category: :per
   let(:docs_path) { Rails.root.join(docs_dir, 'abilities.md') }
   let(:template_erb_path) { Rails.root.join("tooling/custom_roles/docs/templates/custom_abilities.md.erb") }
 
-  let(:stub_definitions) do
+  def stub_definitions
     expect(::MemberRole).to receive(:all_customizable_permissions).and_return(updated_definitions)
   end
 

@@ -28,6 +28,18 @@ RSpec.describe Security::Ingestion::TrackedContextFinder, feature_category: :vul
             is_default: true
           )
         end
+
+        context 'when another transaction is creating the tracked context' do
+          before do
+            service = instance_double(described_class::SERVICE_CLASS)
+            allow(service).to receive(:execute!).and_raise(Security::ProjectTrackedContexts::BusyError, 'Please retry')
+            allow(described_class::SERVICE_CLASS).to receive(:from_pipeline).with(pipeline).and_return(service)
+          end
+
+          it 'raises a BusyError so the job is retried' do
+            expect { find_or_create }.to raise_error(Security::ProjectTrackedContexts::BusyError, 'Please retry')
+          end
+        end
       end
 
       context 'when tracked context already exists' do

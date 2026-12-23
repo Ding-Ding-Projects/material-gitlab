@@ -126,7 +126,7 @@ export default {
       return Boolean(this.framework.default);
     },
     associatedProjectsTitle() {
-      return this.$options.i18n.associatedProjects;
+      return s__('ComplianceFrameworksReport|Associated Projects');
     },
     associatedProjectsCount() {
       return this.projects.count;
@@ -138,7 +138,7 @@ export default {
       return this.framework.securityPolicies.pageInfo?.hasNextPage;
     },
     policiesTitle() {
-      return this.$options.i18n.policies;
+      return s__('ComplianceFrameworksReport|Policies');
     },
     policiesCount() {
       return this.hasMorePolicies ? `${this.policies.length}+` : this.policies.length;
@@ -197,11 +197,11 @@ export default {
     },
     async copyFrameworkIdToClipboard() {
       await copyToClipboard(String(this.normalisedFrameworkId));
-      this.$toast.show(this.$options.i18n.copyFrameworkIdToastText);
+      this.$toast.show(s__('ComplianceFrameworksReport|Framework ID copied to clipboard.'));
     },
     async copyControlIdToClipboard(control) {
       await copyToClipboard(String(getIdFromGraphQLId(control.id)));
-      this.$toast.show(this.$options.i18n.copyControlIdToastText);
+      this.$toast.show(s__('ComplianceFrameworksReport|Control ID copied to clipboard.'));
     },
     getControls(expression) {
       return getControls(expression, this.controls);
@@ -215,26 +215,8 @@ export default {
   EXTERNAL_CONTROL_LABEL,
   CONTROL_TYPE_EXTERNAL: 'external',
   i18n: {
-    defaultFramework: s__('ComplianceFrameworksReport|Default'),
-    editFramework: s__('ComplianceFrameworksReport|Edit framework'),
-    editFrameworkButtonMessage: s__(
-      'ComplianceFrameworks|You must edit the compliance framework in top-level group %{linkStart}namespace%{linkEnd}',
-    ),
     tooltipMessageNoAccess: mainI18n.tooltipMessageNoAccess,
-    frameworkIdTitle: s__('ComplianceFrameworksReport|Compliance framework ID'),
-    frameworkIdPopoverTitle: s__('ComplianceFrameworksReport|Using the ID'),
-    frameworkIdPopoverText: s__(
-      'ComplianceFrameworksReport|Use the compliance framework ID in configuration or API requests. %{linkStart}Learn more.%{linkEnd}',
-    ),
     copyIdButtonText: s__('ComplianceFrameworksReport|Copy ID'),
-    copyFrameworkIdToastText: s__('ComplianceFrameworksReport|Framework ID copied to clipboard.'),
-    copyControlIdToastText: s__('ComplianceFrameworksReport|Control ID copied to clipboard.'),
-    frameworkDescription: s__('ComplianceFrameworksReport|Description'),
-    associatedProjects: s__('ComplianceFrameworksReport|Associated Projects'),
-    policies: s__('ComplianceFrameworksReport|Policies'),
-    complianceRequirements: s__('ComplianceFrameworksReport|Requirements'),
-    controls: s__('ComplianceFrameworksReport|Controls'),
-    noControlsText: s__('ComplianceFrameworksReport|No controls'),
   },
 };
 </script>
@@ -248,14 +230,14 @@ export default {
   >
     <template v-if="framework" #title>
       <div class="gl-flex gl-flex-wrap gl-items-center gl-gap-4">
-        <h2 class="gl-heading-2" data-testid="framework-name">
+        <h2 class="gl-heading-scale-500 gl-mb-5" data-testid="framework-name">
           {{ framework.name }}
         </h2>
         <gl-label
           v-if="defaultFramework"
           class="gl-mb-5"
           :background-color="framework.color"
-          :title="$options.i18n.defaultFramework"
+          :title="s__('ComplianceFrameworksReport|Default')"
         />
       </div>
     </template>
@@ -270,7 +252,11 @@ export default {
       >
         <gl-sprintf
           v-if="canAccessRootAncestorComplianceCenter"
-          :message="$options.i18n.editFrameworkButtonMessage"
+          :message="
+            s__(
+              'ComplianceFrameworks|You must edit the compliance framework in top-level group %{linkStart}namespace%{linkEnd}',
+            )
+          "
         >
           <template #link>
             <gl-link :href="rootAncestor.complianceCenterPath">{{ rootAncestor.name }}</gl-link>
@@ -290,7 +276,7 @@ export default {
           data-testid="edit-framework-btn"
           @click="$emit('edit', framework)"
         >
-          {{ $options.i18n.editFramework }}
+          {{ s__('ComplianceFrameworksReport|Edit framework') }}
         </gl-button>
       </span>
     </template>
@@ -300,20 +286,26 @@ export default {
         <div data-testid="sidebar-id" class="gl-mb-5 gl-px-5">
           <div class="gl-flex gl-items-baseline">
             <h3 class="gl-heading-3" data-testid="sidebar-id-title">
-              {{ $options.i18n.frameworkIdTitle }}
+              {{ s__('ComplianceFrameworksReport|Compliance framework ID') }}
             </h3>
             <help-icon id="framework-id-info" class="gl-mb-5 gl-ml-3" />
             <gl-popover
               target="framework-id-info"
               placement="top"
               boundary="viewport"
-              :title="$options.i18n.frameworkIdPopoverTitle"
+              :title="s__('ComplianceFrameworksReport|Using the ID')"
             >
-              <gl-sprintf :message="$options.i18n.frameworkIdPopoverText">
+              <gl-sprintf
+                :message="
+                  s__(
+                    'ComplianceFrameworksReport|Use the compliance framework ID in configuration or API requests. %{linkStart}Learn more.%{linkEnd}',
+                  )
+                "
+              >
                 <template #link="{ content }">
                   <gl-link
                     :href="$options.POLICY_SCOPES_DOCS_URL"
-                    target="blank"
+                    target="_blank"
                     rel="noopener noreferrer nofollow"
                   >
                     {{ content }}
@@ -335,7 +327,7 @@ export default {
         </div>
         <div class="gl-border-t gl-mb-5 gl-px-5">
           <h3 class="gl-heading-3 gl-mt-5" data-testid="sidebar-description-title">
-            {{ $options.i18n.frameworkDescription }}
+            {{ s__('ComplianceFrameworksReport|Description') }}
           </h3>
           <span data-testid="sidebar-description">
             {{ framework.description }}
@@ -346,7 +338,7 @@ export default {
           <div class="gl-border-t gl-mb-5">
             <div class="gl-flex gl-items-center gl-gap-1">
               <h3 data-testid="sidebar-requirements-title" class="gl-heading-3 gl-mt-5 gl-px-5">
-                {{ $options.i18n.complianceRequirements }}
+                {{ s__('ComplianceFrameworksReport|Requirements') }}
               </h3>
               <gl-badge class="gl-ml-2" variant="neutral" data-testid="requirements-count-badge">
                 <template v-if="$apollo.queries.controls.loading">
@@ -361,7 +353,9 @@ export default {
               </template>
               <template #default="{ item: requirement }">
                 <template v-if="requirement.complianceRequirementsControls.nodes.length">
-                  <h4 class="gl-font-bold gl-text-default">{{ $options.i18n.controls }}:</h4>
+                  <h4 class="gl-font-bold gl-text-default">
+                    {{ s__('ComplianceFrameworksReport|Controls') }}:
+                  </h4>
                   <ul class="-gl-ml-6">
                     <li
                       v-for="control in controlsForRequirement(
@@ -386,7 +380,9 @@ export default {
                   </ul>
                 </template>
                 <template v-else>
-                  <p class="gl-mt-3 gl-text-subtle">{{ $options.i18n.noControlsText }}</p>
+                  <p class="gl-mt-3 gl-text-subtle">
+                    {{ s__('ComplianceFrameworksReport|No controls') }}
+                  </p>
                 </template>
               </template>
             </drawer-accordion>
@@ -410,7 +406,7 @@ export default {
               :key="associatedProject.id"
               class="gl-mt-1"
             >
-              <gl-link :href="associatedProject.webUrl">{{ associatedProject.name }}</gl-link>
+              <gl-link :href="associatedProject.webPath">{{ associatedProject.name }}</gl-link>
             </li>
           </ul>
           <gl-button

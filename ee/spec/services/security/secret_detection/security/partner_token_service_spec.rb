@@ -4,15 +4,23 @@ require 'spec_helper'
 
 RSpec.describe Security::SecretDetection::Security::PartnerTokenService, feature_category: :secret_detection do
   let_it_be(:project) { create(:project) }
+  let(:expected_finding_type) { :security }
+  let(:expected_token_status_model) { ::Security::FindingTokenStatus }
+  let(:expected_unique_by_column) { :security_finding_id }
   let_it_be(:pipeline) { create(:ci_pipeline, project: project) }
   let_it_be(:scan) { create(:security_scan, pipeline: pipeline, scan_type: :secret_detection, project: project) }
 
   # Helpers for shared examples
   let_it_be(:findings) { create_list(:security_finding, 3, scan: scan) }
   let_it_be(:finding) { create(:security_finding, scan: scan) }
-  let(:expected_finding_type) { :security }
-  let(:expected_token_status_model) { ::Security::FindingTokenStatus }
-  let(:expected_unique_by_column) { :security_finding_id }
+
+  let(:gss_finding) { finding_with_identifier_type(::Security::SecretDetection::RuleIdentifiers::GSS_TYPE) }
+  let(:gitleaks_finding) { finding_with_identifier_type(::Security::SecretDetection::RuleIdentifiers::GITLEAKS_TYPE) }
+
+  def finding_with_identifier_type(type)
+    create(:security_finding, :with_finding_data, scan: scan,
+      identifiers: [{ external_type: type, external_id: 'AWS' }])
+  end
 
   it_behaves_like 'partner token service'
 
@@ -99,7 +107,7 @@ RSpec.describe Security::SecretDetection::Security::PartnerTokenService, feature
           finding_data: {
             'identifiers' => [
               {
-                'external_type' => 'gitleaks_rule_id',
+                'external_type' => ::Security::SecretDetection::RuleIdentifiers::GITLEAKS_TYPE,
                 'external_id' => 'AWS'
               }
             ]

@@ -33,13 +33,13 @@ export default {
   >
     <div :class="stacked ? 'gl-pl-0 gl-pr-0' : 'gl-col-lg-4 gl-pl-0 gl-pr-9'">
       <h2 v-if="heading" class="gl-mt-0 gl-text-size-h2">{{ heading }}</h2>
-      <slot v-else name="heading"></slot>
-      <slot name="description"></slot>
+      <slot v-else name="heading" />
+      <slot name="description" />
     </div>
 
     <div :class="stacked ? 'gl-pl-0 gl-pr-0' : 'gl-col-lg-8 gl-pl-0 gl-pr-0'">
       <section-loader v-if="isLoading" />
-      <slot v-else name="features"></slot>
+      <slot v-else name="features" />
     </div>
   </div>
 </template>

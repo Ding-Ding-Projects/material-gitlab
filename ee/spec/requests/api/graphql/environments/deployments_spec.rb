@@ -12,7 +12,7 @@ RSpec.describe 'Environments Deployments query', feature_category: :continuous_d
 
   let(:user) { developer }
 
-  subject { post_graphql(query, current_user: user) }
+  subject(:execute_query) { post_graphql(query, current_user: user) }
 
   context 'when requesting user permissions' do
     before_all do
@@ -39,7 +39,7 @@ RSpec.describe 'Environments Deployments query', feature_category: :continuous_d
     end
 
     it 'limits the result', :aggregate_failures do
-      subject
+      execute_query
 
       expect_graphql_errors_to_include('"approveDeployment" field can be requested only ' \
                                        'for 1 DeploymentPermissions(s) at a time.')

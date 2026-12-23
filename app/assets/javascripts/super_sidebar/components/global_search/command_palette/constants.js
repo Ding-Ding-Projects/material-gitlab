@@ -1,4 +1,4 @@
-import { s__ } from '~/locale';
+import { __, s__ } from '~/locale';
 
 export const COMMAND_HANDLE = '>';
 export const USER_HANDLE = '@';
@@ -41,7 +41,7 @@ export const USERS_GROUP_TITLE = s__('GlobalSearch|Users');
 export const PAGES_GROUP_TITLE = s__('CommandPalette|Pages');
 export const PROJECTS_GROUP_TITLE = s__("GlobalSearch|Projects I'm a member of");
 export const GROUPS_GROUP_TITLE = s__("GlobalSearch|Groups I'm a member of");
-export const ISSUES_GROUP_TITLE = s__('GlobalSearch|Issues');
+export const ISSUES_GROUP_TITLE = __('Issues');
 export const PATH_GROUP_TITLE = s__('CommandPalette|Project files');
 export const SETTINGS_GROUP_TITLE = s__('CommandPalette|Settings');
 

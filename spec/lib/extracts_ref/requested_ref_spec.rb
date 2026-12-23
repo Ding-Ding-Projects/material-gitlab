@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe ExtractsRef::RequestedRef, feature_category: :source_code_management do
   describe '#find' do
-    subject { described_class.new(project.repository, ref_type: ref_type, ref: ref).find }
+    subject(:found_ref) { described_class.new(project.repository, ref_type: ref_type, ref: ref).find }
 
     let_it_be(:project) { create(:project, :repository) }
     let(:ref_type) { nil }
@@ -72,8 +72,8 @@ RSpec.describe ExtractsRef::RequestedRef, feature_category: :source_code_managem
           RepoHelpers.sample_commit.id
 
         it 'returns the commit' do
-          expect(subject[:ref_type]).to be_nil
-          expect(subject[:commit].id).to eq(ref)
+          expect(found_ref[:ref_type]).to be_nil
+          expect(found_ref[:commit].id).to eq(ref)
         end
       end
     end
@@ -86,16 +86,16 @@ RSpec.describe ExtractsRef::RequestedRef, feature_category: :source_code_managem
       let(:ref) { tag_name }
 
       it 'returns the tag commit' do
-        expect(subject[:ref_type]).to eq('tags')
-        expect(subject[:commit].id).to eq(tag_sha)
+        expect(found_ref[:ref_type]).to eq('tags')
+        expect(found_ref[:commit].id).to eq(tag_sha)
       end
 
       context 'when branch is missing' do
         it 'does not call FindBranch for performance reasons' do
           expect(project.repository).not_to receive(:find_branch)
 
-          expect(subject[:ref_type]).to eq('tags')
-          expect(subject[:commit].id).to eq(tag_sha)
+          expect(found_ref[:ref_type]).to eq('tags')
+          expect(found_ref[:commit].id).to eq(tag_sha)
         end
       end
 
@@ -109,9 +109,9 @@ RSpec.describe ExtractsRef::RequestedRef, feature_category: :source_code_managem
           RepoHelpers.sample_commit.id
 
         it 'returns the tag commit' do
-          expect(subject[:ref_type]).to eq('tags')
-          expect(subject[:commit].id).to eq(tag_sha)
-          expect(subject[:ambiguous]).to be_truthy
+          expect(found_ref[:ref_type]).to eq('tags')
+          expect(found_ref[:commit].id).to eq(tag_sha)
+          expect(found_ref[:ambiguous]).to be_truthy
         end
       end
     end
@@ -124,16 +124,16 @@ RSpec.describe ExtractsRef::RequestedRef, feature_category: :source_code_managem
       end
 
       it 'returns the branch commit' do
-        expect(subject[:ref_type]).to eq('heads')
-        expect(subject[:commit].id).to eq(branch_sha)
+        expect(found_ref[:ref_type]).to eq('heads')
+        expect(found_ref[:commit].id).to eq(branch_sha)
       end
 
       context 'when tag is missing' do
         it 'does not call FindTag for performance reasons' do
           expect(project.repository).not_to receive(:find_tag)
 
-          expect(subject[:ref_type]).to eq('heads')
-          expect(subject[:commit].id).to eq(branch_sha)
+          expect(found_ref[:ref_type]).to eq('heads')
+          expect(found_ref[:commit].id).to eq(branch_sha)
         end
       end
     end
@@ -142,8 +142,8 @@ RSpec.describe ExtractsRef::RequestedRef, feature_category: :source_code_managem
       let(:ref) { branch_sha.first(8) }
 
       it 'returns the commit' do
-        expect(subject[:ref_type]).to be_nil
-        expect(subject[:commit].id).to eq(branch_sha)
+        expect(found_ref[:ref_type]).to be_nil
+        expect(found_ref[:commit].id).to eq(branch_sha)
       end
     end
 
@@ -151,8 +151,8 @@ RSpec.describe ExtractsRef::RequestedRef, feature_category: :source_code_managem
       let(:ref) { SecureRandom.uuid }
 
       it 'returns the commit' do
-        expect(subject[:ref_type]).to be_nil
-        expect(subject[:commit]).to be_nil
+        expect(found_ref[:ref_type]).to be_nil
+        expect(found_ref[:commit]).to be_nil
       end
     end
 
@@ -164,9 +164,9 @@ RSpec.describe ExtractsRef::RequestedRef, feature_category: :source_code_managem
       end
 
       it 'returns the commit' do
-        expect(subject[:ref_type]).to be_nil
-        expect(subject[:commit].id).to eq(branch_sha)
-        expect(subject[:ambiguous]).to be_truthy
+        expect(found_ref[:ref_type]).to be_nil
+        expect(found_ref[:commit].id).to eq(branch_sha)
+        expect(found_ref[:ambiguous]).to be_truthy
       end
     end
   end

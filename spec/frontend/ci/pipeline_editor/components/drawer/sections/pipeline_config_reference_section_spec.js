@@ -20,7 +20,6 @@ describe('Pipeline config reference section', () => {
       provide: {
         ...defaultProvide,
       },
-      stubs: ['gl-emoji'],
     });
   };
 
@@ -43,7 +42,7 @@ describe('Pipeline config reference section', () => {
   });
 
   it('renders the content', () => {
-    expect(wrapper.text()).toContain(wrapper.vm.$options.i18n.firstParagraph);
+    expect(wrapper.text()).toContain('Resources to help with your CI/CD configuration:');
   });
 
   it('renders the links', () => {

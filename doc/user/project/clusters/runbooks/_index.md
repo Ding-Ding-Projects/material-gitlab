@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Runbooks
 description: Executable runbooks, automation, troubleshooting, and operations.
 ---
@@ -25,13 +25,13 @@ Historically, runbooks took the form of a decision tree or a detailed
 step-by-step guide depending on the condition or system.
 
 Modern implementations have introduced the concept of an "executable
-runbooks", where, along with a well-defined process, operators can execute
+runbook", where, along with a well-defined process, operators can execute
 pre-written code blocks or database queries against a given environment.
 
 ## Executable Runbooks
 
 The JupyterHub app offered with the GitLab Kubernetes integration now ships
-with Nurtch's Rubix library, providing a simple way to create DevOps
+with Nurtch Rubix library, providing a simple way to create DevOps
 runbooks. A sample runbook is provided, showcasing common operations. While
 Rubix makes it simple to create common Kubernetes and AWS workflows, you can
 also create them manually without Rubix.
@@ -49,7 +49,7 @@ To create an executable runbook, you need:
   [GitLab agent for Kubernetes](../../../clusters/agent/_index.md).
 - **Ingress** - Ingress can provide load balancing, SSL termination, and name-based
   virtual hosting. It acts as a web proxy for your applications.
-- **JupyterHub** - [JupyterHub](https://jupyterhub.readthedocs.io/) is a multi-user
+- **JupyterHub** - [JupyterHub](https://jupyterhub.readthedocs.io/en/stable/) is a multi-user
   service for managing notebooks across a team. Jupyter Notebooks provide a
   web-based interactive programming environment used for data analysis,
   visualization, and machine learning.
@@ -69,7 +69,7 @@ Follow this step-by-step guide to configure an executable runbook in GitLab usin
 the components outlined previously and the pre-loaded demo runbook.
 
 1. Create an [OAuth application for JupyterHub](../../../../integration/oauth_provider.md).
-1. When [installing JupyterHub with Helm](https://zero-to-jupyterhub.readthedocs.io/en/latest/jupyterhub/installation.html),
+1. When [installing JupyterHub with Helm](https://z2jh.jupyter.org/en/latest/jupyterhub/installation.html),
    use the following values:
 
    ```yaml
@@ -200,15 +200,14 @@ the components outlined previously and the pre-loaded demo runbook.
    1. Go to **Settings** > **CI/CD** > **Variables** to create
       the variables in your project.
 
-      ![GitLab variables](img/gitlab_variables_v11_6.png)
+      ![Database variables added in a project's CI/CD variables page with masked values.](img/gitlab_variables_v11_6.png)
 
    1. Select **Save variables**.
-
    1. In Jupyter, select the **Run SQL queries in Notebook** heading, and then select
       **Run**. The results are displayed inline as follows:
 
-      ![PostgreSQL query](img/postgres_query_v11_6.png)
+      ![Jupyter Notebook running a PostgreSQL query with database variables and showing the results.](img/postgres_query_v11_6.png)
 
 You can try other operations, such as running shell scripts or interacting with a
 Kubernetes cluster. Visit the
-[Nurtch Documentation](https://docs.nurtch.com/) for more information.
+[Nurtch Documentation](https://docs.nurtch.com/en/latest/) for more information.

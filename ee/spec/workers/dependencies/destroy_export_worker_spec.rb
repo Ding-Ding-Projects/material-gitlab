@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Dependencies::DestroyExportWorker, type: :worker, feature_category: :dependency_management do
+RSpec.describe Dependencies::DestroyExportWorker, feature_category: :dependency_management do
   let_it_be(:group) { create(:group) }
   let_it_be(:project) { create(:project, :public, group: group) }
   let_it_be(:dependency_list_export) { create(:dependency_list_export, project: project) }

@@ -10,7 +10,7 @@ module SecretsManagement
       end
 
       def delete_secret(name)
-        return secrets_manager_inactive_response unless secrets_manager&.active?
+        return secrets_manager_inactive_response unless secrets_manager&.usable_after_refresh?
 
         read_result = read_secret(name)
         return read_result unless read_result.success?
@@ -23,6 +23,10 @@ module SecretsManagement
         )
 
         refresh_secret_ci_policies(secret, delete_operation: true)
+
+        # Runs last. A denied delete or a failed refresh leaves the rows for the cron to reap,
+        # and a failed row delete cannot skip the policy refresh.
+        delete_rotation_infos(name)
 
         enqueue_namespace_secret_count_refresh
 

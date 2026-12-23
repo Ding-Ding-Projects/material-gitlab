@@ -20,7 +20,8 @@ module EE
         labels: board.labels.to_json(only: [:id, :title, :color, :text_color]),
         show_promotion: show_feature_promotion,
         weights: ::Issue.weight_options,
-        can_create_epic: can_create_epic?
+        can_create_epic: can_create_epic?,
+        work_item_board_view_url: work_item_board_view_url
       }
 
       super.merge(data).merge(licensed_features).merge(group_level_features)
@@ -51,13 +52,23 @@ module EE
       }
     end
 
+    def work_item_board_view_url
+      return unless current_board_parent.feature_available?(:work_item_status)
+
+      if board.group_board?
+        group_work_items_path(current_board_parent, view_mode: 'board')
+      else
+        project_work_items_path(current_board_parent, view_mode: 'board')
+      end
+    end
+
     def can_create_epic?
       can?(current_user, :create_epic, current_board_namespace).to_s if board.is_a?(::Boards::EpicBoard)
     end
 
     override :can_update?
     def can_update?
-      return can?(current_user, :admin_epic, board) if board.is_a?(::Boards::EpicBoard)
+      return can?(current_user, :update_epic, board) if board.is_a?(::Boards::EpicBoard)
 
       super
     end

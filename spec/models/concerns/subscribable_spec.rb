@@ -64,6 +64,12 @@ RSpec.describe Subscribable, 'Subscribable' do
 
   describe '#subscribed?' do
     it_behaves_like 'returns expected values', :subscribed?
+
+    it 'falls back to the default when no lazy subscription is returned' do
+      allow(resource).to receive(:lazy_subscription).and_return(nil)
+
+      expect(resource.subscribed?(user_1, project)).to be_falsey
+    end
   end
 
   describe '#subscribers' do

@@ -1,5 +1,3 @@
-import { renderGFM } from '~/behaviors/markdown/render_gfm';
+import { initProfileReadme } from '~/users/profile/readme';
 
-requestIdleCallback(() => {
-  renderGFM(document.querySelector('.blob-viewer'));
-});
+initProfileReadme();

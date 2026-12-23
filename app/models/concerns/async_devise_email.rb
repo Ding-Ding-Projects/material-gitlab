@@ -16,7 +16,13 @@ module AsyncDeviseEmail
   end
 
   def can_receive_notification(notification)
-    (notification == :confirmation_instructions && can?(:receive_confirmation_instructions)) ||
-      can?(:receive_notifications)
+    (notification == :confirmation_instructions &&
+      Ability.allowed?(notification_recipient, :receive_confirmation_instructions)) ||
+      Ability.allowed?(notification_recipient, :receive_notifications)
+  end
+
+  # The user whose permissions decide whether the email is sent. Email overrides this with its user.
+  def notification_recipient
+    self
   end
 end

@@ -148,7 +148,101 @@ RSpec.describe WorkItems::Callbacks::Hierarchy, feature_category: :portfolio_man
 
           it_behaves_like 'raises a callback error' do
             let(:message) do
-              "#{child_issue.to_reference} cannot be added: it's not allowed to add this type of parent item"
+              "#{child_issue.to_reference} cannot be added: Issue items cannot have Issue items as children"
+            end
+          end
+        end
+
+        context 'with the add children limits' do
+          let(:params) { { children: [child_work_item2, child_work_item3] } }
+
+          context 'when more children than the per request cap are given' do
+            before do
+              stub_const("#{described_class}::MAX_CHILDREN_PER_REQUEST", 1)
+            end
+
+            it_behaves_like 'raises a callback error', 'No more than 1 child items can be added at the same time.'
+
+            it 'does not add any children' do
+              expect { after_update_callback }.to raise_error(::Issuable::Callbacks::Base::Error)
+
+              expect(work_item.reload.work_item_children).to contain_exactly(child_work_item)
+            end
+          end
+
+          context 'when the user is rate limited', :clean_gitlab_redis_rate_limiting do
+            before do
+              allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+              allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+                .with(described_class::ADD_CHILDREN_RATE_LIMIT_KEY, scope: { user: user }, cost: 2)
+                .and_return(true)
+            end
+
+            it 'raises a rate limited error and does not add any children' do
+              expect { after_update_callback }.to raise_error(::RateLimitedService::RateLimitedError)
+
+              expect(work_item.reload.work_item_children).to contain_exactly(child_work_item)
+            end
+
+            context 'when skip_add_children_limits is set' do
+              let(:new_children) { create_list(:work_item, 2, :task, project: project) }
+              let(:params) { { children: new_children, skip_add_children_limits: true } }
+
+              it 'adds the children' do
+                after_update_callback
+
+                expect(work_item.reload.work_item_children).to contain_exactly(child_work_item, *new_children)
+              end
+            end
+          end
+
+          context 'when one request has more children than the per minute limit', :clean_gitlab_redis_rate_limiting do
+            before do
+              stub_application_setting(work_item_hierarchy_add_children_limit: 1)
+            end
+
+            it 'charges each child against the limit' do
+              expect { after_update_callback }.to raise_error(::RateLimitedService::RateLimitedError)
+
+              expect(work_item.reload.work_item_children).to contain_exactly(child_work_item)
+            end
+          end
+
+          context 'when the work_item_hierarchy_add_children_limits feature flag is disabled' do
+            let(:new_children) { create_list(:work_item, 2, :task, project: project) }
+            let(:params) { { children: new_children } }
+
+            before do
+              stub_feature_flags(work_item_hierarchy_add_children_limits: false)
+              stub_const("#{described_class}::MAX_CHILDREN_PER_REQUEST", 1)
+            end
+
+            it 'does not enforce the cap and counts the children in log mode' do
+              allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+              expect(::Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+                .with(described_class::ADD_CHILDREN_RATE_LIMIT_KEY, scope: { user: user }, cost: 2).and_call_original
+
+              after_update_callback
+
+              expect(work_item.reload.work_item_children).to contain_exactly(child_work_item, *new_children)
+            end
+
+            context 'when the request is over the per minute limit', :clean_gitlab_redis_rate_limiting,
+              :request_store do
+              before do
+                stub_application_setting(work_item_hierarchy_add_children_limit: 1)
+              end
+
+              it 'adds the children and records the log entry' do
+                after_update_callback
+
+                expect(work_item.reload.work_item_children).to contain_exactly(child_work_item, *new_children)
+                expect(::Gitlab::Instrumentation::RateLimitState.payload).to eq(
+                  rate_limit_state: %w[
+                    applimiter_work_item_hierarchy_add_children:limit_work_item_hierarchy_add_children_by_user_log:log
+                  ]
+                )
+              end
             end
           end
         end
@@ -205,7 +299,7 @@ RSpec.describe WorkItems::Callbacks::Hierarchy, feature_category: :portfolio_man
 
           it_behaves_like 'raises a callback error' do
             let(:message) do
-              "#{parent_task.to_reference} cannot be added: it's not allowed to add this type of parent item"
+              "#{parent_task.to_reference} cannot be added: Task items cannot have Task items as children"
             end
           end
         end

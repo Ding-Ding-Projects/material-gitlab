@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Editor Extensions
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: EclipseでGitLab Duoを接続して使用します。
 title: Eclipse用GitLabをインストールして設定する
 ---
@@ -24,7 +24,7 @@ title: Eclipse用GitLabをインストールして設定する
 
 ## GitLab for Eclipseプラグインをインストールします {#install-the-gitlab-for-eclipse-plugin}
 
-前提要件: 
+前提条件: 
 
 - Eclipse 4.33以降。
 - GitLabバージョン16.8以降。

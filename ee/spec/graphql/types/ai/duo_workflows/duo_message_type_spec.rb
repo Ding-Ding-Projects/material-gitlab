@@ -20,7 +20,9 @@ RSpec.describe Types::Ai::DuoWorkflows::DuoMessageType, feature_category: :duo_a
       :component_name,
       :subsession_id,
       :thread_ts,
-      :parent_ts
+      :parent_ts,
+      :alternative_count,
+      :kind
     )
   end
 
@@ -41,11 +43,26 @@ RSpec.describe Types::Ai::DuoWorkflows::DuoMessageType, feature_category: :duo_a
       expect(fields['parentTs']).to have_nullable_graphql_type(GraphQL::Types::String)
     end
 
+    it 'expose the alternative count as a nullable integer' do
+      expect(fields['alternativeCount']).to have_nullable_graphql_type(GraphQL::Types::Int)
+    end
+
+    it 'expose the kind as a nullable DuoMessageKind' do
+      expect(fields['kind']).to have_nullable_graphql_type(Types::Ai::DuoWorkflows::MessageKindEnum)
+    end
+
     it 'include expected scopes' do
-      %w[messageSubType componentName subsessionId threadTs parentTs].each do |field_name|
+      %w[messageSubType componentName subsessionId threadTs parentTs alternativeCount kind].each do |field_name|
         expect(fields[field_name].instance_variable_get(:@scopes))
           .to include(:api, :read_api, :ai_features, :ai_workflows)
       end
     end
+  end
+
+  it 'skips granular token authorization because the parent authorizes', :aggregate_failures do
+    directive = described_class.directives.find { |d| d.is_a?(::Directives::Authz::GranularScope) }
+
+    expect(directive.arguments[:skip_reason]).to eq('parent_authorizes')
+    expect(directive.arguments[:parent_authorizes]).to eq(%w[read_duo_workflow])
   end
 end

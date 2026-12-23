@@ -52,8 +52,10 @@ module MergeRequests
       # inject jobs into pipelines. Other policy types (approval, vulnerability
       # management) don't affect pipeline behavior and shouldn't trigger this check.
       def applicable?
-        return false unless Feature.enabled?(:security_policy_pipeline_check, merge_request.project)
-        return false unless merge_request.project.licensed_feature_available?(:security_orchestration_policies)
+        project = merge_request.project
+
+        return false unless Feature.enabled?(:security_policy_pipeline_check, project)
+        return false unless ::Security::PolicyAvailability.available?(project, :security_orchestration_policies)
         return false unless merge_request.project.security_policy_pipeline_must_succeed
         return false unless has_scan_or_pipeline_execution_policies?
         return false if diff_head_sha.blank?

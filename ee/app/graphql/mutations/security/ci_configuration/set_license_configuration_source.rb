@@ -26,6 +26,9 @@ module Mutations
 
         authorize :set_license_information_source
 
+        authorize_granular_token permissions: :update_security_setting,
+          boundary_argument: :project_path, boundary_type: :project
+
         def resolve(project_path:, source:)
           project = authorized_find!(project_path: project_path)
 

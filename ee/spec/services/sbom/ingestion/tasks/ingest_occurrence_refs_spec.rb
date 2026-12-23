@@ -37,6 +37,14 @@ RSpec.describe Sbom::Ingestion::Tasks::IngestOccurrenceRefs, feature_category: :
       expect(ref.commit_sha).to eq(pipeline.sha)
     end
 
+    it 'stores the reported reachability on the ref' do
+      allow(occurrence_map).to receive(:reachability).and_return('in_use')
+
+      task.execute
+
+      expect(Sbom::OccurrenceRef.last).to be_in_use_reachability
+    end
+
     it 'flags the occurrence maps whose refs were created' do
       task.execute
 
@@ -66,13 +74,14 @@ RSpec.describe Sbom::Ingestion::Tasks::IngestOccurrenceRefs, feature_category: :
     context 'when an occurrence ref already exists for the (occurrence, tracked_context) pair' do
       let_it_be(:older_pipeline) { create(:ci_pipeline, project: project, ref: 'main') }
 
-      let_it_be(:existing_ref) do
+      let_it_be_with_reload(:existing_ref) do
         create(:sbom_occurrence_ref,
           occurrence: occurrence,
           tracked_context: tracked_context,
           pipeline: older_pipeline,
           project: project,
-          commit_sha: 'oldsha0000000000000000000000000000000000')
+          commit_sha: 'oldsha0000000000000000000000000000000000',
+          reachability: :unknown)
       end
 
       context 'and the occurrence changed in this run' do
@@ -103,6 +112,28 @@ RSpec.describe Sbom::Ingestion::Tasks::IngestOccurrenceRefs, feature_category: :
           existing_ref.reload
           expect(existing_ref.pipeline_id).to eq(older_pipeline.id)
           expect(existing_ref.commit_sha).to eq('oldsha0000000000000000000000000000000000')
+        end
+
+        context 'when the reported reachability differs from the ref' do
+          before do
+            allow(occurrence_map).to receive(:reachability).and_return('not_found')
+          end
+
+          it 'updates the ref reachability and flags it for reindexing', :aggregate_failures do
+            expect { task.execute }.to change { existing_ref.reload.reachability }.from('unknown').to('not_found')
+
+            expect(occurrence_map.ref_created).to be(true)
+          end
+        end
+
+        context 'when the ref has no reachability written yet' do
+          before do
+            existing_ref.update!(reachability: nil)
+          end
+
+          it 'writes the reported reachability' do
+            expect { task.execute }.to change { existing_ref.reload.reachability }.from(nil).to('unknown')
+          end
         end
       end
     end
@@ -162,7 +193,8 @@ RSpec.describe Sbom::Ingestion::Tasks::IngestOccurrenceRefs, feature_category: :
           tracked_context: other_tracked_context,
           pipeline: pipeline,
           project: project,
-          commit_sha: 'unrelated00000000000000000000000000000000')
+          commit_sha: 'unrelated00000000000000000000000000000000',
+          reachability: :in_use)
       end
 
       before do
@@ -182,6 +214,16 @@ RSpec.describe Sbom::Ingestion::Tasks::IngestOccurrenceRefs, feature_category: :
         unrelated_ref.reload
         expect(unrelated_ref.commit_sha).to eq('unrelated00000000000000000000000000000000')
         expect(unrelated_ref.security_project_tracked_context_id).to eq(other_tracked_context.id)
+      end
+
+      it 'keeps reachability separate per tracked_context', :aggregate_failures do
+        allow(occurrence_map).to receive(:reachability).and_return('not_found')
+
+        task.execute
+
+        expect(Sbom::OccurrenceRef.find_by(security_project_tracked_context_id: tracked_context.id))
+          .to be_not_found_reachability
+        expect(unrelated_ref.reload).to be_in_use_reachability
       end
     end
 

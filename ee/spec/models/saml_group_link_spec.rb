@@ -14,7 +14,7 @@ RSpec.describe SamlGroupLink, feature_category: :system_access do
     it { is_expected.to validate_length_of(:saml_group_name).is_at_most(255) }
     it { is_expected.to validate_length_of(:provider).is_at_most(255) }
 
-    context 'group name uniqueness' do
+    context 'with group name uniqueness' do
       let_it_be(:group) { create(:group) }
 
       before do
@@ -74,7 +74,7 @@ RSpec.describe SamlGroupLink, feature_category: :system_access do
         end
       end
 
-      context 'across different groups' do
+      context 'for different groups' do
         let_it_be(:other_group) { create(:group) }
 
         it 'allows creating links with same group name and provider in different groups' do
@@ -87,7 +87,7 @@ RSpec.describe SamlGroupLink, feature_category: :system_access do
       end
     end
 
-    context 'saml_group_name with whitespaces' do
+    context 'when saml_group_name has whitespaces' do
       it 'saves group link name without whitespace' do
         saml_group_link = described_class.new(saml_group_name: '   group   ')
         saml_group_link.valid?
@@ -96,7 +96,7 @@ RSpec.describe SamlGroupLink, feature_category: :system_access do
       end
     end
 
-    context 'provider with whitespaces' do
+    context 'when provider has whitespaces' do
       it 'saves provider without whitespace' do
         saml_group_link = described_class.new(provider: '   idp-1   ')
         saml_group_link.valid?
@@ -105,7 +105,7 @@ RSpec.describe SamlGroupLink, feature_category: :system_access do
       end
     end
 
-    context 'provider normalization' do
+    context 'with provider normalization' do
       let_it_be(:group) { create(:group) }
 
       it 'normalizes empty string to nil' do
@@ -137,7 +137,7 @@ RSpec.describe SamlGroupLink, feature_category: :system_access do
       end
     end
 
-    context 'minimal access role' do
+    context 'with minimal access role' do
       let_it_be(:top_level_group) { create(:group) }
       let_it_be(:subgroup) { create(:group, parent: top_level_group) }
 
@@ -185,6 +185,15 @@ RSpec.describe SamlGroupLink, feature_category: :system_access do
 
           expect(results).to match_array([group_link])
         end
+      end
+    end
+
+    describe '.in_root_namespace' do
+      it 'returns links on the root group and its subgroups only' do
+        subgroup_link = create(:saml_group_link, group: create(:group, parent: group))
+        create(:saml_group_link, group: create(:group))
+
+        expect(described_class.in_root_namespace(group)).to contain_exactly(group_link, subgroup_link)
       end
     end
 

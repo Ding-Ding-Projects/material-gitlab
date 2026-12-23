@@ -32,19 +32,19 @@ RSpec.describe 'Resource weight events', :js, feature_category: :team_planning d
 
         fill_in('Add a reply', with: "/weight 3\n/move #{target_project.full_path}")
         click_button 'Comment'
-        expect(page).to have_content "Moved this item to #{target_project.full_path}."
+        expect(page).to have_text "Moved this item to #{target_project.full_path}."
         expect(issue.reload).to be_closed
 
         visit project_issue_path(target_project, issue)
 
-        expect(page).to have_content('set weight to 2', count: 1)
-        expect(page).to have_content('changed weight to 3 from 2', count: 1)
+        expect(page).to have_text('set weight to 2', count: 1)
+        expect(page).to have_text('changed weight to 3 from 2', count: 1)
 
         visit project_issue_path(project, issue)
 
-        expect(page).to have_content('set weight to 2', count: 1)
-        expect(page).to have_content('changed weight to 3 from 2', count: 1)
-        expect(page).to have_content 'Closed'
+        expect(page).to have_text('set weight to 2', count: 1)
+        expect(page).to have_text('changed weight to 3 from 2', count: 1)
+        expect(page).to have_text 'Closed'
       end
     end
   end

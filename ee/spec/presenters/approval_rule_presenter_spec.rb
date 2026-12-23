@@ -20,7 +20,7 @@ RSpec.describe ApprovalRulePresenter, feature_category: :compliance_management d
     let(:mr_rule) { create(:approval_merge_request_rule, groups: groups) }
     let(:project_rule) { create(:approval_project_rule, groups: groups) }
     let(:group_rule) { create(:approval_group_rule, groups: groups) }
-    let(:merge_request) { create(:merge_request) }
+    let(:merge_request) { create(:merge_request, :skip_diff_creation) }
     let(:v2_mr_rule) do
       create(:merge_requests_approval_rule,
         :from_merge_request,
@@ -81,7 +81,7 @@ RSpec.describe ApprovalRulePresenter, feature_category: :compliance_management d
     shared_examples 'filtering private group' do
       context 'when user has no access to private group' do
         it 'excludes private group' do
-          expect(subject.groups).to contain_exactly(public_group)
+          expect(presenter.groups).to contain_exactly(public_group)
         end
       end
 
@@ -89,7 +89,7 @@ RSpec.describe ApprovalRulePresenter, feature_category: :compliance_management d
         it 'includes private group' do
           private_group.add_owner(user)
 
-          expect(subject.groups).to contain_exactly(*groups)
+          expect(presenter.groups).to match_array(groups)
         end
       end
     end
@@ -113,7 +113,7 @@ RSpec.describe ApprovalRulePresenter, feature_category: :compliance_management d
       let(:rule) { create(:any_approver_rule) }
 
       it 'contains no groups without raising an error' do
-        expect(subject.groups).to be_empty
+        expect(presenter.groups).to be_empty
       end
     end
   end
@@ -122,7 +122,7 @@ RSpec.describe ApprovalRulePresenter, feature_category: :compliance_management d
     shared_examples 'detecting hidden group' do
       context 'when user has no access to private group' do
         it 'excludes private group' do
-          expect(subject.contains_hidden_groups?).to be(true)
+          expect(presenter.contains_hidden_groups?).to be(true)
         end
       end
 
@@ -130,7 +130,7 @@ RSpec.describe ApprovalRulePresenter, feature_category: :compliance_management d
         it 'includes private group' do
           private_group.add_owner(user)
 
-          expect(subject.contains_hidden_groups?).to be(false)
+          expect(presenter.contains_hidden_groups?).to be(false)
         end
       end
     end
@@ -154,7 +154,7 @@ RSpec.describe ApprovalRulePresenter, feature_category: :compliance_management d
       let(:rule) { create(:any_approver_rule) }
 
       it 'contains no groups without raising an error' do
-        expect(subject.contains_hidden_groups?).to be(false)
+        expect(presenter.contains_hidden_groups?).to be(false)
       end
     end
   end

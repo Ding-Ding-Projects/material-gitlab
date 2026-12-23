@@ -38,21 +38,21 @@ RSpec.describe Admin::GitlabDuo::ModelSelectionController, :enable_admin_mode, f
       get admin_gitlab_duo_model_selection_index_path
     end
 
-    context 'when user can manage self hosted models settings' do
+    context 'when user can read self-hosted models' do
       before do
         allow(Ability).to receive(:allowed?).and_call_original
         allow(Ability).to receive(:allowed?).with(admin,
-          :manage_self_hosted_models_settings, anything).and_return(true)
+          :read_ai_self_hosted_model, anything).and_return(true)
       end
 
       it_behaves_like 'returns successful response'
     end
 
-    context 'when user can manage instance model selection' do
+    context 'when user can read model selection' do
       before do
         allow(Ability).to receive(:allowed?).and_call_original
         allow(Ability).to receive(:allowed?).with(admin,
-          :manage_instance_model_selection, anything).and_return(true)
+          :read_model_selection, anything).and_return(true)
       end
 
       it_behaves_like 'returns successful response'
@@ -62,9 +62,9 @@ RSpec.describe Admin::GitlabDuo::ModelSelectionController, :enable_admin_mode, f
       before do
         allow(Ability).to receive(:allowed?).and_call_original
         allow(Ability).to receive(:allowed?).with(admin,
-          :manage_self_hosted_models_settings, anything).and_return(false)
+          :read_ai_self_hosted_model, anything).and_return(false)
         allow(Ability).to receive(:allowed?).with(admin,
-          :manage_instance_model_selection, anything).and_return(false)
+          :read_model_selection, anything).and_return(false)
       end
 
       it 'returns 404' do
@@ -81,7 +81,7 @@ RSpec.describe Admin::GitlabDuo::ModelSelectionController, :enable_admin_mode, f
           .with(:gitlab_com_subscriptions).and_return(true)
         allow(Ability).to receive(:allowed?).and_call_original
         allow(Ability).to receive(:allowed?).with(admin,
-          :manage_self_hosted_models_settings, anything).and_return(true)
+          :read_ai_self_hosted_model, anything).and_return(true)
       end
 
       it_behaves_like 'returns not found'
@@ -109,11 +109,12 @@ RSpec.describe Admin::GitlabDuo::ModelSelectionController, :enable_admin_mode, f
       it_behaves_like 'returns successful response'
     end
 
-    context 'with manage_self_hosted_models_settings permission' do
+    context 'with the self-hosted model permissions' do
       before do
         allow(Ability).to receive(:allowed?).and_call_original
-        allow(Ability).to receive(:allowed?).with(admin,
-          :manage_self_hosted_models_settings, anything).and_return(true)
+        allow(Ability).to receive(:allowed?).with(admin, :read_ai_self_hosted_model, anything).and_return(true)
+        allow(Ability).to receive(:allowed?).with(admin, :create_ai_self_hosted_model, anything).and_return(true)
+        allow(Ability).to receive(:allowed?).with(admin, :update_ai_self_hosted_model, anything).and_return(true)
       end
 
       context 'when accessing models/new' do
@@ -129,24 +130,28 @@ RSpec.describe Admin::GitlabDuo::ModelSelectionController, :enable_admin_mode, f
       end
     end
 
-    context 'without manage_self_hosted_models_settings permission' do
+    context 'without create_ai_self_hosted_model' do
+      let(:vueroute) { 'models/new' }
+
       before do
         allow(Ability).to receive(:allowed?).and_call_original
-        allow(Ability).to receive(:allowed?).with(admin,
-          :manage_self_hosted_models_settings, anything).and_return(false)
+        allow(Ability).to receive(:allowed?).with(admin, :read_ai_self_hosted_model, anything).and_return(true)
+        allow(Ability).to receive(:allowed?).with(admin, :create_ai_self_hosted_model, anything).and_return(false)
       end
 
-      context 'when accessing models/new' do
-        let(:vueroute) { 'models/new' }
+      it_behaves_like 'returns not found'
+    end
 
-        it_behaves_like 'returns not found'
+    context 'without update_ai_self_hosted_model' do
+      let(:vueroute) { 'models/456/edit' }
+
+      before do
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(admin, :read_ai_self_hosted_model, anything).and_return(true)
+        allow(Ability).to receive(:allowed?).with(admin, :update_ai_self_hosted_model, anything).and_return(false)
       end
 
-      context 'when accessing models/:id/edit' do
-        let(:vueroute) { 'models/456/edit' }
-
-        it_behaves_like 'returns not found'
-      end
+      it_behaves_like 'returns not found'
     end
   end
 end

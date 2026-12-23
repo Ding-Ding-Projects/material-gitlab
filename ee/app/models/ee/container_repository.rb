@@ -21,8 +21,6 @@ module EE
 
       has_one :container_repository_state, autosave: false, inverse_of: :container_repository, class_name: 'Geo::ContainerRepositoryState'
 
-      scope :with_verification_state, ->(state) { joins(:container_repository_state).where(container_repository_states: { verification_state: verification_state_value(state) }) }
-
       def verification_state_object
         container_repository_state
       end
@@ -73,8 +71,12 @@ module EE
       super || build_container_repository_state
     end
 
-    def push_blob(digest, blob_io, size)
-      client.push_blob(path, digest, blob_io, size)
+    def push_blob(digest, blob_io, size, upload_url: nil)
+      client.push_blob(path, digest, blob_io, size, upload_url: upload_url)
+    end
+
+    def cancel_blob_upload(upload_url)
+      client.cancel_upload(upload_url)
     end
 
     def push_manifest(tag, manifest, manifest_type)

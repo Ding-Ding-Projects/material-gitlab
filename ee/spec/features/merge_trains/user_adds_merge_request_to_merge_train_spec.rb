@@ -49,14 +49,14 @@ RSpec.describe 'User adds a merge request to a merge train', :sidekiq_inline, :j
       it 'does not show Add to merge train helper text' do
         visit project_merge_request_path(project, merge_request)
 
-        expect(page).not_to have_content('Add to merge train')
+        expect(page).to have_no_content('Add to merge train')
       end
     end
 
     context "when user clicks 'Merge' button to add to merge train" do
       before do
         visit project_merge_request_path(project, merge_request)
-        click_button 'Merge'
+        click_button 'Set to auto-merge'
         wait_for_requests
       end
 
@@ -81,12 +81,12 @@ RSpec.describe 'User adds a merge request to a merge train', :sidekiq_inline, :j
 
         it 'displays the expected content', :js,
           quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/2152' do
-          expect(page).to have_selector('[data-testid="pipeline-mini-graph-dropdown"]')
+          expect(page).to have_css('[data-testid="pipeline-mini-graph-dropdown"]')
 
           find_by_testid('pipeline-mini-graph-dropdown-toggle').click
           page.within '.ci-job-component' do
-            expect(page).to have_selector('[data-testid="ci-icon"]')
-            expect(page).not_to have_selector('.retry')
+            expect(page).to have_css('[data-testid="ci-icon"]')
+            expect(page).to have_no_css('.retry')
           end
 
           expect(page).to have_content("Merged")
@@ -98,12 +98,11 @@ RSpec.describe 'User adds a merge request to a merge train', :sidekiq_inline, :j
           click_button 'Remove from merge train'
         end
 
-        it 'cancels automatic merge',
-          quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/9454' do
+        it 'cancels automatic merge' do
           page.within('.mr-state-widget') do
-            expect(page).not_to have_content("Added to the merge train by #{user.name}")
-            expect(page).to have_button('Merge')
-            expect(page).to have_content('Add to merge train')
+            expect(page).to have_no_content("Added to the merge train by #{user.name}")
+            expect(page).to have_button('Set to auto-merge')
+            expect(page).to have_content('Re-add to merge train')
           end
         end
       end
@@ -153,7 +152,7 @@ RSpec.describe 'User adds a merge request to a merge train', :sidekiq_inline, :j
       it "does not show 'Add to merge train when all merge checks pass' helper text" do
         visit project_merge_request_path(project, merge_request)
 
-        expect(page).not_to have_content('Add to merge train when all merge checks pass')
+        expect(page).to have_no_content('Add to merge train when all merge checks pass')
       end
     end
 
@@ -185,7 +184,7 @@ RSpec.describe 'User adds a merge request to a merge train', :sidekiq_inline, :j
           expect(page).to have_content('Source branch will not be deleted.')
           expect(page).to have_button('Remove from merge train')
 
-          expect(page).not_to have_content("Merged")
+          expect(page).to have_no_content("Merged")
         end
 
         context 'when the merge train pipeline passes' do
@@ -195,12 +194,12 @@ RSpec.describe 'User adds a merge request to a merge train', :sidekiq_inline, :j
           it 'merges the MR' do
             merge_request.merge_train_car.pipeline.builds.map(&:success!)
 
-            expect(page).to have_selector('[data-testid="pipeline-mini-graph-dropdown"]')
+            expect(page).to have_css('[data-testid="pipeline-mini-graph-dropdown"]')
 
             find_by_testid('pipeline-mini-graph-dropdown-toggle').click
             page.within '.ci-job-component' do
-              expect(page).to have_selector('[data-testid="ci-icon"]')
-              expect(page).not_to have_selector('.retry')
+              expect(page).to have_css('[data-testid="ci-icon"]')
+              expect(page).to have_no_css('.retry')
             end
 
             expect(page).to have_content("Merged")
@@ -217,7 +216,7 @@ RSpec.describe 'User adds a merge request to a merge train', :sidekiq_inline, :j
           wait_for_requests
 
           page.within('.mr-state-widget') do
-            expect(page).not_to have_content("Set by #{user.name} to start a merge train when all merge checks pass")
+            expect(page).to have_no_content("Set by #{user.name} to start a merge train when all merge checks pass")
             expect(page).to have_button('Set to auto-merge')
           end
         end

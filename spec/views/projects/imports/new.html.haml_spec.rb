@@ -18,7 +18,7 @@ RSpec.describe "projects/imports/new.html.haml", feature_category: :importers do
     it "escapes HTML in import errors", :skip_html_escaped_tags_check do
       render
 
-      expect(rendered).not_to have_link('Foo', href: "http://googl.com")
+      expect(rendered).to have_no_link('Foo', href: "http://googl.com")
     end
 
     context 'for Vue component data' do

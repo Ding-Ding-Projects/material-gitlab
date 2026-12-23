@@ -5,6 +5,9 @@ require 'spec_helper'
 RSpec.describe 'Query.note(id)', feature_category: :team_planning do
   include GraphqlHelpers
 
+  # The ai_workflows scope is only accepted for GraphQL requests in EE, so the awardEmoji
+  # examples covering it live in ee/spec/requests/api/graphql/notes/note_spec.rb.
+
   let_it_be(:current_user) { create(:user) }
   let_it_be(:reporter_user) { create(:user) }
   let_it_be(:project) { create(:project, :private, reporters: reporter_user) }
@@ -135,7 +138,7 @@ RSpec.describe 'Query.note(id)', feature_category: :team_planning do
       context 'and user can read confidential notes' do
         let_it_be(:developer) { create(:user) }
 
-        before do
+        before_all do
           project.add_developer(developer)
         end
 
@@ -144,6 +147,41 @@ RSpec.describe 'Query.note(id)', feature_category: :team_planning do
 
           expect(note_data['id']).to eq(global_id_of(note).to_s)
         end
+      end
+    end
+
+    context 'when the discussion has more notes with award emoji' do
+      let_it_be(:discussion_note) { create(:discussion_note_on_issue, noteable: issue, project: project) }
+
+      let(:note_params) { { 'id' => global_id_of(discussion_note) } }
+      let(:note_fields) do
+        'discussion { notes { nodes { id awardEmoji(first: 100) { nodes { name user { id } } } } } }'
+      end
+
+      def award_names
+        notes = graphql_data.dig('note', 'discussion', 'notes', 'nodes')
+        notes.flat_map { |n| n.dig('awardEmoji', 'nodes') }.pluck('name')
+      end
+
+      def add_reply_with_award
+        reply = create(:discussion_note_on_issue, noteable: issue, project: project,
+          discussion_id: discussion_note.discussion_id)
+        create(:award_emoji, :upvote, awardable: reply)
+      end
+
+      before do
+        add_reply_with_award
+        post_graphql(query, current_user: current_user)
+      end
+
+      it 'returns award emoji for every note without a query for each note' do
+        control = ActiveRecord::QueryRecorder.new { post_graphql(query, current_user: current_user) }
+        expect(award_names).to eq(%w[thumbsup])
+
+        3.times { add_reply_with_award }
+
+        expect { post_graphql(query, current_user: current_user) }.not_to exceed_query_limit(control)
+        expect(award_names).to eq(%w[thumbsup] * 4)
       end
     end
   end

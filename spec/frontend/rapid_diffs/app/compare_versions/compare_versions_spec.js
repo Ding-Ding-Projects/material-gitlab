@@ -148,25 +148,31 @@ describe('CompareVersions', () => {
       });
     });
 
-    it('passes truncate when selected target is a branch', () => {
-      expect(findTargetDropdown().props('truncate')).toBe(true);
+    describe('when selected target is a branch', () => {
+      it('passes truncate', () => {
+        expect(findTargetDropdown().props('truncate')).toBe(true);
+      });
     });
 
-    it('does not pass truncate when selected target is a version', () => {
-      const versionTargets = [
-        {
-          id: 2,
-          version_index: 2,
-          selected: true,
-          href: '/project/-/merge_requests/1/diffs?diff_id=2',
-          short_commit_sha: 'def456',
-          created_at: '2024-01-02T00:00:00Z',
-        },
-      ];
+    describe('when selected target is a version', () => {
+      beforeEach(() => {
+        const versionTargets = [
+          {
+            id: 2,
+            version_index: 2,
+            selected: true,
+            href: '/project/-/merge_requests/1/diffs?diff_id=2',
+            short_commit_sha: 'def456',
+            created_at: '2024-01-02T00:00:00Z',
+          },
+        ];
 
-      createComponent({ targetVersions: versionTargets });
+        createComponent({ targetVersions: versionTargets });
+      });
 
-      expect(findTargetDropdown().props('truncate')).toBe(false);
+      it('does not pass truncate', () => {
+        expect(findTargetDropdown().props('truncate')).toBe(false);
+      });
     });
 
     it('only passes title for base versions', () => {
@@ -209,11 +215,18 @@ describe('CompareVersions', () => {
       diff_refs: { base_sha: 'cc_base', head_sha: 'cc_head', start_sha: 'cc_base' },
     };
 
-    it('is not appended when contextCommits prop is null', () => {
-      createComponent();
+    describe('when contextCommits prop is null', () => {
+      let versions;
 
-      const versions = findSourceDropdown().props('versions');
-      expect(versions.find((v) => v.id === 'context-commits')).toBeUndefined();
+      beforeEach(() => {
+        createComponent();
+
+        versions = findSourceDropdown().props('versions');
+      });
+
+      it('is not appended', () => {
+        expect(versions.find((v) => v.id === 'context-commits')).toBeUndefined();
+      });
     });
 
     it('appends a divider-separated entry for context commits', () => {
@@ -232,105 +245,159 @@ describe('CompareVersions', () => {
       });
     });
 
-    it('marks the entry selected when context commits is the active view', () => {
-      createComponent({
-        contextCommits: { ...contextCommits, selected: true },
-        sourceVersions: sourceVersions.map((v) => ({ ...v, selected: false })),
+    describe('when context commits is the active view', () => {
+      let entry;
+
+      beforeEach(() => {
+        createComponent({
+          contextCommits: { ...contextCommits, selected: true },
+          sourceVersions: sourceVersions.map((v) => ({ ...v, selected: false })),
+        });
+
+        const versions = findSourceDropdown().props('versions');
+        entry = versions.find((v) => v.id === 'context-commits');
       });
 
-      const versions = findSourceDropdown().props('versions');
-      const entry = versions.find((v) => v.id === 'context-commits');
-
-      expect(entry.selected).toBe(true);
-    });
-
-    it('shows the latest version button when context commits is selected', () => {
-      createComponent({
-        contextCommits: { ...contextCommits, selected: true },
-        sourceVersions: sourceVersions.map((v) => ({ ...v, selected: false })),
+      it('marks the entry selected', () => {
+        expect(entry.selected).toBe(true);
       });
 
-      expect(findShowLatestVersionButton().exists()).toBe(true);
+      it('shows the latest version button', () => {
+        expect(findShowLatestVersionButton().exists()).toBe(true);
+      });
     });
 
-    it('omits the divider when there are no other source versions', () => {
-      createComponent({ contextCommits, sourceVersions: [] });
+    describe('when there are no other source versions', () => {
+      let entry;
 
-      const versions = findSourceDropdown().props('versions');
-      const entry = versions.find((v) => v.id === 'context-commits');
+      beforeEach(() => {
+        createComponent({ contextCommits, sourceVersions: [] });
 
-      expect(entry.addDivider).toBe(false);
+        const versions = findSourceDropdown().props('versions');
+        entry = versions.find((v) => v.id === 'context-commits');
+      });
+
+      it('omits the divider', () => {
+        expect(entry.addDivider).toBe(false);
+      });
     });
   });
 
   describe('show latest version button', () => {
-    it('is hidden when the latest source and latest target are selected', () => {
-      expect(findShowLatestVersionButton().exists()).toBe(false);
+    describe('when the latest source and latest target are selected', () => {
+      it('is hidden', () => {
+        expect(findShowLatestVersionButton().exists()).toBe(false);
+      });
     });
 
-    it('is shown when a non-latest target version is selected', () => {
-      const targetVersionsWithCompare = [
-        {
-          id: 2,
-          version_index: 2,
-          is_merge_head: false,
-          latest: false,
-          selected: true,
-          href: '/project/-/merge_requests/1/diffs?diff_id=3&start_sha=def456',
-          short_commit_sha: 'def456',
-          created_at: '2024-01-02T00:00:00Z',
-        },
-        {
-          id: 'head',
-          version_index: null,
-          is_merge_head: true,
-          latest: false,
-          selected: false,
-          href: '/project/-/merge_requests/1/diffs',
-          branch: 'main',
-        },
-      ];
+    describe('when a non-latest target version is selected', () => {
+      let button;
 
-      createComponent({ targetVersions: targetVersionsWithCompare });
+      beforeEach(() => {
+        const targetVersionsWithCompare = [
+          {
+            id: 2,
+            version_index: 2,
+            is_merge_head: false,
+            latest: false,
+            selected: true,
+            href: '/project/-/merge_requests/1/diffs?diff_id=3&start_sha=def456',
+            short_commit_sha: 'def456',
+            created_at: '2024-01-02T00:00:00Z',
+          },
+          {
+            id: 'head',
+            version_index: null,
+            is_merge_head: true,
+            latest: false,
+            selected: false,
+            href: '/project/-/merge_requests/1/diffs',
+            branch: 'main',
+          },
+        ];
 
-      const button = findShowLatestVersionButton();
-      expect(button.exists()).toBe(true);
-      expect(button.text()).toBe('Show latest version');
-      expect(button.attributes('href')).toBe('/project/-/merge_requests/1/diffs');
+        createComponent({ targetVersions: targetVersionsWithCompare });
+
+        button = findShowLatestVersionButton();
+      });
+
+      it('is shown', () => {
+        expect(button.exists()).toBe(true);
+        expect(button.text()).toBe('Show latest version');
+        expect(button.attributes('href')).toBe('/project/-/merge_requests/1/diffs');
+      });
     });
 
-    it('is shown when a non-latest source version is selected', () => {
-      const sourceVersionsWithNonLatest = [
-        {
-          id: 3,
-          version_index: 3,
-          is_merge_head: false,
-          latest: true,
-          selected: false,
-          href: '/project/-/merge_requests/1/diffs?diff_id=3',
-          short_commit_sha: 'abc123',
-          commits_count: 3,
-          created_at: '2024-01-01T00:00:00Z',
-        },
-        {
-          id: 2,
-          version_index: 2,
-          is_merge_head: false,
-          latest: false,
-          selected: true,
-          href: '/project/-/merge_requests/1/diffs?diff_id=2',
-          short_commit_sha: 'def456',
-          commits_count: 1,
-          created_at: '2024-01-02T00:00:00Z',
-        },
-      ];
+    describe('when a non-latest source version is selected', () => {
+      let button;
 
-      createComponent({ sourceVersions: sourceVersionsWithNonLatest });
+      beforeEach(() => {
+        const sourceVersionsWithNonLatest = [
+          {
+            id: 3,
+            version_index: 3,
+            is_merge_head: false,
+            latest: true,
+            selected: false,
+            href: '/project/-/merge_requests/1/diffs?diff_id=3',
+            short_commit_sha: 'abc123',
+            commits_count: 3,
+            created_at: '2024-01-01T00:00:00Z',
+          },
+          {
+            id: 2,
+            version_index: 2,
+            is_merge_head: false,
+            latest: false,
+            selected: true,
+            href: '/project/-/merge_requests/1/diffs?diff_id=2',
+            short_commit_sha: 'def456',
+            commits_count: 1,
+            created_at: '2024-01-02T00:00:00Z',
+          },
+        ];
 
-      const button = findShowLatestVersionButton();
-      expect(button.exists()).toBe(true);
-      expect(button.text()).toBe('Show latest version');
-      expect(button.attributes('href')).toBe('/project/-/merge_requests/1/diffs?diff_head=true');
+        createComponent({ sourceVersions: sourceVersionsWithNonLatest });
+
+        button = findShowLatestVersionButton();
+      });
+
+      it('is shown', () => {
+        expect(button.exists()).toBe(true);
+        expect(button.text()).toBe('Show latest version');
+        expect(button.attributes('href')).toBe('/project/-/merge_requests/1/diffs?diff_head=true');
+      });
+    });
+  });
+
+  describe('when the merge request has no diffable versions', () => {
+    it('renders nothing', () => {
+      createComponent({ sourceVersions: [], targetVersions: [] });
+
+      expect(wrapper.find('*').exists()).toBe(false);
+    });
+
+    describe('when they are the only source', () => {
+      beforeEach(() => {
+        createComponent({
+          sourceVersions: [],
+          targetVersions: [
+            { id: 1, branch: 'main', selected: true, href: '/project/-/merge_requests/1/diffs' },
+          ],
+          contextCommits: {
+            href: '/project/-/merge_requests/1/diffs?only_context_commits=true',
+            commits_count: 4,
+            selected: false,
+          },
+        });
+      });
+
+      it('renders context commits against the target branch', () => {
+        expect(findTargetDropdown().props('versions')).toMatchObject([{ versionName: 'main' }]);
+        expect(findSourceDropdown().props('versions')).toMatchObject([
+          { id: 'context-commits', versionName: 'previously merged commits' },
+        ]);
+      });
     });
   });
 });

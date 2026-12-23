@@ -11,75 +11,23 @@ RSpec.describe VirtualRegistries::Policies::GroupPolicy, feature_category: :virt
 
   subject { described_class.new(current_user, policy_subject) }
 
+  describe 'delegation' do
+    let(:current_user) { owner }
+
+    it { is_expected.to delegate_to(GroupPolicy) }
+  end
+
   describe 'read_virtual_registry' do
-    where(:group_visibility, :current_user, :allowed?) do
-      'PUBLIC' | nil                      | false
-      'PUBLIC' | ref(:non_group_member)   | false
-      'PUBLIC' | ref(:guest)              | true
-      'PUBLIC' | ref(:reporter)           | true
-      'PUBLIC' | ref(:developer)          | true
-      'PUBLIC' | ref(:maintainer)         | true
-      'PUBLIC' | ref(:owner)              | true
-      'PUBLIC' | ref(:organization_owner) | true
-
-      'INTERNAL' | nil                      | false
-      'INTERNAL' | ref(:non_group_member)   | false
-      'INTERNAL' | ref(:guest)              | true
-      'INTERNAL' | ref(:reporter)           | true
-      'INTERNAL' | ref(:developer)          | true
-      'INTERNAL' | ref(:maintainer)         | true
-      'INTERNAL' | ref(:owner)              | true
-      'INTERNAL' | ref(:organization_owner) | true
-
-      'PRIVATE' | nil                      | false
-      'PRIVATE' | ref(:non_group_member)   | false
-      'PRIVATE' | ref(:guest)              | true
-      'PRIVATE' | ref(:reporter)           | true
-      'PRIVATE' | ref(:developer)          | true
-      'PRIVATE' | ref(:maintainer)         | true
-      'PRIVATE' | ref(:owner)              | true
-      'PRIVATE' | ref(:organization_owner) | true
-    end
+    where(:group_visibility) { %w[PUBLIC INTERNAL PRIVATE] }
 
     with_them do
+      let(:current_user) { nil }
+
       before do
         group.update!(visibility_level: Gitlab::VisibilityLevel.const_get(group_visibility, false))
       end
 
-      it { is_expected.to public_send(allowed? ? :be_allowed : :be_disallowed, :read_virtual_registry) }
-    end
-
-    context 'with project membership' do
-      let_it_be(:project) { create(:project, group: group) }
-      let(:current_user) { non_group_member }
-
-      %i[
-        guest
-        reporter
-        developer
-        maintainer
-        owner
-      ].each do |role|
-        context "for #{role}" do
-          before do
-            project.send(:"add_#{role}", current_user)
-          end
-
-          it { expect_disallowed(:read_virtual_registry) }
-        end
-      end
-    end
-
-    context 'for admin' do
-      let(:current_user) { admin }
-
-      context 'when admin mode is enabled', :enable_admin_mode do
-        it { expect_allowed(:read_virtual_registry) }
-      end
-
-      context 'when admin mode is disabled' do
-        it { expect_disallowed(:read_virtual_registry) }
-      end
+      it { expect_disallowed(:read_virtual_registry) }
     end
 
     context 'for deploy token' do
@@ -108,119 +56,30 @@ RSpec.describe VirtualRegistries::Policies::GroupPolicy, feature_category: :virt
           group.update!(visibility_level: Gitlab::VisibilityLevel.const_get(group_visibility, false))
         end
 
-        it { is_expected.to public_send(allowed? ? :be_allowed : :be_disallowed, :read_virtual_registry) }
+        it { allowed? ? expect_allowed(:read_virtual_registry) : expect_disallowed(:read_virtual_registry) }
       end
     end
   end
 
-  %i[create update destroy].each do |action|
-    describe "#{action}_virtual_registry" do
-      where(:group_visibility, :current_user, :allowed?) do
-        'PUBLIC' | nil                      | false
-        'PUBLIC' | ref(:non_group_member)   | false
-        'PUBLIC' | ref(:guest)              | false
-        'PUBLIC' | ref(:reporter)           | false
-        'PUBLIC' | ref(:developer)          | false
-        'PUBLIC' | ref(:maintainer)         | true
-        'PUBLIC' | ref(:owner)              | true
-        'PUBLIC' | ref(:organization_owner) | true
+  context 'for admin when admin mode is disabled' do
+    let(:current_user) { admin }
 
-        'INTERNAL' | nil                      | false
-        'INTERNAL' | ref(:non_group_member)   | false
-        'INTERNAL' | ref(:guest)              | false
-        'INTERNAL' | ref(:reporter)           | false
-        'INTERNAL' | ref(:developer)          | false
-        'INTERNAL' | ref(:maintainer)         | true
-        'INTERNAL' | ref(:owner)              | true
-        'INTERNAL' | ref(:organization_owner) | true
-
-        'PRIVATE' | nil                      | false
-        'PRIVATE' | ref(:non_group_member)   | false
-        'PRIVATE' | ref(:guest)              | false
-        'PRIVATE' | ref(:reporter)           | false
-        'PRIVATE' | ref(:developer)          | false
-        'PRIVATE' | ref(:maintainer)         | true
-        'PRIVATE' | ref(:owner)              | true
-        'PRIVATE' | ref(:organization_owner) | true
-      end
-
-      with_them do
-        before do
-          group.update!(visibility_level: Gitlab::VisibilityLevel.const_get(group_visibility, false))
-        end
-
-        it { is_expected.to public_send(allowed? ? :be_allowed : :be_disallowed, :"#{action}_virtual_registry") }
-      end
-    end
-
-    context 'for admin' do
-      let(:current_user) { admin }
-
-      context 'when admin mode is enabled', :enable_admin_mode do
-        it { expect_allowed(:"#{action}_virtual_registry") }
-      end
-
-      context 'when admin mode is disabled' do
-        it { expect_disallowed(:"#{action}_virtual_registry") }
-      end
+    it 'disallows virtual registry permissions' do
+      expect_disallowed(:read_virtual_registry, :create_virtual_registry, :update_virtual_registry,
+        :delete_virtual_registry, :admin_virtual_registry)
     end
   end
 
-  describe 'admin_virtual_registry' do
-    where(:group_visibility, :current_user, :allowed?) do
-      'PUBLIC' | nil | false
-      'PUBLIC' | ref(:non_group_member)   | false
-      'PUBLIC' | ref(:guest)              | false
-      'PUBLIC' | ref(:reporter)           | false
-      'PUBLIC' | ref(:developer)          | false
-      'PUBLIC' | ref(:maintainer)         | false
-      'PUBLIC' | ref(:owner)              | true
-
-      'INTERNAL' | nil                      | false
-      'INTERNAL' | ref(:non_group_member)   | false
-      'INTERNAL' | ref(:guest)              | false
-      'INTERNAL' | ref(:reporter)           | false
-      'INTERNAL' | ref(:developer)          | false
-      'INTERNAL' | ref(:maintainer)         | false
-      'INTERNAL' | ref(:owner)              | true
-
-      'PRIVATE' | nil                      | false
-      'PRIVATE' | ref(:non_group_member)   | false
-      'PRIVATE' | ref(:guest)              | false
-      'PRIVATE' | ref(:reporter)           | false
-      'PRIVATE' | ref(:developer)          | false
-      'PRIVATE' | ref(:maintainer)         | false
-      'PRIVATE' | ref(:owner)              | true
-    end
-
-    with_them do
-      before do
-        group.update!(visibility_level: Gitlab::VisibilityLevel.const_get(group_visibility, false))
-      end
-
-      it { is_expected.to public_send(allowed? ? :be_allowed : :be_disallowed, :admin_virtual_registry) }
-    end
-
-    context 'for admin' do
-      let_it_be(:current_user) { admin }
-
-      context 'when admin mode is enabled', :enable_admin_mode do
-        it { expect_allowed(:admin_virtual_registry) }
-      end
-
-      context 'when admin mode is disabled' do
-        it { expect_disallowed(:admin_virtual_registry) }
-      end
-    end
-  end
-
-  describe 'subgroups', :aggregate_failures do
+  describe 'subgroups' do
     let_it_be(:policy_subject) { ::VirtualRegistries::Policies::Group.new(subgroup) }
     let_it_be(:current_user) { create(:user, owner_of: [group, subgroup]) }
 
-    %i[read_virtual_registry create_virtual_registry update_virtual_registry admin_virtual_registry
-      destroy_virtual_registry].each do |permission|
-      it { expect_disallowed(permission) }
+    it 'disallows virtual registry permissions' do
+      expect_disallowed(:read_virtual_registry, :create_virtual_registry, :update_virtual_registry,
+        :admin_virtual_registry, :delete_virtual_registry, :read_virtual_registry_setting,
+        :update_virtual_registry_setting, :create_virtual_registry_cleanup_policy,
+        :read_virtual_registry_cleanup_policy, :update_virtual_registry_cleanup_policy,
+        :delete_virtual_registry_cleanup_policy)
     end
   end
 

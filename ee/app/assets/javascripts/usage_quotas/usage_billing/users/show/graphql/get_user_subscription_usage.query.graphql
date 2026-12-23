@@ -1,19 +1,15 @@
-# @feature_category: consumables_cost_management
+# @feature_category: usage_visibility
 
-query getUserSubscriptionUsage($namespacePath: ID, $username: String) {
-  subscriptionUsage(namespacePath: $namespacePath) {
+query getUserSubscriptionUsage(
+  $namespacePath: ID
+  $username: String
+  $startDate: ISO8601Date
+  $endDate: ISO8601Date
+) {
+  subscriptionUsage(namespacePath: $namespacePath, startDate: $startDate, endDate: $endDate) {
     enabled
-
-    lastEventTransactionAt
-    subscriptionPortalUsageDashboardUrl
-    purchaseCreditsPath
-
     startDate
     endDate
-
-    paidTierTrial {
-      isActive
-    }
 
     usersUsage {
       users(username: $username) {
@@ -24,16 +20,11 @@ query getUserSubscriptionUsage($namespacePath: ID, $username: String) {
           avatarUrl
 
           usage {
-            totalCredits
-            creditsUsed
-            monthlyCommitmentCreditsUsed
-            monthlyWaiverCreditsUsed
-            overageCreditsUsed
-            paidTierTrialCreditsUsed
-            totalCreditsUsed @gl_introduced(version: "19.0.0")
+            totalCreditsUsed
+            nonBillableCreditsUsed
           }
 
-          usedFlowTypes @gl_introduced(version: "18.10.0") {
+          usedFlowTypes(includeNonBillable: true) {
             id
             title
           }

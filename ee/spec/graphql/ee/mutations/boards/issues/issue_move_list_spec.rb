@@ -5,11 +5,11 @@ require 'spec_helper'
 RSpec.describe Mutations::Boards::Issues::IssueMoveList, feature_category: :planning_views do
   include GraphqlHelpers
 
+  let_it_be(:current_user) { create(:user) }
   let_it_be(:group) { create(:group, :public) }
-  let_it_be(:project) { create(:project, group: group) }
+  let_it_be(:project) { create(:project, group: group, reporters: current_user) }
   let_it_be(:board) { create(:board, group: group) }
   let_it_be(:epic) { create(:epic, group: group) }
-  let_it_be(:current_user) { create(:user) }
   let_it_be(:issue1) { create(:labeled_issue, project: project, relative_position: 3) }
   let_it_be(:existing_issue1) { create(:labeled_issue, project: project, relative_position: 10) }
   let_it_be(:existing_issue2) { create(:labeled_issue, project: project, relative_position: 50) }
@@ -26,21 +26,20 @@ RSpec.describe Mutations::Boards::Issues::IssueMoveList, feature_category: :plan
 
   before do
     stub_licensed_features(epics: true)
-    project.add_reporter(current_user)
   end
 
-  subject do
+  subject(:resolve_mutation) do
     mutation.resolve(**params.merge(move_params))
   end
 
   describe '#resolve' do
     context 'when user has access to the epic' do
-      before do
+      before_all do
         group.add_guest(current_user)
       end
 
       it 'moves and repositions issue' do
-        subject
+        resolve_mutation
 
         expect(issue1.reload.epic).to eq(epic)
         expect(issue1.relative_position).to be < existing_issue2.relative_position
@@ -52,7 +51,7 @@ RSpec.describe Mutations::Boards::Issues::IssueMoveList, feature_category: :plan
       let(:epic) { create(:epic, :confidential, group: group) }
 
       it 'does not update issue' do
-        subject
+        resolve_mutation
 
         expect(issue1.reload.epic).to be_nil
         expect(issue1.relative_position).to eq(3)

@@ -1,7 +1,7 @@
 <script>
 import { GlCollapsibleListbox } from '@gitlab/ui';
-import { sprintf, __, s__ } from '~/locale';
-import { parseBoolean } from '~/lib/utils/common_utils';
+import { parseBoolean } from '@gitlab/frontend-utils';
+import { sprintf, s__ } from '~/locale';
 import SectionLayout from 'ee/security_orchestration/components/policy_editor/section_layout.vue';
 import { MATCH_ON_INCLUSION_LICENSE } from 'ee/security_orchestration/components/policy_editor/constants';
 import { EXCEPT, MATCHING } from '../../lib/rules';
@@ -9,15 +9,6 @@ import { UNKNOWN_LICENSE } from './constants';
 
 export default {
   name: 'LicenseFilter',
-  i18n: {
-    headerText: __('Choose an option'),
-    label: s__('ScanResultPolicy|License is:'),
-    licenseType: s__('ScanResultPolicy|Select license types'),
-    matchTypeToggleText: s__('ScanResultPolicy|matching type'),
-    selectAllLabel: s__('ScanResultPolicy|Select all'),
-    clearAllLabel: s__('ScanResultPolicy|Clear all'),
-    licenseTypeHeader: s__('ScanResultPolicy|Select licenses'),
-  },
   matchTypeOptions: [
     {
       value: 'true',
@@ -80,10 +71,10 @@ export default {
       },
     },
     matchTypeToggleText() {
-      return this.matchType ? '' : this.$options.i18n.matchTypeToggleText;
+      return this.matchType ? '' : s__('ScanResultPolicy|matching type');
     },
     toggleText() {
-      let toggleText = this.$options.i18n.licenseType;
+      let toggleText = s__('ScanResultPolicy|Select license types');
       const selectedValues = [this.licenseTypes].flat();
 
       if (selectedValues.length === 1) {
@@ -124,7 +115,7 @@ export default {
   <section-layout
     :class="{ 'gl-border gl-border-red-400': hasError }"
     class="gl-w-full gl-bg-default gl-pr-1 @md/panel:gl-items-center"
-    :rule-label="$options.i18n.label"
+    :rule-label="s__('ScanResultPolicy|License is:')"
     label-classes="!gl-text-base !gl-w-10 @md/panel:!gl-w-12 !gl-pl-0 !gl-font-bold gl-mr-4"
     @remove="$emit('remove')"
   >
@@ -142,9 +133,9 @@ export default {
           class="!gl-inline gl-align-middle"
           :items="filteredLicenses"
           :toggle-text="toggleText"
-          :header-text="$options.i18n.licenseTypeHeader"
-          :show-select-all-button-label="$options.i18n.selectAllLabel"
-          :reset-button-label="$options.i18n.clearAllLabel"
+          :header-text="s__('ScanResultPolicy|Select licenses')"
+          :show-select-all-button-label="s__('ScanResultPolicy|Select all')"
+          :reset-button-label="s__('ScanResultPolicy|Clear all')"
           searchable
           multiple
           data-testid="license-type-select"

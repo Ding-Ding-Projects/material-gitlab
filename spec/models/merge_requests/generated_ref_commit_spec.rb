@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe MergeRequests::GeneratedRefCommit, feature_category: :code_review_workflow do
   let_it_be(:project) { create(:project) }
-  let_it_be(:merge_request) { create(:merge_request, source_project: project) }
+  let_it_be(:merge_request) { create(:merge_request, :skip_diff_creation, source_project: project) }
 
   subject(:ref_commit) do
     build(:merge_request_generated_ref_commit, project: project, merge_request: merge_request)

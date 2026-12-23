@@ -27,16 +27,16 @@ RSpec.describe BulkImports::Common::Extractors::GraphqlExtractor, feature_catego
     )
   end
 
-  subject { described_class.new(options) }
+  subject(:extractor) { described_class.new(options) }
 
   describe '#extract' do
     before do
-      allow(subject).to receive(:graphql_client).and_return(graphql_client)
+      allow(extractor).to receive(:graphql_client).and_return(graphql_client)
       allow(graphql_client).to receive(:execute).and_return(response)
     end
 
     it 'returns ExtractedData' do
-      extracted_data = subject.extract(context)
+      extracted_data = extractor.extract(context)
 
       expect(extracted_data).to be_instance_of(BulkImports::Pipeline::ExtractedData)
       expect(extracted_data.data).to contain_exactly('bar')

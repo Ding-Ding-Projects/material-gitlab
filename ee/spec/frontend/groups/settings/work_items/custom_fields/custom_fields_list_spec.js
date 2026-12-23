@@ -129,19 +129,27 @@ describe('CustomFieldsTable', () => {
     });
   });
 
-  it('renders settings block with expanded prop when provided', () => {
-    createComponent({ props: { expanded: true } });
+  describe('when expanded prop is provided', () => {
+    beforeEach(() => {
+      createComponent({ props: { expanded: true } });
+    });
 
-    expect(findSettingsBlock().props('expanded')).toBe(true);
+    it('renders settings block with expanded prop', () => {
+      expect(findSettingsBlock().props('expanded')).toBe(true);
+    });
   });
 
-  it('emits toggle-expand event when settings block is toggled', async () => {
-    createComponent();
+  describe('when settings block is toggled', () => {
+    beforeEach(async () => {
+      createComponent();
 
-    findSettingsBlock().vm.$emit('toggle-expand', true);
-    await nextTick();
+      findSettingsBlock().vm.$emit('toggle-expand', true);
+      await nextTick();
+    });
 
-    expect(wrapper.emitted('toggle-expand')).toEqual([[true]]);
+    it('emits toggle-expand event', () => {
+      expect(wrapper.emitted('toggle-expand')).toEqual([[true]]);
+    });
   });
 
   it('passes custom id prop to settings block', () => {
@@ -179,13 +187,17 @@ describe('CustomFieldsTable', () => {
       expect(findArchivedFilterButton().props('selected')).toBe(false);
     });
 
-    it('toggles button selected states when clicked', async () => {
-      findArchivedFilterButton().vm.$emit('click');
+    describe('when clicked', () => {
+      beforeEach(async () => {
+        findArchivedFilterButton().vm.$emit('click');
 
-      await nextTick();
+        await nextTick();
+      });
 
-      expect(findActiveFilterButton().props('selected')).toBe(false);
-      expect(findArchivedFilterButton().props('selected')).toBe(true);
+      it('toggles button selected states', () => {
+        expect(findActiveFilterButton().props('selected')).toBe(false);
+        expect(findArchivedFilterButton().props('selected')).toBe(true);
+      });
     });
 
     it('detailsToggleIcon returns correct icon based on visibility', async () => {
@@ -214,12 +226,14 @@ describe('CustomFieldsTable', () => {
       });
     });
 
-    it('toggles details when detail button is clicked', async () => {
-      expect(wrapper.text()).not.toContain('Last updated');
-      findDetailsButton().vm.$emit('click');
-      await nextTick();
+    describe('when detail button is clicked', () => {
+      it('toggles details', async () => {
+        expect(wrapper.text()).not.toContain('Last updated');
+        findDetailsButton().vm.$emit('click');
+        await nextTick();
 
-      expect(wrapper.text()).toContain('Last updated');
+        expect(wrapper.text()).toContain('Last updated');
+      });
     });
 
     it('renders TimeagoTooltip components with correct timestamps', () => {
@@ -267,31 +281,40 @@ describe('CustomFieldsTable', () => {
     expect(customFieldsResponse).toHaveBeenCalledTimes(2);
   });
 
-  it('shows dismissable alert when query fails', async () => {
-    createComponent({
-      customFieldsResponse: jest.fn().mockRejectedValue(new Error('error')),
+  describe('when query fails', () => {
+    beforeEach(async () => {
+      createComponent({
+        customFieldsResponse: jest.fn().mockRejectedValue(new Error('error')),
+      });
+      await waitForPromises();
     });
-    await waitForPromises();
-    expect(findAlert().exists()).toBe(true);
 
-    findAlert().vm.$emit('dismiss');
-    await nextTick();
-    expect(findAlert().exists()).toBe(false);
+    it('shows dismissable alert', async () => {
+      expect(findAlert().exists()).toBe(true);
+
+      findAlert().vm.$emit('dismiss');
+      await nextTick();
+      expect(findAlert().exists()).toBe(false);
+    });
   });
 
-  it('optimistically removes field when archive button is clicked', async () => {
-    const fields = [stringField, { ...stringField, id: '2', name: 'Second Field' }];
-    const archiveMutationResponse = jest.fn().mockImplementation(() => new Promise(() => {})); // Never resolves
+  describe('when archive button is clicked', () => {
+    beforeEach(async () => {
+      const fields = [stringField, { ...stringField, id: '2', name: 'Second Field' }];
+      const archiveMutationResponse = jest.fn().mockImplementation(() => new Promise(() => {})); // Never resolves
 
-    createComponent({ fields, archiveMutationResponse });
-    await waitForPromises();
+      createComponent({ fields, archiveMutationResponse });
+      await waitForPromises();
+    });
 
-    expect(findTableItems()).toHaveLength(2);
+    it('optimistically removes field', async () => {
+      expect(findTableItems()).toHaveLength(2);
 
-    findArchiveButton().vm.$emit('click');
-    await nextTick();
+      findArchiveButton().vm.$emit('click');
+      await nextTick();
 
-    expect(findTableItems()).toHaveLength(1);
+      expect(findTableItems()).toHaveLength(1);
+    });
   });
 
   it('updates apollo cache after successful archive', async () => {
@@ -342,46 +365,56 @@ describe('CustomFieldsTable', () => {
     expect(findAlert().text()).toContain(`Failed to archive custom field ${selectField.name}.`);
   });
 
-  it('updates title text when filter changes', async () => {
-    createComponent();
+  describe('when filter changes', () => {
+    beforeEach(() => {
+      createComponent();
+    });
 
-    expect(findTitle().text()).toContain('Active custom fields');
+    it('updates title text', async () => {
+      expect(findTitle().text()).toContain('Active custom fields');
 
-    findArchivedFilterButton().vm.$emit('click');
-    await nextTick();
+      findArchivedFilterButton().vm.$emit('click');
+      await nextTick();
 
-    expect(findTitle().text()).toContain('Archived custom fields');
+      expect(findTitle().text()).toContain('Archived custom fields');
+    });
   });
 
-  it('updates query variables when switching to archived view', async () => {
-    const customFieldsResponse = jest.fn().mockResolvedValue({
-      data: {
-        group: {
-          id: '123',
-          customFields: {
-            nodes: [],
-            count: 0,
+  describe('when switching to archived view', () => {
+    let customFieldsResponse;
+
+    beforeEach(async () => {
+      customFieldsResponse = jest.fn().mockResolvedValue({
+        data: {
+          group: {
+            id: '123',
+            customFields: {
+              nodes: [],
+              count: 0,
+            },
           },
         },
-      },
+      });
+
+      createComponent({ customFieldsResponse });
+      await waitForPromises();
     });
 
-    createComponent({ customFieldsResponse });
-    await waitForPromises();
+    it('updates query variables', async () => {
+      // First call should be for active fields
+      expect(customFieldsResponse).toHaveBeenCalledWith({
+        fullPath: 'group/path',
+        active: true,
+      });
 
-    // First call should be for active fields
-    expect(customFieldsResponse).toHaveBeenCalledWith({
-      fullPath: 'group/path',
-      active: true,
-    });
+      findArchivedFilterButton().vm.$emit('click');
+      await waitForPromises();
 
-    findArchivedFilterButton().vm.$emit('click');
-    await waitForPromises();
-
-    // Second call should be for archived fields
-    expect(customFieldsResponse).toHaveBeenCalledWith({
-      fullPath: 'group/path',
-      active: false,
+      // Second call should be for archived fields
+      expect(customFieldsResponse).toHaveBeenCalledWith({
+        fullPath: 'group/path',
+        active: false,
+      });
     });
   });
 
@@ -395,52 +428,60 @@ describe('CustomFieldsTable', () => {
   });
 
   describe('empty state', () => {
-    it('shows empty state message when there are no active fields', async () => {
-      const customFieldsResponse = jest.fn().mockResolvedValue({
-        data: {
-          group: {
-            id: '123',
-            customFields: {
-              nodes: [],
-              count: 0,
+    describe('when there are no active fields', () => {
+      beforeEach(async () => {
+        const customFieldsResponse = jest.fn().mockResolvedValue({
+          data: {
+            group: {
+              id: '123',
+              customFields: {
+                nodes: [],
+                count: 0,
+              },
             },
           },
-        },
+        });
+
+        createComponent({ customFieldsResponse });
+        await waitForPromises();
       });
 
-      createComponent({ customFieldsResponse });
-      await waitForPromises();
-
-      expect(findTableItems().at(0).findAll('th')).toHaveLength(0);
-      expect(findTableItems().at(0).text()).toContain(
-        'This group has no active custom fields. Create a custom field to track data that matters to your team.',
-      );
+      it('shows empty state message', () => {
+        expect(findTableItems().at(0).findAll('th')).toHaveLength(0);
+        expect(findTableItems().at(0).text()).toContain(
+          'This group has no active custom fields. Create a custom field to track data that matters to your team.',
+        );
+      });
     });
 
-    it('shows empty state message when there are no archived fields', async () => {
-      const customFieldsResponse = jest.fn().mockResolvedValue({
-        data: {
-          group: {
-            id: '123',
-            customFields: {
-              nodes: [],
-              count: 0,
+    describe('when there are no archived fields', () => {
+      beforeEach(async () => {
+        const customFieldsResponse = jest.fn().mockResolvedValue({
+          data: {
+            group: {
+              id: '123',
+              customFields: {
+                nodes: [],
+                count: 0,
+              },
             },
           },
-        },
+        });
+
+        createComponent({ customFieldsResponse });
+        await waitForPromises();
+
+        // Switch to archived view
+        findArchivedFilterButton().vm.$emit('click');
+        await waitForPromises();
       });
 
-      createComponent({ customFieldsResponse });
-      await waitForPromises();
-
-      // Switch to archived view
-      findArchivedFilterButton().vm.$emit('click');
-      await waitForPromises();
-
-      expect(findTableItems().at(0).findAll('th')).toHaveLength(0);
-      expect(findTableItems().at(0).text()).toContain(
-        'No custom fields have been archived. Archive custom fields to remove them from active work items while preserving their data.',
-      );
+      it('shows empty state message', () => {
+        expect(findTableItems().at(0).findAll('th')).toHaveLength(0);
+        expect(findTableItems().at(0).text()).toContain(
+          'No custom fields have been archived. Archive custom fields to remove them from active work items while preserving their data.',
+        );
+      });
     });
   });
 });

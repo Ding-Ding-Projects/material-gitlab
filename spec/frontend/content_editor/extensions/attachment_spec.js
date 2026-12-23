@@ -2,6 +2,7 @@ import MockAdapter from 'axios-mock-adapter';
 import { builders } from 'prosemirror-test-builder';
 import axios from '~/lib/utils/axios_utils';
 import Attachment from '~/content_editor/extensions/attachment';
+import Bold from '~/content_editor/extensions/bold';
 import DrawioDiagram from '~/content_editor/extensions/drawio_diagram';
 import Image from '~/content_editor/extensions/image';
 import Audio from '~/content_editor/extensions/audio';
@@ -23,6 +24,10 @@ import {
 } from '../test_constants';
 
 const retinaImageSize = { width: 663, height: 325 };
+const PROJECT_WIKI_ATTACHMENT_IMAGE_AVIF_HTML = PROJECT_WIKI_ATTACHMENT_IMAGE_HTML.replace(
+  /test-file\.png/g,
+  'test-file.avif',
+);
 
 jest.mock('~/lib/utils/media_utils');
 
@@ -32,6 +37,7 @@ describe('content_editor/extensions/attachment', () => {
   let p;
   let image;
   let audio;
+  let bold;
   let drawioDiagram;
   let video;
   let link;
@@ -43,6 +49,7 @@ describe('content_editor/extensions/attachment', () => {
   const imageFile = new File(['foo'], 'test-file.png', { type: 'image/png' });
   const imageFileRetina = new File(['foo'], 'test-file.png', { type: 'image/png' });
   const imageFileSvg = new File(['foo'], 'test-file.svg', { type: 'image/svg+xml' });
+  const imageFileAvif = new File(['foo'], 'test-file.avif', { type: 'image/avif' });
   const audioFile = new File(['foo'], 'test-file.mp3', { type: 'audio/mpeg' });
   const videoFile = new File(['foo'], 'test-file.mp4', { type: 'video/mp4' });
   const videoFile1 = new File(['foo'], 'test-file1.mp4', { type: 'video/mp4' });
@@ -75,6 +82,7 @@ describe('content_editor/extensions/attachment', () => {
 
     tiptapEditor = createTestEditor({
       extensions: [
+        Bold,
         Link,
         Image,
         Audio,
@@ -89,6 +97,7 @@ describe('content_editor/extensions/attachment', () => {
       paragraph: p,
       image,
       audio,
+      bold,
       video,
       link,
       drawioDiagram,
@@ -134,6 +143,7 @@ describe('content_editor/extensions/attachment', () => {
       nodeType           | html                                           | file                 | mediaType
       ${'image'}         | ${PROJECT_WIKI_ATTACHMENT_IMAGE_HTML}          | ${imageFile}         | ${(attrs) => image(attrs)}
       ${'image'}         | ${PROJECT_WIKI_ATTACHMENT_IMAGE_SVG_HTML}      | ${imageFileSvg}      | ${(attrs) => image(attrs)}
+      ${'image'}         | ${PROJECT_WIKI_ATTACHMENT_IMAGE_AVIF_HTML}     | ${imageFileAvif}     | ${(attrs) => image(attrs)}
       ${'audio'}         | ${PROJECT_WIKI_ATTACHMENT_AUDIO_HTML}          | ${audioFile}         | ${(attrs) => audio(attrs)}
       ${'video'}         | ${PROJECT_WIKI_ATTACHMENT_VIDEO_HTML}          | ${videoFile}         | ${(attrs) => video(attrs)}
       ${'drawioDiagram'} | ${PROJECT_WIKI_ATTACHMENT_DRAWIO_DIAGRAM_HTML} | ${drawioDiagramFile} | ${(attrs) => drawioDiagram(attrs)}
@@ -172,7 +182,7 @@ describe('content_editor/extensions/attachment', () => {
           });
         });
 
-        it('updates the inserted content with canonicalSrc when upload is successful', async () => {
+        it('updates the inserted content with canonicalSrc', async () => {
           const expectedDoc = doc(
             p(
               mediaType({
@@ -357,9 +367,12 @@ describe('content_editor/extensions/attachment', () => {
         it('emits an alert event that includes an error message', () => {
           tiptapEditor.commands.uploadAttachment({ file: attachmentFile });
 
-          eventHub.$on('alert', ({ message, variant }) => {
-            expect(variant).toBe(VARIANT_DANGER);
-            expect(message).toBe('An error occurred while uploading the file. Please try again.');
+          return new Promise((resolve) => {
+            eventHub.$on('alert', ({ message, variant }) => {
+              expect(variant).toBe(VARIANT_DANGER);
+              expect(message).toBe('An error occurred while uploading the file. Please try again.');
+              resolve();
+            });
           });
         });
       });
@@ -1165,6 +1178,533 @@ describe('content_editor/extensions/attachment', () => {
 
         completeUpload({ body: PROJECT_WIKI_ATTACHMENT_IMAGE_HTML });
         await waitForPromises();
+      });
+    });
+
+    describe('when the user moves the selection while a file is uploading', () => {
+      let completeUpload;
+      let rejectUpload;
+      let alertSpy;
+
+      const uploadedImageAttrs = {
+        alt: 'test-file.png',
+        canonicalSrc: 'test-file.png',
+        src: `/${group}/${project}/-/wikis/test-file.png`,
+        uploading: false,
+      };
+
+      const startUploadAndMoveCaret = async (file) => {
+        renderMarkdown.mockReturnValue(
+          new Promise((resolve, reject) => {
+            completeUpload = resolve;
+            rejectUpload = reject;
+          }),
+        );
+        mock.onPost().reply(HTTP_STATUS_OK, { link: { markdown: `![test-file](${file.name})` } });
+
+        tiptapEditor.commands.setContent(doc(p('hello')).toJSON());
+        tiptapEditor.commands.setTextSelection(6);
+        tiptapEditor.commands.uploadAttachment({ file });
+        await waitForPromises();
+
+        // the user moves the caret back into the text while the upload is in flight
+        tiptapEditor.commands.setTextSelection(3);
+      };
+
+      beforeEach(() => {
+        alertSpy = jest.fn();
+        eventHub.$on('alert', alertSpy);
+      });
+
+      describe('when a media upload succeeds', () => {
+        beforeEach(async () => {
+          await startUploadAndMoveCaret(imageFile);
+
+          completeUpload({ body: PROJECT_WIKI_ATTACHMENT_IMAGE_HTML });
+          await waitForPromises();
+        });
+
+        it('updates the media node without moving the selection', () => {
+          expect(tiptapEditor.state.doc.toJSON()).toEqual(
+            doc(p('hello'), p(image(uploadedImageAttrs))).toJSON(),
+          );
+          expect(tiptapEditor.state.selection.toJSON()).toEqual({
+            type: 'text',
+            anchor: 3,
+            head: 3,
+          });
+        });
+
+        describe('when the user keeps typing', () => {
+          beforeEach(() => {
+            tiptapEditor.commands.insertContent('X');
+          });
+
+          it('does not replace the media node', () => {
+            expect(tiptapEditor.state.doc.toJSON()).toEqual(
+              doc(p('heXllo'), p(image(uploadedImageAttrs))).toJSON(),
+            );
+          });
+        });
+      });
+
+      describe('when a media upload fails', () => {
+        beforeEach(async () => {
+          await startUploadAndMoveCaret(imageFile);
+
+          rejectUpload(new Error('upload failed'));
+          await waitForPromises();
+        });
+
+        it('removes the media node without moving the selection', () => {
+          expect(tiptapEditor.state.doc.toJSON()).toEqual(doc(p('hello'), p()).toJSON());
+          expect(tiptapEditor.state.selection.toJSON()).toEqual({
+            type: 'text',
+            anchor: 3,
+            head: 3,
+          });
+          expect(alertSpy).toHaveBeenCalledWith({
+            message: 'An error occurred while uploading the file. Please try again.',
+            variant: VARIANT_DANGER,
+          });
+        });
+      });
+
+      describe('when an attachment upload succeeds', () => {
+        beforeEach(async () => {
+          await startUploadAndMoveCaret(attachmentFile);
+
+          completeUpload({ body: markdownApiResult[attachmentFile.name] });
+          await waitForPromises();
+        });
+
+        it('updates the link attributes without moving the selection', () => {
+          expect(tiptapEditor.state.doc.toJSON()).toEqual(
+            doc(
+              p('hello'),
+              p(
+                link(
+                  {
+                    canonicalSrc: 'test-file.zip',
+                    href: `/${group}/${project}/-/wikis/test-file.zip`,
+                  },
+                  'test-file.zip',
+                ),
+              ),
+            ).toJSON(),
+          );
+          expect(tiptapEditor.state.selection.toJSON()).toEqual({
+            type: 'text',
+            anchor: 3,
+            head: 3,
+          });
+        });
+      });
+
+      describe('when an attachment upload fails', () => {
+        beforeEach(async () => {
+          await startUploadAndMoveCaret(attachmentFile);
+
+          rejectUpload(new Error('upload failed'));
+          await waitForPromises();
+        });
+
+        it('removes the placeholder link without moving the selection', () => {
+          expect(tiptapEditor.state.doc.toJSON()).toEqual(doc(p('hello'), p()).toJSON());
+          expect(tiptapEditor.state.selection.toJSON()).toEqual({
+            type: 'text',
+            anchor: 3,
+            head: 3,
+          });
+          expect(alertSpy).toHaveBeenCalledWith({
+            message: 'An error occurred while uploading the file. Please try again.',
+            variant: VARIANT_DANGER,
+          });
+        });
+      });
+    });
+
+    describe('when the selection has not moved during the upload', () => {
+      let completeUpload;
+
+      beforeEach(() => {
+        renderMarkdown.mockReturnValue(
+          new Promise((resolve) => {
+            completeUpload = resolve;
+          }),
+        );
+        mock.onPost().reply(HTTP_STATUS_OK, { link: { markdown: '![test-file](test-file.png)' } });
+      });
+
+      describe('when the upload completes', () => {
+        beforeEach(async () => {
+          tiptapEditor.commands.uploadAttachment({ file: imageFile });
+          await waitForPromises();
+        });
+
+        it('keeps the uploaded media node selected', async () => {
+          expect(tiptapEditor.state.selection.toJSON()).toEqual({ type: 'node', anchor: 1 });
+
+          completeUpload({ body: PROJECT_WIKI_ATTACHMENT_IMAGE_HTML });
+          await waitForPromises();
+
+          expect(tiptapEditor.state.selection.toJSON()).toEqual({ type: 'node', anchor: 1 });
+          expect(tiptapEditor.state.doc.toJSON()).toEqual(
+            doc(
+              p(
+                image({
+                  alt: 'test-file.png',
+                  canonicalSrc: 'test-file.png',
+                  src: `/${group}/${project}/-/wikis/test-file.png`,
+                  uploading: false,
+                }),
+              ),
+            ).toJSON(),
+          );
+        });
+      });
+
+      describe('when the image dimensions land mid-upload', () => {
+        beforeEach(async () => {
+          getLimitedMediaDimensions.mockResolvedValue(retinaImageSize);
+
+          tiptapEditor.commands.uploadAttachment({ file: imageFile });
+          await waitForPromises();
+        });
+
+        it('keeps the media node selected', async () => {
+          expect(tiptapEditor.state.selection.toJSON()).toEqual({ type: 'node', anchor: 1 });
+
+          completeUpload({ body: PROJECT_WIKI_ATTACHMENT_IMAGE_HTML });
+          await waitForPromises();
+
+          expect(tiptapEditor.state.selection.toJSON()).toEqual({ type: 'node', anchor: 1 });
+          expect(tiptapEditor.state.doc.toJSON()).toEqual(
+            doc(
+              p(
+                image({
+                  alt: 'test-file.png',
+                  canonicalSrc: 'test-file.png',
+                  src: `/${group}/${project}/-/wikis/test-file.png`,
+                  uploading: false,
+                  ...retinaImageSize,
+                }),
+              ),
+            ).toJSON(),
+          );
+        });
+      });
+
+      describe('when a link upload completes', () => {
+        beforeEach(async () => {
+          completeUpload = null;
+          renderMarkdown.mockReturnValue(
+            new Promise((resolve) => {
+              completeUpload = resolve;
+            }),
+          );
+          mock.onPost().reply(HTTP_STATUS_OK, { link: { markdown: '[test-file](test-file.zip)' } });
+
+          tiptapEditor.commands.uploadAttachment({ file: attachmentFile });
+          await waitForPromises();
+        });
+
+        it('keeps the selection on the uploaded link', async () => {
+          expect(tiptapEditor.state.selection.toJSON()).toEqual({
+            type: 'text',
+            anchor: 1,
+            head: 14,
+          });
+
+          completeUpload({ body: markdownApiResult[attachmentFile.name] });
+          await waitForPromises();
+
+          expect(tiptapEditor.state.selection.toJSON()).toEqual({
+            type: 'text',
+            anchor: 1,
+            head: 14,
+          });
+        });
+      });
+    });
+
+    describe('when the placeholder is deleted while the file is uploading', () => {
+      let completeUpload;
+      let rejectUpload;
+      let alertSpy;
+
+      const startUploadAndDeletePlaceholder = async (file) => {
+        renderMarkdown.mockReturnValue(
+          new Promise((resolve, reject) => {
+            completeUpload = resolve;
+            rejectUpload = reject;
+          }),
+        );
+        mock.onPost().reply(HTTP_STATUS_OK, { link: { markdown: `![test-file](${file.name})` } });
+
+        tiptapEditor.commands.uploadAttachment({ file });
+        await waitForPromises();
+
+        tiptapEditor.commands.clearContent();
+      };
+
+      beforeEach(() => {
+        alertSpy = jest.fn();
+        eventHub.$on('alert', alertSpy);
+      });
+
+      describe.each`
+        fileType           | file
+        ${'a media'}       | ${imageFile}
+        ${'an attachment'} | ${attachmentFile}
+      `('when $fileType upload succeeds', ({ file }) => {
+        beforeEach(async () => {
+          await startUploadAndDeletePlaceholder(file);
+
+          completeUpload({ body: markdownApiResult[file.name] });
+          await waitForPromises();
+          await waitForPromises();
+        });
+
+        it('discards the upload result without modifying the document', () => {
+          expect(tiptapEditor.state.doc.toJSON()).toEqual(doc(p()).toJSON());
+          expect(alertSpy).not.toHaveBeenCalled();
+        });
+      });
+
+      describe.each`
+        fileType           | file
+        ${'a media'}       | ${imageFile}
+        ${'an attachment'} | ${attachmentFile}
+      `('when $fileType upload fails', ({ file }) => {
+        beforeEach(async () => {
+          await startUploadAndDeletePlaceholder(file);
+
+          rejectUpload(new Error('upload failed'));
+          await waitForPromises();
+          await waitForPromises();
+        });
+
+        it('emits an error alert without modifying the document', () => {
+          expect(tiptapEditor.state.doc.toJSON()).toEqual(doc(p()).toJSON());
+          expect(alertSpy).toHaveBeenCalledWith({
+            message: 'An error occurred while uploading the file. Please try again.',
+            variant: VARIANT_DANGER,
+          });
+        });
+      });
+    });
+
+    describe('when the uploading link is split by another mark', () => {
+      let completeUpload;
+      let rejectUpload;
+      let alertSpy;
+
+      beforeEach(async () => {
+        alertSpy = jest.fn();
+        eventHub.$on('alert', alertSpy);
+
+        renderMarkdown.mockReturnValue(
+          new Promise((resolve, reject) => {
+            completeUpload = resolve;
+            rejectUpload = reject;
+          }),
+        );
+        mock.onPost().reply(HTTP_STATUS_OK, { link: { markdown: '[test-file](test-file.zip)' } });
+
+        tiptapEditor.commands.uploadAttachment({ file: attachmentFile });
+        await waitForPromises();
+
+        // apply bold to part of the uploading filename to split the link text node
+        tiptapEditor.commands.setTextSelection({ from: 6, to: 10 });
+        tiptapEditor.commands.setBold();
+      });
+
+      describe('when the upload succeeds', () => {
+        beforeEach(async () => {
+          completeUpload({ body: markdownApiResult[attachmentFile.name] });
+          await waitForPromises();
+        });
+
+        it('updates every segment of the link', () => {
+          const linkAttrs = {
+            canonicalSrc: 'test-file.zip',
+            href: `/${group}/${project}/-/wikis/test-file.zip`,
+          };
+
+          expect(tiptapEditor.state.doc.toJSON()).toEqual(
+            doc(
+              p(link(linkAttrs, 'test-'), link(linkAttrs, bold('file')), link(linkAttrs, '.zip')),
+            ).toJSON(),
+          );
+        });
+      });
+
+      describe('when the upload fails', () => {
+        beforeEach(async () => {
+          rejectUpload(new Error('upload failed'));
+          await waitForPromises();
+        });
+
+        it('removes every segment of the link', () => {
+          expect(tiptapEditor.state.doc.toJSON()).toEqual(doc(p()).toJSON());
+          expect(alertSpy).toHaveBeenCalledWith({
+            message: 'An error occurred while uploading the file. Please try again.',
+            variant: VARIANT_DANGER,
+          });
+        });
+      });
+    });
+
+    describe('when the middle of the uploading link is unlinked', () => {
+      let completeUpload;
+      let rejectUpload;
+
+      const linkAttrs = {
+        canonicalSrc: 'test-file.zip',
+        href: `/${group}/${project}/-/wikis/test-file.zip`,
+      };
+
+      beforeEach(async () => {
+        renderMarkdown.mockReturnValue(
+          new Promise((resolve, reject) => {
+            completeUpload = resolve;
+            rejectUpload = reject;
+          }),
+        );
+        mock.onPost().reply(HTTP_STATUS_OK, { link: { markdown: '[test-file](test-file.zip)' } });
+
+        tiptapEditor.commands.uploadAttachment({ file: attachmentFile });
+        await waitForPromises();
+
+        // unlink part of the uploading filename so the placeholder is no longer contiguous
+        tiptapEditor.commands.setTextSelection({ from: 6, to: 10 });
+        tiptapEditor.commands.unsetLink();
+      });
+
+      describe('when the upload succeeds', () => {
+        beforeEach(async () => {
+          completeUpload({ body: markdownApiResult[attachmentFile.name] });
+          await waitForPromises();
+        });
+
+        it('updates both remaining segments', () => {
+          expect(tiptapEditor.state.doc.toJSON()).toEqual(
+            doc(p(link(linkAttrs, 'test-'), 'file', link(linkAttrs, '.zip'))).toJSON(),
+          );
+        });
+      });
+
+      describe('when the upload fails', () => {
+        beforeEach(async () => {
+          rejectUpload(new Error('upload failed'));
+          await waitForPromises();
+        });
+
+        it('removes both remaining segments', () => {
+          expect(tiptapEditor.state.doc.toJSON()).toEqual(doc(p('file')).toJSON());
+        });
+      });
+    });
+
+    describe('when the placeholder link is joined onto another link', () => {
+      beforeEach(async () => {
+        let completeUpload;
+
+        renderMarkdown.mockReturnValue(
+          new Promise((resolve) => {
+            completeUpload = resolve;
+          }),
+        );
+        mock.onPost().reply(HTTP_STATUS_OK, { link: { markdown: '[test-file](test-file.zip)' } });
+
+        tiptapEditor.commands.setContent(
+          doc(p(link({ href: 'https://example.com' }, 'foo'))).toJSON(),
+        );
+        tiptapEditor.commands.setTextSelection(4);
+        tiptapEditor.commands.uploadAttachment({ file: attachmentFile });
+        await waitForPromises();
+
+        // backspace at the start of the placeholder paragraph joins it onto the previous link
+        tiptapEditor.view.dispatch(tiptapEditor.state.tr.join(5));
+
+        completeUpload({ body: markdownApiResult[attachmentFile.name] });
+        await waitForPromises();
+      });
+
+      it('updates the placeholder link without touching its neighbor', () => {
+        expect(tiptapEditor.state.doc.toJSON()).toEqual(
+          doc(
+            p(
+              link({ href: 'https://example.com' }, 'foo'),
+              link(
+                {
+                  canonicalSrc: 'test-file.zip',
+                  href: `/${group}/${project}/-/wikis/test-file.zip`,
+                },
+                'test-file.zip',
+              ),
+            ),
+          ).toJSON(),
+        );
+      });
+    });
+
+    describe('when the uploading media node was duplicated', () => {
+      let completeUpload;
+      let rejectUpload;
+
+      const uploadedImageAttrs = {
+        alt: 'test-file.png',
+        canonicalSrc: 'test-file.png',
+        src: `/${group}/${project}/-/wikis/test-file.png`,
+        uploading: false,
+      };
+
+      beforeEach(async () => {
+        renderMarkdown.mockReturnValue(
+          new Promise((resolve, reject) => {
+            completeUpload = resolve;
+            rejectUpload = reject;
+          }),
+        );
+        mock.onPost().reply(HTTP_STATUS_OK, { link: { markdown: '![test-file](test-file.png)' } });
+
+        tiptapEditor.commands.uploadAttachment({ file: imageFile });
+        await waitForPromises();
+
+        // copies share the node instance (as on a drag that copies); select the first copy
+        const placeholder = tiptapEditor.state.doc.nodeAt(1);
+        tiptapEditor.view.dispatch(tiptapEditor.state.tr.insert(2, placeholder));
+        tiptapEditor.commands.setNodeSelection(1);
+      });
+
+      describe('when the upload succeeds', () => {
+        beforeEach(async () => {
+          completeUpload({ body: PROJECT_WIKI_ATTACHMENT_IMAGE_HTML });
+          await waitForPromises();
+        });
+
+        it('completes every copy', () => {
+          expect(tiptapEditor.state.doc.toJSON()).toEqual(
+            doc(p(image(uploadedImageAttrs), image(uploadedImageAttrs))).toJSON(),
+          );
+        });
+
+        it('keeps the selection on the selected copy', () => {
+          expect(tiptapEditor.state.selection.toJSON()).toEqual({ type: 'node', anchor: 1 });
+        });
+      });
+
+      describe('when the upload fails', () => {
+        beforeEach(async () => {
+          rejectUpload(new Error('upload failed'));
+          await waitForPromises();
+        });
+
+        it('removes every copy', () => {
+          expect(tiptapEditor.state.doc.toJSON()).toEqual(doc(p()).toJSON());
+        });
       });
     });
   });

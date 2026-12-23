@@ -5,34 +5,61 @@ module Ai
     module GoalTemplates
       class Developer < Base
         def self.resolve(event_type:, resource:, user_input:, params: {})
+          collapse(**parts(event_type: event_type, resource: resource, user_input: user_input, params: params))
+        end
+
+        # @note Only a handler with a client context defines `parts`; the automation templates have none,
+        #   because no person wrote anything there, so the instruction is the request.
+        def self.parts(event_type:, resource:, user_input:, params: {})
           raise ArgumentError, 'resource must not be nil' unless resource
 
           handler = handler_for(event_type, resource, params)
-          interpolate(handler.template, vars: handler.vars(resource: resource, params: params), user_input: user_input)
+          if handler.respond_to?(:parts)
+            return handler.parts(resource: resource, user_input: user_input, params: params)
+          end
+
+          goal = interpolate(handler.template, vars: handler.vars(resource: resource, params: params),
+            user_input: user_input)
+          { goal: goal, client_context: nil }
+        end
+
+        def self.request_parts(handler, resource:, params:)
+          vars = handler.vars(resource: resource, params: params)
+
+          {
+            goal: interpolate(handler::REQUEST, vars: vars),
+            client_context: interpolate(handler::CLIENT_CONTEXT_TEMPLATE, vars: vars)
+          }
         end
 
         def self.handler_for(event_type, resource, params = {})
           case event_type
-          when :init_project_context then Developer::InitProjectContext
-          when :improve_ci           then Developer::ImproveCi
           when :init_execution_env   then Developer::InitExecutionEnv
-          when :init_mr_review_instructions then Developer::InitMrReviewInstructions
-          when :init_codeowners      then Developer::InitCodeowners
-          when :init_chat_rules      then Developer::InitChatRules
           when :mention              then Developer::Mention
           when :assign_reviewer      then Developer::AssignMergeRequestReview
+          when :merge_request_code_conflict then Developer::MergeConflict
           when :merge_request
-            # Only `merged` has a Developer template. Other merge_request actions (for example
-            # `approved`, dispatched by ExecuteMergeRequestApprovedWorkflowTriggersWorker) must not
-            # silently fall through to the merged template and tell the agent the MR was merged.
-            return Developer::MergedMergeRequest if params[:action].to_s == 'merged'
+            # Only `merged`, `pipeline_failed` and `requested_changes` have a Developer template. Other merge_request
+            # actions (for example `approved`, dispatched by ExecuteMergeRequestApprovedWorkflowTriggersWorker) must
+            # not silently fall through to another template and tell the agent the wrong thing.
+            case params[:action].to_s
+            when 'merged' then Developer::MergedMergeRequest
+            when 'pipeline_failed', 'requested_changes' then Developer::FixRun
+            else
+              raise UnsupportedEventError,
+                "Unsupported merge request action for Developer goal template: #{params[:action].inspect}"
+            end
+          when :work_item
+            # Only `status_changed` has a Developer template; there is no goal for
+            # `created` yet, so fail loudly rather than guessing one.
+            return Developer::ImplementWorkItem if params[:action].to_s == 'status_changed'
 
-            raise ArgumentError,
-              "Unsupported merge request action for Developer goal template: #{params[:action].inspect}"
+            raise UnsupportedEventError,
+              "Unsupported work item action for Developer goal template: #{params[:action].inspect}"
           when :assign
-            resource.is_a?(MergeRequest) ? Developer::AssignMergeRequest : Developer::AssignIssue
+            resource.is_a?(MergeRequest) ? Developer::AssignMergeRequest : Developer::ImplementWorkItem
           else
-            raise ArgumentError, "Unsupported event type for Developer goal template: #{event_type.inspect}"
+            raise UnsupportedEventError, "Unsupported event type for Developer goal template: #{event_type.inspect}"
           end
         end
 

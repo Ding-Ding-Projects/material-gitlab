@@ -1,33 +1,38 @@
 <script>
+import { refreshCurrentPageWithAlerts, visitUrlWithAlerts } from '@gitlab/frontend-utils';
 import { updateGroupSettings } from 'ee/api/groups_api';
-import { refreshCurrentPageWithAlerts, visitUrlWithAlerts } from '~/lib/utils/url_utility';
 import { createAlert, VARIANT_INFO } from '~/alert';
 import { __ } from '~/locale';
 import { AVAILABILITY_OPTIONS, ACCESS_LEVEL_EVERYONE_INTEGER } from '../constants';
 import AiCommonSettings from '../components/ai_common_settings.vue';
 import DuoToolSettingsForm from '../components/duo_tool_settings_form.vue';
+import DuoGroupAdditionalContextSection from '../readiness/components/duo_group_additional_context_section.vue';
 import DuoWorkflowPromptInjectionForm from '../components/duo_workflow_prompt_injection_form.vue';
 import AiUsageDataCollectionForm from '../components/ai_usage_data_collection_form.vue';
 import AiCatalogRestrictedToGroupHierarchyForm from '../components/ai_catalog_restricted_to_group_hierarchy_form.vue';
 import DuoAuditEventStorageForm from '../components/duo_audit_event_storage_form.vue';
 import NetworkAccessSettings from '../components/network_access_settings.vue';
+import ExecutionEnvironmentSandboxForm from '../components/execution_environment_sandbox_form.vue';
+import DuoProjectMemoryForm from '../components/duo_project_memory_form.vue';
+import DuoWebSearchForm from '../components/duo_web_search_form.vue';
+import DuoWorkflowFileAttachmentsForm from '../components/duo_workflow_file_attachments_form.vue';
+import { formatSettingsErrorMessage } from '../utils';
 
 export default {
   name: 'AiGroupSettings',
   components: {
     AiCommonSettings,
     DuoToolSettingsForm,
+    DuoGroupAdditionalContextSection,
     DuoWorkflowPromptInjectionForm,
     AiUsageDataCollectionForm,
     AiCatalogRestrictedToGroupHierarchyForm,
     DuoAuditEventStorageForm,
     NetworkAccessSettings,
-  },
-  i18n: {
-    successMessage: __('Group was successfully updated.'),
-    errorMessage: __(
-      'An error occurred while retrieving your settings. Reload the page to try again.',
-    ),
+    ExecutionEnvironmentSandboxForm,
+    DuoProjectMemoryForm,
+    DuoWebSearchForm,
+    DuoWorkflowFileAttachmentsForm,
   },
   inject: [
     'duoAvailability',
@@ -42,14 +47,25 @@ export default {
     'aiAuditEventsStorageEnabled',
     'promptInjectionProtectionLevel',
     'promptInjectionProtectionAvailable',
+    'initialDuoProjectMemoryEnabled',
+    'duoProjectMemoryAvailable',
+    'initialWebSearchEnabled',
+    'webSearchAvailable',
+    'initialDuoWorkflowFileAttachmentsEnabled',
+    'duoWorkflowFileAttachmentsAvailable',
     'initialMinimumAccessLevelExecuteAsync',
     'initialMinimumAccessLevelExecuteSync',
     'glFeatures',
+    'readinessCardEnabled',
     'groupFullPath',
     'includeRecommendedAllowedDomains',
     'allowAllUnixSockets',
     'allowProjectExtension',
+    'requireSandbox',
+    'requireSandboxAvailable',
     'initialCodeReviewFlowConsentGiven',
+    'initialDuoAgentPlatformEnabled',
+    'foundationalAgentsDefaultEnabled',
   ],
   props: {
     redirectPath: {
@@ -71,11 +87,16 @@ export default {
       aiCatalogRestrictedToGroupHierarchyValue: this.aiCatalogRestrictedToGroupHierarchy,
       aiAuditEventsStorage: this.aiAuditEventsStorageEnabled,
       promptInjectionProtection: this.promptInjectionProtectionLevel,
+      duoProjectMemoryEnabled: this.initialDuoProjectMemoryEnabled,
+      webSearchEnabled: this.initialWebSearchEnabled,
+      duoWorkflowFileAttachmentsEnabled: this.initialDuoWorkflowFileAttachmentsEnabled,
       minimumAccessLevelExecuteAsync: this.initialMinimumAccessLevelExecuteAsync,
       minimumAccessLevelExecuteSync: this.initialMinimumAccessLevelExecuteSync,
       includeRecommendedAllowedDomainsInput: this.includeRecommendedAllowedDomains,
       allowAllUnixSocketsInput: this.allowAllUnixSockets,
       allowProjectExtensionInput: this.allowProjectExtension,
+      requireSandboxInput: this.requireSandbox,
+      isSaving: false,
     };
   },
   computed: {
@@ -90,14 +111,59 @@ export default {
           this.aiCatalogRestrictedToGroupHierarchyValue ||
         this.aiAuditEventsStorageEnabled !== this.aiAuditEventsStorage ||
         this.promptInjectionProtectionLevel !== this.promptInjectionProtection ||
+        this.initialDuoProjectMemoryEnabled !== this.duoProjectMemoryEnabled ||
+        this.initialWebSearchEnabled !== this.webSearchEnabled ||
+        this.initialDuoWorkflowFileAttachmentsEnabled !== this.duoWorkflowFileAttachmentsEnabled ||
         this.includeRecommendedAllowedDomainsInput !== this.includeRecommendedAllowedDomains ||
         this.allowAllUnixSocketsInput !== this.allowAllUnixSockets ||
         this.allowProjectExtensionInput !== this.allowProjectExtension ||
+        this.hasRequireSandboxChanged ||
         this.codeReviewFlowConsentGiven !== this.initialCodeReviewFlowConsentGiven
       );
     },
     showWorkflowSettingsForm() {
       return this.duoWorkflowAvailable || this.promptInjectionProtectionAvailable;
+    },
+    // With the readiness card on, IDE access lives in its Additional context section.
+    showAdditionalContextSection() {
+      return this.readinessCardEnabled;
+    },
+    showDuoProjectMemorySetting() {
+      return this.duoProjectMemoryAvailable;
+    },
+    showWebSearchSetting() {
+      return this.webSearchAvailable;
+    },
+    showDuoWorkflowFileAttachmentsSetting() {
+      return (
+        Boolean(this.glFeatures.dapWebChatFileAttachments) &&
+        this.duoWorkflowFileAttachmentsAvailable
+      );
+    },
+    hasDuoWorkflowMcpChanged() {
+      return this.duoWorkflowMcp !== this.duoWorkflowMcpEnabled;
+    },
+    hasDuoProjectMemoryEnabledChanged() {
+      return this.duoProjectMemoryEnabled !== this.initialDuoProjectMemoryEnabled;
+    },
+    hasWebSearchEnabledChanged() {
+      return this.webSearchEnabled !== this.initialWebSearchEnabled;
+    },
+    hasDuoWorkflowFileAttachmentsEnabledChanged() {
+      return (
+        this.duoWorkflowFileAttachmentsEnabled !== this.initialDuoWorkflowFileAttachmentsEnabled
+      );
+    },
+    hasAiUsageDataCollectionChanged() {
+      return this.aiUsageDataCollection !== this.aiUsageDataCollectionEnabled;
+    },
+    hasAiCatalogRestrictedToGroupHierarchyChanged() {
+      return (
+        this.aiCatalogRestrictedToGroupHierarchyValue !== this.aiCatalogRestrictedToGroupHierarchy
+      );
+    },
+    hasPromptInjectionProtectionChanged() {
+      return this.promptInjectionProtection !== this.promptInjectionProtectionLevel;
     },
     hasMinimumAccessLevelExecuteAsyncChanged() {
       return this.minimumAccessLevelExecuteAsync !== this.initialMinimumAccessLevelExecuteAsync;
@@ -114,6 +180,9 @@ export default {
     hasAllowProjectExtensionChanged() {
       return this.allowProjectExtensionInput !== this.allowProjectExtension;
     },
+    hasRequireSandboxChanged() {
+      return this.requireSandboxInput !== this.requireSandbox;
+    },
   },
   methods: {
     onCodeReviewFlowConsentGiven() {
@@ -126,6 +195,8 @@ export default {
       duoCoreFeaturesEnabled,
       promptCacheEnabled,
       duoFoundationalFlowsAvailability,
+      duoCodeSuggestionsAvailability,
+      duoScheduledTriggersAvailability,
       duoCustomAgentsAvailability,
       duoCustomFlowsAvailability,
       duoExternalAgentsAvailability,
@@ -134,15 +205,23 @@ export default {
       selectedFoundationalFlowIds,
       duoAgentPlatformEnabled,
       toolApprovalForSessionAvailability,
+      duoAutoModeAvailability,
+      autoModelRoutingEnabled,
+      autoModeClassifierEnabled,
       namespaceAccessRules,
       minimumAccessLevelExecuteSync,
       minimumAccessLevelExecuteAsync,
       duoTemplateProject,
     }) {
+      if (this.isSaving) return;
+
+      this.isSaving = true;
+
       try {
-        const transformedFoundationalAgentsStatuses = foundationalAgentsStatuses?.filter(
-          (agent) => agent.enabled !== null,
-        );
+        // A new agent starts unchecked; saving records that as an explicit opt-out.
+        const transformedFoundationalAgentsStatuses = foundationalAgentsStatuses
+          ?.filter((agent) => agent.enabled !== null || agent.isNew)
+          .map((agent) => ({ ...agent, enabled: agent.enabled ?? false }));
 
         this.minimumAccessLevelExecuteSync = minimumAccessLevelExecuteSync;
         this.minimumAccessLevelExecuteAsync = minimumAccessLevelExecuteAsync;
@@ -153,6 +232,8 @@ export default {
           model_prompt_cache_enabled: promptCacheEnabled,
           duo_remote_flows_availability: duoRemoteFlowsAvailability,
           duo_foundational_flows_availability: duoFoundationalFlowsAvailability,
+          duo_code_suggestions_availability: duoCodeSuggestionsAvailability,
+          duo_scheduled_automations_availability: duoScheduledTriggersAvailability,
           duo_custom_agents_availability: duoCustomAgentsAvailability,
           duo_custom_flows_availability: duoCustomFlowsAvailability,
           duo_external_agents_availability: duoExternalAgentsAvailability,
@@ -162,17 +243,48 @@ export default {
             foundational_agents_statuses: transformedFoundationalAgentsStatuses,
           }),
           tool_approval_for_session_availability: toolApprovalForSessionAvailability,
+          duo_auto_mode_availability: duoAutoModeAvailability,
+          // Only send changed keys: presence in the jsonb-backed feature_settings
+          // marks a setting as explicitly configured.
           ai_settings_attributes: {
-            duo_agent_platform_enabled: duoAgentPlatformEnabled,
-            ...(this.duoWorkflowAvailable && {
-              duo_workflow_mcp_enabled: this.duoWorkflowMcp,
+            ...(duoAgentPlatformEnabled !== this.initialDuoAgentPlatformEnabled && {
+              duo_agent_platform_enabled: duoAgentPlatformEnabled,
             }),
-            ai_usage_data_collection_enabled: this.aiUsageDataCollection,
-            ai_catalog_restricted_to_group_hierarchy: this.aiCatalogRestrictedToGroupHierarchyValue,
-            ...(this.promptInjectionProtectionAvailable && {
-              prompt_injection_protection_level: this.promptInjectionProtection,
+            ...(this.duoWorkflowAvailable &&
+              this.hasDuoWorkflowMcpChanged && {
+                duo_workflow_mcp_enabled: this.duoWorkflowMcp,
+              }),
+            ...(this.hasAiUsageDataCollectionChanged && {
+              ai_usage_data_collection_enabled: this.aiUsageDataCollection,
             }),
-            foundational_agents_default_enabled: foundationalAgentsEnabled,
+            ...(this.hasAiCatalogRestrictedToGroupHierarchyChanged && {
+              ai_catalog_restricted_to_group_hierarchy:
+                this.aiCatalogRestrictedToGroupHierarchyValue,
+            }),
+            ...(this.promptInjectionProtectionAvailable &&
+              this.hasPromptInjectionProtectionChanged && {
+                prompt_injection_protection_level: this.promptInjectionProtection,
+              }),
+            ...(this.showDuoProjectMemorySetting &&
+              this.hasDuoProjectMemoryEnabledChanged && {
+                duo_project_memory_enabled: this.duoProjectMemoryEnabled,
+              }),
+            ...(this.showWebSearchSetting &&
+              this.hasWebSearchEnabledChanged && {
+                web_search_enabled: this.webSearchEnabled,
+              }),
+            ...(this.hasDuoWorkflowFileAttachmentsEnabledChanged && {
+              duo_workflow_file_attachments_enabled: this.duoWorkflowFileAttachmentsEnabled,
+            }),
+            ...(autoModelRoutingEnabled !== undefined && {
+              auto_model_routing_enabled: autoModelRoutingEnabled,
+            }),
+            ...(autoModeClassifierEnabled !== undefined && {
+              auto_mode_classifier_enabled: autoModeClassifierEnabled,
+            }),
+            ...(foundationalAgentsEnabled !== this.foundationalAgentsDefaultEnabled && {
+              foundational_agents_default_enabled: foundationalAgentsEnabled,
+            }),
             ...(this.hasIncludeRecommendedAllowedChanged && {
               include_recommended_allowed: this.includeRecommendedAllowedDomainsInput,
             }),
@@ -182,10 +294,12 @@ export default {
             ...(this.hasAllowProjectExtensionChanged && {
               allow_project_extension: this.allowProjectExtensionInput,
             }),
+            ...(this.requireSandboxAvailable &&
+              this.hasRequireSandboxChanged && {
+                require_sandbox: this.requireSandboxInput,
+              }),
           },
-          ...(this.glFeatures.agentArtifactsPage && {
-            ai_audit_events_storage_enabled: this.aiAuditEventsStorage,
-          }),
+          ai_audit_events_storage_enabled: this.aiAuditEventsStorage,
         };
 
         if (this.hasMinimumAccessLevelExecuteSyncChanged) {
@@ -215,7 +329,7 @@ export default {
         const alerts = [
           {
             id: 'organization-group-successfully-updated',
-            message: this.$options.i18n.successMessage,
+            message: __('Group was successfully updated.'),
             variant: VARIANT_INFO,
           },
         ];
@@ -227,8 +341,12 @@ export default {
           visitUrlWithAlerts(this.redirectPath, alerts);
         }
       } catch (error) {
+        this.isSaving = false;
         createAlert({
-          message: this.$options.i18n.errorMessage,
+          message: formatSettingsErrorMessage(
+            error,
+            __('An error occurred while saving your settings. Reload the page to try again.'),
+          ),
           captureError: true,
           error,
         });
@@ -252,6 +370,15 @@ export default {
     onPromptInjectionProtectionChanged(value) {
       this.promptInjectionProtection = value;
     },
+    onDuoProjectMemoryChanged(value) {
+      this.duoProjectMemoryEnabled = value;
+    },
+    onWebSearchChanged(value) {
+      this.webSearchEnabled = value;
+    },
+    onDuoWorkflowFileAttachmentsChanged(value) {
+      this.duoWorkflowFileAttachmentsEnabled = value;
+    },
     onIncludeRecommendedAllowedDomainsChanged(value) {
       this.includeRecommendedAllowedDomainsInput = value;
     },
@@ -260,6 +387,9 @@ export default {
     },
     onAllowProjectExtensionChanged(value) {
       this.allowProjectExtensionInput = value;
+    },
+    onRequireSandboxChanged(value) {
+      this.requireSandboxInput = value;
     },
     formatNamespaceAccessRules(rules) {
       if (!rules) return [];
@@ -282,14 +412,28 @@ export default {
 <template>
   <ai-common-settings
     :has-parent-form-changed="hasFormChanged"
+    :is-saving="isSaving"
     @submit="updateSettings"
     @radio-changed="onAvailabilityChanged"
     @code-review-flow-consent-given="onCodeReviewFlowConsentGiven"
   >
-    <template #ai-common-settings-tools>
+    <template
+      v-if="showAdditionalContextSection"
+      #ai-common-settings-additional-context="{ foundationOn }"
+    >
+      <duo-group-additional-context-section
+        :mcp-available="duoWorkflowMcpAvailable"
+        :mcp-enabled="duoWorkflowMcp"
+        :foundation-on="foundationOn"
+        @mcp-change="onDuoWorkflowMcpChanged"
+      />
+    </template>
+    <template #ai-common-settings-tools="{ sectioned, headingTag }">
       <duo-tool-settings-form
         :is-mcp-enabled="duoWorkflowMcp"
-        :show-mcp="duoWorkflowMcpAvailable"
+        :show-mcp="duoWorkflowMcpAvailable && !showAdditionalContextSection"
+        :sectioned="sectioned"
+        :sectioned-heading-tag="headingTag"
         @mcp-change="onDuoWorkflowMcpChanged"
       />
     </template>
@@ -305,7 +449,6 @@ export default {
         @change="onAiCatalogRestrictedToGroupHierarchyChanged"
       />
       <duo-audit-event-storage-form
-        v-if="glFeatures.agentArtifactsPage"
         :disabled-checkbox="disableConfigCheckboxes"
         @change="onAiAuditEventsStorageChanged"
       />
@@ -314,6 +457,31 @@ export default {
         :prompt-injection-protection-level="promptInjectionProtection"
         :show-protection="promptInjectionProtectionAvailable"
         @protection-level-change="onPromptInjectionProtectionChanged"
+      />
+      <duo-project-memory-form
+        v-if="showDuoProjectMemorySetting"
+        :duo-project-memory-enabled="duoProjectMemoryEnabled"
+        :disabled-checkbox="disableConfigCheckboxes"
+        @change="onDuoProjectMemoryChanged"
+      />
+      <duo-web-search-form
+        v-if="showWebSearchSetting"
+        :web-search-enabled="webSearchEnabled"
+        :disabled-checkbox="disableConfigCheckboxes"
+        :group-full-path="groupFullPath"
+        @change="onWebSearchChanged"
+      />
+      <duo-workflow-file-attachments-form
+        v-if="showDuoWorkflowFileAttachmentsSetting"
+        :duo-workflow-file-attachments-enabled="duoWorkflowFileAttachmentsEnabled"
+        :disabled-checkbox="disableConfigCheckboxes"
+        @change="onDuoWorkflowFileAttachmentsChanged"
+      />
+      <execution-environment-sandbox-form
+        v-if="requireSandboxAvailable"
+        :require-sandbox="requireSandboxInput"
+        :disabled-checkbox="disableConfigCheckboxes"
+        @change="onRequireSandboxChanged"
       />
       <network-access-settings
         :group-full-path="groupFullPath"

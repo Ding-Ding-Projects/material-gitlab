@@ -11,6 +11,9 @@ module Types
         description: 'Detailed status of the stage.'
       field :groups, type: Ci::GroupType.connection_type, null: true,
         extras: [:lookahead],
+        directives: granular_scope_directive(
+          permissions: :read_pipeline_stage, boundary: :project, boundary_type: :project
+        ),
         description: 'Group of jobs for the stage.'
       field :id, GraphQL::Types::ID, null: false,
         description: 'ID of the stage.'
@@ -23,7 +26,13 @@ module Types
         description: 'Status of the pipeline stage.'
 
       def detailed_status
-        object.detailed_status(current_user)
+        return object.detailed_status(current_user) unless object.success?
+
+        # Queue the warning count before building the status, so the counts of all
+        # successful stages in the response load in one query instead of one per stage.
+        Gitlab::Graphql::Lazy.with_value(BatchLoader::GraphQL.wrap(object.number_of_warnings)) do
+          object.detailed_status(current_user)
+        end
       end
 
       # Issues one query per pipeline
@@ -36,7 +45,7 @@ module Types
       end
 
       def jobs
-        GraphQL::Pagination::ActiveRecordRelationConnection.new(
+        ::Gitlab::Graphql::Pagination::ArrayConnection.new(
           object.ordered_latest_statuses,
           max_page_size: Gitlab::CurrentSettings.current_application_settings.jobs_per_stage_page_size
         )
@@ -53,6 +62,7 @@ module Types
           :downstream_pipeline, :error_job_messages
         ]
         preloaded_relations << :needs if include_needs
+        preloaded_relations << :job_source if Feature.enabled?(:ci_stage_jobs_preload_job_source, pipeline.project)
 
         ::Ci::Preloaders::CommitStatusPreloader.new(jobs).execute(preloaded_relations)
 

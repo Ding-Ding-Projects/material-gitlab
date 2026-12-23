@@ -12,6 +12,8 @@ class ProjectImportData < ApplicationRecord
   PESSIMISTIC_TIMEOUT = "pessimistic"
   TIMEOUT_STRATEGIES = [OPTIMISTIC_TIMEOUT, PESSIMISTIC_TIMEOUT].freeze
 
+  FORK_BRANCH_KEY = 'fork_branch'
+
   belongs_to :project, inverse_of: :import_data
   attr_encrypted :credentials,
     key: :db_key_base,
@@ -34,7 +36,7 @@ class ProjectImportData < ApplicationRecord
 
   def symbolize_credentials
     # bang doesn't work here - attr_encrypted makes it not to work
-    self.credentials = self.credentials.deep_symbolize_keys unless self.credentials.blank?
+    self.credentials = credentials.deep_symbolize_keys unless credentials.blank?
   end
 
   def merge_data(hash)
@@ -45,7 +47,26 @@ class ProjectImportData < ApplicationRecord
     self.credentials = credentials.to_h.merge(hash) unless hash.empty?
   end
 
+  # User contribution mapping is the safe default: contributions point at
+  # placeholder users rather than resolving to arbitrary target users. Only
+  # Bitbucket Server can opt out via feature flag while it remains in beta.
+  #
+  # The accessor deliberately does not read the stored `data` blob because
+  # ProjectImportState deletes it on cancel/fail; an attacker who cancels
+  # their own import mid-flight could otherwise downgrade running workers to
+  # the legacy user-resolution path and spoof author IDs on imported records.
+  # See gitlab-org/gitlab#628379.
   def user_mapping_enabled?
-    self.data&.dig('user_contribution_mapping_enabled') || false
+    return false if bitbucket_server_user_mapping_disabled?
+
+    true
+  end
+
+  private
+
+  def bitbucket_server_user_mapping_disabled?
+    return false unless project&.import_type == 'bitbucket_server'
+
+    Feature.disabled?(:bitbucket_server_user_mapping, project.creator)
   end
 end

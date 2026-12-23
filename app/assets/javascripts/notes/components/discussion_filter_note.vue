@@ -1,16 +1,10 @@
 <script>
 import { GlButton, GlIcon, GlSprintf } from '@gitlab/ui';
-import { s__ } from '~/locale';
 
 import notesEventHub from '../event_hub';
 
 export default {
   name: 'DiscussionFilterNote',
-  i18n: {
-    information: s__(
-      "Notes|You're only seeing %{boldStart}other activity%{boldEnd} in the feed. To add a comment, switch to one of the following options.",
-    ),
-  },
   components: {
     GlButton,
     GlIcon,
@@ -18,7 +12,7 @@ export default {
   },
   methods: {
     selectFilter(value) {
-      notesEventHub.$emit('dropdownSelect', value);
+      notesEventHub.$emit('dropdown-select', value);
     },
   },
 };
@@ -33,7 +27,13 @@ export default {
     </div>
     <div class="timeline-content gl-pl-8">
       <div data-testid="discussion-filter-timeline-content">
-        <gl-sprintf :message="$options.i18n.information">
+        <gl-sprintf
+          :message="
+            s__(
+              'Notes|You\'re only seeing %{boldStart}other activity%{boldEnd} in the feed. To add a comment, switch to one of the following options.',
+            )
+          "
+        >
           <template #bold="{ content }">
             <b>{{ content }}</b>
           </template>

@@ -18,7 +18,7 @@ module Security
 
         project = merge_request.project
 
-        project.licensed_feature_available?(:security_orchestration_policies)
+        ::Security::PolicyAvailability.any_available?(project)
       end
 
       def handle_event(event)
@@ -26,7 +26,7 @@ module Security
         merge_request = MergeRequest.find_by_id(merge_request_id) || return
         project = merge_request.project
 
-        return unless project.licensed_feature_available?(:security_orchestration_policies)
+        return unless ::Security::PolicyAvailability.any_available?(project)
         return unless merge_request.open?
 
         user = User.find_by_id(user_id) || return

@@ -12,6 +12,20 @@ RSpec.describe ::Gitlab::LicenseScanning::BaseScanner, feature_category: :softwa
     it "returns a base scanner instance" do
       is_expected.to be_a_kind_of(described_class)
     end
+
+    it "defaults the user to the unscoped sentinel" do
+      expect(scanner.user).to eq(::Gitlab::LicenseScanning::UNSCOPED)
+    end
+
+    context "with an explicit user" do
+      let(:user) { Object.new }
+
+      subject(:scanner) { described_class.new(project, pipeline, user) }
+
+      it "retains the given user for artifact scoping" do
+        expect(scanner.user).to be(user)
+      end
+    end
   end
 
   describe "#report" do

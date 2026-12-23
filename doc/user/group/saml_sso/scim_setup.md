@@ -1,7 +1,7 @@
 ---
 stage: Fulfillment
 group: Seat Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Configure SCIM for GitLab.com groups
 description: Manage the user lifecycle with automated account provisioning.
 ---
@@ -23,7 +23,7 @@ GitLab SAML SSO SCIM doesn't support updating users.
 
 When SCIM is enabled for a GitLab group, membership of that group is synchronized between GitLab and an identity provider.
 
-The [internal GitLab group SCIM API](../../../development/internal_api/_index.md#group-scim-api) implements part of [the RFC7644 protocol](https://www.rfc-editor.org/rfc/rfc7644).
+The [internal GitLab group SCIM API](../../../development/internal_api/_index.md#group-scim-api) implements part of [the RFC7644 protocol](https://www.rfc-editor.org/info/rfc7644/).
 Identity providers can use the [internal GitLab group SCIM API](../../../development/internal_api/_index.md#group-scim-api) to develop a SCIM app.
 
 To set up SCIM on GitLab Self-Managed, see [Configure SCIM for GitLab Self-Managed](../../../administration/settings/scim_setup.md).
@@ -32,7 +32,7 @@ To set up SCIM on GitLab Self-Managed, see [Configure SCIM for GitLab Self-Manag
 
 Prerequisites:
 
-- [Group single sign-on](_index.md) must be configured.
+- [Group single sign-on](_index.md) configured.
 
 To configure GitLab SAML SSO SCIM:
 
@@ -55,12 +55,12 @@ The SAML application created during [single sign-on](_index.md) set up for Okta 
 
 Prerequisites:
 
-- You must use the Okta [Lifecycle Management](https://www.okta.com/products/lifecycle-management/) product. This
+- The [Okta Lifecycle Management](https://www.okta.com/products/lifecycle-management/) product. This
   product tier is required to use SCIM on Okta.
-- [GitLab is configured](#configure-gitlab).
-- SAML application for [Okta](https://developer.okta.com/docs/guides/build-sso-integration/saml2/main/) set up as
+- GitLab configured for SCIM.
+- The SAML application for [Okta](https://developer.okta.com/docs/guides/build-sso-integration/saml2/main/) set up as
   described in the [Okta setup notes](_index.md#okta).
-- Your Okta SAML setup matches the [configuration steps exactly](_index.md), especially the NameID configuration.
+- An Okta SAML setup that matches the [configuration steps](_index.md), especially the NameID configuration.
 
 To configure Okta for SCIM:
 
@@ -89,7 +89,7 @@ To configure Okta for SCIM:
 
 Prerequisites:
 
-- [GitLab is configured](#configure-gitlab).
+- GitLab is configured.
 - [Group single sign-on](_index.md) is configured.
 
 The SAML application created during [single sign-on](_index.md) set up for
@@ -133,14 +133,14 @@ Next, provision the users:
 1. Ensure that the **Enabled** toggle is set to **Yes**.
 1. Ensure that all **Target Object Actions** are enabled.
 1. Under **Attribute Mappings**, configure mappings to match
-   the [configured attribute mappings](#configure-attribute-mappings):
+   the configured attribute mappings:
    1. Optional. In the **customappsso Attribute** column, find `externalId` and delete it.
-   1. Edit the first attribute to have a:
-      - **source attribute** of `objectId`
-      - **target attribute** of `externalId`
-      - **matching precedence** of `1`
+   1. Edit the first attribute to have the following:
+      - A source attribute that matches your SAML `NameID` or, if you use the [recommended SAML settings](_index.md#azure), `objectId`
+      - A target attribute of `externalId`
+      - A matching precedence of `1`
    1. Update the existing **customappsso** attributes to match the
-      [configured attribute mappings](#configure-attribute-mappings).
+      configured attribute mappings.
    1. Delete any additional attributes that are not present in the following table. They do not cause problems if they are
       not deleted, but GitLab does not consume the attributes.
 1. Under the mapping list, select the **Show advanced options** checkbox.
@@ -169,22 +169,22 @@ After you have configured the mappings and the settings, return to the app overv
 > While Microsoft transitions from Azure Active Directory to Entra ID naming schemes, you might notice inconsistencies in
 > your user interface. If you're having trouble, you can view an older version of this document or contact GitLab Support.
 
-While [configuring Entra ID for SCIM](#configure-microsoft-entra-id), you configure
+While configuring Entra ID for SCIM, you configure
 attribute mappings. For an example, see [example configuration](example_saml_config.md#scim-mapping).
 
 The following table provides attribute mappings that are required for GitLab.
 
 | Source attribute                                                           | Target attribute               | Matching precedence |
 |:---------------------------------------------------------------------------|:-------------------------------|:--------------------|
-| `objectId`                                                                 | `externalId`                   | 1                   |
-| `userPrincipalName` OR `mail` <sup>1</sup>                                 | `emails[type eq "work"].value` |                     |
+| `objectId` or the attribute used for SAML `NameID`                    | `externalId`                   | 1                   |
+| `userPrincipalName` or `mail`[^mail-source-attribute]                                 | `emails[type eq "work"].value` |                     |
 | `mailNickname`                                                             | `userName`                     |                     |
-| `displayName` OR `Join(" ", [givenName], [surname])` <sup>2</sup>          | `name.formatted`               |                     |
-| `Switch([IsSoftDeleted], , "False", "True", "True", "False")` <sup>3</sup> | `active`                       |                     |
+| `displayName` or `Join(" ", [givenName], [surname])`[^join-expression]          | `name.formatted`               |                     |
+| `Switch([IsSoftDeleted], , "False", "True", "True", "False")`[^expression-mapping] | `active`                       |                     |
 
-1. Use `mail` as a source attribute when the `userPrincipalName` is not an email address or is not deliverable.
-1. Use the `Join` expression if your `displayName` does not match the format of `Firstname Lastname`.
-1. This is an expression mapping type, not a direct mapping. Select `Expression` in the **Mapping type** dropdown list.
+[^mail-source-attribute]: Use `mail` as a source attribute when the `userPrincipalName` is not an email address or is not deliverable.
+[^join-expression]: Use the `Join` expression if your `displayName` does not match the format of `Firstname Lastname`.
+[^expression-mapping]: This is an expression mapping type, not a direct mapping. Select `Expression` in the **Mapping type** dropdown list.
 
 Each attribute mapping has:
 
@@ -199,9 +199,13 @@ For each attribute:
 1. Select **Ok**.
 1. Select **Save**.
 
-If your SAML configuration differs from [the recommended SAML settings](_index.md#azure), select the mapping
-attributes and modify them accordingly. The source attribute that you map to the `externalId`
-target attribute must match the attribute used for the SAML `NameID`.
+The source attribute you map to the `externalId` target attribute must match the attribute used for SAML `NameID`.
+If your SAML configuration uses an attribute other than `objectId` for `NameID`, change only the `externalId` row before you start provisioning.
+If users are already provisioned, see [mismatched SCIM `extern_uid` and SAML `NameId`](troubleshooting_scim.md#mismatched-scim-extern_uid-and-saml-nameid).
+The other mappings, including `userName`, do not depend on `NameID`.
+GitLab uses the `userName` value to create the username of new users.
+
+To use the recommended `NameID` instead, see [change user `NameID`](_index.md#change-user-nameid).
 
 If a mapping is not listed in the table, use the Microsoft Entra ID defaults. For a list of required attributes,
 refer to the [internal group SCIM API](../../../development/internal_api/_index.md#group-scim-api) documentation.
@@ -220,6 +224,7 @@ During the synchronization process, all new users:
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/206932) in GitLab 18.6 [with a feature flag](../../../administration/feature_flags/_index.md) named `bso_minimal_access_fallback`. Disabled by default.
 - [Enabled by default](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/225777) in GitLab 18.10.
+- [Generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/594044) in GitLab 19.5. Feature flag `bso_minimal_access_fallback` removed.
 
 {{< /history >}}
 
@@ -315,5 +320,15 @@ After a user is removed or deactivated through SCIM, you can reactivate that use
 adding them to the SCIM identity provider.
 
 After the identity provider performs a sync based on its configured schedule,
-the user's SCIM identity is reactivated and their group memberships are restored.
+the user's SCIM identity is reactivated.
+The user is added back to the top-level group with the [default membership role](_index.md#configure-gitlab).
+If restricted access is enabled and no subscription seats are available, the user gets the Minimal Access role instead.
 Because the linked SAML identity is retained during deprovisioning, users can immediately sign in using SSO.
+
+Reactivation does not restore the user's earlier role, or their memberships in subgroups and projects.
+To assign roles and memberships automatically when users sign in, use [SAML Group Sync](group_sync.md).
+
+GitLab processes SCIM deprovisioning asynchronously.
+If you reactivate a user before the process completes, the reactivation request fails.
+For more information, see
+[Error: `User is pending deprovisioning`](troubleshooting_scim.md#error-user-is-pending-deprovisioning).

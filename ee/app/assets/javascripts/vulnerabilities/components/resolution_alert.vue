@@ -1,7 +1,7 @@
 <script>
 import { GlAlert } from '@gitlab/ui';
 import { getCookie, setCookie } from '~/lib/utils/common_utils';
-import { __, sprintf } from '~/locale';
+import { s__, sprintf } from '~/locale';
 
 export const COOKIE_NAME = 'dismissed_resolution_alerts';
 
@@ -29,8 +29,10 @@ export default {
   computed: {
     resolutionTitle() {
       return this.defaultBranchName
-        ? sprintf(__(`Vulnerability resolved in %{branch}`), { branch: this.defaultBranchName })
-        : __('Vulnerability resolved in the default branch');
+        ? sprintf(s__('Vulnerability|No longer detected in %{branch}'), {
+            branch: this.defaultBranchName,
+          })
+        : s__('Vulnerability|No longer detected in the default branch');
     },
   },
   methods: {

@@ -12,7 +12,7 @@ module MergeRequests
     include Gitlab::EventStore::Subscriber
 
     data_consistency :sticky
-    feature_category :code_suggestions
+    feature_category :dap_triggers
     idempotent!
 
     def handle_event(_event)

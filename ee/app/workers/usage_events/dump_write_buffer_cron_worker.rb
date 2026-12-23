@@ -16,10 +16,15 @@ module UsageEvents
     def initialize(*)
       super
       @model = Ai::UsageEvent
-      @upsert_options = { unique_by: %i[namespace_id user_id event timestamp] }
+      @upsert_options = { unique_by: %i[namespace_id user_id event timestamp organization_id] }
     end
 
     private
+
+    def preload_batch_associations(objects)
+      # The namespace presence validation would otherwise load each namespace with its own query.
+      ActiveRecord::Associations::Preloader.new(records: objects, associations: :namespace).call
+    end
 
     def prepare_attributes(valid_objects)
       attributes = super

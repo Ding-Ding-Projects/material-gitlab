@@ -7,6 +7,7 @@ module Types
       description 'Work item settings for a namespace.'
 
       authorize :read_work_item_setting
+      authorize_granular_token parent_authorizes: :read_work_item
 
       field :customizable_type_visibility, GraphQL::Types::Boolean,
         null: false,

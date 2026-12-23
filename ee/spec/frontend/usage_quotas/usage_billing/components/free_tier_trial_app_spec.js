@@ -1,6 +1,6 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
-import { GlAlert, GlSprintf } from '@gitlab/ui';
+import { GlAlert, GlLink, GlSprintf } from '@gitlab/ui';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_helper';
 import FreeTierTrialApp from 'ee/usage_quotas/usage_billing/components/free_tier_trial_app.vue';
@@ -88,9 +88,11 @@ describe('FreeTierTrialApp', () => {
   });
 
   describe('loading state', () => {
-    it('shows loading skeleton when loading', () => {
-      createComponent();
-      expect(findLoadingState().exists()).toBe(true);
+    describe('when loading', () => {
+      it('shows loading skeleton', () => {
+        createComponent();
+        expect(findLoadingState().exists()).toBe(true);
+      });
     });
 
     it('hides loading skeleton after data loads', async () => {
@@ -101,15 +103,20 @@ describe('FreeTierTrialApp', () => {
   });
 
   describe('error state', () => {
-    it('shows error alert when API request fails', async () => {
-      const error = new Error('GraphQL error');
-      createComponent({
-        mockQueryHandler: jest.fn().mockRejectedValue(error),
+    describe('when API request fails', () => {
+      let error;
+      beforeEach(async () => {
+        error = new Error('GraphQL error');
+        createComponent({
+          mockQueryHandler: jest.fn().mockRejectedValue(error),
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      expect(findAlert().exists()).toBe(true);
-      expect(findAlert().text()).toContain('An error occurred while fetching data');
+      it('shows error alert', () => {
+        expect(findAlert().exists()).toBe(true);
+        expect(findAlert().text()).toContain('An error occurred while fetching data');
+      });
     });
 
     it('logs the error to console and Sentry', async () => {
@@ -139,6 +146,36 @@ describe('FreeTierTrialApp', () => {
     });
   });
 
+  describe('organization dashboard', () => {
+    const organizationId = 'gid://gitlab/Organizations::Organization/1';
+    let mockQueryHandler;
+
+    beforeEach(async () => {
+      window.gon = { display_gitlab_credits_user_data: true };
+      mockQueryHandler = jest.fn().mockResolvedValue(mockTrialUsageData);
+      createComponent({ mockQueryHandler, provide: { namespacePath: undefined, organizationId } });
+      await waitForPromises();
+    });
+
+    afterEach(() => {
+      delete window.gon;
+    });
+
+    it('queries trial usage by organizationId', () => {
+      expect(mockQueryHandler).toHaveBeenCalledWith({ organizationId });
+    });
+
+    it('does not render the upgrade and purchase cards', () => {
+      expect(wrapper.findByTestId('trial-usage-cards-row').exists()).toBe(false);
+      expect(findUpgradeToPremiumCard().exists()).toBe(false);
+      expect(findFreeTierPurchaseCommitmentCard().exists()).toBe(false);
+    });
+
+    it('renders the usage by user tab', () => {
+      expect(findTrialUsageByUserTab().exists()).toBe(true);
+    });
+  });
+
   describe('usage by user tab', () => {
     beforeEach(() => {
       window.gon = { display_gitlab_credits_user_data: true };
@@ -148,20 +185,52 @@ describe('FreeTierTrialApp', () => {
       delete window.gon;
     });
 
-    it('renders TrialUsageByUserTab when user data is enabled', async () => {
-      createComponent();
-      await waitForPromises();
-      expect(findTrialUsageByUserTab().exists()).toBe(true);
+    describe('when user data is enabled', () => {
+      beforeEach(async () => {
+        createComponent();
+        await waitForPromises();
+      });
+
+      it('renders TrialUsageByUserTab', () => {
+        expect(findTrialUsageByUserTab().exists()).toBe(true);
+      });
     });
 
-    it('shows disabled alert when user data is disabled', async () => {
-      window.gon.display_gitlab_credits_user_data = false;
-      createComponent();
-      await waitForPromises();
+    describe('when user data is disabled', () => {
+      let alert;
+      beforeEach(async () => {
+        window.gon.display_gitlab_credits_user_data = false;
+        createComponent();
+        await waitForPromises();
+        alert = wrapper.findByTestId('user-data-disabled-alert');
+      });
 
-      const alert = wrapper.findByTestId('user-data-disabled-alert');
-      expect(alert.exists()).toBe(true);
-      expect(alert.text()).toContain('Displaying user data is disabled');
+      it('shows disabled alert', () => {
+        expect(alert.exists()).toBe(true);
+        expect(alert.text()).toContain('Displaying user data is disabled');
+      });
+    });
+
+    describe('when user data is disabled on the organization dashboard', () => {
+      let alert;
+      beforeEach(async () => {
+        window.gon.display_gitlab_credits_user_data = false;
+        createComponent({
+          provide: {
+            namespacePath: undefined,
+            organizationId: 'gid://gitlab/Organizations::Organization/1',
+          },
+        });
+        await waitForPromises();
+        alert = wrapper.findByTestId('user-data-disabled-alert');
+      });
+
+      it('shows the organization message', () => {
+        expect(alert.text()).toContain('Displaying user data is turned off for this organization.');
+        expect(alert.findComponent(GlLink).attributes('href')).toBe(
+          '/help/user/group/manage#display-gitlab-credits-user-data',
+        );
+      });
     });
   });
 
@@ -177,24 +246,48 @@ describe('FreeTierTrialApp', () => {
       createComponent();
       expect(wrapper.vm.trackEvent).toBeDefined();
     });
+
+    it('tracks click on Usage by user tab', async () => {
+      const { trackEventSpy } = bindInternalEventDocument(document);
+      createComponent();
+      await waitForPromises();
+
+      wrapper.findComponentByTestId('usage-by-user-tab').vm.$emit('click');
+
+      expect(trackEventSpy).toHaveBeenCalledWith(
+        'click_usage_by_user_tab_credits_dashboard',
+        {},
+        undefined,
+      );
+    });
   });
 
   describe('computed properties', () => {
     describe('inFreeTierTrial', () => {
-      it('returns true when activeTrial exists', async () => {
-        createComponent();
-        await waitForPromises();
-        expect(wrapper.vm.inFreeTierTrial).toBe(true);
+      describe('when activeTrial exists', () => {
+        beforeEach(async () => {
+          createComponent();
+          await waitForPromises();
+        });
+
+        it('returns true', () => {
+          expect(wrapper.vm.inFreeTierTrial).toBe(true);
+        });
       });
 
-      it('returns false when activeTrial is null', async () => {
-        createComponent({
-          mockQueryHandler: jest.fn().mockResolvedValue({
-            data: { trialUsage: { activeTrial: null } },
-          }),
+      describe('when activeTrial is null', () => {
+        beforeEach(async () => {
+          createComponent({
+            mockQueryHandler: jest.fn().mockResolvedValue({
+              data: { trialUsage: { activeTrial: null } },
+            }),
+          });
+          await waitForPromises();
         });
-        await waitForPromises();
-        expect(wrapper.vm.inFreeTierTrial).toBe(false);
+
+        it('returns false', () => {
+          expect(wrapper.vm.inFreeTierTrial).toBe(false);
+        });
       });
     });
   });

@@ -14,7 +14,7 @@ module EE
     end
 
     def show_code_suggestions?
-      current_user.can?(:access_code_suggestions)
+      Ability.allowed?(current_user, :access_code_suggestions)
     end
   end
 end

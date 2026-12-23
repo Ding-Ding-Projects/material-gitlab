@@ -25,7 +25,7 @@ RSpec.describe 'Admin seat alert banner', :js, feature_category: :seat_cost_mana
 
   shared_examples 'does not display seat alert banner' do
     it 'does not show the banner' do
-      expect(page).not_to have_css('.gitlab-ee-license-banner')
+      expect(page).to have_no_css('.gitlab-ee-license-banner')
     end
   end
 
@@ -45,10 +45,10 @@ RSpec.describe 'Admin seat alert banner', :js, feature_category: :seat_cost_mana
       context 'when banner is dismissed' do
         it 'does not show the banner' do
           find_by_testid('seat-alert-dismiss').click
-          expect(page).not_to have_css('.gitlab-ee-license-banner')
+          expect(page).to have_no_css('.gitlab-ee-license-banner')
           visit admin_root_path
 
-          expect(page).not_to have_css('.gitlab-ee-license-banner')
+          expect(page).to have_no_css('.gitlab-ee-license-banner')
         end
       end
     end

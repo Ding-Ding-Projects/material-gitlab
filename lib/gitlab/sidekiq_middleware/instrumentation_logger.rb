@@ -3,7 +3,7 @@
 module Gitlab
   module SidekiqMiddleware
     class InstrumentationLogger
-      def call(worker, job, queue)
+      def call(_worker, job, _queue)
         ensure_gvl_instrumentation
         ::Gitlab::InstrumentationHelper.init_instrumentation_data
 
@@ -26,13 +26,9 @@ module Gitlab
       private
 
       def ensure_gvl_instrumentation
-        if Feature.enabled?(:enable_sidekiq_gvl_metrics, :current_pod, type: :ops)
-          GVLTools::LocalTimer.enable
-          GVLTools::GlobalTimer.enable
-        else
-          GVLTools::LocalTimer.disable
-          GVLTools::GlobalTimer.disable
-        end
+        ::Gitlab::Instrumentation::Gvl.toggle(
+          Feature.enabled?(:enable_sidekiq_gvl_metrics, :current_pod, type: :ops)
+        )
       end
     end
   end

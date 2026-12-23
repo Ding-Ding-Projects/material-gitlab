@@ -6,13 +6,12 @@ RSpec.describe ProjectPresenter, feature_category: :consumables_cost_management 
   let(:user) { build_stubbed(:user) }
   let_it_be(:root_project, freeze: false) { create(:project, :public) } # rubocop:disable RSpec/FactoryBot/AvoidCreate
 
-  describe '#storage_anchor_text' do
+  describe '#storage_anchor_text', :saas_gitlab_com_subscriptions do
     let(:presenter) { described_class.new(project, current_user: user) }
 
     before do
-      stub_saas_features(gitlab_com_subscriptions: true)
       stub_application_setting(namespace_storage_forks_cost_factor: 0.1)
-      allow(presenter).to receive(:can?).with(user, :admin_project, project).and_return(true)
+      stub_ability(user, project, admin_project: true)
       allow(project).to receive(:empty_repo?).and_return(false)
     end
 

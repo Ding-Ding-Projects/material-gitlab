@@ -6,7 +6,6 @@ RSpec.describe GitlabSubscriptions::DuoAmazonQAlertComponent, feature_category: 
   let(:user) { build_stubbed(:user) }
   let(:gitlab_com_subscriptions_enabled) { false }
   let(:add_on_purchase) { build_stubbed(:gitlab_subscription_add_on_purchase) }
-  let(:dismissed_callout?) { false }
 
   subject(:component) { render_inline(described_class.new(user: user)) && page }
 
@@ -16,16 +15,16 @@ RSpec.describe GitlabSubscriptions::DuoAmazonQAlertComponent, feature_category: 
   end
 
   context 'when alert renders' do
-    it { is_expected.to have_content(s_('AmazonQ|GitLab Duo with Amazon Q')) }
+    it { is_expected.to have_text(s_('AmazonQ|GitLab Duo with Amazon Q')) }
 
     context 'when subscription is active' do
-      it { is_expected.to have_content(s_('AmazonQ|GitLab Duo with Amazon Q - Subscription ends on')) }
+      it { is_expected.to have_text(s_('AmazonQ|GitLab Duo with Amazon Q - Subscription ends on')) }
     end
 
     context 'when subscription is expired' do
       let(:add_on_purchase) { build_stubbed(:gitlab_subscription_add_on_purchase, :expired) }
 
-      it { is_expected.to have_content(s_('AmazonQ|Your GitLab Duo with Amazon Q subscription has ended')) }
+      it { is_expected.to have_text(s_('AmazonQ|Your GitLab Duo with Amazon Q subscription has ended')) }
       it { is_expected.to have_css('.gl-alert-danger') }
     end
 
@@ -52,7 +51,7 @@ RSpec.describe GitlabSubscriptions::DuoAmazonQAlertComponent, feature_category: 
     context 'when instance is SaaS' do
       let(:gitlab_com_subscriptions_enabled) { true }
 
-      it { is_expected.not_to have_content(s_('AmazonQ|GitLab Duo with Amazon Q')) }
+      it { is_expected.to have_no_text(s_('AmazonQ|GitLab Duo with Amazon Q')) }
     end
 
     context 'when user has dismissed the alert' do
@@ -69,13 +68,13 @@ RSpec.describe GitlabSubscriptions::DuoAmazonQAlertComponent, feature_category: 
         )
       end
 
-      it { is_expected.not_to have_content(s_('AmazonQ|GitLab Duo with Amazon Q')) }
+      it { is_expected.to have_no_text(s_('AmazonQ|GitLab Duo with Amazon Q')) }
     end
 
     context 'when add-on purchase is not found' do
       let(:add_on_purchase) { nil }
 
-      it { is_expected.not_to have_content(s_('AmazonQ|GitLab Duo with Amazon Q')) }
+      it { is_expected.to have_no_text(s_('AmazonQ|GitLab Duo with Amazon Q')) }
     end
   end
 end

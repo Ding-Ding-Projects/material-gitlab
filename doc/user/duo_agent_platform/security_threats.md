@@ -1,7 +1,7 @@
 ---
 stage: Agent Foundations
 group: Agent Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Understand common security threats in agentic systems, including prompt injection, and how to mitigate them to protect your agents and flows.
 title: Security threats in agentic systems
 ---
@@ -12,7 +12,7 @@ best practices when deploying and using agents and flows.
 
 GitLab mitigates risks through built-in safeguards and security controls with the following mechanisms:
 
-- [Composite identity](composite_identity.md#why-composite-identity-matters) to [limit GitLab Duo Agent Platform access](flows/foundational_flows/software_development.md#apis-that-the-flow-has-access-to), [improve the auditability of AI workflows](flows/foundational_flows/software_development.md#audit-log), and even [attribute resources created by long-lived remote workflows to dedicate the agent's service account](../../development/ai_features/composite_identity.md#attributing-actions-to-the-correct-actor).
+- [Composite identity](composite_identity.md#why-composite-identity-matters) to [limit GitLab Duo Agent Platform access](../../editor_extensions/software_development.md#apis-that-the-flow-has-access-to), [improve the auditability of AI workflows](../../editor_extensions/software_development.md#audit-log), and even [attribute resources created by long-lived remote workflows to dedicate the agent's service account](../../development/ai_features/composite_identity.md#attributing-actions-to-the-correct-actor).
 - [Remote execution environment sandbox](environment_sandbox.md).
 - Integrated [Visual Studio Code Dev Container](../../editor_extensions/visual_studio_code/setup.md#install-in-a-visual-studio-code-dev-container) sandbox.
 - [Tools output sanitization](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/blob/main/duo_workflow_service/security/TOOL_RESPONSE_SECURITY.md).
@@ -55,15 +55,15 @@ The table assumes agents and flows have access to all available tools.
 | Trifecta element | [Remote flows (GitLab CI)](flows/execution/_index.md#configure-cicd-execution) | Chat [agents](agents/_index.md) (GitLab UI) | Chat agents and flows (IDE local environment) |
 |---|---|---|---|
 | Access to private data | Same access as the user who started the flow session, scoped to a top-level group | Same access to GitLab resources as the user who started the flow session, including public resources from groups or projects the user is not a member of | Same access as Chat agents on the GitLab UI, plus access to the local working directory |
-| External communication | [Sandboxed](environment_sandbox.md) (`srt`) blocks external communication. GitLab API writes are scoped to the top-level group | Writes to GitLab API only (public and private projects) | Unrestricted network access. Writes to GitLab API (public and private projects) |
-| Exposure to untrusted data | On multi-tenant GitLab instances: access to public resources outside the top-level group hierarchy | On multi-tenant GitLab instances: access to public resources outside the top-level group hierarchy | Unrestricted network access. On multi-tenant GitLab instances: access to public resources outside the top-level group hierarchy |
-| Risk profile | Sandboxing, scope restrictions, and tool limitations break the lethal trifecta | Without strict tool restrictions, the full trifecta is present. Security relies primarily on human approval | Without strict tool restrictions, the full trifecta is present. Security relies primarily on human approval |
+| External communication | When the [sandbox](environment_sandbox.md#when-the-sandbox-is-applied) (`srt`) is applied, external communication is limited to allowed domains. GitLab API writes are scoped to the top-level group | Writes to GitLab API only (public and private projects) | Unrestricted network access by default. When turned on, the [local sandbox](../../editor_extensions/local_sandbox.md) restricts network access for agent actions and local MCP servers. Writes to GitLab API (public and private projects) |
+| Exposure to untrusted data | On multi-tenant GitLab instances: access to public resources outside the top-level group hierarchy | On multi-tenant GitLab instances: access to public resources outside the top-level group hierarchy | Unrestricted network access by default. When turned on, the [local sandbox](../../editor_extensions/local_sandbox.md) restricts network access for agent actions and local MCP servers. On multi-tenant GitLab instances: access to public resources outside the top-level group hierarchy |
+| Risk profile | When the sandbox is applied, sandboxing, scope restrictions, and tool limitations break the lethal trifecta. Without the sandbox, the full trifecta can be present | Without strict tool restrictions, the full trifecta is present. Security relies primarily on human approval | Without strict tool restrictions, the full trifecta is present. Security relies primarily on human approval |
 
 ### Content protection layers
 
 GitLab Duo Agent Platform executes in the following modes:
 
-- Flows that execute in GitLab Runner jobs with full sandbox isolation.
+- Flows that execute in GitLab Runner jobs, isolated by the sandbox when it is applied.
 - IDE and CLI agents that execute on your computer through editor extensions or GitLab CLI.
 - GitLab Duo Agentic Chat in the GitLab UI.
 
@@ -71,15 +71,17 @@ The following table describes the security controls and how they apply to each m
 
 | Security control | Flows | IDE and CLI agents | GitLab Duo Agentic Chat |
 |------------------|--------------|---------------|------------------|
-| Sandbox | Isolated VM and sandbox | Not applied | Not applied |
-| Network egress controls | Configurable allowlist and denylist | Not applied | Not applied |
+| Sandbox | Isolated VM and sandbox[^sandbox] | Optional [local sandbox](../../editor_extensions/local_sandbox.md) | Not applied |
+| Network egress controls | Configurable allowlist and denylist[^sandbox] | Configurable allowlist and denylist for agent actions and local MCP servers, when the local sandbox is turned on | Not applied |
 | Identity | [Composite identity](composite_identity.md) of a service account and human user | Human user | Human user |
 | Human-in-the-loop | Not applied | User approves write API tool calls and terminal commands | User approves write API tool calls |
 | Tool restrictions | In each flow definition | In each flow definition | In each flow definition |
 | File access restrictions | Sandbox paths, project denylists, and Git-tracked files | Project denylists and Git-tracked files | Project denylists |
 | Tool response sanitization | Executed on the server | Executed on the server | Executed on the server |
-| Prompt injection detection | Executed on the server through HiddenLayer | Executed on the server HiddenLayer | Executed on the server HiddenLayer |
+| Prompt injection detection | Executed on the server through HiddenLayer | Executed on the server through HiddenLayer | Executed on the server through HiddenLayer |
 | Secret scanning | Client-side Gitleaks redaction | Client-side Gitleaks redaction | Not applied |
+
+[^sandbox]: Applies only when the [sandbox is applied](environment_sandbox.md#when-the-sandbox-is-applied).
 
 ### Example attack sequences
 
@@ -95,6 +97,8 @@ When the developer runs the agent in their IDE, the injected prompt causes the a
 
 ```mermaid
 sequenceDiagram
+    accTitle: SSH key exfiltration through prompt injection in an IDE
+    accDescr: A hidden prompt injection in a merge request causes an agent in a developer's IDE to read an SSH private key and post it in a review comment.
     actor Attacker
     actor Developer as Developer
     participant PublicProject as Public project
@@ -130,6 +134,8 @@ When the agent runs in the CI pipeline, the injected prompt makes the agent stea
 
 ```mermaid
 sequenceDiagram
+    accTitle: CI token exfiltration through prompt injection in a CI/CD pipeline
+    accDescr: A hidden prompt injection in a merge request causes a code review agent in a CI/CD pipeline to read the CI token and post it in a review comment.
     actor Attacker
     actor Developer as Developer
     participant PublicProject as Public project
@@ -198,17 +204,39 @@ Prerequisites:
 
 - You must be using the GitLab AI Gateway.
 - You must have the Owner role for the group.
+- You must have access to the GitLab Duo Agent Platform. For more information, see [prerequisites](_index.md#prerequisites).
 
 To configure prompt injection protection:
+
+{{< tabs >}}
+
+{{< tab title="GitLab.com" >}}
+
+1. In the top bar, select **Search or go to** and find your top-level group.
+1. In the left sidebar, select **Settings** > **GitLab Duo**.
+1. Select **Change configuration**.
+1. Under **Prompt injection protection**, select an option:
+   - **No checks**: Turn off scanning entirely. No prompt data is sent to third-party services.
+   - **Log only**: Scan and log results, but do not block requests. This is the default.
+   - **Interrupt**: Scan and block detected prompt injection attempts.
+1. Select **Save changes**.
+
+{{< /tab >}}
+
+{{< tab title="GitLab Self-Managed" >}}
 
 1. In the top bar, select **Search or go to** and find your group.
 1. In the left sidebar, select **Settings** > **General**.
 1. Expand **GitLab Duo features**.
 1. Under **Prompt injection protection**, select an option:
    - **No checks**: Turn off scanning entirely. No prompt data is sent to third-party services.
-   - **Log only**: Scan and log results, but do not block requests. On GitLab.com, this is the default.
+   - **Log only**: Scan and log results, but do not block requests.
    - **Interrupt**: Scan and block detected prompt injection attempts.
 1. Select **Save changes**.
+
+{{< /tab >}}
+
+{{< /tabs >}}
 
 #### Avoid the lethal trifecta through careful tool selection
 
@@ -225,7 +253,7 @@ This creates a review opportunity: users can examine the agent's output before i
 Allow an agent to write to many resources, but restrict read access to a controlled environment.
 For example, limit the agent to read only from a local file system subtree opened in an IDE.
 This prevents the agent from accessing public repositories where attackers could inject malicious prompts.
-Because the agent only reads from trusted, private sources, attackers cannot inject instructions through public merge requests, or public issues.
+Because the agent only reads from trusted, private sources, attackers cannot inject instructions through public merge requests or public issues.
 This breaks the "exposure to untrusted content" condition of the lethal trifecta.
 
 #### Use VS Code Dev Containers when running GitLab Duo in the IDE
@@ -251,6 +279,8 @@ The writer agent cannot access the original malicious content, because it only r
 
 ```mermaid
 graph TD
+    accTitle: Single agent compared to separate reader and writer agents
+    accDescr: A malicious merge request makes a single agent expose the CI token, but separate reader and write-only writer agents block the injected instructions.
     Start["Malicious MR<br/>with CI_TOKEN injection"]
 
     Start --> V1

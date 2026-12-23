@@ -29,6 +29,18 @@ RSpec.describe Resolvers::Ml::FindModelsResolver, feature_category: :mlops do
     context 'when user is allowed and model exists' do
       it { is_expected.to eq(models.reverse) }
 
+      it 'preloads the author and the project of the latest version', :aggregate_failures do
+        create(:ml_model_versions, model: models.first)
+
+        resolve_models.each do |model|
+          expect(model.association_cached?(:user)).to be(true)
+          expect(model.association_cached?(:latest_version)).to be(true)
+        end
+
+        expect(resolve_models.find(&:latest_version).latest_version.association_cached?(:project))
+          .to be(true)
+      end
+
       it 'only passes name, sort_by and order to finder' do
         expect(::Projects::Ml::ModelFinder).to receive(:new)
                                                  .with(project, { name: 'model', order_by: 'created_at',

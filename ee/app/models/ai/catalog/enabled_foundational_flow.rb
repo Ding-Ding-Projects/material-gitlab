@@ -9,8 +9,6 @@ module Ai
       belongs_to :project, optional: true
       belongs_to :catalog_item, class_name: 'Ai::Catalog::Item'
 
-      has_many :check_results, class_name: 'Ai::Catalog::EnabledFoundationalFlowCheckResult'
-
       # BulkInsertSafe must be included after has_many associations are defined to avoid raising an error.
       include BulkInsertSafe
 

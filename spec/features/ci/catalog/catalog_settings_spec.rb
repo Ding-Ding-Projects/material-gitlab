@@ -26,7 +26,7 @@ RSpec.describe 'CI/CD Catalog settings', :js, feature_category: :pipeline_compos
     end
 
     it 'does not show the CI/CD toggle settings' do
-      expect(page).not_to have_content('CI/CD Catalog project')
+      expect(page).to have_no_content('CI/CD Catalog project')
     end
   end
 
@@ -55,7 +55,7 @@ RSpec.describe 'CI/CD Catalog settings', :js, feature_category: :pipeline_compos
 
       it 'does not render the CI/CD resource badge' do
         expect(page).to have_content(plain_project.name)
-        expect(page).not_to have_content('CI/CD catalog resource')
+        expect(page).to have_no_content('CI/CD catalog resource')
       end
     end
 
@@ -125,13 +125,13 @@ RSpec.describe 'CI/CD Catalog settings', :js, feature_category: :pipeline_compos
       it 'removes the CI/CD Catalog tag on the project' do
         visit project_path(project_with_ci_components)
 
-        expect(page).not_to have_content('CI/CD catalog resource')
+        expect(page).to have_no_content('CI/CD catalog resource')
       end
 
       it 'removes the resource from the catalog' do
         visit explore_catalog_index_path
 
-        expect(page).not_to have_content(project_with_ci_components.name)
+        expect(page).to have_no_content(project_with_ci_components.name)
         expect(find_all('[data-testid="catalog-resource-item"]').length).to be(0)
       end
 

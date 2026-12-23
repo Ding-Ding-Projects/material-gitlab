@@ -1,7 +1,7 @@
 ---
-stage: Tenant Scale
+stage: GitLab Dedicated
 group: Geo
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Removing secondary Geo sites
 ---
 
@@ -31,7 +31,7 @@ stop and uninstall this site. For each node on your secondary Geo site:
 1. Uninstall GitLab:
 
    > [!note]
-   > If GitLab data has to be cleaned from the instance as well, see how to [uninstall the Linux package and all its data](https://docs.gitlab.com/omnibus/installation/#uninstall-the-linux-package-omnibus).
+   > If GitLab data has to be cleaned from the instance as well, see how to [uninstall the Linux package and all its data](../../../install/package/_index.md#uninstall-the-linux-package).
 
    ```shell
    # Stop gitlab and remove its supervision process

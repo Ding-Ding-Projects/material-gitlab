@@ -3,7 +3,7 @@
 require 'fast_spec_helper'
 
 RSpec.describe Gitlab::Usage::Metrics::Instrumentations::UniqueTotalsMetric, :clean_gitlab_redis_shared_state,
-  feature_category: :product_analytics do
+  feature_category: :service_ping do
   let(:metric_definition) do
     instance_double(Gitlab::Usage::MetricDefinition, event_selection_rules: rules)
   end

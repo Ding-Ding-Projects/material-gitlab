@@ -2,11 +2,28 @@
 
 module Mutations
   module MergeRequests
-    class RequestChanges < Base
+    class RequestChanges < BaseMutation
       graphql_name 'MergeRequestRequestChanges'
 
-      authorize_granular_token permissions: :update_merge_request, boundary_argument: :project_path,
+      include Mutations::ResolvesIssuable
+
+      authorize_granular_token permissions: :create_merge_request_review, boundary_argument: :project_path,
         boundary_type: :project
+
+      argument :project_path, GraphQL::Types::ID,
+        required: true,
+        description: "Project the merge request to mutate is in."
+
+      argument :iid, GraphQL::Types::String,
+        required: true,
+        description: "IID of the merge request to mutate."
+
+      field :merge_request,
+        Types::MergeRequestType,
+        null: true,
+        description: "Merge request after mutation."
+
+      authorize :create_merge_request_review
 
       def resolve(project_path:, iid:)
         merge_request = authorized_find!(project_path: project_path, iid: iid)
@@ -20,6 +37,12 @@ module Mutations
           merge_request: merge_request,
           errors: result[:status] == :success ? [] : Array(result[:message])
         }
+      end
+
+      private
+
+      def find_object(project_path:, iid:)
+        resolve_issuable(type: :merge_request, parent_path: project_path, iid: iid)
       end
     end
   end

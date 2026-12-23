@@ -18,6 +18,7 @@ RSpec.shared_examples 'an operation requiring an exclusive project secret operat
     result
 
     expect(result.message).to include('Another secret operation in progress')
+    expect(result.reason).to eq(:secret_operation_in_progress)
     expect(result).not_to be_success
   end
 end
@@ -40,6 +41,7 @@ RSpec.shared_examples 'an operation requiring an exclusive group secret operatio
     result
 
     expect(result.message).to include('Another secret operation in progress')
+    expect(result.reason).to eq(:secret_operation_in_progress)
     expect(result).not_to be_success
   end
 end

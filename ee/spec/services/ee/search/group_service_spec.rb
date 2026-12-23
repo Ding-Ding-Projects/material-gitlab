@@ -316,32 +316,32 @@ RSpec.describe Search::GroupService, feature_category: :global_search do
     context 'for merge requests' do
       let(:scope) { 'merge_requests' }
       let_it_be(:new_result) do
-        create(:merge_request, :opened, source_project: project,
+        create(:merge_request, :skip_diff_creation, :opened, source_project: project,
           source_branch: 'new-1', title: 'sorted recent', created_at: 1.day.ago)
       end
 
       let_it_be(:old_result) do
-        create(:merge_request, :opened, source_project: project,
+        create(:merge_request, :skip_diff_creation, :opened, source_project: project,
           source_branch: 'old-1', title: 'sorted old', created_at: 1.month.ago)
       end
 
       let_it_be(:very_old_result) do
-        create(:merge_request, :opened, source_project: project,
+        create(:merge_request, :skip_diff_creation, :opened, source_project: project,
           source_branch: 'very-old-1', title: 'sorted very old', created_at: 1.year.ago)
       end
 
       let_it_be(:new_updated) do
-        create(:merge_request, :opened, source_project: project,
+        create(:merge_request, :skip_diff_creation, :opened, source_project: project,
           source_branch: 'updated-new-1', title: 'updated recent', updated_at: 1.day.ago)
       end
 
       let_it_be(:old_updated) do
-        create(:merge_request, :opened, source_project: project,
+        create(:merge_request, :skip_diff_creation, :opened, source_project: project,
           source_branch: 'updated-old-1', title: 'updated old', updated_at: 1.month.ago)
       end
 
       let_it_be(:very_old_updated) do
-        create(:merge_request, :opened, source_project: project,
+        create(:merge_request, :skip_diff_creation, :opened, source_project: project,
           source_branch: 'updated-very-old-1', title: 'updated very old', updated_at: 1.year.ago)
       end
 

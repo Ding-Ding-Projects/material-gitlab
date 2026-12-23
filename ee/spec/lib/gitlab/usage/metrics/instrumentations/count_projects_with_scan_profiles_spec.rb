@@ -6,7 +6,7 @@ RSpec.describe Gitlab::Usage::Metrics::Instrumentations::CountProjectsWithScanPr
   RSpec.shared_examples 'a correct secure type instrumented metric value' do |params|
     let(:expected_value) { params[:expected_value] }
 
-    before do
+    before_all do
       Enums::Security.security_profile_types.each_key do |name|
         create(:security_scan_profile, scan_type: name)
         create(:security_scan_profile_project,

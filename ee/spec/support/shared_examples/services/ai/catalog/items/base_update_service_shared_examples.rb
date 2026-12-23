@@ -128,6 +128,13 @@ RSpec.shared_examples Ai::Catalog::Items::BaseUpdateService do
           expect { execute_service }.not_to change { latest_version.reload.attributes }
         end
 
+        it 'locks the item before computing the next version number' do
+          expect(Ai::Catalog::Item).to receive(:lock).ordered.and_call_original
+          expect(item).to receive(:next_version_number).ordered.and_call_original
+
+          execute_service
+        end
+
         context 'when version_bump is provided' do
           let(:params) { super().merge(version_bump: :patch) }
 
@@ -160,6 +167,36 @@ RSpec.shared_examples Ai::Catalog::Items::BaseUpdateService do
 
           it 'updates the item' do
             expect { execute_service }.to change { item.reload.name }.to('New name')
+          end
+
+          it 'does not create a new version' do
+            expect { execute_service }.not_to change { item.reload.versions.count }
+          end
+        end
+
+        context 'when the item is one version below the versions limit' do
+          before do
+            stub_const('Ai::Catalog::Item::VERSIONS_LIMIT', item.versions.count + 1)
+          end
+
+          it 'creates the new version' do
+            expect { execute_service }.to change { item.reload.versions.count }.by(1)
+          end
+        end
+
+        context 'when the item has reached the versions limit' do
+          before do
+            stub_const('Ai::Catalog::Item::VERSIONS_LIMIT', item.versions.count)
+          end
+
+          it 'returns the limit error', :aggregate_failures do
+            result = execute_service
+
+            expect(result).to be_error
+            expect(result.message).to contain_exactly(
+              "This item has reached the maximum of #{item.versions.count} versions. " \
+                'To make more changes, create a new item.'
+            )
           end
 
           it 'does not create a new version' do

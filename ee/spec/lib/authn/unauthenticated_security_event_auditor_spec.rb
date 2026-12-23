@@ -29,6 +29,19 @@ RSpec.describe ::Authn::UnauthenticatedSecurityEventAuditor, feature_category: :
       end
     end
 
+    context 'when user_or_login is an unsaved User model' do
+      subject(:create_auditor) { described_class.new(build(:user, username: 'unsaved_user')) }
+
+      it 'sets author as UnauthenticatedAuthor named after the attempted username' do
+        expect(create_auditor.author).to be_a(Gitlab::Audit::UnauthenticatedAuthor)
+        expect(create_auditor.author.name).to eq('unsaved_user')
+      end
+
+      it 'sets scope as InstanceScope' do
+        expect(create_auditor.scope).to be_a(Gitlab::Audit::InstanceScope)
+      end
+    end
+
     context 'when user_or_login is nil' do
       subject(:create_auditor) { described_class.new(nil) }
 
@@ -72,6 +85,30 @@ RSpec.describe ::Authn::UnauthenticatedSecurityEventAuditor, feature_category: :
       end
     end
 
+    context 'when an event name and message are given' do
+      subject(:create_auditor) do
+        described_class.new(
+          user_string,
+          'LDAP',
+          event_name: 'omniauth_login_failed',
+          message: 'LDAP login failed'
+        )
+      end
+
+      it 'audits under the given event name' do
+        create_auditor.execute
+
+        expect(Gitlab::Audit::Auditor).to have_received(:audit).with(
+          hash_including(
+            name: 'omniauth_login_failed',
+            scope: instance_of(Gitlab::Audit::InstanceScope),
+            message: 'LDAP login failed',
+            additional_details: { failed_login: 'LDAP' }
+          )
+        )
+      end
+    end
+
     context 'when user_or_login is a string' do
       subject(:create_auditor) { described_class.new(user_string) }
 
@@ -86,6 +123,28 @@ RSpec.describe ::Authn::UnauthenticatedSecurityEventAuditor, feature_category: :
             target: instance_of(Gitlab::Audit::UnauthenticatedAuthor),
             message: 'Failed to login with STANDARD authentication',
             additional_details: { failed_login: 'STANDARD' }
+          )
+        )
+      end
+    end
+
+    context 'when additional details and a source IP are given' do
+      subject(:create_auditor) do
+        described_class.new(
+          user_string,
+          'SSH_CERTIFICATE',
+          additional_details: { reason: 'user_not_found' },
+          ip_address: '192.0.2.1'
+        )
+      end
+
+      it 'merges the details and passes the source IP' do
+        create_auditor.execute
+
+        expect(Gitlab::Audit::Auditor).to have_received(:audit).with(
+          hash_including(
+            additional_details: { failed_login: 'SSH_CERTIFICATE', reason: 'user_not_found' },
+            ip_address: '192.0.2.1'
           )
         )
       end

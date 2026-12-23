@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe Admin::UsersController, feature_category: :user_management do
+  include LdapHelpers
+
   let(:user) { create(:user) }
 
   let_it_be_with_reload(:admin) { create(:admin, organizations: [current_organization]) }
@@ -456,19 +458,82 @@ RSpec.describe Admin::UsersController, feature_category: :user_management do
     end
   end
 
-  describe 'PUT unblock/:id' do
-    context 'ldap blocked users' do
-      let(:user) { create(:omniauth_user, provider: 'ldapmain') }
-
+  describe 'PUT unblock/:id', :aggregate_failures do
+    context 'ldap blocked users when LDAP is disabled' do
       before do
+        stub_ldap_setting(enabled: false)
         user.ldap_block
       end
 
-      it 'does not unblock user' do
+      it 'does not resync and shows an alert' do
+        expect(Gitlab::Auth::Ldap::Access).not_to receive(:allowed?)
+
         put :unblock, params: { id: user.username }
-        user.reload
-        expect(user.blocked?).to be_truthy
-        expect(flash[:alert]).to eq _('This user cannot be unlocked manually from GitLab')
+
+        expect(user.reload.ldap_blocked?).to be_truthy
+        expect(flash[:alert]).to eq _('LDAP is not enabled for this instance.')
+      end
+    end
+
+    context 'ldap blocked users without an LDAP identity' do
+      before do
+        stub_ldap_setting(enabled: true)
+        user.ldap_block
+      end
+
+      it 'does not resync and shows an alert' do
+        expect(Gitlab::Auth::Ldap::Access).not_to receive(:allowed?)
+
+        put :unblock, params: { id: user.username }
+
+        expect(user.reload.ldap_blocked?).to be_truthy
+        expect(flash[:alert]).to eq _('This user does not have an LDAP identity.')
+      end
+    end
+
+    context 'ldap blocked users whose LDAP provider is no longer configured' do
+      let(:user) { create(:omniauth_user, provider: 'ldapold') }
+
+      before do
+        stub_ldap_setting(enabled: true)
+        user.ldap_block
+      end
+
+      it 'does not resync and shows an alert' do
+        expect(Gitlab::Auth::Ldap::Access).not_to receive(:allowed?)
+
+        put :unblock, params: { id: user.username }
+
+        expect(user.reload.ldap_blocked?).to be_truthy
+        expect(flash[:alert]).to eq format(
+          _("This user's LDAP provider (%{provider}) is no longer configured on this instance."),
+          provider: 'ldapold'
+        )
+      end
+    end
+
+    context 'ldap blocked users with an LDAP identity' do
+      let(:user) { create(:omniauth_user, provider: 'ldapmain') }
+
+      before do
+        stub_ldap_setting(enabled: true)
+        user.ldap_block
+      end
+
+      it 'shows a success notice when LDAP allows access again' do
+        allow(Gitlab::Auth::Ldap::Access).to receive(:allowed?).with(user).and_return(true)
+
+        put :unblock, params: { id: user.username }
+
+        expect(flash[:notice]).to eq _('Successfully synchronized with LDAP. User is now unblocked.')
+      end
+
+      it 'keeps the user blocked when LDAP still denies access' do
+        allow(Gitlab::Auth::Ldap::Access).to receive(:allowed?).with(user).and_return(false)
+
+        put :unblock, params: { id: user.username }
+
+        expect(flash[:alert]).to eq _('User is still blocked according to LDAP.')
       end
     end
 
@@ -541,8 +606,8 @@ RSpec.describe Admin::UsersController, feature_category: :user_management do
       end
     end
 
-    let(:expired_confirmation_sent_at) { Date.today - User.confirm_within - 7.days }
-    let(:extant_confirmation_sent_at) { Date.today }
+    let(:expired_confirmation_sent_at) { Date.current - User.confirm_within - 7.days }
+    let(:extant_confirmation_sent_at) { Date.current }
 
     let(:user) do
       create(:user, :unconfirmed).tap do |user|
@@ -691,7 +756,10 @@ RSpec.describe Admin::UsersController, feature_category: :user_management do
   end
 
   describe 'POST update' do
-    let_it_be(:organization) { create(:organization, organization_users: create_list(:organization_owner, 3)) }
+    let_it_be(:organization) do
+      create(:organization) { |organization| create_list(:organization_owner, 3, organization: organization) }
+    end
+
     let_it_be(:organization_user) { organization.organization_users.first }
     let_it_be(:current_user) { organization_user.user }
 
@@ -723,7 +791,7 @@ RSpec.describe Admin::UsersController, feature_category: :user_management do
           user: { organization_users_attributes: [{ organization_id: organization.id }] }
         }
 
-        expect(organization.user?(new_user)).to be(true)
+        expect(::Organizations::OrganizationUser.member?(organization, new_user)).to be(true)
       end
     end
 
@@ -994,10 +1062,12 @@ RSpec.describe Admin::UsersController, feature_category: :user_management do
 
       it 'clears token session keys' do
         session[:github_access_token] = SecureRandom.hex(8)
+        session[:github_user_credential_id] = non_existing_record_id
 
         post :impersonate, params: { id: user.username }
 
         expect(session[:github_access_token]).to be_nil
+        expect(session[:github_user_credential_id]).to be_nil
       end
 
       context "when the user's password is expired" do

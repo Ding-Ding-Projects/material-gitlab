@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Users API
 description: The GitLab Users API can create, modify, search, and delete user accounts. It also supports admin operations and SCIM provisioning.
 ---
@@ -161,6 +161,7 @@ GET /users?without_project_bots=true
 {{< history >}}
 
 - The `email_reset_offered_at` field in the response was [removed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/197491) in GitLab 18.3.
+- The `provisioned_by_project_id` field in the response was [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/248245) in GitLab 19.3.
 
 {{< /history >}}
 
@@ -185,6 +186,9 @@ Supported attributes:
 | `admins`           | boolean | no       | Return only administrators. Default is `false` |
 | `auditors`         | boolean | no       | Return only auditor users. Default is `false`. If not included, it returns all users. Premium and Ultimate only. |
 | `skip_ldap`        | boolean | no       | Skip LDAP users. Premium and Ultimate only. |
+
+The response does not include the `current_sign_in_ip` and `last_sign_in_ip` fields.
+To get them, use [`GET /users/:id`](#retrieve-a-single-user).
 
 Example response:
 
@@ -228,9 +232,8 @@ Example response:
     "two_factor_enabled": true,
     "external": false,
     "private_profile": false,
-    "current_sign_in_ip": "196.165.1.102",
-    "last_sign_in_ip": "172.127.2.22",
     "namespace_id": 1,
+    "provisioned_by_project_id": null,
     "created_by": null
   },
   {
@@ -266,9 +269,8 @@ Example response:
     "two_factor_enabled": true,
     "external": false,
     "private_profile": false,
-    "current_sign_in_ip": "10.165.1.102",
-    "last_sign_in_ip": "172.127.2.22",
     "namespace_id": 2,
+    "provisioned_by_project_id": null,
     "created_by": null
   }
 ]
@@ -361,9 +363,62 @@ You can use the `created_by` parameter to see if a user account was created:
 
 If the returned value is `null`, the account was created by a user who registered an account themselves.
 
+## List billable users
+
+{{< details >}}
+
+- Tier: Premium, Ultimate
+- Offering: GitLab Self-Managed, GitLab Dedicated
+
+{{< /details >}}
+
+Lists users who use license seats and are billable.
+
+Prerequisites:
+
+- Administrator access.
+- A personal access token with the `read_api` scope.
+  If [Admin Mode](../administration/settings/sign_in_restrictions.md#admin-mode) is enabled, the token must also have the `admin_mode` scope.
+  Without this scope, the command returns an empty list and no error.
+
+Example request:
+
+```shell
+curl --request GET --silent \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
+  --url "https://gitlab.example.com/api/v4/users?pagination=keyset&order_by=id&sort=asc&per_page=100" \
+  | jq '[.[] | select(.using_license_seat) | {id, username, email}]'
+```
+
+The example request checks only the first page of up to 100 users.
+To get the next page, use the URL in the `Link` response header.
+To save the response headers to a file, add `--dump-header <file>` to the `curl` command.
+For more information, see [keyset-based pagination](rest/_index.md#keyset-based-pagination).
+
+After you change a user's memberships, `using_license_seat` can take 10 minutes or more to update.
+The billable users count on the {{< ui text="AdminArea|Users statistics" >}} page is calculated daily,
+so it can differ from the number of users in this list.
+
 ## Retrieve a single user
 
+{{< history >}}
+
+- `local_time_iso8601` [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/275628) in GitLab 19.8.
+
+{{< /history >}}
+
 Retrieves a single user.
+
+The response includes two local time fields:
+
+- `local_time`: The user's local time as a display string in 12-hour format.
+  For example, `3:38 PM`.
+- `local_time_iso8601`: The user's local time as an ISO 8601 date-time without
+  a time zone offset. For example, `2021-07-20T15:38:00`.
+  Use this field to format the time in a client, for example to follow the
+  viewer's 12-hour or 24-hour preference.
+
+Both fields are `null` if the user has no time zone set.
 
 ### Retrieve a single user as a regular user
 
@@ -412,6 +467,7 @@ Example response:
   "followers": 1,
   "following": 1,
   "local_time": "3:38 PM",
+  "local_time_iso8601": "2021-07-20T15:38:00",
   "is_followed": false
 }
 ```
@@ -473,6 +529,7 @@ Example response:
   "followers": 1,
   "following": 1,
   "local_time": "3:38 PM",
+  "local_time_iso8601": "2021-07-20T15:38:00",
   "last_sign_in_at": "2012-06-01T11:41:01Z",
   "confirmed_at": "2012-05-23T09:05:22Z",
   "theme_id": 1,
@@ -498,6 +555,7 @@ Example response:
   "trial": true,
   "sign_in_count": 1337,
   "namespace_id": 1,
+  "provisioned_by_project_id": null,
   "created_by": null
 }
 ```
@@ -626,7 +684,7 @@ Example response:
   "external": false,
   "private_profile": false,
   "commit_email": "admin@example.com",
-  "preferred_language": "en",
+  "preferred_language": "en"
 }
 ```
 
@@ -699,9 +757,8 @@ Supported attributes:
   "external": false,
   "private_profile": false,
   "commit_email": "john-codes@example.com",
-  "current_sign_in_ip": "196.165.1.102",
-  "last_sign_in_ip": "172.127.2.22",
   "namespace_id": 1,
+  "provisioned_by_project_id": null,
   "created_by": null,
   "note": null
 }
@@ -747,7 +804,7 @@ Supported attributes:
 | `username`                           | Yes      | The username of the user    |
 | `name`                               | Yes      | The name of the user        |
 | `email`                              | Yes      | The email of the user       |
-| `password`                           | Conditionally | The password for the user. Required if `force_random_password` or `reset_password` are not defined. If either `force_random_password` or `reset_password` are defined, those settings take priority. |
+| `password`                           | Conditionally | The password for the user. Required if `force_random_password` or `reset_password` are not defined. If either `force_random_password` or `reset_password` are defined, those settings take priority. Must meet the [password requirements](../user/profile/user_passwords.md#password-requirements). |
 | `admin`                              | No       | User is an administrator. Valid values are `true` or `false`. Defaults to false. |
 | `auditor`                            | No       | User is an auditor. Valid values are `true` or `false`. Defaults to false. Premium and Ultimate only. |
 | `avatar`                             | No       | Image file for user's avatar |
@@ -823,7 +880,7 @@ Supported attributes:
 | `name`                               | No       | The name of the user |
 | `note`                               | No       | Administration notes for this user |
 | `organization`                       | No       | Organization name |
-| `password`                           | No       | The password for the user |
+| `password`                           | No       | The password for the user. Must meet the [password requirements](../user/profile/user_passwords.md#password-requirements). |
 | `private_profile`                    | No       | User's profile is private - true or false. |
 | `projects_limit`                     | No       | Limit projects each user can create |
 | `pronouns`                           | No       | Pronouns    |
@@ -994,6 +1051,13 @@ Example response:
 
 ## Retrieve your user preferences
 
+{{< history >}}
+
+- `emoji_skin_tone` attribute [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/633107) in GitLab 19.6.
+- `mobile_push_working_hours_enabled`, `mobile_push_working_hours_start`, `mobile_push_working_hours_end`, `mobile_push_working_days`, and `mobile_push_working_hours_time_zone` [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/262623) in GitLab 19.6.
+
+{{< /history >}}
+
 Retrieves your user preferences.
 
 Prerequisites:
@@ -1012,13 +1076,27 @@ Example response:
   "user_id": 1,
   "view_diffs_file_by_file": true,
   "show_whitespace_in_diffs": false,
-  "pass_user_identities_to_ci_jwt": false
+  "pass_user_identities_to_ci_jwt": false,
+  "policy_advanced_editor": false,
+  "emoji_skin_tone": "default",
+  "mobile_push_working_hours_enabled": true,
+  "mobile_push_working_hours_start": 540,
+  "mobile_push_working_hours_end": 1020,
+  "mobile_push_working_days": ["monday", "tuesday", "wednesday", "thursday", "friday"],
+  "mobile_push_working_hours_time_zone": "Europe/Berlin"
 }
 ```
 
 ## Update your user preferences
 
-Updates your user preferences.
+{{< history >}}
+
+- `emoji_skin_tone` attribute [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/633107) in GitLab 19.6.
+- `mobile_push_working_hours_enabled`, `mobile_push_working_hours_start`, `mobile_push_working_hours_end`, `mobile_push_working_days`, and `mobile_push_working_hours_time_zone` [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/262623) in GitLab 19.6.
+
+{{< /history >}}
+
+Updates your user preferences. At least one attribute is required.
 
 Prerequisites:
 
@@ -1034,17 +1112,31 @@ PUT /user/preferences
   "user_id": 1,
   "view_diffs_file_by_file": true,
   "show_whitespace_in_diffs": false,
-  "pass_user_identities_to_ci_jwt": false
+  "pass_user_identities_to_ci_jwt": false,
+  "policy_advanced_editor": false,
+  "emoji_skin_tone": "default",
+  "mobile_push_working_hours_enabled": true,
+  "mobile_push_working_hours_start": 540,
+  "mobile_push_working_hours_end": 1020,
+  "mobile_push_working_days": ["monday", "tuesday", "wednesday", "thursday", "friday"],
+  "mobile_push_working_hours_time_zone": "Europe/Berlin"
 }
 ```
 
 Supported attributes:
 
-| Attribute                        | Required | Description |
-|:---------------------------------|:---------|:------------|
-| `view_diffs_file_by_file`        | Yes      | Flag indicating the user sees only one file diff per page. |
-| `show_whitespace_in_diffs`       | Yes      | Flag indicating the user sees whitespace changes in diffs. |
-| `pass_user_identities_to_ci_jwt` | Yes      | Flag indicating the user passes their external identities as CI information. This attribute does not contain enough information to identify or authorize the user in an external system. The attribute is internal to GitLab, and must not be passed to third-party services. For more information and examples, see [Token Payload](../ci/secrets/id_token_authentication.md#token-payload). |
+| Attribute                             | Required    | Description |
+|:--------------------------------------|:------------|:------------|
+| `emoji_skin_tone`                     | Conditional | Default skin tone for emoji that have skin tone variants. One of `default`, `light`, `medium_light`, `medium`, `medium_dark`, or `dark`. Required if no other attribute is provided. |
+| `mobile_push_working_days`            | Conditional | Weekdays with working hours, for example `["monday", "friday"]`. Defaults to Monday through Friday. The array you send replaces the whole set instead of adding to it. Required if no other attribute is provided. |
+| `mobile_push_working_hours_enabled`   | Conditional | Send mobile push notifications only during the configured working hours. To-dos created outside them are summarized in one notification when the working hours begin. Setting this to `true` requires a start time, an end time that differs from it, a time zone, and at least one working day. Send them in the same request or set them first. Required if no other attribute is provided. |
+| `mobile_push_working_hours_end`       | Conditional | End of the working hours, in minutes after midnight. A value before the start means the window crosses midnight. Required if no other attribute is provided. |
+| `mobile_push_working_hours_start`     | Conditional | Start of the working hours, in minutes after midnight (`540` is 09:00). Required if no other attribute is provided. |
+| `mobile_push_working_hours_time_zone` | Conditional | IANA time zone the working hours are defined in, for example `Europe/Berlin`. Required if no other attribute is provided. |
+| `pass_user_identities_to_ci_jwt`      | Conditional | Flag indicating the user passes their external identities as CI information. This attribute does not contain enough information to identify or authorize the user in an external system. The attribute is internal to GitLab, and must not be passed to third-party services. For more information and examples, see [Token Payload](../ci/secrets/id_token_authentication.md#token-payload). Required if no other attribute is provided. |
+| `policy_advanced_editor`              | Conditional | Flag indicating the user uses the advanced policy editor. Required if no other attribute is provided. |
+| `show_whitespace_in_diffs`            | Conditional | Flag indicating the user sees whitespace changes in diffs. Required if no other attribute is provided. |
+| `view_diffs_file_by_file`             | Conditional | Flag indicating the user sees only one file diff per page. Required if no other attribute is provided. |
 
 ## Upload an avatar for yourself
 
@@ -1059,14 +1151,17 @@ Uploads an avatar for yourself.
 Prerequisites:
 
 - You must be authenticated.
-- Your file must be 200 KB or smaller. The ideal image size is 192 x 192 pixels.
+- Your file must be 200 KiB or smaller. The ideal image size is 192 x 192 pixels.
 - The image must be one of the following file types:
+  - `.avif`
   - `.bmp`
   - `.gif`
   - `.ico`
   - `.jpeg`
+  - `.jpg`
   - `.png`
   - `.tiff`
+  - `.webp`
 
 ```plaintext
 PUT /user/avatar
@@ -1096,7 +1191,7 @@ Example response:
 
 ```json
 {
-  "avatar_url": "http://gitlab.example.com/uploads/-/system/user/avatar/76/avatar.png",
+  "avatar_url": "http://gitlab.example.com/uploads/-/system/user/avatar/76/avatar.png"
 }
 ```
 
@@ -1121,7 +1216,7 @@ Supported attributes:
 | `assigned_merge_requests`         | number | Number of merge requests that are active and assigned to the current user. |
 | `merge_requests`                  | number | [Deprecated](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/50026) in GitLab 13.8. Equivalent to and replaced by `assigned_merge_requests`. |
 | `review_requested_merge_requests` | number | Number of merge requests that the current user has been requested to review. |
-| `todos`                           | number | Number of pending to-do items for current user. |
+| `todos`                           | number | Number of pending to-do items for current user. When the `todos_pending_count_bounded` feature flag is enabled, counts at most 10,000 and returns 10,001 above that. |
 
 ```plaintext
 GET /user_counts
@@ -1198,7 +1293,7 @@ The activities that update the user event timestamps (`last_activity_on` and `cu
 
 - Git HTTP/SSH activities (such as clone, push)
 - User logging in to GitLab
-- User visiting pages related to dashboards, projects, issues, and merge requests
+- User visiting pages related to dashboards, groups, projects, issues, and merge requests
 - User using the API
 - User using the GraphQL API
 
@@ -1397,14 +1492,14 @@ Supported attributes:
 | `group_id`         | integer      | no       | The ID of the group that the runner is created in. Required if `runner_type` is `group_type`. |
 | `project_id`       | integer      | no       | The ID of the project that the runner is created in. Required if `runner_type` is `project_type`. |
 | `description`      | string       | no       | Description of the runner. |
-| `paused`           | boolean      | no       | Specifies if the runner should ignore new jobs. |
-| `locked`           | boolean      | no       | Specifies if the runner should be locked for the current project. |
-| `run_untagged`     | boolean      | no       | Specifies if the runner should handle untagged jobs. |
+| `paused`           | boolean      | no       | Specifies if the runner should ignore new jobs. Default is `false`. |
+| `locked`           | boolean      | no       | Specifies if the runner should be locked for the current project. Default is `false`. |
+| `run_untagged`     | boolean      | no       | Specifies if the runner should handle untagged jobs. Default is `true`, even when you set `tag_list`. To run only tagged jobs, set to `false`. |
 | `tag_list`         | string | no       | A comma-separated list of runner tags. |
-| `access_level`     | string       | no       | The access level of the runner; `not_protected` or `ref_protected`. |
+| `access_level`     | string       | no       | The access level of the runner. Possible values: `not_protected` or `ref_protected`. Default is `not_protected`. |
 | `maximum_timeout`  | integer      | no       | Maximum timeout that limits the amount of time (in seconds) that runners can run jobs. |
 | `maintenance_note` | string       | no       | Free-form maintenance notes for the runner (1024 characters). |
-| `token_expires_at` | datetime     | no       | The expiration time for the runner authentication token in ISO 8601 format. Must be between 5 minutes and 15 days in the future. Cannot exceed instance, group, or project-level limits if configured. Only applies to the initial token. Rotated tokens use the computed expiry from settings. **(PREMIUM ALL)** |
+| `token_expires_at` | datetime     | no       | The expiration time for the runner authentication token in ISO 8601 format. Must be between 5 minutes and 21 days in the future. Cannot exceed instance, group, or project-level limits if configured. Only applies to the initial token. Rotated tokens use the computed expiry from settings. **(PREMIUM ALL)** |
 | `token_rotation_deadline` | datetime | no | The deadline after which token rotation requests are rejected. Requires `token_expires_at`. Must be less than or equal to `token_expires_at`. Setting both to the same value disables token rotation. Cleared on successful rotation. **(PREMIUM ALL)** |
 
 Example request:
@@ -1451,6 +1546,50 @@ Supported attributes:
 |:-----------|:--------|:---------|:------------|
 | `id`       | integer | yes      | ID of a user |
 | `provider` | string  | yes      | External provider name |
+
+## Delete the phone number of a user
+
+{{< details >}}
+
+- Tier: Free, Premium, Ultimate
+- Offering: GitLab.com
+
+{{< /details >}}
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/273147) in GitLab 19.7.
+
+{{< /history >}}
+
+Deletes the phone number a user provided for identity verification.
+If phone number verification is required, the user must verify a phone number again.
+This action creates a `phone_number_validation_deleted` [audit event](../user/compliance/audit_event_types.md).
+
+Prerequisites:
+
+- You must be an administrator.
+
+```plaintext
+DELETE /users/:id/phone_number
+```
+
+Supported attributes:
+
+| Attribute | Type    | Required | Description |
+|:----------|:--------|:---------|:------------|
+| `id`      | integer | yes      | ID of a user. |
+
+If successful, returns `204 No Content`.
+Returns `404 Not Found` if the user does not exist or has no phone number.
+
+Example request:
+
+```shell
+curl --request DELETE \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
+  --url "https://gitlab.example.com/api/v4/users/42/phone_number"
+```
 
 ## Create a Support PIN
 

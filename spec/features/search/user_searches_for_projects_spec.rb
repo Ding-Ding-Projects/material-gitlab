@@ -22,7 +22,7 @@ RSpec.describe 'User searches for projects', :js, :disable_rate_limiter, feature
         submit_dashboard_search('')
 
         within_testid('search-filter') do
-          expect(page).to have_selector('[data-testid="nav-item"]', minimum: 5)
+          expect(page).to have_css('[data-testid="nav-item"]', minimum: 5)
         end
       end
 

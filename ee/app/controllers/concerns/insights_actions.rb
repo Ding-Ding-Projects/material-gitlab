@@ -5,6 +5,7 @@ module InsightsActions
 
   included do
     before_action :check_insights_available!
+    before_action :check_insights_query_rate_limit!, only: [:query]
     before_action :validate_params, only: [:query]
 
     helper_method :insights_notice_text
@@ -20,7 +21,7 @@ module InsightsActions
       log_exception(exception)
 
       message = s_('ContributionAnalytics|There is too much data to calculate. ' \
-                  'Try lowering the period_limit setting in the insights configuration file.')
+        'Try lowering the period_limit setting in the insights configuration file.')
       render json: { message: message }, status: :unprocessable_entity
     end
   end
@@ -40,7 +41,7 @@ module InsightsActions
         render json: ::Gitlab::Insights::Loader.new(
           insights_entity: insights_entity,
           current_user: current_user,
-          params: params
+          params: insights_params
         ).execute
       end
     end
@@ -56,8 +57,24 @@ module InsightsActions
     render_404 unless insights_entity.insights_available?
   end
 
+  def check_insights_query_rate_limit!
+    caller_scope = current_user ? { user: current_user } : { ip: request.ip }
+    namespace = insights_entity.is_a?(Project) ? insights_entity.project_namespace : insights_entity
+
+    # Render JSON so the chart shows the message instead of a generic error.
+    check_rate_limit!(:insights_query, scope: caller_scope.merge(namespace: namespace)) do
+      render json: { message: Gitlab::ApplicationRateLimiter.throttled_error_message }, status: :too_many_requests
+    end
+  end
+
   def validate_params
-    Gitlab::Insights::Validators::ParamsValidator.new(params).validate!
+    Gitlab::Insights::Validators::ParamsValidator.new(insights_params, insights_entity: insights_entity).validate!
+  end
+
+  # `query` and `projects` are config-driven nested structures (a chart query
+  # definition and a project filter), so they are permitted as arbitrary hashes.
+  def insights_params
+    params.permit(:type, query: {}, projects: {})
   end
 
   def config_data
@@ -74,7 +91,7 @@ module InsightsActions
 
   def invalid_insights_config_notice
     s_('Insights|The Insights configuration file (.gitlab/insights.yml) is not valid. ' \
-       'Please correct it to load your insights.')
+      'Please correct it to load your insights.')
   end
 
   def render_insights_chart_error(exception)

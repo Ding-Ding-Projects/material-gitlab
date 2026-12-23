@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Import
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 gitlab_dedicated: yes
 title: 가져오기 및 내보내기 설정
 description: "GitLab Self-Managed 인스턴스에서 가져오기 소스, 내보내기 제한, 파일 크기, 사용자 매핑 및 자리 표시자 사용자에 대한 설정을 구성합니다."

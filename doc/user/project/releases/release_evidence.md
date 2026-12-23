@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Compliance
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Release evidence
 ---
 
@@ -50,7 +50,7 @@ Here is an example of a release evidence object:
         "state": "closed",
         "due_date": "2019-05-12 12:00:00 UTC",
         "created_at": "2019-04-17 15:45:12 UTC",
-        "description": "milestone description",
+        "description": "milestone description"
       },
       {
         "id": 12,
@@ -58,7 +58,7 @@ Here is an example of a release evidence object:
         "state": "closed",
         "due_date": "2019-05-30 18:30:00 UTC",
         "created_at": "2019-04-17 15:45:12 UTC",
-        "description": "milestone description",
+        "description": "milestone description"
       }
     ],
     "packages": [
@@ -130,6 +130,38 @@ When a release is created, release evidence is automatically collected. To initi
 
 Evidence collection snapshots are visible on the Releases page, along with the timestamp the evidence was collected.
 
+## Release evidence size limit
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/269740) in GitLab 19.6 [with a feature flag](../../../administration/feature_flags/_index.md) named `release_evidence_size_limit`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
+Each release evidence is limited to a [maximum size](../../../administration/instance_limits.md#release-evidence-size-limit).
+The limit is 2 MiB by default.
+
+The release evidence stores the issues of linked milestones, but they are not included when you
+download the evidence. If an evidence would exceed the limit, GitLab stores fewer issues:
+it first leaves out issue descriptions, then whole issues.
+
+If the rest of the evidence alone exceeds the limit, no evidence is collected:
+
+- When you create a release, the release is created without evidence, and the response includes a warning.
+- When you create an [upcoming release](_index.md#upcoming-releases), the response includes a warning
+  if the release exceeds the limit. If it still exceeds the limit on the release date, no evidence is collected.
+- When you [collect release evidence](../../../api/releases/_index.md#collect-release-evidence) with the API,
+  the API returns `422 Unprocessable Entity`.
+- Releases imported with [direct transfer](../../group/import/_index.md) get no evidence, and no warning is shown.
+
+To collect the evidence, ask an administrator to increase the limit, then collect the evidence
+with the API. You do not need to recreate the release. The evidence is a snapshot of the release
+at the time you collect it, not at the time the release was created.
+
 ## Include report artifacts as release evidence
 
 {{< details >}}
@@ -165,7 +197,7 @@ If the pipeline ran successfully, when you create your release, the `rspec.xml` 
 release evidence.
 
 If you [schedule release evidence collection](#schedule-release-evidence-collection),
-some artifacts may already be expired by the time of evidence collection. To avoid this you can use
+some artifacts might already be expired by the time of evidence collection. To avoid this, you can use
 the [`artifacts:expire_in`](../../../ci/yaml/_index.md#artifactsexpire_in)
 keyword. For more information, see [issue 222351](https://gitlab.com/gitlab-org/gitlab/-/issues/222351).
 
@@ -176,7 +208,7 @@ In the API:
 - If you specify a future `released_at` date, the release becomes an **Upcoming release**
   and the evidence is collected on the date of the release. You cannot collect
   release evidence before then.
-- If you specify a past `released_at` date, the release becomes an **Historical
+- If you specify a past `released_at` date, the release becomes a **Historical
   release** and no evidence is collected.
 - If you do not specify a `released_at` date, release evidence is collected on the
   date the release is created.

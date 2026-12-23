@@ -63,7 +63,7 @@ RSpec.describe Suggestions::OutdateService, feature_category: :code_review_workf
       project.add_maintainer(user)
     end
 
-    subject { described_class.new.execute(merge_request) }
+    subject(:outdate) { described_class.new.execute(merge_request) }
 
     context 'when there is a change within multi-line suggestion range' do
       let(:comment_line) { 9 }
@@ -79,7 +79,7 @@ RSpec.describe Suggestions::OutdateService, feature_category: :code_review_workf
         # Make sure note is still active
         expect(note.active?).to be(true)
 
-        expect { subject }.to change { suggestion.reload.outdated }
+        expect { outdate }.to change { suggestion.reload.outdated }
           .from(false).to(true)
       end
     end
@@ -92,15 +92,13 @@ RSpec.describe Suggestions::OutdateService, feature_category: :code_review_workf
         create(:suggestion, :content_from_repo, note: note, lines_above: lines_above)
       end
 
-      subject { described_class.new.execute(merge_request) }
-
       it 'does not outdates suggestion record' do
         update_file_line(diff_file, change_line, "# foo\nbar\n")
 
         # Make sure note is still active
         expect(note.active?).to be(true)
 
-        expect { subject }.not_to change { suggestion.reload.outdated }.from(false)
+        expect { outdate }.not_to change { suggestion.reload.outdated }.from(false)
       end
     end
   end

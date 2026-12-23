@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Search::Admin::VectorStorageController, :enable_admin_mode, feature_category: :global_search do
+RSpec.describe Search::Admin::VectorStorageController, :enable_admin_mode, feature_category: :semantic_code_search do
   let_it_be(:admin, freeze: false) { create(:admin) }
   let_it_be(:user, freeze: false) { create(:user) }
 

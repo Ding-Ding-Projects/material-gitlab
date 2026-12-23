@@ -109,7 +109,7 @@ RSpec.describe PreviewMarkdownService, feature_category: :markdown do
     end
   end
 
-  context 'new note with quick actions' do
+  context 'for a new note with quick actions' do
     let(:issue) { create(:issue, project: project) }
     let(:params) do
       {
@@ -150,7 +150,7 @@ RSpec.describe PreviewMarkdownService, feature_category: :markdown do
     end
   end
 
-  context 'merge request description' do
+  context 'for a merge request description' do
     let(:params) do
       {
         text: "My work\n/estimate 2y",
@@ -171,7 +171,7 @@ RSpec.describe PreviewMarkdownService, feature_category: :markdown do
     end
   end
 
-  context 'commit description' do
+  context 'for a commit description' do
     let(:commit) { project.commit }
     let(:params) do
       {
@@ -194,7 +194,7 @@ RSpec.describe PreviewMarkdownService, feature_category: :markdown do
     end
   end
 
-  context 'note with multiple quick actions' do
+  context 'for a note with multiple quick actions' do
     let(:issue) { create(:issue, project: project) }
     let(:params) do
       {
@@ -212,7 +212,7 @@ RSpec.describe PreviewMarkdownService, feature_category: :markdown do
     end
   end
 
-  context 'work item quick action types' do
+  context 'for work item quick action types' do
     let(:work_item) { create(:work_item, :task, project: project) }
     let(:params) do
       {

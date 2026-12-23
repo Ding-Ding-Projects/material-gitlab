@@ -1,6 +1,11 @@
 <script>
 import { debounce } from 'lodash-es';
-import { GlDropdownDivider, GlDropdownItem, GlCollapsibleListbox, GlFormInput } from '@gitlab/ui';
+import {
+  GlCollapsibleListbox,
+  GlCollapsibleListboxFooter,
+  GlCollapsibleListboxFooterButton,
+  GlFormInput,
+} from '@gitlab/ui';
 import SectionLayout from 'ee/security_orchestration/components/policy_editor/section_layout.vue';
 import { s__ } from '~/locale';
 import { DEFAULT_DEBOUNCE_AND_THROTTLE_MS } from '~/lib/utils/constants';
@@ -8,15 +13,13 @@ import { searchInItemsProperties } from '~/lib/utils/search_utils';
 
 export default {
   i18n: {
-    createKeyLabel: s__('SecurityOrchestration|Create custom variable'),
     defaultText: s__('SecurityOrchestration|Select a variable'),
-    inputPlaceholder: s__('SecurityOrchestration|Type in custom variable'),
   },
   name: 'VariablesSelector',
   components: {
     GlCollapsibleListbox,
-    GlDropdownDivider,
-    GlDropdownItem,
+    GlCollapsibleListboxFooter,
+    GlCollapsibleListboxFooterButton,
     GlFormInput,
     SectionLayout,
   },
@@ -73,7 +76,7 @@ export default {
     this.debouncedSearch = debounce(this.setSearchTerm, DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
     this.debouncedInput = debounce(this.selectVariable, DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
   },
-  destroyed() {
+  unmounted() {
     this.debouncedSearch.cancel();
     this.debouncedInput.cancel();
   },
@@ -116,10 +119,14 @@ export default {
         @select="selectVariable"
       >
         <template #footer>
-          <gl-dropdown-divider />
-          <gl-dropdown-item class="gl-list-none" @click="createCustomVariable">
-            {{ $options.i18n.createKeyLabel }}
-          </gl-dropdown-item>
+          <gl-collapsible-listbox-footer>
+            <gl-collapsible-listbox-footer-button
+              data-testid="create-custom-variable-button"
+              @click="createCustomVariable"
+            >
+              {{ s__('SecurityOrchestration|Create custom variable') }}
+            </gl-collapsible-listbox-footer-button>
+          </gl-collapsible-listbox-footer>
         </template>
       </gl-collapsible-listbox>
 
@@ -129,7 +136,7 @@ export default {
           class="gl-w-48"
           :state="!hasValidationError"
           :value="selected"
-          :placeholder="$options.i18n.inputPlaceholder"
+          :placeholder="s__('SecurityOrchestration|Type in custom variable')"
           @input="debouncedInput"
         />
 

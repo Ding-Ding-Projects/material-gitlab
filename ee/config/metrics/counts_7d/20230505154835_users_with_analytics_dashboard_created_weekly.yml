@@ -1,7 +1,7 @@
 ---
 key_path: counts.users_with_analytics_dashboard_created_weekly
 description: "Counts number of users who have created a dashboard this week"
-product_group: platform_insights
+product_group: optimize
 product_categories:
 - custom_dashboards_foundation
 value_type: number

@@ -86,20 +86,26 @@ describe('DropdownContentsLabelsView', () => {
   };
 
   describe('component', () => {
-    it('calls `focusInput` on searchInput field when the component appears', async () => {
-      findIntersectionObserver().vm.$emit('appear');
+    describe('when the component appears', () => {
+      beforeEach(async () => {
+        findIntersectionObserver().vm.$emit('appear');
+        await waitForPromises();
+      });
 
-      await waitForPromises();
-
-      expect(focusInputMock).toHaveBeenCalled();
+      it('calls `focusInput` on searchInput field', () => {
+        expect(focusInputMock).toHaveBeenCalled();
+      });
     });
 
-    it('removes loaded labels when the component disappears', async () => {
-      jest.spyOn(store, 'dispatch');
+    describe('when the component disappears', () => {
+      beforeEach(async () => {
+        jest.spyOn(store, 'dispatch');
+        await findIntersectionObserver().vm.$emit('disappear');
+      });
 
-      await findIntersectionObserver().vm.$emit('disappear');
-
-      expect(store.dispatch).toHaveBeenCalledWith(expect.anything(), []);
+      it('removes loaded labels', () => {
+        expect(store.dispatch).toHaveBeenCalledWith(expect.anything(), []);
+      });
     });
   });
 
@@ -127,10 +133,14 @@ describe('DropdownContentsLabelsView', () => {
         expect(labelItems.at(1).text()).toBe('Boog');
       });
 
-      it('returns all labels when `searchKey` is empty', async () => {
-        await findSearchBoxByType().vm.$emit('input', '');
+      describe('when `searchKey` is empty', () => {
+        beforeEach(async () => {
+          await findSearchBoxByType().vm.$emit('input', '');
+        });
 
-        expect(findLabelItems()).toHaveLength(mockLabels.length);
+        it('returns all labels', () => {
+          expect(findLabelItems()).toHaveLength(mockLabels.length);
+        });
       });
     });
 
@@ -148,30 +158,37 @@ describe('DropdownContentsLabelsView', () => {
         ]);
       });
 
-      it('calls action `toggleDropdownContents` when `state.allowMultiselect` is false', () => {
-        store.state.allowMultiselect = false;
+      describe('when `state.allowMultiselect` is false', () => {
+        beforeEach(() => {
+          store.state.allowMultiselect = false;
+          findLabelItems().at(0).findComponent(GlLink).vm.$emit('click');
+        });
 
-        findLabelItems().at(0).findComponent(GlLink).vm.$emit('click');
-
-        expect(toggleDropdownContentsMock).toHaveBeenCalled();
+        it('calls action `toggleDropdownContents`', () => {
+          expect(toggleDropdownContentsMock).toHaveBeenCalled();
+        });
       });
     });
 
     describe('showNoMatchingResultsMessage', () => {
-      it.each`
+      describe.each`
         searchKey | labels        | labelsDescription | returnValue
         ${''}     | ${[]}         | ${'empty'}        | ${false}
         ${'bug'}  | ${[]}         | ${'empty'}        | ${true}
         ${''}     | ${mockLabels} | ${'not empty'}    | ${false}
         ${'bug'}  | ${mockLabels} | ${'not empty'}    | ${false}
       `(
-        'returns $returnValue when searchKey is "$searchKey" and visibleLabels is $labelsDescription',
-        async ({ searchKey, labels, returnValue }) => {
-          store.dispatch('receiveLabelsSuccess', labels);
+        'when searchKey is "$searchKey" and visibleLabels is $labelsDescription',
+        ({ searchKey, labels, returnValue }) => {
+          beforeEach(async () => {
+            store.dispatch('receiveLabelsSuccess', labels);
 
-          await findSearchBoxByType().vm.$emit('input', searchKey);
+            await findSearchBoxByType().vm.$emit('input', searchKey);
+          });
 
-          expect(findNoMatchingResults().isVisible()).toBe(returnValue);
+          it(`returns ${returnValue}`, () => {
+            expect(findNoMatchingResults().isVisible()).toBe(returnValue);
+          });
         },
       );
     });
@@ -269,14 +286,19 @@ describe('DropdownContentsLabelsView', () => {
       expect(wrapper.findComponent(GlIntersectionObserver).exists()).toBe(true);
     });
 
-    it('renders gl-loading-icon component when `labelsFetchInProgress` prop is true', async () => {
-      store.dispatch('requestLabels');
+    describe('when `labelsFetchInProgress` prop is true', () => {
+      let loadingIconEl;
 
-      await nextTick();
-      const loadingIconEl = findLoadingIcon();
+      beforeEach(async () => {
+        store.dispatch('requestLabels');
+        await nextTick();
+        loadingIconEl = findLoadingIcon();
+      });
 
-      expect(loadingIconEl.exists()).toBe(true);
-      expect(loadingIconEl.attributes('class')).toContain('labels-fetch-loading');
+      it('renders gl-loading-icon component', () => {
+        expect(loadingIconEl.exists()).toBe(true);
+        expect(loadingIconEl.attributes('class')).toContain('labels-fetch-loading');
+      });
     });
 
     it('renders dropdown title element', () => {
@@ -286,14 +308,32 @@ describe('DropdownContentsLabelsView', () => {
       expect(titleEl.text()).toBe('Select labels');
     });
 
-    it('does not render dropdown title element when `state.variant` is "standalone"', () => {
-      createComponent({ ...mockConfig, variant: 'standalone' });
-      expect(findDropdownTitle().exists()).toBe(false);
+    describe('when `state.variant` is "standalone"', () => {
+      beforeEach(() => {
+        createComponent({ ...mockConfig, variant: 'standalone' });
+      });
+
+      it('does not render dropdown title element', () => {
+        expect(findDropdownTitle().exists()).toBe(false);
+      });
+
+      it('does not render footer list items', () => {
+        expect(findDropdownFooter().exists()).toBe(false);
+      });
     });
 
-    it('renders dropdown title element when `state.variant` is "embedded"', () => {
-      createComponent({ ...mockConfig, variant: 'embedded' });
-      expect(findDropdownTitle().exists()).toBe(true);
+    describe('when `state.variant` is "embedded"', () => {
+      beforeEach(() => {
+        createComponent({ ...mockConfig, variant: 'embedded' });
+      });
+
+      it('renders dropdown title element', () => {
+        expect(findDropdownTitle().exists()).toBe(true);
+      });
+
+      it('renders footer list items', () => {
+        expect(findDropdownFooter().exists()).toBe(true);
+      });
     });
 
     it('renders dropdown close button element', () => {
@@ -313,20 +353,31 @@ describe('DropdownContentsLabelsView', () => {
       expect(wrapper.findAllComponents(LabelItem)).toHaveLength(mockLabels.length);
     });
 
-    it('renders label element with `highlight` set to true when value of `currentHighlightItem` is more than -1', async () => {
-      await setCurrentHighlightItem(0);
+    describe('when value of `currentHighlightItem` is more than -1', () => {
+      let labelItemEl;
 
-      const labelItemEl = findDropdownContent().findComponent(LabelItem);
+      beforeEach(async () => {
+        await setCurrentHighlightItem(0);
+        labelItemEl = findDropdownContent().findComponent(LabelItem);
+      });
 
-      expect(labelItemEl.attributes('highlight')).toBe('true');
+      it('renders label element with `highlight` set to true', () => {
+        expect(labelItemEl.attributes('highlight')).toBe('true');
+      });
     });
 
-    it('renders element containing "No matching results" when `searchKey` does not match with any label', async () => {
-      await findSearchBoxByType().vm.$emit('input', 'abc');
-      const noMatchEl = findDropdownContent().find('li');
+    describe('when `searchKey` does not match with any label', () => {
+      let noMatchEl;
 
-      expect(noMatchEl.isVisible()).toBe(true);
-      expect(noMatchEl.text()).toContain('No matching results');
+      beforeEach(async () => {
+        await findSearchBoxByType().vm.$emit('input', 'abc');
+        noMatchEl = findDropdownContent().find('li');
+      });
+
+      it('renders element containing "No matching results"', () => {
+        expect(noMatchEl.isVisible()).toBe(true);
+        expect(noMatchEl.text()).toContain('No matching results');
+      });
     });
 
     it('renders empty content while loading', async () => {
@@ -353,31 +404,32 @@ describe('DropdownContentsLabelsView', () => {
       expect(manageLabelsLink.text()).toBe('Manage labels');
     });
 
-    it('does not render "Create label" footer link when `state.allowLabelCreate` is `false`', async () => {
-      store.state.allowLabelCreate = false;
+    describe('when `state.allowLabelCreate` is `false`', () => {
+      let createLabelLink;
 
-      await nextTick();
-      const createLabelLink = findDropdownFooter().findAllComponents(GlLink).at(0);
-
-      expect(createLabelLink.text()).not.toBe('Create label');
-    });
-
-    it('does not render footer list items when `state.variant` is "standalone"', () => {
-      createComponent({ ...mockConfig, variant: 'standalone' });
-      expect(findDropdownFooter().exists()).toBe(false);
-    });
-
-    it('does not render footer list items when `allowLabelCreate` is false and `labelsManagePath` is null', () => {
-      createComponent({
-        ...mockConfig,
-        allowLabelCreate: false,
-        labelsManagePath: null,
+      beforeEach(async () => {
+        store.state.allowLabelCreate = false;
+        await nextTick();
+        createLabelLink = findDropdownFooter().findAllComponents(GlLink).at(0);
       });
-      expect(findDropdownFooter().exists()).toBe(false);
+
+      it('does not render "Create label" footer link', () => {
+        expect(createLabelLink.text()).not.toBe('Create label');
+      });
     });
 
-    it('renders footer list items when `state.variant` is "embedded"', () => {
-      expect(findDropdownFooter().exists()).toBe(true);
+    describe('when `allowLabelCreate` is false and `labelsManagePath` is null', () => {
+      beforeEach(() => {
+        createComponent({
+          ...mockConfig,
+          allowLabelCreate: false,
+          labelsManagePath: null,
+        });
+      });
+
+      it('does not render footer list items', () => {
+        expect(findDropdownFooter().exists()).toBe(false);
+      });
     });
   });
 });

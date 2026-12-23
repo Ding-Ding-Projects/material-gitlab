@@ -44,6 +44,7 @@ class ProjectPresenter < Gitlab::View::Presenter::Delegated
       license_anchor_data,
       changelog_anchor_data,
       contribution_guide_anchor_data,
+      citation_anchor_data,
       autodevops_anchor_data,
       kubernetes_cluster_anchor_data,
       gitlab_ci_anchor_data,
@@ -66,11 +67,12 @@ class ProjectPresenter < Gitlab::View::Presenter::Delegated
       license_anchor_data,
       changelog_anchor_data,
       contribution_guide_anchor_data,
+      citation_anchor_data,
       gitlab_ci_anchor_data,
       wiki_anchor_data,
       integrations_anchor_data,
       observability_anchor_data
-    ].compact.reject { |item| item.is_link }
+    ].compact.reject(&:is_link)
   end
 
   def default_view
@@ -78,11 +80,11 @@ class ProjectPresenter < Gitlab::View::Presenter::Delegated
 
     user_view = current_user.project_view
 
-    if can?(current_user, :read_code, project)
-      user_view
+    if Ability.allowed?(current_user, :read_code, project)
+      preferred_wiki_view_unavailable? ? 'files' : user_view
     elsif user_view == 'activity'
       'activity'
-    elsif project.wiki_repository_exists? && can?(current_user, :read_wiki, project)
+    elsif project.wiki_repository_exists? && wiki_view_available?
       'wiki'
     else
       'activity'
@@ -102,9 +104,12 @@ class ProjectPresenter < Gitlab::View::Presenter::Delegated
   end
 
   def contribution_guide_path
-    if project && contribution_guide = repository.contribution_guide
-      project_blob_path(project, tree_join(project.default_branch, contribution_guide.name))
-    end
+    contribution_guide = repository.contribution_guide if project
+    project_blob_path(project, tree_join(project.default_branch, contribution_guide.name)) if contribution_guide
+  end
+
+  def citation_path
+    filename_path(repository.citation_blob&.name)
   end
 
   def add_license_path
@@ -131,6 +136,14 @@ class ProjectPresenter < Gitlab::View::Presenter::Delegated
     ide_edit_path(project, default_branch_or_main, 'CONTRIBUTING.md')
   end
 
+  def add_citation_path
+    add_special_file_path(file_name: 'CITATION.cff')
+  end
+
+  def add_citation_ide_path
+    ide_edit_path(project, default_branch_or_main, 'CITATION.cff')
+  end
+
   def add_readme_path
     add_special_file_path(file_name: 'README.md')
   end
@@ -147,7 +160,7 @@ class ProjectPresenter < Gitlab::View::Presenter::Delegated
   def can_current_user_push_code?
     strong_memoize(:can_current_user_push_code) do
       if empty_repo?
-        can?(current_user, :push_code, project)
+        Ability.allowed?(current_user, :push_code, project)
       else
         can_current_user_push_to_branch?(default_branch)
       end
@@ -165,7 +178,7 @@ class ProjectPresenter < Gitlab::View::Presenter::Delegated
   end
 
   def storage_anchor_data
-    return unless can?(current_user, :admin_project, project) && !empty_repo?
+    return unless Ability.allowed?(current_user, :admin_project, project) && !empty_repo?
 
     AnchorData.new(
       true,
@@ -175,7 +188,7 @@ class ProjectPresenter < Gitlab::View::Presenter::Delegated
   end
 
   def releases_anchor_data
-    return unless can?(current_user, :read_release, project)
+    return unless Ability.allowed?(current_user, :read_release, project)
 
     releases_count = project.releases.count
     return if releases_count < 1
@@ -189,7 +202,7 @@ class ProjectPresenter < Gitlab::View::Presenter::Delegated
   end
 
   def environments_anchor_data
-    return unless can?(current_user, :read_environment, project)
+    return unless Ability.allowed?(current_user, :read_environment, project)
 
     environments_count = project.environments.available.count
     return if environments_count == 0
@@ -378,10 +391,29 @@ class ProjectPresenter < Gitlab::View::Presenter::Delegated
     end
   end
 
+  def citation_anchor_data
+    if can_current_user_push_to_default_branch? && repository.citation_blob.blank?
+      icon = statistic_icon('plus', 'info')
+      label = icon + _('Add CITATION.cff')
+      AnchorData.new(
+        false,
+        label,
+        empty_repo? ? add_citation_ide_path : add_citation_path
+      )
+    elsif repository.citation_blob.present?
+      AnchorData.new(
+        false,
+        statistic_icon('doc-text', 'subtle') + _('CITATION.cff'),
+        citation_path,
+        'btn-default'
+      )
+    end
+  end
+
   def autodevops_anchor_data
     return unless project.feature_available?(:builds, current_user)
 
-    if current_user && can?(current_user, :admin_pipeline, project) && !project.has_ci_config_file?
+    if current_user && Ability.allowed?(current_user, :admin_pipeline, project) && !project.has_ci_config_file?
       if auto_devops_enabled?
         icon = container_registry_disabled? ? container_registry_disabled_icon : statistic_icon('settings', 'subtle')
         label = icon + _('Auto DevOps enabled')
@@ -512,7 +544,7 @@ class ProjectPresenter < Gitlab::View::Presenter::Delegated
   end
 
   def pages_anchor_data
-    return unless project.pages_deployed? && can?(current_user, :read_pages_content, project)
+    return unless project.pages_deployed? && Ability.allowed?(current_user, :read_pages_content, project)
 
     pages_url = build_pages_url(project)
     AnchorData.new(false, statistic_icon('external-link', 'subtle') + _('GitLab Pages'), pages_url, 'btn-default', nil,
@@ -526,6 +558,8 @@ class ProjectPresenter < Gitlab::View::Presenter::Delegated
       AnchorData.new(false, statistic_icon('status-health', 'subtle') + s_('Observability|Observability configuration'), observability_setup_path, 'btn-default', nil, nil,
         { event_tracking: 'click_observability_on_project_overview', event_label: 'view' })
     else
+      return unless project.group || Ability.allowed?(current_user, :create_observability_access_request, project)
+
       AnchorData.new(false, content_tag(:span, statistic_icon('plus', 'info') + s_('Observability|Enable Observability')), observability_setup_path, nil, nil, nil,
         { event_tracking: 'click_observability_on_project_overview', event_label: 'add' })
     end
@@ -534,7 +568,7 @@ class ProjectPresenter < Gitlab::View::Presenter::Delegated
   private
 
   def integrations_anchor_data
-    return unless can?(current_user, :admin_project, project)
+    return unless Ability.allowed?(current_user, :admin_project, project)
 
     AnchorData.new(false, content_tag(:span, statistic_icon('plus', 'info') + _('Configure Integrations')), project_settings_integrations_path(project), nil, nil, nil,
       { event_tracking: 'click_integrations_on_project_overview' })
@@ -549,7 +583,7 @@ class ProjectPresenter < Gitlab::View::Presenter::Delegated
   end
 
   def can_instantiate_cluster?
-    current_user && can?(current_user, :create_cluster, project)
+    current_user && Ability.allowed?(current_user, :create_cluster, project)
   end
 
   def filename_path(filepath)
@@ -559,9 +593,9 @@ class ProjectPresenter < Gitlab::View::Presenter::Delegated
   end
 
   def anonymous_project_view
-    if !project.empty_repo? && can?(current_user, :read_code, project)
+    if !project.empty_repo? && Ability.allowed?(current_user, :read_code, project)
       'files'
-    elsif project.wiki_repository_exists? && can?(current_user, :read_wiki, project)
+    elsif project.wiki_repository_exists? && Ability.allowed?(current_user, :read_wiki, project)
       'wiki'
     else
       'activity'
@@ -569,7 +603,7 @@ class ProjectPresenter < Gitlab::View::Presenter::Delegated
   end
 
   def add_special_file_path(file_name:, commit_message: nil, branch_name: nil, additional_params: {})
-    commit_message ||= s_("CommitMessage|Add %{file_name}") % { file_name: file_name }
+    commit_message ||= format(s_("CommitMessage|Add %{file_name}"), file_name: file_name)
     project_new_blob_path(
       project,
       default_branch_or_main,
@@ -587,7 +621,7 @@ class ProjectPresenter < Gitlab::View::Presenter::Delegated
   end
 
   def can_read_terraform_state?
-    current_user && can?(current_user, :read_terraform_state, project)
+    current_user && Ability.allowed?(current_user, :read_terraform_state, project)
   end
 
   # Avoid including ActionView::Helpers::UrlHelper
@@ -595,12 +629,26 @@ class ProjectPresenter < Gitlab::View::Presenter::Delegated
     ActionController::Base.helpers.content_tag(...)
   end
 
+  def preferred_wiki_view_unavailable?
+    current_user.project_view == 'wiki' && !wiki_view_available?
+  end
+
+  def wiki_view_available?
+    strong_memoize(:wiki_view_available) do
+      next false unless can_read_wiki?
+      next true if can_create_wiki?
+
+      # Wiki#find_page creates a missing wiki repository, so check first to keep this read-only.
+      project.wiki_repository_exists? && project.wiki.find_page('home', load_content: false).present?
+    end
+  end
+
   def can_create_wiki?
-    current_user && can?(current_user, :create_wiki, project)
+    current_user && Ability.allowed?(current_user, :create_wiki, project)
   end
 
   def can_read_wiki?
-    current_user && can?(current_user, :read_wiki, project)
+    current_user && Ability.allowed?(current_user, :read_wiki, project)
   end
 
   def project_wiki_path
@@ -633,9 +681,9 @@ class ProjectPresenter < Gitlab::View::Presenter::Delegated
     return false unless current_user
 
     if project.group
-      can?(current_user, :read_observability_portal, project.group)
+      Ability.allowed?(current_user, :read_observability_portal, project.group)
     else
-      can?(current_user, :read_observability_portal, project)
+      Ability.allowed?(current_user, :read_observability_portal, project)
     end
   end
 

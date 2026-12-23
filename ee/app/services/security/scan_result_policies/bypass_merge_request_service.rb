@@ -59,12 +59,17 @@ module Security
       end
 
       def bypass_security_policy!(security_policy)
-        security_policy.create_merge_request_bypass_event!(
-          project: merge_request.project,
-          user: current_user,
-          reason: reason,
-          merge_request: merge_request
-        )
+        Security::ApprovalPolicyMergeRequestBypassEvent.transaction do
+          merge_request.approval_policy_merge_request_bypass_events.automatic
+            .for_security_policies(security_policy.id).delete_all
+
+          security_policy.create_merge_request_bypass_event!(
+            project: merge_request.project,
+            user: current_user,
+            reason: reason,
+            merge_request: merge_request
+          )
+        end
 
         auditor = Security::ScanResultPolicies::PolicyBypassAuditor.new(
           security_policy: security_policy,

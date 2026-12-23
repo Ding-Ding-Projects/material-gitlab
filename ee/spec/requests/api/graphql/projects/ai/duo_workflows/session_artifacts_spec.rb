@@ -19,7 +19,7 @@ RSpec.describe 'Querying session artifacts for a project', feature_category: :du
   end
 
   let_it_be(:workflow1) { create(:duo_workflows_workflow, project: project, user: owner) }
-  let_it_be(:workflow2) { create(:duo_workflows_workflow, project: project, user: owner) }
+  let_it_be(:workflow2) { create(:duo_workflows_workflow, project: project, user: owner, agent_type: 'claude-code') }
   let_it_be(:sibling_workflow) { create(:duo_workflows_workflow, project: sibling_project, user: owner) }
   let_it_be(:namespace_workflow) { create(:duo_workflows_workflow, project: nil, namespace: group, user: owner) }
 
@@ -59,6 +59,7 @@ RSpec.describe 'Querying session artifacts for a project', feature_category: :du
             nodes {
               id
               workflowDefinition
+              agentType
               webPath
               auditEventsCount
               workflowCreatedAt
@@ -93,6 +94,56 @@ RSpec.describe 'Querying session artifacts for a project', feature_category: :du
     allow(::Gitlab::ClickHouse).to receive(:globally_enabled_for_analytics?).and_return(false)
   end
 
+  describe 'the workflow created window' do
+    let(:current_user) { owner }
+
+    # Methods, not `let`s: the example groups below sit near the memoized helper limit.
+    def old_workflow
+      @old_workflow ||= create(:duo_workflows_workflow, project: project, user: owner)
+    end
+
+    def old_artifact
+      @old_artifact ||= create(:duo_workflow_session_artifact, workflow: old_workflow, workflow_definition: 'chat',
+        workflow_updated_at: 200.days.ago, workflow_created_at: 200.days.ago)
+    end
+
+    def ids_for(arguments)
+      post_graphql(<<~GRAPHQL, current_user: current_user)
+        query {
+          project(fullPath: "#{project.full_path}") {
+            duoWorkflowSessionArtifacts(#{arguments}) { nodes { id } }
+          }
+        }
+      GRAPHQL
+      expect(graphql_errors).to be_nil
+      graphql_data_at(:project, :duo_workflow_session_artifacts, :nodes).pluck('id')
+    end
+
+    before do
+      old_artifact
+    end
+
+    it 'lists only the last 180 days unless a window is given' do
+      expect(ids_for('first: 10')).to contain_exactly(workflow1.to_global_id.to_s, workflow2.to_global_id.to_s)
+    end
+
+    it 'returns the sessions in an explicit window around an older session' do
+      arguments = %(first: 10, workflowCreatedAfter: "#{210.days.ago.iso8601}",
+        workflowCreatedBefore: "#{190.days.ago.iso8601}")
+
+      expect(ids_for(arguments)).to eq([old_workflow.to_global_id.to_s])
+    end
+
+    it 'moves workflowCreatedAfter up to 180 days before now' do
+      expect(ids_for(%(first: 10, workflowCreatedAfter: "#{400.days.ago.iso8601}")))
+        .not_to include(old_workflow.to_global_id.to_s)
+    end
+
+    it 'finds a session older than 180 days by workflowId' do
+      expect(ids_for(%(workflowId: "#{old_workflow.to_global_id}"))).to eq([old_workflow.to_global_id.to_s])
+    end
+  end
+
   context 'when the user is an authorized project owner' do
     it 'returns only the project artifacts, excluding siblings and group-namespace artifacts',
       :aggregate_failures do
@@ -113,6 +164,14 @@ RSpec.describe 'Querying session artifacts for a project', feature_category: :du
 
       ids = session_artifacts['nodes'].pluck('id')
       expect(ids).to eq([workflow2.to_global_id.to_s, workflow1.to_global_id.to_s])
+    end
+
+    it 'returns agentType for external sessions and null for internal DAP sessions', :aggregate_failures do
+      post_graphql(query, current_user: current_user)
+
+      nodes = session_artifacts['nodes'].index_by { |node| node['id'] }
+      expect(nodes.dig(workflow2.to_global_id.to_s, 'agentType')).to eq('claude-code')
+      expect(nodes.dig(workflow1.to_global_id.to_s, 'agentType')).to be_nil
     end
   end
 
@@ -137,14 +196,12 @@ RSpec.describe 'Querying session artifacts for a project', feature_category: :du
     end
   end
 
-  # Like the other filters, both user filters are served only by the
-  # ClickHouse-backed finder, so the resolver rejects them on the PostgreSQL path.
-  context 'when filtering by user without ClickHouse' do
+  context 'when filtering by triggeredByUserId on the PostgreSQL path' do
     let(:query) do
       <<~GRAPHQL
         query {
           project(fullPath: "#{project.full_path}") {
-            duoWorkflowSessionArtifacts(first: 10, #{filter}) {
+            duoWorkflowSessionArtifacts(first: 10, triggeredByUserId: "#{owner.to_global_id}") {
               count
               nodes { id }
             }
@@ -153,27 +210,93 @@ RSpec.describe 'Querying session artifacts for a project', feature_category: :du
       GRAPHQL
     end
 
-    context 'with triggeredByUserId' do
-      let(:filter) { %(triggeredByUserId: "#{owner.to_global_id}") }
+    it 'returns only artifacts triggered by the given user', :aggregate_failures do
+      post_graphql(query, current_user: current_user)
 
-      it 'returns an error explaining that ClickHouse is required', :aggregate_failures do
+      expect(response).to have_gitlab_http_status(:success)
+      expect(graphql_errors).to be_nil
+      ids = session_artifacts['nodes'].pluck('id')
+      expect(ids).to contain_exactly(workflow1.to_global_id.to_s, workflow2.to_global_id.to_s)
+    end
+  end
+
+  context 'when filtering by not: { triggeredByUserId } on the PostgreSQL path' do
+    let_it_be(:other_user) { create(:user) }
+    let_it_be(:other_workflow) { create(:duo_workflows_workflow, project: project, user: other_user) }
+    let_it_be(:other_artifact) do
+      create(:duo_workflow_session_artifact, workflow: other_workflow, workflow_updated_at: 30.minutes.ago)
+    end
+
+    let(:query) do
+      <<~GRAPHQL
+        query {
+          project(fullPath: "#{project.full_path}") {
+            duoWorkflowSessionArtifacts(first: 10, not: { triggeredByUserId: "#{owner.to_global_id}" }) {
+              count
+              nodes { id }
+            }
+          }
+        }
+      GRAPHQL
+    end
+
+    it 'excludes artifacts triggered by the given user', :aggregate_failures do
+      post_graphql(query, current_user: current_user)
+
+      expect(response).to have_gitlab_http_status(:success)
+      expect(graphql_errors).to be_nil
+      ids = session_artifacts['nodes'].pluck('id')
+      expect(ids).to contain_exactly(other_workflow.to_global_id.to_s)
+    end
+  end
+
+  # `workflow1` runs on the Duo Agent Platform (NULL agent_type) and `workflow2`
+  # is an externally connected agent (`claude-code`), so the shared fixtures
+  # already cover both classes.
+  context 'when filtering by agentClass on the PostgreSQL path' do
+    let(:query) do
+      <<~GRAPHQL
+        query {
+          project(fullPath: "#{project.full_path}") {
+            duoWorkflowSessionArtifacts(first: 10, agentClass: #{agent_class}) {
+              nodes { id }
+            }
+          }
+        }
+      GRAPHQL
+    end
+
+    context 'with EXTERNAL' do
+      let(:agent_class) { 'EXTERNAL' }
+
+      it 'returns only externally-connected agent sessions', :aggregate_failures do
         post_graphql(query, current_user: current_user)
 
-        expect(response).to have_gitlab_http_status(:success)
-        expect_graphql_errors_to_include(/requires ClickHouse to be enabled/)
-        expect(session_artifacts).to be_nil
+        expect(graphql_errors).to be_nil
+        expect(session_artifacts['nodes'].pluck('id')).to contain_exactly(workflow2.to_global_id.to_s)
       end
     end
 
-    context 'with not: { triggeredByUserId }' do
-      let(:filter) { %(not: { triggeredByUserId: "#{owner.to_global_id}" }) }
+    context 'with INTERNAL_DAP' do
+      let(:agent_class) { 'INTERNAL_DAP' }
 
-      it 'returns an error explaining that ClickHouse is required', :aggregate_failures do
+      it 'returns only DAP sessions', :aggregate_failures do
         post_graphql(query, current_user: current_user)
 
-        expect(response).to have_gitlab_http_status(:success)
-        expect_graphql_errors_to_include(/requires ClickHouse to be enabled/)
-        expect(session_artifacts).to be_nil
+        expect(graphql_errors).to be_nil
+        expect(session_artifacts['nodes'].pluck('id')).to contain_exactly(workflow1.to_global_id.to_s)
+      end
+    end
+
+    context 'with ALL' do
+      let(:agent_class) { 'ALL' }
+
+      it 'returns every session in the project', :aggregate_failures do
+        post_graphql(query, current_user: current_user)
+
+        expect(graphql_errors).to be_nil
+        expect(session_artifacts['nodes'].pluck('id'))
+          .to contain_exactly(workflow1.to_global_id.to_s, workflow2.to_global_id.to_s)
       end
     end
   end
@@ -185,21 +308,6 @@ RSpec.describe 'Querying session artifacts for a project', feature_category: :du
       post_graphql(query, current_user: current_user)
 
       expect(session_artifacts).to be_nil
-    end
-  end
-
-  context 'when the agent_artifacts_page feature flag is disabled' do
-    before do
-      stub_feature_flags(agent_artifacts_page: false)
-    end
-
-    it 'returns no artifacts', :aggregate_failures do
-      post_graphql(query, current_user: current_user)
-
-      expect(response).to have_gitlab_http_status(:success)
-      expect(graphql_errors).to be_nil
-      expect(session_artifacts['nodes']).to be_empty
-      expect(session_artifacts['count']).to eq(0)
     end
   end
 

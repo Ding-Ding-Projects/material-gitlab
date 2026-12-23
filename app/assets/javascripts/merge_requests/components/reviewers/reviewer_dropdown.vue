@@ -1,8 +1,17 @@
 <script>
 import { debounce, difference } from 'lodash-es';
-import { GlCollapsibleListbox, GlButton, GlAvatar, GlIcon, GlBadge, GlSprintf } from '@gitlab/ui';
+import {
+  GlCollapsibleListbox,
+  GlCollapsibleListboxFooter,
+  GlButton,
+  GlAvatar,
+  GlIcon,
+  GlBadge,
+  GlSprintf,
+} from '@gitlab/ui';
 import fuzzaldrinPlus from 'fuzzaldrin-plus';
 import { __ } from '~/locale';
+import { createAlert } from '~/alert';
 import { userIsDisabled, userDisabledAttributes } from '~/ai/agents_utils';
 import { FLOW_TRIGGER_EVENTS } from '~/vue_shared/constants';
 import { InternalEvents } from '~/tracking';
@@ -26,6 +35,12 @@ import {
 } from '../../utils/reviewer_positions';
 import userPermissionsQuery from './queries/user_permissions.query.graphql';
 
+const REVIEWER_OPERATION_MODES = {
+  REPLACE: 'REPLACE',
+  APPEND: 'APPEND',
+  REMOVE: 'REMOVE',
+};
+
 function toUsernames(reviewers) {
   return reviewers.map((reviewer) => reviewer.username);
 }
@@ -46,6 +61,7 @@ export default {
   },
   components: {
     GlCollapsibleListbox,
+    GlCollapsibleListboxFooter,
     GlButton,
     GlAvatar,
     GlIcon,
@@ -97,6 +113,9 @@ export default {
       currentSelectedReviewers: toUsernames(this.selectedReviewers),
       userPermissions: {},
       cachedDisabledReviewers: [],
+      resetRequested: false,
+      isEditing: false,
+      editBaseline: toUsernames(this.selectedReviewers),
     };
   },
   computed: {
@@ -160,6 +179,7 @@ export default {
         return this.currentSelectedReviewers[0] || '';
       },
       set(value) {
+        this.resetRequested = false;
         this.currentSelectedReviewers = [].concat(value);
       },
     },
@@ -182,7 +202,10 @@ export default {
   },
   watch: {
     selectedReviewers(newVal) {
-      this.currentSelectedReviewers = toUsernames(newVal);
+      if (!this.isEditing) {
+        this.currentSelectedReviewers = toUsernames(newVal);
+      }
+
       this.updateCachedDisabledReviewers();
     },
     usersForList() {
@@ -215,6 +238,10 @@ export default {
       };
     },
     shownDropdown() {
+      this.isEditing = true;
+      this.editBaseline = toUsernames(this.selectedReviewers);
+      this.currentSelectedReviewers = [...this.editBaseline];
+
       if (!this.users.length && !this.fetchedUsers.length) {
         this.fetchAutocompleteUsers();
       }
@@ -284,11 +311,12 @@ export default {
       this.searching = false;
     },
     removeAllReviewers() {
+      this.resetRequested = true;
       this.currentSelectedReviewers = [];
     },
     trackReviewersChangeEvent() {
       const telemetryEvent = this.search ? SEARCH_SELECT_REVIEWER_EVENT : SELECT_REVIEWER_EVENT;
-      const previousUsernames = toUsernames(this.selectedReviewers);
+      const previousUsernames = this.editBaseline;
       const listUsernames = toUsernames(this.usersForList);
       const suggested = getReviewersForList({
         issuableId: this.issuableId,
@@ -327,28 +355,56 @@ export default {
         this.trackEvent(REQUEST_REVIEW_SIMPLE);
       }
     },
-    async updateReviewers() {
-      this.loading = true;
-
-      // Filter out disabled reviewers from the selection
-      const disabledUsernames = (this.usersForList || [])
-        .filter((u) => userIsDisabled(u, FLOW_TRIGGER_EVENTS.ASSIGN_REVIEWER))
-        .map((u) => u.username);
-
-      const filteredReviewers = this.currentSelectedReviewers.filter(
-        (username) => !disabledUsernames.includes(username),
-      );
-
-      await this.$apollo.mutate({
+    setReviewers(reviewerUsernames, operationMode) {
+      return this.$apollo.mutate({
         mutation: setReviewersMutation,
         variables: {
-          reviewerUsernames: filteredReviewers,
+          reviewerUsernames,
+          operationMode,
           projectPath: this.projectPath,
           iid: this.issuableIid,
         },
       });
+    },
+    async updateReviewers() {
+      this.loading = true;
+      this.isEditing = false;
 
-      this.loading = false;
+      const disabledUsernames = (this.usersForList || [])
+        .filter((u) => userIsDisabled(u, FLOW_TRIGGER_EVENTS.ASSIGN_REVIEWER))
+        .map((u) => u.username);
+
+      const wasReset = this.resetRequested;
+      const additions = wasReset
+        ? []
+        : difference(this.currentSelectedReviewers, this.editBaseline).filter(
+            (username) => !disabledUsernames.includes(username),
+          );
+      const removals = wasReset ? [] : difference(this.editBaseline, this.currentSelectedReviewers);
+
+      this.resetRequested = false;
+
+      try {
+        if (wasReset) {
+          await this.setReviewers([], REVIEWER_OPERATION_MODES.REPLACE);
+        } else {
+          if (removals.length) {
+            await this.setReviewers(removals, REVIEWER_OPERATION_MODES.REMOVE);
+          }
+
+          if (additions.length) {
+            await this.setReviewers(additions, REVIEWER_OPERATION_MODES.APPEND);
+          }
+        }
+      } catch (error) {
+        createAlert({
+          message: __('An error occurred while updating reviewers.'),
+          captureError: true,
+          error,
+        });
+      } finally {
+        this.loading = false;
+      }
     },
     moveCurrentUserToStart(users = []) {
       const currentUsername = this.currentUser.username;
@@ -376,9 +432,6 @@ export default {
       return rule.type.toLowerCase() === 'code_owner' ? __('Code Owner') : rule.name;
     },
   },
-  i18n: {
-    selectReviewer: __('Select reviewer'),
-  },
 };
 </script>
 
@@ -386,7 +439,7 @@ export default {
   <gl-collapsible-listbox
     v-if="userPermissions.adminMergeRequest"
     v-model="selectedReviewersListboxModel"
-    :header-text="$options.i18n.selectReviewer"
+    :header-text="__('Select reviewer')"
     :reset-button-label="unassignLabel"
     searchable
     :multiple="multipleSelectionEnabled"
@@ -468,18 +521,16 @@ export default {
       </span>
     </template>
     <template v-if="directlyInviteMembers" #footer>
-      <div
-        class="gl-flex gl-flex-col gl-border-t-1 gl-border-t-dropdown !gl-p-2 !gl-pt-0 gl-border-t-solid"
-      >
+      <gl-collapsible-listbox-footer>
         <invite-members-trigger
           trigger-element="button"
           :display-text="__('Invite members')"
           trigger-source="merge_request_reviewers_dropdown"
           category="tertiary"
           block
-          class="!gl-mt-2 !gl-justify-start"
+          class="!gl-justify-start"
         />
-      </div>
+      </gl-collapsible-listbox-footer>
     </template>
   </gl-collapsible-listbox>
 </template>

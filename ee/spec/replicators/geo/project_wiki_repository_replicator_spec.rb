@@ -62,4 +62,10 @@ RSpec.describe Geo::ProjectWikiRepositoryReplicator, feature_category: :geo_repl
       it_behaves_like 'a replicator with default no-op track_repository_after_org_migration!'
     end
   end
+
+  describe '#derived_disk_paths' do
+    it 'returns no paths' do
+      expect(model_record.replicator.derived_disk_paths).to eq([])
+    end
+  end
 end

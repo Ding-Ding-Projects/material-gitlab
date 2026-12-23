@@ -4,6 +4,7 @@ export const TODO_STATE_DONE = 'done';
 export const TODO_STATE_PENDING = 'pending';
 
 export const TODO_TARGET_TYPE_ISSUE = 'ISSUE';
+export const TODO_TARGET_TYPE_WORK_ITEM = 'WORKITEM';
 export const TODO_TARGET_TYPE_MERGE_REQUEST = 'MERGEREQUEST';
 export const TODO_TARGET_TYPE_DESIGN = 'DESIGN';
 export const TODO_TARGET_TYPE_ALERT = 'ALERT';
@@ -25,6 +26,8 @@ export const TODO_ACTION_TYPE_MERGE_TRAIN_REMOVED = 'merge_train_removed';
 export const TODO_ACTION_TYPE_REVIEW_REQUESTED = 'review_requested';
 export const TODO_ACTION_TYPE_MEMBER_ACCESS_REQUESTED = 'member_access_requested';
 export const TODO_ACTION_TYPE_REVIEW_SUBMITTED = 'review_submitted';
+export const TODO_ACTION_TYPE_REVIEW_APPROVED = 'review_approved';
+export const TODO_ACTION_TYPE_REVIEW_CHANGES_REQUESTED = 'review_changes_requested';
 export const TODO_ACTION_TYPE_OKR_CHECKIN_REQUESTED = 'okr_checkin_requested';
 export const TODO_ACTION_TYPE_ADDED_APPROVER = 'added_approver';
 export const TODO_ACTION_TYPE_SSH_KEY_EXPIRED = 'ssh_key_expired';
@@ -34,11 +37,35 @@ export const TODO_ACTION_TYPE_DUO_ENTERPRISE_ACCESS_GRANTED = 'duo_enterprise_ac
 export const TODO_ACTION_TYPE_DUO_CORE_ACCESS_GRANTED = 'duo_core_access_granted';
 export const TODO_ACTION_TYPE_DUO_WORKFLOW_INPUT_REQUIRED = 'duo_workflow_input_required';
 export const TODO_ACTION_TYPE_TRANSFER_FAILED = 'transfer_failed';
+export const TODO_ACTION_TYPE_ORBIT_ACCESS_GRANTED = 'orbit_access_granted';
+
+// A review raises one of three actions, by its decision. The "Review
+// submitted" filter and tab cover all of them.
+export const REVIEW_SUBMITTED_ACTIONS = [
+  TODO_ACTION_TYPE_REVIEW_SUBMITTED,
+  TODO_ACTION_TYPE_REVIEW_APPROVED,
+  TODO_ACTION_TYPE_REVIEW_CHANGES_REQUESTED,
+];
 
 export const DUO_ACCESS_GRANTED_ACTIONS = [
   TODO_ACTION_TYPE_DUO_PRO_ACCESS_GRANTED,
   TODO_ACTION_TYPE_DUO_ENTERPRISE_ACCESS_GRANTED,
   TODO_ACTION_TYPE_DUO_CORE_ACCESS_GRANTED,
+];
+
+// Keys are the actions of the system note that aborted the automatic merge.
+export const TODO_UNMERGEABLE_REASONS = {
+  auto_merge_aborted_target_branch_updated: s__(
+    'Todos|The automatic merge was canceled because the target branch was updated.',
+  ),
+  auto_merge_aborted_target_branch_merged: s__(
+    'Todos|The automatic merge was canceled because the target branch was merged.',
+  ),
+};
+
+export const ACCESS_GRANTED_ACTIONS = [
+  ...DUO_ACCESS_GRANTED_ACTIONS,
+  TODO_ACTION_TYPE_ORBIT_ACCESS_GRANTED,
 ];
 
 export const TODO_EMPTY_TITLE_POOL = [
@@ -65,6 +92,8 @@ export const INSTRUMENT_TODO_BULK_CLICK = 'click_todo_bulk_action';
 export const INSTRUMENT_TODO_ITEM_FOLLOW = 'follow_todo_link';
 export const INSTRUMENT_TODO_SORT_CHANGE = 'sort_todo_list';
 export const INSTRUMENT_TODO_FILTER_CHANGE = 'filter_todo_list';
+export const INSTRUMENT_TODOS_GROUPED_VIEW_CLICK = 'click_todo_grouped_view_toggle';
+export const INSTRUMENT_TODOS_LIST_VIEW_CLICK = 'click_todo_list_view_toggle';
 
 export const INSTRUMENT_TAB_LABELS = [
   'status_pending',
@@ -75,6 +104,10 @@ export const INSTRUMENT_TAB_LABELS = [
 
 export const DEFAULT_PAGE_SIZE = 20;
 export const TODO_WAIT_BEFORE_RELOAD = 1 * 1000; // 1 second
+
+export const TODOS_VIEW_LIST = 'list';
+export const TODOS_VIEW_GROUPED = 'grouped';
+export const TODOS_VIEW_STORAGE_KEY = 'todos-view';
 
 // Inline-only allowlist for the to-do note preview (renders on one truncated line).
 // `bodyFirstLineHtml` comes from the block-capable `first_line_in_markdown` helper;

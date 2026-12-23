@@ -103,7 +103,7 @@ RSpec.describe Namespaces::GroupChangesAuditor, feature_category: :groups_and_pr
           saml_discovery_token runners_token_encrypted custom_project_templates_group_id auto_devops_enabled
           extra_shared_runners_minutes_limit last_ci_minutes_notification_at last_ci_minutes_usage_notification_level
           subgroup_creation_level max_pages_size max_artifacts_size default_branch_protection
-          max_personal_access_token_lifetime shared_runners_enabled
+          shared_runners_enabled
           allow_descendants_override_disabled_shared_runners traversal_ids organization_id
           state]
 

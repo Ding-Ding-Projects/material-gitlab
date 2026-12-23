@@ -272,12 +272,7 @@ RSpec.describe VirtualRegistries::Packages::Npm::Upstream, feature_category: :vi
         end
 
         context 'when updating existing upstream' do
-          # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-          # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-          # subject, or an in-memory mutation that survives reload/refind). Do not
-          # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-          # (see gitlab-org/gitlab#602925).
-          let_it_be(:updated_upstream, freeze: false) do
+          let_it_be_with_reload(:updated_upstream) do
             create(
               :virtual_registries_packages_npm_upstream,
               group: group,
@@ -318,12 +313,7 @@ RSpec.describe VirtualRegistries::Packages::Npm::Upstream, feature_category: :vi
   describe 'scopes' do
     describe '.for_group' do
       let_it_be(:group) { create(:group) }
-      # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-      # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-      # subject, or an in-memory mutation that survives reload/refind). Do not
-      # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-      # (see gitlab-org/gitlab#602925).
-      let_it_be(:upstream, freeze: false) { create(:virtual_registries_packages_npm_upstream, group:) }
+      let_it_be(:upstream) { create(:virtual_registries_packages_npm_upstream, group:) }
       let_it_be(:other_upstream) { create(:virtual_registries_packages_npm_upstream) }
 
       subject { described_class.for_group(group) }
@@ -379,19 +369,19 @@ RSpec.describe VirtualRegistries::Packages::Npm::Upstream, feature_category: :vi
   describe '#url_for' do
     context 'with a remote upstream' do
       let_it_be(:upstream) do
-        build_stubbed(:virtual_registries_packages_npm_upstream, url: described_class::NPMJS_REGISTRY_URL)
+        build_stubbed(:virtual_registries_packages_npm_upstream, url: 'https://registry.npmjs.org')
       end
 
       it 'returns the full url' do
         result = upstream.url_for('pkg/-/pkg-1.0.0.tgz')
 
-        expect(result).to eq("#{described_class::NPMJS_REGISTRY_URL}/pkg/-/pkg-1.0.0.tgz")
+        expect(result).to eq('https://registry.npmjs.org/pkg/-/pkg-1.0.0.tgz')
       end
 
       it 'handles scoped packages' do
         result = upstream.url_for('@scope/package-name/-/package-1.0.0.tgz')
 
-        expect(result).to eq("#{described_class::NPMJS_REGISTRY_URL}/@scope/package-name/-/package-1.0.0.tgz")
+        expect(result).to eq('https://registry.npmjs.org/@scope/package-name/-/package-1.0.0.tgz')
       end
     end
 
@@ -439,13 +429,8 @@ RSpec.describe VirtualRegistries::Packages::Npm::Upstream, feature_category: :vi
   end
 
   describe '#default_cache_entries' do
-    # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-    # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-    # subject, or an in-memory mutation that survives reload/refind). Do not
-    # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-    # (see gitlab-org/gitlab#602925).
-    let_it_be(:upstream, freeze: false) { create(:virtual_registries_packages_npm_upstream) }
-    let_it_be(:default_cache_entry, freeze: false) do
+    let_it_be_with_reload(:upstream) { create(:virtual_registries_packages_npm_upstream) }
+    let_it_be(:default_cache_entry) do
       create(:virtual_registries_packages_npm_cache_remote_entry, upstream:)
     end
 

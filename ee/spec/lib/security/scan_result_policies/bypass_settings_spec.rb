@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
 RSpec.describe Security::ScanResultPolicies::BypassSettings, feature_category: :security_policy_management do
   let(:bypass_settings) do

@@ -6,8 +6,8 @@
 module Resolvers
   module Security
     class SecurityMetricsResolver < BaseResolver
-      include Gitlab::Utils::StrongMemoize
       include Gitlab::Graphql::Authorize::AuthorizeResource
+      include ::Security::ProjectIdParsing
 
       # A sentinel value used when filters resolve to no matching projects.
       # No real project has ID 0, so an ES terms query with this value
@@ -64,8 +64,7 @@ module Resolvers
         return true if object.is_a?(Project) || object.is_a?(Group)
 
         # Organization-level metrics are a work in progress gated behind a feature flag.
-        object.is_a?(::Organizations::Organization) &&
-          Feature.enabled?(:organization_security_dashboard, object)
+        object.is_a?(::Organizations::Organization) && ::Security::OrganizationDashboard.available?(object)
       end
 
       def filterable_by_project_ids?
@@ -92,27 +91,10 @@ module Resolvers
         context[:project_id] = resolved_ids.empty? ? EMPTY_PROJECT_IDS_SENTINEL : resolved_ids
       end
 
-      # Accepts both GID format and raw numeric strings. The FE project token sends numeric IDs, while GraphQL
-      # API consumers may use the standard GID format.
-      def parse_project_ids(gids)
-        return unless gids.present?
-
-        gids.filter_map do |gid|
-          GitlabSchema.parse_gid(gid, expected_type: ::Project).model_id.to_i
-        rescue Gitlab::Graphql::Errors::ArgumentError
-          Integer(gid, 10, exception: false)
-        end
-      end
-
       def resolve_attribute_project_ids(filters)
         return unless filters.present?
 
-        result = ::Security::Dashboard::SecurityAttributesProjectFilterService.new(
-          namespace: object,
-          attribute_filters: filters
-        ).execute
-
-        result[:project_ids] if result[:status] == :success
+        ::Security::ProjectsByAttributesFinder.new(namespace: object, attribute_filters: filters).execute
       end
     end
   end

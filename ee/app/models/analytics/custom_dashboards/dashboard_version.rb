@@ -21,6 +21,7 @@ module Analytics
       validates :dashboard, presence: true
 
       scope :for_custom_dashboards, ->(dashboards) { where(custom_dashboard_id: dashboards) }
+      scope :oldest_up_to_version, ->(number) { where(version_number: ..number).order(version_number: :asc) }
 
       private
 

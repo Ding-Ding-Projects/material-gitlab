@@ -12,7 +12,9 @@ RSpec.describe Types::Security::ScanProfiles::AutoRemediationConfigurationType, 
       :severity_level,
       :upgrade_policy,
       :open_merge_requests_limit,
-      :runner_tags
+      :runner_tags,
+      :batch_updates,
+      :max_updates_per_batch
     )
   end
 end

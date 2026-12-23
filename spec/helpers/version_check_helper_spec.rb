@@ -2,10 +2,10 @@
 
 require 'spec_helper'
 
-RSpec.describe VersionCheckHelper do
+RSpec.describe VersionCheckHelper, feature_category: :service_ping do
   include StubVersion
 
-  let_it_be(:user) { create(:user) }
+  let(:user) { build_stubbed(:user) }
 
   describe '#show_version_check?' do
     describe 'return conditions' do
@@ -25,7 +25,7 @@ RSpec.describe VersionCheckHelper do
       with_them do
         before do
           stub_application_setting(version_check_enabled: enabled)
-          allow(User).to receive(:single_user).and_return(double(user, requires_usage_stats_consent?: consent))
+          allow(User).to receive(:single_user).and_return(instance_double(User, requires_usage_stats_consent?: consent))
           allow(helper).to receive(:current_user).and_return(user)
           allow(user).to receive(:can_admin_all_resources?).and_return(is_admin)
         end
@@ -53,7 +53,7 @@ RSpec.describe VersionCheckHelper do
 
       context 'when it has no cached version_check response' do
         before do
-          allow(Rails.cache).to receive(:fetch).with('version_check').and_return(nil)
+          allow(Rails.cache).to receive(:fetch).with("version_check:#{Gitlab::VERSION}").and_return(nil)
         end
 
         it 'schedules a version check worker' do
@@ -71,7 +71,7 @@ RSpec.describe VersionCheckHelper do
         let(:version_check) { { "severity" => "success" } }
 
         before do
-          allow(Rails.cache).to receive(:fetch).with('version_check').and_return(version_check)
+          allow(Rails.cache).to receive(:fetch).with("version_check:#{Gitlab::VERSION}").and_return(version_check)
         end
 
         it 'returns the cached version check response' do

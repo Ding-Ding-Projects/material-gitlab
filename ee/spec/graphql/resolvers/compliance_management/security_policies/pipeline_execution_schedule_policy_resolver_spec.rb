@@ -13,7 +13,7 @@ RSpec.describe Resolvers::ComplianceManagement::SecurityPolicies::PipelineExecut
   end
 
   let_it_be(:policy_scope) { { compliance_frameworks: [{ id: framework.id }] } }
-  let_it_be(:ref_project) { create(:project, :repository) }
+  let_it_be(:ref_project) { create(:project) }
   let_it_be(:content) { { project: ref_project.full_path, file: 'pipeline_execution_schedule_policy.yml' } }
   let_it_be(:policy) do
     build(:pipeline_execution_schedule_policy,
@@ -49,7 +49,7 @@ RSpec.describe Resolvers::ComplianceManagement::SecurityPolicies::PipelineExecut
       end
 
       it 'returns the policy' do
-        expect(resolve_policies.map { |p| p[:name] }).to match_array([policy[:name]])
+        expect(resolve_policies.pluck(:name)).to match_array([policy[:name]])
       end
     end
   end

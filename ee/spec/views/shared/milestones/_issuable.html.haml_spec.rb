@@ -30,7 +30,7 @@ RSpec.describe 'shared/milestones/_issuable.html.haml', feature_category: :portf
     let(:status) { build(:work_item_system_defined_lifecycle).default_open_status }
 
     it 'does not display status' do
-      expect(rendered).not_to have_text(status.name)
+      expect(rendered).to have_no_text(status.name)
     end
 
     context 'when work_item_status feature is available' do
@@ -54,7 +54,7 @@ RSpec.describe 'shared/milestones/_issuable.html.haml', feature_category: :portf
         let_it_be_with_refind(:issuable) { create(:work_item, :issue, project: user_namespace_project) }
 
         it 'does not display status' do
-          expect(rendered).not_to have_text(status.name)
+          expect(rendered).to have_no_text(status.name)
         end
       end
     end
@@ -65,7 +65,7 @@ RSpec.describe 'shared/milestones/_issuable.html.haml', feature_category: :portf
       end
 
       it 'does not display status' do
-        expect(rendered).not_to have_text(status.name)
+        expect(rendered).to have_no_text(status.name)
       end
     end
   end

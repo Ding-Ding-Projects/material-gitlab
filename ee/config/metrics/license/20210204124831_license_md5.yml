@@ -1,7 +1,7 @@
 ---
 key_path: license_md5
 description: The MD5 hash of license key of the GitLab instance
-product_group: provision
+product_group: entitlements
 product_categories:
 - plan_provisioning
 value_type: string

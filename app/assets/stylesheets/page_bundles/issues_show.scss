@@ -78,7 +78,7 @@
   }
 
   /* Strongest highlight: the row whose menu is open, and the held drag clone
-     (wrapTaskListDragClone gives the clone these scoping classes). */
+     (wrapListDragClone gives the clone these scoping classes). */
   &.task-list-item-active::before,
   &.is-dragging::before {
     background-color: var(--gl-highlight-target-background-color);

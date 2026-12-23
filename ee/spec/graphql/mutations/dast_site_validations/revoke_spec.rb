@@ -20,7 +20,7 @@ RSpec.describe Mutations::DastSiteValidations::Revoke, feature_category: :dynami
   specify { expect(described_class).to require_graphql_authorizations(:create_on_demand_dast_scan) }
 
   describe '#resolve' do
-    subject do
+    subject(:mutation_result) do
       mutation.resolve(
         full_path: full_path,
         normalized_target_url: dast_site_validation1.url_base
@@ -32,7 +32,7 @@ RSpec.describe Mutations::DastSiteValidations::Revoke, feature_category: :dynami
         let(:full_path) { SecureRandom.hex }
 
         it 'raises an exception' do
-          expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+          expect { mutation_result }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
         end
       end
 
@@ -43,7 +43,7 @@ RSpec.describe Mutations::DastSiteValidations::Revoke, feature_category: :dynami
 
         it 'deletes dast_site_validations where state=passed' do
           aggregate_failures do
-            expect { subject }.to change { DastSiteValidation.count }.from(2).to(1)
+            expect { mutation_result }.to change { DastSiteValidation.count }.from(2).to(1)
 
             expect { dast_site_validation1.reload }.to raise_error(ActiveRecord::RecordNotFound)
           end
@@ -54,7 +54,7 @@ RSpec.describe Mutations::DastSiteValidations::Revoke, feature_category: :dynami
 
           expect(AppSec::Dast::SiteValidations::RevokeService).to receive(:new).with(params).and_call_original
 
-          subject
+          mutation_result
         end
       end
     end

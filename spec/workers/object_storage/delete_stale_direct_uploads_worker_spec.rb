@@ -46,7 +46,7 @@ RSpec.describe ObjectStorage::DeleteStaleDirectUploadsWorker, :direct_uploads, :
         prepare_pending_direct_upload(stale_remote_path, 4.hours.ago)
         prepare_pending_direct_upload(non_stale_remote_path, 3.minutes.ago)
 
-        subject
+        perform_idempotent_work
 
         expect_not_to_have_pending_direct_upload(stale_remote_path)
         expect_pending_uploaded_object_not_to_exist(stale_remote_path)

@@ -132,7 +132,7 @@ export default {
       default: false,
     },
   },
-  emits: ['label-removed', 'onDropdownClose', 'toggleCollapse', 'updateSelectedLabels'],
+  emits: ['label-removed', 'toggle-collapse', 'update-selected-labels'],
   data() {
     return {
       contentIsOnViewport: true,
@@ -195,7 +195,7 @@ export default {
 
     this.updateLabelsSetState();
   },
-  beforeDestroy() {
+  beforeUnmount() {
     document.removeEventListener('mousedown', this.handleDocumentMousedown);
     document.removeEventListener('click', this.handleDocumentClick);
   },
@@ -214,9 +214,9 @@ export default {
         const filterTouchedLabelsFn = (label) => label.touched;
         const filterSetLabelsFn = (label) => label.set;
         const labels = this.isDropdownVariantEmbedded
-          ? state.labels.filter(filterSetLabelsFn)
-          : state.labels.filter(filterTouchedLabelsFn);
-        this.handleDropdownClose(labels, state.labels.filter(filterTouchedLabelsFn));
+          ? state.labels.filter((label) => filterSetLabelsFn(label))
+          : state.labels.filter((label) => filterTouchedLabelsFn(label));
+        this.handleDropdownClose(labels);
       }
     },
     /**
@@ -279,14 +279,13 @@ export default {
         isInDropdownContents
       );
     },
-    handleDropdownClose(labels, touchedLabels) {
+    handleDropdownClose(labels) {
       // Only emit label updates if there are any
       // labels to update on UI.
-      if (labels.length) this.$emit('updateSelectedLabels', labels);
-      this.$emit('onDropdownClose', touchedLabels);
+      if (labels.length) this.$emit('update-selected-labels', labels);
     },
     handleCollapsedValueClick() {
-      this.$emit('toggleCollapse');
+      this.$emit('toggle-collapse');
     },
     setContentIsOnViewport(showDropdownContents) {
       if (!showDropdownContents) {
@@ -318,7 +317,7 @@ export default {
         v-if="!hideCollapsedView"
         ref="dropdownButtonCollapsed"
         :labels="selectedLabels"
-        @onValueClick="handleCollapsedValueClick"
+        @on-value-click="handleCollapsedValueClick"
       />
       <dropdown-title
         :allow-label-edit="allowLabelEdit"
@@ -328,7 +327,7 @@ export default {
         :disable-labels="labelsSelectInProgress"
         @label-removed="$emit('label-removed', $event)"
       >
-        <template v-if="glSlots().default" #default><slot></slot></template>
+        <template v-if="glSlots().default" #default><slot /></template>
       </dropdown-value>
       <dropdown-button v-show="dropdownButtonVisible" class="gl-mt-2" />
       <dropdown-contents

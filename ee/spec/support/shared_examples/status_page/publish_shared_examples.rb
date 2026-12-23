@@ -54,7 +54,7 @@ RSpec.shared_examples 'publish incidents' do
 
     before do
       if content.is_a?(Array)
-        content.concat([too_big: too_big])
+        content.concat([{ too_big: too_big }])
       else
         content.merge!(too_big: too_big)
       end

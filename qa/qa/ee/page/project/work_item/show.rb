@@ -26,6 +26,21 @@ module QA
                   element 'work-item-iteration'
                   element 'work-item-iteration-link'
                 end
+
+                view 'ee/app/assets/javascripts/work_items/components/decision_log/' \
+                  'decision_log_onboarding_popover.vue' do
+                  element 'decision-log-onboarding-popover'
+                end
+              end
+            end
+
+            # The popover appears a short delay after the actions row settles, so wait long enough
+            # to catch it rather than racing it.
+            def dismiss_decision_log_onboarding_popover_if_exists
+              return unless has_element?('decision-log-onboarding-popover', wait: 2)
+
+              within_element('decision-log-onboarding-popover') do
+                click_element('close-button') if has_element?('close-button', wait: 0)
               end
             end
 

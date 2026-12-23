@@ -19,10 +19,14 @@ module API
                     detail "Returns whether the user is authorized to access the workspace."
                     tags %w[workspaces internal_operations]
                     success code: 200, message: "User access authorization info retrieved successfully"
+                    failure [
+                      { code: 400, message: 'Bad request' },
+                      { code: 401, message: 'Unauthorized' }
+                    ]
                   end
                   params do
-                    requires :workspace_host, type: String, desc: "Host of the workspace being accessed"
-                    requires :user_id, type: Integer, desc: "User ID of the user accessing the workspace"
+                    requires :workspace_host, type: String, desc: 'Host of the workspace being accessed.'
+                    requires :user_id, type: Integer, desc: 'ID of the user accessing the workspace.'
                   end
                   route_setting :authorization, skip_granular_token_authorization: :kas_jwt_auth
                   get "/authorize_user_access", feature_category: :workspaces, urgency: :low do

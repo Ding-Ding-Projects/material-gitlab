@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Vulnerabilities::Feedback, feature_category: :vulnerability_management do
-  it do
+  it 'defines the feedback_type enum with a for_ prefix' do
     is_expected.to(
       define_enum_for(:feedback_type)
       .with_values(dismissal: 0, issue: 1, merge_request: 2)
@@ -20,7 +20,7 @@ RSpec.describe Vulnerabilities::Feedback, feature_category: :vulnerability_manag
     it { is_expected.to belong_to(:comment_author).class_name('User') }
     it { is_expected.to belong_to(:issue) }
     it { is_expected.to belong_to(:merge_request) }
-    it { is_expected.to belong_to(:pipeline).class_name('Ci::Pipeline').with_foreign_key('pipeline_id') }
+    it { is_expected.to belong_to(:pipeline).class_name('Ci::Pipeline') }
     it { is_expected.to belong_to(:finding).with_primary_key('uuid').class_name('Vulnerabilities::Finding').with_foreign_key('finding_uuid') }
     it { is_expected.to belong_to(:security_finding).with_primary_key('uuid').class_name('Security::Finding').with_foreign_key('finding_uuid') }
   end
@@ -34,7 +34,7 @@ RSpec.describe Vulnerabilities::Feedback, feature_category: :vulnerability_manag
     it { is_expected.to validate_presence_of(:category) }
     it { is_expected.to validate_length_of(:comment).is_at_most(50_000) }
 
-    context 'pipeline is nil' do
+    context 'when pipeline is nil' do
       let(:feedback) { build(:vulnerability_feedback, project: project, pipeline_id: nil) }
 
       it 'is valid' do
@@ -42,7 +42,7 @@ RSpec.describe Vulnerabilities::Feedback, feature_category: :vulnerability_manag
       end
     end
 
-    context 'pipeline has the same project_id' do
+    context 'when pipeline has the same project_id' do
       let(:feedback) { build(:vulnerability_feedback, project: project) }
 
       it 'is valid' do
@@ -51,7 +51,7 @@ RSpec.describe Vulnerabilities::Feedback, feature_category: :vulnerability_manag
       end
     end
 
-    context 'pipeline_id does not exist' do
+    context 'when pipeline_id does not exist' do
       let(:feedback) { build(:vulnerability_feedback, project: project, pipeline_id: -100) }
 
       it 'is invalid' do
@@ -60,7 +60,7 @@ RSpec.describe Vulnerabilities::Feedback, feature_category: :vulnerability_manag
       end
     end
 
-    context 'pipeline has a different project_id' do
+    context 'when pipeline has a different project_id' do
       let(:pipeline) { create(:ci_pipeline, project: create(:project)) }
       let(:feedback) { build(:vulnerability_feedback, project: project, pipeline: pipeline) }
 
@@ -70,7 +70,7 @@ RSpec.describe Vulnerabilities::Feedback, feature_category: :vulnerability_manag
       end
     end
 
-    context 'comment is set' do
+    context 'when comment is set' do
       let(:feedback) { build(:vulnerability_feedback, project: project, comment: 'a comment') }
 
       it 'validates presence of comment_timestamp' do
@@ -149,13 +149,13 @@ RSpec.describe Vulnerabilities::Feedback, feature_category: :vulnerability_manag
       end
     end
 
-    context 'after_save :touch_pipeline' do
+    context 'with after_save :touch_pipeline' do
       subject { feedback.update!(vulnerability_data: { category: 'dependency_scanning' }) }
 
       it_behaves_like 'touches the pipeline'
     end
 
-    context 'after_destroy :touch_pipeline' do
+    context 'with after_destroy :touch_pipeline' do
       subject { feedback.destroy! }
 
       it_behaves_like 'touches the pipeline'
@@ -173,7 +173,7 @@ RSpec.describe Vulnerabilities::Feedback, feature_category: :vulnerability_manag
 
   describe '.with_category' do
     it 'filters by category' do
-      described_class.categories.each do |category, _|
+      described_class.categories.each_key do |category|
         create(:vulnerability_feedback, category: category)
       end
 
@@ -210,17 +210,17 @@ RSpec.describe Vulnerabilities::Feedback, feature_category: :vulnerability_manag
 
     subject { feedback.has_comment? }
 
-    context 'comment and comment_author are set' do
+    context 'when comment and comment_author are set' do
       it { is_expected.to be_truthy }
     end
 
-    context 'comment is set and comment_author is not' do
+    context 'when comment is set and comment_author is not' do
       let(:comment_author) { nil }
 
       it { is_expected.to be_falsy }
     end
 
-    context 'comment and comment_author are not set' do
+    context 'when comment and comment_author are not set' do
       let(:comment) { nil }
       let(:comment_author) { nil }
 
@@ -294,7 +294,7 @@ RSpec.describe Vulnerabilities::Feedback, feature_category: :vulnerability_manag
     end
   end
 
-  context 'loose foreign key on vulnerability_feedback.pipeline_id' do
+  context 'with loose foreign key on vulnerability_feedback.pipeline_id' do
     it_behaves_like 'cleanup by a loose foreign key' do
       let!(:parent) { create(:ci_pipeline) }
       let!(:model) { create(:vulnerability_feedback, project: parent.project, pipeline: parent) }
@@ -370,20 +370,6 @@ RSpec.describe Vulnerabilities::Feedback, feature_category: :vulnerability_manag
           recorder = ActiveRecord::QueryRecorder.new { relation.load }
 
           expect(recorder.log).to include(a_string_matching(/partition_id/))
-        end
-      end
-
-      context 'when the partition_aware_pipeline_preload feature flag is disabled' do
-        before do
-          stub_feature_flags(partition_aware_pipeline_preload: false)
-        end
-
-        it 'falls back to a vanilla bulk preload' do
-          expect(Gitlab::Ci::Pipeline::BulkByIdLookup).not_to receive(:new)
-
-          feedbacks = relation.load.to_a
-
-          expect(feedbacks.map { |f| f.association(:pipeline).loaded? }).to all(be(true))
         end
       end
     end

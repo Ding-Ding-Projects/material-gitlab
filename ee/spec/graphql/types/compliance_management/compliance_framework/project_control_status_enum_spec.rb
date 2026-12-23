@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe GitlabSchema.types['ProjectComplianceControlStatus'], feature_category: :compliance_management do
   let(:fields) do
-    %w[PASS FAIL PENDING]
+    %w[PASS FAIL PENDING NOT_APPLICABLE]
   end
 
   specify { expect(described_class.graphql_name).to eq('ProjectComplianceControlStatus') }

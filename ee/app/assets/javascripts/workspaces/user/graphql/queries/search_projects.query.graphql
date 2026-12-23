@@ -1,3 +1,4 @@
+# @feature_category: workspaces
 query searchRemoteDevelopmentProjects(
   $search: String
   $membership: Boolean

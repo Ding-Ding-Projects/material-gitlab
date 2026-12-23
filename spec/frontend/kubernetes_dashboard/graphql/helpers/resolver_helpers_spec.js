@@ -1,4 +1,6 @@
+import { CoreV1Api } from '@gitlab/cluster-client';
 import {
+  getK8sPods,
   handleClusterError,
   subscribeToSocket,
 } from '~/kubernetes_dashboard/graphql/helpers/resolver_helpers';
@@ -50,6 +52,28 @@ describe('handleClusterError', () => {
 
       await expect(handleClusterError(error)).rejects.toThrow('Test error message');
     });
+  });
+});
+
+describe('getK8sPods', () => {
+  it('passes each item, index, and source array to a custom mapper', async () => {
+    const items = [{ metadata: { name: 'first' } }, { metadata: { name: 'second' } }];
+    jest.spyOn(CoreV1Api.prototype, 'listCoreV1PodForAllNamespaces').mockResolvedValue({ items });
+    const watcher = { on: jest.fn() };
+    getWatchManager.mockReturnValue({ initConnection: jest.fn().mockResolvedValue(watcher) });
+    const mapFn = jest.fn(
+      (item, index, source) => `${item.metadata.name}:${index}/${source.length}`,
+    );
+
+    const result = await getK8sPods({
+      client: { readQuery: jest.fn(), writeQuery: jest.fn() },
+      configuration: {},
+      mapFn,
+    });
+
+    expect(result).toEqual(['first:0/2', 'second:1/2']);
+    expect(mapFn).toHaveBeenNthCalledWith(1, items[0], 0, items);
+    expect(mapFn).toHaveBeenNthCalledWith(2, items[1], 1, items);
   });
 });
 

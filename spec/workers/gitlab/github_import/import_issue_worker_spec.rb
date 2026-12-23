@@ -8,9 +8,9 @@ RSpec.describe Gitlab::GithubImport::ImportIssueWorker, feature_category: :impor
   describe '#import' do
     it 'imports an issue' do
       import_state = create(:import_state, :started)
-      project = double(:project, full_path: 'foo/bar', id: 1, organization_id: 1, import_state: import_state)
-      client = double(:client)
-      importer = double(:importer)
+      project = instance_double(Project, full_path: 'foo/bar', id: 1, organization_id: 1, import_state: import_state)
+      client = instance_double(Gitlab::GithubImport::Client)
+      importer = instance_double(Gitlab::GithubImport::Importer::IssueAndLabelLinksImporter)
       hash = {
         'iid' => 42,
         'github_id' => 42,
@@ -48,8 +48,7 @@ RSpec.describe Gitlab::GithubImport::ImportIssueWorker, feature_category: :impor
 
   describe '#increment_object_counter?' do
     context 'when github issue is a pull request' do
-      let(:issue) { double(:issue, pull_request?: true) }
-      let(:project) { double(:project) }
+      let(:issue) { instance_double(Gitlab::GithubImport::Representation::Issue, pull_request?: true) }
 
       it 'returns false' do
         expect(worker).not_to be_increment_object_counter(issue)

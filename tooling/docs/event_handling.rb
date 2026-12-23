@@ -1,10 +1,10 @@
 # frozen_string_literal: true
 
 require 'erb'
+require_relative 'event_doc_paths'
 
 module Docs
   class EventHandling
-    YAML_GLOB = Rails.root.join('data/events/**/*.yml').freeze
     TEMPLATE_PATH = Rails.root.join('data/events/templates/_event_template.md.erb').freeze
 
     def render
@@ -17,7 +17,7 @@ module Docs
     private
 
     def load_entries
-      Dir.glob(YAML_GLOB)
+      EventDocPaths.doc_files(Rails.root)
         .reject { |f| f.include?('/templates/') }
         .map { |file| load_entry(file) }
         .sort_by { |e| [e['domain'], e['event']] }
@@ -30,7 +30,7 @@ module Docs
     end
 
     def domain_for(file)
-      file.delete_prefix(Rails.root.join('data/events/').to_s).split('/').first
+      EventDocPaths.relative_doc_path(file).split('/').first
     end
 
     def load_template

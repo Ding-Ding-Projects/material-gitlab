@@ -23,37 +23,9 @@ export default {
   GC_ZONE_PATTERN,
   GC_MACHINE_TYPE_PATTERN,
   i18n: {
-    heading: s__('Runners|Register runner'),
-    headingDescription: s__(
-      'Runners|To set up an autoscaling fleet of runners on Google Cloud, you can use the following recommended setup or %{linkStart}customize the Terraform configuration%{linkEnd}.',
-    ),
     beforeHeading: s__('Runners|Before you begin'),
-    permissionsText: s__(
-      'Runners|Ensure you have the %{linkStart}Owner%{linkEnd} IAM role on your Google Cloud project.',
-    ),
-    billingLinkText: s__(
-      'Runners|Ensure that %{linkStart}billing is enabled%{linkEnd} for your Google Cloud project.',
-    ),
-    preInstallText: s__(
-      'Runners|Install the %{gcloudLinkStart}Google Cloud CLI%{gcloudLinkEnd} and %{terraformLinkStart}Terraform%{terraformLinkEnd}.',
-    ),
     stepOneHeading: s__('Runners|1. Environment'),
-    stepOneDescription: s__(
-      'Runners|Environment in Google Cloud where runners execute CI/CD jobs. Runners are created in temporary virtual machines based on demand. To improve security, use a Google Cloud project for CI/CD only.',
-    ),
     stepTwoHeading: s__('Runners|2. Set up GitLab Runner'),
-    stepTwoDescription: s__(
-      'Runners|To view the setup instructions, complete the previous form. The instructions help you set up an autoscaling fleet of runners to execute your CI/CD jobs in Google Cloud.',
-    ),
-    runnerSetupBtnText: s__('Runners|Setup instructions'),
-    copyCommands: __('Copy commands'),
-    emptyFieldsAlertMessage: s__(
-      'Runners|To view the setup instructions, complete the previous form.',
-    ),
-    invalidFieldsAlertMessage: s__(
-      'Runners|To view the setup instructions, make sure all form fields are completed and correct.',
-    ),
-    invalidFormButton: s__('Runners|Go to first invalid form field'),
     externalLink: __('(external link)'),
   },
   links: {
@@ -265,7 +237,13 @@ export default {
         </gl-sprintf>
       </p>
       <p>
-        <gl-sprintf :message="$options.i18n.headingDescription">
+        <gl-sprintf
+          :message="
+            s__(
+              'Runners|To set up an autoscaling fleet of runners on Google Cloud, you can use the following recommended setup or %{linkStart}customize the Terraform configuration%{linkEnd}.',
+            )
+          "
+        >
           <template #link="{ content }">
             <gl-link :href="$options.links.terraformConfigLink" target="_blank">
               {{ content }}
@@ -283,7 +261,13 @@ export default {
       <h2 v-else class="gl-heading-2">{{ $options.i18n.beforeHeading }}</h2>
       <ul>
         <li>
-          <gl-sprintf :message="$options.i18n.permissionsText">
+          <gl-sprintf
+            :message="
+              s__(
+                'Runners|Ensure you have the %{linkStart}Owner%{linkEnd} IAM role on your Google Cloud project.',
+              )
+            "
+          >
             <template #link="{ content }">
               <gl-link :href="$options.links.permissionsLink" target="_blank">
                 {{ content }}
@@ -293,7 +277,13 @@ export default {
           </gl-sprintf>
         </li>
         <li>
-          <gl-sprintf :message="$options.i18n.billingLinkText">
+          <gl-sprintf
+            :message="
+              s__(
+                'Runners|Ensure that %{linkStart}billing is enabled%{linkEnd} for your Google Cloud project.',
+              )
+            "
+          >
             <template #link="{ content }">
               <gl-link :href="$options.links.billingLink" target="_blank">
                 {{ content }}
@@ -303,7 +293,13 @@ export default {
           </gl-sprintf>
         </li>
         <li>
-          <gl-sprintf :message="$options.i18n.preInstallText">
+          <gl-sprintf
+            :message="
+              s__(
+                'Runners|Install the %{gcloudLinkStart}Google Cloud CLI%{gcloudLinkEnd} and %{terraformLinkStart}Terraform%{terraformLinkEnd}.',
+              )
+            "
+          >
             <template #gcloudLink="{ content }">
               <gl-link :href="$options.links.gcloudLink" target="_blank">
                 {{ content }}
@@ -326,7 +322,13 @@ export default {
     <!-- start: step one -->
     <h3 v-if="isWidget" class="gl-heading-3">{{ $options.i18n.stepOneHeading }}</h3>
     <h2 v-else class="gl-heading-2">{{ $options.i18n.stepOneHeading }}</h2>
-    <p>{{ $options.i18n.stepOneDescription }}</p>
+    <p>
+      {{
+        s__(
+          'Runners|Environment in Google Cloud where runners execute CI/CD jobs. Runners are created in temporary virtual machines based on demand. To improve security, use a Google Cloud project for CI/CD only.',
+        )
+      }}
+    </p>
 
     <google-cloud-field-group
       ref="cloudProjectId"
@@ -509,30 +511,38 @@ export default {
     <!-- start: step two -->
     <h3 v-if="isWidget" class="gl-heading-3">{{ $options.i18n.stepTwoHeading }}</h3>
     <h2 v-else class="gl-heading-2">{{ $options.i18n.stepTwoHeading }}</h2>
-    <p>{{ $options.i18n.stepTwoDescription }}</p>
-    <!-- eslint-disable vue/v-on-event-hyphenation -- GlAlert emits the camelCase `primaryAction` event -->
+    <p>
+      {{
+        s__(
+          'Runners|To view the setup instructions, complete the previous form. The instructions help you set up an autoscaling fleet of runners to execute your CI/CD jobs in Google Cloud.',
+        )
+      }}
+    </p>
     <gl-alert
       v-if="showAlert"
-      :primary-button-text="$options.i18n.invalidFormButton"
+      :primary-button-text="s__('Runners|Go to first invalid form field')"
       :dismissible="false"
       variant="danger"
       class="gl-mb-4"
-      @primaryAction="goToFirstInvalidField"
+      @primary-action="goToFirstInvalidField"
     >
       <template v-if="invalidFields.length > 0">
-        {{ $options.i18n.emptyFieldsAlertMessage }}
+        {{ s__('Runners|To view the setup instructions, complete the previous form.') }}
       </template>
       <template v-else>
-        {{ $options.i18n.invalidFieldsAlertMessage }}
+        {{
+          s__(
+            'Runners|To view the setup instructions, make sure all form fields are completed and correct.',
+          )
+        }}
       </template>
     </gl-alert>
-    <!-- eslint-enable vue/v-on-event-hyphenation -->
     <gl-button
       data-testid="show-instructions-button"
       :variant="showInstructionsButtonVariant"
       category="secondary"
       @click="showInstructions"
-      >{{ $options.i18n.runnerSetupBtnText }}</gl-button
+      >{{ s__('Runners|Setup instructions') }}</gl-button
     >
 
     <google-cloud-registration-instructions-modal

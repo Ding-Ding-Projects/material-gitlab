@@ -73,7 +73,7 @@ RSpec.describe Projects::GroupLinks::CreateService, '#execute', feature_category
     let_it_be(:user) { identity.user }
     let_it_be_with_reload(:project) { create(:project, :private, group: root_group) }
 
-    subject { described_class.new(project, group_to_invite, user, opts) }
+    subject(:service) { described_class.new(project, group_to_invite, user, opts) }
 
     before do
       group_to_invite&.add_developer(user)
@@ -84,7 +84,7 @@ RSpec.describe Projects::GroupLinks::CreateService, '#execute', feature_category
       let(:group_to_invite) { create(:group) }
 
       it 'does not add group to project' do
-        expect { subject.execute }.not_to change { project.project_group_links.count }
+        expect { service.execute }.not_to change { project.project_group_links.count }
       end
     end
 
@@ -92,7 +92,7 @@ RSpec.describe Projects::GroupLinks::CreateService, '#execute', feature_category
       let(:group_to_invite) { create(:group, parent: root_group) }
 
       it 'adds group to project' do
-        expect { subject.execute }.to change { project.project_group_links.count }.from(0).to(1)
+        expect { service.execute }.to change { project.project_group_links.count }.from(0).to(1)
       end
     end
 
@@ -103,14 +103,14 @@ RSpec.describe Projects::GroupLinks::CreateService, '#execute', feature_category
       let(:project) { create(:project, :private, group: nested_group) }
 
       it 'adds group to project' do
-        expect { subject.execute }.to change { project.project_group_links.count }.from(0).to(1)
+        expect { service.execute }.to change { project.project_group_links.count }.from(0).to(1)
       end
 
       context 'when invited group is outside top group' do
         let(:group_to_invite) { create(:group) }
 
         it 'does not add group to project' do
-          expect { subject.execute }.not_to change { project.project_group_links.count }
+          expect { service.execute }.not_to change { project.project_group_links.count }
         end
       end
     end
@@ -125,17 +125,17 @@ RSpec.describe Projects::GroupLinks::CreateService, '#execute', feature_category
         fork_project(project, user, target_project: forked_project)
       end
 
-      subject { described_class.new(forked_project, group_to_invite, user, opts) }
+      subject(:service) { described_class.new(forked_project, group_to_invite, user, opts) }
 
       context 'when invited group is outside top group' do
         let_it_be(:group_to_invite) { create(:group) }
 
         it 'does not add group to project' do
-          expect { subject.execute }.not_to change { forked_project.project_group_links.count }
+          expect { service.execute }.not_to change { forked_project.project_group_links.count }
         end
 
         it 'returns error status and message' do
-          result = subject.execute
+          result = service.execute
 
           expect(result[:message]).to eq('This group cannot be invited to a project inside a group with enforced SSO')
           expect(result[:status]).to eq(:error)
@@ -146,7 +146,7 @@ RSpec.describe Projects::GroupLinks::CreateService, '#execute', feature_category
         let(:group_to_invite) { create(:group, parent: root_group) }
 
         it 'adds group to project' do
-          expect { subject.execute }.to change { forked_project.project_group_links.count }.from(0).to(1)
+          expect { service.execute }.to change { forked_project.project_group_links.count }.from(0).to(1)
 
           group_link = forked_project.project_group_links.first
 
@@ -159,20 +159,43 @@ RSpec.describe Projects::GroupLinks::CreateService, '#execute', feature_category
         let(:group_to_invite) { nil }
 
         it 'returns error status and message' do
-          result = subject.execute
+          result = service.execute
 
           expect(result[:message]).to eq('Not Found')
           expect(result[:status]).to eq(:error)
         end
       end
+
+      context 'when the project it was forked from no longer exists' do
+        let_it_be(:group_to_invite) { create(:group) }
+
+        before do
+          forked_project.fork_network_member.update!(forked_from_project: nil)
+        end
+
+        it 'checks the fork network root project' do
+          result = service.execute
+
+          expect(result[:message]).to eq('This group cannot be invited to a project inside a group with enforced SSO')
+          expect(result[:status]).to eq(:error)
+        end
+
+        context 'when the fork network root project no longer exists' do
+          before do
+            forked_project.fork_network.update!(root_project: nil)
+          end
+
+          it 'adds group to project' do
+            expect { service.execute }.to change { forked_project.project_group_links.count }.from(0).to(1)
+          end
+        end
+      end
     end
 
     context 'when project is forked to group with enforced sso' do
-      let_it_be(:source_project) { create(:project) }
+      let_it_be(:source_project) { create(:project, developers: user) }
 
       before do
-        source_project.add_developer(user)
-
         fork_project(source_project, user, target_project: project)
       end
 
@@ -180,7 +203,7 @@ RSpec.describe Projects::GroupLinks::CreateService, '#execute', feature_category
         let(:group_to_invite) { create(:group) }
 
         it 'does not add group to project' do
-          expect { subject.execute }.not_to change { project.project_group_links.count }
+          expect { service.execute }.not_to change { project.project_group_links.count }
         end
       end
 
@@ -188,7 +211,7 @@ RSpec.describe Projects::GroupLinks::CreateService, '#execute', feature_category
         let(:group_to_invite) { create(:group, parent: root_group) }
 
         it 'adds group to project' do
-          expect { subject.execute }.to change { project.project_group_links.count }.from(0).to(1)
+          expect { service.execute }.to change { project.project_group_links.count }.from(0).to(1)
 
           group_link = project.project_group_links.first
 
@@ -251,29 +274,6 @@ RSpec.describe Projects::GroupLinks::CreateService, '#execute', feature_category
       end
 
       it_behaves_like 'does not assign the member role'
-    end
-
-    describe "Authz::UserProjectMemberRole records of the invited group's members" do
-      it 'enqueues an ::Authz::UserProjectMemberRoles::UpdateForSharedProjectWorker job' do
-        allow(::Authz::UserProjectMemberRoles::UpdateForSharedProjectWorker).to receive(:perform_async)
-
-        link_id = service.execute[:link][:id]
-
-        expect(::Authz::UserProjectMemberRoles::UpdateForSharedProjectWorker)
-          .to have_received(:perform_async).with(link_id)
-      end
-
-      context 'when cache_user_project_member_roles feature flag is disabled' do
-        before do
-          stub_feature_flags(cache_user_project_member_roles: false)
-        end
-
-        it 'does not enqueue an ::Authz::UserProjectMemberRoles::UpdateForSharedProjectWorker job' do
-          expect(::Authz::UserProjectMemberRoles::UpdateForSharedProjectWorker).not_to receive(:perform_async)
-
-          service.execute
-        end
-      end
     end
   end
 

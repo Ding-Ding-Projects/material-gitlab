@@ -7,6 +7,7 @@ module Types
       class DuoMessageType < Types::BaseObject
         graphql_name 'DuoMessage'
         description 'A message in a Duo Workflow chat log'
+        authorize_granular_token parent_authorizes: :read_duo_workflow
 
         field :content, GraphQL::Types::String,
           scopes: [:api, :read_api, :ai_features, :ai_workflows],
@@ -70,8 +71,7 @@ module Types
           null: true,
           experiment: { milestone: '19.3' },
           description: 'Identifier of the checkpoint that introduced the message. ' \
-            'Returns `null` if the `dw_read_blobs_graphql` feature flag is disabled, ' \
-            'or if the session does not store incremental checkpoints.'
+            'Returns `null` if the session does not store incremental checkpoints.'
 
         field :parent_ts, GraphQL::Types::String,
           scopes: [:api, :read_api, :ai_features, :ai_workflows],
@@ -79,11 +79,32 @@ module Types
           experiment: { milestone: '19.3' },
           description: 'Identifier of the checkpoint preceding the one that introduced the message, ' \
             'which is the point a client resumes the session from to regenerate it. ' \
-            'Returns `null` if the `dw_read_blobs_graphql` feature flag is disabled, ' \
-            'or if the session does not store incremental checkpoints.'
+            'Returns `null` if the session does not store incremental checkpoints.'
+
+        field :alternative_count, GraphQL::Types::Int,
+          scopes: [:api, :read_api, :ai_features, :ai_workflows],
+          null: true,
+          experiment: { milestone: '19.3' },
+          description: 'The count of alternative branches for a user message -1 (the currently displayed branch). ' \
+            'A thread can have multiple branches when a message is retried, ' \
+            'and a new branch is created with the same parent_ts as the message being retried. ' \
+            'Returns `null` on every message if the session does not store incremental checkpoints.'
+
+        field :kind, Types::Ai::DuoWorkflows::MessageKindEnum,
+          scopes: [:api, :read_api, :ai_features, :ai_workflows],
+          null: true,
+          experiment: { milestone: '19.7' },
+          description: 'Kind of the message: a user prompt, an agent response, an intermediate step ' \
+            'or a tool call. Returns `null` when the `session_details_enhancements` feature flag is disabled.'
 
         def tool_info
           object.tool_info.to_json
+        end
+
+        def kind
+          return unless Feature.enabled?(:session_details_enhancements, current_user)
+
+          ::Ai::DuoWorkflows::MessageKind.of(object)
         end
       end
       # rubocop: enable Graphql/AuthorizeTypes

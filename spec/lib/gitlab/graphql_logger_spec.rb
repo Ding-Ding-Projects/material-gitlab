@@ -1,17 +1,19 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require 'labkit/context'
+require_relative '../../../app/graphql/cached_introspection_query'
 
-RSpec.describe Gitlab::GraphqlLogger do
-  subject { described_class.new('/dev/null') }
+RSpec.describe Gitlab::GraphqlLogger, feature_category: :api do
+  subject(:logger) { described_class.new('/dev/null') }
 
-  let(:now) { Time.now }
+  let(:now) { Time.current }
 
   it 'builds a logger once' do
     expect(::Logger).to receive(:new).and_call_original
 
-    subject.info('hello world')
-    subject.error('hello again')
+    logger.info('hello world')
+    logger.error('hello again')
   end
 
   context 'logging a GraphQL query' do
@@ -26,7 +28,7 @@ RSpec.describe Gitlab::GraphqlLogger do
         duration_s: 7
       }
 
-      output = subject.format_message('INFO', now, 'test', analyzer_memo)
+      output = logger.format_message('INFO', now, 'test', analyzer_memo)
 
       data = Gitlab::Json.parse(output)
       expect(data['severity']).to eq('INFO')

@@ -3,8 +3,17 @@
 # EE:SaaS
 module GitlabSubscriptions
   class TrialsController < ApplicationController
-    include GitlabSubscriptions::Trials::DuoCommon
-    extend ::Gitlab::Utils::Override
+    include OneTrustCSP
+    include GoogleAnalyticsCSP
+    include ::Gitlab::Utils::StrongMemoize
+    include SafeFormatHelper
+
+    layout 'minimal'
+
+    skip_before_action :set_confirm_warning
+
+    before_action :check_trial_create_rate_limit!, only: :create
+    before_action :check_trial_eligibility!
 
     prepend_before_action :authenticate_user! # must run before other before_actions that expect current_user to be set
     before_action :eligible_namespaces # needed when namespace_id isn't provided or is 0(new group)
@@ -44,6 +53,42 @@ module GitlabSubscriptions
 
     private
 
+    def check_trial_create_rate_limit!
+      check_rate_limit!(:trial_create, scope: { user: current_user })
+    end
+
+    def check_trial_eligibility!
+      return if eligible_for_trial?
+
+      render 'gitlab_subscriptions/trials/access_denied', status: :forbidden
+    end
+
+    def namespace_in_params_eligible?
+      GitlabSubscriptions::Trials.eligible_namespace?(general_params[:namespace_id], eligible_namespaces)
+    end
+
+    def namespace
+      current_user.owned_groups.find_by_id(general_params[:namespace_id])
+    end
+    strong_memoize_attr :namespace
+
+    def general_params
+      params.permit(:namespace_id, :step)
+    end
+
+    def success_doc_link
+      assign_doc_url = helpers.help_page_path(
+        'subscriptions/subscription-add-ons.md', anchor: 'assign-gitlab-duo-seats'
+      )
+      assign_link = helpers.link_to('', assign_doc_url, target: '_blank', rel: 'noopener noreferrer')
+      tag_pair(assign_link, :assign_link_start, :assign_link_end)
+    end
+
+    def track_event(action)
+      Gitlab::InternalEvents
+        .track_event(action, user: current_user, namespace: namespace || eligible_namespaces.first)
+    end
+
     def create_params
       form_params.with_defaults(organization_id: Current.organization.id).to_h
     end
@@ -69,8 +114,11 @@ module GitlabSubscriptions
     end
 
     def eligible_namespaces
-      @eligible_namespaces = GitlabSubscriptions::Trials.eligible_namespaces_for_user(current_user)
+      GitlabSubscriptions::Trials.eligible_namespaces_for_user(
+        current_user, fail_fast: action_name == 'new' && !should_check_eligibility?
+      )
     end
+    strong_memoize_attr :eligible_namespaces
 
     def discover_group_security_flow?
       %w[discover-group-security discover-project-security].include?(create_params[:glm_content])
@@ -81,7 +129,6 @@ module GitlabSubscriptions
       namespace_id.present? && !GitlabSubscriptions::Trials.creating_group_trigger?(namespace_id)
     end
 
-    override :eligible_for_trial?
     def eligible_for_trial?
       !should_check_eligibility? || namespace_in_params_eligible?
     end

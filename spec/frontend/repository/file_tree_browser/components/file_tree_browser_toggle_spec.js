@@ -5,7 +5,7 @@ import { createTestingPinia } from '@pinia/testing';
 import { PiniaVuePlugin } from 'pinia';
 import FileTreeBrowserToggle from '~/repository/file_tree_browser/components/file_tree_browser_toggle.vue';
 import { useFileTreeBrowserVisibility } from '~/repository/stores/file_tree_browser_visibility';
-import { shouldDisableShortcuts } from '~/behaviors/shortcuts/shortcuts_toggle';
+import { keyboardShortcutsDisabled } from '~/behaviors/shortcuts/shortcuts_disabled';
 import Shortcut from '~/behaviors/shortcuts/shortcut.vue';
 import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_helper';
 import {
@@ -13,7 +13,7 @@ import {
   EVENT_EXPAND_FILE_TREE_BROWSER_ON_REPOSITORY_PAGE,
 } from '~/repository/constants';
 
-jest.mock('~/behaviors/shortcuts/shortcuts_toggle');
+jest.mock('~/behaviors/shortcuts/shortcuts_disabled');
 
 Vue.use(PiniaVuePlugin);
 
@@ -30,7 +30,7 @@ describe('FileTreeBrowserToggle', () => {
 
   const createComponent = (propsData = {}) => {
     wrapper = shallowMount(FileTreeBrowserToggle, {
-      pinia,
+      global: { plugins: [pinia] },
       propsData,
       stubs: {
         GlTooltip,
@@ -56,18 +56,28 @@ describe('FileTreeBrowserToggle', () => {
   });
 
   describe('button text and aria-label', () => {
-    it('shows "Show file tree browser" when file tree is hidden', () => {
-      fileTreeBrowserStore.setFileTreeBrowserIsExpanded(false);
-      createComponent();
+    describe('when file tree is hidden', () => {
+      beforeEach(() => {
+        fileTreeBrowserStore.setFileTreeBrowserIsExpanded(false);
 
-      expect(findToggleButton().attributes('aria-label')).toBe('Show file tree browser');
+        createComponent();
+      });
+
+      it('shows "Show file tree browser"', () => {
+        expect(findToggleButton().attributes('aria-label')).toBe('Show file tree browser');
+      });
     });
 
-    it('shows "Hide file tree browser" when file tree is visible', () => {
-      fileTreeBrowserStore.setFileTreeBrowserIsExpanded(true);
-      createComponent();
+    describe('when file tree is visible', () => {
+      beforeEach(() => {
+        fileTreeBrowserStore.setFileTreeBrowserIsExpanded(true);
 
-      expect(findToggleButton().attributes('aria-label')).toBe('Hide file tree browser');
+        createComponent();
+      });
+
+      it('shows "Hide file tree browser"', () => {
+        expect(findToggleButton().attributes('aria-label')).toBe('Hide file tree browser');
+      });
     });
   });
 
@@ -76,16 +86,23 @@ describe('FileTreeBrowserToggle', () => {
       createComponent();
     });
 
-    it('calls toggle method when button is clicked', async () => {
-      const mockToggle = jest.fn();
-      useFileTreeBrowserVisibility().handleFileTreeBrowserToggleClick = mockToggle;
+    describe('when button is clicked', () => {
+      let mockToggle;
 
-      await findToggleButton().vm.$emit('click');
+      beforeEach(async () => {
+        mockToggle = jest.fn();
 
-      expect(mockToggle).toHaveBeenCalled();
+        useFileTreeBrowserVisibility().handleFileTreeBrowserToggleClick = mockToggle;
+
+        await findToggleButton().vm.$emit('click');
+      });
+
+      it('calls toggle method', () => {
+        expect(mockToggle).toHaveBeenCalled();
+      });
     });
 
-    it('triggers a tracking event when the button is clicked', async () => {
+    it('triggers a tracking event on button click', async () => {
       const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
       fileTreeBrowserStore.setFileTreeBrowserIsExpanded(false);
 
@@ -109,38 +126,64 @@ describe('FileTreeBrowserToggle', () => {
 
   describe('focus restoration', () => {
     describe('watcher for shouldRestoreFocusToToggle', () => {
-      it('calls restoreToggleFocus when flag becomes true', async () => {
-        createComponent();
-        const restoreFocusSpy = jest.spyOn(wrapper.vm, 'restoreToggleFocus');
+      describe('when flag becomes true', () => {
+        let restoreFocusSpy;
 
-        fileTreeBrowserStore.shouldRestoreFocusToToggle = true;
-        await nextTick();
-        await nextTick();
+        beforeEach(async () => {
+          createComponent();
 
-        expect(restoreFocusSpy).toHaveBeenCalled();
+          restoreFocusSpy = jest.spyOn(wrapper.vm, 'restoreToggleFocus');
+
+          fileTreeBrowserStore.shouldRestoreFocusToToggle = true;
+
+          await nextTick();
+
+          await nextTick();
+        });
+
+        it('calls restoreToggleFocus', () => {
+          expect(restoreFocusSpy).toHaveBeenCalled();
+        });
       });
 
-      it('does not call restoreFocus when flag is false', async () => {
-        createComponent();
-        const restoreFocusSpy = jest.spyOn(wrapper.vm, 'restoreToggleFocus');
+      describe('when flag is false', () => {
+        let restoreFocusSpy;
 
-        fileTreeBrowserStore.shouldRestoreFocusToToggle = false;
-        await nextTick();
+        beforeEach(async () => {
+          createComponent();
 
-        expect(restoreFocusSpy).not.toHaveBeenCalled();
+          restoreFocusSpy = jest.spyOn(wrapper.vm, 'restoreToggleFocus');
+
+          fileTreeBrowserStore.shouldRestoreFocusToToggle = false;
+
+          await nextTick();
+        });
+
+        it('does not call restoreFocus', () => {
+          expect(restoreFocusSpy).not.toHaveBeenCalled();
+        });
       });
 
-      it('does not call restoreFocus when flag changes from true to false', async () => {
-        fileTreeBrowserStore.shouldRestoreFocusToToggle = true;
-        createComponent();
-        await nextTick();
+      describe('when flag changes from true to false', () => {
+        let restoreFocusSpy;
 
-        const restoreFocusSpy = jest.spyOn(wrapper.vm, 'restoreToggleFocus');
+        beforeEach(async () => {
+          fileTreeBrowserStore.shouldRestoreFocusToToggle = true;
 
-        fileTreeBrowserStore.shouldRestoreFocusToToggle = false;
-        await nextTick();
+          createComponent();
 
-        expect(restoreFocusSpy).not.toHaveBeenCalled();
+          await nextTick();
+
+          restoreFocusSpy = jest.spyOn(wrapper.vm, 'restoreToggleFocus');
+
+          fileTreeBrowserStore.shouldRestoreFocusToToggle = false;
+
+          await nextTick();
+        });
+
+        it('does not call restoreFocus', () => {
+          expect(restoreFocusSpy).not.toHaveBeenCalled();
+        });
       });
     });
 
@@ -197,46 +240,71 @@ describe('FileTreeBrowserToggle', () => {
   });
 
   describe('tooltip', () => {
-    it('displays "Hide file tree browser" tooltip when browser is expanded', () => {
-      shouldDisableShortcuts.mockReturnValue(false);
-      fileTreeBrowserStore.setFileTreeBrowserIsExpanded(true);
+    describe('when browser is expanded', () => {
+      beforeEach(() => {
+        keyboardShortcutsDisabled.mockReturnValue(false);
 
-      createComponent();
+        fileTreeBrowserStore.setFileTreeBrowserIsExpanded(true);
 
-      expect(findTooltip().text()).toContain('Hide file tree browser');
+        createComponent();
+      });
+
+      it('displays "Hide file tree browser" tooltip', () => {
+        expect(findTooltip().text()).toContain('Hide file tree browser');
+      });
     });
 
-    it('displays "Show file tree browser" tooltip when browser is collapsed', () => {
-      shouldDisableShortcuts.mockReturnValue(false);
-      fileTreeBrowserStore.setFileTreeBrowserIsExpanded(false);
+    describe('when browser is collapsed', () => {
+      beforeEach(() => {
+        keyboardShortcutsDisabled.mockReturnValue(false);
 
-      createComponent();
+        fileTreeBrowserStore.setFileTreeBrowserIsExpanded(false);
 
-      expect(findTooltip().text()).toContain('Show file tree browser');
+        createComponent();
+      });
+
+      it('displays "Show file tree browser" tooltip', () => {
+        expect(findTooltip().text()).toContain('Show file tree browser');
+      });
     });
 
-    it('renders shortcut when shortcuts are enabled', () => {
-      shouldDisableShortcuts.mockReturnValue(false);
-      createComponent();
+    describe('when shortcuts are enabled', () => {
+      beforeEach(() => {
+        keyboardShortcutsDisabled.mockReturnValue(false);
 
-      expect(findShortcut().exists()).toBe(true);
+        createComponent();
+      });
+
+      it('renders shortcut', () => {
+        expect(findShortcut().exists()).toBe(true);
+      });
     });
 
-    it('does not render shortcut when shortcuts are disabled', () => {
-      shouldDisableShortcuts.mockReturnValue(true);
-      createComponent();
+    describe('when shortcuts are disabled', () => {
+      beforeEach(() => {
+        keyboardShortcutsDisabled.mockReturnValue(true);
 
-      expect(findTooltip().exists()).toBe(true);
-      expect(findShortcut().exists()).toBe(false);
+        createComponent();
+      });
+
+      it('does not render shortcut', () => {
+        expect(findTooltip().exists()).toBe(true);
+
+        expect(findShortcut().exists()).toBe(false);
+      });
     });
 
-    it('does not render tooltip when isAnimating is true', () => {
-      createComponent({ isAnimating: true });
+    describe('when isAnimating is true', () => {
+      beforeEach(() => {
+        createComponent({ isAnimating: true });
+      });
 
-      expect(findTooltip().exists()).toBe(false);
+      it('does not render tooltip', () => {
+        expect(findTooltip().exists()).toBe(false);
+      });
     });
 
-    it('does not render tooltip when restoreToggleFocus is called', async () => {
+    it('does not render tooltip after restoreToggleFocus is called', async () => {
       createComponent();
       expect(findTooltip().exists()).toBe(true);
 

@@ -58,8 +58,10 @@ module Geo
         end
 
         before_transition [:verification_pending, :verification_started,
-          :verification_succeeded] => :verification_pending do |instance, _|
-          instance.clear_verification_failure_fields!
+          :verification_succeeded] => :verification_pending do |instance, transition|
+          # Skip cleanup on a loopback so a clean pending-to-pending transition stays a no-op.
+          # Every other transition changes verification_state, so an UPDATE happens anyway.
+          instance.clear_verification_failure_fields! unless transition.loopback?
         end
 
         before_transition [:verification_failed, :verification_disabled] => :verification_pending do |instance, _|
@@ -73,7 +75,7 @@ module Geo
           # verification (see Geo::VerifiableRegistry#before_started). Clearing
           # here would reset verification_retry_count on every resync, so it
           # could never exceed 1 and the backoff above would never progress.
-          instance.verification_failure = nil
+          instance.clear_verification_failure!
         end
 
         before_transition any => :verification_failed do |instance, _|
@@ -122,16 +124,32 @@ module Geo
 
     # Overridden by Geo::VerifiableRegistry
     def clear_verification_failure_fields!
+      # Persist retry resets even when a stale copy already holds zero/nil.
+      verification_retry_count_will_change!
+      verification_retry_at_will_change!
       self.verification_retry_count = 0
       self.verification_retry_at = nil
+      clear_verification_failure!
+    end
+
+    # Force column into UPDATE even when in-memory value is nil; a stale copy must clear
+    # a concurrently-written DB failure. Plain `= nil` is a dirty-tracking no-op.
+    # https://gitlab.com/gitlab-org/gitlab/-/work_items/627715
+    def clear_verification_failure!
+      verification_failure_will_change!
       self.verification_failure = nil
     end
 
     # Overridden by Geo::VerifiableRegistry
     def before_verification_failed
-      self.verification_retry_count ||= 0
-      self.verification_retry_count += 1
-      self.verification_retry_at = next_retry_time(self.verification_retry_count)
+      # Force the column into the UPDATE even when the message is unchanged. Another
+      # process may have NULLed it (verification_pending!) since this row was loaded,
+      # which would otherwise leave verification_failed with no message.
+      # https://gitlab.com/gitlab-org/gitlab/-/work_items/601974
+      verification_failure_will_change!
+
+      self.verification_retry_count = verification_retry_count.to_i + 1
+      self.verification_retry_at = next_retry_time(verification_retry_count)
       self.verified_at = Time.current
     end
 
@@ -147,19 +165,9 @@ module Geo
     end
 
     def verification_transition_details(object, transition)
-      model_record_id =
-        if object.respond_to?(:model_record_id)
-          object.model_record_id
-        elsif self.class.respond_to?(:separate_verification_state_table?)
-          # This is a Model class like `Project`, as opposed to `Geo::ProjectState`.
-          object.id
-        else # rubocop:disable Style/EmptyElse -- for clarity!
-          nil
-        end
-
       {
         id: object.id,
-        model_record_id: model_record_id,
+        model_record_id: object.try(:model_record_id),
         from: transition.from_name.to_s,
         to: transition.to_name.to_s,
         result: transition.result
@@ -168,21 +176,6 @@ module Geo
 
     def verification_state_name_no_prefix
       verification_state_name.to_s.gsub('verification_', '')
-    end
-
-    # Returns true if all verification fields are in their default state.
-    # Used during migration from replicable table to state table to determine
-    # if we should copy the checksum from the replicable table.
-    # https://gitlab.com/gitlab-org/gitlab/-/merge_requests/208182
-    # TODO: Remove after verification data migration is complete (https://gitlab.com/gitlab-org/gitlab/-/issues/515874)
-    def verification_fields_default?
-      verification_pending? &&
-        verified_at.nil? &&
-        verification_started_at.nil? &&
-        verification_retry_at.nil? &&
-        verification_checksum.nil? &&
-        verification_failure.blank? &&
-        verification_retry_count.to_i == 0
     end
   end
 end

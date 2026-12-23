@@ -92,10 +92,17 @@ module Projects
       cursor = has_next ? encode_cursor(page_branches.last.name, page_branches.last.id) : nil
 
       Page.new(
-        rules: page_branches.map { |pb| ::Projects::BranchRule.new(project, pb) },
+        rules: page_branches.map { |pb| ::Projects::BranchRule.new(project, with_project_loaded(pb)) },
         end_cursor: cursor,
         has_next_page: has_next
       )
+    end
+
+    # @note `all_protected_branches` is a union, so Rails can't set the inverse
+    #   association. Without this, each branch loads its own project.
+    def with_project_loaded(protected_branch)
+      protected_branch.association(:project).target = project if protected_branch.project_id == project.id
+      protected_branch
     end
 
     def first_page_with_default_branch?(after_cursor)

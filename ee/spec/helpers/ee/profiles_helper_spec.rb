@@ -38,7 +38,7 @@ RSpec.describe ProfilesHelper, feature_category: :system_access do
         stub_application_setting(max_ssh_key_lifetime: 10)
       end
 
-      it do
+      it 'returns the description matching the ssh_key_expiration_policy license' do
         expect(helper.ssh_key_expires_field_description).to eq(result)
       end
     end

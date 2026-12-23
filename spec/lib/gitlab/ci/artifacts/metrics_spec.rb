@@ -2,8 +2,8 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Ci::Artifacts::Metrics, :prometheus do
-  let(:metrics) { described_class.new }
+RSpec.describe Gitlab::Ci::Artifacts::Metrics, :prometheus, feature_category: :job_artifacts do
+  subject(:metrics) { described_class.new }
 
   describe '.build_completed_report_type_counter' do
     context 'when incrementing by more than one' do
@@ -29,9 +29,9 @@ RSpec.describe Gitlab::Ci::Artifacts::Metrics, :prometheus do
       let(:counter) { metrics.send(:destroyed_artifacts_counter) }
 
       it 'increments a single counter' do
-        subject.increment_destroyed_artifacts_count(10)
-        subject.increment_destroyed_artifacts_count(20)
-        subject.increment_destroyed_artifacts_count(30)
+        metrics.increment_destroyed_artifacts_count(10)
+        metrics.increment_destroyed_artifacts_count(20)
+        metrics.increment_destroyed_artifacts_count(30)
 
         expect(counter.get).to eq 60
         expect(counter.values.count).to eq 1

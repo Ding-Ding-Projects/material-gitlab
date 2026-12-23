@@ -15,12 +15,11 @@ describe('SettingsSection', () => {
     [key]: value,
   });
 
-  const createComponent = ({ propsData = {}, provide = {} } = {}) => {
+  const createComponent = ({ propsData = {} } = {}) => {
     wrapper = shallowMountExtended(SettingsSection, {
       propsData,
       provide: {
         namespacePath: 'test-path',
-        ...provide,
       },
     });
   };
@@ -33,9 +32,14 @@ describe('SettingsSection', () => {
   const findEmptyState = () => wrapper.findByTestId('empty-state');
 
   describe('rendering', () => {
-    it('should render the empty message when no settings are provided', () => {
-      createComponent();
-      expect(findEmptyState().exists()).toBe(true);
+    describe('when no settings are provided', () => {
+      beforeEach(() => {
+        createComponent();
+      });
+
+      it('should render the empty message', () => {
+        expect(findEmptyState().exists()).toBe(true);
+      });
     });
 
     it.each`
@@ -56,28 +60,32 @@ describe('SettingsSection', () => {
       expect(findEmptyState().exists()).toBe(false);
     });
 
-    it('renders all three enforcement-scope sections when settings span every scope', () => {
-      createComponent({
-        propsData: {
-          settings: {
-            ...createSettings({ key: BLOCK_BRANCH_MODIFICATION, value: true }),
-            ...createSettings({ key: PREVENT_APPROVAL_BY_AUTHOR, value: true }),
-            ...createSettings({ key: PREVENT_EDITING_APPROVAL_RULES, value: true }),
+    describe('when settings span every scope', () => {
+      beforeEach(() => {
+        createComponent({
+          propsData: {
+            settings: {
+              ...createSettings({ key: BLOCK_BRANCH_MODIFICATION, value: true }),
+              ...createSettings({ key: PREVENT_APPROVAL_BY_AUTHOR, value: true }),
+              ...createSettings({ key: PREVENT_EDITING_APPROVAL_RULES, value: true }),
+            },
           },
-        },
+        });
       });
 
-      expect(findProtectedBranchesSettingsItem().exists()).toBe(true);
-      expect(findMergeRequestSettingsItem().exists()).toBe(true);
-      expect(findProjectWideSettingsItem().exists()).toBe(true);
-      expect(findEmptyState().exists()).toBe(false);
+      it('renders all three enforcement-scope sections', () => {
+        expect(findProtectedBranchesSettingsItem().exists()).toBe(true);
+        expect(findMergeRequestSettingsItem().exists()).toBe(true);
+        expect(findProjectWideSettingsItem().exists()).toBe(true);
+        expect(findEmptyState().exists()).toBe(false);
 
-      expect(findProtectedBranchesSettingsItem().props('link')).toBe(
-        'http://test.host/test-path/-/settings/repository',
-      );
-      expect(findMergeRequestSettingsItem().props('link')).toBe(
-        'http://test.host/test-path/-/settings/merge_requests',
-      );
+        expect(findProtectedBranchesSettingsItem().props('link')).toBe(
+          'http://test.host/test-path/-/settings/repository',
+        );
+        expect(findMergeRequestSettingsItem().props('link')).toBe(
+          'http://test.host/test-path/-/settings/merge_requests',
+        );
+      });
     });
 
     it('passes project-wide description and title to the project-wide section', () => {
@@ -113,17 +121,21 @@ describe('SettingsSection', () => {
   });
 
   describe('settings modification', () => {
-    it('emits event when setting is toggled', async () => {
-      createComponent({
-        propsData: { settings: createSettings({ key: BLOCK_BRANCH_MODIFICATION, value: true }) },
+    describe('when setting is toggled', () => {
+      beforeEach(() => {
+        createComponent({
+          propsData: { settings: createSettings({ key: BLOCK_BRANCH_MODIFICATION, value: true }) },
+        });
       });
 
-      await findAllSettingsItem()
-        .at(0)
-        .vm.$emit('update', { key: BLOCK_BRANCH_MODIFICATION, value: false });
-      expect(wrapper.emitted('changed')).toEqual([
-        [createSettings({ key: BLOCK_BRANCH_MODIFICATION, value: false })],
-      ]);
+      it('emits event', async () => {
+        await findAllSettingsItem()
+          .at(0)
+          .vm.$emit('update', { key: BLOCK_BRANCH_MODIFICATION, value: false });
+        expect(wrapper.emitted('changed')).toEqual([
+          [createSettings({ key: BLOCK_BRANCH_MODIFICATION, value: false })],
+        ]);
+      });
     });
   });
 });

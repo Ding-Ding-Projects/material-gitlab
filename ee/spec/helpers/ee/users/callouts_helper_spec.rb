@@ -20,8 +20,10 @@ RSpec.describe EE::Users::CalloutsHelper, feature_category: :user_management do
     before do
       stub_saas_features(subscriptions_trials: subscriptions_trials_enabled)
       allow(helper).to receive(:user_default_dashboard?).with(user).and_return(user_default_dashboard?)
-      allow(user).to receive(:owns_paid_namespace?).and_return(owns_paid_namespace?)
-      allow(user).to receive(:owns_group_without_trial?).and_return(owns_group_without_trial?)
+      allow(user).to receive_messages(
+        owns_paid_namespace?: owns_paid_namespace?,
+        owns_group_without_trial?: owns_group_without_trial?
+      )
     end
 
     context 'when all conditions are met' do
@@ -71,8 +73,9 @@ RSpec.describe EE::Users::CalloutsHelper, feature_category: :user_management do
   describe '.show_new_user_signups_cap_reached?' do
     subject { helper.show_new_user_signups_cap_reached? }
 
-    let(:user) { create(:user) }
-    let(:admin) { create(:user, admin: true) }
+    let_it_be(:admin) { create(:user, admin: true) }
+
+    let(:user) { build_stubbed(:user) }
 
     context 'when user is anonymous' do
       before do
@@ -102,10 +105,10 @@ RSpec.describe EE::Users::CalloutsHelper, feature_category: :user_management do
         before do
           allow(helper).to receive(:current_user).and_return(admin)
           allow(User.billable).to receive(:count).and_return(active_user_count)
-          allow(Gitlab::CurrentSettings.current_application_settings)
-            .to receive(:new_user_signups_cap).and_return(new_user_signups_cap)
-          allow(Gitlab::CurrentSettings.current_application_settings)
-            .to receive(:seat_control_user_cap?).and_return(seat_control_user_cap)
+          allow(Gitlab::CurrentSettings.current_application_settings).to receive_messages(
+            new_user_signups_cap: new_user_signups_cap,
+            seat_control_user_cap?: seat_control_user_cap
+          )
         end
 
         it { is_expected.to eq(result) }
@@ -268,8 +271,8 @@ RSpec.describe EE::Users::CalloutsHelper, feature_category: :user_management do
   end
 
   describe '.show_transition_to_jihu_callout?', :do_not_mock_admin_mode_setting do
-    let_it_be(:admin) { create(:user, :admin) }
-    let_it_be(:user) { create(:user) }
+    let(:admin) { build_stubbed(:user, :admin) }
+    let(:user) { build_stubbed(:user) }
 
     subject { helper.show_transition_to_jihu_callout? }
 
@@ -293,8 +296,7 @@ RSpec.describe EE::Users::CalloutsHelper, feature_category: :user_management do
       before do
         stub_saas_features(gitlab_com_subscriptions: gitlab_com_subscriptions_enabled)
         allow(::Gitlab).to receive(:jh?).and_return(gitlab_jh)
-        allow(helper).to receive(:has_active_license?).and_return(has_active_license)
-        allow(helper).to receive(:current_user).and_return(current_user)
+        allow(helper).to receive_messages(has_active_license?: has_active_license, current_user: current_user)
         allow(helper).to receive(:user_dismissed?).with(::Users::CalloutsHelper::TRANSITION_TO_JIHU_CALLOUT) { user_dismissed }
         allow(current_user).to receive(:timezone).and_return(timezone)
       end
@@ -303,31 +305,80 @@ RSpec.describe EE::Users::CalloutsHelper, feature_category: :user_management do
     end
   end
 
-  describe '.render_default_duo_namespace_required_alert?', :do_not_mock_admin_mode_setting do
-    let_it_be(:user) { create(:user) }
+  describe '#orbit_discovery_card_possible?' do
+    let_it_be(:project) { build_stubbed(:project) }
+    let_it_be(:user) { build_stubbed(:user) }
+
+    let(:card) { instance_double(::Analytics::Orbit::DiscoveryCard, possible?: possible) }
 
     before do
       allow(helper).to receive(:current_user).and_return(user)
+      allow(::Analytics::Orbit::DiscoveryCard).to receive(:new)
+        .with(group: project.namespace, user: user, page: :project_overview).and_return(card)
     end
 
-    context 'when a default duo namespace is not required' do
-      before do
-        allow(Ai::ModelSelection::DefaultDuoNamespaceService).to receive_message_chain(:new, :default_duo_namespace_required?).and_return(false)
-      end
+    where(:possible) { [true, false] }
 
-      it 'returns false' do
-        expect(helper.render_default_duo_namespace_required_alert?).to be(false)
+    with_them do
+      it 'follows the check that is safe while the project overview is built' do
+        expect(helper.orbit_discovery_card_possible?(project)).to be(possible)
       end
     end
+  end
 
-    context 'when a default duo namespace is required' do
+  describe '#show_rebased_2026_promo?' do
+    let(:user) { create(:user) }
+    let(:profile_user) { user }
+
+    subject { helper.show_rebased_2026_promo?(profile_user) }
+
+    before do
+      allow(helper).to receive(:current_user).and_return(user)
+      stub_saas_features(rebased_2026_promo: true)
+    end
+
+    it { is_expected.to be true }
+
+    it 'defaults the profile user to the current user' do
+      expect(helper.show_rebased_2026_promo?).to be true
+    end
+
+    context 'when the SaaS feature is not available' do
       before do
-        allow(Ai::ModelSelection::DefaultDuoNamespaceService).to receive_message_chain(:new, :default_duo_namespace_required?).and_return(true)
+        stub_saas_features(rebased_2026_promo: false)
       end
 
-      it 'returns true' do
-        expect(helper.render_default_duo_namespace_required_alert?).to be(true)
+      it { is_expected.to be false }
+    end
+
+    context 'when the feature flag is disabled' do
+      before do
+        stub_feature_flags(rebased_2026_promo: false)
       end
+
+      it { is_expected.to be false }
+    end
+
+    context 'when the user has dismissed the promo' do
+      before do
+        create(:callout, user: user, feature_name: described_class::REBASED_2026_PROMO)
+      end
+
+      it { is_expected.to be false }
+    end
+
+    context 'when viewing another user profile' do
+      let(:profile_user) { build_stubbed(:user) }
+
+      it { is_expected.to be false }
+    end
+
+    context 'when the user is not signed in' do
+      before do
+        allow(helper).to receive(:current_user).and_return(nil)
+      end
+
+      it { is_expected.to be false }
     end
   end
 end

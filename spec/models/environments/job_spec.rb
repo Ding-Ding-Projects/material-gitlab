@@ -26,6 +26,31 @@ RSpec.describe Environments::Job, feature_category: :environment_management do
     it { is_expected.not_to allow_value('/invalid/environment/name').for(:expanded_environment_name) }
   end
 
+  describe '.delete_batch_for_environment' do
+    let_it_be(:environment) { create(:environment) }
+    let_it_be(:job_environments) { create_list(:job_environment, 3, environment: environment) }
+    let_it_be(:other_job_environment) { create(:job_environment) }
+
+    it "deletes up to the batch size of the environment's rows and returns how many it deleted", :aggregate_failures do
+      expect(described_class.delete_batch_for_environment(environment, 2)).to eq(2)
+      expect(described_class.where(environment: environment).count).to eq(1)
+      expect(described_class.delete_batch_for_environment(environment, 2)).to eq(1)
+
+      expect(described_class.where(environment: environment)).to be_empty
+      expect(described_class.exists?(other_job_environment.id)).to be(true)
+    end
+  end
+
+  describe '.exists_for?' do
+    let_it_be(:environment) { create(:environment) }
+    let_it_be(:other_job_environment) { create(:job_environment) }
+
+    it 'returns whether the environment has rows' do
+      expect { create(:job_environment, environment: environment) }
+        .to change { described_class.exists_for?(environment) }.from(false).to(true)
+    end
+  end
+
   describe '#pipeline' do
     it_behaves_like 'a partition-pruned pipeline association' do
       # .reload resets the :pipeline association preloaded by the factory's default block

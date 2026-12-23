@@ -36,7 +36,7 @@ RSpec.shared_examples_for 'graphql mutations security ci configuration' do
     end
 
     context 'when user does not have enough permissions' do
-      before do
+      before_all do
         project.add_guest(current_user)
       end
 
@@ -62,9 +62,11 @@ RSpec.shared_examples_for 'graphql mutations security ci configuration' do
     context 'when the user does not have permission to create a new branch' do
       let(:error_message) { 'You are not allowed to create protected branches on this project.' }
 
-      before do
+      before_all do
         project.add_developer(current_user)
+      end
 
+      before do
         allow_next_instance_of(::Files::MultiService) do |multi_service|
           allow(multi_service).to receive(:execute).and_raise(Gitlab::Git::PreReceiveError.new("GitLab: #{error_message}"))
         end
@@ -82,7 +84,7 @@ RSpec.shared_examples_for 'graphql mutations security ci configuration' do
     end
 
     context 'when the user can create a merge request' do
-      before do
+      before_all do
         project.add_developer(current_user)
       end
 

@@ -32,8 +32,14 @@ module EE
         mount_mutation ::Mutations::Ai::FlowTriggers::Create, experiment: { milestone: '18.3' }
         mount_mutation ::Mutations::Ai::FlowTriggers::Update, experiment: { milestone: '18.3' }
         mount_mutation ::Mutations::Ai::FlowTriggers::Delete, experiment: { milestone: '18.3' }
+        mount_mutation ::Mutations::Ai::FlowSchedules::Create, experiment: { milestone: '19.4' }
+        mount_mutation ::Mutations::Ai::FlowSchedules::Update, experiment: { milestone: '19.4' }
+        mount_mutation ::Mutations::Ai::FlowSchedules::Delete, experiment: { milestone: '19.4' }
         mount_mutation ::Mutations::Ai::UpdateAiToolRule, experiment: { milestone: '19.1' }
         mount_mutation ::Mutations::Ai::BulkUpdateAiToolRules, experiment: { milestone: '19.1' }
+        mount_mutation ::Mutations::Ai::Compliance::Anthropic::Integrations::Create, experiment: { milestone: '19.6' }
+        mount_mutation ::Mutations::Ai::Compliance::Anthropic::Integrations::Update, experiment: { milestone: '19.6' }
+        mount_mutation ::Mutations::Ai::Compliance::Anthropic::Integrations::Delete, experiment: { milestone: '19.6' }
         mount_mutation ::Mutations::Cd::Applications::Create, experiment: { milestone: '19.1' }
         mount_mutation ::Mutations::Cd::Applications::Update, experiment: { milestone: '19.2' }
         mount_mutation ::Mutations::Cd::Environments::Create, experiment: { milestone: '19.1' }
@@ -42,6 +48,7 @@ module EE
         mount_mutation ::Mutations::Cd::Services::Create, experiment: { milestone: '19.2' }
         mount_mutation ::Mutations::Cd::Services::Update, experiment: { milestone: '19.2' }
         mount_mutation ::Mutations::Cd::ArtifactSources::Create, experiment: { milestone: '19.2' }
+        mount_mutation ::Mutations::Cd::Versions::Create, experiment: { milestone: '19.4' }
         mount_mutation ::Mutations::Cd::VersionSets::Create, experiment: { milestone: '19.2' }
         mount_mutation ::Mutations::Cd::ApplicationFlowDefinitions::Create, experiment: { milestone: '19.2' }
         mount_mutation ::Mutations::Cd::Rollouts::Create, experiment: { milestone: '19.2' }
@@ -105,6 +112,19 @@ module EE
         mount_mutation ::Mutations::GitlabSubscriptions::UserAddOnAssignments::BulkRemove
         mount_mutation ::Mutations::GitlabSubscriptions::BudgetCaps::UpsertFlatUserCap
         mount_mutation ::Mutations::GitlabSubscriptions::BudgetCaps::UpsertUserOverrides
+        mount_mutation ::Mutations::GitlabSubscriptions::BudgetCaps::SpendProfiles::Create,
+          experiment: { milestone: '19.7' }
+        mount_mutation ::Mutations::GitlabSubscriptions::BudgetCaps::SpendProfiles::Update,
+          experiment: { milestone: '19.7' }
+        mount_mutation ::Mutations::GitlabSubscriptions::BudgetCaps::SpendProfiles::Delete,
+          experiment: { milestone: '19.7' }
+        mount_mutation ::Mutations::GitlabSubscriptions::BudgetCaps::SpendProfiles::MembersAdd,
+          experiment: { milestone: '19.7' }
+        mount_mutation ::Mutations::GitlabSubscriptions::BudgetCaps::SpendProfiles::MembersRemove,
+          experiment: { milestone: '19.7' }
+        mount_mutation ::Mutations::Govern::PolicyCreate, experiment: { milestone: '19.4' }
+        mount_mutation ::Mutations::Govern::PolicyDelete, experiment: { milestone: '19.4' }
+        mount_mutation ::Mutations::Govern::PolicyUpdate, experiment: { milestone: '19.4' }
         mount_mutation ::Mutations::Projects::SetLocked
         mount_mutation ::Mutations::Iterations::Create
         mount_mutation ::Mutations::Iterations::Update
@@ -132,17 +152,30 @@ module EE
         mount_mutation ::Mutations::SecretsManagement::ProjectSecretsManagers::Initialize
         mount_mutation ::Mutations::SecretsManagement::ProjectSecretsManagers::Deprovision
         mount_mutation ::Mutations::SecretsManagement::ProjectSecrets::Create
+        mount_mutation ::Mutations::SecretsManagement::ProjectSecrets::CreateFromLeakedToken
         mount_mutation ::Mutations::SecretsManagement::ProjectSecrets::Delete
         mount_mutation ::Mutations::SecretsManagement::ProjectSecrets::Update
-        mount_mutation ::Mutations::SecretsManagement::Permissions::Update
-        mount_mutation ::Mutations::SecretsManagement::Permissions::Delete
         mount_mutation ::Mutations::SecretsManagement::ProjectSecretsPermissions::Update
         mount_mutation ::Mutations::SecretsManagement::ProjectSecretsPermissions::Delete
+        mount_mutation ::Mutations::SecretsManagement::CiVariablesMigration::Start, experiment: { milestone: '19.7' }
+        mount_mutation ::Mutations::SecretsManagement::CiVariablesMigration::StartWithDuo,
+          experiment: { milestone: '19.7' }
+        mount_mutation ::Mutations::SecretsManagement::CiVariablesMigration::RetryDuoSession,
+          experiment: { milestone: '19.7' }
         mount_mutation ::Mutations::SecretsManagement::StartTrial, experiment: { milestone: '19.2' }
+        mount_mutation ::Mutations::SecretsManagement::InstanceStartTrial, experiment: { milestone: '19.4' }
+        mount_mutation ::Mutations::SecretsManagement::EnableAddOn, experiment: { milestone: '19.4' }
+        mount_mutation ::Mutations::SecretsManagement::InstanceEnableAddOn, experiment: { milestone: '19.4' }
+        mount_mutation ::Mutations::SecretsManagement::RefreshEntitlement, experiment: { milestone: '19.5' }
+        mount_mutation ::Mutations::SecretsManagement::InstanceRefreshEntitlement, experiment: { milestone: '19.5' }
         mount_mutation ::Mutations::SecretsManagement::Enrollment::NamespaceEnroll
         mount_mutation ::Mutations::SecretsManagement::Enrollment::NamespaceUnenroll
         mount_mutation ::Mutations::SecretsManagement::Enrollment::InstanceEnroll
         mount_mutation ::Mutations::SecretsManagement::Enrollment::InstanceUnenroll
+        mount_mutation ::Mutations::Security::AiFlowFeedbackCreate, experiment: { milestone: '19.6' }
+        mount_mutation ::Mutations::Security::UpdateTrackedContextQuota, experiment: { milestone: '19.6' }
+        mount_mutation ::Mutations::Security::DependencyFirewall::Enable, experiment: { milestone: '19.8' }
+        mount_mutation ::Mutations::Security::Finding::Confirm
         mount_mutation ::Mutations::Security::Finding::CreateIssue
         mount_mutation ::Mutations::Security::Finding::CreateExternalIssueLink
         mount_mutation ::Mutations::Security::Finding::CreateJiraIssueFormUrl, experiment: { milestone: '18.7' }
@@ -151,6 +184,7 @@ module EE
         mount_mutation ::Mutations::Security::Finding::Dismiss
         mount_mutation ::Mutations::Security::Finding::RefreshFindingTokenStatus
         mount_mutation ::Mutations::Security::Finding::RefreshSecurityFindingTokenStatus
+        mount_mutation ::Mutations::Security::Finding::Resolve
         mount_mutation ::Mutations::Security::Finding::RevertToDetected
         mount_mutation ::Mutations::Security::Finding::SeverityOverride
         mount_mutation ::Mutations::Security::ProjectTrackedContexts::Create, experiment: { milestone: '18.10' }
@@ -176,8 +210,9 @@ module EE
         mount_mutation ::Mutations::Vulnerabilities::RefreshVulnerabilityFindingTokenStatus
         mount_mutation ::Mutations::Vulnerabilities::AutoRemediation, experiment: { milestone: '19.2' }
         mount_mutation ::Mutations::Vulnerabilities::DismissFalsePositiveFlag, experiment: { milestone: '18.6' }
-        mount_mutation ::Mutations::Vulnerabilities::BulkSetVulnerabilityFindingsDueDates,
-          experiment: { milestone: '18.11' }
+        mount_mutation ::Mutations::Vulnerabilities::BulkSetVulnerabilityFindingsDueDates
+        mount_mutation ::Mutations::Vulnerabilities::BulkSetVulnerabilityFindingsCustomRiskScores,
+          experiment: { milestone: '19.7' }
         mount_mutation ::Mutations::Boards::UpdateEpicUserPreferences,
           deprecated: { reason: 'Replaced by WorkItem type', milestone: '17.5' }
         mount_mutation ::Mutations::Boards::EpicBoards::Create,
@@ -220,6 +255,10 @@ module EE
         mount_mutation ::Mutations::DastSiteTokens::Create
         mount_mutation ::Mutations::QualityManagement::TestCases::Create
         mount_mutation ::Mutations::Analytics::KnowledgeGraph::OrbitUpdate, experiment: { milestone: '18.10' }
+        mount_mutation ::Mutations::Analytics::Orbit::StartTrial, experiment: { milestone: '19.5' }
+        mount_mutation ::Mutations::Analytics::Orbit::ExcludedGroupCreate, experiment: { milestone: '19.4' }
+        mount_mutation ::Mutations::Analytics::Orbit::ExcludedGroupDestroy, experiment: { milestone: '19.4' }
+        mount_mutation ::Mutations::Analytics::Orbit::InstanceStartTrial, experiment: { milestone: '19.4' }
         mount_mutation ::Mutations::Analytics::DevopsAdoption::EnabledNamespaces::Enable
         mount_mutation ::Mutations::Analytics::DevopsAdoption::EnabledNamespaces::BulkEnable
         mount_mutation ::Mutations::Analytics::DevopsAdoption::EnabledNamespaces::Disable
@@ -267,6 +306,8 @@ module EE
         mount_mutation ::Mutations::Security::ScanProfiles::Create, experiment: { milestone: '19.3' }
         mount_mutation ::Mutations::Security::ScanProfiles::Update, experiment: { milestone: '19.3' }
         mount_mutation ::Mutations::Security::ScanProfiles::Delete, experiment: { milestone: '19.3' }
+        mount_mutation ::Mutations::Security::ScanProfiles::Run, experiment: { milestone: '19.7' },
+          scopes: [:api, :ai_workflows]
         mount_mutation ::Mutations::Security::Ascp::ScanCreate, experiment: { milestone: '18.10' },
           scopes: [:api, :ai_workflows]
         mount_mutation ::Mutations::Security::Ascp::ComponentCreate, experiment: { milestone: '18.11' },
@@ -481,6 +522,10 @@ module EE
           experiment: { milestone: '17.0' }
         mount_mutation ::Mutations::AuditEvents::Instance::EventTypeFilters::Delete,
           experiment: { milestone: '17.0' }
+        mount_mutation ::Mutations::AuditEvents::Instance::EventTypeFilters::DenylistCreate,
+          experiment: { milestone: '19.6' }
+        mount_mutation ::Mutations::AuditEvents::Instance::EventTypeFilters::DenylistDelete,
+          experiment: { milestone: '19.6' }
         mount_mutation ::Mutations::AuditEvents::Group::NamespaceFilters::Create,
           experiment: { milestone: '17.0' }
         mount_mutation ::Mutations::AuditEvents::Group::NamespaceFilters::Delete,
@@ -499,6 +544,7 @@ module EE
         mount_mutation ::Mutations::Projects::UpdateComplianceFrameworks
         mount_mutation ::Mutations::Ai::FeatureSettings::Update, experiment: { milestone: '17.4' }
         mount_mutation ::Mutations::Ai::FeatureSettings::ModelAllowlistUpdate, experiment: { milestone: '19.1' }
+        mount_mutation ::Mutations::Ai::ModelBoundary::Update, experiment: { milestone: '19.8' }
         mount_mutation ::Mutations::Projects::TargetBranchRules::Create
         mount_mutation ::Mutations::Projects::TargetBranchRules::Destroy
         mount_mutation ::Mutations::ComplianceManagement::ComplianceFramework::ComplianceRequirements::Create,
@@ -517,6 +563,11 @@ module EE
           experiment: { milestone: '17.9' }
         mount_mutation ::Mutations::Ai::DuoSettings::Update, experiment: { milestone: '17.9' }
         mount_mutation ::Mutations::Ai::DeleteConversationThread, experiment: { milestone: '17.9' }
+        mount_mutation ::Mutations::Ai::UserMemory::Update, experiment: { milestone: '19.7' }
+        mount_mutation ::Mutations::Ai::ProjectMemories::Save, experiment: { milestone: '19.8' },
+          scopes: [:api, :ai_workflows]
+        mount_mutation ::Mutations::Ai::ProjectMemories::Delete, experiment: { milestone: '19.8' },
+          scopes: [:api, :ai_workflows]
         mount_mutation ::Mutations::Ai::DuoWorkflows::DeleteWorkflow, experiment: { milestone: '18.1' }
         mount_mutation ::Mutations::Ai::DuoWorkflows::Create, experiment: { milestone: '18.1' },
           scopes: [:api, :ai_features]
@@ -526,11 +577,78 @@ module EE
           scopes: [:api, :ai_features]
         mount_mutation ::Mutations::Ai::DuoWorkflows::UpdateWebSearch, experiment: { milestone: '19.3' },
           scopes: [:api, :ai_features]
-        mount_mutation ::Mutations::Authz::ArtifactRegistry::Role::Grant, experiment: { milestone: '19.2' }
-        mount_mutation ::Mutations::Authz::ArtifactRegistry::Role::BulkGrant, experiment: { milestone: '19.2' }
+        mount_mutation ::Mutations::Ai::FunctionalVerificationCheck::CreateFunctionalVerificationWorkflow,
+          experiment: { milestone: '19.5' }, scopes: [:api, :ai_features]
+        mount_mutation ::Mutations::ArtifactRegistry::Role::Grant, experiment: { milestone: '19.2' }
+        mount_mutation ::Mutations::ArtifactRegistry::Role::BulkGrant, experiment: { milestone: '19.2' }
+        mount_mutation ::Mutations::ArtifactRegistry::Role::Revoke, experiment: { milestone: '19.4' }
+        mount_mutation ::Mutations::ArtifactRegistry::Role::BulkRevoke, experiment: { milestone: '19.4' }
         mount_mutation ::Mutations::ArtifactRegistry::Repositories::Create, experiment: { milestone: '19.3' }
         mount_mutation ::Mutations::ArtifactRegistry::Repositories::Update, experiment: { milestone: '19.3' }
         mount_mutation ::Mutations::ArtifactRegistry::Repositories::Delete, experiment: { milestone: '19.3' }
+        mount_mutation ::Mutations::ArtifactRegistry::Repositories::TestConnection, experiment: { milestone: '19.4' }
+        mount_mutation ::Mutations::ArtifactRegistry::UpstreamTestConnection, experiment: { milestone: '19.4' }
+        mount_mutation ::Mutations::ArtifactRegistry::Repositories::DeleteArtifacts, experiment: { milestone: '19.4' }
+        mount_mutation ::Mutations::ArtifactRegistry::Artifacts::Delete, experiment: { milestone: '19.4' }
+        mount_mutation ::Mutations::ArtifactRegistry::Versions::Delete, experiment: { milestone: '19.4' }
+        mount_mutation ::Mutations::ArtifactRegistry::Versions::BulkDelete, experiment: { milestone: '19.6' }
+        mount_mutation ::Mutations::ArtifactRegistry::Activate, experiment: { milestone: '19.4' }
+        mount_mutation ::Mutations::ArtifactRegistry::Disable, experiment: { milestone: '19.4' }
+        mount_mutation ::Mutations::ArtifactRegistry::Enable, experiment: { milestone: '19.4' }
+        mount_mutation ::Mutations::ArtifactRegistry::StartTrial, experiment: { milestone: '19.7' }
+        mount_mutation ::Mutations::ArtifactRegistry::Manifests::Delete, experiment: { milestone: '19.4' }
+        mount_mutation ::Mutations::ArtifactRegistry::Manifests::BulkDelete, experiment: { milestone: '19.6' }
+        mount_mutation ::Mutations::ArtifactRegistry::ContainerTags::Delete, experiment: { milestone: '19.4' }
+        mount_mutation ::Mutations::ArtifactRegistry::NpmDistTags::Delete, experiment: { milestone: '19.4' }
+        mount_mutation ::Mutations::ArtifactRegistry::UpstreamRepositories::Dissociate,
+          experiment: { milestone: '19.5' }
+        mount_mutation ::Mutations::ArtifactRegistry::RpmSigningKeys::Create, experiment: { milestone: '19.7' }
+        mount_mutation ::Mutations::ArtifactRegistry::RpmSigningKeys::SetDefault, experiment: { milestone: '19.7' }
+        mount_mutation ::Mutations::ArtifactRegistry::RpmSigningKeys::Delete, experiment: { milestone: '19.7' }
+        mount_mutation ::Mutations::ArtifactRegistry::DebianSigningKeys::Create, experiment: { milestone: '19.7' }
+        mount_mutation ::Mutations::ArtifactRegistry::DebianSigningKeys::SetDefault, experiment: { milestone: '19.7' }
+        mount_mutation ::Mutations::ArtifactRegistry::DebianSigningKeys::Delete, experiment: { milestone: '19.7' }
+        # Old names kept for one milestone during the Artifact Central rename, so JavaScript
+        # from the previous version keeps working while a deploy rolls out.
+        # Remove in 19.8: https://gitlab.com/gitlab-org/gitlab/-/work_items/641083
+        [
+          ['ArtifactRegistryRoleGrant', ::Mutations::ArtifactRegistry::Role::Grant, '19.2'],
+          ['ArtifactRegistryRoleBulkGrant', ::Mutations::ArtifactRegistry::Role::BulkGrant, '19.2'],
+          ['ArtifactRegistryRoleRevoke', ::Mutations::ArtifactRegistry::Role::Revoke, '19.4'],
+          ['ArtifactRegistryRoleBulkRevoke', ::Mutations::ArtifactRegistry::Role::BulkRevoke, '19.4'],
+          ['ArtifactRegistryRepositoryCreate', ::Mutations::ArtifactRegistry::Repositories::Create, '19.3'],
+          ['ArtifactRegistryRepositoryUpdate', ::Mutations::ArtifactRegistry::Repositories::Update, '19.3'],
+          ['ArtifactRegistryRepositoryDelete', ::Mutations::ArtifactRegistry::Repositories::Delete, '19.3'],
+          ['ArtifactRegistryRepositoryTestConnection',
+            ::Mutations::ArtifactRegistry::Repositories::TestConnection, '19.4'],
+          ['ArtifactRegistryUpstreamTestConnection', ::Mutations::ArtifactRegistry::UpstreamTestConnection, '19.4'],
+          ['ArtifactRegistryRepositoryArtifactsDelete',
+            ::Mutations::ArtifactRegistry::Repositories::DeleteArtifacts, '19.4'],
+          ['ArtifactRegistryArtifactDelete', ::Mutations::ArtifactRegistry::Artifacts::Delete, '19.4'],
+          ['ArtifactRegistryVersionDelete', ::Mutations::ArtifactRegistry::Versions::Delete, '19.4'],
+          ['ArtifactRegistryVersionsBulkDelete', ::Mutations::ArtifactRegistry::Versions::BulkDelete, '19.6'],
+          ['ArtifactRegistryActivate', ::Mutations::ArtifactRegistry::Activate, '19.4'],
+          ['ArtifactRegistryDisable', ::Mutations::ArtifactRegistry::Disable, '19.4'],
+          ['ArtifactRegistryEnable', ::Mutations::ArtifactRegistry::Enable, '19.4'],
+          ['ArtifactRegistryManifestDelete', ::Mutations::ArtifactRegistry::Manifests::Delete, '19.4'],
+          ['ArtifactRegistryManifestsBulkDelete', ::Mutations::ArtifactRegistry::Manifests::BulkDelete, '19.6'],
+          ['ArtifactRegistryContainerTagDelete', ::Mutations::ArtifactRegistry::ContainerTags::Delete, '19.4'],
+          ['ArtifactRegistryNpmDistTagDelete', ::Mutations::ArtifactRegistry::NpmDistTags::Delete, '19.4'],
+          ['ArtifactRegistryUpstreamRepositoryDissociate',
+            ::Mutations::ArtifactRegistry::UpstreamRepositories::Dissociate, '19.5'],
+          ['ArtifactRegistryStartTrial', ::Mutations::ArtifactRegistry::StartTrial, '19.7'],
+          ['ArtifactRegistryRpmSigningKeyCreate', ::Mutations::ArtifactRegistry::RpmSigningKeys::Create, '19.7'],
+          ['ArtifactRegistryRpmSigningKeySetDefault',
+            ::Mutations::ArtifactRegistry::RpmSigningKeys::SetDefault, '19.7'],
+          ['ArtifactRegistryRpmSigningKeyDelete', ::Mutations::ArtifactRegistry::RpmSigningKeys::Delete, '19.7'],
+          ['ArtifactRegistryDebianSigningKeyCreate',
+            ::Mutations::ArtifactRegistry::DebianSigningKeys::Create, '19.7']
+        ].each do |alias_name, mutation, milestone|
+          mount_aliased_mutation alias_name, mutation,
+            experiment: { milestone: milestone },
+            description: "#{mutation.description}\n\nAlias of `#{mutation.graphql_name.camelize(:lower)}` kept " \
+              "for one milestone during the Artifact Central rename. Will be removed in 19.8."
+        end
         mount_mutation ::Mutations::Authz::LdapAdminRoleLinks::Create, experiment: { milestone: '17.11' }
         mount_mutation ::Mutations::Authz::LdapAdminRoleLinks::Destroy, experiment: { milestone: '18.0' }
         mount_mutation ::Mutations::Authz::AdminRoles::LdapSync, experiment: { milestone: '18.0' }
@@ -572,13 +690,9 @@ module EE
           experiment: { milestone: '18.10' }
         mount_mutation ::Mutations::VirtualRegistries::Packages::Maven::Cache::Entry::Destroy,
           experiment: { milestone: '18.10' }
-        mount_mutation ::Mutations::ComplianceManagement::Projects::ComplianceViolations::Update,
-          experiment: { milestone: '18.2' }
-        mount_mutation ::Mutations::ComplianceManagement::Projects::ComplianceViolations::LinkIssue, experiment: {
-          milestone: '18.3'
-        }
-        mount_mutation ::Mutations::ComplianceManagement::Projects::ComplianceViolations::UnlinkIssue,
-          experiment: { milestone: '18.3' }
+        mount_mutation ::Mutations::ComplianceManagement::Projects::ComplianceViolations::Update
+        mount_mutation ::Mutations::ComplianceManagement::Projects::ComplianceViolations::LinkIssue
+        mount_mutation ::Mutations::ComplianceManagement::Projects::ComplianceViolations::UnlinkIssue
         mount_mutation ::Mutations::VirtualRegistries::Setting::Update, experiment: { milestone: '18.5' }
         mount_mutation ::Mutations::VirtualRegistries::Cleanup::Policy::Upsert, experiment: { milestone: '18.7' }
         mount_mutation ::Mutations::VirtualRegistries::Container::Upstream::Update,
@@ -587,6 +701,18 @@ module EE
         mount_mutation ::Mutations::WorkItems::Types::Update, experiment: { milestone: '18.10' }
         mount_mutation ::Mutations::WorkItems::Types::AvailabilityToggle, experiment: { milestone: '18.11' }
         mount_mutation ::Mutations::WorkItems::Settings::Update, experiment: { milestone: '19.0' }
+        mount_mutation ::Mutations::WorkItems::EnableAiPlanning, experiment: { milestone: '19.3' }
+        mount_mutation ::Mutations::WorkItems::SendToSoftwareFactory, experiment: { milestone: '19.7' },
+          scopes: [:api, :ai_workflows]
+        mount_mutation ::Mutations::WorkItems::GenerateWorkplan, experiment: { milestone: '19.3' }
+        mount_mutation ::Mutations::WorkItems::ResumeWorkplan, experiment: { milestone: '19.4' }
+        mount_mutation ::Mutations::WorkItems::ResolveWorkplanQuestions, experiment: { milestone: '19.6' }
+        mount_mutation ::Mutations::WorkItems::Decisions::Create, experiment: { milestone: '19.4' }
+        mount_mutation ::Mutations::WorkItems::Decisions::Resolve, experiment: { milestone: '19.4' }
+        mount_mutation ::Mutations::WorkItems::Decisions::Update, experiment: { milestone: '19.5' }
+        mount_mutation ::Mutations::WorkItems::Decisions::Archive, experiment: { milestone: '19.5' }
+        mount_mutation ::Mutations::WorkItems::Decisions::Delete, experiment: { milestone: '19.5' }
+        mount_mutation ::Mutations::Workforce::Syncs::Create, experiment: { milestone: '19.7' }
         mount_mutation ::Mutations::VirtualRegistries::Container::Registry::Upstream::Create,
           experiment: { milestone: '18.10' }
         mount_mutation ::Mutations::VirtualRegistries::Container::Registry::Upstream::Destroy,
@@ -604,9 +730,9 @@ module EE
         mount_mutation ::Mutations::Ai::DuoSettings::SetDuoAvailability, experiment: { milestone: '19.2' }
         mount_mutation ::Mutations::Ai::DuoSettings::ClearDuoAvailability, experiment: { milestone: '19.2' }
         mount_mutation ::Mutations::Vulnerabilities::StartVulnerabilityWorkflow,
-          scopes: [:api, :ai_workflows], experiment: { milestone: '19.3' }
+          scopes: [:api, :ai_workflows]
         mount_mutation ::Mutations::Vulnerabilities::CancelVulnerabilityWorkflow,
-          scopes: [:api, :ai_workflows], experiment: { milestone: '19.3' }
+          scopes: [:api, :ai_workflows]
 
         prepend(Types::DeprecatedMutations)
       end

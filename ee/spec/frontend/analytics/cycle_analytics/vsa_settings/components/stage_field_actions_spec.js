@@ -31,9 +31,14 @@ describe('StageFieldActions', () => {
     expect(findRemoveBtn().exists()).toBe(false);
   });
 
-  it('emits `hide` when the hide button is clicked', () => {
-    findHideBtn().vm.$emit('click');
-    expect(wrapper.emitted('hide')[0]).toEqual([0]);
+  describe('when the hide button is clicked', () => {
+    beforeEach(() => {
+      findHideBtn().vm.$emit('click');
+    });
+
+    it('emits `hide`', () => {
+      expect(wrapper.emitted('hide')[0]).toEqual([0]);
+    });
   });
 
   describe('when canRemove=true', () => {
@@ -49,9 +54,14 @@ describe('StageFieldActions', () => {
       expect(findHideBtn().exists()).toBe(false);
     });
 
-    it('emits `remove` when the remove button is clicked', () => {
-      findRemoveBtn().vm.$emit('click');
-      expect(wrapper.emitted('remove')[0]).toEqual([0]);
+    describe('when the remove button is clicked', () => {
+      beforeEach(() => {
+        findRemoveBtn().vm.$emit('click');
+      });
+
+      it('emits `remove`', () => {
+        expect(wrapper.emitted('remove')[0]).toEqual([0]);
+      });
     });
   });
 });

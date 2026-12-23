@@ -2,14 +2,12 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Analytics::TypeOfWork::TasksByType do
+RSpec.describe Gitlab::Analytics::TypeOfWork::TasksByType, feature_category: :value_stream_management do
   let_it_be(:user) { create(:user) }
   let_it_be(:group, freeze: false) { create(:group, reporters: user) }
   let_it_be(:other_group, freeze: false) { create(:group) }
   let_it_be(:subgroup, freeze: false) { create(:group, parent: group) }
   let_it_be(:label, freeze: false) { create(:group_label, group: group) }
-  let_it_be(:other_label, freeze: false) { create(:group_label, group: group) }
-  let_it_be(:not_used_label, freeze: false) { create(:group_label, group: group) }
   let_it_be(:label_for_subgroup, freeze: false) { create(:group_label, group: group) }
   let_it_be(:other_label, freeze: false) { create(:group_label, group: other_group) }
   let_it_be(:project, freeze: false) { create(:project, group: group) }
@@ -23,12 +21,12 @@ RSpec.describe Gitlab::Analytics::TypeOfWork::TasksByType do
       params: {
         label_names: [label.name, label_for_subgroup.name],
         created_after: 10.days.ago,
-        created_before: Date.today
+        created_before: Date.current
       }
     }
   end
 
-  subject do
+  subject(:label_counts) do
     described_class.new(**params).counts_by_labels
   end
 
@@ -77,15 +75,15 @@ RSpec.describe Gitlab::Analytics::TypeOfWork::TasksByType do
     end
 
     it 'counts the records by label and date' do
-      expect(label_count_for(label, subject)).to eq(3)
+      expect(label_count_for(label, label_counts)).to eq(3)
     end
 
     it 'counts should include subgroups' do
-      expect(label_count_for(label_for_subgroup, subject)).to eq(1)
+      expect(label_count_for(label_for_subgroup, label_counts)).to eq(1)
     end
 
     it 'does not include count from outside of the group' do
-      label_names = subject.map { |r| r.label.name }
+      label_names = label_counts.map { |r| r.label.name }
 
       expect(label_names).to contain_exactly(label.name, label_for_subgroup.name)
     end
@@ -95,7 +93,7 @@ RSpec.describe Gitlab::Analytics::TypeOfWork::TasksByType do
         params[:group] = create(:group)
       end
 
-      it { expect(subject).to be_empty }
+      it { expect(label_counts).to be_empty }
     end
 
     context 'when no labels are given' do
@@ -103,7 +101,7 @@ RSpec.describe Gitlab::Analytics::TypeOfWork::TasksByType do
         params[:params][:label_names] = []
       end
 
-      it { expect(subject).to be_empty }
+      it { expect(label_counts).to be_empty }
     end
 
     context 'when records are outside of the given time range' do
@@ -112,7 +110,7 @@ RSpec.describe Gitlab::Analytics::TypeOfWork::TasksByType do
         params[:params][:created_before] = 1.year.ago
       end
 
-      it { expect(subject).to be_empty }
+      it { expect(label_counts).to be_empty }
     end
 
     context 'when filtering by `project_ids`' do
@@ -120,7 +118,7 @@ RSpec.describe Gitlab::Analytics::TypeOfWork::TasksByType do
         params[:params][:project_ids] = [project.id]
       end
 
-      it { expect(label_count_for(label, subject)).to eq(1) }
+      it { expect(label_count_for(label, label_counts)).to eq(1) }
     end
 
     context 'when filtering by `author_username`' do
@@ -128,7 +126,7 @@ RSpec.describe Gitlab::Analytics::TypeOfWork::TasksByType do
         params[:params][:author_username] = with_label.author.username
       end
 
-      it { expect(label_count_for(label, subject)).to eq(1) }
+      it { expect(label_count_for(label, label_counts)).to eq(1) }
     end
 
     context 'when filtering by `assignee_username`' do
@@ -136,7 +134,7 @@ RSpec.describe Gitlab::Analytics::TypeOfWork::TasksByType do
         params[:params][:assignee_username] = [assignee.username]
       end
 
-      it { expect(label_count_for(label, subject)).to eq(1) }
+      it { expect(label_count_for(label, label_counts)).to eq(1) }
     end
 
     context 'when filtering by `milestone_title`' do
@@ -144,7 +142,7 @@ RSpec.describe Gitlab::Analytics::TypeOfWork::TasksByType do
         params[:params][:milestone_title] = milestone.title
       end
 
-      it { expect(label_count_for(label, subject)).to eq(1) }
+      it { expect(label_count_for(label, label_counts)).to eq(1) }
     end
   end
 
@@ -173,6 +171,24 @@ RSpec.describe Gitlab::Analytics::TypeOfWork::TasksByType do
 
     it 'limits the the size of the results' do
       expect(described_class.new(**params).top_labels(1)).to eq([other_label])
+    end
+
+    context 'when there are more targets than the sample size' do
+      let!(:older_with_higher_id) do
+        create(factory_name, {
+          :created_at => 5.days.ago,
+          :labels => [label_for_subgroup],
+          project_attribute_name => create(:project, group: group)
+        })
+      end
+
+      before do
+        stub_const("#{described_class}::TOP_LABELS_SAMPLE_SIZE", 2)
+      end
+
+      it 'samples the most recent targets by creation time, not by id' do
+        expect(top_labels).to match_array([other_label, label])
+      end
     end
   end
 
@@ -204,7 +220,7 @@ RSpec.describe Gitlab::Analytics::TypeOfWork::TasksByType do
     before do
       params[:params][:subject] = 'invalid'
 
-      create(:merge_request, {
+      create(:merge_request, :skip_diff_creation, {
         created_at: 3.days.ago,
         labels: [label],
         source_project: project
@@ -212,7 +228,7 @@ RSpec.describe Gitlab::Analytics::TypeOfWork::TasksByType do
     end
 
     it 'falls back to `MergeRequestFinder`' do
-      expect(subject.map(&:label)).to eq([label])
+      expect(label_counts.map(&:label)).to eq([label])
     end
   end
 end

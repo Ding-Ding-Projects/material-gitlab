@@ -11,32 +11,54 @@ query aiCatalogAgent(
   $hasProject: Boolean = false
   $groupId: GroupID!
   $hasGroup: Boolean = false
+  $versionForProjectId: ProjectID
+  $versionForGroupId: GroupID
 ) {
   aiCatalogItem(id: $id, showSoftDeleted: $showSoftDeleted) {
     ...BaseAiCatalogItem
     isEnabledInManagedByProject
+    hasDirectProjectConfigurationsInGroup(groupId: $groupId)
     project {
       id
       name
       nameWithNamespace
-      webUrl
-      rootGroup @gl_introduced(version: "18.6.0") {
+      webPath
+      rootGroup {
         id
         fullName
         fullPath
+      }
+      userPermissions {
+        createAiCatalogItemConsumer
       }
     }
     latestVersion {
       ...BaseAiCatalogAgentVersion
       ...BaseAiCatalogThirdPartyFlowVersion
     }
+    effectiveVersion(projectId: $versionForProjectId, groupId: $versionForGroupId) {
+      ...BaseAiCatalogAgentVersion
+      ...BaseAiCatalogThirdPartyFlowVersion
+    }
     configurationForProject(projectId: $projectId) @include(if: $hasProject) {
       id
       enabled
-      flowTrigger {
+      flowTriggers {
         id
         eventTypes
         filter
+        description
+        goals
+        statusOnFinish
+        readyMergeRequestsOnFinish
+        configPath
+        aiCatalogItemConsumer {
+          id
+          item {
+            id
+            name
+          }
+        }
         user {
           ...BaseServiceAccount
         }
@@ -52,12 +74,15 @@ query aiCatalogAgent(
     configurationForGroup(groupId: $groupId) @include(if: $hasGroup) {
       id
       enabled
+      consumerKind
       serviceAccount {
         ...BaseServiceAccount
       }
       group {
         id
         duoSettingsPath
+        fullName
+        webPath
       }
       pinnedItemVersion {
         ...BaseAiCatalogAgentVersion

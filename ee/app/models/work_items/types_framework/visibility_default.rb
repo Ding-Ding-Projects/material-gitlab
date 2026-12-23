@@ -3,6 +3,7 @@
 module WorkItems
   module TypesFramework
     class VisibilityDefault < ApplicationRecord
+      include Gitlab::Utils::StrongMemoize
       include WorkItems::TypesFramework::HasType
 
       self.table_name = 'work_item_type_visibility_defaults'
@@ -46,6 +47,7 @@ module WorkItems
       def work_items_types_provider
         ::WorkItems::TypesFramework::Provider.new(namespace || organization)
       end
+      strong_memoize_attr :work_items_types_provider
 
       def sharding_keys
         [:namespace_id, :organization_id]

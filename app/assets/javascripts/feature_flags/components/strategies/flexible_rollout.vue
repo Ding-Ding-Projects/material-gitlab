@@ -1,7 +1,13 @@
 <script>
 import { GlFormInput, GlFormSelect } from '@gitlab/ui';
 import { __ } from '~/locale';
-import { PERCENT_ROLLOUT_GROUP_ID } from '../../constants';
+import {
+  GROUP_ID_DESCRIPTION,
+  GROUP_ID_INVALID_FEEDBACK,
+  GROUP_ID_LABEL,
+  GROUP_ID_REGEX,
+  PERCENT_ROLLOUT_GROUP_ID,
+} from '../../constants';
 import ParameterFormGroup from './parameter_form_group.vue';
 
 export default {
@@ -19,11 +25,9 @@ export default {
   },
   emits: ['change'],
   i18n: {
-    percentageDescription: __('Enter an integer number between 0 and 100'),
-    percentageInvalid: __('Percent rollout must be an integer number between 0 and 100'),
-    percentageLabel: __('Percentage'),
-    stickinessDescription: __('Consistency guarantee method'),
-    stickinessLabel: __('Based on'),
+    groupIdDescription: GROUP_ID_DESCRIPTION,
+    groupIdInvalid: GROUP_ID_INVALID_FEEDBACK,
+    groupIdLabel: GROUP_ID_LABEL,
   },
   stickinessOptions: [
     {
@@ -44,6 +48,12 @@ export default {
     },
   ],
   computed: {
+    groupId() {
+      return this.strategy?.parameters?.groupId ?? PERCENT_ROLLOUT_GROUP_ID;
+    },
+    isGroupIdValid() {
+      return GROUP_ID_REGEX.test(this.groupId);
+    },
     isValid() {
       const percentageNum = Number(this.percentage);
       return Number.isInteger(percentageNum) && percentageNum >= 0 && percentageNum <= 100;
@@ -59,7 +69,7 @@ export default {
     onPercentageChange(value) {
       this.$emit('change', {
         parameters: {
-          groupId: PERCENT_ROLLOUT_GROUP_ID,
+          groupId: this.groupId,
           rollout: value,
           stickiness: this.stickiness,
         },
@@ -68,9 +78,18 @@ export default {
     onStickinessChange(value) {
       this.$emit('change', {
         parameters: {
-          groupId: PERCENT_ROLLOUT_GROUP_ID,
+          groupId: this.groupId,
           rollout: this.percentage,
           stickiness: value,
+        },
+      });
+    },
+    onGroupIdChange(value) {
+      this.$emit('change', {
+        parameters: {
+          groupId: value,
+          rollout: this.percentage,
+          stickiness: this.stickiness,
         },
       });
     },
@@ -78,12 +97,12 @@ export default {
 };
 </script>
 <template>
-  <div class="gl-flex">
-    <div class="gl-mr-7" data-testid="strategy-flexible-rollout-percentage">
+  <div class="gl-flex gl-flex-wrap gl-gap-x-7">
+    <div class="gl-min-w-0 gl-max-w-full" data-testid="strategy-flexible-rollout-percentage">
       <parameter-form-group
-        :label="$options.i18n.percentageLabel"
-        :description="isValid ? $options.i18n.percentageDescription : ''"
-        :invalid-feedback="$options.i18n.percentageInvalid"
+        :label="__('Percentage')"
+        :description="isValid ? __('Enter an integer number between 0 and 100') : ''"
+        :invalid-feedback="__('Percent rollout must be an integer number between 0 and 100')"
         :state="isValid"
       >
         <template #default="{ inputId }">
@@ -104,10 +123,10 @@ export default {
       </parameter-form-group>
     </div>
 
-    <div class="gl-mr-7" data-testid="strategy-flexible-rollout-stickiness">
+    <div class="gl-min-w-0 gl-max-w-full" data-testid="strategy-flexible-rollout-stickiness">
       <parameter-form-group
-        :label="$options.i18n.stickinessLabel"
-        :description="$options.i18n.stickinessDescription"
+        :label="__('Based on')"
+        :description="__('Consistency guarantee method')"
       >
         <template #default="{ inputId }">
           <gl-form-select
@@ -115,6 +134,24 @@ export default {
             :value="stickiness"
             :options="$options.stickinessOptions"
             @change="onStickinessChange"
+          />
+        </template>
+      </parameter-form-group>
+    </div>
+    <div class="gl-w-26 gl-min-w-0 gl-max-w-full" data-testid="strategy-flexible-rollout-group-id">
+      <parameter-form-group
+        :label="$options.i18n.groupIdLabel"
+        :description="isGroupIdValid ? $options.i18n.groupIdDescription : ''"
+        :invalid-feedback="$options.i18n.groupIdInvalid"
+        :state="isGroupIdValid"
+      >
+        <template #default="{ inputId }">
+          <gl-form-input
+            :id="inputId"
+            :value="groupId"
+            :state="isGroupIdValid"
+            width="md"
+            @input="onGroupIdChange"
           />
         </template>
       </parameter-form-group>

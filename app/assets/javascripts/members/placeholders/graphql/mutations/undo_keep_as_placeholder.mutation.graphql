@@ -1,3 +1,4 @@
+# @feature_category: importers
 #import "../fragments/import_source_user.fragment.graphql"
 
 mutation undoKeepAsPlaceholder($id: ImportSourceUserID!) {

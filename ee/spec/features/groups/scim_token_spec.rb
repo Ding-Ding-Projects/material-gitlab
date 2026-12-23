@@ -6,10 +6,9 @@ RSpec.describe 'SCIM Token handling', :js, feature_category: :system_access do
   include Spec::Support::Helpers::ModalHelpers
 
   let_it_be(:user) { create(:user) }
-  let_it_be(:group) { create(:group) }
+  let_it_be(:group) { create(:group, owners: user) }
 
   before do
-    group.add_owner(user)
     stub_licensed_features(group_saml: true)
   end
 
@@ -21,8 +20,23 @@ RSpec.describe 'SCIM Token handling', :js, feature_category: :system_access do
     page.find_field('SCIM API endpoint URL')
   end
 
+  context 'when the group SAML provider is not enabled' do
+    before do
+      sign_in(user)
+      visit group_saml_providers_path(group)
+    end
+
+    it 'displays an explanatory message instead of the token controls' do
+      expect(page).to have_content(
+        'SCIM provisioning requires SAML to be enabled. Enable SAML to generate a SCIM token.'
+      )
+      expect(page).to have_no_button('Generate a SCIM token')
+    end
+  end
+
   context 'when group has no existing SCIM token' do
     before do
+      create(:saml_provider, group: group)
       sign_in(user)
       visit group_saml_providers_path(group)
     end
@@ -37,6 +51,7 @@ RSpec.describe 'SCIM Token handling', :js, feature_category: :system_access do
     let_it_be(:scim_token) { create(:group_scim_auth_access_token, group: group) }
 
     before do
+      create(:saml_provider, group: group)
       sign_in(user)
       visit group_saml_providers_path(group)
     end
@@ -44,8 +59,8 @@ RSpec.describe 'SCIM Token handling', :js, feature_category: :system_access do
     it 'displays the SCIM form with an obfuscated token' do
       expect(page).to have_button('reset it')
       expect(find_token_field.value).to eq('********************')
-      expect(page).not_to have_button('Click to reveal')
-      expect(page).not_to have_button('Copy SCIM token')
+      expect(page).to have_no_button('Click to reveal')
+      expect(page).to have_no_button('Copy SCIM token')
       expect(find_api_endpoint_url_field.value).to eq(scim_token.as_entity_json[:scim_api_url])
     end
 
@@ -66,7 +81,7 @@ RSpec.describe 'SCIM Token handling', :js, feature_category: :system_access do
 
         expect(page).to have_css('.input-copy-show-disc')
         page.click_button('Click to reveal')
-        expect(page).not_to have_css('.input-copy-show-disc')
+        expect(page).to have_no_css('.input-copy-show-disc')
         expect(find_token_field.value).not_to eq('')
       end
     end

@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Gitリベースおよび強制プッシュの概要、コマンドラインからマージコンフリクトを解決する方法について説明します。
 title: リベースしてマージコンフリクトを解決する
 ---
@@ -280,7 +280,7 @@ This merge request is currently in an unmergeable state, and cannot be rebased.
 
 このエラーは、次のいずれかの条件に当てはまる場合に発生します。
 
-- ソースブランチとターゲットブランチの間に競合があります。
+- ソースブランチとターゲットブランチの間にコンフリクトがあります。
 - ソースブランチにコミットが含まれていません。
 - ソースブランチまたはターゲットブランチが存在しません。
 - エラーが発生し、差分が生成されませんでした。

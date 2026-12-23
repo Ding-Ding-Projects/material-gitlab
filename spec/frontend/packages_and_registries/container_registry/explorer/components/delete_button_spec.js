@@ -1,7 +1,6 @@
-import { GlButton, GlTooltip, GlSprintf } from '@gitlab/ui';
+import { GlButton, GlTooltip } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
 import component from '~/packages_and_registries/container_registry/explorer/components/delete_button.vue';
-import { LIST_DELETE_BUTTON_DISABLED_FOR_MIGRATION } from '~/packages_and_registries/container_registry/explorer/constants/list';
 
 describe('delete_button', () => {
   let wrapper;
@@ -22,7 +21,6 @@ describe('delete_button', () => {
       },
       stubs: {
         GlTooltip,
-        GlSprintf,
       },
     });
   };
@@ -35,19 +33,14 @@ describe('delete_button', () => {
       expect(tooltip.text()).toBe(defaultProps.tooltipTitle);
     });
 
-    it('is disabled when tooltipTitle is disabled', () => {
-      mountComponent({ tooltipDisabled: true });
-      expect(findTooltip().props('disabled')).toBe(true);
-    });
-
-    it('works with a link', () => {
-      mountComponent({
-        tooltipTitle: LIST_DELETE_BUTTON_DISABLED_FOR_MIGRATION,
-        tooltipLink: 'foo',
+    describe('when tooltipTitle is disabled', () => {
+      beforeEach(() => {
+        mountComponent({ tooltipDisabled: true });
       });
-      expect(findTooltip().text()).toMatchInterpolatedText(
-        LIST_DELETE_BUTTON_DISABLED_FOR_MIGRATION,
-      );
+
+      it('is disabled', () => {
+        expect(findTooltip().props('disabled')).toBe(true);
+      });
     });
   });
 

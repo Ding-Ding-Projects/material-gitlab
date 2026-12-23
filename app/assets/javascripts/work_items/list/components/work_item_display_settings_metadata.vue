@@ -1,12 +1,8 @@
 <script>
 import { GlDisclosureDropdownItem, GlIcon, GlSearchBoxByType, GlToggle } from '@gitlab/ui';
-import { s__ } from '~/locale';
+import glFeatureFlagMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import { InternalEvents } from '~/tracking';
-import {
-  applicableMetadataFields,
-  persistMetadataPreference,
-  alertPreferenceError,
-} from '~/work_items/list/display_settings_preferences';
+import { applicableMetadataFields } from '~/work_items/list/display_settings_preferences';
 
 export default {
   name: 'WorkItemDisplaySettingsMetadata',
@@ -16,25 +12,17 @@ export default {
     GlSearchBoxByType,
     GlToggle,
   },
-  mixins: [InternalEvents.mixin()],
-  i18n: {
-    fields: s__('WorkItems|Fields'),
-    shown: s__('WorkItems|Shown'),
-    hidden: s__('WorkItems|Hidden'),
-    searchPlaceholder: s__('WorkItems|Search fields'),
-    noFieldsFound: s__('WorkItems|No fields match your search.'),
+  mixins: [glFeatureFlagMixin(), InternalEvents.mixin()],
+  inject: {
+    duoRemoteFlowsAvailability: { default: false },
+    hasIssuableHealthStatusFeature: { default: false },
+    hasIterationsFeature: { default: false },
+    hasIssueWeightsFeature: { default: false },
+    hasStatusFeature: { default: false },
   },
   props: {
-    workItemTypeId: {
-      type: String,
-      required: true,
-    },
-    sortKey: {
-      type: String,
-      required: true,
-    },
-    fullPath: {
-      type: String,
+    isSignedIn: {
+      type: Boolean,
       required: true,
     },
     namespacePreferences: {
@@ -42,17 +30,7 @@ export default {
       required: false,
       default: () => ({}),
     },
-    isGroup: {
-      type: Boolean,
-      required: false,
-      default: false,
-    },
     isServiceDeskList: {
-      type: Boolean,
-      required: false,
-      default: false,
-    },
-    isSavedView: {
       type: Boolean,
       required: false,
       default: false,
@@ -75,9 +53,11 @@ export default {
     },
     applicableMetadataPreferences() {
       return applicableMetadataFields({
-        isGroup: this.isGroup,
         isServiceDeskList: this.isServiceDeskList,
         viewMode: this.viewMode,
+        hasAiSessions:
+          Boolean(this.glFeatures.planningViewBoardAiSessions) && this.duoRemoteFlowsAvailability,
+        isFeatureLicensed: (feature) => Boolean(this[feature]),
       });
     },
     filteredMetadataPreferences() {
@@ -102,7 +82,7 @@ export default {
     },
   },
   methods: {
-    async toggleMetadataDisplaySettings(metadataKey) {
+    toggleMetadataDisplaySettings(metadataKey) {
       const wasHidden = this.hiddenMetadataKeys.includes(metadataKey);
       const newHiddenKeys = wasHidden
         ? this.hiddenMetadataKeys.filter((key) => key !== metadataKey)
@@ -113,33 +93,11 @@ export default {
         hiddenMetadataKeys: newHiddenKeys,
       };
 
-      if (this.isSavedView) {
-        this.$emit('update-settings', input);
-        if (!wasHidden) {
-          this.trackEvent('work_item_metadata_field_hidden', {
-            property: metadataKey,
-          });
-        }
-        return;
-      }
-
-      try {
-        await persistMetadataPreference({
-          apolloClient: this.$apollo,
-          namespace: this.fullPath,
-          workItemTypeId: this.workItemTypeId,
-          userPreferencesOnly: this.isSavedView,
-          displaySettings: input,
-          sort: this.sortKey,
+      this.$emit('update-settings', input);
+      if (!wasHidden && this.isSignedIn) {
+        this.trackEvent('work_item_metadata_field_hidden', {
+          property: metadataKey,
         });
-
-        if (!wasHidden) {
-          this.trackEvent('work_item_metadata_field_hidden', {
-            property: metadataKey,
-          });
-        }
-      } catch (error) {
-        alertPreferenceError(error);
       }
     },
   },
@@ -148,10 +106,10 @@ export default {
 
 <template>
   <div data-testid="display-settings-metadata" class="gl-pb-3">
-    <span class="gl-pl-4">{{ $options.i18n.fields }}</span>
+    <span class="gl-pl-4">{{ s__('WorkItems|Fields') }}</span>
     <gl-search-box-by-type
       v-model="searchQuery"
-      :placeholder="$options.i18n.searchPlaceholder"
+      :placeholder="s__('WorkItems|Search fields')"
       class="gl-mx-3 gl-mt-3"
       data-testid="display-settings-metadata-search"
     />
@@ -160,10 +118,10 @@ export default {
       data-testid="no-fields-found"
       class="gl-mb-0 gl-mt-3 gl-px-4 gl-text-sm gl-text-subtle"
     >
-      {{ $options.i18n.noFieldsFound }}
+      {{ s__('WorkItems|No fields match your search.') }}
     </p>
     <div v-if="shownPreferences.length" data-testid="shown-preferences" class="gl-mt-4">
-      <span class="gl-pl-4 gl-text-sm gl-font-bold">{{ $options.i18n.shown }}</span>
+      <span class="gl-pl-4 gl-text-sm gl-font-bold">{{ s__('WorkItems|Shown') }}</span>
       <ul class="gl-m-0 gl-mt-2 gl-list-none gl-p-0">
         <gl-disclosure-dropdown-item
           v-for="metadata in shownPreferences"
@@ -186,7 +144,7 @@ export default {
       </ul>
     </div>
     <div v-if="hiddenPreferences.length" data-testid="hidden-preferences" class="gl-mt-4">
-      <span class="gl-pl-4 gl-text-sm gl-font-bold">{{ $options.i18n.hidden }}</span>
+      <span class="gl-pl-4 gl-text-sm gl-font-bold">{{ s__('WorkItems|Hidden') }}</span>
       <ul class="gl-m-0 gl-mt-2 gl-list-none gl-p-0">
         <gl-disclosure-dropdown-item
           v-for="metadata in hiddenPreferences"

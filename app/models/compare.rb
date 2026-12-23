@@ -5,7 +5,7 @@ class Compare
   include ActsAsPaginatedDiff
   include ::Repositories::StreamableDiff
 
-  delegate :same, :head, :base, :generated_files, to: :@compare
+  delegate :same, :head, :base, to: :@compare
 
   attr_reader :project
 
@@ -13,7 +13,7 @@ class Compare
     if compare.is_a?(Compare)
       compare
     else
-      self.new(compare, project)
+      new(compare, project)
     end
   end
 
@@ -87,9 +87,19 @@ class Compare
 
   def raw_diffs(diff_options = {})
     diff_options = (diff_options || {}).to_h
-    diff_options[:merge_base] = @base_sha if !@straight && @base_sha.present?
+
+    unless @straight
+      merge_base = base_or_start_sha(diff_refs)
+      diff_options[:merge_base] = merge_base if merge_base.present?
+    end
 
     @compare.diffs(diff_options)
+  end
+
+  def generated_files(diffs: nil)
+    merge_base = base_or_start_sha(diff_refs) unless @straight
+
+    @compare.generated_files(diffs: diffs, merge_base: merge_base)
   end
 
   def diffs(diff_options = nil)
@@ -105,7 +115,7 @@ class Compare
 
   def diff_refs
     Gitlab::Diff::DiffRefs.new(
-      base_sha: @straight ? start_commit_sha : base_commit_sha,
+      base_sha: @straight ? start_commit_sha : (base_commit_sha || start_commit_sha),
       start_sha: start_commit_sha,
       head_sha: head_commit_sha
     )
@@ -119,10 +129,12 @@ class Compare
   strong_memoize_attr(:diff_stats)
 
   def changed_paths
+    refs = diff_refs
+
     project
       .repository
       .find_changed_paths(
-        [Gitlab::Git::DiffTree.new(diff_refs.base_sha, diff_refs.head_sha)],
+        [Gitlab::Git::DiffTree.new(base_or_start_sha(refs), refs.head_sha)],
         find_renames: true
       )
   end
@@ -138,5 +150,11 @@ class Compare
 
   def first_diffs_slice(limit, diff_options = {})
     diffs(diff_options.merge(max_files: limit))
+  end
+
+  private
+
+  def base_or_start_sha(refs)
+    refs.base_sha || refs.start_sha
   end
 end

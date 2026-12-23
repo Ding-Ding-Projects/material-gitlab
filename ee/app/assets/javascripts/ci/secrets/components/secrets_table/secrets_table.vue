@@ -2,7 +2,6 @@
 import {
   GlBadge,
   GlButton,
-  GlEmptyState,
   GlIcon,
   GlLabel,
   GlLoadingIcon,
@@ -10,7 +9,6 @@ import {
   GlTableLite,
   GlTooltipDirective,
 } from '@gitlab/ui';
-import EmptySecretsSvg from '@gitlab/svgs/dist/illustrations/empty-state/empty-secrets-md.svg?url';
 import { InternalEvents } from '~/tracking';
 import { helpPagePath } from '~/helpers/help_page_helper';
 import { __ } from '~/locale';
@@ -29,12 +27,16 @@ import {
   NEW_ROUTE_NAME,
   PAGE_VISIT_SECRETS_TABLE,
   SCOPED_LABEL_COLOR,
+  SECRET_MANAGER_STATUS_ACTIVE,
   SECRET_ROTATION_STATUS,
   SECRET_STATUS,
+  SECRET_STALE_STATUSES,
   SECRET_STATUS_ICONS_OPTICALLY_ALIGNED,
 } from 'ee/ci/secrets/constants';
 import { glListenersMixin } from '~/lib/utils/vue3compat/gl_listeners_mixin';
+import CiVariablesMigrationBanner from '../ci_variables_migration/ci_variables_migration_banner.vue';
 import SecretDeleteModal from '../secret_delete_modal.vue';
+import SecretsEmptyState from '../secrets_empty_state.vue';
 import SecretsTrialEmptyState from './secrets_trial_empty_state.vue';
 import ActionsCell from './secret_actions_cell.vue';
 import SecretsAlertBanner from './secrets_alert_banner.vue';
@@ -43,11 +45,12 @@ export default {
   name: 'SecretsTable',
   components: {
     ActionsCell,
+    CiVariablesMigrationBanner,
     CrudComponent,
+    SecretsEmptyState,
     SecretsTrialEmptyState,
     GlBadge,
     GlButton,
-    GlEmptyState,
     GlIcon,
     GlLabel,
     GlLoadingIcon,
@@ -61,11 +64,29 @@ export default {
     GlTooltip: GlTooltipDirective,
   },
   mixins: [InternalEvents.mixin(), glListenersMixin],
-  inject: ['contextConfig', 'entitlement', 'fullPath', 'isOpenbaoHealthy', 'isReadOnly'],
+  inject: [
+    'canCreateSecret',
+    'canDeleteSecret',
+    'canUpdateSecret',
+    'contextConfig',
+    'entitlement',
+    'fullPath',
+    'hasNoReadAccess',
+    'isBetaReadOnly',
+    'isBetaUser',
+    'isOpenbaoHealthy',
+    'isReadOnly',
+    'isTrialOnboarding',
+    'managePermissionsPath',
+    'secretManagerStatus',
+    'showSettingsEntryPoint',
+  ],
   data() {
     return {
       secrets: [],
       secretsNeedingRotation: [],
+      hasLoadedSecrets: false,
+      isRefetchingCreatedSecrets: false,
       secretToDelete: '',
       showDeleteModal: false,
     };
@@ -76,7 +97,7 @@ export default {
         return this.contextConfig.getSecrets.query;
       },
       skip() {
-        return this.isTrialEligible || !this.isOpenbaoHealthy;
+        return !this.isOpenbaoHealthy || !this.isSecretsManagerActive || this.hasNoReadAccess;
       },
       variables() {
         return {
@@ -87,6 +108,9 @@ export default {
       update(data) {
         const { edges } = data.secretsList;
         return edges.map((e) => e.node) || [];
+      },
+      result({ data }) {
+        if (data) this.hasLoadedSecrets = true;
       },
       error(e) {
         createAlert({
@@ -101,8 +125,14 @@ export default {
       query() {
         return this.contextConfig.getSecretsNeedingRotation.query;
       },
+      // Rotation is a write concept; beta cohort users are read-only
+      // once the beta program ends, so skip the query for them.
       skip() {
-        return this.isTrialEligible || !this.isOpenbaoHealthy;
+        if (this.isBetaReadOnly) {
+          return true;
+        }
+
+        return !this.isOpenbaoHealthy || !this.isSecretsManagerActive || this.hasNoReadAccess;
       },
       variables() {
         return {
@@ -126,17 +156,38 @@ export default {
     areActionsAllowed() {
       return this.isOpenbaoHealthy && !this.isReadOnly;
     },
+    showActionsColumn() {
+      return this.isOpenbaoHealthy && (this.canUpdateSecret || this.canDeleteSecret);
+    },
     showRotationApproachingIcon() {
       return (rotationInfo) => rotationInfo?.status === SECRET_ROTATION_STATUS.approaching;
     },
     showRotationOverdueIcon() {
       return (rotationInfo) => rotationInfo?.status === SECRET_ROTATION_STATUS.overdue;
     },
+    // A running import refetches the list as it creates secrets; a loaded list stays shown meanwhile.
     isLoading() {
-      return this.isOpenbaoHealthy && this.$apollo.queries.secrets.loading;
+      return (
+        this.isOpenbaoHealthy &&
+        this.$apollo.queries.secrets.loading &&
+        !(this.isRefetchingCreatedSecrets && this.hasLoadedSecrets)
+      );
+    },
+    isSecretsManagerActive() {
+      return this.secretManagerStatus === SECRET_MANAGER_STATUS_ACTIVE;
     },
     isTrialEligible() {
       return this.entitlement?.state === ENTITLEMENT_STATE_TRIAL_ELIGIBLE;
+    },
+    // Beta cohort keeps its secrets table (or standard empty state) while
+    // trial_eligible, including while the alert CTA runs the trial chain.
+    // Non-beta trial_eligible users see the trial empty state.
+    showTrialEmptyState() {
+      if (this.isBetaUser) {
+        return false;
+      }
+
+      return this.isTrialOnboarding || this.isTrialEligible;
     },
     showEmptyState() {
       return !this.isOpenbaoHealthy || this.secrets.length === 0;
@@ -157,7 +208,7 @@ export default {
         },
       ];
 
-      if (this.areActionsAllowed) {
+      if (this.showActionsColumn) {
         fields.push({
           key: 'actions',
           label: '',
@@ -190,25 +241,46 @@ export default {
       this.secretToDelete = '';
       this.showDeleteModal = false;
     },
+    async refetchCreatedSecrets() {
+      this.isRefetchingCreatedSecrets = true;
+      try {
+        await this.$apollo.queries.secrets.refetch();
+      } catch {
+        // The query's error handler shows the alert.
+      } finally {
+        this.isRefetchingCreatedSecrets = false;
+      }
+    },
     refetchSecrets() {
       this.$apollo.queries.secrets.refetch();
       this.hideModal();
     },
   },
-  EmptySecretsSvg,
   LEARN_MORE_LINK: helpPagePath('ci/secrets/secrets_manager/_index'),
   NEW_ROUTE_NAME,
-  OPEN_BETA_FEEDBACK_LINK: 'https://gitlab.com/gitlab-org/gitlab/-/work_items/598100',
+  FEEDBACK_LINK: 'https://gitlab.com/gitlab-org/gitlab/-/work_items/598100',
   SCOPED_LABEL_COLOR,
   SECRET_STATUS,
+  SECRET_STALE_STATUSES,
   SECRET_STATUS_ICONS_OPTICALLY_ALIGNED,
 };
 </script>
 <template>
   <div>
-    <h1 class="page-title gl-text-size-h-display">
-      {{ s__('SecretsManager|GitLab Secrets Manager') }}
-    </h1>
+    <div class="gl-flex gl-items-center gl-justify-between gl-gap-3">
+      <h1 class="page-title gl-text-size-h-display">
+        {{ s__('SecretsManager|GitLab Secrets Manager') }}
+      </h1>
+      <gl-button
+        v-if="showSettingsEntryPoint"
+        v-gl-tooltip
+        :title="__('Settings')"
+        :aria-label="s__('SecretsManager|GitLab Secrets Manager settings')"
+        :href="managePermissionsPath"
+        icon="settings"
+        data-testid="secrets-manager-settings-button"
+      />
+    </div>
     <p>
       {{
         s__(
@@ -216,25 +288,18 @@ export default {
         )
       }}
     </p>
+    <ci-variables-migration-banner
+      v-if="contextConfig.ciVariablesMigration"
+      v-on="glListeners()"
+      @secrets-created="refetchCreatedSecrets"
+    />
     <gl-loading-icon v-if="isLoading" size="lg" class="gl-mt-5" />
-    <secrets-trial-empty-state v-else-if="entitlement && isTrialEligible" />
-    <gl-empty-state
+    <secrets-trial-empty-state v-else-if="showTrialEmptyState" v-on="glListeners()" />
+    <secrets-empty-state
       v-else-if="showEmptyState"
-      data-testid="secrets-list-empty-state"
-      :title="s__('SecretsManager|Secure your sensitive information')"
-      :description="
-        s__(
-          'SecretsManager|Use the secrets manager to store your sensitive credentials, and then safely use them in your processes.',
-        )
-      "
-      :svg-path="$options.EmptySecretsSvg"
-    >
-      <template v-if="areActionsAllowed" #actions>
-        <gl-button :to="$options.NEW_ROUTE_NAME" data-testid="empty-state-new-secret-button">
-          {{ s__('SecretsManager|New secret') }}
-        </gl-button>
-      </template>
-    </gl-empty-state>
+      :actions-allowed="areActionsAllowed"
+      v-on="glListeners()"
+    />
     <crud-component v-else :title="s__('SecretsManager|Stored secrets')">
       <secrets-alert-banner
         v-if="secretsNeedingRotation.length"
@@ -242,7 +307,9 @@ export default {
       />
       <template #actions>
         <gl-button
-          v-if="areActionsAllowed"
+          v-if="isOpenbaoHealthy && canCreateSecret"
+          variant="confirm"
+          category="primary"
           size="small"
           :to="$options.NEW_ROUTE_NAME"
           data-testid="new-secret-button"
@@ -281,6 +348,7 @@ export default {
           </div>
           <div class="gl-flex gl-flex-wrap gl-items-center gl-gap-2">
             <gl-label
+              v-if="environment"
               :title="environmentLabelText(environment)"
               :background-color="$options.SCOPED_LABEL_COLOR"
               data-testid="secret-environments"
@@ -304,8 +372,10 @@ export default {
         <template #cell(createdAt)="{ item: { createdAt } }">
           <user-date :date="createdAt" data-testid="secret-created-at" />
         </template>
-        <template #cell(actions)="{ item: { name } }">
+        <template #cell(actions)="{ item: { name, status } }">
           <actions-cell
+            :can-delete="canDeleteSecret"
+            :can-update="canUpdateSecret && !$options.SECRET_STALE_STATUSES.includes(status)"
             :edit-route="getEditRoute(name)"
             :secret-name="name"
             @delete-secret="deleteSecret"
@@ -328,8 +398,8 @@ export default {
         </template>
       </gl-table-lite>
     </crud-component>
-    <div v-if="!isTrialEligible" class="gl-mt-5 gl-text-center">
-      <gl-link :href="$options.OPEN_BETA_FEEDBACK_LINK" data-testid="feedback-link">{{
+    <div class="gl-mt-5 gl-text-center">
+      <gl-link :href="$options.FEEDBACK_LINK" data-testid="feedback-link">{{
         __('Leave feedback')
       }}</gl-link>
       |

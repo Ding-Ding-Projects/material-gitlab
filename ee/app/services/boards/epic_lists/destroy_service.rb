@@ -11,7 +11,7 @@ module Boards
           return ServiceResponse.error(message: 'Epics feature is not available.')
         end
 
-        unless can?(current_user, :admin_epic_board_list, list)
+        unless Ability.allowed?(current_user, :admin_epic_board_list, list)
           return ServiceResponse.error(message: 'The epic board list that you are attempting to destroy does not '\
                   'exist or you don\'t have permission to perform this action')
         end

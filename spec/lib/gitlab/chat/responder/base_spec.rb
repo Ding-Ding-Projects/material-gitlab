@@ -3,9 +3,12 @@
 require 'fast_spec_helper'
 
 RSpec.describe Gitlab::Chat::Responder::Base do
-  let(:project) { double(:project) }
-  let(:pipeline) { double(:pipeline, project: project) }
-  let(:build) { double(:build, pipeline: pipeline) }
+  # rubocop:disable RSpec/VerifiedDoubleReference -- fast_spec_helper does not load Rails models
+  let(:project) { instance_double('Project') }
+  let(:pipeline) { instance_double('Ci::Pipeline', project: project) }
+  let(:build) { instance_double('Ci::Build', pipeline: pipeline) }
+  # rubocop:enable RSpec/VerifiedDoubleReference
+
   let(:responder) { described_class.new(build) }
 
   describe '#pipeline' do

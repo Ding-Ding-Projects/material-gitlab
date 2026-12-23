@@ -14,7 +14,7 @@ RSpec.describe Gitlab::Auth::GroupSaml::TokenActor, feature_category: :system_ac
     it { is_expected.to be_a(PolicyActor) }
 
     it 'is granted access by the saml provider policy' do
-      expect(token_actor.can?(:sign_in_with_saml_provider, saml_provider)).to be(true)
+      expect(Ability.allowed?(token_actor, :sign_in_with_saml_provider, saml_provider)).to be(true)
     end
 
     it 'is not authenticated via CI job token' do
@@ -22,7 +22,7 @@ RSpec.describe Gitlab::Auth::GroupSaml::TokenActor, feature_category: :system_ac
     end
   end
 
-  context 'valid token' do
+  context 'with valid token' do
     let(:token) { group.saml_discovery_token }
 
     it 'is valid for the group' do
@@ -30,7 +30,7 @@ RSpec.describe Gitlab::Auth::GroupSaml::TokenActor, feature_category: :system_ac
     end
   end
 
-  context 'invalid token' do
+  context 'with invalid token' do
     let(:token) { 'abcdef' }
 
     it 'is invalid for the group' do
@@ -38,7 +38,7 @@ RSpec.describe Gitlab::Auth::GroupSaml::TokenActor, feature_category: :system_ac
     end
   end
 
-  context 'missing token' do
+  context 'with missing token' do
     let(:token) { nil }
 
     it 'is invalid for the group' do
@@ -48,7 +48,7 @@ RSpec.describe Gitlab::Auth::GroupSaml::TokenActor, feature_category: :system_ac
 
   context 'when geo prevents saml_provider from having a token' do
     let(:token) { nil }
-    let(:group) { double(:group, saml_discovery_token: nil) }
+    let(:group) { instance_double(Group, saml_discovery_token: nil) }
 
     it 'prevents nil token from allowing access' do
       is_expected.not_to be_valid_for(group)

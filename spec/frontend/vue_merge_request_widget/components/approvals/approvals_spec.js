@@ -21,6 +21,7 @@ import {
 import eventHub from '~/vue_merge_request_widget/event_hub';
 import approvedByQuery from 'ee_else_ce/vue_merge_request_widget/components/approvals/queries/approvals.query.graphql';
 import approvedBySubscription from 'ee_else_ce/vue_merge_request_widget/components/approvals/queries/approvals.subscription.graphql';
+import mergeSourceQuery from '~/vue_merge_request_widget/queries/states/merge_source.query.graphql';
 import { useLegacyDiffs } from '~/diffs/stores/legacy_diffs';
 import { useNotes } from '~/notes/store/legacy_notes';
 import { useBatchComments } from '~/batch_comments/store';
@@ -37,6 +38,18 @@ jest.mock('~/alert', () => ({
 }));
 const TEST_HELP_PATH = 'help/path';
 const testApprovedBy = () => [1, 7, 10].map((id) => ({ id }));
+const subscriptionPayload = (response) => {
+  const { mergeRequest } = response.data.project;
+
+  return {
+    ...mergeRequest,
+    approvalState: {
+      ...mergeRequest.approvalState,
+      suggestedApprovers: { nodes: [], __typename: 'UserCoreConnection' },
+    },
+  };
+};
+
 const testApprovals = () => ({
   approved: false,
   approved_by: testApprovedBy().map((user) => ({ user })),
@@ -51,6 +64,8 @@ const testApprovals = () => ({
 
 describe('MRWidget approvals', () => {
   let mockedSubscription;
+  let approvalsQueryHandler;
+  let mergeSourceQueryHandler;
   let wrapper;
   let service;
   let mr;
@@ -62,7 +77,22 @@ describe('MRWidget approvals', () => {
   const createComponent = (options = {}, responses = { query: approvedByCurrentUser }) => {
     mockedSubscription = createMockApolloSubscription();
 
-    const requestHandlers = [[approvedByQuery, jest.fn().mockResolvedValue(responses.query)]];
+    approvalsQueryHandler = jest.fn().mockResolvedValue(responses.query);
+    mergeSourceQueryHandler = jest.fn().mockResolvedValue({
+      data: {
+        project: {
+          id: 'gid://gitlab/Project/1',
+          mergeRequest: {
+            id: 'gid://gitlab/MergeRequest/1',
+            mergeSource: responses.mergeSource ?? null,
+          },
+        },
+      },
+    });
+    const requestHandlers = [
+      [approvedByQuery, approvalsQueryHandler],
+      [mergeSourceQuery, mergeSourceQueryHandler],
+    ];
     const subscriptionHandlers = [[approvedBySubscription, () => mockedSubscription]];
     const apolloProvider = createMockApollo(requestHandlers);
     const provide = {
@@ -81,7 +111,7 @@ describe('MRWidget approvals', () => {
         ...options.props,
       },
       provide,
-      pinia,
+      global: { plugins: [pinia] },
       stubs: {
         GlSprintf,
         GlForm: {
@@ -282,14 +312,85 @@ describe('MRWidget approvals', () => {
           });
         });
 
+        describe('when the subscription updates before the request resolves', () => {
+          beforeEach(async () => {
+            let resolveApprove;
+            jest.spyOn(service, 'approveMergeRequest').mockReturnValue(
+              new Promise((resolve) => {
+                resolveApprove = resolve;
+              }),
+            );
+            findAction().vm.$emit('click');
+            approvalsQueryHandler.mockClear();
+
+            mockedSubscription.next({
+              data: {
+                mergeRequestApprovalStateUpdated: subscriptionPayload(approvedByCurrentUser),
+              },
+            });
+            resolveApprove();
+            await waitForPromises();
+            jest.runOnlyPendingTimers();
+            await waitForPromises();
+          });
+
+          it('does not refetch', () => {
+            expect(findAction().props('loading')).toBe(false);
+            expect(approvalsQueryHandler).not.toHaveBeenCalled();
+          });
+        });
+
         describe('and after loading', () => {
           beforeEach(() => {
             findAction().vm.$emit('click');
             return nextTick();
           });
 
-          it('calls service approve with publish_review false when no drafts', () => {
+          it('calls service approve with publish_review false without drafts', () => {
             expect(service.approveMergeRequest).toHaveBeenCalledWith({ publish_review: false });
+          });
+
+          it('emits mr-widget-check-status to refresh auto-merge strategies after approval', async () => {
+            await waitForPromises();
+
+            expect(eventHub.$emit).toHaveBeenCalledWith('mr-widget-check-status');
+          });
+
+          it('keeps the loading icon until the subscription includes the approval of the user', async () => {
+            await waitForPromises();
+
+            mockedSubscription.next({
+              data: {
+                mergeRequestApprovalStateUpdated: subscriptionPayload(canApproveResponse),
+              },
+            });
+            await waitForPromises();
+
+            expect(findAction().props('loading')).toBe(true);
+
+            mockedSubscription.next({
+              data: {
+                mergeRequestApprovalStateUpdated: subscriptionPayload(approvedByCurrentUser),
+              },
+            });
+            await waitForPromises();
+
+            expect(findAction().props('loading')).toBe(false);
+          });
+
+          describe('when the subscription does not update', () => {
+            beforeEach(async () => {
+              await waitForPromises();
+              approvalsQueryHandler.mockClear();
+
+              jest.runOnlyPendingTimers();
+              await waitForPromises();
+            });
+
+            it('refetches approvals and hides the loading icon', () => {
+              expect(approvalsQueryHandler).toHaveBeenCalledTimes(1);
+              expect(findAction().props('loading')).toBe(false);
+            });
           });
         });
 
@@ -314,6 +415,10 @@ describe('MRWidget approvals', () => {
 
           it('shows an alert with error message', () => {
             expect(createAlert).toHaveBeenCalledWith({ message: APPROVE_ERROR });
+          });
+
+          it('hides the loading icon', () => {
+            expect(findAction().props('loading')).toBe(false);
           });
 
           it('clears the previous alert', () => {
@@ -449,12 +554,63 @@ describe('MRWidget approvals', () => {
       createComponent();
     });
 
-    it('updates approvals when the subscription data is streamed to the Apollo client', () => {
+    it('updates approvals once the subscription data is streamed to the Apollo client', () => {
       expect(mr.setApprovals).not.toHaveBeenCalled();
 
       mockedSubscription.next(subscriptionResponse);
 
       expect(mr.setApprovals).toHaveBeenCalledWith(subscriptionApproval);
+    });
+  });
+
+  describe('merge source', () => {
+    const mergeSource = {
+      commitSha: null,
+      mergeRequest: { id: 'gid://gitlab/MergeRequest/3', reference: '!3', webPath: '/mr/3' },
+    };
+    const responses = { query: approvedByCurrentUser, mergeSource };
+
+    describe('when merged', () => {
+      beforeEach(async () => {
+        mr.state = 'merged';
+        createComponent({}, responses);
+        await waitForPromises();
+      });
+
+      it('passes the merge source to the summary', () => {
+        expect(mergeSourceQueryHandler).toHaveBeenCalledWith({
+          projectPath: 'gitlab-org/gitlab',
+          iid: '1',
+        });
+        expect(findSummary().props('mergeSource')).toMatchObject(mergeSource);
+      });
+    });
+
+    describe('when the merge request is not merged', () => {
+      beforeEach(async () => {
+        createComponent({}, responses);
+        await waitForPromises();
+      });
+
+      it('does not query the merge source', () => {
+        expect(mergeSourceQueryHandler).not.toHaveBeenCalled();
+        expect(findSummary().props('mergeSource')).toBeNull();
+      });
+    });
+
+    describe('when the merge request merges after mount', () => {
+      beforeEach(async () => {
+        createComponent({}, responses);
+        await waitForPromises();
+
+        await wrapper.setProps({ mr: { ...mr, state: 'merged' } });
+        await waitForPromises();
+      });
+
+      it('queries the merge source', () => {
+        expect(mergeSourceQueryHandler).toHaveBeenCalledTimes(1);
+        expect(findSummary().props('mergeSource')).toMatchObject(mergeSource);
+      });
     });
   });
 });

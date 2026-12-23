@@ -69,6 +69,70 @@ RSpec.describe 'Destroy a Maven cache entry', :sidekiq_inline, feature_category:
     expect(graphql_data_at(:mavenCacheEntryDelete, :cacheEntry, :id)).to be_present
   end
 
+  describe 'granular token authorization' do
+    let_it_be(:other_group) { create(:group, :private, maintainers: current_user) }
+
+    let(:delete_permission) { :delete_maven_virtual_registry_upstream_cache_entry }
+    let(:read_permission) { :read_maven_virtual_registry_upstream_cache_entry }
+    let(:token_boundary_object) { group }
+    let(:token_permissions) { [delete_permission, read_permission] }
+    let(:pat) do
+      create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(token_boundary_object),
+        permissions: token_permissions.map do |permission|
+          ::Authz::PermissionGroups::Assignable.preferred_for_permission(permission).name
+        end.uniq)
+    end
+
+    let(:mutation) { graphql_mutation(:mavenCacheEntryDelete, mutation_params, 'cacheEntry { id } errors') }
+    let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL',
+      [:delete_maven_virtual_registry_upstream_cache_entry, :read_maven_virtual_registry_upstream_cache_entry] do
+      let(:user) { current_user }
+      let(:boundary_object) { group }
+    end
+
+    it 'returns the deleted cache entry', :aggregate_failures do
+      request
+
+      expect_graphql_errors_to_be_empty
+      expect(graphql_data_at(:mavenCacheEntryDelete, :cacheEntry, :id)).to eq(cache_entry.generate_id)
+      expect(cache_entry.reload.status).to eq('pending_destruction')
+    end
+
+    context 'when the token cannot read the cache entry' do
+      let(:token_permissions) { [delete_permission] }
+
+      it 'deletes the cache entry without returning it', :aggregate_failures do
+        request
+
+        expect_graphql_errors_to_be_empty
+        expect(graphql_data_at(:mavenCacheEntryDelete, :cacheEntry)).to be_nil
+        expect(cache_entry.reload.status).to eq('pending_destruction')
+      end
+    end
+
+    context 'when the token can only read the cache entry' do
+      let(:token_permissions) { [read_permission] }
+
+      it 'returns an access error and keeps the cache entry', :aggregate_failures do
+        expect { request }.not_to change { cache_entry.reload.status }
+
+        expect_graphql_errors_to_include(/requires a fine-grained personal access token/)
+      end
+    end
+
+    context 'when the token covers another group' do
+      let(:token_boundary_object) { other_group }
+
+      it 'returns an access error and keeps the cache entry', :aggregate_failures do
+        expect { request }.not_to change { cache_entry.reload.status }
+
+        expect_graphql_errors_to_include(/requires a fine-grained personal access token/)
+      end
+    end
+  end
+
   context 'when mutation params are invalid' do
     it_behaves_like 'returning error message' do
       let(:mutation) { maven_cache_entry_delete_mutation(faulty_mutation_params) }

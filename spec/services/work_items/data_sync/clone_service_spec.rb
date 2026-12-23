@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe WorkItems::DataSync::CloneService, feature_category: :team_planning do
+RSpec.describe WorkItems::DataSync::CloneService, :clean_gitlab_redis_rate_limiting, feature_category: :team_planning do
   let_it_be(:group) { create(:group) }
   let_it_be(:project) { create(:project, group: group) }
   let_it_be(:target_project) { create(:project, group: group) }
@@ -19,6 +19,31 @@ RSpec.describe WorkItems::DataSync::CloneService, feature_category: :team_planni
       target_namespace: target_namespace,
       current_user: current_user
     )
+  end
+
+  describe '#verification_error' do
+    subject(:verification_error) { service.verification_error }
+
+    context 'when a verification fails' do
+      let_it_be(:current_user) { target_project_member }
+
+      it 'returns the error response without cloning the work item' do
+        expect(verification_error).to be_error
+        expect(verification_error.errors).to contain_exactly('Unable to clone. You have insufficient permissions.')
+        expect(original_work_item.reload).to have_attributes(state: 'opened', moved_to_id: nil)
+        expect(target_project.work_items).to be_empty
+      end
+    end
+
+    context 'when every verification passes' do
+      let_it_be(:current_user) { projects_member }
+
+      it 'returns nil without cloning the work item' do
+        expect(verification_error).to be_nil
+        expect(original_work_item.reload).to have_attributes(state: 'opened', moved_to_id: nil)
+        expect(target_project.work_items).to be_empty
+      end
+    end
   end
 
   context 'when user does not have permissions' do
@@ -97,6 +122,13 @@ RSpec.describe WorkItems::DataSync::CloneService, feature_category: :team_planni
           expect { service.execute }.not_to change { WorkItem.count }
         end
       end
+
+      context 'when the target type is ticket' do
+        let(:target_work_item_type_id) { build(:work_item_system_defined_type, :ticket).id }
+
+        it_behaves_like 'fails to transfer work item',
+          'Unable to perform this action. Work items cannot be converted to this type.'
+      end
     end
 
     context 'when cloning work item raises an error' do
@@ -161,9 +193,12 @@ RSpec.describe WorkItems::DataSync::CloneService, feature_category: :team_planni
           allow(ServiceDesk).to receive(:enabled?).and_return(true)
         end
 
-        it 'preserves the external author' do
-          new_work_item = service.execute[:work_item]
+        it 'clones the ticket and preserves the external author', :aggregate_failures do
+          result = service.execute
+          new_work_item = result[:work_item]
 
+          expect(result).to be_success
+          expect(new_work_item.work_item_type).to be_ticket
           expect(new_work_item.service_desk_reply_to).to eq('user@example.com')
           expect(new_work_item.external_author).to eq('user@example.com')
         end
@@ -176,6 +211,58 @@ RSpec.describe WorkItems::DataSync::CloneService, feature_category: :team_planni
           expect(result[:status]).to eq(:error)
           expect(result[:message]).to contain_exactly(/could not be found or is not accessible/)
         end
+      end
+    end
+  end
+
+  describe 'rate limiting' do
+    let_it_be(:current_user) { projects_member }
+
+    it 'is scoped to the user on the work_item_move key' do
+      limiter = described_class.rate_limiter_scoped_and_keyed
+
+      expect(limiter.key).to eq(:work_item_move)
+      expect(limiter.opts[:scope]).to eq({ user: :current_user })
+    end
+
+    context 'when the user is throttled' do
+      before do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:work_item_move, scope: { user: current_user }, users_allowlist: []).and_return(true)
+      end
+
+      it 'raises a rate limited error and does not clone the work item' do
+        expect { service.execute }.to raise_error(RateLimitedService::RateLimitedError)
+        expect(target_project.issues).to be_empty
+      end
+    end
+
+    context 'when the limit is changed in the application settings',
+      :freeze_time do
+      before do
+        stub_application_setting(work_item_move_limit: 1)
+      end
+
+      it 'raises a rate limited error after the configured number of clones' do
+        expect(service.execute).to be_success
+
+        expect { service.execute }.to raise_error(RateLimitedService::RateLimitedError)
+      end
+    end
+
+    context 'when the limit is not enforced yet', :freeze_time, :request_store, :clean_gitlab_redis_rate_limiting do
+      before do
+        stub_feature_flags(work_item_move_rate_limit_enforce: false)
+        stub_application_setting(work_item_move_limit: 1)
+      end
+
+      it 'counts the clones in log mode without blocking them' do
+        expect(service.execute).to be_success
+        expect(service.execute).to be_success
+
+        expect(Gitlab::Instrumentation::RateLimitState.payload[:rate_limit_state])
+          .to include('applimiter_work_item_move:limit_work_item_moves_by_user_log:log')
       end
     end
   end

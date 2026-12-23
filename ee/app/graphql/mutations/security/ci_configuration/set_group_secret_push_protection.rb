@@ -22,6 +22,9 @@ module Mutations
 
         authorize :enable_secret_push_protection
 
+        authorize_granular_token permissions: :update_security_setting,
+          boundary_argument: :namespace_path, boundary_type: :group
+
         def resolve(namespace_path:, secret_push_protection_enabled:, projects_to_exclude: [])
           group = authorized_find!(group_path: namespace_path)
 

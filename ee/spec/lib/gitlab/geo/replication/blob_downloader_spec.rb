@@ -140,6 +140,29 @@ RSpec.describe Gitlab::Geo::Replication::BlobDownloader, feature_category: :geo_
           expect(result.extra_details).to eq({ skipped: true })
         end
       end
+
+      # A mutable blob can change on the primary after this site synced it, so
+      # the skip-download optimization must never apply. Skipping it here would
+      # mark the registry synced while the site still holds the stale blob, and
+      # verification would then mismatch on every retry.
+      # https://gitlab.com/gitlab-org/gitlab/-/issues/597229
+      context 'when the replicable is mutable and the file already exists' do
+        let(:model_record) { create(:helm_metadata_cache) }
+        let(:content) { 'content updated on the primary' }
+
+        it 'transfers the file rather than skipping the download', :aggregate_failures do
+          expect(replicator).to be_mutable
+          expect(replicator).to be_resource_exists
+
+          stub_request(:get, downloader.resource_url).to_return(status: 200, body: content)
+
+          result = downloader.execute
+
+          expect(result.success).to be_truthy
+          expect(result.bytes_downloaded).to eq(content.bytesize)
+          expect(result.extra_details).to be_nil
+        end
+      end
     end
 
     describe 'download file' do
@@ -281,7 +304,7 @@ RSpec.describe Gitlab::Geo::Replication::BlobDownloader, feature_category: :geo_
         end
 
         context 'when file is in object storage and has the filesize as a checksum on primary' do
-          let!(:secondary_object_storage) { create(:geo_node, sync_object_storage: true) }
+          let_it_be(:secondary_object_storage) { create(:geo_node, sync_object_storage: true) }
 
           before do
             stub_package_file_object_storage(enabled: true, direct_upload: true)

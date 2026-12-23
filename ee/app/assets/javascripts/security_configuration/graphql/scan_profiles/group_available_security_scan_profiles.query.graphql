@@ -5,8 +5,14 @@ query GroupAvailableSecurityScanProfiles($fullPath: ID!, $gitlabRecommended: Boo
   group(fullPath: $fullPath) {
     id
     name
+    userPermissions {
+      createSecurityScanProfiles
+      updateSecurityScanProfiles
+      deleteSecurityScanProfiles
+    }
     availableSecurityScanProfiles(gitlabRecommended: $gitlabRecommended) {
       ...ScanProfileFields
+      projectCountInNamespace @gl_introduced(version: "19.7.0")
     }
   }
 }

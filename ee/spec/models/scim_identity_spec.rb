@@ -66,4 +66,33 @@ RSpec.describe ScimIdentity, feature_category: :system_access do
       expect(described_class.with_user_ids([non_existing_record_id])).to be_empty
     end
   end
+
+  describe '.instance_user_ids_by_extern_uids' do
+    let_it_be(:user) { create(:user) }
+    let_it_be(:identity) { create(:scim_identity, user: user, group: nil, extern_uid: 'Okta-User-1') }
+
+    it 'returns the user IDs of the instance SCIM identities' do
+      expect(described_class.instance_user_ids_by_extern_uids([identity.extern_uid])).to eq([user.id])
+    end
+
+    it 'matches extern UIDs without case' do
+      expect(described_class.instance_user_ids_by_extern_uids(['okta-user-1'])).to eq([user.id])
+    end
+
+    it 'returns an empty list for unknown extern UIDs' do
+      expect(described_class.instance_user_ids_by_extern_uids(['unknown'])).to eq([])
+    end
+
+    it 'returns an empty list without querying when no extern UIDs are given' do
+      expect(described_class).not_to receive(:for_instance)
+
+      expect(described_class.instance_user_ids_by_extern_uids([])).to eq([])
+    end
+
+    it 'ignores group SCIM identities with the same extern UID' do
+      create(:scim_identity, user: create(:user), group: create(:group), extern_uid: identity.extern_uid)
+
+      expect(described_class.instance_user_ids_by_extern_uids([identity.extern_uid])).to eq([user.id])
+    end
+  end
 end

@@ -22,7 +22,6 @@ export default {
   name: 'CiResourcesPage',
   i18n: {
     fetchError: s__('CiCatalog|There was an error fetching CI/CD Catalog projects.'),
-    countFetchError: s__('CiCatalog|There was an error fetching the CI/CD Catalog project count.'),
   },
   components: {
     CatalogHeader,
@@ -77,7 +76,9 @@ export default {
       },
       error(e) {
         createAlert({
-          message: e.message || this.$options.i18n.countFetchError,
+          message:
+            e.message ||
+            s__('CiCatalog|There was an error fetching the CI/CD Catalog project count.'),
         });
       },
     },

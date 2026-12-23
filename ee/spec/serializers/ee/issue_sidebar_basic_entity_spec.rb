@@ -2,10 +2,9 @@
 
 require 'spec_helper'
 
-RSpec.describe EE::IssueSidebarBasicEntity do
-  let_it_be(:admin) { create(:admin) }
-  let_it_be(:user, freeze: false) { create(:user) }
-  let_it_be(:project, freeze: false) { create(:project, :repository) }
+RSpec.describe EE::IssueSidebarBasicEntity, feature_category: :team_planning do
+  let_it_be_with_reload(:user) { create(:user) }
+  let_it_be_with_reload(:project) { create(:project, :small_repo) }
   let_it_be_with_reload(:issue) { create(:issue, project: project, assignees: [user]) }
 
   let(:serializer) { IssueSerializer.new(current_user: user, project: project) }
@@ -67,7 +66,7 @@ RSpec.describe EE::IssueSidebarBasicEntity do
     end
 
     context 'for a standard issue' do
-      subject(:entity) { serializer.represent(create(:issue, project: project), serializer: 'sidebar') }
+      subject(:entity) { serializer.represent(build_stubbed(:issue, project: project), serializer: 'sidebar') }
 
       it 'is not present' do
         expect(entity[:current_user]).not_to have_key(:can_update_escalation_policy)
@@ -85,7 +84,7 @@ RSpec.describe EE::IssueSidebarBasicEntity do
     end
 
     context 'without permissions' do
-      let(:serializer) { IssueSerializer.new(current_user: create(:user), project: project) }
+      let(:serializer) { IssueSerializer.new(current_user: build_stubbed(:user), project: project) }
 
       it 'is present and false' do
         expect(entity[:current_user]).to have_key(:can_update_escalation_policy)

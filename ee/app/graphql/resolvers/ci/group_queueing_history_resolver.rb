@@ -7,6 +7,7 @@ module Resolvers
       include Gitlab::Graphql::Authorize::AuthorizeResource
 
       authorize :read_jobs_statistics
+      authorize_granular_token permissions: :read_jobs_statistics, boundary: :itself, boundary_type: :group
 
       description <<~MD
         Time taken for CI jobs to be picked up by this group's runners by percentile.

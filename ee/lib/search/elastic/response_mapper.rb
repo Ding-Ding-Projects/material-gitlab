@@ -28,6 +28,9 @@ module Search
         results.to_h { |x| [x['_source']['id'], x['highlight']] }
       end
 
+      # hits.total counts documents, not collapse groups, so this over-reports for any query
+      # using collapse, whichever caller reads it. A row count under collapse would need a
+      # cardinality aggregation instead.
       def total_count
         response['hits']['total']['value']
       end
@@ -46,6 +49,12 @@ module Search
 
       def failed?
         error.present?
+      end
+
+      # @note A timed-out response is a 200 with partial hits and no `error`, so {#failed?}
+      #   misses it, and hits.total counts only the shards that answered.
+      def timed_out?
+        response['timed_out'].present?
       end
 
       def error

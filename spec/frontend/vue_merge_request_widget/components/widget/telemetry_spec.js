@@ -47,16 +47,17 @@ describe('~/vue_merge_request_widget/components/widget/telemetry.js', () => {
       hub = createTelemetryHub(widgetName);
     });
 
-    it.each`
+    describe.each`
       method                 | eventName                                    | additionalPayload        | args
       ${'viewed'}            | ${VIEW_MERGE_REQUEST_WIDGET}                 | ${{}}                    | ${[]}
       ${'expanded'}          | ${EXPAND_MERGE_REQUEST_WIDGET}               | ${{ property: 'thing' }} | ${[{ type: 'thing' }]}
       ${'fullReportClicked'} | ${CLICK_FULL_REPORT_ON_MERGE_REQUEST_WIDGET} | ${{}}                    | ${[]}
-    `(
-      'sends the correct event ($eventName) and payload ($additionalPayload) to InternalEvents when .$method is called',
-      ({ method, args, eventName, additionalPayload }) => {
+    `('when .$method is called', ({ method, args, eventName, additionalPayload }) => {
+      beforeEach(() => {
         hub[method](...args);
+      });
 
+      it('sends the correct event and payload to InternalEvents', () => {
         expect(trackingSpy).toHaveBeenCalledWith(
           undefined,
           eventName,
@@ -65,7 +66,7 @@ describe('~/vue_merge_request_widget/components/widget/telemetry.js', () => {
             ...additionalPayload,
           }),
         );
-      },
-    );
+      });
+    });
   });
 });

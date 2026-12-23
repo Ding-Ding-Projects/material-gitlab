@@ -61,6 +61,9 @@ describe('Actions', () => {
       propsData: {
         scan,
       },
+      provide: {
+        projectPath: 'group/project',
+      },
     });
   };
 
@@ -166,6 +169,6 @@ describe('Actions', () => {
     const viewScanResultsButton = findViewScanResultsButton();
 
     expect(viewScanResultsButton.exists()).toBe(true);
-    expect(viewScanResultsButton.attributes('href')).toBe(`${scan.path}/security`);
+    expect(viewScanResultsButton.attributes('href')).toBe('/group/project/-/pipelines/1/security');
   });
 });

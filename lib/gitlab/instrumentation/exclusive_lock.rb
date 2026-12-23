@@ -3,42 +3,35 @@
 module Gitlab
   module Instrumentation
     class ExclusiveLock
+      extend RequestStoreCounters
+
       EXCLUSIVE_LOCK_REQUESTED_COUNT = :exclusive_lock_requested_count
       EXCLUSIVE_LOCK_WAIT_DURATION = :exclusive_lock_wait_duration_s
       EXCLUSIVE_LOCK_HOLD_DURATION = :exclusive_lock_hold_duration_s
 
       class << self
         def requested_count
-          ::Gitlab::SafeRequestStore[EXCLUSIVE_LOCK_REQUESTED_COUNT] || 0
+          counter_value(EXCLUSIVE_LOCK_REQUESTED_COUNT)
         end
 
         def increment_requested_count
-          return unless Gitlab::SafeRequestStore.active?
-
-          ::Gitlab::SafeRequestStore[EXCLUSIVE_LOCK_REQUESTED_COUNT] ||= 0
-          ::Gitlab::SafeRequestStore[EXCLUSIVE_LOCK_REQUESTED_COUNT] += 1
+          increment_counter(EXCLUSIVE_LOCK_REQUESTED_COUNT)
         end
 
         def wait_duration
-          ::Gitlab::SafeRequestStore[EXCLUSIVE_LOCK_WAIT_DURATION] || 0
+          counter_value(EXCLUSIVE_LOCK_WAIT_DURATION)
         end
 
         def add_wait_duration(duration)
-          return unless Gitlab::SafeRequestStore.active?
-
-          ::Gitlab::SafeRequestStore[EXCLUSIVE_LOCK_WAIT_DURATION] ||= 0
-          ::Gitlab::SafeRequestStore[EXCLUSIVE_LOCK_WAIT_DURATION] += duration
+          increment_counter(EXCLUSIVE_LOCK_WAIT_DURATION, duration)
         end
 
         def hold_duration
-          ::Gitlab::SafeRequestStore[EXCLUSIVE_LOCK_HOLD_DURATION] || 0
+          counter_value(EXCLUSIVE_LOCK_HOLD_DURATION)
         end
 
         def add_hold_duration(duration)
-          return unless Gitlab::SafeRequestStore.active?
-
-          ::Gitlab::SafeRequestStore[EXCLUSIVE_LOCK_HOLD_DURATION] ||= 0
-          ::Gitlab::SafeRequestStore[EXCLUSIVE_LOCK_HOLD_DURATION] += duration
+          increment_counter(EXCLUSIVE_LOCK_HOLD_DURATION, duration)
         end
       end
 

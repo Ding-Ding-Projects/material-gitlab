@@ -7,6 +7,6 @@ RSpec.shared_examples 'code highlight' do
 
   it 'has highlighted code', :js do
     wait_for_requests
-    expect(subject).to have_selector(".js-syntax-highlight")
+    expect(subject).to have_css(".js-syntax-highlight")
   end
 end

@@ -55,17 +55,21 @@ module EE
       condition(:code_suggestions_enabled_for_user) do
         next false unless @user
 
-        @user.allowed_to_use?(:code_suggestions)
+        ::Ai::UserAuthorizer.for(@user).allowed_to_use?(:code_suggestions)
       end
 
       condition(:ai_features_banned) do
         ::Gitlab::CurrentSettings.duo_never_on?
       end
 
+      condition(:duo_code_suggestions_enabled, scope: :global) do
+        ::Gitlab::CurrentSettings.duo_code_suggestions_enabled
+      end
+
       condition(:user_allowed_to_use_glab_ask_git_command) do
         next false unless @user
 
-        @user.allowed_to_use?(:glab_ask_git_command, licensed_feature: :glab_ask_git_command)
+        ::Ai::UserAuthorizer.for(@user).allowed_to_use?(:glab_ask_git_command, licensed_feature: :glab_ask_git_command)
       end
 
       rule { ~ai_features_banned & user_allowed_to_use_glab_ask_git_command }.policy do
@@ -75,13 +79,13 @@ module EE
       condition(:duo_classic_chat_enabled_for_user) do
         next false unless @user
 
-        @user.allowed_to_use?(:chat, unit_primitive_name: :duo_classic_chat)
+        ::Ai::UserAuthorizer.for(@user).allowed_to_use?(:chat, unit_primitive_name: :duo_classic_chat)
       end
 
       condition(:duo_agentic_chat_enabled_for_user) do
         next false unless @user
 
-        @user.allowed_to_use?(:agentic_chat, unit_primitive_name: :duo_chat)
+        ::Ai::UserAuthorizer.for(@user).allowed_to_use?(:agentic_chat, unit_primitive_name: :duo_chat)
       end
 
       condition(:user_belongs_to_paid_namespace) do
@@ -110,7 +114,7 @@ module EE
       condition(:self_hosted_models_allowed) do
         next false if ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
 
-        next false unless self_hosted_enabled_for_dedicated?
+        next false unless ::Gitlab::AiGateway.self_hosted_enabled_for_dedicated?
 
         next false if ::Ai::AmazonQ.connected?
 
@@ -133,8 +137,15 @@ module EE
 
       rule { ~anonymous & operations_dashboard_available }.enable :read_operations_dashboard
 
+      condition(:gitlab_intelligence_enabled, scope: :user) do
+        ::Feature.enabled?(:explore_gitlab_intelligence, @user)
+      end
+
+      rule { ~anonymous }.enable :read_gitlab_intelligence
+      rule { ~gitlab_intelligence_enabled }.prevent :read_gitlab_intelligence
+
       condition(:ai_catalog_available, scope: :user) do
-        ::Ai::Catalog.available?(@user)
+        ::Ai::Catalog.available_for_user?(@user)
       end
 
       rule { ai_catalog_available }.policy do
@@ -148,17 +159,20 @@ module EE
 
       rule { ~anonymous & abuse_notification_email_present }.enable :report_ai_catalog_item
 
+      # A self-hosted AI gateway reports Duo usage with a service account token, never a person's.
+      rule { service_account }.enable :create_ai_billable_usage_event
+
       condition(:remote_development_feature_licensed) do
         License.feature_available?(:remote_development)
       end
 
       condition(:has_admin_custom_role, scope: :user) do
-        MemberRole.all_customizable_admin_permission_keys.any? do |ability|
+        ::Gitlab::CustomRoles::Definition.admin.keys.any? do |ability|
           custom_role_ability(@user).allowed?(ability)
         end
       end
 
-      MemberRole.all_customizable_admin_permission_keys.each do |ability|
+      ::Gitlab::CustomRoles::Definition.admin.each_key do |ability|
         desc "Admin custom role that enables #{ability.to_s.tr('_', ' ')}"
         condition(:"custom_role_enables_#{ability}") do
           custom_role_ability(@user).allowed?(ability)
@@ -174,10 +188,27 @@ module EE
           ::Gitlab::Geo.enabled?
       end
 
+      # No :orbit license check: an unlicensed admin still opens the Admin Orbit
+      # page, where it shows "not available" and a link to contact sales.
       condition(:admin_knowledge_graph_settings_available) do
         next false if ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
 
-        ::Analytics::KnowledgeGraph.enabled_for?(@user) && License.feature_available?(:orbit)
+        ::Analytics::KnowledgeGraph.enabled_for?(@user)
+      end
+
+      condition(:orbit_instance_eligible, scope: :global) do
+        ::Analytics::Orbit::Billing.instance_account.eligible?
+      end
+
+      condition(:orbit_self_managed, scope: :global) do
+        !::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
+      end
+
+      # CDot bills the Orbit trial to the instance, so only an admin starts it.
+      condition(:orbit_instance_trial_offered, scope: :global) do
+        !::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions) &&
+          ::Analytics::KnowledgeGraph.service_configured? &&
+          ::Analytics::Orbit::Billing.instance_account.trial_offered?
       end
 
       condition(:enterprise_user_disallowed_personal_snippets) { @user.enterprise_group&.disallow_personal_snippets? }
@@ -187,8 +218,9 @@ module EE
       end
 
       rule { admin & instance_devops_adoption_available }.policy do
-        enable :manage_devops_adoption_namespaces
-        enable :view_instance_devops_adoption
+        enable :create_devops_adoption_namespace
+        enable :delete_devops_adoption
+        enable :read_devops_adoption
       end
 
       condition(:instance_secrets_manager_enrollment_allowed) do
@@ -201,28 +233,58 @@ module EE
         enable :read_secrets_manager_enrollment
       end
 
+      condition(:instance_secrets_manager_paid_experience_allowed) do
+        ::SecretsManagement::InstanceEnrollment.paid_experience_allowed?
+      end
+
+      # The instance-wide trial and paid add-on are billing actions on the
+      # instance's subscription, so they are reserved for instance admins: a
+      # top-level group Owner must not reach them through the group mutations.
+      rule { admin & instance_secrets_manager_paid_experience_allowed }.policy do
+        enable :start_secrets_manager_trial
+        enable :read_secrets_manager_entitlement
+        enable :enable_secrets_manager_add_on
+      end
+
       rule { admin }.policy do
-        enable :admin_add_on_purchase
+        enable :create_add_on_assignment
+        enable :delete_add_on_assignment
         enable :read_add_on_purchase
         enable :delete_license
         enable :update_gitlab_subscription
+        enable :update_compute_minutes_quota
         enable :read_admin_subscription
         enable :read_admin_data_management
-        enable :read_admin_knowledge_graph_settings
+        enable :read_knowledge_graph_setting
+        enable :update_knowledge_graph_setting
         enable :read_all_geo
         enable :read_all_workspaces
         enable :read_cloud_connector_status
         enable :read_jobs_statistics
+        enable :read_license
         enable :read_licenses
+        enable :read_member_approval
         enable :read_runner_usage
         enable :read_ldap_admin_role_link
         enable :read_namespace_duo_availability
         enable :create_ldap_admin_role_link
         enable :delete_ldap_admin_role_link
-        enable :manage_self_hosted_models_settings
+        enable :read_ai_self_hosted_model
+        enable :create_ai_self_hosted_model
+        enable :update_ai_self_hosted_model
+        enable :delete_ai_self_hosted_model
+        enable :check_ai_self_hosted_model_connection
+        enable :read_duo_setting
+        enable :read_ai_feature_setting
+        enable :update_ai_feature_setting
+        enable :read_ai_self_hosted_model_setting
+        enable :update_ai_self_hosted_model_setting
+        enable :create_functional_verification_workflow
+        enable :read_functional_verification_check
         enable :read_dap_self_hosted_model
         enable :update_dap_self_hosted_model
-        enable :manage_instance_model_selection
+        enable :read_model_selection
+        enable :update_model_selection
         enable :read_model_selection_allowlist
         enable :update_model_selection_allowlist
         enable :read_enterprise_ai_analytics
@@ -232,15 +294,50 @@ module EE
         enable :clear_active_context_dead_queue
         enable :replay_active_context_dead_queue
         enable :update_ai_gateway_timeout
+        enable :read_incident_management_oncall_schedule
+        enable :read_incident_management_escalation_policy
       end
 
       rule { ~instance_model_configuration_allowed }.policy do
-        prevent :manage_self_hosted_models_settings
-        prevent :manage_instance_model_selection
+        prevent :read_ai_self_hosted_model
+        prevent :create_ai_self_hosted_model
+        prevent :update_ai_self_hosted_model
+        prevent :delete_ai_self_hosted_model
+        prevent :check_ai_self_hosted_model_connection
+        prevent :read_ai_feature_setting
+        prevent :update_ai_feature_setting
+        prevent :read_ai_self_hosted_model_setting
+        prevent :update_ai_self_hosted_model_setting
+        prevent :create_functional_verification_workflow
+        prevent :read_functional_verification_check
+        prevent :read_model_selection
+        prevent :update_model_selection
       end
 
-      rule { ~self_hosted_models_allowed }.prevent :manage_self_hosted_models_settings
-      rule { ~instance_model_selection_available }.prevent :manage_instance_model_selection
+      rule { ~self_hosted_models_allowed }.policy do
+        prevent :read_ai_self_hosted_model
+        prevent :create_ai_self_hosted_model
+        prevent :update_ai_self_hosted_model
+        prevent :delete_ai_self_hosted_model
+        prevent :check_ai_self_hosted_model_connection
+        prevent :read_ai_self_hosted_model_setting
+        prevent :update_ai_self_hosted_model_setting
+        prevent :create_functional_verification_workflow
+        prevent :read_functional_verification_check
+      end
+
+      rule { ~instance_model_selection_available }.policy do
+        prevent :read_model_selection
+        prevent :update_model_selection
+      end
+
+      # Feature settings choose between self-hosted models and GitLab-managed models, so they stay
+      # available while either is.
+      rule { ~self_hosted_models_allowed & ~instance_model_selection_available }.policy do
+        prevent :read_ai_feature_setting
+        prevent :update_ai_feature_setting
+      end
+
       rule { ~self_hosted_dap_allowed }.policy do
         prevent :read_dap_self_hosted_model
         prevent :update_dap_self_hosted_model
@@ -275,10 +372,6 @@ module EE
 
       rule { ~clickhouse_main_database_available }.prevent :read_runner_usage
 
-      rule { ~anonymous }.policy do
-        enable :view_productivity_analytics
-      end
-
       rule { ~(admin | allow_to_manage_default_branch_protection) }.policy do
         prevent :create_group_with_default_branch_protection
       end
@@ -289,12 +382,17 @@ module EE
       rule { ~top_level_group_creation_enabled }.prevent :create_group_via_api
 
       rule { admin & instance_external_audit_events_enabled }.policy do
-        enable :admin_instance_external_audit_events
+        enable :create_audit_event_streaming_destination
+        enable :read_audit_event_streaming_destination
+        enable :update_audit_event_streaming_destination
+        enable :delete_audit_event_streaming_destination
       end
 
       rule do
         code_suggestions_licensed & ~ai_features_banned & code_suggestions_enabled_for_user
       end.enable :access_code_suggestions
+
+      rule { ~duo_code_suggestions_enabled }.prevent :access_code_suggestions
 
       rule do
         ~ai_features_banned & duo_classic_chat_enabled_for_user
@@ -332,12 +430,17 @@ module EE
       rule { custom_role_enables_read_admin_subscription }.policy do
         enable :read_admin_subscription
         enable :read_billable_member
+        enable :read_license
         enable :read_licenses
       end
 
       rule { custom_role_enables_read_admin_users }.policy do
         enable :read_admin_users
+        enable :read_user_access_level
       end
+
+      # Instance auditors have no role YAML scope for instance-level permissions.
+      rule { auditor }.enable :read_user_access_level
 
       rule { custom_role_enables_read_admin_groups }.policy do
         enable :read_admin_groups
@@ -358,8 +461,10 @@ module EE
       condition(:allowed_to_use_model_proxy, scope: :user) do
         next false unless @user
 
-        @user.allowed_to_use?(:duo_agent_platform, unit_primitive_name: :ai_gateway_model_provider_proxy) ||
-          @user.duo_agent_platform_enabled_via_credits?
+        authorizer = ::Ai::UserAuthorizer.for(@user)
+
+        authorizer.allowed_to_use?(:duo_agent_platform, unit_primitive_name: :ai_gateway_model_provider_proxy) ||
+          authorizer.duo_agent_platform_enabled_via_credits?
       end
 
       rule { direct_access_enabled & allowed_to_use_model_proxy }.policy do
@@ -368,9 +473,19 @@ module EE
 
       rule { ~data_management_available }.prevent :read_admin_data_management
 
-      rule do
-        ~admin_knowledge_graph_settings_available
-      end.prevent :read_admin_knowledge_graph_settings
+      rule { ~admin_knowledge_graph_settings_available }.policy do
+        prevent :read_knowledge_graph_setting
+        prevent :update_knowledge_graph_setting
+      end
+
+      # The Admin Orbit page opens without the license, but only an eligible instance changes the settings.
+      rule { ~orbit_instance_eligible }.prevent :update_knowledge_graph_setting
+
+      rule { admin & orbit_instance_trial_offered }.enable :start_orbit_trial
+      rule { admin & orbit_self_managed }.policy do
+        enable :read_orbit_instance_access
+        enable :read_orbit_trial
+      end
 
       desc "User can designate account beneficiaries: manager and successor"
       condition(:designated_account_beneficiaries_available, scope: :user) do
@@ -387,6 +502,7 @@ module EE
       end
 
       rule { default_duo_group_assignment_available }.enable :assign_default_duo_group
+      rule { ai_features_banned }.prevent :assign_default_duo_group
 
       desc "User can update a governing Orbit (Knowledge Graph) namespace setting"
       condition(:governing_knowledge_graph_namespace_update_available) do
@@ -395,6 +511,13 @@ module EE
 
       rule { governing_knowledge_graph_namespace_update_available }
         .enable :update_governing_knowledge_graph_namespace
+
+      desc "Instance has read_dedicated_hosted_runner_usage feature available"
+      condition(:dedicated_hosted_runner_usage_available) do
+        ::Gitlab::Dedicated.feature_available?(:read_dedicated_hosted_runner_usage)
+      end
+
+      rule { dedicated_hosted_runner_usage_available & admin }.enable :read_dedicated_hosted_runner_usage
     end
 
     # Check whether a user is allowed to use Duo Chat powered by self-hosted models
@@ -414,24 +537,17 @@ module EE
       end
     end
 
-    def self_hosted_enabled_for_dedicated?
-      ::Gitlab::Utils.to_boolean(ENV.fetch('ALLOW_DEDICATED_SELF_HOSTED_AIGW', false)) ||
-        !::Gitlab::CurrentSettings.gitlab_dedicated_instance?
-    end
-
     def can_assign_default_duo_group?
       return false if ::Ai::AmazonQ.connected?
 
-      return false unless user.user_preference.duo_default_namespace_candidates.exists?
-
-      ::Gitlab::CurrentSettings.current_application_settings.duo_features_enabled
+      user.user_preference.duo_default_namespace_candidates.exists?
     end
 
     def can_update_governing_knowledge_graph_namespace?
       return false unless ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
       return false unless ::Feature.enabled?(:knowledge_graph_billing, user)
 
-      ::Analytics::KnowledgeGraph::GoverningNamespaceFinder.new(user).candidates.exists?
+      ::Analytics::KnowledgeGraph::GoverningNamespaceFinder.for(user).candidates.exists?
     end
   end
 end

@@ -49,12 +49,12 @@ RSpec.describe 'Projects > Members > Manage groups', feature_category: :groups_a
       let(:user) { create(:user) }
       let(:project) { create(:project, group: group) }
 
-      context 'shared project group has membership restricted by allowed email domains' do
+      context 'when the shared project group has membership restricted by allowed email domains' do
         before do
           create(:allowed_email_domain, group: group.root_ancestor, domain: 'gitlab.com')
         end
 
-        context 'shared with group with a subset of allowed email domains' do
+        context 'when shared with a group with a subset of allowed email domains' do
           before do
             create(:allowed_email_domain, group: group_to_add.root_ancestor, domain: 'gitlab.com')
           end
@@ -62,7 +62,7 @@ RSpec.describe 'Projects > Members > Manage groups', feature_category: :groups_a
           it_behaves_like 'adds group without validation error'
         end
 
-        context 'shared with group containing domains outside the shared group allowed email domains' do
+        context 'when shared with a group containing domains outside the shared group allowed email domains' do
           before do
             create(:allowed_email_domain, group: group_to_add.root_ancestor, domain: 'example.com')
           end
@@ -70,13 +70,13 @@ RSpec.describe 'Projects > Members > Manage groups', feature_category: :groups_a
           it_behaves_like 'inviting group fails with allowed email domain error'
         end
 
-        context 'shared with group does not have membership restricted by allowed domains' do
+        context 'when the shared with group does not have membership restricted by allowed domains' do
           it_behaves_like 'inviting group fails with allowed email domain error'
         end
       end
 
-      context 'shared project group does not have membership restricted by allowed domains' do
-        context 'shared with group has membership restricted by allowed email domains' do
+      context 'when the shared project group does not have membership restricted by allowed domains' do
+        context 'when the shared with group has membership restricted by allowed email domains' do
           before do
             create(:allowed_email_domain, group: group_to_add.root_ancestor, domain: 'example.com')
           end
@@ -84,34 +84,34 @@ RSpec.describe 'Projects > Members > Manage groups', feature_category: :groups_a
           it_behaves_like 'adds group without validation error'
         end
 
-        context 'shared with group does not have membership restricted by allowed domains' do
+        context 'when the shared with group does not have membership restricted by allowed domains' do
           it_behaves_like 'adds group without validation error'
         end
       end
     end
 
-    context 'shared project group is the root ancestor' do
+    context 'when the shared project group is the root ancestor' do
       let(:group) { create(:group) }
       let(:group_to_add) { create(:group) }
 
       it_behaves_like 'restricted membership by email domain'
     end
 
-    context 'shared project group is a subgroup' do
+    context 'when the shared project group is a subgroup' do
       let(:group) { create(:group, parent: create(:group)) }
       let(:group_to_add) { create(:group) }
 
       it_behaves_like 'restricted membership by email domain'
     end
 
-    context 'shared with group is a subgroup' do
+    context 'when the shared with group is a subgroup' do
       let(:group) { create(:group) }
       let(:group_to_add) { create(:group, parent: create(:group)) }
 
       it_behaves_like 'restricted membership by email domain'
     end
 
-    context 'shared project group and shared with group are subgroups' do
+    context 'when the shared project group and shared with group are subgroups' do
       let(:group) { create(:group, parent: create(:group)) }
       let(:group_to_add) { create(:group, parent: create(:group)) }
 

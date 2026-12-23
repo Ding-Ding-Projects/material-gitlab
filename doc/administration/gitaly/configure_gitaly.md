@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Gitaly
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Configure Gitaly
 ---
 
@@ -60,7 +60,7 @@ By default, Gitaly is run on the same server as Gitaly clients and is
 configured as described previously. Single-server installations are best served by
 this default configuration used by:
 
-- [Linux package installations](https://docs.gitlab.com/omnibus/).
+- [Linux package installations](../../install/package/_index.md).
 - [Self-compiled installations](../../install/self_compiled/_index.md).
 
 However, Gitaly can be deployed to its own server, which can benefit GitLab installations that span
@@ -107,13 +107,13 @@ The following list depicts the network architecture of Gitaly:
   nodes.
 
 The following diagram illustrates communication between Gitaly servers and GitLab Rails showing
-the default ports for HTTP and HTTPs communication.
+the default ports for HTTP and HTTPS communication.
 
 ![Two Gitaly servers and a GitLab Rails exchanging information.](img/gitaly_network_v13_9.png)
 
 > [!warning]
 > Gitaly servers must not be exposed to the public internet as Gitaly network traffic is unencrypted
-> by default. The use of firewall is highly recommended to restrict access to the Gitaly server.
+> by default. The use of a firewall is highly recommended to restrict access to the Gitaly server.
 > Another option is to [use TLS](tls_support.md).
 
 In the following sections, we describe how to configure two Gitaly servers with secret token
@@ -148,8 +148,8 @@ To configure Gitaly servers, you must:
 
 The `git` user must be able to read, write, and set permissions on the configured storage path.
 
-To avoid downtime while rotating the Gitaly token, you can temporarily disable authentication using the `gitaly['auth_transitioning']` setting. For more information, see
-[enable auth transitioning mode](#enable-auth-transitioning-mode).
+To avoid downtime while rotating the Gitaly token, you can temporarily turn off authentication with
+[auth transitioning mode](#enable-auth-transitioning-mode).
 
 #### Configure authentication
 
@@ -210,17 +210,9 @@ Gitaly and GitLab use two shared secrets for authentication:
      1. On all nodes running GitLab Rails, edit `/etc/gitlab/gitlab.rb`.
      1. Replace `GITLAB_SHELL_SECRET_TOKEN` with the real secret:
 
-        - GitLab 17.5 and later:
-
-          ```ruby
-          gitaly['gitlab_secret'] = 'GITLAB_SHELL_SECRET_TOKEN'
-          ```
-
-        - GitLab 17.4 and earlier:
-
-          ```ruby
-          gitlab_shell['secret_token'] = 'GITLAB_SHELL_SECRET_TOKEN'
-          ```
+        ```ruby
+        gitlab_shell['secret_token'] = 'GITLAB_SHELL_SECRET_TOKEN'
+        ```
 
      1. On all nodes running Gitaly, edit `/etc/gitlab/gitlab.rb`.
      1. Replace `GITLAB_SHELL_SECRET_TOKEN` with the real secret:
@@ -399,8 +391,11 @@ connections):
 1. Confirm that Gitaly can perform callbacks to the GitLab internal API:
 
    ```shell
-   sudo -u git -- /opt/gitlab/embedded/bin/gitaly check /var/opt/gitlab/gitaly/config.toml
+   sudo /opt/gitlab/embedded/bin/chpst -e /opt/gitlab/etc/gitaly/env -u git:git /opt/gitlab/embedded/bin/gitaly check /var/opt/gitlab/gitaly/config.toml
    ```
+
+   The `chpst -e` option runs the check with the environment variables of the Gitaly service, such as `SSL_CERT_DIR`.
+   The check then trusts the same certificates as the service.
 
 {{< /tab >}}
 
@@ -466,7 +461,7 @@ connections):
 
 ### Configure Gitaly clients
 
-As the final step, you must update Gitaly clients to switch from using local Gitaly service to use
+As the final step, you must update Gitaly clients to switch from using a local Gitaly service to use
 the Gitaly servers you just configured.
 
 > [!note]
@@ -620,7 +615,7 @@ gitaly['configuration'] = {
 ```
 
 `path` can be included only for storage shards on the local Gitaly server.
-If it's excluded, default Git storage directory is used for that storage shard.
+If it's excluded, the default Git storage directory is used for that storage shard.
 
 ### GitLab requires a default repository storage
 
@@ -643,7 +638,7 @@ only where required.
 
 Disabling Gitaly on the GitLab instance makes sense only when you run GitLab in a custom cluster configuration, where
 Gitaly runs on a separate machine from the GitLab instance. Disabling Gitaly on all machines in the cluster is not
-a valid configuration (some machines much act as Gitaly servers).
+a valid configuration (some machines must act as Gitaly servers).
 
 Disable Gitaly on a GitLab server in one of two ways:
 
@@ -766,6 +761,137 @@ storages = ["default"]
 {{< /tab >}}
 
 {{< /tabs >}}
+
+## Gitaly shutdown and restart behavior
+
+When Gitaly receives a shutdown signal, it logs `starting grace period` and stops its gRPC servers gracefully.
+During the grace period:
+
+- Gitaly rejects new RPCs.
+- In-flight RPCs continue until they complete or until `graceful_restart_timeout` elapses.
+  After the timeout, Gitaly force stops the servers.
+- A second shutdown signal forces an immediate stop.
+  Gitaly logs `wait: second signal received; force shutdown`.
+
+Gitaly treats `SIGTERM` and `SIGINT` as shutdown signals.
+`SIGHUP` depends on how Gitaly is started:
+
+- Linux package instances run Gitaly through `gitaly-wrapper` by default.
+  The wrapper sets `GITALY_UPGRADES_ENABLED=true`, so `SIGHUP` triggers a zero-downtime upgrade instead of a shutdown.
+  Gitaly starts a new process that takes over the existing listeners.
+  When the new process is ready, the old one stops accepting requests, finishes in-flight RPCs, and exits.
+- Helm chart instances and self-compiled instances that start the Gitaly binary directly don't use `gitaly-wrapper`.
+  For these installations, `SIGHUP` is also a shutdown signal.
+
+How you change the timeout depends on the type of instance.
+
+{{< tabs >}}
+
+{{< tab title="Linux package (Omnibus)" >}}
+
+1. Edit `/etc/gitlab/gitlab.rb` and add:
+
+   ```ruby
+   gitaly['configuration'] = {
+     # ...
+     graceful_restart_timeout: '1m',
+   }
+   ```
+
+1. Save the file and reconfigure GitLab.
+
+{{< /tab >}}
+
+{{< tab title="Helm chart (Kubernetes)" >}}
+
+1. Edit your Helm values file and set the timeout in seconds:
+
+   ```yaml
+   gitlab:
+     gitaly:
+       gracefulRestartTimeout: 60
+   ```
+
+1. Upgrade your Helm release.
+
+For more information, see [Gitaly graceful shutdown timeout](kubernetes.md#gitaly-graceful-shutdown-timeout).
+
+{{< /tab >}}
+
+{{< tab title="Self-compiled (source)" >}}
+
+1. Edit `/home/git/gitaly/config.toml` and add:
+
+   ```toml
+   graceful_restart_timeout = "1m"
+   ```
+
+1. Save the file and restart GitLab.
+
+{{< /tab >}}
+
+{{< /tabs >}}
+
+### Set the process supervisor stop timeout
+
+The stop timeout of the process supervisor must be at least as long as `graceful_restart_timeout`.
+Otherwise, the supervisor can stop Gitaly during the grace period before Gitaly finishes its own shutdown.
+
+{{< tabs >}}
+
+{{< tab title="Linux package (Omnibus)" >}}
+
+The runit service for Gitaly sets its stop timeout to the value of `graceful_restart_timeout` plus
+the value of `gitaly['sv_timeout_buffer']`, which defaults to 5 seconds.
+You don't have to configure the runit timeout separately.
+
+{{< /tab >}}
+
+{{< tab title="Helm chart (Kubernetes)" >}}
+
+The chart sets `terminationGracePeriodSeconds` on the Gitaly pod to the value of
+`gracefulRestartTimeout` plus 5 seconds.
+
+{{< /tab >}}
+
+{{< tab title="Self-compiled (source)" >}}
+
+If you run Gitaly under systemd, set `TimeoutStopSec` in the Gitaly unit file to a value greater than or equal to
+the value of `graceful_restart_timeout`.
+For example, for a `graceful_restart_timeout` of `1m`:
+
+```ini
+[Service]
+TimeoutStopSec=90
+```
+
+{{< /tab >}}
+
+{{< /tabs >}}
+
+### Shutdown behavior in a Gitaly Cluster (Praefect)
+
+When a Gitaly node in a Gitaly Cluster (Praefect) stops:
+
+- Gitaly does not notify Praefect that it is stopping.
+  Praefect marks the node as unhealthy only through its health checks.
+- Praefect [elects a new primary](praefect/configure.md#automatic-failover-and-primary-election)
+  only when a request must be served, and only from healthy replicas that are fully up to date.
+  If no such replica exists, the repository is unavailable until the node returns.
+- Replicas that are behind cannot catch up from the node.
+  Replication catch-up fetches from the up-to-date node, which is not available while the node shuts down.
+
+Before you restart a node, see [Before you restart a Gitaly node](praefect/recovery.md#before-you-restart-a-gitaly-node).
+
+### Use client retries during a restart
+
+Gitaly clients can retry requests that fail between the signal and the point at which Praefect marks the node as unhealthy:
+
+- Retries cover this window only when `gitaly_client_max_backoff` is at least the graceful shutdown timeout
+  plus the restart time.
+- Retries do not help with replicas that are behind.
+
+For more information, see [Gitaly client retries](../settings/gitaly_timeouts.md#gitaly-client-retries).
 
 ## Rotate Gitaly authentication token
 
@@ -992,7 +1118,7 @@ uses a unique random string as part of the cache filenames it creates. This mean
 - They do not reuse another process's files.
 
 While the default directory puts the cache files in the same
-file system as your repository data, this is not requirement. You can
+file system as your repository data, this is not a requirement. You can
 put the cache files on a different file system if that works better for
 your infrastructure.
 
@@ -1135,9 +1261,7 @@ Example:
   "pack_objects_cache.generated_bytes": 49533030,
   "pack_objects_cache.hit": "false",
   "pack_objects_cache.key": "123456789",
-  "pack_objects_cache.served_bytes": 49533030,
-  "peer.address": "127.0.0.1",
-  "pid": 8813,
+  "pack_objects_cache.served_bytes": 49533030
 }
 ```
 
@@ -1388,7 +1512,7 @@ You can generate parts of the Gitaly configuration using an external command. Yo
 
 - To configure nodes without having to distribute the full configuration to each of them.
 - To configure using auto-discovery of the node's settings. For example, using DNS entries.
-- To configure secrets at startup of the node, so that don't need to be visible in plain text.
+- To configure secrets at startup of the node, so that they don't need to be visible in plain text.
 
 To generate configuration using an external command, you must provide a script that dumps the
 desired configuration of the Gitaly node in JSON format to its standard output.
@@ -1502,6 +1626,68 @@ go_cloud_url = "azblob://<bucket>"
 
 {{< /tabs >}}
 
+#### Use an Azure Managed Identity
+
+Instead of a Shared Access Key or SAS token, Gitaly can authenticate to
+Azure Blob storage using the Managed Identity attached to the Gitaly node.
+The identity must have the `Storage Blob Data Contributor` role on the
+backup container.
+
+Specify the storage account in the `storage_account` query parameter of
+`go_cloud_url`. Leave `AZURE_STORAGE_KEY`, `AZURE_STORAGE_SAS_TOKEN`, and
+`AZURE_STORAGE_CONNECTION_STRING` unset. When Gitaly finds none of these
+credentials, it authenticates with the Managed Identity attached to the node.
+
+{{< tabs >}}
+
+{{< tab title="Linux package (Omnibus)" >}}
+
+Edit `/etc/gitlab/gitlab.rb` and configure `go_cloud_url`:
+
+```ruby
+gitaly['configuration'] = {
+    backup: {
+        go_cloud_url: 'azblob://<bucket>?storage_account=<azure_storage_account>'
+    }
+}
+```
+
+{{< /tab >}}
+
+{{< tab title="Helm chart (Kubernetes)" >}}
+
+For Helm-based deployments, see the
+[server-side backup documentation for Gitaly chart](https://docs.gitlab.com/charts/charts/gitlab/gitaly/#server-side-backups).
+
+{{< /tab >}}
+
+{{< tab title="Self-compiled (source)" >}}
+
+Edit `/home/git/gitaly/config.toml` and configure `go_cloud_url`:
+
+```toml
+[backup]
+go_cloud_url = "azblob://<bucket>?storage_account=<azure_storage_account>"
+```
+
+{{< /tab >}}
+
+{{< /tabs >}}
+
+To use a user-assigned Managed Identity, also set `AZURE_CLIENT_ID` in the
+environment of the Gitaly process to the client ID of that identity:
+
+```ruby
+gitaly['env'] = {
+    'AZURE_CLIENT_ID' => '<user_assigned_identity_client_id>'
+}
+```
+
+> [!note]
+> Gitaly resolves Managed Identity credentials through the Azure identity chain,
+> which reads `AZURE_CLIENT_ID` and `AZURE_TOKEN_CREDENTIALS` from the environment
+> only. You cannot set these in `go_cloud_url`.
+
 ### Configure Google Cloud storage
 
 Google Cloud storage (GCP) authenticates using Application Default Credentials. Set up Application Default Credentials on each Gitaly server using either:
@@ -1609,12 +1795,15 @@ go_cloud_url = "s3://<bucket>?region=us-west-1"
 
 S3-compatible servers are configured similarly to S3 with the addition of the `endpoint` parameter.
 
-The following parameters are supported:
+The following parameters are commonly used:
 
 - `region`: The AWS region.
-- `endpoint`: The endpoint URL.
-- `disabledSSL`: A value of `true` disables SSL.
-- `s3ForcePathStyle`: A value of `true` forces path-style addressing.
+- `endpoint`: The endpoint URL, including the scheme (for example, `https://s3.example.com:9000`). Use `http://` for plain HTTP (SSL disabled).
+- `use_path_style`: A value of `true` forces path-style addressing. This parameter is required for S3-compatible servers that do not support virtual-hosted-style addressing, or for buckets whose names contain characters that are not valid DNS labels (for example, `_`).
+- `disable_https`: Set to `true` to force plain HTTP against the endpoint. In most cases, prefer putting `http://` in the `endpoint` URL instead, which has the same effect. `disable_https=true` is still accepted by the s3blob driver (AWS SDK for Go v2) and remains useful when the endpoint URL cannot carry a scheme.
+- `request_checksum_calculation`: Controls flexible-checksum behavior. For `endpoint`-based URLs, Gitaly defaults this to `when_required`, which is suitable for most S3-compatible backends. To enable S3 Object Lock on third-party providers, set this to `when_supported`.
+
+For the authoritative list of parameters, see the [Gitaly `gitaly-backup` documentation](https://gitlab.com/gitlab-org/gitaly/-/blob/master/doc/gitaly-backup.md#object-storage) and the [`gocloud.dev` `s3blob` package](https://pkg.go.dev/gocloud.dev/blob/s3blob#hdr-URLs).
 
 {{< tabs >}}
 
@@ -1636,7 +1825,7 @@ gitaly['env'] = {
 }
 gitaly['configuration'] = {
     backup: {
-        go_cloud_url: 's3://<bucket>?region=us-east-1&endpoint=s3.example.com:9000&disableSSL=true&s3ForcePathStyle=true'
+        go_cloud_url: 's3://<bucket>?region=us-east-1&endpoint=https://s3.example.com:9000&use_path_style=true'
     }
 }
 ```
@@ -1649,7 +1838,7 @@ Edit `/home/git/gitaly/config.toml` and configure `go_cloud_url`:
 
 ```toml
 [backup]
-go_cloud_url = "s3://<bucket>?region=us-east-1&endpoint=s3.example.com:9000&disableSSL=true&s3ForcePathStyle=true"
+go_cloud_url = "s3://<bucket>?region=us-east-1&endpoint=https://s3.example.com:9000&use_path_style=true"
 ```
 
 {{< /tab >}}

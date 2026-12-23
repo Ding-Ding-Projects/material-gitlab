@@ -45,23 +45,33 @@ describe('LicenseOverridesModal', () => {
   const findAddButton = () => wrapper.findByTestId('add-override-btn');
 
   describe('show()', () => {
-    it('initializes with one empty row when no overrides exist', () => {
-      createComponent();
-      wrapper.vm.show();
+    describe('when no overrides exist', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(wrapper.vm.localOverrides).toHaveLength(1);
-      expect(wrapper.vm.localOverrides[0].purl).toBe('');
-      expect(wrapper.vm.localOverrides[0].license).toBe('');
-      expect(wrapper.vm.localOverrides[0].mode).toBe(OVERRIDE_MODE_PATCH);
+      it('initializes with one empty row', () => {
+        wrapper.vm.show();
+
+        expect(wrapper.vm.localOverrides).toHaveLength(1);
+        expect(wrapper.vm.localOverrides[0].purl).toBe('');
+        expect(wrapper.vm.localOverrides[0].license).toBe('');
+        expect(wrapper.vm.localOverrides[0].mode).toBe(OVERRIDE_MODE_PATCH);
+      });
     });
 
-    it('initializes with cloned overrides when overrides exist', () => {
-      createComponent({ props: { overrides: mockOverrides } });
-      wrapper.vm.show();
+    describe('when overrides exist', () => {
+      beforeEach(() => {
+        createComponent({ props: { overrides: mockOverrides } });
+      });
 
-      expect(wrapper.vm.localOverrides).toHaveLength(2);
-      expect(wrapper.vm.localOverrides[0].purl).toBe('pkg:pypi/urllib3');
-      expect(wrapper.vm.localOverrides[1].license).toBe('Apache-2.0');
+      it('initializes with cloned overrides', () => {
+        wrapper.vm.show();
+
+        expect(wrapper.vm.localOverrides).toHaveLength(2);
+        expect(wrapper.vm.localOverrides[0].purl).toBe('pkg:pypi/urllib3');
+        expect(wrapper.vm.localOverrides[1].license).toBe('Apache-2.0');
+      });
     });
 
     it('does not mutate the original overrides prop', () => {
@@ -93,30 +103,40 @@ describe('LicenseOverridesModal', () => {
   });
 
   describe('addRow', () => {
-    it('adds a new empty row when add button is clicked', async () => {
-      createComponent();
-      wrapper.vm.show();
-      await nextTick();
+    describe('when add button is clicked', () => {
+      let initialLength;
 
-      const initialLength = wrapper.vm.localOverrides.length;
-      await findAddButton().trigger('click');
+      beforeEach(async () => {
+        createComponent();
+        wrapper.vm.show();
+        await nextTick();
 
-      expect(wrapper.vm.localOverrides).toHaveLength(initialLength + 1);
-      expect(wrapper.vm.localOverrides[initialLength].purl).toBe('');
+        initialLength = wrapper.vm.localOverrides.length;
+        await findAddButton().trigger('click');
+      });
+
+      it('adds a new empty row', () => {
+        expect(wrapper.vm.localOverrides).toHaveLength(initialLength + 1);
+        expect(wrapper.vm.localOverrides[initialLength].purl).toBe('');
+      });
     });
 
-    it('disables the add button when the maximum number of overrides is reached', async () => {
-      createComponent();
-      wrapper.vm.show();
-      wrapper.vm.localOverrides = Array.from({ length: MAX_LICENSE_OVERRIDES }, (_, i) => ({
-        id: `override_${i}`,
-        purl: `pkg:npm/package-${i}`,
-        license: 'MIT',
-        mode: 'patch',
-      }));
-      await nextTick();
+    describe('when the maximum number of overrides is reached', () => {
+      beforeEach(async () => {
+        createComponent();
+        wrapper.vm.show();
+        wrapper.vm.localOverrides = Array.from({ length: MAX_LICENSE_OVERRIDES }, (_, i) => ({
+          id: `override_${i}`,
+          purl: `pkg:npm/package-${i}`,
+          license: 'MIT',
+          mode: 'patch',
+        }));
+        await nextTick();
+      });
 
-      expect(findAddButton().attributes('disabled')).toBeDefined();
+      it('disables the add button', () => {
+        expect(findAddButton().attributes('aria-disabled')).toBe('true');
+      });
     });
 
     it('enables the add button below the maximum', async () => {
@@ -124,7 +144,7 @@ describe('LicenseOverridesModal', () => {
       wrapper.vm.show();
       await nextTick();
 
-      expect(findAddButton().attributes('disabled')).toBeUndefined();
+      expect(findAddButton().attributes('aria-disabled')).toBeUndefined();
     });
   });
 
@@ -156,15 +176,19 @@ describe('LicenseOverridesModal', () => {
       ]);
     });
 
-    it('defaults mode to patch when not set', () => {
-      createComponent();
-      wrapper.vm.show();
+    describe('when mode is not set', () => {
+      beforeEach(() => {
+        createComponent();
+        wrapper.vm.show();
+        wrapper.vm.localOverrides = [{ id: '1', purl: 'pkg:npm/foo', license: 'MIT', mode: '' }];
+      });
 
-      wrapper.vm.localOverrides = [{ id: '1', purl: 'pkg:npm/foo', license: 'MIT', mode: '' }];
-      wrapper.vm.onSave();
+      it('defaults mode to patch', () => {
+        wrapper.vm.onSave();
 
-      const emitted = wrapper.emitted('save');
-      expect(emitted[0][0][0].mode).toBe(OVERRIDE_MODE_PATCH);
+        const emitted = wrapper.emitted('save');
+        expect(emitted[0][0][0].mode).toBe(OVERRIDE_MODE_PATCH);
+      });
     });
 
     it('strips internal id field from emitted overrides', () => {
@@ -178,24 +202,32 @@ describe('LicenseOverridesModal', () => {
       });
     });
 
-    it('does not emit save when duplicate purls exist', () => {
-      createComponent({ props: { overrides: mockOverrides } });
-      wrapper.vm.show();
+    describe('when duplicate purls exist', () => {
+      beforeEach(() => {
+        createComponent({ props: { overrides: mockOverrides } });
+        wrapper.vm.show();
+        wrapper.vm.localOverrides[1].purl = 'pkg:pypi/urllib3';
+      });
 
-      wrapper.vm.localOverrides[1].purl = 'pkg:pypi/urllib3';
-      wrapper.vm.onSave();
+      it('does not emit save', () => {
+        wrapper.vm.onSave();
 
-      expect(wrapper.emitted('save')).toBeUndefined();
+        expect(wrapper.emitted('save')).toBeUndefined();
+      });
     });
 
-    it('does not emit save when a purl has an invalid format', () => {
-      createComponent({ props: { overrides: mockOverrides } });
-      wrapper.vm.show();
+    describe('when a purl has an invalid format', () => {
+      beforeEach(() => {
+        createComponent({ props: { overrides: mockOverrides } });
+        wrapper.vm.show();
+        wrapper.vm.localOverrides[0].purl = INVALID_PURL;
+      });
 
-      wrapper.vm.localOverrides[0].purl = INVALID_PURL;
-      wrapper.vm.onSave();
+      it('does not emit save', () => {
+        wrapper.vm.onSave();
 
-      expect(wrapper.emitted('save')).toBeUndefined();
+        expect(wrapper.emitted('save')).toBeUndefined();
+      });
     });
   });
 
@@ -205,14 +237,20 @@ describe('LicenseOverridesModal', () => {
       wrapper.vm.show();
     });
 
-    it('detects no duplicates when all purls are unique', () => {
-      expect(wrapper.vm.duplicatePurls.size).toBe(0);
+    describe('when all purls are unique', () => {
+      it('detects no duplicates', () => {
+        expect(wrapper.vm.duplicatePurls.size).toBe(0);
+      });
     });
 
-    it('detects duplicate when two rows share the same purl', () => {
-      wrapper.vm.localOverrides[1].purl = 'pkg:pypi/urllib3';
+    describe('when two rows share the same purl', () => {
+      beforeEach(() => {
+        wrapper.vm.localOverrides[1].purl = 'pkg:pypi/urllib3';
+      });
 
-      expect(wrapper.vm.duplicatePurls.has('pkg:pypi/urllib3')).toBe(true);
+      it('detects duplicate', () => {
+        expect(wrapper.vm.duplicatePurls.has('pkg:pypi/urllib3')).toBe(true);
+      });
     });
 
     it('does not flag empty purls as duplicates', () => {
@@ -222,21 +260,29 @@ describe('LicenseOverridesModal', () => {
       expect(wrapper.vm.duplicatePurls.size).toBe(0);
     });
 
-    it('disables the save button when duplicates exist', async () => {
-      wrapper.vm.localOverrides[1].purl = 'pkg:pypi/urllib3';
-      await nextTick();
+    describe('when duplicates exist', () => {
+      beforeEach(async () => {
+        wrapper.vm.localOverrides[1].purl = 'pkg:pypi/urllib3';
+        await nextTick();
+      });
 
-      expect(findModal().props('actionPrimary').attributes.disabled).toBe(true);
+      it('disables the save button', () => {
+        expect(findModal().props('actionPrimary').attributes.disabled).toBe(true);
+      });
     });
 
-    it('enables the save button when duplicates are resolved', async () => {
-      wrapper.vm.localOverrides[1].purl = 'pkg:pypi/urllib3';
-      await nextTick();
+    describe('when duplicates are resolved', () => {
+      beforeEach(async () => {
+        wrapper.vm.localOverrides[1].purl = 'pkg:pypi/urllib3';
+        await nextTick();
+      });
 
-      wrapper.vm.localOverrides[1].purl = 'pkg:npm/lodash';
-      await nextTick();
+      it('enables the save button', async () => {
+        wrapper.vm.localOverrides[1].purl = 'pkg:npm/lodash';
+        await nextTick();
 
-      expect(findModal().props('actionPrimary').attributes.disabled).toBe(false);
+        expect(findModal().props('actionPrimary').attributes.disabled).toBe(false);
+      });
     });
 
     it('returns false from isPurlDuplicate for the duplicate purl', () => {
@@ -245,9 +291,11 @@ describe('LicenseOverridesModal', () => {
       expect(wrapper.vm.isPurlDuplicate('pkg:pypi/urllib3')).toBe(true);
     });
 
-    it('returns false from isPurlDuplicate when purls are unique', () => {
-      wrapper.vm.localOverrides.forEach(({ purl }) => {
-        expect(wrapper.vm.isPurlDuplicate(purl)).toBe(false);
+    describe('when purls are unique', () => {
+      it('returns false from isPurlDuplicate', () => {
+        wrapper.vm.localOverrides.forEach(({ purl }) => {
+          expect(wrapper.vm.isPurlDuplicate(purl)).toBe(false);
+        });
       });
     });
   });
@@ -264,13 +312,17 @@ describe('LicenseOverridesModal', () => {
   });
 
   describe('licenseItemsForRow', () => {
-    it('returns all licenses when no search term', () => {
-      createComponent();
-      wrapper.vm.show();
+    describe('when no search term', () => {
+      beforeEach(() => {
+        createComponent();
+        wrapper.vm.show();
+      });
 
-      const items = wrapper.vm.licenseItemsForRow(0);
+      it('returns all licenses', () => {
+        const items = wrapper.vm.licenseItemsForRow(0);
 
-      expect(items).toHaveLength(mockLicenses.length);
+        expect(items).toHaveLength(mockLicenses.length);
+      });
     });
 
     it('filters licenses by search term', () => {
@@ -283,15 +335,19 @@ describe('LicenseOverridesModal', () => {
       expect(items.some((l) => l.text.includes('MIT'))).toBe(true);
     });
 
-    it('adds a custom entry when search term does not match any license', () => {
-      createComponent();
-      wrapper.vm.show();
-      wrapper.vm.licenseSearchTerms = { 0: 'LicenseRef-Custom' };
+    describe('when search term does not match any license', () => {
+      beforeEach(() => {
+        createComponent();
+        wrapper.vm.show();
+        wrapper.vm.licenseSearchTerms = { 0: 'LicenseRef-Custom' };
+      });
 
-      const items = wrapper.vm.licenseItemsForRow(0);
+      it('adds a custom entry', () => {
+        const items = wrapper.vm.licenseItemsForRow(0);
 
-      expect(items[0].text).toContain('LicenseRef-Custom');
-      expect(items[0].text).toContain('custom');
+        expect(items[0].text).toContain('LicenseRef-Custom');
+        expect(items[0].text).toContain('custom');
+      });
     });
   });
 
@@ -312,14 +368,20 @@ describe('LicenseOverridesModal', () => {
       wrapper.vm.show();
     });
 
-    it('returns the license value when a license is set', () => {
-      expect(wrapper.vm.licenseToggleText(0)).toBe('MIT License');
+    describe('when a license is set', () => {
+      it('returns the license value', () => {
+        expect(wrapper.vm.licenseToggleText(0)).toBe('MIT License');
+      });
     });
 
-    it('returns a placeholder when no license is set', () => {
-      wrapper.vm.localOverrides[0].license = '';
+    describe('when no license is set', () => {
+      beforeEach(() => {
+        wrapper.vm.localOverrides[0].license = '';
+      });
 
-      expect(wrapper.vm.licenseToggleText(0)).toBe('Choose a license');
+      it('returns a placeholder', () => {
+        expect(wrapper.vm.licenseToggleText(0)).toBe('Choose a license');
+      });
     });
   });
 
@@ -329,14 +391,20 @@ describe('LicenseOverridesModal', () => {
       wrapper.vm.show();
     });
 
-    it('returns the license value when a license is set', () => {
-      expect(wrapper.vm.selectedLicenseValue(0)).toBe('MIT License');
+    describe('when a license is set', () => {
+      it('returns the license value', () => {
+        expect(wrapper.vm.selectedLicenseValue(0)).toBe('MIT License');
+      });
     });
 
-    it('returns an empty string when no license is set', () => {
-      wrapper.vm.localOverrides[0].license = '';
+    describe('when no license is set', () => {
+      beforeEach(() => {
+        wrapper.vm.localOverrides[0].license = '';
+      });
 
-      expect(wrapper.vm.selectedLicenseValue(0)).toBe('');
+      it('returns an empty string', () => {
+        expect(wrapper.vm.selectedLicenseValue(0)).toBe('');
+      });
     });
   });
 
@@ -373,27 +441,41 @@ describe('LicenseOverridesModal', () => {
       wrapper.vm.show();
     });
 
-    it('is false when all purls are valid', () => {
-      expect(wrapper.vm.hasFormatErrors).toBe(false);
+    describe('when all purls are valid', () => {
+      it('is false', () => {
+        expect(wrapper.vm.hasFormatErrors).toBe(false);
+      });
     });
 
-    it('is true when a purl has an invalid format', () => {
-      wrapper.vm.localOverrides[0].purl = INVALID_PURL;
+    describe('when a purl has an invalid format', () => {
+      beforeEach(() => {
+        wrapper.vm.localOverrides[0].purl = INVALID_PURL;
+      });
 
-      expect(wrapper.vm.hasFormatErrors).toBe(true);
+      it('is true', () => {
+        expect(wrapper.vm.hasFormatErrors).toBe(true);
+      });
     });
 
-    it('is false when a purl is empty', () => {
-      wrapper.vm.localOverrides[0].purl = '';
+    describe('when a purl is empty', () => {
+      beforeEach(() => {
+        wrapper.vm.localOverrides[0].purl = '';
+      });
 
-      expect(wrapper.vm.hasFormatErrors).toBe(false);
+      it('is false', () => {
+        expect(wrapper.vm.hasFormatErrors).toBe(false);
+      });
     });
 
-    it('disables the save button when a format error exists', async () => {
-      wrapper.vm.localOverrides[0].purl = INVALID_PURL;
-      await nextTick();
+    describe('when a format error exists', () => {
+      beforeEach(async () => {
+        wrapper.vm.localOverrides[0].purl = INVALID_PURL;
+        await nextTick();
+      });
 
-      expect(findModal().props('actionPrimary').attributes.disabled).toBe(true);
+      it('disables the save button', () => {
+        expect(findModal().props('actionPrimary').attributes.disabled).toBe(true);
+      });
     });
   });
 
@@ -444,10 +526,14 @@ describe('LicenseOverridesModal', () => {
       expect(wrapper.vm.purlErrorMessage(0)).toContain('pkg:pypi/urllib3');
     });
 
-    it('returns a duplicate error when the purl is duplicated', () => {
-      wrapper.vm.localOverrides[1].purl = VALID_PURL;
+    describe('when the purl is duplicated', () => {
+      beforeEach(() => {
+        wrapper.vm.localOverrides[1].purl = VALID_PURL;
+      });
 
-      expect(wrapper.vm.purlErrorMessage(0)).toContain('Duplicate');
+      it('returns a duplicate error', () => {
+        expect(wrapper.vm.purlErrorMessage(0)).toContain('Duplicate');
+      });
     });
 
     it('returns empty string for a valid unique purl', () => {

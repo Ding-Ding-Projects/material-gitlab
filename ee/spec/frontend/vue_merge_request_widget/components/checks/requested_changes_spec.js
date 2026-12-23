@@ -89,48 +89,46 @@ describe('Requested changes merge checks component', () => {
     });
   }
 
-  it.each`
+  describe.each`
     canMerge | disabled
     ${true}  | ${undefined}
-    ${false} | ${'disabled'}
-  `(
-    'renders button with disabled attribute as $disabled when canMerge is $canMerge',
-    async ({ canMerge, disabled }) => {
+    ${false} | ${'true'}
+  `('with canMerge set to $canMerge', ({ canMerge, disabled }) => {
+    beforeEach(async () => {
       createComponent({ canMerge });
 
       await waitForPromises();
+    });
 
-      expect(findActionButtons().at(0).attributes('disabled')).toBe(disabled);
-    },
-  );
-
-  it('renders disabled button when canMerge is false', async () => {
-    createComponent({ canMerge: false });
-
-    await waitForPromises();
-
-    expect(findActionButtons().at(0).text()).toBe("Can't bypass");
+    it('renders button with the expected aria-disabled attribute', () => {
+      expect(findActionButtons().at(0).attributes('aria-disabled')).toBe(disabled);
+    });
   });
 
-  it('renders multiple buttons when status is WARNING', async () => {
-    createComponent({ status: 'WARNING' });
+  describe('when canMerge is false', () => {
+    beforeEach(async () => {
+      createComponent({ canMerge: false });
 
-    await waitForPromises();
+      await waitForPromises();
+    });
 
-    expect(findActionButtons()).toHaveLength(2);
-    expect(findActionButtons().at(0).text()).toBe('Bypassed');
-    expect(findActionButtons().at(0).attributes('disabled')).toBe('disabled');
-    expect(findActionButtons().at(1).text()).toBe('Remove');
+    it('renders disabled button', () => {
+      expect(findActionButtons().at(0).text()).toBe("Can't bypass");
+    });
   });
 
-  it('does not render remove button when canMerge is false', async () => {
-    createComponent({ status: 'WARNING', canMerge: false });
+  describe('when status is WARNING and canMerge is false', () => {
+    beforeEach(async () => {
+      createComponent({ status: 'WARNING', canMerge: false });
 
-    await waitForPromises();
+      await waitForPromises();
+    });
 
-    expect(findActionButtons()).toHaveLength(1);
-    expect(findActionButtons().at(0).text()).toBe('Bypassed');
-    expect(findActionButtons().at(0).attributes('disabled')).toBe('disabled');
+    it('does not render remove button', () => {
+      expect(findActionButtons()).toHaveLength(1);
+      expect(findActionButtons().at(0).text()).toBe('Bypassed');
+      expect(findActionButtons().at(0).attributes('aria-disabled')).toBe('true');
+    });
   });
 
   describe('when status is FAILED', () => {
@@ -150,24 +148,31 @@ describe('Requested changes merge checks component', () => {
       });
     });
 
-    it('shows confirm modal when clicking bypass button', async () => {
-      findActionButtons().at(0).vm.$emit('click');
+    describe('when clicking bypass button', () => {
+      beforeEach(async () => {
+        findActionButtons().at(0).vm.$emit('click');
+        await Vue.nextTick();
+      });
 
-      await Vue.nextTick();
-
-      expect(findGlModal().props('visible')).toBe(true);
+      it('shows confirm modal', () => {
+        expect(findGlModal().props('visible')).toBe(true);
+      });
     });
 
-    it('sends GraphQL mutation when confirming in modal', () => {
-      findGlModal().vm.$emit('primary');
+    describe('when confirming in modal', () => {
+      beforeEach(() => {
+        findGlModal().vm.$emit('primary');
+      });
 
-      expect(updateMergeRequestMutationMock).toHaveBeenCalledWith(
-        expect.objectContaining({
-          iid: '1',
-          overrideRequestedChanges: true,
-          projectPath: 'gitlab-org/gitlab',
-        }),
-      );
+      it('sends GraphQL mutation', () => {
+        expect(updateMergeRequestMutationMock).toHaveBeenCalledWith(
+          expect.objectContaining({
+            iid: '1',
+            overrideRequestedChanges: true,
+            projectPath: 'gitlab-org/gitlab',
+          }),
+        );
+      });
     });
 
     it('renders list of change requesters', () => {
@@ -182,6 +187,13 @@ describe('Requested changes merge checks component', () => {
       await waitForPromises();
     });
 
+    it('renders multiple buttons', () => {
+      expect(findActionButtons()).toHaveLength(2);
+      expect(findActionButtons().at(0).text()).toBe('Bypassed');
+      expect(findActionButtons().at(0).attributes('aria-disabled')).toBe('true');
+      expect(findActionButtons().at(1).text()).toBe('Remove');
+    });
+
     it('renders remove button for modal primary action', async () => {
       findActionButtons().at(0).vm.$emit('click');
 
@@ -192,24 +204,31 @@ describe('Requested changes merge checks component', () => {
       });
     });
 
-    it('shows confirm modal when clicking remove button', async () => {
-      findActionButtons().at(1).vm.$emit('click');
+    describe('when clicking remove button', () => {
+      beforeEach(async () => {
+        findActionButtons().at(1).vm.$emit('click');
+        await Vue.nextTick();
+      });
 
-      await Vue.nextTick();
-
-      expect(findGlModal().props('visible')).toBe(true);
+      it('shows confirm modal', () => {
+        expect(findGlModal().props('visible')).toBe(true);
+      });
     });
 
-    it('sends GraphQL mutation when confirming in modal', () => {
-      findGlModal().vm.$emit('primary');
+    describe('when confirming in modal', () => {
+      beforeEach(() => {
+        findGlModal().vm.$emit('primary');
+      });
 
-      expect(updateMergeRequestMutationMock).toHaveBeenCalledWith(
-        expect.objectContaining({
-          iid: '1',
-          overrideRequestedChanges: false,
-          projectPath: 'gitlab-org/gitlab',
-        }),
-      );
+      it('sends GraphQL mutation', () => {
+        expect(updateMergeRequestMutationMock).toHaveBeenCalledWith(
+          expect.objectContaining({
+            iid: '1',
+            overrideRequestedChanges: false,
+            projectPath: 'gitlab-org/gitlab',
+          }),
+        );
+      });
     });
   });
 
@@ -241,23 +260,30 @@ describe('Requested changes merge checks component', () => {
         expect(findActionButtons()).toHaveLength(2);
       });
 
-      it('shows confirm modal when clicking remove button', async () => {
-        findActionButtons().at(0).vm.$emit('click');
+      describe('when clicking remove button', () => {
+        beforeEach(async () => {
+          findActionButtons().at(0).vm.$emit('click');
+          await Vue.nextTick();
+        });
 
-        await Vue.nextTick();
-
-        expect(findRemoveChangeRequestModel().props('visible')).toBe(true);
+        it('shows confirm modal', () => {
+          expect(findRemoveChangeRequestModel().props('visible')).toBe(true);
+        });
       });
 
-      it('sends GraphQL mutation when confirming in modal', () => {
-        findRemoveChangeRequestModel().vm.$emit('primary');
+      describe('when confirming in modal', () => {
+        beforeEach(() => {
+          findRemoveChangeRequestModel().vm.$emit('primary');
+        });
 
-        expect(removeChangeRequestMutationMock).toHaveBeenCalledWith(
-          expect.objectContaining({
-            iid: '1',
-            projectPath: 'gitlab-org/gitlab',
-          }),
-        );
+        it('sends GraphQL mutation', () => {
+          expect(removeChangeRequestMutationMock).toHaveBeenCalledWith(
+            expect.objectContaining({
+              iid: '1',
+              projectPath: 'gitlab-org/gitlab',
+            }),
+          );
+        });
       });
     });
   });

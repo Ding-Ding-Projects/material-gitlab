@@ -77,10 +77,10 @@ RSpec.describe Gitlab::Database::QueryAnalyzers::GitlabSchemasMetrics, query_ana
 
     with_them do
       around do |example|
-        Gitlab::Database::QueryAnalyzer.instance.within { example.run }
+        Gitlab::Database::QueryAnalyzer.instance.within([analyzer]) { example.run }
       end
 
-      it do
+      it "increments the schemas metrics as expected" do
         allow(::Ci::ApplicationRecord.load_balancer).to receive(:configuration)
           .and_return(Gitlab::Database::LoadBalancing::Configuration.for_model(::Ci::ApplicationRecord))
 

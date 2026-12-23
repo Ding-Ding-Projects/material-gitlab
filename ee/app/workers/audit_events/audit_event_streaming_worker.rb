@@ -26,7 +26,9 @@ module AuditEvents
     def perform(audit_operation, audit_event_id, audit_event_json = nil, model_class = nil)
       return if ::Gitlab::SilentMode.enabled?
 
-      raise ArgumentError, 'audit_event_id and audit_event_json cannot be passed together' if audit_event_id.present? && audit_event_json.present?
+      if audit_event_id.present? && audit_event_json.present?
+        raise ArgumentError, 'audit_event_id and audit_event_json cannot be passed together'
+      end
 
       audit_event = ::AuditEvents::Processor.fetch(
         audit_event_id: audit_event_id,

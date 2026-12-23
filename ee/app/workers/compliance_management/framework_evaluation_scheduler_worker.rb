@@ -15,34 +15,49 @@ module ComplianceManagement
     FRAMEWORK_BATCH_SIZE = 100
     PROJECT_BATCH_SIZE = 100
 
+    # Matches the evaluator's concurrency limit so each wave gets free slots
+    # and the limiter queue stays near empty.
+    WAVE_SIZE = ProjectComplianceEvaluatorWorker::CONCURRENCY_LIMIT
+    # Leaves a 2-hour buffer before the next 12-hourly run; a slow cycle can still spill past it.
+    SPREAD_WINDOW = 10.hours
+    # Caps the gap between waves so small instances are not delayed for hours.
+    MAX_WAVE_DELAY = 5.minutes
+
     def perform
       active_framework_ids = ComplianceManagement::Framework.active_framework_ids
 
       return if active_framework_ids.empty?
 
-      active_framework_ids.each_slice(FRAMEWORK_BATCH_SIZE) do |framework_ids_batch|
-        enqueue_batch_evaluations(framework_ids_batch)
-      end
+      schedule_staggered_evaluations(evaluation_args(active_framework_ids))
     end
 
     private
 
-    def enqueue_batch_evaluations(framework_ids)
-      framework_project_map = ComplianceManagement::ComplianceFramework::ProjectSettings
-                                .framework_project_mappings(framework_ids)
-
-      framework_project_map.each do |framework_id, project_ids|
-        enqueue_framework_projects_evaluation(framework_id, project_ids)
+    def evaluation_args(framework_ids)
+      framework_ids.each_slice(FRAMEWORK_BATCH_SIZE).flat_map do |framework_ids_batch|
+        ComplianceManagement::ComplianceFramework::ProjectSettings
+          .framework_project_mappings(framework_ids_batch)
+          .flat_map do |framework_id, project_ids|
+            project_ids.each_slice(PROJECT_BATCH_SIZE).map { |project_ids_batch| [framework_id, project_ids_batch] }
+          end
       end
     end
 
-    def enqueue_framework_projects_evaluation(framework_id, project_ids)
-      project_ids.each_slice(PROJECT_BATCH_SIZE) do |project_ids_batch|
-        ProjectComplianceEvaluatorWorker.perform_async(
-          framework_id,
-          project_ids_batch
-        )
-      end
+    def schedule_staggered_evaluations(args_list)
+      return if args_list.empty?
+
+      ProjectComplianceEvaluatorWorker.bulk_perform_in( # rubocop:disable Scalability/BulkPerformWithContext -- each job spans a batch of projects, so there is no single project context
+        1.second, # first wave runs right away; bulk_perform_in rejects a zero delay
+        args_list,
+        batch_size: WAVE_SIZE,
+        batch_delay: wave_delay(args_list.size)
+      )
+    end
+
+    def wave_delay(job_count)
+      wave_count = job_count.fdiv(WAVE_SIZE).ceil
+
+      [SPREAD_WINDOW / wave_count, MAX_WAVE_DELAY].min.to_i.clamp(1, nil)
     end
   end
 end

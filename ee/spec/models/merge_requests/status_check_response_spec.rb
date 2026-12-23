@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe MergeRequests::StatusCheckResponse, type: :model, feature_category: :compliance_management do
+RSpec.describe MergeRequests::StatusCheckResponse, feature_category: :compliance_management do
   subject { build(:status_check_response) }
 
   it { is_expected.to belong_to(:merge_request) }
@@ -50,7 +50,7 @@ RSpec.describe MergeRequests::StatusCheckResponse, type: :model, feature_categor
   describe 'callbacks' do
     subject(:response) { create(:status_check_response, status: status, merge_request: merge_request) }
 
-    let_it_be(:merge_request) { create(:merge_request) }
+    let_it_be(:merge_request) { create(:merge_request, :skip_diff_creation) }
 
     describe '#after_save' do
       let(:status) { described_class.statuses[:passed] }

@@ -1,15 +1,16 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require 'faraday'
 
 RSpec.describe Gitlab::Faraday::ErrorCallback do
-  let(:app) { double(:app) }
+  let(:app) { instance_double(Proc) }
   let(:middleware) { described_class.new(app, {}) }
 
   describe '#call' do
     let(:env) { { url: 'http://target.url' } }
 
-    subject { middleware.call(env) }
+    subject(:response) { middleware.call(env) }
 
     context 'with no errors' do
       before do
@@ -26,7 +27,7 @@ RSpec.describe Gitlab::Faraday::ErrorCallback do
 
       context 'with no callback' do
         it 'uses the default callback' do
-          expect { subject }.to raise_error(ArgumentError, 'Kaboom!')
+          expect { response }.to raise_error(ArgumentError, 'Kaboom!')
         end
       end
 

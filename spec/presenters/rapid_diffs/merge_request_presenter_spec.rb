@@ -75,7 +75,7 @@ RSpec.describe ::RapidDiffs::MergeRequestPresenter, feature_category: :code_revi
     let(:diff_files) { instance_double(Gitlab::Git::DiffCollection) }
     let(:diff_collection) { instance_double(Gitlab::Diff::FileCollection::Base, diff_files: diff_files) }
     let(:collection) { diff_collection }
-    let(:expected_diff_options) { diff_options.merge(include_stats: true) }
+    let(:expected_diff_options) { diff_options.merge(include_stats: true, collapse_deleted_files: true) }
 
     subject { presenter.diffs_slice }
 
@@ -167,6 +167,20 @@ RSpec.describe ::RapidDiffs::MergeRequestPresenter, feature_category: :code_revi
       let(:request_params) { {} }
 
       it { is_expected.to be(false) }
+    end
+
+    context 'when merge request has no commits' do
+      before do
+        allow(merge_request).to receive(:has_no_commits?).and_return(true)
+      end
+
+      it { is_expected.to be(true) }
+
+      context 'when commit_id param is set' do
+        let(:request_params) { { commit_id: 'abc123' } }
+
+        it { is_expected.to be(false) }
+      end
     end
 
     context 'when request_params is nil' do
@@ -323,7 +337,10 @@ RSpec.describe ::RapidDiffs::MergeRequestPresenter, feature_category: :code_revi
       end
 
       context 'when linked file is present and page has more diffs to stream' do
-        let(:diff_file) { build(:diff_file, old_path: 'test.txt', new_path: 'test.txt') }
+        let(:diff_file) do
+          build(:diff_file, diff: Gitlab::Git::Diff.new({ old_path: 'test.txt', new_path: 'test.txt', diff: '' }))
+        end
+
         let(:diff_files) do
           raw = instance_double(Gitlab::Git::DiffCollection)
           allow(raw).to receive_messages(first: diff_file, decorate!: raw)
@@ -340,6 +357,20 @@ RSpec.describe ::RapidDiffs::MergeRequestPresenter, feature_category: :code_revi
           expected = "#{base_path}/diffs_stream?diff_id=#{resolved_diff_id}" \
             "&skip_new_path=test.txt&skip_old_path=test.txt&view=inline"
           is_expected.to eq(expected)
+        end
+
+        context 'when the link names only the new path' do
+          let(:diff_file) do
+            build(:diff_file, diff: Gitlab::Git::Diff.new({ old_path: 'old.txt', new_path: 'new.txt', diff: '' }))
+          end
+
+          let(:request_params) { { new_path: 'new.txt' } }
+
+          it 'skips the linked file by both of its paths' do
+            expected = "#{base_path}/diffs_stream?diff_id=#{resolved_diff_id}" \
+              "&skip_new_path=new.txt&skip_old_path=old.txt&view=inline"
+            is_expected.to eq(expected)
+          end
         end
       end
 
@@ -481,8 +512,7 @@ RSpec.describe ::RapidDiffs::MergeRequestPresenter, feature_category: :code_revi
     subject(:method) { presenter_with_user.user_permissions }
 
     before do
-      allow(presenter_with_user).to receive(:can?).with(current_user, :create_note,
-        presenter_with_user.resource).and_return(can_create_note)
+      stub_ability(current_user, presenter_with_user.resource, create_note: can_create_note)
     end
 
     it { is_expected.to include(can_create_note: false) }
@@ -511,6 +541,26 @@ RSpec.describe ::RapidDiffs::MergeRequestPresenter, feature_category: :code_revi
     it 'returns the project custom message when set' do
       allow(project).to receive(:suggestion_commit_message).and_return('Custom: %{file_paths}')
       expect(method).to eq('Custom: %{file_paths}')
+    end
+  end
+
+  describe '#suggestion_commit_message_values' do
+    subject(:method) { presenter.suggestion_commit_message_values }
+
+    it 'returns the values the server fills into the suggestion commit message' do
+      expect(method).to eq(
+        'branch_name' => merge_request.source_branch,
+        'project_name' => project.name,
+        'project_path' => project.path,
+        'username' => current_user.username,
+        'user_full_name' => current_user.name
+      )
+    end
+
+    context 'without a current user' do
+      let(:current_user) { nil }
+
+      it { is_expected.to include('username' => nil, 'user_full_name' => nil) }
     end
   end
 
@@ -554,14 +604,6 @@ RSpec.describe ::RapidDiffs::MergeRequestPresenter, feature_category: :code_revi
     it { is_expected.to eq('/-/abuse_reports/add_category') }
   end
 
-  describe '#new_comment_template_paths' do
-    subject(:method) { presenter.new_comment_template_paths }
-
-    it 'returns the user comment templates entry' do
-      expect(method).to match_array([{ text: 'Your comment templates', href: '/-/profile/comment_templates' }])
-    end
-  end
-
   describe '#versions' do
     let(:request_params) { { diff_id: '10', start_sha: 'abc123' } }
 
@@ -572,7 +614,7 @@ RSpec.describe ::RapidDiffs::MergeRequestPresenter, feature_category: :code_revi
         diff_id: '10',
         start_sha: 'abc123',
         commit_id: nil,
-        only_context_commits: nil
+        only_context_commits: false
       ).and_return(entity)
       expect(entity).to receive(:as_json).and_return({ 'source_versions' => [], 'target_versions' => [] })
 
@@ -601,7 +643,7 @@ RSpec.describe ::RapidDiffs::MergeRequestPresenter, feature_category: :code_revi
         entity = instance_double(RapidDiffs::DiffCompareVersionsEntity)
         expect(RapidDiffs::DiffCompareVersionsEntity).to receive(:represent).with(
           resource,
-          hash_including(only_context_commits: 'true')
+          hash_including(only_context_commits: true)
         ).and_return(entity)
         allow(entity).to receive(:as_json).and_return({})
 

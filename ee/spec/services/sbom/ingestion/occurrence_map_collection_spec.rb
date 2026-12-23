@@ -77,7 +77,7 @@ RSpec.describe Sbom::Ingestion::OccurrenceMapCollection, feature_category: :depe
   before do
     allow(::Security::ProjectTrackedContexts::FindOrCreateService).to receive(:from_pipeline).with(pipeline)
       .and_return(
-        instance_double(::Security::ProjectTrackedContexts::FindOrCreateService, execute: service_response)
+        instance_double(::Security::ProjectTrackedContexts::FindOrCreateService, execute!: service_response)
       )
   end
 
@@ -142,6 +142,21 @@ RSpec.describe Sbom::Ingestion::OccurrenceMapCollection, feature_category: :depe
       it 'raises an error' do
         expect { occurrence_map_collection.to_a }.to raise_error(
           RuntimeError, /Failed to find or create tracked context for project #{project.id}: Some error/
+        )
+      end
+    end
+
+    context 'when another transaction is creating the tracked context' do
+      before do
+        service = instance_double(::Security::ProjectTrackedContexts::FindOrCreateService)
+        allow(service).to receive(:execute!).and_raise(::Security::ProjectTrackedContexts::BusyError, 'Please retry')
+        allow(::Security::ProjectTrackedContexts::FindOrCreateService).to receive(:from_pipeline).with(pipeline)
+          .and_return(service)
+      end
+
+      it 'raises a BusyError so the job is retried' do
+        expect { occurrence_map_collection.to_a }.to raise_error(
+          ::Security::ProjectTrackedContexts::BusyError, 'Please retry'
         )
       end
     end

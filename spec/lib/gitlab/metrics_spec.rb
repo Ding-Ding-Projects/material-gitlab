@@ -87,11 +87,11 @@ RSpec.describe Gitlab::Metrics, :prometheus, feature_category: :scalability do
     using RSpec::Parameterized::TableSyntax
 
     where(:status, :should_record) do
-      100  | false
-      200  | true
-      401  | true
-      nil  | false
-      500  | false
+      100 | false
+      200 | true
+      401 | true
+      nil | false
+      500 | false
       503 | false
       'nothing' | false
     end
@@ -106,12 +106,12 @@ RSpec.describe Gitlab::Metrics, :prometheus, feature_category: :scalability do
     using RSpec::Parameterized::TableSyntax
 
     where(:status, :should_record) do
-      100   | false
-      200   | false
-      401   | false
-      500   | true
-      503   | true
-      nil   | false
+      100 | false
+      200 | false
+      401 | false
+      500 | true
+      503 | true
+      nil | false
       'nothing' | false
     end
 
@@ -302,6 +302,23 @@ RSpec.describe Gitlab::Metrics, :prometheus, feature_category: :scalability do
 
         described_class.initialize_slis!
       end
+    end
+  end
+
+  describe '.preload_sli_modules!', feature_category: :error_budgets do
+    let(:loaded_files) { [] }
+
+    before do
+      allow(described_class).to receive(:require) { |file| loaded_files << file }
+    end
+
+    it 'does not load SLI modules from the ee directory when running as FOSS', :aggregate_failures do
+      allow(GitlabEdition).to receive(:extensions).and_return([])
+
+      described_class.preload_sli_modules!
+
+      expect(loaded_files).to include(Rails.root.join('lib/gitlab/metrics/loose_foreign_keys_slis.rb').to_s)
+      expect(loaded_files).to all(start_with(Rails.root.join('lib').to_s))
     end
   end
 end

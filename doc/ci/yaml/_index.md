@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Authoring
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: CI/CD YAML syntax reference
 description: Pipeline configuration keywords, syntax, examples, and inputs.
 ---
@@ -68,6 +68,7 @@ A GitLab CI/CD pipeline configuration includes:
   | [`coverage`](#coverage)                       | Code coverage settings for a given job. |
   | [`dast_configuration`](#dast_configuration)   | Use configuration from DAST profiles on a job level. |
   | [`dependencies`](#dependencies)               | Restrict which artifacts are passed to a specific job by providing a list of jobs to fetch artifacts from. |
+  | [`description`](#description)                 | Short text that explains the purpose of the job. |
   | [`environment`](#environment)                 | Name of an environment to which the job deploys. |
   | [`extends`](#extends)                         | Configuration entries that this job inherits from. |
   | [`identity`](#identity)                       | Authenticate with third party services using identity federation. |
@@ -107,6 +108,16 @@ or import additional pipeline configuration.
 
 ### `default`
 
+{{< history >}}
+
+- Support for `timeout` [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/213634) in GitLab 19.6 [with a feature flag](../../administration/feature_flags/_index.md) named `ci_default_timeout_inheritance`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of `timeout` in `default` is controlled by a feature flag.
+> For more information, see the history.
+
 You can set global defaults for some keywords. Each default keyword is copied to every job
 that doesn't already have it defined.
 
@@ -128,6 +139,7 @@ the job keyword takes precedence and the default configuration for that keyword 
 - [`retry`](#retry)
 - [`services`](#services)
 - [`tags`](#tags)
+- [`timeout`](#timeout)
 
 **Example of `default`**:
 
@@ -297,7 +309,9 @@ use `include:project` and `include:file`.
 - `include:file` A full file path, or array of file paths, relative to the root directory (`/`).
   The YAML files must have the `.yml` or `.yaml` extension.
 - `include:ref`: Optional. The ref to retrieve the file from. Defaults to the `HEAD` of the project
-  when not specified.
+  when not specified. Can be a branch name, tag name, or commit SHA. To avoid ambiguity between
+  branches and tags with the same name, use a fully qualified ref like `refs/heads/<branch>`
+  or `refs/tags/<tag>`.
 - You can use [certain CI/CD variables](includes.md#use-variables-with-include).
 
 **Example of `include:project`**:
@@ -317,10 +331,13 @@ You can also specify a `ref`:
 ```yaml
 include:
   - project: 'my-group/my-project'
-    ref: main                                      # Git branch
+    ref: refs/heads/main                           # Git branch, fully qualified
     file: '/templates/.gitlab-ci-template.yml'
   - project: 'my-group/my-project'
-    ref: v1.0.0                                    # Git Tag
+    ref: refs/tags/v1.0.0                          # Git tag, fully qualified
+    file: '/templates/.gitlab-ci-template.yml'
+  - project: 'my-group/my-project'
+    ref: main                                      # Git branch or tag, short form
     file: '/templates/.gitlab-ci-template.yml'
   - project: 'my-group/my-project'
     ref: 787123b47f14b552955ca2786bc9542ae66fee5b  # Git SHA
@@ -346,6 +363,10 @@ include:
   - Using a specific SHA hash, which should be the most stable option. Use the
     full 40-character SHA hash to ensure the desired commit is referenced, because
     using a short SHA hash for the `ref` might be ambiguous.
+  - Using a fully qualified ref like `refs/heads/<branch>` or `refs/tags/<tag>` instead of
+    a short name like `main`. A short name can match both a branch and a tag. If both exist,
+    the file is retrieved from the tag, even if you intended to include the file from a
+    protected branch with the same name.
   - Applying both [protected branch](../../user/project/repository/branches/protected.md) and [protected tag](../../user/project/protected_tags.md#prevent-tag-creation-with-branch-names) rules to
     the `ref` in the other project. Protected tags and branches are more likely to pass through change management before changing.
 
@@ -544,8 +565,8 @@ include:
 {{< /history >}}
 
 Use `cache` with `include:remote` to cache the fetched remote file content and reduce HTTP requests.
-When enabled, the remote file is cached for a specified time-to-live (TTL), improving pipeline performance
-for configurations that use the same remote includes repeatedly.
+When enabled, the remote file is cached for a specified time-to-live (TTL).
+This caching improves pipeline performance for configurations that reuse the same remote includes.
 
 Consider the trade-off between performance and freshness when setting cache durations.
 Longer cache durations improve performance but might use stale content if the remote file changes frequently.
@@ -558,7 +579,8 @@ When `cache` is not defined, the remote file is fetched every time.
 
 - `true`: Enable caching with a default time-to-live (TTL) of 1 hour.
 - A duration (string): Valid TTL duration strings use time units
-  like `minutes`, `hours`, or `days` (minimum `1 minute`).
+  like `minutes`, `hours`, or `days` (minimum `1 minute`, maximum `1 day`).
+  Durations longer than `1 day` are cached for `1 day`.
 
 **Example of `include:cache`**:
 
@@ -728,6 +750,13 @@ In this example, if `job2` fails, `job1` is canceled if it is still running and 
 
 #### `workflow:name`
 
+{{< history >}}
+
+- Long names are truncated at 255 characters, [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/632045) in GitLab 19.6 [with a feature flag](../../administration/feature_flags/_index.md) named `ci_truncate_workflow_name`. Enabled by default.
+- [Generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/633739) in GitLab 19.8. Feature flag `ci_truncate_workflow_name` removed.
+
+{{< /history >}}
+
 You can use `name` in `workflow:` to define a name for pipelines.
 
 All pipelines are assigned the defined name. Any leading or trailing spaces in the name are removed.
@@ -767,6 +796,7 @@ workflow:
 
 **Additional details**:
 
+- If the name is longer than 255 characters after CI/CD variable expansion, it is truncated to 255 characters.
 - If the name is an empty string, the pipeline is not assigned a name. A name consisting
   of only CI/CD variables could evaluate to an empty string if all the variables are also empty.
 - `workflow:rules:variables` become [default variables](#default-variables) available in all jobs,
@@ -959,8 +989,7 @@ with `---`.
 
 ### `spec`
 
-Add a `spec` section to the header of a YAML file to configure the behavior of a pipeline
-when a configuration is added to the pipeline with the `include` keyword.
+Add a `spec` section to a YAML file's header to control how the pipeline that includes the file behaves.
 
 Specs must be declared at the top of a configuration file, in a header section separated
 from the rest of the configuration with `---`.
@@ -1004,6 +1033,9 @@ scan-website:
   different input type.
 - A string containing an interpolation block must not exceed 1 MB.
 - The string inside an interpolation block must not exceed 1 KB.
+- A `spec:inputs` section can declare at most 500 inputs. Publishing a CI/CD component
+  version with more inputs fails. For pipelines, the limit is behind the
+  `ci_limit_spec_inputs_count` feature flag, which is disabled by default.
 - You can define input values [when running a new pipeline](../inputs/_index.md#for-a-pipeline).
 
 **Related topics**:
@@ -1045,6 +1077,8 @@ In this example:
 
 **Additional details**:
 
+- A default value can [reference another input](../inputs/_index.md#reference-another-input-in-a-default-value)
+  with the `$[[ inputs.input-id ]]` interpolation format.
 - The pipeline fails with a validation error when the input:
   - Uses both `default` and [`options`](#specinputsoptions), but the default value
     is not one of the listed options.
@@ -1062,7 +1096,7 @@ understand the input.
 **Keyword type**: Header keyword. `spec` must be declared at the top of the configuration file,
 in a header section.
 
-**Supported values**: A string representing the description.
+**Supported values**: A string representing the description. You can use Markdown.
 
 **Example of `spec:inputs:description`**:
 
@@ -1212,6 +1246,8 @@ are available.
 - Fallback rules must define `options` with at least one value.
 - All rules with `options` must also define a `default` value that exists in the `options` list.
 - You cannot use both `rules` and top-level `options` or `default` for the same input.
+- A rule's `default` value can [reference another input](../inputs/_index.md#reference-another-input-in-a-default-value),
+  unless the rule defines `options`.
 
 **Related topics**:
 
@@ -1260,6 +1296,10 @@ spec:
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/206931) in GitLab 18.6 [with a feature flag](../../administration/feature_flags/_index.md) named `ci_file_inputs`. Disabled by default.
 - [Generally available](https://gitlab.com/gitlab-org/gitlab/-/issues/579240) in GitLab 18.9. Feature flag `ci_file_inputs` removed.
+- [Changed](https://gitlab.com/gitlab-org/gitlab/-/issues/590532) in GitLab 19.4 [with a feature flag](../../administration/feature_flags/_index.md) named `ci_spec_include_own_context`. Disabled by default.
+- [Enabled on GitLab.com](https://gitlab.com/gitlab-org/gitlab/-/issues/624232) in GitLab 19.4.
+- [Enabled on GitLab Self-Managed and GitLab Dedicated](https://gitlab.com/gitlab-org/gitlab/-/issues/624232) in GitLab 19.7.
+- [Generally available](https://gitlab.com/gitlab-org/gitlab/-/issues/624232) in GitLab 19.8. Feature flag `ci_spec_include_own_context` removed.
 
 {{< /history >}}
 
@@ -1314,6 +1354,12 @@ deploy:
 - When you include multiple input files, they are merged in the order specified.
 - Supports [`local`](#includelocal), [`remote`](#includeremote), and [`project`](#includeproject) include types.
   Does not support `template`, `component`, or `artifact` includes.
+- Include locations resolve against the repository and ref of the file that contains the `spec` section,
+  not the file that included it.
+  A `local` location is local to the file that declares `spec:include`.
+- You cannot use a `local` location in a file added with [`include:remote`](#includeremote) or
+  [`include:template`](#includetemplate), because those files have no repository to resolve against.
+  Use [`include:project`](#includeproject) instead.
 
 **Related topics**:
 
@@ -1433,7 +1479,7 @@ The following topics explain how to use keywords to configure CI/CD pipelines.
 
 {{< /history >}}
 
-Use `after_script` to define an array of commands to run last, after a job's `before_script` and
+Use `after_script` to define commands to run last, after a job's `before_script` and
 `script` sections complete. `after_script` commands also run when:
 
 - The job is canceled while the `before_script` or `script` sections are still running.
@@ -1446,7 +1492,7 @@ the job configuration takes precedence and the default configuration is not used
 **Keyword type**: Job keyword. You can use it only as part of a job or in the
 [`default` section](#default).
 
-**Supported values**: An array including:
+**Supported values**: A string or an array of strings, including:
 
 - Single line commands.
 - Long commands [split over multiple lines](script.md#split-long-commands).
@@ -1793,7 +1839,7 @@ job:
 - The expiration time period begins when the artifact is uploaded and stored on GitLab.
   If the expiry time is not defined, it defaults to the [instance wide setting](../../administration/settings/continuous_integration.md#set-default-artifacts-expiration).
 - To override the expiration date and protect artifacts from being automatically deleted:
-  - Select **Keep** on the job page.
+  - Select {{< ui text="Job|Keep" >}} on the job page.
   - Set the value of `expire_in` to `never`.
 - If the expiry time is too short, jobs in later stages of a long pipeline might try to fetch
   expired artifacts from earlier jobs. If the artifacts are expired, jobs that try to fetch
@@ -1893,7 +1939,7 @@ with the GitLab UI and API by anonymous users, or Guest and Reporter roles.
 > This option only affects GitLab UI and API access. CI/CD jobs using job tokens
 > could still access artifacts with the runner API, regardless of this setting. To restrict
 > job token access, configure your project's [CI/CD visibility settings](../../user/project/settings/_index.md#configure-project-features-and-permissions)
-> to **Only project members**.
+> to {{< ui text="Only Project Members" >}}.
 
 **Keyword type**: Job keyword. You can use it only as part of a job or in the
 [`default` section](#default).
@@ -1931,7 +1977,7 @@ You cannot use [`artifacts:public`](#artifactspublic) and `artifacts:access` in 
 > This option only affects GitLab UI and API access. CI/CD jobs using job tokens
 > could still access artifacts with the runner API, regardless of this setting. To restrict
 > job token access, configure your project's [CI/CD visibility settings](../../user/project/settings/_index.md#configure-project-features-and-permissions)
-> to **Only project members**.
+> to {{< ui text="Only Project Members" >}}.
 
 **Keyword type**: Job keyword. You can use it only as part of a job.
 
@@ -2056,13 +2102,13 @@ job:
 
 ### `before_script`
 
-Use `before_script` to define an array of commands that should run before each job's
+Use `before_script` to define commands that should run before each job's
 `script` commands, but after [artifacts](#artifacts) are restored.
 
 **Keyword type**: Job keyword. You can use it only as part of a job or in the
 [`default` section](#default).
 
-**Supported values**: An array including:
+**Supported values**: A string or an array of strings, including:
 
 - Single line commands.
 - Long commands [split over multiple lines](script.md#split-long-commands).
@@ -2229,6 +2275,15 @@ cache-job:
 
 ##### `cache:key:files`
 
+{{< history >}}
+
+- File path limit [changed](https://gitlab.com/gitlab-org/gitlab/-/work_items/301161) to 10 in GitLab 19.5 [with a feature flag](../../administration/feature_flags/_index.md) named `increase_ci_cache_key_files_limit`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag. For more information, see the history.
+
 Use `cache:key:files` to generate a new cache key when the content of the specified files change.
 If the content remains unchanged, the cache key remains consistent across branches and pipelines.
 You can reuse caches and rebuild them less often, which speeds up subsequent pipeline runs.
@@ -2238,7 +2293,7 @@ You can reuse caches and rebuild them less often, which speeds up subsequent pip
 
 **Supported values**:
 
-- An array of up to two file paths or patterns.
+- An array of up to 10 file paths or patterns.
 
 CI/CD variables are not supported.
 
@@ -2269,7 +2324,7 @@ use the new cache, instead of rebuilding the dependencies.
 - The cache `key` is a SHA computed from the content of the listed files. If a file doesn't exist, it's ignored in the key calculation.
   If none of the specified files exist, the fallback key is `default`.
 - Wildcard patterns like `**/package.json` can be used.
-- A maximum of two files can be specified. For updates on increasing the number of allowed paths or patterns, see [issue 301161](https://gitlab.com/gitlab-org/gitlab/-/work_items/301161).
+- A maximum of 10 files can be specified.
 
 ---
 
@@ -2309,6 +2364,11 @@ If the commit history changes for these files, a new cache key is computed and a
 - The cache `key` is a SHA computed from the most recent commit for each specified file.
 - If a file doesn't exist, it's ignored in the key calculation.
 - If none of the specified files exist, the fallback key is `default`.
+- Paths use the [path pattern syntax of Git](https://git-scm.com/docs/gitglossary#def_pathspec),
+  not the wildcard patterns that [`cache:key:files`](#cachekeyfiles) uses.
+  In Git path patterns, `*` also matches `/`.
+  For example, `*.lock` matches `.lock` files in all directories,
+  and `**/package.json` does not match a `package.json` file in the root directory.
 - Cannot be used together with [`cache:key:files`](#cachekeyfiles) in the same cache configuration.
 
 ---
@@ -2558,7 +2618,7 @@ MR widget, pipeline job list, and analytics graphs.
 - An RE2 regular expression. Must start and end with `/`. Must match the coverage number.
   May match surrounding text as well, so you don't need to use a regular expression character group
   to capture the exact number.
-  Because it uses RE2 syntax, all groups must be non-capturing.
+  Use a capturing group to select the coverage percentage when the matched line contains other numbers.
 
 **Example of `coverage`**:
 
@@ -2579,6 +2639,7 @@ In this example:
 
 - If there is more than one matched line in the job output, the last line is used.
 - If there are multiple matches in a single line, the last match is used.
+- If the regular expression uses capturing groups, the last matched capture is used as the fragment.
 - If there are multiple coverage numbers in the matched fragment, the first number is used.
 - Leading zeros are removed.
 - Coverage output from [child pipelines](../pipelines/downstream_pipelines.md#parent-child-pipelines)
@@ -2711,6 +2772,46 @@ the [stage](#stages) precedence.
   the dependent job still runs and does not generate an error.
 - If the artifacts of a dependent job are [expired](#artifactsexpire_in) or
   [deleted](../jobs/job_artifacts.md#delete-job-log-and-artifacts), then the job fails.
+
+---
+
+### `description`
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/16481) in GitLab 19.6.
+- Display on the job details page [added](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/272260) in GitLab 19.7.
+
+{{< /history >}}
+
+Use `description` to add a short text that explains the purpose of a job.
+
+**Keyword type**: Job keyword. You can use it only as part of a job.
+
+**Supported values**:
+
+- A string of 128 characters or fewer.
+
+**Example of `description`**:
+
+```yaml
+rspec:
+  script: bundle exec rspec
+  description: Unit tests for the application
+
+rubocop:
+  script: bundle exec rubocop
+  description: Static code analysis
+```
+
+**Additional details**:
+
+- The job details page shows the description in the right sidebar.
+- If the description is empty or contains only whitespace, GitLab ignores it.
+- GitLab does not expand CI/CD variables in the description.
+- The description is processing data, stored with the job configuration.
+  GitLab can delete the description after the pipeline is archived.
+  For more information, see [archive pipelines](../../administration/settings/continuous_integration.md#archive-pipelines).
 
 ---
 
@@ -3206,8 +3307,21 @@ job_with_workload_identity:
 
 ### `id_tokens`
 
+{{< history >}}
+
+- `target_audience` [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/639815) in GitLab 19.7.
+- ID token exchange with the token exchange API:
+  - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/268440) in GitLab 19.6 [with a feature flag](../../administration/feature_flags/_index.md) named `token_exchange_ci_id_token`. Disabled by default.
+  - [Generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/638630) in GitLab 19.7. Feature flag `token_exchange_ci_id_token` removed.
+
+{{< /history >}}
+
 Use `id_tokens` to create [ID tokens](../secrets/id_token_authentication.md) to authenticate with third party services. All
 JWTs created this way support OIDC authentication. The required `aud` sub-keyword is used to configure the `aud` claim for the JWT.
+
+Use the optional `target_audience` sub-keyword to exchange the ID token for a credential
+for another service with the token exchange API.
+The `target_audience` claim names the service the credential is for.
 
 Job configuration and default configuration does not merge together.
 If the pipeline has [`default:id_tokens`](#default) defined, and the job also has `id_tokens`,
@@ -3219,6 +3333,8 @@ the job configuration takes precedence and the default configuration is not used
   - A single string.
   - An array of strings.
   - [CI/CD variables](../variables/where_variables_can_be_used.md#gitlab-ciyml-file).
+- Optional. `target_audience`: A single string of 1 to 255 characters. CI/CD variables are not supported.
+  When you set `target_audience`, `aud` must be only the token exchange URL, `$CI_SERVER_URL/api/v4/token_exchange`. Otherwise, the job fails.
 
 **Example of `id_tokens`**:
 
@@ -3233,6 +3349,9 @@ job_with_id_tokens:
         - https://aws.com
     SIGSTORE_ID_TOKEN:
       aud: sigstore
+    EXCHANGE_ID_TOKEN:
+      aud: $CI_SERVER_URL/api/v4/token_exchange
+      target_audience: gitlab-artifact-registry
   script:
     - command_to_authenticate_with_vault $ID_TOKEN_1
     - command_to_authenticate_with_aws $ID_TOKEN_2
@@ -3749,12 +3868,12 @@ job2:
 ### `interruptible`
 
 Use `interruptible` to configure the [auto-cancel redundant pipelines](../pipelines/settings.md#auto-cancel-redundant-pipelines)
-feature to cancel a job before it completes if a new pipeline on the same ref starts for a newer commit. If the feature
-is disabled, the keyword has no effect. The new pipeline must be for a commit with new changes. For example,
-the **Auto-cancel redundant pipelines** feature has no effect
-if you select **New pipeline** in the UI to run a pipeline for the same commit.
+feature. This feature cancels a job before it completes if a pipeline starts on the same ref for a new commit.
+If disabled, the keyword has no effect.
 
-The behavior of the **Auto-cancel redundant pipelines** feature can be controlled by
+For example, if you rerun a pipeline for the same commit with {{< ui text="Pipeline|New pipeline" >}}, the keyword has no effect.
+
+The behavior of the {{< ui text="Auto-cancel redundant pipelines" >}} feature can be controlled by
 the [`workflow:auto_cancel:on_new_commit`](#workflowauto_cancelon_new_commit) setting.
 
 **Keyword type**: Job keyword. You can use it only as part of a job or in the
@@ -3847,7 +3966,7 @@ In this example, a new pipeline causes a running pipeline to cancel `step-1` and
 - You can add an optional manual job with `interruptible: false` in the first stage of
   a pipeline to allow users to manually prevent a pipeline from being automatically
   canceled. After a user starts the job, the pipeline cannot be canceled by the
-  **Auto-cancel redundant pipelines** feature.
+  {{< ui text="Auto-cancel redundant pipelines" >}} feature.
 - When using `interruptible` with a [trigger job](#trigger):
   - The triggered downstream pipeline is never affected by the trigger job's `interruptible` configuration.
   - If [`workflow:auto_cancel`](#workflowauto_cancelon_new_commit) is set to `conservative`,
@@ -3928,8 +4047,8 @@ This example creates four paths of execution:
   - To have `needs` refer to a subset of parallelized jobs (and not all of the parallelized jobs),
     use the [`needs:parallel:matrix`](#needsparallelmatrix) keyword.
 - You can refer to jobs in the same stage as the job you are configuring.
-- If `needs` refers to a job that might not be added to
-  a pipeline because of `only`, `except`, or `rules`, the pipeline might fail to create. Use the [`needs:optional`](#needsoptional) keyword to resolve a failed pipeline creation.
+- If `needs` refers to a job that might be excluded from the pipeline by `only`, `except`, or `rules`,
+  the pipeline might fail to create. Use the [`needs:optional`](#needsoptional) keyword to resolve a failed pipeline creation.
 - If a pipeline has jobs with `needs: []` and jobs in the [`.pre`](#stage-pre) stage, they will
   all start as soon as the pipeline is created. Jobs with `needs: []` start immediately,
   and jobs in the `.pre` stage also start immediately.
@@ -4074,8 +4193,14 @@ build_job:
 
 #### `needs:pipeline:job`
 
+{{< history >}}
+
+- `optional` option [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/349538) in GitLab 19.5.
+
+{{< /history >}}
+
 A [child pipeline](../pipelines/downstream_pipelines.md#parent-child-pipelines) can download artifacts from a
-successfully finished job in its parent pipeline or another child pipeline in the same parent-child pipeline hierarchy.
+successfully finished job. The job can be in its parent pipeline or another child pipeline in the same hierarchy.
 
 **Keyword type**: Job keyword. You can use it only as part of a job.
 
@@ -4083,6 +4208,8 @@ successfully finished job in its parent pipeline or another child pipeline in th
 
 - `needs:pipeline`: A pipeline ID. Must be a pipeline present in the same parent-child pipeline hierarchy.
 - `job`: The job to download artifacts from.
+- `optional`: Use with [`needs:optional`](#needsoptional) to need a job that sometimes
+  does not exist in the parent pipeline.
 
 **Example of `needs:pipeline:job`**:
 
@@ -4142,6 +4269,8 @@ the `use-artifact` job only executes when `create-artifact` has successfully fin
 
 To need a job that sometimes does not exist in the pipeline, add `optional: true`
 to the `needs` configuration. If not defined, `optional: false` is the default.
+You can use `optional: true` with [`needs:pipeline:job`](#needspipelinejob) to need
+a job that sometimes does not exist in a parent or another child pipeline.
 
 Jobs that use [`rules`](#rules), [`only`, or `except`](deprecated_keywords.md#only--except) and that are added with [`include`](#include)
 might not always be added to a pipeline. GitLab checks the `needs` relationships before starting a pipeline:
@@ -4235,8 +4364,8 @@ upstream_status:
 
 #### `needs:parallel:matrix`
 
-Jobs can use [`parallel:matrix`](#parallelmatrix) to run a job multiple times in parallel in a single pipeline,
-but with different variable values for each instance of the job.
+Jobs can use [`parallel:matrix`](#parallelmatrix) to run a job multiple times in parallel in a single pipeline.
+Each instance of the job uses different variable values.
 
 Use `needs:parallel:matrix` to execute jobs out-of-order depending on parallelized jobs.
 
@@ -4246,6 +4375,9 @@ Use `needs:parallel:matrix` to execute jobs out-of-order depending on paralleliz
 
 - The identifiers and values must be selected from the identifiers and values defined in the `parallel:matrix` job.
 - You can use [matrix expressions](matrix_expressions.md).
+- If the needed job uses an [alias](#parallelmatrix), you can reference the matrix value
+  by either its full value or its alias. `needs:parallel:matrix` does not support the
+  `value`/`alias` hash form.
 
 **Example of `needs:parallel:matrix`**:
 
@@ -4571,6 +4703,12 @@ This example creates 5 jobs that run in parallel, named `test 1/5` to `test 5/5`
 
 #### `parallel:matrix`
 
+{{< history >}}
+
+- Matrix value aliases [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/285853) in GitLab 19.7 [with a flag](../../administration/feature_flags/_index.md) named `ci_parallel_matrix_value_alias`. Disabled by default.
+
+{{< /history >}}
+
 Use `parallel:matrix` to run a job multiple times in parallel in a single pipeline,
 but with different variable values for each instance of the job.
 
@@ -4581,7 +4719,8 @@ Multiple runners must exist, or a single runner must be configured to run multip
 **Supported values**: An array of hashes of variables:
 
 - The matrix identifiers, which become the variable names, can use only numbers, letters, and underscores (`_`).
-- The values must be either a string, or an array of strings.
+- Each value must be a string, a hash with `value` and `alias` keys, or an array of these.
+  Use an alias to shorten the generated job name while keeping the full value in the CI/CD variable.
 - The number of permutations cannot exceed 200.
 
 **Example of `parallel:matrix`**:
@@ -4614,11 +4753,37 @@ for `PROVIDER` and `STACK`:
 - `deploystacks: [vultr, data]`
 - `deploystacks: [vultr, processing]`
 
+**Example of `parallel:matrix` with value aliases**:
+
+```yaml
+build:
+  stage: build
+  script:
+    - bin/build
+  parallel:
+    matrix:
+      - OS: [ubuntu, alpine]
+        IMAGE:
+          - value: registry.example.com/builder-u20:0.0.3
+            alias: u20
+          - registry.example.com/builder-u22:0.0.1
+```
+
+The example generates 4 parallel `build` jobs. The `u20` alias replaces
+the matching value in the generated job names, but the `IMAGE` CI/CD variable
+still contains the full value in each job:
+
+- `build: [ubuntu, u20]`
+- `build: [ubuntu, registry.example.com/builder-u22:0.0.1]`
+- `build: [alpine, u20]`
+- `build: [alpine, registry.example.com/builder-u22:0.0.1]`
+
 **Additional details**:
 
 - `parallel:matrix` jobs add the matrix values to the job names to differentiate
   the jobs from each other. However, long values can cause job names to exceed the
   255-character limit. For more information, see [epic 11791](https://gitlab.com/groups/gitlab-org/-/work_items/11791).
+  Use `value` and `alias` to keep the job name short while the CI/CD variable keeps the full value.
 - Matrix variable values are available as CI/CD variables in [`rules:if`](#rulesif) expressions.
   For more information, see [Use matrix variables in `rules:if`](../jobs/job_control.md#use-matrix-variables-in-rulesif).
 - You cannot create multiple matrix configurations with the same values but different names.
@@ -4638,6 +4803,10 @@ for `PROVIDER` and `STACK`:
           PROVIDER: [aws, gcp]
   ```
 
+- When you use aliases, the generated job names must still be unique.
+  If two matrix entries resolve to the same combination of values and aliases,
+  the pipeline fails with a `generates duplicate job names` error.
+
 **Related topics**:
 
 - [Run a one-dimensional matrix of parallel jobs](../jobs/job_control.md#run-a-one-dimensional-matrix-of-parallel-jobs).
@@ -4652,14 +4821,14 @@ for `PROVIDER` and `STACK`:
 
 Use `release` to create a [release](../../user/project/releases/_index.md).
 
-The release job must have access to the [`glab` CLI](https://gitlab.com/gitlab-org/cli),
+The release job must have access to the [`glab` CLI](https://docs.gitlab.com/cli/),
 which must be in the `$PATH`.
 
 If you use the [Docker executor](https://docs.gitlab.com/runner/executors/docker/),
 you can use this image from the GitLab container registry: `registry.gitlab.com/gitlab-org/cli:latest`
 
 If you use the [Shell executor](https://docs.gitlab.com/runner/executors/shell/) or similar,
-[install `glab` CLI](https://gitlab.com/gitlab-org/cli#installation) on the server where the runner is registered.
+[install `glab` CLI](https://docs.gitlab.com/cli/#install-the-cli) on the server where the runner is registered.
 
 **Keyword type**: Job keyword. You can use it only as part of a job.
 
@@ -4693,7 +4862,7 @@ release_job:
 This example creates a release:
 
 - When you push a Git tag.
-- When you add a Git tag in the UI at **Code** > **Tags**.
+- When you add a Git tag in the UI at {{< ui text="Navigation|Code" >}} > {{< ui text="Tags" >}}.
 
 **Additional details**:
 
@@ -4710,10 +4879,18 @@ This example creates a release:
 - The `release` section executes after the `script` keyword and before the `after_script`.
 - A release is created only if the job's main script succeeds.
 - If the release already exists, it is not updated and the job with the `release` keyword fails.
+- The `release` keyword uses the [`glab` CLI](https://docs.gitlab.com/cli/) and creates the release with `glab release create`.
+  The release is authenticated with the [`CI_JOB_TOKEN`](../jobs/ci_job_token.md) by default.
+  If any of these CI/CD variable are defined in the job, `glab` uses that token instead,
+  in this order: `GITLAB_TOKEN`, `GITLAB_ACCESS_TOKEN`, or `OAUTH_TOKEN`. These tokens take
+  [precedence](https://docs.gitlab.com/cli/authentication/#token-precedence)
+  over `CI_JOB_TOKEN` in `glab`'s token resolution. If this token lacks the required API scopes,
+  the release can fail with an 401 Unauthorized error.
 
 **Related topics**:
 
 - [CI/CD example of the `release` keyword](../../user/project/releases/_index.md#creating-a-release-by-using-a-cicd-job).
+- [Migrate from `release-cli` to `glab` CLI](../../user/project/releases/release_cli.md)
 - [Create multiple releases in a single pipeline](../../user/project/releases/_index.md#create-multiple-releases-in-a-single-pipeline).
 - [Use a custom SSL CA certificate authority](../../user/project/releases/_index.md#use-a-custom-ssl-ca-certificate-authority).
 
@@ -5009,9 +5186,22 @@ Use `retry:when` with `retry:max` to retry jobs for only specific failure cases.
   - The runner failed to pull the Docker image. For `docker`, `docker+machine`, `kubernetes` [executors](https://docs.gitlab.com/runner/executors/).
   - Introduced in GitLab 19.1, some failures are changed from `script_failure` to the more accurate `runner_configuration_error`.
 - `api_failure`: Retry on API failure.
-- `stuck_or_timeout_failure`: Retry when the job got stuck or timed out. Deprecated in GitLab 19.1.
+- `stuck_or_timeout_failure`: Retry when the job gets stuck or times out. Deprecated in GitLab 19.1.
   Retries on any of `stuck_pending_with_matching_runners`, `stuck_pending_no_matching_runners`,
   `no_updates_running`, or `no_updates_canceling`. Use those values instead.
+  In GitLab 19.0 and later, this reason is preserved for historical data only.
+  New jobs use one of the more specific reasons listed below instead. To retry
+  jobs in these cases, also configure the new reasons.
+- `stuck_pending_with_matching_runners`: Retry when the job remains in the
+  pending state for an extended period, even though matching runners are available.
+- `stuck_pending_no_matching_runners`: Retry when the job remains in the
+  pending state because no runners match the job's requirements
+  (for example, tags or protected status).
+- `no_updates_running`: Retry when the job is in the running state but shows
+  no activity for an extended period, for example because the job script hangs
+  or the runner loses connectivity.
+- `no_updates_canceling`: Retry when the job is in the canceling state but
+  shows no activity for an extended period.
 - `runner_system_failure`: Retry if there is a runner system failure (for example, job setup failed).
   - Introduced in GitLab 19.1, some failures are changed from `runner_system_failure` to the more accurate `runner_external_dependency_failure` or `runner_interrupted`.
 - `runner_configuration_error`: Retry if the job failed because of a CI/CD or runner configuration error, for example an invalid image or tag, an incompatible pull policy, or a misconfigured runner.
@@ -5022,6 +5212,10 @@ Use `retry:when` with `retry:max` to retry jobs for only specific failure cases.
 - `job_execution_timeout`: Retry if the script exceeded the maximum execution time set for the job.
   Deprecated in GitLab 19.1. Retries on either `server_timeout_running` or `server_timeout_canceling`.
   Use those values instead.
+- `server_timeout_running`: Retry when a running job exceeds its maximum
+  execution time and server-side timeout enforcement drops the job.
+- `server_timeout_canceling`: Retry when a canceling job exceeds its maximum
+  execution time and server-side timeout enforcement drops the job during cancellation.
 - `archived_failure`: Retry if the job is archived and can't be run.
 - `unmet_prerequisites`: Retry if the job failed to complete prerequisite tasks.
 - `scheduler_failure`: Retry if the scheduler failed to assign the job to a runner.
@@ -5048,7 +5242,9 @@ test:
     max: 2
     when:
       - runner_system_failure
-      - stuck_or_timeout_failure
+      - stuck_pending_with_matching_runners
+      - stuck_pending_no_matching_runners
+      - no_updates_running
 ```
 
 ---
@@ -5213,8 +5409,8 @@ To cover these cases, use [`rules: changes: compare_to`](#ruleschangescompare_to
 the branch to compare against the pipeline ref.
 
 If you do not use `compare_to`, you should use `rules: changes` only with [branch pipelines](../pipelines/pipeline_types.md#branch-pipeline)
-or [merge request pipelines](../pipelines/merge_request_pipelines.md), though
-`rules: changes` still evaluates to true when creating a new branch. With:
+or [merge request pipelines](../pipelines/merge_request_pipelines.md).
+However, `rules: changes` still evaluates to true when creating a new branch. With:
 
 - Merge request pipelines, `rules:changes` compares the changes with the target MR branch.
 - Branch pipelines, `rules:changes` compares the changes with the previous commit on the branch.
@@ -5231,6 +5427,7 @@ An array including any number of:
   - A directory and all its subdirectories, for example `path/to/directory/**/*`.
 - Wildcard [glob](https://en.wikipedia.org/wiki/Glob_(programming)) paths for all files
   with the same extension or multiple extensions, for example `*.md` or `path/to/directory/*.{rb,py,sh}`.
+  Paths that start with `*` must be wrapped in double quotes (`"`).
 - Wildcard paths to files in the root directory, or all directories, wrapped in double quotes.
   For example `"*.json"` or `"**/*.json"`.
 
@@ -5908,7 +6105,7 @@ All jobs except [trigger jobs](#trigger) require a `script` keyword.
 
 **Keyword type**: Job keyword. You can use it only as part of a job.
 
-**Supported values**: An array including:
+**Supported values**: A string or an array of strings, including:
 
 - Single line commands.
 - Long commands [split over multiple lines](script.md#split-long-commands).
@@ -5961,7 +6158,7 @@ Use `secrets` to specify [CI/CD secrets](../secrets/_index.md) to:
 
 #### `secrets:vault`
 
-Use `secrets:vault` to specify secrets provided by a [HashiCorp Vault](https://www.vaultproject.io/).
+Use `secrets:vault` to specify secrets provided by a [HashiCorp Vault](https://developer.hashicorp.com/vault).
 
 **Keyword type**: Job keyword. You can use it only as part of a job.
 
@@ -6052,7 +6249,7 @@ Use `secrets:gitlab_secrets_manager` to specify secrets from the [GitLab Secrets
 **Supported values**:
 
 - `name`: Name of the secret.
-- `source`: Optional. Source of the secret. Defaults to the current project when not specified. For a group secret, use `group/<full-path-to-group>`.
+- `source`: Optional. Source of the secret. Defaults to the current project when not specified. For a group secret, use `group/<full-path-to-group>`. The group must be the project's group or one of its parent groups.
 
 **Example of `secrets:gitlab_secrets_manager`**:
 
@@ -6646,6 +6843,8 @@ the job configuration takes precedence and the default configuration is not used
 **Supported values**:
 
 - An array of tag names, which are case-sensitive.
+- An empty array (`[]`), to remove tags inherited from `default:tags` or [`extends`](#extends).
+  Only runners configured to run untagged jobs can run the job.
 - CI/CD variables [are supported](../variables/where_variables_can_be_used.md#gitlab-ciyml-file).
 
 **Example of `tags`**:
@@ -6682,8 +6881,10 @@ than the timeout, the job fails.
 
 The job-level timeout can be longer than the [project timeout](../pipelines/settings.md#set-a-limit-for-how-long-jobs-can-run),
 but can't be longer than the [runner's timeout](../runners/configure_runners.md#set-the-maximum-job-timeout).
+If the job timeout is longer than the runner's maximum timeout, the runner's timeout is used instead.
 
-**Keyword type**: Job keyword. You can use it only as part of a job.
+**Keyword type**: Job keyword. You can use it only as part of a job or in the
+[`default` section](#default).
 
 **Supported values**: A period of time written in natural language. For example, these are all equivalent:
 
@@ -6705,8 +6906,11 @@ test:
 
 **Additional details**:
 
-- The `timeout` keyword is not supported in the `default` configuration. Define `timeout` in individual job configurations instead.
-  For more information, see [issue 213634](https://gitlab.com/gitlab-org/gitlab/-/issues/213634).
+- You can set a default `timeout` for all jobs with [`default`](#default).
+  Jobs that define their own `timeout` use that value instead.
+- `timeout` does not support CI/CD variables. To set the timeout dynamically, use one of these options:
+  - [Use inputs to set the job timeout](../inputs/examples.md#set-a-job-timeout-with-inputs).
+  - [Use `RUNNER_SCRIPT_TIMEOUT` to stop the `script` early](../jobs/job_control.md#set-different-script-timeouts-for-each-parallel-matrix-job).
 
 ---
 
@@ -6809,6 +7013,9 @@ Use `trigger:include` to declare that a job is a "trigger job" which starts a
 
 - The path to the child pipeline's configuration file.
 
+Support for CI/CD variables in the path is limited, see
+[Variable in a `trigger:include` path is empty or has an unexpected value](../pipelines/downstream_pipelines_troubleshooting.md#variable-in-a-triggerinclude-path-is-empty-or-has-an-unexpected-value). Consider using [inputs](../inputs/_index.md) instead.
+
 **Example of `trigger:include`**:
 
 ```yaml
@@ -6822,6 +7029,7 @@ trigger-child-pipeline:
 Use:
 
 - `trigger:include:artifact` to trigger a [dynamic child pipeline](../pipelines/downstream_pipelines.md#dynamic-child-pipelines).
+- [`trigger:include:component`](#triggerincludecomponent) to trigger a child pipeline with a [CI/CD component](../components/_index.md).
 - `trigger:include:inputs` to set the [inputs](../inputs/_index.md) when the downstream pipeline configuration
   uses [`spec:inputs`](#specinputs).
 - `trigger:include:local` for a path to a child pipeline configuration file when:
@@ -6845,6 +7053,39 @@ Use:
 **Related topics**:
 
 - [Child pipeline configuration examples](../pipelines/downstream_pipelines.md#trigger-a-downstream-pipeline-from-a-job-in-the-gitlab-ciyml-file).
+
+---
+
+#### `trigger:include:component`
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/109154) in GitLab 15.9 [with a flag](../../administration/feature_flags/_index.md) named `ci_include_components`. Disabled by default.
+- [Feature flag `ci_include_components` removed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/128617) in GitLab 16.3.
+
+{{< /history >}}
+
+Use `trigger:include:component` to trigger a child pipeline with a
+[CI/CD component](../components/_index.md) as its configuration.
+
+**Supported values**: The full address of the CI/CD component, formatted as
+`<fully-qualified-domain-name>/<project-path>/<component-name>@<specific-version>`.
+
+**Example of `trigger:include:component`**:
+
+```yaml
+trigger-job:
+  trigger:
+    include:
+      - component: $CI_SERVER_FQDN/my-org/deploy-components/deploy@1.0
+        inputs:
+          environment: staging
+```
+
+**Additional details**:
+
+- Use `inputs` to set the component's [`spec:inputs`](#specinputs).
+- The same access rules as [`include:component`](#includecomponent) apply.
 
 ---
 
@@ -7041,6 +7282,9 @@ child3:
 - CI/CD variables forwarded to downstream pipelines with `trigger:forward` are [pipeline variables](../variables/_index.md#cicd-variable-precedence),
   which have high precedence. If a variable with the same name is defined in the downstream pipeline,
   that variable is usually overwritten by the forwarded variable.
+- `forward:yaml_variables` also affects CI/CD variables in a [`trigger:include`](#triggerinclude) path.
+  For more information, see
+  [Variable in a `trigger:include` path is empty or has an unexpected value](../pipelines/downstream_pipelines_troubleshooting.md#variable-in-a-triggerinclude-path-is-empty-or-has-an-unexpected-value).
 
 ---
 
@@ -7200,7 +7444,7 @@ In this example, the `deploy_production` job starts 30 minutes after the previou
 **Additional details**:
 
 - The timer starts when the job's stage begins, not when the previous job finishes.
-- To manually start a delayed job immediately, select **Play** ({{< icon name="play" >}}) in the pipeline view.
+- To manually start a delayed job immediately, select {{< ui text="DelayedJobs|Unschedule" >}} ({{< icon name="time-out" >}}) to stop the timer, then select {{< ui text="Run" >}} ({{< icon name="play" >}}).
 - The minimum delay period is one second and the maximum delay is one week.
 - `start_in` only works when [`when`](#when) is set to `delayed`. If you use any other value for `when`, the configuration is invalid.
   If a job uses `rules`, `start_in` and `when` must be defined in the `rules`, not at the job level.

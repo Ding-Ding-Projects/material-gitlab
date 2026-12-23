@@ -15,7 +15,7 @@ describe('NoteHeader component', () => {
 
   const createComponent = (props) => {
     wrapper = shallowMountExtended(NoteHeader, {
-      pinia,
+      global: { plugins: [pinia] },
       propsData: { ...props },
     });
   };
@@ -26,11 +26,15 @@ describe('NoteHeader component', () => {
     useNotes();
   });
 
-  it('shows internal note badge tooltip for group context when isInternalNote is true for epics', () => {
-    createComponent({ isInternalNote: true, noteableType: 'epic' });
+  describe('when isInternalNote is true for epics', () => {
+    beforeEach(() => {
+      createComponent({ isInternalNote: true, noteableType: 'epic' });
+    });
 
-    expect(wrapper.findByTestId('internal-note-indicator').attributes('title')).toBe(
-      'This internal note will always remain confidential',
-    );
+    it('shows internal note badge tooltip for group context', () => {
+      expect(wrapper.findByTestId('internal-note-indicator').attributes('title')).toBe(
+        'This internal note will always remain confidential',
+      );
+    });
   });
 });

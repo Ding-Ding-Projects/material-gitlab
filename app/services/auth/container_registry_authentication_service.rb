@@ -8,8 +8,8 @@ module Auth
     REGISTRY_LOGIN_ABILITIES = [
       :read_container_image,
       :create_container_image,
-      :destroy_container_image,
-      :destroy_container_image_tag,
+      :delete_container_image,
+      :delete_container_repository_tag,
       :update_container_image,
       :admin_container_image,
       :build_read_container_image,
@@ -27,26 +27,6 @@ module Auth
     # cannot hold them. Note the `*` (admin) action is also denied for granular
     # PATs in `can_access?`, since it would otherwise imply push.
     GRANULAR_REGISTRY_ABILITIES = %i[read_container_image admin_container_image].freeze
-
-    def execute(authentication_abilities:, personal_access_token: nil)
-      @authentication_abilities = authentication_abilities
-      @personal_access_token = personal_access_token
-
-      return error('UNAVAILABLE', status: 404, message: 'registry not enabled') unless registry.enabled
-
-      return error('DENIED', status: 403, message: 'access forbidden') unless has_registry_ability?
-
-      unless scopes.any? || current_user || deploy_token || project
-        return error('DENIED', status: 403, message: 'access forbidden')
-      end
-
-      if repository_path_push_protected?
-        message = @push_protection_unauthorized ? 'access forbidden' : 'Pushing to protected repository path forbidden'
-        return error('DENIED', status: 403, message: message)
-      end
-
-      { token: authorized_token(*scopes).encoded }
-    end
 
     def self.full_access_token(*names)
       names_and_actions = names.index_with { %w[*] }
@@ -100,10 +80,11 @@ module Auth
 
     def self.access_token(names_and_actions, type = 'repository', use_key_as_project_path: false, project: nil)
       registry = Gitlab.config.registry
-      token = JSONWebToken::RSAToken.new(registry.key)
+      token = ContainerRegistry::SigningToken.new(registry.key)
       token.issuer = registry.issuer
       token.audience = AUDIENCE
       token.expire_time = token_expire_at
+      token[:c] = cell_claim if cell_claim
 
       token[:access] = names_and_actions.map do |name, actions|
         {
@@ -119,6 +100,13 @@ module Auth
 
     def self.token_expire_at
       Time.current + Gitlab::CurrentSettings.container_registry_token_expire_delay.minutes
+    end
+
+    # @note Lets the HTTP Router route the token to the cell that minted it.
+    #   The registry ignores top-level claims it doesn't know.
+    # @return [String, nil] the base36 cell ID, or nil when the instance has no cell ID
+    def self.cell_claim
+      Gitlab.config.cell.id.presence&.to_s(36)
     end
 
     def self.access_metadata(project: nil, path: nil, use_key_as_project_path: false, actions: [], user: nil)
@@ -143,11 +131,10 @@ module Auth
       {
         project_path: project&.full_path&.downcase,
         project_id: project&.id,
-        root_namespace_id: project&.root_ancestor&.id
+        root_namespace_id: project&.root_ancestor&.id,
+        organization_id: project&.organization_id
       }.merge(patterns_metadata(project, user, actions)).compact
     end
-
-    private
 
     def self.access_metadata_with_key_as_project_path(project:, path:, actions: [], user: nil)
       { project_path: path.chomp('/*').downcase }.merge(patterns_metadata(project, user, actions)).compact
@@ -194,12 +181,35 @@ module Auth
       patterns
     end
 
+    def execute(authentication_abilities:, personal_access_token: nil)
+      @authentication_abilities = authentication_abilities
+      @personal_access_token = personal_access_token
+
+      return error('UNAVAILABLE', status: 404, message: 'registry not enabled') unless registry.enabled
+
+      return error('DENIED', status: 403, message: 'access forbidden') unless has_registry_ability?
+
+      unless scopes.any? || current_user || deploy_token || project
+        return error('DENIED', status: 403, message: 'access forbidden')
+      end
+
+      if repository_path_push_protected?
+        message = @push_protection_unauthorized ? 'access forbidden' : 'Pushing to protected repository path forbidden'
+        return error('DENIED', status: 403, message: message)
+      end
+
+      { token: authorized_token(*scopes).encoded }
+    end
+
+    private
+
     def authorized_token(*accesses)
-      JSONWebToken::RSAToken.new(registry.key).tap do |token|
+      ContainerRegistry::SigningToken.new(registry.key).tap do |token|
         token.issuer = registry.issuer
         token.audience = params[:service]
         token.subject = current_user.try(:username)
         token.expire_time = self.class.token_expire_at
+        token[:c] = self.class.cell_claim if self.class.cell_claim
         token[:auth_type] = params[:auth_type]
         token[:access] = accesses.compact
         token[:user] = user_info_token.encoded
@@ -222,7 +232,7 @@ module Auth
           }
         end
 
-      JSONWebToken::RSAToken.new(registry.key).tap do |token|
+      ContainerRegistry::SigningToken.new(registry.key).tap do |token|
         token[:user_info] = info
       end
     end
@@ -304,7 +314,7 @@ module Auth
     def can_access?(requested_project, requested_action)
       return false unless requested_project.container_registry_enabled?
 
-      return false if organization_read_only_write_denied?(requested_project, requested_action)
+      return false if organization_maintenance_denied?(requested_project)
 
       case requested_action
       when 'pull'
@@ -323,19 +333,8 @@ module Auth
       end
     end
 
-    def organization_read_only_write_denied?(requested_project, requested_action)
-      return false if requested_action == 'pull'
-
-      organization = requested_project.organization
-
-      # Fail closed: an unresolvable organization cannot be proven safe to write to,
-      # so deny once enforcement is on. Uses the :instance actor because no
-      # organization is available; stays a no-op while the flag is off (default).
-      return Feature.enabled?(:organization_read_only_enforcement, :instance) unless organization
-
-      return false unless organization.read_only?
-
-      Feature.enabled?(:organization_read_only_enforcement, organization)
+    def organization_maintenance_denied?(requested_project)
+      requested_project.organization.under_maintenance?
     end
 
     def build_can_delete?(requested_project)
@@ -349,7 +348,7 @@ module Auth
     end
 
     def can_user?(ability, project)
-      can?(current_user, ability, project)
+      Ability.allowed?(current_user, ability, project)
     end
 
     def build_can_pull?(requested_project)
@@ -380,13 +379,13 @@ module Auth
     def deploy_token_can_pull?(requested_project)
       has_authentication_ability?(:read_container_image) &&
         deploy_token.present? &&
-        can?(deploy_token, :read_container_image, requested_project)
+        Ability.allowed?(deploy_token, :read_container_image, requested_project)
     end
 
     def deploy_token_can_push?(requested_project)
       has_authentication_ability?(:create_container_image) &&
         deploy_token.present? &&
-        can?(deploy_token, :create_container_image, requested_project)
+        Ability.allowed?(deploy_token, :create_container_image, requested_project)
     end
 
     ##

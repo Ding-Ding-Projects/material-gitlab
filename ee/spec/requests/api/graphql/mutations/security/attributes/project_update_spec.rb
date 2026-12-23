@@ -8,23 +8,31 @@ RSpec.describe Mutations::Security::Attributes::ProjectUpdate, feature_category:
   let_it_be(:current_user) { create(:user) }
   let_it_be(:namespace) { create(:group) }
   let_it_be(:project) { create(:project, namespace: namespace) }
-  let_it_be(:other_project) { create(:project, namespace: namespace) }
   let_it_be(:root_namespace) { namespace.root_ancestor }
   let_it_be(:arguments) { mutation_args }
 
+  # @param name [String]
+  # @param multi [Boolean] create a multi-selection category instead of single-selection
+  # @return [Security::Category]
   def create_category(name, multi: false)
     category_selection = multi ? :multi_selection : :single_selection
     create(:security_category, category_selection, namespace: root_namespace, name: name)
   end
 
+  # @param category [Security::Category]
+  # @param name [String]
+  # @return [Security::Attribute]
   def create_attribute(category, name)
     create(:security_attribute, security_category: category, name: name, namespace: root_namespace)
   end
 
+  # @param overrides [Hash] extra mutation arguments merged over the default `project_id`
+  # @return [Hash]
   def mutation_args(**overrides)
     { project_id: project.to_global_id.to_s }.merge(overrides)
   end
 
+  # @return [Hash, nil]
   def mutation_result
     graphql_mutation_response(:security_attribute_project_update)
   end
@@ -167,11 +175,11 @@ RSpec.describe Mutations::Security::Attributes::ProjectUpdate, feature_category:
         end
 
         context 'when removing attributes by id' do
-          let!(:project_attribute1) do
+          let_it_be(:project_attribute1) do
             create(:project_to_security_attribute, project: project, security_attribute: critical_attr)
           end
 
-          let!(:project_attribute2) do
+          let_it_be(:project_attribute2) do
             create(:project_to_security_attribute, project: project, security_attribute: other_attr)
           end
 
@@ -238,6 +246,17 @@ RSpec.describe Mutations::Security::Attributes::ProjectUpdate, feature_category:
 
         context 'when using template-based Global IDs' do
           let(:arguments) { mutation_args(add_attribute_ids: [template_gid]) }
+
+          it 'triggers an internal event labelled with the template type' do
+            expect { post_graphql_mutation(mutation, current_user: current_user) }
+              .to trigger_internal_events('attach_security_attribute_to_project').with(
+                category: 'Security::Attributes::UpdateProjectAttributesService',
+                user: current_user,
+                project: project,
+                namespace: root_namespace,
+                additional_properties: { label: 'business_critical' }
+              )
+          end
 
           it 'adds attributes by template type successfully' do
             expect(Security::Attributes::UpdateProjectAttributesService).to receive(:new)
@@ -431,6 +450,95 @@ RSpec.describe Mutations::Security::Attributes::ProjectUpdate, feature_category:
             expect(mutation_result['errors']).to include("Cannot process more than #{limit} attributes at once")
           end
         end
+      end
+    end
+
+    context 'when user has a custom role granting :admin_security_attributes' do
+      let_it_be(:role) { create(:member_role, :reporter, :admin_security_attributes, namespace: root_namespace) }
+
+      before do
+        stub_licensed_features(security_attributes: true, custom_roles: true)
+      end
+
+      shared_examples 'adds a persisted attribute by id' do
+        let_it_be(:category) { create_category('custom-role-persisted') }
+        let_it_be(:attribute) { create_attribute(category, 'CustomRolePersistedAttr') }
+
+        let(:arguments) { mutation_args(add_attribute_ids: [attribute.to_global_id.to_s]) }
+
+        it 'adds the attribute successfully' do
+          post_graphql_mutation(mutation, current_user: current_user)
+
+          expect(response).to have_gitlab_http_status(:success)
+          expect(mutation_result['errors']).to be_empty
+          expect(project.reload.security_attribute_ids).to include(attribute.id)
+        end
+      end
+
+      context 'when the role is assigned at the group' do
+        before_all do
+          create(:group_member, :reporter, member_role: role, user: current_user, group: namespace)
+        end
+
+        it_behaves_like 'adds a persisted attribute by id'
+
+        describe 'adding a not-yet-persisted default attribute by template type' do
+          let(:template_gid) { 'gid://gitlab/Security::Attribute/business_critical' }
+          let(:arguments) { mutation_args(add_attribute_ids: [template_gid]) }
+
+          it 'creates the predefined categories and adds the attribute successfully' do
+            expect(Security::Category.by_namespace(root_namespace)).to be_empty
+
+            post_graphql_mutation(mutation, current_user: current_user)
+
+            expect(response).to have_gitlab_http_status(:success)
+            expect(mutation_result['errors']).to be_empty
+            expect(Security::Category.by_namespace(root_namespace)).not_to be_empty
+          end
+        end
+      end
+
+      context 'when the role is assigned at the project only' do
+        before_all do
+          create(:project_member, :reporter, member_role: role, user: current_user, source: project)
+        end
+
+        it_behaves_like 'adds a persisted attribute by id'
+
+        describe 'adding a not-yet-persisted default attribute by template type' do
+          let(:template_gid) { 'gid://gitlab/Security::Attribute/business_critical' }
+          let(:arguments) { mutation_args(add_attribute_ids: [template_gid]) }
+
+          it 'cannot create the predefined categories, since that check is group-scoped' do
+            expect(Security::Category.by_namespace(root_namespace)).to be_empty
+
+            post_graphql_mutation(mutation, current_user: current_user)
+
+            expect(response).to have_gitlab_http_status(:success)
+            expect(mutation_result['errors']).to include('You are not authorized to perform this action')
+            expect(Security::Category.by_namespace(root_namespace)).to be_empty
+          end
+        end
+      end
+    end
+
+    context 'when user has a custom role granting only :read_security_attribute' do
+      let_it_be(:role) { create(:member_role, :reporter, :read_security_attribute, namespace: root_namespace) }
+      let_it_be(:category) { create_category('read-only-custom-role') }
+      let_it_be(:attribute) { create_attribute(category, 'ReadOnlyAttr') }
+
+      let(:arguments) { mutation_args(add_attribute_ids: [attribute.to_global_id.to_s]) }
+
+      before do
+        stub_licensed_features(security_attributes: true, custom_roles: true)
+      end
+
+      context 'when the role is assigned at the project' do
+        before_all do
+          create(:project_member, :reporter, member_role: role, user: current_user, source: project)
+        end
+
+        it_behaves_like 'a mutation that returns a top-level access error'
       end
     end
   end

@@ -3,13 +3,8 @@
 require "spec_helper"
 
 RSpec.describe Gitlab::Git::Tree, feature_category: :source_code_management do
-  # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-  # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-  # subject, or an in-memory mutation that survives reload/refind). Do not
-  # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-  # (see gitlab-org/gitlab#602925).
-  let_it_be(:user, freeze: false) { create(:user) }
-  let_it_be(:project, freeze: false) { create(:project, :repository) }
+  let_it_be(:user) { create(:user) }
+  let_it_be(:project) { create(:project, :repository) }
 
   let(:repository) { project.repository.raw }
 
@@ -181,8 +176,12 @@ RSpec.describe Gitlab::Git::Tree, feature_category: :source_code_management do
             .and_raise(GRPC::InvalidArgument.new('could not find starting OID: invalid'))
         end
 
-        it 'raises an InvalidPageToken error' do
-          expect { entries }.to raise_error(Gitlab::Git::InvalidPageToken, 'Invalid page token: invalid')
+        it 'raises an InvalidPageToken error that carries the gRPC details' do
+          expect { entries }.to raise_error(Gitlab::Git::InvalidPageToken, 'Invalid page token: invalid') do |error|
+            expect(error.code).to eq('invalid_argument')
+            expect(error.status).to eq(3)
+            expect(error.service).to eq('git')
+          end
         end
       end
 

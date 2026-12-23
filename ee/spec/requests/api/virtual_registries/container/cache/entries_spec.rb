@@ -18,7 +18,7 @@ RSpec.describe API::VirtualRegistries::Container::Cache::Entries, :aggregate_fai
 
         expect(response).to have_gitlab_http_status(:ok)
 
-        response_body = Gitlab::Json.parse(response.body)
+        response_body = ::Gitlab::Json::SafeParser.parse(response.body)
         expect(response_body).to be_an(Array)
         expect(response_body.length).to eq(1)
 

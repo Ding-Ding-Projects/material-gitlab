@@ -7,8 +7,8 @@ RSpec.describe Security::AnalyzersStatus::ProfileBasedUpdateService, feature_cat
   let_it_be(:group) { create(:group, parent: root_group) }
   let_it_be(:build) { create(:ci_build) }
   let_it_be(:scan_profile) { create(:security_scan_profile, scan_type: :sast, namespace: root_group) }
-  let_it_be_with_reload(:project1) { create(:project, group: group) }
-  let_it_be_with_reload(:project2) { create(:project, group: group) }
+  let_it_be(:project1) { create(:project, group: group) }
+  let_it_be(:project2) { create(:project, group: group) }
 
   let(:project_ids) { [project1.id, project2.id] }
   let(:analyzer_type) { :sast }
@@ -116,9 +116,135 @@ RSpec.describe Security::AnalyzersStatus::ProfileBasedUpdateService, feature_cat
       end
     end
 
+    context 'with the secret_detection type' do
+      let(:analyzer_type) { :secret_detection }
+      let(:project_ids) { [project1.id] }
+      let(:pipeline_based_status) do
+        project1.analyzer_statuses.find_by(analyzer_type: :secret_detection_pipeline_based)
+      end
+
+      let(:aggregated_status) { project1.analyzer_statuses.find_by(analyzer_type: :secret_detection) }
+
+      context 'when attaching a profile' do
+        let(:trigger_types) { %i[git_push_event default_branch_pipeline merge_request_pipeline] }
+        let(:secret_detection_profile) do
+          create(:security_scan_profile, scan_type: :secret_detection, namespace: root_group,
+            scan_profile_triggers_attributes: trigger_types.map { |type| { trigger_type: type } })
+        end
+
+        let!(:profile_project) do
+          create(:security_scan_profile_project, scan_profile: secret_detection_profile, project: project1)
+        end
+
+        it 'sets the pipeline-based and aggregated statuses to :success', :aggregate_failures do
+          execute
+
+          expect(pipeline_based_status).to have_attributes(status: 'success', build_id: nil)
+          expect(aggregated_status).to have_attributes(status: 'success')
+          expect(project1.analyzer_statuses.find_by(analyzer_type: :secret_detection_secret_push_protection)).to be_nil
+        end
+
+        context 'when the pipeline-based status was set by a pipeline' do
+          let!(:existing_status) do
+            create(:analyzer_project_status, project: project1, analyzer_type: :secret_detection_pipeline_based,
+              status: :failed, build: build)
+          end
+
+          include_examples 'does not override pipeline-set status', :failed
+        end
+
+        context 'with only a merge request pipeline trigger' do
+          let(:trigger_types) { %i[merge_request_pipeline] }
+
+          it 'sets the pipeline-based status to :success' do
+            execute
+
+            expect(pipeline_based_status).to have_attributes(status: 'success', build_id: nil)
+          end
+        end
+
+        context 'with only a git push trigger' do
+          let(:trigger_types) { %i[git_push_event] }
+
+          include_examples 'performs no updates'
+        end
+
+        context 'when the profile is soft-deleted' do
+          before do
+            secret_detection_profile.update_columns(deleted_at: Time.current)
+          end
+
+          include_examples 'performs no updates'
+        end
+
+        it 'does not issue more queries for more projects' do
+          control = ActiveRecord::QueryRecorder.new { described_class.new([project1.id], analyzer_type).execute }
+
+          create(:security_scan_profile_project, scan_profile: secret_detection_profile, project: project2)
+
+          expect { described_class.new([project1.id, project2.id], analyzer_type).execute }
+            .not_to exceed_query_limit(control)
+        end
+      end
+
+      context 'when detaching the profile' do
+        let!(:existing_pipeline_based_status) do
+          create(:analyzer_project_status, project: project1, analyzer_type: :secret_detection_pipeline_based,
+            status: :success)
+        end
+
+        let!(:existing_aggregated_status) do
+          create(:analyzer_project_status, project: project1, analyzer_type: :secret_detection, status: :success)
+        end
+
+        it 'sets the pipeline-based and aggregated statuses to :not_configured', :aggregate_failures do
+          execute
+
+          expect(existing_pipeline_based_status.reload).to have_attributes(status: 'not_configured')
+          expect(existing_aggregated_status.reload).to have_attributes(status: 'not_configured')
+        end
+
+        context 'when secret push protection is enabled' do
+          let!(:push_protection_status) do
+            create(:analyzer_project_status, project: project1,
+              analyzer_type: :secret_detection_secret_push_protection, status: :success)
+          end
+
+          it 'keeps the aggregated status as :success' do
+            execute
+
+            expect(existing_aggregated_status.reload).to have_attributes(status: 'success')
+          end
+        end
+      end
+    end
+
+    context 'with the container_scanning type' do
+      let(:analyzer_type) { :container_scanning }
+      let(:project_ids) { [project1.id] }
+      let_it_be(:container_scanning_profile) do
+        create(:security_scan_profile, scan_type: :container_scanning, namespace: root_group)
+      end
+
+      before do
+        create(:security_scan_profile_project, scan_profile: container_scanning_profile, project: project1)
+      end
+
+      include_examples 'performs no updates'
+
+      context 'when a pipeline-based status has no build_id' do
+        let!(:existing_status) do
+          create(:analyzer_project_status, project: project1, analyzer_type: :container_scanning_pipeline_based,
+            status: :failed)
+        end
+
+        include_examples 'does not override pipeline-set status', :failed
+      end
+    end
+
     context 'when attaching a profile (no previous pipeline result)' do
       context 'when project has no existing status' do
-        before do
+        before_all do
           create(:security_scan_profile_project, scan_profile: scan_profile, project: project1)
         end
 
@@ -138,12 +264,12 @@ RSpec.describe Security::AnalyzersStatus::ProfileBasedUpdateService, feature_cat
       end
 
       context 'when project has existing :not_configured status with no build_id (profile originated)' do
-        let!(:existing_status) do
-          create(:analyzer_project_status, project: project1, analyzer_type: analyzer_type, status: :not_configured,
+        let_it_be_with_reload(:existing_status) do
+          create(:analyzer_project_status, project: project1, analyzer_type: :sast, status: :not_configured,
             build: nil)
         end
 
-        before do
+        before_all do
           create(:security_scan_profile_project, scan_profile: scan_profile, project: project1)
         end
 
@@ -237,7 +363,7 @@ RSpec.describe Security::AnalyzersStatus::ProfileBasedUpdateService, feature_cat
     end
 
     context 'when status changes propagate to ancestors and inventory filters' do
-      before do
+      before_all do
         create(:security_scan_profile_project, scan_profile: scan_profile, project: project1)
 
         create(:analyzer_project_status, project: project1, analyzer_type: :sast, status: :not_configured, build: nil)
@@ -284,7 +410,7 @@ RSpec.describe Security::AnalyzersStatus::ProfileBasedUpdateService, feature_cat
     context 'with multiple namespaces' do
       let_it_be(:another_root_group) { create(:group) }
       let_it_be(:another_group) { create(:group, parent: another_root_group) }
-      let_it_be_with_reload(:project_in_another_namespace) { create(:project, group: another_group) }
+      let_it_be(:project_in_another_namespace) { create(:project, group: another_group) }
 
       let_it_be(:scan_profile_2) do
         create(:security_scan_profile, scan_type: :sast, namespace: another_root_group)
@@ -292,7 +418,7 @@ RSpec.describe Security::AnalyzersStatus::ProfileBasedUpdateService, feature_cat
 
       let(:project_ids) { [project1.id, project_in_another_namespace.id] }
 
-      before do
+      before_all do
         create(:security_scan_profile_project, scan_profile: scan_profile, project: project1)
         create(:security_scan_profile_project, scan_profile: scan_profile_2, project: project_in_another_namespace)
 

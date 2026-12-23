@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: GitLabの単一のイシューに複数の人を割り当てて、所有権を明確にし、コラボレーションを改善し、大規模なチームでの共有責任を追跡する方法を説明します。
 title: イシューの複数の担当者
 ---

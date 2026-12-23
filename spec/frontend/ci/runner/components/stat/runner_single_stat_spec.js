@@ -4,7 +4,7 @@ import RunnerSingleStat from '~/ci/runner/components/stat/runner_single_stat.vue
 import RunnerCount from '~/ci/runner/components/stat/runner_count.vue';
 import { INSTANCE_TYPE, GROUP_TYPE } from '~/ci/runner/constants';
 
-describe('RunnerStats', () => {
+describe('RunnerSingleStat', () => {
   let wrapper;
 
   const findRunnerCount = () => wrapper.findComponent(RunnerCount);

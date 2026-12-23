@@ -3,10 +3,7 @@
 module Integrations
   module ChatMessage
     class NoteMessage < BaseMessage
-      attr_reader :note
-      attr_reader :note_url
-      attr_reader :title
-      attr_reader :target
+      attr_reader :note, :note_url, :title, :target
 
       def initialize(params)
         super
@@ -45,11 +42,11 @@ module Integrations
       private
 
       def message
-        "#{strip_markup(user_combined_name)} #{link("commented on #{target}", note_url)} in #{project_link}: *#{strip_markup(formatted_title)}*"
+        "#{strip_markup(user_combined_name)} #{link("commented on #{target}", note_url)} in #{project_link}: #{bold(formatted_title)}"
       end
 
       def format_title(title)
-        title.lines.first.chomp
+        title.lines.first.to_s.chomp
       end
 
       def formatted_title
@@ -75,7 +72,7 @@ module Integrations
       end
 
       def description_message
-        [{ text: format(note), color: attachment_color }]
+        [{ text: format_user_text(note), color: attachment_color }]
       end
 
       def project_link

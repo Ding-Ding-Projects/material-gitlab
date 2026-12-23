@@ -18,7 +18,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Config::Content, feature_category: :
     )
   end
 
-  subject { described_class.new(pipeline, command) }
+  subject(:step) { described_class.new(pipeline, command) }
 
   describe '#perform!' do
     context 'when bridge job is passed in as parameter' do
@@ -31,11 +31,11 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Config::Content, feature_category: :
       end
 
       it 'returns the content already available in command' do
-        subject.perform!
+        step.perform!
 
         expect(pipeline.config_source).to eq 'bridge_source'
         expect(command.config_content).to eq 'the-yaml'
-        expect(command.pipeline_config.internal_include_prepended?).to eq(true)
+        expect(command.pipeline_config.internal_include_prepended?).to be(true)
       end
     end
 
@@ -57,11 +57,11 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Config::Content, feature_category: :
       end
 
       it 'builds root config including the local custom file' do
-        subject.perform!
+        step.perform!
 
         expect(pipeline.config_source).to eq 'repository_source'
         expect(command.config_content).to eq(config_content_result)
-        expect(command.pipeline_config.internal_include_prepended?).to eq(true)
+        expect(command.pipeline_config.internal_include_prepended?).to be(true)
       end
     end
 
@@ -76,11 +76,11 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Config::Content, feature_category: :
       end
 
       it 'builds root config including the remote config' do
-        subject.perform!
+        step.perform!
 
         expect(pipeline.config_source).to eq 'remote_source'
         expect(command.config_content).to eq(config_content_result)
-        expect(command.pipeline_config.internal_include_prepended?).to eq(true)
+        expect(command.pipeline_config.internal_include_prepended?).to be(true)
       end
     end
 
@@ -96,11 +96,11 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Config::Content, feature_category: :
       end
 
       it 'builds root config including the path to another repository' do
-        subject.perform!
+        step.perform!
 
         expect(pipeline.config_source).to eq 'external_project_source'
         expect(command.config_content).to eq(config_content_result)
-        expect(command.pipeline_config.internal_include_prepended?).to eq(true)
+        expect(command.pipeline_config.internal_include_prepended?).to be(true)
       end
 
       context 'when path specifies a refname' do
@@ -116,11 +116,11 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Config::Content, feature_category: :
         end
 
         it 'builds root config including the path and refname to another repository' do
-          subject.perform!
+          step.perform!
 
           expect(pipeline.config_source).to eq 'external_project_source'
           expect(command.config_content).to eq(config_content_result)
-          expect(command.pipeline_config.internal_include_prepended?).to eq(true)
+          expect(command.pipeline_config.internal_include_prepended?).to be(true)
         end
       end
     end
@@ -143,11 +143,11 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Config::Content, feature_category: :
       end
 
       it 'builds root config including the canonical CI config file' do
-        subject.perform!
+        step.perform!
 
         expect(pipeline.config_source).to eq 'repository_source'
         expect(command.config_content).to eq(config_content_result)
-        expect(command.pipeline_config.internal_include_prepended?).to eq(true)
+        expect(command.pipeline_config.internal_include_prepended?).to be(true)
       end
 
       context 'when passing inputs' do
@@ -175,11 +175,11 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Config::Content, feature_category: :
         end
 
         it 'builds the config with the inputs' do
-          subject.perform!
+          step.perform!
 
           expect(pipeline.config_source).to eq 'repository_source'
           expect(command.config_content).to eq(config_content_result)
-          expect(command.pipeline_config.internal_include_prepended?).to eq(true)
+          expect(command.pipeline_config.internal_include_prepended?).to be(true)
           expect(command.pipeline_config.inputs_for_pipeline_creation).to eq({})
         end
       end
@@ -200,11 +200,11 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Config::Content, feature_category: :
       end
 
       it 'builds root config including the auto-devops template' do
-        subject.perform!
+        step.perform!
 
         expect(pipeline.config_source).to eq 'auto_devops_source'
         expect(command.config_content).to eq(config_content_result)
-        expect(command.pipeline_config.internal_include_prepended?).to eq(true)
+        expect(command.pipeline_config.internal_include_prepended?).to be(true)
       end
     end
 
@@ -220,11 +220,11 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Config::Content, feature_category: :
       end
 
       it 'uses the parameter content' do
-        subject.perform!
+        step.perform!
 
         expect(pipeline.config_source).to eq 'parameter_source'
         expect(command.config_content).to eq(content)
-        expect(command.pipeline_config.internal_include_prepended?).to eq(false)
+        expect(command.pipeline_config.internal_include_prepended?).to be(false)
       end
 
       context 'when passing inputs' do
@@ -239,11 +239,11 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Config::Content, feature_category: :
         let(:inputs) { { stage: 'bar' } }
 
         it 'uses the parameter content with inputs' do
-          subject.perform!
+          step.perform!
 
           expect(pipeline.config_source).to eq 'parameter_source'
           expect(command.config_content).to eq(content)
-          expect(command.pipeline_config.internal_include_prepended?).to eq(false)
+          expect(command.pipeline_config.internal_include_prepended?).to be(false)
           expect(command.pipeline_config.inputs_for_pipeline_creation).to eq(inputs)
         end
       end
@@ -257,7 +257,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Config::Content, feature_category: :
       end
 
       it 'builds root config including the auto-devops template' do
-        subject.perform!
+        step.perform!
 
         expect(pipeline.config_source).to eq('unknown_source')
         expect(command.config_content).to be_nil

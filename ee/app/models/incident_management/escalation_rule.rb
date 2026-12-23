@@ -4,8 +4,8 @@ module IncidentManagement
   class EscalationRule < ApplicationRecord
     self.table_name = 'incident_management_escalation_rules'
 
-    belongs_to :policy, class_name: 'EscalationPolicy', inverse_of: 'rules', foreign_key: 'policy_id'
-    belongs_to :oncall_schedule, class_name: 'OncallSchedule', foreign_key: 'oncall_schedule_id', optional: true
+    belongs_to :policy, class_name: 'EscalationPolicy', inverse_of: 'rules'
+    belongs_to :oncall_schedule, class_name: 'OncallSchedule', optional: true
     belongs_to :user, optional: true
     has_one :project, through: :policy, source: :project
 

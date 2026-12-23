@@ -9,6 +9,7 @@ module Types
         implements Types::TodoableInterface
         present_using ::Ai::DuoWorkflows::WorkflowPresenter
         authorize :read_duo_workflow
+        authorize_granular_token permissions: :read_duo_workflow, boundary: :user, boundary_type: :user
 
         FIELD_SCOPES = [:api, :read_api, :ai_features, :ai_workflows].freeze
 
@@ -84,6 +85,19 @@ module Types
           description: 'Tools approval per session policy.'
         # rubocop:enable Graphql/JSONType
 
+        # Deliberately narrower than the type's token check (read_duo_workflow): any token that can read
+        # the session may ask, and this only limits which user gets an answer.
+        field :tool_access_policy,
+          resolver: ::Resolvers::Ai::DuoWorkflows::ToolAccessPoliciesResolver,
+          scopes: FIELD_SCOPES,
+          authorize: :read_duo_workflow_tool_access_policy,
+          description: 'Tool access policy the GitLab Duo Workflow Service enforces for the session ' \
+            'when its token carries none. ' \
+            'This field can only be resolved for one session in any single request.',
+          experiment: { milestone: '19.7' } do
+          extension ::Gitlab::Graphql::Limit::FieldCallCount, limit: 1
+        end
+
         field :tool_call_approved, GraphQL::Types::Boolean,
           scopes: [:api, :read_api, :ai_features, :ai_workflows],
           null: false,
@@ -97,13 +111,26 @@ module Types
             description: 'Name of the tool to check.'
         end
 
-        field :external_mcp_blocked, GraphQL::Types::Boolean,
-          scopes: [:api, :read_api, :ai_features, :ai_workflows],
-          null: false,
-          description: "Whether the workflow's external MCP server tools are currently blocked for " \
-            'the namespace (group-level kill-switch). Checked per tool call so blocking takes ' \
-            'effect mid-session.',
-          experiment: { milestone: '19.3' }
+        field :tool_call_governance, Types::Ai::DuoWorkflows::ToolCallGovernanceType,
+          scopes: FIELD_SCOPES,
+          null: true,
+          authorize: :read_duo_workflow_tool_access_policy,
+          description: 'Verdict of the AI tool rules of the projects and groups the tool call targets. ' \
+            'Returns `ALLOW` without resolving the targets when the `duo_workflow_target_tool_governance` ' \
+            'feature flag is disabled, or when the AI tool rules do not govern the session. ' \
+            'A read tool is judged only by the rules of the session. ' \
+            'This field can only be resolved for one session in any single request.',
+          experiment: { milestone: '19.7' } do
+          extension ::Gitlab::Graphql::Limit::FieldCallCount, limit: 1
+
+          argument :tool_call_args, GraphQL::Types::String,
+            required: true,
+            description: 'JSON-serialized arguments for the tool call.',
+            validates: { length: { maximum: 64.kilobytes } }
+          argument :tool_name, GraphQL::Types::String,
+            required: true,
+            description: 'Name of the tool to check.'
+        end
 
         field :tool_call_approval_match, Types::Ai::DuoWorkflows::ToolCallApprovalMatchType, # rubocop:disable GraphQL/ExtractType -- tool_call fields are integral to workflow
           scopes: [:api, :read_api, :ai_features, :ai_workflows],
@@ -127,6 +154,16 @@ module Types
           scopes: FIELD_SCOPES,
           description: 'Indicates incremental checkpoints were enabled for the session at creation.'
 
+        field :web_url, GraphQL::Types::String,
+          scopes: FIELD_SCOPES,
+          null: true,
+          description: 'URL of the session.'
+
+        field :web_path, GraphQL::Types::String, # rubocop:disable GraphQL/ExtractType -- Session URL and web search state are unrelated.
+          scopes: FIELD_SCOPES,
+          null: true,
+          description: 'Web path of the session.'
+
         field :web_search_enabled, GraphQL::Types::Boolean,
           scopes: FIELD_SCOPES,
           description: 'Whether web search is enabled for the session.',
@@ -135,6 +172,37 @@ module Types
         field :allow_agent_to_request_user, GraphQL::Types::Boolean,
           scopes: FIELD_SCOPES,
           description: 'Allow the agent to request user input.'
+
+        field :allow_client_injected_mcp_tools, GraphQL::Types::Boolean, # rubocop:disable GraphQL/ExtractType -- Requesting user input and MCP tool approval are unrelated.
+          scopes: FIELD_SCOPES,
+          null: true,
+          description: 'Indicates MCP tools supplied by the client skip the tool call approval gate. ' \
+            'Toggled by the `dap_allow_client_injected_mcp_tools` feature flag; returns `false` when it is disabled.',
+          experiment: { milestone: '19.5' }
+
+        field :file_attachments_allowed, GraphQL::Types::Boolean,
+          scopes: FIELD_SCOPES,
+          null: true,
+          description: 'Indicates file attachments are allowed for the session. ' \
+            'Requires the `dap_web_chat_file_attachments` feature flag. On GitLab.com, the top-level group ' \
+            'setting decides. On GitLab Self-Managed and GitLab Dedicated, the instance setting decides.',
+          experiment: { milestone: '19.6' }
+
+        field :web_search_allowed, GraphQL::Types::Boolean,
+          scopes: FIELD_SCOPES,
+          null: true,
+          description: 'Indicates web search is allowed for the session. On GitLab.com, the top-level group ' \
+            'setting decides. On GitLab Self-Managed and GitLab Dedicated, the instance setting decides. ' \
+            'Does not include the user choice in `webSearchEnabled`.',
+          experiment: { milestone: '19.6' }
+
+        field :web_search_denied_domains, [GraphQL::Types::String], # rubocop:disable GraphQL/ExtractType -- Instance or group settings, not the session toggle.
+          scopes: FIELD_SCOPES,
+          null: false,
+          description: 'Domains that GitLab Duo web search does not search or read in the session, ' \
+            'from the top-level group on GitLab.com and from the instance ' \
+            'on GitLab Self-Managed and GitLab Dedicated.',
+          experiment: { milestone: '19.7' }
 
         field :status, Types::Ai::DuoWorkflows::WorkflowStatusEnum,
           scopes: FIELD_SCOPES,
@@ -147,6 +215,27 @@ module Types
         field :status_group, Types::Ai::DuoWorkflows::WorkflowStatusGroupEnum, # rubocop: disable GraphQL/ExtractType -- does not make sense
           scopes: FIELD_SCOPES,
           description: 'Status group of the flow session.'
+
+        # rubocop:disable GraphQL/ExtractType -- failure fields are intentionally kept flat for a consistent session-detail API
+        field :failure_category, Types::Ai::DuoWorkflows::WorkflowFailureCategoryEnum,
+          scopes: FIELD_SCOPES,
+          null: true,
+          description: 'Category of the failure. Null unless the session is failed.',
+          experiment: { milestone: '19.6' }
+
+        field :failure_cause, GraphQL::Types::String,
+          scopes: FIELD_SCOPES,
+          null: true,
+          description: 'Short user-facing cause of the failure. ' \
+            'Null unless the session is failed, or when no clear cause is available.',
+          experiment: { milestone: '19.6' }
+
+        field :drop_reason, Types::Ai::DuoWorkflows::WorkflowDropReasonEnum,
+          scopes: FIELD_SCOPES,
+          null: true,
+          description: 'Reason the session was failed. Null unless the session is failed.',
+          experiment: { milestone: '19.6' }
+        # rubocop:enable GraphQL/ExtractType
 
         field :first_checkpoint, Types::Ai::DuoWorkflows::WorkflowEventType,
           scopes: FIELD_SCOPES,
@@ -182,7 +271,7 @@ module Types
           scopes: FIELD_SCOPES,
           description: 'Archived due to retention policy.'
 
-        field :stalled, GraphQL::Types::Boolean, method: :stalled?,
+        field :stalled, GraphQL::Types::Boolean,
           scopes: FIELD_SCOPES,
           description: 'Workflow got created but has no checkpoints.'
 
@@ -198,6 +287,38 @@ module Types
           scopes: FIELD_SCOPES,
           null: true, description: 'ID of the AI catalog item version that triggered the workflow.',
           experiment: { milestone: '18.4' }
+
+        # rubocop:disable GraphQL/ExtractType -- catalog item fields are intentionally kept flat for a consistent session-detail API
+        field :ai_catalog_item, ::Types::Ai::Catalog::ItemInterface,
+          scopes: FIELD_SCOPES,
+          null: true,
+          description: 'AI catalog item (flow or agent definition) that the session ran.',
+          experiment: { milestone: '19.4' }
+        # rubocop:enable GraphQL/ExtractType
+
+        field :trigger_source, Types::Ai::DuoWorkflows::WorkflowTriggerSourceEnum,
+          scopes: FIELD_SCOPES,
+          null: true,
+          description: 'Kind of initiator that started the session.',
+          experiment: { milestone: '19.6' }
+
+        field :flow_trigger, ::Types::Ai::FlowTriggerType,
+          scopes: FIELD_SCOPES,
+          null: true,
+          description: 'Flow trigger (automation) that started the session. Event-based sessions also have a ' \
+            'trigger, so use `triggerSource` to detect scheduled sessions. Null when the trigger was deleted ' \
+            'or the current user cannot read it.',
+          experiment: { milestone: '19.6' }
+
+        field :subagents, [Types::Ai::DuoWorkflows::SubagentType],
+          scopes: FIELD_SCOPES,
+          null: true,
+          description: "Subagents provided to the session's latest run. " \
+            "Null when GitLab doesn't know the session's subagents, for example for a session that runs " \
+            'in the GitLab Duo CLI. This field can only be resolved for one session in any single request.',
+          experiment: { milestone: '19.6' } do
+          extension ::Gitlab::Graphql::Limit::FieldCallCount, limit: 1
+        end
 
         # rubocop:disable GraphQL/ExtractType -- no value for now
         field :resource_iid, GraphQL::Types::Int,
@@ -221,20 +342,64 @@ module Types
         field :work_item_links,
           resolver: ::Resolvers::Ai::DuoWorkflows::WorkflowWorkItemLinksResolver,
           scopes: FIELD_SCOPES,
-          description: 'Work items linked to the session.'
+          description: 'Work items linked to the session. ' \
+            'This field can only be resolved for one session in any single request.' do
+          extension ::Gitlab::Graphql::Limit::FieldCallCount, limit: 1
+        end
         # rubocop:enable GraphQL/ExtractType
 
         # rubocop:disable GraphQL/ExtractType -- links are a distinct connection with their own filter, not a sub-object of merge_request
         field :merge_request_links,
           resolver: ::Resolvers::Ai::DuoWorkflows::WorkflowMergeRequestLinksResolver,
           scopes: FIELD_SCOPES,
-          description: 'Merge requests linked to the session.'
+          description: 'Merge requests linked to the session. ' \
+            'This field can only be resolved for one session in any single request.' do
+          extension ::Gitlab::Graphql::Limit::FieldCallCount, limit: 1
+        end
         # rubocop:enable GraphQL/ExtractType
 
         field :note_links,
           resolver: ::Resolvers::Ai::DuoWorkflows::WorkflowNoteLinksResolver,
           scopes: FIELD_SCOPES,
-          description: 'Notes linked to the session.'
+          description: 'Notes linked to the session. ' \
+            'This field can only be resolved for one session in any single request.' do
+          extension ::Gitlab::Graphql::Limit::FieldCallCount, limit: 1
+        end
+
+        field :pipeline_links,
+          resolver: ::Resolvers::Ai::DuoWorkflows::WorkflowPipelineLinksResolver,
+          scopes: FIELD_SCOPES,
+          description: 'Pipelines linked to the session. ' \
+            'This field can only be resolved for one session in any single request.' do
+          extension ::Gitlab::Graphql::Limit::FieldCallCount, limit: 1
+        end
+
+        # rubocop:disable GraphQL/ExtractType -- links are distinct connections with their own filter, not a sub-object
+        field :workflow_links,
+          resolver: ::Resolvers::Ai::DuoWorkflows::WorkflowWorkflowLinksResolver,
+          scopes: FIELD_SCOPES,
+          description: 'Other sessions linked to the session, for example the session it was restarted from. ' \
+            'This field can only be resolved for one session in any single request.' do
+          extension ::Gitlab::Graphql::Limit::FieldCallCount, limit: 1
+        end
+
+        field :inverse_workflow_links,
+          resolver: ::Resolvers::Ai::DuoWorkflows::WorkflowInverseWorkflowLinksResolver,
+          scopes: FIELD_SCOPES,
+          description: 'Other sessions that link to the session, for example the sessions restarted from it. ' \
+            'On each link, `workflow` is the other session and `linkedWorkflow` is the session. ' \
+            'This field can only be resolved for one session in any single request.' do
+          extension ::Gitlab::Graphql::Limit::FieldCallCount, limit: 1
+        end
+        # rubocop:enable GraphQL/ExtractType
+
+        field :restarted_as, Types::Ai::DuoWorkflows::WorkflowType,
+          scopes: FIELD_SCOPES,
+          null: true,
+          description: 'Newest session restarted from the session. ' \
+            'Returns `null` when the session has not been restarted, ' \
+            'or the current user cannot read its newest restart.',
+          experiment: { milestone: '19.6' }
 
         field :agent_name, GraphQL::Types::String, # rubocop: disable GraphQL/ExtractType -- keeping agent fields flat for simpler API
           scopes: FIELD_SCOPES,
@@ -274,6 +439,20 @@ module Types
           experiment: { milestone: '19.3' }
         # rubocop:enable GraphQL/ExtractType
 
+        # rubocop:disable GraphQL/ExtractType -- source_type and source_link are flat session-origin fields, not a sub-object
+        field :source_type, Types::Ai::DuoWorkflows::WorkflowSourceTypeEnum,
+          scopes: FIELD_SCOPES,
+          null: true,
+          description: 'Type of source that initiated the session.',
+          experiment: { milestone: '19.4' }
+
+        field :source_link, GraphQL::Types::String,
+          scopes: FIELD_SCOPES,
+          null: true,
+          description: 'URL or deep link to the location where the session was triggered from.',
+          experiment: { milestone: '19.4' }
+        # rubocop:enable GraphQL/ExtractType
+
         field :user_permissions, Types::PermissionTypes::Ai::DuoWorkflows::Workflow, # rubocop: disable GraphQL/ExtractType -- user_id is intentionally separate as per comment above
           scopes: FIELD_SCOPES,
           null: true,
@@ -285,43 +464,164 @@ module Types
           null: true,
           authorize: :read_agent_artifacts,
           description: 'Audit events recorded for the session. ' \
-            'Requires `read_agent_artifacts` on the workflow\'s project or namespace. ' \
-            'Returns no events when the `agent_artifacts_page` feature flag is disabled.',
+            'Requires `read_agent_artifacts` on the workflow\'s project or namespace.',
           experiment: { milestone: '19.0' }
 
-        def audit_events
-          return ::AuditEvents::AiAuditEvent.none unless agent_artifacts_page_enabled?
+        # Like #latest_checkpoint below. The read gate still needs each
+        # workflow's newest header, so that page-level load comes first.
+        def first_checkpoint(checkpoint_ns: nil)
+          ::BatchLoader::GraphQL.for([object, checkpoint_ns.presence]).batch do |keys, loader|
+            workflows = keys.map { |presenter, _ns| presenter.workflow }.uniq(&:object_id)
+            ::Ai::DuoWorkflows::Workflow.prime_latest_checkpoint_headers(workflows)
 
+            keys.map(&:last).uniq.each do |ns|
+              ns_workflows = keys.filter_map { |presenter, key_ns| presenter.workflow if key_ns == ns }
+              ::Ai::DuoWorkflows::Workflow.prime_earliest_checkpoint_headers(
+                ns_workflows.uniq(&:object_id), checkpoint_ns: ns
+              )
+            end
+            prime_legacy_checkpoints(keys, newest: false)
+
+            keys.each do |key|
+              presenter, ns = key
+              loader.call(key, presenter.first_checkpoint(checkpoint_ns: ns))
+            end
+          end
+        end
+
+        # Fetching the newest header row by row adds up on a list page; load
+        # them for the whole page at once, and the legacy rows of the sessions
+        # the read gate still serves from `p_duo_workflows_checkpoints` too.
+        def latest_checkpoint(checkpoint_ns: nil)
+          ::BatchLoader::GraphQL.for([object, checkpoint_ns.presence]).batch do |keys, loader|
+            workflows = keys.map { |presenter, _ns| presenter.workflow }.uniq(&:object_id)
+            ::Ai::DuoWorkflows::Workflow.prime_latest_checkpoint_headers(workflows)
+
+            keys.filter_map(&:last).uniq.each do |ns|
+              ns_workflows = keys.filter_map { |presenter, key_ns| presenter.workflow if key_ns == ns }
+              ::Ai::DuoWorkflows::Workflow.prime_latest_checkpoint_headers(
+                ns_workflows.uniq(&:object_id), checkpoint_ns: ns
+              )
+            end
+
+            prime_legacy_checkpoints(keys, newest: true)
+
+            keys.each do |key|
+              presenter, ns = key
+              loader.call(key, presenter.latest_checkpoint(checkpoint_ns: ns))
+            end
+          end
+        end
+
+        # The subagents come from the repository, and :read_duo_workflow doesn't imply :read_code: compliance
+        # roles can read a session through :read_agent_artifacts.
+        def subagents
+          return unless Ability.allowed?(current_user, :read_code, object.project)
+
+          ::Ai::DuoWorkflows::WorkloadAgents.new(object).list&.map do |agent|
+            { name: agent['name'], description: agent['description'], tools: Array(agent['toolset']) }
+          end
+        end
+
+        # Batch loaded so a page of workflows resolves checkpoint presence with one query
+        # per checkpoint table instead of one query per workflow.
+        def stalled
+          return false if object.created?
+
+          ::BatchLoader::GraphQL.for(object.workflow).batch do |workflows, loader|
+            with_checkpoints = ::Ai::DuoWorkflows::Workflow.ids_with_checkpoints(workflows)
+
+            workflows.each { |workflow| loader.call(workflow, with_checkpoints.exclude?(workflow.id)) }
+          end
+        end
+
+        def restarted_as
+          ::BatchLoader::GraphQL.for(object.id).batch do |workflow_ids, loader|
+            restart_ids = ::Ai::DuoWorkflows::WorkflowWorkflow.newest_source_workflow_ids(workflow_ids)
+            restarts = ::Ai::DuoWorkflows::Workflow.id_in(restart_ids.values).with_project_routes.index_by(&:id)
+
+            restart_ids.each { |workflow_id, restart_id| loader.call(workflow_id, restarts[restart_id]) }
+          end
+        end
+
+        def audit_events
           ::AuditEvents::AiAuditEvents::Finder.new(workflow: object).execute
         end
 
+        def flow_trigger
+          context.scoped_set!(:ai_catalog_authorizing_project, object.project)
+
+          object.flow_trigger
+        end
+
+        def ai_catalog_item
+          object.ai_catalog_item_version&.item
+        end
+
+        def drop_reason
+          object.drop_reason if object.failed?
+        end
+
+        def web_path
+          ::Gitlab::UrlBuilder.build(object, only_path: true)
+        end
+
         def tool_call_approved(tool_name:, tool_call_args:)
+          return false unless session_approval_usable?(tool_name)
+
           tool_call_approvals_object.approved?(tool_name: tool_name, call_args: tool_call_args)
         end
 
-        # Per-call kill-switch and the SINGLE source of truth for MCP server blocking. The gateway
-        # queries this live before every external MCP tool call (McpTool._execute), so a block takes
-        # effect mid-session without relying on session-start state. Resolves against the workflow's
-        # own namespace ancestry, so it is request-independent and consistent for new and in-flight
-        # sessions. Coarse "any attached server is blocked" - exact for single-external-server agents
-        # (precise tool->server mapping is a follow-up).
-        def external_mcp_blocked
-          return false unless ::Feature.enabled?(:mcp_server_block_enforcement, root_namespace)
-
-          namespace = enforcement_namespace
-          return false unless namespace
-
-          server_ids = Array(object.ai_catalog_item_version&.def_mcp_servers)
-          return false if server_ids.empty?
-
-          batch_external_mcp_blocked(namespace, server_ids)
-        end
-
         def tool_call_approval_match(tool_name:, tool_call_args:)
+          unless session_approval_usable?(tool_name)
+            return ::Ai::DuoWorkflows::Workflow::ToolCallApprovals::NO_APPROVAL_MATCH
+          end
+
           tool_call_approvals_object.approval_match(tool_name: tool_name, call_args: tool_call_args)
         end
 
+        # @param tool_name [String]
+        # @param tool_call_args [String] JSON
+        # @return [Hash] the ToolCallGovernanceService payload
+        def tool_call_governance(tool_name:, tool_call_args:)
+          ::Ai::DuoWorkflows::ToolCallGovernanceService.new(
+            workflow: object, current_user: current_user, tool_name: tool_name, tool_call_args: tool_call_args
+          ).execute.payload
+        end
+
+        def allow_client_injected_mcp_tools
+          ::Feature.enabled?(:dap_allow_client_injected_mcp_tools, root_namespace)
+        end
+
+        # Same actor as the frontend push, so the service rejects exactly what the
+        # composer would not have offered.
+        def file_attachments_allowed
+          ::Ai::FileAttachments.allowed?(root_namespace, user: object.user)
+        end
+
+        def web_search_allowed
+          ::Ai::DuoWorkflow.web_search_allowed?(object.project || object.namespace)
+        end
+
+        def web_search_denied_domains
+          ::Ai::DuoWorkflow.web_search_denied_domains(object.project || object.namespace)
+        end
+
         private
+
+        # The sessions the read gate still serves from `p_duo_workflows_checkpoints`
+        # get their newest or oldest row loaded per lineage for the whole page too.
+        def prime_legacy_checkpoints(keys, newest:)
+          keys.group_by(&:last).each do |ns, ns_keys|
+            ns_workflows = ns_keys.map { |presenter, _ns| presenter.workflow }.uniq(&:object_id)
+
+            if newest
+              ::Ai::DuoWorkflows::Workflow.prime_latest_legacy_checkpoints(ns_workflows, checkpoint_ns: ns)
+            else
+              ::Ai::DuoWorkflows::Workflow.prime_earliest_legacy_checkpoints(ns_workflows, checkpoint_ns: ns)
+            end
+          end
+        end
 
         def tool_call_approvals_object
           @tool_call_approvals_object ||= ::Ai::DuoWorkflows::Workflow::ToolCallApprovals.new(
@@ -329,39 +629,20 @@ module Types
           )
         end
 
-        # Batched so a list of workflows resolves the kill-switch with a single blocks lookup instead
-        # of one query per workflow. `self_and_ancestor_ids` is traversal_ids (in-memory), so only the
-        # blocks lookup touches the database.
-        def batch_external_mcp_blocked(namespace, server_ids)
-          ::BatchLoader::GraphQL.for([namespace, server_ids]).batch(default_value: false) do |keys, loader|
-            namespace_ids = keys.flat_map { |ns, _| ns.self_and_ancestor_ids }.uniq
-            all_server_ids = keys.flat_map { |_, ids| ids }.uniq
+        # Checks the saved approvals first, so the policy is only resolved when one exists.
+        def session_approval_usable?(tool_name)
+          return false unless (object.tool_call_approvals || {}).key?(tool_name)
 
-            blocked_pairs = ::Ai::Catalog::McpServerBlock
-              .blocked_namespace_server_pairs(namespace_ids, all_server_ids)
-              .to_set
-
-            keys.each do |ns, ids|
-              ancestor_ids = ns.self_and_ancestor_ids
-              blocked = ids.any? { |sid| ancestor_ids.any? { |aid| blocked_pairs.include?([aid, sid]) } }
-              loader.call([ns, ids], blocked)
-            end
-          end
+          tool_names_requiring_admin_approval.exclude?(tool_name)
         end
 
-        def agent_artifacts_page_enabled?
-          ::Feature.enabled?(:agent_artifacts_page, root_namespace)
+        def tool_names_requiring_admin_approval
+          @tool_names_requiring_admin_approval ||=
+            ::Ai::DuoWorkflows::ToolsRequiringAdminApprovalService.new(workflow: object).execute
         end
 
         def root_namespace
           (object.project || object.namespace)&.root_ancestor
-        end
-
-        # The most-specific namespace the workflow runs in, so a project-level block (stored against
-        # the project-namespace) is enforced as well as group/ancestor blocks. Enforcement walks
-        # this namespace's ancestry (`self_and_ancestor_ids`).
-        def enforcement_namespace
-          object.project&.project_namespace || object.namespace
         end
       end
     end

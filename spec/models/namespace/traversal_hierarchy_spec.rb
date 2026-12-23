@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Namespace::TraversalHierarchy, type: :model, feature_category: :groups_and_projects do
+RSpec.describe Namespace::TraversalHierarchy, feature_category: :groups_and_projects do
   let!(:root) { create(:group, :with_hierarchy, children: 2, depth: 3) }
 
   shared_context 'with broken hierarchy' do
@@ -108,7 +108,13 @@ RSpec.describe Namespace::TraversalHierarchy, type: :model, feature_category: :g
     it 'synchronized traversal_ids for branch' do
       all_namespaces = root.recursive_self_and_descendants.to_a
 
-      expect { subject }.to change { hierarchy.incorrect_traversal_ids }
+      incorrect_traversal_ids = -> do
+        Namespace
+          .joins("INNER JOIN (#{described_class.recursive_traversal_ids(root)}) as cte ON namespaces.id = cte.id")
+          .where('namespaces.traversal_ids::bigint[] <> cte.traversal_ids')
+      end
+
+      expect { subject }.to change { incorrect_traversal_ids.call }
                         .from(match_array(all_namespaces))
                         .to(match_array(all_namespaces - child.recursive_self_and_descendants))
     end
@@ -140,16 +146,6 @@ RSpec.describe Namespace::TraversalHierarchy, type: :model, feature_category: :g
     include_context 'with broken hierarchy' do
       it { expect(result).to match_array child_recursive_traversal_ids }
     end
-  end
-
-  describe '#incorrect_traversal_ids' do
-    include_context 'with broken hierarchy'
-
-    let!(:hierarchy) { described_class.new(root) }
-
-    subject { hierarchy.incorrect_traversal_ids }
-
-    it { is_expected.to match_array Namespace.all }
   end
 
   describe '#sync_traversal_ids!', :lock_recorder do

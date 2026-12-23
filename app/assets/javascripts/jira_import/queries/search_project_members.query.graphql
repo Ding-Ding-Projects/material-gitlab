@@ -1,3 +1,4 @@
+# @feature_category: importers
 query jiraSearchProjectMembers($fullPath: ID!, $search: String) {
   project(fullPath: $fullPath) {
     id

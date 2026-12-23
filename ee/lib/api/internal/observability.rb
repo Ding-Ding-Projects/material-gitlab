@@ -65,27 +65,27 @@ module API
 
           namespace ':id/read' do
             route_setting :authorization, skip_granular_token_authorization: :workhorse_verification_auth
-            get '/analytics', feature_category: :observability, urgency: :high do
+            get '/analytics', feature_category: :incident_management, urgency: :high do
               not_found! unless can_read
               respond_success
             end
             route_setting :authorization, skip_granular_token_authorization: :workhorse_verification_auth
-            get '/traces', feature_category: :observability, urgency: :high do
+            get '/traces', feature_category: :incident_management, urgency: :high do
               not_found! unless can_read
               respond_success
             end
             route_setting :authorization, skip_granular_token_authorization: :workhorse_verification_auth
-            get '/services', feature_category: :observability, urgency: :high do
+            get '/services', feature_category: :incident_management, urgency: :high do
               not_found! unless can_read
               respond_success
             end
             route_setting :authorization, skip_granular_token_authorization: :workhorse_verification_auth
-            get '/metrics', feature_category: :observability, urgency: :high do
+            get '/metrics', feature_category: :incident_management, urgency: :high do
               not_found! unless can_read
               respond_success
             end
             route_setting :authorization, skip_granular_token_authorization: :workhorse_verification_auth
-            get '/logs', feature_category: :observability, urgency: :high do
+            get '/logs', feature_category: :incident_management, urgency: :high do
               not_found! unless can_read
               respond_success
             end
@@ -93,17 +93,17 @@ module API
 
           namespace ':id/write' do
             route_setting :authorization, skip_granular_token_authorization: :workhorse_verification_auth
-            post '/traces', feature_category: :observability, urgency: :high do
+            post '/traces', feature_category: :incident_management, urgency: :high do
               not_found! unless can_write
               respond_success
             end
             route_setting :authorization, skip_granular_token_authorization: :workhorse_verification_auth
-            post '/metrics', feature_category: :observability, urgency: :high do
+            post '/metrics', feature_category: :incident_management, urgency: :high do
               not_found! unless can_write
               respond_success
             end
             route_setting :authorization, skip_granular_token_authorization: :workhorse_verification_auth
-            post '/logs', feature_category: :observability, urgency: :high do
+            post '/logs', feature_category: :incident_management, urgency: :high do
               not_found! unless can_write
               respond_success
             end

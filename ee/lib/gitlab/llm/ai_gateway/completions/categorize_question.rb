@@ -36,6 +36,10 @@ module Gitlab
           OPTIONAL_KEYS = [LANGUAGE_KEY, *LLM_MATCHING_LABELS].freeze
           PERMITTED_KEYS = REQUIRED_KEYS + OPTIONAL_KEYS
 
+          # Some models (for example Claude Sonnet 4.5) fence the JSON despite the prompt.
+          # Anchored to the whole response so prose around a JSON block is still rejected.
+          JSON_CODE_FENCE = /\A\s*```[^\n]*\n(.*)```\s*\z/m
+
           override :inputs
           def inputs
             previous_message = messages[-2]
@@ -46,6 +50,12 @@ module Gitlab
               previous_answer: previous_answer
             }
           end
+
+          override :root_namespace
+          def root_namespace
+            Namespace.find_by_id(options[:root_namespace_id])
+          end
+          strong_memoize_attr :root_namespace
 
           private
 
@@ -58,7 +68,7 @@ module Gitlab
             end
 
             begin
-              parsed = Gitlab::Json.parse(response)
+              parsed = ::Gitlab::Json::SafeParser.parse(response[JSON_CODE_FENCE, 1] || response)
             rescue JSON::ParserError
               return default_error('Response was not valid JSON')
             end

@@ -18,7 +18,7 @@ RSpec.describe 'Maven virtual registries and upstreams', :aggregate_failures, fe
   shared_examples 'page is accessible' do
     it 'passes accessibility tests' do
       visit url
-      wait_for_requests
+      expect(page).to have_link(registry.name)
       expect(page).to be_axe_clean
     end
   end
@@ -64,11 +64,11 @@ RSpec.describe 'Maven virtual registries and upstreams', :aggregate_failures, fe
         it 'renders maven virtual registries tab without actions to create/edit' do
           visit url
 
-          expect(page).to have_selector('h1', text: 'Maven virtual registries')
-          expect(page).not_to have_link('Create registry',
+          expect(page).to have_css('h1', text: 'Maven virtual registries')
+          expect(page).to have_no_link('Create registry',
             href: new_group_virtual_registries_maven_registry_path(group))
 
-          expect(page).not_to have_link('Edit', href:
+          expect(page).to have_no_link('Edit', href:
             edit_group_virtual_registries_maven_registry_path(group, registry))
           expect(page).to have_link(registry.name, href:
             group_virtual_registries_maven_registry_path(group, registry))
@@ -77,7 +77,7 @@ RSpec.describe 'Maven virtual registries and upstreams', :aggregate_failures, fe
         it 'renders upstreams tab without actions to create/edit' do
           visit_upstreams_tab
 
-          expect(page).not_to have_link('Edit', href:
+          expect(page).to have_no_link('Edit', href:
             edit_group_virtual_registries_maven_upstream_path(group, upstream))
           expect(page).to have_link(upstream.name, href:
             group_virtual_registries_maven_upstream_path(group, upstream))
@@ -94,7 +94,7 @@ RSpec.describe 'Maven virtual registries and upstreams', :aggregate_failures, fe
         it 'renders maven virtual registry page with actions to create/edit' do
           visit url
 
-          expect(page).to have_selector('h1', text: 'Maven virtual registries')
+          expect(page).to have_css('h1', text: 'Maven virtual registries')
           expect(page).to have_link('Create registry', href: new_group_virtual_registries_maven_registry_path(group))
 
           expect(page).to have_link('Edit', href:
@@ -124,8 +124,8 @@ RSpec.describe 'Maven virtual registries and upstreams', :aggregate_failures, fe
 
           expect(page).to have_current_path(group_virtual_registries_maven_registries_and_upstreams_path(group,
             { tab: 'upstreams' }))
-          expect(page).to have_content('Upstream has been deleted.')
-          expect(page).to have_content('Upstreams 0')
+          expect(page).to have_text('Upstream has been deleted.')
+          expect(page).to have_text('Upstreams 0')
         end
       end
     end
@@ -135,7 +135,7 @@ RSpec.describe 'Maven virtual registries and upstreams', :aggregate_failures, fe
 
   def visit_upstreams_tab
     visit url
-    wait_for_requests
+    expect(page).to have_link(registry.name)
     click_link 'Upstreams'
   end
 end

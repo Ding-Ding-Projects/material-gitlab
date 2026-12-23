@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Usage::Metrics::Instrumentations::CountMergeRequestsWithAppliedScanResultPoliciesMetric do
+RSpec.describe Gitlab::Usage::Metrics::Instrumentations::CountMergeRequestsWithAppliedScanResultPoliciesMetric, feature_category: :security_policy_management do
   let_it_be(:old_scan_finding_approval_merge_request_rule) do
     create(:report_approver_rule, :scan_finding, created_at: 2.months.ago)
   end

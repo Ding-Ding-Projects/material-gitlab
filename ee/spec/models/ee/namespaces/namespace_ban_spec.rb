@@ -14,7 +14,7 @@ RSpec.describe Namespaces::NamespaceBan, feature_category: :insider_threat do
     it { is_expected.to belong_to(:namespace).required }
     it { is_expected.to belong_to(:user).required }
 
-    it do
+    it 'validates uniqueness of user_id scoped to namespace_id' do
       is_expected.to(
         validate_uniqueness_of(:user_id)
           .scoped_to(:namespace_id)
@@ -32,8 +32,8 @@ RSpec.describe Namespaces::NamespaceBan, feature_category: :insider_threat do
         let(:namespace) { build(:group, :nested) }
 
         it 'is invalid' do
-          expect(subject).to be_invalid
-          expect(subject.errors[:namespace]).to include('must be a root namespace')
+          expect(namespace_ban).to be_invalid
+          expect(namespace_ban.errors[:namespace]).to include('must be a root namespace')
         end
       end
     end
@@ -49,8 +49,8 @@ RSpec.describe Namespaces::NamespaceBan, feature_category: :insider_threat do
         end
 
         it 'is invalid' do
-          expect(subject).to be_invalid
-          expect(subject.errors[:user]).to include('must not be an owner of the namespace')
+          expect(namespace_ban).to be_invalid
+          expect(namespace_ban.errors[:user]).to include('must not be an owner of the namespace')
         end
       end
     end

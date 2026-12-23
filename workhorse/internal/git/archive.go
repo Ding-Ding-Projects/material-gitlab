@@ -22,7 +22,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 
-	"gitlab.com/gitlab-org/gitaly/v18/proto/go/gitalypb"
+	"gitlab.com/gitlab-org/gitaly/v19/proto/go/gitalypb"
 
 	"gitlab.com/gitlab-org/gitlab/workhorse/internal/api"
 	"gitlab.com/gitlab-org/gitlab/workhorse/internal/gitaly"
@@ -216,6 +216,10 @@ func archiveErrorStatus(err error) int {
 	case codes.Unavailable, codes.DeadlineExceeded, codes.Canceled:
 		// The backend could not be reached or timed out: a transient server error.
 		return http.StatusServiceUnavailable
+	case codes.ResourceExhausted:
+		// Gitaly's concurrency or rate limiting rejected the call. This is
+		// overload, not a server bug: clients should back off and retry.
+		return http.StatusTooManyRequests
 	default:
 		return http.StatusInternalServerError
 	}

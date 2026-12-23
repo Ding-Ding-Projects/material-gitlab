@@ -12,7 +12,7 @@ fragment Role on RoleInterface {
     editPath
     usersCount
     dependentSecurityPolicies {
-      id @gl_introduced(version: "18.11.0")
+      id
       name
       editPath
     }

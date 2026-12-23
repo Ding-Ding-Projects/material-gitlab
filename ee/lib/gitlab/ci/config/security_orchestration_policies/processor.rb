@@ -5,7 +5,6 @@ module Gitlab
     class Config
       module SecurityOrchestrationPolicies
         class Processor
-          include Gitlab::Utils::StrongMemoize
           include ::Gitlab::InternalEventsTracking
 
           DEFAULT_ON_DEMAND_STAGE = 'dast'
@@ -86,7 +85,7 @@ module Gitlab
             merge_on_demand_scan_template(merged_config, defined_stages)
             merge_pipeline_scan_template(merged_config, defined_stages)
 
-            merged_config[:stages] = defined_stages + merged_config.fetch(:stages, [])
+            merged_config[:stages] = defined_stages + Array.wrap(merged_config[:stages])
 
             merged_config
           end

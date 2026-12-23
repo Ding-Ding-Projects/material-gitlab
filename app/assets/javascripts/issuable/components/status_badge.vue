@@ -13,22 +13,18 @@ import { STATE_CLOSED } from '~/work_items/constants';
 
 const mergeRequestPropertiesMap = {
   [STATUS_OPEN]: {
-    icon: 'merge-request',
     text: __('Open'),
     variant: 'success',
   },
   [STATUS_CLOSED]: {
-    icon: 'merge-request-close',
     text: __('Closed'),
     variant: 'danger',
   },
   [STATUS_MERGED]: {
-    icon: 'merge',
     text: __('Merged'),
     variant: 'info',
   },
   [STATUS_LOCKED]: {
-    icon: 'merge-request',
     text: __('Open'),
     variant: 'success',
   },
@@ -66,7 +62,6 @@ export default {
           this.glFeatures.showMergeRequestStatusDraft
         ) {
           return {
-            icon: 'merge-request',
             text: __('Draft'),
             variant: 'warning',
           };
@@ -76,14 +71,12 @@ export default {
 
       if (this.state === STATUS_CLOSED || this.state === STATE_CLOSED) {
         return {
-          icon: 'issue-close',
           text: __('Closed'),
           variant: 'info',
         };
       }
 
       return {
-        icon: 'issue-open-m',
         text: __('Open'),
         variant: 'success',
       };
@@ -95,7 +88,6 @@ export default {
 <template>
   <gl-badge
     :variant="badgeProperties.variant"
-    :icon="badgeProperties.icon"
     :aria-label="badgeProperties.text"
     class="gl-shrink-0"
   >

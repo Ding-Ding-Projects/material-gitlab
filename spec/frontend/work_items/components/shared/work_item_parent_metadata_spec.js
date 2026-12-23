@@ -33,7 +33,7 @@ describe('WorkItemParentMetadata', () => {
   it('renders parent title as a link', () => {
     expect(findLink().exists()).toBe(true);
     expect(findLink().text()).toBe(mockParentWorkItem.title);
-    expect(findLink().attributes('href')).toBe(mockParentWorkItem.webUrl);
+    expect(findLink().attributes('href')).toBe(mockParentWorkItem.webPath);
   });
 
   it('renders parent popover', () => {
@@ -55,13 +55,17 @@ describe('WorkItemParentMetadata', () => {
       expect(findPopover().props('iid')).toBe('42');
     });
 
-    it('returns empty string when iid is missing', () => {
-      createComponent({
-        ...mockParent,
-        iid: null,
+    describe('when iid is missing', () => {
+      beforeEach(() => {
+        createComponent({
+          ...mockParent,
+          iid: null,
+        });
       });
 
-      expect(findPopover().props('iid')).toBe('');
+      it('returns empty string', () => {
+        expect(findPopover().props('iid')).toBe('');
+      });
     });
   });
 

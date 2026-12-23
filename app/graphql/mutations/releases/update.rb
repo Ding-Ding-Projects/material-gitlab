@@ -4,6 +4,7 @@ module Mutations
   module Releases
     class Update < Base
       graphql_name 'ReleaseUpdate'
+      description "Updates a release. #{RELEASE_WRITES_LIMIT_DESCRIPTION}"
 
       field :release,
         Types::ReleaseType,

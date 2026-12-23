@@ -2,20 +2,20 @@
 
 require 'spec_helper'
 
-RSpec.describe Elastic::MultiVersionInstanceProxy do
+RSpec.describe Elastic::MultiVersionInstanceProxy, feature_category: :global_search do
   let(:snippet) { create(:project_snippet) }
 
-  subject { described_class.new(snippet) }
+  subject(:proxy) { described_class.new(snippet) }
 
   describe '#version' do
     it 'returns instance proxy in specified version' do
-      result = subject.version('Latest')
+      result = proxy.version('Latest')
 
       expect(result).to be_a(Elastic::Latest::SnippetInstanceProxy)
       expect(result.target).to eq(snippet)
     end
 
-    context 'repository' do
+    context 'for repository' do
       let(:project) { create(:project, :small_repo) }
       let(:repository) { project.repository }
       let(:wiki) { project.wiki }
@@ -35,23 +35,27 @@ RSpec.describe Elastic::MultiVersionInstanceProxy do
   end
 
   describe 'method forwarding' do
-    let(:old_target) { double(:old_target) }
-    let(:new_target) { double(:new_target) }
+    let(:old_target) { instance_double(Elastic::Latest::SnippetInstanceProxy) }
+    let(:new_target) { instance_double(Elastic::Latest::SnippetInstanceProxy) }
     let(:response) do
       { "_index" => "gitlab-test", "_type" => "doc", "_id" => "snippet_1", "_version" => 3, "result" => "updated", "_shards" => { "total" => 2, "successful" => 1, "failed" => 0 }, "created" => false }
     end
 
     before do
-      allow(subject).to receive(:elastic_reading_target).and_return(old_target)
-      allow(subject).to receive(:elastic_writing_targets).and_return([old_target, new_target])
+      allow(proxy).to receive_messages(
+        elastic_reading_target: old_target,
+        elastic_writing_targets: [old_target, new_target]
+      )
     end
 
     it 'forwards methods which should touch all write targets' do
       Elastic::Latest::SnippetInstanceProxy.methods_for_all_write_targets.each do |method|
-        expect(new_target).to receive(method).and_return(response)
-        expect(old_target).to receive(method).and_return(response)
+        argument = method == :update_document_attributes ? { title: 'Updated snippet' } : { refresh: true }
 
-        subject.public_send(method)
+        expect(new_target).to receive(method).with(argument).and_return(response)
+        expect(old_target).to receive(method).with(argument).and_return(response)
+
+        proxy.public_send(method, argument)
       end
     end
 
@@ -59,14 +63,14 @@ RSpec.describe Elastic::MultiVersionInstanceProxy do
       expect(old_target).to receive(:as_indexed_json)
       expect(new_target).not_to receive(:as_indexed_json)
 
-      subject.as_indexed_json
+      proxy.as_indexed_json
 
-      expect(subject).not_to respond_to(:method_missing)
+      expect(proxy).not_to respond_to(:method_missing)
     end
 
     it 'does not forward write methods which should touch specific version' do
       Elastic::Latest::SnippetInstanceProxy.methods_for_one_write_target.each do |method|
-        expect(subject).not_to respond_to(method)
+        expect(proxy).not_to respond_to(method)
       end
     end
   end

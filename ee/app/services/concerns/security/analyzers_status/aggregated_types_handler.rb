@@ -66,7 +66,7 @@ module Security
           analyzer_type: type,
           status: status,
           last_call: build&.started_at || build&.created_at || status_hash&.dig(:last_call) || Time.current,
-          archived: project.archived,
+          archived: project.self_or_ancestors_archived?,
           build_id: build&.id || status_hash&.dig(:build_id),
           consecutive_absence_count: status_hash&.dig(:consecutive_absence_count) || 0
         }

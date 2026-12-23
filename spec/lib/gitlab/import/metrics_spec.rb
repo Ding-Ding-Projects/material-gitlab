@@ -5,10 +5,10 @@ require 'spec_helper'
 RSpec.describe Gitlab::Import::Metrics, :aggregate_failures do
   let(:importer) { :test_importer }
   let(:project) { build(:project, id: non_existing_record_id, created_at: Time.current) }
-  let(:histogram) { double(:histogram) }
-  let(:counter) { double(:counter) }
+  let(:histogram) { instance_double(Prometheus::Client::Histogram) }
+  let(:counter) { instance_double(Prometheus::Client::Counter) }
 
-  subject { described_class.new(importer, project) }
+  subject(:metrics) { described_class.new(importer, project) }
 
   before do
     allow(counter).to receive(:increment)
@@ -18,9 +18,9 @@ RSpec.describe Gitlab::Import::Metrics, :aggregate_failures do
   describe '#track_start_import' do
     context 'when project is not a github import' do
       it 'does not emit importer metrics' do
-        expect(subject).not_to receive(:track_usage_event)
+        expect(metrics).not_to receive(:track_usage_event)
 
-        subject.track_start_import
+        metrics.track_start_import
       end
     end
 
@@ -30,9 +30,9 @@ RSpec.describe Gitlab::Import::Metrics, :aggregate_failures do
       end
 
       it 'emits importer metrics' do
-        expect(subject).to receive(:track_usage_event).with(:github_import_project_start, project.id)
+        expect(metrics).to receive(:track_usage_event).with(:github_import_project_start, project.id)
 
-        subject.track_start_import
+        metrics.track_start_import
       end
     end
   end
@@ -40,7 +40,7 @@ RSpec.describe Gitlab::Import::Metrics, :aggregate_failures do
   describe '#track_failed_import' do
     context 'when project is not a github import' do
       it 'does not emit importer metrics' do
-        expect(subject).not_to receive(:track_usage_event)
+        expect(metrics).not_to receive(:track_usage_event)
         expect_no_snowplow_event(
           category: 'Import::GithubService',
           action: 'create',
@@ -49,7 +49,7 @@ RSpec.describe Gitlab::Import::Metrics, :aggregate_failures do
           import_type: 'github', state: 'failed'
         )
 
-        subject.track_failed_import
+        metrics.track_failed_import
       end
     end
 
@@ -60,9 +60,9 @@ RSpec.describe Gitlab::Import::Metrics, :aggregate_failures do
       end
 
       it 'emits importer metrics' do
-        expect(subject).to receive(:track_usage_event).with(:github_import_project_failure, project.id)
+        expect(metrics).to receive(:track_usage_event).with(:github_import_project_failure, project.id)
 
-        subject.track_failed_import
+        metrics.track_failed_import
 
         expect_snowplow_event(
           category: 'Import::GithubService',
@@ -99,7 +99,7 @@ RSpec.describe Gitlab::Import::Metrics, :aggregate_failures do
 
         expect(counter).to receive(:increment)
 
-        subject.track_finished_import
+        metrics.track_finished_import
 
         expect_snowplow_event(
           category: 'Import::GithubService',
@@ -109,7 +109,7 @@ RSpec.describe Gitlab::Import::Metrics, :aggregate_failures do
           import_type: 'github', state: 'completed'
         )
 
-        expect(subject.duration).not_to be_nil
+        expect(metrics.duration).not_to be_nil
       end
 
       context 'when import is partially completed' do
@@ -118,9 +118,9 @@ RSpec.describe Gitlab::Import::Metrics, :aggregate_failures do
         end
 
         it 'emits snowplow metrics' do
-          expect(subject).to receive(:track_usage_event).with(:github_import_project_partially_completed, project.id)
+          expect(metrics).to receive(:track_usage_event).with(:github_import_project_partially_completed, project.id)
 
-          subject.track_finished_import
+          metrics.track_finished_import
 
           expect_snowplow_event(
             category: 'Import::GithubService',
@@ -135,9 +135,9 @@ RSpec.describe Gitlab::Import::Metrics, :aggregate_failures do
 
     context 'when project is not a github import' do
       it 'does not emit importer metrics' do
-        expect(subject).not_to receive(:track_usage_event)
+        expect(metrics).not_to receive(:track_usage_event)
 
-        subject.track_finished_import
+        metrics.track_finished_import
 
         expect_no_snowplow_event(
           category: 'Import::GithubService',
@@ -153,7 +153,7 @@ RSpec.describe Gitlab::Import::Metrics, :aggregate_failures do
   describe '#track_cancelled_import' do
     context 'when project is not a github import' do
       it 'does not emit importer metrics' do
-        expect(subject).not_to receive(:track_usage_event)
+        expect(metrics).not_to receive(:track_usage_event)
         expect_no_snowplow_event(
           category: 'Import::GithubService',
           action: 'create',
@@ -162,7 +162,7 @@ RSpec.describe Gitlab::Import::Metrics, :aggregate_failures do
           import_type: 'github', state: 'canceled'
         )
 
-        subject.track_canceled_import
+        metrics.track_canceled_import
       end
     end
 
@@ -173,9 +173,9 @@ RSpec.describe Gitlab::Import::Metrics, :aggregate_failures do
       end
 
       it 'emits importer metrics' do
-        expect(subject).to receive(:track_usage_event).with(:github_import_project_cancelled, project.id)
+        expect(metrics).to receive(:track_usage_event).with(:github_import_project_cancelled, project.id)
 
-        subject.track_canceled_import
+        metrics.track_canceled_import
 
         expect_snowplow_event(
           category: 'Import::GithubService',
@@ -195,7 +195,7 @@ RSpec.describe Gitlab::Import::Metrics, :aggregate_failures do
         'The number of imported issues'
       )
 
-      subject.issues_counter
+      metrics.issues_counter
     end
   end
 
@@ -206,7 +206,7 @@ RSpec.describe Gitlab::Import::Metrics, :aggregate_failures do
         'The number of imported merge (pull) requests'
       )
 
-      subject.merge_requests_counter
+      metrics.merge_requests_counter
     end
   end
 end

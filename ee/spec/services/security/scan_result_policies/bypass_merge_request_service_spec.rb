@@ -7,7 +7,7 @@ RSpec.describe Security::ScanResultPolicies::BypassMergeRequestService, feature_
   let_it_be(:user) { create(:user) }
   let_it_be(:other_user) { create(:user) }
   let_it_be(:group) { create(:group) }
-  let_it_be(:merge_request) { create(:merge_request, source_project: project) }
+  let_it_be(:merge_request) { create(:merge_request, :skip_diff_creation, source_project: project) }
 
   let(:bypass_settings) do
     {
@@ -216,6 +216,27 @@ RSpec.describe Security::ScanResultPolicies::BypassMergeRequestService, feature_
 
       it_behaves_like 'does not trigger GraphQL subscription mergeRequestMergeStatusUpdated' do
         let(:action) { execute }
+      end
+    end
+
+    context 'when security policy is automatically bypassed for an older diff' do
+      let(:merge_request) { create(:merge_request, :unique_branches, source_project: project) }
+      let!(:automatic_event) do
+        create(:approval_policy_merge_request_bypass_event, security_policy: security_policy, project: project,
+          merge_request: merge_request, merge_request_diff: merge_request.merge_request_diff)
+      end
+
+      before do
+        create(:merge_request_diff, merge_request: merge_request)
+        merge_request.reload
+      end
+
+      it 'replaces the automatic bypass with a manual one', :aggregate_failures do
+        expect(execute).to be_success
+        expect(Security::ApprovalPolicyMergeRequestBypassEvent.exists?(automatic_event.id)).to be(false)
+        expect(merge_request.approval_policy_merge_request_bypass_events.sole).to have_attributes(
+          security_policy: security_policy, user: user, merge_request_diff_id: nil
+        )
       end
     end
 

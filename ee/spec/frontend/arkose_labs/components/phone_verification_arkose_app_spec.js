@@ -60,34 +60,40 @@ describe('PhoneVerificationArkoseApp', () => {
     });
   });
 
-  it('should show the challenge container when arkose script calls `onShown`', async () => {
-    expect(findChallengeContainer().isVisible()).toBe(false);
+  describe('when arkose script calls `onShown`', () => {
+    it('should show the challenge container', async () => {
+      expect(findChallengeContainer().isVisible()).toBe(false);
 
-    onShown();
-    await nextTick();
+      onShown();
+      await nextTick();
 
-    expect(findChallengeContainer().isVisible()).toBe(true);
-  });
-
-  it('should emit `challenge-solved` event when arkose challenge is solved', async () => {
-    onShown();
-    onCompleted(MOCK_ARKOSE_RESPONSE);
-
-    await nextTick();
-
-    expect(wrapper.emitted('challenge-solved')).toStrictEqual([[MOCK_ARKOSE_RESPONSE.token]]);
-  });
-
-  it('should call reset when resetSession is set to true', async () => {
-    // setProps is justified here because we are testing the component's
-    // reactive behavior which constitutes an exception
-    // See https://docs.gitlab.com/ee/development/fe_guide/style/vue.html#setting-component-state
-
-    await wrapper.setProps({
-      resetSession: true,
+      expect(findChallengeContainer().isVisible()).toBe(true);
     });
+  });
 
-    expect(resetArkoseLabsChallenge).toHaveBeenCalledWith(MOCK_ARKOSE_OBJECT);
+  describe('when arkose challenge is solved', () => {
+    it('should emit `challenge-solved` event', async () => {
+      onShown();
+      onCompleted(MOCK_ARKOSE_RESPONSE);
+
+      await nextTick();
+
+      expect(wrapper.emitted('challenge-solved')).toStrictEqual([[MOCK_ARKOSE_RESPONSE.token]]);
+    });
+  });
+
+  describe('when resetSession is set to true', () => {
+    it('should call reset', async () => {
+      // setProps is justified here because we are testing the component's
+      // reactive behavior which constitutes an exception
+      // See https://docs.gitlab.com/ee/development/fe_guide/style/vue.html#setting-component-state
+
+      await wrapper.setProps({
+        resetSession: true,
+      });
+
+      expect(resetArkoseLabsChallenge).toHaveBeenCalledWith(MOCK_ARKOSE_OBJECT);
+    });
   });
 
   describe('when challenge initialization fails', () => {

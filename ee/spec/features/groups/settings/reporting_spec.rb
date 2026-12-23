@@ -43,7 +43,7 @@ RSpec.describe 'Group reporting settings', :js, feature_category: :insider_threa
     expect(page).to have_field(limit_label, with: current_limit)
     expect(page).to have_field(interval_label, with: current_interval)
     expect(page).to have_field(allowlist_label)
-    expect(page).to have_selector(
+    expect(page).to have_css(
       '[data-testid="auto-ban-users-toggle"] .gl-toggle-label',
       text: auto_ban_label
     )
@@ -69,7 +69,7 @@ RSpec.describe 'Group reporting settings', :js, feature_category: :insider_threa
     expect(page).to have_field(limit_label, with: new_limit)
     expect(page).to have_field(interval_label, with: new_interval)
     expect(page).to have_content(user.name)
-    expect(page).to have_selector('[data-testid="auto-ban-users-toggle"] .gl-toggle.is-checked')
+    expect(page).to have_css('[data-testid="auto-ban-users-toggle"] .gl-toggle.is-checked')
 
     group.reload
 

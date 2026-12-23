@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Kubernetes::Node do
+RSpec.describe Gitlab::Kubernetes::Node, feature_category: :deployment_management do
   include KubernetesHelpers
 
   describe '#all' do
@@ -10,7 +10,7 @@ RSpec.describe Gitlab::Kubernetes::Node do
     let(:expected_nodes) { nil }
     let(:nodes) { [kube_node.merge(kube_node_metrics)] }
 
-    subject { described_class.new(cluster).all }
+    subject(:all_nodes) { described_class.new(cluster).all }
 
     before do
       stub_kubeclient_nodes_and_nodes_metrics(cluster.platform.api_url)
@@ -67,7 +67,7 @@ RSpec.describe Gitlab::Kubernetes::Node do
           .with(instance_of(StandardError), hash_including(cluster_id: cluster.id))
           .once
 
-        subject
+        all_nodes
       end
     end
   end

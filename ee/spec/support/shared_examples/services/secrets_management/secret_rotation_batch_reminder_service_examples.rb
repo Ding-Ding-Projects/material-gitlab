@@ -52,6 +52,36 @@ RSpec.shared_examples 'a batch reminder service processing secrets' do |resource
     end
   end
 
+  context "when OpenBao fails for one #{resource_type} rotation record" do
+    before do
+      secret_1.rotation_info.update_column(:next_reminder_at, 20.minutes.ago)
+      secret_2.rotation_info.update_column(:next_reminder_at, 10.minutes.ago)
+
+      # The OpenBao path is built from the stored organization, so this one now points nowhere.
+      secrets_manager1.update_column(:organization_id, create(:organization).id)
+    end
+
+    it "tracks the error, pushes the failed record back, and still processes the other #{resource_type} records" do
+      expect(Gitlab::ErrorTracking).to receive(:track_exception).with(
+        an_instance_of(SecretsManagement::SecretsManagerClient::ApiError),
+        a_hash_including(
+          rotation_info_class: rotation_info_class.name,
+          rotation_info_id: secret_1.rotation_info.id,
+          rotation_info_class.parent_id_column => resource1.id
+        )
+      )
+
+      expect(result).to eq(processed_count: 1, skipped_count: 0)
+
+      expect_delivery_jobs_count(1)
+      expect_enqueud_email(owner2.id, resource2.id, secret_2.name, mail: mail_name)
+      failed_rotation_info = rotation_info_class.find(secret_1.rotation_info.id)
+      expect(failed_rotation_info.last_reminder_at).to be_nil
+      expect(failed_rotation_info.next_reminder_at)
+        .to be_within(1.minute).of(SecretsManagement::BaseSecretRotationBatchReminderService::FAILED_REMINDER_DELAY.from_now)
+    end
+  end
+
   context "when there are orphaned #{resource_type} rotation records with a version mismatch" do
     let!(:version_mismatch_rotation_info) do
       create(:"#{resource_type}_secret_rotation_info",

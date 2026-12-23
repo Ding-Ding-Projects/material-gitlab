@@ -41,7 +41,46 @@ RSpec.describe Ai::Context::Dependencies::ConfigFiles::GoModules, feature_catego
     end
   end
 
-  it_behaves_like 'parsing an invalid dependency config file'
+  it_behaves_like 'stopping at the library cap' do
+    let(:config_file_content) do
+      <<~CONTENT
+        require (
+          example.com/lib1 v1.0.0
+          example.com/lib2 v2.0.0
+          example.com/lib3 v3.0.0
+        )
+      CONTENT
+    end
+
+    let(:expected_formatted_lib_names) { ['example.com/lib1 (1.0.0)', 'example.com/lib2 (2.0.0)'] }
+  end
+
+  context 'when the file has no require directive' do
+    it_behaves_like 'parsing an invalid dependency config file' do
+      let(:invalid_config_file_content) do
+        <<~CONTENT
+          module github.com/my-mod/my-mod
+
+          go 1.22
+        CONTENT
+      end
+
+      let(:expected_error_class_name) { 'ParsingErrors::DependenciesNotPresentError' }
+      let(:expected_error_message) { 'dependencies not present' }
+    end
+  end
+
+  context 'when the file requires only indirect dependencies' do
+    it_behaves_like 'parsing an invalid dependency config file' do
+      let(:invalid_config_file_content) do
+        <<~CONTENT
+          module github.com/my-mod/my-mod
+
+          require github.com/kr/text v0.2.0 // indirect
+        CONTENT
+      end
+    end
+  end
 
   describe '.matches?' do
     using RSpec::Parameterized::TableSyntax

@@ -1,7 +1,7 @@
 ---
-stage: Tenant Scale
+stage: GitLab Dedicated
 group: Geo
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Set up Geo for two single-node sites (with external PostgreSQL services)
 ---
 
@@ -99,7 +99,7 @@ has three main functions:
 
 To configure the connection to the external read-replica database:
 
-1. SSH into each **Rails, Sidekiq, and Geo Log Cursor** node on your secondary site and login as root:
+1. SSH into each Rails, Sidekiq, and Geo Log Cursor node on your secondary site and login as root:
 
    ```shell
    sudo -i
@@ -271,11 +271,11 @@ You must manually replicate the secret file across all of your secondary sites, 
 1. For each secondary site node, restart `sshd`:
 
    ```shell
-   # Debian or Ubuntu installations
-   sudo service ssh reload
+   # Debian or Ubuntu
+   sudo systemctl reload ssh
 
-   # CentOS installations
-   sudo service sshd reload
+   # AlmaLinux, RHEL, Oracle Linux, Amazon Linux 2023, or SUSE
+   sudo systemctl reload sshd
    ```
 
 1. To verify SSH is still functional, from a new terminal, SSH into your GitLab secondary server.
@@ -329,7 +329,7 @@ Fast lookup is [required for Geo](../../operations/fast_ssh_key_lookup.md#fast-l
    1. In **Name**, enter the value for `gitlab_rails['geo_node_name']` in
       `/etc/gitlab/gitlab.rb`. The values must match exactly.
    1. In **External URL**, enter the value for `external_url` in `/etc/gitlab/gitlab.rb`.
-      It's okay if one values ends in `/` and the other doesn't. Otherwise, the values must
+      It's okay if one value ends in `/` and the other doesn't. Otherwise, the values must
       match exactly.
    1. Optional. In **Internal URL (optional)**, enter an internal URL for the primary site.
    1. Optional. Select which groups or storage shards should be replicated by the
@@ -420,7 +420,7 @@ to grant additional roles to your tracking database user (by default, this is
 
 - Amazon RDS requires the [`rds_superuser`](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Appendix.PostgreSQL.CommonDBATasks.html#Appendix.PostgreSQL.CommonDBATasks.Roles) role.
 - Azure Database for PostgreSQL requires the [`azure_pg_admin`](https://learn.microsoft.com/en-us/azure/postgresql/single-server/how-to-create-users#how-to-create-additional-admin-users-in-azure-database-for-postgresql) role.
-- Google Cloud SQL requires the [`cloudsqlsuperuser`](https://cloud.google.com/sql/docs/postgres/users#default-users) role.
+- Google Cloud SQL requires the [`cloudsqlsuperuser`](https://docs.cloud.google.com/sql/docs/postgres/users#default-users) role.
 
 Additional roles are needed for the installation of extensions during installation and upgrades. As an alternative,
 [install the required extensions manually](../../postgresql/extensions.md).

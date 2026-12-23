@@ -1,16 +1,16 @@
 # frozen_string_literal: true
 
 class GitlabServicePingWorker # rubocop:disable Scalability/IdempotentWorker
+  include ApplicationWorker
+  include CronjobQueue # rubocop:disable Scalability/CronWorkerContext
+  include Gitlab::ExclusiveLeaseHelpers
+
   LEASE_KEY = 'gitlab_service_ping_worker:ping'
   NON_SQL_LEASE_KEY = 'gitlab_service_ping_worker:non_sql_ping'
   QUERIES_LEASE_KEY = 'gitlab_service_ping_worker:queries_ping'
   LEASE_TIMEOUT = 86400
 
-  include ApplicationWorker
-
   data_consistency :sticky
-  include CronjobQueue # rubocop:disable Scalability/CronWorkerContext
-  include Gitlab::ExclusiveLeaseHelpers
 
   feature_category :service_ping
   worker_resource_boundary :cpu

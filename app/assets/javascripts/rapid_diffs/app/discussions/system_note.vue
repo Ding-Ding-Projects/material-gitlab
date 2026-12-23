@@ -21,6 +21,11 @@ export default {
       type: Object,
       required: true,
     },
+    timelineLayout: {
+      type: Boolean,
+      required: false,
+      default: true,
+    },
     isLastDiscussion: {
       type: Boolean,
       required: false,
@@ -33,7 +38,7 @@ export default {
 <template>
   <timeline-entry-item
     :id="`note_${note.id}`"
-    timeline-layout
+    :timeline-layout="timelineLayout"
     :is-last-discussion="isLastDiscussion"
   >
     <template #avatar>
@@ -44,7 +49,16 @@ export default {
       </div>
     </template>
     <template #content>
-      <div class="gl-mt-1 gl-flex gl-flex-wrap gl-gap-3 gl-text-subtle">
+      <div
+        class="gl-flex gl-flex-wrap gl-gap-3 gl-text-subtle"
+        :class="timelineLayout ? 'gl-mt-1' : 'gl-items-center gl-px-4 gl-pb-2'"
+      >
+        <div v-if="!timelineLayout" class="gl-flex gl-h-6 gl-w-6 gl-items-center gl-justify-center">
+          <div
+            class="gl-h-3 gl-w-3 gl-rounded-full gl-border-2 gl-border-solid gl-border-subtle gl-bg-neutral-500"
+            data-testid="system-note-dot"
+          ></div>
+        </div>
         <note-author v-if="note.author" :author="note.author" :show-username="false" />
         <span v-else>{{ __('A deleted user') }}</span>
         <div

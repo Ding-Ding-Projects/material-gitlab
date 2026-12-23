@@ -49,5 +49,11 @@ RSpec.describe Gitlab::I18n::MetadataEntry do
 
       expect(entry.expected_forms).to eq(0)
     end
+
+    it 'returns nil when there is no Plural-Forms line', feature_category: :internationalization do
+      entry = described_class.new(msgid: "", msgstr: ["", "Language: es\\n"])
+
+      expect(entry.expected_forms).to be_nil
+    end
   end
 end

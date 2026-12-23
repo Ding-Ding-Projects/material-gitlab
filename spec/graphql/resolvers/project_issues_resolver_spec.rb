@@ -18,8 +18,8 @@ RSpec.describe Resolvers::ProjectIssuesResolver, feature_category: :team_plannin
   let_it_be(:issue2, freeze: false) { create(:issue, project: project, state: :closed, title: 'foo', created_at: 1.hour.ago, updated_at: 1.hour.ago, closed_at: 1.hour.ago, assignees: [assignee]) }
   let_it_be(:issue3, freeze: false) { create(:issue, project: other_project, state: :closed, title: 'foo', created_at: 1.hour.ago, updated_at: 1.hour.ago, closed_at: 1.hour.ago, assignees: [assignee]) }
   let_it_be(:issue4, freeze: false) { create(:issue) }
-  let_it_be(:label1)    { create(:label, project: project) }
-  let_it_be(:label2)    { create(:label, project: project) }
+  let_it_be(:label1) { create(:label, project: project) }
+  let_it_be(:label2) { create(:label, project: project) }
   let_it_be(:upvote_award) { create(:award_emoji, :upvote, user: current_user, awardable: issue1) }
 
   specify do

@@ -5,6 +5,7 @@ module Mutations
     module ArtifactSources
       class Create < ::Mutations::BaseMutation
         graphql_name 'CdArtifactSourceCreate'
+        feature_category :continuous_delivery
         description 'Creates a continuous deployment artifact source for a service.'
 
         authorize :create_cd_artifact_source
@@ -23,6 +24,13 @@ module Mutations
         argument :source_ref, GraphQL::Types::String,
           required: true,
           description: copy_field_description(::Types::Cd::ArtifactSourceType, :source_ref)
+
+        # rubocop:disable Graphql/JSONType -- source_config is genuinely unstructured: its shape is
+        # reflected by the UI from whichever driver consumes it
+        argument :source_config, GraphQL::Types::JSON,
+          required: false,
+          description: copy_field_description(::Types::Cd::ArtifactSourceType, :source_config)
+        # rubocop:enable Graphql/JSONType
 
         field :artifact_source, ::Types::Cd::ArtifactSourceType,
           null: true,

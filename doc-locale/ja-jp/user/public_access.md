@@ -1,7 +1,7 @@
 ---
 stage: Runtime
 group: Organizations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: プロジェクトとグループの表示レベル
 description: 公開、非公開、内部。
 ---
@@ -75,7 +75,7 @@ GitLabのプロジェクトとグループは、非公開、内部、または�
 
 プロジェクトの表示レベルを変更できます。
 
-前提要件:
+前提条件:
 
 - プロジェクトのオーナーロールが必要です。
 
@@ -89,7 +89,7 @@ GitLabのプロジェクトとグループは、非公開、内部、または�
 
 プロジェクト内の個々の機能の表示レベルを変更できます。
 
-前提要件:
+前提条件:
 
 - プロジェクトのメンテナー以上のロールを持っている必要があります。
 
@@ -103,7 +103,7 @@ GitLabのプロジェクトとグループは、非公開、内部、または�
 
 グループ内のすべてのプロジェクトの表示レベルを変更できます。
 
-前提要件:
+前提条件:
 
 - グループのオーナーロールが必要です。
 - プロジェクトとサブグループには、親グループの新しい設定と同等の表示レベル制限を設定しておく必要があります。たとえば、グループ内のプロジェクトまたはサブグループが公開されている場合、グループを非公開に設定することはできません。

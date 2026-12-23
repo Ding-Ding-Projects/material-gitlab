@@ -19,10 +19,10 @@ RSpec.describe Gitlab::Analytics::DateFiller do
 
   context 'when unknown period is given' do
     it 'raises unknown period error' do
-      input = { 3.days.ago.to_date => 10, Date.today => 5 }
+      input = { 3.days.ago.to_date => 10, Date.current => 5 }
 
       expect do
-        described_class.new(input, from: 4.days.ago, to: Date.today, period: :unknown).fill
+        described_class.new(input, from: 4.days.ago, to: Date.current, period: :unknown).fill
       end.to raise_error(/Unknown period given/)
     end
   end
@@ -62,7 +62,7 @@ RSpec.describe Gitlab::Analytics::DateFiller do
     context 'when a custom default value is given' do
       let(:default_value) { 'MISSING' }
 
-      it do
+      it 'fills the missing dates with the custom default value' do
         is_expected.to eq(expected_result.to_a)
       end
     end
@@ -70,7 +70,7 @@ RSpec.describe Gitlab::Analytics::DateFiller do
     context 'when a custom date formatter is given' do
       let(:formatter) { ->(date) { date.to_s } }
 
-      it do
+      it 'uses the custom formatter for the date keys' do
         expected_result.transform_keys!(&:to_s)
 
         is_expected.to eq(expected_result.to_a)
@@ -111,7 +111,7 @@ RSpec.describe Gitlab::Analytics::DateFiller do
       }
     end
 
-    it do
+    it 'returns one entry per week, filling missing weeks with the default value' do
       is_expected.to eq(expected_result.to_a)
     end
   end
@@ -134,7 +134,7 @@ RSpec.describe Gitlab::Analytics::DateFiller do
       }
     end
 
-    it do
+    it 'returns one entry per month, filling missing months with the default value' do
       is_expected.to eq(expected_result.to_a)
     end
   end

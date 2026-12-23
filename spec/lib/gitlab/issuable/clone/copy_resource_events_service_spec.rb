@@ -11,24 +11,72 @@ RSpec.describe Gitlab::Issuable::Clone::CopyResourceEventsService, feature_categ
   let_it_be_with_reload(:original_issue) { create(:issue, project: project1) }
   let(:used_new_issue) { new_issue }
 
-  subject { described_class.new(user, original_issue, used_new_issue) }
+  subject(:service) { described_class.new(user, original_issue, used_new_issue) }
 
   context 'with existing label events', :aggregate_failures do
     let_it_be(:resource_label_events) { create_list(:resource_label_event, 2, issue: original_issue) }
 
     it 'copies the resource label events' do
-      subject.execute
+      service.execute
 
       expected = resource_label_events.map { |event| [event.label_id, project2.project_namespace_id] }
 
       expect(used_new_issue.resource_label_events.pluck(:label_id, :namespace_id)).to match_array(expected)
     end
 
+    describe 'the reference on the copied rows' do
+      let_it_be(:project1_label) { create(:label, project: project1) }
+      let_it_be(:group_label) { create(:group_label, group: group) }
+
+      it 'recomputes a project label reference against the new parent' do
+        event = create(:resource_label_event, issue: original_issue, label: project1_label)
+
+        expect(event.reference).to eq(project1_label.to_reference(format: :id))
+
+        service.execute
+
+        copied = used_new_issue.resource_label_events.find_by(label_id: project1_label.id)
+
+        expect(copied.reference).to eq(project1_label.to_reference(project2, format: :id))
+      end
+
+      it 'keeps a bare reference for a label reachable from both parents' do
+        create(:resource_label_event, issue: original_issue, label: group_label)
+
+        service.execute
+
+        copied = used_new_issue.resource_label_events.find_by(label_id: group_label.id)
+
+        expect(copied.reference).to eq(group_label.to_reference(format: :id))
+      end
+
+      it 'does not query per label for labels outside the new parent' do
+        source = create(:issue, project: project1)
+        [create(:label), create(:group_label)].each do |label|
+          create(:resource_label_event, issue: source, label: label)
+        end
+
+        target = create(:issue, project: project2)
+        control = ActiveRecord::QueryRecorder.new do
+          described_class.new(user, Issue.find(source.id), Issue.find(target.id)).execute
+        end
+
+        (create_list(:label, 2) + create_list(:group_label, 2)).each do |label|
+          create(:resource_label_event, issue: source, label: label)
+        end
+
+        target = create(:issue, project: project2)
+        expect do
+          described_class.new(user, Issue.find(source.id), Issue.find(target.id)).execute
+        end.not_to exceed_query_limit(control)
+      end
+    end
+
     context 'when new entity is a work item', :aggregate_failures do
       let(:used_new_issue) { new_issue.becomes(::WorkItem) } # rubocop:disable Cop/AvoidBecomes -- Less expensive than creating a new entity
 
       it 'copies existing label events as expected' do
-        subject.execute
+        service.execute
 
         label_events = used_new_issue.reload.resource_label_events
         expect(label_events.size).to eq(2)
@@ -41,7 +89,7 @@ RSpec.describe Gitlab::Issuable::Clone::CopyResourceEventsService, feature_categ
         let(:used_new_issue) { create(:work_item, :group_level, namespace: group) }
 
         it 'copies existing label events as expected' do
-          subject.execute
+          service.execute
 
           label_events = used_new_issue.reload.resource_label_events
           expect(label_events.size).to eq(2)
@@ -53,13 +101,13 @@ RSpec.describe Gitlab::Issuable::Clone::CopyResourceEventsService, feature_categ
     end
 
     context 'when the new entity is not of a supported type' do
-      let(:used_new_issue) { create(:merge_request, source_project: project2) }
+      let(:used_new_issue) { create(:merge_request, :skip_diff_creation, source_project: project2) }
 
-      # No reason not to support merge requests other than it's not implemente yet. Should be fine to implement
+      # No reason not to support merge requests other than it's not implemented yet. Should be fine to implement
       # if necessary, in the future
       it 'raises an unsupported type error' do
         expect do
-          subject.execute
+          service.execute
         end.to raise_error(
           Gitlab::Issuable::NamespaceGetter::INVALID_ISSUABLE_ERROR,
           'MergeRequest is not a supported Issuable type'
@@ -86,7 +134,7 @@ RSpec.describe Gitlab::Issuable::Clone::CopyResourceEventsService, feature_categ
     end
 
     it 'copies existing resource milestone events', :aggregate_failures do
-      subject.execute
+      service.execute
 
       new_issue_milestone_events = new_issue.reload.resource_milestone_events
       expect(new_issue_milestone_events.count).to eq(4)
@@ -143,7 +191,7 @@ RSpec.describe Gitlab::Issuable::Clone::CopyResourceEventsService, feature_categ
     let_it_be(:event3) { create(:resource_state_event, issue: original_issue, state: 'reopened') }
 
     it 'copies existing state events as expected' do
-      subject.execute
+      service.execute
 
       state_events = new_issue.reload.resource_state_events
       expect(state_events.size).to eq(3)
@@ -157,7 +205,7 @@ RSpec.describe Gitlab::Issuable::Clone::CopyResourceEventsService, feature_categ
       let(:used_new_issue) { new_issue.becomes(::WorkItem) } # rubocop:disable Cop/AvoidBecomes -- Less expensive than creating a new entity
 
       it 'copies existing state events as expected' do
-        subject.execute
+        service.execute
 
         state_events = used_new_issue.reload.resource_state_events
         expect(state_events.size).to eq(3)
@@ -168,7 +216,7 @@ RSpec.describe Gitlab::Issuable::Clone::CopyResourceEventsService, feature_categ
         let(:used_new_issue) { create(:work_item, :group_level, namespace: group) }
 
         it 'copies existing state events as expected' do
-          subject.execute
+          service.execute
 
           state_events = used_new_issue.reload.resource_state_events
           expect(state_events.size).to eq(3)
@@ -178,13 +226,13 @@ RSpec.describe Gitlab::Issuable::Clone::CopyResourceEventsService, feature_categ
     end
 
     context 'when the new entity is not of a supported type' do
-      let(:used_new_issue) { create(:merge_request, source_project: project2) }
+      let(:used_new_issue) { create(:merge_request, :skip_diff_creation, source_project: project2) }
 
-      # No reason not to support merge requests other than it's not implemente yet. Should be fine to implement
+      # No reason not to support merge requests other than it's not implemented yet. Should be fine to implement
       # if necessary, in the future
       it 'raises an unsupported type error' do
         expect do
-          subject.execute
+          service.execute
         end.to raise_error(
           Gitlab::Issuable::NamespaceGetter::INVALID_ISSUABLE_ERROR,
           'MergeRequest is not a supported Issuable type'

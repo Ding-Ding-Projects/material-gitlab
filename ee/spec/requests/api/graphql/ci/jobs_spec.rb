@@ -170,6 +170,9 @@ RSpec.describe 'Query.jobs', feature_category: :continuous_integration do
     end
 
     it 'avoids N+1 queries', :request_store, :use_sql_query_cache do
+      # Without a job the control skips the batched project preloads the measured request runs.
+      create(:ci_build)
+
       control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
         post_graphql(query, **args)
       end

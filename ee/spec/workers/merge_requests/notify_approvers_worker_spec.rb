@@ -17,7 +17,7 @@ RSpec.describe MergeRequests::NotifyApproversWorker, feature_category: :code_rev
     end
 
     context 'when a merge request is found' do
-      let_it_be(:merge_request) { create(:merge_request) }
+      let_it_be(:merge_request) { create(:merge_request, :skip_diff_creation) }
 
       it 'calls notify_approvers' do
         expect_next_found_instance_of(MergeRequest) do |instance|

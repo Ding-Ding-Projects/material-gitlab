@@ -20,7 +20,7 @@ module Atlassian
         expose :branches do |project, options|
           JiraConnect::Serializers::BranchEntity.represent options[:branches], project: project, update_sequence_id: options[:update_sequence_id]
         end
-        expose :pullRequests do |project, options|
+        expose :pullRequests do |_project, options|
           JiraConnect::Serializers::PullRequestEntity.represent(
             options[:merge_requests],
             update_sequence_id: options[:update_sequence_id],

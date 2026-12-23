@@ -1,7 +1,8 @@
+import Vue from 'vue';
 import VueApollo from 'vue-apollo';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 import { convertObjectPropsToCamelCase } from '~/lib/utils/common_utils';
-import { getGraphqlClient } from 'ee/geo_shared/graphql/geo_client';
+import { getGraphqlClient, usesSiteProxy } from 'ee/geo_domain/graphql/geo_client';
 import GeoReplicableApp from './components/app.vue';
 import {
   formatListboxItems,
@@ -9,8 +10,13 @@ import {
   getAvailableSortOptions,
 } from './filters';
 
+Vue.use(VueApollo);
+
 export default () => {
   const el = document.getElementById('js-geo-replicable');
+
+  if (!el) return null;
+
   const { geoCurrentSiteId, geoTargetSiteId, geoTargetSiteName, replicableBasePath } = el.dataset;
 
   const replicableTypes = convertObjectPropsToCamelCase(JSON.parse(el.dataset.replicableTypes), {
@@ -29,10 +35,10 @@ export default () => {
     apolloProvider,
     provide: {
       replicableBasePath,
-      replicableTypes,
       siteName: geoTargetSiteName,
+      usesSiteProxy: usesSiteProxy(geoCurrentSiteId, geoTargetSiteId),
       replicableClass,
-      itemTitle: replicableClass.titlePlural, // itemTitle is used by a few geo_shared/ components
+      itemTitle: replicableClass.titlePlural, // itemTitle is used by a few geo_domain/ components
       listboxItems: formatListboxItems(replicableTypes),
       filteredSearchTokens: getAvailableFilteredSearchTokens(replicableClass.verificationEnabled),
       sortOptions: getAvailableSortOptions(replicableClass.verificationEnabled),

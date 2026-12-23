@@ -3,8 +3,6 @@
 module Security
   module ScanResultPolicies
     class PushSettingsOverrides
-      include Gitlab::Utils::StrongMemoize
-
       Override = Data.define(:security_policy, :attribute, :protected_branches)
 
       def initialize(project:, warn_mode_policies:)

@@ -47,19 +47,23 @@ describe('ForkInfo component', () => {
 
   const createSyncForkDetailsData = (
     forkDetails = { ahead: 3, behind: 7, isSyncing: false, hasConflicts: false },
+    errors = [],
   ) => {
     return {
       data: {
-        projectSyncFork: { details: forkDetails, errors: [] },
+        projectSyncFork: { details: forkDetails, errors },
       },
     };
   };
 
-  const createComponent = (props = {}, mutationData = {}) => {
+  const createComponent = (props = {}, mutationData = {}, mutationErrors = []) => {
     wrapper = shallowMountExtended(ForkInfo, {
       apolloProvider: createMockApollo([
         [forkDetailsQuery, mockForkDetailsQuery],
-        [syncForkMutation, jest.fn().mockResolvedValue(createSyncForkDetailsData(mutationData))],
+        [
+          syncForkMutation,
+          jest.fn().mockResolvedValue(createSyncForkDetailsData(mutationData, mutationErrors)),
+        ],
       ]),
       propsData: { ...propsForkInfo, ...props },
       stubs: {
@@ -101,9 +105,14 @@ describe('ForkInfo component', () => {
     expect(findSkeleton().exists()).toBe(true);
   });
 
-  it('does not display skeleton when data is loaded', async () => {
-    await createComponent();
-    expect(findSkeleton().exists()).toBe(false);
+  describe('when data is loaded', () => {
+    beforeEach(async () => {
+      await createComponent();
+    });
+
+    it('does not display skeleton', () => {
+      expect(findSkeleton().exists()).toBe(false);
+    });
   });
 
   it('renders fork icon', async () => {
@@ -111,21 +120,38 @@ describe('ForkInfo component', () => {
     expect(findIcon().exists()).toBe(true);
   });
 
-  it('queries the data when sourceName is present', async () => {
-    await createComponent();
-    expect(mockForkDetailsQuery).toHaveBeenCalled();
+  describe('when sourceName is present', () => {
+    beforeEach(async () => {
+      await createComponent();
+    });
+
+    it('queries the data', () => {
+      expect(mockForkDetailsQuery).toHaveBeenCalled();
+    });
   });
 
-  it('does not query the data when sourceName is empty', async () => {
-    await createComponent({ sourceName: null });
-    expect(mockForkDetailsQuery).not.toHaveBeenCalled();
+  describe('when sourceName is empty', () => {
+    beforeEach(async () => {
+      await createComponent({ sourceName: null });
+    });
+
+    it('does not query the data', () => {
+      expect(mockForkDetailsQuery).not.toHaveBeenCalled();
+    });
   });
 
-  it('renders inaccessible message when fork source is not available', async () => {
-    await createComponent({ sourceName: '' });
-    const message = findInaccessibleMessage();
-    expect(message.exists()).toBe(true);
-    expect(message.text()).toBe(i18n.inaccessibleProject);
+  describe('when fork source is not available', () => {
+    let message;
+
+    beforeEach(async () => {
+      await createComponent({ sourceName: '' });
+      message = findInaccessibleMessage();
+    });
+
+    it('renders inaccessible message', () => {
+      expect(message.exists()).toBe(true);
+      expect(message.text()).toBe(i18n.inaccessibleProject);
+    });
   });
 
   it('shows source project name with a link to a repo', async () => {
@@ -151,26 +177,36 @@ describe('ForkInfo component', () => {
     expect(findCreateMrButton().exists()).toBe(false);
   });
 
-  it('renders alert with error message when request fails', async () => {
-    mockForkDetailsQuery.mockRejectedValue(forkInfoError);
-    await createComponent({});
-    expect(createAlert).toHaveBeenCalledWith({
-      message: i18n.error,
-      captureError: true,
-      error: forkInfoError,
+  describe('when request fails', () => {
+    beforeEach(async () => {
+      mockForkDetailsQuery.mockRejectedValue(forkInfoError);
+      await createComponent({});
+    });
+
+    it('renders alert with error message', () => {
+      expect(createAlert).toHaveBeenCalledWith({
+        message: i18n.error,
+        captureError: true,
+        error: forkInfoError,
+      });
     });
   });
 
   describe('Unknown divergence', () => {
-    it('renders unknown divergence message when divergence is unknown', async () => {
-      mockResolvedForkDetailsQuery({
-        ahead: null,
-        behind: null,
-        isSyncing: false,
-        hasConflicts: false,
+    describe('when divergence is unknown', () => {
+      beforeEach(async () => {
+        mockResolvedForkDetailsQuery({
+          ahead: null,
+          behind: null,
+          isSyncing: false,
+          hasConflicts: false,
+        });
+        await createComponent({});
       });
-      await createComponent({});
-      expect(findDivergenceMessage().text()).toBe(i18n.unknown);
+
+      it('renders unknown divergence message', () => {
+        expect(findDivergenceMessage().text()).toBe(i18n.unknown);
+      });
     });
 
     it('renders Update Fork button', async () => {
@@ -192,7 +228,7 @@ describe('ForkInfo component', () => {
       await createComponent({}, { ahead: 0, behind: 0, isSyncing: false, hasConflicts: false });
     });
 
-    it('renders up to date message when fork is up to date', () => {
+    it('renders up to date message', () => {
       expect(findDivergenceMessage().text()).toBe(i18n.upToDate);
     });
 
@@ -207,7 +243,7 @@ describe('ForkInfo component', () => {
       await createComponent({}, null);
     });
 
-    it('renders limited visibility message when forkDetails are empty', () => {
+    it('renders limited visibility message', () => {
       expect(findDivergenceMessage().text()).toBe(i18n.limitedVisibility);
     });
 
@@ -279,14 +315,14 @@ describe('ForkInfo component', () => {
         }
       });
 
-      it('renders Update Fork button when fork is behind', () => {
+      it('renders Update Fork button only for a fork that is behind', () => {
         expect(findUpdateForkButton().exists()).toBe(hasUpdateButton);
         if (hasUpdateButton) {
           expect(findUpdateForkButton().text()).toBe(i18n.updateFork);
         }
       });
 
-      it('renders Create Merge Request button when fork is ahead', () => {
+      it('renders Create Merge Request button only for a fork that is ahead', () => {
         expect(findCreateMrButton().exists()).toBe(hasCreateMrButton);
         if (hasCreateMrButton) {
           expect(findCreateMrButton().text()).toBe(i18n.createMergeRequest);
@@ -305,6 +341,55 @@ describe('ForkInfo component', () => {
   });
 
   describe('projectSyncFork mutation', () => {
+    it('shows the first mutation error', async () => {
+      const errors = ['This service has been called too many times.', 'Another error'];
+      await createComponent({}, null, errors);
+
+      await startForkUpdate();
+
+      expect(createAlert).toHaveBeenCalledTimes(1);
+      expect(createAlert).toHaveBeenCalledWith({ message: errors[0] });
+    });
+
+    describe('when the mutation returns no details', () => {
+      let divergenceMessage;
+
+      beforeEach(async () => {
+        await createComponent({}, null, ['Target branch does not exist']);
+        divergenceMessage = findDivergenceMessage().text();
+
+        await startForkUpdate();
+        await waitForPolling();
+      });
+
+      it('preserves fork details', () => {
+        expect(findDivergenceMessage().text()).toBe(divergenceMessage);
+        expect(findUpdateForkButton().exists()).toBe(true);
+        expect(findUpdateForkButton().props('disabled')).toBe(false);
+        expect(mockForkDetailsQuery).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    describe('when the mutation returns errors', () => {
+      const errors = ['Another fork sync is already in progress'];
+
+      beforeEach(async () => {
+        await createComponent(
+          {},
+          { ahead: 0, behind: 3, isSyncing: true, hasConflicts: false },
+          errors,
+        );
+
+        await startForkUpdate();
+      });
+
+      it('updates fork details', () => {
+        expect(createAlert).toHaveBeenCalledWith({ message: errors[0] });
+        expect(findLoadingIcon().exists()).toBe(true);
+        expect(findUpdateForkButton().props('disabled')).toBe(true);
+      });
+    });
+
     it('changes button to have loading state', async () => {
       await createComponent({}, { ahead: 0, behind: 3, isSyncing: true, hasConflicts: false });
       mockResolvedForkDetailsQuery({ ahead: 0, behind: 3, isSyncing: false, hasConflicts: false });

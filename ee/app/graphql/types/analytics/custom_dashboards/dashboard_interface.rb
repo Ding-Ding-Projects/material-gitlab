@@ -27,7 +27,7 @@ module Types
         field :created_at, Types::TimeType, null: true,
           description: 'Timestamp when the dashboard was created.'
 
-        field :system, GraphQL::Types::Boolean, null: false,
+        field :system, GraphQL::Types::Boolean, null: false, method: :system?,
           description: 'Whether the dashboard is a built-in GitLab dashboard.'
 
         field :slug, GraphQL::Types::String, null: true,

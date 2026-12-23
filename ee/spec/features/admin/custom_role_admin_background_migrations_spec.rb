@@ -53,11 +53,11 @@ RSpec.describe "Admin > Admin sees background migrations", feature_category: :da
     visit admin_background_migration_path(failed_migration)
 
     within '#content-body' do
-      expect(page).to have_content('Failed jobs')
-      expect(page).to have_content('Id')
-      expect(page).to have_content('Started at')
-      expect(page).to have_content('Finished at')
-      expect(page).to have_content('Batch size')
+      expect(page).to have_text('Failed jobs')
+      expect(page).to have_text('Id')
+      expect(page).to have_text('Started at')
+      expect(page).to have_text('Finished at')
+      expect(page).to have_text('Batch size')
     end
   end
 
@@ -65,16 +65,16 @@ RSpec.describe "Admin > Admin sees background migrations", feature_category: :da
     visit admin_background_migrations_path
 
     within '#content-body' do
-      expect(page).to have_selector('tbody tr', count: 2)
+      expect(page).to have_css('tbody tr', count: 2)
 
-      expect(page).to have_content(active_migration.job_class_name)
-      expect(page).to have_content(active_migration.table_name)
-      expect(page).to have_content('0.00%')
-      expect(page).to have_content('Paused')
-      expect(page).to have_content('Active')
+      expect(page).to have_text(active_migration.job_class_name)
+      expect(page).to have_text(active_migration.table_name)
+      expect(page).to have_text('0.00%')
+      expect(page).to have_text('Paused')
+      expect(page).to have_text('Active')
 
-      expect(page).not_to have_link(href: pause_admin_background_migration_path(active_migration))
-      expect(page).not_to have_link(href: resume_admin_background_migration_path(paused_migration))
+      expect(page).to have_no_link(href: pause_admin_background_migration_path(active_migration))
+      expect(page).to have_no_link(href: resume_admin_background_migration_path(paused_migration))
     end
   end
 
@@ -85,12 +85,12 @@ RSpec.describe "Admin > Admin sees background migrations", feature_category: :da
       tab = find_link 'Failed'
       tab.click
 
-      expect(page).to have_selector('tbody tr', count: 1)
+      expect(page).to have_css('tbody tr', count: 1)
 
-      expect(page).to have_content(failed_migration.job_class_name)
-      expect(page).to have_content('0.00%')
+      expect(page).to have_text(failed_migration.job_class_name)
+      expect(page).to have_text('0.00%')
 
-      expect(page).not_to have_link(href: retry_admin_background_migration_path(failed_migration))
+      expect(page).to have_no_link(href: retry_admin_background_migration_path(failed_migration))
     end
   end
 end

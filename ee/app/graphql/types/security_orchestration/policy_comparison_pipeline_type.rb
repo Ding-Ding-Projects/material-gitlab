@@ -6,6 +6,8 @@ module Types
       graphql_name 'PolicyComparisonPipeline'
       description 'Represents the source and target pipelines used for comparison in the policy evaluation.'
 
+      authorize_granular_token parent_authorizes: :read_vulnerability
+
       field :report_type,
         type: ApprovalReportTypeEnum,
         null: false,

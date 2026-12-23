@@ -16,8 +16,10 @@ RSpec.describe BranchRules::ExternalStatusChecks::BaseService, feature_category:
       response = service.send(:execute_on_all_branches_rule)
 
       expect(response).to be_error
-      expect(response.message).to eq('All branch rules cannot configure external status checks')
-      expect(response.payload[:errors]).to contain_exactly('All branch rules not allowed')
+      expect(response.message).to eq(s_('BranchRules|Cannot configure external status checks with this rule type.'))
+      expect(response.payload[:errors]).to contain_exactly(
+        s_('BranchRules|Cannot configure external status checks with this rule type.')
+      )
       expect(response.reason).to eq(:unprocessable_entity)
     end
   end
@@ -27,8 +29,10 @@ RSpec.describe BranchRules::ExternalStatusChecks::BaseService, feature_category:
       response = service.send(:execute_on_all_protected_branches_rule)
 
       expect(response).to be_error
-      expect(response.message).to eq('All protected branch rules cannot configure external status checks')
-      expect(response.payload[:errors]).to contain_exactly('All protected branches not allowed')
+      expect(response.message).to eq(s_('BranchRules|Cannot configure external status checks with this rule type.'))
+      expect(response.payload[:errors]).to contain_exactly(
+        s_('BranchRules|Cannot configure external status checks with this rule type.')
+      )
       expect(response.reason).to eq(:unprocessable_entity)
     end
   end

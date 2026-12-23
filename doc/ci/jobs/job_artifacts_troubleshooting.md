@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Troubleshooting job artifacts
 ---
 
@@ -66,11 +66,11 @@ test-job:
 ## Job artifacts do not expire
 
 If some job artifacts are not expiring as expected, check if the
-[**Keep artifacts from most recent successful jobs**](job_artifacts.md#keep-artifacts-from-most-recent-successful-jobs)
+[{{< ui text="Keep artifacts from most recent successful jobs" >}}](job_artifacts.md#keep-artifacts-from-most-recent-successful-jobs)
 setting is enabled.
 
-When this setting is enabled, job artifacts from the latest successful pipeline
-of each ref do not expire and are not deleted.
+When this setting is enabled, job artifacts from the latest completed pipeline and
+the latest successful pipeline (if different) on each ref do not expire.
 
 ## Error message `This job could not start because it could not retrieve the needed artifacts.`
 
@@ -149,7 +149,7 @@ On GitLab.com:
 
 - Run the following [ChatOps](../chatops/_index.md) command:
 
-  ```ruby
+  ```plaintext
   /chatops gitlab run feature set ci_unlock_pipelines_extra_low true
   ```
 

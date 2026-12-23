@@ -42,7 +42,7 @@ RSpec.shared_examples_for 'Microsoft Azure integration form' do
       expect(find_field(s_('Microsoft|Graph API endpoint')).value).to have_content(graph_endpoint)
 
       # Ensure the secret isn't displayed after save.
-      expect(find_field(s_('Microsoft|Client secret')).value).not_to have_content(client_secret)
+      expect(find_field(s_('Microsoft|Client secret')).value).to have_no_content(client_secret)
     end
   end
 

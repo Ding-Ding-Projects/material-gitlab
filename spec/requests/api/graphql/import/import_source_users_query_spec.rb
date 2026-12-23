@@ -80,4 +80,28 @@ RSpec.describe 'Querying for import source users', feature_category: :importers 
       end
     end
   end
+
+  describe 'N+1 queries' do
+    let_it_be(:namespace) { create(:group, owners: user) }
+
+    let(:n_plus_one_query) do
+      graphql_query_for(
+        'namespace',
+        { 'fullPath' => namespace.full_path },
+        'importSourceUsers { nodes { id placeholderUser { id } reassignToUser { id } reassignedByUser { id } } }'
+      )
+    end
+
+    let(:add_records) do
+      -> {
+        create_list(:import_source_user, 2, :awaiting_approval, :with_reassigned_by_user, namespace: namespace)
+      }
+    end
+
+    def execute_query
+      post_graphql(n_plus_one_query, current_user: current_user)
+    end
+
+    it_behaves_like 'N+1 query check'
+  end
 end

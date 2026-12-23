@@ -75,7 +75,7 @@
             = form.label :default_git_depth, _('Git shallow clone'), class: 'label-bold'
             = form.number_field :default_git_depth, { class: 'form-control gl-form-input', min: 0, max: 1000 }
             %p.form-text.gl-text-subtle
-              = html_escape(_('The number of changes to fetch from GitLab when cloning a repository. Lower values can speed up pipeline execution. Set to %{code_open}0%{code_close} or blank to fetch all branches and tags for each job')) % { code_open: '<code>'.html_safe, code_close: '</code>'.html_safe }
+              = html_escape(_('The Git depth for each job. Use %{code_open}1%{code_close} if your jobs do not read Git history. Set to %{code_open}0%{code_close} or blank to fetch all branches and tags for each job.')) % { code_open: '<code>'.html_safe, code_close: '</code>'.html_safe }
               = link_to sprite_icon('question-o'), help_page_path('ci/pipelines/settings.md', anchor: 'limit-the-number-of-changes-fetched-during-clone'), target: '_blank', rel: 'noopener noreferrer'
 
         %hr
@@ -94,7 +94,7 @@
               = _("The maximum file size in megabytes for individual job artifacts.")
               = link_to sprite_icon('question-o'), help_page_path('administration/cicd/limits.md', anchor: 'maximum-artifacts-size'), target: '_blank', rel: 'noopener noreferrer'
 
-        - if can?(current_user, :destroy_pipeline, @project)
+        - if can?(current_user, :delete_pipeline, @project)
           .form-group
             = f.fields_for :ci_cd_settings_attributes, @project.ci_cd_settings do |form|
               = form.label :delete_pipelines_in_human_readable, s_('CICD|Automatic pipeline cleanup'), class: 'label-bold'

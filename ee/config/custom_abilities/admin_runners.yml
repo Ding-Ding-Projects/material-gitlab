@@ -14,10 +14,24 @@ enabled_for_project_access_levels: [40, 50]
 requirements:
   - read_runners
 project_permissions:
-  - admin_runners
+  - assign_runner
+  - clear_runner_cache
   - create_runners
-group_permissions:
-  - admin_runners
-  - create_runners
-  - read_group_all_available_runners
+  - delete_runner
+  - read_runner
+  - read_runner_job
   - read_runners
+  - unassign_runner
+  - update_runner
+  - update_runners_setting
+group_permissions:
+  - assign_runner
+  - create_runners
+  - delete_runner
+  - read_group_all_available_runners
+  - read_runner
+  - read_runner_job
+  - read_runners
+  - unassign_runner
+  - update_runner
+  - update_runners_setting

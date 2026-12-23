@@ -3,7 +3,7 @@
 module Emails
   module Notes
     def note_commit_email(recipient_id, note_id, reason = nil)
-      setup_note_mail(note_id, recipient_id)
+      return unless setup_note_mail(note_id, recipient_id)
 
       @commit = @note.noteable
       @target_url = project_commit_url(*note_target_url_options)
@@ -11,7 +11,7 @@ module Emails
     end
 
     def note_issue_email(recipient_id, note_id, reason = nil)
-      setup_note_mail(note_id, recipient_id)
+      return unless setup_note_mail(note_id, recipient_id)
 
       @issue = @note.noteable
       @target_url = Gitlab::UrlBuilder.build(@issue, **note_target_url_query_params)
@@ -26,7 +26,7 @@ module Emails
     end
 
     def note_merge_request_email(recipient_id, note_id, reason = nil)
-      setup_note_mail(note_id, recipient_id)
+      return unless setup_note_mail(note_id, recipient_id)
 
       @merge_request = @note.noteable
       @target_url = project_merge_request_url(*note_target_url_options)
@@ -34,7 +34,8 @@ module Emails
     end
 
     def note_snippet_email(recipient_id, note_id, reason = nil)
-      setup_note_mail(note_id, recipient_id)
+      return unless setup_note_mail(note_id, recipient_id)
+
       @snippet = @note.noteable
 
       case @snippet
@@ -48,7 +49,7 @@ module Emails
     end
 
     def note_design_email(recipient_id, note_id, reason = nil)
-      setup_note_mail(note_id, recipient_id)
+      return unless setup_note_mail(note_id, recipient_id)
 
       design = @note.noteable
       @target_url = ::Gitlab::Routing.url_helpers.designs_project_issue_url(
@@ -60,7 +61,7 @@ module Emails
     end
 
     def note_wiki_page_email(recipient_id, note_id, reason = nil)
-      setup_note_mail(note_id, recipient_id)
+      return unless setup_note_mail(note_id, recipient_id)
 
       @wiki_page = @note.noteable
       @target_url = Gitlab::UrlBuilder.build(@wiki_page, **note_target_url_query_params)
@@ -89,15 +90,25 @@ module Emails
       end
     end
 
+    # Loads the note and recipient for a note email.
+    #
+    # @param note_id [Integer, Note] a `Note` when originating in `NotifyPreview`
+    # @param recipient_id [Integer]
+    # @return [Boolean] false when the note or recipient was deleted before the mail job ran
     def setup_note_mail(note_id, recipient_id)
-      # `note_id` is a `Note` when originating in `NotifyPreview`
-      @note = note_id.is_a?(Note) ? note_id : Note.find(note_id)
+      @note = note_id.is_a?(Note) ? note_id : Note.find_by_id(note_id)
+      return false unless @note
+
+      @recipient = User.find_by_id(recipient_id)
+      return false unless @recipient
+
       @project = @note.project
       @group = @note.noteable.try(:group)
       @group ||= @note.noteable.resource_parent if @note.noteable.try(:resource_parent).is_a?(Group)
-      @recipient = User.find(recipient_id)
 
       @sent_notification = SentNotification.record_note(@note, recipient_id) if (@project || @group) && @note.persisted?
+
+      true
     end
   end
 end

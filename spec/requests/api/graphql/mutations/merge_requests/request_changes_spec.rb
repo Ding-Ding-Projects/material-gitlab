@@ -39,7 +39,7 @@ RSpec.describe 'Requesting changes on a merge request', feature_category: :code_
     project.add_developer(current_user)
   end
 
-  it_behaves_like 'authorizing granular token permissions for GraphQL', :update_merge_request do
+  it_behaves_like 'authorizing granular token permissions for GraphQL', :create_merge_request_review do
     let(:user) { current_user }
     let(:boundary_object) { project }
     let(:mutation) do
@@ -78,6 +78,25 @@ RSpec.describe 'Requesting changes on a merge request', feature_category: :code_
     it 'creates a system note' do
       expect { post_graphql_mutation(mutation, current_user: current_user) }
         .to change { merge_request.notes.count }.by(1)
+    end
+  end
+
+  describe 'when the reviewer can review but not update the merge request' do
+    let(:reporter) { create(:user) }
+
+    before do
+      project.add_reporter(reporter)
+      merge_request.reviewers << reporter
+    end
+
+    it 'reaches the service, which refuses a reviewer who cannot approve', :aggregate_failures do
+      post_graphql_mutation(mutation, current_user: reporter)
+
+      expect(graphql_errors).to be_nil
+      expect(mutation_errors).to eq(
+        [_('You must be able to approve this merge request to request changes.')]
+      )
+      expect(merge_request.find_reviewer(reporter)).to be_unreviewed
     end
   end
 

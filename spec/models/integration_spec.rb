@@ -15,7 +15,7 @@ RSpec.describe Integration, feature_category: :integrations do
     it { is_expected.to belong_to(:group).inverse_of(:integrations) }
     it { is_expected.to belong_to(:inherit_from).optional }
 
-    it do
+    it 'has one autosaved issue_tracker_data' do
       is_expected.to have_one(:issue_tracker_data)
         .autosave(true)
         .inverse_of(:integration)
@@ -23,7 +23,7 @@ RSpec.describe Integration, feature_category: :integrations do
         .class_name('Integrations::IssueTrackerData')
     end
 
-    it do
+    it 'has one autosaved jira_tracker_data' do
       is_expected.to have_one(:jira_tracker_data)
         .autosave(true)
         .inverse_of(:integration)
@@ -76,6 +76,23 @@ RSpec.describe Integration, feature_category: :integrations do
             instance: instance
           ).valid?
         ).to eq(valid)
+      end
+    end
+
+    describe 'instance-level type uniqueness' do
+      let_it_be(:organization) { create(:organization) }
+      let_it_be(:other_organization) { create(:organization) }
+      let_it_be(:jira_integration) { create(:jira_integration, :instance, organization: organization) }
+
+      it 'allows the same type in another organization' do
+        expect(build(:jira_integration, :instance, organization: other_organization)).to be_valid
+      end
+
+      it 'does not allow the same type twice in one organization', :aggregate_failures do
+        integration = build(:jira_integration, :instance, organization: organization)
+
+        expect(integration).not_to be_valid
+        expect(integration.errors[:type]).to include('has already been taken')
       end
     end
 
@@ -306,6 +323,32 @@ RSpec.describe Integration, feature_category: :integrations do
       end
     end
 
+    describe '.for_organization' do
+      let_it_be(:organization) { create(:organization) }
+      let_it_be(:other_organization) { create(:organization) }
+      let_it_be(:jira_instance_integration) { create(:jira_integration, :instance, organization: organization) }
+      let_it_be(:beyond_identity_instance_integration) do
+        create(:beyond_identity_integration, :instance, organization: organization)
+      end
+
+      let_it_be(:other_jira_instance_integration) do
+        create(:jira_integration, :instance, organization: other_organization)
+      end
+
+      let_it_be(:jira_group_integration) { create(:jira_integration, :group, group: group) }
+      let_it_be(:jira_project_integration) { create(:jira_integration, project: project) }
+
+      it 'returns only the instance-level integrations of the organization' do
+        expect(described_class.for_organization(organization))
+          .to contain_exactly(jira_instance_integration, beyond_identity_instance_integration)
+      end
+
+      it 'accepts an organization id' do
+        expect(described_class.for_organization(other_organization.id))
+          .to contain_exactly(other_jira_instance_integration)
+      end
+    end
+
     shared_examples 'hook scope' do |hook_type|
       describe ".#{hook_type}_hooks" do
         it "includes services where #{hook_type}_events is true" do
@@ -423,6 +466,40 @@ RSpec.describe Integration, feature_category: :integrations do
     end
   end
 
+  describe '#organization_level?' do
+    it 'is true for an instance-level integration' do
+      expect(build(:integration, :instance)).to be_organization_level
+    end
+
+    it 'is false for a project-level integration' do
+      expect(build(:integration, project: project)).not_to be_organization_level
+    end
+
+    it 'is false for a group-level integration' do
+      expect(build(:integration, :group, group: group)).not_to be_organization_level
+    end
+  end
+
+  describe '#organization_id_for_logging' do
+    it 'returns the organization id of an instance-level integration' do
+      integration = build(:integration, :instance)
+
+      expect(integration.organization_id_for_logging).to eq(integration.organization_id)
+    end
+
+    it 'returns the organization id of the group for a group-level integration' do
+      expect(build(:integration, :group, group: group).organization_id_for_logging).to eq(group.organization_id)
+    end
+
+    it 'returns the organization id of the project for a project-level integration' do
+      expect(build(:integration, project: project).organization_id_for_logging).to eq(project.organization_id)
+    end
+
+    it 'returns nil without an organization or parent' do
+      expect(build(:integration, project: nil, group: nil).organization_id_for_logging).to be_nil
+    end
+  end
+
   describe '#chat?' do
     it 'is true when integration is chat integration' do
       expect(build(:mattermost_integration).chat?).to be(true)
@@ -497,6 +574,36 @@ RSpec.describe Integration, feature_category: :integrations do
     it 'does not create a new integration' do
       expect { described_class.find_or_initialize_non_project_specific_integration('redmine', group_id: group) }
         .not_to change { described_class.count }
+    end
+
+    context 'with instance: true' do
+      let_it_be(:organization) { create(:organization) }
+      let_it_be(:other_organization) { create(:organization) }
+      let_it_be(:jira_instance_integration) { create(:jira_integration, :instance, organization: organization) }
+      let_it_be(:other_redmine_instance_integration) do
+        create(:redmine_integration, :instance, organization: other_organization)
+      end
+
+      it 'returns the instance integration of the organization' do
+        expect(described_class.find_or_initialize_non_project_specific_integration(
+          'jira', instance: true, organization_id: organization.id
+        )).to eq(jira_instance_integration)
+      end
+
+      it 'builds a new integration for the organization', :aggregate_failures do
+        integration = described_class.find_or_initialize_non_project_specific_integration(
+          'redmine', instance: true, organization_id: organization.id
+        )
+
+        expect(integration).to be_new_record
+        expect(integration).to be_instance_level
+        expect(integration.organization_id).to eq(organization.id)
+      end
+
+      it 'raises an error without an organization id' do
+        expect { described_class.find_or_initialize_non_project_specific_integration('jira', instance: true) }
+          .to raise_error(ArgumentError, 'organization_id is required')
+      end
     end
   end
 
@@ -601,6 +708,14 @@ RSpec.describe Integration, feature_category: :integrations do
       it_behaves_like 'integration instances', true
       it_behaves_like 'integration instances', false
     end
+  end
+
+  describe '.available_for_group?' do
+    it { expect(described_class.available_for_group?(group)).to be(true) }
+  end
+
+  describe '#propagatable?' do
+    it { expect(build(:integration)).to be_propagatable }
   end
 
   describe '#inheritable?' do
@@ -731,6 +846,14 @@ RSpec.describe Integration, feature_category: :integrations do
         expect(described_class.default_integration('Integrations::Hipchat', project)).to be_nil
       end
 
+      it 'returns nil when the integration is not propagatable' do
+        allow_next_found_instance_of(Integrations::Jira) do |found|
+          allow(found).to receive(:propagatable?).and_return(false)
+        end
+
+        expect(described_class.default_integration('Integrations::Jira', project)).to be_nil
+      end
+
       context 'with a group integration' do
         let(:integration_name) { 'Integrations::Jira' }
 
@@ -777,10 +900,34 @@ RSpec.describe Integration, feature_category: :integrations do
         end
       end
     end
+
+    context 'with an instance-level integration in another organization' do
+      let_it_be(:other_organization) { create(:organization) }
+
+      before_all do
+        create(:jira_integration, :instance, organization: other_organization)
+      end
+
+      it 'returns nil for a project' do
+        expect(described_class.default_integration('Integrations::Jira', project)).to be_nil
+      end
+
+      it 'returns nil for a group' do
+        expect(described_class.default_integration('Integrations::Jira', group)).to be_nil
+      end
+
+      context 'with a group integration' do
+        let_it_be(:group_integration) { create(:jira_integration, :group, group: group) }
+
+        it 'returns the group integration for a project' do
+          expect(described_class.default_integration('Integrations::Jira', project)).to eq(group_integration)
+        end
+      end
+    end
   end
 
   describe '.create_from_default_integrations' do
-    let_it_be(:instance_integration) { create(:confluence_integration, :instance, confluence_url: 'https://example.atlassian.net/wiki', organization: create(:organization)) }
+    let_it_be(:instance_integration) { create(:confluence_integration, :instance, confluence_url: 'https://example.atlassian.net/wiki', organization: project.organization) }
     let_it_be(:instance_level_instance_specific_integration) { create(:beyond_identity_integration, :instance) }
 
     it 'creates integrations from default integrations' do
@@ -800,6 +947,19 @@ RSpec.describe Integration, feature_category: :integrations do
           .with(group, :group_id).and_call_original
 
         expect(described_class.create_from_default_integrations(group, :group_id)).to eq(2)
+      end
+    end
+
+    context 'when the owner belongs to another organization' do
+      let_it_be(:other_organization) { create(:organization) }
+      let_it_be(:other_group) { create(:group, organization: other_organization) }
+      let_it_be(:other_project) { create(:project, group: other_group, organization: other_organization) }
+
+      it 'does not create integrations from instance integrations of other organizations', :aggregate_failures do
+        expect(described_class.create_from_default_integrations(other_project, :project_id)).to eq(0)
+        expect(described_class.create_from_default_integrations(other_group, :group_id)).to eq(0)
+        expect(other_project.reload.integrations).to be_empty
+        expect(other_group.reload.integrations).to be_empty
       end
     end
   end
@@ -823,6 +983,19 @@ RSpec.describe Integration, feature_category: :integrations do
           expect(group.reload.integrations.size).to eq(1)
           expect(group.reload.integrations.first.confluence_url).to eq(instance_integration.confluence_url)
           expect(group.reload.integrations.first.inherit_from_id).to eq(instance_integration.id)
+        end
+      end
+
+      context 'when the integration is not propagatable' do
+        before do
+          allow_next_found_instance_of(Integrations::Confluence) do |found|
+            allow(found).to receive(:propagatable?).and_return(false)
+          end
+        end
+
+        it 'does not create an integration' do
+          expect(described_class.create_from_active_default_integrations(project, :project_id)).to eq(0)
+          expect(project.reload.integrations).to be_empty
         end
       end
 
@@ -936,6 +1109,19 @@ RSpec.describe Integration, feature_category: :integrations do
         expect(project.reload.integrations.first.inherit_from_id).to eq(instance_integration.id)
       end
 
+      context 'when the integration is not propagatable' do
+        before do
+          allow_next_found_instance_of(Integrations::BeyondIdentity) do |found|
+            allow(found).to receive(:propagatable?).and_return(false)
+          end
+        end
+
+        it 'does not create an integration' do
+          expect(described_class.create_from_default_instance_specific_integrations(project, :project_id)).to eq(0)
+          expect(project.reload.integrations).to be_empty
+        end
+      end
+
       context 'when passing a group' do
         it 'creates an integration from the instance-level integration' do
           described_class.create_from_default_instance_specific_integrations(group, :group_id)
@@ -1038,6 +1224,17 @@ RSpec.describe Integration, feature_category: :integrations do
           expect(project.reload.integrations).to be_blank
         end
       end
+
+      context 'when the owner belongs to another organization' do
+        let_it_be(:other_organization) { create(:organization) }
+        let_it_be(:other_project) { create(:project, organization: other_organization) }
+
+        it 'does not create an integration from the instance-level integration' do
+          described_class.create_from_default_instance_specific_integrations(other_project, :project_id)
+
+          expect(other_project.reload.integrations).to be_blank
+        end
+      end
     end
   end
 
@@ -1065,6 +1262,28 @@ RSpec.describe Integration, feature_category: :integrations do
         .to eq([subgroup_integration_1, project_integration_1])
       expect(described_class.inherited_descendants_from_self_or_ancestors_from(subgroup_integration_2))
         .to eq([project_integration_2])
+    end
+
+    context 'with instance-level integrations' do
+      let_it_be(:project_3) { create(:project, group: subgroup_2) }
+      let_it_be(:project_4) { create(:project, group: subgroup_2) }
+      let_it_be(:instance_integration) { create(:confluence_integration, :instance, organization: group.organization) }
+      let_it_be(:other_instance_integration) do
+        create(:confluence_integration, :instance, organization: create(:organization))
+      end
+
+      let_it_be(:project_integration_3) do
+        create(:confluence_integration, project: project_3, inherit_from_id: instance_integration.id)
+      end
+
+      let_it_be(:project_integration_4) do
+        create(:confluence_integration, project: project_4, inherit_from_id: other_instance_integration.id)
+      end
+
+      it 'only includes descendants inheriting from the instance integration of the same organization' do
+        expect(described_class.inherited_descendants_from_self_or_ancestors_from(subgroup_integration_2))
+          .to contain_exactly(project_integration_2, project_integration_3)
+      end
     end
   end
 
@@ -1386,6 +1605,7 @@ RSpec.describe Integration, feature_category: :integrations do
         integration_id: integration.id,
         project_path: project.full_path,
         project_id: project.id,
+        Labkit::Fields::GL_ORGANIZATION_ID => project.organization_id,
         message: test_message,
         additional_argument: 'some argument'
       }
@@ -1411,6 +1631,7 @@ RSpec.describe Integration, feature_category: :integrations do
           integration_id: integration.id,
           project_path: nil,
           project_id: nil,
+          Labkit::Fields::GL_ORGANIZATION_ID => nil,
           message: test_message,
           additional_argument: 'some argument'
         }
@@ -1446,6 +1667,36 @@ RSpec.describe Integration, feature_category: :integrations do
     end
   end
 
+  describe '.may_handle_job_hooks?' do
+    it 'keeps unfamiliar integration types eligible' do
+      expect(described_class.may_handle_job_hooks?('Integrations::FutureIntegration')).to be(true)
+    end
+
+    it 'skips notification types without changing their group event support', :aggregate_failures do
+      [Integrations::Slack, Integrations::GitlabSlackApplication, Integrations::Discord].each do |model|
+        expect(model.new(project: project).supported_events).to eq(model.supported_events)
+        expect(model.new(group_id: non_existing_record_id).supported_events)
+          .to eq(model.supported_events + %w[group_mention group_confidential_mention])
+        expect(described_class.may_handle_job_hooks?(model.sti_name)).to be(false)
+      end
+    end
+
+    it 'keeps integrations with instance-dependent event support eligible', :aggregate_failures do
+      model = Class.new(Integrations::Slack) do
+        def supported_events
+          return super unless deployment_events
+
+          super + ['build']
+        end
+      end
+      stub_const('Integrations::ConfigurableEvents', model)
+
+      expect(model.supported_events).not_to include('build')
+      expect(model.new(project: project, deployment_events: true).supported_events).to include('build')
+      expect(described_class.may_handle_job_hooks?(model.sti_name)).to be(true)
+    end
+  end
+
   describe '.available_integration_names' do
     subject { described_class.available_integration_names }
 
@@ -1468,13 +1719,14 @@ RSpec.describe Integration, feature_category: :integrations do
         integration_names: %w[foo disabled],
         project_specific_integration_names: ['project'],
         project_and_group_specific_integration_names: ['project-and-group'],
+        group_specific_integration_names: ['group'],
         dev_integration_names: ['dev'],
         instance_specific_integration_names: ['instance'],
         disabled_integration_names: ['disabled']
       )
     end
 
-    it { is_expected.to include('foo', 'project', 'project-and-group', 'instance', 'dev') }
+    it { is_expected.to include('foo', 'project', 'project-and-group', 'group', 'instance', 'dev') }
     it { is_expected.not_to include('disabled') }
 
     context 'when `include_project_specific` is false' do
@@ -1507,7 +1759,7 @@ RSpec.describe Integration, feature_category: :integrations do
       end
 
       it { is_expected.to include('foo', 'dev', 'instance') }
-      it { is_expected.not_to include('project', 'project-and-group', 'disabled') }
+      it { is_expected.not_to include('project', 'project-and-group', 'group', 'disabled') }
     end
 
     context 'when `include_disabled` is true' do
@@ -1735,6 +1987,17 @@ RSpec.describe Integration, feature_category: :integrations do
         )
 
         record.filter = '{}'
+      end
+    end
+
+    context 'when a stored string filter holds rules the allowlist no longer accepts' do
+      it 'stays saveable when the change is only normalization' do
+        record.update_column(:filter, '{"global":{"rules":[{"field":"user.id","operator":"eq","value":1}]}}')
+        record.reload
+
+        record.assign_attributes(active: false)
+
+        expect(record).to be_valid
       end
     end
 
@@ -2051,6 +2314,240 @@ RSpec.describe Integration, feature_category: :integrations do
         expect(Integrations::ExecuteWorker).not_to receive(:perform_async)
 
         async_execute
+      end
+    end
+
+    describe '#should_enqueue?' do
+      let(:data) { { object_kind: 'build' } }
+
+      it 'defaults to true' do
+        expect(integration.should_enqueue?(data)).to be(true)
+      end
+
+      context 'when the integration says the job would do nothing' do
+        let(:counter) { instance_double(Prometheus::Client::Counter, increment: nil) }
+
+        before do
+          allow(integration).to receive(:should_enqueue?).and_return(false)
+          allow(Gitlab::Metrics).to receive(:counter).and_call_original
+          allow(Gitlab::Metrics).to receive(:counter)
+            .with(:gitlab_integrations_enqueue_skipped_total, anything)
+            .and_return(counter)
+        end
+
+        it 'does not queue a worker and counts the skip' do
+          expect(Integrations::ExecuteWorker).not_to receive(:perform_async)
+          expect(counter).to receive(:increment)
+            .with(integration_class: 'Integrations::Jenkins', event: 'build')
+
+          async_execute
+        end
+      end
+    end
+
+    describe 'execution budget' do
+      let(:counter) { instance_double(Prometheus::Client::Counter, increment: nil) }
+      let(:budget) { instance_double(Integrations::ExecutionBudget, throttled?: true, budget_key: :integration_executions, root_namespace: build_stubbed(:group), limit: 1) }
+      let(:data) { { object_kind: 'build' } }
+
+      before do
+        allow(Integrations::ExecutionBudget).to receive(:new).and_return(budget)
+        allow(Gitlab::Metrics).to receive(:counter).and_call_original
+        allow(Gitlab::Metrics).to receive(:counter)
+          .with(:gitlab_integrations_execution_budget_exceeded_total, anything)
+          .and_return(counter)
+        stub_feature_flags(integration_execution_budget: true, enforce_integration_execution_budget: false)
+      end
+
+      it 'enqueues and counts a dry-run when not enforced' do
+        expect(Integrations::ExecuteWorker).to receive(:perform_async)
+        expect(counter).to receive(:increment)
+          .with(integration_class: 'Integrations::Jenkins', event: 'build',
+            bucket: 'integration_executions', mode: 'dry_run')
+
+        async_execute
+      end
+
+      it 'drops the job and counts it when enforced' do
+        stub_feature_flags(integration_execution_budget: true, enforce_integration_execution_budget: true)
+
+        expect(Integrations::ExecuteWorker).not_to receive(:perform_async)
+        expect(counter).to receive(:increment)
+          .with(integration_class: 'Integrations::Jenkins', event: 'build',
+            bucket: 'integration_executions', mode: 'enforced')
+
+        async_execute
+      end
+
+      context 'when the integration uses the Datadog bucket' do
+        before do
+          allow(integration).to receive(:execution_budget_key).and_return(:integration_executions_datadog)
+          allow(budget).to receive(:budget_key).and_return(:integration_executions_datadog)
+        end
+
+        it 'ignores the shared enforce flag and stays in dry-run' do
+          stub_feature_flags(integration_execution_budget: true, enforce_integration_execution_budget: true,
+            enforce_integration_execution_budget_datadog: false)
+
+          expect(Integrations::ExecuteWorker).to receive(:perform_async)
+          expect(counter).to receive(:increment)
+            .with(hash_including(bucket: 'integration_executions_datadog', mode: 'dry_run'))
+
+          async_execute
+        end
+
+        it 'drops the job when the Datadog enforce flag is on' do
+          stub_feature_flags(integration_execution_budget: true, enforce_integration_execution_budget: false,
+            enforce_integration_execution_budget_datadog: true)
+
+          expect(Integrations::ExecuteWorker).not_to receive(:perform_async)
+          expect(counter).to receive(:increment)
+            .with(hash_including(bucket: 'integration_executions_datadog', mode: 'enforced'))
+
+          async_execute
+        end
+      end
+
+      context 'with logging', :use_clean_rails_memory_store_caching do
+        it 'logs once per root namespace and bucket within a minute', :aggregate_failures do
+          expect(integration).to receive(:log_info)
+            .with('Integration execution budget exceeded',
+              root_namespace_id: budget.root_namespace.id, bucket: :integration_executions,
+              limit: 1, event: 'build', enforced: false)
+            .once
+
+          2.times { integration.async_execute(data) }
+        end
+
+        it 'logs again for a different bucket' do
+          expect(integration).to receive(:log_info).twice
+
+          integration.async_execute(data)
+
+          allow(budget).to receive(:budget_key).and_return(:integration_executions_datadog)
+          integration.async_execute(data)
+        end
+      end
+
+      it 'enqueues when under budget' do
+        allow(budget).to receive(:throttled?).and_return(false)
+
+        expect(Integrations::ExecuteWorker).to receive(:perform_async)
+        expect(counter).not_to receive(:increment)
+
+        async_execute
+      end
+
+      it 'uses the root namespace as the feature flag actor' do
+        root = integration.project.root_ancestor
+
+        allow(Feature).to receive(:enabled?).and_call_original
+        expect(Feature).to receive(:enabled?).with(:integration_execution_budget, root).and_call_original
+        expect(Feature).to receive(:enabled?).with(:enforce_integration_execution_budget, root).and_call_original
+
+        async_execute
+      end
+
+      it 'never calls the limiter when the master flag is off' do
+        stub_feature_flags(integration_execution_budget: false)
+
+        expect(Integrations::ExecutionBudget).not_to receive(:new)
+        expect(Integrations::ExecuteWorker).to receive(:perform_async)
+
+        async_execute
+      end
+
+      context 'with an instance-level integration' do
+        let(:integration) { build(:jenkins_integration, :instance, id: 123) }
+
+        it 'skips the budget check and enqueues' do
+          allow(Feature).to receive(:enabled?).and_call_original
+
+          expect(Feature).not_to receive(:enabled?).with(:integration_execution_budget, anything)
+          expect(Integrations::ExecutionBudget).not_to receive(:new)
+          expect(Integrations::ExecuteWorker).to receive(:perform_async)
+
+          async_execute
+        end
+      end
+
+      it 'does not call the limiter for a skipped no-op event' do
+        allow(integration).to receive(:should_enqueue?).and_return(false)
+
+        expect(Integrations::ExecutionBudget).not_to receive(:new)
+
+        async_execute
+      end
+
+      it 'fails open and tracks the exception when the limiter raises' do
+        error = Redis::CannotConnectError.new
+        allow(budget).to receive(:throttled?).and_raise(error)
+
+        expect(Gitlab::ErrorTracking).to receive(:track_exception).with(error, integration_id: integration.id)
+        expect(Integrations::ExecuteWorker).to receive(:perform_async)
+
+        async_execute
+      end
+    end
+
+    context 'with a chat integration and a pipeline event' do
+      let(:integration) do
+        build(:integrations_slack, id: 123, webhook: 'https://example.gitlab.com/')
+      end
+
+      let(:supported_events) { %w[pipeline] }
+      let(:data) { { object_kind: 'pipeline', object_attributes: { status: status } } }
+
+      context 'when the pipeline is running' do
+        let(:status) { 'running' }
+
+        it 'does not queue a worker' do
+          expect(Integrations::ExecuteWorker).not_to receive(:perform_async)
+
+          async_execute
+        end
+      end
+
+      context 'when the pipeline failed' do
+        let(:status) { 'failed' }
+
+        it 'queues a worker' do
+          expect(Integrations::ExecuteWorker).to receive(:perform_async)
+            .with(integration.id, data.deep_stringify_keys)
+
+          async_execute
+        end
+      end
+    end
+  end
+
+  describe 'filter validation on an integration without a field allowlist' do
+    let_it_be(:project) { create(:project) }
+
+    let(:integration) { build(:jira_integration, project: project) }
+
+    before do
+      integration.filter = filter
+      integration.valid?
+    end
+
+    context 'with rules under any scope' do
+      let(:filter) do
+        { 'merge_request' => { 'rules' => [{ 'field' => 'user.id', 'operator' => 'eq', 'value' => 1 }] } }
+      end
+
+      it 'rejects the scope and reports that no scopes are allowed' do
+        expect(integration.errors[:filter]).to contain_exactly(
+          'contains unsupported event scopes: merge_request. Allowed scopes are: none'
+        )
+      end
+    end
+
+    context 'without any rules' do
+      let(:filter) { {} }
+
+      it 'is accepted' do
+        expect(integration.errors[:filter]).to be_empty
       end
     end
   end

@@ -23,14 +23,14 @@ RSpec.describe Gitlab::Cluster::RackTimeoutObserver do
         }
       end
 
-      subject { described_class.new }
+      subject(:observer) { described_class.new }
 
       it 'increments counter' do
         expect(counter)
           .to receive(:increment)
           .with({ controller: 'foo', action: 'bar', route: nil, state: :timed_out })
 
-        subject.callback.call(env)
+        observer.callback.call(env)
       end
     end
 
@@ -43,7 +43,7 @@ RSpec.describe Gitlab::Cluster::RackTimeoutObserver do
         }
       end
 
-      subject { described_class.new }
+      subject(:observer) { described_class.new }
 
       it 'increments counter' do
         allow(endpoint).to receive_message_chain('route.pattern.origin') { 'foobar' }
@@ -51,7 +51,7 @@ RSpec.describe Gitlab::Cluster::RackTimeoutObserver do
           .to receive(:increment)
           .with({ controller: nil, action: nil, route: 'foobar', state: :expired })
 
-        subject.callback.call(env)
+        observer.callback.call(env)
       end
     end
 
@@ -64,13 +64,13 @@ RSpec.describe Gitlab::Cluster::RackTimeoutObserver do
         }
       end
 
-      subject { described_class.new }
+      subject(:observer) { described_class.new }
 
       it 'does not increment counter' do
         allow(endpoint).to receive_message_chain('route.pattern.origin') { 'foobar' }
         expect(counter).not_to receive(:increment)
 
-        subject.callback.call(env)
+        observer.callback.call(env)
       end
     end
 
@@ -86,14 +86,14 @@ RSpec.describe Gitlab::Cluster::RackTimeoutObserver do
         }
       end
 
-      subject { described_class.new }
+      subject(:observer) { described_class.new }
 
       it 'sanitizes string' do
         expect(counter)
           .to receive(:increment)
           .with({ controller: 'foo', action: '\\u003c', route: '?8\\u003c/x', state: :timed_out })
 
-        subject.callback.call(env)
+        observer.callback.call(env)
       end
     end
   end

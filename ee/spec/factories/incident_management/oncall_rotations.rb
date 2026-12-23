@@ -2,7 +2,7 @@
 
 FactoryBot.define do
   factory :incident_management_oncall_rotation, class: 'IncidentManagement::OncallRotation' do
-    association :schedule, factory: :incident_management_oncall_schedule
+    schedule { association(:incident_management_oncall_schedule, **@overrides.slice(:project).compact) }
     project { schedule.project }
     sequence(:name) { |n| "On-call Rotation ##{n}" }
     starts_at { Time.current.change(usec: 0) }
@@ -30,7 +30,7 @@ FactoryBot.define do
     end
 
     trait :utc do
-      association :schedule, :utc, factory: :incident_management_oncall_schedule
+      schedule { association(:incident_management_oncall_schedule, :utc, **@overrides.slice(:project).compact) }
     end
   end
 end

@@ -11,7 +11,7 @@ class RepositoryUpdateRemoteMirrorWorker
   worker_has_external_dependencies!
 
   sidekiq_options retry: 3, dead: false
-  feature_category :source_code_management
+  feature_category :repository_services
   loggable_arguments 1
   idempotent!
 
@@ -21,6 +21,7 @@ class RepositoryUpdateRemoteMirrorWorker
   def perform(remote_mirror_id, scheduled_time, tries = 0)
     remote_mirror = RemoteMirror.find_by_id(remote_mirror_id)
     return unless remote_mirror
+    return if repository_mirroring_blocked?(remote_mirror.project)
     return if remote_mirror.updated_since?(scheduled_time)
 
     # If the update is already running, wait for it to finish before running again
@@ -42,14 +43,17 @@ class RepositoryUpdateRemoteMirrorWorker
 
   private
 
+  # overridden in EE
+  def repository_mirroring_blocked?(_project)
+    false
+  end
+
   def update_mirror(mirror, tries)
     project = mirror.project
     current_user = project.creator
     result = Projects::UpdateRemoteMirrorService.new(project, current_user).execute(mirror, tries)
 
-    if result[:status] == :error && mirror.to_retry?
-      schedule_retry(mirror, tries)
-    end
+    schedule_retry(mirror, tries) if result[:status] == :error && mirror.to_retry?
   end
 
   def remote_mirror_update_lock(mirror_id)
@@ -62,3 +66,5 @@ class RepositoryUpdateRemoteMirrorWorker
     self.class.perform_in(mirror.backoff_delay, mirror.id, retry_time, tries + 1)
   end
 end
+
+RepositoryUpdateRemoteMirrorWorker.prepend_mod

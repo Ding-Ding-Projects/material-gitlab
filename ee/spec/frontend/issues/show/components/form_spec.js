@@ -44,7 +44,6 @@ describe('Form component', () => {
       ${TYPE_ISSUE}    | ${true}
       ${TYPE_INCIDENT} | ${true}
       ${'unknown'}     | ${false}
-      ${undefined}     | ${false}
     `('when issuableType=$issuableType', ({ issuableType, exists }) => {
       it(`${exists ? 'renders' : 'does not render'}`, () => {
         createComponent({ issuableType });

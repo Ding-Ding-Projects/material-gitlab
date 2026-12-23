@@ -6,6 +6,9 @@ module Subscriptions
       class StatusesUpdated < ::Subscriptions::BaseSubscription
         include Gitlab::Graphql::Laziness
 
+        rate_limit :ci_pipeline_statuses_subscription, scope: ->(_args, pipeline) { { project: pipeline.project } }
+        coalesce
+
         argument :project_id,
           ::Types::GlobalIDType[::Project],
           required: false,
@@ -24,6 +27,17 @@ module Subscriptions
 
         payload_type Types::Ci::PipelineType
 
+        # @note Subscribers by path share the topic of subscribers by ID, so one trigger reaches both. graphql-ruby
+        #   also calls this on each update with the path the client sent, so follow redirects after a rename.
+        def self.topic_for(arguments:, field:, scope:)
+          path = arguments['projectFullPath']
+          project = path && Project.find_by_full_path(path, follow_redirects: true)
+          return super unless project
+
+          by_id = arguments.except('projectFullPath').merge('projectId' => project.to_gid).sort.to_h
+          super(arguments: by_id, field: field, scope: scope)
+        end
+
         def authorized?(project_id: nil, project_full_path: nil, **_kwargs)
           return authorize_object_or_gid!(:read_pipeline, gid: project_id) if project_id
 
@@ -36,24 +50,16 @@ module Subscriptions
           true
         end
 
-        def update(project_id: nil, project_full_path: nil, sha: nil)
+        def update(project_id: nil, sha: nil, **)
           updated_pipeline = object
 
           return NO_UPDATE unless updated_pipeline
-          return NO_UPDATE unless subscribed_project?(updated_pipeline, project_id, project_full_path)
+          # Path subscribers are not checked: the path they sent can be stale after a rename, and their topic
+          # already matches the project (see .topic_for).
+          return NO_UPDATE if project_id && updated_pipeline.project_id != project_id.model_id.to_i
           return NO_UPDATE unless sha.nil? || updated_pipeline.sha == sha
 
           updated_pipeline
-        end
-
-        private
-
-        def subscribed_project?(pipeline, project_id, project_full_path)
-          if project_id
-            pipeline.project_id == project_id.model_id.to_i
-          else
-            pipeline.project.full_path == project_full_path
-          end
         end
       end
     end

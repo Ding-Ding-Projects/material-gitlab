@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe ActivityPub::ReleasesSubscription, type: :model, feature_category: :release_orchestration do
+RSpec.describe ActivityPub::ReleasesSubscription, feature_category: :release_orchestration do
   describe 'factory' do
     subject { build(:activity_pub_releases_subscription) }
 
@@ -43,7 +43,7 @@ RSpec.describe ActivityPub::ReleasesSubscription, type: :model, feature_category
       it { is_expected.not_to allow_value("string").for(:payload) }
       it { is_expected.not_to allow_value(1.0).for(:payload) }
 
-      it do
+      it 'allows an ActivityStreams Follow activity hash' do
         is_expected.to allow_value({
           '@context': 'https://www.w3.org/ns/activitystreams',
           id: 'https://example.com/actor#follow/1',

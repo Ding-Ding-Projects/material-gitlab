@@ -2,7 +2,7 @@
 type: reference, howto
 stage: Application Security Testing
 group: Dynamic Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: DAST browser-based analyzer
 ---
 
@@ -81,7 +81,7 @@ You can review vulnerabilities in a pipeline:
    - Scanner: Identifies which analyzer detected the vulnerability.
    - Method: Establishes the vulnerable server interaction type.
    - URL: Shows the location of the vulnerability.
-   - Evidence: Describes test case to prove the presence of a given vulnerability.
+   - Evidence: Describes a test case to prove the presence of a given vulnerability.
    - Identifiers: A list of references used to classify the vulnerability, such as CWE identifiers.
 
 You can also download the security scan results:
@@ -102,7 +102,7 @@ For information about configuring DAST for a specific application or environment
 After you configure DAST for a single project, you can extend the configuration to other projects:
 
 - Take care if your pipeline is configured to deploy to the same web server in each run. Running a DAST scan while a server is being updated leads to inaccurate and non-deterministic results.
-- Configure runners to use the [always pull policy](https://docs.gitlab.com/runner/executors/docker/#using-the-always-pull-policy) to run the latest versions of the analyzers.
+- Configure runners to use the [always pull policy](https://docs.gitlab.com/runner/executors/docker/#set-the-always-pull-policy) to run the latest versions of the analyzers.
 - By default, DAST downloads all artifacts defined by previous jobs in the pipeline. If
   your DAST job does not rely on `environment_url.txt` to define the URL under test or any other files created
   in previous jobs, you shouldn't download artifacts. To avoid downloading
@@ -175,6 +175,6 @@ A simplified timing attack works as follows:
 1. The crawl phase records the HTTP request `https://example.com?search=people`.
 1. DAST analyzes the URL and finds a URL parameter injection location `https://example.com?search=[INJECT]`.
 1. The active check defines a payload, `sleep 10`, that attempts to get a Linux host to sleep.
-1. DAST send a new HTTP request to the target application with the injected payload `https://example.com?search=sleep%2010`.
-1. The target application is vulnerable if it executes the query parameter value as a system command without validation, for example, `system(params[:search])`
+1. DAST sends a new HTTP request to the target application with the injected payload `https://example.com?search=sleep%2010`.
+1. The target application is vulnerable if it executes the query parameter value as a system command without validation, for example, `system(params[:search])`.
 1. DAST creates a finding if the response time takes longer than 10 seconds.

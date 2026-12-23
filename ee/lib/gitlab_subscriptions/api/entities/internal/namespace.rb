@@ -48,6 +48,16 @@ module GitlabSubscriptions
             namespace.trial?
           end
 
+          # rubocop:disable API/EntityFieldType -- the cop only allows ::API::Entities classes; this entity is internal API specific
+          expose :organization, using: Organization, documentation: { type: 'Organization' } do |namespace, _|
+            namespace.organization unless namespace.organization.default?
+          end
+          # rubocop:enable API/EntityFieldType
+
+          expose :is_nominated_for_billing, documentation: { type: 'Boolean' } do |namespace, _|
+            namespace.organization_billing_namespace == namespace
+          end
+
           expose :members_count_with_descendants, documentation: { type: 'Integer', example: 5 },
             if: namespace_for_group do |namespace, _|
             namespace.users_with_descendants.count

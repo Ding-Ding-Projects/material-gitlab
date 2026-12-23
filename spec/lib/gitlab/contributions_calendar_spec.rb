@@ -29,7 +29,6 @@ RSpec.describe Gitlab::ContributionsCalendar, feature_category: :user_profile do
   let(:yesterday) { today - 1.day }
   let(:tomorrow)  { today + 1.day }
   let(:last_week) { today - 7.days }
-  let(:last_year) { today - 1.year }
   let(:targets) { {} }
 
   before do
@@ -102,7 +101,7 @@ RSpec.describe Gitlab::ContributionsCalendar, feature_category: :user_profile do
       end
 
       it "does not fail if there are no contributed projects" do
-        expect(calendar.activity_dates[today]).to eq(nil)
+        expect(calendar.activity_dates[today]).to be_nil
       end
     end
 
@@ -134,6 +133,46 @@ RSpec.describe Gitlab::ContributionsCalendar, feature_category: :user_profile do
       create_event(public_project, today, 2, :destroyed, :design)
 
       expect(calendar(contributor).activity_dates[today]).to eq(3)
+    end
+
+    context 'with the contributions_calendar_lateral_query feature flag' do
+      it 'returns no counts when the current user cannot read any feature of the contributed projects' do
+        other_contributor = create(:user)
+        project = create(:project, :public, :repository_private, :issues_private, :merge_requests_private,
+          developers: other_contributor)
+        create(:push_event, project: project, author: other_contributor, created_at: today)
+
+        expect(described_class.new(other_contributor, user).activity_dates).to eq({})
+      end
+
+      where(flag_enabled: [true, false])
+
+      with_them do
+        before do
+          stub_feature_flags(contributions_calendar_lateral_query: flag_enabled)
+        end
+
+        it 'counts only the events of features that the current user can read' do
+          project = public_project_with_private_issues
+          merge_request = create(:merge_request, source_project: project, author: contributor)
+          create_list(:push_event, 2, project: project, author: contributor, created_at: today)
+          create_list(:event, 3, :merged,
+            project: project, author: contributor, target: merge_request, created_at: today)
+          create(:event, :commented, project: project, author: contributor, target: merge_request, created_at: today)
+          create_event(project, today)
+
+          other_project = create(:project, :public, :merge_requests_private, developers: contributor)
+          other_merge_request = create(:merge_request, source_project: other_project, author: contributor)
+          create(:push_event, project: other_project, author: contributor, created_at: today)
+          create_list(:event, 4, :merged, project: other_project, author: contributor,
+            target: other_merge_request, created_at: today)
+
+          recorder = ActiveRecord::QueryRecorder.new { expect(calendar(user).activity_dates[today]).to eq(7) }
+
+          expect(recorder.log.join.include?('CROSS JOIN LATERAL')).to eq(flag_enabled)
+          expect(calendar(contributor).activity_dates[today]).to eq(12)
+        end
+      end
     end
 
     context "when events fall under different dates depending on the system time zone" do
@@ -295,13 +334,58 @@ RSpec.describe Gitlab::ContributionsCalendar, feature_category: :user_profile do
     context 'when the user cannot read cross project' do
       before do
         allow(Ability).to receive(:allowed?).and_call_original
-        expect(Ability).to receive(:allowed?).with(user, :read_cross_project) { false }
+        expect(Ability).to receive(:allowed?).with(user, :read_cross_project).and_return(false)
       end
 
       it 'does not return any events' do
         create_event(public_project, today)
 
         expect(calendar(user).events_by_date(today)).to be_empty
+      end
+    end
+  end
+
+  describe 'with organization isolation' do
+    let_it_be(:other_organization) { create(:organization) }
+    let_it_be(:other_organization_project) do
+      create(:project, :public, organization: other_organization) do |project|
+        create(:project_member, user: contributor, project: project)
+      end
+    end
+
+    let!(:event) { create_event(public_project, today) }
+    let!(:other_organization_event) { create_event(other_organization_project, today) }
+
+    context 'when the organization is isolated' do
+      before do
+        allow(::Gitlab::Organizations::Isolation).to receive(:isolated_organization)
+          .and_return(public_project.organization)
+      end
+
+      it 'limits contributed projects to the isolated organization' do
+        expect(calendar(user).projects).to contain_exactly(public_project)
+      end
+
+      it 'counts only events from the isolated organization' do
+        expect(calendar(user).activity_dates).to eq(today => 1)
+      end
+
+      it 'returns only events from the isolated organization' do
+        expect(calendar(user).events_by_date(today)).to contain_exactly(event)
+      end
+    end
+
+    context 'when the organization is not isolated' do
+      before do
+        allow(::Gitlab::Organizations::Isolation).to receive(:isolated_organization).and_return(nil)
+      end
+
+      it 'counts events from all organizations' do
+        expect(calendar(user).activity_dates).to eq(today => 2)
+      end
+
+      it 'returns events from all organizations' do
+        expect(calendar(user).events_by_date(today)).to contain_exactly(event, other_organization_event)
       end
     end
   end

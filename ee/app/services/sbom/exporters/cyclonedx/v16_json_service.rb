@@ -47,17 +47,28 @@ module Sbom
 
         def component(occurrence)
           purl = occurrence.purl&.to_s
+          group, name = group_and_name(occurrence)
 
           component = {
-            'name' => occurrence.name,
-            'version' => occurrence.version,
+            'name' => name,
             'type' => 'library',
             'bom-ref' => purl || serial,
             'licenses' => licenses(occurrence)
           }
 
+          component['group'] = group if group
+          component['version'] = occurrence.version if occurrence.version.present?
           component['purl'] = purl if purl.present?
           component
+        end
+
+        # @param occurrence [Sbom::Occurrence] the occurrence being exported
+        # @return [Array<String, nil>] the group (nil when not split) and the component name
+        # @note Splitting is opt-in so the default export stays backward compatible.
+        def group_and_name(occurrence)
+          return [nil, occurrence.name] unless export.separate_component_group_and_name?
+
+          ::Enums::Sbom.split_namespaced_name(occurrence.name, occurrence.purl_type)
         end
 
         def licenses(occurrence)

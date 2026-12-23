@@ -6,7 +6,7 @@
     "googleProjectIdName": {
       "description": "Google project id name.",
       "type": "string",
-      "pattern": "^[a-z][a-z0-9-]*[a-z0-9]$",
+      "pattern": "\\A[a-z][a-z0-9-]*[a-z0-9]\\z",
       "minLength": 6,
       "maxLength": 30
     },
@@ -23,7 +23,7 @@
       "default": "audit-events",
       "minLength": 1,
       "maxLength": 511,
-      "pattern": "^[\\w/.-]+$"
+      "pattern": "\\A[\\w/.-]+\\z"
     }
   },
   "required": [

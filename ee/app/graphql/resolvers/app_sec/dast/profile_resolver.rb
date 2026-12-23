@@ -47,15 +47,25 @@ module Resolvers
         def preloads
           {
             dast_site_profile: [{ dast_site_profile: [:dast_site, :secret_variables] }],
+            [:dast_site_profile, :validation_status] => [{ dast_site_profile: { dast_site: :dast_site_validation } }],
+            [:dast_site_profile, :validation_started_at] => [{ dast_site_profile: { dast_site: :dast_site_validation } }],
             dast_scanner_profile: [:dast_scanner_profile],
-            dast_profile_schedule: [{ dast_profile_schedule: [:owner] }]
+            dast_profile_schedule: [{ dast_profile_schedule: [:owner] }],
+            dast_pre_scan_verification: [:dast_pre_scan_verification],
+            [:dast_pre_scan_verification, :pre_scan_verification_steps] => [
+              { dast_pre_scan_verification: :pre_scan_verification_steps }
+            ],
+            [:dast_pre_scan_verification, :valid] => [:dast_site_profile],
+            tag_list: [:tags]
           }
         end
 
         def find_dast_profiles(args)
           params = { project_id: project.id, id: args[:id]&.model_id }
 
-          params[:has_dast_profile_schedule] = args[:has_dast_profile_schedule] if args.has_key?(:has_dast_profile_schedule)
+          if args.has_key?(:has_dast_profile_schedule)
+            params[:has_dast_profile_schedule] = args[:has_dast_profile_schedule]
+          end
 
           ::Dast::ProfilesFinder.new(params).execute
         end

@@ -5,9 +5,9 @@ require 'spec_helper'
 RSpec.describe 'Retry failed reassignment of an import source user', feature_category: :importers do
   include GraphqlHelpers
 
-  let_it_be(:owner) { create(:user) }
-  let_it_be(:maintainer) { create(:user) }
   let_it_be(:group) { create(:group) }
+  let_it_be(:owner) { create(:user, owner_of: group) }
+  let_it_be(:maintainer) { create(:user, maintainer_of: group) }
   let(:current_user) { owner }
   let(:import_source_user) { create(:import_source_user, :failed, namespace: group) }
 
@@ -34,11 +34,6 @@ RSpec.describe 'Retry failed reassignment of an import source user', feature_cat
 
   let(:mutation_response) { graphql_mutation_response(:import_source_user_retry_failed_reassignment) }
 
-  before_all do
-    group.add_owner(owner)
-    group.add_maintainer(maintainer)
-  end
-
   context 'when user is authorized' do
     it 'retries the failed reassignment', :aggregate_failures do
       expect(Import::ReassignPlaceholderUserRecordsWorker).to receive(:perform_async).with(import_source_user.id)
@@ -48,6 +43,12 @@ RSpec.describe 'Retry failed reassignment of an import source user', feature_cat
       import_source_user = mutation_response['importSourceUser']
 
       expect(import_source_user['status']).to eq('REASSIGNMENT_IN_PROGRESS')
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :update_placeholder_reassignment do
+      let(:user) { owner }
+      let(:boundary_object) { group }
+      let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
     end
 
     context 'when retry attempts have been exceeded', :clean_gitlab_redis_shared_state do

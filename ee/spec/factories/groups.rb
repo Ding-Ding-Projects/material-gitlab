@@ -54,12 +54,16 @@ FactoryBot.modify do
     trait :with_duo_always_on do
       namespace_settings { association(:namespace_settings, duo_availability: 'always_on') }
     end
+
+    trait :seat_assignment_model_enabled do
+      namespace_settings { association(:namespace_settings, seat_assignment_model_enabled: true) }
+    end
   end
 end
 
 FactoryBot.define do
   factory :group_with_members, parent: :group do
-    after(:create) do |group, evaluator|
+    after(:create) do |group, _evaluator|
       group.add_developer(create(:user))
     end
   end
@@ -96,7 +100,7 @@ FactoryBot.define do
   end
 
   factory :group_with_managed_accounts, parent: :group do
-    after(:create) do |group, evaluator|
+    after(:create) do |group, _evaluator|
       create(:saml_provider,
         :enforced_group_managed_accounts,
         group: group)
@@ -122,6 +126,26 @@ FactoryBot.define do
           trial_ends_on: evaluator.trial_ends_on
         )
       end
+    end
+  end
+
+  factory :group_with_active_trial, parent: :group do
+    after(:create) do |group|
+      create(
+        :gitlab_subscription,
+        :active_trial,
+        namespace: group
+      )
+    end
+  end
+
+  factory :group_with_expired_trial, parent: :group do
+    after(:create) do |group|
+      create(
+        :gitlab_subscription,
+        :expired_trial,
+        namespace: group
+      )
     end
   end
 end

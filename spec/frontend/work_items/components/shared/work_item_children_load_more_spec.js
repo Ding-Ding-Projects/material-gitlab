@@ -8,26 +8,47 @@ describe('WorkItemChildrenLoadMore', () => {
   const findLoadMoreButton = () => wrapper.findComponent(GlButton);
   const findLoadingIcon = () => wrapper.findComponent(GlLoadingIcon);
 
-  const createComponent = (fetchNextPageInProgress = false) => {
+  const createComponent = (fetchNextPageInProgress = false, props = {}) => {
     wrapper = shallowMountExtended(WorkItemChildrenLoadMore, {
       propsData: {
         fetchNextPageInProgress,
+        ...props,
       },
     });
   };
 
-  it('renders "Load more" button when fetchNextPageInProgress is false', () => {
-    createComponent();
+  it('passes ariaLabel to the button', () => {
+    createComponent(false, { ariaLabel: 'Load more To do list items' });
 
-    const button = findLoadMoreButton();
-    expect(button.exists()).toBe(true);
-    expect(button.text()).toBe('Load more');
+    expect(findLoadMoreButton().attributes('aria-label')).toBe('Load more To do list items');
   });
 
-  it('renders loading icon when fetchNextPageInProgress is true', () => {
-    createComponent(true);
+  describe('when fetchNextPageInProgress is false', () => {
+    let button;
 
-    const loadingIcon = findLoadingIcon();
-    expect(loadingIcon.exists()).toBe(true);
+    beforeEach(() => {
+      createComponent();
+
+      button = findLoadMoreButton();
+    });
+
+    it('renders "Load more" button', () => {
+      expect(button.exists()).toBe(true);
+      expect(button.text()).toBe('Load more');
+    });
+  });
+
+  describe('when fetchNextPageInProgress is true', () => {
+    let loadingIcon;
+
+    beforeEach(() => {
+      createComponent(true);
+
+      loadingIcon = findLoadingIcon();
+    });
+
+    it('renders loading icon', () => {
+      expect(loadingIcon.exists()).toBe(true);
+    });
   });
 });

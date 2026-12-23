@@ -9,7 +9,6 @@ def filter_ee(types)
   expected_types.difference(%w[epic key_result objective requirement])
 end
 
-# rubocop:disabled Layout/LineLength -- in this case it's easier to read as a large table
 RSpec.shared_examples_for 'allowed work item types for a project' do
   using RSpec::Parameterized::TableSyntax
 
@@ -91,4 +90,3 @@ RSpec.shared_examples 'filtering work item types by non-existing name' do
     specify { expect(types_list).to be_empty }
   end
 end
-# rubocop:enabled Layout/LineLength

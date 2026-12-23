@@ -74,7 +74,7 @@ RSpec.describe 'admin/application_settings/_sidekiq.html.haml', feature_category
       it 'does not disable the dropdown or show the banner', :aggregate_failures do
         render
 
-        expect(rendered).not_to have_content(managed_banner)
+        expect(rendered).to have_no_content(managed_banner)
         expect(view_model['disabled']).to be(false)
       end
     end

@@ -10,6 +10,9 @@ module EE
     extend ::Gitlab::Utils::Override
 
     prepended do
+      include ::Ai::CodeReview::LevelSettings
+      include ::Ai::Governance::SyncsWithAuditEventStorage
+
       EMAIL_ADDITIONAL_TEXT_CHARACTER_LIMIT = 10_000
       MASK_PASSWORD = '*****'
       ELASTIC_REQUEST_TIMEOUT = 30
@@ -67,7 +70,13 @@ module EE
           { default: ::Search::Zoekt::Settings::DEFAULT_FORCE_REINDEXING_PERCENTAGE }],
         zoekt_max_projects_for_legacy_search: [:integer,
           { default: ::Search::Zoekt::Settings::DEFAULT_MAX_PROJECTS_LEGACY_SEARCH }],
-        zoekt_max_restarts_15m: [:integer, { default: ::Search::Zoekt::Settings::DEFAULT_MAX_RESTARTS_15M }]
+        zoekt_max_restarts_15m: [:integer, { default: ::Search::Zoekt::Settings::DEFAULT_MAX_RESTARTS_15M }],
+        zoekt_initial_indexing_limit: [:integer,
+          { default: ::Search::Zoekt::Settings::DEFAULT_INITIAL_INDEXING_LIMIT }]
+
+      jsonb_accessor :orbit_settings,
+        orbit_auto_index_root_namespace: [:boolean, { default: false }],
+        orbit_dap_enabled_by_default: [:boolean, { default: true }]
 
       jsonb_accessor :code_creation,
         disabled_direct_code_suggestions: [:boolean, { default: false }],
@@ -77,7 +86,7 @@ module EE
       validates :code_creation, json_schema: { filename: "application_setting_code_creation" }
 
       jsonb_accessor :duo_workflow,
-        duo_workflow_oauth_application_id: [:integer]
+        duo_workflow_oauth_application_id: [:big_integer]
 
       jsonb_accessor :duo_settings,
         duo_custom_agents_enabled: [:boolean, { default: true }],
@@ -85,7 +94,12 @@ module EE
         duo_custom_flows_enabled: [:boolean, { default: true }],
         lock_duo_custom_flows_enabled: [:boolean, { default: false }],
         duo_external_agents_enabled: [:boolean, { default: true }],
-        lock_duo_external_agents_enabled: [:boolean, { default: false }]
+        lock_duo_external_agents_enabled: [:boolean, { default: false }],
+        ai_agent_governance_enforcement: [:integer, { default: 0 }],
+        lock_ai_agent_governance_enforcement: [:boolean, { default: false }],
+        duo_token_usage_retention_days: [:integer, { default: 1095 }],
+        # No default: nil means an administrator never set it, which reads as off.
+        auto_model_routing_enabled: [:boolean]
 
       jsonb_accessor :duo_chat,
         duo_chat_expiration_days: [:integer, { default: 30 }],
@@ -97,18 +111,21 @@ module EE
         message: "must be one of: #{Ai::Conversation::Thread::EXPIRATION_COLUMNS.join(', ')}"
       }
 
-      # Accepts a registry host or a full image reference
+      # Accepts a registry host, a registry path prefix ending in `/`, or a full image reference
       validates :duo_workflows_default_image_registry,
         allow_blank: true,
         length: { maximum: 512 },
         format: {
           with: %r{\A[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?
-            (/[a-z0-9._-]+)*(:[a-z0-9._-]+|@sha256:[a-f0-9]{64})?\z}ix,
+            (/[a-z0-9._-]+)*(:[a-z0-9._-]+|@sha256:[a-f0-9]{64}|/)?\z}ix,
           message: 'must be a valid hostname with optional port (e.g., registry.example.com:5000), ' \
+            'a registry path prefix ending in / (e.g., harbor.example.com/proxy/), ' \
             'or full path to docker image (supports :tag and @sha256: digest pinning)'
         }
       before_validation :normalize_duo_workflows_default_image_registry
       before_validation :normalize_ci_telemetry_otel_endpoint
+      before_validation :sync_duo_code_suggestions_lock
+      before_save :disable_duo_auto_mode_for_dedicated_instance
 
       validates :ci_telemetry_otel_endpoint,
         allow_blank: true,
@@ -165,7 +182,15 @@ module EE
       validates :search, json_schema: { filename: 'application_setting_ee_search' }
       validates :duo_workflow, json_schema: { filename: "application_setting_duo_workflow" }
       validates :duo_settings, json_schema: { filename: "application_setting_duo_settings" }
-      validates :integrations, json_schema: { filename: "application_setting_integrations" }
+      validates :ai_agent_governance_enforcement,
+        numericality: { only_integer: true },
+        inclusion: { in: ::Ai::Governance::AgentCredentialEnforcement::MODES.values },
+        'ai/governance/enforcement_mode_input': true,
+        if: :will_save_change_to_ai_agent_governance_enforcement?
+      # nil means never set, so only an explicit change is validated.
+      validates :auto_model_routing_enabled,
+        inclusion: { in: [true, false] },
+        if: :will_save_change_to_auto_model_routing_enabled?
       validates :elasticsearch, json_schema: { filename: "application_setting_elasticsearch" }
       validates :active_context_settings, json_schema: { filename: 'application_setting_active_context_settings' }
 
@@ -183,7 +208,12 @@ module EE
         telesign_intelligence_enabled: [::Gitlab::Database::Type::JsonbBoolean.new, { default: true }],
         credit_card_verification_enabled: [::Gitlab::Database::Type::JsonbBoolean.new, { default: true }],
         arkose_labs_enabled: [::Gitlab::Database::Type::JsonbBoolean.new, { default: true }],
-        arkose_labs_data_exchange_enabled: [::Gitlab::Database::Type::JsonbBoolean.new, { default: true }]
+        arkose_labs_data_exchange_enabled: [::Gitlab::Database::Type::JsonbBoolean.new, { default: true }],
+        sms_cost_restricted_dial_codes: [:integer, { array: true, default: [] }],
+        dial_code_phone_verification_transactions_daily_limit: [::Gitlab::Database::Type::JsonbInteger.new,
+          { default: 50 }],
+        dial_code_phone_verification_transactions_daily_limit_overrides: [:jsonb,
+          { default: {} }]
 
       validates :identity_verification_settings,
         json_schema: { filename: "identity_verification_settings", detail_errors: true }
@@ -225,7 +255,7 @@ module EE
         dependency_firewall_enabled: [::Gitlab::Database::Type::JsonbBoolean.new, { default: false }],
         security_mr_report_cache_lifetime_minutes: [:integer],
         security_scan_stale_after_days: [:integer],
-        vac_project_ids: [:integer, { array: true, default: [] }]
+        vac_project_ids: [:big_integer, { array: true, default: [] }]
 
       validates :security_and_compliance_settings,
         json_schema: { filename: "security_and_compliance_settings", detail_errors: true }
@@ -267,9 +297,6 @@ module EE
         :elasticsearch_indexing_timeout_minutes,
         :elasticsearch_max_bulk_concurrency,
         :elasticsearch_max_bulk_size_mb,
-        :search_max_docs_denominator,
-        :search_min_docs_before_rollover,
-        :search_max_shard_size_gb,
         numericality: { only_integer: true, greater_than: 0 }
 
       validates :elasticsearch_max_code_indexing_concurrency,
@@ -365,12 +392,60 @@ module EE
 
       validates :dashboard_limit,
         :repository_size_limit,
+        :audit_events_api_limit,
+        :project_audit_events_api_limit,
+        :group_audit_events_api_limit,
         :dependency_scanning_sbom_scan_api_upload_limit,
         :dependency_scanning_sbom_scan_api_download_limit,
         :elasticsearch_indexed_field_length_limit,
         :elasticsearch_client_request_timeout,
         :virtual_registries_endpoints_api_limit,
+        :epic_move_list_limit,
+        :preview_billable_user_change_limit,
+        :insights_query_limit,
+        :dast_configuration_show_limit,
+        :dependency_firewall_cache_evaluation_limit,
+        :dependency_firewall_evaluation_limit,
+        :scanned_resources_artifacts_count_limit,
+        :scanned_resources_artifacts_size_limit_megabytes,
+        :scanned_resources_csv_download_limit,
+        :scanned_resources_pipelines_query_limit,
+        :vulnerability_bulk_dismiss_per_minute_limit,
+        :vulnerability_bulk_dismiss_per_hour_limit,
+        :issues_analytics_limit,
+        :merge_train_removal_limit_per_user,
+        :vulnerability_severity_override_per_minute_limit,
+        :vulnerability_severity_override_per_hour_limit,
+        :orbit_query_limit,
+        :orbit_indexing_status_limit,
+        :orbit_item_counts_limit,
+        :subscription_usage_per_minute_limit,
+        :subscription_usage_per_hour_limit,
+        :subscription_usage_per_day_limit,
+        :budget_cap_update_per_minute_limit,
+        :budget_cap_update_per_hour_limit,
+        :budget_cap_update_per_day_limit,
+        :subscriptions_payment_form_per_hour_limit,
+        :subscriptions_validate_payment_method_per_hour_limit,
+        :credits_usage_per_minute_limit,
+        :credits_usage_per_hour_limit,
+        :credits_usage_per_day_limit,
+        :ci_minutes_usage_projects_per_minute_limit,
+        :ci_minutes_usage_projects_per_hour_limit,
+        :trial_create_limit,
+        :hand_raise_lead_create_limit,
+        :user_add_on_assignment_bulk_create_limit,
+        :billed_users_scan_per_minute_limit,
+        :billed_users_scan_per_hour_limit,
+        :billed_users_scan_per_day_limit,
+        :seat_usage_export_limit,
+        :third_party_agents_direct_access_limit,
+        :duo_agent_platform_concurrent_sessions_limit,
         numericality: { only_integer: true, greater_than_or_equal_to: 0 }
+
+      validates :orbit_rate_limit_allowlist,
+        length: { maximum: 100, message: N_('is too long (maximum is 100 entries)') },
+        allow_nil: false
 
       validates :cube_api_base_url,
         length: { maximum: 512 },
@@ -457,6 +532,7 @@ module EE
         if: :email_confirmation_setting_soft?
 
       validates :zoekt_settings, json_schema: { filename: 'application_setting_zoekt_settings' }
+      validates :orbit_settings, json_schema: { filename: 'application_setting_orbit_settings' }
       validates :zoekt_cpu_to_tasks_ratio, numericality: { greater_than: 0.0 }
       validates :zoekt_indexing_parallelism, numericality: { greater_than: 0 }
       validates :zoekt_default_number_of_replicas, numericality: { greater_than: 0 }
@@ -474,6 +550,9 @@ module EE
       }
       validates :zoekt_maximum_files, numericality: { greater_than: 0 }
       validates :zoekt_max_restarts_15m, numericality: { only_integer: true, greater_than_or_equal_to: 0 }
+      validates :zoekt_initial_indexing_limit, numericality: {
+        only_integer: true, greater_than: 0, less_than_or_equal_to: ::Search::Zoekt::Settings::MAX_INITIAL_INDEXING_LIMIT
+      }
       validates :zoekt_rollout_retry_interval, format: {
         with: ::Search::Zoekt::Settings::DURATION_INTERVAL_REGEX,
         message: N_('Must be in the following format: `30m`, `2h`, or `1d`')
@@ -493,13 +572,22 @@ module EE
           :instance_level_ai_beta_features_enabled,
           :observability_backend_ssl_verification_enabled,
           :auto_duo_code_review_enabled,
+          :auto_duo_code_review_on_push_enabled,
+          :duo_code_review_decisions_enabled,
+          :duo_code_review_approval_counts_enabled,
           :duo_remote_flows_enabled,
           :duo_foundational_flows_enabled,
+          :duo_code_suggestions_enabled,
           :duo_custom_agents_enabled,
           :duo_custom_flows_enabled,
-          :display_gitlab_credits_user_data
+          :display_gitlab_credits_user_data,
+          :duo_code_review_depth_allowed
         )
       end
+
+      validates :duo_scheduled_triggers_enabled,
+        inclusion: { in: [true, false], message: N_('must be a boolean value') },
+        if: -> { respond_to?(:duo_scheduled_triggers_enabled) }
 
       validate :duo_settings_immutable_on_saas,
         on: :update,
@@ -516,6 +604,7 @@ module EE
         if: :secret_push_protection_settings_changed?
       after_commit :trigger_clickhouse_for_analytics_enabled_event
       after_commit :remove_code_data_from_elasticsearch, if: :elasticsearch_code_scope_opted_out?
+      after_commit :schedule_orbit_auto_index, on: :update, if: :orbit_auto_index_root_namespace_just_enabled?
       after_commit :track_restricted_access_disabled_self_managed, on: :update,
         if: :restricted_access_disabled_self_managed?
       after_commit :track_restricted_access_enabled_self_managed, on: :update,
@@ -532,6 +621,18 @@ module EE
     def tool_approval_for_session_availability=(value)
       self.tool_approval_for_session_enabled = Ai::ToolApprovalHelper.enabled_for_session_availability(value)
       self.lock_tool_approval_for_session_enabled = Ai::ToolApprovalHelper.locked_for_session_availability(value)
+    end
+
+    def duo_auto_mode_availability
+      Ai::ToolApprovalHelper.to_session_availability(
+        duo_auto_mode_enabled,
+        lock_duo_auto_mode_enabled
+      )
+    end
+
+    def duo_auto_mode_availability=(value)
+      self.duo_auto_mode_enabled = Ai::ToolApprovalHelper.enabled_for_session_availability(value)
+      self.lock_duo_auto_mode_enabled = Ai::ToolApprovalHelper.locked_for_session_availability(value)
     end
 
     class_methods do
@@ -592,21 +693,57 @@ module EE
         )
       end
 
-      override :non_production_defaults
-      def non_production_defaults
-        super.merge(
-          search_max_shard_size_gb: 1,
-          search_max_docs_denominator: 100,
-          search_min_docs_before_rollover: 50
-        )
-      end
-
       override :rate_limits_definition
       def rate_limits_definition
         super.merge(
+          audit_events_api_limit: [:integer, { default: 200 }],
+          project_audit_events_api_limit: [:integer, { default: 200 }],
+          group_audit_events_api_limit: [:integer, { default: 200 }],
           dependency_scanning_sbom_scan_api_upload_limit: [:integer, { default: 400 }],
           dependency_scanning_sbom_scan_api_download_limit: [:integer, { default: 6000 }],
-          virtual_registries_endpoints_api_limit: [:integer, { default: 4000 }]
+          virtual_registries_endpoints_api_limit: [:integer, { default: 4000 }],
+          epic_move_list_limit: [:integer, { default: 200 }],
+          preview_billable_user_change_limit: [:integer, { default: 0 }],
+          insights_query_limit: [:integer, { default: 0 }],
+          dast_configuration_show_limit: [:integer, { default: 0 }],
+          dependency_firewall_cache_evaluation_limit: [:integer, { default: 5000 }],
+          dependency_firewall_evaluation_limit: [:integer, { default: 5000 }],
+          scanned_resources_artifacts_count_limit: [:integer, { default: 0 }],
+          scanned_resources_artifacts_size_limit_megabytes: [:integer, { default: 0 }],
+          scanned_resources_csv_download_limit: [:integer, { default: 0 }],
+          scanned_resources_pipelines_query_limit: [:integer, { default: 0 }],
+          vulnerability_bulk_dismiss_per_minute_limit: [:integer, { default: 0 }],
+          vulnerability_bulk_dismiss_per_hour_limit: [:integer, { default: 0 }],
+          issues_analytics_limit: [:integer, { default: 60 }],
+          merge_train_removal_limit_per_user: [:integer, { default: 30 }],
+          vulnerability_severity_override_per_minute_limit: [:integer, { default: 0 }],
+          vulnerability_severity_override_per_hour_limit: [:integer, { default: 0 }],
+          orbit_query_limit: [:integer, { default: 60 }],
+          orbit_indexing_status_limit: [:integer, { default: 30 }],
+          orbit_item_counts_limit: [:integer, { default: 30 }],
+          orbit_rate_limit_allowlist: [:string, { array: true, default: [] }],
+          subscription_usage_per_minute_limit: [:integer, { default: 300 }],
+          subscription_usage_per_hour_limit: [:integer, { default: 10_000 }],
+          subscription_usage_per_day_limit: [:integer, { default: 40_000 }],
+          budget_cap_update_per_minute_limit: [:integer, { default: 150 }],
+          budget_cap_update_per_hour_limit: [:integer, { default: 1_000 }],
+          budget_cap_update_per_day_limit: [:integer, { default: 20_000 }],
+          subscriptions_payment_form_per_hour_limit: [:integer, { default: 35 }],
+          subscriptions_validate_payment_method_per_hour_limit: [:integer, { default: 10 }],
+          credits_usage_per_minute_limit: [:integer, { default: 60 }],
+          credits_usage_per_hour_limit: [:integer, { default: 300 }],
+          credits_usage_per_day_limit: [:integer, { default: 3_000 }],
+          ci_minutes_usage_projects_per_minute_limit: [:integer, { default: 60 }],
+          ci_minutes_usage_projects_per_hour_limit: [:integer, { default: 600 }],
+          trial_create_limit: [:integer, { default: 10 }],
+          hand_raise_lead_create_limit: [:integer, { default: 10 }],
+          user_add_on_assignment_bulk_create_limit: [:integer, { default: 0 }],
+          billed_users_scan_per_minute_limit: [:integer, { default: 500 }],
+          billed_users_scan_per_hour_limit: [:integer, { default: 2_500 }],
+          billed_users_scan_per_day_limit: [:integer, { default: 20_000 }],
+          seat_usage_export_limit: [:integer, { default: 10 }],
+          third_party_agents_direct_access_limit: [:integer, { default: 50 }],
+          duo_agent_platform_concurrent_sessions_limit: [:integer, { default: 0 }]
         )
       end
 
@@ -620,6 +757,12 @@ module EE
       end
     end
 
+    def block_jwt_for_reclaimed_paths
+      return true if ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
+
+      super
+    end
+
     def instance_built_in_project_templates_enabled_available?
       !::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions) &&
         ::License.feature_available?(:built_in_project_templates_enabled)
@@ -631,21 +774,6 @@ module EE
       built_in_project_templates_enabled
     end
 
-    def auto_duo_code_review_settings_available?
-      return false unless duo_features_enabled
-
-      # Start with Duo Enterprise (classic flow)
-      # Duo Enterprise is always available when the add-on is active, regardless of feature flags
-      add_ons = [:duo_enterprise]
-
-      # Auto code review is hidden for Duo Core and Pro until duo_foundational_flows_enabled
-      # and individual flow settings are exposed in the admin UI.
-      # TODO: Re-enable once https://gitlab.com/gitlab-org/gitlab/-/issues/584603 is resolved:
-      # add_ons += [:duo_pro, :duo_core, :self_hosted_dap]
-
-      ::GitlabSubscriptions::AddOnPurchase.for_active_add_ons(add_ons, :instance).any?
-    end
-
     def duo_template_project_available?
       # Instance-wide Duo template is not available on SaaS
       return false if ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
@@ -655,6 +783,10 @@ module EE
 
     def dependency_firewall_setting_available?
       ::Security::DependencyFirewall::Availability.instance_configurable?
+    end
+
+    def ai_governance_setting_available?
+      ::Feature.enabled?(:ai_governance_settings_page, :instance, type: :wip)
     end
 
     def allowed_integrations_raw=(value)
@@ -703,7 +835,12 @@ module EE
       return true unless elasticsearch_limit_indexing?
 
       ::Search::Elastic::ElasticsearchEnabledCache.fetch(:namespace, namespace.id) do
-        ElasticsearchIndexedNamespace.where(namespace_id: namespace.traversal_ids).exists?
+        # traversal_ids is still empty while a namespace's own after_create_commit
+        # callbacks run, so resolve ancestry from the database rather than matching [],
+        # which would cache a false negative and skip indexing the new namespace.
+        ancestor_ids = namespace.traversal_ids.presence || namespace.self_and_ancestor_ids
+
+        ElasticsearchIndexedNamespace.where(namespace_id: ancestor_ids).exists?
       end
     end
 
@@ -891,6 +1028,10 @@ module EE
       write_attribute(:compliance_frameworks, cleaned)
     end
 
+    def lock_memberships_to_ldap_or_saml?
+      lock_memberships_to_ldap? || lock_memberships_to_saml?
+    end
+
     override :personal_access_tokens_disabled?
     def personal_access_tokens_disabled?
       ::Gitlab::CurrentSettings.disable_personal_access_tokens &&
@@ -908,6 +1049,23 @@ module EE
 
     def normalize_ci_telemetry_otel_endpoint
       self.ci_telemetry_otel_endpoint = ci_telemetry_otel_endpoint.presence
+    end
+
+    def sync_duo_code_suggestions_lock
+      if !duo_code_suggestions_enabled
+        self.lock_duo_code_suggestions_enabled = true
+      elsif duo_code_suggestions_enabled_changed? && !lock_duo_code_suggestions_enabled_came_from_user?
+        self.lock_duo_code_suggestions_enabled = false
+      end
+    end
+
+    # @note New GitLab Dedicated tenants start with auto mode off by default when the
+    #   Dedicated flag is first enabled, unless the instance is locked to Always off.
+    def disable_duo_auto_mode_for_dedicated_instance
+      return unless will_save_change_to_gitlab_dedicated_instance?(to: true)
+      return unless duo_auto_mode_enabled? && !lock_duo_auto_mode_enabled?
+
+      self.duo_auto_mode_enabled = false
     end
 
     def git_rate_limit_users_alertlist
@@ -984,6 +1142,44 @@ module EE
                                                  end
     end
 
+    # The API and the admin form call this setting "scheduled automations". The columns keep
+    # the older duo_scheduled_triggers_* names, so these read and write through to them.
+    def duo_scheduled_automations_enabled
+      duo_scheduled_triggers_enabled
+    end
+
+    def duo_scheduled_automations_enabled=(value)
+      self.duo_scheduled_triggers_enabled = value
+    end
+
+    def lock_duo_scheduled_automations_enabled
+      lock_duo_scheduled_triggers_enabled
+    end
+
+    def lock_duo_scheduled_automations_enabled=(value)
+      self.lock_duo_scheduled_triggers_enabled = value
+    end
+
+    def duo_scheduled_automations_availability
+      duo_scheduled_triggers_enabled
+    end
+
+    def duo_scheduled_automations_availability=(value)
+      self.duo_scheduled_triggers_enabled = value
+
+      self.lock_duo_scheduled_triggers_enabled = !value
+    end
+
+    def duo_code_suggestions_availability
+      duo_code_suggestions_enabled
+    end
+
+    def duo_code_suggestions_availability=(value)
+      self.duo_code_suggestions_enabled = value
+
+      self.lock_duo_code_suggestions_enabled = !value
+    end
+
     def duo_custom_agents_availability
       duo_custom_agents_enabled
     end
@@ -1034,7 +1230,7 @@ module EE
     end
 
     def foundational_agents_default_enabled
-      ::Ai::Setting.for_organization_read_only(default_organization).foundational_agents_default_enabled
+      read_only_ai_setting.foundational_agents_default_enabled
     end
 
     def foundational_agents_default_enabled=(value)
@@ -1042,7 +1238,7 @@ module EE
     end
 
     def foundational_agents_statuses
-      default_organization.foundational_agents_statuses
+      find_default_organization&.foundational_agents_statuses
     end
 
     def foundational_agents_statuses=(value)
@@ -1054,7 +1250,7 @@ module EE
     end
 
     def duo_agent_platform_enabled
-      ::Ai::Setting.for_organization_read_only(default_organization).duo_agent_platform_enabled
+      read_only_ai_setting.duo_agent_platform_enabled
     end
 
     def duo_agent_platform_enabled=(value)
@@ -1062,19 +1258,43 @@ module EE
     end
 
     def duo_cli_enabled
-      ::Ai::Setting.for_organization_read_only(default_organization).duo_cli_enabled
+      read_only_ai_setting.duo_cli_enabled
     end
 
     def duo_cli_enabled=(value)
       ::Ai::Setting.for_organization(default_organization).update!(duo_cli_enabled: value)
     end
 
+    def duo_project_memory_enabled
+      read_only_ai_setting.duo_project_memory_enabled
+    end
+
+    def duo_project_memory_enabled=(value)
+      ::Ai::Setting.for_organization(default_organization).update!(duo_project_memory_enabled: value)
+    end
+
     def ai_audit_events_streaming_enabled
-      ::Ai::Setting.for_organization_read_only(default_organization).ai_audit_events_streaming_enabled
+      read_only_ai_setting.ai_audit_events_streaming_enabled
     end
 
     def ai_audit_events_streaming_enabled=(value)
       ::Ai::Setting.for_organization(default_organization).update!(ai_audit_events_streaming_enabled: value)
+    end
+
+    def duo_token_usage_tracking_enabled
+      read_only_ai_setting.duo_token_usage_tracking_enabled
+    end
+
+    def duo_token_usage_tracking_enabled=(value)
+      ::Ai::Setting.for_organization(default_organization).update!(duo_token_usage_tracking_enabled: value)
+    end
+
+    def duo_workflow_file_attachments_enabled
+      read_only_ai_setting.duo_workflow_file_attachments_enabled
+    end
+
+    def duo_workflow_file_attachments_enabled=(value)
+      ::Ai::Setting.for_organization(default_organization).update!(duo_workflow_file_attachments_enabled: value)
     end
 
     def seat_control_user_cap?
@@ -1097,12 +1317,28 @@ module EE
       self.ci_cd_catalog_projects_allowlist = strings_to_array(values)
     end
 
+    def orbit_rate_limit_allowlist_raw
+      array_to_string(orbit_rate_limit_allowlist)
+    end
+
+    def orbit_rate_limit_allowlist_raw=(values)
+      self.orbit_rate_limit_allowlist = strings_to_array(values)
+    end
+
     def vac_project_ids_raw
       array_to_string(vac_project_ids)
     end
 
     def vac_project_ids_raw=(values)
       self.vac_project_ids = strings_to_array(values).map(&:to_i).reject(&:zero?)
+    end
+
+    def sms_cost_restricted_dial_codes_raw
+      array_to_string(sms_cost_restricted_dial_codes)
+    end
+
+    def sms_cost_restricted_dial_codes_raw=(values)
+      self.sms_cost_restricted_dial_codes = strings_to_array(values).map(&:to_i)
     end
 
     def security_mr_report_cache_lifetime_minutes
@@ -1121,11 +1357,27 @@ module EE
 
     private
 
+    # @note The instance has no ancestor to lock its settings.
+    def ai_governance_sync_locked?(_setting)
+      false
+    end
+
     def default_organization
+      find_default_organization || raise('Default organization not found')
+    end
+
+    def find_default_organization
       # rubocop:disable Gitlab/AvoidDefaultOrganization -- needs to use default organization
-      @default_organization ||= ::Organizations::Organization.default_organization ||
-        raise('Default organization not found')
+      @default_organization ||= ::Organizations::Organization.default_organization
       # rubocop:enable Gitlab/AvoidDefaultOrganization
+    end
+
+    # @note Cells have no default organization, so reads fall back to the request's organization.
+    def read_only_ai_setting
+      organization = find_default_organization
+      return ::Ai::Setting.for_current_or_default_organization unless organization
+
+      ::Ai::Setting.for_organization_read_only(organization)
     end
 
     def elasticsearch_limited_project_exists?(project)
@@ -1206,7 +1458,11 @@ module EE
     end
 
     def duo_settings_immutable_on_saas
-      unless duo_features_enabled_changed? || lock_duo_features_enabled_changed? || duo_remote_flows_enabled_changed?
+      unless duo_features_enabled_changed? || lock_duo_features_enabled_changed? ||
+          duo_remote_flows_enabled_changed? || ai_agent_governance_enforcement_changed? ||
+          lock_ai_agent_governance_enforcement_changed? || duo_scheduled_triggers_enabled_changed? ||
+          lock_duo_scheduled_triggers_enabled_changed? || duo_code_suggestions_enabled_changed? ||
+          lock_duo_code_suggestions_enabled_changed?
         return
       end
 
@@ -1221,6 +1477,14 @@ module EE
 
     def remove_code_data_from_elasticsearch
       ::Search::Elastic::DeleteWorker.perform_async('task' => 'delete_all_blobs')
+    end
+
+    def orbit_auto_index_root_namespace_just_enabled?
+      saved_change_to_orbit_auto_index_root_namespace? && orbit_auto_index_root_namespace?
+    end
+
+    def schedule_orbit_auto_index
+      ::Analytics::KnowledgeGraph::AutoIndexWorker.perform_async
     end
 
     def elasticsearch_code_scope_opted_out?

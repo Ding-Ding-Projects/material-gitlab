@@ -31,6 +31,7 @@ import {
   MEMBER_MODAL_LABELS,
 } from '../constants';
 
+import { groupErrorsByMessage } from '../utils/member_utils';
 import { responseFromSuccess } from '../utils/response_message_parser';
 import UserLimitNotification from './user_limit_notification.vue';
 import ProjectSelect from './project_select.vue';
@@ -93,9 +94,14 @@ export default {
   },
   computed: {
     modalIntro() {
-      return sprintf(this.$options.i18n.modalIntro, {
-        name: this.projectName,
-      });
+      return sprintf(
+        s__(
+          "ImportAProjectModal|You're importing members to the %{strongStart}%{name}%{strongEnd} project.",
+        ),
+        {
+          name: this.projectName,
+        },
+      );
     },
     importDisabled() {
       return Object.keys(this.projectToBeImported).length === 0;
@@ -111,7 +117,7 @@ export default {
     },
     actionPrimary() {
       return {
-        text: this.$options.i18n.modalPrimaryButton,
+        text: s__('ImportAProjectModal|Import project members'),
         attributes: {
           variant: 'confirm',
           disabled: this.importDisabled,
@@ -120,7 +126,7 @@ export default {
       };
     },
     actionCancel() {
-      return { text: this.$options.i18n.modalCancelButton };
+      return { text: __('Cancel') };
     },
     hasInvalidMembers() {
       return !isEmpty(this.invalidMembers);
@@ -130,13 +136,14 @@ export default {
         s__(
           'InviteMembersModal|The following %{errorMembersLength} out of %{totalMembersCount} members could not be added',
         ),
-        { errorMembersLength: this.errorList.length, totalMembersCount: this.totalMembersCount },
+        {
+          errorMembersLength: Object.keys(this.invalidMembers).length,
+          totalMembersCount: this.totalMembersCount,
+        },
       );
     },
     errorList() {
-      return Object.entries(this.invalidMembers).map(([member, error]) => {
-        return { member, displayedMemberName: `@${member}`, message: error };
-      });
+      return groupErrorsByMessage(this.invalidMembers, (member) => `@${member}`);
     },
     errorsLimited() {
       return this.errorList.slice(0, this.$options.errorsLimit);
@@ -223,11 +230,15 @@ export default {
       }
     },
     showToastMessage() {
-      this.$toast.show(this.$options.i18n.successMessage, this.$options.toastOptions);
+      this.$toast.show(
+        s__('ImportAProjectModal|Successfully imported'),
+        this.$options.toastOptions,
+      );
       this.closeModal();
     },
     showErrorAlert(message) {
-      this.invalidFeedbackMessage = message || this.$options.i18n.defaultError;
+      this.invalidFeedbackMessage =
+        message || s__('ImportAProjectModal|Unable to import project members');
     },
     onCancel() {
       this.track('click_cancel');
@@ -252,18 +263,6 @@ export default {
     };
   },
   i18n: {
-    projectLabel: __('Project'),
-    modalTitle: s__('ImportAProjectModal|Import members from another project'),
-    modalIntro: s__(
-      "ImportAProjectModal|You're importing members to the %{strongStart}%{name}%{strongEnd} project.",
-    ),
-    modalHelpText: s__(
-      'ImportAProjectModal|Only project members (not group members) are imported, and they get the same permissions as the project you import from.',
-    ),
-    modalPrimaryButton: s__('ImportAProjectModal|Import project members'),
-    modalCancelButton: __('Cancel'),
-    defaultError: s__('ImportAProjectModal|Unable to import project members'),
-    successMessage: s__('ImportAProjectModal|Successfully imported'),
     BLOCKED_SEAT_OVERAGES_BODY,
     BLOCKED_SEAT_OVERAGES_CTA,
   },
@@ -279,7 +278,7 @@ export default {
     ref="modal"
     :modal-id="$options.modalId"
     size="sm"
-    :title="$options.i18n.modalTitle"
+    :title="s__('ImportAProjectModal|Import members from another project')"
     :action-primary="actionPrimary"
     :action-cancel="actionCancel"
     data-testid="import-project-members-modal"
@@ -300,8 +299,8 @@ export default {
       >
         {{ $options.labels.memberErrorListText }}
         <ul class="gl-mb-0 gl-pl-5">
-          <li v-for="error in errorsLimited" :key="error.member" data-testid="errors-limited-item">
-            <strong>{{ error.displayedMemberName }}:</strong> {{ error.message }}
+          <li v-for="error in errorsLimited" :key="error.id" data-testid="errors-limited-item">
+            <strong>{{ error.displayedMemberNames }}:</strong> {{ error.message }}
           </li>
         </ul>
         <template v-if="shouldErrorsSectionExpand">
@@ -309,10 +308,10 @@ export default {
             <ul class="gl-mb-0 gl-pl-5">
               <li
                 v-for="error in errorsExpanded"
-                :key="error.member"
+                :key="error.id"
                 data-testid="errors-expanded-item"
               >
-                <strong>{{ error.displayedMemberName }}:</strong> {{ error.message }}
+                <strong>{{ error.displayedMemberNames }}:</strong> {{ error.message }}
               </li>
             </ul>
           </gl-collapse>
@@ -350,8 +349,8 @@ export default {
       :state="validationState"
       data-testid="form-group"
       label-class="!gl-pt-3"
-      :label="$options.i18n.projectLabel"
-      :label-for="$options.projectSelectLabelId"
+      :label="__('Project')"
+      :label-id="$options.projectSelectLabelId"
     >
       <project-select v-model="projectToBeImported" />
     </gl-form-group>
@@ -367,6 +366,12 @@ export default {
     >
       {{ $options.i18n.BLOCKED_SEAT_OVERAGES_BODY }}
     </gl-alert>
-    <p>{{ $options.i18n.modalHelpText }}</p>
+    <p>
+      {{
+        s__(
+          'ImportAProjectModal|Only project members (not group members) are imported, and they get the same permissions as the project you import from.',
+        )
+      }}
+    </p>
   </gl-modal>
 </template>

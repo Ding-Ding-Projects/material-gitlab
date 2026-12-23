@@ -23,10 +23,4 @@ this data is used for flaky test reporting.
 
 This is described specifically in [Test results tracking](https://handbook.gitlab.com/handbook/engineering/quality/#test-results-tracking/).
 
-For the E2E test suite, we use the following commands from the gem (see the gem's README for details about each command):
-
-- `prepare-stage-reports`
-- `generate-test-session`
-- `report-results`
-- `update-screenshot-paths`
-- `relate-failure-issue`
+For the E2E test suite, we use the `prepare-stage-reports` and `post-to-slack` commands from the gem. For details about each command, see the gem's README.

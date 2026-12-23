@@ -69,7 +69,7 @@ module EE
         end
 
         def user_auto_banned_instance_email
-          ::Notify.user_auto_banned_email(user.id, user.id, max_project_downloads: 5, within_seconds: 600, auto_ban_enabled: true).message
+          ::Notify.user_auto_banned_email(user.id, user.id, max_project_downloads: 5, within_seconds: 600, auto_ban_enabled: true, ip_address: '192.0.2.1').message
         end
 
         def user_auto_banned_namespace_email
@@ -111,9 +111,47 @@ module EE
         def virtual_registry_cleanup_failure
           ::Notify.virtual_registry_cleanup_failure(policy, user).message
         end
+
+        def artifact_registry_plan_lapsed_email
+          ::Notify.artifact_registry_plan_lapsed_email(project.organization_id, user.id, 14.days.from_now.to_date).message
+        end
+
+        def artifact_registry_suspended_email
+          ::Notify.artifact_registry_suspended_email(project.organization_id, user.id).message
+        end
+
+        def artifact_registry_plan_lapsed_email_for_group
+          ::Notify.artifact_registry_plan_lapsed_email(
+            project.organization_id, user.id, 14.days.from_now.to_date, group.id
+          ).message
+        end
+
+        def artifact_registry_suspended_email_for_group
+          ::Notify.artifact_registry_suspended_email(project.organization_id, user.id, group.id).message
+        end
+
+        def artifact_registry_roles_granted_email
+          artifact_registry_roles_granted_email_for(%w[namespace])
+        end
+
+        def artifact_registry_roles_granted_on_repository_email
+          artifact_registry_roles_granted_email_for(%w[repository])
+        end
+
+        def artifact_registry_roles_granted_on_repositories_email
+          artifact_registry_roles_granted_email_for(%w[repository repository repository])
+        end
       end
 
       private
+
+      def artifact_registry_roles_granted_email_for(resource_types)
+        grants = resource_types.map do |resource_type|
+          { 'resource_id' => SecureRandom.uuid, 'resource_type' => resource_type, 'role' => 'artifact_viewer' }
+        end
+
+        ::Notify.artifact_registry_roles_granted_email(project.organization_id, user.id, grants).message
+      end
 
       def approver
         @user ||= ::User.first

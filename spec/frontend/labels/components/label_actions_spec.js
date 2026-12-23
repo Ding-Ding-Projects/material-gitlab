@@ -194,23 +194,27 @@ describe('LabelActions', () => {
         expect(findToggleArchiveAction().text()).toBe('Archive');
       });
 
-      it('calls updateLabel mutation with archived: true when archive action is clicked', async () => {
-        updateLabelMutationHandler.mockResolvedValue(mockedResolveValue(true));
+      describe('when archive action is clicked', () => {
+        beforeEach(() => {
+          updateLabelMutationHandler.mockResolvedValue(mockedResolveValue(true));
 
-        createComponent({ isArchived: false });
-
-        findToggleArchiveAction().trigger('click');
-        await waitForPromises();
-
-        expect(updateLabelMutationHandler).toHaveBeenCalledWith({
-          input: {
-            id: convertToGraphQLId('Label', '1'),
-            archived: true,
-          },
+          createComponent({ isArchived: false });
         });
 
-        expect(eventHub.$emit).toHaveBeenCalledWith(EVENT_ARCHIVE_LABEL_SUCCESS, '1');
-        expect(mockToast.show).toHaveBeenCalledWith('Label archived.');
+        it('calls updateLabel mutation with archived: true', async () => {
+          findToggleArchiveAction().trigger('click');
+          await waitForPromises();
+
+          expect(updateLabelMutationHandler).toHaveBeenCalledWith({
+            input: {
+              id: convertToGraphQLId('Label', '1'),
+              archived: true,
+            },
+          });
+
+          expect(eventHub.$emit).toHaveBeenCalledWith(EVENT_ARCHIVE_LABEL_SUCCESS, '1');
+          expect(mockToast.show).toHaveBeenCalledWith('Label archived.');
+        });
       });
     });
 
@@ -221,57 +225,73 @@ describe('LabelActions', () => {
         expect(findToggleArchiveAction().text()).toBe('Unarchive');
       });
 
-      it('calls updateLabel mutation with archived: false when unarchive action is clicked', async () => {
-        updateLabelMutationHandler.mockResolvedValue(mockedResolveValue(false));
+      describe('when unarchive action is clicked', () => {
+        beforeEach(() => {
+          updateLabelMutationHandler.mockResolvedValue(mockedResolveValue(false));
 
-        createComponent({ isArchived: true });
-
-        findToggleArchiveAction().trigger('click');
-        await waitForPromises();
-
-        expect(updateLabelMutationHandler).toHaveBeenCalledWith({
-          input: {
-            id: convertToGraphQLId('Label', '1'),
-            archived: false,
-          },
+          createComponent({ isArchived: true });
         });
 
-        expect(eventHub.$emit).toHaveBeenCalledWith(EVENT_ARCHIVE_LABEL_SUCCESS, '1');
-        expect(mockToast.show).toHaveBeenCalledWith('Label unarchived.');
+        it('calls updateLabel mutation with archived: false', async () => {
+          findToggleArchiveAction().trigger('click');
+          await waitForPromises();
+
+          expect(updateLabelMutationHandler).toHaveBeenCalledWith({
+            input: {
+              id: convertToGraphQLId('Label', '1'),
+              archived: false,
+            },
+          });
+
+          expect(eventHub.$emit).toHaveBeenCalledWith(EVENT_ARCHIVE_LABEL_SUCCESS, '1');
+          expect(mockToast.show).toHaveBeenCalledWith('Label unarchived.');
+        });
       });
     });
 
     describe('when mutation fails', () => {
-      it('shows error toast when mutation returns errors', async () => {
-        updateLabelMutationHandler.mockResolvedValue({
-          data: {
-            labelUpdate: {
-              label: null,
-              errors: ['Something went wrong'],
+      describe('when mutation returns errors', () => {
+        beforeEach(() => {
+          updateLabelMutationHandler.mockResolvedValue({
+            data: {
+              labelUpdate: {
+                label: null,
+                errors: ['Something went wrong'],
+              },
             },
-          },
+          });
+
+          createComponent({ isArchived: false });
         });
 
-        createComponent({ isArchived: false });
+        it('shows error toast', async () => {
+          findToggleArchiveAction().trigger('click');
+          await waitForPromises();
 
-        findToggleArchiveAction().trigger('click');
-        await waitForPromises();
-
-        expect(mockToast.show).toHaveBeenCalledWith('An error occurred while archiving the label.');
-        expect(eventHub.$emit).not.toHaveBeenCalledWith(EVENT_ARCHIVE_LABEL_SUCCESS, '1');
+          expect(mockToast.show).toHaveBeenCalledWith(
+            'An error occurred while archiving the label.',
+          );
+          expect(eventHub.$emit).not.toHaveBeenCalledWith(EVENT_ARCHIVE_LABEL_SUCCESS, '1');
+        });
       });
 
-      it('shows error toast when mutation throws exception', async () => {
-        updateLabelMutationHandler.mockRejectedValue(new Error('Network error'));
+      describe('when mutation throws exception', () => {
+        beforeEach(() => {
+          updateLabelMutationHandler.mockRejectedValue(new Error('Network error'));
 
-        createComponent({ isArchived: false });
+          createComponent({ isArchived: false });
+        });
 
-        findToggleArchiveAction().trigger('click');
-        await waitForPromises();
+        it('shows error toast', async () => {
+          findToggleArchiveAction().trigger('click');
+          await waitForPromises();
 
-        expect(mockToast.show).toHaveBeenCalledWith('An error occurred while archiving the label.');
+          expect(mockToast.show).toHaveBeenCalledWith(
+            'An error occurred while archiving the label.',
+          );
 
-        expect(eventHub.$emit).not.toHaveBeenCalledWith(EVENT_ARCHIVE_LABEL_SUCCESS, '1');
+          expect(eventHub.$emit).not.toHaveBeenCalledWith(EVENT_ARCHIVE_LABEL_SUCCESS, '1');
+        });
       });
     });
   });

@@ -8,10 +8,16 @@ FactoryBot.define do
     #
     # This factory creates a regular Upload with the appropriate model
     # association, then returns the record from the partition table.
+    #
+    # A Direct Transfer export is owned by either a project or a group, so pass
+    # `group:` for a group-owned upload. It has to reach ExportUpload too, or
+    # Upload#ensure_sharding_key reads a blank sharding key.
     transient do
-      project { create(:project) } # rubocop:disable RSpec/FactoryBot/InlineAssociation -- See above
-      export { create(:bulk_import_export, project: project) } # rubocop:disable RSpec/FactoryBot/InlineAssociation -- See above
-      parent_model { create(:bulk_import_export_upload, export: export) } # rubocop:disable RSpec/FactoryBot/InlineAssociation -- See above
+      group { nil }
+      project { create(:project) if group.nil? } # rubocop:disable RSpec/FactoryBot/InlineAssociation -- See above
+      export_owner { group ? { group: group } : { project: project } }
+      export { create(:bulk_import_export, **export_owner) } # rubocop:disable RSpec/FactoryBot/InlineAssociation -- See above
+      parent_model { create(:bulk_import_export_upload, export: export, group: group) } # rubocop:disable RSpec/FactoryBot/InlineAssociation -- See above
     end
 
     initialize_with do

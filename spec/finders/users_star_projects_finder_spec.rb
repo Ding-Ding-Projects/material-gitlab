@@ -11,9 +11,9 @@ RSpec.describe UsersStarProjectsFinder do
   let(:blocked_user) { create(:user, state: 'blocked') }
 
   before do
-    user.toggle_star(project)
-    private_user.toggle_star(project)
-    blocked_user.toggle_star(project)
+    create(:users_star_project, project: project, user: user)
+    create(:users_star_project, project: project, user: private_user)
+    create(:users_star_project, project: project, user: blocked_user)
   end
 
   describe '#execute' do

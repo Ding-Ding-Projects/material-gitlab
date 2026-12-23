@@ -1,5 +1,5 @@
 <script>
-import { GlDisclosureDropdown, GlModalDirective, GlTooltipDirective } from '@gitlab/ui';
+import { GlDisclosureDropdown, GlTooltipDirective } from '@gitlab/ui';
 import { uniqueId } from 'lodash-es';
 import { s__ } from '~/locale';
 import { joinPaths, visitUrl } from '~/lib/utils/url_utility';
@@ -8,6 +8,7 @@ import permissionsQuery from 'shared_queries/repository/permissions.query.graphq
 import projectPathQuery from '~/repository/queries/project_path.query.graphql';
 import UploadBlobModal from '~/repository/components/upload_blob_modal.vue';
 import NewDirectoryModal from '~/repository/components/new_directory_modal.vue';
+import ForkSuggestionModal from '~/repository/components/header_area/fork_suggestion_modal.vue';
 import { InternalEvents } from '~/tracking';
 import {
   ADD_DROPDOWN_CLICK,
@@ -24,9 +25,9 @@ export default {
     GlDisclosureDropdown,
     UploadBlobModal,
     NewDirectoryModal,
+    ForkSuggestionModal,
   },
   directives: {
-    GlModal: GlModalDirective,
     GlTooltip: GlTooltipDirective,
   },
   mixins: [InternalEvents.mixin()],
@@ -125,6 +126,8 @@ export default {
     return {
       projectPath: '',
       userPermissions: {},
+      forkSuggestionPath: '',
+      isForkSuggestionModalVisible: false,
     };
   },
   computed: {
@@ -179,6 +182,26 @@ export default {
               'data-testid': 'new-directory-menu-item',
             },
           },
+        ];
+      }
+
+      if (this.showForkSuggestionModal) {
+        return [
+          this.forkSuggestionItem(
+            s__('Repository|New file'),
+            this.forkNewBlobPath,
+            'new-file-menu-item',
+          ),
+          this.forkSuggestionItem(
+            s__('Repository|Upload file'),
+            this.forkUploadBlobPath,
+            'upload-file-menu-item',
+          ),
+          this.forkSuggestionItem(
+            s__('Repository|New directory'),
+            this.forkNewDirectoryPath,
+            'new-directory-menu-item',
+          ),
         ];
       }
 
@@ -257,6 +280,9 @@ export default {
     showNewDirectoryModal() {
       return this.canEditTree && !this.$apollo.queries.userPermissions.loading;
     },
+    showForkSuggestionModal() {
+      return this.canCreateMrFromFork && !this.hasPushCodePermission;
+    },
     newDirectoryPath() {
       return joinPaths(this.newDirPath, this.currentPath);
     },
@@ -264,6 +290,20 @@ export default {
   methods: {
     onDropdownShown() {
       this.trackEvent(ADD_DROPDOWN_CLICK);
+    },
+    forkSuggestionItem(text, forkPath, testId) {
+      return {
+        text,
+        action: () => {
+          this.forkSuggestionPath = forkPath;
+          this.isForkSuggestionModalVisible = true;
+        },
+        extraAttrs: { 'data-testid': testId },
+      };
+    },
+    // The menu item that opened the dialog is gone once the menu closes.
+    focusAddToTreeToggle() {
+      this.$refs.addToTreeDropdown?.focusToggle();
     },
   },
 };
@@ -273,6 +313,7 @@ export default {
   <div>
     <gl-disclosure-dropdown
       v-if="renderAddToTreeDropdown"
+      ref="addToTreeDropdown"
       v-gl-tooltip="__('Add to tree')"
       :toggle-text="__('Add to tree')"
       toggle-class="add-to-tree"
@@ -300,6 +341,13 @@ export default {
       :target-branch="selectedBranch"
       :original-branch="originalBranch"
       :path="newDirectoryPath"
+    />
+    <fork-suggestion-modal
+      v-if="showForkSuggestionModal"
+      :visible="isForkSuggestionModalVisible"
+      :fork-path="forkSuggestionPath"
+      @hide="isForkSuggestionModalVisible = false"
+      @hidden="focusAddToTreeToggle"
     />
   </div>
 </template>

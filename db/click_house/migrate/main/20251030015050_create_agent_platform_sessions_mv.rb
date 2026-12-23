@@ -3,7 +3,7 @@
 class CreateAgentPlatformSessionsMv < ClickHouse::Migration
   def up
     execute <<~SQL
-      CREATE TABLE agent_platform_sessions
+      CREATE TABLE IF NOT EXISTS agent_platform_sessions
       (
           `user_id` UInt64,
           `namespace_path` String,
@@ -28,11 +28,12 @@ class CreateAgentPlatformSessionsMv < ClickHouse::Migration
       )
       ENGINE = AggregatingMergeTree
       PARTITION BY session_year
-      ORDER BY (namespace_path, user_id, session_id, flow_type);
+      ORDER BY (namespace_path, user_id, session_id, flow_type)
+      #{allow_dimensions_outside_sorting_key};
     SQL
 
     execute <<~SQL
-      CREATE MATERIALIZED VIEW agent_platform_sessions_mv TO agent_platform_sessions
+      CREATE MATERIALIZED VIEW IF NOT EXISTS agent_platform_sessions_mv TO agent_platform_sessions
       (
           `user_id` UInt64,
           `namespace_path` String,

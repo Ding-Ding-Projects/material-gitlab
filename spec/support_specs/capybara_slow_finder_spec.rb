@@ -9,7 +9,7 @@ RSpec.describe Capybara::Node::Base::SlowFinder do # rubocop:disable RSpec/SpecF
     context 'when element is found' do
       let(:slow_finder) do
         Class.new do
-          def synchronize(seconds = nil, errors: nil)
+          def synchronize(_seconds = nil, **)
             true
           end
 
@@ -25,7 +25,7 @@ RSpec.describe Capybara::Node::Base::SlowFinder do # rubocop:disable RSpec/SpecF
     context 'when element is not found' do
       let(:slow_finder) do
         Class.new do
-          def synchronize(seconds = nil, errors: nil)
+          def synchronize(_seconds = nil, **)
             raise Capybara::ElementNotFound
           end
 
@@ -44,7 +44,7 @@ RSpec.describe Capybara::Node::Base::SlowFinder do # rubocop:disable RSpec/SpecF
 
     let(:slow_finder) do
       Class.new do
-        def synchronize(seconds = nil, errors: nil)
+        def synchronize(_seconds = nil, **)
           sleep 0.02
 
           raise Capybara::ElementNotFound

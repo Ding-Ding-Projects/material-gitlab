@@ -60,11 +60,11 @@ RSpec.shared_examples 'correctly handles invalid files' do
 end
 
 RSpec.shared_examples 'performs a spam check' do |perform_check|
-  it 'initializes issue create service with expected spam check parameter' do
+  it 'initializes issue create service with expected spam check parameters' do
     expect(Issues::CreateService)
       .to receive(:new)
       .at_least(:once)
-      .with(hash_including(perform_spam_check: perform_check))
+      .with(hash_including(perform_spam_check: perform_check, skip_spam_check_rate_limit: true))
       .and_call_original
 
     subject

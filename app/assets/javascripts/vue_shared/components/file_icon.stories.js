@@ -3,7 +3,7 @@ import FileIcon from './file_icon.vue';
 
 export default {
   component: FileIcon,
-  title: 'vue_shared/file_icon',
+  title: 'vue_shared/components/file_icon',
 };
 
 const defaultArgs = {

@@ -5,16 +5,17 @@ require 'spec_helper'
 RSpec.describe API::Ci::Triggers, feature_category: :pipeline_composition do
   let_it_be_with_reload(:user) { create(:user) }
   let_it_be(:user2) { create(:user) }
-  let_it_be_with_reload(:project) { create(:project, :repository, creator: user) }
+  let_it_be_with_reload(:project) do
+    create(:project, :repository, creator: user, maintainers: user, developers: user2)
+  end
+
   let_it_be_with_reload(:project2) { create(:project, :repository) }
   let_it_be(:trigger_token) { 'secure_token' }
   let_it_be(:trigger_token_2) { 'secure_token_2' }
-  let_it_be(:maintainer) { create(:project_member, :maintainer, user: user, project: project) }
-  let_it_be(:developer) { create(:project_member, :developer, user: user2, project: project) }
   let_it_be(:trigger) { create(:ci_trigger, project: project, token: trigger_token, owner: user) }
   let_it_be(:trigger2) { create(:ci_trigger, project: project, token: trigger_token_2, owner: user2) }
 
-  before do
+  before_all do
     project.update!(ci_pipeline_variables_minimum_override_role: :maintainer)
   end
 
@@ -61,6 +62,108 @@ RSpec.describe API::Ci::Triggers, feature_category: :pipeline_composition do
         expect(pipeline.variables.find { |v| v.key == 'TRIGGER_PAYLOAD' }.value).to eq(
           "{\"ref\":\"master\",\"id\":\"#{project.id}\",\"variables\":{}}"
         )
+      end
+
+      context 'with a JSON body' do
+        let(:url) { api("/projects/#{project.id}/ref/master/trigger/pipeline?token=#{trigger_token}") }
+        let(:body) { { 'ref' => 'refs/heads/feature', 'id' => 'body-id', 'object_kind' => 'push' } }
+        let(:request_body) { pipeline.variables.find { |v| v.key == 'TRIGGER_REQUEST_BODY' }&.value }
+
+        it 'stores only the body in TRIGGER_REQUEST_BODY' do
+          post url, params: body.to_json, headers: { 'Content-Type' => 'application/json' }
+
+          expect(response).to have_gitlab_http_status(:created)
+          expect(pipeline.ref).to eq('master')
+          expect(Gitlab::Json::SafeParser.parse(request_body)).to eq(body)
+        end
+
+        it 'does not store the token from the body' do
+          post api("/projects/#{project.id}/ref/master/trigger/pipeline"),
+            params: body.merge('token' => trigger_token).to_json, headers: { 'Content-Type' => 'application/json' }
+
+          expect(response).to have_gitlab_http_status(:created)
+          expect(Gitlab::Json::SafeParser.parse(request_body)).to eq(body)
+        end
+
+        it 'stores it when the trigger owner cannot set pipeline variables' do
+          post api("/projects/#{project.id}/ref/master/trigger/pipeline?token=#{trigger_token_2}"),
+            params: body.to_json, headers: { 'Content-Type' => 'application/json' }
+
+          expect(response).to have_gitlab_http_status(:created)
+          expect(pipeline.variables.map(&:key)).to contain_exactly('TRIGGER_PAYLOAD', 'TRIGGER_REQUEST_BODY')
+        end
+
+        context 'with rules:if on TRIGGER_REQUEST_BODY' do
+          before do
+            stub_ci_pipeline_yaml_file(<<~'YAML')
+              v6-1-only:
+                script: echo
+                rules:
+                  - if: $TRIGGER_REQUEST_BODY =~ /"ref":"refs\/tags\/v6\.1\./
+              always:
+                script: echo
+            YAML
+          end
+
+          it 'runs the job when the body matches' do
+            post url, params: { ref: 'refs/tags/v6.1.120' }.to_json, headers: { 'Content-Type' => 'application/json' }
+
+            expect(response).to have_gitlab_http_status(:created)
+            expect(pipeline.builds.map(&:name)).to contain_exactly('v6-1-only', 'always')
+          end
+
+          it 'skips the job when the body does not match' do
+            post url, params: { ref: 'refs/tags/v6.6.3' }.to_json, headers: { 'Content-Type' => 'application/json' }
+
+            expect(response).to have_gitlab_http_status(:created)
+            expect(pipeline.builds.map(&:name)).to contain_exactly('always')
+          end
+        end
+
+        context 'when feature flag ci_trigger_request_body_variable is disabled' do
+          before do
+            stub_feature_flags(ci_trigger_request_body_variable: false)
+          end
+
+          it 'does not store TRIGGER_REQUEST_BODY' do
+            post url, params: body.to_json, headers: { 'Content-Type' => 'application/json' }
+
+            expect(response).to have_gitlab_http_status(:created)
+            expect(request_body).to be_nil
+          end
+        end
+      end
+
+      it 'does not store TRIGGER_REQUEST_BODY for form data' do
+        post api("/projects/#{project.id}/trigger/pipeline"), params: options.merge(ref: 'master')
+
+        expect(response).to have_gitlab_http_status(:created)
+        expect(pipeline.variables.map(&:key)).to contain_exactly('TRIGGER_PAYLOAD')
+      end
+
+      context 'when the request passes a TRIGGER_REQUEST_BODY variable' do
+        let(:params) { options.merge(ref: 'master', variables: { 'TRIGGER_REQUEST_BODY' => 'value' }) }
+
+        it 'returns bad request with no pipeline created' do
+          expect { post api("/projects/#{project.id}/trigger/pipeline"), params: params }
+            .not_to change { project.ci_pipelines.count }
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(json_response['message']).to eq('TRIGGER_REQUEST_BODY is a reserved variable name')
+        end
+
+        context 'when feature flag ci_trigger_request_body_variable is disabled' do
+          before do
+            stub_feature_flags(ci_trigger_request_body_variable: false)
+          end
+
+          it 'creates a pipeline with the variable of the request' do
+            post api("/projects/#{project.id}/trigger/pipeline"), params: params
+
+            expect(response).to have_gitlab_http_status(:created)
+            expect(pipeline.variables.find { |v| v.key == 'TRIGGER_REQUEST_BODY' }.value).to eq('value')
+          end
+        end
       end
 
       it 'returns bad request with no pipeline created if there\'s no commit for that ref' do
@@ -161,18 +264,18 @@ RSpec.describe API::Ci::Triggers, feature_category: :pipeline_composition do
       end
 
       context 'when triggered from another running job' do
-        let!(:trigger) {}
+        let(:trigger) { nil }
 
         context 'when other job is triggered by a user' do
-          let(:trigger_token) { create(:ci_build, :running, project: project, user: user).token }
+          let_it_be(:trigger_token) { create(:ci_build, :running, project: project, user: user).token }
 
           it_behaves_like 'storing arguments in the application context for the API'
           it_behaves_like 'not executing any extra queries for the application context'
         end
 
         context 'when other job is triggered by a runner' do
-          let(:trigger_token) { create(:ci_build, :running, project: project, runner: runner).token }
-          let(:runner) { create(:ci_runner) }
+          let_it_be(:runner) { create(:ci_runner) }
+          let_it_be(:trigger_token) { create(:ci_build, :running, project: project, runner: runner).token }
           let(:expected_params) { { client_id: "runner/#{runner.id}", project: project.full_path } }
 
           it_behaves_like 'storing arguments in the application context for the API'
@@ -263,13 +366,13 @@ RSpec.describe API::Ci::Triggers, feature_category: :pipeline_composition do
       end
 
       context 'when triggering a pipeline from a trigger token' do
-        let!(:token) { trigger_token }
+        let(:token) { trigger_token }
 
         it_behaves_like 'sending request using inputs'
       end
 
       context 'when triggered from another running job' do
-        let!(:token) { create(:ci_build, :running, project: project, user: user).token }
+        let_it_be(:token) { create(:ci_build, :running, project: project, user: user).token }
 
         it_behaves_like 'sending request using inputs'
       end
@@ -373,6 +476,24 @@ RSpec.describe API::Ci::Triggers, feature_category: :pipeline_composition do
       let(:request) do
         post api("/projects/#{project.id}/triggers", personal_access_token: pat),
           params: { description: 'trigger' }
+      end
+    end
+
+    context 'when the pipeline trigger management rate limit is exceeded', :clean_gitlab_redis_rate_limiting,
+      :freeze_time do
+      before do
+        stub_application_setting(pipeline_trigger_management_limit_per_user: 1)
+      end
+
+      it 'responds with 429 Too Many Requests on the second request', :aggregate_failures do
+        post api("/projects/#{project.id}/triggers", user), params: { description: 'first' }
+        expect(response).to have_gitlab_http_status(:created)
+
+        post api("/projects/#{project.id}/triggers", user), params: { description: 'second' }
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(response.headers['Retry-After']).to be_present
+        expect(json_response['message']).to eq(_('This endpoint has been requested too many times. Try again later.'))
       end
     end
 
@@ -484,6 +605,20 @@ RSpec.describe API::Ci::Triggers, feature_category: :pipeline_composition do
       end
     end
 
+    context 'when only create_trigger is denied' do
+      before do
+        stub_ability(user, project, create_trigger: false)
+      end
+
+      it 'does not create trigger' do
+        expect do
+          post api("/projects/#{project.id}/triggers", user), params: { description: 'trigger' }
+        end.not_to change { project.triggers.count }
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+      end
+    end
+
     context 'authenticated user with invalid permissions' do
       it 'does not create trigger' do
         post api("/projects/#{project.id}/triggers", user2),
@@ -509,6 +644,24 @@ RSpec.describe API::Ci::Triggers, feature_category: :pipeline_composition do
       let(:request) do
         put api("/projects/#{project.id}/triggers/#{trigger.id}", personal_access_token: pat),
           params: { description: 'new description' }
+      end
+    end
+
+    context 'when the pipeline trigger management rate limit is exceeded', :clean_gitlab_redis_rate_limiting,
+      :freeze_time do
+      before do
+        stub_application_setting(pipeline_trigger_management_limit_per_user: 1)
+      end
+
+      it 'responds with 429 Too Many Requests on the second request', :aggregate_failures do
+        put api("/projects/#{project.id}/triggers/#{trigger.id}", user), params: { description: 'first' }
+        expect(response).to have_gitlab_http_status(:ok)
+
+        put api("/projects/#{project.id}/triggers/#{trigger.id}", user), params: { description: 'second' }
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(response.headers['Retry-After']).to be_present
+        expect(trigger.reload.description).to eq('first')
       end
     end
 
@@ -608,6 +761,26 @@ RSpec.describe API::Ci::Triggers, feature_category: :pipeline_composition do
       end
     end
 
+    context 'when the pipeline trigger management rate limit is exceeded', :clean_gitlab_redis_rate_limiting,
+      :freeze_time do
+      let(:other_trigger) { create(:ci_trigger, project: project, owner: user) }
+
+      before do
+        stub_application_setting(pipeline_trigger_management_limit_per_user: 1)
+      end
+
+      it 'responds with 429 Too Many Requests on the second request', :aggregate_failures do
+        delete api("/projects/#{project.id}/triggers/#{other_trigger.id}", user)
+        expect(response).to have_gitlab_http_status(:no_content)
+
+        delete api("/projects/#{project.id}/triggers/#{trigger.id}", user)
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(response.headers['Retry-After']).to be_present
+        expect(Ci::Trigger.exists?(trigger.id)).to be(true)
+      end
+    end
+
     context 'authenticated user with valid permissions' do
       it 'deletes trigger' do
         expect do
@@ -615,6 +788,20 @@ RSpec.describe API::Ci::Triggers, feature_category: :pipeline_composition do
 
           expect(response).to have_gitlab_http_status(:no_content)
         end.to change { project.triggers.count }.by(-1)
+      end
+
+      context 'when only delete_trigger is denied' do
+        before do
+          stub_ability(user, project, delete_trigger: false)
+        end
+
+        it 'does not delete trigger' do
+          expect do
+            delete api("/projects/#{project.id}/triggers/#{trigger.id}", user)
+          end.not_to change { project.triggers.count }
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+        end
       end
 
       it 'responds with 404 Not Found if requesting non-existing trigger' do
@@ -625,6 +812,40 @@ RSpec.describe API::Ci::Triggers, feature_category: :pipeline_composition do
 
       it_behaves_like '412 response' do
         let(:request) { api("/projects/#{project.id}/triggers/#{trigger.id}", user) }
+      end
+
+      context 'when the trigger cannot be destroyed' do
+        before do
+          allow_next_found_instance_of(Ci::Trigger) do |found_trigger|
+            allow(found_trigger).to receive(:destroy)
+          end
+        end
+
+        it 'responds with 400 Bad Request', :aggregate_failures do
+          delete api("/projects/#{project.id}/triggers/#{trigger.id}", user)
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(json_response['message'])
+            .to eq("400 Bad request - #{_('Attempted to destroy the pipeline trigger token but failed')}")
+        end
+      end
+
+      context 'when the DestroyService returns a permissions error' do
+        before do
+          failure_response = instance_double(ServiceResponse, success?: false, reason: :forbidden,
+            message: 'Permissions error message')
+
+          allow_next_instance_of(::Ci::PipelineTriggers::DestroyService) do |instance|
+            allow(instance).to receive(:execute).and_return(failure_response)
+          end
+        end
+
+        it 'returns forbidden', :aggregate_failures do
+          delete api("/projects/#{project.id}/triggers/#{trigger.id}", user)
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+          expect(json_response['message']).to eq('403 Forbidden - Permissions error message')
+        end
       end
     end
 

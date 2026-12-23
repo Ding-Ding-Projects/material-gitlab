@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Organizations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Manage groups
 ---
 
@@ -10,7 +10,7 @@ Use groups to manage one or more related projects at the same time.
 > [!note]
 > On GitLab Self-Managed, if you want to see an overview of your entire organization, you should create one top-level group.
 > For more information about efforts to create an organization view of all groups,
-> [see epic 9266](https://gitlab.com/groups/gitlab-org/-/work_items/9266).
+> [see epic 9265](https://gitlab.com/groups/gitlab-org/-/work_items/9265).
 > A top-level group offers insights in your entire organization through a complete
 > [Security Dashboard and Center](../application_security/security_dashboard/_index.md),
 > [Vulnerability report](../application_security/vulnerability_report/_index.md),
@@ -38,6 +38,9 @@ To add a group README:
 
 You can change the Owner of a group. Each group must always have at least one
 human member with the Owner role. Internal users ("bots") and service accounts cannot be the only Owner of a group.
+
+GitLab does not remove the last Owner of a group. SAML group sync also does not lower the role of the last Owner.
+For more information, see [Automatic member removal](saml_sso/group_sync.md#automatic-member-removal).
 
 - As an administrator:
   1. In the top bar, select **Search or go to** and find your group.
@@ -73,9 +76,13 @@ To change your group path (group URL):
 1. Select **Change group URL**.
 
 > [!warning]
-> It is not possible to rename a namespace if it contains a
-> project with [Container Registry](../packages/container_registry/_index.md) tags,
+> You cannot change the path of a namespace that contains a
+> project with [container registry](../packages/container_registry/_index.md) tags,
 > because the project cannot be moved.
+>
+> You cannot change the path of a top-level group if any project in the group or its subgroups
+> contains npm packages scoped to the group path, such as `@my-org/package-name`
+> for a group with the path `my-org`.
 >
 > To ensure that groups with thousands of subgroups get processed correctly, you should test the path change in a test environment.
 > Consider increasing the [Puma worker timeout](../../administration/operations/puma.md#change-the-worker-timeout) temporarily.
@@ -113,6 +120,8 @@ Additionally, archived groups:
 - Display an `Archived` badge on the group page
 - Appear in the **Inactive** tab on the **Your work** page, and **Explore** page
 - Cannot be transferred to another namespace
+- Cannot have webhooks added or edited, integrations changed, or the visibility changed
+- Can still have webhooks deleted and integrations turned off with the API
 
 ### Known limitations
 
@@ -176,6 +185,7 @@ This action is also available on other list pages.
 {{< history >}}
 
 - Asynchronous transfers for groups [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/594575) in GitLab 18.11 [with a feature flag](../../administration/feature_flags/_index.md) named `groups_and_projects_async_transfer`. Disabled by default.
+- [Generally available](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/250913) in GitLab 19.4. Feature flag `groups_and_projects_async_transfer` removed.
 
 {{< /history >}}
 
@@ -184,6 +194,9 @@ Transfer a group to move it from one location to another in the same GitLab inst
 - Transfer a subgroup to a different parent group.
 - Convert a top-level group into a subgroup.
 - Convert a subgroup into a top-level group.
+
+> [!warning]
+> When you convert a top-level group into a subgroup, GitLab deletes the group's [security configuration profiles](../application_security/configuration/security_configuration_profiles.md#profiles-and-transfers), including custom profiles.
 
 Prerequisites:
 
@@ -205,7 +218,8 @@ To transfer a group:
 After you confirm the transfer:
 
 - The group is transferred asynchronously.
-- A confirmation email is sent after the transfer completes or fails.
+- If the transfer succeeds, a confirmation email is sent to users with the Owner or Maintainer role.
+- If the transfer fails, no email is sent. The user who started the transfer gets a to-do item with the reason for the failure.
 - The old group URL is redirected to the new group URL. Refresh the page to see the new group URL. For large groups, you must wait until the transfer completes before you can view the group under the destination namespace.
 
 After you transfer a group, make sure you:
@@ -225,6 +239,11 @@ A group transfer includes:
 - All subgroups and projects with the group
 - Explicit group memberships and roles
 - Group settings and configurations
+
+Labels from former parent groups are copied into the projects that use them.
+The copies are project labels with the same descriptions.
+Any user who can view the project can view them, even without access to the former parent group.
+If the destination hierarchy has a label with the same title, the project uses that label instead.
 
 ### Known issues
 
@@ -252,6 +271,14 @@ Package and container registry restrictions:
 Subscription restrictions:
 
 - Top-level groups that have a subscription on GitLab.com cannot be transferred. To make the transfer possible, the top-level group's subscription must be removed first. Then, the top-level group can be transferred as a subgroup to another top-level group.
+
+Secrets Manager restrictions:
+
+> [!warning]
+> If you transfer the group to a different top-level group, or convert it to a top-level group,
+> all secrets in GitLab Secrets Manager for the group, its subgroups, and its projects are
+> [permanently deleted during the transfer](../../ci/secrets/secrets_manager/_index.md#transfer-of-a-project-or-group).
+> A transfer inside the same top-level group keeps the secrets.
 
 ## Disable email notifications
 
@@ -447,10 +474,20 @@ For members with `Minimal Access` in the selected group, their `Max Role` and `S
 
 ## Turn on restricted access
 
+{{< details >}}
+
+- Tier: Premium, Ultimate
+- Offering: GitLab.com
+
+{{< /details >}}
+
 Prerequisites:
 
 - You must have the Owner role for the group.
-- The group or one of its subgroups or projects must not be shared externally.
+- The top-level group, its subgroups, and its projects must not be shared with any group outside the top-level group hierarchy.
+  You can share with groups in the same hierarchy.
+  While a share with a group outside the hierarchy exists, you can't select {{< ui text="Restricted access" >}}.
+  Remove these shares first.
 
 To turn on restricted access:
 
@@ -584,7 +621,7 @@ The selected project should follow the same naming conventions as
 are documented on that page.
 
 You can only choose projects in the group as the template source.
-This includes projects shared with the group, but it **excludes** projects in
+This includes projects shared with the group, but it excludes projects in
 subgroups or parent groups of the group being configured.
 
 You can configure this feature for both subgroups and immediate parent groups. A project
@@ -697,6 +734,7 @@ To enable this setting:
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/244421) in GitLab 19.2. Enabled by default for new groups.
 - Group and instance settings UI [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/243465) in GitLab 19.3.
+- [Changed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/251669) to disabled by default for new groups in GitLab 19.2.6, 19.3.2, and 19.4.
 
 {{< /history >}}
 
@@ -706,7 +744,17 @@ setting is enabled, GitLab rejects calls to the
 `sha` parameter, and returns a `400` error. The merge fails if the `sha` parameter doesn't match the
 current HEAD of the source branch.
 
-This setting is enabled by default for groups created in GitLab 19.2 or later.
+This setting is disabled by default.
+
+> [!note]
+> For GitLab Self-Managed and GitLab Dedicated, this setting is enabled by default for new groups
+> created in:
+>
+> - GitLab 19.2.0 to GitLab 19.2.5
+> - GitLab 19.3.0 to GitLab 19.3.1
+>
+> If you want to disable the setting by default for all new groups, turn the setting off and select
+> **Enforce for all subgroups** or **Enforce this setting for all groups on this instance**.
 
 Prerequisites:
 
@@ -722,8 +770,7 @@ To require a commit SHA on the merge requests API:
    the **Enforce for all subgroups** checkbox.
 1. Select **Save changes**.
 
-Administrators can set an instance-wide default for all groups. New groups inherit this value
-unless a parent group overrides it.
+Administrators can set an instance-wide default value for this setting, and optionally enforce it so that new groups cannot override it.
 
 Prerequisites:
 
@@ -735,8 +782,8 @@ To set the default for all groups:
 1. Select **Settings** > **General**.
 1. Expand **Merge requests**.
 1. Select the **Require commit SHA on merge requests API** checkbox.
-1. Optional. To enforce this setting for all groups on the instance and prevent groups from
-   changing it, select the **Enforce this setting for all groups on this instance** checkbox.
+1. Optional. To enforce this setting for all new and existing groups on the instance and
+   prevent groups from changing it, select **Enforce this setting for all groups on this instance**.
 1. Select **Save changes**.
 
 ## Group merge request approval settings
@@ -814,7 +861,7 @@ Prerequisites:
 - You must be a group Owner.
 - The group you are viewing data for must be a top-level group.
 
-To display user data on the [GitLab Credits dashboard](../../subscriptions/gitlab_credits.md#gitlab-credits-dashboard):
+To display user data on the [GitLab Credits dashboard](../../subscriptions/gitlab_credits_dashboard.md):
 
 1. In the top bar, select **Search or go to** and find your group.
 1. In the left sidebar, select **Settings** > **General**.

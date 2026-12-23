@@ -8,6 +8,12 @@ module Members
     belongs_to :user, optional: false
     belongs_to :scheduled_by, class_name: 'User', optional: false
 
+    enum :reason, {
+      unspecified: 0,
+      scim_deprovisioning: 1,
+      dormant_member_removal: 2
+    }, prefix: true
+
     validates :user, uniqueness: { scope: :namespace_id, message: 'already scheduled for deletion' }
     validates :ip_address, ip_address: true
 

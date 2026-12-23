@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Ci::Config::Entry::DastConfiguration do
+RSpec.describe Gitlab::Ci::Config::Entry::DastConfiguration, feature_category: :dynamic_application_security_testing do
   let(:entry) { described_class.new(config) }
 
   shared_examples_for 'a valid entry' do

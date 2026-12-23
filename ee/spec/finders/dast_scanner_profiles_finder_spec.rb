@@ -10,52 +10,52 @@ RSpec.describe DastScannerProfilesFinder, feature_category: :dynamic_application
 
   let(:params) { {} }
 
-  subject do
+  subject(:profiles) do
     described_class.new(params).execute
   end
 
   describe '#execute' do
     it 'returns all dast_scanner_profiles' do
-      expect(subject).to contain_exactly(dast_scanner_profile1, dast_scanner_profile2, dast_scanner_profile3)
+      expect(profiles).to contain_exactly(dast_scanner_profile1, dast_scanner_profile2, dast_scanner_profile3)
     end
 
-    context 'filtering by ids' do
+    context 'when filtering by ids' do
       let(:params) { { ids: [dast_scanner_profile1.id, dast_scanner_profile3.id] } }
 
       it 'returns the dast_scanner_profile' do
-        expect(subject).to contain_exactly(dast_scanner_profile1, dast_scanner_profile3)
+        expect(profiles).to contain_exactly(dast_scanner_profile1, dast_scanner_profile3)
       end
     end
 
-    context 'filter by projects' do
+    context 'when filtering by projects' do
       let(:params) { { project_ids: [dast_scanner_profile1.project.id, dast_scanner_profile2.project.id] } }
 
       it 'returns the matching dast_scanner_profiles' do
-        expect(subject).to contain_exactly(dast_scanner_profile1, dast_scanner_profile2)
+        expect(profiles).to contain_exactly(dast_scanner_profile1, dast_scanner_profile2)
       end
     end
 
-    context 'filter by a project' do
+    context 'when filtering by a project' do
       let(:params) { { project_id: dast_scanner_profile1.project.id } }
 
       it 'returns the matching dast_scanner_profile' do
-        expect(subject).to contain_exactly(dast_scanner_profile1)
+        expect(profiles).to contain_exactly(dast_scanner_profile1)
       end
     end
 
-    context 'filter by name' do
+    context 'when filtering by name' do
       let(:params) { { name: dast_scanner_profile1.name } }
 
       it 'returns the matching dast_scanner_profiles' do
-        expect(subject).to contain_exactly(dast_scanner_profile1)
+        expect(profiles).to contain_exactly(dast_scanner_profile1)
       end
     end
 
-    context 'filter by names' do
+    context 'when filtering by names' do
       let(:params) { { name: [dast_scanner_profile1.name, dast_scanner_profile2.name] } }
 
       it 'returns the matching dast_scanner_profiles' do
-        expect(subject).to contain_exactly(dast_scanner_profile1, dast_scanner_profile2)
+        expect(profiles).to contain_exactly(dast_scanner_profile1, dast_scanner_profile2)
       end
     end
 
@@ -63,7 +63,7 @@ RSpec.describe DastScannerProfilesFinder, feature_category: :dynamic_application
       let(:params) { { ids: [dast_scanner_profile1.id], project_ids: [dast_scanner_profile2.project.id] } }
 
       it 'returns an empty relation' do
-        expect(subject).to be_empty
+        expect(profiles).to be_empty
       end
     end
 
@@ -71,7 +71,7 @@ RSpec.describe DastScannerProfilesFinder, feature_category: :dynamic_application
       let(:params) { { ids: [0] } }
 
       it 'returns an empty relation' do
-        expect(subject).to be_empty
+        expect(profiles).to be_empty
       end
     end
   end

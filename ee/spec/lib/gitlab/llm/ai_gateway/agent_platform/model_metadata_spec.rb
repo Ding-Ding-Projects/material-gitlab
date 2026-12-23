@@ -26,10 +26,36 @@ RSpec.describe Gitlab::Llm::AiGateway::AgentPlatform::ModelMetadata, feature_cat
       end
 
       expect(::Gitlab::Llm::AiGateway::ModelMetadata).to receive(:new)
-        .with(feature_setting: feature_setting)
+        .with(feature_setting: feature_setting, user: nil, log: true)
         .and_call_original
 
       execute
+    end
+
+    context 'with logging turned off' do
+      let(:service) { described_class.new(feature_setting: feature_setting, log: false) }
+
+      it 'passes the option to ModelMetadata' do
+        expect(::Gitlab::Llm::AiGateway::ModelMetadata).to receive(:new)
+          .with(feature_setting: feature_setting, user: nil, log: false)
+          .and_call_original
+
+        execute
+      end
+    end
+
+    context 'with an effort level' do
+      let(:service) { described_class.new(feature_setting: feature_setting, effort: 'high') }
+
+      before do
+        allow_next_instance_of(::Gitlab::Llm::AiGateway::ModelMetadata) do |metadata|
+          allow(metadata).to receive(:to_params).and_return({ provider: :gitlab })
+        end
+      end
+
+      it 'adds the level to the header' do
+        expect(execute).to eq(described_class::HEADER_KEY => { provider: :gitlab, effort: 'high' }.to_json)
+      end
     end
 
     context 'when ModelMetadata returns blank values' do
@@ -130,11 +156,160 @@ RSpec.describe Gitlab::Llm::AiGateway::AgentPlatform::ModelMetadata, feature_cat
         end
 
         expect(::Gitlab::Llm::AiGateway::ModelMetadata).to receive(:new)
-          .with(feature_setting: nil)
+          .with(feature_setting: nil, user: nil, log: true)
           .and_call_original
 
         result = execute
         expect(result).to eq({})
+      end
+    end
+
+    context 'with a model selection setting' do
+      let(:user) { build_stubbed(:user) }
+      let(:group) { build_stubbed(:group) }
+      let(:service) { described_class.new(feature_setting: feature_setting, user: user) }
+      let(:feature_setting) do
+        build(:ai_namespace_feature_setting,
+          namespace: group, feature: :review_merge_request_dap, offered_model_ref: offered_model_ref)
+      end
+
+      let(:model_definitions_response) do
+        ServiceResponse.success(payload: {
+          'models' => [],
+          'unit_primitives' => [
+            {
+              'feature_setting' => 'review_merge_request_dap',
+              'default_models' => ['claude_sonnet_5_5_vertex'],
+              'selectable_models' => %w[claude_sonnet_4_6 claude_sonnet_5_5_vertex],
+              'beta_models' => ['claude_beta_model'],
+              'dev' => { 'selectable_models' => ['claude_dev_model'] }
+            }
+          ]
+        })
+      end
+
+      let(:offered_model_ref) { 'claude_sonnet_4_5_20250929' }
+
+      before do
+        allow(::Ai::ModelSelection::ModelDefinitions).to receive(:fetch).with(user)
+          .and_return(::Ai::ModelSelection::ModelDefinitions.new(model_definitions_response))
+      end
+
+      def sent_identifier
+        ::Gitlab::Json::SafeParser.parse(execute[described_class::HEADER_KEY])['identifier']
+      end
+
+      context 'when AI Gateway lists the pinned model for the feature' do
+        let(:offered_model_ref) { 'claude_sonnet_4_6' }
+
+        it 'sends the pinned model' do
+          expect(sent_identifier).to eq('claude_sonnet_4_6')
+        end
+      end
+
+      context 'when AI Gateway no longer lists the pinned model for the feature' do
+        it 'sends no identifier, so AI Gateway serves the feature default', :aggregate_failures do
+          header = ::Gitlab::Json::SafeParser.parse(execute[described_class::HEADER_KEY])
+
+          expect(header).to eq(
+            'provider' => 'gitlab',
+            'feature_setting' => 'review_merge_request_dap',
+            'identifier' => nil
+          )
+        end
+      end
+
+      context 'when the offered model is namespace-restricted (e.g. Mythos)' do
+        let(:offered_model_ref) { 'claude_mythos_5_1' }
+
+        let(:model_definitions_response) do
+          ServiceResponse.success(payload: {
+            'models' => [],
+            'unit_primitives' => [
+              {
+                'feature_setting' => 'review_merge_request_dap',
+                'default_models' => ['claude_sonnet_5_5_vertex'],
+                'selectable_models' => %w[claude_sonnet_4_6 claude_sonnet_5_5_vertex claude_mythos_5_1],
+                'beta_models' => [],
+                'dev' => { 'selectable_models' => [] }
+              }
+            ]
+          })
+        end
+
+        context 'when the namespace is not eligible for the model' do
+          before do
+            stub_feature_flags(mythos_restricted_namespace_model: false)
+          end
+
+          it 'sends no identifier, so AI Gateway serves the feature default, even though AI Gateway ' \
+            'still lists the model', :aggregate_failures do
+            expect(sent_identifier).to be_nil
+            expect(::Gitlab::Json::SafeParser.parse(execute[described_class::HEADER_KEY])['provider'])
+              .to eq('gitlab')
+          end
+        end
+
+        context 'when the namespace is eligible for the model' do
+          before do
+            stub_feature_flags(mythos_restricted_namespace_model: group)
+          end
+
+          it 'sends the pinned model' do
+            expect(sent_identifier).to eq('claude_mythos_5_1')
+          end
+        end
+      end
+    end
+
+    context 'with an instance model selection setting pinned to a namespace-restricted model (e.g. Mythos)' do
+      let(:user) { build_stubbed(:user) }
+      let(:service) { described_class.new(feature_setting: feature_setting, user: user) }
+      let(:feature_setting) do
+        build(:instance_model_selection_feature_setting,
+          feature: :duo_agent_platform, offered_model_ref: 'claude_mythos_5_1')
+      end
+
+      let(:model_definitions_response) do
+        ServiceResponse.success(payload: {
+          'models' => [],
+          'unit_primitives' => [
+            {
+              'feature_setting' => 'duo_agent_platform',
+              'default_models' => ['claude_sonnet_5_5_vertex'],
+              'selectable_models' => %w[claude_sonnet_5_5_vertex claude_mythos_5_1],
+              'beta_models' => [],
+              'dev' => { 'selectable_models' => [] }
+            }
+          ]
+        })
+      end
+
+      def sent_identifier
+        ::Gitlab::Json::SafeParser.parse(execute[described_class::HEADER_KEY])['identifier']
+      end
+
+      before do
+        allow(::Ai::ModelSelection::ModelDefinitions).to receive(:fetch).with(user)
+          .and_return(::Ai::ModelSelection::ModelDefinitions.new(model_definitions_response))
+      end
+
+      context 'when the instance is Self-Managed' do
+        it 'sends no identifier, so AI Gateway serves the feature default' do
+          expect(sent_identifier).to be_nil
+        end
+      end
+
+      context 'when the instance is Dedicated' do
+        before do
+          allow(::Gitlab::Dedicated).to receive(:feature_available?).and_call_original
+          allow(::Gitlab::Dedicated).to receive(:feature_available?)
+            .with(:restricted_flow_proof_tokens).and_return(true)
+        end
+
+        it 'sends the pinned model' do
+          expect(sent_identifier).to eq('claude_mythos_5_1')
+        end
       end
     end
 
@@ -207,7 +382,8 @@ RSpec.describe Gitlab::Llm::AiGateway::AgentPlatform::ModelMetadata, feature_cat
       result = service.execute
       expect(result.keys).to eq(['x-gitlab-agent-platform-model-metadata'])
       expect(result['x-gitlab-agent-platform-model-metadata']).to be_a(String)
-      expect(::Gitlab::Json.parse(result['x-gitlab-agent-platform-model-metadata'])).to eq({ 'provider' => 'gitlab' })
+      parsed_result = ::Gitlab::Json::SafeParser.parse(result['x-gitlab-agent-platform-model-metadata'])
+      expect(parsed_result).to eq({ 'provider' => 'gitlab' })
     end
   end
 
@@ -220,7 +396,7 @@ RSpec.describe Gitlab::Llm::AiGateway::AgentPlatform::ModelMetadata, feature_cat
       }
 
       expect(::Gitlab::Llm::AiGateway::ModelMetadata).to receive(:new)
-        .with(feature_setting: feature_setting)
+        .with(feature_setting: feature_setting, user: nil, log: true)
         .and_return(instance_double(
           ::Gitlab::Llm::AiGateway::ModelMetadata,
           to_params: expected_metadata
@@ -232,7 +408,7 @@ RSpec.describe Gitlab::Llm::AiGateway::AgentPlatform::ModelMetadata, feature_cat
         'x-gitlab-agent-platform-model-metadata' => expected_metadata.to_json
       })
 
-      parsed_result = ::Gitlab::Json.parse(result['x-gitlab-agent-platform-model-metadata'])
+      parsed_result = ::Gitlab::Json::SafeParser.parse(result['x-gitlab-agent-platform-model-metadata'])
       expect(parsed_result).to eq(expected_metadata.deep_stringify_keys)
     end
   end

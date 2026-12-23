@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: ユーザーSSHおよびGPGキーAPI
 ---
 
@@ -64,7 +64,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 GET /users/:id_or_username/keys
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性        | 型   | 必須 | 説明 |
 |:-----------------|:-------|:---------|:------------|
@@ -89,7 +89,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 GET /user/keys/:key_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型   | 必須 | 説明 |
 |:----------|:-------|:---------|:------------|
@@ -122,7 +122,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 GET /users/:id/keys/:key_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型    | 必須 | 説明 |
 |:----------|:--------|:---------|:------------|
@@ -166,7 +166,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 POST /user/keys
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性    | 型   | 必須 | 説明 |
 |:-------------|:-------|:---------|:------------|
@@ -225,7 +225,7 @@ POST /user/keys
 POST /users/:id/keys
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性    | 型    | 必須 | 説明 |
 |:-------------|:--------|:---------|:------------|
@@ -276,7 +276,7 @@ POST /users/:id/keys
 DELETE /user/keys/:key_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型    | 必須 | 説明 |
 |:----------|:--------|:---------|:------------|
@@ -299,7 +299,7 @@ DELETE /user/keys/:key_id
 DELETE /users/:id/keys/:key_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型    | 必須 | 説明 |
 |:----------|:--------|:---------|:------------|
@@ -345,7 +345,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 GET /users/:id/gpg_keys
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型    | 必須 | 説明 |
 |:----------|:--------|:---------|:------------|
@@ -382,7 +382,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 GET /user/gpg_keys/:key_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型    | 必須 | 説明 |
 |:----------|:--------|:---------|:------------|
@@ -413,7 +413,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 GET /users/:id/gpg_keys/:key_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型    | 必須 | 説明 |
 |:----------|:--------|:---------|:------------|
@@ -449,7 +449,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 POST /user/gpg_keys
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型   | 必須 | 説明 |
 |:----------|:-------|:---------|:------------|
@@ -488,7 +488,7 @@ curl --data-urlencode "key=<PGP_PUBLIC_KEY_BLOCK>" \
 POST /users/:id/gpg_keys
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型    | 必須 | 説明 |
 |:----------|:--------|:---------|:------------|
@@ -526,7 +526,7 @@ curl --data-urlencode "key=<PGP_PUBLIC_KEY_BLOCK>" \
 DELETE /user/gpg_keys/:key_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型    | 必須 | 説明 |
 |:----------|:--------|:---------|:------------|
@@ -549,7 +549,7 @@ DELETE /user/gpg_keys/:key_id
 DELETE /users/:id/gpg_keys/:key_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型    | 必須 | 説明 |
 |:----------|:--------|:---------|:------------|

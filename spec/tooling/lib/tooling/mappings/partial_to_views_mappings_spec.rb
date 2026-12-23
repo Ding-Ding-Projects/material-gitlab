@@ -11,9 +11,7 @@ RSpec.describe Tooling::Mappings::PartialToViewsMappings, feature_category: :too
     described_class.new(changed_files, view_base_folder: view_base_folder)
   end
 
-  let(:views_with_partials_pathname) { views_with_partials_file.path }
   let(:changed_files) { %w[changed_file1 changed_file2] }
-  let(:views_with_partials) { ["previously_added_view.html.haml"] }
 
   around do |example|
     # See https://ruby-doc.org/stdlib-1.9.3/libdoc/tempfile/rdoc/
@@ -66,6 +64,29 @@ RSpec.describe Tooling::Mappings::PartialToViewsMappings, feature_category: :too
         it 'returns partial' do
           expect(subject).to eq(["#{view_base_folder}/my_view.html.haml"])
         end
+      end
+    end
+
+    context 'when a domain has views' do
+      let(:changed_files) { %w[app/views/shared/_host.html.haml domains/cd/app/views/cd/_domain.html.haml] }
+
+      # Domain view folders are found relative to the working directory, so use the tmp folder as the repo root.
+      around do |example|
+        Dir.chdir(view_base_folder) do
+          FileUtils.mkdir_p(%w[app/views/shared domains/cd/app/views/cd])
+          File.write('app/views/host_view.html.haml', "render 'cd/domain'")
+          File.write('domains/cd/app/views/cd/domain_view.html.haml', "render 'shared/host'")
+          self.view_base_folder = 'app/views'
+
+          example.run
+        end
+      end
+
+      it 'matches partials and views across the host and domain view folders' do
+        is_expected.to contain_exactly(
+          'app/views/host_view.html.haml',
+          'domains/cd/app/views/cd/domain_view.html.haml'
+        )
       end
     end
   end
@@ -208,8 +229,9 @@ RSpec.describe Tooling::Mappings::PartialToViewsMappings, feature_category: :too
   end
 
   describe '#find_pattern_in_file' do
-    let(:subject) { instance.find_pattern_in_file(file.path, /pattern/) }
-    let(:file)    { Tempfile.new('find_pattern_in_file') }
+    subject { instance.find_pattern_in_file(file.path, /pattern/) }
+
+    let(:file) { Tempfile.new('find_pattern_in_file') }
 
     before do
       file.write(file_content)

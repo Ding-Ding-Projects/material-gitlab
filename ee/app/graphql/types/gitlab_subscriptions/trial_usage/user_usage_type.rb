@@ -7,6 +7,8 @@ module Types
         graphql_name 'GitlabTrialUsageUserUsage'
         description 'Describes any credit usage for a user during a trial'
 
+        authorize_granular_token parent_authorizes: :read_user
+
         authorize :read_user
 
         field :credits_used,

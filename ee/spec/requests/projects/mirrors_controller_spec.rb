@@ -40,6 +40,23 @@ RSpec.describe Projects::MirrorsController, feature_category: :source_code_manag
       expect(project.reload.unsafe_import_url).to eq 'https://example.com'
     end
 
+    it 'removes the credentials when the username and password are cleared' do
+      patch project_mirror_path(project),
+        params: {
+          project: {
+            mirror: '1',
+            username_only_import_url: 'http://2.example.com',
+            import_data_attributes: { auth_method: 'password', user: '', password: '' }
+          }
+        }
+
+      expect(flash[:notice]).to include("Mirroring settings were successfully updated")
+
+      project.reload
+      expect(project.import_data.auth_method).to eq('password')
+      expect(project.unsafe_import_url).to eq('http://2.example.com')
+    end
+
     it 'complains about passing an empty URL' do
       patch project_mirror_path(project),
         params: {

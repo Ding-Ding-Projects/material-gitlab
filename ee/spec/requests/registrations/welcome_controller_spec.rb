@@ -17,6 +17,91 @@ RSpec.describe Registrations::WelcomeController, :with_current_organization, :sn
     ::Gitlab::Json.safe_parse(Nokogiri::HTML(body).at_css('#js-free-welcome-form')['data-view-model'])
   end
 
+  describe 'GET /users/sign_up/welcome' do
+    subject(:get_show) { get users_sign_up_welcome_path }
+
+    context 'when user is not in onboarding' do
+      before do
+        user.update!(onboarding_in_progress: false)
+      end
+
+      it 'redirects to root' do
+        get_show
+
+        expect(response).to redirect_to(root_path)
+      end
+    end
+
+    context 'when onboarding feature is not available' do
+      before do
+        stub_saas_features(onboarding: false)
+      end
+
+      it 'returns not found' do
+        get_show
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
+
+    context 'when onboarding_status_setup_for_company is set to false' do
+      before do
+        user.update!(onboarding_status_setup_for_company: false)
+      end
+
+      it 'redirects to the projects dashboard' do
+        get_show
+
+        expect(response).to redirect_to(dashboard_projects_path)
+      end
+    end
+
+    context 'when 2FA is required from group' do
+      let_it_be(:user_requiring_2fa) do
+        create(:user, organizations: [current_organization],
+          onboarding_in_progress: true, require_two_factor_authentication_from_group: true)
+      end
+
+      before do
+        sign_in(user_requiring_2fa)
+      end
+
+      it 'does not redirect to the 2FA setup page' do
+        get_show
+
+        expect(response).not_to redirect_to(profile_two_factor_auth_path)
+      end
+    end
+
+    context 'when welcome step is completed' do
+      before do
+        user.update!(onboarding_status_setup_for_company: true)
+      end
+
+      context 'when user is confirmed' do
+        it 'does not redirect to the sign in page' do
+          get_show
+
+          expect(response).not_to redirect_to(user_session_path)
+        end
+      end
+
+      context 'when user is not confirmed' do
+        before do
+          stub_application_setting_enum('email_confirmation_setting', 'hard')
+
+          user.update!(confirmed_at: nil)
+        end
+
+        it 'redirects to the sign in page' do
+          get_show
+
+          expect(response).to redirect_to(user_session_path)
+        end
+      end
+    end
+  end
+
   context 'for the unified free registration flow' do
     describe 'GET #show' do
       subject(:get_show) { get users_sign_up_welcome_path }
@@ -125,19 +210,49 @@ RSpec.describe Registrations::WelcomeController, :with_current_organization, :sn
             category: 'registrations:welcome:update',
             action: 'successfully_submitted_form',
             user: user,
-            label: 'free_registration'
+            label: 'free_registration',
+            property: ::Onboarding::DefaultCountry::NOT_OFFERED
           )
         end
 
-        context 'when remove_onboarding_tutorial_pages is disabled' do
-          before do
-            stub_feature_flags(remove_onboarding_tutorial_pages: false)
+        describe 'country default outcome tracking' do
+          let(:header_country) { 'NL' }
+
+          subject(:patch_update) do
+            patch users_sign_up_welcome_path,
+              params: update_params.merge(country: selected_country),
+              headers: { 'Cf-Ipcountry' => header_country }
           end
 
-          it 'redirects to the Learn GitLab page' do
+          def expect_tracked_outcome(outcome)
             patch_update
 
-            expect(response).to redirect_to project_learn_gitlab_path(project)
+            expect_snowplow_event(
+              category: 'registrations:welcome:update',
+              action: 'successfully_submitted_form',
+              user: user,
+              label: 'free_registration',
+              property: outcome
+            )
+          end
+
+          context 'when the user kept the offered default' do
+            let(:selected_country) { 'NL' }
+
+            it { expect_tracked_outcome(::Onboarding::DefaultCountry::ACCEPTED) }
+          end
+
+          context 'when the user picked a different country' do
+            let(:selected_country) { 'DE' }
+
+            it { expect_tracked_outcome(::Onboarding::DefaultCountry::CHANGED) }
+          end
+
+          context 'when Cloudflare resolved no country, so no default was offered' do
+            let(:header_country) { 'XX' }
+            let(:selected_country) { 'DE' }
+
+            it { expect_tracked_outcome(::Onboarding::DefaultCountry::NOT_OFFERED) }
           end
         end
 
@@ -165,6 +280,18 @@ RSpec.describe Registrations::WelcomeController, :with_current_organization, :sn
           patch_update
 
           expect(response).to have_gitlab_http_status(:not_found)
+        end
+      end
+
+      it_behaves_like 'welcome step with namespace create rate limits',
+        service_class: ::Onboarding::FreeNamespaceCreateService,
+        keys_by_step: {
+          ::Onboarding::FreeNamespaceCreateService::FULL => %i[groups_create projects_create],
+          ::Onboarding::FreeNamespaceCreateService::GROUP_FLOW => %i[groups_create projects_create],
+          ::Onboarding::FreeNamespaceCreateService::PROJECT_FLOW => %i[projects_create]
+        } do
+        def send_update(step)
+          patch users_sign_up_welcome_path, params: update_params.merge(step: step)
         end
       end
 

@@ -9,6 +9,7 @@ module Analytics
       MAX_UPSERT_COUNT = 100_000
       UPSERT_LIMIT = 1000
       BATCH_LIMIT = 500
+      REDUCED_BATCH_LIMIT = 100
       EVENTS_LIMIT = 25
 
       CONFIG_MAPPING = {
@@ -36,7 +37,7 @@ module Analytics
         response = success(:model_processed, context: context)
 
         context.processing_start!
-        model_iterator.each_batch(of: BATCH_LIMIT) do |records|
+        model_iterator.each_batch(of: batch_limit) do |records|
           batch_ids = records.pluck(:id)
           break if batch_ids.empty?
 
@@ -59,6 +60,10 @@ module Analytics
       private
 
       attr_reader :namespace, :model, :context, :upsert_count, :stages
+
+      def batch_limit
+        Feature.enabled?(:vsa_reduced_cron_limits, :instance, type: :ops) ? REDUCED_BATCH_LIMIT : BATCH_LIMIT
+      end
 
       def iterator_base_scope
         model.order(:updated_at, :id)
@@ -134,7 +139,8 @@ module Analytics
             data << stage_event_data if stage_event_data
           end
 
-          if data.size == UPSERT_LIMIT
+          # one record adds a row per stage, so the size can step past the limit without hitting it
+          if data.size >= UPSERT_LIMIT
             @upsert_count += event_model.upsert_data(data)
             data.clear
           end
@@ -173,7 +179,7 @@ module Analytics
       def events
         @events ||= stages
           .flat_map { |stage| [stage.start_event, stage.end_event] }
-          .uniq { |event| event.hash_code }
+          .uniq(&:hash_code)
       end
 
       def calculate_duration(start_event_timestamp, end_event_timestamp)

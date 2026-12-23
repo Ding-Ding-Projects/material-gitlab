@@ -34,23 +34,23 @@ module QA
         wait_until_shell_command_matches(dataloss_command, /Outdated repositories/)
       end
 
-      def replicated?(project_id, project_name_prefix = 'gitaly_cluster')
+      def replicated?(project_id)
         Support::Retrier.retry_until(raise_on_failure: false) do
           replicas = wait_until_shell_command(%(docker exec #{@gitlab} bash -c 'gitlab-rake "gitlab:praefect:replicas[#{project_id}]"')) do |line|
             QA::Runtime::Logger.debug(line.chomp)
             # The output of the rake task looks something like this:
             #
-            # Project name                    | gitaly1 (primary)                        | gitaly2                                  | gitaly3
+            # Project ID | Project path                    | gitaly1 (primary)                        | gitaly2                                  | gitaly3
             # ----------------------------------------------------------------------------------------------------------------------------------------------------------------
-            # gitaly_cluster-3aff1f2bd14e6c98 | 23c4422629234d62b62adacafd0a33a8364e8619 | 23c4422629234d62b62adacafd0a33a8364e8619 | 23c4422629234d62b62adacafd0a33a8364e8619
+            # 42         | gitaly_cluster-3aff1f2bd14e6c98 | 23c4422629234d62b62adacafd0a33a8364e8619 | 23c4422629234d62b62adacafd0a33a8364e8619 | 23c4422629234d62b62adacafd0a33a8364e8619
             #
-            break line if line.start_with?(project_name_prefix)
+            break line if line.match?(/\A#{project_id}\s+\|/)
             break nil if line.include?('Something went wrong when getting replicas')
           end
           next false unless replicas
 
           # We want to know if the checksums are identical
-          replicas&.split('|')&.map(&:strip)&.slice(1..3)&.uniq&.one?
+          replicas&.split('|')&.map(&:strip)&.slice(2..4)&.uniq&.one?
         end
       end
 
@@ -74,13 +74,9 @@ module QA
         state = node_state(name)
         return if state == "running"
 
-        if state == "paused"
-          shell "docker unpause #{name}"
-        end
+        shell "docker unpause #{name}" if state == "paused"
 
-        if state == "stopped"
-          shell "docker start #{name}"
-        end
+        shell "docker start #{name}" if state == "stopped"
 
         wait_until_shell_command_matches(
           "docker inspect -f {{.State.Running}} #{name}",
@@ -100,11 +96,10 @@ module QA
       end
 
       def node_state(name)
-        state = "stopped"
         wait_until_shell_command("docker inspect -f {{.State.Status}} #{name}", stream_progress: false) do |line|
           QA::Runtime::Logger.debug(line)
-          break state = "running" if line.include?("running")
-          break state = "paused" if line.include?("paused")
+          break "running" if line.include?("running")
+          break "paused" if line.include?("paused")
         end
       end
 
@@ -245,7 +240,7 @@ module QA
       def wait_for_read_count_change(pre_read_data)
         diff_found = false
         Support::Waiter.wait_until(sleep_interval: 1, max_duration: 60) do
-          query_read_distribution.each_with_index do |data, index|
+          query_read_distribution.each_with_index do |data, _index|
             diff_found = true if data[:value] > value_for_node(pre_read_data, data[:node])
           end
           diff_found

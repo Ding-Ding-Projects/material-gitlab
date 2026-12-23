@@ -3,12 +3,14 @@
 require 'spec_helper'
 
 RSpec.describe WikiHelper, feature_category: :wiki do
+  let_it_be_with_reload(:project) { create(:project) }
+
   describe '#wiki_page_title' do
-    let_it_be_with_reload(:page) { create(:wiki_page) }
+    let(:page) { build_stubbed(:wiki_page) }
 
     it 'sets the title for the show action' do
       expect(helper).to receive(:breadcrumb_title).with(page.human_title)
-      expect(helper).to receive(:wiki_breadcrumb_collapsed_links).with(page.slug)
+      expect(helper).to receive(:wiki_breadcrumb_items).with(page.slug).and_return([])
       expect(helper).to receive(:page_title).with(page.human_title, 'Wiki')
       expect(helper).to receive(:add_to_breadcrumbs).with('Wiki', helper.wiki_path(page.wiki))
 
@@ -17,7 +19,7 @@ RSpec.describe WikiHelper, feature_category: :wiki do
 
     it 'sets the title for a custom action' do
       expect(helper).to receive(:breadcrumb_title).with(page.human_title)
-      expect(helper).to receive(:wiki_breadcrumb_collapsed_links).with(page.slug)
+      expect(helper).to receive(:wiki_breadcrumb_items).with(page.slug).and_return([])
       expect(helper).to receive(:page_title).with('Edit', page.human_title, 'Wiki')
       expect(helper).to receive(:add_to_breadcrumbs).with('Wiki', helper.wiki_path(page.wiki))
 
@@ -27,11 +29,29 @@ RSpec.describe WikiHelper, feature_category: :wiki do
     it 'sets the title for an unsaved page' do
       expect(page).to receive(:persisted?).and_return(false)
       expect(helper).not_to receive(:breadcrumb_title)
-      expect(helper).not_to receive(:wiki_breadcrumb_collapsed_links)
+      expect(helper).not_to receive(:wiki_breadcrumb_items)
       expect(helper).to receive(:page_title).with('Wiki')
       expect(helper).to receive(:add_to_breadcrumbs).with('Wiki', helper.wiki_path(page.wiki))
 
       helper.wiki_page_title(page)
+    end
+
+    context 'when the page is in a directory' do
+      let(:page) { build_stubbed(:wiki_page, title: 'home/sub-dir/page') }
+
+      before do
+        helper.instance_variable_set(:@wiki, page.wiki)
+      end
+
+      it 'adds a breadcrumb for each parent directory after the wiki breadcrumb' do
+        wiki = page.wiki
+
+        expect(helper).to receive(:add_to_breadcrumbs).with('Wiki', helper.wiki_path(wiki)).ordered
+        expect(helper).to receive(:add_to_breadcrumbs).with('Home', wiki_page_path(wiki, 'home')).ordered
+        expect(helper).to receive(:add_to_breadcrumbs).with('sub dir', wiki_page_path(wiki, 'home/sub-dir')).ordered
+
+        helper.wiki_page_title(page)
+      end
     end
   end
 
@@ -105,14 +125,14 @@ RSpec.describe WikiHelper, feature_category: :wiki do
   end
 
   describe '#wiki_attachment_upload_url' do
-    let_it_be_with_reload(:wiki) { build_stubbed(:project_wiki) }
+    let(:wiki) { build_stubbed(:project_wiki) }
 
     before do
-      @wiki = wiki
+      assign(:wiki, wiki)
     end
 
     it 'returns the upload endpoint for project wikis' do
-      expect(helper.wiki_attachment_upload_url).to end_with("/api/v4/projects/#{@wiki.project.id}/wikis/attachments")
+      expect(helper.wiki_attachment_upload_url).to end_with("/api/v4/projects/#{wiki.project.id}/wikis/attachments")
     end
 
     it 'raises an exception for unsupported wiki containers' do
@@ -124,55 +144,47 @@ RSpec.describe WikiHelper, feature_category: :wiki do
     end
   end
 
-  describe '#wiki_sort_controls' do
-    let(:wiki) { create(:project_wiki) }
+  describe '#wiki_page_info' do
+    let_it_be_with_reload(:page) { create(:wiki_page, project: project) }
 
-    before do
-      allow(Pajamas::ButtonComponent).to receive(:new).and_call_original
+    it 'includes the container full path the collaborative editing channel is keyed on' do
+      expect(helper.send(:wiki_page_info, page)).to include(
+        container_full_path: page.wiki.container.full_path
+      )
     end
 
-    def expected_link_args(direction, icon_class)
-      path = "/#{wiki.project.full_path}/-/wikis/pages?direction=#{direction}"
-      title = direction == 'desc' ? _('Sort direction: Ascending') : _('Sort direction: Descending')
-      {
-        href: path,
-        icon: "sort-#{icon_class}",
-        button_options: hash_including(title: title)
-      }
+    it 'points wiki_path at the wiki index' do
+      expect(helper.send(:wiki_page_info, page)).to include(
+        wiki_path: "/#{project.full_path}/-/wikis"
+      )
     end
 
-    context 'when initially rendering' do
-      it 'uses default values' do
-        helper.wiki_sort_controls(wiki, nil)
-
-        expect(Pajamas::ButtonComponent).to have_received(:new).with(expected_link_args('desc', 'lowest'))
-      end
+    it 'exposes the saved page admission decision' do
+      expect(helper.send(:wiki_page_info, page)).to include(collaborative_editing_eligible: true)
     end
 
-    context 'when the current sort order is ascending' do
-      it 'renders a link with opposite direction' do
-        helper.wiki_sort_controls(wiki, 'asc')
+    context 'with an oversized saved page' do
+      let(:page) { create(:wiki_page, project: project, content: 'x' * 32769) }
 
-        expect(Pajamas::ButtonComponent).to have_received(:new).with(expected_link_args('desc', 'lowest'))
-      end
-    end
-
-    context 'when the current sort order is descending' do
-      it 'renders a link with opposite direction' do
-        helper.wiki_sort_controls(wiki, 'desc')
-
-        expect(Pajamas::ButtonComponent).to have_received(:new).with(expected_link_args('asc', 'highest'))
+      it 'keeps the ordinary editor data and disables collaborative admission' do
+        expect(helper.send(:wiki_page_info, page)).to include(
+          collaborative_editing_eligible: false,
+          persisted: true,
+          content: 'x' * 32769
+        )
       end
     end
   end
 
   describe '#wiki_page_tracking_context' do
-    let_it_be_with_reload(:page) { create(:wiki_page, title: 'path/to/page 💩', content: '💩', format: :markdown) }
+    let_it_be_with_reload(:page) do
+      create(:wiki_page, project: project, title: 'path/to/page 💩', content: '💩', format: :markdown)
+    end
 
-    subject { helper.wiki_page_tracking_context(page) }
+    subject(:tracking_context) { helper.wiki_page_tracking_context(page) }
 
     it 'returns the tracking context' do
-      expect(subject).to eq(
+      expect(tracking_context).to eq(
         'wiki-format' => :markdown,
         'wiki-title-size' => 9,
         'wiki-content-size' => 4,
@@ -183,36 +195,29 @@ RSpec.describe WikiHelper, feature_category: :wiki do
 
     it 'returns a nest level of zero for toplevel files' do
       expect(page).to receive(:path).and_return('page')
-      expect(subject).to include('wiki-directory-nest-level' => 0)
+      expect(tracking_context).to include('wiki-directory-nest-level' => 0)
     end
   end
 
   it_behaves_like 'wiki endpoint helpers' do
-    let_it_be_with_reload(:page) { create(:wiki_page) }
+    let_it_be_with_reload(:page) { create(:wiki_page, project: project) }
   end
 
   context 'for wiki subpages' do
     it_behaves_like 'wiki endpoint helpers' do
-      let_it_be_with_reload(:page) { create(:wiki_page, title: 'foo/bar') }
+      let_it_be_with_reload(:page) { create(:wiki_page, project: project, title: 'foo/bar') }
     end
   end
 
-  describe '#wiki_sidebar_toggle_button' do
-    let_it_be_with_reload(:wiki) { build(:project_wiki) }
+  context 'for a version of a page at a previous slug' do
+    let(:old_page) { create(:wiki_page, project: project, title: 'previous/slug') }
+    let(:current_page) { create(:wiki_page, project: project, title: 'current/slug') }
 
-    subject { helper.wiki_sidebar_toggle_button }
+    it 'returns the endpoint for the previous slug' do
+      page = old_page.as_version_of(current_page)
 
-    before do
-      @wiki = wiki
-      allow(Pajamas::ButtonComponent).to receive(:new).and_call_original
-    end
-
-    it 'shows the sidebar icon' do
-      subject
-
-      expect(Pajamas::ButtonComponent).to have_received(:new) do |**kwargs|
-        expect(kwargs[:icon]).to eq('sidebar')
-      end
+      expect(helper.wiki_page_render_api_endpoint(page))
+        .to end_with("/api/v4/projects/#{project.id}/wikis/previous/slug?version=#{old_page.version.id}")
     end
   end
 end

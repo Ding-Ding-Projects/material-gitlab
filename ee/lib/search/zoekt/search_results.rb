@@ -12,6 +12,8 @@ module Search
       DEFAULT_PER_PAGE = Gitlab::SearchResults::DEFAULT_PER_PAGE
       ZOEKT_TARGETS_CACHE_EXPIRES_IN = 10.minutes
       LANGUAGE_AGGREGATION_NAME = 'language'
+      UNKNOWN_LANGUAGE = 'Unknown'
+      MAX_LANGUAGES = 100
 
       attr_accessor :file_count
 
@@ -55,12 +57,11 @@ module Search
 
       # Serving path:
       #   1. Cache hit  -> return buckets immediately, no Zoekt call.
-      #   2. Cache miss -> issue a dedicated aggregation-mode Zoekt call (language filter stripped, per-file
-      #      line-match cap lifted) and cache its untruncated tally. Amortised by the AggregationCache TTL,
-      #      so subsequent renders reuse the cached buckets.
+      #   2. Cache miss -> issue a dedicated aggregation-mode Zoekt call (language filter stripped) and
+      #      cache the tally the indexer counted. Amortised by the AggregationCache TTL, so subsequent
+      #      renders reuse the cached buckets.
       def aggregations(scope)
         return [] unless scope.to_s == 'blobs'
-        return [] unless language_aggregations_enabled?
 
         buckets = language_aggregation_buckets
         return [] if buckets.empty?
@@ -81,7 +82,7 @@ module Search
           path: path,
           basename: basename,
           ref: ref,
-          startline: [result[:line] - 1, 0].max,
+          startline: result[:start_line] || [result[:line] - 1, 1].max,
           highlight_line: result[:line],
           data: content,
           project: project,
@@ -168,7 +169,7 @@ module Search
           multi_match: multi_match,
           page: page,
           per_page: per_page,
-          **options
+          **options.merge(known_languages: known_languages)
         )
 
         if response.failure?
@@ -185,13 +186,31 @@ module Search
 
         results = zoekt_extract_result_pages(response, per_page: per_page, page_limit: page_limit)
         [results, total_count, response.file_count]
-      rescue ::Search::Zoekt::Errors::ClientConnectionError => e
+      rescue ::Search::Zoekt::Errors::BaseError => e
         @is_server_error = true
         @blobs_count = 0
         @error_message = e.message
         @error_type = e.class
         [{}, @blobs_count, 0]
       end
+
+      def known_languages
+        return [] unless Array(filters[:language]).include?(UNKNOWN_LANGUAGE)
+
+        # /search and /search/aggregations are separate requests with no ordering guarantee, so a
+        # cold cache here does not mean the tally is unavailable. Fetching on a miss keeps the
+        # complement correct on a deep link, a back-button load, or after the entry expires.
+        tally = aggregation_cache.read || fetch_language_tally
+        return [] if aggregation_cache.truncated?
+
+        tally.keys.compact_blank
+      rescue ::Search::Zoekt::Errors::BaseError
+        # Callers reach this while building the request, before #zoekt_search rescues the same
+        # error, so letting it escape would 500 the search page. Dropping the complement matches
+        # the empty-list fallback CodeQueryBuilder#unknown_atom already handles.
+        []
+      end
+      strong_memoize_attr :known_languages
 
       def aggregation_cache
         @aggregation_cache ||= ::Search::Zoekt::AggregationCache.new(
@@ -204,43 +223,29 @@ module Search
         )
       end
 
-      # Tallies match counts per language. Must only be called on a response from a Zoekt request issued
-      # with `aggregation_mode: true`, which lifts the per-file line-match cap so `line_matches.size` is
-      # the untruncated total. Files with no detected language are skipped.
-      def tally_language_matches(response)
-        tally = Hash.new(0)
-
-        response.each_file do |file|
-          language = file[:Language].presence
-          next unless language
-
-          line_matches = file[:LineMatches] || []
-          tally[language] += line_matches.size if line_matches.any?
-        end
-
-        tally
-      end
-
-      def language_aggregations_enabled?
-        ::Feature.enabled?(:zoekt_language_aggregations, current_user)
-      end
-      strong_memoize_attr :language_aggregations_enabled?
-
       def language_aggregation_buckets
         tally = aggregation_cache.read
         tally ||= fetch_language_tally
 
         return [] if tally.blank?
 
-        tally.sort_by { |_, count| -count }.map { |lang, count| { 'key' => lang, 'doc_count' => count } }
+        named, unclassified = tally.partition { |lang, _| lang.present? }
+
+        unclassified = [] if aggregation_cache.truncated?
+
+        (named.sort_by { |lang, count| [-count, lang] }.first(MAX_LANGUAGES) + unclassified).map do |lang, count|
+          bucket = { 'key' => lang.presence || UNKNOWN_LANGUAGE, 'doc_count' => [count, ZOEKT_COUNT_LIMIT].min }
+          bucket['extra'] = { 'deemphasized' => true } if lang.blank?
+
+          bucket
+        end
       end
 
-      # On cache miss, issue a dedicated aggregation-mode Zoekt call. The display query cannot warm the
-      # cache because it caps line matches per file (see Params#max_line_match_results_per_file), so a
-      # tally derived from it would undercount any file with more than max_chunks_size * 10 matches.
-      # aggregation_mode: true lifts that cap, and stripping :language keeps bucket counts stable across
-      # language ticks.
+      # The display query cannot warm the cache: it has :language applied, so its counts would
+      # shrink as the user ticks checkboxes. Stripping it here keeps them stable.
       def fetch_language_tally
+        return {} if empty_project_repository?
+
         aggregation_options = options.merge(
           filters: filters.except(:language, 'language'),
           page: 1,
@@ -260,8 +265,14 @@ module Search
 
         return {} if response.failure?
 
-        tally = tally_language_matches(response)
-        aggregation_cache.write(tally)
+        counts = response.language_aggregation
+        tally = counts.to_h
+
+        aggregation_cache.write(
+          tally,
+          truncated: response.aggregations_truncated?,
+          counts_reported: !counts.nil?
+        )
         tally
       end
 
@@ -276,20 +287,13 @@ module Search
 
         results = {}
         page = 0
+        skipped_files = 0
         response.each_file do |file|
           project_id = extract_project_id(file)
 
           if file[:LineMatches].nil?
-            parsed_response = response.parsed_response
-            logger.error(
-              build_structured_payload(
-                message: 'LineMatches is missing',
-                error: parsed_response[:Error],
-                failures: parsed_response[:Failures],
-                timed_out: parsed_response[:TimedOut],
-                file: file
-              )
-            )
+            skipped_files += 1
+            next
           end
 
           file[:LineMatches].each do |match|
@@ -304,22 +308,40 @@ module Search
           break if page / per_page == page_limit
         end
 
+        log_missing_line_matches(response, skipped_files) if skipped_files > 0
+
         results
       end
 
+      def log_missing_line_matches(response, skipped_files)
+        parsed_response = response.parsed_response
+        logger.error(
+          build_structured_payload(
+            message: 'LineMatches is missing',
+            error: parsed_response[:Error],
+            failures: parsed_response[:Failures],
+            timed_out: parsed_response[:TimedOut],
+            skipped_files: skipped_files
+          )
+        )
+      end
+
       def build_result(file, match, project_id)
+        before = decode_part(match, :Before)
+
         {
           project_id: project_id,
-          content: decode_content(match),
+          content: [before, decode_part(match, :Line), decode_part(match, :After)].compact.join,
           line: match[:LineNumber],
+          # The first rendered line is the match less however many context lines the webserver
+          # actually returned, which is fewer than requested near the top of a file.
+          start_line: [match[:LineNumber] - before.to_s.lines.count, 1].max,
           path: file[:FileName]
         }
       end
 
-      def decode_content(match)
-        [:Before, :Line, :After].filter_map do |part|
-          Base64.decode64(match[part]) if match[part]
-        end.join
+      def decode_part(match, part)
+        Base64.decode64(match[part]) if match[part]
       end
 
       def zoekt_search_and_wrap(query, per_page:, count_only:, page: 1, preload_method: nil, &blk)
@@ -334,7 +356,8 @@ module Search
           search_mode: search_mode,
           filters: filters,
           chunk_size: multi_match&.max_chunks_size,
-          count_only: count_only
+          count_only: count_only,
+          known_languages: known_languages
         )
 
         search_results, total_count, file_count = zoekt_cache.fetch do |page_limit|
@@ -411,20 +434,31 @@ module Search
         end
       end
 
+      # @return [Boolean]
+      def empty_project_repository?
+        return false unless search_level == :project
+
+        !!search_project&.empty_repo?
+      end
+
+      # @return [Project, nil]
+      def search_project
+        Project.find_by_id(options[:project_id])
+      end
+      strong_memoize_attr :search_project
+
       def empty_results_preflight_check?
         return true if query.blank? || (!use_traversal_id_queries? && limit_project_ids.empty?)
+        return true if empty_project_repository?
 
         if node_id.nil? && search_level == :project
-          project = Project.find_by_id(options[:project_id])
-
-          # Trigger async indexing if repository exists and isn't empty
-          unless project&.empty_repo?
-            logger.info(build_structured_payload(
-              message: 'zoekt repository is not found for this search',
-              project_id: project&.id,
-              query: query
-            ))
-            Search::Zoekt.index_async(project&.id)
+          logger.info(build_structured_payload(
+            message: 'zoekt repository is not found for this search',
+            project_id: search_project&.id,
+            query: query
+          ))
+          ::Search::Zoekt.with_project_context(search_project) do
+            Search::Zoekt.index_async(search_project&.id)
           end
 
           return true

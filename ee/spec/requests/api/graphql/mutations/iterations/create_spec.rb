@@ -93,8 +93,8 @@ RSpec.describe 'Creating an Iteration', :freeze_time, feature_category: :team_pl
       end
 
       it_behaves_like 'a mutation that returns top-level errors',
-        errors: ['The resource that you are attempting to access does not '\
-   'exist or you don\'t have permission to perform this action']
+        errors: ['The resource that you are attempting to access does not ' \
+          'exist or you don\'t have permission to perform this action']
     end
 
     context 'when iterations are enabled' do
@@ -103,6 +103,23 @@ RSpec.describe 'Creating an Iteration', :freeze_time, feature_category: :team_pl
       end
 
       it_behaves_like 'iteration create request'
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL', :create_iteration do
+        let(:user) { current_user }
+        let(:boundary_object) { group }
+        let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+      end
+
+      # Covers the deprecated `CreateIteration` alias of this mutation.
+      it_behaves_like 'authorizing granular token permissions for GraphQL', :create_iteration do
+        let(:user) { current_user }
+        let(:boundary_object) { group }
+        let(:mutation) do
+          graphql_mutation(:create_iteration, params.merge(attributes))
+        end
+
+        let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+      end
 
       context 'when title is not given' do
         let(:attributes) { { start_date: start_date, due_date: end_date } }

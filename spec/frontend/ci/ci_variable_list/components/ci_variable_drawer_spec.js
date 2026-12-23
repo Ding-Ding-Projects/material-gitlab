@@ -13,6 +13,7 @@ import {
   GlPopover,
 } from '@gitlab/ui';
 import { mountExtended, shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import { stubComponent } from 'helpers/stub_component';
 import { helpPagePath } from '~/helpers/help_page_helper';
 import CiEnvironmentsDropdown from '~/ci/common/private/ci_environments_dropdown';
 import CiVariableDrawer from '~/ci/ci_variable_list/components/ci_variable_drawer.vue';
@@ -30,6 +31,7 @@ import {
   variableTypes,
 } from '~/ci/ci_variable_list/constants';
 import HelpIcon from '~/vue_shared/components/help_icon/help_icon.vue';
+import SecretsManagerCtaInVariables from 'ee_component/ci/ci_variable_list/components/secrets_manager_cta_in_variables.vue';
 import { mockTracking } from 'helpers/tracking_helper';
 import { mockVariablesWithScopes } from '../mocks';
 
@@ -38,6 +40,13 @@ describe('CI Variable Drawer', () => {
   let trackingSpy;
 
   const itif = (condition) => (condition ? it : it.skip);
+
+  // In FOSS, `ee_component` resolves to an empty component that declares no props.
+  // Stub it with the props the drawer passes, so the CTA specs run in both editions.
+  const SecretsManagerCtaInVariablesStub = stubComponent(SecretsManagerCtaInVariables, {
+    props: ['entity', 'visible'],
+  });
+  const secretsManagerCtaStubs = { SecretsManagerCtaInVariables: SecretsManagerCtaInVariablesStub };
 
   const mockProjectVariable = mockVariablesWithScopes(projectString)[0];
   const mockProjectVariableFileType = mockVariablesWithScopes(projectString)[1];
@@ -67,6 +76,7 @@ describe('CI Variable Drawer', () => {
     environmentScopeLink: '/help/environments',
     maskableRawRegex,
     maskableRegex,
+    secretsManagerCtaInVariables: { canViewSecrets: false, canStartTrial: true },
   };
 
   const createComponent = ({
@@ -101,12 +111,16 @@ describe('CI Variable Drawer', () => {
   const findKeyField = () => wrapper.findComponent(GlFormCombobox);
   const findVisibilityRadioButtons = () => wrapper.findAllComponents(GlFormRadio);
   const findVisibilityRadioGroup = () => wrapper.findComponent(GlFormRadioGroup);
+  const findMaskedAndHiddenRadio = () =>
+    wrapper.findComponentByTestId('ci-variable-masked-and-hidden-radio');
   const findProtectedCheckbox = () =>
     wrapper.findComponentByTestId('ci-variable-protected-checkbox');
   const findValueField = () => wrapper.findComponentByTestId('ci-variable-value');
   const findInvalidMaskedValueErrorsWrapper = () => wrapper.find('.invalid-feedback');
   const findInvalidMaskedValueErrorList = () => findInvalidMaskedValueErrorsWrapper().find('ul');
   const findHiddenVariableTip = () => wrapper.findByTestId('hidden-variable-tip');
+  const findSecretsManagerCtaInVariables = () =>
+    wrapper.findComponent(SecretsManagerCtaInVariables);
   const findTitle = () => findDrawer().find('h2');
   const findTypeDropdown = () => wrapper.findComponent(GlCollapsibleListbox);
   const findVariablesPrecedenceDocsLink = () =>
@@ -356,71 +370,197 @@ describe('CI Variable Drawer', () => {
         });
       });
 
-      it('hides environment scope dropdown when hideEnvironmentScope is true', () => {
-        createComponent({
-          props: { hideEnvironmentScope: true },
-          stubs: { CiEnvironmentsDropdown },
+      describe('when hideEnvironmentScope is true', () => {
+        beforeEach(() => {
+          createComponent({
+            props: { hideEnvironmentScope: true },
+            stubs: { CiEnvironmentsDropdown },
+          });
         });
 
-        expect(findEnvironmentScopeDropdown().exists()).toBe(false);
+        it('hides environment scope dropdown', () => {
+          expect(findEnvironmentScopeDropdown().exists()).toBe(false);
+        });
       });
 
-      it('disables the environment scope dropdown when areScopedVariablesAvailable is false', () => {
-        createComponent({
-          mountFn: mountExtended,
-          props: { areScopedVariablesAvailable: false },
+      describe('when areScopedVariablesAvailable is false', () => {
+        beforeEach(() => {
+          createComponent({
+            mountFn: mountExtended,
+            props: { areScopedVariablesAvailable: false },
+          });
         });
 
-        expect(findEnvironmentScopeDropdown().exists()).toBe(false);
-        expect(findDisabledEnvironmentScopeDropdown().attributes('readonly')).toBeDefined();
+        it('disables the environment scope dropdown', () => {
+          expect(findEnvironmentScopeDropdown().exists()).toBe(false);
+          expect(findDisabledEnvironmentScopeDropdown().attributes('readonly')).toBeDefined();
+        });
       });
     });
 
     describe('visibility section', () => {
-      it('renders two radio buttons when areHiddenVariablesAvailable is false', () => {
-        createComponent({
-          props: { areHiddenVariablesAvailable: false },
+      describe('when areHiddenVariablesAvailable is false', () => {
+        beforeEach(() => {
+          createComponent({
+            props: { areHiddenVariablesAvailable: false },
+          });
         });
 
-        expect(findVisibilityRadioButtons()).toHaveLength(2);
+        it('renders two radio buttons', () => {
+          expect(findVisibilityRadioButtons()).toHaveLength(2);
+        });
       });
 
-      it('renders three radio buttons when areHiddenVariablesAvailable is true', () => {
-        createComponent({
-          props: { areHiddenVariablesAvailable: true },
+      describe('when areHiddenVariablesAvailable is true', () => {
+        beforeEach(() => {
+          createComponent({
+            props: { areHiddenVariablesAvailable: true },
+          });
         });
 
-        expect(findVisibilityRadioButtons()).toHaveLength(3);
+        it('renders three radio buttons', () => {
+          expect(findVisibilityRadioButtons()).toHaveLength(3);
+        });
+      });
+
+      describe('secrets manager CTA', () => {
+        describe('in add mode', () => {
+          beforeEach(() => {
+            createComponent({
+              props: { areHiddenVariablesAvailable: true },
+              stubs: secretsManagerCtaStubs,
+            });
+          });
+
+          it('is shown for the masked visibility', () => {
+            expect(findVisibilityRadioGroup().attributes('checked')).toBe(VISIBILITY_MASKED);
+            expect(findSecretsManagerCtaInVariables().props('visible')).toBe(true);
+          });
+
+          it('is shown for the masked and hidden visibility', async () => {
+            findVisibilityRadioGroup().vm.$emit('change', VISIBILITY_HIDDEN);
+            await nextTick();
+
+            expect(findSecretsManagerCtaInVariables().props('visible')).toBe(true);
+          });
+
+          it('is hidden for the visible visibility', async () => {
+            findVisibilityRadioGroup().vm.$emit('change', VISIBILITY_VISIBLE);
+            await nextTick();
+
+            expect(findSecretsManagerCtaInVariables().props('visible')).toBe(false);
+          });
+
+          it('stays mounted as the visibility changes, so it is not counted as a new view', async () => {
+            const cta = findSecretsManagerCtaInVariables();
+
+            findVisibilityRadioGroup().vm.$emit('change', VISIBILITY_VISIBLE);
+            await nextTick();
+            findVisibilityRadioGroup().vm.$emit('change', VISIBILITY_MASKED);
+            await nextTick();
+
+            expect(findSecretsManagerCtaInVariables().vm).toBe(cta.vm);
+          });
+        });
+
+        describe('without CTA data', () => {
+          it('is not rendered', () => {
+            createComponent({ provide: { secretsManagerCtaInVariables: null } });
+
+            expect(findSecretsManagerCtaInVariables().exists()).toBe(false);
+          });
+        });
+
+        describe('in edit mode', () => {
+          it.each`
+            description            | masked   | hidden   | visible
+            ${'masked'}            | ${true}  | ${false} | ${true}
+            ${'masked and hidden'} | ${true}  | ${true}  | ${true}
+            ${'visible'}           | ${false} | ${false} | ${false}
+          `('shows: $visible for a $description variable', ({ masked, hidden, visible }) => {
+            createComponent({
+              props: {
+                mode: EDIT_VARIABLE_ACTION,
+                selectedVariable: { ...mockProjectVariable, masked, hidden },
+              },
+              stubs: secretsManagerCtaStubs,
+            });
+
+            expect(findSecretsManagerCtaInVariables().props('visible')).toBe(visible);
+          });
+        });
+
+        describe('when the card opens its modal', () => {
+          beforeEach(() => {
+            createComponent({
+              props: { areHiddenVariablesAvailable: true },
+              stubs: secretsManagerCtaStubs,
+            });
+          });
+
+          describe('when no modal is open', () => {
+            it('closes the drawer on ESC', () => {
+              findDrawer().vm.$emit('close');
+
+              expect(wrapper.emitted('close-form')).toHaveLength(1);
+            });
+          });
+
+          it('keeps the drawer open on ESC while the modal is open, so the variable is not lost', async () => {
+            findSecretsManagerCtaInVariables().vm.$emit('modal-toggle', true);
+            await nextTick();
+
+            findDrawer().vm.$emit('close');
+
+            expect(wrapper.emitted('close-form')).toBeUndefined();
+          });
+
+          it('closes the drawer on ESC again once the modal is dismissed', async () => {
+            findSecretsManagerCtaInVariables().vm.$emit('modal-toggle', true);
+            findSecretsManagerCtaInVariables().vm.$emit('modal-toggle', false);
+            await nextTick();
+
+            findDrawer().vm.$emit('close');
+
+            expect(wrapper.emitted('close-form')).toHaveLength(1);
+          });
+        });
       });
 
       describe('radio button behavior', () => {
-        beforeEach(() => {
-          createComponent({ props: { areHiddenVariablesAvailable: true } });
+        describe('when adding a variable', () => {
+          beforeEach(() => {
+            createComponent({ props: { areHiddenVariablesAvailable: true } });
+          });
+
+          it('is set to masked by default', () => {
+            expect(findVisibilityRadioGroup().attributes('checked')).toBe(VISIBILITY_MASKED);
+          });
         });
 
-        it('is set to masked by default', () => {
-          expect(findVisibilityRadioGroup().attributes('checked')).toBe(VISIBILITY_MASKED);
-        });
-
-        it.each`
+        describe.each`
           description            | masked   | hidden   | expectedVisibility
           ${'visible'}           | ${false} | ${false} | ${VISIBILITY_VISIBLE}
           ${'masked'}            | ${true}  | ${false} | ${VISIBILITY_MASKED}
           ${'masked and hidden'} | ${true}  | ${true}  | ${VISIBILITY_HIDDEN}
         `(
-          'selects $description visibility when masked is $masked and hidden is $hidden',
-          async ({ masked, hidden, expectedVisibility }) => {
-            await createComponent({
-              props: {
-                selectedVariable: {
-                  ...mockProjectVariableFileType,
-                  ...{ masked, hidden },
+          'when masked is $masked and hidden is $hidden',
+          ({ masked, hidden, expectedVisibility }) => {
+            beforeEach(() => {
+              createComponent({
+                props: {
+                  selectedVariable: {
+                    ...mockProjectVariableFileType,
+                    ...{ masked, hidden },
+                  },
+                  mode: EDIT_VARIABLE_ACTION,
                 },
-                mode: EDIT_VARIABLE_ACTION,
-              },
+              });
             });
 
-            expect(findVisibilityRadioGroup().attributes('checked')).toBe(expectedVisibility);
+            it('selects the matching visibility', () => {
+              expect(findVisibilityRadioGroup().attributes('checked')).toBe(expectedVisibility);
+            });
           },
         );
 
@@ -441,106 +581,151 @@ describe('CI Variable Drawer', () => {
         });
       });
 
-      it('is disabled when editing a hidden variable', () => {
-        createComponent({
-          props: {
-            areHiddenVariablesAvailable: true,
-            selectedVariable: { ...mockProjectVariable, hidden: true },
-            mode: EDIT_VARIABLE_ACTION,
-          },
+      describe('when editing a hidden variable', () => {
+        beforeEach(() => {
+          createComponent({
+            props: {
+              areHiddenVariablesAvailable: true,
+              selectedVariable: { ...mockProjectVariable, hidden: true },
+              mode: EDIT_VARIABLE_ACTION,
+            },
+          });
         });
 
-        expect(findVisibilityRadioGroup().attributes().disabled).toBe('true');
+        it('is disabled', () => {
+          expect(findVisibilityRadioGroup().attributes().disabled).toBe('true');
+        });
+      });
+
+      describe('when editing an existing non-hidden variable', () => {
+        beforeEach(() => {
+          createComponent({
+            props: {
+              areHiddenVariablesAvailable: true,
+              selectedVariable: { ...mockProjectVariable, masked: true, hidden: false },
+              mode: EDIT_VARIABLE_ACTION,
+            },
+          });
+        });
+
+        it('disables only the masked and hidden option', () => {
+          expect(findVisibilityRadioGroup().attributes().disabled).toBeUndefined();
+          expect(findMaskedAndHiddenRadio().props('disabled')).toBe(true);
+        });
       });
     });
 
     describe('protected flag', () => {
-      beforeEach(() => {
-        createComponent();
-      });
-
-      it('is true by default when isProtectedByDefault is true', () => {
-        expect(findProtectedCheckbox().attributes('checked')).toBeDefined();
-      });
-
-      it('is not checked when isProtectedByDefault is false', () => {
-        createComponent({ provide: { isProtectedByDefault: false } });
-
-        expect(findProtectedCheckbox().attributes('checked')).toBeUndefined();
-      });
-
-      it('inherits value of selected variable when editing', () => {
-        createComponent({
-          props: {
-            selectedVariable: mockProjectVariableFileType,
-            mode: EDIT_VARIABLE_ACTION,
-          },
+      describe('when isProtectedByDefault is true', () => {
+        beforeEach(() => {
+          createComponent();
         });
 
-        expect(findProtectedCheckbox().attributes('checked')).toBeUndefined();
+        it('is true by default', () => {
+          expect(findProtectedCheckbox().attributes('checked')).toBeDefined();
+        });
+      });
+
+      describe('when isProtectedByDefault is false', () => {
+        beforeEach(() => {
+          createComponent({ provide: { isProtectedByDefault: false } });
+        });
+
+        it('is not checked', () => {
+          expect(findProtectedCheckbox().attributes('checked')).toBeUndefined();
+        });
+      });
+
+      describe('when editing', () => {
+        beforeEach(() => {
+          createComponent({
+            props: {
+              selectedVariable: mockProjectVariableFileType,
+              mode: EDIT_VARIABLE_ACTION,
+            },
+          });
+        });
+
+        it('inherits value of selected variable', () => {
+          expect(findProtectedCheckbox().attributes('checked')).toBeUndefined();
+        });
       });
     });
 
     describe('expanded flag', () => {
-      beforeEach(() => {
-        createComponent();
-      });
-
-      it('is false by default when adding a variable', () => {
-        expect(findExpandedCheckbox().attributes('checked')).toBeUndefined();
-      });
-
-      it('inherits value of selected variable when editing', () => {
-        createComponent({
-          props: {
-            selectedVariable: mockProjectVariable,
-            mode: EDIT_VARIABLE_ACTION,
-          },
+      describe('when adding a variable', () => {
+        beforeEach(() => {
+          createComponent();
         });
 
-        expect(findExpandedCheckbox().attributes('checked')).toBe('true');
+        it('is false by default', () => {
+          expect(findExpandedCheckbox().attributes('checked')).toBeUndefined();
+        });
+
+        it("sets the variable's raw value", async () => {
+          findKeyField().vm.$emit('input', 'NEW_VARIABLE');
+          findExpandedCheckboxComponent().vm.$emit('change', true);
+          findConfirmBtn().vm.$emit('click');
+
+          await nextTick();
+
+          const sentRawValue = wrapper.emitted('add-variable')[0][0].raw;
+          expect(sentRawValue).toBe(!defaultProps.raw);
+        });
+
+        describe('when variable is not expanded (will be evaluated as raw)', () => {
+          it('shows help text', async () => {
+            expect(findExpandedCheckbox().attributes('checked')).toBeUndefined();
+            expect(findDrawer().text()).toContain(
+              'Variable value will be evaluated as raw string.',
+            );
+
+            findExpandedCheckboxComponent().vm.$emit('change', true);
+
+            await nextTick();
+
+            expect(findExpandedCheckbox().attributes('checked')).toBeDefined();
+            expect(findDrawer().text()).not.toContain(
+              'Variable value will be evaluated as raw string.',
+            );
+          });
+        });
+
+        describe('when variable is expanded', () => {
+          beforeEach(async () => {
+            findExpandedCheckboxComponent().vm.$emit('change', true);
+            await nextTick();
+          });
+
+          it('shows help text once the value contains the $ character', async () => {
+            expect(findDrawer().text()).not.toContain(
+              'Unselect "Expand variable reference" if you want to use the variable value as a raw string.',
+            );
+
+            findValueField().vm.$emit('input', '$NEW_VALUE');
+
+            await nextTick();
+
+            expect(findDrawer().text()).toContain(
+              'Unselect "Expand variable reference" if you want to use the variable value as a raw string.',
+            );
+          });
+        });
       });
 
-      it("sets the variable's raw value", async () => {
-        findKeyField().vm.$emit('input', 'NEW_VARIABLE');
-        findExpandedCheckboxComponent().vm.$emit('change', true);
-        findConfirmBtn().vm.$emit('click');
+      describe('when editing', () => {
+        beforeEach(() => {
+          createComponent({
+            props: {
+              selectedVariable: mockProjectVariable,
+              mode: EDIT_VARIABLE_ACTION,
+            },
+          });
+        });
 
-        await nextTick();
-
-        const sentRawValue = wrapper.emitted('add-variable')[0][0].raw;
-        expect(sentRawValue).toBe(!defaultProps.raw);
-      });
-
-      it('shows help text when variable is not expanded (will be evaluated as raw)', async () => {
-        expect(findExpandedCheckbox().attributes('checked')).toBeUndefined();
-        expect(findDrawer().text()).toContain('Variable value will be evaluated as raw string.');
-
-        findExpandedCheckboxComponent().vm.$emit('change', true);
-
-        await nextTick();
-
-        expect(findExpandedCheckbox().attributes('checked')).toBeDefined();
-        expect(findDrawer().text()).not.toContain(
-          'Variable value will be evaluated as raw string.',
-        );
-      });
-
-      it('shows help text when variable is expanded and contains the $ character', async () => {
-        findExpandedCheckboxComponent().vm.$emit('change', true);
-        await nextTick();
-
-        expect(findDrawer().text()).not.toContain(
-          'Unselect "Expand variable reference" if you want to use the variable value as a raw string.',
-        );
-
-        findValueField().vm.$emit('input', '$NEW_VALUE');
-
-        await nextTick();
-
-        expect(findDrawer().text()).toContain(
-          'Unselect "Expand variable reference" if you want to use the variable value as a raw string.',
-        );
+        it('inherits value of selected variable', () => {
+          expect(findExpandedCheckbox().attributes('checked')).toBe('true');
+        });
       });
     });
 
@@ -575,11 +760,8 @@ describe('CI Variable Drawer', () => {
     });
 
     describe('value', () => {
-      beforeEach(() => {
-        createComponent();
-      });
-
       it('can submit empty value', async () => {
+        createComponent();
         findKeyField().vm.$emit('input', 'NEW_VARIABLE');
 
         await nextTick();
@@ -655,7 +837,7 @@ describe('CI Variable Drawer', () => {
           itif(canSubmit)(`can submit when value is ${value} and expanded=${expanded}`, () => {
             /* eslint-disable jest/no-standalone-expect */
             expect(findInvalidMaskedValueErrorList().text()).toBe('');
-            expect(findConfirmBtn().attributes('disabled')).toBeUndefined();
+            expect(findConfirmBtn().attributes('aria-disabled')).toBeUndefined();
             /* eslint-enable jest/no-standalone-expect */
           });
 
@@ -667,7 +849,7 @@ describe('CI Variable Drawer', () => {
 
               /* eslint-disable jest/no-standalone-expect */
               expect(errorText).toBe(`${maskedValidationIssuesTitle} ${validationIssueText}`);
-              expect(findConfirmBtn().attributes('disabled')).toBeDefined();
+              expect(findConfirmBtn().attributes('aria-disabled')).toBe('true');
               /* eslint-enable jest/no-standalone-expect */
             },
           );
@@ -696,6 +878,7 @@ describe('CI Variable Drawer', () => {
       );
 
       it('only sends the tracking event once', async () => {
+        createComponent();
         trackingSpy = mockTracking(undefined, wrapper.element, jest.spyOn);
         findKeyField().vm.$emit('input', 'NEW_VARIABLE');
         findVisibilityRadioGroup().vm.$emit('change', VISIBILITY_MASKED);
@@ -718,79 +901,101 @@ describe('CI Variable Drawer', () => {
         expect(trackingSpy).toHaveBeenCalledTimes(1);
       });
 
-      it('when creating a hidden variable, value field behaves like a masked variable', async () => {
-        createComponent({ mountFn: mountExtended });
+      describe('when creating a hidden variable', () => {
+        beforeEach(async () => {
+          createComponent({ mountFn: mountExtended });
 
-        findKeyField().vm.$emit('input', 'NEW_VARIABLE');
-        findValueField().vm.$emit('input', '~v@lid:symbols.');
-        findVisibilityRadioGroup().vm.$emit('change', VISIBILITY_HIDDEN);
-        findExpandedCheckbox().setChecked(true);
+          findKeyField().vm.$emit('input', 'NEW_VARIABLE');
+          findValueField().vm.$emit('input', '~v@lid:symbols.');
+          findVisibilityRadioGroup().vm.$emit('change', VISIBILITY_HIDDEN);
+          findExpandedCheckbox().setChecked(true);
 
-        await nextTick();
-
-        expect(findHiddenVariableTip().exists()).toBe(false);
-        expect(findInvalidMaskedValueErrorList().text()).toBe('');
-        expect(findConfirmBtn().attributes('disabled')).toBeUndefined();
-
-        findValueField().vm.$emit('input', 'dollar$ign');
-
-        await nextTick();
-
-        expect(findHiddenVariableTip().exists()).toBe(false);
-        expect(findInvalidMaskedValueErrorList().text()).not.toBe('');
-        expect(findConfirmBtn().attributes('disabled')).toBeDefined();
-      });
-
-      it('when editing a hidden variable, value field is replaced with a hint', () => {
-        createComponent({
-          props: {
-            mode: EDIT_VARIABLE_ACTION,
-            selectedVariable: { ...mockProjectVariable, hidden: true },
-          },
+          await nextTick();
         });
 
-        expect(findValueField().exists()).toBe(false);
-        expect(findHiddenVariableTip().text()).toBe('The value is masked and hidden permanently.');
+        it('value field behaves like a masked variable', async () => {
+          expect(findHiddenVariableTip().exists()).toBe(false);
+          expect(findInvalidMaskedValueErrorList().text()).toBe('');
+          expect(findConfirmBtn().attributes('aria-disabled')).toBeUndefined();
+
+          findValueField().vm.$emit('input', 'dollar$ign');
+
+          await nextTick();
+
+          expect(findHiddenVariableTip().exists()).toBe(false);
+          expect(findInvalidMaskedValueErrorList().text()).not.toBe('');
+          expect(findConfirmBtn().attributes('aria-disabled')).toBe('true');
+        });
       });
 
-      describe('full-screen toggle', () => {
+      describe('when editing a hidden variable', () => {
         beforeEach(() => {
-          createComponent();
-        });
-
-        it('renders the full-screen toggle button with correct initial state', () => {
-          const button = findFullScreenToggleButton();
-
-          expect(button.props('icon')).toBe('maximize');
-          expect(button.attributes('aria-label')).toBe('Go full screen');
-          expect(button.attributes('title')).toBe('Go full screen');
-        });
-
-        it('toggles icon, aria-label, and title when button is clicked', async () => {
-          const button = findFullScreenToggleButton();
-
-          await button.vm.$emit('click');
-
-          expect(button.props('icon')).toBe('minimize');
-          expect(button.attributes('aria-label')).toBe('Exit full screen');
-          expect(button.attributes('title')).toBe('Exit full screen');
-
-          await button.vm.$emit('click');
-
-          expect(button.props('icon')).toBe('maximize');
-          expect(button.attributes('aria-label')).toBe('Go full screen');
-          expect(button.attributes('title')).toBe('Go full screen');
-        });
-
-        it('does not show full-screen button when editing a hidden variable', () => {
           createComponent({
             props: {
               mode: EDIT_VARIABLE_ACTION,
               selectedVariable: { ...mockProjectVariable, hidden: true },
             },
           });
+        });
 
-          expect(findFullScreenToggleButton().exists()).toBe(false);
+        it('value field is replaced with a hint', () => {
+          expect(findValueField().exists()).toBe(false);
+          expect(findHiddenVariableTip().text()).toBe(
+            'The value is masked and hidden permanently.',
+          );
+        });
+      });
+
+      describe('full-screen toggle', () => {
+        describe('when adding a variable', () => {
+          beforeEach(() => {
+            createComponent();
+          });
+
+          it('renders the full-screen toggle button with correct initial state', () => {
+            const button = findFullScreenToggleButton();
+
+            expect(button.props('icon')).toBe('maximize');
+            expect(button.attributes('aria-label')).toBe('Go full screen');
+            expect(button.attributes('title')).toBe('Go full screen');
+          });
+
+          describe('when button is clicked', () => {
+            let button;
+
+            beforeEach(async () => {
+              button = findFullScreenToggleButton();
+
+              await button.vm.$emit('click');
+            });
+
+            it('toggles icon, aria-label, and title', async () => {
+              expect(button.props('icon')).toBe('minimize');
+              expect(button.attributes('aria-label')).toBe('Exit full screen');
+              expect(button.attributes('title')).toBe('Exit full screen');
+
+              await button.vm.$emit('click');
+
+              expect(button.props('icon')).toBe('maximize');
+              expect(button.attributes('aria-label')).toBe('Go full screen');
+              expect(button.attributes('title')).toBe('Go full screen');
+            });
+          });
+        });
+
+        describe('when editing a hidden variable', () => {
+          beforeEach(() => {
+            createComponent({
+              props: {
+                mode: EDIT_VARIABLE_ACTION,
+                selectedVariable: { ...mockProjectVariable, hidden: true },
+              },
+            });
+          });
+
+          it('does not show full-screen button', () => {
+            expect(findFullScreenToggleButton().exists()).toBe(false);
+          });
         });
       });
     });
@@ -804,16 +1009,20 @@ describe('CI Variable Drawer', () => {
       expect(wrapper.emitted('search-environment-scope')).toEqual([['']]);
     });
 
-    it('emits `close-form` when closing the drawer', async () => {
-      createComponent();
+    describe('when closing the drawer', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(wrapper.emitted('close-form')).toBeUndefined();
+      it('emits `close-form`', async () => {
+        expect(wrapper.emitted('close-form')).toBeUndefined();
 
-      findDrawer().vm.$emit('close');
+        findDrawer().vm.$emit('close');
 
-      await nextTick();
+        await nextTick();
 
-      expect(wrapper.emitted('close-form')).toHaveLength(1);
+        expect(wrapper.emitted('close-form')).toHaveLength(1);
+      });
     });
 
     describe('when adding a variable', () => {

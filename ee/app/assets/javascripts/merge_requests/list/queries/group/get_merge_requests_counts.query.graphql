@@ -1,3 +1,4 @@
+# @feature_category: code_review_workflow
 query getGroupMergeRequestsCountEE(
   $fullPath: ID!
   $search: String
@@ -24,6 +25,10 @@ query getGroupMergeRequestsCountEE(
   $subscribed: SubscriptionStatus
   $mergedBefore: Time
   $mergedAfter: Time
+  $createdAfter: Time
+  $createdBefore: Time
+  $updatedAfter: Time
+  $updatedBefore: Time
   $not: MergeRequestsResolverNegatedParams
   $or: UnionedMergeRequestFilterInput
   $maxCount: Int
@@ -56,6 +61,10 @@ query getGroupMergeRequestsCountEE(
       subscribed: $subscribed
       mergedBefore: $mergedBefore
       mergedAfter: $mergedAfter
+      createdAfter: $createdAfter
+      createdBefore: $createdBefore
+      updatedAfter: $updatedAfter
+      updatedBefore: $updatedBefore
       not: $not
       or: $or
       includeSubgroups: true
@@ -88,6 +97,10 @@ query getGroupMergeRequestsCountEE(
       subscribed: $subscribed
       mergedBefore: $mergedBefore
       mergedAfter: $mergedAfter
+      createdAfter: $createdAfter
+      createdBefore: $createdBefore
+      updatedAfter: $updatedAfter
+      updatedBefore: $updatedBefore
       not: $not
       or: $or
       includeSubgroups: true
@@ -120,6 +133,10 @@ query getGroupMergeRequestsCountEE(
       subscribed: $subscribed
       mergedBefore: $mergedBefore
       mergedAfter: $mergedAfter
+      createdAfter: $createdAfter
+      createdBefore: $createdBefore
+      updatedAfter: $updatedAfter
+      updatedBefore: $updatedBefore
       not: $not
       or: $or
       includeSubgroups: true
@@ -152,6 +169,10 @@ query getGroupMergeRequestsCountEE(
       subscribed: $subscribed
       mergedBefore: $mergedBefore
       mergedAfter: $mergedAfter
+      createdAfter: $createdAfter
+      createdBefore: $createdBefore
+      updatedAfter: $updatedAfter
+      updatedBefore: $updatedBefore
       not: $not
       or: $or
       includeSubgroups: true

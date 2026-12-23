@@ -136,10 +136,14 @@ describe('IterationCadenceListItem component', () => {
   const expand = (cadence = automaticIterationCadence) =>
     wrapper.findByRole('button', { text: cadence.title }).trigger('click');
 
-  it('does not query iterations when component mounted', async () => {
-    await createComponent();
+  describe('when component mounted', () => {
+    beforeEach(async () => {
+      await createComponent();
+    });
 
-    expect(querySuccessHandler).not.toHaveBeenCalled();
+    it('does not query iterations', () => {
+      expect(querySuccessHandler).not.toHaveBeenCalled();
+    });
   });
 
   it.each([
@@ -181,25 +185,29 @@ describe('IterationCadenceListItem component', () => {
     );
   });
 
-  it.each`
+  describe.each`
     iterationState | text
     ${'opened'}    | ${'No open iterations.'}
     ${'closed'}    | ${'No closed iterations.'}
     ${'all'}       | ${'No iterations in cadence.'}
   `(
-    'shows empty text when no results for list of %s iterations',
-    async ({ iterationState, text }) => {
-      await createComponent({
-        queryHandler: jest.fn().mockResolvedValue(queryEmptyResponse),
-        props: {
-          iterationState,
-        },
+    'when there are no results for the list of $iterationState iterations',
+    ({ iterationState, text }) => {
+      beforeEach(async () => {
+        await createComponent({
+          queryHandler: jest.fn().mockResolvedValue(queryEmptyResponse),
+          props: {
+            iterationState,
+          },
+        });
+        expand();
+        await waitForPromises();
       });
-      expand();
-      await waitForPromises();
 
-      expect(findCrudComponent().props('is-loading')).toBe(undefined);
-      expect(wrapper.text()).toContain(text);
+      it('shows empty text', () => {
+        expect(findCrudComponent().props('is-loading')).toBe(undefined);
+        expect(wrapper.text()).toContain(text);
+      });
     },
   );
 
@@ -214,24 +222,25 @@ describe('IterationCadenceListItem component', () => {
     expect(findAddIterationButton().exists()).toBe(false);
   });
 
-  it.each([
-    ['hides', false],
-    ['shows', true],
-  ])(
-    '%s Add iteration button when canCreateIteration is %s for manual cadence',
-    async (_, canCreateIteration) => {
-      await createComponent({
-        props: {
-          automatic: false,
-        },
-        canCreateIteration,
-        canEditCadence: true,
-        queryHandler: jest.fn().mockResolvedValue(queryEmptyResponse),
+  describe.each([false, true])(
+    'for a manual cadence when canCreateIteration is %s',
+    (canCreateIteration) => {
+      beforeEach(async () => {
+        await createComponent({
+          props: {
+            automatic: false,
+          },
+          canCreateIteration,
+          canEditCadence: true,
+          queryHandler: jest.fn().mockResolvedValue(queryEmptyResponse),
+        });
+        expand();
+        await waitForPromises();
       });
-      expand();
-      await waitForPromises();
 
-      expect(findAddIterationButton().exists()).toBe(canCreateIteration);
+      it(`${canCreateIteration ? 'shows' : 'hides'} Add iteration button`, () => {
+        expect(findAddIterationButton().exists()).toBe(canCreateIteration);
+      });
     },
   );
 
@@ -349,27 +358,31 @@ describe('IterationCadenceListItem component', () => {
     expect(findLoadMoreButton().props('loading')).toBe(true);
   });
 
-  it('hides load more button when there is no next page', async () => {
-    await createComponent({
-      queryHandler: jest.fn().mockResolvedValue({
-        data: {
-          namespace: {
-            ...querySuccessResponse.data.namespace,
-            iterations: {
-              ...querySuccessResponse.data.namespace.iterations,
-              pageInfo: {
-                ...querySuccessResponse.data.namespace.iterations.pageInfo,
-                hasNextPage: false,
+  describe('when there is no next page', () => {
+    beforeEach(async () => {
+      await createComponent({
+        queryHandler: jest.fn().mockResolvedValue({
+          data: {
+            namespace: {
+              ...querySuccessResponse.data.namespace,
+              iterations: {
+                ...querySuccessResponse.data.namespace.iterations,
+                pageInfo: {
+                  ...querySuccessResponse.data.namespace.iterations.pageInfo,
+                  hasNextPage: false,
+                },
               },
             },
           },
-        },
-      }),
+        }),
+      });
+      expand();
+      await waitForPromises();
     });
-    expand();
-    await waitForPromises();
 
-    expect(findLoadMoreButton().exists()).toBe(false);
+    it('hides load more button', () => {
+      expect(findLoadMoreButton().exists()).toBe(false);
+    });
   });
 
   const findPaginationLegend = () => wrapper.findByTestId('iterations-pagination-legend');
@@ -435,26 +448,35 @@ describe('IterationCadenceListItem component', () => {
     });
   });
 
-  it('hides dropdown when canEditCadence is false', async () => {
-    await createComponent({ canEditCadence: false });
+  describe('when canEditCadence is false', () => {
+    beforeEach(async () => {
+      await createComponent({ canEditCadence: false });
+    });
 
-    expect(findDisclosureDropdown().exists()).toBe(false);
+    it('hides dropdown', () => {
+      expect(findDisclosureDropdown().exists()).toBe(false);
+    });
   });
 
-  it('shows dropdown when canEditCadence is true', async () => {
-    await createComponent({ canEditCadence: true });
+  describe('when canEditCadence is true', () => {
+    beforeEach(async () => {
+      await createComponent({ canEditCadence: true });
+    });
 
-    expect(findDisclosureDropdown().exists()).toBe(true);
+    it('shows dropdown', () => {
+      expect(findDisclosureDropdown().exists()).toBe(true);
+    });
   });
 
-  it.each([
-    ['hides', false],
-    ['shows', true],
-  ])('%s status badge when showStateBadge is %s', async (_, showStateBadge) => {
-    await createComponent({ props: { showStateBadge } });
-    expand();
-    await waitForPromises();
+  describe.each([false, true])('when showStateBadge is %s', (showStateBadge) => {
+    beforeEach(async () => {
+      await createComponent({ props: { showStateBadge } });
+      expand();
+      await waitForPromises();
+    });
 
-    expect(wrapper.findComponent(TimeboxStatusBadge).exists()).toBe(showStateBadge);
+    it(`${showStateBadge ? 'shows' : 'hides'} status badge`, () => {
+      expect(wrapper.findComponent(TimeboxStatusBadge).exists()).toBe(showStateBadge);
+    });
   });
 });

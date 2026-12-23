@@ -26,14 +26,14 @@ export default {
           `before:gl-absolute before:gl-bottom-0 before:gl-left-[calc(50%-1px)] before:gl-top-[16px] before:gl-z-[-1] before:gl-w-[2px] before:gl-bg-default before:gl-content-['']`
         "
       >
-        <slot name="avatar"></slot>
+        <slot name="avatar" />
       </div>
       <div class="gl-min-w-0 gl-flex-1">
-        <slot name="content"></slot>
+        <slot name="content" />
       </div>
     </div>
     <div v-else>
-      <slot name="content"></slot>
+      <slot name="content" />
     </div>
   </li>
 </template>

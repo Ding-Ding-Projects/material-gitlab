@@ -24,6 +24,7 @@ describe('FrameworkBadge component', () => {
     routerPushMock = jest.fn();
     return shallowMount(FrameworkBadge, {
       propsData: {
+        popoverMode: 'details',
         ...props,
       },
       provide: {
@@ -73,66 +74,113 @@ describe('FrameworkBadge component', () => {
   });
 
   describe('CSP framework detection', () => {
-    it('shows CSP framework message when framework is from different namespace', () => {
-      const cspFramework = {
-        ...complianceFramework,
-        namespaceId: 'gid://gitlab/Group/2',
-      };
+    describe('when framework is from different namespace', () => {
+      beforeEach(() => {
+        const cspFramework = {
+          ...complianceFramework,
+          namespace: { id: 'gid://gitlab/Group/2' },
+        };
+        wrapper = createComponent(
+          { framework: cspFramework, popoverMode: 'details' },
+          { namespaceId: 'gid://gitlab/Group/1' },
+        );
+      });
 
-      wrapper = createComponent(
-        { framework: cspFramework, popoverMode: 'details' },
-        { namespaceId: 'gid://gitlab/Group/1' },
-      );
-
-      expect(findTooltip().text()).toContain('Instance level compliance framework');
+      it('shows CSP framework message', () => {
+        expect(findTooltip().text()).toContain('Instance level compliance framework');
+      });
     });
 
-    it('does not show CSP framework message when framework is from same namespace', () => {
-      const localFramework = {
-        ...complianceFramework,
-        namespaceId: 'gid://gitlab/Group/1',
-      };
+    describe('when framework is from same namespace', () => {
+      beforeEach(() => {
+        const localFramework = {
+          ...complianceFramework,
+          namespace: { id: 'gid://gitlab/Group/1' },
+        };
+        wrapper = createComponent(
+          { framework: localFramework, popoverMode: 'details' },
+          { namespaceId: 'gid://gitlab/Group/1' },
+        );
+      });
 
-      wrapper = createComponent(
-        { framework: localFramework, popoverMode: 'details' },
-        { namespaceId: 'gid://gitlab/Group/1' },
-      );
-
-      expect(findTooltip().text()).not.toContain('Instance level compliance framework');
+      it('does not show CSP framework message', () => {
+        expect(findTooltip().text()).not.toContain('Instance level compliance framework');
+      });
     });
 
-    it('does not show CSP framework message when framework has no namespaceId', () => {
-      const frameworkWithoutNamespace = {
-        ...complianceFramework,
-        namespaceId: null,
-      };
+    describe('when framework namespace is null for a private CSP group', () => {
+      beforeEach(() => {
+        const privateCspFramework = {
+          ...complianceFramework,
+          namespaceId: 'gid://gitlab/Group/2',
+          namespace: null,
+        };
+        wrapper = createComponent(
+          { framework: privateCspFramework, popoverMode: 'details' },
+          { namespaceId: 'gid://gitlab/Group/1' },
+        );
+      });
 
-      wrapper = createComponent(
-        { framework: frameworkWithoutNamespace, popoverMode: 'details' },
-        { namespaceId: 'gid://gitlab/Group/1' },
-      );
-
-      expect(findTooltip().text()).not.toContain('Instance level compliance framework');
+      it('shows CSP framework message', () => {
+        expect(findTooltip().text()).toContain('Instance level compliance framework');
+      });
     });
 
-    it('does not show CSP framework message when namespaceId is not injected', () => {
-      const cspFramework = {
-        ...complianceFramework,
-        namespaceId: 'gid://gitlab/Group/2',
-      };
+    describe('when framework namespace is null during rolling upgrade', () => {
+      beforeEach(() => {
+        const localFramework = {
+          ...complianceFramework,
+          namespaceId: 'gid://gitlab/Group/1',
+          namespace: null,
+        };
+        wrapper = createComponent(
+          { framework: localFramework, popoverMode: 'details' },
+          { namespaceId: 'gid://gitlab/Group/1' },
+        );
+      });
 
-      wrapper = createComponent(
-        { framework: cspFramework, popoverMode: 'details' },
-        { namespaceId: null },
-      );
+      it('does not show CSP framework message', () => {
+        expect(findTooltip().text()).not.toContain('Instance level compliance framework');
+      });
+    });
 
-      expect(findTooltip().text()).not.toContain('Instance level compliance framework');
+    describe('when framework has no namespace field', () => {
+      beforeEach(() => {
+        const frameworkWithoutNamespace = {
+          ...complianceFramework,
+        };
+        wrapper = createComponent(
+          { framework: frameworkWithoutNamespace, popoverMode: 'details' },
+          { namespaceId: 'gid://gitlab/Group/1' },
+        );
+      });
+
+      it('does not show CSP framework message', () => {
+        expect(findTooltip().text()).not.toContain('Instance level compliance framework');
+      });
+    });
+
+    describe('when namespaceId is not injected', () => {
+      beforeEach(() => {
+        const cspFramework = {
+          ...complianceFramework,
+          namespace: { id: 'gid://gitlab/Group/2' },
+        };
+        wrapper = createComponent(
+          { framework: cspFramework, popoverMode: 'details' },
+          { namespaceId: null },
+        );
+      });
+
+      it('does not show CSP framework message', () => {
+        expect(findTooltip().text()).not.toContain('Instance level compliance framework');
+      });
     });
 
     it('correctly identifies CSP framework using numeric IDs', () => {
       const cspFramework = {
         ...complianceFramework,
-        namespaceId: 'gid://gitlab/Group/999',
+        namespace: { id: 'gid://gitlab/Group/999' },
       };
 
       wrapper = createComponent(
@@ -146,41 +194,54 @@ describe('FrameworkBadge component', () => {
   });
 
   describe('navigation behavior', () => {
-    it('navigates to edit page when edit button is clicked', async () => {
-      wrapper = createComponent({ framework: complianceFramework, popoverMode: 'edit' });
+    describe('when edit button is clicked', () => {
+      beforeEach(async () => {
+        wrapper = createComponent({ framework: complianceFramework, popoverMode: 'edit' });
+        await findCtaButton().vm.$emit('click', new MouseEvent('click'));
+      });
 
-      await findCtaButton().vm.$emit('click', new MouseEvent('click'));
-      expect(routerPushMock).toHaveBeenCalledWith({
-        name: ROUTE_EDIT_FRAMEWORK,
-        params: {
-          id: getIdFromGraphQLId(complianceFramework.id),
-        },
+      it('navigates to edit page', () => {
+        expect(routerPushMock).toHaveBeenCalledWith({
+          name: ROUTE_EDIT_FRAMEWORK,
+          params: {
+            id: getIdFromGraphQLId(complianceFramework.id),
+          },
+        });
       });
     });
 
-    it('navigates to framework details when view details is clicked', async () => {
-      wrapper = createComponent({ framework: complianceFramework, popoverMode: 'details' });
+    describe('when view details is clicked', () => {
+      beforeEach(async () => {
+        wrapper = createComponent({ framework: complianceFramework, popoverMode: 'details' });
+        await findCtaButton().vm.$emit('click', new MouseEvent('click'));
+      });
 
-      await findCtaButton().vm.$emit('click', new MouseEvent('click'));
-      expect(routerPushMock).toHaveBeenCalledWith({
-        name: ROUTE_FRAMEWORKS,
-        query: {
-          id: getIdFromGraphQLId(complianceFramework.id),
-        },
+      it('navigates to framework details', () => {
+        expect(routerPushMock).toHaveBeenCalledWith({
+          name: ROUTE_FRAMEWORKS,
+          query: {
+            id: getIdFromGraphQLId(complianceFramework.id),
+          },
+        });
       });
     });
 
-    it('navigates to viewDetailsUrl when provided', async () => {
+    describe('when viewDetailsUrl is provided', () => {
       const viewDetailsUrl = 'http://example.com/framework-details';
-      wrapper = createComponent({
-        framework: complianceFramework,
-        popoverMode: 'details',
-        viewDetailsUrl,
+
+      beforeEach(async () => {
+        wrapper = createComponent({
+          framework: complianceFramework,
+          popoverMode: 'details',
+          viewDetailsUrl,
+        });
+        await findCtaButton().vm.$emit('click', new MouseEvent('click'));
       });
 
-      await findCtaButton().vm.$emit('click', new MouseEvent('click'));
-      expect(visitUrl).toHaveBeenCalledWith(viewDetailsUrl);
-      expect(routerPushMock).not.toHaveBeenCalled();
+      it('navigates to viewDetailsUrl', () => {
+        expect(visitUrl).toHaveBeenCalledWith(viewDetailsUrl);
+        expect(routerPushMock).not.toHaveBeenCalled();
+      });
     });
   });
 
@@ -195,50 +256,74 @@ describe('FrameworkBadge component', () => {
       expect(findTooltip().text()).toContain(complianceFramework.description);
     });
 
-    it('renders the default addition when the framework is default', () => {
-      wrapper = createComponent({ framework: { ...complianceFramework, default: true } });
-
-      expect(findLabel().props('title')).toEqual(`${complianceFramework.name} (default)`);
-    });
-
-    it('renders the truncated text when the framework name is long', () => {
-      wrapper = createComponent({
-        framework: {
-          ...complianceFramework,
-          name: 'A really long standard regulation name that will not fit in one line',
-          default: false,
-        },
+    describe('when the framework is default', () => {
+      beforeEach(() => {
+        wrapper = createComponent({ framework: { ...complianceFramework, default: true } });
       });
 
-      expect(findLabel().props('title')).toEqual('A really long standard regulat...');
+      it('renders the default addition', () => {
+        expect(findLabel().props('title')).toEqual(`${complianceFramework.name} (default)`);
+      });
     });
 
-    it('does not render the default addition when the framework is default but component is configured to hide the badge', () => {
-      wrapper = createComponent({
-        framework: { ...complianceFramework, default: true },
-        showDefault: false,
+    describe('when the framework name is long', () => {
+      beforeEach(() => {
+        wrapper = createComponent({
+          framework: {
+            ...complianceFramework,
+            name: 'A really long standard regulation name that will not fit in one line',
+            default: false,
+          },
+        });
       });
 
-      expect(findLabel().props('title')).toEqual(complianceFramework.name);
+      it('renders the truncated text', () => {
+        expect(findLabel().props('title')).toEqual('A really long standard regulat...');
+      });
     });
 
-    it('does not render the default addition when the framework is not default', () => {
-      wrapper = createComponent({ framework: complianceFramework });
+    describe('when the framework is default but component is configured to hide the badge', () => {
+      beforeEach(() => {
+        wrapper = createComponent({
+          framework: { ...complianceFramework, default: true },
+          showDefault: false,
+        });
+      });
 
-      expect(findLabel().props('title')).toEqual(complianceFramework.name);
+      it('does not render the default addition', () => {
+        expect(findLabel().props('title')).toEqual(complianceFramework.name);
+      });
     });
 
-    it('renders closeable label when closeable is true', () => {
-      wrapper = createComponent({ framework: complianceFramework, closeable: true });
+    describe('when the framework is not default', () => {
+      beforeEach(() => {
+        wrapper = createComponent({ framework: complianceFramework });
+      });
 
-      expect(findLabel().props('showCloseButton')).toBe(true);
+      it('does not render the default addition', () => {
+        expect(findLabel().props('title')).toEqual(complianceFramework.name);
+      });
     });
 
-    it('emits close event when label close button is clicked', async () => {
-      wrapper = createComponent({ framework: complianceFramework, closeable: true });
+    describe('when closeable is true', () => {
+      beforeEach(() => {
+        wrapper = createComponent({ framework: complianceFramework, closeable: true });
+      });
 
-      await findLabel().vm.$emit('close');
-      expect(wrapper.emitted('close')).toHaveLength(1);
+      it('renders closeable label', () => {
+        expect(findLabel().props('showCloseButton')).toBe(true);
+      });
+    });
+
+    describe('when label close button is clicked', () => {
+      beforeEach(async () => {
+        wrapper = createComponent({ framework: complianceFramework, closeable: true });
+        await findLabel().vm.$emit('close');
+      });
+
+      it('emits close event', () => {
+        expect(wrapper.emitted('close')).toHaveLength(1);
+      });
     });
   });
 });

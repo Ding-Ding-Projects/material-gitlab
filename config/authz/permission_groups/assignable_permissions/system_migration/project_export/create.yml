@@ -2,6 +2,8 @@
 name: create_project_export
 description: Grants the ability to start project exports
 deprecated: true
+replaced_by:
+  - create_export
 boundaries:
   - project
 available_for:

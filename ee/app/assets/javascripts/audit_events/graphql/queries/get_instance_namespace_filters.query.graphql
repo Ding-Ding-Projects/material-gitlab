@@ -1,3 +1,4 @@
+# @feature_category: audit_events
 query getInstanceNamespaceFilters($search: String) {
   groups(search: $search) {
     nodes {

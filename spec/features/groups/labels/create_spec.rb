@@ -15,7 +15,7 @@ RSpec.describe 'Create a group label', :js, feature_category: :team_planning do
 
   it 'renders the breadcrumbs', :aggregate_failures do
     within_testid('breadcrumb-links') do
-      expect(page).to have_content("#{group.name} Labels New label")
+      expect(page).to have_text("#{group.name} Labels New label")
 
       expect(page).to have_link(group.name, href: group_path(group))
       expect(page).to have_link('Labels', href: group_labels_path(group))
@@ -27,7 +27,7 @@ RSpec.describe 'Create a group label', :js, feature_category: :team_planning do
     fill_in 'Title', with: 'test-label'
     click_button 'Create label'
 
-    expect(page).to have_content 'test-label'
+    expect(page).to have_text 'test-label'
     expect(page).to have_current_path(group_labels_path(group), ignore_query: true)
   end
 

@@ -1,3 +1,4 @@
+# @feature_category: quality_management
 mutation createTestCase($createTestCaseInput: CreateTestCaseInput!) {
   createTestCase(input: $createTestCaseInput) {
     clientMutationId

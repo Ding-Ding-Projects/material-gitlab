@@ -38,14 +38,14 @@ RSpec.shared_examples 'base SamlProvider service' do
     audit_event_messages = [
       %r{enabled changed([\w\s]*)to true},
       %r{certificate_fingerprint changed([\w\W\s]*)to #{fingerprint}},
-      %r{sso_url changed([\w\W\s]*)to https:\/\/test},
+      %r{sso_url changed([\w\W\s]*)to https://test},
       %r{enforced_sso changed([\w\s]*)to true}
     ]
 
-    audit_events = AuditEventReader.last(4)
+    actual_messages = AuditEventReader.last(4).map { |e| e.details[:custom_message] }
 
-    audit_event_messages.each_with_index do |expected_message, index|
-      expect(audit_events[index].details[:custom_message]).to match(expected_message)
+    audit_event_messages.each do |expected_message|
+      expect(actual_messages).to include(a_string_matching(expected_message))
     end
   end
 
@@ -75,7 +75,7 @@ RSpec.shared_examples 'base SamlProvider service' do
         end.to change { group.saml_provider&.default_membership_role }.to(member_role.base_access_level)
           .and change { group.saml_provider&.member_role }.to(member_role)
 
-        audit_event_details = AuditEventReader.last(2).pluck(:details)
+        audit_event_details = AuditEventReader.all.pluck(:details)
         expect(audit_event_details).to include(hash_including(custom_message: /default_membership_role changed([\w\s]*)to 30/))
         expect(audit_event_details).to include(hash_including(custom_message: /member_role_id changed([\w\s]*)to #{member_role.id}/))
       end

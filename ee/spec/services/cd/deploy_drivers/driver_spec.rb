@@ -40,7 +40,6 @@ RSpec.describe Cd::DeployDrivers::Driver, feature_category: :continuous_delivery
       step_types = driver.steps_schema['oneOf'].map { |schema| schema.dig('properties', 'type', 'const') }
 
       expect(step_types).to contain_exactly(
-        'com.gitlab.cd.argo.rolling.deploy',
         'com.gitlab.cd.argo.canary.deploy',
         'com.gitlab.cd.argo.canary.promote'
       )

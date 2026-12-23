@@ -102,7 +102,8 @@ export default {
     labels: {
       query: getCustomStageLabels,
       skip() {
-        return !this.requiresLabel;
+        // Projects in a personal namespace have no group, so there are no group labels to offer.
+        return !this.requiresLabel || !this.groupPath;
       },
       debounce: DEFAULT_DEBOUNCE_AND_THROTTLE_MS,
       variables() {

@@ -20,7 +20,8 @@ RSpec.describe 'Code Suggestions acceptance by language (GraphQL fixtures)', :cl
   let(:shown_event) { Ai::UsageEvent.events[:code_suggestion_shown_in_ide] }
   let(:accepted_event) { Ai::UsageEvent.events[:code_suggestion_accepted_in_ide] }
 
-  query_path = 'analytics/dashboards/ai_impact/graphql/code_suggestions_acceptance_by_language.query.graphql'
+  query_path =
+    'explore/analytics_dashboards/metrics/ai_impact/graphql/code_suggestions_acceptance_by_language.query.graphql'
 
   def seed_suggestions(suggestions)
     events = suggestions.flat_map do |suggestion|
@@ -41,13 +42,13 @@ RSpec.describe 'Code Suggestions acceptance by language (GraphQL fixtures)', :cl
       user_id: user.id,
       event: event,
       timestamp: timestamp,
-      namespace_path: project.project_namespace.traversal_path(with_organization: false),
+      traversal_path: project.project_namespace.traversal_path(with_organization: true),
       extras: extras
     }
   end
 
   def generate_fixture(query_path)
-    query = get_graphql_query_as_string(query_path)
+    query = get_graphql_query_as_string(query_path, ee: true)
 
     post_graphql(query, current_user: current_user,
       variables: { fullPath: group.full_path, startDate: start_date, endDate: end_date })

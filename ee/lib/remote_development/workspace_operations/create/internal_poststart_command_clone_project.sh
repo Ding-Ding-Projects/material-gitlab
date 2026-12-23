@@ -25,7 +25,7 @@ clone_depth_option="%<clone_depth_option>s"
 depth_msg="${clone_depth_option:+ with \"${clone_depth_option}\" option}"
 
 echo "$(date -Iseconds): Cloning project${depth_msg}"
-git clone $clone_depth_option --branch "%<project_ref>s" "%<project_url>s" "%<clone_dir>s"
+git clone $clone_depth_option --branch %<project_ref>s "%<project_url>s" "%<clone_dir>s"
 exit_code=$?
 
 # Once cloning is successful, create the file which is used in the check above.

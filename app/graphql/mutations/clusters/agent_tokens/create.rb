@@ -5,6 +5,7 @@ module Mutations
     module AgentTokens
       class Create < BaseMutation
         graphql_name 'ClusterAgentTokenCreate'
+        feature_category :deployment_management
 
         authorize :create_cluster
         authorize_granular_token permissions: :create_cluster_agent_token,

@@ -27,10 +27,6 @@ module AuditEvents
       end
     end
 
-    def entity_is_group_or_project?
-      %w[Group Project].include?(entity_type)
-    end
-
     private
 
     def can_stream_to_external_destination?(event_name)

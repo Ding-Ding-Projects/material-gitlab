@@ -18,7 +18,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::CreatePipelineService, f
     end
 
     describe "#pipeline_scan_config" do
-      subject { service.pipeline_scan_config }
+      subject(:pipeline_scan_config) { service.pipeline_scan_config }
 
       context "with pipeline scan types" do
         let(:actions) do
@@ -27,7 +27,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::CreatePipelineService, f
         end
 
         specify do
-          expect(subject.keys).to eq(%i[secret-detection-0 container-scanning-1 variables])
+          expect(pipeline_scan_config.keys).to eq(%i[secret-detection-0 container-scanning-1 variables])
         end
       end
 
@@ -37,13 +37,13 @@ RSpec.describe Security::SecurityOrchestrationPolicies::CreatePipelineService, f
         end
 
         specify do
-          expect(subject.keys).to be_empty
+          expect(pipeline_scan_config.keys).to be_empty
         end
       end
     end
 
-    describe "#on_demand_scan_config" do
-      subject { service.on_demand_config }
+    describe "#on_demand_config" do
+      subject(:on_demand_config) { service.on_demand_config }
 
       context "with pipeline scan types" do
         let(:actions) do
@@ -52,7 +52,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::CreatePipelineService, f
         end
 
         specify do
-          expect(subject.keys).to be_empty
+          expect(on_demand_config.keys).to be_empty
         end
       end
 
@@ -62,7 +62,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::CreatePipelineService, f
         end
 
         specify do
-          expect(subject.keys).to eq(%i[dast-on-demand-0 variables])
+          expect(on_demand_config.keys).to eq(%i[dast-on-demand-0 variables])
         end
       end
     end
@@ -205,9 +205,9 @@ RSpec.describe Security::SecurityOrchestrationPolicies::CreatePipelineService, f
         end
 
         context "with associated DAST profiles" do
-          let!(:dast_site_profile) { create(:dast_site_profile, :with_dast_submit_field, project: project) }
-          let!(:dast_scanner_profile) { create(:dast_scanner_profile, project: project, spider_timeout: 42, target_timeout: 21) }
-          let!(:dast_profile) { create(:dast_profile, project: project, dast_site_profile: dast_site_profile, dast_scanner_profile: dast_scanner_profile) }
+          let_it_be(:dast_site_profile) { create(:dast_site_profile, :with_dast_submit_field, project: project) }
+          let_it_be(:dast_scanner_profile) { create(:dast_scanner_profile, project: project, spider_timeout: 42, target_timeout: 21) }
+          let_it_be(:dast_profile) { create(:dast_profile, project: project, dast_site_profile: dast_site_profile, dast_scanner_profile: dast_scanner_profile) }
 
           let(:actions) do
             [{ scan: "dast",
@@ -429,8 +429,8 @@ RSpec.describe Security::SecurityOrchestrationPolicies::CreatePipelineService, f
         end
 
         context 'with a previous scan' do
-          let(:last_scan_pipeline_sha) { '0beec7b5ea3f0fdbc95d0dd47f3c5bc275da8a33' }
-          let(:last_scan_pipeline) do
+          let_it_be(:last_scan_pipeline_sha) { '0beec7b5ea3f0fdbc95d0dd47f3c5bc275da8a33' }
+          let_it_be(:last_scan_pipeline) do
             create(
               :ci_pipeline,
               :success,
@@ -454,7 +454,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::CreatePipelineService, f
             ]
           end
 
-          before do
+          before_all do
             create(:security_scan, :latest_successful, scan_type: :secret_detection, pipeline: last_scan_pipeline, project: project)
           end
 
@@ -488,6 +488,8 @@ RSpec.describe Security::SecurityOrchestrationPolicies::CreatePipelineService, f
             before do
               allow(project.repository).to receive(:commit).with(branch).and_return(nil)
               allow(project.repository).to receive(:commit).with("refs/heads/#{branch}").and_return(nil)
+              allow(Gitlab::Git::Commit).to receive(:find_commit).and_call_original
+              allow(Gitlab::Git::Commit).to receive(:find_commit).with(anything, "refs/heads/#{branch}").and_return(nil)
             end
 
             it "invokes Ci::CreatePipelineService with scan_execution_policy_context_block but does not create pipelines" do
@@ -535,7 +537,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::CreatePipelineService, f
 
       context "when project has a compliance framework" do
         let(:compliance_group) { create(:group, :private, name: "compliance") }
-        let(:compliance_project) { create(:project, :repository, namespace: compliance_group, name: "hippa") }
+        let(:compliance_project) { create(:project, :small_repo, namespace: compliance_group, name: "hippa") }
         let(:framework) { create(:compliance_framework, namespace_id: compliance_group.id, pipeline_configuration_full_path: ".compliance-gitlab-ci.yml@compliance/hippa") }
         let!(:framework_project_setting) { create(:compliance_framework_project_setting, project: project, framework_id: framework.id) }
         let!(:ref_sha) { compliance_project.commit('HEAD').sha }

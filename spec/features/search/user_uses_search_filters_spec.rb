@@ -55,9 +55,7 @@ RSpec.describe 'User uses search filters', :js, feature_category: :global_search
 
             wait_for_requests
 
-            expect(page).to have_current_path(search_path, ignore_query: true) do |uri|
-              uri.normalized_query(:sorted) == "scope=blobs&search=test"
-            end
+            expect(page).to have_current_path_with_normalized_query(search_path(scope: 'blobs', search: 'test'))
           end
         end
       end
@@ -84,8 +82,6 @@ RSpec.describe 'User uses search filters', :js, feature_category: :global_search
         visit search_path(search: "test", project_id: project.id)
       end
 
-      let(:query) { { project_id: project.id } }
-
       describe 'clear filter button' do
         it 'removes Project filters' do
           within_testid 'project-filter' do
@@ -96,9 +92,7 @@ RSpec.describe 'User uses search filters', :js, feature_category: :global_search
 
             wait_for_requests
 
-            expect(page).to have_current_path(search_path, ignore_query: true) do |uri|
-              uri.normalized_query(:sorted) == "scope=blobs&search=test"
-            end
+            expect(page).to have_current_path_with_normalized_query(search_path(scope: 'blobs', search: 'test'))
           end
         end
       end

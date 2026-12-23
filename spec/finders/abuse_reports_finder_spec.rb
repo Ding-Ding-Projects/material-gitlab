@@ -98,7 +98,7 @@ RSpec.describe AbuseReportsFinder, feature_category: :insider_threat do
       let(:params) { { category: 'phishing' } }
 
       it 'returns abuse reports with the specified category' do
-        expect(subject).to match_array([abuse_report_2])
+        expect(finder).to match_array([abuse_report_2])
       end
     end
 
@@ -132,7 +132,7 @@ RSpec.describe AbuseReportsFinder, feature_category: :insider_threat do
           let(:params) { { status: 'open', sort: 'created_at_desc' } }
 
           it 'returns reports sorted by the specified sort attribute' do
-            expect(subject).to eq([abuse_report_4, abuse_report_1])
+            expect(finder).to eq([abuse_report_4, abuse_report_1])
           end
         end
 
@@ -165,7 +165,7 @@ RSpec.describe AbuseReportsFinder, feature_category: :insider_threat do
           let(:params) { { status: 'closed', sort: 'created_at_asc' } }
 
           it 'returns reports sorted by the specified sort attribute' do
-            expect(subject).to eq([abuse_report_2, abuse_report_5])
+            expect(finder).to eq([abuse_report_2, abuse_report_5])
           end
         end
 

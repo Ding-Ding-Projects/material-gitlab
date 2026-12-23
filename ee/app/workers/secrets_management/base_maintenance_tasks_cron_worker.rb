@@ -6,7 +6,7 @@ module SecretsManagement
   # and `deprovision_worker_class`.
   class BaseMaintenanceTasksCronWorker
     include ApplicationWorker
-    include CronjobQueue # rubocop: disable Scalability/CronWorkerContext -- this is a cronjob.
+    include CronjobQueue
     include EachBatch
 
     data_consistency :sticky
@@ -31,7 +31,13 @@ module SecretsManagement
         .retryable(MAX_RETRIES)
         .limit(BATCH_SIZE)
         .each_batch do |batch|
-          batch.each { |task| retry_task_with_isolation(task) }
+          # rubocop:disable CodeReuse/ActiveRecord -- the context resolves root_namespace.full_path per row
+          tasks = batch.preload(root_namespace: :route)
+          # rubocop:enable CodeReuse/ActiveRecord
+
+          tasks.each do |task|
+            with_context(namespace: task.root_namespace) { retry_task_with_isolation(task) }
+          end
         end
     end
 

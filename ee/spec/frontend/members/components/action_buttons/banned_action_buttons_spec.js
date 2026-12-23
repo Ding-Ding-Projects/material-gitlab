@@ -58,7 +58,7 @@ describe('BannedActionButtons', () => {
       createComponent({ permissions: { canUnban: true } });
     });
 
-    it('submits the form when button is clicked', () => {
+    it('renders a submit button', () => {
       expect(findButton().attributes('type')).toBe('submit');
     });
 
@@ -86,13 +86,15 @@ describe('BannedActionButtons', () => {
     });
   });
 
-  it('fails validation when member prop does not have id property with a number value', () => {
-    expect(() =>
-      assertProps(
-        BannedActionButtons,
-        { ...defaultProps, member: {} },
-        { provide: { namespace: 'fake ' } },
-      ),
-    ).toThrow('Invalid prop: custom validator check failed');
+  describe('when member prop does not have id property with a number value', () => {
+    it('fails validation', () => {
+      expect(() =>
+        assertProps(
+          BannedActionButtons,
+          { ...defaultProps, member: {} },
+          { provide: { namespace: 'fake ' } },
+        ),
+      ).toThrow('Invalid prop: custom validator check failed');
+    });
   });
 });

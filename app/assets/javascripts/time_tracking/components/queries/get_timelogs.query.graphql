@@ -1,4 +1,5 @@
 #import "~/graphql_shared/fragments/page_info.fragment.graphql"
+# @feature_category: team_planning
 
 query timeTrackingReport(
   $startTime: Time
@@ -50,16 +51,16 @@ query timeTrackingReport(
       issue {
         id
         title
-        webUrl
+        webPath
         state
-        reference
+        reference(full: true)
       }
       mergeRequest {
         id
         title
-        webUrl
+        webPath
         state
-        reference
+        reference(full: true)
       }
     }
     pageInfo {

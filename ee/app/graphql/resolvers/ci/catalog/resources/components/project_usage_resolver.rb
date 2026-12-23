@@ -8,6 +8,8 @@ module Resolvers
           class ProjectUsageResolver < BaseResolver
             include Gitlab::Graphql::Authorize::AuthorizeResource
 
+            authorize_granular_token permissions: :read_ci_component_usage, boundary: :itself, boundary_type: :project
+
             type ::Types::Ci::Catalog::Resources::Components::UsageType.connection_type, null: true
 
             def resolve

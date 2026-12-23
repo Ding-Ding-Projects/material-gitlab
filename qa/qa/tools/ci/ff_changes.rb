@@ -8,6 +8,8 @@ module QA
       class FfChanges
         include Helpers
 
+        FF_FILE_PATTERN = %r{/feature_flags/.*\.yml}
+
         def initialize(mr_diff)
           @mr_diff = mr_diff
         end
@@ -40,9 +42,21 @@ module QA
           ff_toggles.join(",")
         end
 
+        # Whether every changed feature flag file is a new or deleted definition
+        #
+        # @return [Boolean]
+        def only_additions_or_deletions?
+          ff_changes = mr_diff.select { |change| ff_file?(change) }
+          ff_changes.any? && ff_changes.all? { |change| change[:new_file] || change[:deleted_file] }
+        end
+
         private
 
         attr_reader :mr_diff
+
+        def ff_file?(change)
+          FF_FILE_PATTERN.match?(change[:path])
+        end
 
         # Loads the YAML feature flag definition based on changed files in merge requests.
         # The definition is loaded from the definition file itself.
@@ -50,7 +64,7 @@ module QA
         # @param [Hash] change mr file change
         # @return [Hash] a hash containing the YAML data for the feature flag definition
         def ff_yaml_for_file(change)
-          return unless %r{/feature_flags/.*\.yml}.match?(change[:path])
+          return unless ff_file?(change)
 
           if change[:deleted_file]
             return { name: change[:path].split("/").last.gsub(/\.(yml|yaml)/, ""), deleted: true }

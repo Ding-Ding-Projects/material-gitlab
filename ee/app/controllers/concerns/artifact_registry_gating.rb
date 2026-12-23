@@ -1,7 +1,8 @@
 # frozen_string_literal: true
 
-# Shared gating for the organization Artifact Registry controllers.
-# A missing feature and a forbidden organization are indistinguishable (both 404).
+# Shared gating for the organization Artifact Registry controllers. An unconfigured base URL,
+# a missing feature, and a forbidden organization are indistinguishable: all 404.
+# The predicate lives in EE::Organizations::OrganizationHelper, which Organizations::ApplicationController includes.
 module ArtifactRegistryGating
   extend ActiveSupport::Concern
 
@@ -12,8 +13,7 @@ module ArtifactRegistryGating
   private
 
   def ensure_artifact_registry_available!
-    return if Feature.enabled?(:artifact_registry_ui, organization) &&
-      can?(current_user, :read_artifact_registry, organization)
+    return if artifact_registry_available?(organization)
 
     render_404
   end

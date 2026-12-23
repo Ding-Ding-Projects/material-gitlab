@@ -29,7 +29,12 @@ module EE
       def assign_epic(issue, epic)
         had_epic = issue.epic.present?
 
-        link_params = { target_issuable: issue, skip_epic_dates_update: true }
+        # Runs after the issue is saved, so a 429 here would make clients retry and duplicate it.
+        # Each call adds one child, and issue create and bulk update have their own limits.
+        link_params = {
+          target_issuable: issue, skip_epic_dates_update: true, skip_add_children_limits: true,
+          skip_work_item_update_limit: true
+        }
 
         ::WorkItems::LegacyEpics::EpicIssues::CreateService.new(epic, current_user, link_params).execute.tap do |result|
           next unless result[:status] == :success
@@ -67,7 +72,8 @@ module EE
             _('You cannot add any more issues. This epic already has maximum number of child issues & epics.')
         end
 
-        unless can?(current_user, :read_epic, epic) && can?(current_user, :admin_issue_relation, issue)
+        unless Ability.allowed?(current_user, :read_epic, epic) &&
+            Ability.allowed?(current_user, :admin_issue_relation, issue)
           raise ::Gitlab::Access::AccessDeniedError
         end
 
@@ -121,9 +127,7 @@ module EE
 
         issue.reload_epic
 
-        if result[:status] == :error
-          raise EpicAssignmentError, result[:message]
-        end
+        raise EpicAssignmentError, result[:message] if result[:status] == :error
       end
 
       private
@@ -162,7 +166,7 @@ module EE
 
         iteration = IterationsFinder.new(current_user, finder_params.compact).execute.first
 
-        return unless iteration && current_user.can?(:read_iteration, iteration)
+        return unless iteration && Ability.allowed?(current_user, :read_iteration, iteration)
 
         iteration
       end
@@ -183,7 +187,7 @@ module EE
         audit_context = {
           name: event_type,
           author: user,
-          scope: issue.respond_to?(:group) ? issue.group : issue.project,
+          scope: issue.resource_parent,
           target: issue,
           message: message,
           target_details: { iid: issue.iid, id: issue.id }
@@ -197,6 +201,13 @@ module EE
         return unless status
 
         ::WorkItems::Widgets::Statuses::UpdateService.new(issue, current_user, status).execute
+      end
+
+      def status_change_associations(issue)
+        return {} unless issue.supports_status?
+        return {} unless issue.current_status
+
+        { status: issue.status_with_fallback }
       end
 
       def lifecycle_for(issue)

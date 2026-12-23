@@ -1,6 +1,7 @@
 import { GlButtonGroup, GlAnimatedChevronLgRightDownIcon } from '@gitlab/ui';
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { createControlledMockApollo } from 'helpers/mock_apollo_helper';
 import { mountExtended, shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import waitForPromises from 'helpers/wait_for_promises';
@@ -11,8 +12,8 @@ import {
   mockMilestoneQueryResponse,
   mockMilestoneQueryList,
 } from 'jest/boards/mock_data';
-import { parseBoolean } from '~/lib/utils/common_utils';
 import BoardListHeader from '~/boards/components/board_list_header.vue';
+import ItemCount from '~/boards/components/item_count.vue';
 import MilestonePopover from '~/issuable/popover/components/milestone_popover.vue';
 import updateBoardListMutation from '~/boards/graphql/board_list_update.mutation.graphql';
 import { ListType } from '~/boards/constants';
@@ -51,7 +52,6 @@ describe('Board List Header Component', () => {
     currentUserId = 1,
     listQueryHandler = jest.fn().mockResolvedValue(boardListQueryResponse()),
     updateListHandler = updateListHandlerSuccess,
-    injectedProps = {},
     mountFn = shallowMountExtended,
     additionalApolloMocks = [],
     list = null,
@@ -101,7 +101,6 @@ describe('Board List Header Component', () => {
         currentUserId,
         isEpicBoard: false,
         disabled: false,
-        ...injectedProps,
       },
       stubs: {
         GlButtonGroup,
@@ -122,17 +121,62 @@ describe('Board List Header Component', () => {
   const findMilestoneTrigger = () => wrapper.findByTestId('milestone-trigger');
   const findMilestonePopover = () => wrapper.findComponent(MilestonePopover);
 
-  it('renders border when label color is present', async () => {
-    const expected = [
-      'gl-border-t-solid',
-      'gl-border-4',
-      'gl-rounded-tl-base',
-      'gl-rounded-tr-base',
-    ];
+  it('shows the grab cursor on a movable list only while list dragging is enabled', async () => {
+    createComponent({ listType: ListType.label });
+    expect(findTitle().classes()).toContain('gl-cursor-grab');
 
-    await createComponent({ listType: ListType.label });
+    await wrapper.setProps({ listDragDisabled: true });
+    expect(findTitle().classes()).not.toContain('gl-cursor-grab');
 
-    expect(findBoardListHeader().classes()).toEqual(expect.arrayContaining(expected));
+    await wrapper.setProps({ listDragDisabled: false });
+    expect(findTitle().classes()).toContain('gl-cursor-grab');
+  });
+
+  describe('item count', () => {
+    beforeEach(() => {
+      createComponent();
+    });
+
+    describe('while the list query is loading', () => {
+      it('renders the count icon without a number', () => {
+        expect(wrapper.findByTestId('item-count').exists()).toBe(true);
+        expect(wrapper.findComponent(ItemCount).exists()).toBe(false);
+      });
+    });
+
+    describe('when the list query returns a count', () => {
+      beforeEach(async () => {
+        await mockApollo.resolveQuery(listQuery, boardListQueryResponse({ issuesCount: 5 }));
+      });
+
+      it('renders the item count', () => {
+        expect(wrapper.findComponent(ItemCount).props('currentCount')).toBe(5);
+      });
+    });
+
+    describe('when the list query returns no list', () => {
+      beforeEach(async () => {
+        await mockApollo.resolveQuery(listQuery, { data: { boardList: null } });
+      });
+
+      it('does not render the item count', () => {
+        expect(wrapper.findByTestId('item-count').exists()).toBe(false);
+        expect(wrapper.findComponent(ItemCount).exists()).toBe(false);
+      });
+    });
+  });
+
+  describe('when label color is present', () => {
+    let expected;
+
+    beforeEach(async () => {
+      expected = ['gl-border-t-solid', 'gl-border-4', 'gl-rounded-tl-base', 'gl-rounded-tr-base'];
+      await createComponent({ listType: ListType.label });
+    });
+
+    it('renders border', () => {
+      expect(findBoardListHeader().classes()).toEqual(expect.arrayContaining(expected));
+    });
   });
 
   describe('Add issue button', () => {
@@ -146,25 +190,37 @@ describe('Board List Header Component', () => {
       ListType.status,
     ];
 
-    it.each(hasNoAddButton)('does not render dropdown when List Type is `%s`', async (listType) => {
-      await createComponent({ listType });
-
-      expect(findButtonGroup().exists()).toBe(false);
-    });
-
-    it.each(hasAddButton)('does render when List Type is `%s`', async (listType) => {
-      await createComponent({ listType });
-
-      expect(findButtonGroup().exists()).toBe(true);
-      expect(findNewIssueButton().exists()).toBe(true);
-    });
-
-    it('does not render dropdown when logged out', async () => {
-      await createComponent({
-        currentUserId: null,
+    describe.each(hasNoAddButton)('when List Type is `%s`', (listType) => {
+      beforeEach(async () => {
+        await createComponent({ listType });
       });
 
-      expect(findButtonGroup().exists()).toBe(false);
+      it('does not render dropdown', () => {
+        expect(findButtonGroup().exists()).toBe(false);
+      });
+    });
+
+    describe.each(hasAddButton)('when List Type is `%s`', (listType) => {
+      beforeEach(async () => {
+        await createComponent({ listType });
+      });
+
+      it('does render', () => {
+        expect(findButtonGroup().exists()).toBe(true);
+        expect(findNewIssueButton().exists()).toBe(true);
+      });
+    });
+
+    describe('when logged out', () => {
+      beforeEach(async () => {
+        await createComponent({
+          currentUserId: null,
+        });
+      });
+
+      it('does not render dropdown', () => {
+        expect(findButtonGroup().exists()).toBe(false);
+      });
     });
   });
 
@@ -190,31 +246,34 @@ describe('Board List Header Component', () => {
       expect(findMilestonePopover().exists()).toBe(false);
     });
 
-    it('renders MilestonePopover when hovering over milestone trigger', async () => {
-      await createMilestoneComponent();
+    describe('when hovering over milestone trigger', () => {
+      beforeEach(async () => {
+        await createMilestoneComponent();
+        const milestoneTrigger = findMilestoneTrigger();
+        await milestoneTrigger.trigger('mouseenter');
+        await nextTick();
+      });
 
-      const milestoneTrigger = findMilestoneTrigger();
-      await milestoneTrigger.trigger('mouseenter');
-      await nextTick();
-      expect(findMilestonePopover().exists()).toBe(true);
+      it('renders MilestonePopover', () => {
+        expect(findMilestonePopover().exists()).toBe(true);
 
-      expect(findMilestonePopover().exists()).toBe(true);
-      expect(findMilestonePopover().props('milestoneId')).toBe(mockMilestoneQueryList.milestone.id);
-      expect(findMilestonePopover().props('cachedTitle')).toBe(mockMilestoneQueryList.title);
-      expect(findMilestonePopover().props('placement')).toBe('bottom');
+        expect(findMilestonePopover().exists()).toBe(true);
+        expect(findMilestonePopover().props('milestoneId')).toBe(
+          mockMilestoneQueryList.milestone.id,
+        );
+        expect(findMilestonePopover().props('cachedTitle')).toBe(mockMilestoneQueryList.title);
+        expect(findMilestonePopover().props('placement')).toBe('bottom');
+      });
     });
 
-    it('hides MilestonePopover when mouse leaves milestone trigger', async () => {
+    it('hides MilestonePopover after the mouse leaves the milestone trigger', async () => {
       await createMilestoneComponent();
-
       const milestoneTrigger = findMilestoneTrigger();
 
-      // Show popover
       await milestoneTrigger.trigger('mouseenter');
       await nextTick();
       expect(findMilestonePopover().exists()).toBe(true);
 
-      // Hide popover
       await milestoneTrigger.trigger('mouseleave');
       await nextTick();
       expect(findMilestonePopover().exists()).toBe(false);
@@ -223,6 +282,21 @@ describe('Board List Header Component', () => {
     it('does not render for non-milestone lists', async () => {
       await createComponent({ listType: ListType.label });
       expect(findMilestonePopover().exists()).toBe(false);
+    });
+  });
+
+  describe('assignee list', () => {
+    it('links the assignee avatar to the assignee webPath', () => {
+      createComponent({
+        list: {
+          ...mockLabelList,
+          label: null,
+          listType: ListType.assignee,
+          assignee: { name: 'Administrator', avatarUrl: '/avatar.png', webPath: '/root' },
+        },
+      });
+
+      expect(wrapper.find('.user-avatar-link').attributes('href')).toBe('/root');
     });
   });
 
@@ -236,77 +310,106 @@ describe('Board List Header Component', () => {
       expect(findSettingsButton().exists()).toBe(true);
     });
 
-    it('does not render dropdown when ListType `closed`', async () => {
-      await createComponent({ listType: ListType.closed });
+    describe('when ListType `closed`', () => {
+      beforeEach(async () => {
+        await createComponent({ listType: ListType.closed });
+      });
 
-      expect(findButtonGroup().exists()).toBe(false);
+      it('does not render dropdown', () => {
+        expect(findButtonGroup().exists()).toBe(false);
+      });
     });
 
-    it('renders dropdown but not the Settings button when ListType `backlog`', async () => {
-      await createComponent({ listType: ListType.backlog });
+    describe('when ListType `backlog`', () => {
+      beforeEach(async () => {
+        await createComponent({ listType: ListType.backlog });
+      });
 
-      expect(findButtonGroup().exists()).toBe(true);
-      expect(findSettingsButton().exists()).toBe(false);
+      it('renders dropdown but not the Settings button', () => {
+        expect(findButtonGroup().exists()).toBe(true);
+        expect(findSettingsButton().exists()).toBe(false);
+      });
     });
   });
 
   describe('expanding / collapsing the column', () => {
-    it('should display collapse icon when column is expanded', async () => {
-      await createComponent();
+    describe('when column is expanded', () => {
+      let icon;
 
-      const icon = findCaret().findComponent(GlAnimatedChevronLgRightDownIcon);
-
-      // Vue compat doesn't know about component props if it extends other component
-      expect(icon.props('isOn') ?? parseBoolean(icon.attributes('is-on'))).toBe(true);
-    });
-
-    it('should display expand icon when column is collapsed', async () => {
-      await createComponent({ collapsed: true });
-
-      const icon = findCaret().findComponent(GlAnimatedChevronLgRightDownIcon);
-
-      // Vue compat doesn't know about component props if it extends other component
-      expect(icon.props('isOn') ?? parseBoolean(icon.attributes('is-on'))).toBe(false);
-    });
-
-    it('set active board item on client when clicking on card', async () => {
-      await createComponent({ listType: ListType.label });
-      await nextTick();
-
-      findCaret().vm.$emit('click');
-      await nextTick();
-
-      expect(mockClientToggleListCollapsedResolver).toHaveBeenCalledWith(
-        {},
-        {
-          list: mockLabelList,
-          collapsed: true,
-        },
-        expect.anything(),
-        expect.anything(),
-      );
-    });
-
-    it("when logged in it doesn't set localStorage", async () => {
-      await createComponent({ withLocalStorage: false, currentUserId: 1 });
-
-      findCaret().vm.$emit('click');
-      await nextTick();
-
-      expect(localStorage.getItem(`${wrapper.vm.uniqueKey}.collapsed`)).toBe(null);
-    });
-
-    it('when logged out it sets localStorage', async () => {
-      await createComponent({
-        currentUserId: null,
+      beforeEach(async () => {
+        await createComponent();
+        icon = findCaret().findComponent(GlAnimatedChevronLgRightDownIcon);
       });
 
-      findCaret().vm.$emit('click');
-      await nextTick();
+      it('should display collapse icon', () => {
+        // Vue compat doesn't know about component props if it extends other component
+        expect(icon.props('isOn') ?? parseBoolean(icon.attributes('is-on'))).toBe(true);
+      });
+    });
 
-      expect(localStorage.getItem(`${wrapper.vm.uniqueKey}.collapsed`)).toBe(
-        String(!isCollapsed()),
-      );
+    describe('when column is collapsed', () => {
+      let icon;
+
+      beforeEach(async () => {
+        await createComponent({ collapsed: true });
+        icon = findCaret().findComponent(GlAnimatedChevronLgRightDownIcon);
+      });
+
+      it('should display expand icon', () => {
+        // Vue compat doesn't know about component props if it extends other component
+        expect(icon.props('isOn') ?? parseBoolean(icon.attributes('is-on'))).toBe(false);
+      });
+    });
+
+    describe('when clicking the caret', () => {
+      beforeEach(async () => {
+        await createComponent({ listType: ListType.label });
+        await nextTick();
+        findCaret().vm.$emit('click');
+        await nextTick();
+      });
+
+      it('toggles the list collapsed state on the client', () => {
+        expect(mockClientToggleListCollapsedResolver).toHaveBeenCalledWith(
+          {},
+          {
+            list: mockLabelList,
+            collapsed: true,
+          },
+          expect.anything(),
+          expect.anything(),
+        );
+      });
+    });
+
+    describe('when logged in', () => {
+      beforeEach(async () => {
+        await createComponent({ withLocalStorage: false, currentUserId: 1 });
+
+        findCaret().vm.$emit('click');
+        await nextTick();
+      });
+
+      it("doesn't set localStorage", () => {
+        expect(localStorage.getItem(`${wrapper.vm.uniqueKey}.collapsed`)).toBe(null);
+      });
+    });
+
+    describe('when logged out', () => {
+      beforeEach(async () => {
+        await createComponent({
+          currentUserId: null,
+        });
+
+        findCaret().vm.$emit('click');
+        await nextTick();
+      });
+
+      it('sets localStorage', () => {
+        expect(localStorage.getItem(`${wrapper.vm.uniqueKey}.collapsed`)).toBe(
+          String(!isCollapsed()),
+        );
+      });
     });
   });
 
@@ -331,27 +434,33 @@ describe('Board List Header Component', () => {
   });
 
   describe('collapse/expand mutations', () => {
-    it('does not call update list mutation when user is not logged in', async () => {
-      await createComponent({ currentUserId: null });
+    describe('when user is not logged in', () => {
+      beforeEach(async () => {
+        await createComponent({ currentUserId: null });
+        findCaret().vm.$emit('click');
+        await nextTick();
+      });
 
-      findCaret().vm.$emit('click');
-      await nextTick();
-
-      expect(updateListHandlerSuccess).not.toHaveBeenCalled();
+      it('does not call update list mutation', () => {
+        expect(updateListHandlerSuccess).not.toHaveBeenCalled();
+      });
     });
 
-    it('calls update list mutation when user is logged in', async () => {
-      await createComponent({ currentUserId: 1 });
+    describe('when user is logged in', () => {
+      beforeEach(async () => {
+        await createComponent({ currentUserId: 1 });
+        findCaret().vm.$emit('click');
+        await nextTick();
+      });
 
-      findCaret().vm.$emit('click');
-      await nextTick();
-
-      expect(updateListHandlerSuccess).toHaveBeenCalledWith(
-        expect.objectContaining({
-          listId: 'gid://gitlab/List/2',
-          collapsed: true,
-        }),
-      );
+      it('calls update list mutation', () => {
+        expect(updateListHandlerSuccess).toHaveBeenCalledWith(
+          expect.objectContaining({
+            listId: 'gid://gitlab/List/2',
+            collapsed: true,
+          }),
+        );
+      });
     });
   });
 

@@ -6,6 +6,8 @@ module Mutations
       graphql_name 'EpicSetSubscription'
 
       authorize :read_epic
+      authorize_granular_token permissions: :subscribe_work_item, boundary_argument: :group_path,
+        boundary_type: :group
 
       argument :subscribed_state, GraphQL::Types::Boolean,
         required: true,

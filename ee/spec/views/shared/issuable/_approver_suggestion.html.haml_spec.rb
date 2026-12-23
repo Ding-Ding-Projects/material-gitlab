@@ -2,16 +2,11 @@
 
 require 'spec_helper'
 
-RSpec.describe 'shared/issuable/_approver_suggestion.html.haml' do
-  let_it_be(:merge_request) { create(:merge_request) }
-  let_it_be(:user) { merge_request.author }
-  # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-  # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-  # subject, or an in-memory mutation that survives reload/refind). Do not
-  # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-  # (see gitlab-org/gitlab#602925).
-  let_it_be(:presenter, freeze: false) { merge_request.present(current_user: user) }
+RSpec.describe 'shared/issuable/_approver_suggestion.html.haml', feature_category: :code_review_workflow do
+  let(:merge_request) { build_stubbed(:merge_request) }
+  let(:user) { merge_request.author }
 
+  let(:presenter) { merge_request.present(current_user: user) }
   let(:approvals_available) { true }
 
   before do

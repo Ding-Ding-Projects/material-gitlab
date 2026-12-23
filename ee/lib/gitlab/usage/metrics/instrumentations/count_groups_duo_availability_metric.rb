@@ -5,7 +5,7 @@ module Gitlab
     module Metrics
       module Instrumentations
         class CountGroupsDuoAvailabilityMetric < DatabaseMetric
-          DUO_SETTINGS_VALUES = %w[always_on default_on default_off never_on].freeze
+          DUO_SETTINGS_VALUES = ::EE::NamespaceSetting::DUO_AVAILABILITY_VALUES
 
           operation :count
           relation { ::Group }

@@ -39,6 +39,21 @@ RSpec.describe 'Loading usage overvierw for a group', feature_category: :value_s
       expect(response).to have_gitlab_http_status(:success)
       expect(graphql_data.dig('group', 'valueStreamDashboardUsageOverview', 'count')).to eq(5)
     end
+
+    describe 'granular token authorization' do
+      let(:boundary_object) { group }
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+        [:read_cycle_analytics, :read_group] do
+        let(:skipped_data_path) { %i[group value_stream_dashboard_usage_overview count] }
+      end
+
+      it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_group do
+        let(:parent_data_path) { %i[group] }
+        let(:field_data_path) { %i[group value_stream_dashboard_usage_overview] }
+      end
+    end
   end
 
   context 'when requesting the CONTRIBUTORS and ClickHouse backend is off' do

@@ -1,7 +1,7 @@
 <script>
 import { GlDrawer, GlLink, GlButton } from '@gitlab/ui';
 import { uniqueId } from 'lodash-es';
-import { s__, __ } from '~/locale';
+import { s__ } from '~/locale';
 import { DRAWER_Z_INDEX } from '~/lib/utils/constants';
 import { getContentWrapperHeight } from '~/lib/utils/dom_utils';
 import { formatDate } from '~/lib/utils/datetime/date_format_utility';
@@ -19,6 +19,7 @@ const createSectionContent = (obj) =>
     .sort((a, b) => (a.name > b.name ? 1 : -1));
 
 export default {
+  name: 'LogsDrawer',
   components: {
     GlDrawer,
     GlLink,
@@ -26,12 +27,6 @@ export default {
     RelatedIssuesProvider,
     RelatedIssue,
     RelatedIssuesBadge,
-  },
-  i18n: {
-    logDetailsTitle: s__('ObservabilityLogs|Metadata'),
-    logAttributesTitle: s__('ObservabilityLogs|Attributes'),
-    resourceAttributesTitle: s__('ObservabilityLogs|Resource attributes'),
-    createIssueTitle: __('Create issue'),
   },
   props: {
     log: {
@@ -69,20 +64,20 @@ export default {
         const sections = [
           {
             content: createSectionContent(rest),
-            title: this.$options.i18n.logDetailsTitle,
+            title: s__('ObservabilityLogs|Metadata'),
             key: 'log-details',
           },
         ];
         if (logAttributes) {
           sections.push({
-            title: this.$options.i18n.logAttributesTitle,
+            title: s__('ObservabilityLogs|Attributes'),
             content: createSectionContent(logAttributes),
             key: 'log-attributes',
           });
         }
         if (resourceAttributes) {
           sections.push({
-            title: this.$options.i18n.resourceAttributesTitle,
+            title: s__('ObservabilityLogs|Resource attributes'),
             content: createSectionContent(resourceAttributes),
             key: 'resource-attributes',
           });
@@ -133,14 +128,14 @@ export default {
       >
         <template #title>
           <div data-testid="drawer-title">
-            <h2 class="gl-mt-0 gl-text-size-h2">{{ title }}</h2>
+            <h2 class="gl-heading-scale-500 gl-mt-0">{{ title }}</h2>
             <gl-button
               class="gl-mr-2"
               category="primary"
               variant="confirm"
               :href="createIssueUrlWithQuery"
             >
-              {{ $options.i18n.createIssueTitle }}
+              {{ __('Create issue') }}
             </gl-button>
             <related-issues-badge
               :issues-total="issues.length"

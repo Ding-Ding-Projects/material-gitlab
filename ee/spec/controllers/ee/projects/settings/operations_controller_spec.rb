@@ -189,7 +189,7 @@ RSpec.describe Projects::Settings::OperationsController, feature_category: :inci
         end
       end
 
-      context 'incident management settings' do
+      context 'for incident management settings' do
         let_it_be_with_reload(:project) { create(:project, maintainers: user) }
 
         let(:params) { attributes_for(:project_incident_management_setting) }
@@ -238,7 +238,7 @@ RSpec.describe Projects::Settings::OperationsController, feature_category: :inci
           end
         end
 
-        context 'enabled through license' do
+        context 'when enabled through license' do
           before do
             stub_licensed_features(incident_sla: true)
           end
@@ -246,7 +246,7 @@ RSpec.describe Projects::Settings::OperationsController, feature_category: :inci
           it_behaves_like 'enabled sla settings'
         end
 
-        context 'enabled through usage ping features' do
+        context 'when enabled through usage ping features' do
           before do
             stub_usage_ping_features(true)
           end
@@ -255,7 +255,7 @@ RSpec.describe Projects::Settings::OperationsController, feature_category: :inci
         end
       end
 
-      context 'observability settings' do
+      context 'for observability settings' do
         let(:another_project) { build(:project) }
         let(:params) { { observability_alerts_enabled: false } }
 

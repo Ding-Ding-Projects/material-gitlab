@@ -20,14 +20,14 @@ module Nplus1QueryHelpers
   def occurrences
     @occurrences ||=
       if @query
-        recorder.occurrences.select { |recorded, count| recorded =~ @query }
+        recorder.occurrences.select { |recorded, _count| recorded =~ @query }
       else
         recorder.occurrences
       end
   end
 
   def over_threshold
-    occurrences.select do |recorded, count|
+    occurrences.select do |_recorded, count|
       count > threshold
     end
   end
@@ -56,7 +56,7 @@ RSpec::Matchers.define :be_n_plus_1_query do
     verify_count(&block)
   end
 
-  failure_message_when_negated do |actual|
+  failure_message_when_negated do |_actual|
     failure_message
   end
 end

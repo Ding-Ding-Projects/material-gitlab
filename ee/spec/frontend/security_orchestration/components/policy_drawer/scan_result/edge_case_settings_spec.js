@@ -16,10 +16,15 @@ describe('EdgeCaseSettings', () => {
     });
   };
 
-  it('renders when settings has at least one true value', () => {
-    createComponent({ [UNBLOCK_RULES_KEY]: true });
-    expect(wrapper.find('div').exists()).toBe(true);
-    expect(wrapper.find('h5').text()).toBe('Edge case settings');
+  describe('when settings has at least one true value', () => {
+    beforeEach(() => {
+      createComponent({ [UNBLOCK_RULES_KEY]: true });
+    });
+
+    it('renders', () => {
+      expect(wrapper.find('div').exists()).toBe(true);
+      expect(wrapper.find('h3').text()).toBe('Edge case settings');
+    });
   });
 
   it('renders correct number of paragraphs based on settings keys', () => {

@@ -1,7 +1,7 @@
 ---
 stage: none
 group: Documentation Guidelines
-info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments-to-other-projects-and-subjects>.
+info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments-to-other-projects-and-subjects>.
 description: Learn how to contribute to GitLab Documentation.
 title: Vale documentation tests
 ---
@@ -98,9 +98,9 @@ The result types have these attributes:
 
 | Result type  | Displays in CI/CD job output | Displays in MR diff | Causes CI/CD jobs to fail | Vale rule link |
 |--------------|------------------------------|---------------------|---------------------------|----------------|
-| `error`      | {{< icon name="check-circle" >}} Yes       | {{< icon name="check-circle" >}} Yes | {{< icon name="check-circle" >}} Yes | [Error-level Vale rules](https://gitlab.com/search?group_id=9970&project_id=278964&repository_ref=master&scope=blobs&search=level%3A+error+file%3A%5Edoc&snippets=false&utf8=✓) |
-| `warning`    | {{< icon name="dotted-circle" >}} No       | {{< icon name="check-circle" >}} Yes | {{< icon name="dotted-circle" >}} No | [Warning-level Vale rules](https://gitlab.com/search?group_id=9970&project_id=278964&repository_ref=master&scope=blobs&search=level%3A+warning+file%3A%5Edoc&snippets=false&utf8=✓) |
-| `suggestion` | {{< icon name="dotted-circle" >}} No       | {{< icon name="dotted-circle" >}} No | {{< icon name="dotted-circle" >}} No | [Suggestion-level Vale rules](https://gitlab.com/search?group_id=9970&project_id=278964&repository_ref=master&scope=blobs&search=level%3A+suggestion+file%3A%5Edoc&snippets=false&utf8=✓) |
+| `error`      | {{< yes >}}                  | {{< yes >}}         | {{< yes >}}               | [Error-level Vale rules](https://gitlab.com/search?group_id=9970&project_id=278964&repository_ref=master&scope=blobs&search=level%3A+error+file%3A%5Edoc&snippets=false&utf8=✓) |
+| `warning`    | {{< no >}}                   | {{< yes >}}         | {{< no >}}                | [Warning-level Vale rules](https://gitlab.com/search?group_id=9970&project_id=278964&repository_ref=master&scope=blobs&search=level%3A+warning+file%3A%5Edoc&snippets=false&utf8=✓) |
+| `suggestion` | {{< no >}}                   | {{< no >}}          | {{< no >}}                | [Suggestion-level Vale rules](https://gitlab.com/search?group_id=9970&project_id=278964&repository_ref=master&scope=blobs&search=level%3A+suggestion+file%3A%5Edoc&snippets=false&utf8=✓) |
 
 ## When to add a new Vale rule
 
@@ -270,6 +270,33 @@ If the word must be in all capitals, follow these guidelines:
 | Command, variable, code, or similar                            | Put it in backticks or a code block. For example: ``Use `FALSE` as the variable value.`` |
 | UI text from a third-party product                             | Rewrite the sentence to avoid it, or [add the vale exception code in-line](#disable-vale-tests). |
 
+### Capitalization test
+
+The [`Capitalization.yml`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/doc/.vale/gitlab_docs/Capitalization.yml)
+test checks a list of product names, protocols, and other terms for correct capitalization.
+It replaces the markdownlint `MD044/proper-names` rule, and runs on both the English
+documentation in `doc` and the translated documentation in `doc-locale`.
+
+Product names must use the exact capitalization of the official name. For example,
+these terms fail if they use incorrect capitalization:
+
+- GitLab (needs capital G and L)
+- NGINX (needs all capitals)
+- runit (needs lowercase `r`)
+
+Commands, parameters, values, filenames, and so on must be in backticks. For example,
+in "Run `git clone` to clone a Git repository", `git clone` is a command, so it is
+lowercase and in backticks, while Git is the product, so it needs a capital G.
+
+If the test flags a word, follow these guidelines:
+
+| Flagged word                                           | Guideline |
+|--------------------------------------------------------|-----------|
+| Incorrectly capitalized name of a product or service   | Fix the capitalization. |
+| Command, variable, filename, code, or similar          | Put it in backticks or a code block. |
+| Name or term that must keep the flagged capitalization | Rewrite the sentence to avoid it, or [add the Vale exception code inline](#disable-vale-tests) with `gitlab_docs.Capitalization`. |
+| New product name that needs a capitalization check     | Add it to the `swap` list in [`Capitalization.yml`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/doc/.vale/gitlab_docs/Capitalization.yml). |
+
 ### Readability score
 
 In [`ReadingLevel.yml`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/doc/.vale/gitlab_base/ReadingLevel.yml),
@@ -316,7 +343,7 @@ To create and use custom rules locally on macOS:
 
 1. Add these lines to the `.vale.ini` file you just created:
 
-   ```yaml
+   ```ini
    [*.md]
    BasedOnStyles = local
    ```

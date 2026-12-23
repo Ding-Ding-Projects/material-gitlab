@@ -1,16 +1,16 @@
 import MockAdapter from 'axios-mock-adapter';
 import { setActivePinia, createPinia } from 'pinia';
+import {
+  HTTP_STATUS_NO_CONTENT,
+  HTTP_STATUS_OK,
+  HTTP_STATUS_INTERNAL_SERVER_ERROR,
+} from '@gitlab/frontend-utils';
 import { useAccessTokens } from '~/vue_shared/access_tokens/stores/access_tokens';
 import { update15DaysFromNow } from '~/vue_shared/access_tokens/utils';
 import { createAlert } from '~/alert';
 import { smoothScrollTop } from '~/lib/utils/scroll_utils';
 import axios from '~/lib/utils/axios_utils';
-import {
-  HTTP_STATUS_NO_CONTENT,
-  HTTP_STATUS_OK,
-  HTTP_STATUS_INTERNAL_SERVER_ERROR,
-} from '~/lib/utils/http_status';
-import { DEFAULT_SORT } from '~/access_tokens/constants';
+import { DEFAULT_FILTER, DEFAULT_SORT } from '~/access_tokens/constants';
 
 const mockAlertDismiss = jest.fn();
 jest.mock('~/alert', () => ({
@@ -99,10 +99,12 @@ describe('useAccessTokens store', () => {
         expect(mockAlertDismiss).toHaveBeenCalledTimes(1);
       });
 
-      it('sets busy to true when revoking', () => {
-        store.createToken({ name, description, expiresAt, scopes });
+      describe('when creating', () => {
+        it('sets busy to true', () => {
+          store.createToken({ name, description, expiresAt, scopes });
 
-        expect(store.busy).toBe(true);
+          expect(store.busy).toBe(true);
+        });
       });
 
       it('creates the token', async () => {
@@ -167,20 +169,25 @@ describe('useAccessTokens store', () => {
       });
 
       describe('when `showCreateFormInline` is true', () => {
-        it('uses correct params to refetch tokens', async () => {
+        it('resets filters and page so the new token is listed, then refetches tokens', async () => {
           mockAxios.onPost().replyOnce(HTTP_STATUS_OK, { token: 'new-token' });
           mockAxios.onGet().replyOnce(HTTP_STATUS_OK, [{ active: true, name: 'Token' }], headers);
           store.setPage(2);
-          store.setFilters(['my token']);
+          store.setFilters([
+            'my token',
+            { type: 'state', value: { data: 'inactive', operator: '=' } },
+          ]);
           await store.createToken({ name, description, expiresAt, scopes });
 
+          expect(store.filters).toEqual(DEFAULT_FILTER);
+          expect(store.page).toBe(1);
           expect(mockAxios.history.get).toHaveLength(1);
           expect(mockAxios.history.get[0]).toEqual(
             expect.objectContaining({
               params: {
                 page: 1,
                 sort: 'expires_asc',
-                search: 'my token',
+                state: 'active',
               },
             }),
           );
@@ -255,10 +262,12 @@ describe('useAccessTokens store', () => {
         store.setup({ filters, id, page, sorting, urlShow });
       });
 
-      it('sets busy to true when fetching', () => {
-        store.fetchTokens();
+      describe('when fetching', () => {
+        it('sets busy to true', () => {
+          store.fetchTokens();
 
-        expect(store.busy).toBe(true);
+          expect(store.busy).toBe(true);
+        });
       });
 
       it('dismisses any existing alert by default', () => {
@@ -357,10 +366,12 @@ describe('useAccessTokens store', () => {
         store.setup({ filters, id, page, sorting, urlRevoke, urlShow });
       });
 
-      it('sets busy to true when revoking', () => {
-        store.revokeToken(1);
+      describe('when revoking', () => {
+        it('sets busy to true', () => {
+          store.revokeToken(1);
 
-        expect(store.busy).toBe(true);
+          expect(store.busy).toBe(true);
+        });
       });
 
       it('hides the token creation form', () => {
@@ -478,10 +489,12 @@ describe('useAccessTokens store', () => {
         store.setup({ filters, id, page, sorting, urlRotate, urlShow });
       });
 
-      it('sets busy to true when rotating', () => {
-        store.rotateToken(1, '2025-01-01');
+      describe('when rotating', () => {
+        it('sets busy to true', () => {
+          store.rotateToken(1, '2025-01-01');
 
-        expect(store.busy).toBe(true);
+          expect(store.busy).toBe(true);
+        });
       });
 
       it('hides the token creation form', () => {

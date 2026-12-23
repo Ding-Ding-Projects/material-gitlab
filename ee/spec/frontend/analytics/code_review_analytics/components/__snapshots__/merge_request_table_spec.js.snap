@@ -90,11 +90,12 @@ exports[`MergeRequestTable component template matches the snapshot 1`] = `
     <tr
       role="row"
     >
-      <td
+      <th
         aria-colindex="1"
         class="@sm/panel:gl-table-cell gl-flex gl-items-center table-col"
         data-label="Merge Request"
-        role="cell"
+        role="rowheader"
+        scope="row"
       >
         <div>
           <div
@@ -141,7 +142,7 @@ exports[`MergeRequestTable component template matches the snapshot 1`] = `
             </ul>
           </div>
         </div>
-      </td>
+      </th>
       <td
         aria-colindex="2"
         class="!gl-text-right @sm/panel:gl-table-cell gl-flex gl-items-center table-col"

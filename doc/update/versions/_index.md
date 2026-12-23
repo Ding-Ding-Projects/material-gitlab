@@ -1,9 +1,10 @@
 ---
-stage: GitLab Delivery
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLab upgrade notes
 description: Version-specific upgrade information and breaking changes for GitLab releases.
+layout: landing
 ---
 
 Upgrade notes for supported GitLab versions. For upgrade notes for older versions, see the
@@ -19,4 +20,8 @@ Upgrade notes for supported GitLab versions. For upgrade notes for older version
 
 {{< /cards >}}
 
-For the latest release notes, see the [GitLab blog](https://about.gitlab.com/releases/categories/releases/) or review the [changelog file](https://gitlab.com/gitlab-org/gitlab/-/blob/master/CHANGELOG.md).
+## Related topics
+
+- [GitLab release notes](https://docs.gitlab.com/releases/)
+- [Deprecations and removals](../deprecations.md)
+- [GitLab changelog](https://gitlab.com/gitlab-org/gitlab/-/raw/master/CHANGELOG.md)

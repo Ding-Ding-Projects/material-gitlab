@@ -9,6 +9,11 @@ module AuditEvents
 
       belongs_to :external_streaming_destination, class_name: 'ExternalStreamingDestination'
 
+      enum :kind, { allow: 0, deny: 1 }, default: :allow
+
+      scope :allowlist, -> { allow }
+      scope :denylist, -> { deny }
+
       validates :audit_event_type,
         presence: true,
         length: { maximum: 255 },

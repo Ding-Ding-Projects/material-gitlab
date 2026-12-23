@@ -38,6 +38,16 @@ export function isServerUnavailableError(hint) {
   return error.name === 'ServerError' && Number(error.statusCode) === 503;
 }
 
+// A 429 means the request was rate limited server-side — never a frontend
+// bug. Checked structurally because a non-JSON 429 body surfaces as a
+// ServerParseError whose message evades NON_ACTIONABLE_ERROR_PATTERNS.
+export function isRateLimitedRequestError(hint) {
+  const error = hint?.originalException;
+  const statusCode = error?.statusCode ?? error?.networkError?.statusCode;
+
+  return Number(statusCode) === 429;
+}
+
 const CSP_BLOCKED_MESSAGE_REGEX = /^Blocked .+ from '[^']+'$/;
 
 export function isCspViolationEvent(event) {
@@ -69,6 +79,7 @@ const NON_ACTIONABLE_ERROR_PATTERNS = [
   /Request aborted/,
   /signal is aborted/i,
   /Timeout on validation of query/,
+  /ResizeObserver loop (completed with undelivered notifications|limit exceeded)/,
 ];
 
 export function isNonActionableError(event, hint) {
@@ -84,8 +95,13 @@ export function isNonActionableError(event, hint) {
   );
 }
 
+// Browsers far below the .browserslistrc baseline (crawlers, old WebViews)
+// throw on modern APIs we don't polyfill, so their errors aren't actionable.
+const isSupportedRuntime = () =>
+  typeof Array.prototype.at === 'function' && typeof Object.hasOwn === 'function';
+
 const initSentry = () => {
-  if (!gon?.sentry_dsn) {
+  if (!gon?.sentry_dsn || !isSupportedRuntime()) {
     return;
   }
 
@@ -104,6 +120,7 @@ const initSentry = () => {
       if (isCspViolationEvent(event)) return null;
       if (isExternalOriginError(event)) return null;
       if (isServerUnavailableError(hint)) return null;
+      if (isRateLimitedRequestError(hint)) return null;
       if (isNonActionableError(event, hint)) return null;
       return event;
     },

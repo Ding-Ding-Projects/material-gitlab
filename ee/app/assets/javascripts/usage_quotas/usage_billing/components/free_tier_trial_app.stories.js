@@ -9,7 +9,7 @@ import getTrialUsersUsageQuery from '../graphql/get_trial_users_usage.query.grap
 import FreeTierTrialApp from './free_tier_trial_app.vue';
 
 const meta = {
-  title: 'ee/usage_quotas/usage_billing/free_tier_trial_app',
+  title: 'ee/usage_quotas/usage_billing/components/free_tier_trial_app',
   component: FreeTierTrialApp,
 };
 
@@ -54,7 +54,6 @@ const createTemplate = (config = {}) => {
     },
     provide: {
       namespacePath: 'my-group',
-      isFree: true,
     },
     props: Object.keys(argTypes),
     template: `<free-tier-trial-app />`,
@@ -64,7 +63,7 @@ const createTemplate = (config = {}) => {
         display_gitlab_credits_user_data: config.display_gitlab_credits_user_data ?? true,
       };
     },
-    beforeDestroy: () => {
+    beforeUnmount: () => {
       window.gon = originalGon;
     },
   });

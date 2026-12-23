@@ -3,21 +3,16 @@
 require 'spec_helper'
 
 RSpec.describe API::AwardEmoji, feature_category: :shared do
-  let_it_be_with_reload(:project) { create(:project, :private) }
   let_it_be(:user) { create(:user) }
+  let_it_be_with_reload(:project) { create(:project, :private, maintainers: user) }
   let_it_be(:issue, freeze: false) { create(:issue, project: project) }
   let_it_be(:snippet, freeze: false) { create(:project_snippet, :public, project: project) }
   let_it_be(:award_emoji) { create(:award_emoji, awardable: issue, user: user) }
   let_it_be(:note, freeze: false) { create(:note, project: project, noteable: issue) }
-  let_it_be(:snippet_note, freeze: false) { create(:note, project: project, noteable: snippet) }
-
-  let(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
-  let(:mr_note) { create(:note, project: project, noteable: merge_request) }
-  let!(:downvote) { create(:award_emoji, :downvote, awardable: merge_request, user: user) }
-
-  before do
-    project.add_maintainer(user)
-  end
+  let_it_be_with_reload(:snippet_note) { create(:note, project: project, noteable: snippet) }
+  let_it_be_with_reload(:merge_request) { create(:merge_request, :skip_diff_creation, source_project: project, target_project: project) }
+  let_it_be_with_reload(:mr_note) { create(:note, project: project, noteable: merge_request) }
+  let_it_be(:downvote) { create(:award_emoji, :downvote, awardable: merge_request, user: user) }
 
   shared_examples 'request with insufficient permissions' do |request_method|
     let(:request_params) { {} }
@@ -63,6 +58,17 @@ RSpec.describe API::AwardEmoji, feature_category: :shared do
         expect(response).to have_gitlab_http_status(:ok)
         expect(json_response).to be_an Array
         expect(json_response.first['name']).to eq(award_emoji.name)
+      end
+
+      it 'loads only the requested page of awards' do
+        create_list(:award_emoji, 2, awardable: issue)
+
+        recorder = ActiveRecord::QueryRecorder.new { get api(request_path, user), params: { per_page: 1 } }
+
+        award_loads = recorder.log.grep(/SELECT "award_emoji"\.\* FROM "award_emoji"/)
+        expect(award_loads.size).to eq(1)
+        expect(award_loads.first).to include('LIMIT')
+        expect(json_response.size).to eq(1)
       end
 
       it "includes custom emoji attributes" do
@@ -114,6 +120,7 @@ RSpec.describe API::AwardEmoji, feature_category: :shared do
       context 'with custom emoji' do
         let_it_be_with_reload(:project) { create(:project, :public, namespace: create(:group)) }
         let_it_be(:custom_emoji) { create_list(:custom_emoji, 4, namespace: project.namespace) }
+        let(:merge_request) { create(:merge_request, :skip_diff_creation, source_project: project, target_project: project) }
 
         it 'prevents n+1 queries', :use_sql_query_cache do
           custom_emoji[0...2].each do |emoji|
@@ -163,7 +170,7 @@ RSpec.describe API::AwardEmoji, feature_category: :shared do
 
   describe 'GET /projects/:id/awardable/:awardable_id/notes/:note_id/award_emoji' do
     context 'on issue notes' do
-      let!(:rocket) { create(:award_emoji, awardable: note, name: 'rocket') }
+      let_it_be(:rocket) { create(:award_emoji, awardable: note, name: 'rocket', user: user) }
       let(:request_path) { "/projects/#{project.id}/issues/#{issue.iid}/notes/#{note.id}/award_emoji" }
 
       it 'returns an array of award emoji' do
@@ -259,7 +266,7 @@ RSpec.describe API::AwardEmoji, feature_category: :shared do
     end
 
     context 'on a snippet' do
-      let!(:snippet_award) { create(:award_emoji, awardable: snippet) }
+      let_it_be(:snippet_award) { create(:award_emoji, awardable: snippet, user: user) }
       let(:request_path) { "/projects/#{project.id}/snippets/#{snippet.id}/award_emoji/#{snippet_award.id}" }
 
       it 'returns the awarded emoji' do
@@ -282,7 +289,7 @@ RSpec.describe API::AwardEmoji, feature_category: :shared do
 
   describe 'GET /projects/:id/awardable/:awardable_id/notes/:note_id/award_emoji/:award_id' do
     context 'on issue notes' do
-      let!(:rocket) { create(:award_emoji, awardable: note, name: 'rocket') }
+      let!(:rocket) { create(:award_emoji, awardable: note, name: 'rocket', user: user) }
       let(:request_path) { "/projects/#{project.id}/issues/#{issue.iid}/notes/#{note.id}/award_emoji/#{rocket.id}" }
 
       it 'returns an award emoji' do
@@ -297,7 +304,7 @@ RSpec.describe API::AwardEmoji, feature_category: :shared do
         subject(:perform_request) { get api(request_path, current_user) }
 
         let_it_be(:group) { create(:group) }
-        let_it_be(:project, freeze: false) { create(:project, :public, namespace: group) }
+        let_it_be(:project, freeze: false) { create(:project, :public, namespace: group, maintainers: user) }
         let_it_be(:issue) { create(:issue, project: project) }
         let_it_be(:note, freeze: false) { create(:note, :confidential, project: project, noteable: issue, author: user) }
 
@@ -335,7 +342,7 @@ RSpec.describe API::AwardEmoji, feature_category: :shared do
     end
 
     context 'on merge request notes' do
-      let!(:rocket) { create(:award_emoji, awardable: mr_note, name: 'rocket') }
+      let_it_be(:rocket) { create(:award_emoji, awardable: mr_note, name: 'rocket', user: user) }
       let(:request_path) { "/projects/#{project.id}/merge_requests/#{merge_request.iid}/notes/#{mr_note.id}/award_emoji/#{rocket.id}" }
 
       it_behaves_like 'authorizing granular token permissions', :read_merge_request_note_award_emoji do
@@ -347,7 +354,7 @@ RSpec.describe API::AwardEmoji, feature_category: :shared do
     end
 
     context 'on snippet notes' do
-      let!(:rocket) { create(:award_emoji, awardable: snippet_note, name: 'rocket') }
+      let_it_be(:rocket) { create(:award_emoji, awardable: snippet_note, name: 'rocket', user: user) }
       let(:request_path) { "/projects/#{project.id}/snippets/#{snippet.id}/notes/#{snippet_note.id}/award_emoji/#{rocket.id}" }
 
       it_behaves_like 'authorizing granular token permissions', :read_snippet_note_award_emoji do
@@ -398,6 +405,17 @@ RSpec.describe API::AwardEmoji, feature_category: :shared do
 
           expect(response).to have_gitlab_http_status(:not_found)
           expect(json_response["message"]).to match("has already been taken")
+        end
+      end
+
+      context 'when the user has reached the limit of emoji reactions' do
+        it 'returns a 404 status code with the error message' do
+          stub_const('Awardable::MAX_AWARD_EMOJI_PER_USER', 1)
+
+          post api(request_path, user), params: { name: 'blowfish' }
+
+          expect(response).to have_gitlab_http_status(:not_found)
+          expect(json_response['message']).to include('This item has the maximum number of emoji reactions.')
         end
       end
 
@@ -466,6 +484,18 @@ RSpec.describe API::AwardEmoji, feature_category: :shared do
         post api(request_path, user), params: { name: '+1' }
 
         expect(note.award_emoji.last.name).to eq(AwardEmoji::THUMBS_UP)
+      end
+
+      context 'when the user has awarded another skin tone of the same emoji' do
+        let!(:existing_award) { create(:award_emoji, name: 'thumbsup_tone3', awardable: note, user: user) }
+
+        it 'replaces it with the new tone' do
+          post api(request_path, user), params: { name: 'thumbsup_tone1' }
+
+          expect(response).to have_gitlab_http_status(:created)
+          expect(json_response['name']).to eq('thumbsup_tone1')
+          expect(note.award_emoji.awarded_by(user).pluck(:name)).to contain_exactly('thumbsup_tone1')
+        end
       end
 
       context 'when the emoji already has been awarded' do
@@ -573,7 +603,7 @@ RSpec.describe API::AwardEmoji, feature_category: :shared do
     end
 
     context 'when the awardable is a Snippet' do
-      let!(:snippet_award) { create(:award_emoji, awardable: snippet, user: user) }
+      let_it_be(:snippet_award) { create(:award_emoji, awardable: snippet, user: user) }
       let(:request_path) { "/projects/#{project.id}/snippets/#{snippet.id}/award_emoji/#{snippet_award.id}" }
 
       it 'deletes the award' do
@@ -599,7 +629,7 @@ RSpec.describe API::AwardEmoji, feature_category: :shared do
 
   describe 'DELETE /projects/:id/awardable/:awardable_id/notes/:note_id/award_emoji/:award_id' do
     context 'on issue notes' do
-      let!(:rocket) { create(:award_emoji, awardable: note, name: 'rocket', user: user) }
+      let_it_be(:rocket) { create(:award_emoji, awardable: note, name: 'rocket', user: user) }
       let(:request_path) { "/projects/#{project.id}/issues/#{issue.iid}/notes/#{note.id}/award_emoji/#{rocket.id}" }
 
       it 'deletes the award' do
@@ -625,7 +655,7 @@ RSpec.describe API::AwardEmoji, feature_category: :shared do
     end
 
     context 'on merge request notes' do
-      let!(:rocket) { create(:award_emoji, awardable: mr_note, name: 'rocket', user: user) }
+      let_it_be(:rocket) { create(:award_emoji, awardable: mr_note, name: 'rocket', user: user) }
       let(:request_path) { "/projects/#{project.id}/merge_requests/#{merge_request.iid}/notes/#{mr_note.id}/award_emoji/#{rocket.id}" }
 
       it_behaves_like 'authorizing granular token permissions', :delete_merge_request_note_award_emoji do
@@ -637,7 +667,7 @@ RSpec.describe API::AwardEmoji, feature_category: :shared do
     end
 
     context 'on snippet notes' do
-      let!(:rocket) { create(:award_emoji, awardable: snippet_note, name: 'rocket', user: user) }
+      let_it_be(:rocket) { create(:award_emoji, awardable: snippet_note, name: 'rocket', user: user) }
       let(:request_path) { "/projects/#{project.id}/snippets/#{snippet.id}/notes/#{snippet_note.id}/award_emoji/#{rocket.id}" }
 
       it_behaves_like 'authorizing granular token permissions', :delete_snippet_note_award_emoji do
@@ -645,6 +675,62 @@ RSpec.describe API::AwardEmoji, feature_category: :shared do
         let(:request) do
           delete api(request_path, personal_access_token: pat)
         end
+      end
+    end
+  end
+
+  describe 'when authenticated with a token that has the ai_workflows scope' do
+    context 'on an issue' do
+      it_behaves_like 'read-only award emoji access for the ai_workflows scope' do
+        let(:awardable) { issue }
+        let(:request_path) { "/projects/#{project.id}/issues/#{issue.iid}/award_emoji" }
+      end
+    end
+
+    context 'on a merge request' do
+      it_behaves_like 'read-only award emoji access for the ai_workflows scope' do
+        let(:awardable) { merge_request }
+        let(:award_emoji) { downvote }
+        let(:request_path) { "/projects/#{project.id}/merge_requests/#{merge_request.iid}/award_emoji" }
+      end
+    end
+
+    context 'on a note' do
+      it_behaves_like 'read-only award emoji access for the ai_workflows scope' do
+        let(:awardable) { mr_note }
+        let_it_be(:award_emoji) { create(:award_emoji, awardable: mr_note, name: 'rocket', user: user) }
+        let(:request_path) do
+          "/projects/#{project.id}/merge_requests/#{merge_request.iid}/notes/#{mr_note.id}/award_emoji"
+        end
+      end
+    end
+
+    context 'on a snippet' do
+      let_it_be(:snippet_award) { create(:award_emoji, awardable: snippet, user: user) }
+      let_it_be(:snippet_note_award) { create(:award_emoji, awardable: snippet_note, user: user) }
+      let(:oauth_token) { create(:oauth_access_token, user: user, scopes: [:ai_workflows]) }
+
+      it 'does not allow reading the award emoji' do
+        get api("/projects/#{project.id}/snippets/#{snippet.id}/award_emoji", oauth_access_token: oauth_token)
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+      end
+
+      it 'does not allow reading the award emoji of a note' do
+        get api("/projects/#{project.id}/snippets/#{snippet.id}/notes/#{snippet_note.id}/award_emoji",
+          oauth_access_token: oauth_token)
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+      end
+    end
+
+    context 'when the user cannot read the awardable' do
+      let(:oauth_token) { create(:oauth_access_token, user: create(:user), scopes: [:ai_workflows]) }
+
+      it 'returns 404' do
+        get api("/projects/#{project.id}/issues/#{issue.iid}/award_emoji", oauth_access_token: oauth_token)
+
+        expect(response).to have_gitlab_http_status(:not_found)
       end
     end
   end

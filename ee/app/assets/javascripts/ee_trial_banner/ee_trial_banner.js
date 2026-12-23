@@ -1,4 +1,5 @@
-import { getCookie, setCookie, parseBoolean } from '~/lib/utils/common_utils';
+import { parseBoolean } from '@gitlab/frontend-utils';
+import { getCookie, setCookie } from '~/lib/utils/common_utils';
 
 export default class EETrialBanner {
   constructor(trialBanner) {

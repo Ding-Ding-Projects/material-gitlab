@@ -1,7 +1,7 @@
 ---
 stage: Security Risk Management
 group: Security Policies
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Scan execution policies
 ---
 
@@ -117,9 +117,9 @@ GitLab automatically creates one. You can remove existing policies from the
 editor interface by selecting **Delete policy**
 at the bottom of the editor. This action creates a merge request to remove the policy from your `policy.yml` file.
 
-Most policy changes take effect as soon as the merge request is merged. Any changes
-committed directly to the default branch instead of a merge request require up to 10 minutes
-before the policy changes take effect.
+Policy changes made in a merge request take effect about one minute after the merge request is merged.
+Changes merged within that minute are applied together.
+Any changes committed directly to the default branch might require up to 10 minutes to take effect.
 
 ![Scan Execution Policy Editor Rule Mode](img/scan_execution_policy_rule_mode_v17_5.png)
 
@@ -220,14 +220,14 @@ This rule enforces the defined actions whenever the pipeline runs for a selected
 | Field | Type | Required | Possible values | Description |
 |-------|------|----------|-----------------|-------------|
 | `type` | `string` | true | `pipeline` | The rule's type. |
-| `branches` <sup>1</sup> | `array` of `string` | true if `branch_type` field does not exist | `*` or the branch's name | The branch the given policy applies to (supports wildcard). For compatibility with merge request approval policies, you should target all branches to include the scans in the feature branch and default branch |
-| `branch_type` <sup>1</sup> | `string` | true if `branches` field does not exist | `default`, `protected`, `all`, `target_default` <sup>2</sup>, or `target_protected` <sup>2</sup> | The types of branches the given policy applies to. |
+| `branches`[^specify-either-branches] | `array` of `string` | true if `branch_type` field does not exist | `*` or the branch's name | The branch the given policy applies to (supports wildcard). For compatibility with merge request approval policies, you should target all branches to include the scans in the feature branch and default branch |
+| `branch_type`[^specify-either-branches] | `string` | true if `branches` field does not exist | `default`, `protected`, `all`, `target_default`[^options-available-flexible], or `target_protected`[^options-available-flexible] | The types of branches the given policy applies to. |
 | `branch_exceptions` | `array` of `string` | false |  Names of branches | Branches to exclude from this rule. |
-| `pipeline_sources` <sup>2</sup> | `array` of `string` | false | `api`, `chat`, `external`, `external_pull_request_event`, `merge_request_event` <sup>3</sup>, `pipeline`, `push` <sup>3</sup>, `schedule`, `trigger`, `unknown`, `web` | The pipeline source that determines when the scan execution job triggers. See the [documentation](../../../ci/jobs/job_rules.md#ci_pipeline_source-predefined-variable) for more information. |
+| `pipeline_sources`[^options-available-flexible] | `object` | false | `api`, `chat`, `external`, `external_pull_request_event`, `merge_request_event`[^branch-type-options], `pipeline`, `push`[^branch-type-options], `schedule`, `trigger`, `unknown`, `web` | An object with an `including` key set to an array of pipeline sources that determine when the scan execution job triggers. For more information, see [`CI_PIPELINE_SOURCE` predefined variable](../../../ci/jobs/job_rules.md#ci_pipeline_source-predefined-variable). |
 
-1. You must specify either `branches` or `branch_type`, but not both.
-1. Some options are only available with the `flexible_scan_execution` feature flag enabled. See the history for details.
-1. When the `branch_type` options `target_default` or `target_protected` are specified, the `pipeline_sources` field supports only the `merge_request_event` and `push` fields.
+[^specify-either-branches]: You must specify either `branches` or `branch_type`, but not both.
+[^options-available-flexible]: Some options are only available with the `flexible_scan_execution` feature flag enabled. See the history for details.
+[^branch-type-options]: When the `branch_type` options `target_default` or `target_protected` are specified, the `pipeline_sources:including` field supports only the `merge_request_event` and `push` fields.
 
 ## `schedule` rule type
 
@@ -262,17 +262,23 @@ A scheduled pipeline:
 | Field      | Type | Required | Possible values | Description |
 |------------|------|----------|-----------------|-------------|
 | `type`     | `string` | true | `schedule` | The rule's type. |
-| `branches` <sup>1</sup> | `array` of `string` | true if either `branch_type` or `agents` fields does not exist | `*` or the branch's name | The branch the given policy applies to (supports wildcard). |
-| `branch_type` <sup>1</sup> | `string` | true if either `branches` or `agents` fields does not exist | `default`, `protected`, or `all` | The types of branches the given policy applies to. |
+| `branches`[^specify-one-branches] | `array` of `string` | true if either `branch_type` or `agents` fields does not exist | `*` or the branch's name | The branch the given policy applies to (supports wildcard). |
+| `branch_type`[^specify-one-branches] | `string` | true if either `branches` or `agents` fields does not exist | `default`, `protected`, or `all` | The types of branches the given policy applies to. |
 | `branch_exceptions` | `array` of `string` | false |  Names of branches | Branches to exclude from this rule. |
 | `cadence`  | `string` | true | Cron expression with limited options. For example, `0 0 * * *` creates a schedule to run every day at midnight (12:00 AM). | A whitespace-separated string containing five fields that represents the scheduled time. |
 | `timezone` | `string` | false | Time zone identifier (for example, `America/New_York`) | Time zone to apply to the cadence. Value must be an IANA Time Zone Database identifier. |
 | `time_window` | `object` | false |  | Distribution and duration settings for scheduled security scans. |
-| `agents` <sup>1</sup>   | `object` | true if either `branch_type` or `branches` fields do not exists  |  | The name of the [GitLab agents for Kubernetes](../../clusters/agent/_index.md) where [Operational container scanning](../../clusters/agent/vulnerabilities.md) runs. The object key is the name of the Kubernetes agent configured for your project in GitLab. |
+| `agents`[^specify-one-branches]   | `object` | true if either `branch_type` or `branches` fields do not exist   |  | The name of the [GitLab agents for Kubernetes](../../clusters/agent/_index.md) where [Operational container scanning](../../clusters/agent/vulnerabilities.md) runs. The object key is the name of the Kubernetes agent configured for your project in GitLab. |
 
-1. You must specify only one of `branches`, `branch_type`, or `agents`.
+[^specify-one-branches]: You must specify only one of `branches`, `branch_type`, or `agents`.
 
 ### Cadence
+
+{{< history >}}
+
+- Monthly cadence support in rule mode [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/606441) in GitLab 19.4.
+
+{{< /history >}}
 
 Use the `cadence` field to schedule when you want the policy's actions to run. The `cadence` field
 uses [cron syntax](../../../topics/cron/_index.md), but with some restrictions:
@@ -280,8 +286,19 @@ uses [cron syntax](../../../topics/cron/_index.md), but with some restrictions:
 - Only the following types of cron syntax are supported:
   - A daily cadence of once per hour around specified time, for example: `0 18 * * *`
   - A weekly cadence of once per week on a specified day and around specified time, for example: `0 13 * * 0`
+  - A monthly cadence on one or more specified days of the month and around specified time,
+    for example: `0 0 1 * *` or, for multiple days, a comma-separated list in the day-of-month
+    field: `0 0 1,15 * *`. A day greater than the number of days in a given month is skipped
+    for that month, so a scan scheduled for day 31 does not run in a 30-day month.
 - Use of the comma (,), hyphens (-), or step operators (/) are not supported for minutes and hours.
   Any scheduled pipeline using these characters is skipped.
+
+> [!note]
+> Cron syntax that uses ranges, step operators, or a non-zero minute (for example `0 22 * * 1-5` or
+> `30 2 * * *`) is valid but rule mode cannot display it. If your policy uses one of these formats,
+> the Conditions section is read-only in rule mode and shows the cron expression as written. Edit
+> the schedule in YAML mode instead. The
+> policy continues to run on its existing schedule either way.
 
 Consider the following when choosing a value for the `cadence` field:
 
@@ -342,12 +359,23 @@ The keys for a schedule rule are:
 
 ### `time_window` schema
 
+{{< history >}}
+
+- Default time window on GitLab.com for `schedule` rules without `time_window` [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/258280) in GitLab 19.6.
+
+{{< /history >}}
+
 Define how scheduled scans are distributed over time with the `time_window` object in the [`schedule` rule type](#schedule-rule-type). You can configure `time_window` only in YAML mode of the policy editor.
 
 | Field          | Type      | Required | Description                                                                                                                                                                          |
 |----------------|-----------|----------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `distribution` | `string`  | true     | Distribution pattern for schedule scans. Supports only `random`, where scans are distributed randomly in the interval defined by the `value` key of the `time_window`. |
 | `value`        | `integer` | true     | The time window in seconds the schedule scans should run. Enter a value between 3600 (1 hour) and 2629746 (approximately 30 days).                                               |
+
+On GitLab.com, if a `schedule` rule does not set `time_window`, GitLab applies a default
+`time_window` of 3600 seconds (1 hour) with `random` distribution. If the time until the next
+scheduled run is shorter than 1 hour, the window is shortened to fit. To use a different window,
+set `time_window` in the rule.
 
 #### `time_window` example
 
@@ -440,12 +468,12 @@ rule in the defined policy are met.
 
 | Field | Type | Possible values | Description |
 |-------|------|-----------------|-------------|
-| `scan` | `string` | `sast`, `sast_iac`, `dast`, `secret_detection`, `container_scanning`, `dependency_scanning` | The action's type. |
+| `scan` | `string` | `sast`, `sast_iac`, `dast`, `secret_detection`, `container_scanning`, `dependency_scanning`, `business_logic` | The action's type. `business_logic` is an [experiment](../../../policy/development_stages_support.md#experiment). See [scanner behavior](#scanner-behavior). |
 | `site_profile` | `string` | Name of the selected [DAST site profile](../dast/profiles.md#site-profile). | The DAST site profile to execute the DAST scan. This field should only be set if `scan` type is `dast`. |
 | `scanner_profile` | `string` or `null` | Name of the selected [DAST scanner profile](../dast/profiles.md#scanner-profile). | The DAST scanner profile to execute the DAST scan. This field should only be set if `scan` type is `dast`. |
 | `variables` | `object` | | A set of CI/CD variables, supplied as an array of `key: value` pairs, to apply and enforce for the selected scan. The `key` is the variable name, with its `value` provided as a string. This parameter supports any variable that the GitLab CI/CD job supports for the specified scan. |
 | `tags` | `array` of `string` | | A list of runner tags for the policy. The policy jobs are run by runner with the specified tags. |
-| `template` | `string` | `default`, `latest`, or a scanner-specific version | CI/CD template version to enforce. `default` uses the stable template. `latest` uses the experimental template, which may include breaking changes — it is not the most current recommended version. Some scanners also support versioned templates that represent the recommended configuration. The `latest` template supports only `pipeline_sources` related to merge requests. For available versions per scanner, see [Scanner template versions](#scanner-template-versions). |
+| `template` | `string` | `default`, `latest`, or a scanner-specific version | CI/CD template version to enforce. `default` uses the stable template. `latest` uses the experimental template, which may include breaking changes - it is not the most current recommended version. Some scanners also support versioned templates that represent the recommended configuration. The `latest` template supports only `pipeline_sources` related to merge requests. For available versions per scanner, see [Scanner template versions](#scanner-template-versions). |
 | `scan_settings` | `object` | | A set of scan settings, supplied as an array of `key: value` pairs, to apply and enforce for the selected scan. The `key` is the setting name, with its `value` provided as a boolean or string. This parameter supports the settings defined in [scan settings](#scan-settings). |
 
 > [!note]
@@ -454,7 +482,7 @@ rule in the defined policy are met.
 ### Scanner template versions
 
 The `template` field accepts `default` and `latest` for all scanner types. Some scanners support
-additional versioned templates. The recommended default varies by scanner — check the scanner
+additional versioned templates. The recommended default varies by scanner - check the scanner
 documentation before setting this field.
 
 | Scanner | Supported templates | Documentation |
@@ -488,6 +516,34 @@ Some scanners behave differently in a `scan` action than they do in a regular CI
   defined in the `agents` object. The `agents` object is only considered for `schedule` rule types.
   An agent with a name provided in the `agents` object must be created and configured for the
   project.
+- Business logic scanning (experiment): Runs as a GitLab Duo foundational flow, not as a CI/CD job.
+  - Supported only in a policy with one `schedule` rule, with a `cadence` that runs at most once a day.
+    Set a fixed minute and hour, for example `0 3 * * *`. The policy editor rejects a policy with
+    more rules or a more frequent cadence. If you commit such a policy directly to the security
+    policy project, GitLab skips its business logic scans.
+  - Available on GitLab.com, GitLab Self-Managed, and GitLab Dedicated.
+  - Requires a license that includes business logic scanning, [GitLab Duo experiment and beta features turned on](../../gitlab_duo/turn_on_off.md#turn-on-beta-and-experimental-features),
+    and [foundational flows turned on](../../duo_agent_platform/flows/foundational_flows/_index.md#turn-foundational-flows-on-or-off)
+    for the top-level group.
+  - The scan runs as a dedicated service account for the business logic flow in the project.
+    The first scheduled scan creates this service account with a username starting with `ai-security-policy-`,
+    assigned the flow's role (never Owner). Only security policies create these triggers, and
+    project members cannot deactivate them. To exclude a project, change the policy's scope. If the
+    `autonomous_service_account_execution` feature flag is off, the scan is skipped.
+  - Groups that lock membership cannot run scheduled business logic scans.
+  - One scan runs for each branch in the schedule rule, on that branch, for at most five branches each
+    time the schedule runs. If the rule matches more branches, the scans run on the default branch,
+    if the rule matches it, and then on the other branches sorted by name, with uppercase letters before
+    lowercase letters. Results for a branch other than
+    the default branch appear on that branch's scan pipeline, and reach the vulnerability report only
+    if the branch is tracked, the same as other scanners.
+  - A group-level policy starts these scans in each project in its scope, every time the
+    schedule runs. Each scan consumes GitLab Duo usage, so a policy on a large group can be costly.
+  - The daily cadence and the five-branch limit apply to each policy, not to each project. A project
+    runs the business logic scans of every policy that applies to it, including policies from security
+    policy projects linked to its parent groups.
+  - The policy editor shows a policy that contains `business_logic` in YAML mode only.
+  - The `variables`, `tags`, `template`, and `scan_settings` fields do not apply.
 
 ### DAST profiles
 
@@ -512,27 +568,54 @@ The following settings are supported by the `scan_settings` parameter:
 |-------|------|----------|-----------------|-------------|-----------|
 | `ignore_default_before_after_script` | `boolean` | false | `true`, `false` | `false` | Specifies whether to exclude any default `before_script` and `after_script` definitions in the pipeline configuration from the scan job. |
 
+A project's `.gitlab-ci.yml` file can define a `default.before_script` or `default.after_script`
+that applies to every job in the pipeline, including the job created by a scan execution policy.
+Set `ignore_default_before_after_script` to `true` to prevent a project-level default
+`before_script` or `after_script` from affecting the policy's scan job, so the job runs with a
+consistent, isolated environment regardless of the project's pipeline configuration.
+New scan execution policies created in the policy editor set this value automatically.
+If an existing policy does not set this value, add it manually to get the same behavior.
+
 ## CI/CD variables
 
 > [!warning]
 > Don't store sensitive information or credentials in variables because they are stored as part of the plaintext policy configuration
 > in a Git repository.
 
-Variables defined in a scan execution policy follow the standard [CI/CD variable precedence](../../../ci/variables/_index.md#cicd-variable-precedence).
+Variables declared in a scan execution policy action take precedence over project, group, and instance
+CI/CD variables with the same name. While the policy declares them, they cannot be overridden or
+unset for an individual project. This behavior differs from the standard
+[CI/CD variable precedence](../../../ci/variables/_index.md#cicd-variable-precedence), under which
+project and group variables would typically override variables defined in jobs.
 
 Preconfigured values are used for the following CI/CD variables in any project on which a scan
-execution policy is enforced. Only policies can override these values. Group or project CI/CD variables cannot override these variables:
+execution policy is enforced:
 
 ```plaintext
-DS_EXCLUDED_PATHS: spec, test, tests, tmp
+DS_EXCLUDED_PATHS: '**/spec,**/test,**/tests,**/tmp,**/node_modules,**/.bundle,**/vendor,**/.git'
 SAST_EXCLUDED_PATHS: spec, test, tests, tmp
 SECRET_DETECTION_EXCLUDED_PATHS: ''
 SECRET_DETECTION_HISTORIC_SCAN: false
 SAST_EXCLUDED_ANALYZERS: ''
 DEFAULT_SAST_EXCLUDED_PATHS: spec, test, tests, tmp
 DS_EXCLUDED_ANALYZERS: ''
-SECURE_ENABLE_LOCAL_CONFIGURATION: true
+ADVANCED_SAST_PARTIAL_SCAN: false
 ```
+
+### Variables ignored in scan jobs
+
+Scan jobs enforced by a scan execution policy ignore the following variables when they come from
+pipeline, pipeline schedule, manual job, or dotenv variables:
+
+- Variables that select the analyzer image: `SECURE_ANALYZERS_PREFIX`, `CI_TEMPLATE_REGISTRY_HOST`,
+  and the scanner-specific `*_ANALYZER_IMAGE`, image tag, version, and image suffix variables.
+- All variables that start with `GIT_`, for example `GIT_STRATEGY`, `GIT_DEPTH`, and
+  `GIT_SUBMODULE_STRATEGY`. These variables control how the job checks out the repository.
+
+To change these variables, set them as project, group, or instance CI/CD variables, or in the
+`variables` of the scan action. For example, use this approach to set a custom registry in an
+[offline environment](../offline_deployments/_index.md), or to set `GIT_STRATEGY: fetch` for
+container scanning. Regular jobs and pipeline execution policy jobs are not affected.
 
 ## Policy scope schema
 
@@ -550,8 +633,9 @@ specified projects, groups, or compliance framework labels. For more details, se
 
 When you update a policy, the changes propagate differently depending on how you update the policy:
 
-- With a merge request on the [security policy project](../_index.md): Changes take effect immediately after the merge request is merged.
-- Direct commits to `.gitlab/security-policies/policy.yml`: Changes can take up to 10 minutes to take effect.
+- With a merge request in the [security policy project](../_index.md): Changes take effect about one minute after the merge request is merged.
+  Changes merged within that minute are applied together.
+- Direct commits to `.gitlab/security-policies/policy.yml`: Changes might require up to 10 minutes to take effect.
 
 ### Triggering behavior
 
@@ -578,14 +662,14 @@ scan_execution_policy:
   - scan: dast
     scanner_profile: Scanner Profile A
     site_profile: Site Profile B
-- name: Enforce DAST and secret detection scans every 10 minutes
-  description: This policy enforces DAST and secret detection scans to run every 10 minutes
+- name: Enforce DAST and secret detection scans every day
+  description: This policy enforces DAST and secret detection scans to run every day at 10:00
   enabled: true
   rules:
   - type: schedule
     branches:
     - main
-    cadence: "*/10 * * * *"
+    cadence: "0 10 * * *"
   actions:
   - scan: dast
     scanner_profile: Scanner Profile C
@@ -613,8 +697,8 @@ In this example:
 - For every pipeline executed on branches that match the `release/*` wildcard (for example, branch
   `release/v1.2.1`)
   - DAST scans run with `Scanner Profile A` and `Site Profile B`.
-- DAST and secret detection scans run every 10 minutes. The DAST scan runs with `Scanner Profile C`
-  and `Site Profile D`.
+- DAST and secret detection scans run on the `main` branch every day at 10:00. The DAST scan runs
+  with `Scanner Profile C` and `Site Profile D`.
 - Secret detection, container scanning, and SAST scans run for every pipeline executed on the `main`
   branch. The SAST scan runs with the `SAST_EXCLUDED_ANALYZER` variable set to `"brakeman"`.
 

@@ -53,12 +53,12 @@ RSpec.describe Vulnerabilities::MarkDroppedAsResolvedWorker, :elastic, feature_c
     let(:worker) { described_class.new }
 
     before do
-      stub_const("#{described_class}::BATCH_SIZE", batch_size)
+      stub_const("#{described_class}::VULNERABILITY_IDENTIFIERS_BATCH_SIZE", batch_size)
       set_elasticsearch_migration_to :create_vulnerability_reads_index, including: true
     end
 
     include_examples 'an idempotent worker' do
-      let(:subject) { worker.perform(pipeline.project_id, dropped_identifiers) }
+      subject { worker.perform(pipeline.project_id, dropped_identifiers) }
 
       it 'changes state of dismissable vulnerabilities to resolved' do
         expect { subject }.to change { dismissable_vulnerability.reload.state }
@@ -104,8 +104,12 @@ RSpec.describe Vulnerabilities::MarkDroppedAsResolvedWorker, :elastic, feature_c
       end
 
       it 'retains same state of the non-dissmissable vulnerabilities' do
-        expect(non_dismissable_vulnerability.reload.state).to eq("detected")
-        expect(non_dismissable_vulnerability.reload.resolved_by_id).to eq(nil)
+        expect do
+          subject
+
+          non_dismissable_vulnerability.reload
+        end.to not_change { non_dismissable_vulnerability.state }.from('detected')
+           .and not_change { non_dismissable_vulnerability.resolved_by_id }.from(nil)
       end
 
       it_behaves_like 'sync vulnerabilities changes to ES' do

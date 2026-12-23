@@ -65,11 +65,7 @@ RSpec.describe ::Ci::Runners::BulkDeleteRunnersService, '#execute', feature_cate
       let(:runners_arg) { Ci::Runner.all }
 
       context 'when user is not group owner' do
-        let_it_be(:user) { create(:user) }
-
-        before_all do
-          group.add_developer(user)
-        end
+        let_it_be(:user) { create(:user, developer_of: group) }
 
         it 'does not delete any runner and returns error', :aggregate_failures do
           expect { execute }.not_to change { Ci::Runner.count }

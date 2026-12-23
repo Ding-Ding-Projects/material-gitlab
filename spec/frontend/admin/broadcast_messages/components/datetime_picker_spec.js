@@ -33,18 +33,30 @@ describe('DatetimePicker', () => {
     expect(findTimepicker().element.value).toEqual(testTime);
   });
 
-  it('emits Date with the new day/old time when the date picker changes', () => {
-    const newDay = '1992-06-30';
-    const newTime = '08:00';
+  describe('when the date picker changes', () => {
+    let newDay;
 
-    findDatepicker().vm.$emit('input', toDate(newDay, newTime));
-    expect(wrapper.emitted().input).toEqual([[toDate(newDay, testTime)]]);
+    beforeEach(() => {
+      newDay = '1992-06-30';
+      const newTime = '08:00';
+      findDatepicker().vm.$emit('input', toDate(newDay, newTime));
+    });
+
+    it('emits Date with the new day/old time', () => {
+      expect(wrapper.emitted().input).toEqual([[toDate(newDay, testTime)]]);
+    });
   });
 
-  it('emits Date with the old day/new time when the time picker changes', () => {
-    const newTime = '08:00';
+  describe('when the time picker changes', () => {
+    let newTime;
 
-    findTimepicker().vm.$emit('input', newTime);
-    expect(wrapper.emitted().input).toEqual([[toDate(testDay, newTime)]]);
+    beforeEach(() => {
+      newTime = '08:00';
+      findTimepicker().vm.$emit('input', newTime);
+    });
+
+    it('emits Date with the old day/new time', () => {
+      expect(wrapper.emitted().input).toEqual([[toDate(testDay, newTime)]]);
+    });
   });
 });

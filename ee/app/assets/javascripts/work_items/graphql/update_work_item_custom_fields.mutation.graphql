@@ -2,20 +2,12 @@
 
 #import "./work_item_custom_field_values.fragment.graphql"
 
-mutation workItemUpdateCustomFields(
-  $input: WorkItemUpdateInput!
-  $useWorkItemFeatures: Boolean = false
-) {
+mutation workItemUpdateCustomFields($input: WorkItemUpdateInput!) {
   workItemUpdate(input: $input) {
     workItem {
       id
-      widgets @skip(if: $useWorkItemFeatures) {
-        ... on WorkItemWidgetCustomFields {
-          type
-          ...WorkItemCustomFieldValuesFragment
-        }
-      }
-      features @include(if: $useWorkItemFeatures) {
+
+      features {
         customFields {
           ...WorkItemCustomFieldValuesFragment
         }

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Boards::EpicLists::DestroyService do
+RSpec.describe Boards::EpicLists::DestroyService, feature_category: :planning_views do
   let_it_be(:group) { create(:group) }
   let_it_be_with_reload(:board) { create(:epic_board, group: group) }
   let_it_be(:label) { create(:group_label, group: group, name: 'in-progress') }
@@ -26,8 +26,8 @@ RSpec.describe Boards::EpicLists::DestroyService do
       response = described_class.new(parent, nil).execute(list)
 
       expect(response).to be_error
-      expect(response.errors).to include('The epic board list that you are attempting to destroy does not '\
-                  'exist or you don\'t have permission to perform this action')
+      expect(response.errors).to include('The epic board list that you are attempting to destroy does not ' \
+        'exist or you don\'t have permission to perform this action')
     end
   end
 

@@ -7,6 +7,8 @@ module Types
       graphql_name 'AgentMetadata'
       description 'Information about a connected Agent'
 
+      authorize_granular_token parent_authorizes: :read_cluster_agent
+
       field :version,
         GraphQL::Types::String,
         null: true,

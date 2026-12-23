@@ -9,7 +9,7 @@
       %span.gl-flex.gl-items-center
         = gl_badge_tag issuable_state_text(work_item), variant: issuable_state_to_badge_class(work_item)
         = sprite_icon('eye-slash', css_class: 'gl-fill-icon-subtle gl-ml-2') if work_item.confidential?
-        = link_to group_epic_path(work_item.group, work_item), data: { event_tracking: 'click_search_result', event_label: @scope, event_value: position }, class: 'gl-w-full' do
+        = link_to group_epic_path(work_item.group, work_item), data: search_result_tracking_attrs(position), class: 'gl-w-full' do
           %span.term.str-truncated.gl-font-bold.gl-ml-2= simple_search_highlight_and_truncate(work_item.title, @search_term)
       .gl-text-subtle.gl-mb-3.gl-mt-2.gl-text-sm
         = work_item.group.full_name

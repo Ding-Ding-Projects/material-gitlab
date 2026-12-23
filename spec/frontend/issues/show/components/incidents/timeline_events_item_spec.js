@@ -6,7 +6,7 @@ import { mountExtended } from 'helpers/vue_test_utils_helper';
 import IncidentTimelineEventItem from '~/issues/show/components/incidents/timeline_events_item.vue';
 import { mockEvents } from './mock_data';
 
-describe('IncidentTimelineEventList', () => {
+describe('IncidentTimelineEventItem', () => {
   let wrapper;
 
   const mountComponent = ({ propsData, provide, mockEvent = mockEvents[0] } = {}) => {
@@ -20,6 +20,7 @@ describe('IncidentTimelineEventList', () => {
       },
       provide: {
         canUpdateTimelineEvent: false,
+        canDeleteTimelineEvent: false,
         ...provide,
       },
     });
@@ -74,10 +75,12 @@ describe('IncidentTimelineEventList', () => {
       { eventTags: [], expected: 0 },
       { eventTags: ['Start time'], expected: 1 },
       { eventTags: ['Start time', 'End time'], expected: 2 },
-    ])('timeline event tags', ({ eventTags, expected }) => {
-      it(`shows ${expected} badges when ${expected} tags are provided`, () => {
+    ])('when $expected timeline event tags are provided', ({ eventTags, expected }) => {
+      beforeEach(() => {
         mountComponent({ propsData: { eventTags } });
+      });
 
+      it(`shows ${expected} badges`, () => {
         expect(findEventTags().exists()).toBe(Boolean(expected));
         expect(findEventTags()).toHaveLength(eventTags.length);
       });
@@ -89,36 +92,61 @@ describe('IncidentTimelineEventList', () => {
         expect(findDeleteButton().exists()).toBe(false);
       });
 
-      it('does not show edit item when event was system generated', () => {
-        const systemGeneratedMockEvent = {
-          ...mockEvents[0],
-          action: 'status',
-        };
+      describe('when event was system generated', () => {
+        beforeEach(() => {
+          const systemGeneratedMockEvent = {
+            ...mockEvents[0],
+            action: 'status',
+          };
 
-        mountComponent({
-          provide: { canUpdateTimelineEvent: true },
-          mockEvent: systemGeneratedMockEvent,
+          mountComponent({
+            provide: { canUpdateTimelineEvent: true, canDeleteTimelineEvent: true },
+            mockEvent: systemGeneratedMockEvent,
+          });
         });
 
-        expect(findGlDropdown().exists()).toBe(true);
-        expect(findEditButton().exists()).toBe(false);
+        it('does not show edit item', () => {
+          expect(findGlDropdown().exists()).toBe(true);
+          expect(findEditButton().exists()).toBe(false);
+        });
       });
 
-      it('shows dropdown and delete item when user has update permission', () => {
-        mountComponent({ provide: { canUpdateTimelineEvent: true } });
+      describe('when user can update but not delete', () => {
+        beforeEach(() => {
+          mountComponent({ provide: { canUpdateTimelineEvent: true } });
+        });
 
-        expect(findGlDropdown().exists()).toBe(true);
-        expect(findDeleteButton().exists()).toBe(true);
+        it('shows only the edit item', () => {
+          expect(findGlDropdown().exists()).toBe(true);
+          expect(findEditButton().exists()).toBe(true);
+          expect(findDeleteButton().exists()).toBe(false);
+        });
       });
 
-      it('triggers a delete when the delete button is clicked', async () => {
-        mountComponent({ provide: { canUpdateTimelineEvent: true } });
+      describe('when user can delete but not update', () => {
+        beforeEach(() => {
+          mountComponent({ provide: { canDeleteTimelineEvent: true } });
+        });
 
-        findDeleteButton().trigger('click');
+        it('shows only the delete item', () => {
+          expect(findGlDropdown().exists()).toBe(true);
+          expect(findEditButton().exists()).toBe(false);
+          expect(findDeleteButton().exists()).toBe(true);
+        });
+      });
 
-        await nextTick();
+      describe('when the delete button is clicked', () => {
+        beforeEach(async () => {
+          mountComponent({ provide: { canDeleteTimelineEvent: true } });
 
-        expect(wrapper.emitted().delete).toHaveLength(1);
+          findDeleteButton().trigger('click');
+
+          await nextTick();
+        });
+
+        it('triggers a delete', () => {
+          expect(wrapper.emitted().delete).toHaveLength(1);
+        });
       });
     });
   });

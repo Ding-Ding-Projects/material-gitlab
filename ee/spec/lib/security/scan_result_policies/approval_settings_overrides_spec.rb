@@ -167,6 +167,45 @@ RSpec.describe Security::ScanResultPolicies::ApprovalSettingsOverrides, '#all', 
     end
   end
 
+  context 'with remove_code_owner_approvals_with_new_commit warn mode policy' do
+    let_it_be(:policy_a) { security_policy(1, remove_code_owner_approvals_with_new_commit: true) }
+    let(:warn_mode_policies) { [policy_a] }
+
+    before do
+      project.update!(reset_approvals_on_push: false)
+    end
+
+    specify do
+      expect(overrides).to match_array([
+        { attribute: :remove_code_owner_approvals_with_new_commit, policies: [policy_a] }
+      ])
+    end
+
+    context 'when project already enables selective code owner removals' do
+      before do
+        project.project_setting.update!(selective_code_owner_removals: true)
+      end
+
+      it { is_expected.to be_empty }
+    end
+
+    context 'when project already removes all approvals with new commit' do
+      before do
+        project.update!(reset_approvals_on_push: true)
+      end
+
+      it { is_expected.to be_empty }
+    end
+
+    context 'when the feature flag is disabled' do
+      before do
+        stub_feature_flags(approval_policy_selective_code_owner_removals: false)
+      end
+
+      it { is_expected.to be_empty }
+    end
+  end
+
   private
 
   def project_settings!(approval_settings)
@@ -176,6 +215,8 @@ RSpec.describe Security::ScanResultPolicies::ApprovalSettingsOverrides, '#all', 
         when :prevent_approval_by_author then [:merge_requests_author_approval, !val]
         when :prevent_approval_by_commit_author then [:merge_requests_disable_committers_approval, val]
         when :remove_approvals_with_new_commit then [:reset_approvals_on_push, val]
+        when :remove_code_owner_approvals_with_new_commit
+          [:project_setting_attributes, { selective_code_owner_removals: val }]
         when :require_password_to_approve then [:require_password_to_approve, val]
         when :prevent_editing_approval_rules then [:disable_overriding_approvers_per_merge_request, val]
         else raise

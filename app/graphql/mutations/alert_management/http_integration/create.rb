@@ -8,6 +8,8 @@ module Mutations
 
         include FindsProject
 
+        authorize :create_http_integration
+
         authorize_granular_token permissions: :create_http_integration,
           boundary_argument: :project_path, boundary_type: :project
 

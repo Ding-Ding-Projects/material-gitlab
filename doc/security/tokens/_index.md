@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLab token overview
 description: Understand different authentication tokens and their security implications.
 ---
@@ -331,6 +331,22 @@ confidential issues, as if they were you. If you think your token
 has leaked, [reset the token](../../user/profile/contributions_calendar.md#reset-the-user-activity-feed-token)
 immediately.
 
+#### Feeds that use the feed token
+
+GitLab provides RSS feeds in the following places:
+
+- [Work item lists](../../user/work_items/_index.md#subscribe-to-an-rss-feed-of-the-work-item-list)
+- [Issue lists](../../user/project/issues/managing_issues.md#subscribe-to-an-rss-feed-of-the-issue-list)
+- [Merge request lists](../../user/project/merge_requests/_index.md#subscribe-to-an-rss-feed-of-the-merge-request-list)
+- [Project activity](../../user/project/working_with_projects.md#view-project-activity)
+- [Group activity](../../user/group/manage.md#view-group-activity)
+- [User activity](../../user/profile/contributions_calendar.md#retrieve-user-activity-as-a-feed)
+- [Your activity dashboard](../../user/profile/_index.md#view-your-activity)
+- [Commits](../../user/project/repository/commits/_index.md#access-commit-list-actions)
+- [Tags](../../user/project/repository/tags/_index.md#track-tags-with-an-rss-feed)
+- [Releases](../../user/project/releases/_index.md#track-releases-with-an-rss-feed)
+- [Project topics](../../user/project/project_topics.md#subscribe-to-a-topic)
+
 #### Disable a feed token
 
 Prerequisites:
@@ -392,22 +408,20 @@ This table shows default scopes per token. For some tokens, you can limit scopes
 | Personal access token       | {{< yes >}}             | {{< yes >}}             | {{< yes >}}       |
 | OAuth 2.0 token             | {{< yes >}}             | {{< no >}}              | {{< yes >}}       |
 | Impersonation token         | {{< yes >}}             | {{< yes >}}             | {{< yes >}}       |
-| Project access token        | {{< yes >}}<sup>1</sup> | {{< yes >}}<sup>1</sup> | {{< yes >}}<sup>1</sup> |
-| Group access token          | {{< yes >}}<sup>2</sup> | {{< yes >}}<sup>2</sup> | {{< yes >}}<sup>2</sup> |
+| Project access token        | {{< yes >}}[^limited-one-project] | {{< yes >}}[^limited-one-project] | {{< yes >}}[^limited-one-project] |
+| Group access token          | {{< yes >}}[^limited-one-group] | {{< yes >}}[^limited-one-group] | {{< yes >}}[^limited-one-group] |
 | Deploy token                | {{< no >}}              | {{< yes >}}             | {{< yes >}}       |
 | Deploy key                  | {{< no >}}              | {{< no >}}              | {{< yes >}}       |
-| Runner registration token   | {{< no >}}              | {{< no >}}              | Limited<sup>3</sup> |
-| Runner authentication token | {{< no >}}              | {{< no >}}              | Limited<sup>3</sup> |
-| Job token                   | Limited<sup>4</sup>     | {{< no >}}              | {{< yes >}}       |
+| Runner registration token   | {{< no >}}              | {{< no >}}              | Limited[^runner-registration-authentication] |
+| Runner authentication token | {{< no >}}              | {{< no >}}              | Limited[^runner-registration-authentication] |
+| Job token                   | Limited[^certain-endpoints]     | {{< no >}}              | {{< yes >}}       |
 
-**Footnotes**:
-
-1. Limited to the one project.
-1. Limited to the one group.
-1. Runner registration and authentication tokens don't provide direct access
-   to repositories, but can be used to register and authenticate new runners
-   that can execute jobs which do have access to repositories.
-1. Only [certain endpoints](../../ci/jobs/ci_job_token.md).
+[^limited-one-project]: Limited to the one project.
+[^limited-one-group]: Limited to the one group.
+[^runner-registration-authentication]: Runner registration and authentication tokens don't provide direct access
+    to repositories, but can be used to register and authenticate new runners
+    that can execute jobs which do have access to repositories.
+[^certain-endpoints]: Only [certain endpoints](../../ci/jobs/ci_job_token.md).
 
 ## Token prefixes
 
@@ -425,6 +439,7 @@ as they are designed to be standard identifications.
 | Deploy token                      | `gldt-`            |
 | Runner authentication token       | `glrt-` or `glrtr-` if created via registration token |
 | CI/CD Job token                   | `glcbt-`           |
+| Job-scoped runner token           | `gljsrt-`          |
 | Trigger token                     | `glptt-`           |
 | Feed token                        | `glft-`            |
 | Incoming mail token               | `glimt-`           |
@@ -433,3 +448,4 @@ as they are designed to be standard identifications.
 | GitLab session cookies            | `_gitlab_session=` |
 | SCIM Tokens                       | `glsoat-`          |
 | Feature Flags Client token        | `glffct-`          |
+| Health check access token         | `glhcat-` ([Added in GitLab 19.8](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/278150)) |

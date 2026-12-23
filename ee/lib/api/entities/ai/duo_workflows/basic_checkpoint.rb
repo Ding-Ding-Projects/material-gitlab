@@ -5,12 +5,12 @@ module API
     module Ai
       module DuoWorkflows
         class BasicCheckpoint < Grape::Entity
-          expose :id do |checkpoint|
+          expose :id, documentation: { type: 'Integer' } do |checkpoint|
             checkpoint.id.first
           end
-          expose :thread_ts
-          expose :parent_ts
-          expose :checkpoint_ns
+          expose :thread_ts, documentation: { type: 'String' }
+          expose :parent_ts, documentation: { type: 'String' }
+          expose :checkpoint_ns, documentation: { type: 'String' }
         end
       end
     end

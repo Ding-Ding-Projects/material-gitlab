@@ -76,13 +76,13 @@ RSpec.describe StatusPage::IncidentsFinder, feature_category: :incident_manageme
       stub_const("#{described_class}::MAX_LIMIT", limit)
     end
 
-    context 'when limit is higher than the colletion size' do
+    context 'when limit is higher than the collection size' do
       let(:limit) { published_issues.size + 1 }
 
       it { is_expected.to eq(sorted_issues) }
     end
 
-    context 'when limit is lower than the colletion size' do
+    context 'when limit is lower than the collection size' do
       let(:limit) { published_issues.size - 1 }
 
       it { is_expected.to eq(sorted_issues.first(1)) }

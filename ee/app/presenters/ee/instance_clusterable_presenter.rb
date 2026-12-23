@@ -14,7 +14,7 @@ module EE
     private
 
     def can_read_cluster_environments?
-      can?(current_user, :read_cluster_environments, clusterable)
+      Ability.allowed?(current_user, :read_cluster_environments, clusterable)
     end
   end
 end

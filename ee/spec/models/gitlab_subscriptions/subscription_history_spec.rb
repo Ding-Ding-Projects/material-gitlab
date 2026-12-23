@@ -7,7 +7,23 @@ RSpec.describe GitlabSubscriptions::SubscriptionHistory, :saas, feature_category
   let_it_be(:group2) { create(:group_with_plan, plan: :premium_plan) }
   let_it_be(:free_plan) { create(:free_plan) }
 
-  it { is_expected.to belong_to(:hosted_plan).class_name('Plan').inverse_of(:gitlab_subscription_histories) }
+  describe '#hosted_plan' do
+    it 'reads the plan from hosted_plan_name_uid' do
+      ultimate_plan = ::GitlabSubscriptions::SystemDefined::Plan.find_by(name: 'ultimate')
+      history = build(:gitlab_subscription_history, hosted_plan_name_uid: ultimate_plan.id)
+
+      expect(history.hosted_plan).to eq(ultimate_plan)
+    end
+  end
+
+  describe 'factory' do
+    it 'derives hosted_plan_name_uid from the assigned hosted_plan' do
+      ultimate_plan = create(:ultimate_plan)
+      history = create(:gitlab_subscription_history, hosted_plan: ultimate_plan)
+
+      expect(history.hosted_plan_name_uid).to eq(Plan::PLAN_NAME_UID_LIST[:ultimate])
+    end
+  end
 
   describe 'relation to a namespace' do
     let_it_be(:history1) { create(:gitlab_subscription_history, namespace: group1) }
@@ -39,6 +55,38 @@ RSpec.describe GitlabSubscriptions::SubscriptionHistory, :saas, feature_category
           history_with_ultimate_trial_plan
         ])
       end
+
+      it 'matches on hosted_plan_name_uid without a hosted_plan join' do
+        history = create(:gitlab_subscription_history)
+        history.update_column(:hosted_plan_name_uid, Plan::PLAN_NAME_UID_LIST[:ultimate])
+        history.update_column(:hosted_plan_id, nil)
+
+        expect(described_class.with_all_ultimate_plans).to include(history)
+      end
+
+      it 'excludes a plan-less history whose uid is not an ultimate plan' do
+        history = create(:gitlab_subscription_history)
+        history.update_column(:hosted_plan_name_uid, Plan::PLAN_NAME_UID_LIST[:premium])
+        history.update_column(:hosted_plan_id, nil)
+
+        expect(described_class.with_all_ultimate_plans).not_to include(history)
+      end
+
+      it 'excludes a history with a nil hosted_plan_name_uid' do
+        history = create(:gitlab_subscription_history)
+        history.update_column(:hosted_plan_name_uid, nil)
+        history.update_column(:hosted_plan_id, nil)
+
+        expect(described_class.with_all_ultimate_plans).not_to include(history)
+      end
+
+      it 'maps every ultimate plan name to a uid' do
+        # SystemDefined::Plan.uids_for_names silently drops names it does not
+        # know, which would narrow this scope without failing.
+        expect(::GitlabSubscriptions::SystemDefined::Plan.uids_for_names(
+          ::GitlabSubscriptions::SystemDefined::Plan::ALL_ULTIMATE_PLANS
+        ).size).to eq(::GitlabSubscriptions::SystemDefined::Plan::ALL_ULTIMATE_PLANS.size)
+      end
     end
 
     describe '.ended_on', :freeze_time do
@@ -56,7 +104,7 @@ RSpec.describe GitlabSubscriptions::SubscriptionHistory, :saas, feature_category
     describe '.with_namespace_subscription' do
       let(:query) do
         described_class.with_namespace_subscription.find_each do |history|
-          history.namespace&.gitlab_subscription&.hosted_plan
+          history.namespace&.gitlab_subscription&.hosted_plan_name_uid
         end
       end
 
@@ -74,6 +122,35 @@ RSpec.describe GitlabSubscriptions::SubscriptionHistory, :saas, feature_category
     end
   end
 
+  describe '.latest_with_hosted_plan_name_uids' do
+    let(:histories) { group1.gitlab_subscription_histories }
+
+    def history(plan_name)
+      create(:gitlab_subscription_history, namespace: group1, hosted_plan_name_uid: Plan::PLAN_NAME_UID_LIST[plan_name])
+    end
+
+    def uids(*plan_names)
+      Plan::PLAN_NAME_UID_LIST.values_at(*plan_names)
+    end
+
+    it 'returns the newest history on one of the given plans, skipping newer ones on other plans',
+      :aggregate_failures do
+      history(:premium)
+      on_ultimate = history(:ultimate)
+      newest_on_premium = history(:premium)
+      history(:free)
+
+      expect(histories.latest_with_hosted_plan_name_uids(uids(:premium, :ultimate))).to eq(newest_on_premium)
+      expect(histories.latest_with_hosted_plan_name_uids(uids(:ultimate))).to eq(on_ultimate)
+    end
+
+    it 'returns nil when no history is on one of the given plans' do
+      history(:free)
+
+      expect(histories.latest_with_hosted_plan_name_uids(uids(:premium, :ultimate))).to be_nil
+    end
+  end
+
   describe '.create_from_change' do
     context 'when supplied an invalid change type' do
       it 'raises an error' do
@@ -82,7 +159,7 @@ RSpec.describe GitlabSubscriptions::SubscriptionHistory, :saas, feature_category
             :invalid_change_type,
             { 'id' => 1 }
           )
-        end.to raise_error(ArgumentError, "'invalid_change_type' is not a valid change_type")
+        end.to raise_error(ArgumentError, /\A'invalid_change_type' is not a valid change_type\b/)
       end
     end
 
@@ -145,8 +222,8 @@ RSpec.describe GitlabSubscriptions::SubscriptionHistory, :saas, feature_category
         expect(record).to have_attributes(
           'gitlab_subscription_id' => 1,
           'namespace_id' => group1.id,
-          'gitlab_subscription_created_at' => current_time,
-          'gitlab_subscription_updated_at' => current_time,
+          'gitlab_subscription_created_at' => be_like_time(current_time),
+          'gitlab_subscription_updated_at' => be_like_time(current_time),
           'seats_in_use' => 10,
           'trial' => true,
           'seats' => 15
@@ -156,7 +233,9 @@ RSpec.describe GitlabSubscriptions::SubscriptionHistory, :saas, feature_category
 
         expect(record.attributes.keys).not_to include(
           'non_existent_attribute',
-          *GitlabSubscriptions::SubscriptionHistory::OMITTED_ATTRIBUTES
+          'seats_owed',
+          'max_seats_used_changed_at',
+          'last_seat_refresh_at'
         )
       end
     end

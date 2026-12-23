@@ -42,6 +42,8 @@ export default {
             },
           },
         ) {
+          // TODO: Remove this null check. Subscriptions no longer start with a null payload.
+          // https://gitlab.com/gitlab-org/gitlab/-/work_items/629373
           if (queryResult) {
             this.approvalRules = queryResult.approvalState?.rules || [];
           }
@@ -57,6 +59,11 @@ export default {
     reviewers: {
       type: Array,
       required: true,
+    },
+    duoCodeReviewDefaultLevel: {
+      type: String,
+      required: false,
+      default: null,
     },
   },
   emits: ['remove-reviewer', 'request-review'],
@@ -133,6 +140,7 @@ export default {
       :key="group.key"
       :reviewers="reviewers"
       :group="group"
+      :duo-code-review-default-level="duoCodeReviewDefaultLevel"
       @request-review="(data) => $emit('request-review', data)"
       @remove-reviewer="(data) => $emit('remove-reviewer', data)"
     />

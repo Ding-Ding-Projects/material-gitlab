@@ -23,6 +23,15 @@ RSpec.describe Security::AnalyzerNamespaceStatuses::RecalculateWorker, feature_c
       end
     end
 
+    context 'when called with a trigger argument' do
+      it 'calls the RecalculateService' do
+        described_class.new.perform(group_id, described_class::GROUP_ARCHIVED_TRIGGER)
+
+        expect(Security::AnalyzerNamespaceStatuses::RecalculateService)
+          .to have_received(:execute).with(group)
+      end
+    end
+
     context 'when there is a group associated with the id' do
       it 'calls the RecalculateService' do
         run_worker

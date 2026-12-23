@@ -9,12 +9,10 @@ import { convertNanoToMs } from '~/lib/utils/datetime_utility';
 import { severityNumberToConfig } from '../utils';
 
 export default {
+  name: 'LogsVolume',
   components: {
     GlLineChart,
     GlSkeletonLoader,
-  },
-  i18n: {
-    volumeLabel: s__('ObservabilityLogs|Count'),
   },
   props: {
     logsCount: {
@@ -76,7 +74,7 @@ export default {
           name: '',
         },
         yAxis: {
-          name: this.$options.i18n.volumeLabel,
+          name: s__('ObservabilityLogs|Count'),
         },
       };
     },

@@ -8,7 +8,7 @@ module EE
 
         override :paths
         def paths
-          @ee_paths ||= [Rails.root.join('ee', 'config', 'feature_flags', '**', '*.yml')] + super
+          @ee_paths ||= [Rails.root.join('ee/config/feature_flags/**/*.yml')] + super
         end
       end
 

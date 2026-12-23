@@ -3,6 +3,11 @@
 module WorkItems
   module DataSync
     class CloneService < ::WorkItems::DataSync::BaseService
+      prepend RateLimitedService
+
+      # Shared with MoveService: both copy the whole history of a work item inside one request.
+      rate_limit key: :work_item_move, opts: { scope: { user: :current_user } }
+
       class << self
         def transaction_callback(new_work_item, work_item, current_user)
           clone_system_notes(current_user, new_work_item, work_item)

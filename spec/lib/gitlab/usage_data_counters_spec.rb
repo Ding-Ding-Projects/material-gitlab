@@ -11,7 +11,7 @@ RSpec.describe Gitlab::UsageDataCounters do
   end
 
   describe '.count' do
-    subject { described_class.count(event_name) }
+    subject(:execute) { described_class.count(event_name) }
 
     let(:event_name) { 'i_code_review_merge_request_widget_code_quality_count_view' }
 
@@ -19,14 +19,14 @@ RSpec.describe Gitlab::UsageDataCounters do
       expect(Gitlab::UsageDataCounters::MergeRequestWidgetExtensionCounter)
         .to receive(:count).with('code_quality_count_view')
 
-      subject
+      execute
     end
 
     context 'when event_name is not defined' do
       let(:event_name) { 'unknown' }
 
       it 'raises an exception' do
-        expect { subject }.to raise_error(Gitlab::UsageDataCounters::UnknownEvent)
+        expect { execute }.to raise_error(Gitlab::UsageDataCounters::UnknownEvent)
       end
     end
   end

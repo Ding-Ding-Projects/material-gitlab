@@ -14,6 +14,13 @@ RSpec.describe HooksHelper, feature_category: :integrations do
       expect(helper.test_hook_path(group_hook, trigger))
         .to eq(test_group_hook_path(group, group_hook, trigger: trigger))
     end
+
+    it 'ignores the organization for a group hook' do
+      organization = build_stubbed(:organization)
+
+      expect(helper.test_hook_path(group_hook, trigger, organization: organization))
+        .to eq(test_group_hook_path(group, group_hook, trigger: trigger))
+    end
   end
 
   describe '#hook_log_path' do

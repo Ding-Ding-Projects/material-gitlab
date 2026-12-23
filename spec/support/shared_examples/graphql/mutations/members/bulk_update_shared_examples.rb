@@ -59,7 +59,66 @@ RSpec.shared_examples 'members bulk update mutation' do
 
     it_behaves_like 'updates the user access role'
 
+    shared_examples 'returns a GraphQL error without updating the members' do
+      it 'returns a top-level error and does not update the members', :aggregate_failures do
+        expect { post_graphql_mutation(mutation, current_user: current_user) }
+          .not_to change { [member1, member2, parent_group_member].map { |member| member.reload.access_level } }
+
+        expect(response).to have_gitlab_http_status(:success)
+        expect(graphql_errors).to contain_exactly(a_hash_including('message' => error_message))
+        expect(mutation_response).to be_nil
+      end
+    end
+
+    it_behaves_like 'rate limited endpoint', rate_limit_key: :member_add_update, graphql: true,
+      use_second_scope: false do
+      def request
+        post_graphql_mutation(graphql_mutation(mutation_name, input_params, 'errors'), current_user: current_user)
+      end
+    end
+
+    it 'charges one unit per member in the request' do
+      allow(Gitlab::ApplicationRateLimiter).to receive(:throttled_request?).and_call_original
+      expect(Gitlab::ApplicationRateLimiter).to receive(:throttled_request?)
+        .with(anything, current_user, :member_add_update, hash_including(cost: 2))
+        .and_return(false)
+
+      post_graphql_mutation(mutation, current_user: current_user)
+    end
+
+    it 'charges no more than the per-request cap' do
+      stub_const('API::Helpers::MembersHelpers::MEMBER_ADD_UPDATE_MAX_COST_PER_REQUEST', 1)
+
+      allow(Gitlab::ApplicationRateLimiter).to receive(:throttled_request?).and_call_original
+      expect(Gitlab::ApplicationRateLimiter).to receive(:throttled_request?)
+        .with(anything, current_user, :member_add_update, hash_including(cost: 1))
+        .and_return(false)
+
+      post_graphql_mutation(mutation, current_user: current_user)
+    end
+
+    context 'when the member_mutation_rate_limit feature flag is disabled' do
+      before do
+        stub_feature_flags(member_mutation_rate_limit: false)
+      end
+
+      it 'counts the request in log mode', :clean_gitlab_redis_rate_limiting do
+        rate_limit_state = []
+        allow(Gitlab::Instrumentation::RateLimitState)
+          .to receive(:track).and_wrap_original do |original, *args|
+          original.call(*args)
+          rate_limit_state = Gitlab::Instrumentation::RateLimitState.payload.fetch(:rate_limit_state, [])
+        end
+
+        post_graphql_mutation(graphql_mutation(mutation_name, input_params, 'errors'), current_user: current_user)
+
+        expect(rate_limit_state)
+          .to include('applimiter_member_add_update:limit_member_adds_and_updates_by_source_user_log:allow')
+      end
+    end
+
     context 'when inherited members are passed' do
+      let(:error_message) { Mutations::Members::BulkUpdateBase::INVALID_MEMBERS_ERROR }
       let(:input) do
         {
           source_id_key => source.to_global_id.to_s,
@@ -68,27 +127,29 @@ RSpec.shared_examples 'members bulk update mutation' do
         }
       end
 
-      it 'does not update the members' do
-        post_graphql_mutation(mutation, current_user: current_user)
+      it_behaves_like 'returns a GraphQL error without updating the members'
 
-        error = Mutations::Members::BulkUpdateBase::INVALID_MEMBERS_ERROR
-        expect(json_response['errors'].first['message']).to include(error)
+      context 'when only inherited members are passed' do
+        let(:input) do
+          {
+            source_id_key => source.to_global_id.to_s,
+            'user_ids' => [parent_group_member.user.to_global_id.to_s],
+            'access_level' => 'GUEST'
+          }
+        end
+
+        it_behaves_like 'returns a GraphQL error without updating the members'
       end
     end
 
     context 'when members count is more than the allowed limit' do
-      let(:max_members_update_limit) { 1 }
+      let(:error_message) { Mutations::Members::BulkUpdateBase::MAX_MEMBERS_UPDATE_ERROR }
 
       before do
-        stub_const('Mutations::Members::BulkUpdateBase::MAX_MEMBERS_UPDATE_LIMIT', max_members_update_limit)
+        stub_const('Mutations::Members::BulkUpdateBase::MAX_MEMBERS_UPDATE_LIMIT', 1)
       end
 
-      it 'does not update the members' do
-        post_graphql_mutation(mutation, current_user: current_user)
-
-        error = Mutations::Members::BulkUpdateBase::MAX_MEMBERS_UPDATE_ERROR
-        expect(json_response['errors'].first['message']).to include(error)
-      end
+      it_behaves_like 'returns a GraphQL error without updating the members'
     end
 
     context 'when the update service raises access denied error' do

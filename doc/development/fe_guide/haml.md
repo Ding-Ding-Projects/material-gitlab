@@ -19,8 +19,29 @@ used in HAML:
 - Some of the Pajamas components are available as a [ViewComponent](view_component.md#pajamas-components). Use these when possible.
 - If no ViewComponent exists, why not go ahead and create it? Talk to the [Design System](https://handbook.gitlab.com/handbook/engineering/development/dev/foundations/design-system/) team if you need help.
 - As a fallback, this can be done by applying the correct CSS classes to the elements.
+- Tooltips and popovers need no ViewComponent. See [Use tooltips and popovers](#use-tooltips-and-popovers).
 - A custom [Ruby on Rails form builder](https://gitlab.com/gitlab-org/gitlab/-/blob/7c108df101e86d8a27d69df2b5b1ff1fc24133c5/lib/gitlab/form_builders/gitlab_ui_form_builder.rb)
   exists to help use GitLab UI components in HAML forms.
+
+### Use tooltips and popovers
+
+`app/assets/javascripts/main.js` initializes tooltips and popovers on every page, so you add
+them with a class or data attribute on any element. Use a button as the trigger so that keyboard
+users can reach the content. See the Pajamas guidance for
+[tooltips](https://design.gitlab.com/components/tooltip) and
+[popovers](https://design.gitlab.com/components/popover).
+
+For a tooltip, add the `has-tooltip` class and a `title` attribute:
+
+```haml
+= render Pajamas::ButtonComponent.new(icon: 'pencil', button_options: { class: 'has-tooltip', title: _('Edit comment'), 'aria-label': _('Edit comment') })
+```
+
+For a popover, add `data-toggle="popover"` with `data-title` and `data-content` attributes:
+
+```haml
+= render Pajamas::ButtonComponent.new(icon: 'question-o', button_options: { 'aria-label': _('Who can approve?'), data: { toggle: 'popover', triggers: 'click blur', title: _('Who can approve?'), content: _('Maintainers.') } })
+```
 
 ### Use the GitLab UI form builder
 

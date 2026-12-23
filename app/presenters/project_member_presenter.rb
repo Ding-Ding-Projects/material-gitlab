@@ -29,8 +29,8 @@ class ProjectMemberPresenter < MemberPresenter
 
   private
 
-  def admin_member_permission
-    :admin_project_member
+  def resend_invite_permission
+    :create_project_member
   end
 
   def update_member_permission
@@ -38,11 +38,11 @@ class ProjectMemberPresenter < MemberPresenter
   end
 
   def destroy_member_permission
-    :destroy_project_member
+    :delete_project_member
   end
 
   def can_manage_owners?
-    can?(current_user, :manage_owners, source)
+    Ability.allowed?(current_user, :manage_owners, source)
   end
 end
 

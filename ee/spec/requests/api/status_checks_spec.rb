@@ -63,14 +63,14 @@ RSpec.describe API::StatusChecks, feature_category: :security_policy_management 
     end
 
     context 'when current_user has access' do
-      before do
+      before_all do
         project.add_member(user, :maintainer)
       end
 
       context 'when merge request has received status check responses' do
-        let!(:non_applicable_check) { create(:external_status_check, project: project, protected_branches: [create(:protected_branch, name: 'different-branch', project: project)]) }
-        let!(:branch_specific_check) { create(:external_status_check, project: project, protected_branches: [create(:protected_branch, name: merge_request.target_branch, project: project)]) }
-        let!(:status_check_response) { create(:status_check_response, external_status_check: external_status_check, merge_request: merge_request, sha: sha) }
+        let_it_be(:non_applicable_check) { create(:external_status_check, project: project, protected_branches: [create(:protected_branch, name: 'different-branch', project: project)]) }
+        let_it_be(:branch_specific_check) { create(:external_status_check, project: project, protected_branches: [create(:protected_branch, name: merge_request.target_branch, project: project)]) }
+        let_it_be(:status_check_response) { create(:status_check_response, external_status_check: external_status_check, merge_request: merge_request, sha: merge_request.diff_head_sha) }
 
         it 'returns a 200' do
           subject
@@ -286,6 +286,39 @@ RSpec.describe API::StatusChecks, feature_category: :security_policy_management 
       end
     end
 
+    context 'when the user has the Developer role' do
+      let_it_be(:developer) { create(:user, developer_of: project) }
+
+      it 'refuses the request and keeps the external status check', :aggregate_failures do
+        expect do
+          delete api(single_object_url, developer)
+        end.not_to change { MergeRequests::ExternalStatusCheck.count }
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+        expect(json_response['message']).to eq('403 Forbidden')
+      end
+    end
+
+    context 'when the external status check cannot be destroyed' do
+      before do
+        allow_next_found_instance_of(MergeRequests::ExternalStatusCheck) do |check|
+          allow(check).to receive(:destroy) do
+            check.errors.add(:base, 'Something went wrong')
+            false
+          end
+        end
+      end
+
+      it 'returns the error from the service', :aggregate_failures do
+        expect do
+          delete api(single_object_url, project.first_owner)
+        end.not_to change { MergeRequests::ExternalStatusCheck.count }
+
+        expect(response).to have_gitlab_http_status(:unprocessable_entity)
+        expect(json_response['message']).to contain_exactly('Something went wrong')
+      end
+    end
+
     it_behaves_like 'authorizing granular token permissions', :delete_external_status_check_service do
       let(:boundary_object) { project }
       let(:user) { project.first_owner }
@@ -310,7 +343,7 @@ RSpec.describe API::StatusChecks, feature_category: :security_policy_management 
       end
 
       context 'with protected branches' do
-        let_it_be_with_reload(:protected_branch) { create(:protected_branch, project: project) }
+        let_it_be(:protected_branch) { create(:protected_branch, project: project) }
 
         let(:params) do
           { name: 'New rule', external_url: 'https://gitlab.com/test/example.json', protected_branch_ids: protected_branch.id, shared_secret: 'shared_secret' }
@@ -370,6 +403,23 @@ RSpec.describe API::StatusChecks, feature_category: :security_policy_management 
 
           expect(response).to have_gitlab_http_status(status)
         end
+      end
+    end
+
+    context 'when the user has the Developer role' do
+      let_it_be(:developer) { create(:user, developer_of: project) }
+
+      before do
+        stub_licensed_features(external_status_checks: true)
+      end
+
+      it 'refuses the request and creates no external status check', :aggregate_failures do
+        expect do
+          post api(collection_url, developer), params: attributes_for(:external_status_check)
+        end.not_to change { MergeRequests::ExternalStatusCheck.count }
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+        expect(json_response['message']).to eq('403 Forbidden')
       end
     end
   end
@@ -440,6 +490,68 @@ RSpec.describe API::StatusChecks, feature_category: :security_policy_management 
         expect(response).to have_gitlab_http_status(:unauthorized)
       end
     end
+
+    describe 'group visibility in access levels #security' do
+      let_it_be(:private_group) { create(:group, :private) }
+      let_it_be(:public_group) { create(:group, :public) }
+      let_it_be(:owner_in_private_group) { create(:user, owner_of: project, guest_of: private_group) }
+      let_it_be(:security_branch) { create(:protected_branch, project: project, name: 'security-branch') }
+      let_it_be(:security_check) do
+        create(:external_status_check, project: project, protected_branches: [security_branch])
+      end
+
+      let(:requester) { project.first_owner }
+      let(:levels) do
+        json_response.find { |check| check['id'] == security_check.id }.dig('protected_branches', 0, 'push_access_levels')
+      end
+
+      before do
+        stub_licensed_features(external_status_checks: true, protected_refs_for_users: true)
+        create(:project_group_link, project: project, group: access_level_group,
+          group_access: Gitlab::Access::DEVELOPER)
+        create(:protected_branch_push_access_level, protected_branch: security_branch, group: access_level_group)
+      end
+
+      context 'with a private group' do
+        let(:access_level_group) { private_group }
+
+        context 'when the caller cannot read the group' do
+          it 'hides the group ID and name', :aggregate_failures do
+            get api(collection_url, requester)
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(levels).to include(a_hash_including('group_id' => nil, 'access_level_description' => 'Group'))
+            expect(response.body).not_to include(private_group.name)
+          end
+        end
+
+        context 'when the caller is a group member' do
+          let(:requester) { owner_in_private_group }
+
+          it 'returns the group ID and name', :aggregate_failures do
+            get api(collection_url, requester)
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(levels).to include(
+              a_hash_including('group_id' => private_group.id, 'access_level_description' => private_group.name)
+            )
+          end
+        end
+      end
+
+      context 'with a public group' do
+        let(:access_level_group) { public_group }
+
+        it 'returns the group ID and name to a caller who is not a member', :aggregate_failures do
+          get api(collection_url, requester)
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(levels).to include(
+            a_hash_including('group_id' => public_group.id, 'access_level_description' => public_group.name)
+          )
+        end
+      end
+    end
   end
 
   describe 'POST projects/:id/merge_requests/:merge_request_iid/status_checks/:external_status_check_id/retry' do
@@ -503,15 +615,18 @@ RSpec.describe API::StatusChecks, feature_category: :security_policy_management 
       end
 
       context 'when current_user has access' do
+        before_all do
+          project.add_member(user, :maintainer)
+        end
+
         before do
           stub_licensed_features(external_status_checks: true)
-          project.add_member(user, :maintainer)
         end
 
         context 'when status check is failed' do
           let_it_be(:data) { merge_request.to_hook_data(user) }
 
-          before do
+          before_all do
             create(
               :status_check_response,
               merge_request: merge_request,
@@ -603,7 +718,7 @@ RSpec.describe API::StatusChecks, feature_category: :security_policy_management 
       end
 
       context 'when referencing a protected branch outside of the project' do
-        let_it_be_with_reload(:protected_branch) { create(:protected_branch) }
+        let_it_be(:protected_branch) { create(:protected_branch) }
 
         let(:params) do
           { name: 'New rule', external_url: 'https://gitlab.com/test/example.json', protected_branch_ids: protected_branch.id }
@@ -621,7 +736,7 @@ RSpec.describe API::StatusChecks, feature_category: :security_policy_management 
       end
 
       context 'with protected branches' do
-        let_it_be_with_reload(:protected_branch) { create(:protected_branch, project: project) }
+        let_it_be(:protected_branch) { create(:protected_branch, project: project) }
 
         let(:params) do
           { name: 'New rule', external_url: 'https://gitlab.com/test/example.json', protected_branch_ids: protected_branch.id, shared_secret: 'shared_secret' }

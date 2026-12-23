@@ -6,6 +6,7 @@ module Types
     class DependencyFirewallRuleLastModifiedType < BaseObject
       graphql_name 'DependencyFirewallRuleLastModified'
       description 'When and by whom a dependency firewall policy was last modified.'
+      authorize_granular_token parent_authorizes: :read_security_policy
 
       field :at, ::Types::TimeType, null: true,
         description: 'Timestamp of when the policy was last modified.'

@@ -41,6 +41,11 @@ module API
                   success code: 202
                   detail 'This feature was introduced in GitLab 16.6'
                   tags %w[zoekt]
+                  failure [
+                    { code: 400, message: 'Bad request' },
+                    { code: 401, message: 'Unauthorized' },
+                    { code: 422, message: 'Unprocessable entity' }
+                  ]
                 end
                 params do
                   requires :name, type: String, desc: 'Callback name'
@@ -70,6 +75,11 @@ module API
                   success code: 200
                   detail 'This feature was introduced in GitLab 18.0'
                   tags %w[zoekt]
+                  failure [
+                    { code: 400, message: 'Bad request' },
+                    { code: 401, message: 'Unauthorized' },
+                    { code: 422, message: 'Unprocessable entity' }
+                  ]
                 end
                 params do
                   requires 'node.url', type: String, desc: 'Location where indexer can be reached'

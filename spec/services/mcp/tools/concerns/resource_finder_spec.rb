@@ -3,6 +3,9 @@
 require 'spec_helper'
 
 RSpec.describe Mcp::Tools::Concerns::ResourceFinder, feature_category: :mcp_server do
+  let(:not_found_error) { described_class::ResourceNotFoundError }
+  let(:forbidden_error) { described_class::ResourceForbiddenError }
+
   let_it_be(:user, freeze: true) { create(:user) }
   let_it_be(:public_group, freeze: true) { create(:group) }
   let_it_be(:private_group, freeze: true) { create(:group, :private) }
@@ -20,16 +23,16 @@ RSpec.describe Mcp::Tools::Concerns::ResourceFinder, feature_category: :mcp_serv
         @current_user = user
       end
 
-      def test_find_project(project_id)
-        find_project!(project_id)
+      def test_find_project(project_id, ability: :read_project)
+        find_project!(project_id, ability: ability)
       end
 
       def test_find_project_without_bang(project_id)
         find_project(project_id)
       end
 
-      def test_find_group(group_id)
-        find_group!(group_id)
+      def test_find_group(group_id, ability: :read_group)
+        find_group!(group_id, ability: ability)
       end
 
       def test_find_parent_by_id_or_path(parent_type, identifier)
@@ -43,69 +46,59 @@ RSpec.describe Mcp::Tools::Concerns::ResourceFinder, feature_category: :mcp_serv
       def test_build_work_item_finder_params(parent)
         build_work_item_finder_params(parent)
       end
-
-      def test_authorize_parent_access!(parent, parent_type, identifier)
-        authorize_parent_access!(parent, parent_type, identifier)
-      end
-
-      def test_can_read_parent?(parent, parent_type)
-        can_read_parent?(parent, parent_type)
-      end
     end
   end
 
-  let(:service) { test_class.new }
-
-  shared_examples 'parent access control' do |parent_type, public_resource, private_resource, error_prefix|
-    let(:accessible_resource) { public_send(public_resource) }
-    let(:inaccessible_resource) { public_send(private_resource) }
-    let(:service) { test_class.new(user) }
-
-    it 'allows access when user has permission' do
-      accessible_resource.add_developer(user)
-      expect { service.test_find_parent_by_id_or_path(parent_type, accessible_resource.full_path) }
-        .not_to raise_error
-    end
-
-    it 'denies access when user lacks permission' do
-      identifier = inaccessible_resource.full_path
-      expect { service.test_find_parent_by_id_or_path(parent_type, identifier) }
-        .to raise_error(ArgumentError, "#{error_prefix}: '#{identifier}'")
-    end
-  end
-
-  shared_examples 'resource finder' do |finder_method, resource_ref|
-    let(:resource) { public_send(resource_ref) }
-
-    it 'finds resource by ID' do
-      result = service.public_send(finder_method, resource.id.to_s)
-      expect(result).to eq(resource)
-    end
-
-    it 'finds resource by full path' do
-      result = service.public_send(finder_method, resource.full_path)
-      expect(result).to eq(resource)
-    end
-
-    it 'raises error for non-existent ID' do
-      expect { service.public_send(finder_method, non_existing_record_id.to_s) }
-        .to raise_error(StandardError, /not found or inaccessible/)
-    end
-
-    it 'raises error for non-existent path' do
-      expect { service.public_send(finder_method, 'invalid/path') }
-        .to raise_error(StandardError, /not found or inaccessible/)
-    end
-  end
+  let(:service) { test_class.new(user) }
 
   describe '#find_project!' do
     subject(:find_project) { service.test_find_project(project_id_or_path) }
 
-    let_it_be_with_refind(:project) { create(:project) }
+    let_it_be_with_refind(:project) { create(:project, :public) }
 
     let(:project_id_or_path) { project.id.to_s }
 
-    it_behaves_like 'resource finder', :test_find_project, :public_project
+    context 'when user can access the project' do
+      it 'finds by numeric ID' do
+        expect(service.test_find_project(public_project.id.to_s)).to eq(public_project)
+      end
+
+      it 'finds by full path' do
+        expect(service.test_find_project(public_project.full_path)).to eq(public_project)
+      end
+
+      it 'finds by URL-encoded full path' do
+        expect(service.test_find_project(ERB::Util.url_encode(public_project.full_path))).to eq(public_project)
+      end
+    end
+
+    context 'when project does not exist' do
+      it 'raises StandardError for non-existent ID' do
+        expect { service.test_find_project(non_existing_record_id.to_s) }
+          .to raise_error(not_found_error, /not found or inaccessible/)
+      end
+
+      it 'raises StandardError for non-existent path' do
+        expect { service.test_find_project('invalid/path') }
+          .to raise_error(not_found_error, /not found or inaccessible/)
+      end
+    end
+
+    context 'when user cannot access the project' do
+      let(:service) { test_class.new(user) }
+
+      it 'raises the same error as for a missing project, preventing enumeration' do
+        identifier = private_project.full_path
+        expect { service.test_find_project(identifier) }
+          .to raise_error(forbidden_error, "Project '#{identifier}' not found or inaccessible")
+      end
+
+      it 'raises the same error when looking up by ID' do
+        identifier = private_project.id.to_s
+        expect { service.test_find_project(identifier) }
+          .to raise_error(forbidden_error, "Project '#{identifier}' not found or inaccessible")
+      end
+    end
 
     context 'when validating input type' do
       context 'with integer input' do
@@ -133,7 +126,7 @@ RSpec.describe Mcp::Tools::Concerns::ResourceFinder, feature_category: :mcp_serv
       end
 
       it 'raises StandardError' do
-        expect { find_project }.to raise_error(StandardError, /not found or inaccessible/)
+        expect { find_project }.to raise_error(not_found_error, /not found or inaccessible/)
       end
     end
 
@@ -146,6 +139,16 @@ RSpec.describe Mcp::Tools::Concerns::ResourceFinder, feature_category: :mcp_serv
 
       it 'finds the project' do
         is_expected.to eq(project)
+      end
+    end
+
+    context 'with a custom ability' do
+      it 'raises when the user lacks the specified ability' do
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(user, :read_merge_request, public_project).and_return(false)
+
+        expect { service.test_find_project(public_project.id.to_s, ability: :read_merge_request) }
+          .to raise_error(forbidden_error, /not found or inaccessible/)
       end
     end
   end
@@ -166,10 +169,100 @@ RSpec.describe Mcp::Tools::Concerns::ResourceFinder, feature_category: :mcp_serv
     end
   end
 
+  describe '#find_group' do
+    let(:test_class_with_group) do
+      Class.new(test_class) do
+        def test_find_group_without_bang(group_id)
+          find_group(group_id)
+        end
+      end
+    end
+
+    it 'returns the group without checking access' do
+      expect(test_class_with_group.new(user).test_find_group_without_bang(private_group.full_path)).to eq(private_group)
+    end
+
+    it 'returns nil when the group does not exist' do
+      expect(test_class_with_group.new(user).test_find_group_without_bang('does-not/exist')).to be_nil
+    end
+  end
+
+  describe 'reusing lookups governance recorded' do
+    let_it_be(:other_project) { create(:project, :public) }
+
+    before do
+      service.governed_lookups.record(::Project, public_project.full_path, other_project)
+      service.governed_lookups.record(::Project, private_project.full_path, nil)
+      service.governed_lookups.record(::Group, public_group.full_path, private_group)
+    end
+
+    it 'returns the recorded project instead of looking it up again' do
+      expect(service.test_find_project_without_bang(public_project.full_path)).to eq(other_project)
+    end
+
+    it 'treats a recorded miss as not found, even when the project exists' do
+      expect { service.test_find_project(private_project.full_path) }.to raise_error(not_found_error)
+    end
+
+    it 'returns the recorded group instead of looking it up again' do
+      private_group.add_guest(user)
+
+      expect(service.test_find_group(public_group.full_path)).to eq(private_group)
+    end
+
+    it 'looks up an identifier governance did not record' do
+      expect(service.test_find_project_without_bang(public_project.id.to_s)).to eq(public_project)
+    end
+  end
+
   describe '#find_group!' do
     subject(:find_group) { service.test_find_group(group_full_path) }
 
-    it_behaves_like 'resource finder', :test_find_group, :private_group
+    context 'when user can access the group' do
+      let(:group_full_path) { public_group.full_path }
+
+      it 'finds by full path' do
+        is_expected.to eq(public_group)
+      end
+
+      it 'finds by numeric ID' do
+        expect(service.test_find_group(public_group.id.to_s)).to eq(public_group)
+      end
+
+      it 'finds by integer ID without attempting to decode it' do
+        expect(service.test_find_group(public_group.id)).to eq(public_group)
+      end
+
+      it 'finds by URL-encoded full path' do
+        expect(service.test_find_group(ERB::Util.url_encode(public_group.full_path))).to eq(public_group)
+      end
+    end
+
+    context 'when group does not exist' do
+      it 'raises StandardError for non-existent ID' do
+        expect { service.test_find_group(non_existing_record_id.to_s) }
+          .to raise_error(not_found_error, /not found or inaccessible/)
+      end
+
+      it 'raises StandardError for non-existent path' do
+        expect { service.test_find_group('invalid/path') }
+          .to raise_error(not_found_error, /not found or inaccessible/)
+      end
+    end
+
+    context 'when user cannot access the group' do
+      it 'raises the same error as for a missing group, preventing enumeration' do
+        identifier = private_group.full_path
+        expect { service.test_find_group(identifier) }
+          .to raise_error(forbidden_error, "Group '#{identifier}' not found or inaccessible")
+      end
+
+      it 'raises the same error when looking up by ID' do
+        identifier = private_group.id.to_s
+        expect { service.test_find_group(identifier) }
+          .to raise_error(forbidden_error, "Group '#{identifier}' not found or inaccessible")
+      end
+    end
 
     context 'with nested groups' do
       let(:nested_group) { create(:group, parent: group) }
@@ -187,7 +280,25 @@ RSpec.describe Mcp::Tools::Concerns::ResourceFinder, feature_category: :mcp_serv
     end
 
     context 'with project parent type' do
-      it_behaves_like 'parent access control', :project, :public_project, :private_project, 'Access denied to project'
+      context 'when user has access' do
+        let(:user) { create(:user, developer_of: public_project) }
+        let(:parent_type) { :project }
+        let(:identifier) { public_project.full_path }
+
+        it 'finds and returns the project' do
+          is_expected.to eq(public_project)
+        end
+      end
+
+      context 'when user lacks access' do
+        let(:parent_type) { :project }
+        let(:identifier) { private_project.full_path }
+
+        it 'raises a uniform not-found error indistinguishable from a missing project' do
+          expect { find_parent_by_id_or_path }
+            .to raise_error(forbidden_error, "Project '#{identifier}' not found or inaccessible")
+        end
+      end
 
       context 'when finding by ID' do
         let(:user) { create(:user, developer_of: public_project) }
@@ -201,7 +312,25 @@ RSpec.describe Mcp::Tools::Concerns::ResourceFinder, feature_category: :mcp_serv
     end
 
     context 'with group parent type' do
-      it_behaves_like 'parent access control', :group, :public_group, :private_group, 'Access denied to group'
+      context 'when user has access' do
+        let(:user) { create(:user, developer_of: public_group) }
+        let(:parent_type) { :group }
+        let(:identifier) { public_group.full_path }
+
+        it 'finds and returns the group' do
+          is_expected.to eq(public_group)
+        end
+      end
+
+      context 'when user lacks access' do
+        let(:parent_type) { :group }
+        let(:identifier) { private_group.full_path }
+
+        it 'raises a uniform not-found error indistinguishable from a missing group' do
+          expect { find_parent_by_id_or_path }
+            .to raise_error(forbidden_error, "Group '#{identifier}' not found or inaccessible")
+        end
+      end
 
       context 'when finding by ID' do
         let(:user) { create(:user, developer_of: group) }
@@ -222,7 +351,9 @@ RSpec.describe Mcp::Tools::Concerns::ResourceFinder, feature_category: :mcp_serv
     let(:work_item_iid) { work_item.iid }
     let(:service) { test_class.new(user) }
 
-    subject(:find_work_item_in_parent) { service.test_find_work_item_in_parent(project, work_item_iid) }
+    let(:parent) { project }
+
+    subject(:find_work_item_in_parent) { service.test_find_work_item_in_parent(parent, work_item_iid) }
 
     context 'with project parent' do
       it 'finds work item by iid' do
@@ -234,7 +365,7 @@ RSpec.describe Mcp::Tools::Concerns::ResourceFinder, feature_category: :mcp_serv
 
         it 'raises error when work item not found' do
           expect { find_work_item_in_parent }
-            .to raise_error(ArgumentError, "Work item ##{work_item_iid} not found")
+            .to raise_error(not_found_error, "Work item ##{work_item_iid} not found or inaccessible")
         end
       end
 
@@ -244,10 +375,20 @@ RSpec.describe Mcp::Tools::Concerns::ResourceFinder, feature_category: :mcp_serv
         let(:work_item_iid) { confidential_item.iid }
         let(:user) { guest_user }
 
-        it 'restricts access' do
+        it 'restricts access, with the message a missing work item would give' do
           expect { find_work_item_in_parent }
-            .to raise_error(ArgumentError, "Work item ##{work_item_iid} not found")
+            .to raise_error(forbidden_error, "Work item ##{work_item_iid} not found or inaccessible")
         end
+      end
+    end
+
+    context 'when the parent has no work items association' do
+      let(:parent) { user }
+      let(:work_item_iid) { non_existing_record_iid }
+
+      it 'reports not found rather than raising on the existence probe' do
+        expect { find_work_item_in_parent }
+          .to raise_error(not_found_error, "Work item ##{work_item_iid} not found or inaccessible")
       end
     end
   end
@@ -277,60 +418,6 @@ RSpec.describe Mcp::Tools::Concerns::ResourceFinder, feature_category: :mcp_serv
       it 'returns empty hash' do
         is_expected.to eq({})
       end
-    end
-  end
-
-  describe '#authorize_parent_access!' do
-    let(:service) { test_class.new(user) }
-
-    shared_examples 'authorization check' do |parent_type, public_resource, private_resource|
-      let(:accessible) { public_send(public_resource) }
-      let(:inaccessible) { public_send(private_resource) }
-
-      it 'passes when user has access' do
-        accessible.add_developer(user)
-        expect { service.test_authorize_parent_access!(accessible, parent_type, accessible.full_path) }
-          .not_to raise_error
-      end
-
-      it 'raises error when user lacks access' do
-        expect { service.test_authorize_parent_access!(inaccessible, parent_type, inaccessible.full_path) }
-          .to raise_error(ArgumentError, "Access denied to #{parent_type}: '#{inaccessible.full_path}'")
-      end
-    end
-
-    context 'with project parent' do
-      it_behaves_like 'authorization check', :project, :public_project, :private_project
-    end
-
-    context 'with group parent' do
-      it_behaves_like 'authorization check', :group, :public_group, :private_group
-    end
-  end
-
-  describe '#can_read_parent?' do
-    let(:service) { test_class.new(user) }
-
-    shared_examples 'permission check' do |parent_type, public_resource, private_resource|
-      let(:accessible) { public_send(public_resource) }
-      let(:inaccessible) { public_send(private_resource) }
-
-      it 'returns true when user has permission' do
-        accessible.add_developer(user)
-        expect(service.test_can_read_parent?(accessible, parent_type)).to be true
-      end
-
-      it 'returns false when user lacks permission' do
-        expect(service.test_can_read_parent?(inaccessible, parent_type)).to be false
-      end
-    end
-
-    context 'with project parent' do
-      it_behaves_like 'permission check', :project, :public_project, :private_project
-    end
-
-    context 'with group parent' do
-      it_behaves_like 'permission check', :group, :public_group, :private_group
     end
   end
 end

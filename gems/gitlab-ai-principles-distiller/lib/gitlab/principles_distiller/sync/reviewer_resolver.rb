@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'time'
+
 module Gitlab
   module PrinciplesDistiller
     class Sync
@@ -16,7 +18,7 @@ module Gitlab
         # 13 aliases is the empirical ceiling, so batching at 10 fits a 15-source principle like `backend-ruby`.
         AUTHOR_LOOKUP_BATCH_SIZE = 10
         AUTHOR_LOOKUP_PAGE_SIZE = 100
-        MAX_SSOT_AUTHORS = 3
+        MAX_SSOT_AUTHORS = 4
         OWNER_TEAM_PAGE_SIZE = 100
         OWNER_TEAM_MAX_PAGES = 5
 
@@ -40,6 +42,7 @@ module Gitlab
         def initialize(workflow:, distillation_base_sha:)
           @workflow = workflow
           @distillation_base_sha = distillation_base_sha
+          @non_merge_commits = {}
         end
 
         # Resolves people who changed the SSOT docs backing the given principles since each was last distilled.
@@ -47,22 +50,33 @@ module Gitlab
         # Best-effort: a GraphQL failure logs and contributes no authors rather than failing the MR.
         def ssot_authors(affected_entries)
           affected_entries.values.flat_map { |entry| ssot_authors_for_entry(entry) }
-            .uniq { |author| author[:username] }
+            .group_by { |author| author[:username] }
+            .values
+            .map { |authors| aggregate_author_commits(authors) }
+            .sort_by { |author| [-author[:authored_at].to_i, author[:username]] }
             .first(MAX_SSOT_AUTHORS)
+            .map { |author| author.except(:authored_at) }
         end
 
         # Resolves one available owner-team member when no SSOT author can be found.
         # Best-effort: CODEOWNERS remains the approval authority, so a failed lookup must not block publication.
-        def owner_team_reviewer(team)
+        # Prefers a member already in `current_reviewer_ids`, so a reused MR does not gain a new reviewer every run.
+        def owner_team_reviewer(team, current_reviewer_ids: [])
           group_handles, user_handles = team.to_s.split.partition { |handle| handle.include?('/') }
           members = group_handles.flat_map { |handle| group_members(handle) }
           members.concat(user_members(user_handles))
-          members.min_by { |member| [member[:review_count], member[:username]] }
+          members.find { |member| current_reviewer_ids.include?(member[:id]) } ||
+            members.min_by { |member| [member[:review_count], member[:username]] }
         end
 
         private
 
         attr_reader :workflow, :distillation_base_sha
+
+        def aggregate_author_commits(authors)
+          ordered = authors.sort_by { |author| [-author[:authored_at].to_i, author[:commit_sha]] }
+          ordered.first.except(:commit_sha).merge(commit_shas: ordered.map { |author| author[:commit_sha] }.uniq)
+        end
 
         def group_members(handle)
           members = []
@@ -175,7 +189,7 @@ module Gitlab
 
           paths.each_slice(AUTHOR_LOOKUP_BATCH_SIZE).flat_map do |batch|
             pingable_authors_for_paths(commit_range, batch)
-          end.uniq
+          end
         end
 
         # One GraphQL round trip per path batch, each an aliased `commits` field, to stay under the complexity limit.
@@ -203,12 +217,12 @@ module Gitlab
           repository = data.dig('project', 'repository') || {}
           aliases.flat_map do |alias_name, path|
             pingable_authors_from_commits(repository[alias_name], path)
-          end.uniq
+          end
         end
 
         def commits_alias_fragment(alias_name)
           "#{alias_name}: commits(ref: $range, path: $path_#{alias_name}, first: #{AUTHOR_LOOKUP_PAGE_SIZE}) " \
-            '{ nodes { author { id username bot } } pageInfo { hasNextPage } }'
+            '{ nodes { sha authoredDate author { id username bot } } pageInfo { hasNextPage } }'
         end
 
         # Extracts pingable authors from one `commits` connection: drops unlinked commits, bots, and deny-listed users.
@@ -232,6 +246,7 @@ module Gitlab
             username = author['username'].to_s
             next if username.empty?
             next if non_pingable_username?(username)
+            next unless non_merge_commit?(node.fetch('sha'))
 
             id = author['id'].to_s.split('/').last
             unless id.match?(/\A\d+\z/)
@@ -239,8 +254,43 @@ module Gitlab
               id = nil
             end
 
-            { username: username, id: id&.to_i }
+            { username: username, id: id&.to_i, authored_at: parse_authored_at(node['authoredDate']),
+              commit_sha: node['sha'] }
           end
+        end
+
+        def parse_authored_at(authored_date)
+          Time.iso8601(authored_date) if authored_date
+        rescue ArgumentError, TypeError
+          nil
+        end
+
+        def non_merge_commit?(sha)
+          @non_merge_commits.fetch(sha) do
+            @non_merge_commits[sha] = fetch_non_merge_commit(sha)
+          end
+        end
+
+        # Use REST parent_ids: GraphQL exposes only the first parent; merge authors must not count as SSOT contributors.
+        def fetch_non_merge_commit(sha)
+          project = URI.encode_www_form_component(workflow.catalog_project_path)
+          encoded_sha = URI.encode_www_form_component(sha)
+          uri = URI("#{workflow.gitlab_host}/api/v4/projects/#{project}/repository/commits/#{encoded_sha}")
+          http = Net::HTTP.new(uri.host, uri.port)
+          http.use_ssl = uri.scheme == 'https'
+          http.read_timeout = 60
+          request = Net::HTTP::Get.new(uri)
+          request['Authorization'] = "Bearer #{ENV.fetch(Env::GITLAB_TOKEN)}"
+          response = http.request(request)
+          raise "HTTP #{response.code}" unless response.is_a?(Net::HTTPSuccess)
+
+          parents = JSON.parse(response.body).fetch('parent_ids')
+          raise 'invalid parent_ids' unless parents.is_a?(Array)
+
+          parents.size <= 1
+        rescue StandardError => e
+          warn Rainbow("WARNING: could not verify parents for #{sha} (#{e.message}); skipping SSOT attribution").yellow
+          false
         end
       end
     end

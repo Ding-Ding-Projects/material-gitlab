@@ -11,7 +11,7 @@ RSpec.describe Packages::BaseMetadataCacheUploader, feature_category: :package_r
     end
   end
 
-  let(:model) { double(object_storage_key: object_storage_key) } # rubocop:disable RSpec/VerifiedDoubles -- abstract uploader works with model having object_storage_key
+  let(:model) { double(object_storage_key: object_storage_key) }
   let(:uploader) { test_uploader_class.new(model, :file) }
   let(:object_storage_key) { 'some/key/path' }
 
@@ -39,8 +39,8 @@ RSpec.describe Packages::BaseMetadataCacheUploader, feature_category: :package_r
     context 'when #filename is not implemented' do
       let(:test_uploader_class) { Class.new(described_class) }
 
-      it 'raises NotImplementedError error' do
-        expect { uploader.filename }.to raise_error(NotImplementedError)
+      it 'raises Gitlab::AbstractMethodError error' do
+        expect { uploader.filename }.to raise_error(::Gitlab::AbstractMethodError)
       end
     end
   end

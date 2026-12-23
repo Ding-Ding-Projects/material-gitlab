@@ -1,8 +1,9 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require_relative '../../../support/helpers/kubernetes_helpers'
 
-RSpec.describe Gitlab::Kubernetes::RolloutStatus do
+RSpec.describe Gitlab::Kubernetes::RolloutStatus, feature_category: :deployment_management do
   include KubernetesHelpers
 
   let(:track) { nil }
@@ -60,7 +61,7 @@ RSpec.describe Gitlab::Kubernetes::RolloutStatus do
       end
     end
 
-    context 'for stable track' do
+    context 'for canary track' do
       let(:track) { 'canary' }
 
       let(:pods) do
@@ -252,7 +253,7 @@ RSpec.describe Gitlab::Kubernetes::RolloutStatus do
       let(:ingresses) { [kube_ingress(track: :canary)] }
 
       it 'returns true' do
-        expect(rollout_status.canary_ingress_exists?).to eq(true)
+        expect(rollout_status.canary_ingress_exists?).to be(true)
       end
     end
 
@@ -260,7 +261,7 @@ RSpec.describe Gitlab::Kubernetes::RolloutStatus do
       let(:ingresses) { [kube_ingress(track: :stable)] }
 
       it 'returns false' do
-        expect(rollout_status.canary_ingress_exists?).to eq(false)
+        expect(rollout_status.canary_ingress_exists?).to be(false)
       end
     end
   end

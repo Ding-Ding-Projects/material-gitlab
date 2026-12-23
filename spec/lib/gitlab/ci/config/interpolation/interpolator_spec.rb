@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::Ci::Config::Interpolation::Interpolator, feature_category: :pipeline_composition do
+  using RSpec::Parameterized::TableSyntax
+
   let_it_be(:project) { create(:project) }
 
   let(:result) { ::Gitlab::Ci::Config::Yaml::Result.new(config: [header, content]) }
@@ -10,6 +12,70 @@ RSpec.describe Gitlab::Ci::Config::Interpolation::Interpolator, feature_category
   let(:external_context) { nil }
 
   subject { described_class.new(result, arguments, yaml_context, external_context) }
+
+  context 'when an input value contains a YAML tag' do
+    let(:tag) do
+      Gitlab::Ci::Config::Yaml::Tags::Reference.new.tap do |reference|
+        reference.data = { tag: '!reference', seq: %w[.shared] }
+      end
+    end
+
+    let(:content) { { test: '$[[ inputs.a ]]' } }
+
+    # A tag is only resolved by `Tags::Resolver`, which runs on the merged config after
+    # interpolation. Interpolation therefore passes the unresolved object through, and what
+    # happens next depends on the input type and on how the included file uses the value.
+    # See https://gitlab.com/gitlab-org/gitlab/-/issues/607053.
+    context 'when the input type keeps the value a container' do
+      where(:case_name, :type, :value) do
+        'a tag as an array element' | 'array' | [ref(:tag), 'other']
+        'a tag as a hash key'       | 'array' | [{ ref(:tag) => 'other' }]
+      end
+
+      with_them do
+        let(:header) { { spec: { inputs: { a: { type: type } } } } }
+        let(:arguments) { { a: value } }
+
+        it 'passes the unresolved tag through for the resolver to handle' do
+          subject.interpolate!
+
+          expect(subject).to be_valid
+          expect(subject.to_hash[:test]).to eq(value)
+        end
+      end
+    end
+
+    context 'with a string input' do
+      let(:header) { { spec: { inputs: { a: { type: 'string' } } } } }
+      let(:arguments) { { a: tag } }
+
+      it 'coerces the tag to its string representation' do
+        subject.interpolate!
+
+        expect(subject).to be_valid
+        expect(subject.to_hash[:test]).to include('Gitlab::Ci::Config::Yaml::Tags::Reference')
+      end
+    end
+
+    context 'when the input type rejects the unresolved object' do
+      where(:case_name, :type, :message) do
+        'a number input'  | 'number'  | '`a` input: provided value is not a number'
+        'a boolean input' | 'boolean' | '`a` input: provided value is not a boolean'
+      end
+
+      with_them do
+        let(:header) { { spec: { inputs: { a: { type: type } } } } }
+        let(:arguments) { { a: tag } }
+
+        it 'reports a type error rather than naming the tag' do
+          subject.interpolate!
+
+          expect(subject).not_to be_valid
+          expect(subject.errors).to include(message)
+        end
+      end
+    end
+  end
 
   context 'when input data is valid' do
     let(:header) do
@@ -30,6 +96,18 @@ RSpec.describe Gitlab::Ci::Config::Interpolation::Interpolator, feature_category
       expect(subject).to be_interpolated
       expect(subject).to be_valid
       expect(subject.to_hash).to eq({ test: 'deploy gitlab.com' })
+    end
+
+    context 'with an external context' do
+      let(:external_context) do
+        Gitlab::Ci::Config::External::Context.new(project: project, sha: 'HEAD', user: build(:user))
+      end
+
+      it 'adds the interpolated size to the size tracker of the external context' do
+        subject.interpolate!
+
+        expect(external_context.interpolation_size_tracker.total_bytes).to eq('deploy gitlab.com'.bytesize)
+      end
     end
   end
 
@@ -77,6 +155,241 @@ RSpec.describe Gitlab::Ci::Config::Interpolation::Interpolator, feature_category
       expect(subject).to be_interpolated
       expect(subject).to be_valid
       expect(subject.to_hash).to eq({ test: 'deploy v1.0' })
+    end
+  end
+
+  context 'when a hyphenated input uses array index access' do
+    let(:header) do
+      { spec: { inputs: { 'supported-versions': { type: 'array', default: %w[2.0 1.0] } } } }
+    end
+
+    let(:content) do
+      { test: 'echo $[[ inputs.supported-versions[0] ]]' }
+    end
+
+    let(:arguments) { {} }
+
+    it 'correctly interpolates the array element' do
+      subject.interpolate!
+
+      expect(subject).to be_interpolated
+      expect(subject).to be_valid
+      expect(subject.to_hash).to eq({ test: 'echo 2.0' })
+    end
+  end
+
+  context 'when inputs read other inputs' do
+    let(:external_context) do
+      Gitlab::Ci::Config::External::Context.new(project: project, pipeline: build(:ci_pipeline, project: project))
+    end
+
+    let(:arguments) { {} }
+
+    around do |example|
+      Gitlab::Ci::Config::FeatureFlags.with_actor(project) { example.run }
+    end
+
+    context 'when a rule reads an input declared after it' do
+      let(:header) do
+        {
+          spec: {
+            inputs: {
+              region: {
+                rules: [
+                  { if: '$[[ inputs.env ]] == "prod"', options: %w[us-east-1], default: 'us-east-1' },
+                  { options: %w[eu-west-1], default: 'eu-west-1' }
+                ]
+              },
+              env: { default: 'prod' }
+            }
+          }
+        }
+      end
+
+      let(:content) { { 'my-job' => { script: 'echo "Deploying to $[[ inputs.region ]]"' } } }
+
+      it 'evaluates the rule against the input value' do
+        subject.interpolate!
+
+        expect(subject).to be_valid
+        expect(subject.to_hash).to eq({ 'my-job': { script: 'echo "Deploying to us-east-1"' } })
+      end
+
+      context 'when the ci_inputs_default_interpolation flag is disabled' do
+        before do
+          stub_feature_flags(ci_inputs_default_interpolation: false)
+        end
+
+        it 'evaluates the rule before the input is resolved' do
+          subject.interpolate!
+
+          expect(subject).to be_valid
+          expect(subject.to_hash).to eq({ 'my-job': { script: 'echo "Deploying to eu-west-1"' } })
+        end
+      end
+
+      context 'when there is no pipeline project to check the flag against' do
+        let(:external_context) { nil }
+
+        it 'evaluates the rule before the input is resolved' do
+          subject.interpolate!
+
+          expect(subject).to be_valid
+          expect(subject.to_hash).to eq({ 'my-job': { script: 'echo "Deploying to eu-west-1"' } })
+        end
+      end
+    end
+
+    context 'when defaults reference each other in a loop' do
+      let(:header) do
+        {
+          spec: {
+            inputs: {
+              stage: { default: '$[[ inputs.job ]]-stage' },
+              job: { default: '$[[ inputs.stage ]]-job' }
+            }
+          }
+        }
+      end
+
+      let(:content) { { 'my-job' => { script: 'echo "Running $[[ inputs.job ]]"' } } }
+
+      it 'returns an error' do
+        subject.interpolate!
+
+        expect(subject).not_to be_valid
+        expect(subject.errors).to contain_exactly(
+          'circular dependency detected between inputs: topological sort failed: ["stage", "job"]'
+        )
+      end
+    end
+  end
+
+  context 'when an input default interpolates another input' do
+    let(:header) do
+      {
+        spec: {
+          inputs: {
+            stage: { default: 'test' },
+            job: { default: '$[[ inputs.stage ]]-job' }
+          }
+        }
+      }
+    end
+
+    let(:content) do
+      { 'my-job' => { stage: '$[[ inputs.stage ]]', script: 'echo "Running $[[ inputs.job ]]"' } }
+    end
+
+    let(:external_context) do
+      Gitlab::Ci::Config::External::Context.new(project: project, pipeline: build(:ci_pipeline, project: project))
+    end
+
+    context 'when using the defaults' do
+      let(:arguments) { {} }
+
+      it 'derives the dependent input default from the referenced input', :aggregate_failures do
+        subject.interpolate!
+
+        expect(subject).to be_valid
+        expect(subject.to_hash).to eq(
+          { 'my-job': { stage: 'test', script: 'echo "Running test-job"' } }
+        )
+      end
+    end
+
+    context 'when the referenced input is overridden' do
+      let(:arguments) { { stage: 'deploy' } }
+
+      it 'derives the dependent input default from the provided value', :aggregate_failures do
+        subject.interpolate!
+
+        expect(subject).to be_valid
+        expect(subject.to_hash).to eq(
+          { 'my-job': { stage: 'deploy', script: 'echo "Running deploy-job"' } }
+        )
+      end
+    end
+
+    context 'when the ci_inputs_default_interpolation flag is disabled' do
+      let(:arguments) { {} }
+
+      before do
+        stub_feature_flags(ci_inputs_default_interpolation: false)
+      end
+
+      it 'keeps the default value uninterpolated', :aggregate_failures do
+        subject.interpolate!
+
+        expect(subject).to be_valid
+        expect(subject.to_hash).to eq(
+          { 'my-job': { stage: 'test', script: 'echo "Running $[[ inputs.stage ]]-job"' } }
+        )
+      end
+    end
+
+    context 'when the referenced input is declared last' do
+      let(:header) do
+        {
+          spec: {
+            inputs: {
+              job: { default: '$[[ inputs.stage ]]-job' },
+              stage: { default: 'test' }
+            }
+          }
+        }
+      end
+
+      let(:arguments) { {} }
+
+      it 'resolves the forward reference', :aggregate_failures do
+        subject.interpolate!
+
+        expect(subject).to be_valid
+        expect(subject.to_hash).to eq(
+          { 'my-job': { stage: 'test', script: 'echo "Running test-job"' } }
+        )
+      end
+    end
+
+    context 'when a default references an undefined input' do
+      let(:header) do
+        {
+          spec: {
+            inputs: {
+              stage: { default: 'test' },
+              job: { default: '$[[ inputs.missing ]]-job' }
+            }
+          }
+        }
+      end
+
+      context 'when the default is used' do
+        let(:arguments) { {} }
+
+        it 'returns an error', :aggregate_failures do
+          subject.interpolate!
+
+          expect(subject).not_to be_valid
+          expect(subject.errors).to contain_exactly(
+            '`job` input: unable to interpolate default value `$[[ inputs.missing ]]-job`: ' \
+              'unknown interpolation provided: `missing` in `inputs.missing`'
+          )
+        end
+      end
+
+      context 'when a value is provided for the input' do
+        let(:arguments) { { job: 'build' } }
+
+        it 'does not return an error', :aggregate_failures do
+          subject.interpolate!
+
+          expect(subject).to be_valid
+          expect(subject.to_hash).to eq(
+            { 'my-job': { stage: 'test', script: 'echo "Running build"' } }
+          )
+        end
+      end
     end
   end
 
@@ -289,6 +602,31 @@ RSpec.describe Gitlab::Ci::Config::Interpolation::Interpolator, feature_category
         expect(subject.to_hash).to eq({ test: 'Deploy to production using my-component v1.0.0' })
       end
     end
+
+    context 'when an input default references component context and the input is overridden' do
+      let(:header) do
+        {
+          spec: {
+            component: %w[version],
+            inputs: { image: { default: 'registry.example.com/tool:$[[ component.version ]]' } }
+          }
+        }
+      end
+
+      let(:content) { { test: 'image is $[[ inputs.image ]]' } }
+      let(:arguments) { { image: 'registry.example.com/tool:1.2.0' } }
+
+      let(:external_context) do
+        Gitlab::Ci::Config::External::Context.new(project: project, pipeline: build(:ci_pipeline, project: project))
+      end
+
+      it 'uses the provided value' do
+        subject.interpolate!
+
+        expect(subject).to be_valid
+        expect(subject.to_hash).to eq({ test: 'image is registry.example.com/tool:1.2.0' })
+      end
+    end
   end
 
   describe '#to_hash' do
@@ -364,10 +702,6 @@ RSpec.describe Gitlab::Ci::Config::Interpolation::Interpolator, feature_category
 
       let(:arguments) do
         { inline_input: 'inline', external_input: 'external' }
-      end
-
-      let(:external_inputs) do
-        { inputs: { external_input: { default: 'external_value' } } }
       end
 
       before do

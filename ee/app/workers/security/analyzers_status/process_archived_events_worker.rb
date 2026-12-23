@@ -32,7 +32,10 @@ module Security
         group = Group.find_by_id(namespace_id)
         return unless group.present?
 
-        Security::AnalyzerNamespaceStatuses::RecalculateService.execute(group)
+        Security::AnalyzerNamespaceStatuses::RecalculateWorker.perform_in(
+          Security::AnalyzerNamespaceStatuses::RecalculateWorker::RECALCULATE_DELAY,
+          group.id
+        )
       end
     end
   end

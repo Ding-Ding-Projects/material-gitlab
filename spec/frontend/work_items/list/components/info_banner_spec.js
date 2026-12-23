@@ -35,46 +35,66 @@ describe('InfoBanner', () => {
   });
 
   describe('Service Desk email address', () => {
-    it('renders when user can admin issues and service desk is enabled', () => {
+    it('renders for a user who can admin issues, with service desk enabled', () => {
       expect(wrapper.text()).toContain('Your users can send emails to this address:');
       expect(wrapper.text()).toContain(wrapper.vm.serviceDeskEmailAddress);
     });
 
-    it('does not render, when user can not admin issues', () => {
-      wrapper = mountComponent({ canAdminIssue: false });
+    describe('when user can not admin issues', () => {
+      beforeEach(() => {
+        wrapper = mountComponent({ canAdminIssue: false });
+      });
 
-      expect(wrapper.text()).not.toContain('Your users can send emails to this address:');
-      expect(wrapper.text()).not.toContain(wrapper.vm.serviceDeskEmailAddress);
+      it('does not render', () => {
+        expect(wrapper.text()).not.toContain('Your users can send emails to this address:');
+        expect(wrapper.text()).not.toContain(wrapper.vm.serviceDeskEmailAddress);
+      });
     });
 
-    it('does not render, when service desk is not setup', () => {
-      wrapper = mountComponent({ isServiceDeskEnabled: false });
+    describe('when service desk is not setup', () => {
+      beforeEach(() => {
+        wrapper = mountComponent({ isServiceDeskEnabled: false });
+      });
 
-      expect(wrapper.text()).not.toContain('Your users can send emails to this address:');
-      expect(wrapper.text()).not.toContain(wrapper.vm.serviceDeskEmailAddress);
+      it('does not render', () => {
+        expect(wrapper.text()).not.toContain('Your users can send emails to this address:');
+        expect(wrapper.text()).not.toContain(wrapper.vm.serviceDeskEmailAddress);
+      });
     });
   });
 
   describe('Link to Service Desk settings', () => {
-    it('renders when user can edit settings and service desk is not enabled', () => {
-      wrapper = mountComponent({ isServiceDeskEnabled: false });
+    describe('when user can edit settings and service desk is not enabled', () => {
+      beforeEach(() => {
+        wrapper = mountComponent({ isServiceDeskEnabled: false });
+      });
 
-      expect(wrapper.text()).toContain('Enable Service Desk');
-      expect(findEnableSDButton().exists()).toBe(true);
+      it('renders', () => {
+        expect(wrapper.text()).toContain('Enable Service Desk');
+        expect(findEnableSDButton().exists()).toBe(true);
+      });
     });
 
-    it('does not render when service desk is enabled', () => {
-      wrapper = mountComponent();
+    describe('when service desk is enabled', () => {
+      beforeEach(() => {
+        wrapper = mountComponent();
+      });
 
-      expect(wrapper.text()).not.toContain('Enable Service Desk');
-      expect(findEnableSDButton().exists()).toBe(false);
+      it('does not render', () => {
+        expect(wrapper.text()).not.toContain('Enable Service Desk');
+        expect(findEnableSDButton().exists()).toBe(false);
+      });
     });
 
-    it('does not render when user cannot edit settings', () => {
-      wrapper = mountComponent({ canAdminProject: false });
+    describe('when user cannot edit settings', () => {
+      beforeEach(() => {
+        wrapper = mountComponent({ canAdminProject: false });
+      });
 
-      expect(wrapper.text()).not.toContain('Enable Service Desk');
-      expect(findEnableSDButton().exists()).toBe(false);
+      it('does not render', () => {
+        expect(wrapper.text()).not.toContain('Enable Service Desk');
+        expect(findEnableSDButton().exists()).toBe(false);
+      });
     });
   });
 });

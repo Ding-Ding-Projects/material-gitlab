@@ -62,26 +62,41 @@ describe('ee/dependencies/components/filtered_search/tokens/activity_token.vue',
       });
     });
 
-    it.each`
+    describe.each`
       active   | value             | expected
       ${true}  | ${{ data: [] }}   | ${{ data: null }}
       ${false} | ${{ data: null }} | ${{ data: [ALL_ACTIVITY_VALUE] }}
     `(
-      'passes "$expected" to the search-token when the dropdown is open: "$active" and the data is "$value"',
+      'when the dropdown is open: "$active" and the data is "$value"',
       ({ active, value, expected }) => {
-        createComponent({ propsData: { active, value } });
-        expect(findFilteredSearchToken().props('value')).toEqual(expected);
+        beforeEach(() => {
+          createComponent({ propsData: { active, value } });
+        });
+
+        it('passes the expected value to the search-token', () => {
+          expect(findFilteredSearchToken().props('value')).toEqual(expected);
+        });
       },
     );
 
-    it('displays the placeholder text when no activities are selected', () => {
-      createComponent();
-      expect(wrapper.findByTestId('activity-token-placeholder').text()).toBe('All activity');
+    describe('when no activities are selected', () => {
+      beforeEach(() => {
+        createComponent();
+      });
+
+      it('displays the placeholder text', () => {
+        expect(wrapper.findByTestId('activity-token-placeholder').text()).toBe('All activity');
+      });
     });
 
-    it('displays the selected activity text when an activity is selected', () => {
-      createComponent({ propsData: { value: { data: [DISMISSED_IN_MR_VALUE] } } });
-      expect(wrapper.findByTestId('activity-token-placeholder').text()).toBe('Dismissed in MR');
+    describe('when an activity is selected', () => {
+      beforeEach(() => {
+        createComponent({ propsData: { value: { data: [DISMISSED_IN_MR_VALUE] } } });
+      });
+
+      it('displays the selected activity text', () => {
+        expect(wrapper.findByTestId('activity-token-placeholder').text()).toBe('Dismissed in MR');
+      });
     });
 
     describe('activity token groups structure', () => {
@@ -168,34 +183,127 @@ describe('ee/dependencies/components/filtered_search/tokens/activity_token.vue',
       createComponent();
     });
 
-    it('selects activity when clicking on the activity', async () => {
-      await selectActivity(DISMISSED_IN_MR_VALUE);
-      expect(findFilteredSearchToken().props('multiSelectValues')).toEqual([DISMISSED_IN_MR_VALUE]);
+    describe('when clicking on the activity', () => {
+      beforeEach(async () => {
+        await selectActivity(DISMISSED_IN_MR_VALUE);
+      });
 
-      await selectActivity(ALL_ACTIVITY_VALUE);
+      it('selects activity', async () => {
+        expect(findFilteredSearchToken().props('multiSelectValues')).toEqual([
+          DISMISSED_IN_MR_VALUE,
+        ]);
 
-      expect(findFilteredSearchToken().props('multiSelectValues')).toEqual([ALL_ACTIVITY_VALUE]);
+        await selectActivity(ALL_ACTIVITY_VALUE);
+
+        expect(findFilteredSearchToken().props('multiSelectValues')).toEqual([ALL_ACTIVITY_VALUE]);
+      });
     });
 
-    it('updates the placeholder text when an activity is selected', async () => {
-      await selectActivity(DISMISSED_IN_MR_VALUE);
+    describe('when an activity is selected', () => {
+      beforeEach(async () => {
+        await selectActivity(DISMISSED_IN_MR_VALUE);
+      });
 
-      expect(wrapper.findByTestId('activity-token-placeholder').text()).toBe('Dismissed in MR');
+      it('updates the placeholder text', () => {
+        expect(wrapper.findByTestId('activity-token-placeholder').text()).toBe('Dismissed in MR');
+      });
     });
 
-    it('updates the placeholder text back to "All activity" when deselecting', async () => {
-      await selectActivity(DISMISSED_IN_MR_VALUE);
-      expect(wrapper.findByTestId('activity-token-placeholder').text()).toBe('Dismissed in MR');
+    describe('when deselecting', () => {
+      beforeEach(async () => {
+        await selectActivity(DISMISSED_IN_MR_VALUE);
+        await selectActivity(DISMISSED_IN_MR_VALUE);
+      });
 
-      await selectActivity(DISMISSED_IN_MR_VALUE);
+      it('updates the placeholder text back to "All activity"', () => {
+        expect(wrapper.findByTestId('activity-token-placeholder').text()).toBe('All activity');
+      });
+    });
+  });
 
-      expect(wrapper.findByTestId('activity-token-placeholder').text()).toBe('All activity');
+  describe('when a tracked ref filter is applied', () => {
+    const MAIN_REF = { id: 'gid://gitlab/Security::ProjectTrackedContext/1', name: 'main' };
+
+    const createWithRefs = (appliedTrackedRefs, value = {}) =>
+      createComponent({
+        propsData: { config: { multiSelect: true, appliedTrackedRefs }, value },
+      });
+
+    const findBlockedMessage = () => wrapper.findByTestId('policy-violations-blocked-by-ref');
+
+    describe.each`
+      name                  | appliedTrackedRefs
+      ${'no refs supplied'} | ${undefined}
+      ${'no refs selected'} | ${[]}
+      ${'all tracked refs'} | ${['ALL']}
+    `('with $name', ({ appliedTrackedRefs }) => {
+      beforeEach(() => {
+        createWithRefs(appliedTrackedRefs);
+      });
+
+      it('leaves the policy violations options selectable', () => {
+        expect(findBlockedMessage().exists()).toBe(false);
+        expect(findSuggestions()).toHaveLength(2);
+      });
+    });
+
+    describe('with a ref selected', () => {
+      beforeEach(() => {
+        createWithRefs([MAIN_REF]);
+      });
+
+      it('explains how to unblock instead of offering the policy violations options', () => {
+        expect(findBlockedMessage().text()).toBe(
+          "Policy violations aren't available for a specific tracked ref. Set Tracked ref to All tracked refs or clear the ref filter.",
+        );
+      });
+
+      it('keeps the "All activity" option selectable', () => {
+        expect(findSuggestions()).toHaveLength(1);
+        expect(findSuggestions().at(0).props('value')).toBe(ALL_ACTIVITY_VALUE);
+      });
+    });
+
+    describe('when an applied value goes out of scope', () => {
+      beforeEach(async () => {
+        createWithRefs([], { data: [DISMISSED_IN_MR_VALUE] });
+        await wrapper.setProps({ config: { multiSelect: true, appliedTrackedRefs: [MAIN_REF] } });
+      });
+
+      it('destroys itself', () => {
+        expect(wrapper.emitted('destroy')).toHaveLength(1);
+      });
+    });
+
+    describe('when the value is already out of scope on the first render', () => {
+      beforeEach(async () => {
+        createWithRefs([MAIN_REF], { data: [DISMISSED_IN_MR_VALUE] });
+        await nextTick();
+      });
+
+      it('destroys itself', () => {
+        expect(wrapper.emitted('destroy')).toHaveLength(1);
+      });
+    });
+
+    describe('when only "All activity" is selected', () => {
+      beforeEach(async () => {
+        createWithRefs([], { data: [ALL_ACTIVITY_VALUE] });
+        await wrapper.setProps({ config: { multiSelect: true, appliedTrackedRefs: [MAIN_REF] } });
+      });
+
+      it('does not destroy itself', () => {
+        expect(wrapper.emitted('destroy')).toBeUndefined();
+      });
     });
   });
 
   describe('when the token is destroyed', () => {
-    it('resets the selected activities', async () => {
+    beforeEach(() => {
       createComponent({ propsData: { value: { data: [DISMISSED_IN_MR_VALUE] } } });
+    });
+
+    it('resets the selected activities', async () => {
       expect(findFilteredSearchToken().props('multiSelectValues')).toEqual([DISMISSED_IN_MR_VALUE]);
       findFilteredSearchToken().vm.$emit('destroy');
       await nextTick();

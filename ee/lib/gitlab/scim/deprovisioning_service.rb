@@ -15,7 +15,25 @@ module Gitlab
       private
 
       def block_user(user)
-        user.system_block
+        return unless user.system_block
+
+        log_audit_event_for_block(user)
+      end
+
+      def log_audit_event_for_block(user)
+        ::Gitlab::Audit::Auditor.audit(
+          name: 'user_blocked_by_scim_deprovisioning',
+          message: 'Blocked user by SCIM deprovisioning',
+          author: ::Gitlab::Audit::UnauthenticatedAuthor.new(name: '(System)'),
+          scope: user,
+          target: user,
+          target_details: user.username,
+          additional_details: {
+            system_event: true,
+            reason: 'deprovisioned via SCIM',
+            extern_uid: identity.extern_uid
+          }
+        )
       end
     end
   end

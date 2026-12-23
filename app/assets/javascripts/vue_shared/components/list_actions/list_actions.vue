@@ -40,6 +40,16 @@ export default {
       type: Array,
       required: true,
     },
+    icon: {
+      type: String,
+      required: false,
+      default: 'ellipsis_v',
+    },
+    size: {
+      type: String,
+      required: false,
+      default: 'medium',
+    },
   },
   computed: {
     generalActions() {
@@ -83,7 +93,8 @@ export default {
 
 <template>
   <gl-disclosure-dropdown
-    icon="ellipsis_v"
+    :icon="icon"
+    :size="size"
     no-caret
     :toggle-text="__('Actions')"
     text-sr-only

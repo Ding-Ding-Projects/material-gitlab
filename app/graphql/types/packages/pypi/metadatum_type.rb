@@ -8,6 +8,7 @@ module Types
         description 'Pypi metadata'
 
         authorize :read_package
+        authorize_granular_token parent_authorizes: :read_package
 
         field :author_email, GraphQL::Types::String, null: true,
           description: 'Author email address(es) in RFC-822 format.'

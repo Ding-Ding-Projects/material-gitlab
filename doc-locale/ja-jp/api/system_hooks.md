@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Import
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: システムフックAPI
 description: "REST APIを使用してシステムフックを設定および管理します。"
 ---
@@ -256,7 +256,7 @@ curl --request DELETE \
 PUT /hooks/:hook_id/url_variables/:key
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型    | 必須 | 説明 |
 |-----------|---------|----------|-------------|
@@ -272,7 +272,7 @@ PUT /hooks/:hook_id/url_variables/:key
 DELETE /hooks/:hook_id/url_variables/:key
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型              | 必須 | 説明 |
 |:----------|:------------------|:---------|:------------|

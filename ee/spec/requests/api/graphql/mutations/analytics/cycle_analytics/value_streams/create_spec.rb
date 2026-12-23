@@ -44,6 +44,24 @@ RSpec.describe 'Create a new value stream', feature_category: :value_stream_mana
 
         let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
       end
+
+      context 'when the token also holds read_cycle_analytics' do
+        let(:user) { create(:user).tap { |u| group.add_reporter(u) } }
+        let(:pat) do
+          create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(group),
+            permissions: %w[create_value_stream read_cycle_analytics])
+        end
+
+        it 'returns the value stream' do
+          post_graphql_mutation(
+            graphql_mutation(:value_stream_create, { namespace_path: group.full_path, name: 'GPAT value stream' },
+              'valueStream { name } errors'),
+            token: { personal_access_token: pat }
+          )
+
+          expect(graphql_mutation_response(:value_stream_create)['valueStream']).to eq('name' => 'GPAT value stream')
+        end
+      end
     end
 
     context 'with a project boundary' do

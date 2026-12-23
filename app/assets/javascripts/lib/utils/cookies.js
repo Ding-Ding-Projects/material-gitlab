@@ -1,3 +1,5 @@
+// This is the only file allowed to import directly from the package.
+// eslint-disable-next-line no-restricted-imports
 import CookiesBuilder from 'js-cookie';
 
 // set default path for cookies

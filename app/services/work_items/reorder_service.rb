@@ -10,7 +10,7 @@ module WorkItems
     end
 
     def execute(work_item)
-      return unauthorized_error(work_item) unless current_user.can?(:update_work_item, work_item)
+      return unauthorized_error(work_item) unless Ability.allowed?(current_user, :update_work_item, work_item)
       return missing_arguments_error(work_item) unless move_between_ids
 
       ::WorkItems::UpdateService.new(

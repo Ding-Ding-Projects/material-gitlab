@@ -29,13 +29,19 @@ RSpec.describe Import::GitlabProjectsController, feature_category: :importers do
 
     context 'with a valid path' do
       it 'schedules an import and redirects to the new project path' do
-        stub_import(namespace)
+        stub_import
 
         subject
 
         expect(flash[:notice]).to include('is being imported')
         expect(response).to have_gitlab_http_status(:found)
       end
+    end
+
+    it 'captures request_channel: ui on the import state', :clean_gitlab_redis_shared_state do
+      subject
+
+      expect(Project.find_by(path: 'test').import_state.request_channel).to eq('ui')
     end
 
     context 'with an invalid path' do
@@ -75,7 +81,7 @@ RSpec.describe Import::GitlabProjectsController, feature_category: :importers do
       )
     end
 
-    def stub_import(namespace)
+    def stub_import
       expect_any_instance_of(ProjectImportState).to receive(:schedule)
       expect(::Projects::CreateService)
         .to receive(:new)

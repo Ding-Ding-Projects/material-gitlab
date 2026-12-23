@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe GitlabSubscriptions::SubscriptionsUsage::UserWithConsumption,
-  feature_category: :consumables_cost_management do
+  feature_category: :usage_visibility do
   let(:user) { build(:user) }
   let(:consumption) do
     {

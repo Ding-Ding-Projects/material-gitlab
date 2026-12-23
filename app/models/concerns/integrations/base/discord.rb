@@ -28,6 +28,8 @@ module Integrations
       ALL_SUPPORTED_EVENTS = (SUPPORTED_EVENTS | GROUP_SUPPORTED_EVENTS).freeze
 
       class_methods do
+        extend Gitlab::Utils::Override
+
         def title
           s_("DiscordService|Discord Notifications")
         end
@@ -50,6 +52,11 @@ module Integrations
 
         def supported_events
           SUPPORTED_EVENTS
+        end
+
+        override :group_only_events
+        def group_only_events
+          GROUP_SUPPORTED_EVENTS
         end
 
         def all_channel_fields
@@ -104,13 +111,6 @@ module Integrations
             public_url: WEBHOOK_ADDRESSABLE_URL_OPTIONS, if: ->(integration) do
               integration.validate_discord_url_field?(channel_field)
             end
-        end
-
-        override :supported_events
-        def supported_events
-          additional = group_level? ? GROUP_SUPPORTED_EVENTS : []
-
-          (self.class.supported_events + additional).freeze
         end
 
         private

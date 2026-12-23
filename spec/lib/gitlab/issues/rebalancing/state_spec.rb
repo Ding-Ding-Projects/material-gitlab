@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Issues::Rebalancing::State, :clean_gitlab_redis_shared_state do
+RSpec.describe Gitlab::Issues::Rebalancing::State, :clean_gitlab_redis_shared_state, feature_category: :team_planning do
   shared_examples 'issues rebalance caching' do
     describe '#track_new_running_rebalance' do
       it 'caches a project id to track caching in progress' do
@@ -46,7 +46,7 @@ RSpec.describe Gitlab::Issues::Rebalancing::State, :clean_gitlab_redis_shared_st
       end
     end
 
-    context 'caching issue ids' do
+    context 'when caching issue ids' do
       context 'with no issue ids cached' do
         it 'returns zero when there are no cached issue ids' do
           expect(rebalance_caching.issue_count).to eq(0)
@@ -156,7 +156,7 @@ RSpec.describe Gitlab::Issues::Rebalancing::State, :clean_gitlab_redis_shared_st
       end
     end
 
-    context 'cleanup cache' do
+    context 'when cleaning up cache' do
       before do
         generate_and_cache_issues_ids(count: 3)
         rebalance_caching.cache_current_index(123)
@@ -173,7 +173,7 @@ RSpec.describe Gitlab::Issues::Rebalancing::State, :clean_gitlab_redis_shared_st
     end
   end
 
-  context 'rebalancing issues in namespace' do
+  context 'when rebalancing issues in namespace' do
     let_it_be(:group) { create(:group, :private) }
     let_it_be(:project) { create(:project, namespace: group) }
 
@@ -194,7 +194,7 @@ RSpec.describe Gitlab::Issues::Rebalancing::State, :clean_gitlab_redis_shared_st
     end
   end
 
-  context 'rebalancing issues in a project' do
+  context 'when rebalancing issues in a project' do
     let_it_be(:project) { create(:project) }
 
     subject(:rebalance_caching) { described_class.new(project.project_namespace) }
@@ -223,7 +223,7 @@ RSpec.describe Gitlab::Issues::Rebalancing::State, :clean_gitlab_redis_shared_st
 
     count.times do |idx|
       id = idx + 1
-      issues << double(relative_position: position_direction * ((id * 10) + position_offset), id: id)
+      issues << double(relative_position: position_direction * ((id * 10) + position_offset), work_item_id: id)
     end
 
     rebalance_caching.cache_issue_ids(issues)

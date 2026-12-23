@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Organizations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: プロジェクトフォークAPI
 ---
 
@@ -52,7 +52,7 @@ POST /projects/:id/fork
 GET /projects/:id/forks
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性                     | 型              | 必須 | 説明 |
 |:------------------------------|:------------------|:---------|:------------|
@@ -177,7 +177,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" "https://gitlab.example.com/a
 POST /projects/:id/fork/:forked_from_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性        | 型              | 必須 | 説明 |
 |:-----------------|:------------------|:---------|:------------|
@@ -196,7 +196,7 @@ POST /projects/:id/fork/:forked_from_id
 DELETE /projects/:id/fork
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型              | 必須 | 説明 |
 |:----------|:------------------|:---------|:------------|

@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Ci::PipelineTriggerService, feature_category: :continuous_integration do
-  let_it_be_with_reload(:project) { create(:project, :repository) }
+  let_it_be_with_reload(:project) { create(:project, :small_repo) }
 
   before do
     stub_ci_pipeline_to_return_yaml_file
@@ -20,7 +20,7 @@ RSpec.describe Ci::PipelineTriggerService, feature_category: :continuous_integra
 
     shared_examples 'with ip restriction' do
       let_it_be_with_reload(:group) { create(:group, :public) }
-      let_it_be_with_reload(:project) { create(:project, :repository, group: group) }
+      let_it_be_with_reload(:project) { create(:project, :small_repo, group: group) }
 
       before do
         allow(Gitlab::IpAddressState).to receive(:current).and_return('192.168.0.2')
@@ -69,7 +69,7 @@ RSpec.describe Ci::PipelineTriggerService, feature_category: :continuous_integra
     end
 
     context 'with a job token' do
-      let!(:pipeline) { create(:ci_empty_pipeline, project: project) }
+      let!(:pipeline) { create(:ci_pipeline, project: project) }
       let(:job) { create(:ci_build, :running, pipeline: pipeline, user: user) }
       let(:params) { { token: job.token, ref: 'master', variables: nil } }
 

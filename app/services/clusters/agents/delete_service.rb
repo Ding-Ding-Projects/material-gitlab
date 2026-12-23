@@ -6,7 +6,7 @@ module Clusters
       def execute
         cluster_agent = params[:cluster_agent]
 
-        return error_no_permissions unless current_user.can?(:admin_cluster, cluster_agent)
+        return error_no_permissions unless Ability.allowed?(current_user, :admin_cluster, cluster_agent)
 
         if cluster_agent.destroy
           ServiceResponse.success

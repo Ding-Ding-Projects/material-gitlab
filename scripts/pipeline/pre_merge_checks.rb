@@ -33,6 +33,10 @@ class PreMergeChecks
   GITALY_UPDATE_SOURCE_BRANCH                           = 'release-tools/update-gitaly'
   GITALY_UPDATE_AUTHOR_USERNAME                         = 'gitlab-release-tools-bot'
 
+  # triage-ops gives docs-only MRs no tier labels, so they never get a tier-3 pipeline.
+  # Docs mapped to specs in tests.yml (like doc/api/settings.md) still get a tier-1 predictive one.
+  DOCS_PATH_PREFIX                                      = 'doc/'
+
   PreMergeChecksFailedError = Class.new(StandardError)
   PreMergeChecksStatus = Struct.new(:exitstatus, :message) do
     def success?
@@ -140,8 +144,8 @@ class PreMergeChecks
   end
 
   def check_pipeline_identifier!(pipeline)
-    if !gitaly_update_merge_request? &&
-        pipeline.name.match?(TIER_IDENTIFIER_REGEX) && !pipeline.name.include?(REQUIRED_TIER_IDENTIFIER) # rubocop:disable Rails/NegateInclude -- Not executed in Rails context
+    if pipeline.name.match?(TIER_IDENTIFIER_REGEX) && !pipeline.name.include?(REQUIRED_TIER_IDENTIFIER) && # rubocop:disable Rails/NegateInclude -- Not executed in Rails context
+        !gitaly_update_merge_request? && !docs_only_merge_request?
       fail_check! <<~MSG
         Expected latest pipeline (#{pipeline.web_url}) to be a tier-3 pipeline! Pipeline name was "#{pipeline.name}".
 
@@ -152,6 +156,7 @@ class PreMergeChecks
     # Allow predictive pipelines for spec-only changes
     return if pipeline.name.include?('spec-only')
     return unless predictive_pipeline_type?(pipeline.name)
+    return if docs_only_merge_request?
 
     fail_check! <<~MSG
       Expected latest pipeline (#{pipeline.web_url}) not to be a predictive pipeline! Pipeline name was "#{pipeline.name}".
@@ -178,6 +183,17 @@ class PreMergeChecks
   def gitaly_update_merge_request?
     source_branch == GITALY_UPDATE_SOURCE_BRANCH &&
       merge_request_author_username == GITALY_UPDATE_AUTHOR_USERNAME
+  end
+
+  def docs_only_merge_request?
+    return @docs_only_merge_request if defined?(@docs_only_merge_request)
+
+    paths = []
+    api_client.merge_request_diffs(project_id, merge_request_iid).auto_paginate do |diff|
+      paths.push(diff.old_path, diff.new_path)
+    end
+
+    @docs_only_merge_request = paths.any? && paths.all? { |path| path.start_with?(DOCS_PATH_PREFIX) }
   end
 
   def merge_request_author_username

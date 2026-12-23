@@ -1,13 +1,7 @@
 <script>
-import {
-  GlCollapsibleListbox,
-  GlTooltipDirective,
-  GlListboxItem,
-  GlDropdownDivider,
-} from '@gitlab/ui';
+import { GlCollapsibleListbox, GlTooltipDirective, GlListboxItem } from '@gitlab/ui';
 import { debounce } from 'lodash-es';
 import Api from 'ee/api';
-import { __ } from '~/locale';
 import { BRANCH_FETCH_DELAY, ALL_BRANCHES, ALL_PROTECTED_BRANCHES, PLACEHOLDER } from './constants';
 
 const createBranchObject = (value) => ({
@@ -21,7 +15,6 @@ export default {
   components: {
     GlCollapsibleListbox,
     GlListboxItem,
-    GlDropdownDivider,
   },
   directives: {
     GlTooltip: GlTooltipDirective,
@@ -134,7 +127,7 @@ export default {
   created() {
     this.handleSearch = debounce(this.fetchBranches, BRANCH_FETCH_DELAY);
   },
-  destroyed() {
+  unmounted() {
     this.handleSearch.cancel();
   },
   mounted() {
@@ -226,9 +219,6 @@ export default {
       };
     },
   },
-  i18n: {
-    header: __('Select branch'),
-  },
   ALL_BRANCHES,
   ALL_PROTECTED_BRANCHES,
 };
@@ -243,7 +233,7 @@ export default {
     :class="{ 'is-invalid': isInvalid }"
     :toggle-text="toggleText"
     :loading="initialLoading"
-    :header-text="$options.i18n.header"
+    :header-text="__('Select branch')"
     :multiple="multiple"
     searchable
     :searching="searching"
@@ -256,27 +246,32 @@ export default {
       <span :class="branchNameClass(item.id)">{{ item.name }}</span>
     </template>
     <template #footer>
-      <gl-dropdown-divider v-if="allowAllBranchesOption || allowAllProtectedBranchesOption" />
-      <gl-listbox-item
-        v-if="allowAllBranchesOption"
-        data-testid="all-branches-option"
-        is-check-centered
-        :is-selected="isSelected($options.ALL_BRANCHES.name)"
-        class="gl-list-none"
-        @select="handleFooterClick($options.ALL_BRANCHES.name)"
+      <div
+        v-if="allowAllBranchesOption || allowAllProtectedBranchesOption"
+        data-testid="footer-divider"
+        class="gl-border-t-1 gl-border-t-dropdown-divider gl-pt-2 gl-border-t-solid"
       >
-        {{ $options.ALL_BRANCHES.name }}
-      </gl-listbox-item>
-      <gl-listbox-item
-        v-if="allowAllProtectedBranchesOption"
-        data-testid="all-protected-branches-option"
-        is-check-centered
-        :is-selected="isSelected($options.ALL_PROTECTED_BRANCHES.name)"
-        class="gl-list-none !gl-pb-2"
-        @select="handleFooterClick($options.ALL_PROTECTED_BRANCHES.name)"
-      >
-        {{ $options.ALL_PROTECTED_BRANCHES.name }}
-      </gl-listbox-item>
+        <gl-listbox-item
+          v-if="allowAllBranchesOption"
+          data-testid="all-branches-option"
+          is-check-centered
+          :is-selected="isSelected($options.ALL_BRANCHES.name)"
+          class="gl-list-none"
+          @select="handleFooterClick($options.ALL_BRANCHES.name)"
+        >
+          {{ $options.ALL_BRANCHES.name }}
+        </gl-listbox-item>
+        <gl-listbox-item
+          v-if="allowAllProtectedBranchesOption"
+          data-testid="all-protected-branches-option"
+          is-check-centered
+          :is-selected="isSelected($options.ALL_PROTECTED_BRANCHES.name)"
+          class="gl-list-none gl-pb-2"
+          @select="handleFooterClick($options.ALL_PROTECTED_BRANCHES.name)"
+        >
+          {{ $options.ALL_PROTECTED_BRANCHES.name }}
+        </gl-listbox-item>
+      </div>
     </template>
   </gl-collapsible-listbox>
 </template>

@@ -7,21 +7,44 @@ module Gitlab
 
       puma_enabled!
 
-      class << self
-        ERROR_TYPES = [:query_aborted, :other, nil].freeze
-        ENDPOINTS = ['Glql::BaseController#execute'].freeze
-        FEATURE_CATEGORIES = [
-          :code_review_workflow,
-          :not_owned,
-          :portfolio_management,
-          :team_planning,
-          :wiki
-        ].freeze
+      FEATURE_CATEGORY = 'glql'
+      # The caller_id of each route that runs Analytics::Glql::QueryService.
+      UI_ENDPOINT = 'Glql::BaseController#execute'
+      API_ENDPOINT = 'POST /api/:version/glql'
+      ERROR_TYPES = [:query_aborted, :other, nil].freeze
+      # Lets a service level cover GLQL queries from Duo Agent Platform tools on their own.
+      DUO_AGENT_CLIENT = 'duo_agent'
+      OTHER_CLIENT = 'other'
 
+      class << self
         def initialize_slis!
-          glql_labels = possible_glql_labels
-          Gitlab::Metrics::Sli::Apdex.initialize_sli(:glql, glql_labels)
-          Gitlab::Metrics::Sli::ErrorRate.initialize_sli(:glql, glql_labels)
+          # Apdex is only recorded for queries that did not fail.
+          Gitlab::Metrics::Sli::Apdex.initialize_sli(:glql, possible_labels(error_types: [nil]))
+          Gitlab::Metrics::Sli::ErrorRate.initialize_sli(:glql, possible_labels(error_types: ERROR_TYPES))
+        end
+
+        # Builds the labels for one GLQL query. Recording and initialization both use it,
+        # because a counter raises when a later increment has different label keys.
+        #
+        # @param endpoint_id [String] the caller_id of the route running the query
+        # @param error_type [Symbol, nil] one of ERROR_TYPES
+        # @param duo_agent [Boolean] whether a Duo Agent Platform tool sent the query
+        # @return [Hash]
+        def labels(endpoint_id:, error_type:, duo_agent:)
+          {
+            endpoint_id: endpoint_id,
+            feature_category: FEATURE_CATEGORY,
+            query_urgency: query_urgency.name,
+            error_type: error_type,
+            client: duo_agent ? DUO_AGENT_CLIENT : OTHER_CLIENT
+          }
+        end
+
+        # The urgency GLQL queries are measured against.
+        #
+        # @return [Gitlab::EndpointAttributes::Config::RequestUrgency]
+        def query_urgency
+          Gitlab::EndpointAttributes::Config::REQUEST_URGENCIES.fetch(:low)
         end
 
         def record_apdex(labels:, success:)
@@ -34,21 +57,15 @@ module Gitlab
 
         private
 
-        def possible_glql_labels
-          return [] unless Gitlab::Metrics::Environment.api?
+        def possible_labels(error_types:)
+          endpoint_clients = []
 
-          # This generates all possible label combinations for GLQL metrics
-          # by taking the product of the error types, feature categories, and endpoints.
-          combinations = ERROR_TYPES.product(FEATURE_CATEGORIES, ENDPOINTS)
-          low_urgency = Gitlab::EndpointAttributes::Config::REQUEST_URGENCIES.fetch(:low).name
+          endpoint_clients += [[UI_ENDPOINT, false], [API_ENDPOINT, false]] if Gitlab::Metrics::Environment.api?
+          # Workhorse runs Duo Agent Platform tool calls against the Rails in its own pod, on this fleet.
+          endpoint_clients << [API_ENDPOINT, true] if Gitlab::Metrics::Environment.service?('ai-assisted')
 
-          combinations.map do |error_type, feature_category, endpoint_id|
-            {
-              query_urgency: low_urgency,
-              error_type: error_type,
-              feature_category: feature_category,
-              endpoint_id: endpoint_id
-            }
+          endpoint_clients.product(error_types).map do |(endpoint_id, duo_agent), error_type|
+            labels(endpoint_id: endpoint_id, error_type: error_type, duo_agent: duo_agent)
           end
         end
       end

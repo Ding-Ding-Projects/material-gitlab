@@ -42,7 +42,7 @@ RSpec.describe EnvironmentSerializer, feature_category: :continuous_delivery do
 
     let(:resource) { Environment.all }
 
-    subject { serializer.represent(resource) }
+    subject(:represented) { serializer.represent(resource) }
 
     context 'when there is a single environment' do
       before do
@@ -50,10 +50,10 @@ RSpec.describe EnvironmentSerializer, feature_category: :continuous_delivery do
       end
 
       it 'represents one standalone environment' do
-        expect(subject.count).to eq 1
-        expect(subject.first[:name]).to eq 'staging'
-        expect(subject.first[:size]).to eq 1
-        expect(subject.first[:latest][:name]).to eq 'staging'
+        expect(represented.count).to eq 1
+        expect(represented.first[:name]).to eq 'staging'
+        expect(represented.first[:size]).to eq 1
+        expect(represented.first[:latest][:name]).to eq 'staging'
       end
     end
 
@@ -64,11 +64,11 @@ RSpec.describe EnvironmentSerializer, feature_category: :continuous_delivery do
       end
 
       it 'represents one item that is a folder' do
-        expect(subject.count).to eq 1
-        expect(subject.first[:name]).to eq 'staging'
-        expect(subject.first[:size]).to eq 2
-        expect(subject.first[:latest][:name]).to eq 'staging/my-review-2'
-        expect(subject.first[:latest][:environment_type]).to eq 'staging'
+        expect(represented.count).to eq 1
+        expect(represented.first[:name]).to eq 'staging'
+        expect(represented.first[:size]).to eq 2
+        expect(represented.first[:latest][:name]).to eq 'staging/my-review-2'
+        expect(represented.first[:latest][:environment_type]).to eq 'staging'
       end
     end
 
@@ -81,20 +81,20 @@ RSpec.describe EnvironmentSerializer, feature_category: :continuous_delivery do
       end
 
       it 'represents multiple items grouped within folders' do
-        expect(subject.count).to eq 3
+        expect(represented.count).to eq 3
 
-        expect(subject.first[:name]).to eq 'production'
-        expect(subject.first[:size]).to eq 1
-        expect(subject.first[:latest][:name]).to eq 'production/my-review-3'
-        expect(subject.first[:latest][:environment_type]).to eq 'production'
-        expect(subject.second[:name]).to eq 'staging'
-        expect(subject.second[:size]).to eq 2
-        expect(subject.second[:latest][:name]).to eq 'staging/my-review-2'
-        expect(subject.second[:latest][:environment_type]).to eq 'staging'
-        expect(subject.third[:name]).to eq 'testing'
-        expect(subject.third[:size]).to eq 1
-        expect(subject.third[:latest][:name]).to eq 'testing'
-        expect(subject.third[:latest][:environment_type]).to be_nil
+        expect(represented.first[:name]).to eq 'production'
+        expect(represented.first[:size]).to eq 1
+        expect(represented.first[:latest][:name]).to eq 'production/my-review-3'
+        expect(represented.first[:latest][:environment_type]).to eq 'production'
+        expect(represented.second[:name]).to eq 'staging'
+        expect(represented.second[:size]).to eq 2
+        expect(represented.second[:latest][:name]).to eq 'staging/my-review-2'
+        expect(represented.second[:latest][:environment_type]).to eq 'staging'
+        expect(represented.third[:name]).to eq 'testing'
+        expect(represented.third[:size]).to eq 1
+        expect(represented.third[:latest][:name]).to eq 'testing'
+        expect(represented.third[:latest][:environment_type]).to be_nil
       end
     end
 
@@ -108,24 +108,24 @@ RSpec.describe EnvironmentSerializer, feature_category: :continuous_delivery do
       end
 
       it 'does not group standalone environments with folders that have the same name' do
-        expect(subject.count).to eq 4
+        expect(represented.count).to eq 4
 
-        expect(subject.first[:name]).to eq 'production'
-        expect(subject.first[:size]).to eq 1
-        expect(subject.first[:latest][:name]).to eq 'production/my-review-3'
-        expect(subject.first[:latest][:environment_type]).to eq 'production'
-        expect(subject.second[:name]).to eq 'staging'
-        expect(subject.second[:size]).to eq 1
-        expect(subject.second[:latest][:name]).to eq 'staging'
-        expect(subject.second[:latest][:environment_type]).to be_nil
-        expect(subject.third[:name]).to eq 'staging'
-        expect(subject.third[:size]).to eq 2
-        expect(subject.third[:latest][:name]).to eq 'staging/my-review-2'
-        expect(subject.third[:latest][:environment_type]).to eq 'staging'
-        expect(subject.fourth[:name]).to eq 'testing'
-        expect(subject.fourth[:size]).to eq 1
-        expect(subject.fourth[:latest][:name]).to eq 'testing'
-        expect(subject.fourth[:latest][:environment_type]).to be_nil
+        expect(represented.first[:name]).to eq 'production'
+        expect(represented.first[:size]).to eq 1
+        expect(represented.first[:latest][:name]).to eq 'production/my-review-3'
+        expect(represented.first[:latest][:environment_type]).to eq 'production'
+        expect(represented.second[:name]).to eq 'staging'
+        expect(represented.second[:size]).to eq 1
+        expect(represented.second[:latest][:name]).to eq 'staging'
+        expect(represented.second[:latest][:environment_type]).to be_nil
+        expect(represented.third[:name]).to eq 'staging'
+        expect(represented.third[:size]).to eq 2
+        expect(represented.third[:latest][:name]).to eq 'staging/my-review-2'
+        expect(represented.third[:latest][:environment_type]).to eq 'staging'
+        expect(represented.fourth[:name]).to eq 'testing'
+        expect(represented.fourth[:size]).to eq 1
+        expect(represented.fourth[:latest][:name]).to eq 'testing'
+        expect(represented.fourth[:latest][:environment_type]).to be_nil
       end
     end
   end
@@ -142,7 +142,7 @@ RSpec.describe EnvironmentSerializer, feature_category: :continuous_delivery do
         .with_pagination(request, response)
     end
 
-    subject { serializer.represent(resource) }
+    subject(:represented) { serializer.represent(resource) }
 
     it 'creates a paginated serializer' do
       expect(serializer).to be_paginated
@@ -155,17 +155,17 @@ RSpec.describe EnvironmentSerializer, feature_category: :continuous_delivery do
         end
 
         it 'serializes environments' do
-          expect(subject.first).to have_key :id
+          expect(represented.first).to have_key :id
         end
       end
 
       context 'when multiple environment objects are serialized' do
-        before do
+        before_all do
           create_list(:environment, 3, project: project)
         end
 
         it 'serializes appropriate number of objects' do
-          expect(subject.count).to be 2
+          expect(represented.count).to be 2
         end
 
         it 'appends relevant headers' do
@@ -173,7 +173,7 @@ RSpec.describe EnvironmentSerializer, feature_category: :continuous_delivery do
           expect(response).to receive(:[]=).with('X-Total-Pages', '2')
           expect(response).to receive(:[]=).with('X-Per-Page', '2')
 
-          subject
+          represented
         end
       end
 
@@ -185,7 +185,7 @@ RSpec.describe EnvironmentSerializer, feature_category: :continuous_delivery do
             .within_folders
         end
 
-        before do
+        before_all do
           create(:environment, project: project, name: 'staging/review-1')
           create(:environment, project: project, name: 'staging/review-2')
           create(:environment, project: project, name: 'production/deploy-3')
@@ -193,18 +193,18 @@ RSpec.describe EnvironmentSerializer, feature_category: :continuous_delivery do
         end
 
         it 'paginates grouped items including ordering' do
-          expect(subject.count).to eq 2
-          expect(subject.first[:name]).to eq 'production'
-          expect(subject.second[:name]).to eq 'staging'
+          expect(represented.count).to eq 2
+          expect(represented.first[:name]).to eq 'production'
+          expect(represented.second[:name]).to eq 'staging'
         end
 
         it 'appends correct total page count header' do
-          expect(subject).not_to be_empty
+          expect(represented).not_to be_empty
           expect(response).to have_received(:[]=).with('X-Total', '3')
         end
 
         it 'appends correct page count headers' do
-          expect(subject).not_to be_empty
+          expect(represented).not_to be_empty
           expect(response).to have_received(:[]=).with('X-Total-Pages', '2')
           expect(response).to have_received(:[]=).with('X-Per-Page', '2')
         end
@@ -215,7 +215,7 @@ RSpec.describe EnvironmentSerializer, feature_category: :continuous_delivery do
   context 'batching loading' do
     let(:resource) { Environment.all }
 
-    before do
+    before_all do
       create(:environment, project: project, name: 'staging/review-1')
       create_environment_with_associations(project)
     end

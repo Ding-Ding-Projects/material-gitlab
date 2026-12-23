@@ -73,7 +73,7 @@ module Sbom
 
       def each_occurrence
         iterator.each_batch do |batch|
-          occurrences = Sbom::Occurrence.id_in(batch.map(&:id)).with_version.with_project_namespace
+          occurrences = Sbom::Occurrence.id_in(batch.map(&:id)).with_version.with_source.with_project_namespace
 
           occurrences.each do |occurrence|
             # Filter out orphaned records that don't have a project.

@@ -9,7 +9,7 @@ module Ai
         prepend ::Geo::SkipSecondary
 
         pause_control :active_context
-        feature_category :global_search
+        feature_category :semantic_code_search
         deduplicate :until_executed
         data_consistency :sticky
         idempotent!

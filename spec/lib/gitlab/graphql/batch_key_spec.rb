@@ -1,8 +1,9 @@
 # frozen_string_literal: true
 
 require 'fast_spec_helper'
+require 'graphql'
 
-RSpec.describe ::Gitlab::Graphql::BatchKey do
+RSpec.describe ::Gitlab::Graphql::BatchKey, feature_category: :api do
   let(:rect) { Struct.new(:len, :width) }
   let(:circle) { Struct.new(:radius) }
   let(:lookahead) { nil }
@@ -43,7 +44,7 @@ RSpec.describe ::Gitlab::Graphql::BatchKey do
     end
 
     context 'lookahead was provided' do
-      let(:lookahead) { double(:Lookahead) }
+      let(:lookahead) { instance_double(GraphQL::Execution::Lookahead) }
 
       before do
         allow(lookahead).to receive(:selection).with(Symbol).and_return(lookahead)

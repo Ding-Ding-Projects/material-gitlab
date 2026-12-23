@@ -56,14 +56,14 @@ module Packages
         end
 
         if existing_package
-          raise DuplicatePackageError, "A package '#{package_name}' with version '#{package_version}' already exists" unless symbol_package? || duplicates_allowed?
+          unless symbol_package? || duplicates_allowed?
+            raise DuplicatePackageError, "A package '#{package_name}' with version '#{package_version}' already exists"
+          end
 
           package_to_destroy = @package_file.package
           target_package = existing_package
         else
-          if symbol_package?
-            raise InvalidMetadataError, MISSING_MATCHING_PACKAGE_ERROR_MESSAGE
-          end
+          raise InvalidMetadataError, MISSING_MATCHING_PACKAGE_ERROR_MESSAGE if symbol_package?
 
           update_linked_package
         end
@@ -71,8 +71,10 @@ module Packages
         build_infos = package_to_destroy&.build_infos || []
 
         update_package(target_package, build_infos)
-        ::Packages::UpdatePackageFileService.new(@package_file, package_id: target_package.id, file_name: package_filename)
-                                            .execute
+        file_name = target_package.nuget_file_name(package_version, symbol: symbol_package?)
+        ::Packages::UpdatePackageFileService
+          .new(@package_file, package_id: target_package.id, file_name: file_name)
+          .execute
 
         package_to_destroy&.destroy!
       end
@@ -189,10 +191,6 @@ module Packages
         ::Packages::Nuget::MetadataExtractionService.new(@package_zip_file).execute.payload
       end
       strong_memoize_attr :metadata
-
-      def package_filename
-        "#{package_name.downcase}.#{package_version.downcase}.#{symbol_package? ? 'snupkg' : 'nupkg'}"
-      end
 
       # used by ExclusiveLeaseGuard
       def lease_key

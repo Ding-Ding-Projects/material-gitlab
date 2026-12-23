@@ -3,8 +3,8 @@
 module DependencyManagement
   module SecurityUpdate
     # Emits an Internal Event for the bottom of the auto-remediation funnel
-    # (an auto-remediation MR being merged or closed). Including workers supply
-    # the event name via EVENT_NAME.
+    # (an auto-remediation MR being merged or closed) and moves its remediation rows.
+    # Including workers supply EVENT_NAME and may define remediation_state_for.
     module TracksAutoRemediationMrEvent
       extend ActiveSupport::Concern
       include Gitlab::EventStore::Subscriber
@@ -16,7 +16,7 @@ module DependencyManagement
         urgency :low
         deduplicate :until_executing, including_scheduled: true
         defer_on_database_health_signal :gitlab_sec,
-          [:vulnerability_merge_request_links, :sbom_occurrences], 1.minute
+          [:vulnerability_merge_request_links, :sbom_occurrences, :dependency_management_remediations], 1.minute
       end
 
       def handle_event(event)
@@ -31,6 +31,12 @@ module DependencyManagement
             merge_request_id: merge_request.id
           }
         )
+
+        state = remediation_state_for(merge_request) if respond_to?(:remediation_state_for, true)
+        return unless state
+
+        # Keyed on the merge request, so one covering several dependencies moves all.
+        ::DependencyManagement::Remediation.transition_for_merge_request(merge_request, state)
       end
 
       private

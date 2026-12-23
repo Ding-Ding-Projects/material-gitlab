@@ -1,5 +1,4 @@
 <script>
-import produce from 'immer';
 import { debounce } from 'lodash-es';
 import fuzzaldrinPlus from 'fuzzaldrin-plus';
 import {
@@ -11,10 +10,8 @@ import {
   GlFormGroup,
   GlFormRadio,
   GlFormRadioGroup,
-  GlTooltipDirective as GlTooltip,
 } from '@gitlab/ui';
 import BoardAddNewColumnForm from '~/boards/components/board_add_new_column_form.vue';
-import glFeatureFlagMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import { ListType, createListMutations, listsQuery, BoardType } from 'ee_else_ce/boards/constants';
 import { isScopedLabel } from '~/lib/utils/common_utils';
 import { DEFAULT_DEBOUNCE_AND_THROTTLE_MS } from '~/lib/utils/constants';
@@ -29,7 +26,7 @@ import boardLabelsQuery from '~/boards/graphql/board_labels.query.graphql';
 import groupBoardMilestonesQuery from '~/boards/graphql/group_board_milestones.query.graphql';
 import projectBoardMilestonesQuery from '~/boards/graphql/project_board_milestones.query.graphql';
 import namespaceWorkItemTypesQuery from '~/work_items/graphql/namespace_work_item_types.query.graphql';
-import { setError } from '~/boards/graphql/cache_updates';
+import { addListToBoard, setError } from '~/boards/graphql/cache_updates';
 import { getListByTypeId } from '~/boards/boards_util';
 import usersAutocompleteQuery from '~/graphql_shared/queries/users_autocomplete.query.graphql';
 import searchIterationQuery from 'ee/work_items/list/graphql/search_iterations.query.graphql';
@@ -38,31 +35,26 @@ import { getStatuses } from 'ee/work_items/utils';
 export const listTypeInfo = {
   [ListType.label]: {
     listPropertyName: 'labels',
-    loadingPropertyName: 'isLabelsLoading',
     noneSelected: __('Select a label'),
     searchPlaceholder: __('Search labels'),
   },
   [ListType.assignee]: {
     listPropertyName: 'assignees',
-    loadingPropertyName: 'isAssigneesLoading',
     noneSelected: __('Select an assignee'),
     searchPlaceholder: __('Search assignees'),
   },
   [ListType.milestone]: {
     listPropertyName: 'milestones',
-    loadingPropertyName: 'isMilestonesLoading',
     noneSelected: __('Select a milestone'),
     searchPlaceholder: __('Search milestones'),
   },
   [ListType.iteration]: {
     listPropertyName: 'iterations',
-    loadingPropertyName: 'isIterationsLoading',
     noneSelected: __('Select an iteration'),
     searchPlaceholder: __('Search iterations'),
   },
   [ListType.status]: {
     listPropertyName: 'statuses',
-    loadingPropertyName: 'isStatusesLoading',
     noneSelected: s__('WorkItem|Select a status'),
     searchPlaceholder: s__('WorkItem|Search status'),
   },
@@ -70,10 +62,6 @@ export const listTypeInfo = {
 
 export default {
   name: 'BoardAddNewColumn',
-  i18n: {
-    value: __('Value'),
-    noResults: __('No matching results'),
-  },
   components: {
     BoardAddNewColumnForm,
     GlAvatar,
@@ -86,10 +74,6 @@ export default {
     GlFormRadioGroup,
     IterationTitle,
   },
-  directives: {
-    GlTooltip,
-  },
-  mixins: [glFeatureFlagMixin()],
   inject: [
     'scopedLabelsAvailable',
     'milestoneListsAvailable',
@@ -120,7 +104,7 @@ export default {
       default: null,
     },
   },
-  emits: ['filter-items', 'hide', 'highlight-list', 'set-add-column-form-visibility'],
+  emits: ['highlight-list', 'set-add-column-form-visibility'],
   data() {
     return {
       selectedId: null,
@@ -249,21 +233,6 @@ export default {
     },
   },
   computed: {
-    isLabelsLoading() {
-      return this.$apollo.queries.labels.loading;
-    },
-    isMilestonesLoading() {
-      return this.$apollo.queries.milestones.loading;
-    },
-    isAssigneesLoading() {
-      return this.$apollo.queries.assignees.loading;
-    },
-    isIterationsLoading() {
-      return this.$apollo.queries.iterations.loading;
-    },
-    isStatusesLoading() {
-      return this.$apollo.queries.statuses.loading;
-    },
     baseVariables() {
       return {
         fullPath: this.fullPath,
@@ -345,7 +314,7 @@ export default {
     },
 
     loading() {
-      return this[this.info.loadingPropertyName];
+      return this.$apollo.queries[this.info.listPropertyName].loading;
     },
 
     columnTypes() {
@@ -371,7 +340,7 @@ export default {
     },
 
     searchLabel() {
-      return this.showListTypeSelector ? this.$options.i18n.value : null;
+      return this.showListTypeSelector ? __('Value') : null;
     },
 
     showListTypeSelector() {
@@ -386,21 +355,12 @@ export default {
     },
   },
   methods: {
-    async createList({
-      backlog,
-      labelId,
-      milestoneId,
-      assigneeId,
-      iterationId,
-      statusId,
-      position,
-    }) {
+    async createList({ labelId, milestoneId, assigneeId, iterationId, statusId, position }) {
       try {
         await this.$apollo.mutate({
           mutation: createListMutations[this.issuableType].mutation,
           variables: {
             labelId,
-            backlog,
             milestoneId,
             assigneeId,
             iterationId,
@@ -409,36 +369,20 @@ export default {
             position,
           },
           update: (
-            store,
+            cache,
             {
               data: {
                 boardListCreate: { list },
               },
             },
           ) => {
-            const sourceData = store.readQuery({
+            addListToBoard({
               query: listsQuery[this.issuableType].query,
               variables: this.listQueryVariables,
-            });
-            const data = produce(sourceData, (draft) => {
-              const lists = draft[this.boardType].board.lists.nodes;
-              if (position === null) {
-                lists.push({ ...list, position: lists.length });
-              } else {
-                const updatedLists = lists.map((l) => {
-                  if (l.position >= position) {
-                    return { ...l, position: l.position + 1 };
-                  }
-                  return l;
-                });
-                updatedLists.splice(position, 0, list);
-                draft[this.boardType].board.lists.nodes = updatedLists;
-              }
-            });
-            store.writeQuery({
-              query: listsQuery[this.issuableType].query,
-              variables: this.listQueryVariables,
-              data,
+              boardType: this.boardType,
+              list,
+              position,
+              cache,
             });
             this.$emit('highlight-list', list.id);
           },
@@ -491,11 +435,6 @@ export default {
         this.selectedItem = { ...item };
       }
     },
-    onHide() {
-      this.searchValue = '';
-      this.$emit('filter-items', '');
-      this.$emit('hide');
-    },
 
     getIterationPeriod,
   },
@@ -512,7 +451,6 @@ export default {
     <template #select-list-type>
       <gl-form-group
         v-if="showListTypeSelector"
-        :description="$options.i18n.scopeDescription"
         class="gl-mb-3 gl-px-5 gl-py-0"
         label-for="list-type"
       >
@@ -539,10 +477,9 @@ export default {
         :search-placeholder="info.searchPlaceholder"
         :searching="loading"
         :selected="selectedId"
-        :no-results-text="$options.i18n.noResults"
+        :no-results-text="__('No matching results')"
         @select="setSelectedItem"
         @search="onSearch"
-        @hidden="onHide"
       >
         <template #toggle="{ accessibilityAttributes }">
           <gl-button

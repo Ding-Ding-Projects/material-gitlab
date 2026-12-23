@@ -286,13 +286,20 @@ export const insertNextToTaskListItemText = (element, listItem) => {
 };
 
 /**
- * Remove the shell added by `wrapTaskListDragClone`. Sortable removes the
+ * Remove the shell added by `wrapListDragClone`. Sortable removes the
  * clone itself on drop, before `onEnd` fires; this only cleans up shells.
  * Removes every match: an `onStart` whose `onEnd` never fired (a re-render
  * mid-drag, a dropped event) can leave an orphan behind.
  */
-export const removeTaskListDragCloneWrapper = () => {
+export const removeListDragCloneWrapper = () => {
   document.querySelectorAll('body > .js-drag-clone-wrapper').forEach((wrapper) => wrapper.remove());
+};
+
+const numberDragClone = (clone, sourceList, index) => {
+  // The clone is alone in its new list, so it would otherwise be numbered 1.
+  if (sourceList instanceof HTMLOListElement) {
+    clone.setAttribute('value', sourceList.start + index);
+  }
 };
 
 /**
@@ -305,22 +312,24 @@ export const removeTaskListDragCloneWrapper = () => {
  * the row it represents. Call from the sortable's `onStart`. Clears any
  * stale shell first, so an orphan cannot outlive the next drag's start.
  */
-export const wrapTaskListDragClone = () => {
-  removeTaskListDragCloneWrapper();
+export const wrapListDragClone = (sourceList, oldIndex) => {
+  removeListDragCloneWrapper();
 
-  const clone = document.querySelector('body > li.task-list-item.is-dragging');
+  const clone = document.querySelector('body > li.is-dragging');
 
   if (!clone) {
     return;
   }
+
+  numberDragClone(clone, sourceList, oldIndex);
 
   const wrapper = document.createElement('div');
   wrapper.className = 'md description has-task-list-item-actions js-drag-clone-wrapper';
   wrapper.style.display = 'contents';
   wrapper.setAttribute('aria-hidden', 'true');
 
-  const list = document.createElement('ul');
-  list.className = 'task-list';
+  const list = document.createElement(sourceList.tagName);
+  list.className = sourceList.className;
   list.style.display = 'contents';
 
   wrapper.appendChild(list);
@@ -329,18 +338,25 @@ export const wrapTaskListDragClone = () => {
 };
 
 /**
- * Sortable `onStart`/`onEnd` for description task lists. Overriding these
+ * Sortable drag handlers for description lists. Overriding `onStart`/`onEnd`
  * drops the `getSortableDefaultOptions` defaults, so both re-apply the
  * body-class toggling from `~/sortable/utils` around the drag clone shell
  * handling.
  */
-export const taskListSortableOptions = {
-  onStart: () => {
+export const listSortableOptions = {
+  onStart: ({ from, oldIndex }) => {
     sortableStart();
-    wrapTaskListDragClone();
+    wrapListDragClone(from, oldIndex);
+  },
+  onChange: ({ from, newIndex }) => {
+    const clone = document.querySelector('body > .js-drag-clone-wrapper li.is-dragging');
+
+    if (clone) {
+      numberDragClone(clone, from, newIndex);
+    }
   },
   onEnd: () => {
     sortableEnd();
-    removeTaskListDragCloneWrapper();
+    removeListDragCloneWrapper();
   },
 };

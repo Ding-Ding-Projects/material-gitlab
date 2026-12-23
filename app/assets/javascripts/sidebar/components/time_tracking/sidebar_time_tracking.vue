@@ -64,7 +64,7 @@ export default {
         changedCommands = [];
       }
       if (changedCommands && intersection(subscribedCommands, changedCommands).length) {
-        eventHub.$emit('timeTracker:refresh');
+        eventHub.$emit('time-tracker-refresh');
       }
     },
   },
@@ -72,7 +72,7 @@ export default {
 </script>
 
 <template>
-  <div class="block time-tracking">
+  <div class="block gl-detail-layout-sidebar-item time-tracking">
     <issuable-time-tracker
       :full-path="fullPath"
       :issuable-id="issuableId"

@@ -1,7 +1,7 @@
 ---
 key_path: count_code_suggestions_rate_limit_exceeded_28d
 description: Tracks the number of requests that have exceeded the rate limit for the `POST /code_suggestions/completions` API endpoint in the last 28 days.
-product_group: dap_repository_flows
+product_group: dap_adoption
 product_categories:
 - code_suggestions
 performance_indicator_type: []

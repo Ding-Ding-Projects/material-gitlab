@@ -1,23 +1,50 @@
 import { Node } from '@tiptap/core';
 import { VueRenderer } from '@tiptap/vue-2';
 import tippy from 'tippy.js';
-import Suggestion from '@tiptap/suggestion';
+import Suggestion, { findSuggestionMatch } from '@tiptap/suggestion';
 import { PluginKey } from '@tiptap/pm/state';
 import { uniqueId } from 'lodash-es';
 import { REFERENCE_TYPES } from '~/content_editor/constants/reference_types';
 import {
+  hasDisallowedEmojiQueryChars,
+  isEmojiAutocompleteEnabled,
+} from '~/lib/utils/emoji_autocomplete';
+import {
+  findDuoCodeReviewLevelQuery,
+  isDuoCodeReviewLevelEnabled,
+} from 'ee_else_ce/content_editor/services/duo_code_review_levels';
+import {
   prioritizeCommandsWithFrequent,
   recordFrequentCommandUsage,
 } from '~/editor/quick_action_suggestions';
-import { prioritizeMentionedMembers } from '~/lib/utils/autocomplete_mentions';
+import { MEMBER_COMMAND } from '~/lib/utils/member_commands';
+import EmojiSuggestions from '~/emoji/components/emoji_suggestions.vue';
 import SuggestionsDropdown from '../components/suggestions_dropdown.vue';
-import { COMMANDS, MEMBER_COMMANDS } from '../constants';
+import { COMMANDS } from '../constants';
 import CodeBlockHighlight from './code_block_highlight';
 import Diagram from './diagram';
 import Frontmatter from './frontmatter';
 import Code from './code';
 
 const CODE_NODE_TYPES = [CodeBlockHighlight.name, Diagram.name, Frontmatter.name, Code.name];
+
+// No autocompleted name starts with a space, so a space right after a trigger
+// character means the author is writing prose, not searching: `Bonjour !` and
+// `Statut :` should leave the popup closed. Spaces later in the query still search
+// (`:smiling ` narrows the smiling faces, `#login page` finds an issue by title).
+function findMatchUnlessQueryStartsWithSpace(config) {
+  const match = findSuggestionMatch(config);
+
+  return /^\s/.test(match?.query ?? '') ? null : match;
+}
+
+function findEmojiSuggestionMatch(config) {
+  const match = findMatchUnlessQueryStartsWithSpace(config);
+
+  return match && hasDisallowedEmojiQueryChars(match.query) ? null : match;
+}
+
+const issueReferenceInsertion = ({ params }) => (String(params?.[0]).startsWith('<#') ? '#' : '');
 
 const QUOTED_QUICK_ACTION_REFERENCE_TYPES = {
   [COMMANDS.STATUS]: REFERENCE_TYPES.STATUS,
@@ -67,14 +94,41 @@ function createSuggestionPlugin({
   serializer,
   autocompleteHelper,
   resolveReferenceType,
+  dropdownComponent = SuggestionsDropdown,
+  matchSuggestion = findMatchUnlessQueryStartsWithSpace,
   ...options
 }) {
   let activeReferenceType = referenceType;
+  let dismissedAt = null;
+  // The props of the suggestion the popup shows, so refined items reach only that popup.
+  let shownProps = null;
+  // @tiptap/suggestion renders every response with the newest props, whose items stay
+  // empty until their own response arrives. Skip those renders so the list does not blank.
+  let awaitingItemsFor = null;
+  let showRefinedItems;
+
+  const settled = (fetchItems) => async (args) => {
+    const awaitedFor = awaitingItemsFor;
+    try {
+      return await fetchItems(args);
+    } finally {
+      if (awaitedFor === awaitingItemsFor) awaitingItemsFor = null;
+    }
+  };
 
   return Suggestion({
     editor,
     char,
     allowSpaces: true,
+    findSuggestionMatch(config) {
+      const match = matchSuggestion(config);
+      // End the dismissed match even when spaces are valid in its query.
+      // A later trigger must start a fresh popup.
+      if (match && match.range.from === dismissedAt) return null;
+
+      dismissedAt = null;
+      return match;
+    },
     pluginKey: new PluginKey(uniqueId('suggestions')),
 
     command: ({ editor: tiptapEditor, range, props }) => {
@@ -88,10 +142,15 @@ function createSuggestionPlugin({
             marks: [{ type: 'link', attrs: props }],
           },
         ];
+      } else if (nodeType === 'text') {
+        content = [{ type: 'text', text: `${props.text} ` }];
       } else {
+        const insertion = insertionMap[props.text];
+        const suffix = typeof insertion === 'function' ? insertion(props) : insertion;
+
         content = [
           { type: nodeType, attrs: props },
-          { type: 'text', text: ` ${insertionMap[props.text] || ''}` },
+          { type: 'text', text: ` ${suffix || ''}` },
         ];
       }
 
@@ -108,7 +167,10 @@ function createSuggestionPlugin({
       tiptapEditor.chain().focus().insertContentAt(expandedRange, content).run();
     },
 
-    async items({ query, editor: tiptapEditor }) {
+    items: settled(async ({ query, editor: tiptapEditor }) => {
+      // @tiptap/suggestion calls onBeforeStart or onBeforeUpdate right before this.
+      const requestedFor = shownProps;
+      if (dropdownComponent !== SuggestionsDropdown) return [];
       if (CODE_NODE_TYPES.some((type) => tiptapEditor.isActive(type))) return [];
       const slice = tiptapEditor.state.doc.slice(0, tiptapEditor.state.selection.to);
       const markdownLine = serializer.serialize({ doc: slice.content }).split('\n').pop();
@@ -116,12 +178,32 @@ function createSuggestionPlugin({
 
       activeReferenceType = resolveReferenceType?.(prefixCommand) || referenceType;
 
-      // For member quick actions, collect users already mentioned in the
-      // document so the data source can float them to the top.
-      const prioritizeUsernames =
-        activeReferenceType === REFERENCE_TYPES.USER && MEMBER_COMMANDS.includes(prefixCommand)
+      if (
+        activeReferenceType === REFERENCE_TYPES.DUO_CODE_REVIEW_LEVEL &&
+        findDuoCodeReviewLevelQuery(markdownLine) === null
+      ) {
+        return [];
+      }
+
+      // Like the plain text editor, ask the backend to include users already
+      // mentioned in the document, so member quick actions can float them to the top.
+      const mentioned =
+        activeReferenceType === REFERENCE_TYPES.USER
           ? mentionedUsernamesInDoc(tiptapEditor.state.doc)
           : [];
+      const threadParticipants =
+        activeReferenceType === REFERENCE_TYPES.USER ? autocompleteHelper.threadParticipants : [];
+
+      const finalize = (data) => {
+        // Members keep the backend order (author and participants first), like the
+        // plain text editor.
+        const keepOrder =
+          query ||
+          activeReferenceType === REFERENCE_TYPES.DUO_CODE_REVIEW_LEVEL ||
+          activeReferenceType === REFERENCE_TYPES.USER;
+
+        return keepOrder ? data : prioritizeCommandsWithFrequent(data);
+      };
 
       return autocompleteHelper
         .getDataSource(activeReferenceType, {
@@ -130,24 +212,30 @@ function createSuggestionPlugin({
           limit,
           ...options,
         })
-        .search(prefixCommand, query, { prioritizeUsernames })
-        .then((data) => {
-          // Apply the usual empty-query ordering (frequent commands / alphabetical
-          // members), then float any already-mentioned users on top of it so only
-          // those users change position. The data source already floated them
-          // before applying its result limit, so they survive truncation here.
-          const ordered = query ? data : prioritizeCommandsWithFrequent(data);
-
-          return prioritizeMentionedMembers(ordered, prioritizeUsernames);
-        });
-    },
+        .search(prefixCommand, query, {
+          mentioned,
+          threadParticipants,
+          onRefine: (refined) => {
+            if (requestedFor === shownProps) showRefinedItems?.(finalize(refined));
+          },
+        })
+        .then(finalize);
+    }),
 
     render: () => {
       let component;
       let popup;
       let isHidden = false;
 
+      const getActivePopup = () => popup?.[0];
+
+      showRefinedItems = (items) => {
+        if (!isHidden) component?.updateProps({ items });
+      };
+
       const onUpdate = (props) => {
+        if (isHidden || props === awaitingItemsFor) return;
+
         component?.updateProps({
           ...props,
           nodeProps: { referenceType: activeReferenceType },
@@ -156,19 +244,23 @@ function createSuggestionPlugin({
 
         if (!props.clientRect) return;
 
-        popup?.[0].setProps({
+        getActivePopup()?.setProps({
           getReferenceClientRect: props.clientRect,
         });
       };
 
       return {
         onBeforeStart: (props) => {
-          component = new VueRenderer(SuggestionsDropdown, {
+          shownProps = props;
+          awaitingItemsFor = props;
+          isHidden = false;
+          component = new VueRenderer(dropdownComponent, {
             propsData: {
               ...props,
               char,
               nodeType,
               nodeProps: { referenceType: activeReferenceType },
+              inputElement: props.editor.view.dom,
               loading: true,
             },
             editor: props.editor,
@@ -181,8 +273,11 @@ function createSuggestionPlugin({
           popup = tippy('body', {
             getReferenceClientRect: props.clientRect,
             appendTo: () => props.editor.view.dom.parentNode || document.body,
+            // Matches $gl-new-dropdown-max-width; tippy defaults to 350px
+            maxWidth: 456,
             onHide: () => {
               isHidden = true;
+              props.editor.view.dom.removeAttribute('aria-activedescendant');
             },
             onShow: () => {
               isHidden = false;
@@ -213,24 +308,43 @@ function createSuggestionPlugin({
           });
         },
 
+        onBeforeUpdate: (props) => {
+          shownProps = props;
+          awaitingItemsFor = props;
+        },
         onStart: onUpdate,
         onUpdate,
 
         onKeyDown(props) {
-          if (isHidden) return false;
+          if (isHidden || !component) return false;
 
-          if (props.event.key === 'Escape') {
-            popup?.[0].hide();
+          const { event } = props;
+
+          if (event.key === 'Escape') {
+            dismissedAt = props.range?.from;
+            event.stopPropagation();
+            getActivePopup()?.hide();
+            // Recompute the suggestion now, before the next edit can start another match.
+            editor.view.dispatch(editor.state.tr);
 
             return true;
           }
 
-          return component?.ref?.onKeyDown(props);
+          const handled = component?.ref?.onKeyDown(props) ?? false;
+
+          if (!handled && (event.key === 'Enter' || event.key === 'Tab')) {
+            getActivePopup()?.hide();
+          }
+
+          return handled;
         },
 
         onExit() {
-          popup?.[0].destroy();
+          shownProps = null;
+          getActivePopup()?.destroy();
+          popup = null;
           component?.destroy();
+          component = null;
         },
       };
     },
@@ -246,6 +360,10 @@ export default Node.create({
       autocompleteHelper: {},
       serializer: null,
     };
+  },
+
+  renderHTML() {
+    return ['div'];
   },
 
   addProseMirrorPlugins() {
@@ -286,7 +404,18 @@ export default Node.create({
         resolveReferenceType: (prefixCommand) => QUOTED_QUICK_ACTION_REFERENCE_TYPES[prefixCommand],
       }),
       createPlugin('%', 'reference', REFERENCE_TYPES.MILESTONE),
-      createPlugin(':', 'emoji', REFERENCE_TYPES.EMOJI),
+      ...(isDuoCodeReviewLevelEnabled()
+        ? [createPlugin('-', 'text', REFERENCE_TYPES.DUO_CODE_REVIEW_LEVEL)]
+        : []),
+      ...(isEmojiAutocompleteEnabled()
+        ? [
+            createPlugin(':', 'emoji', REFERENCE_TYPES.EMOJI, {
+              dropdownComponent: EmojiSuggestions,
+              allow: ({ editor }) => !CODE_NODE_TYPES.some((type) => editor.isActive(type)),
+              matchSuggestion: findEmojiSuggestionMatch,
+            }),
+          ]
+        : []),
       createPlugin('[[', 'link', REFERENCE_TYPES.WIKI),
       createPlugin('/', 'reference', REFERENCE_TYPES.COMMAND, {
         cache: false,
@@ -296,14 +425,11 @@ export default Node.create({
           [COMMANDS.LABEL]: '~',
           [COMMANDS.UNLABEL]: '~',
           [COMMANDS.RELABEL]: '~',
-          [COMMANDS.ASSIGN]: '@',
-          [COMMANDS.UNASSIGN]: '@',
-          [COMMANDS.REASSIGN]: '@',
-          [COMMANDS.ASSIGN_REVIEWER]: '@',
-          [COMMANDS.UNASSIGN_REVIEWER]: '@',
-          [COMMANDS.REASSIGN_REVIEWER]: '@',
-          [COMMANDS.REQUEST_REVIEW]: '@',
+          ...Object.fromEntries(Object.values(MEMBER_COMMAND).map((command) => [command, '@'])),
           [COMMANDS.MILESTONE]: '%',
+          // Merge requests take `!` references, so only offer `#` when the hint expects an item.
+          [COMMANDS.UNLINK]: issueReferenceInsertion,
+          [COMMANDS.RELATE]: issueReferenceInsertion,
           [COMMANDS.ITERATION]: '*iteration:',
           [COMMANDS.STATUS]: '"',
           [COMMANDS.TYPE]: '"',

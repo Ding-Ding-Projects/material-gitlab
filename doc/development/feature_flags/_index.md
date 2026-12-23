@@ -1,7 +1,7 @@
 ---
 stage: none
 group: unassigned
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Developer documentation about GitLab feature flags.
 title: Feature flags in the development of GitLab
 ---
@@ -34,24 +34,24 @@ Moved to the ["When to use feature flags"](https://handbook.gitlab.com/handbook/
 
 Feature flags are internal implementation details and are not part of the public API contract.
 External API consumers (such as IDE extensions, Duo CLI, and CI integrations) that query feature
-flags via the GraphQL [`metadata.featureFlags`](../../api/graphql/reference/_index.md#metadatafeatureflags)
-field or the deprecated [`featureFlagEnabled`](../../api/graphql/reference/_index.md#queryfeatureflagenabled)
+flags via the GraphQL [`metadata.featureFlags`](../../api/graphql/reference/objects.md#metadata)
+field or the deprecated [`featureFlagEnabled`](../../api/graphql/reference/queries.md#featureflagenabled)
 field face a specific risk: when a flag is removed from the monolith, external consumers may not
 have been updated yet, which can range from a minor UI issue to a customer-impacting incident.
 
 Follow this guidance when working with feature flags in external API consumers:
 
-1. **Prefer API fields or Application Settings.** Where possible, avoid querying a feature flag
-   from an external API consumer. Instead, introduce a dedicated API field or
-   [Application Setting](../application_settings.md) that the consumer can query. These values
-   persist after the flag is removed.
-1. **Implement fail-open behavior.** If a feature flag must be used in an external API consumer,
-   implement a "fail-open" mechanism: after the rollout milestone is finalised, the consumer should
-   default to treating the flag as enabled. Update the consumer as soon as the rollout milestone is
-   confirmed. See [an example in the GitLab Language Server](https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/merge_requests/2558/diffs).
-1. **Consider user upgrade patterns before removal.** Before removing a flag that is used by an
-   external API consumer, assess how quickly users update their clients and determine the safest
-   timing for removal.
+- Prefer API fields or Application Settings. Where possible, avoid querying a feature flag
+  from an external API consumer. Instead, introduce a dedicated API field or
+  [Application Setting](../application_settings.md) that the consumer can query. These values
+  persist after the flag is removed.
+- Implement fail-open behavior. If a feature flag must be used in an external API consumer,
+  implement a "fail-open" mechanism: after the rollout milestone is finalized, the consumer should
+  default to treating the flag as enabled. Update the consumer as soon as the rollout milestone is
+  confirmed. See [an example in the GitLab Language Server](https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/merge_requests/2558/diffs).
+- Consider user upgrade patterns before removal. Before removing a flag that is used by an
+  external API consumer, assess how quickly users update their clients and determine the safest
+  timing for removal.
 
 ### Do not use feature flags for long lived settings
 
@@ -61,9 +61,9 @@ period of time, consider introducing
 [Cascading Settings](../cascading_settings.md) or [Application Settings](../application_settings.md)
 instead. Settings
 offer a way for customers to enable or disable features for themselves on
-GitLab.com or self-managed and can remain in the codebase as long as needed. In
+GitLab.com or GitLab Self-Managed and can remain in the codebase as long as needed. In
 contrast users have no way to enable or disable feature flags for themselves on
-GitLab.com and only self-managed admins can change the feature flags.
+GitLab.com and only GitLab Self-Managed admins can change the feature flags.
 Also,
 [feature flags are not supported in GitLab Dedicated](../enabling_features_on_dedicated.md#feature-flags)
 which is another reason you should not use them as a replacement for settings.
@@ -73,13 +73,13 @@ which is another reason you should not use them as a replacement for settings.
 The following highlights should be considered when deciding if feature flags
 should be leveraged:
 
-- The feature flag must be **disabled by default**.
-- Feature flags should remain in the codebase for as short period as possible
+- The feature flag must be disabled by default.
+- Feature flags should remain in the codebase for as short a period as possible
   to reduce the need for feature flag accounting.
 - The person operating the feature flag is responsible for clearly communicating
   the status of a feature behind the feature flag in the documentation and with other stakeholders. The
   issue description should be updated with the feature flag name and whether it is
-  defaulted on or off as soon it is evident that a feature flag is needed.
+  defaulted on or off as soon as it is evident that a feature flag is needed.
 - Merge requests that introduce a feature flag, update its state, or remove the
   existing feature flag because a feature is deemed stable must have the
   ~"feature flag" label assigned.
@@ -87,10 +87,10 @@ should be leveraged:
 When the feature implementation is delivered over multiple merge requests:
 
 1. [Create a new feature flag](#create-a-new-feature-flag)
-   which is **disabled** by default, in the first merge request which uses the flag.
+   which is disabled by default, in the first merge request which uses the flag.
    Flags [should not be added separately](#risk-of-a-broken-default-branch).
 1. Submit incremental changes via one or more merge requests, ensuring that any
-   new code added can only be reached if the feature flag is **enabled**.
+   new code added can only be reached if the feature flag is enabled.
    You can keep the feature flag enabled on your local GDK during development.
 1. When the feature is ready to be tested by other team members, [create the initial documentation](../documentation/feature_flags.md#when-to-document-features-behind-a-feature-flag).
    Include details about the status of the [feature flag](../documentation/feature_flags.md#how-to-add-feature-flag-documentation).
@@ -101,7 +101,7 @@ When the feature implementation is delivered over multiple merge requests:
 1. When the feature is ready for production use, including GitLab Self-Managed instances, open one merge request to:
    - Update the documentation to describe the latest flag status.
    - Add a [changelog entry](#changelog).
-   - Remove the feature flag to enable the new behavior, or flip the feature flag to be **enabled by default** (only for `ops` and `beta` feature flags).
+   - Remove the feature flag to enable the new behavior, or flip the feature flag to be enabled by default (only for `ops` and `beta` feature flags).
 
 When the feature flag removal is delivered over multiple merge requests:
 
@@ -111,9 +111,9 @@ When the feature flag removal is delivered over multiple merge requests:
 One might be tempted to think that feature flags will delay the release of a
 feature by at least one month (= one release). This is not the case. A feature
 flag does not have to stick around for a specific amount of time
-(for example, at least one release), instead they should stick around until the feature
-is deemed stable. **Stable means it works on GitLab.com without causing any
-problems, such as outages.**
+(for example, at least one release). Instead, it should stick around until the feature
+is deemed stable. Stable means it works on GitLab.com without causing any
+problems, such as outages.
 
 ## Risk of a broken default branch
 
@@ -133,11 +133,11 @@ GitLab are of the `gitlab_com_derisk` type.
 
 #### Constraints
 
-- `default_enabled`: **Must not** be set to true. This kind of feature flag is meant to lower the risk on GitLab.com, thus there's no need to keep the flag in the codebase after it's been enabled on GitLab.com. `default_enabled: true` will not have any effect for this type of feature flag.
+- `default_enabled`: Must not be set to true. This kind of feature flag is meant to lower the risk on GitLab.com, thus there's no need to keep the flag in the codebase after it's been enabled on GitLab.com. `default_enabled: true` will not have any effect for this type of feature flag.
 - Maximum Lifespan: 2 months after it's merged into the default branch
 - Documentation: This type of feature flag doesn't need to be documented in the
   [All feature flags in GitLab](../../administration/feature_flags/list.md) page given they're short-lived and deployment-related.
-- Rollout issue: **Must** have a rollout issue created from the
+- Rollout issue: Must have a rollout issue created from the
   [Feature flag Roll Out template](https://gitlab.com/gitlab-org/gitlab/-/blob/master/.gitlab/issue_templates/Feature%20Flag%20Roll%20Out.md)
 
 #### Usage
@@ -173,7 +173,7 @@ Feature.disabled?(:dev_flag_name)
 ### `wip` type
 
 Some features are complex and need to be implemented through several MRs. Until they're fully implemented,
-it needs to be hidden from anyone. In that case, the `wip` (for "Work In Progress") feature flag allows
+they need to be hidden from anyone. In that case, the `wip` (for "Work In Progress") feature flag allows
 merging all the changes to the main branch without actually using the feature yet.
 
 Once the feature is complete, the feature flag type can be changed to the `gitlab_com_derisk` or
@@ -181,7 +181,7 @@ Once the feature is complete, the feature flag type can be changed to the `gitla
 
 #### Constraints
 
-- `default_enabled`: **Must not** be set to true. If needed, this type can be changed to beta once the feature is complete.
+- `default_enabled`: Must not be set to true. If needed, this type can be changed to beta once the feature is complete.
 - Maximum Lifespan: 4 months after it's merged into the default branch
 - Documentation: This type of feature flag doesn't need to be documented in the
   [All feature flags in GitLab](../../administration/feature_flags/list.md) page given they're mostly hiding unfinished code.
@@ -213,11 +213,11 @@ Providing a flag in this case allows engineers and customers to disable the new 
   possibility to disable it in the case of scalability issues (ideally it should only be disabled for this
   reason on specific on-premise installations)
 - Maximum Lifespan: 6 months after it's merged into the default branch
-- Documentation: This type of feature flag **must** be documented in the
+- Documentation: This type of feature flag must be documented in the
   [All feature flags in GitLab](../../administration/feature_flags/list.md) page.
   That page is [auto-generated during the docs build](../documentation/site_architecture/automation.md) from the YAML definition files,
   so no manual edits to that page are needed.
-- Rollout issue: **Must** have a rollout issue
+- Rollout issue: Must have a rollout issue
   created from the
   [Feature flag Roll Out template](https://gitlab.com/gitlab-org/gitlab/-/blob/master/.gitlab/issue_templates/Feature%20Flag%20Roll%20Out.md)
 
@@ -252,7 +252,7 @@ confirm that the `ops` feature flag is still in use.
 - `default_enabled`: Should be set to `false` in most cases, and only enabled to resolve temporary scalability
   issues or help debug production issues.
 - Maximum Lifespan: Unlimited, but must be evaluated every 12 months
-- Documentation: This type of feature flag **must** be documented in the
+- Documentation: This type of feature flag must be documented in the
   [All feature flags in GitLab](../../administration/feature_flags/list.md) page as well as be associated with an operational
   runbook describing the circumstances when it can be used.
   That page is [auto-generated during the docs build](../documentation/site_architecture/automation.md) from the YAML definition files,
@@ -282,12 +282,13 @@ created using the [Experiment tracking template](https://gitlab.com/gitlab-org/g
 
 #### Constraints
 
-- `default_enabled`: **Must not** be set to `true`.
+- `default_enabled`: Must not be set to `true`.
 - Maximum Lifespan: 6 months after it's merged into the default branch
 
 ### `worker` type
 
-`worker` feature flags are special `ops` flags that allow to control Sidekiq workers behavior, such as deferring Sidekiq jobs.
+`worker` feature flags are special `ops` flags that you can use to control Sidekiq worker behavior,
+such as deferring Sidekiq jobs.
 
 `worker` feature flags likely do not have any YAML definition as the name could be dynamically generated using
 the worker name itself, for example, `run_sidekiq_jobs_AuthorizedProjectsWorker`. Some examples for using `worker` type feature
@@ -309,7 +310,7 @@ The `development` type is deprecated in favor of the `gitlab_com_derisk`, `wip`,
 
 During development (`RAILS_ENV=development`) or testing (`RAILS_ENV=test`) all feature flag usage is being strictly validated.
 
-This process is meant to ensure consistent feature flag usage in the codebase. All feature flags **must**:
+This process is meant to ensure consistent feature flag usage in the codebase. All feature flags must:
 
 - Be known. Only use feature flags that are explicitly defined (except for feature flags of the types `experiment`, `worker`, and `undefined`).
 - Not be defined twice. They have to be defined either in FOSS or EE, but not both.
@@ -334,7 +335,7 @@ Each feature flag is defined in a separate YAML file consisting of a number of f
 | `group`             | yes      | The [group](https://handbook.gitlab.com/handbook/product/categories/#devops-stages) that owns the feature flag. |
 | `feature_issue_url` | no       | The URL to the original feature issue.                         |
 | `rollout_issue_url` | no       | The URL to the Issue covering the feature flag rollout.        |
-| `log_state_changes` | no       | Used to log the state of the feature flag                      |
+| `log_state_changes` | no       | Set to `true` to [log the state of the feature flag](#logging). |
 
 > [!note]
 > All validations are skipped when running in `RAILS_ENV=production`.
@@ -350,6 +351,13 @@ The tool asks various questions about the new feature flag, then creates
 a YAML definition in `config/feature_flags` or `ee/config/feature_flags`.
 
 Only feature flags that have a YAML definition file can be used when running the development or testing environments.
+
+When the tool prompts you to create a rollout issue, it copies the generated template to your
+clipboard, opens the **New issue** form in your browser, and waits for the issue URL.
+The tool does not submit the form.
+Paste the template into the form, submit it, and enter the new issue URL at the prompt.
+Create the rollout issue only once. Do not create another issue from the same template through
+the API or another tool while the form is open, because that produces duplicate rollout issues.
 
 ```shell
 $ bin/feature-flag my_feature_flag
@@ -376,7 +384,7 @@ You picked the group 'group::group2'
 ?> [Return]
 
 >> Press any key and paste the issue content that we copied to your clipboard! 🚀
-?> [Return automatically opens the "New issue" page where you only have to paste the issue content]
+?> [Return opens the "New issue" page. Paste the issue content and submit the issue.]
 
 >> URL of the rollout issue (enter to skip):
 ?> https://gitlab.com/gitlab-org/gitlab/-/issues/437162
@@ -393,7 +401,7 @@ type: beta
 default_enabled: false
 ```
 
-All newly-introduced feature flags must be [**disabled by default**](https://handbook.gitlab.com/handbook/product-development-flow/feature-flag-lifecycle/).
+All newly-introduced feature flags must be [disabled by default](https://handbook.gitlab.com/handbook/product-development-flow/feature-flag-lifecycle/).
 
 Features that are developed and merged behind a feature flag
 should not include a changelog entry. The entry should be added either in the merge
@@ -404,13 +412,43 @@ the feature flag is set to enabled. If the feature contains any database migrati
 > [!note]
 > To create a feature flag that is only used in EE, add the `--ee` flag: `bin/feature-flag --ee`
 
+### Create a feature flag without prompts
+
+When you run `bin/feature-flag` with `--non-interactive`, the tool doesn't prompt for input or open an editor:
+
+- `--type` and `--group` are required.
+  If either value is missing or invalid, the tool exits with an error that lists the valid values.
+- Optional values you don't pass, like `--feature-issue-url` or `--username`, stay empty.
+- If the feature flag type requires a rollout issue and you don't pass `--rollout-issue-url`,
+  the tool writes the rollout issue description to `tmp/feature_flags/<name>_rollout_issue.md`.
+  The tool also prints a suggested issue title.
+  To write the description to a different path, pass `--rollout-issue-file`.
+- With `--amend`, the tool amends the previous commit without opening an editor.
+
+```shell
+bin/feature-flag my_feature_flag --non-interactive \
+  --type beta \
+  --group "group::project management" \
+  --description "Show the new widget on the issue page" \
+  --introduced-by-url https://gitlab.com/gitlab-org/gitlab/-/merge_requests/141023
+```
+
+You can also pass `--rollout-issue-file` without `--non-interactive`.
+The tool then writes the rollout issue description to the file instead of your clipboard.
+The tool doesn't prompt for the rollout issue URL.
+
+When the tool writes the rollout issue description to a file, the tool doesn't create the rollout issue.
+Create the issue yourself from the file, only once.
+For example, run `glab issue create --description-file <file>`.
+Then set `rollout_issue_url` in the feature flag YAML definition.
+
 ### Naming new flags
 
 When choosing a name for a new feature flag, consider the following guidelines:
 
 - Describe the feature the feature flag is holding
-  - A long, **descriptive** name is better than a short but confusing one.
-- Avoid names that indicates state/phase of the feature like `_mvc`, `_alpha`, `_beta`, etc
+  - A long, descriptive name is better than a short but confusing one.
+- Avoid names that indicate state/phase of the feature like `_mvc`, `_alpha`, `_beta`, etc
 - Write the name in snake case (`my_cool_feature_flag`).
 - Avoid using `disable` in the name to avoid having to think (or [document](../documentation/feature_flags.md))
   with double negatives. Consider starting the name with `hide_`, `remove_`, or `disallow_`.
@@ -423,7 +461,7 @@ When choosing a name for a new feature flag, consider the following guidelines:
 ### Risk of a broken master (main) branch
 
 > [!warning]
-> Feature flags **must** be used in the MR that introduces them. Not doing so causes a
+> Feature flags must be used in the MR that introduces them. Not doing so causes a
 > [broken master](https://handbook.gitlab.com/handbook/engineering/workflow/#broken-master) scenario due
 > to the `rspec:feature-flags` job that only runs on the `master` branch.
 
@@ -431,19 +469,19 @@ When choosing a name for a new feature flag, consider the following guidelines:
 
 The [`gitlab-housekeeper`](https://gitlab.com/gitlab-org/gitlab/-/tree/master/gems/gitlab-housekeeper) is able to automatically remove your feature flag code for you using the [`DeleteOldFeatureFlags` keep](https://gitlab.com/gitlab-org/gitlab/-/blob/master/keeps/delete_old_feature_flags.rb). The tool will run periodically and automatically clean up old feature flags from the code.
 
-For this tool to automatically remove the usages of the feature flag in your code you can add a `.patch` file alongside your feature flag YAML file. The file should be exactly the same name except using the `.patch` extension instead of the `.yml` extension.
+For this tool to automatically remove the usages of the feature flag in your code you can add a `.patch` file alongside your feature flag YAML file. The file should have exactly the same name except using the `.patch` extension instead of the `.yml` extension.
 
 For example you can create a patch file for `config/feature_flags/beta/my_feature_flag.yml` using the following steps:
 
 1. Ensure you have a clean Git working directory.
 1. Delete `config/feature_flags/beta/my_feature_flag.yml`.
-1. Edit the code locally to remove any usage of `my_feature_flag` as though that the feature flag is already enabled and the feature is moving forward.
-1. Run `git diff > config/feature_flags/beta/my_feature_flag.patch`. If your feature flag is not a `beta` flag, ensure your patch file in the same directory as the YAML file that defines your feature flag.
+1. Edit the code locally to remove any usage of `my_feature_flag` as though the feature flag is already enabled and the feature is moving forward.
+1. Run `git diff > config/feature_flags/beta/my_feature_flag.patch`. If your feature flag is not a `beta` flag, ensure your patch file is in the same directory as the YAML file that defines your feature flag.
 1. Undo the deletion of `config/feature_flags/beta/my_feature_flag.yml`
-1. Undo the changes to the files you ended to remove the feature flag usage
+1. Undo the changes to the files you edited to remove the feature flag usage
 1. Commit the patch file to the branch where you are adding the feature flag
 
-Then in future the `gitlab-housekeeper` will automatically clean up your
+Then in the future, the `gitlab-housekeeper` will automatically clean up your
 feature flag for you by applying this patch.
 
 ## List all the feature flags
@@ -548,7 +586,7 @@ end
 Default behavior for not configured feature flags is controlled
 by `default_enabled:` in YAML definition.
 
-If feature flag does not have a YAML definition an error will be raised
+If a feature flag does not have a YAML definition, an error will be raised
 in development or test environment, while returning `false` on production.
 
 For feature flags that don't have a definition file (only allowed for the `experiment`, `worker`, and `undefined` types),
@@ -572,7 +610,7 @@ end
 > recommended, as some adapters don't require a database at all (for example, the HTTP adapter). The
 > feature flag setup check must be abstracted in the `Feature` namespace. This approach also requires
 > application reload when the feature flag changes. You must therefore ask SREs to reload the
-> Web/API/Sidekiq fleet on production, which takes time to fully rollout/rollback the changes. For
+> Web/API/Sidekiq fleet on production, which takes time to fully roll out/roll back the changes. For
 > these reasons, use environment variables (for example, `ENV['YOUR_FEATURE_NAME']`) or `gitlab.yml`
 > instead.
 
@@ -647,7 +685,7 @@ end
 
 ### Feature actors
 
-**It is strongly advised to use actors with feature flags.** Actors provide a simple
+It is strongly advised to use actors with feature flags. Actors provide a simple
 way to enable a feature flag only for a given project, group, or user. This makes debugging
 easier, as you can filter logs and errors for example, based on actors. This also makes it possible
 to enable the feature on the `gitlab-org` or `gitlab-com` groups first, while the rest of
@@ -662,6 +700,9 @@ GitLab supports the following feature flag actors:
 - `User` model
 - `Project` model
 - `Group` model
+- `Namespace` model, including user namespaces
+- `Organizations::Organization` model
+- `Authn::OauthApplication` model
 - `Ci::Runner` model
 - Current request
 
@@ -673,7 +714,7 @@ Feature.enabled?(:feature_flag, project)
 
 Models which `include FeatureGate` have an `.actor_from_id` class method.
 If you have the model's ID and do not need the model for anything other than checking the feature
-flag state, you can use `.actor_from_id` in order check the feature flag state without making a
+flag state, you can use `.actor_from_id` in order to check the feature flag state without making a
 database query to retrieve the model.
 
 ```ruby
@@ -701,6 +742,18 @@ This group can be found by calling `#root_ancestor` on any group or project.
 Feature.enabled?(:feature_flag, group.root_ancestor)
 ```
 
+#### Namespace actor
+
+Use a `Namespace` actor when the feature applies to any kind of namespace, for example both groups
+and user namespaces. `Group` is a subclass of `Namespace`, so a group is also a valid namespace actor.
+
+```ruby
+Feature.enabled?(:feature_flag, namespace)
+```
+
+To enable the flag for a namespace with ChatOps, use the `--namespace` option.
+See [Process](controls.md#process).
+
 #### Mixing actor types
 
 Generally you should use only one type of actor in all invocations of `Feature.enabled?`
@@ -713,7 +766,7 @@ both enabled, and disabled at different points in the same request.
 
 In some situations it is safe to mix actor types if you know that it won't lead to
 inconsistent results. For example, a webhook can be associated with either a group or a
-project, and so a feature flag for a webhook might leverage this to rollout a feature for
+project, and so a feature flag for a webhook might leverage this to roll out a feature for
 group and project webhooks using the same feature flag.
 
 If you need to use different actor types and cannot safely mix them in your situation you
@@ -729,7 +782,7 @@ Feature.enabled?(:feature_flag_user, user)
 > [!warning]
 > Instance-wide feature flags should only be used when a feature is tied in to an entire instance. Always prioritize other actors first.
 
-In some cases, you may want a feature flag to be enabled for an entire instance and not based on an actor. A great example are the Admin settings, where it would be impossible to enable the Feature Flag based on a group or a project since they are both `undefined`.
+In some cases, you may want a feature flag to be enabled for an entire instance and not based on an actor. A great example is the Admin settings, where it would be impossible to enable the Feature Flag based on a group or a project since they are both `undefined`.
 
 The user actor would cause confusion since a Feature Flag might be enabled for a user who is not an admin, but disabled for a user who is.
 
@@ -779,7 +832,7 @@ use `percentage_of_actors`.
 
 While the staging environment provides a way to test features in an environment
 that resembles production, it doesn't allow you to compare before-and-after
-performance metrics specific to production environment. It can be useful to have a
+performance metrics specific to the production environment. It can be useful to have a
 project in production with your development feature flag enabled, to allow tools
 like Sitespeed reports to reveal the metrics of the new code under a feature flag.
 
@@ -821,14 +874,15 @@ Feature groups must be defined statically in `lib/feature.rb` (in the
 `.register_feature_groups` method), but their implementation can be
 dynamic (querying the DB, for example).
 
-Once defined in `lib/feature.rb`, you can to activate a
+Once defined in `lib/feature.rb`, you can activate a
 feature for a given feature group via the [`feature_group` parameter of the features API](../../api/features.md#create-or-update-a-feature-flag)
 
 The available feature groups are:
 
-| Group name            | Scoped to | Description |
-| --------------------- | --------- | ----------- |
-| `gitlab_team_members` | Users     | Enables the feature for users who are members of [`gitlab-com`](https://gitlab.com/gitlab-com) |
+| Group name                 | Scoped to | Description |
+| -------------------------- | --------- | ----------- |
+| `gitlab_team_members`      | Users     | Enables the feature for users who are members of [`gitlab-com`](https://gitlab.com/gitlab-com) |
+| `friends_of_the_slack_app` | Users     | Enables the feature for direct human members of the internal `gitlab-com/ai-engineering/friends-of-the-slack-app` project, the early-access roster for GitLab Duo in Slack |
 
 Feature groups can be enabled via the group name:
 
@@ -875,29 +929,57 @@ Feature.all.each(&:remove)
 
 #### On your browser
 
-Access `http://gdk.test:3000/rails/features` to see the manage locally the feature flag.
+Access `http://gdk.test:3000/rails/features` to see and manage the feature flag locally.
 
 ### Logging
 
-Usage and state of the feature flag is logged if either:
+When code calls `Feature.enabled?` or `Feature.disabled?` for a flag, GitLab records the checked state once per request.
+The state appears in structured logs as a `feature_flag_states` array, with entries like `my_feature_flag:1` for enabled or `my_feature_flag:0` for disabled.
+You can find this field in `production_json.log`, `api_json.log`, exception logs (as `exception.feature_flag_states`), and Sentry error events.
 
-- `log_state_changes` is set to `true` in the feature flag definition.
-- `milestone` refers to a milestone that is greater than or equal to the current GitLab version.
+GitLab logs a flag's state only when both of these conditions hold:
 
-When the state of a feature flag is logged, it can be identified by using the `"json.feature_flag_states": "feature_flag_name:1"` or `"json.feature_flag_states": "feature_flag_name:0"` condition in Kibana.
-You can see an example in [this](https://log.gprd.gitlab.net/app/discover#/?_g=(filters:!(),refreshInterval:(pause:!t,value:60000),time:(from:now-7d%2Fd,to:now))&_a=(columns:!(json.feature_flag_states),filters:!(('$state':(store:appState),meta:(alias:!n,disabled:!f,field:json.feature_flag_states,index:'7092c4e2-4eb5-46f2-8305-a7da2edad090',key:json.feature_flag_states,negate:!f,params:(query:'optimize_where_full_path_in:1'),type:phrase),query:(match_phrase:(json.feature_flag_states:'optimize_where_full_path_in:1')))),hideChart:!f,index:'7092c4e2-4eb5-46f2-8305-a7da2edad090',interval:auto,query:(language:kuery,query:''),sort:!(!(json.time,desc)))) link.
+- The [`feature_flag_state_logs`](https://gitlab.com/gitlab-org/gitlab/-/blob/6deb6ecbc69f05a80d920a295dfc1a6a303fc7a0/config/feature_flags/ops/feature_flag_state_logs.yml) `ops` feature flag is enabled for the request. This flag is disabled by default, and it applies to any GitLab instance, not only GitLab.com.
+- Either the flag definition sets `log_state_changes: true`, or the flag's `milestone` is greater than or equal to the current GitLab version.
+
+Because of the second condition, GitLab logs a flag's state automatically while its milestone is current or in the future.
+Set `log_state_changes: true` in the flag's definition file when you still need logs after the milestone has passed.
+For example, set it during a prolonged rollout, or while you debug an issue that you suspect relates to the flag.
+
+The logs can answer questions such as:
+
+- Whether the requests that raised an error or a Sentry event had the flag enabled or disabled.
+- Whether a percentage rollout reaches real traffic, and in what proportion.
+- Whether requests with the flag enabled behave differently from requests with it disabled, for example in request duration.
+- Impact that the feature flag changes might have on database metrics, such as count of database requests or duration of database calls.
 
 > [!note]
-> Only 20% of the requests log the state of the feature flags. This is controlled with the [`feature_flag_state_logs`](https://gitlab.com/gitlab-org/gitlab/-/blob/6deb6ecbc69f05a80d920a295dfc1a6a303fc7a0/config/feature_flags/ops/feature_flag_state_logs.yml) feature flag.
+> On GitLab.com, GitLab enables `feature_flag_state_logs` for 20% of requests.
+
+In RSpec, GitLab does not log feature flag states by default.
+If a spec expects `Feature.logged_states` or the `feature_flag_states` log field to contain flag states, add the `:log_feature_flag_states` metadata to the example or group:
+
+```ruby
+it 'logs the flag state', :request_store, :log_feature_flag_states do
+  # ...
+end
+```
+
+#### Search for feature flag states in Kibana
+
+When the state of a feature flag is logged, you can find it in Kibana with the `"json.feature_flag_states": "feature_flag_name:1"` or `"json.feature_flag_states": "feature_flag_name:0"` condition.
+For a library of saved visualizations, see the [FF Observability](https://log.gprd.gitlab.net/app/visualize#/?s=FF%20Observability) collection in Kibana.
+
+This search works on GitLab.com logs, available at [`log.gprd.gitlab.net`](https://log.gprd.gitlab.net).
 
 ## Changelog
 
 We want to avoid introducing a changelog when features are not accessible by an end-user either directly (example: ability to use the feature) or indirectly (examples: ability to take advantage of background jobs, performance improvements, or database migration updates).
 
-- Database migrations are always accessible by an end-user indirectly, as self-managed customers need to be aware of database changes before upgrading. For this reason, they **should** have a changelog entry.
-- Any change behind a feature flag **disabled** by default **should not** have a changelog entry.
-- Any change behind a feature flag that is **enabled** by default **should** have a changelog entry.
-- Changing the feature flag itself (flag removal, default-on setting) **should** have [a changelog entry](../changelog.md).
+- Database migrations are always accessible by an end-user indirectly, as GitLab Self-Managed customers need to be aware of database changes before upgrading. For this reason, they should have a changelog entry.
+- Any change behind a feature flag disabled by default should not have a changelog entry.
+- Any change behind a feature flag that is enabled by default should have a changelog entry.
+- Changing the feature flag itself (flag removal, default-on setting) should have [a changelog entry](../changelog.md).
   Use the flowchart to determine the changelog entry type.
 
   ```mermaid
@@ -923,13 +1005,13 @@ We want to avoid introducing a changelog when features are not accessible by an 
 
 - The changelog for a feature flag should describe the feature and not the
   flag, unless a default on feature flag is removed keeping the new code (`other` in the flowchart above).
-- A feature flag can also be used for rolling out a bug fix or a maintenance work. In this scenario, the changelog
-  must be related to it, for example; `fixed` or `other`.
+- A feature flag can also be used for rolling out a bug fix or maintenance work. In this scenario, the changelog
+  must be related to it, for example, `fixed` or `other`.
 
 ## Feature flags in tests
 
 Introducing a feature flag into the codebase creates an additional code path that should be tested.
-Include automated tests for all code affected by a feature flag, both when **enabled** and **disabled**, but because flags are enabled by default in tests, the enabled state is the default scenario and needs no stub and no dedicated context.
+Include automated tests for all code affected by a feature flag, both when enabled and disabled, but because flags are enabled by default in tests, the enabled state is the default scenario and needs no stub and no dedicated context.
 Cover the disabled state in a separate, self-contained context that stubs the flag to `false`, so that removing the flag later is a single deletion (see the pattern below).
 If automated tests are not included for both states, the functionality associated with the untested code path should be manually tested before deployment to production.
 
@@ -1102,7 +1184,7 @@ Make sure behavior under feature flag doesn't go untested in some non-specific c
 This disables a memory-stubbed flipper, and uses `Flipper::Adapters::ActiveRecord`
 a mode that is used by `production` and `development`.
 
-You should use this mode only when you really want to tests aspects of Flipper
+You should use this mode only when you really want to test aspects of Flipper
 with how it interacts with `ActiveRecord`.
 
 ### End-to-end (QA) tests
@@ -1127,8 +1209,22 @@ Feature flags with [`worker` type](#worker-type) can be used to control the beha
 
 When disabled, feature flags with the format of `run_sidekiq_jobs_{WorkerName}` delay the execution of the worker
 by scheduling the job at a later time. This feature flag is enabled by default for all workers.
+For ActiveJob jobs, `{WorkerName}` is the wrapped job class, for example
+`run_sidekiq_jobs_ActionMailer::MailDeliveryJob` or `drop_sidekiq_jobs_ActionMailer::MailDeliveryJob`.
+All emails sent with `deliver_later` run as `ActionMailer::MailDeliveryJob`,
+so these flags affect every email sent this way, across all mailers.
+To hold back only one mailer or one mailer method, use the mailer class name, or `{MailerClass}:{method}`,
+as the worker name in a `run_sidekiq_jobs_` flag. The emails are deferred and sent after the flag is removed.
+There is no `drop_sidekiq_jobs_` equivalent for a single mailer.
+This only holds back emails sent with `deliver_later`, which go through `ActionMailer::MailDeliveryJob`.
+Emails sent with `deliver_now` are delivered right away in the current process.
+Most of them run inside a worker, so pause that worker with its own `run_sidekiq_jobs_` flag instead, for example `run_sidekiq_jobs_EmailsOnPushWorker`.
+A few are sent directly during a web request, and no flag can hold those back.
+A misspelled mailer or method name pauses nothing, so check the Sidekiq logs after setting the flag.
+Deferred email jobs log the mailer and method in the `deferred_mailer` field, for example `Notify:new_note_email`.
+Deferred emails are rescheduled every 5 minutes for as long as the flag stays disabled.
 Deferring jobs can be useful during an incident where contentious behavior from
-worker instances are saturating infrastructure resources (such as database and database connection pool).
+worker instances is saturating infrastructure resources (such as database and database connection pool).
 The implementation can be found at [SkipJobs Sidekiq server middleware](https://gitlab.com/gitlab-org/gitlab/-/blob/master/lib/gitlab/sidekiq_middleware/skip_jobs.rb).
 
 > [!note]
@@ -1136,7 +1232,7 @@ The implementation can be found at [SkipJobs Sidekiq server middleware](https://
 > feature flag after the worker is deemed safe to continue processing.
 
 When set to false, 100% of the jobs are deferred. When you want processing to resume, you can
-use a **percentage of time** rollout. For example:
+use a percentage of time rollout. For example:
 
 ```shell
 # not running any jobs, deferring all 100% of the jobs
@@ -1151,6 +1247,22 @@ use a **percentage of time** rollout. For example:
 # back to running all jobs normally
 /chatops gitlab run feature delete run_sidekiq_jobs_SlowRunningWorker
 ```
+
+To pause one mailer, or one method of a mailer, during an incident:
+
+```shell
+# hold back every email sent by the Notify mailer
+/chatops gitlab run feature set run_sidekiq_jobs_Notify false
+
+# hold back only the new_note_email method of the Notify mailer
+/chatops gitlab run feature set run_sidekiq_jobs_Notify:new_note_email false
+
+# send the held back emails and resume the mailer
+/chatops gitlab run feature delete run_sidekiq_jobs_Notify
+/chatops gitlab run feature delete run_sidekiq_jobs_Notify:new_note_email
+```
+
+A `drop_sidekiq_jobs_ActionMailer::MailDeliveryJob` flag takes precedence and drops the email even when its mailer is paused.
 
 ### Dropping Sidekiq jobs
 

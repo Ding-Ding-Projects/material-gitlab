@@ -5,6 +5,8 @@ module Mutations
     module Catalog
       module Resources
         class Base < BaseMutation
+          feature_category :pipeline_composition
+
           argument :project_path, GraphQL::Types::ID,
             required: true,
             description: 'Project path belonging to the catalog resource.'

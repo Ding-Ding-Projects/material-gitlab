@@ -7,9 +7,10 @@
 module Types
   module Ci
     module Inputs
-      # rubocop:disable Graphql:AuthorizeTypes -- Authorization will always be handled by the fields that use this type
+      # rubocop:disable Graphql/AuthorizeTypes -- Authorization will always be handled by the fields that use this type
       class FieldType < BaseObject
         graphql_name 'CiInputsField'
+        feature_category :pipeline_composition
         description 'CI input saved for a pipeline schedule'
 
         field :name,
@@ -22,7 +23,7 @@ module Types
           null: true,
           description: 'Value of the input.'
       end
-      # rubocop:enable Graphql:AuthorizeTypes
+      # rubocop:enable Graphql/AuthorizeTypes
     end
   end
 end

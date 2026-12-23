@@ -17,7 +17,7 @@ RSpec.describe 'admin/registrations/profiles/_ee_profile_fields', feature_catego
   it 'renders the country select with World helper countries' do
     expect(rendered).to have_css('select[data-testid="country"]')
     expect(rendered).to have_css('option', text: 'United States of America')
-    expect(rendered).not_to have_css('option', text: 'Cuba')
+    expect(rendered).to have_no_css('option', text: 'Cuba')
   end
 
   it 'renders the country select as required' do

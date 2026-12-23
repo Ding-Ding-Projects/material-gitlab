@@ -6,25 +6,22 @@ module Vulnerabilities
 
     UNKNOWN_WORKFLOW = 'Unknown workflow: %s'
 
+    RESOLVE_VULNERABILITY_IDS = ->(item_ids) do
+      ::Vulnerabilities::Finding.by_uuid(item_ids).pluck_vulnerability_ids
+    end
+
     WORKFLOWS = {
       ::Vulnerabilities::TriggerFalsePositiveDetectionWorkflowWorker::WORKFLOW_DEFINITION => {
         worker: ::Vulnerabilities::TriggerFalsePositiveDetectionWorkflowWorker,
-        resolve_ids: ->(item_ids) do
-          ::Vulnerabilities::Finding.by_uuid(item_ids).pluck_vulnerability_ids
-        end
+        resolve_ids: RESOLVE_VULNERABILITY_IDS
       },
       ::Vulnerabilities::TriggerSecretDetectionFalsePositiveDetectionWorkflowWorker::WORKFLOW_DEFINITION => {
         worker: ::Vulnerabilities::TriggerSecretDetectionFalsePositiveDetectionWorkflowWorker,
-        resolve_ids: ->(item_ids) do
-          ::Vulnerabilities::Finding.by_uuid(item_ids).pluck_vulnerability_ids
-        end
+        resolve_ids: RESOLVE_VULNERABILITY_IDS
       },
       ::Vulnerabilities::TriggerResolutionWorkflowWorker::WORKFLOW_DEFINITION => {
         worker: ::Vulnerabilities::TriggerResolutionWorkflowWorker,
-        resolve_ids: ->(item_ids) do
-          finding_ids = ::Vulnerabilities::Finding.by_uuid(item_ids).select(:id)
-          ::Vulnerabilities::Flag.by_finding_id(finding_ids).false_positive.pluck_with_limit(item_ids.size, :id)
-        end
+        resolve_ids: ->(item_ids) { item_ids }
       }
     }.freeze
 

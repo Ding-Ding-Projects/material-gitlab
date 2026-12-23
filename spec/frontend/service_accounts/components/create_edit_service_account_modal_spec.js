@@ -18,15 +18,12 @@ describe('CreateEditServiceAccountModal', () => {
 
   const name = 'My Service Account';
 
-  const createComponent = ({ props = { deleteType: 'soft' }, provide = {} } = {}) => {
+  const createComponent = ({ props = { deleteType: 'soft' } } = {}) => {
     wrapper = mountExtended(CreateEditServiceAccountModal, {
-      pinia,
+      global: { plugins: [pinia] },
       propsData: {
         name,
         ...props,
-      },
-      provide: {
-        ...provide,
       },
       stubs: {
         GlModal: stubComponent(GlModal),
@@ -41,7 +38,7 @@ describe('CreateEditServiceAccountModal', () => {
   const findSubmitButton = () => wrapper.findComponent('button[type=submit]');
 
   describe('modal', () => {
-    it('emits cancel event when hidden', () => {
+    it('emits cancel event on hide', () => {
       createComponent();
       expect(wrapper.emitted('cancel')).toBeUndefined();
       findModal().vm.$emit('hide');
@@ -49,7 +46,7 @@ describe('CreateEditServiceAccountModal', () => {
       expect(wrapper.emitted('cancel')).toBeDefined();
     });
 
-    it('emits cancel event when closed', () => {
+    it('emits cancel event on close', () => {
       createComponent();
       expect(wrapper.emitted('cancel')).toBeUndefined();
       findModal().vm.$emit('close');
@@ -87,14 +84,6 @@ describe('CreateEditServiceAccountModal', () => {
     });
 
     it('contains correct fields', () => {
-      createComponent({
-        provide: {
-          glFeatures: {
-            editServiceAccountEmail: true,
-          },
-        },
-      });
-
       expect(findForm().props('fields')).toMatchObject({
         name: {
           label: 'Name',
@@ -119,7 +108,7 @@ describe('CreateEditServiceAccountModal', () => {
         expect(findCancelButton().text()).toBe('Cancel');
       });
 
-      it('emits cancel event when clicked', () => {
+      it('emits cancel event on click', () => {
         expect(wrapper.emitted('cancel')).toBeUndefined();
         findCancelButton().trigger('click');
 
@@ -143,7 +132,7 @@ describe('CreateEditServiceAccountModal', () => {
         });
       });
 
-      it('shows as loading when busy', async () => {
+      it('shows as loading while the store is busy', async () => {
         expect(findSubmitButton().props('loading')).toBe(false);
         store.busy = true;
         await nextTick();
@@ -154,19 +143,27 @@ describe('CreateEditServiceAccountModal', () => {
   });
 
   describe('alert banner', () => {
-    it('shows alert banner when there is a error message', () => {
-      store.createEditError = 'An error occurred';
-      createComponent();
+    describe('when there is an error message', () => {
+      beforeEach(() => {
+        store.createEditError = 'An error occurred';
+        createComponent();
+      });
 
-      expect(findAlert().exists()).toBe(true);
-      expect(findAlert().text()).toContain('An error occurred');
+      it('shows alert banner', () => {
+        expect(findAlert().exists()).toBe(true);
+        expect(findAlert().text()).toContain('An error occurred');
+      });
     });
 
-    it('hides the alert banner when there is mo error message', () => {
-      store.createEditError = '';
-      createComponent();
+    describe('when there is no error message', () => {
+      beforeEach(() => {
+        store.createEditError = '';
+        createComponent();
+      });
 
-      expect(findAlert().exists()).toBe(false);
+      it('hides the alert banner', () => {
+        expect(findAlert().exists()).toBe(false);
+      });
     });
   });
 });

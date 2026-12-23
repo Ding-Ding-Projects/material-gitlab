@@ -4,6 +4,7 @@ import MockAdapter from 'axios-mock-adapter';
 import Vue, { nextTick } from 'vue';
 import { PiniaVuePlugin } from 'pinia';
 import { createTestingPinia } from '@pinia/testing';
+import { HTTP_STATUS_UNPROCESSABLE_ENTITY } from '@gitlab/frontend-utils';
 import waitForPromises from 'helpers/wait_for_promises';
 import {
   extendedWrapper,
@@ -16,7 +17,6 @@ import { createAlert } from '~/alert';
 import { STATUS_CLOSED, STATUS_OPEN } from '~/issues/constants';
 import axios from '~/lib/utils/axios_utils';
 import MarkdownEditor from '~/vue_shared/components/markdown/markdown_editor.vue';
-import { HTTP_STATUS_UNPROCESSABLE_ENTITY } from '~/lib/utils/http_status';
 import CommentForm from '~/notes/components/comment_form.vue';
 import * as constants from '~/notes/constants';
 import eventHub from '~/notes/event_hub';
@@ -95,7 +95,6 @@ describe('issue_comment_form component', () => {
     noteableData = noteableDataMock,
     notesData = notesDataMock,
     userData = userDataMock,
-    features = {},
     mountFunction = shallowMountExtended,
     stubs = {},
   } = {}) => {
@@ -112,10 +111,7 @@ describe('issue_comment_form component', () => {
           ...initialData,
         };
       },
-      pinia,
-      provide: {
-        glFeatures: features,
-      },
+      global: { plugins: [pinia] },
       stubs,
     });
   };
@@ -139,14 +135,19 @@ describe('issue_comment_form component', () => {
     describe('handleSave', () => {
       const note = 'hello world';
 
-      it('should request to save note when note is entered', async () => {
-        mountComponent({ mountFunction: mountExtended, initialData: { note } });
-        expect(findCloseReopenButton().props('disabled')).toBe(false);
-        expect(findMarkdownEditor().props('value')).toBe(note);
-        await findCloseReopenButton().trigger('click');
-        expect(findCloseReopenButton().props('disabled')).toBe(true);
-        expect(findMarkdownEditor().props('value')).toBe('');
-        expect(useNotes().saveNote).toHaveBeenLastCalledWith(expect.objectContaining({}));
+      describe('when note is entered', () => {
+        beforeEach(() => {
+          mountComponent({ mountFunction: mountExtended, initialData: { note } });
+        });
+
+        it('should request to save note', async () => {
+          expect(findCloseReopenButton().props('disabled')).toBe(false);
+          expect(findMarkdownEditor().props('value')).toBe(note);
+          await findCloseReopenButton().trigger('click');
+          expect(findCloseReopenButton().props('disabled')).toBe(true);
+          expect(findMarkdownEditor().props('value')).toBe('');
+          expect(useNotes().saveNote).toHaveBeenLastCalledWith(expect.objectContaining({}));
+        });
       });
 
       it('tracks event', async () => {
@@ -158,17 +159,22 @@ describe('issue_comment_form component', () => {
         });
       });
 
-      it('does not report errors in the UI when the save succeeds', async () => {
-        mountComponent({
-          mountFunction: mountExtended,
-          initialData: { note: '/label ~sdfghj' },
+      describe('when the save succeeds', () => {
+        beforeEach(() => {
+          mountComponent({
+            mountFunction: mountExtended,
+            initialData: { note: '/label ~sdfghj' },
+          });
         });
-        await findCommentButton().trigger('click');
-        // findErrorAlerts().exists returns false if *any* wrapper is empty,
-        //   not necessarily that there aren't any at all.
-        // We want to check here that there are none found, so we use the
-        //   raw wrapper array length instead.
-        expect(findErrorAlerts()).toHaveLength(0);
+
+        it('does not report errors in the UI', async () => {
+          await findCommentButton().trigger('click');
+          // findErrorAlerts().exists returns false if *any* wrapper is empty,
+          //   not necessarily that there aren't any at all.
+          // We want to check here that there are none found, so we use the
+          //   raw wrapper array length instead.
+          expect(findErrorAlerts()).toHaveLength(0);
+        });
       });
 
       it.each`
@@ -230,44 +236,54 @@ describe('issue_comment_form component', () => {
         });
       });
 
-      it('should remove the correct error from the list when it is dismissed', async () => {
+      describe('when a command error is dismissed', () => {
         const commandErrors = ['1', '2', '3'];
-        useNotes().saveNote.mockRejectedValue({
-          response: {
-            status: HTTP_STATUS_UNPROCESSABLE_ENTITY,
-            data: { quick_actions_status: { error_messages: [...commandErrors] } },
-          },
+
+        beforeEach(async () => {
+          useNotes().saveNote.mockRejectedValue({
+            response: {
+              status: HTTP_STATUS_UNPROCESSABLE_ENTITY,
+              data: { quick_actions_status: { error_messages: [...commandErrors] } },
+            },
+          });
+          mountComponent({
+            mountFunction: mountExtended,
+            initialData: { note: '/label ~sdfghj' },
+          });
+          await findCommentButton().trigger('click');
+          await waitForPromises();
         });
-        mountComponent({
-          mountFunction: mountExtended,
-          initialData: { note: '/label ~sdfghj' },
+
+        it('should remove the correct error from the list', async () => {
+          let errorAlerts = findErrorAlerts();
+
+          expect(errorAlerts).toHaveLength(commandErrors.length);
+
+          // dismiss the second error
+          extendedWrapper(errorAlerts[1]).findByTestId('close-icon').trigger('click');
+          // Wait for the dismissal to bubble out of the Alert component and be handled in this component
+          await nextTick();
+          // Refresh the list of alerts
+          errorAlerts = findErrorAlerts();
+
+          expect(errorAlerts).toHaveLength(commandErrors.length - 1);
+          // We want to know that the *correct* error was dismissed, not just that any one is gone
+          expect(errorAlerts[0].text()).toBe(commandErrors[0]);
+          expect(errorAlerts[1].text()).toBe(commandErrors[2]);
         });
-        await findCommentButton().trigger('click');
-        await waitForPromises();
-
-        let errorAlerts = findErrorAlerts();
-
-        expect(errorAlerts).toHaveLength(commandErrors.length);
-
-        // dismiss the second error
-        extendedWrapper(errorAlerts[1]).findByTestId('close-icon').trigger('click');
-        // Wait for the dismissal to bubble out of the Alert component and be handled in this component
-        await nextTick();
-        // Refresh the list of alerts
-        errorAlerts = findErrorAlerts();
-
-        expect(errorAlerts).toHaveLength(commandErrors.length - 1);
-        // We want to know that the *correct* error was dismissed, not just that any one is gone
-        expect(errorAlerts[0].text()).toBe(commandErrors[0]);
-        expect(errorAlerts[1].text()).toBe(commandErrors[2]);
       });
 
-      it('should toggle issue state when no note', async () => {
-        mountComponent({ mountFunction: mountExtended });
-        jest.spyOn(eventHub, '$emit');
-        expect(eventHub.$emit).not.toHaveBeenCalledWith('toggle.issuable.state');
-        await findCloseReopenButton().trigger('click');
-        expect(eventHub.$emit).toHaveBeenCalledWith('toggle.issuable.state');
+      describe('when no note', () => {
+        beforeEach(() => {
+          mountComponent({ mountFunction: mountExtended });
+          jest.spyOn(eventHub, '$emit');
+        });
+
+        it('should toggle issue state', async () => {
+          expect(eventHub.$emit).not.toHaveBeenCalledWith('toggle-issuable-state');
+          await findCloseReopenButton().trigger('click');
+          expect(eventHub.$emit).toHaveBeenCalledWith('toggle-issuable-state');
+        });
       });
 
       it('should disable action button while submitting', async () => {
@@ -343,52 +359,69 @@ describe('issue_comment_form component', () => {
       });
 
       describe('edit mode', () => {
-        it('should enter edit mode when arrow up is pressed', async () => {
-          const noteId = 2;
-          useDiscussions().discussions = [{ notes: [{ id: noteId, author: userDataMock }] }];
-          mountComponent({ mountFunction: mountExtended });
-          jest.spyOn(eventHub, '$emit');
-          await findMarkdownEditorTextarea().trigger('keydown.up');
-          expect(eventHub.$emit).toHaveBeenCalledWith('enterEditMode', { noteId });
+        describe('when arrow up is pressed', () => {
+          let noteId;
+
+          beforeEach(() => {
+            noteId = 2;
+            useDiscussions().discussions = [{ notes: [{ id: noteId, author: userDataMock }] }];
+            mountComponent({ mountFunction: mountExtended });
+            jest.spyOn(eventHub, '$emit');
+          });
+
+          it('should enter edit mode', async () => {
+            await findMarkdownEditorTextarea().trigger('keydown.up');
+            expect(eventHub.$emit).toHaveBeenCalledWith('enter-edit-mode', { noteId });
+          });
         });
 
         describe('event enter', () => {
           describe('when no draft exists', () => {
-            it('should save note when cmd+enter is pressed', async () => {
-              mountComponent({ mountFunction: mountExtended, initialData: { note: 'a' } });
-              await findMarkdownEditorTextarea().trigger('keydown.enter', { metaKey: true });
-              expect(useNotes().saveNote).toHaveBeenCalledWith({
-                data: {
-                  merge_request_diff_head_sha: undefined,
-                  note: {
-                    internal: false,
-                    note: 'a',
-                    noteable_id: noteableDataMock.id,
-                    noteable_type: 'Issue',
+            describe('when cmd+enter is pressed', () => {
+              beforeEach(() => {
+                mountComponent({ mountFunction: mountExtended, initialData: { note: 'a' } });
+              });
+
+              it('should save note', async () => {
+                await findMarkdownEditorTextarea().trigger('keydown.enter', { metaKey: true });
+                expect(useNotes().saveNote).toHaveBeenCalledWith({
+                  data: {
+                    merge_request_diff_head_sha: undefined,
+                    note: {
+                      internal: false,
+                      note: 'a',
+                      noteable_id: noteableDataMock.id,
+                      noteable_type: 'Issue',
+                    },
                   },
-                },
-                endpoint: noteableDataMock.create_note_path,
-                flashContainer: expect.anything(),
-                isDraft: false,
+                  endpoint: noteableDataMock.create_note_path,
+                  flashContainer: expect.anything(),
+                  isDraft: false,
+                });
               });
             });
 
-            it('should save note when ctrl+enter is pressed', async () => {
-              mountComponent({ mountFunction: mountExtended, initialData: { note: 'a' } });
-              await findMarkdownEditorTextarea().trigger('keydown.enter', { ctrlKey: true });
-              expect(useNotes().saveNote).toHaveBeenCalledWith({
-                data: {
-                  merge_request_diff_head_sha: undefined,
-                  note: {
-                    internal: false,
-                    note: 'a',
-                    noteable_id: noteableDataMock.id,
-                    noteable_type: 'Issue',
+            describe('when ctrl+enter is pressed', () => {
+              beforeEach(() => {
+                mountComponent({ mountFunction: mountExtended, initialData: { note: 'a' } });
+              });
+
+              it('should save note', async () => {
+                await findMarkdownEditorTextarea().trigger('keydown.enter', { ctrlKey: true });
+                expect(useNotes().saveNote).toHaveBeenCalledWith({
+                  data: {
+                    merge_request_diff_head_sha: undefined,
+                    note: {
+                      internal: false,
+                      note: 'a',
+                      noteable_id: noteableDataMock.id,
+                      noteable_type: 'Issue',
+                    },
                   },
-                },
-                endpoint: noteableDataMock.create_note_path,
-                flashContainer: expect.anything(),
-                isDraft: false,
+                  endpoint: noteableDataMock.create_note_path,
+                  flashContainer: expect.anything(),
+                  isDraft: false,
+                });
               });
             });
           });
@@ -409,92 +442,112 @@ describe('issue_comment_form component', () => {
 
               await waitForPromises();
 
-              expect(eventHub.$emit).toHaveBeenCalledWith('noteFormAddToReview', {
-                name: 'noteFormAddToReview',
+              expect(eventHub.$emit).toHaveBeenCalledWith('note-form-add-to-review', {
+                name: 'note-form-add-to-review',
               });
             });
 
-            it('should save note draft when cmd+enter is pressed', async () => {
-              mountComponent({ mountFunction: mountExtended, initialData: { note: 'a' } });
-              await findMarkdownEditorTextarea().trigger('keydown.enter', { metaKey: true });
-              expect(useNotes().saveNote).toHaveBeenCalledWith({
-                data: {
-                  merge_request_diff_head_sha: undefined,
-                  note: {
-                    internal: false,
-                    note: 'a',
-                    noteable_id: noteableDataMock.id,
-                    noteable_type: 'Issue',
-                    type: 'DiscussionNote',
+            describe('when cmd+enter is pressed', () => {
+              beforeEach(() => {
+                mountComponent({ mountFunction: mountExtended, initialData: { note: 'a' } });
+              });
+
+              it('should save note draft', async () => {
+                await findMarkdownEditorTextarea().trigger('keydown.enter', { metaKey: true });
+                expect(useNotes().saveNote).toHaveBeenCalledWith({
+                  data: {
+                    merge_request_diff_head_sha: undefined,
+                    note: {
+                      internal: false,
+                      note: 'a',
+                      noteable_id: noteableDataMock.id,
+                      noteable_type: 'Issue',
+                      type: 'DiscussionNote',
+                    },
                   },
-                },
-                endpoint: notesDataMock.draftsPath,
-                flashContainer: expect.anything(),
-                isDraft: true,
+                  endpoint: notesDataMock.draftsPath,
+                  flashContainer: expect.anything(),
+                  isDraft: true,
+                });
               });
             });
 
-            it('should save note draft when ctrl+enter is pressed', async () => {
-              mountComponent({ mountFunction: mountExtended, initialData: { note: 'a' } });
-              await findMarkdownEditorTextarea().trigger('keydown.enter', { ctrlKey: true });
-              expect(useNotes().saveNote).toHaveBeenCalledWith({
-                data: {
-                  merge_request_diff_head_sha: undefined,
-                  note: {
-                    internal: false,
-                    note: 'a',
-                    noteable_id: noteableDataMock.id,
-                    noteable_type: 'Issue',
-                    type: 'DiscussionNote',
+            describe('when ctrl+enter is pressed', () => {
+              beforeEach(() => {
+                mountComponent({ mountFunction: mountExtended, initialData: { note: 'a' } });
+              });
+
+              it('should save note draft', async () => {
+                await findMarkdownEditorTextarea().trigger('keydown.enter', { ctrlKey: true });
+                expect(useNotes().saveNote).toHaveBeenCalledWith({
+                  data: {
+                    merge_request_diff_head_sha: undefined,
+                    note: {
+                      internal: false,
+                      note: 'a',
+                      noteable_id: noteableDataMock.id,
+                      noteable_type: 'Issue',
+                      type: 'DiscussionNote',
+                    },
                   },
-                },
-                endpoint: notesDataMock.draftsPath,
-                flashContainer: expect.anything(),
-                isDraft: true,
+                  endpoint: notesDataMock.draftsPath,
+                  flashContainer: expect.anything(),
+                  isDraft: true,
+                });
               });
             });
 
-            it('should add comment when shift+cmd+enter is pressed', async () => {
-              mountComponent({ mountFunction: mountExtended, initialData: { note: 'a' } });
-              await findMarkdownEditorTextarea().trigger('keydown.enter', {
-                shiftKey: true,
-                metaKey: true,
+            describe('when shift+cmd+enter is pressed', () => {
+              beforeEach(() => {
+                mountComponent({ mountFunction: mountExtended, initialData: { note: 'a' } });
               });
-              expect(useNotes().saveNote).toHaveBeenCalledWith({
-                data: {
-                  merge_request_diff_head_sha: undefined,
-                  note: {
-                    internal: false,
-                    note: 'a',
-                    noteable_id: noteableDataMock.id,
-                    noteable_type: 'Issue',
+
+              it('should add comment', async () => {
+                await findMarkdownEditorTextarea().trigger('keydown.enter', {
+                  shiftKey: true,
+                  metaKey: true,
+                });
+                expect(useNotes().saveNote).toHaveBeenCalledWith({
+                  data: {
+                    merge_request_diff_head_sha: undefined,
+                    note: {
+                      internal: false,
+                      note: 'a',
+                      noteable_id: noteableDataMock.id,
+                      noteable_type: 'Issue',
+                    },
                   },
-                },
-                endpoint: noteableDataMock.create_note_path,
-                flashContainer: expect.anything(),
-                isDraft: false,
+                  endpoint: noteableDataMock.create_note_path,
+                  flashContainer: expect.anything(),
+                  isDraft: false,
+                });
               });
             });
 
-            it('should add comment when shift+ctrl+enter is pressed', async () => {
-              mountComponent({ mountFunction: mountExtended, initialData: { note: 'a' } });
-              await findMarkdownEditorTextarea().trigger('keydown.enter', {
-                shiftKey: true,
-                ctrlKey: true,
+            describe('when shift+ctrl+enter is pressed', () => {
+              beforeEach(() => {
+                mountComponent({ mountFunction: mountExtended, initialData: { note: 'a' } });
               });
-              expect(useNotes().saveNote).toHaveBeenCalledWith({
-                data: {
-                  merge_request_diff_head_sha: undefined,
-                  note: {
-                    internal: false,
-                    note: 'a',
-                    noteable_id: noteableDataMock.id,
-                    noteable_type: 'Issue',
+
+              it('should add comment', async () => {
+                await findMarkdownEditorTextarea().trigger('keydown.enter', {
+                  shiftKey: true,
+                  ctrlKey: true,
+                });
+                expect(useNotes().saveNote).toHaveBeenCalledWith({
+                  data: {
+                    merge_request_diff_head_sha: undefined,
+                    note: {
+                      internal: false,
+                      note: 'a',
+                      noteable_id: noteableDataMock.id,
+                      noteable_type: 'Issue',
+                    },
                   },
-                },
-                endpoint: noteableDataMock.create_note_path,
-                flashContainer: expect.anything(),
-                isDraft: false,
+                  endpoint: noteableDataMock.create_note_path,
+                  flashContainer: expect.anything(),
+                  isDraft: false,
+                });
               });
             });
           });
@@ -538,10 +591,14 @@ describe('issue_comment_form component', () => {
         expect(findCommentTypeDropdown().props('disabled')).toBe(false);
       });
 
-      it('should update buttons texts when it has note', () => {
-        mountComponent({ initialData: { note: 'Foo' } });
+      describe('when it has note', () => {
+        beforeEach(() => {
+          mountComponent({ initialData: { note: 'Foo' } });
+        });
 
-        expect(findCloseReopenButton().text()).toBe('Comment and close ticket');
+        it('should update buttons texts', () => {
+          expect(findCloseReopenButton().text()).toBe('Comment and close ticket');
+        });
       });
 
       it('updates button text with noteable type', () => {
@@ -572,7 +629,7 @@ describe('issue_comment_form component', () => {
 
             findCloseReopenButton().trigger('click');
 
-            expect(eventHub.$emit).toHaveBeenCalledWith('toggle.issuable.state');
+            expect(eventHub.$emit).toHaveBeenCalledWith('toggle-issuable-state');
           });
         });
 
@@ -594,18 +651,23 @@ describe('issue_comment_form component', () => {
               expect(axios.put).toHaveBeenCalledWith(notesDataMock.closePath);
             });
 
-            it(`shows an error when the API call fails`, async () => {
-              jest.spyOn(axios, 'put').mockRejectedValue();
-              mountComponent({
-                noteableType,
-                noteableData: { ...noteableDataMock, state: STATUS_OPEN },
-                mountFunction: mountExtended,
+            describe('when the API call fails', () => {
+              beforeEach(() => {
+                jest.spyOn(axios, 'put').mockRejectedValue();
+                mountComponent({
+                  noteableType,
+                  noteableData: { ...noteableDataMock, state: STATUS_OPEN },
+                  mountFunction: mountExtended,
+                });
               });
-              await findCloseReopenButton().trigger('click');
-              await nextTick();
-              await nextTick();
-              expect(createAlert).toHaveBeenCalledWith({
-                message: `Something went wrong while closing the ${type}. Please try again later.`,
+
+              it('shows an error', async () => {
+                await findCloseReopenButton().trigger('click');
+                await nextTick();
+                await nextTick();
+                expect(createAlert).toHaveBeenCalledWith({
+                  message: `Something went wrong while closing the ${type}. Please try again later.`,
+                });
               });
             });
           });
@@ -624,36 +686,46 @@ describe('issue_comment_form component', () => {
               findCloseReopenButton().trigger('click');
               expect(axios.put).toHaveBeenCalledWith(notesDataMock.reopenPath);
             });
-          });
 
-          it(`shows an error when the API call fails`, async () => {
-            jest.spyOn(axios, 'put').mockRejectedValue();
-            mountComponent({
-              noteableType,
-              noteableData: { ...noteableDataMock, state: STATUS_CLOSED },
-              mountFunction: mountExtended,
-            });
-            await findCloseReopenButton().trigger('click');
-            await nextTick();
-            await nextTick();
+            describe('when the API call fails', () => {
+              beforeEach(() => {
+                jest.spyOn(axios, 'put').mockRejectedValue();
+                mountComponent({
+                  noteableType,
+                  noteableData: { ...noteableDataMock, state: STATUS_CLOSED },
+                  mountFunction: mountExtended,
+                });
+              });
 
-            expect(createAlert).toHaveBeenCalledWith({
-              message: `Something went wrong while reopening the ${type}. Please try again later.`,
+              it('shows an error', async () => {
+                await findCloseReopenButton().trigger('click');
+                await nextTick();
+                await nextTick();
+
+                expect(createAlert).toHaveBeenCalledWith({
+                  message: `Something went wrong while reopening the ${type}. Please try again later.`,
+                });
+              });
             });
           });
         });
 
-        it('when merge request, should update MR count', async () => {
-          jest.spyOn(axios, 'put').mockResolvedValue({ data: {} });
-          mountComponent({
-            noteableType: constants.MERGE_REQUEST_NOTEABLE_TYPE,
-            mountFunction: mountExtended,
+        describe('when the noteable is a merge request', () => {
+          beforeEach(() => {
+            jest.spyOn(axios, 'put').mockResolvedValue({ data: {} });
+            mountComponent({
+              noteableType: constants.MERGE_REQUEST_NOTEABLE_TYPE,
+              mountFunction: mountExtended,
+            });
           });
-          await findCloseReopenButton().trigger('click');
-          await waitForPromises();
 
-          expect(axios.put).toHaveBeenCalledWith(notesDataMock.closePath);
-          expect(fetchUserCounts).toHaveBeenCalled();
+          it('should update MR count', async () => {
+            await findCloseReopenButton().trigger('click');
+            await waitForPromises();
+
+            expect(axios.put).toHaveBeenCalledWith(notesDataMock.closePath);
+            expect(fetchUserCounts).toHaveBeenCalled();
+          });
         });
       });
     });
@@ -671,10 +743,15 @@ describe('issue_comment_form component', () => {
         expect(checkbox.element.checked).toBe(false);
       });
 
-      it('renders checkbox when hasDrafts is true', () => {
-        useBatchComments().drafts = [{}];
-        mountComponent();
-        expect(findConfidentialNoteCheckbox().exists()).toBe(true);
+      describe('when hasDrafts is true', () => {
+        beforeEach(() => {
+          useBatchComments().drafts = [{}];
+          mountComponent();
+        });
+
+        it('renders checkbox', () => {
+          expect(findConfidentialNoteCheckbox().exists()).toBe(true);
+        });
       });
 
       it('should not render checkbox if user is not at least a planner', () => {
@@ -700,24 +777,25 @@ describe('issue_comment_form component', () => {
         expect(tooltip.attributes('title')).toBe(COMMENT_FORM.internalVisibility);
       });
 
-      it.each`
+      describe.each`
         noteableType      | rendered | message
         ${'Issue'}        | ${true}  | ${'render'}
         ${'Epic'}         | ${true}  | ${'render'}
         ${'MergeRequest'} | ${true}  | ${'render'}
-      `(
-        'should $message checkbox when noteableType is $noteableType',
-        ({ noteableType, rendered }) => {
+      `('when noteableType is $noteableType', ({ noteableType, rendered, message }) => {
+        beforeEach(() => {
           mountComponent({
             mountFunction: mountExtended,
             noteableType,
             initialData: { note: 'internal note' },
             noteableData: { ...notableDataMockCanUpdateIssuable, noteableType },
           });
+        });
 
+        it(`should ${message} checkbox`, () => {
           expect(findConfidentialNoteCheckbox().exists()).toBe(rendered);
-        },
-      );
+        });
+      });
 
       describe.each`
         shouldCheckboxBeChecked
@@ -776,15 +854,20 @@ describe('issue_comment_form component', () => {
     const sensitiveMessage = 'token: glpat-1234567890abcdefghij';
     const nonSensitiveMessage = 'text';
 
-    it('should not save note when it contains sensitive token', async () => {
-      detectAndConfirmSensitiveTokens.mockReturnValue(false);
-      mountComponent({
-        mountFunction: mountExtended,
-        initialData: { note: sensitiveMessage },
+    describe('when it contains sensitive token', () => {
+      beforeEach(() => {
+        detectAndConfirmSensitiveTokens.mockReturnValue(false);
+        mountComponent({
+          mountFunction: mountExtended,
+          initialData: { note: sensitiveMessage },
+        });
       });
-      findCommentButton().trigger('click');
-      await waitForPromises();
-      expect(useNotes().saveNote).not.toHaveBeenCalled();
+
+      it('should not save note', async () => {
+        findCommentButton().trigger('click');
+        await waitForPromises();
+        expect(useNotes().saveNote).not.toHaveBeenCalled();
+      });
     });
 
     it('should save note it does not contain sensitive token', async () => {
@@ -842,20 +925,30 @@ describe('issue_comment_form component', () => {
 
   describe('with batchComments in store', () => {
     describe('start review, add to review and comment now buttons', () => {
-      it('when no drafts exist on non-merge request, should not render', () => {
-        mountComponent();
-        expect(findCommentTypeDropdown().exists()).toBe(true);
-        expect(findStartReviewButton().exists()).toBe(false);
-        expect(findAddToReviewButton().exists()).toBe(false);
-        expect(findAddCommentNowButton().exists()).toBe(false);
+      describe('when no drafts exist on non-merge request', () => {
+        beforeEach(() => {
+          mountComponent();
+        });
+
+        it('should not render', () => {
+          expect(findCommentTypeDropdown().exists()).toBe(true);
+          expect(findStartReviewButton().exists()).toBe(false);
+          expect(findAddToReviewButton().exists()).toBe(false);
+          expect(findAddCommentNowButton().exists()).toBe(false);
+        });
       });
 
-      it('when no drafts exist in a merge request, should render', () => {
-        mountComponent({ noteableType: constants.MERGE_REQUEST_NOTEABLE_TYPE });
-        expect(findCommentTypeDropdown().exists()).toBe(true);
-        expect(findStartReviewButton().exists()).toBe(true);
-        expect(findAddToReviewButton().exists()).toBe(false);
-        expect(findAddCommentNowButton().exists()).toBe(false);
+      describe('when no drafts exist in a merge request', () => {
+        beforeEach(() => {
+          mountComponent({ noteableType: constants.MERGE_REQUEST_NOTEABLE_TYPE });
+        });
+
+        it('should render', () => {
+          expect(findCommentTypeDropdown().exists()).toBe(true);
+          expect(findStartReviewButton().exists()).toBe(true);
+          expect(findAddToReviewButton().exists()).toBe(false);
+          expect(findAddCommentNowButton().exists()).toBe(false);
+        });
       });
 
       describe('when drafts exist', () => {

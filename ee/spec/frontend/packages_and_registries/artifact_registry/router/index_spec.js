@@ -2,20 +2,25 @@ import { mountExtended } from 'helpers/vue_test_utils_helper';
 import ArtifactRegistryBreadcrumbs from 'ee/packages_and_registries/artifact_registry/repositories/artifact_registry_breadcrumbs.vue';
 import {
   ARTIFACT_VERSIONS_ROUTE_NAME,
+  MANIFEST_DETAIL_ROUTE_NAME,
   NOT_FOUND_ROUTE_NAME,
   PAGE_NOT_FOUND_TITLE,
   REPOSITORIES_LIST_ROUTE_NAME,
   REPOSITORY_DETAIL_ROUTE_NAME,
   REPOSITORY_EDIT_ROUTE_NAME,
   REPOSITORY_NEW_HOSTED_ROUTE_NAME,
-  REPOSITORY_NEW_TITLE,
+  REPOSITORY_NEW_REMOTE_ROUTE_NAME,
+  REPOSITORY_NEW_VIRTUAL_ROUTE_NAME,
+  VERSION_DETAIL_ROUTE_NAME,
 } from 'ee/packages_and_registries/artifact_registry/constants';
 import { createRouter } from 'ee/packages_and_registries/artifact_registry/router';
 import { routeName } from 'ee/packages_and_registries/artifact_registry/utils';
 import {
   ARTIFACT_ID_FOR,
   BASE_PATH,
+  MANIFEST_DIGEST,
   createBreadCrumbState,
+  mockVersionDetails,
   resetBreadCrumbState,
 } from '../mock_data';
 
@@ -25,7 +30,7 @@ describe('Artifact registry repositories router', () => {
   let router;
   let state;
 
-  const getBase = () => router.options.history?.base || router.options.base;
+  const getBase = () => router.options.history.base;
 
   // The organization crumbs are static, injected from the Rails page, so mounting with
   // none leaves a trail of whatever the routes themselves contribute.
@@ -75,7 +80,7 @@ describe('Artifact registry repositories router', () => {
     it('carries the breadcrumb and document title text', async () => {
       await router.push('/new/hosted');
 
-      expect(router.currentRoute.meta.text).toBe(REPOSITORY_NEW_TITLE);
+      expect(router.currentRoute.meta.text).toBe('New hosted repository');
     });
 
     it('takes over a kind-less /new rather than letting it fall through to not-found', async () => {
@@ -83,6 +88,40 @@ describe('Artifact registry repositories router', () => {
 
       expect(router.currentRoute.name).toBe(REPOSITORY_NEW_HOSTED_ROUTE_NAME);
       expect(router.currentRoute.path).toBe('/new/hosted');
+    });
+  });
+
+  describe('the remote create route', () => {
+    it('resolves rather than falling through to the repository-scoped routes', async () => {
+      await router.push('/new/remote');
+
+      expect(router.currentRoute.name).toBe(REPOSITORY_NEW_REMOTE_ROUTE_NAME);
+    });
+
+    it('names the kind it creates, so the crumb and the document title both do', async () => {
+      await router.push('/new/remote');
+
+      expect(router.currentRoute.meta.text).toBe('New remote repository');
+    });
+  });
+
+  describe('the virtual create route', () => {
+    it('resolves rather than falling through to the repository-scoped routes', async () => {
+      await router.push('/new/virtual');
+
+      expect(router.currentRoute.name).toBe(REPOSITORY_NEW_VIRTUAL_ROUTE_NAME);
+    });
+
+    it('names the kind it creates, so the crumb and the document title both do', async () => {
+      await router.push('/new/virtual');
+
+      expect(router.currentRoute.meta.text).toBe('New virtual repository');
+    });
+
+    it('carries the kind the create form builds from', async () => {
+      await router.push('/new/virtual');
+
+      expect(router.currentRoute.meta.kind).toBe('VIRTUAL');
     });
   });
 
@@ -134,18 +173,21 @@ describe('Artifact registry repositories router', () => {
 
       const ancestry = router.currentRoute.matched.map(({ path }) => path);
 
-      // The root record spells its own path differently across the two router versions,
-      // so the assertion is on the nesting below it.
-      expect(ancestry).toHaveLength(3);
-      expect(ancestry.slice(1)).toEqual(['/:id', '/:id/edit']);
+      expect(ancestry).toEqual(['/', '/:id', '/:id/edit']);
     });
 
     // The repository segment is a single wildcard, so it would swallow the create routes
     // if it were registered ahead of them.
-    it.each(['/new/hosted', '/new'])('does not take over %p', async (path) => {
+    it.each`
+      path              | route
+      ${'/new/hosted'}  | ${REPOSITORY_NEW_HOSTED_ROUTE_NAME}
+      ${'/new/remote'}  | ${REPOSITORY_NEW_REMOTE_ROUTE_NAME}
+      ${'/new/virtual'} | ${REPOSITORY_NEW_VIRTUAL_ROUTE_NAME}
+      ${'/new'}         | ${REPOSITORY_NEW_HOSTED_ROUTE_NAME}
+    `('does not take over $path', async ({ path, route }) => {
       await router.push(path);
 
-      expect(router.currentRoute.name).toBe(REPOSITORY_NEW_HOSTED_ROUTE_NAME);
+      expect(router.currentRoute.name).toBe(route);
     });
   });
 
@@ -165,8 +207,7 @@ describe('Artifact registry repositories router', () => {
 
       const ancestry = router.currentRoute.matched.map(({ path }) => path);
 
-      expect(ancestry).toHaveLength(3);
-      expect(ancestry.slice(1)).toEqual(['/:id', '/:id/:artifactId']);
+      expect(ancestry).toEqual(['/', '/:id', '/:id/:artifactId', '/:id/:artifactId']);
     });
 
     it('leaves the edit segment to the edit route', async () => {
@@ -178,24 +219,211 @@ describe('Artifact registry repositories router', () => {
     it('names itself by the published artifact name, and by the id until there is one', async () => {
       await router.push(`/payment-core/${ARTIFACT_ID}`);
 
-      const { meta } = router.currentRoute.matched.at(-1);
+      const { params } = router.currentRoute;
+      const [node, page] = router.currentRoute.matched.slice(-2);
 
-      expect(routeName({ meta, params: router.currentRoute.params })).toBe(ARTIFACT_ID);
+      expect(routeName({ meta: node.meta, params })).toBe(ARTIFACT_ID);
+      expect(routeName({ meta: page.meta, params })).toBeUndefined();
 
-      state.updateName('com.company.payment:core');
+      state.updateArtifactName('com.company.payment:core');
 
-      expect(routeName({ meta, params: router.currentRoute.params })).toBe(
+      expect(routeName({ meta: node.meta, params })).toBe('com.company.payment:core');
+    });
+
+    it('contributes one artifact crumb, not one per matched record', async () => {
+      await router.push(`/payment-core/${ARTIFACT_ID}`);
+      state.updateArtifactName('com.company.payment:core');
+
+      expect(crumbTexts()).toEqual(['Repositories', 'payment-core', 'com.company.payment:core']);
+    });
+  });
+
+  describe('the version detail route', () => {
+    const VERSION_ID = mockVersionDetails().id;
+
+    const pushVersion = () => router.push(`/payment-core/${ARTIFACT_ID}/versions/${VERSION_ID}`);
+
+    it('addresses the version the id names, under its artifact and repository', async () => {
+      await pushVersion();
+
+      expect(router.currentRoute.name).toBe(VERSION_DETAIL_ROUTE_NAME);
+      expect(router.currentRoute.params).toMatchObject({
+        id: 'payment-core',
+        artifactId: ARTIFACT_ID,
+        versionId: VERSION_ID,
+      });
+    });
+
+    it('sits under the artifact the version belongs to', async () => {
+      await pushVersion();
+
+      const ancestry = router.currentRoute.matched.map(({ path }) => path);
+
+      expect(ancestry).toEqual([
+        '/',
+        '/:id',
+        '/:id/:artifactId',
+        '/:id/:artifactId/versions/:versionId',
+      ]);
+    });
+
+    it('resolves at the pushed path exactly, with nothing appended or normalized away', async () => {
+      await pushVersion();
+
+      expect(router.currentRoute.path).toBe(`/payment-core/${ARTIFACT_ID}/versions/${VERSION_ID}`);
+    });
+
+    it('names itself by the published version, and by the id until there is one', async () => {
+      await pushVersion();
+
+      const { params } = router.currentRoute;
+      const page = router.currentRoute.matched.at(-1);
+
+      expect(routeName({ meta: page.meta, params })).toBe(VERSION_ID);
+
+      state.updateVersionName('3.2.1');
+
+      expect(routeName({ meta: page.meta, params })).toBe('3.2.1');
+    });
+
+    it('runs the whole trail once both names are published', async () => {
+      await pushVersion();
+      state.updateArtifactName('com.company.payment:core');
+      state.updateVersionName('3.2.1');
+
+      expect(crumbTexts()).toEqual([
+        'Repositories',
+        'payment-core',
         'com.company.payment:core',
+        '3.2.1',
+      ]);
+    });
+
+    it('resolves by name onto the versions-prefixed path', () => {
+      const resolved = router.resolve({
+        name: VERSION_DETAIL_ROUTE_NAME,
+        params: { id: 'payment-core', artifactId: ARTIFACT_ID, versionId: VERSION_ID },
+      });
+
+      expect(resolved.path).toBe(`/payment-core/${ARTIFACT_ID}/versions/${VERSION_ID}`);
+    });
+
+    it('links each crumb to a path that resolves, not to the route pattern', async () => {
+      await pushVersion();
+
+      expect(crumbHrefs()).toEqual([
+        `${BASE_PATH}/`,
+        `${BASE_PATH}/payment-core`,
+        `${BASE_PATH}/payment-core/${ARTIFACT_ID}`,
+        `${BASE_PATH}/payment-core/${ARTIFACT_ID}/versions/${VERSION_ID}`,
+      ]);
+    });
+  });
+
+  describe('the manifest detail route', () => {
+    const SHORT_DIGEST = 'a1b2c3d4a1b2';
+
+    const pushManifest = () =>
+      router.push({
+        name: MANIFEST_DETAIL_ROUTE_NAME,
+        params: { id: 'payment-core', artifactId: ARTIFACT_ID, digest: MANIFEST_DIGEST },
+      });
+
+    it('addresses the manifest the digest names, under its image and repository', async () => {
+      await pushManifest();
+
+      expect(router.currentRoute.name).toBe(MANIFEST_DETAIL_ROUTE_NAME);
+      expect(router.currentRoute.params).toMatchObject({
+        id: 'payment-core',
+        artifactId: ARTIFACT_ID,
+        digest: MANIFEST_DIGEST,
+      });
+    });
+
+    it('hands back the canonical digest, whatever the URL does with the separator', async () => {
+      await pushManifest();
+
+      expect(decodeURIComponent(router.currentRoute.path)).toContain(MANIFEST_DIGEST);
+      expect(router.currentRoute.params.digest).toBe(MANIFEST_DIGEST);
+    });
+
+    it('resolves the encoded path a reader would paste back to the same manifest', async () => {
+      await router.push(
+        `/payment-core/${ARTIFACT_ID}/manifests/${encodeURIComponent(MANIFEST_DIGEST)}`,
       );
+
+      expect(router.currentRoute.name).toBe(MANIFEST_DETAIL_ROUTE_NAME);
+      expect(router.currentRoute.params.digest).toBe(MANIFEST_DIGEST);
+    });
+
+    it('sits under the image the manifest belongs to', async () => {
+      await pushManifest();
+
+      const ancestry = router.currentRoute.matched.map(({ path }) => path);
+
+      expect(ancestry).toEqual([
+        '/',
+        '/:id',
+        '/:id/:artifactId',
+        '/:id/:artifactId/manifests/:digest',
+      ]);
+    });
+
+    it('names itself by the published digest, and by the param until there is one', async () => {
+      await pushManifest();
+
+      const { params } = router.currentRoute;
+      const page = router.currentRoute.matched.at(-1);
+
+      expect(routeName({ meta: page.meta, params })).toBe(MANIFEST_DIGEST);
+
+      state.updateManifestName(SHORT_DIGEST);
+
+      expect(routeName({ meta: page.meta, params })).toBe(SHORT_DIGEST);
+    });
+
+    it('runs the whole trail once both names are published', async () => {
+      await pushManifest();
+      state.updateArtifactName('payment-service');
+      state.updateManifestName(SHORT_DIGEST);
+
+      expect(crumbTexts()).toEqual([
+        'Repositories',
+        'payment-core',
+        'payment-service',
+        SHORT_DIGEST,
+      ]);
+    });
+  });
+
+  describe('third-segment resolution under an artifact', () => {
+    // From the path, not by name: a name push bypasses path matching and cannot fail.
+    it.each`
+      path                                                   | route
+      ${`/payment-core/${ARTIFACT_ID}/manifests/sha256:abc`} | ${MANIFEST_DETAIL_ROUTE_NAME}
+      ${`/payment-core/${ARTIFACT_ID}/versions/3.2.1`}       | ${VERSION_DETAIL_ROUTE_NAME}
+      ${`/payment-core/${ARTIFACT_ID}/manifests`}            | ${NOT_FOUND_ROUTE_NAME}
+      ${`/payment-core/${ARTIFACT_ID}/versions`}             | ${NOT_FOUND_ROUTE_NAME}
+      ${`/payment-core/${ARTIFACT_ID}/3.2.1`}                | ${NOT_FOUND_ROUTE_NAME}
+    `('resolves $path to $route', ({ path, route }) => {
+      const resolved = router.resolve(path);
+
+      expect(resolved.name).toBe(route);
     });
   });
 
   describe('unregistered routes', () => {
-    it('resolves a multi-segment path to the not-found fallback route', async () => {
-      await router.push('/some/unregistered/tab');
+    it('resolves a path deeper than any route to the not-found fallback route', async () => {
+      await router.push('/some/unregistered/nested/tab');
 
       expect(router.currentRoute.name).toBe(NOT_FOUND_ROUTE_NAME);
       expect(router.currentRoute.meta.text).toBe(PAGE_NOT_FOUND_TITLE);
+    });
+
+    it('resolves a bare third segment to not-found, since no route claims one now', async () => {
+      await router.push('/some/unregistered/tab');
+
+      expect(router.currentRoute.name).toBe(NOT_FOUND_ROUTE_NAME);
     });
   });
 });

@@ -6,7 +6,7 @@ RSpec.describe 'Setting Draft status of a merge request', feature_category: :cod
   include GraphqlHelpers
 
   let(:current_user) { create(:user) }
-  let(:merge_request) { create(:merge_request) }
+  let(:merge_request) { create(:merge_request, :skip_diff_creation) }
   let(:project) { merge_request.project }
   let(:input) { { draft: true } }
 

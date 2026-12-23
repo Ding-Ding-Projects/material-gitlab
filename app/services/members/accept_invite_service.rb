@@ -32,12 +32,12 @@ module Members
 
     def publish_accepted_invite_event
       Gitlab::EventStore.publish(
-        Members::AcceptedInviteEvent.new(data: {
-          member_id: member.id,
-          source_id: member.source_id,
-          source_type: member.source_type,
-          user_id: user.id
-        })
+        Members::AcceptedInviteCloudEvent.build(
+          source: member.source,
+          current_user: user,
+          user_id: user.id,
+          member_id: member.id
+        )
       )
     end
   end

@@ -2,6 +2,7 @@ import { __, s__ } from '~/locale';
 
 export const DEBOUNCE_DELAY = 500;
 export const MAX_RECENT_TOKENS_SIZE = 3;
+export const MAX_HISTORY_SIZE = 5;
 
 export const FILTER_NONE = 'None';
 export const FILTER_ANY = 'Any';
@@ -34,6 +35,7 @@ export const OPERATORS_NOT = [{ value: OPERATOR_NOT, description: OPERATOR_NOT_T
 export const OPERATORS_OR = [{ value: OPERATOR_OR, description: OPERATOR_OR_TEXT }];
 export const OPERATORS_AFTER = [{ value: OPERATOR_AFTER, description: OPERATOR_AFTER_TEXT }];
 export const OPERATORS_BEFORE = [{ value: OPERATOR_BEFORE, description: OPERATOR_BEFORE_TEXT }];
+export const OPERATORS_IS_OR = [...OPERATORS_IS, ...OPERATORS_OR];
 export const OPERATORS_IS_NOT = [...OPERATORS_IS, ...OPERATORS_NOT];
 export const OPERATORS_IS_NOT_OR = [...OPERATORS_IS, ...OPERATORS_NOT, ...OPERATORS_OR];
 export const OPERATORS_AFTER_BEFORE = [...OPERATORS_AFTER, ...OPERATORS_BEFORE];
@@ -93,7 +95,6 @@ export const TOKEN_TITLE_CONTACT = s__('Crm|Contact');
 export const TOKEN_TITLE_DRAFT = s__('MergeRequests|Draft');
 export const TOKEN_TITLE_DUE_DATE = __('Due date');
 export const TOKEN_TITLE_GROUP = __('Group');
-export const TOKEN_TITLE_GROUP_INVITE = __('Group invite');
 export const TOKEN_TITLE_LABEL = __('Label');
 export const TOKEN_TITLE_PROJECT = __('Project');
 export const TOKEN_TITLE_MILESTONE = __('Milestone');
@@ -125,6 +126,7 @@ export const TOKEN_TITLE_MESSAGE = __('Message');
 export const TOKEN_TITLE_PARENT = s__('WorkItem|Parent');
 export const TOKEN_TITLE_COMMITTED_AFTER = __('Committed after');
 export const TOKEN_TITLE_COMMITTED_BEFORE = __('Committed before');
+export const TOKEN_TITLE_ENABLEMENT = __('Enablement');
 
 export const TOKEN_TYPE_APPROVER = 'approver';
 export const TOKEN_TYPE_APPROVED_BY = 'approved-by';
@@ -177,6 +179,7 @@ export const TOKEN_TYPE_MESSAGE = 'message';
 export const TOKEN_TYPE_PARENT = 'parent';
 export const TOKEN_TYPE_COMMITTED_AFTER = 'committed-after';
 export const TOKEN_TYPE_COMMITTED_BEFORE = 'committed-before';
+export const TOKEN_TYPE_ENABLEMENT = 'enabled-by';
 
 // Due to the i18n eslint rule we can't have a capitalized string even if it is a case-aware URL param
 /* eslint-disable @gitlab/require-i18n-strings */

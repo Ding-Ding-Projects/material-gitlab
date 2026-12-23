@@ -31,7 +31,6 @@ import { FILTERED_SEARCH_TERM } from '~/vue_shared/components/filtered_search_ba
 import TitleArea from '~/vue_shared/components/registry/title_area.vue';
 import { createAlert } from '~/alert';
 
-import { $toast } from 'jest/packages_and_registries/shared/mocks';
 import {
   graphQLImageListMock,
   graphQLImageListNullContainerRepositoriesMock,
@@ -82,7 +81,6 @@ describe('List Page', () => {
   };
 
   const mountComponent = ({
-    mocks,
     resolver = jest.fn().mockResolvedValue(graphQLImageListMock),
     detailsResolver = jest.fn().mockResolvedValue(graphQLProjectImageRepositoriesDetailsMock),
     mutationResolver = jest.fn().mockResolvedValue(graphQLImageDeleteMock),
@@ -114,12 +112,10 @@ describe('List Page', () => {
         ContainerScanningCounts: true,
       },
       mocks: {
-        $toast,
         $route: {
           name: 'foo',
           query,
         },
-        ...mocks,
       },
       provide() {
         return {
@@ -415,30 +411,38 @@ describe('List Page', () => {
           findImageList().vm.$emit('delete', deletedContainerRepository);
         };
 
-        it('should call deleteItem when confirming deletion', async () => {
-          const mutationResolver = jest.fn().mockResolvedValue(graphQLImageDeleteMock);
-          mountComponent({ mutationResolver });
+        describe('when confirming deletion', () => {
+          let mutationResolver;
 
-          await selectImageForDeletion();
+          beforeEach(async () => {
+            mutationResolver = jest.fn().mockResolvedValue(graphQLImageDeleteMock);
+            mountComponent({ mutationResolver });
+            await selectImageForDeletion();
+            findDeleteModal().vm.$emit('confirm-delete');
+          });
 
-          findDeleteModal().vm.$emit('confirm-delete');
-
-          expect(mutationResolver).toHaveBeenCalledWith({ id: deletedContainerRepository.id });
+          it('should call deleteItem', () => {
+            expect(mutationResolver).toHaveBeenCalledWith({ id: deletedContainerRepository.id });
+          });
         });
 
-        it('should show a success alert when delete request is successful', async () => {
-          mountComponent();
+        describe('when delete request is successful', () => {
+          let alert;
 
-          await selectImageForDeletion();
+          beforeEach(async () => {
+            mountComponent();
+            await selectImageForDeletion();
+            findDeleteImage().vm.$emit('success');
+            await nextTick();
+            alert = findDeleteAlert();
+          });
 
-          findDeleteImage().vm.$emit('success');
-          await nextTick();
-
-          const alert = findDeleteAlert();
-          expect(alert.exists()).toBe(true);
-          expect(alert.text().replace(/\s\s+/gm, ' ')).toBe(
-            DELETE_IMAGE_SUCCESS_MESSAGE.replace('%{title}', wrapper.vm.itemToDelete.path),
-          );
+          it('should show a success alert', () => {
+            expect(alert.exists()).toBe(true);
+            expect(alert.text().replace(/\s\s+/gm, ' ')).toBe(
+              DELETE_IMAGE_SUCCESS_MESSAGE.replace('%{title}', wrapper.vm.itemToDelete.path),
+            );
+          });
         });
 
         describe('when delete request fails it shows an alert', () => {
@@ -457,26 +461,27 @@ describe('List Page', () => {
             );
           });
 
-          it.each`
+          describe.each`
             description              | errors
             ${'an array'}            | ${['Error 1', 'Error 2', 'Error 3']}
             ${'an array of objects'} | ${[{ message: 'Error 1' }, { message: 'Error 2' }, { message: 'Error 3' }]}
-          `(
-            'shows an alert with multiple errors when an error is $description',
-            async ({ errors }) => {
+          `('when an error is $description', ({ errors }) => {
+            beforeEach(async () => {
               mountComponent();
 
               await selectImageForDeletion();
 
               await findDeleteImage().vm.$emit('error', errors);
+            });
 
+            it('shows an alert with multiple errors', () => {
               expect(findDeleteAlert().exists()).toBe(true);
               expect(findDeleteAlert().text()).toMatch(/^Something went wrong while scheduling/);
               expect(findDeleteAlert().text()).toContain('Error 1');
               expect(findDeleteAlert().text()).toContain('Error 2');
               expect(findDeleteAlert().text()).toContain('Error 3');
-            },
-          );
+            });
+          });
 
           it('shows an alert with object errors without message property', async () => {
             const errors = [{ code: 'ERR001', details: 'Some error details' }, { status: 500 }];
@@ -551,21 +556,25 @@ describe('List Page', () => {
         expect(resolver).toHaveBeenCalledWith(expect.objectContaining({ name: 'centos6' }));
       });
 
-      it('when search result is empty displays an empty search message', async () => {
-        const resolver = jest.fn().mockResolvedValue(graphQLImageListMock);
-        const detailsResolver = jest
-          .fn()
-          .mockResolvedValue(graphQLProjectImageRepositoriesDetailsMock);
-        mountComponent({ resolver, detailsResolver });
+      describe('when search result is empty', () => {
+        beforeEach(async () => {
+          const resolver = jest.fn().mockResolvedValue(graphQLImageListMock);
+          const detailsResolver = jest
+            .fn()
+            .mockResolvedValue(graphQLProjectImageRepositoriesDetailsMock);
+          mountComponent({ resolver, detailsResolver });
 
-        await waitForApolloRequestRender();
+          await waitForApolloRequestRender();
 
-        resolver.mockResolvedValue(graphQLEmptyImageListMock);
-        detailsResolver.mockResolvedValue(graphQLEmptyImageListMock);
+          resolver.mockResolvedValue(graphQLEmptyImageListMock);
+          detailsResolver.mockResolvedValue(graphQLEmptyImageListMock);
 
-        await doSearch();
+          await doSearch();
+        });
 
-        expect(findEmptySearchMessage().exists()).toBe(true);
+        it('displays an empty search message', () => {
+          expect(findEmptySearchMessage().exists()).toBe(true);
+        });
       });
     });
 
@@ -602,34 +611,38 @@ describe('List Page', () => {
         );
       });
 
-      it('calls resolver with pagination params when persisted search returns before', async () => {
-        const resolver = jest.fn().mockResolvedValue(graphQLImageListMock);
-        const detailsResolver = jest
-          .fn()
-          .mockResolvedValue(graphQLProjectImageRepositoriesDetailsMock);
-        mountComponent({ resolver, detailsResolver });
+      describe('when persisted search returns before', () => {
+        let resolver;
+        let detailsResolver;
 
-        findPersistedSearch().vm.$emit('update', {
-          sort: 'UPDATED_DESC',
-          filters: [],
-          pageInfo: { before: pageInfo.startCursor },
+        beforeEach(async () => {
+          resolver = jest.fn().mockResolvedValue(graphQLImageListMock);
+          detailsResolver = jest.fn().mockResolvedValue(graphQLProjectImageRepositoriesDetailsMock);
+          mountComponent({ resolver, detailsResolver });
+          findPersistedSearch().vm.$emit('update', {
+            sort: 'UPDATED_DESC',
+            filters: [],
+            pageInfo: { before: pageInfo.startCursor },
+          });
+          await waitForApolloRequestRender();
         });
-        await waitForApolloRequestRender();
 
-        expect(resolver).toHaveBeenCalledWith(
-          expect.objectContaining({
-            sort: 'UPDATED_DESC',
-            before: pageInfo.startCursor,
-            last: GRAPHQL_PAGE_SIZE,
-          }),
-        );
-        expect(detailsResolver).toHaveBeenCalledWith(
-          expect.objectContaining({
-            sort: 'UPDATED_DESC',
-            before: pageInfo.startCursor,
-            last: GRAPHQL_PAGE_SIZE,
-          }),
-        );
+        it('calls resolver with pagination params', () => {
+          expect(resolver).toHaveBeenCalledWith(
+            expect.objectContaining({
+              sort: 'UPDATED_DESC',
+              before: pageInfo.startCursor,
+              last: GRAPHQL_PAGE_SIZE,
+            }),
+          );
+          expect(detailsResolver).toHaveBeenCalledWith(
+            expect.objectContaining({
+              sort: 'UPDATED_DESC',
+              before: pageInfo.startCursor,
+              last: GRAPHQL_PAGE_SIZE,
+            }),
+          );
+        });
       });
 
       it('next event triggers a next page request', async () => {
@@ -657,34 +670,38 @@ describe('List Page', () => {
         );
       });
 
-      it('calls resolver with pagination params when persisted search returns after', async () => {
-        const resolver = jest.fn().mockResolvedValue(graphQLImageListMock);
-        const detailsResolver = jest
-          .fn()
-          .mockResolvedValue(graphQLProjectImageRepositoriesDetailsMock);
-        mountComponent({ resolver, detailsResolver });
+      describe('when persisted search returns after', () => {
+        let resolver;
+        let detailsResolver;
 
-        findPersistedSearch().vm.$emit('update', {
-          sort: 'UPDATED_DESC',
-          filters: [],
-          pageInfo: { after: pageInfo.endCursor },
+        beforeEach(async () => {
+          resolver = jest.fn().mockResolvedValue(graphQLImageListMock);
+          detailsResolver = jest.fn().mockResolvedValue(graphQLProjectImageRepositoriesDetailsMock);
+          mountComponent({ resolver, detailsResolver });
+          findPersistedSearch().vm.$emit('update', {
+            sort: 'UPDATED_DESC',
+            filters: [],
+            pageInfo: { after: pageInfo.endCursor },
+          });
+          await waitForApolloRequestRender();
         });
-        await waitForApolloRequestRender();
 
-        expect(resolver).toHaveBeenCalledWith(
-          expect.objectContaining({
-            sort: 'UPDATED_DESC',
-            after: pageInfo.endCursor,
-            first: GRAPHQL_PAGE_SIZE,
-          }),
-        );
-        expect(detailsResolver).toHaveBeenCalledWith(
-          expect.objectContaining({
-            sort: 'UPDATED_DESC',
-            after: pageInfo.endCursor,
-            first: GRAPHQL_PAGE_SIZE,
-          }),
-        );
+        it('calls resolver with pagination params', () => {
+          expect(resolver).toHaveBeenCalledWith(
+            expect.objectContaining({
+              sort: 'UPDATED_DESC',
+              after: pageInfo.endCursor,
+              first: GRAPHQL_PAGE_SIZE,
+            }),
+          );
+          expect(detailsResolver).toHaveBeenCalledWith(
+            expect.objectContaining({
+              sort: 'UPDATED_DESC',
+              after: pageInfo.endCursor,
+              first: GRAPHQL_PAGE_SIZE,
+            }),
+          );
+        });
       });
 
       describe('with metadata database enabled', () => {
@@ -712,15 +729,17 @@ describe('List Page', () => {
           expect(detailsResolver).toHaveBeenCalledWith(expect.objectContaining(expected));
         });
 
-        it.each`
+        describe.each`
           cursor                              | expected
           ${{ before: pageInfo.startCursor }} | ${{ sort: 'UPDATED_DESC', before: pageInfo.startCursor, last: GRAPHQL_PAGE_SIZE_METADATA_ENABLED }}
           ${{ after: pageInfo.endCursor }}    | ${{ sort: 'UPDATED_DESC', after: pageInfo.endCursor, first: GRAPHQL_PAGE_SIZE_METADATA_ENABLED }}
-        `(
-          'calls resolver correctly when persisted search returns $cursor',
-          async ({ cursor, expected }) => {
-            const resolver = jest.fn().mockResolvedValue(graphQLImageListMock);
-            const detailsResolver = jest
+        `('when persisted search returns $cursor', ({ cursor, expected }) => {
+          let resolver;
+          let detailsResolver;
+
+          beforeEach(async () => {
+            resolver = jest.fn().mockResolvedValue(graphQLImageListMock);
+            detailsResolver = jest
               .fn()
               .mockResolvedValue(graphQLProjectImageRepositoriesDetailsMock);
             const config = {
@@ -736,11 +755,13 @@ describe('List Page', () => {
               pageInfo: cursor,
             });
             await waitForApolloRequestRender();
+          });
 
+          it('calls resolver correctly', () => {
             expect(resolver).toHaveBeenCalledWith(expect.objectContaining(expected));
             expect(detailsResolver).toHaveBeenCalledWith(expect.objectContaining(expected));
-          },
-        );
+          });
+        });
       });
     });
   });
@@ -784,22 +805,35 @@ describe('List Page', () => {
       });
     };
 
-    it('send an event when delete button is clicked', async () => {
-      await waitForPromises();
-      findImageList().vm.$emit('delete', {});
+    describe('when delete button is clicked', () => {
+      beforeEach(async () => {
+        await waitForPromises();
+        findImageList().vm.$emit('delete', {});
+      });
 
-      testTrackingCall('click_button');
+      it('sends an event', () => {
+        testTrackingCall('click_button');
+      });
     });
 
-    it('send an event when cancel is pressed on modal', () => {
-      const deleteModal = findDeleteModal();
-      deleteModal.vm.$emit('cancel-delete');
-      testTrackingCall('cancel_delete');
+    describe('when cancel is pressed on modal', () => {
+      beforeEach(() => {
+        findDeleteModal().vm.$emit('cancel-delete');
+      });
+
+      it('sends an event', () => {
+        testTrackingCall('cancel_delete');
+      });
     });
 
-    it('send an event when the deletion starts', () => {
-      findDeleteImage().vm.$emit('start');
-      testTrackingCall('confirm_delete');
+    describe('when the deletion starts', () => {
+      beforeEach(() => {
+        findDeleteImage().vm.$emit('start');
+      });
+
+      it('sends an event', () => {
+        testTrackingCall('confirm_delete');
+      });
     });
   });
 });

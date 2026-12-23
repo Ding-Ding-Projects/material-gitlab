@@ -65,12 +65,8 @@ RSpec.describe 'Query.selfManagedAddOnEligibleUsers', feature_category: :seat_co
       end
     end
 
-    context 'with an admin on SaaS/GitLab.com' do
+    context 'with an admin on SaaS/GitLab.com', :saas_gitlab_com_subscriptions do
       let_it_be(:current_user) { create(:admin) }
-
-      before do
-        stub_saas_features(gitlab_com_subscriptions: true)
-      end
 
       include_examples 'not authorized'
     end
@@ -102,6 +98,43 @@ RSpec.describe 'Query.selfManagedAddOnEligibleUsers', feature_category: :seat_co
         let(:user) { current_user }
         let(:boundary_object) { :user }
         let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+      end
+
+      context 'when the token reads the add-on assignments of the users', :enable_admin_mode do
+        let(:query) { graphql_query_for(:selfManagedAddOnEligibleUsers, add_on_params, query_fields) }
+        let(:user) { current_user }
+        let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+        it_behaves_like 'authorizing granular token permissions for GraphQL', :read_add_on_purchase,
+          additional_boundaries: { user: :read_user } do
+          let(:boundary_object) { :instance }
+        end
+
+        it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_user do
+          let(:boundary_object) { :user }
+          let(:parent_data_path) { [:self_managed_add_on_eligible_users, :nodes, 0] }
+          let(:field_data_path) { [:self_managed_add_on_eligible_users, :nodes, 0, :add_on_assignments] }
+        end
+
+        context 'when the token can read users and add-on purchases' do
+          let(:pat) do
+            read_add_on_purchase, read_user = %i[read_add_on_purchase read_user].map do |permission|
+              ::Authz::PermissionGroups::Assignable.preferred_for_permission(permission).name
+            end
+
+            create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(:instance),
+              permissions: [read_add_on_purchase],
+              additional_scopes: [{ boundary: ::Authz::Boundary.for(:user), permissions: [read_user] }])
+          end
+
+          it 'returns the add-on purchase of each assignment', :aggregate_failures do
+            request
+
+            expect_graphql_errors_to_be_empty
+            expect(graphql_data_at(:self_managed_add_on_eligible_users, :nodes, :add_on_assignments, :nodes,
+              :add_on_purchase, :id)).to eq([global_id_of(add_on_purchase).to_s] * 3)
+          end
+        end
       end
     end
 

@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: RunnerコントローラーAPI
 ---
 
@@ -128,7 +128,7 @@ curl --request GET \
 POST /runner_controllers
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性          | 型         | 必須 | 説明 |
 |--------------------|--------------|----------|-------------|
@@ -177,7 +177,7 @@ IDを指定して、既存のRunnerコントローラーの詳細を更新しま
 PUT /runner_controllers/:id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性          | 型         | 必須 | 説明 |
 |--------------------|--------------|----------|-------------|
@@ -254,7 +254,7 @@ Runnerコントローラーは、インスタンススコープを持つこと�
 GET /runner_controllers/:id/scopes
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型    | 必須 | 説明                              |
 |-----------|---------|----------|------------------------------------------|
@@ -303,7 +303,7 @@ Runnerコントローラーは1つのインスタンススコープのみを持�
 POST /runner_controllers/:id/scopes/instance
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型    | 必須 | 説明                              |
 |-----------|---------|----------|------------------------------------------|
@@ -341,7 +341,7 @@ Runnerコントローラーからインスタンススコープを削除しま�
 DELETE /runner_controllers/:id/scopes/instance
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性     | 型    | 必須 | 説明                                          |
 |---------------|---------|----------|------------------------------------------------------|
@@ -373,7 +373,7 @@ RunnerコントローラーにRunnerスコープを追加します。追加す�
 POST /runner_controllers/:id/scopes/runners/:runner_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性   | 型    | 必須 | 説明                      |
 |-------------|---------|----------|----------------------------------|
@@ -420,7 +420,7 @@ RunnerコントローラーからRunnerスコープを削除します。
 DELETE /runner_controllers/:id/scopes/runners/:runner_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性   | 型    | 必須 | 説明                      |
 |-------------|---------|----------|----------------------------------|

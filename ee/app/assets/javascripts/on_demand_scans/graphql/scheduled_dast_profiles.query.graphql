@@ -1,3 +1,4 @@
+# @feature_category: dynamic_application_security_testing
 #import "~/graphql_shared/fragments/page_info.fragment.graphql"
 
 query ScheduledDastProfiles(

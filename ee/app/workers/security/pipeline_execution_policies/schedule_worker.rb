@@ -29,7 +29,7 @@ module Security
 
             iterator.each_batch(of: 1000) do |schedules|
               schedules.each do |schedule|
-                next unless schedule.project.licensed_feature_available?(:security_orchestration_policies)
+                next unless ::Security::PolicyAvailability.any_available?(schedule.project)
 
                 unless valid_cadence?(schedule.cron)
                   log_invalid_cadence_error(schedule.project_id, schedule.cron)
@@ -59,13 +59,12 @@ module Security
 
         if schedule.next_run_applied_delay.nil?
           # Fallback for records created before next_run_applied_delay was persisted.
-          # Can be removed after schedule_next_run! the record self-heals.
           # TODO: https://gitlab.com/gitlab-org/gitlab/-/work_items/592732
           capped_window = schedule.effective_time_window
 
           schedule.branches.each do |branch|
             with_context(project: schedule.project_id) do
-              delay = Random.rand(capped_window)
+              delay = capped_window&.positive? ? Random.rand(capped_window) : 0
               Security::PipelineExecutionPolicies::RunScheduleWorker.perform_in(
                 delay, schedule.id, { 'branch' => branch }
               )

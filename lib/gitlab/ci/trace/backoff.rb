@@ -12,8 +12,6 @@ module Gitlab
       # for 1..MAX_ATTEMPTS is under 7 days(CHUNK_REDIS_TTL).
       #
       class Backoff
-        include Gitlab::Utils::StrongMemoize
-
         MAX_JITTER_VALUE = 4
 
         attr_reader :archival_attempts

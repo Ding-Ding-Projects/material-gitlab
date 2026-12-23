@@ -95,10 +95,6 @@ RSpec.describe Gitlab::IssuablesCountForState do
     end
 
     shared_examples 'calculating counts for issuables' do
-      before do
-        cache_key << 'group_issues_list' if finder.params[:exclude_group_work_items] != false
-      end
-
       it 'returns -1 for the requested state' do
         allow(finder).to receive(:count_by_state).and_raise(ActiveRecord::QueryCanceled)
         expect(Rails.cache).not_to receive(:write)
@@ -123,13 +119,7 @@ RSpec.describe Gitlab::IssuablesCountForState do
       end
 
       context 'when counts are stored in cache' do
-        let(:cached_counts) do
-          if cache_key.include?('group_issues_list')
-            { opened: 8, closed: 4, all: 12 }
-          else
-            { opened: 1000, closed: 1000, all: 2000 }
-          end
-        end
+        let(:cached_counts) { { opened: 1000, closed: 1000, all: 2000 } }
 
         before do
           allow(Rails.cache).to receive(:read).with(cache_key, cache_options)

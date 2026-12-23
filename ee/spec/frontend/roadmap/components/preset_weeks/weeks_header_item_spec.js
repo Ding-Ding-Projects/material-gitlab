@@ -38,31 +38,43 @@ describe('WeeksHeaderItemComponent', () => {
       expect(wrapper.text()).toContain('2017 Dec 31');
     });
 
-    it('contains Year, Month and Date for timeframe item when it is first week of the year', () => {
-      createComponent({
-        timeframeIndex: 3,
-        timeframeItem: new Date(2019, 0, 6),
+    describe('when it is first week of the year', () => {
+      beforeEach(() => {
+        createComponent({
+          timeframeIndex: 3,
+          timeframeItem: new Date(2019, 0, 6),
+        });
       });
 
-      expect(wrapper.text()).toContain('2019 Jan 6');
+      it('contains Year, Month and Date for timeframe item', () => {
+        expect(wrapper.text()).toContain('2019 Jan 6');
+      });
     });
 
-    it('contains only Month and Date for timeframe item when it is somewhere in the middle of timeframe', () => {
-      createComponent({
-        timeframeIndex: mockTimeframeIndex + 2,
-        timeframeItem: mockTimeframeWeeks[mockTimeframeIndex + 2],
+    describe('when it is somewhere in the middle of timeframe', () => {
+      beforeEach(() => {
+        createComponent({
+          timeframeIndex: mockTimeframeIndex + 2,
+          timeframeItem: mockTimeframeWeeks[mockTimeframeIndex + 2],
+        });
       });
 
-      expect(wrapper.text()).toContain('Jan 14');
+      it('contains only Month and Date for timeframe item', () => {
+        expect(wrapper.text()).toContain('Jan 14');
+      });
     });
   });
 
   describe('timeline header class', () => {
-    it('does not include `label-dark label-bold` when timeframeItem week is less than current week', () => {
-      createComponent();
+    describe('when timeframeItem week is less than current week', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(findItemLabel().classes('label-dark')).toBe(false);
-      expect(findItemLabel().classes('label-bold')).toBe(false);
+      it('does not include `label-dark label-bold`', () => {
+        expect(findItemLabel().classes('label-dark')).toBe(false);
+        expect(findItemLabel().classes('label-bold')).toBe(false);
+      });
     });
 
     describe('when current week is the same as timeframeItem week', () => {

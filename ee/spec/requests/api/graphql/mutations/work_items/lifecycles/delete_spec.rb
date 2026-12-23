@@ -29,6 +29,11 @@ RSpec.describe 'Deleting a custom lifecycle', feature_category: :team_planning d
     stub_licensed_features(work_item_status: true)
   end
 
+  it_behaves_like 'authorizing granular token permissions for GraphQL', :delete_work_item_lifecycle do
+    let(:boundary_object) { group }
+    let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+  end
+
   it 'deletes the lifecycle and its statuses' do
     post_graphql_mutation(mutation, current_user: user)
 

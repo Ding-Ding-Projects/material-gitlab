@@ -291,6 +291,7 @@ RSpec.describe Ci::Minutes::Notification, feature_category: :hosted_runners do
       context 'with no projects that have runners enabled inside namespace' do
         it_behaves_like 'not eligible to see notifications' do
           let(:shared_runners_enabled) { false }
+
           subject { described_class.new(nil, injected_group) }
         end
       end

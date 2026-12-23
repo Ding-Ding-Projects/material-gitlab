@@ -27,6 +27,7 @@ const $toast = { show: showToastMock };
 
 describe('FrameworkWizard', () => {
   let wrapper;
+  let apolloProvider;
   let routerPush;
   let routerBack;
 
@@ -41,7 +42,7 @@ describe('FrameworkWizard', () => {
     namespaceId: 'gid://gitlab/Group/123',
   };
 
-  const mountWizard = ({ routeParams = {}, apolloHandlers } = {}) => {
+  const mountWizard = ({ routeParams = {}, apolloHandlers, provide = {} } = {}) => {
     routerPush = jest.fn();
     routerBack = jest.fn();
     const handlers = apolloHandlers || [
@@ -50,10 +51,10 @@ describe('FrameworkWizard', () => {
         jest.fn().mockResolvedValue(createComplianceFrameworksReportResponse()),
       ],
     ];
-    const apolloProvider = createMockApollo(handlers);
+    apolloProvider = createMockApollo(handlers);
     wrapper = shallowMountExtended(FrameworkWizard, {
       apolloProvider,
-      provide: provideData,
+      provide: { ...provideData, ...provide },
       mocks: {
         $route: { params: routeParams },
         $router: { push: routerPush, back: routerBack },
@@ -162,27 +163,33 @@ describe('FrameworkWizard', () => {
       expect(findRequirementsStep().exists()).toBe(false);
     });
 
-    it('advances from Basic information to Requirements & Controls when Next is clicked with valid details', async () => {
-      await advanceFromMethodToDetails();
-      await setDetailsValidity(true);
+    describe('when Next is clicked with valid details', () => {
+      beforeEach(async () => {
+        await advanceFromMethodToDetails();
+        await setDetailsValidity(true);
+        findNextBtn().vm.$emit('click');
+        await nextTick();
+      });
 
-      findNextBtn().vm.$emit('click');
-      await nextTick();
-
-      expect(findStepper().props('currentStep')).toBe(4);
-      expect(findRequirementsStep().exists()).toBe(true);
+      it('advances from Basic information to Requirements & Controls', () => {
+        expect(findStepper().props('currentStep')).toBe(4);
+        expect(findRequirementsStep().exists()).toBe(true);
+      });
     });
 
-    it('does not advance when details is invalid; surfaces validation', async () => {
-      await advanceFromMethodToDetails();
-      await setDetailsValidity(false);
+    describe('when details are invalid', () => {
+      beforeEach(async () => {
+        await advanceFromMethodToDetails();
+        await setDetailsValidity(false);
+        findNextBtn().vm.$emit('click');
+        await nextTick();
+      });
 
-      findNextBtn().vm.$emit('click');
-      await nextTick();
-
-      expect(findBasicInformationSection().props('showValidation')).toBe(true);
-      expect(findStepper().props('currentStep')).toBe(3);
-      expect(findRequirementsStep().exists()).toBe(false);
+      it('surfaces validation and does not advance', () => {
+        expect(findBasicInformationSection().props('showValidation')).toBe(true);
+        expect(findStepper().props('currentStep')).toBe(3);
+        expect(findRequirementsStep().exists()).toBe(false);
+      });
     });
 
     it('Back from Basic information skips Template and returns to Method', async () => {
@@ -227,16 +234,19 @@ describe('FrameworkWizard', () => {
       );
     });
 
-    it('returns to details step when invalid on submit', async () => {
-      await advanceToProjects();
-      await setDetailsValidity(false);
+    describe('when invalid on submit', () => {
+      beforeEach(async () => {
+        await advanceToProjects();
+        await setDetailsValidity(false);
+        findSubmitBtn().vm.$emit('click');
+        await waitForPromises();
+      });
 
-      findSubmitBtn().vm.$emit('click');
-      await waitForPromises();
-
-      expect(formHelpers.submitNewFramework).not.toHaveBeenCalled();
-      expect(isDetailsStepVisible()).toBe(true);
-      expect(findStepper().props('currentStep')).toBe(3);
+      it('returns to details step', () => {
+        expect(formHelpers.submitNewFramework).not.toHaveBeenCalled();
+        expect(isDetailsStepVisible()).toBe(true);
+        expect(findStepper().props('currentStep')).toBe(3);
+      });
     });
 
     it('on duplicate-name backend error: navigates back to Basic information and shows an actionable error', async () => {
@@ -296,16 +306,20 @@ describe('FrameworkWizard', () => {
       expect(findBackBtn().exists()).toBe(false);
     });
 
-    it('shows error alert when fetch fails', async () => {
-      mountWizard({
-        routeParams: editRoute,
-        apolloHandlers: [
-          [getComplianceFrameworkQuery, jest.fn().mockRejectedValue(new Error('boom'))],
-        ],
+    describe('when fetch fails', () => {
+      beforeEach(async () => {
+        mountWizard({
+          routeParams: editRoute,
+          apolloHandlers: [
+            [getComplianceFrameworkQuery, jest.fn().mockRejectedValue(new Error('boom'))],
+          ],
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      expect(findError().exists()).toBe(true);
+      it('shows error alert', () => {
+        expect(findError().exists()).toBe(true);
+      });
     });
 
     it('calls updateFramework on save', async () => {
@@ -349,6 +363,249 @@ describe('FrameworkWizard', () => {
       // covered by GlModal's own contract.
       expect(findPipelineMigrationModal().exists()).toBe(true);
       expect(wrapper.findComponent(GlModal).exists()).toBe(true);
+    });
+
+    describe.each`
+      description                                               | frameworkNamespace                  | frameworkNamespaceId        | expectedDisabled
+      ${'from the same namespace'}                              | ${{ id: 'gid://gitlab/Group/1' }}   | ${'gid://gitlab/Group/1'}   | ${false}
+      ${'from a different namespace'}                           | ${{ id: 'gid://gitlab/Group/999' }} | ${'gid://gitlab/Group/999'} | ${true}
+      ${'with a null namespace (private CSP)'}                  | ${null}                             | ${'gid://gitlab/Group/999'} | ${true}
+      ${'with a null namespace during rolling upgrade (local)'} | ${null}                             | ${'gid://gitlab/Group/1'}   | ${false}
+    `(
+      'when framework is $description',
+      ({ frameworkNamespace, frameworkNamespaceId, expectedDisabled }) => {
+        beforeEach(async () => {
+          const response = createComplianceFrameworksReportResponse();
+          response.data.namespace.id = 'gid://gitlab/Group/1';
+          response.data.namespace.complianceFrameworks.nodes[0] = {
+            ...response.data.namespace.complianceFrameworks.nodes[0],
+            default: false,
+            namespaceId: frameworkNamespaceId,
+            namespace: frameworkNamespace,
+          };
+
+          mountWizard({
+            routeParams: editRoute,
+            apolloHandlers: [[getComplianceFrameworkQuery, jest.fn().mockResolvedValue(response)]],
+            provide: { featureSecurityPoliciesEnabled: false },
+          });
+          await waitForPromises();
+        });
+
+        it(`sets delete button disabled=${expectedDisabled}`, () => {
+          expect(findDeleteBtn().props('disabled')).toBe(expectedDisabled);
+        });
+      },
+    );
+  });
+
+  describe('requirement changes in edit mode', () => {
+    const requirementGid = (id) => `gid://gitlab/ComplianceManagement::Requirement/${id}`;
+    const savedRequirement = (id, name) => ({
+      id: requirementGid(id),
+      name,
+      description: `${name} description`,
+      __typename: 'ComplianceManagement::Requirement',
+      complianceRequirementsControls: { nodes: [] },
+    });
+    const firstRequirement = savedRequirement(1, 'Code review');
+    const secondRequirement = savedRequirement(2, 'Scanning');
+    const editedRequirement = { ...firstRequirement, name: 'Code review by two people' };
+    const newRequirement = { name: 'Signed commits', description: 'All commits are signed' };
+
+    const responseWithRequirements = () => {
+      const response = createComplianceFrameworksReportResponse();
+      response.data.namespace.complianceFrameworks.nodes[0].complianceRequirements = {
+        nodes: [firstRequirement, secondRequirement],
+      };
+      return response;
+    };
+
+    const requirementNames = () =>
+      findRequirementsStep()
+        .props('requirements')
+        .map(({ name }) => name);
+
+    const submit = async () => {
+      findSubmitBtn().vm.$emit('click');
+      await waitForPromises();
+    };
+
+    const stageChanges = async () => {
+      findRequirementsStep().vm.$emit('update', { requirement: editedRequirement, index: 0 });
+      findRequirementsStep().vm.$emit('delete', 1);
+      findRequirementsStep().vm.$emit('create', { requirement: newRequirement, index: null });
+      await nextTick();
+    };
+
+    let frameworkQueryHandler;
+
+    beforeEach(async () => {
+      formHelpers.updateFramework.mockResolvedValue();
+      formHelpers.createRequirementAtIndex.mockResolvedValue(savedRequirement(3, 'Signed commits'));
+      frameworkQueryHandler = jest.fn().mockResolvedValue(responseWithRequirements());
+      mountWizard({
+        routeParams: { id: '1' },
+        apolloHandlers: [[getComplianceFrameworkQuery, frameworkQueryHandler]],
+      });
+      await waitForPromises();
+      await setDetailsValidity(true);
+      findStepper().vm.$emit('step-click', 2);
+      await nextTick();
+    });
+
+    it('stages create, update and delete without saving them', async () => {
+      await stageChanges();
+
+      expect(requirementNames()).toEqual(['Code review by two people', 'Signed commits']);
+      expect(formHelpers.createRequirementAtIndex).not.toHaveBeenCalled();
+      expect(formHelpers.updateRequirement).not.toHaveBeenCalled();
+      expect(formHelpers.deleteRequirement).not.toHaveBeenCalled();
+    });
+
+    describe('when Update framework is clicked', () => {
+      let context;
+
+      beforeEach(async () => {
+        await stageChanges();
+        await submit();
+        context = { queryVariables: expect.any(Object), graphqlId: expect.any(String) };
+      });
+
+      it('saves the staged changes after the framework', () => {
+        expect(formHelpers.deleteRequirement).toHaveBeenCalledWith(expect.anything(), {
+          requirementId: secondRequirement.id,
+          ...context,
+        });
+        expect(formHelpers.updateRequirement).toHaveBeenCalledWith(expect.anything(), {
+          requirement: expect.objectContaining({
+            id: firstRequirement.id,
+            name: editedRequirement.name,
+          }),
+          ...context,
+        });
+        expect(formHelpers.createRequirementAtIndex).toHaveBeenCalledWith(expect.anything(), {
+          frameworkId: expect.any(String),
+          requirement: newRequirement,
+          ...context,
+        });
+        const [frameworkSavedAt] = formHelpers.updateFramework.mock.invocationCallOrder;
+        [
+          formHelpers.deleteRequirement,
+          formHelpers.updateRequirement,
+          formHelpers.createRequirementAtIndex,
+        ].forEach((helper) => {
+          expect(helper.mock.invocationCallOrder[0]).toBeGreaterThan(frameworkSavedAt);
+        });
+        expect(findError().exists()).toBe(false);
+      });
+    });
+
+    it('saves nothing for requirements that were not changed', async () => {
+      await submit();
+
+      expect(formHelpers.updateFramework).toHaveBeenCalled();
+      expect(formHelpers.createRequirementAtIndex).not.toHaveBeenCalled();
+      expect(formHelpers.updateRequirement).not.toHaveBeenCalled();
+      expect(formHelpers.deleteRequirement).not.toHaveBeenCalled();
+    });
+
+    describe('when the framework fails to save', () => {
+      beforeEach(async () => {
+        formHelpers.updateFramework.mockRejectedValue(new Error('boom'));
+        await stageChanges();
+        await submit();
+      });
+
+      it('keeps requirement changes staged', () => {
+        expect(findError().exists()).toBe(true);
+        expect(formHelpers.updateRequirement).not.toHaveBeenCalled();
+        expect(requirementNames()).toEqual(['Code review by two people', 'Signed commits']);
+      });
+    });
+
+    describe('when a requirement change fails', () => {
+      beforeEach(async () => {
+        formHelpers.updateRequirement.mockRejectedValueOnce(new Error('Name is too long'));
+        await stageChanges();
+        await submit();
+      });
+
+      it('shows the error and keeps the failed change', () => {
+        expect(findError().text()).toContain('Name is too long');
+        expect(requirementNames()).toEqual(['Code review by two people', 'Signed commits']);
+      });
+
+      it('retries only the failed change on the next Update framework', async () => {
+        await submit();
+
+        expect(formHelpers.updateRequirement).toHaveBeenCalledTimes(2);
+        expect(formHelpers.deleteRequirement).toHaveBeenCalledTimes(1);
+        expect(formHelpers.createRequirementAtIndex).toHaveBeenCalledTimes(1);
+        expect(findError().exists()).toBe(false);
+      });
+    });
+
+    it('restores a removed requirement on Undo without saving anything', async () => {
+      findRequirementsStep().vm.$emit('delete', 1);
+      await nextTick();
+
+      expect(requirementNames()).toEqual(['Code review']);
+
+      const [message, { action }] = showToastMock.mock.calls[0];
+      expect(message).toBe('Requirement removed.');
+      action.onClick(null, { hide: jest.fn() });
+      await nextTick();
+
+      expect(requirementNames()).toEqual(['Code review', 'Scanning']);
+
+      await submit();
+
+      expect(formHelpers.deleteRequirement).not.toHaveBeenCalled();
+      expect(formHelpers.createRequirementAtIndex).not.toHaveBeenCalled();
+    });
+
+    it('keeps a new requirement staged and shows an error if it is not created', async () => {
+      formHelpers.createRequirementAtIndex.mockResolvedValueOnce(undefined);
+      await stageChanges();
+      await submit();
+
+      expect(findError().text()).toContain('Requirement "Signed commits" was not created');
+      expect(requirementNames()).toEqual(['Code review by two people', 'Signed commits']);
+
+      await submit();
+
+      expect(formHelpers.createRequirementAtIndex).toHaveBeenCalledTimes(2);
+      expect(findError().exists()).toBe(false);
+    });
+
+    describe('when the framework query updates', () => {
+      const refetchWithOtherRequirements = async () => {
+        const response = responseWithRequirements();
+        response.data.namespace.complianceFrameworks.nodes[0].complianceRequirements = {
+          nodes: [firstRequirement, savedRequirement(4, 'Branch protection')],
+        };
+        frameworkQueryHandler.mockResolvedValue(response);
+        await apolloProvider.defaultClient.refetchQueries({ include: 'active' });
+        await waitForPromises();
+      };
+
+      describe('when nothing is staged', () => {
+        beforeEach(async () => {
+          await refetchWithOtherRequirements();
+        });
+
+        it('shows the updated requirements', () => {
+          expect(requirementNames()).toEqual(['Code review', 'Branch protection']);
+        });
+      });
+
+      it('keeps the staged requirement changes', async () => {
+        await stageChanges();
+        await refetchWithOtherRequirements();
+
+        expect(requirementNames()).toEqual(['Code review by two people', 'Signed commits']);
+      });
     });
   });
 
@@ -398,16 +655,20 @@ describe('FrameworkWizard', () => {
       expect(steps.map((s) => s.label)).not.toContain('Policies');
     });
 
-    it('renders PoliciesStep when active in edit mode', async () => {
-      mountWizard({ routeParams: { id: '1' } });
-      await waitForPromises();
-      findStepper().vm.$emit('step-click', 3);
-      await nextTick();
+    describe('when active in edit mode', () => {
+      beforeEach(async () => {
+        mountWizard({ routeParams: { id: '1' } });
+        await waitForPromises();
+        findStepper().vm.$emit('step-click', 3);
+        await nextTick();
+      });
 
-      expect(findPoliciesStep().exists()).toBe(true);
+      it('renders PoliciesStep', () => {
+        expect(findPoliciesStep().exists()).toBe(true);
+      });
     });
 
-    it('updates count prop on PoliciesStep when policies-count-loaded is emitted', async () => {
+    it('updates count prop on PoliciesStep after policies-count-loaded is emitted', async () => {
       mountWizard({ routeParams: { id: '1' } });
       await waitForPromises();
       findStepper().vm.$emit('step-click', 3);
@@ -433,34 +694,46 @@ describe('FrameworkWizard', () => {
         expect(findDeleteBtn().props('disabled')).toBe(true);
       });
 
-      it('is disabled when linked policies exist', async () => {
-        findPoliciesStep().vm.$emit('policies-count-loaded', 2);
-        await nextTick();
+      describe('when linked policies exist', () => {
+        beforeEach(async () => {
+          findPoliciesStep().vm.$emit('policies-count-loaded', 2);
+          await nextTick();
+        });
 
-        expect(findDeleteBtn().props('disabled')).toBe(true);
+        it('is disabled', () => {
+          expect(findDeleteBtn().props('disabled')).toBe(true);
+        });
       });
 
-      it('is enabled when no linked policies exist', async () => {
-        findPoliciesStep().vm.$emit('policies-count-loaded', 0);
-        await nextTick();
+      describe('when no linked policies exist', () => {
+        beforeEach(async () => {
+          findPoliciesStep().vm.$emit('policies-count-loaded', 0);
+          await nextTick();
+        });
 
-        expect(findDeleteBtn().props('disabled')).toBe(false);
+        it('is enabled', () => {
+          expect(findDeleteBtn().props('disabled')).toBe(false);
+        });
       });
     });
   });
 
   describe('projects step (Scoping) in create mode', () => {
-    it('renders ProjectsStep when on the Scoping step', async () => {
-      mountWizard();
-      await advanceFromMethodToDetails();
-      await setDetailsValidity(true);
-      findNextBtn().vm.$emit('click');
-      await nextTick();
-      findNextBtn().vm.$emit('click');
-      await nextTick();
+    describe('when on the Scoping step', () => {
+      beforeEach(async () => {
+        mountWizard();
+        await advanceFromMethodToDetails();
+        await setDetailsValidity(true);
+        findNextBtn().vm.$emit('click');
+        await nextTick();
+        findNextBtn().vm.$emit('click');
+        await nextTick();
+      });
 
-      expect(findProjectsStep().exists()).toBe(true);
-      expect(findStepper().props('currentStep')).toBe(5);
+      it('renders ProjectsStep', () => {
+        expect(findProjectsStep().exists()).toBe(true);
+        expect(findStepper().props('currentStep')).toBe(5);
+      });
     });
   });
 
@@ -483,12 +756,16 @@ describe('FrameworkWizard', () => {
       await nextTick();
     };
 
-    it('routes from Method → Template when from-template is chosen', async () => {
-      mountWizard();
-      await advanceToTemplateStep();
+    describe('when from-template is chosen', () => {
+      beforeEach(async () => {
+        mountWizard();
+        await advanceToTemplateStep();
+      });
 
-      expect(findTemplateStep().exists()).toBe(true);
-      expect(findStepper().props('currentStep')).toBe(2);
+      it('routes from Method → Template', () => {
+        expect(findTemplateStep().exists()).toBe(true);
+        expect(findStepper().props('currentStep')).toBe(2);
+      });
     });
 
     it('disables Next on the Template step until a template is selected', async () => {
@@ -508,22 +785,28 @@ describe('FrameworkWizard', () => {
       expect(findStepper().props('currentStep')).toBe(3);
     });
 
-    it('keeps the Requirements step in the stepper when a template is selected', async () => {
-      mountWizard();
-      await advanceToTemplateStep();
-      await selectTemplate();
+    describe('when a template is selected', () => {
+      let labels;
 
-      const labels = findStepper()
-        .props('steps')
-        .map((s) => s.label);
-      expect(labels).toEqual([
-        'Method',
-        'Template (Optional)',
-        'Basic information',
-        'Requirements & Controls',
-        'Scoping',
-      ]);
-      expect(findStepper().props('currentStep')).toBe(3);
+      beforeEach(async () => {
+        mountWizard();
+        await advanceToTemplateStep();
+        await selectTemplate();
+        labels = findStepper()
+          .props('steps')
+          .map((s) => s.label);
+      });
+
+      it('keeps the Requirements step in the stepper', () => {
+        expect(labels).toEqual([
+          'Method',
+          'Template (Optional)',
+          'Basic information',
+          'Requirements & Controls',
+          'Scoping',
+        ]);
+        expect(findStepper().props('currentStep')).toBe(3);
+      });
     });
 
     it('forwards readonly to the Requirements step in template mode', async () => {

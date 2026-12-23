@@ -8,7 +8,8 @@ RSpec.describe Resolvers::Ai::DomainSettingsResolver, feature_category: :duo_age
   let_it_be(:admin) { create(:admin) }
   let_it_be(:user) { create(:user) }
   let_it_be(:ai_settings) do
-    create(:ai_settings, allowed_domains: ['example.com', 'gitlab.com'], denied_domains: ['evil.com'])
+    create(:ai_settings, allowed_domains: ['example.com', 'gitlab.com'], denied_domains: ['evil.com'],
+      web_search_denied_domains: ['search.example'])
   end
 
   before do
@@ -83,6 +84,14 @@ RSpec.describe Resolvers::Ai::DomainSettingsResolver, feature_category: :duo_age
         end
       end
 
+      context 'with domain_setting_type WEB_SEARCH_DENIED' do
+        let(:domain_setting_type) { 'web_search_denied' }
+
+        it 'returns web_search_denied_domains' do
+          expect(resolved).to contain_exactly('search.example')
+        end
+      end
+
       context 'with an unknown domain_setting_type' do
         let(:domain_setting_type) { 'unknown' }
 
@@ -124,7 +133,9 @@ RSpec.describe Resolvers::Ai::DomainSettingsResolver, feature_category: :duo_age
 
   context 'when object is a Namespace' do
     let_it_be(:root_group) do
-      create(:group, ai_allowed_domains: ['group.com'], ai_denied_domains: ['bad.com'])
+      create(:group, ai_allowed_domains: ['group.com'], ai_denied_domains: ['bad.com']).tap do |group|
+        group.ai_settings.update!(web_search_denied_domains: ['search.example'])
+      end
     end
 
     let(:search) { nil }
@@ -153,6 +164,14 @@ RSpec.describe Resolvers::Ai::DomainSettingsResolver, feature_category: :duo_age
 
           it 'returns the namespace denied_domains' do
             expect(resolved).to match_array(['bad.com'])
+          end
+        end
+
+        context 'with domain_setting_type WEB_SEARCH_DENIED' do
+          let(:domain_setting_type) { 'web_search_denied' }
+
+          it 'returns the namespace web_search_denied_domains' do
+            expect(resolved).to contain_exactly('search.example')
           end
         end
 

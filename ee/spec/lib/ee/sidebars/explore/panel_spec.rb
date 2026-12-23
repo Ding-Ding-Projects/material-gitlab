@@ -10,5 +10,6 @@ RSpec.describe Sidebars::Explore::Panel, feature_category: :navigation do
 
   describe '#configure_menus' do
     it { is_expected.to include_menu(::Sidebars::Explore::Menus::AiCatalogMenu) }
+    it { is_expected.to include_menu(::Sidebars::Explore::Menus::AnalyticsDashboardsMenu) }
   end
 end

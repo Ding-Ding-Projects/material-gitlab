@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe CloudConnector::StatusChecks::Probes::LicenseProbe, feature_category: :duo_setting do
+RSpec.describe CloudConnector::StatusChecks::Probes::LicenseProbe, feature_category: :duo_service_infra do
   describe '#execute', :with_license do
     using RSpec::Parameterized::TableSyntax
 

@@ -1,7 +1,7 @@
 ---
 stage: Create
-group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Change Record
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Use AsciiDoc files in your GitLab project, and understand AsciiDoc syntax.
 title: AsciiDoc
 ---
@@ -447,7 +447,7 @@ It's possible to generate diagrams and flowcharts from text in GitLab using
 
 Visit the [official page](https://mermaidjs.github.io/) for more details.
 If you're new to using Mermaid or need help identifying issues in your Mermaid code,
-the [Mermaid Live Editor](https://mermaid-js.github.io/mermaid-live-editor/) is a helpful tool
+the [Mermaid Live Editor](https://mermaid.live/edit) is a helpful tool
 for creating and resolving issues in Mermaid diagrams.
 
 To generate a diagram or flowchart, enter your text in a `mermaid` block:

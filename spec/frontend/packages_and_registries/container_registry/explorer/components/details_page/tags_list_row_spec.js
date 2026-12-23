@@ -1,7 +1,6 @@
 import {
   GlFormCheckbox,
   GlSprintf,
-  GlIcon,
   GlDisclosureDropdown,
   GlDisclosureDropdownItem,
   GlLink,
@@ -41,7 +40,7 @@ describe('tags list row', () => {
   const findSize = () => wrapper.findByTestId('size');
   const findTime = () => wrapper.findByTestId('time');
   const findShortRevision = () => wrapper.findByTestId('digest');
-  const findClipboardButton = () => wrapper.findComponent(ClipboardButton);
+  const findClipboardButton = () => wrapper.findComponentByTestId('location-clipboard-button');
   const findTimeAgoTooltip = () => wrapper.findComponent(TimeAgoTooltip);
   const findDetailsRows = () => wrapper.findAllComponents(DetailsRow);
   const findPublishedDateDetail = () => wrapper.findComponentByTestId('published-date-detail');
@@ -50,7 +49,7 @@ describe('tags list row', () => {
   const findManifestPlatformsRow = () => wrapper.findComponentByTestId('manifest-platforms-row');
   const findConfigurationDetail = () => wrapper.findComponentByTestId('configuration-detail');
   const findSignaturesDetails = () => wrapper.findAllComponentsByTestId('signatures-detail');
-  const findWarningIcon = () => wrapper.findComponent(GlIcon);
+  const findWarningIcon = () => wrapper.findComponentByTestId('warning-icon');
   const findAdditionalActionsMenu = () => wrapper.findComponent(GlDisclosureDropdown);
   const findDeleteButton = () => wrapper.findComponent(GlDisclosureDropdownItem);
   const findSignedBadge = () => wrapper.findComponentByTestId('signed-badge');
@@ -82,26 +81,35 @@ describe('tags list row', () => {
       expect(findCheckbox().exists()).toBe(true);
     });
 
-    it('is hidden when canDelete is false', () => {
-      mountComponent({ ...defaultProps, canDelete: false });
+    describe('when canDelete is false', () => {
+      beforeEach(() => {
+        mountComponent({ ...defaultProps, canDelete: false });
+      });
 
-      expect(findCheckbox().exists()).toBe(false);
+      it('is hidden', () => {
+        expect(findCheckbox().exists()).toBe(false);
+      });
+
+      it('does not leave an empty left action container', () => {
+        expect(wrapper.findByTestId('left-action-container').exists()).toBe(false);
+      });
     });
 
-    it.each`
+    describe.each`
       digest   | disabled | isDisabled
       ${'foo'} | ${true}  | ${'true'}
       ${null}  | ${true}  | ${'true'}
       ${null}  | ${false} | ${undefined}
       ${'foo'} | ${false} | ${undefined}
-    `(
-      'disabled attribute is set to $isDisabled when the digest $digest and disabled is $disabled',
-      ({ digest, disabled, isDisabled }) => {
+    `('with the digest $digest and disabled is $disabled', ({ digest, disabled, isDisabled }) => {
+      beforeEach(() => {
         mountComponent({ ...defaultProps, tag: { ...tag, digest }, disabled });
+      });
 
+      it('sets the disabled attribute', () => {
         expect(findCheckbox().attributes().disabled).toBe(isDisabled);
-      },
-    );
+      });
+    });
 
     it('is wired to the selected prop', () => {
       mountComponent({ ...defaultProps, selected: true });
@@ -109,12 +117,16 @@ describe('tags list row', () => {
       expect(findCheckbox().attributes('checked')).toBe('true');
     });
 
-    it('when changed emit a select event', () => {
-      mountComponent();
+    describe('when changed', () => {
+      beforeEach(() => {
+        mountComponent();
 
-      findCheckbox().vm.$emit('change');
+        findCheckbox().vm.$emit('change');
+      });
 
-      expect(wrapper.emitted('select')).toEqual([[]]);
+      it('emit a select event', () => {
+        expect(wrapper.emitted('select')).toEqual([[]]);
+      });
     });
   });
 
@@ -160,10 +172,14 @@ describe('tags list row', () => {
       });
     });
 
-    it('is disabled when the component is disabled', () => {
-      mountComponent({ ...defaultProps, disabled: true });
+    describe('when the component is disabled', () => {
+      beforeEach(() => {
+        mountComponent({ ...defaultProps, disabled: true });
+      });
 
-      expect(findClipboardButton().attributes('disabled')).toBeDefined();
+      it('is disabled', () => {
+        expect(findClipboardButton().attributes('disabled')).toBeDefined();
+      });
     });
   });
 
@@ -215,10 +231,14 @@ describe('tags list row', () => {
       expect(findWarningIcon().exists()).toBe(false);
     });
 
-    it('is shown when the tag is broken', () => {
-      mountComponent({ tag: { ...tag, digest: null } });
+    describe('when the tag is broken', () => {
+      beforeEach(() => {
+        mountComponent({ tag: { ...tag, digest: null } });
+      });
 
-      expect(findWarningIcon().exists()).toBe(true);
+      it('is shown', () => {
+        expect(findWarningIcon().exists()).toBe(true);
+      });
     });
 
     it('has an appropriate tooltip', () => {
@@ -241,28 +261,44 @@ describe('tags list row', () => {
       expect(findSize().text()).toMatchInterpolatedText('1.00 KiB · 10 layers');
     });
 
-    it('when totalSize is giantic', () => {
-      mountComponent({ ...defaultProps, tag: { ...tag, totalSize: '1099511627776', layers: 2 } });
+    describe('when totalSize is gigantic', () => {
+      beforeEach(() => {
+        mountComponent({ ...defaultProps, tag: { ...tag, totalSize: '1099511627776', layers: 2 } });
+      });
 
-      expect(findSize().text()).toMatchInterpolatedText('1,024.00 GiB · 2 layers');
+      it('shows the size in GiB', () => {
+        expect(findSize().text()).toMatchInterpolatedText('1,024.00 GiB · 2 layers');
+      });
     });
 
-    it('when totalSize is missing', () => {
-      mountComponent({ ...defaultProps, tag: { ...tag, totalSize: '0', layers: 10 } });
+    describe('when totalSize is missing', () => {
+      beforeEach(() => {
+        mountComponent({ ...defaultProps, tag: { ...tag, totalSize: '0', layers: 10 } });
+      });
 
-      expect(findSize().text()).toMatchInterpolatedText(`${NOT_AVAILABLE_SIZE} · 10 layers`);
+      it('shows the not available size', () => {
+        expect(findSize().text()).toMatchInterpolatedText(`${NOT_AVAILABLE_SIZE} · 10 layers`);
+      });
     });
 
-    it('when layers are missing', () => {
-      mountComponent({ ...defaultProps, tag: { ...tag, totalSize: '1024' } });
+    describe('when layers are missing', () => {
+      beforeEach(() => {
+        mountComponent({ ...defaultProps, tag: { ...tag, totalSize: '1024' } });
+      });
 
-      expect(findSize().text()).toMatchInterpolatedText('1.00 KiB');
+      it('shows only the size', () => {
+        expect(findSize().text()).toMatchInterpolatedText('1.00 KiB');
+      });
     });
 
-    it('when there is 1 layer', () => {
-      mountComponent({ ...defaultProps, tag: { ...tag, totalSize: '0', layers: 1 } });
+    describe('when there is 1 layer', () => {
+      beforeEach(() => {
+        mountComponent({ ...defaultProps, tag: { ...tag, totalSize: '0', layers: 1 } });
+      });
 
-      expect(findSize().text()).toMatchInterpolatedText(`${NOT_AVAILABLE_SIZE} · 1 layer`);
+      it('shows the singular layer text', () => {
+        expect(findSize().text()).toMatchInterpolatedText(`${NOT_AVAILABLE_SIZE} · 1 layer`);
+      });
     });
   });
 
@@ -315,10 +351,14 @@ describe('tags list row', () => {
       expect(findShortRevision().text()).toMatchInterpolatedText('Digest: 2cf3d2f');
     });
 
-    it(`displays ${NOT_AVAILABLE_TEXT} when digest is missing`, () => {
-      mountComponent({ tag: { ...tag, digest: null } });
+    describe('when digest is missing', () => {
+      beforeEach(() => {
+        mountComponent({ tag: { ...tag, digest: null } });
+      });
 
-      expect(findShortRevision().text()).toMatchInterpolatedText(`Digest: ${NOT_AVAILABLE_TEXT}`);
+      it(`displays ${NOT_AVAILABLE_TEXT}`, () => {
+        expect(findShortRevision().text()).toMatchInterpolatedText(`Digest: ${NOT_AVAILABLE_TEXT}`);
+      });
     });
   });
 
@@ -349,18 +389,35 @@ describe('tags list row', () => {
       expect(findAdditionalActionsMenu().classes('gl-pointer-events-none')).toBe(false);
     });
 
-    it('is not rendered when canDelete is false', () => {
-      mountComponent({ ...defaultProps, canDelete: false });
+    describe('when canDelete is false', () => {
+      beforeEach(() => {
+        mountComponent({ ...defaultProps, canDelete: false });
+      });
 
-      expect(findAdditionalActionsMenu().exists()).toBe(false);
+      it('is not rendered', () => {
+        expect(findAdditionalActionsMenu().exists()).toBe(false);
+      });
     });
 
-    it('is hidden when disabled prop is set to true', () => {
-      mountComponent({ ...defaultProps, disabled: true });
+    it.each(['select-tag-wrapper', 'additional-actions-wrapper'])(
+      'shows disabledTooltip on %s',
+      (testId) => {
+        mountComponent({ ...defaultProps, disabledTooltip: 'Unarchive the project' });
 
-      expect(findAdditionalActionsMenu().props('disabled')).toBe(true);
-      expect(findAdditionalActionsMenu().classes('gl-opacity-0')).toBe(true);
-      expect(findAdditionalActionsMenu().classes('gl-pointer-events-none')).toBe(true);
+        expect(getTooltipFor(wrapper.findByTestId(testId)).value).toBe('Unarchive the project');
+      },
+    );
+
+    describe('when disabled prop is set to true', () => {
+      beforeEach(() => {
+        mountComponent({ ...defaultProps, disabled: true });
+      });
+
+      it('is hidden', () => {
+        expect(findAdditionalActionsMenu().props('disabled')).toBe(true);
+        expect(findAdditionalActionsMenu().classes('gl-opacity-0')).toBe(true);
+        expect(findAdditionalActionsMenu().classes('gl-pointer-events-none')).toBe(true);
+      });
     });
 
     describe('delete button', () => {
@@ -395,11 +452,15 @@ describe('tags list row', () => {
         expect(findDetailsRows()).toHaveLength(3);
       });
 
-      it('has 2 details rows when revision is empty', async () => {
-        mountComponent({ tag: { ...tag, revision: '' } });
-        await nextTick();
+      describe('when revision is empty', () => {
+        beforeEach(async () => {
+          mountComponent({ tag: { ...tag, revision: '' } });
+          await nextTick();
+        });
 
-        expect(findDetailsRows()).toHaveLength(2);
+        it('has 2 details rows', () => {
+          expect(findDetailsRows()).toHaveLength(2);
+        });
       });
 
       describe.each`
@@ -432,13 +493,17 @@ describe('tags list row', () => {
             expect(finderFunction().findComponent(ClipboardButton).exists()).toBe(clipboard);
           });
 
-          it('is disabled when the component is disabled', async () => {
-            mountComponent({ ...props, disabled: true });
-            await nextTick();
+          describe('when the component is disabled', () => {
+            beforeEach(async () => {
+              mountComponent({ ...props, disabled: true });
+              await nextTick();
+            });
 
-            expect(finderFunction().findComponent(ClipboardButton).attributes().disabled).toBe(
-              'true',
-            );
+            it('is disabled', () => {
+              expect(finderFunction().findComponent(ClipboardButton).attributes().disabled).toBe(
+                'true',
+              );
+            });
           });
         }
       });
@@ -589,12 +654,16 @@ describe('tags list row', () => {
             expect(findSignatureDetailsModal().props('digest')).toBe('sha256:0');
           });
 
-          it('hides modal when the modal is closed', async () => {
-            findSignatureDetailsModal().vm.$emit('close');
-            await nextTick();
+          describe('when the modal is closed', () => {
+            beforeEach(async () => {
+              findSignatureDetailsModal().vm.$emit('close');
+              await nextTick();
+            });
 
-            expect(findSignatureDetailsModal().props('visible')).toBe(false);
-            expect(findSignatureDetailsModal().props('digest')).toBe(null);
+            it('hides modal', () => {
+              expect(findSignatureDetailsModal().props('visible')).toBe(false);
+              expect(findSignatureDetailsModal().props('digest')).toBe(null);
+            });
           });
         });
       });

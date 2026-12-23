@@ -1,11 +1,11 @@
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_NOT_FOUND, HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import axios from '~/lib/utils/axios_utils';
 import * as actions from 'ee/analytics/cycle_analytics/store/actions/value_streams';
 import * as getters from 'ee/analytics/cycle_analytics/store/getters';
 import * as types from 'ee/analytics/cycle_analytics/store/mutation_types';
 import testAction from 'helpers/vuex_action_helper';
 import { currentGroup } from 'jest/analytics/cycle_analytics/mock_data';
-import { HTTP_STATUS_NOT_FOUND, HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import { allowedStages as stages, endpoints, valueStreams } from '../../mock_data';
 
 stages[0].hidden = true;

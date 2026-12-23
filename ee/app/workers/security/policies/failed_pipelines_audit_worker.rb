@@ -19,7 +19,7 @@ module Security
       def perform(pipeline_id)
         pipeline = Ci::Pipeline.find_by_id(pipeline_id)
         return unless pipeline
-        return unless pipeline.project.licensed_feature_available?(:security_orchestration_policies)
+        return unless ::Security::PolicyAvailability.available?(pipeline.project, :security_orchestration_policies)
 
         Security::SecurityOrchestrationPolicies::PipelineFailedAuditor.new(pipeline: pipeline).audit
       end

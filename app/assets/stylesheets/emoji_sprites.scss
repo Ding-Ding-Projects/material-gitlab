@@ -3779,7 +3779,7 @@
 .emoji-100 { background-position: -1220px -1140px; }
 
 .emoji-icon {
-  background-image: image-url('emoji.png');
+  background-image: url('emoji.png');
   background-repeat: no-repeat;
   color: transparent;
   text-indent: -99em;
@@ -3793,7 +3793,7 @@
     only screen and (min-device-pixel-ratio: 2),
     only screen and (min-resolution: 192dpi),
     only screen and (min-resolution: 2dppx) {
-    background-image: image-url('emoji@2x.png');
+    background-image: url('emoji@2x.png');
     background-size: 1240px 1220px;
   }
   /* stylelint-enable media-feature-name-no-vendor-prefix */

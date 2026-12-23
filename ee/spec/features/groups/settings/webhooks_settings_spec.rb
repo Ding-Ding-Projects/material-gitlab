@@ -53,7 +53,7 @@ RSpec.describe 'Groups > Settings > Group hooks', feature_category: :webhooks do
           expect(page).to have_content('Comments')
           expect(page).to have_content('Confidential comments')
           expect(page).to have_content('Work item events')
-          expect(page).to have_content('Confidential work items events')
+          expect(page).to have_content('Confidential work item events')
           expect(page).to have_content('Member events')
           expect(page).to have_content('Subgroup events')
           expect(page).to have_content('Merge request events')
@@ -98,7 +98,7 @@ RSpec.describe 'Groups > Settings > Group hooks', feature_category: :webhooks do
         expect(page).to have_content('Enable SSL verification')
         expect(page).to have_content('Recent events')
         click_link 'Close'
-        expect(page).not_to have_content('Save changes')
+        expect(page).to have_no_content('Save changes')
       end
 
       it 'tests an existing group hook', :js do
@@ -174,7 +174,7 @@ RSpec.describe 'Groups > Settings > Group hooks', feature_category: :webhooks do
       it 'does not show search settings on the hook log details' do
         visit group_hook_hook_log_path(group, hook, hook_log)
 
-        expect(page).not_to have_field(placeholder: 'Search settings', disabled: true)
+        expect(page).to have_no_field(placeholder: 'Search settings', disabled: true)
       end
     end
   end

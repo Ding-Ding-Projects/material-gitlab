@@ -8,6 +8,8 @@ module Types
         graphql_name 'AvailableModels'
         description 'Available models for Duo Agentic Chat'
 
+        authorize_granular_token permissions: :create_chat_completion, boundary: :user, boundary_type: :user
+
         field :default_model, ::Types::Ai::ModelSelection::OfferedModelType,
           null: true,
           description: 'Default LLM for Duo Agentic Chat.'

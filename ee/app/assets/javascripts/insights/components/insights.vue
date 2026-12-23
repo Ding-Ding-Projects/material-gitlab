@@ -7,8 +7,7 @@ import {
   GlLink,
   GlSprintf,
 } from '@gitlab/ui';
-// eslint-disable-next-line no-restricted-imports
-import { mapActions, mapState } from 'vuex';
+import { mapActions, mapState } from 'pinia';
 import { helpPagePath } from '~/helpers/help_page_helper';
 import PageHeading from '~/vue_shared/components/page_heading.vue';
 import {
@@ -19,6 +18,7 @@ import {
   INSIGHTS_PAGE_FILTERED_OUT,
   INSIGHTS_REPORT_DROPDOWN_EMPTY_TEXT,
 } from '../constants';
+import { useInsightsStore } from '../stores';
 import InsightsPage from './insights_page.vue';
 
 export default {
@@ -49,7 +49,7 @@ export default {
     },
   },
   computed: {
-    ...mapState('insights', [
+    ...mapState(useInsightsStore, [
       'configData',
       'configLoading',
       'activeTab',
@@ -116,7 +116,7 @@ export default {
     this.fetchConfigData(this.endpoint);
   },
   methods: {
-    ...mapActions('insights', ['fetchConfigData', 'setActiveTab']),
+    ...mapActions(useInsightsStore, ['fetchConfigData', 'setActiveTab']),
     onChangePage(page) {
       if (this.validTab(page) && this.activeTab !== page) {
         this.$router.push(page);

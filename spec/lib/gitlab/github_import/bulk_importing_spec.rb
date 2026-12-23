@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe Gitlab::GithubImport::BulkImporting, feature_category: :importers do
   let_it_be_with_reload(:project) { create(:project, :with_import_url) }
-  let(:importer) { MyImporter.new(project, double) }
+  let(:importer) { MyImporter.new(project, instance_double(Gitlab::GithubImport::Client)) }
   let(:importer_class) do
     Class.new do
       include Gitlab::GithubImport::BulkImporting
@@ -21,7 +21,7 @@ RSpec.describe Gitlab::GithubImport::BulkImporting, feature_category: :importers
     end
   end
 
-  let(:label) { instance_double('Label', invalid?: false) }
+  let(:label) { instance_double(Label, invalid?: false) }
 
   before do
     stub_const 'MyImporter', importer_class
@@ -29,7 +29,7 @@ RSpec.describe Gitlab::GithubImport::BulkImporting, feature_category: :importers
 
   describe '#build_database_rows' do
     context 'without validation errors' do
-      let(:object) { double(:object, title: 'Foo') }
+      let(:object) { Struct.new(:title).new('Foo') }
 
       it 'returns an array containing the rows to insert' do
         expect(importer)
@@ -110,7 +110,7 @@ RSpec.describe Gitlab::GithubImport::BulkImporting, feature_category: :importers
     end
 
     context 'with validation errors' do
-      let(:object) { double(:object, id: 12345, title: 'bug,bug') }
+      let(:object) { Struct.new(:id, :title).new(12345, 'bug,bug') }
 
       before do
         allow(importer)
@@ -151,10 +151,8 @@ RSpec.describe Gitlab::GithubImport::BulkImporting, feature_category: :importers
               project_id: project.id,
               Labkit::Fields::GL_ORGANIZATION_ID => project.organization_id,
               importer: 'MyImporter',
-              message: containing_exactly(
-                'Title is invalid', 'Parent Exactly one of project, organization, group must be present'
-              ),
-              external_identifiers: { id: 12345, title: 'bug,bug', object_type: :object_type }
+              message: containing_exactly('title: invalid', 'parent: invalid'),
+              external_identifiers: { id: 12345, object_type: :object_type }
             )
 
           expect(Gitlab::GithubImport::ObjectCounter)
@@ -227,7 +225,7 @@ RSpec.describe Gitlab::GithubImport::BulkImporting, feature_category: :importers
       end
 
       describe '#bulk_insert_failures', :timecop do
-        let(:import_failures) { instance_double('ImportFailure::ActiveRecord_Associations_CollectionProxy') }
+        let(:import_failures) { instance_double(ActiveRecord::Associations::CollectionProxy) }
         let(:label) { Label.new(title: 'invalid,title') }
         let(:validation_errors) { ActiveModel::Errors.new(label) }
         let(:formatted_errors) do
@@ -254,83 +252,6 @@ RSpec.describe Gitlab::GithubImport::BulkImporting, feature_category: :importers
             validation_errors: error,
             external_identifiers: { id: 123456 }
           }])
-        end
-      end
-    end
-
-    context 'when user mapping is disabled' do
-      before do
-        project.build_or_assign_import_data(data: { user_contribution_mapping_enabled: false })
-      end
-
-      it 'bulk inserts rows into the database' do
-        rows = [{ title: 'Foo' }] * 10
-
-        expect(Gitlab::GithubImport::Logger)
-          .to receive(:info)
-          .twice
-          .with(
-            project_id: project.id,
-            Labkit::Fields::GL_ORGANIZATION_ID => project.organization_id,
-            importer: 'MyImporter',
-            message: '5 object_types imported'
-          )
-
-        expect(Gitlab::GithubImport::ObjectCounter)
-          .to receive(:increment)
-          .twice
-          .with(
-            project,
-            :object_type,
-            :imported,
-            value: 5
-          )
-
-        expect(ApplicationRecord)
-          .to receive(:legacy_bulk_insert)
-          .ordered
-          .with('labels', rows.first(5), return_ids: true)
-          .and_return([1, 2, 3])
-
-        expect(ApplicationRecord)
-          .to receive(:legacy_bulk_insert)
-          .ordered
-          .with('labels', rows.last(5), return_ids: true)
-          .and_return([4, 5, 6])
-
-        importer.bulk_insert(rows, batch_size: 5)
-      end
-
-      describe '#bulk_insert_failures', :timecop do
-        let(:import_failures) { instance_double('ImportFailure::ActiveRecord_Associations_CollectionProxy') }
-        let(:label) { Label.new(title: 'invalid,title') }
-        let(:validation_errors) { ActiveModel::Errors.new(label) }
-        let(:formatted_errors) do
-          [{
-            source: 'MyImporter',
-            exception_class: 'ActiveRecord::RecordInvalid',
-            exception_message: 'Title invalid',
-            correlation_id_value: 'cid',
-            retry_count: nil,
-            created_at: Time.zone.now,
-            external_identifiers: { id: 123456 }
-          }]
-        end
-
-        it 'bulk inserts validation errors into import_failures' do
-          error = ActiveModel::Errors.new(label)
-          error.add(:base, 'Title invalid')
-
-          freeze_time do
-            expect(project).to receive(:import_failures).and_return(import_failures)
-            expect(import_failures).to receive(:insert_all).with(formatted_errors)
-            expect(Labkit::Correlation::CorrelationId).to receive(:current_or_new_id).and_return('cid')
-
-            importer.bulk_insert_failures([{
-              validation_errors: error,
-              external_identifiers: { id: 123456 }
-            }])
-          end
         end
       end
     end

@@ -52,7 +52,7 @@ describe('CreditPurchaseCard', () => {
   it('renders "Explore pricing" button with correct attributes', () => {
     expect(findExplorePricingButton().text()).toBe('Explore pricing');
     expect(findExplorePricingButton().attributes()).toMatchObject({
-      href: `${PROMO_URL}/pricing/?deployment=self-managed-deployment`,
+      href: `${PROMO_URL}/pricing/?deployment=self-managed`,
       target: '_blank',
       'data-event-tracking': 'click_explore_pricing_cta_on_sm_credits_card',
       'data-event-property': 'explore_pricing',
@@ -96,27 +96,42 @@ describe('CreditPurchaseCard', () => {
       ({ triggerEvent, trackEventSpy } = bindInternalEventDocument(wrapper.element));
     });
 
-    it('fires click_purchase_credits_cta_on_sm_credits_card when CTA button is clicked', () => {
-      triggerEvent('[data-testid="credit-purchase-card-cta-button"]');
+    describe('when CTA button is clicked', () => {
+      beforeEach(() => {
+        triggerEvent('[data-testid="credit-purchase-card-cta-button"]');
+      });
 
-      expect(trackEventSpy).toHaveBeenCalledWith('click_purchase_credits_cta_on_sm_credits_card', {
-        property: 'purchase_credits',
+      it('fires click_purchase_credits_cta_on_sm_credits_card', () => {
+        expect(trackEventSpy).toHaveBeenCalledWith(
+          'click_purchase_credits_cta_on_sm_credits_card',
+          {
+            property: 'purchase_credits',
+          },
+        );
       });
     });
 
-    it('fires click_explore_pricing_cta_on_sm_credits_card when explore pricing button is clicked', () => {
-      triggerEvent('[data-testid="credit-purchase-card-explore-pricing-button"]');
+    describe('when explore pricing button is clicked', () => {
+      beforeEach(() => {
+        triggerEvent('[data-testid="credit-purchase-card-explore-pricing-button"]');
+      });
 
-      expect(trackEventSpy).toHaveBeenCalledWith('click_explore_pricing_cta_on_sm_credits_card', {
-        property: 'explore_pricing',
+      it('fires click_explore_pricing_cta_on_sm_credits_card', () => {
+        expect(trackEventSpy).toHaveBeenCalledWith('click_explore_pricing_cta_on_sm_credits_card', {
+          property: 'explore_pricing',
+        });
       });
     });
 
-    it('fires click_learn_more_link_on_sm_credits_card when learn more link is clicked', () => {
-      triggerEvent('[data-testid="credit-purchase-card-learn-more-link"]');
+    describe('when learn more link is clicked', () => {
+      beforeEach(() => {
+        triggerEvent('[data-testid="credit-purchase-card-learn-more-link"]');
+      });
 
-      expect(trackEventSpy).toHaveBeenCalledWith('click_learn_more_link_on_sm_credits_card', {
-        property: 'learn_more',
+      it('fires click_learn_more_link_on_sm_credits_card', () => {
+        expect(trackEventSpy).toHaveBeenCalledWith('click_learn_more_link_on_sm_credits_card', {
+          property: 'learn_more',
+        });
       });
     });
   });

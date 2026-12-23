@@ -1,6 +1,6 @@
 ---
 stage: Application Security Testing
-group: Static Analysis
+group: Code Scanning
 info: Any user with at least the Maintainer role can merge updates to this content. For details, see <https://docs.gitlab.com/development/development_processes/#development-guidelines-review>.
 title: Secure Partner Integration - Onboarding Process
 ---
@@ -50,7 +50,7 @@ best place to integrate your own product and its results into GitLab.
   are in place for a project, developers must resolve specific findings or get
   an approval from a specific list of people.
 - The [security dashboard](../../user/application_security/security_dashboard/_index.md)
-  also shows results which can developers can use to quickly see all the
+  also shows results which developers can use to quickly see all the
   vulnerabilities that need to be addressed in the code.
 - When the developer reads the details about a vulnerability, they are
   presented with additional information and choices on next steps:
@@ -62,7 +62,7 @@ best place to integrate your own product and its results into GitLab.
   1. Auto-Remediation / Create Merge Request: A fix for the vulnerability can
      be offered, allowing an easy solution that does not require extra effort
      from users. This should be offered whenever possible.
-  1. Links: Vulnerabilities can link out external sites or sources for users
+  1. Links: Vulnerabilities can link out to external sites or sources for users
      to get more data around the vulnerability.
 
 ## How to onboard
@@ -90,7 +90,7 @@ and complete an integration with the Secure stage.
      - Documentation for [dependency scanning reports](../../user/application_security/dependency_scanning/dependency_scanning_sbom/_index.md#understanding-the-results).
      - Documentation for [container scanning reports](../../user/application_security/container_scanning/_index.md#reports-json-format).
      - See this [example secure job definition that also defines the artifact created](https://gitlab.com/gitlab-org/gitlab/-/blob/master/lib/gitlab/ci/templates/Jobs/Container-Scanning.gitlab-ci.yml).
-     - If you need a new kind of scan or report, [create an issue](https://gitlab.com/gitlab-org/gitlab/-/issues/new#)
+     - If you need a new kind of scan or report, [create an issue](https://gitlab.com/gitlab-org/gitlab/-/work_items/new#)
        and add the label `devops::secure`.
    - After the job is completed, the data can be seen:
      - In the [Merge Request Security Report](../../ci/testing/_index.md#security-reports) ([MR Security Report data flow](https://gitlab.com/snippets/1910005#merge-request-view)).

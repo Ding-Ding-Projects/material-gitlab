@@ -18,8 +18,8 @@ RSpec.describe 'Pending group memberships', :js, feature_category: :groups_and_p
       visit group_path(group)
 
       expect(page).to have_content "Group ID: #{group.id}"
-      expect(page).not_to have_content "New project"
-      expect(page).not_to have_content "Recent activity"
+      expect(page).to have_no_content "New project"
+      expect(page).to have_no_content "Recent activity"
     end
 
     it 'a pending member sees a public group with a project as if not a member' do
@@ -30,8 +30,8 @@ RSpec.describe 'Pending group memberships', :js, feature_category: :groups_and_p
 
       expect(page).to have_content "Group ID: #{group.id}"
       expect(page).to have_content project.name
-      expect(page).not_to have_content "New project"
-      expect(page).not_to have_content "Recent activity"
+      expect(page).to have_no_content "New project"
+      expect(page).to have_no_content "Recent activity"
     end
 
     it 'a pending member sees a public group with a private project as if not a member' do
@@ -43,8 +43,8 @@ RSpec.describe 'Pending group memberships', :js, feature_category: :groups_and_p
       expect(page).to have_content "Group ID: #{group.id}"
       expect(page).to have_content s_('GroupsEmptyState|You do not have necessary permissions to create a subgroup or ' \
         'project in this group. Please contact an owner of this group to create a new subgroup or project.')
-      expect(page).not_to have_content _('New project')
-      expect(page).not_to have_content s_('GroupActivityMetrics|Recent activity')
+      expect(page).to have_no_content _('New project')
+      expect(page).to have_no_content s_('GroupActivityMetrics|Recent activity')
     end
 
     it 'a pending group member gets a 404 for a private project in the group' do
@@ -146,7 +146,7 @@ RSpec.describe 'Pending group memberships', :js, feature_category: :groups_and_p
       expect(page).to have_content project.name
       expect(page).to have_content 'Manage'
       expect(page).to have_content 'Work items'
-      expect(page).not_to have_content 'Settings'
+      expect(page).to have_no_content 'Settings'
     end
   end
 

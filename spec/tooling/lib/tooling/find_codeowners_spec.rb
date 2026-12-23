@@ -3,7 +3,8 @@
 require_relative '../../../../tooling/lib/tooling/find_codeowners'
 
 RSpec.describe Tooling::FindCodeowners do
-  let(:subject) { described_class.new }
+  subject { described_class.new }
+
   let(:root) { File.expand_path('../../fixtures/find_codeowners', __dir__) }
 
   describe '#execute' do
@@ -152,12 +153,12 @@ RSpec.describe Tooling::FindCodeowners do
     end
 
     def expect_hash_keys_to_be_symbols(object)
-      if object.is_a?(Hash)
-        object.each do |key, value|
-          expect(key).to be_a(Symbol)
+      return unless object.is_a?(Hash)
 
-          expect_hash_keys_to_be_symbols(value)
-        end
+      object.each do |key, value|
+        expect(key).to be_a(Symbol)
+
+        expect_hash_keys_to_be_symbols(value)
       end
     end
   end

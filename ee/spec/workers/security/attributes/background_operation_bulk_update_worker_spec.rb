@@ -352,7 +352,7 @@ RSpec.describe Security::Attributes::BackgroundOperationBulkUpdateWorker, featur
           worker.perform(project_ids, attribute_ids, mode, user_id, operation_id)
         end
 
-        it 'deletes operation from Redis after sending notification' do
+        it 'deletes the operation from Redis' do
           allow(Security::BackgroundOperationMailer).to receive_message_chain(:failure_notification, :deliver_later)
 
           worker.perform(project_ids, attribute_ids, mode, user_id, operation_id)
@@ -389,6 +389,51 @@ RSpec.describe Security::Attributes::BackgroundOperationBulkUpdateWorker, featur
 
           operation = Gitlab::BackgroundOperations::RedisStore.get_operation(operation_id)
           expect(operation).not_to be_nil
+        end
+      end
+
+      context 'when two jobs finalize the same completed operation' do
+        let(:project_ids) { [project1.id] }
+        let(:operation_id) do
+          Gitlab::BackgroundOperations::RedisStore.create_operation(
+            operation_type: 'attribute_update',
+            user_id: user.id,
+            total_items: 1,
+            parameters: { attribute_ids: attribute_ids, mode: mode }
+          )
+        end
+
+        let(:completed_operation) do
+          Gitlab::BackgroundOperations::RedisStore::Operation.new(
+            id: operation_id,
+            operation_type: 'attribute_update',
+            user_id: user.id,
+            parameters: {},
+            total_items: 1,
+            successful_items: 0,
+            failed_items: 1
+          )
+        end
+
+        before do
+          allow_next_instance_of(Security::Attributes::UpdateProjectAttributesService) do |service|
+            allow(service).to receive(:execute).and_return(ServiceResponse.error(message: 'Error'))
+          end
+
+          # Both jobs read the same completed counters before either of them finalizes.
+          # The second job's own failure is recorded for real, which re-creates the
+          # operation hash and is what a claim must not be fooled by.
+          allow(Gitlab::BackgroundOperations::RedisStore).to receive(:get_operation)
+            .with(operation_id).and_return(completed_operation)
+        end
+
+        it 'sends the failure notification once' do
+          message = instance_double(ActionMailer::MessageDelivery, deliver_later: true)
+          allow(Security::BackgroundOperationMailer).to receive(:failure_notification).and_return(message)
+
+          2.times { worker.perform(project_ids, attribute_ids, mode, user_id, operation_id) }
+
+          expect(Security::BackgroundOperationMailer).to have_received(:failure_notification).once
         end
       end
 

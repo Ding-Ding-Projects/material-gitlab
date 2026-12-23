@@ -1,0 +1,10 @@
+---
+migration_job_name: RenameGranularScopePermissionDependencyProxyPackageSetting
+description: Renames the update_dependency_proxy_packages_setting assignable permission
+  to update_dependency_proxy_package_setting in granular scopes.
+feature_category: permissions
+introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/272077
+milestone: '19.8'
+queued_migration_version: 20261221182858
+gitlab_schema: gitlab_main_org
+finalized_by: # version of the migration that finalized this BBM

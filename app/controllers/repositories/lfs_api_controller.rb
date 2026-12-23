@@ -11,7 +11,7 @@ module Repositories
     # The 1h should be enough to download 100 objects.
     LFS_DIRECT_BATCH_EXPIRE_IN = 3600.seconds
 
-    skip_before_action :lfs_check_access!, only: [:deprecated]
+    skip_before_action :lfs_check_access!, :check_organization_maintenance_mode!, only: [:deprecated]
     before_action :lfs_check_batch_operation!, only: [:batch]
 
     # added here as a part of the refactor, will be removed
@@ -47,12 +47,16 @@ module Repositories
 
     private
 
+    def operation_param
+      params.permit(:operation)[:operation]
+    end
+
     def download_request?
-      params[:operation] == 'download'
+      operation_param == 'download'
     end
 
     def upload_request?
-      params[:operation] == 'upload'
+      operation_param == 'upload'
     end
 
     def download_objects!
@@ -63,7 +67,8 @@ module Repositories
       guest_can_download = ::Users::Anonymous.can?(:download_code, project)
 
       objects.each do |object|
-        if lfs_object = existing_oids[object[:oid]]
+        lfs_object = existing_oids[object[:oid]]
+        if lfs_object
           object[:actions] = download_actions(object, lfs_object)
 
           object[:authenticated] = true if guest_can_download
@@ -91,10 +96,16 @@ module Repositories
       objects
     end
 
+    def download_mode_param
+      params.permit(:download_mode)[:download_mode]
+    end
+
     def download_actions(object, lfs_object)
       lfs_file = lfs_object.file
-      if lfs_file.file_storage? || lfs_file.proxy_download_enabled?
+      if lfs_file.file_storage?
         proxy_download_actions(object)
+      elsif lfs_file.resolved_download_mode(requested_mode: download_mode_param) == :proxy
+        proxy_download_actions(object, explicit_proxy: lfs_file.default_download_mode != :proxy)
       else
         direct_download_actions(lfs_object)
       end
@@ -111,10 +122,13 @@ module Repositories
       }
     end
 
-    def proxy_download_actions(object)
+    def proxy_download_actions(object, explicit_proxy: false)
+      href = proxy_download_actions_download_path(object)
+      href = "#{href}?download_mode=proxy" if explicit_proxy
+
       {
         download: {
-          href: proxy_download_actions_download_path(object),
+          href: href,
           header: {
             Authorization: authorization_header
           }.compact
@@ -174,13 +188,13 @@ module Repositories
     end
 
     def authorization_header
-      strong_memoize(:authorization_header) do
-        lfs_auth_header || request.headers['Authorization']
-      end
+      lfs_auth_header || request.headers['Authorization']
     end
+    strong_memoize_attr :authorization_header
 
     def lfs_auth_header
       return unless user
+      return if authentication_result.type == :build
 
       Gitlab::LfsToken.new(user, project).basic_encoding
     end
@@ -189,7 +203,7 @@ module Repositories
       return false unless project.forked?
 
       # Sanity check in case for some reason the user doesn't have access to the parent
-      can?(user, :download_code, project.fork_source)
+      can?(user, :download_code, fork_source)
     end
 
     def oids_from_fork
@@ -207,11 +221,15 @@ module Repositories
         message: "LFS object auto-linked to forked project",
         lfs_object_oid: lfs_object.oid,
         lfs_object_size: lfs_object.size,
-        source_project_id: project.fork_source.id,
-        source_project_path: project.fork_source.full_path,
+        source_project_id: fork_source.id,
+        source_project_path: fork_source.full_path,
         target_project_id: project.project_id,
         target_project_path: project.full_path
       )
+    end
+
+    def fork_source
+      Projects::Forks::Lineage.new(project).fork_source
     end
   end
 end

@@ -6,7 +6,15 @@ module Mutations
       class Update < BaseMutation
         graphql_name 'AiFlowTriggerUpdate'
 
-        authorize :manage_ai_flow_triggers
+        include ::Mutations::Ai::Catalog::AiCatalogSaveRateLimitable
+        include ServiceResponsePayload
+
+        authorize :update_ai_flow_trigger
+        authorize_granular_token permissions: :update_ai_flow_trigger,
+          boundaries: [
+            { boundary_argument: :id, boundary: :project, boundary_type: :project },
+            { boundary_argument: :id, boundary: :group, boundary_type: :group }
+          ]
 
         argument :id, ::Types::GlobalIDType[::Ai::FlowTrigger],
           required: true,
@@ -39,26 +47,48 @@ module Mutations
           experiment: { milestone: '18.11' },
           description: 'Filter conditions for the AI flow trigger.'
 
+        argument :goals, GraphQL::Types::JSON, # rubocop:disable Graphql/JSONType -- keyed by event type, not model backed
+          required: false,
+          experiment: { milestone: '19.5' },
+          description: 'Goals for the AI flow trigger, keyed by event type.'
+
+        argument :status_on_finish, GraphQL::Types::String,
+          required: false,
+          experiment: { milestone: '19.6' },
+          description: copy_field_description(Types::Ai::FlowTriggerType, :status_on_finish)
+
+        argument :ready_merge_requests_on_finish, GraphQL::Types::Boolean,
+          required: false,
+          validates: { allow_null: false },
+          experiment: { milestone: '19.6' },
+          description: copy_field_description(Types::Ai::FlowTriggerType, :ready_merge_requests_on_finish)
+
+        argument :active, GraphQL::Types::Boolean,
+          required: false,
+          experiment: { milestone: '19.4' },
+          description: 'Indicates whether the AI flow trigger is active. Inactive triggers do not run automatically.'
+
         field :ai_flow_trigger,
           Types::Ai::FlowTriggerType,
           description: 'Updated AI flow trigger.'
 
+        field :error_reason,
+          Types::Ai::FlowTrigger::ErrorReasonEnum,
+          null: true,
+          experiment: { milestone: '19.6' },
+          description: 'Machine-readable reason for the mutation error.'
+
         def resolve(id:, **params)
           trigger = authorized_find!(id: id)
+
+          if ai_catalog_save_rate_limited?
+            return { ai_flow_trigger: nil, errors: [ai_catalog_save_rate_limited_message] }
+          end
 
           response = ::Ai::FlowTriggers::UpdateService.new(project: trigger.project,
             current_user: context[:current_user], trigger: trigger).execute(params)
 
-          if response.success?
-            trigger = response.payload
-
-            { ai_flow_trigger: trigger, errors: [] }
-          else
-            {
-              ai_flow_trigger: nil,
-              errors: [response.message]
-            }
-          end
+          service_response_payload(response)
         end
       end
     end

@@ -4,6 +4,7 @@ import {
   hasScheduledRule,
   isDefaultMode,
   isPolicyInherited,
+  isProjectPolicySource,
   policyHasNamespace,
   isProject,
   isGroup,
@@ -40,67 +41,92 @@ describe('addIdsToPolicy', () => {
 });
 
 describe(isPolicyInherited, () => {
-  it.each`
+  describe.each`
     input                   | output
     ${undefined}            | ${false}
     ${{}}                   | ${false}
     ${{ inherited: false }} | ${false}
     ${{ inherited: true }}  | ${true}
-  `('returns `$output` when passed `$input`', ({ input, output }) => {
-    expect(isPolicyInherited(input)).toBe(output);
+  `('when passed `$input`', ({ input, output }) => {
+    it(`returns \`${output}\``, () => {
+      expect(isPolicyInherited(input)).toBe(output);
+    });
+  });
+});
+
+describe('isProjectPolicySource', () => {
+  describe.each`
+    input                                                            | output
+    ${undefined}                                                     | ${false}
+    ${{}}                                                            | ${false}
+    ${{ inherited: false }}                                          | ${false}
+    ${{ __typename: 'GroupSecurityPolicySource', inherited: false }} | ${false}
+    ${{ __typename: 'ProjectSecurityPolicySource' }}                 | ${true}
+  `('when passed `$input`', ({ input, output }) => {
+    it(`returns \`${output}\``, () => {
+      expect(isProjectPolicySource(input)).toBe(output);
+    });
   });
 });
 
 describe(policyHasNamespace, () => {
-  it.each`
+  describe.each`
     input                              | output
     ${undefined}                       | ${false}
     ${{}}                              | ${false}
     ${{ namespace: undefined }}        | ${false}
     ${{ namespace: {} }}               | ${true}
     ${{ namespace: { name: 'name' } }} | ${true}
-  `('returns `$output` when passed `$input`', ({ input, output }) => {
-    expect(policyHasNamespace(input)).toBe(output);
+  `('when passed `$input`', ({ input, output }) => {
+    it(`returns \`${output}\``, () => {
+      expect(policyHasNamespace(input)).toBe(output);
+    });
   });
 });
 
 describe(isProject, () => {
-  it.each`
+  describe.each`
     input                      | output
     ${NAMESPACE_TYPES.PROJECT} | ${true}
     ${NAMESPACE_TYPES.GROUP}   | ${false}
     ${null}                    | ${false}
     ${undefined}               | ${false}
-  `('returns `$output` when passed `$input`', ({ input, output }) => {
-    expect(isProject(input)).toEqual(output);
+  `('when passed `$input`', ({ input, output }) => {
+    it(`returns \`${output}\``, () => {
+      expect(isProject(input)).toEqual(output);
+    });
   });
 });
 
 describe(isGroup, () => {
-  it.each`
+  describe.each`
     input                      | output
     ${NAMESPACE_TYPES.PROJECT} | ${false}
     ${NAMESPACE_TYPES.GROUP}   | ${true}
     ${null}                    | ${false}
     ${undefined}               | ${false}
-  `('returns `$output` when passed `$input`', ({ input, output }) => {
-    expect(isGroup(input)).toEqual(output);
+  `('when passed `$input`', ({ input, output }) => {
+    it(`returns \`${output}\``, () => {
+      expect(isGroup(input)).toEqual(output);
+    });
   });
 });
 
 describe(isScanningReport, () => {
-  it.each`
+  describe.each`
     input                    | output
     ${'container_scanning'}  | ${true}
     ${'dependency_scanning'} | ${true}
     ${'sast'}                | ${false}
-  `('returns `$output` when passed `$input`', ({ input, output }) => {
-    expect(isScanningReport(input)).toEqual(output);
+  `('when passed `$input`', ({ input, output }) => {
+    it(`returns \`${output}\``, () => {
+      expect(isScanningReport(input)).toEqual(output);
+    });
   });
 });
 
 describe(isDefaultMode, () => {
-  it.each`
+  describe.each`
     input                                                                                                                   | output
     ${undefined}                                                                                                            | ${true}
     ${null}                                                                                                                 | ${true}
@@ -112,8 +138,10 @@ describe(isDefaultMode, () => {
     ${{ complianceFrameworks: { nodes: [{ id: 1 }] }, excludingProjects: { nodes: [] }, includingProjects: { nodes: [] } }} | ${false}
     ${{ complianceFrameworks: { nodes: [] }, excludingProjects: { nodes: [{ id: 1 }] }, includingProjects: { nodes: [] } }} | ${false}
     ${{ complianceFrameworks: { nodes: [] }, excludingProjects: { nodes: [] }, includingProjects: { nodes: [{ id: 1 }] } }} | ${false}
-  `('returns `$output` when passed `$input`', ({ input, output }) => {
-    expect(isDefaultMode(input)).toBe(output);
+  `('when passed `$input`', ({ input, output }) => {
+    it(`returns \`${output}\``, () => {
+      expect(isDefaultMode(input)).toBe(output);
+    });
   });
 });
 
@@ -130,27 +158,32 @@ describe('hasScheduledRule', () => {
 });
 
 describe('checkForPerformanceRisk', () => {
-  it.each`
-    policyDesc                         | namespaceType              | policy                             | projectsCount | output
-    ${'does not have a schedule rule'} | ${NAMESPACE_TYPES.PROJECT} | ${mockDastScanExecutionObject}     | ${0}          | ${false}
-    ${'does not have a schedule rule'} | ${NAMESPACE_TYPES.GROUP}   | ${mockDastScanExecutionObject}     | ${0}          | ${false}
-    ${'has a schedule rule'}           | ${NAMESPACE_TYPES.PROJECT} | ${mockScheduleScanExecutionObject} | ${0}          | ${false}
-    ${'has a schedule rule'}           | ${NAMESPACE_TYPES.GROUP}   | ${mockScheduleScanExecutionObject} | ${0}          | ${false}
-    ${'does not have a schedule rule'} | ${NAMESPACE_TYPES.PROJECT} | ${mockDastScanExecutionObject}     | ${1001}       | ${false}
-    ${'does not have a schedule rule'} | ${NAMESPACE_TYPES.GROUP}   | ${mockDastScanExecutionObject}     | ${1001}       | ${false}
-    ${'has a schedule rule'}           | ${NAMESPACE_TYPES.PROJECT} | ${mockScheduleScanExecutionObject} | ${1001}       | ${false}
-    ${'has a schedule rule'}           | ${NAMESPACE_TYPES.GROUP}   | ${mockScheduleScanExecutionObject} | ${1001}       | ${true}
+  describe.each`
+    policyDesc                         | policy                             | projectsCount | output
+    ${'does not have a schedule rule'} | ${mockDastScanExecutionObject}     | ${0}          | ${false}
+    ${'has a schedule rule'}           | ${mockScheduleScanExecutionObject} | ${0}          | ${false}
+    ${'has a schedule rule'}           | ${mockScheduleScanExecutionObject} | ${1000}       | ${false}
+    ${'does not have a schedule rule'} | ${mockDastScanExecutionObject}     | ${1001}       | ${false}
+    ${'has a schedule rule'}           | ${mockScheduleScanExecutionObject} | ${1001}       | ${true}
   `(
-    'returns $output when namespaceType is $namespaceType, the policy $policyDesc, and projectsCount is $projectsCount',
-    ({ namespaceType, policy, projectsCount, output }) => {
-      expect(checkForPerformanceRisk({ namespaceType, policy, projectsCount })).toBe(output);
+    'when the policy $policyDesc and projectsCount is $projectsCount',
+    ({ policy, projectsCount, output }) => {
+      it(`returns ${output}`, () => {
+        expect(checkForPerformanceRisk({ policy, projectsCount })).toBe(output);
+      });
     },
   );
 
   describe('extractPolicyContent', () => {
     const defaultPayload = {};
     const extractedPolicyContent = {
-      actions: [{ scan: 'secret_detection', template: 'latest' }],
+      actions: [
+        {
+          scan: 'secret_detection',
+          template: 'latest',
+          scan_settings: { ignore_default_before_after_script: true },
+        },
+      ],
       description: '',
       enabled: true,
       name: '',
@@ -259,9 +292,11 @@ describe('checkForPerformanceRisk', () => {
         });
       });
 
-      it('returns undefined testRunId when getter property is null', () => {
-        expect(subscription.variables.call({ currentRun: null })).toEqual({
-          testRunId: undefined,
+      describe('when getter property is null', () => {
+        it('returns undefined testRunId', () => {
+          expect(subscription.variables.call({ currentRun: null })).toEqual({
+            testRunId: undefined,
+          });
         });
       });
     });
@@ -276,15 +311,22 @@ describe('checkForPerformanceRisk', () => {
         expect(ctx.currentRun).toEqual(updated);
       });
 
-      it('does not write when payload is falsy', () => {
-        const ctx = { currentRun: { id: 'run-1' } };
-        subscription.result.call(ctx, { data: { securityPolicyScheduleTestRunUpdated: null } });
-        expect(ctx.currentRun).toEqual({ id: 'run-1' });
+      describe('when payload is falsy', () => {
+        let ctx;
+
+        beforeEach(() => {
+          ctx = { currentRun: { id: 'run-1' } };
+          subscription.result.call(ctx, { data: { securityPolicyScheduleTestRunUpdated: null } });
+        });
+
+        it('does not write', () => {
+          expect(ctx.currentRun).toEqual({ id: 'run-1' });
+        });
       });
     });
 
     describe('skip', () => {
-      it.each`
+      describe.each`
         testRun                                             | expected | label
         ${null}                                             | ${true}  | ${'null'}
         ${{ state: 'RUNNING', completed: false }}           | ${true}  | ${'no id'}
@@ -293,8 +335,10 @@ describe('checkForPerformanceRisk', () => {
         ${{ id: '1', state: 'RUNNING', completed: false }}  | ${false} | ${'active run'}
         ${{ id: '1', state: 'CREATING', completed: false }} | ${false} | ${'creating state'}
         ${{ id: '1', state: 'PENDING', completed: false }}  | ${false} | ${'pending state'}
-      `('returns $expected when testRun is $label', ({ testRun, expected }) => {
-        expect(subscription.skip.call({ currentRun: testRun })).toBe(expected);
+      `('when testRun is $label', ({ testRun, expected }) => {
+        it(`returns ${expected}`, () => {
+          expect(subscription.skip.call({ currentRun: testRun })).toBe(expected);
+        });
       });
     });
   });

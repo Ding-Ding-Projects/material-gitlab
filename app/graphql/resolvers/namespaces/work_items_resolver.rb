@@ -48,6 +48,20 @@ module Resolvers
         required: false,
         description: 'List items overlapping the given timeframe. Ignored for project namespaces.'
 
+      before_connection_authorization do |nodes, _current_user|
+        work_items = nodes.filter_map { |node| ::Gitlab::Graphql::Lazy.force(node) }
+        work_items.each(&:share_loaded_project_with_namespace)
+
+        subgroups = work_items.filter_map do |work_item|
+          work_item.project ? work_item.project.group : work_item.namespace
+        end.select(&:parent_id)
+        next if subgroups.empty?
+
+        copies_by_id = subgroups.group_by(&:id)
+        ::Namespaces::Preloaders::GroupRootAncestorPreloader.new(copies_by_id.values.map(&:first)).execute
+        copies_by_id.each_value { |(first, *rest)| rest.each { |copy| copy.root_ancestor = first.root_ancestor } }
+      end
+
       def ready?(**args)
         return false if object.is_a?(::Namespaces::UserNamespace)
 

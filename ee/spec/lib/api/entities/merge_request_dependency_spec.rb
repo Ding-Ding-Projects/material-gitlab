@@ -5,9 +5,12 @@ require 'spec_helper'
 RSpec.describe ::API::Entities::MergeRequestDependency, feature_category: :code_review_workflow do
   let_it_be(:project) { create(:project) }
   let_it_be(:private_project) { create(:project, :private) }
-  let_it_be(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
+  let_it_be(:merge_request) do
+    create(:merge_request, :skip_diff_creation, source_project: project, target_project: project)
+  end
+
   let_it_be(:other_merge_request) do
-    create(:merge_request, source_project: private_project, target_project: private_project)
+    create(:merge_request, :skip_diff_creation, source_project: private_project, target_project: private_project)
   end
 
   let_it_be(:user) { create(:user) }

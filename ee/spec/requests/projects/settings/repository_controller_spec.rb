@@ -35,6 +35,28 @@ RSpec.describe Projects::Settings::RepositoryController, feature_category: :sour
     context 'as a maintainer' do
       let(:user) { maintainer }
 
+      it 'renders the deploy tokens section' do
+        get_show
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(response.body).to have_text(s_('DeployTokens|Deploy tokens'))
+      end
+
+      context 'when GitHub updates keep the project read-only' do
+        before do
+          project.update!(import_type: 'github')
+          create(:import_sync_repository, project: project, authority_state: :provider_canonical)
+        end
+
+        it 'explains that mirroring is unavailable and hides the add new mirror toggle' do
+          get_show
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(response.body).to have_text("Mirroring isn't available while GitHub updates are on.")
+          expect(response.body).to have_no_css('[data-testid="add-new-mirror"]')
+        end
+      end
+
       context 'with protected branches and tags' do
         it 'does not cause a N+1 problem' do
           create_list(:protected_branch, 3, project: project)

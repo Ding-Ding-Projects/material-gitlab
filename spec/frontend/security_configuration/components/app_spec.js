@@ -37,8 +37,7 @@ describe('~/security_configuration/components/app', () => {
 
   const createComponent = ({
     shouldShowCallout = true,
-    vulnerabilitiesAcrossContexts = true,
-    glFeatures = {},
+    refTrackingAvailable = true,
     mergeRequestsEnabled = true,
     licensedFeatures = {},
     ...propsData
@@ -55,10 +54,7 @@ describe('~/security_configuration/components/app', () => {
       },
       provide: {
         ...provideMock,
-        glFeatures: {
-          vulnerabilitiesAcrossContexts,
-          ...glFeatures,
-        },
+        refTrackingAvailable,
       },
       stubs: {
         ...stubChildren(SecurityConfigurationApp),
@@ -147,12 +143,16 @@ describe('~/security_configuration/components/app', () => {
       expect(wrapper.text()).toContain(i18n.description);
     });
 
-    it('should not show latest pipeline link when latestPipelinePath is not defined', () => {
-      expect(findByTestId('latest-pipeline-info').exists()).toBe(false);
+    describe('when latestPipelinePath is not defined', () => {
+      it('should not show latest pipeline link', () => {
+        expect(findByTestId('latest-pipeline-info').exists()).toBe(false);
+      });
     });
 
-    it('should not show configuration History Link when gitlabCiPresent & gitlabCiHistoryPath are not defined', () => {
-      expect(findSecurityViewHistoryLink().exists()).toBe(false);
+    describe('when gitlabCiPresent & gitlabCiHistoryPath are not defined', () => {
+      it('should not show configuration History Link', () => {
+        expect(findSecurityViewHistoryLink().exists()).toBe(false);
+      });
     });
   });
 
@@ -179,15 +179,19 @@ describe('~/security_configuration/components/app', () => {
         expect(findManageViaMRErrorAlert().text()).toBe(errorMessage);
       });
 
-      it('should hide Alert when it is dismissed', async () => {
-        findFeatureCards().at(0).vm.$emit('error', errorMessage);
+      describe('with the alert shown', () => {
+        beforeEach(async () => {
+          findFeatureCards().at(0).vm.$emit('error', errorMessage);
+          await nextTick();
+        });
 
-        await nextTick();
-        expect(findManageViaMRErrorAlert().exists()).toBe(true);
+        it('should hide Alert on dismiss', async () => {
+          expect(findManageViaMRErrorAlert().exists()).toBe(true);
 
-        findManageViaMRErrorAlert().vm.$emit('dismiss');
-        await nextTick();
-        expect(findManageViaMRErrorAlert().exists()).toBe(false);
+          findManageViaMRErrorAlert().vm.$emit('dismiss');
+          await nextTick();
+          expect(findManageViaMRErrorAlert().exists()).toBe(false);
+        });
       });
     });
   });
@@ -206,7 +210,7 @@ describe('~/security_configuration/components/app', () => {
         expect(findAutoDevopsAlert().exists()).toBe(true);
       });
 
-      it('calls the dismiss callback when closing the AutoDevopsAlert', () => {
+      it('calls the dismiss callback on closing the AutoDevopsAlert', () => {
         expect(userCalloutDismissSpy).not.toHaveBeenCalled();
 
         findAutoDevopsAlert().vm.$emit('dismiss');
@@ -387,7 +391,7 @@ describe('~/security_configuration/components/app', () => {
           'Learn more about vulnerability management on non-default branches and tags.',
         );
         expect(helpLink.attributes('href')).toBe(
-          '/help/user/application_security/vulnerability_report/_index.md',
+          '/help/user/application_security/vulnerability_report/_index.md#tracking-vulnerabilities-across-contexts',
         );
       });
     });
@@ -400,10 +404,10 @@ describe('~/security_configuration/components/app', () => {
     });
   });
 
-  describe('when the "vulnerabilitiesAcrossContexts" feature flag is disabled', () => {
+  describe('when ref tracking is unavailable', () => {
     beforeEach(() => {
       createComponent({
-        vulnerabilitiesAcrossContexts: false,
+        refTrackingAvailable: false,
       });
     });
 
@@ -413,10 +417,9 @@ describe('~/security_configuration/components/app', () => {
   });
 
   describe('scan profile upgrade hint', () => {
-    describe('when scan profiles feature is enabled but unlicensed', () => {
+    describe('when scan profiles are unlicensed', () => {
       beforeEach(() => {
         createComponent({
-          glFeatures: { securityScanProfilesFeature: true },
           licensedFeatures: {},
         });
       });
@@ -426,23 +429,9 @@ describe('~/security_configuration/components/app', () => {
       });
     });
 
-    describe('when scan profiles feature is enabled and licensed', () => {
+    describe('when scan profiles are licensed', () => {
       beforeEach(() => {
         createComponent({
-          glFeatures: { securityScanProfilesFeature: true },
-          licensedFeatures: { securityScanProfiles: true },
-        });
-      });
-
-      it('does not show the upgrade hint badge', () => {
-        expect(findUpgradeHintBadge().exists()).toBe(false);
-      });
-    });
-
-    describe('when scan profiles feature is disabled and licensed', () => {
-      beforeEach(() => {
-        createComponent({
-          glFeatures: { securityScanProfilesFeature: false },
           licensedFeatures: { securityScanProfiles: true },
         });
       });
@@ -480,8 +469,10 @@ describe('~/security_configuration/components/app', () => {
       it('should display the alert with correct title', () => {
         const alert = findMergeRequestsDisabledAlert();
         expect(alert.exists()).toBe(true);
-        expect(alert.text()).toContain(MergeRequestsDisabledAlert.i18n.title);
-        expect(alert.text()).toContain(MergeRequestsDisabledAlert.i18n.body);
+        expect(alert.text()).toContain('Merge requests are disabled');
+        expect(alert.text()).toContain(
+          'Security configuration uses merge requests to change the `.gitlab-ci.yml` file. Enable merge requests for this project if you are a maintainer, or ask a maintainer to do this for you.',
+        );
       });
     });
   });

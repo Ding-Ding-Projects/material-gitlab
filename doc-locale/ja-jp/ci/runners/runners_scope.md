@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Runnerのタイプ、可用性、管理方法について説明します。
 title: Runnerを管理する
 ---
@@ -65,7 +65,7 @@ Runnerを作成すると、登録に使用するRunner認証トークンが割�
 ### 登録トークンを使用してインスタンスRunnerを作成する（非推奨） {#create-an-instance-runner-with-a-registration-token-deprecated}
 
 > [!warning]
-> Runner登録トークンを渡すオプションと、特定の設定引数のサポートは、レガシーと見なされ、推奨されません。[Runner作成ワークフロー](https://docs.gitlab.com/runner/register/#register-with-a-runner-authentication-token)を使用して、Runnerを登録するための認証トークンを生成します。このプロセスは、Runnerの所有権の完全なトレーサビリティを提供し、Runnerフリートのセキュリティを強化します。詳細については、[新しいRunner登録ワークフローに移行する](new_creation_workflow.md)を参照してください。
+> Runner登録トークンを渡すオプションと、特定の設定引数のサポートは、レガシーと見なされ、推奨されません。[Runner作成ワークフロー](https://docs.gitlab.com/runner/register/#register-with-a-runner-authentication-token)を使用して認証トークンを生成し、Runnerを登録してください。このプロセスは、Runnerの所有権の完全なトレーサビリティを提供し、Runnerフリートのセキュリティを強化します。詳細については、[新しいRunner登録ワークフローに移行する](new_creation_workflow.md)を参照してください。
 
 前提条件: 
 
@@ -243,7 +243,7 @@ GitLab Self-ManagedまたはGitLab.comのグループRunnerを作成できます
 {{< /history >}}
 
 > [!warning]
-> Runner登録トークンを渡すオプションと、特定の設定引数のサポートは、レガシーと見なされ、推奨されません。[Runner作成ワークフロー](https://docs.gitlab.com/runner/register/#register-with-a-runner-authentication-token)を使用して、Runnerを登録するための認証トークンを生成します。このプロセスは、Runnerの所有権の完全なトレーサビリティを提供し、Runnerフリートのセキュリティを強化します。詳細については、[新しいRunner登録ワークフローに移行する](new_creation_workflow.md)を参照してください。
+> Runner登録トークンを渡すオプションと、特定の設定引数のサポートは、レガシーと見なされ、推奨されません。[Runner作成ワークフロー](https://docs.gitlab.com/runner/register/#register-with-a-runner-authentication-token)を使用して認証トークンを生成し、Runnerを登録してください。このプロセスは、Runnerの所有権の完全なトレーサビリティを提供し、Runnerフリートのセキュリティを強化します。詳細については、[新しいRunner登録ワークフローに移行する](new_creation_workflow.md)を参照してください。
 
 前提条件: 
 
@@ -428,7 +428,7 @@ GitLab Self-ManagedまたはGitLab.comのプロジェクトRunnerを作成でき
 ### 登録トークンを使用してプロジェクトRunnerを作成する（非推奨） {#create-a-project-runner-with-a-registration-token-deprecated}
 
 > [!warning]
-> Runner登録トークンを渡すオプションと、特定の設定引数のサポートは、レガシーと見なされ、推奨されません。[Runner作成ワークフロー](https://docs.gitlab.com/runner/register/#register-with-a-runner-authentication-token)を使用して、Runnerを登録するための認証トークンを生成します。このプロセスは、Runnerの所有権の完全なトレーサビリティを提供し、Runnerフリートのセキュリティを強化します。詳細については、[新しいRunner登録ワークフローに移行する](new_creation_workflow.md)を参照してください。
+> Runner登録トークンを渡すオプションと、特定の設定引数のサポートは、レガシーと見なされ、推奨されません。[Runner作成ワークフロー](https://docs.gitlab.com/runner/register/#register-with-a-runner-authentication-token)を使用して認証トークンを生成し、Runnerを登録してください。このプロセスは、Runnerの所有権の完全なトレーサビリティを提供し、Runnerフリートのセキュリティを強化します。詳細については、[新しいRunner登録ワークフローに移行する](new_creation_workflow.md)を参照してください。
 
 前提条件: 
 
@@ -634,7 +634,7 @@ Runnerをドキュメント化するために、メンテナンスノートを�
 ## プロジェクトおよびグループでRunner登録トークンの使用を有効にする {#enable-use-of-runner-registration-tokens-in-projects-and-groups}
 
 > [!warning]
-> Runner登録トークンを渡すオプションと、特定の設定引数のサポートは、レガシーと見なされ、推奨されません。[Runner作成ワークフロー](https://docs.gitlab.com/runner/register/#register-with-a-runner-authentication-token)を使用して、Runnerを登録するための認証トークンを生成します。このプロセスは、Runnerの所有権の完全なトレーサビリティを提供し、Runnerフリートのセキュリティを強化します。詳細については、[新しいRunner登録ワークフローに移行する](new_creation_workflow.md)を参照してください。
+> Runner登録トークンを渡すオプションと、特定の設定引数のサポートは、レガシーと見なされ、推奨されません。[Runner作成ワークフロー](https://docs.gitlab.com/runner/register/#register-with-a-runner-authentication-token)を使用して認証トークンを生成し、Runnerを登録してください。このプロセスは、Runnerの所有権の完全なトレーサビリティを提供し、Runnerフリートのセキュリティを強化します。詳細については、[新しいRunner登録ワークフローに移行する](new_creation_workflow.md)を参照してください。
 
 GitLab 17.0では、すべてのGitLabインスタンスでRunner登録トークンの使用が無効になっています。
 

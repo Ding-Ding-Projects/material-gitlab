@@ -63,10 +63,14 @@ describe('Edit Actions component', () => {
     });
   });
 
-  it('disables save button when title is blank', () => {
-    createComponent({ props: { formState: { title: '', issue_type: '' } } });
+  describe('when title is blank', () => {
+    beforeEach(() => {
+      createComponent({ props: { formState: { title: '', issue_type: '' } } });
+    });
 
-    expect(findSaveButton().attributes('disabled')).toBeDefined();
+    it('disables save button', () => {
+      expect(findSaveButton().attributes('disabled')).toBeDefined();
+    });
   });
 
   describe('updateIssuable', () => {
@@ -74,10 +78,14 @@ describe('Edit Actions component', () => {
       jest.spyOn(eventHub, '$emit').mockImplementation(() => {});
     });
 
-    it('sends update.issauble event when clicking save button', () => {
-      findSaveButton().vm.$emit('click', { preventDefault: jest.fn() });
+    describe('when clicking save button', () => {
+      beforeEach(() => {
+        findSaveButton().vm.$emit('click', { preventDefault: jest.fn() });
+      });
 
-      expect(eventHub.$emit).toHaveBeenCalledWith('update.issuable');
+      it('emits `update-issuable`', () => {
+        expect(eventHub.$emit).toHaveBeenCalledWith('update-issuable');
+      });
     });
   });
 
@@ -86,10 +94,14 @@ describe('Edit Actions component', () => {
       jest.spyOn(eventHub, '$emit').mockImplementation(() => {});
     });
 
-    it('emits close.form when clicking cancel', () => {
-      findCancelButton().vm.$emit('click');
+    describe('when clicking cancel', () => {
+      beforeEach(() => {
+        findCancelButton().vm.$emit('click');
+      });
 
-      expect(eventHub.$emit).toHaveBeenCalledWith('close.form');
+      it('emits `close-form`', () => {
+        expect(eventHub.$emit).toHaveBeenCalledWith('close-form');
+      });
     });
   });
 });

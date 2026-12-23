@@ -1,3 +1,4 @@
+# @feature_category: team_planning
 #import "./iteration.fragment.graphql"
 
 query issueIterationsAliased($fullPath: ID!, $title: String, $state: IterationState) {

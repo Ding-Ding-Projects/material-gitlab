@@ -6,7 +6,7 @@ require_relative '../../../../app/graphql/types/base_scalar'
 require_relative '../../../../app/graphql/types/global_id_type'
 require_relative '../../../support/helpers/global_id_deprecation_helpers'
 
-RSpec.describe Gitlab::GlobalId::Deprecations do
+RSpec.describe Gitlab::GlobalId::Deprecations, feature_category: :api do
   include GlobalIDDeprecationHelpers
 
   let(:deprecation_1) do
@@ -23,8 +23,8 @@ RSpec.describe Gitlab::GlobalId::Deprecations do
 
   describe '.deprecated?' do
     it 'returns a boolean to signal if model name has a deprecation', :aggregate_failures do
-      expect(described_class.deprecated?('Foo::Model')).to eq(true)
-      expect(described_class.deprecated?('Qux::Model')).to eq(false)
+      expect(described_class.deprecated?('Foo::Model')).to be(true)
+      expect(described_class.deprecated?('Qux::Model')).to be(false)
     end
   end
 

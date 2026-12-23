@@ -99,9 +99,9 @@ describe('MilestonesListSectionComponent', () => {
     expect(findBottomShadow().attributes('style')).toEqual('left: 0px; display: none;');
   });
 
-  describe('on `epicsListScrolled` global event', () => {
+  describe('on `epics-list-scrolled` global event', () => {
     it('scrolled to the bottom and back correctly', async () => {
-      eventHub.$emit('epicsListScrolled', {
+      eventHub.$emit('epics-list-scrolled', {
         scrollTop: 5,
         clientHeight: 5,
         scrollHeight: 15,
@@ -110,7 +110,7 @@ describe('MilestonesListSectionComponent', () => {
 
       expect(findBottomShadow().isVisible()).toBe(true);
 
-      eventHub.$emit('epicsListScrolled', {
+      eventHub.$emit('epics-list-scrolled', {
         scrollTop: 15,
         clientHeight: 5,
         scrollHeight: 15,
@@ -138,7 +138,7 @@ describe('MilestonesListSectionComponent', () => {
       findExpandButtonContainer().findComponent(GlButton).vm.$emit('click');
     });
 
-    it('shows "chevron-right" icon when the milestone toggle button is clicked', () => {
+    it('shows "chevron-right" icon', () => {
       expect(findExpandButtonData()).toEqual({
         icon: 'chevron-right',
         iconLabel: 'Expand milestones',

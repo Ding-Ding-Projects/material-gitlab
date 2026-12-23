@@ -1,11 +1,12 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 import { helpPagePath } from '~/helpers/help_page_helper';
 import createDefaultClient from '~/lib/graphql';
-import { parseBoolean } from '~/lib/utils/common_utils';
+import { pinia } from '~/pinia/instance';
 import CloudLicenseShowApp from './components/app.vue';
-import initialStore from './store';
+import { useAdminSubscription } from './store';
 
 Vue.use(VueApollo);
 
@@ -21,7 +22,6 @@ export default () => {
   }
 
   const {
-    congratulationSvgPath,
     customersPortalUrl,
     freeTrialPath,
     hasActiveLicense,
@@ -34,23 +34,27 @@ export default () => {
     projectsCount,
     usersCount,
     purchaseCreditsPath,
+    billableUsageReportPath,
   } = el.dataset;
   const connectivityHelpURL = helpPagePath('/administration/license.html', {
     anchor: 'error-cannot-activate-instance-due-to-a-connectivity-issue',
   });
 
+  useAdminSubscription(pinia).setInitialData({
+    licenseRemovalPath: licenseRemovePath,
+    subscriptionSyncPath,
+  });
+
   return initVueApp({
     el,
-    store: initialStore({ licenseRemovalPath: licenseRemovePath, subscriptionSyncPath }),
+    pinia,
     name: 'CloudLicenseRoot',
     apolloProvider,
     provide: {
-      congratulationSvgPath,
       connectivityHelpURL,
       customersPortalUrl,
       freeTrialPath,
       licenseRemovePath,
-      subscriptionSyncPath,
       settingsAddLicensePath,
       groupsCount: Number(groupsCount),
       projectsCount: Number(projectsCount),
@@ -61,6 +65,7 @@ export default () => {
     props: {
       hasActiveLicense: parseBoolean(hasActiveLicense),
       licenseUsageFilePath,
+      billableUsageReportPath,
       isAdmin: parseBoolean(isAdmin),
     },
   });

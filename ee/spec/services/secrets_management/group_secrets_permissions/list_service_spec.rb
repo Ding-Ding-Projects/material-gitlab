@@ -16,6 +16,16 @@ RSpec.describe SecretsManagement::GroupSecretsPermissions::ListService, :gitlab_
       group_access: Gitlab::Access::DEVELOPER)
   end
 
+  let(:default_role_permissions) do
+    [
+      have_attributes(
+        principal_type: "Role",
+        principal_id: Gitlab::Access::OWNER,
+        actions: a_collection_containing_exactly("write", "read", "delete")
+      )
+    ]
+  end
+
   before_all do
     group.add_owner(user)
   end

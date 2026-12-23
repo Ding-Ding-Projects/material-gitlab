@@ -21,7 +21,7 @@ module Sidebars
 
         override :render?
         def render?
-          true
+          can?(context.current_user, :read_topic)
         end
 
         override :active_routes

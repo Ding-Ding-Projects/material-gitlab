@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::ActiveContext::Embeddings::ModelFactory, :aggregate_failures, feature_category: :code_suggestions do
+RSpec.describe Ai::ActiveContext::Embeddings::ModelFactory, :aggregate_failures, feature_category: :semantic_code_search do
   describe '.for' do
     subject(:embedding_model) { described_class.for(model_metadata) }
 
@@ -103,8 +103,8 @@ RSpec.describe Ai::ActiveContext::Embeddings::ModelFactory, :aggregate_failures,
             )
             expect(llm_model_definition.provider).to eq('gitlab')
             expect(llm_model_definition.identifier).to eq('text_embedding_005_vertex')
-            expect(llm_model_definition.use_cloud_aigw).to be(expected_use_cloud_aigw_value)
-            expect(llm_model_definition.custom_model).to be(false)
+            expect(llm_model_definition.use_cloud_aigw).to be(true)
+            expect(llm_model_definition.custom_model?).to be(false)
           end
 
           context 'for search embedding model' do
@@ -138,31 +138,10 @@ RSpec.describe Ai::ActiveContext::Embeddings::ModelFactory, :aggregate_failures,
 
       it_behaves_like 'gitlab-managed model' do
         let(:model_metadata) { { model_ref: 'text_embedding_005_vertex', field: 'test_embeddings_field' } }
-        let(:expected_use_cloud_aigw_value) { false }
       end
     end
 
-    context 'for semantic search on SaaS' do
-      include_context 'for semantic search on SaaS'
-
-      it_behaves_like 'gitlab selects the model'
-    end
-
-    context 'for semantic search on Dedicated' do
-      include_context 'for semantic search on Dedicated'
-
-      it_behaves_like 'gitlab selects the model'
-    end
-
-    context 'for semantic search on Self-Managed without self-hosted AIGW' do
-      include_context 'for semantic search on Self-Managed without self-hosted AIGW'
-
-      it_behaves_like 'gitlab selects the model'
-    end
-
-    context 'for semantic search on Self-Managed with self-hosted AIGW' do
-      include_context 'for semantic search on Self-Managed with self-hosted AIGW'
-
+    shared_examples 'user selects the model' do
       it_behaves_like 'returns nil if model_metadata is not set'
       it_behaves_like 'requires `model_ref` and `field` metadata'
 
@@ -182,8 +161,6 @@ RSpec.describe Ai::ActiveContext::Embeddings::ModelFactory, :aggregate_failures,
           let(:model_metadata) do
             { model_ref: 'text_embedding_005_vertex', field: 'test_embeddings_field', model_type: 'gitlab_managed' }
           end
-
-          let(:expected_use_cloud_aigw_value) { true }
         end
       end
 
@@ -249,9 +226,16 @@ RSpec.describe Ai::ActiveContext::Embeddings::ModelFactory, :aggregate_failures,
               ::Gitlab::Llm::Embeddings::ModelDefinition::UNIT_PRIMITIVE_GENERATE_EMBEDDINGS_CODEBASE
             )
             expect(llm_model_definition.provider).to eq('litellm')
-            expect(llm_model_definition.identifier).to eq(self_hosted_embedding_model.id)
+            expect(llm_model_definition.identifier).to eq(self_hosted_embedding_model.identifier)
             expect(llm_model_definition.use_cloud_aigw).to be(false)
-            expect(llm_model_definition.custom_model).to be(true)
+            expect(llm_model_definition.custom_model?).to be(true)
+            expect(llm_model_definition.self_hosted_model).to eq(self_hosted_embedding_model)
+          end
+
+          it 'loads the self-hosted model only once' do
+            expect(::Ai::SelfHostedModel).to receive(:find_by_id).once.and_call_original
+
+            embedding_model.llm_params[:model_definition].model_params
           end
 
           context 'for search embedding model' do
@@ -289,6 +273,108 @@ RSpec.describe Ai::ActiveContext::Embeddings::ModelFactory, :aggregate_failures,
             "`model_type` must be one of the following values: gitlab_managed|self_hosted"
           )
         end
+      end
+    end
+
+    context 'for semantic search on SaaS' do
+      include_context 'for semantic search on SaaS'
+
+      it_behaves_like 'gitlab selects the model'
+    end
+
+    context 'for semantic search on Dedicated, Duo Self-Hosted off' do
+      include_context 'for semantic search on Dedicated, Duo Self-Hosted off'
+
+      it_behaves_like 'gitlab selects the model'
+    end
+
+    context 'for semantic search on Dedicated, Duo Self-Hosted off, self-hosted url set' do
+      include_context 'for semantic search on Dedicated, Duo Self-Hosted off, self-hosted url set'
+
+      it_behaves_like 'gitlab selects the model'
+    end
+
+    context 'for semantic search on Dedicated, Duo Self-Hosted on, no self-hosted url' do
+      include_context 'for semantic search on Dedicated, Duo Self-Hosted on, no self-hosted url'
+
+      it_behaves_like 'gitlab selects the model'
+    end
+
+    context 'for semantic search, Duo Self-Hosted on, self-hosted url set' do
+      include_context 'for semantic search, Duo Self-Hosted on, self-hosted url set'
+
+      it_behaves_like 'user selects the model'
+    end
+  end
+
+  describe '.for_self_hosted_model' do
+    let(:self_hosted_model) do
+      build(
+        :ai_self_hosted_model,
+        :embedding,
+        name: 'Unsaved Embedding Model',
+        identifier: 'openai/embedding-model-001',
+        endpoint: 'http://localhost/inference/v1'
+      )
+    end
+
+    subject(:embedding_model) { described_class.for_self_hosted_model(self_hosted_model) }
+
+    it 'builds an embedding model from an unsaved record' do
+      expect(self_hosted_model).not_to be_persisted
+      expect(::Ai::SelfHostedModel).not_to receive(:find_by_id)
+
+      expect(embedding_model.model_type).to eq(:self_hosted)
+      expect(embedding_model.model_ref).to eq('Unsaved Embedding Model')
+      expect(embedding_model.dimensions).to be_nil
+
+      expect(embedding_model.llm_params[:search]).to be(false)
+      expect(embedding_model.llm_params[:batch_size]).to eq(
+        Ai::ActiveContext::Embedding::DEFAULT_EMBEDDINGS_REQUEST_BATCH_SIZE
+      )
+
+      model_definition = embedding_model.llm_params[:model_definition]
+      expect(model_definition.self_hosted_model).to be(self_hosted_model)
+      expect(model_definition.model_params).to include(
+        endpoint: 'http://localhost/inference/v1',
+        identifier: 'openai/embedding-model-001'
+      )
+    end
+
+    context 'when the self_hosted_model record has no name' do
+      let(:self_hosted_model) { build(:ai_self_hosted_model, :embedding, name: nil) }
+
+      it 'uses a dummy value for the model_ref' do
+        expect(embedding_model.model_ref).to be_present
+      end
+    end
+
+    context 'when the self_hosted_model record has an empty name' do
+      let(:self_hosted_model) { build(:ai_self_hosted_model, :embedding, name: '') }
+
+      it 'uses a dummy value for the model_ref' do
+        expect(embedding_model.model_ref).to be_present
+      end
+    end
+
+    context 'when the self_hosted_model record is not an embedding model' do
+      let(:self_hosted_model) { build(:ai_self_hosted_model, :general) }
+
+      it 'raises an error' do
+        expect { embedding_model }.to raise_error(
+          described_class::UnexpectedModelConfiguration,
+          "Self-hosted model must have 'embedding' family"
+        )
+      end
+    end
+  end
+
+  describe '#build_self_hosted_model' do
+    let(:self_hosted_model) { build(:ai_self_hosted_model, :embedding) }
+
+    context 'when model_metadata is nil' do
+      it 'returns nil' do
+        expect(described_class.new(nil).build_self_hosted_model(self_hosted_model)).to be_nil
       end
     end
   end

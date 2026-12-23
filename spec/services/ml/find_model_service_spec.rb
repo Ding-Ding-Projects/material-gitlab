@@ -25,6 +25,14 @@ RSpec.describe ::Ml::FindModelService, feature_category: :mlops do
           expect(finder.execute).to be_nil
         end
       end
+
+      context 'when the model is marked for deletion' do
+        let(:model_id) { create(:ml_models, project: project, deleted_on: Time.current).id }
+
+        it 'returns nil' do
+          expect(finder.execute).to be_nil
+        end
+      end
     end
 
     context 'when neither model_id nor name is provided' do
@@ -52,6 +60,15 @@ RSpec.describe ::Ml::FindModelService, feature_category: :mlops do
 
         it 'returns the existing model' do
           expect(finder.execute).to eq(existing_model)
+        end
+      end
+
+      context 'when the model is marked for deletion' do
+        let(:project) { existing_model.project }
+        let(:name) { create(:ml_models, project: project, deleted_on: Time.current).name }
+
+        it 'returns nil' do
+          expect(finder.execute).to be_nil
         end
       end
     end

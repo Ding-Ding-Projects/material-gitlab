@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Boards::EpicBoardLabel do
+RSpec.describe Boards::EpicBoardLabel, feature_category: :planning_views do
   describe 'associations' do
     it { is_expected.to belong_to(:epic_board).required.inverse_of(:epic_board_labels) }
     it { is_expected.to belong_to(:label).required.inverse_of(:epic_board_labels) }

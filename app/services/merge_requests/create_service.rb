@@ -2,6 +2,14 @@
 
 module MergeRequests
   class CreateService < MergeRequests::BaseService
+    prepend RateLimitedService
+
+    rate_limit key: :merge_requests_create, opts: { scope: { user: :current_user } }
+
+    def self.rate_limit!(project:, current_user:)
+      rate_limiter_scoped_and_keyed.rate_limit!(new(project: project, current_user: current_user))
+    end
+
     def execute
       set_projects!
       set_default_attributes!
@@ -11,24 +19,19 @@ module MergeRequests
       merge_request.source_project = @source_project
       merge_request.source_branch = params[:source_branch]
 
-      merge_after = params.delete(:merge_after)
-
-      created_merge_request = create(merge_request)
-
-      UpdateMergeScheduleService.new(created_merge_request, merge_after: merge_after).execute
-
-      created_merge_request
+      create(merge_request)
     end
 
     def after_create(issuable)
       invalidate_all_users_cache_count(issuable)
 
       current_user_id = current_user.id
+      worker_params = new_merge_request_worker_params
 
       issuable.run_after_commit do
         # Add new items to MergeRequests::AfterCreateService if they can
         # be performed in Sidekiq
-        NewMergeRequestWorker.perform_async(issuable.id, current_user_id)
+        NewMergeRequestWorker.perform_async(issuable.id, current_user_id, worker_params)
       end
 
       issuable.mark_as_preparing
@@ -41,6 +44,11 @@ module MergeRequests
     public :create
 
     private
+
+    # Overridden in EE
+    def new_merge_request_worker_params
+      {}
+    end
 
     def before_create(merge_request)
       # If the fetching of the source branch occurs in an ActiveRecord
@@ -68,8 +76,8 @@ module MergeRequests
       params.delete(:source_project_id)
       params.delete(:target_project_id)
 
-      unless can?(current_user, :create_merge_request_from, @source_project) &&
-          can?(current_user, :create_merge_request_in, @project)
+      unless Ability.allowed?(current_user, :create_merge_request_from, @source_project) &&
+          Ability.allowed?(current_user, :create_merge_request_in, @project)
 
         raise Gitlab::Access::AccessDeniedError
       end

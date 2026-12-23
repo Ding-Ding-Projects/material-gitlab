@@ -78,4 +78,44 @@ RSpec.describe Gitlab::Metrics::GlobalSearchSlis, feature_category: :global_sear
       end
     end
   end
+
+  describe '#record_apdex with the duration histogram' do
+    let(:duration_histogram) { instance_double(Prometheus::Client::Histogram, observe: nil) }
+
+    before do
+      allow(::Gitlab::ApplicationContext).to receive(:current_context_attribute).with(:caller_id).and_return('end')
+      allow(Gitlab::AppJsonLogger).to receive(:info)
+
+      described_class.clear_memoization(:duration_histogram)
+      allow(Gitlab::Metrics).to receive(:histogram).and_call_original
+      allow(Gitlab::Metrics).to receive(:histogram)
+        .with(:gitlab_global_search_duration_seconds, anything, anything, anything)
+        .and_return(duration_histogram)
+    end
+
+    after do
+      described_class.clear_memoization(:duration_histogram)
+    end
+
+    where(:search_type, :search_scope) do
+      'advanced' | 'users'
+      'zoekt'    | 'blobs'
+    end
+
+    with_them do
+      it 'keeps the EE-only search type on the histogram label' do
+        described_class.record_apdex(
+          elapsed: 3.25,
+          search_type: search_type,
+          search_level: 'group',
+          search_scope: search_scope
+        )
+
+        expect(duration_histogram).to have_received(:observe).with(
+          { search_type: search_type, search_level: 'group', search_scope: search_scope },
+          3.25
+        )
+      end
+    end
+  end
 end

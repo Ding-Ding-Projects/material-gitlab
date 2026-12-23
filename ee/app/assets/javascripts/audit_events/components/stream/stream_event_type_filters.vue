@@ -86,8 +86,6 @@ export default {
   },
   i18n: {
     ...AUDIT_STREAMS_FILTERING,
-    noResultsText: __('No results found'),
-    searchPlaceholder: __('Search'),
   },
 };
 </script>
@@ -101,8 +99,8 @@ export default {
     :header-text="$options.i18n.SELECT_EVENTS"
     :show-select-all-button-label="$options.i18n.SELECT_ALL"
     :reset-button-label="$options.i18n.UNSELECT_ALL"
-    :no-results-text="$options.i18n.noResultsText"
-    :search-placeholder="$options.i18n.searchPlaceholder"
+    :no-results-text="__('No results found')"
+    :search-placeholder="__('Search')"
     multiple
     searchable
     toggle-class="gl-max-w-full"

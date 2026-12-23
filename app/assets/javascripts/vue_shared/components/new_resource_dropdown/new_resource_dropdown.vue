@@ -10,11 +10,6 @@ import { RESOURCE_TYPE_ISSUE, RESOURCE_TYPES, RESOURCE_OPTIONS } from './constan
 
 export default {
   name: 'NewResourceDropdown',
-  i18n: {
-    noMatchesFound: __('No matches found'),
-    toggleButtonLabel: __('Toggle project select'),
-    selectProject: __('Select a project'),
-  },
   components: {
     GlCollapsibleListbox,
     LocalStorageSync,
@@ -47,6 +42,11 @@ export default {
       type: Function,
       required: false,
       default: (data) => data?.projects?.nodes,
+    },
+    size: {
+      type: String,
+      required: false,
+      default: 'medium',
     },
   },
   data() {
@@ -92,7 +92,7 @@ export default {
       return RESOURCE_OPTIONS[this.resourceType];
     },
     defaultDropdownText() {
-      return sprintf(__('Select project to create %{type}'), { type: this.resourceOptions.label });
+      return this.resourceOptions.selectProjectText;
     },
     dropdownHref() {
       return this.hasSelectedProject
@@ -101,8 +101,7 @@ export default {
     },
     dropdownText() {
       return this.hasSelectedProject
-        ? sprintf(__('New %{type} in %{project}'), {
-            type: this.resourceOptions.label,
+        ? sprintf(this.resourceOptions.newInProjectText, {
             project: this.selectedProject.name,
           })
         : this.defaultDropdownText;
@@ -171,6 +170,7 @@ export default {
       <gl-button
         :href="dropdownHref"
         variant="confirm"
+        :size="size"
         v-on="dropdownHref ? {} : { click: onButtonClick }"
       >
         {{ dropdownText }}
@@ -180,10 +180,11 @@ export default {
         class="gl-text-left"
         placement="bottom-end"
         variant="confirm"
+        :size="size"
         searchable
         text-sr-only
-        :toggle-text="$options.i18n.selectProject"
-        :no-results-text="$options.i18n.noMatchesFound"
+        :toggle-text="__('Select a project')"
+        :no-results-text="__('No matches found')"
         :items="listboxItems"
         :selected="selectedValue"
         :loading="$apollo.queries.projects.loading"

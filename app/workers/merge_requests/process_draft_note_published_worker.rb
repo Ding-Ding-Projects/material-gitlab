@@ -7,17 +7,22 @@ module MergeRequests
     data_consistency :always
     feature_category :code_review_workflow
     urgency :low
-    defer_on_database_health_signal :gitlab_main, [:todos], 1.minute
+    # Skips the WAL archive queue indicator: these few writes add almost no WAL, so waiting only delays users.
+    defer_on_database_health_signal :gitlab_main,
+      indicators: [
+        ::Gitlab::Database::HealthStatus::Indicators::PatroniApdex,
+        ::Gitlab::Database::HealthStatus::Indicators::WalRate
+      ]
     idempotent!
 
     def handle_event(event)
-      # Completes the "submit MR review" experience started in the web request
-      # (Projects::MergeRequests::DraftsController#publish) and propagated here
-      # through the Sidekiq user experience middleware. Completed in an ensure so
-      # every exit path is covered without altering this method's return value. On
-      # paths where it was never started (API, quick actions, AI reviews), Labkit
+      # Completes the "submit and notify MR review" experience started in the web
+      # request (Projects::MergeRequests::DraftsController#publish) and propagated
+      # here through the Sidekiq user experience middleware. Completed in an ensure
+      # so every exit path is covered without altering this method's return value.
+      # On paths where it was never started (API, quick actions, AI reviews), Labkit
       # short-circuits resume/complete on the unstarted experience.
-      experience = Labkit::UserExperienceSli.resume(:submit_mr_review_ui)
+      experience = Labkit::UserExperienceSli.resume(:submit_and_notify_mr_review_ui)
 
       current_user = User.find_by_id(event.data[:current_user_id])
       unless current_user
@@ -33,10 +38,11 @@ module MergeRequests
         return
       end
 
-      TodoService.new.new_review(merge_request, current_user)
-
       review = merge_request.reviews.find_by_id(event.data[:review_id])
-      notification_service.new_review(review) if review
+      TodoService.new.new_review(
+        merge_request, current_user, review: review, review_state: event.data[:reviewer_state]
+      )
+      notification_service.new_review(review, event.data[:summary_note_id]) if review
 
       return unless merge_request.discussions_resolved?
 

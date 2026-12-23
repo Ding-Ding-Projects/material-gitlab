@@ -3,6 +3,10 @@
 require 'spec_helper'
 
 RSpec.describe MergeRequests::OldestPerCommitFinder, feature_category: :code_review_workflow do
+  before do
+    stub_read_new_commits_table
+  end
+
   let_it_be(:project) { create(:project) }
 
   describe '#execute' do
@@ -28,9 +32,9 @@ RSpec.describe MergeRequests::OldestPerCommitFinder, feature_category: :code_rev
         create_commit(mr2_diff, sha2, position: 1, create_metadata: with_metadata)
 
         commits = [
-          double(:commit, id: sha1),
-          double(:commit, id: sha2),
-          double(:commit, id: sha3)
+          instance_double(Commit, id: sha1),
+          instance_double(Commit, id: sha2),
+          instance_double(Commit, id: sha3)
         ]
 
         expect(described_class.new(project).execute(commits)).to eq(
@@ -47,7 +51,7 @@ RSpec.describe MergeRequests::OldestPerCommitFinder, feature_category: :code_rev
 
         create_commit(mr_diff, sha, create_metadata: with_metadata)
 
-        commits = [double(:commit, id: sha)]
+        commits = [instance_double(Commit, id: sha)]
 
         expect(described_class.new(mr.target_project).execute(commits))
           .to be_empty
@@ -62,7 +66,7 @@ RSpec.describe MergeRequests::OldestPerCommitFinder, feature_category: :code_rev
           merge_commit_sha: sha
         )
 
-        commits = [double(:commit, id: sha)]
+        commits = [instance_double(Commit, id: sha)]
 
         # These expectations are set so we're certain that the merge commit SHAs (if
         # a matching merge request is found) aren't also used for finding MRs
@@ -85,7 +89,7 @@ RSpec.describe MergeRequests::OldestPerCommitFinder, feature_category: :code_rev
           squash_commit_sha: sha
         )
 
-        commits = [double(:commit, id: sha)]
+        commits = [instance_double(Commit, id: sha)]
 
         expect(MergeRequestDiffCommit)
           .not_to receive(:oldest_merge_request_id_per_commit)
@@ -107,7 +111,7 @@ RSpec.describe MergeRequests::OldestPerCommitFinder, feature_category: :code_rev
           merge_commit_sha: sha2
         )
 
-        commits = [double(:commit1, id: sha1), double(:commit2, id: sha2)]
+        commits = [instance_double(Commit, id: sha1), instance_double(Commit, id: sha2)]
 
         expect(MergeRequestDiffCommit)
           .not_to receive(:oldest_merge_request_id_per_commit)
@@ -130,7 +134,7 @@ RSpec.describe MergeRequests::OldestPerCommitFinder, feature_category: :code_rev
           merged_commit_sha: sha
         )
 
-        commits = [double(:commit1, id: sha)]
+        commits = [instance_double(Commit, id: sha)]
 
         expect(MergeRequestDiffCommit)
           .not_to receive(:oldest_merge_request_id_per_commit)
@@ -153,7 +157,7 @@ RSpec.describe MergeRequests::OldestPerCommitFinder, feature_category: :code_rev
         mr2 = create(:merge_request, :merged, target_project: project)
         create_commit(mr2.merge_request_diff, sha, create_metadata: with_metadata)
 
-        commits = [double(:commit, id: sha)]
+        commits = [instance_double(Commit, id: sha)]
 
         expect(described_class.new(project).execute(commits)).to eq(sha => mr1)
       end
@@ -178,9 +182,27 @@ RSpec.describe MergeRequests::OldestPerCommitFinder, feature_category: :code_rev
       )
     end
 
+    it 'prefers the merge request that generated the commit over a newer one that carries it' do
+      sha = Digest::SHA1.hexdigest('foo')
+
+      introducing_mr = create(:merge_request, :merged, target_project: project)
+      create(:merge_request_generated_ref_commit,
+        project: project, merge_request: introducing_mr, commit_sha: sha)
+
+      # A later merge request promotes the same commit onto another branch, so
+      # its diff carries the SHA too. The changelog must still credit the
+      # merge request that introduced it.
+      promoting_mr = create(:merge_request, :merged, target_project: project)
+      create_commit(promoting_mr.merge_request_diff, sha, create_metadata: true)
+
+      commits = [instance_double(Commit, id: sha)]
+
+      expect(described_class.new(project).execute(commits)).to eq(sha => introducing_mr)
+    end
+
     context 'when SHAs are only present in `merge_request_diff_commits` table' do
       before do
-        stub_feature_flags(mr_diff_commits_read_new_table: false)
+        stub_read_new_commits_table(false)
       end
 
       it_behaves_like 'finder for oldest MR per commit'
@@ -192,7 +214,7 @@ RSpec.describe MergeRequests::OldestPerCommitFinder, feature_category: :code_rev
 
     context 'when SHAs are present in both tables' do
       before do
-        stub_feature_flags(mr_diff_commits_read_new_table: false)
+        stub_read_new_commits_table(false)
       end
 
       it 'returns a Hash mapping commit SHAs to their oldest merge requests' do
@@ -211,9 +233,9 @@ RSpec.describe MergeRequests::OldestPerCommitFinder, feature_category: :code_rev
         create_commit(mr2_diff, sha2, position: 1, create_metadata: false)
 
         commits = [
-          double(:commit, id: sha1),
-          double(:commit, id: sha2),
-          double(:commit, id: sha3)
+          instance_double(Commit, id: sha1),
+          instance_double(Commit, id: sha2),
+          instance_double(Commit, id: sha3)
         ]
 
         expect(described_class.new(project).execute(commits)).to eq(

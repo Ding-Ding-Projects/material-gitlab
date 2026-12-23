@@ -75,6 +75,13 @@ RSpec.describe Sbom::SyncGroupArchivedStatusService, feature_category: :dependen
       end
     end
 
+    describe 'Elasticsearch reindexing', :elastic_helpers do
+      let_it_be(:occurrence_ref) { create(:sbom_occurrence_ref, project: project_1, occurrence: sbom_occurrence_1) }
+      let(:reindex) { sync }
+
+      it_behaves_like 'tracks sbom occurrence refs for reindexing'
+    end
+
     it 'does not have N+1 queries' do
       control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
         described_class.new(group_id).execute

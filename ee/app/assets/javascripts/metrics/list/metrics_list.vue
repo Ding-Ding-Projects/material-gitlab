@@ -49,14 +49,6 @@ export default {
     ObservabilityNoDataEmptyState,
   },
   mixins: [InternalEvents.mixin()],
-  i18n: {
-    searchInputPlaceholder: s__('ObservabilityMetrics|Search metrics…'),
-    pageTitle: s__(`ObservabilityMetrics|Metrics`),
-    description: s__(
-      `ObservabilityMetrics|Track health data from your systems. Send metric data to this project using OpenTelemetry. %{docsLink}`,
-    ),
-    docsLinkText: s__(`ObservabilityMetrics|Learn more.`),
-  },
   docsLink: `${DOCS_URL}/development/metrics`,
   props: {
     observabilityClient: {
@@ -178,12 +170,18 @@ export default {
     <url-sync :query="query" />
 
     <header>
-      <page-heading :heading="$options.i18n.pageTitle">
+      <page-heading :heading="s__('ObservabilityMetrics|Metrics')">
         <template #description>
-          <gl-sprintf :message="$options.i18n.description">
+          <gl-sprintf
+            :message="
+              s__(
+                'ObservabilityMetrics|Track health data from your systems. Send metric data to this project using OpenTelemetry. %{docsLink}',
+              )
+            "
+          >
             <template #docsLink>
               <gl-link target="_blank" :href="$options.docsLink">
-                <span>{{ $options.i18n.docsLinkText }}</span>
+                <span>{{ s__('ObservabilityMetrics|Learn more.') }}</span>
               </gl-link>
             </template>
           </gl-sprintf>
@@ -199,9 +197,9 @@ export default {
         recent-searches-storage-key="recent-metrics-filter-search"
         namespace="metrics-list-filtered-search"
         :tokens="tokens"
-        :search-input-placeholder="$options.i18n.searchInputPlaceholder"
+        :search-input-placeholder="s__('ObservabilityMetrics|Search metrics…')"
         terms-as-tokens
-        @onFilter="onFilter"
+        @on-filter="onFilter"
       />
     </div>
 

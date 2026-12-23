@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::ActiveContext::Code::AdHocIndexingWorker, feature_category: :global_search do
+RSpec.describe Ai::ActiveContext::Code::AdHocIndexingWorker, feature_category: :semantic_code_search do
   let_it_be(:root_namespace) { create(:group) }
   let_it_be(:project) { create(:project, namespace: create(:group, parent: root_namespace)) }
   let_it_be(:connection) do
@@ -100,10 +100,11 @@ RSpec.describe Ai::ActiveContext::Code::AdHocIndexingWorker, feature_category: :
 
             context 'when repository record already exists in deleted state' do
               before do
-                existing_repository.update!(state: :deleted, delete_reason: 'test_reason')
+                existing_repository.update!(state: :deleted, delete_reason: 'test_reason', last_commit: 'abc123')
               end
 
-              it 'updates the repository state to pending, clears delete_reason, and enqueues RepositoryIndexWorker' do
+              it 'updates the repository state to pending, clears delete_reason and last_commit, ' \
+                'and enqueues RepositoryIndexWorker' do
                 expect(Ai::ActiveContext::Code::RepositoryIndexWorker).to receive(:perform_async)
                   .with(existing_repository.id)
 
@@ -112,6 +113,44 @@ RSpec.describe Ai::ActiveContext::Code::AdHocIndexingWorker, feature_category: :
                 existing_repository.reload
                 expect(existing_repository.state).to eq('pending')
                 expect(existing_repository.delete_reason).to be_nil
+                expect(existing_repository.last_commit).to be_nil
+                expect(existing_repository.enabled_namespace_id).to eq(enabled_namespace.id)
+              end
+
+              context 'when the repository record has a stale enabled namespace' do
+                before do
+                  existing_repository.update_column(:enabled_namespace_id, non_existing_record_id)
+                end
+
+                it 'links the repository to the enabled namespace and enqueues RepositoryIndexWorker' do
+                  expect(Ai::ActiveContext::Code::RepositoryIndexWorker).to receive(:perform_async)
+                    .with(existing_repository.id)
+
+                  expect { perform }.not_to change { Ai::ActiveContext::Code::Repository.count }
+
+                  existing_repository.reload
+                  expect(existing_repository.state).to eq('pending')
+                  expect(existing_repository.enabled_namespace_id).to eq(enabled_namespace.id)
+                end
+              end
+
+              context 'when the repository record has no enabled namespace' do
+                before do
+                  existing_repository.update_column(:enabled_namespace_id, nil)
+                end
+
+                it 'links the repository to the enabled namespace and enqueues RepositoryIndexWorker' do
+                  expect(Ai::ActiveContext::Code::RepositoryIndexWorker).to receive(:perform_async)
+                    .with(existing_repository.id)
+
+                  expect { perform }.not_to change { Ai::ActiveContext::Code::Repository.count }
+
+                  existing_repository.reload
+                  expect(existing_repository.state).to eq('pending')
+                  expect(existing_repository.delete_reason).to be_nil
+                  expect(existing_repository.last_commit).to be_nil
+                  expect(existing_repository.enabled_namespace_id).to eq(enabled_namespace.id)
+                end
               end
             end
           end

@@ -16,7 +16,7 @@ module Elastic
       include CronjobQueue # rubocop:disable Scalability/CronWorkerContext
     end
 
-    def perform(shard_number = nil)
+    def perform(shard_number = nil, max_score = nil)
       return false unless Gitlab::CurrentSettings.elasticsearch_indexing?
 
       return false if ::Gitlab::CurrentSettings.advanced_search_indexing_paused?
@@ -29,7 +29,7 @@ module Elastic
       end
 
       if shard_number
-        process_shard(shard_number)
+        process_shard(shard_number, max_score)
       else
         schedule_shards
       end
@@ -43,15 +43,18 @@ module Elastic
       logger.info(structured_payload(message: message))
     end
 
-    def process_shard(shard_number)
+    def process_shard(shard_number, max_score = nil)
+      options = { shards: [shard_number] }
+      options[:max_scores] = { shard_number => max_score } if max_score
+
       in_lock("#{self.class.name.underscore}/shard/#{shard_number}", ttl: 10.minutes, retries: 10, sleep_sec: 1) do
-        service.execute(shards: [shard_number]).tap do |records_count, failures_count|
+        service.execute(**options).tap do |records_count, failures_count|
           log_extra_metadata_on_done(:records_count, records_count)
           log_extra_metadata_on_done(:shard_number, shard_number)
 
           # Requeue current worker if the queue isn't empty
           if should_requeue?(records_count: records_count, failures_count: failures_count)
-            self.class.perform_in(RESCHEDULE_INTERVAL, shard_number)
+            with_job_args(shard_number) { |args| self.class.perform_in(RESCHEDULE_INTERVAL, *args) }
           end
         end
       end
@@ -59,8 +62,12 @@ module Elastic
 
     def schedule_shards
       Elastic::ProcessBookkeepingService::SHARDS.each do |shard_number|
-        self.class.perform_async(shard_number)
+        with_job_args(shard_number) { |args| self.class.perform_async(*args) }
       end
+    end
+
+    def with_job_args(shard_number)
+      yield [shard_number]
     end
 
     def legacy_lock_exists?

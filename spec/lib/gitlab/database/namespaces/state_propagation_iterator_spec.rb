@@ -7,20 +7,22 @@ RSpec.describe Gitlab::Database::Namespaces::StatePropagationIterator, feature_c
   let_it_be_with_reload(:subgroup1) { create(:group, parent: group) }
   let_it_be_with_reload(:subgroup2) { create(:group, parent: group) }
   let_it_be_with_reload(:subsubgroup1) { create(:group, parent: subgroup1) }
-  let_it_be(:subsubgroup2) { create(:group, parent: subgroup1) }
+  let_it_be_with_reload(:subsubgroup2) { create(:group, parent: subgroup1) }
   let_it_be(:project1) { create(:project, namespace: subsubgroup1) }
   let_it_be(:project2) { create(:project, namespace: subgroup2) }
   let_it_be(:project3) { create(:project, namespace: subsubgroup2) }
 
   let(:namespace_id) { group.id }
   let(:state_filter) { [:ancestor_inherited] }
+  let(:options) { {} }
   let(:cursor) { { current_id: namespace_id, depth: [namespace_id] } }
 
   def collected_ids
     [].tap do |ids|
       described_class.new(
         cursor: cursor,
-        state_filter: state_filter
+        state_filter: state_filter,
+        options: options
       ).each_batch(of: 3) do |batch_ids|
         ids.concat(batch_ids)
       end
@@ -64,8 +66,17 @@ RSpec.describe Gitlab::Database::Namespaces::StatePropagationIterator, feature_c
         group.update!(state: :archived)
       end
 
-      it 'does not yield the root' do
-        expect(collected_ids).to be_empty
+      it 'still walks the overwritable descendants' do
+        expect(collected_ids).to eq([
+          group.id,
+          subgroup1.id,
+          subsubgroup1.id,
+          project1.project_namespace_id,
+          subsubgroup2.id,
+          project3.project_namespace_id,
+          subgroup2.id,
+          project2.project_namespace_id
+        ])
       end
     end
 
@@ -91,11 +102,134 @@ RSpec.describe Gitlab::Database::Namespaces::StatePropagationIterator, feature_c
     end
   end
 
+  describe '#each_batch with preserve_descendants_deletion' do
+    def schedule_own_deletion(namespace)
+      namespace.namespace_details.update!(deletion_scheduled_at: Time.current)
+    end
+
+    context 'when the option is enabled' do
+      let(:options) { { preserve_descendants_deletion: true } }
+
+      context 'when a subgroup scheduled its own deletion' do
+        before do
+          schedule_own_deletion(subgroup1)
+        end
+
+        it 'prunes the subgroup and its subtree while still visiting later siblings' do
+          expect(collected_ids).to eq([
+            group.id,
+            subgroup2.id,
+            project2.project_namespace_id
+          ])
+        end
+      end
+
+      context 'when a later sibling scheduled its own deletion' do
+        before do
+          schedule_own_deletion(subsubgroup2)
+        end
+
+        it 'prunes only that sibling and its subtree' do
+          expect(collected_ids).to eq([
+            group.id,
+            subgroup1.id,
+            subsubgroup1.id,
+            project1.project_namespace_id,
+            subgroup2.id,
+            project2.project_namespace_id
+          ])
+        end
+      end
+
+      context 'when the root has deletion_scheduled_at set' do
+        before do
+          schedule_own_deletion(group)
+        end
+
+        it 'does not treat the root as a boundary' do
+          expect(collected_ids).to eq([
+            group.id,
+            subgroup1.id,
+            subsubgroup1.id,
+            project1.project_namespace_id,
+            subsubgroup2.id,
+            project3.project_namespace_id,
+            subgroup2.id,
+            project2.project_namespace_id
+          ])
+        end
+      end
+
+      context 'when an ancestor on the cursor path schedules its own deletion mid-iteration' do
+        it 'rewinds past its subtree', :aggregate_failures do
+          batches = []
+          described_class.new(
+            cursor: cursor,
+            state_filter: state_filter,
+            options: options
+          ).each_batch(of: 3) do |ids|
+            batches << ids.dup
+            schedule_own_deletion(subgroup1) if batches.size == 1
+          end
+
+          all_ids = batches.flatten
+
+          expect(all_ids.first(4)).to eq([group.id, subgroup1.id, subsubgroup1.id, project1.project_namespace_id])
+          expect(all_ids).not_to include(subsubgroup2.id, project3.project_namespace_id)
+          expect(all_ids).to include(subgroup2.id, project2.project_namespace_id)
+        end
+
+        context 'when the next sibling also scheduled its own deletion' do
+          before do
+            schedule_own_deletion(subgroup2)
+          end
+
+          it 'does not resume from that sibling' do
+            all_ids = []
+            described_class.new(
+              cursor: cursor,
+              state_filter: state_filter,
+              options: options
+            ).each_batch(of: 3) do |ids|
+              all_ids.concat(ids)
+              schedule_own_deletion(subgroup1) if all_ids.size == ids.size
+            end
+
+            expect(all_ids).not_to include(subgroup2.id, project2.project_namespace_id)
+          end
+        end
+      end
+    end
+
+    context 'when the option is disabled' do
+      before do
+        schedule_own_deletion(subgroup1)
+      end
+
+      it 'still visits namespaces that have deletion_scheduled_at set' do
+        expect(collected_ids).to eq([
+          group.id,
+          subgroup1.id,
+          subsubgroup1.id,
+          project1.project_namespace_id,
+          subsubgroup2.id,
+          project3.project_namespace_id,
+          subgroup2.id,
+          project2.project_namespace_id
+        ])
+      end
+    end
+  end
+
   describe '#each_batch with cursor rewind' do
+    let(:on_rewind) { instance_double(Proc, call: nil) }
+
     let(:iterator) do
       described_class.new(
         cursor: cursor,
-        state_filter: state_filter
+        state_filter: state_filter,
+        on_rewind: on_rewind,
+        options: options
       )
     end
 
@@ -131,6 +265,47 @@ RSpec.describe Gitlab::Database::Namespaces::StatePropagationIterator, feature_c
           project1.project_namespace_id
         ])
       end
+
+      it 'calls on_rewind once' do
+        run_with_mutation do |seen|
+          subgroup1.update!(state: :archived) if seen.size == 1
+        end
+
+        expect(on_rewind).to have_received(:call).once
+      end
+
+      context 'without an on_rewind callback' do
+        let(:on_rewind) { nil }
+
+        it 'still rewinds past the boundary' do
+          batches = run_with_mutation do |seen|
+            subgroup1.update!(state: :archived) if seen.size == 1
+          end
+
+          expect(batches.flat_map { |b| b[:ids] }).to include(subgroup2.id)
+        end
+      end
+    end
+
+    context 'when the cursor is rewound past a boundary' do
+      it 'logs the rewind' do
+        allow(Gitlab::AppLogger).to receive(:info).and_call_original
+        # The second batch ends at project3 ([group, subgroup1, subsubgroup2, project3]) and
+        # rewinds to subgroup1's next sibling ([group, subgroup2]).
+        expect(Gitlab::AppLogger).to receive(:info).with(hash_including(
+          Labkit::Fields::CLASS_NAME => 'Gitlab::Database::Namespaces::StatePropagationIterator',
+          Labkit::Fields::LOG_MESSAGE => 'Namespace state propagation cursor rewound',
+          Labkit::Fields::GL_NAMESPACE_ID => group.id,
+          'boundary_id' => subgroup1.id,
+          'boundary_state' => 'archived',
+          'depth_before' => 4,
+          'depth_after' => 2
+        )).once
+
+        run_with_mutation do |seen|
+          subgroup1.update!(state: :archived) if seen.size == 1
+        end
+      end
     end
 
     context 'when multiple ancestors on the cursor path become boundaries' do
@@ -154,34 +329,6 @@ RSpec.describe Gitlab::Database::Namespaces::StatePropagationIterator, feature_c
       end
     end
 
-    context 'when the propagation root itself becomes a boundary mid-iteration' do
-      it 'halts iteration entirely without yielding further batches', :aggregate_failures do
-        batches = run_with_mutation do |seen|
-          group.update!(state: :archived) if seen.size == 1
-        end
-
-        # Only the pre-mutation batch is yielded; once the root is the
-        # boundary there's nowhere to rewind to, so iteration stops.
-        expect(batches.size).to eq(1)
-        expect(batches.first[:ids]).to include(group.id)
-      end
-
-      context 'and the cursor was constructed with a stringified current_id' do
-        let(:cursor) { { current_id: namespace_id.to_s, depth: [namespace_id] } }
-
-        it 'still halts iteration when the root becomes the boundary', :aggregate_failures do
-          batches = run_with_mutation do |seen|
-            group.update!(state: :archived) if seen.size == 1
-          end
-
-          # Same termination behaviour regardless of input type; the root
-          # check must compare against the normalised (integer) cursor.
-          expect(batches.size).to eq(1)
-          expect(batches.first[:ids]).to include(group.id)
-        end
-      end
-    end
-
     context 'when no concurrent state change occurs' do
       it 'yields the same ids as a plain (non-rewinding) traversal' do
         batches = run_with_mutation
@@ -197,6 +344,12 @@ RSpec.describe Gitlab::Database::Namespaces::StatePropagationIterator, feature_c
           subgroup2.id,
           project2.project_namespace_id
         ])
+      end
+
+      it 'does not call on_rewind' do
+        run_with_mutation
+
+        expect(on_rewind).not_to have_received(:call)
       end
     end
 
@@ -249,6 +402,17 @@ RSpec.describe Gitlab::Database::Namespaces::StatePropagationIterator, feature_c
         # the pre-mutation batch is yielded.
         expect(batches.size).to eq(1)
         expect(all_ids).not_to include(subgroup2.id, project2.project_namespace_id)
+      end
+
+      it 'does not call on_rewind' do
+        run_with_mutation do |seen|
+          if seen.size == 1
+            subgroup1.update!(state: :archived)
+            subgroup2.update!(state: :archived)
+          end
+        end
+
+        expect(on_rewind).not_to have_received(:call)
       end
     end
 

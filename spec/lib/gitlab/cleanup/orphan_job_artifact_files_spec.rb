@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Cleanup::OrphanJobArtifactFiles do
+RSpec.describe Gitlab::Cleanup::OrphanJobArtifactFiles, feature_category: :job_artifacts do
   let(:null_logger) { Logger.new('/dev/null') }
 
   subject(:cleanup) { described_class.new(logger: null_logger) }
@@ -24,12 +24,14 @@ RSpec.describe Gitlab::Cleanup::OrphanJobArtifactFiles do
   it 'errors when invalid niceness is given' do
     allow(Gitlab::Utils).to receive(:which).with('ionice').and_return('/fake/ionice')
     cleanup = described_class.new(logger: null_logger, niceness: 'FooBar')
+    allow(cleanup).to receive(:system).and_return(true)
 
     expect { cleanup.run! }.to raise_error('Invalid niceness')
   end
 
   it 'passes correct arguments to ionice' do
     allow(Gitlab::Utils).to receive(:which).with('ionice').and_return('/fake/ionice')
+    allow(cleanup).to receive(:system).and_return(true)
     expect(Open3).to receive(:popen3).with('/fake/ionice', '-c', any_args)
     cleanup.run!
   end
@@ -40,7 +42,7 @@ RSpec.describe Gitlab::Cleanup::OrphanJobArtifactFiles do
 
     cleaned = []
 
-    expect(cleanup).to receive(:find_artifacts).and_wrap_original do |original_method, *args, &block|
+    expect(cleanup).to receive(:find_artifacts).and_wrap_original do |original_method, *args|
       original_method.call(*args) { |dir| cleaned << dir }
     end
 
@@ -55,7 +57,7 @@ RSpec.describe Gitlab::Cleanup::OrphanJobArtifactFiles do
     # deeper than job artifacts, and .dirname would not match
     artifact_directory = artifact.file.relative_path.to_s.split('/')[0...6].join('/')
 
-    expect(cleanup).to receive(:find_artifacts).and_wrap_original do |original_method, *args, &block|
+    expect(cleanup).to receive(:find_artifacts).and_wrap_original do |original_method, *args|
       # this can either _not_ yield at all, or yield with any other file
       # except the one that we're explicitly excluding
       original_method.call(*args) { |path| expect(path).not_to match(artifact_directory) }

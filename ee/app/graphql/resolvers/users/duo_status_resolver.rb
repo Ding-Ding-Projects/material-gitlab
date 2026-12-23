@@ -10,8 +10,7 @@ module Resolvers
       end
 
       def resolve(**args)
-        return unless object.service_account?
-        return unless object.composite_identity_enforced?
+        return unless object.composite_ai_service_account?
 
         context[:duo_status_parent] = args[:parent]
 

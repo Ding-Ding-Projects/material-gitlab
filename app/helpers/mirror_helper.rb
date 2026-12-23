@@ -11,6 +11,10 @@ module MirrorHelper
     }
   end
 
+  def mirror_settings_unavailable_message
+    _('Mirror settings are only available to GitLab administrators.')
+  end
+
   def pull_mirror_lfs_sync_message
     template = _(
       'Pull mirrors will only create LFS objects if LFS is %{docs_link_start}enabled ' \

@@ -8,10 +8,10 @@ module PullMirrors
 
     idempotent!
     data_consistency :sticky
-    feature_category :source_code_management
+    feature_category :repository_services
 
     def handle_event(event)
-      namespace = Namespace.find_by_id(event.data[:namespace_id])
+      namespace = Namespace.find_by_id(event.event_data[:namespace_id])
 
       return if namespace.blank?
 

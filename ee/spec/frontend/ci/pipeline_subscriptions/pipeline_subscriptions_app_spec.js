@@ -142,49 +142,61 @@ describe('Pipeline subscriptions app', () => {
   });
 
   describe('failures', () => {
-    it('shows error alert when upstream subscriptions query fetch fails', async () => {
-      createComponent([
-        [getUpstreamSubscriptions, failedHandler],
-        [getDownstreamSubscriptions, downstreamHandler],
-      ]);
+    describe('when upstream subscriptions query fetch fails', () => {
+      beforeEach(async () => {
+        createComponent([
+          [getUpstreamSubscriptions, failedHandler],
+          [getDownstreamSubscriptions, downstreamHandler],
+        ]);
 
-      await waitForPromises();
+        await waitForPromises();
+      });
 
-      expect(createAlert).toHaveBeenCalledWith({
-        message: 'An error occurred while fetching upstream pipeline subscriptions.',
+      it('shows error alert', () => {
+        expect(createAlert).toHaveBeenCalledWith({
+          message: 'An error occurred while fetching upstream pipeline subscriptions.',
+        });
       });
     });
 
-    it('shows error alert when downstream subscriptions query fetch fails', async () => {
-      createComponent([
-        [getUpstreamSubscriptions, upstreamHanlder],
-        [getDownstreamSubscriptions, failedHandler],
-      ]);
+    describe('when downstream subscriptions query fetch fails', () => {
+      beforeEach(async () => {
+        createComponent([
+          [getUpstreamSubscriptions, upstreamHanlder],
+          [getDownstreamSubscriptions, failedHandler],
+        ]);
 
-      await waitForPromises();
+        await waitForPromises();
+      });
 
-      expect(createAlert).toHaveBeenCalledWith({
-        message: 'An error occurred while fetching downstream pipeline subscriptions.',
+      it('shows error alert', () => {
+        expect(createAlert).toHaveBeenCalledWith({
+          message: 'An error occurred while fetching downstream pipeline subscriptions.',
+        });
       });
     });
 
-    it('shows error alert when delete pipeline subscription mutation fails', async () => {
-      createComponent([
-        [getUpstreamSubscriptions, upstreamHanlder],
-        [getDownstreamSubscriptions, downstreamHandler],
-        [deletePipelineSubscription, failedHandler],
-      ]);
+    describe('when delete pipeline subscription mutation fails', () => {
+      beforeEach(async () => {
+        createComponent([
+          [getUpstreamSubscriptions, upstreamHanlder],
+          [getDownstreamSubscriptions, downstreamHandler],
+          [deletePipelineSubscription, failedHandler],
+        ]);
 
-      await waitForPromises();
+        await waitForPromises();
 
-      findTables().at(0).vm.$emit('show-modal', mockId);
+        findTables().at(0).vm.$emit('show-modal', mockId);
 
-      findModal().vm.$emit('delete-confirmed');
+        findModal().vm.$emit('delete-confirmed');
 
-      await waitForPromises();
+        await waitForPromises();
+      });
 
-      expect(createAlert).toHaveBeenCalledWith({
-        message: 'An error occurred while deleting this pipeline subscription.',
+      it('shows error alert', () => {
+        expect(createAlert).toHaveBeenCalledWith({
+          message: 'An error occurred while deleting this pipeline subscription.',
+        });
       });
     });
   });

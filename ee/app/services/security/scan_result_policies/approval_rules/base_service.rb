@@ -44,25 +44,9 @@ module Security
         def protected_branch_ids(approval_policy_rule)
           service = Security::SecurityOrchestrationPolicies::PolicyBranchesService.new(project: project)
           rule_content = approval_policy_rule.content.deep_symbolize_keys
-          applicable_branches = service.scan_result_branches([rule_content])
-          overlap_enabled = Feature.enabled?(:wildcard_pattern_overlap_for_mrap, project)
-          policy_matchers = if overlap_enabled
-                              (rule_content[:branches] || []).map do |pattern|
-                                RefMatcher.new(pattern)
-                              end
-                            else
-                              []
-                            end
-
-          protected_branches = project.all_protected_branches.select do |protected_branch|
-            # Existing: match via literal branch name intermediaries
-            applicable_branches.any? { |branch| protected_branch.matches?(branch) } ||
-              # New: direct pattern-to-pattern overlap check for wildcard matching
-              policy_matchers.any? { |matcher| matcher.overlaps?(protected_branch.name) }
-          end
 
           # rubocop:disable Database/AvoidUsingPluckWithoutLimit, CodeReuse/ActiveRecord -- protected branches will be limited
-          protected_branches.pluck(:id)
+          service.protected_branches_for(rule_content).pluck(:id)
           # rubocop:enable Database/AvoidUsingPluckWithoutLimit, CodeReuse/ActiveRecord
         end
 
@@ -103,7 +87,9 @@ module Security
         end
 
         def log_service_failure(event, approval_policy_rule, scan_result_policy_read, action_index, errors)
-          Gitlab::AppJsonLogger.debug(
+          count_save_failure(event)
+
+          Gitlab::AppJsonLogger.warn(
             build_structured_payload(
               event: event,
               project_id: project.id,
@@ -111,9 +97,26 @@ module Security
               scan_result_policy_read_id: scan_result_policy_read.id,
               approval_policy_rule_id: approval_policy_rule.id,
               action_index: action_index,
-              errors: errors
+              errors: error_messages(errors)
             )
           )
+        end
+
+        def count_save_failure(event)
+          ::Gitlab::Metrics.counter(
+            :gitlab_security_policies_approval_rule_save_failures_total,
+            'Number of failed approval policy rule saves during policy sync, by event'
+          ).increment(event: event)
+        end
+
+        # Rule validation errors arrive as `{ attribute => [messages] }`. Log strings only,
+        # so the `errors` field keeps one type in the log index.
+        def error_messages(errors)
+          errors.flat_map do |error|
+            next error.to_s unless error.is_a?(Hash)
+
+            error.flat_map { |attribute, messages| Array.wrap(messages).map { |message| "#{attribute} #{message}" } }
+          end
         end
 
         def approval_actions

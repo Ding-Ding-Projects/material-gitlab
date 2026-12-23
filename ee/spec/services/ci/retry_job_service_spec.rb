@@ -151,4 +151,158 @@ RSpec.describe Ci::RetryJobService, feature_category: :continuous_integration do
       end
     end
   end
+
+  describe '#execute for an automatic retry by the security policy bot' do
+    let_it_be_with_reload(:project) { create(:project) }
+    let_it_be(:bot) { create(:user, :security_policy_bot) }
+
+    let(:current_user) { bot }
+    let(:job_user) { bot }
+    let(:auto_retry) { true }
+    let(:variables) { [] }
+    let(:source) { :pipeline_execution_policy_schedule }
+    let(:pipeline) { create(:ci_pipeline, project: project, source: source, user: job_user) }
+    let(:build) { create(:ee_ci_build, :failed, pipeline: pipeline, user: job_user) }
+
+    subject(:execute) do
+      described_class.new(project, current_user, rate_limit: false, auto_retry: auto_retry)
+        .execute(build, variables: variables)
+    end
+
+    before_all do
+      project.add_guest(bot)
+    end
+
+    shared_examples 'denies the retry' do
+      it 'raises an access denied error' do
+        expect { execute }.to raise_error(Gitlab::Access::AccessDeniedError)
+      end
+    end
+
+    where(source: %i[pipeline_execution_policy_schedule security_orchestration_policy])
+
+    with_them do
+      it 'retries the job as the bot', :aggregate_failures do
+        response = execute
+
+        expect(response).to be_success
+        expect(response[:job]).to be_persisted
+        expect(response[:job].user).to eq(bot)
+        expect(build.reload).to be_retried
+      end
+    end
+
+    context 'when the ref is protected' do
+      before do
+        create(:protected_branch, project: project, name: pipeline.ref)
+      end
+
+      it 'retries the job' do
+        expect(execute).to be_success
+      end
+    end
+
+    context 'when the job deploys to a protected environment the bot cannot deploy to' do
+      let(:environment) { create(:environment, project: project, name: 'production') }
+      let(:build) do
+        create(:ee_ci_build, :failed, pipeline: pipeline, user: job_user, environment: environment.name)
+      end
+
+      before do
+        stub_licensed_features(protected_environments: true)
+        create(:protected_environment, name: environment.name, project: project)
+      end
+
+      it 'drops the retried job', :aggregate_failures do
+        new_job = execute[:job]
+
+        expect(new_job).to be_failed
+        expect(new_job.failure_reason).to eq('protected_environment_failure')
+      end
+    end
+
+    context 'when the project is archived' do
+      before do
+        project.update!(archived: true)
+      end
+
+      it_behaves_like 'denies the retry'
+    end
+
+    context 'when the retry is not automatic' do
+      let(:auto_retry) { false }
+
+      it_behaves_like 'denies the retry'
+    end
+
+    context 'when variables are passed' do
+      let(:variables) { [{ key: 'FOO', secret_value: 'bar' }] }
+
+      it_behaves_like 'denies the retry'
+    end
+
+    context 'when the pipeline was not created by a security policy' do
+      where(source: %i[push schedule web api ondemand_dast_scan container_registry_push parent_pipeline])
+
+      with_them do
+        it_behaves_like 'denies the retry'
+      end
+    end
+
+    context 'when the job belongs to another user' do
+      let(:job_user) { user }
+
+      it_behaves_like 'denies the retry'
+    end
+
+    context 'when the job has no user' do
+      let(:current_user) { nil }
+      let(:job_user) { nil }
+
+      it_behaves_like 'denies the retry'
+    end
+
+    context 'when the current user is not a bot' do
+      let(:current_user) { user }
+      let(:job_user) { user }
+
+      it 'retries the job through the regular permission check' do
+        expect(execute).to be_success
+      end
+    end
+
+    context 'when the bot is not the security policy bot of the project' do
+      let_it_be(:other_bot) { create(:user, :security_policy_bot) }
+
+      let(:current_user) { other_bot }
+      let(:job_user) { other_bot }
+
+      # Stubbed instead of adding other_bot as a member: project.security_policy_bot
+      # takes any member policy bot, so a second one would make the guard nondeterministic.
+      before do
+        stub_ability(other_bot, project, create_pipeline: true)
+      end
+
+      it_behaves_like 'denies the retry'
+    end
+
+    context 'when identity verification denies the bot' do
+      before do
+        allow_next_instance_of(::Users::IdentityVerification::AuthorizeCi) do |authorize|
+          allow(authorize).to receive(:authorize_run_jobs!)
+            .and_raise(::Users::IdentityVerification::Error, 'Identity verification is required')
+        end
+      end
+
+      it_behaves_like 'denies the retry'
+    end
+
+    context 'when the auto_retry_security_policy_bot_jobs feature flag is disabled' do
+      before do
+        stub_feature_flags(auto_retry_security_policy_bot_jobs: false)
+      end
+
+      it_behaves_like 'denies the retry'
+    end
+  end
 end

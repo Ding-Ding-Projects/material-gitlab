@@ -47,7 +47,7 @@ RSpec.describe 'Login', :with_current_organization, :clean_gitlab_redis_sessions
 
     it 'does not show flash messages when login page' do
       visit root_path
-      expect(page).not_to have_content('Sign in or sign up before continuing.')
+      expect(page).to have_no_content('Sign in or sign up before continuing.')
     end
   end
 end

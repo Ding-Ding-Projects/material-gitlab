@@ -38,6 +38,14 @@ RSpec.describe 'Create a maven virtual registry', feature_category: :virtual_reg
     stub_licensed_features(packages_virtual_registry: true)
   end
 
+  it_behaves_like 'authorizing granular token permissions for GraphQL',
+    :create_maven_virtual_registry do
+    let(:user) { current_user }
+    let(:boundary_object) { group }
+    let(:mutation) { maven_virtual_registry_mutation }
+    let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+  end
+
   shared_examples 'returning error message' do
     let(:mutation) { maven_virtual_registry_mutation }
     let(:error_msg) do
@@ -88,5 +96,15 @@ RSpec.describe 'Create a maven virtual registry', feature_category: :virtual_reg
     end
 
     it_behaves_like 'returning error message'
+  end
+
+  context 'when group_path is omitted' do
+    it_behaves_like 'returning error message' do
+      let(:mutation) { maven_virtual_registry_mutation(mutation_params.except(:group_path)) }
+      let(:error_msg) do
+        "Variable $mavenVirtualRegistryCreateInput of type MavenVirtualRegistryCreateInput! " \
+          "was provided invalid value for groupPath (Expected value to not be null)"
+      end
+    end
   end
 end

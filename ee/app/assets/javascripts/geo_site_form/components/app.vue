@@ -7,13 +7,8 @@ import GeoSiteForm from './geo_site_form.vue';
 export default {
   name: 'GeoSiteFormApp',
   i18n: {
-    editGeoSite: s__('Geo|Edit Geo Site'),
-    addGeoSite: s__('Geo|Add New Site'),
     primary: s__('Geo|Primary'),
     secondary: s__('Geo|Secondary'),
-    subTitle: s__(
-      'Geo|Configure various settings for your %{siteType} site. %{linkStart}Learn more%{linkEnd}',
-    ),
   },
   components: {
     GeoSiteForm,
@@ -41,7 +36,7 @@ export default {
       return this.site && this.site.primary;
     },
     pageTitle() {
-      return this.site ? this.$options.i18n.editGeoSite : this.$options.i18n.addGeoSite;
+      return this.site ? s__('Geo|Edit Geo Site') : s__('Geo|Add New Site');
     },
     pillDetails() {
       return {
@@ -73,7 +68,13 @@ export default {
         >
       </div>
       <div data-testid="site-form-subtitle">
-        <gl-sprintf :message="$options.i18n.subTitle">
+        <gl-sprintf
+          :message="
+            s__(
+              'Geo|Configure various settings for your %{siteType} site. %{linkStart}Learn more%{linkEnd}',
+            )
+          "
+        >
           <template #siteType>
             <span>{{ pageSubtitle.siteType }}</span>
           </template>

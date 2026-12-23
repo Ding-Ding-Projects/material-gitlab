@@ -8,9 +8,9 @@ describe('ee/environments/components/multiple_approval_rules_table.vue', () => {
   let wrapper;
   const { rules } = mockDeploymentFixture.data.project.deployment.approvalSummary;
 
-  const createWrapper = ({ propsData = {} } = {}) =>
+  const createWrapper = () =>
     mountExtended(MultipleApprovalRulesTable, {
-      propsData: { rules, ...propsData },
+      propsData: { rules },
       stubs: {
         GlFormRadio: stubComponent(GlFormRadio, {
           props: ['checked'],
@@ -41,19 +41,19 @@ describe('ee/environments/components/multiple_approval_rules_table.vue', () => {
     });
 
     it('should link to group via name', () => {
-      const { name, webUrl } = rules.find((rule) => rule.group).group;
+      const { name, webPath } = rules.find((rule) => rule.group).group;
 
       const groupLink = wrapper.findByRole('link', { name });
 
-      expect(groupLink.attributes('href')).toBe(webUrl);
+      expect(groupLink.attributes('href')).toBe(webPath);
     });
 
     it('should link user via name', () => {
-      const { name, webUrl } = rules.find((rule) => rule.user).user;
+      const { name, webPath } = rules.find((rule) => rule.user).user;
 
       const userLink = wrapper.findByRole('link', { name });
 
-      expect(userLink.attributes('href')).toBe(webUrl);
+      expect(userLink.attributes('href')).toBe(webPath);
     });
 
     it('should show access level for maintainers', () => {
@@ -88,7 +88,7 @@ describe('ee/environments/components/multiple_approval_rules_table.vue', () => {
 
         expect(avatar.props('src')).toBe(user.avatarUrl);
         expect(avatarLink.attributes()).toMatchObject({
-          href: user.webUrl,
+          href: user.webPath,
           title: user.name,
         });
       });
@@ -102,7 +102,7 @@ describe('ee/environments/components/multiple_approval_rules_table.vue', () => {
       const renderedHrefs = avatarLinks.wrappers.map((link) => link.attributes('href'));
 
       rejectedApprovals.forEach((approval) => {
-        expect(renderedHrefs).not.toContain(approval.user.webUrl);
+        expect(renderedHrefs).not.toContain(approval.user.webPath);
       });
     });
 

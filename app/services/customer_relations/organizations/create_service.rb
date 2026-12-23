@@ -16,6 +16,10 @@ module CustomerRelations
 
       private
 
+      def allowed?
+        Ability.allowed?(current_user, :create_crm_organization, group)
+      end
+
       def error_no_permissions
         error('You have insufficient permissions to create an organization for this group')
       end

@@ -23,9 +23,7 @@ module Gitlab
         def text
           message = ["**#{status_text(resource)}**"]
 
-          if resource.upvotes == 0 && resource.downvotes == 0 && resource.user_notes_count == 0
-            return message.join
-          end
+          return message.join if resource.upvotes == 0 && resource.downvotes == 0 && resource.user_notes_count == 0
 
           message << " · "
           message << ":+1: #{resource.upvotes} " unless resource.upvotes == 0
@@ -36,7 +34,7 @@ module Gitlab
         end
 
         def pretext
-          "Issue *#{resource.to_reference}* from #{project.full_name}"
+          "Issue *#{resource.to_reference}* from #{strip_markup(project.full_name)}"
         end
       end
     end

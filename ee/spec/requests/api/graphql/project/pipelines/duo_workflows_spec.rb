@@ -6,7 +6,7 @@ RSpec.describe 'Query.project(fullPath).pipelines.duoWorkflows', feature_categor
   include GraphqlHelpers
 
   let_it_be(:group) { create(:group) }
-  let_it_be(:project) { create(:project, :repository, group: group) }
+  let_it_be(:project) { create(:project, group: group) }
   let_it_be(:current_user) { create(:user, developer_of: group) }
   let_it_be(:pipeline) { create(:ci_pipeline, project: project) }
 
@@ -37,6 +37,31 @@ RSpec.describe 'Query.project(fullPath).pipelines.duoWorkflows', feature_categor
             duoWorkflows {
               nodes {
                 id
+              }
+            }
+          }
+        }
+      }
+    )
+  end
+
+  let(:pipeline_session_fields_query) do
+    %(
+      query {
+        project(fullPath: "#{project.full_path}") {
+          pipeline(iid: "#{pipeline.iid}") {
+            duoWorkflows {
+              nodes {
+                id
+                agentName
+                user {
+                  id
+                  username
+                }
+                project {
+                  id
+                  fullPath
+                }
               }
             }
           }
@@ -107,6 +132,22 @@ RSpec.describe 'Query.project(fullPath).pipelines.duoWorkflows', feature_categor
 
     expect do
       post_graphql(pipeline_query, current_user: current_user)
+    end.not_to exceed_all_query_limit(control)
+  end
+
+  it 'avoids N+1 queries for per-session fields on one pipeline', :request_store, :use_sql_query_cache do
+    create_linked_workflow(pipeline)
+
+    post_graphql(pipeline_session_fields_query, current_user: current_user)
+
+    control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
+      post_graphql(pipeline_session_fields_query, current_user: current_user)
+    end
+
+    2.times { create_linked_workflow(pipeline) }
+
+    expect do
+      post_graphql(pipeline_session_fields_query, current_user: current_user)
     end.not_to exceed_all_query_limit(control)
   end
 end

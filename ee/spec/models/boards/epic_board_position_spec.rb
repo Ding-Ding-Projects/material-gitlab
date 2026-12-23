@@ -53,13 +53,15 @@ RSpec.describe Boards::EpicBoardPosition, feature_category: :planning_views do
     end
   end
 
-  context 'relative positioning' do
+  context 'with relative positioning' do
     let_it_be(:positioning_group) { create(:group) }
     let_it_be(:positioning_board) { create(:epic_board, group: positioning_group) }
 
     it_behaves_like "a class that supports relative positioning" do
       let(:factory) { :epic_board_position }
-      let(:default_params) { { parent: positioning_board } }
+      let(:default_params) { { epic_board: positioning_board } }
+      # Each item creates an epic, and 100 items still fit in one move_nulls batch, so fewer cover the same paths.
+      let(:items_with_nil_position_sample_quantity) { 10 }
     end
   end
 end

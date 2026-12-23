@@ -4,6 +4,7 @@ require 'spec_helper'
 
 RSpec.describe Security::AnalyzerNamespaceStatus, feature_category: :security_asset_inventories do
   let_it_be(:parent) { create(:namespace) }
+  let_it_be(:group) { create(:group) }
 
   describe 'associations' do
     it { is_expected.to belong_to(:namespace) }
@@ -45,8 +46,42 @@ RSpec.describe Security::AnalyzerNamespaceStatus, feature_category: :security_as
     end
   end
 
+  describe '.status_for' do
+    subject(:status_for) { described_class.status_for(group, analyzer_type) }
+
+    let(:analyzer_type) { :sast }
+
+    context 'when no row matches the namespace and analyzer_type' do
+      it { is_expected.to be_nil }
+    end
+
+    context 'when exactly one row matches' do
+      let_it_be(:sast_status) { create(:analyzer_namespace_status, namespace: group, analyzer_type: :sast) }
+
+      it { is_expected.to eq(sast_status) }
+    end
+
+    context 'when the namespace has multiple analyzer types' do
+      let_it_be(:sast_status) { create(:analyzer_namespace_status, namespace: group, analyzer_type: :sast) }
+      let_it_be(:secret_detection_status) do
+        create(:analyzer_namespace_status, namespace: group, analyzer_type: :secret_detection)
+      end
+
+      it 'returns the row for the requested analyzer type, not an arbitrary one' do
+        expect(status_for).to eq(sast_status)
+      end
+
+      context 'when requesting the other analyzer type' do
+        let(:analyzer_type) { :secret_detection }
+
+        it 'returns the matching row' do
+          expect(status_for).to eq(secret_detection_status)
+        end
+      end
+    end
+  end
+
   describe '#not_configured' do
-    let(:group) { create(:group) }
     let(:analyzer_namespace_status) do
       create(:analyzer_namespace_status, group: group, success: 1, failure: 1, stale: 1)
     end
@@ -71,12 +106,14 @@ RSpec.describe Security::AnalyzerNamespaceStatus, feature_category: :security_as
   end
 
   describe '#total_projects_count' do
-    let!(:group) { create(:group) }
+    let_it_be(:creator) { create(:user) }
 
-    let!(:proj1) { create(:project, group: group) }
-    let!(:proj2) { create(:project, group: group, archived: project_archived) }
+    let_it_be(:proj1) { create(:project, group: group, creator: creator) }
+    let!(:proj2) { create(:project, group: group, creator: creator, archived: project_archived) }
 
-    let!(:analyzer_namespace_status) { create(:analyzer_namespace_status, group: group, success: 0, failure: 0) }
+    let_it_be_with_refind(:analyzer_namespace_status) do
+      create(:analyzer_namespace_status, group: group, success: 0, failure: 0)
+    end
 
     context 'when a project is archived' do
       let(:project_archived) { true }

@@ -89,6 +89,20 @@ RSpec.describe Projects::ProjectSettingChangesAuditor, feature_category: :groups
       end
     end
 
+    context 'for review level changes' do
+      where(:prev_value, :new_value) do
+        'lite'     | 'standard'
+        'standard' | 'lite'
+      end
+
+      let_it_be_with_reload(:project) { create(:project, group: group) }
+      let(:auditor) { described_class.new(user, project.project_setting, project) }
+
+      with_them do
+        it_behaves_like 'audited setting', :duo_code_review_default_depth, 'duo_code_review_default_depth_updated'
+      end
+    end
+
     context 'for string changes' do
       where(:prev_value, :new_value) do
         'old' | 'new'
@@ -97,6 +111,26 @@ RSpec.describe Projects::ProjectSettingChangesAuditor, feature_category: :groups
       with_them do
         it_behaves_like 'audited setting', :merge_commit_template, 'merge_commit_template_updated'
         it_behaves_like 'audited setting', :squash_commit_template, 'squash_commit_template_updated'
+      end
+    end
+
+    context 'for Git rate limit override changes' do
+      where(:prev_value, :new_value) do
+        nil | 100
+        100 | 200
+        200 | nil
+      end
+
+      let_it_be_with_reload(:project) { create(:project, group: group) }
+      let(:auditor) { described_class.new(user, project.project_setting, project) }
+
+      with_them do
+        it_behaves_like 'audited setting', :throttle_unauthenticated_git_http_requests_per_period,
+          'throttle_unauthenticated_git_http_requests_per_period_updated'
+        it_behaves_like 'audited setting', :throttle_authenticated_git_http_requests_per_period,
+          'throttle_authenticated_git_http_requests_per_period_updated'
+        it_behaves_like 'audited setting', :throttle_authenticated_git_lfs_requests_per_period,
+          'throttle_authenticated_git_lfs_requests_per_period_updated'
       end
     end
 
@@ -109,6 +143,7 @@ RSpec.describe Projects::ProjectSettingChangesAuditor, feature_category: :groups
       with_them do
         context 'when ai-related settings are changed', :saas do
           it_behaves_like 'audited setting', :duo_features_enabled, 'duo_features_enabled_updated'
+          it_behaves_like 'audited setting', :duo_auto_mode_enabled, 'duo_auto_mode_enabled_updated'
           it_behaves_like 'audited setting', :duo_sast_vr_workflow_enabled, 'duo_sast_vr_workflow_enabled_updated'
           it_behaves_like 'audited setting', :duo_sast_fp_detection_enabled, 'duo_sast_fp_detection_enabled_updated'
           it_behaves_like 'audited setting', :duo_secret_detection_fp_enabled,
@@ -120,8 +155,60 @@ RSpec.describe Projects::ProjectSettingChangesAuditor, feature_category: :groups
           it_behaves_like 'audited setting', :selective_code_owner_removals, 'selective_code_owner_removals_updated'
         end
 
+        context 'when `duo_code_review_depth_allowed` is updated' do
+          let_it_be_with_reload(:project) { create(:project, group: group) }
+          let(:auditor) { described_class.new(user, project.project_setting, project) }
+
+          it_behaves_like 'audited setting', :duo_code_review_depth_allowed, 'duo_code_review_depth_allowed_updated'
+        end
+
         context 'when `ai_audit_events_storage_enabled` is updated' do
-          it_behaves_like 'audited setting', :ai_audit_events_storage_enabled, 'ai_audit_events_storage_enabled_updated'
+          # Changing storage also syncs the AI Governance settings, so the save yields several audit events.
+          before do
+            project.project_setting.update!(ai_audit_events_storage_enabled: prev_value)
+            project.project_setting.update!(ai_audit_events_storage_enabled: new_value)
+          end
+
+          it 'creates an audit event for the storage change' do
+            expect { auditor.execute }.to change { AuditEventReader.count }
+
+            expect(AuditEventReader.all.map(&:details)).to include(a_hash_including(
+              change: 'ai_audit_events_storage_enabled',
+              from: prev_value,
+              to: new_value
+            ))
+          end
+
+          it 'streams the storage audit event' do
+            allow(AuditEvents::AuditEventStreamingWorker).to receive(:perform_async)
+
+            expect(AuditEvents::AuditEventStreamingWorker).to receive(:perform_async).with(
+              'ai_audit_events_storage_enabled_updated', anything, anything)
+
+            auditor.execute
+          end
+        end
+
+        context 'when `ai_governance_enabled` is updated' do
+          it_behaves_like 'audited setting', :ai_governance_enabled, 'ai_governance_enabled_updated'
+        end
+
+        context 'when `ai_governance_dap_dashboard_enabled` is updated' do
+          it_behaves_like 'audited setting',
+            :ai_governance_dap_dashboard_enabled,
+            'ai_governance_dap_dashboard_enabled_updated'
+        end
+
+        context 'when `ai_governance_external_agents_dashboard_enabled` is updated' do
+          it_behaves_like 'audited setting',
+            :ai_governance_external_agents_dashboard_enabled,
+            'ai_governance_external_agents_dashboard_enabled_updated'
+        end
+
+        context 'when `ai_governance_mcp_auditing_enabled` is updated' do
+          it_behaves_like 'audited setting',
+            :ai_governance_mcp_auditing_enabled,
+            'ai_governance_mcp_auditing_enabled_updated'
         end
 
         context 'when `only_allow_merge_if_all_status_checks_passed` is updated' do

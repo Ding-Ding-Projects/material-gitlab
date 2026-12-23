@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Auth::OAuth::AuthHash do
+RSpec.describe Gitlab::Auth::OAuth::AuthHash, feature_category: :system_access do
   let(:auth_hash) do
     described_class.new(
       OmniAuth::AuthHash.new(
@@ -16,7 +16,7 @@ RSpec.describe Gitlab::Auth::OAuth::AuthHash do
   describe '#uid' do
     subject(:uid) { auth_hash.uid }
 
-    context 'contains a kerberos realm' do
+    context 'when it contains a kerberos realm' do
       let(:uid) { 'mylogin@BAR.COM' }
 
       it 'preserves the canonical uid' do
@@ -24,7 +24,7 @@ RSpec.describe Gitlab::Auth::OAuth::AuthHash do
       end
     end
 
-    context 'does not contain a kerberos realm' do
+    context 'when it does not contain a kerberos realm' do
       let(:uid) { 'mylogin' }
 
       before do

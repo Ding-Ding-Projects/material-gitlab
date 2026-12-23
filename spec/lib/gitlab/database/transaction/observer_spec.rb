@@ -95,7 +95,7 @@ RSpec.describe Gitlab::Database::Transaction::Observer, feature_category: :datab
       def perform_stubbed_external_http_request(duration:)
         ::Gitlab::Metrics::Subscribers::ExternalHttp.new.request(
           instance_double(
-            'ActiveSupport::Notifications::Event',
+            ActiveSupport::Notifications::Event,
             payload: {
               method: 'GET', code: '200', duration: duration,
               scheme: 'http', host: 'example.gitlab.com', port: 80, path: '/'
@@ -117,7 +117,7 @@ RSpec.describe Gitlab::Database::Transaction::Observer, feature_category: :datab
       end
 
       with_them do
-        it do
+        it 'extracts the SQL command' do
           expect(described_class.extract_sql_command(sql)).to eq(expected)
         end
       end

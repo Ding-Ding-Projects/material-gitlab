@@ -40,9 +40,17 @@ module SecretsManagement
       GroupSecretsManagerMaintenanceTask.deprovision_pending_for?(group_id)
     end
 
+    def sticking_id
+      group_id
+    end
+
     before_create :set_denormalized_ids
 
     class << self
+      def sticking_namespace
+        :group_secrets_manager
+      end
+
       def build_group_path(group_id)
         "group_#{group_id}"
       end
@@ -56,12 +64,18 @@ module SecretsManagement
       end
     end
 
+    # OpenBao can't move namespaces, so keep the org segment from creation time.
+    # Unsaved records fall back to the live org, which `set_denormalized_ids` saves.
     def org_path
-      self.class.build_org_path(group.organization_id)
+      self.class.build_org_path(organization_id || group.organization_id)
     end
 
     def root_namespace_path
-      self.class.build_root_namespace_path(group.root_ancestor.id)
+      self.class.build_root_namespace_path(current_root_namespace_id)
+    end
+
+    def current_root_namespace_id
+      group.root_ancestor.id
     end
 
     def group_path

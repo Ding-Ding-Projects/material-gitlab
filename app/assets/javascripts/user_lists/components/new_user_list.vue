@@ -2,7 +2,6 @@
 import { GlAlert } from '@gitlab/ui';
 import Api from '~/api';
 import { visitUrl } from '~/lib/utils/url_utility';
-import { s__ } from '~/locale';
 import { getErrorMessages } from '~/user_lists/store/utils';
 import UserListForm from './user_list_form.vue';
 
@@ -13,10 +12,6 @@ export default {
     UserListForm,
   },
   inject: ['userListsDocsPath', 'featureFlagsPath', 'projectId'],
-  translations: {
-    pageTitle: s__('UserLists|New list'),
-    createButtonLabel: s__('UserLists|Create'),
-  },
   data() {
     return {
       userList: { name: '', user_xids: '' },
@@ -54,12 +49,12 @@ export default {
     </gl-alert>
 
     <h3 class="gl-border-1 gl-border-default gl-pb-5 gl-font-bold gl-border-b-solid">
-      {{ $options.translations.pageTitle }}
+      {{ s__('UserLists|New list') }}
     </h3>
 
     <user-list-form
       :cancel-path="featureFlagsPath"
-      :save-button-label="$options.translations.createButtonLabel"
+      :save-button-label="s__('UserLists|Create')"
       :user-lists-docs-path="userListsDocsPath"
       :user-list="userList"
       @submit="createUserList"

@@ -16,44 +16,33 @@ module QA
                 element 'activity-token'
               end
 
-              view 'ee/app/assets/javascripts/security_dashboard/components/
-                    shared/vulnerability_report/vulnerability_list.vue' do
+              view 'ee/app/assets/javascripts/vulnerability_report/components/vulnerability_list.vue' do
                 element 'vulnerability-status-content'
               end
             end
           end
 
-          def filter_report_type(report, &block)
-            filter_by(token_name: 'Report type', token_value: report, &block)
-          end
-
           def filter_by(token_name:, token_value:)
-            wait_for_requests
-            open_token_suggestions(token_name)
+            has_cleared = clear_filter_token(token_name)
 
+            if has_cleared
+              click_element("search-button")
+              click_element("search-button") # Click twice to make dropdown go away
+            end
+
+            click_element('filtered-search-term')
             click_button(token_name)
             click_button(token_value)
-            wait_for_requests
             click_element("search-button")
             click_element("search-button") # Click twice to make dropdown go away
-
-            yield if block_given?
-
-            clear_filter_token(token_name)
           end
 
           def clear_filter_token(token_name)
+            return unless has_css?('[data-testid="filtered-search-token"]', text: token_name, wait: 1)
+
             token = find(:css, '[data-testid="filtered-search-token"]', text: token_name)
             token.find('button[aria-label="Remove"]').click
-          end
-
-          # Focus the term input with JS to open the token list. Clicking it
-          # is unreliable when the bar overflows or the input is zero-width.
-          def open_token_suggestions(token_name)
-            retry_until(sleep_interval: 1, message: "Show #{token_name} token suggestion") do
-              page.execute_script(%q(document.querySelector('[data-testid="filtered-search-term-input"]')?.focus()))
-              has_button?(token_name, wait: 2)
-            end
+            true
           end
 
           def filter_by_status(statuses)
@@ -101,21 +90,6 @@ module QA
                 status.capitalize
               end
             end
-          end
-
-          def filter_by_activity(activity_name)
-            if has_element?('activity-token')
-              within_element('activity-token') do
-                click_element('close-icon')
-              end
-            end
-
-            click_element('filtered-search-term')
-            click_button('Activity')
-            click_button(activity_name)
-            wait_for_requests
-            click_element('search-button')
-            click_element('search-button') # Second click clears the tool filter dropdown
           end
 
           def has_vulnerability?(name)

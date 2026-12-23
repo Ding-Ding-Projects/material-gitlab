@@ -47,6 +47,14 @@ module EE
       condition(:duo_workflow_token, score: 0) do
         ::Current.token_info.present? && Array.wrap(Current.token_info[:token_scopes]).include?(:ai_workflows)
       end
+
+      with_scope :global
+      condition(:internal_notes_restricted_request) do
+        ::Ai::DuoWorkflows::InternalNotesRestriction.current_request?
+      end
+
+      # Every internal note gate (notes, to-dos, finders) checks this ability.
+      rule { internal_notes_restricted_request }.prevent :read_internal_note
     end
   end
 end

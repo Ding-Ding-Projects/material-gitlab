@@ -13,6 +13,11 @@ module Ci
     urgency :high
     worker_resource_boundary :cpu
 
+    # GitLab.com runs this on urgent-ci-pipeline. 30% of its 35% default limit caps one
+    # top-level group at 10.5% of the shard's threads.
+    concurrency_limit_scope(:root_namespace, max_percentage: 0.3,
+      enabled: -> { Feature.enabled?(:ci_pipeline_execution_concurrency_limit_scope_wave_two, :instance) })
+
     ARCHIVE_TRACES_IN = 2.minutes.freeze
 
     def perform(build_id)

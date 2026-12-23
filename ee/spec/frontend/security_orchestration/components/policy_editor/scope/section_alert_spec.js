@@ -24,41 +24,53 @@ describe('SectionAlert', () => {
     expect(findAlert().exists()).toBe(false);
   });
 
-  it('does not render alert when component is not dirty', () => {
-    createComponent({
-      propsData: {
-        projectEmpty: true,
-        complianceFrameworksEmpty: true,
-      },
+  describe('when component is not dirty', () => {
+    beforeEach(() => {
+      createComponent({
+        propsData: {
+          projectEmpty: true,
+          complianceFrameworksEmpty: true,
+        },
+      });
     });
 
-    expect(findAlert().exists()).toBe(false);
+    it('does not render alert', () => {
+      expect(findAlert().exists()).toBe(false);
+    });
   });
 
-  it('does not render alert when component without exceptions', () => {
-    createComponent({
-      propsData: {
-        isDirty: true,
-        projectEmpty: true,
-        complianceFrameworksEmpty: true,
-        projectScopeType: ALL_PROJECTS_IN_GROUP,
-        isProjectsWithoutExceptions: true,
-      },
+  describe('when component without exceptions', () => {
+    beforeEach(() => {
+      createComponent({
+        propsData: {
+          isDirty: true,
+          projectEmpty: true,
+          complianceFrameworksEmpty: true,
+          projectScopeType: ALL_PROJECTS_IN_GROUP,
+          isProjectsWithoutExceptions: true,
+        },
+      });
     });
 
-    expect(findAlert().exists()).toBe(false);
+    it('does not render alert', () => {
+      expect(findAlert().exists()).toBe(false);
+    });
   });
 
-  it('renders alert when component is dirty', () => {
-    createComponent({
-      propsData: {
-        projectEmpty: true,
-        complianceFrameworksEmpty: true,
-        isDirty: true,
-      },
+  describe('when component is dirty', () => {
+    beforeEach(() => {
+      createComponent({
+        propsData: {
+          projectEmpty: true,
+          complianceFrameworksEmpty: true,
+          isDirty: true,
+        },
+      });
     });
 
-    expect(findAlert().exists()).toBe(true);
+    it('renders alert', () => {
+      expect(findAlert().exists()).toBe(true);
+    });
   });
 
   it.each`

@@ -43,13 +43,13 @@ module API
 
       expose :prev_commit_id,
         documentation: { type: 'String', example: '2695effb5807a22ff3d138d593fd856244e155e7' },
-        if: { type: :full } do |commit|
+        if: { type: :full } do |_commit|
         options[:prev_commit_id]
       end
 
       expose :next_commit_id,
         documentation: { type: 'String', example: '2695effb5807a22ff3d138d593fd856244e155e7' },
-        if: { type: :full } do |commit|
+        if: { type: :full } do |_commit|
         options[:next_commit_id]
       end
 

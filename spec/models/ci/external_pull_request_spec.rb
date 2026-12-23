@@ -38,7 +38,7 @@ RSpec.describe Ci::ExternalPullRequest, feature_category: :continuous_integratio
   end
 
   describe 'create_or_update_from_params' do
-    subject { described_class.create_or_update_from_params(params) }
+    subject(:pull_request_result) { described_class.create_or_update_from_params(params) }
 
     context 'when pull request does not exist' do
       context 'when params are correct' do
@@ -57,8 +57,8 @@ RSpec.describe Ci::ExternalPullRequest, feature_category: :continuous_integratio
         end
 
         it 'saves the model successfully and returns it' do
-          expect(subject).to be_persisted
-          expect(subject).to be_valid
+          expect(pull_request_result).to be_persisted
+          expect(pull_request_result).to be_valid
         end
 
         it 'yields the model' do
@@ -87,14 +87,14 @@ RSpec.describe Ci::ExternalPullRequest, feature_category: :continuous_integratio
         end
 
         it 'returns an invalid model' do
-          expect(subject).not_to be_persisted
-          expect(subject).not_to be_valid
+          expect(pull_request_result).not_to be_persisted
+          expect(pull_request_result).not_to be_valid
         end
       end
     end
 
     context 'when pull request exists' do
-      let!(:pull_request) do
+      let_it_be_with_reload(:pull_request) do
         create(:external_pull_request,
           project: project,
           source_sha: '97de212e80737a608d939f648d959671fb0a0142')
@@ -115,8 +115,8 @@ RSpec.describe Ci::ExternalPullRequest, feature_category: :continuous_integratio
         end
 
         it 'updates the model successfully and returns it' do
-          expect(subject).to be_valid
-          expect(subject.source_sha).to eq(params[:source_sha])
+          expect(pull_request_result).to be_valid
+          expect(pull_request_result.source_sha).to eq(params[:source_sha])
           expect(pull_request.reload.source_sha).to eq(params[:source_sha])
         end
       end
@@ -136,7 +136,7 @@ RSpec.describe Ci::ExternalPullRequest, feature_category: :continuous_integratio
         end
 
         it 'returns an invalid model' do
-          expect(subject).not_to be_valid
+          expect(pull_request_result).not_to be_valid
           expect(pull_request.reload.source_sha).not_to be_nil
           expect(pull_request.target_sha).not_to be_nil
         end
@@ -146,13 +146,13 @@ RSpec.describe Ci::ExternalPullRequest, feature_category: :continuous_integratio
 
   describe '#open?' do
     it 'returns true if status is open' do
-      pull_request = create(:external_pull_request, status: :open)
+      pull_request = create(:external_pull_request, project: project, status: :open)
 
       expect(pull_request).to be_open
     end
 
     it 'returns false if status is not open' do
-      pull_request = create(:external_pull_request, status: :closed)
+      pull_request = create(:external_pull_request, project: project, status: :closed)
 
       expect(pull_request).not_to be_open
     end
@@ -173,7 +173,6 @@ RSpec.describe Ci::ExternalPullRequest, feature_category: :continuous_integratio
   end
 
   describe '#actual_branch_head?' do
-    let(:project) { create(:project, :repository) }
     let(:branch) { project.repository.branches.first }
     let(:source_branch) { branch.name }
 

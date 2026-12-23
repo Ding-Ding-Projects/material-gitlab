@@ -46,6 +46,6 @@ export default {
 </script>
 <template>
   <gl-link v-bind="attributes" :href="compiledHref" v-on="glListeners()">
-    <template v-if="glSlots().default" #default><slot></slot></template>
+    <template v-if="glSlots().default" #default><slot /></template>
   </gl-link>
 </template>

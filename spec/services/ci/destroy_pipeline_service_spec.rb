@@ -2,11 +2,42 @@
 
 require 'spec_helper'
 
-RSpec.describe ::Ci::DestroyPipelineService, feature_category: :continuous_integration do
+RSpec.describe ::Ci::DestroyPipelineService, :clean_gitlab_redis_rate_limiting,
+  feature_category: :continuous_integration do
   let_it_be(:project) { create(:project, :small_repo) }
   let_it_be_with_refind(:pipeline) { create(:ci_pipeline, :success, project: project, sha: project.commit.id) }
 
   let(:service) { described_class.new(project, user) }
+
+  shared_examples 'pipeline destruction with concurrent changes' do
+    context 'with concurrent updates' do
+      it 'destroys the pipeline' do
+        expect(service).to receive(:destroy_all_records).and_wrap_original do |original_method, *args, &block|
+          ::Ci::Pipeline.id_in(pipeline).update_all('lock_version = lock_version + 1')
+
+          original_method.call(*args, &block)
+        end
+
+        expect(response).to be_success
+
+        expect { pipeline.reload }.to raise_error(ActiveRecord::RecordNotFound)
+      end
+    end
+
+    context 'with concurrent destroy actions' do
+      it 'destroys the pipeline' do
+        expect(service).to receive(:destroy_all_records).and_wrap_original do |original_method, *args, &block|
+          ::Ci::Pipeline.id_in(pipeline).each(&:destroy!)
+
+          original_method.call(*args, &block)
+        end
+
+        expect(response).to be_success
+
+        expect { pipeline.reload }.to raise_error(ActiveRecord::RecordNotFound)
+      end
+    end
+  end
 
   shared_examples 'pipeline destruction service' do
     it 'destroys the pipeline' do
@@ -62,6 +93,50 @@ RSpec.describe ::Ci::DestroyPipelineService, feature_category: :continuous_integ
         it 'inserts deleted objects for object storage files' do
           expect { response }.to change { Ci::DeletedObject.count }
         end
+
+        it 'destroys artifacts outside the pipeline destroy transaction' do
+          expect(transaction_depth_during_artifact_destroy).to eq(0)
+        end
+
+        it 'reads artifacts from the primary' do
+          # Factory writes above stick the session to the primary; start fresh as a new request would.
+          ::Gitlab::Database::LoadBalancing::SessionMap.clear_session
+
+          expect_next_instance_of(Ci::Pipelines::DestroyAssociationsService) do |service|
+            expect(service).to receive(:destroy_records).and_wrap_original do |original|
+              session = ::Gitlab::Database::LoadBalancing::SessionMap.current(Ci::ApplicationRecord.load_balancer)
+
+              expect(session.use_primary?).to be(true)
+              original.call
+            end
+          end
+
+          response
+        end
+
+        it 'updates project statistics before destroying the pipeline' do
+          expect(ProjectStatistics).to receive(:bulk_increment_statistic)
+            .with(project, Ci::JobArtifact.project_statistics_name, anything) do
+              expect(Ci::Pipeline.id_in(pipeline)).to exist
+            end
+
+          response
+        end
+
+        def transaction_depth_during_artifact_destroy
+          base_depth = Ci::ApplicationRecord.connection.open_transactions
+          depth = nil
+
+          expect_next_instance_of(Ci::Pipelines::DestroyAssociationsService) do |service|
+            expect(service).to receive(:destroy_records).and_wrap_original do |original|
+              depth = Ci::ApplicationRecord.connection.open_transactions - base_depth
+              original.call
+            end
+          end
+
+          response
+          depth
+        end
       end
 
       context 'when job has trace chunks' do
@@ -104,31 +179,27 @@ RSpec.describe ::Ci::DestroyPipelineService, feature_category: :continuous_integ
       end
     end
 
-    context 'with concurrent updates' do
-      it 'destroys the pipeline' do
-        expect(service).to receive(:destroy_all_records).and_wrap_original do |original_method, *args, &block|
-          ::Ci::Pipeline.id_in(pipeline).update_all('lock_version = lock_version + 1')
+    it_behaves_like 'pipeline destruction with concurrent changes'
 
-          original_method.call(*args, &block)
+    context 'with an artifact uploaded during a concurrent update' do
+      let!(:build) { create(:ci_build, project: project, pipeline: pipeline) }
+
+      it 'destroys the artifact on retry' do
+        late_artifact = nil
+
+        expect_next_instances_of(Ci::Pipelines::DestroyAssociationsService, 2) do |associations_service|
+          expect(associations_service).to receive(:destroy_records).and_wrap_original do |original|
+            original.call
+
+            next if late_artifact
+
+            late_artifact = create(:ci_job_artifact, :archive, job: build)
+            ::Ci::Pipeline.id_in(pipeline).update_all('lock_version = lock_version + 1')
+          end
         end
 
-        expect(response).to be_success
-
-        expect { pipeline.reload }.to raise_error(ActiveRecord::RecordNotFound)
-      end
-    end
-
-    context 'with concurrent destroy actions' do
-      it 'destroys the pipeline' do
-        expect(service).to receive(:destroy_all_records).and_wrap_original do |original_method, *args, &block|
-          ::Ci::Pipeline.id_in(pipeline).each(&:destroy!)
-
-          original_method.call(*args, &block)
-        end
-
-        expect(response).to be_success
-
-        expect { pipeline.reload }.to raise_error(ActiveRecord::RecordNotFound)
+        expect { response }.to change { Ci::DeletedObject.count }.by(1)
+        expect { late_artifact.reload }.to raise_error(ActiveRecord::RecordNotFound)
       end
     end
   end
@@ -147,6 +218,171 @@ RSpec.describe ::Ci::DestroyPipelineService, feature_category: :continuous_integ
 
       it 'raises an exception' do
         expect { response }.to raise_error(Gitlab::Access::AccessDeniedError)
+      end
+    end
+
+    context 'when user is an instance administrator' do
+      let(:user) { create(:admin) }
+
+      context 'when admin mode is enabled', :enable_admin_mode do
+        it_behaves_like 'pipeline destruction service'
+      end
+
+      context 'when admin mode is disabled' do
+        it 'raises an exception' do
+          expect { response }.to raise_error(Gitlab::Access::AccessDeniedError)
+        end
+      end
+    end
+  end
+
+  describe 'rate limiting', :freeze_time do
+    let_it_be(:user) { project.first_owner }
+
+    let(:throttle_message) { ::Gitlab::ApplicationRateLimiter.throttled_error_message }
+
+    def delete_pipeline(target = create(:ci_pipeline, project: project))
+      described_class.new(project, user).execute(target)
+    end
+
+    it 'deletes while under both limits' do
+      expect(delete_pipeline).to be_success
+    end
+
+    it 'throttles the sixth delete of the same pipeline in a minute', :aggregate_failures do
+      target = create(:ci_pipeline, project: project)
+
+      # Delete is idempotent, so repeats of one record are a bug rather than real work.
+      5.times { described_class.new(project, user).execute(target) }
+
+      response = described_class.new(project, user).execute(target)
+
+      expect(response).to be_error
+      expect(response.reason).to eq(:rate_limited)
+      expect(response.message).to eq(throttle_message)
+    end
+
+    it 'logs the per-pipeline limit when it fires' do
+      allow(Gitlab::AppJsonLogger).to receive(:info)
+      target = create(:ci_pipeline, project: project)
+
+      6.times { described_class.new(project, user).execute(target) }
+
+      expect(Gitlab::AppJsonLogger).to have_received(:info).with(
+        a_hash_including(message: 'Pipeline delete rate limit exceeded', rate_limit: 'pipeline_delete')
+      ).once
+    end
+
+    context 'when the per-project limit is exceeded' do
+      before do
+        stub_application_setting(pipeline_delete_limit_per_user_project: 1)
+      end
+
+      it 'throttles a delete of a different pipeline in the same project', :aggregate_failures do
+        expect(delete_pipeline).to be_success
+
+        response = delete_pipeline
+
+        expect(response).to be_error
+        expect(response.reason).to eq(:rate_limited)
+      end
+
+      it 'logs the throttled call' do
+        allow(Gitlab::AppJsonLogger).to receive(:info)
+        target = create(:ci_pipeline, project: project)
+
+        delete_pipeline
+        delete_pipeline(target)
+
+        expect(Gitlab::AppJsonLogger).to have_received(:info).with(
+          a_hash_including(
+            Labkit::Fields::CLASS_NAME => described_class.to_s,
+            message: 'Pipeline delete rate limit exceeded',
+            rate_limit: 'pipeline_delete_per_project',
+            Labkit::Fields::GL_PROJECT_ID => project.id,
+            Labkit::Fields::GL_PIPELINE_ID => target.id,
+            Labkit::Fields::GL_USER_ID => user.id
+          )
+        ).once
+      end
+    end
+
+    context 'when the per-project limit is disabled' do
+      before do
+        stub_application_setting(pipeline_delete_limit_per_user_project: 0)
+      end
+
+      it 'does not throttle on the per-project limit' do
+        4.times { expect(delete_pipeline).to be_success }
+      end
+
+      it 'still applies the fixed per-pipeline limit', :aggregate_failures do
+        target = create(:ci_pipeline, project: project)
+
+        5.times { described_class.new(project, user).execute(target) }
+
+        expect(described_class.new(project, user).execute(target).reason).to eq(:rate_limited)
+      end
+    end
+
+    context 'when the per-pipeline limit is already exceeded' do
+      let_it_be(:target) { create(:ci_pipeline, project: project) }
+
+      before do
+        stub_application_setting(pipeline_delete_limit_per_user_project: 8)
+      end
+
+      it 'does not spend the per-project budget on the blocked calls' do
+        # 5 allowed, then 10 blocked per-pipeline. Were the blocked calls counted,
+        # they would exhaust the per-project budget of 8 and block other pipelines.
+        15.times { described_class.new(project, user).execute(target) }
+
+        expect(delete_pipeline).to be_success
+      end
+    end
+
+    context 'when the user cannot delete the pipeline' do
+      let_it_be(:user) { create(:user) }
+
+      before do
+        stub_application_setting(pipeline_delete_limit_per_user_project: 1)
+      end
+
+      it 'counts the rejected call against the bucket, and still raises', :aggregate_failures do
+        2.times do
+          expect { delete_pipeline }.to raise_error(Gitlab::Access::AccessDeniedError)
+        end
+
+        project.add_owner(user)
+
+        expect(delete_pipeline.reason).to eq(:rate_limited)
+      end
+    end
+
+    context 'when there is no current user' do
+      it 'does not check the rate limit' do
+        expect(::Gitlab::ApplicationRateLimiter).not_to receive(:throttled?)
+
+        expect { described_class.new(project, nil).execute(create(:ci_pipeline, project: project)) }
+          .to raise_error(Gitlab::Access::AccessDeniedError)
+      end
+    end
+
+    describe '#unsafe_execute' do
+      let_it_be(:target) { create(:ci_pipeline, project: project) }
+
+      before do
+        stub_application_setting(pipeline_delete_limit_per_user_project: 1)
+      end
+
+      # Housekeeping, project deletion and batch issuable deletion all reach the service
+      # this way, and must never be throttled.
+      it 'is never throttled', :aggregate_failures do
+        expect(::Gitlab::ApplicationRateLimiter).not_to receive(:throttled?)
+
+        10.times { expect(described_class.new(project, user).unsafe_execute([])).to be_success }
+
+        expect(described_class.new(project, user).unsafe_execute([target])).to be_success
       end
     end
   end

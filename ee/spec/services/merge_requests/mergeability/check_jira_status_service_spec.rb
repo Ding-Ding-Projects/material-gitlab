@@ -18,8 +18,10 @@ RSpec.describe MergeRequests::Mergeability::CheckJiraStatusService, feature_cate
     let(:result) { check_jira_status.execute }
 
     before do
-      allow(project).to receive(:jira_integration).and_return(jira_integration)
-      allow(project).to receive(:prevent_merge_without_jira_issue?).and_return(prevent_merge)
+      allow(project).to receive_messages(
+        jira_integration: jira_integration,
+        prevent_merge_without_jira_issue?: prevent_merge
+      )
     end
 
     context 'when prevent merge is true' do

@@ -1,7 +1,7 @@
 ---
 stage: none
 group: Documentation Guidelines
-info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments-to-other-projects-and-subjects>.
+info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments-to-other-projects-and-subjects>.
 title: Glossary topic type
 ---
 
@@ -10,8 +10,8 @@ GitLab feature.
 
 Each glossary item provides a single term and its associated definition. The definition should answer the questions:
 
-- **What** is this?
-- **Why** would you use it?
+- What is this?
+- Why would you use it?
 
 For glossary terms:
 
@@ -28,7 +28,7 @@ Glossaries should provide short, concise term-definition pairs.
 
 ## Glossary example
 
-Glossary topics should be in this format. Use a [description list](../styleguide/_index.md#description-lists-in-markdown) primarily. You can use a table if you need to apply
+Glossary topics should be in this format. Use a [description list](../styleguide/markdown.md#description-lists-in-markdown) primarily. You can use a table if you need to apply
 additional categorization.
 
 Try to include glossary topics on pages that explain the feature, rather than as a standalone page.
@@ -56,7 +56,7 @@ If you use the table format:
 This glossary provides definitions for terms related to FeatureName.
 
 | Term   | Definition              | Additional category |
-|--------|-------------------------|---------------------|
+|:-------|:------------------------|:--------------------|
 | Term A | Term A does this thing. |                     |
 | Term B | Term B does this thing. |                     |
 | Term C | Term C does this thing. |                     |

@@ -4,6 +4,9 @@ import VueRouter from 'vue-router';
 import waitForPromises from 'helpers/wait_for_promises';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
 import createMockApollo from 'helpers/mock_apollo_helper';
+import { stubComponent } from 'helpers/stub_component';
+import PanelActionsPortal from '~/vue_shared/components/panel_actions_portal.vue';
+import aiCatalogProjectConsumerQuery from 'ee/ai/catalog/graphql/queries/ai_catalog_project_consumer.query.graphql';
 import {
   AI_CATALOG_INDEX_ROUTE,
   AI_CATALOG_AGENTS_SHOW_ROUTE,
@@ -25,7 +28,7 @@ import {
 Vue.use(VueApollo);
 Vue.use(VueRouter);
 
-export const ElementRootRouterLinkStub = {
+const ElementRootRouterLinkStub = {
   name: 'RouterLink',
   props: ['to'],
   template: '<a :href="to"><slot /></a>',
@@ -232,7 +235,12 @@ export const createMockRouter = (route = DEFAULT_ROUTE) => {
   return router;
 };
 
-export const createIntegrationWrapper = (
+const noConsumerForItemHandler = () =>
+  Promise.resolve({
+    data: { project: { id: 'gid://gitlab/Project/1', aiCatalogItemConsumerForItem: null } },
+  });
+
+export const createIntegrationWrapper = async (
   component,
   {
     provide = {},
@@ -244,8 +252,24 @@ export const createIntegrationWrapper = (
     router: externalRouter,
   } = {},
 ) => {
-  const mockApollo = createMockApollo(apolloHandlers);
+  const hasConsumerForItemHandler = apolloHandlers.some(
+    ([query]) => query === aiCatalogProjectConsumerQuery,
+  );
+  // Project pages always query the consumer for the item; default to "no consumer".
+  const mockApollo = createMockApollo(
+    hasConsumerForItemHandler
+      ? apolloHandlers
+      : [...apolloHandlers, [aiCatalogProjectConsumerQuery, noConsumerForItemHandler]],
+  );
   const router = externalRouter ?? createMockRouter(route);
+
+  // Vue Router 4's navigation is asynchronous, unlike Vue Router 3's. Wait
+  // for the initial `push()` in `createMockRouter()` to settle so `$route`
+  // reflects the target route before mount (matches components that read
+  // `$route.params` in `created()`). Vue Router 3 has no `isReady()`.
+  if (typeof router.isReady === 'function') {
+    await router.isReady();
+  }
 
   const toast = { show: jest.fn() };
 
@@ -261,6 +285,8 @@ export const createIntegrationWrapper = (
     stubs: {
       teleport: true,
       RouterLink: ElementRootRouterLinkStub,
+      // Render header actions inline so wrapper queries find them; the portal has its own spec.
+      PanelActionsPortal: stubComponent(PanelActionsPortal, { template: '<div><slot /></div>' }),
       ...stubs,
     },
     mocks: {
@@ -352,18 +378,6 @@ export const clickEnableButton = async (wrapper) => {
   await btn.trigger('click');
   await Vue.nextTick();
   await waitForPromises();
-};
-
-export const selectEnableModalDropdownItem = async (toggleId, itemId) => {
-  const toggle = document.getElementById(toggleId);
-  toggle.click();
-  await Vue.nextTick();
-  await waitForPromises();
-
-  const selector = `[data-testid="listbox-item-${itemId}"]`;
-  const option = document.querySelector(selector);
-  option.click();
-  await Vue.nextTick();
 };
 
 export const selectDropdownItem = async (wrapper, toggleId, itemId) => {

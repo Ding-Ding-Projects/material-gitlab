@@ -16,7 +16,7 @@ RSpec.describe Gitlab::WorkItems::Instrumentation::TrackingService, feature_cate
       let(:additional_params) do
         {
           event: ::Gitlab::WorkItems::Instrumentation::EventActions::AGENT_PLAN_CREATE,
-          extra_properties: { source: 'ai_workflows' }
+          extra_properties: { source: 'ai_workflows', work_item_id: work_item.id }
         }
       end
 
@@ -28,7 +28,8 @@ RSpec.describe Gitlab::WorkItems::Instrumentation::TrackingService, feature_cate
           additional_properties: {
             label: work_item.work_item_type.name,
             property: "Developer",
-            source: 'ai_workflows'
+            source: 'ai_workflows',
+            work_item_id: work_item.id
           }
         }
       end
@@ -37,6 +38,57 @@ RSpec.describe Gitlab::WorkItems::Instrumentation::TrackingService, feature_cate
         expect { service.execute }
           .to trigger_internal_events('work_item_agent_plan_create')
           .with(expected_properties_with_extras)
+      end
+    end
+  end
+
+  describe '.track_decision_event' do
+    let_it_be(:decision) { create(:work_item_decision, work_item: work_item) }
+
+    let(:extra_properties) { {} }
+
+    subject(:track) do
+      described_class.track_decision_event(
+        event: ::Gitlab::WorkItems::Instrumentation::EventActions::DECISION_RESOLVE,
+        decision: decision,
+        current_user: user,
+        extra_properties: extra_properties
+      )
+    end
+
+    it 'tracks the event against the decision and its work item' do
+      expect { track }.to trigger_internal_events('work_item_decision_resolve').with(
+        user: user,
+        project: project,
+        namespace: project.project_namespace,
+        additional_properties: {
+          label: work_item.work_item_type.name,
+          property: 'Developer',
+          source: 'internal',
+          work_item_id: work_item.id,
+          decision_id: decision.id
+        }
+      )
+    end
+
+    context 'with extra properties' do
+      let(:extra_properties) { { resolution_type: 'write_in', value: 1 } }
+
+      it 'merges them into the additional properties' do
+        expect { track }.to trigger_internal_events('work_item_decision_resolve').with(
+          user: user,
+          project: project,
+          namespace: project.project_namespace,
+          additional_properties: {
+            label: work_item.work_item_type.name,
+            property: 'Developer',
+            source: 'internal',
+            work_item_id: work_item.id,
+            decision_id: decision.id,
+            resolution_type: 'write_in',
+            value: 1
+          }
+        )
       end
     end
   end

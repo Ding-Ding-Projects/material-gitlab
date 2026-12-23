@@ -3,6 +3,83 @@
 require 'spec_helper'
 
 RSpec.describe Identity do
+  it_behaves_like 'cells claimable model',
+    subject_type: Cells::Claimable::CLAIMS_SUBJECT_TYPE::USER,
+    subject_key: :user_id,
+    source_type: Cells::Claimable::CLAIMS_SOURCE_TYPE::RAILS_TABLE_IDENTITIES,
+    claiming_attributes: [:extern_uid],
+    organization_key: Proc
+
+  describe '#cells_claims_metadata', feature_category: :cell do
+    let_it_be(:user) { create(:user) }
+
+    let(:identity) { build_stubbed(:identity, user: user, provider: 'github', extern_uid: '12345') }
+    let(:claim_metadata) { identity.cells_claims_metadata.first }
+
+    before do
+      stub_config_cell(enabled: true)
+    end
+
+    it 'claims the provider and the extern_uid together' do
+      expect(claim_metadata[:claim]).to eq(identity: { provider: 'github', extern_uid: '12345' })
+    end
+
+    it 'names the user as the subject' do
+      expect(claim_metadata[:subject]).to eq(type: Cells::Claimable::CLAIMS_SUBJECT_TYPE::USER, id: user.id)
+    end
+
+    it 'carries the organization of the user' do
+      expect(claim_metadata[:organization_id]).to eq(user.organization_id)
+    end
+
+    context 'when the cells_claims_organization_id_in_begin_update feature flag is disabled' do
+      before do
+        stub_feature_flags(cells_claims_organization_id_in_begin_update: false)
+      end
+
+      it 'carries no organization' do
+        expect(claim_metadata[:organization_id]).to be_nil
+      end
+    end
+
+    context 'when the identity is group SAML' do
+      let(:identity) { build_stubbed(:identity, user: user, provider: 'group_saml', extern_uid: '12345') }
+
+      it 'has no claim' do
+        expect(identity.cells_claims_metadata).to be_empty
+      end
+    end
+  end
+
+  describe '.cells_claims_scope', feature_category: :cell do
+    let_it_be(:github_identity) { create(:identity, provider: 'github', extern_uid: '12345') }
+    let_it_be(:group_saml_identity) { create(:identity, :skip_validate, provider: 'group_saml', extern_uid: '12345') }
+    let_it_be(:identity_without_extern_uid) { create(:identity, provider: 'github', extern_uid: nil) }
+    let_it_be(:identity_with_empty_extern_uid) { create(:identity, provider: 'github', extern_uid: '') }
+
+    it 'returns only the identities that can have a claim' do
+      expect(described_class.cells_claims_scope).to contain_exactly(github_identity)
+    end
+  end
+
+  describe '#handle_grpc_error', feature_category: :cell do
+    let(:identity) { build(:identity) }
+
+    it 'adds the message of the uniqueness validation when another cell holds the claim' do
+      identity.handle_grpc_error(GRPC::AlreadyExists.new)
+
+      expect(identity.errors.full_messages).to contain_exactly(
+        "Extern uid has already been taken. " \
+          "Please contact your administrator to generate a unique extern_uid / NameID")
+    end
+
+    it 'keeps the default message for another error' do
+      identity.handle_grpc_error(GRPC::DeadlineExceeded.new)
+
+      expect(identity.errors.full_messages).to contain_exactly('Request timed out. Please try again.')
+    end
+  end
+
   describe 'relations' do
     it { is_expected.to belong_to(:user).required }
   end
@@ -140,7 +217,7 @@ RSpec.describe Identity do
       let(:other_provider_user_synced_attributes) { { provider: 'other', name_synced: true, email_synced: true } }
 
       describe 'if user synced attributes metadada provider' do
-        context 'matches the identity provider ' do
+        context 'matches the identity provider' do
           it 'removes the user synced attributes' do
             user.create_user_synced_attributes_metadata(ldap_user_synced_attributes)
 

@@ -1,7 +1,7 @@
 #import "ee/repository/queries/path_locks.fragment.graphql"
 
 # @feature_category: source_code_management
-query getProjectInfoEE($projectPath: ID!) {
+query getProjectInfoEE($projectPath: ID!, $path: String) {
   project(fullPath: $projectPath) {
     id
     userPermissions {

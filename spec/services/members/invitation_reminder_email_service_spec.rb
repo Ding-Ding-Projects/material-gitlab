@@ -4,15 +4,10 @@ require 'spec_helper'
 
 RSpec.describe Members::InvitationReminderEmailService, feature_category: :groups_and_projects do
   describe 'sending invitation reminders' do
-    subject { described_class.new(invitation).execute }
+    subject(:execute) { described_class.new(invitation).execute }
 
-    let_it_be(:frozen_time) { Date.today.beginning_of_day }
-    # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-    # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-    # subject, or an in-memory mutation that survives reload/refind). Do not
-    # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-    # (see gitlab-org/gitlab#602925).
-    let_it_be(:invitation, freeze: false) { build(:group_member, :invited, created_at: frozen_time) }
+    let_it_be(:frozen_time) { Date.current.beginning_of_day }
+    let(:invitation) { build(:group_member, :invited, created_at: frozen_time) }
 
     before do
       invitation.expires_at = frozen_time + expires_at_days.days if expires_at_days
@@ -47,16 +42,16 @@ RSpec.describe Members::InvitationReminderEmailService, feature_category: :group
         it 'sends an invitation reminder only on the expected days' do
           next if day > (expires_at_days || 10) # We don't need to test after the invitation has already expired
 
-          # We are traveling in a loop from today to 10 days from now
           travel_to(frozen_time + day.days) do
-            # Given an expiration date and the number of days after the creation of the invitation based on the current day in the loop, a reminder may be sent
-            if (reminder_index = send_reminder_at_days.index(day))
+            reminder_index = send_reminder_at_days.index(day)
+
+            if reminder_index
               expect(invitation).to receive(:send_invitation_reminder).with(reminder_index)
             else
               expect(invitation).not_to receive(:send_invitation_reminder)
             end
 
-            subject
+            execute
           end
         end
       end

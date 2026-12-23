@@ -15,9 +15,18 @@ class AddIndexToProjectRegistry < ActiveRecord::Migration[4.2]
   end
 
   def down
-    remove_concurrent_index :project_registry, :last_repository_synced_at if index_exists?(:project_registry, :last_repository_synced_at)
-    remove_concurrent_index :project_registry, :last_repository_successful_sync_at if index_exists?(:project_registry, :last_repository_successful_sync_at)
-    remove_concurrent_index :project_registry, :resync_repository if index_exists?(:project_registry, :resync_repository)
+    if index_exists?(:project_registry, :last_repository_synced_at)
+      remove_concurrent_index :project_registry, :last_repository_synced_at
+    end
+
+    if index_exists?(:project_registry, :last_repository_successful_sync_at)
+      remove_concurrent_index :project_registry, :last_repository_successful_sync_at
+    end
+
+    if index_exists?(:project_registry, :resync_repository)
+      remove_concurrent_index :project_registry, :resync_repository
+    end
+
     remove_concurrent_index :project_registry, :resync_wiki if index_exists?(:project_registry, :resync_wiki)
   end
 end

@@ -98,10 +98,53 @@ RSpec.describe 'Creates and assigns scan execution policy project to a project/n
   context 'for namespace' do
     let(:container) { namespace }
 
-    before do
+    before_all do
       namespace.add_owner(owner)
     end
 
     it_behaves_like 'creates security policy project'
+  end
+
+  context 'with granular token authorization' do
+    before_all do
+      namespace.add_owner(owner)
+    end
+
+    before do
+      allow(Gitlab::QueryLimiting::Transaction).to receive(:threshold).and_return(140)
+      stub_licensed_features(security_orchestration_policies: true)
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :update_security_policy do
+      let(:user) { current_user }
+      let(:boundary_object) { project }
+      let(:mutation) do
+        graphql_mutation(:security_policy_project_create, { full_path: project.full_path }, <<-QL.strip_heredoc)
+          project {
+            id
+            name
+          }
+          errors
+        QL
+      end
+
+      let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :update_security_policy do
+      let(:user) { current_user }
+      let(:boundary_object) { namespace }
+      let(:mutation) do
+        graphql_mutation(:security_policy_project_create, { full_path: namespace.full_path }, <<-QL.strip_heredoc)
+          project {
+            id
+            name
+          }
+          errors
+        QL
+      end
+
+      let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+    end
   end
 end

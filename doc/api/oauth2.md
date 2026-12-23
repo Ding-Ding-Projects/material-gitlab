@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Third-party authorization to GitLab.
 title: OAuth 2.0 identity provider API
 ---
@@ -39,7 +39,7 @@ For example, the `X-Requested-With` header can't be used for preflight requests.
 
 GitLab supports the following authorization flows:
 
-- **Authorization code with [Proof Key for Code Exchange (PKCE)](https://www.rfc-editor.org/rfc/rfc7636)**:
+- **Authorization code with [Proof Key for Code Exchange (PKCE)](https://www.rfc-editor.org/rfc/rfc7636/)**:
   Most secure. Without PKCE, you'd have to include client secrets on mobile clients.
   This flow is recommended for both client and server apps.
 - **Authorization code**: Secure and common flow. Recommended option for secure
@@ -49,16 +49,21 @@ GitLab supports the following authorization flows:
 The draft specification for [OAuth 2.1](https://oauth.net/2.1/) specifically omits both the
 Implicit grant and Resource Owner Password Credentials flows.
 
-Refer to the [OAuth RFC](https://www.rfc-editor.org/rfc/rfc6749) to find out
+Refer to the [OAuth RFC](https://www.rfc-editor.org/info/rfc6749/) to find out
 how all those flows work and pick the right one for your use case.
 
 Authorization code (with or without PKCE) flow requires `application` to be
 registered first via the `/user_settings/applications` page in your user's account.
 During registration, by enabling proper scopes, you can limit the range of
 resources which the `application` can access. Upon creation, you obtain the
-`application` credentials: _Application ID_ and _Client Secret_. The _Client Secret_
-**must be kept secure**. It is also advantageous to keep the _Application ID_
-secret when your application architecture allows.
+`application` credentials:
+
+- Application ID
+- Client Secret
+
+> [!warning]
+> The Client Secret must be kept secure. You should also keep Application ID
+> secret when your application architecture allows.
 
 For a list of scopes in GitLab, see [the provider documentation](../integration/oauth_provider.md#view-all-authorized-applications).
 
@@ -76,7 +81,7 @@ For production, use HTTPS for your `redirect_uri`.
 For development, GitLab allows insecure HTTP redirect URIs.
 
 As OAuth 2.0 bases its security entirely on the transport layer, you should not use unprotected
-URIs. For more information, see the [OAuth 2.0 RFC](https://www.rfc-editor.org/rfc/rfc6749#section-3.1.2.1)
+URIs. For more information, see the [OAuth 2.0 RFC](https://www.rfc-editor.org/info/rfc6749/#section-3.1.2.1)
 and the [OAuth 2.0 Threat Model RFC](https://www.rfc-editor.org/rfc/rfc6819#section-4.4.2.1).
 
 In the following sections you can find detailed instructions on how to obtain
@@ -84,7 +89,7 @@ authorization with each flow.
 
 ### Authorization code with Proof Key for Code Exchange (PKCE)
 
-The [PKCE RFC](https://www.rfc-editor.org/rfc/rfc7636#section-1.1) includes a
+The [PKCE RFC](https://www.rfc-editor.org/info/rfc7636/#section-1.1) includes a
 detailed flow description, from authorization request through access token.
 The following steps describe our implementation of the flow.
 
@@ -180,11 +185,15 @@ You can now make requests to the API with the access token.
 ### Authorization code flow
 
 > [!note]
-> Check the [RFC spec](https://www.rfc-editor.org/rfc/rfc6749#section-4.1) for a
+> Check the [RFC spec](https://www.rfc-editor.org/info/rfc6749/#section-4.1) for a
 > detailed flow description.
 
-The authorization code flow is essentially the same as
+The authorization code flow is similar to the
 [authorization code flow with PKCE](#authorization-code-with-proof-key-for-code-exchange-pkce),
+but it uses the client secret instead of a code verifier and code challenge:
+
+- When you request the authorization code, you don't send `code_challenge` or `code_challenge_method`.
+- When you request the access token, you send `client_secret` instead of `code_verifier`.
 
 Before starting the flow, generate the `STATE`. It is a value that can't be predicted
 used by the client to maintain state between the request and callback. It should also
@@ -218,6 +227,10 @@ be used as a CSRF token.
    parameters = 'client_id=APP_ID&client_secret=APP_SECRET&code=RETURNED_CODE&grant_type=authorization_code&redirect_uri=REDIRECT_URI'
    RestClient.post 'https://gitlab.example.com/oauth/token', parameters
    ```
+
+   You can send `client_id` and `client_secret` as request parameters, as shown, or in an
+   `Authorization: Basic` header, but not both. Requests that include the secret in both places
+   return `400 Bad Request`.
 
    Example response:
 
@@ -386,19 +399,56 @@ At this point, the device authentication flow is complete. The returned `access_
 
 A sample application that implements the client side device flow can be found at: <https://gitlab.com/johnwparent/git-auth-over-https>.
 
+### Scopes for applications with fine-grained permissions
+
+{{< details >}}
+
+- Tier: Free, Premium, Ultimate
+- Offering: GitLab.com, GitLab Self-Managed
+
+{{< /details >}}
+
+An application can [declare fine-grained permissions](../integration/oauth_provider.md#fine-grained-permissions-for-oauth-applications).
+For these applications, the authorization code flow and the device authorization grant flow
+issue tokens with only the `granular` scope:
+
+- In the authorization code flow, GitLab ignores the `scope` that the client requests.
+- In the device authorization grant flow, the client must request a `scope` that the
+  application has, such as `granular`. GitLab issues the token with only the `granular` scope
+  after the user approves the device.
+
+A request with the token succeeds only when the declared permissions allow the action
+and the user can perform that action.
+
+For example, the token response contains:
+
+```json
+{
+    "access_token": "TOKEN",
+    "token_type": "Bearer",
+    "expires_in": 7200,
+    "scope": "granular",
+    "created_at": 1593096829
+}
+```
+
 ## Access GitLab API with `access token`
 
 The `access token` allows you to make requests to the API on behalf of a user.
-You can pass the token either as GET parameter:
+You can pass the token either as a GET parameter or in the `Authorization` header, but not both.
+Requests that include the token in both places return `400 Bad Request`.
+
+As a GET parameter:
 
 ```plaintext
 GET https://gitlab.example.com/api/v4/user?access_token=<OAUTH-TOKEN>
 ```
 
-or you can put the token to the Authorization header:
+In the `Authorization` header:
 
 ```shell
-curl --header "Authorization: Bearer <OAUTH-TOKEN>" \
+curl --request GET \
+  --header "Authorization: Bearer <OAUTH-TOKEN>" \
   --url "https://gitlab.example.com/api/v4/user"
 ```
 
@@ -433,7 +483,8 @@ You must supply the access token, either:
 - In the Authorization header:
 
   ```shell
-  curl --header "Authorization: Bearer <OAUTH-TOKEN>" \
+  curl --request GET \
+    --header "Authorization: Bearer <OAUTH-TOKEN>" \
     --url "https://gitlab.example.com/oauth/token/info"
   ```
 

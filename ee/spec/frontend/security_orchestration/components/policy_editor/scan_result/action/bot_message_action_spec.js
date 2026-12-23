@@ -31,10 +31,14 @@ describe('BotCommentAction', () => {
     );
   });
 
-  it('emits changed event when action is removed', () => {
-    factory();
-    findSectionLayout().vm.$emit('remove');
+  describe('when action is removed', () => {
+    beforeEach(() => {
+      factory();
+      findSectionLayout().vm.$emit('remove');
+    });
 
-    expect(wrapper.emitted('changed')).toEqual([[DISABLED_BOT_MESSAGE_ACTION]]);
+    it('emits changed event', () => {
+      expect(wrapper.emitted('changed')).toEqual([[DISABLED_BOT_MESSAGE_ACTION]]);
+    });
   });
 });

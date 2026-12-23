@@ -10,7 +10,8 @@ module Security
       {
         id: entity.id,
         name: entity.name,
-        approval_status: entity.approval_status
+        approval_status: entity.approval_status,
+        reason: entity.classification_reason
       }
     end
 

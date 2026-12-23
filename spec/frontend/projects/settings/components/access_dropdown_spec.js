@@ -89,7 +89,7 @@ describe('Access Level Dropdown', () => {
 
   const abilities = {
     adminProject: true,
-    adminProtectedBranch: false,
+    updateProtectedBranch: false,
     adminProtectedEnvironments: false,
   };
   const createComponent = ({
@@ -132,70 +132,100 @@ describe('Access Level Dropdown', () => {
     wrapper.findAllComponentsByTestId(`${type}-dropdown-item`).filter((w) => w.props('isChecked'));
 
   describe('data request', () => {
-    it('should make an api call for users, groups && deployKeys when user has a license', () => {
-      createComponent();
-      expect(getUsers).toHaveBeenCalled();
-      expect(getGroups).toHaveBeenCalledWith({ withProjectAccess: false });
-      expect(getDeployKeys).toHaveBeenCalled();
-    });
+    describe('when user has a license', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-    describe('withProjectAccess', () => {
-      it('should make an api call for users, groups && deployKeys when user has a license', () => {
-        createComponent({ groupsWithProjectAccess: true });
+      it('should make an api call for users, groups && deployKeys', () => {
         expect(getUsers).toHaveBeenCalled();
-        expect(getGroups).toHaveBeenCalledWith({ withProjectAccess: true });
+        expect(getGroups).toHaveBeenCalledWith({ withProjectAccess: false });
         expect(getDeployKeys).toHaveBeenCalled();
       });
     });
 
-    describe('withProtectedBranchesAccess', () => {
-      it('should make an api call for users && groups when user has a license', () => {
-        createComponent({
-          groupsWithProjectAccess: true,
-          glAbilities: {
-            adminProject: false,
-            adminProtectedBranch: true,
-            adminProtectedEnvironments: false,
-          },
+    describe('withProjectAccess', () => {
+      describe('when user has a license', () => {
+        beforeEach(() => {
+          createComponent({ groupsWithProjectAccess: true });
         });
-        expect(getUsers).toHaveBeenCalled();
-        expect(getGroups).toHaveBeenCalledWith({ withProjectAccess: true });
-        expect(getDeployKeys).not.toHaveBeenCalled();
+
+        it('should make an api call for users, groups && deployKeys', () => {
+          expect(getUsers).toHaveBeenCalled();
+          expect(getGroups).toHaveBeenCalledWith({ withProjectAccess: true });
+          expect(getDeployKeys).toHaveBeenCalled();
+        });
+      });
+    });
+
+    describe('withProtectedBranchesAccess', () => {
+      describe('when user has a license', () => {
+        beforeEach(() => {
+          createComponent({
+            groupsWithProjectAccess: true,
+            glAbilities: {
+              adminProject: false,
+              updateProtectedBranch: true,
+              adminProtectedEnvironments: false,
+            },
+          });
+        });
+
+        it('should make an api call for users && groups', () => {
+          expect(getUsers).toHaveBeenCalled();
+          expect(getGroups).toHaveBeenCalledWith({ withProjectAccess: true });
+          expect(getDeployKeys).not.toHaveBeenCalled();
+        });
       });
     });
 
     describe('withProtectedEnvironmentsAccess', () => {
-      it('should make an api call for users && groups when user has a license', () => {
-        createComponent({
-          groupsWithProjectAccess: true,
-          glAbilities: {
-            adminProject: false,
-            adminProtectedBranch: false,
-            adminProtectedEnvironments: true,
-          },
+      describe('when user has a license', () => {
+        beforeEach(() => {
+          createComponent({
+            groupsWithProjectAccess: true,
+            glAbilities: {
+              adminProject: false,
+              updateProtectedBranch: false,
+              adminProtectedEnvironments: true,
+            },
+          });
         });
-        expect(getUsers).toHaveBeenCalled();
-        expect(getGroups).toHaveBeenCalledWith({ withProjectAccess: true });
-        expect(getDeployKeys).not.toHaveBeenCalled();
+
+        it('should make an api call for users && groups', () => {
+          expect(getUsers).toHaveBeenCalled();
+          expect(getGroups).toHaveBeenCalledWith({ withProjectAccess: true });
+          expect(getDeployKeys).not.toHaveBeenCalled();
+        });
       });
     });
 
-    it('should make an api call for deployKeys but not for users or groups when user does not have a license', () => {
-      createComponent({ hasLicense: false });
-      expect(getUsers).not.toHaveBeenCalled();
-      expect(getGroups).not.toHaveBeenCalled();
-      expect(getDeployKeys).toHaveBeenCalled();
+    describe('when user does not have a license', () => {
+      beforeEach(() => {
+        createComponent({ hasLicense: false });
+      });
+
+      it('should make an api call for deployKeys but not for users or groups', () => {
+        expect(getUsers).not.toHaveBeenCalled();
+        expect(getGroups).not.toHaveBeenCalled();
+        expect(getDeployKeys).toHaveBeenCalled();
+      });
     });
 
-    it('should make api calls when search query is updated', async () => {
-      createComponent();
-      const query = 'root';
+    describe('when search query is updated', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      findSearchBox().vm.$emit('input', query);
-      await nextTick();
-      expect(getUsers).toHaveBeenCalledWith(query);
-      expect(getGroups).toHaveBeenCalledWith({ withProjectAccess: false });
-      expect(getDeployKeys).toHaveBeenCalledWith(query);
+      it('should make api calls', async () => {
+        const query = 'root';
+
+        findSearchBox().vm.$emit('input', query);
+        await nextTick();
+        expect(getUsers).toHaveBeenCalledWith(query);
+        expect(getGroups).toHaveBeenCalledWith({ withProjectAccess: false });
+        expect(getDeployKeys).toHaveBeenCalledWith(query);
+      });
     });
   });
 
@@ -230,75 +260,85 @@ describe('Access Level Dropdown', () => {
   });
 
   describe('toggleLabel', () => {
-    let dropdownItems = [];
-    beforeEach(async () => {
-      createComponent();
-      await waitForPromises();
-      dropdownItems = findAllDropdownItems();
-    });
-
-    const findItemByNameAndClick = async (name) => {
-      findDropdownItemWithText(dropdownItems, name).trigger('click');
-      await nextTick();
-    };
-
-    it('when no items selected and custom label provided, displays it and has default CSS class', () => {
-      wrapper.destroy();
+    describe('when no items selected and custom label provided', () => {
       const customLabel = 'Set the access level';
-      createComponent({ label: customLabel });
-      expect(findDropdownToggleLabel()).toBe(customLabel);
-      expect(findDropdown().props('toggleClass')[defaultToggleClass]).toBe(true);
-    });
 
-    it('when no items selected, displays a default fallback label and has default CSS class', () => {
-      expect(findDropdownToggleLabel()).toBe(i18n.defaultLabel);
-      expect(findDropdown().props('toggleClass')[defaultToggleClass]).toBe(true);
-    });
-
-    it('displays selected items for each group level', async () => {
-      dropdownItems.wrappers.forEach((item) => {
-        item.trigger('click');
+      beforeEach(() => {
+        createComponent({ label: customLabel });
       });
-      await nextTick();
-      expect(findDropdownToggleLabel()).toBe('No role, 3 users, 3 deploy keys, 3 groups');
+
+      it('displays it and has default CSS class', () => {
+        expect(findDropdownToggleLabel()).toBe(customLabel);
+        expect(findDropdown().props('toggleClass')[defaultToggleClass]).toBe(true);
+      });
     });
 
-    it('with only role selected displays the role name and has no class applied', async () => {
-      await findItemByNameAndClick('role1');
-      expect(findDropdownToggleLabel()).toBe('role1');
-      expect(findDropdown().props('toggleClass')[defaultToggleClass]).toBe(false);
-    });
+    describe('when the dropdown items are loaded', () => {
+      let dropdownItems = [];
 
-    it('with only groups selected displays the number of selected groups', async () => {
-      await findItemByNameAndClick('group4');
-      await findItemByNameAndClick('group5');
-      await findItemByNameAndClick('group6');
-      expect(findDropdownToggleLabel()).toBe('3 groups');
-      expect(findDropdown().props('toggleClass')[defaultToggleClass]).toBe(false);
-    });
+      beforeEach(async () => {
+        createComponent();
+        await waitForPromises();
+        dropdownItems = findAllDropdownItems();
+      });
 
-    it('with only users selected displays the number of selected users', async () => {
-      await findItemByNameAndClick('user7');
-      await findItemByNameAndClick('user8');
-      expect(findDropdownToggleLabel()).toBe('2 users');
-      expect(findDropdown().props('toggleClass')[defaultToggleClass]).toBe(false);
-    });
+      const findItemByNameAndClick = async (name) => {
+        findDropdownItemWithText(dropdownItems, name).vm.$emit('click');
+        await nextTick();
+      };
 
-    it('with users and groups selected displays the number of selected users & groups', async () => {
-      await findItemByNameAndClick('group4');
-      await findItemByNameAndClick('group6');
-      await findItemByNameAndClick('user7');
-      await findItemByNameAndClick('user9');
-      expect(findDropdownToggleLabel()).toBe('2 users, 2 groups');
-      expect(findDropdown().props('toggleClass')[defaultToggleClass]).toBe(false);
-    });
+      describe('when no items selected', () => {
+        it('displays a default fallback label and has default CSS class', () => {
+          expect(findDropdownToggleLabel()).toBe(i18n.defaultLabel);
+          expect(findDropdown().props('toggleClass')[defaultToggleClass]).toBe(true);
+        });
+      });
 
-    it('with users and deploy keys selected displays the number of selected users & keys', async () => {
-      await findItemByNameAndClick('user8');
-      await findItemByNameAndClick('key10');
-      await findItemByNameAndClick('key11');
-      expect(findDropdownToggleLabel()).toBe('1 user, 2 deploy keys');
-      expect(findDropdown().props('toggleClass')[defaultToggleClass]).toBe(false);
+      it('displays selected items for each group level', async () => {
+        dropdownItems.wrappers.forEach((item) => {
+          item.vm.$emit('click');
+        });
+        await nextTick();
+        expect(findDropdownToggleLabel()).toBe('No role, 3 users, 3 deploy keys, 3 groups');
+      });
+
+      it('with only role selected displays the role name and has no class applied', async () => {
+        await findItemByNameAndClick('role1');
+        expect(findDropdownToggleLabel()).toBe('role1');
+        expect(findDropdown().props('toggleClass')[defaultToggleClass]).toBe(false);
+      });
+
+      it('with only groups selected displays the number of selected groups', async () => {
+        await findItemByNameAndClick('group4');
+        await findItemByNameAndClick('group5');
+        await findItemByNameAndClick('group6');
+        expect(findDropdownToggleLabel()).toBe('3 groups');
+        expect(findDropdown().props('toggleClass')[defaultToggleClass]).toBe(false);
+      });
+
+      it('with only users selected displays the number of selected users', async () => {
+        await findItemByNameAndClick('user7');
+        await findItemByNameAndClick('user8');
+        expect(findDropdownToggleLabel()).toBe('2 users');
+        expect(findDropdown().props('toggleClass')[defaultToggleClass]).toBe(false);
+      });
+
+      it('with users and groups selected displays the number of selected users & groups', async () => {
+        await findItemByNameAndClick('group4');
+        await findItemByNameAndClick('group6');
+        await findItemByNameAndClick('user7');
+        await findItemByNameAndClick('user9');
+        expect(findDropdownToggleLabel()).toBe('2 users, 2 groups');
+        expect(findDropdown().props('toggleClass')[defaultToggleClass]).toBe(false);
+      });
+
+      it('with users and deploy keys selected displays the number of selected users & keys', async () => {
+        await findItemByNameAndClick('user8');
+        await findItemByNameAndClick('key10');
+        await findItemByNameAndClick('key11');
+        expect(findDropdownToggleLabel()).toBe('1 user, 2 deploy keys');
+        expect(findDropdown().props('toggleClass')[defaultToggleClass]).toBe(false);
+      });
     });
   });
 
@@ -308,10 +348,10 @@ describe('Access Level Dropdown', () => {
       await waitForPromises();
 
       const item = findAllDropdownItems().at(1);
-      item.trigger('click');
+      item.vm.$emit('click');
       await nextTick();
       expect(item.props('isChecked')).toBe(true);
-      item.trigger('click');
+      item.vm.$emit('click');
       await nextTick();
       expect(item.props('isChecked')).toBe(false);
     });
@@ -342,15 +382,15 @@ describe('Access Level Dropdown', () => {
       await waitForPromises();
       const dropdownItems = findAllDropdownItems();
       // select new item from each group
-      findDropdownItemWithText(dropdownItems, 'role1').trigger('click');
-      findDropdownItemWithText(dropdownItems, 'group4').trigger('click');
-      findDropdownItemWithText(dropdownItems, 'user7').trigger('click');
-      findDropdownItemWithText(dropdownItems, 'key10').trigger('click');
+      findDropdownItemWithText(dropdownItems, 'role1').vm.$emit('click');
+      findDropdownItemWithText(dropdownItems, 'group4').vm.$emit('click');
+      findDropdownItemWithText(dropdownItems, 'user7').vm.$emit('click');
+      findDropdownItemWithText(dropdownItems, 'key10').vm.$emit('click');
       // deselect one item from each group
-      findDropdownItemWithText(dropdownItems, 'role2').trigger('click');
-      findDropdownItemWithText(dropdownItems, 'group5').trigger('click');
-      findDropdownItemWithText(dropdownItems, 'user8').trigger('click');
-      findDropdownItemWithText(dropdownItems, 'key11').trigger('click');
+      findDropdownItemWithText(dropdownItems, 'role2').vm.$emit('click');
+      findDropdownItemWithText(dropdownItems, 'group5').vm.$emit('click');
+      findDropdownItemWithText(dropdownItems, 'user8').vm.$emit('click');
+      findDropdownItemWithText(dropdownItems, 'key11').vm.$emit('click');
 
       expect(last(wrapper.emitted('select'))[0]).toStrictEqual([
         { access_level: 1 },
@@ -366,6 +406,47 @@ describe('Access Level Dropdown', () => {
         { id: 121, deploy_key_id: 11, _destroy: true },
         { id: 122, deploy_key_id: 12 },
       ]);
+    });
+  });
+
+  describe('choosing "No one"', () => {
+    const noOne = 'No one';
+
+    it('discards the other selected roles on selection', async () => {
+      createComponent();
+      await waitForPromises();
+      const dropdownItems = findAllDropdownItems();
+
+      findDropdownItemWithText(dropdownItems, 'role1').vm.$emit('click');
+      findDropdownItemWithText(dropdownItems, 'role2').vm.$emit('click');
+      findDropdownItemWithText(dropdownItems, noOne).vm.$emit('click');
+      await nextTick();
+
+      expect(last(wrapper.emitted('select'))[0]).toStrictEqual([{ access_level: 0 }]);
+      expect(findDropdownToggleLabel()).toBe(noOne);
+    });
+
+    it('marks preselected roles for removal', async () => {
+      createComponent({ preselectedItems: [{ id: 112, type: 'role', access_level: 2 }] });
+      await waitForPromises();
+
+      findDropdownItemWithText(findAllDropdownItems(), noOne).vm.$emit('click');
+
+      expect(last(wrapper.emitted('select'))[0]).toStrictEqual([
+        { access_level: 0 },
+        { id: 112, access_level: 2, _destroy: true },
+      ]);
+    });
+
+    it('is unselected by choosing a role afterwards', async () => {
+      createComponent();
+      await waitForPromises();
+      const dropdownItems = findAllDropdownItems();
+
+      findDropdownItemWithText(dropdownItems, noOne).vm.$emit('click');
+      findDropdownItemWithText(dropdownItems, 'role1').vm.$emit('click');
+
+      expect(last(wrapper.emitted('select'))[0]).toStrictEqual([{ access_level: 1 }]);
     });
   });
 
@@ -401,6 +482,26 @@ describe('Access Level Dropdown', () => {
       expect(selectedUsers.at(0).text()).toBe('user2');
     });
 
+    it('moves a preselected user to the top of the users section without duplicating it', () => {
+      const users = wrapper.findAllComponentsByTestId('user-dropdown-item');
+
+      expect(users).toHaveLength(3);
+      expect(users.at(0).text()).toBe('user2');
+      expect(users.at(0).props('isChecked')).toBe(true);
+    });
+
+    it('prepends a preselected user missing from the server response to the users section', async () => {
+      createComponent({
+        preselectedItems: [{ id: 119, type: 'user', user_id: 99, name: 'user99' }],
+      });
+      await waitForPromises();
+      const users = wrapper.findAllComponentsByTestId('user-dropdown-item');
+
+      expect(users).toHaveLength(4);
+      expect(users.at(0).text()).toBe('user99');
+      expect(users.at(0).props('isChecked')).toBe(true);
+    });
+
     it('should set selected deploy keys as intersection between the server response and preselected mapping some keys', () => {
       const selectedDeployKeys = findSelected(LEVEL_TYPES.DEPLOY_KEY);
       expect(selectedDeployKeys).toHaveLength(2);
@@ -415,10 +516,10 @@ describe('Access Level Dropdown', () => {
       await waitForPromises();
       const dropdownItems = findAllDropdownItems();
       // select new item from each group
-      findDropdownItemWithText(dropdownItems, 'role1').trigger('click');
-      findDropdownItemWithText(dropdownItems, 'group4').trigger('click');
-      findDropdownItemWithText(dropdownItems, 'user7').trigger('click');
-      findDropdownItemWithText(dropdownItems, 'key10').trigger('click');
+      findDropdownItemWithText(dropdownItems, 'role1').vm.$emit('click');
+      findDropdownItemWithText(dropdownItems, 'group4').vm.$emit('click');
+      findDropdownItemWithText(dropdownItems, 'user7').vm.$emit('click');
+      findDropdownItemWithText(dropdownItems, 'key10').vm.$emit('click');
 
       await wrapper.setProps({ items: [{ user_id: 7 }] });
 
@@ -463,8 +564,32 @@ describe('Access Level Dropdown', () => {
       await waitForPromises();
     });
 
+    it('keeps the dropdown open after an item click', () => {
+      const hideEvent = { preventDefault: jest.fn() };
+
+      findAllDropdownItems().at(1).vm.$emit('click');
+      findDropdown().vm.$emit('hide', hideEvent);
+
+      expect(hideEvent.preventDefault).toHaveBeenCalled();
+    });
+
+    describe('when the hide does not follow an item click', () => {
+      beforeEach(() => {
+        findAllDropdownItems().at(1).vm.$emit('click');
+        findDropdown().vm.$emit('hide', { preventDefault: jest.fn() });
+      });
+
+      it('closes', () => {
+        const hideEvent = { preventDefault: jest.fn() };
+
+        findDropdown().vm.$emit('hide', hideEvent);
+
+        expect(hideEvent.preventDefault).not.toHaveBeenCalled();
+      });
+    });
+
     it('should emit `hidden` event with dropdown selection', () => {
-      findAllDropdownItems().at(1).trigger('click');
+      findAllDropdownItems().at(1).vm.$emit('click');
 
       findDropdown().vm.$emit('hidden');
       expect(wrapper.emitted('hidden')[0][0]).toStrictEqual([{ access_level: 2 }]);
@@ -480,101 +605,120 @@ describe('Access Level Dropdown', () => {
     it('dropdown is single-select', () => {
       const dropdownItems = findAllDropdownItems();
 
-      findDropdownItemWithText(dropdownItems, mockAccessLevelsData[0].text).trigger('click');
-      findDropdownItemWithText(dropdownItems, mockAccessLevelsData[1].text).trigger('click');
+      findDropdownItemWithText(dropdownItems, mockAccessLevelsData[0].text).vm.$emit('click');
+      findDropdownItemWithText(dropdownItems, mockAccessLevelsData[1].text).vm.$emit('click');
 
       expect(wrapper.emitted('select')[1]).toHaveLength(1);
     });
   });
 
   describe('custom roles section', () => {
-    it('renders the custom roles section when enabled for the group context', async () => {
-      createComponent({ showCustomRoles: true, accessLevel: ACCESS_LEVELS.MERGE });
-      await waitForPromises();
-
-      expect(getMemberRoles).toHaveBeenCalled();
-      expect(findMemberRoleDropdownItems()).toHaveLength(2);
-      expect(findMemberRoleDropdownItems().at(0).text()).toBe('Lead Developer');
-    });
-
-    it('does not render or fetch custom roles when showCustomRoles is false', async () => {
-      createComponent({ showCustomRoles: false, accessLevel: ACCESS_LEVELS.MERGE });
-      await waitForPromises();
-
-      expect(getMemberRoles).not.toHaveBeenCalled();
-      expect(findMemberRoleDropdownItems()).toHaveLength(0);
-    });
-
-    it('does not render custom roles for a non-branch access level', async () => {
-      createComponent({ showCustomRoles: true, accessLevel: ACCESS_LEVELS.CREATE });
-      await waitForPromises();
-
-      expect(getMemberRoles).not.toHaveBeenCalled();
-      expect(findMemberRoleDropdownItems()).toHaveLength(0);
-    });
-
-    it('does not render custom roles without a license', async () => {
-      createComponent({
-        showCustomRoles: true,
-        accessLevel: ACCESS_LEVELS.MERGE,
-        hasLicense: false,
+    describe('when enabled for the group context', () => {
+      beforeEach(async () => {
+        createComponent({ showCustomRoles: true, accessLevel: ACCESS_LEVELS.MERGE });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      expect(getMemberRoles).not.toHaveBeenCalled();
-      expect(findMemberRoleDropdownItems()).toHaveLength(0);
-    });
-
-    it('toggles the checked state of a custom role on click', async () => {
-      createComponent({ showCustomRoles: true, accessLevel: ACCESS_LEVELS.MERGE });
-      await waitForPromises();
-
-      const role = findMemberRoleDropdownItems().at(0);
-      role.trigger('click');
-      await nextTick();
-      expect(role.props('isChecked')).toBe(true);
-
-      role.trigger('click');
-      await nextTick();
-      expect(role.props('isChecked')).toBe(false);
-    });
-
-    it('emits the selection with member_role_id when a custom role is selected', async () => {
-      createComponent({ showCustomRoles: true, accessLevel: ACCESS_LEVELS.MERGE });
-      await waitForPromises();
-
-      findMemberRoleDropdownItems().at(0).trigger('click');
-
-      expect(last(wrapper.emitted('select'))[0]).toContainEqual({ member_role_id: 1 });
-    });
-
-    it('preselects a custom role from preselected items and shows it in the toggle label', async () => {
-      createComponent({
-        showCustomRoles: true,
-        accessLevel: ACCESS_LEVELS.MERGE,
-        preselectedItems: [{ type: LEVEL_TYPES.MEMBER_ROLE, member_role_id: 1 }],
+      it('renders the custom roles section', () => {
+        expect(getMemberRoles).toHaveBeenCalled();
+        expect(findMemberRoleDropdownItems()).toHaveLength(2);
+        expect(findMemberRoleDropdownItems().at(0).text()).toBe('Lead Developer');
       });
-      await waitForPromises();
 
-      expect(findMemberRoleDropdownItems().at(0).props('isChecked')).toBe(true);
-      expect(findDropdownToggleLabel()).toBe('1 custom role');
+      it('toggles the checked state of a custom role on click', async () => {
+        const role = findMemberRoleDropdownItems().at(0);
+        role.vm.$emit('click');
+        await nextTick();
+        expect(role.props('isChecked')).toBe(true);
+
+        role.vm.$emit('click');
+        await nextTick();
+        expect(role.props('isChecked')).toBe(false);
+      });
+
+      describe('when a custom role is selected', () => {
+        beforeEach(() => {
+          findMemberRoleDropdownItems().at(0).vm.$emit('click');
+        });
+
+        it('emits the selection with member_role_id', () => {
+          expect(last(wrapper.emitted('select'))[0]).toContainEqual({ member_role_id: 1 });
+        });
+      });
+
+      describe('when building the selection', () => {
+        beforeEach(async () => {
+          // A member role row also carries an access_level; setDataForSave must classify
+          // it as a custom role, not a plain role. The items watcher only fires on change,
+          // so update the prop after mount to exercise it.
+          await wrapper.setProps({ items: [{ member_role_id: 1, access_level: 30 }] });
+        });
+
+        it('prioritises member_role_id over access_level', () => {
+          expect(findDropdownToggleLabel()).toBe('1 custom role');
+        });
+      });
     });
 
-    it('prioritises member_role_id over access_level when building the selection', async () => {
-      createComponent({ showCustomRoles: true, accessLevel: ACCESS_LEVELS.MERGE });
-      await waitForPromises();
+    describe('when showCustomRoles is false', () => {
+      beforeEach(async () => {
+        createComponent({ showCustomRoles: false, accessLevel: ACCESS_LEVELS.MERGE });
+        await waitForPromises();
+      });
 
-      // A member role row also carries an access_level; setDataForSave must classify
-      // it as a custom role, not a plain role. The items watcher only fires on change,
-      // so update the prop after mount to exercise it.
-      await wrapper.setProps({ items: [{ member_role_id: 1, access_level: 30 }] });
+      it('does not render or fetch custom roles', () => {
+        expect(getMemberRoles).not.toHaveBeenCalled();
+        expect(findMemberRoleDropdownItems()).toHaveLength(0);
+      });
+    });
 
-      expect(findDropdownToggleLabel()).toBe('1 custom role');
+    describe('with a non-branch access level', () => {
+      beforeEach(async () => {
+        createComponent({ showCustomRoles: true, accessLevel: ACCESS_LEVELS.CREATE });
+        await waitForPromises();
+      });
+
+      it('does not render custom roles', () => {
+        expect(getMemberRoles).not.toHaveBeenCalled();
+        expect(findMemberRoleDropdownItems()).toHaveLength(0);
+      });
+    });
+
+    describe('without a license', () => {
+      beforeEach(async () => {
+        createComponent({
+          showCustomRoles: true,
+          accessLevel: ACCESS_LEVELS.MERGE,
+          hasLicense: false,
+        });
+        await waitForPromises();
+      });
+
+      it('does not render custom roles', () => {
+        expect(getMemberRoles).not.toHaveBeenCalled();
+        expect(findMemberRoleDropdownItems()).toHaveLength(0);
+      });
+    });
+
+    describe('with a preselected custom role', () => {
+      beforeEach(async () => {
+        createComponent({
+          showCustomRoles: true,
+          accessLevel: ACCESS_LEVELS.MERGE,
+          preselectedItems: [{ type: LEVEL_TYPES.MEMBER_ROLE, member_role_id: 1 }],
+        });
+        await waitForPromises();
+      });
+
+      it('preselects the custom role and shows it in the toggle label', () => {
+        expect(findMemberRoleDropdownItems().at(0).props('isChecked')).toBe(true);
+        expect(findDropdownToggleLabel()).toBe('1 custom role');
+      });
     });
   });
 
   describe('section expansion observation', () => {
-    const setupTest = (isExpanded = false) => {
+    const setupFixture = (isExpanded = false) => {
       setHTMLFixture(`<div id="test-section" class="${isExpanded ? 'expanded' : ''}"></div>`);
       createComponent({ sectionSelector: '#test-section' });
       return nextTick();
@@ -582,35 +726,43 @@ describe('Access Level Dropdown', () => {
 
     afterEach(() => resetHTMLFixture());
 
-    it('calls getData when section is already expanded', async () => {
-      await setupTest(true);
+    describe('when the section is already expanded', () => {
+      beforeEach(() => setupFixture(true));
 
-      expect(getUsers).toHaveBeenCalled();
-      expect(getGroups).toHaveBeenCalled();
-      expect(getDeployKeys).toHaveBeenCalled();
+      it('calls getData', () => {
+        expect(getUsers).toHaveBeenCalled();
+        expect(getGroups).toHaveBeenCalled();
+        expect(getDeployKeys).toHaveBeenCalled();
+      });
     });
 
-    it('observes section expansion and calls getData when expanded', async () => {
-      await setupTest();
+    describe('when the section is not expanded yet', () => {
+      beforeEach(() => setupFixture());
 
-      expect(getUsers).not.toHaveBeenCalled();
-      expect(getGroups).not.toHaveBeenCalled();
-      expect(getDeployKeys).not.toHaveBeenCalled();
+      it('observes section expansion and calls getData once the section expands', async () => {
+        expect(getUsers).not.toHaveBeenCalled();
+        expect(getGroups).not.toHaveBeenCalled();
+        expect(getDeployKeys).not.toHaveBeenCalled();
 
-      document.getElementById('test-section').classList.add('expanded');
-      await nextTick();
+        document.getElementById('test-section').classList.add('expanded');
+        await nextTick();
 
-      expect(getUsers).toHaveBeenCalled();
-      expect(getGroups).toHaveBeenCalled();
-      expect(getDeployKeys).toHaveBeenCalled();
+        expect(getUsers).toHaveBeenCalled();
+        expect(getGroups).toHaveBeenCalled();
+        expect(getDeployKeys).toHaveBeenCalled();
+      });
     });
 
-    it('does not observe section expansion when sectionSelector is not provided', () => {
-      createComponent({ sectionSelector: null });
+    describe('when sectionSelector is not provided', () => {
+      beforeEach(() => {
+        createComponent({ sectionSelector: null });
+      });
 
-      expect(getUsers).toHaveBeenCalled();
-      expect(getGroups).toHaveBeenCalled();
-      expect(getDeployKeys).toHaveBeenCalled();
+      it('does not observe section expansion', () => {
+        expect(getUsers).toHaveBeenCalled();
+        expect(getGroups).toHaveBeenCalled();
+        expect(getDeployKeys).toHaveBeenCalled();
+      });
     });
   });
 });

@@ -30,8 +30,8 @@ RSpec.describe 'Groups > Members > List members', feature_category: :groups_and_
     it 'shows user with a SSO status badge', :js do
       visit group_group_members_path(group)
 
-      expect(second_row).to have_content('SAML')
-      expect(third_row).to have_content('SAML')
+      expect(second_row).to have_text('SAML')
+      expect(third_row).to have_text('SAML')
     end
 
     context 'when group is in a sub group' do
@@ -45,13 +45,13 @@ RSpec.describe 'Groups > Members > List members', feature_category: :groups_and_
       it 'shows user2 with a SSO status badge & a direct membership type', :js do
         visit group_group_members_path(sub_group)
 
-        expect(second_row).to have_content('SAML').and have_content('Direct')
+        expect(second_row).to have_text('SAML').and have_text('Direct')
       end
 
       it 'shows user3 with a SSO status badge & an inherited membership type', :js do
         visit group_group_members_path(sub_group)
 
-        expect(third_row).to have_content('SAML').and have_content('Inherited')
+        expect(third_row).to have_text('SAML').and have_text('Inherited')
       end
 
       context 'when a project is in the subgroup' do
@@ -64,8 +64,8 @@ RSpec.describe 'Groups > Members > List members', feature_category: :groups_and_
         it 'retains the SSO status badges & direct membership types from its group', :js do
           visit group_group_members_path(project.namespace)
 
-          expect(second_row).to have_content('SAML').and have_content('Direct')
-          expect(third_row).to have_content('SAML').and have_content('Inherited')
+          expect(second_row).to have_text('SAML').and have_text('Direct')
+          expect(third_row).to have_text('SAML').and have_text('Inherited')
         end
       end
     end
@@ -82,7 +82,7 @@ RSpec.describe 'Groups > Members > List members', feature_category: :groups_and_
     it 'shows user with "Managed Account" badge', :js do
       visit group_group_members_path(managed_group)
 
-      expect(first_row).to have_content('Managed Account')
+      expect(first_row).to have_text('Managed Account')
     end
   end
 
@@ -113,15 +113,15 @@ RSpec.describe 'Groups > Members > List members', feature_category: :groups_and_
       page.within invite_modal_selector do
         find(member_dropdown_selector).set(user1.name)
 
-        expect(page).to have_content(user1.name)
-        expect(page).not_to have_content(user3.name)
-        expect(page).not_to have_content(user4.name)
+        expect(page).to have_text(user1.name)
+        expect(page).to have_no_text(user3.name)
+        expect(page).to have_no_text(user4.name)
 
         find(member_dropdown_selector).set(user2.name)
 
-        expect(page).to have_content(user2.name)
-        expect(page).not_to have_content(user3.name)
-        expect(page).not_to have_content(user4.name)
+        expect(page).to have_text(user2.name)
+        expect(page).to have_no_text(user3.name)
+        expect(page).to have_no_text(user4.name)
       end
     end
   end
@@ -163,13 +163,13 @@ RSpec.describe 'Groups > Members > List members', feature_category: :groups_and_
     it 'shows the group-level custom role is assigned to the user' do
       visit group_group_members_path(group)
 
-      expect(find_member_row(user1)).to have_content('guest plus')
+      expect(find_member_row(user1)).to have_text('guest plus')
     end
 
     it 'shows the instance-level custom role is assigned to the user' do
       visit group_group_members_path(group)
 
-      expect(find_member_row(user2)).to have_content('guest plus (instance-level)')
+      expect(find_member_row(user2)).to have_text('guest plus (instance-level)')
     end
   end
 end

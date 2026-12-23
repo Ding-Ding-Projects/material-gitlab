@@ -18,7 +18,7 @@ RSpec.describe Gitlab::SeatLinkData do
   let_it_be(:billable_users_count) { 5 }
 
   describe '#initialize' do
-    let_it_be(:utc_time) { Time.utc(2020, 3, 12, 12, 00) }
+    let_it_be(:utc_time) { Time.utc(2020, 3, 12, 12, 0) }
     let_it_be(:license_start_date) { utc_time.to_date - 1.month }
     let_it_be(:current_license) { create_current_license(starts_at: license_start_date) }
 
@@ -124,7 +124,7 @@ RSpec.describe Gitlab::SeatLinkData do
         create(:gitlab_subscription_user_add_on_assignment, add_on_purchase: purchase)
         create(:gitlab_subscription_user_add_on_assignment, add_on_purchase: purchase)
 
-        purchase = create(:gitlab_subscription_add_on_purchase, :self_managed, :product_analytics, quantity: 3)
+        purchase = create(:gitlab_subscription_add_on_purchase, :self_managed, :secrets_manager, quantity: 3)
         create(:gitlab_subscription_user_add_on_assignment, add_on_purchase: purchase)
       end
 
@@ -132,7 +132,7 @@ RSpec.describe Gitlab::SeatLinkData do
         expect(subject.as_json).to include(
           add_on_metrics: match_array([
             { add_on_type: 'duo_enterprise', purchased_seats: 5, assigned_seats: 2 },
-            { add_on_type: 'product_analytics', purchased_seats: 3, assigned_seats: 1 }
+            { add_on_type: 'secrets_manager', purchased_seats: 3, assigned_seats: 1 }
           ])
         )
       end

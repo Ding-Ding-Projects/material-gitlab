@@ -7,6 +7,7 @@ module Types
       description 'Representation of a GitLab user.'
 
       authorize :read_user
+      authorize_granular_token skip_reason: :parent_authorizes
 
       present_using UserPresenter
 

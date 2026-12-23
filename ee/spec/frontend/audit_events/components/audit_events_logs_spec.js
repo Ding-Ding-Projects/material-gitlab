@@ -1,4 +1,7 @@
+import Vue from 'vue';
 import { shallowMount } from '@vue/test-utils';
+import { createTestingPinia } from '@pinia/testing';
+import { PiniaVuePlugin } from 'pinia';
 
 import AuditEventsLog from 'ee/audit_events/components/audit_events_log.vue';
 import AuditEventsExportButton from 'ee/audit_events/components/audit_events_export_button.vue';
@@ -8,7 +11,9 @@ import DateRangeField from 'ee/audit_events/components/date_range_field.vue';
 import SortingField from 'ee/audit_events/components/sorting_field.vue';
 import { AVAILABLE_TOKEN_TYPES } from 'ee/audit_events/constants';
 import { createToken } from 'ee/audit_events/token_utils';
-import createStore from 'ee/audit_events/store';
+import { useAuditEvents } from 'ee/audit_events/store';
+
+Vue.use(PiniaVuePlugin);
 
 const TEST_SORT_BY = 'created_asc';
 const TEST_START_DATE = new Date('2020-01-01');
@@ -17,6 +22,7 @@ const TEST_FILTER_VALUE = [{ id: 50, type: 'User' }];
 
 describe('AuditEventsLog', () => {
   let wrapper;
+  let pinia;
   let store;
 
   const findDateRangeField = () => wrapper.findComponent(DateRangeField);
@@ -31,7 +37,7 @@ describe('AuditEventsLog', () => {
 
   const initComponent = ({ inject = {} } = {}) => {
     wrapper = shallowMount(AuditEventsLog, {
-      store,
+      global: { plugins: [pinia] },
       provide: {
         isLastPage: true,
         filterTokenOptions,
@@ -45,8 +51,9 @@ describe('AuditEventsLog', () => {
   };
 
   beforeEach(() => {
-    store = createStore();
-    Object.assign(store.state, {
+    pinia = createTestingPinia();
+    store = useAuditEvents();
+    Object.assign(store, {
       startDate: TEST_START_DATE,
       endDate: TEST_END_DATE,
       sortBy: TEST_SORT_BY,
@@ -99,7 +106,6 @@ describe('AuditEventsLog', () => {
 
   describe('when a field is selected', () => {
     beforeEach(() => {
-      jest.spyOn(store, 'dispatch').mockImplementation();
       initComponent();
     });
 
@@ -108,12 +114,12 @@ describe('AuditEventsLog', () => {
       ${'date range'}    | ${DateRangeField}    | ${'setDateRange'}   | ${'test'}
       ${'sort by'}       | ${SortingField}      | ${'setSortBy'}      | ${'test'}
       ${'events filter'} | ${AuditEventsFilter} | ${'setFilterValue'} | ${'test'}
-    `('for $name, it calls $handler', ({ field, action, payload }) => {
-      expect(store.dispatch).not.toHaveBeenCalled();
+    `('for $name, it calls $action', ({ field, action, payload }) => {
+      expect(store[action]).not.toHaveBeenCalled();
 
       wrapper.findComponent(field).vm.$emit('selected', payload);
 
-      expect(store.dispatch).toHaveBeenCalledWith(action, payload);
+      expect(store[action]).toHaveBeenCalledWith(payload);
     });
   });
 
@@ -141,16 +147,11 @@ describe('AuditEventsLog', () => {
     const filterTokenValues = [{ type: 'member', data: '@username' }];
 
     beforeEach(() => {
-      jest.spyOn(store, 'dispatch').mockImplementation();
-
       return initComponent({ inject: { filterTokenValues } });
     });
 
     it('sets the filter value to the token values', () => {
-      expect(store.dispatch).toHaveBeenCalledWith(
-        'setFilterValue',
-        filterTokenValues.map(createToken),
-      );
+      expect(store.setFilterValue).toHaveBeenCalledWith(filterTokenValues.map(createToken));
     });
   });
 });

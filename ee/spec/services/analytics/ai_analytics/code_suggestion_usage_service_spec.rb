@@ -33,10 +33,14 @@ RSpec.describe Analytics::AiAnalytics::CodeSuggestionUsageService, feature_categ
     allow(Gitlab::ClickHouse).to receive(:enabled_for_analytics?).and_return(true)
   end
 
-  shared_examples 'common ai usage rate service' do
+  shared_examples 'common ai usage rate service' do |siphon_enabled|
     # This shared examples requires the following variables
     # :expected_results
     # :expected_language_filtered_results
+
+    before do
+      allow(Gitlab::ClickHouse).to receive(:siphon_enabled?).and_return(siphon_enabled)
+    end
 
     context 'when the clickhouse is not available for analytics' do
       before do
@@ -60,10 +64,6 @@ RSpec.describe Analytics::AiAnalytics::CodeSuggestionUsageService, feature_categ
           expect(service_response).to be_success
           expect(service_response.payload).to eq({
             code_contributors_count: 0,
-            code_suggestions_contributors_count: 0,
-            code_suggestions_accepted_count: 0,
-            code_suggestions_shown_count: 0,
-            # New fields
             accepted_count: 0,
             accepted_lines_of_code: 0,
             contributors_count: 0,
@@ -104,36 +104,36 @@ RSpec.describe Analytics::AiAnalytics::CodeSuggestionUsageService, feature_categ
         before do
           clickhouse_fixture(:ai_usage_events, [
             # shown
-            { user_id: user1.id, namespace_path: group.traversal_path(with_organization: false), event: 2,
+            { user_id: user1.id, traversal_path: group.traversal_path(with_organization: true), event: 2,
               extras: { language: 'ruby', ide_name: 'ide_1', suggestion_size: 10 }, timestamp: to - 3.days },
             # accepted
-            { user_id: user1.id, namespace_path: project_namespace.traversal_path(with_organization: false), event: 3,
+            { user_id: user1.id, traversal_path: project_namespace.traversal_path(with_organization: true), event: 3,
               extras: { language: 'ruby', ide_name: 'ide_2', suggestion_size: 20 }, timestamp: to - 3.days + 1.second },
             # shown
-            { user_id: user1.id, namespace_path: project_namespace.traversal_path(with_organization: false), event: 2,
+            { user_id: user1.id, traversal_path: project_namespace.traversal_path(with_organization: true), event: 2,
               extras: { language: 'ruby', ide_name: 'ide_3', suggestion_size: 30 }, timestamp: to - 4.days },
             # shown
-            { user_id: user2.id, namespace_path: subgroup.traversal_path(with_organization: false), event: 2,
+            { user_id: user2.id, traversal_path: subgroup.traversal_path(with_organization: true), event: 2,
               extras: { language: 'js', ide_name: 'ide_3', suggestion_size: 40 }, timestamp: to - 2.days },
             # shown
-            { user_id: user2.id, namespace_path: project_namespace.traversal_path(with_organization: false), event: 2,
+            { user_id: user2.id, traversal_path: project_namespace.traversal_path(with_organization: true), event: 2,
               extras: { language: 'rust', suggestion_size: 50 }, timestamp: to - 2.days },
             # shown
-            { user_id: not_member.id, namespace_path: group.traversal_path(with_organization: false), event: 2,
+            { user_id: not_member.id, traversal_path: group.traversal_path(with_organization: true), event: 2,
               extras: { language: 'c++', suggestion_size: 60 }, timestamp: to - 2.days },
             # accepted
-            { user_id: not_member.id, namespace_path: group.traversal_path(with_organization: false), event: 3,
+            { user_id: not_member.id, traversal_path: group.traversal_path(with_organization: true), event: 3,
               extras: { language: 'c', suggestion_size: 70 }, timestamp: to - 2.days + 1.second },
             # shown
             # Out of timeframe
-            { user_id: user3.id, namespace_path: project_namespace.traversal_path(with_organization: false), event: 2,
+            { user_id: user3.id, traversal_path: project_namespace.traversal_path(with_organization: true), event: 2,
               extras: { language: 'perl', suggestion_size: 80 }, timestamp: to + 2.days },
             # shown
             # Out of timeframe
-            { user_id: user3.id, namespace_path: subgroup.traversal_path(with_organization: false), event: 2,
+            { user_id: user3.id, traversal_path: subgroup.traversal_path(with_organization: true), event: 2,
               extras: { language: 'php', suggestion_size: 90 }, timestamp: from - 2.days },
             # non-CS event
-            { user_id: user2.id, namespace_path: project_namespace.traversal_path(with_organization: false), event: 6,
+            { user_id: user2.id, traversal_path: project_namespace.traversal_path(with_organization: true), event: 6,
               extras: { language: 'rust', suggestion_size: 50 }, timestamp: to - 2.days }
           ])
 
@@ -148,6 +148,51 @@ RSpec.describe Analytics::AiAnalytics::CodeSuggestionUsageService, feature_categ
         it 'returns matched code contributors AI usage stats' do
           expect(service_response).to be_success
           expect(service_response.payload).to match(expected_results)
+        end
+
+        context 'with a push by another user' do
+          let(:push) do
+            { id: non_existing_record_id, author_id: not_member.id, target_id: 0, target_type: '',
+              action: Event.actions[:pushed], created_at: to - 1.day, updated_at: to - 1.day }
+          end
+
+          context 'when it is stored only in the table Siphon availability does not select' do
+            before do
+              table = siphon_enabled ? :events : :siphon_events
+              path = project_namespace.traversal_path(with_organization: table == :siphon_events)
+              clickhouse_fixture(table, [push.merge(path: path)])
+            end
+
+            it 'does not count it' do
+              expect(service_response.payload[:code_contributors_count]).to eq(3)
+            end
+          end
+
+          context 'when it is pushed later on the last day of the range' do
+            before do
+              table = siphon_enabled ? :siphon_events : :events
+              path = project_namespace.traversal_path(with_organization: table == :siphon_events)
+              clickhouse_fixture(table, [push.merge(path: path, created_at: to.end_of_day, updated_at: to.end_of_day)])
+            end
+
+            it 'counts it' do
+              expect(service_response.payload[:code_contributors_count]).to eq(4)
+            end
+          end
+
+          context 'when its latest version is deleted', if: siphon_enabled do
+            before do
+              row = push.merge(path: project_namespace.traversal_path(with_organization: true))
+              clickhouse_fixture(:siphon_events, [row])
+              clickhouse_fixture(:siphon_events, [
+                row.merge(_siphon_deleted: true, _siphon_replicated_at: Time.current + 5.seconds)
+              ])
+            end
+
+            it 'does not count it' do
+              expect(service_response.payload[:code_contributors_count]).to eq(3)
+            end
+          end
         end
 
         context 'when using languages filter' do
@@ -169,6 +214,11 @@ RSpec.describe Analytics::AiAnalytics::CodeSuggestionUsageService, feature_categ
     end
   end
 
+  it_behaves_like 'a reader that surfaces a failed Siphon probe' do
+    let(:container) { group }
+    let(:call_reader) { service_response }
+  end
+
   context 'for group' do
     let_it_be(:container) { group }
 
@@ -176,9 +226,6 @@ RSpec.describe Analytics::AiAnalytics::CodeSuggestionUsageService, feature_categ
       {
         contributors_count: 3,
         code_contributors_count: 3,
-        code_suggestions_contributors_count: 3,
-        code_suggestions_accepted_count: 2,
-        code_suggestions_shown_count: 5,
         shown_count: 5,
         accepted_count: 2,
         ide_names: contain_exactly("", "ide_3", "ide_2", "ide_1"),
@@ -191,9 +238,6 @@ RSpec.describe Analytics::AiAnalytics::CodeSuggestionUsageService, feature_categ
     let(:expected_language_filtered_results) do
       {
         code_contributors_count: 3,
-        code_suggestions_contributors_count: 3,
-        code_suggestions_accepted_count: 2,
-        code_suggestions_shown_count: 5,
         contributors_count: 1,
         shown_count: 2,
         accepted_count: 0,
@@ -207,9 +251,6 @@ RSpec.describe Analytics::AiAnalytics::CodeSuggestionUsageService, feature_categ
     let(:expected_ide_filtered_results) do
       {
         code_contributors_count: 3,
-        code_suggestions_contributors_count: 3,
-        code_suggestions_accepted_count: 2,
-        code_suggestions_shown_count: 5,
         contributors_count: 2,
         shown_count: 2,
         accepted_count: 1,
@@ -220,7 +261,11 @@ RSpec.describe Analytics::AiAnalytics::CodeSuggestionUsageService, feature_categ
       }
     end
 
-    it_behaves_like 'common ai usage rate service'
+    it_behaves_like 'common ai usage rate service', true
+
+    context 'when Siphon does not replicate events' do
+      it_behaves_like 'common ai usage rate service', false
+    end
   end
 
   context 'for project' do
@@ -229,9 +274,6 @@ RSpec.describe Analytics::AiAnalytics::CodeSuggestionUsageService, feature_categ
     let(:expected_results) do
       {
         code_contributors_count: 3,
-        code_suggestions_contributors_count: 2,
-        code_suggestions_accepted_count: 1,
-        code_suggestions_shown_count: 2,
         contributors_count: 2,
         shown_count: 2,
         accepted_count: 1,
@@ -245,9 +287,6 @@ RSpec.describe Analytics::AiAnalytics::CodeSuggestionUsageService, feature_categ
     let(:expected_language_filtered_results) do
       {
         code_contributors_count: 3,
-        code_suggestions_contributors_count: 2,
-        code_suggestions_accepted_count: 1,
-        code_suggestions_shown_count: 2,
         contributors_count: 1,
         shown_count: 1,
         accepted_count: 0,
@@ -261,9 +300,6 @@ RSpec.describe Analytics::AiAnalytics::CodeSuggestionUsageService, feature_categ
     let(:expected_ide_filtered_results) do
       {
         code_contributors_count: 3,
-        code_suggestions_contributors_count: 2,
-        code_suggestions_accepted_count: 1,
-        code_suggestions_shown_count: 2,
         contributors_count: 1,
         shown_count: 1,
         accepted_count: 1,
@@ -274,6 +310,10 @@ RSpec.describe Analytics::AiAnalytics::CodeSuggestionUsageService, feature_categ
       }
     end
 
-    it_behaves_like 'common ai usage rate service'
+    it_behaves_like 'common ai usage rate service', true
+
+    context 'when Siphon does not replicate events' do
+      it_behaves_like 'common ai usage rate service', false
+    end
   end
 end

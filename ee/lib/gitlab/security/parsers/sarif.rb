@@ -29,6 +29,9 @@ module Gitlab
         # 20 covers every real-world multi-tool scenario we are aware of.
         MAX_RUNS = 20
 
+        FAILED_RUN_MESSAGE =
+          'SARIF run has no results array, exceeds the results limit, or did not complete successfully'
+
         MAX_RESULTS_PER_RUN = 5_000
         MAX_RULES_PER_RUN = 25_000
         MAX_TAGS_PER_RULE = 10
@@ -36,27 +39,16 @@ module Gitlab
         MAX_CHARS = {
           rule_name: 255,
           short_description: 1_024,
-          full_description: 1_024,
-          message: 1_024,
+          full_description: 2_048,
+          message: 2_048,
           help_uri: 2_048
         }.freeze
 
         SKIP_REASON_LABELS = {
           missing_rule_id: 'missing ruleId',
-          oversized_field: 'text field exceeded length limit',
           missing_location: 'missing physicalLocation',
           nil_uuid_components: 'nil UUID components'
         }.freeze
-
-        def self.rank_to_severity(rank)
-          case rank
-          when 0.0..9.9   then 'info'
-          when 10.0..39.9 then 'low'
-          when 40.0..69.9 then 'medium'
-          when 70.0..89.9 then 'high'
-          else                 'critical'
-          end
-        end
 
         def self.parse!(json_data, report, validate: false, **)
           new(json_data, report, validate: validate).parse!
@@ -78,6 +70,9 @@ module Gitlab
           @total_results = 0
           @added_findings = 0
           @skip_reason_counts = Hash.new(0)
+          @truncated_counts = Hash.new(0)
+          @ignored_help_uris = 0
+          @failed_scanner_ids = Set.new
 
           runs = Array(report_data['runs'])
           if runs.size > MAX_RUNS
@@ -86,11 +81,21 @@ module Gitlab
             return [report]
           end
 
-          typed_reports = runs.flat_map { |run| process_run(run) }
+          typed_reports = drop_redundant_empty_reports(runs.flat_map { |run| process_run(run) })
+          typed_reports = drop_empty_reports_of_failed_scanners(typed_reports)
 
+          add_truncation_warnings
+
+          if typed_reports.empty?
+            report.add_error('Ingestion', failed_run_message) if @failed_scanner_ids.any?
+            return [report]
+          end
+
+          copy_warnings_to(typed_reports)
+          add_failed_run_warning(typed_reports)
           add_ingestion_feedback(typed_reports) if @added_findings < @total_results
 
-          typed_reports.empty? ? [report] : typed_reports
+          typed_reports
         rescue JSON::ParserError
           raise SecurityReportParserError, 'JSON parsing failed'
         rescue SecurityReportParserError
@@ -134,6 +139,10 @@ module Gitlab
           results = truncate(Array(run['results']), MAX_RESULTS_PER_RUN, 'results')
 
           buckets = {}
+          # Both values below are derived from the rule alone, and one rule commonly
+          # fires for many results, so they are computed once per rule id.
+          semantics = {}
+
           results.each do |result|
             next if suppressed?(result)
 
@@ -141,8 +150,11 @@ module Gitlab
 
             rule_id = rule_id_for(result)
             rule = rules[rule_id] || {}
-            semantic_ids = IdentifierExtractor.semantic_identifiers(result: result, rule: rule)
-            inferred = ReportTypeInference.infer_from(semantic_ids: semantic_ids)
+
+            semantic_ids, inferred = semantics[rule_id] ||= begin
+              ids = IdentifierExtractor.semantic_identifiers(result: result, rule: rule)
+              [ids, ReportTypeInference.infer_from(semantic_ids: ids)]
+            end
 
             buckets[inferred] ||= build_typed_report(inferred, scanner)
             target = buckets[inferred]
@@ -150,7 +162,56 @@ module Gitlab
             process_result(result, rules, scanner, orig_uris, target_report: target, semantic_ids: semantic_ids)
           end
 
+          if buckets.empty?
+            return [build_typed_report(:sarif, scanner)] if clean_empty_run?(run)
+
+            @failed_scanner_ids << scanner.external_id
+          end
+
           buckets.values
+        end
+
+        # @note A missing `results` or a failed invocation can mean the tool never scanned, so it must not
+        #   resolve findings. A run over the results cap was cut short, so it is not clean either.
+        def clean_empty_run?(run)
+          return false unless run['results'].is_a?(Array) && run.dig('tool', 'driver').is_a?(Hash)
+          return false if run['results'].size > MAX_RESULTS_PER_RUN
+
+          invocations = run['invocations']
+          !(invocations.is_a?(Array) && invocations.any? { |i| i.is_a?(Hash) && i['executionSuccessful'] == false })
+        end
+
+        # @note A clean run must not resolve findings when another run of the same scanner failed,
+        #   because the failed run may have covered the findings that would be resolved.
+        def drop_empty_reports_of_failed_scanners(typed_reports)
+          typed_reports.reject do |typed|
+            typed.findings.empty? && @failed_scanner_ids.include?(typed.scanner_external_id)
+          end
+        end
+
+        def add_failed_run_warning(typed_reports)
+          return if @failed_scanner_ids.empty?
+
+          message = failed_run_message
+          typed_reports.each { |typed| typed.add_warning('Ingestion', message) }
+        end
+
+        def failed_run_message
+          "#{FAILED_RUN_MESSAGE} for scanner(s): #{@failed_scanner_ids.to_a.join(', ')}."
+        end
+
+        def drop_redundant_empty_reports(typed_reports)
+          seen = typed_reports.select { |typed| typed.findings.any? }.to_set { |typed| scan_key(typed) }
+
+          typed_reports.select do |typed|
+            next true if typed.findings.any?
+
+            seen.add?(scan_key(typed))
+          end
+        end
+
+        def scan_key(typed)
+          [typed.type, typed.scanner_external_id]
         end
 
         def build_typed_report(report_type, scanner)
@@ -165,13 +226,43 @@ module Gitlab
         # Rules are defined per-run inside tool.driver.rules (and optionally in
         # tool.extensions[].rules). Indexing per-run is correct: the SARIF spec
         # allows different runs to use the same ruleId with different definitions.
-        # Per-rule tag count is bounded by mutating each rule's tags array.
+        # Rules are mutated in place: tags are capped, oversized text is truncated
+        # and an oversized helpUri is removed.
         def index_rules(rules_array)
           return {} unless rules_array.is_a?(Array)
 
           rules = truncate(rules_array, MAX_RULES_PER_RUN, 'rules')
           enforce_tag_limits(rules)
+          enforce_text_limits(rules)
           rules.index_by { |r| r['id'] }
+        end
+
+        def enforce_text_limits(rules)
+          rules.each do |rule|
+            truncate_text!(rule, 'name', :rule_name)
+            truncate_text!(rule['shortDescription'], 'text', :short_description)
+            truncate_text!(rule['fullDescription'], 'text', :full_description)
+            drop_oversized_help_uri!(rule)
+          end
+        end
+
+        def truncate_text!(container, key, field)
+          return unless container.is_a?(Hash)
+
+          value = container[key]
+          return unless value.is_a?(String) && value.length > MAX_CHARS[field]
+
+          container[key] = value.truncate(MAX_CHARS[field])
+          @truncated_counts[field] += 1
+        end
+
+        # A truncated URL points somewhere else, so an oversized one is ignored.
+        def drop_oversized_help_uri!(rule)
+          uri = rule['helpUri']
+          return unless uri.is_a?(String) && uri.length > MAX_CHARS[:help_uri]
+
+          rule.delete('helpUri')
+          @ignored_help_uris += 1
         end
 
         def enforce_tag_limits(rules)
@@ -213,12 +304,6 @@ module Gitlab
           end
 
           rule = rules[rule_id] || {}
-          text_fields = extract_text_fields(result, rule)
-          unless text_fields_within_limits?(text_fields)
-            @skip_reason_counts[:oversized_field] += 1
-            return
-          end
-
           severity = resolve_severity(result, rule)
           location = build_location(result, orig_uris)
 
@@ -228,6 +313,9 @@ module Gitlab
               rule_id: rule_id)
             return
           end
+
+          text_fields = extract_text_fields(result, rule)
+          truncate_message!(text_fields)
 
           identifiers = build_identifiers(rule_id, scanner,
             text_fields: text_fields, target_report: target_report, semantic_ids: semantic_ids)
@@ -269,7 +357,8 @@ module Gitlab
         end
 
         # Severity resolution priority (highest to lowest):
-        #   1. result.rank                         - 0.0-100.0 float; most precise when present
+        #   1. result.rank                         - 0.0-100.0 float; most precise when present.
+        #                                            Negative values (e.g. -1, the SARIF "unset" default) are ignored.
         #   2. rule.properties.security-severity   - GitHub-convention CVSS-like float (0-10 scale);
         #                                            canonical location per SARIF convention
         #   3. result.properties.security-severity - some tools emit here instead
@@ -277,18 +366,32 @@ module Gitlab
         #   5. rule.defaultConfiguration.level     - rule author's default level
         #   6. DEFAULT_SEVERITY                    - safe fallback
         def resolve_severity(result, rule)
-          if result['rank']
-            self.class.rank_to_severity(result['rank'].to_f)
+          rank = result['rank']
+
+          if rank.is_a?(Numeric) && rank >= 0
+            rank_to_severity(rank.to_f)
           else
             sec_sev = rule.dig('properties', 'security-severity').presence ||
               result.dig('properties', 'security-severity').presence
 
             if sec_sev
-              self.class.rank_to_severity(sec_sev.to_f * 10)
+              rank_to_severity(sec_sev.to_f * 10)
             else
               level = result['level'] || rule.dig('defaultConfiguration', 'level')
               LEVEL_TO_SEVERITY.fetch(level, DEFAULT_SEVERITY)
             end
+          end
+        end
+
+        # Ranges are exclusive at the top so that fractional ranks between the
+        # bands, such as 9.95, do not fall through to `critical`.
+        def rank_to_severity(rank)
+          case rank
+          when 0.0...10.0  then 'info'
+          when 10.0...40.0 then 'low'
+          when 40.0...70.0 then 'medium'
+          when 70.0...90.0 then 'high'
+          else                  'critical'
           end
         end
 
@@ -398,20 +501,40 @@ module Gitlab
           }
         end
 
-        def text_fields_within_limits?(text_fields)
-          oversize_fields = text_fields.select { |field, value| value.is_a?(String) && value.length > MAX_CHARS[field] }
-          return true if oversize_fields.empty?
+        def truncate_message!(text_fields)
+          message = text_fields[:message]
+          return unless message.is_a?(String) && message.length > MAX_CHARS[:message]
 
-          oversize_fields.each_key { |field| record_oversized_skip(field) }
-          false
+          text_fields[:message] = message.truncate(MAX_CHARS[:message])
+          @truncated_counts[:message] += 1
         end
 
-        def record_oversized_skip(field)
-          @oversize_warnings ||= Set.new
-          return unless @oversize_warnings.add?(field)
+        # An aborted scan stores nothing, so its truncation messages are only logged, not added as warnings.
+        def add_truncation_warnings
+          truncation_messages.each do |message|
+            ingestion_aborted? ? log_ingestion(message) : add_ingestion_warning(message)
+          end
+        end
 
-          add_ingestion_warning(
-            "Result skipped: `#{field}` exceeded the #{MAX_CHARS[field]}-character limit.")
+        # Rule fields are counted once per rule definition (per run) and the message once per result,
+        # so each count states its unit.
+        def truncation_messages
+          messages = []
+
+          if @truncated_counts.any?
+            details = @truncated_counts.map do |field, count|
+              unit = field == :message ? 'result' : 'rule'
+              "`#{field}` (#{count} #{unit.pluralize(count)})"
+            end.join(', ')
+            messages << "Text fields that exceeded their character limit were truncated: #{details}."
+          end
+
+          if @ignored_help_uris > 0
+            messages << "#{@ignored_help_uris} `help_uri` #{'value'.pluralize(@ignored_help_uris)} exceeded " \
+              "the #{MAX_CHARS[:help_uri]}-character limit and #{@ignored_help_uris == 1 ? 'was' : 'were'} ignored."
+          end
+
+          messages
         end
 
         # Serialize the parsed location into the shape the rest of the GitLab
@@ -440,7 +563,7 @@ module Gitlab
         # The threshold is computed across the whole artifact, and the feedback is
         # stamped on every emitted typed report, as the signal reflects artifact-level health
         def add_ingestion_feedback(typed_reports)
-          if ingestion_drop_ratio > INGESTION_FAILURE_THRESHOLD
+          if ingestion_aborted?
             typed_reports.each { |r| r.add_error('Ingestion', ingestion_error_message) }
           else
             typed_reports.each { |r| r.add_warning('Ingestion', ingestion_warning_message) }
@@ -449,6 +572,10 @@ module Gitlab
 
         def ingestion_drop_count
           @total_results - @added_findings
+        end
+
+        def ingestion_aborted?
+          ingestion_drop_count > 0 && ingestion_drop_ratio > INGESTION_FAILURE_THRESHOLD
         end
 
         def ingestion_drop_ratio
@@ -470,7 +597,9 @@ module Gitlab
         def skip_reason_breakdown
           parts = SKIP_REASON_LABELS.filter_map do |reason, label|
             count = @skip_reason_counts[reason]
-            "#{label} (#{count})" if count > 0
+            next unless count > 0
+
+            "#{label} (#{count})"
           end
 
           parts.empty? ? 'unknown' : parts.join(', ')
@@ -512,6 +641,14 @@ module Gitlab
         def add_ingestion_warning(message)
           report.add_warning('Ingestion', message)
           log_ingestion(message)
+        end
+
+        # Warnings are recorded on the report we were given, but that report is dropped once a
+        # run produced a typed report. Carry them over so they reach the persisted scan.
+        def copy_warnings_to(typed_reports)
+          report.warnings.each do |warning|
+            typed_reports.each { |typed_report| typed_report.add_warning(warning[:type], warning[:message]) }
+          end
         end
 
         def log_ingestion(message)

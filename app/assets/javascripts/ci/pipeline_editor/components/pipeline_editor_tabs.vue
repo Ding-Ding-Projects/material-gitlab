@@ -1,9 +1,10 @@
 <script>
+import { defineAsyncComponent } from 'vue';
 import { GlAlert, GlLoadingIcon, GlTabs } from '@gitlab/ui';
-import { s__ } from '~/locale';
 import PipelineGraph from '~/ci/pipeline_editor/components/graph/pipeline_graph.vue';
 import { getParameterValues, setUrlParams, updateHistory } from '~/lib/utils/url_utility';
 import { glListenersMixin } from '~/lib/utils/vue3compat/gl_listeners_mixin';
+import { IDENTITY_VERIFICATION_ALERT_I18N } from '~/ci/constants';
 import {
   CREATE_TAB,
   EDITOR_APP_STATUS_EMPTY,
@@ -25,27 +26,7 @@ import EditorTab from './ui/editor_tab.vue';
 
 export default {
   name: 'PipelineEditorTabs',
-  i18n: {
-    tabEdit: s__('Pipelines|Edit'),
-    tabGraph: s__('Pipelines|Visualize'),
-    tabLint: s__('Pipelines|Lint'),
-    tabMergedYaml: s__('Pipelines|Full configuration'),
-    tabValidate: s__('Pipelines|Validate'),
-    empty: {
-      visualization: s__(
-        'PipelineEditor|The pipeline visualization is displayed when the CI/CD configuration file has valid syntax.',
-      ),
-      lint: s__(
-        'PipelineEditor|The CI/CD configuration is continuously validated. Errors and warnings are displayed when the CI/CD configuration file is not empty.',
-      ),
-      merge: s__(
-        'PipelineEditor|The full configuration view is displayed when the CI/CD configuration file has valid syntax.',
-      ),
-    },
-  },
-  errorTexts: {
-    loadMergedYaml: s__('Pipelines|Could not load full configuration content'),
-  },
+  identityVerification: IDENTITY_VERIFICATION_ALERT_I18N,
   query: {
     TAB_QUERY_PARAM,
   },
@@ -65,6 +46,9 @@ export default {
     GlTabs,
     PipelineGraph,
     TextEditor,
+    PipelineAccountVerificationAlert: defineAsyncComponent(
+      () => import('ee_component/vue_shared/components/pipeline_account_verification_alert.vue'),
+    ),
   },
   mixins: [glListenersMixin],
   props: {
@@ -75,11 +59,6 @@ export default {
     ciFileContent: {
       type: String,
       required: true,
-    },
-    commitSha: {
-      type: String,
-      required: false,
-      default: '',
     },
     showHelpDrawer: {
       type: Boolean,
@@ -155,9 +134,18 @@ export default {
     :query-param-name="$options.query.TAB_QUERY_PARAM"
     sync-active-tab-with-query-params
   >
+    <pipeline-account-verification-alert
+      class="gl-mb-3"
+      button-variant="default"
+      sticky
+      open-in-new-tab
+      :title="s__('IdentityVerification|Verify your identity to commit this change')"
+      :description="$options.identityVerification.description"
+      :button-text="$options.identityVerification.buttonText"
+    />
     <editor-tab
       class="gl-mb-3"
-      :title="$options.i18n.tabEdit"
+      :title="s__('Pipelines|Edit')"
       lazy
       data-testid="editor-tab"
       @click="setCurrentTab($options.tabConstants.CREATE_TAB)"
@@ -167,16 +155,20 @@ export default {
         :show-job-assistant-drawer="showJobAssistantDrawer"
         v-on="glListeners()"
       />
-      <text-editor :commit-sha="commitSha" :value="ciFileContent" v-on="glListeners()" />
+      <text-editor :value="ciFileContent" v-on="glListeners()" />
     </editor-tab>
     <editor-tab
       class="gl-mb-3"
-      :empty-message="$options.i18n.empty.visualization"
+      :empty-message="
+        s__(
+          'PipelineEditor|The pipeline visualization is displayed when the CI/CD configuration file has valid syntax.',
+        )
+      "
       :is-empty="isEmpty"
       :is-invalid="isInvalid"
       :is-unavailable="isLintUnavailable"
       :keep-component-mounted="false"
-      :title="$options.i18n.tabGraph"
+      :title="s__('Pipelines|Visualize')"
       lazy
       data-testid="visualization-tab"
       @click="setCurrentTab($options.tabConstants.VISUALIZE_TAB)"
@@ -187,25 +179,29 @@ export default {
     <editor-tab
       class="gl-mb-3"
       data-testid="validate-tab"
-      :title="$options.i18n.tabValidate"
+      :title="s__('Pipelines|Validate')"
       @click="setCurrentTab($options.tabConstants.VALIDATE_TAB)"
     >
       <ci-validate :ci-file-content="ciFileContent" />
     </editor-tab>
     <editor-tab
       class="gl-mb-3"
-      :empty-message="$options.i18n.empty.merge"
+      :empty-message="
+        s__(
+          'PipelineEditor|The full configuration view is displayed when the CI/CD configuration file has valid syntax.',
+        )
+      "
       :keep-component-mounted="false"
       :is-empty="isEmpty"
       :is-unavailable="isLintUnavailable"
-      :title="$options.i18n.tabMergedYaml"
+      :title="s__('Pipelines|Full configuration')"
       lazy
       data-testid="merged-tab"
       @click="setCurrentTab($options.tabConstants.MERGED_TAB)"
     >
       <gl-loading-icon v-if="isLoading" size="lg" class="gl-m-3" />
       <gl-alert v-else-if="!isMergedYamlAvailable" variant="danger" :dismissible="false">
-        {{ $options.errorTexts.loadMergedYaml }}
+        {{ s__('Pipelines|Could not load full configuration content') }}
       </gl-alert>
       <ci-config-merged-preview v-else :ci-config-data="ciConfigData" v-on="glListeners()" />
     </editor-tab>

@@ -32,10 +32,11 @@ RSpec.describe Search::Zoekt::LostNodeEventWorker, :zoekt_settings_enabled, feat
       end
 
       it 'does not deletes anything' do
-        expect { execute_event }.not_to change { Search::Zoekt::Node.count }
-        expect { execute_event }.not_to change { Search::Zoekt::Task.count }
-        expect { execute_event }.not_to change { Search::Zoekt::Repository.count }
-        expect { execute_event }.not_to change { Search::Zoekt::Index.count }
+        expect { execute_event }
+          .to not_change { Search::Zoekt::Node.count }
+          .and not_change { Search::Zoekt::Task.count }
+          .and not_change { Search::Zoekt::Repository.count }
+          .and not_change { Search::Zoekt::Index.count }
       end
     end
 
@@ -45,10 +46,11 @@ RSpec.describe Search::Zoekt::LostNodeEventWorker, :zoekt_settings_enabled, feat
       end
 
       it 'does not deletes anything' do
-        expect { execute_event }.not_to change { Search::Zoekt::Node.count }
-        expect { execute_event }.not_to change { Search::Zoekt::Task.count }
-        expect { execute_event }.not_to change { Search::Zoekt::Repository.count }
-        expect { execute_event }.not_to change { Search::Zoekt::Index.count }
+        expect { execute_event }
+          .to not_change { Search::Zoekt::Node.count }
+          .and not_change { Search::Zoekt::Task.count }
+          .and not_change { Search::Zoekt::Repository.count }
+          .and not_change { Search::Zoekt::Index.count }
       end
     end
 
@@ -58,10 +60,11 @@ RSpec.describe Search::Zoekt::LostNodeEventWorker, :zoekt_settings_enabled, feat
       end
 
       it 'does not deletes anything' do
-        expect { execute_event }.not_to change { Search::Zoekt::Node.count }
-        expect { execute_event }.not_to change { Search::Zoekt::Task.count }
-        expect { execute_event }.not_to change { Search::Zoekt::Repository.count }
-        expect { execute_event }.not_to change { Search::Zoekt::Index.count }
+        expect { execute_event }
+          .to not_change { Search::Zoekt::Node.count }
+          .and not_change { Search::Zoekt::Task.count }
+          .and not_change { Search::Zoekt::Repository.count }
+          .and not_change { Search::Zoekt::Index.count }
       end
     end
 

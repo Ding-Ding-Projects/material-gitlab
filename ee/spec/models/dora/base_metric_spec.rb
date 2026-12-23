@@ -28,14 +28,14 @@ RSpec.describe Dora::BaseMetric do
   end
 
   describe '#data_queries' do
-    subject do
+    subject(:metric) do
       Object.new.tap do |obj|
         obj.extend described_class
       end
     end
 
     it 'raises a requirement to overload the method' do
-      expect { subject.data_queries }.to raise_error(NoMethodError, "method `data_queries` must be overloaded for #{subject.class.name}")
+      expect { metric.data_queries }.to raise_error(NoMethodError, "method `data_queries` must be overloaded for #{metric.class.name}")
     end
   end
 end

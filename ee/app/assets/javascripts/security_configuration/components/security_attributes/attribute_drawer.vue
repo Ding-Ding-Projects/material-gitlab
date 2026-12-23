@@ -15,14 +15,6 @@ export default {
   },
   emits: ['delete-attribute', 'save-attribute'],
   DRAWER_Z_INDEX,
-  i18n: {
-    addAttributeTitle: s__('SecurityAttributes|Add security attribute'),
-    editAttributeTitle: s__('SecurityAttributes|Edit security attribute'),
-    updateAttributeButton: s__('SecurityAttributes|Update attribute'),
-    createAttributeButton: s__('SecurityAttributes|Add attribute'),
-    cancelButton: s__('SecurityAttributes|Cancel'),
-    deleteButton: s__('SecurityAttributes|Delete'),
-  },
   data() {
     return {
       isOpen: false,
@@ -36,19 +28,19 @@ export default {
     },
     drawerTitle() {
       return this.mode === DRAWER_MODES.EDIT
-        ? this.$options.i18n.editAttributeTitle
-        : this.$options.i18n.addAttributeTitle;
+        ? s__('SecurityAttributes|Edit security attribute')
+        : s__('SecurityAttributes|Add security attribute');
     },
     primaryButtonText() {
       return this.mode === DRAWER_MODES.EDIT
-        ? this.$options.i18n.updateAttributeButton
-        : this.$options.i18n.createAttributeButton;
+        ? s__('SecurityAttributes|Update attribute')
+        : s__('SecurityAttributes|Add attribute');
     },
     secondaryButtonText() {
-      return this.$options.i18n.cancelButton;
+      return s__('SecurityAttributes|Cancel');
     },
     deleteButtonText() {
-      return this.$options.i18n.deleteButton;
+      return s__('SecurityAttributes|Delete');
     },
     isAddMode() {
       return this.mode === DRAWER_MODES.ADD;
@@ -91,7 +83,7 @@ export default {
     @close="close"
   >
     <template #title>
-      <h4 class="gl-my-0 gl-mr-3 gl-text-size-h2">{{ drawerTitle }}</h4>
+      <h2 class="gl-heading-scale-500 gl-my-0 gl-mr-3">{{ drawerTitle }}</h2>
     </template>
 
     <security-attribute-form

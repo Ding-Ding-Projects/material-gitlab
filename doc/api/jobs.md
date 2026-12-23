@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: REST API to retrieve CI/CD job details, retry and cancel jobs, run manual jobs, and access job logs.
 title: Jobs API
 ---
@@ -15,6 +15,11 @@ title: Jobs API
 
 Use this API to interact with [CI/CD jobs](../ci/jobs/_index.md).
 
+The `artifacts_file` attribute shows up in a job response as long as the archive is
+downloadable, even after `artifacts_expire_at` has passed. Artifacts kept by the
+[**Keep artifacts from most recent successful jobs**](../ci/jobs/job_artifacts.md#keep-artifacts-from-most-recent-successful-jobs)
+setting do not expire.
+
 ## List all jobs for a project
 
 Lists all jobs for a specified project.
@@ -24,6 +29,7 @@ By default, this request returns 20 results at a time because the API results [a
 > [!note]
 > This endpoint supports both offset-based and [keyset-based](rest/_index.md#keyset-based-pagination) pagination, but keyset-based
 > pagination is strongly recommended when requesting consecutive pages of results.
+> Jobs are returned by ID in descending order.
 
 ```plaintext
 GET /projects/:id/jobs
@@ -33,8 +39,6 @@ GET /projects/:id/jobs
 | ---------- | ------------------------------ | -------- | ----------- |
 | `id`       | integer or string                 | Yes      | ID or [URL-encoded path](rest/_index.md#namespaced-paths) of the project. |
 | `scope`    | string, or array of strings | No       | Scope of jobs to show. Either one of or an array of [job status values](#job-status-values). All jobs are returned if `scope` is not provided. |
-| `order_by` | string                         | No       | Return jobs ordered by `id`. |
-| `sort`     | string                         | No       | Return jobs sorted in `asc` or `desc` order. Default is `desc`. |
 
 ```shell
 curl --globoff \
@@ -58,7 +62,6 @@ Example of response:
     },
     "coverage": null,
     "archived": false,
-    "source": "push",
     "allow_failure": false,
     "created_at": "2015-12-24T15:51:21.802Z",
     "started_at": "2015-12-24T17:54:27.722Z",
@@ -151,7 +154,6 @@ Example of response:
     },
     "coverage": null,
     "archived": false,
-    "source": "push",
     "allow_failure": false,
     "created_at": "2015-12-24T15:51:21.727Z",
     "started_at": "2015-12-24T17:54:24.729Z",
@@ -243,7 +245,7 @@ GET /projects/:id/pipelines/:pipeline_id/jobs
 | `id`              | integer or string                 | Yes      | ID or [URL-encoded path of the project](rest/_index.md#namespaced-paths). |
 | `pipeline_id`     | integer                        | Yes      | ID of a pipeline. Can also be obtained in CI jobs using the [predefined CI variable](../ci/variables/predefined_variables.md) `CI_PIPELINE_ID`. |
 | `include_retried` | boolean                        | No       | Include retried jobs in the response. Defaults to `false`. |
-| `scope`           | string **or** array of strings | No       | Scope of jobs to show. Either one of or an array of [job status values](#job-status-values). All jobs are returned if `scope` is not provided. |
+| `scope`           | string or array of strings | No       | Scope of jobs to show. Either one of or an array of [job status values](#job-status-values). All jobs are returned if `scope` is not provided. |
 
 ```shell
 curl --globoff \
@@ -267,7 +269,6 @@ Example of response:
     },
     "coverage": null,
     "archived": false,
-    "source": "push",
     "allow_failure": false,
     "created_at": "2015-12-24T15:51:21.727Z",
     "started_at": "2015-12-24T17:54:24.729Z",
@@ -311,7 +312,7 @@ Example of response:
       "architecture": "amd64",
       "created_at": "2024-05-01T10:12:02.507Z",
       "contacted_at": "2024-05-07T06:30:09.355Z",
-      "ip_address": "127.0.0.1",
+      "ip_address": "127.0.0.1"
     },
     "stage": "test",
     "status": "failed",
@@ -350,7 +351,6 @@ Example of response:
     },
     "coverage": null,
     "archived": false,
-    "source": "push",
     "allow_failure": false,
     "created_at": "2015-12-24T15:51:21.802Z",
     "started_at": "2015-12-24T17:54:27.722Z",
@@ -431,7 +431,7 @@ GET /projects/:id/pipelines/:pipeline_id/trigger_jobs
 | ------------- | ------------------------------ | -------- | ----------- |
 | `id`          | integer or string                 | Yes      | ID or [URL-encoded path of the project](rest/_index.md#namespaced-paths). |
 | `pipeline_id` | integer                        | Yes      | ID of a pipeline. |
-| `scope`       | string **or** array of strings | No       | Scope of jobs to show. Either one of or an array of [job status values](#job-status-values). All jobs are returned if `scope` is not provided. |
+| `scope`       | string or array of strings | No       | Scope of jobs to show. Either one of or an array of [job status values](#job-status-values). All jobs are returned if `scope` is not provided. |
 
 ```shell
 curl --globoff \
@@ -454,8 +454,6 @@ Example of response:
       "title": "Test the CI integration."
     },
     "coverage": null,
-    "archived": false,
-    "source": "push",
     "allow_failure": false,
     "created_at": "2015-12-24T15:51:21.802Z",
     "started_at": "2015-12-24T17:54:27.722Z",
@@ -550,7 +548,6 @@ Example of response:
   },
   "coverage": null,
   "archived": false,
-  "source": "push",
   "allow_failure": false,
   "created_at": "2015-12-24T15:51:21.880Z",
   "started_at": "2015-12-24T17:54:30.733Z",
@@ -707,7 +704,6 @@ Example of response:
   },
   "coverage": null,
   "archived": false,
-  "source": "push",
   "allow_failure": false,
   "created_at": "2015-12-24T15:51:21.880Z",
   "started_at": "2015-12-24T17:54:30.733Z",
@@ -788,6 +784,9 @@ Possible response status codes:
 
 Cancel a single job of a project.
 
+If you exceed the [job cancellation rate limits](../administration/cicd/limits.md#job-cancellation-rate-limits),
+this endpoint returns a `429 Too Many Requests` status code with a `Retry-After` header.
+
 ```plaintext
 POST /projects/:id/jobs/:job_id/cancel
 ```
@@ -819,7 +818,6 @@ Example of response:
   },
   "coverage": null,
   "archived": false,
-  "source": "push",
   "allow_failure": false,
   "created_at": "2016-01-11T10:13:33.506Z",
   "started_at": "2016-01-11T10:14:09.526Z",
@@ -854,6 +852,9 @@ Example of response:
 
 Retry a single job of a project
 
+If you exceed the [job retry rate limits](../administration/cicd/limits.md#job-retry-and-manual-job-run-rate-limits),
+this endpoint returns a `429 Too Many Requests` status code with a `Retry-After` header.
+
 ```plaintext
 POST /projects/:id/jobs/:job_id/retry
 ```
@@ -885,7 +886,6 @@ Example of response:
   },
   "coverage": null,
   "archived": false,
-  "source": "push",
   "allow_failure": false,
   "created_at": "2016-01-11T10:13:33.506Z",
   "started_at": null,
@@ -916,6 +916,9 @@ Example of response:
 ## Erase a job
 
 Erase a single job of a project (remove job artifacts and a job log)
+
+If you exceed the [job erasure rate limits](../administration/cicd/limits.md#job-erasure-rate-limits),
+this endpoint returns a `429 Too Many Requests` status code with a `Retry-After` header.
 
 ```plaintext
 POST /projects/:id/jobs/:job_id/erase
@@ -951,9 +954,7 @@ Example of response:
   },
   "coverage": null,
   "archived": false,
-  "source": "push",
   "allow_failure": false,
-  "download_url": null,
   "id": 1,
   "name": "rubocop",
   "ref": "main",
@@ -990,6 +991,9 @@ Example of response:
 {{< /history >}}
 
 For a job in manual status, trigger an action to start the job.
+
+If you exceed the [manual job run rate limits](../administration/cicd/limits.md#job-retry-and-manual-job-run-rate-limits),
+this endpoint returns a `429 Too Many Requests` status code with a `Retry-After` header.
 
 ```plaintext
 POST /projects/:id/jobs/:job_id/play
@@ -1044,7 +1048,6 @@ Example response:
   },
   "coverage": null,
   "archived": false,
-  "source": "push",
   "allow_failure": false,
   "created_at": "2016-01-11T10:13:33.506Z",
   "started_at": null,

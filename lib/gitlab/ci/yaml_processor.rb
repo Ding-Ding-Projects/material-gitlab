@@ -15,12 +15,11 @@ module Gitlab
       def initialize(config_content, opts = {})
         @config_content = config_content
         @opts = opts
+        @validated_needs = {}.compare_by_identity
       end
 
       def execute
-        if @config_content.blank?
-          return Result.new(errors: ['Please provide content of .gitlab-ci.yml'])
-        end
+        return Result.new(errors: ['Please provide content of .gitlab-ci.yml']) if @config_content.blank?
 
         verify_project_sha! if verify_project_sha?
 
@@ -32,7 +31,9 @@ module Gitlab
 
         run_logical_validations!
 
-        Result.new(ci_config: @ci_config, warnings: @ci_config&.warnings)
+        Result.new(ci_config: @ci_config, warnings: @ci_config.warnings)
+      rescue Gitlab::Ci::Config::TimeoutError => e
+        Result.new(errors: [e.message], timed_out: true)
       rescue Gitlab::Ci::Config::ConfigError => e
         Result.new(ci_config: @ci_config, errors: [e.message], warnings: @ci_config&.warnings)
       rescue ValidationError => e
@@ -86,9 +87,9 @@ module Gitlab
       def validate_job_stage!(name, job)
         return unless job[:stage]
 
-        unless job[:stage].is_a?(String) && job[:stage].in?(@stages)
-          error!("#{name} job: chosen stage #{job[:stage]} does not exist; available stages are #{@stages.join(', ')}")
-        end
+        return if job[:stage].is_a?(String) && job[:stage].in?(@stages)
+
+        error!("#{name} job: chosen stage #{job[:stage]} does not exist; available stages are #{@stages.join(', ')}")
       end
 
       def validate_job_dependencies!(name, job)
@@ -100,11 +101,14 @@ module Gitlab
       end
 
       def validate_dynamic_child_pipeline_dependencies!(name, job)
-        return unless includes = job.dig(:trigger, :include)
+        includes = job.dig(:trigger, :include)
+        return unless includes
 
         Array(includes).each do |included|
           next unless included.is_a?(Hash)
-          next unless dependency = included[:job]
+
+          dependency = included[:job]
+          next unless dependency
 
           validate_job_dependency!(name, dependency)
         end
@@ -121,6 +125,12 @@ module Gitlab
       def validate_needs_specification!(name, needs)
         return unless needs
 
+        # Expanded jobs share needs lists, and the result only depends on the list and the job's stage.
+        stage = @jobs.dig(name.to_sym, :stage)
+        validated_stages = @validated_needs[needs] ||= Set.new
+
+        return unless validated_stages.add?(stage)
+
         needs.each do |need|
           validate_job_dependency!(name, need[:name], 'need', optional: need[:optional])
         end
@@ -131,9 +141,9 @@ module Gitlab
           .select { |_, items| items.count > 1 }
           .keys
 
-        unless duplicated_needs.empty?
-          error!("#{name} has the following needs duplicated: #{duplicated_needs.join(', ')}.")
-        end
+        return if duplicated_needs.empty?
+
+        error!("#{name} has the following needs duplicated: #{duplicated_needs.join(', ')}.")
       end
 
       def validate_job_dependency!(name, dependency, dependency_type = 'dependency', optional: false)
@@ -155,9 +165,9 @@ module Gitlab
         job_stage_index = stage_index(name)
         dependency_stage_index = stage_index(dependency)
 
-        unless dependency_stage_index.present? && dependency_stage_index <= job_stage_index
-          error!("#{name} job: #{dependency_type} #{dependency} is not defined in current or prior stages")
-        end
+        return if dependency_stage_index.present? && dependency_stage_index <= job_stage_index
+
+        error!("#{name} job: #{dependency_type} #{dependency} is not defined in current or prior stages")
       end
 
       def stage_index(name)
@@ -177,21 +187,17 @@ module Gitlab
         return unless on_stop
 
         on_stop_job = @jobs[on_stop.to_sym]
-        unless on_stop_job
-          error!("#{name} job: on_stop job #{on_stop} is not defined")
-        end
+        error!("#{name} job: on_stop job #{on_stop} is not defined") unless on_stop_job
 
-        unless on_stop_job[:environment]
-          error!("#{name} job: on_stop job #{on_stop} does not have environment defined")
-        end
+        error!("#{name} job: on_stop job #{on_stop} does not have environment defined") unless on_stop_job[:environment]
 
         unless on_stop_job[:environment][:name] == environment[:name]
           error!("#{name} job: on_stop job #{on_stop} have different environment name")
         end
 
-        unless on_stop_job[:environment][:action] == 'stop'
-          error!("#{name} job: on_stop job #{on_stop} needs to have action stop defined")
-        end
+        return if on_stop_job[:environment][:action] == 'stop'
+
+        error!("#{name} job: on_stop job #{on_stop} needs to have action stop defined")
       end
 
       def validate_job_pages_publish!(name, job)
@@ -202,14 +208,19 @@ module Gitlab
       end
 
       def check_circular_dependencies
+        need_names = {}.compare_by_identity
+
         jobs = @jobs.values.to_h do |job|
           name = job[:name].to_s
           needs = job.dig(:needs, :job).to_a
 
-          [name, needs.map { |need| need[:name].to_s }]
+          [name, need_names[needs] ||= needs.map { |need| need[:name].to_s }]
         end
 
-        Dag.check_circular_dependencies!(jobs)
+        Dag.check_circular_dependencies!(
+          jobs,
+          shared_needs: Feature.enabled?(:ci_dag_shared_needs_nodes, project)
+        )
       end
 
       def error!(message)
@@ -219,10 +230,10 @@ module Gitlab
       def verify_project_sha!
         return unless project && sha && project.repository_exists? && project.commit(sha)
 
-        unless project_ref_contains_sha?
-          error!('Could not validate configuration. The configuration originates from an external ' \
-                 'project or a commit not associated with a Git reference (a detached commit)')
-        end
+        return if project_ref_contains_sha?
+
+        error!('Could not validate configuration. The configuration originates from an external ' \
+               'project or a commit not associated with a Git reference (a detached commit)')
       end
 
       def project_ref_contains_sha?

@@ -9,10 +9,15 @@ module Gitlab
 
           override :inputs
           def inputs
-            { message: options[:message] }
+            { message: options[:message] }.merge(options[:intent_context].to_h)
           end
 
           private
+
+          override :prompt_version
+          def prompt_version
+            '^2.0.0' if options[:intent_context]
+          end
 
           # The AI Gateway prompt uses unit_primitive: duo_agent_platform, not a dedicated
           # unit primitive, so we must override the default (which would use ai_action as the UP).

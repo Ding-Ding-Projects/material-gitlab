@@ -5,7 +5,9 @@ require 'spec_helper'
 RSpec.describe ::MergeRequests::ProcessMergeAuditEventWorker, feature_category: :compliance_management do
   let_it_be(:user) { create(:user) }
   let_it_be(:project) { create(:project) }
-  let_it_be(:merge_request) { create(:merge_request, :with_productivity_metrics, :merged, source_project: project) }
+  let_it_be(:merge_request) do
+    create(:merge_request, :skip_diff_creation, :with_productivity_metrics, :merged, source_project: project)
+  end
 
   let(:data) { { merge_request_id: merge_request.id } }
   let(:merged_event) { MergeRequests::MergedEvent.new(data: data) }

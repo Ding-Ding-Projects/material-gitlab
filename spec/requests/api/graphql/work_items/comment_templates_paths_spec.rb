@@ -5,8 +5,8 @@ require 'spec_helper'
 RSpec.describe 'work item comment templates', feature_category: :team_planning do
   include GraphqlHelpers
 
-  let_it_be(:user) { create(:user) }
   let_it_be(:project) { create(:project) }
+  let_it_be(:user) { create(:user, developer_of: project) }
   let_it_be(:work_item) { create(:work_item, project: project) }
 
   let(:query) do
@@ -27,10 +27,6 @@ RSpec.describe 'work item comment templates', feature_category: :team_planning d
   end
 
   let(:templates_path_data) { graphql_data.dig('workItem', 'commentTemplatesPaths') }
-
-  before_all do
-    project.add_developer(user)
-  end
 
   it 'returns the personal comment templates path' do
     post_graphql(query, current_user: user)

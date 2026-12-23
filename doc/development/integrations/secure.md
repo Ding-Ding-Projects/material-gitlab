@@ -1,6 +1,6 @@
 ---
 stage: Application Security Testing
-group: Static Analysis
+group: Code Scanning
 info: Any user with at least the Maintainer role can merge updates to this content. For details, see <https://docs.gitlab.com/development/development_processes/#development-guidelines-review>.
 title: Security scanner integration
 ---
@@ -146,8 +146,7 @@ regardless of the individual machine the scanner runs on.
 Depending on the CI/CD infrastructure,
 the CI/CD may have to fetch the Docker image every time the job runs.
 For the scanning job to run fast and avoid wasting bandwidth, Docker images should be as small as
-possible. You should aim for 50 MB or smaller. If that isn't possible, try to keep it below 1.46 GB,
-which is the size of a DVD-ROM.
+possible. You should aim for 50 MB or smaller. If that isn't possible, try to keep it below 1.46 GB.
 
 If the scanner requires a fully functional Linux environment,
 it is recommended to use a [Debian](https://www.debian.org/intro/about) "slim" distribution or [Alpine Linux](https://www.alpinelinux.org/).
@@ -175,7 +174,7 @@ Here are some examples to get you started:
 ### Image tag
 
 As documented in the [Docker Official Images](https://github.com/docker-library/official-images#tags-and-aliases) project,
-it is strongly encouraged that version number tags be given aliases which allows the user to refer to the "most recent" release of a particular series.
+it is strongly encouraged that version number tags be given aliases which allow the user to refer to the "most recent" release of a particular series.
 See also [Docker Tagging: Best practices for tagging and versioning Docker images](https://learn.microsoft.com/en-us/archive/blogs/stevelasker/docker-tagging-best-practices-for-tagging-and-versioning-docker-images).
 
 ### Permissions
@@ -397,7 +396,7 @@ The `scan` field is an object that embeds meta information about the scan itself
 and `scanner` that performed the scan, the `start_time` and `end_time` the scan executed,
 and `status` of the scan (either "success" or "failure").
 
-Both the `analyzer` and `scanner` fields are objects that embeds a human-readable `name` and a technical `id`.
+Both the `analyzer` and `scanner` fields are objects that embed a human-readable `name` and a technical `id`.
 The `id` should not collide with any other analyzers or scanners another integrator would provide.
 
 ##### Scan primary identifiers
@@ -493,7 +492,7 @@ We recommend that you use the identifiers the GitLab scanners already [define](h
 
 The generic identifiers listed above are defined in the [common library](https://gitlab.com/gitlab-org/security-products/analyzers/common),
 which is shared by some of the analyzers that GitLab maintains. You can [contribute](https://gitlab.com/gitlab-org/security-products/analyzers/common/blob/master/issue/identifier.go)
-new generic identifiers to if needed. Analyzers may also produce vendor-specific or product-specific
+new generic identifiers to it if needed. Analyzers may also produce vendor-specific or product-specific
 identifiers, which don't belong in the [common library](https://gitlab.com/gitlab-org/security-products/analyzers/common).
 
 Not all vulnerabilities have CVEs, and a CVE can be identified multiple times. As a result, a CVE
@@ -513,7 +512,7 @@ The `details` field is an object that supports many different content elements t
 The `location` indicates where the vulnerability has been detected.
 The format of the location depends on the type of scanning.
 
-Internally GitLab extracts some attributes of the `location` to generate the **location fingerprint**,
+Internally GitLab extracts some attributes of the `location` to generate the location fingerprint,
 which is used to track vulnerabilities
 as new commits are pushed to the repository.
 The attributes used to generate the location fingerprint also depend on the type of scanning.
@@ -562,7 +561,7 @@ version `2.50.3-2+deb9u1` of Debian package `glib2.0`:
     "dependency": {
         "package": {
             "name": "glib2.0"
-        },
+        }
     },
     "version": "2.50.3-2+deb9u1",
     "operating_system": "debian:9",
@@ -634,7 +633,7 @@ The severity is used to sort the vulnerabilities in the security dashboard.
 The severity ranges from `Info` to `Critical`, but it can also be `Unknown`.
 Valid values are: `Unknown`, `Info`, `Low`, `Medium`, `High`, or `Critical`
 
-`Unknown` values means that data is unavailable to determine it's actual value. Therefore, it may be `high`, `medium`, or `low`,
+`Unknown` values mean that data is unavailable to determine its actual value. Therefore, it may be `high`, `medium`, or `low`,
 and needs to be investigated.
 
 #### Remediations

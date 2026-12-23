@@ -7,6 +7,8 @@ module Resolvers
         class UserAccessResolver < BaseResolver
           type Types::Clusters::Agents::Authorizations::UserAccessType, null: true
 
+          authorize_granular_token permissions: :read_cluster_agent, boundary: :itself, boundary_type: :project
+
           alias_method :project, :object
 
           def resolve(*)

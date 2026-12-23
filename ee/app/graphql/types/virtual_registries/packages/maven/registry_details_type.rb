@@ -9,6 +9,7 @@ module Types
           description 'Represents Maven virtual registry details'
 
           authorize :read_virtual_registry
+          authorize_granular_token permissions: :read_maven_virtual_registry, boundary: :group, boundary_type: :group
 
           implements Types::VirtualRegistries::RegistryInterface
 

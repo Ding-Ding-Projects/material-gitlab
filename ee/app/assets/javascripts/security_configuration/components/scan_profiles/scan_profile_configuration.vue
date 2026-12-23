@@ -8,32 +8,38 @@ import {
   GlDisclosureDropdownItem,
   GlIcon,
   GlLink,
-  GlToast,
   GlLoadingIcon,
   GlTooltipDirective,
   GlToastMixin,
 } from '@gitlab/ui';
-import Vue from 'vue';
 import { PROMO_URL } from '~/constants';
+import { s__ } from '~/locale';
 import { InternalEvents } from '~/tracking';
 import {
-  SCAN_PROFILE_CATEGORIES,
   SCAN_PROFILE_PROMO_ITEMS,
   SCAN_PROFILE_I18N,
+  SCAN_PROFILE_SCANNER_HEALTH_ACTIVE,
   SCAN_PROFILE_SCANNER_HEALTH_FAILED,
+  SCAN_PROFILE_SCANNER_HEALTH_PENDING,
   SCAN_PROFILE_SCANNER_HEALTH_UNCONFIGURED,
   SCAN_PROFILE_SCANNER_HEALTH_WARNING,
   EVENT_PREVIEW_SCAN_PROFILE,
   GRAPHQL_STATUS_MAP,
+  SCAN_PROFILE_TYPE_BUSINESS_LOGIC,
 } from '~/security_configuration/constants';
+import { REVIEW_THREADS_ONLY_STATUS_DETAIL } from 'ee/security_configuration/constants';
 import ScanProfileTable from '~/security_configuration/components/scan_profiles/scan_profile_table.vue';
 import availableProfilesQuery from 'ee/security_configuration/graphql/scan_profiles/group_available_security_scan_profiles.query.graphql';
 import projectProfilesQuery from 'ee/security_configuration/graphql/scan_profiles/project_security_scan_profiles.query.graphql';
 import attachMutation from 'ee/security_configuration/graphql/scan_profiles/security_scan_profile_attach.mutation.graphql';
+import scanEstimateQuery from 'ee/security_configuration/graphql/scan_profiles/project_business_logic_scan_estimate.query.graphql';
+import duoWorkflowStatusCheckQuery from 'ee/security_configuration/graphql/scan_profiles/project_duo_workflow_status_check.query.graphql';
+import runMutation from 'ee/security_configuration/graphql/scan_profiles/security_scan_profile_run.mutation.graphql';
 import detachMutation from 'ee/security_configuration/graphql/scan_profiles/security_scan_profile_detach.mutation.graphql';
 import scanProfileStatusesQuery from 'ee/security_configuration/graphql/scan_profiles/scan_profile_statuses.query.graphql';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
+import { getAvailableScanProfiles } from '../utils';
+import BusinessLogicScanModal from './business_logic_scan_modal.vue';
 import DisableScanProfileConfirmationModal from './disable_scan_profile_confirmation_modal.vue';
 import ScannerStatusIcon from './scanner_status_icon.vue';
 import ScanProfileDetailsModal from './scan_profile_details_modal.vue';
@@ -41,8 +47,7 @@ import InsufficientPermissionsPopover from './insufficient_permissions_popover.v
 import ScanProfileLaunchModal from './scan_profile_launch_modal.vue';
 import LastScanCell from './last_scan_cell.vue';
 import TroubleshootJobDrawer from './troubleshoot_job_drawer.vue';
-
-Vue.use(GlToast);
+import { getDefaultProfile, isDefaultProfile, postsReviewThreads } from './utils';
 
 const APPLICATION_SECURITY_TESTING_PROMO_URL = `${PROMO_URL}/solutions/application-security-testing/`;
 
@@ -56,6 +61,7 @@ export default {
     GlAlert,
     GlLink,
     ScanProfileTable,
+    BusinessLogicScanModal,
     DisableScanProfileConfirmationModal,
     ScanProfileDetailsModal,
     LastScanCell,
@@ -70,7 +76,7 @@ export default {
   directives: {
     GlTooltip: GlTooltipDirective,
   },
-  mixins: [glFeatureFlagsMixin(), InternalEvents.mixin(), GlToastMixin],
+  mixins: [InternalEvents.mixin(), GlToastMixin],
   inject: ['projectFullPath', 'groupFullPath', 'canApplyProfiles', 'securityScanProfilesLicensed'],
   SCAN_PROFILE_I18N,
   APPLICATION_SECURITY_TESTING_PROMO_URL,
@@ -83,7 +89,7 @@ export default {
       variables() {
         return { fullPath: this.groupFullPath };
       },
-      update: (data) => data?.group?.availableSecurityScanProfiles || [],
+      update: getAvailableScanProfiles,
       error(error) {
         this.showError(SCAN_PROFILE_I18N.errorLoadingProfiles);
         Sentry.captureException(error);
@@ -108,12 +114,41 @@ export default {
         Sentry.captureException(error);
       },
     },
-    statuses: {
+    scanEstimate: {
       skip() {
         return (
-          !this.glFeatures.securityScanProfilesStatusIndicators ||
-          !this.securityScanProfilesLicensed
+          !this.securityScanProfilesLicensed ||
+          !this.canApplyProfiles ||
+          !this.attachedProfiles.some((p) => p.scanType === SCAN_PROFILE_TYPE_BUSINESS_LOGIC)
         );
+      },
+      query: scanEstimateQuery,
+      variables() {
+        return { fullPath: this.projectFullPath };
+      },
+      // Null when the `security_scan_profile_run` feature flag is off: no scan UI then.
+      update: (data) => data?.project?.businessLogicScanEstimate ?? null,
+      error(error) {
+        Sentry.captureException(error);
+      },
+    },
+    canStartWorkflow: {
+      skip() {
+        return !this.scanEstimate;
+      },
+      query: duoWorkflowStatusCheckQuery,
+      variables() {
+        return { fullPath: this.projectFullPath };
+      },
+      update: (data) =>
+        data?.project?.duoWorkflowStatusCheck?.createDuoWorkflowForCiAllowed ?? false,
+      error(error) {
+        Sentry.captureException(error);
+      },
+    },
+    statuses: {
+      skip() {
+        return !this.securityScanProfilesLicensed;
       },
       query: scanProfileStatusesQuery,
       variables() {
@@ -137,10 +172,15 @@ export default {
       previewScanType: '',
       previewModalVisible: false,
       disableModalVisible: false,
-      disablingScanType: null,
+      disablingProfile: null,
       availableProfiles: [],
       attachedProfiles: [],
       statuses: [],
+      scanEstimate: null,
+      canStartWorkflow: false,
+      scanModalVisible: false,
+      isStartingScan: false,
+      startedScanPath: null,
       selectedProfileIds: {},
     };
   },
@@ -152,50 +192,52 @@ export default {
         this.$apollo.queries.statuses.loading
       );
     },
-    getScannerMetadata() {
-      return (scanType) => SCAN_PROFILE_CATEGORIES[scanType] || {};
-    },
     isProfileAttached() {
       return (profileId) => {
         return this.attachedProfiles.some((p) => p.id === profileId);
       };
     },
-    getAttachedProfileForScanType() {
+    getAttachedProfilesForScanType() {
       return (scanType) => {
-        return this.attachedProfiles.find((p) => p.scanType === scanType);
+        return this.attachedProfiles.filter((p) => p.scanType === scanType);
       };
     },
     profileGroups() {
       const groups = {};
-      this.availableProfiles
-        .filter((profile) => Boolean(SCAN_PROFILE_CATEGORIES[profile.scanType]))
-        .forEach((profile) => {
-          (groups[profile.scanType] ??= []).push(profile);
-        });
+      this.availableProfiles.forEach((profile) => {
+        (groups[profile.scanType] ??= []).push(profile);
+      });
       return groups;
     },
     tableItems() {
       if (!this.securityScanProfilesLicensed) return SCAN_PROFILE_PROMO_ITEMS;
 
-      return Object.entries(this.profileGroups).map(([scanType, profiles]) => {
-        const attached = this.getAttachedProfileForScanType(scanType);
-        const recommended = profiles.find((profile) => profile.gitlabRecommended) ?? profiles[0];
-        const displayed = attached
-          ? (profiles.find((profile) => profile.id === attached.id) ?? attached)
-          : (profiles.find((profile) => profile.id === this.selectedProfileIds[scanType]) ??
-            recommended);
-        const statusData = this.getStatusForProfile(displayed);
-        return {
+      return Object.entries(this.profileGroups).flatMap(([scanType, profiles]) => {
+        const attached = this.getAttachedProfilesForScanType(scanType);
+        const recommended = getDefaultProfile(scanType, profiles);
+        const displayedProfiles = attached.length
+          ? attached.map(
+              (attachedProfile) =>
+                profiles.find((profile) => profile.id === attachedProfile.id) ?? attachedProfile,
+            )
+          : [
+              profiles.find((profile) => profile.id === this.selectedProfileIds[scanType]) ??
+                recommended,
+            ];
+        return displayedProfiles.map((displayed, index) => ({
           id: displayed.id,
           name: displayed.name,
           description: displayed.description,
           scanType,
           gitlabRecommended: displayed.gitlabRecommended,
-          isConfigured: Boolean(attached),
+          triggerSettings: displayed.triggerSettings,
+          isConfigured: attached.length > 0,
+          isAdditionalProfile: index > 0,
+          hasAdditionalProfileBelow: index < displayedProfiles.length - 1,
           profiles,
           hasMultipleProfiles: profiles.length > 1,
-          ...statusData,
-        };
+          ...this.getStatusForProfile(displayed),
+        }));
       });
     },
     disableDropdownItem() {
@@ -217,15 +259,20 @@ export default {
         buildId: null,
       };
 
-      if (!this.glFeatures.securityScanProfilesStatusIndicators) return defaultStatus;
-
       const matchedStatus = this.statuses.find((s) => s.scanProfile?.id === profile.id);
 
       if (matchedStatus) {
-        return {
-          ...matchedStatus,
-          status: GRAPHQL_STATUS_MAP[matchedStatus.status] ?? matchedStatus.status,
-        };
+        const status = GRAPHQL_STATUS_MAP[matchedStatus.status] ?? matchedStatus.status;
+
+        if (status === SCAN_PROFILE_SCANNER_HEALTH_PENDING && postsReviewThreads(profile)) {
+          return {
+            ...matchedStatus,
+            status: SCAN_PROFILE_SCANNER_HEALTH_ACTIVE,
+            statusDetail: REVIEW_THREADS_ONLY_STATUS_DETAIL,
+          };
+        }
+
+        return { ...matchedStatus, status };
       }
 
       return { ...defaultStatus, status: SCAN_PROFILE_SCANNER_HEALTH_UNCONFIGURED };
@@ -237,20 +284,17 @@ export default {
       return profiles.map((profile) => ({ value: profile.id, text: profile.name }));
     },
     applyButtonLabel(item) {
-      return item.gitlabRecommended
+      return isDefaultProfile(item, item.profiles)
         ? SCAN_PROFILE_I18N.applyDefault
         : SCAN_PROFILE_I18N.applyProfile;
     },
     previewButtonLabel(item) {
-      return item.gitlabRecommended
+      return isDefaultProfile(item, item.profiles)
         ? SCAN_PROFILE_I18N.previewDefault
         : SCAN_PROFILE_I18N.previewProfile;
     },
     showError(message) {
       this.errorMessage = message;
-      setTimeout(() => {
-        this.errorMessage = null;
-      }, 5000);
     },
     showToast(message) {
       this.$toast.show(message);
@@ -300,16 +344,54 @@ export default {
         this.submittingProfileId = null;
       }
     },
-    openDisableModal(scanType) {
-      this.disablingScanType = scanType;
+    // The Security Review preset is a Business Logic profile that only posts review threads, so it has no scan.
+    canScanNow(item) {
+      return (
+        this.canApplyProfiles &&
+        this.canStartWorkflow &&
+        Boolean(this.scanEstimate) &&
+        item.scanType === SCAN_PROFILE_TYPE_BUSINESS_LOGIC &&
+        !postsReviewThreads(item)
+      );
+    },
+    openScanModal() {
+      if (this.isStartingScan) return;
+      this.scanModalVisible = true;
+    },
+    async startScan() {
+      if (this.isStartingScan) return;
+      this.scanModalVisible = false;
+      this.isStartingScan = true;
+      this.errorMessage = null;
+      this.startedScanPath = null;
+
+      try {
+        const { data } = await this.$apollo.mutate({
+          mutation: runMutation,
+          variables: { input: { projectPath: this.projectFullPath } },
+        });
+        const { errors, workflow } = data?.securityScanProfileRun ?? {};
+        if (errors?.length) {
+          this.showError(errors.join(', '));
+        } else {
+          this.startedScanPath = workflow?.webPath ?? '';
+        }
+      } catch (error) {
+        this.showError(s__('ScanProfiles|Could not start the scan. Please try again.'));
+      } finally {
+        this.isStartingScan = false;
+      }
+    },
+    openDisableModal(item) {
+      this.disablingProfile = item;
       this.disableModalVisible = true;
     },
     async detachProfile() {
-      const attachedProfile = this.getAttachedProfileForScanType(this.disablingScanType);
-      if (!attachedProfile || !this.projectId) return;
+      const profileId = this.disablingProfile?.id;
+      if (!profileId || !this.projectId) return;
 
       this.disableModalVisible = false;
-      this.submittingProfileId = attachedProfile.id;
+      this.submittingProfileId = profileId;
       this.errorMessage = null;
 
       try {
@@ -317,7 +399,7 @@ export default {
           mutation: detachMutation,
           variables: {
             input: {
-              securityScanProfileId: attachedProfile.id,
+              securityScanProfileId: profileId,
               projectIds: [this.projectId],
             },
           },
@@ -343,7 +425,7 @@ export default {
         this.showError(SCAN_PROFILE_I18N.errorDetaching);
       } finally {
         this.submittingProfileId = null;
-        this.disablingScanType = null;
+        this.disablingProfile = null;
       }
     },
     openPreview(profileId, scanType) {
@@ -386,6 +468,30 @@ export default {
       {{ errorMessage }}
     </gl-alert>
 
+    <gl-alert
+      v-if="isStartingScan"
+      variant="info"
+      class="gl-mb-5"
+      :dismissible="false"
+      data-testid="scan-starting-alert"
+    >
+      <gl-loading-icon size="sm" inline class="gl-mr-2" />
+      {{ s__('ScanProfiles|Starting the scan…') }}
+    </gl-alert>
+
+    <gl-alert
+      v-if="startedScanPath !== null"
+      variant="success"
+      class="gl-mb-5"
+      data-testid="scan-started-alert"
+      @dismiss="startedScanPath = null"
+    >
+      {{ s__('ScanProfiles|The whole-repository scan has started.') }}
+      <gl-link v-if="startedScanPath" :href="startedScanPath" data-testid="scan-started-link">
+        {{ s__('ScanProfiles|View the scan') }}
+      </gl-link>
+    </gl-alert>
+
     <scan-profile-table :table-items="tableItems" :loading="isLoading">
       <template #cell(name)="{ item }">
         <div class="gl-flex gl-items-center">
@@ -402,40 +508,22 @@ export default {
             :toggle-text="item.name"
             @select="(profileId) => selectProfile(item.scanType, profileId)"
           />
-          <span v-else class="gl-text-subtle">
-            {{ $options.SCAN_PROFILE_I18N.noProfile }}
+          <span v-else :class="{ 'gl-text-subtle': !item.name }">
+            {{ item.name || $options.SCAN_PROFILE_I18N.noProfile }}
           </span>
         </div>
       </template>
 
       <template v-if="securityScanProfilesLicensed" #cell(status)="{ item }">
-        <div v-if="glFeatures.securityScanProfilesStatusIndicators" class="gl-flex gl-items-center">
+        <div class="gl-flex gl-items-center">
           <scanner-status-icon
             data-testid="status-icon"
             class="gl-mr-3 gl-self-start"
             :status="item.status"
+            :detail="item.statusDetail"
             :consecutive-success-count="item.consecutiveSuccessCount"
             :consecutive-failure-count="item.consecutiveFailureCount"
           />
-        </div>
-        <div v-else class="gl-flex gl-items-center">
-          <gl-icon
-            :name="item.isConfigured ? 'check-circle-filled' : 'close'"
-            :class="item.isConfigured ? 'gl-text-success' : 'gl-text-subtle'"
-            class="gl-mr-3 gl-self-start"
-          />
-          <div class="gl-flex gl-flex-col">
-            <span class="gl-font-weight-bold">
-              {{
-                item.isConfigured
-                  ? $options.SCAN_PROFILE_I18N.active
-                  : $options.SCAN_PROFILE_I18N.notConfigured
-              }}
-            </span>
-            <span v-if="!item.isConfigured" class="gl-mt-1 gl-text-sm gl-text-subtle">
-              {{ $options.SCAN_PROFILE_I18N.applyToEnable }}
-            </span>
-          </div>
         </div>
       </template>
 
@@ -493,67 +581,60 @@ export default {
         </div>
 
         <div v-else>
-          <div v-if="glFeatures.securityScanProfilesStatusIndicators">
-            <gl-disclosure-dropdown
-              class="gl-flex gl-justify-end"
-              category="tertiary"
-              variant="default"
-              size="small"
-              icon="ellipsis_v"
-              no-caret
+          <gl-disclosure-dropdown
+            class="gl-flex gl-justify-end"
+            category="tertiary"
+            variant="default"
+            size="small"
+            icon="ellipsis_v"
+            no-caret
+          >
+            <!-- Troubleshoot Failure button -->
+            <gl-disclosure-dropdown-item
+              v-if="isFailedOrWarningStatus(item)"
+              @action="openDrawer(item)"
             >
-              <!-- Troubleshoot Failure button -->
-              <gl-disclosure-dropdown-item
-                v-if="isFailedOrWarningStatus(item)"
-                @action="openDrawer(item)"
-              >
-                <template #list-item>
-                  {{ $options.SCAN_PROFILE_I18N.troubleshootFailure }}
-                </template>
-              </gl-disclosure-dropdown-item>
+              <template #list-item>
+                {{ $options.SCAN_PROFILE_I18N.troubleshootFailure }}
+              </template>
+            </gl-disclosure-dropdown-item>
 
-              <!-- Disable button -->
-              <gl-disclosure-dropdown-item
-                :id="getButtonId(item)"
-                :item="disableDropdownItem"
-                variant="danger"
-                category="secondary"
-                @action="openDisableModal(item.scanType)"
-              >
-                <template #list-item>
-                  <span class="gl-flex gl-items-center gl-gap-2">
-                    {{ $options.SCAN_PROFILE_I18N.disable }}
-                    <gl-icon
-                      v-if="!canApplyProfiles"
-                      name="lock"
-                      class="gl-ml-2"
-                      :aria-label="$options.SCAN_PROFILE_I18N.accessLevelTooltipDescription"
-                    />
-                    <gl-loading-icon v-if="submittingProfileId === item.id" />
-                  </span>
-                </template>
-              </gl-disclosure-dropdown-item>
-            </gl-disclosure-dropdown>
-          </div>
+            <!-- Scan now -->
+            <gl-disclosure-dropdown-item
+              v-if="canScanNow(item)"
+              data-testid="scan-now-item"
+              @action="openScanModal"
+            >
+              <template #list-item>
+                <span class="gl-flex gl-items-center gl-gap-2">
+                  {{ s__('ScanProfiles|Scan now') }}
+                  <gl-loading-icon v-if="isStartingScan" />
+                </span>
+              </template>
+            </gl-disclosure-dropdown-item>
 
-          <div v-else :id="getButtonId(item)">
-            <gl-button
-              data-testid="disable-button"
+            <!-- Disable button -->
+            <gl-disclosure-dropdown-item
+              :id="getButtonId(item)"
+              :item="disableDropdownItem"
               variant="danger"
               category="secondary"
-              :loading="submittingProfileId === item.id"
-              :disabled="!canApplyProfiles || !securityScanProfilesLicensed"
-              @click="openDisableModal(item.scanType)"
+              @action="openDisableModal(item)"
             >
-              {{ $options.SCAN_PROFILE_I18N.disable }}
-              <gl-icon
-                v-if="!canApplyProfiles"
-                name="lock"
-                class="gl-ml-2"
-                :aria-label="$options.SCAN_PROFILE_I18N.accessLevelTooltipDescription"
-              />
-            </gl-button>
-          </div>
+              <template #list-item>
+                <span class="gl-flex gl-items-center gl-gap-2">
+                  {{ $options.SCAN_PROFILE_I18N.disable }}
+                  <gl-icon
+                    v-if="!canApplyProfiles"
+                    name="lock"
+                    class="gl-ml-2"
+                    :aria-label="$options.SCAN_PROFILE_I18N.accessLevelTooltipDescription"
+                  />
+                  <gl-loading-icon v-if="submittingProfileId === item.id" />
+                </span>
+              </template>
+            </gl-disclosure-dropdown-item>
+          </gl-disclosure-dropdown>
 
           <insufficient-permissions-popover
             v-if="!canApplyProfiles"
@@ -573,9 +654,16 @@ export default {
       @close="closePreview"
     />
 
+    <business-logic-scan-modal
+      :visible="scanModalVisible"
+      :estimate="scanEstimate"
+      @confirm="startScan"
+      @cancel="scanModalVisible = false"
+    />
+
     <disable-scan-profile-confirmation-modal
       :visible="disableModalVisible"
-      :scanner-name="disablingScanType ? getScannerMetadata(disablingScanType).name : ''"
+      :profile-name="disablingProfile?.name ?? ''"
       @confirm="detachProfile"
       @cancel="disableModalVisible = false"
     />

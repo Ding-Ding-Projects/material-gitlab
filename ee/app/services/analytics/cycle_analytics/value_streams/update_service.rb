@@ -4,8 +4,6 @@ module Analytics
   module CycleAnalytics
     module ValueStreams
       class UpdateService < CreateService
-        include Gitlab::Allowable
-
         private
 
         def process_params(raw_params)
@@ -27,6 +25,10 @@ module Analytics
         def to_be_deleted?(processed_params, stage_id)
           processed_params.has_key?(:stages_attributes) &&
             processed_params[:stages_attributes].none? { |attrs| attrs[:id] && Integer(attrs[:id]) == stage_id }
+        end
+
+        def authorize!
+          forbidden unless Ability.allowed?(current_user, :update_value_stream, access_check_subject)
         end
 
         def success_http_status

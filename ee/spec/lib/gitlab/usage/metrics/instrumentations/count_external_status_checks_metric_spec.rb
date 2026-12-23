@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Usage::Metrics::Instrumentations::CountExternalStatusChecksMetric do
+RSpec.describe Gitlab::Usage::Metrics::Instrumentations::CountExternalStatusChecksMetric, feature_category: :compliance_management do
   let_it_be(:checks) { create_list(:external_status_check, 3) }
 
   it_behaves_like 'a correct instrumented metric value and query', { time_frame: 'all', data_source: 'database' } do

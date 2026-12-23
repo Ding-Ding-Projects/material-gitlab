@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Container Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Configure and manage the GitLab container registry, including storage backends, garbage collection, and authentication.
 title: GitLab container registry administration
 ---
@@ -33,6 +33,12 @@ Registry, see the [user documentation](../../user/packages/container_registry/_i
 
 ## Enable the container registry
 
+{{< history >}}
+
+- Support for ECDSA signing keys [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/276089) in GitLab 19.7.
+
+{{< /history >}}
+
 The process for enabling the container registry depends on the type of installation you use.
 
 ### Linux package installations
@@ -53,7 +59,7 @@ but it's not recommended and is beyond the scope of this document.
 
 ### Helm Charts installations
 
-For Helm Charts installations, see [Using the container registry](https://docs.gitlab.com/charts/charts/registry/).
+For Helm Charts installations, see [Using the container registry](https://docs.gitlab.com/charts/charts/registry/)
 in the Helm Charts documentation.
 
 ### Self-compiled installations
@@ -93,6 +99,8 @@ Where:
 | `key`     | The private key location that is a pair of Registry's `rootcertbundle`. |
 | `path`    | This should be the same directory like specified in Registry's `rootdirectory`. This path needs to be readable by the GitLab user, the web-server user and the Registry user. |
 | `issuer`  | This should be the same value as configured in Registry's `issuer`. |
+
+The private key in `key` must be an RSA key, or an ECDSA key that uses the P-256, P-384, or P-521 curve.
 
 A Registry init file is not shipped with GitLab if you install it from source.
 Hence, [restarting GitLab](../restart_gitlab.md#self-compiled-installations) does not restart the Registry should
@@ -353,7 +361,7 @@ Registry application itself.
 ## Disable container registry for new projects site-wide
 
 If the container registry is enabled, then it should be available on all new
-projects. To disable this function and let the owners of a project to enable
+projects. To disable this function and let the owners of a project enable
 the container registry by themselves, follow the steps below.
 
 {{< tabs >}}
@@ -399,7 +407,7 @@ To increase the token duration:
 
 1. In the upper-right corner, select **Admin**.
 1. In the left sidebar, select **Settings** > **CI/CD**.
-1. Expand **Container Registry**.
+1. Expand **Container registry**.
 1. For the **Authorization token duration (minutes)**, update the value.
 1. Select **Save changes**.
 
@@ -524,7 +532,7 @@ we can debug issues, but we cannot patch the registry unless an issue is reprodu
 ### Use file system
 
 If you want to store your images on the file system, you can change the storage
-path for the container registry, follow the steps below.
+path for the container registry. Follow the steps below.
 
 This path is accessible to:
 
@@ -814,7 +822,7 @@ you can pull from the container registry, but you cannot push.
    CLI before, you have to configure your credentials by running `sudo aws configure`.
    Because a non-administrator user likely can't access the container registry folder,
    ensure you use `sudo`. To check your credential configuration, run
-   [`ls`](https://awscli.amazonaws.com/v2/documentation/api/latest/reference/s3/ls.html) to list
+   [`ls`](https://docs.aws.amazon.com/cli/latest/reference/s3/ls.html) to list
    all buckets.
 
    ```shell
@@ -823,8 +831,8 @@ you can pull from the container registry, but you cannot push.
 
    If you are using AWS as your back end, you do not need the [`--endpoint-url`](https://docs.aws.amazon.com/cli/latest/reference/#options).
 1. Copy initial data to your S3 bucket, for example with the `aws` CLI
-   [`cp`](https://awscli.amazonaws.com/v2/documentation/api/latest/reference/s3/cp.html)
-   or [`sync`](https://awscli.amazonaws.com/v2/documentation/api/latest/reference/s3/sync.html)
+   [`cp`](https://docs.aws.amazon.com/cli/latest/reference/s3/cp.html)
+   or [`sync`](https://docs.aws.amazon.com/cli/latest/reference/s3/sync.html)
    command. Make sure to keep the `docker` folder as the top-level folder inside the bucket.
 
    ```shell
@@ -1121,6 +1129,7 @@ You can use GitLab as an auth endpoint with an external container registry.
    registry to communicate securely. You need to create a certificate-key
    pair, configuring the external container registry with the public
    certificate (`rootcertbundle`) and configuring GitLab with the private key.
+   The private key must be an RSA key, or an ECDSA key that uses the P-256, P-384, or P-521 curve.
    To do that, add the following to `/etc/gitlab/gitlab.rb`:
 
    ```ruby
@@ -1292,6 +1301,9 @@ else
 
     project.container_repositories.each do |repository|
       repository.tags.each do |tag|
+        # tag.layers is nil if the registry does not return a manifest for the tag
+        next if tag.layers.nil?
+
         tag.layers.each do |layer|
           project_layers[layer.digest] ||= layer.size
         end
@@ -1389,10 +1401,13 @@ Prerequisites:
 The container registry can use considerable amounts of storage space, and you might want to
 [reduce storage usage](../../user/packages/container_registry/reduce_container_registry_storage.md).
 Among the listed options, deleting tags is the most effective option. However, tag deletion
-alone does not delete image layers, it only leaves the underlying image manifests untagged.
+alone does not delete image layers. It only leaves the underlying image manifests untagged.
 
 To more effectively free up space, the container registry has a garbage collector that can
 delete unreferenced layers and (optionally) untagged manifests.
+
+> [!note]
+> If you use GitLab Geo, see [Garbage collection on Geo sites](../geo/replication/container_registry.md#garbage-collection-on-geo-sites).
 
 To start the garbage collector, run the following `gitlab-ctl` command:
 
@@ -1423,7 +1438,7 @@ docker push <my.registry.com>/<my.group>/<my.project>:latest
 Now, you do overwrite `latest` with a new version:
 
 ```shell
-# This builds a image with content of sha256:<222222...>
+# This builds an image with content of sha256:<222222...>
 docker build -t <my.registry.com>/<my.group>/<my.project>:latest .
 docker push <my.registry.com>/<my.group>/<my.project>:latest
 ```
@@ -1542,7 +1557,7 @@ To enable the read-only mode:
 
 Ideally, you want to run the garbage collection of the registry regularly on a
 weekly basis at a time when the registry is not being in-use.
-The simplest way is to add a new crontab job that it runs periodically
+The simplest way is to add a new crontab job that runs periodically
 once a week.
 
 Create a file under `/etc/cron.d/registry-garbage-collect`:
@@ -1569,6 +1584,20 @@ itself on the system so that the `gitlab-ctl` command can bring the registry ser
 
 Also, there's no way to save progress or results during the mark phase of the process. Only once
 blobs start being deleted is anything permanent done.
+
+### Garbage collection for large registries
+
+For large registries, offline garbage collection can take a long time, and the registry
+must stay in read-only mode for the full duration. If the command stops during the mark phase,
+it starts again from the beginning. For more information, see [Stop garbage collection](#stop-garbage-collection).
+
+The `parallelwalk` option for the S3 and GCS storage drivers runs parts of the mark phase concurrently.
+This option can make garbage collection faster, but uses more CPU and memory.
+It does not remove the read-only requirement. For more information, see
+[container registry storage driver](https://gitlab.com/gitlab-org/container-registry/-/blob/master/docs/upstream-differences.md).
+
+To reclaim storage without downtime, import your registry to the
+[metadata database](container_registry_metadata_database.md#plan-an-import-for-a-large-registry).
 
 ### Continuous zero-downtime garbage collection
 
@@ -1651,13 +1680,6 @@ The following configuration options should be set in `/etc/gitlab/gitlab.rb` on 
 | `registry['health_storagedriver_enabled']` | Enables health monitoring of the storage driver. Default: [set programmatically](https://gitlab.com/gitlab-org/omnibus-gitlab/blob/10-7-stable/files/gitlab-cookbooks/gitlab/libraries/registry.rb#L88). |
 | `gitlab_rails['registry_key_path']`        | File path where the `internal_key` is stored. Default: [set programmatically](https://gitlab.com/gitlab-org/omnibus-gitlab/blob/10-3-stable/files/gitlab-cookbooks/gitlab/recipes/gitlab-rails.rb#L35). |
 | `gitlab_rails['registry_issuer']`          | Token issuer name. Must match between registry and GitLab configurations. Default: [set programmatically](https://gitlab.com/gitlab-org/omnibus-gitlab/blob/10-3-stable/files/gitlab-cookbooks/gitlab/attributes/default.rb#L153). |
-
-<!--- start_remove The following content will be removed on remove_date: '2026-08-15' -->
-
-> [!warning]
-> Support for authenticating requests using Amazon S3 Signature Version 2 in the container registry is deprecated in GitLab 17.8 and is planned for removal in 19.0. Use Signature Version 4 instead. This is a breaking change. For more information, see [issue 1449](https://gitlab.com/gitlab-org/container-registry/-/issues/1449).
-
-<!--- end_remove -->
 
 #### GitLab node settings
 

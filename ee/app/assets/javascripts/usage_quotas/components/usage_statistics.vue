@@ -32,6 +32,11 @@ export default {
       required: false,
       default: null,
     },
+    progressBarVariant: {
+      type: String,
+      required: false,
+      default: 'primary',
+    },
   },
   computed: {
     shouldShowProgressBar() {
@@ -45,7 +50,7 @@ export default {
   <div>
     <section class="gl-flex gl-justify-between">
       <section>
-        <slot name="description"></slot>
+        <slot name="description" />
         <h2 v-if="usageValue" class="gl-heading-2 gl-mb-3">
           <span data-testid="usage-value">{{ usageValue }}</span>
           <span v-if="usageUnit" data-testid="usage-unit" class="gl-text-lg">{{ usageUnit }}</span>
@@ -59,10 +64,15 @@ export default {
         </h2>
       </section>
       <div class="gl-align-self-top">
-        <slot name="actions"></slot>
+        <slot name="actions" />
       </div>
     </section>
-    <gl-progress-bar v-if="shouldShowProgressBar" class="gl-mb-3 gl-h-3" :value="percentage" />
-    <slot name="additional-info"></slot>
+    <gl-progress-bar
+      v-if="shouldShowProgressBar"
+      class="gl-mb-3 gl-h-3"
+      :value="percentage"
+      :variant="progressBarVariant"
+    />
+    <slot name="additional-info" />
   </div>
 </template>

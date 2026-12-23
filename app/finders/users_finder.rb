@@ -73,7 +73,7 @@ class UsersFinder
 
       scope = ::Autocomplete::GroupUsersFinder.new(group: group, current_user: current_user).execute # rubocop: disable CodeReuse/Finder -- For SQL optimization sake we need to scope out group members first see: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/137647#note_1664081899
     else
-      scope = current_user&.can?(:read_admin_users) ? User.all : User.without_forbidden_states
+      scope = Ability.allowed?(current_user, :read_admin_users) ? User.all : User.without_forbidden_states
     end
 
     scope.order_id_desc
@@ -102,7 +102,7 @@ class UsersFinder
 
     # Auditors can :read_all_resources while admins can :read_all_resources and
     # read_admin_users. In EE, a regular user can read_admin_users through custom admin roles.
-    return users unless current_user&.can?(:read_admin_users) || current_user&.can_read_all_resources?
+    return users unless Ability.allowed?(current_user, :read_admin_users) || current_user&.can_read_all_resources?
 
     users.admins
   end
@@ -124,7 +124,7 @@ class UsersFinder
 
     users.search(
       params[:search],
-      with_private_emails: current_user&.can?(:read_admin_users),
+      with_private_emails: Ability.allowed?(current_user, :read_admin_users),
       use_minimum_char_limit: params[:use_minimum_char_limit]
     )
   end

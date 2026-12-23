@@ -8,6 +8,8 @@ class ClickHouseTestRunner
 
   def truncate_tables
     ClickHouse::Client.configuration.databases.each_key do |db|
+      next if admin_database?(db)
+
       tables = tables_for(db)
       next if tables.empty?
 
@@ -47,7 +49,19 @@ class ClickHouseTestRunner
 
   def tables_for(db)
     @tables ||= {}
-    @tables[db] ||= lookup_tables(db) - %w[schema_migrations]
+    # Dictionaries cannot be truncated, and probing one loads it from its source.
+    @tables[db] ||= lookup_tables(db) - %w[schema_migrations] - dictionaries_for(db)
+  end
+
+  # Read off `system.tables` rather than `SHOW DICTIONARIES`, which needs a
+  # `SELECT(name, database) ON system.dictionaries` grant the CI user lacks.
+  # Both list the same names, and `system.tables` is already readable here
+  # because `lookup_tables` runs `SHOW TABLES` against it.
+  def dictionaries_for(db)
+    ClickHouse::Client.select(<<~SQL, db).pluck('name')
+      SELECT name FROM system.tables
+      WHERE database = currentDatabase() AND engine = 'Dictionary'
+    SQL
   end
 end
 # rubocop: enable Gitlab/NamespacedClass

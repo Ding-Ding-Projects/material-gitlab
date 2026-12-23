@@ -27,6 +27,8 @@ RSpec.describe Atlassian::JiraConnect::Client, feature_category: :integrations d
     end
   end
 
+  it_behaves_like 'a Jira dev-info client', auth_error_message: 'Invalid JWT'
+
   describe '.generate_update_sequence_id', :skip_freeze_time do
     it 'returns unix time in microseconds as integer', :aggregate_failures do
       travel_to(Time.utc(1970, 1, 1, 0, 0, 1)) do
@@ -36,78 +38,6 @@ RSpec.describe Atlassian::JiraConnect::Client, feature_category: :integrations d
       travel_to(Time.utc(1970, 1, 1, 0, 0, 5)) do
         expect(described_class.generate_update_sequence_id).to eq(5000)
       end
-    end
-  end
-
-  describe '#send_info' do
-    it 'calls more specific methods as appropriate' do
-      expect(subject).to receive(:store_ff_info).with(
-        project: project,
-        update_sequence_id: :x,
-        feature_flags: :r
-      ).and_return(:ff_stored)
-
-      expect(subject).to receive(:store_build_info).with(
-        project: project,
-        update_sequence_id: :x,
-        pipelines: :y
-      ).and_return(:build_stored)
-
-      expect(subject).to receive(:store_deploy_info).with(
-        project: project,
-        update_sequence_id: :x,
-        deployments: :q
-      ).and_return(:deploys_stored)
-
-      expect(subject).to receive(:store_dev_info).with(
-        project: project,
-        update_sequence_id: :x,
-        commits: :a,
-        branches: :b,
-        merge_requests: :c
-      ).and_return(:dev_stored)
-
-      expect(subject).to receive(:remove_branch_info).with(
-        project: project,
-        update_sequence_id: :x,
-        remove_branch_info: :j
-      ).and_return(:branch_removed)
-
-      args = {
-        project: project,
-        update_sequence_id: :x,
-        commits: :a,
-        branches: :b,
-        merge_requests: :c,
-        pipelines: :y,
-        deployments: :q,
-        feature_flags: :r,
-        remove_branch_info: :j
-      }
-
-      expect(subject.send_info(**args))
-        .to contain_exactly(:dev_stored, :build_stored, :deploys_stored, :ff_stored, :branch_removed)
-    end
-
-    it 'only calls methods that we need to call' do
-      expect(subject).to receive(:store_dev_info).with(
-        project: project,
-        update_sequence_id: :x,
-        commits: :a
-      ).and_return(:dev_stored)
-
-      args = {
-        project: project,
-        update_sequence_id: :x,
-        commits: :a
-      }
-
-      expect(subject.send_info(**args)).to contain_exactly(:dev_stored)
-    end
-
-    it 'raises an argument error if there is nothing to send (probably a typo?)' do
-      expect { subject.send_info(project: project, builds: :x) }
-        .to raise_error(ArgumentError)
     end
   end
 
@@ -123,102 +53,18 @@ RSpec.describe Atlassian::JiraConnect::Client, feature_category: :integrations d
     }
   end
 
+  # The status matrix lives in the shared 'a Jira dev-info client' contract.
+  # Only the request-body log limit stays here, with the payload that trips it.
   describe '#handle_response' do
     let(:errors) { [{ 'message' => 'X' }, { 'message' => 'Y' }] }
+    let(:request) { double(raw_body: { repositories: ['a' * 20_000] }.to_json) }
+    let(:response) { double(code: 400, parsed_response: errors, request: request) }
     let(:processed) { subject.send(:handle_response, response, 'foo') { |x| [:data, x] } }
 
-    before do
-      allow(subject).to receive(:parse_jira_error_messages).and_call_original
-    end
-
-    context 'when the response is 200 OK' do
-      let(:response) { double(code: 200, parsed_response: :foo) }
-
-      it 'yields to the block' do
-        expect(processed).to eq [:data, :foo]
-      end
-    end
-
-    context 'when the response is 202 accepted' do
-      let(:response) { double(code: 202, parsed_response: :foo) }
-
-      it 'yields to the block' do
-        expect(processed).to eq [:data, :foo]
-      end
-    end
-
-    context 'when the response is 400 bad request' do
-      let(:request) { double(raw_body: { repositories: [] }.to_json) }
-      let(:response) { double(code: 400, parsed_response: errors, request: request) }
-
-      it 'extracts the errors messages, raw response, and request body', :aggregate_failures do
-        expect(subject).to receive(:parse_jira_error_messages).with(errors).and_return(%w[X Y])
-        expect(processed).to eq(
-          'errorMessages' => %w[X Y],
-          'responseCode' => 400,
-          'response' => errors,
-          'requestBody' => { 'repositories' => [] }
-        )
-      end
-
-      context 'when the request body exceeds the log limit' do
-        let(:request) { double(raw_body: { repositories: ['a' * 20_000] }.to_json) }
-
-        it 'truncates the request body', :aggregate_failures do
-          expect(processed['requestBody']).to be_a(String)
-          expect(processed['requestBody']).to start_with('Request body truncated')
-          expect(processed['requestBody'].length).to be < 15_000
-        end
-      end
-    end
-
-    context 'when the response is 401 forbidden' do
-      let(:response) { double(code: 401, parsed_response: nil) }
-
-      it 'reports that our JWT is wrong' do
-        expect(processed).to eq('errorMessages' => ['Invalid JWT'], 'responseCode' => 401)
-      end
-    end
-
-    context 'when the response is 403' do
-      let(:response) { double(code: 403, parsed_response: nil) }
-
-      it 'reports that the App is misconfigured' do
-        expect(processed).to eq('errorMessages' => ['App does not support foo'], 'responseCode' => 403)
-      end
-    end
-
-    context 'when the response is 413' do
-      let(:response) { double(code: 413, parsed_response: errors) }
-
-      it 'extracts the errors messages' do
-        expect(subject).to receive(:parse_jira_error_messages).with(errors).and_return(%w[X Y])
-        expect(processed).to eq('errorMessages' => ['Data too large', 'X', 'Y'], 'responseCode' => 413)
-      end
-    end
-
-    context 'when the response is 429' do
-      let(:response) { double(code: 429, parsed_response: nil) }
-
-      it 'reports that we exceeded the rate limit' do
-        expect(processed).to eq('errorMessages' => ['Rate limit exceeded'], 'responseCode' => 429)
-      end
-    end
-
-    context 'when the response is 503' do
-      let(:response) { double(code: 503, parsed_response: nil) }
-
-      it 'reports that the service is unavailable' do
-        expect(processed).to eq('errorMessages' => ['Service unavailable'], 'responseCode' => 503)
-      end
-    end
-
-    context 'when the response is anything else' do
-      let(:response) { double(code: 1000, parsed_response: :something) }
-
-      it 'reports that this was unanticipated' do
-        expect(processed).to eq('errorMessages' => ['Unknown error'], 'responseCode' => 1000, 'response' => :something)
-      end
+    it 'truncates a request body that exceeds the log limit', :aggregate_failures do
+      expect(processed['requestBody']).to be_a(String)
+      expect(processed['requestBody']).to start_with('Request body truncated')
+      expect(processed['requestBody'].length).to be < 15_000
     end
   end
 
@@ -285,8 +131,10 @@ RSpec.describe Atlassian::JiraConnect::Client, feature_category: :integrations d
 
     it 'calls the API if no issue keys are found, but there are service IDs' do
       allow_next_instances_of(Atlassian::JiraConnect::Serializers::DeploymentEntity, nil) do |entity|
-        allow(entity).to receive(:issue_keys).and_return([])
-        allow(entity).to receive(:service_ids_from_integration_configuration).and_return([{ associationType: 'serviceIdOrKeys', values: ['foo'] }])
+        allow(entity).to receive_messages(
+          issue_keys: [],
+          service_ids_from_integration_configuration: [{ associationType: 'serviceIdOrKeys', values: ['foo'] }]
+        )
       end
 
       expect(subject).to receive(:post).with(
@@ -298,8 +146,7 @@ RSpec.describe Atlassian::JiraConnect::Client, feature_category: :integrations d
 
     it 'does not call the API if no issue keys or service IDs are found' do
       allow_next_instances_of(Atlassian::JiraConnect::Serializers::DeploymentEntity, nil) do |entity|
-        allow(entity).to receive(:issue_keys).and_return([])
-        allow(entity).to receive(:service_ids_from_integration_configuration).and_return([])
+        allow(entity).to receive_messages(issue_keys: [], service_ids_from_integration_configuration: [])
       end
 
       expect(subject).not_to receive(:post)
@@ -329,8 +176,7 @@ RSpec.describe Atlassian::JiraConnect::Client, feature_category: :integrations d
 
       before do
         allow_next_instances_of(Atlassian::JiraConnect::Serializers::DeploymentEntity, nil) do |entity|
-          allow(entity).to receive(:issue_keys).and_return(issue_keys)
-          allow(entity).to receive(:service_ids_from_integration_configuration).and_return([])
+          allow(entity).to receive_messages(issue_keys: issue_keys, service_ids_from_integration_configuration: [])
         end
 
         allow(subject).to receive(:post).and_return(success_response)
@@ -352,8 +198,7 @@ RSpec.describe Atlassian::JiraConnect::Client, feature_category: :integrations d
 
       before do
         allow_next_instances_of(Atlassian::JiraConnect::Serializers::DeploymentEntity, nil) do |entity|
-          allow(entity).to receive(:issue_keys).and_return(issue_keys)
-          allow(entity).to receive(:service_ids_from_integration_configuration).and_return([])
+          allow(entity).to receive_messages(issue_keys: issue_keys, service_ids_from_integration_configuration: [])
         end
       end
 
@@ -485,7 +330,7 @@ RSpec.describe Atlassian::JiraConnect::Client, feature_category: :integrations d
             total_values: 700,
             dropped_values: 200
           },
-          tags: { dropped_bucket: '100-499', truncation_severity: 'normal' }
+          tags: { dropped_bucket: '100-499', truncation_severity: 'normal', jira_endpoint: 'deployments' }
         )
 
         client.send(:truncate_associations_if_needed, deployment_hash)
@@ -521,7 +366,7 @@ RSpec.describe Atlassian::JiraConnect::Client, feature_category: :integrations d
         it 'maps dropped count to the expected tags' do
           expect(Gitlab::ErrorTracking).to receive(:track_exception).with(
             instance_of(Atlassian::JiraConnect::Client::AssociationsTruncatedError),
-            hash_including(tags: { dropped_bucket: expected_bucket, truncation_severity: expected_severity })
+            hash_including(tags: { dropped_bucket: expected_bucket, truncation_severity: expected_severity, jira_endpoint: 'deployments' })
           )
 
           client.send(:truncate_associations_if_needed, deployment_hash)
@@ -600,6 +445,77 @@ RSpec.describe Atlassian::JiraConnect::Client, feature_category: :integrations d
     end
   end
 
+  describe '#truncate_issue_keys' do
+    it 'returns the keys unchanged when at or below the limit' do
+      keys = (1..500).map { |i| "JIRA-#{i}" }
+
+      expect(Gitlab::ErrorTracking).not_to receive(:track_exception)
+      expect(client.send(:truncate_issue_keys, keys, endpoint: 'builds')).to eq(keys)
+    end
+
+    it 'returns non-array input unchanged' do
+      expect(client.send(:truncate_issue_keys, nil, endpoint: 'builds')).to be_nil
+    end
+
+    context 'when the keys exceed the limit' do
+      let(:keys) { (1..700).map { |i| "JIRA-#{i}" } }
+
+      it 'caps to the limit preserving the first keys' do
+        allow(Gitlab::ErrorTracking).to receive(:track_exception)
+
+        expect(client.send(:truncate_issue_keys, keys, endpoint: 'builds')).to eq(keys.first(500))
+      end
+
+      it 'tracks the excess with the endpoint tag and passed context' do
+        expect(Gitlab::ErrorTracking).to receive(:track_exception).with(
+          instance_of(described_class::IssueKeysTruncatedError),
+          extra: { pipeline_id: '9', total_values: 700, dropped_values: 200 },
+          tags: { dropped_bucket: '100-499', truncation_severity: 'normal', jira_endpoint: 'builds' }
+        )
+
+        client.send(:truncate_issue_keys, keys, endpoint: 'builds', pipeline_id: '9')
+      end
+    end
+  end
+
+  describe '#truncate_dev_info_issue_keys' do
+    let(:over_limit) { (1..600).map { |i| "JIRA-#{i}" } }
+
+    it 'caps issueKeys on commits, branches, pull requests, and a branch lastCommit' do
+      allow(Gitlab::ErrorTracking).to receive(:track_exception)
+
+      repo_hash = {
+        commits: [{ id: 'c1', issueKeys: over_limit }],
+        branches: [{ id: 'b1', issueKeys: over_limit, lastCommit: { id: 'c2', issueKeys: over_limit } }],
+        pullRequests: [{ id: 'p1', issueKeys: over_limit }]
+      }
+
+      client.send(:truncate_dev_info_issue_keys, repo_hash, project_id: 1)
+
+      expect(repo_hash[:commits].first[:issueKeys].size).to eq(500)
+      expect(repo_hash[:branches].first[:issueKeys].size).to eq(500)
+      expect(repo_hash[:branches].first[:lastCommit][:issueKeys].size).to eq(500)
+      expect(repo_hash[:pullRequests].first[:issueKeys].size).to eq(500)
+    end
+
+    it 'leaves entities at or below the limit untouched and tracks nothing' do
+      under_limit = (1..10).map { |i| "JIRA-#{i}" }
+      repo_hash = { commits: [{ id: 'c1', issueKeys: under_limit }], branches: [], pullRequests: [] }
+
+      expect(Gitlab::ErrorTracking).not_to receive(:track_exception)
+
+      client.send(:truncate_dev_info_issue_keys, repo_hash, project_id: 1)
+
+      expect(repo_hash[:commits].first[:issueKeys]).to eq(under_limit)
+    end
+
+    it 'skips nil entries without raising' do
+      repo_hash = { commits: [nil], branches: nil, pullRequests: [{ id: 'p1', issueKeys: %w[JIRA-1] }] }
+
+      expect { client.send(:truncate_dev_info_issue_keys, repo_hash, project_id: 1) }.not_to raise_error
+    end
+  end
+
   describe '#store_ff_info' do
     let_it_be(:feature_flags, freeze: false) { create_list(:operations_feature_flag, 3, project: project) }
 
@@ -663,6 +579,36 @@ RSpec.describe Atlassian::JiraConnect::Client, feature_category: :integrations d
         expect(response['errorMessages']).to eq(['a: X', 'a: Y', 'b: Z'])
       end
     end
+
+    context 'when a feature flag has more than 500 issue keys' do
+      let(:issue_keys) { (1..600).map { |i| "JIRA-#{i}" } }
+
+      before do
+        # `issue_keys` is a Grape-exposed attribute (stubbing it breaks Grape
+        # introspection) and a flag description is capped at 255 characters, so
+        # feed the keys through the extractor the real method delegates to.
+        allow(Atlassian::JiraIssueKeyExtractor).to receive(:new).and_return(
+          instance_double(Atlassian::JiraIssueKeyExtractor, issue_keys: issue_keys)
+        )
+        allow(subject).to receive(:post).and_return(
+          double(code: 202, parsed_response: {}, request: double(raw_body: '{}'))
+        )
+      end
+
+      it 'caps the posted issueKeys at the limit and tracks the excess' do
+        expect(Gitlab::ErrorTracking).to receive(:track_exception).with(
+          instance_of(described_class::IssueKeysTruncatedError),
+          extra: hash_including(total_values: 600, dropped_values: 100),
+          tags: hash_including(jira_endpoint: 'feature_flags')
+        )
+
+        subject.send(:store_ff_info, project: project, feature_flags: [feature_flags.first])
+
+        expect(subject).to have_received(:post).once do |_path, payload|
+          expect(payload[:flags].first[:issueKeys].size).to eq(described_class::ISSUE_KEYS_LIMIT)
+        end
+      end
+    end
   end
 
   describe '#store_build_info' do
@@ -724,6 +670,43 @@ RSpec.describe Atlassian::JiraConnect::Client, feature_category: :integrations d
       end
     end
 
+    context 'when a build has more than 500 issue keys' do
+      let(:issue_keys) { (1..600).map { |i| "JIRA-#{i}" } }
+      let(:success_response) do
+        double(code: 202,
+          parsed_response: { 'acceptedBuilds' => [], 'rejectedBuilds' => [], 'unknownIssueKeys' => [] },
+          request: double(raw_body: '{}'))
+      end
+
+      before do
+        # `issue_keys` is a Grape-exposed attribute, so stubbing it directly
+        # breaks Grape's serialization introspection. Stub the private source
+        # instead so the real `issue_keys` method still runs.
+        allow_next_instances_of(Atlassian::JiraConnect::Serializers::BuildEntity, nil) do |entity|
+          allow(entity).to receive(:pipeline_commit_issue_keys).and_return(issue_keys)
+        end
+        allow(subject).to receive(:post).and_return(success_response)
+      end
+
+      it 'caps the posted issueKeys at the limit' do
+        subject.send(:store_build_info, project: project, pipelines: pipelines.take(1))
+
+        expect(subject).to have_received(:post).once do |_path, payload|
+          expect(payload[:builds].first[:issueKeys].size).to eq(described_class::ISSUE_KEYS_LIMIT)
+        end
+      end
+
+      it 'tracks the dropped count with the builds endpoint tag' do
+        expect(Gitlab::ErrorTracking).to receive(:track_exception).with(
+          instance_of(described_class::IssueKeysTruncatedError),
+          extra: hash_including(total_values: 600, dropped_values: 100),
+          tags: hash_including(jira_endpoint: 'builds', dropped_bucket: '100-499')
+        )
+
+        subject.send(:store_build_info, project: project, pipelines: pipelines.take(1))
+      end
+    end
+
     it 'avoids N+1 database queries' do
       pending 'https://gitlab.com/gitlab-org/gitlab/-/issues/292818'
 
@@ -752,6 +735,39 @@ RSpec.describe Atlassian::JiraConnect::Client, feature_category: :integrations d
 
     it "calls the API with auth headers" do
       subject.send(:store_dev_info, project: project)
+    end
+
+    context 'when a commit has more than 500 issue keys' do
+      let(:issue_keys) { (1..600).map { |i| "JIRA-#{i}" } }
+
+      before do
+        allow_next_instance_of(Atlassian::JiraConnect::Serializers::RepositoryEntity) do |entity|
+          allow(entity).to receive(:as_json).and_return(
+            'id' => project.id.to_s,
+            'commits' => [{ 'id' => 'sha1', 'issueKeys' => issue_keys }],
+            'branches' => [],
+            'pullRequests' => []
+          )
+        end
+        allow(subject).to receive(:post).and_return(
+          double(code: 202, parsed_response: {}, request: double(raw_body: '{}'))
+        )
+      end
+
+      it 'caps the commit issueKeys at the limit and tracks the excess per entity' do
+        expect(Gitlab::ErrorTracking).to receive(:track_exception).with(
+          instance_of(described_class::IssueKeysTruncatedError),
+          extra: hash_including(total_values: 600, dropped_values: 100, entity_type: :commits),
+          tags: hash_including(jira_endpoint: 'devinfo')
+        )
+
+        subject.send(:store_dev_info, project: project)
+
+        expect(subject).to have_received(:post).once do |_path, payload|
+          expect(payload[:repositories].first[:commits].first[:issueKeys].size)
+            .to eq(described_class::ISSUE_KEYS_LIMIT)
+        end
+      end
     end
 
     context 'when Jira accepts the dev info' do
@@ -996,6 +1012,24 @@ RSpec.describe Atlassian::JiraConnect::Client, feature_category: :integrations d
         end
       end
     end
+
+    context 'when an organization administrator is on an Atlassian Government Cloud site' do
+      let(:base_url) { 'https://gitlab-test.atlassian-us-gov-mod.net' }
+      let(:account_id) { '12345' }
+
+      before do
+        stub_full_request("#{base_url}/rest/api/3/user?accountId=#{account_id}&expand=groups")
+          .to_return(
+            status: 200,
+            body: { groups: { items: [{ name: 'org-admins' }] } }.to_json,
+            headers: { 'Content-Type': 'application/json' }
+          )
+      end
+
+      it 'returns a Jira admin' do
+        expect(described_class.new(base_url, 'sample_secret').user_info(account_id)).to be_jira_admin
+      end
+    end
   end
 
   describe '#parse_jira_error_messages' do
@@ -1072,6 +1106,55 @@ RSpec.describe Atlassian::JiraConnect::Client, feature_category: :integrations d
       it 'returns invalid error format' do
         expect(subject).to match_array(['Unknown error'])
       end
+    end
+  end
+
+  # Regression test for https://gitlab.com/gitlab-org/gitlab/-/work_items/565633
+  # Jira rejected the whole sync with "Invalid binary character '#xD83D'" (the
+  # UTF-16 high surrogate of an emoji) when free-text fields contained emoji.
+  describe '#post' do
+    let(:path) { '/rest/devinfo/0.10/bulk' }
+    let(:url) { "https://gitlab-test.atlassian.net#{path}" }
+
+    def stub_post(&body_matcher)
+      stub_full_request(url, method: :post)
+        .with(&body_matcher)
+        .to_return(status: 202, body: {}.to_json, headers: { 'Content-Type' => 'application/json' })
+    end
+
+    it 'strips characters Atlassian rejects from the request body' do
+      stub = stub_post do |req|
+        req.body.include?('"name":"ship  it"') &&
+          req.body.match(::Atlassian::Jira::PayloadSanitizer::INVALID_CHARS).nil?
+      end
+
+      subject.send(:post, path, { repositories: [{ name: 'ship 🚝 it' }] })
+
+      expect(stub).to have_been_requested
+    end
+
+    it 'preserves valid multi-byte characters' do
+      stub = stub_post { |req| req.body.include?('"name":"café-ñ"') }
+
+      subject.send(:post, path, { repositories: [{ name: 'café-ñ' }] })
+
+      expect(stub).to have_been_requested
+    end
+
+    it 'strips rejected characters from payloads serialized by Grape entities' do
+      # Grape entities serialize to a SimpleDelegator (NestingExposure::OutputBuilder),
+      # which must not escape sanitization: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/245813#note_3625655389
+      emoji_project = create(:project, :public, name: 'ship 🚝 it', namespace: project.namespace)
+      repo = ::Atlassian::JiraConnect::Serializers::RepositoryEntity.represent(emoji_project)
+
+      stub = stub_post do |req|
+        req.body.include?('"name":"ship  it"') &&
+          req.body.match(::Atlassian::Jira::PayloadSanitizer::INVALID_CHARS).nil?
+      end
+
+      subject.send(:post, path, { repositories: [repo] })
+
+      expect(stub).to have_been_requested
     end
   end
 end

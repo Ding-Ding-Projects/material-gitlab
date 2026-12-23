@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
 group: Dynamic Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: HARファイルを作成
 ---
 
@@ -47,7 +47,7 @@ HARファイルには、認証トークン、APIキー、セッションクッ�
 
 #### Install GitLab HAR recorder {#install-gitlab-har-recorder}
 
-前提要件: 
+前提条件: 
 
 - Python 3.6以上をインストールします。
 - Microsoft Windowsの場合は、`Microsoft Visual C++ 14.0`もインストールする必要があります。[Visual Studio Downloads page](https://visualstudio.microsoft.com/downloads/)のVisual Studio用ビルドツールに含まれています。
@@ -106,7 +106,7 @@ Fiddlerに、エクスポートが成功したことを確認するポップア�
 
 #### Create a HAR file with Safari {#create-a-har-file-with-safari}
 
-前提要件: 
+前提条件: 
 
 - `Develop`メニュー項目を有効にします。
   1. Safariの設定を開きます。<kbd>Command</kbd>+<kbd>,</kbd>を押すか、メニューから**Safari** > **設定**を選択します。

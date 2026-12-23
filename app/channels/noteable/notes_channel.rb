@@ -22,8 +22,15 @@ module Noteable
       return reject if granular_authorization_denied?(boundaries: boundary, permissions: :read_note)
 
       stream_for noteable
+      stream_for [noteable, current_user] if draft_notes_stream?(noteable)
     rescue ActiveRecord::RecordNotFound
       reject
+    end
+
+    private
+
+    def draft_notes_stream?(noteable)
+      current_user && noteable.is_a?(MergeRequest) && MergeRequests::DraftNotesBroadcaster.new(noteable).enabled?
     end
   end
 end

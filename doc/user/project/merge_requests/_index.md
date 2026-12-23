@@ -1,7 +1,7 @@
 ---
 stage: AI Coding
 group: Code Review
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Merge requests
 description: Create merge requests to review code changes, manage discussions, and merge branches.
 ---
@@ -125,6 +125,20 @@ To view the open merge requests for a file:
 
 {{< /tabs >}}
 
+## Subscribe to an RSS feed of the merge request list
+
+To subscribe to an RSS feed of a project's merge request list:
+
+1. In the top bar, select **Search or go to** and find your project.
+1. In the left sidebar, select **Code** > **Merge requests**.
+1. In the upper-right corner, select **Actions** ({{< icon name="ellipsis_v" >}}) > **Subscribe to RSS feed**.
+
+To subscribe to an RSS feed of a group's merge request list, follow the same steps. In the top
+bar, select **Search or go to** and find your group instead of a project.
+
+The feed URL contains a [feed token](../../../security/tokens/_index.md#feed-token) that
+authenticates you as the feed reader.
+
 ## Filter the list of merge requests
 
 {{< history >}}
@@ -132,6 +146,7 @@ To view the open merge requests for a file:
 - Filter by `merged by` [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/140002) in GitLab 16.9. Available only when the feature flag `mr_merge_user_filter` is enabled.
 - Filter by `merged by` [generally available](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/142666) in GitLab 17.0. Feature flag `mr_merge_user_filter` removed.
 - Filter by `merged before` and `merged after` [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/209458) in GitLab 18.6.
+- Filter by created date and updated date [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/121728) in GitLab 19.7.
 
 {{< /history >}}
 
@@ -141,7 +156,8 @@ To filter the list of merge requests:
 1. In the left sidebar, select **Code** > **Merge requests**.
 1. Above the list of merge requests, select **Search or filter results**.
 1. From the dropdown list, select the attribute you want to filter by. Some examples:
-   - **By environment or deployment date**.
+   - By creation or update date.
+   - By environment or deployment date.
    - **ID**: Enter filter `#30` to return only merge request 30.
    - User filters:
      - **Approved by**, for merge requests already approved by a user. Premium and Ultimate only.
@@ -149,10 +165,12 @@ To filter the list of merge requests:
        (For more information, read about [Code Owners](../codeowners/_index.md)). Premium and Ultimate only.
      - **Merged by**, for merge requests merged by this user.
      - **Reviewer**, for merge requests reviewed by this user.
-1. Select or type the operator to use for filtering the attribute. The following operators are
-   available:
+1. Select or type the operator to use for filtering the attribute. Depending on the filter, the
+   following operators are available:
    - `=`: Is
    - `!=`: Is not
+   - `≥`: On or after
+   - `<`: Before
 1. Enter the text to filter the attribute by.
    You can filter some attributes by **None** or **Any**.
 1. Repeat this process to filter by more attributes, joined by a logical
@@ -265,9 +283,16 @@ its comments, and any associated pipelines.
 
 To delete the source branch for a merge request:
 
-- When you create a merge request, by selecting **Delete source branch when merge request accepted**.
+- When you create a merge request, by selecting {{< ui text="Delete source branch when merge request is accepted." >}}
 - When you merge a merge request, if you have the Maintainer role, by selecting **Delete source branch**.
 - When you close a merge request without merging, by selecting **Delete source branch**.
+
+When you create a merge request, GitLab hides the
+{{< ui text="Delete source branch when merge request is accepted." >}} checkbox when any of these conditions are true:
+
+- The source branch is [protected](../repository/branches/protected.md).
+- The source branch is the default branch.
+- You don't have permission to push code to the source project.
 
 An administrator can make this option the default in the project's settings.
 For merge requests from forks, GitLab reads the **Delete source branch** default from the fork, not the target project.
@@ -285,16 +310,18 @@ If that user lacks the correct role, such as in a forked project, the source bra
 {{< /details >}}
 
 Merge requests are often chained together, with one merge request that depends on
-the code added or changed in another merge request. To support small, individual
-merge requests, GitLab can update up to four open merge requests when their
-target branch merges into `main`. For example:
+the code added or changed in another merge request.
+
+To support small, individual merge requests, GitLab can update up to four open merge requests
+that target the same branch. When you merge that branch and delete it, GitLab retargets them
+to the branch you merged into. For example:
 
 - Merge request 1: merge `feature-alpha` into `main`.
 - Merge request 2: merge `feature-beta` into `feature-alpha`.
 
 If these merge requests are open at the same time, and merge request 1 (`feature-alpha`)
-merges into `main`, GitLab updates the destination of merge request 2 from `feature-alpha`
-to `main`.
+merges into `main` and you delete `feature-alpha`, GitLab updates the destination of
+merge request 2 from `feature-alpha` to `main`.
 
 Merge requests with interconnected content updates are usually handled in one of these ways:
 
@@ -303,9 +330,9 @@ Merge requests with interconnected content updates are usually handled in one of
 - Merge request 2 merges into `feature-alpha`. The updated merge request 1, which
   now contains the contents of `feature-alpha` and `feature-beta`, merges into `main`.
 
-This feature works only when a merge request is merged. Selecting **Remove source branch**
-after merging does not retarget open merge requests. This improvement is
-[proposed as a follow-up](https://gitlab.com/gitlab-org/gitlab/-/issues/321559).
+GitLab retargets open merge requests only if you delete the source branch as part of the merge.
+If you delete the source branch after the merge, GitLab does not retarget open merge requests.
+This improvement is proposed in [issue 321559](https://gitlab.com/gitlab-org/gitlab/-/issues/321559).
 
 ## Merge request workflows
 

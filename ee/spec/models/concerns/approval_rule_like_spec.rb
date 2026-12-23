@@ -3,14 +3,12 @@
 require 'spec_helper'
 
 RSpec.describe ApprovalRuleLike, feature_category: :source_code_management do
-  # rubocop:disable RSpec/FactoryBot/AvoidCreate
-  let(:user1) { create(:user) }
-  let(:user2) { create(:user) }
-  let(:user3) { create(:user) }
-  let(:group1) { create(:group) }
-  let(:group2) { create(:group) }
-
-  let(:merge_request) { create(:merge_request) }
+  # Not frozen: these records are added to rule associations, which writes to their attributes.
+  let_it_be_with_reload(:user1) { create(:user) }
+  let_it_be_with_reload(:user2) { create(:user) }
+  let_it_be(:user3) { create(:user) }
+  let_it_be_with_reload(:group1) { create(:group) }
+  let_it_be_with_reload(:group2) { create(:group) }
 
   let(:subject_traits) { [] }
 
@@ -32,12 +30,12 @@ RSpec.describe ApprovalRuleLike, feature_category: :source_code_management do
   end
 
   describe 'abstract methods' do
-    subject { abstract_class.new }
+    subject(:rule_like) { abstract_class.new }
 
     %i[code_owner? regular? report_approver? any_approver?].each do |method|
       describe "##{method}" do
         it 'raises NotImplementedError' do
-          expect { subject.public_send(method) }.to raise_error(NotImplementedError)
+          expect { rule_like.public_send(method) }.to raise_error(NotImplementedError)
         end
       end
     end
@@ -45,41 +43,43 @@ RSpec.describe ApprovalRuleLike, feature_category: :source_code_management do
     %i[audit_add audit_remove].each do |method|
       describe "##{method}" do
         it 'raises NotImplementedError' do
-          expect { subject.public_send(method, anything) }.to raise_error(NotImplementedError)
+          expect { rule_like.public_send(method, anything) }.to raise_error(NotImplementedError)
         end
       end
     end
   end
 
   shared_examples 'approval rule like' do
-    let(:group1_user) { create(:user) }
-    let(:group2_user) { create(:user) }
+    let_it_be(:group1_user) { create(:user) }
+    let_it_be_with_reload(:group2_user) { create(:user) }
 
-    before do
-      subject.users << user1
-      subject.users << user2
-      subject.groups << group1
-      subject.groups << group2
-
+    before_all do
       group1.add_guest(group1_user)
       group2.add_guest(group2_user)
+    end
+
+    before do
+      approval_rule.users << user1
+      approval_rule.users << user2
+      approval_rule.groups << group1
+      approval_rule.groups << group2
     end
 
     it { is_expected.to respond_to(:rule_project) }
 
     describe 'abstract method implementations' do
       it 'implements all required abstract methods' do
-        expect { subject.audit_add(subject) }.not_to raise_error
-        expect { subject.audit_remove(subject) }.not_to raise_error
-        expect { subject.code_owner? }.not_to raise_error
-        expect { subject.regular? }.not_to raise_error
-        expect { subject.report_approver? }.not_to raise_error
-        expect { subject.any_approver? }.not_to raise_error
+        expect { approval_rule.audit_add(approval_rule) }.not_to raise_error
+        expect { approval_rule.audit_remove(approval_rule) }.not_to raise_error
+        expect { approval_rule.code_owner? }.not_to raise_error
+        expect { approval_rule.regular? }.not_to raise_error
+        expect { approval_rule.report_approver? }.not_to raise_error
+        expect { approval_rule.any_approver? }.not_to raise_error
       end
     end
 
     describe '#approvers_include_user?' do
-      let(:rule) { subject.class.find(subject.id) }
+      let(:rule) { approval_rule.class.find(approval_rule.id) }
 
       it 'returns true for a contained user' do
         expect(rule.approvers_include_user?(user1)).to be_truthy
@@ -119,23 +119,29 @@ RSpec.describe ApprovalRuleLike, feature_category: :source_code_management do
         let_it_be(:custom_role) { create(:member_role, :instance, :admin_merge_request) }
         let_it_be(:team_member_with_role) { create(:user) }
         let_it_be(:team_member_without_role) { create(:user) }
-        let_it_be(:scan_result_policy_read) do
-          create(:scan_result_policy_read, custom_roles: [custom_role.id])
+        let_it_be(:security_policy) do
+          create(:security_policy, content: {
+            'actions' => [
+              { 'type' => 'require_approval', 'approvals_required' => 1, 'role_approvers' => [custom_role.id] }
+            ]
+          })
         end
+
+        let_it_be(:approval_policy_rule) { create(:approval_policy_rule, security_policy: security_policy) }
 
         before do
           project = rule.project
           project.update!(group: group)
 
-          rule.update!(scan_result_policy_read: scan_result_policy_read)
+          rule.update!(approval_policy_rule: approval_policy_rule)
 
           create(:group_member, member_role: custom_role, user: team_member_with_role, group: group)
           create(:group_member, :developer, user: team_member_without_role, group: group)
         end
 
-        context 'when scan_result_policy_read is nil' do
+        context 'when approval_policy_rule is nil' do
           before do
-            rule.update!(scan_result_policy_read: nil)
+            rule.update!(approval_policy_rule: nil)
           end
 
           it 'returns false' do
@@ -184,7 +190,7 @@ RSpec.describe ApprovalRuleLike, feature_category: :source_code_management do
     describe '#approvers' do
       shared_examples 'approvers contains the right users' do
         it 'contains users as direct members and group members' do
-          rule = subject.class.find(subject.id)
+          rule = approval_rule.class.find(approval_rule.id)
 
           expect(rule.approvers).to contain_exactly(user1, user2, group1_user, group2_user)
         end
@@ -196,7 +202,7 @@ RSpec.describe ApprovalRuleLike, feature_category: :source_code_management do
           end
 
           it 'returns users that are only active' do
-            rule = subject.class.find(subject.id)
+            rule = approval_rule.class.find(approval_rule.id)
 
             expect(rule.approvers).to contain_exactly(user1, group1_user)
           end
@@ -207,26 +213,26 @@ RSpec.describe ApprovalRuleLike, feature_category: :source_code_management do
 
       context 'when the user relations are already loaded' do
         before do
-          subject.users.to_a
-          subject.group_users.to_a
+          approval_rule.users.to_a
+          approval_rule.group_users.to_a
         end
 
         it 'does not perform any new queries when all users are loaded already' do
           # single query is triggered for license check
-          expect { subject.approvers }.not_to exceed_query_limit(1)
+          expect { approval_rule.approvers }.not_to exceed_query_limit(1)
         end
 
         it_behaves_like 'approvers contains the right users'
       end
 
       context 'when user is both a direct member and a group member' do
-        before do
+        before_all do
           group1.add_guest(user1)
           group2.add_guest(user2)
         end
 
         it 'contains only unique users' do
-          rule = subject.class.find(subject.id)
+          rule = approval_rule.class.find(approval_rule.id)
 
           expect(rule.approvers).to contain_exactly(user1, user2, group1_user, group2_user)
         end
@@ -238,13 +244,16 @@ RSpec.describe ApprovalRuleLike, feature_category: :source_code_management do
           create(:scan_result_policy_read, role_approvers: [Gitlab::Access::MAINTAINER])
         end
 
-        before do
-          subject.update!(scan_result_policy_read: scan_result_policy_read)
+        before_all do
           group1.add_maintainer(user4)
         end
 
+        before do
+          approval_rule.update!(scan_result_policy_read: scan_result_policy_read)
+        end
+
         it 'contains users as direct members and group members and role members' do
-          rule = subject.class.find(subject.id)
+          rule = approval_rule.class.find(approval_rule.id)
 
           expect(rule.approvers).to contain_exactly(user1, user2, group1_user, group2_user, user4)
         end
@@ -252,7 +261,7 @@ RSpec.describe ApprovalRuleLike, feature_category: :source_code_management do
 
       context 'when neither scan_result_policy_read nor approval_policy_rule is present' do
         it 'does not include role approvers' do
-          expect(subject.approvers).to contain_exactly(user1, user2, group1_user, group2_user)
+          expect(approval_rule.approvers).to contain_exactly(user1, user2, group1_user, group2_user)
         end
       end
     end
@@ -262,7 +271,7 @@ RSpec.describe ApprovalRuleLike, feature_category: :source_code_management do
         let(:subject_traits) { %i[scan_finding] }
 
         it 'returns true' do
-          expect(subject.from_scan_result_policy?).to be(true)
+          expect(approval_rule.from_scan_result_policy?).to be(true)
         end
       end
 
@@ -270,7 +279,7 @@ RSpec.describe ApprovalRuleLike, feature_category: :source_code_management do
         let(:subject_traits) { %i[license_scanning] }
 
         it 'returns true' do
-          expect(subject.from_scan_result_policy?).to be(true)
+          expect(approval_rule.from_scan_result_policy?).to be(true)
         end
       end
 
@@ -278,42 +287,47 @@ RSpec.describe ApprovalRuleLike, feature_category: :source_code_management do
         let(:subject_traits) { %i[any_merge_request] }
 
         it 'returns true' do
-          expect(subject.from_scan_result_policy?).to be(true)
+          expect(approval_rule.from_scan_result_policy?).to be(true)
         end
       end
 
       context 'when report_type is nil' do
         before do
-          subject.update!(report_type: nil)
+          approval_rule.update!(report_type: nil)
         end
 
         it 'returns false' do
-          expect(subject.from_scan_result_policy?).to be(false)
+          expect(approval_rule.from_scan_result_policy?).to be(false)
         end
+      end
+    end
+
+    describe '#policy_rule_id_present?' do
+      it 'checks approval_policy_rule_id' do
+        allow(approval_rule).to receive_messages(approval_policy_rule_id: 1, scan_result_policy_id: nil)
+        expect(approval_rule.policy_rule_id_present?).to be(true)
+
+        allow(approval_rule).to receive_messages(approval_policy_rule_id: nil, scan_result_policy_id: 1)
+        expect(approval_rule.policy_rule_id_present?).to be(false)
       end
     end
 
     describe '#policy_name' do
       context 'when approval_policy_rule is not present' do
         it 'trims trailing digit coming from multiple rules belonging to the same policy' do
-          subject.update!(name: 'Policy 1')
-          expect(subject.policy_name).to eq('Policy')
+          approval_rule.update!(name: 'Policy 1')
+          expect(approval_rule.policy_name).to eq('Policy')
         end
       end
 
       context 'when approval_policy_rule is present' do
         let_it_be(:approval_policy_rule) { create(:approval_policy_rule) }
         let_it_be(:security_policy) { approval_policy_rule.security_policy }
-        let_it_be(:policy_configuration) { security_policy.security_orchestration_policy_configuration }
 
         it 'gets name from security_policy' do
-          subject.update!(scan_result_policy_read: create(:scan_result_policy_read,
-            orchestration_policy_idx: security_policy.policy_index,
-            rule_idx: approval_policy_rule.rule_index,
-            security_orchestration_policy_configuration: policy_configuration))
-          subject.update!(security_orchestration_policy_configuration: policy_configuration)
+          approval_rule.update!(approval_policy_rule: approval_policy_rule)
 
-          expect(subject.policy_name).to eq(security_policy.name)
+          expect(approval_rule.policy_name).to eq(security_policy.name)
         end
       end
     end
@@ -321,7 +335,7 @@ RSpec.describe ApprovalRuleLike, feature_category: :source_code_management do
     describe '#security_report_time_window' do
       context 'when approval_policy_rule is not present' do
         it 'returns nil' do
-          expect(subject.security_report_time_window).to be_nil
+          expect(approval_rule.security_report_time_window).to be_nil
         end
       end
 
@@ -330,14 +344,14 @@ RSpec.describe ApprovalRuleLike, feature_category: :source_code_management do
         let_it_be(:approval_policy_rule) { create(:approval_policy_rule, security_policy: security_policy) }
 
         before do
-          subject.update!(approval_policy_rule: approval_policy_rule)
+          approval_rule.update!(approval_policy_rule: approval_policy_rule)
           security_policy.clear_memoization(:policy_content)
           security_policy.clear_memoization(:policy_tuning)
         end
 
         context 'when security_policy has no policy_tuning' do
           it 'returns nil' do
-            expect(subject.security_report_time_window).to be_nil
+            expect(approval_rule.security_report_time_window).to be_nil
           end
         end
 
@@ -347,7 +361,7 @@ RSpec.describe ApprovalRuleLike, feature_category: :source_code_management do
           end
 
           it 'returns nil' do
-            expect(subject.security_report_time_window).to be_nil
+            expect(approval_rule.security_report_time_window).to be_nil
           end
         end
 
@@ -359,7 +373,7 @@ RSpec.describe ApprovalRuleLike, feature_category: :source_code_management do
           end
 
           it 'returns the security_report_time_window value' do
-            expect(subject.security_report_time_window).to eq(time_window)
+            expect(approval_rule.security_report_time_window).to eq(time_window)
           end
         end
       end
@@ -369,11 +383,11 @@ RSpec.describe ApprovalRuleLike, feature_category: :source_code_management do
       let_it_be(:approval_policy_rule) { nil }
 
       before do
-        allow(subject).to receive(:approval_policy_rule).and_return(approval_policy_rule)
+        allow(approval_rule).to receive(:approval_policy_rule).and_return(approval_policy_rule)
       end
 
       specify do
-        expect(subject.warn_mode_policy?).to be(false)
+        expect(approval_rule.warn_mode_policy?).to be(false)
       end
 
       context 'when approval_policy_rule is present' do
@@ -381,7 +395,7 @@ RSpec.describe ApprovalRuleLike, feature_category: :source_code_management do
         let_it_be(:security_policy) { approval_policy_rule.security_policy }
 
         specify do
-          expect(subject.warn_mode_policy?).to be(false)
+          expect(approval_rule.warn_mode_policy?).to be(false)
         end
 
         context 'and policy is in warn mode' do
@@ -389,7 +403,7 @@ RSpec.describe ApprovalRuleLike, feature_category: :source_code_management do
           let_it_be(:approval_policy_rule) { create(:approval_policy_rule, security_policy: security_policy) }
 
           specify do
-            expect(subject.warn_mode_policy?).to be(true)
+            expect(approval_rule.warn_mode_policy?).to be(true)
           end
         end
       end
@@ -399,15 +413,15 @@ RSpec.describe ApprovalRuleLike, feature_category: :source_code_management do
       let(:specified_scanners) { %w[dependency_scanning secret_detection] }
 
       before do
-        subject.scanners = specified_scanners
+        approval_rule.scanners = specified_scanners
       end
 
-      it { expect(subject.scanners_with_default_fallback).to eq(specified_scanners) }
+      it { expect(approval_rule.scanners_with_default_fallback).to eq(specified_scanners) }
 
       context 'when scanners are empty' do
         let(:specified_scanners) { [] }
 
-        it { expect(subject.scanners_with_default_fallback).to eq(ApprovalProjectRule::SUPPORTED_SCANNERS) }
+        it { expect(approval_rule.scanners_with_default_fallback).to eq(ApprovalProjectRule::SUPPORTED_SCANNERS) }
       end
 
       context 'when approval_policy_rule has scanners with per-scanner attributes' do
@@ -426,40 +440,48 @@ RSpec.describe ApprovalRuleLike, feature_category: :source_code_management do
         end
 
         before do
-          subject.approval_policy_rule = policy_rule
+          approval_rule.approval_policy_rule = policy_rule
         end
 
         it 'returns scanner types from configurations' do
-          expect(subject.scanners_with_default_fallback).to eq(%w[dependency_scanning container_scanning])
+          expect(approval_rule.scanners_with_default_fallback).to eq(%w[dependency_scanning container_scanning])
         end
       end
     end
 
+    def build_approval_policy_rule(vulnerability_attributes)
+      build(:approval_policy_rule, :scan_finding, content: {
+        'type' => 'scan_finding',
+        'branches' => [],
+        'scanners' => %w[container_scanning],
+        'vulnerabilities_allowed' => 0,
+        'severity_levels' => %w[critical],
+        'vulnerability_states' => %w[detected],
+        'vulnerability_attributes' => vulnerability_attributes
+      })
+    end
+
     describe '#vulnerability_attribute_false_positive' do
-      context 'when scan_result_policy_read is nil' do
+      context 'when approval_policy_rule is nil' do
         before do
-          subject.scan_result_policy_read = nil
+          approval_rule.approval_policy_rule = nil
         end
 
         it 'returns nil' do
-          expect(subject.vulnerability_attribute_false_positive).to be_nil
+          expect(approval_rule.vulnerability_attribute_false_positive).to be_nil
         end
       end
 
-      context 'when scan_result_policy_read exists' do
-        let(:scan_result_policy_read) do
-          build(:scan_result_policy_read, vulnerability_attributes: vulnerability_attributes)
-        end
-
+      context 'when approval_policy_rule exists' do
         before do
-          subject.scan_result_policy_read = scan_result_policy_read
+          approval_rule.approval_policy_rule = build_approval_policy_rule(vulnerability_attributes)
         end
 
         context 'when vulnerability_attributes is nil' do
           let(:vulnerability_attributes) { nil }
 
           it 'returns nil' do
-            expect(subject.vulnerability_attribute_false_positive).to be_nil
+            expect(approval_rule.vulnerability_attribute_false_positive).to be_nil
           end
         end
 
@@ -467,7 +489,7 @@ RSpec.describe ApprovalRuleLike, feature_category: :source_code_management do
           let(:vulnerability_attributes) { { 'false_positive' => true } }
 
           it 'returns true' do
-            expect(subject.vulnerability_attribute_false_positive).to be(true)
+            expect(approval_rule.vulnerability_attribute_false_positive).to be(true)
           end
         end
 
@@ -475,37 +497,33 @@ RSpec.describe ApprovalRuleLike, feature_category: :source_code_management do
           let(:vulnerability_attributes) { { 'false_positive' => false } }
 
           it 'returns false' do
-            expect(subject.vulnerability_attribute_false_positive).to be(false)
+            expect(approval_rule.vulnerability_attribute_false_positive).to be(false)
           end
         end
       end
     end
 
     describe '#vulnerability_attribute_fix_available' do
-      context 'when scan_result_policy_read is nil' do
+      context 'when approval_policy_rule is nil' do
         before do
-          subject.scan_result_policy_read = nil
+          approval_rule.approval_policy_rule = nil
         end
 
         it 'returns nil' do
-          expect(subject.vulnerability_attribute_fix_available).to be_nil
+          expect(approval_rule.vulnerability_attribute_fix_available).to be_nil
         end
       end
 
-      context 'when scan_result_policy_read exists' do
-        let(:scan_result_policy_read) do
-          build(:scan_result_policy_read, vulnerability_attributes: vulnerability_attributes)
-        end
-
+      context 'when approval_policy_rule exists' do
         before do
-          subject.scan_result_policy_read = scan_result_policy_read
+          approval_rule.approval_policy_rule = build_approval_policy_rule(vulnerability_attributes)
         end
 
         context 'when vulnerability_attributes is nil' do
           let(:vulnerability_attributes) { nil }
 
           it 'returns nil' do
-            expect(subject.vulnerability_attribute_fix_available).to be_nil
+            expect(approval_rule.vulnerability_attribute_fix_available).to be_nil
           end
         end
 
@@ -513,7 +531,7 @@ RSpec.describe ApprovalRuleLike, feature_category: :source_code_management do
           let(:vulnerability_attributes) { { 'fix_available' => true } }
 
           it 'returns true' do
-            expect(subject.vulnerability_attribute_fix_available).to be(true)
+            expect(approval_rule.vulnerability_attribute_fix_available).to be(true)
           end
         end
 
@@ -521,37 +539,33 @@ RSpec.describe ApprovalRuleLike, feature_category: :source_code_management do
           let(:vulnerability_attributes) { { 'fix_available' => false } }
 
           it 'returns false' do
-            expect(subject.vulnerability_attribute_fix_available).to be(false)
+            expect(approval_rule.vulnerability_attribute_fix_available).to be(false)
           end
         end
       end
     end
 
     describe '#vulnerability_attribute_known_exploited' do
-      context 'when scan_result_policy_read is nil' do
+      context 'when approval_policy_rule is nil' do
         before do
-          subject.scan_result_policy_read = nil
+          approval_rule.approval_policy_rule = nil
         end
 
         it 'returns nil' do
-          expect(subject.vulnerability_attribute_known_exploited).to be_nil
+          expect(approval_rule.vulnerability_attribute_known_exploited).to be_nil
         end
       end
 
-      context 'when scan_result_policy_read exists' do
-        let(:scan_result_policy_read) do
-          build(:scan_result_policy_read, vulnerability_attributes: vulnerability_attributes)
-        end
-
+      context 'when approval_policy_rule exists' do
         before do
-          subject.scan_result_policy_read = scan_result_policy_read
+          approval_rule.approval_policy_rule = build_approval_policy_rule(vulnerability_attributes)
         end
 
         context 'when vulnerability_attributes is nil' do
           let(:vulnerability_attributes) { nil }
 
           it 'returns nil' do
-            expect(subject.vulnerability_attribute_known_exploited).to be_nil
+            expect(approval_rule.vulnerability_attribute_known_exploited).to be_nil
           end
         end
 
@@ -559,7 +573,7 @@ RSpec.describe ApprovalRuleLike, feature_category: :source_code_management do
           let(:vulnerability_attributes) { { 'known_exploited' => true } }
 
           it 'returns true' do
-            expect(subject.vulnerability_attribute_known_exploited).to be(true)
+            expect(approval_rule.vulnerability_attribute_known_exploited).to be(true)
           end
         end
 
@@ -567,37 +581,33 @@ RSpec.describe ApprovalRuleLike, feature_category: :source_code_management do
           let(:vulnerability_attributes) { { 'known_exploited' => false } }
 
           it 'returns false' do
-            expect(subject.vulnerability_attribute_known_exploited).to be(false)
+            expect(approval_rule.vulnerability_attribute_known_exploited).to be(false)
           end
         end
       end
     end
 
     describe '#vulnerability_attribute_epss_score' do
-      context 'when scan_result_policy_read is nil' do
+      context 'when approval_policy_rule is nil' do
         before do
-          subject.scan_result_policy_read = nil
+          approval_rule.approval_policy_rule = nil
         end
 
         it 'returns a empty hash' do
-          expect(subject.vulnerability_attribute_epss_score).to eq({})
+          expect(approval_rule.vulnerability_attribute_epss_score).to eq({})
         end
       end
 
-      context 'when scan_result_policy_read exists' do
-        let(:scan_result_policy_read) do
-          build(:scan_result_policy_read, vulnerability_attributes: vulnerability_attributes)
-        end
-
+      context 'when approval_policy_rule exists' do
         before do
-          subject.scan_result_policy_read = scan_result_policy_read
+          approval_rule.approval_policy_rule = build_approval_policy_rule(vulnerability_attributes)
         end
 
         context 'when vulnerability_attributes is nil' do
           let(:vulnerability_attributes) { nil }
 
           it 'returns a empty hash' do
-            expect(subject.vulnerability_attribute_epss_score).to eq({})
+            expect(approval_rule.vulnerability_attribute_epss_score).to eq({})
           end
         end
 
@@ -605,7 +615,7 @@ RSpec.describe ApprovalRuleLike, feature_category: :source_code_management do
           let(:vulnerability_attributes) { { 'other_attribute' => 'value' } }
 
           it 'returns a empty hash' do
-            expect(subject.vulnerability_attribute_epss_score).to eq({})
+            expect(approval_rule.vulnerability_attribute_epss_score).to eq({})
           end
         end
 
@@ -620,7 +630,7 @@ RSpec.describe ApprovalRuleLike, feature_category: :source_code_management do
           end
 
           it 'returns the epss_score hash with symbolized keys' do
-            expect(subject.vulnerability_attribute_epss_score).to eq({
+            expect(approval_rule.vulnerability_attribute_epss_score).to eq({
               operator: 'greater_than',
               value: 0.8
             })
@@ -631,7 +641,7 @@ RSpec.describe ApprovalRuleLike, feature_category: :source_code_management do
           let(:vulnerability_attributes) { { 'epss_score' => 'unknown' } }
 
           it 'returns a empty hash' do
-            expect(subject.vulnerability_attribute_epss_score).to eq({})
+            expect(approval_rule.vulnerability_attribute_epss_score).to eq({})
           end
         end
       end
@@ -640,25 +650,21 @@ RSpec.describe ApprovalRuleLike, feature_category: :source_code_management do
     describe '#vulnerability_attribute_enrichment_data_unavailable_action' do
       shared_examples_for 'returns nil' do
         it 'returns nil' do
-          expect(subject.vulnerability_attribute_enrichment_data_unavailable_action).to be_nil
+          expect(approval_rule.vulnerability_attribute_enrichment_data_unavailable_action).to be_nil
         end
       end
 
-      context 'when scan_result_policy_read is nil' do
+      context 'when approval_policy_rule is nil' do
         before do
-          subject.scan_result_policy_read = nil
+          approval_rule.approval_policy_rule = nil
         end
 
         it_behaves_like 'returns nil'
       end
 
-      context 'when scan_result_policy_read exists' do
-        let(:scan_result_policy_read) do
-          build(:scan_result_policy_read, vulnerability_attributes: vulnerability_attributes)
-        end
-
+      context 'when approval_policy_rule exists' do
         before do
-          subject.scan_result_policy_read = scan_result_policy_read
+          approval_rule.approval_policy_rule = build_approval_policy_rule(vulnerability_attributes)
         end
 
         context 'when vulnerability_attributes is nil' do
@@ -683,7 +689,7 @@ RSpec.describe ApprovalRuleLike, feature_category: :source_code_management do
           end
 
           it 'returns block' do
-            expect(subject.vulnerability_attribute_enrichment_data_unavailable_action).to eq('block')
+            expect(approval_rule.vulnerability_attribute_enrichment_data_unavailable_action).to eq('block')
           end
         end
 
@@ -697,7 +703,7 @@ RSpec.describe ApprovalRuleLike, feature_category: :source_code_management do
           end
 
           it 'returns ignore' do
-            expect(subject.vulnerability_attribute_enrichment_data_unavailable_action).to eq('ignore')
+            expect(approval_rule.vulnerability_attribute_enrichment_data_unavailable_action).to eq('ignore')
           end
         end
 
@@ -722,7 +728,7 @@ RSpec.describe ApprovalRuleLike, feature_category: :source_code_management do
           end
 
           it 'returns the enrichment_data_unavailable action' do
-            expect(subject.vulnerability_attribute_enrichment_data_unavailable_action).to eq('block')
+            expect(approval_rule.vulnerability_attribute_enrichment_data_unavailable_action).to eq('block')
           end
         end
       end
@@ -731,11 +737,11 @@ RSpec.describe ApprovalRuleLike, feature_category: :source_code_management do
     describe '#scanner_configurations' do
       context 'when approval_policy_rule is nil' do
         before do
-          subject.approval_policy_rule = nil
+          approval_rule.approval_policy_rule = nil
         end
 
         it 'returns nil' do
-          expect(subject.scanner_configurations).to be_nil
+          expect(approval_rule.scanner_configurations).to be_nil
         end
       end
 
@@ -745,11 +751,11 @@ RSpec.describe ApprovalRuleLike, feature_category: :source_code_management do
         end
 
         before do
-          subject.approval_policy_rule = policy_rule
+          approval_rule.approval_policy_rule = policy_rule
         end
 
         it 'returns nil' do
-          expect(subject.scanner_configurations).to be_nil
+          expect(approval_rule.scanner_configurations).to be_nil
         end
       end
 
@@ -765,11 +771,11 @@ RSpec.describe ApprovalRuleLike, feature_category: :source_code_management do
         end
 
         before do
-          subject.approval_policy_rule = policy_rule
+          approval_rule.approval_policy_rule = policy_rule
         end
 
         it 'returns nil because no atomic scanner attributes are present' do
-          expect(subject.scanner_configurations).to be_nil
+          expect(approval_rule.scanner_configurations).to be_nil
         end
       end
 
@@ -791,11 +797,11 @@ RSpec.describe ApprovalRuleLike, feature_category: :source_code_management do
         end
 
         before do
-          subject.approval_policy_rule = policy_rule
+          approval_rule.approval_policy_rule = policy_rule
         end
 
         it 'returns scanner configurations with symbolized keys' do
-          result = subject.scanner_configurations
+          result = approval_rule.scanner_configurations
 
           expect(result).to be_an(Array)
           expect(result.size).to eq(2)
@@ -827,11 +833,11 @@ RSpec.describe ApprovalRuleLike, feature_category: :source_code_management do
         end
 
         before do
-          subject.approval_policy_rule = policy_rule
+          approval_rule.approval_policy_rule = policy_rule
         end
 
         it 'returns configurations with per-scanner overrides' do
-          result = subject.scanner_configurations
+          result = approval_rule.scanner_configurations
 
           expect(result.first).to include(
             type: 'sast',
@@ -846,114 +852,114 @@ RSpec.describe ApprovalRuleLike, feature_category: :source_code_management do
     describe 'validation' do
       context 'when value is too big' do
         it 'is invalid' do
-          subject.approvals_required = described_class::APPROVALS_REQUIRED_MAX + 1
+          approval_rule.approvals_required = described_class::APPROVALS_REQUIRED_MAX + 1
 
-          expect(subject).to be_invalid
-          expect(subject.errors.key?(:approvals_required)).to be(true)
+          expect(approval_rule).to be_invalid
+          expect(approval_rule.errors.key?(:approvals_required)).to be(true)
         end
       end
 
       context 'when value is within limit' do
         it 'is valid' do
-          subject.approvals_required = described_class::APPROVALS_REQUIRED_MAX
+          approval_rule.approvals_required = described_class::APPROVALS_REQUIRED_MAX
 
-          expect(subject).to be_valid
+          expect(approval_rule).to be_valid
         end
       end
 
       context 'with rule_type set to report_approver' do
         before do
-          subject.rule_type = :report_approver
+          approval_rule.rule_type = :report_approver
         end
 
         it 'is invalid' do
-          subject.report_type = nil
-          expect(subject).not_to be_valid
+          approval_rule.report_type = nil
+          expect(approval_rule).not_to be_valid
         end
       end
 
       context 'when importing' do
         before do
-          subject.importing = true
+          approval_rule.importing = true
         end
 
         context 'when orchestration_policy_idx is not nil' do
           it 'is invalid' do
-            subject.orchestration_policy_idx = 2
+            approval_rule.orchestration_policy_idx = 2
 
-            expect(subject).to be_invalid
-            expect(subject.errors.key?(:orchestration_policy_idx)).to be(true)
+            expect(approval_rule).to be_invalid
+            expect(approval_rule.errors.key?(:orchestration_policy_idx)).to be(true)
           end
         end
 
         context 'when orchestration_policy_idx is nil' do
           it 'is valid' do
-            subject.orchestration_policy_idx = nil
+            approval_rule.orchestration_policy_idx = nil
 
-            expect(subject).to be_valid
+            expect(approval_rule).to be_valid
           end
         end
 
         context 'when report type is nil' do
           it 'is valid' do
-            subject.report_type = nil
+            approval_rule.report_type = nil
 
-            expect(subject).to be_valid
+            expect(approval_rule).to be_valid
           end
         end
 
         context 'when report type is scan_finding' do
           it 'is invalid' do
-            subject.report_type = :scan_finding
+            approval_rule.report_type = :scan_finding
 
-            expect(subject).to be_invalid
-            expect(subject.errors).to have_key(:report_type)
+            expect(approval_rule).to be_invalid
+            expect(approval_rule.errors).to have_key(:report_type)
           end
         end
 
         context 'when report type is license_scanning' do
           it 'is invalid' do
-            subject.report_type = :license_scanning
+            approval_rule.report_type = :license_scanning
 
-            expect(subject).to be_invalid
-            expect(subject.errors).to have_key(:report_type)
+            expect(approval_rule).to be_invalid
+            expect(approval_rule.errors).to have_key(:report_type)
           end
         end
 
         context 'when report type is any_merge_request' do
           it 'is invalid' do
-            subject.report_type = :any_merge_request
+            approval_rule.report_type = :any_merge_request
 
-            expect(subject).to be_invalid
-            expect(subject.errors).to have_key(:report_type)
+            expect(approval_rule).to be_invalid
+            expect(approval_rule.errors).to have_key(:report_type)
           end
         end
 
         context 'when report type is code_coverage' do
           it 'is valid' do
-            subject.report_type = :code_coverage
-            subject.name = 'Coverage-Check'
+            approval_rule.report_type = :code_coverage
+            approval_rule.name = 'Coverage-Check'
 
-            expect(subject).to be_valid
+            expect(approval_rule).to be_valid
           end
         end
       end
 
-      context 'name attribute' do
+      context 'for the name attribute' do
         it { is_expected.to validate_length_of(:name).is_at_most(described_class::NAME_LENGTH_LIMIT) }
 
         context 'when name is above the length limit' do
           it 'does not cause a validation error when the name is not changed' do
             # Modify the name in the database directly to bypass validations
-            subject.class.where(id: subject.id).update_all(
+            approval_rule.class.where(id: approval_rule.id).update_all(
               name: 'x' * (described_class::NAME_LENGTH_LIMIT + 10)
             )
 
-            subject.reload
-            expect(subject.name.length).to be > described_class::NAME_LENGTH_LIMIT
+            approval_rule.reload
+            expect(approval_rule.name.length).to be > described_class::NAME_LENGTH_LIMIT
 
-            subject.update!(approvals_required: described_class::APPROVALS_REQUIRED_MAX)
-            expect(subject).to be_valid
+            approval_rule.update!(approvals_required: described_class::APPROVALS_REQUIRED_MAX)
+            expect(approval_rule).to be_valid
           end
         end
       end
@@ -967,38 +973,40 @@ RSpec.describe ApprovalRuleLike, feature_category: :source_code_management do
       let(:approval_policy_source) { instance_double(Security::ApprovalPolicySource) }
 
       before do
-        allow(subject).to receive(:approval_policy_source).and_return(approval_policy_source)
+        allow(approval_rule).to receive(:approval_policy_source).and_return(approval_policy_source)
       end
 
       it 'stringifies keys from the source' do
         allow(approval_policy_source).to receive(:vulnerability_attributes)
           .and_return(false_positive: true)
 
-        expect(subject.vulnerability_attributes).to eq('false_positive' => true)
+        expect(approval_rule.vulnerability_attributes).to eq('false_positive' => true)
       end
 
       it 'returns nil when the source is nil' do
-        allow(subject).to receive(:approval_policy_source).and_return(nil)
+        allow(approval_rule).to receive(:approval_policy_source).and_return(nil)
 
-        expect(subject.vulnerability_attributes).to be_nil
+        expect(approval_rule.vulnerability_attributes).to be_nil
       end
 
       it 'returns nil when the source returns nil' do
         allow(approval_policy_source).to receive(:vulnerability_attributes).and_return(nil)
 
-        expect(subject.vulnerability_attributes).to be_nil
+        expect(approval_rule.vulnerability_attributes).to be_nil
       end
     end
   end
 
-  context 'MergeRequest' do
-    subject { create(:approval_merge_request_rule, *subject_traits, merge_request: merge_request) }
+  context 'for MergeRequest' do
+    let_it_be(:merge_request) { create(:merge_request) }
+
+    subject(:approval_rule) { create(:approval_merge_request_rule, *subject_traits, merge_request: merge_request) }
 
     it_behaves_like 'approval rule like'
 
     describe('#approvers') do
       context 'when role_approvers exist for codeowner rule' do
-        subject { create(:code_owner_rule, *subject_traits, merge_request: merge_request) }
+        subject(:approval_rule) { create(:code_owner_rule, *subject_traits, merge_request: merge_request) }
 
         let_it_be(:group) { create(:group) }
         let_it_be(:project) { create(:project, group: group) }
@@ -1014,11 +1022,11 @@ RSpec.describe ApprovalRuleLike, feature_category: :source_code_management do
         end
 
         before do
-          subject.update!(role_approvers: [Gitlab::Access::MAINTAINER])
+          approval_rule.update!(role_approvers: [Gitlab::Access::MAINTAINER])
         end
 
         it 'contains role members' do
-          rule = subject.class.find(subject.id)
+          rule = approval_rule.class.find(approval_rule.id)
 
           expect(rule.approvers).to contain_exactly(user1)
         end
@@ -1026,7 +1034,7 @@ RSpec.describe ApprovalRuleLike, feature_category: :source_code_management do
     end
 
     describe '#approvers_include_user?' do
-      let(:rule) { subject.class.find(subject.id) }
+      let(:rule) { approval_rule.class.find(approval_rule.id) }
 
       before do
         rule.update!(rule_type: 'code_owner', role_approvers: [Gitlab::Access::DEVELOPER])
@@ -1045,7 +1053,7 @@ RSpec.describe ApprovalRuleLike, feature_category: :source_code_management do
 
     describe '#overridden?' do
       it 'returns false' do
-        expect(subject.overridden?).to be_falsy
+        expect(approval_rule.overridden?).to be_falsy
       end
 
       context 'when rule has source rule' do
@@ -1061,43 +1069,43 @@ RSpec.describe ApprovalRuleLike, feature_category: :source_code_management do
         end
 
         before do
-          subject.update!(approval_project_rule: source_rule)
+          approval_rule.update!(approval_project_rule: source_rule)
         end
 
         context 'and any attributes differ from source rule' do
           shared_examples_for 'overridden rule' do
             it 'returns true' do
-              expect(subject.overridden?).to be_truthy
+              expect(approval_rule.overridden?).to be_truthy
             end
           end
 
-          context 'name' do
+          context 'for name' do
             before do
-              subject.update!(name: 'Overridden Rule')
-            end
-
-            it_behaves_like 'overridden rule'
-          end
-
-          context 'approvals_required' do
-            before do
-              subject.update!(approvals_required: 1)
+              approval_rule.update!(name: 'Overridden Rule')
             end
 
             it_behaves_like 'overridden rule'
           end
 
-          context 'users' do
+          context 'for approvals_required' do
             before do
-              subject.update!(users: [user1])
+              approval_rule.update!(approvals_required: 1)
             end
 
             it_behaves_like 'overridden rule'
           end
 
-          context 'groups' do
+          context 'for users' do
             before do
-              subject.update!(groups: [group1])
+              approval_rule.update!(users: [user1])
+            end
+
+            it_behaves_like 'overridden rule'
+          end
+
+          context 'for groups' do
+            before do
+              approval_rule.update!(groups: [group1])
             end
 
             it_behaves_like 'overridden rule'
@@ -1106,7 +1114,7 @@ RSpec.describe ApprovalRuleLike, feature_category: :source_code_management do
 
         context 'and no changes made to attributes' do
           before do
-            subject.update!(
+            approval_rule.update!(
               name: source_rule.name,
               approvals_required: source_rule.approvals_required,
               users: source_rule.users,
@@ -1115,34 +1123,36 @@ RSpec.describe ApprovalRuleLike, feature_category: :source_code_management do
           end
 
           it 'returns false' do
-            expect(subject.overridden?).to be_falsy
+            expect(approval_rule.overridden?).to be_falsy
           end
         end
       end
     end
   end
 
-  context 'Project' do
-    subject { create(:approval_project_rule, *subject_traits) }
+  context 'for Project' do
+    let_it_be(:project) { create(:project) }
+
+    subject(:approval_rule) { create(:approval_project_rule, *subject_traits, project: project) }
 
     it_behaves_like 'approval rule like'
 
     describe '#overridden?' do
       it 'returns false' do
-        expect(subject.overridden?).to be_falsy
+        expect(approval_rule.overridden?).to be_falsy
       end
     end
   end
 
   describe '.group_users' do
-    subject { create(:approval_project_rule) }
+    subject(:approval_rule) { create(:approval_project_rule) }
 
     it 'returns distinct users' do
       group1.add_guest(user1)
       group2.add_guest(user1)
-      subject.groups = [group1, group2]
+      approval_rule.groups = [group1, group2]
 
-      expect(subject.group_users).to eq([user1])
+      expect(approval_rule.group_users).to eq([user1])
     end
   end
 
@@ -1155,7 +1165,7 @@ RSpec.describe ApprovalRuleLike, feature_category: :source_code_management do
     let_it_be(:scan_finding) { create(:approval_project_rule, :scan_finding, project: project) }
     let_it_be(:any_merge_request) { create(:approval_project_rule, :any_merge_request, project: project) }
 
-    subject { project.approval_rules.exportable }
+    subject(:exportable_rules) { project.approval_rules.exportable }
 
     it 'does not include rules created from scan result policies' do
       is_expected.to match_array([any_approver_rule, code_coverage])
@@ -1285,6 +1295,7 @@ RSpec.describe ApprovalRuleLike, feature_category: :source_code_management do
         source = approval_rule.approval_policy_source
 
         expect(source).to be_a(Security::ApprovalPolicySource)
+        expect(source).to have_source
         expect(source.scan_result_policy_id).to eq(scan_result_policy_read.id)
         expect(source.approval_policy_rule_id).to be_nil
       end
@@ -1301,43 +1312,5 @@ RSpec.describe ApprovalRuleLike, feature_category: :source_code_management do
         expect(approval_rule.approval_policy_source).to be_nil
       end
     end
-
-    context 'when deprecate_scan_result_policies flag is disabled' do
-      before do
-        stub_feature_flags(deprecate_scan_result_policies: false)
-      end
-
-      context 'when scan_result_policy_read is present' do
-        let(:approval_rule) do
-          create(:approval_project_rule, :scan_finding,
-            project: project,
-            scan_result_policy_id: scan_result_policy_read.id,
-            security_orchestration_policy_configuration: policy_configuration)
-        end
-
-        it 'returns an ApprovalPolicySource backed by scan_result_policy_read' do
-          source = approval_rule.approval_policy_source
-
-          expect(source).to be_a(Security::ApprovalPolicySource)
-          expect(source.scan_result_policy_id).to eq(scan_result_policy_read.id)
-          expect(source.resolved_approval_policy_rule)
-            .to eq(scan_result_policy_read.approval_policy_rule)
-        end
-      end
-
-      context 'when scan_result_policy_read is nil' do
-        let(:approval_rule) do
-          create(:approval_project_rule, :scan_finding,
-            project: project,
-            security_orchestration_policy_configuration: policy_configuration)
-        end
-
-        it 'returns nil' do
-          expect(approval_rule.approval_policy_source).to be_nil
-        end
-      end
-    end
   end
-
-  # rubocop:enable RSpec/FactoryBot/AvoidCreate
 end

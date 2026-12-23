@@ -25,8 +25,7 @@ devise_controllers = { omniauth_callbacks: :omniauth_callbacks,
                        registrations: :registrations,
                        passwords: :passwords,
                        sessions: :sessions,
-                       confirmations: :confirmations,
-                       unlocks: :unlocks }
+                       confirmations: :confirmations }
 
 if ::Gitlab.ee? && ::Gitlab::Geo.secondary?(infer_without_database: true)
   devise_for :users, controllers: devise_controllers, path_names: { sign_in: 'auth/geo/sign_in',
@@ -93,40 +92,48 @@ scope '-/users', module: :users do
   resource :pins, only: [:update]
 end
 
-scope(constraints: { username: Gitlab::PathRegex.root_namespace_route_regex }) do
-  scope(path: 'users/:username', as: :user, controller: :users) do
-    get :calendar
-    get :calendar_activities
-    get :groups
-    get :projects
-    get :contributed, as: :contributed_projects
-    get :starred, as: :starred_projects
-    get 'projects/contributed', to: 'users#projects', as: :projects_contributed
-    get 'projects/starred', to: 'users#projects', as: :projects_starred
-    get :snippets
-    get :followers
-    get :following
-    get :exists
-    get :activity
-    post :follow
-    post :unfollow
-    get '/', to: redirect('%{username}'), as: nil
+# After the Devise routes above, before the profile routes below, which
+# are drawn once like groups and projects.
+redirect_organization_scoped 'users/*path', 'users/' if @organization_scoped_routes
+
+unless @organization_scoped_routes
+  scope(constraints: { username: Gitlab::PathRegex.root_namespace_route_regex }) do
+    scope(path: 'users/:username', as: :user, controller: :users) do
+      get :calendar
+      get :calendar_activities
+      get :groups
+      get 'groups/member', to: 'users#groups', as: :groups_member
+      get 'groups/inactive', to: 'users#groups', as: :groups_inactive
+      get :projects
+      get :contributed, as: :contributed_projects
+      get :starred, as: :starred_projects
+      get 'projects/contributed', to: 'users#projects', as: :projects_contributed
+      get 'projects/starred', to: 'users#projects', as: :projects_starred
+      get :snippets
+      get :followers
+      get :following
+      get :exists
+      get :activity
+      post :follow
+      post :unfollow
+      get '/', to: redirect('%{username}'), as: nil
+    end
   end
-end
 
-constraints(Users::UserUrlConstraint.new) do
-  # Get all SSH keys of user
-  get ':username.keys' => 'users#ssh_keys', constraints: { username: Gitlab::PathRegex.root_namespace_route_regex }
+  constraints(Users::UserUrlConstraint.new) do
+    # Get all SSH keys of user
+    get ':username.keys' => 'users#ssh_keys', constraints: { username: Gitlab::PathRegex.root_namespace_route_regex }
 
-  # Get all GPG keys of user
-  get ':username.gpg' => 'users#gpg_keys', as: 'user_gpg_keys', constraints: { username: Gitlab::PathRegex.root_namespace_route_regex }
+    # Get all GPG keys of user
+    get ':username.gpg' => 'users#gpg_keys', as: 'user_gpg_keys', constraints: { username: Gitlab::PathRegex.root_namespace_route_regex }
 
-  scope(
-    path: ':username',
-    as: :user,
-    constraints: { username: Gitlab::PathRegex.root_namespace_route_regex },
-    controller: :users
-  ) do
-    get '/', action: :show
+    scope(
+      path: ':username',
+      as: :user,
+      constraints: { username: Gitlab::PathRegex.root_namespace_route_regex },
+      controller: :users
+    ) do
+      get '/', action: :show
+    end
   end
 end

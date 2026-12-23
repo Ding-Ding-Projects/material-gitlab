@@ -13,15 +13,22 @@ module Ci
         { files: quality_files }
       end
 
+      def readable_by?(user)
+        source_access_readable_by?(user, parsed_report[Ci::PipelineArtifact::SOURCE_ACCESS_KEY])
+      end
+
       private
 
       def raw_report(merge_request_id)
-        strong_memoize(:raw_report) do
-          self.each_blob do |blob|
-            Gitlab::Json.parse(blob).with_indifferent_access.fetch("merge_request_#{merge_request_id}", {})
-          end
+        parsed_report.with_indifferent_access.fetch("merge_request_#{merge_request_id}", {})
+      end
+
+      def parsed_report
+        each_blob do |blob|
+          Gitlab::Json.parse(blob)
         end
       end
+      strong_memoize_attr :parsed_report
     end
   end
 end

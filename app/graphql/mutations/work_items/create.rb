@@ -50,6 +50,11 @@ module Mutations
         required: false,
         description: 'Information required to resolve discussions in a noteable, when the work item is created.',
         prepare: ->(attributes, _ctx) { attributes.to_h }
+      argument :escalation_status_widget,
+        ::Types::WorkItems::Widgets::EscalationStatusInputType,
+        required: false,
+        experiment: { milestone: '19.7' },
+        description: 'Input for escalation status widget.'
       argument :hierarchy_widget,
         ::Types::WorkItems::Widgets::HierarchyCreateInputType,
         required: false,
@@ -74,6 +79,11 @@ module Mutations
           reason: 'Please use namespacePath instead. That will cover for both projects and groups',
           milestone: '15.10'
         }
+      argument :severity_widget,
+        ::Types::WorkItems::Widgets::SeverityInputType,
+        required: false,
+        experiment: { milestone: '19.6' },
+        description: 'Input for severity widget.'
       argument :start_and_due_date_widget,
         ::Types::WorkItems::Widgets::StartAndDueDateUpdateInputType,
         required: false,

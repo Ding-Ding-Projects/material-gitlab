@@ -1,6 +1,6 @@
 <script>
 import { debounce } from 'lodash-es';
-import { GlButton, GlTooltipDirective as GlTooltip, GlSprintf } from '@gitlab/ui';
+import { GlButton, GlSprintf } from '@gitlab/ui';
 import { NodeViewWrapper, NodeViewContent } from '@tiptap/vue-2';
 import { DEFAULT_DEBOUNCE_AND_THROTTLE_MS } from '~/lib/utils/constants';
 import SandboxedMermaid from '~/behaviors/components/sandboxed_mermaid.vue';
@@ -24,9 +24,6 @@ export default {
     NodeViewContent,
     EditorStateObserver,
     SandboxedMermaid,
-  },
-  directives: {
-    GlTooltip,
   },
   inject: ['contentEditor'],
   props: {
@@ -65,7 +62,7 @@ export default {
     classList() {
       return this.isCodeSuggestion
         ? '!gl-p-0 suggestion-added-input'
-        : `gl-p-3 code highlight code-syntax-highlight-theme`;
+        : `gl-p-4 code highlight code-syntax-highlight-theme`;
     },
     lineOffset() {
       return langParamsToLineOffset(this.node.attrs.langParams);
@@ -87,6 +84,9 @@ export default {
     disableIncrementLineEnd() {
       return this.absoluteLineOffset[1] >= this.allLines.length - 1;
     },
+    useSandboxedMermaid() {
+      return this.node.attrs.language === 'mermaid' && !gon.kroki_mermaid_enabled;
+    },
   },
   async mounted() {
     if (this.isCodeSuggestion) {
@@ -104,7 +104,8 @@ export default {
   methods: {
     async updateAllLines() {
       const rawPath = this.contentEditor.codeSuggestionsConfig.blobRawPath;
-      this.allLines = (await memoizedGet(rawPath)).split('\n');
+      const content = await memoizedGet(rawPath).catch(() => null);
+      if (content !== null) this.allLines = content.split('\n');
     },
     updateCodeSuggestion() {
       this.deletedLines = appendNewlines(getLines(this.absoluteLineOffset, this.allLines));
@@ -129,7 +130,7 @@ export default {
 
       this.diagramSource = this.$refs.nodeViewContent?.$el.textContent || '';
 
-      if (this.node.attrs.language !== 'mermaid') {
+      if (!this.useSandboxedMermaid) {
         this.diagramUrl = await this.contentEditor.renderDiagram(
           this.diagramSource,
           this.node.attrs.language,
@@ -155,7 +156,7 @@ export default {
 <template>
   <editor-state-observer :debounce="0" @transaction="updateNodeView">
     <node-view-wrapper
-      :class="classList"
+      :class="[classList, { 'content-editor-diagram': node.attrs.showPreview }]"
       class="content-editor-code-block gl-relative"
       as="pre"
       dir="auto"
@@ -164,9 +165,9 @@ export default {
         v-if="node.attrs.showPreview"
         :contenteditable="false"
         data-testid="sandbox-preview"
-        class="!-gl-ml-4 !-gl-mr-4 !-gl-mt-3 gl-mb-3 gl-border-b-1 gl-border-b-default !gl-bg-default gl-p-4 gl-border-b-solid"
+        class="!-gl-ml-4 !-gl-mr-4 !-gl-mt-4 gl-mb-3 gl-border-b-1 gl-border-b-default !gl-bg-default gl-p-4 gl-border-b-solid"
       >
-        <sandboxed-mermaid v-if="node.attrs.language === 'mermaid'" :source="diagramSource" />
+        <sandboxed-mermaid v-if="useSandboxedMermaid" :source="diagramSource" />
         <img v-else ref="diagramContainer" :src="diagramUrl" />
       </div>
       <span

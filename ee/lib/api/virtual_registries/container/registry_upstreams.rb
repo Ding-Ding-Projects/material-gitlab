@@ -46,10 +46,12 @@ module API
             end
 
             params do
+              # rubocop:disable API/ParameterType -- false positive: `with(type:)` block applies type to all params inside; cop does not recognise this pattern
               with(type: Integer, allow_blank: false) do
                 requires :registry_id, desc: 'The ID of the registry'
                 requires :upstream_id, desc: 'The ID of the upstream'
               end
+              # rubocop:enable API/ParameterType
             end
 
             route_setting :authorization, permissions: :associate_container_virtual_registry_upstream,
@@ -87,6 +89,7 @@ module API
                   desc: 'The priority order of an upstream within a container virtual registry'
               end
 
+              route_setting :lifecycle, :experiment
               route_setting :authorization, permissions: :update_container_virtual_registry_upstream,
                 boundary: -> { registry_upstream.group }, boundary_type: :group
               patch do
@@ -95,6 +98,8 @@ module API
                 registry_upstream.update_position(params[:position])
 
                 status :ok
+                # Clients may read this body; see https://gitlab.com/gitlab-org/gitlab/-/work_items/648435
+                body 200
               end
 
               desc 'Disassociates an upstream from a registry' do
@@ -111,10 +116,11 @@ module API
                 hidden true
               end
 
+              route_setting :lifecycle, :experiment
               route_setting :authorization, permissions: :disassociate_container_virtual_registry_upstream,
                 boundary: -> { registry_upstream.group }, boundary_type: :group
               delete do
-                authorize! :destroy_virtual_registry, upstream
+                authorize! :delete_virtual_registry, upstream
 
                 destroy_conditionally!(registry_upstream) do
                   registry_upstream.transaction do

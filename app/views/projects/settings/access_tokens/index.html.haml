@@ -3,19 +3,25 @@
 - type = _('project access token')
 
 = render ::Layouts::SettingsSectionComponent.new(page_title) do |c|
-  - c.with_description do
-    - help_link_start = '<a href="%{url}" target="_blank" rel="noopener noreferrer">'.html_safe % { url: help_page_path('user/project/settings/project_access_tokens.md') }
-    - if current_user.can?(:create_resource_access_tokens, @project)
-      = _('Generate project access tokens scoped to this project for your applications that need access to the GitLab API.')
-      = _('You can also use project access tokens with Git to authenticate over HTTP(S). %{link_start}Learn more.%{link_end}').html_safe % { link_start: help_link_start, link_end: '</a>'.html_safe }
-    - else
-      = _('Project access token creation is disabled in this group.')
-      - root_group = @project.group.root_ancestor
-      - if current_user.can?(:admin_group, root_group)
-        - link = link_to('', edit_group_path(root_group), target: '_blank', rel: 'noopener noreferrer')
-        = safe_format(_('You can enable project access token creation in %{link_start}group settings%{link_end}.'), tag_pair(link, :link_start, :link_end))
-      = html_escape(_('You can still use and manage existing tokens. %{link_start}Learn more.%{link_end}')) % { link_start: help_link_start, link_end: '</a>'.html_safe }
+  - show_upgrade_card = show_project_access_token_upgrade_card?(@project)
+  - unless show_upgrade_card
+    - c.with_description do
+      - link = link_to('', help_page_path('user/project/settings/project_access_tokens.md'), target: '_blank', rel: 'noopener noreferrer')
+      = safe_format(s_('AccessTokens|Project access tokens are scoped to this project. Use them for applications that need access to the GitLab API, or to authenticate with Git over HTTP(S). %{link_start}Learn more.%{link_end}'), tag_pair(link, :link_start, :link_end))
   - c.with_body do
+    - if show_upgrade_card
+      = render_if_exists 'shared/access_tokens/premium_offer', resource: @project
+    - elsif !can?(current_user, :create_resource_access_token, @project)
+      -# Projects in a personal namespace can always create tokens, so there is no group setting to point to.
+      - root_group = @project.group&.root_ancestor
+      - if root_group
+        - if can?(current_user, :update_resource_access_token_setting, root_group)
+          - link = link_to('', edit_group_path(root_group), target: '_blank', rel: 'noopener noreferrer')
+          - settings_message = safe_format(_('You can enable project access token creation in %{link_start}group settings%{link_end}.'), tag_pair(link, :link_start, :link_end))
+        = render 'shared/access_tokens/creation_disabled_alert',
+          title: s_('AccessTokens|Project access token creation is disabled in this group'),
+          settings_message: settings_message
+
     #js-new-access-token-app{ data: { access_token_type: type } }
 
     = render ::Layouts::CrudComponent.new(_('Active project access tokens'),
@@ -26,12 +32,12 @@
       title_tag: 'div',
       options: { class: 'gl-mt-5 js-toggle-container js-token-card' }) do |c|
       - c.with_actions do
-        - if current_user.can?(:create_resource_access_tokens, @project)
+        - if can?(current_user, :create_resource_access_token, @project)
           = render Pajamas::ButtonComponent.new(size: :small, button_options: { class: 'js-toggle-button js-toggle-content', data: { testid: 'add-new-token-button' } }) do
             = _('Add new token')
 
       - c.with_form do
-        - if current_user.can?(:create_resource_access_tokens, @project)
+        - if can?(current_user, :create_resource_access_token, @project)
           = render_if_exists 'projects/settings/access_tokens/form', type: type
 
       - c.with_body do

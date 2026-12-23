@@ -71,6 +71,9 @@ RSpec.describe 'Query.project(fullPath).dastSiteProfiles', feature_category: :dy
     end
 
     it 'avoids N+1 queries' do
+      # Warm up so one-off queries do not inflate the control and mask an N+1
+      post_graphql(query, current_user: current_user, variables: { fullPath: project.full_path })
+
       control = ActiveRecord::QueryRecorder.new do
         post_graphql(
           query,
@@ -84,6 +87,28 @@ RSpec.describe 'Query.project(fullPath).dastSiteProfiles', feature_category: :dy
       create_list(:dast_site_profile, 2, project: project)
 
       expect { subject }.not_to exceed_query_limit(control)
+    end
+
+    it 'avoids N+1 queries when only the permissions are selected', :aggregate_failures do
+      permissions_query = graphql_query_for(
+        :project,
+        { full_path: project.full_path },
+        query_nodes(:dast_site_profiles, 'id userPermissions { createOnDemandDastScan }')
+      )
+      create(:dast_site_profile_secret_variable, dast_site_profile: dast_site_profile)
+
+      # Warm up so one-off queries do not inflate the control and mask an N+1
+      post_graphql(permissions_query, current_user: current_user)
+
+      control = ActiveRecord::QueryRecorder.new { post_graphql(permissions_query, current_user: current_user) }
+
+      create_list(:dast_site_profile, 2, project: project).each do |profile|
+        create(:dast_site_profile_secret_variable, dast_site_profile: profile)
+      end
+
+      expect { post_graphql(permissions_query, current_user: current_user) }.not_to exceed_query_limit(control)
+      expect_graphql_errors_to_be_empty
+      expect(graphql_data_at(:project, :dast_site_profiles, :nodes).count).to eq(3)
     end
 
     context 'when there are fewer dast_site_profiles than the page limit' do
@@ -105,6 +130,57 @@ RSpec.describe 'Query.project(fullPath).dastSiteProfiles', feature_category: :dy
         stub_licensed_features(security_on_demand_scans: false)
 
         expect(dast_site_profiles_response['nodes']).to be_empty
+      end
+    end
+  end
+
+  context 'when authenticated with a granular personal access token' do
+    let(:user) { current_user }
+    let(:boundary_object) { project }
+    let(:request) do
+      post_graphql(query, variables: { fullPath: project.full_path }, token: { personal_access_token: pat })
+    end
+
+    before_all do
+      project.add_developer(current_user)
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', [:read_project, :read_on_demand_dast_scan]
+
+    it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_project do
+      let(:parent_data_path) { %i[project] }
+      let(:field_data_path) { %i[project dast_site_profiles] }
+    end
+
+    context 'with read_project and read_on_demand_dast_scan' do
+      let(:pat) do
+        create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(project),
+          permissions: [:read_project, :read_on_demand_dast_scan].map do |permission|
+            ::Authz::PermissionGroups::Assignable.preferred_for_permission(permission).name
+          end)
+      end
+
+      it 'returns the dast_site_profiles of the project', :aggregate_failures do
+        request
+
+        expect_graphql_errors_to_be_empty
+        expect(graphql_data_at(:project, :dast_site_profiles, :nodes, :id))
+          .to contain_exactly(dast_site_profile.to_global_id.to_s)
+      end
+
+      it 'avoids N+1 queries' do
+        pat
+
+        # Warm up so one-off queries do not inflate the control and mask an N+1
+        post_graphql(query, variables: { fullPath: project.full_path }, token: { personal_access_token: pat })
+
+        control = ActiveRecord::QueryRecorder.new { request }
+
+        create_list(:dast_site_profile, 2, project: project)
+
+        expect do
+          post_graphql(query, variables: { fullPath: project.full_path }, token: { personal_access_token: pat })
+        end.not_to exceed_query_limit(control)
       end
     end
   end

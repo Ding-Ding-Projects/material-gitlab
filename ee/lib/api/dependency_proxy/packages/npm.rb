@@ -97,6 +97,7 @@ module API
               requires :package_name, type: String, desc: 'Package name', regexp: Gitlab::Regex.npm_package_name_regex
               requires :file_name, type: String, desc: 'Package file name', file_path: true
             end
+            route_setting :tier, :premium
             route_setting :authorization, permissions: :download_npm_package, boundary_type: :project
             get '*package_name/-/*file_name', requirements: ::API::NO_FORMAT_SUFFIX_REQUIREMENT do
               package_file = ::Packages::PackageFileFinder.new(package, declared_params[:file_name]).execute! if package

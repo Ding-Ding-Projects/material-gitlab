@@ -46,15 +46,5 @@ RSpec.describe Vulnerabilities::BulkDuoWorkflow::BaseService, feature_category: 
         expect { service.execute }.to raise_error(Gitlab::Access::AccessDeniedError)
       end
     end
-
-    context 'when the feature flag is disabled' do
-      before do
-        stub_feature_flags(bulk_vulnerabilities_duo_workflow_api: false)
-      end
-
-      it 'raises an access denied error' do
-        expect { service.execute }.to raise_error(Gitlab::Access::AccessDeniedError)
-      end
-    end
   end
 end

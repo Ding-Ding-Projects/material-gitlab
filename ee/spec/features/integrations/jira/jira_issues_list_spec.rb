@@ -20,18 +20,18 @@ RSpec.describe 'Jira issues list', feature_category: :team_planning do
       stub_licensed_features(jira_issues_integration: false)
     end
 
-    it 'does not render "Create new issue" button' do
+    it 'does not render "Create issue in Jira" button' do
       visit project_integrations_jira_issues_path(project)
 
       expect(page).to have_gitlab_http_status(:not_found)
-      expect(page).not_to have_link('Create new issue in Jira')
+      expect(page).to have_no_link('Create issue in Jira')
     end
   end
 
-  it 'renders "Create new issue" button', :js do
+  it 'renders "Create issue in Jira" button', :js do
     visit project_integrations_jira_issues_path(project)
 
-    expect(page).to have_link('Create new issue in Jira', href: "#{jira_integration.url}/secure/CreateIssue!default.jspa")
+    expect(page).to have_link('Create issue in Jira', href: "#{jira_integration.url}/secure/CreateIssue!default.jspa")
   end
 
   context 'on gitlab.com' do
@@ -45,7 +45,7 @@ RSpec.describe 'Jira issues list', feature_category: :team_planning do
       referrer = Integrations::Jira::ATLASSIAN_REFERRER_GITLAB_COM.to_query
 
       expect(page).to have_link('Open Jira', href: "#{jira_integration.url}?#{referrer}")
-      expect(page).to have_link('Create new issue in Jira', href: "#{jira_integration.url}/secure/CreateIssue!default.jspa?#{referrer}"), count: 2
+      expect(page).to have_link('Create issue in Jira', href: "#{jira_integration.url}/secure/CreateIssue!default.jspa?#{referrer}", count: 2)
     end
   end
 end

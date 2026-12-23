@@ -12,6 +12,7 @@
     GRAPHQL_SCHEMA_APOLLO_FILE: "tmp/tests/graphql/gitlab_schema_apollo.graphql"
 
 static-analysis:
+  description: "Catches stale generated files, license problems and prettier drift before merge"
   extends:
     - .static-analysis-base
     - .static-analysis-cache
@@ -30,11 +31,11 @@ static-analysis:
     SETUP_DB: "true"
     OPENAPI_CHECK_DEBUG: "true"
   script:
-    - yarn_install_script
-    - scripts/install_frontend_islands
-    - fail_on_warnings scripts/static-analysis
+    - otel_span --kind dependency_install -- yarn_install_script
+    - otel_span --kind lint static-analysis -- fail_on_warnings scripts/static-analysis
 
 static-verification-with-database:
+  description: "Catches presenters that silently override model methods, which presenter specs miss"
   extends:
     - .static-analysis-base
     - .rubocop-job-cache
@@ -46,6 +47,7 @@ static-verification-with-database:
     SETUP_DB: "true"
 
 generate-apollo-graphql-schema:
+  description: "Builds the GraphQL schema that the ESLint GraphQL rules read"
   extends:
     - .static-analysis-base
     - .frontend:rules:default-frontend-jobs
@@ -72,18 +74,17 @@ generate-apollo-graphql-schema:
     - !reference [.lint-base, needs]
     - job: generate-apollo-graphql-schema
       optional: true
-    - job: compile-fe-islands
-      optional: true
   variables:
     USE_BUNDLE_INSTALL: "false"
     ESLINT_CODE_QUALITY_REPORT: "gl-code-quality-report.json"
   before_script:
     - !reference [.default-before_script, before_script]
-    - yarn_install_script
+    - otel_span --kind dependency_install -- yarn_install_script
   cache:
     - !reference [.yarn-cache, cache]
 
 eslint-changed-files:
+  description: "Catches new ESLint offences in the JS, Vue and GraphQL files an MR changes"
   extends:
     - .eslint-base
     - .frontend:rules:eslint-changed-files
@@ -91,40 +92,23 @@ eslint-changed-files:
     - ./tooling/ci/changed_files.rb eslint
 
 eslint:
+  description: "Catches ESLint offences across the tree, including files hit by indirect changes"
+  tags:
+    - $GITLAB_LARGE_RUNNER_OPTIONAL
   extends:
     - .eslint-base
     - .frontend:rules:eslint-default
   script:
-    - yarn run lint:eslint:all --format gitlab
-  artifacts:
-    reports:
-      codequality: gl-code-quality-report.json
-
-.eslint:fe-islands:
-  extends:
-    - .eslint-base
-    - .frontend:rules:fe-islands:test
-    - .fe-islands-parallel
-  needs:
-    - cache:fe-islands-hash
-    - job: validate-fe-islands-ci
-      optional: true
-    - job: compile-fe-islands
-      optional: true
-  cache:
-    - !reference [.yarn-cache, cache]
-    - !reference [.fe-islands-yarn-cache, cache]
-  before_script:
-    - !reference [.default-before_script, before_script]
-    - yarn_install_script
-  script:
-    - cd ee/frontend_islands/apps/${FE_APP_DIR}
-    - yarn run lint --format gitlab
+    - ESLINT_GRACE_PERIOD_RULES=$({ grep -v -e '^#' -e '^[[:space:]]*$' .eslint_todo/grace_period_rules.txt || true; } | paste -sd, -)
+    - otel_span --kind lint eslint -- yarn run lint:eslint:all --format gitlab ${ESLINT_GRACE_PERIOD_RULES:+--suppress-rule "${ESLINT_GRACE_PERIOD_RULES}" --suppressions-location tmp/eslint-grace-period-suppressions.json}
+    # Grace-period rules still apply to the files this MR changes.
+    - if [ -n "${ESLINT_GRACE_PERIOD_RULES}" ] && [ -n "${CI_MERGE_REQUEST_IID}" ]; then ./tooling/ci/changed_files.rb eslint; fi
   artifacts:
     reports:
       codequality: gl-code-quality-report.json
 
 eslint-docs:
+  description: "Catches docs renames or deletions that break help page links in JS and Vue code"
   extends:
     - .static-analysis-base
     - .yarn-cache
@@ -132,10 +116,11 @@ eslint-docs:
   variables:
     USE_BUNDLE_INSTALL: "false"
   script:
-    - yarn_install_script
+    - otel_span --kind dependency_install -- yarn_install_script
     - scripts/frontend/lint_docs_links.mjs
 
 haml-lint:
+  description: "Catches HAML syntax, style and inline Ruby offences and help links to missing docs"
   extends:
     - .static-analysis-base
     - .ruby-cache
@@ -152,10 +137,36 @@ haml-lint:
     paths:
       - tmp/feature_flags/
 
-rubocop:
+.rubocop-large-runner:
+  tags:
+    - $GITLAB_LARGE_RUNNER_OPTIONAL
+
+update-static-analysis-cache:
   extends:
     - .static-analysis-base
     - .rubocop-job-cache-push
+    - .rubocop-large-runner
+    - .caching:rules:rubocop-cache-update
+  stage: prepare
+  needs:
+    - !reference [.lint-base, needs]
+    - job: cache:ruby-gems
+      optional: true
+  script:
+    # Silence cop offenses for rules with "grace period".
+    # This will notify Slack if offenses were silenced.
+    # For the moment we only cache `tmp/rubocop_cache` so we don't need to run all the tasks.
+    - touch tmp/rubocop_run_started_at
+    - fail_on_warnings bundle exec rake rubocop:check:graceful
+  after_script:
+    - ruby tooling/bin/rubocop_cache_metrics || true
+
+rubocop:
+  description: "Catches Ruby style, security, migration and database offenses; tier-1 MRs check changed files only"
+  extends:
+    - .static-analysis-base
+    - .rubocop-job-cache
+    - .rubocop-large-runner
     - .static-analysis:rules:rubocop
   needs:
     - !reference [.lint-base, needs]
@@ -165,31 +176,48 @@ rubocop:
     RUBOCOP_TARGET_FILES: "tmp/rubocop_target_files.txt"
   script:
     - |
+      # detect-tests is an optional dependency, so its list of changed files
+      # is missing whenever that job did not run. Leave the target files
+      # unwritten in that case, which the checks below treat as nothing to do.
+      if [ -s "${GLCI_PREDICTIVE_CHANGED_FILES_PATH}" ]; then
+        select_existing_files < "${GLCI_PREDICTIVE_CHANGED_FILES_PATH}" > "${RUBOCOP_TARGET_FILES}"
+      fi
+
+      touch tmp/rubocop_run_started_at
+
       # For non-merge request, or when RUN_ALL_RUBOCOP is 'true', run all RuboCop rules
       if [ -z "${CI_MERGE_REQUEST_IID:-$FIND_CHANGES_MERGE_REQUEST_IID}" ] || [ "${RUN_ALL_RUBOCOP}" == "true" ]; then
         if [ "${CI_PIPELINE_SOURCE}" != "schedule" ]; then
           # Silence cop offenses for rules with "grace period".
-          # To avoid frequent notification, unset slack webhook url for everything but scheduled pipelines
-          unset CI_SLACK_WEBHOOK_URL
+          # To avoid frequent notification, unset the slack credentials for everything but scheduled pipelines
+          unset CI_SLACK_WEBHOOK_URL CI_SLACK_BOT_TOKEN
         fi
-        fail_on_warnings bundle exec rake rubocop:check:graceful
+        # A merge request must not add silenced offenses, so they fail in the files it changes.
+        if [ -n "${CI_MERGE_REQUEST_IID:-$FIND_CHANGES_MERGE_REQUEST_IID}" ]; then
+          export RUBOCOP_STRICT_FILES="${RUBOCOP_TARGET_FILES}"
+        fi
+        otel_span --kind lint rubocop -- fail_on_warnings bundle exec rake rubocop:check:graceful
       else
-        select_existing_files < "${GLCI_PREDICTIVE_CHANGED_FILES_PATH}" > "${RUBOCOP_TARGET_FILES}"
         # Skip running RuboCop if there's no target files
         if [ -s "${RUBOCOP_TARGET_FILES}" ]; then
-          fail_on_warnings bundle exec rubocop --parallel --force-exclusion $(cat ${RUBOCOP_TARGET_FILES})
+          otel_span --kind lint rubocop -- fail_on_warnings bundle exec rubocop --parallel --force-exclusion $(cat ${RUBOCOP_TARGET_FILES})
         else
           echoinfo "Nothing interesting changed for RuboCop. Skipping."
         fi
       fi
+  after_script:
+    - ruby tooling/bin/rubocop_cache_metrics || true
 
 rubocop-docs:
+  description: "Catches doc renames or heading changes that break help links in the product"
   extends:
     - .static-analysis-base
-    - .rubocop-job-cache
+    - .ruby-cache
+    - .rubocop-large-runner
     - .docs:rules:docs-lint
   script:
-    - bundle exec rubocop --only Gitlab/DocumentationLinks/Link
+    # Why this runs uncached and on selected files: see the header of the script.
+    - scripts/rubocop-doc-links.sh
 
 rubocop:docs-site:
   extends:
@@ -211,6 +239,7 @@ rubocop:docs-site:
       - rubocop/docs-hugo/public
 
 rails-next-dependency-check:
+  description: "Catches Gemfile.next.lock drift from Gemfile.lock that breaks Rails next pipelines"
   stage: lint
   needs:
     - !reference [.lint-base, needs]
@@ -235,15 +264,17 @@ rails-next-dependency-check:
       fi
 
 feature-flags-usage:
+  description: "Finds every feature flag used in code, and EE-only flags used in FOSS code, without the RuboCop cache"
   extends:
     - .static-analysis-base
-    # rubocop cache for this job is disabled since it creates files under tmp/feature_flags/*.used,
-    # the cache would prevent these files from being created
+    # The cop creates tmp/feature_flags/*.used files while inspecting, so a cached result would skip them.
+    # No CI cache restores this job's --cache-root, so every file is inspected; RuboCop needs caching on for --parallel.
     - .ruby-cache
-    # this jobs is a non optional needs for rspec:feature-flags job so it should use same rule to ensure it is present
-    - .rails:rules:rspec-feature-flags
+    # this job is a non optional needs for rspec:feature-flags job so its rules must include that job's rules.
+    # It also runs on expedited MRs that change feature flag files, because it is the only uncached check for Gitlab/EeFeatureFlagInFoss.
+    - .rails:rules:feature-flags-usage
   script:
-    - fail_on_warnings bundle exec rubocop --only Gitlab/MarkUsedFeatureFlags --cache false
+    - fail_on_warnings bundle exec rubocop --only Gitlab/MarkUsedFeatureFlags,Gitlab/EeFeatureFlagInFoss --parallel --cache-root tmp/feature-flags-usage-rubocop-cache
   artifacts:
     expire_in: 31d
     when: always
@@ -251,6 +282,7 @@ feature-flags-usage:
       - tmp/feature_flags/
 
 ensure-application-settings-have-definition-file:
+  description: "Blocks new application settings that lack a Cells classification file"
   image: ${GITLAB_DEPENDENCY_PROXY_ADDRESS}ruby:${RUBY_VERSION}-alpine
   extends:
     - .static-analysis-base
@@ -261,6 +293,7 @@ ensure-application-settings-have-definition-file:
     - scripts/cells/ci-ensure-application-settings-have-definition-file.rb
 
 semgrep-appsec-custom-rules:
+  description: "Catches ReDoS, SSRF, XSS and injection patterns in changed code with AppSec rules"
   stage: lint
   extends:
     - .semgrep-appsec-custom-rules:rules
@@ -269,9 +302,14 @@ semgrep-appsec-custom-rules:
     - if: $CI_MERGE_REQUEST_DRAFT == "true"
       when: never
     - !reference [.semgrep-appsec-custom-rules:rules, rules]
-  image: ${GITLAB_DEPENDENCY_PROXY_ADDRESS}returntocorp/semgrep:1.99.0
+  image: ${GITLAB_DEPENDENCY_PROXY_ADDRESS}semgrep/semgrep:1.189.0
   script:
     - git clone $CUSTOM_RULES_REPOSITORY sast-custom-rules
+    # Without a baseline, semgrep ci fetches the whole target branch history (about 3 GB) to find
+    # the merge base. Fetch only the commit the pipeline is based on, and give that to semgrep.
+    - export SEMGREP_BASELINE_COMMIT="${CI_MERGE_REQUEST_TARGET_BRANCH_SHA:-$CI_MERGE_REQUEST_DIFF_BASE_SHA}"
+    # Send the job token up front. git only sends it after a 401, which a public project never returns.
+    - git -c http.proactiveAuth=basic fetch --depth=1 "${CI_REPOSITORY_URL}" "${SEMGREP_BASELINE_COMMIT}"
     - |
       rm "sast-custom-rules/.gitlab-ci.yml" # semgrep fails when there are yaml files that are not rules
       semgrep ci --metrics off --config "sast-custom-rules" \
@@ -287,6 +325,7 @@ semgrep-appsec-custom-rules:
     access: 'developer'
 
 audit-event-types-verify:
+  description: "Catches stale audit event type docs after an event type YAML changes"
   variables:
     SETUP_DB: "false"
   extends:
@@ -300,6 +339,21 @@ audit-event-types-verify:
       optional: true
   script:
     - bundle exec rake gitlab:audit_event_types:check_docs
+
+rate-limit-config-validate:
+  variables:
+    SETUP_DB: "false"
+  extends:
+    - .default-retry
+    - .ruby-cache
+    - .default-before_script
+    - .rate-limit-config:rules:rate-limit-config-validate
+  stage: lint
+  needs:
+    - job: cache:ruby-gems
+      optional: true
+  script:
+    - bundle exec rake gitlab:rate_limits:validate
 
 custom-roles-verify:
   variables:
@@ -316,7 +370,23 @@ custom-roles-verify:
   script:
     - bundle exec rake gitlab:custom_roles:check_docs
 
+secret-detection-validity-docs-check:
+  variables:
+    SETUP_DB: "false"
+  extends:
+    - .default-retry
+    - .ruby-cache
+    - .default-before_script
+    - .secret-detection-validity-docs:rules:secret-detection-validity-docs-check
+  stage: lint
+  needs:
+    - job: cache:ruby-gems
+      optional: true
+  script:
+    - bundle exec rake gitlab:secret_detection:validity_docs:check
+
 permissions-verify:
+  description: "Catches abilities that lack valid permission definitions or granular token declarations"
   variables:
     SETUP_DB: "false"
   extends:
@@ -324,14 +394,17 @@ permissions-verify:
     - .ruby-cache
     - .default-before_script
     - .permissions:rules:permissions-verify
+    - .repo-from-artifacts
   stage: lint
   needs:
+    - !reference [.repo-from-artifacts, needs]
     - job: cache:ruby-gems
       optional: true
   script:
     - bundle exec rake gitlab:permissions:validate
 
 ci-job-token-policies-verify:
+  description: "Blocks API endpoints open to CI job tokens without a valid fine-grained policy"
   variables:
     SETUP_DB: "false"
   extends:
@@ -347,8 +420,10 @@ ci-job-token-policies-verify:
     - bundle exec rake ci:job_tokens:check_policies
 
 api-high-impact-entity-baseline-check:
+  description: "Catches widely used API entities missing from the RuboCop exposure growth baseline"
   variables:
     SETUP_DB: "false"
+    DRIFT_ENV_FILE: check_job.env
   extends:
     - .default-retry
     - .ruby-cache
@@ -375,6 +450,11 @@ api-high-impact-entity-baseline-check:notify:
     - job: api-high-impact-entity-baseline-check
       artifacts: true
   script:
+    - |
+      if [ "${BASELINE_DRIFT}" != "true" ]; then
+        echo "Check job failed without reporting drift (for example a clone or setup failure). Skipping the alert."
+        exit 0
+      fi
     - 'scripts/slack alerts-api-platform ":warning: New high-impact API entities detected. Baseline drift found in weekly check. See ${CHECK_JOB_URL}" warning "GitLab Bot"'
 
 templates-shellcheck:
@@ -393,11 +473,12 @@ templates-shellcheck:
     - bundle exec scripts/lint_templates_bash.rb
 
 ping-appsec-for-sast-findings:
+  description: "Posts semgrep custom rule findings on the MR and alerts AppSec and the author"
   stage: lint
-  image: ${GITLAB_DEPENDENCY_PROXY_ADDRESS}alpine:latest
   extends:
     - .ping-appsec-for-sast-findings:rules
     - .lint-base
+    - .with-ruby-slim-image
   rules:
     - if: $CI_MERGE_REQUEST_DRAFT == "true"
       when: never
@@ -412,12 +493,13 @@ ping-appsec-for-sast-findings:
     # Requires SAST_TRIAGE_ENABLED=1 (verdicts only exist once shadow-mode triage has run).
     # See: scripts/semgrep_result_processor.rb and work item gitlab-com/gl-security/product-security/appsec/appsec-team#1647
     SAST_TRIAGE_COMMENT_ENABLED: "0"
+    # Set SAST_TRIAGE_ACTIONS_ENABLED=1 to let high-confidence Duo verdicts act on findings:
+    # Requires SAST_TRIAGE_ENABLED=1 and SAST_TRIAGE_COMMENT_ENABLED=1
+    SAST_TRIAGE_ACTIONS_ENABLED: "0"
   needs:
     - !reference [.lint-base, needs]
     - semgrep-appsec-custom-rules
   script:
-    - apk update
-    - apk add ruby
     - ruby scripts/semgrep_result_processor.rb
   artifacts:
     expire_in: 90 days
@@ -427,6 +509,7 @@ ping-appsec-for-sast-findings:
     access: 'developer'
 
 ping-appsec-for-dependency-review:
+  description: "Scores new and changed dependencies and flags risky or malicious ones for AppSec"
   stage: lint
   variables:
     GIT_CHECKOUT: "false"
@@ -446,6 +529,7 @@ ping-appsec-for-dependency-review:
   allow_failure: true
 
 validate-codeowners-coverage:
+  description: "Blocks new top-level directories that have no owner in CODEOWNERS"
   extends:
     - .static-analysis-base
     - .static-analysis:rules:validate-codeowners-coverage
@@ -462,10 +546,50 @@ skills-version-bump:
     - .skills:rules:skills-version-bump
   needs: []
   variables:
-    GIT_DEPTH: 100
     GIT_SUBMODULE_STRATEGY: none
   before_script:
     - apk add --no-cache bash git
-    - git fetch --depth=100 origin "$CI_MERGE_REQUEST_DIFF_BASE_SHA"
+    # Git sends the job token only after a 401, so this fetch is anonymous and Gitaly can refuse it under load.
+    - git config --local http.proactiveAuth basic
+    # The check reads only its baseline commit: the target branch SHA in merged results
+    # pipelines, or the MR diff base in detached ones.
+    - git fetch --depth=1 origin "${CI_MERGE_REQUEST_TARGET_BRANCH_SHA:-$CI_MERGE_REQUEST_DIFF_BASE_SHA}"
   script:
     - bash scripts/lint/check-skills-version-bump.sh
+
+openapi-breaking-changes:
+  stage: lint
+  image:
+    # When bumping oasdiff, re-check doc/api/openapi/oasdiff.yaml, which notes how this
+    # release treats some checks.
+    name: ${GITLAB_DEPENDENCY_PROXY_ADDRESS}tufin/oasdiff:v1.35.0
+    entrypoint: [""]
+  extends:
+    - .openapi:rules:openapi-breaking-changes
+  needs: []
+  # git exits with 128 when the connection drops while fetching the base commit.
+  retry:
+    max: 2
+    exit_codes: 128
+  variables:
+    GIT_SUBMODULE_STRATEGY: none
+  before_script:
+    - apk add --no-cache yq-go curl
+    # The check reads only its base commit: the target branch SHA in merged results
+    # pipelines, or the merge base with the target branch in detached ones.
+    - base="${CI_MERGE_REQUEST_TARGET_BRANCH_SHA:-}"
+    # CI_MERGE_REQUEST_DIFF_BASE_SHA can come from an MR diff built against an outdated
+    # target branch, so ask the API. The endpoint takes no job token, so in private projects
+    # the call fails and the variable is used.
+    - |
+      if [ -z "${base}" ]; then
+        base="$(curl --silent --show-error --fail --max-time 30 --retry 2 --get "${CI_API_V4_URL}/projects/${CI_MERGE_REQUEST_PROJECT_ID}/repository/merge_base" \
+          --data-urlencode "refs[]=${CI_COMMIT_SHA}" --data-urlencode "refs[]=${CI_MERGE_REQUEST_TARGET_BRANCH_NAME}" |
+          yq --input-format=json '.id')" || true
+        echo "${base}" | grep -qxE '[0-9a-f]{40}' || base="${CI_MERGE_REQUEST_DIFF_BASE_SHA}"
+      fi
+    # Git sends the job token only after a 401, so this fetch is anonymous and Gitaly can refuse it under load.
+    - git config --local http.proactiveAuth basic
+    - git fetch --depth=1 origin "${base}"
+  script:
+    - scripts/lint/check-openapi-breaking-changes.sh "${base}"

@@ -9,11 +9,11 @@ RSpec.describe API::SupplyChain::Attestations, feature_category: :artifact_secur
   include HttpIOHelpers
 
   let_it_be_with_reload(:project) do
-    create(:project, :repository)
+    create(:project, :small_repo)
   end
 
   let_it_be_with_reload(:other_project) do
-    create(:project, :repository)
+    create(:project, :small_repo)
   end
 
   let_it_be_with_reload(:pipeline) do
@@ -152,6 +152,7 @@ RSpec.describe API::SupplyChain::Attestations, feature_category: :artifact_secur
           "predicate_kind" => "provenance",
           "predicate_type" => "https://slsa.dev/provenance/v1",
           "subject_digest" => subject_digest,
+          "signing_method" => "sigstore",
           "iid" => attestation.iid,
           "download_url" => end_with(api_v4_projects_attestations_download_path(id: attestation.project_id,
             attestation_iid: attestation.iid))
@@ -183,6 +184,22 @@ RSpec.describe API::SupplyChain::Attestations, feature_category: :artifact_secur
       let(:target_url) { "/projects/#{CGI.escape(project.full_path)}/attestations/#{subject_digest}" }
 
       include_examples 'when an attestation exists'
+    end
+
+    context 'when the attestation was signed with the project certificate authority' do
+      let_it_be(:local_ca_attestation) do
+        create(:supply_chain_attestation, :with_signing_certificate, project: project,
+          subject_digest: other_subject_digest)
+      end
+
+      let(:target_url) { "/projects/#{project.id}/attestations/#{other_subject_digest}" }
+
+      it 'returns local_ca as the signing method' do
+        get_attestations
+
+        expect(json_response.length).to eq(1)
+        expect(json_response[0]).to include("iid" => local_ca_attestation.iid, "signing_method" => "local_ca")
+      end
     end
 
     context 'when an attestation does not exist' do
@@ -249,6 +266,124 @@ RSpec.describe API::SupplyChain::Attestations, feature_category: :artifact_secur
 
       it 'returns 404' do
         download_attestation
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
+
+    include_examples "authorization checks"
+  end
+
+  describe 'GET /projects/:id/attestations/signing_certificates' do
+    let_it_be(:active_certificate) { create(:supply_chain_signing_certificate, project: project) }
+    let_it_be(:inactive_certificate) { create(:supply_chain_signing_certificate, :inactive, project: project) }
+    let_it_be(:expired_certificate) do
+      create(:supply_chain_signing_certificate, :inactive, project: project).tap do |certificate|
+        certificate.update_column(:expires_at, 1.day.ago)
+      end
+    end
+
+    let_it_be(:other_project_certificate) { create(:supply_chain_signing_certificate, project: other_project) }
+
+    let(:target_url) { "/projects/#{project.id}/attestations/signing_certificates" }
+    let(:get_endpoint) { list_signing_certificates }
+    let(:get_endpoint_other_project) do
+      get api("/projects/#{other_project.id}/attestations/signing_certificates", api_user)
+    end
+
+    subject(:list_signing_certificates) { get api(target_url, api_user) }
+
+    it_behaves_like 'authorizing granular token permissions', :read_attestation do
+      let(:boundary_object) { project }
+      let(:user) { developer }
+      let(:request) do
+        get api("/projects/#{project.id}/attestations/signing_certificates", personal_access_token: pat)
+      end
+    end
+
+    context 'when the project is public' do
+      before do
+        project.update_column(:visibility_level, Gitlab::VisibilityLevel::PUBLIC)
+      end
+
+      it_behaves_like 'authorizing granular token permissions', :read_attestation do
+        let(:boundary_object) { project }
+        let(:user) { developer }
+        let(:request) do
+          get api("/projects/#{project.id}/attestations/signing_certificates", personal_access_token: pat)
+        end
+      end
+    end
+
+    it 'returns the unexpired signing certificates of the project', :aggregate_failures do
+      list_signing_certificates
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(response).to include_pagination_headers
+      expect(json_response).to contain_exactly(
+        {
+          'id' => active_certificate.id,
+          'certificate' => active_certificate.certificate,
+          'active' => true,
+          'expires_at' => active_certificate.expires_at.as_json,
+          'created_at' => active_certificate.created_at.as_json
+        },
+        a_hash_including('id' => inactive_certificate.id, 'active' => false)
+      )
+    end
+
+    it 'does not expose the private keys' do
+      list_signing_certificates
+
+      expect(response.body).not_to include('PRIVATE KEY')
+    end
+
+    it 'paginates the signing certificates', :aggregate_failures do
+      get api(target_url, api_user), params: { per_page: 1 }
+
+      expect(json_response.length).to eq(1)
+      expect(response.headers['X-Next-Page']).to eq('2')
+    end
+
+    it 'does not run additional queries for additional certificates' do
+      get api(target_url, developer)
+
+      control = ActiveRecord::QueryRecorder.new { get api(target_url, developer) }
+
+      create_list(:supply_chain_signing_certificate, 2, :inactive, project: project)
+
+      expect { get api(target_url, developer) }.not_to exceed_query_limit(control)
+    end
+
+    context 'when accessing via the project full_path' do
+      let(:target_url) { "/projects/#{CGI.escape(project.full_path)}/attestations/signing_certificates" }
+
+      it 'returns the unexpired signing certificates of the project' do
+        list_signing_certificates
+
+        expect(json_response.pluck('id')).to match_array([active_certificate.id, inactive_certificate.id])
+      end
+    end
+
+    context 'when the project has no signing certificates' do
+      let(:project_without_certificates) { create(:project, developers: developer) }
+      let(:target_url) { "/projects/#{project_without_certificates.id}/attestations/signing_certificates" }
+
+      it 'returns an empty list' do
+        list_signing_certificates
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response).to be_empty
+      end
+    end
+
+    context 'when slsa_provenance_statement is disabled' do
+      before do
+        stub_feature_flags(slsa_provenance_statement: false)
+      end
+
+      it 'returns 404' do
+        list_signing_certificates
 
         expect(response).to have_gitlab_http_status(:not_found)
       end

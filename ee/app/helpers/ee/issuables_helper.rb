@@ -9,7 +9,8 @@ module EE
       super.merge(
         weightOptions: ::Issue.weight_options,
         weightNoneValue: ::Issue::WEIGHT_NONE,
-        multipleApprovalRulesAvailable: sidebar_data[:multiple_approval_rules_available]
+        multipleApprovalRulesAvailable: sidebar_data[:multiple_approval_rules_available],
+        aiSuggestedReviewersAvailable: sidebar_data[:ai_suggested_reviewers_available]
       )
     end
 
@@ -19,8 +20,7 @@ module EE
         canAdmin: can?(current_user, :"admin_#{issuable.to_ability_name}", issuable),
         hasIssueWeightsFeature: issuable.project&.licensed_feature_available?(:issue_weights),
         hasIterationsFeature: issuable.project&.licensed_feature_available?(:iterations),
-        hasStatusFeature: issuable.resource_parent.root_ancestor.licensed_feature_available?(:work_item_status) &&
-                          issuable.respond_to?(:status_with_fallback),
+        hasStatusFeature: issuable.respond_to?(:supports_status?) && issuable.supports_status?,
         canAdminRelation: can?(current_user, :"admin_#{issuable.to_ability_name}_relation", issuable)
       )
 
@@ -38,16 +38,16 @@ module EE
 
     override :new_comment_template_paths
     def new_comment_template_paths(group, project = nil)
-      template_paths = super(group, project)
+      template_paths = super
 
-      if project && can?(current_user, :create_saved_replies, project)
+      if project && can?(current_user, :create_saved_reply, project)
         template_paths << {
           text: _('Project comment templates'),
           href: ::Gitlab::Routing.url_helpers.project_comment_templates_path(project)
         }
       end
 
-      if group && can?(current_user, :create_saved_replies, group)
+      if group && can?(current_user, :create_saved_reply, group)
         template_paths << {
           text: _('Group comment templates'),
           href: ::Gitlab::Routing.url_helpers.group_comment_templates_path(group)

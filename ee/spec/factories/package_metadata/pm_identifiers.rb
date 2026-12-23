@@ -18,6 +18,13 @@ FactoryBot.define do
       value { name }
     end
 
+    trait :glam do
+      type { 'glam' }
+      sequence(:value) { |n| "#{Date.current.year}-04-#{n.to_s.rjust(5, '0')}" }
+      name { "GLAM-#{value}" }
+      url { 'https://gitlab.com/gitlab-org/secure/vulnerability-research/pocs/malwares' }
+    end
+
     trait :gemnasium do
       type { 'gemnasium' }
       name { "Gemnasium-#{value}" }

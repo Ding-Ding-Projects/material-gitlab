@@ -35,7 +35,7 @@ RSpec.describe Gitlab::ErrorTracking::Processor::SidekiqProcessor, :sentry do
           stub_const('AllPermittedArguments', double(loggable_arguments: [0, 1, 2, 3]))
         end
 
-        it do
+        it 'filters the arguments for the given worker class' do
           expect(described_class.filter_arguments([1, 'string', [1, 2], { a: 1 }], klass).to_a)
             .to eq(expected)
         end

@@ -1,6 +1,5 @@
 <script>
 import { GlCard, GlSkeletonLoader } from '@gitlab/ui';
-import { s__ } from '~/locale';
 import NumberToHumanSize from '~/vue_shared/components/number_to_human_size/number_to_human_size.vue';
 import HelpPageLink from '~/vue_shared/components/help_page_link/help_page_link.vue';
 import HelpIcon from '~/vue_shared/components/help_icon/help_icon.vue';
@@ -24,12 +23,6 @@ export default {
       required: true,
     },
   },
-  i18n: {
-    PROJECT_ENFORCEMENT_PURCHASE_CARD_TITLE: s__('UsageQuota|Purchased storage'),
-    PROJECT_ENFORCEMENT_PURCHASE_CARD_SUBTITLE: s__(
-      'UsageQuota|Any additional purchased storage will be displayed here.',
-    ),
-  },
 };
 </script>
 
@@ -43,7 +36,7 @@ export default {
     <div v-else>
       <div class="gl-flex gl-items-center gl-justify-between">
         <div class="gl-font-bold" data-testid="purchased-storage-card-title">
-          {{ $options.i18n.PROJECT_ENFORCEMENT_PURCHASE_CARD_TITLE }}
+          {{ s__('UsageQuota|Purchased storage') }}
 
           <help-page-link
             href="user/storage_usage_quotas"
@@ -65,7 +58,7 @@ export default {
         />
       </div>
       <hr class="gl-my-4" />
-      <p>{{ $options.i18n.PROJECT_ENFORCEMENT_PURCHASE_CARD_SUBTITLE }}</p>
+      <p>{{ s__('UsageQuota|Any additional purchased storage will be displayed here.') }}</p>
     </div>
   </gl-card>
 </template>

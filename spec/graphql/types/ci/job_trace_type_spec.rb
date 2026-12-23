@@ -8,7 +8,7 @@ RSpec.describe GitlabSchema.types['CiJobTrace'], feature_category: :continuous_i
   let_it_be(:job) { create(:ci_build) }
 
   it 'has the correct fields' do
-    expected_fields = [:html_summary]
+    expected_fields = [:html_summary, :size]
 
     expect(described_class).to have_graphql_fields(*expected_fields)
   end
@@ -177,6 +177,116 @@ RSpec.describe GitlabSchema.types['CiJobTrace'], feature_category: :continuous_i
 
           is_expected.to eq "<span>�££</span>"
         end
+      end
+    end
+  end
+
+  describe 'size' do
+    subject(:resolved_field) { resolve_field(:size, job.trace) }
+
+    context 'when the job has no trace' do
+      it { is_expected.to eq(0) }
+    end
+
+    context 'when the trace is live' do
+      before do
+        job.trace.set('BUILD TRACE')
+      end
+
+      it 'returns the number of bytes written so far' do
+        is_expected.to eq(11)
+      end
+
+      context 'when more output is appended' do
+        before do
+          job.trace.append(' continues', 11)
+        end
+
+        it { is_expected.to eq(21) }
+      end
+    end
+
+    context 'when the trace contains multi-byte characters' do
+      before do
+        job.trace.set('££')
+      end
+
+      it 'counts bytes, not characters' do
+        is_expected.to eq(4)
+      end
+    end
+
+    context 'when the live trace is stored in chunks', :clean_gitlab_redis_trace_chunks do
+      let(:job) { create(:ci_build, :running) }
+      let(:chunk_size) { Ci::BuildTraceChunk::CHUNK_SIZE }
+
+      before do
+        stub_application_setting(ci_job_live_trace_enabled: true)
+        job.trace.set('BUILD TRACE')
+      end
+
+      it 'returns the number of bytes written so far', :aggregate_failures do
+        expect(job.trace_chunks.pluck(:data_store)).to eq(['redis_trace_chunks'])
+
+        is_expected.to eq(11)
+      end
+
+      context 'when more output is appended' do
+        before do
+          job.trace.append(' continues', 11)
+        end
+
+        it { is_expected.to eq(21) }
+      end
+
+      context 'when the trace spans more than one chunk' do
+        before do
+          job.trace.set('a' * (chunk_size + 5))
+        end
+
+        it 'adds the last chunk to the full chunks before it', :aggregate_failures do
+          expect(job.trace_chunks.count).to eq(2)
+
+          is_expected.to eq(chunk_size + 5)
+        end
+      end
+
+      # A chunk that is not full is persisted only once the runner has sent the
+      # final state of the job, which is what `UpdateBuildStateService` does.
+      context 'when the last chunk is persisted to the database' do
+        before do
+          create(:ci_build_pending_state, build: job)
+          job.trace_chunks.each(&:persist_data!)
+        end
+
+        it 'returns the size of the persisted chunk', :aggregate_failures do
+          expect(job.trace_chunks.pluck(:data_store)).to eq(['database'])
+
+          is_expected.to eq(11)
+        end
+      end
+
+      context 'when the last chunk is persisted to object storage' do
+        before do
+          stub_artifacts_object_storage
+          create(:ci_build_pending_state, build: job)
+          job.trace_chunks.each(&:persist_data!)
+        end
+
+        it 'returns the size of the persisted chunk', :aggregate_failures do
+          expect(job.trace_chunks.pluck(:data_store)).to eq(['fog'])
+
+          is_expected.to eq(11)
+        end
+      end
+    end
+
+    context 'when the trace is archived' do
+      let_it_be(:job) { create(:ci_build, :trace_artifact) }
+
+      it 'returns the size of the trace artifact', :aggregate_failures do
+        is_expected.to eq(job.job_artifacts_trace.size)
+        is_expected.to be > 0
       end
     end
   end

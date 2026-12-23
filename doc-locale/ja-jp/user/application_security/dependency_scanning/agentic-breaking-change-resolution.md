@@ -1,8 +1,8 @@
 ---
 stage: Application Security Testing
 group: Composition Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
-title: エージェント型AIによる破壊的変更の解決
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
+title: エージェントによる破壊的変更の解決
 description: 依存を更新するマージリクエストにおける問題のAIネイティブな解決。
 ---
 
@@ -19,7 +19,7 @@ description: 依存を更新するマージリクエストにおける問題のA
 
 {{< /history >}}
 
-エージェント型AIによる破壊的変更の解決は、オプトインの基本フローで、次のことを行います:
+エージェントによる破壊的変更の解決は、オプトインの基本フローで、次のことを行います:
 
 - 依存を更新するマージリクエストで失敗したパイプラインを分析します。
 - 依存関係の更新によって導入された破壊的な変更を解決するための修正を生成します。
@@ -41,9 +41,9 @@ description: 依存を更新するマージリクエストにおける問題のA
 
 - プロジェクトまたはグループで[GitLab Duoが有効になっている](../../gitlab_duo/turn_on_off.md)。
 - ユーザー設定で[デフォルトのGitLab Duoのネームスペースが設定されている](../../profile/preferences.md#set-a-default-gitlab-duo-namespace)。
-- [依存関係スキャンの自動修正](../remediate/auto_remediation.md)がプロジェクトで有効になっています。エージェント型AIによる破壊的変更の解決は、自動修正によって作成された依存を更新するマージリクエストに対して機能します。
+- [依存関係スキャンの自動修正](../remediate/auto_remediation.md)がプロジェクトで有効になっています。エージェントによる破壊的変更の解決は、自動修正によって作成された依存を更新するマージリクエストに対して機能します。
 
-## エージェント型AIによる破壊的変更の解決を有効にする {#enable-agentic-breaking-change-resolution}
+## エージェントによる破壊的変更の解決を有効にする {#enable-agentic-breaking-change-resolution}
 
 この機能はデフォルトでオフになっており、グループとプロジェクトの両方のレベルで明示的に有効にする必要があります。
 
@@ -63,7 +63,7 @@ description: 依存を更新するマージリクエストにおける問題のA
 - プロジェクトのメンテナーまたはオーナーのロール。
 - トップレベルグループで基本フローが有効になっていること。
 
-特定のプロジェクトでエージェント型AIによる破壊的変更の解決を有効にするには:
+特定のプロジェクトでエージェントによる破壊的変更の解決を有効にするには:
 
 1. 左側のサイドバーで、**検索または移動先**を選択して、プロジェクトを見つけます。
 1. **設定** > **一般**を選択します。
@@ -87,7 +87,7 @@ description: 依存を更新するマージリクエストにおける問題のA
 
 ### 手動トリガー {#manual-trigger}
 
-失敗したパイプラインを持つ（依存を更新する）マージリクエストで、エージェント型AIによる破壊的変更の解決を手動でトリガーするには:
+失敗したパイプラインを持つ（依存を更新する）マージリクエストで、エージェントによる破壊的変更の解決を手動でトリガーするには:
 
 1. 上部のバーで、**検索または移動先**を選択して、プロジェクトを見つけます。
 1. 左側のサイドバーで、**コード** > **マージリクエスト**を選択します。
@@ -102,7 +102,7 @@ description: 依存を更新するマージリクエストにおける問題のA
 
 ## 関連トピック {#related-topics}
 
-- [エージェント型AIによる破壊的変更の解決の基本フロー](../../duo_agent_platform/flows/foundational_flows/agentic-breaking-change-resolution.md)
+- [エージェントによる破壊的変更の解決の基本フロー](../../duo_agent_platform/flows/foundational_flows/agentic-breaking-change-resolution.md)
 - [依存関係スキャンの自動修正](../remediate/auto_remediation.md)
 - [依存関係スキャン](_index.md)
 - [GitLab Duo Agent Platform](../../duo_agent_platform/_index.md)

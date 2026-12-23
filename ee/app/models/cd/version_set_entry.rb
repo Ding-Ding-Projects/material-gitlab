@@ -6,8 +6,6 @@ module Cd
 
     self.table_name = 'cd_version_set_entries'
 
-    ignore_column :group_id, remove_with: '19.2', remove_after: '2026-07-15'
-
     belongs_to :version_set, class_name: 'Cd::VersionSet', inverse_of: :version_set_entries, optional: false
     belongs_to :version, class_name: 'Cd::Version', inverse_of: :version_set_entries, optional: false
     belongs_to :artifact_source, class_name: 'Cd::ArtifactSource', optional: false

@@ -58,7 +58,7 @@ module Suggestions
         start_branch: suggestion_set.branch,
         actions: suggestion_set.actions,
         author_name: current_user.name,
-        author_email: current_user.commit_email_or_default
+        author_email: Gitlab::Git::User.verified_commit_email_or_primary_email(current_user)
       }
 
       ::Files::MultiService.new(suggestion_set.source_project, current_user, params)

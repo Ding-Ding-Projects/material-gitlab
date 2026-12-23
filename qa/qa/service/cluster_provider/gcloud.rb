@@ -6,12 +6,8 @@ module QA
   module Service
     module ClusterProvider
       class Gcloud < Base
-        def validate_dependencies
-          find_executable('gcloud') || raise("You must first install `gcloud` executable to run these tests.")
-        end
-
         def initialize(rbac:)
-          super(rbac: rbac)
+          super
           @attempts = 0
           @available_regions = %w[
             asia-east1 asia-east2
@@ -22,6 +18,10 @@ module QA
             us-central1 us-east1 us-east4
             us-west1 us-west2
           ]
+        end
+
+        def validate_dependencies
+          find_executable('gcloud') || raise("You must first install `gcloud` executable to run these tests.")
         end
 
         def setup

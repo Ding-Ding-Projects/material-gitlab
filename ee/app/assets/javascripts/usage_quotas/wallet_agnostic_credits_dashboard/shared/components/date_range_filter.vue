@@ -31,6 +31,11 @@ export default {
       required: false,
       default: null,
     },
+    customDateRangeMinDate: {
+      type: Date,
+      required: false,
+      default: null,
+    },
   },
   emits: ['input'],
   computed: {
@@ -107,6 +112,7 @@ export default {
         :default-start-date="customStartDate"
         :default-end-date="customEndDate"
         :default-max-date="customDateRangeMaxDate"
+        :default-min-date="customDateRangeMinDate"
         :max-date-range="customDateRangeLimit"
         same-day-selection
         :to-label="s__('DateRangeFilter|To')"

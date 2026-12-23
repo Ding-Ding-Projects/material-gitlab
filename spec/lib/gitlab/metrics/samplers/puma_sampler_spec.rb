@@ -3,9 +3,9 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::Metrics::Samplers::PumaSampler do
-  subject { described_class.new }
+  subject(:sampler) { described_class.new }
 
-  let(:null_metric) { double('null_metric', set: nil, observe: nil) }
+  let(:null_metric) { spy }
 
   before do
     allow(Gitlab::Metrics::NullMetric).to receive(:instance).and_return(null_metric)
@@ -15,7 +15,7 @@ RSpec.describe Gitlab::Metrics::Samplers::PumaSampler do
 
   describe '#sample' do
     before do
-      expect(subject).to receive(:puma_stats).and_return(puma_stats)
+      expect(sampler).to receive(:puma_stats).and_return(puma_stats)
     end
 
     context 'in cluster mode' do
@@ -46,11 +46,11 @@ RSpec.describe Gitlab::Metrics::Samplers::PumaSampler do
       it 'samples master statistics' do
         labels = { worker: 'master' }
 
-        expect(subject.metrics[:puma_workers]).to receive(:set).with(labels, 2)
-        expect(subject.metrics[:puma_running_workers]).to receive(:set).with(labels, 2)
-        expect(subject.metrics[:puma_stale_workers]).to receive(:set).with(labels, 0)
+        expect(sampler.metrics[:puma_workers]).to receive(:set).with(labels, 2)
+        expect(sampler.metrics[:puma_running_workers]).to receive(:set).with(labels, 2)
+        expect(sampler.metrics[:puma_stale_workers]).to receive(:set).with(labels, 0)
 
-        subject.sample
+        sampler.sample
       end
 
       it 'samples worker statistics' do
@@ -58,7 +58,7 @@ RSpec.describe Gitlab::Metrics::Samplers::PumaSampler do
 
         expect_worker_stats(labels)
 
-        subject.sample
+        sampler.sample
       end
     end
 
@@ -83,9 +83,9 @@ RSpec.describe Gitlab::Metrics::Samplers::PumaSampler do
       end
 
       it 'does not log worker stats' do
-        expect(subject).not_to receive(:set_worker_metrics)
+        expect(sampler).not_to receive(:set_worker_metrics)
 
-        subject.sample
+        sampler.sample
       end
     end
 
@@ -104,11 +104,11 @@ RSpec.describe Gitlab::Metrics::Samplers::PumaSampler do
       it 'samples worker statistics' do
         labels = {}
 
-        expect(subject.metrics[:puma_workers]).to receive(:set).with(labels, 1)
-        expect(subject.metrics[:puma_running_workers]).to receive(:set).with(labels, 1)
+        expect(sampler.metrics[:puma_workers]).to receive(:set).with(labels, 1)
+        expect(sampler.metrics[:puma_running_workers]).to receive(:set).with(labels, 1)
         expect_worker_stats(labels)
 
-        subject.sample
+        sampler.sample
       end
     end
 
@@ -122,24 +122,24 @@ RSpec.describe Gitlab::Metrics::Samplers::PumaSampler do
       let(:puma_stats) { deep_json }
 
       it 'does not raise' do
-        expect { subject.sample }.not_to raise_error
+        expect { sampler.sample }.not_to raise_error
       end
 
       it 'logs a warning' do
         allow(Gitlab::AppLogger).to receive(:warn)
         expect(Gitlab::AppLogger).to receive(:warn).with(/failed to parse Puma stats/)
 
-        subject.sample
+        sampler.sample
       end
     end
   end
 
   def expect_worker_stats(labels)
-    expect(subject.metrics[:puma_queued_connections]).to receive(:set).with(labels, 0)
-    expect(subject.metrics[:puma_active_connections]).to receive(:set).with(labels, 0)
-    expect(subject.metrics[:puma_running]).to receive(:set).with(labels, 1)
-    expect(subject.metrics[:puma_pool_capacity]).to receive(:set).with(labels, 4)
-    expect(subject.metrics[:puma_max_threads]).to receive(:set).with(labels, 4)
-    expect(subject.metrics[:puma_idle_threads]).to receive(:set).with(labels, 1)
+    expect(sampler.metrics[:puma_queued_connections]).to receive(:set).with(labels, 0)
+    expect(sampler.metrics[:puma_active_connections]).to receive(:set).with(labels, 0)
+    expect(sampler.metrics[:puma_running]).to receive(:set).with(labels, 1)
+    expect(sampler.metrics[:puma_pool_capacity]).to receive(:set).with(labels, 4)
+    expect(sampler.metrics[:puma_max_threads]).to receive(:set).with(labels, 4)
+    expect(sampler.metrics[:puma_idle_threads]).to receive(:set).with(labels, 1)
   end
 end

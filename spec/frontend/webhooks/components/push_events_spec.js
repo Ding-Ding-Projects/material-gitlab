@@ -27,28 +27,36 @@ describe('Webhook push events form editor component', () => {
     });
 
   describe('Renders push events checkbox', () => {
-    it('when it is a new hook', async () => {
-      wrapper = createComponent({
-        isNewHook: true,
+    describe('when it is a new hook', () => {
+      beforeEach(async () => {
+        wrapper = createComponent({
+          isNewHook: true,
+        });
+        await nextTick();
       });
-      await nextTick();
 
-      const checkbox = findPushEventsCheckBox();
-      expect(checkbox.exists()).toBe(true);
-      expect(findPushEventRulesGroup().exists()).toBe(false);
-      expect(findPushEventsIndicator().attributes('value')).toBe('false');
+      it('renders the checkbox without the push event rules', () => {
+        const checkbox = findPushEventsCheckBox();
+        expect(checkbox.exists()).toBe(true);
+        expect(findPushEventRulesGroup().exists()).toBe(false);
+        expect(findPushEventsIndicator().attributes('value')).toBe('false');
+      });
     });
 
-    it('when it is not a new hook and push events is enabled', async () => {
-      wrapper = createComponent({
-        isNewHook: false,
-        pushEvents: true,
+    describe('when it is not a new hook and push events is enabled', () => {
+      beforeEach(async () => {
+        wrapper = createComponent({
+          isNewHook: false,
+          pushEvents: true,
+        });
+        await nextTick();
       });
-      await nextTick();
 
-      expect(findPushEventsCheckBox().exists()).toBe(true);
-      expect(findPushEventRulesGroup().exists()).toBe(true);
-      expect(findPushEventsIndicator().attributes('value')).toBe('true');
+      it('renders the checkbox with the push event rules', () => {
+        expect(findPushEventsCheckBox().exists()).toBe(true);
+        expect(findPushEventRulesGroup().exists()).toBe(true);
+        expect(findPushEventsIndicator().attributes('value')).toBe('true');
+      });
     });
   });
 

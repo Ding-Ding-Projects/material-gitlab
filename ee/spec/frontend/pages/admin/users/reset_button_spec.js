@@ -2,9 +2,9 @@ import { nextTick } from 'vue';
 import { GlButton, GlFormGroup } from '@gitlab/ui';
 import { mount } from '@vue/test-utils';
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_OK, HTTP_STATUS_SERVICE_UNAVAILABLE } from '@gitlab/frontend-utils';
 import ResetButton from 'ee/pages/admin/users/pipeline_minutes/reset_button.vue';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK, HTTP_STATUS_SERVICE_UNAVAILABLE } from '~/lib/utils/http_status';
 import { CONTEXT_TYPE } from '~/members/constants';
 
 const defaultProvide = { resetMinutesPath: '/adming/reset_minutes' };
@@ -52,7 +52,7 @@ describe('Reset compute usage button', () => {
   });
 
   describe('labelDescription', () => {
-    it('defaults to group description when contextType is not provided', () => {
+    it('defaults to group description without a contextType', () => {
       const formGroup = findFormGroup();
 
       expect(formGroup.props('labelDescription')).toBe(
@@ -60,22 +60,32 @@ describe('Reset compute usage button', () => {
       );
     });
 
-    it('uses user description when contextType is CONTEXT_TYPE.USER', () => {
-      createComponent({ contextType: CONTEXT_TYPE.USER });
-      const formGroup = findFormGroup();
+    describe('when contextType is CONTEXT_TYPE.USER', () => {
+      beforeEach(() => {
+        createComponent({ contextType: CONTEXT_TYPE.USER });
+      });
 
-      expect(formGroup.props('labelDescription')).toBe(
-        'Changes the compute usage for this user to zero.',
-      );
+      it('uses user description', () => {
+        const formGroup = findFormGroup();
+
+        expect(formGroup.props('labelDescription')).toBe(
+          'Changes the compute usage for this user to zero.',
+        );
+      });
     });
 
-    it('uses group description when contextType is CONTEXT_TYPE.GROUP', () => {
-      createComponent({ contextType: CONTEXT_TYPE.GROUP });
-      const formGroup = findFormGroup();
+    describe('when contextType is CONTEXT_TYPE.GROUP', () => {
+      beforeEach(() => {
+        createComponent({ contextType: CONTEXT_TYPE.GROUP });
+      });
 
-      expect(formGroup.props('labelDescription')).toBe(
-        'Changes the compute usage for this group to zero.',
-      );
+      it('uses group description', () => {
+        const formGroup = findFormGroup();
+
+        expect(formGroup.props('labelDescription')).toBe(
+          'Changes the compute usage for this group to zero.',
+        );
+      });
     });
   });
 
@@ -90,7 +100,7 @@ describe('Reset compute usage button', () => {
       mock.restore();
     });
 
-    it('should create a network request when the reset button is clicked', async () => {
+    it('should create a network request after a click on the reset button', async () => {
       const axiosSpy = jest.spyOn(axios, 'post');
 
       const button = findResetButton();

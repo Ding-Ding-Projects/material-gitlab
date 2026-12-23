@@ -5,7 +5,11 @@ require 'rubocop_spec_helper'
 require_relative '../../../rubocop/cop/sidekiq_api_usage'
 
 RSpec.describe RuboCop::Cop::SidekiqApiUsage, feature_category: :scalability do
-  let(:msg) { described_class::MSG }
+  let(:msg) do
+    'Refrain from directly using Sidekiq APIs. Only permitted in migrations, administrations and Sidekiq ' \
+      'middlewares. When disabling the cop, ensure that Sidekiq APIs are wrapped with Sidekiq::Client.via(..) ' \
+      '{ ... } block to remain shard aware. See doc/development/sidekiq/index.md#sharding for more information.'
+  end
 
   context 'when calling Sidekiq::Worker' do
     it 'registers no offences for calling skipping_transaction_check' do
@@ -62,6 +66,30 @@ RSpec.describe RuboCop::Cop::SidekiqApiUsage, feature_category: :scalability do
       Sidekiq::Queue.new('testing').all
       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ #{msg}
     RUBY
+  end
+
+  context 'when calling perform_bulk' do
+    let(:perform_bulk_msg) { described_class::PERFORM_BULK_MSG }
+
+    it 'registers offence for calling perform_bulk on a worker' do
+      expect_offense(<<~RUBY)
+        MyWorker.perform_bulk([[1], [2]])
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ #{perform_bulk_msg}
+      RUBY
+    end
+
+    it 'registers offence for calling perform_bulk after set' do
+      expect_offense(<<~RUBY)
+        MyWorker.set(queue: 'default').perform_bulk([[1]])
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ #{perform_bulk_msg}
+      RUBY
+    end
+
+    it 'registers no offences for calling bulk_perform_async' do
+      expect_no_offenses(<<~RUBY)
+        MyWorker.bulk_perform_async([[1], [2]])
+      RUBY
+    end
   end
 
   it 'registers offence when assigning Sidekiq API classes' do

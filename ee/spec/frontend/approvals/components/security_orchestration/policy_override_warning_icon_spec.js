@@ -7,7 +7,7 @@ import waitForPromises from 'helpers/wait_for_promises';
 import PolicyOverrideWarningIcon from 'ee/approvals/components/security_orchestration/policy_override_warning_icon.vue';
 import PolicyOverrideText from 'ee/approvals/components/security_orchestration/policy_override_text.vue';
 import projectSecurityPoliciesQuery from 'ee/security_orchestration/graphql/queries/project_security_policies.query.graphql';
-import groupSecurityPoliciesQuery from 'ee/security_orchestration/graphql/queries/group_security_policies.query.graphql';
+import namespaceSecurityPoliciesQuery from 'ee/security_orchestration/graphql/queries/security_policies.query.graphql';
 import { projectSecurityPolicies } from 'ee_jest/security_orchestration/mocks/mock_apollo';
 import {
   WARN_VALUE,
@@ -49,7 +49,7 @@ describe('PolicyOverrideWarningIcon', () => {
   let wrapper;
 
   const createMockApolloProvider = (handler, isGroup = false) => {
-    const query = isGroup ? groupSecurityPoliciesQuery : projectSecurityPoliciesQuery;
+    const query = isGroup ? namespaceSecurityPoliciesQuery : projectSecurityPoliciesQuery;
     return createMockApollo([[query, handler]]);
   };
 
@@ -93,50 +93,89 @@ describe('PolicyOverrideWarningIcon', () => {
       );
     });
 
-    it('calls the group query when isGroup is true', async () => {
-      const handler = jest.fn().mockResolvedValue(projectSecurityPolicies([]));
-      createComponent({ handler, isGroup: true });
-      await waitForPromises();
+    describe('when isGroup is true', () => {
+      let handler;
 
-      expect(handler).toHaveBeenCalledWith(
-        expect.objectContaining({
-          fullPath,
-          type: APPROVAL_POLICY_FILTER_TYPE,
-        }),
-      );
+      beforeEach(async () => {
+        handler = jest.fn().mockResolvedValue(projectSecurityPolicies([]));
+        createComponent({ handler, isGroup: true });
+        await waitForPromises();
+      });
+
+      it('calls the group query', () => {
+        expect(handler).toHaveBeenCalledWith(
+          expect.objectContaining({
+            fullPath,
+            type: APPROVAL_POLICY_FILTER_TYPE,
+          }),
+        );
+      });
     });
   });
 
   describe('rendering', () => {
-    it('does not render icon when no policies exist', async () => {
-      createComponent();
-      await waitForPromises();
+    describe('when no policies exist', () => {
+      beforeEach(async () => {
+        createComponent();
+        await waitForPromises();
+      });
 
-      expect(findIcon().exists()).toBe(false);
+      it('does not render icon', () => {
+        expect(findIcon().exists()).toBe(false);
+      });
     });
 
-    it('does not render icon when no policies with approval settings overrides exist', async () => {
-      createComponent();
-      await waitForPromises();
+    describe('when no policies with approval settings overrides exist', () => {
+      beforeEach(async () => {
+        const policyNode = {
+          ...makePolicyNode({ approvalSettings: { unrelated_setting: true } }),
+          id: 'gid://gitlab/Security::Policy/1',
+          policyConfigurationId: 'gid://gitlab/Security::OrchestrationPolicyConfiguration/1',
+          csp: false,
+          name: 'test policy',
+          type: 'approval_policy',
+          enabled: true,
+          policyScope: null,
+          updatedAt: '2026-01-01T00:00:00Z',
+          policyAttributes: null,
+        };
 
-      expect(findIcon().exists()).toBe(false);
+        createComponent({ handler: projectSecurityPolicies([policyNode]) });
+        await waitForPromises();
+      });
+
+      it('does not render icon', () => {
+        expect(findIcon().exists()).toBe(false);
+      });
     });
   });
 
   describe('icon customization', () => {
-    it('uses default iconId when not provided', () => {
-      createComponent();
+    describe('when iconId is not provided', () => {
+      let expectedId;
 
-      // The icon element would use the default ID if rendered
-      const expectedId = 'policy-override-warning-icon';
-      expect(PolicyOverrideWarningIcon.props.iconId.default).toBe(expectedId);
+      beforeEach(() => {
+        createComponent();
+        // The icon element would use the default ID if rendered
+        expectedId = 'policy-override-warning-icon';
+      });
+
+      it('uses default iconId', () => {
+        expect(PolicyOverrideWarningIcon.props.iconId.default).toBe(expectedId);
+      });
     });
 
-    it('uses custom iconId when provided', () => {
-      const customId = 'custom-icon-id';
-      createComponent({ propsData: { iconId: customId } });
+    describe('when iconId is provided', () => {
+      let customId;
 
-      expect(wrapper.props('iconId')).toBe(customId);
+      beforeEach(() => {
+        customId = 'custom-icon-id';
+        createComponent({ propsData: { iconId: customId } });
+      });
+
+      it('uses custom iconId', () => {
+        expect(wrapper.props('iconId')).toBe(customId);
+      });
     });
   });
 

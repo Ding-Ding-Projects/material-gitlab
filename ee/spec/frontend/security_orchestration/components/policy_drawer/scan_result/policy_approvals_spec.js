@@ -63,6 +63,20 @@ describe('PolicyApprovals component', () => {
     },
   );
 
+  describe('approver links', () => {
+    it('link to the approver `webPath`', () => {
+      factory({
+        action: { approvals_required: 1 },
+        approvers: createApprovers({ group: true, user: true }),
+      });
+
+      expect(findLinks().wrappers.map((link) => link.attributes('href'))).toEqual([
+        '/webPath2',
+        '/webPath1',
+      ]);
+    });
+  });
+
   describe('not last item text', () => {
     it('does not render last item text if it is not a last item', () => {
       factory({ action: { approvals_required: 1 }, approvers: createApprovers({ group: true }) });

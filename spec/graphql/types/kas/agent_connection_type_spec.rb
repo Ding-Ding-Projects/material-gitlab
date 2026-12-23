@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Types::Kas::AgentConnectionType do
+RSpec.describe Types::Kas::AgentConnectionType, feature_category: :deployment_management do
   include GraphqlHelpers
 
   let(:fields) { %i[connected_at connection_id metadata warnings] }
@@ -10,6 +10,13 @@ RSpec.describe Types::Kas::AgentConnectionType do
   it { expect(described_class.graphql_name).to eq('ConnectedAgent') }
   it { expect(described_class.description).to eq('Connection details for an Agent') }
   it { expect(described_class).to have_graphql_fields(fields) }
+
+  it 'skips granular token authorization because the parent authorizes' do
+    directive = described_class.directives.find { |d| d.is_a?(::Directives::Authz::GranularScope) }
+
+    expect(directive.arguments[:skip_reason]).to eq('parent_authorizes')
+    expect(directive.arguments[:parent_authorizes]).to eq(%w[read_cluster_agent])
+  end
 
   describe '#connected_at' do
     let(:connected_at) { double(Google::Protobuf::Timestamp, seconds: 123456, nanos: 654321) }

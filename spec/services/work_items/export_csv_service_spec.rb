@@ -15,19 +15,19 @@ RSpec.describe WorkItems::ExportCsvService, :with_license, feature_category: :te
   let_it_be(:incident) { create(:work_item, :incident, project: project) }
   let_it_be(:work_item_link) { create(:parent_link, work_item: task, work_item_parent: parent_work_item) }
 
-  subject { described_class.new(WorkItem.all, project) }
+  subject(:service) { described_class.new(WorkItem.all, project) }
 
   def csv
-    CSV.parse(subject.csv_data, headers: true)
+    CSV.parse(service.csv_data, headers: true)
   end
 
   it 'renders csv to string' do
-    expect(subject.csv_data).to be_a String
+    expect(service.csv_data).to be_a String
   end
 
   describe '#email' do
     it 'emails csv' do
-      expect { subject.email(user) }.to change { ActionMailer::Base.deliveries.count }.from(0).to(1)
+      expect { service.email(user) }.to change { ActionMailer::Base.deliveries.count }.from(0).to(1)
     end
   end
 
@@ -126,49 +126,20 @@ RSpec.describe WorkItems::ExportCsvService, :with_license, feature_category: :te
   end
 
   it 'preloads fields to avoid N+1 queries', :request_store do
-    control = ActiveRecord::QueryRecorder.new { subject.csv_data }
+    control = ActiveRecord::QueryRecorder.new { service.csv_data }
 
     tasks = create_list(:work_item, 3, :task, project: project)
     tasks.each { |task| create(:timelog, issue: task, time_spent: 3600) }
 
-    expect { subject.csv_data }.not_to exceed_query_limit(control)
+    expect { service.csv_data }.not_to exceed_query_limit(control)
   end
 
-  describe 'collection iteration strategy' do
-    context 'when export_csv_preload_in_batches is enabled' do
-      it 'iterates the collection with keyset pagination' do
-        expect_next_instance_of(CsvBuilder, kind_of(ExportCsv::KeysetCollection), anything) do |csv_builder|
-          expect(csv_builder).to receive(:render).and_call_original
-        end
-
-        subject.csv_data
-      end
+  it 'iterates the collection with keyset pagination' do
+    expect_next_instance_of(CsvBuilder, kind_of(ExportCsv::KeysetCollection), anything) do |csv_builder|
+      expect(csv_builder).to receive(:render).and_call_original
     end
 
-    context 'when export_csv_preload_in_batches is disabled' do
-      before do
-        stub_feature_flags(export_csv_preload_in_batches: false)
-      end
-
-      it 'preloads the whole relation up front and passes no associations to CsvBuilder' do
-        expect_next_instance_of(CsvBuilder, kind_of(ActiveRecord::Relation), anything, []) do |csv_builder|
-          expect(csv_builder).to receive(:render).and_call_original
-        end
-
-        subject.csv_data
-      end
-
-      it 'preloads timelogs to avoid a Time Spent N+1', :request_store do
-        create(:timelog, issue: create(:work_item, :task, project: project), time_spent: 3600)
-        control = ActiveRecord::QueryRecorder.new { described_class.new(WorkItem.all, project).csv_data }
-
-        create_list(:work_item, 3, :task, project: project).each do |task|
-          create(:timelog, issue: task, time_spent: 3600)
-        end
-
-        expect { described_class.new(WorkItem.all, project).csv_data }.not_to exceed_query_limit(control)
-      end
-    end
+    service.csv_data
   end
 
   it_behaves_like 'a service that returns invalid fields from selection'
@@ -186,6 +157,29 @@ RSpec.describe WorkItems::ExportCsvService, :with_license, feature_category: :te
 
         let(:expected_matching_fields) { %w[title work_item_type] }
       end
+    end
+  end
+
+  describe 'milestone authorization #security' do
+    let_it_be(:private_group) { create(:group, :private) }
+    let_it_be(:private_milestone) { create(:milestone, group: private_group, title: 'Private milestone') }
+    let_it_be(:private_group_member) { create(:user, guest_of: private_group) }
+
+    before do
+      task.update_column(:milestone_id, private_milestone.id)
+    end
+
+    def exported_milestone(exporting_user)
+      csv = CSV.parse(described_class.new(WorkItem.id_in(task.id), project, [], exporting_user).csv_data, headers: true)
+      csv[0]['Milestone']
+    end
+
+    it 'omits a milestone the exporting user cannot read' do
+      expect(exported_milestone(user)).to be_nil
+    end
+
+    it 'includes the milestone for a member of its group' do
+      expect(exported_milestone(private_group_member)).to eq('Private milestone')
     end
   end
 end

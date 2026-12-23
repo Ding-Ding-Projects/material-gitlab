@@ -182,8 +182,9 @@ RSpec.describe Security::CiConfiguration::SecretDetectionBuildAction, feature_ca
     let(:gitlab_ci_content) { nil }
     let(:params) { { initialize_with_secret_detection: true } }
 
-    it 'sets SECRET_DETECTION_ENABLED to true' do
-      expect(result[:default_values_overwritten]).to be_truthy
+    it 'flags the result for tracking without adding SECRET_DETECTION_ENABLED' do
+      expect(result[:default_values_overwritten]).to be(true)
+      expect(result[:content]).not_to include('SECRET_DETECTION_ENABLED')
     end
   end
 

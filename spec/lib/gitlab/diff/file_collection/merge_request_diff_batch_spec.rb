@@ -8,15 +8,15 @@ RSpec.describe Gitlab::Diff::FileCollection::MergeRequestDiffBatch, feature_cate
   let(:batch_size) { 10 }
   let(:diffable) { merge_request.merge_request_diff }
   let(:diff_files_relation) { diffable.merge_request_diff_files }
-  let(:diff_files) { subject.diff_files }
+  let(:diff_files) { batch.diff_files }
 
-  subject do
+  subject(:batch) do
     described_class.new(diffable, batch_page, batch_size, diff_options: nil)
   end
 
   describe 'initialize' do
     it 'memoizes pagination_data' do
-      expect(subject.pagination_data).to eq(total_pages: 20)
+      expect(batch.pagination_data).to eq(total_pages: 20)
     end
   end
 
@@ -36,13 +36,13 @@ RSpec.describe Gitlab::Diff::FileCollection::MergeRequestDiffBatch, feature_cate
       expect(diff_files).to be_a(Gitlab::Git::DiffCollection)
     end
 
-    context 'first page' do
+    context 'on the first page' do
       it 'returns correct diff files' do
         expect(diff_files.map(&:new_path)).to eq(expected_batch_files)
       end
     end
 
-    context 'another page' do
+    context 'on another page' do
       let(:batch_page) { 1 }
 
       it 'returns correct diff files' do
@@ -50,7 +50,7 @@ RSpec.describe Gitlab::Diff::FileCollection::MergeRequestDiffBatch, feature_cate
       end
     end
 
-    context 'nil batch_page' do
+    context 'with nil batch_page' do
       let(:batch_page) { nil }
 
       it 'returns correct diff files' do
@@ -61,7 +61,7 @@ RSpec.describe Gitlab::Diff::FileCollection::MergeRequestDiffBatch, feature_cate
       end
     end
 
-    context 'nil batch_size' do
+    context 'with nil batch_size' do
       let(:batch_size) { nil }
 
       it 'returns correct diff files' do
@@ -72,7 +72,7 @@ RSpec.describe Gitlab::Diff::FileCollection::MergeRequestDiffBatch, feature_cate
       end
     end
 
-    context 'invalid page' do
+    context 'with invalid page' do
       let(:batch_page) { 999 }
 
       it 'returns correct diff files' do
@@ -80,7 +80,7 @@ RSpec.describe Gitlab::Diff::FileCollection::MergeRequestDiffBatch, feature_cate
       end
     end
 
-    context 'last page' do
+    context 'on the last page' do
       it 'returns correct diff files' do
         last_page = diff_files_relation.count - batch_size
         collection = described_class.new(diffable, last_page, batch_size, diff_options: nil)

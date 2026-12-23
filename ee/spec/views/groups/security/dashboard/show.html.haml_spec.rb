@@ -16,7 +16,7 @@ RSpec.describe 'groups/security/dashboard/show.html.haml', feature_category: :vu
   it 'renders the placeholder for the UI component' do
     render
 
-    expect(rendered).to have_selector('#js-group-security-dashboard')
+    expect(rendered).to have_css('#js-group-security-dashboard')
   end
 
   context 'when user has access_advanced_vulnerability_management ability' do

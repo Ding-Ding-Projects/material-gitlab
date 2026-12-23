@@ -77,5 +77,42 @@ RSpec.describe Repositories::RewriteHistoryService, feature_category: :source_co
         end
       end
     end
+
+    context 'when continuous GitHub sync is on' do
+      let!(:import_sync_repository) do
+        project.update!(import_type: 'github')
+
+        create(:import_sync_repository, project: project,
+          authority_state: :provider_canonical)
+      end
+
+      it 'returns an access denied error before rewriting repository history' do
+        is_expected.to be_error
+        expect(execute.message).to eq('Access Denied')
+      end
+    end
+  end
+
+  describe '#async_execute', :aggregate_failures do
+    subject(:async_execute) { service.async_execute(blob_oids: blob_oids, redactions: redactions) }
+
+    let(:blob_oids) { ['53855584db773c3df5b5f61f72974cb298822fbb'] }
+    let(:redactions) { [] }
+
+    context 'when continuous GitHub sync is on' do
+      let!(:import_sync_repository) do
+        project.update!(import_type: 'github')
+
+        create(:import_sync_repository, project: project,
+          authority_state: :provider_canonical)
+      end
+
+      it 'returns an access denied error without scheduling the worker' do
+        expect(::Repositories::RewriteHistoryWorker).not_to receive(:perform_async)
+
+        is_expected.to be_error
+        expect(async_execute.message).to eq('Access Denied')
+      end
+    end
   end
 end

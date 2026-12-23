@@ -36,11 +36,13 @@ export default {
           first: PAGE_SIZE,
         };
       },
-      update({
-        project: {
-          pipeline: { codeQualityReports: { nodes = [], pageInfo = {}, count = 0 } = {} } = {},
-        } = {},
-      }) {
+      update(data) {
+        const {
+          nodes = [],
+          pageInfo = {},
+          count = 0,
+        } = data?.project?.pipeline?.codeQualityReports ?? {};
+
         return {
           nodes,
           parsedList: parseCodeclimateMetrics(nodes, this.blobPath),
@@ -105,12 +107,6 @@ export default {
       this.$emit('update-badge-count', this.codequalityViolations.count);
     },
   },
-  i18n: {
-    subHeading: s__('ciReport|This report contains all Code Quality issues in the source branch.'),
-    loadingText: s__('ciReport|Loading Code Quality report'),
-    errorText: s__('ciReport|Failed to load Code Quality report'),
-    showingCount: s__('ciReport|Showing %{fetchedItems} of %{totalItems} items'),
-  },
   methods: {
     fetchMoreViolations() {
       if (!this.codequalityViolations.pageInfo.endCursor) {
@@ -145,8 +141,8 @@ export default {
     <report-section
       always-open
       :status="codequalityStatus"
-      :loading-text="$options.i18n.loadingText"
-      :error-text="$options.i18n.errorText"
+      :loading-text="s__('ciReport|Loading Code Quality report')"
+      :error-text="s__('ciReport|Failed to load Code Quality report')"
       :success-text="codequalityText"
       :unresolved-issues="codequalityViolations.parsedList"
       :resolved-issues="[] /* eslint-disable-line @gitlab/vue-no-new-non-primitive-in-template */"
@@ -155,14 +151,14 @@ export default {
       class="codequality-report"
     >
       <template v-if="hasCodequalityViolations" #sub-heading>{{
-        $options.i18n.subHeading
+        s__('ciReport|This report contains all Code Quality issues in the source branch.')
       }}</template>
       <template #body>
         <gl-infinite-scroll
           :max-list-height="500"
           :fetched-items="codequalityViolations.parsedList.length"
           :total-items="codequalityViolations.count"
-          @bottomReached="fetchMoreViolations"
+          @bottom-reached="fetchMoreViolations"
         >
           <template #items>
             <div class="report-block-container">
@@ -178,7 +174,9 @@ export default {
           <template #default>
             <div class="gl-mt-3">
               <gl-loading-icon v-if="isLoading" />
-              <gl-sprintf v-else :message="$options.i18n.showingCount"
+              <gl-sprintf
+                v-else
+                :message="s__('ciReport|Showing %{fetchedItems} of %{totalItems} items')"
                 ><template #fetchedItems>{{ codequalityViolations.parsedList.length }}</template
                 ><template #totalItems>{{ codequalityViolations.count }}</template></gl-sprintf
               >

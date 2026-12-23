@@ -41,7 +41,7 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::RequestParams, feature_categor
     end
 
     it 'is valid' do
-      expect(subject).to be_valid
+      expect(request_params).to be_valid
     end
 
     describe '#to_data_collector_params' do
@@ -121,11 +121,11 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::RequestParams, feature_categor
         end
 
         context 'with a valid group' do
-          it { expect(subject.project_ids).to eq(project_ids) }
+          it { expect(request_params.project_ids).to eq(project_ids) }
 
           it 'contains every project of the group' do
             root_group_projects.each do |project|
-              expect(subject.to_data_attributes[:projects]).to include(json_project(project))
+              expect(request_params.to_data_attributes[:projects]).to include(json_project(project))
             end
           end
         end
@@ -135,7 +135,7 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::RequestParams, feature_categor
             params[:namespace] = nil
           end
 
-          it { expect(subject.to_data_attributes[:projects]).to be_nil }
+          it { expect(request_params.to_data_attributes[:projects]).to be_nil }
         end
       end
 
@@ -144,7 +144,7 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::RequestParams, feature_categor
           params[:project_ids] = 1
         end
 
-        it { expect(subject.project_ids).to eq([1]) }
+        it { expect(request_params.project_ids).to eq([1]) }
       end
 
       context 'when `project_ids` is nil' do
@@ -152,7 +152,7 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::RequestParams, feature_categor
           params[:project_ids] = nil
         end
 
-        it { expect(subject.project_ids).to eq([]) }
+        it { expect(request_params.project_ids).to eq([]) }
       end
 
       context 'when `project_ids` is empty' do
@@ -160,15 +160,15 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::RequestParams, feature_categor
           params[:project_ids] = []
         end
 
-        it { expect(subject.project_ids).to eq([]) }
+        it { expect(request_params.project_ids).to eq([]) }
       end
 
-      context 'is a subgroup project' do
+      context 'when it is a subgroup project' do
         before do
           params[:project_ids] = sub_group_project.id
         end
 
-        it { expect(subject.project_ids).to eq([sub_group_project.id]) }
+        it { expect(request_params.project_ids).to eq([sub_group_project.id]) }
       end
     end
 
@@ -190,19 +190,19 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::RequestParams, feature_categor
         )
       end
 
-      subject { described_class.new(params).to_data_attributes }
+      subject(:data_attributes) { described_class.new(params).to_data_attributes }
 
       it "has the correct attributes" do
-        expect(subject[:milestone]).to eq('title')
-        expect(subject[:assignees]).to eq('["username1"]')
-        expect(subject[:labels]).to eq('["label1","label2"]')
-        expect(subject[:author]).to eq('author')
-        expect(subject[:stage]).to eq(%({"id":#{stage.id},"title":"#{stage.name}"}))
-        expect(subject[:epic_id]).to eq(1)
-        expect(subject[:iteration_id]).to eq(2)
-        expect(subject[:my_reaction_emoji]).to eq(AwardEmoji::THUMBS_UP)
-        expect(subject[:weight]).to eq(5)
-        expect(subject[:enable_vsd_link]).to eq('true')
+        expect(data_attributes[:milestone]).to eq('title')
+        expect(data_attributes[:assignees]).to eq('["username1"]')
+        expect(data_attributes[:labels]).to eq('["label1","label2"]')
+        expect(data_attributes[:author]).to eq('author')
+        expect(data_attributes[:stage]).to eq(%({"id":#{stage.id},"title":"#{stage.name}"}))
+        expect(data_attributes[:epic_id]).to eq(1)
+        expect(data_attributes[:iteration_id]).to eq(2)
+        expect(data_attributes[:my_reaction_emoji]).to eq(AwardEmoji::THUMBS_UP)
+        expect(data_attributes[:weight]).to eq(5)
+        expect(data_attributes[:enable_vsd_link]).to eq('true')
       end
 
       context 'when adding negated filters' do
@@ -210,8 +210,8 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::RequestParams, feature_categor
           params.delete(:weight)
           params[:not] = { weight: 3 }
 
-          expect(subject).not_to have_key(:weight)
-          expect(subject[:not][:weight]).to eq(3)
+          expect(data_attributes).not_to have_key(:weight)
+          expect(data_attributes[:not][:weight]).to eq(3)
         end
       end
     end
@@ -244,7 +244,7 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::RequestParams, feature_categor
 
     describe 'aggregation params' do
       it 'exposes the aggregation params' do
-        data_collector_params = subject.to_data_attributes
+        data_collector_params = request_params.to_data_attributes
 
         expect(data_collector_params[:aggregation]).to eq({
           enabled: 'true',
@@ -261,6 +261,20 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::RequestParams, feature_categor
         is_expected.to match(a_hash_including(enable_tasks_by_type_chart: 'true',
           enable_customizable_stages: 'true',
           enable_projects_filter: 'true'))
+      end
+
+      describe 'can_read_cycle_analytics attribute' do
+        context 'when the user can read cycle analytics in the group' do
+          it { is_expected.to include(can_read_cycle_analytics: 'true') }
+        end
+
+        context 'when the user cannot read cycle analytics in the group' do
+          before do
+            params[:current_user] = create(:user)
+          end
+
+          it { is_expected.not_to have_key(:can_read_cycle_analytics) }
+        end
       end
 
       context 'when Namespaces::ProjectNamespace is given' do

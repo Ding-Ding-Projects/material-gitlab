@@ -42,6 +42,11 @@ RSpec.describe 'Updating a work item type', feature_category: :team_planning do
     stub_saas_features(namespace_scoped_work_item_types: true)
   end
 
+  it_behaves_like 'authorizing granular token permissions for GraphQL', :update_work_item_type do
+    let(:boundary_object) { group }
+    let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+  end
+
   RSpec.shared_examples 'creates custom work item type with updated attributes' do
     it 'creates custom work item type with updated attributes' do
       expect do
@@ -158,6 +163,23 @@ RSpec.describe 'Updating a work item type', feature_category: :team_planning do
 
     context 'with unauthorized user' do
       it_behaves_like 'returns authorization error'
+    end
+
+    context 'with a granular token' do
+      let(:pat) do
+        create(:granular_pat, user: organization_owner, boundary: ::Authz::Boundary.for(group),
+          permissions: %w[update_work_item])
+      end
+
+      it 'returns an error and does not update the work item type' do
+        expect do
+          post_graphql_mutation(mutation, token: { personal_access_token: pat })
+        end.not_to change { WorkItems::TypesFramework::Custom::Type.count }
+
+        expect_graphql_errors_to_include(
+          'fullPath is required when authenticating with a fine-grained personal access token'
+        )
+      end
     end
   end
 

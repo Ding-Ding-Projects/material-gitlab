@@ -90,11 +90,15 @@ describe('Pipeline Wizard - Text Widget', () => {
     expect(findGlFormInput().classes()).toContain('is-valid');
   });
 
-  it('does not show validation state when untouched', () => {
-    createComponent({ value: 'invalid99' });
+  describe('when untouched', () => {
+    beforeEach(() => {
+      createComponent({ value: 'invalid99' });
+    });
 
-    expect(findGlFormGroup().classes()).not.toContain('is-valid');
-    expect(findGlFormGroup().classes()).not.toContain('is-invalid');
+    it('does not show validation state', () => {
+      expect(findGlFormGroup().classes()).not.toContain('is-valid');
+      expect(findGlFormGroup().classes()).not.toContain('is-invalid');
+    });
   });
 
   it('shows invalid state on blur', async () => {
@@ -110,7 +114,7 @@ describe('Pipeline Wizard - Text Widget', () => {
     expect(findGlFormGroup().classes()).toContain('is-invalid');
   });
 
-  it('shows invalid state when toggling `validate` prop', async () => {
+  it('shows invalid state after enabling validation', async () => {
     createComponent({
       required: true,
       validate: false,

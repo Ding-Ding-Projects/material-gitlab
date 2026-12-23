@@ -2,7 +2,7 @@
 data_category: optional
 key_path: counts.issues_with_health_status
 description: Count of issues with health status
-product_group: product_planning
+product_group: portfolio_planning
 product_categories:
 - portfolio_management
 value_type: number

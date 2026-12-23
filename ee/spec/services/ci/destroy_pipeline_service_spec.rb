@@ -12,6 +12,18 @@ RSpec.describe ::Ci::DestroyPipelineService, feature_category: :continuous_integ
   describe '#execute' do
     subject(:operation) { service.execute(pipeline) }
 
+    context 'with job artifacts' do
+      let(:build) { create(:ci_build, pipeline: pipeline) }
+
+      before do
+        create(:ci_job_artifact, :zip, job: build)
+      end
+
+      it 'does not publish Ci::JobArtifactsDeletedEvent' do
+        expect { operation }.not_to publish_event(Ci::JobArtifactsDeletedEvent)
+      end
+    end
+
     context 'for audit events', :enable_admin_mode do
       let(:audit_event_name) { "destroy_pipeline" }
       let(:event_type) { "destroy_pipeline" }

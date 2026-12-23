@@ -110,6 +110,55 @@ RSpec.describe 'Update group secret', :gitlab_secrets_manager, :freeze_time, fea
     end
   end
 
+  context 'when current user was granted create but not write permissions in openbao' do
+    before_all do
+      group.add_maintainer(current_user)
+    end
+
+    before do
+      update_group_secrets_permission(
+        user: current_user, group: group, actions: %w[create read], principal: {
+          id: Gitlab::Access.sym_options[:maintainer], type: 'Role'
+        }
+      )
+    end
+
+    # `create` withholds update on both paths, so OpenBao refuses the metadata
+    # write and the error surfaces as an access error. See #623435.
+    it 'denies the update and leaves the secret unchanged', :aggregate_failures do
+      post_mutation
+
+      expect(response).to have_gitlab_http_status(:success)
+      expect_graphql_errors_to_include(
+        Gitlab::Graphql::Authorize::AuthorizeResource::RESOURCE_ACCESS_ERROR
+      )
+
+      secret = SecretsManagement::GroupSecrets::ReadMetadataService
+        .new(group, owner_user)
+        .execute(group_secret_attributes[:name])
+        .payload[:secret]
+
+      expect(secret.description).to eq(group_secret_attributes[:description])
+      expect(secret.environment).to eq(group_secret_attributes[:environment])
+    end
+  end
+
+  context 'when current user was granted update permissions in openbao' do
+    before_all do
+      group.add_maintainer(current_user)
+    end
+
+    before do
+      update_group_secrets_permission(
+        user: current_user, group: group, actions: %w[update read], principal: {
+          id: Gitlab::Access.sym_options[:maintainer], type: 'Role'
+        }
+      )
+    end
+
+    it_behaves_like 'a successful update request'
+  end
+
   context 'when current user was granted write permissions in openbao' do
     before_all do
       group.add_maintainer(current_user)
@@ -251,14 +300,6 @@ RSpec.describe 'Update group secret', :gitlab_secrets_manager, :freeze_time, fea
 
       it_behaves_like 'internal event not tracked'
     end
-
-    context 'and group_secrets_manager feature flag is disabled' do
-      before do
-        stub_feature_flags(group_secrets_manager: false)
-      end
-
-      it_behaves_like 'a mutation on an unauthorized resource'
-    end
   end
 
   context 'when current user is group owner' do
@@ -267,6 +308,18 @@ RSpec.describe 'Update group secret', :gitlab_secrets_manager, :freeze_time, fea
     end
 
     it_behaves_like 'a successful update request'
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :update_secret do
+      let(:user) { current_user }
+      let(:boundary_object) { group }
+      let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+    end
+
+    it_behaves_like 'a secret mutation payload read with read_secret', :update_secret, :group_secret do
+      let(:user) { current_user }
+      let(:boundary_object) { group }
+      let(:secret_name) { group_secret_attributes[:name] }
+    end
 
     it_behaves_like 'a secrets manager mutation blocked on an inactive namespace' do
       let(:inactive_namespace) { group }

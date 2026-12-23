@@ -9,6 +9,6 @@ RSpec.describe Sbom::ComponentPolicy, feature_category: :vulnerability_managemen
   subject { described_class.new(user, sbom_component) }
 
   describe "reading Sbom::Components present in GitLab" do
-    it { is_expected.to be_allowed(:read_component) }
+    it { expect_allowed(:read_component) }
   end
 end

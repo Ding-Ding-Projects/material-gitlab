@@ -121,10 +121,10 @@ RSpec.describe Gitlab::AiGateway, feature_category: :system_access do
     end
 
     context 'when ai_gateway_timeout_seconds is not set' do
-      it 'returns the default timeout of 60 seconds' do
+      it 'returns the default timeout of 120 seconds' do
         stub_application_setting(ai_gateway_timeout_seconds: nil)
 
-        expect(described_class.timeout).to eq(60.seconds)
+        expect(described_class.timeout).to eq(120.seconds)
       end
     end
   end
@@ -146,6 +146,363 @@ RSpec.describe Gitlab::AiGateway, feature_category: :system_access do
       end
 
       it { is_expected.to be(false) }
+    end
+  end
+
+  describe '.self_hosted_enabled_for_dedicated?' do
+    subject(:self_hosted_enabled_for_dedicated) { described_class.self_hosted_enabled_for_dedicated? }
+
+    context 'when not a Dedicated instance' do
+      before do
+        stub_application_setting(gitlab_dedicated_instance: false)
+      end
+
+      it { is_expected.to be(true) }
+    end
+
+    context 'when a Dedicated instance without ALLOW_DEDICATED_SELF_HOSTED_AIGW' do
+      before do
+        stub_application_setting(gitlab_dedicated_instance: true)
+        stub_env('ALLOW_DEDICATED_SELF_HOSTED_AIGW', 'false')
+      end
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'when a Dedicated instance with ALLOW_DEDICATED_SELF_HOSTED_AIGW' do
+      before do
+        stub_application_setting(gitlab_dedicated_instance: true)
+        stub_env('ALLOW_DEDICATED_SELF_HOSTED_AIGW', 'true')
+      end
+
+      it { is_expected.to be(true) }
+    end
+  end
+
+  describe '.no_cloud_connector_token?' do
+    let(:vendored_setting) { build(:ai_feature_setting, feature: :duo_chat, provider: :vendored) }
+    let(:self_hosted_setting) { build(:ai_feature_setting, feature: :duo_chat) }
+
+    before do
+      stub_application_setting(ai_gateway_url: url)
+    end
+
+    context 'when the instance is on an offline cloud license' do
+      before do
+        create_current_license(cloud_licensing_enabled: true, offline_cloud_licensing_enabled: true)
+      end
+
+      it 'is true for a vendored feature setting, or when told the route is vendored', :aggregate_failures do
+        expect(described_class.no_cloud_connector_token?(vendored_setting)).to be(true)
+        expect(described_class.no_cloud_connector_token?(nil, vendored: true)).to be(true)
+      end
+
+      it 'is false for a self-hosted feature setting' do
+        expect(described_class.no_cloud_connector_token?(self_hosted_setting)).to be(false)
+      end
+
+      it 'is true for an absent feature setting whose unit primitive has no self-hosted feature setting',
+        :aggregate_failures do
+        expect(described_class.no_cloud_connector_token?(nil)).to be(true)
+        expect(described_class.no_cloud_connector_token?(nil, unit_primitive: :duo_classic_chat)).to be(true)
+        expect(described_class.no_cloud_connector_token?(nil, unit_primitive: :ai_gateway_model_provider_proxy))
+          .to be(true)
+      end
+
+      it 'is true for an absent feature setting whose unit primitive has a vendored feature setting' do
+        create(:ai_feature_setting, feature: :duo_chat, provider: :vendored)
+
+        expect(described_class.no_cloud_connector_token?(nil, unit_primitive: :duo_classic_chat)).to be(true)
+      end
+
+      it 'is false for an absent feature setting whose unit primitive has a self-hosted feature setting',
+        :aggregate_failures do
+        create(:ai_feature_setting, feature: :duo_chat)
+
+        expect(described_class.no_cloud_connector_token?(nil, unit_primitive: :duo_classic_chat)).to be(false)
+        expect(described_class.no_cloud_connector_token?(nil, unit_primitive: 'duo_classic_chat')).to be(false)
+      end
+
+      it 'is false for a unit primitive whose token is always self-signed, given as a symbol or a string',
+        :aggregate_failures do
+        expect(described_class.no_cloud_connector_token?(nil, unit_primitive: :self_hosted_models)).to be(false)
+        expect(described_class.no_cloud_connector_token?(nil, unit_primitive: 'self_hosted_models')).to be(false)
+      end
+
+      context 'and tokens are self-signed by the environment' do
+        before do
+          stub_env('CLOUD_CONNECTOR_SELF_SIGN_TOKENS', '1')
+        end
+
+        it 'is false for an absent feature setting, and true for a vendored one', :aggregate_failures do
+          expect(described_class.no_cloud_connector_token?(nil)).to be(false)
+          expect(described_class.no_cloud_connector_token?(vendored_setting)).to be(true)
+        end
+      end
+
+      context 'and no AI Gateway URL is set' do
+        where(ai_gateway_url: [nil, ''])
+
+        with_them do
+          before do
+            stub_application_setting(ai_gateway_url: ai_gateway_url)
+          end
+
+          it 'is true whatever the feature setting', :aggregate_failures do
+            expect(described_class.no_cloud_connector_token?(self_hosted_setting)).to be(true)
+            expect(described_class.no_cloud_connector_token?(nil)).to be(true)
+          end
+        end
+      end
+
+      context 'and DEVELOPMENT_AI_GATEWAY_URL is set' do
+        before do
+          stub_env('DEVELOPMENT_AI_GATEWAY_URL', 'http://dev-gateway.com')
+          stub_application_setting(ai_gateway_url: nil)
+        end
+
+        it 'is false with no AI Gateway URL set' do
+          expect(described_class.no_cloud_connector_token?(nil)).to be(false)
+        end
+
+        it 'is false for a vendored route', :aggregate_failures do
+          expect(described_class.no_cloud_connector_token?(vendored_setting)).to be(false)
+          expect(described_class.no_cloud_connector_token?(nil, vendored: true)).to be(false)
+        end
+      end
+
+      context 'and DEVELOPMENT_AI_GATEWAY_URL is empty' do
+        before do
+          stub_env('DEVELOPMENT_AI_GATEWAY_URL', '')
+          stub_application_setting(ai_gateway_url: nil)
+        end
+
+        it 'is true' do
+          expect(described_class.no_cloud_connector_token?(nil)).to be(true)
+        end
+      end
+    end
+
+    context 'when the instance is on an online cloud license' do
+      before do
+        create_current_license(cloud_licensing_enabled: true)
+        stub_application_setting(ai_gateway_url: nil)
+      end
+
+      it 'is false', :aggregate_failures do
+        expect(described_class.no_cloud_connector_token?(vendored_setting)).to be(false)
+        expect(described_class.no_cloud_connector_token?(nil, vendored: true)).to be(false)
+        expect(described_class.no_cloud_connector_token?(nil)).to be(false)
+      end
+    end
+
+    context 'when the instance has no license' do
+      before do
+        allow(License).to receive(:current).and_return(nil)
+        stub_application_setting(ai_gateway_url: nil)
+      end
+
+      it 'is false', :aggregate_failures do
+        expect(described_class.no_cloud_connector_token?(vendored_setting)).to be(false)
+        expect(described_class.no_cloud_connector_token?(nil)).to be(false)
+      end
+    end
+  end
+
+  describe 'resolving a request URL' do
+    let(:cloud_url) { 'https://cloud.example.com' }
+    let(:no_token_error) { Gitlab::AiGateway::NoCloudConnectorTokenError }
+    let(:reason) do
+      'An offline cloud license is not issued a cloud connector access token, so this ' \
+        'request would reach the cloud connector without one.'
+    end
+
+    before do
+      allow(::CloudConnector::Config).to receive(:base_url).and_return(cloud_url)
+      stub_application_setting(ai_gateway_url: url)
+    end
+
+    describe '.request_url!' do
+      let(:vendored_setting) { build(:ai_feature_setting, feature: :duo_chat, provider: :vendored) }
+      let(:self_hosted_setting) { build(:ai_feature_setting, feature: :duo_chat) }
+
+      context 'when the instance is on an online cloud license' do
+        before do
+          create_current_license(cloud_licensing_enabled: true)
+        end
+
+        it 'resolves the URL of each route', :aggregate_failures do
+          expect(described_class.request_url!).to eq(url)
+          expect(described_class.request_url!(self_hosted_setting)).to eq(url)
+          expect(described_class.request_url!(vendored_setting)).to eq("#{cloud_url}/ai")
+          expect(described_class.request_url!(nil, vendored: true, title: 'General Chat')).to eq("#{cloud_url}/ai")
+        end
+      end
+
+      context 'when vendored: true is given' do
+        let(:message) { 'title: or a unit_primitive: with a feature title is required with vendored: true' }
+
+        it 'raises ArgumentError without a title or a unit primitive with one', :aggregate_failures do
+          expect { described_class.request_url!(nil, vendored: true) }.to raise_error(ArgumentError, message)
+          expect { described_class.request_url!(nil, vendored: true, title: '') }.to raise_error(ArgumentError, message)
+          expect { described_class.request_url!(nil, vendored: true, unit_primitive: :unknown_unit_primitive) }
+            .to raise_error(ArgumentError, message)
+        end
+
+        it 'does not raise with a title' do
+          expect { described_class.request_url!(nil, vendored: true, title: 'General Chat') }.not_to raise_error
+        end
+
+        it 'does not raise with a unit primitive whose feature has a title' do
+          expect { described_class.request_url!(nil, vendored: true, unit_primitive: :generate_embeddings_codebase) }
+            .not_to raise_error
+        end
+      end
+
+      context 'when the instance is on an offline cloud license' do
+        let(:model_action) do
+          'Assign a self-hosted model to the "General Chat" feature settings in your GitLab Duo settings'
+        end
+
+        let(:local_reason) do
+          'An offline cloud license is not issued a cloud connector access token, so the Local AI Gateway would ' \
+            'reject this request.'
+        end
+
+        before do
+          create_current_license(cloud_licensing_enabled: true, offline_cloud_licensing_enabled: true)
+        end
+
+        it 'resolves the AI Gateway URL of a self-hosted route', :aggregate_failures do
+          expect(described_class.request_url!(self_hosted_setting)).to eq(url)
+
+          create(:ai_feature_setting, feature: :duo_chat)
+
+          expect(described_class.request_url!(unit_primitive: :duo_classic_chat)).to eq(url)
+        end
+
+        it 'raises naming the feature of the unit primitive when no feature setting is self-hosted',
+          :aggregate_failures do
+          expect { described_class.request_url!(unit_primitive: :duo_classic_chat) }
+            .to raise_error(no_token_error, "#{local_reason} #{model_action}")
+
+          create(:ai_feature_setting, feature: :duo_chat, provider: :vendored)
+
+          expect { described_class.request_url!(nil, unit_primitive: :duo_classic_chat) }
+            .to raise_error(no_token_error, "#{local_reason} #{model_action}")
+        end
+
+        it 'raises naming the feature setting for a vendored feature setting' do
+          expect { described_class.request_url!(vendored_setting) }
+            .to raise_error(no_token_error, "#{reason} #{model_action}")
+        end
+
+        it 'raises naming the title given for a vendored route' do
+          expect { described_class.request_url!(nil, vendored: true, title: 'General Chat') }
+            .to raise_error(no_token_error, "#{reason} #{model_action}")
+        end
+
+        it 'names the feature setting when the title given is blank' do
+          expect { described_class.request_url!(vendored_setting, vendored: false, title: '') }
+            .to raise_error(no_token_error, "#{reason} #{model_action}")
+        end
+
+        it 'raises an error the AI Gateway client rescues as a connection error' do
+          expect { described_class.request_url!(vendored_setting) }
+            .to raise_error(Gitlab::Llm::AiGateway::Client::ConnectionError)
+        end
+
+        context 'and no AI Gateway URL is set' do
+          before do
+            stub_application_setting(ai_gateway_url: nil)
+          end
+
+          it 'raises naming the URL' do
+            expect { described_class.request_url!(self_hosted_setting) }
+              .to raise_error(no_token_error, "#{reason} Set the \"Local AI Gateway URL\" in your GitLab Duo settings")
+          end
+
+          it 'raises naming both settings for a vendored route, with the title given', :aggregate_failures do
+            both = "#{reason} Set the \"Local AI Gateway URL\" and assign a self-hosted model to the " \
+              "\"Code Embeddings\" feature settings in your GitLab Duo settings"
+
+            expect { described_class.request_url!(nil, vendored: true, title: 'Code Embeddings') }
+              .to raise_error(no_token_error, both)
+            expect { described_class.request_url!(vendored_setting, title: 'Code Embeddings') }
+              .to raise_error(no_token_error, both)
+          end
+
+          it 'raises naming both settings for a vendored route, with the title of the unit primitive' do
+            expect { described_class.request_url!(nil, vendored: true, unit_primitive: 'generate_embeddings_codebase') }
+              .to raise_error(no_token_error, "#{reason} Set the \"Local AI Gateway URL\" and assign a self-hosted " \
+                "model to the \"Code Embeddings\" feature settings in your GitLab Duo settings")
+          end
+
+          context 'and DEVELOPMENT_AI_GATEWAY_URL is set' do
+            before do
+              stub_env('DEVELOPMENT_AI_GATEWAY_URL', 'http://dev-gateway.com')
+            end
+
+            it 'resolves the development URL', :aggregate_failures do
+              expect(described_class.request_url!).to eq('http://dev-gateway.com')
+              expect(described_class.request_url!(vendored_setting)).to eq('http://dev-gateway.com')
+            end
+          end
+        end
+      end
+    end
+
+    describe '.access_token_url!' do
+      let(:vendored_setting) { build(:ai_feature_setting, :code_completions, provider: :vendored) }
+
+      context 'when the instance is on an online cloud license' do
+        before do
+          create_current_license(cloud_licensing_enabled: true)
+        end
+
+        it 'resolves the token URL of each route', :aggregate_failures do
+          expect(described_class.access_token_url!(nil)).to eq("#{url}/v1/code/user_access_token")
+          expect(described_class.access_token_url!(vendored_setting))
+            .to eq("#{cloud_url}/auth/v1/code/user_access_token")
+        end
+      end
+
+      context 'when the instance is on an offline cloud license' do
+        before do
+          create_current_license(cloud_licensing_enabled: true, offline_cloud_licensing_enabled: true)
+        end
+
+        it 'resolves the AI Gateway token URL of a self-hosted feature setting' do
+          expect(described_class.access_token_url!(build(:ai_feature_setting, :code_completions)))
+            .to eq("#{url}/v1/code/user_access_token")
+        end
+
+        it 'raises for no feature setting when the token of the unit primitive is not self-signed' do
+          expect { described_class.access_token_url!(nil, unit_primitive: :ai_gateway_model_provider_proxy) }
+            .to raise_error(no_token_error, 'An offline cloud license is not issued a cloud connector access ' \
+              'token, and no self-hosted model setting covers this feature, so the Local AI Gateway would reject ' \
+              'the request. This feature is not available with GitLab Duo Self-Hosted.')
+        end
+
+        it 'raises naming the title given for a vendored feature setting' do
+          expect { described_class.access_token_url!(vendored_setting, title: 'Code completion') }.to raise_error(
+            no_token_error,
+            "#{reason} Assign a self-hosted model to the \"Code completion\" feature settings in your " \
+              "GitLab Duo settings"
+          )
+        end
+
+        context 'and no AI Gateway URL is set' do
+          before do
+            stub_application_setting(ai_gateway_url: nil)
+          end
+
+          it 'raises naming the URL' do
+            expect { described_class.access_token_url!(nil) }
+              .to raise_error(no_token_error, "#{reason} Set the \"Local AI Gateway URL\" in your GitLab Duo settings")
+          end
+        end
+      end
     end
   end
 
@@ -328,11 +685,13 @@ RSpec.describe Gitlab::AiGateway, feature_category: :system_access do
         .with(
           unit_primitive: unit_primitive_name,
           resource: user,
+          subject: user,
           feature_setting: feature_setting,
-          extra_claims: { skip_usage_cutoff: is_team_member })
+          extra_claims: { gitlab_team_member: is_team_member, skip_usage_cutoff: is_team_member,
+                          feature_enablement_type: enablement_type })
         .and_return(token)
       allow(user).to receive(:allowed_to_use)
-        .with(ai_feature, unit_primitive_name: unit_primitive_name, feature_setting: nil)
+        .with(ai_feature, unit_primitive_name: unit_primitive_name, feature_setting: nil, root_namespace: nil)
         .and_return(auth_response)
       allow(Namespace).to receive(:root_ids_for).with(namespace_ids).and_return(namespace_ids)
       allow(::CloudConnector).to(
@@ -348,6 +707,71 @@ RSpec.describe Gitlab::AiGateway, feature_category: :system_access do
     end
 
     it { is_expected.to match(expected_headers) }
+
+    context 'when extra_claims is passed' do
+      subject(:headers) do
+        described_class.headers(
+          user: user, unit_primitive_name: unit_primitive_name, ai_feature_name: ai_feature,
+          agent: agent, lsp_version: lsp_version, feature_setting: feature_setting,
+          extra_claims: { tool_access_policies: '{"allow":[],"deny":[]}' }
+        )
+      end
+
+      before do
+        allow(::CloudConnector::Tokens).to receive(:get)
+          .with(
+            unit_primitive: unit_primitive_name,
+            resource: user,
+            subject: user,
+            feature_setting: feature_setting,
+            extra_claims: {
+              gitlab_team_member: is_team_member,
+              skip_usage_cutoff: is_team_member,
+              feature_enablement_type: enablement_type,
+              tool_access_policies: '{"allow":[],"deny":[]}'
+            })
+          .and_return(token)
+      end
+
+      it { is_expected.to match(expected_headers) }
+    end
+
+    context 'when bearer_token is passed' do
+      subject(:headers) do
+        described_class.headers(
+          user: user, unit_primitive_name: unit_primitive_name, ai_feature_name: ai_feature,
+          agent: agent, lsp_version: lsp_version, feature_setting: feature_setting, bearer_token: 'supplied token'
+        )
+      end
+
+      it 'uses the supplied token without issuing a new one' do
+        expect(::CloudConnector::Tokens).not_to receive(:get)
+
+        expect(headers).to match(expected_headers.merge('Authorization' => 'Bearer supplied token'))
+      end
+    end
+
+    context 'when subject is passed' do
+      let(:service_account) { build(:user, :service_account, id: 2) }
+
+      subject(:headers) do
+        described_class.headers(
+          user: user, unit_primitive_name: unit_primitive_name, ai_feature_name: ai_feature,
+          agent: agent, lsp_version: lsp_version, feature_setting: feature_setting, subject: service_account
+        )
+      end
+
+      it 'issues the token and headers for the subject' do
+        expect(::CloudConnector::Tokens).to receive(:get)
+          .with(hash_including(resource: user, subject: service_account))
+          .and_return(token)
+        expect(::CloudConnector).to receive(:ai_headers)
+          .with(user, namespace_ids: namespace_ids, subject: service_account)
+          .and_return(cloud_connector_headers)
+
+        expect(headers).to match(expected_headers)
+      end
+    end
 
     context 'when unit_primitive_name supplied as a String, not Symbol' do
       subject(:headers) do
@@ -386,10 +810,12 @@ RSpec.describe Gitlab::AiGateway, feature_category: :system_access do
 
     context 'when Langsmith is enabled' do
       before do
-        allow(Langsmith::RunHelpers).to receive(:enabled?).and_return(true)
-        allow(Langsmith::RunHelpers).to receive(:to_headers).and_return({
-          "langsmith-trace" => '20240808T090953171943Z18dfa1db-1dfc-4a48-aaf8-a139960955ce'
-        })
+        allow(Langsmith::RunHelpers).to receive_messages(
+          enabled?: true,
+          to_headers: {
+            "langsmith-trace" => '20240808T090953171943Z18dfa1db-1dfc-4a48-aaf8-a139960955ce'
+          }
+        )
       end
 
       it 'includes langsmith header' do
@@ -436,7 +862,9 @@ RSpec.describe Gitlab::AiGateway, feature_category: :system_access do
           .with(
             unit_primitive: unit_primitive_name,
             resource: user,
-            extra_claims: { skip_usage_cutoff: false },
+            subject: user,
+            extra_claims: { gitlab_team_member: false, skip_usage_cutoff: false,
+                            feature_enablement_type: enablement_type },
             feature_setting: nil
           )
 
@@ -452,7 +880,9 @@ RSpec.describe Gitlab::AiGateway, feature_category: :system_access do
           .with(
             unit_primitive: unit_primitive_name,
             resource: user,
-            extra_claims: { skip_usage_cutoff: false },
+            subject: user,
+            extra_claims: { gitlab_team_member: false, skip_usage_cutoff: false,
+                            feature_enablement_type: enablement_type },
             feature_setting: feature_setting
           )
 
@@ -471,7 +901,9 @@ RSpec.describe Gitlab::AiGateway, feature_category: :system_access do
         expect(::CloudConnector::Tokens).to receive(:get)
           .with(unit_primitive: unit_primitive_name,
             resource: user,
-            extra_claims: { skip_usage_cutoff: true },
+            subject: user,
+            extra_claims: { gitlab_team_member: true, skip_usage_cutoff: true,
+                            feature_enablement_type: enablement_type },
             feature_setting: nil
           )
 
@@ -493,14 +925,351 @@ RSpec.describe Gitlab::AiGateway, feature_category: :system_access do
             .with(
               unit_primitive: unit_primitive_name,
               resource: user,
+              subject: user,
               feature_setting: nil,
-              extra_claims: { skip_usage_cutoff: false, gitlab_root_namespace_id: 42 }
+              extra_claims: { gitlab_team_member: false, skip_usage_cutoff: false,
+                              feature_enablement_type: enablement_type, gitlab_root_namespace_id: 42 }
             )
             .and_return(token)
 
           headers
         end
       end
+    end
+
+    describe 'the signed feature_enablement_type claim' do
+      let(:enablement_type) { 'duo_pro' }
+
+      it 'carries exactly what the public header carries' do
+        captured_claims = nil
+        allow(::CloudConnector::Tokens).to receive(:get) do |**args|
+          captured_claims = args[:extra_claims]
+          token
+        end
+
+        result = headers
+
+        expect(result['x-gitlab-feature-enablement-type']).to eq('duo_pro')
+        expect(captured_claims[:feature_enablement_type])
+          .to eq(result['x-gitlab-feature-enablement-type'])
+      end
+
+      it 'resolves the authorization response once for both the claim and the header' do
+        allow(::CloudConnector::Tokens).to receive(:get).and_return(token)
+
+        expect(user).to receive(:allowed_to_use).once
+          .with(ai_feature, unit_primitive_name: unit_primitive_name, feature_setting: nil, root_namespace: nil)
+          .and_return(auth_response)
+
+        headers
+      end
+
+      context 'when the user has no enablement type' do
+        let(:enablement_type) { '' }
+
+        it 'signs the empty value rather than omitting the claim' do
+          captured_claims = nil
+          allow(::CloudConnector::Tokens).to receive(:get) do |**args|
+            captured_claims = args[:extra_claims]
+            token
+          end
+
+          headers
+
+          expect(captured_claims).to include(feature_enablement_type: '')
+        end
+      end
+    end
+  end
+
+  describe 'internal AI usage', :request_store do
+    using RSpec::Parameterized::TableSyntax
+
+    let(:pilot_group) { build_stubbed(:group) }
+    let(:other_group) { build_stubbed(:group) }
+    let(:pilot_group_id) { pilot_group.id }
+    let(:other_group_id) { other_group.id }
+    let(:user) { build_stubbed(:user) }
+    let(:extra_claims) { {} }
+
+    subject(:headers) do
+      described_class.headers(
+        user: user, unit_primitive_name: :duo_agent_platform,
+        governing_namespace_id: root_namespace_id, extra_claims: extra_claims
+      )
+    end
+
+    where(:team_member, :saas, :root_namespace_id, :skip_usage_cutoff, :flag_pushed) do
+      true  | true  | ref(:pilot_group_id) | false | true
+      true  | true  | ref(:other_group_id) | true  | false
+      true  | true  | nil                  | true  | false
+      false | true  | ref(:pilot_group_id) | false | true
+      false | true  | ref(:other_group_id) | false | false
+      true  | false | ref(:pilot_group_id) | true  | false
+    end
+
+    with_them do
+      before do
+        stub_saas_features(gitlab_com_subscriptions: saas)
+        stub_feature_flags(internal_ai_usage: pilot_group)
+        allow(user).to receive(:allowed_to_use).and_return(nil)
+        allow(::CloudConnector).to receive(:ai_headers).and_return({})
+        allow(::CloudConnector::Tokens).to receive(:get).and_return('token')
+        allow_next_instance_of(::Gitlab::Tracking::StandardContext) do |context|
+          allow(context).to receive(:gitlab_team_member?).with(user.id).and_return(team_member)
+        end
+      end
+
+      it 'sets the billing claims from team membership and pilot group enablement' do
+        expected_claims = {
+          gitlab_team_member: team_member,
+          skip_usage_cutoff: skip_usage_cutoff,
+          feature_enablement_type: ''
+        }
+        expected_claims[:gitlab_root_namespace_id] = root_namespace_id if saas && root_namespace_id
+
+        expect(::CloudConnector::Tokens).to receive(:get).with(
+          unit_primitive: :duo_agent_platform,
+          resource: user,
+          subject: user,
+          feature_setting: nil,
+          extra_claims: expected_claims
+        ).and_return('token')
+
+        headers
+      end
+
+      it 'propagates pilot membership in the public headers' do
+        flags = headers.fetch('x-gitlab-enabled-feature-flags').split(',')
+
+        expect(flags.include?('internal_ai_usage')).to eq(flag_pushed)
+      end
+    end
+
+    context 'when the pilot flag is disabled', :saas_gitlab_com_subscriptions do
+      let(:root_namespace_id) { pilot_group.id }
+
+      before do
+        stub_feature_flags(internal_ai_usage: false)
+        allow(user).to receive(:allowed_to_use).and_return(nil)
+        allow(::CloudConnector).to receive(:ai_headers).and_return({})
+        allow_next_instance_of(::Gitlab::Tracking::StandardContext) do |context|
+          allow(context).to receive(:gitlab_team_member?).with(user.id).and_return(true)
+        end
+      end
+
+      it 'keeps the team member bypass and omits the flag', :aggregate_failures do
+        extra_claims = {
+          gitlab_team_member: true,
+          skip_usage_cutoff: true,
+          gitlab_root_namespace_id: pilot_group.id,
+          feature_enablement_type: ''
+        }
+
+        expect(::CloudConnector::Tokens).to receive(:get).with(
+          unit_primitive: :duo_agent_platform, resource: user, subject: user, feature_setting: nil,
+          extra_claims: extra_claims
+        ).and_return('token')
+
+        expect(headers.fetch('x-gitlab-enabled-feature-flags').split(',')).not_to include('internal_ai_usage')
+      end
+    end
+
+    context 'when the flag is enabled for everyone', :saas_gitlab_com_subscriptions do
+      let(:root_namespace_id) { nil }
+
+      before do
+        stub_feature_flags(internal_ai_usage: true)
+        allow(user).to receive(:allowed_to_use).and_return(nil)
+        allow(::CloudConnector).to receive(:ai_headers).and_return({})
+        allow_next_instance_of(::Gitlab::Tracking::StandardContext) do |context|
+          allow(context).to receive(:gitlab_team_member?).with(user.id).and_return(true)
+        end
+      end
+
+      it 'keeps the team member bypass when there is no namespace', :aggregate_failures do
+        expect(::CloudConnector::Tokens).to receive(:get).with(
+          hash_including(extra_claims: hash_including(skip_usage_cutoff: true))
+        ).and_return('token')
+
+        expect(headers.fetch('x-gitlab-enabled-feature-flags').split(',')).not_to include('internal_ai_usage')
+      end
+    end
+  end
+
+  describe '.cloud_connector_token' do
+    let(:user) { build_stubbed(:user) }
+
+    it 'does not grant a team member bypass to an anonymous user' do
+      expect(::CloudConnector::Tokens).to receive(:get).with(
+        unit_primitive: :duo_agent_platform, resource: nil, subject: nil, feature_setting: nil,
+        extra_claims: { gitlab_team_member: false, skip_usage_cutoff: false, feature_enablement_type: nil }
+      ).and_return('token')
+
+      described_class.cloud_connector_token(:duo_agent_platform, nil, enablement_type: nil)
+    end
+
+    describe 'gitlab_organization_uuid claim' do
+      let_it_be(:default_organization) { create(:organization, :default) } # rubocop:disable Gitlab/RSpec/AvoidCreateDefaultOrganization -- linked groups come from the default organization
+      let_it_be(:organization) { create(:organization) }
+      let_it_be(:group) { create(:group, organization: default_organization) }
+      let(:root_namespace_id) { group.id }
+      let(:extra_claims) { {} }
+
+      subject(:token_claims) do
+        claims = nil
+        allow(::CloudConnector::Tokens).to receive(:get) do |**args|
+          claims = args[:extra_claims]
+          'token'
+        end
+
+        described_class.cloud_connector_token(:duo_agent_platform, user,
+          root_namespace_id: root_namespace_id, enablement_type: nil, extra_claims: extra_claims)
+
+        claims
+      end
+
+      before do
+        stub_saas_features(gitlab_com_subscriptions: true)
+        stub_organization_release(org_linked_group: true)
+        create(:organization_linked_group, organization: organization, group: group)
+      end
+
+      it 'sends the uuid of the linked organization' do
+        expect(token_claims).to include(gitlab_organization_uuid: organization.uuid)
+      end
+
+      context 'when cloud_connector_organization_uuid_lookup is disabled' do
+        before do
+          stub_feature_flags(cloud_connector_organization_uuid_lookup: false)
+        end
+
+        it 'omits the claim without looking up the link' do
+          expect(::Organizations::LinkedGroup).not_to receive(:organization_uuid_linked_to)
+
+          expect(token_claims).not_to have_key(:gitlab_organization_uuid)
+        end
+      end
+
+      context 'when cloud_connector_organization_uuid_lookup is enabled for another group' do
+        before do
+          stub_feature_flags(cloud_connector_organization_uuid_lookup: build_stubbed(:group))
+        end
+
+        it { expect(token_claims).not_to have_key(:gitlab_organization_uuid) }
+      end
+
+      context 'when cloud_connector_organization_uuid_lookup is enabled for the root group' do
+        before do
+          stub_feature_flags(cloud_connector_organization_uuid_lookup: group)
+        end
+
+        it { expect(token_claims).to include(gitlab_organization_uuid: organization.uuid) }
+      end
+
+      it 'looks up the link once per request', :request_store do
+        expect(::Organizations::LinkedGroup)
+          .to receive(:organization_uuid_linked_to).with(group.id).once.and_call_original
+
+        2.times do
+          described_class.cloud_connector_token(:duo_agent_platform, user,
+            root_namespace_id: group.id, enablement_type: nil)
+        end
+      end
+
+      context 'when not on GitLab.com' do
+        before do
+          stub_saas_features(gitlab_com_subscriptions: false)
+        end
+
+        it { expect(token_claims).not_to have_key(:gitlab_organization_uuid) }
+      end
+
+      context 'without a root namespace' do
+        let(:root_namespace_id) { nil }
+
+        it { expect(token_claims).not_to have_key(:gitlab_organization_uuid) }
+      end
+
+      context 'when the group is not linked' do
+        let(:root_namespace_id) { create(:group, organization: default_organization).id }
+
+        it 'omits the claim and never sends the default organization uuid', :aggregate_failures do
+          expect(token_claims).not_to have_key(:gitlab_organization_uuid)
+          expect(token_claims.values).not_to include(default_organization.uuid)
+        end
+      end
+
+      context 'when the caller passes the claim' do
+        let(:extra_claims) { { gitlab_organization_uuid: 'caller-uuid' } }
+
+        it 'overrides it with the linked organization uuid' do
+          expect(token_claims).to include(gitlab_organization_uuid: organization.uuid)
+        end
+
+        context 'when the group is not linked' do
+          let(:root_namespace_id) { create(:group, organization: default_organization).id }
+
+          it { expect(token_claims).not_to have_key(:gitlab_organization_uuid) }
+        end
+
+        context 'when not on GitLab.com' do
+          before do
+            stub_saas_features(gitlab_com_subscriptions: false)
+          end
+
+          it { expect(token_claims).not_to have_key(:gitlab_organization_uuid) }
+        end
+      end
+
+      context 'when the link is stale because the group left the default organization' do
+        before do
+          Group.where(id: group.id).update_all(organization_id: organization.id)
+        end
+
+        it { expect(token_claims).not_to have_key(:gitlab_organization_uuid) }
+      end
+
+      context 'when the org_linked_group release is disabled' do
+        before do
+          stub_organization_release(org_linked_group: false)
+        end
+
+        it { expect(token_claims).not_to have_key(:gitlab_organization_uuid) }
+      end
+    end
+
+    it 'protects server-owned claims while preserving other caller claims', :saas_gitlab_com_subscriptions do
+      group = build_stubbed(:group)
+      stub_feature_flags(internal_ai_usage: group)
+      allow_next_instance_of(::Gitlab::Tracking::StandardContext) do |context|
+        allow(context).to receive(:gitlab_team_member?).with(user.id).and_return(true)
+      end
+
+      expect(::CloudConnector::Tokens).to receive(:get).with(
+        unit_primitive: :duo_agent_platform, resource: user, subject: user, feature_setting: nil,
+        extra_claims: {
+          gitlab_team_member: true,
+          skip_usage_cutoff: false,
+          gitlab_root_namespace_id: group.id,
+          feature_enablement_type: nil,
+          workflow_id: '123',
+          tool_access_policies: '{"allow":[],"deny":[]}'
+        }
+      ).and_return('token')
+
+      extra_claims = {
+        gitlab_team_member: false,
+        skip_usage_cutoff: true,
+        gitlab_root_namespace_id: 'other',
+        workflow_id: '123',
+        feature_enablement_type: nil,
+        tool_access_policies: '{"allow":[],"deny":[]}'
+      }
+      described_class.cloud_connector_token(:duo_agent_platform, user,
+        root_namespace_id: group.id,
+        enablement_type: nil,
+        extra_claims: extra_claims)
     end
   end
 
@@ -528,7 +1297,7 @@ RSpec.describe Gitlab::AiGateway, feature_category: :system_access do
       stub_application_setting(enabled_instance_verbose_ai_logs: false)
 
       allow(user).to receive(:allowed_to_use)
-        .with(ai_feature, unit_primitive_name: unit_primitive_name, feature_setting: nil)
+        .with(ai_feature, unit_primitive_name: unit_primitive_name, feature_setting: nil, root_namespace: nil)
         .and_return(auth_response)
 
       allow(described_class).to receive(:enabled_feature_flags)
@@ -556,6 +1325,39 @@ RSpec.describe Gitlab::AiGateway, feature_category: :system_access do
       }
 
       expect(public_headers).to eq(expected_headers)
+    end
+
+    context 'with internal AI usage pilot membership', :saas_gitlab_com_subscriptions do
+      let(:pilot_group) { build_stubbed(:group) }
+      let(:other_group) { build_stubbed(:group) }
+
+      before do
+        stub_feature_flags(internal_ai_usage: pilot_group)
+      end
+
+      it 'scopes the pilot flag to each public header call' do
+        allow(::CloudConnector::Tokens).to receive(:get).and_return('token')
+        described_class.cloud_connector_token(
+          :duo_agent_platform,
+          user,
+          root_namespace_id: pilot_group.id,
+          enablement_type: nil
+        )
+
+        flags = [pilot_group.id, other_group.id, nil, pilot_group.id].map do |namespace_id|
+          described_class.public_headers(
+            user: user, governing_namespace_id: namespace_id,
+            ai_feature_name: ai_feature, unit_primitive_name: unit_primitive_name
+          ).fetch('x-gitlab-enabled-feature-flags')
+        end
+
+        expect(flags).to eq([
+          'feature_a,feature_b,internal_ai_usage',
+          'feature_a,feature_b',
+          'feature_a,feature_b',
+          'feature_a,feature_b,internal_ai_usage'
+        ])
+      end
     end
 
     context 'when there are no enabled feature flags' do
@@ -657,7 +1459,26 @@ RSpec.describe Gitlab::AiGateway, feature_category: :system_access do
 
       it 'passes feature_setting to user.allowed_to_use' do
         expect(user).to receive(:allowed_to_use)
-          .with(ai_feature, unit_primitive_name: unit_primitive_name, feature_setting: feature_setting)
+          .with(ai_feature, unit_primitive_name: unit_primitive_name, feature_setting: feature_setting,
+            root_namespace: nil)
+          .and_return(auth_response)
+
+        public_headers
+      end
+    end
+
+    context 'when root_namespace is provided' do
+      let(:root_namespace) { build_stubbed(:group) }
+
+      subject(:public_headers) do
+        described_class.public_headers(user: user, ai_feature_name: ai_feature,
+          unit_primitive_name: unit_primitive_name, root_namespace: root_namespace)
+      end
+
+      it 'passes root_namespace to user.allowed_to_use' do
+        expect(user).to receive(:allowed_to_use)
+          .with(ai_feature, unit_primitive_name: unit_primitive_name, feature_setting: nil,
+            root_namespace: root_namespace)
           .and_return(auth_response)
 
         public_headers
@@ -713,6 +1534,50 @@ RSpec.describe Gitlab::AiGateway, feature_category: :system_access do
         it 'does not include organization header' do
           expect(public_headers).not_to have_key('x-gitlab-organization-id')
         end
+      end
+    end
+  end
+
+  describe '.resolve_auth_response', :saas do
+    let_it_be(:user) { create(:user) }
+    let_it_be(:default_namespace) { create(:group, developers: user) }
+    let_it_be(:group) { create(:group, developers: user) }
+    let_it_be(:allowed_subgroup) { create(:group, parent: group) }
+    let_it_be(:default_namespace_subgroup) { create(:group, parent: default_namespace) }
+
+    before_all do
+      create(:ai_namespace_feature_access_rules, :duo_agent_platform,
+        root_namespace: group, through_namespace: allowed_subgroup)
+      create(:ai_namespace_feature_access_rules, :duo_agent_platform,
+        root_namespace: default_namespace, through_namespace: default_namespace_subgroup)
+    end
+
+    before do
+      allow(user.user_preference).to receive(:duo_default_namespace_with_fallback).and_return(default_namespace)
+    end
+
+    subject(:auth_response) do
+      described_class.resolve_auth_response(user: user, ai_feature_name: :duo_workflow,
+        unit_primitive_name: :duo_agent_platform, root_namespace: root_namespace)
+    end
+
+    context 'when the root namespace restricts the feature by group membership' do
+      let(:root_namespace) { group }
+
+      it 'applies the access rules of the root namespace, not of the default Duo namespace' do
+        expect(auth_response).to have_attributes(
+          allowed?: false, enablement_type: 'dap_group_membership', namespace_ids: [group.id]
+        )
+      end
+    end
+
+    context 'without a root namespace' do
+      let(:root_namespace) { nil }
+
+      it 'applies the access rules of the default Duo namespace' do
+        expect(auth_response).to have_attributes(
+          allowed?: false, enablement_type: 'dap_group_membership', namespace_ids: [default_namespace.id]
+        )
       end
     end
   end

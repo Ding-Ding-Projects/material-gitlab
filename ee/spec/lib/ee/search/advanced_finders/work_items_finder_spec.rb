@@ -44,14 +44,6 @@ RSpec.describe Search::AdvancedFinders::WorkItemsFinder, :elastic_delete_by_quer
         end
       end
 
-      context 'when url param is not enabled' do
-        let(:url_query) { 'useES=false' }
-
-        it 'returns false' do
-          expect(finder.use_elasticsearch_finder?).to be_falsey
-        end
-      end
-
       context 'when elasticsearch is not enabled' do
         before do
           allow(Gitlab::CurrentSettings).to receive(:elasticsearch_search?).and_return(false)
@@ -154,34 +146,34 @@ RSpec.describe Search::AdvancedFinders::WorkItemsFinder, :elastic_delete_by_quer
         end
       end
 
-      context 'when exclude_group_work_items is used' do
-        let(:params) { { exclude_group_work_items: true } }
+      context 'when exclude_group_work_items is not used' do
+        let(:params) { { exclude_group_work_items: false } }
 
         it 'returns true' do
           expect(finder.use_elasticsearch_finder?).to be_truthy
         end
       end
 
-      # This spec ensures that all control arguments defined in Namespaces::WorkItemsResolver
-      # are properly handled by the Advanced Finder. When new control arguments are added
-      # to the resolver with default values, they must also be added to CONTROL_KEYS or
-      # ALLOWED_ES_FILTERS to prevent validation failures that cause queries to fall back
-      # to PostgreSQL. See https://gitlab.com/gitlab-org/gitlab/-/issues/573896 for context.
+      # New resolver control arguments must be added to CONTROL_KEYS,
+      # HIERARCHY_KEYS_MATCHING_ES or ALLOWED_ES_FILTERS, or every query falls back
+      # to PostgreSQL. See https://gitlab.com/gitlab-org/gitlab/-/issues/573896.
       context 'when GraphQL resolver control arguments are used' do
         let(:resolver_class) { Resolvers::Namespaces::WorkItemsResolver }
         let(:control_keys) { described_class::CONTROL_KEYS }
+        let(:hierarchy_keys) { described_class::HIERARCHY_KEYS_MATCHING_ES.keys }
         let(:allowed_filters) { described_class::ALLOWED_ES_FILTERS }
 
-        it 'all GROUP_NAMESPACE_ONLY_ARGS are in CONTROL_KEYS or ALLOWED_ES_FILTERS' do
+        it 'all GROUP_NAMESPACE_ONLY_ARGS are recognised by the finder' do
           resolver_control_args = resolver_class::GROUP_NAMESPACE_ONLY_ARGS
 
-          missing_keys = resolver_control_args - control_keys - allowed_filters - [:timeframe]
+          missing_keys = resolver_control_args - control_keys - hierarchy_keys - allowed_filters - [:timeframe]
 
           expect(missing_keys).to be_empty,
             "The following arguments from Namespaces::WorkItemsResolver::GROUP_NAMESPACE_ONLY_ARGS " \
-              "are missing from both CONTROL_KEYS and ALLOWED_ES_FILTERS: #{missing_keys.inspect}. " \
-              "When adding new control arguments to the resolver, they must also be added to either " \
-              "CONTROL_KEYS (if ignored by ES) or ALLOWED_ES_FILTERS (if supported by ES) " \
+              "are not recognised by the Advanced Finder: #{missing_keys.inspect}. " \
+              "When adding new control arguments to the resolver, they must also be added to " \
+              "CONTROL_KEYS (if they do not select documents), HIERARCHY_KEYS_MATCHING_ES (if one " \
+              "value matches what ES already does) or ALLOWED_ES_FILTERS (if supported by ES) " \
               "in ee/lib/ee/search/advanced_finders/work_items_finder.rb"
         end
 
@@ -197,9 +189,139 @@ RSpec.describe Search::AdvancedFinders::WorkItemsFinder, :elastic_delete_by_quer
             end
           end
         end
+
+        described_class::HIERARCHY_KEYS_MATCHING_ES.each do |hierarchy_key, es_value|
+          context "when #{hierarchy_key} carries the value Elasticsearch already applies" do
+            let(:params) { { hierarchy_key => es_value } }
+
+            it 'returns true and uses Elasticsearch' do
+              expect(finder.use_elasticsearch_finder?).to be_truthy
+            end
+          end
+
+          context "when #{hierarchy_key} asks for a result set Elasticsearch does not give" do
+            let(:params) { { hierarchy_key => !es_value } }
+
+            it 'returns false and falls back to PostgreSQL' do
+              expect(finder.use_elasticsearch_finder?).to be false
+            end
+          end
+        end
       end
 
-      context 'when url param is missing (since we do not want to force using this param)' do
+      # Pins the real values by hand so a wrong HIERARCHY_KEYS_MATCHING_ES value is caught.
+      context 'when the hierarchy flags carry the values a real group list query sends' do
+        let(:params) do
+          {
+            include_ancestors: false,
+            include_descendants: true,
+            exclude_projects: false,
+            exclude_group_work_items: false
+          }
+        end
+
+        it 'returns true and uses Elasticsearch' do
+          expect(finder.use_elasticsearch_finder?).to be_truthy
+        end
+      end
+
+      context 'when exclude_projects is combined with a group-only issue type' do
+        let(:params) { { exclude_projects: true, issue_types: ['epic'] } }
+
+        it 'returns true and uses Elasticsearch' do
+          expect(finder.use_elasticsearch_finder?).to be_truthy
+        end
+      end
+
+      context 'when exclude_projects is combined with a type that is not group-only' do
+        let(:params) { { exclude_projects: true, issue_types: ['issue'] } }
+
+        it 'returns false and falls back to PostgreSQL' do
+          expect(finder.use_elasticsearch_finder?).to be false
+        end
+      end
+
+      context 'when exclude_projects is combined with a mix of group-only and project types' do
+        let(:params) { { exclude_projects: true, issue_types: %w[epic issue] } }
+
+        it 'returns false and falls back to PostgreSQL' do
+          expect(finder.use_elasticsearch_finder?).to be false
+        end
+      end
+
+      context 'when exclude_group_work_items is combined with a group-only issue type' do
+        let(:params) { { exclude_group_work_items: true, issue_types: ['epic'] } }
+
+        it 'returns false and falls back to PostgreSQL, because the carve-out only applies to exclude_projects' do
+          expect(finder.use_elasticsearch_finder?).to be false
+        end
+      end
+
+      context 'when exclude_projects is combined with work_item_type_ids as GraphQL strings' do
+        let(:params) { { exclude_projects: true, work_item_type_ids: %w[8] } }
+
+        it 'returns false and falls back to PostgreSQL, because work_item_type_ids is not type-resolved here' do
+          expect(finder.use_elasticsearch_finder?).to be false
+        end
+      end
+
+      context 'when a narrowing hierarchy flag is combined with supported filters' do
+        let(:params) do
+          {
+            label_name: %w[bug],
+            sort: :created_desc,
+            include_ancestors: false,
+            include_descendants: false,
+            exclude_projects: false,
+            exclude_group_work_items: false
+          }
+        end
+
+        it 'returns false and falls back to PostgreSQL' do
+          expect(finder.use_elasticsearch_finder?).to be false
+        end
+      end
+
+      context 'when a narrowing hierarchy flag reaches a project scope' do
+        let(:resource_parent) { project }
+        let(:params) do
+          { include_descendants: false, exclude_projects: true, exclude_group_work_items: true }
+        end
+
+        it 'returns true and uses Elasticsearch' do
+          expect(finder.use_elasticsearch_finder?).to be_truthy
+        end
+      end
+
+      context 'when a free-text search term is given' do
+        let(:params) { { search: 'memory leak' } }
+
+        it 'returns true, routing the query to Elasticsearch' do
+          expect(finder.use_elasticsearch_finder?).to be_truthy
+        end
+
+        context 'when work_items_search_term_es_integration is disabled' do
+          before do
+            stub_feature_flags(work_items_search_term_es_integration: false)
+          end
+
+          it 'returns false, leaving the query on the Postgres finder' do
+            expect(finder.use_elasticsearch_finder?).to be_falsey
+          end
+        end
+
+        context 'when combined with `in`' do
+          let(:params) { { search: 'memory leak', in: 'title' } }
+
+          # `in` is not an allowed Elasticsearch filter, so scoping a search to
+          # particular columns keeps the whole query on Postgres.
+          it 'returns false' do
+            expect(finder.use_elasticsearch_finder?).to be_falsey
+          end
+        end
+      end
+
+      context 'when the Referer carries no useES param' do
         let(:url_query) { '' }
 
         it 'returns true' do
@@ -272,12 +394,107 @@ RSpec.describe Search::AdvancedFinders::WorkItemsFinder, :elastic_delete_by_quer
           end
         end
 
-        context 'when url param is disabled' do
+        context 'when the old useES Referer override is present' do
           let(:url_query) { 'useES=false' }
 
-          it 'returns false due to url param' do
+          it 'no longer prevents Elasticsearch from being used' do
+            expect(finder.use_elasticsearch_finder?).to be_truthy
+          end
+        end
+      end
+    end
+
+    # The useES Referer override used to sit alongside the two feature flags in
+    # #use_elasticsearch_finder?. Removing it must not change what the flags do, so
+    # assert each flag-gated path directly, and again with the Referer override that
+    # would previously have forced the answer the other way.
+    context 'with request source gating after the useES Referer override removal' do
+      context 'with a GLQL request' do
+        let(:request_params) { { 'operationName' => 'GLQL' } }
+
+        context 'when glql_es_integration is enabled' do
+          before do
+            stub_feature_flags(glql_es_integration: true)
+          end
+
+          it 'uses Elasticsearch' do
+            expect(finder.use_elasticsearch_finder?).to be_truthy
+          end
+
+          context 'and the old useES=false Referer override is present' do
+            let(:url_query) { 'useES=false' }
+
+            it 'still uses Elasticsearch, because the Referer is no longer read' do
+              expect(finder.use_elasticsearch_finder?).to be_truthy
+            end
+          end
+        end
+
+        context 'when glql_es_integration is disabled' do
+          before do
+            stub_feature_flags(glql_es_integration: false)
+          end
+
+          it 'does not use Elasticsearch' do
             expect(finder.use_elasticsearch_finder?).to be_falsey
           end
+
+          context 'and a useES=true Referer is present' do
+            let(:url_query) { 'useES=true' }
+
+            it 'still does not use Elasticsearch: the flag is the only gate' do
+              expect(finder.use_elasticsearch_finder?).to be_falsey
+            end
+          end
+        end
+      end
+
+      context 'with a work items list request' do
+        let(:request_params) { { 'operationName' => 'getWorkItemsFullEE' } }
+
+        context 'when work_items_list_es_integration is enabled' do
+          before do
+            stub_feature_flags(work_items_list_es_integration: true)
+          end
+
+          it 'uses Elasticsearch' do
+            expect(finder.use_elasticsearch_finder?).to be_truthy
+          end
+
+          context 'and the old useES=false Referer override is present' do
+            let(:url_query) { 'useES=false' }
+
+            it 'still uses Elasticsearch, because the Referer is no longer read' do
+              expect(finder.use_elasticsearch_finder?).to be_truthy
+            end
+          end
+        end
+
+        context 'when work_items_list_es_integration is disabled' do
+          before do
+            stub_feature_flags(work_items_list_es_integration: false)
+          end
+
+          it 'does not use Elasticsearch' do
+            expect(finder.use_elasticsearch_finder?).to be_falsey
+          end
+        end
+      end
+
+      context 'when the request has no operation name' do
+        let(:request_params) { {} }
+
+        it 'does not use Elasticsearch' do
+          expect(finder.use_elasticsearch_finder?).to be_falsey
+        end
+      end
+
+      context 'when there is no request in the GraphQL context' do
+        let(:dummy_request) { nil }
+
+        it 'does not use Elasticsearch and does not raise' do
+          expect { finder.use_elasticsearch_finder? }.not_to raise_error
+          expect(finder.use_elasticsearch_finder?).to be_falsey
         end
       end
     end
@@ -353,10 +570,43 @@ RSpec.describe Search::AdvancedFinders::WorkItemsFinder, :elastic_delete_by_quer
         group.add_owner(current_user)
       end
 
+      context 'when searching for a free-text term' do
+        let_it_be(:matching_work_item) { create(:work_item, project: project, title: 'Fix the memory leak') }
+        let_it_be(:other_work_item)    { create(:work_item, project: project, title: 'Update the changelog') }
+
+        before do
+          Elastic::ProcessBookkeepingService.track!(matching_work_item, other_work_item)
+
+          ensure_elasticsearch_index!
+        end
+
+        context 'when search param provided' do
+          let(:params) { { search: 'memory leak' } }
+
+          it 'returns only work items matching the term' do
+            expect(execute).to contain_exactly(matching_work_item)
+          end
+        end
+
+        context 'when search param is blank' do
+          let(:params) { { search: '' } }
+
+          it 'falls back to the match-all query' do
+            expect(execute).to contain_exactly(matching_work_item, other_work_item)
+          end
+        end
+
+        context 'when no search param is provided' do
+          it 'returns every work item the filters allow' do
+            expect(execute).to contain_exactly(matching_work_item, other_work_item)
+          end
+        end
+      end
+
       context 'when searching for author_username' do
-        let(:another_user) { create(:user) }
-        let(:work_item1_with_author) { create(:work_item, project: project, author: current_user) }
-        let(:work_item2_with_author) { create(:work_item, project: project, author: another_user) }
+        let_it_be(:another_user) { create(:user) }
+        let_it_be(:work_item1_with_author) { create(:work_item, project: project, author: current_user) }
+        let_it_be(:work_item2_with_author) { create(:work_item, project: project, author: another_user) }
 
         before do
           Elastic::ProcessBookkeepingService.track!(work_item1_with_author, work_item2_with_author)
@@ -395,10 +645,6 @@ RSpec.describe Search::AdvancedFinders::WorkItemsFinder, :elastic_delete_by_quer
         let_it_be(:work_item_archived) { create(:work_item, project: archived_project) }
         let_it_be(:work_item_active) { create(:work_item, project: active_project) }
 
-        before_all do
-          group.add_owner(current_user)
-        end
-
         before do
           Elastic::ProcessBookkeepingService.track!(work_item_archived, work_item_active)
 
@@ -431,11 +677,11 @@ RSpec.describe Search::AdvancedFinders::WorkItemsFinder, :elastic_delete_by_quer
       end
 
       context 'when searching for milestone' do
-        let(:milestone1) { create(:milestone, group: group) }
-        let(:milestone2) { create(:milestone, group: group) }
-        let(:work_item1_with_milestone) { create(:work_item, project: project, milestone: milestone1) }
-        let(:work_item2_with_milestone) { create(:work_item, project: project, milestone: milestone2) }
-        let(:work_item3_without_milestone) { create(:work_item, project: project) }
+        let_it_be(:milestone1) { create(:milestone, group: group) }
+        let_it_be(:milestone2) { create(:milestone, group: group) }
+        let_it_be(:work_item1_with_milestone) { create(:work_item, project: project, milestone: milestone1) }
+        let_it_be(:work_item2_with_milestone) { create(:work_item, project: project, milestone: milestone2) }
+        let_it_be(:work_item3_without_milestone) { create(:work_item, project: project) }
 
         before do
           Elastic::ProcessBookkeepingService.track!(
@@ -503,19 +749,19 @@ RSpec.describe Search::AdvancedFinders::WorkItemsFinder, :elastic_delete_by_quer
       end
 
       context 'with milestone state wildcard filters' do
-        let(:upcoming_milestone) do
+        let_it_be(:upcoming_milestone) do
           create(:milestone, group: group, start_date: 1.day.from_now, due_date: 1.week.from_now)
         end
 
-        let(:started_milestone) do
+        let_it_be(:started_milestone) do
           create(:milestone, group: group, start_date: 1.day.ago, due_date: 1.week.from_now)
         end
 
-        let(:work_item_with_upcoming_milestone) do
+        let_it_be(:work_item_with_upcoming_milestone) do
           create(:work_item, project: project, milestone: upcoming_milestone)
         end
 
-        let(:work_item_with_started_milestone) do
+        let_it_be(:work_item_with_started_milestone) do
           create(:work_item, project: project, milestone: started_milestone)
         end
 
@@ -577,9 +823,9 @@ RSpec.describe Search::AdvancedFinders::WorkItemsFinder, :elastic_delete_by_quer
       end
 
       context 'when searching for weight' do
-        let(:work_item_with_weight_5) { create(:work_item, project: project, weight: 5) }
-        let(:work_item_with_weight_10) { create(:work_item, project: project, weight: 10) }
-        let(:work_item_without_weight) { create(:work_item, project: project, weight: nil) }
+        let_it_be(:work_item_with_weight_5) { create(:work_item, project: project, weight: 5) }
+        let_it_be(:work_item_with_weight_10) { create(:work_item, project: project, weight: 10) }
+        let_it_be(:work_item_without_weight) { create(:work_item, project: project, weight: nil) }
 
         before do
           Elastic::ProcessBookkeepingService.track!(
@@ -637,14 +883,14 @@ RSpec.describe Search::AdvancedFinders::WorkItemsFinder, :elastic_delete_by_quer
       end
 
       context 'when searching for assignee' do
-        let(:user1) { create(:user) }
-        let(:user2) { create(:user) }
-        let(:user3) { create(:user) }
-        let(:work_item_assigned_to_user1) { create(:work_item, project: project, assignees: [user1]) }
-        let(:work_item_assigned_to_user2) { create(:work_item, project: project, assignees: [user2]) }
-        let(:work_item_assigned_to_user3) { create(:work_item, project: project, assignees: [user3]) }
-        let(:work_item_assigned_to_multiple) { create(:work_item, project: project, assignees: [user1, user2]) }
-        let(:work_item_without_assignee) { create(:work_item, project: project, assignees: []) }
+        let_it_be_with_reload(:user1) { create(:user) }
+        let_it_be_with_reload(:user2) { create(:user) }
+        let_it_be_with_reload(:user3) { create(:user) }
+        let_it_be(:work_item_assigned_to_user1) { create(:work_item, project: project, assignees: [user1]) }
+        let_it_be(:work_item_assigned_to_user2) { create(:work_item, project: project, assignees: [user2]) }
+        let_it_be(:work_item_assigned_to_user3) { create(:work_item, project: project, assignees: [user3]) }
+        let_it_be(:work_item_assigned_to_multiple) { create(:work_item, project: project, assignees: [user1, user2]) }
+        let_it_be(:work_item_without_assignee) { create(:work_item, project: project, assignees: []) }
 
         before do
           Elastic::ProcessBookkeepingService.track!(
@@ -741,23 +987,26 @@ RSpec.describe Search::AdvancedFinders::WorkItemsFinder, :elastic_delete_by_quer
       end
 
       context 'when searching for label_names' do
-        let(:bug_label) { create(:label, project: project, title: 'bug') }
-        let(:feature_label) { create(:label, project: project, title: 'feature') }
-        let(:scoped_group_label) { create(:label, project: project, title: 'group::planner intelligence') }
-        let(:different_scoped_label) { create(:label, project: project, title: 'priority::high') }
+        let_it_be(:bug_label) { create(:label, project: project, title: 'bug') }
+        let_it_be(:feature_label) { create(:label, project: project, title: 'feature') }
+        let_it_be(:scoped_group_label) { create(:label, project: project, title: 'group::planner intelligence') }
+        let_it_be(:different_scoped_label) { create(:label, project: project, title: 'priority::high') }
 
-        let(:work_item_with_bug_label) { create(:work_item, project: project, labels: [bug_label]) }
-        let(:work_item_with_feature_label) { create(:work_item, project: project, labels: [feature_label]) }
-        let(:work_item_with_scoped_group_label) { create(:work_item, project: project, labels: [scoped_group_label]) }
-        let(:work_item_with_different_scoped_label) do
+        let_it_be(:work_item_with_bug_label) { create(:work_item, project: project, labels: [bug_label]) }
+        let_it_be(:work_item_with_feature_label) { create(:work_item, project: project, labels: [feature_label]) }
+        let_it_be(:work_item_with_scoped_group_label) do
+          create(:work_item, project: project, labels: [scoped_group_label])
+        end
+
+        let_it_be(:work_item_with_different_scoped_label) do
           create(:work_item, project: project, labels: [different_scoped_label])
         end
 
-        let(:work_item_with_multiple_labels) do
+        let_it_be(:work_item_with_multiple_labels) do
           create(:work_item, project: project, labels: [bug_label, scoped_group_label])
         end
 
-        let(:work_item_without_labels) { create(:work_item, project: project, labels: []) }
+        let_it_be(:work_item_without_labels) { create(:work_item, project: project, labels: []) }
 
         before do
           Elastic::ProcessBookkeepingService.track!(
@@ -857,10 +1106,13 @@ RSpec.describe Search::AdvancedFinders::WorkItemsFinder, :elastic_delete_by_quer
       end
 
       context 'when searching for health_status' do
-        let(:work_item_on_track) { create(:work_item, project: project, health_status: 'on_track') }
-        let(:work_item_needs_attention) { create(:work_item, project: project, health_status: 'needs_attention') }
-        let(:work_item_at_risk) { create(:work_item, project: project, health_status: 'at_risk') }
-        let(:work_item_without_health_status) { create(:work_item, project: project, health_status: nil) }
+        let_it_be(:work_item_on_track) { create(:work_item, project: project, health_status: 'on_track') }
+        let_it_be(:work_item_needs_attention) do
+          create(:work_item, project: project, health_status: 'needs_attention')
+        end
+
+        let_it_be(:work_item_at_risk) { create(:work_item, project: project, health_status: 'at_risk') }
+        let_it_be(:work_item_without_health_status) { create(:work_item, project: project, health_status: nil) }
 
         before do
           Elastic::ProcessBookkeepingService.track!(
@@ -929,8 +1181,8 @@ RSpec.describe Search::AdvancedFinders::WorkItemsFinder, :elastic_delete_by_quer
       end
 
       context 'when searching for state' do
-        let(:opened_work_item) { create(:work_item, project: project, state: 'opened') }
-        let(:closed_work_item) { create(:work_item, project: project, state: 'closed') }
+        let_it_be(:opened_work_item) { create(:work_item, project: project, state: 'opened') }
+        let_it_be(:closed_work_item) { create(:work_item, project: project, state: 'closed') }
 
         before do
           Elastic::ProcessBookkeepingService.track!(opened_work_item, closed_work_item)
@@ -976,15 +1228,15 @@ RSpec.describe Search::AdvancedFinders::WorkItemsFinder, :elastic_delete_by_quer
       end
 
       context 'when searching for issue_types' do
-        let(:issue) { create(:work_item, :issue, project: project) }
-        let(:task) { create(:work_item, :task, project: project) }
-        let(:requirement) { create(:work_item, :requirement, project: project) }
-        let(:incident) { create(:work_item, :incident, project: project) }
-        let(:test_case) { create(:work_item, :test_case, project: project) }
-        let(:objective) { create(:work_item, :objective, project: project) }
-        let(:key_result) { create(:work_item, :key_result, project: project) }
-        let(:epic) { create(:work_item, :epic, namespace: group) }
-        let(:ticket) { create(:work_item, :ticket, project: project) }
+        let_it_be(:issue) { create(:work_item, :issue, project: project) }
+        let_it_be(:task) { create(:work_item, :task, project: project) }
+        let_it_be(:requirement) { create(:work_item, :requirement, project: project) }
+        let_it_be(:incident) { create(:work_item, :incident, project: project) }
+        let_it_be(:test_case) { create(:work_item, :test_case, project: project) }
+        let_it_be(:objective) { create(:work_item, :objective, project: project) }
+        let_it_be(:key_result) { create(:work_item, :key_result, project: project) }
+        let_it_be(:epic) { create(:work_item, :epic, namespace: group) }
+        let_it_be(:ticket) { create(:work_item, :ticket, project: project) }
 
         before do
           Elastic::ProcessBookkeepingService.track!(
@@ -1136,11 +1388,11 @@ RSpec.describe Search::AdvancedFinders::WorkItemsFinder, :elastic_delete_by_quer
       end
 
       context 'when filtering by issue_types with confidential items' do
-        let(:confidential_epic) { create(:work_item, :epic, namespace: group, confidential: true) }
-        let(:confidential_issue) { create(:work_item, :issue, project: project, confidential: true) }
+        let_it_be(:confidential_epic) { create(:work_item, :epic, namespace: group, confidential: true) }
+        let_it_be(:confidential_issue) { create(:work_item, :issue, project: project, confidential: true) }
 
-        let(:public_epic) { create(:work_item, :epic, namespace: group, confidential: false) }
-        let(:public_issue) { create(:work_item, :issue, project: project, confidential: false) }
+        let_it_be(:public_epic) { create(:work_item, :epic, namespace: group, confidential: false) }
+        let_it_be(:public_issue) { create(:work_item, :issue, project: project, confidential: false) }
 
         before do
           Elastic::ProcessBookkeepingService.track!(
@@ -1272,8 +1524,8 @@ RSpec.describe Search::AdvancedFinders::WorkItemsFinder, :elastic_delete_by_quer
       end
 
       context 'when searching for confidential' do
-        let(:confidential_work_item) { create(:work_item, project: project, confidential: true) }
-        let(:non_confidential_work_item) { create(:work_item, project: project, confidential: false) }
+        let_it_be(:confidential_work_item) { create(:work_item, project: project, confidential: true) }
+        let_it_be(:non_confidential_work_item) { create(:work_item, project: project, confidential: false) }
 
         before_all do
           project.add_owner(current_user)
@@ -1387,16 +1639,18 @@ RSpec.describe Search::AdvancedFinders::WorkItemsFinder, :elastic_delete_by_quer
         end
 
         context 'when searching for created dates' do
-          let(:created_yesterday) { 1.day.ago }
-          let(:created_today) { Time.current }
-          let(:created_tomorrow) { 1.day.from_now }
+          let_it_be(:created_yesterday) { 1.day.ago }
+          let_it_be(:created_today) { Time.current }
+          let_it_be(:created_tomorrow) { 1.day.from_now }
 
-          let!(:work_item_created_yesterday) do
+          let_it_be(:work_item_created_yesterday) do
             create(:work_item, project: project, created_at: created_yesterday)
           end
 
-          let!(:work_item_created_today) { create(:work_item, project: project, created_at: created_today) }
-          let!(:work_item_created_tomorrow) { create(:work_item, project: project, created_at: created_tomorrow) }
+          let_it_be(:work_item_created_today) { create(:work_item, project: project, created_at: created_today) }
+          let_it_be(:work_item_created_tomorrow) do
+            create(:work_item, project: project, created_at: created_tomorrow)
+          end
 
           before do
             Elastic::ProcessBookkeepingService.track!(
@@ -1444,16 +1698,18 @@ RSpec.describe Search::AdvancedFinders::WorkItemsFinder, :elastic_delete_by_quer
         end
 
         context 'when searching for updated dates' do
-          let(:updated_yesterday) { 1.day.ago }
-          let(:updated_today) { Time.current }
-          let(:updated_tomorrow) { 1.day.from_now }
+          let_it_be(:updated_yesterday) { 1.day.ago }
+          let_it_be(:updated_today) { Time.current }
+          let_it_be(:updated_tomorrow) { 1.day.from_now }
 
-          let!(:work_item_updated_yesterday) do
+          let_it_be(:work_item_updated_yesterday) do
             create(:work_item, project: project, updated_at: updated_yesterday)
           end
 
-          let!(:work_item_updated_today) { create(:work_item, project: project, updated_at: updated_today) }
-          let!(:work_item_updated_tomorrow) { create(:work_item, project: project, updated_at: updated_tomorrow) }
+          let_it_be(:work_item_updated_today) { create(:work_item, project: project, updated_at: updated_today) }
+          let_it_be(:work_item_updated_tomorrow) do
+            create(:work_item, project: project, updated_at: updated_tomorrow)
+          end
 
           before do
             Elastic::ProcessBookkeepingService.track!(
@@ -1501,23 +1757,23 @@ RSpec.describe Search::AdvancedFinders::WorkItemsFinder, :elastic_delete_by_quer
         end
 
         context 'when searching for closed dates' do
-          let(:closed_yesterday) { 1.day.ago }
-          let(:closed_today) { Time.current }
-          let(:closed_tomorrow) { 1.day.from_now }
+          let_it_be(:closed_yesterday) { 1.day.ago }
+          let_it_be(:closed_today) { Time.current }
+          let_it_be(:closed_tomorrow) { 1.day.from_now }
 
-          let!(:work_item_closed_yesterday) do
+          let_it_be(:work_item_closed_yesterday) do
             create(:work_item, project: project, state: 'closed', closed_at: closed_yesterday)
           end
 
-          let!(:work_item_closed_today) do
+          let_it_be(:work_item_closed_today) do
             create(:work_item, project: project, state: 'closed', closed_at: closed_today)
           end
 
-          let!(:work_item_closed_tomorrow) do
+          let_it_be(:work_item_closed_tomorrow) do
             create(:work_item, project: project, state: 'closed', closed_at: closed_tomorrow)
           end
 
-          let!(:work_item_still_open) { create(:work_item, project: project, state: 'opened') }
+          let_it_be(:work_item_still_open) { create(:work_item, project: project, state: 'opened') }
 
           before do
             Elastic::ProcessBookkeepingService.track!(
@@ -1567,8 +1823,8 @@ RSpec.describe Search::AdvancedFinders::WorkItemsFinder, :elastic_delete_by_quer
       end
 
       context 'when searching for iids' do
-        let!(:work_item1) { create(:work_item, project: project) }
-        let!(:work_item2) { create(:work_item, project: project) }
+        let_it_be(:work_item1) { create(:work_item, project: project) }
+        let_it_be(:work_item2) { create(:work_item, project: project) }
 
         before do
           Elastic::ProcessBookkeepingService.track!(work_item1, work_item2)
@@ -1867,6 +2123,155 @@ RSpec.describe Search::AdvancedFinders::WorkItemsFinder, :elastic_delete_by_quer
           end
         end
 
+        context 'when sorting by title' do
+          # More than two items, differing in case and in accent, so a raw byte-order sort
+          # (which would put every uppercase title before every lowercase one) fails here.
+          #
+          # Creation order is deliberately neither title order nor its reverse. Created in title
+          # order, `id` and `created_at` would be perfectly correlated with the title, and the
+          # assertions below would be satisfied by an ascending sort on any monotonic field -
+          # they would not pin the field being sorted on at all.
+          let_it_be(:work_item_zebra) { create(:work_item, project: project, title: 'Zebra cake') }
+          let_it_be(:work_item_banana) { create(:work_item, project: project, title: 'banana bread') }
+          let_it_be(:work_item_accented) { create(:work_item, project: project, title: 'Ápple cider') }
+          let_it_be(:work_item_apple_pie) { create(:work_item, project: project, title: 'apple pie') }
+          let_it_be(:work_item_apple_tart) { create(:work_item, project: project, title: 'Apple tart') }
+
+          let_it_be(:sorted_asc) do
+            [
+              work_item_apple_pie,   # 'apple pie'
+              work_item_apple_tart,  # 'apple tart'  - after 'apple pie' only once lowercased
+              work_item_banana,      # 'banana bread'
+              work_item_zebra,       # 'zebra cake'
+              work_item_accented     # lowercased accented title; U+00E1 sorts after 'z' in code point order
+            ]
+          end
+
+          before do
+            Elastic::ProcessBookkeepingService.track!(
+              work_item_apple_pie,
+              work_item_apple_tart,
+              work_item_banana,
+              work_item_zebra,
+              work_item_accented
+            )
+            ensure_elasticsearch_index!
+          end
+
+          context 'with title_asc' do
+            let(:params) { { sort: 'title_asc' } }
+
+            it 'returns work items sorted by lowercased title ascending' do
+              expect(execute).to eq(sorted_asc)
+            end
+          end
+
+          context 'with title_desc' do
+            let(:params) { { sort: 'title_desc' } }
+
+            it 'returns work items sorted by lowercased title descending' do
+              expect(execute).to eq(sorted_asc.reverse)
+            end
+          end
+
+          context 'with titles that tie' do
+            # Tied titles have no total order on title.keyword alone, so the sort needs the `id`
+            # tie-breaker in SORT_MAPPINGS to be reproducible. Created in ascending id order, so
+            # an ordering that ignored the tie-breaker would be as likely to match as not.
+            let_it_be(:tied_first)  { create(:work_item, project: project, title: 'Update dependencies') }
+            let_it_be(:tied_second) { create(:work_item, project: project, title: 'Update dependencies') }
+            let_it_be(:tied_third)  { create(:work_item, project: project, title: 'Update dependencies') }
+
+            before do
+              Elastic::ProcessBookkeepingService.track!(tied_first, tied_second, tied_third)
+              ensure_elasticsearch_index!
+            end
+
+            %w[title_asc title_desc].each do |sort|
+              context "with #{sort}" do
+                let(:params) { { sort: sort } }
+
+                it 'orders the tied work items by id descending' do
+                  tied = execute.select { |work_item| work_item.title == 'Update dependencies' }
+
+                  expect(tied).to eq([tied_third, tied_second, tied_first])
+                end
+              end
+            end
+          end
+
+          context 'when a title exceeds the keyword sub-field ignore_above limit' do
+            let_it_be(:work_item_over_limit) do
+              # Issuable::TITLE_LENGTH_MAX caps titles at 255, so this is only reachable by
+              # bypassing validation. It exists to prove an over-limit title is not dropped
+              # from the result set - it sorts into the missing tail instead.
+              create(:work_item, project: project).tap do |work_item|
+                work_item.update_column(:title, 'z' * 1025)
+              end
+            end
+
+            before do
+              Elastic::ProcessBookkeepingService.track!(work_item_over_limit)
+              ensure_elasticsearch_index!
+            end
+
+            context 'with title_asc' do
+              let(:params) { { sort: 'title_asc' } }
+
+              it 'still returns the over-limit work item, at the end of the list' do
+                expect(execute).to eq(sorted_asc + [work_item_over_limit])
+              end
+            end
+
+            context 'with title_desc' do
+              let(:params) { { sort: 'title_desc' } }
+
+              it 'still returns the over-limit work item, at the end of the list' do
+                expect(execute).to eq(sorted_asc.reverse + [work_item_over_limit])
+              end
+
+              # The tail position above is Elasticsearch's `missing` default, which is last in
+              # both directions, so it cannot distinguish an over-limit title from one that sorts
+              # last legitimately. The sort value itself can: `ignore_above` means the document
+              # has no value for title.keyword at all.
+              it 'has no title.keyword sort value for the over-limit work item' do
+                relation = finder.execute
+                relation.to_a
+
+                expect(relation.cursor_for(work_item_over_limit).first).to be_nil
+                expect(relation.cursor_for(work_item_zebra).first).to eq('zebra cake')
+              end
+            end
+          end
+
+          context 'when the title.keyword backfill migration has not finished' do
+            before do
+              set_elasticsearch_migration_to :backfill_title_keyword_in_work_items, including: false
+            end
+
+            %w[title_asc title_desc].each do |sort|
+              context "with #{sort}" do
+                let(:params) { { sort: sort } }
+
+                # Documents indexed before the mapping change have no title.keyword value, so
+                # Elasticsearch would answer the sort with a 200 and tie-breaker ordering. The
+                # PostgreSQL path sorts correctly regardless, so the finder must decline.
+                it 'does not use the Elasticsearch finder' do
+                  expect(finder.use_elasticsearch_finder?).to be(false)
+                end
+              end
+            end
+
+            context 'with an ungated sort key' do
+              let(:params) { { sort: 'created_asc' } }
+
+              it 'still uses the Elasticsearch finder' do
+                expect(finder.use_elasticsearch_finder?).to be(true)
+              end
+            end
+          end
+        end
+
         context 'when sort param is not provided', :freeze_time do
           let_it_be(:work_item_created_first) { create(:work_item, project: project, created_at: 2.days.ago) }
           let(:params) { {} }
@@ -1938,21 +2343,21 @@ RSpec.describe Search::AdvancedFinders::WorkItemsFinder, :elastic_delete_by_quer
 
     context 'when resource_parent is a public Group with mixed project visibility' do
       let_it_be(:public_group) { create(:group, :public) }
-      let_it_be(:public_project_in_group) { create(:project, :public, namespace: public_group) }
-      let_it_be(:private_project_in_group) { create(:project, :private, namespace: public_group) }
+      let_it_be(:public_project_in_group) do
+        create(:project, :public, namespace: public_group, reporters: current_user)
+      end
+
+      # user_without_private_access has no explicit access to private_project_in_group
+      let_it_be(:private_project_in_group) do
+        create(:project, :private, namespace: public_group, reporters: current_user)
+      end
+
       let_it_be(:user_without_private_access) { create(:user) }
 
       let(:resource_parent) { public_group }
 
       let_it_be(:work_item_in_public_project) { create(:work_item, project: public_project_in_group) }
       let_it_be(:work_item_in_private_project) { create(:work_item, project: private_project_in_group) }
-
-      before_all do
-        # Give current_user access to both projects,
-        # while user_without_private_access has no explicit access to private project
-        public_project_in_group.add_reporter(current_user)
-        private_project_in_group.add_reporter(current_user)
-      end
 
       before do
         Elastic::ProcessBookkeepingService.track!(
@@ -2082,12 +2487,8 @@ RSpec.describe Search::AdvancedFinders::WorkItemsFinder, :elastic_delete_by_quer
 
     context 'with nested group structure' do
       let_it_be(:parent_group) { create(:group) }
-      let_it_be(:child_group) { create(:group, parent: parent_group) }
+      let_it_be(:child_group) { create(:group, parent: parent_group, reporters: current_user) }
       let(:resource_parent) { child_group }
-
-      before_all do
-        child_group.add_reporter(current_user)
-      end
 
       it 'routes to the root ancestor group' do
         finder.execute.to_a

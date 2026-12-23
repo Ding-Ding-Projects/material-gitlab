@@ -11,7 +11,7 @@ module Gitlab
     end
 
     def self.robots_txt
-      File.read(Rails.root.join('public', 'robots.txt'))
+      File.read(Rails.root.join('public/robots.txt'))
     end
   end
 end

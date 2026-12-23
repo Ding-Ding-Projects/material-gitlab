@@ -31,47 +31,65 @@ describe('LabelItem', () => {
       expect(wrapper.findComponent(GlLink).exists()).toBe(true);
     });
 
-    it('renders component root with class `is-focused` when `highlight` prop is true', () => {
-      const wrapperTemp = createComponent({
-        highlight: true,
+    describe('when `highlight` prop is true', () => {
+      let wrapperTemp;
+
+      beforeEach(() => {
+        wrapperTemp = createComponent({
+          highlight: true,
+        });
       });
 
-      expect(wrapperTemp.classes()).toContain('is-focused');
+      it('renders component root with class `is-focused`', () => {
+        expect(wrapperTemp.classes()).toContain('is-focused');
 
-      wrapperTemp.destroy();
+        wrapperTemp.destroy();
+      });
     });
 
-    it.each`
+    describe.each`
       isLabelSet | isLabelIndeterminate | testId                  | iconName
       ${true}    | ${false}             | ${'checked-icon'}       | ${'check'}
       ${false}   | ${true}              | ${'indeterminate-icon'} | ${'dash'}
     `(
-      'renders visible gl-icon component when `isLabelSet` prop is $isLabelSet and `isLabelIndeterminate` is $isLabelIndeterminate',
+      'when `isLabelSet` prop is $isLabelSet and `isLabelIndeterminate` is $isLabelIndeterminate',
       ({ isLabelSet, isLabelIndeterminate, testId, iconName }) => {
-        const wrapperTemp = createComponent({
-          isLabelSet,
-          isLabelIndeterminate,
+        let wrapperTemp;
+
+        beforeEach(() => {
+          wrapperTemp = createComponent({
+            isLabelSet,
+            isLabelIndeterminate,
+          });
         });
 
-        const iconEl = wrapperTemp.findComponent(`[data-testid="${testId}"]`);
+        it('renders visible gl-icon component', () => {
+          const iconEl = wrapperTemp.findComponent(`[data-testid="${testId}"]`);
 
-        expect(iconEl.isVisible()).toBe(true);
-        expect(iconEl.props('name')).toBe(iconName);
+          expect(iconEl.isVisible()).toBe(true);
+          expect(iconEl.props('name')).toBe(iconName);
 
-        wrapperTemp.destroy();
+          wrapperTemp.destroy();
+        });
       },
     );
 
-    it('renders visible span element as placeholder instead of gl-icon when `isLabelSet` prop is false', () => {
-      const wrapperTemp = createComponent({
-        isLabelSet: false,
+    describe('when `isLabelSet` prop is false', () => {
+      let wrapperTemp;
+      let placeholderEl;
+
+      beforeEach(() => {
+        wrapperTemp = createComponent({
+          isLabelSet: false,
+        });
+        placeholderEl = wrapperTemp.find('[data-testid="no-icon"]');
       });
 
-      const placeholderEl = wrapperTemp.find('[data-testid="no-icon"]');
+      it('renders visible span element as placeholder instead of gl-icon', () => {
+        expect(placeholderEl.isVisible()).toBe(true);
 
-      expect(placeholderEl.isVisible()).toBe(true);
-
-      wrapperTemp.destroy();
+        wrapperTemp.destroy();
+      });
     });
 
     it('renders label color element', () => {

@@ -1,12 +1,16 @@
 import { GlSkeletonLoader } from '@gitlab/ui';
 import { mount } from '@vue/test-utils';
-// eslint-disable-next-line no-restricted-imports
-import Vuex from 'vuex';
+import { createTestingPinia } from '@pinia/testing';
+import { PiniaVuePlugin } from 'pinia';
+import Vue from 'vue';
 import SubscriptionDetailsTable from 'ee/admin/subscriptions/show/components/subscription_details_table.vue';
 import SubscriptionSyncButton from 'ee/admin/subscriptions/show/components/subscription_sync_button.vue';
-import { detailsLabels, subscriptionTypes } from 'ee/admin/subscriptions/show/constants';
-import * as initialStore from 'ee/admin/subscriptions/show/store/';
-import createState from 'ee/admin/subscriptions/show/store/state';
+import {
+  detailsLabels,
+  subscriptionSyncStatus,
+  subscriptionTypes,
+} from 'ee/admin/subscriptions/show/constants';
+import { useAdminSubscription } from 'ee/admin/subscriptions/show/store';
 import { extendedWrapper } from 'helpers/vue_test_utils_helper';
 import ClipboardButton from '~/vue_shared/components/clipboard_button.vue';
 
@@ -31,7 +35,11 @@ const licenseDetails = [
 
 const hasFontWeightBold = (wrapper) => wrapper.classes('gl-font-bold');
 
+Vue.use(PiniaVuePlugin);
+
 describe('Subscription Details Table', () => {
+  let pinia;
+  let store;
   let wrapper;
 
   const findAllRows = () => wrapper.findAll('tbody > tr');
@@ -44,26 +52,15 @@ describe('Subscription Details Table', () => {
   const hasClass = (className) => (w) => w.classes(className);
   const isNotLastSyncRow = (w) => w.attributes('data-testid') !== 'row-lastsync';
 
-  const createStore = (options = {}) => {
-    const {
-      didSyncFail,
-      initialState = createState({ licenseRemovePath: '', subscriptionSyncPath: '' }),
-    } = options;
-    return new Vuex.Store({
-      ...initialStore,
-      getters: {
-        didSyncFail: () => didSyncFail,
-      },
-      state: {
-        ...initialState,
-      },
-    });
-  };
+  beforeEach(() => {
+    pinia = createTestingPinia();
+    store = useAdminSubscription();
+  });
 
-  const createComponent = ({ store = createStore(), props } = {}) => {
+  const createComponent = ({ props } = {}) => {
     wrapper = extendedWrapper(
       mount(SubscriptionDetailsTable, {
-        store,
+        global: { plugins: [pinia] },
         propsData: {
           details: licenseDetails,
           subscriptionType: subscriptionTypes.ONLINE_CLOUD,
@@ -174,17 +171,21 @@ describe('Subscription Details Table', () => {
   });
 
   describe('subscription sync state', () => {
-    it('when the sync succeeded', () => {
-      const store = createStore({ didSyncFail: false });
-      createComponent({ store });
+    describe('when the sync succeeded', () => {
+      beforeEach(() => {
+        store.subscriptionSyncStatus = subscriptionSyncStatus.SYNC_SUCCESS;
+        createComponent();
+      });
 
-      expect(findLastSyncRow().classes('gl-text-default')).toBe(true);
+      it('shows the default row color for the last sync row', () => {
+        expect(findLastSyncRow().classes('gl-text-default')).toBe(true);
+      });
     });
 
     describe('when the sync failed', () => {
       beforeEach(() => {
-        const store = createStore({ didSyncFail: true });
-        createComponent({ store });
+        store.subscriptionSyncStatus = subscriptionSyncStatus.SYNC_FAILURE;
+        createComponent();
       });
 
       it('shows the highlighted color for the last sync row', () => {

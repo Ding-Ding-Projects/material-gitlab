@@ -9,12 +9,6 @@ export default {
     GlBadge,
     GlLink,
   },
-  i18n: {
-    notEnabledLabel: s__('DastConfig|Not enabled'),
-    notEnabledText: s__('DastConfig|No previous scans found for this project'),
-    enabledLabel: s__('DastConfig|Enabled'),
-    enabledText: s__('DastConfig|Last scan triggered %{runTimeAgo} in pipeline '),
-  },
   mixins: [timeagoMixin],
   props: {
     dastEnabled: {
@@ -43,15 +37,15 @@ export default {
       return this.dastEnabled ? 'success' : 'neutral';
     },
     badgeText() {
-      return this.dastEnabled
-        ? this.$options.i18n.enabledLabel
-        : this.$options.i18n.notEnabledLabel;
+      return this.dastEnabled ? s__('DastConfig|Enabled') : s__('DastConfig|Not enabled');
     },
     headerText() {
-      return this.showPipelineLink ? this.enabledTextWithTime : this.$options.i18n.notEnabledText;
+      return this.showPipelineLink
+        ? this.enabledTextWithTime
+        : s__('DastConfig|No previous scans found for this project');
     },
     enabledTextWithTime() {
-      return sprintf(this.$options.i18n.enabledText, {
+      return sprintf(s__('DastConfig|Last scan triggered %{runTimeAgo} in pipeline '), {
         runTimeAgo: this.timeAgo,
       });
     },

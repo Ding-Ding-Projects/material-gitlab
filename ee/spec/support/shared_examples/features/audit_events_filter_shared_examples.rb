@@ -6,9 +6,9 @@ RSpec.shared_examples_for 'audit events date filter' do
 
     find('.audit-log-table td', match: :first)
 
-    expect(page).not_to have_content(audit_event_1.created_at.to_date.iso8601)
+    expect(page).to have_no_content(audit_event_1.created_at.to_date.iso8601)
     expect(page).to have_content(audit_event_2.created_at.to_date.iso8601)
-    expect(page).not_to have_content(audit_event_3.created_at.to_date.iso8601)
+    expect(page).to have_no_content(audit_event_3.created_at.to_date.iso8601)
   end
 
   it 'shows only today\'s event' do
@@ -16,9 +16,15 @@ RSpec.shared_examples_for 'audit events date filter' do
 
     find('.audit-log-table td', match: :first)
 
-    expect(page).not_to have_content(audit_event_1.created_at.to_date.iso8601)
-    expect(page).not_to have_content(audit_event_2.created_at.to_date.iso8601)
+    expect(page).to have_no_content(audit_event_1.created_at.to_date.iso8601)
+    expect(page).to have_no_content(audit_event_2.created_at.to_date.iso8601)
     expect(page).to have_content(audit_event_3.created_at.to_date.iso8601)
+  end
+
+  it 'shows a date range message for an empty log' do
+    visit method(events_path).call(entity, created_after: 8.days.ago.to_date, created_before: 7.days.ago.to_date)
+
+    expect(page).to have_content(s_('AuditLogs|No records found in this date range.'))
   end
 
   it 'shows a message if provided date is invalid' do
@@ -29,17 +35,23 @@ RSpec.shared_examples_for 'audit events date filter' do
 end
 
 RSpec.shared_examples_for 'audit events author filtering without entity admin permission' do
+  it 'shows a personal date range message for an empty log' do
+    visit method(events_path).call(entity, created_after: 8.days.ago.to_date, created_before: 7.days.ago.to_date)
+
+    expect(page).to have_content(s_('AuditLogs|No records found for you in this date range.'))
+  end
+
   it 'shows only events by the current user when filtering for another user\'s id' do
     visit method(events_path).call(entity, author_id: author.id)
 
     expect(page).to have_content(audit_event_1.present.ip_address)
-    expect(page).not_to have_content(audit_event_2.present.ip_address)
+    expect(page).to have_no_content(audit_event_2.present.ip_address)
   end
 
   it 'shows only events by the current user when filtering for another user\'s username' do
     visit method(events_path).call(entity, author_username: author.username)
 
     expect(page).to have_content(audit_event_1.present.ip_address)
-    expect(page).not_to have_content(audit_event_2.present.ip_address)
+    expect(page).to have_no_content(audit_event_2.present.ip_address)
   end
 end

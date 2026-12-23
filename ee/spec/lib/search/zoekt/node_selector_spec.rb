@@ -27,6 +27,27 @@ RSpec.describe Search::Zoekt::NodeSelector, feature_category: :global_search do
     it 'returns nodes for the project' do
       expect(nodes).to contain_exactly(node1, node2)
     end
+
+    context 'when the replica is not ready but the project repository is searchable' do
+      before do
+        replica.update!(state: :pending)
+        create(:zoekt_repository, zoekt_index: index2, project: project, state: :ready)
+      end
+
+      it 'returns the node holding the repository' do
+        expect(nodes).to contain_exactly(node2)
+      end
+    end
+
+    context 'when the project has no root ancestor' do
+      it 'raises an ArgumentError', :aggregate_failures do
+        project_without_namespace = build(:project, namespace: nil)
+
+        expect(project_without_namespace.root_ancestor).to be_nil
+        expect { described_class.for_project(project_without_namespace) }
+          .to raise_error(ArgumentError, /No enabled namespace found/)
+      end
+    end
   end
 
   describe '.for_group' do
@@ -251,6 +272,87 @@ RSpec.describe Search::Zoekt::NodeSelector, feature_category: :global_search do
             ).nodes
           end.to raise_error(ArgumentError, /No ready replica found/)
         end
+
+        context 'when the project is given' do
+          subject(:nodes) do
+            described_class.new(
+              enabled_namespace: enabled_namespace,
+              search_level: :project,
+              root_ancestor: project.root_ancestor,
+              project: project
+            ).nodes
+          end
+
+          context 'and its repository is searchable on two nodes' do
+            before do
+              create(:zoekt_repository, zoekt_index: index1, project: project, state: :ready)
+              create(:zoekt_repository, zoekt_index: index2, project: project, state: :ready)
+            end
+
+            it 'returns one of them', :aggregate_failures do
+              expect(nodes.size).to eq(1)
+              expect([node1, node2]).to include(nodes.first)
+            end
+
+            it 'loads the node with one query' do
+              recorder = ActiveRecord::QueryRecorder.new { nodes.to_a }
+
+              expect(recorder.log.grep(/INNER JOIN "zoekt_repositories"/).size).to eq(1)
+            end
+
+            it 'does not cache the nodes for the namespace', :use_clean_rails_redis_caching do
+              nodes.to_a
+
+              expect(Rails.cache.read("zoekt:node_selection:#{enabled_namespace.id}:project")).to be_nil
+            end
+
+            context 'and only the node with the higher id has a ready index' do
+              before do
+                Search::Zoekt::Index.id_in(index1).update_all(state: :orphaned)
+                Search::Zoekt::Index.id_in(index2).update_all(state: :ready)
+              end
+
+              it 'returns the node with the ready index', :aggregate_failures do
+                expect(node1.id).to be < node2.id
+                expect(nodes).to contain_exactly(node2)
+              end
+            end
+          end
+
+          context 'and a ready copy is in an index of another root namespace' do
+            let_it_be(:other_enabled_namespace) { create(:zoekt_enabled_namespace, namespace: create(:group)) }
+            let_it_be(:other_index) do
+              other_replica = create(:zoekt_replica, zoekt_enabled_namespace: other_enabled_namespace, state: :ready)
+              create(:zoekt_index,
+                zoekt_enabled_namespace: other_enabled_namespace, replica: other_replica, node: node1, state: :ready)
+            end
+
+            before do
+              create(:zoekt_repository, zoekt_index: other_index, project: project, state: :ready)
+            end
+
+            it 'returns the node with the copy in the project root namespace', :aggregate_failures do
+              create(:zoekt_repository, zoekt_index: index2, project: project, state: :ready)
+
+              expect(node1.id).to be < node2.id
+              expect(nodes).to contain_exactly(node2)
+            end
+
+            it 'raises an ArgumentError when it is the only copy' do
+              expect { nodes }.to raise_error(ArgumentError, /No ready replica found/)
+            end
+          end
+
+          context 'and its repository is not searchable' do
+            before do
+              create(:zoekt_repository, zoekt_index: index1, project: project, state: :pending)
+            end
+
+            it 'raises an ArgumentError' do
+              expect { nodes }.to raise_error(ArgumentError, /No ready replica found/)
+            end
+          end
+        end
       end
 
       context 'when there are no online nodes for the replica' do
@@ -264,14 +366,86 @@ RSpec.describe Search::Zoekt::NodeSelector, feature_category: :global_search do
           end
         end
 
-        it 'raises an ArgumentError' do
+        it 'raises a NodeUnavailableError naming ids only' do
           expect do
             described_class.new(
               enabled_namespace: enabled_namespace,
               search_level: :project,
               root_ancestor: project.root_ancestor
             ).nodes
-          end.to raise_error(ArgumentError, /No online nodes found for replica/)
+          end.to raise_error(
+            ::Search::Zoekt::Errors::NodeUnavailableError,
+            "No online nodes found for replica #{replica.id} in zoekt enabled namespace #{enabled_namespace.id}"
+          )
+        end
+
+        it 'logs the enabled namespace row that the message omits' do
+          logger = instance_double(::Search::Zoekt::Logger)
+          allow(::Search::Zoekt::Logger).to receive(:build).and_return(logger)
+
+          expect(logger).to receive(:error).with(
+            hash_including(
+              'zoekt_replica_id' => replica.id,
+              'zoekt_enabled_namespace' => enabled_namespace.attributes
+            )
+          )
+
+          expect do
+            described_class.new(
+              enabled_namespace: enabled_namespace,
+              search_level: :project,
+              root_ancestor: project.root_ancestor
+            ).nodes
+          end.to raise_error(::Search::Zoekt::Errors::NodeUnavailableError)
+        end
+      end
+
+      context 'when the replica is ready but its nodes are offline' do
+        before do
+          Search::Zoekt::Node.id_in([node1, node2]).update_all(last_seen_at: 2.days.ago)
+        end
+
+        it 'raises a NodeUnavailableError naming ids only' do
+          expect { nodes }.to raise_error(
+            ::Search::Zoekt::Errors::NodeUnavailableError,
+            "No online nodes found for ready replicas in zoekt enabled namespace #{enabled_namespace.id}"
+          )
+        end
+
+        it 'logs the enabled namespace id' do
+          logger = instance_double(::Search::Zoekt::Logger)
+          allow(::Search::Zoekt::Logger).to receive(:build).and_return(logger)
+
+          expect(logger).to receive(:error).with(
+            hash_including(
+              'message' => 'No online nodes found for ready replicas',
+              'zoekt_enabled_namespace_id' => enabled_namespace.id
+            )
+          )
+
+          expect { nodes }.to raise_error(::Search::Zoekt::Errors::NodeUnavailableError)
+        end
+
+        context 'when the project is given and an online node holds its repository' do
+          subject(:nodes) do
+            described_class.new(
+              enabled_namespace: enabled_namespace,
+              search_level: :project,
+              root_ancestor: project.root_ancestor,
+              project: project
+            ).nodes
+          end
+
+          before do
+            pending_replica = create(:zoekt_replica, zoekt_enabled_namespace: enabled_namespace, state: :pending)
+            index3 = create(:zoekt_index,
+              zoekt_enabled_namespace: enabled_namespace, replica: pending_replica, node: node3)
+            create(:zoekt_repository, zoekt_index: index3, project: project, state: :ready)
+          end
+
+          it 'returns that node' do
+            expect(nodes).to contain_exactly(node3)
+          end
         end
       end
     end
@@ -301,6 +475,26 @@ RSpec.describe Search::Zoekt::NodeSelector, feature_category: :global_search do
 
       it 'returns nodes for the selected replica' do
         expect(nodes).to contain_exactly(node1, node2)
+      end
+
+      context 'when the replica is ready but its nodes are offline' do
+        before do
+          Search::Zoekt::Node.id_in([node1, node2]).update_all(last_seen_at: 2.days.ago)
+        end
+
+        it 'raises a NodeUnavailableError' do
+          expect { nodes }.to raise_error(::Search::Zoekt::Errors::NodeUnavailableError)
+        end
+      end
+
+      context 'when there are no ready replicas' do
+        before do
+          replica.update!(state: :pending)
+        end
+
+        it 'raises a NoReadyReplicaError' do
+          expect { nodes }.to raise_error(described_class::NoReadyReplicaError, /No ready replica found/)
+        end
       end
 
       context 'when there are multiple replicas' do

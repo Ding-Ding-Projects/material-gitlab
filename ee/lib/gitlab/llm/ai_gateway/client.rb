@@ -71,14 +71,14 @@ module Gitlab
           end
         end
 
-        def stream(url:, body:, timeout: nil)
+        def stream(url:, body:, timeout: nil, feature_setting: nil)
           timeout ||= Gitlab::AiGateway.timeout
           response_body = ""
           start_time = Gitlab::Metrics::System.monotonic_time
           latency_seconds = nil
 
           response = perform_completion_request(
-            url: url, body: body, timeout: timeout, stream: true
+            url: url, body: body, timeout: timeout, stream: true, feature_setting: feature_setting
           ) do |chunk|
             latency_seconds ||= Gitlab::Metrics::System.monotonic_time - start_time
             response_body += chunk
@@ -87,7 +87,7 @@ module Gitlab
           end
 
           if response.success?
-            log_response_received(response_body, latency_seconds: latency_seconds)
+            log_response_received(response_body, latency_seconds: latency_seconds, streamed: true)
 
             response_body
           else
@@ -105,7 +105,7 @@ module Gitlab
         attr_reader :user, :unit_primitive_name, :ai_feature_name, :access_token, :tracking_context,
           :namespace_id, :project_id, :governing_namespace_id
 
-        def perform_completion_request(url:, body:, timeout:, stream:)
+        def perform_completion_request(url:, body:, timeout:, stream:, feature_setting: nil)
           log_conditional_info(user,
             message: "Performing request to AI Gateway",
             url: url,
@@ -115,14 +115,18 @@ module Gitlab
             timeout: timeout,
             stream: stream)
 
+          governing_namespace = ::Ai::UserAuthorizer.for(user).governing_namespace(governing_namespace_scope)
+
           Gitlab::HTTP.post(
             url,
             headers: Gitlab::AiGateway.headers(
               user: user, unit_primitive_name: unit_primitive_name, ai_feature_name: ai_feature_name,
-              organization_id: user.governing_namespace&.organization_id,
+              organization_id: governing_namespace&.organization_id,
               namespace_id: namespace_id,
               project_id: project_id,
-              governing_namespace_id: governing_namespace_id || user.governing_namespace&.id
+              governing_namespace_id: governing_namespace_id || governing_namespace&.id,
+              feature_setting: feature_setting,
+              root_namespace: governing_namespace
             ),
             body: body.to_json,
             timeout: timeout,
@@ -132,6 +136,14 @@ module Gitlab
             yield fragment if block_given?
           end
         end
+
+        # @note Completion requests usually run with no group in the request context, so scope the
+        #   governing namespace to the one the caller passed.
+        # @return [Namespace, nil]
+        def governing_namespace_scope
+          ::Namespace.find_by_id(governing_namespace_id) if governing_namespace_id
+        end
+        strong_memoize_attr :governing_namespace_scope
 
         def log_server_error(response)
           body = response.parsed_response['detail'] if response.parsed_response.is_a?(Hash)
@@ -145,21 +157,16 @@ module Gitlab
             body: body)
         end
 
-        def log_response_received(response_body, latency_seconds:)
+        # A streamed body is not read for usage: the caller that reads its frames logs it.
+        def log_response_received(response_body, latency_seconds:, streamed: false)
           parsed = begin
-            Gitlab::Json.safe_parse(response_body)
+            Gitlab::Json.safe_parse(response_body) unless streamed
           rescue JSON::ParserError
             nil
           end
           # Some features (e.g. glab_ask_git_command) return a JSON scalar, so parsed can be a
-          # String or Array. Only Hash responses carry usage data; guard against #dig on non-Hash.
+          # String or Array. Only Hash responses carry usage data, keyed by model name.
           usage = parsed.is_a?(Hash) ? parsed["usage"] : nil
-          input_tokens = usage&.dig("input_tokens")
-          output_tokens = usage&.dig("output_tokens")
-
-          token_fields = {}
-          token_fields[:input_tokens] = input_tokens if input_tokens
-          token_fields[:output_tokens] = output_tokens if output_tokens
 
           log_conditional_info(user,
             message: 'Received response from AI Gateway',
@@ -167,7 +174,7 @@ module Gitlab
             ai_component: 'abstraction_layer',
             response_from_llm: response_body,
             latency_seconds: latency_seconds,
-            **token_fields)
+            **token_usage_fields(usage))
         end
       end
     end

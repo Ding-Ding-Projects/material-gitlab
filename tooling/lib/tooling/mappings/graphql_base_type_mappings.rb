@@ -47,8 +47,10 @@ module Tooling
       end
 
       def filter_files
+        folders = with_domain_folders(GRAPHQL_TYPES_FOLDERS.values.flatten.uniq)
+
         changed_files.select do |filename|
-          filename.start_with?(*GRAPHQL_TYPES_FOLDERS.values.flatten.uniq) &&
+          filename.start_with?(*folders) &&
             filename.end_with?('.rb') &&
             File.exist?(filename)
         end
@@ -83,7 +85,8 @@ module Tooling
         GRAPHQL_TYPES_FOLDERS.each_key do |edition|
           @types_hierarchies[edition] = Hash.new { |h, k| h[k] = [] }
 
-          graphql_files_for_edition_glob = File.join("{#{GRAPHQL_TYPES_FOLDERS[edition].join(',')}}", '**', '*.rb')
+          folders = with_domain_folders(GRAPHQL_TYPES_FOLDERS[edition])
+          graphql_files_for_edition_glob = File.join("{#{folders.join(',')}}", '**', '*.rb')
           Dir[graphql_files_for_edition_glob].each do |graphql_file|
             graphql_base_types = File.read(graphql_file).scan(GRAPHQL_IMPLEMENTS_REGEXP)
             next if graphql_base_types.empty?
@@ -108,7 +111,7 @@ module Tooling
       end
 
       def filename_to_spec_filename(filename)
-        spec_file = filename.sub('app', 'spec').sub('.rb', '_spec.rb')
+        spec_file = filename.sub(%r{(?<![^/])app/}, 'spec/').sub('.rb', '_spec.rb')
 
         spec_file if File.exist?(spec_file)
       end

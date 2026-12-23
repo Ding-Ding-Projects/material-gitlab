@@ -17,9 +17,15 @@ export const i18n = {
   learnMore: __('Learn more'),
   label: s__('ciReport|Security scanning'),
   loading: s__('ciReport|Security scanning is loading'),
+  blockedPipeline: s__(
+    'ciReport|Security scans not completed. The pipeline is waiting for a manual action.',
+  ),
   loadingError: s__('ciReport|%{scanner}: Loading resulted in an error'),
   error: s__('ciReport|Security reports failed loading results'),
-  viewAllPipelineFindings: s__('ciReport|View all pipeline findings'),
+  viewLatestPipelineFindings: s__('ciReport|View latest pipeline findings'),
+  viewLatestPipelineFindingsTooltip: s__(
+    "ciReport|Shows findings from this merge request's latest pipeline. Findings from other pipelines that ran for the same commit are not included.",
+  ),
   helpPopoverTitle: s__('ciReport|Security scan results'),
   helpPopoverContent: s__(
     'ciReport|New vulnerabilities are vulnerabilities that the security scan detects in the merge request that are different to existing vulnerabilities in the default branch.',
@@ -29,6 +35,15 @@ export const i18n = {
   newVulnerabilities: s__('ciReport|%{scanner} detected %{number} new potential %{vulnStr}'),
   newVulnerabilitiesAtLeast: s__(
     'ciReport|%{scanner} detected %{atleastStart}at least%{atleastEnd} %{number} new potential %{vulnStr}',
+  ),
+  vulnerabilitiesForSourceBranchOnly: s__(
+    'ciReport|%{scanner} detected %{number} potential %{vulnStr} for the source branch only',
+  ),
+  vulnerabilitiesForSourceBranchOnlyAtLeast: s__(
+    'ciReport|%{scanner} detected %{atleastStart}at least%{atleastEnd} %{number} potential %{vulnStr} for the source branch only',
+  ),
+  noBaselineForAllReports: s__(
+    'ciReport|No security scans on %{targetBranch} to compare with. %{linkStart}Learn more%{linkEnd}.',
   ),
   findingLoadingError: s__(
     'ciReport|Something went wrong while fetching the finding. Please try again later.',

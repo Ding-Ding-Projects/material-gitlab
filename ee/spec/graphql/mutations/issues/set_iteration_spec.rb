@@ -14,9 +14,11 @@ RSpec.describe Mutations::Issues::SetIteration, feature_category: :team_planning
   describe '#resolve' do
     let(:iteration) { create(:iteration, iterations_cadence: cadence) }
     let(:iteration_id) { iteration&.to_global_id }
-    let(:mutated_issue) { subject[:issue] }
+    let(:mutated_issue) { mutation_response[:issue] }
 
-    subject { mutation.resolve(project_path: issue.project.full_path, iid: issue.iid, iteration_id: iteration_id) }
+    subject(:mutation_response) do
+      mutation.resolve(project_path: issue.project.full_path, iid: issue.iid, iteration_id: iteration_id)
+    end
 
     it_behaves_like 'permission level for issue mutation is correctly verified'
 
@@ -28,14 +30,14 @@ RSpec.describe Mutations::Issues::SetIteration, feature_category: :team_planning
       it 'returns the issue with the iteration' do
         expect(mutated_issue).to eq(issue)
         expect(mutated_issue.iteration).to eq(iteration)
-        expect(subject[:errors]).to be_empty
+        expect(mutation_response[:errors]).to be_empty
       end
 
       it 'returns errors issue could not be updated' do
         # Make the issue invalid
         issue.update_column(:author_id, nil)
 
-        expect(subject[:errors]).not_to be_empty
+        expect(mutation_response[:errors]).not_to be_empty
       end
 
       context 'when passing iteration_id as nil' do
@@ -59,7 +61,7 @@ RSpec.describe Mutations::Issues::SetIteration, feature_category: :team_planning
         end
 
         it 'raises an execution error with the loads-style message' do
-          expect { subject }.to raise_error(
+          expect { mutation_response }.to raise_error(
             GraphQL::ExecutionError,
             "No object found for `iterationId: #{iteration_id.to_s.inspect}`"
           )
@@ -72,7 +74,7 @@ RSpec.describe Mutations::Issues::SetIteration, feature_category: :team_planning
         let_it_be(:iteration) { create(:iteration, iterations_cadence: private_cadence) }
 
         it 'raises a resource not available error' do
-          expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+          expect { mutation_response }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
         end
       end
     end

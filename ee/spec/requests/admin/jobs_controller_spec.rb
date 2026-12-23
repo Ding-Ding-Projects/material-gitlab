@@ -18,6 +18,18 @@ RSpec.describe Admin::JobsController, feature_category: :fleet_visibility do
       get admin_jobs_path
     end
 
+    context 'with an admin user', :enable_admin_mode do
+      let_it_be(:user) { create(:admin) }
+
+      it 'returns 200 and exposes the jobs app data to the frontend', :aggregate_failures do
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(response.body).to include('admin-jobs-app')
+        expect(response.body).to include(cancel_all_admin_jobs_path)
+        expect(response.body).to include('data-can-update-all-jobs="true"')
+        expect(response.body).to include(*%w[SUCCESS FAILED CANCELED])
+      end
+    end
+
     context 'with a non-admin user', :enable_admin_mode do
       let_it_be_with_refind(:user) { non_admin_user }
 

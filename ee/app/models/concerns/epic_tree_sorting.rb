@@ -68,12 +68,12 @@ module EpicTreeSorting
     end
 
     override :update_relative_siblings
-    def update_relative_siblings(relation, range, delta)
+    def update_relative_siblings(relation, range, delta, **)
       items_to_update = relation
         .select(:id, :object_type)
         .where(relative_position: range)
 
-      items_to_update.group_by { |item| item.object_type }.each do |type, group_items|
+      items_to_update.group_by(&:object_type).each do |type, group_items|
         ids = group_items.map(&:id)
         items = type.camelcase.constantize.where(id: ids).select(:id)
         items.update_all("relative_position = relative_position + #{delta}")

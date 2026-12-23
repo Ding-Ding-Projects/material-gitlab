@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe Gitlab::QueryLimiting::Middleware do
+RSpec.describe Gitlab::QueryLimiting::Middleware, feature_category: :database do
   describe '#call' do
     it 'runs the application with query limiting in place' do
       middleware = described_class.new(->(env) { env })
@@ -18,7 +18,7 @@ RSpec.describe Gitlab::QueryLimiting::Middleware do
     it 'skips query limiting when suppressed' do
       expect(Gitlab::QueryLimiting::Transaction).not_to receive(:run)
 
-      Gitlab::QueryLimiting.with_suppressed do
+      Gitlab::QueryLimiting.with_suppressed_globally do
         middleware = described_class.new(->(env) { env })
 
         expect(middleware.call({ number: 10 })).to eq({ number: 10 })

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe DesignManagement::DesignAtVersion do
+RSpec.describe DesignManagement::DesignAtVersion, feature_category: :design_management do
   include DesignManagementTestHelpers
 
   let_it_be_with_reload(:issue) { create(:issue) }
@@ -15,6 +15,16 @@ RSpec.describe DesignManagement::DesignAtVersion do
 
     it 'combines design.id and version.id' do
       expect(subject.id).to include(design.id.to_s, version.id.to_s)
+    end
+  end
+
+  describe '#project' do
+    it 'is the project of the design' do
+      expect(described_class.new(design: design, version: version).project).to eq(design.project)
+    end
+
+    it 'is nil without a design' do
+      expect(described_class.new(design: nil, version: version).project).to be_nil
     end
   end
 
@@ -59,7 +69,7 @@ RSpec.describe DesignManagement::DesignAtVersion do
     it 'rejects objects with the same id and the wrong class' do
       dav = build_stubbed(:design_at_version)
 
-      expect(dav).not_to eq(double('id', id: dav.id))
+      expect(dav).not_to eq(instance_double(DesignManagement::Design, id: dav.id))
     end
 
     it 'expects objects to be of the same type, not subtypes' do

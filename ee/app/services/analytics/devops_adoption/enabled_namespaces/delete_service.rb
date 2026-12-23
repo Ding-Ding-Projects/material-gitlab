@@ -23,6 +23,10 @@ module Analytics
           end
         end
 
+        def authorize!
+          authorize_for!(:delete_devops_adoption)
+        end
+
         private
 
         attr_reader :enabled_namespace

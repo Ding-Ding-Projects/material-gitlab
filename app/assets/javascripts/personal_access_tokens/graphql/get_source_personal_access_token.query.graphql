@@ -17,7 +17,7 @@ query getSourcePersonalAccessToken($userId: UserID, $id: PersonalAccessTokenID!)
               name
               fullPath
             }
-            group @gl_introduced(version: "19.2.0") {
+            group {
               id
               name
               fullPath
@@ -31,6 +31,8 @@ query getSourcePersonalAccessToken($userId: UserID, $id: PersonalAccessTokenID!)
             }
             permissions {
               name
+              deprecated @gl_introduced(version: "19.8.0")
+              replacedBy @gl_introduced(version: "19.8.0")
             }
           }
         }

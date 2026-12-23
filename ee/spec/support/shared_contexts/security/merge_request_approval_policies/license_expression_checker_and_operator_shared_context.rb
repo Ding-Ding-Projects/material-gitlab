@@ -85,7 +85,7 @@ RSpec.shared_context 'for license_expression_checker AND operator' do
     ref(:empty_report)     | ref(:mit_and_apache) | ['detected']       | ['MIT License']                          | nil
 
     # newly_detected: no violation when the expression already exists in the target branch
-    ref(:mit_and_apache)   | ref(:mit_and_apache) | ['newly_detected'] | ['MIT License']                          | nil
+    ref(:mit_and_apache) | ref(:mit_and_apache) | ['newly_detected'] | ['MIT License'] | nil
 
     # both states combined
     ref(:mit_and_apache)   | ref(:mit_and_apache) | %w[newly_detected detected] | ['MIT License'] | ref(:violation_mit_and_apache)

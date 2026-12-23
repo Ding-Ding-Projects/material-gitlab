@@ -38,6 +38,25 @@ module QA
         end
       end
 
+      it 'sends a member event with expires_at as a midnight UTC timestamp' do
+        EE::Resource::GroupWebHook.setup(session: session, member: true) do |webhook, smocker|
+          user = create(:user)
+          webhook.group.add_member(user, expires_at: '2030-12-14')
+
+          expect { smocker.events(session).size }.to eventually_eq(1)
+                                                 .within(max_duration: 30, sleep_interval: 2),
+            -> { "Should have 1 event, got: #{smocker.stringified_history(session)}" }
+
+          # members.expires_at is a date column, but ActiveSupport redefines
+          # Date#xmlschema as in_time_zone.xmlschema, so the payload builder
+          # renders it as a midnight UTC timestamp, not a bare date.
+          expect(smocker.events(session).first).to match(a_hash_including(
+            event_name: 'user_add_to_group',
+            expires_at: '2030-12-14T00:00:00Z'
+          ))
+        end
+      end
+
       context 'when hook fails', feature_flag: { name: :auto_disabling_web_hooks } do
         let(:fail_mock) do
           <<~YAML

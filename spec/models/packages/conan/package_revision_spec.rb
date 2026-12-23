@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Packages::Conan::PackageRevision, type: :model, feature_category: :package_registry do
+RSpec.describe Packages::Conan::PackageRevision, feature_category: :package_registry do
   using RSpec::Parameterized::TableSyntax
 
   it { is_expected.to be_a(Packages::Conan::PackageFileable) }
@@ -79,7 +79,7 @@ RSpec.describe Packages::Conan::PackageRevision, type: :model, feature_category:
     end
 
     describe '.by_recipe_revision_and_package_reference' do
-      let_it_be(:package) { create(:conan_package) }
+      let_it_be(:package) { create(:conan_package, without_package_files: true) }
       let_it_be(:recipe_revision) { package.conan_recipe_revisions.first }
       let_it_be(:package_reference) { package.conan_package_references.first }
       let_it_be(:package_revision) { package.conan_package_revisions.first }

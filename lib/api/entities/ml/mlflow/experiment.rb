@@ -10,7 +10,7 @@ module API
           expose(:lifecycle_stage, documentation: { type: 'String', example: 'active' }) do |experiment|
             experiment.deleted_on? ? 'deleted' : 'active'
           end
-          expose(:artifact_location, documentation: { type: 'String' }) { |experiment| 'not_implemented' }
+          expose(:artifact_location, documentation: { type: 'String' }) { |_experiment| 'not_implemented' }
           expose :metadata, as: :tags, using: ::API::Entities::Ml::Mlflow::KeyValue, documentation: { is_array: true }
         end
       end

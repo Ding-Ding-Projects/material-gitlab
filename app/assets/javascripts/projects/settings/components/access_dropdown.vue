@@ -123,6 +123,7 @@ export default {
   data() {
     return {
       loading: false,
+      preventClose: false,
       initialLoading: false,
       query: '',
       users: [],
@@ -187,24 +188,24 @@ export default {
         if (this.isAccessesLevelNoneSelected) {
           labelPieces.push(this.$options.i18n.noRole);
         } else {
-          labelPieces.push(n__('1 role', '%d roles', counts[LEVEL_TYPES.ROLE]));
+          labelPieces.push(n__('%d role', '%d roles', counts[LEVEL_TYPES.ROLE]));
         }
       }
 
       if (counts[LEVEL_TYPES.USER] > 0) {
-        labelPieces.push(n__('1 user', '%d users', counts[LEVEL_TYPES.USER]));
+        labelPieces.push(n__('%d user', '%d users', counts[LEVEL_TYPES.USER]));
       }
 
       if (counts[LEVEL_TYPES.DEPLOY_KEY] > 0) {
-        labelPieces.push(n__('1 deploy key', '%d deploy keys', counts[LEVEL_TYPES.DEPLOY_KEY]));
+        labelPieces.push(n__('%d deploy key', '%d deploy keys', counts[LEVEL_TYPES.DEPLOY_KEY]));
       }
 
       if (counts[LEVEL_TYPES.GROUP] > 0) {
-        labelPieces.push(n__('1 group', '%d groups', counts[LEVEL_TYPES.GROUP]));
+        labelPieces.push(n__('%d group', '%d groups', counts[LEVEL_TYPES.GROUP]));
       }
 
       if (counts[LEVEL_TYPES.MEMBER_ROLE] > 0) {
-        labelPieces.push(n__('1 custom role', '%d custom roles', counts[LEVEL_TYPES.MEMBER_ROLE]));
+        labelPieces.push(n__('%d custom role', '%d custom roles', counts[LEVEL_TYPES.MEMBER_ROLE]));
       }
 
       return labelPieces.join(', ') || this.label;
@@ -323,7 +324,7 @@ export default {
               this.loading = false;
             });
         } else if (
-          this.glAbilities.adminProtectedBranch ||
+          this.glAbilities.updateProtectedBranch ||
           this.glAbilities.adminProtectedEnvironments
         ) {
           Promise.all([getUsers(this.query), this.getGroups(), this.getCustomRoles()])
@@ -498,6 +499,7 @@ export default {
       return [...added, ...removed, ...preserved];
     },
     onItemClick(item) {
+      this.preventClose = true;
       this.toggleSelection(item);
       this.emitUpdate();
     },
@@ -537,6 +539,11 @@ export default {
     emitUpdate() {
       this.$emit('select', this.selection);
     },
+    onDropdownHide(event) {
+      // GlDropdownItem closes the dropdown after every click, but this is a multi-select
+      if (this.preventClose) event.preventDefault();
+      this.preventClose = false;
+    },
     onHide() {
       this.$emit('hidden', this.selection);
     },
@@ -568,6 +575,7 @@ export default {
     aria-labelledby="allowed-users-label"
     :data-testid="testId"
     @shown="onShown"
+    @hide="onDropdownHide"
     @hidden="onHide"
   >
     <template v-if="searchEnabled" #header>
@@ -583,7 +591,7 @@ export default {
         data-testid="role-dropdown-item"
         is-check-item
         :is-checked="isSelected(role)"
-        @click.capture.native.stop="onItemClick(role)"
+        @click="onItemClick(role)"
       >
         {{ role.text }}
       </gl-dropdown-item>
@@ -602,7 +610,7 @@ export default {
         data-testid="member-role-dropdown-item"
         is-check-item
         :is-checked="isSelected(role)"
-        @click.capture.native.stop="onItemClick(role)"
+        @click="onItemClick(role)"
       >
         {{ role.name }}
       </gl-dropdown-item>
@@ -620,7 +628,7 @@ export default {
         :avatar-url="group.avatar_url"
         is-check-item
         :is-checked="isSelected(group)"
-        @click.capture.native.stop="onItemClick(group)"
+        @click="onItemClick(group)"
       >
         {{ group.name }}
       </gl-dropdown-item>
@@ -639,7 +647,7 @@ export default {
         :secondary-text="user.username"
         is-check-item
         :is-checked="isSelected(user)"
-        @click.capture.native.stop="onItemClick(user)"
+        @click="onItemClick(user)"
       >
         {{ user.name }}
       </gl-dropdown-item>
@@ -657,7 +665,7 @@ export default {
         is-check-item
         :is-checked="isSelected(key)"
         class="gl-truncate"
-        @click.capture.native.stop="onItemClick(key)"
+        @click="onItemClick(key)"
       >
         <div class="gl-truncate gl-font-bold">{{ key.title }}</div>
         <div class="gl-truncate gl-text-subtle">

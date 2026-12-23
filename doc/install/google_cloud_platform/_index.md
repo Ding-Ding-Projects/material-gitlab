@@ -1,7 +1,7 @@
 ---
-stage: GitLab Delivery
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Install a GitLab instance on a virtual machine in Google Cloud Platform.
 title: Installing GitLab on Google Cloud Platform
 ---
@@ -60,7 +60,7 @@ To deploy GitLab on GCP you must create a virtual machine:
      - Value: `isol_psn_0014m00001h35gdqaq_gitlab`
 
    These labels tag the resources as related to a GitLab installation on Google Cloud, as required by the partnership agreement.
-   For more information about resource labels, see the [Google Cloud documentation on labeling resources](https://cloud.google.com/compute/docs/labeling-resources#create_resources_with_labels).
+   For more information about resource labels, see the [Google Cloud documentation on labeling resources](https://docs.cloud.google.com/compute/docs/labeling-resources#create_resources_with_labels).
 
    > [!note]
    > You can also use Terraform to automate the infrastructure creation with the appropriate labels. See the [GitLab installation on Google Cloud Terraform code](https://gitlab.com/gitlab-partners-public/google-cloud/source-code/gitlab-installation-on-google-cloud) for reference.
@@ -94,7 +94,7 @@ the first time.
 By default, Google assigns an ephemeral IP to your instance. If you use GitLab in a production
 environment with a domain name, you should assign a static IP.
 
-For more information, see [Promote an ephemeral external IP address](https://cloud.google.com/vpc/docs/reserve-static-external-ip-address#promote_ephemeral_ip).
+For more information, see [Promote an ephemeral external IP address](https://docs.cloud.google.com/vpc/docs/reserve-static-external-ip-address#promote_ephemeral_ip).
 
 ### Using a domain name
 
@@ -117,7 +117,7 @@ here's how you configure GitLab to be aware of the change:
    ```
 
 1. Set the `external_url` value to the domain name you wish GitLab to have
-   **without** `https`:
+   without `https`:
 
    ```ruby
    external_url 'http://gitlab.example.com'
@@ -148,7 +148,7 @@ Check the [Linux package documentation](https://docs.gitlab.com/omnibus/settings
 GitLab can be configured to authenticate with other OAuth providers, like LDAP,
 SAML, and Kerberos. Here are some documents you might be interested in reading:
 
-- [Linux package documentation](https://docs.gitlab.com/omnibus/)
+- [Linux package documentation](../package/_index.md)
 - [Integration documentation](../../integration/_index.md)
 - [GitLab Pages configuration](../../administration/pages/_index.md)
 - [GitLab container registry configuration](../../administration/packages/container_registry.md)

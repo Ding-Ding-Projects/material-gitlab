@@ -10,9 +10,9 @@ module Geo
 
       STRATEGIES = {
         'resync' => Resync,
-        'remove_duplicate_registries' => RemoveDuplicateRegistries,
         'delete_orphaned_uploads' => DeleteOrphanedUploads,
-        'destroy_replicables_with_missing_files' => DestroyReplicablesWithMissingFiles
+        'destroy_replicables_with_missing_files' => DestroyReplicablesWithMissingFiles,
+        'repair_object_pool_chains' => RepairObjectPoolChains
       }.freeze
 
       def self.for(error_type, **options)

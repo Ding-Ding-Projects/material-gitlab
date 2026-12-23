@@ -1,5 +1,6 @@
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
+import { omit } from 'lodash-es';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
@@ -15,6 +16,7 @@ import {
   mockAiCatalogItemConsumerDeleteResponse,
   mockAiCatalogItemConsumerDeleteErrorResponse,
   mockPageInfo,
+  withoutAuthorAvatar,
 } from 'ee_jest/ai/catalog/mock_data';
 
 jest.mock('~/sentry/sentry_browser_wrapper');
@@ -34,12 +36,21 @@ describe('AiCatalogConfiguredItemsWrapper', () => {
     nameWithNamespace: 'test/test-id',
   };
 
+  const mockFlowEffectiveVersion = {
+    id: mockBaseFlow.latestVersion.id,
+    humanVersionName: 'v1.0.0-draft',
+    createdAt: mockBaseFlow.latestVersion.createdAt,
+    // The configured items query does not select the author's avatar
+    createdBy: omit(mockBaseFlow.latestVersion.createdBy, 'avatarUrl'),
+  };
+
   const mockFlowWithBasicProject = {
     ...mockBaseFlow,
     latestVersion: {
       ...mockBaseFlow.latestVersion,
       humanVersionName: 'v1.0.0-draft',
     },
+    effectiveVersion: mockFlowEffectiveVersion,
     project: mockProject,
   };
 
@@ -62,6 +73,7 @@ describe('AiCatalogConfiguredItemsWrapper', () => {
             ...mockBaseItemConsumer,
             ...mockConsumerUserPermissions,
             pinnedItemVersion: mockFlowPinnedVersion,
+            consumerKind: 'DIRECT',
             item: mockFlowWithBasicProject,
           },
         ],
@@ -79,18 +91,13 @@ describe('AiCatalogConfiguredItemsWrapper', () => {
   };
 
   const defaultProps = {
-    emptyStateTitle: 'Use flows in your project.',
-    emptyStateDescription: 'Flows use multiple agents to complete tasks automatically.',
-    emptyStateButtonHref: '/explore/ai-catalog/flows',
-    emptyStateButtonText: 'Explore AI Catalog flows',
-    itemTypes: ['FLOW', 'THIRD_PARTY_FLOW'],
-    itemTypeConfig: {
-      showRoute: 'flows.show',
-      visibilityTooltip: {
-        public: 'Public flows',
-        private: 'Private flows',
-      },
+    emptyState: {
+      title: 'Use flows in your project.',
+      description: 'Flows use multiple agents to complete tasks automatically.',
+      buttonHref: '/explore/ai-catalog/flows',
+      buttonText: 'Explore AI Catalog flows',
     },
+    itemTypes: ['FLOW', 'THIRD_PARTY_FLOW'],
   };
 
   const createComponent = ({ provide = {}, props = {}, configuredItemsQueryHandler } = {}) => {
@@ -127,11 +134,12 @@ describe('AiCatalogConfiguredItemsWrapper', () => {
 
     it('renders AiCatalogList component', async () => {
       const expectedItem = {
-        ...mockFlowWithBasicProject,
+        ...withoutAuthorAvatar(mockFlowWithBasicProject),
         isUpdateAvailable: true,
         itemConsumer: {
           ...mockBaseItemConsumer,
           pinnedItemVersion: mockFlowPinnedVersion,
+          consumerKind: 'DIRECT',
         },
       };
       const catalogList = findAiCatalogList();
@@ -152,10 +160,7 @@ describe('AiCatalogConfiguredItemsWrapper', () => {
       });
 
       it('passes empty state props for project to catalog list', () => {
-        expect(findAiCatalogList().props()).toMatchObject({
-          emptyStateTitle: 'Use flows in your project.',
-          emptyStateDescription: 'Flows use multiple agents to complete tasks automatically.',
-        });
+        expect(findAiCatalogList().props('emptyState')).toEqual(defaultProps.emptyState);
       });
 
       it('passes empty state props for group to catalog list', async () => {
@@ -169,15 +174,15 @@ describe('AiCatalogConfiguredItemsWrapper', () => {
             groupId: mockGroupId,
           },
           props: {
-            emptyStateTitle: 'Use flows in your group.',
+            emptyState: { ...defaultProps.emptyState, title: 'Use flows in your group.' },
           },
         });
 
         await waitForPromises();
 
-        expect(findAiCatalogList().props()).toMatchObject({
-          emptyStateTitle: 'Use flows in your group.',
-          emptyStateDescription: 'Flows use multiple agents to complete tasks automatically.',
+        expect(findAiCatalogList().props('emptyState')).toMatchObject({
+          title: 'Use flows in your group.',
+          description: 'Flows use multiple agents to complete tasks automatically.',
         });
       });
     });
@@ -205,6 +210,23 @@ describe('AiCatalogConfiguredItemsWrapper', () => {
         expect(wrapper.emitted('error')[0][0]).toMatchObject({
           title: 'Failed to load items.',
         });
+      });
+    });
+
+    describe('with a null aiCatalogConfiguredItems field', () => {
+      beforeEach(async () => {
+        createComponent({
+          configuredItemsQueryHandler: jest
+            .fn()
+            .mockResolvedValue({ data: { aiCatalogConfiguredItems: null } }),
+        });
+
+        await waitForPromises();
+      });
+
+      it('does not throw and renders no items', () => {
+        expect(() => jest.runOnlyPendingTimers()).not.toThrow();
+        expect(findAiCatalogList().props('items')).toEqual([]);
       });
     });
   });
@@ -302,6 +324,7 @@ describe('AiCatalogConfiguredItemsWrapper', () => {
             ],
           ]);
           expect(mockToast.show).not.toHaveBeenCalled();
+          expect(Sentry.captureException).not.toHaveBeenCalled();
         });
       });
 
@@ -320,6 +343,7 @@ describe('AiCatalogConfiguredItemsWrapper', () => {
               },
             ],
           ]);
+          expect(mockToast.show).not.toHaveBeenCalled();
           expect(Sentry.captureException).toHaveBeenCalledWith(expect.any(Error));
         });
       });
@@ -336,7 +360,7 @@ describe('AiCatalogConfiguredItemsWrapper', () => {
       expect(findAiCatalogList().props('pageInfo')).toMatchObject(mockPageInfo);
     });
 
-    it('refetches query with correct variables when paging backward', async () => {
+    it('refetches query with correct variables on prev-page', async () => {
       findAiCatalogList().vm.$emit('prev-page');
       await nextTick();
       expect(mockConfiguredFlowsQueryHandler).toHaveBeenCalledWith({
@@ -350,7 +374,7 @@ describe('AiCatalogConfiguredItemsWrapper', () => {
       });
     });
 
-    it('refetches query with correct variables when paging forward', async () => {
+    it('refetches query with correct variables on next-page', async () => {
       findAiCatalogList().vm.$emit('next-page');
       await nextTick();
       expect(mockConfiguredFlowsQueryHandler).toHaveBeenCalledWith({
@@ -368,20 +392,26 @@ describe('AiCatalogConfiguredItemsWrapper', () => {
   describe('items with different latest and pinned versions', () => {
     const itemConsumerFactory = ({ latest, pinned, baseId = 0, n = 0 } = {}) => {
       const { pinnedItemVersion, ...baseWithoutPinned } = mockBaseItemConsumer;
+      const latestVersion =
+        latest != null
+          ? {
+              ...mockFlowWithBasicProject.latestVersion,
+              id: `gid://gitlab/Ai::Catalog/ItemVersion/${baseId + 1}`,
+              humanVersionName: latest,
+            }
+          : null;
 
       return {
         ...baseWithoutPinned,
         id: `gid://gitlab/Ai::Catalog::ItemConsumer/${baseId + 1}`,
+        consumerKind: 'DIRECT',
         item: {
           ...mockFlowWithBasicProject,
           id: `gid://gitlab/Ai::Catalog::Item/${baseId + 1}`,
-          latestVersion:
-            latest != null
-              ? {
-                  ...mockFlowWithBasicProject.latestVersion,
-                  id: `gid://gitlab/Ai::Catalog/ItemVersion/${baseId + 1}`,
-                  humanVersionName: latest,
-                }
+          latestVersion,
+          effectiveVersion:
+            latestVersion != null
+              ? { ...mockFlowEffectiveVersion, id: latestVersion.id, humanVersionName: latest }
               : null,
         },
         pinnedItemVersion: {

@@ -1,10 +1,9 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
-import { GlToast } from '@gitlab/ui';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 import createDefaultClient from '~/lib/graphql';
 import { injectVueAppBreadcrumbs } from '~/lib/utils/breadcrumbs';
-import { parseBoolean } from '~/lib/utils/common_utils';
 import AiCatalogBreadcrumbs from './router/ai_catalog_breadcrumbs.vue';
 
 import AiCatalogApp from './ai_catalog_app.vue';
@@ -23,13 +22,11 @@ export const initAiCatalog = (selector = '#js-ai-catalog') => {
     aiCatalogIndexPath,
     aiImpactDashboardEnabled,
     showLegalDisclaimer,
-    instanceBetaFeaturesEnabled,
     timezoneData,
     userTimezone,
   } = dataset;
 
   Vue.use(VueApollo);
-  Vue.use(GlToast);
 
   const router = createRouter(aiCatalogIndexPath);
 
@@ -75,7 +72,6 @@ export const initAiCatalog = (selector = '#js-ai-catalog') => {
       isProjectNamespace: false,
       isGroupNamespace: false,
       aiImpactDashboardEnabled: parseBoolean(aiImpactDashboardEnabled),
-      instanceBetaFeaturesEnabled: parseBoolean(instanceBetaFeaturesEnabled),
       showLegalDisclaimer: parseBoolean(showLegalDisclaimer),
       timezoneData: timezoneData ? JSON.parse(timezoneData) : [],
       userTimezone: userTimezone || '',

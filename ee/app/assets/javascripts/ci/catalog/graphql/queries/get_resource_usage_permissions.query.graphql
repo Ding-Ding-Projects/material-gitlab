@@ -5,7 +5,7 @@ query getCatalogResourceUsagePermissions($fullPath: ID!) {
     id
     userPermissions {
       readProject
-      readProjectComponentUsages @gl_introduced(version: "19.0.0")
+      readProjectComponentUsages
     }
     licensedFeatureAvailability(feature: CI_COMPONENT_USAGES_IN_PROJECTS) {
       available

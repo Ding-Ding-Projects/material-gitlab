@@ -2,8 +2,8 @@
 
 require 'open3'
 
-# rubocop:disable Gitlab/NoCodeCoverageComment -- see check_parity.rb for explanation
-# of :nocov: on rightward assignment lines (SimpleCov #1033).
+# rubocop:disable Gitlab/NoCodeCoverageComment -- see check_ai_references.rb for explanation
+# of simplecov:disable on rightward assignment lines (SimpleCov #1033).
 
 module AiHarness
   module Doctor
@@ -27,9 +27,9 @@ module AiHarness
           # @param context [Hash] the ROP chain context
           # @return [Hash]
           def self.check(context)
-            # :nocov:
+            # simplecov:disable
             context => { repo_root: String => repo_root, config: Hash => config, results: Array => results }
-            # :nocov:
+            # simplecov:enable
 
             allowed_prefixes = config.fetch('allowed_committed_files')
             found = find_tracked_forbidden_files(repo_root: repo_root, allowed_prefixes: allowed_prefixes)

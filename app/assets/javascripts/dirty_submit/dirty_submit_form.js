@@ -15,7 +15,7 @@ class DirtySubmitForm {
     this.inputs = this.form.querySelectorAll('input, textarea, select');
     this.submits = this.form.querySelectorAll('input[type=submit], button[type=submit]');
 
-    this.inputs.forEach(DirtySubmitForm.initInput);
+    this.inputs.forEach((input) => DirtySubmitForm.initInput(input));
     this.toggleSubmission();
 
     this.registerListeners();

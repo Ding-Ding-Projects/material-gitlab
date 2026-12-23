@@ -101,10 +101,14 @@ const unwrapPipelineData = (mainPipelineProjectPath, data) => {
     stages: updatedStages,
     stagesLookup: lookup,
     upstream: upstream
-      ? [upstream].map(addMulti.bind(null, mainPipelineProjectPath)).map(transformId)
+      ? [upstream]
+          .map(addMulti.bind(null, mainPipelineProjectPath))
+          .map((linkedPipeline) => transformId(linkedPipeline))
       : [],
     downstream: downstream
-      ? downstream.nodes.map(addMulti.bind(null, mainPipelineProjectPath)).map(transformId)
+      ? downstream.nodes
+          .map(addMulti.bind(null, mainPipelineProjectPath))
+          .map((linkedPipeline) => transformId(linkedPipeline))
       : [],
   };
 };
@@ -144,7 +148,6 @@ const confirmJobConfirmationMessage = (jobName, message) => {
 export {
   calculatePipelineLayersInfo,
   getQueryHeaders,
-  serializeGqlErr,
   serializeLoadErrors,
   unwrapPipelineData,
   mergePipelineWithNeeds,

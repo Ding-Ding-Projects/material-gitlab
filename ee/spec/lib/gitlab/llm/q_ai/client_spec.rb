@@ -23,14 +23,16 @@ RSpec.describe Gitlab::Llm::QAi::Client, feature_category: :ai_agents do
   let(:logger) { instance_double(Gitlab::Llm::Logger) }
 
   before do
-    allow(user).to receive(:governing_namespace).and_return(group)
+    allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+      allow(authorizer).to receive(:governing_namespace).and_return(group)
+    end
     allow(Gitlab::Llm::Logger).to receive(:build).and_return(logger)
     allow(Doorkeeper::OAuth::Helpers::UniqueToken).to receive(:generate).and_return('1234')
 
     allow(Gitlab::AiGateway).to receive(:headers)
       .with(user: user, unit_primitive_name: expected_unit_primitive,
-        organization_id: user.governing_namespace&.organization_id,
-        governing_namespace_id: user.governing_namespace&.id)
+        organization_id: ::Ai::UserAuthorizer.for(user).governing_namespace&.organization_id,
+        governing_namespace_id: ::Ai::UserAuthorizer.for(user).governing_namespace&.id)
       .and_return(aigw_headers)
   end
 
@@ -108,7 +110,9 @@ RSpec.describe Gitlab::Llm::QAi::Client, feature_category: :ai_agents do
 
     context 'when governing_namespace is nil' do
       before do
-        allow(user).to receive(:governing_namespace).and_return(nil)
+        allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+          allow(authorizer).to receive(:governing_namespace).and_return(nil)
+        end
         allow(Gitlab::AiGateway).to receive(:headers)
           .with(user: user, unit_primitive_name: expected_unit_primitive,
             organization_id: nil, governing_namespace_id: nil)

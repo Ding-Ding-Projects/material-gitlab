@@ -10,6 +10,11 @@ module Types
     present_using SnippetPresenter
 
     authorize :read_snippet
+    authorize_granular_token permissions: :read_snippet,
+      boundaries: [
+        { boundary: :project, boundary_type: :project },
+        { boundary: :user, boundary_type: :user }
+      ]
 
     expose_permissions Types::PermissionTypes::Snippet
 

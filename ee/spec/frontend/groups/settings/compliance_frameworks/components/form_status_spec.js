@@ -25,22 +25,30 @@ describe('FormStatus', () => {
   }
 
   describe('Error alert', () => {
-    it('shows the alert when an error are passed in', () => {
+    describe('when an error is passed in', () => {
       const error = 'Bad things happened';
 
-      wrapper = createComponent({ error });
+      beforeEach(() => {
+        wrapper = createComponent({ error });
+      });
 
-      expect(findAlert().text()).toBe(error);
-      expect(findDefaultSlot().exists()).toBe(true);
+      it('shows the alert', () => {
+        expect(findAlert().text()).toBe(error);
+        expect(findDefaultSlot().exists()).toBe(true);
+      });
     });
   });
 
   describe('Loading', () => {
-    it('shows the loading icon when loading is passed in', () => {
-      wrapper = createComponent({ loading: true });
+    describe('when loading is passed in', () => {
+      beforeEach(() => {
+        wrapper = createComponent({ loading: true });
+      });
 
-      expect(findLoadingIcon().exists()).toBe(true);
-      expect(findDefaultSlot().exists()).toBe(false);
+      it('shows the loading icon', () => {
+        expect(findLoadingIcon().exists()).toBe(true);
+        expect(findDefaultSlot().exists()).toBe(false);
+      });
     });
   });
 

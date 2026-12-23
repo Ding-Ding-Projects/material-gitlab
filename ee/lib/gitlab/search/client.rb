@@ -89,12 +89,12 @@ module Gitlab
 
       def execute_search(query:, options:)
         es_query = routing_options(options).merge(
-          timeout: options[:count_only] ? '1s' : '30s',
+          timeout: '30s',
           index: options[:index_name] || options[:klass].index_name,
           body: query
         )
 
-        yield search(es_query)
+        yield search_with_timeout_check(es_query)
       end
 
       def execute_count(query:, options:)
@@ -111,6 +111,18 @@ module Gitlab
       private
 
       attr_reader :adapter
+
+      # A `timed_out` body means shards dropped out: `hits.total.value` counts only
+      # the shards that answered. Raising matches the Elasticsearch::Model path,
+      # whose SearchRequest#execute! override has raised here since 2021.
+      def search_with_timeout_check(es_query)
+        search(es_query).tap do |response|
+          next unless response.respond_to?(:[]) && response['timed_out']
+
+          raise ::Elastic::TimeoutError if ::Feature.enabled?(:search_client_raise_on_timed_out,
+            ::Feature.current_request)
+        end
+      end
 
       def default_adapter
         # Note: in the future, the default adapter should be changed to whatever

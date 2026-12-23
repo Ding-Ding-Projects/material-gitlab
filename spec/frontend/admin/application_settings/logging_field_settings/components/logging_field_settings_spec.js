@@ -98,33 +98,44 @@ describe('LoggingFieldSettings', () => {
       expect(wrapper.vm.dualEmitOptions.map((o) => o.value)).toEqual(['', 1, 2]);
     });
 
-    it('disables the dual-emit select when schemaVersion equals latestVersion', () => {
-      createComponent({ persistedVersion: LATEST_VERSION });
+    describe('when schemaVersion equals latestVersion', () => {
+      beforeEach(() => {
+        createComponent({ persistedVersion: LATEST_VERSION });
+      });
 
-      expect(findDualEmitSelect().attributes('disabled')).toBeDefined();
+      it('disables the dual-emit select', () => {
+        expect(findDualEmitSelect().attributes('disabled')).toBeDefined();
+      });
     });
 
-    it('emits an info alert when the user moves to the latest version', async () => {
-      createComponent({ persistedVersion: 0 });
+    describe('when the user moves to the latest version', () => {
+      beforeEach(async () => {
+        createComponent({ persistedVersion: 0 });
+        await setSchemaVersion(LATEST_VERSION);
+      });
 
-      await setSchemaVersion(LATEST_VERSION);
-
-      expect(createAlert).toHaveBeenCalledWith(
-        expect.objectContaining({
-          variant: VARIANT_INFO,
-          message: expect.stringContaining('latest available version'),
-        }),
-      );
+      it('emits an info alert', () => {
+        expect(createAlert).toHaveBeenCalledWith(
+          expect.objectContaining({
+            variant: VARIANT_INFO,
+            message: expect.stringContaining('latest available version'),
+          }),
+        );
+      });
     });
 
-    it('clears an in-flight dual-emit target when schema version catches up to it', async () => {
-      createComponent({ persistedVersion: 0 });
+    describe('when schema version catches up to the dual-emit target', () => {
+      beforeEach(async () => {
+        createComponent({ persistedVersion: 0 });
+        await setDualEmitTarget(1);
+      });
 
-      await setDualEmitTarget(1);
-      expect(findDualEmitSelect().attributes('value')).toBe('1');
+      it('clears an in-flight dual-emit target', async () => {
+        expect(findDualEmitSelect().attributes('value')).toBe('1');
 
-      await setSchemaVersion(1);
-      expect(findDualEmitSelect().attributes('value')).toBe('');
+        await setSchemaVersion(1);
+        expect(findDualEmitSelect().attributes('value')).toBe('');
+      });
     });
   });
 
@@ -135,41 +146,47 @@ describe('LoggingFieldSettings', () => {
       expect(findHelp().exists()).toBe(false);
     });
 
-    it('shows the upgrade variant when schema version is bumped', async () => {
-      createComponent({ persistedVersion: 0 });
+    describe('when schema version is bumped', () => {
+      beforeEach(async () => {
+        createComponent({ persistedVersion: 0 });
+        await setSchemaVersion(1);
+      });
 
-      await setSchemaVersion(1);
+      it('shows the upgrade variant', () => {
+        expect(findHelp().exists()).toBe(true);
+        expect(findHelp().text()).toContain('When upgrading to v1');
 
-      expect(findHelp().exists()).toBe(true);
-      expect(findHelp().text()).toContain('When upgrading to v1');
-
-      const table = findTable();
-      expect(table.exists()).toBe(true);
-      expect(table.props('fields').map((f) => f.label)).toEqual(
-        expect.arrayContaining([expect.stringContaining('Replaces')]),
-      );
-      expect(table.props('items')).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            standard_field: 'correlation_id',
-            deprecated_fields: expect.arrayContaining(['tags.correlation_id']),
-          }),
-        ]),
-      );
+        const table = findTable();
+        expect(table.exists()).toBe(true);
+        expect(table.props('fields').map((f) => f.label)).toEqual(
+          expect.arrayContaining([expect.stringContaining('Replaces')]),
+        );
+        expect(table.props('items')).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              standard_field: 'correlation_id',
+              deprecated_fields: expect.arrayContaining(['tags.correlation_id']),
+            }),
+          ]),
+        );
+      });
     });
 
-    it('shows the dual-emit variant when a dual-emit target is selected', async () => {
-      createComponent({ persistedVersion: 0 });
+    describe('when a dual-emit target is selected', () => {
+      beforeEach(async () => {
+        createComponent({ persistedVersion: 0 });
+        await setDualEmitTarget(1);
+      });
 
-      await setDualEmitTarget(1);
+      it('shows the dual-emit variant', () => {
+        expect(findHelp().exists()).toBe(true);
+        expect(findHelp().text()).toContain('When dual-emitting v1');
 
-      expect(findHelp().exists()).toBe(true);
-      expect(findHelp().text()).toContain('When dual-emitting v1');
-
-      const table = findTable();
-      expect(table.props('fields').map((f) => f.label)).toEqual(
-        expect.arrayContaining([expect.stringContaining('Also emitted as')]),
-      );
+        const table = findTable();
+        expect(table.props('fields').map((f) => f.label)).toEqual(
+          expect.arrayContaining([expect.stringContaining('Also emitted as')]),
+        );
+      });
     });
   });
 
@@ -208,18 +225,26 @@ describe('LoggingFieldSettings', () => {
       expect(findDualEmitSelect().attributes('value')).toBe('2');
     });
 
-    it('submits an empty string when no dual-emit target is selected', () => {
-      createComponent({ persistedVersion: 0, persistedDualEmitTarget: null });
+    describe('when no dual-emit target is selected', () => {
+      beforeEach(() => {
+        createComponent({ persistedVersion: 0, persistedDualEmitTarget: null });
+      });
 
-      expect(findDualEmitSelect().attributes('value')).toBe('');
+      it('submits an empty string', () => {
+        expect(findDualEmitSelect().attributes('value')).toBe('');
+      });
     });
 
-    it('submits both selects when at the latest version', () => {
-      createComponent({ persistedVersion: LATEST_VERSION, persistedDualEmitTarget: null });
+    describe('when at the latest version', () => {
+      beforeEach(() => {
+        createComponent({ persistedVersion: LATEST_VERSION, persistedDualEmitTarget: null });
+      });
 
-      expect(findDualEmitSelect().attributes('disabled')).toBeDefined();
-      expect(findSchemaSelect().attributes('name')).toBe(SCHEMA_FIELD_NAME);
-      expect(findDualEmitSelect().attributes('name')).toBe(DUAL_EMIT_FIELD_NAME);
+      it('submits both selects', () => {
+        expect(findDualEmitSelect().attributes('disabled')).toBeDefined();
+        expect(findSchemaSelect().attributes('name')).toBe(SCHEMA_FIELD_NAME);
+        expect(findDualEmitSelect().attributes('name')).toBe(DUAL_EMIT_FIELD_NAME);
+      });
     });
 
     it('only renders the dual-emit cost warning by default', () => {

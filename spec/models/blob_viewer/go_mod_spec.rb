@@ -14,17 +14,33 @@ RSpec.describe BlobViewer::GoMod do
 
   let(:blob) { fake_blob(path: 'go.mod', data: data) }
 
-  subject { described_class.new(blob) }
+  subject(:viewer) { described_class.new(blob) }
 
   describe '#package_name' do
     it 'returns the package name' do
-      expect(subject.package_name).to eq("#{Settings.build_gitlab_go_url}/#{project.full_path}")
+      expect(viewer.package_name).to eq("#{Settings.build_gitlab_go_url}/#{project.full_path}")
+    end
+
+    context 'when the blob is not go.mod' do
+      let(:blob) { fake_blob(path: 'go.sum', data: data) }
+
+      it 'returns nil' do
+        expect(viewer.package_name).to be_nil
+      end
+    end
+
+    context 'when the blob has no module directive' do
+      let(:data) { 'go 1.21' }
+
+      it 'returns nil' do
+        expect(viewer.package_name).to be_nil
+      end
     end
   end
 
   describe '#package_url' do
     it 'returns the package URL' do
-      expect(subject.package_url).to eq("#{Gitlab.config.gitlab.protocol}://#{Settings.build_gitlab_go_url}/#{project.full_path}/")
+      expect(viewer.package_url).to eq("#{Gitlab.config.gitlab.protocol}://#{Settings.build_gitlab_go_url}/#{project.full_path}/")
     end
 
     context 'when the homepage has an invalid URL' do
@@ -35,14 +51,14 @@ RSpec.describe BlobViewer::GoMod do
       end
 
       it 'returns nil' do
-        expect(subject.package_url).to be_nil
+        expect(viewer.package_url).to be_nil
       end
     end
   end
 
   describe '#package_type' do
     it 'returns "package"' do
-      expect(subject.package_type).to eq('go')
+      expect(viewer.package_type).to eq('go')
     end
   end
 
@@ -53,11 +69,9 @@ RSpec.describe BlobViewer::GoMod do
       SPEC
     end
 
-    subject { described_class.new(blob) }
-
     describe '#package_url' do
       it 'returns the pkg.go.dev URL' do
-        expect(subject.package_url).to eq("https://pkg.go.dev/example.com/foo/bar")
+        expect(viewer.package_url).to eq("https://pkg.go.dev/example.com/foo/bar")
       end
     end
   end

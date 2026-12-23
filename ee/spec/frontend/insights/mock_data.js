@@ -1,3 +1,4 @@
+import { GL_COLOR_NEUTRAL_300 } from '@gitlab/ui/src/tokens/build/js/tokens';
 import { CHART_TYPES } from 'ee/insights/constants';
 
 export const chartInfo = {
@@ -50,36 +51,18 @@ export const lineChartData = {
 export const stackedBarChartData = {
   labels: ['January', 'February'],
   datasets: [
-    {
-      name: 'Series 1',
-      data: [1, 2],
-    },
-    {
-      name: 'Series 2',
-      data: [1, 2],
-    },
+    { name: 'Series 1', data: [1, 2] },
+    { name: 'Series 2', data: [1, 2] },
   ],
   xAxisTitle: 'Months',
   yAxisTitle: 'Issues',
 };
 
-export const pageInfo = {
-  title: 'Title',
-  charts: [chartInfo],
-};
+export const pageInfo = { title: 'Title', charts: [chartInfo] };
 
-export const pageInfoNoCharts = {
-  page: {
-    title: 'Page No Charts',
-  },
-};
+export const pageInfoNoCharts = { page: { title: 'Page No Charts' } };
 
-export const configData = {
-  example: pageInfo,
-  invalid: {
-    key: 'key',
-  },
-};
+export const configData = { example: pageInfo, invalid: { key: 'key' } };
 
 export const doraSeries = [
   {
@@ -87,13 +70,8 @@ export const doraSeries = [
       ['January', null],
       ['February', null],
     ],
-    itemStyle: {
-      color: '#a4a3a8',
-    },
-    lineStyle: {
-      color: '#a4a3a8',
-      type: 'dashed',
-    },
+    itemStyle: { color: GL_COLOR_NEUTRAL_300 },
+    lineStyle: { color: GL_COLOR_NEUTRAL_300, type: 'dashed' },
     name: 'No data available',
     showSymbol: false,
   },
@@ -102,12 +80,8 @@ export const doraSeries = [
       ['January', 1],
       ['February', 2],
     ],
-    itemStyle: {
-      color: '#617ae2',
-    },
-    lineStyle: {
-      color: '#617ae2',
-    },
+    itemStyle: { color: '#617ae2' },
+    lineStyle: { color: '#617ae2' },
     name: 'Issues',
     showAllSymbol: true,
     showSymbol: true,
@@ -115,26 +89,11 @@ export const doraSeries = [
   },
 ];
 
-export const groupedChartItem = {
-  params: {
-    name: 'January 2024',
-    seriesName: 'S::1',
-  },
-};
+export const groupedChartItem = { params: { name: 'January 2024', seriesName: 'S::1' } };
 
-export const undefinedChartItem = {
-  params: {
-    name: 'January 2024',
-    seriesName: 'undefined',
-  },
-};
+export const undefinedChartItem = { params: { name: 'January 2024', seriesName: 'undefined' } };
 
-export const ungroupedChartItem = {
-  params: {
-    name: 'S::1',
-    seriesName: 'all',
-  },
-};
+export const ungroupedChartItem = { params: { name: 'S::1', seriesName: 'all' } };
 
 export const mockFilterLabels = ['bug', 'regression'];
 

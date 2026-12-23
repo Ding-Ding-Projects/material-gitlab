@@ -1,7 +1,7 @@
 ---
-stage: GitLab Delivery
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Upgrade Linux package instances
 description: Upgrade a single-node Linux package-based instance.
 ---
@@ -123,14 +123,20 @@ sudo yum install gitlab-ce
 
 {{< /tab >}}
 
-{{< tab title="RHEL/Oracle Linux/AlmaLinux 8/9" >}}
+{{< tab title="RHEL/Oracle Linux/AlmaLinux 8/9/10" >}}
 
 ```shell
+# GitLab Enterprise Edition (specific version)
+sudo dnf install gitlab-ee-<version>-ee.0.el10
+
 # GitLab Enterprise Edition (specific version)
 sudo dnf install gitlab-ee-<version>-ee.0.el9
 
 # GitLab Enterprise Edition (specific version)
 sudo dnf install gitlab-ee-<version>-ee.0.el8
+
+# GitLab Community Edition (specific version)
+sudo dnf install gitlab-ce-<version>-ce.0.el10
 
 # GitLab Community Edition (specific version)
 sudo dnf install gitlab-ce-<version>-ce.0.el9
@@ -165,32 +171,14 @@ sudo dnf upgrade gitlab-ce
 
 {{< /tab >}}
 
-{{< tab title="OpenSUSE Leap 15.5" >}}
+{{< tab title="openSUSE Leap 15.6 and SLES 15" >}}
 
 ```shell
 # GitLab Enterprise Edition (specific version)
-sudo zypper install gitlab-ee=<version>-ee.sles15
+sudo zypper install gitlab-ee=<version>-ee.0.sles15
 
 # GitLab Community Edition (specific version)
-sudo zypper install gitlab-ce=<version>-ce.sles15
-
-# GitLab Enterprise Edition (latest version)
-sudo zypper install gitlab-ee
-
-# GitLab Community Edition (latest version)
-sudo zypper install gitlab-ce
-```
-
-{{< /tab >}}
-
-{{< tab title="SUSE Enterprise Server 12.2/12.5" >}}
-
-```shell
-# GitLab Enterprise Edition (specific version)
-sudo zypper install gitlab-ee=<version>-ee.0.sles12
-
-# GitLab Community Edition (specific version)
-sudo zypper install gitlab-ce=<version>-ce.0.sles12
+sudo zypper install gitlab-ce=<version>-ce.0.sles15
 
 # GitLab Enterprise Edition (latest version)
 sudo zypper install gitlab-ee
@@ -238,9 +226,13 @@ sudo yum install ./gitlab-ce-<version>-ce.0.amazon2.x86_64.rpm
 
 {{< /tab >}}
 
-{{< tab title="RHEL/Oracle Linux/AlmaLinux 8/9" >}}
+{{< tab title="RHEL/Oracle Linux/AlmaLinux 8/9/10" >}}
 
 ```shell
+# GitLab Enterprise Edition (el10)
+sudo dnf download gitlab-ee-<version>-ee.0.el10
+sudo dnf install ./gitlab-ee-<version>-ee.0.el10.x86_64.rpm
+
 # GitLab Enterprise Edition (el9)
 sudo dnf download gitlab-ee-<version>-ee.0.el9
 sudo dnf install ./gitlab-ee-<version>-ee.0.el9.x86_64.rpm
@@ -248,6 +240,10 @@ sudo dnf install ./gitlab-ee-<version>-ee.0.el9.x86_64.rpm
 # GitLab Enterprise Edition (el8)
 sudo dnf download gitlab-ee-<version>-ee.0.el8
 sudo dnf install ./gitlab-ee-<version>-ee.0.el8.x86_64.rpm
+
+# GitLab Community Edition (el10)
+sudo dnf download gitlab-ce-<version>-ce.0.el10
+sudo dnf install ./gitlab-ce-<version>-ce.0.el10.x86_64.rpm
 
 # GitLab Community Edition (el9)
 sudo dnf download gitlab-ce-<version>-ce.0.el9
@@ -274,30 +270,16 @@ sudo dnf install ./gitlab-ce-<version>-ce.0.amazon2023.x86_64.rpm
 
 {{< /tab >}}
 
-{{< tab title="OpenSUSE Leap 15.5" >}}
+{{< tab title="openSUSE Leap 15.6 and SLES 15" >}}
 
 ```shell
 # GitLab Enterprise Edition
 sudo zypper install --download-only gitlab-ee-<version>-ee.0.sles15.x86_64
-sudo zypper install /var/cache/zypp/packages/gitlab_gitlab-ee/Packages/g/gitlab-ee-<version>-ee.sles15.x86_64.rpm
+sudo zypper install /var/cache/zypp/packages/gitlab_gitlab-ee/Packages/g/gitlab-ee-<version>-ee.0.sles15.x86_64.rpm
 
 # GitLab Community Edition
 sudo zypper install --download-only gitlab-ce-<version>-ce.0.sles15.x86_64
-sudo zypper install /var/cache/zypp/packages/gitlab_gitlab-ce/Packages/g/gitlab-ce-<version>-ce.sles15.x86_64.rpm
-```
-
-{{< /tab >}}
-
-{{< tab title="SUSE Enterprise Server 12.2/12.5" >}}
-
-```shell
-# GitLab Enterprise Edition
-sudo zypper install --download-only gitlab-ee-<version>-ee.0.sles12.x86_64
-sudo zypper install /var/cache/zypp/packages/gitlab_gitlab-ee/Packages/g/gitlab-ee-<version>-ee.0.sles12.x86_64.rpm
-
-# GitLab Community Edition
-sudo zypper install --download-only gitlab-ce-<version>-ce.0.sles12.x86_64
-sudo zypper install /var/cache/zypp/packages/gitlab_gitlab-ce/Packages/g/gitlab-ce-<version>-ce.0.sles12.x86_64.rpm
+sudo zypper install /var/cache/zypp/packages/gitlab_gitlab-ce/Packages/g/gitlab-ce-<version>-ce.0.sles15.x86_64.rpm
 ```
 
 {{< /tab >}}
@@ -327,7 +309,7 @@ To download and install or upgrade GitLab:
    {{< tab title="Ubuntu/Debian" >}}
 
    ```shell
-   dpkg -i <package_name>
+   sudo dpkg -i <package_name>
    ```
 
    {{< /tab >}}
@@ -335,15 +317,15 @@ To download and install or upgrade GitLab:
    {{< tab title="Amazon Linux 2" >}}
 
    ```shell
-   rpm -Uvh <package_name>
+   sudo rpm -Uvh <package_name>
    ```
 
    {{< /tab >}}
 
-   {{< tab title="RHEL/Oracle Linux/AlmaLinux 8/9 and Amazon Linux 2023" >}}
+   {{< tab title="RHEL/Oracle Linux/AlmaLinux 8/9/10 and Amazon Linux 2023" >}}
 
    ```shell
-   dnf install <package_name>
+   sudo dnf install <package_name>
    ```
 
    {{< /tab >}}
@@ -351,7 +333,7 @@ To download and install or upgrade GitLab:
    {{< tab title="SUSE and OpenSUSE" >}}
 
    ```shell
-   zypper install <package_name>
+   sudo zypper install <package_name>
    ```
 
    {{< /tab >}}

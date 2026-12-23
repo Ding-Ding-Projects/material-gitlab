@@ -1,8 +1,9 @@
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
-import { GlAlert, GlLink, GlSkeletonLoader } from '@gitlab/ui';
+import { GlAlert, GlLink, GlSkeletonLoader, GlSprintf } from '@gitlab/ui';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import waitForPromises from 'helpers/wait_for_promises';
+import { stubComponent } from 'helpers/stub_component';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import {
   SECRET_MANAGER_STATUS_ACTIVE,
@@ -15,23 +16,26 @@ import getProjectSecretManagerStatusQuery from 'ee/ci/secrets/graphql/queries/ge
 import getEntitlementQuery from 'ee/ci/secrets/graphql/queries/get_secrets_manager_entitlement.graphql';
 import getOpenbaoHealthQuery from 'ee/ci/secrets/graphql/queries/get_openbao_health.query.graphql';
 import getEnrollmentQuery from 'ee/pages/projects/shared/permissions/secrets_manager/graphql/get_gsm_namespace_enrollment.query.graphql';
-import enableSecretManagerMutation from 'ee/ci/secrets/graphql/mutations/enable_secret_manager.mutation.graphql';
-import disableSecretManagerMutation from 'ee/ci/secrets/graphql/mutations/disable_secret_manager.mutation.graphql';
 import getGroupSecretManagerStatusQuery from 'ee/ci/secrets/graphql/queries/get_group_secret_manager_status.query.graphql';
-import enableGroupSecretManagerMutation from 'ee/ci/secrets/graphql/mutations/enable_group_secret_manager.mutation.graphql';
-import disableGroupSecretManagerMutation from 'ee/ci/secrets/graphql/mutations/disable_group_secret_manager.mutation.graphql';
-import SecretsManagerBillingAlert from 'ee/ci/secrets/components/secrets_manager_billing_alert.vue';
+import startTrialMutation from 'ee/ci/secrets/graphql/mutations/start_secrets_manager_trial.mutation.graphql';
+import enableAddOnMutation from 'ee/ci/secrets/graphql/mutations/enable_secrets_manager_add_on.mutation.graphql';
+import EnableAddOnModal from 'ee/ci/secrets/components/enable_add_on_modal.vue';
+import SecretsBetaTransitionAlert from 'ee/ci/secrets/components/secrets_beta_transition_alert.vue';
+import SecretsManagerPaidAlert from 'ee/ci/secrets/components/secrets_manager_paid_alert.vue';
+import SecretsManagerTrialAlert from 'ee/ci/secrets/components/secrets_manager_trial_alert.vue';
+import StartTrialModal from 'ee/ci/secrets/components/start_trial_modal.vue';
 import PermissionsSettings from 'ee/pages/projects/shared/permissions/secrets_manager/components/secrets_manager_permissions_settings.vue';
 import SaasEnrollmentToggle from 'ee/pages/projects/shared/permissions/secrets_manager/components/secrets_manager_saas_enrollment_toggle.vue';
 import SecretManagerSettings, {
   POLL_INTERVAL,
 } from 'ee/pages/projects/shared/permissions/secrets_manager/secrets_manager_settings.vue';
 import {
+  enableAddOnSuccessResponse,
+  startTrialErrorResponse,
+  startTrialSuccessResponse,
+} from 'ee_jest/ci/secrets/mock_data';
+import {
   entitlementResponse,
-  initializeSecretManagerSettingsResponse,
-  initializeGroupSecretManagerSettingsResponse,
-  deprovisionSecretManagerSettingsResponse,
-  deprovisionGroupSecretManagerSettingsResponse,
   enrollmentStatusResponse,
   openbaoHealthResponse,
   secretManagerSettingsResponse,
@@ -39,18 +43,15 @@ import {
 } from './mock_data';
 
 Vue.use(VueApollo);
-const showToast = jest.fn();
 
 describe('SecretManagerSettings', () => {
   let wrapper;
-  let mockEnableSecretManager;
-  let mockEnableGroupSecretManager;
-  let mockDisableSecretManager;
-  let mockDisableGroupSecretManager;
   let mockSecretManagerStatus;
   let mockGetEntitlement;
   let mockOpenbaoHealth;
   let mockGetEnrollment;
+  let mockStartTrial;
+  let mockEnableAddOn;
 
   const activeResponse = secretManagerSettingsResponse(SECRET_MANAGER_STATUS_ACTIVE);
   const provisioningResponse = secretManagerSettingsResponse(SECRET_MANAGER_STATUS_PROVISIONING);
@@ -74,22 +75,15 @@ describe('SecretManagerSettings', () => {
   const fullPath = 'gitlab-org/gitlab';
   const topLevelGroupFullPath = 'gitlab-org';
 
-  const createComponent = async ({
-    context = ENTITY_PROJECT,
-    mocks = {},
-    secretsManagerPaidExperience = false,
-    ...props
-  } = {}) => {
+  const createComponent = async ({ context = ENTITY_PROJECT, mocks = {}, ...props } = {}) => {
     const handlers = [
       [getEntitlementQuery, mockGetEntitlement],
       [getOpenbaoHealthQuery, mockOpenbaoHealth],
       [getProjectSecretManagerStatusQuery, mockSecretManagerStatus],
-      [enableSecretManagerMutation, mockEnableSecretManager],
-      [disableSecretManagerMutation, mockDisableSecretManager],
       [getGroupSecretManagerStatusQuery, mockSecretManagerStatus],
-      [enableGroupSecretManagerMutation, mockEnableGroupSecretManager],
-      [disableGroupSecretManagerMutation, mockDisableGroupSecretManager],
       [getEnrollmentQuery, mockGetEnrollment],
+      [startTrialMutation, mockStartTrial],
+      [enableAddOnMutation, mockEnableAddOn],
     ];
 
     const defaultProps = {
@@ -103,18 +97,16 @@ describe('SecretManagerSettings', () => {
 
     wrapper = shallowMountExtended(SecretManagerSettings, {
       apolloProvider: createMockApollo(handlers),
-      provide: {
-        glFeatures: {
-          secretsManagerPaidExperience,
-        },
-      },
       propsData: {
         ...defaultProps,
         ...props,
       },
-      mocks: {
-        $toast: { show: showToast },
-        ...mocks,
+      mocks,
+      stubs: {
+        GlSprintf,
+        // Keeps `onDemandEnabled` declared: Vue 3 treats `on*` attributes on
+        // auto-stubs as event handlers.
+        EnableAddOnModal: stubComponent(EnableAddOnModal),
       },
     });
 
@@ -122,16 +114,20 @@ describe('SecretManagerSettings', () => {
     await nextTick();
   };
 
-  const findBillingAlert = () => wrapper.findComponent(SecretsManagerBillingAlert);
+  const findBetaAlert = () => wrapper.findComponent(SecretsBetaTransitionAlert);
+  const findTrialAlert = () => wrapper.findComponent(SecretsManagerTrialAlert);
+  const findPaidAlert = () => wrapper.findComponent(SecretsManagerPaidAlert);
+  const findEnableAddOnModal = () => wrapper.findComponent(EnableAddOnModal);
+  const findStartTrialModal = () => wrapper.findComponent(StartTrialModal);
   const findError = () => wrapper.findByTestId('secret-manager-error');
+  const findShowSettingsError = () => wrapper.findByTestId('secret-manager-show-settings-error');
   const findLearnMoreLink = () => wrapper.findComponent(GlLink);
-  const findToggle = () => wrapper.findComponentByTestId('secret-manager-toggle');
-  const findToggleDescription = () => wrapper.findByTestId('provisioning-toggle-description');
-  const findToggleLabel = () => wrapper.findByTestId('provisioning-toggle-label');
+  const findNonTlgSettingsDescription = () => wrapper.findByTestId('non-tlg-settings-description');
+  const findNonTlgSettingsTitle = () => wrapper.findByTestId('non-tlg-settings-title');
   const findPermissionsSettings = () => wrapper.findComponent(PermissionsSettings);
   const findOpenbaoUnhealthyAlert = () => wrapper.findByTestId('openbao-unhealthy-alert');
-  const findOpenBetaBadge = () => wrapper.findByTestId('open-beta-badge');
-
+  const findSettings = () => wrapper.findByTestId('secret-manager');
+  const findTrialEligibleGuidance = () => wrapper.findByTestId('trial-eligible-guidance-alert');
   const findSkeletonLoader = () => wrapper.findComponent(GlSkeletonLoader);
   const findSaasEnrollmentToggle = () => wrapper.findComponent(SaasEnrollmentToggle);
 
@@ -148,14 +144,12 @@ describe('SecretManagerSettings', () => {
   };
 
   beforeEach(() => {
-    mockEnableSecretManager = jest.fn();
-    mockEnableGroupSecretManager = jest.fn();
-    mockDisableSecretManager = jest.fn();
-    mockDisableGroupSecretManager = jest.fn();
     mockSecretManagerStatus = jest.fn();
     mockGetEntitlement = jest.fn().mockResolvedValue(entitlementResponse());
     mockOpenbaoHealth = jest.fn().mockResolvedValue(openbaoHealthResponse());
     mockGetEnrollment = jest.fn().mockResolvedValue(enrollmentStatusResponse());
+    mockStartTrial = jest.fn().mockResolvedValue(startTrialSuccessResponse());
+    mockEnableAddOn = jest.fn().mockResolvedValue(enableAddOnSuccessResponse());
   });
 
   describe('template', () => {
@@ -165,11 +159,12 @@ describe('SecretManagerSettings', () => {
 
     describe('when user does not have permission to manage secrets manager', () => {
       beforeEach(async () => {
+        mockSecretManagerStatus.mockResolvedValue(activeResponse);
         await createComponent({ canManageSecretsManager: false });
       });
 
-      it('disables toggle', () => {
-        expect(findToggle().props('disabled')).toBe(true);
+      it('passes the permission to the permissions settings', () => {
+        expect(findPermissionsSettings().props('canManageSecretsManager')).toBe(false);
       });
     });
 
@@ -180,23 +175,40 @@ describe('SecretManagerSettings', () => {
 
       it('renders skeleton loader', () => {
         expect(findSkeletonLoader().exists()).toBe(true);
-        expect(findToggle().exists()).toBe(false);
+        expect(findSettings().exists()).toBe(false);
       });
     });
 
     describe('when queries have loaded', () => {
       beforeEach(async () => {
-        await createComponent();
+        await createComponent({ isNamespaceEnrollable: true });
       });
 
-      it('hides skeleton loader and renders provisioning toggle', () => {
+      it('hides skeleton loader and renders the settings', () => {
         expect(findSkeletonLoader().exists()).toBe(false);
-        expect(findToggle().exists()).toBe(true);
+        expect(findSettings().exists()).toBe(true);
       });
     });
 
+    // The section's visibility depends on the status (isActive), so the
+    // skeleton must hold until it resolves, or the section pops in on ACTIVE.
+    describe('when only the status query is still loading', () => {
+      beforeEach(() => {
+        mockSecretManagerStatus.mockReturnValue(new Promise(() => {}));
+        createComponent();
+        return waitForPromises();
+      });
+
+      it('keeps the skeleton loader', () => {
+        expect(findSkeletonLoader().exists()).toBe(true);
+        expect(findSettings().exists()).toBe(false);
+      });
+    });
+
+    // subgroup or project
     describe('when namespace is not enrollable', () => {
       beforeEach(async () => {
+        mockSecretManagerStatus.mockResolvedValue(activeResponse);
         await createComponent({ isNamespaceEnrollable: false });
       });
 
@@ -208,21 +220,16 @@ describe('SecretManagerSettings', () => {
         expect(findSaasEnrollmentToggle().exists()).toBe(false);
       });
 
-      it('renders open beta badge', () => {
-        expect(findOpenBetaBadge().exists()).toBe(true);
-      });
-
-      it('renders default provisioning toggle label (unindented), description, and learn more link', () => {
-        expect(findToggleLabel().text()).toBe('Secrets manager');
-        expect(findToggleLabel().classes()).not.toContain('gl-ml-6');
-        expect(findToggleDescription().classes()).not.toContain('gl-ml-6');
+      it('renders the settings title, description, and learn more link', () => {
+        expect(findNonTlgSettingsTitle().text()).toBe('GitLab Secrets Manager');
+        expect(findNonTlgSettingsDescription().exists()).toBe(true);
         expect(findLearnMoreLink().attributes('href')).toBe(
           '/help/ci/secrets/secrets_manager/_index',
         );
       });
     });
 
-    describe('when namespace is enrollable', () => {
+    describe('when namespace is a top-level group', () => {
       beforeEach(async () => {
         await createComponent({ isNamespaceEnrollable: true });
       });
@@ -241,15 +248,9 @@ describe('SecretManagerSettings', () => {
         });
       });
 
-      // SaaS enrollment toggle goes on top which renders the badge
-      it('does not render open beta', () => {
-        expect(findOpenBetaBadge().exists()).toBe(false);
-      });
-
-      it('indents provisioning toggle, updates label, and removes learn more link', () => {
-        expect(findToggleDescription().classes()).toContain('gl-ml-6');
-        expect(findToggleLabel().classes()).toContain('gl-ml-6');
-        expect(findToggleLabel().text()).toBe('Enable secrets manager for this group');
+      it('does not render the non-tlg settings title or learn more link', () => {
+        expect(findNonTlgSettingsTitle().exists()).toBe(false);
+        expect(findNonTlgSettingsDescription().exists()).toBe(false);
         expect(findLearnMoreLink().exists()).toBe(false);
       });
     });
@@ -263,14 +264,10 @@ describe('SecretManagerSettings', () => {
           .mockResolvedValue(enrollmentStatusResponse({ enrolled: false }));
       });
 
-      it('skips secrets manager status query', () => {
-        expect(mockSecretManagerStatus).toHaveBeenCalledTimes(0);
-      });
-
-      it('disables provisioning toggle when namespace is enrollable', async () => {
+      it('skips secrets manager status query', async () => {
         await createComponent({ isNamespaceEnrollable: true });
 
-        expect(findToggle().props('disabled')).toBe(true);
+        expect(mockSecretManagerStatus).toHaveBeenCalledTimes(0);
       });
 
       it('passes enrollment state to SaaS toggle', async () => {
@@ -279,6 +276,9 @@ describe('SecretManagerSettings', () => {
         expect(findSaasEnrollmentToggle().props('isEnrolled')).toBe(false);
       });
     });
+
+    // An explicit opt-out resolves to null on the backend, identical to
+    // "not enrolled" above, so it needs no separate frontend case.
   });
 
   describe('when enrollment query fails for enrollable namespace', () => {
@@ -287,9 +287,8 @@ describe('SecretManagerSettings', () => {
       await createComponent({ isNamespaceEnrollable: true });
     });
 
-    it('shows error message and disables provisioning toggle', () => {
+    it('shows error message', () => {
       expect(findSaasEnrollmentToggle().props('hasEnrollmentQueryError')).toBe(true);
-      expect(findToggle().props('disabled')).toBe(true);
       expect(findError().text()).toBe(
         'An error occurred while fetching the secrets manager enrollment status. Please refresh the page.',
       );
@@ -307,22 +306,165 @@ describe('SecretManagerSettings', () => {
       });
     });
 
-    describe('when query has loaded', () => {
-      beforeEach(async () => {
-        await createComponent();
+    describe('entitlement banners on the top-level group', () => {
+      const createTlgComponent = async ({
+        enrolled = true,
+        canStartTrial = true,
+        active = true,
+        ...entitlement
+      } = {}) => {
+        mockSecretManagerStatus.mockResolvedValue(
+          active ? groupActiveResponse : groupSecretManagerSettingsResponse(null),
+        );
+        mockGetEntitlement = jest.fn().mockResolvedValue(entitlementResponse(entitlement));
+        mockGetEnrollment = jest.fn().mockResolvedValue(enrollmentStatusResponse({ enrolled }));
+        await createComponent({
+          context: ENTITY_GROUP,
+          fullPath: topLevelGroupFullPath,
+          isNamespaceEnrollable: true,
+          canStartTrial,
+        });
+      };
+
+      it('passes the entitlement to the trial alert', async () => {
+        await createTlgComponent({ state: 'TRIAL' });
+
+        expect(findTrialAlert().props('entitlement')).toMatchObject({ state: 'TRIAL' });
+        expect(findPaidAlert().exists()).toBe(false);
       });
 
-      it('passes entitlement to billing alert', () => {
-        expect(findBillingAlert().props('entitlement')).toMatchObject({
-          state: 'PAID',
-          blockedReason: null,
-          trialStartedAt: null,
-          trialExpiresAt: null,
-          creditsRemaining: 50,
-          creditsTotal: 500,
-          onDemandEnabled: true,
+      describe.each([true, false])('when paid and enrolled is %s', (enrolled) => {
+        beforeEach(async () => {
+          await createTlgComponent({ state: 'PAID', enrolled });
+        });
+
+        it('passes enrolled as enabled to the paid alert', () => {
+          expect(findPaidAlert().props('enabled')).toBe(enrolled);
         });
       });
+
+      it('shows the settings with the warning for a beta group that is ineligible', async () => {
+        await createTlgComponent({ state: 'INELIGIBLE', betaWindowEligible: true, active: false });
+
+        expect(findSettings().exists()).toBe(true);
+        expect(findTrialAlert().props('entitlement')).toMatchObject({ state: 'INELIGIBLE' });
+      });
+
+      describe('when the user cannot start a trial', () => {
+        it('hides the CTAs', async () => {
+          await createTlgComponent({
+            state: 'TRIAL_ELIGIBLE',
+            betaWindowEligible: true,
+            canStartTrial: false,
+          });
+
+          expect(findBetaAlert().props('showCta')).toBe(false);
+        });
+      });
+
+      describe('for a beta group', () => {
+        beforeEach(async () => {
+          await createTlgComponent({ state: 'TRIAL_ELIGIBLE', betaWindowEligible: true });
+        });
+
+        it('shows the settings with the beta alert and CTAs', () => {
+          expect(findSettings().exists()).toBe(true);
+          expect(findBetaAlert().props()).toMatchObject({
+            isBeta: true,
+            isTrialEligible: true,
+            betaProgramEnded: false,
+            showCta: true,
+          });
+        });
+
+        it('opens the start trial modal and starts the trial on confirm', async () => {
+          findBetaAlert().vm.$emit('start-trial');
+          await nextTick();
+          expect(findStartTrialModal().props('visible')).toBe(true);
+
+          findStartTrialModal().vm.$emit('start-trial');
+          await waitForPromises();
+
+          expect(findStartTrialModal().props('visible')).toBe(false);
+          expect(mockStartTrial).toHaveBeenCalledWith({ groupPath: topLevelGroupFullPath });
+          expect(mockGetEntitlement).toHaveBeenCalledTimes(2);
+          expect(findError().exists()).toBe(false);
+        });
+
+        it('opens the enable add-on modal and enables the add-on on confirm', async () => {
+          findBetaAlert().vm.$emit('enable-add-on');
+          await nextTick();
+          expect(findEnableAddOnModal().props('visible')).toBe(true);
+
+          findEnableAddOnModal().vm.$emit('enable');
+          await waitForPromises();
+
+          expect(findEnableAddOnModal().props('visible')).toBe(false);
+          expect(mockEnableAddOn).toHaveBeenCalledWith({ groupPath: topLevelGroupFullPath });
+          expect(mockGetEntitlement).toHaveBeenCalledTimes(2);
+        });
+
+        it('keeps the block rendered while the entitlement refetches', async () => {
+          mockGetEntitlement.mockReturnValue(new Promise(() => {}));
+
+          findStartTrialModal().vm.$emit('start-trial');
+          await waitForPromises();
+
+          expect(findSkeletonLoader().exists()).toBe(false);
+          expect(findSettings().exists()).toBe(true);
+        });
+
+        it('surfaces a mutation error', async () => {
+          mockStartTrial.mockResolvedValue(
+            startTrialErrorResponse([
+              'This group is not eligible to start a Secrets Manager trial.',
+            ]),
+          );
+
+          findStartTrialModal().vm.$emit('start-trial');
+          await waitForPromises();
+
+          expect(findError().text()).toBe(
+            'This group is not eligible to start a Secrets Manager trial.',
+          );
+          expect(mockGetEntitlement).toHaveBeenCalledTimes(1);
+        });
+
+        describe('when the mutation fails', () => {
+          it('shows the request error without the GraphQL prefix', async () => {
+            mockStartTrial.mockRejectedValue(new Error('GraphQL error: Something went wrong'));
+
+            findStartTrialModal().vm.$emit('start-trial');
+            await waitForPromises();
+
+            expect(findError().text()).toBe('Something went wrong');
+          });
+        });
+
+        it('disables the enrollment toggle while the mutation is in flight', async () => {
+          findStartTrialModal().vm.$emit('start-trial');
+          await nextTick();
+
+          expect(findSaasEnrollmentToggle().props('disabled')).toBe(true);
+
+          await waitForPromises();
+
+          expect(findSaasEnrollmentToggle().props('disabled')).toBe(false);
+        });
+      });
+    });
+
+    it('renders no entitlement banners on a subgroup or project', async () => {
+      mockSecretManagerStatus.mockResolvedValue(activeResponse);
+      mockGetEntitlement = jest
+        .fn()
+        .mockResolvedValue(
+          entitlementResponse({ state: 'TRIAL_ELIGIBLE', betaWindowEligible: true }),
+        );
+      await createComponent({ isNamespaceEnrollable: false });
+
+      expect(findBetaAlert().exists()).toBe(false);
+      expect(findTrialAlert().exists()).toBe(false);
     });
 
     describe.each([
@@ -331,30 +473,214 @@ describe('SecretManagerSettings', () => {
       { state: 'BLOCKED', blockedReason: 'CREDITS_EXHAUSTED' },
       { state: 'BLOCKED', blockedReason: 'GRACE' },
       { state: 'BLOCKED', blockedReason: 'SUBSCRIPTION_GRACE_PERIOD_EXPIRED' },
-      { state: 'INELIGIBLE', blockedReason: null },
     ])(
       'when entitlement state is $state with reason $blockedReason',
       ({ state, blockedReason }) => {
-        beforeEach(async () => {
+        beforeEach(() => {
           mockSecretManagerStatus.mockResolvedValue(inactiveResponse);
           mockGetEntitlement = jest
             .fn()
             .mockResolvedValue(entitlementResponse({ state, blockedReason }));
-          await createComponent({
-            isNamespaceEnrollable: true,
-            secretsManagerPaidExperience: true,
+        });
+
+        describe('when not enrolled', () => {
+          beforeEach(async () => {
+            mockGetEnrollment = jest
+              .fn()
+              .mockResolvedValue(enrollmentStatusResponse({ enrolled: false }));
+            await createComponent({ isNamespaceEnrollable: true });
+          });
+
+          it('disables the SaaS enrollment toggle', () => {
+            expect(findSaasEnrollmentToggle().props('disabled')).toBe(true);
           });
         });
 
-        it('disables the provisioning toggle', () => {
-          expect(findToggle().props('disabled')).toBe(true);
-        });
+        describe('when enrolled', () => {
+          beforeEach(async () => {
+            mockGetEnrollment = jest
+              .fn()
+              .mockResolvedValue(enrollmentStatusResponse({ enrolled: true }));
+            await createComponent({ isNamespaceEnrollable: true });
+          });
 
-        it('disables the SaaS enrollment toggle', () => {
-          expect(findSaasEnrollmentToggle().props('disabled')).toBe(true);
+          it('keeps the SaaS enrollment toggle enabled so it can be switched off', () => {
+            expect(findSaasEnrollmentToggle().props('disabled')).toBe(false);
+          });
         });
       },
     );
+
+    describe('when entitlement state is INELIGIBLE', () => {
+      describe.each([
+        { status: 'active', statusResponse: activeResponse },
+        { status: 'inactive', statusResponse: inactiveResponse },
+      ])('when enrolled and the secrets manager is $status', ({ statusResponse }) => {
+        beforeEach(async () => {
+          mockSecretManagerStatus.mockResolvedValue(statusResponse);
+          mockGetEntitlement = jest
+            .fn()
+            .mockResolvedValue(entitlementResponse({ state: 'INELIGIBLE' }));
+          mockGetEnrollment = jest
+            .fn()
+            .mockResolvedValue(enrollmentStatusResponse({ enrolled: true }));
+          await createComponent({ isNamespaceEnrollable: true });
+        });
+
+        it('shows the settings with the toggle on and enabled so it can be switched off', () => {
+          expect(findSettings().exists()).toBe(true);
+          expect(findSaasEnrollmentToggle().props('isEnrolled')).toBe(true);
+          expect(findSaasEnrollmentToggle().props('disabled')).toBe(false);
+        });
+
+        it('shows the entitlement alert but not the guidance alert', () => {
+          expect(findTrialAlert().props('entitlement')).toMatchObject({ state: 'INELIGIBLE' });
+          expect(findTrialEligibleGuidance().exists()).toBe(false);
+        });
+
+        describe('when the toggle is turned off', () => {
+          beforeEach(async () => {
+            mockGetEnrollment.mockResolvedValue(enrollmentStatusResponse({ enrolled: false }));
+            findSaasEnrollmentToggle().vm.$emit('toggled');
+            await waitForPromises();
+            await nextTick();
+          });
+
+          it('disables the toggle and keeps the settings and warning', () => {
+            expect(findSaasEnrollmentToggle().props('isEnrolled')).toBe(false);
+            expect(findSaasEnrollmentToggle().props('disabled')).toBe(true);
+            expect(findSettings().exists()).toBe(true);
+            expect(findTrialAlert().props('entitlement')).toMatchObject({ state: 'INELIGIBLE' });
+          });
+        });
+      });
+
+      describe('when not enrolled', () => {
+        beforeEach(async () => {
+          mockGetEntitlement = jest
+            .fn()
+            .mockResolvedValue(entitlementResponse({ state: 'INELIGIBLE' }));
+          mockGetEnrollment = jest
+            .fn()
+            .mockResolvedValue(enrollmentStatusResponse({ enrolled: false }));
+          await createComponent({ isNamespaceEnrollable: true });
+        });
+
+        it('does not query the secrets manager status', () => {
+          expect(mockSecretManagerStatus).not.toHaveBeenCalled();
+        });
+
+        it('shows the settings with the toggle off and disabled', () => {
+          expect(findSettings().exists()).toBe(true);
+          expect(findSaasEnrollmentToggle().props('isEnrolled')).toBe(false);
+          expect(findSaasEnrollmentToggle().props('disabled')).toBe(true);
+        });
+
+        it('shows the entitlement alert', () => {
+          expect(findTrialAlert().props('entitlement')).toMatchObject({ state: 'INELIGIBLE' });
+        });
+      });
+    });
+
+    // Before a trial or paid add-on is selected the paid experience already
+    // grants access, so there is nothing actionable here.
+    describe('when entitlement state is TRIAL_ELIGIBLE', () => {
+      beforeEach(async () => {
+        mockSecretManagerStatus.mockResolvedValue(inactiveResponse);
+        mockGetEntitlement = jest
+          .fn()
+          .mockResolvedValue(entitlementResponse({ state: 'TRIAL_ELIGIBLE' }));
+        await createComponent({
+          isNamespaceEnrollable: true,
+        });
+      });
+
+      it('hides the whole settings section', () => {
+        expect(findSettings().exists()).toBe(false);
+        expect(findSaasEnrollmentToggle().exists()).toBe(false);
+      });
+
+      it('shows the secrets page guidance alert', () => {
+        expect(findTrialEligibleGuidance().exists()).toBe(true);
+      });
+
+      describe('when the secrets manager is already active', () => {
+        it('shows the settings section and enrollment toggle', async () => {
+          mockSecretManagerStatus.mockResolvedValue(activeResponse);
+          await createComponent({
+            isNamespaceEnrollable: true,
+          });
+
+          expect(findSettings().exists()).toBe(true);
+          expect(findSaasEnrollmentToggle().exists()).toBe(true);
+          expect(findTrialEligibleGuidance().exists()).toBe(false);
+        });
+      });
+    });
+
+    describe('trial-eligible guidance alert', () => {
+      beforeEach(async () => {
+        mockSecretManagerStatus.mockResolvedValue(inactiveResponse);
+        mockGetEntitlement = jest
+          .fn()
+          .mockResolvedValue(entitlementResponse({ state: 'TRIAL_ELIGIBLE' }));
+        await createComponent({
+          isNamespaceEnrollable: true,
+        });
+      });
+
+      it('links to the group secrets manager page', () => {
+        expect(findTrialEligibleGuidance().text()).toBe(
+          'To use GitLab Secrets Manager, start a trial or enable it with GitLab Credits.',
+        );
+        expect(findTrialEligibleGuidance().findComponent(GlLink).attributes('href')).toBe(
+          `/groups/${fullPath}/-/secrets`,
+        );
+      });
+
+      it('is not rendered for a non-enrollable (self-managed) group', async () => {
+        await createComponent({
+          isNamespaceEnrollable: false,
+        });
+
+        expect(findTrialEligibleGuidance().exists()).toBe(false);
+      });
+
+      it('is not rendered for a beta group, which gets the transition alert CTAs instead', async () => {
+        mockGetEntitlement = jest
+          .fn()
+          .mockResolvedValue(
+            entitlementResponse({ state: 'TRIAL_ELIGIBLE', betaWindowEligible: true }),
+          );
+        await createComponent({
+          isNamespaceEnrollable: true,
+        });
+
+        expect(findTrialEligibleGuidance().exists()).toBe(false);
+        expect(findBetaAlert().exists()).toBe(true);
+      });
+    });
+
+    // An Owner who paid for the add-on and then opted out must keep the
+    // enrollment toggle to opt back in, even with nothing provisioned --
+    // hiding it here is the dead state from
+    // https://gitlab.com/gitlab-org/gitlab/-/work_items/628207.
+    describe('when a paid top-level group is unprovisioned and opted out', () => {
+      beforeEach(async () => {
+        mockSecretManagerStatus.mockResolvedValue(inactiveResponse);
+        mockGetEnrollment = jest
+          .fn()
+          .mockResolvedValue(enrollmentStatusResponse({ enrolled: false }));
+        await createComponent({
+          isNamespaceEnrollable: true,
+        });
+      });
+
+      it('keeps the settings section and enrollment toggle visible', () => {
+        expect(findSettings().exists()).toBe(true);
+        expect(findSaasEnrollmentToggle().exists()).toBe(true);
+      });
+    });
 
     describe.each([
       { state: 'TRIAL', onDemandEnabled: false },
@@ -368,12 +694,7 @@ describe('SecretManagerSettings', () => {
           .mockResolvedValue(entitlementResponse({ state, onDemandEnabled }));
         await createComponent({
           isNamespaceEnrollable: true,
-          secretsManagerPaidExperience: true,
         });
-      });
-
-      it('keeps the provisioning toggle enabled', () => {
-        expect(findToggle().props('disabled')).toBe(false);
       });
 
       it('keeps the SaaS enrollment toggle enabled', () => {
@@ -390,30 +711,67 @@ describe('SecretManagerSettings', () => {
       await createComponent({ isNamespaceEnrollable: true });
     });
 
-    it('refetches enrollment and secrets manager status when enrollment toggle is flipped', async () => {
-      expect(mockGetEnrollment).toHaveBeenCalledTimes(1);
-      expect(mockSecretManagerStatus).toHaveBeenCalledTimes(0); // skipped since namespace is unenrolled
-      expect(findSaasEnrollmentToggle().props('isEnrolled')).toBe(false);
+    describe('when enrollment toggle is flipped', () => {
+      it('refetches enrollment and secrets manager status', async () => {
+        expect(mockGetEnrollment).toHaveBeenCalledTimes(1);
+        expect(mockSecretManagerStatus).toHaveBeenCalledTimes(0); // skipped since namespace is unenrolled
+        expect(findSaasEnrollmentToggle().props('isEnrolled')).toBe(false);
 
-      mockGetEnrollment.mockResolvedValueOnce(enrollmentStatusResponse());
-      findSaasEnrollmentToggle().vm.$emit('toggled');
-      await waitForPromises();
-      await nextTick();
+        mockGetEnrollment.mockResolvedValueOnce(enrollmentStatusResponse());
+        findSaasEnrollmentToggle().vm.$emit('toggled');
+        await waitForPromises();
+        await nextTick();
 
-      expect(mockGetEnrollment).toHaveBeenCalledTimes(2);
-      expect(mockSecretManagerStatus).toHaveBeenCalledTimes(1);
-      expect(findSaasEnrollmentToggle().props('isEnrolled')).toBe(true);
+        expect(mockGetEnrollment).toHaveBeenCalledTimes(2);
+        expect(mockSecretManagerStatus).toHaveBeenCalledTimes(1);
+        expect(findSaasEnrollmentToggle().props('isEnrolled')).toBe(true);
+      });
+    });
+  });
+
+  describe('when rendered inside a settings block', () => {
+    it('forwards hideInlineText to the enrollment toggle', async () => {
+      await createComponent({ isNamespaceEnrollable: true, hideInlineText: true });
+
+      expect(findSaasEnrollmentToggle().props('hideInlineText')).toBe(true);
+    });
+
+    describe('for a non-enrollable namespace', () => {
+      beforeEach(() => {
+        mockSecretManagerStatus.mockResolvedValue(activeResponse);
+      });
+
+      it('suppresses the inline title and description', async () => {
+        await createComponent({
+          isNamespaceEnrollable: false,
+          hideInlineText: true,
+        });
+
+        expect(findNonTlgSettingsTitle().exists()).toBe(false);
+        expect(findNonTlgSettingsDescription().exists()).toBe(false);
+      });
+    });
+  });
+
+  describe('when not rendered inside a settings block', () => {
+    beforeEach(() => {
+      mockSecretManagerStatus.mockResolvedValue(activeResponse);
+    });
+
+    it('keeps the inline title and description for a non-enrollable namespace', async () => {
+      await createComponent({
+        isNamespaceEnrollable: false,
+      });
+
+      expect(findNonTlgSettingsTitle().exists()).toBe(true);
+      expect(findNonTlgSettingsDescription().exists()).toBe(true);
     });
   });
 
   describe('when secrets manager status query receives an error', () => {
     beforeEach(async () => {
       mockSecretManagerStatus.mockResolvedValue(secretsManagerStatusErrorResponse);
-      await createComponent();
-    });
-
-    it('disables toggle', () => {
-      expect(findToggle().props('disabled')).toBe(true);
+      await createComponent({ isNamespaceEnrollable: true });
     });
 
     it('shows error message', () => {
@@ -422,6 +780,23 @@ describe('SecretManagerSettings', () => {
 
     it('does not render permission settings', () => {
       expect(findPermissionsSettings().exists()).toBe(false);
+    });
+
+    // A failed status query leaves isActive false, which hides the settings
+    // section for non-enrollable contexts. The error must not vanish with it,
+    // or the failure is silent and polling has already stopped.
+    describe('for a non-enrollable context', () => {
+      beforeEach(async () => {
+        mockSecretManagerStatus.mockResolvedValue(secretsManagerStatusErrorResponse);
+        await createComponent({
+          isNamespaceEnrollable: false,
+        });
+      });
+
+      it('hides the settings but keeps the error visible', () => {
+        expect(findSettings().exists()).toBe(false);
+        expect(findShowSettingsError().text()).toBe('Some error occurred');
+      });
     });
   });
 
@@ -432,12 +807,6 @@ describe('SecretManagerSettings', () => {
       contextProvisioningResponse: provisioningResponse,
       contextInactiveResponse: inactiveResponse,
       contextDeprovisioningResponse: deprovisioningResponse,
-      mockEnableMutation: () => mockEnableSecretManager,
-      mockDisableMutation: () => mockDisableSecretManager,
-      enableMutationResponse: initializeSecretManagerSettingsResponse,
-      disableMutationResponse: deprovisionSecretManagerSettingsResponse,
-      toastMessage: 'Secrets manager has been provisioned for this project.',
-      deprovisionedMessage: 'Secrets manager has been deprovisioned for this project.',
     },
     {
       context: ENTITY_GROUP,
@@ -445,12 +814,6 @@ describe('SecretManagerSettings', () => {
       contextProvisioningResponse: groupProvisioningResponse,
       contextInactiveResponse: groupInactiveResponse,
       contextDeprovisioningResponse: groupDeprovisioningResponse,
-      mockEnableMutation: () => mockEnableGroupSecretManager,
-      mockDisableMutation: () => mockDisableGroupSecretManager,
-      enableMutationResponse: initializeGroupSecretManagerSettingsResponse,
-      disableMutationResponse: deprovisionGroupSecretManagerSettingsResponse,
-      toastMessage: 'Secrets manager has been provisioned for this group.',
-      deprovisionedMessage: 'Secrets manager has been deprovisioned for this group.',
     },
   ])(
     '$context context',
@@ -460,41 +823,47 @@ describe('SecretManagerSettings', () => {
       contextProvisioningResponse,
       contextInactiveResponse,
       contextDeprovisioningResponse,
-      mockEnableMutation,
-      mockDisableMutation,
-      enableMutationResponse,
-      disableMutationResponse,
-      toastMessage,
-      deprovisionedMessage,
     }) => {
-      const toggleSetting = async (errors = []) => {
-        const response = enableMutationResponse(errors);
-        mockEnableMutation().mockResolvedValue(response);
-
-        findToggle().vm.$emit('change', true);
-        await waitForPromises();
-      };
-
-      const toggleDisableSetting = async (errors = []) => {
-        const response = disableMutationResponse(errors);
-        mockDisableMutation().mockResolvedValue(response);
-
-        findToggle().vm.$emit('change', false);
-        await waitForPromises();
-      };
-
       describe('when secrets manager status query receives ACTIVE status', () => {
         beforeEach(async () => {
           mockSecretManagerStatus.mockResolvedValue(contextActiveResponse);
           await createComponent({ context });
         });
 
-        it('shows active state', () => {
-          expect(findToggle().props('value')).toBe(true);
-        });
-
         it('renders permission settings', () => {
           expect(findPermissionsSettings().exists()).toBe(true);
+        });
+
+        describe('when namespace is enrolled', () => {
+          beforeEach(async () => {
+            await createComponent({ context, isNamespaceEnrollable: true });
+          });
+
+          it('renders permission settings', () => {
+            expect(findPermissionsSettings().exists()).toBe(true);
+          });
+
+          describe('when the namespace unenrolls', () => {
+            it('hides permission settings', async () => {
+              mockGetEnrollment.mockResolvedValue(enrollmentStatusResponse({ enrolled: false }));
+              findSaasEnrollmentToggle().vm.$emit('toggled');
+              await waitForPromises();
+              await nextTick();
+
+              expect(findPermissionsSettings().exists()).toBe(false);
+            });
+          });
+        });
+
+        describe('when namespace is not enrolled', () => {
+          beforeEach(async () => {
+            mockGetEnrollment.mockResolvedValue(enrollmentStatusResponse({ enrolled: false }));
+            await createComponent({ context, isNamespaceEnrollable: true });
+          });
+
+          it('does not render permission settings', () => {
+            expect(findPermissionsSettings().exists()).toBe(false);
+          });
         });
       });
 
@@ -504,12 +873,14 @@ describe('SecretManagerSettings', () => {
           await createComponent({ context });
         });
 
-        it('shows inactive state', () => {
-          expect(findToggle().props('value')).toBe(false);
-        });
-
         it('does not render permission settings', () => {
           expect(findPermissionsSettings().exists()).toBe(false);
+        });
+
+        it('stops polling for status', async () => {
+          await pollNextStatus(contextInactiveResponse);
+
+          expect(mockSecretManagerStatus).toHaveBeenCalledTimes(1);
         });
       });
 
@@ -519,13 +890,17 @@ describe('SecretManagerSettings', () => {
           await createComponent({ context });
         });
 
-        it('disables toggle and shows loading state', () => {
-          expect(findToggle().props('disabled')).toBe(true);
-          expect(findToggle().props('isLoading')).toBe(true);
-        });
-
         it('does not render permission settings', () => {
           expect(findPermissionsSettings().exists()).toBe(false);
+        });
+
+        it('keeps polling while PROVISIONING and stops once the status is ACTIVE', async () => {
+          await pollNextStatus(contextProvisioningResponse);
+          await pollNextStatus(contextActiveResponse);
+          await pollNextStatus(contextActiveResponse);
+
+          expect(mockSecretManagerStatus).toHaveBeenCalledTimes(3);
+          expect(findPermissionsSettings().exists()).toBe(true);
         });
       });
 
@@ -535,13 +910,16 @@ describe('SecretManagerSettings', () => {
           await createComponent({ context });
         });
 
-        it('disables toggle and shows loading state', () => {
-          expect(findToggle().props('disabled')).toBe(true);
-          expect(findToggle().props('isLoading')).toBe(true);
-        });
-
         it('does not render permission settings', () => {
           expect(findPermissionsSettings().exists()).toBe(false);
+        });
+
+        it('keeps polling while DEPROVISIONING and stops once the status is INACTIVE', async () => {
+          await pollNextStatus(contextDeprovisioningResponse);
+          await pollNextStatus(contextInactiveResponse);
+          await pollNextStatus(contextInactiveResponse);
+
+          expect(mockSecretManagerStatus).toHaveBeenCalledTimes(3);
         });
       });
 
@@ -551,117 +929,124 @@ describe('SecretManagerSettings', () => {
           await createComponent({ context });
         });
 
-        it('shows inactive state', () => {
-          expect(findToggle().props('disabled')).toBe(false);
-          expect(findToggle().props('value')).toBe(false);
-        });
-
         it('does not render permission settings', () => {
           expect(findPermissionsSettings().exists()).toBe(false);
         });
       });
 
-      describe('when enabling the secrets manager', () => {
+      describe('for top-level groups', () => {
         beforeEach(async () => {
-          mockSecretManagerStatus.mockResolvedValue(contextInactiveResponse);
-          await createComponent({ context });
-        });
-
-        it('sends mutation request', async () => {
-          await toggleSetting();
-
-          expect(mockEnableMutation()).toHaveBeenCalledWith({
-            fullPath,
+          await createComponent({
+            context,
+            isNamespaceEnrollable: true,
           });
         });
 
-        it('shows error message on failure and disables toggle', async () => {
-          await toggleSetting(['Error encountered']);
-
-          expect(findError().exists()).toBe(true);
-          expect(findToggle().props('disabled')).toBe(true);
-        });
-
-        it('starts polling for a new status while status is PROVISIONING', async () => {
-          expect(mockSecretManagerStatus).toHaveBeenCalledTimes(1);
-
-          await toggleSetting();
-          await pollNextStatus(contextProvisioningResponse);
-          await pollNextStatus(contextProvisioningResponse);
-          expect(mockSecretManagerStatus).toHaveBeenCalledTimes(3);
-        });
-
-        it('stops polling for status when new status is ACTIVE', async () => {
-          expect(mockSecretManagerStatus).toHaveBeenCalledTimes(1);
-
-          await toggleSetting();
-          await pollNextStatus(contextActiveResponse);
-          await pollNextStatus(contextActiveResponse);
-
-          expect(findToggle().props('value')).toBe(true);
-          expect(mockSecretManagerStatus).toHaveBeenCalledTimes(2);
-        });
-
-        it('shows toast message on success', async () => {
-          await toggleSetting();
-          await pollNextStatus(contextActiveResponse);
-
-          expect(showToast).toHaveBeenCalledWith(toastMessage);
+        it('does not show non-tlg settings title', () => {
+          expect(findNonTlgSettingsTitle().exists()).toBe(false);
+          expect(findNonTlgSettingsDescription().exists()).toBe(false);
         });
       });
 
-      describe('when disabling the secrets manager', () => {
-        beforeEach(async () => {
-          mockSecretManagerStatus.mockResolvedValue(contextActiveResponse);
-          await createComponent({ context });
-          mockDisableMutation().mockClear();
-        });
+      describe('for subgroups and projects', () => {
+        describe('when secrets manager is provisioned', () => {
+          beforeEach(async () => {
+            mockSecretManagerStatus.mockResolvedValue(contextActiveResponse);
+            await createComponent({
+              context,
+              isNamespaceEnrollable: false,
+            });
+          });
 
-        it('sends mutation request', async () => {
-          await toggleDisableSetting();
-
-          expect(mockDisableMutation()).toHaveBeenCalledWith({
-            fullPath,
+          it('shows non-tlg settings title', () => {
+            expect(findNonTlgSettingsTitle().exists()).toBe(true);
+            expect(findNonTlgSettingsDescription().exists()).toBe(true);
           });
         });
 
-        it('shows error message on failure and disables toggle', async () => {
-          await toggleDisableSetting(['Error encountered']);
+        describe('when secrets manager is not provisioned', () => {
+          beforeEach(() => {
+            mockSecretManagerStatus.mockResolvedValue(contextInactiveResponse);
+          });
 
-          expect(findError().exists()).toBe(true);
-          expect(findToggle().props('disabled')).toBe(true);
-        });
+          describe('when no trial or paid add-on is selected', () => {
+            beforeEach(async () => {
+              mockGetEntitlement = jest
+                .fn()
+                .mockResolvedValue(entitlementResponse({ state: 'TRIAL_ELIGIBLE' }));
+              await createComponent({
+                context,
+                isNamespaceEnrollable: false,
+              });
+            });
 
-        it('starts polling for a new status while status is DEPROVISIONING', async () => {
-          expect(mockSecretManagerStatus).toHaveBeenCalledTimes(1);
+            it('hide secrets manager settings', () => {
+              expect(findSettings().exists()).toBe(false);
+            });
+          });
 
-          await toggleDisableSetting();
-          await pollNextStatus(contextDeprovisioningResponse);
-          await pollNextStatus(contextDeprovisioningResponse);
-          expect(mockSecretManagerStatus).toHaveBeenCalledTimes(3);
-        });
+          // There is nothing to act on: the enrollment toggle only renders for
+          // enrollable (SaaS top-level group) namespaces.
+          describe('when a trial or paid add-on is selected', () => {
+            beforeEach(async () => {
+              await createComponent({
+                context,
+                isNamespaceEnrollable: false,
+              });
+            });
 
-        it('stops polling for status when new status is INACTIVE', async () => {
-          expect(mockSecretManagerStatus).toHaveBeenCalledTimes(1);
-
-          await toggleDisableSetting();
-          await pollNextStatus(contextDeprovisioningResponse);
-          await pollNextStatus(contextInactiveResponse);
-
-          expect(findToggle().props('value')).toBe(false);
-          expect(mockSecretManagerStatus).toHaveBeenCalledTimes(3);
-        });
-
-        it('shows toast message on success', async () => {
-          await toggleDisableSetting();
-          await pollNextStatus(contextDeprovisioningResponse);
-          await pollNextStatus(contextInactiveResponse);
-
-          expect(showToast).toHaveBeenCalledWith(deprovisionedMessage);
+            it('hides secrets manager settings', () => {
+              expect(findSettings().exists()).toBe(false);
+            });
+          });
         });
       });
     },
   );
+
+  describe('permissions table when the entitlement is INELIGIBLE', () => {
+    beforeEach(() => {
+      mockGetEntitlement = jest
+        .fn()
+        .mockResolvedValue(entitlementResponse({ state: 'INELIGIBLE' }));
+    });
+
+    describe('for a top-level group', () => {
+      beforeEach(async () => {
+        mockSecretManagerStatus.mockResolvedValue(groupActiveResponse);
+        mockGetEnrollment = jest
+          .fn()
+          .mockResolvedValue(enrollmentStatusResponse({ enrolled: true }));
+        await createComponent({ context: ENTITY_GROUP, isNamespaceEnrollable: true });
+      });
+
+      it('hides the table', () => {
+        expect(findPermissionsSettings().exists()).toBe(false);
+      });
+    });
+
+    describe('for a subgroup', () => {
+      beforeEach(async () => {
+        mockSecretManagerStatus.mockResolvedValue(groupActiveResponse);
+        await createComponent({ context: ENTITY_GROUP, isNamespaceEnrollable: false });
+      });
+
+      it('hides the table', () => {
+        expect(findPermissionsSettings().exists()).toBe(false);
+      });
+    });
+
+    describe('for a project', () => {
+      beforeEach(async () => {
+        mockSecretManagerStatus.mockResolvedValue(activeResponse);
+        await createComponent({ context: ENTITY_PROJECT, isNamespaceEnrollable: false });
+      });
+
+      it('keeps the table', () => {
+        expect(findPermissionsSettings().exists()).toBe(true);
+      });
+    });
+  });
 
   describe('when OpenBao is unhealthy', () => {
     beforeEach(async () => {
@@ -670,16 +1055,12 @@ describe('SecretManagerSettings', () => {
       await createComponent();
     });
 
-    it('disables the toggle', () => {
-      expect(findToggle().props('disabled')).toBe(true);
-    });
-
     it('shows the unhealthy alert', () => {
       expect(findOpenbaoUnhealthyAlert().exists()).toBe(true);
       expect(findOpenbaoUnhealthyAlert().findComponent(GlAlert).props('variant')).toBe('danger');
     });
 
-    it('hides permissions settings even when active', () => {
+    it('hides permissions settings even if the status is active', () => {
       expect(findPermissionsSettings().exists()).toBe(false);
     });
   });
@@ -691,10 +1072,6 @@ describe('SecretManagerSettings', () => {
       await createComponent();
     });
 
-    it('disables the toggle', () => {
-      expect(findToggle().props('disabled')).toBe(true);
-    });
-
     it('shows the unhealthy alert', () => {
       expect(findOpenbaoUnhealthyAlert().exists()).toBe(true);
     });
@@ -702,7 +1079,7 @@ describe('SecretManagerSettings', () => {
 
   describe('when OpenBao is healthy', () => {
     beforeEach(async () => {
-      mockSecretManagerStatus.mockResolvedValue(inactiveResponse);
+      mockSecretManagerStatus.mockResolvedValue(activeResponse);
       await createComponent();
     });
 
@@ -710,8 +1087,8 @@ describe('SecretManagerSettings', () => {
       expect(findOpenbaoUnhealthyAlert().exists()).toBe(false);
     });
 
-    it('does not disable the toggle due to health', () => {
-      expect(findToggle().props('disabled')).toBe(false);
+    it('renders permission settings', () => {
+      expect(findPermissionsSettings().exists()).toBe(true);
     });
   });
 });

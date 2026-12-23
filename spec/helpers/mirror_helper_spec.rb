@@ -3,6 +3,13 @@
 require 'spec_helper'
 
 RSpec.describe MirrorHelper, feature_category: :source_code_management do
+  describe '#mirror_settings_unavailable_message' do
+    it 'explains that only administrators can change mirror settings' do
+      expect(helper.mirror_settings_unavailable_message)
+        .to eq('Mirror settings are only available to GitLab administrators.')
+    end
+  end
+
   describe '#remote_mirrors_table_data' do
     let(:remote_mirror) do
       build_stubbed(:remote_mirror,

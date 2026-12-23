@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe Clusters::DestroyService, feature_category: :deployment_management do
   describe '#execute' do
-    subject { described_class.new(cluster.user, params).execute(cluster) }
+    subject(:execute) { described_class.new(cluster.user, params).execute(cluster) }
 
     let!(:cluster) { create(:cluster, :project, :provided_by_user) }
 
@@ -12,11 +12,11 @@ RSpec.describe Clusters::DestroyService, feature_category: :deployment_managemen
       shared_examples 'only removes cluster' do
         it 'does not start cleanup' do
           expect(cluster).not_to receive(:start_cleanup)
-          subject
+          execute
         end
 
         it 'destroys the cluster' do
-          subject
+          execute
           expect { cluster.reload }.to raise_error ActiveRecord::RecordNotFound
         end
       end
@@ -41,12 +41,12 @@ RSpec.describe Clusters::DestroyService, feature_category: :deployment_managemen
         end
 
         it 'does not destroy cluster' do
-          subject
+          execute
           expect(Clusters::Cluster.where(id: cluster.id).exists?).not_to be_falsey
         end
 
         it 'transition cluster#cleanup_status from cleanup_not_started to cleanup_removing_project_namespaces' do
-          expect { subject }.to change { cluster.cleanup_status_name }
+          expect { execute }.to change { cluster.cleanup_status_name }
             .from(:cleanup_not_started)
             .to(:cleanup_removing_project_namespaces)
         end

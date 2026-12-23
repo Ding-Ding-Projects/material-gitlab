@@ -7,21 +7,21 @@ class Groups::SamlProvidersController < Groups::ApplicationController
   include SafeFormatHelper
 
   before_action :require_top_level_group
-  before_action :authorize_manage_saml!
+  before_action :authorize_read_saml_sso_setting!, only: :show
+  before_action :authorize_update_saml_sso_setting!, only: [:create, :update, :update_microsoft_application]
   before_action :check_group_saml_available!
   before_action :check_group_saml_configured
   before_action :check_microsoft_group_sync_available, only: [:update_microsoft_application]
   before_action :find_or_initialize_microsoft_application, only: [:show, :update_microsoft_application]
+  before_action :load_scim_token_url, only: [:show, :create, :update]
 
   feature_category :system_access
+
+  helper_method :persisted_saml_provider_enabled?
 
   def show
     @saml_provider = @group.saml_provider || @group.build_saml_provider
     @saml_response_check = load_test_response if @saml_provider.persisted?
-
-    scim_token = GroupScimAuthAccessToken.find_by_group_id(@group.id)
-
-    @scim_token_url = scim_token.as_entity_json[:scim_api_url] if scim_token
   end
 
   def create
@@ -59,6 +59,16 @@ class Groups::SamlProvidersController < Groups::ApplicationController
   end
 
   private
+
+  def persisted_saml_provider_enabled?
+    @saml_provider.persisted? && @saml_provider.enabled_in_database
+  end
+
+  def load_scim_token_url
+    scim_token = GroupScimAuthAccessToken.find_by_group_id(@group.id)
+
+    @scim_token_url = scim_token.as_entity_json[:scim_api_url] if scim_token
+  end
 
   def load_test_response
     test_response = Gitlab::Auth::GroupSaml::ResponseStore.new(session.id).get_raw

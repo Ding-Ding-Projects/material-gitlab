@@ -13,8 +13,12 @@ module Authn
     scope :latest_per_application, -> do
       select('DISTINCT ON (client_id) oauth_consents.*').order(:client_id, created_at: :desc)
     end
-    scope :preload_application, -> { preload(:application) }
-    scope :with_application, -> { joins(:application) }
+    scope :preload_application, -> { preload(application: :owner) }
+
+    # The application as IAM describes it, for a consent whose application was
+    # registered on another cell and has no local row. Set per request by the
+    # Authorized applications page, never persisted.
+    attr_accessor :remote_application
 
     validates :client_id, presence: true
     validates :consent_challenge, presence: true, uniqueness: true
@@ -22,9 +26,13 @@ module Authn
     validates :requested_scopes, presence: true
     validate :cannot_update_terminal_consent, on: :update
 
-    def self.revoke_authorized_for(client_id:, user: nil)
+    # before: read by RevokeService just before it asked IAM to revoke the pair's
+    # tokens. A consent created at or after it may belong to an authorization IAM
+    # did not touch, so it stays authorized.
+    def self.revoke_authorized_for(client_id:, user: nil, before: nil)
       scope = authorized.where(client_id: client_id)
       scope = scope.where(user: user) if user
+      scope = scope.where(created_at: ...before) if before
       scope.update_all(status: statuses[:revoked], updated_at: Time.current)
     end
 

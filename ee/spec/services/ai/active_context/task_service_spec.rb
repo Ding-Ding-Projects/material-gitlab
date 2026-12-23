@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::ActiveContext::TaskService, feature_category: :global_search do
+RSpec.describe Ai::ActiveContext::TaskService, feature_category: :semantic_code_search do
   let_it_be(:connection) { create(:ai_active_context_connection) }
 
   let(:service) { described_class.new }

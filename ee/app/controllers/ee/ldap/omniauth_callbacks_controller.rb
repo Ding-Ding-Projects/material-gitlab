@@ -17,7 +17,7 @@ module EE
       def fail_login(user)
         # This is the same implementation as EE::OmniauthCallbacksController#fail_login but we need to add it here since
         # we're overriding Ldap::OmniauthCallbacksController#fail_login, not EE::OmniauthCallbacksController#fail_login.
-        log_failed_login(user.username, oauth['provider'])
+        log_failed_login(user, oauth['provider'])
 
         super
       end
@@ -33,7 +33,7 @@ module EE
 
       def show_ldap_sync_flash
         flash[:notice] = _('LDAP sync in progress. This could take a few minutes. '\
-                         'Refresh the page to see the changes.')
+          'Refresh the page to see the changes.')
       end
     end
   end

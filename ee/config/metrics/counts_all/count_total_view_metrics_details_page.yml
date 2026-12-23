@@ -3,7 +3,7 @@ key_path: counts.count_total_view_metrics_details_page
 description: Total count of users who visited metrics details page
 product_group: platform_insights
 product_categories:
-- observability
+- incident_management
 performance_indicator_type: []
 value_type: number
 status: active

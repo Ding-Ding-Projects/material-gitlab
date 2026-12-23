@@ -1,24 +1,28 @@
 <script>
 import { computed } from 'vue';
-import { GlCollapsibleListbox, GlTooltipDirective, GlSkeletonLoader } from '@gitlab/ui';
+import { GlBadge, GlTab, GlTabs, GlSkeletonLoader } from '@gitlab/ui';
 import emptyTodosAllDoneSvg from '@gitlab/svgs/dist/illustrations/status/status-success-sm.svg';
 import emptyTodosFilteredSvg from '@gitlab/svgs/dist/illustrations/search-sm.svg';
-import { s__ } from '~/locale';
+import { n__, s__, sprintf } from '~/locale';
 import { InternalEvents } from '~/tracking';
 import { dashboardTodosPath } from '~/lib/utils/path_helpers/dashboard';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import {
-  TABS_INDICES,
   TODO_ACTION_TYPE_BUILD_FAILED,
-  TODO_ACTION_TYPE_DIRECTLY_ADDRESSED,
   TODO_ACTION_TYPE_ASSIGNED,
-  TODO_ACTION_TYPE_MENTIONED,
   TODO_ACTION_TYPE_REVIEW_REQUESTED,
+  TODO_ACTION_TYPE_REVIEW_SUBMITTED,
   TODO_ACTION_TYPE_UNMERGEABLE,
+  REVIEW_SUBMITTED_ACTIONS,
 } from '~/todos/constants';
 import TodoItem from '~/todos/components/todo_item.vue';
 import getTodosQuery from '~/todos/components/queries/get_todos.query.graphql';
+import { HOMEPAGE_MARK_TODOS_LOADED } from '~/performance/constants';
+import getTodosCountsQuery from '../graphql/queries/todos_widget_counts.query.graphql';
+import { markHomepageWidgetLoaded } from '../utils/performance';
+import { LIGHTWEIGHT_QUERIES_BATCH_KEY } from '../constants';
 import {
+  EVENT_FILTER_TODOS_ON_HOMEPAGE,
   EVENT_USER_FOLLOWS_LINK_ON_HOMEPAGE,
   TRACKING_LABEL_TODO_ITEMS,
   TRACKING_PROPERTY_ALL_TODOS,
@@ -27,39 +31,45 @@ import BaseWidget from './base_widget.vue';
 
 const N_TODOS = 5;
 const N_TODOS_FETCH = 15;
+// Above this the badge reads "5+", so a long to-do list never widens the tab.
+const N_BADGE_MAX = 5;
 
 const FILTER_OPTIONS = [
   {
+    countKey: null,
     value: null,
-    text: s__('Todos|Everything'),
-    description: s__('Todos|All your pending to-do items across GitLab.'),
+    text: s__('Todos|All'),
+    trackingValue: 'everything',
   },
   {
-    value: TODO_ACTION_TYPE_ASSIGNED,
-    text: s__('Todos|Assignments'),
-    description: s__('Todos|Items assigned to you.'),
-  },
-  {
-    value: `${TODO_ACTION_TYPE_MENTIONED};${TODO_ACTION_TYPE_DIRECTLY_ADDRESSED}`,
-    text: s__('Todos|Mentions'),
-    description: s__('Todos|Items where you were mentioned (@username).'),
-  },
-  {
-    value: TODO_ACTION_TYPE_BUILD_FAILED,
-    text: s__('Todos|Failed builds'),
-    description: s__('Todos|Merge requests with failed pipelines.'),
-  },
-  {
-    value: TODO_ACTION_TYPE_UNMERGEABLE,
-    text: s__('Todos|Unmergeable changes'),
-    description: s__(
-      'Todos|Merge requests that cannot be merged due to conflicts or other issues.',
-    ),
-  },
-  {
+    countKey: 'reviewRequested',
     value: TODO_ACTION_TYPE_REVIEW_REQUESTED,
-    text: s__('Todos|Requested reviews'),
-    description: s__('Todos|Merge requests that require your review or approval.'),
+    text: s__('Todos|Review requested'),
+    trackingValue: TODO_ACTION_TYPE_REVIEW_REQUESTED,
+  },
+  {
+    countKey: 'assigned',
+    value: TODO_ACTION_TYPE_ASSIGNED,
+    text: s__('Todos|Assigned'),
+    trackingValue: TODO_ACTION_TYPE_ASSIGNED,
+  },
+  {
+    countKey: 'buildFailed',
+    value: TODO_ACTION_TYPE_BUILD_FAILED,
+    text: s__('Todos|Build failed'),
+    trackingValue: TODO_ACTION_TYPE_BUILD_FAILED,
+  },
+  {
+    countKey: 'unmergeable',
+    value: TODO_ACTION_TYPE_UNMERGEABLE,
+    text: s__('Todos|Unmergeable'),
+    trackingValue: TODO_ACTION_TYPE_UNMERGEABLE,
+  },
+  {
+    countKey: 'reviewSubmitted',
+    value: TODO_ACTION_TYPE_REVIEW_SUBMITTED,
+    text: s__('Todos|Review submitted'),
+    trackingValue: TODO_ACTION_TYPE_REVIEW_SUBMITTED,
   },
 ];
 
@@ -67,17 +77,15 @@ export default {
   name: 'TodosWidget',
   components: {
     TodoItem,
-    GlCollapsibleListbox,
+    GlBadge,
+    GlTab,
+    GlTabs,
     GlSkeletonLoader,
     BaseWidget,
-  },
-  directives: {
-    GlTooltip: GlTooltipDirective,
   },
   mixins: [InternalEvents.mixin()],
   provide() {
     return {
-      currentTab: TABS_INDICES.pending,
       currentTime: new Date(),
       currentUserId: computed(() => this.currentUserId),
     };
@@ -85,7 +93,8 @@ export default {
   data() {
     return {
       currentUserId: null,
-      filter: null,
+      activeTabIndex: 0,
+      counts: {},
       todos: [],
       showLoading: true,
       hasError: false,
@@ -95,9 +104,22 @@ export default {
     todoTrackingContext() {
       return { source: 'personal_homepage' };
     },
-    selectedFilterText() {
-      const selectedOption = FILTER_OPTIONS.find((option) => option.value === this.filter);
-      return selectedOption ? selectedOption.text : s__('Todos|All');
+    activeOption() {
+      return FILTER_OPTIONS[this.activeTabIndex];
+    },
+    filter() {
+      return this.activeOption.value;
+    },
+    // The "Review submitted" tab covers every review action, whatever decision it names.
+    filterActions() {
+      if (!this.filter) return null;
+
+      return this.filter === TODO_ACTION_TYPE_REVIEW_SUBMITTED
+        ? REVIEW_SUBMITTED_ACTIONS
+        : this.filter.split(';');
+    },
+    isFiltered() {
+      return Boolean(this.filter);
     },
     displayedTodos() {
       return this.todos.slice(0, N_TODOS);
@@ -113,27 +135,79 @@ export default {
         return {
           first: N_TODOS_FETCH,
           state: ['pending'],
-          action: this.filter ? this.filter.split(';') : null,
+          action: this.filterActions,
         };
       },
-      update({ currentUser: { id, todos: { nodes = [] } } = {} }) {
-        this.currentUserId = id;
+      update({ currentUser }) {
+        this.currentUserId = currentUser?.id;
         this.showLoading = false;
+        markHomepageWidgetLoaded(HOMEPAGE_MARK_TODOS_LOADED);
 
-        return nodes;
+        return currentUser?.todos?.nodes ?? [];
       },
       error(error) {
         Sentry.captureException(error);
         this.showLoading = false;
         this.hasError = true;
+        markHomepageWidgetLoaded(HOMEPAGE_MARK_TODOS_LOADED);
+      },
+    },
+    counts: {
+      query: getTodosCountsQuery,
+      variables() {
+        return { limit: N_BADGE_MAX, reviewSubmittedActions: REVIEW_SUBMITTED_ACTIONS };
+      },
+      context: {
+        batchKey: LIGHTWEIGHT_QUERIES_BATCH_KEY,
+      },
+      update({ currentUser } = {}) {
+        return currentUser ?? {};
+      },
+      error(error) {
+        Sentry.captureException(error);
       },
     },
   },
   methods: {
+    countFor(countKey) {
+      return countKey ? this.counts[countKey]?.count : undefined;
+    },
+    hasCount(countKey) {
+      return this.countFor(countKey) !== undefined;
+    },
+    // The limited count returns N_BADGE_MAX + 1 for anything above the cap, so
+    // the exact total is unknown past that point.
+    isCapped(countKey) {
+      return this.countFor(countKey) > N_BADGE_MAX;
+    },
+    badgeText(countKey) {
+      return this.isCapped(countKey) ? `${N_BADGE_MAX}+` : `${this.countFor(countKey)}`;
+    },
+    countSrText(countKey) {
+      if (this.isCapped(countKey)) {
+        return sprintf(s__('Todos|More than %{count} to-do items'), { count: N_BADGE_MAX });
+      }
+
+      return n__('%d to-do item', '%d to-do items', this.countFor(countKey));
+    },
     reload() {
       this.showLoading = true;
       this.hasError = false;
+      this.refetch();
+    },
+    refetch() {
       this.$apollo.queries.todos.refetch();
+      this.$apollo.queries.counts.refetch();
+    },
+    handleTabChange(index) {
+      if (index === this.activeTabIndex || index < 0) return;
+
+      this.activeTabIndex = index;
+      this.showLoading = true;
+
+      this.trackEvent(EVENT_FILTER_TODOS_ON_HOMEPAGE, {
+        property: this.activeOption.trackingValue,
+      });
     },
     handleViewAllClick() {
       this.trackEvent(EVENT_USER_FOLLOWS_LINK_ON_HOMEPAGE, {
@@ -150,74 +224,87 @@ export default {
 </script>
 
 <template>
-  <base-widget data-testid="homepage-todos-widget" @visible="reload">
-    <div class="gl-mb-2 gl-flex gl-items-center gl-justify-between gl-gap-2">
-      <div class="gl-flex gl-items-center gl-gap-2">
-        <h2 class="gl-heading-4 gl-m-0 gl-grow">{{ __('Items that need your attention') }}</h2>
-      </div>
+  <base-widget class="homepage-todos-widget" data-testid="homepage-todos-widget" @visible="reload">
+    <h2 class="gl-heading-4 gl-mb-2">{{ __('Items that need your attention') }}</h2>
 
-      <gl-collapsible-listbox
-        v-if="!hasError"
-        v-model="filter"
-        :items="$options.FILTER_OPTIONS"
-        :toggle-text="selectedFilterText"
-      >
-        <template #list-item="{ item }">
-          <div class="gl-flex gl-w-full gl-flex-col gl-gap-1">
-            <div class="gl-font-weight-semibold gl-text-default">{{ item.text }}</div>
-            <div class="gl-line-height-normal gl-text-sm gl-text-subtle">
-              {{ item.description }}
-            </div>
-          </div>
-        </template>
-      </gl-collapsible-listbox>
-    </div>
-
-    <p v-if="hasError" class="gl-mb-3">
+    <p v-if="hasError" class="gl-mb-0">
       {{
         s__(
           'HomePageTodosWidget|Your to-do items are not available. Please refresh the page to try again.',
         )
       }}
     </p>
-    <template v-else>
-      <div
-        v-if="showLoading && $apollo.queries.todos.loading"
-        class="gl-flex gl-flex-col gl-gap-y-4 gl-py-4"
-      >
-        <div v-for="i in 5" :key="i" class="gl-flex gl-items-center gl-justify-between">
-          <gl-skeleton-loader :width="300" :lines="2" />
-          <gl-skeleton-loader :width="50" :lines="1" :equal-width-lines="true" />
-        </div>
-      </div>
 
-      <div
-        v-else-if="!$apollo.queries.todos.loading && !todos.length && !filter"
-        class="gl-flex gl-items-center gl-gap-5 gl-rounded-lg gl-p-4"
+    <template v-else>
+      <gl-tabs
+        :value="activeTabIndex"
+        nav-class="gl-flex-nowrap"
+        content-class="!gl-pb-0"
+        @input="handleTabChange"
       >
-        <img class="gl-h-11" aria-hidden="true" :src="$options.emptyTodosAllDoneSvg" />
-        <span>
-          <strong>{{ __('Good job!') }}</strong>
-          {{ __('All your to-do items are done.') }}
-        </span>
-      </div>
-      <div
-        v-else-if="!$apollo.queries.todos.loading && !todos.length && filter"
-        class="gl-flex gl-items-center gl-gap-5 gl-rounded-lg gl-p-4"
-      >
-        <img class="gl-h-11" aria-hidden="true" :src="$options.emptyTodosFilteredSvg" />
-        <span>{{ __('Sorry, your filter produced no results') }}</span>
-      </div>
-      <ol v-else class="gl-m-0 gl-list-none gl-p-0">
-        <todo-item
-          v-for="todo in displayedTodos"
-          :key="todo.id"
-          class="-gl-mx-3 gl-rounded-lg gl-border-b-0 !gl-px-3 gl-py-4"
-          :todo="todo"
-          :tracking-additional="todoTrackingContext"
-          @change="$apollo.queries.todos.refetch()"
-        />
-      </ol>
+        <gl-tab
+          v-for="option in $options.FILTER_OPTIONS"
+          :key="option.trackingValue"
+          lazy
+          title-item-class="gl-shrink-0"
+          title-link-class="gl-whitespace-nowrap"
+        >
+          <template #title>
+            <span>{{ option.text }}</span>
+            <gl-badge
+              v-if="hasCount(option.countKey)"
+              class="gl-tab-counter-badge"
+              variant="neutral"
+              aria-hidden="true"
+              data-testid="tab-count"
+              >{{ badgeText(option.countKey) }}</gl-badge
+            >
+            <span v-if="hasCount(option.countKey)" class="gl-sr-only">{{
+              countSrText(option.countKey)
+            }}</span>
+          </template>
+
+          <div
+            v-if="showLoading && $apollo.queries.todos.loading"
+            class="gl-flex gl-flex-col gl-gap-y-4 gl-py-4"
+          >
+            <div v-for="i in 5" :key="i" class="gl-flex gl-items-center gl-justify-between">
+              <gl-skeleton-loader :width="300" :lines="2" />
+              <gl-skeleton-loader :width="50" :lines="1" :equal-width-lines="true" />
+            </div>
+          </div>
+
+          <div
+            v-else-if="!$apollo.queries.todos.loading && !todos.length && !isFiltered"
+            class="gl-flex gl-items-center gl-gap-5 gl-rounded-lg gl-p-4"
+          >
+            <img class="gl-h-11" aria-hidden="true" :src="$options.emptyTodosAllDoneSvg" />
+            <span>
+              <strong>{{ __('Good job!') }}</strong>
+              {{ __('All your to-do items are done.') }}
+            </span>
+          </div>
+
+          <div
+            v-else-if="!$apollo.queries.todos.loading && !todos.length && isFiltered"
+            class="gl-flex gl-items-center gl-gap-5 gl-rounded-lg gl-p-4"
+          >
+            <img class="gl-h-11" aria-hidden="true" :src="$options.emptyTodosFilteredSvg" />
+            <span>{{ __('Sorry, your filter produced no results') }}</span>
+          </div>
+
+          <ol v-else class="gl-m-0 gl-list-none gl-p-0">
+            <todo-item
+              v-for="todo in displayedTodos"
+              :key="todo.id"
+              class="-gl-mx-3 gl-rounded-lg gl-border-b-0 !gl-px-3 gl-py-4"
+              :todo="todo"
+              :tracking-additional="todoTrackingContext"
+              @change="refetch"
+            />
+          </ol>
+        </gl-tab>
+      </gl-tabs>
 
       <div class="gl-pt-3">
         <a :href="todosPath" @click="handleViewAllClick">{{ __('All to-do items') }}</a>

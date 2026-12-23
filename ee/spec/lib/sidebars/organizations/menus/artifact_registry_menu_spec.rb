@@ -3,47 +3,167 @@
 require 'spec_helper'
 
 RSpec.describe Sidebars::Organizations::Menus::ArtifactRegistryMenu, feature_category: :artifact_registry do
-  # rubocop:disable RSpec/FactoryBot/AvoidCreate -- read_artifact_registry policy checks organization membership, which requires persisted records
+  # rubocop:disable RSpec/FactoryBot/AvoidCreate -- read_artifact_central policy checks organization membership, which requires persisted records
   let_it_be(:organization) { create(:organization) }
-  let_it_be(:user) { create(:user) }
+  let_it_be(:member) { create(:user) }
+  let_it_be(:owner) { create(:user) }
 
+  let(:user) { member }
   let(:context) { Sidebars::Context.new(current_user: user, container: organization) }
+  let(:mapping) { nil }
+  let(:resolved) { nil }
 
   subject(:menu) { described_class.new(context) }
 
-  describe '#render?' do
-    subject { menu.render? }
+  before_all do
+    create(:organization_user, organization: organization, user: member)
+    create(:organization_owner, organization: organization, user: owner)
+  end
 
-    context 'when the feature flag is enabled and the user can read the artifact registry' do
-      before do
-        create(:organization_user, organization: organization, user: user)
+  before do
+    allow(organization).to receive(:artifact_registry_namespace_mapping).and_return(mapping)
+    allow(mapping).to receive(:registry).and_return(resolved) if mapping
+  end
+
+  def registry(status:, slug: 'my-registry')
+    ArtifactRegistry::NamespaceMapping::Registry.new(slug: slug, status: status, created_at: nil)
+  end
+
+  shared_examples 'a hidden menu' do
+    it 'renders nothing' do
+      expect(menu.render?).to be false
+    end
+  end
+
+  shared_examples 'an area expanding to the setup page' do
+    it 'expands to a setup item so the sidebar lists it below Pinned', :aggregate_failures do
+      expect(menu.render?).to be true
+      expect(menu.renderable_items.size).to eq(1)
+
+      item = menu.renderable_items.first
+      path = "/o/#{organization.path}/-/artifact_central"
+
+      expect(item.title).to eq(s_('ArtifactRegistry|Set up Artifact Central'))
+      expect(item.link).to eq(path)
+      expect(item.active_routes).to eq(controller: 'organizations/artifact_registry')
+      expect(menu.link).to eq(path)
+      expect(menu.active_routes).to eq({})
+      expect(menu.serialize_for_super_sidebar[:items]).to contain_exactly(
+        a_hash_including(id: :artifact_registry_setup, link: path)
+      )
+    end
+  end
+
+  shared_examples 'an area expanding to Repositories' do
+    it 'expands to a Repositories item on the resolved handle', :aggregate_failures do
+      expect(menu.render?).to be true
+      expect(menu.renderable_items.size).to eq(1)
+
+      item = menu.renderable_items.first
+      path = "/o/#{organization.path}/-/artifact_central/my-registry/repositories"
+
+      expect(item.title).to eq('Repositories')
+      expect(item.link).to eq(path)
+      expect(item.active_routes).to eq(controller: 'organizations/artifact_registry_repositories')
+      expect(menu.link).to eq(path)
+      expect(menu.active_routes).to eq({})
+    end
+  end
+
+  describe 'the state table' do
+    context 'with no mapping row' do
+      context 'when the viewer holds the update ability' do
+        let(:user) { owner }
+
+        it_behaves_like 'an area expanding to the setup page'
       end
 
-      it { is_expected.to be true }
-
-      context 'when the feature flag is disabled' do
-        before do
-          stub_feature_flags(artifact_registry_ui: false)
-        end
-
-        it { is_expected.to be false }
+      context 'when the viewer holds only the read ability' do
+        it_behaves_like 'a hidden menu'
       end
     end
 
-    context 'when the user cannot read the artifact registry' do
-      it { is_expected.to be false }
+    context 'with a mapping row' do
+      let(:mapping) { build_stubbed(:artifact_registry_namespace_mapping, organization: organization) }
+
+      context 'when the handle resolves' do
+        %w[active suspended disabled blocked something-unrecognized].each do |status|
+          context "when the status is #{status}" do
+            let(:resolved) { registry(status: status) }
+
+            it_behaves_like 'an area expanding to Repositories'
+          end
+        end
+
+        context 'when the viewer holds the update ability' do
+          let(:user) { owner }
+          let(:resolved) { registry(status: 'active') }
+
+          it_behaves_like 'an area expanding to Repositories'
+        end
+      end
+
+      context 'when the status is unknown, which carries no handle' do
+        let(:resolved) do
+          registry(status: ArtifactRegistry::NamespaceMapping::UNKNOWN_STATUS, slug: nil)
+        end
+
+        it_behaves_like 'a hidden menu'
+      end
+
+      context 'when the resolution failed' do
+        let(:resolved) { ArtifactRegistry::NamespaceMapping::ResolutionFailure.new(error_class: 'x') }
+
+        it_behaves_like 'a hidden menu'
+      end
+
+      context 'when the resolution failed for a viewer holding the update ability' do
+        let(:user) { owner }
+        let(:resolved) { ArtifactRegistry::NamespaceMapping::ResolutionFailure.new(error_class: 'x') }
+
+        it_behaves_like 'a hidden menu'
+      end
+    end
+  end
+
+  describe 'resolution ordering' do
+    let(:mapping) { build_stubbed(:artifact_registry_namespace_mapping, organization: organization) }
+    let(:resolved) { registry(status: 'active') }
+
+    shared_examples 'a gate that resolves nothing' do
+      it 'hides the area without resolving against Artifact Registry', :aggregate_failures do
+        expect(mapping).not_to receive(:registry)
+
+        expect(menu.render?).to be false
+      end
+    end
+
+    context 'when the feature flag is disabled' do
+      before do
+        stub_feature_flags(artifact_registry_ui: false)
+      end
+
+      it_behaves_like 'a gate that resolves nothing'
+    end
+
+    context 'when the viewer cannot read the artifact registry' do
+      let(:user) { create(:user) }
+
+      it_behaves_like 'a gate that resolves nothing'
     end
 
     context 'when there is no current user' do
-      let(:context) { Sidebars::Context.new(current_user: nil, container: organization) }
+      let(:user) { nil }
 
-      it { is_expected.to be false }
+      it_behaves_like 'a gate that resolves nothing'
     end
+
+    it_behaves_like 'a surface gated on a configured Artifact Registry base URL', 'a gate that resolves nothing'
   end
 
   describe '#title' do
     it 'is the Artifact registry navigation area title' do
-      expect(menu.title).to eq(s_('ArtifactRegistry|Artifact registry'))
+      expect(menu.title).to eq(s_('ArtifactRegistry|Artifact Central'))
     end
   end
 
@@ -55,23 +175,6 @@ RSpec.describe Sidebars::Organizations::Menus::ArtifactRegistryMenu, feature_cat
 
   describe '#pick_into_super_sidebar?' do
     it { expect(menu.pick_into_super_sidebar?).to be true }
-  end
-
-  describe 'the Repositories menu item' do
-    before do
-      create(:organization_user, organization: organization, user: user)
-    end
-
-    it 'is the only item and links to the slug-scoped repositories path', :aggregate_failures do
-      expect(menu.renderable_items.size).to eq(1)
-
-      item = menu.renderable_items.first
-
-      expect(item.title).to eq('Repositories')
-      expect(item.link).to eq(
-        "/o/#{organization.path}/-/artifact_registry/#{Organizations::ArtifactRegistry::STUB_SLUG}/repositories"
-      )
-    end
   end
 end
 # rubocop:enable RSpec/FactoryBot/AvoidCreate

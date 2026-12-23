@@ -6,10 +6,8 @@ export const stateToComponentMap = {
   readyToMerge: 'mr-widget-ready-to-merge',
   nothingToMerge: 'mr-widget-nothing-to-merge',
   archived: 'mr-widget-archived',
-  checking: 'mr-widget-checking',
   preparing: 'mr-widget-preparing',
   pipelineFailed: 'mr-widget-pipeline-failed',
-  failedToMerge: 'mr-widget-failed-to-merge',
   shaMismatch: 'sha-mismatch',
   mergeChecksFailed: 'mergeChecksFailed',
 };
@@ -19,7 +17,6 @@ export const stateKey = {
   missingBranch: 'missingBranch',
   nothingToMerge: 'nothingToMerge',
   preparing: 'preparing',
-  checking: 'checking',
   pipelineFailed: 'pipelineFailed',
   shaMismatch: 'shaMismatch',
   readyToMerge: 'readyToMerge',

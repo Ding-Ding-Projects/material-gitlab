@@ -18,9 +18,14 @@ export default {
   },
   computed: {
     closingMergeRequestsCount() {
+      const developmentWidget = findDevelopmentWidget(this.issue);
+
+      // `closingMergeRequestsCount` is the cheap scalar the `features` path selects; the
+      // REST path still returns the connection.
       return (
         this.issue.mergeRequestsCount ||
-        findDevelopmentWidget(this.issue)?.closingMergeRequests?.count
+        developmentWidget?.closingMergeRequestsCount ||
+        developmentWidget?.closingMergeRequests?.count
       );
     },
     downvotes() {
@@ -74,6 +79,6 @@ export default {
         {{ closingMergeRequestsCount }}
       </button>
     </li>
-    <slot></slot>
+    <slot />
   </ul>
 </template>

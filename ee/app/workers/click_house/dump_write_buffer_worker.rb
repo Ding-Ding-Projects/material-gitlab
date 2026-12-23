@@ -5,6 +5,7 @@ module ClickHouse
     include ApplicationWorker
     include ClickHouseWorker
     include LoopWithRuntimeLimit
+    include Gitlab::ExclusiveLeaseHelpers
 
     idempotent!
     queue_namespace :click_house_buffer_sync
@@ -15,6 +16,16 @@ module ClickHouse
 
     MAX_RUNTIME = 200.seconds
     BATCH_SIZE = 1000
+    # The runtime limit is checked between batches, so a run can overshoot it by one insert.
+    LEASE_TTL = MAX_RUNTIME + 1.minute
+    # Only errors that prove the batch was not committed: a rejecting response or a connection never
+    # opened. A read timeout after the body was sent is ambiguous, and re-adding a committed batch
+    # would double count through the daily SummingMergeTree views, so those keep the old behaviour.
+    REQUEUE_ERRORS = [
+      ClickHouse::Client::DatabaseError,
+      Errno::ECONNREFUSED, Errno::EHOSTUNREACH, Errno::ENETUNREACH, Errno::EADDRNOTAVAIL,
+      Net::OpenTimeout, SocketError
+    ].freeze
 
     INSERT_QUERY_TEMPLATE = <<~SQL.squish
       INSERT INTO %{table_name} (%{fields}) SETTINGS async_insert=1, wait_for_async_insert=1 FORMAT CSV
@@ -25,6 +36,18 @@ module ClickHouse
 
       return unless enabled?
 
+      if protection_enabled?
+        in_lock(lease_key(table_name), ttl: LEASE_TTL, retries: 0) { dump(table_name) }
+      else
+        dump(table_name)
+      end
+    rescue Gitlab::ExclusiveLeaseHelpers::FailedToObtainLockError
+      log_extra_metadata_on_done(:result, { status: :skipped, inserted_rows: 0 })
+    end
+
+    private
+
+    def dump(table_name)
       connection.ping # ensure CH is available
 
       total_inserted_rows = 0
@@ -42,8 +65,6 @@ module ClickHouse
       })
     end
 
-    private
-
     def pending_gauge
       Gitlab::Metrics.gauge(
         :gitlab_clickhouse_write_buffer_pending,
@@ -53,14 +74,56 @@ module ClickHouse
       )
     end
 
+    def requeued_counter
+      Gitlab::Metrics.counter(
+        :gitlab_clickhouse_write_buffer_requeued_total,
+        'Rows pushed back to the ClickHouse write buffer after a failed insert'
+      )
+    end
+
     def enabled?
       Gitlab::ClickHouse.globally_enabled_for_analytics?
     end
 
+    def protection_enabled?
+      Feature.enabled?(:clickhouse_write_buffer_dump_protection, :instance)
+    end
+
+    def lease_key(table_name)
+      "#{self.class.name}:#{table_name}"
+    end
+
     def process_next_batch(table_name)
-      next_batch(table_name).group_by(&:keys).sum do |keys, rows|
-        insert_rows(rows, mapping: build_csv_mapping(keys), table_name: table_name)
+      groups = next_batch(table_name).group_by(&:keys).values
+      inserted_rows = 0
+
+      until groups.empty?
+        rows = groups.first
+        inserted_rows += insert_rows(rows, mapping: build_csv_mapping(rows.first.keys), table_name: table_name)
+        groups.shift
       end
+
+      inserted_rows
+    rescue *REQUEUE_ERRORS
+      requeue(table_name, groups.flatten) if protection_enabled?
+      raise
+    end
+
+    def requeue(table_name, rows)
+      ClickHouse::WriteBuffer.add_all(table_name, rows)
+    rescue StandardError => e
+      Gitlab::ErrorTracking.track_exception(e, table_name: table_name, lost_rows: rows.size)
+      log_extra_metadata_on_done(:lost_rows, rows.size)
+    else
+      track_requeue(table_name, rows)
+    end
+
+    # Bookkeeping must never replace the insert error that process_next_batch re-raises.
+    def track_requeue(table_name, rows)
+      requeued_counter.increment({ table: table_name }, rows.size)
+      log_extra_metadata_on_done(:requeued_rows, rows.size)
+    rescue StandardError => e
+      Gitlab::ErrorTracking.track_exception(e, table_name: table_name)
     end
 
     def next_batch(table_name)

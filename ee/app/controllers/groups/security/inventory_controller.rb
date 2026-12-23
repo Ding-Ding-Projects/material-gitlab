@@ -3,16 +3,25 @@
 module Groups
   module Security
     class InventoryController < Groups::ApplicationController
+      include ::Security::DismissesNavIndicator
+
       layout 'group'
 
       before_action :authorize_read_security_inventory!
+      before_action -> { dismiss_security_nav_indicator(:inventory, group) }, only: :show
 
       before_action do
-        push_frontend_feature_flag(:security_inventory_filtering, @group.root_ancestor)
-        push_frontend_feature_flag(:security_scan_profiles_feature, @group.root_ancestor)
-        push_frontend_feature_flag(:security_inventory_pagination, @group.root_ancestor)
+        push_force_frontend_feature_flag(:bl_security_analyzer,
+          ::Ai::Catalog::FoundationalFlow::BlSecurity::Definition.scan_profiles_enabled_for?(@group.root_ancestor))
+        push_force_frontend_feature_flag(:skillguard_analyzer,
+          ::Ai::Catalog::FoundationalFlow::SkillguardScan::Definition.scan_profiles_enabled_for?(@group))
+        push_frontend_feature_flag(:security_inventory_projects_widget, @group.root_ancestor)
+        push_frontend_feature_flag(:triage_and_remediation_profiles_ui, @group.root_ancestor)
+        push_frontend_feature_flag(:triage_and_remediation_profile_authoring, @group.root_ancestor)
+        push_frontend_feature_flag(:vulnerability_context_profile_trigger, @group.root_ancestor)
+        push_frontend_feature_flag(:dependency_management_batch_updates_settings, @group.root_ancestor)
+        push_frontend_feature_flag(:security_inventory_capabilities_card, @group.root_ancestor)
         push_licensed_feature(:security_attributes, @group.root_ancestor)
-        push_frontend_feature_flag(:security_scan_profiles_status_indicators, @group.root_ancestor)
       end
 
       feature_category :security_asset_inventories

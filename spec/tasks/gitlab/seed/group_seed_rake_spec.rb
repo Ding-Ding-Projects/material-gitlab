@@ -12,10 +12,10 @@ RSpec.describe 'gitlab:seed:group_seed rake task', :silence_stdout, feature_cate
     Rake.application.rake_require('tasks/gitlab/seed/group_seed')
   end
 
-  subject { run_rake_task('gitlab:seed:group_seed', task_params) }
+  subject(:execute) { run_rake_task('gitlab:seed:group_seed', task_params) }
 
   it 'performs group seed successfully', quarantine: 'https://gitlab.com/gitlab-org/gitlab/-/issues/444373' do
-    expect { subject }.not_to raise_error
+    expect { execute }.not_to raise_error
 
     group = user.groups.first
 
@@ -30,7 +30,7 @@ RSpec.describe 'gitlab:seed:group_seed rake task', :silence_stdout, feature_cate
     let(:task_params) { [2, username, other_organization.path] }
 
     it 'raises error' do
-      expect { subject }.to raise_error('User must belong to the organization')
+      expect { execute }.to raise_error('User must belong to the organization')
     end
   end
 end

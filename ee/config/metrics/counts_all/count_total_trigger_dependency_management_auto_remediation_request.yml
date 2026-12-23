@@ -1,6 +1,6 @@
 ---
 key_path: counts.count_total_trigger_dependency_management_auto_remediation_request
-description: Total count of dependency management auto-remediation requests triggered
+description: Total count of vulnerable occurrences in dependency management auto-remediation requests whose workload started, including each new attempt for the same occurrence
 product_group: composition_analysis
 product_categories:
   - dependency_management

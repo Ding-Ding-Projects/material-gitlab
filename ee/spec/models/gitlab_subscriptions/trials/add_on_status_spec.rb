@@ -42,7 +42,6 @@ RSpec.describe GitlabSubscriptions::Trials::AddOnStatus, :saas, feature_category
       let(:trial_starts_on) { 2.days.ago }
       let(:trial_ends_on) { 1.day.ago }
       let(:duo_pro_expires_on) { 1.day.ago }
-      let(:trial_duration) { 60 }
 
       before do
         gitlab_subscription = build(:gitlab_subscription, :ultimate, namespace: group)
@@ -54,7 +53,7 @@ RSpec.describe GitlabSubscriptions::Trials::AddOnStatus, :saas, feature_category
       it { is_expected.to be(true) }
 
       context 'with an expired duo pro trial add on' do
-        let(:duo_pro_expires_on) { trial_duration.days.ago + 1.day.ago }
+        let(:duo_pro_expires_on) { 9.days.ago }
 
         it { is_expected.to be(true) }
       end

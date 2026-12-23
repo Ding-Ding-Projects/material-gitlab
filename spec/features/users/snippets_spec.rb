@@ -6,7 +6,7 @@ RSpec.describe 'Snippets tab on a user profile', :with_current_organization, :js
   context 'when the user has snippets' do
     let(:user) { create(:user) }
 
-    context 'pagination' do
+    context 'for pagination' do
       let!(:snippets) { create_list(:personal_snippet, 2, :public, author: user) }
 
       before do
@@ -19,7 +19,7 @@ RSpec.describe 'Snippets tab on a user profile', :with_current_organization, :js
       it_behaves_like 'paginated snippets', remote: true
     end
 
-    context 'list content' do
+    context 'for list content' do
       let!(:public_snippet) { create(:personal_snippet, :public, author: user) }
       let!(:internal_snippet) { create(:personal_snippet, :internal, author: user) }
       let!(:private_snippet) { create(:personal_snippet, :private, author: user) }
@@ -33,8 +33,8 @@ RSpec.describe 'Snippets tab on a user profile', :with_current_organization, :js
 
         expect(page).to have_css('[data-testid="snippet-link"]', count: 2)
 
-        expect(page).to have_content(public_snippet.title)
-        expect(page).to have_content(internal_snippet.title)
+        expect(page).to have_text(public_snippet.title)
+        expect(page).to have_text(internal_snippet.title)
       end
 
       it 'contains only public snippets of a user when a user is not logged in' do
@@ -43,7 +43,7 @@ RSpec.describe 'Snippets tab on a user profile', :with_current_organization, :js
         wait_for_requests
 
         expect(page).to have_css('[data-testid="snippet-link"]', count: 1)
-        expect(page).to have_content(public_snippet.title)
+        expect(page).to have_text(public_snippet.title)
       end
     end
   end

@@ -22,62 +22,61 @@ describe('AgentSessionsGroup', () => {
   const findCollapse = () => wrapper.findComponent(GlCollapse);
   const findSessionsBody = () => wrapper.findByTestId('sessions-group-body');
 
+  beforeEach(() => {
+    createComponent();
+  });
+
   describe('header', () => {
     it('renders the heading with the correct bg class and title', () => {
-      createComponent();
-
       expect(findHeading().classes()).toContain('gl-bg-feedback-warning');
       expect(findHeading().text()).toContain('2 sessions awaiting your input');
     });
 
-    it('passes status and humanStatus to AgentStatusIcon', () => {
-      createComponent();
-
+    it('labels the status icon with the status description', () => {
       expect(findStatusIcon().props('status')).toBe('INPUT_REQUIRED');
-      expect(findStatusIcon().props('humanStatus')).toBe('Input required');
+      expect(findStatusIcon().props('label')).toBe(
+        "Awaiting your input. The session can't continue until you respond.",
+      );
     });
   });
 
   describe('collapse toggle', () => {
     it('is expanded with Collapse label by default', () => {
-      createComponent();
-
       expect(findToggleButton().attributes('aria-expanded')).toBe('true');
       expect(findToggleButton().attributes('aria-label')).toBe('Collapse');
       expect(findCollapse().props('visible')).toBe(true);
     });
 
-    it('collapses with Expand label on toggle click', async () => {
-      createComponent();
+    describe('when the toggle is clicked', () => {
+      beforeEach(async () => {
+        await findToggleButton().vm.$emit('click');
+      });
 
-      await findToggleButton().vm.$emit('click');
+      it('collapses with Expand label', () => {
+        expect(findToggleButton().attributes('aria-expanded')).toBe('false');
+        expect(findToggleButton().attributes('aria-label')).toBe('Expand');
+        expect(findCollapse().props('visible')).toBe(false);
+      });
 
-      expect(findToggleButton().attributes('aria-expanded')).toBe('false');
-      expect(findToggleButton().attributes('aria-label')).toBe('Expand');
-      expect(findCollapse().props('visible')).toBe(false);
-    });
+      describe('when the toggle is clicked again', () => {
+        beforeEach(async () => {
+          await findToggleButton().vm.$emit('click');
+        });
 
-    it('expands again on second toggle click', async () => {
-      createComponent();
-
-      await findToggleButton().vm.$emit('click');
-      await findToggleButton().vm.$emit('click');
-
-      expect(findToggleButton().attributes('aria-expanded')).toBe('true');
-      expect(findCollapse().props('visible')).toBe(true);
+        it('expands again', () => {
+          expect(findToggleButton().attributes('aria-expanded')).toBe('true');
+          expect(findCollapse().props('visible')).toBe(true);
+        });
+      });
     });
   });
 
   describe('session rows', () => {
     it('renders a row for each session', () => {
-      createComponent();
-
       expect(findAllSessionRows()).toHaveLength(2);
     });
 
     it('uses a subtle divider between rows', () => {
-      createComponent();
-
       expect(findSessionsBody().classes()).toContain('gl-divide-subtle');
     });
   });

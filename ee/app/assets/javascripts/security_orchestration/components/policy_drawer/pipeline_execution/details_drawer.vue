@@ -1,6 +1,5 @@
 <script>
 import { GlLink } from '@gitlab/ui';
-import { s__ } from '~/locale';
 import { projectPath } from '~/lib/utils/path_helpers/project';
 import { humanizeActions } from 'ee/security_orchestration/components/policy_drawer/pipeline_execution/utils';
 import {
@@ -20,13 +19,8 @@ import VariablesOverrideConfiguration from './variables_override_configuration.v
 
 export default {
   i18n: {
-    noActionMessage: s__('SecurityOrchestration|No actions defined - policy will not run.'),
-    pipelineExecutionActionsHeader: s__(
-      'SecurityOrchestration|Enforce the following pipeline execution policy:',
-    ),
     summary: SUMMARY_TITLE,
     configuration: CONFIGURATION_TITLE,
-    variablesOverride: s__('SecurityOrchestration|Variable precedence'),
   },
   name: 'PipelineExecutionDrawer',
   components: {
@@ -108,7 +102,9 @@ export default {
   >
     <template v-if="parsedYaml" #summary>
       <info-row data-testid="policy-summary" :label="$options.i18n.summary">
-        <template v-if="!humanizedActions.length">{{ $options.i18n.noActionMessage }}</template>
+        <template v-if="!humanizedActions.length">{{
+          s__('SecurityOrchestration|No actions defined - policy will not run.')
+        }}</template>
         <div v-else>
           <div v-if="hasSchedules" data-testid="schedule-summary">
             <div v-for="(schedule, index) in schedules" :key="index">
@@ -118,7 +114,9 @@ export default {
               </p>
             </div>
           </div>
-          <p data-testid="summary-header">{{ $options.i18n.pipelineExecutionActionsHeader }}</p>
+          <p data-testid="summary-header">
+            {{ s__('SecurityOrchestration|Enforce the following pipeline execution policy:') }}
+          </p>
 
           <ul
             v-for="action in humanizedActions"
@@ -145,11 +143,18 @@ export default {
       </info-row>
       <info-row data-testid="policy-configuration" :label="$options.i18n.configuration">
         <skip-ci-configuration :configuration="configuration" />
+        <p
+          v-if="parsedYaml.enforce_on_child_pipelines"
+          class="gl-mb-0 gl-mt-3"
+          data-testid="enforce-on-child-pipelines"
+        >
+          {{ s__('SecurityOrchestration|Enforced in child pipelines') }}
+        </p>
       </info-row>
       <info-row
         v-if="hasVariablesControl"
         data-testid="policy-variables-override"
-        :label="$options.i18n.variablesOverride"
+        :label="s__('SecurityOrchestration|Variable precedence')"
       >
         <variables-override-configuration :variables-override="variablesOverride" />
       </info-row>

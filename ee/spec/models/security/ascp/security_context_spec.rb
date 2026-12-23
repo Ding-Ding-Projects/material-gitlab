@@ -11,12 +11,44 @@ RSpec.describe Security::Ascp::SecurityContext, feature_category: :static_applic
   end
 
   describe 'validations' do
-    subject { build(:security_ascp_security_context) }
+    subject(:security_context) { build(:security_ascp_security_context) }
 
     it { is_expected.to validate_presence_of(:project) }
     it { is_expected.to validate_presence_of(:scan) }
     it { is_expected.to validate_presence_of(:component) }
     it { is_expected.to validate_uniqueness_of(:component_id).scoped_to(:project_id, :scan_id) }
+
+    context 'when security_boundary contains only allowed values' do
+      before do
+        security_context.security_boundary = %w[NETWORK_ACCESS USER_INPUT]
+      end
+
+      it { is_expected.to be_valid }
+    end
+
+    context 'when security_boundary is empty' do
+      before do
+        security_context.security_boundary = []
+      end
+
+      it { is_expected.to be_valid }
+    end
+
+    context 'when security_boundary is nil' do
+      before do
+        security_context.security_boundary = nil
+      end
+
+      it { is_expected.not_to be_valid }
+    end
+
+    context 'when security_boundary contains a value that is not allowed' do
+      before do
+        security_context.security_boundary = %w[NETWORK_ACCESS UNKNOWN]
+      end
+
+      it { is_expected.not_to be_valid }
+    end
   end
 
   describe 'scopes' do

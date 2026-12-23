@@ -7,9 +7,13 @@ module EE
         extend ActiveSupport::Concern
 
         prepended do
-          expose :shared_runners_minutes_limit
-          expose :extra_shared_runners_minutes_limit
-          expose :scim_identities, using: ::API::Entities::ScimIdentity
+          expose :shared_runners_minutes_limit,
+            documentation: { type: 'Integer', desc: 'Shared runners minutes limit of the user.' }
+          expose :extra_shared_runners_minutes_limit,
+            documentation: { type: 'Integer', desc: 'Extra shared runners minutes limit of the user.' }
+          expose :scim_identities, using: ::API::Entities::ScimIdentity,
+            documentation: { type: 'API::Entities::ScimIdentity', is_array: true,
+                             desc: 'SCIM identities of the user.' }
 
           private
 

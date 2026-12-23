@@ -59,10 +59,14 @@ describe('BlobBundle', () => {
       expect(window.onbeforeunload).toBeNull();
     });
 
-    it('removes beforeunload listener when cancel link is clicked', () => {
-      $('#cancel-changes').click();
+    describe('when cancel link is clicked', () => {
+      beforeEach(() => {
+        $('#cancel-changes').click();
+      });
 
-      expect(window.onbeforeunload).toBeNull();
+      it('removes beforeunload listener', () => {
+        expect(window.onbeforeunload).toBeNull();
+      });
     });
   });
 
@@ -81,10 +85,15 @@ describe('BlobBundle', () => {
       SourceEditor.mockClear();
     });
 
-    it('correctly outputs error message when it occurs', async () => {
-      blobBundle();
-      await waitForPromises();
-      expect(createAlert).toHaveBeenCalledWith({ message });
+    describe('when an error occurs', () => {
+      beforeEach(async () => {
+        blobBundle();
+        await waitForPromises();
+      });
+
+      it('correctly outputs error message', () => {
+        expect(createAlert).toHaveBeenCalledWith({ message });
+      });
     });
   });
 
@@ -92,18 +101,22 @@ describe('BlobBundle', () => {
     const findCommitButton = () => document.querySelector('.js-commit-button');
     const findCommitLoadingButton = () => document.querySelector('.js-commit-button-loading');
 
-    it('hides the commit button and displays the loading button when clicked', () => {
-      setHTMLFixture(
-        `<div class="js-edit-blob-form">
+    describe('when clicked', () => {
+      beforeEach(() => {
+        setHTMLFixture(
+          `<div class="js-edit-blob-form">
           <button class="js-commit-button"></button>
           <button class="js-commit-button-loading gl-hidden"></button>
         </div>`,
-      );
-      blobBundle();
-      findCommitButton().click();
+        );
+        blobBundle();
+        findCommitButton().click();
+      });
 
-      expect(findCommitButton().classList).toContain('gl-hidden');
-      expect(findCommitLoadingButton().classList).not.toContain('gl-hidden');
+      it('hides the commit button and displays the loading button', () => {
+        expect(findCommitButton().classList).toContain('gl-hidden');
+        expect(findCommitLoadingButton().classList).not.toContain('gl-hidden');
+      });
     });
   });
 });

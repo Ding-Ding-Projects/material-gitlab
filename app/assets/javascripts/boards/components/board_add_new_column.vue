@@ -1,34 +1,21 @@
 <script>
-import produce from 'immer';
 import { debounce } from 'lodash-es';
-import {
-  GlTooltipDirective as GlTooltip,
-  GlButton,
-  GlCollapsibleListbox,
-  GlIcon,
-} from '@gitlab/ui';
+import { GlButton, GlCollapsibleListbox, GlIcon } from '@gitlab/ui';
 import { DEFAULT_DEBOUNCE_AND_THROTTLE_MS } from '~/lib/utils/constants';
 import BoardAddNewColumnForm from '~/boards/components/board_add_new_column_form.vue';
-import { __, s__ } from '~/locale';
+import { s__ } from '~/locale';
 import { createListMutations, listsQuery, BoardType, ListType } from 'ee_else_ce/boards/constants';
 import boardLabelsQuery from '../graphql/board_labels.query.graphql';
-import { setError } from '../graphql/cache_updates';
+import { addListToBoard, setError } from '../graphql/cache_updates';
 import { getListByTypeId } from '../boards_util';
 
 export default {
   name: 'BoardAddNewColumn',
-  i18n: {
-    value: __('Value'),
-    noResults: __('No matching results'),
-  },
   components: {
     BoardAddNewColumnForm,
     GlButton,
     GlCollapsibleListbox,
     GlIcon,
-  },
-  directives: {
-    GlTooltip,
   },
   inject: ['issuableType', 'fullPath', 'boardType'],
   props: {
@@ -50,7 +37,7 @@ export default {
       default: null,
     },
   },
-  emits: ['filter-items', 'hide', 'highlight-list', 'set-add-column-form-visibility'],
+  emits: ['highlight-list', 'set-add-column-form-visibility'],
   data() {
     return {
       selectedId: null,
@@ -108,36 +95,20 @@ export default {
             position,
           },
           update: (
-            store,
+            cache,
             {
               data: {
                 boardListCreate: { list },
               },
             },
           ) => {
-            const sourceData = store.readQuery({
+            addListToBoard({
               query: listsQuery[this.issuableType].query,
               variables: this.listQueryVariables,
-            });
-            const data = produce(sourceData, (draft) => {
-              const lists = draft[this.boardType].board.lists.nodes;
-              if (position === null) {
-                lists.push({ ...list, position: lists.length });
-              } else {
-                const updatedLists = lists.map((l) => {
-                  if (l.position >= position) {
-                    return { ...l, position: l.position + 1 };
-                  }
-                  return l;
-                });
-                updatedLists.splice(position, 0, list);
-                draft[this.boardType].board.lists.nodes = updatedLists;
-              }
-            });
-            store.writeQuery({
-              query: listsQuery[this.issuableType].query,
-              variables: this.listQueryVariables,
-              data,
+              boardType: this.boardType,
+              list,
+              position,
+              cache,
             });
             this.$emit('highlight-list', list.id);
           },
@@ -179,11 +150,6 @@ export default {
         this.selectedLabel = { ...label };
       }
     },
-    onHide() {
-      this.searchValue = '';
-      this.$emit('filter-items', '');
-      this.$emit('hide');
-    },
   },
 };
 </script>
@@ -202,10 +168,9 @@ export default {
         :search-placeholder="__('Search labels')"
         :searching="isLabelsLoading"
         :selected="selectedId"
-        :no-results-text="$options.i18n.noResults"
+        :no-results-text="__('No matching results')"
         @select="setSelectedItem"
         @search="onSearch"
-        @hidden="onHide"
       >
         <template #toggle="{ accessibilityAttributes: { id, ...accessibilityAttributes } }">
           <gl-button

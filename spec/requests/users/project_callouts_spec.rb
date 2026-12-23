@@ -13,18 +13,18 @@ RSpec.describe 'Project callouts', feature_category: :navigation do
   describe 'POST /-/users/project_callouts' do
     let(:params) { { feature_name: feature_name, project_id: project.id } }
 
-    subject { post project_callouts_path, params: params, headers: { 'ACCEPT' => 'application/json' } }
+    subject(:request) { post project_callouts_path, params: params, headers: { 'ACCEPT' => 'application/json' } }
 
     context 'with valid feature name and project' do
       let(:feature_name) { Users::ProjectCallout.feature_names.each_key.first }
 
       context 'when callout entry does not exist' do
         it 'creates a callout entry with dismissed state' do
-          expect { subject }.to change { Users::ProjectCallout.count }.by(1)
+          expect { request }.to change { Users::ProjectCallout.count }.by(1)
         end
 
         it 'returns success' do
-          subject
+          request
 
           expect(response).to have_gitlab_http_status(:ok)
         end
@@ -41,7 +41,7 @@ RSpec.describe 'Project callouts', feature_category: :navigation do
         end
 
         it 'returns success', :aggregate_failures do
-          expect { subject }.not_to change { Users::ProjectCallout.count }
+          expect { request }.not_to change { Users::ProjectCallout.count }
           expect(response).to have_gitlab_http_status(:ok)
         end
       end
@@ -51,7 +51,7 @@ RSpec.describe 'Project callouts', feature_category: :navigation do
       let(:feature_name) { 'bogus_feature_name' }
 
       it 'returns bad request' do
-        subject
+        request
 
         expect(response).to have_gitlab_http_status(:bad_request)
       end

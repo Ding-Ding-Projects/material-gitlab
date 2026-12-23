@@ -8,13 +8,18 @@ module Mutations
         graphql_name 'MemberRoleAdminDelete'
 
         authorize :delete_admin_role
-        authorize_granular_token permissions: :delete_admin_member_role, boundary: :instance, boundary_type: :instance
+        authorize_granular_token permissions: :delete_admin_member_role, boundary: :instance, boundary_type: :instance,
+          assignable_when: [:admin]
 
         argument :id, ::Types::GlobalIDType[::MemberRole],
           required: true,
           description: 'ID of the admin member role to delete.'
 
-        field :member_role, ::Types::MemberRoles::MemberRoleType, description: 'Deleted admin member role.'
+        field :member_role, ::Types::MemberRoles::MemberRoleType,
+          description: 'Deleted admin member role.',
+          directives: granular_scope_directive(
+            permissions: :read_admin_role, boundary: :instance, boundary_type: :instance, assignable_when: [:admin]
+          )
 
         def resolve(**args)
           member_role = authorized_find!(id: args.delete(:id))

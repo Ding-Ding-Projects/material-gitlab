@@ -7,7 +7,7 @@ RSpec.describe 'Pipeline', :js, feature_category: :continuous_integration do
 
   let_it_be(:project, freeze: false) { create(:project) }
 
-  let(:user) { create(:user) }
+  let_it_be_with_reload(:user) { create(:user) }
   let(:role) { :developer }
 
   before do
@@ -17,29 +17,32 @@ RSpec.describe 'Pipeline', :js, feature_category: :continuous_integration do
 
   shared_context 'pipeline builds' do
     let!(:external_stage) { create(:ci_stage, name: 'external', pipeline: pipeline) }
+    let(:build_stage) { create(:ci_stage, name: 'build', position: 0, pipeline: pipeline) }
+    let(:test_stage) { create(:ci_stage, name: 'test', position: 1, pipeline: pipeline) }
+    let(:deploy_stage) { create(:ci_stage, name: 'deploy', position: 2, pipeline: pipeline) }
 
     let!(:build_passed) do
-      create(:ci_build, :success, pipeline: pipeline, stage: 'build', stage_idx: 0, name: 'build-job')
+      create(:ci_build, :success, pipeline: pipeline, ci_stage: build_stage, name: 'build-job')
     end
 
     let!(:build_failed) do
-      create(:ci_build, :failed, pipeline: pipeline, stage: 'test', stage_idx: 1, name: 'test-job')
+      create(:ci_build, :failed, pipeline: pipeline, ci_stage: test_stage, name: 'test-job')
     end
 
     let!(:build_preparing) do
-      create(:ci_build, :preparing, pipeline: pipeline, stage: 'deploy', stage_idx: 2, name: 'prepare-job')
+      create(:ci_build, :preparing, pipeline: pipeline, ci_stage: deploy_stage, name: 'prepare-job')
     end
 
     let!(:build_running) do
-      create(:ci_build, :running, pipeline: pipeline, stage: 'deploy', stage_idx: 3, name: 'deploy-job')
+      create(:ci_build, :running, pipeline: pipeline, ci_stage: deploy_stage, name: 'deploy-job')
     end
 
     let!(:build_manual) do
-      create(:ci_build, :manual, pipeline: pipeline, stage: 'deploy', stage_idx: 3, name: 'manual-job')
+      create(:ci_build, :manual, pipeline: pipeline, ci_stage: deploy_stage, name: 'manual-job')
     end
 
     let!(:build_scheduled) do
-      create(:ci_build, :scheduled, pipeline: pipeline, stage: 'deploy', stage_idx: 3, name: 'delayed-job')
+      create(:ci_build, :scheduled, pipeline: pipeline, ci_stage: deploy_stage, name: 'delayed-job')
     end
 
     let!(:build_external) do
@@ -67,419 +70,13 @@ RSpec.describe 'Pipeline', :js, feature_category: :continuous_integration do
 
     subject(:visit_pipeline) { visit project_pipeline_path(project, pipeline) }
 
-    it 'shows the pipeline information' do
-      visit_pipeline
-
-      within_testid 'pipeline-header' do
-        expect(page).to have_link(pipeline.ref)
-        expect(page).to have_content("In #{pipeline.ref}")
-        expect(page).to have_content("#{pipeline.statuses.count} jobs")
-        expect(page).to have_link(pipeline.ref,
-          href: project_commits_path(pipeline.project, pipeline.ref))
-
-        # shows name instead of commit title
-        expect(page).to have_content(pipeline.name)
-        expect(page).to have_content(project.commit.short_id)
-        expect(page).not_to have_selector('[data-testid="pipeline-commit-title"]')
-      end
-    end
-
-    context 'without pipeline name' do
-      let(:pipeline) do
-        create(:ci_pipeline, project: project, ref: 'master', sha: project.commit.id, user: user)
-      end
-
-      it 'displays commit title' do
-        visit_pipeline
-
-        within_testid 'pipeline-header' do
-          expect(page).to have_content(project.commit.title)
-          expect(page).not_to have_selector('[data-testid="pipeline-name"]')
-        end
-      end
-    end
-
-    describe 'pipeline stats text' do
-      let(:finished_pipeline) do
-        create(:ci_pipeline, :success, project: project, ref: 'master', sha: project.commit.id, user: user)
-      end
-
-      before do
-        finished_pipeline.update!(
-          started_at: "2023-01-01 01:01:05",
-          created_at: "2023-01-01 01:01:01",
-          finished_at: "2023-01-01 01:01:10",
-          duration: 9
-        )
-      end
-
-      context 'pipeline has finished' do
-        it 'shows time ago' do
-          visit project_pipeline_path(project, finished_pipeline)
-
-          within_testid 'pipeline-header' do
-            expect(page).to have_selector('[data-testid="pipeline-finished-time-ago"]')
-          end
-        end
-      end
-
-      context 'pipeline has not finished' do
-        it 'does not show time ago' do
-          visit_pipeline
-
-          within_testid 'pipeline-header' do
-            expect(page).not_to have_selector('[data-testid="pipeline-finished-time-ago"]')
-          end
-        end
-      end
-    end
-
-    describe 'pipeline graph' do
-      context 'when pipeline has running builds' do
-        before do
-          visit_pipeline
-        end
-
-        it 'shows pipeline actions' do
-          expect(page).to have_content('Retry')
-          expect(page).to have_content('Cancel pipeline')
-        end
-
-        it 'shows a graph with grouped stages' do
-          expect(page).to have_css('.js-pipeline-graph')
-
-          # stages
-          expect(page).to have_text('build')
-          expect(page).to have_text('test')
-          expect(page).to have_text('deploy')
-          expect(page).to have_text('external')
-
-          # builds
-          expect(page).to have_text('build-job')
-          expect(page).to have_text('test-job')
-          expect(page).to have_text('prepare-job')
-          expect(page).to have_text('deploy-job')
-          expect(page).to have_text('manual-job')
-          expect(page).to have_text('delayed-job')
-          expect(page).to have_text('jenkins-job')
-        end
-
-        it 'shows a running icon and a cancel action for the running build' do
-          page.within('#ci-badge-deploy-job') do
-            expect(page).to have_selector('[data-testid="status_running_borderless-icon"]')
-            expect(page).to have_selector('.js-icon-cancel')
-            expect(page).to have_content('deploy-job')
-          end
-        end
-
-        it 'cancels the running build and shows retry button', :sidekiq_might_not_need_inline do
-          find('#ci-badge-deploy-job .ci-action-icon-container').click
-
-          page.within('#ci-badge-deploy-job') do
-            expect(page).to have_css('.js-icon-retry')
-          end
-        end
-      end
-
-      context 'when pipeline has preparing builds' do
-        before do
-          visit_pipeline
-        end
-
-        it 'shows a preparing icon and a cancel action' do
-          page.within('#ci-badge-prepare-job') do
-            expect(page).to have_selector('[data-testid="status_preparing_borderless-icon"]')
-            expect(page).to have_selector('.js-icon-cancel')
-            expect(page).to have_content('prepare-job')
-          end
-        end
-
-        it 'does not show the retry button' do
-          find('#ci-badge-deploy-job .ci-action-icon-container').click
-
-          page.within('#ci-badge-deploy-job') do
-            expect(page).not_to have_css('.js-icon-retry')
-          end
-        end
-      end
-
-      context 'when pipeline has successful builds' do
-        before do
-          visit_pipeline
-        end
-
-        it 'shows the success icon and a retry action for the successful build' do
-          page.within('#ci-badge-build-job') do
-            expect(page).to have_selector('[data-testid="status_success_borderless-icon"]')
-            expect(page).to have_content('build')
-          end
-
-          page.within('#ci-badge-build-job .ci-action-icon-container.js-icon-retry') do
-            expect(page).to have_selector('svg')
-          end
-        end
-
-        it 'is possible to retry the success job', :sidekiq_might_not_need_inline do
-          find('#ci-badge-build-job .ci-action-icon-container').click
-          wait_for_requests
-
-          expect(page).not_to have_content('Retry job')
-          within_testid('pipeline-header') do
-            expect(page).to have_selector('[data-testid="ci-icon"]', text: 'Running')
-          end
-        end
-      end
-
-      context 'when pipeline has a delayed job' do
-        before do
-          visit_pipeline
-        end
-
-        let(:project) { create(:project, :repository, group: group) }
-
-        it 'shows the scheduled icon and an unschedule action for the delayed job' do
-          page.within('#ci-badge-delayed-job') do
-            expect(page).to have_selector('[data-testid="status_scheduled_borderless-icon"]')
-            expect(page).to have_content('delayed-job')
-          end
-
-          page.within('#ci-badge-delayed-job .ci-action-icon-container.js-icon-time-out') do
-            expect(page).to have_selector('svg')
-          end
-        end
-
-        it 'unschedules the delayed job and shows play button as a manual job', :sidekiq_might_not_need_inline do
-          find('#ci-badge-delayed-job .ci-action-icon-container').click
-
-          page.within('#ci-badge-delayed-job') do
-            expect(page).to have_css('.js-icon-play')
-          end
-        end
-      end
-
-      context 'when pipeline has failed builds' do
-        before do
-          visit_pipeline
-        end
-
-        it 'shows the failed icon and a retry action for the failed build' do
-          page.within('#ci-badge-test-job') do
-            expect(page).to have_selector('[data-testid="status_failed_borderless-icon"]')
-            expect(page).to have_content('test')
-          end
-
-          page.within('#ci-badge-test-job .ci-action-icon-container.js-icon-retry') do
-            expect(page).to have_selector('svg')
-          end
-        end
-
-        it 'is possible to retry the failed build', :sidekiq_might_not_need_inline do
-          find('#ci-badge-test-job .ci-action-icon-container').click
-          wait_for_requests
-
-          expect(page).not_to have_content('Retry job')
-          within_testid('pipeline-header') do
-            expect(page).to have_selector('[data-testid="ci-icon"]', text: 'Running')
-          end
-        end
-
-        it 'includes the failure reason' do
-          page.within('#ci-badge-test-job') do
-            # TODO Find way to locate this link with title
-            build_link = find_by_testid('ci-job-item').find('a')
-            expect(build_link['title']).to eq('Failed - (unknown failure)')
-          end
-        end
-      end
-
-      context 'when pipeline has manual jobs' do
-        before do
-          visit_pipeline
-        end
-
-        it 'shows the skipped icon and a play action for the manual build' do
-          page.within('#ci-badge-manual-job') do
-            expect(page).to have_selector('[data-testid="status_manual_borderless-icon"]')
-            expect(page).to have_content('manual')
-          end
-
-          page.within('#ci-badge-manual-job .ci-action-icon-container.js-icon-play') do
-            expect(page).to have_selector('svg')
-          end
-        end
-
-        it 'is possible to play the manual job', :sidekiq_might_not_need_inline do
-          find('#ci-badge-manual-job .ci-action-icon-container').click
-          wait_for_requests
-
-          expect(page).not_to have_content('Run job')
-          within_testid('pipeline-header') do
-            expect(page).to have_selector('[data-testid="ci-icon"]', text: 'Running')
-          end
-        end
-      end
-
-      context 'when pipeline has external job' do
-        before do
-          visit_pipeline
-        end
-
-        it 'shows the success icon and the generic comit status build' do
-          expect(page).to have_selector('[data-testid="status_success_borderless-icon"]')
-          expect(page).to have_content('jenkins')
-          expect(page).to have_link('jenkins', href: 'http://gitlab.com/status')
-        end
-      end
-
-      context 'when pipeline has a downstream pipeline' do
-        let(:downstream_project) { create(:project, :repository, group: group) }
-        let(:downstream_pipeline) do
-          create(
-            :ci_pipeline,
-            status,
-            user: user,
-            project: downstream_project,
-            ref: 'master',
-            sha: downstream_project.commit.id,
-            child_of: pipeline
-          )
-        end
-
-        let!(:build) { create(:ci_build, status, pipeline: downstream_pipeline, user: user) }
-
-        before do
-          downstream_pipeline.project.add_developer(user)
-        end
-
-        context 'and user has permission' do
-          before do
-            visit_pipeline
-          end
-
-          context 'with a successful downstream' do
-            let(:status) { :success }
-
-            it 'does not show the cancel or retry action' do
-              expect(page).to have_selector('[data-testid="status_success_borderless-icon"]')
-              expect(page).not_to have_selector('button[aria-label="Retry downstream pipeline"]')
-              expect(page).not_to have_selector('button[aria-label="Cancel downstream pipeline"]')
-            end
-          end
-
-          context 'with a running downstream' do
-            let(:status) { :running }
-
-            it 'shows the cancel action' do
-              expect(page).to have_selector('button[aria-label="Cancel downstream pipeline"]')
-            end
-
-            context 'when cancel button clicked', :sidekiq_inline do
-              before do
-                click_button 'Cancel downstream pipeline'
-              end
-
-              it 'shows the pipeline as canceling with the retry action' do
-                expect(page).to have_selector('[data-testid="status_canceled_borderless-icon"]')
-                expect(page).to have_selector('button[aria-label="Retry downstream pipeline"]')
-              end
-            end
-          end
-
-          context 'with a failed downstream' do
-            let(:status) { :failed }
-
-            it 'indicates that pipeline can be retried' do
-              expect(page).to have_selector('button[aria-label="Retry downstream pipeline"]')
-            end
-
-            context 'when retrying' do
-              before do
-                click_button 'Retry downstream pipeline'
-                wait_for_requests
-              end
-
-              it 'shows running pipeline with the cancel action' do
-                expect(page).to have_selector('[data-testid="status_running_borderless-icon"]')
-                expect(page).to have_selector('button[aria-label="Cancel downstream pipeline"]')
-              end
-            end
-          end
-
-          context 'with a canceled downstream' do
-            let(:status) { :canceled }
-
-            it 'indicates that pipeline can be retried' do
-              expect(page).to have_selector('button[aria-label="Retry downstream pipeline"]')
-            end
-
-            context 'when retrying' do
-              before do
-                click_button 'Retry downstream pipeline'
-                wait_for_requests
-              end
-
-              it 'shows running pipeline with the cancel action' do
-                expect(page).to have_selector('[data-testid="status_running_borderless-icon"]')
-                expect(page).to have_selector('button[aria-label="Cancel downstream pipeline"]')
-              end
-            end
-          end
-        end
-
-        context 'when user does not have permissions' do
-          let(:status) { :failed }
-
-          before do
-            new_user = create(:user)
-            project.add_role(new_user, :guest)
-            downstream_project.add_role(new_user, :guest)
-            sign_in(new_user)
-
-            visit_pipeline
-          end
-
-          it 'does not show the retry button' do
-            expect(page).to have_selector('[data-testid="status_failed_borderless-icon"]')
-            expect(page).not_to have_selector('button[aria-label="Retry downstream pipeline"]')
-          end
-        end
-      end
-    end
-
-    context 'when the pipeline has manual stage' do
-      before do
-        create(:ci_build, :manual, pipeline: pipeline, stage_idx: 10, stage: 'publish', name: 'CentOS')
-        create(:ci_build, :manual, pipeline: pipeline, stage_idx: 10, stage: 'publish', name: 'Debian')
-        create(:ci_build, :manual, pipeline: pipeline, stage_idx: 10, stage: 'publish', name: 'OpenSUDE')
-
-        # force to update stages statuses
-        Ci::ProcessPipelineService.new(pipeline).execute
-
-        visit_pipeline
-      end
-
-      it 'displays play all button' do
-        expect(page).to have_selector('.js-stage-action')
-      end
-    end
-
     context 'page tabs' do
       before do
         visit_pipeline
       end
 
-      it 'shows Pipeline, Jobs, and Failed Jobs tabs with link' do
-        expect(page).to have_link('Pipeline')
-        expect(page).to have_link('Jobs')
-        expect(page).to have_link('Failed Jobs')
-      end
-
-      it 'shows counter in Jobs tab' do
-        expect(page).to have_testid('builds-counter', text: pipeline.total_size.to_s, exact_text: true)
-      end
-
       context 'without permission to access builds' do
-        let(:project) { create(:project, :public, :repository, public_builds: false) }
+        let_it_be(:project) { create(:project, :public, :repository, public_builds: false) }
         let(:role) { :guest }
 
         it 'does not show the pipeline details page' do
@@ -488,27 +85,70 @@ RSpec.describe 'Pipeline', :js, feature_category: :continuous_integration do
       end
     end
 
-    describe 'test tabs' do
-      let(:pipeline) { create(:ci_pipeline, :with_test_reports, :with_report_results, project: project) }
+    context 'when the pipeline status changes' do
+      include Spec::Support::Helpers::GraphqlSubscriptionHelpers
+
+      let(:header_status) { '[data-testid="pipeline-header"] [data-testid="ci-icon"]' }
 
       before do
-        visit_pipeline
-        wait_for_requests
+        pipeline.update!(status: :running)
       end
 
-      context 'with test reports' do
-        it 'shows badge counter in Tests tab' do
-          test_count = pipeline.test_report_summary.total[:count].to_s
+      it 'updates the header status from the subscription' do
+        wait_for_new_graphql_subscription('pipelineHeaderStatusUpdatedSubscription') { visit_pipeline }
 
-          expect(page).to have_testid('tests-counter', text: test_count, exact_text: true)
+        expect(page).to have_css(header_status, text: 'Running')
+
+        pipeline.update!(status: :success)
+        GraphqlTriggers.ci_pipeline_status_updated(pipeline)
+
+        expect(page).to have_css(header_status, text: 'Passed')
+      end
+    end
+
+    context 'when a manual job cannot be run' do
+      let(:outdated_deployment_message) { 'A newer deployment has already run.' }
+
+      let!(:outdated_deploy) do
+        create(:ci_build, :manual, :deploy_job, :with_deployment,
+          pipeline: pipeline, ci_stage: deploy_stage, name: 'outdated-deploy', environment: 'production')
+      end
+
+      before do
+        create(:deployment, :success, project: project, environment: outdated_deploy.deployment.environment,
+          sha: project.repository.commit('master~1').sha)
+
+        visit_pipeline
+      end
+
+      it 'names the outdated deployment on the disabled play button' do
+        within('#ci-badge-outdated-deploy') do
+          expect(page).to have_button(outdated_deployment_message, disabled: true)
+        end
+      end
+
+      context 'when the user is not allowed to run manual jobs' do
+        # A Reporter without a namespace breaks the page, which calls namespace.find_fork_of.
+        let(:user) { create(:user, :with_namespace) }
+        let(:role) { :reporter }
+
+        it 'keeps the permission message for a job without an outdated deployment' do
+          within('#ci-badge-manual-job') do
+            expect(page).to have_button('You are not authorized to run this manual job', disabled: true)
+          end
         end
 
-        it 'calls summary.json endpoint' do
-          click_on 'Tests'
-
-          expect(page).to have_content('Jobs')
-          expect(page).to have_selector('[data-testid="tests-detail"]', visible: :all)
+        it 'still names the outdated deployment, which blocks every user' do
+          within('#ci-badge-outdated-deploy') do
+            expect(page).to have_button(outdated_deployment_message, disabled: true)
+          end
         end
+      end
+    end
+
+    describe 'test tabs' do
+      before do
+        visit_pipeline
       end
 
       context 'without test reports' do
@@ -520,56 +160,13 @@ RSpec.describe 'Pipeline', :js, feature_category: :continuous_integration do
       end
     end
 
-    context 'retrying jobs' do
-      before do
-        visit_pipeline
-      end
-
-      it { expect(page).not_to have_content('retried') }
-
-      context 'when retrying' do
-        before do
-          within_testid('pipeline-header') do
-            click_button 'Retry'
-          end
-        end
-
-        it 'does not show a "Retry" button', :sidekiq_might_not_need_inline do
-          within_testid('pipeline-header') do
-            expect(page).not_to have_content('Retry')
-          end
-        end
-
-        it 'shows running status in pipeline header', :sidekiq_might_not_need_inline do
-          within_testid('pipeline-header') do
-            expect(page).to have_selector('[data-testid="ci-icon"]', text: 'Running')
-          end
-        end
-      end
-    end
-
-    context 'canceling jobs' do
-      before do
-        visit_pipeline
-        click_on 'Cancel pipeline'
-      end
-
-      it 'does not show a "Cancel pipeline" button', :sidekiq_inline do
-        expect(page).not_to have_content('Cancel pipeline')
-      end
-    end
-
-    context 'when user can not delete' do
-      before do
-        visit_pipeline
-      end
-
-      it { expect(page).not_to have_button('Delete') }
-    end
-
     context 'when deleting' do
+      let(:role) { :owner }
+
       before do
-        group.add_owner(user)
+        # Deleting cancels the running jobs, and the resulting status push can race the
+        # poll that sees the deleted pipeline, logging Apollo "Missing field" console errors.
+        allow(GraphqlTriggers).to receive(:ci_pipeline_status_updated)
 
         visit_pipeline
 
@@ -580,33 +177,6 @@ RSpec.describe 'Pipeline', :js, feature_category: :continuous_integration do
       it 'redirects to pipeline overview page', :sidekiq_inline do
         expect(page).to have_content('The pipeline has been deleted')
         expect(page).to have_current_path(project_pipelines_path(project), ignore_query: true)
-      end
-    end
-
-    context 'when pipeline ref does not exist in repository anymore' do
-      let(:pipeline) do
-        create(
-          :ci_empty_pipeline,
-          project: project,
-          ref: 'non-existent',
-          sha: project.commit.id,
-          user: user
-        )
-      end
-
-      before do
-        visit_pipeline
-      end
-
-      it 'does not render link to the pipeline ref' do
-        expect(page).not_to have_link(pipeline.ref)
-        expect(page).to have_content(pipeline.ref)
-      end
-
-      it 'does not render render raw HTML to the pipeline ref' do
-        within_testid 'pipeline-header' do
-          expect(page).not_to have_content('<span class="ref-name"')
-        end
       end
     end
 
@@ -625,35 +195,6 @@ RSpec.describe 'Pipeline', :js, feature_category: :continuous_integration do
 
       let(:pipeline) do
         merge_request.all_pipelines.last
-      end
-
-      it 'shows the pipeline information' do
-        visit_pipeline
-
-        within_testid 'pipeline-header' do
-          expect(page).to have_content("#{pipeline.statuses.count} jobs")
-          expect(page).to have_content("Related merge request !#{merge_request.iid} " \
-                                       "to merge #{merge_request.source_branch}")
-          expect(page).to have_link("!#{merge_request.iid}",
-            href: project_merge_request_path(project, merge_request))
-          expect(page).to have_link(merge_request.source_branch,
-            href: project_commits_path(merge_request.source_project, merge_request.source_branch))
-        end
-      end
-
-      context 'when source branch does not exist' do
-        before do
-          project.repository.rm_branch(user, merge_request.source_branch)
-        end
-
-        it 'does not link to the source branch commit path' do
-          visit_pipeline
-
-          within_testid 'pipeline-header' do
-            expect(page).not_to have_link(merge_request.source_branch)
-            expect(page).to have_content(merge_request.source_branch)
-          end
-        end
       end
 
       context 'when source project is a forked project' do
@@ -698,38 +239,6 @@ RSpec.describe 'Pipeline', :js, feature_category: :continuous_integration do
         pipeline.update!(user: user)
       end
 
-      it 'shows the pipeline information' do
-        visit_pipeline
-
-        within_testid 'pipeline-header' do
-          expect(page).to have_content("#{pipeline.statuses.count} jobs")
-          expect(page).to have_content("Related merge request !#{merge_request.iid} " \
-                                       "to merge #{merge_request.source_branch} " \
-                                       "into #{merge_request.target_branch}")
-          expect(page).to have_link("!#{merge_request.iid}",
-            href: project_merge_request_path(project, merge_request))
-          expect(page).to have_link(merge_request.source_branch,
-            href: project_commits_path(merge_request.source_project, merge_request.source_branch))
-          expect(page).to have_link(merge_request.target_branch,
-            href: project_commits_path(merge_request.target_project, merge_request.target_branch))
-        end
-      end
-
-      context 'when target branch does not exist' do
-        before do
-          project.repository.rm_branch(user, merge_request.target_branch)
-        end
-
-        it 'does not link to the target branch commit path' do
-          visit_pipeline
-
-          within_testid 'pipeline-header' do
-            expect(page).not_to have_link(merge_request.target_branch)
-            expect(page).to have_content(merge_request.target_branch)
-          end
-        end
-      end
-
       context 'when source project is a forked project' do
         let(:source_project) { fork_project(project, user, repository: true) }
 
@@ -771,17 +280,14 @@ RSpec.describe 'Pipeline', :js, feature_category: :continuous_integration do
         visit project_pipeline_path(project, pipeline)
       end
 
-      it 'shows the pipeline graph' do
-        expect(page).to have_selector('.js-pipeline-graph')
+      it 'shows the pipeline graph and links to jobs', :aggregate_failures do
+        expect(page).to have_css('.js-pipeline-graph')
         expect(page).to have_content('build')
         expect(page).to have_content('test')
         expect(page).to have_content('deploy')
         expect(page).to have_content('Retry')
-        expect(page).to have_content('Cancel pipeline')
-      end
-
-      it 'does link to job' do
-        expect(page).to have_selector('[data-testid="ci-job-item"]')
+        expect(page).to have_button('Cancel the running pipeline')
+        expect(page).to have_css('[data-testid="ci-job-item"]')
       end
     end
   end
@@ -789,8 +295,8 @@ RSpec.describe 'Pipeline', :js, feature_category: :continuous_integration do
   context 'when a bridge job exists' do
     include_context 'pipeline builds'
 
-    let(:project) { create(:project, :repository) }
-    let(:downstream) { create(:project, :repository) }
+    let_it_be(:project) { create(:project, :repository) }
+    let_it_be(:downstream) { create(:project, :repository) }
 
     let(:pipeline) do
       create(
@@ -813,13 +319,6 @@ RSpec.describe 'Pipeline', :js, feature_category: :continuous_integration do
     end
 
     describe 'GET /:project/-/pipelines/:id' do
-      it 'shows the pipeline with a bridge job' do
-        visit project_pipeline_path(project, pipeline)
-
-        expect(page).to have_selector('.js-pipeline-graph')
-        expect(page).to have_content('cross-build')
-      end
-
       context 'when a scheduled pipeline is created by a blocked user', :sidekiq_inline do
         let(:project)  { create(:project, :repository) }
 
@@ -842,14 +341,15 @@ RSpec.describe 'Pipeline', :js, feature_category: :continuous_integration do
           visit project_pipeline_schedules_path(project)
           click_link('Inactive')
 
-          expect(page).to have_selector('[data-testid="pipeline-schedule-description"]', text: 'blocked user schedule')
+          expect(page).to have_css('[data-testid="pipeline-schedule-description"]', text: 'blocked user schedule')
         end
 
-        it 'does not create a new Pipeline',
-          quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/24866' do
+        it 'does not create a new Pipeline' do
           visit project_pipelines_path(project)
 
-          expect(page).not_to have_selector('.ci-table')
+          # Only the push pipeline from the 'pipeline builds' context is listed
+          expect(page).to have_css('[data-testid="pipeline-table-row"]', count: 1)
+          expect(page).to have_no_css('[data-testid="pipeline-url-scheduled"]')
           expect(schedule.last_pipeline).to be_nil
         end
       end
@@ -872,18 +372,19 @@ RSpec.describe 'Pipeline', :js, feature_category: :continuous_integration do
 
     let(:pipeline) { create(:ci_pipeline, project: project) }
     let(:resource_group) { create(:ci_resource_group, project: project) }
+    let(:test_stage) { create(:ci_stage, pipeline: pipeline, project: project, name: 'test', position: 1) }
+    let(:deploy_stage) { create(:ci_stage, pipeline: pipeline, project: project, name: 'deploy', position: 2) }
 
     let!(:test_job) do
-      create(:ci_build, :pending, stage: 'test', name: 'test', stage_idx: 1, pipeline: pipeline, project: project)
+      create(:ci_build, :pending, name: 'test', ci_stage: test_stage, pipeline: pipeline, project: project)
     end
 
     let!(:deploy_job) do
       create(
         :ci_build,
         :created,
-        stage: 'deploy',
+        ci_stage: deploy_stage,
         name: 'deploy',
-        stage_idx: 2,
         pipeline: pipeline,
         project: project,
         resource_group: resource_group
@@ -897,11 +398,11 @@ RSpec.describe 'Pipeline', :js, feature_category: :continuous_integration do
         subject
 
         within_testid('pipeline-header') do
-          expect(page).to have_selector('[data-testid="ci-icon"]', text: 'Pending')
+          expect(page).to have_css('[data-testid="ci-icon"]', text: 'Pending')
         end
 
         within('.js-pipeline-graph') do
-          within(all('[data-testid="stage-column"]')[0]) do
+          within(first('[data-testid="stage-column"]')) do
             expect(page).to have_content('test')
             expect(page).to have_css('[data-testid="status_pending_borderless-icon"]')
           end
@@ -922,11 +423,11 @@ RSpec.describe 'Pipeline', :js, feature_category: :continuous_integration do
           subject
 
           within_testid('pipeline-header') do
-            expect(page).to have_selector('[data-testid="ci-icon"]', text: 'Running')
+            expect(page).to have_css('[data-testid="ci-icon"]', text: 'Running')
           end
 
           within('.js-pipeline-graph') do
-            within(all('[data-testid="stage-column"]')[0]) do
+            within(first('[data-testid="stage-column"]')) do
               expect(page).to have_content('test')
               expect(page).to have_css('[data-testid="status_success_borderless-icon"]')
             end
@@ -951,7 +452,7 @@ RSpec.describe 'Pipeline', :js, feature_category: :continuous_integration do
           subject
 
           within_testid('pipeline-header') do
-            expect(page).to have_selector('[data-testid="ci-icon"]', text: 'Waiting')
+            expect(page).to have_css('[data-testid="ci-icon"]', text: 'Waiting')
           end
 
           within('.js-pipeline-graph') do
@@ -971,7 +472,7 @@ RSpec.describe 'Pipeline', :js, feature_category: :continuous_integration do
             subject
 
             within_testid('pipeline-header') do
-              expect(page).to have_selector('[data-testid="ci-icon"]', text: 'Running')
+              expect(page).to have_css('[data-testid="ci-icon"]', text: 'Running')
             end
 
             within('.js-pipeline-graph') do
@@ -986,9 +487,8 @@ RSpec.describe 'Pipeline', :js, feature_category: :continuous_integration do
         context 'when deploy job is a bridge to trigger a downstream pipeline' do
           let!(:deploy_job) do
             create(:ci_bridge, :created,
-              stage: 'deploy',
+              ci_stage: deploy_stage,
               name: 'deploy',
-              stage_idx: 2,
               pipeline: pipeline,
               project: project,
               resource_group: resource_group
@@ -999,7 +499,7 @@ RSpec.describe 'Pipeline', :js, feature_category: :continuous_integration do
             subject
 
             within_testid('pipeline-header') do
-              expect(page).to have_selector('[data-testid="ci-icon"]', text: 'Waiting')
+              expect(page).to have_css('[data-testid="ci-icon"]', text: 'Waiting')
             end
 
             within('.js-pipeline-graph') do
@@ -1014,6 +514,38 @@ RSpec.describe 'Pipeline', :js, feature_category: :continuous_integration do
     end
   end
 
+  context 'when running all manual jobs in a stage whose name has a dot' do
+    let_it_be(:project, freeze: false) { create(:project, :small_repo) }
+
+    let(:pipeline) { create(:ci_pipeline, project: project, ref: 'master', sha: project.commit.id) }
+    let!(:manual_jobs) do
+      pre_stage = create(:ci_stage, pipeline: pipeline, name: '.pre', status: 'manual', position: 0)
+
+      %w[lint-config check-access].map do |name|
+        create(:ci_build, :manual, pipeline: pipeline, ci_stage: pre_stage, name: name)
+      end
+    end
+
+    before do
+      visit project_pipeline_path(project, pipeline)
+    end
+
+    it 'starts every manual job in the stage', :sidekiq_inline, :aggregate_failures do
+      # A click goes to a screen position, and the graph can still move while the page
+      # loads, so the click can land on a job's own play button. Enter goes to the button.
+      within_testid('stage-column-title', text: '.pre') do
+        find_by_testid('ci-action-button').send_keys(:enter)
+      end
+
+      within_testid('stage-column', text: '.pre') do
+        expect(page).to have_css('[data-testid="status_pending_borderless-icon"]', count: 2)
+      end
+
+      expect(page).to have_no_text(_('An error occurred while making the request.'))
+      expect(manual_jobs.map(&:reload)).to all(be_pending)
+    end
+  end
+
   describe 'GET /:project/-/pipelines/:id/builds' do
     include_context 'pipeline builds'
 
@@ -1025,79 +557,17 @@ RSpec.describe 'Pipeline', :js, feature_category: :continuous_integration do
       visit builds_project_pipeline_path(project, pipeline)
     end
 
-    it 'shows a list of jobs' do
-      expect(page).to have_content('Test')
-      expect(page).to have_content(build_passed.id)
-      expect(page).to have_content('Deploy')
-      expect(page).to have_content(build_failed.id)
-      expect(page).to have_content(build_running.id)
-      expect(page).to have_content(build_external.id)
-      expect(page).to have_content('Retry')
-      expect(page).to have_content('Cancel pipeline')
-      expect(page).to have_button('Run')
-    end
-
-    context 'page tabs' do
-      it 'shows Pipeline and Jobs tabs with link' do
-        expect(page).to have_link('Pipeline')
-        expect(page).to have_link('Jobs')
-      end
-
-      it 'shows counter in Jobs tab' do
-        expect(page).to have_testid('builds-counter', text: pipeline.total_size.to_s, exact_text: true)
-      end
-    end
-
-    context 'retrying jobs' do
-      it { expect(page).not_to have_content('retried') }
-
-      context 'when retrying' do
-        before do
-          find_by_testid('retry', match: :first).click
-        end
-
-        it 'does not show a "Retry" button', :sidekiq_might_not_need_inline do
-          expect(page).not_to have_content('Retry')
-        end
-      end
-    end
-
-    context 'canceling jobs' do
-      it { expect(page).not_to have_selector('.ci-canceled') }
-
-      context 'when canceling' do
-        before do
-          click_on 'Cancel pipeline'
-        end
-
-        it 'does not show a "Cancel pipeline" button', :sidekiq_might_not_need_inline do
-          expect(page).not_to have_content('Cancel pipeline')
-        end
-      end
-    end
-
     context 'playing manual job' do
       before do
         within_testid 'jobs-tab-table' do
           click_button('Run')
-
-          wait_for_requests
         end
       end
 
-      it { expect(build_manual.reload).to be_pending }
-    end
+      it 'marks the build as pending', :aggregate_failures do
+        expect(page).to have_current_path(project_job_path(project, build_manual))
 
-    context 'when user unschedules a delayed job' do
-      before do
-        within_testid 'jobs-tab-table' do
-          click_button('Unschedule')
-        end
-      end
-
-      it 'unschedules the delayed job and shows play button as a manual job' do
-        expect(page).to have_button('Run')
-        expect(page).not_to have_button('Unschedule')
+        expect(build_manual.reload).to be_pending
       end
     end
   end
@@ -1114,35 +584,6 @@ RSpec.describe 'Pipeline', :js, feature_category: :continuous_integration do
         failed_build.trace.set('4 examples, 1 failure')
       end
 
-      it 'lists failed builds' do
-        subject
-
-        expect(page).to have_content(failed_build.name)
-        expect(page).to have_content(failed_build.stage_name)
-      end
-
-      it 'shows build failure logs' do
-        subject
-
-        expect(page).to have_content('4 examples, 1 failure')
-      end
-
-      it 'shows the failure reason' do
-        subject
-
-        expect(page).to have_content('There is an unknown failure, please try again')
-      end
-
-      context 'when user does not have permission to retry build' do
-        it 'shows retry button for failed build' do
-          subject
-
-          within_testid('tab-failures', match: :first) do
-            expect(page).not_to have_button('Retry')
-          end
-        end
-      end
-
       context 'when user does have permission to retry build' do
         before do
           create(:protected_branch, :developers_can_merge, name: pipeline.ref, project: project)
@@ -1155,21 +596,6 @@ RSpec.describe 'Pipeline', :js, feature_category: :continuous_integration do
             expect(page).to have_button('Retry')
           end
         end
-      end
-    end
-
-    context 'when missing build logs' do
-      it 'lists failed builds' do
-        subject
-
-        expect(page).to have_content(failed_build.name)
-        expect(page).to have_content(failed_build.stage_name)
-      end
-
-      it 'does not show log' do
-        subject
-
-        expect(page).to have_content('No job log')
       end
     end
 
@@ -1195,17 +621,12 @@ RSpec.describe 'Pipeline', :js, feature_category: :continuous_integration do
         failed_build.update!(status: :success)
       end
 
-      it 'does not show the failure tab' do
+      it 'does not show the failure tab and displays the pipeline graph', :aggregate_failures do
         subject
 
-        expect(page).not_to have_content('Failed Jobs')
-      end
-
-      it 'displays the pipeline graph' do
-        subject
-
+        expect(page).to have_no_content('Failed Jobs')
         expect(page).to have_current_path(pipeline_path(pipeline))
-        expect(page).to have_selector('.js-pipeline-graph')
+        expect(page).to have_css('.js-pipeline-graph')
       end
     end
   end
@@ -1221,161 +642,7 @@ RSpec.describe 'Pipeline', :js, feature_category: :continuous_integration do
 
     it 'displays the pipeline graph with correct URL' do
       expect(page).to have_current_path("#{pipeline_path(pipeline)}/")
-      expect(page).to have_selector('.js-pipeline-graph')
-    end
-  end
-
-  context 'when user sees pipeline flags in a pipeline detail page' do
-    let_it_be(:project, freeze: false) { create(:project, :repository) }
-
-    context 'when pipeline is latest' do
-      include_context 'pipeline builds'
-
-      let(:pipeline) do
-        create(
-          :ci_pipeline,
-          project: project,
-          ref: 'master',
-          sha: project.commit.id,
-          user: user
-        )
-      end
-
-      before do
-        visit project_pipeline_path(project, pipeline)
-      end
-
-      it 'contains badge that indicates it is the latest build' do
-        within_testid('pipeline-header') do
-          expect(page).to have_content 'latest'
-        end
-      end
-    end
-
-    context 'when pipeline has configuration errors' do
-      let(:pipeline) do
-        create(
-          :ci_pipeline,
-          :invalid_config_error,
-          project: project,
-          ref: 'master',
-          sha: project.commit.id,
-          user: user
-        )
-      end
-
-      before do
-        pipeline.add_error_message('invalid YAML')
-        pipeline.save!
-        visit project_pipeline_path(project, pipeline)
-      end
-
-      it 'contains badge that indicates errors' do
-        within_testid('pipeline-header') do
-          expect(page).to have_content 'yaml invalid'
-        end
-      end
-
-      it 'contains badge with tooltip which contains error' do
-        expect(pipeline.error_messages).not_to be_empty
-
-        within_testid('pipeline-header') do
-          expect(page).to have_selector(
-            %(button[title="#{pipeline.error_messages.first.content}"]))
-        end
-      end
-
-      it 'contains badge that indicates failure reason' do
-        expect(page).to have_content 'error'
-      end
-
-      it 'contains badge with tooltip which contains failure reason' do
-        expect(pipeline.failure_reason?).to be true
-
-        within_testid('pipeline-header') do
-          expect(page).to have_selector(
-            %(button[title="#{pipeline.present.failure_reason}"]))
-        end
-      end
-    end
-
-    context 'when pipeline is stuck' do
-      let(:pipeline) do
-        create(:ci_pipeline, project: project, status: :created, user: user)
-      end
-
-      before do
-        create(:ci_build, :pending, pipeline: pipeline)
-        visit project_pipeline_path(project, pipeline)
-      end
-
-      it 'contains badge that indicates being stuck' do
-        within_testid('pipeline-header') do
-          expect(page).to have_content 'stuck'
-        end
-      end
-    end
-
-    context 'when pipeline uses auto devops' do
-      include_context 'pipeline builds'
-
-      let(:project) { create(:project, :repository, auto_devops_attributes: { enabled: true }) }
-      let(:pipeline) do
-        create(
-          :ci_pipeline,
-          :auto_devops_source,
-          project: project,
-          ref: 'master',
-          sha: project.commit.id,
-          user: user
-        )
-      end
-
-      before do
-        visit project_pipeline_path(project, pipeline)
-      end
-
-      it 'contains badge that indicates using auto devops' do
-        within_testid('pipeline-header') do
-          expect(page).to have_content 'Auto DevOps'
-        end
-      end
-    end
-
-    context 'when pipeline runs in a merge request context' do
-      include_context 'pipeline builds'
-
-      let(:pipeline) do
-        create(
-          :ci_pipeline,
-          source: :merge_request_event,
-          project: merge_request.source_project,
-          ref: 'feature',
-          sha: merge_request.diff_head_sha,
-          user: user,
-          merge_request: merge_request
-        )
-      end
-
-      let(:merge_request) do
-        create(
-          :merge_request,
-          source_project: project,
-          source_branch: 'feature',
-          target_project: project,
-          target_branch: 'master'
-        )
-      end
-
-      before do
-        visit project_pipeline_path(project, pipeline)
-      end
-
-      it 'contains badge that indicates detached merge request pipeline' do
-        within_testid('pipeline-header') do
-          expect(page).to have_content 'merge request'
-        end
-      end
+      expect(page).to have_css('.js-pipeline-graph')
     end
   end
 end

@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::EtagCaching::Middleware, :clean_gitlab_redis_shared_state do
-  let(:app) { double(:app) }
+  let(:app) { instance_double(Proc) }
   let(:middleware) { described_class.new(app) }
   let(:app_status_code) { 200 }
   let(:if_none_match) { nil }
@@ -17,7 +17,7 @@ RSpec.describe Gitlab::EtagCaching::Middleware, :clean_gitlab_redis_shared_state
 
       described_class.skip!(rsp)
 
-      expect(rsp.headers.to_h).to eq(described_class::SKIP_HEADER_KEY => '1', 'Anything' => 'Else')
+      expect(rsp.headers).to include(described_class::SKIP_HEADER_KEY => '1', 'Anything' => 'Else')
     end
   end
 
@@ -31,8 +31,8 @@ RSpec.describe Gitlab::EtagCaching::Middleware, :clean_gitlab_redis_shared_state
     it 'does not add ETag headers' do
       _, headers, _ = middleware.call(build_request(path, if_none_match))
 
-      expect(headers['ETag']).to be_nil
-      expect(headers['X-Gitlab-From-Cache']).to be_nil
+      expect(headers['etag']).to be_nil
+      expect(headers['x-gitlab-from-cache']).to be_nil
     end
 
     it 'passes status code from app' do
@@ -89,7 +89,7 @@ RSpec.describe Gitlab::EtagCaching::Middleware, :clean_gitlab_redis_shared_state
     it 'returns the correct headers' do
       _, headers, _ = middleware.call(build_request(path, if_none_match))
 
-      expect(headers['ETag']).to eq 'W/"123"'
+      expect(headers['etag']).to eq 'W/"123"'
     end
   end
 
@@ -110,7 +110,7 @@ RSpec.describe Gitlab::EtagCaching::Middleware, :clean_gitlab_redis_shared_state
 
       _, headers, _ = middleware.call(build_request(path, if_none_match))
 
-      expect(headers).not_to have_key('ETag')
+      expect(headers).not_to have_key('etag')
       expect(headers).not_to have_key(described_class::SKIP_HEADER_KEY)
     end
   end
@@ -180,7 +180,7 @@ RSpec.describe Gitlab::EtagCaching::Middleware, :clean_gitlab_redis_shared_state
     it 'sets correct headers' do
       _, headers, _ = middleware.call(build_request(path, if_none_match))
 
-      expect(headers).to include('X-Gitlab-From-Cache' => 'true')
+      expect(headers).to include('x-gitlab-from-cache' => 'true')
     end
 
     it "pushes expected information in to the context" do
@@ -223,6 +223,33 @@ RSpec.describe Gitlab::EtagCaching::Middleware, :clean_gitlab_redis_shared_state
       end
 
       it_behaves_like 'sends a process_action.action_controller notification', 429
+    end
+  end
+
+  context 'when a prefixed GraphQL resource header matches the stored ETag', :clean_gitlab_redis_cache do
+    let(:path) { '/api/graphql' }
+    let(:resource_header) { '/api/graphql:pipelines/id/1' }
+    let(:etag) { Gitlab::EtagCaching::Store.new.touch(resource_header) }
+    let(:if_none_match) { %(W/"#{etag}") }
+
+    # The frontend sends eTag-cached GraphQL queries as POST to avoid URL length limits,
+    # so a 304 on POST is intentional even though HTTP only defines it for GET and HEAD.
+    where(:request_method) { %w[GET POST] }
+
+    with_them do
+      it 'returns a cached 304 response without calling the app', :aggregate_failures do
+        env = build_request(path, if_none_match, request_method: request_method).merge(
+          'HTTP_X_GITLAB_GRAPHQL_RESOURCE_ETAG' => resource_header
+        )
+
+        expect(app).not_to receive(:call)
+
+        status, headers, body = middleware.call(env)
+
+        expect(status).to eq(304)
+        expect(headers).to include('etag' => if_none_match, 'x-gitlab-from-cache' => 'true')
+        expect(body).to be_empty
+      end
     end
   end
 
@@ -299,11 +326,11 @@ RSpec.describe Gitlab::EtagCaching::Middleware, :clean_gitlab_redis_shared_state
     end
   end
 
-  def build_request(path, if_none_match)
+  def build_request(path, if_none_match, request_method: 'GET')
     { 'PATH_INFO' => path,
       'HTTP_IF_NONE_MATCH' => if_none_match,
-      'rack.input' => '',
-      'REQUEST_METHOD' => 'GET',
+      'rack.input' => StringIO.new,
+      'REQUEST_METHOD' => request_method,
       'REMOTE_ADDR' => '127.0.0.1' }
   end
 

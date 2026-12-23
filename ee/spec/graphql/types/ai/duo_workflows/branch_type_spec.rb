@@ -16,7 +16,7 @@ RSpec.describe Types::Ai::DuoWorkflows::BranchType, feature_category: :duo_agent
   end
 
   it 'exposes messages as the same type the checkpoint reads use' do
-    expect(fields['messages'].type.of_type.of_type.of_type).to eq(Types::Ai::DuoWorkflows::DuoMessageType)
+    expect(fields['messages'].type.to_type_signature).to eq('[DuoMessage!]!')
   end
 
   it 'includes the expected scopes' do

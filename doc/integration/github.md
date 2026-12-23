@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Use GitHub as an OAuth 2.0 authentication provider
 ---
 
@@ -25,15 +25,30 @@ secret from GitHub:
 1. [Create an OAuth App](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app)
    and provide the following information:
    - The URL of your GitLab instance, such as `https://gitlab.example.com`.
-   - The authorization callback URL, such as, `https://gitlab.example.com/users/auth`.
+   - The authorization callback URL, such as `https://gitlab.example.com/users/auth`.
+     This URL covers both GitHub sign-in and GitHub import.
      Include the port number if your GitLab instance uses a non-default port.
+1. For new OAuth apps, in the app's **Redirect URI** setting, turn on **Allow wildcard matching**.
+   Otherwise, GitHub rejects the GitHub sign-in and import callbacks with the error
+   `The redirect_uri is not associated with this application`.
+1. Clear the **Expire user access tokens** checkbox.
+   GitHub enables [expiring user access tokens](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#expiring-access-tokens)
+   by default for new OAuth apps, and access tokens expire after eight hours.
+   When you [import multiple GitHub repositories](../user/project/import/github.md) at the same time,
+   GitLab does not refresh the token for every import.
+   Imports that run longer than eight hours can fail.
+   If you already created the OAuth app, opt out of expiring user access tokens in the app's
+   **Optional features** settings.
 
 ### Check for security vulnerabilities
 
 For some integrations, the [OAuth 2 covert redirect](https://oauth.net/advisories/2014-1-covert-redirect/)
 vulnerability can compromise GitLab accounts.
-To mitigate this vulnerability, append `/users/auth` to the authorization
-callback URL.
+To mitigate this vulnerability, append `/users/auth` to your GitLab instance URL
+in the authorization callback URL.
+Do not use a longer path, such as `/users/auth/github/callback`.
+GitHub sign-in and GitHub import use different callback paths under `/users/auth`,
+and GitHub accepts only callbacks at or under the registered path.
 
 However, GitHub does not validate the subdomain part of the `redirect_uri`.
 Therefore, a subdomain takeover, an XSS, or an open redirect on any subdomain of

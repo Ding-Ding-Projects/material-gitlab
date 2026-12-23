@@ -6,8 +6,8 @@ RSpec.describe GroupMemberPresenter do
   using RSpec::Parameterized::TableSyntax
 
   let_it_be(:user) { build_stubbed(:user) }
-  let(:group) { double(:group) }
-  let(:group_member) { double(:group_member, source: group, user: user) }
+  let(:group) { build_stubbed(:group) }
+  let(:group_member) { build_stubbed(:group_member, source: group, user: user) }
   let(:presenter) { described_class.new(group_member, current_user: user) }
 
   describe '#group_sso?' do
@@ -78,8 +78,8 @@ RSpec.describe GroupMemberPresenter do
   describe '#can_update?' do
     context 'when user cannot update_group_member but can override_group_member' do
       before do
-        allow(presenter).to receive(:can?).with(user, :update_group_member, presenter).and_return(false)
-        allow(presenter).to receive(:can?).with(user, :override_group_member, presenter).and_return(true)
+        stub_ability(user, group_member, update_group_member: false)
+        stub_ability(user, group_member, override_group_member: true)
       end
 
       it { expect(presenter.can_update?).to be(true) }
@@ -87,8 +87,8 @@ RSpec.describe GroupMemberPresenter do
 
     context 'when user cannot update_group_member and cannot override_group_member' do
       before do
-        allow(presenter).to receive(:can?).with(user, :update_group_member, presenter).and_return(false)
-        allow(presenter).to receive(:can?).with(user, :override_group_member, presenter).and_return(false)
+        stub_ability(user, group_member, update_group_member: false)
+        stub_ability(user, group_member, override_group_member: false)
       end
 
       it { expect(presenter.can_update?).to be(false) }
@@ -97,6 +97,9 @@ RSpec.describe GroupMemberPresenter do
 
   describe '#valid_level_roles?' do
     context 'with minimal access role feature switched on' do
+      let(:group) { instance_double(Group) }
+      let(:group_member) { instance_double(GroupMember, source: group, user: user) }
+
       before do
         allow(group_member).to receive(:highest_group_member)
         allow(group_member).to receive_message_chain(:class, :access_level_roles).and_return(::Gitlab::Access.options_with_owner)
@@ -118,7 +121,7 @@ RSpec.describe GroupMemberPresenter do
   end
 
   describe '#can_ban?' do
-    let(:current_user) { instance_double(User) }
+    let(:current_user) { build_stubbed(:user) }
     let(:presenter) { described_class.new(group_member, current_user: current_user) }
 
     where(:can_ban_group_member, :member_is_owner, :result) do
@@ -130,7 +133,7 @@ RSpec.describe GroupMemberPresenter do
 
     with_them do
       before do
-        allow(presenter).to receive(:can?).with(current_user, :ban_group_member, group).and_return(can_ban_group_member)
+        stub_ability(current_user, group, ban_group_member: can_ban_group_member)
         allow(group_member).to receive(:owner?).and_return(member_is_owner)
       end
 
@@ -140,7 +143,7 @@ RSpec.describe GroupMemberPresenter do
 
   describe '#can_unban?' do
     before do
-      allow(presenter).to receive(:can?).with(user, :unban_group_member, group) { can_unban_group_member }
+      stub_ability(user, group, unban_group_member: can_unban_group_member)
     end
 
     context 'when user can unban_group_member' do

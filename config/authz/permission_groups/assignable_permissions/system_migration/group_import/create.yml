@@ -2,6 +2,8 @@
 name: create_group_import
 description: Grants the ability to create a group import
 deprecated: true
+replaced_by:
+  - create_import
 boundaries:
   - instance
 available_for:

@@ -84,12 +84,10 @@ RSpec.describe Clusters::Agents::Authorizations::CiAccess::FilterService, featur
       end
 
       let(:agent_authorizations) do
-        (
-          agent_authorizations_without_env +
+        agent_authorizations_without_env +
           agent_authorizations_with_env +
           agent_authorizations_with_different_env +
           agent_authorizations_with_env_and_protected_branches
-        )
       end
 
       let(:filter_params) { { environment: 'production', protected_ref: false } }
@@ -107,6 +105,14 @@ RSpec.describe Clusters::Agents::Authorizations::CiAccess::FilterService, featur
           expected_authorizations = agent_authorizations_with_env + agent_authorizations_without_env
 
           expect(execute_filter).to match_array expected_authorizations
+        end
+      end
+
+      context 'when environment filter only contains the wildcard scope as a substring' do
+        let(:filter_params) { { environment: 'staging-review/test', protected_ref: false } }
+
+        it 'excludes the wildcard-scoped authorizations, returning only those without any environment' do
+          expect(execute_filter).to match_array agent_authorizations_without_env
         end
       end
 

@@ -13,15 +13,9 @@ module Mutations
         def resolve(id:)
           schedule = authorized_find!(id: id)
 
-          if schedule.destroy
-            {
-              errors: []
-            }
-          else
-            {
-              errors: ['Failed to remove the pipeline schedule']
-            }
-          end
+          response = ::Ci::PipelineSchedules::DestroyService.new(schedule, current_user).execute
+
+          { errors: response.errors }
         end
       end
     end

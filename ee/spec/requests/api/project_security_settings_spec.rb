@@ -144,6 +144,109 @@ RSpec.describe API::ProjectSecuritySettings, :aggregate_failures, feature_catego
       it_behaves_like 'successful setting update', :maintainer
       it_behaves_like 'successful setting update', :security_manager
 
+      context 'with a settings change policy on secret_push_protection_enabled',
+        feature_category: :security_policy_management do
+        include_context 'with a settings change policy on secret_push_protection_enabled'
+
+        let(:project) { gated_project }
+
+        before_all do
+          gated_project.add_maintainer(user)
+        end
+
+        before do
+          stub_violation
+        end
+
+        it 'refuses a non-compliant change, naming the policy', :aggregate_failures do
+          put api(url, user), params: { secret_push_protection_enabled: true }
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(json_response['message'])
+            .to include("The setting secret_push_protection_enabled is locked by the policy 'SPP baseline'.")
+          expect(project.security_setting.reload.secret_push_protection_enabled).to be(false)
+        end
+
+        it 'refuses the change through the deprecated pre_receive_secret_detection_enabled param' do
+          put api(url, user), params: { pre_receive_secret_detection_enabled: true }
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+        end
+
+        context 'when the policy mode is warn' do
+          let(:policy_mode) { :warn }
+
+          # PUT /projects/:id also stays silent on warn verdicts, so this
+          # endpoint matches the API's contract and carries no warnings.
+          it 'saves the change and returns the plain settings entity', :aggregate_failures do
+            put api(url, user), params: { secret_push_protection_enabled: true }
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(json_response).not_to have_key('warnings')
+            expect(project.security_setting.reload.secret_push_protection_enabled).to be(true)
+          end
+        end
+
+        context 'when the evaluation is undecided' do
+          before do
+            stub_settings_gate_fault
+          end
+
+          it 'refuses the change and keeps the stored value', :aggregate_failures do
+            put api(url, user), params: { secret_push_protection_enabled: true }
+
+            expect(response).to have_gitlab_http_status(:bad_request)
+            expect(json_response['message'])
+              .to include('Update rejected because security policies failed to evaluate.')
+            expect(project.security_setting.reload.secret_push_protection_enabled).to be(false)
+          end
+        end
+
+        context 'when no policy objects to the change' do
+          before do
+            allow(Govern::PolicyEngine::EvaluateService).to receive(:new).and_return(
+              instance_double(Govern::PolicyEngine::EvaluateService,
+                execute: Govern::PolicyEngine::EvaluateService::Result.new(verdict: :allow))
+            )
+          end
+
+          it 'saves the change', :aggregate_failures do
+            put api(url, user), params: { secret_push_protection_enabled: true }
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(project.security_setting.reload.secret_push_protection_enabled).to be(true)
+          end
+        end
+
+        it 'runs no evaluation when the value does not change' do
+          expect(Govern::PolicyEngine::EvaluateService).not_to receive(:new)
+
+          put api(url, user), params: { secret_push_protection_enabled: false }
+
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+
+        context 'when a policy locks secret push protection on and a git push profile stays attached' do
+          before do
+            stub_licensed_features(secret_push_protection: true, security_orchestration_policies: true,
+              security_scan_profiles: true)
+            stub_settings_gate_lock(policy: policy, setting: 'secret_push_protection_enabled', value: true)
+
+            profile = create(:security_scan_profile, namespace: group, scan_type: :secret_detection,
+              scan_profile_triggers_attributes: [{ trigger_type: :git_push_event }])
+            create(:security_scan_profile_project, project: project, scan_profile: profile)
+            project.security_setting.update!(secret_push_protection_enabled: true)
+          end
+
+          it 'disables the setting, because secret push protection stays on', :aggregate_failures do
+            put api(url, user), params: { secret_push_protection_enabled: false }
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(project.security_setting.reload.secret_push_protection_enabled).to be(false)
+          end
+        end
+      end
+
       context 'when the user is a Developer' do
         before do
           project.add_developer(user)

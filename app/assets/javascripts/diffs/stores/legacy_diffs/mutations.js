@@ -193,7 +193,7 @@ export default {
       discussions.filter(({ id }) => discussion.id !== id).concat(discussion);
 
     if (diffLines.length && positionType !== FILE_DIFF_POSITION_TYPE) {
-      const line = diffLines.find(isTargetLine);
+      const line = diffLines.find((l) => isTargetLine(l));
       // skip if none of the discussion positions matched a diff position
       if (!line) return;
       const originalDiscussions = line.discussions || [];
@@ -201,7 +201,8 @@ export default {
       const discussions = addDiscussion(originalDiscussions);
       Object.assign(line, {
         discussions,
-        discussionsExpanded: line.discussionsExpanded || discussions.some(isExpandedDiscussion),
+        discussionsExpanded:
+          line.discussionsExpanded || discussions.some((d) => isExpandedDiscussion(d)),
       });
     } else {
       const originalDiscussions = file.discussions || [];
@@ -254,7 +255,7 @@ export default {
     this.diffFiles.forEach((file) => {
       const highlightedLines = file[INLINE_DIFF_LINES_KEY];
       if (highlightedLines.length) {
-        const discussionLines = highlightedLines.filter(lineHasDiscussion);
+        const discussionLines = highlightedLines.filter((line) => lineHasDiscussion(line));
         discussionLines.forEach(({ line_code }) => {
           updateLineInFile(file, line_code, (line) => {
             Object.assign(line, { discussionsExpanded: expanded });

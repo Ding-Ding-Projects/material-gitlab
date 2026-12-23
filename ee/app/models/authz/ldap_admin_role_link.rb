@@ -9,6 +9,7 @@ module Authz
     self.table_name = 'ldap_admin_role_links'
 
     belongs_to :member_role
+    belongs_to :admin_role, class_name: 'Authz::AdminRole', optional: true
     belongs_to :organization, class_name: 'Organizations::Organization', optional: false
 
     enum :sync_status, {
@@ -43,6 +44,7 @@ module Authz
     scope :with_provider, ->(provider) { where(provider: provider) }
 
     scope :preload_admin_role, -> { preload(:member_role) }
+    scope :preload_authz_admin_role, -> { preload(:admin_role) }
 
     def self.mark_syncs_as_queued
       update_all(

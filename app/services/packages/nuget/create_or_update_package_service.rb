@@ -22,7 +22,7 @@ module Packages
       UNAUTHORIZED_ERROR = ServiceResponse.error(message: 'Unauthorized', reason: :unauthorized).freeze
 
       def execute
-        return UNAUTHORIZED_ERROR unless can?(current_user, :create_package, project)
+        return UNAUTHORIZED_ERROR unless Ability.allowed?(current_user, :create_package, project)
         return DUPLICATE_ERROR unless ::Namespace::PackageSetting.duplicates_allowed?(existing_package)
 
         if package_protected?(package_name: metadata[:package_name], package_type: :nuget)
@@ -67,7 +67,7 @@ module Packages
 
       def create_package_file
         ::Packages::CreatePackageFileService
-          .new(target_package, params.merge(file_name: package_filename))
+          .new(target_package, params.merge(file_name: target_package.nuget_file_name(metadata[:package_version])))
           .execute
       end
 
@@ -109,10 +109,6 @@ module Packages
         )
       end
 
-      def package_filename
-        "#{metadata[:package_name].downcase}.#{metadata[:package_version].downcase}.nupkg"
-      end
-
       def metadata
         ::Packages::Nuget::ExtractMetadataContentService
           .new(params[:nuspec_file_content])
@@ -121,9 +117,12 @@ module Packages
       end
       strong_memoize_attr :metadata
 
-      # used by ExclusiveLeaseGuard
+      # used by ExclusiveLeaseGuard. Equivalent release versions pushed at once share the lease, and
+      # so do prerelease versions that differ only in build metadata.
       def lease_key
-        "#{self.class.name.underscore}:#{project.id}_#{metadata[:package_name]}_#{metadata[:package_version]}"
+        version = ::Packages::Nuget::Metadatum.normalized_lookup_version(metadata[:package_version])
+
+        "#{self.class.name.underscore}:#{project.id}_#{metadata[:package_name]}_#{version}"
       end
 
       # used by ExclusiveLeaseGuard

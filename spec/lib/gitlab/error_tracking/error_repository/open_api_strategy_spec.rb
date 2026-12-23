@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::ErrorTracking::ErrorRepository::OpenApiStrategy do
+RSpec.describe Gitlab::ErrorTracking::ErrorRepository::OpenApiStrategy, feature_category: :incident_management do
   include AfterNextHelpers
 
   let(:project) { build_stubbed(:project) }
@@ -440,7 +440,7 @@ RSpec.describe Gitlab::ErrorTracking::ErrorRepository::OpenApiStrategy do
     context 'when update succeeds' do
       include_examples 'no logging'
 
-      it { is_expected.to eq(true) }
+      it { is_expected.to be(true) }
     end
 
     context 'when update fails' do
@@ -452,7 +452,7 @@ RSpec.describe Gitlab::ErrorTracking::ErrorRepository::OpenApiStrategy do
 
       include_examples 'exception logging'
 
-      it { is_expected.to eq(false) }
+      it { is_expected.to be(false) }
     end
   end
 
@@ -462,7 +462,7 @@ RSpec.describe Gitlab::ErrorTracking::ErrorRepository::OpenApiStrategy do
 
     subject { repository.dsn_url(public_key) }
 
-    it do
+    it 'builds the DSN from the API scheme and host, the public key, and the project id' do
       is_expected
         .to eq("#{config.scheme}://#{public_key}@#{config.host}/errortracking/api/v1/projects/#{project.id}")
     end

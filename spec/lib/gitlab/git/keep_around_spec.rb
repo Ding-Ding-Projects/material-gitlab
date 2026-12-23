@@ -66,11 +66,11 @@ RSpec.describe Gitlab::Git::KeepAround, feature_category: :gitaly do
   # Rescued so it cannot raise out of an inline caller such as
   # `Ci::Pipeline#keep_around_commits`, but not reported: no retry can write a ref into
   # a repository that no longer exists.
-  it "tracks a missing repository without reporting the SHAs or raising" do
+  it "logs a missing repository without reporting the SHAs or raising" do
     allow(repository).to receive(:commit_by).and_return(nil)
     allow(repository).to receive(:ref_exists?).and_raise(Gitlab::Git::Repository::NoRepository)
 
-    expect(Gitlab::ErrorTracking).to receive(:track_exception)
+    expect(Gitlab::ErrorTracking).to receive(:log_exception)
       .with(an_instance_of(Gitlab::Git::Repository::NoRepository), object_id: sample_commit.id)
 
     expect(service.execute([sample_commit.id], source: 'keeparound_spec')).to be_empty
@@ -80,51 +80,6 @@ RSpec.describe Gitlab::Git::KeepAround, feature_category: :gitaly do
     expect(repository).to receive(:commit_by).with(oid: sample_commit.id).and_return(nil)
 
     expect(service.execute([sample_commit.id], source: 'keeparound_spec')).to be_empty
-  end
-
-  context 'when the retry_failed_keep_around_ref_writes flag is disabled' do
-    before do
-      stub_feature_flags(retry_failed_keep_around_ref_writes: false)
-    end
-
-    # Nothing here asserts a return value: the disabled path returns what it does
-    # on master, which no caller reads.
-    it "looks the commit up first, so an unreachable repository is silently skipped" do
-      # This is the behaviour the flag exists to change: `commit_by` returns nil
-      # rather than raising when Gitaly is unreachable, so nothing is reported.
-      expect(repository).to receive(:commit_by).with(oid: sample_commit.id).and_return(nil)
-      expect(repository).not_to receive(:ref_exists?)
-
-      service.execute([sample_commit.id], source: 'keeparound_spec')
-    end
-
-    it "tracks a failed write and swallows it" do
-      expect(repository.raw).to receive(:write_ref).and_raise(Gitlab::Git::CommandError)
-      expect(Gitlab::ErrorTracking).to receive(:track_exception)
-        .with(an_instance_of(Gitlab::Git::CommandError), object_id: sample_commit.id)
-
-      expect { service.execute([sample_commit.id], source: 'keeparound_spec') }.not_to raise_error
-    end
-
-    # The counterpart of the enabled-flag case above: same unreachable Gitaly, and
-    # the ref is never checked, so there is nothing to report. This pair is what
-    # pins the ordering to the flag.
-    it "does not check the ref when the repository cannot be reached" do
-      allow(repository).to receive(:commit_by).and_return(nil)
-      expect(repository).not_to receive(:ref_exists?)
-      expect(Gitlab::ErrorTracking).not_to receive(:track_exception)
-
-      service.execute([sample_commit.id], source: 'keeparound_spec')
-    end
-
-    # The widened rescue is gated too: `NoRepository` keeps propagating exactly
-    # as it does on master, rather than being tracked and reported.
-    it "lets a missing repository raise" do
-      allow(repository).to receive(:ref_exists?).and_raise(Gitlab::Git::Repository::NoRepository)
-
-      expect { service.execute([sample_commit.id], source: 'keeparound_spec') }
-        .to raise_error(Gitlab::Git::Repository::NoRepository)
-    end
   end
 
   # The return value alone does not pin the guard: `kept_around?` reports true when the
@@ -140,28 +95,66 @@ RSpec.describe Gitlab::Git::KeepAround, feature_category: :gitaly do
     end
   end
 
-  # `MergeRequests::KeepAroundRefsService` reads `retry_failed_keep_around_ref_writes`
-  # once per project and passes the answer down, so a `percentage_of_time` gate cannot
-  # re-roll into the other path here and hand back a return value the caller misreads.
-  context 'when the caller passes the flag decision' do
-    # The return value cannot tell the two paths apart on its own: `old_execute` ends in
-    # `shas.uniq.each`, so it hands back every SHA, which is what a desynced read would
-    # have the service log and retry as failures. The ref check is the marker.
-    it "reports failures even when a second flag read would disagree" do
-      stub_feature_flags(retry_failed_keep_around_ref_writes: false)
-      allow(repository).to receive(:ref_exists?).and_raise(Gitlab::Git::CommandError)
-
-      expect(repository).not_to receive(:commit_by)
-
-      expect(service.execute([sample_commit.id], source: 'keeparound_spec', retry_failed_writes: true))
-        .to eq([sample_commit.id])
+  context 'when the keep-around ref is dangling' do
+    before do
+      allow(repository).to receive(:ref_exists?).with(keep_around_ref_name).and_raise(
+        Gitlab::Git::ReferenceUnresolvableError.new('dangling', keep_around_ref_name, sample_commit.id)
+      )
     end
 
-    it "takes the old path when told to, even with the flag enabled" do
-      expect(repository).to receive(:commit_by).with(oid: sample_commit.id).and_return(nil)
-      expect(repository).not_to receive(:ref_exists?)
+    it 'raises without deleting the dangling ref', :aggregate_failures do
+      expect(repository.raw_repository).not_to receive(:delete_refs)
 
-      service.execute([sample_commit.id], source: 'keeparound_spec', retry_failed_writes: false)
+      expect { service.kept_around?(sample_commit.id) }.to raise_error(Gitlab::Git::ReferenceUnresolvableError)
+    end
+
+    it 'deletes the dangling ref, logs, and continues', :aggregate_failures do
+      allow(Gitlab::AppLogger).to receive(:info)
+
+      expect(Gitlab::AppLogger).to receive(:info).with(
+        message: 'Deleting dangling keep-around reference',
+        object_id: sample_commit.id,
+        ref: keep_around_ref_name,
+        target_oid: sample_commit.id
+      )
+      expect(repository.raw_repository).to receive(:delete_refs).with(keep_around_ref_name).ordered
+      expect(repository.raw_repository).to receive(:write_ref).with(keep_around_ref_name, sample_commit.id).ordered
+
+      expect(service.execute([sample_commit.id], source: 'keeparound_spec')).to be_empty
+    end
+
+    it 'deletes the dangling ref without reporting a genuinely missing commit', :aggregate_failures do
+      allow(repository).to receive(:commit_by).with(oid: sample_commit.id).and_return(nil)
+
+      expect(repository.raw_repository).to receive(:delete_refs).with(keep_around_ref_name)
+      expect(repository.raw_repository).not_to receive(:write_ref)
+
+      expect(service.execute([sample_commit.id], source: 'keeparound_spec')).to be_empty
+    end
+
+    context 'when deleting the dangling ref fails' do
+      where(:error_class) do
+        [
+          Gitlab::Git::CommandError,
+          Gitlab::Git::Repository::GitError,
+          Gitlab::Git::ReferencesLockedError,
+          Gitlab::Git::InvalidRefFormatError
+        ]
+      end
+
+      with_them do
+        it 'tracks the error and reports the SHA for retry', :aggregate_failures do
+          delete_error = error_class.new('delete failed')
+
+          allow(repository.raw_repository).to receive(:delete_refs)
+            .with(keep_around_ref_name).and_raise(delete_error)
+
+          expect(Gitlab::ErrorTracking).to receive(:track_exception)
+            .with(delete_error, object_id: sample_commit.id)
+
+          expect(service.execute([sample_commit.id], source: 'keeparound_spec')).to eq([sample_commit.id])
+        end
+      end
     end
   end
 

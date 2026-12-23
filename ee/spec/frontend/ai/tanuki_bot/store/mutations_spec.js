@@ -176,6 +176,29 @@ describe('GitLab Duo Chat Store Mutations', () => {
         });
       });
 
+      it('updates the message matched by requestId instead of consuming a same-content pending message', () => {
+        const existingUserMessage = {
+          content: 'Initial content',
+          role: GENIE_CHAT_MODEL_ROLES.user,
+          requestId: 'replayed-request-id',
+        };
+        const pendingUserMessage = {
+          content: 'Initial content',
+          role: GENIE_CHAT_MODEL_ROLES.user,
+          requestId: DUO_AGENTIC_CHAT_PENDING_USER_MESSAGE_ID,
+        };
+        state.messages.push(existingUserMessage, pendingUserMessage);
+
+        // A retry's checkpoint replay re-delivers a message that is already in the
+        // log. It must update its own copy, leaving the pending placeholder for
+        // the resent message that follows in the same replay.
+        mutations[types.ADD_MESSAGE](state, { ...existingUserMessage });
+
+        expect(state.messages).toHaveLength(2);
+        expect(state.messages[0].requestId).toBe('replayed-request-id');
+        expect(state.messages[1].requestId).toBe(DUO_AGENTIC_CHAT_PENDING_USER_MESSAGE_ID);
+      });
+
       it('updates an existing tool message with the same requestId', () => {
         state.messages.push({ ...MOCK_TOOL_MESSAGE });
 

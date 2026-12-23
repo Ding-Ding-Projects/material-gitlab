@@ -3,7 +3,7 @@
 module Gitlab
   module Usage
     class MetricDefinition
-      METRIC_SCHEMA_PATH = Rails.root.join('config', 'metrics', 'schema', 'base.json')
+      METRIC_SCHEMA_PATH = Rails.root.join('config/metrics/schema/base.json')
       AVAILABLE_STATUSES = %w[active broken].to_set.freeze
       VALID_SERVICE_PING_STATUSES = %w[active broken].to_set.freeze
       TIME_FRAME_SUFFIX = {
@@ -153,7 +153,7 @@ module Gitlab
 
       class << self
         def paths
-          @paths ||= [Rails.root.join('config', 'metrics', '[^agg]*', '*.yml')]
+          @paths ||= [Rails.root.join('config/metrics/[^agg]*/*.yml')]
         end
 
         def definitions
@@ -183,9 +183,9 @@ module Gitlab
           @metrics_yaml[include_paths.to_s] ||= begin
             metrics = definitions.values.map do |definition|
               result = definition.to_h
+              next result unless include_paths
 
-              result[:file_path] = Pathname.new(definition.path).relative_path_from(Rails.root).to_s if include_paths
-              result
+              result.merge(file_path: Pathname.new(definition.path).relative_path_from(Rails.root).to_s)
             end
             metrics.map(&:deep_stringify_keys).to_yaml
           end
@@ -205,8 +205,8 @@ module Gitlab
 
         def load_from_file(path)
           definition = File.read(path)
-          definition = YAML.safe_load(definition)
-          definition.deep_symbolize_keys!
+          # freeze: true deduplicates the strings repeated across thousands of definition files
+          definition = YAML.safe_load(definition, symbolize_names: true, freeze: true)
 
           map_time_frames(path, definition, definition[:time_frame])
         rescue StandardError => e
@@ -226,14 +226,14 @@ module Gitlab
         end
 
         def map_time_frames(path, definition, time_frames)
-          return [self.new(path, definition)] unless time_frames.is_a?(Array)
+          return [new(path, definition)] unless time_frames.is_a?(Array)
 
           time_frames.map do |time_frame|
             current_definition = definition.dup
             current_definition[:time_frame] = time_frame
             current_definition[:key_path] += TIME_FRAME_SUFFIX[time_frame]
 
-            self.new(path, current_definition)
+            new(path, current_definition)
           end
         end
       end

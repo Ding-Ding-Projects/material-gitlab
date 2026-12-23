@@ -1,18 +1,118 @@
 import MockAdapter from 'axios-mock-adapter';
 import $ from 'jquery';
+import { HTTP_STATUS_CONFLICT, HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import htmlMergeRequestWithTaskList from 'test_fixtures/merge_requests/merge_request_with_task_list.html';
 import { setHTMLFixture, resetHTMLFixture } from 'helpers/fixtures';
 import { TEST_HOST } from 'spec/test_constants';
 import waitForPromises from 'helpers/wait_for_promises';
 import { createAlert } from '~/alert';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_CONFLICT, HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import MergeRequest from '~/merge_request';
+import { EVENT_MR_TITLE_UPDATED } from '~/merge_requests/constants';
+import toast from '~/vue_shared/plugins/global_toast';
 
 jest.mock('~/alert');
+jest.mock('~/vue_shared/plugins/global_toast');
 
 describe('MergeRequest', () => {
   const test = {};
+
+  describe('toggleDraftStatus', () => {
+    it('dispatches EVENT_MR_TITLE_UPDATED with the new title', () => {
+      const listener = jest.fn();
+      document.addEventListener(EVENT_MR_TITLE_UPDATED, listener);
+
+      MergeRequest.toggleDraftStatus('New title', true, '<code>New</code> title');
+
+      expect(listener).toHaveBeenCalledWith(
+        expect.objectContaining({
+          detail: { title: 'New title', titleHtml: '<code>New</code> title', isDraft: false },
+        }),
+      );
+
+      document.removeEventListener(EVENT_MR_TITLE_UPDATED, listener);
+    });
+
+    it('updates the CSS-driven sticky title element', () => {
+      setHTMLFixture('<a class="merge-request-sticky-title">Draft: Old title</a>');
+
+      MergeRequest.toggleDraftStatus('New title', true);
+
+      expect(document.querySelector('.merge-request-sticky-title').textContent).toBe('New title');
+
+      resetHTMLFixture();
+    });
+
+    describe('when title HTML is provided', () => {
+      beforeEach(() => {
+        setHTMLFixture(
+          '<div class="merge-request"><div class="detail-page-header"><h1 class="title">Draft: Old title</h1></div></div>' +
+            '<a class="merge-request-sticky-title">Draft: Old title</a>',
+        );
+        MergeRequest.toggleDraftStatus('code title', true, '<code>code</code> title');
+      });
+
+      afterEach(() => {
+        resetHTMLFixture();
+      });
+
+      it('renders the markdown title HTML', () => {
+        expect(document.querySelector('.merge-request .detail-page-header .title code')).not.toBe(
+          null,
+        );
+        expect(document.querySelector('.merge-request-sticky-title code')).not.toBe(null);
+      });
+    });
+
+    it('shows a toast', () => {
+      MergeRequest.toggleDraftStatus('New title', true);
+
+      expect(toast).toHaveBeenCalledWith('Marked as ready. Merging is now allowed.');
+    });
+  });
+
+  describe('updateDraftStatus', () => {
+    const originalDocumentTitle = document.title;
+
+    beforeEach(() => {
+      setHTMLFixture(
+        '<div class="merge-request"><div class="detail-page-header"><h1 class="title">Draft: Old</h1></div></div>',
+      );
+    });
+
+    afterEach(() => {
+      resetHTMLFixture();
+      document.title = originalDocumentTitle;
+    });
+
+    it('updates the heading without a toast', () => {
+      MergeRequest.updateDraftStatus('Old', true);
+
+      expect(document.querySelector('.merge-request .detail-page-header .title').textContent).toBe(
+        'Old',
+      );
+      expect(toast).not.toHaveBeenCalled();
+    });
+
+    it('replaces only the title part of the document title', () => {
+      document.title = 'Draft: Fix (!7) · it (!12) · Merge requests · Group (A) / Project · GitLab';
+
+      MergeRequest.updateDraftStatus('Fix (!7) · it', true);
+
+      expect(document.title).toBe(
+        'Fix (!7) · it (!12) · Merge requests · Group (A) / Project · GitLab',
+      );
+    });
+
+    it('keeps a document title without a merge request reference', () => {
+      document.title = 'Merge conflicts · GitLab';
+
+      MergeRequest.updateDraftStatus('Old', true);
+
+      expect(document.title).toBe('Merge conflicts · GitLab');
+    });
+  });
+
   describe('task lists', () => {
     let mock;
 
@@ -85,22 +185,26 @@ describe('MergeRequest', () => {
         );
       });
 
-      it('shows an error notification when tasklist update failed', async () => {
-        mock
-          .onPatch(`${TEST_HOST}/frontend-fixtures/merge-requests-project/-/merge_requests/1.json`)
-          .reply(HTTP_STATUS_CONFLICT, {});
+      describe('when tasklist update failed', () => {
+        beforeEach(async () => {
+          mock
+            .onPatch(
+              `${TEST_HOST}/frontend-fixtures/merge-requests-project/-/merge_requests/1.json`,
+            )
+            .reply(HTTP_STATUS_CONFLICT, {});
+          const changeEvent = new Event('change', { bubbles: true, cancelable: true });
+          $('input[type=checkbox]').first().attr('checked', true)[0].dispatchEvent(changeEvent);
+          await waitForPromises();
+        });
 
-        const changeEvent = new Event('change', { bubbles: true, cancelable: true });
-        $('input[type=checkbox]').first().attr('checked', true)[0].dispatchEvent(changeEvent);
-
-        await waitForPromises();
-
-        expect(createAlert).toHaveBeenCalledWith(
-          expect.objectContaining({
-            message:
-              'Someone edited this merge request at the same time you did. Please refresh the page to see changes.',
-          }),
-        );
+        it('shows an error notification', () => {
+          expect(createAlert).toHaveBeenCalledWith(
+            expect.objectContaining({
+              message:
+                'Someone edited this merge request at the same time you did. Please refresh the page to see changes.',
+            }),
+          );
+        });
       });
     });
   });

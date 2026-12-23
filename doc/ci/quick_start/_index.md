@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Authoring
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Configure and run your first CI/CD pipeline in GitLab.
 title: 'Tutorial: Create and run your first GitLab CI/CD pipeline'
 ---
@@ -49,9 +49,9 @@ If you're using GitLab.com, you can skip this step. GitLab.com provides instance
 
 To view available runners:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Settings** > **CI/CD**.
-1. Expand **Runners**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="CI/CD" >}}.
+1. Expand {{< ui text="Runners" >}}.
 
 As long as you have at least one runner that's active, with a green circle next to it,
 you have a runner available to process your jobs.
@@ -80,15 +80,15 @@ In this file, you define:
 
 To create a `.gitlab-ci.yml` file in your project:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Code** > **Repository**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Code" >}} > {{< ui text="Repository" >}}.
 1. Above the file list, select the branch you want to commit to.
    If you're not sure, leave the default branch selected.
-   Then, in the upper-right corner, select the plus icon ({{< icon name="plus" >}}) and **New file**:
+   Then, in the upper-right corner, select the plus icon ({{< icon name="plus" >}}) and {{< ui text="Repository|New file" >}}:
 
    ![The new file button to create a file in the current folder.](img/new_file_v18_11.png)
 
-1. For the **Filename**, type `.gitlab-ci.yml` and in the larger window,
+1. Name the file `.gitlab-ci.yml` and in the larger window,
    paste this sample code:
 
    ```yaml
@@ -122,7 +122,7 @@ To create a `.gitlab-ci.yml` file in your project:
    The values for the [predefined variables](../variables/predefined_variables.md)
    `$GITLAB_USER_LOGIN` and `$CI_COMMIT_BRANCH` are populated when the jobs run.
 
-1. Select **Commit changes**.
+1. Select {{< ui text="Commit changes" >}}.
 
 The pipeline starts and runs the jobs you defined in the `.gitlab-ci.yml` file.
 
@@ -130,7 +130,7 @@ The pipeline starts and runs the jobs you defined in the `.gitlab-ci.yml` file.
 
 Now take a look at your pipeline and its jobs.
 
-1. Go to **Build** > **Pipelines**. A pipeline with three stages should be displayed:
+1. Go to {{< ui text="Navigation|Build" >}} > {{< ui text="Pipelines" >}}. A pipeline with three stages should be displayed:
 
    ![The pipeline list shows a running pipeline with 3 stages](img/three_stages_v18_11.png)
 

@@ -75,6 +75,18 @@ RSpec.describe API::Ml::Mlflow::ModelVersions, feature_category: :mlops do
           it_behaves_like 'MLflow|Not Found - Resource Does Not Exist'
         end
 
+        context 'and the model is marked for deletion' do
+          let_it_be(:deleted_model) { create(:ml_models, project: project, deleted_on: Time.current) }
+          let_it_be(:deleted_version) { create(:ml_model_versions, project: project, model: deleted_model) }
+
+          let(:route) do
+            "/projects/#{project_id}/ml/mlflow/api/2.0/mlflow/model-versions/get" \
+              "?name=#{deleted_model.name}&version=#{deleted_version.version}"
+          end
+
+          it_behaves_like 'MLflow|Not Found - Resource Does Not Exist'
+        end
+
         context 'when user lacks read_model_registry rights' do
           before do
             allow(Ability).to receive(:allowed?).and_call_original
@@ -232,10 +244,94 @@ RSpec.describe API::Ml::Mlflow::ModelVersions, feature_category: :mlops do
       end
     end
 
+    context 'with several tags' do
+      def create_model_version(tags_count)
+        tags = Array.new(tags_count) { |i| { key: "tag#{i}", value: 'v' } }
+
+        post api(route), headers: headers, as: :json, params: { name: model_name, tags: tags }
+      end
+
+      it 'does not run queries per tag', :aggregate_failures do
+        create_model_version(2)
+        control = ActiveRecord::QueryRecorder.new(skip_cached: false) { create_model_version(2) }
+
+        expect { create_model_version(5) }.not_to exceed_all_query_limit(control)
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(Gitlab::Json.parse(response.body)['model_version']['tags'].size).to eq(5)
+      end
+    end
+
+    it_behaves_like 'MLflow|an endpoint that validates tags' do
+      let(:created_tags) { model.versions.order(:id).last.metadata.pluck(:name, :value) }
+    end
+
+    describe 'tags limit' do
+      let(:params) { { name: model_name, tags: Array.new(tags_count) { |i| { key: "tag#{i}", value: 'v' } } } }
+      let(:request) { post api(route), params: params, headers: headers, as: :json }
+
+      context 'when tags are over the default limit' do
+        let(:tags_count) { 101 }
+
+        it 'rejects the request without creating a model version', :aggregate_failures do
+          expect { api_response }.not_to change { model.versions.count }
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(json_response['message']).to eq('A request can contain at most 100 tags. Got 101 tags.')
+        end
+      end
+
+      context 'with the limit stubbed to 2 tags' do
+        before do
+          # A small limit keeps the at-the-limit request cheap.
+          stub_const('API::Ml::Mlflow::ApiHelpers::MAX_TAGS_PER_CREATE_REQUEST', 2)
+        end
+
+        context 'when tags are at the limit' do
+          let(:tags_count) { 2 }
+
+          it 'creates the model version with every tag', :aggregate_failures do
+            is_expected.to have_gitlab_http_status(:ok)
+            expect(json_response['model_version']['tags'].size).to eq(2)
+          end
+        end
+
+        context 'when tags are over the limit' do
+          let(:tags_count) { 3 }
+
+          it 'rejects the request without creating a model version', :aggregate_failures do
+            expect { api_response }.not_to change { model.versions.count }
+
+            expect(response).to have_gitlab_http_status(:bad_request)
+            expect(json_response).to eq(
+              'error_code' => 'INVALID_PARAMETER_VALUE',
+              'message' => 'A request can contain at most 2 tags. Got 3 tags.'
+            )
+          end
+
+          context 'when mlflow_enforce_request_limits is disabled' do
+            before do
+              stub_feature_flags(mlflow_enforce_request_limits: false)
+            end
+
+            it 'creates the model version with every tag', :aggregate_failures do
+              is_expected.to have_gitlab_http_status(:ok)
+              expect(json_response['model_version']['tags'].size).to eq(3)
+            end
+          end
+        end
+      end
+    end
+
     describe 'Error States' do
       context 'when has access' do
         context 'and model does not exist' do
           let(:model_name) { 'foo' }
+
+          it_behaves_like 'MLflow|Not Found - Resource Does Not Exist'
+        end
+
+        context 'and the model is marked for deletion' do
+          let(:model_name) { create(:ml_models, project: project, deleted_on: Time.current).name }
 
           it_behaves_like 'MLflow|Not Found - Resource Does Not Exist'
         end

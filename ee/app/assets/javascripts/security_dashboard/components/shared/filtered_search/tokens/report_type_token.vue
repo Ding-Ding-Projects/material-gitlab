@@ -1,6 +1,6 @@
 <script>
 import { GlFilteredSearchToken } from '@gitlab/ui';
-import { REPORT_TYPES_WITH_MANUALLY_ADDED } from 'ee/security_dashboard/constants';
+import { REPORT_TYPES_WITH_MANUALLY_ADDED } from 'ee/vulnerability_management_domain/constants';
 import { s__ } from '~/locale';
 import { getSelectedOptionsText } from '~/lib/utils/listbox_helpers';
 import { glListenersMixin } from '~/lib/utils/vue3compat/gl_listeners_mixin';
@@ -10,6 +10,7 @@ import { ALL_ID as ALL_REPORT_TYPES_ID } from '../constants';
 export const DEFAULT_VENDORS = ['', 'GitLab'];
 
 export default {
+  name: 'ReportTypeToken',
   components: {
     GlFilteredSearchToken,
     SearchSuggestion,
@@ -58,9 +59,6 @@ export default {
 
       return [allOption, ...options];
     },
-    validValues() {
-      return this.items.map((i) => i.value);
-    },
     toggleText() {
       return getSelectedOptionsText({
         options: this.items,
@@ -98,7 +96,6 @@ export default {
     },
   },
   i18n: {
-    label: s__('SecurityReports|Report type'),
     allItemsText: s__('SecurityReports|All report types'),
   },
   ALL_REPORT_TYPES_ID,

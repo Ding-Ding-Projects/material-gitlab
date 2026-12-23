@@ -6,6 +6,8 @@ require 'spec_helper'
 # as we need to test around it.
 #
 RSpec.describe Gitlab::Json, feature_category: :shared do
+  subject(:json) { described_class }
+
   describe '.safe_parse' do
     it 'uses Gitlab::Json::StreamValidator to validate the limits' do
       string = '{"name":"test","age":30}'
@@ -14,7 +16,7 @@ RSpec.describe Gitlab::Json, feature_category: :shared do
         expect(validator).to receive(:validate!).with(string)
       end
 
-      subject.safe_parse(string)
+      json.safe_parse(string)
     end
 
     it 'merges parse_limits with defaults' do
@@ -26,12 +28,12 @@ RSpec.describe Gitlab::Json, feature_category: :shared do
         expect(validator).to receive(:validate!).with(string)
       end
 
-      subject.safe_parse(string, parse_limits: parse_limits)
+      json.safe_parse(string, parse_limits: parse_limits)
     end
 
     context 'when the string is nil' do
       it 'returns nil' do
-        expect(subject.safe_parse(nil)).to be_nil
+        expect(json.safe_parse(nil)).to be_nil
       end
     end
 
@@ -49,13 +51,13 @@ RSpec.describe Gitlab::Json, feature_category: :shared do
 
       with_them do
         it 'raises JSON::ParserError' do
-          expect { subject.safe_parse(string) }.to raise_error(JSON::ParserError)
+          expect { json.safe_parse(string) }.to raise_error(JSON::ParserError)
         end
       end
     end
 
     context 'with valid JSON strings' do
-      where(:json, :expected) do
+      where(:json_string, :expected) do
         [
           ['{}', {}],
           ['[]', []],
@@ -71,7 +73,7 @@ RSpec.describe Gitlab::Json, feature_category: :shared do
 
       with_them do
         it 'parses the JSON string' do
-          expect(subject.safe_parse(json)).to eq(expected)
+          expect(json.safe_parse(json_string)).to eq(expected)
         end
       end
     end
@@ -110,7 +112,7 @@ RSpec.describe Gitlab::Json, feature_category: :shared do
 
       with_them do
         it 'parses literal strings' do
-          expect(subject.safe_parse(string)).to eq(expected)
+          expect(json.safe_parse(string)).to eq(expected)
         end
       end
     end
@@ -119,7 +121,7 @@ RSpec.describe Gitlab::Json, feature_category: :shared do
       it 'raises JSON::ParserError' do
         string = "\"#{'a' * 10}\""
 
-        expect { subject.safe_parse(string, parse_limits: { max_json_size_bytes: 5 }) }
+        expect { json.safe_parse(string, parse_limits: { max_json_size_bytes: 5 }) }
           .to raise_error(JSON::ParserError, 'JSON body too large')
       end
     end
@@ -169,7 +171,7 @@ RSpec.describe Gitlab::Json, feature_category: :shared do
             )
           )
 
-          expect { subject.safe_parse(string, { parse_limits: parse_limits }) }
+          expect { json.safe_parse(string, { parse_limits: parse_limits }) }
             .to raise_error(JSON::ParserError, expected_error_message)
         end
       end

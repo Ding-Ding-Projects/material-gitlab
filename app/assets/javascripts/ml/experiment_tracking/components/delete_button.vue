@@ -2,7 +2,6 @@
 import {
   GlModal,
   GlDisclosureDropdown,
-  GlTooltipDirective,
   GlDisclosureDropdownItem,
   GlModalDirective,
 } from '@gitlab/ui';
@@ -17,7 +16,6 @@ export default {
     GlDisclosureDropdownItem,
   },
   directives: {
-    GlTooltip: GlTooltipDirective,
     GlModalDirective,
   },
   props: {

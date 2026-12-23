@@ -1,4 +1,4 @@
-import { SORT_DIRECTION } from 'ee/geo_shared/constants';
+import { SORT_DIRECTION } from 'ee/geo_domain/constants';
 import {
   formatListboxItems,
   getReplicableTypeFilter,
@@ -96,7 +96,7 @@ describe('GeoReplicable filters', () => {
   });
 
   describe('formatGraphqlIds', () => {
-    it.each`
+    describe.each`
       description                             | ids                                                                                                  | expected
       ${'no ids provided'}                    | ${null}                                                                                              | ${null}
       ${'empty string provided'}              | ${''}                                                                                                | ${null}
@@ -108,15 +108,17 @@ describe('GeoReplicable filters', () => {
       ${'registry class format ID'}           | ${`${MOCK_GRAPHQL_REGISTRY_CLASS}/123`}                                                              | ${[`gid://gitlab/${MOCK_GRAPHQL_REGISTRY_CLASS}/123`]}
       ${'multiple registry class format IDs'} | ${`${MOCK_GRAPHQL_REGISTRY_CLASS}/123 ${MOCK_GRAPHQL_REGISTRY_CLASS}/456`}                           | ${[`gid://gitlab/${MOCK_GRAPHQL_REGISTRY_CLASS}/123`, `gid://gitlab/${MOCK_GRAPHQL_REGISTRY_CLASS}/456`]}
       ${'mixed formats'}                      | ${`123 ${MOCK_GRAPHQL_REGISTRY_CLASS}/456 gid://gitlab/${MOCK_GRAPHQL_REGISTRY_CLASS}/789`}          | ${[`gid://gitlab/${MOCK_GRAPHQL_REGISTRY_CLASS}/123`, `gid://gitlab/${MOCK_GRAPHQL_REGISTRY_CLASS}/456`, `gid://gitlab/${MOCK_GRAPHQL_REGISTRY_CLASS}/789`]}
-    `('returns $expected when $description', ({ ids, expected }) => {
-      expect(
-        formatGraphqlIds({ ids, graphqlRegistryClass: MOCK_GRAPHQL_REGISTRY_CLASS }),
-      ).toStrictEqual(expected);
+    `('when $description', ({ ids, expected }) => {
+      it('returns the expected value', () => {
+        expect(
+          formatGraphqlIds({ ids, graphqlRegistryClass: MOCK_GRAPHQL_REGISTRY_CLASS }),
+        ).toStrictEqual(expected);
+      });
     });
   });
 
   describe('getGraphqlFilterVariables', () => {
-    it.each`
+    describe.each`
       description                                | filters                                                                                                                                                       | expected
       ${'no filters provided'}                   | ${[]}                                                                                                                                                         | ${{ replicationState: null, verificationState: null, ids: null }}
       ${'no replication status filter provided'} | ${[getReplicableTypeFilter('mock_type')]}                                                                                                                     | ${{ replicationState: null, verificationState: null, ids: null }}
@@ -125,15 +127,17 @@ describe('GeoReplicable filters', () => {
       ${'ids filter provided'}                   | ${[`${MOCK_GRAPHQL_REGISTRY_CLASS}/1`]}                                                                                                                       | ${{ replicationState: null, verificationState: null, ids: [`gid://gitlab/${MOCK_GRAPHQL_REGISTRY_CLASS}/1`] }}
       ${'multiple ids filter provided'}          | ${[`${MOCK_GRAPHQL_REGISTRY_CLASS}/1 ${MOCK_GRAPHQL_REGISTRY_CLASS}/2`]}                                                                                      | ${{ replicationState: null, verificationState: null, ids: [`gid://gitlab/${MOCK_GRAPHQL_REGISTRY_CLASS}/1`, `gid://gitlab/${MOCK_GRAPHQL_REGISTRY_CLASS}/2`] }}
       ${'multiple filters provided'}             | ${[getReplicableTypeFilter('mock_type'), getReplicationStatusFilter('failed'), getVerificationStatusFilter('succeeded'), `${MOCK_GRAPHQL_REGISTRY_CLASS}/1`]} | ${{ replicationState: 'FAILED', verificationState: 'SUCCEEDED', ids: [`gid://gitlab/${MOCK_GRAPHQL_REGISTRY_CLASS}/1`] }}
-    `('returns correct variables when $description', ({ filters, expected }) => {
-      expect(
-        getGraphqlFilterVariables({ filters, graphqlRegistryClass: MOCK_GRAPHQL_REGISTRY_CLASS }),
-      ).toStrictEqual(expected);
+    `('when $description', ({ filters, expected }) => {
+      it('returns correct variables', () => {
+        expect(
+          getGraphqlFilterVariables({ filters, graphqlRegistryClass: MOCK_GRAPHQL_REGISTRY_CLASS }),
+        ).toStrictEqual(expected);
+      });
     });
   });
 
   describe('getSortVariableString', () => {
-    it.each`
+    describe.each`
       description                           | sortObject                                                                        | expected
       ${'default sort'}                     | ${{ value: DEFAULT_SORT.value, direction: DEFAULT_SORT.direction }}               | ${'id_asc'}
       ${'ID sort ascending'}                | ${{ value: SORT_OPTIONS.ID.value, direction: SORT_DIRECTION.ASC }}                | ${'id_asc'}
@@ -142,33 +146,39 @@ describe('GeoReplicable filters', () => {
       ${'last synced at sort descending'}   | ${{ value: SORT_OPTIONS.LAST_SYNCED_AT.value, direction: SORT_DIRECTION.DESC }}   | ${'last_synced_at_desc'}
       ${'last verified at sort ascending'}  | ${{ value: SORT_OPTIONS.LAST_VERIFIED_AT.value, direction: SORT_DIRECTION.ASC }}  | ${'verified_at_asc'}
       ${'last verified at sort descending'} | ${{ value: SORT_OPTIONS.LAST_VERIFIED_AT.value, direction: SORT_DIRECTION.DESC }} | ${'verified_at_desc'}
-    `('returns "$expected" when $description', ({ sortObject, expected }) => {
-      expect(getSortVariableString(sortObject)).toBe(expected);
+    `('when $description', ({ sortObject, expected }) => {
+      it('returns the expected value', () => {
+        expect(getSortVariableString(sortObject)).toBe(expected);
+      });
     });
   });
 
   describe('getAvailableFilteredSearchTokens', () => {
-    it.each`
+    describe.each`
       description                   | verificationEnabled | expected
       ${'verification is disabled'} | ${false}            | ${FILTERED_SEARCH_TOKENS.filter((filter) => filter.type !== TOKEN_TYPES.VERIFICATION_STATUS)}
       ${'verification is enabled'}  | ${true}             | ${FILTERED_SEARCH_TOKENS}
-    `('returns correct tokens when $description', ({ verificationEnabled, expected }) => {
-      expect(getAvailableFilteredSearchTokens(verificationEnabled)).toStrictEqual(expected);
+    `('when $description', ({ verificationEnabled, expected }) => {
+      it('returns correct tokens', () => {
+        expect(getAvailableFilteredSearchTokens(verificationEnabled)).toStrictEqual(expected);
+      });
     });
   });
 
   describe('getAvailableSortOptions', () => {
-    it.each`
+    describe.each`
       description                   | verificationEnabled | expected
       ${'verification is disabled'} | ${false}            | ${SORT_OPTIONS_ARRAY.filter((option) => option.value !== SORT_OPTIONS.LAST_VERIFIED_AT.value)}
       ${'verification is enabled'}  | ${true}             | ${SORT_OPTIONS_ARRAY}
-    `('returns correct sort options when $description', ({ verificationEnabled, expected }) => {
-      expect(getAvailableSortOptions(verificationEnabled)).toStrictEqual(expected);
+    `('when $description', ({ verificationEnabled, expected }) => {
+      it('returns correct sort options', () => {
+        expect(getAvailableSortOptions(verificationEnabled)).toStrictEqual(expected);
+      });
     });
   });
 
   describe('getPaginationObject', () => {
-    it.each`
+    describe.each`
       description                                         | cursor                                            | expected
       ${'no parameters provided'}                         | ${{}}                                             | ${{ before: '', after: '', first: DEFAULT_PAGE_SIZE, last: null }}
       ${'empty parameters provided'}                      | ${{ before: '', after: '', first: '', last: '' }} | ${{ before: '', after: '', first: DEFAULT_PAGE_SIZE, last: null }}
@@ -180,13 +190,15 @@ describe('GeoReplicable filters', () => {
       ${'last parameter is provided as negative Number'}  | ${{ last: -10 }}                                  | ${{ before: '', after: '', first: DEFAULT_PAGE_SIZE, last: null }}
       ${'next page pagination object is provided'}        | ${{ after: 'cursor123', first: 10 }}              | ${{ before: '', after: 'cursor123', first: 10, last: null }}
       ${'prev page pagination object is provided'}        | ${{ before: 'cursor123', last: 10 }}              | ${{ before: 'cursor123', after: '', first: null, last: 10 }}
-    `('returns correct pagination object when $description', ({ cursor, expected }) => {
-      expect(getPaginationObject(cursor)).toStrictEqual(expected);
+    `('when $description', ({ cursor, expected }) => {
+      it('returns correct pagination object', () => {
+        expect(getPaginationObject(cursor)).toStrictEqual(expected);
+      });
     });
   });
 
   describe('getSortObject', () => {
-    it.each`
+    describe.each`
       description                                 | sortString                                                         | expected
       ${'empty string'}                           | ${''}                                                              | ${DEFAULT_SORT}
       ${'null value'}                             | ${null}                                                            | ${DEFAULT_SORT}
@@ -199,8 +211,10 @@ describe('GeoReplicable filters', () => {
       ${'valid last synced at sort descending'}   | ${`${SORT_OPTIONS.LAST_SYNCED_AT.value}_${SORT_DIRECTION.DESC}`}   | ${{ value: SORT_OPTIONS.LAST_SYNCED_AT.value, direction: SORT_DIRECTION.DESC }}
       ${'valid last verified at sort ascending'}  | ${`${SORT_OPTIONS.LAST_VERIFIED_AT.value}_${SORT_DIRECTION.ASC}`}  | ${{ value: SORT_OPTIONS.LAST_VERIFIED_AT.value, direction: SORT_DIRECTION.ASC }}
       ${'valid last verified at sort descending'} | ${`${SORT_OPTIONS.LAST_VERIFIED_AT.value}_${SORT_DIRECTION.DESC}`} | ${{ value: SORT_OPTIONS.LAST_VERIFIED_AT.value, direction: SORT_DIRECTION.DESC }}
-    `('returns $expected when $description', ({ sortString, expected }) => {
-      expect(getSortObject(sortString)).toStrictEqual(expected);
+    `('when $description', ({ sortString, expected }) => {
+      it('returns the expected value', () => {
+        expect(getSortObject(sortString)).toStrictEqual(expected);
+      });
     });
   });
 });

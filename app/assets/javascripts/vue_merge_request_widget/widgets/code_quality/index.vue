@@ -1,6 +1,6 @@
 <script>
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import { s__ } from '~/locale';
 import { joinPaths } from '~/lib/utils/url_utility';
 import {
@@ -31,6 +31,11 @@ export default {
       type: Object,
       required: true,
     },
+    level: {
+      type: Number,
+      required: false,
+      default: 1,
+    },
   },
   emits: ['loaded'],
   data() {
@@ -57,8 +62,12 @@ export default {
     },
     expandedData() {
       return [
-        ...(this.collapsedData?.new_errors?.map(transformNewCodeQualityFinding) || []),
-        ...(this.collapsedData?.resolved_errors?.map(transformResolvedCodeQualityFinding) || []),
+        ...(this.collapsedData?.new_errors?.map((finding) =>
+          transformNewCodeQualityFinding(finding),
+        ) || []),
+        ...(this.collapsedData?.resolved_errors?.map((finding) =>
+          transformResolvedCodeQualityFinding(finding),
+        ) || []),
       ];
     },
     statusIcon() {
@@ -68,7 +77,7 @@ export default {
       if (this.collapsedData?.resolved_errors?.length >= 1) {
         return EXTENSION_ICONS.success;
       }
-      return EXTENSION_ICONS.neutral;
+      return EXTENSION_ICONS.success;
     },
     shouldCollapse() {
       const { new_errors: newErrors, resolved_errors: resolvedErrors } = this.collapsedData;
@@ -107,6 +116,7 @@ export default {
   methods: {
     setCollapsedError(err) {
       this.hasError = true;
+      this.$emit('loaded', 0, EXTENSION_ICONS.failed);
 
       Sentry.captureException(err);
     },
@@ -119,7 +129,7 @@ export default {
           }
           if (data) {
             this.collapsedData = data;
-            this.$emit('loaded', this.collapsedData.new_errors.length);
+            this.$emit('loaded', this.collapsedData.new_errors.length, this.statusIcon);
           }
           return {
             headers,
@@ -137,6 +147,7 @@ export default {
 
 <template>
   <mr-widget
+    :level="level"
     :action-buttons="actionButtons"
     :fetch-collapsed-data="fetchCodeQuality"
     :error-text="$options.i18n.error"

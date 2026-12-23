@@ -114,7 +114,7 @@ describe('DenyAllowListModal', () => {
       ${'without duplicates'} | ${LICENSES}
       ${'with duplicates'}    | ${[...LICENSES, LICENSES[0], LICENSES[1]]}
     `(
-      'disables add license button when all licenses already selected $title',
+      'disables add license button if all licenses are already selected $title',
       async ({ parsedLicenses }) => {
         createComponent({
           provide: {
@@ -139,22 +139,26 @@ describe('DenyAllowListModal', () => {
       },
     );
 
-    it('resets licenses when type changes', async () => {
-      createComponent({
-        provide: {
-          parsedSoftwareLicenses: LICENSES,
-        },
-        propsData: {
-          licenses: LICENSES.map((license) => ({ license })),
-        },
+    describe('when type changes', () => {
+      beforeEach(() => {
+        createComponent({
+          provide: {
+            parsedSoftwareLicenses: LICENSES,
+          },
+          propsData: {
+            licenses: LICENSES.map((license) => ({ license })),
+          },
+        });
       });
 
-      expect(findTableRows()).toHaveLength(2);
+      it('resets licenses', async () => {
+        expect(findTableRows()).toHaveLength(2);
 
-      await wrapper.setProps({ licenses: [] });
+        await wrapper.setProps({ licenses: [] });
 
-      expect(findTableRows()).toHaveLength(1);
-      expect(findLicenses().at(0).props('selected')).toEqual(undefined);
+        expect(findTableRows()).toHaveLength(1);
+        expect(findLicenses().at(0).props('selected')).toEqual(undefined);
+      });
     });
 
     it('emits on cancel', async () => {

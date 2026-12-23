@@ -15,7 +15,6 @@ RSpec.describe 'User Settings > Granular personal access tokens > token creation
   end
 
   before do
-    stub_feature_flags(granular_personal_access_tokens: true)
     sign_in(user)
     visit granular_new_user_settings_personal_access_tokens_path
   end
@@ -25,7 +24,7 @@ RSpec.describe 'User Settings > Granular personal access tokens > token creation
       fill_in 'Name', with: 'My Fine-Grained PAT'
       fill_in 'Description', with: 'My fine-grained PAT description'
 
-      choose 'Only specific groups or projects that I\'m a member of'
+      choose 'Only specific groups or projects I have access to'
 
       click_button 'Add group or project'
       select_listbox_item group.full_path, exact_text: true
@@ -76,7 +75,7 @@ RSpec.describe 'User Settings > Granular personal access tokens > token creation
     it 'allows removing a previously selected namespace' do
       fill_in 'Name', with: 'My Fine-Grained PAT'
 
-      choose 'Only specific groups or projects that I\'m a member of'
+      choose 'Only specific groups or projects I have access to'
 
       click_button 'Add group or project'
       select_listbox_item group.full_path, exact_text: true
@@ -86,7 +85,7 @@ RSpec.describe 'User Settings > Granular personal access tokens > token creation
         find_by_testid('remove-namespace').click
       end
 
-      expect(page).not_to have_css('[data-testid="selected-namespaces"]')
+      expect(page).to have_no_css('[data-testid="selected-namespaces"]')
     end
   end
 
@@ -97,7 +96,7 @@ RSpec.describe 'User Settings > Granular personal access tokens > token creation
 
       choose 'Only my personal projects'
 
-      expect(page).not_to have_button 'Add group or project'
+      expect(page).to have_no_button 'Add group or project'
 
       within_testid('resource-tree') do
         click_button 'Toggle Groups category'
@@ -120,9 +119,9 @@ RSpec.describe 'User Settings > Granular personal access tokens > token creation
       fill_in 'Name', with: 'All-memberships PAT'
       fill_in 'Description', with: 'Covers everything I\'m a member of'
 
-      choose 'All groups and projects that I\'m a member of'
+      choose 'All groups and projects I have access to'
 
-      expect(page).not_to have_button 'Add group or project'
+      expect(page).to have_no_button 'Add group or project'
 
       within_testid('resource-tree') do
         click_button 'Toggle Groups category'
@@ -144,7 +143,7 @@ RSpec.describe 'User Settings > Granular personal access tokens > token creation
     fill_in 'Name', with: 'Multi-tab PAT'
     fill_in 'Description', with: 'PAT spanning namespace, user, and instance scopes'
 
-    choose 'All groups and projects that I\'m a member of'
+    choose 'All groups and projects I have access to'
 
     within_testid('resource-tree') do
       click_button 'Toggle Groups category'
@@ -176,10 +175,10 @@ RSpec.describe 'User Settings > Granular personal access tokens > token creation
 
     within_testid('resource-tree') do
       click_button 'CI/CD'
-      check 'Cluster'
+      check 'Runner'
     end
 
-    within(find_by_testid('selected-resource', text: 'Cluster')) do
+    within(find_by_testid('selected-resource', text: 'Runner')) do
       click_button 'Select permissions'
       select_listbox_item 'Read'
     end
@@ -194,14 +193,14 @@ RSpec.describe 'User Settings > Granular personal access tokens > token creation
       fill_in 'Name', with: 'Select-all PAT'
       fill_in 'Description', with: 'Token created via category select-all'
 
-      choose 'All groups and projects that I\'m a member of'
+      choose 'All groups and projects I have access to'
     end
 
     it 'adds every resource in the category to the selection and creates a token' do
       check 'Groups'
 
       expect(selected_resource_names('Groups'))
-        .to include('Avatar', 'Group', 'Member Role', 'SSH Certificate', 'Template')
+        .to include('Avatar', 'Group', 'SSH Certificate', 'Template')
 
       within(find_by_testid('selected-resource', text: 'Avatar')) do
         click_button 'Select permissions'
@@ -220,7 +219,7 @@ RSpec.describe 'User Settings > Granular personal access tokens > token creation
 
       uncheck 'Groups'
 
-      expect(page).not_to have_css('[data-testid="selected-resource"]')
+      expect(page).to have_no_css('[data-testid="selected-resource"]')
     end
   end
 
@@ -253,7 +252,7 @@ RSpec.describe 'User Settings > Granular personal access tokens > token creation
         expect(find_field('Expiration date').value).not_to be_empty
 
         within_testid('expiration-date-field') do
-          expect(page).not_to have_button('Clear date')
+          expect(page).to have_no_button('Clear date')
         end
       end
 
@@ -266,24 +265,24 @@ RSpec.describe 'User Settings > Granular personal access tokens > token creation
   context 'with form validation' do
     it 'requires a name' do
       fill_in 'Description', with: 'has description but no name'
-      choose 'All groups and projects that I\'m a member of'
+      choose 'All groups and projects I have access to'
       select_avatar_read_permission
 
       click_on 'Generate token'
 
       expect(page).to have_text('Add token name.')
-      expect(page).not_to have_text('Your new token has been created')
+      expect(page).to have_no_text('Your new token has been created')
     end
 
     it 'requires a description' do
       fill_in 'Name', with: 'has name but no description'
-      choose 'All groups and projects that I\'m a member of'
+      choose 'All groups and projects I have access to'
       select_avatar_read_permission
 
       click_on 'Generate token'
 
       expect(page).to have_text('Add token description.')
-      expect(page).not_to have_text('Your new token has been created')
+      expect(page).to have_no_text('Your new token has been created')
     end
 
     it 'requires at least one resource with permissions' do
@@ -293,7 +292,7 @@ RSpec.describe 'User Settings > Granular personal access tokens > token creation
       click_on 'Generate token'
 
       expect(page).to have_text('Add at least one resource with permissions.')
-      expect(page).not_to have_text('Your new token has been created')
+      expect(page).to have_no_text('Your new token has been created')
     end
 
     it 'requires a scope when namespace permissions are selected' do
@@ -305,20 +304,20 @@ RSpec.describe 'User Settings > Granular personal access tokens > token creation
       click_on 'Generate token'
 
       expect(page).to have_text('Set group and project access.')
-      expect(page).not_to have_text('Your new token has been created')
+      expect(page).to have_no_text('Your new token has been created')
     end
 
     it 'requires at least one group or project when scoped to specific memberships' do
       fill_in 'Name', with: 'No namespace PAT'
       fill_in 'Description', with: 'No namespace PAT description'
 
-      choose 'Only specific groups or projects that I\'m a member of'
+      choose 'Only specific groups or projects I have access to'
       select_avatar_read_permission
 
       click_on 'Generate token'
 
       expect(page).to have_text('At least one group or project is required.')
-      expect(page).not_to have_text('Your new token has been created')
+      expect(page).to have_no_text('Your new token has been created')
     end
   end
 

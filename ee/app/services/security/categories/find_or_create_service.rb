@@ -51,7 +51,7 @@ module Security
       end
 
       def permitted?
-        current_user.can?(:admin_security_attributes, namespace)
+        Ability.allowed?(current_user, :admin_security_attributes, namespace)
       end
     end
   end

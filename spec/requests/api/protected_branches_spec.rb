@@ -18,7 +18,7 @@ RSpec.describe API::ProtectedBranches, feature_category: :source_code_management
   describe "GET /projects/:id/protected_branches" do
     let(:params) { {} }
     let(:route) { "/projects/#{project.id}/protected_branches" }
-    let(:expected_branch_names) { project.protected_branches.map { |x| x['name'] } }
+    let(:expected_branch_names) { project.protected_branches.pluck(:name) }
 
     it_behaves_like 'authorizing granular token permissions', :read_protected_branch do
       let(:boundary_object) { project }
@@ -35,7 +35,7 @@ RSpec.describe API::ProtectedBranches, feature_category: :source_code_management
         expect(response).to have_gitlab_http_status(:ok)
         expect(response).to include_pagination_headers
         expect(response).to match_response_schema('protected_branches')
-        protected_branch_names = json_response.map { |x| x['name'] }
+        protected_branch_names = json_response.pluck('name')
         expect(protected_branch_names).to match_array(expected_branch_names)
       end
     end
@@ -283,6 +283,24 @@ RSpec.describe API::ProtectedBranches, feature_category: :source_code_management
         expect(response).to have_gitlab_http_status(:conflict)
       end
 
+      context 'when the protected branch write limit is used up', :clean_gitlab_redis_rate_limiting do
+        before do
+          stub_application_setting(protected_branch_write_limit: 1)
+        end
+
+        it 'returns a 429 error', :aggregate_failures do
+          post post_endpoint, params: { name: 'within_the_limit' }
+
+          expect(response).to have_gitlab_http_status(:created)
+
+          post post_endpoint, params: { name: 'over_the_limit' }
+
+          expect(response).to have_gitlab_http_status(:too_many_requests)
+          expect(json_response['message']['error']).to eq(Gitlab::ApplicationRateLimiter.throttled_error_message)
+          expect(project.protected_branches.find_by(name: 'over_the_limit')).to be_nil
+        end
+      end
+
       context 'when branch has a wildcard in its name' do
         let(:branch_name) { 'feature/*' }
 
@@ -416,6 +434,25 @@ RSpec.describe API::ProtectedBranches, feature_category: :source_code_management
           expect(json_response['error']).to eq 'allow_force_push is empty'
         end
       end
+
+      context 'when deleting the push access level of a deploy key' do
+        let_it_be(:deploy_key) { create(:deploy_key, write_access_to: project, user: maintainer) }
+
+        let!(:deploy_key_access_level) do
+          create(:protected_branch_push_access_level, protected_branch: protected_branch, deploy_key: deploy_key)
+        end
+
+        it 'deletes it' do
+          expect do
+            patch api(route, user), params: { allowed_to_push: [{ id: deploy_key_access_level.id, _destroy: true }] }
+          end.to change { ProtectedBranch::PushAccessLevel.exists?(deploy_key_access_level.id) }.from(true).to(false)
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response['push_access_levels']).to contain_exactly(
+            a_hash_including('access_level' => Gitlab::Access::MAINTAINER, 'deploy_key_id' => nil)
+          )
+        end
+      end
     end
 
     context 'when returned protected branch is invalid' do
@@ -489,7 +526,7 @@ RSpec.describe API::ProtectedBranches, feature_category: :source_code_management
 
       context 'when a policy restricts rule deletion' do
         it "prevents deletion of the protected branch rule" do
-          disallow(:destroy_protected_branch, protected_branch)
+          disallow(:delete_protected_branch, protected_branch)
 
           delete delete_endpoint
 

@@ -15,12 +15,9 @@ import {
 /** @type {import('helpers/vue_test_utils_helper').ExtendedWrapper} */
 let wrapper;
 
-const createComponent = ({ provide = {}, props = {} } = {}) => {
+const createComponent = ({ props = {} } = {}) => {
   wrapper = mountExtended(ProjectList, {
-    provide: {
-      ...defaultNamespaceProvideValues,
-      ...provide,
-    },
+    provide: defaultNamespaceProvideValues,
     propsData: {
       namespace: mockGetNamespaceStorageGraphQLResponse.data.namespace,
       projects: projectList,
@@ -92,13 +89,17 @@ describe('ProjectList', () => {
   });
 
   describe('Sorting', () => {
-    it('emits `sort-changed` when the table sorting changes', () => {
+    describe('when the table sorting changes', () => {
       const context = { sortBy: 'storage', sortDesc: false };
 
-      createComponent();
-      findTable().vm.$emit('sort-changed', context);
+      beforeEach(() => {
+        createComponent();
+        findTable().vm.$emit('sort-changed', context);
+      });
 
-      expect(wrapper.emitted('sort-changed')).toEqual([[context]]);
+      it('emits `sort-changed`', () => {
+        expect(wrapper.emitted('sort-changed')).toEqual([[context]]);
+      });
     });
   });
 

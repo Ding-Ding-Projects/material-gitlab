@@ -63,8 +63,10 @@ RSpec.describe Gitlab::Shell, feature_category: :source_code_management do
     let(:link_file) { 'tmp/tests/shell-secret-test/.gitlab_shell_secret' }
 
     before do
-      allow(Gitlab.config.gitlab_shell).to receive(:secret_file).and_return(secret_file)
-      allow(Gitlab.config.gitlab_shell).to receive(:path).and_return('tmp/tests/shell-secret-test')
+      allow(Gitlab.config.gitlab_shell).to receive_messages(
+        secret_file: secret_file,
+        path: 'tmp/tests/shell-secret-test'
+      )
       FileUtils.mkdir('tmp/tests/shell-secret-test')
     end
 
@@ -118,14 +120,14 @@ RSpec.describe Gitlab::Shell, feature_category: :source_code_management do
   end
 
   describe 'namespace actions' do
-    subject { described_class.new }
+    subject(:shell) { described_class.new }
 
     let(:storage) { Gitlab.config.repositories.storages.each_key.first }
 
     describe '#repository_exists?' do
       context 'when the repository does not exist' do
         it 'returns false' do
-          expect(subject.repository_exists?(storage, "non-existing.git")).to be(false)
+          expect(shell.repository_exists?(storage, "non-existing.git")).to be(false)
         end
       end
 
@@ -133,7 +135,7 @@ RSpec.describe Gitlab::Shell, feature_category: :source_code_management do
         it 'returns true' do
           project = create(:project, :small_repo, :legacy_storage)
 
-          expect(subject.repository_exists?(storage, project.repository.disk_path + ".git")).to be(true)
+          expect(shell.repository_exists?(storage, project.repository.disk_path + ".git")).to be(true)
         end
       end
     end

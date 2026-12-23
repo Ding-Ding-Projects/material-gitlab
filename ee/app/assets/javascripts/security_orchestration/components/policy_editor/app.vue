@@ -12,6 +12,7 @@ import EditorWrapper from './editor_wrapper.vue';
 import PolicyTypeSelector from './policy_type_selector.vue';
 
 export default {
+  name: 'PolicyEditorApp',
   components: {
     AdvancedEditorToggle,
     AutoDismissedActionBanner,

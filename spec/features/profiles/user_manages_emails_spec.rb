@@ -71,7 +71,7 @@ RSpec.describe 'User manages emails', feature_category: :user_profile do
     email = user.emails.find_by(email: 'my@email.com')
 
     expect(email).to be_nil
-    expect(page).not_to have_content('my@email.com')
+    expect(page).to have_no_content('my@email.com')
     expect(page).to have_content(user.email)
 
     user.emails.each do |email|

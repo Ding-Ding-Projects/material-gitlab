@@ -1,5 +1,10 @@
-import { GlSprintf } from '@gitlab/ui';
+import Vue from 'vue';
+import VueApollo from 'vue-apollo';
+import { GlAlert, GlSkeletonLoader, GlSprintf } from '@gitlab/ui';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import createMockApollo from 'helpers/mock_apollo_helper';
+import waitForPromises from 'helpers/wait_for_promises';
+import securityPolicyLimitsQuery from 'ee/security_orchestration/graphql/queries/security_policy_limits.query.graphql';
 import {
   APPROVAL_POLICY_TYPE,
   DEPENDENCY_FIREWALL_POLICY_TYPE,
@@ -9,28 +14,64 @@ import {
 } from 'ee/security_orchestration/components/constants';
 import PolicyTypeSelector from 'ee/security_orchestration/components/policy_editor/policy_type_selector.vue';
 
+Vue.use(VueApollo);
+
+const typeLimits = (overrides = {}) => ({
+  __typename: 'SecurityPolicyTypeLimits',
+  maxAllowed: 3,
+  maxActiveReached: false,
+  ...overrides,
+});
+
+const serverError = () => Object.assign(new Error('Internal Server Error'), { statusCode: 500 });
+
+const limitsResponse = (limits = {}) => ({
+  data: {
+    namespace: {
+      __typename: 'Namespace',
+      id: 'gid://gitlab/Namespaces::ProjectNamespace/1',
+      securityPolicyLimits: {
+        __typename: 'SecurityPolicyLimits',
+        scanExecution: {
+          ...typeLimits({ maxActiveReached: true, ...limits.scanExecution }),
+          __typename: 'ScanExecutionPolicyLimits',
+          maxActions: 10,
+          maxSchedules: 5,
+        },
+        approval: typeLimits(limits.approval),
+        pipelineExecution: typeLimits(limits.pipelineExecution),
+        vulnerabilityManagement: typeLimits(limits.vulnerabilityManagement),
+      },
+    },
+  },
+});
+
 describe('PolicyTypeSelector component', () => {
   const policiesPath = '/policies/path';
+  const namespacePath = 'path/to/project';
   let wrapper;
+  let limitsHandler;
 
-  const factory = (provide = {}, stubs = {}) => {
+  const factory = (
+    provide = {},
+    stubs = {},
+    handler = jest.fn().mockResolvedValue(limitsResponse()),
+  ) => {
+    limitsHandler = handler;
     wrapper = shallowMountExtended(PolicyTypeSelector, {
+      apolloProvider: createMockApollo([[securityPolicyLimitsQuery, limitsHandler]]),
       stubs: { GlCard: true, ...stubs },
       provide: {
+        namespacePath,
         policiesPath,
-        maxScanExecutionPoliciesAllowed: 5,
-        maxScanResultPoliciesAllowed: 5,
-        maxPipelineExecutionPoliciesAllowed: 5,
-        maxVulnerabilityManagementPoliciesAllowed: 5,
-        maxActiveScanExecutionPoliciesReached: true,
-        maxActiveScanResultPoliciesReached: false,
-        maxActivePipelineExecutionPoliciesReached: false,
-        maxActiveVulnerabilityManagementPoliciesReached: false,
         ...provide,
       },
     });
   };
 
+  const findSkeletons = () => wrapper.findByTestId('policy-type-skeletons');
+  const findCards = () => wrapper.findByTestId('policy-selection-wizard');
+  const findLimitsAlert = () => wrapper.findComponent(GlAlert);
   const findDescription = (title) => wrapper.findByTestId(`${title}-card`).findComponent(GlSprintf);
   const findPolicyButton = (urlParameter) => wrapper.findByTestId(`select-policy-${urlParameter}`);
   const findMaxAllowedPolicyText = (urlParameter) =>
@@ -44,8 +85,9 @@ describe('PolicyTypeSelector component', () => {
       ${PolicyTypeSelector.i18n.pipelineExecutionPolicyTitle}       | ${PolicyTypeSelector.i18n.pipelineExecutionPolicyDesc}
       ${PolicyTypeSelector.i18n.vulnerabilityManagementPolicyTitle} | ${PolicyTypeSelector.i18n.vulnerabilityManagementPolicyDesc}
     `('selection card: $title', ({ title, description }) => {
-      beforeEach(() => {
+      beforeEach(async () => {
         factory();
+        await waitForPromises();
       });
 
       it(`displays the title`, () => {
@@ -58,8 +100,13 @@ describe('PolicyTypeSelector component', () => {
     });
 
     describe('navigation button', () => {
-      beforeEach(() => {
+      beforeEach(async () => {
         factory();
+        await waitForPromises();
+      });
+
+      it('requests the limits of the current namespace', () => {
+        expect(limitsHandler).toHaveBeenCalledWith({ fullPath: namespacePath });
       });
 
       it('displays the button for policy types that have not reached their max number allowed', () => {
@@ -78,53 +125,186 @@ describe('PolicyTypeSelector component', () => {
         expect(findMaxAllowedPolicyText(SCAN_EXECUTION_POLICY_TYPE).text()).toBe('');
       });
 
-      it('displays warning text for pipeline execution policy type', () => {
+      it('displays warning text for pipeline execution policy type', async () => {
         factory(
-          {
-            maxActivePipelineExecutionPoliciesReached: true,
-          },
-          {
-            GlSprintf,
-          },
+          {},
+          { GlSprintf },
+          jest
+            .fn()
+            .mockResolvedValue(limitsResponse({ pipelineExecution: { maxActiveReached: true } })),
         );
+        await waitForPromises();
         expect(findMaxAllowedPolicyText(PIPELINE_EXECUTION_POLICY_TYPE).exists()).toBe(true);
         expect(findMaxAllowedPolicyText(PIPELINE_EXECUTION_POLICY_TYPE).text()).toBe(
-          'You already have the maximum 5 pipeline execution policies.',
+          'You already have the maximum 3 pipeline execution policies.',
         );
         expect(findPolicyButton(PIPELINE_EXECUTION_POLICY_TYPE).exists()).toBe(false);
       });
 
-      it('displays warning text for vulnerability management policy type', () => {
+      it('displays warning text for vulnerability management policy type', async () => {
         factory(
-          {
-            maxActiveVulnerabilityManagementPoliciesReached: true,
-          },
-          {
-            GlSprintf,
-          },
+          {},
+          { GlSprintf },
+          jest
+            .fn()
+            .mockResolvedValue(
+              limitsResponse({ vulnerabilityManagement: { maxActiveReached: true } }),
+            ),
         );
+        await waitForPromises();
         expect(findMaxAllowedPolicyText(VULNERABILITY_MANAGEMENT_POLICY_TYPE).exists()).toBe(true);
         expect(findMaxAllowedPolicyText(VULNERABILITY_MANAGEMENT_POLICY_TYPE).text()).toBe(
-          'You already have the maximum 5 vulnerability management policies.',
+          'You already have the maximum 3 vulnerability management policies.',
         );
         expect(findPolicyButton(VULNERABILITY_MANAGEMENT_POLICY_TYPE).exists()).toBe(false);
       });
     });
   });
 
+  describe('while the limits load', () => {
+    beforeEach(() => {
+      factory();
+    });
+
+    it('renders a skeleton per card instead of cards that could lock once they load', () => {
+      expect(findSkeletons().findAllComponents(GlSkeletonLoader)).toHaveLength(4);
+      expect(findCards().exists()).toBe(false);
+      expect(findLimitsAlert().exists()).toBe(false);
+    });
+  });
+
+  describe.each`
+    description                       | handler
+    ${'securityPolicyLimits is null'} | ${() => jest.fn().mockResolvedValue({ data: { namespace: { __typename: 'Namespace', id: 'gid://gitlab/Namespaces::ProjectNamespace/1', securityPolicyLimits: null } } })}
+    ${'namespace is null'}            | ${() => jest.fn().mockResolvedValue({ data: { namespace: null } })}
+  `('when $description', ({ handler }) => {
+    beforeEach(async () => {
+      factory({}, {}, handler());
+      await waitForPromises();
+    });
+
+    it.each([
+      APPROVAL_POLICY_TYPE,
+      SCAN_EXECUTION_POLICY_TYPE,
+      PIPELINE_EXECUTION_POLICY_TYPE,
+      VULNERABILITY_MANAGEMENT_POLICY_TYPE,
+    ])('offers the %s card without a limit warning', (type) => {
+      expect(limitsHandler).toHaveBeenCalledWith({ fullPath: namespacePath });
+      expect(findPolicyButton(type).exists()).toBe(true);
+      expect(findMaxAllowedPolicyText(type).exists()).toBe(false);
+    });
+
+    it('does not warn that the limits failed to load', () => {
+      expect(findLimitsAlert().exists()).toBe(false);
+    });
+  });
+
+  describe('when the request fails with a server error', () => {
+    beforeEach(async () => {
+      factory({}, {}, jest.fn().mockRejectedValue(serverError()));
+      await waitForPromises();
+    });
+
+    it('keeps the skeletons while it retries', async () => {
+      expect(limitsHandler).toHaveBeenCalledTimes(1);
+
+      jest.advanceTimersByTime(1000);
+      await waitForPromises();
+
+      expect(limitsHandler).toHaveBeenCalledTimes(2);
+      expect(findSkeletons().exists()).toBe(true);
+      expect(findLimitsAlert().exists()).toBe(false);
+    });
+
+    describe('after the retries fail', () => {
+      beforeEach(async () => {
+        jest.advanceTimersByTime(1000);
+        await waitForPromises();
+        jest.advanceTimersByTime(3000);
+        await waitForPromises();
+      });
+
+      it('stops after two retries', async () => {
+        jest.runOnlyPendingTimers();
+        await waitForPromises();
+
+        expect(limitsHandler).toHaveBeenCalledTimes(3);
+      });
+
+      it('warns that the limits failed to load', () => {
+        expect(findLimitsAlert().text()).toBe(
+          "Couldn't load policy limits. GitLab still checks action and schedule limits when you save.",
+        );
+        expect(findLimitsAlert().props()).toMatchObject({ variant: 'warning', dismissible: false });
+      });
+
+      it.each([
+        APPROVAL_POLICY_TYPE,
+        SCAN_EXECUTION_POLICY_TYPE,
+        PIPELINE_EXECUTION_POLICY_TYPE,
+        VULNERABILITY_MANAGEMENT_POLICY_TYPE,
+      ])('offers the %s card without a limit warning', (type) => {
+        expect(findPolicyButton(type).exists()).toBe(true);
+        expect(findMaxAllowedPolicyText(type).exists()).toBe(false);
+      });
+    });
+  });
+
+  describe('when the request fails once and then succeeds', () => {
+    beforeEach(async () => {
+      factory(
+        {},
+        {},
+        jest.fn().mockRejectedValueOnce(serverError()).mockResolvedValue(limitsResponse()),
+      );
+      await waitForPromises();
+      jest.advanceTimersByTime(1000);
+      await waitForPromises();
+    });
+
+    it('applies the limits from the retry', () => {
+      expect(limitsHandler).toHaveBeenCalledTimes(2);
+      expect(findPolicyButton(SCAN_EXECUTION_POLICY_TYPE).exists()).toBe(false);
+      expect(findMaxAllowedPolicyText(SCAN_EXECUTION_POLICY_TYPE).exists()).toBe(true);
+      expect(findLimitsAlert().exists()).toBe(false);
+    });
+  });
+
+  describe('when the query returns a GraphQL error', () => {
+    beforeEach(async () => {
+      factory({}, {}, jest.fn().mockResolvedValue({ errors: [{ message: 'Something failed' }] }));
+      await waitForPromises();
+    });
+
+    it('does not retry', async () => {
+      jest.runOnlyPendingTimers();
+      await waitForPromises();
+
+      expect(limitsHandler).toHaveBeenCalledTimes(1);
+    });
+
+    it('warns that the limits failed to load and offers every card', () => {
+      expect(findLimitsAlert().exists()).toBe(true);
+      expect(findPolicyButton(SCAN_EXECUTION_POLICY_TYPE).exists()).toBe(true);
+    });
+  });
+
   describe('dependency firewall policy card', () => {
-    it('does not display when dependencyFirewallPhase1 feature flag is disabled', () => {
-      factory({ glFeatures: { dependencyFirewallPhase1: false } });
+    it('does not display when dependencyFirewallAccess feature flag is disabled', async () => {
+      factory({ features: { dependency_firewall_access: false } });
+      await waitForPromises();
       expect(wrapper.findByTestId(`${DEPENDENCY_FIREWALL_POLICY_TYPE}-card`).exists()).toBe(false);
     });
 
-    it('displays when dependencyFirewallPhase1 feature flag is enabled', () => {
-      factory({ glFeatures: { dependencyFirewallPhase1: true } });
+    it('displays when dependencyFirewallAccess feature flag is enabled', async () => {
+      factory({ features: { dependency_firewall_access: true } });
+      await waitForPromises();
       expect(wrapper.findByTestId(`${DEPENDENCY_FIREWALL_POLICY_TYPE}-card`).exists()).toBe(true);
     });
 
-    it('displays selection button with correct href when FF is enabled', () => {
-      factory({ glFeatures: { dependencyFirewallPhase1: true } });
+    it('displays selection button with correct href when FF is enabled', async () => {
+      factory({ features: { dependency_firewall_access: true } });
+      await waitForPromises();
       expect(findPolicyButton(DEPENDENCY_FIREWALL_POLICY_TYPE).exists()).toBe(true);
       expect(findPolicyButton(DEPENDENCY_FIREWALL_POLICY_TYPE).attributes('href')).toContain(
         `?type=${DEPENDENCY_FIREWALL_POLICY_TYPE}`,
@@ -135,30 +315,23 @@ describe('PolicyTypeSelector component', () => {
   describe('malware blocking badge', () => {
     const findMalwareBadge = () => wrapper.findByTestId(`${APPROVAL_POLICY_TYPE}-badge`);
 
-    it('renders on the approval card when the feature flag is enabled', () => {
-      factory({ glFeatures: { securityPoliciesMalwareAttribute: true } });
+    beforeEach(async () => {
+      factory();
+      await waitForPromises();
+    });
 
+    it('renders on the approval card', () => {
       expect(findMalwareBadge().exists()).toBe(true);
       expect(findMalwareBadge().text()).toBe('New: Malware blocking');
     });
 
     it('exposes the full detail in a tooltip on the badge', () => {
-      factory({ glFeatures: { securityPoliciesMalwareAttribute: true } });
-
       expect(findMalwareBadge().attributes('title')).toBe(
         'Blocks dependency and container packages flagged as malware.',
       );
     });
 
-    it('does not render when the feature flag is disabled', () => {
-      factory({ glFeatures: { securityPoliciesMalwareAttribute: false } });
-
-      expect(findMalwareBadge().exists()).toBe(false);
-    });
-
     it('does not render on other policy cards', () => {
-      factory({ glFeatures: { securityPoliciesMalwareAttribute: true } });
-
       expect(wrapper.findByTestId(`${SCAN_EXECUTION_POLICY_TYPE}-badge`).exists()).toBe(false);
     });
   });

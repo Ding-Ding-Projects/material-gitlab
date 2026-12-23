@@ -4,18 +4,28 @@ import { differenceBy } from 'lodash-es';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import { visitUrl } from '~/lib/utils/url_utility';
 import { __, n__, s__, sprintf } from '~/locale';
-import { findDesignsWidget, getParentGroupName, isMilestoneWidget } from '~/work_items/utils';
-import glFeatureFlagMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
+import {
+  findDesignsWidget,
+  findHierarchyWidget,
+  findMilestoneWidget,
+  findWidgetByType,
+  getParentGroupName,
+  lowercaseWorkItemType,
+} from '~/work_items/utils';
 import {
   WIDGET_TYPE_DESIGNS,
   WIDGET_TYPE_HIERARCHY,
   WIDGET_TYPE_MILESTONE,
   WORK_ITEM_TYPE_NAME_EPIC,
+  WORK_ITEM_TYPE_NAME_KEY_RESULT,
+  WORK_ITEM_TYPE_NAME_TASK,
   WORK_ITEM_WIDGETS_NAME_MAP,
+  WIDGET_TYPE_CRM_CONTACTS,
 } from '../constants';
 
 import namespaceWorkItemTypesQuery from '../graphql/namespace_work_item_types.query.graphql';
 import convertWorkItemMutation from '../graphql/work_item_convert.mutation.graphql';
+import workItemCrmContactsQuery from '../graphql/work_item_crm_contacts.query.graphql';
 import getWorkItemDesignListQuery from './design_management/graphql/design_collection.query.graphql';
 
 export default {
@@ -26,7 +36,7 @@ export default {
     GlFormSelect,
     GlAlert,
   },
-  mixins: [glFeatureFlagMixin(), GlToastMixin],
+  mixins: [GlToastMixin],
   inject: ['hasSubepicsFeature', 'getWorkItemTypeConfiguration'],
   actionCancel: {
     text: __('Cancel'),
@@ -36,8 +46,6 @@ export default {
       type: String,
       required: true,
     },
-    // Used in EE component
-    // eslint-disable-next-line vue/no-unused-properties
     workItemIid: {
       type: String,
       required: false,
@@ -62,10 +70,10 @@ export default {
       required: false,
       default: false,
     },
-    widgets: {
-      type: Array,
+    features: {
+      type: Object,
       required: false,
-      default: () => [],
+      default: null,
     },
     allowedChildTypes: {
       type: Array,
@@ -91,6 +99,7 @@ export default {
   emits: ['error', 'promote-to-epic', 'work-item-type-changed'],
   data() {
     return {
+      crmContactsExist: false,
       selectedWorkItemType: null,
       workItemTypes: [],
       warningMessage: '',
@@ -121,11 +130,31 @@ export default {
         return {
           id: this.workItemId,
           atVersion: null,
-          useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
         };
       },
       update(data) {
         return findDesignsWidget(data.workItem)?.designCollection?.designs.nodes?.length > 0;
+      },
+      error(e) {
+        this.throwError(e);
+      },
+    },
+    crmContactsExist: {
+      query: workItemCrmContactsQuery,
+      variables() {
+        return {
+          fullPath: this.fullPath,
+          iid: this.workItemIid,
+        };
+      },
+      skip() {
+        return (
+          !this.workItemIid ||
+          !findWidgetByType(this.workItemWidgetData, WIDGET_TYPE_CRM_CONTACTS)?.contactsAvailable
+        );
+      },
+      update(data) {
+        return data.namespace?.workItem?.features?.crmContacts?.contacts?.nodes?.length > 0;
       },
       error(e) {
         this.throwError(e);
@@ -161,8 +190,11 @@ export default {
     isSelectedWorkItemTypeEpic() {
       return this.selectedWorkItemType?.name === WORK_ITEM_TYPE_NAME_EPIC;
     },
+    workItemWidgetData() {
+      return { features: this.features };
+    },
     milestoneWidget() {
-      return this.widgets.find(isMilestoneWidget)?.milestone;
+      return findMilestoneWidget(this.workItemWidgetData)?.milestone;
     },
     selectedWorkItemTypeWidgetDefinitions() {
       return this.isSelectedWorkItemTypeEpic
@@ -182,12 +214,17 @@ export default {
     widgetsWithExistingDataList() {
       // Filter the widgets based on the presence or absence of data
       const widgetsWithExistingDataList = this.widgetDifference.filter((item) => {
-        // Find the widget object
-        const widgetObject = this.widgets?.find((widget) => widget.type === item.type);
+        const widgetObject = findWidgetByType(this.workItemWidgetData, item.type);
 
         // return false if the widget data is not found
         if (!widgetObject) {
           return false;
+        }
+
+        // `contactsAvailable` only reflects group-level CRM availability.
+        // Only associated contacts mean data will be lost.
+        if (item.type === WIDGET_TYPE_CRM_CONTACTS) {
+          return this.crmContactsExist;
         }
 
         // Skip the type and __typename fields
@@ -256,7 +293,7 @@ export default {
       return this.widgetsWithExistingData.length > 0;
     },
     hierarchyWidget() {
-      return this.widgets?.find((widget) => widget.type === WIDGET_TYPE_HIERARCHY);
+      return findHierarchyWidget(this.workItemWidgetData);
     },
     parentWorkItem() {
       return this.hierarchyWidget?.parent;
@@ -358,7 +395,7 @@ export default {
 
         // Incidents need to be shown in the legacy view, until they're migrated to work items
         if (this.getWorkItemTypeConfiguration(workItem.workItemType.name)?.isIncidentManagement) {
-          visitUrl(workItem.webUrl);
+          visitUrl(workItem.webPath);
           return;
         }
 
@@ -395,16 +432,19 @@ export default {
       this.warningMessage = '';
       this.valueNotPresentWarning = '';
 
-      const isEpicWithSubepicsFeature =
-        this.parentWorkItemType === WORK_ITEM_TYPE_NAME_EPIC && this.hasSubepicsFeature;
-      if (this.hasParent && !isEpicWithSubepicsFeature) {
+      const isPromotingToEpicWithoutSubepicsFeature =
+        this.selectedWorkItemType.name === WORK_ITEM_TYPE_NAME_EPIC && !this.hasSubepicsFeature;
+      const isTask = this.workItemType === WORK_ITEM_TYPE_NAME_TASK;
+      const isKeyResult = this.workItemType === WORK_ITEM_TYPE_NAME_KEY_RESULT;
+
+      if (this.hasParent && (isPromotingToEpicWithoutSubepicsFeature || isTask || isKeyResult)) {
         this.warningMessage = sprintf(
           s__(
             'WorkItem|Parent item type %{parentWorkItemType} is not supported on %{workItemType}. Remove the parent item to change type.',
           ),
           {
-            workItemType: this.selectedWorkItemType.name,
-            parentWorkItemType: this.parentWorkItemType,
+            workItemType: lowercaseWorkItemType(this.selectedWorkItemType.name),
+            parentWorkItemType: lowercaseWorkItemType(this.parentWorkItemType),
           },
         );
 
@@ -444,7 +484,7 @@ export default {
           s__(
             'WorkItem|Some fields are not present in %{workItemType}. If you change type now, this information will be lost.',
           ),
-          { workItemType: this.selectedWorkItemType.name },
+          { workItemType: lowercaseWorkItemType(this.selectedWorkItemType.name) },
         );
       }
     },

@@ -14,7 +14,7 @@ RSpec.describe 'projects/issues/_related_issues.html.haml', feature_category: :t
     it 'does not render the related issues root node' do
       render
 
-      expect(rendered).not_to have_selector(".js-related-issues-root")
+      expect(rendered).to have_no_css(".js-related-issues-root")
     end
   end
 
@@ -29,7 +29,7 @@ RSpec.describe 'projects/issues/_related_issues.html.haml', feature_category: :t
     it 'renders the related issues root node with the issue links endpoint' do
       render
 
-      expect(rendered).to have_selector(
+      expect(rendered).to have_css(
         ".js-related-issues-root[data-endpoint=\"#{project_issue_links_path(project, issue)}\"]"
       )
     end

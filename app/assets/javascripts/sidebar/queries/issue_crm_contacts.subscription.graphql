@@ -1,4 +1,5 @@
 #import "./issue_crm_contacts.fragment.graphql"
+# @feature_category: team_planning
 
 subscription issueCrmContactsUpdated($id: IssuableID!) {
   issueCrmContactsUpdated(issuableId: $id) {

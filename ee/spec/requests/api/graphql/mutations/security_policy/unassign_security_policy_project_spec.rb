@@ -92,11 +92,42 @@ RSpec.describe 'Unassigns scan execution policy project from a project/namespace
     let(:container) { namespace }
     let(:container_without_policy_project) { namespace_without_policy_project }
 
-    before do
+    before_all do
       namespace.add_owner(owner)
       namespace_without_policy_project.add_owner(owner)
     end
 
     it_behaves_like 'unassigns security policy project'
+  end
+
+  context 'with granular token authorization' do
+    before_all do
+      project.add_owner(owner)
+      namespace.add_owner(owner)
+    end
+
+    before do
+      stub_licensed_features(security_orchestration_policies: true)
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :update_security_policy do
+      let(:user) { owner }
+      let(:boundary_object) { project }
+      let(:mutation) do
+        graphql_mutation(:security_policy_project_unassign, { full_path: project.full_path }, 'errors')
+      end
+
+      let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :update_security_policy do
+      let(:user) { owner }
+      let(:boundary_object) { namespace }
+      let(:mutation) do
+        graphql_mutation(:security_policy_project_unassign, { full_path: namespace.full_path }, 'errors')
+      end
+
+      let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+    end
   end
 end

@@ -5,8 +5,21 @@ require 'spec_helper'
 RSpec.describe API::Namespaces, :aggregate_failures, feature_category: :groups_and_projects do
   include AfterNextHelpers
 
-  let(:admin) { create(:admin) }
-  let(:user) { create(:user) }
+  def api(path, user = nil, admin_mode: false, **options)
+    return super unless user == admin && options.empty?
+
+    super(path, personal_access_token: admin_mode ? pats[:admin_mode] : pats[:admin])
+  end
+
+  let_it_be(:admin) { create(:admin) }
+  let_it_be(:user) { create(:user) }
+  let_it_be(:pats) do
+    {
+      admin: create(:personal_access_token, user: admin),
+      admin_mode: create(:personal_access_token, :admin_mode, user: admin),
+      user: create(:personal_access_token, user: user)
+    }
+  end
 
   let_it_be_with_reload(:group1) { create(:group, name: 'test.test-group.2') }
   let_it_be_with_reload(:group2) { create(:group, :nested) }
@@ -35,13 +48,13 @@ RSpec.describe API::Namespaces, :aggregate_failures, feature_category: :groups_a
           'avatar_url', 'web_url', 'trial_ends_on', 'trial',
           'extra_shared_runners_minutes_limit', 'billable_members_count',
           'root_repository_size', 'projects_count',
-          'additional_purchased_storage_size', 'additional_purchased_storage_ends_on')
+          'additional_purchased_storage_size', 'additional_purchased_storage_ends_on', 'ci_minutes_usage')
 
         expect(user_kind_json_response.keys).to contain_exactly('id', 'kind', 'name', 'path', 'full_path',
           'parent_id', 'plan', 'shared_runners_minutes_limit',
           'avatar_url', 'web_url', 'trial_ends_on', 'trial',
           'extra_shared_runners_minutes_limit', 'billable_members_count',
-          'additional_purchased_storage_size', 'additional_purchased_storage_ends_on')
+          'additional_purchased_storage_size', 'additional_purchased_storage_ends_on', 'ci_minutes_usage')
       end
     end
 
@@ -49,20 +62,20 @@ RSpec.describe API::Namespaces, :aggregate_failures, feature_category: :groups_a
       it "returns correct attributes when user can admin group" do
         group1.add_owner(user)
 
-        get api("/namespaces", user)
+        get api("/namespaces", personal_access_token: pats[:user])
 
         owned_group_response = json_response.find { |resource| resource['id'] == group1.id }
 
         expect(owned_group_response.keys).to contain_exactly('id', 'kind', 'name', 'path', 'full_path', 'trial_ends_on',
           'plan', 'parent_id', 'members_count_with_descendants', 'trial',
           'avatar_url', 'web_url', 'billable_members_count',
-          'root_repository_size', 'projects_count')
+          'root_repository_size', 'projects_count', 'ci_minutes_usage')
       end
 
       it "returns correct attributes when user cannot admin group" do
         group1.add_guest(user)
 
-        get api("/namespaces", user)
+        get api("/namespaces", personal_access_token: pats[:user])
 
         guest_group_response = json_response.find { |resource| resource['id'] == group1.id }
 
@@ -72,6 +85,9 @@ RSpec.describe API::Namespaces, :aggregate_failures, feature_category: :groups_a
     end
 
     context "when passing the requested hosted plan" do
+      # A shared user made `json_response.first` flaky: it returned a namespace with a count of 1.
+      let(:user) { create(:user) }
+
       before do
         user1 = create(:user)
         user2 = create(:user)
@@ -123,8 +139,48 @@ RSpec.describe API::Namespaces, :aggregate_failures, feature_category: :groups_a
       end
     end
 
+    context 'when the namespace is a subgroup' do
+      let_it_be(:owner) { create(:user) }
+      let_it_be(:parent) { create(:group, owners: owner) }
+      let_it_be(:subgroup) { create(:group, parent: parent, owners: owner) }
+
+      let(:subgroup_response) { json_response.find { |ns| ns['id'] == subgroup.id } }
+      let(:parent_response) { json_response.find { |ns| ns['id'] == parent.id } }
+
+      context 'when skip_subgroup_billable_members_count is disabled' do
+        before do
+          stub_feature_flags(skip_subgroup_billable_members_count: false)
+        end
+
+        it 'returns the billable members count for the subgroup' do
+          get api('/namespaces', owner)
+
+          expect(subgroup_response['billable_members_count']).to eq(1)
+        end
+
+        it 'returns the billable members count when requesting the subgroup by ID' do
+          get api("/namespaces/#{subgroup.id}", owner)
+
+          expect(json_response['billable_members_count']).to eq(1)
+        end
+      end
+
+      it 'returns null for the subgroup' do
+        get api('/namespaces', owner)
+
+        expect(subgroup_response).to include('billable_members_count' => nil)
+        expect(parent_response['billable_members_count']).to eq(1)
+      end
+
+      it 'returns null when requesting the subgroup by ID' do
+        get api("/namespaces/#{subgroup.id}", owner)
+
+        expect(json_response).to include('billable_members_count' => nil)
+      end
+    end
+
     context 'with gitlab subscription', :saas, :freeze_time do
-      before do
+      before_all do
         group1.add_guest(user)
 
         create(:gitlab_subscription, namespace: group1, max_seats_used: 1,
@@ -151,13 +207,13 @@ RSpec.describe API::Namespaces, :aggregate_failures, feature_category: :groups_a
         it { expect { get api("/namespaces", user) }.not_to exceed_all_query_limit(control).with_threshold(8) }
       end
 
-      context 'when user has read_billing permissions' do
-        before do
+      context 'when user can read the subscription' do
+        before_all do
           group1.add_owner(user)
         end
 
         it 'includes billing fields' do
-          get api("/namespaces", user)
+          get api("/namespaces", personal_access_token: pats[:user])
 
           owned_group = json_response.find { |resource| resource['id'] == group1.id }
 
@@ -168,9 +224,9 @@ RSpec.describe API::Namespaces, :aggregate_failures, feature_category: :groups_a
         end
       end
 
-      context 'when user does not have read_billing permissions' do
+      context 'when user cannot read the subscription' do
         it 'billing fields are nil' do
-          get api("/namespaces", user)
+          get api("/namespaces", personal_access_token: pats[:user])
 
           json_response.each do |resp|
             expect(resp['max_seats_used']).to be_nil
@@ -184,7 +240,7 @@ RSpec.describe API::Namespaces, :aggregate_failures, feature_category: :groups_a
 
     context 'without gitlab subscription' do
       it 'does not include max_seats_used' do
-        get api("/namespaces", user)
+        get api("/namespaces", personal_access_token: pats[:user])
 
         json_response.each do |resp|
           expect(resp.keys).not_to include('max_seats_used')
@@ -192,7 +248,7 @@ RSpec.describe API::Namespaces, :aggregate_failures, feature_category: :groups_a
       end
 
       it 'does not include max_seats_used_changed_at' do
-        get api("/namespaces", user)
+        get api("/namespaces", personal_access_token: pats[:user])
 
         json_response.each do |resp|
           expect(resp.keys).not_to include('max_seats_used_changed_at')
@@ -200,7 +256,7 @@ RSpec.describe API::Namespaces, :aggregate_failures, feature_category: :groups_a
       end
 
       it 'does not include seats_in_use' do
-        get api("/namespaces", user)
+        get api("/namespaces", personal_access_token: pats[:user])
 
         json_response.each do |resp|
           expect(resp.keys).not_to include('seats_in_use')
@@ -208,19 +264,193 @@ RSpec.describe API::Namespaces, :aggregate_failures, feature_category: :groups_a
       end
 
       it 'does not include end_date' do
-        get api("/namespaces", user)
+        get api("/namespaces", personal_access_token: pats[:user])
 
         json_response.each do |resp|
           expect(resp.keys).not_to include('end_date')
         end
       end
     end
+
+    context 'when organization billing applies to the group', :saas, :freeze_time do
+      let(:organization) { create(:organization) }
+      let(:nominated_group) { create(:group, organization: organization) }
+      let(:billed_group) { create(:group, organization: organization) }
+      let(:organization_subscription) do
+        create(:gitlab_subscription, :premium, namespace: nominated_group,
+          seats_in_use: 8, max_seats_used: 12, max_seats_used_changed_at: 1.week.ago, end_date: 2.days.from_now)
+      end
+
+      before do
+        stub_feature_flags(organization_billing: organization)
+        create(:organization_gitlab_subscription, organization: organization,
+          gitlab_subscription: organization_subscription)
+        billed_group.add_owner(user)
+      end
+
+      it 'hides the Organization subscription seat and end-date fields from a group owner without an Organization role' do
+        get api("/namespaces", user)
+
+        group_response = json_response.find { |resource| resource['id'] == billed_group.id }
+
+        expect(group_response).to include(
+          'seats_in_use' => nil,
+          'max_seats_used' => nil,
+          'max_seats_used_changed_at' => nil,
+          'end_date' => nil
+        )
+      end
+
+      # Only the reader's own queries: the group policy loads each group's Organization association.
+      it "reads the Organization's subscription once, not per billed group" do
+        reader_queries = Regexp.union('organization_gitlab_subscriptions',
+          %("gitlab_subscriptions"."namespace_id" = #{nominated_group.id} ))
+        control = ActiveRecord::QueryRecorder.new(skip_cached: false) { get api("/namespaces", user) }
+
+        create_list(:group, 2, organization: organization).each { |group| group.add_owner(user) }
+
+        expect { get api("/namespaces", user) }
+          .not_to exceed_all_query_limit(control).for_query(reader_queries)
+      end
+    end
+
+    describe 'ci_minutes_usage' do
+      let_it_be(:group_with_minutes) do
+        create(:group, :with_ci_minutes,
+          ci_minutes_used: 150,
+          ci_minutes_limit: 400,
+          extra_shared_runners_minutes_limit: 100)
+      end
+
+      context 'when user has read_compute_minutes permission' do
+        before_all do
+          group_with_minutes.add_owner(user)
+        end
+
+        it 'includes ci_minutes_usage in the response' do
+          get api("/namespaces/#{group_with_minutes.id}", personal_access_token: pats[:user])
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response['ci_minutes_usage']).to be_present
+          expect(json_response['ci_minutes_usage'].keys).to contain_exactly(
+            'total_minutes_used', 'monthly_minutes_used', 'purchased_minutes_used'
+          )
+        end
+      end
+
+      context 'when user does not have read_compute_minutes permission' do
+        before_all do
+          group_with_minutes.add_guest(user)
+        end
+
+        it 'does not include ci_minutes_usage in the response' do
+          get api("/namespaces/#{group_with_minutes.id}", personal_access_token: pats[:user])
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response).not_to have_key('ci_minutes_usage')
+        end
+      end
+
+      context 'when requesting a personal namespace' do
+        let_it_be_with_reload(:namespace_owner) { create(:user) }
+        let_it_be(:other_user) { create(:user) }
+
+        let_it_be(:user_namespace) do
+          namespace_owner.namespace.tap do |namespace|
+            namespace.update!(shared_runners_minutes_limit: 400)
+            create(:ci_namespace_monthly_usage, namespace: namespace, amount_used: 150)
+          end
+        end
+
+        it 'includes ci_minutes_usage for the namespace owner' do
+          get api("/namespaces/#{user_namespace.id}", namespace_owner)
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response['ci_minutes_usage']).to eq(
+            'total_minutes_used' => 150,
+            'monthly_minutes_used' => 150,
+            'purchased_minutes_used' => 0
+          )
+        end
+
+        it 'does not expose the personal namespace to other users' do
+          get api("/namespaces/#{user_namespace.id}", other_user)
+
+          expect(response).to have_gitlab_http_status(:not_found)
+        end
+      end
+
+      context 'when admin requests data for a namespace they are not a member of' do
+        let_it_be(:unrelated_group) do
+          create(:group, :with_ci_minutes,
+            ci_minutes_used: 150,
+            ci_minutes_limit: 400,
+            extra_shared_runners_minutes_limit: 100)
+        end
+
+        context 'with admin_mode enabled' do
+          it 'includes ci_minutes_usage in the response' do
+            get api("/namespaces/#{unrelated_group.id}", admin, admin_mode: true)
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(json_response['ci_minutes_usage']).to be_present
+            expect(json_response['ci_minutes_usage'].keys).to contain_exactly(
+              'total_minutes_used', 'monthly_minutes_used', 'purchased_minutes_used'
+            )
+          end
+        end
+
+        context 'without admin_mode enabled' do
+          it 'returns not found' do
+            get api("/namespaces/#{unrelated_group.id}", admin)
+
+            expect(response).to have_gitlab_http_status(:not_found)
+          end
+        end
+      end
+
+      context 'avoids N+1 queries for ci_minutes_usage' do
+        let(:owner_user) { create(:user) }
+
+        it 'does not issue an extra query per namespace' do
+          create(:group, :with_ci_minutes).tap { |g| g.add_owner(owner_user) }
+
+          control = ActiveRecord::QueryRecorder.new(skip_cached: false) { get api("/namespaces", owner_user) }
+
+          create(:group, :with_ci_minutes).tap { |g| g.add_owner(owner_user) }
+
+          expect { get api("/namespaces", owner_user) }
+            .not_to exceed_all_query_limit(control).for_query(/ci_namespace_monthly_usages/)
+        end
+      end
+
+      context 'when the namespace is a subgroup' do
+        let(:parent_owner) { create(:user) }
+        let(:parent) { create(:group) }
+        let!(:subgroup) { create(:group, parent: parent) }
+
+        before do
+          parent.add_owner(parent_owner)
+          subgroup.add_owner(parent_owner)
+        end
+
+        it 'does not expose ci_minutes_usage for the subgroup' do
+          get api("/namespaces", parent_owner)
+
+          subgroup_response = json_response.find { |ns| ns['id'] == subgroup.id }
+          parent_response = json_response.find { |ns| ns['id'] == parent.id }
+
+          expect(subgroup_response).not_to have_key('ci_minutes_usage')
+          expect(parent_response).to have_key('ci_minutes_usage')
+        end
+      end
+    end
   end
 
   describe 'PUT /namespaces/:id' do
-    let(:group1) { create(:group, :with_ci_minutes, ci_minutes_used: 1600) }
+    let_it_be_with_refind(:group1) { create(:group, :with_ci_minutes, ci_minutes_used: 1600) }
 
-    let(:usage) do
+    let_it_be_with_refind(:usage) do
       ::Ci::Minutes::NamespaceMonthlyUsage.current_month.find_by(namespace_id: group1)
     end
 
@@ -228,14 +458,17 @@ RSpec.describe API::Namespaces, :aggregate_failures, feature_category: :groups_a
       {
         shared_runners_minutes_limit: 9001,
         additional_purchased_storage_size: 10_000,
-        additional_purchased_storage_ends_on: Date.today.to_s
+        additional_purchased_storage_ends_on: Date.current.next_month.to_s
       }
     end
 
-    before do
+    before_all do
       usage.update!(notification_level: 30)
-      allow(Gitlab).to receive(:com?).and_return(true)
       group1.update!(shared_runners_minutes_limit: 1000, extra_shared_runners_minutes_limit: 500)
+    end
+
+    before do
+      allow(Gitlab).to receive(:com?).and_return(true)
     end
 
     it_behaves_like 'PUT request permissions for admin mode' do
@@ -319,7 +552,8 @@ RSpec.describe API::Namespaces, :aggregate_failures, feature_category: :groups_a
           minutes_exceeded = group1.ci_minutes_usage.minutes_used_up?
           expect(minutes_exceeded).to be(true)
 
-          pending_build = create(:ci_pending_build, namespace: group1, minutes_exceeded: minutes_exceeded)
+          pending_build = create(:ci_pending_build, project: project, namespace: group1,
+            minutes_exceeded: minutes_exceeded)
 
           subject
 
@@ -359,7 +593,7 @@ RSpec.describe API::Namespaces, :aggregate_failures, feature_category: :groups_a
 
     context 'when not authenticated as admin' do
       it 'retuns 403' do
-        put api("/namespaces/#{group1.id}", user), params: params
+        put api("/namespaces/#{group1.id}", personal_access_token: pats[:user]), params: params
 
         expect(response).to have_gitlab_http_status(:forbidden)
       end
@@ -451,7 +685,7 @@ RSpec.describe API::Namespaces, :aggregate_failures, feature_category: :groups_a
         expect(group1.reload.gitlab_subscription).to have_attributes(
           start_date: Date.parse(gitlab_subscription[:start_date]),
           end_date: Date.parse(gitlab_subscription[:end_date]),
-          hosted_plan: instance_of(Plan),
+          hosted_plan: instance_of(::GitlabSubscriptions::SystemDefined::Plan),
           seats: 20,
           max_seats_used: 10,
           auto_renew: true,
@@ -501,6 +735,132 @@ RSpec.describe API::Namespaces, :aggregate_failures, feature_category: :groups_a
     end
   end
 
+  describe 'GET /namespaces subscription fields with Organization billing', :saas do
+    let_it_be(:organization) { create(:organization) }
+    let_it_be(:organization_owner) { create(:user, owner_of: organization) }
+    let_it_be(:group_owner) { create(:user) }
+    let_it_be_with_reload(:billed_group) { create(:group, organization: organization) }
+    let_it_be_with_reload(:nominated_group) { create(:group, organization: organization) }
+    let_it_be_with_reload(:organization_subscription) do
+      create(:gitlab_subscription, :ultimate,
+        namespace: nominated_group,
+        seats_in_use: 3,
+        max_seats_used: 7,
+        max_seats_used_changed_at: Time.zone.parse('2026-11-01T12:00:00Z'),
+        end_date: Date.new(2099, 1, 1))
+    end
+
+    let(:organization_subscription_fields) do
+      {
+        'seats_in_use' => 3,
+        'max_seats_used' => 7,
+        'max_seats_used_changed_at' => '2026-11-01T12:00:00.000Z',
+        'end_date' => '2099-01-01'
+      }
+    end
+
+    let(:hidden_subscription_fields) do
+      { 'seats_in_use' => nil, 'max_seats_used' => nil, 'max_seats_used_changed_at' => nil, 'end_date' => nil }
+    end
+
+    before_all do
+      create(:organization_gitlab_subscription,
+        organization: organization,
+        gitlab_subscription: organization_subscription)
+
+      billed_group.add_owner(group_owner)
+      # Lists the group for the Organization owner in GET /namespaces. The subscription check is on the Organization.
+      billed_group.add_developer(organization_owner)
+    end
+
+    before do
+      stub_feature_flags(organization_billing: organization)
+    end
+
+    def namespace_responses(user, namespace, admin_mode: false)
+      get api("/namespaces/#{namespace.id}", user, admin_mode: admin_mode)
+      expect(response).to have_gitlab_http_status(:ok)
+      single = json_response
+
+      get api('/namespaces', user, admin_mode: admin_mode), params: { search: namespace.path }
+      expect(response).to have_gitlab_http_status(:ok)
+      listed = json_response.find { |item| item['id'] == namespace.id }
+      expect(listed).to be_present
+
+      [single, listed]
+    end
+
+    it 'hides the Organization subscription from a group owner without an Organization role' do
+      # plan follows the Organization's subscription. The trial fields read the group's own, which it does not have.
+      expect(namespace_responses(group_owner, billed_group)).to all(
+        include(hidden_subscription_fields.merge('plan' => 'ultimate', 'trial' => false, 'trial_ends_on' => nil))
+      )
+    end
+
+    it 'shows the Organization subscription to an Organization owner' do
+      # plan follows the Organization's subscription. The trial fields read the group's own, which it does not have.
+      expect(namespace_responses(organization_owner, billed_group)).to all(
+        include(organization_subscription_fields.merge('plan' => 'ultimate', 'trial' => false, 'trial_ends_on' => nil))
+      )
+    end
+
+    it 'shows the Organization subscription to an admin' do
+      expect(namespace_responses(admin, billed_group, admin_mode: true)).to all(
+        include(organization_subscription_fields.merge('plan' => 'ultimate'))
+      )
+    end
+
+    context 'when the nominated group is Free, so it is not entitled to GitLab Credits' do
+      before do
+        organization_subscription.update!(hosted_plan_name_uid: nil)
+      end
+
+      it 'shows the Organization subscription to an Organization owner' do
+        # A Free subscription reports live seats_in_use, so compare only the stored fields.
+        expect(namespace_responses(organization_owner, billed_group)).to all(
+          include(organization_subscription_fields.except('seats_in_use'))
+        )
+      end
+
+      it 'hides the Organization subscription from a group owner without an Organization role' do
+        expect(namespace_responses(group_owner, billed_group)).to all(include(hidden_subscription_fields))
+      end
+    end
+
+    context 'when the group is in the default Organization' do
+      # rubocop:disable Gitlab/RSpec/AvoidCreateDefaultOrganization -- exercising the default Organization short-circuit
+      let_it_be(:default_organization) { create(:organization, :default) }
+      # rubocop:enable Gitlab/RSpec/AvoidCreateDefaultOrganization
+      let_it_be_with_reload(:default_organization_group) { create(:group, organization: default_organization) }
+
+      before_all do
+        create(:gitlab_subscription, :ultimate,
+          namespace: default_organization_group,
+          seats_in_use: 2,
+          max_seats_used: 4,
+          max_seats_used_changed_at: Time.zone.parse('2026-10-01T12:00:00Z'),
+          end_date: Date.new(2098, 1, 1))
+        default_organization_group.add_owner(group_owner)
+      end
+
+      before do
+        stub_feature_flags(organization_billing: true)
+      end
+
+      it 'shows the group owner its own subscription' do
+        expect(namespace_responses(group_owner, default_organization_group)).to all(
+          include(
+            'seats_in_use' => 2,
+            'max_seats_used' => 4,
+            'max_seats_used_changed_at' => '2026-10-01T12:00:00.000Z',
+            'end_date' => '2098-01-01',
+            'plan' => 'ultimate'
+          )
+        )
+      end
+    end
+  end
+
   shared_examples 'authorized user using group namespace for billing' do
     it_behaves_like 'authorized user using user namespace for billing'
 
@@ -519,7 +879,8 @@ RSpec.describe API::Namespaces, :aggregate_failures, feature_category: :groups_a
 
   describe 'GET :id/gitlab_subscription', :saas do
     def do_get_subscription(current_user, namespace_id = namespace.id)
-      get api("/namespaces/#{namespace_id}/gitlab_subscription", current_user)
+      get api("/namespaces/#{namespace_id}/gitlab_subscription", current_user,
+        personal_access_token: tokens[current_user])
     end
 
     let_it_be_with_reload(:premium_plan) { create(:premium_plan) }
@@ -527,13 +888,13 @@ RSpec.describe API::Namespaces, :aggregate_failures, feature_category: :groups_a
     let_it_be_with_reload(:developer) { create(:user) }
     let_it_be_with_reload(:maintainer) { create(:user) }
     let_it_be_with_reload(:auditor) { create(:auditor) }
-    let_it_be_with_reload(:namespace) { create(:group) }
-    let_it_be_with_reload(:gitlab_subscription) { create(:gitlab_subscription, hosted_plan: premium_plan, namespace: namespace) }
+    let_it_be_with_reload(:namespace) do
+      create(:group, owners: owner, maintainers: maintainer, developers: developer)
+    end
 
-    before do
-      namespace.add_owner(owner)
-      namespace.add_maintainer(maintainer)
-      namespace.add_developer(developer)
+    let_it_be_with_reload(:gitlab_subscription) { create(:gitlab_subscription, hosted_plan: premium_plan, namespace: namespace) }
+    let_it_be_with_reload(:tokens) do
+      [owner, developer, maintainer, auditor].index_with { |u| create(:personal_access_token, user: u) }
     end
 
     context 'with a developer user' do
@@ -569,17 +930,27 @@ RSpec.describe API::Namespaces, :aggregate_failures, feature_category: :groups_a
     end
 
     context 'with an auditor' do
-      before do
-        do_get_subscription(auditor)
+      context 'with a group namespace' do
+        before do
+          do_get_subscription(auditor)
+        end
+
+        it_behaves_like 'authorized user using group namespace for billing'
+
+        it_behaves_like 'authorizing granular token permissions', :read_gitlab_subscription do
+          let(:boundary_object) { namespace }
+          let(:user) { auditor }
+          let(:request) do
+            get api("/namespaces/#{namespace.id}/gitlab_subscription", personal_access_token: pat)
+          end
+        end
       end
 
-      it_behaves_like 'authorized user using group namespace for billing'
+      context 'with a namespace that does not exist' do
+        it 'returns forbidden' do
+          do_get_subscription(auditor, non_existing_record_id)
 
-      it_behaves_like 'authorizing granular token permissions', :read_gitlab_subscription do
-        let(:boundary_object) { namespace }
-        let(:user) { auditor }
-        let(:request) do
-          get api("/namespaces/#{namespace.id}/gitlab_subscription", personal_access_token: pat)
+          expect(response).to have_gitlab_http_status(:forbidden)
         end
       end
 
@@ -601,11 +972,13 @@ RSpec.describe API::Namespaces, :aggregate_failures, feature_category: :groups_a
     end
 
     context 'with the owner of the Group' do
-      before do
-        do_get_subscription(owner)
-      end
+      context 'with a group namespace' do
+        before do
+          do_get_subscription(owner)
+        end
 
-      it_behaves_like 'authorized user using group namespace for billing'
+        it_behaves_like 'authorized user using group namespace for billing'
+      end
 
       context 'using a user namespace' do
         before do
@@ -617,16 +990,185 @@ RSpec.describe API::Namespaces, :aggregate_failures, feature_category: :groups_a
     end
 
     context 'for groups inherits exclude_guests' do
-      let_it_be_with_reload(:ultimate_namespace) { create(:group) }
+      let_it_be_with_reload(:ultimate_namespace) { create(:group, owners: owner) }
       let_it_be_with_reload(:gitlab_subscription) { create(:gitlab_subscription, hosted_plan: ultimate_plan, namespace: ultimate_namespace) }
 
       before do
-        ultimate_namespace.add_owner(owner)
         do_get_subscription(owner, ultimate_namespace.id)
       end
 
       it 'returns true for Ultimate-like plans' do
         expect(json_response['plan']['exclude_guests']).to be(true)
+      end
+    end
+
+    context 'when organization billing applies to the group' do
+      let_it_be_with_reload(:billed_organization) { create(:organization) }
+      let_it_be(:organization_owner) { create(:user, owner_of: billed_organization) }
+      let_it_be_with_reload(:nominated_group) { create(:group, organization: billed_organization) }
+      let_it_be_with_reload(:other_group) { create(:group, organization: billed_organization) }
+      let_it_be_with_reload(:subgroup) { create(:group, parent: other_group) }
+      let_it_be_with_reload(:organization_subscription) do
+        create(:gitlab_subscription, hosted_plan: premium_plan, namespace: nominated_group,
+          seats_in_use: 8, end_date: Date.new(2099, 1, 1))
+      end
+
+      before do
+        stub_feature_flags(organization_billing: billed_organization)
+        create(:organization_gitlab_subscription, organization: billed_organization,
+          gitlab_subscription: organization_subscription)
+        nominated_group.add_owner(owner)
+        other_group.add_owner(owner)
+        subgroup.add_owner(owner)
+      end
+
+      shared_examples 'returns the Organization subscription' do
+        it 'returns the Organization subscription' do
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response.dig('plan', 'code')).to eq('premium')
+          expect(json_response.dig('usage', 'seats_in_use')).to eq(8)
+          expect(json_response.dig('billing', 'subscription_end_date')).to eq('2099-01-01')
+        end
+      end
+
+      context 'with a group owner without an Organization role' do
+        it 'denies access for the nominated group' do
+          do_get_subscription(owner, nominated_group.id)
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+        end
+
+        it 'denies access for another top-level group' do
+          do_get_subscription(owner, other_group.id)
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+        end
+
+        it 'returns no subscription for a subgroup' do
+          do_get_subscription(owner, subgroup.id)
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response.dig('plan', 'code')).to be_nil
+          expect(json_response.dig('usage', 'seats_in_use')).to be_nil
+        end
+      end
+
+      context 'with an Organization owner' do
+        context 'for the nominated group' do
+          before do
+            do_get_subscription(organization_owner, nominated_group.id)
+          end
+
+          it_behaves_like 'returns the Organization subscription'
+        end
+
+        context 'for another top-level group' do
+          before do
+            do_get_subscription(organization_owner, other_group.id)
+          end
+
+          it_behaves_like 'returns the Organization subscription'
+        end
+      end
+
+      context 'with an admin' do
+        before do
+          get api("/namespaces/#{other_group.id}/gitlab_subscription", admin, admin_mode: true)
+        end
+
+        it_behaves_like 'returns the Organization subscription'
+      end
+
+      # A Free nominated group is how an Organization makes its first purchase.
+      context 'when the nominated group is Free, so it is not entitled to GitLab Credits' do
+        before do
+          organization_subscription.update!(hosted_plan_name_uid: nil)
+        end
+
+        it 'returns the Organization subscription to an Organization owner', :aggregate_failures do
+          do_get_subscription(organization_owner, other_group.id)
+
+          # A Free subscription reports live seats_in_use, so the stored end date identifies it.
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response.dig('billing', 'subscription_end_date')).to eq('2099-01-01')
+        end
+
+        it 'denies access to a group owner without an Organization role' do
+          do_get_subscription(owner, other_group.id)
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+        end
+      end
+
+      context 'with an auditor' do
+        before do
+          do_get_subscription(auditor, other_group.id)
+        end
+
+        it_behaves_like 'returns the Organization subscription'
+      end
+
+      # The subscription link stays when the nominated group moves, so the check must use the group's Organization.
+      context 'when the nominated group has moved to another nominated Organization' do
+        let_it_be(:new_organization) { create(:organization) }
+        let_it_be(:new_organization_owner) { create(:user, owner_of: new_organization) }
+        let_it_be(:new_nominated_group) { create(:group, organization: new_organization) }
+
+        before_all do
+          other_group.add_developer(new_organization_owner)
+        end
+
+        before do
+          stub_feature_flags(organization_billing: [billed_organization, new_organization])
+          create(:organization_gitlab_subscription, organization: new_organization,
+            gitlab_subscription: create(:gitlab_subscription, hosted_plan: premium_plan,
+              namespace: new_nominated_group))
+          nominated_group.update_column(:organization_id, new_organization.id)
+        end
+
+        it 'denies an owner of the Organization it moved to' do
+          do_get_subscription(new_organization_owner, other_group.id)
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+        end
+
+        it "denies an owner of the group's Organization, which is no longer nominated" do
+          do_get_subscription(organization_owner, other_group.id)
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+        end
+      end
+
+      context 'when organization_billing is disabled' do
+        before do
+          stub_feature_flags(organization_billing: false)
+        end
+
+        it 'returns the group owner its own subscription' do
+          do_get_subscription(owner, nominated_group.id)
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response.dig('plan', 'code')).to eq('premium')
+        end
+      end
+    end
+
+    context 'when the group is in the default Organization' do
+      # rubocop:disable Gitlab/RSpec/AvoidCreateDefaultOrganization -- exercising the default Organization short-circuit
+      let_it_be(:default_organization) { create(:organization, :default) }
+      # rubocop:enable Gitlab/RSpec/AvoidCreateDefaultOrganization
+      let_it_be_with_reload(:default_organization_group) { create(:group, organization: default_organization) }
+
+      before_all do
+        create(:gitlab_subscription, hosted_plan: premium_plan, namespace: default_organization_group)
+        default_organization_group.add_owner(owner)
+      end
+
+      it 'returns the group owner its own subscription' do
+        do_get_subscription(owner, default_organization_group.id)
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response.dig('plan', 'code')).to eq('premium')
       end
     end
 
@@ -638,6 +1180,83 @@ RSpec.describe API::Namespaces, :aggregate_failures, feature_category: :groups_a
       it 'returns a 404 error' do
         expect(response).to have_gitlab_http_status(:not_found)
         expect(json_response).to eq('message' => '404 Namespace Not Found')
+      end
+    end
+
+    context 'with the billed users scan rate limit', :clean_gitlab_redis_rate_limiting do
+      include GitlabSubscriptions::BilledUsersScanRateLimitHelpers
+
+      context 'with a free subscription' do
+        let_it_be(:free_group) { create(:group, owners: owner) }
+        let_it_be(:other_free_group) { create(:group, owners: owner) }
+        let_it_be(:free_subscription) { create(:gitlab_subscription, :free, namespace: free_group) }
+        let_it_be(:other_free_subscription) { create(:gitlab_subscription, :free, namespace: other_free_group) }
+
+        let(:current_user) { owner }
+
+        def request
+          do_get_subscription(current_user, free_group.id)
+        end
+
+        def request_with_second_scope
+          do_get_subscription(current_user, other_free_group.id)
+        end
+
+        context 'when enforce_billed_users_scan_rate_limits is disabled' do
+          before do
+            stub_feature_flags(enforce_billed_users_scan_rate_limits: false)
+
+            exhaust_billed_users_scan_rate_limit(owner, free_group)
+          end
+
+          it 'returns the subscription over the limit' do
+            request
+
+            expect(response).to have_gitlab_http_status(:ok)
+          end
+        end
+
+        it_behaves_like 'rate limited endpoint', rate_limit_key: :billed_users_scan_per_minute
+        it_behaves_like 'rate limited endpoint', rate_limit_key: :billed_users_scan_per_hour
+        it_behaves_like 'rate limited endpoint', rate_limit_key: :billed_users_scan_per_day
+      end
+
+      context 'with a trial subscription' do
+        let_it_be(:trial_group) { create(:group, owners: owner) }
+        let_it_be(:trial_subscription) do
+          create(:gitlab_subscription, :ultimate_trial, :active_trial, namespace: trial_group)
+        end
+
+        it 'rejects the request over the limit' do
+          exhaust_billed_users_scan_rate_limit(owner, trial_group)
+
+          do_get_subscription(owner, trial_group.id)
+
+          expect(response).to have_gitlab_http_status(:too_many_requests)
+        end
+      end
+
+      context 'with a paid subscription' do
+        it 'returns the subscription over the limit' do
+          exhaust_billed_users_scan_rate_limit(owner, namespace)
+
+          do_get_subscription(owner, namespace.id)
+
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+      end
+
+      context 'with a personal namespace on a free subscription' do
+        let_it_be(:personal_user) { create(:user) }
+        let_it_be(:personal_subscription) { create(:gitlab_subscription, :free, namespace: personal_user.namespace) }
+
+        it 'returns the subscription over the limit' do
+          exhaust_billed_users_scan_rate_limit(personal_user, personal_user.namespace)
+
+          do_get_subscription(personal_user, personal_user.namespace.id)
+
+          expect(response).to have_gitlab_http_status(:ok)
+        end
       end
     end
   end
@@ -769,7 +1388,7 @@ RSpec.describe API::Namespaces, :aggregate_failures, feature_category: :groups_a
         let(:boundary_object) { :instance }
         let(:user) { admin }
 
-        before do
+        before_all do
           create(:namespace_storage_limit_exclusion, namespace: namespace)
         end
 

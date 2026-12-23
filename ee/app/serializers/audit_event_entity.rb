@@ -7,7 +7,8 @@ class AuditEventEntity < Grape::Entity
   expose :author do |_|
     {
       name: presenter.author_name,
-      url: presenter.author_url
+      url: presenter.author_url,
+      removed: presenter.author_removed?
     }
   end
 
@@ -32,6 +33,10 @@ class AuditEventEntity < Grape::Entity
 
   expose :target do |_|
     presenter.target
+  end
+
+  expose :details do |_|
+    presenter.details
   end
 
   private

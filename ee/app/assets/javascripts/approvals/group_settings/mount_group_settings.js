@@ -1,11 +1,14 @@
 import Vue from 'vue';
-import { GlToast } from '@gitlab/ui';
+import VueApollo from 'vue-apollo';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
-import { parseBoolean } from '~/lib/utils/common_utils';
+import createDefaultClient from '~/lib/graphql';
 import { mergeRequestApprovalSettingsMappers } from '../mappers';
 import createStore from '../stores';
 import approvalSettingsModule from '../stores/modules/approval_settings';
 import GroupSettingsApp from './app.vue';
+
+Vue.use(VueApollo);
 
 const mountGroupApprovalSettings = (el) => {
   if (!el) {
@@ -17,12 +20,13 @@ const mountGroupApprovalSettings = (el) => {
     approvalSettings: approvalSettingsModule(mergeRequestApprovalSettingsMappers),
   });
 
-  Vue.use(GlToast);
-
   return initVueApp({
     el,
     name: 'GroupSettingsAppRoot',
     store,
+    apolloProvider: new VueApollo({
+      defaultClient: createDefaultClient(),
+    }),
     provide: {
       fullPath,
       isGroup: true,

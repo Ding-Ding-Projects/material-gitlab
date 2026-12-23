@@ -3,11 +3,29 @@
 RSpec.shared_examples 'group and project packages query' do
   include GraphqlHelpers
 
-  let_it_be(:versionless_package, freeze: false) { create(:maven_package, project: project1, version: nil) }
-  let_it_be(:maven_package, freeze: false) { create(:maven_package, project: project1, name: 'bab', version: '6.0.0', created_at: 1.day.ago) }
-  let_it_be(:npm_package, freeze: false) { create(:npm_package, project: project1, name: 'cab', version: '7.0.0', created_at: 4.days.ago) }
-  let_it_be(:composer_package, freeze: false) { create(:composer_package_sti, project: project2, name: 'dab', version: '4.0.0', created_at: 3.days.ago) }
-  let_it_be(:debian_package, freeze: false) { create(:debian_package, project: project2, name: 'aab', version: '5.0.0', created_at: 2.days.ago) }
+  let_it_be(:versionless_package, freeze: false) do
+    create(:maven_package, project: project1, version: nil, without_package_files: true)
+  end
+
+  let_it_be(:maven_package, freeze: false) do
+    create(:maven_package, project: project1, name: 'bab', version: '6.0.0', created_at: 1.day.ago,
+      without_package_files: true)
+  end
+
+  let_it_be(:npm_package, freeze: false) do
+    create(:npm_package, project: project1, name: 'cab', version: '7.0.0', created_at: 4.days.ago,
+      without_package_files: true)
+  end
+
+  let_it_be(:composer_package, freeze: false) do
+    create(:composer_package_sti, project: project2, name: 'dab', version: '4.0.0', created_at: 3.days.ago)
+  end
+
+  let_it_be(:debian_package, freeze: false) do
+    create(:debian_package, project: project2, name: 'aab', version: '5.0.0', created_at: 2.days.ago,
+      without_package_files: true)
+  end
+
   let_it_be(:composer_metadatum, freeze: false) do
     create(:composer_metadatum,
       package: composer_package,
@@ -64,7 +82,9 @@ RSpec.shared_examples 'group and project packages query' do
     end
 
     context '_links' do
-      let_it_be(:errored_package, freeze: false) { create(:maven_package, :error, project: project1) }
+      let_it_be(:errored_package, freeze: false) do
+        create(:maven_package, :error, project: project1, without_package_files: true)
+      end
 
       let(:package_web_paths) { graphql_data_at(resource_type, :packages, :nodes, :_links, :web_path) }
 
@@ -120,7 +140,9 @@ RSpec.shared_examples 'group and project packages query' do
       resource.add_reporter(current_user)
     end
 
-    [:CREATED_ASC, :NAME_ASC, :VERSION_ASC, :TYPE_ASC, :CREATED_DESC, :NAME_DESC, :VERSION_DESC, :TYPE_DESC].each do |order|
+    %i[
+      CREATED_ASC NAME_ASC VERSION_ASC TYPE_ASC CREATED_DESC NAME_DESC VERSION_DESC TYPE_DESC
+    ].each do |order|
       context order.to_s do
         let(:sorted_packages) { packages_order_map.fetch(order) }
 
@@ -186,7 +208,9 @@ RSpec.shared_examples 'group and project packages query' do
     end
 
     context 'status' do
-      let_it_be(:errored_package, freeze: false) { create(:maven_package, project: project1, status: 'error') }
+      let_it_be(:errored_package, freeze: false) do
+        create(:maven_package, project: project1, status: 'error', without_package_files: true)
+      end
 
       let(:params) { { status: :ERROR } }
 

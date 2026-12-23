@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: CI Platform
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Runner fleet dashboard for groups
 ---
 
@@ -28,29 +28,27 @@ Users with the Maintainer or Owner role for a group can use the runner fleet das
 
 The following metrics are available in the runner fleet dashboard:
 
-| Metric                        | Description |
-|-------------------------------|-------------|
-| Online                        | Number of online runners. In the **Admin** area, this metric displays the number of runners for the entire instance. In a group, this metric displays the number of runners for the group and its subgroups. |
-| Offline                       | Number of offline runners. |
-| Active runners                | Number of active runners. |
-| Runner usage (previous month)<sup>1</sup> | Number of compute minutes used by each project on group runners. Includes the option to export as CSV for cost analysis. |
-| Wait time to pick a job<sup>1</sup>       | Displays the mean wait time for runners. This metric provides insights into whether the runners are capable of servicing the CI/CD job queue in your organization's target service-level objectives. The data that creates this metric widget is updated every 24 hours. |
+| Metric                  | Description |
+|-------------------------|-------------|
+| Online                  | Number of online runners. In the {{< ui text="Navigation\|Admin" >}} area, this metric displays the number of runners for the entire instance. In a group, this metric displays the number of runners for the group and its subgroups. |
+| Offline                 | Number of offline runners. |
+| Most active runners     | Up to five runners assigned directly to the group with the most running jobs, and the number of jobs each one is running. Runners with no running jobs are not shown. |
+| Runner usage[^self-managed-view] | Number of compute minutes used on group runners in the selected date range by the five projects and the five runners that used the most. The rest are combined into {{< ui text="Runners\|Other projects" >}} and {{< ui text="Runners\|Other runners" >}}. The default range is the previous month, and a range can cover up to 365 days. Includes the option to export as CSV for cost analysis. |
+| Wait time to pick a job | The median, 75th, 90th, and 99th percentile times that the 100 most recent jobs waited before a runner picked them up, for runners that belong to the group, its subgroups, or their projects. A chart also shows the wait time history for the past three hours[^self-managed-view], for runners assigned directly to the group only. This metric provides insights into whether the runners are capable of servicing the CI/CD job queue in your organization's target service-level objectives. |
 
-**Footnotes**:
-
-1. For GitLab Self-Managed, to view the **Runner usage** and **Wait time to pick a job** metrics,
-   you must configure the [ClickHouse integration](../../integration/clickhouse.md).
+[^self-managed-view]: For GitLab Self-Managed, to view the {{< ui text="Runners|Runner Usage" >}} metric and the wait time history chart,
+    you must configure the [ClickHouse integration](../../integration/clickhouse.md).
 
 ## View the runner fleet dashboard for groups
 
 Prerequisites:
 
 - You must have the Maintainer role for the group.
-- For GitLab Self-Managed, to view the **Runner usage** and **Wait time to pick a job** metrics,
+- For GitLab Self-Managed, to view the {{< ui text="Runners|Runner Usage" >}} metric and the wait time history chart,
   configure the [ClickHouse integration](../../integration/clickhouse.md).
 
 To view the runner fleet dashboard for groups:
 
-1. In the top bar, select **Search or go to** and find your group.
-1. In the left sidebar, select **Build** > **Runners**.
-1. Select **Fleet dashboard**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your group.
+1. In the left sidebar, select {{< ui text="Navigation|Build" >}} > {{< ui text="Runners" >}}.
+1. Select {{< ui text="Runners|Fleet dashboard" >}}.

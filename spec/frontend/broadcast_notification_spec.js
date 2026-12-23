@@ -1,5 +1,6 @@
 import MockAdapter from 'axios-mock-adapter';
-import Cookies from '~/lib/utils/cookies';
+// eslint-disable-next-line no-restricted-imports -- the package's cookie helpers call js-cookie directly
+import Cookies from 'js-cookie';
 import { setHTMLFixture, resetHTMLFixture } from 'helpers/fixtures';
 import initBroadcastNotifications from '~/broadcast_notification';
 import axios from '~/lib/utils/axios_utils';
@@ -61,6 +62,7 @@ describe('broadcast message on dismiss', () => {
     dismiss();
 
     expect(Cookies.set).toHaveBeenCalledWith(cookieKey, true, {
+      path: '/',
       expires: new Date(endsAt),
       secure: false,
     });

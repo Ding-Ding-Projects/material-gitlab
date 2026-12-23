@@ -36,6 +36,32 @@ RSpec.describe 'User custom attributes', feature_category: :user_profile do
         a_hash_including('key' => 'department', 'value' => 'engineering')
       )
     end
+
+    context 'when authenticated with a granular token' do
+      # As in REST, the custom attributes of a user take the instance boundary.
+      def post_with_token(additional_scopes)
+        pat = create(:granular_pat, user: admin, boundary: ::Authz::Boundary.for(:user), permissions: %w[read_user],
+          additional_scopes: additional_scopes)
+
+        post_graphql(query, token: { personal_access_token: pat })
+      end
+
+      it 'returns custom attributes to a token that can read them on the instance', :aggregate_failures do
+        post_with_token([{ boundary: ::Authz::Boundary.for(:instance), permissions: %w[read_custom_attribute] }])
+
+        expect(graphql_errors).to be_nil
+        expect(graphql_data_at(:user, :customAttributes)).to contain_exactly(
+          a_hash_including('key' => 'department', 'value' => 'engineering')
+        )
+      end
+
+      it 'does not return them to a token that can only read the user', :aggregate_failures do
+        post_with_token([])
+
+        expect(graphql_data_at(:user)).to be_present
+        expect(graphql_data_at(:user, :customAttributes)).to be_blank
+      end
+    end
   end
 
   context 'when user has no custom attributes' do

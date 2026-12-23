@@ -42,6 +42,18 @@ RSpec.describe Gitlab::Security::Parsers::Sarif, feature_category: :vulnerabilit
   end
 
   describe '.parse!' do
+    context 'when the report contains unicode null characters' do
+      let(:json_data) do
+        sarif_doc(results: [valid_result.merge('message' => { 'text' => "a null \u0000 character" })])
+      end
+
+      it 'adds the parsing warning to the returned report' do
+        expect(typed_report.warnings).to include(
+          a_hash_including(type: 'Parsing', message: include('unicode null characters'))
+        )
+      end
+    end
+
     context 'with a minimal valid SARIF document' do
       let(:json_data) { fixture_file('security_reports/sarif/minimal.sarif.json', dir: 'ee') }
 
@@ -247,6 +259,40 @@ RSpec.describe Gitlab::Security::Parsers::Sarif, feature_category: :vulnerabilit
       it 'uses fullDescription.text as the description when no message.text' do
         expect(typed_report.findings.first.description).to eq('A detailed description of the rule.')
       end
+
+      context 'when fullDescription.text exceeds 255 chars' do
+        let(:json_data) do
+          sarif_doc(
+            rules: [{ 'id' => 'R1', 'fullDescription' => { 'text' => 'x' * 300 } }],
+            results: [valid_result(rule_id: 'R1')]
+          )
+        end
+
+        it 'truncates the finding name to 255 chars' do
+          expect(typed_report.findings.first.name.length).to eq(255)
+        end
+      end
+    end
+
+    context 'with message as name and description fallback' do
+      let(:message_text) { 'A specific message about this result.' }
+      let(:json_data) do
+        sarif_doc(results: [valid_result('message' => { 'text' => message_text })])
+      end
+
+      it 'uses message.text as the finding name when no shortDescription' do
+        expect(typed_report.findings.first.name).to eq(message_text)
+      end
+
+      context 'when message.text exceeds 255 chars' do
+        let(:json_data) do
+          sarif_doc(results: [valid_result('message' => { 'text' => 'x' * 300 })])
+        end
+
+        it 'truncates the finding name to 255 chars' do
+          expect(typed_report.findings.first.name.length).to eq(255)
+        end
+      end
     end
 
     context 'with severity from level field' do
@@ -274,12 +320,16 @@ RSpec.describe Gitlab::Security::Parsers::Sarif, feature_category: :vulnerabilit
       where(:rank, :expected_severity) do
         0.0   | 'info'
         9.9   | 'info'
+        9.95  | 'info'
         10.0  | 'low'
         39.9  | 'low'
+        39.95 | 'low'
         40.0  | 'medium'
         69.9  | 'medium'
+        69.95 | 'medium'
         70.0  | 'high'
         89.9  | 'high'
+        89.95 | 'high'
         90.0  | 'critical'
         100.0 | 'critical'
       end
@@ -308,6 +358,95 @@ RSpec.describe Gitlab::Security::Parsers::Sarif, feature_category: :vulnerabilit
       end
 
       it 'uses rank (5.0 -> info) over level (error -> high) and security-severity (9.9 -> critical)' do
+        expect(typed_report.findings.first.severity).to eq('info')
+      end
+    end
+
+    context 'with a non-numeric rank' do
+      let(:json_data) do
+        sarif_doc(
+          rules: [{ 'id' => 'R1', 'properties' => { 'security-severity' => '7.0' } }],
+          results: [valid_result('rank' => '50')]
+        )
+      end
+
+      it 'ignores the non-numeric rank and resolves to high' do
+        expect(typed_report.findings.first.severity).to eq('high')
+      end
+    end
+
+    context 'with a negative rank' do
+      where(:rank) { [-1, -1.0, -5] }
+
+      with_them do
+        context 'with rule.properties.security-severity 7.0' do
+          let(:json_data) do
+            sarif_doc(
+              rules: [{ 'id' => 'R1', 'properties' => { 'security-severity' => '7.0' } }],
+              results: [valid_result('rank' => rank)]
+            )
+          end
+
+          it "ignores rank #{params[:rank]} and resolves to high" do
+            expect(typed_report.findings.first.severity).to eq('high')
+          end
+        end
+
+        context 'with result.properties.security-severity only' do
+          let(:json_data) do
+            sarif_doc(results: [valid_result('rank' => rank, 'properties' => { 'security-severity' => '7.5' })])
+          end
+
+          it "ignores rank #{params[:rank]} and resolves to high" do
+            expect(typed_report.findings.first.severity).to eq('high')
+          end
+        end
+
+        context 'without security-severity' do
+          let(:json_data) do
+            sarif_doc(
+              rules: [{ 'id' => 'R1', 'defaultConfiguration' => { 'level' => 'error' } }],
+              results: [valid_result('rank' => rank, 'level' => 'note')]
+            )
+          end
+
+          it "ignores rank #{params[:rank]} and falls back to result.level (note -> low)" do
+            expect(typed_report.findings.first.severity).to eq('low')
+          end
+        end
+
+        context 'without security-severity or result.level' do
+          let(:json_data) do
+            sarif_doc(
+              rules: [{ 'id' => 'R1', 'defaultConfiguration' => { 'level' => 'error' } }],
+              results: [valid_result('rank' => rank)]
+            )
+          end
+
+          it "ignores rank #{params[:rank]} and falls back to rule.defaultConfiguration.level (error -> high)" do
+            expect(typed_report.findings.first.severity).to eq('high')
+          end
+        end
+
+        context 'without any other severity information' do
+          let(:json_data) { sarif_doc(results: [valid_result('rank' => rank)]) }
+
+          it "ignores rank #{params[:rank]} and uses DEFAULT_SEVERITY" do
+            expect(typed_report.findings.first.severity).to eq(described_class::DEFAULT_SEVERITY)
+          end
+        end
+      end
+    end
+
+    context 'with a valid rank taking precedence over rule.properties.security-severity' do
+      let(:json_data) do
+        sarif_doc(
+          rules: [{ 'id' => 'R1', 'properties' => { 'security-severity' => '9.0' } }],
+          results: [valid_result('rank' => 0, 'level' => 'error')]
+        )
+      end
+
+      it 'uses rank 0 (info) over security-severity (9.0 -> critical) and level (error -> high)' do
         expect(typed_report.findings.first.severity).to eq('info')
       end
     end
@@ -434,6 +573,220 @@ RSpec.describe Gitlab::Security::Parsers::Sarif, feature_category: :vulnerabilit
       end
     end
 
+    context 'when a run has no results' do
+      def run_with(tool_name:, results: [])
+        { 'tool' => { 'driver' => { 'name' => tool_name } }, 'results' => results }
+      end
+
+      shared_examples 'an empty SARIF report' do |scanner_id|
+        it 'returns one empty report with the sarif type' do
+          expect(typed_reports.map(&:type)).to eq(['sarif'])
+          expect(typed_reports.map(&:findings)).to all(be_empty)
+          expect(typed_reports.map { |r| r.scanner.external_id }).to all(eq(scanner_id))
+          expect(typed_reports.map(&:scanner_external_id)).to all(eq(scanner_id))
+          expect(typed_reports.flat_map(&:errors)).to be_empty
+        end
+      end
+
+      context 'with the govulncheck fixture' do
+        let(:json_data) { fixture_file('security_reports/sarif/no_results.sarif.json', dir: 'ee') }
+
+        it_behaves_like 'an empty SARIF report', 'govulncheck'
+
+        it 'sets the scanner version' do
+          expect(typed_report.scanner.version).to eq('v1.9.0')
+        end
+      end
+
+      context 'with an empty results array' do
+        let(:json_data) { sarif_doc(results: [], tool_name: 'Some Tool') }
+
+        it_behaves_like 'an empty SARIF report', 'some-tool'
+      end
+
+      context 'with a run that has no results key' do
+        let(:json_data) do
+          { 'version' => '2.1.0', 'runs' => [{ 'tool' => { 'driver' => { 'name' => 'TestTool' } } }] }.to_json
+        end
+
+        it 'does not return an empty scan report and adds a report error', :aggregate_failures do
+          expect(typed_reports).to eq([report])
+          expect(report.errors).to include(a_hash_including(type: 'Ingestion', message: /no results array/))
+        end
+      end
+
+      context 'with a run whose invocation was not successful' do
+        let(:json_data) do
+          {
+            'version' => '2.1.0',
+            'runs' => [run_with(tool_name: 'TestTool').merge('invocations' => [{ 'executionSuccessful' => false }])]
+          }.to_json
+        end
+
+        it 'does not return an empty scan report and adds a report error', :aggregate_failures do
+          expect(typed_reports).to eq([report])
+          expect(report.errors).to include(a_hash_including(type: 'Ingestion', message: /no results array/))
+        end
+      end
+
+      context 'with a run whose invocation was successful' do
+        let(:json_data) do
+          {
+            'version' => '2.1.0',
+            'runs' => [run_with(tool_name: 'TestTool').merge('invocations' => [{ 'executionSuccessful' => true }])]
+          }.to_json
+        end
+
+        it_behaves_like 'an empty SARIF report', 'testtool'
+      end
+
+      context 'with only suppressed results' do
+        let(:json_data) do
+          sarif_doc(results: [valid_result('suppressions' => [{ 'status' => 'accepted' }])])
+        end
+
+        it_behaves_like 'an empty SARIF report', 'testtool'
+      end
+
+      context 'with warnings on the original report' do
+        let(:json_data) { sarif_doc(results: []) }
+
+        before do
+          report.add_warning('Parsing', 'a warning')
+        end
+
+        it 'copies the warnings to the empty report' do
+          expect(typed_reports.map(&:warnings)).to all(include(a_hash_including(message: 'a warning')))
+        end
+      end
+
+      context 'with an empty run and a run with findings from another tool' do
+        let(:json_data) do
+          {
+            'version' => '2.1.0',
+            'runs' => [
+              run_with(tool_name: 'EmptyTool'),
+              run_with(tool_name: 'OtherTool', results: [valid_result])
+            ]
+          }.to_json
+        end
+
+        it 'returns an empty report for the empty tool and a findings report for the other' do
+          empty, with_findings = typed_reports.partition { |r| r.findings.empty? }
+
+          expect(empty.map(&:type)).to eq(['sarif'])
+          expect(empty.map(&:scanner_external_id)).to all(eq('emptytool'))
+          expect(with_findings.map(&:scanner_external_id)).to eq(['othertool'])
+        end
+      end
+
+      context 'with the same tool in an empty run and a run with findings' do
+        let(:json_data) do
+          {
+            'version' => '2.1.0',
+            'runs' => [
+              run_with(tool_name: 'TestTool'),
+              run_with(tool_name: 'TestTool', results: [valid_result]),
+              run_with(tool_name: 'TestTool')
+            ]
+          }.to_json
+        end
+
+        it 'keeps one empty report alongside the findings report' do
+          with_findings, empty = typed_reports.partition { |r| r.findings.any? }
+
+          expect(with_findings.map(&:type)).to eq(['sast'])
+          expect(empty.map(&:type)).to eq(['sarif'])
+        end
+      end
+
+      context 'with a clean run and a failed run of the same tool' do
+        let(:json_data) do
+          {
+            'version' => '2.1.0',
+            'runs' => [
+              run_with(tool_name: 'TestTool'),
+              run_with(tool_name: 'TestTool').merge('invocations' => [{ 'executionSuccessful' => false }])
+            ]
+          }.to_json
+        end
+
+        it 'returns no empty report, so earlier findings are not resolved', :aggregate_failures do
+          expect(typed_reports).to eq([report])
+          expect(report.errors).to include(a_hash_including(type: 'Ingestion', message: /did not complete/))
+        end
+      end
+
+      context 'with several failed runs' do
+        let(:json_data) do
+          {
+            'version' => '2.1.0',
+            'runs' => [
+              run_with(tool_name: 'ToolA').merge('invocations' => [{ 'executionSuccessful' => false }]),
+              run_with(tool_name: 'ToolA').merge('invocations' => [{ 'executionSuccessful' => false }]),
+              run_with(tool_name: 'ToolB').merge('invocations' => [{ 'executionSuccessful' => false }])
+            ]
+          }.to_json
+        end
+
+        it 'adds one error naming each failed scanner once', :aggregate_failures do
+          typed_reports
+
+          expect(report.errors.size).to eq(1)
+          expect(report.errors.first[:message]).to include('toola, toolb.')
+        end
+      end
+
+      context 'with a failed run and a run with findings from another tool' do
+        let(:json_data) do
+          {
+            'version' => '2.1.0',
+            'runs' => [
+              run_with(tool_name: 'FailedTool').merge('invocations' => [{ 'executionSuccessful' => false }]),
+              run_with(tool_name: 'OtherTool', results: [valid_result])
+            ]
+          }.to_json
+        end
+
+        it 'keeps the findings report and adds a warning about the failed run', :aggregate_failures do
+          expect(typed_reports.map(&:scanner_external_id)).to eq(['othertool'])
+          expect(typed_reports.flat_map(&:errors)).to be_empty
+          expect(report.errors).to be_empty
+          expect(typed_reports.flat_map(&:warnings))
+            .to include(a_hash_including(message: /did not complete.*: failedtool\./))
+        end
+      end
+
+      context 'with the same tool in several empty runs' do
+        let(:json_data) do
+          run = run_with(tool_name: 'TestTool')
+          { 'version' => '2.1.0', 'runs' => [run, run] }.to_json
+        end
+
+        it 'collapses them to one report' do
+          expect(typed_reports.map(&:type)).to eq(['sarif'])
+        end
+      end
+    end
+
+    context 'when the report has no runs' do
+      ['[]', 'null'].each do |runs|
+        context "with runs: #{runs}" do
+          let(:json_data) { %({"version":"2.1.0","runs":#{runs}}) }
+
+          it 'returns the envelope wrapped in an array' do
+            expect(typed_reports).to eq([report])
+          end
+
+          it 'adds no errors to the report' do
+            typed_reports
+
+            expect(report.errors).to be_empty
+          end
+        end
+      end
+    end
+
     context 'when validating limits' do
       shared_examples 'logs message' do
         before do
@@ -453,9 +806,8 @@ RSpec.describe Gitlab::Security::Parsers::Sarif, feature_category: :vulnerabilit
       end
 
       shared_examples 'records an ingestion warning' do
-        it 'adds an ingestion warning to the report' do
-          typed_reports
-          expect(report.warnings).to include(
+        it 'adds an ingestion warning to the returned report' do
+          expect(typed_report.warnings).to include(
             a_hash_including(type: 'Ingestion', message: include(expected_log_message))
           )
         end
@@ -533,6 +885,37 @@ RSpec.describe Gitlab::Security::Parsers::Sarif, feature_category: :vulnerabilit
           it 'ingests every result with no warning' do
             expect(typed_report.findings.length).to eq(limit)
             expect(report.warnings).to be_empty
+          end
+        end
+
+        context 'when every result is suppressed' do
+          let(:json_data) do
+            suppression = [{ 'kind' => 'inSource', 'status' => 'accepted' }]
+            results = Array.new(result_count) do |i|
+              valid_result(rule_id: "R#{i}", file: "app/file#{i}.rb", 'suppressions' => suppression)
+            end
+            sarif_doc(results: results)
+          end
+
+          context 'when results count equals the limit' do
+            let(:result_count) { limit }
+
+            it 'returns one empty scan report', :aggregate_failures do
+              expect(typed_reports.map(&:type)).to eq(['sarif'])
+              expect(typed_reports.flat_map(&:findings)).to be_empty
+              expect(typed_reports.flat_map(&:errors)).to be_empty
+            end
+          end
+
+          context 'when results count is one over the limit' do
+            let(:result_count) { limit + 1 }
+
+            it 'does not return an empty scan report and adds a report error', :aggregate_failures do
+              expect(typed_reports).to eq([report])
+              expect(report.errors).to include(
+                a_hash_including(type: 'Ingestion', message: /exceeds the results limit/)
+              )
+            end
           end
         end
 
@@ -631,23 +1014,36 @@ RSpec.describe Gitlab::Security::Parsers::Sarif, feature_category: :vulnerabilit
 
         let(:limits) { described_class::MAX_CHARS }
 
-        shared_examples 'skips the result and warns about the oversize field' do |field|
-          let(:expected_log_message) { "Result skipped: `#{field}` exceeded the #{limits[field]}-character limit." }
-
-          it 'skips the result' do
-            expect(typed_report.findings).to be_empty
+        # `stored_value` is where the field ends up on the finding.
+        shared_examples 'truncates the field and warns once' do |field, unit|
+          it 'keeps the finding with the truncated value and reports a single warning', :aggregate_failures do
+            expect(typed_report.findings.size).to eq(1)
+            expect(typed_report.errors).to be_empty
+            expect(typed_report.warnings).to contain_exactly(
+              a_hash_including(type: 'Ingestion', message: include("`#{field}` (1 #{unit})"))
+            )
+            expect(stored_value).to eq("#{'x' * (limits[field] - 3)}...")
           end
-
-          it_behaves_like 'records an ingestion warning'
-          it_behaves_like 'logs message'
         end
 
         context 'when message.text exceeds its limit' do
           let(:json_data) do
-            sarif_doc(results: [valid_result('message' => { 'text' => 'x' * (limits[:message] + 1) })])
+            sarif_doc(results: [valid_result('message' => { 'text' => 'x' * (limits[:message] + 10) })])
           end
 
-          it_behaves_like 'skips the result and warns about the oversize field', :message
+          let(:stored_value) { typed_report.findings.first.original_data['description'] }
+
+          it_behaves_like 'truncates the field and warns once', :message, 'result'
+        end
+
+        context 'when only message.markdown is present and exceeds its limit' do
+          let(:json_data) do
+            sarif_doc(results: [valid_result('message' => { 'markdown' => 'x' * (limits[:message] + 10) })])
+          end
+
+          let(:stored_value) { typed_report.findings.first.original_data['description'] }
+
+          it_behaves_like 'truncates the field and warns once', :message, 'result'
         end
 
         context 'when rule name exceeds its limit' do
@@ -658,7 +1054,9 @@ RSpec.describe Gitlab::Security::Parsers::Sarif, feature_category: :vulnerabilit
             )
           end
 
-          it_behaves_like 'skips the result and warns about the oversize field', :rule_name
+          let(:stored_value) { typed_report.findings.first.identifiers.first.name }
+
+          it_behaves_like 'truncates the field and warns once', :rule_name, 'rule'
         end
 
         context 'when rule shortDescription.text exceeds its limit' do
@@ -669,7 +1067,9 @@ RSpec.describe Gitlab::Security::Parsers::Sarif, feature_category: :vulnerabilit
             )
           end
 
-          it_behaves_like 'skips the result and warns about the oversize field', :short_description
+          let(:stored_value) { typed_report.findings.first.name }
+
+          it_behaves_like 'truncates the field and warns once', :short_description, 'rule'
         end
 
         context 'when rule fullDescription.text exceeds its limit' do
@@ -680,52 +1080,179 @@ RSpec.describe Gitlab::Security::Parsers::Sarif, feature_category: :vulnerabilit
             )
           end
 
-          it_behaves_like 'skips the result and warns about the oversize field', :full_description
+          let(:stored_value) { typed_report.findings.first.original_data['description'] }
+
+          it_behaves_like 'truncates the field and warns once', :full_description, 'rule'
         end
 
         context 'when rule helpUri exceeds its limit' do
+          let(:uri) { "https://example.com/#{'h' * limits[:help_uri]}" }
           let(:json_data) do
-            oversized = 'h' * (limits[:help_uri] + 1)
+            sarif_doc(rules: [{ 'id' => 'R1', 'helpUri' => uri }], results: [valid_result(rule_id: 'R1')])
+          end
+
+          it 'ignores the URI instead of truncating it', :aggregate_failures do
+            finding = typed_report.findings.first
+
+            expect(finding.links).to be_empty
+            expect(finding.identifiers.first.url).to be_nil
+            expect(typed_report.errors).to be_empty
+            expect(typed_report.warnings).to contain_exactly(
+              a_hash_including(type: 'Ingestion', message: include('1 `help_uri` value exceeded', 'was ignored'))
+            )
+          end
+        end
+
+        context 'when several rules have an oversized helpUri' do
+          let(:json_data) do
+            uri = "https://example.com/#{'h' * limits[:help_uri]}"
             sarif_doc(
-              rules: [{ 'id' => 'R1', 'helpUri' => oversized }],
-              results: [valid_result(rule_id: 'R1')]
+              rules: [{ 'id' => 'R1', 'helpUri' => uri }, { 'id' => 'R2', 'helpUri' => uri }],
+              results: [valid_result(rule_id: 'R1'), valid_result(rule_id: 'R2')]
             )
           end
 
-          it_behaves_like 'skips the result and warns about the oversize field', :help_uri
+          it 'pluralizes the warning' do
+            expect(typed_report.warnings).to contain_exactly(
+              a_hash_including(message: include('2 `help_uri` values exceeded', 'were ignored'))
+            )
+          end
         end
 
-        context 'with many results triggering the same oversize field' do
+        context 'with many results triggering the same oversize rule field' do
           let(:json_data) do
-            oversized = 'x' * (limits[:message] + 1)
-            results = Array.new(5) { valid_result('message' => { 'text' => oversized }) }
-            sarif_doc(results: results)
+            sarif_doc(
+              rules: [{ 'id' => 'R1', 'fullDescription' => { 'text' => 'x' * (limits[:full_description] + 1) } }],
+              results: Array.new(5) { |i| valid_result(rule_id: 'R1', line: i + 1) }
+            )
           end
 
-          it 'warns only once per oversize field' do
-            typed_reports
-            message_warnings = report.warnings.select { |w| w[:message].include?('`message`') }
-            expect(message_warnings.size).to eq(1)
+          it 'counts the rule once' do
+            expect(typed_report.findings.size).to eq(5)
+            expect(typed_report.warnings).to contain_exactly(
+              a_hash_including(message: include('`full_description` (1 rule)'))
+            )
+          end
+        end
+
+        context 'with many results triggering the same oversize message' do
+          let(:json_data) do
+            oversized = { 'text' => 'x' * (limits[:message] + 10) }
+            sarif_doc(results: Array.new(5) { |i| valid_result(line: i + 1, 'message' => oversized) })
+          end
+
+          it 'counts every result' do
+            expect(typed_report.findings.size).to eq(5)
+            expect(typed_report.warnings).to contain_exactly(
+              a_hash_including(message: include('`message` (5 results)'))
+            )
           end
         end
 
         context 'when a single result has multiple oversize fields' do
           let(:json_data) do
             sarif_doc(
-              rules: [{ 'id' => 'R1', 'name' => 'x' * (limits[:rule_name] + 1) }],
+              rules: [{ 'id' => 'R1', 'name' => 'x' * (limits[:rule_name] + 10) }],
               results: [valid_result(rule_id: 'R1', 'message' => { 'text' => 'x' * (limits[:message] + 1) })]
             )
           end
 
-          it 'skips the result' do
-            expect(typed_report.findings).to be_empty
+          it 'lists every truncated field in one warning' do
+            expect(typed_report.findings.size).to eq(1)
+            expect(typed_report.warnings).to contain_exactly(
+              a_hash_including(message: include('`rule_name` (1 rule)', '`message` (1 result)'))
+            )
+          end
+        end
+
+        context 'when an oversize rule is not referenced by any result' do
+          let(:json_data) do
+            sarif_doc(
+              rules: [{ 'id' => 'UNUSED', 'fullDescription' => { 'text' => 'x' * (limits[:full_description] + 10) } }],
+              results: [valid_result(rule_id: 'R1')]
+            )
           end
 
-          it 'emits a warning for every oversize field, not just the first' do
+          it 'still counts the rule definition' do
+            expect(typed_report.warnings).to contain_exactly(
+              a_hash_including(message: include('`full_description` (1 rule)'))
+            )
+          end
+        end
+
+        context 'with oversize rules in several runs' do
+          let(:json_data) do
+            oversized_rule = { 'id' => 'R1', 'fullDescription' => { 'text' => 'x' * (limits[:full_description] + 10) } }
+            runs = %w[ToolA ToolB].map do |tool|
+              {
+                'tool' => { 'driver' => { 'name' => tool, 'rules' => [oversized_rule.deep_dup] } },
+                'results' => [valid_result(rule_id: 'R1')]
+              }
+            end
+
+            { 'version' => '2.1.0', 'runs' => runs }.to_json
+          end
+
+          it 'aggregates the counts into one warning on every typed report', :aggregate_failures do
+            expect(typed_reports.size).to eq(2)
+            expect(typed_reports.map { |r| r.warnings.size }).to match_array([1, 1])
+            expect(typed_reports.map { |r| r.warnings.first[:message] }).to all(include('`full_description` (2 rules)'))
+          end
+        end
+
+        context 'when a field is exactly at the limit' do
+          let(:json_data) do
+            sarif_doc(results: [valid_result('message' => { 'text' => 'x' * limits[:message] })])
+          end
+
+          it 'keeps the text unchanged and does not warn', :aggregate_failures do
+            expect(typed_report.findings.first.original_data['description']).to eq('x' * limits[:message])
+            expect(typed_report.warnings).to be_empty
+          end
+        end
+
+        context 'when helpUri is exactly at the limit' do
+          let(:uri) { 'h' * limits[:help_uri] }
+          let(:json_data) do
+            sarif_doc(rules: [{ 'id' => 'R1', 'helpUri' => uri }], results: [valid_result(rule_id: 'R1')])
+          end
+
+          it 'keeps the link and does not warn', :aggregate_failures do
+            expect(typed_report.findings.first.links.map(&:url)).to eq([uri])
+            expect(typed_report.warnings).to be_empty
+          end
+        end
+
+        context 'when a result with an oversize message is dropped for another reason' do
+          let(:json_data) do
+            sarif_doc(results: [valid_result, { 'ruleId' => 'R2', 'message' => { 'text' => 'x' * 20 } }])
+          end
+
+          it 'does not count it as truncated' do
+            expect(typed_report.warnings.pluck(:message)).not_to include(a_string_including('`message`'))
+          end
+        end
+
+        context 'when the scan is aborted by the drop rate' do
+          before do
+            allow(Gitlab::AppLogger).to receive(:warn)
             typed_reports
-            messages = report.warnings.map { |w| w[:message] }
-            expect(messages).to include(a_string_matching(/`rule_name`/))
-            expect(messages).to include(a_string_matching(/`message`/))
+          end
+
+          let(:json_data) do
+            sarif_doc(results: [
+              valid_result('message' => { 'text' => 'x' * (limits[:message] + 10) }),
+              invalid_result(rule_id: 'R2'),
+              invalid_result(rule_id: 'R3')
+            ])
+          end
+
+          it 'reports only the drop error and logs the truncation', :aggregate_failures do
+            expect(typed_report.errors).to contain_exactly(a_hash_including(message: include('2 of 3 result(s)')))
+            expect(typed_report.warnings).to be_empty
+            expect(Gitlab::AppLogger).to have_received(:warn).with(
+              a_hash_including(message: include('`message` (1 result)'))
+            )
           end
         end
       end
@@ -891,17 +1418,11 @@ RSpec.describe Gitlab::Security::Parsers::Sarif, feature_category: :vulnerabilit
         allow(Gitlab::AppLogger).to receive(:info)
       end
 
-      context 'when results are dropped for a single cause (oversized field)' do
-        before do
-          stub_const("#{described_class}::MAX_CHARS",
-            { rule_name: 5, short_description: 5, full_description: 5, message: 5, help_uri: 5 }.freeze)
-        end
-
+      context 'when results are dropped for a single cause' do
         let(:json_data) do
-          oversized = 'x' * 10
           sarif_doc(results: [
-            valid_result(rule_id: 'R1', 'message' => { 'text' => oversized }),
-            valid_result(rule_id: 'R2', 'message' => { 'text' => oversized }),
+            invalid_result(rule_id: 'R1'),
+            invalid_result(rule_id: 'R2'),
             valid_result(rule_id: 'R3')
           ])
         end
@@ -910,8 +1431,21 @@ RSpec.describe Gitlab::Security::Parsers::Sarif, feature_category: :vulnerabilit
           expect(typed_report.errors).to include(
             a_hash_including(
               type: 'Ingestion',
-              message: include('Causes: text field exceeded length limit (2).')
+              message: include('Causes: missing physicalLocation (2).')
             )
+          )
+        end
+      end
+
+      context 'when the dropped results are 50% or less' do
+        let(:json_data) do
+          sarif_doc(results: [invalid_result(rule_id: 'R1'), valid_result(rule_id: 'R2')])
+        end
+
+        it 'records a single warning naming the cause, and no error' do
+          expect(typed_report.errors).to be_empty
+          expect(typed_report.warnings).to contain_exactly(
+            a_hash_including(type: 'Ingestion', message: include('missing physicalLocation (1)'))
           )
         end
       end
@@ -1032,6 +1566,40 @@ RSpec.describe Gitlab::Security::Parsers::Sarif, feature_category: :vulnerabilit
       end
     end
 
+    context 'with several results firing the same rule' do
+      let(:json_data) do
+        sarif_doc(
+          tool_name: 'Semgrep',
+          rules: [
+            { 'id' => 'R-SAST', 'properties' => { 'tags' => ['CWE-89'] } }
+          ],
+          results: [
+            valid_result(rule_id: 'R-SAST', file: 'app/a.rb', line: 1),
+            valid_result(rule_id: 'R-SAST', file: 'app/b.rb', line: 2),
+            valid_result(rule_id: 'R-SAST', file: 'app/c.rb', line: 3)
+          ]
+        )
+      end
+
+      before do
+        allow(::Gitlab::Security::Parsers::Sarif::IdentifierExtractor)
+          .to receive(:semantic_identifiers).and_call_original
+      end
+
+      it 'extracts the rule identifiers once' do
+        typed_reports
+
+        expect(::Gitlab::Security::Parsers::Sarif::IdentifierExtractor)
+          .to have_received(:semantic_identifiers).once
+      end
+
+      it 'still builds a finding for every result' do
+        findings = typed_reports.flat_map(&:findings)
+
+        expect(findings.size).to eq(3)
+      end
+    end
+
     context 'with a Flawfinder-style SARIF using rule.relationships for CWE' do
       let(:json_data) { fixture_file('security_reports/sarif/flawfinder_relationships.sarif.json', dir: 'ee') }
 
@@ -1065,29 +1633,6 @@ RSpec.describe Gitlab::Security::Parsers::Sarif, feature_category: :vulnerabilit
         )
 
         typed_reports
-      end
-    end
-  end
-
-  describe '.rank_to_severity' do
-    using RSpec::Parameterized::TableSyntax
-
-    where(:rank, :expected) do
-      0.0   | 'info'
-      9.9   | 'info'
-      10.0  | 'low'
-      39.9  | 'low'
-      40.0  | 'medium'
-      69.9  | 'medium'
-      70.0  | 'high'
-      89.9  | 'high'
-      90.0  | 'critical'
-      100.0 | 'critical'
-    end
-
-    with_them do
-      it "maps rank #{params[:rank]} to #{params[:expected]}" do
-        expect(described_class.rank_to_severity(rank)).to eq(expected)
       end
     end
   end

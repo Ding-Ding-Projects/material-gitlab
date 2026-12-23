@@ -34,6 +34,26 @@ RSpec.describe Sidebars::Projects::Menus::WorkItemsMenu, feature_category: :navi
     end
   end
 
+  describe 'Requirements Feature Library metadata' do
+    let_it_be(:project) { create(:project) }
+    let_it_be(:user) { project.first_owner }
+
+    subject(:requirements_item) do
+      described_class.new(context).renderable_items.find { |e| e.item_id == :requirements }
+    end
+
+    before do
+      stub_licensed_features(requirements: true)
+    end
+
+    it 'tags the item as an Ultimate feature', :aggregate_failures do
+      serialized = requirements_item.serialize_for_super_sidebar
+
+      expect(serialized[:tier]).to eq(:ultimate)
+      expect(serialized).to include(:description, :library_icon)
+    end
+  end
+
   describe 'Jira issue list Feature Library metadata' do
     let_it_be(:project) { create(:project, has_external_issue_tracker: true) }
     let_it_be(:jira_integration) do

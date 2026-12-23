@@ -1,0 +1,13 @@
+---
+name: BackfillAscpSecurityContextInVulnerabilities
+version: '20261207120000'
+description: Reindexes vulnerabilities whose finding is linked to an ASCP component, so
+  ascp_security_context is populated for links created before the field was indexed
+group: group::vulnerability management
+milestone: '19.8'
+introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/272879
+obsolete: false
+marked_obsolete_by_url:
+marked_obsolete_in_milestone:
+skippable: false
+skip_condition:

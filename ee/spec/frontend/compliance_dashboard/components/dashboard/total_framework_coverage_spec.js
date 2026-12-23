@@ -27,21 +27,23 @@ describe('Total framework coverage panel', () => {
     expect(findPercent().text()).toMatchInterpolatedText('38%');
   });
 
-  it('renders 0% when there are no projects', () => {
-    createComponent();
-
-    expect(findPercent().text()).toMatchInterpolatedText('0%');
-  });
-
   it('renders a progress bar reflecting covered projects', () => {
     createComponent({ totalProjects: 40, coveredCount: 15 });
 
     expect(findProgressBar().props()).toMatchObject({ value: 15, max: 40 });
   });
 
-  it('avoids a zero max on the progress bar when there are no projects', () => {
-    createComponent();
+  describe('when there are no projects', () => {
+    beforeEach(() => {
+      createComponent();
+    });
 
-    expect(findProgressBar().props('max')).toBe(1);
+    it('renders 0%', () => {
+      expect(findPercent().text()).toMatchInterpolatedText('0%');
+    });
+
+    it('avoids a zero max on the progress bar', () => {
+      expect(findProgressBar().props('max')).toBe(1);
+    });
   });
 });

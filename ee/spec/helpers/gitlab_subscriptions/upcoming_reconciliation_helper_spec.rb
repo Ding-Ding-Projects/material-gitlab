@@ -2,24 +2,20 @@
 
 require 'spec_helper'
 
-RSpec.describe GitlabSubscriptions::UpcomingReconciliationHelper do
+RSpec.describe GitlabSubscriptions::UpcomingReconciliationHelper, feature_category: :subscription_management do
   include AdminModeHelper
 
   before do
     allow(helper).to receive(:current_user).and_return(user)
   end
 
-  context 'with namespace' do
+  context 'with namespace', :saas_gitlab_com_subscriptions do
     let_it_be(:user) { create(:user) }
     let_it_be(:namespace) { create(:namespace, owner: user) }
     let_it_be(:upcoming_reconciliation) { create(:upcoming_reconciliation, :saas, namespace: namespace) }
 
     let(:cookie_key) do
       "hide_upcoming_reconciliation_alert_#{user.id}_#{namespace.id}_#{upcoming_reconciliation.next_reconciliation_date}"
-    end
-
-    before do
-      stub_saas_features(gitlab_com_subscriptions: true)
     end
 
     it 'returns true and reconciliation date' do
@@ -60,7 +56,7 @@ RSpec.describe GitlabSubscriptions::UpcomingReconciliationHelper do
 
     context 'when user is not owner' do
       before do
-        allow(helper).to receive(:current_user).and_return(create(:user))
+        allow(helper).to receive(:current_user).and_return(build_stubbed(:user))
       end
 
       it 'returns false and empty hash' do
@@ -83,7 +79,7 @@ RSpec.describe GitlabSubscriptions::UpcomingReconciliationHelper do
 
   context 'without namespace' do
     let_it_be(:upcoming_reconciliation) { create(:upcoming_reconciliation, :self_managed) }
-    let_it_be(:user) { create(:user, :admin) }
+    let(:user) { build_stubbed(:user, :admin) }
 
     let(:cookie_key) do
       "hide_upcoming_reconciliation_alert_#{user.id}_#{upcoming_reconciliation.next_reconciliation_date}"

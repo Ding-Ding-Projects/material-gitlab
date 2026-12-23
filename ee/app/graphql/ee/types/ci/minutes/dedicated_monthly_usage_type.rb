@@ -10,6 +10,8 @@ module EE
           description 'Compute usage data for hosted runners on GitLab Dedicated.'
 
           authorize :read_dedicated_hosted_runner_usage
+          authorize_granular_token permissions: :read_dedicated_hosted_runner_usage, boundary: :instance,
+            boundary_type: :instance, assignable_when: [:admin]
 
           field :billing_month, GraphQL::Types::String, null: false,
             method: :billing_month_formatted,

@@ -61,6 +61,41 @@ RSpec.describe WorkItems::UpdateService, feature_category: :team_planning do
 
     include_examples 'does not publish WorkItems::WorkItemUpdatedEvent event'
 
+    it_behaves_like 'issuable update service checking lock_version' do
+      let(:issuable) { work_item }
+      let(:assignable_label) { create(:label, project: project) }
+
+      def update_issuable_with(params)
+        params = params.dup
+        widgets = {}
+        widgets[:description_widget] = { description: params.delete(:description) } if params.key?(:description)
+        widgets[:labels_widget] = { add_label_ids: params.delete(:add_label_ids) } if params.key?(:add_label_ids)
+
+        described_class.new(container: project, current_user: current_user, params: params, widget_params: widgets)
+          .execute(work_item)
+      end
+    end
+
+    context 'when validation returns false without adding errors' do
+      before do
+        allow(work_item).to receive(:valid?).and_return(false)
+      end
+
+      it 'returns an error response' do
+        expect(update_work_item[:status]).to eq(:error)
+      end
+    end
+
+    context 'when validation raises an unexpected error' do
+      before do
+        allow(work_item).to receive(:valid?).and_raise(ActiveRecord::StatementInvalid)
+      end
+
+      it 'does not suppress the exception' do
+        expect { update_work_item }.to raise_error(ActiveRecord::StatementInvalid)
+      end
+    end
+
     context 'when applying quick actions' do
       let(:opts) { { description: "/shrug" } }
 
@@ -108,6 +143,15 @@ RSpec.describe WorkItems::UpdateService, feature_category: :team_planning do
         let(:updated_issuable) { update_work_item[:work_item] }
       end
 
+      context 'with the /internal_note quick action' do
+        let(:opts) { { description: "Updated description\n/internal_note" } }
+
+        it 'strips the quick action from the description and ignores it', :aggregate_failures do
+          expect(update_work_item[:status]).to eq(:success)
+          expect(update_work_item[:work_item].description).to eq('Updated description')
+        end
+      end
+
       context 'when work item labels, assignees & milestone widgets are disabled' do
         before do
           stub_work_item_widget(work_item, labels: false, assignees: false, milestone: false)
@@ -143,7 +187,8 @@ RSpec.describe WorkItems::UpdateService, feature_category: :team_planning do
 
       it 'triggers issuable_title_updated graphql subscription' do
         expect(GraphqlTriggers).to receive(:issuable_title_updated).with(work_item).and_call_original
-        expect(Gitlab::UsageDataCounters::WorkItemActivityUniqueCounter).to receive(:track_work_item_title_changed_action).with(author: current_user)
+        expect(Gitlab::UsageDataCounters::WorkItemActivityUniqueCounter)
+          .to receive(:track_work_item_title_changed_action).with(author: current_user)
         # During the work item transition we also want to track work items as issues
         expect(Gitlab::UsageDataCounters::IssueActivityUniqueCounter).to receive(:track_issue_title_changed_action)
         expect(update_work_item[:status]).to eq(:success)
@@ -153,6 +198,7 @@ RSpec.describe WorkItems::UpdateService, feature_category: :team_planning do
         let(:event) { Gitlab::UsageDataCounters::IssueActivityUniqueCounter::ISSUE_TITLE_CHANGED }
         let(:user) { current_user }
         let(:namespace) { project.namespace }
+
         subject(:service_action) { update_work_item[:status] }
       end
 
@@ -180,7 +226,8 @@ RSpec.describe WorkItems::UpdateService, feature_category: :team_planning do
 
       it 'does not trigger issuable_title_updated graphql subscription' do
         expect(GraphqlTriggers).not_to receive(:issuable_title_updated)
-        expect(Gitlab::UsageDataCounters::WorkItemActivityUniqueCounter).not_to receive(:track_work_item_title_changed_action)
+        expect(Gitlab::UsageDataCounters::WorkItemActivityUniqueCounter)
+          .not_to receive(:track_work_item_title_changed_action)
         expect(update_work_item[:status]).to eq(:success)
       end
 
@@ -191,8 +238,97 @@ RSpec.describe WorkItems::UpdateService, feature_category: :team_planning do
       end
     end
 
+    context 'when the work item type is changed' do
+      let(:new_type) { build(:work_item_system_defined_type, :incident) }
+      let(:opts) { { work_item_type: new_type } }
+
+      it 'broadcasts the conversion to namespace subscribers', :aggregate_failures,
+        :clean_gitlab_redis_rate_limiting do
+        source_type_id = work_item.work_item_type_id
+        updated_changes = nil
+        namespace_events = []
+        allow(GraphqlTriggers).to receive(:work_item_updated).and_wrap_original do |original, item, **kwargs|
+          updated_changes = kwargs.fetch(:updated_changes)
+          original.call(item, **kwargs)
+        end
+        allow(GitlabSchema.subscriptions).to receive(:trigger) do |event, arguments, payload|
+          namespace_events << [arguments, payload] if event == 'namespaceWorkItemChanges'
+        end
+
+        expect(work_item.work_item_type.base_type).to eq('issue')
+        expect { update_work_item }
+          .to change { work_item.reload.work_item_type_id }.from(source_type_id).to(new_type.id)
+
+        expect(updated_changes).to contain_exactly('updated_at', 'updated_by_id', 'work_item_type_id')
+        expect(namespace_events).to include(
+          [{ namespace_id: project.project_namespace.to_gid }, { work_item_id: work_item.id, action: :updated }]
+        )
+        expect(namespace_events).to eq(namespace_events.uniq)
+      end
+    end
+
+    context 'when model validation and a move both fail' do
+      let_it_be(:target_project) { create(:project, maintainers: developer) }
+      let(:task_child) { create(:work_item, :task, project: project) }
+      let(:opts) do
+        {
+          title: '', target_container: target_project,
+          target_work_item_type_id: build(:work_item_system_defined_type, :task).id
+        }
+      end
+
+      before do
+        create(:parent_link, work_item_parent: work_item, work_item: task_child)
+      end
+
+      it 'returns each error once', :aggregate_failures do
+        validation_message = format(
+          _('cannot be changed to %{new_type} with these child item types.'), new_type: 'Task'
+        )
+        expected_errors = [
+          work_item.errors.full_message(:title, work_item.errors.generate_message(:title, :blank)),
+          "#{WorkItem.human_attribute_name(:work_item_type_id)} #{validation_message}"
+        ]
+
+        expect(update_work_item[:message]).to match_array(expected_errors)
+        expect(update_work_item[:work_item].errors.full_messages).to match_array(expected_errors)
+        expect(work_item.reload).to have_attributes(state: 'opened', moved_to_id: nil)
+      end
+    end
+
+    context 'when source and destination validation errors overlap' do
+      let_it_be(:target_project) { create(:project, developers: developer) }
+      let(:opts) { { title: '', target_container: target_project } }
+
+      it 'returns the validation error once without moving the work item', :aggregate_failures do
+        original_title = work_item.title
+        expected_error = work_item.errors.full_message(:title, work_item.errors.generate_message(:title, :blank))
+
+        result = update_work_item
+
+        expect(result[:status]).to eq(:error)
+        expect(result[:message]).to contain_exactly(expected_error)
+        expect(result[:work_item].errors.full_messages).to contain_exactly(expected_error)
+        expect(work_item.reload).to have_attributes(title: original_title, state: 'opened', moved_to_id: nil)
+        expect(target_project.work_items).to be_empty
+      end
+    end
+
+    context 'when the update is invalid and a target container is given' do
+      let_it_be(:target_project) { create(:project, maintainers: developer) }
+      let(:opts) { { title: '', target_container: target_project } }
+
+      it 'does not create a work item in the target and returns the title error', :aggregate_failures do
+        result = update_work_item
+
+        expect(target_project.work_items).to be_empty
+        expect(result[:message]).to include(a_string_matching(/Title can't be blank/))
+        expect(work_item.reload).to be_opened
+      end
+    end
+
     context 'when dates are changed' do
-      let(:opts) { { start_date: Date.today } }
+      let(:opts) { { start_date: Time.zone.today } }
 
       include_examples 'publish WorkItems::WorkItemUpdatedEvent event',
         attributes: %w[
@@ -202,7 +338,8 @@ RSpec.describe WorkItems::UpdateService, feature_category: :team_planning do
         ]
 
       it 'tracks users updating work item dates' do
-        expect(Gitlab::UsageDataCounters::WorkItemActivityUniqueCounter).to receive(:track_work_item_date_changed_action).with(author: current_user)
+        expect(Gitlab::UsageDataCounters::WorkItemActivityUniqueCounter)
+          .to receive(:track_work_item_date_changed_action).with(author: current_user)
 
         update_work_item
       end
@@ -507,9 +644,9 @@ RSpec.describe WorkItems::UpdateService, feature_category: :team_planning do
           let_it_be(:child_work_item, freeze: false) { create(:work_item, project: project) }
 
           it 'returns error status' do
-            expect(subject[:status]).to be(:error)
-            expect(subject[:message]).to match(
-              "#{child_work_item.to_reference} cannot be added: it's not allowed to add this type of parent item"
+            expect(update_work_item[:status]).to be(:error)
+            expect(update_work_item[:message]).to match(
+              "#{child_work_item.to_reference} cannot be added: Issue items cannot have Issue items as children"
             )
           end
 
@@ -528,6 +665,50 @@ RSpec.describe WorkItems::UpdateService, feature_category: :team_planning do
 
           it 'returns validation errors' do
             expect(update_work_item[:message]).to contain_exactly("Title can't be blank")
+          end
+        end
+
+        context 'when a concurrent request links the child after validation' do
+          let_it_be(:other_parent, freeze: false) { create(:work_item, project: project) }
+
+          before do
+            allow(WorkItems::ParentLink).to receive(:for_work_item).and_wrap_original do |method, child|
+              method.call(child).tap do |link|
+                allow(link).to receive(:valid?).and_wrap_original do |valid, *args|
+                  valid.call(*args).tap do
+                    create(:parent_link, work_item: child, work_item_parent: other_parent)
+                  end
+                end
+              end
+            end
+          end
+
+          it 'returns an already assigned error instead of raising' do
+            expect(update_work_item[:status]).to eq(:error)
+            expect(update_work_item[:message]).to include('already assigned')
+          end
+        end
+
+        context 'when another unique violation is raised' do
+          before do
+            allow(WorkItems::ParentLink).to receive(:for_work_item).and_raise(ActiveRecord::RecordNotUnique)
+          end
+
+          it 'raises the error' do
+            expect { update_work_item }.to raise_error(ActiveRecord::RecordNotUnique)
+          end
+        end
+
+        context 'when a unique violation is raised without a result' do
+          let(:error) { ActiveRecord::RecordNotUnique.new }
+
+          before do
+            allow(error).to receive(:cause).and_return(PG::UniqueViolation.new)
+            allow(WorkItems::ParentLink).to receive(:for_work_item).and_raise(error)
+          end
+
+          it 'raises the error' do
+            expect { update_work_item }.to raise_error(error)
           end
         end
       end
@@ -575,8 +756,13 @@ RSpec.describe WorkItems::UpdateService, feature_category: :team_planning do
       end
 
       context 'for current user todos widget' do
-        let_it_be(:user_todo, freeze: false) { create(:todo, target: work_item, user: developer, project: project, state: :pending) }
-        let_it_be(:other_todo, freeze: false) { create(:todo, target: work_item, user: create(:user), project: project, state: :pending) }
+        let_it_be(:user_todo, freeze: false) do
+          create(:todo, target: work_item, user: developer, project: project, state: :pending)
+        end
+
+        let_it_be(:other_todo, freeze: false) do
+          create(:todo, target: work_item, user: create(:user), project: project, state: :pending)
+        end
 
         include_examples 'publish WorkItems::WorkItemUpdatedEvent event',
           attributes: %w[
@@ -634,7 +820,9 @@ RSpec.describe WorkItems::UpdateService, feature_category: :team_planning do
         let_it_be(:assignee, freeze: false) { create(:user, developer_of: project) }
         # Use a fresh work item to ensure updated_by_id is not already set to current_user
         # from a prior test, which would prevent Rails from detecting the change.
-        let_it_be_with_refind(:work_item) { create(:work_item, project: project, assignees: [developer], updated_by: nil) }
+        let_it_be_with_refind(:work_item) do
+          create(:work_item, project: project, assignees: [developer], updated_by: nil)
+        end
 
         it 'updates assignees of the work item' do
           expect do
@@ -680,7 +868,8 @@ RSpec.describe WorkItems::UpdateService, feature_category: :team_planning do
           ]
 
         it 'tracks users updating work item labels' do
-          expect(Gitlab::UsageDataCounters::WorkItemActivityUniqueCounter).to receive(:track_work_item_labels_changed_action).with(author: current_user)
+          expect(Gitlab::UsageDataCounters::WorkItemActivityUniqueCounter)
+            .to receive(:track_work_item_labels_changed_action).with(author: current_user)
 
           update_work_item
         end
@@ -708,7 +897,8 @@ RSpec.describe WorkItems::UpdateService, feature_category: :team_planning do
       context 'when labels are not changed' do
         shared_examples 'work item update that does not track label updates' do
           it 'does not track users updating work item labels' do
-            expect(Gitlab::UsageDataCounters::WorkItemActivityUniqueCounter).not_to receive(:track_work_item_labels_changed_action)
+            expect(Gitlab::UsageDataCounters::WorkItemActivityUniqueCounter)
+              .not_to receive(:track_work_item_labels_changed_action)
 
             update_work_item
           end
@@ -761,6 +951,22 @@ RSpec.describe WorkItems::UpdateService, feature_category: :team_planning do
 
           update_work_item
         end
+      end
+    end
+
+    context 'when the user reaches the work item update limit', :freeze_time, :clean_gitlab_redis_rate_limiting do
+      let(:opts) { { title: 'updated title' } }
+
+      before do
+        stub_application_setting(work_item_update_limit: 1)
+      end
+
+      it 'raises a rate limited error and keeps the previous update' do
+        described_class.new(container: project, current_user: current_user, params: { title: 'first title' })
+          .execute(work_item)
+
+        expect { update_work_item }.to raise_error(RateLimitedService::RateLimitedError)
+        expect(work_item.reload.title).to eq('first title')
       end
     end
   end

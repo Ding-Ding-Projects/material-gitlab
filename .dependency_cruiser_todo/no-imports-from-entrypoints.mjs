@@ -10,11 +10,6 @@ export default {
     'app/assets/javascripts/blob/show/show_blob_bundle.js',
     'app/assets/javascripts/ci/pipeline_schedules/components/pipeline_schedules_form.vue',
     'app/assets/javascripts/code_review/signals.js',
-    'app/assets/javascripts/merge_requests/init_compare_app.js',
-    'app/assets/javascripts/profile/components/activity_calendar.vue',
-    'app/assets/javascripts/repository/index.js',
-    'ee/app/assets/javascripts/ai/settings/components/duo_flow_settings.vue',
     'ee/app/assets/javascripts/groups/settings/permissions/index.js',
-    'ee/app/assets/javascripts/registrations/components/company_form.vue',
   ],
 };

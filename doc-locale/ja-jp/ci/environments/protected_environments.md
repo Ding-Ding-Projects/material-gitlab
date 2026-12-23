@@ -1,7 +1,7 @@
 ---
 stage: Deploy
 group: Environments
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: 保護環境
 ---
 
@@ -28,7 +28,7 @@ GitLab管理者は、保護環境を含む、すべての環境を使用でき�
 
 ## 環境を保護する {#protecting-environments}
 
-前提要件:
+前提条件:
 
 - **デプロイ許可**権限を承認者グループに付与する場合、保護環境を設定するユーザーは、追加される承認者グループの**direct member**（直接メンバー）である必要があります。そうでない場合、そのグループまたはサブグループはドロップダウンリストに表示されません。詳細については、[イシュー#345140](https://gitlab.com/gitlab-org/gitlab/-/issues/345140)を参照してください。
 - **承認者**権限を承認者グループまたはプロジェクトに付与する場合、デフォルトでは、その承認者グループまたはプロジェクトの直接メンバーのみがこれらの権限を受け取ります。承認者グループまたはプロジェクトの継承メンバーにもこれらの権限を付与するには、次のいずれかを行います:

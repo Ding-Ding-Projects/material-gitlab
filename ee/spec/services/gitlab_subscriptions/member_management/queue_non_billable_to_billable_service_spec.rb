@@ -38,7 +38,7 @@ RSpec.describe GitlabSubscriptions::MemberManagement::QueueNonBillableToBillable
     it 'returns success' do
       response = create_service
 
-      expect(response.success?).to eq(true)
+      expect(response.success?).to be(true)
       expect(response.payload[:billable_members].count).to eq(2) if members.present?
       expect(response.payload[:billable_users].count).to eq(2) if users.present?
     end
@@ -141,7 +141,7 @@ RSpec.describe GitlabSubscriptions::MemberManagement::QueueNonBillableToBillable
             expect(response.payload[:queued_member_approvals].count).to eq(2)
             expect(response.payload[:billable_members]).to be_empty
             expect(response.payload[:billable_users]).to be_empty
-            expect(response.success?).to eq(true)
+            expect(response.success?).to be(true)
           end
         end
 
@@ -161,7 +161,7 @@ RSpec.describe GitlabSubscriptions::MemberManagement::QueueNonBillableToBillable
             expect(response.payload[:queued_member_approvals].count).to eq(1)
             expect(response.payload[:billable_members].count).to eq(1) if members.present?
             expect(response.payload[:billable_users].count).to eq(1) if users.present?
-            expect(response.success?).to eq(true)
+            expect(response.success?).to be(true)
           end
         end
 
@@ -184,7 +184,7 @@ RSpec.describe GitlabSubscriptions::MemberManagement::QueueNonBillableToBillable
             expect(response.payload[:queued_member_approvals].count).to eq(2)
             expect(response.payload[:billable_members]).to be_empty
             expect(response.payload[:billable_users]).to be_empty
-            expect(response.success?).to eq(true)
+            expect(response.success?).to be(true)
           end
         end
       end
@@ -275,7 +275,7 @@ RSpec.describe GitlabSubscriptions::MemberManagement::QueueNonBillableToBillable
 
             it 'returns error' do
               response = create_service
-              expect(response.error?).to eq(true)
+              expect(response.error?).to be(true)
               expect(response.message).to eq('Invalid record while enqueuing users for approval')
               expect(response.payload[:users]).to match_array(users)
               expect(response.payload[:billable_users]).to be_empty
@@ -462,8 +462,8 @@ RSpec.describe GitlabSubscriptions::MemberManagement::QueueNonBillableToBillable
     context 'when source is invalid' do
       it 'raises an ArgumentError' do
         params.merge!(
-          source: create(:user_namespace),
-          users: create_list(:user, 1)
+          source: build_stubbed(:user_namespace),
+          users: build_stubbed_list(:user, 1)
         )
 
         expect do

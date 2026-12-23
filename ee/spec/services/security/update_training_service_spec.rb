@@ -39,7 +39,7 @@ RSpec.describe Security::UpdateTrainingService, feature_category: :security_poli
       end
 
       context 'when there is a training' do
-        let!(:training) { create(:security_training, :kontra, project: project) }
+        let_it_be(:training) { create(:security_training, :kontra, project: project) }
 
         it { is_expected.to eq({ status: :success, training: training }) }
 

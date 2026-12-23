@@ -8,39 +8,45 @@ module EE
 
         prepended do
           params :optional_issue_params_ee do
-            optional :weight, type: Integer, desc: 'The weight of the issue'
-            optional :epic_id, type: Integer, desc: 'The ID of an epic to associate the issue with'
-            optional :epic_iid, type: Integer, desc: 'The IID of an epic to associate the issue with (deprecated)'
+            optional :weight, type: Integer, desc: 'The weight of the issue. Must be `0` or greater. Premium and Ultimate only.'
+            optional :epic_id, type: Integer, desc: 'ID of an epic to associate the issue with. Must be `0` or greater. Premium and Ultimate only.'
+            optional :epic_iid, type: Integer, desc: 'Internal ID of an epic to associate the issue with. Must be `0` or greater. Deprecated and [scheduled for removal](https://gitlab.com/gitlab-org/gitlab/-/issues/35157) in API version 5. Premium and Ultimate only.'
             mutually_exclusive :epic_id, :epic_iid
           end
 
           params :negatable_issue_filter_params_ee do
-            optional :weight, type: Integer, desc: 'Return issues without the specified weight'
+            optional :weight, type: Integer, desc: 'Return issues that do not have the specified weight.'
             optional :iteration_id,
               types: [Integer, String],
               integer_or_custom_value: ::Iteration::Predefined::ALL.map { |iteration| iteration.name.downcase },
-              desc: 'Return issues which are not assigned to the iteration with the given ID'
+              desc: 'Return issues not assigned to the iteration with the given ID.'
             optional :iteration_title,
               type: String,
-              desc: 'Return issues which are not assigned to the iteration with the given title'
+              desc: 'Return issues not assigned to the iteration with the given title.'
             mutually_exclusive :iteration_id, :iteration_title
           end
 
           params :issues_stats_params_ee do
-            optional :weight, types: [Integer, String], integer_none_any: true, desc: 'The weight of the issue'
-            optional :epic_id, types: [Integer, String], integer_none_any: true, desc: 'The ID of an epic associated with the issues'
+            optional :weight, types: [Integer, String], integer_none_any: true, desc: 'Return issues with the specified weight. `None` returns issues with no weight assigned. `Any` returns issues with a weight assigned. Premium and Ultimate only.'
+            optional :epic_id, types: [Integer, String], integer_none_any: true, desc: 'Return issues associated with the epic with the given ID. `None` returns issues that are not associated with an epic. `Any` returns issues that are associated with an epic. Premium and Ultimate only.'
             optional :health_status,
               type: String,
               values: ::IssuesFinder::Params::VALID_HEALTH_STATUS_PARAMS,
               coerce_with: ->(val) { val.downcase },
-              desc: "The health status of the issue. Must be one of: #{::IssuesFinder::Params::VALID_HEALTH_STATUS_PARAMS.join(', ')}"
+              desc: "The health status of the issue. `none` returns issues with no health status assigned. `any` returns issues with a health status " \
+                "assigned. Ultimate only."
             optional :iteration_id,
               types: [Integer, String],
               integer_or_custom_value: ::Iteration::Predefined::ALL.map { |iteration| iteration.name.downcase },
-              desc: 'Return issues which are assigned to the iteration with the given ID'
+              desc: 'Return issues assigned to the iteration with the given ID. ' \
+                '`None` returns issues that do not belong to an iteration. ' \
+                '`Any` returns issues that belong to an iteration. ' \
+                "`Current` returns issues assigned to a current iteration of the group, or of the project's group, " \
+                'including ancestor groups. Without a group or project, `Current` returns no issues. ' \
+                'Premium and Ultimate only.'
             optional :iteration_title,
               type: String,
-              desc: 'Return issues which are assigned to the iteration with the given title'
+              desc: 'Return issues assigned to the iteration with the given title. Premium and Ultimate only.'
             mutually_exclusive :iteration_id, :iteration_title
           end
         end
@@ -61,6 +67,11 @@ module EE
           override :create_issue_mcp_params
           def create_issue_mcp_params
             [*super, :epic_id]
+          end
+
+          override :create_issue_mcp_container_arguments
+          def create_issue_mcp_container_arguments
+            super.merge(record: { epic_id: ->(id) { ::Epic.find_by_id(id)&.group } })
           end
         end
       end

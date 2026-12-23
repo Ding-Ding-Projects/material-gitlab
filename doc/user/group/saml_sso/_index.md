@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: SAML SSO for GitLab.com groups
 ---
 
@@ -117,7 +117,7 @@ To set up SSO with Okta as your identity provider:
 1. In the top bar, select **Search or go to** and find your group.
 1. In the left sidebar, select **Settings** > **SAML SSO**.
 1. Note the information on this page.
-1. Follow the instructions for [setting up a SAML application in Okta](https://developer.okta.com/docs/guides/build-sso-integration/saml2/main/).
+1. Follow the instructions to [create a SAML application in Okta](https://developer.okta.com/docs/guides/create-an-app-integration/saml2/main/).
 
    The following GitLab settings correspond to the Okta fields.
 
@@ -183,7 +183,7 @@ To set up Keycloak as your identity provider:
 1. In the top bar, select **Search or go to** and find your group.
 1. In the left sidebar, select **Settings** > **SAML SSO**.
 1. Note the information on this page.
-1. Follow the instructions to [create a SAML client in Keycloack](https://www.keycloak.org/docs/latest/server_admin/index.html#_client-saml-configuration).
+1. Follow the instructions to [create a SAML client in Keycloak](https://www.keycloak.org/docs/latest/server_admin/index.html#_client-saml-configuration).
 
 The following GitLab settings correspond to the Keycloak fields.
 
@@ -395,7 +395,7 @@ When a user tries to sign in with Group SSO, GitLab attempts to find or create a
 - If an account does not already exist with the same email address, create a new account automatically. GitLab tries to match both the primary and secondary email addresses.
 - If an account already exists with the same email address, redirect the user to the sign-in page to:
   - Create a new account with another email address.
-  - Sign-in to their existing account to link the SAML identity.
+  - Sign in to their existing account to link the SAML identity.
 
 ### Provisioning behavior with restricted access
 
@@ -403,6 +403,7 @@ When a user tries to sign in with Group SSO, GitLab attempts to find or create a
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/206932) in GitLab 18.6 [with a feature flag](../../../administration/feature_flags/_index.md) named `bso_minimal_access_fallback`. Disabled by default.
 - [Enabled by default](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/225777) in GitLab 18.10.
+- [Generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/594044) in GitLab 19.5. Feature flag `bso_minimal_access_fallback` removed.
 
 {{< /history >}}
 
@@ -480,9 +481,6 @@ requires a different format. You can use any format except `Transient`.
 
 Group owners can use the [SAML API](../../../api/saml.md#update-extern_uid-field-for-a-saml-identity) to change their group members' **NameID** and update their SAML identities.
 
-> [!warning]
-> Updating the `extern_uid` through the API marks the SAML identity as untrusted. The affected user cannot sign in with SAML until they [re-link their account to the new SAML app](#link-saml-to-your-existing-gitlabcom-account).
-
 If [SCIM](scim_setup.md) is configured, group owners can update the SCIM identities using the [SCIM API](../../../api/scim.md#update-extern_uid-field-for-a-scim-identity).
 
 Alternatively, ask the users to reconnect their SAML account.
@@ -546,6 +544,7 @@ convert the information to XML. An example SAML response is shown here.
 {{< history >}}
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/262074) in GitLab 18.2 [with a feature flag](../../../administration/feature_flags/_index.md) named `saml_timeout_supplied_by_idp_override`.
+- [Generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/553931) in GitLab 18.3. Feature flag `saml_timeout_supplied_by_idp_override` removed.
 
 {{< /history >}}
 
@@ -578,6 +577,11 @@ automatically confirms user accounts. Users still receive an
 - The user is provisioned with SAML or SCIM.
 - The user has an email address that belongs to the verified domain.
 
+> [!note]
+> Provisioned users with an email address outside the verified domain remain unconfirmed.
+> If [automatic deletion of unconfirmed users](../../../administration/moderate_users.md#automatically-delete-unconfirmed-users)
+> is enabled, GitLab can delete these users.
+
 ### Disable password and passkey authentication for enterprise users
 
 {{< history >}}
@@ -591,10 +595,14 @@ Prerequisites:
 - You must have the Owner role for the group that the enterprise user belongs to.
 - Group SSO must be enabled.
 
-You can disable password authentication for all [enterprise users](../../enterprise_user/_index.md) of the group. This also applies to enterprise users who are administrators of the group. Configuring this setting stops enterprise users from changing, resetting, or authenticating with their password. Instead, these users can authenticate with:
+You can disable password authentication for all [enterprise users](../../enterprise_user/_index.md) of the group. This also applies to enterprise users who have the Owner role for the group. Configuring this setting stops enterprise users from changing, resetting, or authenticating with their password. Instead, these users can authenticate with:
 
 - The group SAML IdP for the GitLab web UI.
 - A personal access token for the GitLab API and Git with HTTP Basic Authentication unless the group has [disabled personal access tokens for enterprise users](../../profile/personal_access_tokens.md#disable-personal-access-tokens-for-enterprise-users).
+
+If your identity provider becomes unavailable, enterprise users cannot sign in to the GitLab UI.
+To keep access to the SAML SSO settings, [set up emergency access](#set-up-emergency-access-to-group-settings)
+before you disable password authentication.
 
 To disable password and passkey authentication for enterprise users:
 
@@ -682,15 +690,17 @@ When the **Enforce SSO-only authentication for web activity for this group** opt
 - SSO is enforced when users access groups and projects in the organization's
   group hierarchy. Users can view other groups and projects outside their organization without signing in through SAML SSO.
 - Users cannot be added as new members manually.
-- Users with the Owner role can use the standard sign in process to make
-  necessary changes to top-level group settings.
+- Users with the Owner role can access the top-level group without SSO to make
+  necessary changes to its settings. If
+  [password and passkey authentication is disabled for enterprise users](#disable-password-and-passkey-authentication-for-enterprise-users),
+  enterprise users with the Owner role must still sign in with SSO.
 - For non-members or users who are not signed in:
   - SSO is not enforced when they access public group resources.
   - SSO is enforced when they access private group resources.
 - For items in the organization's group hierarchy, dashboard visibility is as
   follows:
   - SSO is enforced when viewing your [To-Do List](../../todos.md). Your
-    to-do items are hidden if your SSO session has expired, and an
+    to-do items are masked if your SSO session has expired, and an
     [alert is shown](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/115254).
   - SSO is enforced when viewing your list of assigned issues. Your issues are
     hidden if your SSO session has expired.
@@ -705,7 +715,7 @@ SSO enforcement for web activity has the following effects when enabled:
 
 - For groups, users cannot share a project in the group outside the top-level
   group, even if the project is forked.
-- Git activity originating from CI/CD jobs do not have the SSO check enforced.
+- Git activity originating from CI/CD jobs does not have the SSO check enforced.
 - Credentials that are not tied to regular users (for example, project and group
   access tokens, service accounts, and deploy keys) do not have the SSO check enforced.
 - Users must be signed-in through SSO before they can pull images using the
@@ -724,6 +734,55 @@ immediately. If the user:
   hours until the identity provider session times out.
 - Is signed out, they cannot access the group after being removed from the
   identity provider.
+
+### Set up emergency access to group settings
+
+If your identity provider is unavailable, or your SAML configuration or certificate stops working,
+members cannot sign in through SSO. To keep access to the SAML SSO settings, set up an account
+with the Owner role that signs in with a password instead of SSO.
+
+When [SSO-only for web activity](#sso-only-for-web-activity-enforcement) is enforced, this account
+can access the top-level group without SSO, but not its subgroups and projects.
+This access is enough to change the SAML SSO settings.
+
+Prerequisites:
+
+- You must have the Owner role for the top-level group.
+
+To set up emergency access:
+
+1. Choose a GitLab.com account with a primary email address outside your group's
+   [verified domains](../../enterprise_user/_index.md#manage-group-domains).
+   This account is not an enterprise user, so it can sign in with a password even if you
+   [disable password authentication for enterprise users](#disable-password-and-passkey-authentication-for-enterprise-users).
+   If your group [restricts membership by email domain](../access_and_permissions.md#restrict-group-access-by-domain),
+   the account's email domain must be in the allowlist.
+   You cannot add the most popular public email domains, such as `gmail.com`, to the allowlist.
+   Use an email address on another domain that you control.
+1. Turn on [two-factor authentication](../../profile/account/two_factor_authentication.md#enable-two-factor-authentication)
+   for the account.
+1. Add the account to the top-level group with the Owner role. Assign the role directly, not
+   through a [SAML Group Link](group_sync.md).
+   If the {{< ui text="GroupSAML|Enforce SSO-only authentication for web activity for this group" >}} checkbox is selected, you can add only users with a linked SAML identity.
+   Add the account before you select this checkbox, or turn off enforcement while you add the account:
+   1. In the top bar, select {{< ui text="Search or go to" >}} and find your top-level group.
+   1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="SAML SSO" >}}.
+   1. Clear the {{< ui text="GroupSAML|Enforce SSO-only authentication for web activity for this group" >}} checkbox.
+      Clearing it also clears the {{< ui text="GroupSAML|Enforce SSO-only authentication for Git and Dependency Proxy activity for this group" >}} checkbox.
+   1. Select {{< ui text="Save changes" >}}.
+   1. Add the account to the group.
+   1. Select the web activity checkbox again.
+      If the Git and Dependency Proxy checkbox was selected before, select it again.
+   1. Select {{< ui text="Save changes" >}}.
+1. Do not sign in to the account through SSO, and do not provision it with SCIM.
+   Group sync runs when a user signs in through SSO, and can
+   [lower the role of an Owner](group_sync.md#automatic-member-removal) who is not the last Owner.
+1. Test the account:
+   1. Sign in with the password and two-factor authentication.
+   1. In the top bar, select {{< ui text="Search or go to" >}} and find your top-level group.
+   1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="SAML SSO" >}}.
+
+   The SAML SSO settings page opens, and GitLab does not prompt you to sign in through SSO.
 
 ### Repository mirroring with SSO enforcement
 

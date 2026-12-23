@@ -46,7 +46,7 @@ module Mutations
       ).execute(resource)
     end
 
-    def new_assignees(resource, usernames)
+    def new_assignees(_resource, usernames)
       UsersFinder.new(current_user, username: usernames).execute.to_a
     end
 

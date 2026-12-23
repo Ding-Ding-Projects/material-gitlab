@@ -7,7 +7,7 @@ module Mutations
         graphql_name 'UserAddOnAssignmentBulkRemove'
         MAX_USER_UNASSIGNMENT_LIMIT = 100
         MAX_USER_UNASSIGNMENT_ERROR = "The number of users to be unassigned in a single API call " \
-                                      "should be less than #{MAX_USER_UNASSIGNMENT_LIMIT}."
+          "should be less than #{MAX_USER_UNASSIGNMENT_LIMIT}."
                                       .freeze
         include ::GitlabSubscriptions::CodeSuggestionsHelper
 
@@ -29,19 +29,21 @@ module Mutations
           null: true,
           description: 'Users who was unassigned from the add-on purchase.'
 
-        authorize :admin_add_on_purchase
+        authorize :delete_add_on_assignment
 
         authorize_granular_token permissions: :delete_add_on_assignment,
           boundaries: [
             { boundary_argument: :add_on_purchase_id, boundary: :namespace, boundary_type: :group },
-            { boundary: :instance, boundary_type: :instance }
+            { boundary: :instance, boundary_type: :instance, assignable_when: [:admin] }
           ]
 
         def resolve(**args)
-          result = ::GitlabSubscriptions::Duo::BulkUnassignService.new(
-            add_on_purchase: add_on_purchase,
-            user_ids: args[:user_ids]
-          ).execute
+          result = PaperTrail.request(whodunnit: current_user.id) do
+            ::GitlabSubscriptions::Duo::BulkUnassignService.new(
+              add_on_purchase: add_on_purchase,
+              user_ids: args[:user_ids]
+            ).execute
+          end
 
           if result.success?
             {

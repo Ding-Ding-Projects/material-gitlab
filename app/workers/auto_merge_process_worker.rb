@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-class AutoMergeProcessWorker # rubocop:disable Scalability/IdempotentWorker
+class AutoMergeProcessWorker
   include ApplicationWorker
 
   data_consistency :sticky
@@ -9,6 +9,12 @@ class AutoMergeProcessWorker # rubocop:disable Scalability/IdempotentWorker
   # Avoid _simultaneous execution_ of this job for the same MR,
   # but reschedule the second job just in case the first fails.
   deduplicate :until_executed, if_deduplicated: :reschedule_once
+  idempotent!
+
+  # AutoMergeService acts for the merge user, the user who set auto-merge. A composite identity session can queue
+  # this job, for example when its CI pipeline completes. If the job inherits the link of the session and the
+  # merge user is the human of that session, the merge runs as the service account.
+  skip_composite_identity_passthrough!
 
   queue_namespace :auto_merge
   feature_category :continuous_delivery

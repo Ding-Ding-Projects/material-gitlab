@@ -4,11 +4,9 @@ module API
   # Kubernetes Internal API
   module Internal
     class Kubernetes < ::API::Base
-      # KAS endpoints authenticate via JWT / cluster agent tokens with no
-      # associated user, so the global Current.organization fallback is
-      # disabled. Endpoints authenticated with a cluster agent token resolve
-      # the organization from the agent project in check_agent_token; for
-      # KAS JWT-only endpoints Current.organization remains unassigned.
+      # KAS authenticates with a shared JWT rather than a user, so the global
+      # Current.organization fallback is skipped. Endpoints that identify one agent
+      # set it from the agent project; endpoints spanning many agents leave it unassigned.
       skip_global_organization_setup!
 
       before do
@@ -27,6 +25,8 @@ module API
 
             desc 'Gets agent info for agentk' do
               detail 'Retrieves agent info for agentk for the given token'
+              success code: 200
+              tags %w[kubernetes]
             end
             route_setting :authentication, cluster_agent_token_allowed: true
             route_setting :authorization, skip_granular_token_authorization: :kas_jwt_auth
@@ -53,6 +53,8 @@ module API
 
           desc 'Verify agent access to a project' do
             detail 'Verifies if the agent (owning the token) is authorized to access the given project'
+            success code: 204
+            tags %w[kubernetes]
           end
           route_setting :authentication, cluster_agent_token_allowed: true
           route_setting :authorization, skip_granular_token_authorization: :kas_jwt_auth
@@ -68,6 +70,8 @@ module API
         namespace 'kubernetes/agent_configuration' do
           desc 'POST agent configuration' do
             detail 'Store configuration for an agent'
+            success code: 204
+            tags %w[kubernetes]
           end
           params do
             requires :agent_id, type: Integer, desc: 'ID of the configured Agent'
@@ -76,6 +80,7 @@ module API
           route_setting :authorization, skip_granular_token_authorization: :kas_jwt_auth
           post '/', feature_category: :deployment_management, urgency: :low do
             agent = ::Clusters::Agent.find(params[:agent_id])
+            set_current_organization_from_agent(agent)
             update_configuration(agent: agent, config: params[:agent_config])
 
             no_content!
@@ -105,9 +110,12 @@ module API
 
             # Load agent
             agent = ::Clusters::Agent.find(params[:agent_id])
+            set_current_organization_from_agent(agent)
             unauthorized!('Feature disabled for agent') unless ::Gitlab::Kas::UserAccess.enabled?
 
-            service_response = ::Clusters::Agents::AuthorizeProxyUserService.new(user, agent).execute
+            personal_access_token = access_token if params[:access_type] == 'personal_access_token'
+            service_response = ::Clusters::Agents::AuthorizeProxyUserService
+              .new(user, agent, personal_access_token: personal_access_token).execute
             render_api_error!(service_response[:message], service_response[:reason]) unless service_response.success?
 
             set_feature_flag_header_for_agent(user: user, agent: agent)
@@ -119,6 +127,8 @@ module API
         namespace 'kubernetes/usage_metrics' do
           desc 'POST usage metrics' do
             detail 'Updates usage metrics for agent'
+            success code: 204
+            tags %w[kubernetes]
           end
           params do
             optional :counters, type: Hash, desc: 'Object that contains metric counters used to increment Kubernetes API proxy operations' do
@@ -154,6 +164,8 @@ module API
         namespace 'kubernetes/agent_events' do
           desc 'POST agent events' do
             detail 'Updates agent events'
+            success code: 204
+            tags %w[kubernetes]
           end
           params do
             optional :events, type: Hash, desc: 'Array of events' do

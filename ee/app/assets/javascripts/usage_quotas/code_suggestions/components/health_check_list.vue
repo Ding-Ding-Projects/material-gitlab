@@ -1,17 +1,9 @@
 <script>
-import {
-  GlCard,
-  GlButton,
-  GlIcon,
-  GlLoadingIcon,
-  GlCollapse,
-  GlExperimentBadge,
-  GlTooltipDirective,
-  GlAnimatedChevronRightDownIcon,
-} from '@gitlab/ui';
+import { GlButton, GlLoadingIcon } from '@gitlab/ui';
 import getCloudConnectorHealthStatus from 'ee/usage_quotas/add_on/graphql/cloud_connector_health_check.query.graphql';
 import { fetchPolicies } from '~/lib/graphql';
 import { __, s__ } from '~/locale';
+import HealthCheckCard from 'ee/vue_shared/components/health_check_card.vue';
 import { probesByCategory } from '../utils';
 import HealthCheckListCategory from './health_check_list_category.vue';
 import HealthCheckListLoader from './health_check_list_loader.vue';
@@ -19,18 +11,11 @@ import HealthCheckListLoader from './health_check_list_loader.vue';
 export default {
   name: 'HealthCheckList',
   components: {
-    GlCard,
     GlButton,
-    GlIcon,
     GlLoadingIcon,
     HealthCheckListLoader,
-    GlCollapse,
-    GlExperimentBadge,
-    GlAnimatedChevronRightDownIcon,
     HealthCheckListCategory,
-  },
-  directives: {
-    GlTooltip: GlTooltipDirective,
+    HealthCheckCard,
   },
   data() {
     return {
@@ -44,7 +29,7 @@ export default {
     healthCheckUI() {
       if (this.isLoading) {
         return {
-          title: this.$options.i18n.updating,
+          title: s__('CodeSuggestions|Updating…'),
           icon: 'status-health',
           variant: 'disabled',
         };
@@ -52,14 +37,14 @@ export default {
 
       if (this.healthStatus) {
         return {
-          title: this.$options.i18n.noHealthProblems,
+          title: s__('CodeSuggestions|No health problems detected'),
           icon: 'check-circle-filled',
           variant: 'success',
         };
       }
 
       return {
-        title: this.$options.i18n.problemsWithSetup,
+        title: s__('CodeSuggestions|Problems detected with setup'),
         icon: 'error',
         variant: 'danger',
       };
@@ -70,18 +55,15 @@ export default {
 
     healthStatusText() {
       return this.healthStatus
-        ? this.$options.i18n.healthCheckSucceeded
-        : this.$options.i18n.healthCheckFailed;
-    },
-    expandLabel() {
-      return this.expanded ? this.$options.i18n.hideResults : this.$options.i18n.showResults;
+        ? s__('CodeSuggestions|GitLab Duo should be operational.')
+        : s__('CodeSuggestions|Not operational. Resolve issues to use GitLab Duo.');
     },
     expandText() {
       if (this.isLoading) {
-        return this.$options.i18n.loadingTests;
+        return s__('CodeSuggestions|Tests are running');
       }
 
-      return this.expanded ? this.$options.i18n.hideResults : this.healthStatusText;
+      return this.expanded ? __('Hide results') : this.healthStatusText;
     },
   },
   created() {
@@ -128,46 +110,29 @@ export default {
     },
   },
   i18n: {
-    healthCheckSucceeded: s__('CodeSuggestions|GitLab Duo should be operational.'),
-    healthCheckFailed: s__('CodeSuggestions|Not operational. Resolve issues to use GitLab Duo.'),
-    loadingTests: s__('CodeSuggestions|Tests are running'),
-    runHealthCheck: s__('CodeSuggestions|Run health check'),
-    showResults: __('Show results'),
-    hideResults: __('Hide results'),
-    updating: s__('CodeSuggestions|Updating…'),
-    noHealthProblems: s__('CodeSuggestions|No health problems detected'),
-    problemsWithSetup: s__('CodeSuggestions|Problems detected with setup'),
     downloadReport: s__('CodeSuggestions|Download Report'),
   },
 };
 </script>
 <template>
-  <gl-card
-    class="gl-mb-5"
-    header-class="gl-flex gl-flex-col @sm/panel:gl-flex-row gl-items-center gl-gap-3 gl-px-5"
-    body-class="gl-p-0"
+  <health-check-card
+    :title="healthCheckUI.title"
+    :icon="healthCheckUI.icon"
+    :icon-variant="healthCheckUI.variant"
+    :title-muted="isLoading"
+    :expanded="expanded"
+    content-id="health-check-results"
+    data-testid="health-check-card"
+    @toggle="toggleExpanded"
   >
-    <template #header>
-      <gl-icon
-        :name="healthCheckUI.icon"
-        :variant="healthCheckUI.variant"
-        data-testid="health-check-icon"
-      />
-      <h2
-        class="gl-m-0 gl-items-center gl-text-lg gl-leading-24"
-        :class="{ 'gl-text-subtle': isLoading }"
-        data-testid="health-check-title"
-      >
-        {{ healthCheckUI.title }}
-      </h2>
-
+    <template #actions>
       <gl-button
-        class="gl-ml-auto gl-w-full @sm/panel:gl-w-auto sm:-gl-my-2"
+        class="gl-w-full @sm/panel:gl-w-auto sm:-gl-my-2"
         :loading="isLoading"
         :disabled="isLoading"
         data-testid="run-health-check-button"
         @click="onRunHealthCheckClick"
-        >{{ $options.i18n.runHealthCheck }}</gl-button
+        >{{ s__('CodeSuggestions|Run health check') }}</gl-button
       >
 
       <gl-button
@@ -182,37 +147,22 @@ export default {
       />
     </template>
 
-    <template #default>
-      <div class="gl-flex gl-items-center gl-gap-3 gl-py-3 gl-pl-4 gl-pr-5">
-        <gl-button
-          :aria-label="expandLabel"
-          size="small"
-          class="btn-icon"
-          data-testid="health-check-expand-button"
-          @click="toggleExpanded"
-        >
-          <gl-animated-chevron-right-down-icon :is-on="expanded" />
-        </gl-button>
-        <p class="gl-mb-0" data-testid="health-check-expand-text">{{ expandText }}</p>
-        <gl-experiment-badge type="beta" class="gl-ml-auto gl-mr-0" />
-      </div>
-      <gl-collapse :visible="expanded" class="border-default gl-border-t">
-        <div class="gl-p-5">
-          <health-check-list-loader v-if="isLoading" />
-          <div v-else class="gl-font-monospace" data-testid="health-check-results">
-            <health-check-list-category
-              v-for="category in probesByCategory"
-              :key="category.title"
-              :category="category"
-            />
-          </div>
-        </div>
-      </gl-collapse>
-    </template>
+    <template #expand-text>{{ expandText }}</template>
 
-    <template v-if="expanded" #footer>
+    <div class="gl-p-5">
+      <health-check-list-loader v-if="isLoading" />
+      <div v-else class="gl-font-monospace" data-testid="health-check-results">
+        <health-check-list-category
+          v-for="category in probesByCategory"
+          :key="category.title"
+          :category="category"
+        />
+      </div>
+    </div>
+
+    <template #footer>
       <gl-loading-icon v-if="isLoading" size="sm" class="gl-text-left" />
       <p v-else class="gl-mb-0" data-testid="health-check-footer-text">{{ healthStatusText }}</p>
     </template>
-  </gl-card>
+  </health-check-card>
 </template>

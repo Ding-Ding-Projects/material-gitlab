@@ -36,7 +36,7 @@ RSpec.describe Analytics::CycleAnalytics::ConsistencyCheckService, :aggregate_fa
       end
 
       context 'when running out of allotted time' do
-        let(:runtime_limiter) { instance_double('Gitlab::Metrics::RuntimeLimiter') }
+        let(:runtime_limiter) { instance_double(Gitlab::Metrics::RuntimeLimiter) }
 
         subject(:service_response) { service.execute(runtime_limiter: runtime_limiter) }
 
@@ -47,7 +47,7 @@ RSpec.describe Analytics::CycleAnalytics::ConsistencyCheckService, :aggregate_fa
         it 'stops early, returns a cursor, and restarts next run from the given cursor' do
           model_name = event_model.issuable_model.name.underscore.pluralize
           initial_events = event_model
-            .order_by_end_event(:asc)
+            .all
             .sort_by { |e| [e.stage_event_hash_id, e[event_model.issuable_id_column]] }
 
           cursor_data = {
@@ -127,10 +127,10 @@ RSpec.describe Analytics::CycleAnalytics::ConsistencyCheckService, :aggregate_fa
 
   context 'for merge request based stage' do
     let(:event_model) { Analytics::CycleAnalytics::MergeRequestStageEvent }
-    let_it_be_with_refind(:record1) { create(:merge_request, :closed_last_month, project: project1, created_at: 3.months.ago) }
-    let_it_be(:record2) { create(:merge_request, :closed_last_month, project: project2, created_at: 2.months.ago) }
-    let_it_be_with_refind(:record3) { create(:merge_request, :closed_last_month, project: project2, created_at: 2.months.ago) }
-    let_it_be_with_refind(:record4) { create(:merge_request, :unique_branches, source_project: project2, target_project: project2, created_at: 2.months.ago) }
+    let_it_be_with_refind(:record1) { create(:merge_request, :skip_diff_creation, :closed_last_month, project: project1, created_at: 3.months.ago) }
+    let_it_be(:record2) { create(:merge_request, :skip_diff_creation, :closed_last_month, project: project2, created_at: 2.months.ago) }
+    let_it_be_with_refind(:record3) { create(:merge_request, :skip_diff_creation, :closed_last_month, project: project2, created_at: 2.months.ago) }
+    let_it_be_with_refind(:record4) { create(:merge_request, :skip_diff_creation, :unique_branches, source_project: project2, target_project: project2, created_at: 2.months.ago) }
 
     let_it_be(:stage) { create(:cycle_analytics_stage, namespace: group, start_event_identifier: :merge_request_created, end_event_identifier: :merge_request_closed) }
 

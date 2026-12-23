@@ -8,4 +8,4 @@ tiers:
   - ultimate
 additional_properties:
   label:
-    description: hardcoded value duo_pro_add_on_tab_pre_trial or duo_pro_add_on_tab_expired_trial
+    description: hardcoded value duo_pro_add_on_tab_expired_trial

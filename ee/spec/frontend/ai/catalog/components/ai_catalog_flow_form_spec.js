@@ -46,7 +46,6 @@ describe('AiCatalogFlowForm', () => {
     type: 'FLOW',
     name: 'My AI Flow',
     description: 'A helpful AI assistant',
-    public: true,
     definition: 'version: "v1"',
     visibility: VISIBILITY_LEVEL_PUBLIC,
   };
@@ -76,51 +75,59 @@ describe('AiCatalogFlowForm', () => {
   };
 
   describe('Initial Rendering', () => {
-    it('renders the form with the correct initial values when props are provided', () => {
-      createWrapper({ props: { initialValues } });
+    describe('when props are provided', () => {
+      beforeEach(() => {
+        createWrapper({ props: { initialValues } });
+      });
 
-      expect(findProjectDropdown().props('value')).toBe(initialValues.projectId);
-      expect(findNameField().props('value')).toBe(initialValues.name);
-      expect(findDescriptionField().props('value')).toBe(initialValues.description);
-      expect(findVisibilityLevelRadioGroup().props('value')).toBe(VISIBILITY_LEVEL_PUBLIC);
-      expect(findDefinitionField().props('value')).toBe(initialValues.definition);
-    });
-
-    describe('when aiCatalogInternalVisibility is enabled', () => {
-      it('initializes visibilityLevel from the visibility field', () => {
-        createWrapper({
-          props: {
-            initialValues: {
-              ...initialValues,
-              public: false,
-              visibility: VISIBILITY_LEVEL_RESTRICTED,
-            },
-          },
-          provide: { glFeatures: { aiCatalogInternalVisibility: true } },
-        });
-
-        expect(findVisibilityLevelRadioGroup().props('value')).toBe(VISIBILITY_LEVEL_RESTRICTED);
+      it('renders the form with the correct initial values', () => {
+        expect(findProjectDropdown().props('value')).toBe(initialValues.projectId);
+        expect(findNameField().props('value')).toBe(initialValues.name);
+        expect(findDescriptionField().props('value')).toBe(initialValues.description);
+        expect(findVisibilityLevelRadioGroup().props('value')).toBe(VISIBILITY_LEVEL_PUBLIC);
+        expect(findDefinitionField().props('value')).toBe(initialValues.definition);
       });
     });
 
-    it('renders the form with default values when no props are provided and form is not global', () => {
-      createWrapper({ provide: { isGlobalNamespace: false } });
+    it('initializes visibilityLevel from the visibility field', () => {
+      createWrapper({
+        props: {
+          initialValues: {
+            ...initialValues,
+            visibility: VISIBILITY_LEVEL_RESTRICTED,
+          },
+        },
+      });
 
-      expect(findProjectDropdown().exists()).toBe(false);
-      expect(findNameField().props('value')).toBe('');
-      expect(findDescriptionField().props('value')).toBe('');
-      expect(findVisibilityLevelRadioGroup().props('value')).toBe(VISIBILITY_LEVEL_PRIVATE);
-      expect(findDefinitionField().props('value')).toBe(DEFAULT_FLOW_YML_STRING);
+      expect(findVisibilityLevelRadioGroup().props('value')).toBe(VISIBILITY_LEVEL_RESTRICTED);
     });
 
-    it('renders the form with default values when no props are provided and form is global', () => {
-      createWrapper();
+    describe('when no props are provided and form is not global', () => {
+      beforeEach(() => {
+        createWrapper({ provide: { isGlobalNamespace: false } });
+      });
 
-      expect(findProjectDropdown().props('value')).toBe(null);
-      expect(findNameField().props('value')).toBe('');
-      expect(findDescriptionField().props('value')).toBe('');
-      expect(findVisibilityLevelRadioGroup().props('value')).toBe(VISIBILITY_LEVEL_PRIVATE);
-      expect(findDefinitionField().props('value')).toBe(DEFAULT_FLOW_YML_STRING);
+      it('renders the form with default values', () => {
+        expect(findProjectDropdown().exists()).toBe(false);
+        expect(findNameField().props('value')).toBe('');
+        expect(findDescriptionField().props('value')).toBe('');
+        expect(findVisibilityLevelRadioGroup().props('value')).toBe(VISIBILITY_LEVEL_PRIVATE);
+        expect(findDefinitionField().props('value')).toBe(DEFAULT_FLOW_YML_STRING);
+      });
+    });
+
+    describe('when no props are provided and form is global', () => {
+      beforeEach(() => {
+        createWrapper();
+      });
+
+      it('renders the form with default values', () => {
+        expect(findProjectDropdown().props('value')).toBe(null);
+        expect(findNameField().props('value')).toBe('');
+        expect(findDescriptionField().props('value')).toBe('');
+        expect(findVisibilityLevelRadioGroup().props('value')).toBe(VISIBILITY_LEVEL_PRIVATE);
+        expect(findDefinitionField().props('value')).toBe(DEFAULT_FLOW_YML_STRING);
+      });
     });
 
     describe('when in edit mode', () => {
@@ -128,42 +135,52 @@ describe('AiCatalogFlowForm', () => {
         createWrapper({ props: { mode: 'edit' } });
       });
 
-      it('renders project dropdown as disabled when in edit mode', () => {
+      it('renders project dropdown as disabled', () => {
         expect(findProjectDropdown().props('disabled')).toBe(true);
       });
     });
   });
 
   describe('Loading Prop', () => {
-    it('shows button with loading icon when the loading property is true', () => {
-      createWrapper({ props: { isLoading: true } });
+    describe('when the loading property is true', () => {
+      beforeEach(() => {
+        createWrapper({ props: { isLoading: true } });
+      });
 
-      expect(findSubmitButton().props('loading')).toBe(true);
+      it('shows button with loading icon', () => {
+        expect(findSubmitButton().props('loading')).toBe(true);
+      });
     });
 
-    it('does not show the button with loading icon when the loading property is false', () => {
-      createWrapper({ props: { isLoading: false } });
+    describe('when the loading property is false', () => {
+      beforeEach(() => {
+        createWrapper({ props: { isLoading: false } });
+      });
 
-      expect(findSubmitButton().props('loading')).toBe(false);
+      it('does not show the button with loading icon', () => {
+        expect(findSubmitButton().props('loading')).toBe(false);
+      });
     });
   });
 
   describe('Form Submission', () => {
-    // With the feature flag off, the form emits the `public` boolean and not `visibility`.
     const expectedValues = {
       projectId: 'gid://gitlab/Project/1000000',
       name: 'My AI Flow',
       description: 'A helpful AI assistant',
-      public: true,
       definition: 'version: "v1"',
+      visibility: VISIBILITY_LEVEL_PUBLIC,
     };
 
-    it('emits form values when user clicks submit', async () => {
-      createWrapper({ props: { initialValues } });
+    describe('when user clicks submit', () => {
+      beforeEach(async () => {
+        createWrapper({ props: { initialValues } });
+        await submitForm();
+      });
 
-      await submitForm();
-
-      expect(wrapper.emitted('submit')).toEqual([[expectedValues]]);
+      it('emits form values', () => {
+        expect(wrapper.emitted('submit')).toEqual([[expectedValues]]);
+      });
     });
 
     it('trims the form values before emitting them', async () => {
@@ -183,41 +200,25 @@ describe('AiCatalogFlowForm', () => {
       expect(wrapper.emitted('submit')).toEqual([[expectedValues]]);
     });
 
-    describe('when aiCatalogInternalVisibility is enabled', () => {
-      it('emits the visibility level instead of the public flag', async () => {
-        createWrapper({
-          props: { initialValues },
-          provide: { glFeatures: { aiCatalogInternalVisibility: true } },
-        });
-
-        await submitForm();
-
-        const { public: unusedPublic, ...expectedValuesWithoutPublic } = expectedValues;
-        expect(wrapper.emitted('submit')).toEqual([
-          [{ ...expectedValuesWithoutPublic, visibility: VISIBILITY_LEVEL_PUBLIC }],
-        ]);
-      });
-
-      it('emits RESTRICTED visibility when editing a restricted flow', async () => {
+    describe('when editing a restricted flow', () => {
+      beforeEach(async () => {
         createWrapper({
           props: {
             mode: 'edit',
             initialValues: {
               ...initialValues,
-              public: false,
               visibility: VISIBILITY_LEVEL_RESTRICTED,
             },
           },
-          provide: { glFeatures: { aiCatalogInternalVisibility: true } },
         });
-
         await submitForm();
+      });
 
-        const { public: unusedPublic, ...expectedValuesWithoutPublic } = expectedValues;
+      it('emits RESTRICTED visibility', () => {
         expect(wrapper.emitted('submit')).toEqual([
           [
             {
-              ...expectedValuesWithoutPublic,
+              ...expectedValues,
               projectId: undefined,
               visibility: VISIBILITY_LEVEL_RESTRICTED,
             },
@@ -258,33 +259,41 @@ describe('AiCatalogFlowForm', () => {
       createWrapper({ isGlobalNamespace: true });
     });
 
-    it('shows validation error when form is submitted and project is not selected', async () => {
-      await findForm().vm.$emit('submit', {
-        preventDefault: jest.fn(),
+    describe('when form is submitted and project is not selected', () => {
+      beforeEach(async () => {
+        await findForm().vm.$emit('submit', {
+          preventDefault: jest.fn(),
+        });
       });
 
-      expect(findProjectFormGroup().attributes('state')).toBeUndefined();
+      it('shows validation error', () => {
+        expect(findProjectFormGroup().attributes('state')).toBeUndefined();
+      });
     });
 
-    it('clears validation error when project is selected', async () => {
-      await findForm().vm.$emit('submit', {
-        preventDefault: jest.fn(),
+    describe('when project is selected', () => {
+      beforeEach(async () => {
+        await findForm().vm.$emit('submit', {
+          preventDefault: jest.fn(),
+        });
+        findProjectDropdown().vm.$emit('input', 'gid://gitlab/Project/123');
+        await nextTick(); // formValues.projectId value updates, triggering watcher
+        await nextTick(); // formValues.projectId watcher executes
+        await nextTick(); // $nextTick callback executes, revalidating project field
       });
 
-      findProjectDropdown().vm.$emit('input', 'gid://gitlab/Project/123');
-
-      await nextTick(); // formValues.projectId value updates, triggering watcher
-      await nextTick(); // formValues.projectId watcher executes
-      await nextTick(); // $nextTick callback executes, revalidating project field
-
-      expect(findProjectFormGroup().attributes('state')).toBe('true');
+      it('clears validation error', () => {
+        expect(findProjectFormGroup().attributes('state')).toBe('true');
+      });
     });
   });
 
   describe('Public visibility alert', () => {
     describe('when visibility level is private', () => {
       beforeEach(() => {
-        createWrapper({ props: { initialValues: { ...initialValues, public: false } } });
+        createWrapper({
+          props: { initialValues: { ...initialValues, visibility: VISIBILITY_LEVEL_PRIVATE } },
+        });
       });
 
       it('does not render alert', () => {
@@ -319,37 +328,45 @@ describe('AiCatalogFlowForm', () => {
     });
 
     describe('when visibility level changes', () => {
-      it('shows alert when visibility level changes from private to public', async () => {
-        createWrapper({ props: { initialValues: { ...initialValues, public: false } } });
+      describe('from private to public', () => {
+        beforeEach(async () => {
+          createWrapper({
+            props: { initialValues: { ...initialValues, visibility: VISIBILITY_LEVEL_PRIVATE } },
+          });
 
-        expect(findPublicVisibilityAlert().exists()).toBe(false);
+          findVisibilityLevelRadioGroup().vm.$emit('input', VISIBILITY_LEVEL_PUBLIC);
+          await nextTick();
+        });
 
-        findVisibilityLevelRadioGroup().vm.$emit('input', VISIBILITY_LEVEL_PUBLIC);
-        await nextTick();
-
-        expect(findPublicVisibilityAlert().exists()).toBe(true);
+        it('shows alert', () => {
+          expect(findPublicVisibilityAlert().exists()).toBe(true);
+        });
       });
 
-      it('hides alert when visibility level changes from public to private', async () => {
-        createWrapper({ props: { initialValues } });
+      describe('from public to private', () => {
+        beforeEach(async () => {
+          createWrapper({ props: { initialValues } });
 
-        expect(findPublicVisibilityAlert().exists()).toBe(true);
+          findVisibilityLevelRadioGroup().vm.$emit('input', VISIBILITY_LEVEL_PRIVATE);
+          await nextTick();
+        });
 
-        findVisibilityLevelRadioGroup().vm.$emit('input', VISIBILITY_LEVEL_PRIVATE);
-        await nextTick();
-
-        expect(findPublicVisibilityAlert().exists()).toBe(false);
+        it('hides alert', () => {
+          expect(findPublicVisibilityAlert().exists()).toBe(false);
+        });
       });
 
-      it('hides alert when visibility level changes from public to restricted', async () => {
-        createWrapper({ props: { initialValues } });
+      describe('from public to restricted', () => {
+        beforeEach(async () => {
+          createWrapper({ props: { initialValues } });
 
-        expect(findPublicVisibilityAlert().exists()).toBe(true);
+          findVisibilityLevelRadioGroup().vm.$emit('input', VISIBILITY_LEVEL_RESTRICTED);
+          await nextTick();
+        });
 
-        findVisibilityLevelRadioGroup().vm.$emit('input', VISIBILITY_LEVEL_RESTRICTED);
-        await nextTick();
-
-        expect(findPublicVisibilityAlert().exists()).toBe(false);
+        it('hides alert', () => {
+          expect(findPublicVisibilityAlert().exists()).toBe(false);
+        });
       });
     });
   });

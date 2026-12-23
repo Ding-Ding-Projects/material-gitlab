@@ -11,8 +11,9 @@ import {
 import AgentTable from '~/clusters_list/components/agent_table.vue';
 import DeleteAgentButton from '~/clusters_list/components/delete_agent_button.vue';
 import ConnectToAgentModal from '~/clusters_list/components/connect_to_agent_modal.vue';
-import { I18N_AGENT_TABLE, CONNECT_MODAL_ID } from '~/clusters_list/constants';
+import { CONNECT_MODAL_ID, MAX_LIST_COUNT } from '~/clusters_list/constants';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
+import { getTableHeaderLabel } from 'helpers/gl_table_helper';
 import { stubComponent } from 'helpers/stub_component';
 import { createMockDirective, getBinding } from 'helpers/vue_mock_directive';
 import timeagoMixin from '~/vue_shared/mixins/timeago';
@@ -20,6 +21,9 @@ import { clusterAgents, connectedTimeNow, connectedTimeInactive } from './mock_d
 
 const defaultConfigHelpUrl =
   '/help/user/clusters/agent/install/_index#create-an-agent-configuration-file';
+
+const versionMismatchText =
+  "The agent version do not match each other across your cluster's pods. This can happen when a new agent version was just deployed and Kubernetes is shutting down the old pods.";
 
 const defaultProps = {
   agents: clusterAgents,
@@ -42,7 +46,8 @@ describe('AgentTable', () => {
   const findProject = (at) => wrapper.findAllByTestId('cluster-agent-project-link').at(at);
   const findDeleteAgentButtons = () => wrapper.findAllComponents(DeleteAgentButton);
   const findTableRow = (at) => wrapper.findComponent(GlTable).find('tbody').findAll('tr').at(at);
-  const findTableHeaders = () => wrapper.findAll('thead th').wrappers.map((x) => x.text());
+  const findTableHeaders = () =>
+    wrapper.findAll('thead th').wrappers.map((header) => getTableHeaderLabel(header));
   const findSharedBadgeByRow = (at) => findTableRow(at).findComponent(GlBadge);
   const findDeleteAgentButtonByRow = (at) => findTableRow(at).findComponent(DeleteAgentButton);
   const findPagination = () => wrapper.findComponent(GlKeysetPagination);
@@ -50,6 +55,20 @@ describe('AgentTable', () => {
   const findDisclosureDropdownItem = () =>
     wrapper.findAllComponents(GlDisclosureDropdownItem).at(0);
   const findConnectModal = () => wrapper.findComponent(ConnectToAgentModal);
+
+  const sortBy = async (key, desc) => {
+    wrapper.findComponent(GlTable).vm.$emit('sort-changed', { sortBy: key, sortDesc: desc });
+    await nextTick();
+  };
+
+  const findHeader = (label) =>
+    wrapper.findAll('thead th').wrappers.find((th) => getTableHeaderLabel(th) === label);
+
+  const clickHeader = async (label) => {
+    await findHeader(label).trigger('click');
+  };
+
+  const ariaSortOf = (label) => findHeader(label).attributes('aria-sort');
 
   const createWrapper = ({ propsData = defaultProps, isGroup = false } = {}) => {
     wrapper = mountExtended(AgentTable, {
@@ -62,8 +81,9 @@ describe('AgentTable', () => {
 
   describe('agent table', () => {
     describe('default', () => {
-      beforeEach(() => {
+      beforeEach(async () => {
         createWrapper();
+        await sortBy('name', false);
       });
 
       it('displays correct columns on the project level', () => {
@@ -89,7 +109,7 @@ describe('AgentTable', () => {
       });
 
       it('displays "shared" badge if the agent is shared', () => {
-        expect(findSharedBadgeByRow(9).text()).toBe(I18N_AGENT_TABLE.sharedBadgeText);
+        expect(findSharedBadgeByRow(9).text()).toBe('Shared');
       });
 
       it.each`
@@ -113,6 +133,13 @@ describe('AgentTable', () => {
         ({ status, iconName, lineNumber }) => {
           expect(findStatusText(lineNumber).text()).toBe(status);
           expect(findStatusIcon(lineNumber).props('name')).toBe(iconName);
+        },
+      );
+
+      it.each([0, 1, 2])(
+        'makes the connection status at line %i keyboard focusable to open its tooltip or popover',
+        (lineNumber) => {
+          expect(findStatusText(lineNumber).attributes('tabindex')).toBe('0');
         },
       );
 
@@ -157,17 +184,24 @@ describe('AgentTable', () => {
           expect(binding.value).toBe(CONNECT_MODAL_ID);
         });
 
-        it('renders connect to agent modal when the agent is selected', async () => {
+        it('does not render connect to agent modal before an agent is selected', () => {
           expect(findConnectModal().exists()).toBe(false);
-          findDisclosureDropdownItem().vm.$emit('action');
-          findDisclosureDropdownItem().vm.$emit('click');
+        });
 
-          await nextTick();
+        describe('when the agent is selected', () => {
+          beforeEach(async () => {
+            findDisclosureDropdownItem().vm.$emit('action');
+            findDisclosureDropdownItem().vm.$emit('click');
 
-          expect(findConnectModal().props()).toEqual({
-            agentId: 'gid://gitlab/Clusters::Agent/1',
-            projectPath: 'path/to/project',
-            isConfigured: true,
+            await nextTick();
+          });
+
+          it('renders connect to agent modal', () => {
+            expect(findConnectModal().props()).toEqual({
+              agentId: 'gid://gitlab/Clusters::Agent/1',
+              projectPath: 'path/to/project',
+              isConfigured: true,
+            });
           });
         });
 
@@ -197,17 +231,17 @@ describe('AgentTable', () => {
 
       it('displays agent project link', () => {
         expect(findProject(0).text()).toBe('path/to/project');
-        expect(findProject(0).attributes('href')).toBe('https://gdk.test/path/to/project');
+        expect(findProject(0).attributes('href')).toBe('/path/to/project');
       });
     });
 
     describe.each`
-      agentMockIdx | agentVersion | agentWarnings               | versionMismatch | text                                    | title
-      ${0}         | ${''}        | ${''}                       | ${false}        | ${''}                                   | ${''}
-      ${1}         | ${'14.8.0'}  | ${''}                       | ${false}        | ${''}                                   | ${''}
-      ${2}         | ${'14.6.0'}  | ${'This agent is outdated'} | ${false}        | ${''}                                   | ${I18N_AGENT_TABLE.versionWarningsTitle}
-      ${3}         | ${'14.7.0'}  | ${''}                       | ${true}         | ${I18N_AGENT_TABLE.versionMismatchText} | ${I18N_AGENT_TABLE.versionMismatchTitle}
-      ${4}         | ${'14.3.0'}  | ${'This agent is outdated'} | ${true}         | ${I18N_AGENT_TABLE.versionMismatchText} | ${I18N_AGENT_TABLE.versionWarningsMismatchTitle}
+      agentMockIdx | agentVersion | agentWarnings               | versionMismatch | text                   | title
+      ${0}         | ${''}        | ${''}                       | ${false}        | ${''}                  | ${''}
+      ${1}         | ${'14.8.0'}  | ${''}                       | ${false}        | ${''}                  | ${''}
+      ${2}         | ${'14.6.0'}  | ${'This agent is outdated'} | ${false}        | ${''}                  | ${'Agent version update required'}
+      ${3}         | ${'14.7.0'}  | ${''}                       | ${true}         | ${versionMismatchText} | ${'Agent version mismatch'}
+      ${4}         | ${'14.3.0'}  | ${'This agent is outdated'} | ${true}         | ${versionMismatchText} | ${'Agent version mismatch and update'}
     `(
       'when agent version is "$agentVersion" and agent warning is "$agentWarnings"',
       ({ agentMockIdx, agentVersion, agentWarnings, versionMismatch, text, title }) => {
@@ -216,10 +250,7 @@ describe('AgentTable', () => {
         const popover = () => wrapper.findComponentByTestId(`popover-${currentAgent.name}`);
 
         beforeEach(() => {
-          createWrapper({
-            provide: { projectPath: 'path/to/project' },
-            propsData: { agents: [currentAgent] },
-          });
+          createWrapper({ propsData: { agents: [currentAgent] } });
         });
 
         it('shows the correct agent version text', () => {
@@ -227,6 +258,10 @@ describe('AgentTable', () => {
         });
 
         if (showWarning) {
+          it('makes the version keyboard focusable to open the popover', () => {
+            expect(findVersionText(0).attributes('tabindex')).toBe('0');
+          });
+
           it('shows the correct title for the popover', () => {
             expect(popover().props('title')).toBe(title);
           });
@@ -240,83 +275,416 @@ describe('AgentTable', () => {
             expect(findVersionText(0).findComponent(GlIcon).exists()).toBe(false);
             expect(popover().exists()).toBe(false);
           });
+
+          it('does not make the version keyboard focusable', () => {
+            expect(findVersionText(0).attributes('tabindex')).toBeUndefined();
+          });
         }
       },
     );
 
-    describe('pagination', () => {
-      it('should not render pagination buttons when there are no additional pages', () => {
-        createWrapper();
+    describe('warning types', () => {
+      const unknownWarning = { version: { message: 'KAS cannot be checked', type: 'UNKNOWN' } };
+      const outdatedWarning = { version: { message: 'This agent is outdated', type: 'OUTDATED' } };
+      const tooNewWarning = { version: { message: 'This agent is too new', type: 'TOO_NEW' } };
 
-        expect(findPagination().exists()).toBe(false);
+      const createAgentWithWarnings = (warnings) => ({
+        ...clusterAgents[1],
+        name: 'warned-agent',
+        connections: { nodes: [{ metadata: { version: 'v14.8.0' }, warnings }] },
       });
 
-      it('should render pagination buttons when there are additional pages', () => {
-        createWrapper({
-          propsData: { agents: [...clusterAgents, ...clusterAgents, ...clusterAgents] },
+      const popover = () => wrapper.findComponentByTestId('popover-warned-agent');
+
+      describe('with only an UNKNOWN warning', () => {
+        beforeEach(() => {
+          createWrapper({ propsData: { agents: [createAgentWithWarnings([unknownWarning])] } });
         });
 
-        expect(findPagination().exists()).toBe(true);
-      });
-
-      it('should not render pagination buttons when maxAgents is passed from the parent component', () => {
-        createWrapper({
-          propsData: {
-            agents: [...clusterAgents, ...clusterAgents, ...clusterAgents],
-            maxAgents: 6,
-          },
+        it('does not show a warning icon or popover', () => {
+          expect(findVersionText(0).findComponent(GlIcon).exists()).toBe(false);
+          expect(popover().exists()).toBe(false);
         });
 
-        expect(findPagination().exists()).toBe(false);
-      });
-
-      it('should have correct pagination props when on first page', () => {
-        createWrapper({
-          propsData: { agents: [...clusterAgents, ...clusterAgents, ...clusterAgents] },
-        });
-
-        expect(findPagination().props()).toMatchObject({
-          hasPreviousPage: false,
-          hasNextPage: true,
+        it('does not show the update required title', () => {
+          expect(wrapper.text()).not.toContain('Agent version update required');
         });
       });
 
-      it('should navigate to next page when next button is clicked', async () => {
-        // Create 50 agents (5 x 10) to ensure we have at least 3 pages (20 per page)
-        const manyAgents = [
-          ...clusterAgents,
-          ...clusterAgents,
-          ...clusterAgents,
-          ...clusterAgents,
-          ...clusterAgents,
+      describe.each([outdatedWarning, tooNewWarning])('with a $version.type warning', (warning) => {
+        beforeEach(() => {
+          createWrapper({ propsData: { agents: [createAgentWithWarnings([warning])] } });
+        });
+
+        it('shows the warning icon and popover', () => {
+          expect(findVersionText(0).findComponent(GlIcon).exists()).toBe(true);
+          expect(popover().props('title')).toBe('Agent version update required');
+          expect(popover().text()).toContain(warning.version.message);
+        });
+      });
+
+      describe('with UNKNOWN and OUTDATED warnings', () => {
+        beforeEach(() => {
+          createWrapper({
+            propsData: {
+              agents: [createAgentWithWarnings([unknownWarning, outdatedWarning])],
+            },
+          });
+        });
+
+        it('shows only the OUTDATED message', () => {
+          expect(popover().text()).toContain(outdatedWarning.version.message);
+          expect(popover().text()).not.toContain(unknownWarning.version.message);
+        });
+      });
+
+      describe('with a warning without a type', () => {
+        beforeEach(() => {
+          createWrapper({
+            propsData: {
+              agents: [createAgentWithWarnings([{ version: { message: 'Legacy warning' } }])],
+            },
+          });
+        });
+
+        it('still shows the warning', () => {
+          expect(popover().text()).toContain('Legacy warning');
+        });
+      });
+    });
+
+    describe('sorting', () => {
+      const sortableAgents = [
+        {
+          id: 'gid://gitlab/Clusters::Agent/2',
+          agentId: 2,
+          name: 'b-agent',
+          status: 'inactive',
+          lastContact: 200,
+          webPath: '/b',
+        },
+        {
+          id: 'gid://gitlab/Clusters::Agent/10',
+          agentId: 10,
+          name: 'c-agent',
+          status: 'unused',
+          lastContact: null,
+          webPath: '/c',
+        },
+        {
+          id: 'gid://gitlab/Clusters::Agent/1',
+          agentId: 1,
+          name: 'a-agent',
+          status: 'active',
+          lastContact: 100,
+          webPath: '/a',
+        },
+      ];
+
+      const findRowNames = () =>
+        wrapper
+          .findComponent(GlTable)
+          .find('tbody')
+          .findAll('tr')
+          .wrappers.map((row) => row.find('[data-testid="cluster-agent-name-link"]').text());
+
+      beforeEach(() => {
+        createWrapper({ propsData: { agents: sortableAgents } });
+      });
+
+      it('orders by most recent contact by default', () => {
+        expect(findRowNames()).toEqual(['b-agent', 'a-agent', 'c-agent']);
+      });
+
+      it('reverses the name order', async () => {
+        await sortBy('name', true);
+
+        expect(findRowNames()).toEqual(['c-agent', 'b-agent', 'a-agent']);
+      });
+
+      it('orders by connection status', async () => {
+        await sortBy('status', false);
+
+        expect(findRowNames()).toEqual(['a-agent', 'b-agent', 'c-agent']);
+      });
+
+      describe('when ordering by last contact', () => {
+        beforeEach(async () => {
+          await sortBy('lastContact', false);
+        });
+
+        it('keeps agents that never connected last', async () => {
+          expect(findRowNames()).toEqual(['a-agent', 'b-agent', 'c-agent']);
+
+          await sortBy('lastContact', true);
+
+          expect(findRowNames()).toEqual(['b-agent', 'a-agent', 'c-agent']);
+        });
+      });
+
+      describe('when a column header is clicked', () => {
+        beforeEach(async () => {
+          await wrapper.findAll('thead th').at(0).trigger('click');
+        });
+
+        it('sorts the rows by that column', () => {
+          expect(findRowNames()).toEqual(['a-agent', 'b-agent', 'c-agent']);
+        });
+      });
+
+      it('does not offer sorting on columns without a comparator', () => {
+        const sortableByKey = Object.fromEntries(
+          wrapper
+            .findComponent(GlTable)
+            .props('fields')
+            .map(({ key, sortable }) => [key, sortable]),
+        );
+
+        expect(sortableByKey).toMatchObject({
+          name: true,
+          status: true,
+          lastContact: true,
+          version: false,
+          agentID: true,
+          options: false,
+        });
+      });
+
+      describe('with more agents than fit on one page', () => {
+        const manyAgents = Array.from({ length: MAX_LIST_COUNT + 5 }, (_, index) => ({
+          id: `gid://gitlab/Clusters::Agent/${index + 1}`,
+          agentId: index + 1,
+          name: `agent-${index + 1}`,
+          status: 'active',
+          lastContact: index,
+          webPath: `/agent-${index + 1}`,
+        }));
+
+        beforeEach(() => {
+          createWrapper({ propsData: { agents: manyAgents } });
+        });
+
+        it('orders across the whole list, not within the page', async () => {
+          await sortBy('name', true);
+
+          expect(findRowNames()[0]).toBe('agent-25');
+
+          findPagination().vm.$emit('next');
+          await nextTick();
+
+          expect(findRowNames()).toEqual(['agent-5', 'agent-4', 'agent-3', 'agent-2', 'agent-1']);
+        });
+      });
+
+      describe('when the parent caps the number of agents', () => {
+        beforeEach(() => {
+          createWrapper({ propsData: { agents: sortableAgents, maxAgents: 3 } });
+        });
+
+        it('does not offer sorting', () => {
+          const sortable = wrapper
+            .findComponent(GlTable)
+            .props('fields')
+            .map(({ sortable: isSortable }) => isSortable);
+
+          expect(sortable.every((isSortable) => isSortable === false)).toBe(true);
+        });
+
+        it('still orders by most recent contact', () => {
+          expect(findRowNames()).toEqual(['b-agent', 'a-agent', 'c-agent']);
+        });
+      });
+
+      it('orders by agent id numerically, not as a global id string', async () => {
+        await sortBy('agentID', false);
+
+        expect(findRowNames()).toEqual(['a-agent', 'b-agent', 'c-agent']);
+      });
+
+      describe('at group level', () => {
+        const groupAgents = [
+          { ...sortableAgents[0], project: { fullPath: 'group/zebra', webPath: '/zebra' } },
+          { ...sortableAgents[1], project: null },
+          { ...sortableAgents[2], project: { fullPath: 'group/alpha', webPath: '/alpha' } },
         ];
-        createWrapper({ propsData: { agents: manyAgents } });
 
-        findPagination().vm.$emit('next');
-        await nextTick();
+        beforeEach(() => {
+          createWrapper({ propsData: { agents: groupAgents }, isGroup: true });
+        });
 
-        expect(findPagination().props()).toMatchObject({
-          hasPreviousPage: true,
-          hasNextPage: true,
+        it('orders by project path', async () => {
+          await sortBy('project', false);
+
+          expect(findRowNames()).toEqual(['a-agent', 'b-agent', 'c-agent']);
+        });
+
+        it('keeps agents without a project last in both directions', async () => {
+          await sortBy('project', false);
+
+          expect(findRowNames()[2]).toBe('c-agent');
+
+          await sortBy('project', true);
+
+          expect(findRowNames()[2]).toBe('c-agent');
+        });
+
+        it('offers sorting on the project column', () => {
+          const project = wrapper
+            .findComponent(GlTable)
+            .props('fields')
+            .find(({ key }) => key === 'project');
+
+          expect(project.sortable).toBe(true);
         });
       });
 
-      it('should navigate to previous page when prev button is clicked', async () => {
-        createWrapper({
-          propsData: { agents: [...clusterAgents, ...clusterAgents, ...clusterAgents] },
+      it('marks the default column as sorted on first render', () => {
+        expect(ariaSortOf('Last contact')).toBe('descending');
+        expect(ariaSortOf('Name')).toBe('none');
+      });
+
+      it('moves the sort indicator to the clicked column', async () => {
+        await clickHeader('Name');
+
+        expect(ariaSortOf('Name')).toBe('ascending');
+        expect(ariaSortOf('Last contact')).toBe('none');
+      });
+
+      describe('when the same column is clicked again', () => {
+        beforeEach(async () => {
+          await clickHeader('Name');
+          await clickHeader('Name');
         });
 
-        // Go to next page first
-        findPagination().vm.$emit('next');
-        await nextTick();
+        it('toggles the sort indicator', () => {
+          expect(ariaSortOf('Name')).toBe('descending');
+          expect(findRowNames()).toEqual(['c-agent', 'b-agent', 'a-agent']);
+        });
+      });
 
-        // Then go back
-        findPagination().vm.$emit('prev');
-        await nextTick();
+      describe('when on the second page', () => {
+        beforeEach(async () => {
+          createWrapper({
+            propsData: { agents: [...clusterAgents, ...clusterAgents, ...clusterAgents] },
+          });
 
-        expect(findPagination().props()).toMatchObject({
-          hasPreviousPage: false,
-          hasNextPage: true,
+          findPagination().vm.$emit('next');
+          await nextTick();
+        });
+
+        it('has a previous page', () => {
+          expect(findPagination().props('hasPreviousPage')).toBe(true);
+        });
+
+        describe('when the order changes', () => {
+          beforeEach(async () => {
+            await sortBy('name', true);
+          });
+
+          it('returns to the first page', () => {
+            expect(findPagination().props('hasPreviousPage')).toBe(false);
+          });
+        });
+      });
+    });
+
+    describe('pagination', () => {
+      describe('when there are no additional pages', () => {
+        beforeEach(() => {
+          createWrapper();
+        });
+
+        it('should not render pagination buttons', () => {
+          expect(findPagination().exists()).toBe(false);
+        });
+      });
+
+      describe('when there are additional pages', () => {
+        beforeEach(() => {
+          createWrapper({
+            propsData: { agents: [...clusterAgents, ...clusterAgents, ...clusterAgents] },
+          });
+        });
+
+        it('should render pagination buttons', () => {
+          expect(findPagination().exists()).toBe(true);
+        });
+      });
+
+      describe('when maxAgents is passed from the parent component', () => {
+        beforeEach(() => {
+          createWrapper({
+            propsData: {
+              agents: [...clusterAgents, ...clusterAgents, ...clusterAgents],
+              maxAgents: 6,
+            },
+          });
+        });
+
+        it('should not render pagination buttons', () => {
+          expect(findPagination().exists()).toBe(false);
+        });
+      });
+
+      describe('when on first page', () => {
+        beforeEach(() => {
+          createWrapper({
+            propsData: { agents: [...clusterAgents, ...clusterAgents, ...clusterAgents] },
+          });
+        });
+
+        it('should have correct pagination props', () => {
+          expect(findPagination().props()).toMatchObject({
+            hasPreviousPage: false,
+            hasNextPage: true,
+          });
+        });
+      });
+
+      describe('when next button is clicked', () => {
+        beforeEach(async () => {
+          // Create 50 agents (5 x 10) to ensure we have at least 3 pages (20 per page)
+          const manyAgents = [
+            ...clusterAgents,
+            ...clusterAgents,
+            ...clusterAgents,
+            ...clusterAgents,
+            ...clusterAgents,
+          ];
+          createWrapper({ propsData: { agents: manyAgents } });
+
+          findPagination().vm.$emit('next');
+          await nextTick();
+        });
+
+        it('should navigate to next page', () => {
+          expect(findPagination().props()).toMatchObject({
+            hasPreviousPage: true,
+            hasNextPage: true,
+          });
+        });
+      });
+
+      describe('when prev button is clicked', () => {
+        beforeEach(async () => {
+          createWrapper({
+            propsData: { agents: [...clusterAgents, ...clusterAgents, ...clusterAgents] },
+          });
+
+          // Go to next page first
+          findPagination().vm.$emit('next');
+          await nextTick();
+
+          // Then go back
+          findPagination().vm.$emit('prev');
+          await nextTick();
+        });
+
+        it('should navigate to previous page', () => {
+          expect(findPagination().props()).toMatchObject({
+            hasPreviousPage: false,
+            hasNextPage: true,
+          });
         });
       });
     });

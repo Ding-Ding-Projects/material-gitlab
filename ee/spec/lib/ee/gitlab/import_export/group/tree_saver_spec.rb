@@ -11,10 +11,16 @@ RSpec.describe Gitlab::ImportExport::Group::TreeSaver, feature_category: :import
     let_it_be(:label2, freeze: false) { create(:group_label) }
     let_it_be(:parent_epic, freeze: false) { create(:epic, group: group) }
     let_it_be_with_reload(:epic) { create(:epic, group: group, parent: parent_epic) }
-    let_it_be(:epic_event, freeze: false) { create(:event, :created, target: epic, group: group, author: user) }
+    let_it_be(:epic_event, freeze: false) do
+      create(:event, :created, target: epic, group: group, project: nil, author: user)
+    end
+
     let_it_be(:epic_label_link1, freeze: false) { create(:label_link, label: label1, target: epic) }
     let_it_be(:epic_work_item_label_link1, freeze: false) { create(:label_link, label: label2, target: epic.work_item) }
-    let_it_be(:epic_push_event, freeze: false) { create(:event, :pushed, target: epic, group: group, author: user) }
+    let_it_be(:epic_push_event, freeze: false) do
+      create(:event, :pushed, target: epic, group: group, project: nil, author: user)
+    end
+
     let_it_be(:milestone, freeze: false) { create(:milestone, group: group) }
     let_it_be(:board, freeze: false) { create(:board, group: group, assignee: user, labels: [label1]) }
     let_it_be(:epic_board, freeze: false) { create(:epic_board, group: group) }
@@ -45,7 +51,7 @@ RSpec.describe Gitlab::ImportExport::Group::TreeSaver, feature_category: :import
       expect_successful_save(group_tree_saver)
     end
 
-    context 'epics relation' do
+    context 'for epics relation' do
       before do
         stub_licensed_features(epics: true)
       end
@@ -154,7 +160,7 @@ RSpec.describe Gitlab::ImportExport::Group::TreeSaver, feature_category: :import
       end
     end
 
-    context 'boards relation' do
+    context 'for boards relation' do
       before do
         stub_licensed_features(board_assignee_lists: true, board_milestone_lists: true)
 
@@ -192,7 +198,7 @@ RSpec.describe Gitlab::ImportExport::Group::TreeSaver, feature_category: :import
       end
     end
 
-    context 'epic_boards relation' do
+    context 'for epic_boards relation' do
       before do
         create(:epic_list, epic_board: epic_board, label_id: label1.id, position: 0)
         create(:epic_list, epic_board: epic_board, label_id: label2.id, position: 1)
@@ -250,7 +256,7 @@ RSpec.describe Gitlab::ImportExport::Group::TreeSaver, feature_category: :import
       )
     end
 
-    context 'iteration cadences relation' do
+    context 'for iteration cadences relation' do
       it 'saves iteration cadences with iterations', :aggregate_failures do
         cadence = create(:iterations_cadence, group: group, description: 'description')
         iteration = create(:iteration, iterations_cadence: cadence)

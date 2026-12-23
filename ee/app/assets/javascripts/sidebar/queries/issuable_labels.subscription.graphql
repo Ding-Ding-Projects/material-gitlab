@@ -1,3 +1,4 @@
+# @feature_category: team_planning
 #import "~/graphql_shared/fragments/label.fragment.graphql"
 
 subscription issuableLabelsUpdatedEE($issuableId: IssuableID!) {

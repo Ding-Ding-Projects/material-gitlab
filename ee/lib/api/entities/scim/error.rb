@@ -6,9 +6,11 @@ module API
       class Error < Grape::Entity
         STATUS = 412
 
-        expose :schemas
-        expose :detail, safe: true
-        expose :status
+        expose :schemas, documentation: { type: 'String', is_array: true }
+        expose :scim_type, as: :scimType, if: ->(error, _options) { error[:scim_type].present? },
+          documentation: { type: 'String' }
+        expose :detail, safe: true, documentation: { type: 'String' }
+        expose :status, documentation: { type: 'Integer' }
 
         private
 

@@ -22,7 +22,7 @@ class Gitlab::Seeder::GitLabDuo # rubocop:disable Style/ClassAndModuleChildren -
   end
 
   def seed!
-    user = User.find_by_username('root')
+    user = Gitlab::DatabaseImporters::AdminOrganizationImporter.seeded_admin
     puts "Seeding resources to #{group_path} group..."
 
     @project = ApplicationRecord.transaction do
@@ -76,7 +76,7 @@ class Gitlab::Seeder::GitLabDuo # rubocop:disable Style/ClassAndModuleChildren -
       .allow_cross_database_modification_within_transaction(
         url: 'gitlab-issue'
       ) do
-      FactoryBot.create(:ci_empty_pipeline,
+      FactoryBot.create(:ci_pipeline,
         status: :success,
         project: @project,
         ref: 'main',
@@ -132,7 +132,7 @@ class Gitlab::Seeder::GitLabDuo # rubocop:disable Style/ClassAndModuleChildren -
     .allow_cross_database_modification_within_transaction(
       url: 'gitlab-issue'
     ) do
-      user = User.find_by_username('root')
+      user = Gitlab::DatabaseImporters::AdminOrganizationImporter.seeded_admin
 
       project = Project.find_by_full_path("#{group_path}/#{project_path}")
       group = Group.find_by_full_path(group_path)

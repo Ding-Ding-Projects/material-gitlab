@@ -1,11 +1,13 @@
-import { GlLink } from '@gitlab/ui';
+import { GlIcon, GlLink } from '@gitlab/ui';
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
 import waitForPromises from 'helpers/wait_for_promises';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import { stubComponent } from 'helpers/stub_component';
 import WorkItemPopover from '~/issuable/popover/components/work_item_popover.vue';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
+import { STATE_CLOSED } from '~/work_items/constants';
 import WorkItemParent from '~/work_items/components/work_item_parent.vue';
 import WorkItemSidebarDropdownWidget from '~/work_items/components/shared/work_item_sidebar_dropdown_widget.vue';
 import { updateParent } from '~/work_items/graphql/cache_utils';
@@ -14,6 +16,7 @@ import groupWorkItemsQuery from '~/work_items/graphql/group_work_items.query.gra
 import projectWorkItemsQuery from '~/work_items/graphql/project_work_items.query.graphql';
 import workItemsByReferencesQuery from '~/work_items/graphql/work_items_by_references.query.graphql';
 import workItemAllowedParentTypesQuery from '~/work_items/graphql/work_item_allowed_parent_types.query.graphql';
+import workItemParentStateQuery from '~/work_items/graphql/work_item_parent_state.query.graphql';
 import {
   availableObjectivesResponse,
   mockParentWidgetResponse,
@@ -23,9 +26,7 @@ import {
   updateWorkItemMutationErrorResponse,
   mockWorkItemReferenceQueryResponse,
   allowedParentTypesResponse,
-  groupEpicsWithMilestonesQueryResponse,
   groupEpicsWithMilestonesQueryResponseWithFeatures,
-  mockMilestone,
   mockFeaturesMilestone,
   availableObjectivesResponseWithoutParent,
 } from '../mock_data';
@@ -43,11 +44,12 @@ describe('WorkItemParent component', () => {
   const workItemId = 'gid://gitlab/WorkItem/1';
   const mockFullPath = 'full-path';
 
-  const firstParentOption = groupEpicsWithMilestonesQueryResponse.data.namespace.workItems.nodes[0];
+  const firstParentOption =
+    groupEpicsWithMilestonesQueryResponseWithFeatures.data.namespace.workItems.nodes[0];
 
   const groupWorkItemsSuccessHandler = jest
     .fn()
-    .mockResolvedValue(groupEpicsWithMilestonesQueryResponse);
+    .mockResolvedValue(groupEpicsWithMilestonesQueryResponseWithFeatures);
   const availableWorkItemsSuccessHandler = jest.fn().mockResolvedValue(availableObjectivesResponse);
   const failedQueryHandler = jest.fn().mockRejectedValue(new Error());
   const allowedParentTypesHandler = jest.fn().mockResolvedValue({
@@ -72,13 +74,14 @@ describe('WorkItemParent component', () => {
   const findInaccessibleParentPopover = () =>
     wrapper.findComponentByTestId('inaccessible-parent-popover');
   const findWorkItemPopover = () => wrapper.findComponent(WorkItemPopover);
+  const findClosedLabel = () => wrapper.findByTestId('work-item-parent-closed');
 
   const successUpdateWorkItemMutationHandler = jest
     .fn()
     .mockResolvedValue(mockAncestorWidgetResponse);
 
   const showDropdown = () => {
-    findSidebarDropdownWidget().vm.$emit('dropdownShown');
+    findSidebarDropdownWidget().vm.$emit('dropdown-shown');
   };
 
   const mockWorkItemConfigGetter = jest.fn().mockImplementation((workItemType) => {
@@ -107,16 +110,27 @@ describe('WorkItemParent component', () => {
     groupSearchQueryHandler = groupWorkItemsSuccessHandler,
     mutationHandler = successUpdateWorkItemMutationHandler,
     allowedParentTypesQueryHandler = allowedParentTypesHandler,
+    parentStateQueryHandler = jest.fn().mockResolvedValue({
+      data: {
+        workItem: {
+          id: parent?.id || 'gid://gitlab/WorkItem/999',
+          state: 'OPEN',
+          __typename: 'WorkItem',
+        },
+      },
+    }),
+    referencesQueryHandler = workItemReferencesSuccessHandler,
     hasParent = true,
-    provide = {},
+    stubs = {},
   } = {}) => {
     wrapper = shallowMountExtended(WorkItemParent, {
       apolloProvider: createMockApollo([
         [projectWorkItemsQuery, searchQueryHandler],
         [groupWorkItemsQuery, groupSearchQueryHandler],
         [updateWorkItemMutation, mutationHandler],
-        [workItemsByReferencesQuery, workItemReferencesSuccessHandler],
+        [workItemsByReferencesQuery, referencesQueryHandler],
         [workItemAllowedParentTypesQuery, allowedParentTypesQueryHandler],
+        [workItemParentStateQuery, parentStateQueryHandler],
       ]),
       propsData: {
         canUpdate,
@@ -140,16 +154,16 @@ describe('WorkItemParent component', () => {
           { id: 'gid://gitlab/WorkItems::Type/8', name: 'Epic', isGroupWorkItemType: true },
           { id: 'gid://gitlab/WorkItems::Type/9', name: 'Ticket', isGroupWorkItemType: false },
         ],
-        ...provide,
       },
       stubs: {
         WorkItemPopover,
+        ...stubs,
       },
     });
   };
 
   const selectWorkItem = (workItem) => {
-    findSidebarDropdownWidget().vm.$emit('updateValue', workItem);
+    findSidebarDropdownWidget().vm.$emit('update-value', workItem);
   };
 
   describe('when loaded', () => {
@@ -226,11 +240,11 @@ describe('WorkItemParent component', () => {
       expect(findSidebarDropdownWidget().props('updateInProgress')).toBe(false);
     });
 
-    it('shows loading icon when unassign is clicked', async () => {
+    it('shows loading icon on unassign', async () => {
       createComponent({ parent: mockEmptyAncestorWidgetResponse });
 
       showDropdown();
-      findSidebarDropdownWidget().vm.$emit('reset');
+      findSidebarDropdownWidget().vm.$emit('update-value', null);
       await nextTick();
 
       expect(findSidebarDropdownWidget().props('updateInProgress')).toBe(true);
@@ -242,19 +256,27 @@ describe('WorkItemParent component', () => {
   });
 
   describe('value', () => {
-    it('shows None when no parent is set', () => {
-      createComponent({ hasParent: false });
+    describe('when no parent is set', () => {
+      beforeEach(() => {
+        createComponent({ hasParent: false });
+      });
 
-      expect(findSidebarDropdownWidget().props('toggleDropdownText')).toBe('None');
+      it('shows None', () => {
+        expect(findSidebarDropdownWidget().props('toggleDropdownText')).toBe('None');
+      });
     });
 
-    it('shows parent when parent is set', () => {
-      createComponent({ parent: mockParentWidgetResponse });
+    describe('when parent is set', () => {
+      beforeEach(() => {
+        createComponent({ parent: mockParentWidgetResponse });
+      });
 
-      expect(findSidebarDropdownWidget().props('toggleDropdownText')).toBe(
-        mockParentWidgetResponse.title,
-      );
-      expect(findLink().attributes('href')).toBe(mockParentWidgetResponse.webUrl);
+      it('shows parent', () => {
+        expect(findSidebarDropdownWidget().props('toggleDropdownText')).toBe(
+          mockParentWidgetResponse.title,
+        );
+        expect(findLink().attributes('href')).toBe(mockParentWidgetResponse.webPath);
+      });
     });
 
     it('renders IssuePopover for parent link', () => {
@@ -286,7 +308,6 @@ describe('WorkItemParent component', () => {
         headerText: 'Select parent',
         loading: false,
         searchable: true,
-        infiniteScroll: false,
         resetButtonLabel: 'Clear',
       });
     });
@@ -314,31 +335,53 @@ describe('WorkItemParent component', () => {
 
       expect(findSidebarDropdownWidget().props('loading')).toBe(false);
       expect(findSidebarDropdownWidget().props('listItems')).toStrictEqual([
-        { text: 'Objective 101', textHtml: 'Objective 101', value: 'gid://gitlab/WorkItem/716' },
-        { text: 'Objective 103', textHtml: 'Objective 103', value: 'gid://gitlab/WorkItem/712' },
-        { text: 'Objective 102', textHtml: 'Objective 102', value: 'gid://gitlab/WorkItem/711' },
+        {
+          text: 'Objective 101',
+          textHtml: 'Objective 101',
+          value: 'gid://gitlab/WorkItem/716',
+          state: 'OPEN',
+        },
+        {
+          text: 'Objective 103',
+          textHtml: 'Objective 103',
+          value: 'gid://gitlab/WorkItem/712',
+          state: 'OPEN',
+        },
+        {
+          text: 'Objective 102',
+          textHtml: 'Objective 102',
+          value: 'gid://gitlab/WorkItem/711',
+          state: 'OPEN',
+        },
       ]);
       expect(availableWorkItemsSuccessHandler).toHaveBeenCalled();
     });
 
-    it('emits error when the query fails', async () => {
-      createComponent({ searchQueryHandler: failedQueryHandler });
+    describe('when the query fails', () => {
+      beforeEach(async () => {
+        createComponent({ searchQueryHandler: failedQueryHandler });
+        showDropdown();
+        await waitForPromises();
+      });
 
-      showDropdown();
-      await waitForPromises();
-
-      expect(wrapper.emitted('error')).toEqual([
-        ['Something went wrong while fetching items. Please try again.'],
-      ]);
+      it('emits error', () => {
+        expect(wrapper.emitted('error')).toEqual([
+          ['Something went wrong while fetching items. Please try again.'],
+        ]);
+      });
     });
 
-    it('skips the work item query when the workItemAllowedParentTypesQuery query fails', () => {
-      createComponent({ allowedParentTypesHandler: failedQueryHandler });
+    describe('when the workItemAllowedParentTypesQuery query fails', () => {
+      beforeEach(() => {
+        createComponent({ allowedParentTypesHandler: failedQueryHandler });
+      });
 
-      expect(availableWorkItemsSuccessHandler).not.toHaveBeenCalled();
+      it('skips the work item query', () => {
+        expect(availableWorkItemsSuccessHandler).not.toHaveBeenCalled();
+      });
     });
 
-    it('searches item when input data is entered', async () => {
+    it('searches items as input data is entered', async () => {
       const searchedItemQueryHandler = jest.fn().mockResolvedValue(searchedObjectiveResponse);
       createComponent({ searchQueryHandler: searchedItemQueryHandler });
 
@@ -357,7 +400,7 @@ describe('WorkItemParent component', () => {
         workItemTypeIds: [],
       });
 
-      findSidebarDropdownWidget().vm.$emit('searchStarted', mockText);
+      findSidebarDropdownWidget().vm.$emit('search-started', mockText);
       await waitForPromises();
 
       expect(searchedItemQueryHandler).toHaveBeenLastCalledWith({
@@ -373,7 +416,12 @@ describe('WorkItemParent component', () => {
       });
       expect(workItemReferencesSuccessHandler).not.toHaveBeenCalled();
       expect(findSidebarDropdownWidget().props('listItems')).toStrictEqual([
-        { text: mockText, textHtml: 'Objective 101', value: 'gid://gitlab/WorkItem/716' },
+        {
+          text: mockText,
+          textHtml: 'Objective 101',
+          value: 'gid://gitlab/WorkItem/716',
+          state: 'OPEN',
+        },
       ]);
     });
 
@@ -381,7 +429,7 @@ describe('WorkItemParent component', () => {
       inputType      | input            | refs
       ${'url'}       | ${mockURL}       | ${[mockURL]}
       ${'reference'} | ${mockReference} | ${[mockReference]}
-    `('lists work item when valid $inputType is pasted', async ({ input, refs }) => {
+    `('lists work item after a valid $inputType is pasted', async ({ input, refs }) => {
       createComponent();
 
       showDropdown();
@@ -399,7 +447,7 @@ describe('WorkItemParent component', () => {
         workItemTypeIds: [],
       });
 
-      findSidebarDropdownWidget().vm.$emit('searchStarted', input);
+      findSidebarDropdownWidget().vm.$emit('search-started', input);
       await waitForPromises();
 
       expect(workItemReferencesSuccessHandler).toHaveBeenCalledWith({
@@ -411,153 +459,204 @@ describe('WorkItemParent component', () => {
           text: 'Objective _linked_ items 104',
           textHtml: 'Objective <em>linked</em> items 104',
           value: 'gid://gitlab/WorkItem/705',
+          state: 'OPEN',
         },
       ]);
     });
 
-    it('includes parent in dropdown list when not in search results', async () => {
-      const customSearchHandler = jest
-        .fn()
-        .mockResolvedValue(availableObjectivesResponseWithoutParent);
-
-      createComponent({
-        parent: mockParentWidgetResponse,
-        searchQueryHandler: customSearchHandler,
+    describe('when the parent is not in search results', () => {
+      beforeEach(async () => {
+        const customSearchHandler = jest
+          .fn()
+          .mockResolvedValue(availableObjectivesResponseWithoutParent);
+        createComponent({
+          parent: mockParentWidgetResponse,
+          searchQueryHandler: customSearchHandler,
+        });
+        showDropdown();
+        await waitForPromises();
       });
 
-      showDropdown();
-      await waitForPromises();
-
-      expect(findSidebarDropdownWidget().props('listItems')).toEqual([
-        { text: 'Objective 101', textHtml: 'Objective 101', value: 'gid://gitlab/WorkItem/716' },
-        { text: 'Objective 103', textHtml: 'Objective 103', value: 'gid://gitlab/WorkItem/712' },
-        { text: 'Objective 102', textHtml: 'Objective 102', value: 'gid://gitlab/WorkItem/711' },
-      ]);
+      it('includes parent in dropdown list', () => {
+        expect(findSidebarDropdownWidget().props('listItems')).toEqual([
+          {
+            text: 'Objective 101',
+            textHtml: 'Objective 101',
+            value: 'gid://gitlab/WorkItem/716',
+            state: 'OPEN',
+          },
+          {
+            text: 'Objective 103',
+            textHtml: 'Objective 103',
+            value: 'gid://gitlab/WorkItem/712',
+            state: 'OPEN',
+          },
+          {
+            text: 'Objective 102',
+            textHtml: 'Objective 102',
+            value: 'gid://gitlab/WorkItem/711',
+            state: 'OPEN',
+          },
+        ]);
+      });
     });
 
-    it('does not duplicate parent when already in search results', async () => {
-      const customSearchHandler = jest.fn().mockResolvedValue(availableObjectivesResponse);
-
-      createComponent({
-        parent: mockParentWidgetResponse,
-        searchQueryHandler: customSearchHandler,
+    describe('when the parent is already in search results', () => {
+      beforeEach(async () => {
+        const customSearchHandler = jest.fn().mockResolvedValue(availableObjectivesResponse);
+        createComponent({
+          parent: mockParentWidgetResponse,
+          searchQueryHandler: customSearchHandler,
+        });
+        showDropdown();
+        await waitForPromises();
       });
 
-      showDropdown();
-      await waitForPromises();
-
-      expect(findSidebarDropdownWidget().props('listItems')).toEqual([
-        { text: 'Objective 101', textHtml: 'Objective 101', value: 'gid://gitlab/WorkItem/716' },
-        { text: 'Objective 103', textHtml: 'Objective 103', value: 'gid://gitlab/WorkItem/712' },
-        { text: 'Objective 102', textHtml: 'Objective 102', value: 'gid://gitlab/WorkItem/711' },
-      ]);
+      it('does not duplicate parent', () => {
+        expect(findSidebarDropdownWidget().props('listItems')).toEqual([
+          {
+            text: 'Objective 101',
+            textHtml: 'Objective 101',
+            value: 'gid://gitlab/WorkItem/716',
+            state: 'OPEN',
+          },
+          {
+            text: 'Objective 103',
+            textHtml: 'Objective 103',
+            value: 'gid://gitlab/WorkItem/712',
+            state: 'OPEN',
+          },
+          {
+            text: 'Objective 102',
+            textHtml: 'Objective 102',
+            value: 'gid://gitlab/WorkItem/711',
+            state: 'OPEN',
+          },
+        ]);
+      });
     });
 
-    it('does not include parent when it does not match search term', async () => {
-      const customSearchHandler = jest
-        .fn()
-        .mockResolvedValue(availableObjectivesResponseWithoutParent);
-
-      createComponent({
-        parent: mockParentWidgetResponse,
-        searchQueryHandler: customSearchHandler,
+    describe('when the parent does not match the search term', () => {
+      beforeEach(async () => {
+        const customSearchHandler = jest
+          .fn()
+          .mockResolvedValue(availableObjectivesResponseWithoutParent);
+        createComponent({
+          parent: mockParentWidgetResponse,
+          searchQueryHandler: customSearchHandler,
+        });
+        showDropdown();
+        await waitForPromises();
+        findSidebarDropdownWidget().vm.$emit('search-started', 'Objective 102');
+        await waitForPromises();
       });
 
-      showDropdown();
-      await waitForPromises();
-
-      findSidebarDropdownWidget().vm.$emit('searchStarted', 'Objective 102');
-      await waitForPromises();
-
-      expect(findSidebarDropdownWidget().props('listItems')).not.toContainEqual({
-        text: 'Objective 101',
-        textHtml: 'Objective 101',
-        value: 'gid://gitlab/WorkItem/716',
+      it('does not include parent', () => {
+        expect(findSidebarDropdownWidget().props('listItems')).not.toContainEqual(
+          expect.objectContaining({
+            value: 'gid://gitlab/WorkItem/716',
+          }),
+        );
       });
     });
   });
 
   describe('listbox', () => {
-    it('calls mutation when item is selected', async () => {
-      createComponent();
-
-      showDropdown();
-      selectWorkItem('gid://gitlab/WorkItem/716');
-      await waitForPromises();
-
-      expect(successUpdateWorkItemMutationHandler).toHaveBeenCalledWith({
-        input: {
-          id: 'gid://gitlab/WorkItem/1',
-          hierarchyWidget: {
-            parentId: 'gid://gitlab/WorkItem/716',
-          },
-        },
-        useWorkItemFeatures: false,
+    describe('when item is selected', () => {
+      beforeEach(async () => {
+        createComponent();
+        showDropdown();
+        selectWorkItem('gid://gitlab/WorkItem/716');
+        await waitForPromises();
       });
-      expect(updateParent).toHaveBeenCalledWith({
-        cache: expect.anything(Object),
-        fullPath: mockFullPath,
-        iid: undefined,
-        workItem: { id: 'gid://gitlab/WorkItem/1' },
+
+      it('calls mutation', () => {
+        expect(successUpdateWorkItemMutationHandler).toHaveBeenCalledWith({
+          input: {
+            id: 'gid://gitlab/WorkItem/1',
+            hierarchyWidget: {
+              parentId: 'gid://gitlab/WorkItem/716',
+            },
+          },
+        });
+        expect(updateParent).toHaveBeenCalledWith({
+          cache: expect.anything(Object),
+          fullPath: mockFullPath,
+          iid: undefined,
+          workItem: { id: 'gid://gitlab/WorkItem/1' },
+        });
       });
     });
 
-    it('calls mutation when item is unassigned', async () => {
-      const unAssignParentWorkItemMutationHandler = jest
-        .fn()
-        .mockResolvedValue(mockEmptyAncestorWidgetResponse);
-      createComponent({
-        parent: {
+    describe('when item is unassigned', () => {
+      let unAssignParentWorkItemMutationHandler;
+
+      beforeEach(async () => {
+        unAssignParentWorkItemMutationHandler = jest
+          .fn()
+          .mockResolvedValue(mockEmptyAncestorWidgetResponse);
+        createComponent({
+          parent: {
+            iid: '1',
+          },
+          mutationHandler: unAssignParentWorkItemMutationHandler,
+        });
+        showDropdown();
+        findSidebarDropdownWidget().vm.$emit('update-value', null);
+        await waitForPromises();
+      });
+
+      it('calls mutation', () => {
+        expect(unAssignParentWorkItemMutationHandler).toHaveBeenCalledWith({
+          input: {
+            id: 'gid://gitlab/WorkItem/1',
+            hierarchyWidget: {
+              parentId: null,
+            },
+          },
+        });
+        expect(updateParent).toHaveBeenCalledWith({
+          cache: expect.anything(Object),
+          fullPath: mockFullPath,
           iid: '1',
-        },
-        mutationHandler: unAssignParentWorkItemMutationHandler,
-      });
-
-      showDropdown();
-      findSidebarDropdownWidget().vm.$emit('reset');
-      await waitForPromises();
-
-      expect(unAssignParentWorkItemMutationHandler).toHaveBeenCalledWith({
-        input: {
-          id: 'gid://gitlab/WorkItem/1',
-          hierarchyWidget: {
-            parentId: null,
-          },
-        },
-        useWorkItemFeatures: false,
-      });
-      expect(updateParent).toHaveBeenCalledWith({
-        cache: expect.anything(Object),
-        fullPath: mockFullPath,
-        iid: '1',
-        workItem: { id: 'gid://gitlab/WorkItem/1' },
+          workItem: { id: 'gid://gitlab/WorkItem/1' },
+        });
       });
     });
 
-    it('emits error when mutation fails', async () => {
-      createComponent({
-        mutationHandler: jest.fn().mockResolvedValue(updateWorkItemMutationErrorResponse),
+    describe('when mutation fails', () => {
+      beforeEach(async () => {
+        createComponent({
+          mutationHandler: jest.fn().mockResolvedValue(updateWorkItemMutationErrorResponse),
+        });
+        showDropdown();
+        selectWorkItem('gid://gitlab/WorkItem/716');
+        await waitForPromises();
       });
 
-      showDropdown();
-      selectWorkItem('gid://gitlab/WorkItem/716');
-      await waitForPromises();
-
-      expect(wrapper.emitted('error')).toEqual([['Error!']]);
+      it('emits error', () => {
+        expect(wrapper.emitted('error')).toEqual([['Error!']]);
+        expect(findSidebarDropdownWidget().props('itemValue')).toBeNull();
+      });
     });
 
-    it('emits error and captures exception in sentry when network request fails', async () => {
-      const error = new Error('error');
-      createComponent({ mutationHandler: jest.fn().mockRejectedValue(error) });
+    describe('when network request fails', () => {
+      let error;
 
-      showDropdown();
-      selectWorkItem('gid://gitlab/WorkItem/716');
-      await waitForPromises();
+      beforeEach(async () => {
+        error = new Error('error');
+        createComponent({ mutationHandler: jest.fn().mockRejectedValue(error) });
+        showDropdown();
+        selectWorkItem('gid://gitlab/WorkItem/716');
+        await waitForPromises();
+      });
 
-      expect(wrapper.emitted('error')).toEqual([
-        ['Something went wrong while updating the Objective. Please try again.'],
-      ]);
-      expect(Sentry.captureException).toHaveBeenCalledWith(error);
+      it('emits error and captures exception in sentry', () => {
+        expect(wrapper.emitted('error')).toEqual([
+          ['Something went wrong while updating the Objective. Please try again.'],
+        ]);
+        expect(Sentry.captureException).toHaveBeenCalledWith(error);
+      });
     });
   });
 
@@ -590,25 +689,109 @@ describe('WorkItemParent component', () => {
       });
     });
 
-    it('calls group mutation when selecting a parent', async () => {
-      showDropdown();
-      await waitForPromises();
+    describe('when the dropdown is opened', () => {
+      beforeEach(async () => {
+        showDropdown();
+        await waitForPromises();
+      });
 
-      expect(groupWorkItemsSuccessHandler).toHaveBeenCalled();
+      it('calls group mutation', () => {
+        expect(groupWorkItemsSuccessHandler).toHaveBeenCalled();
+      });
     });
 
-    it('emits parentMilestone if a selected parent has an assigned milestone', async () => {
+    it('emits `parent-milestone` if a selected parent has an assigned milestone', async () => {
       showDropdown();
       await waitForPromises();
 
       selectWorkItem(firstParentOption.id);
       await nextTick();
 
-      expect(wrapper.emitted('parentMilestone')).toBeDefined();
+      expect(wrapper.emitted('parent-milestone')).toBeDefined();
     });
 
-    describe('when workItemFeaturesField feature flag is enabled', () => {
-      it('emits parentMilestone with data from features.milestone', async () => {
+    describe('when the dropdown is shown and closed items exist', () => {
+      beforeEach(async () => {
+        const closedGroupEpic = {
+          ...firstParentOption,
+          id: 'gid://gitlab/WorkItem/902',
+          title: 'Closed group epic',
+          titleHtml: 'Closed group epic',
+          state: STATE_CLOSED,
+        };
+        const groupSearchHandler = jest.fn().mockResolvedValue({
+          data: {
+            namespace: {
+              id: groupEpicsWithMilestonesQueryResponseWithFeatures.data.namespace.id,
+              workItems: {
+                nodes: [firstParentOption, closedGroupEpic],
+              },
+            },
+          },
+        });
+
+        createComponent({
+          hasParent: false,
+          workItemType: 'Epic',
+          groupSearchQueryHandler: groupSearchHandler,
+          allowedParentTypesQueryHandler: jest.fn().mockResolvedValue(allowedParentTypesResponse),
+          stubs: {
+            WorkItemSidebarDropdownWidget: stubComponent(WorkItemSidebarDropdownWidget, {
+              template: `
+                <div>
+                  <template v-for="entry in listItems">
+                    <div v-if="entry.options" :key="entry.text" data-testid="dropdown-section">
+                      <span data-testid="dropdown-section-header">{{ entry.text }}</span>
+                      <div v-for="item in entry.options" :key="item.value" data-testid="dropdown-list-item">
+                        <slot name="list-item" :item="item"></slot>
+                      </div>
+                    </div>
+                    <div v-else :key="entry.value" data-testid="dropdown-list-item">
+                      <slot name="list-item" :item="entry"></slot>
+                    </div>
+                  </template>
+                </div>
+              `,
+            }),
+          },
+        });
+
+        showDropdown();
+        await waitForPromises();
+      });
+
+      it('groups results into Closed then Open sections', () => {
+        expect(findSidebarDropdownWidget().props('listItems')).toEqual([
+          {
+            text: 'Closed',
+            options: [
+              expect.objectContaining({
+                value: 'gid://gitlab/WorkItem/902',
+                state: 'CLOSED',
+              }),
+            ],
+          },
+          {
+            text: 'Open',
+            options: [
+              expect.objectContaining({
+                value: 'gid://gitlab/WorkItem/58',
+                state: 'OPEN',
+              }),
+            ],
+          },
+        ]);
+
+        const headers = wrapper
+          .findAllByTestId('dropdown-section-header')
+          .wrappers.map((header) => header.text());
+        expect(headers).toEqual(['Closed', 'Open']);
+        expect(wrapper.findAllByTestId('dropdown-list-item')).toHaveLength(2);
+      });
+    });
+
+    describe('when the group search is successful', () => {
+      it('emits `parent-milestone` with data from features.milestone', async () => {
         const featuresHandler = jest
           .fn()
           .mockResolvedValue(groupEpicsWithMilestonesQueryResponseWithFeatures);
@@ -618,17 +801,10 @@ describe('WorkItemParent component', () => {
           workItemType: 'Epic',
           groupSearchQueryHandler: featuresHandler,
           allowedParentTypesQueryHandler: jest.fn().mockResolvedValue(allowedParentTypesResponse),
-          provide: {
-            glFeatures: { workItemFeaturesField: true },
-          },
         });
 
         showDropdown();
         await waitForPromises();
-
-        expect(featuresHandler).toHaveBeenCalledWith(
-          expect.objectContaining({ useWorkItemFeatures: true }),
-        );
 
         selectWorkItem(
           groupEpicsWithMilestonesQueryResponseWithFeatures.data.namespace.workItems.nodes[0].id,
@@ -636,8 +812,8 @@ describe('WorkItemParent component', () => {
         await waitForPromises();
         await nextTick();
 
-        expect(wrapper.emitted('parentMilestone')).toBeDefined();
-        expect(wrapper.emitted('parentMilestone')[0]).toEqual([
+        expect(wrapper.emitted('parent-milestone')).toBeDefined();
+        expect(wrapper.emitted('parent-milestone')[0]).toEqual([
           expect.objectContaining({
             id: mockFeaturesMilestone.id,
             title: mockFeaturesMilestone.title,
@@ -649,7 +825,7 @@ describe('WorkItemParent component', () => {
 
   describe('work item type configuration', () => {
     describe('query selection based on configuration', () => {
-      it.each`
+      describe.each`
         workItemType               | isGroupWorkItemType | expectedQuery
         ${'Epic'}                  | ${true}             | ${'group'}
         ${'Epic'}                  | ${null}             | ${'project'}
@@ -659,31 +835,37 @@ describe('WorkItemParent component', () => {
         ${'Issue'}                 | ${null}             | ${'project'}
         ${'Custom work item type'} | ${false}            | ${'group'}
       `(
-        'selects correct query when workItemType=$workItemType, isGroupWorkItemType=$isGroupWorkItemType',
-        async ({ workItemType, isGroupWorkItemType, expectedQuery }) => {
-          mockWorkItemConfigGetter.mockImplementation(() => {
-            return { isGroupWorkItemType };
+        'with workItemType=$workItemType, isGroupWorkItemType=$isGroupWorkItemType',
+        ({ workItemType, isGroupWorkItemType, expectedQuery }) => {
+          beforeEach(async () => {
+            mockWorkItemConfigGetter.mockImplementation(() => {
+              return { isGroupWorkItemType };
+            });
+
+            createComponent({
+              workItemType,
+              allowedParentTypesQueryHandler: jest
+                .fn()
+                .mockResolvedValue(allowedParentTypesResponse),
+            });
+
+            showDropdown();
+            await waitForPromises();
           });
 
-          createComponent({
-            workItemType,
-            allowedParentTypesQueryHandler: jest.fn().mockResolvedValue(allowedParentTypesResponse),
+          it('selects correct query', () => {
+            const expectedHandler =
+              expectedQuery === 'group'
+                ? groupWorkItemsSuccessHandler
+                : availableWorkItemsSuccessHandler;
+            expect(expectedHandler).toHaveBeenCalled();
           });
-
-          showDropdown();
-          await waitForPromises();
-
-          const expectedHandler =
-            expectedQuery === 'group'
-              ? groupWorkItemsSuccessHandler
-              : availableWorkItemsSuccessHandler;
-          expect(expectedHandler).toHaveBeenCalled();
         },
       );
     });
 
     describe('propagatesMilestone', () => {
-      it.each`
+      describe.each`
         workItemType | propagatesMilestone | isGroupWorkItemType | shouldEmitMilestone
         ${'Epic'}    | ${true}             | ${true}             | ${true}
         ${'Epic'}    | ${false}            | ${true}             | ${false}
@@ -692,46 +874,499 @@ describe('WorkItemParent component', () => {
         ${'Issue'}   | ${false}            | ${true}             | ${false}
         ${'Issue'}   | ${null}             | ${true}             | ${false}
       `(
-        'emits parentMilestone correctly when workItemType=$workItemType and propagatesMilestone=$propagatesMilestone',
-        async ({ workItemType, propagatesMilestone, isGroupWorkItemType, shouldEmitMilestone }) => {
-          mockWorkItemConfigGetter.mockImplementation(() => {
-            return {
-              isGroupWorkItemType,
-              widgetDefinitions: [
-                {
-                  type: 'HIERARCHY',
-                  propagatesMilestone,
-                  __typename: 'WorkItemWidgetDefinitionHierarchy',
-                },
-              ],
-            };
+        'with workItemType=$workItemType and propagatesMilestone=$propagatesMilestone',
+        ({ workItemType, propagatesMilestone, isGroupWorkItemType, shouldEmitMilestone }) => {
+          beforeEach(async () => {
+            mockWorkItemConfigGetter.mockImplementation(() => {
+              return {
+                isGroupWorkItemType,
+                widgetDefinitions: [
+                  {
+                    type: 'HIERARCHY',
+                    propagatesMilestone,
+                    __typename: 'WorkItemWidgetDefinitionHierarchy',
+                  },
+                ],
+              };
+            });
+
+            createComponent({
+              workItemType,
+              allowedParentTypesQueryHandler: jest
+                .fn()
+                .mockResolvedValue(allowedParentTypesResponse),
+            });
+            showDropdown();
+            await waitForPromises();
+
+            selectWorkItem(firstParentOption.id);
+            await waitForPromises();
+            await nextTick();
           });
 
-          createComponent({
-            workItemType,
-            allowedParentTypesQueryHandler: jest.fn().mockResolvedValue(allowedParentTypesResponse),
+          it('emits `parent-milestone` correctly', () => {
+            if (shouldEmitMilestone) {
+              expect(wrapper.emitted('parent-milestone')).toEqual([
+                [
+                  expect.objectContaining({
+                    id: mockFeaturesMilestone.id,
+                    title: mockFeaturesMilestone.title,
+                  }),
+                ],
+              ]);
+            } else {
+              expect(wrapper.emitted('parent-milestone')).toBeUndefined();
+            }
           });
-          showDropdown();
-          await waitForPromises();
-
-          selectWorkItem(firstParentOption.id);
-          await waitForPromises();
-          await nextTick();
-
-          if (shouldEmitMilestone) {
-            expect(wrapper.emitted('parentMilestone')).toEqual([
-              [
-                expect.objectContaining({
-                  id: mockMilestone.id,
-                  title: mockMilestone.title,
-                }),
-              ],
-            ]);
-          } else {
-            expect(wrapper.emitted('parentMilestone')).toBeUndefined();
-          }
         },
       );
+    });
+
+    describe('when candidate parent epics have a parent', () => {
+      it('includes parentTitle on list items that have a hierarchy parent and omits it otherwise', async () => {
+        const subEpicNode = {
+          ...firstParentOption,
+          id: 'gid://gitlab/WorkItem/901',
+          title: 'Sub Epic',
+          titleHtml: 'Sub Epic',
+          features: {
+            ...firstParentOption.features,
+            hierarchy: {
+              parent: {
+                id: 'gid://gitlab/WorkItem/900',
+                title: 'Top Level Epic',
+                titleHtml: 'Top <code>Level</code> Epic',
+              },
+            },
+          },
+        };
+        const topLevelEpicNode = {
+          ...firstParentOption,
+          id: 'gid://gitlab/WorkItem/900',
+          title: 'Top Level Epic',
+          titleHtml: 'Top Level Epic',
+          features: {
+            ...firstParentOption.features,
+            hierarchy: {
+              parent: null,
+            },
+          },
+        };
+
+        mockWorkItemConfigGetter.mockImplementation(() => ({
+          isGroupWorkItemType: true,
+          widgetDefinitions: [],
+        }));
+
+        createComponent({
+          workItemType: 'Issue',
+          allowedParentTypesQueryHandler: jest.fn().mockResolvedValue(allowedParentTypesResponse),
+          groupSearchQueryHandler: jest.fn().mockResolvedValue({
+            data: {
+              namespace: {
+                id: groupEpicsWithMilestonesQueryResponseWithFeatures.data.namespace.id,
+                workItems: {
+                  nodes: [subEpicNode, topLevelEpicNode],
+                },
+              },
+            },
+          }),
+          stubs: {
+            WorkItemSidebarDropdownWidget: {
+              props: WorkItemSidebarDropdownWidget.props,
+              template: `
+                <div>
+                  <div v-for="item in listItems" :key="item.value" data-testid="dropdown-list-item">
+                    <slot name="list-item" :item="item"></slot>
+                  </div>
+                </div>
+              `,
+            },
+          },
+        });
+
+        showDropdown();
+        await waitForPromises();
+
+        expect(findSidebarDropdownWidget().props('listItems')).toStrictEqual([
+          {
+            text: 'Sub Epic',
+            textHtml: 'Sub Epic',
+            value: 'gid://gitlab/WorkItem/901',
+            state: 'OPEN',
+            parentTitle: 'Top Level Epic',
+            parentTitleHtml: 'Top <code>Level</code> Epic',
+          },
+          {
+            text: 'Top Level Epic',
+            textHtml: 'Top Level Epic',
+            value: 'gid://gitlab/WorkItem/900',
+            state: 'OPEN',
+          },
+        ]);
+
+        const renderedItems = wrapper.findAllByTestId('dropdown-list-item');
+        expect(renderedItems).toHaveLength(2);
+        expect(renderedItems.at(0).text()).toContain('Sub Epic');
+        expect(renderedItems.at(1).text()).toBe('Top Level Epic');
+
+        const subEpicContext = renderedItems
+          .at(0)
+          .find('[data-testid="work-item-parent-item-context"]');
+        expect(subEpicContext.exists()).toBe(true);
+        expect(subEpicContext.text()).toBe('Parent Top Level Epic');
+        expect(subEpicContext.find('code').text()).toBe('Level');
+        expect(subEpicContext.findComponent(GlIcon).props('name')).toBe('work-item-parent');
+
+        expect(
+          renderedItems.at(1).find('[data-testid="work-item-parent-item-context"]').exists(),
+        ).toBe(false);
+      });
+    });
+  });
+
+  describe('closed parent state indicator', () => {
+    const closedReferenceResponse = {
+      data: {
+        workItemsByReference: {
+          nodes: [
+            {
+              ...mockWorkItemReferenceQueryResponse.data.workItemsByReference.nodes[0],
+              id: 'gid://gitlab/WorkItem/888',
+              title: 'Closed referenced epic',
+              titleHtml: 'Closed referenced epic',
+              state: STATE_CLOSED,
+            },
+          ],
+        },
+      },
+    };
+
+    const dropdownItemsStub = stubComponent(WorkItemSidebarDropdownWidget, {
+      template: `
+        <div>
+          <div data-testid="parent-readonly">
+            <slot name="readonly"></slot>
+          </div>
+          <template v-for="entry in listItems">
+            <div v-if="entry.options" :key="entry.text" data-testid="dropdown-section">
+              <span data-testid="dropdown-section-header">{{ entry.text }}</span>
+              <div v-for="item in entry.options" :key="item.value" data-testid="dropdown-list-item">
+                <slot name="list-item" :item="item"></slot>
+              </div>
+            </div>
+            <div v-else :key="entry.value" data-testid="dropdown-list-item">
+              <slot name="list-item" :item="entry"></slot>
+            </div>
+          </template>
+        </div>
+      `,
+    });
+
+    const createClosedParentStateHandler = (id = mockParentWidgetResponse.id) =>
+      jest.fn().mockResolvedValue({
+        data: {
+          workItem: {
+            id,
+            state: STATE_CLOSED,
+            __typename: 'WorkItem',
+          },
+        },
+      });
+
+    describe('when the selected parent is closed', () => {
+      let parentStateQueryHandler;
+
+      beforeEach(async () => {
+        parentStateQueryHandler = createClosedParentStateHandler();
+        createComponent({
+          parent: mockParentWidgetResponse,
+          parentStateQueryHandler,
+          searchQueryHandler: jest.fn().mockResolvedValue(availableObjectivesResponseWithoutParent),
+          stubs: { WorkItemSidebarDropdownWidget: dropdownItemsStub },
+        });
+        await waitForPromises();
+      });
+
+      it('queries parent state and shows "(closed)" in subtle text in the sidebar', () => {
+        expect(parentStateQueryHandler).toHaveBeenCalledWith({
+          id: mockParentWidgetResponse.id,
+        });
+
+        expect(findLink().text()).toBe(mockParentWidgetResponse.title);
+        expect(findLink().classes()).toEqual(expect.arrayContaining(['gl-min-w-0', 'gl-truncate']));
+        expect(findClosedLabel().text()).toBe('(closed)');
+        expect(findClosedLabel().classes()).toEqual(
+          expect.arrayContaining(['gl-shrink-0', 'gl-text-subtle']),
+        );
+      });
+
+      describe('when the dropdown is opened', () => {
+        beforeEach(async () => {
+          showDropdown();
+          await waitForPromises();
+        });
+
+        it('groups closed and open items under Closed and Open section headers', () => {
+          const headers = wrapper
+            .findAllByTestId('dropdown-section-header')
+            .wrappers.map((header) => header.text());
+
+          expect(headers).toEqual(['Closed', 'Open']);
+          expect(findSidebarDropdownWidget().props('listItems')).toEqual([
+            {
+              text: 'Closed',
+              options: [
+                expect.objectContaining({
+                  value: mockParentWidgetResponse.id,
+                  state: STATE_CLOSED,
+                }),
+              ],
+            },
+            {
+              text: 'Open',
+              options: [
+                expect.objectContaining({ value: 'gid://gitlab/WorkItem/712', state: 'OPEN' }),
+                expect.objectContaining({ value: 'gid://gitlab/WorkItem/711', state: 'OPEN' }),
+              ],
+            },
+          ]);
+        });
+      });
+    });
+
+    describe('when fetching parent state fails', () => {
+      beforeEach(async () => {
+        createComponent({
+          parent: mockParentWidgetResponse,
+          parentStateQueryHandler: failedQueryHandler,
+        });
+        await waitForPromises();
+      });
+
+      it('keeps rendering the parent link without emitting an error', () => {
+        expect(Sentry.captureException).toHaveBeenCalledWith(expect.any(Error));
+        expect(wrapper.emitted('error')).toBeUndefined();
+        expect(findLink().text()).toBe(mockParentWidgetResponse.title);
+        expect(findClosedLabel().exists()).toBe(false);
+      });
+    });
+
+    describe('when the parent changes and the new parent state cannot be fetched', () => {
+      beforeEach(async () => {
+        const parentStateQueryHandler = jest
+          .fn()
+          .mockResolvedValueOnce({
+            data: {
+              workItem: {
+                id: 'gid://gitlab/WorkItem/716',
+                state: 'CLOSED',
+                __typename: 'WorkItem',
+              },
+            },
+          })
+          .mockRejectedValueOnce(new Error());
+
+        createComponent({ parent: mockParentWidgetResponse, parentStateQueryHandler });
+        await waitForPromises();
+
+        await wrapper.setProps({
+          parent: {
+            ...mockParentWidgetResponse,
+            id: 'gid://gitlab/WorkItem/717',
+            title: 'Objective 104',
+            titleHtml: 'Objective 104',
+          },
+        });
+        await waitForPromises();
+      });
+
+      it('shows the new parent without the previous parent "(closed)" text', () => {
+        expect(findLink().text()).toBe('Objective 104');
+        expect(findClosedLabel().exists()).toBe(false);
+      });
+    });
+
+    describe('when there is no parent', () => {
+      let parentStateQueryHandler;
+
+      beforeEach(async () => {
+        parentStateQueryHandler = jest.fn();
+        createComponent({ parentStateQueryHandler });
+        await waitForPromises();
+      });
+
+      it('does not query parent state', () => {
+        expect(parentStateQueryHandler).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('when the selected parent is open', () => {
+      let parentStateQueryHandler;
+
+      beforeEach(async () => {
+        parentStateQueryHandler = jest.fn().mockResolvedValue({
+          data: {
+            workItem: {
+              id: mockParentWidgetResponse.id,
+              state: 'OPEN',
+              __typename: 'WorkItem',
+            },
+          },
+        });
+        createComponent({ parent: mockParentWidgetResponse, parentStateQueryHandler });
+        await waitForPromises();
+      });
+
+      it('queries parent state and does not show "(closed)" text in the sidebar', () => {
+        expect(parentStateQueryHandler).toHaveBeenCalledWith({
+          id: mockParentWidgetResponse.id,
+        });
+        expect(findClosedLabel().exists()).toBe(false);
+      });
+    });
+
+    describe('when a closed work item reference is pasted', () => {
+      beforeEach(async () => {
+        createComponent({
+          referencesQueryHandler: jest.fn().mockResolvedValue(closedReferenceResponse),
+          stubs: { WorkItemSidebarDropdownWidget: dropdownItemsStub },
+        });
+
+        showDropdown();
+        await waitForPromises();
+
+        findSidebarDropdownWidget().vm.$emit('search-started', 'gitlab-org/test-project-path#111');
+        await waitForPromises();
+      });
+
+      it('groups it under the Closed section header and keeps it selectable', async () => {
+        const headers = wrapper
+          .findAllByTestId('dropdown-section-header')
+          .wrappers.map((header) => header.text());
+        expect(headers).toEqual(['Closed']);
+        expect(wrapper.findAllByTestId('dropdown-list-item')).toHaveLength(1);
+
+        selectWorkItem('gid://gitlab/WorkItem/888');
+        await waitForPromises();
+
+        expect(successUpdateWorkItemMutationHandler).toHaveBeenCalledWith({
+          input: {
+            id: workItemId,
+            hierarchyWidget: {
+              parentId: 'gid://gitlab/WorkItem/888',
+            },
+          },
+        });
+        expect(findClosedLabel().text()).toBe('(closed)');
+      });
+    });
+
+    describe('when an open work item reference is pasted', () => {
+      beforeEach(async () => {
+        createComponent({
+          stubs: { WorkItemSidebarDropdownWidget: dropdownItemsStub },
+        });
+
+        showDropdown();
+        await waitForPromises();
+
+        findSidebarDropdownWidget().vm.$emit('search-started', 'gitlab-org/test-project-path#111');
+        await waitForPromises();
+      });
+
+      it('lists it without section headers', () => {
+        const itemWrappers = wrapper.findAllByTestId('dropdown-list-item');
+
+        expect(wrapper.findAllByTestId('dropdown-section')).toHaveLength(0);
+        expect(itemWrappers).toHaveLength(1);
+        expect(itemWrappers.at(0).text()).toBe('Objective linked items 104');
+      });
+    });
+
+    describe('when a pasted reference is selected while another parent is set', () => {
+      let referencesQueryHandler;
+
+      beforeEach(async () => {
+        referencesQueryHandler = jest
+          .fn()
+          .mockResolvedValueOnce(mockWorkItemReferenceQueryResponse)
+          .mockResolvedValueOnce({ data: { workItemsByReference: { nodes: [] } } });
+
+        createComponent({
+          parent: mockParentWidgetResponse,
+          referencesQueryHandler,
+          mutationHandler: jest.fn().mockImplementation(() => new Promise(() => {})),
+        });
+
+        showDropdown();
+        await waitForPromises();
+
+        findSidebarDropdownWidget().vm.$emit('search-started', 'gitlab-org/test-project-path#111');
+        await waitForPromises();
+
+        selectWorkItem('gid://gitlab/WorkItem/705');
+        await waitForPromises();
+      });
+
+      it('shows the selected work item in the sidebar link and toggle', () => {
+        expect(findLink().attributes('href')).toBe('/gitlab-org/gitlab-test/-/work_items/1');
+        expect(findLink().text()).toBe('Objective linked items 104');
+        expect(findSidebarDropdownWidget().props('toggleDropdownText')).toBe(
+          'Objective _linked_ items 104',
+        );
+      });
+
+      describe('when the list is replaced before parent updates', () => {
+        beforeEach(async () => {
+          showDropdown();
+          findSidebarDropdownWidget().vm.$emit(
+            'search-started',
+            'gitlab-org/test-project-path#999',
+          );
+          await waitForPromises();
+        });
+
+        it('falls back to resolvedParent', () => {
+          expect(findLink().attributes('href')).toBe(mockParentWidgetResponse.webPath);
+          expect(findLink().text()).toBe(mockParentWidgetResponse.title);
+          expect(findSidebarDropdownWidget().props('toggleDropdownText')).toBe(
+            mockParentWidgetResponse.title,
+          );
+        });
+      });
+    });
+
+    describe('when a pasted reference is selected with no parent and the list is replaced before parent updates', () => {
+      beforeEach(async () => {
+        const referencesQueryHandler = jest
+          .fn()
+          .mockResolvedValueOnce(mockWorkItemReferenceQueryResponse)
+          .mockResolvedValueOnce({ data: { workItemsByReference: { nodes: [] } } });
+
+        createComponent({
+          referencesQueryHandler,
+          mutationHandler: jest.fn().mockImplementation(() => new Promise(() => {})),
+        });
+
+        showDropdown();
+        await waitForPromises();
+
+        findSidebarDropdownWidget().vm.$emit('search-started', 'gitlab-org/test-project-path#111');
+        await waitForPromises();
+
+        selectWorkItem('gid://gitlab/WorkItem/705');
+        await waitForPromises();
+
+        showDropdown();
+        findSidebarDropdownWidget().vm.$emit('search-started', 'gitlab-org/test-project-path#999');
+        await waitForPromises();
+      });
+
+      it('falls back to None in the sidebar link and toggle', () => {
+        expect(findLink().text()).toBe('None');
+        expect(findSidebarDropdownWidget().props('toggleDropdownText')).toBe('None');
+      });
     });
   });
 });

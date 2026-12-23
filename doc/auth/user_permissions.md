@@ -1,9 +1,10 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: User permissions
 description: User types, roles, permissions, membership, custom roles, and access controls.
+layout: landing
 ---
 
 GitLab uses a comprehensive permissions system that combines user types, roles, and membership

@@ -17,6 +17,8 @@ module Security
                          "All policies in the security policy projects are inherited already."))
         end
 
+        return error(_('Policy project doesn\'t exist')) if policy_project_out_of_organization?
+
         if create_or_update_security_policy_configuration
           unassign_redundant_configurations if group_container?
 
@@ -31,7 +33,7 @@ module Security
       private
 
       def validate_access!
-        return if current_user.can?(:update_security_orchestration_policy_project, container)
+        return if Ability.allowed?(current_user, :update_security_orchestration_policy_project, container)
 
         raise Gitlab::Access::AccessDeniedError
       end
@@ -39,11 +41,23 @@ module Security
       def create_or_update_security_policy_configuration
         return unassign_policy_project if unassigning? && has_existing_policy?
 
-        policy_project = Project.find(policy_project_id)
-
         return reassign_policy_project(policy_project) if has_existing_policy?
 
         assign_policy_project(policy_project)
+      end
+
+      def policy_project
+        Project.find(policy_project_id)
+      end
+      strong_memoize_attr :policy_project
+
+      # A policy project from another organization must never be linkable - checked separately
+      # from create_or_update_security_policy_configuration so a rejection returns a
+      # ServiceResponse.error instead of being read as success by the truthy check in #execute.
+      def policy_project_out_of_organization?
+        return false if unassigning?
+
+        policy_project.organization_id != container.organization_id
       end
 
       def assign_policy_project(policy_project)
@@ -55,7 +69,11 @@ module Security
           create_security_policy_project_bot
 
           audit(policy_project, "Linked #{policy_project.name} as the security policy project")
-          Security::SyncScanPoliciesWorker.perform_async(container.security_orchestration_policy_configuration.id)
+
+          Security::SyncScanPoliciesWorker.perform_async(
+            container.security_orchestration_policy_configuration.id,
+            Security::SecurityOrchestrationPolicies::SyncReason.to_params(:configuration_assigned)
+          )
         end
 
         create_result
@@ -79,7 +97,10 @@ module Security
             "Changed the linked security policy project from #{old_policy_project.name} to #{policy_project.name}"
           )
 
-          Security::SyncScanPoliciesWorker.perform_async(configuration.id, { 'force_resync' => true })
+          Security::SyncScanPoliciesWorker.perform_async(
+            configuration.id,
+            Security::SecurityOrchestrationPolicies::SyncReason.to_params(:force_resync)
+          )
         end
 
         update_result

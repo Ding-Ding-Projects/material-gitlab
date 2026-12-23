@@ -13,7 +13,6 @@ jest.mock('ee/api', () => ({
 
 describe('GroupCnFormGroup component', () => {
   let wrapper;
-  let debounceSpy;
 
   const createWrapper = ({
     value,
@@ -30,8 +29,6 @@ describe('GroupCnFormGroup component', () => {
       // the mock directive, otherwise the test will pass using Vue 2 but not Vue 3.
       directives: mockTooltipDirective ? { GlTooltip: createMockDirective('gl-tooltip') } : null,
     });
-
-    debounceSpy = jest.spyOn(wrapper.vm, 'debouncedFetchGroups');
   };
 
   const findFormGroup = () => wrapper.findComponent(GlFormGroup);
@@ -130,7 +127,6 @@ describe('GroupCnFormGroup component', () => {
     it('fetches group data immediately', () => {
       expect(Api.ldapGroups).toHaveBeenCalledTimes(1);
       expect(Api.ldapGroups).toHaveBeenCalledWith('', 'ldapmain');
-      expect(debounceSpy).not.toHaveBeenCalled();
     });
 
     it('enables the dropdown', () => {
@@ -178,8 +174,8 @@ describe('GroupCnFormGroup component', () => {
     });
 
     it('fetches group data with search term after a small delay', () => {
+      expect(Api.ldapGroups).toHaveBeenCalledTimes(2);
       expect(Api.ldapGroups).toHaveBeenLastCalledWith('ex', 'ldapmain');
-      expect(debounceSpy).toHaveBeenCalledTimes(1);
     });
 
     it('shows selected value in dropdown', () => {

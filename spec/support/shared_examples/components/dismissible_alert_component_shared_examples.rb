@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-RSpec.shared_examples 'dismissible alert component' do
+RSpec.shared_examples 'dismissible alert component' do |resource_data_attribute: nil|
   let(:user) { build_stubbed(:user) }
   let(:feature_id) { :test_feature }
   let(:component_args) { { title: 'Test Alert', dismiss_options: dismiss_options } }
@@ -35,18 +35,16 @@ RSpec.shared_examples 'dismissible alert component' do
     expect(rendered_component).to have_css("[data-feature-id='test_feature']")
   end
 
-  if defined?(resource_data_attribute)
-    it 'includes resource-specific data attribute' do
-      resource_id = dismiss_options[resource_data_attribute[:key]].id
-      expect(rendered_component).to have_css("[data-#{resource_data_attribute[:name]}='#{resource_id}']")
-    end
+  it 'includes resource-specific data attribute', if: resource_data_attribute do
+    resource_id = dismiss_options[resource_data_attribute[:key]].id
+    expect(rendered_component).to have_css("[data-#{resource_data_attribute[:name]}='#{resource_id}']")
   end
 
   context 'when user has dismissed the callout' do
     let(:dismissed?) { true }
 
     it 'does not render' do
-      expect(rendered_component).not_to have_css('.gl-alert')
+      expect(rendered_component).to have_no_css('.gl-alert')
     end
   end
 
@@ -59,7 +57,7 @@ RSpec.shared_examples 'dismissible alert component' do
   end
 
   it 'does not include defer_links in data attributes by default' do
-    expect(rendered_component).not_to have_css('[data-defer-links]')
+    expect(rendered_component).to have_no_css('[data-defer-links]')
   end
 
   context 'with ignore_dismissal_earlier_than option' do

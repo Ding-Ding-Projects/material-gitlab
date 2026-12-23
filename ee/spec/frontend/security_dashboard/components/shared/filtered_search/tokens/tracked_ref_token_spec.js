@@ -141,13 +141,21 @@ describe('TrackedRefToken', () => {
   };
 
   describe('default values', () => {
-    it.each`
+    describe.each`
       context                                               | expected
       ${{ defaultBranchContext: mockDefaultBranchContext }} | ${[{ id: trackedContextGid(1), name: 'main' }]}
       ${{ defaultBranchContext: null }}                     | ${[]}
       ${{}}                                                 | ${[]}
-    `('returns $expected when context is $context', ({ context, expected }) => {
-      expect(TrackedRefToken.defaultValues(context)).toEqual(expected);
+    `('when context is $context', ({ context, expected }) => {
+      let result;
+
+      beforeEach(() => {
+        result = TrackedRefToken.defaultValues(context);
+      });
+
+      it('returns the expected default values', () => {
+        expect(result).toEqual(expected);
+      });
     });
   });
 
@@ -244,51 +252,58 @@ describe('TrackedRefToken', () => {
       expect(findLoadingIcon().exists()).toBe(false);
     });
 
-    it('shows a loading icon in the view slot when the URL has a ref id but the tracked refs have not been fetched yet', async () => {
-      createWrapper({
-        value: { data: [{ id: trackedContextGid(2), name: '' }] },
-        stubs: {
-          GlFilteredSearchToken: stubComponent(GlFilteredSearchToken, {
-            template: `
+    describe('when the URL has a ref id but the tracked refs have not been fetched yet', () => {
+      it('shows a loading icon in the view slot', async () => {
+        createWrapper({
+          value: { data: [{ id: trackedContextGid(2), name: '' }] },
+          stubs: {
+            GlFilteredSearchToken: stubComponent(GlFilteredSearchToken, {
+              template: `
               <div>
                 <div data-testid="slot-view"><slot name="view"></slot></div>
                 <div data-testid="slot-suggestions"><slot name="suggestions"></slot></div>
               </div>
             `,
-          }),
-        },
+            }),
+          },
+        });
+        const viewSlot = wrapper.findByTestId('slot-view');
+
+        expect(viewSlot.findComponent(GlLoadingIcon).exists()).toBe(true);
+
+        await waitForPromises();
+
+        expect(viewSlot.findComponent(GlLoadingIcon).exists()).toBe(false);
       });
-
-      const viewSlot = wrapper.findByTestId('slot-view');
-      expect(viewSlot.findComponent(GlLoadingIcon).exists()).toBe(true);
-
-      await waitForPromises();
-
-      expect(viewSlot.findComponent(GlLoadingIcon).exists()).toBe(false);
     });
   });
 
   describe('Apollo error handling', () => {
-    it('shows an alert and hides URL-parsed refs when fetch fails', async () => {
-      const parsedRefs = [
-        {
-          id: trackedContextGid(99),
-          name: 'from-url',
-          refType: 'BRANCH',
-        },
-      ];
-      createWrapper({
-        value: { data: parsedRefs },
-        trackedRefsQueryResolver: jest.fn().mockRejectedValue(new Error('Network error')),
+    describe('when fetch fails', () => {
+      let parsedRefs;
+
+      beforeEach(async () => {
+        parsedRefs = [
+          {
+            id: trackedContextGid(99),
+            name: 'from-url',
+            refType: 'BRANCH',
+          },
+        ];
+        createWrapper({
+          value: { data: parsedRefs },
+          trackedRefsQueryResolver: jest.fn().mockRejectedValue(new Error('Network error')),
+        });
+        await waitForPromises();
       });
 
-      await waitForPromises();
-
-      expect(createAlert).toHaveBeenCalledWith({
-        message: 'Failed to load tracked refs.',
+      it('shows an alert and hides URL-parsed refs', () => {
+        expect(createAlert).toHaveBeenCalledWith({
+          message: 'Failed to load tracked refs.',
+        });
+        expect(findDropdownOptions()).not.toContain(parsedRefs[0].name);
+        expect(findDropdownOptions()).toContain(mockDefaultBranchContext.name);
       });
-      expect(findDropdownOptions()).not.toContain(parsedRefs[0].name);
-      expect(findDropdownOptions()).toContain(mockDefaultBranchContext.name);
     });
   });
 
@@ -331,13 +346,12 @@ describe('TrackedRefToken', () => {
       });
     });
 
-    it.each`
+    describe.each`
       refType       | nodes
       ${'Branches'} | ${[{ id: trackedContextGid(1), name: 'main', refType: 'BRANCH', isDefault: true }, { id: trackedContextGid(2), name: 'develop', refType: 'BRANCH', isDefault: false }]}
       ${'Tags'}     | ${[{ id: trackedContextGid(3), name: 'v1.0.0', refType: 'TAG', isDefault: false }, { id: trackedContextGid(4), name: 'v2.0.0', refType: 'TAG', isDefault: false }]}
-    `(
-      'renders only the "$refType" group when no other ref types are present',
-      async ({ refType, nodes }) => {
+    `('when only "$refType" ref types are present', ({ refType, nodes }) => {
+      beforeEach(async () => {
         createWrapper({
           provide: { defaultBranchContext: { id: nodes[0].id, name: nodes[0].name } },
           trackedRefsQueryResolver: jest.fn().mockResolvedValue({
@@ -345,13 +359,15 @@ describe('TrackedRefToken', () => {
           }),
         });
         await waitForPromises();
+      });
 
+      it('renders only the group of that ref type', () => {
         const headers = findDropdownGroupHeaders().wrappers.map((header) => header.text());
 
         expect(headers).toEqual([refType]);
         expect(findAllBadges()).toHaveLength(1);
-      },
-    );
+      });
+    });
 
     it('handles empty trackedRefs response', async () => {
       createWrapper({
@@ -370,34 +386,38 @@ describe('TrackedRefToken', () => {
       expect(findDropdownDividers()).toHaveLength(2);
     });
 
-    it('renders one divider when only branches are present', async () => {
-      const branchOnlyNodes = [
-        {
-          id: trackedContextGid(1),
-          name: 'main',
-          refType: 'BRANCH',
-          isDefault: true,
-        },
-        {
-          id: trackedContextGid(2),
-          name: 'develop',
-          refType: 'BRANCH',
-          isDefault: false,
-        },
-      ];
-      createWrapper({
-        trackedRefsQueryResolver: jest.fn().mockResolvedValue({
-          data: {
-            project: {
-              id: 'gid://gitlab/Project/1',
-              securityTrackedRefs: { nodes: branchOnlyNodes },
-            },
+    describe('when only branches are present', () => {
+      beforeEach(async () => {
+        const branchOnlyNodes = [
+          {
+            id: trackedContextGid(1),
+            name: 'main',
+            refType: 'BRANCH',
+            isDefault: true,
           },
-        }),
+          {
+            id: trackedContextGid(2),
+            name: 'develop',
+            refType: 'BRANCH',
+            isDefault: false,
+          },
+        ];
+        createWrapper({
+          trackedRefsQueryResolver: jest.fn().mockResolvedValue({
+            data: {
+              project: {
+                id: 'gid://gitlab/Project/1',
+                securityTrackedRefs: { nodes: branchOnlyNodes },
+              },
+            },
+          }),
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      expect(findDropdownDividers()).toHaveLength(1);
+      it('renders one divider', () => {
+        expect(findDropdownDividers()).toHaveLength(1);
+      });
     });
   });
 
@@ -409,27 +429,55 @@ describe('TrackedRefToken', () => {
       await clickDropdownItem(ALL_ID);
     });
 
-    it('selects "All tracked refs" and clears other selections when "All tracked refs" is selected', async () => {
-      await clickDropdownItem(trackedContextGid(1), trackedContextGid(2));
-      expect(isOptionChecked(trackedContextGid(1))).toBe(true);
-      expect(isOptionChecked(trackedContextGid(2))).toBe(true);
-      expect(isOptionChecked(ALL_ID)).toBe(false);
+    describe('when two refs are selected', () => {
+      beforeEach(async () => {
+        await clickDropdownItem(trackedContextGid(1), trackedContextGid(2));
+      });
 
-      await clickDropdownItem(ALL_ID);
+      it('selects "All tracked refs" and clears other selections on click', async () => {
+        expect(isOptionChecked(trackedContextGid(1))).toBe(true);
+        expect(isOptionChecked(trackedContextGid(2))).toBe(true);
+        expect(isOptionChecked(ALL_ID)).toBe(false);
 
-      expect(isOptionChecked(ALL_ID)).toBe(true);
-      allRefIdsExcept(ALL_ID).forEach((id) => {
-        expect(isOptionChecked(id)).toBe(false);
+        await clickDropdownItem(ALL_ID);
+
+        expect(isOptionChecked(ALL_ID)).toBe(true);
+        allRefIdsExcept(ALL_ID).forEach((id) => {
+          expect(isOptionChecked(id)).toBe(false);
+        });
+      });
+
+      it('deselects a ref on a second click', async () => {
+        expect(isOptionChecked(trackedContextGid(1))).toBe(true);
+        expect(isOptionChecked(trackedContextGid(2))).toBe(true);
+
+        await clickDropdownItem(trackedContextGid(1));
+
+        expect(isOptionChecked(trackedContextGid(1))).toBe(false);
+        expect(isOptionChecked(trackedContextGid(2))).toBe(true);
+      });
+
+      it('updates `multiSelectValues` prop with both refs', () => {
+        expect(findFilteredSearchToken().props('multiSelectValues')).toEqual([
+          { id: trackedContextGid(1), name: 'main', refType: 'BRANCH' },
+          {
+            id: trackedContextGid(2),
+            name: 'develop',
+            refType: 'BRANCH',
+          },
+        ]);
       });
     });
 
-    it('removes "All tracked refs" when a specific ref is selected', async () => {
-      expect(isOptionChecked(ALL_ID)).toBe(true);
+    describe('when "All tracked refs" is selected', () => {
+      it('removes "All tracked refs" after a specific ref is clicked', async () => {
+        expect(isOptionChecked(ALL_ID)).toBe(true);
 
-      await clickDropdownItem(trackedContextGid(1));
+        await clickDropdownItem(trackedContextGid(1));
 
-      expect(isOptionChecked(ALL_ID)).toBe(false);
-      expect(isOptionChecked(trackedContextGid(1))).toBe(true);
+        expect(isOptionChecked(ALL_ID)).toBe(false);
+        expect(isOptionChecked(trackedContextGid(1))).toBe(true);
+      });
     });
 
     it('allows multiple refs to be selected', async () => {
@@ -441,54 +489,43 @@ describe('TrackedRefToken', () => {
       expect(isOptionChecked(ALL_ID)).toBe(false);
     });
 
-    it('deselects a ref when clicked again', async () => {
-      await clickDropdownItem(trackedContextGid(1), trackedContextGid(2));
-      expect(isOptionChecked(trackedContextGid(1))).toBe(true);
-      expect(isOptionChecked(trackedContextGid(2))).toBe(true);
+    describe('when one ref is selected', () => {
+      beforeEach(async () => {
+        await clickDropdownItem(trackedContextGid(1));
+      });
 
-      await clickDropdownItem(trackedContextGid(1));
+      it('defaults to "All tracked refs" after deselecting it', async () => {
+        expect(isOptionChecked(trackedContextGid(1))).toBe(true);
 
-      expect(isOptionChecked(trackedContextGid(1))).toBe(false);
-      expect(isOptionChecked(trackedContextGid(2))).toBe(true);
-    });
+        await clickDropdownItem(trackedContextGid(1));
 
-    it('defaults to "All tracked refs" when all selections are cleared', async () => {
-      await clickDropdownItem(trackedContextGid(1));
-      expect(isOptionChecked(trackedContextGid(1))).toBe(true);
-
-      await clickDropdownItem(trackedContextGid(1));
-
-      expect(isOptionChecked(ALL_ID)).toBe(true);
-      allRefIdsExcept(ALL_ID).forEach((id) => {
-        expect(isOptionChecked(id)).toBe(false);
+        expect(isOptionChecked(ALL_ID)).toBe(true);
+        allRefIdsExcept(ALL_ID).forEach((id) => {
+          expect(isOptionChecked(id)).toBe(false);
+        });
       });
     });
 
-    it('updates `multiSelectValues` prop when selecting refs', async () => {
-      await clickDropdownItem(trackedContextGid(1), trackedContextGid(2));
+    describe('when selecting `ALL_ID`', () => {
+      beforeEach(async () => {
+        await clickDropdownItem(trackedContextGid(1), trackedContextGid(2));
+        await clickDropdownItem(ALL_ID);
+      });
 
-      expect(findFilteredSearchToken().props('multiSelectValues')).toEqual([
-        { id: trackedContextGid(1), name: 'main', refType: 'BRANCH' },
-        {
-          id: trackedContextGid(2),
-          name: 'develop',
-          refType: 'BRANCH',
-        },
-      ]);
+      it('updates `multiSelectValues` prop', () => {
+        expect(findFilteredSearchToken().props('multiSelectValues')).toEqual([ALL_ID]);
+      });
     });
 
-    it('updates `multiSelectValues` prop when selecting `ALL_ID`', async () => {
-      await clickDropdownItem(trackedContextGid(1), trackedContextGid(2));
-      await clickDropdownItem(ALL_ID);
+    describe('when deselecting all refs', () => {
+      beforeEach(async () => {
+        await clickDropdownItem(trackedContextGid(1));
+        await clickDropdownItem(trackedContextGid(1));
+      });
 
-      expect(findFilteredSearchToken().props('multiSelectValues')).toEqual([ALL_ID]);
-    });
-
-    it('updates `multiSelectValues` prop when deselecting all refs', async () => {
-      await clickDropdownItem(trackedContextGid(1));
-      await clickDropdownItem(trackedContextGid(1));
-
-      expect(findFilteredSearchToken().props('multiSelectValues')).toEqual([ALL_ID]);
+      it('updates `multiSelectValues` prop', () => {
+        expect(findFilteredSearchToken().props('multiSelectValues')).toEqual([ALL_ID]);
+      });
     });
 
     describe('event tracking', () => {
@@ -500,21 +537,29 @@ describe('TrackedRefToken', () => {
         ({ trackEventSpy } = bindInternalEventDocument(wrapper.element));
       });
 
-      it.each`
+      describe.each`
         scenario                                      | selectedRefs
         ${'all is selected'}                          | ${[ALL_ID]}
         ${'default branch with a non-default branch'} | ${[trackedContextGid(1), trackedContextGid(2)]}
         ${'only non-default branches are selected'}   | ${[trackedContextGid(2), trackedContextGid(3)]}
-      `('tracks event when $scenario', async ({ selectedRefs }) => {
-        await clickDropdownItem(...selectedRefs);
+      `('when $scenario', ({ selectedRefs }) => {
+        beforeEach(async () => {
+          await clickDropdownItem(...selectedRefs);
+        });
 
-        expect(trackEventSpy).toHaveBeenCalledWith(EVENT_NAME, {}, undefined);
+        it('tracks event', () => {
+          expect(trackEventSpy).toHaveBeenCalledWith(EVENT_NAME, {}, undefined);
+        });
       });
 
-      it('does not track event when only the default branch is selected', async () => {
-        await clickDropdownItem(trackedContextGid(1));
+      describe('when only the default branch is selected', () => {
+        beforeEach(async () => {
+          await clickDropdownItem(trackedContextGid(1));
+        });
 
-        expect(trackEventSpy).not.toHaveBeenCalled();
+        it('does not track event', () => {
+          expect(trackEventSpy).not.toHaveBeenCalled();
+        });
       });
     });
   });
@@ -539,32 +584,42 @@ describe('TrackedRefToken', () => {
       expect(findDropdownOptions()).toEqual(mockTrackedRefs.map((ref) => ref.name));
     });
 
-    it('does not render divider before branches when "All" option is hidden', () => {
-      expect(findDropdownDividers()).toHaveLength(1);
+    describe('when "All" option is hidden', () => {
+      it('does not render divider before branches', () => {
+        expect(findDropdownDividers()).toHaveLength(1);
+      });
     });
 
-    it('shows the default ref when initialized with default value', async () => {
-      createWrapper({
-        config: { multiSelect: false },
-        value: { data: [mockDefaultBranchContext] },
+    describe('when initialized with default value', () => {
+      beforeEach(async () => {
+        createWrapper({
+          config: { multiSelect: false },
+          value: { data: [mockDefaultBranchContext] },
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      expect(isOptionChecked(trackedContextGid(1))).toBe(true);
+      it('shows the default ref', () => {
+        expect(isOptionChecked(trackedContextGid(1))).toBe(true);
+      });
     });
 
-    it('shows "Select a ref" when nothing is selected and there is no default ref', async () => {
-      createWrapper({
-        config: { multiSelect: false },
-        provide: { defaultBranchContext: null },
-        value: { data: [] },
-        trackedRefsQueryResolver: jest.fn().mockResolvedValue({
-          data: { project: { id: 'gid://gitlab/Project/1', securityTrackedRefs: { nodes: [] } } },
-        }),
+    describe('when nothing is selected and there is no default ref', () => {
+      beforeEach(async () => {
+        createWrapper({
+          config: { multiSelect: false },
+          provide: { defaultBranchContext: null },
+          value: { data: [] },
+          trackedRefsQueryResolver: jest.fn().mockResolvedValue({
+            data: { project: { id: 'gid://gitlab/Project/1', securityTrackedRefs: { nodes: [] } } },
+          }),
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      expect(findToggleText().text()).toBe('Select a ref');
+      it('shows "Select a ref"', () => {
+        expect(findToggleText().text()).toBe('Select a ref');
+      });
     });
   });
 
@@ -578,7 +633,7 @@ describe('TrackedRefToken', () => {
       await clickDropdownItem(ALL_ID);
     });
 
-    it.each`
+    describe.each`
       selectedRefs                                                          | expectedText
       ${[ALL_ID]}                                                           | ${'All tracked refs'}
       ${[trackedContextGid(1)]}                                             | ${'main'}
@@ -586,56 +641,67 @@ describe('TrackedRefToken', () => {
       ${[trackedContextGid(3), trackedContextGid(4)]}                       | ${'v1.0.0, v2.0.0'}
       ${[trackedContextGid(1), trackedContextGid(3)]}                       | ${'main, v1.0.0'}
       ${[trackedContextGid(1), trackedContextGid(2), trackedContextGid(3)]} | ${'main, develop +1 more'}
-    `(
-      'shows "$expectedText" when "$selectedRefs" are selected',
-      async ({ selectedRefs, expectedText }) => {
+    `('when "$selectedRefs" are selected', ({ selectedRefs, expectedText }) => {
+      beforeEach(async () => {
         await clickDropdownItem(...selectedRefs);
+      });
 
+      it(`shows "${expectedText}"`, () => {
         expect(findViewText()).toBe(expectedText);
-      },
-    );
+      });
+    });
   });
 
   describe('token value', () => {
-    it('sets `data` to `null` when token is active', async () => {
-      createWrapper({
-        active: true,
-        value: {
-          data: [
-            {
-              id: trackedContextGid(1),
-              name: 'main',
-              refType: 'BRANCH',
-            },
-            {
-              id: trackedContextGid(2),
-              name: 'develop',
-              refType: 'BRANCH',
-            },
-          ],
-        },
+    describe('when token is active', () => {
+      beforeEach(async () => {
+        createWrapper({
+          active: true,
+          value: {
+            data: [
+              {
+                id: trackedContextGid(1),
+                name: 'main',
+                refType: 'BRANCH',
+              },
+              {
+                id: trackedContextGid(2),
+                name: 'develop',
+                refType: 'BRANCH',
+              },
+            ],
+          },
+        });
+        await waitForPromises();
       });
-      await waitForPromises();
 
-      expect(findFilteredSearchToken().props('value')).toEqual({
-        data: null,
+      it('sets `data` to `null`', () => {
+        expect(findFilteredSearchToken().props('value')).toEqual({
+          data: null,
+        });
       });
     });
 
-    it('sets `data` to selected refs when token is not active', async () => {
-      const selectedRefs = [
-        { id: trackedContextGid(1), name: 'main', refType: 'BRANCH' },
-        {
-          id: trackedContextGid(2),
-          name: 'develop',
-          refType: 'BRANCH',
-        },
-      ];
-      createWrapper({ active: false, value: { data: selectedRefs } });
-      await waitForPromises();
+    describe('when token is not active', () => {
+      let selectedRefs;
 
-      expect(findFilteredSearchToken().props('value')).toEqual({
-        data: selectedRefs,
+      beforeEach(async () => {
+        selectedRefs = [
+          { id: trackedContextGid(1), name: 'main', refType: 'BRANCH' },
+          {
+            id: trackedContextGid(2),
+            name: 'develop',
+            refType: 'BRANCH',
+          },
+        ];
+        createWrapper({ active: false, value: { data: selectedRefs } });
+        await waitForPromises();
+      });
+
+      it('sets `data` to selected refs', () => {
+        expect(findFilteredSearchToken().props('value')).toEqual({
+          data: selectedRefs,
+        });
       });
     });
   });
@@ -656,13 +722,17 @@ describe('TrackedRefToken', () => {
       expect(findFilteredSearchToken().props('multiSelectValues')).toEqual(selectedRefs);
     });
 
-    it('initializes with default branch when provided via `value` data', async () => {
-      createWrapper({ value: { data: [mockDefaultBranchContext] } });
-      await waitForPromises();
+    describe('when provided via `value` data', () => {
+      beforeEach(async () => {
+        createWrapper({ value: { data: [mockDefaultBranchContext] } });
+        await waitForPromises();
+      });
 
-      expect(findFilteredSearchToken().props('multiSelectValues')).toEqual([
-        mockDefaultBranchContext,
-      ]);
+      it('initializes with default branch', () => {
+        expect(findFilteredSearchToken().props('multiSelectValues')).toEqual([
+          mockDefaultBranchContext,
+        ]);
+      });
     });
   });
 
@@ -694,20 +764,23 @@ describe('TrackedRefToken', () => {
       expect(findFilteredSearchToken().props('multiSelectValues')).not.toContainEqual(staleRef);
     });
 
-    it('resets to `ALL_ID` when all selected refs become stale', async () => {
-      const staleRef = {
-        id: trackedContextGid(999),
-        name: 'stale-branch',
-        refType: 'BRANCH',
-      };
-      createWrapper({
-        value: { data: [staleRef] },
-        provide: { defaultBranchContext: null },
+    describe('when all selected refs become stale', () => {
+      beforeEach(async () => {
+        const staleRef = {
+          id: trackedContextGid(999),
+          name: 'stale-branch',
+          refType: 'BRANCH',
+        };
+        createWrapper({
+          value: { data: [staleRef] },
+          provide: { defaultBranchContext: null },
+        });
+        await waitForPromises();
       });
 
-      await waitForPromises();
-
-      expect(findFilteredSearchToken().props('multiSelectValues')).toEqual([ALL_ID]);
+      it('resets to `ALL_ID`', () => {
+        expect(findFilteredSearchToken().props('multiSelectValues')).toEqual([ALL_ID]);
+      });
     });
   });
 });

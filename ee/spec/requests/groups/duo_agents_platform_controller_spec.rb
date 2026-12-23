@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Groups::DuoAgentsPlatform', :saas_gitlab_com_subscriptions, feature_category: :workflow_catalog do
+RSpec.describe 'Groups::DuoAgentsPlatform', :saas_gitlab_com_subscriptions, feature_category: :ai_catalog_curation do
   let_it_be(:developer) { create(:user, :with_namespace) }
   let_it_be(:reporter) { create(:user, :with_namespace) }
   let_it_be(:guest) { create(:user, :with_namespace) }
@@ -62,7 +62,115 @@ RSpec.describe 'Groups::DuoAgentsPlatform', :saas_gitlab_com_subscriptions, feat
       it 'pushes feature flags to frontend' do
         get group_automate_flows_path(group)
 
-        expect(response.body).to include('aiCatalogThirdPartyFlows')
+        expect(response.body).to have_pushed_frontend_feature_flags(
+          aiCatalogThirdPartyFlows: true,
+          aiCatalogFlowAgentReferences: true
+        )
+      end
+
+      context 'when ai_catalog_group_inherited_consumers is enabled for another group' do
+        before do
+          stub_feature_flags(ai_catalog_group_inherited_consumers: create(:group))
+        end
+
+        it 'does not push the flag for this group' do
+          get group_automate_flows_path(group)
+
+          expect(response.body).to have_pushed_frontend_feature_flags(aiCatalogGroupInheritedConsumers: false)
+        end
+      end
+
+      it 'pushes ai_catalog_group_inherited_consumers scoped to the group' do
+        stub_feature_flags(ai_catalog_group_inherited_consumers: group)
+
+        get group_automate_flows_path(group)
+
+        expect(response.body).to have_pushed_frontend_feature_flags(aiCatalogGroupInheritedConsumers: true)
+      end
+
+      context 'when dap_software_factory is enabled for another group' do
+        before do
+          stub_feature_flags(dap_software_factory: create(:group))
+        end
+
+        it 'does not push the flag for this group' do
+          get group_automate_flows_path(group)
+
+          expect(response.body).to have_pushed_frontend_feature_flags(dapSoftwareFactory: false)
+        end
+      end
+
+      context 'when dap_software_factory is enabled for a project of the group only' do
+        before do
+          stub_feature_flags(dap_software_factory: create(:project, group: group))
+        end
+
+        it 'does not push the flag for this group' do
+          get group_automate_flows_path(group)
+
+          expect(response.body).to have_pushed_frontend_feature_flags(dapSoftwareFactory: false)
+        end
+      end
+
+      it 'pushes dap_software_factory scoped to the group' do
+        stub_feature_flags(dap_software_factory: group)
+
+        get group_automate_flows_path(group)
+
+        expect(response.body).to have_pushed_frontend_feature_flags(dapSoftwareFactory: true)
+      end
+
+      context 'when ai_catalog_flow_agent_references is enabled for another group' do
+        before do
+          stub_feature_flags(ai_catalog_flow_agent_references: create(:group))
+        end
+
+        it 'does not push the flag for this group' do
+          get group_automate_flows_path(group)
+
+          expect(response.body).to have_pushed_frontend_feature_flags(aiCatalogFlowAgentReferences: false)
+        end
+      end
+
+      it 'pushes ai_catalog_flow_agent_references scoped to the group' do
+        stub_feature_flags(ai_catalog_flow_agent_references: group)
+
+        get group_automate_flows_path(group)
+
+        expect(response.body).to have_pushed_frontend_feature_flags(aiCatalogFlowAgentReferences: true)
+      end
+
+      it 'pushes ai_catalog_flow_variables scoped to the group' do
+        stub_feature_flags(ai_catalog_flow_variables: group)
+
+        get group_automate_flows_path(group)
+
+        expect(response.body).to have_pushed_frontend_feature_flags(aiCatalogFlowVariables: true)
+      end
+
+      context 'when ai_catalog_flow_variables is enabled for another group' do
+        before do
+          stub_feature_flags(ai_catalog_flow_variables: create(:group))
+        end
+
+        it 'does not push the flag for this group' do
+          get group_automate_flows_path(group)
+
+          expect(response.body).to have_pushed_frontend_feature_flags(aiCatalogFlowVariables: false)
+        end
+      end
+
+      context 'when experiment and beta features are not available for the group' do
+        before do
+          allow(::Gitlab::Llm::StageCheck).to receive(:available?)
+            .with(group, :ai_catalog_flow_agent_references).and_return(false)
+        end
+
+        it 'does not push ai_catalog_flow_agent_references' do
+          get group_automate_flows_path(group)
+
+          expect(response.body).to have_pushed_frontend_feature_flags(aiCatalogFlowAgentReferences: false)
+        end
       end
     end
 
@@ -81,35 +189,22 @@ RSpec.describe 'Groups::DuoAgentsPlatform', :saas_gitlab_com_subscriptions, feat
         allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(group, :ai_catalog).and_return(false)
       end
 
-      it 'renders the agents page because ai_catalog_public_explore is enabled' do
+      it 'renders the agents page' do
         get group_automate_agents_path(group)
 
         expect(response).to have_gitlab_http_status(:ok)
-      end
-
-      context 'when ai_catalog_public_explore is disabled' do
-        before do
-          stub_feature_flags(ai_catalog_public_explore: false)
-        end
-
-        it 'returns a 404' do
-          get group_automate_agents_path(group)
-
-          expect(response).to have_gitlab_http_status(:not_found)
-        end
       end
     end
 
     context 'when duo_features_enabled is false' do
       before do
-        stub_feature_flags(ai_catalog_public_explore: false)
         group.namespace_settings.update!(duo_features_enabled: false)
       end
 
-      it 'returns a 404' do
+      it 'renders the agents page' do
         get group_automate_agents_path(group)
 
-        expect(response).to have_gitlab_http_status(:not_found)
+        expect(response).to have_gitlab_http_status(:ok)
       end
     end
 
@@ -161,19 +256,6 @@ RSpec.describe 'Groups::DuoAgentsPlatform', :saas_gitlab_com_subscriptions, feat
           get group_automate_flows_path(group)
 
           expect(response).to have_gitlab_http_status(:ok)
-        end
-
-        context 'when the AI catalog is not available' do
-          before do
-            stub_feature_flags(ai_catalog_public_explore: false)
-            allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(group, :ai_catalog).and_return(false)
-          end
-
-          it 'returns a 404' do
-            get group_automate_flows_path(group)
-
-            expect(response).to have_gitlab_http_status(:not_found)
-          end
         end
       end
 

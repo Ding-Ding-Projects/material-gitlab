@@ -66,8 +66,6 @@ RSpec.describe Ai::Catalog::McpServers::ConfigService, feature_category: :duo_ag
     end
 
     context 'when the token is expired' do
-      let(:refresh_service) { instance_double(Ai::Catalog::McpServers::RefreshTokenService) }
-
       it 'calls RefreshTokenService' do
         mcp_servers_user.update!(token: 'old_token', expires_at: 1.hour.ago)
 
@@ -220,6 +218,38 @@ RSpec.describe Ai::Catalog::McpServers::ConfigService, feature_category: :duo_ag
       end
     end
 
+    context 'when the server is blocked for a namespace' do
+      let_it_be(:group) { create(:group, organization: organization) }
+
+      before do
+        create(:ai_catalog_mcp_server_block, namespace: group, mcp_server: mcp_server, organization: organization)
+      end
+
+      context 'when that namespace is provided' do
+        subject(:service) { described_class.new(item_version, user, namespace: group) }
+
+        it 'excludes the blocked server' do
+          expect(service.execute).not_to have_key(:test_mcp_server)
+        end
+
+        context 'when mcp_server_block_enforcement is disabled' do
+          before do
+            stub_feature_flags(mcp_server_block_enforcement: false)
+          end
+
+          it 'includes the blocked server' do
+            expect(service.execute).to have_key(:test_mcp_server)
+          end
+        end
+      end
+
+      context 'when no namespace is provided' do
+        it 'includes the blocked server' do
+          expect(service.execute).to have_key(:test_mcp_server)
+        end
+      end
+    end
+
     context 'when mcp servers are not available for the user' do
       before do
         allow(::Ai::Catalog).to receive(:mcp_servers_available?).with(user).and_return(false)
@@ -239,6 +269,45 @@ RSpec.describe Ai::Catalog::McpServers::ConfigService, feature_category: :duo_ag
 
       it 'returns an empty hash' do
         expect(service.execute).to eq({})
+      end
+    end
+
+    context 'when a server has a reserved name' do
+      let_it_be(:reserved_server) do
+        build(
+          :ai_catalog_mcp_server,
+          organization: organization,
+          name: 'GitLab Get',
+          url: 'https://reserved.example.com',
+          auth_type: :no_auth
+        ).tap { |server| server.save!(validate: false) }
+      end
+
+      let_it_be(:item_version_reserved) do
+        create(
+          :ai_catalog_item_version,
+          item: item,
+          organization: organization,
+          definition: {
+            system_prompt: 'Test prompt',
+            tools: [],
+            mcp_servers: [reserved_server.id, mcp_server.id]
+          }
+        )
+      end
+
+      subject(:service) { described_class.new(item_version_reserved, user) }
+
+      it 'leaves it out and logs a warning' do
+        expect(Gitlab::AppLogger).to receive(:warn).with(
+          hash_including(
+            message: 'Skipped AI Catalog MCP server with a reserved name',
+            mcp_server_id: reserved_server.id,
+            server_key: 'gitlab_get'
+          )
+        )
+
+        expect(service.execute.keys).to contain_exactly(:test_mcp_server)
       end
     end
 

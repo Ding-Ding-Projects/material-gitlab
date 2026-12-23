@@ -217,6 +217,79 @@ RSpec.describe Ci::Runners::GetUsageService, :click_house, feature_category: :fl
         )
       end
     end
+
+    context 'when one runner ran builds for two projects on the same day' do
+      let(:scope) { project1 }
+      let(:builds) do
+        [
+          create_build(group_runners.first, builds_finished_at, 10.minutes, project: project1),
+          create_build(group_runners.first, builds_finished_at, 20.minutes, project: project2)
+        ]
+      end
+
+      before do
+        ClickHouse::Client.execute('OPTIMIZE TABLE ci_used_minutes_by_runner_daily FINAL', :main)
+      end
+
+      it 'exports usage data of the scoped project only' do
+        expect(data).to contain_exactly(
+          { 'runner_id_bucket' => group_runners.first.id, 'count_builds' => 1, 'total_duration_in_mins' => 10 }
+        )
+      end
+    end
+  end
+
+  describe 'ClickHouse query attribution' do
+    let(:captured_log_comment) do
+      comment = nil
+
+      allow(::ClickHouse::Client).to receive(:select).and_wrap_original do |original, *args|
+        comment = ::Gitlab::Json::SafeParser.parse(::ClickHouse::HttpClient.log_comment)
+        original.call(*args)
+      end
+
+      result
+
+      comment
+    end
+
+    context 'when scope is a subgroup' do
+      let_it_be(:root_group) { create(:group) }
+      let_it_be(:subgroup) { create(:group, parent: root_group) }
+      let_it_be(:user) { create(:user, maintainer_of: subgroup) }
+      let(:scope) { subgroup }
+
+      before do
+        stub_licensed_features(runner_performance_insights_for_namespace: true)
+      end
+
+      it 'attributes the query to the root namespace, not the queried subgroup', :aggregate_failures do
+        expect(captured_log_comment).to include('root_namespace_id' => root_group.id)
+        expect(captured_log_comment).not_to include('root_namespace_id' => subgroup.id)
+      end
+    end
+
+    context 'when scope is a project' do
+      let_it_be(:user) { create(:user, maintainer_of: group) }
+      let(:scope) { project1 }
+
+      before do
+        stub_licensed_features(runner_performance_insights_for_namespace: true)
+      end
+
+      it 'attributes the query to the project root namespace' do
+        expect(captured_log_comment).to include('root_namespace_id' => project1.root_ancestor.id)
+      end
+    end
+
+    context 'when scope is nil', :enable_admin_mode do
+      let_it_be(:user) { create(:admin) }
+      let(:scope) { nil }
+
+      it 'does not attribute the query to a namespace' do
+        expect(captured_log_comment).not_to have_key('root_namespace_id')
+      end
+    end
   end
 
   def create_build(runner, finished_at, duration, status: :success, project: project1)

@@ -1,6 +1,6 @@
 ---
 stage: Application Security Testing
-group: Static Analysis
+group: Code Scanning
 info: Any user with at least the Maintainer role can merge updates to this content. For details, see <https://docs.gitlab.com/development/development_processes/#development-guidelines-review>.
 title: Sec section development guidelines
 ---
@@ -166,3 +166,7 @@ to remap DB records previously generated with the legacy analyzers to those gene
 For security scanning and license compliance features that use the Package Metadata Database (PMDB), you need to set up PMDB synchronization in your development environment.
 
 See the [Package Metadata Synchronization guide](https://gitlab-org.gitlab.io/gitlab-development-kit/howto/package_metadata_synchronization/) in the GDK documentation for detailed setup instructions.
+
+For how GitLab synchronizes malware advisories (GLAM) into the instance, see [Malware advisory synchronization](malware_advisory_sync.md).
+
+For how the dependency firewall checks packages restored from the CI/CD cache, and how to add a package manager to that check, see [Dependency firewall cache check](dependency_firewall_cache_check.md).

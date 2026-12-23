@@ -1,7 +1,8 @@
 ---
 stage: Plan
-group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Work Items
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
+description: REST API to retrieve to-do items and mark them as done.
 title: GitLab To-Do List API
 ---
 
@@ -16,9 +17,26 @@ Use this API to interact with [to-do items](../user/todos.md).
 
 ## List all to-do items
 
+{{< history >}}
+
+- Rate limit [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/265469) in GitLab 19.6 [with a feature flag](../administration/feature_flags/_index.md) named `todos_list_api_rate_limit`. Disabled by default.
+- `review_approved` and `review_changes_requested` values for `action` [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/265564) in GitLab 19.6 [with a flag](../administration/feature_flags/_index.md) named `review_decision_todo_actions`. Disabled by default.
+- Feature flag `review_decision_todo_actions` [removed](https://gitlab.com/gitlab-org/gitlab/-/work_items/636546) in GitLab 19.8. The `review_approved` and `review_changes_requested` values for `action` now depend on the [feature flag](../administration/feature_flags/_index.md) named `ordered_review_decisions`, which is [enabled on GitLab.com](https://gitlab.com/gitlab-org/gitlab/-/work_items/642606) and disabled by default on GitLab Self-Managed and GitLab Dedicated.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of the rate limit and of the `review_approved` and `review_changes_requested` values for `action` is controlled by feature flags. For more information, see the history.
+
 Lists all to-do items. When no filter is applied, it
 returns all pending to-do items for the current user. Different filters allow the
 user to refine the request.
+
+This endpoint is rate limited for each user. The default is 300 requests
+every minute, configurable with the `todos_list_api_limit`
+[application setting](settings.md). Set the limit to `0` to turn it off.
+After you reach the limit, you receive
+[`429 Too Many Requests`](rest/troubleshooting.md#status-codes).
 
 ```plaintext
 GET /todos
@@ -28,12 +46,16 @@ Parameters:
 
 | Attribute | Type | Required | Description                                                                                                                                                                                        |
 | --------- | ---- | -------- |----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `action` | string | no | The action to be filtered. Can be `assigned`, `mentioned`, `build_failed`, `marked`, `approval_required`, `unmergeable`, `directly_addressed`, `merge_train_removed` or `member_access_requested`. |
+| `action` | string | no | The action to be filtered.[^action-values] |
 | `author_id` | integer | no | The ID of an author                                                                                                                                                                                |
 | `project_id` | integer | no | The ID of a project                                                                                                                                                                                |
 | `group_id` | integer | no | The ID of a group                                                                                                                                                                                  |
 | `state` | string | no | The state of the to-do item. Can be either `pending` or `done`                                                                                                                                     |
-| `type` | string | no | The type of to-do item. Can be either `Issue`, `MergeRequest`, `Commit`, `Epic`, `DesignManagement::Design`, `AlertManagement::Alert`, `Project`, `Namespace`, `Vulnerability` or `WikiPage::Meta`  |
+| `type` | string | no | The type of to-do item.[^to-do-item-type] |
+{.sortable}
+
+[^action-values]: Values can be one of `assigned`, `mentioned`, `build_failed`, `marked`, `approval_required`, `unmergeable`, `directly_addressed`, `merge_train_removed`, `review_requested`, `member_access_requested`, `review_submitted`, `review_approved`, `review_changes_requested`, `okr_checkin_requested`, `added_approver`, `ssh_key_expired`, `ssh_key_expiring_soon`, `duo_pro_access_granted`, `duo_enterprise_access_granted`, `duo_core_access_granted`, `duo_workflow_input_required`, `transfer_failed`, or `orbit_access_granted`.
+[^to-do-item-type]: Values can be one of `Issue`, `MergeRequest`, `Commit`, `Epic`, `DesignManagement::Design`, `AlertManagement::Alert`, `Project`, `Namespace`, `Vulnerability`, `WikiPage::Meta`, `WorkItem`, `Key`, `User`, `ComplianceManagement::Projects::ComplianceViolation`, or `Ai::DuoWorkflows::Workflow`.
 
 ```shell
 curl --request GET \

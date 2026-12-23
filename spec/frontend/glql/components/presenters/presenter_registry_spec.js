@@ -6,16 +6,21 @@ import CiItemPresenter from '~/glql/components/presenters/ci_item.vue';
 import CiStatusPresenter from '~/glql/components/presenters/ci_status.vue';
 import CodePresenter from '~/glql/components/presenters/code.vue';
 import CollectionPresenter from '~/glql/components/presenters/collection.vue';
+import DateBucketPresenter from '~/glql/components/presenters/date_bucket.vue';
+import TierBandPresenter from '~/glql/components/presenters/tier_band.vue';
 import DurationPresenter from '~/glql/components/presenters/duration.vue';
-import DurationMsPresenter from '~/glql/components/presenters/duration_ms.vue';
+import TrendPresenter from '~/glql/components/presenters/trend.vue';
 import HtmlPresenter from '~/glql/components/presenters/html.vue';
 import IssuablePresenter from '~/glql/components/presenters/issuable.vue';
 import LabelPresenter from '~/glql/components/presenters/label.vue';
 import LinkPresenter from '~/glql/components/presenters/link.vue';
 import MilestonePresenter from '~/glql/components/presenters/milestone.vue';
 import NamedTextPresenter from '~/glql/components/presenters/named_text.vue';
+import EnvironmentPresenter from '~/glql/components/presenters/environment.vue';
 import NullPresenter from '~/glql/components/presenters/null.vue';
 import NumberPresenter from '~/glql/components/presenters/number.vue';
+import CreditsPresenter from '~/glql/components/presenters/credits.vue';
+import RatioPresenter from '~/glql/components/presenters/ratio.vue';
 import PercentagePresenter from '~/glql/components/presenters/percentage.vue';
 import ProjectPresenter from '~/glql/components/presenters/project.vue';
 import StatePresenter from '~/glql/components/presenters/state.vue';
@@ -37,6 +42,8 @@ import {
   MOCK_CI_STAGE,
   MOCK_DIMENSIONS,
   MOCK_DUO_USAGE_EVENTS_DIMENSIONS,
+  MOCK_DUO_MODEL,
+  MOCK_ENVIRONMENT,
   MOCK_EPIC,
   MOCK_GROUP,
   MOCK_ISSUE,
@@ -59,37 +66,48 @@ const MOCK_LINK = { title: 'title', webUrl: 'url' };
 
 describe('presenter_registry', () => {
   describe('presenterFor', () => {
-    it('returns NullPresenter when the resolved field is null', () => {
-      expect(presenterFor({ key: null }, 'key')).toBe(NullPresenter);
+    describe('when the resolved field is null', () => {
+      it('returns NullPresenter', () => {
+        expect(presenterFor({ key: null }, 'key')).toBe(NullPresenter);
+      });
+    });
+
+    it.each([
+      ['a known change', { __typename: '__Trend', text: '5%', variant: 'success' }],
+      ['an unknown change', { __typename: '__Trend' }],
+    ])('resolves a trend holding %s to TrendPresenter by its type', (_, trend) => {
+      expect(presenterFor({ __trend: trend }, '__trend')).toBe(TrendPresenter);
     });
 
     describe('typename dispatch (primitive / object types)', () => {
       it.each`
-        dataType       | field                   | presenter
-        ${'string'}    | ${'text'}               | ${TextPresenter}
-        ${'number'}    | ${100}                  | ${TextPresenter}
-        ${'boolean'}   | ${true}                 | ${BoolPresenter}
-        ${'object'}    | ${MOCK_LINK}            | ${LinkPresenter}
-        ${'date'}      | ${'2021-01-01'}         | ${TimePresenter}
-        ${'user'}      | ${MOCK_USER}            | ${UserPresenter}
-        ${'user'}      | ${MOCK_MR_AUTHOR}       | ${UserPresenter}
-        ${'users'}     | ${MOCK_ASSIGNEES}       | ${CollectionPresenter}
-        ${'users'}     | ${MOCK_MR_ASSIGNEES}    | ${CollectionPresenter}
-        ${'users'}     | ${MOCK_MR_REVIEWERS}    | ${CollectionPresenter}
-        ${'label'}     | ${MOCK_LABELS.nodes[0]} | ${LabelPresenter}
-        ${'labels'}    | ${MOCK_LABELS}          | ${CollectionPresenter}
-        ${'milestone'} | ${MOCK_MILESTONE}       | ${MilestonePresenter}
-        ${'issue'}     | ${MOCK_ISSUE}           | ${IssuablePresenter}
-        ${'work_item'} | ${MOCK_WORK_ITEM}       | ${IssuablePresenter}
-        ${'epic'}      | ${MOCK_EPIC}            | ${IssuablePresenter}
-        ${'iteration'} | ${MOCK_ITERATION}       | ${IterationPresenter}
-        ${'status'}    | ${MOCK_STATUS}          | ${StatusPresenter}
-        ${'type'}      | ${MOCK_WORK_ITEM_TYPE}  | ${TypePresenter}
-        ${'pipeline'}  | ${MOCK_PIPELINE}        | ${CiItemPresenter}
-        ${'job'}       | ${MOCK_JOB}             | ${CiItemPresenter}
-        ${'stage'}     | ${MOCK_CI_STAGE}        | ${NamedTextPresenter}
-        ${'project'}   | ${MOCK_PROJECT}         | ${ProjectPresenter}
-        ${'group'}     | ${MOCK_GROUP}           | ${LinkPresenter}
+        dataType         | field                   | presenter
+        ${'string'}      | ${'text'}               | ${TextPresenter}
+        ${'number'}      | ${100}                  | ${TextPresenter}
+        ${'boolean'}     | ${true}                 | ${BoolPresenter}
+        ${'object'}      | ${MOCK_LINK}            | ${LinkPresenter}
+        ${'date'}        | ${'2021-01-01'}         | ${TimePresenter}
+        ${'user'}        | ${MOCK_USER}            | ${UserPresenter}
+        ${'user'}        | ${MOCK_MR_AUTHOR}       | ${UserPresenter}
+        ${'users'}       | ${MOCK_ASSIGNEES}       | ${CollectionPresenter}
+        ${'users'}       | ${MOCK_MR_ASSIGNEES}    | ${CollectionPresenter}
+        ${'users'}       | ${MOCK_MR_REVIEWERS}    | ${CollectionPresenter}
+        ${'label'}       | ${MOCK_LABELS.nodes[0]} | ${LabelPresenter}
+        ${'labels'}      | ${MOCK_LABELS}          | ${CollectionPresenter}
+        ${'milestone'}   | ${MOCK_MILESTONE}       | ${MilestonePresenter}
+        ${'issue'}       | ${MOCK_ISSUE}           | ${IssuablePresenter}
+        ${'work_item'}   | ${MOCK_WORK_ITEM}       | ${IssuablePresenter}
+        ${'epic'}        | ${MOCK_EPIC}            | ${IssuablePresenter}
+        ${'iteration'}   | ${MOCK_ITERATION}       | ${IterationPresenter}
+        ${'status'}      | ${MOCK_STATUS}          | ${StatusPresenter}
+        ${'type'}        | ${MOCK_WORK_ITEM_TYPE}  | ${TypePresenter}
+        ${'pipeline'}    | ${MOCK_PIPELINE}        | ${CiItemPresenter}
+        ${'job'}         | ${MOCK_JOB}             | ${CiItemPresenter}
+        ${'stage'}       | ${MOCK_CI_STAGE}        | ${NamedTextPresenter}
+        ${'project'}     | ${MOCK_PROJECT}         | ${ProjectPresenter}
+        ${'group'}       | ${MOCK_GROUP}           | ${LinkPresenter}
+        ${'model'}       | ${MOCK_DUO_MODEL}       | ${NamedTextPresenter}
+        ${'environment'} | ${MOCK_ENVIRONMENT}     | ${EnvironmentPresenter}
       `('resolves $dataType to the matching presenter', ({ field, presenter }) => {
         expect(presenterFor({ key: field }, 'key')).toBe(presenter);
       });
@@ -97,35 +115,85 @@ describe('presenter_registry', () => {
 
     describe('field-key dispatch', () => {
       it.each`
-        fieldKey                      | field            | presenter
-        ${'user'}                     | ${MOCK_USER}     | ${UserPresenter}
-        ${'health'}                   | ${'onTrack'}     | ${HealthPresenter}
-        ${'healthStatus'}             | ${'onTrack'}     | ${HealthPresenter}
-        ${'state'}                    | ${'opened'}      | ${StatePresenter}
-        ${'lastComment'}              | ${'lastComment'} | ${HtmlPresenter}
-        ${'type'}                     | ${'TASK'}        | ${TypePresenter}
-        ${'duration'}                 | ${3600}          | ${DurationPresenter}
-        ${'webPath'}                  | ${'/foo'}        | ${UrlPresenter}
-        ${'shortSha'}                 | ${'abc123'}      | ${CodePresenter}
-        ${'refName'}                  | ${'main'}        | ${CodePresenter}
-        ${'acceptanceRate'}           | ${0.75}          | ${PercentagePresenter}
-        ${'successRate'}              | ${0.95}          | ${PercentagePresenter}
-        ${'failureRate'}              | ${0.04}          | ${PercentagePresenter}
-        ${'canceledRate'}             | ${0.005}         | ${PercentagePresenter}
-        ${'skippedRate'}              | ${0.001}         | ${PercentagePresenter}
-        ${'acceptedCount'}            | ${1234}          | ${NumberPresenter}
-        ${'rejectedCount'}            | ${567}           | ${NumberPresenter}
-        ${'shownCount'}               | ${1801}          | ${NumberPresenter}
-        ${'totalCount'}               | ${10000}         | ${NumberPresenter}
-        ${'usersCount'}               | ${42}            | ${NumberPresenter}
-        ${'suggestionSizeSum'}        | ${500000}        | ${NumberPresenter}
-        ${'throughputCount'}          | ${25}            | ${NumberPresenter}
-        ${'featuresCount'}            | ${3}             | ${NumberPresenter}
-        ${'returningUsersCount'}      | ${12}            | ${NumberPresenter}
-        ${'previousPeriodUsersCount'} | ${8}             | ${NumberPresenter}
-        ${'durationQuantile'}         | ${3661}          | ${DurationPresenter}
-        ${'timeToMergeQuantile'}      | ${250000}        | ${DurationMsPresenter}
-        ${'queuedDuration'}           | ${90}            | ${DurationPresenter}
+        fieldKey                          | field            | presenter
+        ${'user'}                         | ${MOCK_USER}     | ${UserPresenter}
+        ${'health'}                       | ${'onTrack'}     | ${HealthPresenter}
+        ${'healthStatus'}                 | ${'onTrack'}     | ${HealthPresenter}
+        ${'state'}                        | ${'opened'}      | ${StatePresenter}
+        ${'lastComment'}                  | ${'lastComment'} | ${HtmlPresenter}
+        ${'type'}                         | ${'TASK'}        | ${TypePresenter}
+        ${'duration'}                     | ${3600}          | ${DurationPresenter}
+        ${'webPath'}                      | ${'/foo'}        | ${UrlPresenter}
+        ${'shortSha'}                     | ${'abc123'}      | ${CodePresenter}
+        ${'refName'}                      | ${'main'}        | ${CodePresenter}
+        ${'acceptanceRate'}               | ${0.75}          | ${PercentagePresenter}
+        ${'successRate'}                  | ${0.95}          | ${PercentagePresenter}
+        ${'failureRate'}                  | ${0.04}          | ${PercentagePresenter}
+        ${'canceledRate'}                 | ${0.005}         | ${PercentagePresenter}
+        ${'skippedRate'}                  | ${0.001}         | ${PercentagePresenter}
+        ${'acceptedCount'}                | ${1234}          | ${NumberPresenter}
+        ${'rejectedCount'}                | ${567}           | ${NumberPresenter}
+        ${'shownCount'}                   | ${1801}          | ${NumberPresenter}
+        ${'totalCount'}                   | ${10000}         | ${NumberPresenter}
+        ${'usersCount'}                   | ${42}            | ${NumberPresenter}
+        ${'suggestionSizeSum'}            | ${500000}        | ${NumberPresenter}
+        ${'throughputCount'}              | ${25}            | ${NumberPresenter}
+        ${'featuresCount'}                | ${3}             | ${NumberPresenter}
+        ${'returningUsersCount'}          | ${12}            | ${NumberPresenter}
+        ${'previousPeriodUsersCount'}     | ${8}             | ${NumberPresenter}
+        ${'durationQuantile'}             | ${3661}          | ${DurationPresenter}
+        ${'timeToMergeQuantile'}          | ${250}           | ${DurationPresenter}
+        ${'timeToMergeMean'}              | ${90}            | ${DurationPresenter}
+        ${'timeToMergeMin'}               | ${30}            | ${DurationPresenter}
+        ${'timeToMergeMax'}               | ${3600}          | ${DurationPresenter}
+        ${'timeToMergeSum'}               | ${3661}          | ${DurationPresenter}
+        ${'queuedDuration'}               | ${90}            | ${DurationPresenter}
+        ${'completionRate'}               | ${0.6}           | ${PercentagePresenter}
+        ${'finishedCount'}                | ${789}           | ${NumberPresenter}
+        ${'durationMean'}                 | ${90}            | ${DurationPresenter}
+        ${'durationMin'}                  | ${30}            | ${DurationPresenter}
+        ${'durationMax'}                  | ${3600}          | ${DurationPresenter}
+        ${'durationSum'}                  | ${3661}          | ${DurationPresenter}
+        ${'projectsCount'}                | ${5}             | ${NumberPresenter}
+        ${'creditsUsedMin'}               | ${0.25}          | ${CreditsPresenter}
+        ${'creditsUsedMax'}               | ${41.36}         | ${CreditsPresenter}
+        ${'creditsUsedMean'}              | ${18.456}        | ${CreditsPresenter}
+        ${'creditsUsedSum'}               | ${2214.77}       | ${CreditsPresenter}
+        ${'creditsUsedQuantile'}          | ${19.12}         | ${CreditsPresenter}
+        ${'creditsPerMergedMrRatio'}      | ${543.35}        | ${CreditsPresenter}
+        ${'authorsCount'}                 | ${1234}          | ${NumberPresenter}
+        ${'mergedPerAuthorRatio'}         | ${3.24}          | ${RatioPresenter}
+        ${'deploymentCount'}              | ${47}            | ${NumberPresenter}
+        ${'deploymentFrequency'}          | ${6.71}          | ${NumberPresenter}
+        ${'changeFailureRate'}            | ${0.03}          | ${PercentagePresenter}
+        ${'leadTimeForChangesQuantile'}   | ${18058}         | ${DurationPresenter}
+        ${'timeToRestoreServiceQuantile'} | ${3600}          | ${DurationPresenter}
+        ${'flowTypesCount'}               | ${3}             | ${NumberPresenter}
+        ${'joinedUsersCount'}             | ${6}             | ${NumberPresenter}
+        ${'churnedUsersCount'}            | ${3}             | ${NumberPresenter}
+        ${'sessionsCount'}                | ${14}            | ${NumberPresenter}
+        ${'writeSessionsCount'}           | ${5}             | ${NumberPresenter}
+        ${'readOnlySessionsCount'}        | ${9}             | ${NumberPresenter}
+        ${'createdMrCountMin'}            | ${0}             | ${NumberPresenter}
+        ${'createdMrCountMax'}            | ${4}             | ${NumberPresenter}
+        ${'createdMrCountMean'}           | ${1.5}           | ${NumberPresenter}
+        ${'createdMrCountSum'}            | ${37}            | ${NumberPresenter}
+        ${'createdMrCountQuantile'}       | ${2}             | ${NumberPresenter}
+        ${'mergedMrCountMin'}             | ${0}             | ${NumberPresenter}
+        ${'mergedMrCountMax'}             | ${4}             | ${NumberPresenter}
+        ${'mergedMrCountMean'}            | ${1.5}           | ${NumberPresenter}
+        ${'mergedMrCountSum'}             | ${37}            | ${NumberPresenter}
+        ${'mergedMrCountQuantile'}        | ${2}             | ${NumberPresenter}
+        ${'closedMrCountMin'}             | ${0}             | ${NumberPresenter}
+        ${'closedMrCountMax'}             | ${4}             | ${NumberPresenter}
+        ${'closedMrCountMean'}            | ${1.5}           | ${NumberPresenter}
+        ${'closedMrCountSum'}             | ${37}            | ${NumberPresenter}
+        ${'closedMrCountQuantile'}        | ${2}             | ${NumberPresenter}
+        ${'openMrCountMin'}               | ${0}             | ${NumberPresenter}
+        ${'openMrCountMax'}               | ${4}             | ${NumberPresenter}
+        ${'openMrCountMean'}              | ${1.5}           | ${NumberPresenter}
+        ${'openMrCountSum'}               | ${37}            | ${NumberPresenter}
+        ${'openMrCountQuantile'}          | ${2}             | ${NumberPresenter}
       `(
         'resolves field key $fieldKey to the matching presenter',
         ({ fieldKey, field, presenter }) => {
@@ -162,6 +230,15 @@ describe('presenter_registry', () => {
         );
       });
 
+      it('renders status on Duo workflows dimensions as plain text', () => {
+        expect(
+          presenterFor(
+            { __typename: 'DuoWorkflowsAggregationResponseDimensions', status: 'finished' },
+            'status',
+          ),
+        ).toBe(TextPresenter);
+      });
+
       it('resolves user on analytics dimensions to UserAvatarPresenter', () => {
         expect(presenterFor({ ...MOCK_DIMENSIONS, user: MOCK_USER }, 'user')).toBe(
           UserAvatarPresenter,
@@ -170,6 +247,33 @@ describe('presenter_registry', () => {
 
       it('resolves user on Duo usage events dimensions to UserAvatarPresenter', () => {
         expect(presenterFor(MOCK_DUO_USAGE_EVENTS_DIMENSIONS, 'user')).toBe(UserAvatarPresenter);
+      });
+
+      it('resolves user on agent platform sessions dimensions to UserAvatarPresenter', () => {
+        expect(
+          presenterFor(
+            { __typename: 'AgentPlatformSessionsAggregationResponseDimensions', user: MOCK_USER },
+            'user',
+          ),
+        ).toBe(UserAvatarPresenter);
+      });
+
+      it('resolves user on Duo workflows dimensions to UserAvatarPresenter', () => {
+        expect(
+          presenterFor(
+            { __typename: 'DuoWorkflowsAggregationResponseDimensions', user: MOCK_USER },
+            'user',
+          ),
+        ).toBe(UserAvatarPresenter);
+      });
+
+      it('resolves user on Duo tool calls dimensions to UserAvatarPresenter', () => {
+        expect(
+          presenterFor(
+            { __typename: 'DuoToolCallsAggregationResponseDimensions', user: MOCK_USER },
+            'user',
+          ),
+        ).toBe(UserAvatarPresenter);
       });
 
       it('resolves user on other typenames to UserPresenter', () => {
@@ -188,16 +292,18 @@ describe('presenter_registry', () => {
         expect(presenterFor({ user: MOCK_USER }, 'user', compact)).toBe(UserPresenter);
       });
 
-      it('resolves compact even when typename would match a richer presenter', () => {
+      it('resolves compact over a typename that would match a richer presenter', () => {
         expect(presenterFor({ ...MOCK_DIMENSIONS, user: MOCK_USER }, 'user', compact)).toBe(
           UserPresenter,
         );
       });
 
-      it('falls through to typename dispatch when variant has no match', () => {
-        expect(presenterFor({ __typename: 'Pipeline', status: 'FAILED' }, 'status', compact)).toBe(
-          CiStatusPresenter,
-        );
+      describe('when variant has no match', () => {
+        it('falls through to typename dispatch', () => {
+          expect(
+            presenterFor({ __typename: 'Pipeline', status: 'FAILED' }, 'status', compact),
+          ).toBe(CiStatusPresenter);
+        });
       });
 
       it('resolves a Project with compact variant to LinkPresenter', () => {
@@ -225,10 +331,83 @@ describe('presenter_registry', () => {
         ).toBe(TimePresenter);
       });
 
-      it('returns NullPresenter when the value under the data key is null', () => {
-        expect(presenterFor({ p50: null }, 'p50', { presenterKey: 'durationQuantile' })).toBe(
-          NullPresenter,
+      describe('when the value under the data key is null', () => {
+        it('returns NullPresenter', () => {
+          expect(presenterFor({ p50: null }, 'p50', { presenterKey: 'durationQuantile' })).toBe(
+            NullPresenter,
+          );
+        });
+      });
+    });
+
+    describe('date bucket dispatch', () => {
+      const monthly = { parameters: { granularity: 'monthly' } };
+
+      it('routes a bucket-shaped value on a field with a granularity to DateBucketPresenter', () => {
+        expect(presenterFor({ created: '2026-06-01' }, 'created', monthly)).toBe(
+          DateBucketPresenter,
         );
+      });
+
+      it('routes an aliased bucket dimension to DateBucketPresenter', () => {
+        expect(
+          presenterFor({ Monthly: '2026-06-01' }, 'Monthly', {
+            presenterKey: 'created',
+            ...monthly,
+          }),
+        ).toBe(DateBucketPresenter);
+      });
+
+      it('keeps relative time for date strings without a granularity', () => {
+        expect(presenterFor({ created: '2026-06-01' }, 'created')).toBe(TimePresenter);
+      });
+
+      it('routes any string on a field with a granularity to DateBucketPresenter', () => {
+        expect(presenterFor({ size: 'large' }, 'size', monthly)).toBe(DateBucketPresenter);
+      });
+
+      it('falls through to regular dispatch for non-string values', () => {
+        expect(presenterFor({ size: 42 }, 'size', monthly)).toBe(TextPresenter);
+        expect(presenterFor({ user: MOCK_USER }, 'user', monthly)).toBe(UserPresenter);
+      });
+
+      it('routes a bucket dimension aliased as the title field by its own value', () => {
+        expect(
+          presenterFor({ __typename: 'Issue', title: '2026-06-01' }, 'title', {
+            presenterKey: 'created',
+            ...monthly,
+          }),
+        ).toBe(DateBucketPresenter);
+      });
+
+      describe('when the bucket value is null', () => {
+        it('returns NullPresenter', () => {
+          expect(presenterFor({ created: null }, 'created', monthly)).toBe(NullPresenter);
+        });
+      });
+    });
+
+    describe('tier band dispatch', () => {
+      const tiers = { parameters: { thresholds: ['5', '25', '100'] } };
+
+      it('routes a tier value on a field with thresholds to TierBandPresenter', () => {
+        expect(presenterFor({ userTier: 'tier_0' }, 'userTier', tiers)).toBe(TierBandPresenter);
+      });
+
+      it('routes an aliased tier dimension to TierBandPresenter', () => {
+        expect(
+          presenterFor({ Tier: 'tier_0' }, 'Tier', { presenterKey: 'userTier', ...tiers }),
+        ).toBe(TierBandPresenter);
+      });
+
+      it('keeps regular dispatch for tier values without thresholds', () => {
+        expect(presenterFor({ userTier: 'tier_0' }, 'userTier')).toBe(TextPresenter);
+      });
+
+      describe('when the tier value is null', () => {
+        it('returns NullPresenter', () => {
+          expect(presenterFor({ userTier: null }, 'userTier', tiers)).toBe(NullPresenter);
+        });
       });
     });
 
@@ -244,17 +423,41 @@ describe('presenter_registry', () => {
   });
 
   describe('dataForField', () => {
-    it('returns the item itself when fieldKey is empty', () => {
-      expect(dataForField(MOCK_PROJECT, '')).toBe(MOCK_PROJECT);
+    describe('when fieldKey is empty', () => {
+      it('returns the item itself', () => {
+        expect(dataForField(MOCK_PROJECT, '')).toBe(MOCK_PROJECT);
+      });
     });
 
-    it('returns the item itself when fieldKey matches the title alias for its typename', () => {
-      expect(dataForField(MOCK_PROJECT, 'name')).toBe(MOCK_PROJECT);
-      expect(dataForField(MOCK_ISSUE, 'title')).toBe(MOCK_ISSUE);
+    describe('when fieldKey matches the title alias for its typename', () => {
+      it('returns the item itself', () => {
+        expect(dataForField(MOCK_PROJECT, 'name')).toBe(MOCK_PROJECT);
+        expect(dataForField(MOCK_ISSUE, 'title')).toBe(MOCK_ISSUE);
+      });
     });
 
     it('returns the field value for non-title field keys', () => {
       expect(dataForField({ key: 'value' }, 'key')).toBe('value');
+    });
+
+    describe('when only the alias matches the title field', () => {
+      it('returns the field value', () => {
+        expect(dataForField({ ...MOCK_ISSUE, title: '2026-06-01' }, 'title', 'created')).toBe(
+          '2026-06-01',
+        );
+      });
+    });
+
+    describe('when the base field is the title field under an alias', () => {
+      let item;
+
+      beforeEach(() => {
+        item = { ...MOCK_ISSUE, Name: 'x' };
+      });
+
+      it('returns the item', () => {
+        expect(dataForField(item, 'Name', 'title')).toBe(item);
+      });
     });
   });
 

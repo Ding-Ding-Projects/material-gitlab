@@ -6,6 +6,10 @@ module Gitlab
       DELIMITER = '-'
       ORIGINAL_SESSION_KEY = 'gitlab.original_session_data'
       LAST_WRITE_AT_KEY = '_gitlab_session_last_write_at'
+      # Set on the request env when this request writes the session. Rack hands write_session
+      # a copy of the session, so the timestamp written here never reaches the live session:
+      # a reader later in the same request (SessionExpiryHeader) must take it from env.
+      COMMITTED_LAST_WRITE_AT_KEY = 'gitlab.session_committed_last_write_at'
       # We throttle writes when session is unchanged to prevent session clobbering
       # and reduce load on Redis.
       WRITE_THROTTLE_INTERVAL = 1.hour.to_i
@@ -16,6 +20,29 @@ module Gitlab
       WRITE_THROTTLE_EXPIRY_RATIO = 10
 
       attr_reader :session_cookie_token_prefix
+
+      class << self
+        # The page renders before this request commits its session, so it predicts the
+        # timestamp the commit leaves, by write_session's own rule. Within the throttle window
+        # the write depends on whether the session changes later in the request, so this keeps
+        # the stored value: early, never later than the real one.
+        def last_write_at_after_commit(session, redis_expiry)
+          return session[LAST_WRITE_AT_KEY] if write_throttled?(session, redis_expiry)
+
+          Time.now.to_i
+        end
+
+        def write_throttled?(session, redis_expiry)
+          last_write_at = session[LAST_WRITE_AT_KEY]
+          last_write_at && (Time.now.to_i - last_write_at) < write_throttle_interval(redis_expiry)
+        end
+
+        def write_throttle_interval(redis_expiry)
+          return WRITE_THROTTLE_INTERVAL unless redis_expiry
+
+          [WRITE_THROTTLE_INTERVAL, redis_expiry / WRITE_THROTTLE_EXPIRY_RATIO].min
+        end
+      end
 
       def initialize(app, options = {})
         super
@@ -41,9 +68,14 @@ module Gitlab
 
         if !session
           @cache.delete(key)
-        elsif session_changed?(env, sid, session) || !write_throttled?(session, options[:redis_expiry])
+        elsif session_changed?(env, sid, session) || !self.class.write_throttled?(session, options[:redis_expiry])
+          # The session was destroyed (sign-out, revocation) after this request loaded it:
+          # writing it back would restore it. Rack logs a warning and sets no cookie.
+          return false if destroyed_since_loaded?(env, sid)
+
           session[LAST_WRITE_AT_KEY] = Time.now.to_i
           @cache.write(key, session, expires_in: options[:redis_expiry])
+          env.set_header(COMMITTED_LAST_WRITE_AT_KEY, session[LAST_WRITE_AT_KEY])
         end
 
         sid
@@ -61,17 +93,6 @@ module Gitlab
 
         original_session_id.nil? || original_session_id != sid ||
           original_session_data.nil? || original_session_data != session
-      end
-
-      def write_throttled?(session, redis_expiry)
-        last_write_at = session[LAST_WRITE_AT_KEY]
-        last_write_at && (Time.now.to_i - last_write_at) < write_throttle_interval(redis_expiry)
-      end
-
-      def write_throttle_interval(redis_expiry)
-        return WRITE_THROTTLE_INTERVAL unless redis_expiry
-
-        [WRITE_THROTTLE_INTERVAL, redis_expiry / WRITE_THROTTLE_EXPIRY_RATIO].min
       end
 
       # ActionDispatch::Session::CacheStore (superclass) prepends

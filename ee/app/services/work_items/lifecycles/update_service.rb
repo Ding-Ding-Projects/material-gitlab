@@ -3,24 +3,18 @@
 module WorkItems
   module Lifecycles
     class UpdateService < BaseService
-      InvalidLifecycleTypeError = ServiceResponse.error(
-        message: 'Invalid lifecycle type. Custom lifecycle already exists.'
-      )
-
-      LifecycleUpdateForbiddenError = ServiceResponse.error(
-        message: "You don't have permission to update this lifecycle."
-      )
-
       def initialize(container:, current_user: nil, params: {})
         super
       end
 
       def execute
-        return InvalidLifecycleTypeError if invalid_lifecycle_type?
-        return LifecycleUpdateForbiddenError if lifecycle_update_forbidden?
+        return invalid_lifecycle_type_error if invalid_lifecycle_type?
+        return lifecycle_update_forbidden_error if lifecycle_update_forbidden?
 
-        result = custom_lifecycle_present? ? update_custom_lifecycle! : create_custom_lifecycle!
+        converting = !custom_lifecycle_present?
+        result = converting ? create_custom_lifecycle! : update_custom_lifecycle!
 
+        schedule_converted_status_backfill if converting
         track_internal_events_for_statuses
         # Track update lifecycle event for all actions on a lifecycle for now
         # including status name change and statuses reordering.
@@ -33,11 +27,21 @@ module WorkItems
 
       private
 
+      def invalid_lifecycle_type_error
+        ServiceResponse.error(
+          message: s_('WorkItem|Invalid lifecycle type. Custom lifecycle already exists.')
+        )
+      end
+
+      def lifecycle_update_forbidden_error
+        ServiceResponse.error(
+          message: s_("WorkItem|You don't have permission to update this lifecycle.")
+        )
+      end
+
       def update_custom_lifecycle!
         ApplicationRecord.transaction do
           apply_status_changes(params[:statuses])
-
-          record_previous_default_statuses
 
           if @processed_statuses.present?
             validate_status_removal_constraints
@@ -61,8 +65,6 @@ module WorkItems
       def create_custom_lifecycle!
         ApplicationRecord.transaction do
           apply_status_changes(params[:statuses])
-
-          record_previous_default_statuses
           validate_status_removal_constraints
 
           statuses = @processed_statuses

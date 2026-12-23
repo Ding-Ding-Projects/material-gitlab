@@ -62,6 +62,9 @@ RSpec.describe MergeRequest, :elastic, feature_category: :global_search do
         'author_id'
       ).merge(
         'traversal_ids' => "#{merge_request.project.namespace.id}-p#{merge_request.project.id}-",
+        'organization_id' => merge_request.project.organization_id,
+        'organization_traversal_ids' => "#{merge_request.project.organization_id}/" \
+          "#{merge_request.project.namespace.id}-p#{merge_request.project.id}-",
         'state' => merge_request.state,
         'type' => merge_request.es_type,
         'merge_requests_access_level' => ProjectFeature::ENABLED,

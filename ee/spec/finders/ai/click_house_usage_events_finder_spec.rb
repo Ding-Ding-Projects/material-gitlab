@@ -19,22 +19,35 @@ RSpec.describe Ai::ClickHouseUsageEventsFinder, :click_house, feature_category: 
   subject(:query_builder) { described_class.new(user, **finder_params).execute }
 
   describe '#execute' do
+    def event_row(user_id:, namespace:, event:, timestamp:)
+      {
+        user_id: user_id,
+        namespace_path: namespace.traversal_path(with_organization: false),
+        traversal_path: namespace.traversal_path(with_organization: true),
+        event: event,
+        timestamp: timestamp
+      }
+    end
+
     before do
       clickhouse_fixture(:ai_usage_events, [
-        { user_id: user.id, namespace_path: project_namespace.traversal_path(with_organization: false), event: 3,
-          timestamp: to - 1.day },
-        { user_id: user.id, namespace_path: group.traversal_path(with_organization: false), event: 2,
-          timestamp: to - 1.day },
-        { user_id: user_contributor.id, namespace_path: project_namespace.traversal_path(with_organization: false),
-          event: 1, timestamp: from + 1.day },
-        { user_id: user_contributor.id, namespace_path: project_namespace.traversal_path(with_organization: false),
-          event: 3, timestamp: to + 1.day }, # out of range
-        { user_id: user_contributor.id, namespace_path: project_namespace.traversal_path(with_organization: false),
-          event: 4, timestamp: from - 1.day } # out of range
+        event_row(user_id: user.id, namespace: project_namespace, event: 3, timestamp: to - 1.day),
+        event_row(user_id: user.id, namespace: group, event: 2, timestamp: to - 1.day),
+        event_row(user_id: user_contributor.id, namespace: project_namespace, event: 1, timestamp: from + 1.day),
+        # out of range
+        event_row(user_id: user_contributor.id, namespace: project_namespace, event: 3, timestamp: to + 1.day),
+        event_row(user_id: user_contributor.id, namespace: project_namespace, event: 4, timestamp: from - 1.day)
       ])
     end
 
     context 'when ClickHouse returns results' do
+      it 'returns stored extras without requiring the JSON data type' do
+        rows = ClickHouse::Connection.new(:main).select(query_builder)
+
+        expect(rows.size).to eq(3)
+        expect(rows.pluck('extras')).to all(eq('{}'))
+      end
+
       it 'uses clickhouse query builder' do
         expect(query_builder).to be_an_instance_of(ClickHouse::Client::QueryBuilder)
         expect(query_builder.to_sql).to include('ai_usage_events')

@@ -36,7 +36,7 @@ describe('ApprovalSettingsLockedIcon', () => {
       expect(findPopover().props('target')).toBe(findLockIcon().attributes('id'));
     });
 
-    it('configures how and when the popover should show', () => {
+    it('configures the popover trigger and placement', () => {
       expect(findPopover().props()).toMatchObject({
         title: 'Setting enforced',
         triggers: 'hover focus',
@@ -45,15 +45,23 @@ describe('ApprovalSettingsLockedIcon', () => {
       });
     });
 
-    it('when lockedText is set, then the popover content matches the lockedText', () => {
-      const lockedText = 'Admin';
-      createWrapper({ locked: true, lockedText });
+    describe('when lockedText is set', () => {
+      let lockedText;
 
-      expect(findPopover().attributes('content')).toBe(lockedText);
+      beforeEach(() => {
+        lockedText = 'Admin';
+        createWrapper({ locked: true, lockedText });
+      });
+
+      it('then the popover content matches the lockedText', () => {
+        expect(findPopover().attributes('content')).toBe(lockedText);
+      });
     });
 
-    it('when lockedText is not set, then the popover content is empty', () => {
-      expect(findPopover().attributes('content')).toBe('');
+    describe('when lockedText is not set', () => {
+      it('then the popover content is empty', () => {
+        expect(findPopover().attributes('content')).toBe('');
+      });
     });
   });
 });

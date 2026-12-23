@@ -55,16 +55,22 @@ export const useMergeRequestVersions = defineStore('mergeRequestVersions', {
       }
 
       // Mirror the backend's diff_refs:
-      // - Compare with target branch (version_index null): base_sha anchored at source.base_sha;
-      //   target.start_sha drifts with master and would not match stored positions.
+      // - Compare with target branch (version_index null): the backend renders the source
+      //   merge_request_diff itself, so its own refs apply.
       // - Version-to-version compare (version_index present): backend uses a straight diff
       //   (Compare#diff_refs with @straight=true), which collapses base_sha onto start_sha.
-      const baseAndStart = target.version_index == null ? source.base_sha : target.start_sha;
+      if (target.version_index == null) {
+        return {
+          base_sha: source.base_sha,
+          head_sha: source.head_sha,
+          start_sha: source.start_sha,
+        };
+      }
 
       return {
-        base_sha: baseAndStart,
+        base_sha: target.start_sha,
         head_sha: source.head_sha,
-        start_sha: baseAndStart,
+        start_sha: target.start_sha,
       };
     },
   },

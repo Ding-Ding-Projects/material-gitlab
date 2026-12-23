@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'active_support/core_ext/date/calculations'
+
 module QA
   module Page
     module Profile
@@ -24,12 +26,15 @@ module QA
         end
 
         def add_key(public_key, title)
-          click_button('Add new key')
+          retry_until(max_attempts: 5, message: 'Wait for the add SSH key form to open') do
+            click_button('Add new key') unless has_element?('key-public-key-field', wait: 0)
+            has_element?('key-public-key-field', wait: 2)
+          end
 
           fill_element('key-public-key-field', public_key)
           fill_element('key-title-field', title)
           # Expire in 2 days just in case the key is created just before midnight
-          fill_expiry_date(Date.today + 2)
+          fill_expiry_date(Date.current + 2)
           # Close the datepicker
           find_element('expiry-date-field').find('input').send_keys(:enter)
 
@@ -49,11 +54,15 @@ module QA
 
         def remove_key(title)
           click_link(title)
-
-          click_element('delete-ssh-key-button')
+          wait_until(max_duration: 30, reload: false, message: 'Wait for the SSH key details page') do
+            has_no_element?('ssh-keys-list', wait: 1)
+          end
 
           # Retrying due to https://gitlab.com/gitlab-org/gitlab/-/issues/255287
           retry_on_exception do
+            raise 'Not on the SSH key details page' if has_element?('ssh-keys-list', wait: 0)
+
+            click_element('delete-ssh-key-button')
             wait_for_animated_element('ssh-key-delete-modal')
             within_element('ssh-key-delete-modal') do
               click_button('Delete')

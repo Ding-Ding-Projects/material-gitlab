@@ -9,9 +9,8 @@ module Search
             ::Elastic::DataMigrationService.migration_has_finished?(:create_sbom_occurrence_refs_index)
         end
 
-        # Used by the policy, which the ability flag uses to show or hide features on the UI.
-        # Reads also need `elasticsearch_search?`: an instance can keep the index up to date
-        # while search is switched off, and serving the dependency list from it would fail.
+        # Reads need `elasticsearch_search?` on top of indexing: an instance can keep the
+        # index current while search is switched off.
         def advanced_dependency_management_allowed?
           indexing_allowed? && ::Gitlab::CurrentSettings.elasticsearch_search?
         end

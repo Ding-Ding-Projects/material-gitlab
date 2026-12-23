@@ -1,4 +1,10 @@
-import { DwsMockWebSocket, DWS_MOCK_WEBSOCKET_ENABLED } from './dws_mock_websocket';
+import { WS_CLOSE_NORMAL } from '../constants';
+import {
+  DwsMockWebSocket,
+  DWS_MOCK_WEBSOCKET_ENABLED,
+  clearScriptedResponses,
+  queueScriptedResponses,
+} from './dws_mock_websocket';
 
 // Outside development and test this is the real WebSocket, so the wrapper never runs.
 // Note this module must not `export` anything: the Jest worker fake evaluates it with
@@ -10,7 +16,7 @@ let socket = null;
 function disconnect() {
   if (socket) {
     if (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING) {
-      socket.close(1000);
+      socket.close(WS_CLOSE_NORMAL);
     }
     socket = null;
   }
@@ -46,9 +52,23 @@ function connect(url, initialMessage) {
     };
 
     ws.onmessage = async (event) => {
-      let data;
       try {
-        data = typeof event.data === 'string' ? event.data : await decodeBinaryPayload(event.data);
+        const text =
+          typeof event.data === 'string' ? event.data : await decodeBinaryPayload(event.data);
+
+        let parsed = JSON.parse(text);
+
+        if (parsed?.newCheckpoint && typeof parsed.newCheckpoint.checkpoint === 'string') {
+          parsed = {
+            ...parsed,
+            newCheckpoint: {
+              ...parsed.newCheckpoint,
+              checkpoint: JSON.parse(parsed.newCheckpoint.checkpoint),
+            },
+          };
+        }
+
+        self.postMessage({ type: 'message', data: parsed });
       } catch (e) {
         self.postMessage({
           type: 'error',
@@ -58,18 +78,6 @@ function connect(url, initialMessage) {
           dataCtor: event.data?.constructor?.name,
           dataSize: event.data?.size ?? event.data?.byteLength,
         });
-        return;
-      }
-
-      try {
-        self.postMessage({ type: 'message', data });
-      } catch (e) {
-        self.postMessage({
-          type: 'error',
-          origin: 'post_message',
-          message: e?.message,
-          name: e?.name,
-        });
       }
     };
 
@@ -77,12 +85,6 @@ function connect(url, initialMessage) {
       if (socket === ws) {
         socket = null;
         self.postMessage({ type: 'close', code: event.code, reason: event.reason });
-      }
-    };
-
-    ws.onerror = () => {
-      if (socket === ws) {
-        self.postMessage({ type: 'error', origin: 'socket_error', readyState: ws.readyState });
       }
     };
   } catch (e) {
@@ -104,6 +106,18 @@ self.addEventListener('message', ({ data }) => {
     case 'mockEvent':
       if (DWS_MOCK_WEBSOCKET_ENABLED) {
         socket?.dispatchMockEvent(data.event, data.payload);
+      }
+      break;
+    // Queued against the module rather than the socket, so the responses outlive
+    // the connection that scheduled them and answer the reconnects that follow.
+    case 'mockQueue':
+      if (DWS_MOCK_WEBSOCKET_ENABLED) {
+        queueScriptedResponses(data.entries);
+      }
+      break;
+    case 'mockQueueClear':
+      if (DWS_MOCK_WEBSOCKET_ENABLED) {
+        clearScriptedResponses();
       }
       break;
     default:

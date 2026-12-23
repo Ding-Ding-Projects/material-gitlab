@@ -1,8 +1,9 @@
 ---
 stage: Plan
-group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Work Items
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: YouTrack
+description: Configure the YouTrack integration to link a GitLab project to a YouTrack instance and reference YouTrack issues in GitLab.
 ---
 
 {{< details >}}
@@ -18,25 +19,27 @@ management platform.
 You can configure YouTrack as an
 [external issue tracker](../../../integration/external-issue-tracker.md) in GitLab.
 
-To enable the YouTrack integration in a project:
+To turn on the YouTrack integration in a project:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Settings** > **Integrations**.
-1. Select **YouTrack**.
-1. Under **Enable integration**, select the **Active** checkbox.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="Integrations" >}}.
+1. Select **JetBrains YouTrack**.
+1. Under {{< ui text="Enable integration" >}}, select the {{< ui text="Active" >}} checkbox.
 1. Fill in the required fields:
-   - **Project URL**: The URL to the project in YouTrack.
-   - **Issue URL**: The URL to view an issue in the YouTrack project.
+   - {{< ui text="Project URL" >}}: The URL to the project in YouTrack.
+   - {{< ui text="IssueTracker|Issue URL" >}}: The URL to view an issue in the YouTrack project.
      The URL must contain `:id`. GitLab replaces `:id` with the issue number.
-1. Optional. Select **Test settings**.
-1. Select **Save changes**.
+1. Optional. Select {{< ui text="Test settings" >}}.
+1. Select {{< ui text="Save changes" >}}.
 
-After you configure and enable YouTrack, a link appears on the GitLab
+After you configure and turn on YouTrack, a link appears on the GitLab
 project pages. This link takes you to the appropriate YouTrack project.
 
-You can also disable [GitLab internal issue tracking](../issues/_index.md) in this project.
-For more information about the steps and consequences of disabling GitLab issues, see
-Configure project [visibility](../../public_access.md#change-project-visibility), [features, and permissions](../settings/_index.md#configure-project-features-and-permissions).
+You can also turn off [GitLab internal issue tracking](../issues/_index.md) in this project.
+For more information about the steps and consequences of turning off GitLab issues, see:
+
+- [Change project visibility](../../public_access.md#change-project-visibility).
+- [Configure project features and permissions](../settings/_index.md#configure-project-features-and-permissions).
 
 ## Reference YouTrack issues in GitLab
 

@@ -185,6 +185,105 @@ RSpec.describe Mutations::Security::Attributes::BulkUpdate,
         end
       end
 
+      context 'when validating items' do
+        shared_examples 'a rejected bulk update' do
+          it 'raises a resource not available error without calling the service' do
+            expect(Security::Attributes::BulkUpdateService).not_to receive(:new)
+
+            expect { mutation.resolve(items: prepared_items, attributes: attributes, mode: 'ADD') }
+              .to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+          end
+        end
+
+        # Security & Compliance is the only way an item in the attributes' own root namespace can
+        # be unauthorized: a Maintainer of the root namespace administers every item beneath it.
+        context 'when the user cannot administer an item in the attributes root namespace' do
+          let_it_be(:excluded_project) do
+            create(:project, :security_and_compliance_disabled, namespace: namespace)
+          end
+
+          let(:items) { [project1.to_global_id.to_s, excluded_project.to_global_id.to_s] }
+
+          it_behaves_like 'a rejected bulk update'
+        end
+
+        context 'when the user cannot administer an item in another root namespace' do
+          let_it_be(:other_project) { create(:project, :public) }
+
+          let(:items) { [project1.to_global_id.to_s, other_project.to_global_id.to_s] }
+
+          it_behaves_like 'a rejected bulk update'
+        end
+
+        context 'when an item the user administers is outside the attributes root namespace' do
+          let_it_be(:other_namespace) { create(:group, maintainers: current_user) }
+          let_it_be(:other_namespace_project) { create(:project, namespace: other_namespace) }
+
+          shared_examples 'a bulk update rejected as a bad argument' do
+            it 'raises an argument error without calling the service' do
+              expect(Security::Attributes::BulkUpdateService).not_to receive(:new)
+
+              expect { mutation.resolve(items: prepared_items, attributes: attributes, mode: 'ADD') }
+                .to raise_error(Gitlab::Graphql::Errors::ArgumentError,
+                  'Items must belong to the same namespace as the attributes')
+            end
+          end
+
+          context 'with a group item' do
+            let(:items) { [other_namespace.to_global_id.to_s] }
+
+            it_behaves_like 'a bulk update rejected as a bad argument'
+          end
+
+          context 'with a project item' do
+            let(:items) { [other_namespace_project.to_global_id.to_s] }
+
+            it_behaves_like 'a bulk update rejected as a bad argument'
+          end
+        end
+
+        context 'when an item does not exist' do
+          context 'with a project item' do
+            let(:items) { ["gid://gitlab/Project/#{non_existing_record_id}"] }
+
+            it_behaves_like 'a rejected bulk update'
+          end
+
+          context 'with a group item' do
+            let(:items) { ["gid://gitlab/Group/#{non_existing_record_id}"] }
+
+            it_behaves_like 'a rejected bulk update'
+          end
+        end
+
+        context 'when attributes belong to different root namespaces' do
+          let_it_be(:other_namespace) { create(:group, maintainers: current_user) }
+          let_it_be(:other_category) { create(:security_category, namespace: other_namespace) }
+          let_it_be(:other_attribute) do
+            create(:security_attribute, security_category: other_category, namespace: other_namespace)
+          end
+
+          let(:attributes) { [attribute1.to_global_id.to_s, other_attribute.to_global_id.to_s] }
+
+          it 'raises an argument error' do
+            expect { mutation.resolve(items: prepared_items, attributes: attributes, mode: 'ADD') }
+              .to raise_error(Gitlab::Graphql::Errors::ArgumentError, 'Attributes must belong to the same namespace')
+          end
+        end
+
+        context 'when the same item is given twice' do
+          let(:items) { [project1.to_global_id.to_s, project1.to_global_id.to_s] }
+
+          it 'deduplicates the item and calls the service' do
+            expect(Security::Attributes::BulkUpdateService).to receive(:new)
+              .with(hash_including(group_ids: [], project_ids: [project1.id]))
+              .and_return(instance_double(Security::Attributes::BulkUpdateService, execute: ServiceResponse.success))
+
+            mutation.resolve(items: prepared_items, attributes: attributes, mode: 'ADD')
+          end
+        end
+      end
+
       context 'when validating arguments' do
         context 'when items is empty' do
           it 'raises validation error' do

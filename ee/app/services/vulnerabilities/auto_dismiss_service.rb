@@ -13,8 +13,12 @@ module Vulnerabilities
     end
 
     def execute
-      return success unless project.licensed_feature_available?(:security_orchestration_policies)
-      return success if policies.blank?
+      return success unless ::Security::PolicyAvailability.any_available?(project)
+
+      if policies.blank?
+        log_skipped_policy_evaluation('auto_dismiss')
+        return success
+      end
 
       track_policy_evaluation
 

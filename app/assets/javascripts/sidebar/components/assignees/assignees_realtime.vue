@@ -21,6 +21,7 @@ export default normalizeRender({
       required: true,
     },
   },
+  emits: ['assignees-updated'],
   computed: {
     issuableId() {
       return this.issuable?.id;
@@ -57,6 +58,8 @@ export default normalizeRender({
             },
           },
         ) {
+          // TODO: Remove this null check. Subscriptions no longer start with a null payload.
+          // https://gitlab.com/gitlab-org/gitlab/-/work_items/629373
           if (issuableAssigneesUpdated) {
             const {
               id,
@@ -65,7 +68,7 @@ export default normalizeRender({
             if (this.mediator) {
               this.handleFetchResult(nodes);
             }
-            this.$emit('assigneesUpdated', { id, assignees: nodes });
+            this.$emit('assignees-updated', { id, assignees: nodes });
           }
         },
       },

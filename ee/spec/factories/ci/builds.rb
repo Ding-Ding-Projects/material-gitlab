@@ -45,14 +45,15 @@ FactoryBot.define do
           }
         end
 
-        after(:build) do |build|
-          build.job_artifacts << build(:ee_ci_job_artifact, report_type, job: build)
+        after(:build) do |build, evaluator|
+          build.job_artifacts << evaluator.association(:ee_ci_job_artifact, report_type, job: build, strategy: :build)
         end
 
-        after(:create) do |build|
+        after(:create) do |build, evaluator|
           if Security::Scan.scan_types.include?(report_type)
             SecApplicationRecord.feature_flagged_transaction_for(build.project) do
-              build.security_scans << build(:security_scan, scan_type: report_type, build: build)
+              build.security_scans << evaluator.association(:security_scan, scan_type: report_type, build: build,
+                strategy: :build)
             end
           end
         end
@@ -62,227 +63,259 @@ FactoryBot.define do
     trait :dependency_list do
       name { :dependency_scanning }
 
-      after(:build) do |build|
-        build.job_artifacts << build(:ee_ci_job_artifact, :dependency_list, job: build)
+      after(:build) do |build, evaluator|
+        build.job_artifacts << evaluator.association(:ee_ci_job_artifact, :dependency_list, job: build,
+          strategy: :build)
       end
     end
 
     trait :dependency_scanning_with_matching_licenses do
       name { :dependency_scanning }
 
-      after(:build) do |build|
-        build.job_artifacts << build(:ee_ci_job_artifact, :dependency_scanning_with_matching_licenses_data, job: build)
-        build.job_artifacts << build(:ee_ci_job_artifact, :license_scanning, job: build)
+      after(:build) do |build, evaluator|
+        build.job_artifacts << evaluator.association(:ee_ci_job_artifact,
+          :dependency_scanning_with_matching_licenses_data, job: build, strategy: :build)
+        build.job_artifacts << evaluator.association(:ee_ci_job_artifact, :license_scanning, job: build,
+          strategy: :build)
       end
     end
 
     trait :cyclonedx_with_matching_dependency_files do
       name { :dependency_scanning }
 
-      after(:build) do |build|
-        build.job_artifacts << build(:ee_ci_job_artifact, :dependency_scanning_with_matching_licenses_data, job: build)
-        build.job_artifacts << build(:ee_ci_job_artifact, :cyclonedx, job: build)
+      after(:build) do |build, evaluator|
+        build.job_artifacts << evaluator.association(:ee_ci_job_artifact,
+          :dependency_scanning_with_matching_licenses_data, job: build, strategy: :build)
+        build.job_artifacts << evaluator.association(:ee_ci_job_artifact, :cyclonedx, job: build, strategy: :build)
       end
     end
 
     trait :metrics do
-      after(:build) do |build|
-        build.job_artifacts << build(:ee_ci_job_artifact, :metrics, job: build)
+      after(:build) do |build, evaluator|
+        build.job_artifacts << evaluator.association(:ee_ci_job_artifact, :metrics, job: build, strategy: :build)
       end
     end
 
     # has two metrics, one duplicated with :metrics above
     trait :metrics_alternate do
-      after(:build) do |build|
-        build.job_artifacts << build(:ee_ci_job_artifact, :metrics_alternate, job: build)
+      after(:build) do |build, evaluator|
+        build.job_artifacts << evaluator.association(:ee_ci_job_artifact, :metrics_alternate, job: build,
+          strategy: :build)
       end
     end
 
     trait :sast_feature_branch do
-      after(:build) do |build|
-        build.job_artifacts << build(:ee_ci_job_artifact, :sast_feature_branch, job: build)
+      after(:build) do |build, evaluator|
+        build.job_artifacts << evaluator.association(:ee_ci_job_artifact, :sast_feature_branch, job: build,
+          strategy: :build)
       end
     end
 
     trait :advanced_sast do
-      after(:build) do |build|
-        build.job_artifacts << build(:ee_ci_job_artifact, :advanced_sast, job: build)
+      after(:build) do |build, evaluator|
+        build.job_artifacts << evaluator.association(:ee_ci_job_artifact, :advanced_sast, job: build, strategy: :build)
       end
     end
 
     trait :sast_differential_scan do
-      after(:build) do |build|
-        build.job_artifacts << build(:ee_ci_job_artifact, :sast_differential_scan, job: build)
+      after(:build) do |build, evaluator|
+        build.job_artifacts << evaluator.association(:ee_ci_job_artifact, :sast_differential_scan, job: build,
+          strategy: :build)
       end
     end
 
     trait :sast_semgrep do
-      after(:build) do |build|
-        build.job_artifacts << build(:ee_ci_job_artifact, :sast_semgrep, job: build)
+      after(:build) do |build, evaluator|
+        build.job_artifacts << evaluator.association(:ee_ci_job_artifact, :sast_semgrep, job: build, strategy: :build)
       end
     end
 
     trait :secret_detection_feature_branch do
-      after(:build) do |build|
-        build.job_artifacts << build(:ee_ci_job_artifact, :secret_detection_feature_branch, job: build)
+      after(:build) do |build, evaluator|
+        build.job_artifacts << evaluator.association(:ee_ci_job_artifact, :secret_detection_feature_branch, job: build,
+          strategy: :build)
       end
     end
 
     trait :dast_feature_branch do
-      after(:build) do |build|
-        build.job_artifacts << build(:ee_ci_job_artifact, :dast_feature_branch, job: build)
+      after(:build) do |build, evaluator|
+        build.job_artifacts << evaluator.association(:ee_ci_job_artifact, :dast_feature_branch, job: build,
+          strategy: :build)
       end
     end
 
     trait :container_scanning_feature_branch do
-      after(:build) do |build|
-        build.job_artifacts << build(:ee_ci_job_artifact, :container_scanning_feature_branch, job: build)
+      after(:build) do |build, evaluator|
+        build.job_artifacts << evaluator.association(:ee_ci_job_artifact, :container_scanning_feature_branch,
+          job: build, strategy: :build)
       end
     end
 
     trait :corrupted_container_scanning_report do
-      after(:build) do |build|
-        build.job_artifacts << build(:ee_ci_job_artifact, :corrupted_container_scanning_report, job: build)
+      after(:build) do |build, evaluator|
+        build.job_artifacts << evaluator.association(:ee_ci_job_artifact, :corrupted_container_scanning_report,
+          job: build, strategy: :build)
       end
     end
 
     trait :cluster_image_scanning_feature_branch do
-      after(:build) do |build|
-        build.job_artifacts << build(:ee_ci_job_artifact, :cluster_image_scanning_feature_branch, job: build)
+      after(:build) do |build, evaluator|
+        build.job_artifacts << evaluator.association(:ee_ci_job_artifact, :cluster_image_scanning_feature_branch,
+          job: build, strategy: :build)
       end
     end
 
     trait :corrupted_cluster_image_scanning_report do
-      after(:build) do |build|
-        build.job_artifacts << build(:ee_ci_job_artifact, :corrupted_cluster_image_scanning_report, job: build)
+      after(:build) do |build, evaluator|
+        build.job_artifacts << evaluator.association(:ee_ci_job_artifact, :corrupted_cluster_image_scanning_report,
+          job: build, strategy: :build)
       end
     end
 
     trait :dependency_scanning_feature_branch do
-      after(:build) do |build|
-        build.job_artifacts << build(:ee_ci_job_artifact, :dependency_scanning_feature_branch, job: build)
+      after(:build) do |build, evaluator|
+        build.job_artifacts << evaluator.association(:ee_ci_job_artifact, :dependency_scanning_feature_branch,
+          job: build, strategy: :build)
       end
     end
 
     trait :dependency_scanning_report do
-      after(:build) do |build|
-        build.job_artifacts << build(:ee_ci_job_artifact, :dependency_scanning_report, job: build)
+      after(:build) do |build, evaluator|
+        build.job_artifacts << evaluator.association(:ee_ci_job_artifact, :dependency_scanning_report, job: build,
+          strategy: :build)
       end
     end
 
     trait :corrupted_dependency_scanning_report do
-      after(:build) do |build|
-        build.job_artifacts << build(:ee_ci_job_artifact, :corrupted_dependency_scanning_report, job: build)
+      after(:build) do |build, evaluator|
+        build.job_artifacts << evaluator.association(:ee_ci_job_artifact, :corrupted_dependency_scanning_report,
+          job: build, strategy: :build)
       end
     end
 
     trait :license_scanning_feature_branch do
-      after(:build) do |build|
-        build.job_artifacts << build(:ee_ci_job_artifact, :license_scanning_feature_branch, job: build)
+      after(:build) do |build, evaluator|
+        build.job_artifacts << evaluator.association(:ee_ci_job_artifact, :license_scanning_feature_branch, job: build,
+          strategy: :build)
       end
     end
 
     trait :corrupted_license_scanning_report do
-      after(:build) do |build|
-        build.job_artifacts << build(:ee_ci_job_artifact, :license_scan, :with_corrupted_data, job: build)
+      after(:build) do |build, evaluator|
+        build.job_artifacts << evaluator.association(:ee_ci_job_artifact, :license_scan, :with_corrupted_data,
+          job: build, strategy: :build)
       end
     end
 
     trait :low_severity_dast_report do
-      after(:build) do |build|
-        build.job_artifacts << build(:ee_ci_job_artifact, :low_severity_dast_report, job: build)
+      after(:build) do |build, evaluator|
+        build.job_artifacts << evaluator.association(:ee_ci_job_artifact, :low_severity_dast_report, job: build,
+          strategy: :build)
       end
     end
 
     %w[1 1_1 2 2_1].each do |version|
       trait :"license_scan_v#{version}" do
-        after :build do |build|
-          build.job_artifacts << build(:ee_ci_job_artifact, :license_scan, :"v#{version}", job: build)
+        after :build do |build, evaluator|
+          build.job_artifacts << evaluator.association(:ee_ci_job_artifact, :license_scan, :"v#{version}", job: build,
+            strategy: :build)
         end
       end
     end
 
     trait :license_scanning_custom_license do
-      after :build do |build|
-        build.job_artifacts << build(:ee_ci_job_artifact, :license_scanning_custom_license, job: build)
+      after :build do |build, evaluator|
+        build.job_artifacts << evaluator.association(:ee_ci_job_artifact, :license_scanning_custom_license, job: build,
+          strategy: :build)
       end
     end
 
     trait :requirements_report do
-      after(:build) do |build|
-        build.job_artifacts << build(:ee_ci_job_artifact, :all_passing_requirements, job: build)
+      after(:build) do |build, evaluator|
+        build.job_artifacts << evaluator.association(:ee_ci_job_artifact, :all_passing_requirements, job: build,
+          strategy: :build)
       end
     end
 
     trait :requirements_v2_report do
-      after(:build) do |build|
-        build.job_artifacts << build(:ee_ci_job_artifact, :all_passing_requirements_v2, job: build)
+      after(:build) do |build, evaluator|
+        build.job_artifacts << evaluator.association(:ee_ci_job_artifact, :all_passing_requirements_v2, job: build,
+          strategy: :build)
       end
     end
 
     trait :coverage_fuzzing_report do
-      after(:build) do |build|
-        build.job_artifacts << build(:ee_ci_job_artifact, :coverage_fuzzing, job: build)
+      after(:build) do |build, evaluator|
+        build.job_artifacts << evaluator.association(:ee_ci_job_artifact, :coverage_fuzzing, job: build,
+          strategy: :build)
       end
     end
 
     trait :api_fuzzing_report do
-      after(:build) do |build|
-        build.job_artifacts << build(:ee_ci_job_artifact, :api_fuzzing, job: build)
+      after(:build) do |build, evaluator|
+        build.job_artifacts << evaluator.association(:ee_ci_job_artifact, :api_fuzzing, job: build, strategy: :build)
       end
     end
 
     trait :cyclonedx do
-      after(:build) do |build|
-        build.job_artifacts << build(:ee_ci_job_artifact, :cyclonedx, job: build)
+      after(:build) do |build, evaluator|
+        build.job_artifacts << evaluator.association(:ee_ci_job_artifact, :cyclonedx, job: build, strategy: :build)
       end
     end
 
     trait :cyclonedx_with_license do
-      after(:build) do |build|
-        build.job_artifacts << build(:ee_ci_job_artifact, :cyclonedx_with_license, job: build)
+      after(:build) do |build, evaluator|
+        build.job_artifacts << evaluator.association(:ee_ci_job_artifact, :cyclonedx_with_license, job: build,
+          strategy: :build)
       end
     end
 
     trait :cyclonedx_3rd_party do
-      after(:build) do |build|
-        build.job_artifacts << build(:ee_ci_job_artifact, :cyclonedx_3rd_party, job: build)
+      after(:build) do |build, evaluator|
+        build.job_artifacts << evaluator.association(:ee_ci_job_artifact, :cyclonedx_3rd_party, job: build,
+          strategy: :build)
       end
     end
 
     trait :cyclonedx_dependency_scanning do
-      after(:build) do |build|
-        build.job_artifacts << build(:ee_ci_job_artifact, :cyclonedx_dependency_scanning, job: build)
+      after(:build) do |build, evaluator|
+        build.job_artifacts << evaluator.association(:ee_ci_job_artifact, :cyclonedx_dependency_scanning, job: build,
+          strategy: :build)
       end
     end
 
     trait :cyclonedx_container_scanning do
-      after(:build) do |build|
-        build.job_artifacts << build(:ee_ci_job_artifact, :cyclonedx_container_scanning, job: build)
+      after(:build) do |build, evaluator|
+        build.job_artifacts << evaluator.association(:ee_ci_job_artifact, :cyclonedx_container_scanning, job: build,
+          strategy: :build)
       end
     end
 
     trait :cyclonedx_container_scanning_for_registry do
-      after(:build) do |build|
-        build.job_artifacts << build(:ee_ci_job_artifact, :cyclonedx_container_scanning_for_registry, job: build)
+      after(:build) do |build, evaluator|
+        build.job_artifacts << evaluator.association(:ee_ci_job_artifact, :cyclonedx_container_scanning_for_registry,
+          job: build, strategy: :build)
       end
     end
 
     trait :cyclonedx_pypi_only do
-      after(:build) do |build|
-        build.job_artifacts << build(:ee_ci_job_artifact, :cyclonedx_pypi_only, job: build)
+      after(:build) do |build, evaluator|
+        build.job_artifacts << evaluator.association(:ee_ci_job_artifact, :cyclonedx_pypi_only, job: build,
+          strategy: :build)
       end
     end
 
     trait :corrupted_cyclonedx do
-      after(:build) do |build|
-        build.job_artifacts << build(:ee_ci_job_artifact, :corrupted_cyclonedx, job: build)
+      after(:build) do |build, evaluator|
+        build.job_artifacts << evaluator.association(:ee_ci_job_artifact, :corrupted_cyclonedx, job: build,
+          strategy: :build)
       end
     end
 
     trait :with_invalid_cyclonedx_report do
-      after(:build) do |build|
-        build.job_artifacts << build(:ee_ci_job_artifact, :invalid_cyclonedx, job: build)
+      after(:build) do |build, evaluator|
+        build.job_artifacts << evaluator.association(:ee_ci_job_artifact, :invalid_cyclonedx, job: build,
+          strategy: :build)
       end
     end
 

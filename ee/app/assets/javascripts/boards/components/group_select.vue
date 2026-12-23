@@ -10,8 +10,6 @@ export default {
   name: 'GroupSelectEE',
   i18n: {
     headerTitle: s__(`BoardNewEpic|Groups`),
-    searchPlaceholder: s__(`BoardNewEpic|Search groups`),
-    emptySearchResult: s__(`BoardNewEpic|No matching results`),
     errorFetchingGroups: s__('Boards|An error occurred while fetching groups. Please try again.'),
   },
   defaultFetchOptions: {
@@ -155,10 +153,10 @@ export default {
       infinite-scroll
       searchable
       :infinite-scroll-loading="isLoading"
-      :no-results-text="$options.i18n.emptySearchResult"
+      :no-results-text="s__('BoardNewEpic|No matching results')"
       :selected="selectedGroupId"
       :searching="isLoading"
-      :search-placeholder="$options.i18n.searchPlaceholder"
+      :search-placeholder="s__('BoardNewEpic|Search groups')"
       :header-text="$options.i18n.headerTitle"
       :items="subGroupsListBox"
       :loading="initialLoading"

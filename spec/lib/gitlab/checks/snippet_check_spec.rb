@@ -13,22 +13,36 @@ RSpec.describe Gitlab::Checks::SnippetCheck, feature_category: :source_code_mana
   let(:creation) { false }
   let(:deletion) { false }
 
-  subject { described_class.new(changes, default_branch: default_branch, root_ref: snippet.repository.root_ref, logger: logger) }
+  subject(:snippet_check) do
+    described_class.new(
+      changes,
+      default_branch: default_branch,
+      root_ref: snippet.repository.root_ref,
+      logger: logger
+    )
+  end
 
   describe '#validate!' do
     it 'does not raise any error' do
-      expect { subject.validate! }.not_to raise_error
+      expect { snippet_check.validate! }.not_to raise_error
     end
 
     shared_examples 'raises and logs error' do
       specify do
-        expect(Gitlab::ErrorTracking).to receive(:log_exception).with(instance_of(Gitlab::GitAccess::ForbiddenError), default_branch: default_branch, branch_name: branch_name, creation: creation, deletion: deletion)
+        expect(Gitlab::ErrorTracking).to receive(:log_exception).with(
+          instance_of(Gitlab::GitAccess::ForbiddenError),
+          default_branch: default_branch,
+          branch_name: branch_name,
+          creation: creation,
+          deletion: deletion
+        )
 
-        expect { subject.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, 'You can not create or delete branches.')
+        expect { snippet_check.validate! }
+          .to raise_error(Gitlab::GitAccess::ForbiddenError, 'You can not create or delete branches.')
       end
     end
 
-    context 'trying to delete the branch' do
+    context 'when trying to delete the branch' do
       let(:newrev) { '0000000000000000000000000000000000000000' }
 
       it_behaves_like 'raises and logs error' do
@@ -36,7 +50,7 @@ RSpec.describe Gitlab::Checks::SnippetCheck, feature_category: :source_code_mana
       end
     end
 
-    context 'trying to create the branch' do
+    context 'when trying to create the branch' do
       let(:oldrev) { '0000000000000000000000000000000000000000' }
       let(:ref) { 'refs/heads/feature' }
 
@@ -49,7 +63,7 @@ RSpec.describe Gitlab::Checks::SnippetCheck, feature_category: :source_code_mana
         let(:ref) { "refs/heads/#{default_branch}" }
 
         it 'allows the operation' do
-          expect { subject.validate! }.not_to raise_error
+          expect { snippet_check.validate! }.not_to raise_error
         end
       end
 
@@ -57,7 +71,7 @@ RSpec.describe Gitlab::Checks::SnippetCheck, feature_category: :source_code_mana
         let_it_be(:snippet) { create(:personal_snippet, :empty_repo) }
 
         it 'allows the operation' do
-          expect { subject.validate! }.not_to raise_error
+          expect { snippet_check.validate! }.not_to raise_error
         end
       end
     end

@@ -6,7 +6,7 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::SelfManaged::LicenseAddOns::
   :aggregate_failures, feature_category: :"add-on_provisioning" do
   subject(:add_on_license) { described_class.new(restrictions) }
 
-  let_it_be(:add_on) { create(:gitlab_subscription_add_on, :secrets_manager) }
+  let_it_be(:add_on) { GitlabSubscriptions::SystemDefined::AddOn.find_by!(name: 'secrets_manager') }
   let(:restrictions) do
     start_date = Date.current
 

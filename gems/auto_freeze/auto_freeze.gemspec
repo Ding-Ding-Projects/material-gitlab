@@ -12,7 +12,7 @@ Gem::Specification.new do |spec|
   spec.description = "Allows you to select specific gems to be required with `frozen_string_literal` set to true."
   spec.homepage = "https://gitlab.com/gitlab-org/gitlab/-/tree/master/gems/auto_freeze"
   spec.license = "MIT"
-  spec.required_ruby_version = ">= 3.0"
+  spec.required_ruby_version = ">= 3.3"
   spec.metadata["rubygems_mfa_required"] = "true"
 
   spec.files = Dir['lib/**/*.rb', "README.md"]
@@ -26,7 +26,7 @@ Gem::Specification.new do |spec|
   # declared here. See https://gitlab.com/gitlab-org/gitlab/-/issues/608847
   spec.add_dependency "require-hooks", "~> 0.2.3"
 
-  spec.add_development_dependency "gitlab-styles", "~> 14.0"
+  spec.add_development_dependency "gitlab-styles", "~> 15.0"
   spec.add_development_dependency "pry-byebug", "~> 3.12"
   spec.add_development_dependency "strings", "~> 0.2"
   spec.add_development_dependency "unicode_utils", "1.4.0"

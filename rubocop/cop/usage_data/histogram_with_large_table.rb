@@ -5,7 +5,7 @@ require_relative '../../usage_data_helpers'
 module RuboCop
   module Cop
     module UsageData
-      # This cop checks that histogram method is not used in usage_data.rb files
+      # Checks that histogram method is not used in usage_data.rb files
       # for models representing large tables, as defined by migration helpers.
       #
       # @example

@@ -2,19 +2,21 @@
 
 module EE
   module GeoHelper
-    STATUS_ICON_NAMES_BY_STATE = {
-      synced: 'check-circle-filled',
-      pending: 'status_pending',
-      failed: 'status_failed',
-      never: 'status_notfound'
-    }.freeze
-
     def self.current_node_human_status
       return s_('Geo|primary') if ::Gitlab::Geo.primary?
       return s_('Geo|secondary') if ::Gitlab::Geo.secondary?
       return s_('Geo|org migration target cell') if ::Gitlab::Geo.org_migration_target?
 
       s_('Geo|misconfigured')
+    end
+
+    def replicable_group_items(target_node, replicator_classes)
+      replicator_classes.map do |klass|
+        {
+          title: klass.replicable_title_plural,
+          path: site_replicables_admin_geo_node_path(target_node, replicable_name_plural: klass.replicable_name_plural)
+        }
+      end
     end
 
     def geo_sites_vue_data
@@ -75,7 +77,8 @@ module EE
         data_management_url: list_admin_data_management_path(model_name: replicator_class.model_name.pluralize),
         replication_enabled: replicator_class.replication_enabled?,
         verification_enabled: replicator_class.verification_enabled?,
-        graphql_registry_id_type: replicator_class.graphql_registry_id_type.to_s
+        graphql_registry_id_type: replicator_class.graphql_registry_id_type.to_s,
+        replicable_group: replicator_class.replicable_group
       }
     end
 
@@ -97,6 +100,15 @@ module EE
         model_class: model_class.name,
         checksum_enabled: has_replicator ? model_class.replicator_class.verification_enabled? : false
       }
+    end
+
+    def data_management_group_items(models)
+      models
+        .map { |model| model_type_data(model) }
+        .sort_by { |data| data[:title_plural] }
+        .map do |data|
+          { title: data[:title_plural], path: list_admin_data_management_path(model_name: data[:name_plural]) }
+        end
     end
 
     def format_file_size_for_checksum(file_size)

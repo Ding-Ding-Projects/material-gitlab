@@ -30,9 +30,9 @@ RSpec.describe Gitlab::RepositoryHashCache, :clean_gitlab_redis_repository_cache
   end
 
   describe "#delete" do
-    subject { cache.delete(:example) }
+    subject(:result) { cache.delete(:example) }
 
-    context "key exists" do
+    context "when key exists" do
       before do
         cache.write(:example, test_hash)
       end
@@ -40,17 +40,17 @@ RSpec.describe Gitlab::RepositoryHashCache, :clean_gitlab_redis_repository_cache
       it { is_expected.to eq(1) }
 
       it "deletes the given key from the cache" do
-        subject
+        result
 
         expect(cache.read_members(:example, ["test"])).to eq({ "test" => nil })
       end
     end
 
-    context "key doesn't exist" do
+    context "when key doesn't exist" do
       it { is_expected.to eq(0) }
     end
 
-    context "multiple keys" do
+    context "with multiple keys" do
       before do
         cache.write(:test1, test_hash)
         cache.write(:test2, test_hash)
@@ -72,7 +72,7 @@ RSpec.describe Gitlab::RepositoryHashCache, :clean_gitlab_redis_repository_cache
   describe "#key?" do
     subject { cache.key?(:example, "test") }
 
-    context "key exists" do
+    context "when key exists" do
       before do
         cache.write(:example, test_hash)
       end
@@ -80,17 +80,17 @@ RSpec.describe Gitlab::RepositoryHashCache, :clean_gitlab_redis_repository_cache
       it { is_expected.to be(true) }
     end
 
-    context "key doesn't exist" do
+    context "when key doesn't exist" do
       it { is_expected.to be(false) }
     end
   end
 
   describe "#read_members" do
-    subject { cache.read_members(:example, keys) }
+    subject(:result) { cache.read_members(:example, keys) }
 
     let(:keys) { %w[test missing] }
 
-    context "all data is cached" do
+    context "when all data is cached" do
       before do
         cache.write(:example, test_hash.merge({ "missing" => false }))
       end
@@ -98,7 +98,7 @@ RSpec.describe Gitlab::RepositoryHashCache, :clean_gitlab_redis_repository_cache
       it { is_expected.to eq({ "test" => "value", "missing" => "false" }) }
     end
 
-    context "partial data is cached" do
+    context "when partial data is cached" do
       before do
         cache.write(:example, test_hash)
       end
@@ -106,26 +106,26 @@ RSpec.describe Gitlab::RepositoryHashCache, :clean_gitlab_redis_repository_cache
       it { is_expected.to eq({ "test" => "value", "missing" => nil }) }
     end
 
-    context "no data is cached" do
+    context "when no data is cached" do
       it { is_expected.to eq({ "test" => nil, "missing" => nil }) }
     end
 
-    context "empty keys are passed for some reason" do
+    context "when empty keys are passed" do
       let(:keys) { [] }
 
       it "raises an error" do
-        expect { subject }.to raise_error(Gitlab::RepositoryHashCache::InvalidKeysProvidedError)
+        expect { result }.to raise_error(Gitlab::RepositoryHashCache::InvalidKeysProvidedError)
       end
     end
   end
 
   describe "#write" do
-    subject { cache.write(:example, test_hash) }
+    subject(:result) { cache.write(:example, test_hash) }
 
     it { is_expected.to be(true) }
 
     it "actually writes stuff to Redis" do
-      subject
+      result
 
       expect(cache.read_members(:example, ["test"])).to eq(test_hash)
     end
@@ -155,7 +155,7 @@ RSpec.describe Gitlab::RepositoryHashCache, :clean_gitlab_redis_repository_cache
   end
 
   describe "#fetch_and_add_missing" do
-    subject do
+    subject(:result) do
       cache.fetch_and_add_missing(:example, keys) do |missing_keys, hash|
         missing_keys.each do |key|
           hash[key] = "was_missing"
@@ -170,10 +170,10 @@ RSpec.describe Gitlab::RepositoryHashCache, :clean_gitlab_redis_repository_cache
       # don't write to the cache before this test
       expect(cache).to receive(:record_metrics).with(:example, { "test" => "was_missing" }, ["test"])
 
-      subject
+      result
     end
 
-    context "fully cached" do
+    context "when fully cached" do
       let(:keys) { %w[test another] }
 
       before do
@@ -187,11 +187,11 @@ RSpec.describe Gitlab::RepositoryHashCache, :clean_gitlab_redis_repository_cache
       it "doesn't write to the cache" do
         expect(cache).not_to receive(:write)
 
-        subject
+        result
       end
     end
 
-    context "partially cached" do
+    context "when partially cached" do
       let(:keys) { %w[test missing] }
 
       before do
@@ -205,11 +205,11 @@ RSpec.describe Gitlab::RepositoryHashCache, :clean_gitlab_redis_repository_cache
       it "writes to the cache" do
         expect(cache).to receive(:write).with(:example, { "missing" => "was_missing" })
 
-        subject
+        result
       end
     end
 
-    context "uncached" do
+    context "when uncached" do
       let(:keys) { %w[test missing] }
 
       it "returns a hash" do
@@ -219,7 +219,7 @@ RSpec.describe Gitlab::RepositoryHashCache, :clean_gitlab_redis_repository_cache
       it "writes to the cache" do
         expect(cache).to receive(:write).with(:example, { "test" => "was_missing", "missing" => "was_missing" })
 
-        subject
+        result
       end
     end
   end

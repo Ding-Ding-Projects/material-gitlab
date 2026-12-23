@@ -6,7 +6,7 @@ const mockSubscribeFn = jest.fn().mockImplementation(() => {
 });
 const mockAbortStreamFn = jest.fn();
 
-const MockWatchStream = () => {
+function MockWatchStream() {
   const callbacks = {};
 
   const registerCallback = (eventName, callback) => {
@@ -27,7 +27,7 @@ const MockWatchStream = () => {
     registerCallback,
     triggerEvent,
   };
-};
+}
 
 export const bootstrapWatcherMock = () => {
   const watchStream = new MockWatchStream();

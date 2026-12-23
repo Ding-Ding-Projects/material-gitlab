@@ -120,8 +120,8 @@ RSpec.describe Geo::SystemCheck::SshPortCheck, feature_category: :geo_replicatio
         )
       end
 
-      it 'returns the geo index.md#limitations page' do
-        expect(ssh_port_check).to receive(:for_more_information).with('doc/administration/geo/index.md#limitations')
+      it 'returns the geo index.md#known-issues page' do
+        expect(ssh_port_check).to receive(:for_more_information).with('doc/administration/geo/index.md#known-issues')
         expect(ssh_port_check).to receive(:try_fixing_it).with(
           "This site's Git SSH port is: 5678, but the primary site's Git SSH port is: 1234.",
           "Update this site's SSH port to match the primary's SSH port:",
@@ -138,8 +138,8 @@ RSpec.describe Geo::SystemCheck::SshPortCheck, feature_category: :geo_replicatio
           primary_node.update_column(:clone_url_prefix, 'git@localhost:')
         end
 
-        it 'returns the geo index.md#limitations page' do
-          expect(ssh_port_check).to receive(:for_more_information).with('doc/administration/geo/index.md#limitations')
+        it 'returns the geo index.md#known-issues page' do
+          expect(ssh_port_check).to receive(:for_more_information).with('doc/administration/geo/index.md#known-issues')
           expect(ssh_port_check).to receive(:try_fixing_it).with(
             "This site's Git SSH port is: 5678, but the primary site's Git SSH port is: 22.",
             "Update this site's SSH port to match the primary's SSH port:",

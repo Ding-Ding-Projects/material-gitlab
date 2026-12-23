@@ -7,7 +7,6 @@ module Ai
 
     # Error reasons
     NO_PATH_PROVIDED = :no_path_provided
-    INVALID_PATH = :invalid_path
 
     def initialize(project)
       @project = project

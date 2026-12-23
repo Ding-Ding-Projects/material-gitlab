@@ -66,15 +66,30 @@ module Search
       end
 
       def apply_language_filter(query_string)
-        return query_string unless ::Feature.enabled?(:zoekt_language_aggregations, current_user)
-
         languages = Array(filters[:language]).compact_blank
         return query_string if languages.empty?
 
-        atoms = languages.map { |lang| "lang:#{quote_language(lang)}" }
+        named, unknown = languages.partition { |lang| lang != ::Search::Zoekt::SearchResults::UNKNOWN_LANGUAGE }
+
+        atoms = named.map { |lang| "lang:#{quote_language(lang)}" }
+        atoms << unknown_atom if unknown.any?
+        atoms.compact!
+
+        return query_string if atoms.empty?
+
         clause = atoms.length == 1 ? atoms.first : "(#{atoms.join(' or ')})"
 
         "#{query_string} #{clause}"
+      end
+
+      # Nil without a known-language list: the complement cannot be expressed, and a literal
+      # lang:Unknown matches nothing in Zoekt, so the caller drops the filter instead of
+      # returning an empty page the user cannot recover from.
+      def unknown_atom
+        known = Array(options[:known_languages]).compact_blank
+        return if known.empty?
+
+        "(#{known.map { |lang| "-lang:#{quote_language(lang)}" }.join(' ')})"
       end
 
       def quote_language(lang)

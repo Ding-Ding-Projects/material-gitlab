@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'fast_spec_helper'
+require 'spec_helper'
 
 RSpec.describe Gitlab::RackAttack::LabkitRateLimit::ThrottleRegistry, feature_category: :rate_limiting do
   describe '.all' do
@@ -14,7 +14,7 @@ RSpec.describe Gitlab::RackAttack::LabkitRateLimit::ThrottleRegistry, feature_ca
       expect(entry.cohort).to eq(1)
       expect(entry.claims?).to be(true)
       expect(entry.rule_name).to eq('incident_management_notification_web')
-      expect(entry.definition).to be_a(Gitlab::RackAttack::ThrottleDefinition)
+      expect(entry.options).to include(:limit, :period)
     end
 
     it 'keeps the incident-management limiter disjoint from the CE limiters' do

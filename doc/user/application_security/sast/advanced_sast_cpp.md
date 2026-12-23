@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
-group: Static Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Code Scanning
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Advanced SAST C/C++ configuration
 ---
 
@@ -50,7 +50,7 @@ To turn on GitLab Advanced SAST C/C++ analysis in your project:
 
      ```yaml
      include:
-     - component: gitlab.com/components/sast/sast@main
+       - component: gitlab.com/components/sast/sast@main
          inputs:
            run_advanced_sast_cpp: "true"
 
@@ -71,6 +71,45 @@ To turn on GitLab Advanced SAST C/C++ analysis in your project:
    The merge request page opens.
 1. Complete the fields according to your standard workflow, then select **Create merge request**.
 1. Review and edit the merge request according to your standard workflow, then select **Merge**.
+
+## Use a FIPS-enabled image
+
+To run GitLab Advanced SAST C/C++ on a FIPS-enabled host, use the `clangsa` FIPS-enabled image
+with analyzer version 1.9.1 or later. Earlier versions fail on FIPS-enabled hosts.
+The analyzer version is separate from your GitLab version.
+
+For general information about FIPS-enabled SAST images, see [FIPS-enabled images](_index.md#fips-enabled-images).
+
+Prerequisites:
+
+- Complete the [prerequisites to turn on C/C++ analysis](#turn-on-gitlab-advanced-sast-cc-analysis).
+
+To use the FIPS-enabled image, set the `-fips` image suffix in addition to your C/C++ configuration:
+
+- If you're using the CI/CD template, add the `SAST_IMAGE_SUFFIX` CI/CD variable:
+
+  ```yaml
+  include:
+    - template: Jobs/SAST.gitlab-ci.yml
+
+  variables:
+    GITLAB_ADVANCED_SAST_CPP_ENABLED: "true"
+    SAST_COMPILATION_DATABASE: "compile_commands.json"
+    SAST_IMAGE_SUFFIX: "-fips"
+  ```
+
+- If you're using the CI/CD component, add the `image_suffix` input parameter:
+
+  ```yaml
+  include:
+    - component: gitlab.com/components/sast/sast@main
+      inputs:
+        run_advanced_sast_cpp: "true"
+        image_suffix: "-fips"
+
+  variables:
+    SAST_COMPILATION_DATABASE: "compile_commands.json"
+  ```
 
 ## Compilation database
 
@@ -301,6 +340,19 @@ see [offline environments](../offline_deployments/_index.md).
 
 ## Troubleshooting
 
+### Error: Found no compilation commands in `compile_commands.json`
+
+This issue occurs when the analyzer filters out every entry in `compile_commands.json`.
+This happens if the source files match `SAST_EXCLUDED_PATHS` or are deeper than `SEARCH_MAX_DEPTH`.
+
+To resolve this issue:
+
+1. Confirm that `compile_commands.json` exists and contains entries.
+1. Check whether `SAST_EXCLUDED_PATHS` excludes all the source paths you want to scan, or whether
+   `SEARCH_MAX_DEPTH` is too low for them.
+   Adjust the values if needed.
+1. Run the scan again.
+
 ### Rebasing paths with `cdb-rebase`
 
 If the paths inside the CDB do not match the container paths in your CI/CD job, adjust them with [cdb-rebase](https://gitlab.com/gitlab-org/security-products/analyzers/clangsa/-/tree/main/cmd/cdb-rebase).
@@ -308,7 +360,7 @@ If the paths inside the CDB do not match the container paths in your CI/CD job, 
 Install:
 
 ```shell
-go install gitlab.com/gitlab-org/secure/tools/cdb-rebase@latest
+go install gitlab.com/gitlab-org/security-products/analyzers/clangsa/cmd/cdb-rebase@latest
 ```
 
 The binary is installed in `$GOPATH/bin` or `$HOME/go/bin`. Ensure this directory is in your `PATH`.
@@ -387,7 +439,7 @@ Example:
 
 ```yaml
 gitlab-advanced-sast-cpp:
-  before-script:
+  before_script:
     # Rebase the original CDB to be relative to the current directory.
     #
     # ORIGINAL_CDB_PATH     - Path to the CDB artifact from a previous job (e.g., artifacts/compile_commands.json)
@@ -419,7 +471,7 @@ Example:
             --exclude dummy.h
 ```
 
-The `cde-rebase` tool is also available to environments with Go installed, so rebasing the CDB when it is generated is possible, e.g.
+The `cdb-rebase` tool is also available to environments with Go installed, so rebasing the CDB when it is generated is possible, e.g.
 
 ```shell
 go install gitlab.com/gitlab-org/security-products/analyzers/clangsa/cmd/cdb-rebase@latest
@@ -450,3 +502,54 @@ cdb_append . "-I'$PWD/include-cache'"
 
 For a full demonstration, see the
 [example](https://gitlab.com/gitlab-org/security-products/demos/experiments/advanced-sast-cpp/OpenSceneGraph/-/merge_requests/4).
+
+### Error: `[digital envelope routines] unsupported` on a FIPS-enabled host
+
+When you run the `gitlab-advanced-sast-cpp` job on a FIPS-enabled host, the job might fail
+at the start of analysis with an error like the following:
+
+```plaintext
+Traceback (most recent call last):
+  ...
+  File ".../multiprocess/connection.py", line ..., in ...
+ValueError: [digital envelope routines] unsupported
+```
+
+CodeChecker MD5 operations cause this error in analyzer versions earlier than 1.9.1.
+
+To resolve this issue, run analyzer version 1.9.1 or later:
+
+1. In the `gitlab-advanced-sast-cpp` job log, find the line that contains
+   `GitLab GitLab Advanced SAST CPP analyzer`. The analyzer version is at the end of the line.
+   For example:
+
+   ```plaintext
+   [INFO] [GitLab Advanced SAST CPP] [2026-12-07T10:00:00Z] ▶ GitLab GitLab Advanced SAST CPP analyzer v1.8.0
+   ```
+
+   In this example, the version is `1.8.0`, which is earlier than 1.9.1.
+1. If the version is earlier than 1.9.1, ensure the runner pulls the updated image.
+   The default image tag, `1` or `1-fips`, points to the latest 1.x release.
+   If you mirror analyzer images to a local registry, import the updated image into that registry again.
+   If your runner reuses cached images, the job might run an earlier image.
+   A runner administrator can pull the updated image, depending on the runner's pull policy.
+   For more information, see
+   [configure how runners pull images](https://docs.gitlab.com/runner/executors/docker/#configure-how-runners-pull-images).
+1. Run the job again, and confirm that the job log shows version 1.9.1 or later.
+
+Alternatively, to run an exact analyzer version, set `SAST_ANALYZER_IMAGE_TAG` in the
+`gitlab-advanced-sast-cpp` job:
+
+```yaml
+gitlab-advanced-sast-cpp:
+  variables:
+    SAST_ANALYZER_IMAGE_TAG: "1.9.1"
+```
+
+When you add this override to your full FIPS configuration, the job uses the `1.9.1-fips` image
+because of the `-fips` suffix. This setting pins the exact version, so you must update it to
+receive future fixes.
+
+Pinning a version does not force the runner to pull the image.
+The runner can fetch an image that is not present, according to the runner's pull policy,
+and can reuse an image that is already cached.

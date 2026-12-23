@@ -33,22 +33,29 @@ describe('Permissions Group component', () => {
     });
 
     it('shows description icon', () => {
-      expect(findDescriptionIcon().props()).toMatchObject({ name: 'information-o' });
+      expect(findDescriptionIcon().props()).toMatchObject({
+        name: 'information-o',
+        ariaLabel: 'Permission A information',
+      });
+      expect(findDescriptionIcon().attributes('tabindex')).toBe('0');
     });
 
     it('shows description popover', () => {
       expect(findPopover().attributes('no-fade')).toBe('');
       expect(findPopover().props()).toMatchObject({
-        triggers: 'focus',
         placement: 'auto',
       });
     });
 
-    it('emits a change event when the checkbox is clicked', () => {
-      findCheckbox().vm.$emit('change');
+    describe('when the checkbox is clicked', () => {
+      beforeEach(() => {
+        findCheckbox().vm.$emit('change');
+      });
 
-      expect(wrapper.emitted('change')).toHaveLength(1);
-      expect(wrapper.emitted('change')[0][0]).toBe(permissionWithoutChildren);
+      it('emits a change event', () => {
+        expect(wrapper.emitted('change')).toHaveLength(1);
+        expect(wrapper.emitted('change')[0][0]).toBe(permissionWithoutChildren);
+      });
     });
   });
 
@@ -65,17 +72,25 @@ describe('Permissions Group component', () => {
   });
 
   describe('base role badge', () => {
-    it('shows base role badge when base role already grants permission', () => {
-      createComponent({ permission: permissionWithChildren });
+    describe('when base role already grants permission', () => {
+      beforeEach(() => {
+        createComponent({ permission: permissionWithChildren });
+      });
 
-      expect(findBaseRoleBadge().props('variant')).toBe('info');
-      expect(findBaseRoleBadge().text()).toBe('Added from Developer');
+      it('shows base role badge', () => {
+        expect(findBaseRoleBadge().props('variant')).toBe('info');
+        expect(findBaseRoleBadge().text()).toBe('Added from Developer');
+      });
     });
 
-    it('does not show base role badge when base role does not grant permission', () => {
-      createComponent({ permission: permissionWithoutChildren });
+    describe('when base role does not grant permission', () => {
+      beforeEach(() => {
+        createComponent({ permission: permissionWithoutChildren });
+      });
 
-      expect(findBaseRoleBadge().exists()).toBe(false);
+      it('does not show base role badge', () => {
+        expect(findBaseRoleBadge().exists()).toBe(false);
+      });
     });
   });
 
@@ -90,11 +105,15 @@ describe('Permissions Group component', () => {
       expect(findChildPermissionCheckboxes()).toHaveLength(2);
     });
 
-    it('emits a change event when a child permission is clicked', () => {
-      findChildPermissionCheckboxes().at(0).vm.$emit('change', 'PERMISSION_C');
+    describe('when a child permission is clicked', () => {
+      beforeEach(() => {
+        findChildPermissionCheckboxes().at(0).vm.$emit('change', 'PERMISSION_C');
+      });
 
-      expect(wrapper.emitted('change')).toHaveLength(1);
-      expect(wrapper.emitted('change')[0][0]).toBe('PERMISSION_C');
+      it('emits a change event', () => {
+        expect(wrapper.emitted('change')).toHaveLength(1);
+        expect(wrapper.emitted('change')[0][0]).toBe('PERMISSION_C');
+      });
     });
 
     it.each(permissionWithChildren.children)('shows the $value permission', (permission) => {

@@ -1,30 +1,29 @@
 <script>
-import { GlLink, GlSprintf } from '@gitlab/ui';
-import { sortBy } from 'lodash-es';
 import { s__ } from '~/locale';
 import { createAlert } from '~/alert';
 import { helpPagePath } from '~/helpers/help_page_helper';
-import FeatureSettingsBlock from 'ee/ai/shared/feature_settings/feature_settings_block.vue';
+import FeatureSettingsTableHeader from 'ee/ai/shared/feature_settings/feature_settings_table_header.vue';
 import { DUO_MAIN_FEATURES } from 'ee/ai/shared/feature_settings/constants';
+import { sortFeatureSettingsByReleaseStateThenTitle } from 'ee/ai/shared/feature_settings/utils';
 
 import getSelfHostedModelsQuery from 'ee/ai/instance_model_selection/self_hosted_models/graphql/queries/get_self_hosted_models.query.graphql';
 import getAiFeatureSettingsQuery from '../graphql/queries/get_ai_feature_settings.query.graphql';
 import { AGENTIC_CHAT_FEATURE } from '../constants';
 import BetaFeaturesAlert from '../../shared/components/beta_features_alert.vue';
 import FeatureSettingsTable from './feature_settings_table.vue';
+import InstanceModelSelectionBatchSettingsUpdater from './batch_settings_updater.vue';
 
 export default {
   name: 'FeatureSettings',
   components: {
     FeatureSettingsTable,
-    FeatureSettingsBlock,
+    FeatureSettingsTableHeader,
+    InstanceModelSelectionBatchSettingsUpdater,
     BetaFeaturesAlert,
-    GlLink,
-    GlSprintf,
   },
   inject: [
     'betaModelsEnabled',
-    'canManageSelfHostedModels',
+    'canUpdateSelfHostedModelSettings',
     'canManageDapSelfHostedModels',
     'modelSelectionAllowlistAvailable',
   ],
@@ -43,6 +42,7 @@ export default {
     return {
       aiFeatureSettings: [],
       aiSelfHostedModels: [],
+      batchSavingSections: {},
     };
   },
   computed: {
@@ -58,7 +58,8 @@ export default {
           setting.validGitlabModels?.nodes?.length > 0 || Boolean(setting.defaultGitlabModel),
       );
     },
-    hasMixedSources() {
+    // Offline instances only have self-hosted models, so the column adds nothing there.
+    showManagedByColumn() {
       return this.hasAnySelfHostedModels && this.hasAnyGitlabManagedModels;
     },
     sections() {
@@ -187,65 +188,67 @@ export default {
         return data.aiSelfHostedModels?.nodes || [];
       },
       error() {
-        // Failure here only affects whether the "GitLab managed model / Self-hosted model"
-        // subtext is shown within model dropdown; the page still works without it.
+        // Non-critical: a failure here only hides the Managed by column.
       },
     },
   },
   methods: {
     getSubFeatures(mainFeature) {
-      const displayOrder = {
-        GA: 1,
-        BETA: 2,
-        EXPERIMENT: 3,
-      };
-
-      const subFeatures = this.aiFeatureSettings.filter(
-        (setting) => setting.mainFeature === mainFeature,
+      return sortFeatureSettingsByReleaseStateThenTitle(
+        this.aiFeatureSettings.filter((setting) => setting.mainFeature === mainFeature),
       );
-      // sort rows by releaseState
-      return sortBy(subFeatures, (subFeature) => displayOrder[subFeature.releaseState]);
     },
     getAgenticChatFeature() {
       return this.aiFeatureSettings.filter((setting) => setting.feature === AGENTIC_CHAT_FEATURE);
     },
     shouldShowBetaAlert(section) {
-      return section.hasBetaFeatures && !this.betaModelsEnabled && this.canManageSelfHostedModels;
+      return (
+        section.hasBetaFeatures && !this.betaModelsEnabled && this.canUpdateSelfHostedModelSettings
+      );
+    },
+    showBatchUpdater(section) {
+      return !section.showAvailableModelsField && section.features.length > 1;
+    },
+    updateBatchSavingState(sectionId, state) {
+      this.batchSavingSections = { ...this.batchSavingSections, [sectionId]: state };
     },
   },
 };
 </script>
 <template>
   <div>
-    <div v-for="section in sections" :key="section.id">
-      <feature-settings-block v-if="section.show" :id="section.id" :title="section.title">
-        <template #description>
-          <gl-sprintf :message="section.description">
-            <template #link="{ content }">
-              <gl-link :href="section.link" target="_blank">{{ content }}</gl-link>
-            </template>
-          </gl-sprintf>
-        </template>
-        <template #content>
-          <div>
-            <beta-features-alert
-              v-if="shouldShowBetaAlert(section)"
-              :message="
-                s__(
-                  'AdminSelfHostedModels|More features are available in beta. You can %{linkStart}turn on AI-native beta features%{linkEnd}.',
-                )
-              "
+    <template v-for="section in sections">
+      <section v-if="section.show" :id="section.id" :key="section.id" class="gl-py-5">
+        <feature-settings-table-header
+          :title="section.title"
+          :description="section.description"
+          :link="section.link"
+        >
+          <template v-if="showBatchUpdater(section)" #actions>
+            <instance-model-selection-batch-settings-updater
+              :ai-feature-settings="section.features"
+              :main-feature="section.title"
+              @update-batch-saving-state="(state) => updateBatchSavingState(section.id, state)"
             />
-            <feature-settings-table
-              :data-testid="`${section.id}-table`"
-              :feature-settings="section.features"
-              :is-loading="isLoading"
-              :has-mixed-sources="hasMixedSources"
-              :show-available-models-field="section.showAvailableModelsField"
-            />
-          </div>
-        </template>
-      </feature-settings-block>
-    </div>
+          </template>
+        </feature-settings-table-header>
+        <beta-features-alert
+          v-if="shouldShowBetaAlert(section)"
+          :message="
+            s__(
+              'AdminSelfHostedModels|More features are available in beta. You can %{linkStart}turn on AI-native beta features%{linkEnd}.',
+            )
+          "
+        />
+        <feature-settings-table
+          :data-testid="`${section.id}-table`"
+          :feature-settings="section.features"
+          :is-loading="isLoading"
+          :show-managed-by-column="showManagedByColumn"
+          :batch-update-is-saving="Boolean(batchSavingSections[section.id])"
+          :show-available-models-field="section.showAvailableModelsField"
+        />
+      </section>
+    </template>
   </div>
 </template>

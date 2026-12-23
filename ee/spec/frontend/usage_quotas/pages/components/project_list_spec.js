@@ -110,15 +110,20 @@ describe('PagesProjects', () => {
       );
     });
 
-    it('renders error alert when apollo has an error', async () => {
-      wrapper = createComponent(errorHandler);
+    describe('when apollo has an error', () => {
+      let alert;
 
-      await waitForPromises();
+      beforeEach(async () => {
+        wrapper = createComponent(errorHandler);
+        await waitForPromises();
+        alert = wrapper.findComponent(GlAlert);
+      });
 
-      const alert = wrapper.findComponent(GlAlert);
-      expect(alert.exists()).toBe(true);
-      expect(alert.props('variant')).toBe('danger');
-      expect(alert.text()).toContain('An error occurred trying to load the Pages deployments.');
+      it('renders error alert', () => {
+        expect(alert.exists()).toBe(true);
+        expect(alert.props('variant')).toBe('danger');
+        expect(alert.text()).toContain('An error occurred trying to load the Pages deployments.');
+      });
     });
   });
 
@@ -127,26 +132,36 @@ describe('PagesProjects', () => {
       viewType = view;
     });
 
-    it('renders project rows when there are results', async () => {
-      wrapper = createComponent();
+    describe('when there are results', () => {
+      let projectRows;
 
-      await waitForPromises();
+      beforeEach(async () => {
+        wrapper = createComponent();
+        await waitForPromises();
+        projectRows = wrapper.findAllComponents(ProjectView);
+      });
 
-      const projectRows = wrapper.findAllComponents(ProjectView);
-      expect(projectRows).toHaveLength(2);
-      expect(projectRows.at(0).props('project')).toEqual(mockNamespaceProjects[0]);
-      expect(projectRows.at(1).props('project')).toEqual(mockNamespaceProjects[2]);
+      it('renders project rows', () => {
+        expect(projectRows).toHaveLength(2);
+        expect(projectRows.at(0).props('project')).toEqual(mockNamespaceProjects[0]);
+        expect(projectRows.at(1).props('project')).toEqual(mockNamespaceProjects[2]);
+      });
     });
 
-    it('renders empty state when the project list is empty', async () => {
-      wrapper = createComponent(emptyResultsHandler);
+    describe('when the project list is empty', () => {
+      let emptyState;
 
-      await waitForPromises();
+      beforeEach(async () => {
+        wrapper = createComponent(emptyResultsHandler);
+        await waitForPromises();
+        emptyState = wrapper.findComponent(GlEmptyState);
+      });
 
-      const emptyState = wrapper.findComponent(GlEmptyState);
-      expect(emptyState.exists()).toBe(true);
-      expect(emptyState.props('title')).toBe('No projects found');
-      expect(emptyState.props('svgPath')).toBe('mocked-svg-url');
+      it('renders empty state', () => {
+        expect(emptyState.exists()).toBe(true);
+        expect(emptyState.props('title')).toBe('No projects found');
+        expect(emptyState.props('svgPath')).toBe('mocked-svg-url');
+      });
     });
   });
 
@@ -155,25 +170,35 @@ describe('PagesProjects', () => {
       viewType = PROJECT_VIEW_TYPE;
     });
 
-    it('renders project rows when there are results', async () => {
-      wrapper = createComponent();
+    describe('when there are results', () => {
+      let projectRows;
 
-      await waitForPromises();
+      beforeEach(async () => {
+        wrapper = createComponent();
+        await waitForPromises();
+        projectRows = wrapper.findAllComponents(ProjectView);
+      });
 
-      const projectRows = wrapper.findAllComponents(ProjectView);
-      expect(projectRows).toHaveLength(1);
-      expect(projectRows.at(0).props('project')).toEqual(mockProject);
+      it('renders project rows', () => {
+        expect(projectRows).toHaveLength(1);
+        expect(projectRows.at(0).props('project')).toEqual(mockProject);
+      });
     });
 
-    it('renders empty state when the project list is empty', async () => {
-      wrapper = createComponent(emptyResultsHandler);
+    describe('when the project list is empty', () => {
+      let emptyState;
 
-      await waitForPromises();
+      beforeEach(async () => {
+        wrapper = createComponent(emptyResultsHandler);
+        await waitForPromises();
+        emptyState = wrapper.findComponent(GlEmptyState);
+      });
 
-      const emptyState = wrapper.findComponent(GlEmptyState);
-      expect(emptyState.exists()).toBe(true);
-      expect(emptyState.props('title')).toBe('No parallel deployments');
-      expect(emptyState.props('svgPath')).toBe('mocked-svg-url');
+      it('renders empty state', () => {
+        expect(emptyState.exists()).toBe(true);
+        expect(emptyState.props('title')).toBe('No parallel deployments');
+        expect(emptyState.props('svgPath')).toBe('mocked-svg-url');
+      });
     });
   });
 });

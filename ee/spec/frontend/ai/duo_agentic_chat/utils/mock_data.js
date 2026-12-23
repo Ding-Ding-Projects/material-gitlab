@@ -1,11 +1,11 @@
 // Mock data for transformChatMessages tests
-export const MOCK_AGENT_MESSAGE = { message_type: 'agent', content: 'Agent message' };
-export const MOCK_REQUEST_MESSAGE = { message_type: 'request', content: 'Request message' };
-export const MOCK_GENERIC_MESSAGE = { message_type: 'generic', content: 'Generic message' };
+const MOCK_AGENT_MESSAGE = { message_type: 'agent', content: 'Agent message' };
+const MOCK_REQUEST_MESSAGE = { message_type: 'request', content: 'Request message' };
+const MOCK_GENERIC_MESSAGE = { message_type: 'generic', content: 'Generic message' };
 export const MOCK_PROJECT_ID = 'gid://gitlab/Project/123';
 export const MOCK_NAMESPACE_ID = 'gid://gitlab/Group/456';
 export const MOCK_WORKFLOW_ID = 'gid://gitlab/Ai::DuoWorkflow/789';
-export const MOCK_THREAD_ID = 'thread-123';
+const MOCK_THREAD_ID = 'thread-123';
 export const MOCK_GOAL = 'Optimize CI pipeline';
 export const MOCK_ACTIVE_THREAD = 'active-thread-456';
 
@@ -16,16 +16,6 @@ export const MOCK_WORKFLOW_MUTATION_RESPONSE = {
         id: MOCK_WORKFLOW_ID,
         threadId: MOCK_THREAD_ID,
       },
-      errors: [],
-    },
-  },
-};
-
-export const MOCK_DELETE_WORKFLOW_RESPONSE = {
-  data: {
-    deleteDuoWorkflowsWorkflow: {
-      success: true,
-      clientMutationId: null,
       errors: [],
     },
   },
@@ -133,33 +123,6 @@ export const MOCK_AGENT_FLOW_CONFIG_RESPONSE = {
   data: {
     aiCatalogAgentFlowConfig: {
       flowConfig: 'YAML STRING',
-    },
-  },
-};
-
-export const MOCK_FOUNDATIONAL_CHAT_AGENTS_RESPONSE = {
-  data: {
-    aiFoundationalChatAgents: {
-      nodes: [
-        {
-          id: 'gid://gitlab/Ai::FoundationalChatAgent/chat',
-          name: 'GitLab Duo Agent',
-          description: 'Duo is your general development assistant',
-          referenceWithVersion: 'chat',
-          flowConfig: {
-            flowConfigId: 'chat',
-            flowConfigSchemaVersion: null,
-            flowVersion: '^1.0.0',
-          },
-        },
-        {
-          id: 'gid://gitlab/Ai::FoundationalChatAgent/agent-v1',
-          name: 'Cool agent',
-          description: 'An agent that makes things cooler',
-          referenceWithVersion: 'agent/v1',
-          flowConfig: null,
-        },
-      ],
     },
   },
 };

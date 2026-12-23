@@ -68,20 +68,24 @@ describe('IssueToken', () => {
   });
 
   describe('with state supplied', () => {
-    it.each`
+    describe.each`
       state         | icon              | variant
       ${'opened'}   | ${'issue-open-m'} | ${'success'}
       ${'reopened'} | ${'issue-open-m'} | ${'success'}
       ${'closed'}   | ${'issue-close'}  | ${'info'}
-    `('shows "$icon" icon when "$state"', ({ state, icon, variant }) => {
-      createComponent({
-        path,
-        state,
+    `('when "$state"', ({ state, icon, variant }) => {
+      beforeEach(() => {
+        createComponent({
+          path,
+          state,
+        });
       });
 
-      expect(findReferenceIcon().props('name')).toBe(icon);
-      expect(findReferenceIcon().classes()).toContain('issue-token-state-icon');
-      expect(findReferenceIcon().props('variant')).toBe(variant);
+      it(`shows "${icon}" icon`, () => {
+        expect(findReferenceIcon().props('name')).toBe(icon);
+        expect(findReferenceIcon().classes()).toContain('issue-token-state-icon');
+        expect(findReferenceIcon().props('variant')).toBe(variant);
+      });
     });
   });
 
@@ -121,13 +125,17 @@ describe('IssueToken', () => {
         expect(findRemoveBtn().exists()).toBe(true);
       });
 
-      it('emits event when clicked', () => {
-        findRemoveBtn().vm.$emit('click');
+      describe('when clicked', () => {
+        beforeEach(() => {
+          findRemoveBtn().vm.$emit('click');
+        });
 
-        const emitted = wrapper.emitted('pending-issuable-remove-request');
+        it('emits event', () => {
+          const emitted = wrapper.emitted('pending-issuable-remove-request');
 
-        expect(emitted).toHaveLength(1);
-        expect(emitted[0]).toEqual([idKey]);
+          expect(emitted).toHaveLength(1);
+          expect(emitted[0]).toEqual([idKey]);
+        });
       });
 
       it('tooltip should not be escaped', () => {

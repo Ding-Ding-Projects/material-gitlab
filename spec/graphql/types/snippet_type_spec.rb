@@ -18,6 +18,13 @@ RSpec.describe GitlabSchema.types['Snippet'], feature_category: :source_code_man
     expect(described_class).to have_graphql_fields(*expected_fields)
   end
 
+  it 'requires read_snippet on the project or the user from a granular token' do
+    directives = described_class.directives.select { |d| d.is_a?(::Directives::Authz::GranularScope) }
+
+    expect(directives.map { |d| [d.arguments[:permissions], d.arguments[:boundary_type]] })
+      .to contain_exactly([%w[read_snippet], 'project'], [%w[read_snippet], 'user'])
+  end
+
   describe 'blobs field' do
     subject { described_class.fields['blobs'] }
 
@@ -182,7 +189,7 @@ RSpec.describe GitlabSchema.types['Snippet'], feature_category: :source_code_man
       it_behaves_like 'an array'
 
       it 'contains all the blobs from the repository' do
-        resulting_blobs_names = query_blobs.map { |b| b['name'] }
+        resulting_blobs_names = query_blobs.pluck('name')
 
         expect(resulting_blobs_names).to match_array(blobs.map(&:name))
       end
@@ -193,7 +200,7 @@ RSpec.describe GitlabSchema.types['Snippet'], feature_category: :source_code_man
         it_behaves_like 'an array'
 
         it 'returns specific files' do
-          resulting_blobs_names = query_blobs.map { |b| b['name'] }
+          resulting_blobs_names = query_blobs.pluck('name')
 
           expect(resulting_blobs_names).to match(paths)
         end

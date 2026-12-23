@@ -9,35 +9,46 @@ module Ai
 
         private
 
-        def track_workload_completion_metrics(workflow, pipeline:, build:)
-          return unless workflow && pipeline
+        def track_workload_completion_metrics(workflow, workload:)
+          return unless workflow && workload
 
-          failure_reason = build&.failure_reason if build&.failed?
+          failure_reason = workload.failure_reason
+          reference_repository = read_reference_repository(workflow, workload)
+          flow_id = ::Ai::DuoWorkflows::FlowMetadata.pinned_params(workflow.flow_metadata_json)&.dig(:flow_config_id)
 
           track_internal_event(
             'duo_workflow_workload_completed',
             user: workflow.user,
             project: workflow.project,
             additional_properties: {
-              label: pipeline.status,
+              label: workload.runtime_status,
               property: failure_reason,
-              value: pipeline.duration,
+              value: workload.duration,
               workflow_id: workflow.id.to_s,
-              workflow_definition: workflow.workflow_definition
+              workflow_definition: workflow.workflow_definition,
+              flow_id: flow_id,
+              reference_repository: (reference_repository.to_s unless reference_repository.nil?)
             }.compact
           )
 
           Gitlab::AppLogger.info(
             message: 'duo_workflow_workload_completed',
-            pipeline_id: pipeline.id,
-            pipeline_status: pipeline.status,
             failure_reason: failure_reason,
-            pipeline_duration: pipeline.duration,
             workflow_id: workflow.id,
             workflow_definition: workflow.workflow_definition,
             project_id: workflow.project&.id,
-            runner_id: build&.runner_id
+            Labkit::Fields::GL_ORGANIZATION_ID => workflow.organization_id,
+            reference_repository: reference_repository,
+            **workload.log_context
           )
+        end
+
+        # @note Callers enqueue follow-up work after this, so a failed read must not raise.
+        def read_reference_repository(workflow, workload)
+          ::Gitlab::DuoWorkflow::GitStrategy.reference_repository_workload?(workload)
+        rescue StandardError => e
+          Gitlab::ErrorTracking.track_exception(e, workflow_id: workflow.id)
+          nil
         end
       end
     end

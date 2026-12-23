@@ -8,10 +8,6 @@ module WorkItems
 
     alias_method :upload, :model
 
-    def filename
-      "#{model.work_item_id}.json"
-    end
-
     def store_dir
       dynamic_segment
     end

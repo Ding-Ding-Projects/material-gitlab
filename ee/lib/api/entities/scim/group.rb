@@ -4,16 +4,17 @@ module API
   module Entities
     module Scim
       class Group < Grape::Entity
-        expose :schemas
-        expose :id do |group, _options|
+        expose :schemas, documentation: { type: 'String', is_array: true }
+        expose :id, documentation: { type: 'String' } do |group, _options|
           group.scim_group_uid
         end
-        expose :display_name, as: :displayName do |group, _options|
+        expose :display_name, as: :displayName, documentation: { type: 'String' } do |group, _options|
           group.saml_group_name
         end
-        expose :members, unless: ->(_, opts) { opts[:excluded_attributes]&.include?('members') }
-        expose :meta do
-          expose :resource_type, as: :resourceType
+        expose :members, documentation: { type: 'Hash', is_array: true },
+          unless: ->(_, opts) { opts[:excluded_attributes]&.include?('members') }
+        expose :meta, documentation: { type: 'Hash' } do
+          expose :resource_type, as: :resourceType, documentation: { type: 'String' }
         end
 
         private

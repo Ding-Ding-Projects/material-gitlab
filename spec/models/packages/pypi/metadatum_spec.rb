@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Packages::Pypi::Metadatum, type: :model, feature_category: :package_registry do
+RSpec.describe Packages::Pypi::Metadatum, feature_category: :package_registry do
   describe 'relationships' do
     it { is_expected.to belong_to(:package) }
   end
@@ -30,7 +30,7 @@ RSpec.describe Packages::Pypi::Metadatum, type: :model, feature_category: :packa
     it { is_expected.to allow_value('').for(:description_content_type) }
     it { is_expected.to allow_value(nil).for(:description_content_type) }
 
-    it do
+    it 'validates the length of description_content_type' do
       is_expected.to validate_length_of(:description_content_type)
         .is_at_most(described_class::MAX_DESCRIPTION_CONTENT_TYPE_LENGTH)
     end

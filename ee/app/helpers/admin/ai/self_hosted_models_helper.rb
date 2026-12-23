@@ -37,15 +37,35 @@ module Admin
       end
 
       def dedicated_instance?
-        ::Gitlab::CurrentSettings.gitlab_dedicated_instance?
+        ::Gitlab::Dedicated.feature_available?(:self_hosted_models)
       end
 
-      def can_manage_instance_model_selection?
-        ::Ability.allowed?(current_user, :manage_instance_model_selection)
+      def can_read_model_selection?
+        ::Ability.allowed?(current_user, :read_model_selection)
       end
 
-      def can_manage_self_hosted_models?
-        ::Ability.allowed?(current_user, :manage_self_hosted_models_settings)
+      def can_update_model_selection?
+        ::Ability.allowed?(current_user, :update_model_selection)
+      end
+
+      def can_read_self_hosted_models?
+        ::Ability.allowed?(current_user, :read_ai_self_hosted_model)
+      end
+
+      def can_create_self_hosted_models?
+        ::Ability.allowed?(current_user, :create_ai_self_hosted_model)
+      end
+
+      def can_update_self_hosted_models?
+        ::Ability.allowed?(current_user, :update_ai_self_hosted_model)
+      end
+
+      def can_delete_self_hosted_models?
+        ::Ability.allowed?(current_user, :delete_ai_self_hosted_model)
+      end
+
+      def can_update_self_hosted_model_settings?
+        ::Ability.allowed?(current_user, :update_ai_self_hosted_model_setting)
       end
 
       def can_manage_dap_self_hosted_models?
@@ -60,14 +80,22 @@ module Admin
       def instance_model_selection_view_model
         {
           basePath: url_helpers.admin_gitlab_duo_model_selection_index_path,
+          instanceId: ::Gitlab::CurrentSettings.uuid,
           modelOptions: model_choices_as_options,
           betaModelsEnabled: beta_models_enabled?,
-          canManageInstanceModelSelection: can_manage_instance_model_selection?,
-          canManageSelfHostedModels: can_manage_self_hosted_models?,
+          canReadModelSelection: can_read_model_selection?,
+          canUpdateModelSelection: can_update_model_selection?,
+          canReadSelfHostedModels: can_read_self_hosted_models?,
+          canCreateSelfHostedModels: can_create_self_hosted_models?,
+          canUpdateSelfHostedModels: can_update_self_hosted_models?,
+          canDeleteSelfHostedModels: can_delete_self_hosted_models?,
+          canUpdateSelfHostedModelSettings: can_update_self_hosted_model_settings?,
           canManageDapSelfHostedModels: can_manage_dap_self_hosted_models?,
           modelSelectionAllowlistAvailable: model_selection_allowlist_available?,
+          autoRoutingEnabled: ::Ai::ModelSelection::AutoRouting.enabled?(current_user, namespace: nil),
           isDedicatedInstance: dedicated_instance?,
-          duoConfigurationSettingsPath: url_helpers.admin_gitlab_duo_configuration_index_url
+          duoConfigurationSettingsPath: url_helpers.admin_gitlab_duo_configuration_index_url,
+          purchaseCreditsPath: url_helpers.subscription_portal_self_managed_purchase_credits_url
         }
       end
 

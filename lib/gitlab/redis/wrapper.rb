@@ -39,21 +39,17 @@ module Gitlab
           end
         end
 
+        # Not shared with config_fallback even when configs match: instrumentation is
+        # read from the connection's config, so a shared pool would report under the
+        # fallback's store name.
         def pool
-          @pool ||= if config_fallback &&
-              config_fallback.params.except(:instrumentation_class) == params.except(:instrumentation_class)
-                      config_fallback.pool
-                    else
-                      ConnectionPool.new(size: pool_size, name: store_name.underscore) { redis }
-                    end
+          @pool ||= ConnectionPool.new(size: pool_size, name: store_name.underscore) { redis }
         end
 
         def pool_size
           # heuristic constant 5 should be a config setting somewhere -- related to CPU count?
           size = 5
-          if Gitlab::Runtime.multi_threaded?
-            size += Gitlab::Runtime.max_threads
-          end
+          size += Gitlab::Runtime.max_threads if Gitlab::Runtime.multi_threaded?
 
           size
         end
@@ -131,7 +127,15 @@ module Gitlab
         #
         # this does not play well with spring enabled as the forked process references the old constant
         # we use strings to look up Gitlab::Instrumentation::Redis.storage_hash as a bypass
-        options[:custom] = { instrumentation_class: self.class.store_name }
+        #
+        # The credentials_provider descriptor (a Hash of simple values, safe to
+        # Marshal) is threaded through custom so RedisCloudAuth::ReauthMiddleware
+        # can resolve the shared provider at runtime without embedding it in the
+        # config.
+        options[:custom] = {
+          instrumentation_class: self.class.store_name,
+          credentials_provider: options.delete(:credentials_provider_descriptor)
+        }.compact
 
         if options[:sentinels]
           # name is required in RedisClient::SentinelConfig
@@ -166,6 +170,14 @@ module Gitlab
 
       def sentinel_password
         raw_config_hash[:sentinel_password]
+      end
+
+      def username
+        raw_config_hash[:username]
+      end
+
+      def credentials_provider
+        raw_config_hash[:credentials_provider]
       end
 
       def secret_file

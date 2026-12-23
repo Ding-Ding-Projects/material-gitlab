@@ -22,7 +22,7 @@ RSpec.describe ReleasesFinder, feature_category: :release_orchestration do
     let(:params) { { tag: 'v1.0.0' } }
 
     it 'only returns the release with the matching tag' do
-      expect(subject).to eq([v1_0_0])
+      expect(execute).to eq([v1_0_0])
     end
   end
 
@@ -34,7 +34,7 @@ RSpec.describe ReleasesFinder, feature_category: :release_orchestration do
       empty_string_tag = create(:release, project: project, tag: 'v99.0.0')
       empty_string_tag.update_column(:tag, '')
 
-      expect(subject).not_to include(empty_string_tag)
+      expect(execute).not_to include(empty_string_tag)
     end
   end
 
@@ -42,7 +42,7 @@ RSpec.describe ReleasesFinder, feature_category: :release_orchestration do
     it 'preloads associations' do
       expect(Release).to receive(:preloaded).once.and_call_original
 
-      subject
+      execute
     end
 
     context 'when preload is false' do
@@ -51,13 +51,13 @@ RSpec.describe ReleasesFinder, feature_category: :release_orchestration do
       it 'does not preload associations' do
         expect(Release).not_to receive(:preloaded)
 
-        subject
+        execute
       end
     end
   end
 
   describe 'when parent is a project' do
-    subject { described_class.new(project, user, params).execute(**args) }
+    subject(:execute) { described_class.new(project, user, params).execute(**args) }
 
     it_behaves_like 'when the user is not authorized'
 
@@ -73,8 +73,8 @@ RSpec.describe ReleasesFinder, feature_category: :release_orchestration do
 
       it 'returns the releases' do
         is_expected.to be_present
-        expect(subject.size).to eq(2)
-        expect(subject).to match_array([v1_1_0, v1_0_0])
+        expect(execute.size).to eq(2)
+        expect(execute).to match_array([v1_1_0, v1_0_0])
       end
 
       context 'with sorting parameters' do
@@ -112,7 +112,7 @@ RSpec.describe ReleasesFinder, feature_category: :release_orchestration do
     let_it_be_with_reload(:v2_0_0) { create(:release, project: project2, tag: 'v2.0.0') }
     let_it_be_with_reload(:v2_1_0) { create(:release, project: project2, tag: 'v2.1.0') }
 
-    subject { described_class.new([project, project2], user, params).execute(**args) }
+    subject(:execute) { described_class.new([project, project2], user, params).execute(**args) }
 
     it_behaves_like 'when the user is not authorized'
 
@@ -123,8 +123,8 @@ RSpec.describe ReleasesFinder, feature_category: :release_orchestration do
 
       it 'returns the releases of only the authorized project' do
         is_expected.to be_present
-        expect(subject.size).to eq(2)
-        expect(subject).to match_array([v1_1_0, v1_0_0])
+        expect(execute.size).to eq(2)
+        expect(execute).to match_array([v1_1_0, v1_0_0])
       end
     end
 
@@ -143,8 +143,8 @@ RSpec.describe ReleasesFinder, feature_category: :release_orchestration do
 
       it 'returns the releases of all projects' do
         is_expected.to be_present
-        expect(subject.size).to eq(4)
-        expect(subject).to match_array([v2_1_0, v2_0_0, v1_1_0, v1_0_0])
+        expect(execute.size).to eq(4)
+        expect(execute).to match_array([v2_1_0, v2_0_0, v1_1_0, v1_0_0])
       end
 
       it_behaves_like 'preload'
@@ -207,7 +207,7 @@ RSpec.describe ReleasesFinder, feature_category: :release_orchestration do
             let(:params) { { updated_after: v1_0_0.updated_at, updated_before: v1_0_0.updated_at } }
 
             it 'allows an exact match' do
-              expect(subject).to contain_exactly(v1_0_0)
+              expect(execute).to contain_exactly(v1_0_0)
             end
           end
 
@@ -215,7 +215,7 @@ RSpec.describe ReleasesFinder, feature_category: :release_orchestration do
             let(:params) { { updated_after: 'invalid', updated_before: 'invalid' } }
 
             it 'does not filter by updated_at' do
-              expect(subject).to include(v1_0_0)
+              expect(execute).to include(v1_0_0)
             end
           end
         end
@@ -230,7 +230,7 @@ RSpec.describe ReleasesFinder, feature_category: :release_orchestration do
 
     let(:params) { { latest: true } }
 
-    subject { described_class.new([project, project2], user, params).execute(**args) }
+    subject(:execute) { described_class.new([project, project2], user, params).execute(**args) }
 
     before do
       v1_0_0.update!(released_at: 4.days.ago, created_at: 1.day.ago)

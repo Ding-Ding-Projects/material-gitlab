@@ -20,8 +20,11 @@ RSpec.describe 'Groups (JavaScript fixtures)', feature_category: :groups_and_pro
   describe GroupsController, '(JavaScript fixtures)', type: :controller do
     render_views
 
-    before do
+    before_all do
       group.add_owner(user)
+    end
+
+    before do
       sign_in(user)
     end
 
@@ -33,8 +36,11 @@ RSpec.describe 'Groups (JavaScript fixtures)', feature_category: :groups_and_pro
   end
 
   describe Dashboard::GroupsController, '(JavaScript fixtures)', type: :controller do
-    before do
+    before_all do
       group.add_owner(user)
+    end
+
+    before do
       sign_in(user)
     end
 
@@ -62,8 +68,11 @@ RSpec.describe 'Groups (JavaScript fixtures)', feature_category: :groups_and_pro
     let_it_be(:project, freeze: false) { create(:project, namespace: subgroup, name: 'Sub project 1') }
     let_it_be(:nested_project, freeze: false) { create(:project, namespace: nested_subgroup, name: 'Sub project 2') }
 
-    before do
+    before_all do
       group.add_owner(user)
+    end
+
+    before do
       sign_in(user)
     end
 
@@ -90,19 +99,16 @@ RSpec.describe 'Groups (JavaScript fixtures)', feature_category: :groups_and_pro
   end
 
   describe API::Groups, '(JavaScript fixtures)', type: :request do
-    before do
+    before_all do
       group.add_owner(user)
+    end
+
+    before do
       sign_in(user)
     end
 
     it 'api/groups/projects/get.json' do
       get api("/groups/#{group.id}/projects", user)
-
-      expect(response).to be_successful
-    end
-
-    it 'api/groups/groups/shared/get.json' do
-      get api("/groups/#{group.id}/groups/shared", user)
 
       expect(response).to be_successful
     end
@@ -117,8 +123,11 @@ RSpec.describe 'Groups (JavaScript fixtures)', feature_category: :groups_and_pro
   describe GraphQL::Query, type: :request do
     include GraphqlHelpers
 
-    before do
+    before_all do
       group.add_owner(user)
+    end
+
+    before do
       sign_in(user)
     end
 
@@ -128,7 +137,7 @@ RSpec.describe 'Groups (JavaScript fixtures)', feature_category: :groups_and_pro
         create(:group_group_link, shared_group: shared_group_2, shared_with_group: group)
       end
 
-      before do
+      before_all do
         shared_group.add_owner(user)
       end
 
@@ -146,12 +155,8 @@ RSpec.describe 'Groups (JavaScript fixtures)', feature_category: :groups_and_pro
     end
 
     describe 'shared projects' do
-      let_it_be(:project, freeze: false) { create(:project) }
+      let_it_be(:project, freeze: false) { create(:project, owners: user) }
       let_it_be(:project_group_link, freeze: false) { create(:project_group_link, project: project, group: group) }
-
-      before do
-        project.add_owner(user)
-      end
 
       base_input_path = 'groups/show/graphql/queries/'
       base_output_path = 'graphql/projects/'

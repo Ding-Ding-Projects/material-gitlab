@@ -37,8 +37,8 @@ module Ci
 
     def allowed?
       project.licensed_feature_available?(:ci_project_subscriptions) &&
-        can?(current_user, :subscribe_to_upstream_pipeline, upstream_project) &&
-        can?(current_user, :create_pipeline_subscription, project)
+        Ability.allowed?(current_user, :subscribe_to_upstream_pipeline, upstream_project) &&
+        Ability.allowed?(current_user, :create_pipeline_subscription, project)
     end
   end
 end

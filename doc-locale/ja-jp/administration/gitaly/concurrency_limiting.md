@@ -1,7 +1,7 @@
 ---
 stage: Data Access
 group: Gitaly
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: 並行処理の制限
 ---
 
@@ -192,7 +192,7 @@ Gitalyは、2つの並行処理制限をサポートしています:
 
 ### RPC並行処理のアダプティブネスの有効化 {#enable-adaptiveness-for-rpc-concurrency}
 
-前提要件: 
+前提条件: 
 
 - アダプティブ制限は[コントロールグループ](configure_gitaly.md#control-groups)に依存するため、アダプティブ制限を使用する前にコントロールグループを有効にする必要があります。
 
@@ -235,7 +235,7 @@ gitaly['configuration'] = {
 
 ### パックオブジェクトの並行処理のアダプティブネスの有効化 {#enable-adaptiveness-for-pack-objects-concurrency}
 
-前提要件: 
+前提条件: 
 
 - アダプティブ制限は[コントロールグループ](configure_gitaly.md#control-groups)に依存するため、アダプティブ制限を使用する前にコントロールグループを有効にする必要があります。
 

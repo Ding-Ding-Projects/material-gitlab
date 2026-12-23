@@ -49,41 +49,52 @@ describe('buildDefaultScheduleRule', () => {
 });
 
 describe('getPredefinedRuleStrategy', () => {
-  it('returns the strategy when the rules match one of the strategies', () => {
-    expect(getPredefinedRuleStrategy(STRATEGIES_RULE_MAP[DEFAULT_CONDITION_STRATEGY])).toBe(
-      DEFAULT_CONDITION_STRATEGY,
-    );
+  describe('when the rules match one of the strategies', () => {
+    it('returns the strategy', () => {
+      expect(getPredefinedRuleStrategy(STRATEGIES_RULE_MAP[DEFAULT_CONDITION_STRATEGY])).toBe(
+        DEFAULT_CONDITION_STRATEGY,
+      );
+    });
   });
 
-  it('returns the strategy when the rules match one of the strategies ignoring ids', () => {
+  describe('when the rules match one of the strategies ignoring ids', () => {
     const OPTIMIZED_RULES_WITH_IDS = STRATEGIES_RULE_MAP[DEFAULT_CONDITION_STRATEGY].map(
       (rule, index) => ({
         ...rule,
         id: index.toString(),
       }),
     );
-    expect(getPredefinedRuleStrategy(OPTIMIZED_RULES_WITH_IDS)).toBe(DEFAULT_CONDITION_STRATEGY);
+
+    it('returns the strategy', () => {
+      expect(getPredefinedRuleStrategy(OPTIMIZED_RULES_WITH_IDS)).toBe(DEFAULT_CONDITION_STRATEGY);
+    });
   });
 
-  it('returns undefined when the rules include extra rules', () => {
-    expect(
-      getPredefinedRuleStrategy([
-        ...STRATEGIES_RULE_MAP[DEFAULT_CONDITION_STRATEGY],
-        { type: 'pipeline', branch_type: 'protected' },
-      ]),
-    ).toBe(undefined);
+  describe('when the rules include extra rules', () => {
+    it('returns undefined', () => {
+      expect(
+        getPredefinedRuleStrategy([
+          ...STRATEGIES_RULE_MAP[DEFAULT_CONDITION_STRATEGY],
+          { type: 'pipeline', branch_type: 'protected' },
+        ]),
+      ).toBe(undefined);
+    });
   });
 
-  it('returns undefined when the rules do not match one of the strategies', () => {
-    expect(getPredefinedRuleStrategy([{ type: 'pipeline', branch_type: 'protected' }])).toBe(
-      undefined,
-    );
+  describe('when the rules do not match one of the strategies', () => {
+    it('returns undefined', () => {
+      expect(getPredefinedRuleStrategy([{ type: 'pipeline', branch_type: 'protected' }])).toBe(
+        undefined,
+      );
+    });
   });
 
-  it('returns undefined when the rules do not match one of the strategies ignoring rule id', () => {
-    expect(
-      getPredefinedRuleStrategy([{ type: 'pipeline', branch_type: 'protected', id: '1' }]),
-    ).toBe(undefined);
+  describe('when the rules do not match one of the strategies ignoring rule id', () => {
+    it('returns undefined', () => {
+      expect(
+        getPredefinedRuleStrategy([{ type: 'pipeline', branch_type: 'protected', id: '1' }]),
+      ).toBe(undefined);
+    });
   });
 
   it('returns undefined for empty rules', () => {
@@ -198,104 +209,137 @@ describe('handleBranchTypeSelect', () => {
   });
 
   describe('pipeline_sources handling', () => {
-    it('does not modify the pipeline_sources property when switching between non-target branches', () => {
+    describe('when switching between non-target branches', () => {
       const rule = {
         branches: ['feature/*'],
         pipeline_sources: { including: ['web', 'api'] },
         type: SCAN_EXECUTION_RULES_PIPELINE_KEY,
       };
+      let result;
 
-      const result = handleBranchTypeSelect({
-        branchType: 'non-target-branch-type', // Not in TARGET_BRANCHES
-        rule,
-        pipelineRuleKey: SCAN_EXECUTION_RULES_PIPELINE_KEY,
+      beforeEach(() => {
+        result = handleBranchTypeSelect({
+          branchType: 'non-target-branch-type', // Not in TARGET_BRANCHES
+          rule,
+          pipelineRuleKey: SCAN_EXECUTION_RULES_PIPELINE_KEY,
+        });
       });
 
-      expect(result.pipeline_sources.including).toEqual(['web', 'api']);
+      it('does not modify the pipeline_sources property', () => {
+        expect(result.pipeline_sources.including).toEqual(['web', 'api']);
+      });
     });
 
-    it('modifies the pipeline_sources property when switching between non-target branch type and target branch type', () => {
+    describe('when switching between non-target branch type and target branch type', () => {
       const rule = {
         branch_type: 'protected',
         pipeline_sources: { including: ['push'] },
         type: SCAN_EXECUTION_RULES_PIPELINE_KEY,
       };
+      let result;
 
-      const result = handleBranchTypeSelect({
-        branchType: TARGET_BRANCHES[0],
-        rule,
-        pipelineRuleKey: SCAN_EXECUTION_RULES_PIPELINE_KEY,
+      beforeEach(() => {
+        result = handleBranchTypeSelect({
+          branchType: TARGET_BRANCHES[0],
+          rule,
+          pipelineRuleKey: SCAN_EXECUTION_RULES_PIPELINE_KEY,
+        });
       });
 
-      expect(result.pipeline_sources.including).toEqual(['merge_request_event', 'push']);
+      it('modifies the pipeline_sources property', () => {
+        expect(result.pipeline_sources.including).toEqual(['merge_request_event', 'push']);
+      });
     });
 
-    it('modifies the pipeline_sources property when switching between target branch type and non-target branch type', () => {
+    describe('when switching between target branch type and non-target branch type', () => {
       const rule = {
         branch_type: TARGET_BRANCHES[0],
         pipeline_sources: { including: ['push'] },
         type: SCAN_EXECUTION_RULES_PIPELINE_KEY,
       };
+      let result;
 
-      const result = handleBranchTypeSelect({
-        branchType: 'default',
-        rule,
-        pipelineRuleKey: SCAN_EXECUTION_RULES_PIPELINE_KEY,
+      beforeEach(() => {
+        result = handleBranchTypeSelect({
+          branchType: 'default',
+          rule,
+          pipelineRuleKey: SCAN_EXECUTION_RULES_PIPELINE_KEY,
+        });
       });
 
-      expect(result.pipeline_sources).toBeUndefined();
+      it('modifies the pipeline_sources property', () => {
+        expect(result.pipeline_sources).toBeUndefined();
+      });
     });
 
-    it('does not modify the pipeline_sources property when switching between target branch type', () => {
+    describe('when switching between target branch type', () => {
       const rule = {
         branch_type: TARGET_BRANCHES[0],
         pipeline_sources: { including: ['push'] },
         type: SCAN_EXECUTION_RULES_PIPELINE_KEY,
       };
+      let result;
 
-      const result = handleBranchTypeSelect({
-        branchType: TARGET_BRANCHES[1],
-        rule,
-        pipelineRuleKey: SCAN_EXECUTION_RULES_PIPELINE_KEY,
+      beforeEach(() => {
+        result = handleBranchTypeSelect({
+          branchType: TARGET_BRANCHES[1],
+          rule,
+          pipelineRuleKey: SCAN_EXECUTION_RULES_PIPELINE_KEY,
+        });
       });
 
-      expect(result.pipeline_sources.including).toEqual(['push']);
+      it('does not modify the pipeline_sources property', () => {
+        expect(result.pipeline_sources.including).toEqual(['push']);
+      });
     });
   });
 });
 
 describe('hasPredefinedRuleStrategy', () => {
-  it('returns true when the rules match one of the strategies', () => {
-    expect(hasPredefinedRuleStrategy(STRATEGIES_RULE_MAP[DEFAULT_CONDITION_STRATEGY])).toBe(true);
+  describe('when the rules match one of the strategies', () => {
+    it('returns true', () => {
+      expect(hasPredefinedRuleStrategy(STRATEGIES_RULE_MAP[DEFAULT_CONDITION_STRATEGY])).toBe(true);
+    });
   });
 
-  it('returns true when the rules match one of the strategies ignoring ids', () => {
+  describe('when the rules match one of the strategies ignoring ids', () => {
     const OPTIMIZED_RULES_WITH_IDS = STRATEGIES_RULE_MAP[DEFAULT_CONDITION_STRATEGY].map(
       (rule, index) => ({
         ...rule,
         id: index.toString(),
       }),
     );
-    expect(hasPredefinedRuleStrategy(OPTIMIZED_RULES_WITH_IDS)).toBe(true);
+
+    it('returns true', () => {
+      expect(hasPredefinedRuleStrategy(OPTIMIZED_RULES_WITH_IDS)).toBe(true);
+    });
   });
 
-  it('returns false when the rules include extra rules', () => {
-    expect(
-      hasPredefinedRuleStrategy([
-        ...STRATEGIES_RULE_MAP[DEFAULT_CONDITION_STRATEGY],
-        { type: 'pipeline', branch_type: 'protected' },
-      ]),
-    ).toBe(false);
+  describe('when the rules include extra rules', () => {
+    it('returns false', () => {
+      expect(
+        hasPredefinedRuleStrategy([
+          ...STRATEGIES_RULE_MAP[DEFAULT_CONDITION_STRATEGY],
+          { type: 'pipeline', branch_type: 'protected' },
+        ]),
+      ).toBe(false);
+    });
   });
 
-  it('returns false when the rules do not match one of the strategies', () => {
-    expect(hasPredefinedRuleStrategy([{ type: 'pipeline', branch_type: 'protected' }])).toBe(false);
+  describe('when the rules do not match one of the strategies', () => {
+    it('returns false', () => {
+      expect(hasPredefinedRuleStrategy([{ type: 'pipeline', branch_type: 'protected' }])).toBe(
+        false,
+      );
+    });
   });
 
-  it('returns false when the rules do not match one of the strategies ignoring rule id', () => {
-    expect(
-      hasPredefinedRuleStrategy([{ type: 'pipeline', branch_type: 'protected', id: '1' }]),
-    ).toBe(false);
+  describe('when the rules do not match one of the strategies ignoring rule id', () => {
+    it('returns false', () => {
+      expect(
+        hasPredefinedRuleStrategy([{ type: 'pipeline', branch_type: 'protected', id: '1' }]),
+      ).toBe(false);
+    });
   });
 
   it('returns false for empty rules', () => {

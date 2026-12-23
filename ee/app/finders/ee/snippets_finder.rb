@@ -41,8 +41,8 @@ module EE
       queries = []
       queries << restricted_personal_snippets unless only_project?
 
-      if current_user && Ability.allowed?(current_user, :read_cross_project)
-        queries << snippets_of_authorized_projects unless only_personal?
+      if current_user && Ability.allowed?(current_user, :read_cross_project) && !only_personal?
+        queries << snippets_of_authorized_projects
       end
 
       prepared_union(queries)

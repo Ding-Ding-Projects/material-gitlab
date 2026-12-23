@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Llm::DuoChat, feature_category: :duo_chat do
+RSpec.describe Gitlab::Llm::DuoChat, feature_category: :chat_engine do
   let_it_be(:user) { create(:user) }
 
   describe '#enabled_for_container?', :use_clean_rails_redis_caching do
@@ -75,7 +75,8 @@ RSpec.describe Gitlab::Llm::DuoChat, feature_category: :duo_chat do
       let(:can_access_classic_chat) { false }
 
       before do
-        allow(checked_user).to receive(:can?).with(:access_duo_classic_chat,
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(checked_user, :access_duo_classic_chat,
           container).and_return(can_access_classic_chat)
       end
 
@@ -95,7 +96,8 @@ RSpec.describe Gitlab::Llm::DuoChat, feature_category: :duo_chat do
         let(:container) { create(:project) }
 
         before do
-          allow(checked_user).to receive(:can?).with(:access_duo_classic_chat,
+          allow(Ability).to receive(:allowed?).and_call_original
+          allow(Ability).to receive(:allowed?).with(checked_user, :access_duo_classic_chat,
             container).and_return(can_access_classic_chat)
         end
 
@@ -116,7 +118,8 @@ RSpec.describe Gitlab::Llm::DuoChat, feature_category: :duo_chat do
         let(:container) { create(:group) }
 
         before do
-          allow(checked_user).to receive(:can?).with(:access_duo_classic_chat,
+          allow(Ability).to receive(:allowed?).and_call_original
+          allow(Ability).to receive(:allowed?).with(checked_user, :access_duo_classic_chat,
             container).and_return(can_access_classic_chat)
         end
 
@@ -147,7 +150,8 @@ RSpec.describe Gitlab::Llm::DuoChat, feature_category: :duo_chat do
 
       context 'when user can access duo agentic chat for project' do
         before do
-          allow(user).to receive(:can?).with(:access_duo_agentic_chat, project).and_return(true)
+          allow(Ability).to receive(:allowed?).and_call_original
+          allow(Ability).to receive(:allowed?).with(user, :access_duo_agentic_chat, project).and_return(true)
         end
 
         it { is_expected.to be(true) }
@@ -155,7 +159,8 @@ RSpec.describe Gitlab::Llm::DuoChat, feature_category: :duo_chat do
 
       context 'when user cannot access duo agentic chat for project' do
         before do
-          allow(user).to receive(:can?).with(:access_duo_agentic_chat, project).and_return(false)
+          allow(Ability).to receive(:allowed?).and_call_original
+          allow(Ability).to receive(:allowed?).with(user, :access_duo_agentic_chat, project).and_return(false)
         end
 
         it { is_expected.to be(false) }
@@ -167,7 +172,8 @@ RSpec.describe Gitlab::Llm::DuoChat, feature_category: :duo_chat do
 
       context 'when user can access duo agentic chat for group' do
         before do
-          allow(user).to receive(:can?).with(:access_duo_agentic_chat, group).and_return(true)
+          allow(Ability).to receive(:allowed?).and_call_original
+          allow(Ability).to receive(:allowed?).with(user, :access_duo_agentic_chat, group).and_return(true)
         end
 
         it { is_expected.to be(true) }
@@ -175,7 +181,8 @@ RSpec.describe Gitlab::Llm::DuoChat, feature_category: :duo_chat do
 
       context 'when user cannot access duo agentic chat for group' do
         before do
-          allow(user).to receive(:can?).with(:access_duo_agentic_chat, group).and_return(false)
+          allow(Ability).to receive(:allowed?).and_call_original
+          allow(Ability).to receive(:allowed?).with(user, :access_duo_agentic_chat, group).and_return(false)
         end
 
         it { is_expected.to be(false) }
@@ -184,7 +191,8 @@ RSpec.describe Gitlab::Llm::DuoChat, feature_category: :duo_chat do
 
     context 'when container is nil' do
       before do
-        allow(user).to receive(:can?).with(:access_duo_agentic_chat, nil).and_return(false)
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(user, :access_duo_agentic_chat, nil).and_return(false)
       end
 
       it { is_expected.to be(false) }
@@ -219,7 +227,7 @@ RSpec.describe Gitlab::Llm::DuoChat, feature_category: :duo_chat do
 
     context 'when user is nil' do
       it 'returns false' do
-        expect(described_class.new(user: nil, project: project, group: group).credits_available?).to be false
+        expect(described_class.new(user: nil, container: project).credits_available?).to be false
       end
     end
 
@@ -231,11 +239,11 @@ RSpec.describe Gitlab::Llm::DuoChat, feature_category: :duo_chat do
       end
 
       it 'calls service with project' do
-        expect(described_class.new(user: user, project: project).credits_available?).to be true
+        expect(described_class.new(user: user, container: project).credits_available?).to be true
       end
 
       it 'calls service with group' do
-        expect(described_class.new(user: user, group: group).credits_available?).to be true
+        expect(described_class.new(user: user, container: group).credits_available?).to be true
       end
     end
 
@@ -249,11 +257,11 @@ RSpec.describe Gitlab::Llm::DuoChat, feature_category: :duo_chat do
         end
 
         it 'returns false' do
-          expect(described_class.new(user: user, project: project).credits_available?).to be false
+          expect(described_class.new(user: user, container: project).credits_available?).to be false
         end
 
         it 'returns false with group' do
-          expect(described_class.new(user: user, group: group).credits_available?).to be false
+          expect(described_class.new(user: user, container: group).credits_available?).to be false
         end
 
         it 'returns false with neither project nor group' do
@@ -270,8 +278,41 @@ RSpec.describe Gitlab::Llm::DuoChat, feature_category: :duo_chat do
         end
 
         it 'returns false' do
-          expect(described_class.new(user: user, project: project).credits_available?).to be false
+          expect(described_class.new(user: user, container: project).credits_available?).to be false
         end
+      end
+    end
+  end
+
+  describe '#usage_quota_result namespace resolution' do
+    using RSpec::Parameterized::TableSyntax
+
+    let_it_be(:group) { create(:group) }
+    let_it_be(:group_project) { create(:project, group: group) }
+    let_it_be(:personal_project) { create(:project) }
+    let_it_be(:subgroup) { create(:group, parent: group) }
+    let_it_be(:subgroup_project) { create(:project, group: subgroup) }
+
+    before do
+      allow(::Ai::UsageQuotaService).to receive(:new).and_call_original
+      allow_next_instance_of(::Ai::UsageQuotaService) do |service|
+        allow(service).to receive(:execute).and_return(ServiceResponse.success)
+      end
+    end
+
+    where(:container, :expected_namespace) do
+      ref(:group)            | ref(:group)
+      ref(:group_project)    | ref(:group)
+      ref(:subgroup_project) | ref(:subgroup)
+      ref(:personal_project) | nil
+      nil                    | nil
+    end
+
+    with_them do
+      it 'passes the expected namespace to UsageQuotaService' do
+        described_class.new(user: user, container: container).credits_available?
+
+        expect(::Ai::UsageQuotaService).to have_received(:new).with(user: user, namespace: expected_namespace)
       end
     end
   end
@@ -282,7 +323,7 @@ RSpec.describe Gitlab::Llm::DuoChat, feature_category: :duo_chat do
 
     context 'when user is nil' do
       it 'returns false' do
-        expect(described_class.new(user: nil, project: project).usage_billing_forbidden?).to be false
+        expect(described_class.new(user: nil, container: project).usage_billing_forbidden?).to be false
       end
     end
 
@@ -296,7 +337,7 @@ RSpec.describe Gitlab::Llm::DuoChat, feature_category: :duo_chat do
       end
 
       it 'returns true' do
-        expect(described_class.new(user: user, project: project).usage_billing_forbidden?).to be true
+        expect(described_class.new(user: user, container: project).usage_billing_forbidden?).to be true
       end
     end
 
@@ -308,7 +349,7 @@ RSpec.describe Gitlab::Llm::DuoChat, feature_category: :duo_chat do
       end
 
       it 'returns false' do
-        expect(described_class.new(user: user, project: project).usage_billing_forbidden?).to be false
+        expect(described_class.new(user: user, container: project).usage_billing_forbidden?).to be false
       end
     end
 
@@ -322,7 +363,7 @@ RSpec.describe Gitlab::Llm::DuoChat, feature_category: :duo_chat do
       end
 
       it 'returns false' do
-        expect(described_class.new(user: user, project: project).usage_billing_forbidden?).to be false
+        expect(described_class.new(user: user, container: project).usage_billing_forbidden?).to be false
       end
     end
 
@@ -331,9 +372,48 @@ RSpec.describe Gitlab::Llm::DuoChat, feature_category: :duo_chat do
         expect(service).to receive(:execute).once.and_return(ServiceResponse.success)
       end
 
-      bot = described_class.new(user: user, project: project)
+      bot = described_class.new(user: user, container: project)
       bot.credits_available?
       bot.usage_billing_forbidden?
+    end
+  end
+
+  describe '#credits_unavailable_reason' do
+    let_it_be(:project) { create(:project) }
+
+    let(:checked_user) { user }
+
+    subject(:credits_unavailable_reason) do
+      described_class.new(user: checked_user, container: project).credits_unavailable_reason
+    end
+
+    context 'when user is nil' do
+      let(:checked_user) { nil }
+
+      it { is_expected.to be_nil }
+    end
+
+    context 'when the usage quota service responds' do
+      where(:response, :expected_reason) do
+        [
+          [ServiceResponse.success, nil],
+          [ServiceResponse.error(reason: :usage_quota_exceeded, message: 'Quota exceeded'), nil],
+          [ServiceResponse.error(reason: :user_missing, message: 'User is required'), nil],
+          [ServiceResponse.error(reason: :usage_billing_forbidden, message: 'Billing not available'),
+            :usage_billing_forbidden],
+          [ServiceResponse.error(reason: :namespace_missing, message: 'Namespace is required'), :namespace_missing]
+        ]
+      end
+
+      with_them do
+        before do
+          allow_next_instance_of(::Ai::UsageQuotaService) do |service|
+            allow(service).to receive(:execute).and_return(response)
+          end
+        end
+
+        it { is_expected.to eq(expected_reason) }
+      end
     end
   end
 
@@ -383,16 +463,14 @@ RSpec.describe Gitlab::Llm::DuoChat, feature_category: :duo_chat do
       described_class.new(user: user, container: container).default_duo_namespace_check_passes?
     end
 
-    context 'for SaaS' do
-      before do
-        stub_saas_features(gitlab_com_subscriptions: true)
-      end
-
+    context 'for SaaS', :saas_gitlab_com_subscriptions do
       context 'when a governing namespace exists' do
         let(:default_namespace) { create(:group) }
 
         before do
-          allow(user).to receive(:governing_namespace).with(container).and_return(default_namespace)
+          allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+            allow(authorizer).to receive(:governing_namespace).with(container).and_return(default_namespace)
+          end
         end
 
         it 'passes the check' do
@@ -402,7 +480,9 @@ RSpec.describe Gitlab::Llm::DuoChat, feature_category: :duo_chat do
 
       context 'when a governing namespace does not exist' do
         before do
-          allow(user).to receive(:governing_namespace).with(container).and_return(nil)
+          allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+            allow(authorizer).to receive(:governing_namespace).with(container).and_return(nil)
+          end
         end
 
         it 'fails the check' do
@@ -416,7 +496,9 @@ RSpec.describe Gitlab::Llm::DuoChat, feature_category: :duo_chat do
         let(:root_namespace) { build_stubbed(:group) }
 
         before do
-          allow(user).to receive(:governing_namespace).with(container).and_return(root_namespace)
+          allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+            allow(authorizer).to receive(:governing_namespace).with(container).and_return(root_namespace)
+          end
         end
 
         it 'passes the check with project container' do
@@ -430,7 +512,9 @@ RSpec.describe Gitlab::Llm::DuoChat, feature_category: :duo_chat do
         let(:root_namespace) { build_stubbed(:group) }
 
         before do
-          allow(user).to receive(:governing_namespace).with(container).and_return(root_namespace)
+          allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+            allow(authorizer).to receive(:governing_namespace).with(container).and_return(root_namespace)
+          end
         end
 
         it 'passes the check with group container' do
@@ -455,7 +539,9 @@ RSpec.describe Gitlab::Llm::DuoChat, feature_category: :duo_chat do
 
       context 'when root namespace is present' do
         before do
-          allow(user).to receive(:governing_namespace).with(subgroup.root_ancestor).and_return(group)
+          allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+            allow(authorizer).to receive(:governing_namespace).with(subgroup.root_ancestor).and_return(group)
+          end
           allow_next_instance_of(Ai::FeatureSettingSelectionService) do |service|
             allow(service).to receive(:execute).and_return(service_response)
           end
@@ -491,7 +577,9 @@ RSpec.describe Gitlab::Llm::DuoChat, feature_category: :duo_chat do
 
       context 'when governing namespace returns nil' do
         before do
-          allow(user).to receive(:governing_namespace).with(subgroup.root_ancestor).and_return(nil)
+          allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+            allow(authorizer).to receive(:governing_namespace).with(subgroup.root_ancestor).and_return(nil)
+          end
         end
 
         it { is_expected.to be_falsey }
@@ -502,7 +590,9 @@ RSpec.describe Gitlab::Llm::DuoChat, feature_category: :duo_chat do
       subject(:result) { described_class.new(user: user, container: nil).user_model_selection_enabled? }
 
       before do
-        allow(user).to receive(:governing_namespace).with(nil).and_return(nil)
+        allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+          allow(authorizer).to receive(:governing_namespace).with(nil).and_return(nil)
+        end
       end
 
       it { is_expected.to be_falsey }
@@ -519,24 +609,18 @@ RSpec.describe Gitlab::Llm::DuoChat, feature_category: :duo_chat do
     let(:non_persisted_group) { build(:group) }
 
     before do
-      allow(user).to receive(:default_duo_namespace).and_return(default_namespace)
+      allow(user.user_preference).to receive(:duo_default_namespace_with_fallback).and_return(default_namespace)
     end
 
     where(:controller_name, :project_param, :group_param, :expected_result) do
-      'search' | ref(:project)                | ref(:group)                | { namespace: ref(:default_namespace),
-default_namespace_applied: true }
-      'search' | nil                          | ref(:group)                | { namespace: ref(:default_namespace),
-default_namespace_applied: true }
-      'note'   | ref(:project)                | ref(:group)                | { project: ref(:project),
-default_namespace_applied: false }
-      'note'   | ref(:non_persisted_project)  | ref(:group)                | { namespace: ref(:group),
-default_namespace_applied: false }
-      'note'   | nil                          | ref(:group)                | { namespace: ref(:group),
-default_namespace_applied: false }
-      'note'   | ref(:non_persisted_project)  | ref(:non_persisted_group)  | { namespace: ref(:default_namespace),
-default_namespace_applied: true }
-      'note'   | nil                          | nil                        | { namespace: ref(:default_namespace),
-default_namespace_applied: true }
+      'search' | ref(:project) | ref(:group) | { namespace: ref(:default_namespace), default_namespace_applied: true }
+      'search' | nil | ref(:group) | { namespace: ref(:default_namespace), default_namespace_applied: true }
+      'note' | ref(:project) | ref(:group) | { project: ref(:project), default_namespace_applied: false }
+      'note' | ref(:non_persisted_project) | ref(:group) | { namespace: ref(:group), default_namespace_applied: false }
+      'note' | nil | ref(:group) | { namespace: ref(:group), default_namespace_applied: false }
+      'note' | ref(:non_persisted_project) | ref(:non_persisted_group) | { namespace: ref(:default_namespace),
+        default_namespace_applied: true }
+      'note' | nil | nil | { namespace: ref(:default_namespace), default_namespace_applied: true }
     end
 
     with_them do

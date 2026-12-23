@@ -1,7 +1,7 @@
 ---
 stage: AI-powered
 group: AI Coding
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: コード提案は、複数のエディタと言語をサポートしています。
 title: サポートされる拡張機能と言語
 ---
@@ -108,7 +108,7 @@ VS Codeでのコーディングエクスペリエンスは、サポートされ�
 - [GitLab for VS Code extension](../../../../editor_extensions/visual_studio_code/_index.md)がインストールされ、有効になっています。
 - [VS Code拡張機能の設定](https://gitlab.com/gitlab-org/gitlab-vscode-extension/#setup)の手順を完了し、GitLabアカウントにアクセスするための拡張機能を承認している。
 
-これを行うには、次の手順を実行します:
+これを行うには:
 
 1. [言語の識別子](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#textDocumentItem)のリストで、目的の言語を見つけます。後の手順で、その言語の**識別子**が必要になります。
 1. VS Codeで、設定エディタを開きます:

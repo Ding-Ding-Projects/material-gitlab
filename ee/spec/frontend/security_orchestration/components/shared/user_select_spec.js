@@ -138,50 +138,60 @@ describe('UserSelect component', () => {
       ]);
     });
 
-    it('filters users when search is performed in listbox', async () => {
-      expect(projectSearchQueryHandlerSuccess).toHaveBeenCalledWith({
-        fullPath: namespacePath,
-        search: '',
+    describe('when search is performed in listbox', () => {
+      it('filters users', async () => {
+        expect(projectSearchQueryHandlerSuccess).toHaveBeenCalledWith({
+          fullPath: namespacePath,
+          search: '',
+        });
+
+        const initialItems = findListbox().props('items');
+        expect(initialItems).toHaveLength(2);
+
+        const searchTerm = 'Name 1';
+        findListbox().vm.$emit('search', searchTerm);
+        await waitForApolloAndVue();
+
+        expect(projectSearchQueryHandlerSuccess).toHaveBeenCalledWith({
+          fullPath: namespacePath,
+          search: searchTerm,
+        });
+
+        const filteredItems = findListbox().props('items');
+        expect(filteredItems.every((item) => item.text.includes('Name'))).toBe(true);
       });
-
-      const initialItems = findListbox().props('items');
-      expect(initialItems).toHaveLength(2);
-
-      const searchTerm = 'Name 1';
-      findListbox().vm.$emit('search', searchTerm);
-      await waitForApolloAndVue();
-
-      expect(projectSearchQueryHandlerSuccess).toHaveBeenCalledWith({
-        fullPath: namespacePath,
-        search: searchTerm,
-      });
-
-      const filteredItems = findListbox().props('items');
-      expect(filteredItems.every((item) => item.text.includes('Name'))).toBe(true);
     });
 
-    it('emits when a user is selected', async () => {
-      createComponent({ propsData: { selected: [user.id] } });
-      await waitForApolloAndVue();
-      await waitForPromises();
+    describe('when a user is selected', () => {
+      beforeEach(async () => {
+        createComponent({ propsData: { selected: [user.id] } });
+        await waitForApolloAndVue();
+        await waitForPromises();
+      });
 
-      expect(findListbox().props('toggleText')).toBe('Name 1');
+      it('emits', async () => {
+        expect(findListbox().props('toggleText')).toBe('Name 1');
 
-      findListbox().vm.$emit('select', [user.id]);
-      await nextTick();
+        findListbox().vm.$emit('select', [user.id]);
+        await nextTick();
 
-      expect(wrapper.emitted('select-items')).toEqual([[{ user_approvers_ids: [1] }]]);
+        expect(wrapper.emitted('select-items')).toEqual([[{ user_approvers_ids: [1] }]]);
+      });
     });
 
-    it('emits when a user is deselected', async () => {
-      createComponent({ propsData: { selected: [user.id] } });
-      await waitForApolloAndVue();
-      await waitForPromises();
+    describe('when a user is deselected', () => {
+      beforeEach(async () => {
+        createComponent({ propsData: { selected: [user.id] } });
+        await waitForApolloAndVue();
+        await waitForPromises();
 
-      findListbox().vm.$emit('select', []);
-      await nextTick();
+        findListbox().vm.$emit('select', []);
+        await nextTick();
+      });
 
-      expect(wrapper.emitted('select-items')[0]).toEqual([{ user_approvers_ids: [] }]);
+      it('emits', () => {
+        expect(wrapper.emitted('select-items')[0]).toEqual([{ user_approvers_ids: [] }]);
+      });
     });
   });
 
@@ -224,12 +234,16 @@ describe('UserSelect component', () => {
     expect(items[0].text).toBe('Name 1');
   });
 
-  it('sets correct toggle text when only approver id is provided', async () => {
-    createComponent({ propsData: { selected: [1, 2] } });
-    await waitForApolloAndVue();
-    await waitForPromises();
+  describe('when only approver id is provided', () => {
+    beforeEach(async () => {
+      createComponent({ propsData: { selected: [1, 2] } });
+      await waitForApolloAndVue();
+      await waitForPromises();
+    });
 
-    expect(findListbox().props('toggleText')).toBe('Name 1, Name 2');
+    it('sets correct toggle text', () => {
+      expect(findListbox().props('toggleText')).toBe('Name 1, Name 2');
+    });
   });
 
   describe('preserving selection', () => {
@@ -269,34 +283,42 @@ describe('UserSelect component', () => {
   });
 
   describe('reset selected users', () => {
-    it('reset selected users when there are no selected users', async () => {
-      createComponent({ propsData: { selected: [1, 2], resetOnEmpty: true } });
-      await waitForApolloAndVue();
-      await waitForPromises();
+    describe('when there are no selected users', () => {
+      beforeEach(async () => {
+        createComponent({ propsData: { selected: [1, 2], resetOnEmpty: true } });
+        await waitForApolloAndVue();
+        await waitForPromises();
+      });
 
-      expect(findListbox().props('selected')).toEqual([
-        'gid://gitlab/User/1',
-        'gid://gitlab/User/2',
-      ]);
+      it('reset selected users', async () => {
+        expect(findListbox().props('selected')).toEqual([
+          'gid://gitlab/User/1',
+          'gid://gitlab/User/2',
+        ]);
 
-      await wrapper.setProps({ selected: [] });
+        await wrapper.setProps({ selected: [] });
 
-      expect(findListbox().props('selected')).toEqual([]);
+        expect(findListbox().props('selected')).toEqual([]);
+      });
     });
 
-    it('update selected users when new users selected', async () => {
-      createComponent({ propsData: { selected: [1], resetOnEmpty: true } });
-      await waitForApolloAndVue();
-      await waitForPromises();
+    describe('when new users selected', () => {
+      beforeEach(async () => {
+        createComponent({ propsData: { selected: [1], resetOnEmpty: true } });
+        await waitForApolloAndVue();
+        await waitForPromises();
+      });
 
-      expect(findListbox().props('selected')).toEqual(['gid://gitlab/User/1']);
+      it('update selected users', async () => {
+        expect(findListbox().props('selected')).toEqual(['gid://gitlab/User/1']);
 
-      await wrapper.setProps({ selected: [1, 2] });
+        await wrapper.setProps({ selected: [1, 2] });
 
-      expect(findListbox().props('selected')).toEqual([
-        'gid://gitlab/User/1',
-        'gid://gitlab/User/2',
-      ]);
+        expect(findListbox().props('selected')).toEqual([
+          'gid://gitlab/User/1',
+          'gid://gitlab/User/2',
+        ]);
+      });
     });
   });
 
@@ -349,12 +371,18 @@ describe('UserSelect component', () => {
   });
 
   describe('error handling', () => {
-    it('emits error when query fails', async () => {
-      createComponent({ handlers: { projectSearchQueryHandler: jest.fn().mockRejectedValue({}) } });
-      await waitForApolloAndVue();
-      await waitForPromises();
+    describe('when query fails', () => {
+      beforeEach(async () => {
+        createComponent({
+          handlers: { projectSearchQueryHandler: jest.fn().mockRejectedValue({}) },
+        });
+        await waitForApolloAndVue();
+        await waitForPromises();
+      });
 
-      expect(wrapper.emitted('error')).toHaveLength(1);
+      it('emits error', () => {
+        expect(wrapper.emitted('error')).toHaveLength(1);
+      });
     });
   });
 

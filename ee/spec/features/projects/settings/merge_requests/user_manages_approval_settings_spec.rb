@@ -6,7 +6,6 @@ RSpec.describe 'EE > Projects > Settings > Merge requests > User manages approva
   feature_category: :code_review_workflow do
   let(:project) { create(:project) }
   let(:user) { project.owner }
-  let(:path) { edit_project_path(project) }
   let(:licensed_features) { {} }
   let(:project_features) { {} }
 
@@ -23,7 +22,7 @@ RSpec.describe 'EE > Projects > Settings > Merge requests > User manages approva
     let(:project_features) { { merge_requests_access_level: ::ProjectFeature::DISABLED } }
 
     it 'does not show approval settings' do
-      expect(page).not_to have_selector('#js-merge-request-approval-settings')
+      expect(page).to have_no_css('#js-merge-request-approval-settings')
     end
   end
 
@@ -31,7 +30,7 @@ RSpec.describe 'EE > Projects > Settings > Merge requests > User manages approva
     let(:project_features) { { merge_requests_access_level: ::ProjectFeature::ENABLED } }
 
     it 'shows approval settings' do
-      expect(page).to have_selector('#js-merge-request-approval-settings')
+      expect(page).to have_css('#js-merge-request-approval-settings')
     end
 
     it 'passes axe automated accessibility testing', :js do
@@ -43,7 +42,7 @@ RSpec.describe 'EE > Projects > Settings > Merge requests > User manages approva
     let(:licensed_features) { { code_owner_approval_required: false } }
 
     it 'does not allow the user to require code owner approval' do
-      expect(page).not_to have_content('Require approval from code owners')
+      expect(page).to have_no_text('Require approval from code owners')
     end
   end
 end

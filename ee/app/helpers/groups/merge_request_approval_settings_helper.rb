@@ -2,8 +2,8 @@
 
 module Groups
   module MergeRequestApprovalSettingsHelper
-    def show_merge_request_approval_settings?(user, group)
-      user.can?(:admin_merge_request_approval_settings, group)
+    def can_update_merge_request_approval_settings?(user, group)
+      Ability.allowed?(user, :update_merge_request_approval_setting, group)
     end
   end
 end

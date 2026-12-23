@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Groups::MilestonesController, feature_category: :team_planning do
-  context 'N+1 DB queries' do
+  context 'for N+1 DB queries' do
     let_it_be(:user) { create(:user) }
     let_it_be(:public_group) { create(:group, :public) }
 
@@ -59,7 +59,9 @@ RSpec.describe Groups::MilestonesController, feature_category: :team_planning do
     describe 'GET #merge_requests' do
       let(:milestone) { create(:milestone, group: public_group) }
       let(:project) { create(:project, :public, :merge_requests_enabled, :issues_enabled, group: public_group) }
-      let!(:merge_request) { create(:merge_request, milestone: milestone, source_project: project) }
+      let!(:merge_request) do
+        create(:merge_request, :skip_diff_creation, milestone: milestone, source_project: project)
+      end
 
       def perform_request
         get merge_requests_group_milestone_path(public_group, milestone, format: :json)
@@ -70,9 +72,40 @@ RSpec.describe Groups::MilestonesController, feature_category: :team_planning do
 
         control = ActiveRecord::QueryRecorder.new { perform_request }
 
-        create(:merge_request, milestone: milestone, source_project: project, source_branch: 'fix')
+        create(:merge_request, :skip_diff_creation, milestone: milestone, source_project: project, source_branch: 'fix')
 
         expect { perform_request }.not_to exceed_query_limit(control)
+      end
+    end
+  end
+
+  describe 'DELETE #destroy' do
+    let_it_be(:group) { create(:group) }
+    let_it_be(:project) { create(:project, group: group) }
+    let_it_be(:user) { create(:user, owner_of: group) }
+    let_it_be(:other_owner) { create(:user, owner_of: group) }
+
+    let(:current_user) { user }
+
+    before do
+      stub_const('Milestones::DestroyService::RATE_LIMITED_ISSUABLES_THRESHOLD', 0)
+    end
+
+    def delete_milestone_as(requesting_user)
+      login_as(requesting_user)
+      milestone = create(:milestone, group: group)
+      create(:issue, project: project, milestone: milestone)
+
+      delete group_milestone_path(group, milestone)
+    end
+
+    it_behaves_like 'rate limited endpoint', rate_limit_key: :milestone_destroy do
+      def request
+        delete_milestone_as(user)
+      end
+
+      def request_with_second_scope
+        delete_milestone_as(other_owner)
       end
     end
   end

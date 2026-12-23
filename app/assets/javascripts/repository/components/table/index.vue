@@ -50,7 +50,7 @@ export default {
       required: true,
     },
   },
-  emits: ['show-more'],
+  emits: ['show-more', 'row-rendered'],
   apollo: {
     projectPath: {
       query: projectPathQuery,
@@ -62,6 +62,7 @@ export default {
       rowNumbers: {},
       isProcessingShowMore: false,
       appearedItems: {},
+      firstRowRendered: false,
       itemObserver: null,
     };
   },
@@ -105,7 +106,13 @@ export default {
       (itemId) => {
         // Direct property mutation works here because syncAppearedItems() pre-initializes
         // all keys with false, so Vue 2 has already made them reactive.
-        if (itemId && itemId in this.appearedItems) this.appearedItems[itemId] = true;
+        if (itemId && itemId in this.appearedItems) {
+          this.appearedItems[itemId] = true;
+          if (!this.firstRowRendered) {
+            this.firstRowRendered = true;
+            this.$nextTick(() => this.$emit('row-rendered'));
+          }
+        }
       },
       { once: true, rootElement: document.querySelector('.js-static-panel-inner') },
     );
@@ -113,7 +120,7 @@ export default {
       observeElementsByIds(this.$el, this.itemObserver, this.syncAppearedItems()),
     );
   },
-  beforeDestroy() {
+  beforeUnmount() {
     this.itemObserver?.disconnect();
   },
   methods: {

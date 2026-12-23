@@ -1,4 +1,4 @@
-# @feature_category: duo_agent_platform
+# @feature_category: web_chat
 
 query getWorkflowsByIds($ids: [AiDuoWorkflowsWorkflowID!]!) {
   duoWorkflowWorkflows(ids: $ids) {
@@ -6,6 +6,8 @@ query getWorkflowsByIds($ids: [AiDuoWorkflowsWorkflowID!]!) {
       node {
         id
         status
+        title
+        workflowDefinition
       }
     }
   }

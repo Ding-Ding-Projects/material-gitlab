@@ -178,7 +178,7 @@ describe('Filter bar', () => {
         },
       ];
 
-      findFilteredSearch().vm.$emit('onFilter', filters);
+      findFilteredSearch().vm.$emit('on-filter', filters);
 
       expect(utils.processFilters).toHaveBeenCalledWith(filters);
 

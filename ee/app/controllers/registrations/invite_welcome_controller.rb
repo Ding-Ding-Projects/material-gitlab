@@ -50,12 +50,19 @@ module Registrations
     end
 
     def update_success_path
-      if onboarding_status_presenter.single_invite?
+      if onboarding_status_presenter.member_awaiting?
+        flash[:warning] = _('Your invitation has been accepted. Your access is pending approval from an owner.')
+        default_onboarding_path
+      elsif onboarding_status_presenter.single_invite?
         flash[:notice] = helpers.invite_accepted_notice(onboarding_status_presenter.last_invited_member)
         polymorphic_path(onboarding_status_presenter.last_invited_member_source)
       else
         path_for_signed_in_user
       end
+    end
+
+    def default_onboarding_path
+      stored_location_for(:user) || dashboard_projects_path
     end
 
     def track_event(action, label: Onboarding::InviteRegistration.tracking_label)

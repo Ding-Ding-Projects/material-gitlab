@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 gitlab_dedicated: yes
 description: Configure the maximum number of projects users can create on GitLab Self-Managed. Configure size limits for attachments, pushes, and repository size.
 title: Account and limit settings
@@ -38,7 +38,7 @@ To configure the maximum number of projects in personal namespaces for new users
 1. Increase or decrease that **Default projects limit** value.
 
 If you set **Default projects limit** to 0, users are not allowed to create projects
-in their user's personal namespace. However, projects can still be created in a group.
+in their personal namespace. However, projects can still be created in a group.
 
 ### Projects limit for a user
 
@@ -46,7 +46,7 @@ You can edit a specific user, and change the maximum number of projects this use
 can create in their personal namespace:
 
 1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Overview** > **Users**.
+1. In the left sidebar, select **Instance overview** > **Users**.
 1. From the list of users, select a user.
 1. Select **Edit**.
 1. Increase or decrease the **Projects limit** value.
@@ -54,6 +54,7 @@ can create in their personal namespace:
 ## Max attachment size
 
 The maximum file size for attachments in GitLab comments and replies is 100 MB.
+This limit also applies to files you upload to a repository through the GitLab UI.
 To change the maximum attachment size:
 
 1. In the upper-right corner, select **Admin**.
@@ -115,7 +116,7 @@ For instance, consider the following workflow:
 1. Your team develops apps which require large files to be stored in
    the application repository.
 1. Although you have enabled [Git LFS](../../topics/git/lfs/_index.md)
-   to your project, your storage has grown significantly.
+   for your project, your storage has grown significantly.
 1. Before you exceed available storage, you set up a limit of 10 GB
    per repository.
 
@@ -178,7 +179,9 @@ You can change how long users can remain signed in without activity.
    > [!note]
    > For GitLab Dedicated, submit a [support ticket](https://support.gitlab.com/hc/en-us/requests/new?ticket_form_id=4414917877650) to request a restart of your instance.
 
-If the [**Remember me** option](#configure-the-remember-me-option) is enabled, users' sessions can remain active for an indefinite period of time.
+If the [**Remember me** option](#configure-the-remember-me-option) is enabled, users can select the **Remember me** checkbox on sign-in.
+When their session ends, GitLab signs them in again on that browser if they return
+within two weeks of their last sign-in.
 
 For details, see [cookies used for sign-in](../../user/profile/_index.md#cookies-used-for-sign-in).
 
@@ -205,11 +208,40 @@ When the session duration is met, the session ends and the user is signed out ev
 
 After a session ends, a window prompts the user to sign in again.
 
+### Sign-in prompt on SAML instances
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/257368) in GitLab 19.6 [with a flag](../feature_flags/_index.md) named `session_expire_modal_on_saml_instances`. Enabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
+On instances with SAML configured, users are prompted to sign in again after their session
+expires from inactivity. Without the prompt, pages can show stale data or stop responding,
+with no error.
+
+If a user selects [**Remember me**](#configure-the-remember-me-option) when signing in, they can
+keep their session alive without a prompt by keeping GitLab open in their browser.
+
+Users are prompted again after their remember me session expires, or after you turn off
+**Allow users to extend their session**. Users must reload open pages to pick up changes to this
+setting.
+
 ### Configure the Remember me option
 
-Users can select the **Remember me** checkbox on sign-in. Their session remains active for an indefinite
-period of time when accessed from that specific browser. Turn off this setting to expire sessions for
-security or compliance purposes. Turning off this setting ensures users' sessions expire after the
+Users can select the **Remember me** checkbox on sign-in.
+When their session ends, GitLab signs them in again on that browser if they return
+within two weeks of their last sign-in.
+Each automatic sign-in starts a new two-week period.
+While a session is active, the period does not restart.
+The **Remember me** checkbox on the sign-in page is not available when sessions
+[expire from the creation date](#set-sessions-to-expire-from-creation-date).
+Turn off the **Remember me** setting to expire sessions for security or compliance purposes.
+Turning off this setting ensures users' sessions expire after the
 number of minutes of inactivity set when you [customize your session duration](#customize-the-default-session-duration).
 
 1. In the upper-right corner, select **Admin**.
@@ -305,6 +337,7 @@ This setting is turned on by default and applies to:
 - Personal access tokens for non-service account users.
 - Group access tokens.
 - Project access tokens.
+- Impersonation tokens.
 
 For personal access tokens for service accounts, use the `service_access_tokens_expiration_enforced`
 setting in the [Application settings API](../../api/settings.md).
@@ -314,7 +347,7 @@ To require expiration dates for new access tokens:
 1. In the upper-right corner, select **Admin**.
 1. In the left sidebar, select **Settings** > **General**.
 1. Expand **Account and limit**.
-1. Select the **Personal / Project / Group access token expiration** checkbox.
+1. Select the **Require expiration date** checkbox.
 1. Select **Save changes**.
 
 When you require expiration dates for new access tokens:
@@ -332,7 +365,7 @@ When you require expiration dates for new access tokens:
 
 By default, GitLab deletes group and project access tokens and their [token family](../../api/personal_access_tokens.md#automatic-reuse-detection)
 30 days after the last active token in the token family becomes inactive. This deletion removes all
-tokens in the token family, the associated bot user, and moves any bot contributions to a
+tokens in the token family and the associated bot user, and moves any bot contributions to a
 [ghost user](../../user/profile/account/delete_account.md#associated-records).
 
 Prerequisites:
@@ -345,7 +378,8 @@ To modify the retention period for inactive tokens:
 1. In the left sidebar, select **Settings** > **General**.
 1. Expand **Account and limit**.
 1. In the **Inactive project and group access token retention period** text box, modify the retention period.
-   - If a number is defined, all group and project access tokens are deleted after they are inactive for the specified number of days.
+   - If a number is defined, GitLab deletes a token family after all of its tokens are
+     inactive for the specified number of days.
    - If the field is blank, inactive tokens are never deleted.
 1. Select **Save changes**.
 
@@ -356,8 +390,8 @@ You can also use the [application settings API](../../api/settings.md) to modify
 You can specify a prefix for personal access tokens. Benefits of using a custom prefix include:
 
 - Tokens are distinct and identifiable.
-- Leaked tokens are more easily identifiable during security scans.
-- Reduces the risk of token confusion between different instances.
+- Leaked tokens are easier to identify during security scans.
+- Reduced risk of token confusion between different instances.
 
 The default prefix for personal access tokens is `glpat-` but administrators can change it.
 [Project access tokens](../../user/project/settings/project_access_tokens.md) and
@@ -400,34 +434,43 @@ You can set a custom prefix that is prepended to all tokens generated on your in
 using a custom prefix include:
 
 - Tokens are distinct and identifiable.
-- Leaked tokens are more easily identifiable during security scans.
-- Reduces the risk of token confusion between different instances.
+- Leaked tokens are easier to identify during security scans.
+- Reduced risk of token confusion between different instances.
 
-> [!warning]
-> By default, client-side secret detection, secret push protection, and pipeline secret detection do
-> not detect tokens that have a custom prefix. This might result in an increase in false negatives.
-> However, you can
-> [customize pipeline secret detection](../../user/application_security/secret_detection/pipeline/configure.md#customize-analyzer-rulesets)
-> to detect these tokens.
+GitLab adds the instance token prefix and a hyphen in front of the standard token prefix.
+For example, with the instance token prefix `example`, personal access tokens start with `example-glpat-`.
+Client-side secret detection, secret push protection, and pipeline secret detection detect these tokens.
+
+If you set an instance token prefix, new personal, project, and group access tokens ignore the
+[personal access token prefix](#personal-access-token-prefix).
 
 Custom token prefixes apply only to the following tokens:
 
-- [CI/CD Job Tokens](../../security/tokens/_index.md#cicd-job-tokens)
+- [CI/CD Job Tokens](../../security/tokens/_index.md#cicd-job-tokens) in the JWT format
 - [Cluster agent tokens](../../security/tokens/_index.md#gitlab-cluster-agent-tokens)
 - [Deploy tokens](../../user/project/deploy_tokens/_index.md)
 - [Feature flags client tokens](../../operations/feature_flags.md#get-access-credentials)
 - [Feed tokens](../../security/tokens/_index.md#feed-token)
+- [Health check access tokens](../../security/tokens/_index.md#token-prefixes)
 - [Incoming email tokens](../../security/tokens/_index.md#incoming-email-token)
+- [Job-scoped runner tokens](../../security/tokens/_index.md#token-prefixes)
 - [OAuth application secrets](../../integration/oauth_provider.md)
 - [Personal access tokens](../../user/profile/personal_access_tokens.md)
 - [Pipeline trigger tokens](../../ci/triggers/_index.md#create-a-pipeline-trigger-token)
-- [Runner authentication tokens](../../security/tokens/_index.md#runner-authentication-tokens)
+- [Runner authentication tokens](../../security/tokens/_index.md#runner-authentication-tokens),
+  except tokens of runners registered with a registration token, which start with `glrtr-`
+- [Runner controller tokens](../../api/runner_controller_tokens.md)
 - [SCIM tokens](../../security/tokens/_index.md#token-prefixes)
 - [Workspace tokens](../../security/tokens/_index.md#workspace-token)
 
+GitLab Runner 19.5 and later recognize runner authentication tokens and CI/CD job tokens that have an instance token prefix.
+With earlier versions, running `gitlab-runner unregister` on one host deletes the runner for every host that shares it.
+Different runners can also share caches and build directories.
+
 Prerequisites:
 
-- You must have administrator access to the instance.
+- Administrator access.
+- GitLab Runner 19.5 or later.
 
 To set a custom token prefix:
 
@@ -436,6 +479,10 @@ To set a custom token prefix:
 1. Expand the **Account and limit** section.
 1. In the **Instance token prefix** field, enter your custom prefix.
 1. Select **Save changes**.
+
+`gl` is a reserved prefix.
+Instances that saved their application settings before GitLab changed the default instance token prefix from `gl` to no prefix still have `gl` stored as the value.
+GitLab now treats a stored `gl` value the same as no prefix, so you cannot set the instance token prefix to `gl`.
 
 ## Limit the lifetime of access tokens
 
@@ -458,7 +505,7 @@ To set a custom token prefix:
 > The feature flag is not available on GitLab Dedicated.
 
 Users can optionally specify a maximum lifetime in days for
-access tokens, this includes [personal](../../user/profile/personal_access_tokens.md),
+access tokens. This includes [personal](../../user/profile/personal_access_tokens.md),
 [group](../../user/group/settings/group_access_tokens.md), and [project](../../user/project/settings/project_access_tokens.md) access tokens.
 This lifetime is not a requirement, and can be set to any value greater than 0 and less than or equal to:
 
@@ -466,11 +513,15 @@ This lifetime is not a requirement, and can be set to any value greater than 0 a
 - 400 days, if you enable the `buffered_token_expiration_limit` feature flag.
   This extended limit is not available on GitLab Dedicated.
 
-If this setting is left blank, the default allowable lifetime of access tokens is:
+If you leave this setting blank and **Require expiration date** is selected,
+the default allowable lifetime of new access tokens is:
 
 - 365 days by default.
 - 400 days, if you enable the `buffered_token_expiration_limit` feature flag.
   This extended limit is not available on GitLab Dedicated.
+
+If you leave this setting blank and **Require expiration date** is cleared,
+new access tokens have no maximum lifetime.
 
 Access tokens are the only tokens needed for programmatic access to GitLab.
 However, organizations with security requirements may want to enforce more protection by
@@ -478,8 +529,7 @@ requiring the regular rotation of these tokens.
 
 ### Set a lifetime
 
-Only a GitLab administrator can set a lifetime. Leaving it empty means
-there are no restrictions.
+Only a GitLab administrator can set a lifetime.
 
 To set a lifetime on how long access tokens are valid:
 
@@ -489,13 +539,26 @@ To set a lifetime on how long access tokens are valid:
 1. Fill in the **Maximum allowable lifetime for access tokens (days)** field.
 1. Select **Save changes**.
 
-After a lifetime for access tokens is set, GitLab:
+After you set or change a lifetime for access tokens, GitLab:
 
-- Applies the lifetime for new personal access tokens, and require users to set an expiration date
+- Applies the lifetime for new personal access tokens, and requires users to set an expiration date
   and a date no later than the allowed lifetime.
-- After three hours, revoke old tokens with no expiration date or with a lifetime longer than the
+- After three hours, revokes old tokens with no expiration date or with a lifetime longer than the
   allowed lifetime. Three hours is given to allow administrators to change the allowed lifetime,
   or remove it, before revocation takes place.
+
+Revocation applies to existing personal, group, and project access tokens, even when you set a
+lifetime for the first time. For example, if you set a lifetime of 90 days, GitLab revokes tokens
+that expire more than 90 days after the revocation runs. Tokens that expire in 90 days or less
+keep working until their expiration date.
+
+Affected users receive an email that lists their revoked personal access tokens.
+No email is sent for revoked group or project access tokens.
+
+To check which tokens would be revoked before you set a lifetime, use the
+[personal access tokens API](../../api/personal_access_tokens.md#list-all-personal-access-tokens)
+with `state=active` and `expires_after` set to the lifetime plus one day.
+For example, for a lifetime of 90 days, set `expires_after` to the date 91 days from today.
 
 ## Limit the lifetime of SSH keys
 
@@ -769,6 +832,39 @@ users from deleting their own accounts:
 1. Expand **Account and limit**.
 1. Clear the **Allows users to delete their own accounts** checkbox.
 
+## Automatically accept achievements for all users
+
+{{< details >}}
+
+- Tier: Free, Premium, Ultimate
+- Offering: GitLab Self-Managed, GitLab Dedicated
+
+{{< /details >}}
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/607750) in GitLab 19.4.
+
+{{< /history >}}
+
+By default, users must explicitly accept an [achievement](../../user/profile/achievements.md) before it appears on
+their user profile. Instead, you can configure a setting to automatically accept newly awarded achievements for all
+users on the instance.
+
+When turned on, new achievements are accepted immediately and displayed on the recipient's user profile. GitLab
+still sends an email notification for the achievement, but the email no longer contains an acceptance link.
+This setting does not apply to achievements awarded before the setting was turned on.
+
+Recipients can still [hide the achievement from their profile](../../user/profile/achievements.md#change-visibility-of-specific-achievements).
+
+To automatically accept achievements for all users:
+
+1. In the upper-right corner, select **Admin**.
+1. In the left sidebar, select **Settings** > **General**.
+1. Expand **Account and limit**.
+1. Select the **Automatically accept achievements for all users** checkbox.
+1. Select **Save changes**.
+
 ## Troubleshooting
 
 {{< details >}}
@@ -782,8 +878,7 @@ users from deleting their own accounts:
 When attaching a file to a comment or reply in GitLab, the [max attachment size](#max-attachment-size)
 is probably larger than the web server's allowed value.
 
-To increase the max attachment size to 200 MB in a
-[Linux package](https://docs.gitlab.com/omnibus/) install:
+To increase the max attachment size to 200 MB in a Linux package install:
 
 1. Add this line to `/etc/gitlab/gitlab.rb`:
 

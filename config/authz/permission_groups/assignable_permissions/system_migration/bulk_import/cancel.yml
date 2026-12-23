@@ -2,6 +2,8 @@
 name: cancel_bulk_import
 description: Grants the ability to cancel a GitLab Migration (bulk import)
 deprecated: true
+replaced_by:
+  - cancel_import
 boundaries:
   - instance
 available_for:

@@ -6,6 +6,22 @@ module Security
       INSERT_BATCH_SIZE = 100
       APPROVAL_RULES_ATTRIBUTES = %i[id orchestration_policy_idx approval_policy_action_idx].freeze
 
+      # Groups by [orchestration_policy_idx, approval_policy_action_idx] rather than just
+      # orchestration_policy_idx, since a single policy can have multiple require_approval
+      # actions, each generating its own approval rule with distinct approvers.
+      def self.rules_by_idx(approval_rules)
+        approval_rules.group_by { |rule| [rule.orchestration_policy_idx, rule.approval_policy_action_idx] }
+                       .transform_values { |rules| rules.map(&:id) }
+      end
+
+      # configurations_by_id lets callers share configuration instances across projects,
+      # so their memoized state (policy repository, limits, settings) is loaded once.
+      def initialize(project:, configurations_by_id: {}, batch: nil)
+        super(project: project)
+        @configurations_by_id = configurations_by_id
+        @batch = batch
+      end
+
       def execute(user_ids)
         params = build_bulk_insert_params(user_ids)
         insert_users_to_approval_rules(params)
@@ -14,12 +30,15 @@ module Security
       private
 
       def build_bulk_insert_params(user_ids)
-        project_usernames = username_map(user_ids)
+        project_usernames = nil
 
-        project.all_security_orchestration_policy_configurations.flat_map do |configuration|
+        configurations.flat_map do |configuration|
+          next unless configuration_names_any_user?(configuration, user_ids)
+
           policies = configuration.applicable_scan_result_policies_for_project(project)
           next if policies.blank?
 
+          project_usernames ||= usernames(user_ids)
           policy_action_indexes_for_users = policy_action_indexes_for_users(user_ids, policies, project_usernames)
           referenced_indexes = policy_action_indexes_for_users.values.flatten(1).uniq
           next if referenced_indexes.none?
@@ -30,9 +49,46 @@ module Security
         end.compact
       end
 
+      # Most configurations name no users as approvers, so the per-project scope checks and
+      # rule lookups can be skipped. The check ignores policy scope, so it never drops a match.
+      def configuration_names_any_user?(configuration, user_ids)
+        configuration.active_scan_result_policies_user_approver_ids.intersect?(user_ids)
+      end
+
+      # Validity is checked once per configuration per batch; invalid ones are stored as nil.
+      def configurations
+        return @batch.configurations_for(project) if @batch
+
+        project.all_security_orchestration_policy_configurations(include_invalid: true).filter_map do |configuration|
+          @configurations_by_id.fetch(configuration.id) do
+            @configurations_by_id[configuration.id] = (configuration if configuration.policy_configuration_valid?)
+          end
+        end
+      end
+
+      def usernames(user_ids)
+        @batch ? @batch.usernames_for(project) : username_map(user_ids)
+      end
+
+      def username_map(user_ids)
+        project.team.users.id_in(user_ids).select(:id, :username).to_h { |user| [user.id, user.username] }
+      end
+
+      def project_rule_ids_by_idx(configuration, policy_indexes)
+        return @batch.project_rules_for(configuration, project) if @batch
+
+        self.class.rules_by_idx(approval_project_rules(configuration, policy_indexes))
+      end
+
+      def merge_request_rule_ids_by_idx(configuration, policy_indexes)
+        return @batch.merge_request_rules_for(configuration, project) if @batch
+
+        self.class.rules_by_idx(approval_merge_request_rules(configuration, policy_indexes))
+      end
+
       def build_approval_rules_for_users(configuration, policy_action_indexes_for_users, referenced_policy_indexes)
-        project_rules = rules_by_idx(approval_project_rules(configuration, referenced_policy_indexes))
-        merge_request_rules = rules_by_idx(approval_merge_request_rules(configuration, referenced_policy_indexes))
+        project_rules = project_rule_ids_by_idx(configuration, referenced_policy_indexes)
+        merge_request_rules = merge_request_rule_ids_by_idx(configuration, referenced_policy_indexes)
 
         policy_action_indexes_for_users.map do |user_id, policy_action_indexes|
           project_rule_ids = project_rules.values_at(*policy_action_indexes).flatten.compact
@@ -40,14 +96,6 @@ module Security
 
           build_user_approval_rules_params(user_id, project_rule_ids, merge_request_rule_ids)
         end
-      end
-
-      # Groups by [orchestration_policy_idx, approval_policy_action_idx] rather than just
-      # orchestration_policy_idx, since a single policy can have multiple require_approval
-      # actions, each generating its own approval rule with distinct approvers.
-      def rules_by_idx(approval_rules)
-        approval_rules.group_by { |rule| [rule.orchestration_policy_idx, rule.approval_policy_action_idx] }
-                       .transform_values { |rules| rules.map(&:id) }
       end
 
       def policy_action_indexes_for_users(user_ids, policies, project_usernames)
@@ -80,10 +128,6 @@ module Security
 
       def user_referenced_in_action?(action, usernames, user_id)
         action[:user_approvers_ids]&.include?(user_id) || action[:user_approvers]&.include?(usernames[user_id])
-      end
-
-      def username_map(user_ids)
-        project.team.users.id_in(user_ids).select(:id, :username).to_h { |user| [user.id, user.username] }
       end
 
       def build_user_approval_rules_params(user_id, project_rule_ids, merge_request_rule_ids)

@@ -20,6 +20,8 @@ module IdentityVerifiable
   ACTIVE_USER_METHODS = %w[phone].freeze
   IDENTITY_VERIFICATION_RELEASE_DATE = Date.new(2024, 5, 30)
   IDENTITY_VERIFICATION_FOR_OSS_FROM_DATE = Date.new(2025, 7, 1)
+  IDENTITY_VERIFICATION_FOR_SERVICE_ACCOUNTS_FROM_DATE = Date.new(2026, 12, 15)
+  NAMESPACE_OWNERS_TO_VERIFY_LIMIT = 10
 
   def signup_identity_verification_enabled?
     return false unless ::Gitlab::Saas.feature_available?(:identity_verification)
@@ -119,8 +121,10 @@ module IdentityVerifiable
     return true if enterprise_user?
 
     # We need identity check for OSS plans to prevent abuse.
-    plans = ::Plan::PAID_HOSTED_PLANS
-    plans = plans.without(::Plan::OPEN_SOURCE) if id_check_for_oss_enabled?
+    plans = ::GitlabSubscriptions::SystemDefined::Plan::PAID_HOSTED_PLANS
+    if created_after_require_identity_verification_for_oss?
+      plans = plans.without(::GitlabSubscriptions::SystemDefined::Plan::OPEN_SOURCE)
+    end
 
     include_all_memberships = Feature.enabled?(:identity_verification_paid_membership, self)
 
@@ -171,7 +175,31 @@ module IdentityVerifiable
     reached_top_level_group_limit?
   end
 
-  delegate :arkose_verified?, :assume_low_risk!, :assume_high_risk!, :assumed_high_risk?,
+  def bot_identity_verification_failure_reason
+    return unless project_bot? || service_account?
+    return if service_account? && !service_account_identity_verification_required?
+
+    root_namespace = bot_root_namespace
+    return if bot_identity_verification_exempt?(root_namespace)
+
+    return :creator_unavailable if created_by.nil? || created_by.banned?
+    return internal_creator_failure_reason(root_namespace) if service_account? && created_by.internal?
+
+    :creator_unverified unless created_by.identity_verified?
+  end
+  strong_memoize_attr :bot_identity_verification_failure_reason
+
+  def identity_verification_resolvable_by?(user)
+    return user == self if human?
+
+    case bot_identity_verification_failure_reason
+    when :creator_unverified then user == created_by
+    when :namespace_owner_unverified then namespace_owners_to_verify.include?(user)
+    else false
+    end
+  end
+
+  delegate :arkose_verified?, :assume_arkose_fallback_risk!, :assume_high_risk!, :assumed_high_risk?,
     :add_identity_verification_exemption, :remove_identity_verification_exemption, :phone_number_verification_exempt?,
     :assume_high_risk_if_phone_verification_limit_exceeded!,
     to: :risk_profile
@@ -184,7 +212,7 @@ module IdentityVerifiable
     case method
     when 'phone'
       ::Gitlab::CurrentSettings.phone_verification_enabled &&
-        !::Gitlab::ApplicationRateLimiter.peek(:hard_phone_verification_transactions_limit, scope: :global)
+        !::Gitlab::ApplicationRateLimiter.peek(:hard_phone_verification_transactions_limit, scope: { scope: :global })
     when 'credit_card'
       ::Gitlab::CurrentSettings.credit_card_verification_enabled
     when 'email'
@@ -206,13 +234,14 @@ module IdentityVerifiable
 
   def affected_by_phone_verifications_limit?
     # All users will be required to verify 1. email 2. credit card
-    return true if ::Gitlab::ApplicationRateLimiter.peek(:hard_phone_verification_transactions_limit, scope: :global)
+    return true if ::Gitlab::ApplicationRateLimiter.peek(:hard_phone_verification_transactions_limit,
+      scope: { scope: :global })
 
     # Actual high risk users will be subject to the same order of required steps
     # as users assumed high risk when the daily phone verification transaction
     # limit is exceeded until it is reset
     return high_risk? if ::Gitlab::ApplicationRateLimiter.peek(:soft_phone_verification_transactions_limit,
-      scope: :global)
+      scope: { scope: :global })
 
     false
   end
@@ -265,7 +294,7 @@ module IdentityVerifiable
   end
 
   def created_top_level_group_count
-    created_namespace_details.joins(:namespace).where(namespaces: { parent: nil, type: 'Group' }).count
+    ::Namespaces::TopLevelGroupsCreatedCount.new(self).value
   end
 
   def reached_top_level_group_limit?
@@ -278,26 +307,53 @@ module IdentityVerifiable
     created_at >= IDENTITY_VERIFICATION_RELEASE_DATE
   end
 
-  def id_check_for_oss_enabled?
-    Feature.enabled?(:id_check_for_oss, self) && created_after_require_identity_verification_for_oss?
-  end
-
   def created_after_require_identity_verification_for_oss?
     created_at >= IDENTITY_VERIFICATION_FOR_OSS_FROM_DATE
   end
 
   def bot_identity_verified?
-    return true unless project_bot?
-
-    member = members.first
-    id_check_for_oss = ::Feature.enabled?(:id_check_for_oss, self)
-    if member && member.source.root_ancestor.actual_plan.paid_excluding_trials?(exclude_oss: id_check_for_oss)
-      return true
-    end
-
-    return false unless created_by.present?
-    return false if created_by.banned?
-
-    created_by.identity_verified?
+    bot_identity_verification_failure_reason.nil?
   end
+
+  def service_account_identity_verification_required?
+    ::Feature.enabled?(:identity_verification_service_accounts, self) &&
+      created_at >= IDENTITY_VERIFICATION_FOR_SERVICE_ACCOUNTS_FROM_DATE
+  end
+
+  def bot_identity_verification_exempt?(root_namespace)
+    return true if root_namespace&.actual_plan&.paid_excluding_trials?(exclude_oss: true)
+
+    risk_profile.identity_verification_exempt?
+  end
+
+  def internal_creator_failure_reason(root_namespace)
+    return :creator_unavailable unless root_namespace
+
+    :namespace_owner_unverified unless namespace_owners_to_verify.any?(&:identity_verified?)
+  end
+
+  def namespace_owners_to_verify
+    namespace = bot_root_namespace
+    owners =
+      if namespace.is_a?(::Group)
+        namespace.owners.human.without_state(:banned)
+      else
+        [namespace.owner].compact.reject(&:banned?)
+      end
+
+    owners.first(NAMESPACE_OWNERS_TO_VERIFY_LIMIT)
+  end
+  strong_memoize_attr :namespace_owners_to_verify
+
+  def bot_root_namespace
+    source =
+      if project_bot?
+        bot_namespace
+      else
+        provisioned_by_group || provisioned_by_project
+      end
+
+    source&.root_ancestor
+  end
+  strong_memoize_attr :bot_root_namespace
 end

@@ -25,14 +25,10 @@ module Gitlab
     #
     #  ::Gitlab::Database::BulkUpdate.execute(%i[title relative_position], mapping)
     #
-    # Note that this is a very low level tool, and operates on the raw column
-    # values. Enums/state fields must be translated into their underlying
-    # representations, for example, and no hooks will be called.
-    #
-    # This tool does not support all column types. For example,
-    # ActiveModel::Type.lookup(column.type) throws an exception when
-    # the column type is `:timestamptz` (timestamp with time zone).
-    #
+    # Note that this is a very low level tool: values are serialized with the
+    # model's attribute types, so enums are mapped and encrypted or serialized
+    # attributes are encoded as they would be on save, but no validations or
+    # callbacks are run.
     #
     module BulkUpdate
       LIST_SEPARATOR = ', '
@@ -41,6 +37,7 @@ module Gitlab
         include Gitlab::Utils::StrongMemoize
 
         def initialize(model, columns, mapping)
+          @model = model
           @table_name = model.table_name
           @connection = model.connection
           @columns = self.class.column_definitions(model, columns)
@@ -74,7 +71,7 @@ module Gitlab
 
         private
 
-        attr_reader :table_name, :connection, :columns, :mapping
+        attr_reader :model, :table_name, :connection, :columns, :mapping
 
         def log_name
           strong_memoize(:log_name) do
@@ -93,7 +90,9 @@ module Gitlab
         def query_attribute(column, key, values)
           value = values[column.name]
           key[column.name] = value if key.try(:id) # optimistic update
-          ActiveRecord::Relation::QueryAttribute.from_user(nil, value, ActiveModel::Type.lookup(column.type))
+          # The model's attribute type honors the schema (bigint limit,
+          # timestamptz); a plain ActiveModel::Type.lookup does not.
+          ActiveRecord::Relation::QueryAttribute.from_user(nil, value, model.type_for_attribute(column.name))
         end
 
         def values

@@ -5,7 +5,9 @@ module Mutations
     class DeleteConversationThread < BaseMutation
       graphql_name 'DeleteConversationThread'
 
-      authorize :delete_conversation_thread
+      authorize :delete_duo_conversation
+      authorize_granular_token permissions: :delete_duo_conversation,
+        boundary: :user, boundary_type: :user
 
       field :success, GraphQL::Types::Boolean,
         null: false,

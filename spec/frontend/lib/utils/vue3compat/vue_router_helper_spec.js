@@ -1,4 +1,8 @@
-import { transformRoutes, normalizeLocation } from '~/lib/utils/vue3compat/vue_router_helper';
+import {
+  transformRoutes,
+  normalizeLocation,
+  EMPTY_ROUTE_COMPONENT,
+} from '~/lib/utils/vue3compat/vue_router_helper';
 
 describe('Vue Router compat helper', () => {
   describe('normalizeLocation', () => {
@@ -20,10 +24,14 @@ describe('Vue Router compat helper', () => {
       expect(normalizeLocation('#')).toBe('/my-tab');
     });
 
-    it('returns "/" when no hash fragment in hash mode', () => {
-      window.history.replaceState({}, '', '/some/page');
+    describe('when no hash fragment in hash mode', () => {
+      beforeEach(() => {
+        window.history.replaceState({}, '', '/some/page');
+      });
 
-      expect(normalizeLocation('#')).toBe('/');
+      it('returns "/"', () => {
+        expect(normalizeLocation('#')).toBe('/');
+      });
     });
 
     it('strips historyBase from pathname for web history mode', () => {
@@ -32,16 +40,24 @@ describe('Vue Router compat helper', () => {
       expect(normalizeLocation('/group/-/dashboard')).toBe('/list');
     });
 
-    it('returns full path when no historyBase', () => {
-      window.history.replaceState({}, '', '/some/path?q=1#section');
+    describe('when no historyBase', () => {
+      beforeEach(() => {
+        window.history.replaceState({}, '', '/some/path?q=1#section');
+      });
 
-      expect(normalizeLocation('')).toBe('/some/path?q=1#section');
+      it('returns full path', () => {
+        expect(normalizeLocation('')).toBe('/some/path?q=1#section');
+      });
     });
 
-    it('returns "/" when pathname equals historyBase', () => {
-      window.history.replaceState({}, '', '/app');
+    describe('when pathname equals historyBase', () => {
+      beforeEach(() => {
+        window.history.replaceState({}, '', '/app');
+      });
 
-      expect(normalizeLocation('/app')).toBe('/');
+      it('returns "/"', () => {
+        expect(normalizeLocation('/app')).toBe('/');
+      });
     });
   });
 
@@ -73,6 +89,18 @@ describe('Vue Router compat helper', () => {
               { name: 'details', path: '/details' },
             ],
           },
+        ],
+      },
+      {
+        name: 'a route with no name, component or redirect gets a placeholder component',
+        routes: [{ path: '/' }],
+        transformed: [{ path: '/', component: EMPTY_ROUTE_COMPONENT }],
+      },
+      {
+        name: 'a route with only children keeps no component',
+        routes: [{ path: '/', children: [{ path: 'list' }] }],
+        transformed: [
+          { path: '/', children: [{ path: 'list', component: EMPTY_ROUTE_COMPONENT }] },
         ],
       },
       {

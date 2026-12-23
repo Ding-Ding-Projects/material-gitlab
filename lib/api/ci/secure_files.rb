@@ -17,14 +17,20 @@ module API
       default_format :json
 
       params do
-        requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the project owned by the
-        authenticated user'
+        requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.'
       end
 
       resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
         desc 'List all secure files for a project' do
           detail 'Lists all secure files for a specified project.'
           success Entities::Ci::SecureFile
+          is_array true
+          failure [
+            { code: 400, message: 'Bad request' },
+            { code: 401, message: 'Unauthorized' },
+            { code: 403, message: 'Forbidden' },
+            { code: 404, message: 'Not found' }
+          ]
           tags %w[secure_files]
         end
         params do
@@ -45,7 +51,7 @@ module API
           failure [{ code: 404, message: '404 Not found' }]
         end
         params do
-          requires :secure_file_id, type: Integer, desc: 'The ID of a secure file'
+          requires :secure_file_id, type: Integer, desc: 'ID of the secure file.'
         end
 
         route_setting :authentication, basic_auth_personal_access_token: true, job_token_allowed: true
@@ -58,11 +64,13 @@ module API
 
         desc 'Download a secure file' do
           detail 'Downloads the contents of a specified secure file in a project.'
+          produces %w[application/octet-stream]
+          success code: 200
           failure [{ code: 404, message: '404 Not found' }]
           tags %w[secure_files]
         end
         params do
-          requires :secure_file_id, type: Integer, desc: 'The ID of a secure file'
+          requires :secure_file_id, type: Integer, desc: 'ID of the secure file.'
         end
 
         route_setting :authentication, basic_auth_personal_access_token: true, job_token_allowed: true
@@ -91,7 +99,7 @@ module API
           params do
             requires :name, type: String, desc: 'The name of the file being uploaded. The filename must be unique within
             the project'
-            requires :file, types: [Rack::Multipart::UploadedFile, ::API::Validations::Types::WorkhorseFile], desc: 'The secure file being uploaded', documentation: { type: 'file' }
+            requires :file, types: [Rack::Multipart::UploadedFile, ::API::Validations::Types::WorkhorseFile], desc: 'The secure file being uploaded. Maximum size is 5 MB.', documentation: { type: 'file' }
           end
           route_setting :authentication, basic_auth_personal_access_token: true, job_token_allowed: true
           route_setting :authorization, job_token_policies: :admin_secure_files,

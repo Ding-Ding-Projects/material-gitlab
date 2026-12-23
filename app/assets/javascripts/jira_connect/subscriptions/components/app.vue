@@ -2,7 +2,7 @@
 import { GlAlert, GlLink, GlSprintf } from '@gitlab/ui';
 import { isEmpty } from 'lodash-es';
 import { mapState, mapActions } from 'pinia';
-import { retrieveAlert } from '~/jira_connect/subscriptions/utils';
+import { getContextJwtLifetime, retrieveAlert } from '~/jira_connect/subscriptions/utils';
 import AccessorUtilities from '~/lib/utils/accessor';
 import { I18N_DEFAULT_SIGN_IN_ERROR_MESSAGE } from '../constants';
 import { useJiraConnectSubscriptions } from '../store';
@@ -11,6 +11,7 @@ import SubscriptionsPage from '../pages/subscriptions_page.vue';
 import UserLink from './user_link.vue';
 import BrowserSupportAlert from './browser_support_alert.vue';
 import FeedbackBanner from './feedback_banner.vue';
+import ForgeUpdateAlert from './forge_update_alert.vue';
 
 export default {
   name: 'JiraConnectApp',
@@ -20,6 +21,7 @@ export default {
     GlSprintf,
     BrowserSupportAlert,
     FeedbackBanner,
+    ForgeUpdateAlert,
     SignInPage,
     SubscriptionsPage,
     UserLink,
@@ -31,6 +33,12 @@ export default {
     publicKeyStorageEnabled: {
       default: false,
     },
+    showForgeUpdateNotice: {
+      default: false,
+    },
+  },
+  data() {
+    return { sessionExpired: false };
   },
   computed: {
     ...mapState(useJiraConnectSubscriptions, ['currentUser', 'alert', 'subscriptions']),
@@ -62,6 +70,10 @@ export default {
   },
   mounted() {
     this.fetchSubscriptionsOauth();
+    this.watchSessionExpiry();
+  },
+  beforeUnmount() {
+    clearTimeout(this.sessionExpiryTimeout);
   },
   methods: {
     ...mapActions(useJiraConnectSubscriptions, ['setAlert', 'fetchSubscriptions']),
@@ -76,6 +88,15 @@ export default {
     setInitialAlert() {
       const { linkUrl, title, message, variant } = retrieveAlert() || {};
       this.setAlert({ linkUrl, title, message, variant });
+    },
+    watchSessionExpiry() {
+      const lifetime = getContextJwtLifetime();
+      if (!lifetime) return;
+
+      // The page cannot renew a GitLab-minted token, so the admin must open it again from Jira.
+      this.sessionExpiryTimeout = setTimeout(() => {
+        this.sessionExpired = true;
+      }, lifetime);
     },
     onSignInOauth() {
       this.fetchSubscriptionsOauth();
@@ -101,10 +122,23 @@ export default {
       <user-link v-if="userSignedIn" :user="currentUser" class="gl-fixed gl-right-4" />
     </header>
 
-    <main class="jira-connect-app gl-mx-auto gl-flex gl-flex-col gl-gap-7 gl-px-5 gl-pb-7 gl-pt-7">
+    <main
+      class="jira-connect-app gl-mx-auto gl-flex gl-flex-col gl-gap-7 gl-px-5 gl-pb-7 gl-pt-7 gl-@container/panel"
+    >
       <div class="gl-grow">
         <browser-support-alert v-if="!isBrowserSupported" class="gl-mb-7" />
         <div v-else data-testid="jira-connect-app">
+          <forge-update-alert v-if="showForgeUpdateNotice" class="gl-mb-5" />
+          <gl-alert
+            v-if="sessionExpired"
+            variant="danger"
+            :dismissible="false"
+            :title="s__('JiraConnect|Session expired')"
+            class="gl-mb-5"
+            data-testid="jira-connect-session-expired-alert"
+          >
+            {{ s__('JiraConnect|Open this page again from Jira.') }}
+          </gl-alert>
           <gl-alert
             v-if="shouldShowAlert"
             :variant="alert.variant"

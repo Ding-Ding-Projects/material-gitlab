@@ -1,6 +1,6 @@
 import { serialize, builders } from '../../serialization_utils';
 
-const { paragraph, orderedList, listItem, bulletList } = builders;
+const { paragraph, orderedList, listItem, bulletList, blockquote } = builders;
 
 it('correctly serializes a numeric list', () => {
   expect(
@@ -102,6 +102,17 @@ it('correctly serializes a bullet list inside an ordered list', () => {
 19. list item 3
     * sub-list item 1
     * sub-list item 2
+      `.trim(),
+  );
+});
+
+it('correctly serializes a numeric list item that opens with a blockquote', () => {
+  expect(
+    serialize(orderedList(listItem(blockquote(paragraph('quoted'))), listItem(paragraph('plain')))),
+  ).toBe(
+    `
+1. > quoted
+2. plain
       `.trim(),
   );
 });

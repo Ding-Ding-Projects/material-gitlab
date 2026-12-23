@@ -2,7 +2,6 @@
 
 module EE
   module RegistrationsHelper
-    include ::Gitlab::Utils::StrongMemoize
     extend ::Gitlab::Utils::Override
 
     override :unified_registration?
@@ -52,13 +51,6 @@ module EE
         _("You must confirm your email within %{cut_off_days} days of signing up. " \
           "If you do not confirm your email in this timeframe, your account will be deleted and " \
           "you will need to sign up for GitLab again."),
-        cut_off_days: ::Gitlab::CurrentSettings.unconfirmed_users_delete_after_days
-      )
-    end
-
-    def unconfirmed_email_ui_copy
-      format(
-        _("Unverified accounts are deleted after %{cut_off_days} days."),
         cut_off_days: ::Gitlab::CurrentSettings.unconfirmed_users_delete_after_days
       )
     end

@@ -87,15 +87,14 @@ RSpec.describe Ai::DuoWorkflows::ProgressReader, feature_category: :duo_agent_pl
       end
     end
 
-    context 'when reading from incremental checkpoint blobs (notifications gate on)' do
+    context 'when reading from incremental checkpoint blobs' do
       before do
-        stub_feature_flags(duo_workflow_read_incremental_checkpoints: true, dw_read_blobs_notifications: true)
         workflow.update!(incremental_checkpoints_enabled: true)
       end
 
       def create_header(thread_ts:, parent_ts:)
         create(:duo_workflows_checkpoint_header, workflow: workflow, thread_ts: thread_ts, parent_ts: parent_ts,
-          current_thread: 0, workflow_created_at: workflow.created_at)
+          current_thread: 0, workflow_created_at: workflow.created_at, channel_keys: %w[ui_chat_log])
       end
 
       def create_log_blob(thread_ts:, version:, messages:)

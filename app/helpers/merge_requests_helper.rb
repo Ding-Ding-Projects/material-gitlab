@@ -3,7 +3,6 @@
 module MergeRequestsHelper
   include Gitlab::Utils::StrongMemoize
   include CompareHelper
-  DIFF_BATCH_ENDPOINT_PER_PAGE = 5
 
   def create_mr_button_from_event?(event)
     create_mr_button?(from: event.branch_name, source_project: event.project)
@@ -11,6 +10,12 @@ module MergeRequestsHelper
 
   def create_mr_path_from_push_event(event)
     create_mr_path(from: event.branch_name, source_project: event.project)
+  end
+
+  # @note The frontend sends the same sort param; if they differ, the startup call is not used.
+  # @return [String] 'asc' or 'desc'
+  def merge_request_discussions_sort
+    cookies[:mr_discussions_sort] == 'desc' ? 'desc' : 'asc'
   end
 
   def mr_css_classes(mr)
@@ -133,20 +138,18 @@ module MergeRequestsHelper
       _('Not available for private projects')
     elsif ProtectedBranch.protected?(merge_request.source_project, merge_request.source_branch)
       _('Not available for protected branches')
-    elsif !merge_request.author.can?(:push_code, merge_request.source_project)
+    elsif !Ability.allowed?(merge_request.author, :push_code, merge_request.source_project)
       _('Merge request author cannot push to target project')
     end
   end
 
   def merge_request_source_project_for_project(project = @project)
-    unless can?(current_user, :create_merge_request_in, project)
-      return
-    end
+    return unless can?(current_user, :create_merge_request_in, project)
 
     if can?(current_user, :create_merge_request_from, project)
       project
     else
-      current_user.fork_of(project)
+      current_user.namespace.find_fork_of(project)
     end
   end
 
@@ -168,51 +171,21 @@ module MergeRequestsHelper
   # Overridden in EE
   def summarize_new_merge_request_disabled_reason(_merge_request); end
 
-  def diffs_tab_pane_data(project, merge_request, params)
-    {
-      "is-locked": merge_request.discussion_locked?,
-      endpoint: diffs_project_merge_request_path(project, merge_request, 'json', params),
-      endpoint_metadata: @endpoint_metadata_url,
-      endpoint_batch: diffs_batch_project_json_merge_request_path(project, merge_request, 'json', params),
-      endpoint_coverage: @coverage_path,
-      endpoint_diff_for_path: diff_for_path_namespace_project_merge_request_path(
-        format: 'json',
-        id: merge_request.iid,
-        namespace_id: project.namespace.to_param,
-        project_id: project.path
-      ),
-      help_page_path: help_page_path('user/project/merge_requests/reviews/suggestions.md'),
-      current_user_data: @current_user_data,
-      update_current_user_path: @update_current_user_path,
-      project_path: merge_request.project.full_path,
-      changes_empty_state_illustration: image_path('illustrations/empty-state/empty-commit-md.svg'),
-      is_fluid_layout: fluid_layout.to_s,
-      dismiss_endpoint: callouts_path,
-      show_suggest_popover: show_suggest_popover?.to_s,
-      show_whitespace_default: @show_whitespace_default.to_s,
-      file_by_file_default: @file_by_file_default.to_s,
-      default_suggestion_commit_message: default_suggestion_commit_message(project),
-      source_project_default_url: merge_request.source_project && default_url_to_repo(merge_request.source_project),
-      source_project_full_path: merge_request.source_project&.full_path,
-      is_forked: project.forked?.to_s,
-      new_comment_template_paths: new_comment_template_paths(project.group, project).to_json,
-      iid: merge_request.iid,
-      per_page: DIFF_BATCH_ENDPOINT_PER_PAGE,
-      linked_file_url: @linked_file_url
-    }
-  end
-
   def award_emoji_merge_request_api_path(merge_request)
     api_v4_projects_merge_requests_award_emoji_path(id: merge_request.project.id, merge_request_iid: merge_request.iid)
   end
 
   def how_merge_modal_data(merge_request)
+    project = merge_request.source_project
+
     {
       is_fork: merge_request.for_fork?.to_s,
       source_branch: merge_request.source_branch,
-      source_project_path: merge_request.source_project&.path,
-      source_project_full_path: merge_request.source_project&.full_path,
-      source_project_default_url: merge_request.source_project && default_url_to_repo(merge_request.source_project),
+      source_project_path: project&.path,
+      source_project_full_path: project&.full_path,
+      source_project_default_url: project && default_url_to_repo(project),
+      source_project_http_url: (http_enabled? && project&.http_url_to_repo) || nil,
+      source_project_ssh_url: (ssh_enabled? && project&.ssh_url_to_repo) || nil,
       reviewing_docs_path: help_page_path(
         'user/project/merge_requests/merge_request_troubleshooting.md',
         anchor: "check-out-merge-requests-locally-through-the-head-ref"
@@ -220,10 +193,20 @@ module MergeRequestsHelper
     }
   end
 
-  def mr_compare_form_data(_, merge_request)
+  def code_dropdown_data(merge_request)
+    {
+      web_ide_path: (ide_merge_request_path(merge_request) if current_user),
+      gitpod_path: gitpod_merge_request_url(merge_request),
+      patches_path: merge_request_path(merge_request, format: :patch),
+      plain_diff_path: merge_request_path(merge_request, format: :diff)
+    }
+  end
+
+  def mr_compare_form_data(merge_request)
     {
       source_branch_url: project_new_merge_request_branch_from_path(merge_request.source_project),
-      target_branch_url: project_new_merge_request_branch_to_path(merge_request.source_project)
+      target_branch_url: project_new_merge_request_branch_to_path(merge_request.source_project),
+      target_project_full_path: merge_request.target_project.full_path
     }
   end
 
@@ -262,7 +245,6 @@ module MergeRequestsHelper
       full_path: project.full_path,
       has_any_merge_requests: project_merge_requests(project).exists?.to_s,
       new_merge_request_path: merge_project && project_new_merge_request_path(merge_project),
-      export_csv_path: export_csv_project_merge_requests_path(project),
       releases_endpoint: project_releases_path(project, format: :json),
       can_bulk_update: can?(current_user, :admin_merge_request, project).to_s,
       environment_names_path: unfoldered_environment_names_project_path(project, :json),
@@ -287,6 +269,14 @@ module MergeRequestsHelper
 
   def identity_verification_alert_data(_)
     { identity_verification_required: 'false' }
+  end
+
+  def ai_overview_available?
+    false
+  end
+
+  def ai_overview_enabled?
+    false
   end
 
   def sticky_header_data(project, merge_request)
@@ -325,6 +315,11 @@ module MergeRequestsHelper
       )
     end
 
+    data[:tabs].insert(
+      data[:tabs].size - 1,
+      ['reports', _('Reports'), reports_project_merge_request_path(project, merge_request), '-']
+    )
+
     data
   end
 
@@ -336,10 +331,28 @@ module MergeRequestsHelper
     current_user.merge_request_dashboard_show_drafts
   end
 
+  def merge_request_dashboard_search_data
+    {
+      autocomplete_award_emojis_path: autocomplete_award_emojis_path,
+      autocomplete_users_path: autocomplete_users_path,
+      dashboard_labels_path: dashboard_labels_path(format: :json, include_ancestor_groups: true),
+      dashboard_milestones_path: dashboard_milestones_path(format: :json),
+      has_scoped_labels_feature: 'false',
+      initial_sort: default_merge_request_sort || current_user&.user_preference&.merge_requests_sort,
+      is_public_visibility_restricted:
+        Gitlab::CurrentSettings.restricted_visibility_levels&.include?(Gitlab::VisibilityLevel::PUBLIC).to_s,
+      is_signed_in: current_user.present?.to_s,
+      saved_view_limit: ::MergeRequests::SavedView.views_limit,
+      saved_views_enabled: Feature.enabled?(:mr_dashboard_saved_views, current_user).to_s
+    }
+  end
+
   private
 
-  def default_suggestion_commit_message(project)
-    project.suggestion_commit_message.presence || Gitlab::Suggestions::CommitMessage::DEFAULT_SUGGESTION_COMMIT_MESSAGE
+  def gitpod_merge_request_url(merge_request)
+    return unless Gitlab::CurrentSettings.gitpod_enabled && current_user&.gitpod_enabled
+
+    "#{Gitlab::CurrentSettings.gitpod_url}##{Gitlab::UrlBuilder.build(merge_request)}"
   end
 
   def merge_request_source_branch(merge_request)
@@ -381,12 +394,12 @@ module MergeRequestsHelper
     link_to branch,
       branch_path,
       title: branch_title,
-      class: 'ref-container gl-inline-block gl-truncate gl-max-w-26 gl-ml-2 gl-shrink-0'
+      class: 'ref-container gl-inline-block gl-truncate gl-ml-2 gl-flex-[0_999_auto] !gl-min-w-[6ch]'
   end
 
   def merge_request_header(merge_request)
     link_to_author = link_to_member(merge_request.author, size: 24, extra_class: 'gl-font-bold gl-mr-2', avatar: false)
-    target_branch_class = "ref-container gl-inline-block gl-truncate gl-max-w-26 gl-shrink-0"
+    target_branch_class = "ref-container gl-inline-block gl-truncate gl-flex-initial"
     copy_action_description = _('Copy branch name')
     copy_action_shortcut = 'b'
     copy_button_title = "#{copy_action_description} <kbd class='flat gl-ml-2' " \
@@ -418,8 +431,7 @@ module MergeRequestsHelper
       title: merge_request.target_branch,
       class: target_branch_class
 
-    default_branch = html_escape(merge_request.target_project.default_branch)
-    stack_dropdown = "<div class=\"js-stack-dropdown\" data-default-branch=\"#{default_branch}\"></div>".html_safe
+    stack_dropdown = '<div class="js-stack-dropdown"></div>'.html_safe
 
     copy_button_data = {
       author: link_to_author.html_safe,
@@ -440,7 +452,11 @@ module MergeRequestsHelper
     safe_format(_(
       '%{author_container_start}%{author}requested to merge %{author_container_end}%{stack_dropdown}%{source_branch} ' \
         '%{copy_button} into %{target_branch} %{target_copy_button} %{created_at}'
-    ), copy_button_data)
+    ), merge_request_header_agent_presence(merge_request, copy_button_data))
+  end
+
+  def merge_request_header_agent_presence(_merge_request, header_data)
+    header_data
   end
 
   def hidden_merge_request_icon(merge_request)

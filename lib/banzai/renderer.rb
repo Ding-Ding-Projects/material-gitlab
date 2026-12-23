@@ -35,11 +35,9 @@ module Banzai
     # of HTML. This method is analogous to calling render(object.field), but it
     # can cache the rendered HTML in the object, rather than Redis.
     def self.render_field(object, field, context = {})
-      unless object.respond_to?(:cached_markdown_fields)
-        return cacheless_render_field(object, field, context)
-      end
+      return cacheless_render_field(object, field, context) unless object.respond_to?(:cached_markdown_fields)
 
-      object.refresh_markdown_cache! unless object.cached_html_up_to_date?(field)
+      object.refresh_stale_markdown_cache unless object.cached_html_up_to_date?(field)
 
       object.cached_html_for(field)
     end
@@ -146,17 +144,31 @@ module Banzai
     #
     # Returns an HTML-safe String
     def self.post_process(html, context)
+      post_process_result(html, context)[:output]
+    end
+
+    # Same as `post_process`, but returns the whole pipeline result Hash.
+    def self.post_process_result(html, context)
       context = Pipeline[context[:pipeline]].transform_context(context)
 
       # Use a passed class for the pipeline or default to PostProcessPipeline
       pipeline = context.delete(:post_process_pipeline) || ::Banzai::Pipeline::PostProcessPipeline
 
       instrument_filters do
-        if context[:xhtml]
-          pipeline.to_document(html, context).to_html(save_with: Nokogiri::XML::Node::SaveOptions::AS_XHTML)
-        else
-          pipeline.to_html(html, context)
-        end.html_safe
+        result = pipeline.call(html, context)
+
+        output = result[:output]
+
+        html_output =
+          if context[:xhtml]
+            HTML::Pipeline.parse(output).to_html(save_with: Nokogiri::XML::Node::SaveOptions::AS_XHTML)
+          elsif output.is_a?(String)
+            output
+          else
+            output.to_html
+          end
+
+        result.merge(output: html_output.html_safe)
       end
     end
 
@@ -217,9 +229,7 @@ module Banzai
           logger = Logger.new($stdout)
           logger.debug "#{duration_str} (#{pipeline_timing_str}): #{filter_name} [#{pipeline_name}]"
 
-          if payload[:context][:debug]
-            logger.debug(payload)
-          end
+          logger.debug(payload) if payload[:context][:debug]
         end
       end
 

@@ -6,6 +6,7 @@ import { DOCS_URL } from '~/constants';
 import PromoPageLink from '~/vue_shared/components/promo_page_link/promo_page_link.vue';
 import {
   CONNECTIVITY_ERROR,
+  CREDITS_ONLY_TRIAL_SERVER_ERROR,
   howToActivateSubscription,
   INVALID_CODE_ERROR,
   SILENT_MODE_ENABLED_ERROR,
@@ -28,6 +29,7 @@ export const testIds = Object.freeze({
   INVALID_ACTIVATION_ERROR_ALERT: 'INVALID_ACTIVATION_ERROR_ALERT',
   GENERAL_ERROR_ALERT: 'GENERAL_ERROR_ALERT',
   EXPIRED_TRIAL_ERROR_ALERT: 'EXPIRED_TRIAL_ERROR_ALERT',
+  CREDITS_ONLY_TRIAL_ERROR_ALERT: 'CREDITS_ONLY_TRIAL_ERROR_ALERT',
 });
 
 export const i18n = Object.freeze({
@@ -59,6 +61,10 @@ export const i18n = Object.freeze({
   EXPIRED_TRIAL_ERROR_TITLE: s__('SuperSonics|Your trial is expired'),
   EXPIRED_TRIAL_ERROR_MESSAGE: s__(
     'SuperSonics|You can %{purchaseSubscriptionLinkStart}purchase a new subscription%{purchaseSubscriptionLinkEnd} and try again. If you need further assistance, please %{supportLinkStart}contact GitLab Support%{supportLinkEnd}.',
+  ),
+  CREDITS_ONLY_TRIAL_ERROR_TITLE: s__("SuperSonics|Trial can't be activated"),
+  CREDITS_ONLY_TRIAL_ERROR_MESSAGE: s__(
+    "SuperSonics|Your instance has a subscription with GitLab Credits, so you can't add a trial license. If you need further assistance, %{supportLinkStart}contact GitLab Support%{supportLinkEnd}.",
   ),
   GENERAL_ACTIVATION_ERROR_TITLE: s__('SuperSonics|An error occurred during activation'),
   GENERAL_ACTIVATION_ERROR_MESSAGE: s__(
@@ -114,6 +120,9 @@ export default {
     hasExpiredTrialError() {
       return this.error === EXPIRED_TRIAL_SERVER_ERROR;
     },
+    hasCreditsOnlyTrialError() {
+      return this.error === CREDITS_ONLY_TRIAL_SERVER_ERROR;
+    },
     hasInvalidCodeError() {
       return this.error === INVALID_CODE_ERROR;
     },
@@ -152,7 +161,8 @@ export default {
         !this.hasSubscriptionNotFoundError &&
         !this.hasSubscriptionOveragesError &&
         !this.hasTrueUpOveragesError &&
-        !this.hasExpiredTrialError
+        !this.hasExpiredTrialError &&
+        !this.hasCreditsOnlyTrialError
       );
     },
   },
@@ -296,6 +306,21 @@ export default {
             >{{ content }}
           </promo-page-link> </template
         ><template #supportLink="{ content }">
+          <gl-link :href="$options.links.supportLink" target="_blank" class="!gl-no-underline"
+            >{{ content }}
+          </gl-link>
+        </template>
+      </gl-sprintf>
+    </gl-alert>
+    <gl-alert
+      v-if="hasCreditsOnlyTrialError"
+      variant="danger"
+      :title="$options.i18n.CREDITS_ONLY_TRIAL_ERROR_TITLE"
+      :dismissible="false"
+      :data-testid="$options.testIds.CREDITS_ONLY_TRIAL_ERROR_ALERT"
+    >
+      <gl-sprintf :message="$options.i18n.CREDITS_ONLY_TRIAL_ERROR_MESSAGE">
+        <template #supportLink="{ content }">
           <gl-link :href="$options.links.supportLink" target="_blank" class="!gl-no-underline"
             >{{ content }}
           </gl-link>

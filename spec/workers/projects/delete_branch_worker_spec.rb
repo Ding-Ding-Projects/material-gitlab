@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# rubocop: disable Gitlab/ServiceResponse
+# rubocop: disable Gitlab/ServiceResponse -- the worker under test still branches on the deprecated http_status returned by Branches::DeleteService
 
 require 'spec_helper'
 

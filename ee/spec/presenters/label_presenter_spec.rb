@@ -26,6 +26,20 @@ RSpec.describe LabelPresenter, feature_category: :team_planning do
       end
     end
 
+    context 'with admin label (no context subject, no project)' do
+      let(:label) { build_stubbed(:admin_label, title: 'key::val').present(issuable_subject: nil) }
+
+      it { is_expected.to be_truthy }
+
+      context 'with scoped_labels disabled' do
+        before do
+          stub_licensed_features(scoped_labels: false)
+        end
+
+        it { is_expected.to be_truthy }
+      end
+    end
+
     context 'with scoped_labels disabled' do
       before do
         stub_licensed_features(scoped_labels: false)

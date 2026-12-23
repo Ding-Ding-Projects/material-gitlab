@@ -6,15 +6,16 @@ module WebHooks
     include HookExecutionNotice
 
     included do
-      attr_writer :hooks, :hook
+      attr_writer :hooks, :hook, :duo_flow_callback_available
 
       before_action :hook_logs, only: :edit
+      before_action :set_duo_flow_callback_available
       feature_category :webhooks
     end
 
     def index
       self.hooks = relation.select(&:persisted?)
-      self.hook = relation.new
+      self.hook = relation.new(log_successful_deliveries: ::WebHooks::Hook::NEW_HOOK_LOG_SUCCESSFUL_DELIVERIES)
     end
 
     def create
@@ -31,7 +32,9 @@ module WebHooks
     end
 
     def update
-      if hook.update(hook_params)
+      result = WebHooks::UpdateService.new(current_user).execute(hook, hook_params)
+
+      if result.success?
         flash[:notice] = _('Webhook updated')
         redirect_to action: :edit
       else
@@ -43,6 +46,8 @@ module WebHooks
         elsif hook.errors.any?
           flash.now[:alert] =
             format(_("Please fix the following errors: %{errors}"), errors: hook.errors.full_messages.join(', '))
+        else
+          flash.now[:alert] = result.message
         end
 
         render 'edit'
@@ -106,8 +111,29 @@ module WebHooks
     end
 
     def hook_param_names
-      %i[enable_ssl_verification name description token url push_events_branch_filter
-        branch_filter_strategy custom_webhook_template signing_token]
+      names = %i[enable_ssl_verification name description token url push_events_branch_filter
+        branch_filter_strategy custom_webhook_template signing_token log_successful_deliveries log_failed_deliveries]
+
+      names << :duo_flow_callback_enabled if duo_flow_callback_available?
+
+      names
+    end
+
+    # Overridden by the project and group controllers; system hooks have no container.
+    def hook_container
+      nil
+    end
+
+    # Gates the form section and the permitted parameter together, so a request that
+    # skips the form cannot set the attribute.
+    def duo_flow_callback_available?
+      ::Gitlab::WebHooks::DuoFlowCallback.available?(hook_container)
+    end
+
+    # Assigned rather than exposed as a helper method: the form is also rendered without
+    # a controller, and param permitting must stay the only gate that can be relied on.
+    def set_duo_flow_callback_available
+      self.duo_flow_callback_available = duo_flow_callback_available?
     end
 
     def destroy_hook(hook)

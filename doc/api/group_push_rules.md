@@ -1,7 +1,7 @@
 ---
 stage: Create
-group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Repository Services
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Use push rules to control the content and format of Git commits your repository accepts. Set standards for commit messages, and block secrets or credentials from being added accidentally.
 title: Group push rules API
 ---
@@ -54,6 +54,7 @@ response attributes:
 | `prevent_secrets`                 | boolean | If `true`, rejects files that are likely to contain secrets. |
 | `reject_non_dco_commits`          | boolean | If `true`, rejects a commit when it's not DCO certified. |
 | `reject_unsigned_commits`         | boolean | If `true`, rejects a commit when it's not signed. |
+{.sortable}
 
 Example request:
 
@@ -128,6 +129,7 @@ Supported attributes:
 | `prevent_secrets`                 | boolean        | No       | If `true`, rejects files that are likely to [contain secrets](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/lib/gitlab/checks/files_denylist.yml). |
 | `reject_non_dco_commits`          | boolean        | No       | If `true`, rejects a commit when it's not DCO certified. |
 | `reject_unsigned_commits`         | boolean        | No       | If `true`, rejects a commit when it's not signed. |
+{.sortable}
 
 If successful, returns [`201 Created`](rest/troubleshooting.md#status-codes) and the following
 response attributes:
@@ -149,6 +151,7 @@ response attributes:
 | `prevent_secrets`                 | boolean | If `true`, rejects files that are likely to contain secrets. |
 | `reject_non_dco_commits`          | boolean | If `true`, rejects a commit when it's not DCO certified. |
 | `reject_unsigned_commits`         | boolean | If `true`, rejects a commit when it's not signed. |
+{.sortable}
 
 Example request:
 
@@ -206,6 +209,7 @@ Supported attributes:
 | `prevent_secrets`                 | boolean        | No       | If `true`, rejects files that are likely to [contain secrets](https://gitlab.com/gitlab-org/gitlab/-/blob/master/ee/lib/gitlab/checks/files_denylist.yml). |
 | `reject_non_dco_commits`          | boolean        | No       | If `true`, rejects a commit when it's not DCO certified. |
 | `reject_unsigned_commits`         | boolean        | No       | If `true`, rejects a commit when it's not signed. |
+{.sortable}
 
 If successful, returns [`200 OK`](rest/troubleshooting.md#status-codes) and the following
 response attributes:
@@ -227,6 +231,7 @@ response attributes:
 | `prevent_secrets`                 | boolean | If `true`, rejects files that are likely to contain secrets. |
 | `reject_non_dco_commits`          | boolean | If `true`, rejects a commit when it's not DCO certified. |
 | `reject_unsigned_commits`         | boolean | If `true`, rejects a commit when it's not signed. |
+{.sortable}
 
 Example request:
 

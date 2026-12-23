@@ -1,9 +1,10 @@
+import jiraLogo from '@gitlab/svgs/dist/illustrations/logos/jira.svg?url';
 import { GlAlert, GlLink } from '@gitlab/ui';
 import { within } from '@testing-library/dom';
 import { mount, shallowMount } from '@vue/test-utils';
 import MockAdapter from 'axios-mock-adapter';
 import { nextTick } from 'vue';
-import createJiraIssue from 'ee/vue_shared/security_reports/components/create_jira_issue.vue';
+import createJiraIssue from 'ee/vulnerabilities/components/create_jira_issue.vue';
 import RelatedJiraIssues, { i18n } from 'ee/vulnerabilities/components/related_jira_issues.vue';
 import { extendedWrapper } from 'helpers/vue_test_utils_helper';
 import axios from '~/lib/utils/axios_utils';
@@ -86,7 +87,7 @@ describe('EE RelatedJiraIssues Component', () => {
         wrapper = await withResponse(createFullWrapper, { statusCode: HTTP_STATUS_BAD_REQUEST });
       });
 
-      it('shows when there is an error while fetching the related jira issues', () => {
+      it('shows the error alert', () => {
         expect(findAlert().exists()).toBe(true);
       });
 
@@ -142,12 +143,19 @@ describe('EE RelatedJiraIssues Component', () => {
         expect(findShowCreateJiraIssueErrorAlert().exists()).toBe(false);
       });
 
-      it('shows showCreateJiraIssueErrorAlert Banner when createJiraIssue emits an error', async () => {
-        findCreateJiraIssueComponent().vm.$emit('create-jira-issue-error', 'test-error-message');
-        await nextTick();
-        const alert = findShowCreateJiraIssueErrorAlert();
-        expect(alert.exists()).toBe(true);
-        expect(alert.text()).toMatch('test-error-message');
+      describe('when createJiraIssue emits an error', () => {
+        let alert;
+
+        beforeEach(async () => {
+          findCreateJiraIssueComponent().vm.$emit('create-jira-issue-error', 'test-error-message');
+          await nextTick();
+          alert = findShowCreateJiraIssueErrorAlert();
+        });
+
+        it('shows showCreateJiraIssueErrorAlert Banner', () => {
+          expect(alert.exists()).toBe(true);
+          expect(alert.text()).toMatch('test-error-message');
+        });
       });
     });
 
@@ -194,12 +202,30 @@ describe('EE RelatedJiraIssues Component', () => {
       });
     });
 
-    it('is hidden when there are no related issues', async () => {
+    it('shows a Jira logo for each issue', async () => {
       wrapper = await withResponse(createFullWrapper, {
-        data: [],
+        data: TEST_ISSUES,
       });
 
-      expect(findRelatedJiraIssuesSection().isVisible()).toBe(false);
+      const logos = wrapper.findAllByTestId('jira-logo');
+
+      expect(logos).toHaveLength(TEST_ISSUES.length);
+      logos.wrappers.forEach((logo) => {
+        expect(logo.element.src).toBe(jiraLogo);
+        expect(logo.attributes('alt')).toBe('');
+      });
+    });
+
+    describe('when there are no related issues', () => {
+      beforeEach(async () => {
+        wrapper = await withResponse(createFullWrapper, {
+          data: [],
+        });
+      });
+
+      it('is hidden', () => {
+        expect(findRelatedJiraIssuesSection().isVisible()).toBe(false);
+      });
     });
   });
 });

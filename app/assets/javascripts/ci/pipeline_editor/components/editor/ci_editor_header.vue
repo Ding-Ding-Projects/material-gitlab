@@ -2,7 +2,6 @@
 import { GlButton, GlLink } from '@gitlab/ui';
 import { helpPagePath } from '~/helpers/help_page_helper';
 import { exploreCatalogIndexPath } from '~/lib/utils/path_helpers/explore';
-import { __, s__ } from '~/locale';
 import Tracking from '~/tracking';
 import glFeatureFlagMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import {
@@ -14,12 +13,6 @@ import {
 
 export default {
   name: 'CiEditorHeader',
-  i18n: {
-    browseCatalog: __('CI/CD Catalog'),
-    help: __('Help'),
-    jobAssistant: s__('JobAssistant|Job assistant'),
-    editorA11y: s__('PipelineEditor|Editor accessibility guide'),
-  },
   components: {
     GlButton,
     GlLink,
@@ -78,7 +71,7 @@ export default {
   <div
     class="gl-flex gl-flex-col gl-gap-3 gl-rounded-t-lg gl-border-1 gl-border-solid gl-border-default gl-p-3 @md/panel:gl-flex-row @md/panel:gl-items-center"
   >
-    <slot></slot>
+    <slot />
     <gl-button
       :href="exploreCatalogIndexPath"
       size="small"
@@ -87,7 +80,7 @@ export default {
       data-testid="catalog-repo-link"
       @click="trackCatalogBrowsing"
     >
-      {{ $options.i18n.browseCatalog }}
+      {{ __('CI/CD Catalog') }}
     </gl-button>
     <gl-button
       icon="information-o"
@@ -95,7 +88,7 @@ export default {
       data-testid="drawer-toggle"
       @click="toggleHelpDrawer"
     >
-      {{ $options.i18n.help }}
+      {{ __('Help') }}
     </gl-button>
     <gl-button
       v-if="glFeatures.ciJobAssistantDrawer"
@@ -103,14 +96,14 @@ export default {
       size="small"
       @click="toggleJobAssistantDrawer"
     >
-      {{ $options.i18n.jobAssistant }}
+      {{ s__('JobAssistant|Job assistant') }}
     </gl-button>
     <gl-link
       class="gl-p-2 gl-text-center"
       :href="editorA11yHelpPagePath"
       data-testid="editor-accessibility-link"
     >
-      {{ $options.i18n.editorA11y }}
+      {{ s__('PipelineEditor|Editor accessibility guide') }}
     </gl-link>
   </div>
 </template>

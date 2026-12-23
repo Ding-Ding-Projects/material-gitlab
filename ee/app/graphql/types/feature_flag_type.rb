@@ -3,8 +3,10 @@
 module Types
   class FeatureFlagType < ::Types::BaseObject
     graphql_name 'FeatureFlag'
+    feature_category :feature_flags
 
     authorize :read_feature_flag
+    authorize_granular_token permissions: :read_feature_flag, boundary: :project, boundary_type: :project
 
     field :active, GraphQL::Types::Boolean, null: false, description: 'Whether the feature flag is active.'
     field :id, Types::GlobalIDType[::Operations::FeatureFlag],

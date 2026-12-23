@@ -45,7 +45,7 @@ RSpec.describe 'duo_pro:bulk_user_assignment', feature_category: :'add-on_provis
 
       it 'outputs success and failed assignments' do
         expected_output = "\nSuccessful Assignments:\nsuccess\n" \
-                          "\nFailed Assignments:\nFailed\n"
+          "\nFailed Assignments:\nFailed\n"
 
         expect { run_rake_task('duo_pro:bulk_user_assignment', csv_file_path) }
           .to output(a_string_including(expected_output)).to_stdout
@@ -55,7 +55,7 @@ RSpec.describe 'duo_pro:bulk_user_assignment', feature_category: :'add-on_provis
         it 'outputs success and failed assignments' do
           stub_env('DUO_PRO_BULK_USER_FILE_PATH' => csv_file_path)
           expected_output = "\nSuccessful Assignments:\nsuccess\n" \
-                            "\nFailed Assignments:\nFailed\n"
+            "\nFailed Assignments:\nFailed\n"
 
           expect { run_rake_task('duo_pro:bulk_user_assignment') }
             .to output(a_string_including(expected_output)).to_stdout

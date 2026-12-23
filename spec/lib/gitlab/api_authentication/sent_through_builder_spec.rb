@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe Gitlab::APIAuthentication::SentThroughBuilder do
+RSpec.describe Gitlab::APIAuthentication::SentThroughBuilder, feature_category: :system_access do
   describe '#sent_through' do
     let(:resolvers) { Array.new(3) { double } }
     let(:locators) { Array.new(3) { double } }

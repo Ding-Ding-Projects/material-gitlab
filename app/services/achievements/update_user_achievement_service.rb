@@ -26,15 +26,17 @@ module Achievements
     private
 
     def remove_unallowed_params
-      unless current_user&.can?(:update_user_achievement_show_on_profile, user_achievement)
+      unless Ability.allowed?(current_user, :update_user_achievement_show_on_profile, user_achievement)
         params.delete(:show_on_profile)
       end
 
-      params.delete(:award_message) unless current_user&.can?(:update_user_achievement_award_message, user_achievement)
+      return if Ability.allowed?(current_user, :update_user_achievement_award_message, user_achievement)
+
+      params.delete(:award_message)
     end
 
     def allowed?
-      current_user&.can?(:update_user_achievement, user_achievement)
+      Ability.allowed?(current_user, :update_user_achievement, user_achievement)
     end
 
     def error_no_permissions

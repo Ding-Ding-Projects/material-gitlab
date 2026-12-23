@@ -3,13 +3,13 @@
 require 'spec_helper'
 
 RSpec.describe Search::AuthorizationContext, feature_category: :global_search do
-  let(:current_user) { create(:user) }
+  let(:current_user) { build_stubbed(:user) }
   let(:context) { described_class.new(current_user) }
 
   describe '#get_access_levels_for_feature' do
     it 'returns role required to access the passed feature' do
       expect(context.get_access_levels_for_feature('repository'))
-          .to eq({ project: ::Gitlab::Access::GUEST, private_project: ::Gitlab::Access::REPORTER })
+          .to eq({ project: ::Gitlab::Access::GUEST, private_project: ::Gitlab::Access::PLANNER })
     end
   end
 

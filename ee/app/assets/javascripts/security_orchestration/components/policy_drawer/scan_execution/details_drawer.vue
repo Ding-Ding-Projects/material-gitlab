@@ -1,6 +1,5 @@
 <script>
 import { GlSprintf } from '@gitlab/ui';
-import { s__ } from '~/locale';
 import SkipCiConfiguration from 'ee/security_orchestration/components/policy_drawer/skip_ci_configuration.vue';
 import {
   DEFAULT_SKIP_SI_CONFIGURATION,
@@ -17,11 +16,9 @@ import Variables from './humanized_actions/variables.vue';
 import { humanizeActions, humanizeRules } from './utils';
 
 export default {
+  name: 'ScanExecutionDetailsDrawer',
   i18n: {
-    noActionMessage: s__('SecurityOrchestration|No actions defined - policy will not run.'),
-    scanExecution: s__('SecurityOrchestration|Scan execution'),
     summary: SUMMARY_TITLE,
-    ruleMessage: s__('SecurityOrchestration|And scans to be performed:'),
     configuration: CONFIGURATION_TITLE,
   },
   HUMANIZED_ACTION_COMPONENTS: {
@@ -89,12 +86,14 @@ export default {
     :description="description"
     :policy="policy"
     :policy-scope="policyScope"
-    :type="$options.i18n.scanExecution"
+    :type="s__('SecurityOrchestration|Scan execution')"
   >
     <template v-if="parsedYaml" #summary>
       <info-row :label="$options.i18n.summary">
         <section data-testid="actions">
-          <template v-if="!humanizedActions.length">{{ $options.i18n.noActionMessage }}</template>
+          <template v-if="!humanizedActions.length">{{
+            s__('SecurityOrchestration|No actions defined - policy will not run.')
+          }}</template>
           <div v-for="{ message, criteriaList } in humanizedActions" :key="message" class="gl-mb-3">
             <gl-sprintf :message="message">
               <template #scanner="{ content }">
@@ -110,7 +109,7 @@ export default {
           </div>
         </section>
         <section data-testid="rules">
-          <div class="gl-mb-3">{{ $options.i18n.ruleMessage }}</div>
+          <div class="gl-mb-3">{{ s__('SecurityOrchestration|And scans to be performed:') }}</div>
           <ul>
             <li v-for="(rule, idx) in humanizedRules" :key="idx">
               {{ rule.summary }}

@@ -6,6 +6,8 @@ RSpec.describe Mutations::Vulnerabilities::Resolve, feature_category: :vulnerabi
   include GraphqlHelpers
   let(:mutation) { described_class.new(object: nil, context: query_context, field: nil) }
 
+  specify { expect(described_class).to require_graphql_authorizations(:resolve_vulnerability) }
+
   describe '#resolve' do
     let_it_be(:vulnerability) { create(:vulnerability, :with_findings) }
     let_it_be(:current_user) { create(:user) }

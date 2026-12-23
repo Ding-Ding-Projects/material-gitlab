@@ -7,18 +7,15 @@
 # - verifiable_model_record: should be such that it will be included in the scope
 #                            available_verifiables
 # - unverifiable_model_record: should be such that it will not be included in
-#                              the scope available_verifiables
+#                              the scope available_verifiables when
+#                              geo_object_storage_verification is disabled
 
 RSpec.shared_examples 'a verifiable model for verification state' do
   include EE::GeoHelpers
 
-  before do
-    stub_feature_flags(geo_object_storage_verification: false)
-  end
-
   context 'on a primary node' do
-    let(:primary) { create(:geo_node, :primary) }
-    let(:secondary) { create(:geo_node, :secondary) }
+    let_it_be(:primary) { create(:geo_node, :primary) }
+    let_it_be(:secondary) { create(:geo_node, :secondary) }
     let(:verification_state_table_class) { described_class.verification_state_table_class }
 
     before do
@@ -146,12 +143,6 @@ RSpec.shared_examples 'a verifiable model for verification state' do
     describe '#save_verification_details' do
       let(:replicator_class) { described_class.replicator_class }
 
-      before do
-        next if described_class.separate_verification_state_table?
-
-        skip "Skipping because the #{described_class} states are not saved in a different table"
-      end
-
       shared_examples 'does not create verification details' do
         it 'does not create verification details' do
           expect { verifiable_model_record.save! }.not_to change { verification_state_table_class.count }
@@ -182,6 +173,9 @@ RSpec.shared_examples 'a verifiable model for verification state' do
 
       context 'when model record is not part of verifiables scope' do
         before do
+          # Records in object storage are verifiable on a primary unless this flag is off
+          stub_feature_flags(geo_object_storage_verification: false)
+
           next unless unverifiable_model_record.nil?
 
           skip "Skipping because all #{replicator_class.replicable_title_plural} are records that can be checksummed"

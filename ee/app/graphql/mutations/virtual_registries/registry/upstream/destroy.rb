@@ -6,7 +6,7 @@ module Mutations
       module Upstream
         # rubocop:disable GraphQL/GraphqlName -- This is a base mutation so name is not needed here
         class Destroy < BaseMutation
-          authorize :destroy_virtual_registry
+          authorize :delete_virtual_registry
 
           def resolve(upstream_id:)
             registry_upstream = authorized_find!(id: upstream_id)
@@ -34,7 +34,7 @@ module Mutations
           private
 
           def service_class
-            raise NotImplementedError, "#{self} does not implement #{__method__}"
+            raise ::Gitlab::AbstractMethodError, "#{self} does not implement #{__method__}"
           end
         end
         # rubocop:enable GraphQL/GraphqlName

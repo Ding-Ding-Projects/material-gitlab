@@ -11,9 +11,12 @@ module WebHooks
       def execute
         return unauthorized_response unless authorized?
         return url_changed_response unless web_hook_log.url_current?
+        return not_logged_response unless web_hook_log.request_data_logged?
 
-        web_hook_log.web_hook.execute(web_hook_log.request_data, web_hook_log.trigger,
-          idempotency_key: web_hook_log.idempotency_key)
+        WebHookService.new(
+          web_hook_log.web_hook, web_hook_log.request_data, web_hook_log.trigger,
+          idempotency_key: web_hook_log.idempotency_key, skip_custom_template: true
+        ).execute
       end
 
       private
@@ -21,9 +24,9 @@ module WebHooks
       def authorized?
         case web_hook_log.web_hook.type
         when 'ServiceHook'
-          current_user.can?(:admin_integrations, web_hook_log.web_hook.integration)
+          Ability.allowed?(current_user, :update_integration, web_hook_log.web_hook.integration)
         else
-          current_user.can?(:admin_web_hook, web_hook_log.web_hook)
+          Ability.allowed?(current_user, :resend_webhook_event, web_hook_log.web_hook)
         end
       end
 
@@ -34,6 +37,12 @@ module WebHooks
       def url_changed_response
         ServiceResponse.error(
           message: _('The hook URL has changed. This log entry cannot be retried.')
+        )
+      end
+
+      def not_logged_response
+        ServiceResponse.error(
+          message: s_('Webhooks|The request data was not logged. This log entry cannot be retried.')
         )
       end
 

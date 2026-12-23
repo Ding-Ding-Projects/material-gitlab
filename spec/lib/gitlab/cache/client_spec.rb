@@ -83,7 +83,7 @@ RSpec.describe Gitlab::Cache::Client, feature_category: :source_code_management 
       end
     end
 
-    # rubocop:disable Style/RedundantFetchBlock
+    # rubocop:disable Style/RedundantFetchBlock -- the block form of fetch is what is under test
     describe '#fetch' do
       it 'creates key in the specific format' do
         client.fetch('key') { 'value' }

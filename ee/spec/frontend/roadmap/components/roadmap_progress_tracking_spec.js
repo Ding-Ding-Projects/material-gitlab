@@ -47,21 +47,29 @@ describe('RoadmapProgressTracking', () => {
     );
   });
 
-  it('emits `set-progress-tracking` event when radio button is clicked', () => {
-    createComponent();
-    findFormRadioGroup().vm.$emit('change', PROGRESS_COUNT);
+  describe('when radio button is clicked', () => {
+    beforeEach(() => {
+      createComponent();
+      findFormRadioGroup().vm.$emit('change', PROGRESS_COUNT);
+    });
 
-    expect(wrapper.emitted('set-progress-tracking')).toEqual([
-      [{ progressTracking: PROGRESS_COUNT }],
-    ]);
+    it('emits `set-progress-tracking` event', () => {
+      expect(wrapper.emitted('set-progress-tracking')).toEqual([
+        [{ progressTracking: PROGRESS_COUNT }],
+      ]);
+    });
   });
 
-  it('emits `set-progress-tracking` event when progress tracking visibility is toggled', () => {
-    createComponent();
-    findToggle().vm.$emit('change');
+  describe('when progress tracking visibility is toggled', () => {
+    beforeEach(() => {
+      createComponent();
+      findToggle().vm.$emit('change');
+    });
 
-    expect(wrapper.emitted('set-progress-tracking')).toEqual([
-      [{ isProgressTrackingActive: false }],
-    ]);
+    it('emits `set-progress-tracking` event', () => {
+      expect(wrapper.emitted('set-progress-tracking')).toEqual([
+        [{ isProgressTrackingActive: false }],
+      ]);
+    });
   });
 });

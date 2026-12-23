@@ -8,38 +8,25 @@ module EE
       prepended do
         include ::Geo::ReplicableModel
         include ::Geo::VerifiableModel
-        include ::Geo::VerificationStateDefinition
         include ::Geo::ReplicableCiArtifactable
 
         with_replicator ::Geo::PipelineArtifactReplicator
 
         has_one :pipeline_artifact_state,
-          ->(artifact) { in_partition(artifact) },
           class_name: '::Geo::PipelineArtifactState',
-          partition_foreign_key: :partition_id,
+          foreign_key: [:pipeline_artifact_id, :partition_id],
+          primary_key: [:id, :partition_id],
           inverse_of: :pipeline_artifact,
           autosave: false
 
         delegate(*::Geo::VerificationState::VERIFICATION_METHODS, to: :pipeline_artifact_state)
-
-        scope :available_verifiables, -> { joins(:pipeline_artifact_state) }
-        scope :with_verification_state, ->(state) {
-          joins(:pipeline_artifact_state).where(
-            p_ci_pipeline_artifact_states: {
-              verification_state: verification_state_value(state)
-            }
-          )
-        }
 
         def verification_state_object
           pipeline_artifact_state
         end
 
         def pipeline_artifact_state
-          state = super || build_pipeline_artifact_state
-          #  Ensure inverse association is set for partition_id to flow correctly
-          state.pipeline_artifact ||= self
-          state
+          super || build_pipeline_artifact_state
         end
       end
 

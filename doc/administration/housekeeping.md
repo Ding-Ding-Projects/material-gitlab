@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Gitaly
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Housekeeping
 description: Housekeeping tasks for Git repositories.
 ---
@@ -68,7 +68,7 @@ it needs to run:
 The decision whether any of the analyzed data structures need to be optimized is
 based on the size of the repository:
 
-- Objects are repacked frequently the bigger the total size of all objects.
+- Objects are repacked more frequently the bigger the total size of all objects.
 - References are repacked less frequently the more references there are in
   total.
 
@@ -199,8 +199,8 @@ The following snippet enables daily background repository maintenance starting a
 ```toml
 [daily_maintenance]
 start_hour = 23
-start_minute = 00
-duration = 1h
+start_minute = 0
+duration = '1h'
 storages = ["default"]
 ```
 

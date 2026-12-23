@@ -16,15 +16,16 @@ module EE
       private
 
       def track_fix_pipeline_suggestions_posted
-        return unless note.author&.ai_service_account?
+        service_account = note.agent_session&.service_account
+        return unless service_account
 
-        consumer = ::Ai::Catalog::ItemConsumer.for_service_account(note.author_id).first
+        consumer = ::Ai::Catalog::ItemConsumer.for_service_account(service_account.id).first
         return unless consumer&.item&.foundational_flow_reference == "fix_pipeline/v1"
 
         note.suggestions.reset.each do |suggestion|
           ::Gitlab::InternalEvents.track_event(
             'fix_pipeline_suggestion_posted',
-            user: note.author,
+            user: service_account,
             project: note.noteable.target_project,
             additional_properties: {
               label: note.noteable_id.to_s,

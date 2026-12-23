@@ -22,7 +22,9 @@ RSpec.describe Snippets::UpdateService, feature_category: :source_code_managemen
     let(:options) { base_opts.merge(extra_opts) }
     let(:updater) { user }
 
-    let(:service) { described_class.new(project: project, current_user: updater, params: options, perform_spam_check: true) }
+    let(:service) do
+      described_class.new(project: project, current_user: updater, params: options, perform_spam_check: true)
+    end
 
     subject { service.execute(snippet) }
 
@@ -127,7 +129,8 @@ RSpec.describe Snippets::UpdateService, feature_category: :source_code_managemen
 
           it 'raise an error' do
             expect(subject).to be_error
-            expect(subject.payload[:snippet].errors[:repository].to_sentence).to eq 'Error updating the snippet - Repository could not be created'
+            expect(subject.payload[:snippet].errors[:repository].to_sentence)
+              .to eq 'Error updating the snippet - Repository could not be created'
           end
 
           it 'does not try to commit file' do
@@ -142,7 +145,13 @@ RSpec.describe Snippets::UpdateService, feature_category: :source_code_managemen
         let(:file_path) { 'CHANGELOG' }
         let(:created_file_path) { 'New file' }
         let(:content) { 'foobar' }
-        let(:snippet_actions) { [{ action: :move, previous_path: snippet.file_name, file_path: file_path }, { action: :create, file_path: created_file_path, content: content }] }
+        let(:snippet_actions) do
+          [
+            { action: :move, previous_path: snippet.file_name, file_path: file_path },
+            { action: :create, file_path: created_file_path, content: content }
+          ]
+        end
+
         let(:base_opts) do
           {
             snippet_actions: snippet_actions
@@ -248,18 +257,18 @@ RSpec.describe Snippets::UpdateService, feature_category: :source_code_managemen
         let(:option_keys) { options.stringify_keys.keys }
 
         it 'rolls back any snippet modifications' do
-          orig_attrs = snippet.attributes.select { |k, v| k.in?(option_keys) }
+          orig_attrs = snippet.attributes.select { |k, _v| k.in?(option_keys) }
 
           subject
 
-          persisted_attrs = snippet.reload.attributes.select { |k, v| k.in?(option_keys) }
+          persisted_attrs = snippet.reload.attributes.select { |k, _v| k.in?(option_keys) }
           expect(orig_attrs).to eq persisted_attrs
         end
 
         it 'keeps any snippet modifications' do
           subject
 
-          instance_attrs = snippet.attributes.select { |k, v| k.in?(option_keys) }
+          instance_attrs = snippet.attributes.select { |k, _v| k.in?(option_keys) }
           expect(options.stringify_keys).to eq instance_attrs
         end
       end
@@ -268,7 +277,7 @@ RSpec.describe Snippets::UpdateService, feature_category: :source_code_managemen
     shared_examples 'updates repository content' do
       it 'commit the files to the repository' do
         blob = snippet.blobs.first
-        options[:file_name] = blob.path + '_new'
+        options[:file_name] = "#{blob.path}_new"
 
         expect(blob.data).not_to eq(options[:content])
 
@@ -299,11 +308,22 @@ RSpec.describe Snippets::UpdateService, feature_category: :source_code_managemen
           expect(response).to be_error
           expect(response.payload[:snippet].errors[:repository].to_sentence).to eq 'Error updating the snippet'
         end
+
+        context 'when the error is a pre-receive rejection' do
+          let(:error) { SnippetRepository::PreReceiveError.new('Your namespace has exceeded its storage limit') }
+
+          it 'returns the rejection message' do
+            response = subject
+
+            expect(response).to be_error
+            expect(response.payload[:snippet].errors[:repository].to_sentence)
+              .to eq 'Error updating the snippet - Your namespace has exceeded its storage limit'
+          end
+        end
       end
 
       it 'returns error if snippet does not have a snippet_repository' do
-        allow(snippet).to receive(:snippet_repository).and_return(nil)
-        allow(snippet).to receive(:track_snippet_repository).and_return(nil)
+        allow(snippet).to receive_messages(snippet_repository: nil, track_snippet_repository: nil)
 
         expect(subject).to be_error
       end
@@ -391,7 +411,8 @@ RSpec.describe Snippets::UpdateService, feature_category: :source_code_managemen
 
           expect(response).to be_error
           expect(snippet.errors.full_messages_for(:content)).to eq ['Content and snippet files cannot be used together']
-          expect(snippet.errors.full_messages_for(:file_name)).to eq ['File name and snippet files cannot be used together']
+          expect(snippet.errors.full_messages_for(:file_name))
+            .to eq ['File name and snippet files cannot be used together']
         end
       end
 
@@ -433,7 +454,7 @@ RSpec.describe Snippets::UpdateService, feature_category: :source_code_managemen
         end
       end
 
-      context 'commit actions' do
+      context 'with commit actions' do
         let(:new_path) { 'created_new_file' }
         let(:base_opts) { { snippet_actions: snippet_actions } }
 
@@ -446,7 +467,7 @@ RSpec.describe Snippets::UpdateService, feature_category: :source_code_managemen
           end
         end
 
-        context 'update action' do
+        context 'with update action' do
           let(:snippet_actions) { [{ action: :update, file_path: file_path, content: content }] }
 
           it 'updates the file content' do
@@ -458,7 +479,9 @@ RSpec.describe Snippets::UpdateService, feature_category: :source_code_managemen
           end
 
           context 'when previous_path is present' do
-            let(:snippet_actions) { [{ action: :update, previous_path: file_path, file_path: file_path, content: content }] }
+            let(:snippet_actions) do
+              [{ action: :update, previous_path: file_path, file_path: file_path, content: content }]
+            end
 
             it 'updates the file content' do
               expect(subject).to be_success
@@ -482,7 +505,7 @@ RSpec.describe Snippets::UpdateService, feature_category: :source_code_managemen
           end
         end
 
-        context 'move action' do
+        context 'with move action' do
           context 'when file_path and previous_path are the same' do
             let(:snippet_actions) { [{ action: :move, previous_path: file_path, file_path: file_path }] }
 
@@ -511,7 +534,9 @@ RSpec.describe Snippets::UpdateService, feature_category: :source_code_managemen
           end
 
           context 'when user wants to rename the file and update content' do
-            let(:snippet_actions) { [{ action: :move, previous_path: file_path, file_path: new_path, content: content }] }
+            let(:snippet_actions) do
+              [{ action: :move, previous_path: file_path, file_path: new_path, content: content }]
+            end
 
             it 'performs both operations' do
               expect(subject).to be_success
@@ -540,7 +565,7 @@ RSpec.describe Snippets::UpdateService, feature_category: :source_code_managemen
           end
         end
 
-        context 'delete action' do
+        context 'with delete action' do
           let(:snippet_actions) { [{ action: :delete, file_path: file_path }] }
 
           shared_examples 'deletes the file' do
@@ -580,7 +605,7 @@ RSpec.describe Snippets::UpdateService, feature_category: :source_code_managemen
           end
         end
 
-        context 'create action' do
+        context 'with create action' do
           let(:snippet_actions) { [{ action: :create, file_path: new_path, content: content }] }
 
           it 'creates the file' do
@@ -598,7 +623,9 @@ RSpec.describe Snippets::UpdateService, feature_category: :source_code_managemen
           end
 
           context 'when file_path is not present or empty' do
-            let(:snippet_actions) { [{ action: :create, content: content }, { action: :create, file_path: '', content: content }] }
+            let(:snippet_actions) do
+              [{ action: :create, content: content }, { action: :create, file_path: '', content: content }]
+            end
 
             it 'generates the file path for the files' do
               expect(blob('snippetfile1.txt')).to be_nil
@@ -630,7 +657,7 @@ RSpec.describe Snippets::UpdateService, feature_category: :source_code_managemen
           end
         end
 
-        context 'combination of actions' do
+        context 'with a combination of actions' do
           let(:delete_file_path) { 'CHANGELOG' }
           let(:create_file_path) { 'created_new_file' }
           let(:update_file_path) { 'LICENSE' }

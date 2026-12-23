@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::Middleware::RailsQueueDuration do
-  let(:app) { double(:app) }
+  let(:app) { instance_double(Proc) }
   let(:middleware) { described_class.new(app) }
   let(:env) { {} }
   let(:transaction) { Gitlab::Metrics::WebTransaction.new(env) }
@@ -38,7 +38,7 @@ RSpec.describe Gitlab::Middleware::RailsQueueDuration do
 
         expect(transaction).to receive(:observe).with(:gitlab_rails_queue_duration_seconds, 1)
 
-        travel_to(Time.at(3)) do
+        travel_to(Time.zone.at(3)) do
           expect(middleware.call(env)).to eq('yay')
         end
       end

@@ -107,7 +107,7 @@ RSpec.describe 'getting Incident Management escalation policies', feature_catego
         )
       end
 
-      context 'requesting single policy' do
+      context 'when requesting single policy' do
         let(:query) do
           graphql_query_for(
             'project',

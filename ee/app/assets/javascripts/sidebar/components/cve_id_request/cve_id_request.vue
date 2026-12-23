@@ -3,6 +3,7 @@ import { GlButton, GlIcon, GlTooltipDirective } from '@gitlab/ui';
 import { mapState } from 'pinia';
 import { helpPagePath } from '~/helpers/help_page_helper';
 import { createCveIdRequestIssueBody } from '~/helpers/cve_id_request_helper';
+import { newProjectIssuePath } from '~/lib/utils/path_helpers/issues';
 import HelpIcon from '~/vue_shared/components/help_icon/help_icon.vue';
 import { useNotes } from '~/notes/store/legacy_notes';
 import { CVE_ID_REQUEST_SIDEBAR_I18N } from '../../constants';
@@ -55,19 +56,14 @@ export default {
       return this.$options.i18n.description;
     },
     newCveIdRequestUrl() {
-      const currUrl = new URL(window.location.href);
-      const newUrl = new URL(currUrl.origin);
-      newUrl.pathname = '/gitlab-org/cves/-/issues/new';
-
-      const params = {
-        'issue[confidential]': 'true',
-        // eslint-disable-next-line @gitlab/require-i18n-strings
-        'issue[title]': `CVE ID Request - ${this.fullPath}`,
-        'issue[description]': createCveIdRequestIssueBody(this.fullPath, this.iid),
-      };
-      Object.keys(params).forEach((k) => newUrl.searchParams.append(k, params[k]));
-
-      return newUrl.toString();
+      return newProjectIssuePath('gitlab-org/cves', {
+        issue: {
+          confidential: 'true',
+          // eslint-disable-next-line @gitlab/require-i18n-strings
+          title: `CVE ID Request - ${this.fullPath}`,
+          description: createCveIdRequestIssueBody(this.fullPath, this.iid),
+        },
+      });
     },
   },
 
@@ -80,15 +76,11 @@ export default {
 </script>
 
 <template>
-  <div v-if="confidential" class="sidebar-contained-width cve-id-request gl-border-b-0 gl-pb-0">
-    <div
-      v-gl-tooltip.viewport.left
-      :title="tooltipTitle"
-      class="sidebar-collapsed-icon"
-      data-container="body"
-      data-placement="left"
-      data-boundary="viewport"
-    >
+  <div
+    v-if="confidential"
+    class="block gl-detail-layout-sidebar-item sidebar-contained-width cve-id-request gl-border-b-0 gl-pb-0"
+  >
+    <div v-gl-tooltip.left :title="tooltipTitle" class="sidebar-collapsed-icon">
       <gl-icon name="bug" class="sidebar-item-icon is-active" />
     </div>
 
@@ -96,7 +88,7 @@ export default {
       {{ $options.i18n.action }}
       <div
         v-if="!showHelpState"
-        class="help-button gl-float-right"
+        class="help-button gl-float-right gl-mr-2"
         data-testid="help-button"
         @click="toggleHelpState(true)"
       >
@@ -104,7 +96,7 @@ export default {
       </div>
       <div
         v-else
-        class="close-help-button gl-float-right"
+        class="close-help-button gl-float-right gl-mr-2"
         data-testid="close-help-button"
         @click="toggleHelpState(false)"
       >

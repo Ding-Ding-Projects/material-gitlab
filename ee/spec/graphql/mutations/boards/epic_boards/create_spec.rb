@@ -20,10 +20,10 @@ RSpec.describe ::Mutations::Boards::EpicBoards::Create, feature_category: :plann
     end
   end
 
-  context 'field tests' do
+  context 'with field tests' do
     subject { described_class }
 
-    specify do
+    it 'has the expected arguments' do
       is_expected.to have_graphql_arguments(
         :clientMutationId, :groupPath, :name, :hideBacklogList, :hideClosedList, :labels, :labelIds, :displayColors)
     end

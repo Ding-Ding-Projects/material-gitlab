@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Release CI/CD examples
 ---
 
@@ -82,6 +82,9 @@ In this CI/CD example the release preparation is split into separate jobs for gr
 - The `release_job` uses the content from the variables file to create a release, using the
   metadata passed to it in the variables file. This job must use the
   `registry.gitlab.com/gitlab-org/cli:latest` image because it contains the `glab` CLI.
+
+The `prepare_job` job reads the version number from a `VERSION` file in the root of the repository.
+To use this example, commit a `VERSION` file that contains the version number, for example `1.0.0`.
 
 ```yaml
 prepare_job:

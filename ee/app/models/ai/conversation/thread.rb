@@ -3,9 +3,6 @@
 module Ai
   module Conversation
     class Thread < ApplicationRecord
-      include EachBatch
-
-      MAX_EXPIRATION_PERIOD = 30.days
       EXPIRATION_COLUMNS = %w[last_updated_at created_at].freeze
 
       self.table_name = :ai_conversation_threads
@@ -18,7 +15,6 @@ module Ai
 
       scope :for_conversation_type, ->(conversation_type) { where(conversation_type: conversation_type) }
       scope :ordered, -> { order(last_updated_at: :desc) }
-      scope :in_organization, ->(organization) { where(organization: organization) }
 
       enum :conversation_type, {
         duo_chat_legacy: 1,

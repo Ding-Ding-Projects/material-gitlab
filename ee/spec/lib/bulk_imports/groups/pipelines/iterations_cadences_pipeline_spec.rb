@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe BulkImports::Groups::Pipelines::IterationsCadencesPipeline, feature_category: :importers do
   let(:user) { create(:user) }
   let(:group) { create(:group) }
-  let(:bulk_import) { create(:bulk_import, user: user) }
+  let(:bulk_import) { create(:bulk_import, :with_configuration, user: user) }
   let(:tracker) { create(:bulk_import_tracker, entity: entity) }
   let(:context) { BulkImports::Pipeline::Context.new(tracker) }
   let(:entity) do
@@ -45,14 +45,14 @@ RSpec.describe BulkImports::Groups::Pipelines::IterationsCadencesPipeline, featu
       allow(extractor).to receive(:extract).and_return(BulkImports::Pipeline::ExtractedData.new(data: [[object, 0]]))
     end
 
-    allow(subject).to receive(:set_source_objects_counter)
+    allow(pipeline).to receive(:set_source_objects_counter)
   end
 
-  subject { described_class.new(context) }
+  subject(:pipeline) { described_class.new(context) }
 
   describe '#run' do
     it 'imports iteration cadences', :aggregate_failures do
-      expect { subject.run }.to change { Iterations::Cadence.count }.by(1)
+      expect { pipeline.run }.to change { Iterations::Cadence.count }.by(1)
 
       cadence = group.iterations_cadences.first
 
@@ -63,7 +63,7 @@ RSpec.describe BulkImports::Groups::Pipelines::IterationsCadencesPipeline, featu
     end
 
     it 'imports iterations within cadences', :aggregate_failures do
-      expect { subject.run }.to change { Iteration.count }.by(1)
+      expect { pipeline.run }.to change { Iteration.count }.by(1)
 
       iteration = group.iterations_cadences.first.iterations.first
 
@@ -84,13 +84,13 @@ RSpec.describe BulkImports::Groups::Pipelines::IterationsCadencesPipeline, featu
           expect(saver).to receive(:execute)
         end
 
-        subject.load(context, cadence)
+        pipeline.load(context, [cadence, {}])
       end
     end
 
     context 'when iterations cadence is missing' do
       it 'returns' do
-        expect(subject.load(context, nil)).to be_nil
+        expect(pipeline.load(context, nil)).to be_nil
       end
     end
   end

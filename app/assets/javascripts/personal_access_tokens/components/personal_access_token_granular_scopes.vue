@@ -1,16 +1,15 @@
 <script>
 import { GlButton, GlCollapse, GlIcon, GlLink } from '@gitlab/ui';
 import { camelCase, uniqBy, xor } from 'lodash-es';
-import { groupPermissionsByResourceAndCategory } from '~/personal_access_tokens/utils';
+import { groupPermissionsByResourceAndCategory } from '~/vue_shared/access_tokens/utils';
 import { s__, n__, sprintf } from '~/locale';
 import ProjectAvatar from '~/vue_shared/components/project_avatar.vue';
 import {
-  ACCESS_PERSONAL_PROJECTS_ENUM,
-  ACCESS_SELECTED_MEMBERSHIPS_ENUM,
-  ACCESS_ALL_MEMBERSHIPS_ENUM,
   ACCESS_USER_ENUM,
   ACCESS_INSTANCE_ENUM,
-} from '../constants';
+  ACCESS_SELECTED_MEMBERSHIPS_ENUM,
+} from '~/vue_shared/access_tokens/constants';
+import { ACCESS_PERSONAL_PROJECTS_ENUM, ACCESS_ALL_MEMBERSHIPS_ENUM } from '../constants';
 
 export default {
   name: 'PersonalAccessTokenGranularScopes',
@@ -103,9 +102,9 @@ export default {
       permissions: s__('AccessTokens|Group and project permissions'),
       personalProjects: s__('AccessTokens|Only my personal projects, including future ones'),
       allMemberships: s__(
-        "AccessTokens|All groups and projects that I'm a member of, including future ones",
+        'AccessTokens|All groups and projects I have access to, including future ones',
       ),
-      selectedMemberships: s__("AccessTokens|Only specific group or projects that I'm a member of"),
+      selectedMemberships: s__('AccessTokens|Only specific groups or projects I have access to'),
     },
     user: {
       permissions: s__('AccessTokens|User permissions'),
@@ -139,7 +138,7 @@ export default {
               :size="24"
             />
             <div>
-              <gl-link :href="namespace.webUrl">{{ namespace.fullPath }}</gl-link>
+              <gl-link :href="namespace.webPath">{{ namespace.fullPath }}</gl-link>
               <div
                 v-if="hasDescendantsCount(namespace)"
                 class="gl-text-sm gl-text-subtle"

@@ -32,11 +32,11 @@ RSpec.describe GitlabSubscriptions::SeatThresholds, feature_category: :seat_cost
     context 'with tier boundary values' do
       where(:seats_total, :seats_used, :expected_result, :description) do
         # Boundary: 0-1 (edge cases in 0-15 tier, threshold: 1 seat)
-        0   | 0   | true  | '0 seats, 0 used (at capacity)'
-        1   | 0   | true  | '1 seat, 0 used (1 remaining = at threshold)'
-        1   | 1   | true  | '1 seat, 1 used (at capacity)'
-        2   | 1   | true  | '2 seats, 1 used (1 remaining = at threshold)'
-        2   | 2   | true  | '2 seats, 2 used (at capacity)'
+        0 | 0 | true | '0 seats, 0 used (at capacity)'
+        1 | 0 | true | '1 seat, 0 used (1 remaining = at threshold)'
+        1 | 1 | true | '1 seat, 1 used (at capacity)'
+        2 | 1 | true | '2 seats, 1 used (1 remaining = at threshold)'
+        2 | 2 | true | '2 seats, 2 used (at capacity)'
 
         # Boundary: 15 (last in 0-15 tier, threshold: 1 seat)
         15  | 14  | true  | '15 seats at threshold (1 remaining)'

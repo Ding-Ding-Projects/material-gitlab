@@ -4,6 +4,7 @@ module Geo
   class UserUploadRegistry < Geo::BaseRegistry
     include ::Geo::ReplicableRegistry
     include ::Geo::VerifiableRegistry
+    include ::Geo::PartitionUploadRegistry
 
     belongs_to :user_upload, class_name: 'Geo::UserUpload'
 

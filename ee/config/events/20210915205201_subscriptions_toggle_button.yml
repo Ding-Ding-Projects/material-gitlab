@@ -3,9 +3,9 @@ category: "`subscriptions`"
 action: toggle_button
 extra_properties:
 identifiers:
-product_group: product_planning
+product_group: planning_views
 product_categories:
-- portfolio_management
+- planning_views
 milestone: "12.2"
 introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/14944
 tiers:

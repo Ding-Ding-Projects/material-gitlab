@@ -2,13 +2,13 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Ci::Pipeline::Chain::Validate::External, :saas do
+RSpec.describe Gitlab::Ci::Pipeline::Chain::Validate::External, :saas, feature_category: :continuous_integration do
   let_it_be(:free_plan) { create(:free_plan) }
   let_it_be(:project) { create(:project) }
   let_it_be(:user) { create(:user) }
   let_it_be(:subscription) { create(:gitlab_subscription, :default, namespace: user.namespace) }
 
-  let(:pipeline) { build(:ci_empty_pipeline, user: user, project: project) }
+  let(:pipeline) { build(:ci_pipeline, user: user, project: project) }
 
   let(:ci_yaml) do
     <<-CI_YAML
@@ -72,7 +72,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Validate::External, :saas do
           payload = Gitlab::Json.parse(params[:body])
           expect(payload.dig('namespace', 'plan')).to eq('ultimate')
           expect(payload.dig('namespace', 'trial')).to be true
-          expect(payload['provisioning_group']).be_nil
+          expect(payload['provisioning_group']).to be_nil
         end
 
         step.perform!

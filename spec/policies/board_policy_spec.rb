@@ -17,47 +17,47 @@ RSpec.describe BoardPolicy, feature_category: :planning_views do
     ]
   end
 
-  context 'group board' do
+  context 'for group board' do
     subject { described_class.new(user, group_board) }
 
-    context 'user has access' do
+    context 'when user has access' do
       before_all do
         group.add_developer(user)
       end
 
-      it do
+      it 'allows reading the parent, milestones and issues' do
         expect_allowed(*board_permissions)
       end
     end
 
-    context 'user does not have access' do
-      it do
+    context 'when user does not have access' do
+      it 'does not allow reading the parent, milestones or issues' do
         expect_disallowed(*board_permissions)
       end
     end
   end
 
-  context 'project board' do
+  context 'for project board' do
     subject { described_class.new(user, project_board) }
 
-    context 'user has access' do
+    context 'when user has access' do
       before_all do
         project.add_developer(user)
       end
 
-      it do
+      it 'allows reading the parent, milestones and issues' do
         expect_allowed(*board_permissions)
       end
     end
 
-    context 'user does not have access' do
-      it do
+    context 'when user does not have access' do
+      it 'does not allow reading the parent, milestones or issues' do
         expect_disallowed(*board_permissions)
       end
     end
   end
 
-  context 'create_non_backlog_issues' do
+  context 'for create_non_backlog_issues' do
     shared_examples 'with admin' do
       let_it_be(:current_user) { create(:user, :admin) }
 
@@ -132,6 +132,20 @@ RSpec.describe BoardPolicy, feature_category: :planning_views do
 
         it { expect_disallowed(:create_non_backlog_issues) }
       end
+    end
+  end
+
+  describe 'delegation' do
+    it 'delegates a project board to the project policy' do
+      record = build_stubbed(:board, project: build_stubbed(:project))
+
+      expect(described_class.new(nil, record)).to delegate_to(ProjectPolicy)
+    end
+
+    it 'delegates a group board to the group policy' do
+      record = build_stubbed(:board, group: build_stubbed(:group))
+
+      expect(described_class.new(nil, record)).to delegate_to(GroupPolicy)
     end
   end
 end

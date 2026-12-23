@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::DuoChatResourceHelper, feature_category: :duo_chat do
+RSpec.describe Gitlab::DuoChatResourceHelper, feature_category: :chat_engine do
   let_it_be(:group) { create(:group) }
   let_it_be(:project) { create(:project, group: group) }
   let_it_be(:epic) { create(:epic, group: group) }

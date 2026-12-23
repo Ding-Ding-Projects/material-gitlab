@@ -215,5 +215,31 @@ RSpec.describe Gitlab::Graphql::Aggregations::SecurityOrchestrationPolicies::Laz
         end
       end
     end
+
+    context 'when many policy configurations share a management project' do
+      let_it_be(:readable_project) { create(:project, maintainers: current_user) }
+      let_it_be(:unreadable_project) { create(:project) }
+
+      let_it_be(:linked_configurations) do
+        [readable_project, unreadable_project].map do |source|
+          create(:security_orchestration_policy_configuration,
+            project: source,
+            security_policy_management_project: policy_configuration.security_policy_management_project)
+        end
+      end
+
+      let(:fake_state) { { pending_frameworks: Set.new([framework]), loaded_objects: {} } }
+
+      it 'loads policies from the first readable configuration only' do
+        readable_configuration, unreadable_configuration = linked_configurations
+        allow(framework).to receive(:security_orchestration_policy_configurations)
+          .and_return([unreadable_configuration, readable_configuration, policy_configuration])
+
+        expect(::Security::SecurityPoliciesFinder).to receive(:new)
+          .with(current_user, [readable_configuration]).and_call_original
+
+        expect(lazy_aggregate.execute.pluck(:name)).to contain_exactly(approval_policy[:name])
+      end
+    end
   end
 end

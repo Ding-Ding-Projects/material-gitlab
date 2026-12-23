@@ -10,7 +10,7 @@ RSpec.shared_examples 'issue tracker integration URL attribute' do |url_attr|
   it { is_expected.not_to allow_value('herp-and-derp').for(url_attr) }
 end
 
-RSpec.shared_examples 'allows project key on reference pattern' do |url_attr|
+RSpec.shared_examples 'allows project key on reference pattern' do |_url_attr|
   it 'allows underscores in the project name' do
     expect(subject.reference_pattern.match('EXT_EXT-1234')[0]).to eq 'EXT_EXT-1234'
   end

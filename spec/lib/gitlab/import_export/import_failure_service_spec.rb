@@ -3,9 +3,10 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::ImportExport::ImportFailureService, feature_category: :importers do
+  subject(:service) { described_class.new(importable) }
+
   let(:importable) { create(:project, :builds_enabled, :issues_disabled, name: 'project', path: 'project') }
   let(:label) { create(:label) }
-  let(:subject) { described_class.new(importable) }
   let(:action) { "save_relation" }
   let(:relation_key) { "labels" }
   let(:relation_index) { 0 }
@@ -16,7 +17,7 @@ RSpec.describe Gitlab::ImportExport::ImportFailureService, feature_category: :im
     let(:correlation_id) { 'my-correlation-id' }
     let(:retry_count) { 2 }
     let(:log_import_failure) do
-      subject.log_import_failure(
+      service.log_import_failure(
         source: action,
         relation_key: relation_key,
         relation_index: relation_index,
@@ -41,17 +42,17 @@ RSpec.describe Gitlab::ImportExport::ImportFailureService, feature_category: :im
     end
 
     context 'when ImportFailure does not support importable class' do
-      let(:importable) { create(:merge_request) }
+      let(:importable) { create(:merge_request, :skip_diff_creation) }
 
       it 'raise exception' do
-        expect { subject }.to raise_exception(ActiveRecord::AssociationNotFoundError, /Association named 'import_failures' was not found on MergeRequest/)
+        expect { service }.to raise_exception(ActiveRecord::AssociationNotFoundError, /Association named 'import_failures' was not found on MergeRequest/)
       end
     end
   end
 
   describe '#with_retry' do
     let(:perform_retry) do
-      subject.with_retry(action: action, relation_key: relation_key, relation_index: relation_index) do
+      service.with_retry(action: action, relation_key: relation_key, relation_index: relation_index) do
         label.save!
       end
     end
@@ -67,7 +68,7 @@ RSpec.describe Gitlab::ImportExport::ImportFailureService, feature_category: :im
           end
 
           it 'retries and logs import failure once with correct params' do
-            expect(subject).to receive(:log_import_failure).with(
+            expect(service).to receive(:log_import_failure).with(
               source: action,
               relation_key: relation_key,
               relation_index: relation_index,
@@ -97,7 +98,7 @@ RSpec.describe Gitlab::ImportExport::ImportFailureService, feature_category: :im
             maximum_retry_count.times do |index|
               retry_count = index + 1
 
-              expect(subject).to receive(:log_import_failure).with(
+              expect(service).to receive(:log_import_failure).with(
                 source: action, relation_key: relation_key,
                 relation_index: relation_index,
                 exception: instance_of(exception),
@@ -115,7 +116,7 @@ RSpec.describe Gitlab::ImportExport::ImportFailureService, feature_category: :im
 
       it 'raise the exception', :aggregate_failures do
         expect(label).to receive(:save!).once.and_raise(exception)
-        expect(subject).not_to receive(:log_import_failure)
+        expect(service).not_to receive(:log_import_failure)
         expect { perform_retry }.to raise_exception(exception)
       end
     end

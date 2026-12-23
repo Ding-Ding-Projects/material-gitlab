@@ -1,12 +1,12 @@
-import Vue from 'vue';
-// eslint-disable-next-line no-restricted-imports
-import Vuex from 'vuex';
+import Vue, { nextTick } from 'vue';
+import { createTestingPinia } from '@pinia/testing';
+import { PiniaVuePlugin } from 'pinia';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import IssuesAnalytics from 'ee/issues_analytics/components/issues_analytics.vue';
 import IssuesAnalyticsChart from 'ee/issues_analytics/components/issues_analytics_chart.vue';
 import TotalIssuesAnalyticsChart from 'ee/issues_analytics/components/total_issues_analytics_chart.vue';
 import IssuesAnalyticsTable from 'ee/issues_analytics/components/issues_analytics_table.vue';
-import { createStore } from 'ee/issues_analytics/stores';
+import { useIssuesAnalytics } from 'ee/issues_analytics/stores';
 import { useFakeDate } from 'helpers/fake_date';
 import { createAlert, VARIANT_WARNING } from '~/alert';
 
@@ -18,7 +18,7 @@ jest.mock('ee/issues_analytics/filtered_search_issues_analytics', () =>
 );
 jest.mock('~/alert');
 
-Vue.use(Vuex);
+Vue.use(PiniaVuePlugin);
 
 describe('IssuesAnalytics', () => {
   useFakeDate(2023, 7, 18);
@@ -29,31 +29,27 @@ describe('IssuesAnalytics', () => {
   const TEST_MONTHS_BACK = 3;
 
   let wrapper;
+  let pinia;
   let store;
 
   const findIssuesAnalyticsChart = () => wrapper.findComponent(IssuesAnalyticsChart);
   const findTotalIssuesAnalyticsChart = () => wrapper.findComponent(TotalIssuesAnalyticsChart);
   const findIssuesAnalyticsTable = () => wrapper.findComponent(IssuesAnalyticsTable);
 
-  const createComponent = ({
-    props = {},
-    provide = {},
-    hasIssuesCompletedFeature = false,
-  } = {}) => {
-    const filterBlockEl = document.querySelector('#mock-filter');
+  const createComponent = ({ hasIssuesCompletedFeature = false } = {}) => {
+    const filterBlockEl = document.createElement('div');
 
-    store = createStore();
+    pinia = createTestingPinia({ stubActions: false });
+    store = useIssuesAnalytics();
 
     wrapper = shallowMountExtended(IssuesAnalytics, {
       propsData: {
         filterBlockEl,
-        ...props,
       },
       provide: {
         hasIssuesCompletedFeature,
-        ...provide,
       },
-      store,
+      global: { plugins: [pinia] },
     });
   };
 
@@ -89,7 +85,8 @@ describe('IssuesAnalytics', () => {
       });
 
       it('passes transformed global page filters to the `filters` prop', async () => {
-        await store.dispatch('issueAnalytics/setFilters', mockOriginalFilters);
+        store.setFilters(mockOriginalFilters);
+        await nextTick();
 
         expect(findIssuesAnalyticsTable().props('filters')).toEqual({
           labelName: [],
@@ -100,7 +97,8 @@ describe('IssuesAnalytics', () => {
 
     describe('when raw text search is attempted', () => {
       beforeEach(async () => {
-        await store.dispatch('issueAnalytics/setFilters', { search: 'hello' });
+        store.setFilters({ search: 'hello' });
+        await nextTick();
       });
 
       it('should render an alert', () => {
@@ -114,23 +112,29 @@ describe('IssuesAnalytics', () => {
   });
 
   describe('chart', () => {
-    it.each`
+    describe.each`
       hasIssuesCompletedFeature | shouldShowTotalIssuesAnalyticsChart | shouldShowIssuesAnalyticsChart
       ${true}                   | ${true}                             | ${false}
       ${false}                  | ${false}                            | ${true}
     `(
-      'renders the correct chart component when hasIssuesCompletedFeature=$hasIssuesCompletedFeature',
+      'when hasIssuesCompletedFeature=$hasIssuesCompletedFeature',
       ({
         hasIssuesCompletedFeature,
         shouldShowTotalIssuesAnalyticsChart,
         shouldShowIssuesAnalyticsChart,
       }) => {
-        createComponent({
-          hasIssuesCompletedFeature,
+        beforeEach(() => {
+          createComponent({
+            hasIssuesCompletedFeature,
+          });
         });
 
-        expect(findTotalIssuesAnalyticsChart().exists()).toBe(shouldShowTotalIssuesAnalyticsChart);
-        expect(findIssuesAnalyticsChart().exists()).toBe(shouldShowIssuesAnalyticsChart);
+        it('renders the correct chart component', () => {
+          expect(findTotalIssuesAnalyticsChart().exists()).toBe(
+            shouldShowTotalIssuesAnalyticsChart,
+          );
+          expect(findIssuesAnalyticsChart().exists()).toBe(shouldShowIssuesAnalyticsChart);
+        });
       },
     );
   });
@@ -156,7 +160,8 @@ describe('IssuesAnalytics', () => {
       });
 
       it('passes transformed global page filters to the `filters` prop', async () => {
-        await store.dispatch('issueAnalytics/setFilters', mockOriginalFilters);
+        store.setFilters(mockOriginalFilters);
+        await nextTick();
 
         expect(findTotalIssuesAnalyticsChart().props('filters')).toEqual({
           labelNames: [],
@@ -167,7 +172,8 @@ describe('IssuesAnalytics', () => {
 
     describe('when `months_back` filter is applied', () => {
       beforeEach(async () => {
-        await store.dispatch('issueAnalytics/setFilters', { months_back: TEST_MONTHS_BACK });
+        store.setFilters({ months_back: TEST_MONTHS_BACK });
+        await nextTick();
       });
 
       it('updates `startDate` for table', () => {

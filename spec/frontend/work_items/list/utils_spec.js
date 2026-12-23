@@ -57,14 +57,16 @@ import {
   isCursorCompatibleWithApi,
   saveSavedView,
   handleEnforceSubscriptionLimit,
+  updateCacheAfterSubscribe,
+  updateCacheAfterViewRemoval,
   updateCacheAfterViewReorder,
   reorderSavedView,
-  convertNumberToGid,
   convertLegacyTypeFormat,
-  updateNamespaceDisplaySettings,
+  mapWorkItemWidgetsToIssuableFields,
 } from 'ee_else_ce/work_items/list/utils';
 import {
   OPERATOR_IS,
+  OPERATOR_NOT,
   TOKEN_TYPE_ASSIGNEE,
   TOKEN_TYPE_AUTHOR,
   TOKEN_TYPE_EPIC,
@@ -76,8 +78,7 @@ import {
   TOKEN_TYPE_TYPE,
   TOKEN_TYPE_WEIGHT,
 } from '~/vue_shared/components/filtered_search_bar/constants';
-import { DEFAULT_PAGE_SIZE } from '~/vue_shared/issuable/list/constants';
-import updateWorkItemListUserPreference from '~/work_items/graphql/update_work_item_list_user_preferences.mutation.graphql';
+import { DEFAULT_PAGE_SIZE } from '~/issuable/list/constants';
 
 jest.mock('~/alert');
 
@@ -132,17 +133,24 @@ describe('convertOldTypeTokenEnumToGid', () => {
     ]);
   });
 
-  it('removes type token when enum value does not exist', () => {
-    const tokens = [
-      { type: TOKEN_TYPE_AUTHOR, value: { operator: '=', data: 'root' } },
-      { type: TOKEN_TYPE_TYPE, value: { operator: '=', data: 'NON_EXISTENT_TYPE' } },
-    ];
-    expect(convertOldTypeTokenEnumToGid(tokens, workItemTypesConfiguration)).toEqual([
-      { type: TOKEN_TYPE_AUTHOR, value: { operator: '=', data: 'root' } },
-    ]);
+  describe('when the type token contains an unknown enum value', () => {
+    let tokens;
+
+    beforeEach(() => {
+      tokens = [
+        { type: TOKEN_TYPE_AUTHOR, value: { operator: '=', data: 'root' } },
+        { type: TOKEN_TYPE_TYPE, value: { operator: '=', data: 'NON_EXISTENT_TYPE' } },
+      ];
+    });
+
+    it('removes type token', () => {
+      expect(convertOldTypeTokenEnumToGid(tokens, workItemTypesConfiguration)).toEqual([
+        { type: TOKEN_TYPE_AUTHOR, value: { operator: '=', data: 'root' } },
+      ]);
+    });
   });
 
-  it('makes no changes when type token is already number, and does not show alert', () => {
+  it('leaves a numeric type token unchanged without an alert', () => {
     const tokens = [
       { type: TOKEN_TYPE_AUTHOR, value: { operator: '=', data: 'root' } },
       { type: TOKEN_TYPE_TYPE, value: { operator: '=', data: '8' } },
@@ -153,7 +161,7 @@ describe('convertOldTypeTokenEnumToGid', () => {
 });
 
 describe('getInitialPageParams', () => {
-  it('returns page params with a default page size when no arguments are given', () => {
+  it('returns page params with the default page size without arguments', () => {
     expect(getInitialPageParams()).toEqual({ firstPageSize: DEFAULT_PAGE_SIZE });
   });
 
@@ -162,20 +170,35 @@ describe('getInitialPageParams', () => {
     expect(getInitialPageParams(pageSize)).toEqual({ firstPageSize: pageSize });
   });
 
-  it('does not return firstPageSize when lastPageSize is provided', () => {
-    const firstPageSize = 100;
-    const lastPageSize = 50;
-    const afterCursor = undefined;
-    const beforeCursor = 'randomCursorString';
-    const pageParams = getInitialPageParams(
-      100,
-      firstPageSize,
-      lastPageSize,
-      afterCursor,
-      beforeCursor,
-    );
+  it('normalizes null cursors to undefined', () => {
+    const pageParams = getInitialPageParams(100, undefined, undefined, null, null);
 
-    expect(pageParams).toEqual({ lastPageSize, beforeCursor });
+    expect(pageParams.afterCursor).toBeUndefined();
+    expect(pageParams.beforeCursor).toBeUndefined();
+  });
+
+  describe('when lastPageSize is provided', () => {
+    let lastPageSize;
+    let beforeCursor;
+    let pageParams;
+
+    beforeEach(() => {
+      const firstPageSize = 100;
+      lastPageSize = 50;
+      const afterCursor = undefined;
+      beforeCursor = 'randomCursorString';
+      pageParams = getInitialPageParams(
+        100,
+        firstPageSize,
+        lastPageSize,
+        afterCursor,
+        beforeCursor,
+      );
+    });
+
+    it('does not return firstPageSize', () => {
+      expect(pageParams).toEqual({ lastPageSize, beforeCursor });
+    });
   });
 });
 
@@ -192,36 +215,60 @@ describe('isCursorCompatibleWithApi', () => {
     }),
   );
 
-  it.each([null, undefined, ''])('returns true when cursor is %p', (cursor) => {
+  const restOffsetCursor = btoa(JSON.stringify({ offset: 20 }));
+
+  it.each([null, undefined, ''])('accepts the empty cursor %p in either API mode', (cursor) => {
     expect(isCursorCompatibleWithApi(cursor, true)).toBe(true);
     expect(isCursorCompatibleWithApi(cursor, false)).toBe(true);
   });
 
-  it('returns true when a REST cursor is used with REST API mode', () => {
+  it('accepts a REST cursor in REST API mode', () => {
     expect(isCursorCompatibleWithApi(restCursor, true)).toBe(true);
   });
 
-  it('returns false when a GraphQL cursor is used with REST API mode', () => {
+  it('accepts a REST offset cursor in REST API mode', () => {
+    expect(isCursorCompatibleWithApi(restOffsetCursor, true)).toBe(true);
+  });
+
+  it('rejects a REST offset cursor in GraphQL API mode', () => {
+    expect(isCursorCompatibleWithApi(restOffsetCursor, false)).toBe(false);
+  });
+
+  it('rejects a GraphQL cursor in REST API mode', () => {
     expect(isCursorCompatibleWithApi(graphqlCursor, true)).toBe(false);
   });
 
-  it('returns true when a GraphQL cursor is used with GraphQL API mode', () => {
+  it('accepts a GraphQL cursor in GraphQL API mode', () => {
     expect(isCursorCompatibleWithApi(graphqlCursor, false)).toBe(true);
   });
 
-  it('returns false when a REST cursor is used with GraphQL API mode', () => {
+  it('rejects a REST cursor in GraphQL API mode', () => {
     expect(isCursorCompatibleWithApi(restCursor, false)).toBe(false);
   });
 
-  it('returns true (passes through) when the cursor cannot be base64-decoded', () => {
+  it.each(['1', '2', '12'])('returns false for page number %p in either API mode', (cursor) => {
+    expect(isCursorCompatibleWithApi(cursor, true)).toBe(false);
+    expect(isCursorCompatibleWithApi(cursor, false)).toBe(false);
+  });
+
+  it('passes through an invalid base64 cursor in either API mode', () => {
     expect(isCursorCompatibleWithApi('not-a-valid-cursor!!!', true)).toBe(true);
     expect(isCursorCompatibleWithApi('not-a-valid-cursor!!!', false)).toBe(true);
   });
 
-  it('returns true (passes through) when the decoded cursor is not a JSON object', () => {
-    const nonObjectCursor = btoa('"just a string"');
-    expect(isCursorCompatibleWithApi(nonObjectCursor, true)).toBe(true);
-    expect(isCursorCompatibleWithApi(nonObjectCursor, false)).toBe(true);
+  describe('when the decoded cursor is not a JSON object', () => {
+    const graphqlOffsetCursor = btoa('20');
+    const stringCursor = btoa('"just a string"');
+
+    it('returns true with GraphQL API mode, which issues bare integer offset cursors', () => {
+      expect(isCursorCompatibleWithApi(graphqlOffsetCursor, false)).toBe(true);
+      expect(isCursorCompatibleWithApi(stringCursor, false)).toBe(true);
+    });
+
+    it('returns false with REST API mode, which rejects such cursors', () => {
+      expect(isCursorCompatibleWithApi(graphqlOffsetCursor, true)).toBe(false);
+      expect(isCursorCompatibleWithApi(stringCursor, true)).toBe(false);
+    });
   });
 });
 
@@ -245,7 +292,7 @@ describe('deriveSortKey', () => {
     });
 
     it.each(['', 'asdf', null, undefined])(
-      'returns UPDATED_DESC when state=STATUS_CLOSED',
+      'defaults to UPDATED_DESC for closed work items',
       (sort) => {
         expect(deriveSortKey({ sort, state: STATUS_CLOSED })).toBe(UPDATED_DESC);
       },
@@ -400,6 +447,19 @@ describe('groupMultiSelectFilterTokens', () => {
       ]),
     ).toEqual(groupedFilteredTokens);
   });
+
+  it('flattens tokens that already carry array data instead of nesting them', () => {
+    expect(
+      groupMultiSelectFilterTokens(
+        [
+          { type: 'assignee', value: { data: ['patty', 'selma'], operator: '!=' } },
+          { type: 'assignee', value: { data: 'selma', operator: '!=' } },
+          { type: 'assignee', value: { data: ['carl'], operator: '!=' } },
+        ],
+        [{ type: 'assignee', multiSelect: true }],
+      ),
+    ).toEqual([{ type: 'assignee', value: { data: ['patty', 'selma', 'carl'], operator: '!=' } }]);
+  });
 });
 
 describe('getSavedViewFilterTokens', () => {
@@ -443,6 +503,55 @@ describe('getSavedViewFilterTokens', () => {
     );
   });
 
+  describe('not filters', () => {
+    // The server resolves ids back to names, so it returns an array even for one value. The
+    // filter bar emits a plain string for these tokens, so they have to be unwrapped here.
+    it.each`
+      apiParamKey         | tokenType               | value
+      ${'milestoneTitle'} | ${TOKEN_TYPE_MILESTONE} | ${'v1.0'}
+      ${'releaseTag'}     | ${TOKEN_TYPE_RELEASE}   | ${'v1.0'}
+      ${'iterationId'}    | ${TOKEN_TYPE_ITERATION} | ${'1'}
+    `('unwraps a single-valued not[$apiParamKey]', ({ apiParamKey, tokenType, value }) => {
+      expect(getSavedViewFilterTokens({ not: { [apiParamKey]: [value] } })).toEqual([
+        { type: tokenType, value: { data: value, operator: OPERATOR_NOT } },
+      ]);
+    });
+
+    it('returns one token per value for a single-select filter', () => {
+      expect(getSavedViewFilterTokens({ not: { milestoneTitle: ['v1.0', 'v2.0'] } })).toEqual([
+        { type: TOKEN_TYPE_MILESTONE, value: { data: 'v1.0', operator: OPERATOR_NOT } },
+        { type: TOKEN_TYPE_MILESTONE, value: { data: 'v2.0', operator: OPERATOR_NOT } },
+      ]);
+    });
+
+    it('regroups a multi-select filter into one token', () => {
+      const tokens = getSavedViewFilterTokens({ not: { labelName: ['Blue', 'Rose'] } });
+
+      expect(groupMultiSelectFilterTokens(tokens, [{ type: 'label', multiSelect: true }])).toEqual([
+        { type: 'label', value: { data: ['Blue', 'Rose'], operator: OPERATOR_NOT } },
+      ]);
+    });
+  });
+
+  describe('date filters', () => {
+    it.each([
+      ['closedBefore', 'closed', '<'],
+      ['createdAfter', 'created', '≥'],
+      ['dueBefore', 'due-date', '<'],
+      ['updatedAfter', 'updated', '≥'],
+    ])('strips the time component from %s', (apiParamKey, tokenType, operator) => {
+      expect(getSavedViewFilterTokens({ [apiParamKey]: '2025-06-15T23:30:00.000+09:00' })).toEqual([
+        { type: tokenType, value: { data: '2025-06-15', operator } },
+      ]);
+    });
+
+    it('leaves a plain YYYY-MM-DD value unchanged', () => {
+      expect(getSavedViewFilterTokens({ createdAfter: '2025-06-15' })).toEqual([
+        { type: 'created', value: { data: '2025-06-15', operator: '≥' } },
+      ]);
+    });
+  });
+
   describe('iteration cadence', () => {
     it('combines the iteration wildcard and cadence into a single token', () => {
       expect(getSavedViewFilterTokens(savedViewFiltersWithIterationCadence)).toEqual(
@@ -460,7 +569,7 @@ describe('getSavedViewFilterTokens', () => {
       );
     });
 
-    it('defaults the wildcard to Any when only a cadence is saved', () => {
+    it('defaults the wildcard to Any for a cadence saved without a wildcard', () => {
       expect(getSavedViewFilterTokens(savedViewFiltersWithIterationCadenceOnly)).toEqual(
         savedViewFilterTokensWithIterationCadenceOnly,
       );
@@ -502,12 +611,6 @@ describe('getSavedViewFilterTokens', () => {
   });
 });
 
-describe('convertNumberToGid', () => {
-  it('converts a number to a gid', () => {
-    expect(convertNumberToGid('1')).toBe('gid://gitlab/WorkItems::Type/1');
-  });
-});
-
 describe('convertLegacyTypeFormat', () => {
   const getWorkItemTypeConfiguration = jest
     .fn()
@@ -527,16 +630,23 @@ describe('convertLegacyTypeFormat', () => {
     expect(convertLegacyTypeFormat(tokens, getWorkItemTypeConfiguration)).toEqual(expectedTokens);
   });
 
-  it('converts when there are multiple type tokens', () => {
-    const tokens = [
-      { type: 'type', value: { data: 'gid://gitlab/WorkItems::Type/1001' } },
-      { type: 'type', value: { data: 'gid://gitlab/WorkItems::Type/1002' } },
-    ];
-    const expectedTokens = [
-      { type: 'type', value: { data: '1001' } },
-      { type: 'type', value: { data: '1002' } },
-    ];
-    expect(convertLegacyTypeFormat(tokens, getWorkItemTypeConfiguration)).toEqual(expectedTokens);
+  describe('when there are multiple type tokens', () => {
+    let tokens;
+
+    beforeEach(() => {
+      tokens = [
+        { type: 'type', value: { data: 'gid://gitlab/WorkItems::Type/1001' } },
+        { type: 'type', value: { data: 'gid://gitlab/WorkItems::Type/1002' } },
+      ];
+    });
+
+    it('converts each type token', () => {
+      const expectedTokens = [
+        { type: 'type', value: { data: '1001' } },
+        { type: 'type', value: { data: '1002' } },
+      ];
+      expect(convertLegacyTypeFormat(tokens, getWorkItemTypeConfiguration)).toEqual(expectedTokens);
+    });
   });
 });
 
@@ -554,39 +664,43 @@ describe('handleEnforceSubscriptionLimit', () => {
     };
   });
 
-  it('does not unsubscribe when under the limit', async () => {
-    mockQuery.mockResolvedValue({
-      data: {
-        namespace: {
-          savedViews: {
-            nodes: [
-              { id: 'gid://gitlab/SavedView/1', name: 'View 1' },
-              { id: 'gid://gitlab/SavedView/2', name: 'View 2' },
-            ],
+  describe('when the saved view subscriptions are under the limit', () => {
+    beforeEach(() => {
+      mockQuery.mockResolvedValue({
+        data: {
+          namespace: {
+            savedViews: {
+              nodes: [
+                { id: 'gid://gitlab/SavedView/1', name: 'View 1' },
+                { id: 'gid://gitlab/SavedView/2', name: 'View 2' },
+              ],
+            },
           },
         },
-      },
+      });
     });
 
-    await handleEnforceSubscriptionLimit({
-      subscribedSavedViewLimit: 5,
-      apolloClient: mockApolloClient,
-      namespacePath: 'my-group',
-    });
+    it('does not unsubscribe', async () => {
+      await handleEnforceSubscriptionLimit({
+        subscribedSavedViewLimit: 5,
+        apolloClient: mockApolloClient,
+        namespacePath: 'my-group',
+      });
 
-    expect(mockQuery).toHaveBeenCalledWith({
-      query: expect.anything(),
-      variables: {
-        fullPath: 'my-group',
-        subscribedOnly: true,
-        sort: 'RELATIVE_POSITION',
-      },
-      fetchPolicy: 'cache-only',
+      expect(mockQuery).toHaveBeenCalledWith({
+        query: expect.anything(),
+        variables: {
+          fullPath: 'my-group',
+          subscribedOnly: true,
+          sort: 'RELATIVE_POSITION',
+        },
+        fetchPolicy: 'cache-only',
+      });
+      expect(mockMutate).not.toHaveBeenCalled();
     });
-    expect(mockMutate).not.toHaveBeenCalled();
   });
 
-  it('unsubscribes from second-to-last view when over the limit when creating a view', async () => {
+  it('unsubscribes from the second-to-last view if creating a view exceeds the subscription limit', async () => {
     mockQuery.mockResolvedValue({
       data: {
         namespace: {
@@ -621,39 +735,43 @@ describe('handleEnforceSubscriptionLimit', () => {
     );
   });
 
-  it('unsubscribes from second-to-last view when over the limit not creating a view', async () => {
-    mockQuery.mockResolvedValue({
-      data: {
-        namespace: {
-          savedViews: {
-            nodes: [
-              { id: 'gid://gitlab/SavedView/1', name: 'View 1' },
-              { id: 'gid://gitlab/SavedView/2', name: 'View 2' },
-              { id: 'gid://gitlab/SavedView/3', name: 'View 3' },
-              { id: 'gid://gitlab/SavedView/4', name: 'View 4' },
-            ],
+  describe('when the saved view subscriptions exceed the limit without creating a view', () => {
+    beforeEach(() => {
+      mockQuery.mockResolvedValue({
+        data: {
+          namespace: {
+            savedViews: {
+              nodes: [
+                { id: 'gid://gitlab/SavedView/1', name: 'View 1' },
+                { id: 'gid://gitlab/SavedView/2', name: 'View 2' },
+                { id: 'gid://gitlab/SavedView/3', name: 'View 3' },
+                { id: 'gid://gitlab/SavedView/4', name: 'View 4' },
+              ],
+            },
           },
         },
-      },
-    });
-    mockMutate.mockResolvedValue({});
-
-    await handleEnforceSubscriptionLimit({
-      subscribedSavedViewLimit: 3,
-      apolloClient: mockApolloClient,
-      namespacePath: 'my-group',
-      creating: false,
+      });
+      mockMutate.mockResolvedValue({});
     });
 
-    expect(mockMutate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        variables: {
-          input: {
-            id: 'gid://gitlab/SavedView/4', // Second-to-last view
+    it('unsubscribes from second-to-last view', async () => {
+      await handleEnforceSubscriptionLimit({
+        subscribedSavedViewLimit: 3,
+        apolloClient: mockApolloClient,
+        namespacePath: 'my-group',
+        creating: false,
+      });
+
+      expect(mockMutate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          variables: {
+            input: {
+              id: 'gid://gitlab/SavedView/4',
+            },
           },
-        },
-      }),
-    );
+        }),
+      );
+    });
   });
 });
 
@@ -749,100 +867,119 @@ describe('saveSavedView', () => {
       );
     });
 
-    it('calls handleEnforceSubscriptionLimit when enforceSubscriptionLimit is true', async () => {
-      mockQuery = jest.fn().mockResolvedValue({
-        data: {
-          namespace: {
-            savedViews: {
-              nodes: [{ id: 'gid://gitlab/SavedView/1', name: 'View 1' }],
+    describe('when enforceSubscriptionLimit is true', () => {
+      let params;
+
+      beforeEach(() => {
+        mockQuery = jest.fn().mockResolvedValue({
+          data: {
+            namespace: {
+              savedViews: {
+                nodes: [{ id: 'gid://gitlab/SavedView/1', name: 'View 1' }],
+              },
             },
           },
-        },
+        });
+
+        const apolloClient = {
+          mutate: mockMutate,
+          query: mockQuery,
+        };
+
+        params = {
+          ...saveSavedViewParams,
+          apolloClient,
+          enforceSubscriptionLimit: true,
+          subscribedSavedViewLimit: 3,
+        };
+
+        mockMutate.mockResolvedValue(saveSavedViewResponse);
       });
 
-      const apolloClient = {
-        mutate: mockMutate,
-        query: mockQuery,
-      };
+      it('calls handleEnforceSubscriptionLimit', async () => {
+        await saveSavedView(params);
 
-      const params = {
-        ...saveSavedViewParams,
-        apolloClient,
-        enforceSubscriptionLimit: true,
-        subscribedSavedViewLimit: 3,
-      };
-
-      mockMutate.mockResolvedValue(saveSavedViewResponse);
-
-      await saveSavedView(params);
-
-      expect(mockQuery).toHaveBeenCalledWith({
-        query: expect.anything(),
-        variables: {
-          fullPath: 'my-group',
-          subscribedOnly: true,
-          sort: 'RELATIVE_POSITION',
-        },
-        fetchPolicy: 'cache-only',
+        expect(mockQuery).toHaveBeenCalledWith({
+          query: expect.anything(),
+          variables: {
+            fullPath: 'my-group',
+            subscribedOnly: true,
+            sort: 'RELATIVE_POSITION',
+          },
+          fetchPolicy: 'cache-only',
+        });
       });
     });
 
-    it('does not call handleEnforceSubscriptionLimit when enforceSubscriptionLimit is false', async () => {
-      const apolloClient = {
-        mutate: mockMutate,
-        query: jest.fn(),
-      };
+    describe('when enforceSubscriptionLimit is false', () => {
+      let params;
 
-      const params = {
-        ...saveSavedViewParams,
-        apolloClient,
-        enforceSubscriptionLimit: false,
-        subscribedSavedViewLimit: 3,
-      };
+      beforeEach(() => {
+        const apolloClient = {
+          mutate: mockMutate,
+          query: mockQuery,
+        };
 
-      mockMutate.mockResolvedValue(saveSavedViewResponse);
+        params = {
+          ...saveSavedViewParams,
+          apolloClient,
+          enforceSubscriptionLimit: false,
+          subscribedSavedViewLimit: 3,
+        };
 
-      await saveSavedView(params);
-
-      expect(mockQuery).not.toHaveBeenCalled();
-    });
-
-    it('does not update cache when mutation returns errors', async () => {
-      const errorResponse = {
-        data: {
-          workItemSavedViewCreate: {
-            savedView: null,
-            errors: ['You do not have permission to create this saved view.'],
-          },
-        },
-      };
-
-      mockMutate.mockResolvedValue(errorResponse);
-
-      mockQuery.mockResolvedValue({
-        data: {
-          namespace: {
-            savedViews: {
-              nodes: [],
-            },
-          },
-        },
+        mockMutate.mockResolvedValue(saveSavedViewResponse);
       });
 
-      const params = {
-        ...saveSavedViewParams,
-        apolloClient: mockApolloClient,
-        subscribedSavedViewLimit: 5,
-      };
+      it('does not call handleEnforceSubscriptionLimit', async () => {
+        await saveSavedView(params);
 
-      await saveSavedView(params);
+        expect(mockQuery).not.toHaveBeenCalled();
+      });
+    });
 
-      const { update } = mockMutate.mock.calls[0][0];
-      const mockCache = { readQuery: jest.fn(), writeQuery: jest.fn() };
-      update(mockCache, { data: errorResponse.data });
+    describe('when the create saved view mutation returns errors', () => {
+      let errorResponse;
+      let params;
 
-      expect(mockCache.readQuery).not.toHaveBeenCalled();
-      expect(mockCache.writeQuery).not.toHaveBeenCalled();
+      beforeEach(() => {
+        errorResponse = {
+          data: {
+            workItemSavedViewCreate: {
+              savedView: null,
+              errors: ['You do not have permission to create this saved view.'],
+            },
+          },
+        };
+
+        mockMutate.mockResolvedValue(errorResponse);
+
+        mockQuery.mockResolvedValue({
+          data: {
+            namespace: {
+              savedViews: {
+                nodes: [],
+              },
+            },
+          },
+        });
+
+        params = {
+          ...saveSavedViewParams,
+          apolloClient: mockApolloClient,
+          subscribedSavedViewLimit: 5,
+        };
+      });
+
+      it('does not update cache', async () => {
+        await saveSavedView(params);
+
+        const { update } = mockMutate.mock.calls[0][0];
+        const mockCache = { readQuery: jest.fn(), writeQuery: jest.fn() };
+        update(mockCache, { data: errorResponse.data });
+
+        expect(mockCache.readQuery).not.toHaveBeenCalled();
+        expect(mockCache.writeQuery).not.toHaveBeenCalled();
+      });
     });
   });
 
@@ -876,10 +1013,10 @@ describe('saveSavedView', () => {
       expect(result.data.workItemSavedViewUpdate.savedView.name).toBe('Updated View');
     });
 
-    it('does not call handleEnforceSubscriptionLimit when editing', async () => {
+    it('does not enforce the subscription limit on a saved view edit', async () => {
       const apolloClient = {
         mutate: mockMutate,
-        query: jest.fn(),
+        query: mockQuery,
       };
 
       const params = {
@@ -895,55 +1032,68 @@ describe('saveSavedView', () => {
       expect(mockQuery).not.toHaveBeenCalled();
     });
 
-    it('excludes filters and sort when editing form only', async () => {
-      const params = {
-        ...editSavedViewFormOnlyParams,
-        apolloClient: mockApolloClient,
-        subscribedSavedViewLimit: 5,
-      };
+    describe('when editing only the saved view form', () => {
+      let params;
 
-      mockMutate.mockResolvedValue(editSavedViewFormOnlyResponse);
+      beforeEach(() => {
+        params = {
+          ...editSavedViewFormOnlyParams,
+          apolloClient: mockApolloClient,
+          subscribedSavedViewLimit: 5,
+        };
 
-      await saveSavedView(params);
-
-      const callArgs = mockMutate.mock.calls[0][0];
-      expect(callArgs.variables.input).toEqual({
-        id: 'gid://gitlab/SavedView/1',
-        name: 'Updated View',
-        description: 'Updated description',
-        isPrivate: false,
+        mockMutate.mockResolvedValue(editSavedViewFormOnlyResponse);
       });
-      expect(callArgs.variables.input.filters).toBeUndefined();
-      expect(callArgs.variables.input.sort).toBeUndefined();
-      expect(callArgs.variables.input.displaySettings).toBeUndefined();
+
+      it('excludes filters and sort', async () => {
+        await saveSavedView(params);
+
+        const callArgs = mockMutate.mock.calls[0][0];
+        expect(callArgs.variables.input).toEqual({
+          id: 'gid://gitlab/SavedView/1',
+          name: 'Updated View',
+          description: 'Updated description',
+          isPrivate: false,
+        });
+        expect(callArgs.variables.input.filters).toBeUndefined();
+        expect(callArgs.variables.input.sort).toBeUndefined();
+        expect(callArgs.variables.input.displaySettings).toBeUndefined();
+      });
     });
 
-    it('does not update cache when mutation returns errors', async () => {
-      const errorResponse = {
-        data: {
-          workItemSavedViewUpdate: {
-            savedView: null,
-            errors: ['Only the author can change visibility settings'],
+    describe('when the update saved view mutation returns errors', () => {
+      let errorResponse;
+      let params;
+
+      beforeEach(() => {
+        errorResponse = {
+          data: {
+            workItemSavedViewUpdate: {
+              savedView: null,
+              errors: ['Only the author can change visibility settings'],
+            },
           },
-        },
-      };
+        };
 
-      mockMutate.mockResolvedValue(errorResponse);
+        mockMutate.mockResolvedValue(errorResponse);
 
-      const params = {
-        ...editSavedViewParams,
-        apolloClient: mockApolloClient,
-        subscribedSavedViewLimit: 5,
-      };
+        params = {
+          ...editSavedViewParams,
+          apolloClient: mockApolloClient,
+          subscribedSavedViewLimit: 5,
+        };
+      });
 
-      await saveSavedView(params);
+      it('does not update cache', async () => {
+        await saveSavedView(params);
 
-      const { update } = mockMutate.mock.calls[0][0];
-      const mockCache = { readQuery: jest.fn(), writeQuery: jest.fn() };
-      update(mockCache, { data: errorResponse.data });
+        const { update } = mockMutate.mock.calls[0][0];
+        const mockCache = { readQuery: jest.fn(), writeQuery: jest.fn() };
+        update(mockCache, { data: errorResponse.data });
 
-      expect(mockCache.readQuery).not.toHaveBeenCalled();
-      expect(mockCache.writeQuery).not.toHaveBeenCalled();
+        expect(mockCache.readQuery).not.toHaveBeenCalled();
+        expect(mockCache.writeQuery).not.toHaveBeenCalled();
+      });
     });
   });
 
@@ -1004,6 +1154,118 @@ describe('saveSavedView', () => {
           },
         }),
       );
+    });
+
+    it('orders numeric names naturally', async () => {
+      const mockCache = buildSubscribedAwareCache([
+        { id: 'gid://gitlab/SavedView/1', name: 'Sprint 2' },
+        { id: 'gid://gitlab/SavedView/2', name: 'Sprint 10' },
+      ]);
+      const newView = { id: 'gid://gitlab/SavedView/3', name: 'Sprint 9' };
+      const mutationData = { workItemSavedViewCreate: { savedView: newView, errors: [] } };
+
+      mockMutate.mockResolvedValue({ data: mutationData });
+      mockQuery.mockResolvedValue({ data: { namespace: { savedViews: { nodes: [] } } } });
+
+      await saveSavedView({
+        ...saveSavedViewParams,
+        apolloClient: mockApolloClient,
+        subscribedSavedViewLimit: 5,
+      });
+
+      const { update } = mockMutate.mock.calls[0][0];
+      update(mockCache, { data: mutationData });
+
+      expect(mockCache.writeQuery).toHaveBeenCalledWith(
+        expect.objectContaining({
+          variables: expect.objectContaining({ subscribedOnly: false, sort: 'NAME_ASC' }),
+          data: {
+            namespace: {
+              savedViews: {
+                nodes: ['Sprint 2', 'Sprint 9', 'Sprint 10'].map((name) =>
+                  expect.objectContaining({ name }),
+                ),
+              },
+            },
+          },
+        }),
+      );
+    });
+  });
+});
+
+describe('saved view subscription cache updates', () => {
+  const fullPath = 'test-group';
+  const view1 = { id: 'gid://gitlab/SavedView/1', name: 'View 1', subscribed: true };
+  const view2 = { id: 'gid://gitlab/SavedView/2', name: 'View 2', subscribed: true };
+  const view3 = { id: 'gid://gitlab/SavedView/3', name: 'View 3', subscribed: false };
+
+  const buildCache = ({ subscribed, all }) => ({
+    readQuery: jest.fn(({ variables }) => {
+      const nodes = variables.subscribedOnly ? subscribed : all;
+      return nodes ? { namespace: { savedViews: { nodes } } } : null;
+    }),
+    writeQuery: jest.fn(),
+  });
+
+  const subscribedWrite = (nodes) => ({
+    query: getSubscribedSavedViewsQuery,
+    variables: { fullPath, subscribedOnly: true, sort: 'RELATIVE_POSITION' },
+    data: { namespace: { savedViews: { nodes } } },
+  });
+  const allWrite = (nodes) => ({
+    query: getSubscribedSavedViewsQuery,
+    variables: { fullPath, subscribedOnly: false, sort: 'NAME_ASC' },
+    data: { namespace: { savedViews: { nodes } } },
+  });
+
+  describe('updateCacheAfterViewRemoval', () => {
+    it.each`
+      action           | view     | expectedSubscribed | expectedAll
+      ${'delete'}      | ${view1} | ${[view2]}         | ${[view2, view3]}
+      ${'unsubscribe'} | ${view1} | ${[view2]}         | ${[{ ...view1, subscribed: false }, view2, view3]}
+      ${'delete'}      | ${view3} | ${[view1, view2]}  | ${[view1, view2]}
+    `(
+      'updates both lists on $action of $view.name',
+      ({ action, view, expectedSubscribed, expectedAll }) => {
+        const cache = buildCache({ subscribed: [view1, view2], all: [view1, view2, view3] });
+
+        updateCacheAfterViewRemoval({ cache, view, action, fullPath });
+
+        expect(cache.writeQuery.mock.calls).toEqual([
+          [subscribedWrite(expectedSubscribed)],
+          [allWrite(expectedAll)],
+        ]);
+      },
+    );
+
+    it('removes the view from the full-list cache only', () => {
+      const cache = buildCache({ subscribed: null, all: [view1, view2] });
+
+      updateCacheAfterViewRemoval({ cache, view: view1, action: 'delete', fullPath });
+
+      expect(cache.writeQuery.mock.calls).toEqual([[allWrite([view2])]]);
+    });
+  });
+
+  describe('updateCacheAfterSubscribe', () => {
+    it('appends to the subscribed list and marks the view as subscribed in the full list', () => {
+      const cache = buildCache({ subscribed: [view1, view2], all: [view1, view2, view3] });
+
+      updateCacheAfterSubscribe(cache, view3, fullPath);
+
+      expect(cache.writeQuery.mock.calls).toEqual([
+        [subscribedWrite([view1, view2, view3])],
+        [allWrite([view1, view2, { ...view3, subscribed: true }])],
+      ]);
+    });
+
+    it('appends the view to the subscribed-list cache only', () => {
+      const cache = buildCache({ subscribed: [view1], all: null });
+
+      updateCacheAfterSubscribe(cache, view3, fullPath);
+
+      expect(cache.writeQuery.mock.calls).toEqual([[subscribedWrite([view1, view3])]]);
     });
   });
 });
@@ -1075,61 +1337,72 @@ describe('updateCacheAfterViewReorder', () => {
     ]);
   });
 
-  it('appends to end when reference view is not found', () => {
-    mockCache.readQuery.mockReturnValue(buildCacheData(mockViews));
-
-    updateCacheAfterViewReorder({
-      cache: mockCache,
-      movedView: mockViews[0],
-      referenceView: { id: 'gid://gitlab/SavedView/999' },
-      position: 'after',
-      fullPath,
+  describe('when the reference view is missing', () => {
+    beforeEach(() => {
+      mockCache.readQuery.mockReturnValue(buildCacheData(mockViews));
     });
 
-    const writtenData = mockCache.writeQuery.mock.calls[0][0].data;
-    const reorderedIds = writtenData.namespace.savedViews.nodes.map((v) => v.id);
+    it('appends the moved view to the end', () => {
+      updateCacheAfterViewReorder({
+        cache: mockCache,
+        movedView: mockViews[0],
+        referenceView: { id: 'gid://gitlab/SavedView/999' },
+        position: 'after',
+        fullPath,
+      });
 
-    expect(reorderedIds).toEqual([
-      'gid://gitlab/SavedView/2',
-      'gid://gitlab/SavedView/3',
-      'gid://gitlab/SavedView/1',
-    ]);
+      const writtenData = mockCache.writeQuery.mock.calls[0][0].data;
+      const reorderedIds = writtenData.namespace.savedViews.nodes.map((v) => v.id);
+
+      expect(reorderedIds).toEqual([
+        'gid://gitlab/SavedView/2',
+        'gid://gitlab/SavedView/3',
+        'gid://gitlab/SavedView/1',
+      ]);
+    });
   });
 
-  it('does not write to cache when moved view is not found', () => {
-    mockCache.readQuery.mockReturnValue(buildCacheData(mockViews));
-
-    updateCacheAfterViewReorder({
-      cache: mockCache,
-      movedView: { id: 'gid://gitlab/SavedView/999' },
-      referenceView: mockViews[0],
-      position: 'after',
-      fullPath,
+  describe('when the moved view is missing', () => {
+    beforeEach(() => {
+      mockCache.readQuery.mockReturnValue(buildCacheData(mockViews));
     });
 
-    // writeQuery is still called but data should be unchanged
-    const writtenData = mockCache.writeQuery.mock.calls[0][0].data;
-    const reorderedIds = writtenData.namespace.savedViews.nodes.map((v) => v.id);
+    it('preserves the view order', () => {
+      updateCacheAfterViewReorder({
+        cache: mockCache,
+        movedView: { id: 'gid://gitlab/SavedView/999' },
+        referenceView: mockViews[0],
+        position: 'after',
+        fullPath,
+      });
 
-    expect(reorderedIds).toEqual([
-      'gid://gitlab/SavedView/1',
-      'gid://gitlab/SavedView/2',
-      'gid://gitlab/SavedView/3',
-    ]);
+      const writtenData = mockCache.writeQuery.mock.calls[0][0].data;
+      const reorderedIds = writtenData.namespace.savedViews.nodes.map((v) => v.id);
+
+      expect(reorderedIds).toEqual([
+        'gid://gitlab/SavedView/1',
+        'gid://gitlab/SavedView/2',
+        'gid://gitlab/SavedView/3',
+      ]);
+    });
   });
 
-  it('does not write to cache when source data is null', () => {
-    mockCache.readQuery.mockReturnValue(null);
-
-    updateCacheAfterViewReorder({
-      cache: mockCache,
-      movedView: mockViews[2],
-      referenceView: mockViews[0],
-      position: 'after',
-      fullPath,
+  describe('when the saved view cache data is null', () => {
+    beforeEach(() => {
+      mockCache.readQuery.mockReturnValue(null);
     });
 
-    expect(mockCache.writeQuery).not.toHaveBeenCalled();
+    it('does not write to cache', () => {
+      updateCacheAfterViewReorder({
+        cache: mockCache,
+        movedView: mockViews[2],
+        referenceView: mockViews[0],
+        position: 'after',
+        fullPath,
+      });
+
+      expect(mockCache.writeQuery).not.toHaveBeenCalled();
+    });
   });
 
   it('updates both subscribedOnly true and false cache variants', () => {
@@ -1168,7 +1441,7 @@ describe('reorderSavedView', () => {
     mockApolloClient = { mutate: mockMutate };
   });
 
-  it('calls mutate with moveAfterId when position is after', async () => {
+  it('passes moveAfterId to the mutation for an after move', async () => {
     await reorderSavedView({
       apolloClient: mockApolloClient,
       movedView,
@@ -1189,7 +1462,7 @@ describe('reorderSavedView', () => {
     );
   });
 
-  it('calls mutate with moveBeforeId when position is before', async () => {
+  it('passes moveBeforeId to the mutation for a before move', async () => {
     await reorderSavedView({
       apolloClient: mockApolloClient,
       movedView,
@@ -1224,41 +1497,127 @@ describe('reorderSavedView', () => {
   });
 });
 
-describe('updateNamespaceDisplaySettings', () => {
-  const displaySettings = { collapsedGroups: ['status:gid://gitlab/Status/1'] };
-
-  const callUpdate = (overrides = {}) => {
-    const apolloClient = { mutate: jest.fn().mockResolvedValue({ data: {} }) };
-    updateNamespaceDisplaySettings({
-      apolloClient,
-      namespacePath: 'full/path',
-      workItemTypeId: 'gid://gitlab/WorkItems::Type/1',
-      sort: 'CREATED_DESC',
-      displaySettings,
-      ...overrides,
-    });
-    return apolloClient;
+describe('mapWorkItemWidgetsToIssuableFields', () => {
+  const issue = {
+    id: 'gid://gitlab/Issue/1',
+    iid: '1',
+    title: 'Old title',
+    titleHtml: 'Old title',
+    confidential: false,
+    weight: 3,
+    humanTimeEstimate: '1h',
+    assignees: { nodes: [{ id: 'gid://gitlab/User/1' }] },
+    labels: { nodes: [] },
+    milestone: null,
+    workItemType: { name: 'Issue' },
+  };
+  const workItem = {
+    id: 'gid://gitlab/WorkItem/1',
+    iid: '1',
+    title: 'New title',
+    titleHtml: 'New title',
+    confidential: true,
+    workItemType: { name: 'Issue' },
+    features: {
+      weight: { weight: 5 },
+      labels: { labels: { nodes: [{ id: 'gid://gitlab/Label/1' }] } },
+      milestone: { milestone: { id: 'gid://gitlab/Milestone/1' } },
+      // Widgets selected with their type only. They must not clear cached values.
+      assignees: { type: 'ASSIGNEES' },
+      timeTracking: { type: 'TIME_TRACKING' },
+    },
+  };
+  const list = { project: { issues: { nodes: [issue] } } };
+  const boardList = {
+    project: { board: { lists: { nodes: [{ issues: { nodes: [issue] } }] } } },
   };
 
-  it('mutates the namespace preference with the display settings', () => {
-    const apolloClient = callUpdate();
+  it('copies the widget values that the work item provides', () => {
+    const { nodes } = mapWorkItemWidgetsToIssuableFields({ list, workItem, type: 'issue' }).project
+      .issues;
 
-    expect(apolloClient.mutate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        mutation: updateWorkItemListUserPreference,
-        variables: { namespace: 'full/path', displaySettings },
-      }),
-    );
+    expect(nodes[0]).toMatchObject({
+      title: 'New title',
+      titleHtml: 'New title',
+      confidential: true,
+      type: 'ISSUE',
+      weight: 5,
+      labels: { nodes: [{ __persist: true, id: 'gid://gitlab/Label/1' }] },
+      milestone: { __persist: true, id: 'gid://gitlab/Milestone/1' },
+    });
   });
 
-  it('provides an optimistic response carrying the new display settings', () => {
-    const apolloClient = callUpdate();
+  it('keeps cached values for widgets that carry no data', () => {
+    const { nodes } = mapWorkItemWidgetsToIssuableFields({ list, workItem, type: 'issue' }).project
+      .issues;
 
-    expect(apolloClient.mutate.mock.calls[0][0].optimisticResponse).toMatchObject({
-      workItemUserPreferenceUpdate: {
-        errors: [],
-        userPreferences: { displaySettings, sort: 'CREATED_DESC' },
-      },
+    expect(nodes[0].assignees).toEqual(issue.assignees);
+    expect(nodes[0].humanTimeEstimate).toBe('1h');
+  });
+
+  describe('when the time-tracking widget provides a readable estimate', () => {
+    let withEstimate;
+
+    beforeEach(() => {
+      withEstimate = {
+        ...workItem,
+        features: { timeTracking: { humanReadableAttributes: { timeEstimate: '2h' } } },
+      };
+    });
+
+    it('maps the human readable time estimate', () => {
+      const { nodes } = mapWorkItemWidgetsToIssuableFields({
+        list,
+        workItem: withEstimate,
+        type: 'issue',
+      }).project.issues;
+
+      expect(nodes[0].humanTimeEstimate).toBe('2h');
+    });
+  });
+
+  describe('when the work item provides feature values', () => {
+    let withFeatures;
+
+    beforeEach(() => {
+      withFeatures = {
+        ...workItem,
+        features: {
+          weight: { weight: 8 },
+          labels: { labels: { nodes: [{ id: 'gid://gitlab/Label/2' }] } },
+          timeTracking: { humanReadableAttributes: { timeEstimate: '3h' } },
+        },
+      };
+    });
+
+    it('copies the values from `features`', () => {
+      const { nodes } = mapWorkItemWidgetsToIssuableFields({
+        list,
+        workItem: withFeatures,
+        type: 'issue',
+      }).project.issues;
+
+      expect(nodes[0]).toMatchObject({
+        weight: 8,
+        labels: { nodes: [{ __persist: true, id: 'gid://gitlab/Label/2' }] },
+        humanTimeEstimate: '3h',
+        assignees: issue.assignees,
+      });
+    });
+  });
+
+  it('updates the item inside a board list', () => {
+    const result = mapWorkItemWidgetsToIssuableFields({
+      list: boardList,
+      workItem,
+      isBoard: true,
+      type: 'issue',
+    });
+
+    expect(result.project.board.lists.nodes[0].issues.nodes[0]).toMatchObject({
+      title: 'New title',
+      weight: 5,
+      humanTimeEstimate: '1h',
     });
   });
 });

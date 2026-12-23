@@ -18,7 +18,7 @@ module CloudConnector
         ServiceResponse.success
       else
         error_message = record.errors.full_messages.join(", ")
-        Gitlab::AppLogger.error("Cloud Connector Access catalog update failed: #{error_message}")
+        Gitlab::AppLogger.error(message: "Cloud Connector Access catalog update failed", error_message: error_message)
 
         ServiceResponse.error(message: error_message)
       end

@@ -1,3 +1,4 @@
+import { useConfigurePathHelpers } from 'helpers/configure_path_helpers';
 import {
   shouldPollTableData,
   getAdoptedCountsByCols,
@@ -10,14 +11,16 @@ describe('shouldPollTableData', () => {
   const { nodes: pendingData } = devopsAdoptionNamespaceData;
   const comepleteData = [pendingData[0]];
 
-  it.each`
+  describe.each`
     scenario                                      | enabledNamespaces | openModal | expected
     ${'no namespaces data'}                       | ${[]}             | ${false}  | ${true}
     ${'open modal'}                               | ${comepleteData}  | ${true}   | ${false}
     ${'pending namespaces data, modal is closed'} | ${pendingData}    | ${false}  | ${true}
     ${'pending namespaces data, modal is open'}   | ${pendingData}    | ${true}   | ${false}
-  `('returns $expected when $scenario', ({ enabledNamespaces, timestamp, openModal, expected }) => {
-    expect(shouldPollTableData({ enabledNamespaces, timestamp, openModal })).toBe(expected);
+  `('when $scenario', ({ enabledNamespaces, timestamp, openModal, expected }) => {
+    it(`returns ${expected}`, () => {
+      expect(shouldPollTableData({ enabledNamespaces, timestamp, openModal })).toBe(expected);
+    });
   });
 });
 
@@ -54,11 +57,13 @@ describe('getGroupAdoptionPath', () => {
     expect(getGroupAdoptionPath(fullPath)).toBe(expected);
   });
 
-  it('with a relative URL returns the correct path', () => {
-    gon.relative_url_root = '/fake';
+  describe('with a relative URL', () => {
+    useConfigurePathHelpers('/fake');
 
-    expect(getGroupAdoptionPath('gitlab-org')).toBe(
-      '/fake/groups/gitlab-org/-/analytics/devops_adoption',
-    );
+    it('returns the correct path', () => {
+      expect(getGroupAdoptionPath('gitlab-org')).toBe(
+        '/fake/groups/gitlab-org/-/analytics/devops_adoption',
+      );
+    });
   });
 });

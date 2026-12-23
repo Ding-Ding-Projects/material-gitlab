@@ -49,6 +49,29 @@ RSpec.describe Clusters::Agents::AuthorizeProxyUserService, feature_category: :d
     })
   end
 
+  context 'when user is an instance administrator without membership' do
+    let(:user) { create(:admin) }
+
+    it 'returns forbidden', :aggregate_failures do
+      expect(service_response).to be_error
+      expect(service_response.reason).to eq :forbidden
+    end
+
+    context 'when admin mode is enabled', :enable_admin_mode do
+      it 'returns the authorizations with the roles of an owner', :aggregate_failures do
+        owner_roles = %i[guest planner reporter security_manager developer maintainer owner]
+
+        expect(service_response).to be_success
+        expect(service_response.payload[:access_as]).to eq({
+          user: {
+            projects: [{ id: deployment_project.id, roles: owner_roles }],
+            groups: [{ id: deployment_group.id, roles: owner_roles }]
+          }
+        })
+      end
+    end
+  end
+
   context 'when the agent configuration project does not have EEP license' do
     before do
       stub_licensed_features(cluster_agents_user_impersonation: false)

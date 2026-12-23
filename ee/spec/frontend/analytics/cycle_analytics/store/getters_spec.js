@@ -1,4 +1,4 @@
-import { HTTP_STATUS_FORBIDDEN } from '~/lib/utils/http_status';
+import { HTTP_STATUS_FORBIDDEN } from '@gitlab/frontend-utils';
 import * as getters from 'ee/analytics/cycle_analytics/store/getters';
 import {
   createdAfter,
@@ -123,50 +123,60 @@ describe('Value Stream Analytics getters', () => {
       });
     });
 
-    it.each`
+    describe.each`
       param                  | stateKey         | value
       ${'assignee_username'} | ${'userValues'}  | ${[]}
       ${'label_name'}        | ${'labelValues'} | ${[]}
-    `('should not return the $param when $stateKey=$value', ({ param, stateKey, value }) => {
-      expect(
-        getters.cycleAnalyticsRequestParams(
-          { ...state, [stateKey]: value },
-          { selectedProjectIds: [1, 2] },
-        ),
-      ).not.toContain(param);
+    `('when $stateKey=$value', ({ param, stateKey, value }) => {
+      it(`should not return the ${param}`, () => {
+        expect(
+          getters.cycleAnalyticsRequestParams(
+            { ...state, [stateKey]: value },
+            { selectedProjectIds: [1, 2] },
+          ),
+        ).not.toContain(param);
+      });
     });
   });
 
   const hiddenStage = { ...allowedStages[2], hidden: true };
   const givenStages = [allowedStages[0], allowedStages[1], hiddenStage];
   describe.each`
-    func              | givenStages    | expectedStages
-    ${'hiddenStages'} | ${givenStages} | ${[hiddenStage]}
-    ${'activeStages'} | ${givenStages} | ${[allowedStages[0], allowedStages[1]]}
-  `('hiddenStages', ({ func, expectedStages, givenStages: stages }) => {
+    func              | getter                  | givenStages    | expectedStages
+    ${'hiddenStages'} | ${getters.hiddenStages} | ${givenStages} | ${[hiddenStage]}
+    ${'activeStages'} | ${getters.activeStages} | ${givenStages} | ${[allowedStages[0], allowedStages[1]]}
+  `('hiddenStages', ({ func, getter, expectedStages, givenStages: stages }) => {
     it(`'${func}' returns ${expectedStages.length} stages`, () => {
-      expect(getters[func]({ stages })).toEqual(expectedStages);
+      expect(getter({ stages })).toEqual(expectedStages);
     });
 
     it(`'${func}' returns an empty array if there are no stages`, () => {
-      expect(getters[func]({ stages: [] })).toEqual([]);
+      expect(getter({ stages: [] })).toEqual([]);
     });
   });
 
-  describe.each`
-    isEditingCustomStage | isCreatingCustomStage | result
-    ${true}              | ${true}               | ${true}
-    ${true}              | ${false}              | ${true}
-    ${false}             | ${true}               | ${true}
-    ${null}              | ${true}               | ${true}
-    ${true}              | ${null}               | ${true}
-    ${null}              | ${null}               | ${false}
-    ${false}             | ${false}              | ${false}
-  `('customStageFormActive', ({ isEditingCustomStage, isCreatingCustomStage, result }) => {
-    it(`returns ${result} when isEditingCustomStage=${isEditingCustomStage} and isCreatingCustomStage=${isCreatingCustomStage}`, () => {
-      const resp = getters.customStageFormActive({ isCreatingCustomStage, isEditingCustomStage });
-      expect(resp).toEqual(result);
-    });
+  describe('customStageFormActive', () => {
+    describe.each`
+      isEditingCustomStage | isCreatingCustomStage | result
+      ${true}              | ${true}               | ${true}
+      ${true}              | ${false}              | ${true}
+      ${false}             | ${true}               | ${true}
+      ${null}              | ${true}               | ${true}
+      ${true}              | ${null}               | ${true}
+      ${null}              | ${null}               | ${false}
+      ${false}             | ${false}              | ${false}
+    `(
+      'when isEditingCustomStage=$isEditingCustomStage and isCreatingCustomStage=$isCreatingCustomStage',
+      ({ isEditingCustomStage, isCreatingCustomStage, result }) => {
+        it(`returns ${result}`, () => {
+          const resp = getters.customStageFormActive({
+            isCreatingCustomStage,
+            isEditingCustomStage,
+          });
+          expect(resp).toEqual(result);
+        });
+      },
+    );
   });
 
   describe('pathNavigationData', () => {
@@ -183,9 +193,14 @@ describe('Value Stream Analytics getters', () => {
   });
 
   describe('selectedStageCount', () => {
-    it('returns the count when a value exist for the given stage', () => {
-      state = { selectedStage: { id: 1 }, stageCounts: { 1: 10, 2: 20 } };
-      expect(getters.selectedStageCount(state)).toEqual(10);
+    describe('when a value exists for the given stage', () => {
+      beforeEach(() => {
+        state = { selectedStage: { id: 1 }, stageCounts: { 1: 10, 2: 20 } };
+      });
+
+      it('returns the count', () => {
+        expect(getters.selectedStageCount(state)).toEqual(10);
+      });
     });
 
     it('returns null if there is no value for the given stage', () => {

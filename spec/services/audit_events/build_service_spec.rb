@@ -125,6 +125,75 @@ RSpec.describe AuditEvents::BuildService, feature_category: :audit_events do
       end
     end
 
+    context 'when the request was authenticated with an access token' do
+      let(:token_info) do
+        { token_id: 943, token_type: 'PersonalAccessToken', token_scopes: [:api], auth_header_type: 'bearer' }
+      end
+
+      before do
+        ::Current.token_info = token_info
+      end
+
+      it 'records the token ID and type, and nothing else about the token', :aggregate_failures do
+        expect(event.details).to include(auth_token_id: 943, auth_token_type: 'PersonalAccessToken')
+        expect(event.details.keys).not_to include(:token_id, :token_type, :token_scopes, :auth_header_type)
+      end
+
+      context 'when the token is an OAuth access token' do
+        let(:token_info) { { token_id: 512, token_type: 'OauthAccessToken', token_scopes: [:api] } }
+
+        it 'records the token ID and type' do
+          expect(event.details).to include(auth_token_id: 512, auth_token_type: 'OauthAccessToken')
+        end
+      end
+
+      context 'when the additional details already set the token details' do
+        let(:additional_details) { { auth_token_id: 7, auth_token_type: 'DeployToken' } }
+
+        it 'keeps the values from the additional details' do
+          expect(event.details).to include(auth_token_id: 7, auth_token_type: 'DeployToken')
+        end
+      end
+
+      context 'when only the token type is known' do
+        let(:token_info) { { token_type: 'CiJobToken' } }
+
+        it 'does not record token details' do
+          expect(event.details.keys).not_to include(:auth_token_id, :auth_token_type)
+        end
+      end
+
+      context 'when the token is not a personal or OAuth access token' do
+        let(:token_info) { { token_id: 'a-jwt-id', token_type: 'Authn::Tokens::IamOauthToken' } }
+
+        it 'does not record token details' do
+          expect(event.details.keys).not_to include(:auth_token_id, :auth_token_type)
+        end
+      end
+
+      context 'when audit_event_auth_token_details is disabled' do
+        before do
+          stub_feature_flags(audit_event_auth_token_details: false)
+        end
+
+        it 'does not record token details' do
+          expect(event.details.keys).not_to include(:auth_token_id, :auth_token_type)
+        end
+
+        it 'does not read the token info' do
+          expect(::Current).not_to receive(:token_info)
+
+          event
+        end
+      end
+    end
+
+    context 'when the request was not authenticated with an access token' do
+      it 'does not record token details' do
+        expect(event.details.keys).not_to include(:auth_token_id, :auth_token_type)
+      end
+    end
+
     context 'when attributes are missing' do
       context 'when author is missing' do
         let(:author) { nil }
@@ -146,14 +215,16 @@ RSpec.describe AuditEvents::BuildService, feature_category: :audit_events do
     end
 
     context 'when scope is valid' do
-      where(:scope_type) do
+      where(:scope_type, :event_class, :scope_column) do
         [
-          [:group],
-          [:project],
-          [:user]
+          [:group, ::AuditEvents::GroupAuditEvent, :group_id],
+          [:project, ::AuditEvents::ProjectAuditEvent, :project_id],
+          [:user, ::AuditEvents::UserAuditEvent, :user_id]
         ]
       end
+
       with_them do
+        let(:additional_details) { { action: :custom, event_name: 'test_event' } }
         let(:scope) do
           case scope_type
           when :group then create(:group)
@@ -162,8 +233,10 @@ RSpec.describe AuditEvents::BuildService, feature_category: :audit_events do
           end
         end
 
-        it 'does not raise error' do
-          expect { service.execute }.not_to raise_error
+        it 'builds the audit event model backing the scope', :aggregate_failures do
+          expect(event).to be_an_instance_of(event_class)
+          expect(event.public_send(scope_column)).to eq(scope.id)
+          expect(event.event_name).to eq('test_event')
         end
       end
     end

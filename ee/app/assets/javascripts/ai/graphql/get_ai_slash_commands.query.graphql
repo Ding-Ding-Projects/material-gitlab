@@ -1,3 +1,4 @@
+# @feature_category: web_chat
 query getAiSlashCommands($url: String!) {
   aiSlashCommands(url: $url) {
     description

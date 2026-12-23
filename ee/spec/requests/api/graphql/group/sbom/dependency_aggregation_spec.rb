@@ -85,6 +85,58 @@ RSpec.describe 'Query.group(fullPath).dependencyAggregations', feature_category:
   it_behaves_like 'when dependencies graphql query filtered by component name'
   it_behaves_like 'when dependencies graphql query filtered by source type'
 
+  describe 'reachability field' do
+    let_it_be(:default_context) { create(:security_project_tracked_context, :default, project: project) }
+    let_it_be(:feature_context) { create(:security_project_tracked_context, :tracked, project: project) }
+
+    let(:args) { {} }
+    let(:reachability_query) do
+      graphql_query_for(:group, variables, query_nodes(:dependencyAggregations, 'name reachability', args: args))
+    end
+
+    let(:reachability) do
+      graphql_data_at(:group, :dependencyAggregations, :nodes)
+        .find { |node| node['name'] == component.name }['reachability']
+    end
+
+    before do
+      stub_feature_flags(vulnerabilities_across_contexts: true)
+    end
+
+    context 'when the occurrence has refs' do
+      before_all do
+        create(:sbom_occurrence_ref, occurrence: occurrence, project: project, tracked_context: default_context,
+          reachability: :not_found)
+        create(:sbom_occurrence_ref, occurrence: occurrence, project: project, tracked_context: feature_context,
+          reachability: :in_use)
+      end
+
+      context 'when filtered by a tracked ref' do
+        let(:args) { { tracked_ref_ids: [feature_context.to_global_id] } }
+
+        it 'ignores the filter like the rows do and returns the default branch value', :aggregate_failures do
+          post_graphql(reachability_query, current_user: current_user)
+
+          expect(graphql_errors).to be_nil
+          expect(reachability).to eq('NOT_FOUND')
+        end
+      end
+    end
+
+    context 'when the occurrence has no refs' do
+      before do
+        Sbom::Occurrence.id_in(occurrence.id).update_all(reachability: Enums::Sbom.reachability_types[:in_use])
+      end
+
+      it 'falls back to the occurrence value', :aggregate_failures do
+        post_graphql(reachability_query, current_user: current_user)
+
+        expect(graphql_errors).to be_nil
+        expect(reachability).to eq('IN_USE')
+      end
+    end
+  end
+
   describe 'malware field' do
     let_it_be(:project_b) { create(:project, group: group) }
 
@@ -117,6 +169,66 @@ RSpec.describe 'Query.group(fullPath).dependencyAggregations', feature_category:
       expect do
         post_graphql(malware_query, current_user: current_user)
       end.not_to exceed_query_limit(control)
+    end
+  end
+
+  context 'when authenticated with a granular personal access token' do
+    let_it_be(:user) { create(:user, developer_of: group) }
+
+    let(:query) do
+      graphql_query_for(:group, variables, query_nodes(:dependencyAggregations, 'name componentVersion { version }'))
+    end
+
+    let(:boundary_object) { group }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', %i[read_group read_dependency]
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      %i[read_group read_dependency] do
+      let(:skipped_data_path) { %i[group dependency_aggregations nodes name] }
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      %i[read_group read_dependency] do
+      let(:skipped_data_path) { %i[group dependency_aggregations nodes component_version version] }
+    end
+
+    it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_group do
+      let(:parent_data_path) { %i[group] }
+      let(:field_data_path) { %i[group dependency_aggregations] }
+    end
+
+    context 'with read_group and read_dependency' do
+      let_it_be(:other_project) { create(:project, group: group) }
+
+      let(:pat) do
+        create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(group),
+          permissions: %i[read_group read_dependency].map do |permission|
+            ::Authz::PermissionGroups::Assignable.preferred_for_permission(permission).name
+          end)
+      end
+
+      it 'returns the dependency aggregations of the group', :aggregate_failures do
+        request
+
+        expect_graphql_errors_to_be_empty
+        expect(graphql_data_at(:group, :dependency_aggregations, :nodes, :name)).to contain_exactly(component.name)
+      end
+
+      it 'avoids N+1 database queries', :request_store do
+        post_graphql(query, token: { personal_access_token: pat })
+
+        control = ActiveRecord::QueryRecorder.new do
+          post_graphql(query, token: { personal_access_token: pat })
+        end
+
+        create_list(:sbom_occurrence, 3, project: other_project)
+
+        expect do
+          post_graphql(query, token: { personal_access_token: pat })
+        end.not_to exceed_query_limit(control)
+      end
     end
   end
 end

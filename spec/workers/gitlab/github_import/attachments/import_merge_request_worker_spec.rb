@@ -9,7 +9,7 @@ RSpec.describe Gitlab::GithubImport::Attachments::ImportMergeRequestWorker, feat
     let(:import_state) { create(:import_state, :started) }
     let(:project) { create(:project, import_state: import_state) }
 
-    let(:client) { instance_double('Gitlab::GithubImport::Client', web_endpoint: "https://github.com") }
+    let(:client) { instance_double(Gitlab::GithubImport::Client, web_endpoint: "https://github.com") }
 
     let(:mr_hash) do
       {

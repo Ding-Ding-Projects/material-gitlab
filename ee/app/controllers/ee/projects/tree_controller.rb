@@ -8,9 +8,11 @@ module EE
       prepended do
         before_action do
           push_licensed_feature(:remote_development)
-          push_licensed_feature(:orbit, @project)
-          push_frontend_feature_flag(:orbit_code_intelligence, current_user)
-          push_frontend_feature_flag(:repository_lock_information, @project)
+          push_frontend_feature_flag(:blame_agent_sessions, @project)
+        end
+
+        before_action only: [:show] do
+          push_frontend_ability(ability: :read_code_navigation, resource: @project, user: current_user)
         end
       end
     end

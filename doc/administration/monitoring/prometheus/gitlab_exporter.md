@@ -1,7 +1,7 @@
 ---
 stage: Systems
 group: Cloud Connector
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLab exporter
 ---
 
@@ -36,6 +36,14 @@ To enable the GitLab exporter in a Linux package instance:
 
 Prometheus automatically begins collecting performance data from
 the GitLab exporter exposed at `localhost:9168`.
+
+## Database probes
+
+GitLab exporter includes database probes to collect performance metrics from PostgreSQL:
+
+- Database bloat, CI/CD builds, remote mirrors, and row counts.
+- Zoekt search nodes.
+- Geo node status (`geo_node_status`). For more information, see [Database-derived Geo metrics](gitlab_metrics.md#database-derived-geo-metrics-from-gitlab-exporter).
 
 ## Use a different Rack server
 

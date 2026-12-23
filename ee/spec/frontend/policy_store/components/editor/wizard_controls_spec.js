@@ -6,21 +6,24 @@ import WizardControls from 'ee/policy_store/components/editor/wizard_controls.vu
 describe('WizardControls', () => {
   let wrapper;
 
-  const buildSteps = (statuses) =>
+  const buildSteps = (statuses, reachable) =>
     statuses.map((status, index) => ({
       id: `step-${index}`,
       number: index + 1,
       label: `Step ${index + 1}`,
       status,
       isLast: index === statuses.length - 1,
+      reachable: reachable[index],
     }));
 
   const createComponent = ({
     statuses = ['current', 'upcoming', 'upcoming'],
+    reachable = [true, true, true],
     mode = 'enforce',
+    modeSelectable,
   } = {}) => {
     wrapper = shallowMountExtended(WizardControls, {
-      propsData: { steps: buildSteps(statuses), mode },
+      propsData: { steps: buildSteps(statuses, reachable), mode, modeSelectable },
       // The pill lives in the listbox's toggle slot; the default stub would swallow it.
       // Only the toggle slot renders: the list-item slot needs an `item` scope the
       // stub cannot supply.
@@ -33,6 +36,7 @@ describe('WizardControls', () => {
   };
 
   const findSteps = () => wrapper.findByTestId('wizard-steps');
+  const findStepButtons = () => wrapper.findAllByTestId('wizard-step-button');
   const findModeSelector = () => wrapper.findComponent(GlCollapsibleListbox);
   const findModeToggle = () => wrapper.findComponentByTestId('mode-toggle');
   const findModeReservation = () => wrapper.findByTestId('mode-reservation');
@@ -92,14 +96,81 @@ describe('WizardControls', () => {
     expect(findModeReservation().classes()).toContain('gl-w-31');
   });
 
-  it('describes every mode in the dropdown items', () => {
+  it('offers the modes in their fixed order', () => {
     createComponent();
 
-    findModeSelector()
-      .props('items')
-      .forEach((item) => {
-        expect(item.description).toEqual(expect.any(String));
+    expect(
+      findModeSelector()
+        .props('items')
+        .map(({ value }) => value),
+    ).toEqual(['enforce', 'warn', 'audit']);
+  });
+
+  // The descriptions are approved UI copy, so a rewording must be deliberate.
+  it.each([
+    ['enforce', "A change that doesn't meet the policy is stopped or put back."],
+    ['warn', "People and agents see what the policy requires, and aren't stopped."],
+    [
+      'audit',
+      "Nothing is shown to the people or agents it affects. Results are recorded in the policy's activity.",
+    ],
+  ])('describes the %s mode with its approved copy', (mode, description) => {
+    createComponent();
+
+    const modeByValue = (value) =>
+      findModeSelector()
+        .props('items')
+        .find((item) => item.value === value);
+
+    expect(modeByValue(mode).description).toBe(description);
+  });
+
+  describe('mode selection', () => {
+    it('offers the mode picker by default', () => {
+      createComponent();
+
+      expect(findModeSelector().exists()).toBe(true);
+    });
+
+    describe('when the mode cannot be chosen', () => {
+      beforeEach(() => {
+        createComponent({ modeSelectable: false });
       });
+
+      it('hides the mode picker', () => {
+        expect(findModeSelector().exists()).toBe(false);
+      });
+    });
+  });
+
+  describe('step selection', () => {
+    it('renders every step as a button', () => {
+      createComponent();
+
+      expect(findStepButtons()).toHaveLength(3);
+    });
+
+    it('emits the index of the step that was clicked', async () => {
+      createComponent();
+
+      await findStepButtons().at(2).trigger('click');
+
+      expect(wrapper.emitted('select-step')).toEqual([[2]]);
+    });
+
+    it('disables a step that cannot be reached yet', () => {
+      createComponent({ reachable: [true, true, false] });
+
+      expect(findStepButtons().at(1).attributes('disabled')).toBeUndefined();
+      expect(findStepButtons().at(2).attributes('disabled')).toBeDefined();
+    });
+
+    it('mutes a step that cannot be reached yet so the gating is visible', () => {
+      createComponent({ reachable: [true, true, false] });
+
+      expect(findStepButtons().at(1).classes()).toContain('gl-cursor-pointer');
+      expect(findStepButtons().at(2).classes()).toContain('gl-opacity-5');
+    });
   });
 
   it('re-emits a mode selection', () => {

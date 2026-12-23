@@ -11,7 +11,7 @@ RSpec.describe NestedAttributesDuplicatesValidator do
     let(:attribute) { :variables }
     let(:value) { project.variables }
 
-    subject { validator.validate_each(record, attribute, value) }
+    subject(:validate_each) { validator.validate_each(record, attribute, value) }
 
     context 'with no scope' do
       let(:options) { {} }
@@ -22,7 +22,7 @@ RSpec.describe NestedAttributesDuplicatesValidator do
       end
 
       it 'does not have any errors' do
-        subject
+        validate_each
 
         expect(project.errors.empty?).to be true
       end
@@ -33,7 +33,7 @@ RSpec.describe NestedAttributesDuplicatesValidator do
         end
 
         it 'has a duplicate key error' do
-          subject
+          validate_each
 
           expect(project.errors).to have_key(:variables)
         end
@@ -51,7 +51,7 @@ RSpec.describe NestedAttributesDuplicatesValidator do
       end
 
       it 'does not have any errors' do
-        subject
+        validate_each
 
         expect(project.errors.empty?).to be true
       end
@@ -62,7 +62,7 @@ RSpec.describe NestedAttributesDuplicatesValidator do
         end
 
         it 'has a duplicate key error' do
-          subject
+          validate_each
 
           expect(project.errors).to have_key(:variables)
         end
@@ -84,7 +84,7 @@ RSpec.describe NestedAttributesDuplicatesValidator do
       end
 
       it 'does not have any errors' do
-        subject
+        validate_each
 
         expect(release.errors.empty?).to be true
       end
@@ -93,7 +93,7 @@ RSpec.describe NestedAttributesDuplicatesValidator do
         let(:second_link) { build(:release_link, name: 'test1', release: release) }
 
         it 'has a duplicate error' do
-          subject
+          validate_each
 
           expect(release.errors).to have_key(attribute)
         end
@@ -103,7 +103,7 @@ RSpec.describe NestedAttributesDuplicatesValidator do
         let(:second_link) { build(:release_link, url: 'https://www.google1.com', release: release) }
 
         it 'has a duplicate error' do
-          subject
+          validate_each
 
           expect(release.errors).to have_key(attribute)
         end

@@ -25,16 +25,6 @@ RSpec.describe Members::InviteService, :aggregate_failures, feature_category: :g
 
   describe '#execute' do
     context 'on saas', :saas do
-      context 'with onboarding progress', :sidekiq_inline do
-        it_behaves_like 'records an onboarding progress action', :user_added do
-          let(:namespace) { project.namespace }
-        end
-
-        it_behaves_like 'does not record an onboarding progress action' do
-          let(:params) { { email: '_bogus_' } }
-        end
-      end
-
       context 'with group plan observing quota limits' do
         let(:plan) { create(:premium_plan) }
         let!(:plan_limits) { create(:plan_limits, plan: plan, daily_invites: daily_invites) }
@@ -85,11 +75,10 @@ RSpec.describe Members::InviteService, :aggregate_failures, feature_category: :g
         end
       end
 
-      context 'when block seat overages is enabled', :saas do
+      context 'when block seat overages is enabled', :saas, :saas_gitlab_com_subscriptions do
         let_it_be(:subscription) { create(:gitlab_subscription, :premium, namespace: root_ancestor, seats: 1) }
 
         before do
-          stub_saas_features(gitlab_com_subscriptions: true)
           root_ancestor.namespace_settings.update!(seat_control: :block_overages)
         end
 

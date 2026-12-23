@@ -5,6 +5,8 @@ module EE
     module BranchPushService
       extend ::Gitlab::Utils::Override
 
+      REPOSITORY_XRAY_SCAN_PERIOD = 1.day
+
       override :execute
       def execute
         enqueue_elasticsearch_indexing
@@ -14,14 +16,33 @@ module EE
         enqueue_update_external_pull_requests
         enqueue_repository_xray
         enqueue_sync_pipeline_execution_policy_metadata
+        enqueue_publish_ai_catalog_skills
+        enqueue_dap_factory_sync
 
         super
       end
 
       private
 
+      def enqueue_dap_factory_sync
+        return unless default_branch?
+        return unless ::Gitlab::Ai::SoftwareFactory.available?(project)
+
+        ::Ai::DapFactory::SyncWorker.perform_async(project.id, current_user.id, oldrev, newrev, ref)
+      end
+
+      # No skills-specific opt-in, because the first SKILL.md a project ever commits has to work.
+      def enqueue_publish_ai_catalog_skills
+        return unless default_branch?
+        return unless ::Feature.enabled?(:ai_catalog_skills, project)
+        return unless ::Ai::Catalog.available_for_project?(project)
+
+        ::Ai::Catalog::Skills::PublishWorker.perform_async(project.id, oldrev, newrev, ref)
+      end
+
       def enqueue_sync_pipeline_execution_policy_metadata
-        return unless project.licensed_feature_available?(:security_orchestration_policies)
+        return unless ::Security::PolicyAvailability.any_available?(project)
+
         return if ::Security::PipelineExecutionPolicyConfigLink.for_project(project).none?
 
         ::Security::SyncLinkedPipelineExecutionPolicyConfigsWorker
@@ -44,8 +65,6 @@ module EE
 
       def enqueue_knowledge_graph_code_indexing
         return false unless default_branch?
-        # Backend indexing path: gated on knowledge_graph_infra, not the user-facing module.
-        return false unless ::Feature.enabled?(:knowledge_graph_infra, :instance)
         return false unless project.knowledge_graph_indexing_enabled?
 
         ::Analytics::KnowledgeGraph::CodeIndexingWorker.perform_async(
@@ -61,7 +80,7 @@ module EE
         repository = Ai::ActiveContext::Code::Repository.find_by_project_id(project.id)
         return false unless repository&.ready?
 
-        ::Ai::ActiveContext::Code::RepositoryIndexWorker.perform_async(repository.id)
+        ::Ai::ActiveContext::Code::RepositoryIndexWorker.perform_with_push_delay(repository)
       end
 
       def enqueue_update_external_pull_requests
@@ -85,7 +104,18 @@ module EE
         return if removing_branch?
         return unless default_branch? && project.duo_features_enabled
 
-        ::Ai::RepositoryXray::ScanDependenciesWorker.perform_async(project.id)
+        scan_lease = repository_xray_lease(:scan, REPOSITORY_XRAY_SCAN_PERIOD)
+        return ::Ai::RepositoryXray::ScanDependenciesWorker.perform_async(project.id) if scan_lease.try_obtain
+
+        # Scan once more when the period ends, so pushes made during it are picked up without waiting for another push.
+        delay = scan_lease.ttl || REPOSITORY_XRAY_SCAN_PERIOD.to_i
+        return unless repository_xray_lease(:delayed_scan, delay).try_obtain
+
+        ::Ai::RepositoryXray::ScanDependenciesWorker.perform_in(delay, project.id)
+      end
+
+      def repository_xray_lease(name, timeout)
+        ::Gitlab::ExclusiveLease.new("repository_xray_#{name}:#{project.id}", timeout: timeout.to_i)
       end
     end
   end

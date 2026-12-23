@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe GitlabSchema.types['AiCatalogItemsSort'], feature_category: :workflow_catalog do
+RSpec.describe GitlabSchema.types['AiCatalogItemsSort'], feature_category: :ai_catalog_curation do
   it { expect(described_class.graphql_name).to eq('AiCatalogItemsSort') }
 
   it 'exposes all the sort values' do

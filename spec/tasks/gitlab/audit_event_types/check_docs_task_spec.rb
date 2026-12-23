@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require_relative '../../../support/shared_examples/lib/gitlab/documentation_generators_shared_examples'
 require_relative '../../../../lib/tasks/gitlab/audit_event_types/check_docs_task'
 require_relative '../../../../lib/tasks/gitlab/audit_event_types/compile_docs_task'
 
@@ -9,7 +10,7 @@ RSpec.describe Tasks::Gitlab::AuditEventTypes::CheckDocsTask, feature_category: 
   let(:docs_path) { Rails.root.join(docs_dir, 'audit_event_types.md') }
   let(:template_erb_path) { Rails.root.join("tooling/audit_events/docs/templates/audit_event_types.md.erb") }
 
-  let(:stub_definitions) do
+  def stub_definitions
     expect(Gitlab::Audit::Type::Definition).to receive(:definitions).and_return(updated_definitions)
   end
 
@@ -17,6 +18,10 @@ RSpec.describe Tasks::Gitlab::AuditEventTypes::CheckDocsTask, feature_category: 
     before do
       Gitlab::Audit::Type::Definition.clear_memoization(:definitions)
       Tasks::Gitlab::AuditEventTypes::CompileDocsTask.new(docs_dir, docs_path, template_erb_path).run
+    end
+
+    after do
+      Gitlab::Audit::Type::Definition.clear_memoization(:definitions)
     end
 
     let(:new_audit_event) do

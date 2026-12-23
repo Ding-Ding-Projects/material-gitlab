@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: GitLabのマージトレインのためのREST APIに関するドキュメント。
 title: マージトレインAPI
 ---
@@ -29,7 +29,7 @@ title: マージトレインAPI
 GET /projects/:id/merge_trains
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型              | 必須 | 説明 |
 | --------- | ----------------- | -------- | ----------- |
@@ -136,7 +136,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 GET /projects/:id/merge_trains/:target_branch
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性       | 型              | 必須 | 説明 |
 | --------------- | ----------------- | -------- | ----------- |
@@ -247,7 +247,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 GET /projects/:id/merge_trains/merge_requests/:merge_request_iid
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性           | 型              | 必須 | 説明 |
 | ------------------- | ----------------- | -------- | ----------- |
@@ -354,7 +354,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 POST /projects/:id/merge_trains/merge_requests/:merge_request_iid
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性                | 型              | 必須 | 説明 |
 | ------------------------ | ----------------- | -------- | ----------- |

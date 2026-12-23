@@ -3,7 +3,6 @@
 module Geo
   class BaseRegistry < Geo::TrackingBase
     include BulkInsertSafe
-    include EachBatch
 
     self.abstract_class = true
 
@@ -46,12 +45,14 @@ module Geo
       end
     end
 
+    # @note Sorts the ids so writers of the same table, such as the registry consistency worker and the bulk mark
+    #   task, take the unique index keys in the same order and do not deadlock.
     def self.insert_for_model_ids(ids)
-      records = ids.map do |id|
+      records = ids.sort.map do |id|
         new(model_foreign_key => id, created_at: Time.zone.now)
       end
 
-      bulk_insert!(records, returns: :ids)
+      bulk_insert!(records, returns: :ids, skip_duplicates: true)
     end
 
     def self.delete_for_model_ids(ids)

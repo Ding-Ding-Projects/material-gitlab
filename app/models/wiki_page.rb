@@ -9,6 +9,8 @@ class WikiPage
   PageRenameError = Class.new(StandardError)
   FrontMatterTooLong = Class.new(StandardError)
 
+  COLLABORATIVE_EDITING_MAX_SOURCE_BYTES = 32.kilobytes
+
   # Reserved wiki page slugs that conflict with wiki routes.
   # These cannot be used as the first path component of a wiki page title.
   # See config/routes/wiki.rb for the routes that define these reserved paths.
@@ -16,9 +18,11 @@ class WikiPage
     pages
     templates
     new
-    git_access
     -
   ].freeze
+
+  # UI placeholder used by the "create child page" links. It must never become a real page path.
+  NEW_PAGE_TITLE_PLACEHOLDER = '{new_page_title}'
 
   include ActiveModel::Validations
   include ActiveModel::Conversion
@@ -42,6 +46,10 @@ class WikiPage
   end
 
   alias_method :==, :eql?
+
+  def self.placeholder_path?(path)
+    path.to_s.split('/').any? { |segment| segment.casecmp?(NEW_PAGE_TITLE_PLACEHOLDER) }
+  end
 
   def self.unhyphenize(name)
     name.gsub(/-+/, ' ')
@@ -80,7 +88,7 @@ class WikiPage
   def self.link_reference_pattern
     @link_reference_pattern ||= project_or_group_link_reference_pattern(
       'wikis',
-      %r{(?<wiki_page>[\/\w-]+)}
+      %r{(?<wiki_page>[/\w-]+)}
     )
   end
 
@@ -102,9 +110,12 @@ class WikiPage
   validate :validate_path_limits, if: :title_changed?
   validate :validate_content_size_limit, if: :content_changed?
   validate :validate_reserved_slug, if: :title_changed?
+  validate :validate_placeholder_title, if: :title_changed?
 
   # The GitLab Wiki instance.
   attr_reader :wiki
+
+  attr_reader :saved_commit_sha
 
   delegate :container, to: :wiki
 
@@ -116,7 +127,8 @@ class WikiPage
   attr_accessor :attributes
 
   # Lets a caller set a last commit fetched in bulk, so we skip the per-page Gitaly
-  # lookup. See Wiki#last_commits_for_pages.
+  # lookup. Setting nil marks the page as looked up for Wiki#preload_last_versions,
+  # but #last_version still makes its own lookup.
   attr_writer :last_version
 
   def hook_attrs
@@ -169,11 +181,17 @@ class WikiPage
   end
 
   def front_matter_title
-    front_matter[:title]
+    value = front_matter[:title]
+    value.to_s if value.is_a?(String) || value.is_a?(Numeric)
   end
 
   def raw_content
     attributes[:content] ||= page&.text_data
+  end
+
+  def collaborative_editing_eligible?
+    persisted? && format == :markdown && page.size.is_a?(Integer) &&
+      page.size <= COLLABORATIVE_EDITING_MAX_SOURCE_BYTES
   end
 
   def raw_content=(content)
@@ -211,37 +229,23 @@ class WikiPage
     @path ||= @page.path
   end
 
-  # Returns a CommitCollection
-  #
-  # Queries the commits for current page's path, equivalent to
-  # `git log path/to/page`. Filters and options supported:
-  # https://gitlab.com/gitlab-org/gitaly/-/blob/master/proto/commit.proto#L322-344
-  def versions(options = {})
-    return [] unless persisted?
-
-    default_per_page = Kaminari.config.default_per_page
-    offset = [options[:page].to_i - 1, 0].max * options.fetch(:per_page, default_per_page)
-
-    wiki.repository.commits(
-      wiki.default_branch,
-      path: page.path,
-      limit: options.fetch(:limit, default_per_page),
-      offset: offset
-    )
-  end
-
-  def count_versions
-    return [] unless persisted?
-
-    wiki.repository.count_commits(revisions: wiki.default_branch, path: page.path)
-  end
-
   def last_version
     @last_version ||= wiki.repository.last_commit_for_path(wiki.default_branch, page.path) if page
   end
 
+  def last_version_looked_up?
+    instance_variable_defined?(:@last_version)
+  end
+
   def last_commit_sha
     last_version&.sha
+  end
+
+  def as_version_of(current_page)
+    attributes.merge!(slug: current_page.slug, title: current_page.title)
+    self.last_version = current_page.last_version
+
+    self
   end
 
   def template?
@@ -306,8 +310,7 @@ class WikiPage
     last_commit_sha = attrs.delete(:last_commit_sha)
 
     if last_commit_sha && last_commit_sha != self.last_commit_sha
-      raise PageChangedError, s_(
-        'WikiPageConflictMessage|Someone edited the page the same time you did. Please check out %{wikiLinkStart}the page%{wikiLinkEnd} and make sure your changes will not unintentionally remove theirs.')
+      raise PageChangedError, 'Wiki page was changed since it was loaded for editing'
     end
 
     update_attributes(attrs)
@@ -318,7 +321,7 @@ class WikiPage
     end
 
     save do
-      wiki.update_page(
+      @saved_commit_sha = wiki.update_page(
         page,
         content: raw_content,
         format: format,
@@ -337,12 +340,6 @@ class WikiPage
     else
       false
     end
-  end
-
-  # Relative path to the partial to be used when rendering collections
-  # of this object.
-  def to_partial_path
-    'shared/wikis/wiki_page'
   end
 
   def sha
@@ -377,6 +374,7 @@ class WikiPage
   def update_attributes(attrs)
     attrs[:title] = process_title(attrs[:title]) if attrs[:title].present?
     update_front_matter(attrs)
+    attrs[:content] = normalize_line_endings(attrs[:content]) if attrs[:content]
 
     attrs.slice!(:content, :format, :message, :title)
     clear_memoization(:parsed_content) if attrs.has_key?(:content)
@@ -394,11 +392,19 @@ class WikiPage
     version&.commit&.committed_date
   end
 
-  def diffs(diff_options = {})
-    Gitlab::Diff::FileCollection::WikiPage.new(self, diff_options: diff_options)
+  def diffs(diff_options = {}, previous_path: nil)
+    Gitlab::Diff::FileCollection::WikiPage.new(self, diff_options: diff_options, previous_path: previous_path)
   end
 
   private
+
+  # Browsers always submit textarea content with CRLF, and Gitaly no longer
+  # applies `core.autocrlf=input` on commits. Store LF to keep web-created
+  # content from mutating the line endings of every page revision.
+  # https://gitlab.com/gitlab-org/gitlab/-/issues/488924
+  def normalize_line_endings(content)
+    content.gsub("\r\n", "\n")
+  end
 
   def serialize_front_matter(hash)
     return '' unless hash.present?
@@ -505,6 +511,15 @@ class WikiPage
       reserved_names: RESERVED_SLUGS.join(', ')
     })
   end
+
+  def validate_placeholder_title
+    return unless self.class.placeholder_path?(title)
+
+    errors.add(:title, _('cannot contain the reserved placeholder "%{placeholder}"') % {
+      placeholder: NEW_PAGE_TITLE_PLACEHOLDER
+    })
+  end
 end
+# rubocop:enable Rails/ActiveRecordAliases
 
 WikiPage.prepend_mod

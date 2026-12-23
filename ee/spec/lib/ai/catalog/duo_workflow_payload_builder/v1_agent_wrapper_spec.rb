@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::Catalog::DuoWorkflowPayloadBuilder::V1AgentWrapper, :aggregate_failures, feature_category: :workflow_catalog do
+RSpec.describe Ai::Catalog::DuoWorkflowPayloadBuilder::V1AgentWrapper, :aggregate_failures, feature_category: :ai_catalog_curation do
   let_it_be(:project) { create(:project) }
   let_it_be(:agent) { create(:ai_catalog_agent, project: project) }
   let_it_be(:agent_version) { agent.versions.last }

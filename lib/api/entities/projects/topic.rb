@@ -12,7 +12,7 @@ module API
         expose :organization_id, documentation: { type: 'Integer', format: 'int64', example: 1 }
         expose :avatar_url,
           documentation: { type: 'String',
-                           example: 'http://gitlab.example.com/uploads/topic/avatar/1/avatar.png' } do |topic, options|
+                           example: 'http://gitlab.example.com/uploads/topic/avatar/1/avatar.png' } do |topic, _options|
           topic.avatar_url(only_path: false)
         end
       end

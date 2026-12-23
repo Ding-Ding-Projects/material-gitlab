@@ -1,44 +1,34 @@
 import { GlButton, GlIcon, GlLoadingIcon, GlPopover } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
-// eslint-disable-next-line no-restricted-imports
-import Vuex from 'vuex';
+import { createTestingPinia } from '@pinia/testing';
+import { PiniaVuePlugin } from 'pinia';
+import Vue from 'vue';
 import SubscriptionSyncButton from 'ee/admin/subscriptions/show/components/subscription_sync_button.vue';
-import * as initialStore from 'ee/admin/subscriptions/show/store/';
-import createState from 'ee/admin/subscriptions/show/store/state';
+import { useAdminSubscription } from 'ee/admin/subscriptions/show/store';
 import { extendedWrapper } from 'helpers/vue_test_utils_helper';
 import { syncButtonTexts, SYNC_BUTTON_ID } from 'ee/admin/subscriptions/show/constants';
+
+Vue.use(PiniaVuePlugin);
 
 const subscriptionSyncPath = '/sync/path/';
 
 describe('Subscription Sync Button', () => {
-  const createStore = (options = {}) => {
-    const {
-      syncMock = jest.fn(),
-      initialState = createState({ licenseRemovePath: '', subscriptionSyncPath }),
-    } = options;
-    return new Vuex.Store({
-      licenseRemovalPath: '',
-      subscriptionSyncPath: '',
-      ...initialStore,
-      actions: {
-        syncSubscription: syncMock,
-      },
-      state: {
-        ...initialState,
-      },
-    });
-  };
+  let pinia;
+  let store;
 
-  const createComponent = (options = {}) => {
-    const { store = createStore() } = options;
-
+  const createComponent = () => {
     return extendedWrapper(
       shallowMount(SubscriptionSyncButton, {
-        store,
+        global: { plugins: [pinia] },
         provide: { subscriptionSyncPath },
       }),
     );
   };
+
+  beforeEach(() => {
+    pinia = createTestingPinia();
+    store = useAdminSubscription();
+  });
 
   const findButton = (wrapper) => wrapper.findComponent(GlButton);
   const findSyncIcon = (wrapper) => wrapper.findComponent(GlIcon);
@@ -108,18 +98,16 @@ describe('Subscription Sync Button', () => {
   });
 
   describe('on click', () => {
-    const syncSpy = jest.fn();
     let wrapper;
 
     beforeEach(() => {
-      const store = createStore({ syncMock: syncSpy });
-      wrapper = createComponent({ store });
+      wrapper = createComponent();
     });
 
     it('triggers syncSubscription action', () => {
       findButton(wrapper).vm.$emit('click');
 
-      expect(syncSpy).toHaveBeenCalled();
+      expect(store.syncSubscription).toHaveBeenCalled();
     });
   });
 
@@ -127,13 +115,8 @@ describe('Subscription Sync Button', () => {
     let wrapper;
 
     beforeEach(() => {
-      const initialState = createState({
-        licenseRemovePath: '',
-        subscriptionSyncPath,
-        hasAsyncActivity: true,
-      });
-      const store = createStore({ initialState });
-      wrapper = createComponent({ store });
+      store.breakdown.hasAsyncActivity = true;
+      wrapper = createComponent();
     });
 
     it('disables the sync button', () => {

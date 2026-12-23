@@ -41,4 +41,18 @@ RSpec.describe 'Mailer retries', :sidekiq_mailers, feature_category: :shared do
 
     expect(ActiveJob::QueueAdapters::SidekiqAdapter::JobWrapper.sidekiq_options['store']).to eq(store_name)
   end
+
+  it 'logs the mailer class and method on done', :request_store do
+    mail
+
+    job = Sidekiq::Queues['mailers'].first
+    wrapper = ActiveJob::QueueAdapters::SidekiqAdapter::JobWrapper.new
+    wrapper.jid = job['jid']
+    wrapper.perform(job['args'].first)
+
+    expect(wrapper.logging_extras).to include(
+      'extra.action_mailer_mail_delivery_job.mailer_class' => 'DeviseMailer',
+      'extra.action_mailer_mail_delivery_job.mailer_method' => 'user_admin_approval'
+    )
+  end
 end

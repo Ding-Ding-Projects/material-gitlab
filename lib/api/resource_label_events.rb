@@ -8,7 +8,6 @@ module API
 
     before do
       authenticate!
-      set_current_organization
     end
 
     helpers do
@@ -30,11 +29,18 @@ module API
       feature_category = details[:feature_category]
 
       params do
-        requires :id, type: String, desc: "The ID of a #{parent_type}"
+        requires :id, type: String, desc: "ID or URL-encoded path of the #{parent_type}."
       end
       resource parent_type.pluralize.to_sym, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
         desc "List all #{parent_type} #{human_eventable_str} label events" do
           success Entities::ResourceLabelEvent
+          failure [
+            { code: 400, message: 'Bad request' },
+            { code: 401, message: 'Unauthorized' },
+            { code: 403, message: 'Forbidden' },
+            { code: 404, message: 'Not found' }
+          ]
+          is_array true
           detail "Lists all label events for a specified #{human_eventable_str}."
           tags ['resource_events']
         end
@@ -43,6 +49,7 @@ module API
           use :pagination
         end
 
+        route_setting :tier, details[:tier] if details[:tier]
         route_setting :authorization, permissions: :"read_#{eventable_str}_label_event", boundary_type: parent_type.to_sym
         get ":id/#{eventables_str}/:eventable_id/resource_label_events", feature_category: feature_category, urgency: :low do
           eventable = find_noteable(eventable_type, params[:eventable_id])
@@ -55,19 +62,25 @@ module API
         desc "Retrieve #{eventable_article} #{human_eventable_str} label event" do
           success Entities::ResourceLabelEvent
           detail "Retrieves a label event for a specified #{parent_type} #{human_eventable_str}."
+          failure [
+            { code: 401, message: 'Unauthorized' },
+            { code: 403, message: 'Forbidden' },
+            { code: 404, message: 'Not found' }
+          ]
           tags ['resource_events']
         end
         params do
-          requires :event_id, type: String, desc: 'The ID of a resource label event'
+          requires :event_id, type: String, desc: 'ID of the resource label event.'
           requires :eventable_id, types: [Integer, String], desc: "The #{details[:id_field]} of the #{human_eventable_str}"
         end
+        route_setting :tier, details[:tier] if details[:tier]
         route_setting :authorization, permissions: :"read_#{eventable_str}_label_event", boundary_type: parent_type.to_sym
         get ":id/#{eventables_str}/:eventable_id/resource_label_events/:event_id", feature_category: feature_category do
           eventable = find_noteable(eventable_type, params[:eventable_id])
 
           event = eventable.resource_label_events.find(params[:event_id])
 
-          not_found!('ResourceLabelEvent') unless can?(current_user, :read_resource_label_event, event)
+          not_found!('ResourceLabelEvent') unless Ability.allowed?(current_user, :read_resource_label_event, event)
 
           present_single_resource_label_event(eventable, event, eventable_type)
         end

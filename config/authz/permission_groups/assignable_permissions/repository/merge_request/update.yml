@@ -9,6 +9,7 @@ permissions:
   - create_merge_request_pipeline
   - create_merge_request_context_commit
   - create_merge_request_draft_note
+  - create_merge_request_review
   - delete_merge_request_context_commit
   - delete_merge_request_draft_note
   - publish_merge_request_draft_note

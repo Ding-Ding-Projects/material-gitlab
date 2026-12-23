@@ -6,6 +6,7 @@ import mockProjectQualityResponse from 'test_fixtures/graphql/project_quality_su
 import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import { createAlert } from '~/alert';
+import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
 
 import ProjectQualitySummary from 'ee/project_quality_summary/app.vue';
@@ -28,7 +29,9 @@ describe('Project quality summary app component', () => {
   const findCoverageStat = () => wrapper.findByTestId('coverage-stat');
 
   const coverageChartPath = 'coverage/chart/path';
-  const { pipelinePath, coverage } = mockProjectQualityResponse.data.project.pipelines.nodes[0];
+  const { id: pipelineGraphQLId, coverage } =
+    mockProjectQualityResponse.data.project.pipelines.nodes[0];
+  const pipelineId = getIdFromGraphQLId(pipelineGraphQLId);
 
   const createComponent = (
     mockReturnValue = jest.fn().mockResolvedValue(mockProjectQualityResponse),
@@ -74,7 +77,9 @@ describe('Project quality summary app component', () => {
 
     describe('test runs card', () => {
       it('shows a link to the full report', () => {
-        expect(findTestRunsLink().attributes('href')).toBe(`${pipelinePath}/test_report`);
+        expect(findTestRunsLink().attributes('href')).toBe(
+          `/project-path/-/pipelines/${pipelineId}/test_report`,
+        );
       });
 
       it('shows the percentage of tests that passed', () => {
@@ -100,7 +105,9 @@ describe('Project quality summary app component', () => {
 
     describe('code quality card', () => {
       it('shows a link to the full report', () => {
-        expect(findCodeQualityLink().attributes('href')).toBe(`${pipelinePath}/codequality_report`);
+        expect(findCodeQualityLink().attributes('href')).toBe(
+          `/project-path/-/pipelines/${pipelineId}/codequality_report`,
+        );
       });
 
       it('shows the number of violations found', () => {

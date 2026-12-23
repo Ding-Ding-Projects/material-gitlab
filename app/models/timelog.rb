@@ -3,7 +3,6 @@
 class Timelog < ApplicationRecord
   include Importable
   include Sortable
-  include EachBatch
 
   # Gitlab::TimeTrackingFormatter.parse("4y")
   # Approx. 4 years * 365.25 days/y * 24 hours/d * 60 minutes/h * 60 seconds/m

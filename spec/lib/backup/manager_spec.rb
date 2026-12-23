@@ -5,12 +5,7 @@ require 'spec_helper'
 RSpec.describe Backup::Manager, feature_category: :backup_restore do
   include StubENV
 
-  # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-  # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-  # subject, or an in-memory mutation that survives reload/refind). Do not
-  # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-  # (see gitlab-org/gitlab#602925).
-  let_it_be(:progress, freeze: false) { StringIO.new }
+  let(:progress) { StringIO.new }
   let(:logger) { subject.logger }
   let(:backup_tasks) { nil }
   let(:options) { build(:backup_options, :skip_none) }
@@ -20,7 +15,7 @@ RSpec.describe Backup::Manager, feature_category: :backup_restore do
   let(:backup_fixture_version) { '17.0.0-pre' }
   let(:backup_fixture) { fixtures_path.join(backup_fixture_filename) }
 
-  subject { described_class.new(progress, backup_tasks: backup_tasks) }
+  subject(:manager) { described_class.new(progress, backup_tasks: backup_tasks) }
 
   before do
     # Rspec fails with `uninitialized constant RSpec::Support::Differ` when it
@@ -35,6 +30,29 @@ RSpec.describe Backup::Manager, feature_category: :backup_restore do
 
   after do
     FileUtils.rm_rf(backup_path)
+  end
+
+  describe '#find_task' do
+    it 'finds the default backup tasks by their registered IDs', :aggregate_failures do
+      {
+        'db' => Backup::Tasks::Database,
+        'repositories' => Backup::Tasks::Repositories,
+        'uploads' => Backup::Tasks::Uploads,
+        'builds' => Backup::Tasks::Builds,
+        'artifacts' => Backup::Tasks::Artifacts,
+        'pages' => Backup::Tasks::Pages,
+        'lfs' => Backup::Tasks::Lfs,
+        'terraform_state' => Backup::Tasks::TerraformState,
+        'registry' => Backup::Tasks::Registry,
+        'packages' => Backup::Tasks::Packages,
+        'ci_secure_files' => Backup::Tasks::CiSecureFiles,
+        'agent_plan_content' => Backup::Tasks::AgentPlanContent,
+        'ci_catalog_bundles' => Backup::Tasks::CiCatalogBundles,
+        'external_diffs' => Backup::Tasks::ExternalDiffs
+      }.each do |id, task_class|
+        expect(manager.find_task(id)).to be_a(task_class)
+      end
+    end
   end
 
   describe '#run_create_task' do
@@ -161,8 +179,10 @@ RSpec.describe Backup::Manager, feature_category: :backup_restore do
         allow(metadata).to receive(:load_from_file).and_return(backup_information)
       end
 
-      allow(terraform_state).to receive(:pre_restore_warning).and_return(pre_restore_warning)
-      allow(terraform_state).to receive(:post_restore_warning).and_return(post_restore_warning)
+      allow(terraform_state).to receive_messages(
+        pre_restore_warning: pre_restore_warning,
+        post_restore_warning: post_restore_warning
+      )
     end
 
     it 'runs the provided task' do
@@ -172,6 +192,43 @@ RSpec.describe Backup::Manager, feature_category: :backup_restore do
       expect(logger).to receive(:info).with('Restoring terraform states ... done').ordered
 
       restore_process.execute!
+    end
+
+    context 'when the task is registry' do
+      let(:task_name) { 'registry' }
+      let(:registry) do
+        Backup::Tasks::Registry.new(progress: progress, options: options)
+                               .tap { |task| allow(task).to receive(:target).and_return(target) }
+      end
+
+      let(:backup_tasks) { { 'registry' => registry } }
+
+      before do
+        stub_container_registry_config(enabled: true)
+      end
+
+      context 'when registry.tar.gz is not in the backup' do
+        it 'skips the task and warns the user' do
+          expect(target).not_to receive(:restore)
+          expect(logger).to receive(:warn)
+            .with('Restoring container registry images ... [SKIPPED] registry.tar.gz is not in the backup')
+
+          restore_process.execute!
+        end
+      end
+
+      context 'when registry.tar.gz is in the backup' do
+        before do
+          FileUtils.touch(backup_path.join('registry.tar.gz'))
+        end
+
+        it 'runs the provided task' do
+          expect(target).to receive(:restore)
+          expect(logger).not_to receive(:warn)
+
+          restore_process.execute!
+        end
+      end
     end
 
     describe 'disabled' do
@@ -291,6 +348,7 @@ RSpec.describe Backup::Manager, feature_category: :backup_restore do
 
     before do
       stub_env('INCREMENTAL', incremental_env)
+      expect(Sys::Filesystem).not_to receive(:stat)
       allow(ApplicationRecord.connection).to receive(:reconnect!)
     end
 
@@ -1177,6 +1235,10 @@ RSpec.describe Backup::Manager, feature_category: :backup_restore do
     end
 
     before do
+      stub_env('BACKUP_SKIP_STORAGE_CHECK', nil)
+      allow(Sys::Filesystem).to receive(:stat).with(backup_path.to_s)
+        .and_return(instance_double(Sys::Filesystem::Stat, bytes_available: 2**50))
+
       Rake.application.rake_require 'tasks/gitlab/shell'
       Rake.application.rake_require 'tasks/cache'
 
@@ -1195,6 +1257,7 @@ RSpec.describe Backup::Manager, feature_category: :backup_restore do
       end
 
       it 'fails the operation and prints an error' do
+        expect(Sys::Filesystem).not_to receive(:stat)
         expect { subject.restore }.to raise_error SystemExit
         expect(progress.string).to include('No backups found')
       end
@@ -1217,6 +1280,7 @@ RSpec.describe Backup::Manager, feature_category: :backup_restore do
       end
 
       it 'fails the operation and prints an error' do
+        expect(Sys::Filesystem).not_to receive(:stat)
         expect { subject.restore }.to raise_error SystemExit
         expect(progress.string).to include('Found more than one backup')
       end
@@ -1235,6 +1299,7 @@ RSpec.describe Backup::Manager, feature_category: :backup_restore do
       end
 
       it 'fails the operation and prints an error' do
+        expect(Sys::Filesystem).not_to receive(:stat)
         expect { subject.restore }.to raise_error SystemExit
         expect(File).to have_received(:exist?).with('wrong_gitlab_backup.tar')
         expect(progress.string).to include('The backup file wrong_gitlab_backup.tar does not exist')
@@ -1246,6 +1311,7 @@ RSpec.describe Backup::Manager, feature_category: :backup_restore do
       let(:backup_id) { "1451606400_2016_01_01_1.2.3" }
 
       before do
+        File.write(backup_path.join('1451606400_2016_01_01_1.2.3_gitlab_backup.tar'), 'backup')
         allow(Dir).to receive(:glob).and_return(
           [
             '1451606400_2016_01_01_1.2.3_gitlab_backup.tar'
@@ -1263,6 +1329,61 @@ RSpec.describe Backup::Manager, feature_category: :backup_restore do
         expect(Kernel).to have_received(:system).with(*tar_cmdline)
         expect(FileUtils).to have_received(:rm_rf).with(backup_path.join('backup_information.yml'))
         expect(FileUtils).to have_received(:rm_rf).with(backup_path.join('tmp'))
+      end
+
+      shared_examples 'stops before restoring data' do
+        it 'exits without unpacking, restoring components, or cleaning files', :aggregate_failures do
+          expect(Kernel).not_to receive(:system)
+          expect(target1).not_to receive(:restore)
+          expect(target2).not_to receive(:restore)
+          expect(FileUtils).not_to receive(:rm_rf).with(backup_path.join('backup_information.yml'))
+          expect(FileUtils).not_to receive(:rm_rf).with(backup_path.join('tmp'))
+          expect(Rake::Task['gitlab:shell:setup']).not_to receive(:invoke)
+          expect(Rake::Task['cache:clear']).not_to receive(:invoke)
+
+          expect { manager.restore }.to raise_error(SystemExit) { |error| expect(error.status).to eq(1) }
+        end
+      end
+
+      context 'with insufficient disk space' do
+        before do
+          allow(Sys::Filesystem).to receive(:stat)
+            .and_return(instance_double(Sys::Filesystem::Stat, bytes_available: 0))
+        end
+
+        it_behaves_like 'stops before restoring data'
+
+        context 'with confirmation bypasses and an incremental backup' do
+          before do
+            stub_env('FORCE', 'true')
+            stub_env('GITLAB_ASSUME_YES', '1')
+            stub_env('INCREMENTAL', 'true')
+          end
+
+          it_behaves_like 'stops before restoring data'
+        end
+
+        context 'with an explicit storage check bypass' do
+          before do
+            stub_env('BACKUP_SKIP_STORAGE_CHECK', 'true')
+          end
+
+          it 'restores the components', :aggregate_failures do
+            expect(Sys::Filesystem).not_to receive(:stat)
+            expect(target1).to receive(:restore)
+            expect(target2).to receive(:restore)
+
+            manager.restore
+          end
+        end
+      end
+
+      context 'when disk space cannot be checked' do
+        before do
+          allow(Sys::Filesystem).to receive(:stat).and_raise(Sys::Filesystem::Error, 'stat failed')
+        end
+
+        it_behaves_like 'stops before restoring data'
       end
 
       context 'backup information mismatches' do
@@ -1328,6 +1449,7 @@ RSpec.describe Backup::Manager, feature_category: :backup_restore do
 
       it 'selects the non-tarred backup to restore from' do
         expect(Kernel).not_to receive(:system)
+        expect(Sys::Filesystem).not_to receive(:stat)
 
         subject.restore
 
@@ -1364,6 +1486,7 @@ RSpec.describe Backup::Manager, feature_category: :backup_restore do
     let(:backup_id) { '1714155640_2024_04_26_17.0.0-pre' }
 
     before do
+      expect(Sys::Filesystem).not_to receive(:stat)
       FileUtils.cp(backup_fixture, backup_path)
     end
 

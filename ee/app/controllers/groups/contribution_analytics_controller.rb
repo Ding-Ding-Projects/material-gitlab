@@ -7,6 +7,7 @@ class Groups::ContributionAnalyticsController < Groups::ApplicationController
   before_action :redirect_to_new_dashboard, only: :show, if: -> {
     Feature.enabled?(:contributions_analytics_dashboard, group)
   }
+  before_action :validate_start_date, only: :show, if: -> { request.format.json? }
 
   layout 'group'
 
@@ -35,9 +36,32 @@ class Groups::ContributionAnalyticsController < Groups::ApplicationController
 
   private
 
+  def start_date_param
+    params.permit(:start_date)[:start_date]
+  end
+
+  def start_date
+    @start_date_from_params ||= from_date(start_date_param)
+  end
+
+  def minimum_allowed_start_date
+    Gitlab::ContributionAnalytics::DataCollector::MAX_RANGE_DAYS.days.ago.to_date
+  end
+
   def data_collector
     @data_collector ||= Gitlab::ContributionAnalytics::DataCollector
-      .new(group: @group, from: from_date(params[:start_date]))
+      .new(group: @group, from: [start_date, minimum_allowed_start_date].max)
+  end
+
+  def validate_start_date
+    return if start_date >= minimum_allowed_start_date
+
+    message = format(
+      s_('ContributionAnalytics|The given date range is larger than %{number_of_days} days'),
+      number_of_days: Gitlab::ContributionAnalytics::DataCollector::MAX_RANGE_DAYS
+    )
+
+    render json: { message: message }, status: :unprocessable_entity
   end
 
   def authorize_read_contribution_analytics!

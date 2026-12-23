@@ -5,6 +5,8 @@ require 'spec_helper'
 RSpec.describe WebHookWorker, feature_category: :integrations do
   include AfterNextHelpers
 
+  subject(:worker) { described_class.new }
+
   let_it_be(:project, freeze: false) { create(:project) }
   let_it_be(:project_hook, freeze: false) { create(:project_hook, project: project) }
 
@@ -17,13 +19,13 @@ RSpec.describe WebHookWorker, feature_category: :integrations do
       expect_next(WebHookService, project_hook, data.with_indifferent_access, hook_name, anything,
         idempotency_key: anything)
         .to receive(:execute).and_return(response)
-      expect(subject).to receive(:log_extra_metadata_on_done).with(:response_status, response.status)
-      expect(subject).to receive(:log_extra_metadata_on_done).with(:http_status, response.payload[:http_status])
-      expect(subject).to receive(:log_hash_metadata_on_done)
+      expect(worker).to receive(:log_extra_metadata_on_done).with(:response_status, response.status)
+      expect(worker).to receive(:log_extra_metadata_on_done).with(:http_status, response.payload[:http_status])
+      expect(worker).to receive(:log_hash_metadata_on_done)
         .with(response.payload.slice(Labkit::Fields::ERROR_TYPE.to_sym))
-      expect(subject).to receive(:log_extra_metadata_on_done).with(:signing_token_present, false)
+      expect(worker).to receive(:log_extra_metadata_on_done).with(:signing_token_present, false)
 
-      subject.perform(project_hook.id, data, hook_name)
+      worker.perform(project_hook.id, data, hook_name)
     end
 
     context 'when WebHookService returns an error response with an error type' do
@@ -35,13 +37,13 @@ RSpec.describe WebHookWorker, feature_category: :integrations do
         expect_next(WebHookService, project_hook, data.with_indifferent_access, hook_name, anything,
           idempotency_key: anything)
           .to receive(:execute).and_return(response)
-        expect(subject).to receive(:log_extra_metadata_on_done).with(:response_status, response.status)
-        expect(subject).to receive(:log_extra_metadata_on_done).with(:http_status, response.payload[:http_status])
-        expect(subject).to receive(:log_hash_metadata_on_done)
+        expect(worker).to receive(:log_extra_metadata_on_done).with(:response_status, response.status)
+        expect(worker).to receive(:log_extra_metadata_on_done).with(:http_status, response.payload[:http_status])
+        expect(worker).to receive(:log_hash_metadata_on_done)
           .with({ Labkit::Fields::ERROR_TYPE.to_sym => 'Net::OpenTimeout' })
-        expect(subject).to receive(:log_extra_metadata_on_done).with(:signing_token_present, false)
+        expect(worker).to receive(:log_extra_metadata_on_done).with(:signing_token_present, false)
 
-        subject.perform(project_hook.id, data, hook_name)
+        worker.perform(project_hook.id, data, hook_name)
       end
     end
 
@@ -52,18 +54,18 @@ RSpec.describe WebHookWorker, feature_category: :integrations do
         expect_next(WebHookService, project_hook, data.with_indifferent_access, hook_name, anything,
           idempotency_key: anything)
           .to receive(:execute).and_return(response)
-        expect(subject).to receive(:log_extra_metadata_on_done).with(:response_status, response.status)
-        expect(subject).to receive(:log_extra_metadata_on_done).with(:http_status, response.payload[:http_status])
-        expect(subject).to receive(:log_hash_metadata_on_done)
+        expect(worker).to receive(:log_extra_metadata_on_done).with(:response_status, response.status)
+        expect(worker).to receive(:log_extra_metadata_on_done).with(:http_status, response.payload[:http_status])
+        expect(worker).to receive(:log_hash_metadata_on_done)
           .with(response.payload.slice(Labkit::Fields::ERROR_TYPE.to_sym))
-        expect(subject).to receive(:log_extra_metadata_on_done).with(:signing_token_present, true)
+        expect(worker).to receive(:log_extra_metadata_on_done).with(:signing_token_present, true)
 
-        subject.perform(project_hook.id, data, hook_name)
+        worker.perform(project_hook.id, data, hook_name)
       end
     end
 
     it 'does not error when the WebHook record cannot be found' do
-      expect { subject.perform(non_existing_record_id, data, hook_name) }.not_to raise_error
+      expect { worker.perform(non_existing_record_id, data, hook_name) }.not_to raise_error
     end
 
     it 'retrieves recursion detection data and reinstates it', :request_store, :aggregate_failures do
@@ -73,13 +75,13 @@ RSpec.describe WebHookWorker, feature_category: :integrations do
       expect_next(WebHookService, project_hook, data.with_indifferent_access, hook_name, anything,
         idempotency_key: anything)
         .to receive(:execute).and_return(response)
-      expect(subject).to receive(:log_extra_metadata_on_done).with(:response_status, response.status)
-      expect(subject).to receive(:log_extra_metadata_on_done).with(:http_status, response.payload[:http_status])
-      expect(subject).to receive(:log_hash_metadata_on_done)
+      expect(worker).to receive(:log_extra_metadata_on_done).with(:response_status, response.status)
+      expect(worker).to receive(:log_extra_metadata_on_done).with(:http_status, response.payload[:http_status])
+      expect(worker).to receive(:log_hash_metadata_on_done)
         .with(response.payload.slice(Labkit::Fields::ERROR_TYPE.to_sym))
-      expect(subject).to receive(:log_extra_metadata_on_done).with(:signing_token_present, false)
+      expect(worker).to receive(:log_extra_metadata_on_done).with(:signing_token_present, false)
 
-      expect { subject.perform(project_hook.id, data, hook_name, params) }
+      expect { worker.perform(project_hook.id, data, hook_name, params) }
         .to change { Gitlab::WebHooks::RecursionDetection::UUID.instance.request_uuid }.to(uuid)
     end
 
@@ -115,13 +117,13 @@ RSpec.describe WebHookWorker, feature_category: :integrations do
         expect_next(WebHookService, project_hook, expected_data.with_indifferent_access, hook_name, anything,
           idempotency_key: anything)
           .to receive(:execute).and_return(response)
-        expect(subject).to receive(:log_extra_metadata_on_done).with(:response_status, response.status)
-        expect(subject).to receive(:log_extra_metadata_on_done).with(:http_status, response.payload[:http_status])
-        expect(subject).to receive(:log_hash_metadata_on_done)
+        expect(worker).to receive(:log_extra_metadata_on_done).with(:response_status, response.status)
+        expect(worker).to receive(:log_extra_metadata_on_done).with(:http_status, response.payload[:http_status])
+        expect(worker).to receive(:log_hash_metadata_on_done)
           .with(response.payload.slice(Labkit::Fields::ERROR_TYPE.to_sym))
-        expect(subject).to receive(:log_extra_metadata_on_done).with(:signing_token_present, false)
+        expect(worker).to receive(:log_extra_metadata_on_done).with(:signing_token_present, false)
 
-        subject.perform(project_hook.id, args, hook_name)
+        worker.perform(project_hook.id, args, hook_name)
       end
 
       context 'when parameter slug empty' do
@@ -133,13 +135,13 @@ RSpec.describe WebHookWorker, feature_category: :integrations do
           expect_next(WebHookService, project_hook, expected_data.with_indifferent_access, hook_name, anything,
             idempotency_key: anything)
             .to receive(:execute).and_return(response)
-          expect(subject).to receive(:log_extra_metadata_on_done).with(:response_status, response.status)
-          expect(subject).to receive(:log_extra_metadata_on_done).with(:http_status, response.payload[:http_status])
-          expect(subject).to receive(:log_hash_metadata_on_done)
+          expect(worker).to receive(:log_extra_metadata_on_done).with(:response_status, response.status)
+          expect(worker).to receive(:log_extra_metadata_on_done).with(:http_status, response.payload[:http_status])
+          expect(worker).to receive(:log_hash_metadata_on_done)
             .with(response.payload.slice(Labkit::Fields::ERROR_TYPE.to_sym))
-          expect(subject).to receive(:log_extra_metadata_on_done).with(:signing_token_present, false)
+          expect(worker).to receive(:log_extra_metadata_on_done).with(:signing_token_present, false)
 
-          subject.perform(project_hook.id, args, hook_name)
+          worker.perform(project_hook.id, args, hook_name)
         end
       end
 
@@ -152,13 +154,13 @@ RSpec.describe WebHookWorker, feature_category: :integrations do
           expect_next(WebHookService, project_hook, expected_data.with_indifferent_access, hook_name, anything,
             idempotency_key: anything)
             .to receive(:execute).and_return(response)
-          expect(subject).to receive(:log_extra_metadata_on_done).with(:response_status, response.status)
-          expect(subject).to receive(:log_extra_metadata_on_done).with(:http_status, response.payload[:http_status])
-          expect(subject).to receive(:log_hash_metadata_on_done)
+          expect(worker).to receive(:log_extra_metadata_on_done).with(:response_status, response.status)
+          expect(worker).to receive(:log_extra_metadata_on_done).with(:http_status, response.payload[:http_status])
+          expect(worker).to receive(:log_hash_metadata_on_done)
             .with(response.payload.slice(Labkit::Fields::ERROR_TYPE.to_sym))
-          expect(subject).to receive(:log_extra_metadata_on_done).with(:signing_token_present, false)
+          expect(worker).to receive(:log_extra_metadata_on_done).with(:signing_token_present, false)
 
-          subject.perform(project_hook.id, args, hook_name)
+          worker.perform(project_hook.id, args, hook_name)
         end
       end
 
@@ -170,13 +172,13 @@ RSpec.describe WebHookWorker, feature_category: :integrations do
           expect_next(WebHookService, project_hook, expected_data.with_indifferent_access, hook_name, anything,
             idempotency_key: anything)
             .to receive(:execute).and_return(response)
-          expect(subject).to receive(:log_extra_metadata_on_done).with(:response_status, response.status)
-          expect(subject).to receive(:log_extra_metadata_on_done).with(:http_status, response.payload[:http_status])
-          expect(subject).to receive(:log_hash_metadata_on_done)
+          expect(worker).to receive(:log_extra_metadata_on_done).with(:response_status, response.status)
+          expect(worker).to receive(:log_extra_metadata_on_done).with(:http_status, response.payload[:http_status])
+          expect(worker).to receive(:log_hash_metadata_on_done)
             .with(response.payload.slice(Labkit::Fields::ERROR_TYPE.to_sym))
-          expect(subject).to receive(:log_extra_metadata_on_done).with(:signing_token_present, false)
+          expect(worker).to receive(:log_extra_metadata_on_done).with(:signing_token_present, false)
 
-          subject.perform(project_hook.id, args, hook_name)
+          worker.perform(project_hook.id, args, hook_name)
         end
       end
 
@@ -189,13 +191,13 @@ RSpec.describe WebHookWorker, feature_category: :integrations do
           expect_next(WebHookService, project_hook, expected_data.with_indifferent_access, hook_name, anything,
             idempotency_key: anything)
             .to receive(:execute).and_return(response)
-          expect(subject).to receive(:log_extra_metadata_on_done).with(:response_status, response.status)
-          expect(subject).to receive(:log_extra_metadata_on_done).with(:http_status, response.payload[:http_status])
-          expect(subject).to receive(:log_hash_metadata_on_done)
+          expect(worker).to receive(:log_extra_metadata_on_done).with(:response_status, response.status)
+          expect(worker).to receive(:log_extra_metadata_on_done).with(:http_status, response.payload[:http_status])
+          expect(worker).to receive(:log_hash_metadata_on_done)
             .with(response.payload.slice(Labkit::Fields::ERROR_TYPE.to_sym))
-          expect(subject).to receive(:log_extra_metadata_on_done).with(:signing_token_present, false)
+          expect(worker).to receive(:log_extra_metadata_on_done).with(:signing_token_present, false)
 
-          subject.perform(project_hook.id, args, hook_name)
+          worker.perform(project_hook.id, args, hook_name)
         end
       end
     end

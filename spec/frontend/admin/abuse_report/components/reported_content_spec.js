@@ -81,9 +81,8 @@ describe('ReportedContent', () => {
         );
       });
 
-      it('opens the modal when clicking the button', async () => {
+      it('opens the modal on button click', async () => {
         const modal = findModal();
-
         expect(modal.props('visible')).toBe(false);
 
         await findScreenshotButton().trigger('click');

@@ -7,6 +7,8 @@ module Types
         graphql_name 'GitlabTrialUsageUser'
         description 'Describes the user with their trial usage data'
 
+        authorize_granular_token permissions: :read_user, boundary: :user, boundary_type: :user
+
         authorize :read_user
 
         field :avatar_url,

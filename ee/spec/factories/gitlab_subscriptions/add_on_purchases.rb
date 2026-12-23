@@ -2,8 +2,12 @@
 
 FactoryBot.define do
   factory :gitlab_subscription_add_on_purchase, class: 'GitlabSubscriptions::AddOnPurchase' do
-    add_on { association(:gitlab_subscription_add_on) }
-    subscription_add_on_uid { add_on&.name_before_type_cast }
+    transient do
+      # Accepts a SystemDefined::AddOn or a legacy AR AddOn record; both respond to #name.
+      add_on { GitlabSubscriptions::SystemDefined::AddOn.find_by!(name: 'code_suggestions') }
+    end
+
+    subscription_add_on_uid { GitlabSubscriptions::SystemDefined::AddOn.find_by!(name: add_on.name).id }
     organization { namespace ? namespace.organization : association(:common_organization) }
     namespace { association(:group) }
     quantity { 1 }
@@ -42,10 +46,6 @@ FactoryBot.define do
       expires_on { 1.year.from_now.to_date }
     end
 
-    trait :product_analytics do
-      add_on { association(:gitlab_subscription_add_on, :product_analytics) }
-    end
-
     trait :code_suggestions do
       add_on { association(:gitlab_subscription_add_on, :code_suggestions) }
     end
@@ -76,6 +76,14 @@ FactoryBot.define do
 
     trait :secrets_manager do
       add_on { association(:gitlab_subscription_add_on, :secrets_manager) }
+    end
+
+    trait :flex_offline do
+      add_on { association(:gitlab_subscription_add_on, :flex_offline) }
+    end
+
+    trait :orbit_promo do
+      add_on { association(:gitlab_subscription_add_on, :orbit_promo) }
     end
 
     trait :self_managed do

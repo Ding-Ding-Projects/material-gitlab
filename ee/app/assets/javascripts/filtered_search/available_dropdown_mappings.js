@@ -2,7 +2,7 @@ import AvailableDropdownMappingsCE from '~/filtered_search/available_dropdown_ma
 import DropdownAjaxFilter from '~/filtered_search/dropdown_ajax_filter';
 import DropdownNonUser from '~/filtered_search/dropdown_non_user';
 import DropdownUser from '~/filtered_search/dropdown_user';
-import { sortMilestonesByDueDate } from '~/milestones/utils';
+import { sortMilestonesByDueDate } from '~/vue_shared/components/filtered_search_bar/filtered_search_utils';
 import { mergeUrlParams } from '~/lib/utils/url_utility';
 import DropdownWeight from './dropdown_weight';
 

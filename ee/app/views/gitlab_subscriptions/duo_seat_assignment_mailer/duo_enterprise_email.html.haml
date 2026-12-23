@@ -1,5 +1,3 @@
-- demo_link = 'https://gitlab.navattic.com/duo-enterprise?utm_medium=email&utm_source=iterable&utm_campaign=eg_global_lfc_nurture_aisdlc_en_duoenterpriseseatallocation&utm_content=onboarding_email_x'
-- click_through_demo_link = link_to('', demo_link, target: '_blank', rel: 'noopener noreferrer')
 - duo_enterprise_info_url = 'https://about.gitlab.com/gitlab-duo/?utm_medium=email&utm_source=iterable&utm_campaign=eg_global_lfc_nurture_aisdlc_en_duoenterpriseseatallocation&utm_content=onboarding_email_x#features'
 - duo_enterprise_info_link = link_to('', duo_enterprise_info_url, target: '_blank', rel: 'noopener noreferrer')
 :css
@@ -78,13 +76,6 @@
                         %p{ style: "margin: 13px 0px; line-height: 1.5" }
                           = s_('DuoEnterprise|Quickly resolve CI/CD pipeline issues so developers can focus on critical tasks')
               / /features
-
-              / demo link
-              %tr
-                %td{ style: "padding: 20px; color: #ffffff;" }
-                  %p
-                    = safe_format(s_('DuoEnterprise|Explore all of the Duo Enterprise features in this %{demo_link_start}click-through demo%{demo_link_end}'), tag_pair(click_through_demo_link, :demo_link_start, :demo_link_end))
-              / /demo link
 
               / border-based button purple
               %tr

@@ -38,7 +38,7 @@ export function SEFnExtension() {
   };
 }
 
-export const SEConstExt = () => {
+export function SEConstExt() {
   return {
     extensionName: 'SEConstExt',
     provides: () => {
@@ -47,13 +47,13 @@ export const SEConstExt = () => {
       };
     },
   };
-};
+}
 
-export const SEExtWithoutAPI = () => {
+export function SEExtWithoutAPI() {
   return {
     extensionName: 'SEExtWithoutAPI',
   };
-};
+}
 
 export class SEWithSetupExt {
   static get extensionName() {
@@ -84,27 +84,28 @@ export class SEWithSetupExt {
   }
 }
 
-export const conflictingExtensions = {
-  WithInstanceExt: () => {
-    return {
-      extensionName: 'WithInstanceExt',
-      provides: () => {
-        return {
-          use: () => 'A conflict with instance',
-          ownMethod: () => 'Non-conflicting method',
-        };
-      },
-    };
-  },
-  WithAnotherExt: () => {
-    return {
-      extensionName: 'WithAnotherExt',
-      provides: () => {
-        return {
-          shared: () => 'A conflict with extension',
-          ownMethod: () => 'Non-conflicting method',
-        };
-      },
-    };
-  },
-};
+function WithInstanceExt() {
+  return {
+    extensionName: 'WithInstanceExt',
+    provides: () => {
+      return {
+        use: () => 'A conflict with instance',
+        ownMethod: () => 'Non-conflicting method',
+      };
+    },
+  };
+}
+
+function WithAnotherExt() {
+  return {
+    extensionName: 'WithAnotherExt',
+    provides: () => {
+      return {
+        shared: () => 'A conflict with extension',
+        ownMethod: () => 'Non-conflicting method',
+      };
+    },
+  };
+}
+
+export const conflictingExtensions = { WithInstanceExt, WithAnotherExt };

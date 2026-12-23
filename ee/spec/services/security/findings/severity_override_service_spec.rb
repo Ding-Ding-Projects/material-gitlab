@@ -27,7 +27,7 @@ RSpec.describe Security::Findings::SeverityOverrideService, feature_category: :v
       )
     end
 
-    let_it_be(:security_finding) do
+    let_it_be_with_reload(:security_finding) do
       create(
         :security_finding,
         severity: report_finding.severity,
@@ -86,6 +86,8 @@ RSpec.describe Security::Findings::SeverityOverrideService, feature_category: :v
               .and change { Vulnerabilities::Finding.count }.by(1)
               .and change { Vulnerabilities::SeverityOverride.count }.by(1)
               .and not_change { Vulnerabilities::Read.count }
+              .and not_change { Vulnerabilities::Statistic.count }
+              .and not_change { Vulnerabilities::NamespaceStatistic.count }
 
             expect(security_finding.reload.vulnerability.severity).to eq(new_severity)
             expect(security_finding.vulnerability.finding.severity).to eq(new_severity)
@@ -120,10 +122,22 @@ RSpec.describe Security::Findings::SeverityOverrideService, feature_category: :v
             end
           end
 
+          it 'does not update the vulnerability statistics' do
+            expect { execute }.not_to change { project.reload_vulnerability_statistic }.from(nil)
+          end
+
+          context 'when the vulnerability is present on the default branch' do
+            before do
+              project.vulnerabilities.sole.update!(present_on_default_branch: true)
+            end
+
+            it 'updates the vulnerability statistics' do
+              expect { execute }.to change { project.reload_vulnerability_statistic&.high }.to(1)
+            end
+          end
+
           it 'overrides the severity and creates a severity_override record' do
             initial_updated_at = security_finding.reload.vulnerability.updated_at
-
-            expect(Vulnerabilities::Statistics::UpdateService).to receive(:update_for)
 
             travel(10.seconds) do
               expect { execute }
@@ -207,6 +221,21 @@ RSpec.describe Security::Findings::SeverityOverrideService, feature_category: :v
         expect(execute.message).to eq("Access denied")
       end
 
+      context 'when the user cannot update_vulnerability_severity' do
+        before do
+          security_finding.project.add_maintainer(current_user)
+
+          allow(Ability).to receive(:allowed?).and_call_original
+          allow(Ability).to receive(:allowed?)
+            .with(current_user, :update_vulnerability_severity, security_finding.project).and_return(false)
+        end
+
+        it 'raises an "access denied" error' do
+          expect(execute).not_to be_success
+          expect(execute.reason).to be(:forbidden)
+        end
+      end
+
       context 'when the security dashboard feature is disabled' do
         before do
           security_finding.project.add_maintainer(current_user)
@@ -244,7 +273,7 @@ RSpec.describe Security::Findings::SeverityOverrideService, feature_category: :v
       it 'returns an error response' do
         expect(execute).not_to be_success
         expect(execute.reason).to be(:unprocessable_entity)
-        expect(execute.message).to eq("failed to change severity of security finding: " \
+        expect(execute.message).to start_with("failed to change severity of security finding: " \
           "'#{new_severity}' is not a valid new_severity")
       end
     end

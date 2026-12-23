@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require 'webmock/rspec'
 require 'google/apis/sqladmin_v1beta4'
 
 RSpec.describe GoogleApi::CloudPlatform::Client do
@@ -99,7 +100,7 @@ RSpec.describe GoogleApi::CloudPlatform::Client do
     let(:list_of_projects) { [gcp_project_03, gcp_project_01, gcp_project_02] }
 
     let(:next_page_token) { nil }
-    let(:operation) { double(projects: list_of_projects, next_page_token: next_page_token) }
+    let(:operation) { instance_double(Google::Apis::CloudresourcemanagerV1::ListProjectsResponse, projects: list_of_projects, next_page_token: next_page_token) }
 
     it 'calls Google Api CloudResourceManagerService#list_projects' do
       expect_any_instance_of(Google::Apis::CloudresourcemanagerV1::CloudResourceManagerService)
@@ -108,12 +109,26 @@ RSpec.describe GoogleApi::CloudPlatform::Client do
 
       is_expected.to contain_exactly(gcp_project_01, gcp_project_02, gcp_project_03)
     end
+
+    context 'with multiple pages of projects' do
+      let(:first_page) { double(projects: [gcp_project_03], next_page_token: 'page-2') }
+      let(:second_page) { double(projects: [gcp_project_01, gcp_project_02], next_page_token: nil) }
+
+      it 'passes the page token to fetch each page' do
+        expect_next_instance_of(Google::Apis::CloudresourcemanagerV1::CloudResourceManagerService) do |service|
+          expect(service).to receive(:list_projects).with(page_token: nil).and_return(first_page)
+          expect(service).to receive(:list_projects).with(page_token: 'page-2').and_return(second_page)
+        end
+
+        is_expected.to eq([gcp_project_01, gcp_project_02, gcp_project_03])
+      end
+    end
   end
 
   describe '#create_service_account' do
     subject { client.create_service_account(spy, spy, spy) }
 
-    let(:operation) { double('Service Account') }
+    let(:operation) { instance_double(Google::Apis::IamV1::ServiceAccount) }
 
     it 'calls Google Api IamService#create_service_account' do
       expect_any_instance_of(Google::Apis::IamV1::IamService)
@@ -127,7 +142,7 @@ RSpec.describe GoogleApi::CloudPlatform::Client do
   describe '#create_service_account_key' do
     subject { client.create_service_account_key(spy, spy) }
 
-    let(:operation) { double('Service Account Key') }
+    let(:operation) { instance_double(Google::Apis::IamV1::ServiceAccountKey) }
 
     it 'calls Google Api IamService#create_service_account_key' do
       expect_any_instance_of(Google::Apis::IamV1::IamService)

@@ -7,11 +7,6 @@ import getGroupsByIds from 'ee/security_orchestration/graphql/queries/get_groups
 
 export default {
   name: 'BlockGroupBranchModificationSetting',
-  i18n: {
-    title: s__('SecurityOrchestration|Override the following project settings:'),
-    blockGroupBranchModificationExceptions: s__('SecurityOrchestration|exceptions: %{exceptions}'),
-    groupNameText: s__('SecurityOrchestration|Group ID: %{id}'),
-  },
   apollo: {
     exceptionGroups: {
       query: getGroupsByIds,
@@ -55,7 +50,7 @@ export default {
   },
   methods: {
     getDefaultName(id) {
-      return sprintf(this.$options.i18n.groupNameText, { id });
+      return sprintf(s__('SecurityOrchestration|Group ID: %{id}'), { id });
     },
   },
 };
@@ -63,7 +58,7 @@ export default {
 
 <template>
   <div class="gl-ml-5 gl-mt-2">
-    <gl-sprintf :message="$options.i18n.blockGroupBranchModificationExceptions">
+    <gl-sprintf :message="s__('SecurityOrchestration|exceptions: %{exceptions}')">
       <template #exceptions>
         <ul data-testid="group-branch-exceptions">
           <li v-for="exception in exceptionStrings" :key="exception" class="gl-mt-2">

@@ -1,7 +1,7 @@
 ---
 stage: AI Coding
 group: Code Review
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Use AI-assisted features for relevant information about a merge request.
 title: GitLab Duo in merge requests
 ---
@@ -72,6 +72,7 @@ based on your add-on. Users with the Owner role for the group can configure whic
 | Required add-on     | None. Uses GitLab Credits.                                                           | GitLab Duo Enterprise                                     |
 | Context awareness   | Enhanced understanding of repository structure and cross-file dependencies           | Focused on the merge request and the file diffs within it |
 | Analysis            | Multi-step agentic reasoning                                                         | Single-pass                                               |
+| Follow-up reviews   | Uses earlier GitLab Duo threads and replies to evaluate new changes                  | {{< no >}}                                                |
 | Session creation    | {{< yes >}}                                                                          | {{< no >}}                                                |
 | Automatic reviews   | {{< yes >}}                                                                          | {{< yes >}}                                               |
 | Custom instructions | {{< yes >}}                                                                          | {{< yes >}}                                               |
@@ -86,13 +87,14 @@ By default, the code review feature that GitLab runs depends on the user that in
 | Review requested manually               | The user who requests the review.    |
 | Merge request created (not a draft)     | The merge request author.            |
 | Draft merge request marked as ready     | The merge request author.            |
+| New commits pushed to the source branch, with [**Start a new review on push**](../../duo_agent_platform/flows/foundational_flows/code_review/_index.md#start-a-new-review-on-push) turned on. Code Review Flow only. | The merge request author. |
 
 If the initiating user has a GitLab Duo Enterprise seat, GitLab Duo Code Review runs. If not, Code Review Flow
 runs. Both features can run in the same project.
 
 Users with the Owner role for the group can [configure all reviews to use Code Review Flow](#turn-on-code-review-flow-for-gitlab-duo-enterprise-seats),
-regardless of seat type. When Code Review Flow runs, credit usage is attributed to the initiating
-user.
+regardless of seat type. For information about how Code Review Flow usage is billed,
+see [GitLab Credits](../../../subscriptions/gitlab_credits.md#billing-subjects-for-credit-usage).
 
 To determine which feature runs a review, check the merge request's activity feed. Code Review
 Flow starts a review session when it runs. If no review session appears, GitLab Duo Code Review runs
@@ -133,9 +135,10 @@ Prerequisites:
 1. In the top bar, select **Search or go to** and find your top-level group.
 1. Select **Settings** > **GitLab Duo**.
 1. Select **Change configuration**.
-1. Under **Flow execution** > **Allow foundational flows**, clear the **Code Review Flow** checkbox
+1. Under {{< ui text="DuoAgentPlatform|Flow execution" >}}, in the {{< ui text="DuoAgentPlatform|Foundational flows" >}} list, clear the {{< ui text="FoundationalFlow|Code Review" >}} checkbox
    and then select it again.
 1. In the confirmation dialog, select **Enable Code Review Flow**.
+1. Select {{< ui text="Save changes" >}}.
 
 {{< /tab >}}
 
@@ -147,12 +150,13 @@ Prerequisites:
 - [Code Review Flow](../../duo_agent_platform/flows/foundational_flows/code_review/_index.md#prerequisites)
   turned on and configured correctly for the instance.
 
-1. In the top bar, select **Search or go to** and find your group or subgroup.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your top-level group.
 1. Select **Settings** > **General**.
 1. Expand **GitLab Duo features**.
-1. Under **Flow execution**, clear the **Code Review Flow** checkbox, and select **Save changes**.
-1. Expand **GitLab Duo features** again and, under **Flow execution**, select the **Code Review Flow**
-   checkbox.
+1. Under {{< ui text="DuoAgentPlatform|Flow execution" >}}, in the {{< ui text="DuoAgentPlatform|Foundational flows" >}} list, clear the {{< ui text="FoundationalFlow|Code Review" >}}
+   checkbox, and select {{< ui text="Save changes" >}}.
+1. Expand {{< ui text="GitLab Duo features" >}} again and, in the {{< ui text="DuoAgentPlatform|Foundational flows" >}} list, select the
+   {{< ui text="FoundationalFlow|Code Review" >}} checkbox.
 1. In the confirmation dialog, select **Enable Code Review Flow**.
 1. Select **Save changes**.
 
@@ -162,6 +166,38 @@ Prerequisites:
 
 Code Review Flow now runs for all code reviews in the group and consumes GitLab Credits.
 To switch all reviews back to GitLab Duo Code Review, turn off Code Review Flow.
+
+## Interact with GitLab Duo
+
+{{< details >}}
+
+- Tier: [Free](../../../subscriptions/gitlab_credits.md#for-the-free-tier), Premium, Ultimate
+- Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated
+
+{{< /details >}}
+
+{{< history >}}
+
+- Comment interactions [updated](https://gitlab.com/gitlab-org/gitlab/-/work_items/601102) to use GitLab Duo Agent Platform in GitLab 19.1.
+- [Changed](https://gitlab.com/gitlab-org/customers-gitlab-com/-/work_items/18694) to usage-based billing in GitLab 19.4.
+
+{{< /history >}}
+
+GitLab Duo can answer questions and discuss feedback directly in merge request comment threads.
+
+To interact with GitLab Duo, mention `@GitLabDuo` on your merge request:
+
+- In a new comment thread, to ask a question about the changes.
+- In reply to a review comment, to ask for clarification or alternative approaches.
+
+Interactions in comments use the model selected for Code Review Flow and [consume GitLab Credits](../../../subscriptions/gitlab_credits.md#credit-multipliers)
+separately from the flow.
+
+However, if you ask `@GitLabDuo` for a review, GitLab Duo starts Code Review Flow and that flow's billing
+applies.
+
+Feedback provided to GitLab Duo does not influence later reviews of other merge requests.
+Adding this functionality is proposed in [issue 560116](https://gitlab.com/gitlab-org/gitlab/-/issues/560116).
 
 ## Resolve a discussion with GitLab Duo
 
@@ -176,12 +212,9 @@ To switch all reviews back to GitLab Duo Code Review, turn off Code Review Flow.
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/600990) as a [beta](../../../policy/development_stages_support.md) in GitLab 19.2 [with a feature flag](../../../administration/feature_flags/_index.md) named `resolve_discussion_with_duo`. Enabled by default.
 - [Generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/603482) in GitLab 19.3.
+- Feature flag `resolve_discussion_with_duo` [removed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/260810) in GitLab 19.5.
 
 {{< /history >}}
-
-> [!flag]
-> The availability of this feature is controlled by a feature flag.
-> For more information, see the history.
 
 Use GitLab Duo to resolve review discussions on merge requests.
 
@@ -195,7 +228,7 @@ Prerequisites:
 
 - The Developer, Maintainer, or Owner role for the project.
 - The [prerequisites for the GitLab Duo Agent Platform](../../duo_agent_platform/_index.md#prerequisites).
-- **Allow foundational flows** and **Developer** turned on [for the top-level group](../../duo_agent_platform/flows/foundational_flows/_index.md#turn-foundational-flows-on-or-off).
+- {{< ui text="DuoAgentPlatform|Flow execution" >}} turned on and {{< ui text="FoundationalFlow|Developer" >}} selected under {{< ui text="DuoAgentPlatform|Foundational flows" >}} [for the top-level group](../../duo_agent_platform/flows/foundational_flows/_index.md#turn-foundational-flows-on-or-off).
 - [Push rules configured to allow a service account](../../duo_agent_platform/troubleshooting.md#configure-push-rules-to-allow-a-service-account).
 - [Your own runners configured](../../duo_agent_platform/flows/execution/_index.md#configure-runners-to-execute-flows), or [GitLab hosted runners](../../../ci/runners/hosted_runners/_index.md) turned on for your project.
 
@@ -338,6 +371,7 @@ GitLab Duo Code Review was not automatically added because your account requires
 GitLab Duo Enterprise. Contact your administrator to upgrade your account.
 ```
 
-Contact your administrator to ask them to
-[purchase a GitLab Duo Enterprise seat](../../../subscriptions/subscription-add-ons.md#purchase-gitlab-duo)
-and assign it to you.
+To resolve this error, ask your administrator to either:
+
+- Make sure you meet the [prerequisites for Code Review Flow](../../duo_agent_platform/flows/foundational_flows/code_review/_index.md#prerequisites).
+- Assign you a GitLab Duo Enterprise seat, if your organization has GitLab Duo Enterprise.

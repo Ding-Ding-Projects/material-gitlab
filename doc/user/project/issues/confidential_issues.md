@@ -1,8 +1,9 @@
 ---
 stage: Plan
-group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Work Items
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Confidential issues
+description: Turn on confidentiality for an issue to limit visibility to project members with at least the Planner role.
 ---
 
 {{< details >}}
@@ -40,13 +41,13 @@ When you create a new issue, a checkbox right below the text area is available
 to mark the issue as confidential. Check that box and select **Create issue**
 to create the issue.
 
-When you create a confidential issue in a project, the project becomes listed in the **Contributed projects** section in your [profile](../../profile/_index.md). **Contributed projects** does not show information about the confidential issue; it only shows the project name.
+When you create a confidential issue in a project, the project becomes listed in the {{< ui text="UserProfile|Contributed projects" >}} section in your [profile](../../profile/_index.md). {{< ui text="UserProfile|Contributed projects" >}} does not show information about the confidential issue. It only shows the project name.
 
 To create a confidential issue:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the upper-right corner, select **Create new** ({{< icon name="plus" >}}).
-1. From the dropdown list, select **New issue**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the upper-right corner, select {{< ui text="Create new" >}} ({{< icon name="plus" >}}).
+1. From the dropdown list, select {{< ui text="New work item" >}}.
 1. Complete the [fields](create_issues.md#fields-in-the-new-issue-form).
    - Select the **Turn on confidentiality** checkbox.
 1. Select **Create issue**.
@@ -55,9 +56,9 @@ To create a confidential issue:
 
 To change the confidentiality of an existing issue:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Plan** > **Work items**, then filter by **Type** = **Issue** and select your issue.
-1. In the upper-right corner, select **Issue actions** ({{< icon name="ellipsis_v" >}}) and then **Turn on confidentiality** (or **Turn off confidentiality** to make the issue non-confidential).
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Plan" >}} > {{< ui text="WorkItem|Work items" >}}, then filter by {{< ui text="Type" >}} = **Issue** and select your issue.
+1. In the upper-right corner, select {{< ui text="More actions" >}} ({{< icon name="ellipsis_h" >}}) and then {{< ui text="WorkItem|Turn on confidentiality" >}} (or {{< ui text="WorkItem|Turn off confidentiality" >}} to make the issue non-confidential).
 
 Alternatively, you can use the [`/confidential` quick action](../quick_actions.md#confidential).
 
@@ -97,7 +98,7 @@ issue you are commenting on is confidential.
 
 There is also an indicator in the sidebar denoting confidentiality.
 
-Every change from regular to confidential and vice versa, is indicated by a
+Every change from regular to confidential and vice versa is indicated by a
 system note in the issue's comments, for example:
 
 - {{< icon name="eye-slash" >}} Jo Garcia made the issue confidential 5 minutes ago

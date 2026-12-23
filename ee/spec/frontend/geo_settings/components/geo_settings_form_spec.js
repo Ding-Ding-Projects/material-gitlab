@@ -1,14 +1,13 @@
 import { mount } from '@vue/test-utils';
-import Vue from 'vue';
-// eslint-disable-next-line no-restricted-imports
-import Vuex from 'vuex';
+import Vue, { nextTick } from 'vue';
+import { createTestingPinia } from '@pinia/testing';
+import { PiniaVuePlugin } from 'pinia';
 import GeoSettingsForm from 'ee/geo_settings/components/geo_settings_form.vue';
-import initStore from 'ee/geo_settings/store';
-import * as types from 'ee/geo_settings/store/mutation_types';
+import { useGeoSettings } from 'ee/geo_settings/store';
 import { visitUrl } from '~/lib/utils/url_utility';
 import { STRING_OVER_255, MOCK_SITES_PATH } from '../mock_data';
 
-Vue.use(Vuex);
+Vue.use(PiniaVuePlugin);
 
 jest.mock('~/lib/utils/url_utility', () => ({
   visitUrl: jest.fn().mockName('visitUrlMock'),
@@ -16,15 +15,18 @@ jest.mock('~/lib/utils/url_utility', () => ({
 
 describe('GeoSettingsForm', () => {
   let wrapper;
+  let pinia;
   let store;
 
-  const createStore = () => {
-    store = initStore(MOCK_SITES_PATH);
+  const createStore = ({ stubActions = true } = {}) => {
+    pinia = createTestingPinia({ stubActions });
+    store = useGeoSettings();
+    store.sitesPath = MOCK_SITES_PATH;
   };
 
   const createComponent = () => {
     wrapper = mount(GeoSettingsForm, {
-      store,
+      global: { plugins: [pinia] },
     });
   };
 
@@ -53,20 +55,17 @@ describe('GeoSettingsForm', () => {
     describe('Save Button', () => {
       describe('with errors on form', () => {
         beforeEach(() => {
-          store.commit(types.SET_FORM_ERROR, {
-            key: 'timeout',
-            error: 'error',
-          });
+          store.formErrors.timeout = 'error';
         });
 
         it('disables button', () => {
-          expect(findGeoSettingsSaveButton().attributes('disabled')).toBeDefined();
+          expect(findGeoSettingsSaveButton().attributes('aria-disabled')).toBe('true');
         });
       });
 
       describe('with no errors on form', () => {
         it('does not disable button', () => {
-          expect(findGeoSettingsSaveButton().attributes('disabled')).toBeUndefined();
+          expect(findGeoSettingsSaveButton().attributes('aria-disabled')).toBeUndefined();
         });
       });
     });
@@ -75,73 +74,99 @@ describe('GeoSettingsForm', () => {
   describe('methods', () => {
     beforeEach(() => {
       createStore();
-      jest.spyOn(store, 'dispatch').mockImplementation();
       createComponent();
     });
 
     describe('save button', () => {
-      it('calls updateGeoSettings when clicked', () => {
-        findGeoSettingsSaveButton().vm.$emit('click');
-        expect(store.dispatch).toHaveBeenCalledWith('updateGeoSettings');
+      describe('when clicked', () => {
+        beforeEach(() => {
+          findGeoSettingsSaveButton().vm.$emit('click');
+        });
+
+        it('calls updateGeoSettings', () => {
+          expect(store.updateGeoSettings).toHaveBeenCalledTimes(1);
+        });
+      });
+    });
+
+    describe('form fields', () => {
+      it('writes timeout and allowedIp changes to the store', async () => {
+        findGeoSettingsTimeoutField().setValue(30);
+        findGeoSettingsAllowedIpField().setValue('1.1.1.1');
+        await nextTick();
+
+        expect(store.timeout).toBe(30);
+        expect(store.allowedIp).toBe('1.1.1.1');
       });
     });
 
     describe('cancel button', () => {
-      it('calls visitUrl when clicked', () => {
-        findGeoSettingsCancelButton().vm.$emit('click');
-        expect(visitUrl).toHaveBeenCalledWith(MOCK_SITES_PATH);
+      describe('when clicked', () => {
+        beforeEach(() => {
+          findGeoSettingsCancelButton().vm.$emit('click');
+        });
+
+        it('calls visitUrl', () => {
+          expect(visitUrl).toHaveBeenCalledWith(MOCK_SITES_PATH);
+        });
       });
     });
   });
 
   describe('errors', () => {
-    describe.each`
-      data    | showError | errorMessage
-      ${null} | ${true}   | ${"Connection timeout can't be blank"}
-      ${''}   | ${true}   | ${"Connection timeout can't be blank"}
-      ${0}    | ${true}   | ${'Connection timeout should be between 1-120'}
-      ${121}  | ${true}   | ${'Connection timeout should be between 1-120'}
-      ${10}   | ${false}  | ${null}
-    `(`Timeout Field`, ({ data, showError, errorMessage }) => {
-      beforeEach(() => {
-        createStore();
-        createComponent();
-        findGeoSettingsTimeoutField().setValue(data);
-        findGeoSettingsTimeoutField().trigger('blur');
-      });
+    describe('Timeout Field', () => {
+      describe.each`
+        data    | showError | errorMessage
+        ${null} | ${true}   | ${"Connection timeout can't be blank"}
+        ${''}   | ${true}   | ${"Connection timeout can't be blank"}
+        ${0}    | ${true}   | ${'Connection timeout should be between 1-120'}
+        ${121}  | ${true}   | ${'Connection timeout should be between 1-120'}
+        ${10}   | ${false}  | ${null}
+      `('when data is $data', ({ data, showError, errorMessage }) => {
+        beforeEach(async () => {
+          createStore({ stubActions: false });
+          createComponent();
+          findGeoSettingsTimeoutField().setValue(data);
+          findGeoSettingsTimeoutField().trigger('blur');
+          await nextTick();
+        });
 
-      it(`${showError ? 'shows' : 'hides'} error when data is ${data}`, () => {
-        expect(findGeoSettingsTimeoutField().classes('is-invalid')).toBe(showError);
-        if (showError) {
-          expect(findErrorMessage().text()).toBe(errorMessage);
-        }
+        it(`${showError ? 'shows' : 'hides'} error`, () => {
+          expect(findGeoSettingsTimeoutField().classes('is-invalid')).toBe(showError);
+          if (showError) {
+            expect(findErrorMessage().text()).toBe(errorMessage);
+          }
+        });
       });
     });
 
-    describe.each`
-      data               | showError | errorMessage
-      ${null}            | ${true}   | ${"Allowed Geo IP can't be blank"}
-      ${''}              | ${true}   | ${"Allowed Geo IP can't be blank"}
-      ${STRING_OVER_255} | ${true}   | ${'Allowed Geo IP should be between 1 and 255 characters'}
-      ${'asdf'}          | ${true}   | ${'Allowed Geo IP should contain valid IP addresses'}
-      ${'1.1.1.1, asdf'} | ${true}   | ${'Allowed Geo IP should contain valid IP addresses'}
-      ${'asdf, 1.1.1.1'} | ${true}   | ${'Allowed Geo IP should contain valid IP addresses'}
-      ${'1.1.1.1'}       | ${false}  | ${null}
-      ${'::/0'}          | ${false}  | ${null}
-      ${'1.1.1.1, ::/0'} | ${false}  | ${null}
-    `(`Allowed Geo IP Field`, ({ data, showError, errorMessage }) => {
-      beforeEach(() => {
-        createStore();
-        createComponent();
-        findGeoSettingsAllowedIpField().setValue(data);
-        findGeoSettingsAllowedIpField().trigger('blur');
-      });
+    describe('Allowed Geo IP Field', () => {
+      describe.each`
+        data               | showError | errorMessage
+        ${null}            | ${true}   | ${"Allowed Geo IP can't be blank"}
+        ${''}              | ${true}   | ${"Allowed Geo IP can't be blank"}
+        ${STRING_OVER_255} | ${true}   | ${'Allowed Geo IP should be between 1 and 255 characters'}
+        ${'asdf'}          | ${true}   | ${'Allowed Geo IP should contain valid IP addresses'}
+        ${'1.1.1.1, asdf'} | ${true}   | ${'Allowed Geo IP should contain valid IP addresses'}
+        ${'asdf, 1.1.1.1'} | ${true}   | ${'Allowed Geo IP should contain valid IP addresses'}
+        ${'1.1.1.1'}       | ${false}  | ${null}
+        ${'::/0'}          | ${false}  | ${null}
+        ${'1.1.1.1, ::/0'} | ${false}  | ${null}
+      `('when data is $data', ({ data, showError, errorMessage }) => {
+        beforeEach(async () => {
+          createStore({ stubActions: false });
+          createComponent();
+          findGeoSettingsAllowedIpField().setValue(data);
+          findGeoSettingsAllowedIpField().trigger('blur');
+          await nextTick();
+        });
 
-      it(`${showError ? 'shows' : 'hides'} error when data is ${data}`, () => {
-        expect(findGeoSettingsAllowedIpField().classes('is-invalid')).toBe(showError);
-        if (showError) {
-          expect(findErrorMessage().text()).toBe(errorMessage);
-        }
+        it(`${showError ? 'shows' : 'hides'} error`, () => {
+          expect(findGeoSettingsAllowedIpField().classes('is-invalid')).toBe(showError);
+          if (showError) {
+            expect(findErrorMessage().text()).toBe(errorMessage);
+          }
+        });
       });
     });
   });

@@ -3,33 +3,6 @@
 require 'google/apis/storage_v1'
 require 'google/cloud/storage'
 
-# Package metadata is stored in a gcp bucket in the following format:
-#   <version_format>/<package_registry>/<sequence>/<chunk>.csv
-#   Example:
-#   .
-#   - v1
-#     - rubygems
-#       - 1673033866
-#         - 00000001.csv
-#         - 00000002.csv
-#       - 1673033900
-#         - 00000001.csv
-#       - 1673045259
-#         - 00000001.csv
-#         - 00000002.csv
-#         - 00000003.csv
-#   - v1
-#     - pypi
-#       - 1683033866
-#         - 00000001.csv
-#         - 00000002.csv
-#
-# This class processes gcp files under the <version_format>/<package_registry>
-# prefix and yields lines triples of [<package>, <version>, <license>] to the
-# caller.
-#
-# To reduce the amount of data transferred the connector allows the
-# caller to ask for gcp files after <sequence> and <chunk>.
 module Gitlab
   module PackageMetadata
     module Connector
@@ -64,9 +37,12 @@ module Gitlab
         private
 
         # gcp file_prefix has a trailing slash, so the base connector definition
-        # is updated to add the trailing slash.
+        # is updated to add the trailing slash. CVE enrichment's export nests the
+        # data type a level deeper: v2/cve_enrichment/<sequence>/<chunk>.ndjson.
         def file_prefix
-          File.join(super, '')
+          prefix = sync_config.cve_enrichment? ? File.join(super, sync_config.data_type) : super
+
+          File.join(prefix, '')
         end
 
         def all_files
@@ -89,20 +65,13 @@ module Gitlab
           @connection ||= Google::Cloud::Storage.anonymous
         end
 
-        # Returns label-based data for eligible sync configs (v2, non-CVE),
+        # Returns label-based data for eligible sync configs (non-CVE),
         # or nil to fall back to listObjects.
         def retrieve_data_from_labels(checkpoint)
-          unless sync_config.v2?
-            track_sync_path('listobjects_v1')
-            return
-          end
-
           if sync_config.cve_enrichment?
             track_sync_path('listobjects_cve_enrichment')
             return
           end
-
-          return unless Feature.enabled?(:package_metadata_sync_using_labels, :instance)
 
           data_after_from_labels(checkpoint)
         end
@@ -130,7 +99,7 @@ module Gitlab
           end
 
           log_label_path("fetching files using labels")
-          result = files_from_entries(filtered_entries(checkpoint, entries))
+          result = files_from_entries(filtered_entries(checkpoint, entries), checkpoint)
           track_sync_path('labels_hit')
           result
         rescue Google::Cloud::Error => e
@@ -161,16 +130,34 @@ module Gitlab
           )
         end
 
+        # Not caught up while whole deltas remain ahead of the checkpoint's timestamp.
+        # Past the newest known timestamp (label lagging the bucket) counts as caught up.
+        # At the newest timestamp, still check chunks read - reaching it isn't finishing it.
         def caught_up?(checkpoint, entries)
-          checkpoint.sequence >= entries.first.timestamp
+          newest = entries.first
+
+          return false if checkpoint.sequence < newest.timestamp
+          return true if checkpoint.sequence > newest.timestamp
+
+          first_unread_chunk(newest, checkpoint) >= newest.chunks
         end
 
         def data_missing_from_labels?(checkpoint, entries)
           checkpoint.sequence > 0 && checkpoint.sequence < entries.last.timestamp
         end
 
+        # The checkpoint's own delta stays in: it may have been read only part-way.
         def filtered_entries(checkpoint, entries)
-          entries.select { |e| e.timestamp > checkpoint.sequence }.reverse
+          entries.select { |e| e.timestamp >= checkpoint.sequence }.reverse
+        end
+
+        # The chunk to resume at. Only the delta the checkpoint sits in has
+        # chunks behind it; every other delta is unread from its first.
+        def first_unread_chunk(entry, checkpoint)
+          return 0 unless entry.timestamp == checkpoint.sequence
+
+          # chunks start from 0
+          checkpoint.chunk + 1
         end
 
         # Parses the bucket label for the current registry into an array of
@@ -210,9 +197,9 @@ module Gitlab
 
         # Builds data file objects by constructing file paths directly,
         # avoiding listObjects.
-        def files_from_entries(entries)
+        def files_from_entries(entries, checkpoint)
           entries.flat_map do |entry|
-            entry.chunks.times.filter_map do |i|
+            (first_unread_chunk(entry, checkpoint)...entry.chunks).filter_map do |i|
               file_path = build_file_path(entry, i)
               file = bucket.file(file_path)
               unless file

@@ -13,7 +13,8 @@ module Types
       argument :expression,
         GraphQL::Types::String,
         required: false,
-        description: 'Expression of the compliance control.'
+        description: 'Expression of the compliance control. Derived from the name of the control ' \
+          'when omitted for an internal control.'
 
       argument :control_type,
         GraphQL::Types::String,

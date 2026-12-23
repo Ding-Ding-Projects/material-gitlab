@@ -17,7 +17,7 @@ module AppSec
         private
 
         def allowed?
-          can?(current_user, :create_on_demand_dast_scan, container)
+          Ability.allowed?(current_user, :create_on_demand_dast_scan, container)
         end
 
         def unauthorized

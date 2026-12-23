@@ -19,8 +19,6 @@ module EE
 
       scope :with_approvals, -> { preload(approvals: [:user]) }
 
-      Dora::Watchers.mount(self)
-
       state_machine :status do
         after_transition any => :running do |deployment|
           deployment.run_after_commit do

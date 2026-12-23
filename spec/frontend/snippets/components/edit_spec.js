@@ -2,10 +2,9 @@ import { GlFormGroup, GlLoadingIcon } from '@gitlab/ui';
 import Vue, { nextTick } from 'vue';
 import { merge } from 'lodash-es';
 
-import VueApollo, { ApolloMutation } from 'vue-apollo';
+import VueApollo from 'vue-apollo';
 import { useFakeDate } from 'helpers/fake_date';
 import createMockApollo from 'helpers/mock_apollo_helper';
-import { stubPerformanceWebAPI } from 'helpers/performance';
 import waitForPromises from 'helpers/wait_for_promises';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import GetSnippetQuery from 'shared_queries/snippet/snippet.query.graphql';
@@ -99,8 +98,6 @@ describe('Snippet Edit app', () => {
   useConfigurePathHelpers(relativeUrlRoot);
 
   beforeEach(() => {
-    stubPerformanceWebAPI();
-
     getSpy = jest.fn().mockResolvedValue(createQueryResponse());
 
     // See `mutateSpy` declaration comment for why we send a key
@@ -139,7 +136,6 @@ describe('Snippet Edit app', () => {
     wrapper = shallowMountExtended(SnippetEditApp, {
       apolloProvider,
       stubs: {
-        ApolloMutation,
         FormFooterActions,
       },
       provide: {
@@ -196,6 +192,10 @@ describe('Snippet Edit app', () => {
       expect(wrapper.findComponent(SnippetVisibilityEdit).exists()).toBe(true);
       expect(wrapper.findComponent(FormFooterActions).exists()).toBe(true);
       expect(findBlobActions().exists()).toBe(true);
+    });
+
+    it('passes markdownPreviewPath to SnippetBlobActionsEdit', () => {
+      expect(findBlobActions().props('markdownPreviewPath')).toBe('http://preview.foo.bar');
     });
 
     it('should hide loader', () => {
@@ -419,7 +419,7 @@ describe('Snippet Edit app', () => {
   });
 
   describe('on before unload', () => {
-    it.each([
+    describe.each([
       ['there are no actions', false, () => triggerBlobActions([])],
       ['there is an empty action', false, () => triggerBlobActions([testEntries.empty.diff])],
       ['there are actions', true, () => triggerBlobActions([testEntries.updated.diff])],
@@ -448,9 +448,10 @@ describe('Snippet Edit app', () => {
           clickSubmitBtn();
         },
       ],
-    ])(
-      'handles before unload prevent when %s (expectPrevented=%s)',
-      async (_, expectPrevented, action) => {
+    ])('when %s', (_, expectPrevented, action) => {
+      let returnValueSetter;
+
+      beforeEach(async () => {
         await createComponentAndLoad({
           props: {
             snippetGid: '',
@@ -460,10 +461,12 @@ describe('Snippet Edit app', () => {
         action();
 
         const event = new Event('beforeunload');
-        const returnValueSetter = jest.spyOn(event, 'returnValue', 'set');
+        returnValueSetter = jest.spyOn(event, 'returnValue', 'set');
 
         window.dispatchEvent(event);
+      });
 
+      it(`${expectPrevented ? 'prevents' : 'does not prevent'} leaving the page`, () => {
         if (expectPrevented) {
           expect(returnValueSetter).toHaveBeenCalledWith(
             'Are you sure you want to lose unsaved changes?',
@@ -471,7 +474,7 @@ describe('Snippet Edit app', () => {
         } else {
           expect(returnValueSetter).not.toHaveBeenCalled();
         }
-      },
-    );
+      });
+    });
   });
 });

@@ -121,7 +121,7 @@ describe('LogsFilteredSeach', () => {
       expect(findDateRangeFilter().props('selected')).toEqual(defaultProps.dateRangeFilter);
     });
 
-    it('emits the filter event when the date range is changed', async () => {
+    it('emits the filter event after the date range is changed', async () => {
       const dateRange = {
         value: '24h',
         startDate: new Date('2022-01-01'),
@@ -154,7 +154,7 @@ describe('LogsFilteredSeach', () => {
       );
     });
 
-    it('emits the filter event when the search is submitted', async () => {
+    it('emits the filter event after the search is submitted', async () => {
       const filterObj = {
         search: [{ value: 'some-search' }],
         fingerprint: [{ operator: '=', value: 'fingerprint' }],
@@ -162,7 +162,7 @@ describe('LogsFilteredSeach', () => {
 
       const filterTokens = filterObjToFilterToken(filterObj);
 
-      findFilteredSearchBar().vm.$emit('onFilter', filterTokens);
+      findFilteredSearchBar().vm.$emit('on-filter', filterTokens);
       await nextTick();
 
       expect(wrapper.emitted('filter')).toEqual([

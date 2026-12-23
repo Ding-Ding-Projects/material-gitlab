@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Geo::UploadRegistry, :geo, type: :model, feature_category: :geo_replication do
+RSpec.describe Geo::UploadRegistry, :geo, feature_category: :geo_replication do
   let_it_be(:registry, freeze: true) { build(:geo_upload_registry) }
 
   specify 'factory is valid' do

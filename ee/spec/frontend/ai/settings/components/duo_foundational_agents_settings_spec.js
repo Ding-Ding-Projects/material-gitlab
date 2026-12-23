@@ -1,9 +1,7 @@
 import { nextTick } from 'vue';
 import { GlFormRadio, GlFormRadioGroup, GlTableLite, GlCollapsibleListbox } from '@gitlab/ui';
 import { mountExtended, shallowMountExtended } from 'helpers/vue_test_utils_helper';
-import DuoFoundationalAgentsSettings, {
-  FOUNDATIONAL_AGENTS_AVAILABILITY_VALUES,
-} from 'ee/ai/settings/components/duo_foundational_agents_settings.vue';
+import DuoFoundationalAgentsSettings from 'ee/ai/settings/components/duo_foundational_agents_settings.vue';
 import { mockAgentStatuses } from '../../mocks';
 
 describe('DuoFoundationalAgentsSettings', () => {
@@ -18,6 +16,7 @@ describe('DuoFoundationalAgentsSettings', () => {
       },
       provide: {
         showFoundationalAgentsPerAgentAvailability: true,
+        isGroupSettings: false,
         ...provide,
       },
       stubs: {
@@ -31,8 +30,8 @@ describe('DuoFoundationalAgentsSettings', () => {
   const findFormRadioGroup = () => wrapper.findComponent(GlFormRadioGroup);
   const findAgentsTable = () => wrapper.findComponent(GlTableLite);
   const findAgentDropdowns = () => wrapper.findAllComponents(GlCollapsibleListbox);
-  const findAgentsHeader = () => wrapper.find('[data-testid="agents-subsection-header"]');
-  const findAgentsDescription = () => wrapper.find('[data-testid="agents-subsection-description"]');
+  const findAgentsHeader = () => wrapper.findByTestId('agents-subsection-header');
+  const findAgentsDescription = () => wrapper.findByTestId('agents-subsection-description');
 
   beforeEach(() => {
     createComponent();
@@ -46,6 +45,32 @@ describe('DuoFoundationalAgentsSettings', () => {
       expect(findAgentsDescription().text()).toBe(
         'Accomplish specific tasks and get answers to complex questions.',
       );
+    });
+  });
+
+  describe('foundational agents description', () => {
+    describe('on a group page', () => {
+      beforeEach(() => {
+        createComponent({ provide: { isGroupSettings: true }, mountFn: mountExtended });
+      });
+
+      it('says that the agents are available for projects in the group', () => {
+        expect(wrapper.text()).toContain(
+          'When turned on, foundational agents are available for projects in this group. What are foundational agents?',
+        );
+      });
+    });
+
+    describe('on the instance page', () => {
+      beforeEach(() => {
+        createComponent({ provide: { isGroupSettings: false }, mountFn: mountExtended });
+      });
+
+      it('says that the agents are available for the instance', () => {
+        expect(wrapper.text()).toContain(
+          'When turned on, foundational agents are available for the instance. What are foundational agents?',
+        );
+      });
     });
   });
 
@@ -90,41 +115,56 @@ describe('DuoFoundationalAgentsSettings', () => {
     });
   });
 
-  it('selects enabled when enabled prop is true', () => {
-    expect(findFormRadioGroup().attributes('checked')).toBe('true');
+  describe('when enabled prop is true', () => {
+    it('selects enabled', () => {
+      expect(findFormRadioGroup().attributes('checked')).toBe('true');
+    });
   });
 
-  it('emits change event when enabled radio button is selected', async () => {
-    findFormRadioGroup().vm.$emit('input', true);
-    await nextTick();
+  describe('when enabled radio button is selected', () => {
+    it('emits change event', async () => {
+      findFormRadioGroup().vm.$emit('input', true);
+      await nextTick();
 
-    expect(wrapper.emitted('change')).toHaveLength(1);
-    expect(wrapper.emitted('change')).toEqual([[true]]);
+      expect(wrapper.emitted('change')).toHaveLength(1);
+      expect(wrapper.emitted('change')).toEqual([[true]]);
+    });
   });
 
-  it('emits change event when disabled radio button is selected', async () => {
-    findFormRadioGroup().vm.$emit('input', false);
-    await nextTick();
+  describe('when disabled radio button is selected', () => {
+    it('emits change event', async () => {
+      findFormRadioGroup().vm.$emit('input', false);
+      await nextTick();
 
-    expect(wrapper.emitted('change')).toHaveLength(1);
-    expect(wrapper.emitted('change')).toEqual([[false]]);
+      expect(wrapper.emitted('change')).toHaveLength(1);
+      expect(wrapper.emitted('change')).toEqual([[false]]);
+    });
   });
 
   describe('agents table', () => {
-    it('does not render the agents table when feature flag is disabled', () => {
-      createComponent({
-        provide: { showFoundationalAgentsPerAgentAvailability: false },
+    describe('when feature flag is disabled', () => {
+      beforeEach(() => {
+        createComponent({
+          provide: { showFoundationalAgentsPerAgentAvailability: false },
+        });
       });
 
-      expect(findAgentsTable().exists()).toBe(false);
+      it('does not render the agents table', () => {
+        expect(findAgentsTable().exists()).toBe(false);
+      });
     });
 
     describe('when the feature flag is enabled', () => {
-      it('does not render the agents table when agentStatuses is empty', () => {
-        createComponent({
-          props: { agentStatuses: [] },
+      describe('when agentStatuses is empty', () => {
+        beforeEach(() => {
+          createComponent({
+            props: { agentStatuses: [] },
+          });
         });
-        expect(findAgentsTable().exists()).toBe(false);
+
+        it('does not render the agents table', () => {
+          expect(findAgentsTable().exists()).toBe(false);
+        });
       });
 
       describe('when agentStatuses has items', () => {
@@ -135,7 +175,7 @@ describe('DuoFoundationalAgentsSettings', () => {
           });
         });
 
-        it('renders the agents table when feature flag is enabled', () => {
+        it('renders the agents table', () => {
           expect(findAgentsTable().exists()).toBe(true);
           expect(findAgentsTable().props('items')).toEqual(mockAgentStatuses);
         });
@@ -167,22 +207,26 @@ describe('DuoFoundationalAgentsSettings', () => {
           },
         );
 
-        it.each`
-          optionValue                                         | expectedValue
-          ${FOUNDATIONAL_AGENTS_AVAILABILITY_VALUES.disabled} | ${false}
-          ${FOUNDATIONAL_AGENTS_AVAILABILITY_VALUES.enabled}  | ${true}
-          ${FOUNDATIONAL_AGENTS_AVAILABILITY_VALUES.default}  | ${null}
+        describe.each`
+          optionValue      | expectedValue
+          ${'disabled'}    | ${false}
+          ${'enabled'}     | ${true}
+          ${'use_default'} | ${null}
         `(
-          'emits agent-toggle event when the dropdown selection value is updated to: $optionValue',
-          async ({ optionValue, expectedValue }) => {
-            findAgentDropdowns().at(0).vm.$emit('select', optionValue);
-            await nextTick();
+          'when the dropdown selection value is updated to: $optionValue',
+          ({ optionValue, expectedValue }) => {
+            beforeEach(async () => {
+              findAgentDropdowns().at(0).vm.$emit('select', optionValue);
+              await nextTick();
+            });
 
-            expect(wrapper.emitted('agent-toggle')[0][0]).toEqual([
-              { reference: 'security-analyst', name: 'Security Analyst', enabled: expectedValue },
-              { reference: 'code-reviewer', name: 'Code Reviewer', enabled: false },
-              { reference: 'test-agent', name: 'Test Agent', enabled: null },
-            ]);
+            it('emits agent-toggle event', () => {
+              expect(wrapper.emitted('agent-toggle')[0][0]).toEqual([
+                { reference: 'security-analyst', name: 'Security Analyst', enabled: expectedValue },
+                { reference: 'code-reviewer', name: 'Code Reviewer', enabled: false },
+                { reference: 'test-agent', name: 'Test Agent', enabled: null },
+              ]);
+            });
           },
         );
       });

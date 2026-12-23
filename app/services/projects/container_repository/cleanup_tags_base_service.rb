@@ -19,7 +19,8 @@ module Projects
 
         tags.select! do |tag|
           # regex_retain will override any overlapping matches by regex_delete
-          regex_delete.match?(tag.name) && !regex_retain.match?(tag.name)
+          # The scan wrapper can fail to compile even when the raw pattern is valid.
+          regex_delete.match?(tag.name) && regex_delete.full_match?(tag.name) && !regex_retain.match?(tag.name)
         end
       end
 
@@ -112,10 +113,9 @@ module Projects
       end
 
       def older_than_in_seconds
-        strong_memoize(:older_than_in_seconds) do
-          ChronicDuration.parse(older_than).seconds
-        end
+        ChronicDuration.parse(older_than).seconds
       end
+      strong_memoize_attr :older_than_in_seconds
     end
   end
 end

@@ -88,12 +88,32 @@ RSpec.describe 'Mutation.securityCategoryDestroy', feature_category: :security_a
       let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
     end
 
+    it 'triggers an internal event', :clean_gitlab_redis_shared_state do
+      expect { post_graphql_mutation(mutation, current_user: current_user) }
+        .to trigger_internal_events('delete_security_category').with(
+          category: 'Mutations::Security::Categories::Destroy',
+          user: current_user,
+          namespace: namespace,
+          additional_properties: { label: 'custom' }
+        ).and increment_usage_metrics(
+          'redis_hll_counters.count_distinct_user_id_from_delete_security_category_monthly',
+          'redis_hll_counters.count_distinct_user_id_from_delete_security_category_weekly',
+          'redis_hll_counters.count_distinct_namespace_id_from_delete_security_category_monthly',
+          'redis_hll_counters.count_distinct_namespace_id_from_delete_security_category_weekly'
+        )
+    end
+
     context 'when destroying an editable category' do
       it_behaves_like 'successfully destroys category'
     end
 
     context 'when trying to destroy a locked category' do
       let(:category_id) { locked_category.to_global_id.to_s }
+
+      it 'does not trigger an internal event' do
+        expect { post_graphql_mutation(mutation, current_user: current_user) }
+          .not_to trigger_internal_events('delete_security_category')
+      end
 
       it 'returns an error and does not destroy the category' do
         mutation = graphql_mutation(:security_category_destroy, arguments)
@@ -155,6 +175,25 @@ RSpec.describe 'Mutation.securityCategoryDestroy', feature_category: :security_a
       let(:category_id) { editable_attributes_category.to_global_id.to_s }
 
       it_behaves_like 'successfully destroys category', :editable_attributes_category
+    end
+
+    context 'when destroying a template category' do
+      let_it_be(:template_category) do
+        create(:security_category, namespace: namespace, name: 'Application',
+          editable_state: :editable_attributes, template_type: :application)
+      end
+
+      let(:category_id) { template_category.to_global_id.to_s }
+
+      it 'triggers an internal event labelled with the template type' do
+        expect { post_graphql_mutation(mutation, current_user: current_user) }
+          .to trigger_internal_events('delete_security_category').with(
+            category: 'Mutations::Security::Categories::Destroy',
+            user: current_user,
+            namespace: namespace,
+            additional_properties: { label: 'application' }
+          )
+      end
     end
 
     context 'when category has multiple attributes' do

@@ -9,8 +9,13 @@ RSpec.describe 'getting merge request listings (EE) nested in a project', featur
   let_it_be(:current_user) { create(:user) }
 
   let_it_be(:merge_request_a) { create(:merge_request, :unique_branches, source_project: project) }
-  let_it_be(:merge_request_b) { create(:merge_request, :closed, :unique_branches, source_project: project) }
-  let_it_be(:merge_request_c) { create(:merge_request, :closed, :unique_branches, source_project: project) }
+  let_it_be(:merge_request_b) do
+    create(:merge_request, :skip_diff_creation, :closed, :unique_branches, source_project: project)
+  end
+
+  let_it_be(:merge_request_c) do
+    create(:merge_request, :skip_diff_creation, :closed, :unique_branches, source_project: project)
+  end
 
   let(:results) { graphql_data.dig('project', 'mergeRequests', 'nodes') }
 
@@ -60,6 +65,25 @@ RSpec.describe 'getting merge request listings (EE) nested in a project', featur
           'approvalsRequired' => 5
         }
       ])
+    end
+  end
+
+  context 'when requesting approved on a merge request with diff commits' do
+    let_it_be(:diff_commit) do
+      create(:merge_request_diff_commit, merge_request_diff: merge_request_a.merge_request_diff)
+    end
+
+    let(:search_params) { { iids: [merge_request_a.iid.to_s] } }
+    let(:requested_fields) { [:approved] }
+
+    def diff_commit_queries
+      ActiveRecord::QueryRecorder.new { execute_query }.log
+        .grep(/SELECT "merge_request_diff_commits"\.\* FROM "merge_request_diff_commits"/)
+    end
+
+    it 'does not preload the diff commits' do
+      expect(diff_commit_queries).to be_empty
+      expect(results).to eq([{ 'approved' => true }])
     end
   end
 end

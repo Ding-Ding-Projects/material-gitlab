@@ -16,19 +16,25 @@ module API
       before { check_if_backoff_required! }
 
       resource :runners do
+        helpers ::API::Ci::Helpers::JobRequest
+
         desc 'Create a runner' do
-          detail 'Creates a runner.'
+          detail 'Creates a runner with a runner registration token. Runner registration tokens are deprecated and ' \
+            'disabled by default in GitLab 17.0 and later. If registration with runner registration tokens is ' \
+            'disabled in the instance, project, or group settings, returns `410 Gone`. Use `POST /user/runners` to ' \
+            'create runners instead.'
           tags ['ci_runners']
           success Entities::Ci::RunnerRegistrationDetails
-          failure [[400, 'Bad Request'], [403, 'Forbidden'], [410, 'Gone']]
+          failure [[400, 'Bad Request'], [403, 'Invalid runner registration token'], [410, 'Runner registration disabled']]
         end
         params do
-          requires :token, type: String, desc: 'Registration token'
-          optional :description, type: String, desc: 'Description of the runner'
-          optional :maintainer_note, type: String, desc: 'Deprecated: see `maintenance_note`'
+          requires :token, type: String, desc: 'Registration token.'
+          optional :description, type: String, desc: 'Description of the runner.'
+          optional :maintainer_note, type: String, desc: 'Free-form maintenance notes for the runner. Deprecated. Use `maintenance_note` instead.'
           optional :maintenance_note, type: String,
-            desc: 'Free-form maintenance notes for the runner (1024 characters)'
-          optional :info, type: Hash, desc: "Runner's metadata" do
+            desc: 'Free-form maintenance notes for the runner (1024 characters).'
+          optional :info, type: Hash,
+            desc: "Runner's metadata. Accepts the keys `name`, `version`, `revision`, `platform`, and `architecture`." do
             optional :name, type: String, desc: "Runner's name"
             optional :version, type: String, desc: "Runner's version"
             optional :revision, type: String, desc: "Runner's revision"
@@ -36,18 +42,16 @@ module API
             optional :architecture, type: String, desc: "Runner's architecture"
           end
           optional :active, type: Boolean,
-            desc: 'Deprecated: Use `paused` instead. Specifies if the runner is allowed ' \
-                  'to receive new jobs'
-          optional :paused, type: Boolean, desc: 'Specifies if the runner should ignore new jobs'
-          optional :locked, type: Boolean, desc: 'Specifies if the runner should be locked for the current project'
+            desc: 'If `true`, the runner is allowed to receive new jobs. Deprecated. Use `paused` instead.'
+          optional :paused, type: Boolean, desc: 'If `true`, the runner ignores new jobs.'
+          optional :locked, type: Boolean, desc: 'If `true`, the runner is locked for the current project.'
           optional :access_level, type: String, values: ::Ci::Runner.access_levels.keys,
-            desc: 'The access level of the runner'
-          optional :run_untagged, type: Boolean, desc: 'Specifies if the runner should handle untagged jobs'
+            desc: 'Access level of the runner.'
+          optional :run_untagged, type: Boolean, desc: 'If `true`, the runner handles untagged jobs.'
           optional :tag_list, type: Array[String], coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce,
-            desc: 'A list of runner tags'
+            desc: 'List of runner tags.'
           optional :maximum_timeout, type: Integer,
-            desc: 'Maximum timeout that limits the amount of time (in seconds) ' \
-                  'that runners can run jobs'
+            desc: 'Maximum time, in seconds, that runners can spend running a job.'
           mutually_exclusive :maintainer_note, :maintenance_note
           mutually_exclusive :active, :paused
         end
@@ -74,6 +78,8 @@ module API
 
           @runner = result.payload[:runner]
           if @runner.persisted?
+            set_current_organization_from_runner(@runner)
+
             present @runner, with: Entities::Ci::RunnerRegistrationDetails
           else
             render_validation_error!(@runner)
@@ -81,14 +87,14 @@ module API
         end
 
         desc 'Delete a registered runner' do
-          detail 'Deletes a specified registered runner.'
+          detail 'Deletes a registered runner by using its authentication token.'
           summary "Delete a runner by authentication token"
           success code: 204, message: 'Resource deleted'
           failure [[403, 'Forbidden']]
           tags ['ci_runners']
         end
         params do
-          requires :token, type: String, desc: "The runner's authentication token"
+          requires :token, type: String, desc: 'Authentication token of the runner.'
         end
         route_setting :authorization, skip_granular_token_authorization: :runner_token_auth
         delete '/', urgency: :low, feature_category: :runner_core do
@@ -100,14 +106,15 @@ module API
         end
 
         desc 'Delete a registered runner manager' do
+          detail 'Deletes a runner manager identified by the runner authentication token and system ID.'
           summary 'Internal endpoint that deletes a runner manager by authentication token and system ID.'
           success code: 204, message: 'Runner manager was deleted'
           failure [[400, 'Bad Request'], [403, 'Forbidden'], [404, 'Not Found']]
           tags ['ci_runners']
         end
         params do
-          requires :token, type: String, desc: "The runner's authentication token"
-          requires :system_id, type: String, desc: "The runner's system identifier."
+          requires :token, type: String, desc: 'Authentication token of the runner.'
+          requires :system_id, type: String, desc: 'System identifier of the runner.'
         end
         route_setting :authorization, skip_granular_token_authorization: :runner_token_auth
         delete '/managers', urgency: :low, feature_category: :fleet_visibility do
@@ -128,12 +135,13 @@ module API
         desc 'Verify authentication for a registered runner' do
           detail 'Verifies authentication for a registered runner.'
           success code: 200, model: Entities::Ci::RunnerRegistrationDetails, message: 'Credentials are valid'
-          failure [[403, 'Forbidden'], [422, 'Runner is orphaned']]
+          failure [[403, 'Credentials are invalid'], [422, 'Runner is orphaned']]
           tags ['ci_runners']
         end
         params do
-          requires :token, type: String, desc: "The runner's authentication token"
-          optional :system_id, type: String, desc: "The runner's system identifier"
+          requires :token, type: String, desc: 'Authentication token of the runner.'
+          optional :system_id, type: String, desc: 'System identifier of the runner. Must be provided if `token` starts with `glrt-`.'
+          use :runner_info_params
         end
         route_setting :authorization, skip_granular_token_authorization: :runner_token_auth
         post '/verify', urgency: :low, feature_category: :runner_core do
@@ -150,7 +158,8 @@ module API
           tags ['ci_runners']
         end
         params do
-          requires :token, type: String, desc: 'The current authentication token of the runner'
+          requires :token, type: String, desc: 'Authentication token of the runner.'
+          use :runner_info_params
         end
         route_setting :authorization, skip_granular_token_authorization: :runner_token_auth
         post '/reset_authentication_token', urgency: :low, feature_category: :runner_core do
@@ -170,11 +179,11 @@ module API
 
           desc 'Discover Job Router information' do
             detail 'Discovers Job Router information for a runner. You must provide a valid runner ' \
-              'authentication token.'
+              'authentication token. This feature was introduced in GitLab 18.7.'
             success Entities::Ci::JobRouter::DiscoveryInformation
             failure [
               { code: 403, message: '403 Forbidden' },
-              { code: 501, message: '501 Not Implemented' }
+              { code: 501, message: 'Job Router is not available' }
             ]
             tags ['ci_runners']
           end
@@ -228,7 +237,7 @@ module API
 
         route_setting :authorization, skip_granular_token_authorization: :runner_token_auth
         post '/request', urgency: :low, feature_category: :continuous_integration do
-          check_rate_limit!(:runner_jobs_request_api, scope: [Gitlab::CryptoHelper.sha256(params[:token])], user: nil)
+          check_rate_limit!(:runner_jobs_request_api, scope: { runner_token_sha: Gitlab::CryptoHelper.sha256(params[:token]) }, user: nil)
 
           authenticate_runner!(creation_state: :finished)
 
@@ -239,6 +248,7 @@ module API
         end
 
         desc 'Update a job' do
+          detail 'Updates the state and other attributes of a job. Used by runners while executing a job.'
           success [
             { code: 200, message: 'Job was updated' },
             { code: 202, message: 'Update accepted' }
@@ -250,22 +260,27 @@ module API
           tags ['jobs']
         end
         params do
-          requires :token, type: String, desc: "Job's authentication token"
-          requires :id, type: Integer, desc: "Job's ID"
-          optional :state, type: String, desc: "Job's status: running, success, failed"
-          optional :checksum, type: String, desc: "Job's trace CRC32 checksum"
-          optional :failure_reason, type: String, desc: "Job's failure_reason"
-          optional :output, type: Hash, desc: 'Build log state' do
-            optional :checksum, type: String, desc: "Job's trace CRC32 checksum"
-            optional :bytesize, type: Integer, desc: "Job's trace size in bytes"
+          optional :token, type: String, desc: 'Authentication token of the job. Required unless the `Job-Scoped-Runner-Token` header is sent.'
+          requires :id, type: Integer, desc: 'ID of the job.'
+          optional :state, type: String, desc: 'Status of the job: `running`, `success`, or `failed`.'
+          optional :checksum, type: String, desc: 'CRC32 checksum of the job trace.'
+          optional :failure_reason, type: String, desc: 'Failure reason of the job.'
+          optional :output, type: Hash, desc: 'Build log state.' do
+            optional :checksum, type: String, desc: 'CRC32 checksum of the job trace.'
+            optional :bytesize, type: Integer, desc: "Size of the job's trace output, in bytes."
           end
-          optional :exit_code, type: Integer, desc: "Job's exit code"
+          optional :exit_code, type: Integer, desc: 'Exit code of the job.'
+          optional :runtime_environment_key, type: String, limit: ::Ci::RuntimeEnvironment::ENVIRONMENT_KEY_MAX_LENGTH,
+            desc: "Runtime environment key emitted by the runner on job suspension"
         end
         route_setting :authorization, skip_granular_token_authorization: :job_token_auth
         put '/:id', urgency: :low, feature_category: :continuous_integration do
-          check_rate_limit!(:runner_jobs_api, scope: [Gitlab::CryptoHelper.sha256(job_token)], user: nil)
+          # Same error Grape returns for a missing required parameter
+          error!('token is missing', 400) unless params.key?(:token) || job_scoped_runner_token.present?
 
-          job = authenticate_job!(heartbeat_runner: true, fail_on_expired_token: true)
+          check_rate_limit!(:runner_jobs_api, scope: { job_token_sha: Gitlab::CryptoHelper.sha256(job_credential) }, user: nil)
+
+          job = authenticate_job!(heartbeat_runner: true, fail_on_expired_token: true, accept_job_scoped_runner_token: true)
 
           Gitlab::Metrics.add_event(:update_build)
 
@@ -281,7 +296,35 @@ module API
           end
         end
 
-        desc 'Append a patch to the job trace' do
+        desc 'Get the runtime environment key for a job' do
+          detail 'Retrieves the runtime environment key linked to a job, if the job is resuming a suspended environment.'
+          success code: 200, model: Entities::Ci::RuntimeEnvironmentKey
+          failure [[403, 'Forbidden'],
+            [404, 'Not found'],
+            [429, 'Too Many Requests']]
+          tags ['jobs']
+        end
+        params do
+          requires :id, type: Integer, desc: 'ID of the job.'
+          optional :token, type: String, desc: 'Authentication token of the job.' # token can also be present in header
+        end
+        route_setting :authorization, skip_granular_token_authorization: :job_token_auth
+        get '/:id/runtime_environment_key', urgency: :low, feature_category: :runner_core do
+          check_rate_limit!(:runner_jobs_api, scope: { job_token_sha: Gitlab::CryptoHelper.sha256(job_token) }, user: nil)
+
+          job = authenticate_job!
+
+          not_found! unless ::Feature.enabled?(:ci_suspendable_environment_runner_routing, job.project,
+            type: :gitlab_com_derisk)
+
+          not_found!('Runtime environment key') unless
+            job.job_runtime_environment&.runtime_environment&.environment_key
+
+          present job, with: Entities::Ci::RuntimeEnvironmentKey
+        end
+
+        desc 'Update the trace of a job' do
+          detail 'Updates the trace of a job by appending a chunk of log output. Used by runners while executing a job.'
           success code: 202, message: 'Trace was patched'
           failure [[400, 'Missing Content-Range header'],
             [403, 'Forbidden'],
@@ -290,15 +333,15 @@ module API
           tags ['jobs']
         end
         params do
-          requires :id, type: Integer, desc: "Job's ID"
-          optional :token, type: String, desc: "Job's authentication token" # token can also be present in header
-          optional :debug_trace, type: Boolean, desc: 'Enable or disable the debug trace'
+          requires :id, type: Integer, desc: 'ID of the job.'
+          optional :token, type: String, desc: 'Authentication token of the job.' # token can also be present in header
+          optional :debug_trace, type: Boolean, desc: 'If `true`, enables debug tracing for the job.'
         end
         route_setting :authorization, skip_granular_token_authorization: :job_token_auth
         patch '/:id/trace', urgency: :low, feature_category: :continuous_integration do
-          check_rate_limit!(:runner_jobs_patch_trace_api, scope: [Gitlab::CryptoHelper.sha256(job_token)], user: nil)
+          check_rate_limit!(:runner_jobs_patch_trace_api, scope: { job_token_sha: Gitlab::CryptoHelper.sha256(job_credential) }, user: nil)
 
-          job = authenticate_job!(heartbeat_runner: true, fail_on_expired_token: true)
+          job = authenticate_job!(heartbeat_runner: true, fail_on_expired_token: true, accept_job_scoped_runner_token: true)
 
           error!('400 Missing header Content-Range', 400) unless request.headers.key?('Content-Range')
           content_range = request.headers['Content-Range']
@@ -308,9 +351,7 @@ module API
             .new(job, content_range: content_range, debug_trace: debug_trace)
             .execute(request.body.read)
 
-          if result.status == 403
-            break error!('403 Forbidden', 403)
-          end
+          break error!('403 Forbidden', 403) if result.status == 403
 
           if result.status == 416
             break error!('416 Range Not Satisfiable', 416, { 'Range' => "0-#{result.stream_size}" })
@@ -334,21 +375,21 @@ module API
           tags ['jobs']
         end
         params do
-          requires :id, type: Integer, desc: "Job's ID"
-          optional :token, type: String, desc: "Job's authentication token" # token can also be present in header
+          requires :id, type: Integer, desc: 'ID of the job.'
+          optional :token, type: String, desc: 'Authentication token of the job.' # token can also be present in header
 
           # NOTE:
           # In current runner, filesize parameter would be empty here. This is because archive is streamed by runner,
           # so the archive size is not known ahead of time. Streaming is done to not use additional I/O on
           # Runner to first save, and then send via Network.
-          optional :filesize, type: Integer, desc: 'Size of artifact file'
+          optional :filesize, type: Integer, desc: 'Size of the artifact file.'
 
-          optional :artifact_type, type: String, desc: 'The type of artifact',
+          optional :artifact_type, type: String, desc: 'Type of artifact.',
             default: 'archive', values: ::Ci::JobArtifact.file_types.keys
         end
         route_setting :authorization, skip_granular_token_authorization: :job_token_auth
         post '/:id/artifacts/authorize', feature_category: :job_artifacts, urgency: :low do
-          check_rate_limit!(:runner_jobs_api, scope: [Gitlab::CryptoHelper.sha256(job_token)], user: nil)
+          check_rate_limit!(:runner_jobs_api, scope: { job_token_sha: Gitlab::CryptoHelper.sha256(job_token) }, user: nil)
 
           not_allowed! unless Gitlab.config.artifacts.enabled
           require_gitlab_workhorse!
@@ -372,16 +413,17 @@ module API
           failure [[400, 'Bad request'],
             [403, 'Forbidden'],
             [405, 'Artifacts support not enabled'],
+            [409, 'Conflict'],
             [413, 'File too large'],
             [429, 'Too Many Requests']]
           tags ['jobs']
         end
         params do
-          requires :id, type: Integer, desc: "Job's ID"
+          requires :id, type: Integer, desc: 'ID of the job.'
           requires :file, type: ::API::Validations::Types::WorkhorseFile, desc: "The artifact file to store (generated by Multipart middleware)", documentation: { type: 'file' }
-          optional :token, type: String, desc: "Job's authentication token" # token can also be present in header
+          optional :token, type: String, desc: 'Authentication token of the job.' # token can also be present in header
           optional :expire_in, type: String, desc: 'Specify when artifact should expire'
-          optional :artifact_type, type: String, desc: 'The type of artifact',
+          optional :artifact_type, type: String, desc: 'Type of artifact.',
             default: 'archive', values: ::Ci::JobArtifact.file_types.keys
           optional :artifact_format, type: String, desc: 'The format of artifact',
             default: 'zip', values: ::Ci::JobArtifact.file_formats.keys
@@ -390,7 +432,7 @@ module API
         end
         route_setting :authorization, skip_granular_token_authorization: :job_token_auth
         post '/:id/artifacts', feature_category: :job_artifacts, urgency: :low do
-          check_rate_limit!(:runner_jobs_api, scope: [Gitlab::CryptoHelper.sha256(job_token)], user: nil)
+          check_rate_limit!(:runner_jobs_api, scope: { job_token_sha: Gitlab::CryptoHelper.sha256(job_token) }, user: nil)
 
           not_allowed! unless Gitlab.config.artifacts.enabled
           require_gitlab_workhorse!
@@ -414,6 +456,7 @@ module API
 
         desc 'Download job artifacts' do
           detail 'Downloads artifacts for a specified job.'
+          produces %w[application/octet-stream]
           success [
             { code: 200, message: 'Download allowed' },
             { code: 302, message: 'Found' }
@@ -425,16 +468,19 @@ module API
           tags ['jobs']
         end
         params do
-          requires :id, type: Integer, desc: "Job's ID"
-          optional :token, type: String, desc: "Job's authentication token" # token can also be present in header
-          optional :direct_download, default: false, type: Boolean, desc: 'Perform direct download from remote storage instead of proxying artifacts'
+          requires :id, type: Integer, desc: 'ID of the job.'
+          optional :token, type: String, desc: 'Authentication token of the job.' # token can also be present in header
+          optional :direct_download, default: false, type: Boolean, desc: 'If `true`, performs a direct download of artifacts from remote storage instead of proxying them.'
+          optional :download_mode, type: String, values: %w[proxy direct],
+            desc: 'Requested download transfer mode (`proxy` or `direct`). Only honored when allowed by the ' \
+              'object storage configuration.'
         end
         route_setting :authentication, job_token_allowed: true
         route_setting :authorization, job_token_policies: :read_jobs,
           allow_public_access_for_enabled_project_features: [:repository, :builds],
           skip_granular_token_authorization: :job_token_auth
         get '/:id/artifacts', feature_category: :job_artifacts do
-          check_rate_limit!(:runner_jobs_api, scope: [Gitlab::CryptoHelper.sha256(job_token)], user: nil)
+          check_rate_limit!(:runner_jobs_api, scope: { job_token_sha: Gitlab::CryptoHelper.sha256(job_token) }, user: nil)
 
           authenticate_job_via_dependent_job!
           authorize_job_token_policies!(current_job.project)
@@ -442,7 +488,8 @@ module API
           not_found! unless current_job.artifacts_file&.exists?
 
           audit_download(current_job, current_job.artifacts_file.filename)
-          present_artifacts_file!(current_job.artifacts_file, supports_direct_download: params[:direct_download])
+          present_artifacts_file!(current_job.artifacts_file,
+            supports_direct_download: params[:direct_download] || params[:download_mode] == 'direct')
         end
       end
     end

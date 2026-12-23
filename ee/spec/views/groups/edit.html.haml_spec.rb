@@ -4,12 +4,9 @@ require 'spec_helper'
 
 RSpec.describe 'groups/edit.html.haml', feature_category: :groups_and_projects do
   let_it_be(:user) { create(:user) }
-
-  let(:group) { create(:group) }
+  let_it_be_with_refind(:group) { create(:group, owners: user) }
 
   before do
-    group.add_owner(user)
-
     assign(:group, group)
     allow(view).to receive(:current_user) { user }
   end
@@ -31,7 +28,7 @@ RSpec.describe 'groups/edit.html.haml', feature_category: :groups_and_projects d
         render
 
         expect(rendered).to render_template('groups/settings/_ip_restriction')
-        expect(rendered).not_to have_field('group_ip_restriction_ranges', type: :hidden)
+        expect(rendered).to have_no_field('group_ip_restriction_ranges', type: :hidden)
       end
     end
 
@@ -64,7 +61,7 @@ RSpec.describe 'groups/edit.html.haml', feature_category: :groups_and_projects d
     end
 
     context 'subgroup' do
-      let(:group) { create(:group, :nested) }
+      let(:group) { create(:group, :nested, owners: user) }
 
       it_behaves_like 'does not render ip_restriction setting'
     end
@@ -129,7 +126,7 @@ RSpec.describe 'groups/edit.html.haml', feature_category: :groups_and_projects d
         render
 
         expect(rendered).to render_template('groups/settings/_allowed_email_domain')
-        expect(rendered).not_to have_field('group_allowed_email_domains_list')
+        expect(rendered).to have_no_field('group_allowed_email_domains_list')
       end
     end
 
@@ -160,7 +157,7 @@ RSpec.describe 'groups/edit.html.haml', feature_category: :groups_and_projects d
       end
 
       context 'subgroup' do
-        let(:group) { create(:group, :nested) }
+        let(:group) { create(:group, :nested, owners: user) }
 
         it_behaves_like 'does not render allowed_email_domain setting'
       end
@@ -172,13 +169,13 @@ RSpec.describe 'groups/edit.html.haml', feature_category: :groups_and_projects d
   end
 
   context 'when rendering for a user that is not an owner', feature_category: :permissions do
-    before do
+    before_all do
       group.add_guest(user)
     end
 
     subject { render }
 
-    it { is_expected.not_to have_text(_('Delete group')) }
+    it { is_expected.to have_no_text(_('Delete group')) }
 
     context 'when the user can remove groups' do
       before do

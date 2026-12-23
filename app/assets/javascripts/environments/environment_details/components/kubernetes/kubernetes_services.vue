@@ -81,9 +81,6 @@ export default {
       this.$emit('select-item', item);
     },
   },
-  i18n: {
-    servicesTitle: s__('Environment|Services'),
-  },
   SERVICES_TABLE_FIELDS,
   SERVICES_LIMIT_PER_PAGE,
 };
@@ -91,7 +88,7 @@ export default {
 <template>
   <gl-tab>
     <template #title>
-      {{ $options.i18n.servicesTitle }}
+      {{ s__('Environment|Services') }}
       <gl-badge class="gl-tab-counter-badge">{{ servicesItems.length }}</gl-badge>
     </template>
 

@@ -1,7 +1,8 @@
 ---
 stage: Plan
-group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Planning Views
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
+description: List a project's issue boards with the GraphQL API.
 title: Identify issue boards by using GraphQL
 ---
 
@@ -46,7 +47,7 @@ You can use GraphiQL to list the issue boards for a project.
    }
    ```
 
-1. Select **Play**.
+1. Select {{< external-ui text="Play" >}}.
 
 To view one of these issue boards, copy a numeric identifier from the output.
 For example, if the identifier is `7174622`, use this URL to go to the issue board:

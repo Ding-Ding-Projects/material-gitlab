@@ -67,10 +67,12 @@ describe('Package Additional metadata', () => {
   const findAdditionalMetadataLoader = () => wrapper.findComponent(AdditionalMetadataLoader);
   const findPackageMetadataAlert = () => wrapper.findComponent(GlAlert);
 
-  it('renders the loading container when loading', () => {
-    mountComponent();
+  describe('when loading', () => {
+    it('renders the loading container', () => {
+      mountComponent();
 
-    expect(findAdditionalMetadataLoader().exists()).toBe(true);
+      expect(findAdditionalMetadataLoader().exists()).toBe(true);
+    });
   });
 
   it('does not render the loading container once resolved', async () => {
@@ -99,7 +101,7 @@ describe('Package Additional metadata', () => {
     expect(Sentry.captureException).toHaveBeenCalled();
   });
 
-  it.each`
+  describe.each`
     packageEntity      | visible  | packageType
     ${mavenPackage}    | ${true}  | ${PACKAGE_TYPE_MAVEN}
     ${conanPackage}    | ${true}  | ${PACKAGE_TYPE_CONAN}
@@ -107,9 +109,8 @@ describe('Package Additional metadata', () => {
     ${composerPackage} | ${true}  | ${PACKAGE_TYPE_COMPOSER}
     ${pypiPackage}     | ${true}  | ${PACKAGE_TYPE_PYPI}
     ${npmPackage}      | ${false} | ${PACKAGE_TYPE_NPM}
-  `(
-    `component visibility is $visible when the package is $packageType`,
-    async ({ packageEntity, visible, packageType }) => {
+  `('when the package is $packageType', ({ packageEntity, visible, packageType }) => {
+    beforeEach(async () => {
       const resolved = packageMetadataQuery(packageType);
       const resolver = jest.fn().mockResolvedValue(resolved);
 
@@ -117,13 +118,15 @@ describe('Package Additional metadata', () => {
 
       await waitForPromises();
       await nextTick();
+    });
 
+    it(`component visibility is ${visible}`, () => {
       expect(findMainArea().exists()).toBe(visible);
       expect(findComponentIs().exists()).toBe(visible);
 
       if (visible) {
         expect(findComponentIs().props('packageMetadata')).toEqual(packageEntity.metadata);
       }
-    },
-  );
+    });
+  });
 });

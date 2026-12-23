@@ -54,16 +54,20 @@ export default {
         const shouldUpdatePendingUserMessage =
           pendingUserMessageIndex > -1 &&
           state.messages[pendingUserMessageIndex].content === newMessageData.content;
-        if (shouldUpdatePendingUserMessage) {
-          // We update the existing USER message object instead of pushing a new one
-          state.messages.splice(pendingUserMessageIndex, 1, {
-            ...state.messages[pendingUserMessageIndex],
-            ...newMessageData,
-          });
-        } else if (userMessageExists) {
+        // The requestId match must win over the pending-content match: a retry's
+        // checkpoint replay re-sends earlier user messages, and one with the same
+        // content would otherwise consume the pending placeholder, leaving the
+        // placeholder behind as a duplicate turn once the resent message arrives.
+        if (userMessageExists) {
           // We update the existing USER message object instead of pushing a new one
           state.messages.splice(userMessageWithRequestIdIndex, 1, {
             ...state.messages[userMessageWithRequestIdIndex],
+            ...newMessageData,
+          });
+        } else if (shouldUpdatePendingUserMessage) {
+          // We update the existing USER message object instead of pushing a new one
+          state.messages.splice(pendingUserMessageIndex, 1, {
+            ...state.messages[pendingUserMessageIndex],
             ...newMessageData,
           });
         } else {

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe ::Gitlab::Seeders::Ci::DailyBuildGroupReportResult do
+RSpec.describe ::Gitlab::Seeders::Ci::DailyBuildGroupReportResult, feature_category: :code_testing do
   let_it_be(:group) { create(:group) }
   let_it_be(:project) { create(:project, :repository, group: group) }
   let_it_be(:pipeline) { create(:ci_pipeline, project: project) }

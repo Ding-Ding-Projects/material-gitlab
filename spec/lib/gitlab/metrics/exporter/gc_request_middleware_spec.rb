@@ -3,7 +3,7 @@
 require 'fast_spec_helper'
 
 RSpec.describe Gitlab::Metrics::Exporter::GcRequestMiddleware do
-  let(:app) { double(:app) }
+  let(:app) { instance_double(Proc) }
   let(:env) { {} }
 
   subject(:middleware) { described_class.new(app) }

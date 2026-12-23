@@ -83,6 +83,13 @@ To disable Lefthook temporarily, you can set the `LEFTHOOK` environment variable
 LEFTHOOK=0 git push ...
 ```
 
+### Concurrent pushes from several worktrees
+
+The `danger` pre-push check recreates the local `danger_base` and `danger_head` branches,
+which all worktrees of a repository share. It therefore runs under a lock in the common Git
+directory, and concurrent pushes from several worktrees wait for each other. If a push waits
+for more than five minutes (`LEFTHOOK_LOCK_TIMEOUT`, in seconds), it fails and prints the lock to remove.
+
 ### Run Lefthook hooks manually
 
 You can run the `pre-commit`, `pre-push`, and `auto-fix` hooks manually. For example:
@@ -127,6 +134,37 @@ pre-push:
 
 For more information, check out [Lefthook documentation Skipping commands section](https://github.com/evilmartians/lefthook/blob/master/docs/configuration.md#skip).
 
+### Skip or run a check in the Rails checks group
+
+Some `pre-push` checks that boot Rails, for example `graphql_docs`, are jobs in the `rails-checks` group
+of [`lefthook.yml`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/lefthook.yml). They are not in the `commands` section.
+The group boots Rails one time, then runs the Rake task of each check in the group that matches your changes.
+
+To skip a check in this group, add its name to `exclude_tags` in `lefthook-local.yml`:
+
+```yaml
+pre-push:
+  exclude_tags:
+    - graphql_docs
+```
+
+You can also set `LEFTHOOK_EXCLUDE=graphql_docs` when you push.
+
+Do not add the checks of this group to the `commands` section of `lefthook-local.yml`.
+If you do, every push fails with this error:
+
+```plaintext
+graphql_docs: either `run`,`script`, or `group` must be provided for a job
+```
+
+To run one check of this group alone, run its Rake task. For example:
+
+```shell
+bundle exec rake gitlab:graphql:docs:check
+```
+
+The command `lefthook run pre-push --commands graphql_docs` does not run the check.
+
 ## Database migrations
 
 See the dedicated [Database Migrations Style Guide](../migration_style_guide.md).
@@ -142,6 +180,8 @@ See the dedicated [SCSS Style Guide](../fe_guide/style/scss.md).
 ## Ruby
 
 See the dedicated [Ruby Style Guide](../backend/ruby_style_guide.md).
+
+To fix a failing unused code check, see [unused code detection with Keela](../unused_code.md).
 
 ## Go
 
@@ -185,7 +225,7 @@ Consider the following guidelines when offering examples:
 
 - First, offer the "Bad" example, and then the "Good" one.
 - When only one bad case and one good case is given, use the same code block.
-- When more than one bad case or one good case is offered, use separated code
+- When more than one bad case or one good case is offered, use separate code
   blocks for each. With many examples being presented, a clear separation helps
   the reader to go directly to the good part. Consider offering an explanation
   (for example, a comment, or a link to a resource) on why something is bad

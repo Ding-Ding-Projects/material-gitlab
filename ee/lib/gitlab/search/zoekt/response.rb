@@ -62,6 +62,18 @@ module Gitlab
           @match_count ||= result['Files']&.sum { |x| x['LineMatches']&.count.to_i }.to_i
         end
 
+        def aggregations
+          result[:Aggregations]
+        end
+
+        def language_aggregation
+          aggregations&.dig(:Counts, ::Search::Zoekt::SearchRequest::LANGUAGE_AGGREGATION)
+        end
+
+        def aggregations_truncated?
+          aggregations&.dig(:Truncated) == true
+        end
+
         def each_file
           files = result[:Files] || []
 

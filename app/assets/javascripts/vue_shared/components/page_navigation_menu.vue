@@ -1,4 +1,5 @@
 <script>
+import { uniqueId } from 'lodash-es';
 import { s__ } from '~/locale';
 import { getScrollingElement } from '~/lib/utils/panels';
 import {
@@ -34,6 +35,7 @@ export default {
   },
   data() {
     return {
+      titleId: uniqueId('page-nav-title-'),
       activeSection: null,
       scrollingElement: null,
       scrollRafId: null,
@@ -44,7 +46,7 @@ export default {
     this.setInitialActiveSection();
     this.initScrollTracking();
   },
-  beforeDestroy() {
+  beforeUnmount() {
     if (this.scrollingElement) {
       this.scrollingElement.removeEventListener('scroll', this.onScroll);
     }
@@ -117,10 +119,10 @@ export default {
 </script>
 
 <template>
-  <nav class="gl-sticky gl-top-5">
-    <h4 class="gl-mb-4 gl-text-sm gl-text-subtle">
+  <nav class="gl-sticky gl-top-5" :aria-labelledby="titleId">
+    <p :id="titleId" class="gl-mb-4 gl-text-sm gl-font-bold gl-text-subtle">
       {{ title }}
-    </h4>
+    </p>
     <ul class="gl-border-l gl-m-0 gl-list-none gl-border-l-2 gl-border-default gl-p-0">
       <li v-for="item in items" :key="item.id" class="gl-mb-2">
         <a

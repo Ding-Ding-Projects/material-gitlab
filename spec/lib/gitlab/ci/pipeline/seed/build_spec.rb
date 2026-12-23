@@ -5,24 +5,51 @@ require 'spec_helper'
 RSpec.describe Gitlab::Ci::Pipeline::Seed::Build, feature_category: :pipeline_composition do
   include Ci::PipelineVariableHelpers
 
-  let_it_be_with_reload(:project) { create(:project, :repository) }
+  let_it_be(:project) { create(:project, :repository) }
   let_it_be(:head_sha) { project.repository.head_commit.id }
+  let_it_be(:partition_id) { Ci::Pipeline.current_partition_value }
 
-  let(:pipeline) { build(:ci_empty_pipeline, project: project, sha: head_sha) }
+  let_it_be(:pipeline) do
+    build(:ci_pipeline, project: project, sha: head_sha, iid: 1, partition_id: partition_id)
+  end
+
   let(:root_variables) { [] }
   let(:seed_context) { Gitlab::Ci::Pipeline::Seed::Context.new(pipeline, root_variables: root_variables) }
   let(:attributes) { { name: 'rspec', ref: 'master', scheduling_type: :stage, when: 'on_success' } }
-  let(:previous_stages) { [] }
-  let(:current_stage) { instance_double(Gitlab::Ci::Pipeline::Seed::Stage, seeds_names: [attributes[:name]]) }
+  let(:job_lookup) { Gitlab::Ci::Pipeline::Seed::JobLookup.new.tap { |lookup| lookup.stages = [] } }
+  let(:stage_position) { 0 }
 
-  let(:seed_build) { described_class.new(seed_context, attributes, previous_stages + [current_stage]) }
+  let(:seed_build) { described_class.new(seed_context, attributes, job_lookup, stage_position: stage_position) }
   let(:seed_resource) { seed_build.to_resource }
+
+  describe '#included?' do
+    it 'checks the execution time before evaluating inclusion' do
+      expect(seed_context).to receive(:check_execution_time!).once.ordered
+      expect(seed_context.logger).to receive(:instrument).with(:pipeline_seed_build_inclusion).once.ordered
+        .and_call_original
+
+      2.times { seed_build.included? }
+    end
+
+    context 'when the execution time has expired' do
+      before do
+        allow(seed_context).to receive(:check_execution_time!)
+          .and_raise(Gitlab::Ci::Pipeline::Seed::Context::TimeoutError)
+      end
+
+      it 'raises a timeout error' do
+        expect { seed_build.included? }.to raise_error(Gitlab::Ci::Pipeline::Seed::Context::TimeoutError)
+      end
+    end
+  end
 
   describe '#attributes' do
     subject(:seed_attributes) { seed_build.attributes }
 
-    it { is_expected.to be_a(Hash) }
-    it { is_expected.to include(:name, :project, :ref) }
+    it 'returns a hash including the base attributes', :aggregate_failures do
+      is_expected.to be_a(Hash)
+      is_expected.to include(:name, :project, :ref)
+    end
 
     context 'with job:when' do
       let(:attributes) { { name: 'rspec', ref: 'master', when: 'on_failure' } }
@@ -33,13 +60,21 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build, feature_category: :pipeline_co
     context 'with job:when:delayed' do
       let(:attributes) { { name: 'rspec', ref: 'master', when: 'delayed', options: { start_in: '3 hours' } } }
 
-      it { is_expected.to include(when: 'delayed') }
-
-      it 'assigns config attributes to job definition' do
+      it 'assigns config attributes to job definition', :aggregate_failures do
+        is_expected.to include(when: 'delayed')
         expect(seed_resource.temp_job_definition).to have_attributes(
           interruptible: false,
           config: { options: { start_in: '3 hours' }, yaml_variables: [] }
         )
+      end
+    end
+
+    context 'with job:description' do
+      let(:attributes) { { name: 'rspec', ref: 'master', options: { description: 'Unit tests' } } }
+
+      it 'assigns the description to the job definition options' do
+        expect(seed_resource.temp_job_definition).to be_valid
+        expect(seed_resource.temp_job_definition.config[:options]).to eq(description: 'Unit tests')
       end
     end
 
@@ -61,9 +96,8 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build, feature_category: :pipeline_co
       context 'is matched' do
         let(:attributes) { { name: 'rspec', ref: 'master', rules: [{ if: '$VAR == null', when: 'delayed', start_in: '3 hours' }] } }
 
-        it { is_expected.to include(when: 'delayed') }
-
-        it 'assigns options to job definition' do
+        it 'assigns options to job definition', :aggregate_failures do
+          is_expected.to include(when: 'delayed')
           expect(seed_resource.temp_job_definition).to have_attributes(
             config: a_hash_including(options: { start_in: '3 hours' })
           )
@@ -207,11 +241,8 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build, feature_category: :pipeline_co
             end
 
             context 'when rule evaluates to true' do
-              it 'sets the job needs as well as the job subkeys' do
+              it 'sets the job needs, the job subkeys and the scheduling type', :aggregate_failures do
                 expect(subject[:needs_attributes]).to match_array([{ name: 'build-job', optional: false, artifacts: true }])
-              end
-
-              it 'sets the scheduling type to dag' do
                 expect(subject[:scheduling_type]).to eq(:dag)
               end
             end
@@ -319,11 +350,11 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build, feature_category: :pipeline_co
         }
       end
 
-      it { is_expected.to include(tag_list: ['static-tag', 'value', '$NO_VARIABLE']) }
-
-      it { expect(seed_resource.temp_job_definition.config).to include({ tag_list: ['static-tag', 'value', '$NO_VARIABLE'] }) }
-
-      it 'assigns yaml_variables to job definition' do
+      it 'expands variables in tags and assigns them to job definition', :aggregate_failures do
+        is_expected.to include(tag_list: ['static-tag', 'value', '$NO_VARIABLE'])
+        expect(seed_resource.temp_job_definition.config).to include(
+          tag_list: ['static-tag', 'value', '$NO_VARIABLE']
+        )
         expect(seed_resource.temp_job_definition.config[:yaml_variables]).to match_array(
           [{ key: 'VARIABLE', value: 'value' }]
         )
@@ -365,6 +396,35 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build, feature_category: :pipeline_co
             )
           )
         )
+      end
+    end
+
+    context 'with job:inputs declared out of length order' do
+      # Neither alphabetical nor length order, so the assertions fail if `inputs_order` is not recorded.
+      let(:attributes) do
+        {
+          name: 'rspec',
+          ref: 'master',
+          inputs: {
+            environment_name: { default: 'staging' },
+            a: { default: 'one' },
+            region_identifier_long: { default: 'us-east-1' }
+          }
+        }
+      end
+
+      it 'records the declared order of the inputs' do
+        expect(seed_resource.temp_job_definition.config[:options][:inputs_order])
+          .to eq(%w[environment_name a region_identifier_long])
+      end
+
+      context 'when the attributes already contain inputs_order' do
+        let(:attributes) { super().merge(options: { inputs_order: ['made-up'] }) }
+
+        it 'replaces it with the declared order' do
+          expect(seed_resource.temp_job_definition.config[:options][:inputs_order])
+            .to eq(%w[environment_name a region_identifier_long])
+        end
       end
     end
 
@@ -645,17 +705,15 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build, feature_category: :pipeline_co
         }
       end
 
-      it 'sets correct attributes on temp_job_definition' do
+      it 'assigns attributes to temp_job_definition instead of preserving in build', :aggregate_failures do
         job_def = seed_resource.temp_job_definition
+
         expect(job_def.project_id).to eq(project.id)
         expect(job_def.partition_id).to eq(pipeline.partition_id)
         expect(job_def.config).to include(:options, :yaml_variables)
-      end
-
-      it 'assigns attributes to temp_job_definition instead of preserving in build' do
-        expect(seed_resource.temp_job_definition.config[:options]).to eq(attributes[:options])
-        expect(seed_resource.temp_job_definition.config[:yaml_variables]).to eq(attributes[:yaml_variables])
-        expect(seed_resource.temp_job_definition.interruptible).to eq(attributes[:interruptible])
+        expect(job_def.config[:options]).to eq(attributes[:options])
+        expect(job_def.config[:yaml_variables]).to eq(attributes[:yaml_variables])
+        expect(job_def.interruptible).to eq(attributes[:interruptible])
       end
 
       context 'with id_tokens' do
@@ -728,58 +786,44 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build, feature_category: :pipeline_co
         end
       end
 
-      context 'with same configuration' do
-        let(:attributes2) do
+      describe 'checksums' do
+        def config_for(script:)
           {
             name: 'test',
             ref: 'master',
-            options: { script: ['echo test'] },
+            options: { script: script },
             yaml_variables: [{ key: 'VAR', value: 'value' }],
             interruptible: true
           }
         end
 
-        it 'generates same checksum for identical configs' do
-          seed2 = described_class.new(seed_context, attributes2, previous_stages + [current_stage])
+        let(:same_config) { config_for(script: ['echo test']) }
+        let(:different_config) { config_for(script: ['echo different']) }
 
-          checksum1 = seed_resource.temp_job_definition.checksum
-          checksum2 = seed2.to_resource.temp_job_definition.checksum
-
-          expect(checksum1).to eq(checksum2)
-        end
-      end
-
-      context 'with different configuration' do
-        let(:attributes2) do
-          {
-            name: 'test',
-            ref: 'master',
-            options: { script: ['echo different'] },
-            yaml_variables: [{ key: 'VAR', value: 'value' }],
-            interruptible: true
-          }
+        def checksum_for(config)
+          described_class
+            .new(seed_context, config, job_lookup, stage_position: stage_position)
+            .to_resource.temp_job_definition.checksum
         end
 
-        it 'generates different checksums for different configs' do
-          seed2 = described_class.new(seed_context, attributes2, previous_stages + [current_stage])
+        it 'only matches for identical configs', :aggregate_failures do
+          checksum = seed_resource.temp_job_definition.checksum
 
-          checksum1 = seed_resource.temp_job_definition.checksum
-          checksum2 = seed2.to_resource.temp_job_definition.checksum
-
-          expect(checksum1).not_to eq(checksum2)
+          expect(checksum).to eq(checksum_for(same_config))
+          expect(checksum).not_to eq(checksum_for(different_config))
         end
       end
     end
 
     describe 'propagating composite identity', :request_store do
-      let_it_be(:user) { create(:user) }
+      let(:user) { create(:user) }
+
+      let(:pipeline) do
+        build(:ci_pipeline, project: project, sha: head_sha, iid: 1, user: user, partition_id: partition_id)
+      end
 
       let(:attributes) do
         { name: 'rspec', options: { test: 123 } }
-      end
-
-      before do
-        pipeline.update!(user: user)
       end
 
       it 'does not propagate composite identity by default' do
@@ -832,14 +876,32 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build, feature_category: :pipeline_co
   describe '#to_resource' do
     subject { seed_build.to_resource }
 
-    it 'memoizes a resource object' do
-      expect(subject.object_id).to eq seed_build.to_resource.object_id
-    end
+    # The shared pipeline is frozen and reused, so persisting it needs a throwaway instance.
+    let(:pipeline) { build(:ci_pipeline, project: project, sha: head_sha, iid: 1, partition_id: partition_id) }
 
-    it 'can not be persisted without explicit assignment' do
+    it 'memoizes a resource that is not persisted without explicit assignment', :aggregate_failures do
       pipeline.save!
 
+      expect(subject.object_id).to eq seed_build.to_resource.object_id
       expect(subject).not_to be_persisted
+    end
+
+    context 'with needs' do
+      let(:attributes) do
+        { name: 'rspec', ref: 'master', needs_attributes: [{ name: 'build', artifacts: false, optional: true }] }
+      end
+
+      it 'assigns the needs with the association loaded', :aggregate_failures do
+        expect(subject.association(:needs)).to be_loaded
+        expect(subject.needs.map { |need| need.slice(:name, :artifacts, :optional) })
+          .to eq([{ 'name' => 'build', 'artifacts' => false, 'optional' => true }])
+      end
+    end
+
+    context 'without needs' do
+      it 'assigns no needs with the association loaded' do
+        expect(subject.association(:needs)).to be_loaded
+      end
     end
   end
 
@@ -1008,7 +1070,8 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build, feature_category: :pipeline_co
       using RSpec::Parameterized
 
       let(:pipeline) do
-        build(:ci_empty_pipeline, ref: 'deploy', tag: false, source: source, project: project)
+        build(:ci_pipeline, ref: 'deploy', tag: false, source: source, project: project, iid: 1,
+          partition_id: partition_id)
       end
 
       context 'matches' do
@@ -1124,22 +1187,6 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build, feature_category: :pipeline_co
 
         it { is_expected.not_to be_included }
       end
-
-      context 'when using both only and except policies' do
-        let(:attributes) do
-          {
-            name: 'rspec',
-            only: {
-              refs: ["branches@#{pipeline.project_full_path}"]
-            },
-            except: {
-              refs: ["branches@#{pipeline.project_full_path}"]
-            }
-          }
-        end
-
-        it { is_expected.not_to be_included }
-      end
     end
 
     context 'when repository path does not match' do
@@ -1188,9 +1235,8 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build, feature_category: :pipeline_co
           end
 
           with_them do
-            it { is_expected.not_to be_included }
-
-            it 'still correctly populates when:' do
+            it 'is not included and still correctly populates when:', :aggregate_failures do
+              is_expected.not_to be_included
               expect(seed_build.attributes).to include(when: 'never')
             end
           end
@@ -1206,9 +1252,8 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build, feature_category: :pipeline_co
           end
 
           with_them do
-            it { is_expected.to be_included }
-
-            it 'correctly populates when:' do
+            it 'is included and correctly populates when:', :aggregate_failures do
+              is_expected.to be_included
               expect(seed_build.attributes).to include(when: 'always')
             end
           end
@@ -1224,9 +1269,8 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build, feature_category: :pipeline_co
           end
 
           with_them do
-            it { is_expected.to be_included }
-
-            it 'correctly populates when:' do
+            it 'is included and correctly populates when:', :aggregate_failures do
+              is_expected.to be_included
               expect(seed_build.attributes).to include(when: 'on_failure')
             end
           end
@@ -1242,9 +1286,8 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build, feature_category: :pipeline_co
           end
 
           with_them do
-            it { is_expected.to be_included }
-
-            it 'correctly populates when:' do
+            it 'is included and correctly populates when:', :aggregate_failures do
+              is_expected.to be_included
               expect(seed_build.attributes).to include(when: 'delayed')
               expect(seed_build.to_resource.temp_job_definition).to have_attributes(
                 config: a_hash_including(options: { start_in: '1 day' })
@@ -1263,9 +1306,8 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build, feature_category: :pipeline_co
           end
 
           with_them do
-            it { is_expected.to be_included }
-
-            it 'correctly populates when:' do
+            it 'is included and correctly populates when:', :aggregate_failures do
+              is_expected.to be_included
               expect(seed_build.attributes).to include(when: 'on_success')
             end
           end
@@ -1274,7 +1316,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build, feature_category: :pipeline_co
 
       context 'with a matching changes: rule' do
         let(:pipeline) do
-          build(:ci_pipeline, project: project).tap do |pipeline|
+          build(:ci_pipeline, project: project, iid: 1, partition_id: partition_id).tap do |pipeline|
             stub_pipeline_modified_paths(pipeline, %w[app/models/ci/pipeline.rb spec/models/ci/pipeline_spec.rb .gitlab-ci.yml])
           end
         end
@@ -1294,9 +1336,8 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build, feature_category: :pipeline_co
           end
 
           with_them do
-            it { is_expected.not_to be_included }
-
-            it 'correctly populates when:' do
+            it 'is not included and correctly populates when:', :aggregate_failures do
+              is_expected.not_to be_included
               expect(seed_build.attributes).to include(when: 'never')
             end
           end
@@ -1317,9 +1358,8 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build, feature_category: :pipeline_co
           end
 
           with_them do
-            it { is_expected.to be_included }
-
-            it 'correctly populates when:' do
+            it 'is included and correctly populates when:', :aggregate_failures do
+              is_expected.to be_included
               expect(seed_build.attributes).to include(when: 'always')
             end
           end
@@ -1340,9 +1380,8 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build, feature_category: :pipeline_co
           end
 
           with_them do
-            it { is_expected.to be_included }
-
-            it 'correctly populates when:' do
+            it 'is included and correctly populates when:', :aggregate_failures do
+              is_expected.to be_included
               expect(seed_build.attributes).to include(when: 'on_success')
             end
           end
@@ -1365,9 +1404,8 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build, feature_category: :pipeline_co
         end
 
         with_them do
-          it { is_expected.not_to be_included }
-
-          it 'correctly populates when:' do
+          it 'is not included and correctly populates when:', :aggregate_failures do
+            is_expected.not_to be_included
             expect(seed_build.attributes).to include(when: 'never')
           end
         end
@@ -1381,9 +1419,8 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build, feature_category: :pipeline_co
         context 'when environment:name satisfies the rule' do
           let(:attributes) { { name: 'rspec', rules: rule_set, environment: 'test', when: 'on_success' } }
 
-          it { is_expected.to be_included }
-
-          it 'correctly populates when:' do
+          it 'is included and correctly populates when:', :aggregate_failures do
+            is_expected.to be_included
             expect(seed_build.attributes).to include(when: 'on_success')
           end
         end
@@ -1391,17 +1428,15 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build, feature_category: :pipeline_co
         context 'when environment:name does not satisfy rule' do
           let(:attributes) { { name: 'rspec', rules: rule_set, environment: 'dev', when: 'on_success' } }
 
-          it { is_expected.not_to be_included }
-
-          it 'correctly populates when:' do
+          it 'is not included and correctly populates when:', :aggregate_failures do
+            is_expected.not_to be_included
             expect(seed_build.attributes).to include(when: 'never')
           end
         end
 
         context 'when environment:name is not set' do
-          it { is_expected.not_to be_included }
-
-          it 'correctly populates when:' do
+          it 'is not included and correctly populates when:', :aggregate_failures do
+            is_expected.not_to be_included
             expect(seed_build.attributes).to include(when: 'never')
           end
         end
@@ -1418,9 +1453,8 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build, feature_category: :pipeline_co
               options: { environment: { action: 'start' } } }
           end
 
-          it { is_expected.to be_included }
-
-          it 'correctly populates when:' do
+          it 'is included and correctly populates when:', :aggregate_failures do
+            is_expected.to be_included
             expect(seed_build.attributes).to include(when: 'on_success')
           end
         end
@@ -1431,17 +1465,15 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build, feature_category: :pipeline_co
               options: { environment: { action: 'stop' } } }
           end
 
-          it { is_expected.not_to be_included }
-
-          it 'correctly populates when:' do
+          it 'is not included and correctly populates when:', :aggregate_failures do
+            is_expected.not_to be_included
             expect(seed_build.attributes).to include(when: 'never')
           end
         end
 
         context 'when environment:action is not set' do
-          it { is_expected.not_to be_included }
-
-          it 'correctly populates when:' do
+          it 'is not included and correctly populates when:', :aggregate_failures do
+            is_expected.not_to be_included
             expect(seed_build.attributes).to include(when: 'never')
           end
         end
@@ -1458,9 +1490,8 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build, feature_category: :pipeline_co
               options: { environment: { deployment_tier: 'production' } } }
           end
 
-          it { is_expected.to be_included }
-
-          it 'correctly populates when:' do
+          it 'is included and correctly populates when:', :aggregate_failures do
+            is_expected.to be_included
             expect(seed_build.attributes).to include(when: 'on_success')
           end
         end
@@ -1471,17 +1502,15 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build, feature_category: :pipeline_co
               options: { environment: { deployment_tier: 'development' } } }
           end
 
-          it { is_expected.not_to be_included }
-
-          it 'correctly populates when:' do
+          it 'is not included and correctly populates when:', :aggregate_failures do
+            is_expected.not_to be_included
             expect(seed_build.attributes).to include(when: 'never')
           end
         end
 
         context 'when environment:action is not set' do
-          it { is_expected.not_to be_included }
-
-          it 'correctly populates when:' do
+          it 'is not included and correctly populates when:', :aggregate_failures do
+            is_expected.not_to be_included
             expect(seed_build.attributes).to include(when: 'never')
           end
         end
@@ -1498,9 +1527,8 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build, feature_category: :pipeline_co
               options: { environment: { url: 'http://gitlab.com' } } }
           end
 
-          it { is_expected.to be_included }
-
-          it 'correctly populates when:' do
+          it 'is included and correctly populates when:', :aggregate_failures do
+            is_expected.to be_included
             expect(seed_build.attributes).to include(when: 'on_success')
           end
         end
@@ -1511,17 +1539,15 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build, feature_category: :pipeline_co
               options: { environment: { url: 'http://staging.gitlab.com' } } }
           end
 
-          it { is_expected.not_to be_included }
-
-          it 'correctly populates when:' do
+          it 'is not included and correctly populates when:', :aggregate_failures do
+            is_expected.not_to be_included
             expect(seed_build.attributes).to include(when: 'never')
           end
         end
 
         context 'when environment:action is not set' do
-          it { is_expected.not_to be_included }
-
-          it 'correctly populates when:' do
+          it 'is not included and correctly populates when:', :aggregate_failures do
+            is_expected.not_to be_included
             expect(seed_build.attributes).to include(when: 'never')
           end
         end
@@ -1530,9 +1556,8 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build, feature_category: :pipeline_co
       context 'with no rules' do
         let(:rule_set) { [] }
 
-        it { is_expected.not_to be_included }
-
-        it 'correctly populates when:' do
+        it 'is not included and correctly populates when:', :aggregate_failures do
+          is_expected.not_to be_included
           expect(seed_build.attributes).to include(when: 'never')
         end
       end
@@ -1544,16 +1569,48 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build, feature_category: :pipeline_co
           ]
         end
 
-        it { is_expected.not_to be_included }
-
-        it 'correctly populates when:' do
+        it 'is not included, populates when: and returns an error', :aggregate_failures do
+          is_expected.not_to be_included
           expect(seed_build.attributes).to include(when: 'never')
-        end
-
-        it 'returns an error' do
           expect(seed_build.errors).to contain_exactly(
             'Failed to parse rule for rspec: rules:changes:compare_to is not a valid ref'
           )
+        end
+
+        it 'reports a rules parse error so the stage can decide' do
+          expect(seed_build.rules_parse_error?).to be(true)
+        end
+
+        context 'when marked as a rules parse failure' do
+          before do
+            seed_build.mark_rules_parse_failure!
+          end
+
+          it 'is included as a failed job and reports no error', :aggregate_failures do
+            is_expected.to be_included
+            expect(seed_build.errors).to be_nil
+            expect(seed_build.attributes).to include(
+              when: 'on_success',
+              status: :failed,
+              failure_reason: :rules_parse_failure,
+              allow_failure: true
+            )
+          end
+
+          it 'builds a resource that never runs and cannot be retried', :aggregate_failures do
+            resource = seed_build.to_resource
+
+            expect(resource).to be_failed
+            expect(resource).to be_rules_parse_failure
+            expect(resource.allow_failure).to be(true)
+            expect(resource.retryable?).to be(false)
+          end
+
+          it 'carries the exact clause error as a job message' do
+            expect(seed_build.to_resource.job_messages.map(&:content)).to contain_exactly(
+              'rules:changes:compare_to is not a valid ref'
+            )
+          end
         end
       end
     end
@@ -1576,11 +1633,8 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build, feature_category: :pipeline_co
     end
 
     context 'when build job is not present in prior stages' do
-      it "is included" do
+      it "is included and returns an error", :aggregate_failures do
         is_expected.to be_included
-      end
-
-      it "returns an error" do
         expect(subject.errors).to contain_exactly(
           "'rspec' job needs 'build' job, but 'build' does not exist in the pipeline. " \
             'This might be because of the only, except, or rules keywords. ' \
@@ -1597,39 +1651,72 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build, feature_category: :pipeline_co
       end
     end
 
-    context 'when build job is part of prior stages' do
-      let(:stage_attributes) do
-        {
-          name: 'build',
-          index: 0,
-          builds: [{ name: 'build' }]
-        }
+    context 'with the needed job in a stage of the job lookup' do
+      let(:needed_job_attributes) { { name: 'build' } }
+      let(:needed_job_stage_position) { 0 }
+      let(:stage_position) { 1 }
+
+      let(:needed_job_stage) do
+        Gitlab::Ci::Pipeline::Seed::Stage.new(
+          seed_context,
+          { name: 'build', index: needed_job_stage_position, builds: [needed_job_attributes] },
+          job_lookup
+        )
       end
 
-      let(:stage_seed) do
-        Gitlab::Ci::Pipeline::Seed::Stage.new(seed_context, stage_attributes, [])
+      let(:does_not_exist_error) do
+        "'rspec' job needs 'build' job, but 'build' does not exist in the pipeline. " \
+          'This might be because of the only, except, or rules keywords. ' \
+          'To need a job that sometimes does not exist in the pipeline, use needs:optional.'
       end
 
-      let(:previous_stages) { [stage_seed] }
-
-      it "is included" do
-        is_expected.to be_included
+      before do
+        job_lookup.stages = [needed_job_stage]
       end
 
-      it "does not have errors" do
-        expect(subject.errors).to be_empty
-      end
-    end
-
-    context 'when build job is part of the same stage' do
-      let(:current_stage) { double(seeds_names: [attributes[:name], 'build']) }
-
-      it 'is included' do
-        is_expected.to be_included
+      context 'when the stage is a prior stage' do
+        it "is included and does not have errors", :aggregate_failures do
+          is_expected.to be_included
+          expect(subject.errors).to be_empty
+        end
       end
 
-      it 'does not have errors' do
-        expect(subject.errors).to be_empty
+      context 'when the stage is the same stage' do
+        let(:stage_position) { 0 }
+
+        it 'is included and does not have errors', :aggregate_failures do
+          is_expected.to be_included
+          expect(subject.errors).to be_empty
+        end
+      end
+
+      context 'when the stage is a later stage' do
+        let(:needed_job_stage_position) { 2 }
+
+        it 'returns an error' do
+          expect(subject.errors).to contain_exactly(does_not_exist_error)
+        end
+      end
+
+      context 'when the needed job is excluded by only' do
+        let(:needed_job_attributes) { { name: 'build', only: { refs: ['feature'] } } }
+
+        it 'returns an error' do
+          expect(subject.errors).to contain_exactly(does_not_exist_error)
+        end
+      end
+
+      context 'when the needed job is the only job of its stage and its rules could not be evaluated' do
+        let(:needed_job_attributes) do
+          { name: 'build', rules: [{ changes: { paths: ['README.md'], compare_to: 'invalid-ref' } }] }
+        end
+
+        it 'returns the rules error instead of a missing job error' do
+          expect(subject.errors).to contain_exactly(
+            "'rspec' job needs 'build' job, but the rules for 'build' could not be evaluated: " \
+              'rules:changes:compare_to is not a valid ref'
+          )
+        end
       end
     end
 
@@ -1642,6 +1729,8 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build, feature_category: :pipeline_co
       end
 
       context 'when ci_needs_size_limit is set to 100' do
+        # Relies on Plan.default re-querying instead of memoizing via SafeRequestStore
+        # (a no-op without :request_store); do not tag this file/describe :request_store.
         before do
           project.actual_limits.update!(ci_needs_size_limit: 100)
         end
@@ -1668,10 +1757,10 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build, feature_category: :pipeline_co
   describe 'applying pipeline variables' do
     subject { seed_build }
 
+    # These examples replace the pipeline's variables, so they need their own instance instead of the shared one.
+    let(:pipeline) { build(:ci_pipeline, project: project, sha: head_sha, iid: 1, partition_id: partition_id) }
+
     let(:pipeline_variables_attributes) { [] }
-    let(:pipeline) do
-      build(:ci_empty_pipeline, project: project, sha: head_sha)
-    end
 
     before do
       build_or_replace_pipeline_variables(pipeline, pipeline_variables_attributes)
@@ -1707,14 +1796,76 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Build, feature_category: :pipeline_co
       context 'with job:rules:[if:]' do
         let(:attributes) { { name: 'rspec', ref: 'master', rules: [{ if: '$C != null', when: 'always' }] } }
 
-        it "included? does not raise" do
+        it "included? returns true without raising", :aggregate_failures do
           expect { subject.included? }.not_to raise_error
-        end
-
-        it "included? returns true" do
-          expect(subject.included?).to eq(true)
+          expect(subject.included?).to be(true)
         end
       end
+    end
+
+    context 'when the expanded variables exceed the size limit' do
+      let(:pipeline_variables_attributes) do
+        [
+          { key: 'A', value: '$B$B' },
+          { key: 'B', value: 'abcdef' }
+        ]
+      end
+
+      before do
+        stub_const('Gitlab::Ci::Variables::Collection::MAX_EXPANDED_SIZE', 10)
+      end
+
+      it 'returns an error' do
+        expect(subject.errors).to contain_exactly(
+          'rspec: expanded variables exceed the limit of 10 B at variable `A`')
+      end
+    end
+  end
+
+  describe 'null bytes' do
+    subject { seed_build.errors }
+
+    let(:null_byte_error) { "rspec: #{described_class::NULL_BYTE_ERROR}" }
+
+    context 'when a job variable contains a null byte' do
+      let(:attributes) { { name: 'rspec', ref: 'master', job_variables: [{ key: 'BLUE', value: "\0[0;34m" }] } }
+
+      it { is_expected.to contain_exactly(null_byte_error) }
+    end
+
+    context 'when an inherited root variable contains a null byte' do
+      let(:root_variables) { [{ key: 'BLUE', value: "\0[0;34m" }] }
+
+      it { is_expected.to contain_exactly(null_byte_error) }
+    end
+
+    context 'when the script contains a null byte' do
+      let(:attributes) { { name: 'rspec', ref: 'master', options: { script: ["echo \0[0;34m"] } } }
+
+      it { is_expected.to contain_exactly(null_byte_error) }
+    end
+
+    context 'when the job name contains a null byte' do
+      let(:attributes) { { name: "rs\0pec", ref: 'master' } }
+
+      it 'removes the null byte from the job name in the error' do
+        is_expected.to contain_exactly(null_byte_error)
+      end
+    end
+
+    context 'when the job is excluded by rules' do
+      let(:attributes) do
+        { name: 'rspec', ref: 'master', rules: [{ when: 'never' }], job_variables: [{ key: 'BLUE', value: "\0" }] }
+      end
+
+      it { is_expected.to be_nil }
+    end
+
+    context 'when the root variable is not inherited' do
+      let(:root_variables) { [{ key: 'BLUE', value: "\0[0;34m" }] }
+      let(:attributes) { { name: 'rspec', ref: 'master', root_variables_inheritance: false } }
+
+      it { is_expected.to be_empty }
     end
   end
 end

@@ -16,7 +16,7 @@ RSpec.describe 'CI shared runner limits', :with_trial_types, feature_category: :
   let_it_be(:namespace) { group }
   let_it_be_with_reload(:project) { create(:project, :repository, namespace: group, shared_runners_enabled: true) }
   let_it_be_with_reload(:pipeline) do
-    create(:ci_empty_pipeline, project: project, sha: project.commit.sha, ref: 'master')
+    create(:ci_pipeline, project: project, sha: project.commit.sha, ref: 'master')
   end
 
   let_it_be_with_reload(:job) { create(:ci_build, pipeline: pipeline) }
@@ -129,7 +129,7 @@ RSpec.describe 'CI shared runner limits', :with_trial_types, feature_category: :
       end
 
       let_it_be_with_reload(:pipeline) do
-        create(:ci_empty_pipeline, project: subproject, sha: subproject.commit.sha, ref: 'master')
+        create(:ci_pipeline, project: subproject, sha: subproject.commit.sha, ref: 'master')
       end
 
       let_it_be_with_reload(:job) { create(:ci_build, pipeline: pipeline) }

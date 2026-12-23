@@ -38,7 +38,7 @@ module Analytics
       end
 
       def filtered_system_dashboards
-        dashboards = SystemDashboardsLoader.all
+        dashboards = SystemDashboardsLoader.all.select { |dashboard| can_read?(dashboard) }
         return dashboards unless @params[:search].present?
 
         query = @params[:search].downcase
@@ -47,6 +47,10 @@ module Analytics
 
       def authorized?
         Ability.allowed?(@current_user, :read_system_dashboard, @organization)
+      end
+
+      def can_read?(dashboard)
+        Ability.allowed?(@current_user, :read_system_dashboard, dashboard)
       end
     end
   end

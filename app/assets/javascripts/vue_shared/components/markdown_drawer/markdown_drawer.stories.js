@@ -4,7 +4,7 @@ import MarkdownDrawer from './markdown_drawer.vue';
 
 export default {
   component: MarkdownDrawer,
-  title: 'vue_shared/markdown_drawer',
+  title: 'vue_shared/components/markdown_drawer/markdown_drawer',
   parameters: {
     mirage: {
       timing: 1000,

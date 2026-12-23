@@ -37,6 +37,8 @@ RSpec.describe Projects::GoogleCloud::DeploymentsController, feature_category: :
       it 'returns not found on GET request' do
         urls_list.each do |url|
           unauthorized_members.each do |unauthorized_member|
+            sign_in(unauthorized_member)
+
             get url
 
             expect(response).to have_gitlab_http_status(:not_found)
@@ -45,7 +47,7 @@ RSpec.describe Projects::GoogleCloud::DeploymentsController, feature_category: :
               action: 'error_invalid_user',
               label: nil,
               project: project,
-              user: nil
+              user: unauthorized_member
             )
           end
         end

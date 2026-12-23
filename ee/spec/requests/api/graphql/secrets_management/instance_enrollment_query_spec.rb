@@ -54,19 +54,6 @@ RSpec.describe 'Querying instance secrets manager enrollment', feature_category:
       end
     end
 
-    context 'when enrollment feature flag is disabled' do
-      let_it_be(:current_user) { create(:admin) }
-
-      before do
-        stub_feature_flags(secrets_manager_instance_enrollment: false)
-      end
-
-      it 'returns a resource not available error' do
-        post_graphql(query, current_user: current_user)
-        expect_graphql_errors_to_include("you don't have permission")
-      end
-    end
-
     context 'when current user is an admin' do
       let_it_be(:current_user) { create(:admin) }
 

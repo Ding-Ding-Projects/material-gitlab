@@ -5,7 +5,7 @@ FactoryBot.define do
     project
     author factory: :user
 
-    date_range { (5.days.ago..Time.zone.today) }
+    date_range { 5.days.ago..Time.zone.today }
     format { :csv }
 
     trait :with_csv_file do

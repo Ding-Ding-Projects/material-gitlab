@@ -10,8 +10,15 @@ module GitlabSubscriptions
         namespace :internal do
           namespace :gitlab_subscriptions do
             resource :users do
-              desc 'Get a single user' do
+              desc 'Retrieve a single user' do
+                detail 'Retrieves a single user. Used by the Customers Portal.'
                 success Entities::Internal::User
+                failure [
+                  { code: 400, message: 'Bad request' },
+                  { code: 401, message: 'Unauthorized' },
+                  { code: 404, message: 'Not found' }
+                ]
+                tags %w[users]
               end
 
               params do
@@ -27,8 +34,15 @@ module GitlabSubscriptions
                 present user, with: Entities::Internal::User
               end
 
-              desc "Update a user's credit_card_validation" do
+              desc 'Update the credit card validation for a user' do
+                detail 'Updates the credit card validation record for a specified user. Used by the Customers Portal.'
                 success ::API::Entities::BasicSuccess
+                failure [
+                  { code: 400, message: 'Bad request' },
+                  { code: 401, message: 'Unauthorized' },
+                  { code: 404, message: 'Not found' }
+                ]
+                tags %w[users]
               end
               params do
                 requires :user_id, type: String, desc: 'The ID or username of the user'
@@ -69,8 +83,14 @@ module GitlabSubscriptions
                 not_found!('Namespace') unless @namespace.present?
               end
 
-              desc 'Returns the permissions that the user has in this namespace' do
+              desc 'Retrieve user permissions' do
+                detail 'Retrieves the permissions for a specified user in a namespace. Used by the Customers Portal.'
                 success Entities::Internal::Namespaces::UserPermissions
+                failure [
+                  { code: 401, message: 'Unauthorized' },
+                  { code: 404, message: 'Not found' }
+                ]
+                tags %w[users]
               end
               route_setting :authorization, skip_granular_token_authorization: :subscription_portal_jwt_auth
               get ":namespace_id/user_permissions/:user_id" do
@@ -78,7 +98,37 @@ module GitlabSubscriptions
 
                 not_found!('User') unless user.present?
 
-                present :edit_billing, user.can?(:edit_billing, @namespace)
+                present :edit_billing, Ability.allowed?(user, :edit_billing, @namespace)
+              end
+            end
+
+            resource :organizations do
+              desc 'Retrieve organization user permissions' do
+                detail 'Retrieves the permissions for a specified user in an organization. ' \
+                  'Used by the Customers Portal.'
+                success Entities::Internal::Namespaces::UserPermissions
+                failure [
+                  { code: 400, message: 'Bad request' },
+                  { code: 401, message: 'Unauthorized' },
+                  { code: 404, message: 'Not found' }
+                ]
+                tags %w[users]
+              end
+              params do
+                requires :organization_id, type: Integer, desc: 'The ID of the organization'
+                requires :user_id, type: Integer, desc: 'The ID of the user'
+              end
+              route_setting :authorization, skip_granular_token_authorization: :subscription_portal_jwt_auth
+              get ':organization_id/user_permissions/:user_id' do
+                organization = ::Organizations::Organization.find_by_id(params[:organization_id])
+
+                not_found!('Organization') unless organization
+
+                user = User.find_by_id(params[:user_id])
+
+                not_found!('User') unless user
+
+                present :edit_billing, Ability.allowed?(user, :edit_billing, organization)
               end
             end
           end

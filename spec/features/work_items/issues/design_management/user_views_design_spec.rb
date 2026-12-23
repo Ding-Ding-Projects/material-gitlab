@@ -57,7 +57,7 @@ RSpec.describe 'User views issue designs', :js, feature_category: :design_manage
       add_diff_note_emoji(note, AwardEmoji::THUMBS_UP)
 
       expect(page.find("li#note_#{note.id} .awards"))
-        .to have_selector(%(button[title="You reacted with :#{AwardEmoji::THUMBS_UP}:"]))
+        .to have_css(%(button[title="You reacted with :#{AwardEmoji::THUMBS_UP}:"]))
     end
 
     it 'allows user to remove emoji reaction from a comment' do
@@ -71,7 +71,7 @@ RSpec.describe 'User views issue designs', :js, feature_category: :design_manage
       remove_diff_note_emoji(note, AwardEmoji::THUMBS_UP)
 
       # Only award emoji that was present has been removed
-      expect(page.find("li#note_#{note.id}")).not_to have_selector('.awards')
+      expect(page.find("li#note_#{note.id}")).to have_no_css('.awards')
     end
   end
 
@@ -79,24 +79,24 @@ RSpec.describe 'User views issue designs', :js, feature_category: :design_manage
     click_link design.filename
 
     page.within(find('.js-design-header')) do
-      expect(page).to have_content(design.filename)
+      expect(page).to have_text(design.filename)
     end
 
-    expect(page).to have_selector('.js-design-image')
+    expect(page).to have_css('.js-design-image')
   end
 
   it 'shows a design without notes' do
     empty_discussion_message = "Click on the image where you'd like to add a new comment."
     click_link design_without_notes.filename
 
-    expect(page).not_to have_selector('.image-notes .design-note .note-text')
-    expect(find_by_testid('new-discussion-disclaimer')).to have_content(empty_discussion_message)
+    expect(page).to have_no_css('.image-notes .design-note .note-text')
+    expect(find_by_testid('new-discussion-disclaimer')).to have_text(empty_discussion_message)
   end
 
   it 'shows a comment within design' do
     click_link design.filename
 
-    expect(page.find('.image-notes .design-note .note-text')).to have_content(note.note)
+    expect(page.find('.image-notes .design-note .note-text')).to have_text(note.note)
   end
 
   it 'highlights the current user in a comment' do
@@ -105,7 +105,7 @@ RSpec.describe 'User views issue designs', :js, feature_category: :design_manage
     add_reply("@#{user.username} comment")
 
     page.within(find('.image-notes')) do
-      expect(page).to have_selector '.gfm-project_member.current-user', text: user.username
+      expect(page).to have_css '.gfm-project_member.current-user', text: user.username
     end
   end
 
@@ -115,14 +115,14 @@ RSpec.describe 'User views issue designs', :js, feature_category: :design_manage
     add_reply('Reply to comment')
 
     page.within(find('.image-notes')) do
-      expect(page).to have_content('Reply to comment')
+      expect(page).to have_text('Reply to comment')
 
-      expect(find_by_testid('toggle-comments-wrapper')).to have_content('Collapse replies')
+      expect(find_by_testid('toggle-comments-wrapper')).to have_text('Collapse replies')
 
       find_by_testid('toggle-replies-button').click
 
-      expect(page).to have_selector('.gl-avatars-inline .gl-avatar-link')
-      expect(page).to have_content('1 reply')
+      expect(page).to have_css('.gl-avatars-inline .gl-avatar-link')
+      expect(page).to have_text('1 reply')
     end
   end
 
@@ -148,7 +148,7 @@ RSpec.describe 'User views issue designs', :js, feature_category: :design_manage
     end
 
     it 'check if svg is loading' do
-      expect(page).to have_selector(
+      expect(page).to have_css(
         ".js-design-image > img[alt='svg_without_attr.svg']",
         count: 1,
         visible: :hidden

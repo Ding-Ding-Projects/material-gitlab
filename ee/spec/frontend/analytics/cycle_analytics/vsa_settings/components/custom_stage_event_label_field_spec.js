@@ -28,13 +28,14 @@ describe('CustomStageEventLabelField', () => {
 
   const createWrapper = ({
     props = {},
+    provide = {},
     labelsResolver = jest.fn().mockResolvedValue(mockLabelsResponse),
   } = {}) => {
     const apolloProvider = createMockApollo([[getCustomStageLabels, labelsResolver]]);
 
     wrapper = shallowMountExtended(CustomStageEventLabelField, {
       apolloProvider,
-      provide: { groupPath: 'test' },
+      provide: { groupPath: 'test', ...provide },
       propsData: {
         ...defaultProps,
         ...props,
@@ -46,7 +47,7 @@ describe('CustomStageEventLabelField', () => {
   };
 
   const findEventLabelField = () =>
-    wrapper.findByTestId(`custom-stage-${eventType}-label-${index}`);
+    wrapper.findComponentByTestId(`custom-stage-${eventType}-label-${index}`);
   const findCollapsibleListbox = () => wrapper.findComponent(GlCollapsibleListbox);
   const findToggleButton = () => wrapper.findByTestId('listbox-toggle-btn');
 
@@ -56,10 +57,10 @@ describe('CustomStageEventLabelField', () => {
     });
 
     it('renders the form group', () => {
-      expect(findEventLabelField().attributes()).toMatchObject({
+      expect(findEventLabelField().props()).toMatchObject({
         label: defaultProps.fieldLabel,
-        state: 'true',
-        'invalid-feedback': '',
+        state: true,
+        invalidFeedback: '',
       });
 
       expect(findToggleButton().classes()).not.toContain('gl-shadow-inner-1-red-500');
@@ -77,13 +78,15 @@ describe('CustomStageEventLabelField', () => {
       expect(findCollapsibleListbox().props().selected).toBeNull();
     });
 
-    it('emits the `update-label` event when a label is selected', () => {
-      expect(wrapper.emitted('update-label')).toBeUndefined();
+    describe('when a label is selected', () => {
+      it('emits the `update-label` event', () => {
+        expect(wrapper.emitted('update-label')).toBeUndefined();
 
-      findCollapsibleListbox().vm.$emit('select', selectedLabel.id);
+        findCollapsibleListbox().vm.$emit('select', selectedLabel.id);
 
-      expect(wrapper.emitted('update-label')).toHaveLength(1);
-      expect(wrapper.emitted('update-label')[0]).toEqual([{ id: selectedLabel.id }]);
+        expect(wrapper.emitted('update-label')).toHaveLength(1);
+        expect(wrapper.emitted('update-label')[0]).toEqual([{ id: selectedLabel.id }]);
+      });
     });
   });
 
@@ -229,18 +232,42 @@ describe('CustomStageEventLabelField', () => {
   });
 
   describe('label query firing', () => {
-    it('fires the labels query when requiresLabel=true', async () => {
-      const labelsResolver = jest.fn().mockResolvedValue(mockLabelsResponse);
-      await createWrapper({ labelsResolver });
+    describe('when requiresLabel=true', () => {
+      let labelsResolver;
+      beforeEach(async () => {
+        labelsResolver = jest.fn().mockResolvedValue(mockLabelsResponse);
+        await createWrapper({ labelsResolver });
+      });
 
-      expect(labelsResolver).toHaveBeenCalledTimes(1);
+      it('fires the labels query', () => {
+        expect(labelsResolver).toHaveBeenCalledTimes(1);
+      });
     });
 
-    it('does not fire the labels query when requiresLabel=false', async () => {
-      const labelsResolver = jest.fn().mockResolvedValue(mockLabelsResponse);
-      await createWrapper({ props: { requiresLabel: false }, labelsResolver });
+    describe('when requiresLabel=false', () => {
+      let labelsResolver;
+      beforeEach(async () => {
+        labelsResolver = jest.fn().mockResolvedValue(mockLabelsResponse);
+        await createWrapper({ props: { requiresLabel: false }, labelsResolver });
+      });
 
-      expect(labelsResolver).not.toHaveBeenCalled();
+      it('does not fire the labels query', () => {
+        expect(labelsResolver).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('when there is no groupPath', () => {
+      let labelsResolver;
+      beforeEach(async () => {
+        labelsResolver = jest.fn().mockResolvedValue(mockLabelsResponse);
+        await createWrapper({ provide: { groupPath: undefined }, labelsResolver });
+      });
+
+      it('does not fire the labels query', () => {
+        expect(labelsResolver).not.toHaveBeenCalled();
+        expect(findCollapsibleListbox().props().items).toEqual([]);
+        expect(wrapper.emitted('error')).toBeUndefined();
+      });
     });
   });
 
@@ -258,7 +285,7 @@ describe('CustomStageEventLabelField', () => {
 
     it('sets the form group error state', () => {
       expect(findEventLabelField().attributes('state')).toBeUndefined();
-      expect(findEventLabelField().attributes('invalid-feedback')).toBe(labelError);
+      expect(findEventLabelField().props('invalidFeedback')).toBe(labelError);
     });
 
     it('sets the listbox toggle button error state', () => {

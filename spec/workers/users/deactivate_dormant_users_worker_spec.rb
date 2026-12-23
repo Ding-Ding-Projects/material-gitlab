@@ -86,6 +86,25 @@ RSpec.describe Users::DeactivateDormantUsersWorker, feature_category: :seat_cost
       end
     end
 
+    shared_examples 'selects only users that it can deactivate' do
+      it 'selects only users that it can deactivate', :freeze_time, :aggregate_failures do
+        period = Gitlab::CurrentSettings.deactivate_dormant_users_period
+        created_at = (User::MINIMUM_DAYS_CREATED + 1).days.ago
+
+        [nil, period.days.ago, (period - 1).days.ago].each do |last_activity_at|
+          [nil, period.days.ago, (period - 1).days.ago].each do |current_sign_in_at|
+            create(:user, created_at: created_at, last_activity_on: last_activity_at&.to_date,
+              current_sign_in_at: current_sign_in_at)
+          end
+        end
+
+        worker.perform
+
+        expect(User.dormant).to be_empty
+        expect(User.with_no_activity).to be_empty
+      end
+    end
+
     context 'when automatic deactivation of dormant users is enabled' do
       before do
         stub_application_setting(deactivate_dormant_users: true)
@@ -96,6 +115,7 @@ RSpec.describe Users::DeactivateDormantUsersWorker, feature_category: :seat_cost
         include_examples 'deactivates certain user types'
         include_examples 'does not deactivate non-active users'
         include_examples 'does not deactivate recently created users'
+        include_examples 'selects only users that it can deactivate'
       end
 
       context 'when admin mode is enabled', :request_store do
@@ -107,6 +127,7 @@ RSpec.describe Users::DeactivateDormantUsersWorker, feature_category: :seat_cost
         include_examples 'deactivates certain user types'
         include_examples 'does not deactivate non-active users'
         include_examples 'does not deactivate recently created users'
+        include_examples 'selects only users that it can deactivate'
       end
     end
 

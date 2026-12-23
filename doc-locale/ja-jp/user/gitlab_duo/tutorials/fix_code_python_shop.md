@@ -2,7 +2,7 @@
 stage: Tutorials
 group: Tutorials
 description: GitLab Duoを使用してPythonでショップアプリケーションを作成するチュートリアル。
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: 'チュートリアル: GitLab Duoを使用してPythonでショップアプリケーションを作成する'
 ---
 
@@ -24,7 +24,7 @@ title: 'チュートリアル: GitLab Duoを使用してPythonでショップア
 - Webアプリケーションの基盤として、[Flask](https://flask.palletsprojects.com/en/stable/)フレームワークをインストールする。
 - 必要な依存関係をインストールし、開発用にプロジェクトを準備する。
 - Flaskアプリケーション開発用のPython設定ファイルと環境変数をセットアップする。
-- Articleモデル、データベース操作、APIルート、在庫管理機能などの主要な機能を実装する。
+- 記事モデル、データベース操作、APIルート、在庫管理機能などの主要な機能を実装する。
 - アプリケーションが意図したとおりに動作することをテストし、作成したコードとサンプルコードファイルを比較する。
 
 ## はじめる前 {#before-you-begin}
@@ -776,7 +776,7 @@ MAX_QUANTITY=1000
 
 {{< tab title="`app/models/article.py`" >}}
 
-完全な検証を備えたarticleクラス。
+完全な検証を備えたArticleクラス。
 
 ```python
 class Article:

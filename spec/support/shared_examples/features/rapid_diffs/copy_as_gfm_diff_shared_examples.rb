@@ -85,7 +85,7 @@ RSpec.shared_examples 'copy as GFM from a Rapid Diffs diff' do
   # rubocop:enable RSpec/NoExpectationExample
 
   def verify(selector, gfm, target: nil)
-    expect(page).to have_selector('.line')
+    expect(page).to have_css('.line')
     html = html_for_selector(selector)
     output_gfm = html_to_gfm(html, 'transformCodeSelection', target: target)
     wait_for_requests # rubocop:disable RSpec/AvoidWaitForRequests -- ensures the async clipboard transform settled

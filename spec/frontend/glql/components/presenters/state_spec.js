@@ -6,12 +6,12 @@ import { MOCK_MERGE_REQUESTS_DIMENSIONS } from '../../mock_data';
 describe('StatePresenter', () => {
   it.each`
     source                                          | state       | badgeVariant | badgeLabel  | badgeIcon
-    ${'Issue'}                                      | ${'opened'} | ${'success'} | ${'Open'}   | ${'issue-open-m'}
-    ${'Issue'}                                      | ${'closed'} | ${'info'}    | ${'Closed'} | ${'issue-close'}
-    ${'WorkItem'}                                   | ${'OPEN'}   | ${'success'} | ${'Open'}   | ${'issue-open-m'}
-    ${'WorkItem'}                                   | ${'CLOSED'} | ${'info'}    | ${'Closed'} | ${'issue-close'}
-    ${'Epic'}                                       | ${'opened'} | ${'success'} | ${'Open'}   | ${'issue-open-m'}
-    ${'Epic'}                                       | ${'closed'} | ${'info'}    | ${'Closed'} | ${'issue-close'}
+    ${'Issue'}                                      | ${'opened'} | ${'success'} | ${'Open'}   | ${null}
+    ${'Issue'}                                      | ${'closed'} | ${'info'}    | ${'Closed'} | ${null}
+    ${'WorkItem'}                                   | ${'OPEN'}   | ${'success'} | ${'Open'}   | ${null}
+    ${'WorkItem'}                                   | ${'CLOSED'} | ${'info'}    | ${'Closed'} | ${null}
+    ${'Epic'}                                       | ${'opened'} | ${'success'} | ${'Open'}   | ${null}
+    ${'Epic'}                                       | ${'closed'} | ${'info'}    | ${'Closed'} | ${null}
     ${'MergeRequest'}                               | ${'opened'} | ${'success'} | ${'Open'}   | ${'merge-request-open'}
     ${'MergeRequest'}                               | ${'closed'} | ${'danger'}  | ${'Closed'} | ${'merge-request-close'}
     ${'MergeRequest'}                               | ${'merged'} | ${'info'}    | ${'Merged'} | ${'merge'}

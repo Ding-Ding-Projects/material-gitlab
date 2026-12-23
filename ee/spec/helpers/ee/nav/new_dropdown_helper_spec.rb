@@ -10,8 +10,7 @@ RSpec.describe Nav::NewDropdownHelper, feature_category: :navigation do
     let(:view_model) { helper.new_dropdown_view_model(group: group, project: nil) }
 
     before do
-      allow(helper).to receive(:current_user).and_return(user)
-      allow(helper).to receive(:can?).and_return(false)
+      allow(helper).to receive_messages(current_user: user, can?: false)
       allow(helper).to receive(:can?).with(user, :create_work_item, group).and_return(true)
     end
 
@@ -23,6 +22,7 @@ RSpec.describe Nav::NewDropdownHelper, feature_category: :navigation do
             ::Gitlab::Nav::TopNavMenuItem.build(
               id: 'new_group_work_item',
               title: 'New work item',
+              href: group_work_item_new_path(group),
               component: 'create_new_work_item_modal'
             )
           ]
@@ -44,13 +44,14 @@ RSpec.describe Nav::NewDropdownHelper, feature_category: :navigation do
       before do
         stub_licensed_features(group_wikis: true)
         allow(helper).to receive(:can?).with(user, :create_wiki, group).and_return(true)
+        allow(helper.request).to receive(:fullpath).and_return('/foo/bar?page=2')
       end
 
-      it 'shows new wiki page menu item' do
+      it 'shows new wiki page menu item with the current page as back_url' do
         wiki_item = ::Gitlab::Nav::TopNavMenuItem.build(
           id: 'new_wiki_page',
           title: 'New wiki page',
-          href: group_wikis_new_path(group)
+          href: "/groups/#{group.full_path}/-/wikis/new?back_url=%2Ffoo%2Fbar%3Fpage%3D2"
         )
 
         menu_items = view_model[:menu_sections][0][:menu_items]

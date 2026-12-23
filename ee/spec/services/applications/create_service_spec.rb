@@ -74,6 +74,61 @@ RSpec.describe ::Applications::CreateService, feature_category: :system_access d
     end
   end
 
+  context 'when application fails validation' do
+    before do
+      stub_licensed_features(extended_audit_events: true)
+      params[:redirect_uri] = '' # invalid: redirect_uri is required
+    end
+
+    it 'does not fire an audit event' do
+      expect(::Gitlab::Audit::Auditor).not_to receive(:audit)
+
+      service.execute
+    end
+  end
+
+  context 'with granular scopes' do
+    let(:params) do
+      attributes_for(:application, scopes: %w[read_user], organization_id: user.organization.id)
+        .merge(owner: user, granular_scopes: inputs)
+    end
+
+    before do
+      stub_licensed_features(extended_audit_events: true)
+    end
+
+    context 'when the set is declared' do
+      let(:inputs) { [{ access: :user, permissions: %w[execute_mcp_tool] }] }
+
+      it 'audits the declared set and the scopes with the granular marker' do
+        expect(::Gitlab::Audit::Auditor).to receive(:audit).with(
+          hash_including(name: 'oauth_application_granular_scopes_updated')
+        )
+        expect(::Gitlab::Audit::Auditor).to receive(:audit).with(
+          hash_including(
+            name: 'oauth_application_created',
+            additional_details: hash_including(scopes: match_array(%w[read_user granular]))
+          )
+        )
+
+        service.execute
+      end
+    end
+
+    context 'when the declaration is refused' do
+      # Two scopes with the same access level fail the uniqueness check
+      let(:inputs) do
+        [{ access: :user, permissions: %w[read_member_role] }, { access: :user, permissions: %w[execute_mcp_tool] }]
+      end
+
+      it 'creates nothing and does not fire an audit event' do
+        expect(::Gitlab::Audit::Auditor).not_to receive(:audit)
+
+        expect { service.execute }.not_to change { Authn::OauthApplication.count }
+      end
+    end
+  end
+
   context 'when executed from an internal api call' do
     before do
       stub_licensed_features(extended_audit_events: true)

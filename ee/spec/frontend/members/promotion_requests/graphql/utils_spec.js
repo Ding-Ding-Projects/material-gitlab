@@ -4,10 +4,15 @@ import GroupPendingMemberApprovalsQuery from 'ee/members/promotion_requests/grap
 import ProjectPendingMemberApprovalsQuery from 'ee/members/promotion_requests/graphql/project_pending_member_approvals.query.graphql';
 import { evictCache, fetchCount } from 'ee/members/promotion_requests/graphql/utils';
 import { createMockClient } from 'helpers/mock_apollo_helper';
-import graphqlClientModule from '~/members/graphql_client';
 import { groupDefaultProvide, projectDefaultProvide } from '../mock_data';
 
-jest.mock('~/members/graphql_client', () => ({}));
+let mockGraphqlClient;
+
+jest.mock('~/members/graphql_client', () => ({
+  get graphqlClient() {
+    return mockGraphqlClient;
+  },
+}));
 
 describe('Utils', () => {
   /** @type {jest.Mock} */
@@ -22,8 +27,7 @@ describe('Utils', () => {
       [GroupPendingMemberApprovalsQuery, groupHandler],
       [ProjectPendingMemberApprovalsQuery, projectHandler],
     ];
-    // eslint-disable-next-line import/no-named-as-default-member
-    graphqlClientModule.graphqlClient = createMockClient(requestHandlers);
+    mockGraphqlClient = createMockClient(requestHandlers);
   });
 
   describe('evictCache', () => {
@@ -32,8 +36,7 @@ describe('Utils', () => {
     });
 
     const sendQuery = () => {
-      // eslint-disable-next-line import/no-named-as-default-member
-      return graphqlClientModule.graphqlClient.query({
+      return mockGraphqlClient.query({
         query: GroupPendingMemberApprovalsQuery,
         variables: {
           fullPath: 'any-path',

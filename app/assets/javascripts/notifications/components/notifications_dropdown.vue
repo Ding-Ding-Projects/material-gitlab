@@ -36,6 +36,9 @@ export default {
     buttonSize: {
       default: 'medium',
     },
+    buttonCategory: {
+      default: 'primary',
+    },
     initialNotificationLevel: {
       default: '',
     },
@@ -148,9 +151,9 @@ export default {
     <gl-button-group>
       <gl-button
         v-if="isCustomNotification"
-        v-gl-tooltip="{ title: buttonText }"
+        v-gl-tooltip.bottom="{ title: buttonText }"
         data-testid="notification-split-icon"
-        category="primary"
+        :category="buttonCategory"
         variant="default"
         :aria-label="__('Notification setting - Custom')"
         :size="buttonSize"
@@ -158,8 +161,9 @@ export default {
         @click="openNotificationsModal"
       />
       <gl-collapsible-listbox
-        v-gl-tooltip="{ title: buttonText }"
+        v-gl-tooltip.bottom="{ title: buttonText }"
         data-testid="notification-dropdown"
+        :category="buttonCategory"
         :size="buttonSize"
         :icon="isCustomNotification ? '' : buttonIcon"
         :items="notificationLevels"

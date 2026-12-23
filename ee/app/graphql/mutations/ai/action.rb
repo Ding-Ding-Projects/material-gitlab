@@ -138,7 +138,7 @@ module Mutations
 
       def handle_chat_arguments(options)
         thread_id = options.delete(:thread_id)&.model_id
-        thread = Gitlab::Llm::ThreadEnsurer.new(current_user, Current.organization).execute(
+        thread = Gitlab::Llm::ThreadEnsurer.new(current_user).execute(
           thread_id: thread_id,
           conversation_type: options.delete(:conversation_type),
           write_mode: true
@@ -155,9 +155,11 @@ module Mutations
       end
 
       def verify_rate_limit!
-        return unless Gitlab::ApplicationRateLimiter.throttled?(:ai_action, scope: [current_user])
+        throttled = Gitlab::ApplicationRateLimiter.throttled?(:ai_action, scope: { user: current_user }) ||
+          ::Ai::UsersPerIpLimit.new(user: current_user, request: context[:request]).throttled?
+        return unless throttled
 
-        raise_resource_not_available_error! 'This endpoint has been requested too many times. Try again later.'
+        raise_resource_not_available_error! ::Gitlab::ApplicationRateLimiter.throttled_error_message
       end
 
       def methods(args)
@@ -171,7 +173,7 @@ module Mutations
       def authorized_resource?(object)
         return unless object
 
-        current_user.can?("read_#{object.to_ability_name}", object)
+        Ability.allowed?(current_user, "read_#{object.to_ability_name}", object)
       end
 
       def extract_method_params!(attributes)

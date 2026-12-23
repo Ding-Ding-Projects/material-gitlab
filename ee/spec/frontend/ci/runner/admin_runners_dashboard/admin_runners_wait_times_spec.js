@@ -38,7 +38,7 @@ const runnerWaitTimeHistory = {
   },
 };
 
-describe('RunnerActiveList', () => {
+describe('AdminRunnersWaitTimes', () => {
   let wrapper;
   let runnerWaitTimesHandler;
   let runnerWaitTimeHistoryHandler;

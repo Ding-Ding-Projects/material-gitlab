@@ -10,57 +10,7 @@ module API
 
     feature_category :service_ping
 
-    helpers do
-      params :event_params do
-        requires :event, type: String, desc: 'The event name that should be tracked',
-          documentation: { example: 'i_quickactions_page' }
-        optional :namespace_id, type: Integer, desc: 'Namespace ID',
-          documentation: { example: 1234 }
-        optional :project_id, type: Integer, desc: 'Project ID',
-          documentation: { example: 1234 }
-        optional :project_path, type: String, desc: 'Project path (used to resolve project_id if not provided)',
-          documentation: { example: 'namespace/project' }
-        mutually_exclusive :project_id, :project_path
-        optional :additional_properties, type: Hash, desc: 'Additional properties to be tracked',
-          documentation: { example: { label: 'login_button', value: 1 } }
-        optional :send_to_snowplow, type: Boolean, desc: 'Send the tracked event to Snowplow',
-          documentation: { example: true, default: false }
-      end
-
-      def process_event(params, resolved_projects = {})
-        event_name = params[:event]
-        namespace_id = params[:namespace_id]
-        project_id = params[:project_id]
-        additional_properties = params.fetch(:additional_properties, {}).symbolize_keys
-        send_snowplow_event = !!params[:send_to_snowplow]
-
-        # Resolve project from project_path if provided
-        if params[:project_path].present?
-          resolved_project = resolved_projects[params[:project_path]]
-
-          if resolved_project.nil?
-            resolved_project = ::ProjectsFinder.new(
-              params: { full_paths: [params[:project_path]] },
-              current_user: current_user
-            ).execute.first
-          end
-
-          if resolved_project
-            project_id = resolved_project.id
-            namespace_id ||= resolved_project.namespace_id
-          end
-        end
-
-        track_event(
-          event_name,
-          send_snowplow_event: send_snowplow_event,
-          user: current_user,
-          namespace_id: namespace_id,
-          project_id: project_id,
-          additional_properties: additional_properties
-        )
-      end
-    end
+    helpers ::API::Helpers::UsageDataHelpers
 
     namespace 'usage_data' do
       desc 'Track usage data event' do
@@ -68,42 +18,53 @@ module API
         success code: 200
         failure [
           { code: 401, message: 'Unauthorized' },
-          { code: 404, message: 'Not found' }
+          { code: 404, message: 'Not found' },
+          { code: 429, message: 'Too many requests' }
         ]
         tags %w[usage_data]
       end
       params do
-        requires :event, type: String, desc: 'The event name that should be tracked',
+        requires :event, type: String, desc: 'Event name that should be tracked.',
           documentation: { example: 'i_quickactions_page' }
       end
       route_setting :authorization, permissions: :increment_usage_data_metric, boundary_type: :instance
       post 'increment_counter' do
+        check_track_internal_events_rate_limit!
+
         event_name = params[:event]
 
         increment_counter(event_name)
 
         status :ok
+        # Clients may read this body; see https://gitlab.com/gitlab-org/gitlab/-/work_items/648435
+        body 200
       end
 
       desc 'Track usage data event for the current user' do
+        detail 'Tracks a unique-user event for the current user in Service Ping.'
         success code: 200
         failure [
           { code: 401, message: 'Unauthorized' },
-          { code: 404, message: 'Not found' }
+          { code: 404, message: 'Not found' },
+          { code: 429, message: 'Too many requests' }
         ]
         tags %w[usage_data]
       end
       params do
-        requires :event, type: String, desc: 'The event name that should be tracked',
+        requires :event, type: String, desc: 'Event name that should be tracked.',
           documentation: { example: 'i_quickactions_page' }
       end
       route_setting :authorization, permissions: :increment_usage_data_metric, boundary_type: :instance
       post 'increment_unique_users', urgency: :low do
+        check_track_internal_events_rate_limit!
+
         event_name = params[:event]
 
         increment_unique_values(event_name, current_user.id)
 
         status :ok
+        # Clients may read this body; see https://gitlab.com/gitlab-org/gitlab/-/work_items/648435
+        body 200
       end
 
       desc 'Track multiple internal GitLab events' do
@@ -112,13 +73,14 @@ module API
         success code: 200
         failure [
           { code: 400, message: 'Validation error' },
-          { code: 401, message: 'Unauthorized' }
+          { code: 401, message: 'Unauthorized' },
+          { code: 429, message: 'Too many requests, or an AI usage events write buffer is nearly full' }
         ]
         tags %w[usage_data]
       end
       params do
         requires :events, type: Array[JSON],
-          desc: "An array of internal events. Maximum #{MAXIMUM_TRACKED_EVENTS} events allowed." do
+          desc: "Array of internal events to track. Maximum of #{MAXIMUM_TRACKED_EVENTS} events." do
           use :event_params
         end
       end
@@ -127,6 +89,9 @@ module API
         if params[:events].count > MAXIMUM_TRACKED_EVENTS
           render_api_error!("Maximum #{MAXIMUM_TRACKED_EVENTS} events allowed in one request.", :bad_request)
         else
+          reject_when_ai_usage_buffers_full!(params[:events])
+          check_track_internal_events_rate_limit!(cost: params[:events].count)
+
           # Collect unique project_paths and resolve them once
           project_paths = params[:events]
             .filter_map { |e| e[:project_path] }
@@ -145,29 +110,48 @@ module API
           end
 
           status :ok
+          # Clients may read this body; see https://gitlab.com/gitlab-org/gitlab/-/work_items/648435
+          body 200
         end
       end
 
       desc 'Download metric definitions' do
-        detail 'Downloads all metric definitions as a single YAML file.'
+        detail 'Downloads all metric definitions as a single YAML file, similar to the ' \
+          '[Metrics Dictionary](https://metrics.gitlab.com/), for easier importing. This endpoint has a rate ' \
+          'limit of 30 requests per minute for each IP address. Until the `rate_limit_metric_definitions` ' \
+          'feature flag is enabled, requests over this limit are logged but not blocked. This feature flag is ' \
+          'disabled by default. Caches can store responses for up to one hour, so after an upgrade, the export ' \
+          'might not include new metric definitions right away.'
         success code: 200
         failure [
           { code: 401, message: 'Unauthorized' },
-          { code: 404, message: 'Not found' }
+          { code: 404, message: 'Not found' },
+          { code: 429, message: 'Too many requests' }
         ]
         produces ['application/yaml']
         tags %w[metrics]
       end
       params do
-        optional :include_paths, type: Boolean, desc: 'Include file paths in the metric definitions',
+        optional :include_paths, type: Boolean, desc: 'If `true`, includes file paths in the metric definitions.',
           documentation: { example: true, default: false }
       end
       route_setting :authorization, skip_granular_token_authorization: :usage_data_auth
       get 'metric_definitions', urgency: :low do
+        # user: nil keeps the endpoint public: resolving current_user rejects invalid tokens.
+        check_rate_limit!(:metric_definitions_download, scope: { ip: ip_address }, user: nil)
+
+        yaml = Gitlab::Usage::MetricDefinition.dump_metrics_yaml(include_paths: !!params[:include_paths])
+
         content_type 'application/yaml'
         env['api.format'] = :binary
 
-        Gitlab::Usage::MetricDefinition.dump_metrics_yaml(include_paths: !!params[:include_paths])
+        # The body depends only on include_paths, but signed-in sessions get per-user headers such as
+        # X-Gitlab-Session-Expires-At. Set after building the YAML: error responses inherit headers.
+        unless Gitlab::Middleware::SessionExpiryHeader.authenticated_session?(env)
+          header 'Cache-Control', 'public, max-age=3600'
+        end
+
+        yaml
       end
     end
   end

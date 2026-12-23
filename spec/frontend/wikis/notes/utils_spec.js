@@ -1,6 +1,5 @@
 import { createNoteErrorMessages, getIdFromGid, getAutosaveKey } from '~/wikis/wiki_notes/utils';
 import { COMMENT_FORM } from '~/notes/i18n';
-import { sprintf } from '~/locale';
 import * as utils from '~/graphql_shared/utils';
 
 describe('createNoteErrorMessages', () => {
@@ -12,19 +11,22 @@ describe('createNoteErrorMessages', () => {
     expect(actualMessage).toBe(expectedMessage);
   });
 
-  it('should return the correct error message when the err is a graphql error', () => {
-    const err = {
-      graphQLErrors: [{ message: 'GraphQL error' }],
-    };
-    const actualMessage = createNoteErrorMessages(err)[0];
+  describe('when the err is a graphql error', () => {
+    let actualMessage;
 
-    const expectedMessage = sprintf(
-      COMMENT_FORM.error,
-      { reason: 'An unexpected error occurred trying to submit your comment. Please try again.' },
-      false,
-    );
+    beforeEach(() => {
+      const err = {
+        graphQLErrors: [{ message: 'GraphQL error' }],
+      };
+      [actualMessage] = createNoteErrorMessages(err);
+    });
 
-    expect(actualMessage).toBe(expectedMessage);
+    it('should return the correct error message', () => {
+      const expectedMessage =
+        'An unexpected error occurred trying to submit your comment. Please try again.';
+
+      expect(actualMessage).toBe(expectedMessage);
+    });
   });
 });
 
@@ -38,7 +40,7 @@ describe('getIdFromGid', () => {
     ${'gid://gitlab/User/7'}    | ${'7'}
     ${'gid://gitlab/Project/9'} | ${'9'}
     ${'gid://gitlab/Group/3'}   | ${'3'}
-  `('should return the id when the input is a gid', ({ gid, expectedId }) => {
+  `('should return the id for a gid input', ({ gid, expectedId }) => {
     jest.spyOn(utils, 'isGid').mockReturnValue(true);
     jest.spyOn(utils, 'parseGid').mockReturnValue({ id: expectedId });
 
@@ -50,7 +52,7 @@ describe('getIdFromGid', () => {
     ${'7'}
     ${'not id'}
     ${'string'}
-  `('should return the input when it is not a gid', ({ value }) => {
+  `('should return a non-gid input as is', ({ value }) => {
     jest.spyOn(utils, 'isGid').mockReturnValue(false);
     expect(getIdFromGid(value)).toBe(value);
   });

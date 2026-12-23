@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-RSpec.shared_examples 'a working membership object query' do |model_option|
+RSpec.shared_examples 'a working membership object query' do |_model_option|
   let_it_be(:member_source, freeze: false) { member.source }
   let_it_be(:member_source_type, freeze: false) { member_source.class.to_s.downcase }
 
@@ -46,7 +46,7 @@ RSpec.shared_examples 'querying members with a group' do
   end
 
   describe '#resolve' do
-    before do
+    before_all do
       group_1.add_maintainer(user_4)
     end
 

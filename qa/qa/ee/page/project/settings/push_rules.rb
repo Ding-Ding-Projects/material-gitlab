@@ -72,7 +72,22 @@ module QA
             end
 
             def click_submit
+              submit_button = find_element('submit-settings-button').native
               click_element 'submit-settings-button'
+
+              # The reloaded page renders the same button, so only the old node going stale shows the reload.
+              wait_until(reload: false, message: 'Waiting for push rules form submission to reload the page') do
+                submit_button.displayed?
+                false
+              rescue Selenium::WebDriver::Error::StaleElementReferenceError
+                true
+              rescue Selenium::WebDriver::Error::UnknownError => e
+                raise unless e.message.include?(SWAPPED_DOCUMENT_MESSAGE)
+
+                true
+              end
+
+              wait_for_requests
             end
           end
         end

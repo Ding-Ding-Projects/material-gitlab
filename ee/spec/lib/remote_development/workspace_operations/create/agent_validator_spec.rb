@@ -46,7 +46,7 @@ RSpec.describe ::RemoteDevelopment::WorkspaceOperations::Create::AgentValidator,
   context "when an agent is valid" do
     context "when the agent is organization mapped" do
       let(:agent) do
-        # noinspection RubyMismatchedArgumentType -- RubyMine is incorrecly resolving QA::Resource::Group as type
+        # noinspection RubyMismatchedArgumentType -- RubyMine is incorrectly resolving QA::Resource::Group as type
         agent = create_agent_in_namespace(namespace: root_namespace)
         create(
           :organization_cluster_agent_mapping,
@@ -110,7 +110,7 @@ RSpec.describe ::RemoteDevelopment::WorkspaceOperations::Create::AgentValidator,
 
       context "when the agent does not reside within the hierarchy of any of the mapped ancestor namespaces" do
         let(:agent) do
-          # noinspection RubyMismatchedArgumentType -- RubyMine is incorrecly resolving QA::Resource::Group as type
+          # noinspection RubyMismatchedArgumentType -- RubyMine is incorrectly resolving QA::Resource::Group as type
           agent = create_agent_in_namespace(namespace: root_namespace)
           create(
             :namespace_cluster_agent_mapping,

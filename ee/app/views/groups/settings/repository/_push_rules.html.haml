@@ -1,3 +1,6 @@
+-# This is the edit form, so it needs the permission that saving it checks.
+- return unless can?(current_user, @push_rule.persisted? ? :update_push_rule : :create_push_rule, @group)
+
 = render ::Layouts::SettingsBlockComponent.new(_("Pre-defined push rules"),
   id: 'js-push-rules',
   expanded: expanded_by_default?) do |c|

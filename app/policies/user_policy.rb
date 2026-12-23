@@ -20,19 +20,19 @@ class UserPolicy < BasePolicy
   rule { ~anonymous }.enable :read_user
 
   rule { ~subject_ghost & (user_is_self | admin) }.policy do
-    enable :destroy_user
+    enable :delete_user
     enable :update_user
     enable :update_user_status
-    enable :create_saved_replies
-    enable :update_saved_replies
-    enable :destroy_saved_replies
+    enable :create_saved_reply
+    enable :update_saved_reply
+    enable :delete_saved_reply
     enable :read_personal_access_token
     enable :read_user_membership_counts
     enable :read_user_groups
     enable :read_user_organizations
-    enable :read_saved_replies
+    enable :read_saved_reply
     enable :read_user_email_address
-    enable :admin_user_email_address
+    enable :update_commit_email
     enable :make_profile_private
     enable :read_user_preference
   end
@@ -65,10 +65,16 @@ class UserPolicy < BasePolicy
     enable :rotate_personal_access_token
   end
 
+  rule { blocked_user }.policy do
+    prevent :create_personal_access_token
+    prevent :rotate_personal_access_token
+  end
+
   rule { admin }.policy do
     enable :read_custom_attribute
     enable :update_custom_attribute
     enable :delete_custom_attribute
+    enable :read_user_admin_note
   end
 
   def private_profile?

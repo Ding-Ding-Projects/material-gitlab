@@ -27,10 +27,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::AnalyzePipelineExecution
 
     it 'extracts scanners by the declared artifacts:reports' do
       expect(execute).to be_success
-      expect(execute.payload).to eq(
-        enforced_scans: %w[secret_detection dependency_scanning],
-        prefill_variables: content[:variables].deep_stringify_keys
-      )
+      expect(execute.payload).to eq(enforced_scans: %w[secret_detection dependency_scanning])
     end
 
     it 'passes project ref and sha to Gitlab::Ci::Config' do
@@ -50,54 +47,6 @@ RSpec.describe Security::SecurityOrchestrationPolicies::AnalyzePipelineExecution
       execute
     end
 
-    describe 'prefill variables' do
-      context 'when variables have mixed formats' do
-        let(:content_variables) do
-          {
-            'VAR1' => { value: 'value1', description: 'var 1' },
-            'VAR2' => { description: 'var 2' },
-            'VAR3' => { value: 'value3', options: %w[value2 value3], description: 'var 3' },
-            'VAR4' => { value: 'value4' },
-            'VAR5' => 'value5'
-          }
-        end
-
-        it 'only extracts variables with description' do
-          expect(execute.payload).to match a_hash_including(prefill_variables: {
-            'VAR1' => { value: 'value1', description: 'var 1' },
-            'VAR2' => { description: 'var 2' },
-            'VAR3' => { value: 'value3', options: %w[value2 value3], description: 'var 3' }
-          })
-        end
-      end
-
-      context 'when variables are not prefill variables' do
-        context 'when variables do not declare description' do
-          let(:content_variables) do
-            {
-              'ENVIRONMENT' => { value: 'value' }
-            }
-          end
-
-          it 'does not extract the variables' do
-            expect(execute.payload).to match a_hash_including(prefill_variables: {})
-          end
-        end
-
-        context 'when variables are not a hash' do
-          let(:content_variables) do
-            {
-              'ENVIRONMENT' => 'value'
-            }
-          end
-
-          it 'does not extract the variables' do
-            expect(execute.payload).to match a_hash_including(prefill_variables: {})
-          end
-        end
-      end
-    end
-
     context 'when a job with artifacts is declared manually' do
       let(:content) do
         {
@@ -114,6 +63,28 @@ RSpec.describe Security::SecurityOrchestrationPolicies::AnalyzePipelineExecution
       end
 
       it 'extracts scanners by the declared artifacts:reports' do
+        expect(execute).to be_success
+        expect(execute.payload).to match(a_hash_including(enforced_scans: %w[secret_detection]))
+      end
+    end
+
+    context 'when a job declares artifacts without reports' do
+      let(:content) do
+        {
+          include: [
+            { template: 'Jobs/Secret-Detection.gitlab-ci.yml' }
+          ],
+          'dependency-resolution': {
+            script: 'script',
+            artifacts: {
+              paths: ['**/maven.graph.json'],
+              when: 'always'
+            }
+          }
+        }
+      end
+
+      it 'extracts scanners from the jobs that declare reports' do
         expect(execute).to be_success
         expect(execute.payload).to match(a_hash_including(enforced_scans: %w[secret_detection]))
       end
@@ -158,7 +129,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::AnalyzePipelineExecution
 
       it 'returns an empty array' do
         expect(execute).to be_success
-        expect(execute.payload).to eq(enforced_scans: [], prefill_variables: {})
+        expect(execute.payload).to eq(enforced_scans: [])
       end
     end
 
@@ -174,7 +145,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::AnalyzePipelineExecution
             'Error occurred while parsing the CI configuration',
             'jobs config should contain at least one visible job'
           )
-        expect(execute.payload).to eq(enforced_scans: [], prefill_variables: {})
+        expect(execute.payload).to eq(enforced_scans: [])
       end
     end
 
@@ -188,7 +159,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::AnalyzePipelineExecution
       it 'returns an error' do
         expect(execute).to be_error
         expect(execute.message).to include('Project `invalid` not found or access denied!')
-        expect(execute.payload).to eq(enforced_scans: [], prefill_variables: {})
+        expect(execute.payload).to eq(enforced_scans: [])
       end
     end
   end

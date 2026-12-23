@@ -1,6 +1,5 @@
 import * as timeago from 'timeago.js';
-import { diffSec } from 'timeago.js/lib/utils/date';
-import { newDate } from '~/lib/utils/datetime/date_calculation_utility';
+import { isValidDate, newDate } from '~/lib/utils/datetime/date_calculation_utility';
 import {
   DEFAULT_DATE_TIME_FORMAT,
   DATE_ONLY_FORMAT,
@@ -156,6 +155,8 @@ timeago.register(`${timeagoLanguageCode}-duration`, memoizedLocaleDuration());
 
 const ONE_YEAR_IN_SECONDS = 60 * 60 * 24 * 365;
 
+const toTime = (date) => (date == null ? NaN : newDate(date).getTime());
+
 /*
   Relative times that are over a year can be confusing to users.
   "1 year ago" could mean 1 year and 1 day or 1 year and 364 days.
@@ -163,10 +164,11 @@ const ONE_YEAR_IN_SECONDS = 60 * 60 * 24 * 365;
 */
 const timeagoWithDateFallback = {
   format: (date, locale, opts) => {
-    const diffInSeconds = diffSec(date, opts && opts.relativeDate);
+    const relativeTime = opts?.relativeDate ? toTime(opts.relativeDate) : Date.now();
+    const diffInSeconds = (relativeTime - toTime(date)) / 1000;
 
     if (Math.abs(diffInSeconds) >= ONE_YEAR_IN_SECONDS) {
-      return localeDateFormat[DATE_ONLY_FORMAT].format(date);
+      return localeDateFormat[DATE_ONLY_FORMAT].format(newDate(date));
     }
 
     return timeago.format(date, locale, opts);
@@ -187,13 +189,18 @@ export const getTimeago = (absoluteTimeformatName, { showDateWhenOverAYear = tru
 
 /**
  * For the given elements, sets a tooltip with a formatted date.
+ * An element whose `datetime` cannot be parsed keeps its server-rendered text and title.
  * @param {Array<Node>|NodeList} elements
  * @param {Boolean} updateTooltip
  */
 export const localTimeAgo = (elements, updateTooltip = true) => {
   const { format } = getTimeago();
-  elements.forEach((el) => {
-    el.innerText = format(newDate(el.dateTime), timeagoLanguageCode);
+  const parsable = Array.from(elements)
+    .map((el) => ({ el, date: newDate(el.dateTime) }))
+    .filter(({ date }) => isValidDate(date));
+
+  parsable.forEach(({ el, date }) => {
+    el.innerText = format(date, timeagoLanguageCode);
   });
 
   if (!updateTooltip) {
@@ -201,20 +208,43 @@ export const localTimeAgo = (elements, updateTooltip = true) => {
   }
 
   function addTimeAgoTooltip() {
-    elements.forEach((el) => {
+    parsable.forEach(({ el, date }) => {
       // Recreate with custom template
-      el.setAttribute(
-        'title',
-        localeDateFormat.asDateTimeFullWithWeekday.format(newDate(el.dateTime)),
-      );
+      el.setAttribute('title', localeDateFormat.asDateTimeFullWithWeekday.format(date));
     });
   }
 
   requestIdleCallback(addTimeAgoTooltip);
 };
 
-export const renderLocalDateTime = (el) => {
+/**
+ * Replaces an element's text with its `datetime` formatted in the reader's own locale and
+ * timezone. The timezone is part of the output so an absolute date is never ambiguous about
+ * which zone it is quoted in.
+ * @param {HTMLTimeElement} el element carrying a parsable `datetime` attribute, read through
+ *   its reflected `el.dateTime` property
+ * @throws {RangeError} when `datetime` is missing or cannot be parsed
+ */
+const renderLocalDateTime = (el) => {
   el.textContent = localeDateFormat.asDateTimeWithTimezone.format(newDate(el.dateTime));
+};
+
+/**
+ * Absolute-date counterpart to {@link localTimeAgo}: renders every `.js-local-datetime` element's
+ * `datetime` in the reader's locale and timezone, in place of the server-rendered UTC fallback
+ * text.
+ *
+ * An element whose `datetime` cannot be parsed keeps that fallback rather than taking the rest
+ * of the page down with it.
+ */
+export const initLocalDateTimes = () => {
+  document.querySelectorAll('.js-local-datetime').forEach((el) => {
+    try {
+      renderLocalDateTime(el);
+    } catch {
+      // Intentionally left as rendered.
+    }
+  });
 };
 
 /**

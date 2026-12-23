@@ -132,14 +132,18 @@ describe('Iterations report issues', () => {
     expect(findGlTable().isVisible()).toBe(false);
   });
 
-  it('shows iterations list when not loading', async () => {
-    mountComponent({ mountFunction: mount });
+  describe('when not loading', () => {
+    beforeEach(async () => {
+      mountComponent({ mountFunction: mount });
 
-    await waitForPromises();
+      await waitForPromises();
+    });
 
-    expect(findGlSkeletonLoader().isVisible()).toBe(false);
-    expect(findGlTable().exists()).toBe(true);
-    expect(wrapper.text()).toContain('No issues found');
+    it('shows iterations list', () => {
+      expect(findGlSkeletonLoader().isVisible()).toBe(false);
+      expect(findGlTable().exists()).toBe(true);
+      expect(wrapper.text()).toContain('No issues found');
+    });
   });
 
   it('shows error in a gl-alert', () => {
@@ -304,7 +308,7 @@ describe('Iterations report issues', () => {
         });
       });
 
-      it('updates query variables when going to previous page', async () => {
+      it('updates query variables after going to the previous page', async () => {
         findPagination().vm.$emit('prev');
         await nextTick();
 
@@ -317,7 +321,7 @@ describe('Iterations report issues', () => {
         });
       });
 
-      it('updates query variables when going to next page', async () => {
+      it('updates query variables after going to the next page', async () => {
         findPagination().vm.$emit('next');
         await nextTick();
 
@@ -329,6 +333,96 @@ describe('Iterations report issues', () => {
           isGroup: true,
         });
       });
+    });
+  });
+
+  describe('weight column', () => {
+    const pageInfo = {
+      hasNextPage: false,
+      hasPreviousPage: false,
+      startCursor: null,
+      endCursor: null,
+      __typename: 'PageInfo',
+    };
+
+    const labelNode = {
+      id: 'gid://gitlab/GroupLabel/17',
+      title: label.title,
+      description: label.description,
+      color: label.color,
+      textColor: '#ffffff',
+      __typename: 'Label',
+    };
+
+    const issueNode = (weight, { withLabels = false } = {}) => ({
+      id: `gid://gitlab/Issue/${weight}`,
+      iid: `${weight}`,
+      title: `Issue weighing ${weight}`,
+      webUrl: `/gitlab-org/gitlab-test/-/issues/${weight}`,
+      state: 'opened',
+      type: 'ISSUE',
+      status: null,
+      assignees: { nodes: [], __typename: 'UserCoreConnection' },
+      weight,
+      workItemType: {
+        id: 'gid://gitlab/WorkItems::Type/1',
+        iconName: 'issue-type-issue',
+        __typename: 'WorkItemType',
+      },
+      ...(withLabels ? { labels: { nodes: [labelNode], __typename: 'LabelConnection' } } : {}),
+      __typename: 'Issue',
+    });
+
+    const groupResponseWith = (nodes) => ({
+      data: {
+        group: {
+          id: 'gid://gitlab/Group/1',
+          issues: {
+            count: nodes.length,
+            nodes,
+            pageInfo,
+            __typename: 'IssueConnection',
+          },
+          __typename: 'Group',
+        },
+      },
+    });
+
+    const findWeightForIssue = (index) =>
+      wrapper.findAll('table tbody tr').at(index).findAll('td').at(1).text();
+
+    it('renders the weights requested by the default query', async () => {
+      mountComponent({
+        mountFunction: mount,
+        issuesQueryHandler: jest
+          .fn()
+          .mockResolvedValue(groupResponseWith([issueNode(3), issueNode(8)])),
+      });
+
+      await waitForPromises();
+
+      expect(findWeightForIssue(0)).toBe('3');
+      expect(findWeightForIssue(1)).toBe('8');
+    });
+
+    it('renders the weights requested by the label-filtered query', async () => {
+      mountComponent({
+        props: { ...defaultProps, label },
+        mountFunction: mount,
+        labelFilterQueryHandler: jest
+          .fn()
+          .mockResolvedValue(
+            groupResponseWith([
+              issueNode(3, { withLabels: true }),
+              issueNode(8, { withLabels: true }),
+            ]),
+          ),
+      });
+
+      await waitForPromises();
+
+      expect(findWeightForIssue(0)).toBe('3');
+      expect(findWeightForIssue(1)).toBe('8');
     });
   });
 
@@ -417,7 +511,7 @@ describe('Iterations report issues', () => {
       });
     });
 
-    it('emits remove-label event when label `x` is clicked', () => {
+    it('emits remove-label event after label `x` is clicked', () => {
       findGlLabel().vm.$emit('close');
 
       expect(wrapper.emitted('remove-label')).toEqual([[label.id]]);
@@ -476,7 +570,7 @@ describe('Iterations report issues', () => {
         await waitForPromises();
       });
 
-      it('hides the issues when the `Collapse` button is clicked', async () => {
+      it('hides the issues after the `Collapse` button is clicked', async () => {
         expect(findGlButton().props('icon')).toBe('chevron-down');
         expect(findGlButton().attributes('aria-label')).toBe('Collapse issues');
         expect(findGlTable().isVisible()).toBe(true);
@@ -501,7 +595,7 @@ describe('Iterations report issues', () => {
         await waitForPromises();
       });
 
-      it('shows the issues when the `Expand` button is clicked', async () => {
+      it('shows the issues after the `Expand` button is clicked', async () => {
         expect(findGlButton().props('icon')).toBe('chevron-right');
         expect(findGlButton().attributes('aria-label')).toBe('Expand issues');
         expect(findGlTable().isVisible()).toBe(false);

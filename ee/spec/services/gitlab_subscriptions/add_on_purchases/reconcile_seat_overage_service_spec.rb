@@ -50,8 +50,8 @@ RSpec.describe GitlabSubscriptions::AddOnPurchases::ReconcileSeatOverageService,
       end
 
       it 'expires cache keys for the deleted users', :use_clean_rails_redis_caching do
-        user_1_cache_key = user_1.duo_pro_cache_key_formatted
-        user_2_cache_key = user_2.duo_pro_cache_key_formatted
+        user_1_cache_key = ::Ai::UserAuthorizer.duo_pro_cache_key_formatted(user_1.id)
+        user_2_cache_key = ::Ai::UserAuthorizer.duo_pro_cache_key_formatted(user_2.id)
 
         Rails.cache.write(user_1_cache_key, true, expires_in: 1.hour)
         Rails.cache.write(user_2_cache_key, true, expires_in: 1.hour)

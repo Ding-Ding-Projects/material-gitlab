@@ -74,42 +74,24 @@ RSpec.describe Ci::CreatePipelineService, feature_category: :security_policy_man
   let(:service) { described_class.new(project, user, params) }
   let(:params) { { ref: 'master' } }
 
-  around do |example|
-    create_and_delete_files(project, { '.gitlab-ci.yml' => project_ci_yaml }) do
-      create_and_delete_files(
-        project_policies_project, { '.gitlab/security-policies/policy.yml' => project_policy_yaml }
-      ) do
-        create_and_delete_files(
-          namespace_policies_project, { '.gitlab/security-policies/policy.yml' => namespace_policy_yaml }
-        ) do
-          create_and_delete_files(
-            compliance_project, {
-              project_policy_file => project_policy_content.to_yaml,
-              namespace_policy_file => namespace_policy_content.to_yaml
-            }
-          ) do
-            example.run
-          end
-        end
-      end
-    end
-  end
-
   before do
+    commit_changed_files(project, { '.gitlab-ci.yml' => project_ci_yaml })
+    commit_changed_files(project_policies_project, { policy_yaml_path => project_policy_yaml })
+    commit_changed_files(namespace_policies_project, { policy_yaml_path => namespace_policy_yaml })
+    commit_changed_files(compliance_project, {
+      project_policy_file => project_policy_content.to_yaml,
+      namespace_policy_file => namespace_policy_content.to_yaml
+    })
+
     project.update!(ci_pipeline_variables_minimum_override_role: :developer)
     stub_licensed_features(security_orchestration_policies: true)
   end
 
-  it 'responds with success' do
-    expect(execute).to be_success
-  end
-
-  it 'persists pipeline' do
-    expect(execute.payload).to be_persisted
-  end
-
-  it 'persists jobs in the correct stages', :aggregate_failures do
+  it 'responds with success and persists jobs in the correct stages', :aggregate_failures do
     expect { execute }.to change { Ci::Build.count }.from(0).to(4)
+
+    expect(execute).to be_success
+    expect(execute.payload).to be_persisted
 
     stages = execute.payload.stages
     expect(stages.map(&:name)).to contain_exactly('build', 'test')
@@ -128,6 +110,84 @@ RSpec.describe Ci::CreatePipelineService, feature_category: :security_policy_man
     expect(builds.map(&:partition_id)).to all(eq(ci_testing_partition_id))
   end
 
+  describe 'job candidates limit with 2 project jobs and 1 job in each of the 2 policies' do
+    before do
+      stub_application_setting(ci_max_job_candidates_per_pipeline: limit)
+      stub_feature_flags(ci_pipeline_job_candidates_limit_override: false)
+    end
+
+    context 'when the total is within the limit' do
+      let(:limit) { 4 }
+
+      it 'creates the pipeline with all jobs' do
+        expect(execute).to be_success
+        expect(execute.payload.builds.size).to eq(4)
+      end
+    end
+
+    shared_examples 'failing the pipeline with the total count' do
+      it 'fails the pipeline with the total count', :aggregate_failures do
+        pipeline = execute.payload
+
+        expect(execute).to be_error
+        expect(pipeline).to be_job_candidates_limit_exceeded
+        expect(pipeline.builds).to be_empty
+        expect(pipeline.errors.full_messages).to contain_exactly(
+          'The number of jobs defined in the configuration and in pipeline execution policies ' \
+            "(4: 2 in the configuration, 2 in pipeline execution policies) exceeds the limit of #{limit}. " \
+            'Remove jobs that `rules` always exclude, or split the configuration with parent-child pipelines.'
+        )
+      end
+    end
+
+    context 'when only the total of project and policy jobs exceeds the limit' do
+      let(:limit) { 3 }
+
+      it_behaves_like 'failing the pipeline with the total count'
+    end
+
+    context 'when the policy jobs exceed the limit before the project pipeline is checked' do
+      let(:limit) { 1 }
+
+      it_behaves_like 'failing the pipeline with the total count'
+    end
+
+    shared_examples 'logging the total without failing the pipeline' do
+      it 'logs the total once and creates the pipeline with all jobs', :aggregate_failures do
+        allow(Gitlab::AppJsonLogger).to receive(:info).and_call_original
+
+        expect(Gitlab::AppJsonLogger).to receive(:info)
+          .with(hash_including(message: 'job candidates limit exceeded'))
+          .once do |payload|
+            expect(payload[:extra]).to include(job_candidates_count: 4, enforced: false)
+          end
+
+        expect(execute).to be_success
+        expect(execute.payload.builds.size).to eq(4)
+      end
+    end
+
+    context 'when ci_pipeline_job_candidates_limit is disabled' do
+      let(:limit) { 1 }
+
+      before do
+        stub_feature_flags(ci_pipeline_job_candidates_limit: false)
+      end
+
+      it_behaves_like 'logging the total without failing the pipeline'
+    end
+
+    context 'when the override feature flag is enabled for the root namespace' do
+      let(:limit) { 1 }
+
+      before do
+        stub_feature_flags(ci_pipeline_job_candidates_limit_override: project.root_namespace)
+      end
+
+      it_behaves_like 'logging the total without failing the pipeline'
+    end
+  end
+
   context 'when policy pipeline stage is not defined in the main pipeline' do
     let(:project_ci_yaml) do
       <<~YAML
@@ -140,16 +200,11 @@ RSpec.describe Ci::CreatePipelineService, feature_category: :security_policy_man
       YAML
     end
 
-    it 'responds with success' do
-      expect(execute).to be_success
-    end
-
-    it 'persists the pipeline' do
-      expect(execute.payload).to be_persisted
-    end
-
-    it 'ignores the policy stage', :aggregate_failures do
+    it 'responds with success and ignores the policy stage', :aggregate_failures do
       expect { execute }.to change { Ci::Build.count }.from(0).to(2)
+
+      expect(execute).to be_success
+      expect(execute.payload).to be_persisted
 
       stages = execute.payload.stages
       expect(stages.map(&:name)).to contain_exactly('build')
@@ -170,16 +225,11 @@ RSpec.describe Ci::CreatePipelineService, feature_category: :security_policy_man
       YAML
     end
 
-    it 'responds with success' do
-      expect(execute).to be_success
-    end
-
-    it 'persists pipeline' do
-      expect(execute.payload).to be_persisted
-    end
-
-    it 'persists jobs in the correct stages', :aggregate_failures do
+    it 'responds with success and persists jobs in the correct stages', :aggregate_failures do
       expect { execute }.to change { Ci::Build.count }.from(0).to(3)
+
+      expect(execute).to be_success
+      expect(execute.payload).to be_persisted
 
       stages = execute.payload.stages
       expect(stages.map(&:name)).to contain_exactly('build', 'test')
@@ -866,16 +916,11 @@ RSpec.describe Ci::CreatePipelineService, feature_category: :security_policy_man
         { project_post_job: { stage: '.pipeline-policy-post', script: 'post script' } }
       end
 
-      it 'responds with success' do
-        expect(execute).to be_success
-      end
-
-      it 'persists pipeline' do
-        expect(execute.payload).to be_persisted
-      end
-
-      it 'persists jobs in the reserved stages', :aggregate_failures do
+      it 'responds with success and persists jobs in the reserved stages', :aggregate_failures do
         expect { execute }.to change { Ci::Build.count }.from(0).to(4)
+
+        expect(execute).to be_success
+        expect(execute.payload).to be_persisted
 
         stages = execute.payload.stages
         expect(stages.map(&:name)).to contain_exactly('.pipeline-policy-pre', 'build', 'test', '.pipeline-policy-post')
@@ -1190,22 +1235,45 @@ RSpec.describe Ci::CreatePipelineService, feature_category: :security_policy_man
     let(:namespace_policy) { build(:pipeline_execution_policy, content: namespace_policy_content) }
     let(:project_policy) { build(:pipeline_execution_policy, content: project_policy_content) }
 
-    it 'responds with success' do
-      expect(execute).to be_success
-    end
-
-    it 'persists pipeline' do
-      expect(execute.payload).to be_persisted
-    end
-
-    it 'only includes project jobs and ignores the invalid policy jobs', :aggregate_failures do
+    it 'responds with success, only includes project jobs and ignores the invalid policy jobs', :aggregate_failures do
       expect { execute }.to change { Ci::Build.count }.from(0).to(2)
+
+      expect(execute).to be_success
+      expect(execute.payload).to be_persisted
 
       stages = execute.payload.stages
       expect(stages.map(&:name)).to contain_exactly('build', 'test')
 
       expect(stages.find_by(name: 'build').builds.map(&:name)).to contain_exactly('build')
       expect(stages.find_by(name: 'test').builds.map(&:name)).to contain_exactly('rspec')
+    end
+  end
+
+  context 'when jobs use CI_PIPELINE_IID in tags' do
+    let(:project_ci_yaml) do
+      <<~YAML
+        build:
+          stage: build
+          tags: ['docker', '${CI_PIPELINE_IID}']
+          script:
+            - echo 'build'
+      YAML
+    end
+
+    let(:project_policy_content) do
+      { project_policy_job: { tags: %w[docker ${CI_PIPELINE_IID}], script: 'project script' } }
+    end
+
+    let(:namespace_policy_content) do
+      { namespace_policy_job: { stage: 'build', tags: %w[docker ${CI_PIPELINE_IID}], script: 'namespace script' } }
+    end
+
+    it 'expands CI_PIPELINE_IID to the project pipeline IID in project and policy jobs', :aggregate_failures do
+      pipeline = execute.payload
+
+      expect(pipeline.iid).to be_present
+      expect(pipeline.builds.map(&:name)).to contain_exactly('build', 'project_policy_job', 'namespace_policy_job')
+      expect(pipeline.builds.map(&:tag_list)).to all(contain_exactly('docker', pipeline.iid.to_s))
     end
   end
 
@@ -1572,20 +1640,12 @@ RSpec.describe Ci::CreatePipelineService, feature_category: :security_policy_man
   context 'when project CI configuration is missing' do
     let(:project_ci_yaml) { nil }
 
-    it 'responds with success' do
-      expect(execute).to be_success
-    end
-
-    it 'persists pipeline' do
-      expect(execute.payload).to be_persisted
-    end
-
-    it 'sets the correct config_source' do
-      expect(execute.payload.config_source).to eq('pipeline_execution_policy_forced')
-    end
-
-    it 'injects the policy jobs', :aggregate_failures do
+    it 'responds with success, sets the correct config_source and injects the policy jobs', :aggregate_failures do
       expect { execute }.to change { Ci::Build.count }.from(0).to(2)
+
+      expect(execute).to be_success
+      expect(execute.payload).to be_persisted
+      expect(execute.payload.config_source).to eq('pipeline_execution_policy_forced')
 
       stages = execute.payload.stages
       expect(stages.map(&:name)).to contain_exactly('build', 'test')
@@ -1868,6 +1928,19 @@ RSpec.describe Ci::CreatePipelineService, feature_category: :security_policy_man
       YAML
     end
 
+    let(:ci_yml_job_rules_parse_error) do
+      <<~YAML
+        build:
+          stage: build
+          rules:
+            - changes:
+                paths: ['README.md']
+                compare_to: 'invalid-ref'
+          script:
+            - echo 'build'
+      YAML
+    end
+
     where(:project_ci_yaml, :strategy, :apply_on_empty_pipeline, :expected_outcome, :expected_builds,
       :expected_failure_reason, :expected_config_source) do
       forced = 'pipeline_execution_policy_forced'
@@ -1890,6 +1963,10 @@ RSpec.describe Ci::CreatePipelineService, feature_category: :security_policy_man
         [ref(:ci_yml_job_rules), :inject_policy, 'always', :success, 2, nil, repo],
         [ref(:ci_yml_job_rules), :inject_policy, 'if_no_config', :error, 0, :filtered_by_rules, nil],
         [ref(:ci_yml_job_rules), :inject_policy, 'never', :error, 0, :filtered_by_rules, nil],
+        # Rules of every job cannot be evaluated: treated as empty, the broken job is kept as failed
+        [ref(:ci_yml_job_rules_parse_error), :inject_policy, 'always', :success, 3, nil, repo],
+        [ref(:ci_yml_job_rules_parse_error), :inject_policy, 'if_no_config', :error, 0, :filtered_by_rules, nil],
+        [ref(:ci_yml_job_rules_parse_error), :inject_policy, 'never', :error, 0, :filtered_by_rules, nil],
         # No CI config - override_project_ci strategy
         [ref(:no_ci_config), :override_project_ci, 'always', :success, 2, nil, forced],
         [ref(:no_ci_config), :override_project_ci, 'if_no_config', :success, 2, nil, forced],
@@ -2134,9 +2211,136 @@ RSpec.describe Ci::CreatePipelineService, feature_category: :security_policy_man
   end
   # rubocop:enable RSpec/MultipleMemoizedHelpers
 
+  describe 'seed timeout' do
+    # Each job candidate takes 1 second on a fake clock. The project pipeline has 2 jobs and each
+    # policy pipeline has 1, so the creation takes 4 seconds in total.
+    let(:clock) { { now: 0.0 } }
+
+    before do
+      stub_feature_flags(ci_pipeline_seed_timeout_override: false)
+      stub_const('Gitlab::Ci::Pipeline::Chain::Seed::TIMEOUT_SECONDS', timeout)
+
+      allow_next_instances_of(Gitlab::Ci::Pipeline::Seed::Context, 3) do |context|
+        allow(context).to receive(:current_monotonic_time) { clock[:now] }
+        allow(context).to receive(:check_execution_time!).and_wrap_original do |method|
+          method.call.tap { clock[:now] += 1 }
+        end
+      end
+    end
+
+    context 'when each pipeline is under the timeout but the total is over it' do
+      let(:timeout) { 2.5.seconds }
+
+      it 'fails the pipeline with seed_timeout' do
+        pipeline = execute.payload
+
+        expect(pipeline).to be_seed_timeout
+        expect(pipeline.builds).to be_empty
+        expect(pipeline.errors.full_messages).to contain_exactly(
+          end_with('Pipeline execution policies share this time limit and used 2.0 seconds of it.')
+        )
+      end
+
+      it 'logs the time used by the policy pipelines' do
+        expect(Gitlab::ErrorTracking).to receive(:log_exception).with(
+          instance_of(Gitlab::Ci::Pipeline::Seed::Context::TimeoutError),
+          a_hash_including(seed_timeout_s: 0.5, previous_seed_duration_s: 2.0, creating_policy_pipeline: false)
+        )
+
+        execute
+      end
+
+      context 'when ci_pipeline_shared_seed_timeout is disabled' do
+        before do
+          stub_feature_flags(ci_pipeline_shared_seed_timeout: false)
+        end
+
+        it 'creates the pipeline' do
+          expect(execute).to be_success
+          expect(execute.payload.builds.map(&:name))
+            .to contain_exactly('build', 'rspec', 'namespace_policy_job', 'project_policy_job')
+        end
+      end
+    end
+
+    context 'when the policy pipelines use up the timeout' do
+      let(:timeout) { 1.5.seconds }
+
+      it 'fails the pipeline with seed_timeout' do
+        pipeline = execute.payload
+
+        expect(pipeline).to be_seed_timeout
+        expect(pipeline.builds).to be_empty
+        expect(pipeline.errors.full_messages).to contain_exactly(
+          end_with('Pipeline execution policies share this time limit and used 2.0 seconds of it.')
+        )
+      end
+
+      it 'logs the time used by the policy pipelines' do
+        expect(Gitlab::ErrorTracking).to receive(:log_exception).with(
+          instance_of(Gitlab::Ci::Pipeline::Seed::Context::TimeoutError),
+          a_hash_including(
+            seed_timeout_s: -0.5,
+            previous_seed_duration_s: 2.0,
+            creating_policy_pipeline: false,
+            evaluated_job_candidates_count: 0
+          )
+        )
+
+        execute
+      end
+    end
+
+    context 'when a policy pipeline takes the total over the timeout' do
+      let(:timeout) { 0.5.seconds }
+
+      it 'fails the pipeline with a policy error' do
+        pipeline = execute.payload
+
+        expect(pipeline).to be_config_error
+        expect(pipeline.builds).to be_empty
+        expect(pipeline.errors.full_messages).to contain_exactly(
+          start_with('Pipeline execution policy error: Pipeline creation timed out while evaluating rules.') &
+            end_with('Pipeline execution policies share this time limit and used 1.0 seconds of it.')
+        )
+      end
+
+      it 'logs the timeout of the policy pipeline' do
+        expect(Gitlab::ErrorTracking).to receive(:log_exception).with(
+          instance_of(Gitlab::Ci::Pipeline::Seed::Context::TimeoutError),
+          a_hash_including(seed_timeout_s: -0.5, previous_seed_duration_s: 1.0, creating_policy_pipeline: true)
+        )
+
+        execute
+      end
+    end
+  end
+
   private
 
   def get_job_variable(job, key)
     job.scoped_variables.to_hash[key]
+  end
+
+  # @note Commits only the files that differ from the branch. Examples in a context share
+  #   the same files, and each commit takes about 0.2 seconds.
+  def policy_yaml_path
+    '.gitlab/security-policies/policy.yml'
+  end
+
+  def commit_changed_files(project, files)
+    repository = project.repository
+    branch_name = project.default_branch_or_main
+    head_sha = repository.commit(branch_name)&.sha
+
+    actions = files.filter_map do |path, content|
+      blob = head_sha && repository.blob_at(head_sha, path)
+      next if blob && blob.data.b == content.to_s.b
+
+      { action: blob ? :update : :create, file_path: path, content: content }
+    end
+    return if actions.empty?
+
+    repository.commit_files(project.creator, branch_name: branch_name, message: 'Update test files', actions: actions)
   end
 end

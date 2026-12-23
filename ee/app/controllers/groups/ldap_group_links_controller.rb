@@ -2,7 +2,9 @@
 
 class Groups::LdapGroupLinksController < Groups::ApplicationController
   before_action :require_ldap_enabled
-  before_action :authorize_manage_ldap_group_links!
+  before_action :authorize_read_ldap_group_link!, only: :index
+  before_action :authorize_create_ldap_group_link!, only: :create
+  before_action :authorize_delete_ldap_group_link!, only: :destroy
   before_action :set_hide_search_settings, only: [:index]
 
   layout 'group_settings'
@@ -12,8 +14,11 @@ class Groups::LdapGroupLinksController < Groups::ApplicationController
   def index; end
 
   def create
-    ldap_group_link = @group.ldap_group_links.build(ldap_group_link_params)
-    if ldap_group_link.save
+    ldap_group_link = Members::CreateLdapGroupLinkService.execute(
+      group: @group, params: ldap_group_link_params, current_user: current_user
+    )
+
+    if ldap_group_link.persisted?
       if request.referer && request.referer.include?('admin')
         redirect_to [:admin, @group], notice: 'New LDAP link saved'
       else
@@ -28,7 +33,10 @@ class Groups::LdapGroupLinksController < Groups::ApplicationController
   end
 
   def destroy
-    @group.ldap_group_links.id_in(params[:id]).destroy_all # rubocop: disable Cop/DestroyAll
+    ldap_group_link = @group.ldap_group_links.find_by_id(params.permit(:id)[:id])
+
+    Members::DestroyLdapGroupLinkService.execute(ldap_group_link, current_user: current_user) if ldap_group_link
+
     redirect_back_or_default(default: { action: 'index' }, options: { notice: 'LDAP link removed' })
   end
 
@@ -38,8 +46,16 @@ class Groups::LdapGroupLinksController < Groups::ApplicationController
     @hide_search_settings = true
   end
 
-  def authorize_manage_ldap_group_links!
-    render_404 unless can?(current_user, :admin_ldap_group_links, group)
+  def authorize_read_ldap_group_link!
+    render_404 unless can?(current_user, :read_ldap_group_link, group)
+  end
+
+  def authorize_create_ldap_group_link!
+    render_404 unless can?(current_user, :create_ldap_group_link, group)
+  end
+
+  def authorize_delete_ldap_group_link!
+    render_404 unless can?(current_user, :delete_ldap_group_link, group)
   end
 
   def require_ldap_enabled

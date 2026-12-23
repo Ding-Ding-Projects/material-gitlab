@@ -81,6 +81,20 @@ production: &base
 
     allowed_hosts: []
 
+    # Embed providers to add, or to replace the ones GitLab defines in config/iframe_providers.yml.
+    # Each provider is keyed by its ID, and takes the same keys as in config/iframe_providers.yml.
+    # See https://docs.gitlab.com/administration/settings/embedded-content/#add-or-replace-embed-providers
+    #
+    # iframe_providers:
+    #   dashboards:
+    #     name: Dashboards
+    #     matches:
+    #       - host: dashboards.example.com
+    #         path: /d/{uid}
+    #     src: https://dashboards.example.com/d/{uid}
+    #     view: https://dashboards.example.com/d/{uid}
+    #     sandbox: [allow-scripts, allow-same-origin]
+
     # ActionCable allowed request origins
     # Customize if you browse your GitLab application through multiple URLs
     # If you have GitLab Geo enabled, then add the external URLs of every site:
@@ -287,7 +301,11 @@ production: &base
   #     auth_key_path: "/home/git/gitlab/.apns_auth_key.p8"
   #     # The 10-character identifier of the signing key.
   #     key_id: "YOUR-APNS-KEY-ID"
-  #     # The Apple Developer team identifier.
+  #     # The Apple Developer team identifier. When it is set and the
+  #     # `mobile_app_universal_links` feature flag is enabled, GitLab also serves
+  #     # /.well-known/apple-app-site-association, so that iOS opens links to this
+  #     # instance in the GitLab mobile app. The app ID in that file is
+  #     # "<team_id>.<topic>".
   #     team_id: "YOUR-APPLE-TEAM-ID"
   #     # apns-topic sent for subscriptions that don't carry a bundle identifier.
   #     # Defaults to "com.gitlab-mobile.app".
@@ -366,7 +384,7 @@ production: &base
     # secret_file: /home/git/gitlab/.gitlab_mailroom_secret
 
     # File location to read encrypted incoming email secrets from
-    # encrypted_secret_file: /mnt/gitlab/smtp.yaml.enc
+    # encrypted_secret_file: /mnt/gitlab/incoming_email.yaml.enc
     # Default: shared/encrypted_settings/incoming_email.yaml.enc
 
   ## Consolidated object store config
@@ -375,6 +393,7 @@ production: &base
   # object_store:
   #   enabled: false
   #   proxy_download: false # Passthrough all downloads via GitLab instead of using Redirects to Object Storage
+  #   allowed_download_modes: [direct, proxy] # Transfer modes API clients may request via the `download_mode` param. Unset by default, which only allows the mode implied by `proxy_download`. Only set this to expand beyond that default.
   #   connection:
   #     provider: AWS
   #     aws_access_key_id: AWS_ACCESS_KEY_ID
@@ -400,6 +419,10 @@ production: &base
   #       bucket: dependency_proxy
   #     agent_plan_content:
   #       bucket: agent-plan-content
+  #     ci_catalog_bundles:
+  #       bucket: ci-catalog-bundles
+  #     duo_session_capsules:
+  #       bucket: duo-session-capsules
 
   ## Consolidated object store config for Google Cloud Storage
   # object_store:
@@ -432,6 +455,10 @@ production: &base
   #       bucket: gitlab-pages
   #     agent_plan_content:
   #       bucket: gitlab-agent-plan-content
+  #     ci_catalog_bundles:
+  #       bucket: gitlab-ci-catalog-bundles
+  #     duo_session_capsules:
+  #       bucket: gitlab-duo-session-capsules
 
   ## Build Artifacts
   artifacts:
@@ -617,11 +644,28 @@ production: &base
         # aws_signature_version: 4 # For creation of signed URLs. Set to 2 if provider does not support v4.
         # path_style: true # Use 'host/bucket_name/object' instead of 'bucket_name.host/object'
 
+  ## CI Catalog Bundles (object storage for compiled CI/CD component bundles)
   ci_catalog_bundles:
     # storage_path: shared/ci_catalog_bundles
     object_store:
       enabled: false
       remote_directory: ci-catalog-bundles # The bucket name
+      connection:
+        provider: AWS
+        aws_access_key_id: AWS_ACCESS_KEY_ID
+        aws_secret_access_key: AWS_SECRET_ACCESS_KEY
+        region: us-east-1
+        # host: 'localhost' # default: s3.amazonaws.com
+        # endpoint: 'http://127.0.0.1:9000' # default: nil
+        # aws_signature_version: 4 # For creation of signed URLs. Set to 2 if provider does not support v4.
+        # path_style: true # Use 'host/bucket_name/object' instead of 'bucket_name.host/object'
+
+  ## Duo Agent Platform session capsules (session state that CI jobs upload so a session can resume)
+  duo_session_capsules:
+    # storage_path: shared/duo_session_capsules
+    object_store:
+      enabled: false
+      remote_directory: duo-session-capsules # The bucket name
       connection:
         provider: AWS
         aws_access_key_id: AWS_ACCESS_KEY_ID
@@ -679,7 +723,8 @@ production: &base
     # atlassian_js_url: 'http://localhost:9292/atlassian.js'
     # enforce_jira_base_url_https: false
     # additional_iframe_ancestors: ['localhost:*']
-    # forge_app_id: 'ari:cloud:ecosystem::app/00000000-0000-0000-0000-000000000000'
+    # Separate several Forge app IDs with commas in one string. A YAML list does not work.
+    # forge_app_id: 'ari:cloud:ecosystem::app/00000000-0000-0000-0000-000000000000,ari:cloud:ecosystem::app/11111111-1111-1111-1111-111111111111'
 
   ## Gravatar
   ## If using gravatar.com, there's nothing to change here. For Libravatar
@@ -754,9 +799,13 @@ production: &base
     ci_runner_versions_reconciliation_worker:
       cron: "@daily"
 
+    # Periodically delete runner managers of runners above ci_max_runner_managers_per_runner.
+    ci_runners_runner_manager_cap_worker:
+      cron: "*/10 * * * *"
+
     # Periodically clean up stale runner machines.
     ci_runners_stale_machines_cleanup_worker:
-      cron: "36 * * * *"
+      cron: "6-59/10 * * * *"
 
     # Periodically queue syncing of finished pipelines from p_ci_finished_pipeline_ch_sync_events to ClickHouse
     ci_click_house_finished_pipelines_sync_worker:
@@ -803,6 +852,11 @@ production: &base
     # NOTE: This will only take effect if Geo is enabled (secondary nodes only)
     geo_secondary_registry_consistency_worker:
       cron: "* * * * *"
+
+    # GitLab Geo blob registry location backfill worker
+    # NOTE: This will only take effect if Geo is enabled (secondary nodes only)
+    geo_registry_blob_location_backfill_cron_worker:
+      cron: "*/5 * * * *"
 
     # GitLab Geo blob registry sync worker (for backfilling)
     # NOTE: This will only take effect if Geo is enabled (secondary nodes only)
@@ -857,11 +911,15 @@ production: &base
     #   headers:
     #     Authorization: secret_phrase
 
-  ## Artifact Registry
-  # The organization-level Artifact Registry service the Rails-side client talks
+  ## Artifact Central
+  # The organization-level Artifact Central service the Rails-side client talks
   # to.
-  artifact_registry:
-    # api_url: https://artifact-registry.example.com # internal address of the Artifact Registry API
+  artifact_central:
+    # api_url: https://artifact-registry.example.com # internal address of the Artifact Central API
+
+    # File that contains the secret token for authenticating with the Artifact Central internal API.
+    # service_token:
+    #   secret_file: /etc/gitlab/artifact-registry/.gitlab_artifact_registry_secret
 
   ## Error Reporting and Logging with Sentry
   sentry:
@@ -918,9 +976,11 @@ production: &base
     #   port: 8084
 
     # IAM auth service gRPC endpoint (reserved for future use)
+    # Defaults to true; set false only on a trusted network.
     # grpc:
     #   host: localhost
     #   port: 8085
+    #   secure: true
 
     # Expected JWT audience claim
     # jwt_audience: gitlab-rails
@@ -928,14 +988,23 @@ production: &base
     # JWT issuer (must match the 'iss' claim in tokens issued by the IAM auth service)
     # jwt_issuer: https://iam.example.com
 
+  policy_platform:
+    # Policy Store policies and their evaluations live in the policy-platform gRPC service.
+    # enabled: false
+    # address: localhost:8080
+    # TLS is on by default outside development and test; set false only on a trusted network.
+    # secure: true
+
   iam_data_access_service:
     # File that contains the secret token for authenticating with the IAM data access service.
     # secret_file: /etc/gitlab/iam-data-access/.gitlab_iam_data_access_secret
 
     # IAM data access service gRPC endpoint
+    # Defaults to true; set false only on a trusted network.
     # grpc:
     #   host: localhost
     #   port: 5005
+    #   secure: true
 
   ## LDAP settings
   # You can test connections and inspect a sample of the LDAP users with login
@@ -1113,6 +1182,13 @@ production: &base
         #   Ex. ou=Groups,dc=gitlab,dc=example
         #
         group_base: ''
+
+        # Filter LDAP groups searched under group_base
+        #
+        #   Format: RFC 4515 https://www.rfc-editor.org/rfc/rfc4515
+        #   Ex. (objectclass=group)
+        #
+        group_filter: ''
 
         # LDAP group of users who should be admins in GitLab
         #
@@ -1431,6 +1507,9 @@ production: &base
         # The host:port portion will be used as the TLS server name for SNI.
         # Example: dns+tls://1.1.1.1/gitaly.example.com:8075
         # gitaly_token: 'special token' # Optional: override global gitaly.token for this storage.
+        # Optional and temporary, for the gitway pilot: routes this storage through gitway, but only while one of the route_gitaly_through_gitway*
+        # feature flags is enabled for it, the current user or the project. gitaly_address is still required as the fallback otherwise.
+        # gitway_address: tcp://gitway.example.com:8075
 
   ## Backup settings
   backup:
@@ -1487,6 +1566,12 @@ production: &base
     # If you use non-standard ssh port you need to specify it
     # ssh_port: 22
 
+    # Directory containing the ssh_host_*_key.pub files whose fingerprints are
+    # shown on the instance configuration page (/help/instance_configuration).
+    # Set this to the host key directory your SSH server uses, for example the
+    # gitlab-sshd host key directory or a custom OpenSSH HostKey location.
+    # ssh_host_keys_dir: /etc/ssh/
+
   workhorse:
     # File that contains the secret key for verifying access for gitlab-workhorse.
     # Default is '.gitlab_workhorse_secret' relative to Rails.root (i.e. root of the GitLab app).
@@ -1506,30 +1591,26 @@ production: &base
     # name: null
     # database:
     #   skip_sequence_alteration: false
-    # email_forwarding:
-    #   # URL scheme used to reach cells when forwarding incoming email. Cell
-    #   # addresses are bare hosts, so the scheme is set here. Use "http" for
-    #   # local environments and "https" in production.
-    #   scheme: https
-    #   # Whether incoming emails that cannot be identified are routed to the
-    #   # default (first) cell instead of being dropped. Defaults to true.
-    #   route_unidentified_to_default_cell: true
-    #   # Redis arbitration for the cells-mailroom service. Lets several service
-    #   # instances poll the same mailbox without double-processing, using the
-    #   # same Redis lock namespace ("mail_room:gitlab") as the existing GitLab
-    #   # mailroom. Point it at the shared queues Redis. When omitted, the
-    #   # service runs without arbitration (safe for a single instance).
-    #   arbitration:
-    #     redis_url: redis://localhost:6379
-    #     # For a Sentinel setup, list the sentinels instead of (or with) redis_url:
-    #     # sentinels:
-    #     #   - { host: 10.0.0.1, port: 26379 }
-    #     # sentinel_password: sentinel-secret
     # topology_service_client:
     #   address: topology-service.gitlab.example.com:443
     #   ca_file: /home/git/gitlab/config/topology-service-ca.pem
     #   certificate_file: /home/git/gitlab/config/topology-service-cert.pem
     #   private_key_file: /home/git/gitlab/config/topology-service-key.pem
+
+  observability:
+    # mTLS client cert/key GitLab Rails presents when POSTing per-user
+    # session-exchange requests to the SigNoz BFF endpoint
+    # (POST /api/v1/complete/gitlab/bff). This is a single shared,
+    # fleet-wide secret (not per-group), so it lives on disk rather than in
+    # an encrypted ApplicationSetting column -- rotate via the same
+    # mechanism used for secrets.yml.
+    # bff_mtls:
+    #   enabled: false
+    #   certificate_file: /home/git/gitlab/config/observability-bff-client-cert.pem
+    #   private_key_file: /home/git/gitlab/config/observability-bff-client-key.pem
+    #   # Port of the ALB's dedicated mTLS-verified BFF listener. Requests keep
+    #   # each tenant's o11y_service_url host, since the listener routes by Host.
+    #   listener_port: 8443
 
   gitlab_kas:
     # enabled: true
@@ -1549,6 +1630,13 @@ production: &base
     # The client timeout in seconds for the KAS API (used by the GitLab backend)
     # client_timeout_seconds: 5
 
+  org_mover:
+    # PEM-encoded ES256 public keys used to verify requests from the org-mover
+    # control plane. List more than one key to rotate without downtime.
+    # Only used when cell.enabled is true; tokens must be addressed to this cell.
+    # public_key_files:
+    #   - /home/git/gitlab/config/org_mover_public_key.pem
+
   ## GitLab Orbit settings
   orbit:
     # enabled: false
@@ -1557,6 +1645,11 @@ production: &base
     # secret_file: /home/git/gitlab/.gitlab_knowledge_graph_secret
 
   # The legacy `knowledge_graph` section remains supported as an alias for `orbit`.
+
+  ## Service Ping internal API settings
+  service_ping:
+    # Default is '.gitlab_service_ping_secret' relative to Rails.root (i.e. root of the GitLab app).
+    # secret_file: /home/git/gitlab/.gitlab_service_ping_secret
 
   ## NATS (JetStream messaging, used for audit event streaming)
   # An empty (or absent) `servers` list means NATS is not configured; audit
@@ -1574,6 +1667,13 @@ production: &base
     # JetStream stream replication factor. Defaults to 1 for single-node
     # deployments; set to 3 for a clustered NATS deployment.
     # stream_replicas: 1
+    # Audit event streaming partition topology. drain_partition_count is how
+    # many partitions (and durable consumers) are provisioned and drained;
+    # publish_partition_count is how many of those publishing spreads across
+    # (capped at drain). Both default to 1, which suits a small install; a
+    # high-volume deployment raises them.
+    # drain_partition_count: 1
+    # publish_partition_count: 1
 
   ## GitLab Elasticsearch settings
   elasticsearch:
@@ -1586,7 +1686,7 @@ production: &base
     bin_path: /usr/bin/git
 
   ## Webpack settings
-  # If enabled, this will tell rails to serve frontend assets from the webpack-dev-server running
+  # If enabled, this will tell rails to serve frontend assets from the Rspack dev server running
   # on a given port instead of serving directly from /assets/webpack. This is only indended for use
   # in development.
   webpack:
@@ -1826,6 +1926,17 @@ test:
         aws_secret_access_key: AWS_SECRET_ACCESS_KEY
         region: us-east-1
 
+  duo_session_capsules:
+    storage_path: tmp/tests/duo_session_capsules
+    object_store:
+      enabled: false
+      remote_directory: duo-session-capsules
+      connection:
+        provider: AWS # Only AWS supported at the moment
+        aws_access_key_id: AWS_ACCESS_KEY_ID
+        aws_secret_access_key: AWS_SECRET_ACCESS_KEY
+        region: us-east-1
+
   gitlab:
     host: localhost
     port: 80
@@ -1844,7 +1955,7 @@ test:
         frame_src: "'self' https://www.google.com/recaptcha/ https://www.recaptcha.net/ https://content.googleapis.com https://content-compute.googleapis.com https://content-cloudbilling.googleapis.com https://content-cloudresourcemanager.googleapis.com"
         img_src: "* data: blob:"
         manifest_src:
-        media_src:
+        media_src: "'self' data: blob: http: https:"
         object_src: "'none'"
         script_src: "'self' 'unsafe-eval' http://localhost:* https://www.google.com/recaptcha/ https://www.recaptcha.net/ https://www.gstatic.com/recaptcha/ https://apis.google.com"
         style_src: "'self' 'unsafe-inline'"
@@ -1961,6 +2072,7 @@ test:
         base: 'dc=example,dc=com'
         user_filter: ''
         group_base: 'ou=groups,dc=example,dc=com'
+        group_filter: ''
         admin_group: ''
   prometheus:
     enabled: true

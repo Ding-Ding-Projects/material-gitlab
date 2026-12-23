@@ -40,7 +40,7 @@ module Ci
 
     def allowed?
       subscription.downstream_project.licensed_feature_available?(:ci_project_subscriptions) &&
-        can?(current_user, :delete_project_subscription, subscription)
+        Ability.allowed?(current_user, :delete_project_subscription, subscription)
     end
   end
 end

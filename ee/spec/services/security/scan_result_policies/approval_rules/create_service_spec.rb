@@ -82,6 +82,18 @@ RSpec.describe Security::ScanResultPolicies::ApprovalRules::CreateService, featu
           .and change { project.approval_rules.count }.by(1)
       end
 
+      context 'when the rule lists the sast_iac scanner' do
+        before do
+          approval_policy_rule.update!(content: approval_policy_rule.content.merge('scanners' => %w[sast_iac sast]))
+          approval_policy_rule.clear_memoization(:rule)
+        end
+
+        it 'creates the approval rule with sast_iac mapped to sast', :aggregate_failures do
+          expect { execute_service }.to change { project.approval_rules.count }.by(1)
+          expect(project.approval_rules.last.scanners).to eq(%w[sast])
+        end
+      end
+
       it 'tracks approval rule creation event', :clean_gitlab_redis_shared_state do
         expect { execute_service }
           .to trigger_internal_events('create_approval_rule_from_merge_request_approval_policy')
@@ -357,42 +369,142 @@ RSpec.describe Security::ScanResultPolicies::ApprovalRules::CreateService, featu
       end
     end
 
-    context 'when scan_result_policy_read was already created' do
+    context 'when a deleted policy at the same index left a same-name approval rule behind' do
+      let_it_be(:deleted_policy) do
+        create(:security_policy, :deleted, name: security_policy.name,
+          security_orchestration_policy_configuration: security_orchestration_policy_configuration)
+      end
+
+      let_it_be(:deleted_policy_rule) { create(:approval_policy_rule, security_policy: deleted_policy, rule_index: 0) }
+
+      let_it_be(:stale_approval_rule) do
+        create(:approval_project_rule, :scan_finding, project: project, name: security_policy.name,
+          security_orchestration_policy_configuration: security_orchestration_policy_configuration,
+          orchestration_policy_idx: security_policy.policy_index, approval_policy_action_idx: 0,
+          approval_policy_rule: deleted_policy_rule)
+      end
+
       before do
+        approval_policy_rule.update!(rule_index: 0)
+      end
+
+      it 'creates the approval rule for the new policy' do
+        execute_service
+
+        expect(project.approval_rules.for_approval_policy_rules(approval_policy_rule)).to exist
+      end
+    end
+
+    context 'when scan_result_policy_read was already created' do
+      let_it_be_with_reload(:existing_read) do
         create(:scan_result_policy_read,
           project: project,
           security_orchestration_policy_configuration: security_orchestration_policy_configuration,
           approval_policy_rule_id: approval_policy_rule.id,
-          action_idx: 0
+          action_idx: 0,
+          fallback_behavior: { fail: 'open' }
         )
       end
 
-      it 'does not create duplicate scan result policy read or approval rule' do
-        expect { execute_service }
-          .to not_change { project.scan_result_policy_reads.count }
-          .and not_change { project.approval_rules.count }
+      context 'when its approval rule also exists' do
+        before do
+          create(:approval_project_rule, project: project, approval_policy_rule: approval_policy_rule,
+            approval_policy_action_idx: 0, scan_result_policy_read: existing_read)
+        end
+
+        it 'does not create or change anything' do
+          expect { execute_service }
+            .to not_change { project.scan_result_policy_reads.count }
+            .and not_change { project.approval_rules.count }
+            .and not_change { existing_read.reload.fallback_behavior }
+        end
+      end
+
+      context 'when its approval rule is missing' do
+        it 'reuses the read and creates the approval rule', :aggregate_failures do
+          expect { execute_service }
+            .to not_change { project.scan_result_policy_reads.count }
+            .and change { project.approval_rules.count }.by(1)
+
+          expect(project.approval_rules.last.scan_result_policy_id).to eq(existing_read.id)
+        end
+
+        it 'refreshes the read from the current policy' do
+          expect { execute_service }.to change { existing_read.reload.fallback_behavior }.from('fail' => 'open').to({})
+        end
+
+        context 'when rule type is any_merge_request without approval actions' do
+          before do
+            security_policy.update!(content: { actions: [] })
+            approval_policy_rule.update!(
+              type: Security::ApprovalPolicyRule.types[:any_merge_request],
+              content: { type: 'any_merge_request', branches: [], commits: 'any' }
+            )
+          end
+
+          it 'does not create an approval rule' do
+            expect { execute_service }
+              .to not_change { project.scan_result_policy_reads.count }
+              .and not_change { project.approval_rules.count }
+          end
+        end
       end
     end
 
     context 'when approval rule creation fails' do
+      let(:error_message) { { scanners: ['is not included in the list'] } }
+
       before do
         allow_next_instance_of(::ApprovalRules::CreateService) do |service|
-          allow(service).to receive(:execute).and_return(ServiceResponse.error(message: 'failed'))
+          allow(service).to receive(:execute).and_return(ServiceResponse.error(message: error_message))
         end
       end
 
-      it 'logs the error with Gitlab::AppJsonLogger.debug' do
-        expect(Gitlab::AppJsonLogger).to receive(:debug).with(hash_including(
+      context 'when an attribute has several messages' do
+        let(:error_message) { { scanners: ['is not included in the list', 'is too long'] } }
+
+        it 'logs one string per message' do
+          expect(Gitlab::AppJsonLogger).to receive(:warn).with(hash_including(
+            "errors" => ['scanners is not included in the list', 'scanners is too long']
+          ))
+
+          execute_service
+        end
+      end
+
+      context 'when the errors are plain strings' do
+        let(:error_message) { %w[Prohibited] }
+
+        it 'logs the strings unchanged' do
+          expect(Gitlab::AppJsonLogger).to receive(:warn).with(hash_including("errors" => %w[Prohibited]))
+
+          execute_service
+        end
+      end
+
+      it 'logs the errors as strings with Gitlab::AppJsonLogger.warn' do
+        expect(Gitlab::AppJsonLogger).to receive(:warn).with(hash_including(
           "event" => "approval_rule_creation_failed",
           "project_id" => project.id,
           "project_path" => project.full_path,
           "scan_result_policy_read_id" => an_instance_of(Integer),
           "approval_policy_rule_id" => approval_policy_rule.id,
           "action_index" => 0,
-          "errors" => ['failed']
+          "errors" => ['scanners is not included in the list']
         ))
 
         execute_service
+      end
+
+      def save_failure_count(**labels)
+        Gitlab::Metrics.client.get(:gitlab_security_policies_approval_rule_save_failures_total)&.get(labels).to_i
+      end
+
+      it 'counts the failure by event', :prometheus do
+        allow(Gitlab::AppJsonLogger).to receive(:warn)
+
+        expect { execute_service }
+          .to change { save_failure_count(event: 'approval_rule_creation_failed') }.by(1)
       end
     end
   end

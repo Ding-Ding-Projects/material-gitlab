@@ -6,7 +6,7 @@ RSpec.describe 'Query.mergeRequest.linkedWorkItems', feature_category: :code_rev
   include GraphqlHelpers
 
   let_it_be(:group) { create(:group, :public) }
-  let_it_be(:project) { create(:project, :public, :repository, group: group) }
+  let_it_be(:project) { create(:project, :public, group: group) }
   let_it_be(:developer) { create(:user, developer_of: project) }
 
   let(:current_user) { developer }
@@ -20,7 +20,7 @@ RSpec.describe 'Query.mergeRequest.linkedWorkItems', feature_category: :code_rev
     context 'when a closing work item is a group-level work item' do
       let_it_be(:project_issue) { create(:work_item, project: project) }
       let_it_be(:group_level_epic) { create(:work_item, :epic, :group_level, namespace: group) }
-      let_it_be(:merge_request) { create(:merge_request, source_project: project) }
+      let_it_be(:merge_request) { create(:merge_request, :skip_diff_creation, source_project: project) }
 
       let(:merge_request_params) { { 'id' => global_id_of(merge_request) } }
 
@@ -38,8 +38,8 @@ RSpec.describe 'Query.mergeRequest.linkedWorkItems', feature_category: :code_rev
       end
 
       before_all do
-        create(:merge_requests_closing_issues, issue: project_issue, merge_request: merge_request)
-        create(:merge_requests_closing_issues, issue: group_level_epic, merge_request: merge_request)
+        create(:merge_request_issue, issue: project_issue, merge_request: merge_request)
+        create(:merge_request_issue, issue: group_level_epic, merge_request: merge_request)
       end
 
       before do

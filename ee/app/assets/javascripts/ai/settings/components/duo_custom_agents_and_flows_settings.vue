@@ -10,7 +10,7 @@ export default {
     GlFormGroup,
   },
   directives: {
-    tooltip: GlTooltipDirective,
+    GlTooltip: GlTooltipDirective,
   },
   inject: {
     duoCustomAgentsCascadingSettings: { default: null },
@@ -92,14 +92,17 @@ export default {
     >
       <div class="gl-flex">
         <span
-          v-tooltip:[disabledCheckbox]="
-            s__('AiPowered|This setting only applies when GitLab Duo is available.')
+          v-gl-tooltip="
+            disabledCheckbox
+              ? s__('AiPowered|This setting only applies when GitLab Duo is available.')
+              : ''
           "
+          data-testid="duo-custom-agents-label"
           >{{ s__('AiPowered|Allow custom agents') }}</span
         >
         <cascading-lock-icon
           v-if="customAgentsLockedByCascading"
-          class="gl-relative gl--inset-y-3"
+          class="gl-flex gl-h-0 gl-items-center gl-self-center"
           :is-locked-by-group-ancestor="duoCustomAgentsCascadingSettings.lockedByAncestor"
           :is-locked-by-application-settings="
             duoCustomAgentsCascadingSettings.lockedByApplicationSetting
@@ -121,14 +124,17 @@ export default {
     >
       <div class="gl-flex">
         <span
-          v-tooltip:[disabledCheckbox]="
-            s__('AiPowered|This setting only applies when GitLab Duo is available.')
+          v-gl-tooltip="
+            disabledCheckbox
+              ? s__('AiPowered|This setting only applies when GitLab Duo is available.')
+              : ''
           "
+          data-testid="duo-external-agents-label"
           >{{ s__('AiPowered|Allow external agents') }}</span
         >
         <cascading-lock-icon
           v-if="externalAgentsLockedByCascading"
-          class="gl-relative gl--inset-y-3"
+          class="gl-flex gl-h-0 gl-items-center gl-self-center"
           :is-locked-by-group-ancestor="duoExternalAgentsCascadingSettings.lockedByAncestor"
           :is-locked-by-application-settings="
             duoExternalAgentsCascadingSettings.lockedByApplicationSetting
@@ -150,14 +156,17 @@ export default {
     >
       <div class="gl-flex">
         <span
-          v-tooltip:[disabledCheckbox]="
-            s__('AiPowered|This setting only applies when GitLab Duo is available.')
+          v-gl-tooltip="
+            disabledCheckbox
+              ? s__('AiPowered|This setting only applies when GitLab Duo is available.')
+              : ''
           "
+          data-testid="duo-custom-flows-label"
           >{{ s__('AiPowered|Allow custom flows') }}</span
         >
         <cascading-lock-icon
           v-if="customFlowsLockedByCascading"
-          class="gl-relative gl--inset-y-3"
+          class="gl-flex gl-h-0 gl-items-center gl-self-center"
           :is-locked-by-group-ancestor="duoCustomFlowsCascadingSettings.lockedByAncestor"
           :is-locked-by-application-settings="
             duoCustomFlowsCascadingSettings.lockedByApplicationSetting

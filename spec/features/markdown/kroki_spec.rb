@@ -27,7 +27,7 @@ RSpec.describe 'kroki rendering', :js, feature_category: :markdown do
       click_button 'Read more'
 
       expect(page).to have_css('img')
-      expect(page).not_to have_text 'Warning: Displaying this diagram might cause performance issues on this page.'
+      expect(page).to have_no_text 'Warning: Displaying this diagram might cause performance issues on this page.'
     end
   end
 
@@ -45,13 +45,13 @@ RSpec.describe 'kroki rendering', :js, feature_category: :markdown do
     visit project_issue_path(project, issue)
 
     within('.description') do
-      expect(page).not_to have_css('img')
+      expect(page).to have_no_css('img')
       expect(page).to have_text 'Warning: Displaying this diagram might cause performance issues on this page.'
 
       click_button 'Display'
 
       expect(page).to have_css('img')
-      expect(page).not_to have_text 'Warning: Displaying this diagram might cause performance issues on this page.'
+      expect(page).to have_no_text 'Warning: Displaying this diagram might cause performance issues on this page.'
     end
   end
 end

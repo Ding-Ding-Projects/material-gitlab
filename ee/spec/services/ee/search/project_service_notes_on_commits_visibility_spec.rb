@@ -5,7 +5,6 @@ require 'spec_helper'
 RSpec.describe Search::ProjectService, '#visibility', feature_category: :global_search do
   include SearchResultHelpers
   include ProjectHelpers
-  include UserHelpers
 
   describe 'visibility', :elastic_delete_by_query, :sidekiq_inline do
     include_context 'ProjectPolicyTable context'
@@ -25,14 +24,12 @@ RSpec.describe Search::ProjectService, '#visibility', feature_category: :global_
         let(:projects) { [project] }
         let(:search_level) { project }
 
-        let(:user_in_group) { create_user_from_membership(group, membership) }
-        let(:user) { create_user_from_membership(project, membership) }
-        let(:user_in_shared_group) { create_user_from_membership(shared_with_group, membership) }
-
         let!(:note) { create :note_on_commit, project: project }
 
-        where(:project_level, :feature_access_level, :membership, :admin_mode, :expected_count) do
-          permission_table_for_guest_feature_access_and_non_private_project_only
+        include_context 'with search visibility users'
+
+        where(:project_level, :feature_access_level, :access_cases) do
+          access_cases_by_setting(permission_table_for_repository_access)
         end
 
         with_them do

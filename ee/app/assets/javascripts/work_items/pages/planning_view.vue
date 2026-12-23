@@ -1,4 +1,5 @@
 <script>
+import { defineAsyncComponent } from 'vue';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import { createAlert } from '~/alert';
 import { s__ } from '~/locale';
@@ -20,8 +21,6 @@ import {
 import {
   CUSTOM_FIELDS_TYPE_MULTI_SELECT,
   CUSTOM_FIELDS_TYPE_SINGLE_SELECT,
-  WORK_ITEM_TYPE_NAME_TICKET,
-  WORK_ITEM_TYPE_NAME_EPIC,
 } from '~/work_items/constants';
 
 import PlanningView from '~/work_items/pages/planning_view.vue';
@@ -29,16 +28,21 @@ import PlanningView from '~/work_items/pages/planning_view.vue';
 import namespaceCustomFieldsQuery from 'ee/vue_shared/components/filtered_search_bar/queries/custom_field_names.query.graphql';
 import searchIterationsQuery from 'ee/work_items/list/graphql/search_iterations.query.graphql';
 
-const CustomFieldToken = () =>
-  import('ee/vue_shared/components/filtered_search_bar/tokens/custom_field_token.vue');
-const WeightToken = () =>
-  import('ee/vue_shared/components/filtered_search_bar/tokens/weight_token.vue');
-const WorkItemStatusToken = () =>
-  import('ee/vue_shared/components/filtered_search_bar/tokens/work_item_status_token.vue');
-const HealthToken = () =>
-  import('ee/vue_shared/components/filtered_search_bar/tokens/health_token.vue');
-const IterationToken = () =>
-  import('ee/vue_shared/components/filtered_search_bar/tokens/iteration_token.vue');
+const CustomFieldToken = defineAsyncComponent(
+  () => import('ee/vue_shared/components/filtered_search_bar/tokens/custom_field_token.vue'),
+);
+const WeightToken = defineAsyncComponent(
+  () => import('ee/vue_shared/components/filtered_search_bar/tokens/weight_token.vue'),
+);
+const WorkItemStatusToken = defineAsyncComponent(
+  () => import('ee/vue_shared/components/filtered_search_bar/tokens/work_item_status_token.vue'),
+);
+const HealthToken = defineAsyncComponent(
+  () => import('ee/vue_shared/components/filtered_search_bar/tokens/health_token.vue'),
+);
+const IterationToken = defineAsyncComponent(
+  () => import('ee/iterations/components/filtered_search/iteration_token.vue'),
+);
 
 export default {
   name: 'PlanningViewEE',
@@ -47,7 +51,6 @@ export default {
   },
   inject: [
     'isGroup',
-    'workItemType',
     'hasCustomFieldsFeature',
     'hasIssueWeightsFeature',
     'hasIssuableHealthStatusFeature',
@@ -60,19 +63,14 @@ export default {
       type: String,
       required: true,
     },
-    withTabs: {
-      type: Boolean,
-      required: false,
-      default: true,
-    },
   },
   data() {
     return {
-      customFields: [],
+      namespaceCustomFields: [],
     };
   },
   apollo: {
-    customFields: {
+    namespaceCustomFields: {
       query: namespaceCustomFieldsQuery,
       variables() {
         return {
@@ -84,22 +82,7 @@ export default {
         return !this.hasCustomFieldsFeature;
       },
       update(data) {
-        const listTypeIds = (this.workItemTypesConfiguration || [])
-          .filter((type) => type.isFilterableListView)
-          .map((type) => type.id);
-
-        return (data.namespace?.customFields?.nodes || []).filter((field) => {
-          const fieldTypeAllowed = [
-            CUSTOM_FIELDS_TYPE_SINGLE_SELECT,
-            CUSTOM_FIELDS_TYPE_MULTI_SELECT,
-          ].includes(field.fieldType);
-
-          const fieldAllowedOnWorkItem = field.workItemTypes.some((type) =>
-            listTypeIds.includes(type.id),
-          );
-
-          return fieldTypeAllowed && fieldAllowedOnWorkItem;
-        });
+        return data.namespace?.customFields?.nodes || [];
       },
       error(error) {
         createAlert({
@@ -111,17 +94,28 @@ export default {
     },
   },
   computed: {
+    // Filter here rather than in the query's `update` so the tokens recompute when
+    // the type configuration loads after the custom fields.
+    customFields() {
+      const listTypeIds = (this.workItemTypesConfiguration || [])
+        .filter((type) => type.isFilterableListView)
+        .map((type) => type.id);
+
+      return this.namespaceCustomFields.filter((field) => {
+        const fieldTypeAllowed = [
+          CUSTOM_FIELDS_TYPE_SINGLE_SELECT,
+          CUSTOM_FIELDS_TYPE_MULTI_SELECT,
+        ].includes(field.fieldType);
+
+        const fieldAllowedOnWorkItem = field.workItemTypes.some((type) =>
+          listTypeIds.includes(type.id),
+        );
+
+        return fieldTypeAllowed && fieldAllowedOnWorkItem;
+      });
+    },
     namespace() {
       return !this.isGroup ? NAMESPACE_PROJECT : NAMESPACE_GROUP;
-    },
-    isServiceDeskList() {
-      return this.workItemType === WORK_ITEM_TYPE_NAME_TICKET;
-    },
-    isEpicsList() {
-      return this.workItemType === WORK_ITEM_TYPE_NAME_EPIC;
-    },
-    showCustomStatusFeature() {
-      return this.hasStatusFeature && !this.isEpicsList && !this.isServiceDeskList;
     },
     searchTokens() {
       const tokens = [];
@@ -142,34 +136,32 @@ export default {
         });
       }
 
-      if (!this.isEpicsList) {
-        if (this.hasIssueWeightsFeature) {
-          tokens.push({
-            order: 10,
-            type: TOKEN_TYPE_WEIGHT,
-            title: TOKEN_TITLE_WEIGHT,
-            icon: 'weight',
-            token: WeightToken,
-            unique: true,
-          });
-        }
-
-        if (this.hasIterationsFeature) {
-          tokens.push({
-            order: 8,
-            type: TOKEN_TYPE_ITERATION,
-            title: TOKEN_TITLE_ITERATION,
-            icon: 'iteration',
-            token: IterationToken,
-            fetchIterations: this.fetchIterations,
-            recentSuggestionsStorageKey: `${this.rootPageFullPath}-work-items-recent-tokens-iteration`,
-            fullPath: this.rootPageFullPath,
-            isProject: !this.isGroup,
-          });
-        }
+      if (this.hasIssueWeightsFeature) {
+        tokens.push({
+          order: 10,
+          type: TOKEN_TYPE_WEIGHT,
+          title: TOKEN_TITLE_WEIGHT,
+          icon: 'weight',
+          token: WeightToken,
+          unique: true,
+        });
       }
 
-      if (this.showCustomStatusFeature) {
+      if (this.hasIterationsFeature) {
+        tokens.push({
+          order: 8,
+          type: TOKEN_TYPE_ITERATION,
+          title: TOKEN_TITLE_ITERATION,
+          icon: 'iteration',
+          token: IterationToken,
+          fetchIterations: this.fetchIterations,
+          recentSuggestionsStorageKey: `${this.rootPageFullPath}-work-items-recent-tokens-iteration`,
+          fullPath: this.rootPageFullPath,
+          isProject: !this.isGroup,
+        });
+      }
+
+      if (this.hasStatusFeature) {
         tokens.push({
           order: 6,
           type: TOKEN_TYPE_STATUS,
@@ -219,9 +211,5 @@ export default {
 </script>
 
 <template>
-  <planning-view
-    :root-page-full-path="rootPageFullPath"
-    :with-tabs="withTabs"
-    :ee-search-tokens="searchTokens"
-  />
+  <planning-view :root-page-full-path="rootPageFullPath" :ee-search-tokens="searchTokens" />
 </template>

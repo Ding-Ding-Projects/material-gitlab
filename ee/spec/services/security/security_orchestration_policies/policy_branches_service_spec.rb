@@ -84,17 +84,15 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PolicyBranchesService, f
         end
       end
 
-      if method == :scan_result_branches
-        context "with unprotected default branch" do
-          let(:rule) { { branch_type: "default" } }
+      context "with unprotected default branch", if: method == :scan_result_branches do
+        let(:rule) { { branch_type: "default" } }
 
-          before do
-            project.protected_branches.find_by!(name: default_branch).delete
-          end
+        before do
+          project.protected_branches.find_by!(name: default_branch).delete
+        end
 
-          specify do
-            expect(execute).to be_empty
-          end
+        specify do
+          expect(execute).to be_empty
         end
       end
 
@@ -115,7 +113,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PolicyBranchesService, f
         end
 
         specify do
-          expect(execute).to contain_exactly(*expected_branches)
+          expect(execute).to match_array(expected_branches)
         end
       end
 
@@ -126,6 +124,8 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PolicyBranchesService, f
         let(:method) { :scan_execution_branches }
 
         before do
+          stub_licensed_features(group_protected_branches: true)
+
           project.group = group
           project.save!
 
@@ -134,6 +134,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PolicyBranchesService, f
 
         after do
           project.repository.delete_branch(branch_name)
+          project.repository.expire_branches_cache
         end
 
         context 'when branch is not present in project' do
@@ -183,7 +184,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PolicyBranchesService, f
       context 'when source_branch is provided' do
         let(:source_branch) { unprotected_branch }
 
-        context 'with open merge request created from that branch targetting default branch' do
+        context 'with open merge request created from that branch targeting default branch' do
           before do
             create(:merge_request, :opened, source_project: project, source_branch: source_branch,
               target_project: project, target_branch: default_branch)
@@ -192,7 +193,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PolicyBranchesService, f
           it { is_expected.to match_array([source_branch]) }
         end
 
-        context 'with open merge request created from that branch targetting default branch in different project' do
+        context 'with open merge request created from that branch targeting default branch in different project' do
           let_it_be(:other_project) { create(:project, :empty_repo) }
 
           before do
@@ -203,7 +204,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PolicyBranchesService, f
           it { is_expected.to be_empty }
         end
 
-        context 'with open merge request created from that branch targetting other protected branch' do
+        context 'with open merge request created from that branch targeting other protected branch' do
           before do
             create(:merge_request, :opened, source_project: project, source_branch: source_branch,
               target_project: project, target_branch: protected_branch)
@@ -239,7 +240,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PolicyBranchesService, f
       context 'when source_branch is provided' do
         let(:source_branch) { unprotected_branch }
 
-        context 'with open merge request created from that branch targetting default branch' do
+        context 'with open merge request created from that branch targeting default branch' do
           before do
             create(:merge_request, :opened, source_project: project, source_branch: source_branch,
               target_project: project, target_branch: default_branch)
@@ -248,7 +249,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PolicyBranchesService, f
           it { is_expected.to match_array([source_branch]) }
         end
 
-        context 'with open merge request created from that branch targetting other protected branch' do
+        context 'with open merge request created from that branch targeting other protected branch' do
           before do
             create(:merge_request, :opened, source_project: project, source_branch: source_branch,
               target_project: project, target_branch: protected_branch)
@@ -257,7 +258,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PolicyBranchesService, f
           it { is_expected.to match_array([source_branch]) }
         end
 
-        context 'with 2 open merge requests created from that branch targetting different protected branches' do
+        context 'with 2 open merge requests created from that branch targeting different protected branches' do
           let_it_be(:protected_branch_2) { "protected-2" }
 
           before do
@@ -271,7 +272,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PolicyBranchesService, f
           it { is_expected.to match_array([source_branch]) }
         end
 
-        context 'with open merge request created from that branch targetting same branch in other project' do
+        context 'with open merge request created from that branch targeting same branch in other project' do
           let_it_be(:other_project) { create(:project, :empty_repo) }
 
           before do
@@ -371,6 +372,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PolicyBranchesService, f
 
         after do
           project.repository.delete_branch(other_protected_branch)
+          project.repository.expire_branches_cache
           project.protected_branches.find_by(name: other_protected_branch)&.delete
         end
 
@@ -439,6 +441,63 @@ RSpec.describe Security::SecurityOrchestrationPolicies::PolicyBranchesService, f
               label: tracked_branch_type
             }
           )
+      end
+    end
+
+    context 'when track_event is false' do
+      let(:rules) { [{ branch_type: 'all' }] }
+
+      it 'does not trigger the branch type event' do
+        expect { service.scan_execution_branches(rules, track_event: false) }
+          .not_to trigger_internal_events('trigger_scan_execution_policy_by_branch_type')
+      end
+    end
+  end
+
+  describe '#scan_result_branches' do
+    let(:service) { described_class.new(project: project) }
+    let(:rules) { Array.new(3) { { branch_type: 'protected' } } }
+
+    subject(:scan_result_branches) { service.scan_result_branches(rules) }
+
+    before do
+      allow(RefMatcher).to receive(:new).and_call_original
+    end
+
+    it 'matches the protected branch patterns once, not once per rule' do
+      protected_branch_count = project.all_protected_branches.count
+
+      expect(scan_result_branches).to contain_exactly(default_branch, protected_branch)
+      expect(RefMatcher).to have_received(:new).exactly(protected_branch_count).times
+    end
+  end
+
+  describe '#protected_branches_for' do
+    let(:service) { described_class.new(project: project) }
+
+    subject(:protected_branches_for) { service.protected_branches_for(rule_content) }
+
+    context 'when the rule content matches a protected branch' do
+      let(:rule_content) { { type: 'scan_finding', branches: [protected_branch] } }
+
+      it 'returns the matching protected branch' do
+        expect(protected_branches_for.map(&:name)).to contain_exactly(protected_branch)
+      end
+    end
+
+    context 'when the rule content does not match any protected branch' do
+      let(:rule_content) { { type: 'scan_finding', branches: [unprotected_branch] } }
+
+      it 'returns no protected branches' do
+        expect(protected_branches_for).to be_empty
+      end
+    end
+
+    context 'when branches is empty' do
+      let(:rule_content) { { type: 'scan_finding', branches: [] } }
+
+      it 'returns all protected branches' do
+        expect(protected_branches_for.map(&:name)).to contain_exactly(default_branch, protected_branch)
       end
     end
   end

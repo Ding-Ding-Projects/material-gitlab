@@ -19,7 +19,7 @@ RSpec.describe Ai::DuoWorkflows::CheckpointPolicy, feature_category: :duo_agent_
         allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :duo_workflow).and_return(false)
       end
 
-      it { is_expected.to be_disallowed(:read_duo_workflow_event) }
+      it { expect_disallowed(:read_duo_workflow_event) }
     end
 
     context "when duo workflow is available" do
@@ -28,14 +28,14 @@ RSpec.describe Ai::DuoWorkflows::CheckpointPolicy, feature_category: :duo_agent_
       end
 
       context "when user is guest" do
-        it { is_expected.to be_disallowed(:read_duo_workflow_event) }
+        it { expect_disallowed(:read_duo_workflow_event) }
       end
 
       context "when user is a developer" do
         let(:current_user) { developer }
 
         context "when user is not workflow owner" do
-          it { is_expected.to be_disallowed(:read_duo_workflow_event) }
+          it { expect_disallowed(:read_duo_workflow_event) }
         end
 
         context "when user is workflow owner" do
@@ -48,8 +48,7 @@ RSpec.describe Ai::DuoWorkflows::CheckpointPolicy, feature_category: :duo_agent_
               project.project_setting.update!(duo_features_enabled: false)
             end
 
-            it { is_expected.to be_disallowed(:read_duo_workflow) }
-            it { is_expected.to be_disallowed(:update_duo_workflow) }
+            it { expect_disallowed(:read_duo_workflow_event) }
           end
 
           context "when duo_features_enabled settings is turned on" do
@@ -59,19 +58,22 @@ RSpec.describe Ai::DuoWorkflows::CheckpointPolicy, feature_category: :duo_agent_
 
             context "when user is not allowed to use duo_agent_platfrom" do
               before do
-                allow(current_user).to receive(:allowed_to_use?).and_return(false)
+                allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+                  allow(authorizer).to receive(:allowed_to_use?).and_return(false)
+                end
               end
 
-              it { is_expected.to be_disallowed(:read_duo_workflow) }
-              it { is_expected.to be_disallowed(:update_duo_workflow) }
+              it { expect_disallowed(:read_duo_workflow_event) }
             end
 
             context "when user is allowed to use duo_agent_platfrom" do
               before do
-                allow(current_user).to receive(:allowed_to_use?).and_return(true)
+                allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+                  allow(authorizer).to receive(:allowed_to_use?).and_return(true)
+                end
               end
 
-              it { is_expected.to be_allowed(:read_duo_workflow_event) }
+              it { expect_allowed(:read_duo_workflow_event) }
             end
           end
         end

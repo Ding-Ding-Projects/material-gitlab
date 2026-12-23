@@ -11,7 +11,7 @@ RSpec.describe Issuable::LabelLinksDestroyWorker, feature_category: :team_planni
       expect(::Issuable::DestroyLabelLinksService).to receive(:new).twice.and_return(service)
       expect(service).to receive(:execute).twice
 
-      subject
+      perform_idempotent_work
     end
   end
 end

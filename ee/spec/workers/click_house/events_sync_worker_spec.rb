@@ -29,4 +29,19 @@ RSpec.describe ClickHouse::EventsSyncWorker, feature_category: :value_stream_man
       worker.perform
     end
   end
+
+  context 'when Siphon is replicating events' do
+    before do
+      stub_application_setting(use_clickhouse_for_analytics: true)
+      allow(Gitlab::ClickHouse).to receive(:configured?).and_return(true)
+      allow(Gitlab::ClickHouse).to receive(:siphon_enabled?).with('events').and_return(true)
+    end
+
+    it 'logs the disabled status and leaves the cursor untouched' do
+      expect(ClickHouse::SyncCursor).not_to receive(:update_cursor_for)
+      expect(worker).to receive(:log_extra_metadata_on_done).with(:result, { status: :disabled })
+
+      worker.perform
+    end
+  end
 end

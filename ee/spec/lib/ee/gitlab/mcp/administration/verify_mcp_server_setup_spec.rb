@@ -56,14 +56,12 @@ RSpec.describe Gitlab::Mcp::Administration::VerifyMcpServerSetup, :silence_stdou
   describe '#check_user_namespace_mcp_server_enabled' do
     context 'when on SaaS' do
       before do
-        stub_saas_features(mcp_server_saas_only: true)
+        stub_saas_features(mcp_server_saas_only: true, gitlab_com_subscriptions: true)
       end
 
       context 'when user belongs to a group with MCP server enabled' do
         before do
-          allow_next_found_instance_of(User) do |found_user|
-            allow(found_user).to receive(:any_group_with_mcp_server_enabled?).and_return(true)
-          end
+          create(:group, :with_mcp_server_enabled).add_developer(user)
         end
 
         it 'records pass' do
@@ -75,9 +73,7 @@ RSpec.describe Gitlab::Mcp::Administration::VerifyMcpServerSetup, :silence_stdou
 
       context 'when user does not belong to any group with MCP server enabled' do
         before do
-          allow_next_found_instance_of(User) do |found_user|
-            allow(found_user).to receive(:any_group_with_mcp_server_enabled?).and_return(false)
-          end
+          create(:group, :with_mcp_server_disabled).add_developer(user)
         end
 
         it 'records failure' do

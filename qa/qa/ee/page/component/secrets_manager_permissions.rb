@@ -7,12 +7,21 @@ module QA
         module SecretsManagerPermissions
           extend QA::Page::PageConcern
 
+          PERMISSION_SCOPE_LABELS = {
+            'read' => 'Read secret details',
+            'read_metadata' => 'Read secret details',
+            'read_value' => 'Read secret values',
+            'create' => 'Create secrets',
+            'update' => 'Update secrets',
+            'delete' => 'Delete secrets'
+          }.freeze
+
           def add_user_permission(username:, scopes:)
             add_permission(name: username, scopes: scopes, type: 'USER')
           end
 
           def has_user_permission?(username:, scopes:)
-            has_permission?(name: username, scopes: scopes)
+            has_permission?(name: username, scopes: scopes, tab: 'Users')
           end
 
           def delete_user_permission(username:)
@@ -29,18 +38,6 @@ module QA
 
           def delete_role_permission(role_name:)
             delete_permission(name: role_name, tab: 'Roles')
-          end
-
-          def add_group_permission(group_path:, scopes:)
-            add_permission(name: group_path, scopes: scopes, type: 'GROUP')
-          end
-
-          def has_group_permission?(group_name:, scopes:)
-            has_permission?(name: group_name, scopes: scopes, tab: 'Group')
-          end
-
-          def delete_group_permission(group_name:)
-            delete_permission(name: group_name, tab: 'Group')
           end
 
           def has_user_in_dropdown?(username:)
@@ -60,55 +57,59 @@ module QA
             has_button?('Add')
           end
 
-          def alert_text
-            find('.js-secrets-manager-permissions-alert-container', wait: 5).text
+          def has_disabled_save_button?
+            page.document.has_css?('.js-modal-action-primary[aria-disabled="true"]', wait: 5)
+          end
+
+          def close_permission_modal
+            execute_script("document.querySelector('[aria-label=\"Close\"]').click()")
           end
 
           private
 
-          def select_principal(name:, type:)
-            if type == 'GROUP'
-              execute_script("
-                const input = document.querySelector('#secret-permission-group-path');
-                if (input) {
-                  input.value = '#{name}';
-                  input.dispatchEvent(new Event('input', { bubbles: true }));
-                  input.dispatchEvent(new Event('change', { bubbles: true }));
-                }
-              ")
-            else
-              execute_script("document.querySelector('#secret-permission-principal button').click()")
-              wait_for_requests
-              escaped_name = name.to_s.gsub('\\', '\\\\').gsub("'", "\\'")
-              execute_script("document.querySelector(\"[data-testid='listbox-item-#{escaped_name}']\").click()")
-            end
+          def select_principal(name:)
+            execute_script("document.querySelector('#secret-permission-principal button').click()")
+            wait_for_requests
+            escaped_name = name.to_s.gsub('\\', '\\\\').gsub("'", "\\'")
+            execute_script("document.querySelector(\"[data-testid='listbox-item-#{escaped_name}']\").click()")
 
             wait_for_requests
           end
 
           def set_permission_scopes(scopes)
-            # Temporarily enable Read so Write/Delete become interactive, then restore intended state.
+            # Temporarily enable Read so the other scopes become interactive, then restore intended state.
+            # Update stays disabled until Create is checked, so list create before update.
             check_permission('read') unless scopes.include?('read')
             scopes.each { |scope| check_permission(scope) }
             uncheck_permission('read') unless scopes.include?('read')
           end
 
           def check_permission(scope_name)
-            execute_script(<<~JS, scope_name.capitalize)
-              const labels = document.querySelectorAll('label[class*="custom-control-label"]');
-              const label = Array.from(labels).find(l => l.textContent.trim().startsWith(arguments[0]));
-              const checkbox = label && document.getElementById(label.getAttribute('for'));
-              if (checkbox && !checkbox.checked) label.click();
-            JS
+            set_permission(scope_name, checked: true)
           end
 
           def uncheck_permission(scope_name)
-            execute_script(<<~JS, scope_name.capitalize)
-              const labels = document.querySelectorAll('label[class*="custom-control-label"]');
-              const label = Array.from(labels).find(l => l.textContent.trim().startsWith(arguments[0]));
-              const checkbox = label && document.getElementById(label.getAttribute('for'));
-              if (checkbox && checkbox.checked) label.click();
-            JS
+            set_permission(scope_name, checked: false)
+          end
+
+          # Scope names do not match their checkbox labels, so they are mapped rather than
+          # derived. `read` is labelled "Read secret details", and deriving the label from the
+          # scope name silently produced "Read_value" for `read_value`, which matched nothing.
+          def set_permission(scope_name, checked:)
+            label_text = PERMISSION_SCOPE_LABELS.fetch(scope_name.to_s) do
+              raise ArgumentError, "Unknown permission scope: #{scope_name}"
+            end
+
+            # The modal renders outside the settings section this component is scoped to,
+            # so these lookups go through the document instead of the current scope.
+            label = page.document.find('label[class*="custom-control-label"]', text: label_text)
+            state = "##{label[:for]}#{checked ? ':checked' : ':not(:checked)'}"
+
+            label.click unless page.document.has_css?(state, visible: :all, wait: 0)
+            return if page.document.has_css?(state, visible: :all, wait: 5)
+
+            raise "Could not set the '#{label_text}' permission to checked=#{checked}. " \
+              "Every scope other than Read secret details stays disabled until Read secret details is checked."
           end
 
           def click_save_button
@@ -118,7 +119,7 @@ module QA
           def add_permission(name:, scopes:, type:)
             within_element('crud-actions') { click_button('Add') }
             click_element("listbox-item-#{type}")
-            select_principal(name: name, type: type)
+            select_principal(name: name)
             set_permission_scopes(scopes)
             click_save_button
             wait_for_requests
@@ -133,7 +134,7 @@ module QA
             end
 
             scopes.each do |scope|
-              return false unless row.has_text?(scope.capitalize)
+              return false unless row.has_text?(PERMISSION_SCOPE_LABELS.fetch(scope.to_s))
             end
 
             true

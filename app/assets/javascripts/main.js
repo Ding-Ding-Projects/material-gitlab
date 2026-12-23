@@ -3,12 +3,10 @@
 import jQuery from 'jquery';
 
 // bootstrap webpack, common libs, polyfills, and behaviors
-import './webpack';
 import './commons';
 import './behaviors';
 
 // lib/utils
-import { setGlTooltipDefaultContainer } from '@gitlab/ui';
 import { PanelBreakpointInstance } from '~/panel_breakpoint_instance';
 import { initRails } from '~/lib/utils/rails_ujs';
 import * as popovers from '~/popovers';
@@ -18,7 +16,11 @@ import { logHelloDeferred } from 'jh_else_ce/lib/logger/hello_deferred';
 import initAlertHandler from './alert_handler';
 import initLayoutNav from './layout_nav';
 import { handleLocationHash, addSelectOnFocusBehaviour } from './lib/utils/common_utils';
-import { localTimeAgo, initTimeagoPrintHandler } from './lib/utils/datetime/timeago_utility';
+import {
+  localTimeAgo,
+  initLocalDateTimes,
+  initTimeagoPrintHandler,
+} from './lib/utils/datetime/timeago_utility';
 import { getLocationHash, visitUrl, mergeUrlParams } from './lib/utils/url_utility';
 
 // everything else
@@ -27,6 +29,7 @@ import initLogoAnimation, { initPortraitLogoDetection } from './logo';
 import initPersistentUserCallouts from './persistent_user_callouts';
 import { initUserTracking, initDefaultTrackers } from './tracking';
 import GlFieldErrors from './gl_field_errors';
+import initGroupPopovers from './group_popovers';
 import initUserPopovers from './user_popovers';
 import initWorkItemAttributePopovers from './work_item_attribute_popovers';
 import initBroadcastNotifications from './broadcast_notification';
@@ -34,11 +37,11 @@ import { initCopyCodeButton } from './behaviors/copy_code';
 import initGitlabVersionCheck from './gitlab_version_check';
 import { initExpireSessionModal } from './authentication/sessions';
 import initPanelHeightCalc from './panel_height_calc';
+import initDetailLayoutSidebars from './detail_layout_sidebar';
+import initPanelResizers from './panel_resizers';
+import initPanelSidebar from './panel_sidebar';
 import 'ee_else_ce/main_ee';
 import 'jh_else_ce/main_jh';
-
-// a custom container helps us avoid performance issues from inserting tooltips as the last element on <body>
-setGlTooltipDefaultContainer('#js-tooltips-container');
 
 logHelloDeferred();
 
@@ -48,21 +51,6 @@ window.$ = jQuery;
 
 // ensure that window.gl is set up
 window.gl = window.gl || {};
-
-// inject test utilities if necessary
-if (process.env.NODE_ENV !== 'production' && gon?.test_env) {
-  import(/* webpackMode: "eager" */ './test_utils');
-}
-
-document.addEventListener('beforeunload', () => {
-  // Unbind scroll events
-  // eslint-disable-next-line @gitlab/no-global-event-off
-  $(document).off('scroll');
-  // Close any open tooltips
-  tooltips.dispose(document.querySelectorAll('.has-tooltip, [data-toggle="tooltip"]'));
-  // Close any open popover
-  popovers.dispose();
-});
 
 window.addEventListener('hashchange', handleLocationHash);
 window.addEventListener(
@@ -120,6 +108,7 @@ function deferredInitialisation() {
   initLogoAnimation();
   initPortraitLogoDetection();
   initUserPopovers();
+  initGroupPopovers();
   initWorkItemAttributePopovers();
   initBroadcastNotifications();
   initPersistentUserCallouts();
@@ -128,6 +117,9 @@ function deferredInitialisation() {
   initGitlabVersionCheck();
   initExpireSessionModal();
   initPanelHeightCalc();
+  initDetailLayoutSidebars();
+  initPanelResizers();
+  initPanelSidebar();
 
   // The right sidebar's initialisation is delayed slightly to ensure it's in the proper state
   // depending on the page's content's width. This should probably be done differently, but this is
@@ -137,15 +129,9 @@ function deferredInitialisation() {
 
   addSelectOnFocusBehaviour('.js-select-on-focus');
 
-  const glTooltipDelay = localStorage.getItem('gl-tooltip-delay');
-  const delay = glTooltipDelay ? JSON.parse(glTooltipDelay) : 0;
-
   // Initialize tooltips
   tooltips.initTooltips({
     selector: '.has-tooltip, [data-toggle="tooltip"]',
-    trigger: 'hover',
-    boundary: 'viewport',
-    delay,
   });
 
   // Initialize popovers
@@ -182,6 +168,7 @@ $('.btn').click(function clickDisabledButtonCallback(e) {
 });
 
 localTimeAgo(document.querySelectorAll('abbr.timeago, .js-timeago'), true);
+initLocalDateTimes();
 initTimeagoPrintHandler();
 
 /**
@@ -190,11 +177,16 @@ initTimeagoPrintHandler();
  *
  * TODO: Defer execution, migrate to behaviors, and add sentry logging
  */
-$body.on('ajax:complete, ajax:beforeSend, submit', 'form', function ajaxCompleteCallback(e) {
-  const $buttons = $('[type="submit"], .js-disable-on-submit', this).not('.js-no-auto-disable');
+$body.on('ajax:complete ajax:beforeSend submit', 'form', function ajaxCompleteCallback(e) {
+  // An `aria-disabled` button (GlButton, Pajamas::ButtonComponent) owns its disabled state,
+  // and the native `disabled` toggled below is invisible to it.
+  const $buttons = $('[type="submit"]', this).not('.js-no-auto-disable, [aria-disabled="true"]');
   switch (e.type) {
     case 'ajax:beforeSend':
     case 'submit':
+      // A form that prevents its own default (Vue `@submit.prevent` + axios) never reaches
+      // `ajax:complete`, so there would be no event left to re-enable on.
+      if (e.isDefaultPrevented()) return $buttons;
       return $buttons.disable();
     default:
       return $buttons.enable();
@@ -226,14 +218,9 @@ $body.on('click', '.js-toggle-diff-comments', function toggleDiffCommentsCallbac
   } else {
     notesHolders.hide().find('.content').hide();
   }
-
-  $(document).trigger('toggle.comments');
 });
 
 $('form.filter-form').on('submit', function filterFormSubmitCallback(event) {
-  const link = document.createElement('a');
-  link.href = this.action;
-
   const action = mergeUrlParams(Object.fromEntries(new FormData(this)), this.action);
 
   event.preventDefault();

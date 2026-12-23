@@ -1,11 +1,9 @@
 <script>
 import { GlAvatar, GlBadge, GlPopover, GlSprintf } from '@gitlab/ui';
-import { groupBy } from 'lodash-es';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
 import { s__ } from '~/locale';
 import { TYPENAME_USER } from '~/graphql_shared/constants';
 import timeagoMixin from '~/vue_shared/mixins/timeago';
-import { joinPaths, stripRelativeUrlRootFromPath } from '~/lib/utils/url_utility';
 import SafeHtml from '~/vue_shared/directives/safe_html';
 import getUserAchievements from './graphql/get_user_achievements.query.graphql';
 
@@ -14,9 +12,13 @@ export default {
   directives: { SafeHtml },
   components: { GlAvatar, GlBadge, GlPopover, GlSprintf },
   mixins: [timeagoMixin],
-  inject: ['rootUrl', 'userId'],
+  inject: ['userId'],
+  data() {
+    return {
+      userAchievements: undefined,
+    };
+  },
   apollo: {
-    // eslint-disable-next-line @gitlab/vue-no-undef-apollo-properties
     userAchievements: {
       query: getUserAchievements,
       variables() {
@@ -25,7 +27,7 @@ export default {
         };
       },
       update(data) {
-        return this.processNodes(data.user.userAchievements.nodes);
+        return this.processNodes(data.user?.achievementCounts?.nodes ?? []);
       },
       error() {
         return [];
@@ -39,30 +41,20 @@ export default {
   },
   methods: {
     processNodes(nodes) {
-      return Object.entries(groupBy(nodes, 'achievement.id')).map(([id, values]) => {
-        const sortedValues = [...values].sort(
-          (a, b) => new Date(a.createdAt) - new Date(b.createdAt),
-        );
-        const {
-          achievement: { name, avatarUrl, description, namespace },
-          createdAt,
-        } = sortedValues[0];
-        const mostRecent = sortedValues[sortedValues.length - 1];
-        const count = values.length;
+      return nodes.map(({ achievement, count, firstAwardedAt, latestUserAchievement }) => {
+        const { id, name, avatarUrl, description, namespace } = achievement;
+
         return {
           id: `user-achievement-${id}`,
           name,
-          createdAt,
-          timeAgo: this.timeFormatted(createdAt),
+          createdAt: firstAwardedAt,
+          timeAgo: this.timeFormatted(firstAwardedAt),
           avatarUrl: avatarUrl || gon.gitlab_logo,
           description,
-          awardMessageHtml: mostRecent.awardMessageHtml,
+          awardMessageHtml: latestUserAchievement?.awardMessageHtml,
           namespace: namespace && {
             fullPath: namespace.fullPath,
-            webUrl: joinPaths(
-              this.rootUrl,
-              stripRelativeUrlRootFromPath(namespace.achievementsPath),
-            ),
+            achievementsPath: namespace.achievementsPath,
           },
           count,
         };
@@ -70,8 +62,8 @@ export default {
     },
     achievementAwardedMessage(userAchievement) {
       return userAchievement.namespace
-        ? this.$options.i18n.awardedBy
-        : this.$options.i18n.awardedByUnknownNamespace;
+        ? s__('Achievements|Awarded %{timeAgo} by %{namespace}')
+        : s__('Achievements|Awarded %{timeAgo} by a private namespace');
     },
     showCountBadge(count) {
       return count > 1;
@@ -80,20 +72,17 @@ export default {
       return `${count}x`;
     },
   },
-  i18n: {
-    awardedBy: s__('Achievements|Awarded %{timeAgo} by %{namespace}'),
-    awardedByUnknownNamespace: s__('Achievements|Awarded %{timeAgo} by a private namespace'),
-    achievementsLabel: s__('Achievements|Achievements'),
-  },
 };
 </script>
 
 <template>
-  <div v-if="hasUserAchievements">
-    <h2 class="gl-mb-2 gl-mt-4 gl-text-base">
-      {{ $options.i18n.achievementsLabel }}
+  <div v-if="hasUserAchievements" class="gl-flex gl-flex-col gl-gap-3">
+    <h2 class="gl-my-0 gl-text-base">
+      {{ s__('Achievements|Achievements') }}
     </h2>
-    <div class="gl-flex gl-flex-wrap gl-gap-3">
+    <!-- The count badge overhangs the avatar to the right and below.
+         The sidebar scrolls, so it would clip the badge without this padding. -->
+    <div class="gl-flex gl-flex-wrap gl-gap-3 gl-pb-3 gl-pr-4">
       <div
         v-for="userAchievement in userAchievements"
         :key="userAchievement.id"
@@ -128,7 +117,7 @@ export default {
                 <time :datetime="userAchievement.createdAt">{{ userAchievement.timeAgo }}</time>
               </template>
               <template v-if="userAchievement.namespace" #namespace>
-                <a :href="userAchievement.namespace.webUrl">{{
+                <a :href="userAchievement.namespace.achievementsPath">{{
                   userAchievement.namespace.fullPath
                 }}</a>
               </template>

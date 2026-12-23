@@ -11,27 +11,27 @@ RSpec.describe QA::Runtime::Env do
     context 'when there is an env variable set' do
       it 'returns false when variable is falsey or unsupported' do
         stub_env(env_key, 'false')
-        expect(described_class.public_send(method, *param)).to eq(false)
+        expect(described_class.public_send(method, *param)).to be(false)
 
         stub_env(env_key, 'no')
-        expect(described_class.public_send(method, *param)).to eq(false)
+        expect(described_class.public_send(method, *param)).to be(false)
 
         stub_env(env_key, '0')
-        expect(described_class.public_send(method, *param)).to eq(false)
+        expect(described_class.public_send(method, *param)).to be(false)
 
         stub_env(env_key, 'anything')
-        expect(described_class.public_send(method, *param)).to eq(false)
+        expect(described_class.public_send(method, *param)).to be(false)
       end
 
       it 'returns true when variable set to truthy' do
         stub_env(env_key, 'true')
-        expect(described_class.public_send(method, *param)).to eq(true)
+        expect(described_class.public_send(method, *param)).to be(true)
 
         stub_env(env_key, '1')
-        expect(described_class.public_send(method, *param)).to eq(true)
+        expect(described_class.public_send(method, *param)).to be(true)
 
         stub_env(env_key, 'yes')
-        expect(described_class.public_send(method, *param)).to eq(true)
+        expect(described_class.public_send(method, *param)).to be(true)
       end
     end
 
@@ -47,6 +47,13 @@ RSpec.describe QA::Runtime::Env do
     it_behaves_like 'boolean method',
       method: :signup_disabled?,
       env_key: 'SIGNUP_DISABLED',
+      default: false
+  end
+
+  describe '.running_on_dedicated?' do
+    it_behaves_like 'boolean method',
+      method: :running_on_dedicated?,
+      env_key: 'QA_RUNNING_ON_DEDICATED',
       default: false
   end
 
@@ -357,6 +364,31 @@ RSpec.describe QA::Runtime::Env do
   end
 
   describe '.running_against_cell?' do
+    context 'with QA_RUNNING_ON_CELL set' do
+      using RSpec::Parameterized::TableSyntax
+
+      where(:flag_value, :cookie_value, :expected_result) do
+        'true'  | nil                                             | true
+        'TRUE'  | 'gitlab_canary=false'                           | true
+        '1'     | nil                                             | true
+        'false' | nil                                             | false
+        'false' | 'gitlab_canary=false\;_gitlab_session=cell-9-x' | true
+        nil     | nil                                             | false
+        nil     | 'gitlab_canary=false'                           | false
+      end
+
+      with_them do
+        before do
+          stub_env('QA_RUNNING_ON_CELL', flag_value)
+          stub_env('QA_COOKIES', cookie_value)
+        end
+
+        it "returns #{params[:expected_result]}" do
+          expect(described_class.running_against_cell?).to eq(expected_result)
+        end
+      end
+    end
+
     context 'when QA_COOKIES is not set' do
       before do
         stub_env('QA_COOKIES', nil)
@@ -384,6 +416,7 @@ RSpec.describe QA::Runtime::Env do
         '_gitlab_session=cell-1-abc123' | true
         'gitlab_canary=false\;_gitlab_session=cell-5-hash123' | true
         '_gitlab_session=cell-5-hash123\;gitlab_canary=true' | true
+        'gitlab_canary=false\; _gitlab_session=cell-5-hash123' | true
         '_gitlab_session=production-session-123' | false
         'gitlab_canary=true' | false
       end
@@ -396,6 +429,31 @@ RSpec.describe QA::Runtime::Env do
         it "returns #{params[:expected_result]}" do
           expect(described_class.running_against_cell?).to eq(expected_result)
         end
+      end
+    end
+  end
+
+  describe '.cell_routing_cookie?' do
+    using RSpec::Parameterized::TableSyntax
+
+    where(:flag_value, :cookie_value, :expected_result) do
+      nil    | nil                                                   | false
+      nil    | ''                                                    | false
+      'true' | nil                                                   | false
+      'true' | 'gitlab_canary=false'                                 | false
+      nil    | '_gitlab_session=cell-9-abc123'                       | true
+      'true' | 'gitlab_canary=false\; _gitlab_session=cell-9-abc123' | true
+      nil    | '_gitlab_session=production-session-123'              | false
+    end
+
+    with_them do
+      before do
+        stub_env('QA_RUNNING_ON_CELL', flag_value)
+        stub_env('QA_COOKIES', cookie_value)
+      end
+
+      it "returns #{params[:expected_result]}" do
+        expect(described_class.cell_routing_cookie?).to eq(expected_result)
       end
     end
   end

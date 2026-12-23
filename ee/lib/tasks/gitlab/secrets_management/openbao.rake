@@ -24,10 +24,10 @@ Usage: rake "gitlab:secrets_management:openbao:clone[/installation/dir]")
 
         # As per https://gitlab.com/gitlab-org/govern/secrets-management/openbao-internal/-/packages/
         checksums_sha256 = {
-          'bao-darwin-amd64' => '0826cc2c6e19eec33c56947a498173b2fff58d6f48900bcce5349849853aa120',
-          'bao-darwin-arm64' => '82673e1ca76f12fb50549ded4db8b8f88fd204f3a114ad7698c67e39f3b90db4',
-          'bao-linux-amd64' => 'da2ea97283639c2b73c1b3d23c45bb52f417709d9db4308dedb175f5cb9dd393',
-          'bao-linux-arm64' => '94d1cf1c48258fda9b18c14e7955cbb8e36cbcf10d65b75f09b24a902544400d'
+          'bao-darwin-amd64' => '9404e9cf961472e38d224915e4209a122a063a3f4d204b199833923e8784c1dd',
+          'bao-darwin-arm64' => '98a11ff71dfc2d105f27e8932dee99502fbcc503ffc53dcef04a401f04be3593',
+          'bao-linux-amd64' => '81babdfc47b1689afb22b0b6d2e413fbff5dde297ccffecf2c4caa0feac16b9f',
+          'bao-linux-arm64' => '4100af4c395e9067e5b77bd22897165a5ec9f3a81ee1da56f06a0a1e151ada9b'
         }
 
         os = Gem::Platform.local.os
@@ -178,6 +178,20 @@ Usage: rake "gitlab:secrets_management:openbao:clone[/installation/dir]")
 
           puts "\nRecovery key (store securely — do not log or share outside a secure channel):"
           puts recovery_key.key
+        end
+      end
+
+      namespace :root_token do
+        desc 'GitLab | Secrets Management | Generate an OpenBao root token from the recovery key'
+        task :generate, [] => :gitlab_environment do
+          SecretsManagement::RakeTask::GenerateRootToken.new.execute
+        end
+      end
+
+      namespace :secrets_manager_policy do
+        desc 'GitLab | Secrets Management | Update the secrets_manager OpenBao policy to the one shipped with GitLab'
+        task :update, [] => :gitlab_environment do
+          SecretsManagement::RakeTask::UpdateSecretsManagerPolicy.new(dry_run: ENV['DRY_RUN'] != 'false').execute
         end
       end
     end

@@ -98,6 +98,15 @@ RSpec.shared_examples 'an API endpoint for creating project approval rule' do
     end
   end
 
+  context 'when only create_approval_rule is denied' do
+    before do
+      allow(Ability).to receive(:allowed?).and_call_original
+      allow(Ability).to receive(:allowed?).with(user, :create_approval_rule, project).and_return(false)
+    end
+
+    it_behaves_like 'a user without access'
+  end
+
   context 'when the request is correct' do
     it_behaves_like 'a user with access'
 
@@ -142,8 +151,8 @@ RSpec.shared_examples 'an API endpoint for creating project approval rule' do
       it 'returns a list of project protected branches in the response' do
         expect(response).to have_gitlab_http_status(:created)
 
-        expect(json_response['protected_branches']).to contain_exactly(*project.protected_branches)
-        expect(json_response['applies_to_all_protected_branches']).to eq(true)
+        expect(json_response['protected_branches']).to match_array(project.protected_branches)
+        expect(json_response['applies_to_all_protected_branches']).to be(true)
       end
     end
 
@@ -332,8 +341,8 @@ RSpec.shared_examples 'an API endpoint for updating project approval rule' do
       it 'returns a list of project protected branches in the response' do
         expect(response).to have_gitlab_http_status(:ok)
 
-        expect(json_response['protected_branches']).to contain_exactly(*project.protected_branches)
-        expect(json_response['applies_to_all_protected_branches']).to eq(true)
+        expect(json_response['protected_branches']).to match_array(project.protected_branches)
+        expect(json_response['applies_to_all_protected_branches']).to be(true)
       end
     end
 
@@ -351,8 +360,8 @@ RSpec.shared_examples 'an API endpoint for updating project approval rule' do
         it 'does not modify it' do
           expect(response).to have_gitlab_http_status(:ok)
 
-          expect(json_response['protected_branches']).to contain_exactly(*project.protected_branches)
-          expect(json_response['applies_to_all_protected_branches']).to eq(true)
+          expect(json_response['protected_branches']).to match_array(project.protected_branches)
+          expect(json_response['applies_to_all_protected_branches']).to be(true)
         end
       end
     end
@@ -587,6 +596,17 @@ RSpec.shared_examples 'an API endpoint for updating project approval rule' do
     end
   end
 
+  context 'when only update_approval_rule is denied' do
+    before do
+      allow(Ability).to receive(:allowed?).and_call_original
+      allow(Ability).to receive(:allowed?).with(user, :update_approval_rule, project).and_return(false)
+    end
+
+    it_behaves_like 'a user without access' do
+      let(:current_user) { user }
+    end
+  end
+
   context 'as a global admin' do
     it_behaves_like 'a user with access' do
       let(:current_user) { admin }
@@ -607,7 +627,7 @@ RSpec.shared_examples 'an API endpoint for deleting project approval rule' do
     it 'destroys' do
       delete api(url, current_user, admin_mode: current_user.admin?)
 
-      expect(ApprovalProjectRule.exists?(id: approval_rule.id)).to eq(false)
+      expect(ApprovalProjectRule.exists?(id: approval_rule.id)).to be(false)
       expect(response).to have_gitlab_http_status(:no_content)
     end
   end
@@ -626,6 +646,15 @@ RSpec.shared_examples 'an API endpoint for deleting project approval rule' do
 
   it_behaves_like 'a user with access'
   it_behaves_like 'a restricted project approval rule API endpoint'
+
+  context 'when only delete_approval_rule is denied' do
+    before do
+      allow(Ability).to receive(:allowed?).and_call_original
+      allow(Ability).to receive(:allowed?).with(user, :delete_approval_rule, project).and_return(false)
+    end
+
+    it_behaves_like 'a user without access'
+  end
 
   context 'when approval rule not found' do
     let!(:approval_rule_2) { create(:approval_project_rule) }

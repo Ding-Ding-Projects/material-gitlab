@@ -57,22 +57,34 @@ describe('reviewer_positions utility', () => {
       expect(result).toEqual(mockReviewers);
     });
 
-    it('returns an empty array when no data exists in storage', () => {
-      const result = getReviewersForList({
-        issuableId: 'some-issuable-id-that-doesnt-exist',
-        listId: 'some-list-that-doesnt-exist',
+    describe('when no data exists in storage', () => {
+      let result;
+
+      beforeEach(() => {
+        result = getReviewersForList({
+          issuableId: 'some-issuable-id-that-doesnt-exist',
+          listId: 'some-list-that-doesnt-exist',
+        });
       });
 
-      expect(result).toEqual([]);
+      it('returns an empty array', () => {
+        expect(result).toEqual([]);
+      });
     });
 
-    it('returns an empty array when the data in storage is not a valid JSON string', () => {
-      const result = getReviewersForList({
-        issuableId: mockIssuableId,
-        listId: 'invalid-data',
+    describe('when the data in storage is not a valid JSON string', () => {
+      let result;
+
+      beforeEach(() => {
+        result = getReviewersForList({
+          issuableId: mockIssuableId,
+          listId: 'invalid-data',
+        });
       });
 
-      expect(result).toEqual([]);
+      it('returns an empty array', () => {
+        expect(result).toEqual([]);
+      });
     });
   });
 
@@ -86,22 +98,34 @@ describe('reviewer_positions utility', () => {
       expect(result).toBe(2);
     });
 
-    it('returns 0 when the username is not in the list', () => {
-      const result = suggestedPosition({
-        username: 'nonexistent-user',
-        list: mockReviewers,
+    describe('when the username is not in the list', () => {
+      let result;
+
+      beforeEach(() => {
+        result = suggestedPosition({
+          username: 'nonexistent-user',
+          list: mockReviewers,
+        });
       });
 
-      expect(result).toBe(0);
+      it('returns 0', () => {
+        expect(result).toBe(0);
+      });
     });
 
-    it('returns 0 when the list is empty', () => {
-      const result = suggestedPosition({
-        username: 'user1',
-        list: [],
+    describe('when the list is empty', () => {
+      let result;
+
+      beforeEach(() => {
+        result = suggestedPosition({
+          username: 'user1',
+          list: [],
+        });
       });
 
-      expect(result).toBe(0);
+      it('returns 0', () => {
+        expect(result).toBe(0);
+      });
     });
 
     it('handles undefined parameters gracefully', () => {

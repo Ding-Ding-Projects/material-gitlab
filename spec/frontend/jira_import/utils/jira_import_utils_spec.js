@@ -13,7 +13,7 @@ import {
 useLocalStorageSpy();
 
 describe('isInProgress', () => {
-  it.each`
+  describe.each`
     state                     | result
     ${IMPORT_STATE.SCHEDULED} | ${true}
     ${IMPORT_STATE.STARTED}   | ${true}
@@ -21,13 +21,15 @@ describe('isInProgress', () => {
     ${IMPORT_STATE.FINISHED}  | ${false}
     ${IMPORT_STATE.NONE}      | ${false}
     ${undefined}              | ${false}
-  `('returns $result when state is $state', ({ state, result }) => {
-    expect(isInProgress(state)).toBe(result);
+  `('when state is $state', ({ state, result }) => {
+    it(`returns ${result}`, () => {
+      expect(isInProgress(state)).toBe(result);
+    });
   });
 });
 
 describe('isFinished', () => {
-  it.each`
+  describe.each`
     state                     | result
     ${IMPORT_STATE.SCHEDULED} | ${false}
     ${IMPORT_STATE.STARTED}   | ${false}
@@ -35,8 +37,10 @@ describe('isFinished', () => {
     ${IMPORT_STATE.FINISHED}  | ${true}
     ${IMPORT_STATE.NONE}      | ${false}
     ${undefined}              | ${false}
-  `('returns $result when state is $state', ({ state, result }) => {
-    expect(isFinished(state)).toBe(result);
+  `('when state is $state', ({ state, result }) => {
+    it(`returns ${result}`, () => {
+      expect(isFinished(state)).toBe(result);
+    });
   });
 });
 
@@ -111,22 +115,34 @@ describe('shouldShowFinishedAlert', () => {
     expect(localStorage.getItem).toHaveBeenCalledWith(JIRA_IMPORT_SUCCESS_ALERT_HIDE_MAP_KEY);
   });
 
-  it('returns true when an import has finished', () => {
-    jest.spyOn(localStorage, 'getItem').mockReturnValue(JSON.stringify({}));
+  describe('when an import has finished', () => {
+    beforeEach(() => {
+      jest.spyOn(localStorage, 'getItem').mockReturnValue(JSON.stringify({}));
+    });
 
-    expect(shouldShowFinishedAlert(labelTitle, IMPORT_STATE.FINISHED)).toBe(true);
+    it('returns true', () => {
+      expect(shouldShowFinishedAlert(labelTitle, IMPORT_STATE.FINISHED)).toBe(true);
+    });
   });
 
-  it('returns false when an import has finished but the user chose to hide the alert', () => {
-    jest.spyOn(localStorage, 'getItem').mockReturnValue(JSON.stringify({ [labelTitle]: true }));
+  describe('when an import has finished but the user chose to hide the alert', () => {
+    beforeEach(() => {
+      jest.spyOn(localStorage, 'getItem').mockReturnValue(JSON.stringify({ [labelTitle]: true }));
+    });
 
-    expect(shouldShowFinishedAlert(labelTitle, IMPORT_STATE.FINISHED)).toBe(false);
+    it('returns false', () => {
+      expect(shouldShowFinishedAlert(labelTitle, IMPORT_STATE.FINISHED)).toBe(false);
+    });
   });
 
-  it('returns false when an import has not finished', () => {
-    jest.spyOn(localStorage, 'getItem').mockReturnValue(JSON.stringify({}));
+  describe('when an import has not finished', () => {
+    beforeEach(() => {
+      jest.spyOn(localStorage, 'getItem').mockReturnValue(JSON.stringify({}));
+    });
 
-    expect(shouldShowFinishedAlert(labelTitle, IMPORT_STATE.SCHEDULED)).toBe(false);
+    it('returns false', () => {
+      expect(shouldShowFinishedAlert(labelTitle, IMPORT_STATE.SCHEDULED)).toBe(false);
+    });
   });
 });
 

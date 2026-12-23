@@ -25,7 +25,7 @@ RSpec.describe Vulnerabilities::TriggerFalsePositiveDetectionWorkflowWorker, fea
       allow(::Ai::Catalog::ItemConsumersFinder).to receive(:new).and_return(
         instance_double(::Ai::Catalog::ItemConsumersFinder, execute: [consumer])
       )
-      allow(worker).to receive(:find_service_account).and_return(service_account)
+      allow(consumer).to receive(:active_service_account).and_return(service_account)
       allow(::Ai::Catalog::Flows::ExecuteService).to receive(:new).and_return(execute_service)
       allow(execute_service).to receive(:execute).and_return(service_result)
     end
@@ -35,13 +35,14 @@ RSpec.describe Vulnerabilities::TriggerFalsePositiveDetectionWorkflowWorker, fea
     end
 
     context 'when vulnerability exist' do
-      it 'finds the consumer with the vulnerability author as current_user' do
+      it 'finds the consumer with the vulnerability author as current_user, excluding inherited consumers' do
         expect(::Ai::Catalog::ItemConsumersFinder).to receive(:new).with(
           user,
           params: {
             project_id: project.id,
             item_type: Ai::Catalog::Item::FLOW_TYPE,
-            foundational_flow_reference: workflow_definition
+            foundational_flow_reference: workflow_definition,
+            include_inherited: false
           }
         )
 
@@ -57,7 +58,11 @@ RSpec.describe Vulnerabilities::TriggerFalsePositiveDetectionWorkflowWorker, fea
             service_account: service_account,
             execute_workflow: true,
             event_type: 'sidekiq_worker',
-            user_prompt: vulnerability_id.to_s
+            source_type: :vulnerability_management,
+            user_prompt: vulnerability_id.to_s,
+            skip_title_generation: true,
+            trigger_source: :system,
+            workflow_attributes: { billing_subject: :service_account }
           }
         )
 
@@ -97,12 +102,14 @@ RSpec.describe Vulnerabilities::TriggerFalsePositiveDetectionWorkflowWorker, fea
           Ai::Catalog::ItemConsumer.create!(
             project: project_with_group,
             item: flow_item,
-            parent_item_consumer: parent_consumer
+            parent_item_consumer: parent_consumer,
+            kind: :direct
           )
         end
 
         before do
           project_with_group.project_setting.update!(duo_sast_fp_detection_enabled: true)
+          allow(consumer).to receive(:active_service_account).and_call_original
         end
 
         it 'uses service account from parent consumer' do
@@ -114,7 +121,11 @@ RSpec.describe Vulnerabilities::TriggerFalsePositiveDetectionWorkflowWorker, fea
               service_account: service_account,
               execute_workflow: true,
               event_type: 'sidekiq_worker',
-              user_prompt: vulnerability_with_group.id.to_s
+              source_type: :vulnerability_management,
+              user_prompt: vulnerability_with_group.id.to_s,
+              skip_title_generation: true,
+              trigger_source: :system,
+              workflow_attributes: { billing_subject: :service_account }
             }
           )
 
@@ -137,6 +148,7 @@ RSpec.describe Vulnerabilities::TriggerFalsePositiveDetectionWorkflowWorker, fea
 
         before do
           project_with_group.project_setting.update!(duo_sast_fp_detection_enabled: true)
+          allow(consumer).to receive(:active_service_account).and_call_original
         end
 
         it 'uses service account from consumer' do
@@ -148,7 +160,11 @@ RSpec.describe Vulnerabilities::TriggerFalsePositiveDetectionWorkflowWorker, fea
               service_account: service_account,
               execute_workflow: true,
               event_type: 'sidekiq_worker',
-              user_prompt: vulnerability_with_group.id.to_s
+              source_type: :vulnerability_management,
+              user_prompt: vulnerability_with_group.id.to_s,
+              skip_title_generation: true,
+              trigger_source: :system,
+              workflow_attributes: { billing_subject: :service_account }
             }
           )
 
@@ -162,23 +178,57 @@ RSpec.describe Vulnerabilities::TriggerFalsePositiveDetectionWorkflowWorker, fea
             .to change { ::Vulnerabilities::TriggeredWorkflow.count }.by(1)
 
           triggered_workflow = ::Vulnerabilities::TriggeredWorkflow.last
-          expect(triggered_workflow.vulnerability_occurrence).to eq(vulnerability.finding)
+          expect(triggered_workflow.vulnerability_occurrence).to eq(vulnerability.vulnerability_finding)
           expect(triggered_workflow.workflow_id).to eq(workflow.id)
           expect(triggered_workflow.workflow_name).to eq('sast_fp_detection')
+          expect(triggered_workflow.commit_sha).to be_nil
+        end
+
+        context 'when the current finding is not the first finding of the vulnerability' do
+          let(:pipeline) { create(:ci_pipeline, project: project) }
+
+          before do
+            current_finding = create(:vulnerabilities_finding, project: project, vulnerability: vulnerability,
+              pipeline: pipeline)
+            vulnerability.update!(finding_id: current_finding.id)
+          end
+
+          it 'records the commit of the current finding' do
+            worker.perform(vulnerability_id)
+
+            expect(::Vulnerabilities::TriggeredWorkflow.last.commit_sha).to eq(pipeline.sha)
+          end
+        end
+
+        context 'when the finding was last detected in a merged results pipeline' do
+          let(:source_sha) { 'a' * 40 }
+
+          before do
+            pipeline = create(:ci_pipeline, :merged_result_pipeline, source_sha: source_sha,
+              target_sha: 'b' * 40,
+              merge_request: create(:merge_request, source_project: project))
+            ::Vulnerabilities::Finding.find(vulnerability.finding_id).update!(latest_pipeline_id: pipeline.id)
+          end
+
+          it 'records the source branch commit instead of the merge commit' do
+            worker.perform(vulnerability_id)
+
+            expect(::Vulnerabilities::TriggeredWorkflow.last.commit_sha).to eq(source_sha)
+          end
         end
 
         it 'tracks the internal event' do
-          expect(worker).to receive(:track_internal_event).with(
-            'trigger_sast_vulnerability_fp_detection_workflow',
-            project: project,
-            additional_properties: {
-              label: 'automatic',
-              value: vulnerability_id,
-              property: vulnerability.severity
-            }
-          )
-
-          worker.perform(vulnerability_id)
+          expect { worker.perform(vulnerability_id) }
+            .to trigger_internal_events('trigger_sast_vulnerability_fp_detection_workflow')
+            .with(
+              project: project,
+              additional_properties: {
+                label: 'automatic',
+                value: vulnerability_id,
+                property: vulnerability.severity,
+                ref_type: 'default_branch'
+              }
+            )
         end
 
         it 'does not log any errors' do
@@ -231,7 +281,7 @@ RSpec.describe Vulnerabilities::TriggerFalsePositiveDetectionWorkflowWorker, fea
 
       context 'when service account is not found' do
         before do
-          allow(worker).to receive(:find_service_account).and_return(nil)
+          allow(consumer).to receive(:active_service_account).and_return(nil)
         end
 
         it 'logs an error' do
@@ -261,6 +311,147 @@ RSpec.describe Vulnerabilities::TriggerFalsePositiveDetectionWorkflowWorker, fea
           expect(worker).not_to receive(:track_internal_event)
 
           worker.perform(vulnerability_id)
+        end
+      end
+
+      context 'when a session is already live for the vulnerability' do
+        let(:live_session) { create(:duo_workflows_workflow, :running, project: project) }
+        let(:service_result) do
+          ServiceResponse.error(message: 'A session of this flow is already running for this resource.',
+            reason: :session_in_flight, payload: { reason: :session_in_flight, workflow_id: live_session&.id })
+        end
+
+        let(:automatic_session) do
+          create(:duo_workflows_workflow, :created, project: project,
+            source_type: :vulnerability_management, trigger_source: :system)
+        end
+
+        let(:bulk_session) do
+          create(:duo_workflows_workflow, :created, project: project,
+            source_type: :vulnerability_management, trigger_source: :human)
+        end
+
+        shared_examples 'skips the vulnerability' do
+          it 'logs the refusal without raising, so the job is not retried' do
+            allow(Gitlab::AppLogger).to receive(:info)
+
+            expect { perform }.not_to raise_error
+            expect(Gitlab::AppLogger).to have_received(:info).with(
+              message: 'SAST false positive detection session already in flight for vulnerability',
+              vulnerability_id: vulnerability.id,
+              project_id: project.id
+            )
+          end
+
+          it 'does not create a triggered workflow record' do
+            expect { perform }.not_to change { ::Vulnerabilities::TriggeredWorkflow.count }
+          end
+        end
+
+        shared_examples 'retries on the leftover of its own earlier try' do
+          it 'retries when the live session was labelled by its own failed start' do
+            flow_params = nil
+            allow(::Ai::Catalog::Flows::ExecuteService).to receive(:new) do |params:, **|
+              flow_params = params
+              execute_service
+            end
+            allow(execute_service).to receive(:execute).and_raise(StandardError, 'start crashed')
+
+            expect { worker.perform(*job_args) }.to raise_error(StandardError, 'start crashed')
+
+            leftover = create(:duo_workflows_workflow, :created, project: project,
+              **flow_params.slice(:source_type, :trigger_source))
+            allow(execute_service).to receive(:execute).and_return(
+              ServiceResponse.error(message: 'A session of this flow is already running for this resource.',
+                reason: :session_in_flight, payload: { reason: :session_in_flight, workflow_id: leftover.id })
+            )
+
+            expect { worker.perform(*job_args) }
+              .to raise_error(Vulnerabilities::TriggerFalsePositiveDetectionWorkflowWorker::StartWorkflowServiceError)
+          end
+        end
+
+        context 'with an automatic job' do
+          subject(:perform) { worker.perform(*job_args) }
+
+          let(:job_args) { [vulnerability_id] }
+
+          it_behaves_like 'retries on the leftover of its own earlier try'
+
+          context 'when the live session is a running manual session' do
+            it_behaves_like 'skips the vulnerability'
+          end
+
+          context 'when the live session is a manual session still waiting to start' do
+            let(:live_session) { create(:duo_workflows_workflow, :created, project: project) }
+
+            it_behaves_like 'skips the vulnerability'
+          end
+
+          context 'when the live session is a bulk session' do
+            let(:live_session) { bulk_session }
+
+            it_behaves_like 'skips the vulnerability'
+          end
+
+          context 'when the live session is a running automatic session' do
+            let(:live_session) do
+              create(:duo_workflows_workflow, :running, project: project,
+                source_type: :vulnerability_management, trigger_source: :system)
+            end
+
+            it_behaves_like 'skips the vulnerability'
+          end
+        end
+
+        context 'with a bulk job' do
+          subject(:perform) { worker.perform(*job_args) }
+
+          let(:job_args) { [vulnerability_id, SecureRandom.uuid] }
+
+          it_behaves_like 'retries on the leftover of its own earlier try'
+
+          context 'when the live session is a manual session' do
+            it_behaves_like 'skips the vulnerability'
+          end
+
+          context 'when the live session is automatic' do
+            let(:live_session) { automatic_session }
+
+            it_behaves_like 'skips the vulnerability'
+          end
+
+          context 'when the live session is a running bulk session' do
+            let(:live_session) do
+              create(:duo_workflows_workflow, :running, project: project,
+                source_type: :vulnerability_management, trigger_source: :human)
+            end
+
+            it_behaves_like 'skips the vulnerability'
+          end
+        end
+
+        context 'when the live session is not known' do
+          let(:live_session) { nil }
+
+          it 'raises without looking up a session, so the job is retried' do
+            expect(::Ai::DuoWorkflows::Workflow).not_to receive(:find_by_id)
+
+            expect { worker.perform(vulnerability_id) }
+              .to raise_error(Vulnerabilities::TriggerFalsePositiveDetectionWorkflowWorker::StartWorkflowServiceError)
+          end
+        end
+
+        context 'when the live session no longer exists' do
+          let(:service_result) do
+            ServiceResponse.error(message: 'A session of this flow is already running for this resource.',
+              reason: :session_in_flight, payload: { reason: :session_in_flight, workflow_id: non_existing_record_id })
+          end
+
+          it 'raises, so the job is retried' do
+            expect { worker.perform(vulnerability_id) }
+              .to raise_error(Vulnerabilities::TriggerFalsePositiveDetectionWorkflowWorker::StartWorkflowServiceError)
+          end
         end
       end
 
@@ -295,6 +486,30 @@ RSpec.describe Vulnerabilities::TriggerFalsePositiveDetectionWorkflowWorker, fea
 
           expect { worker.perform(vulnerability_id) }
             .to raise_error(Vulnerabilities::TriggerFalsePositiveDetectionWorkflowWorker::StartWorkflowServiceError)
+        end
+
+        context 'when the session was created but its workload did not start' do
+          let(:failed_workflow) { create(:duo_workflows_workflow, :created, project: project) }
+          let(:service_result) do
+            ServiceResponse.error(message: 'Error in creating workload', payload: { workflow: failed_workflow })
+          end
+
+          it 'drops the session before raising' do
+            expect { worker.perform(vulnerability_id) }
+              .to raise_error(Vulnerabilities::TriggerFalsePositiveDetectionWorkflowWorker::StartWorkflowServiceError)
+              .and change { failed_workflow.reload.status_name }.from(:created).to(:failed)
+          end
+        end
+
+        context 'when the start fails for a reason a retry cannot fix' do
+          let(:service_result) { ServiceResponse.error(message: 'Usage quota exceeded', reason: :usage_quota_exceeded) }
+
+          it 'raises an error that Sidekiq does not retry' do
+            expect { worker.perform(vulnerability_id) }
+              .to raise_error(Vulnerabilities::WorkflowTriggerable::NonRetryableStartError) { |error|
+                expect(described_class.sidekiq_retry_in_block.call(1, error)).to eq(:kill)
+              }
+          end
         end
       end
     end

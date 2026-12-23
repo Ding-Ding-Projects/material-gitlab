@@ -19,6 +19,19 @@ const mockLabels = {
   __typename: 'LabelConnection',
 };
 
+const mockAssignees = {
+  count: 1,
+  nodes: [
+    {
+      name: 'Assignee',
+      webPath: '/assignee',
+      avatarUrl: 'link-to-assignee-avatar',
+      __typename: 'UserCore',
+    },
+  ],
+  __typename: 'UserCoreConnection',
+};
+
 const createIssue = (values) => {
   return {
     state: values.state ?? 'closed',
@@ -45,11 +58,11 @@ const createIssue = (values) => {
     },
     author: {
       name: 'Administrator',
-      webUrl: 'link-to-author',
+      webPath: '/root',
       avatarUrl: 'link-to-avatar',
       __typename: 'UserCore',
     },
-    webUrl: `issues/${values.iid}`,
+    webPath: `/gitlab-org/gitlab/-/work_items/${values.iid}`,
     iid: values.iid,
     ...values,
     __typename: 'Issue',
@@ -57,7 +70,7 @@ const createIssue = (values) => {
 };
 
 export const mockIssuesApiResponse = [
-  createIssue({ iid: 12345, title: 'Issue-1', createdAt: '2020-01-08' }),
+  createIssue({ iid: 12345, title: 'Issue-1', createdAt: '2020-01-08', assignees: mockAssignees }),
   createIssue({
     iid: 23456,
     state: 'opened',
@@ -441,7 +454,7 @@ export const getMockIssuesClosedCountsResponse = ({ isProject = false, isEmpty =
   __typename: isProject ? TYPENAME_PROJECT : TYPENAME_GROUP,
 });
 
-export const getMockTotalIssuesAnalyticsCountsResponse = (isProject = false) => ({
+const getMockTotalIssuesAnalyticsCountsResponse = (isProject = false) => ({
   ...getMockIssuesOpenedCountsResponse({ isProject }),
   ...getMockIssuesClosedCountsResponse({ isProject }),
 });
@@ -456,13 +469,6 @@ export const mockIssuesAnalyticsCountsChartData = [
   { name: 'Opened', data: [18, 38, 51, 39, 45, 40, 44, 44, 34, 48, 40, 39, 20] },
   { name: 'Closed', data: [0, 0, 1, 3, 4, 9, 13, 12, 14, 21, 24, 45, 60] },
 ];
-
-export const mockOriginalFilters = {
-  author_username: 'root',
-  assignee_username: ['bob', 'smith'],
-  label_name: ['Brest', 'DLT'],
-  milestone_title: '16.4',
-};
 
 export const mockFilters = {
   authorUsername: 'root',

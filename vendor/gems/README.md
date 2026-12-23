@@ -8,7 +8,6 @@ The data stored in this directory should adhere to the following rules:
 
 - MUST: Contain `GITLAB.md` to indicate where this data was pulled
   from with a description of what changes were made.
-- MUST: Be added to `.gitlab/ci/vendored-gems.gitlab-ci.yml`.
 - MUST NOT: Reference source code from outside of `vendor/gems/` or `require_relative "../../lib"`.
 - MUST NOT: Require other gems that would result in circular dependencies.
 - SHOULD NOT: Be published to RubyGems under our name.

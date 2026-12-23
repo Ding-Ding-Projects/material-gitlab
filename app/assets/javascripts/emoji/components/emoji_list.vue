@@ -1,6 +1,7 @@
 <script>
 import { chunk } from 'lodash-es';
 import { searchEmoji } from '~/emoji';
+import { collapseToPreferredTone } from '~/emoji/skin_tone';
 import { EMOJIS_PER_ROW } from '../constants';
 import { getEmojiCategories, generateCategoryHeight } from './utils';
 
@@ -18,8 +19,9 @@ export default {
   computed: {
     filteredCategories() {
       if (this.searchValue !== '') {
+        // Every tone of a match folds into one tile in the default tone; two-tone and unmapped names stay findable.
         const emojis = chunk(
-          searchEmoji(this.searchValue).map(({ emoji }) => emoji.name),
+          collapseToPreferredTone(searchEmoji(this.searchValue).map(({ emoji }) => emoji.name)),
           EMOJIS_PER_ROW,
         );
 
@@ -44,6 +46,6 @@ export default {
 
 <template>
   <div v-if="showEmojiList">
-    <slot :filtered-categories="filteredCategories"></slot>
+    <slot :filtered-categories="filteredCategories" />
   </div>
 </template>

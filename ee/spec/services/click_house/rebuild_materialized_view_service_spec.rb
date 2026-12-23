@@ -61,14 +61,8 @@ RSpec.describe ClickHouse::RebuildMaterializedViewService, :click_house, feature
       table_schema = '#{connection.database_name}'
     SQL
 
-    table_query = <<~SQL
-      SELECT table_name FROM information_schema.tables
-      WHERE table_name = 'tmp_contributions' AND
-      table_schema = '#{connection.database_name}'
-    SQL
-
     expect(connection.select(view_query)).to be_empty
-    expect(connection.select(table_query)).to be_empty
+    expect(connection.table_exists?('tmp_contributions')).to be(false)
   end
 
   describe 'rename_table strategy' do

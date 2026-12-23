@@ -25,7 +25,7 @@ import {
   ROUTE_FRAMEWORKS,
   ROUTE_EDIT_FRAMEWORK,
 } from '../../../constants';
-import { convertFrameworkIdToGraphQl } from '../../../utils';
+import { convertFrameworkIdToGraphQl, isInheritedFramework } from '../../../utils';
 import * as formHelpers from '../framework_form_helpers';
 import getComplianceFrameworkQuery from './graphql/get_compliance_framework.query.graphql';
 import DeleteModal from './components/delete_modal.vue';
@@ -74,9 +74,12 @@ export default {
   ],
   data() {
     return {
+      namespace: undefined,
       errorMessage: '',
       formData: initialiseFormData(),
       requirements: [],
+      savedRequirements: [],
+      editedRequirementIds: [],
       originalName: '',
       showValidation: false,
       isSaving: false,
@@ -93,7 +96,6 @@ export default {
     };
   },
   apollo: {
-    // eslint-disable-next-line @gitlab/vue-no-undef-apollo-properties
     namespace: {
       query: getComplianceFrameworkQuery,
       variables() {
@@ -106,13 +108,18 @@ export default {
         if (complianceFramework) {
           const { complianceRequirements, ...rest } = complianceFramework;
           this.formData = { ...rest };
-          this.requirements = complianceRequirements?.nodes
-            ? [...complianceRequirements.nodes].sort((a, b) => {
-                const idA = getIdFromGraphQLId(a.id);
-                const idB = getIdFromGraphQLId(b.id);
-                return Number(idA) - Number(idB);
-              })
-            : [];
+          // Requirement changes stay staged until Update framework, so a cache update
+          // must not overwrite them while they are pending or being saved.
+          if (!this.isSaving && !this.hasRequirementChanges) {
+            this.savedRequirements = complianceRequirements?.nodes
+              ? [...complianceRequirements.nodes].sort((a, b) => {
+                  const idA = getIdFromGraphQLId(a.id);
+                  const idB = getIdFromGraphQLId(b.id);
+                  return Number(idA) - Number(idB);
+                })
+              : [];
+            this.requirements = [...this.savedRequirements];
+          }
           this.originalName = complianceFramework.name;
           const policyBlob =
             data.namespace.securityPolicyProject?.repository?.blobs?.nodes?.[0]?.rawBlob;
@@ -154,6 +161,19 @@ export default {
     },
     isDefaultFramework() {
       return this.formData.default;
+    },
+    stagedRequirementChanges() {
+      const keptIds = this.requirements.map(({ id }) => id).filter(Boolean);
+
+      return {
+        deleted: this.savedRequirements.filter(({ id }) => !keptIds.includes(id)),
+        updated: this.requirements.filter(({ id }) => id && this.editedRequirementIds.includes(id)),
+        created: this.requirements.filter(({ id }) => !id),
+      };
+    },
+    hasRequirementChanges() {
+      const { deleted, updated, created } = this.stagedRequirementChanges;
+      return deleted.length + updated.length + created.length > 0;
     },
     hasLinkedPolicies() {
       if (!this.shouldRenderPolicyStep) return false;
@@ -214,14 +234,7 @@ export default {
       return this.formData.pipelineConfigurationFullPath;
     },
     isFrameworkInherited() {
-      if (!this.formData.namespaceId || !this.currentNamespaceId) {
-        return false;
-      }
-
-      const frameworkNsId = getIdFromGraphQLId(this.formData.namespaceId);
-      const currentNsId = getIdFromGraphQLId(this.currentNamespaceId);
-
-      return frameworkNsId !== currentNsId;
+      return isInheritedFramework(this.formData, this.currentNamespaceId);
     },
     stepKeys() {
       if (this.isEditing) {
@@ -444,6 +457,18 @@ export default {
             graphqlId: this.graphqlId,
             params,
           });
+
+          const requirementErrors = await this.saveRequirementChanges();
+          if (requirementErrors.length) {
+            const errorMessage = sprintf(
+              this.$options.i18n.requirementsSaveError,
+              { errors: requirementErrors.map((error) => error.message || error).join('. ') },
+              false,
+            );
+            this.setError(requirementErrors[0], errorMessage);
+            return;
+          }
+
           this.interjectModal();
         }
       } catch (errors) {
@@ -475,93 +500,103 @@ export default {
       this.isSaving = false;
       return true;
     },
-    async handleCreateRequirement({ requirement, index }) {
-      if (this.isNewFramework) {
-        if (index !== null) {
-          this.requirements.splice(index, 0, requirement);
-        } else {
-          this.requirements.push(requirement);
-        }
-      } else {
-        try {
-          await formHelpers.createRequirementAtIndex(this.$apollo, {
+    // Applies the staged requirement changes of an existing framework: deletes first, so
+    // the requirement limit is not hit, then updates, then creates. A change that fails
+    // stays staged, so clicking Update framework again retries only what is left.
+    async saveRequirementChanges() {
+      const { deleted, updated, created } = this.stagedRequirementChanges;
+      const context = { queryVariables: this.queryVariables, graphqlId: this.graphqlId };
+
+      const deleteResults = await Promise.allSettled(
+        deleted.map(async (requirement) => {
+          await formHelpers.deleteRequirement(this.$apollo, {
+            requirementId: requirement.id,
+            ...context,
+          });
+          this.savedRequirements = this.savedRequirements.filter(({ id }) => id !== requirement.id);
+        }),
+      );
+
+      const updateResults = await Promise.allSettled(
+        updated.map(async (requirement) => {
+          await formHelpers.updateRequirement(this.$apollo, { requirement, ...context });
+          this.editedRequirementIds = this.editedRequirementIds.filter(
+            (id) => id !== requirement.id,
+          );
+        }),
+      );
+
+      const createResults = await Promise.allSettled(
+        created.map(async (requirement) => {
+          const savedRequirement = await formHelpers.createRequirementAtIndex(this.$apollo, {
             frameworkId: this.graphqlId,
             requirement,
-            index,
-            isNewFramework: false,
-            queryVariables: this.queryVariables,
-            graphqlId: this.graphqlId,
+            ...context,
           });
-        } catch (error) {
-          this.setError(error, error);
-        }
-      }
-    },
-    async handleUpdateRequirement({ requirement, index }) {
-      if (this.isNewFramework) {
-        if (index !== null) {
-          this.requirements.splice(index, 1, requirement);
-        }
-      } else {
-        try {
-          if (requirement?.id) {
-            await formHelpers.updateRequirement(this.$apollo, {
-              requirement,
-              queryVariables: this.queryVariables,
-              graphqlId: this.graphqlId,
-            });
-            if (index !== null) {
-              const updatedRequirement = {
-                ...requirement,
-                complianceRequirementsControls: {
-                  nodes:
-                    requirement.stagedControls?.map((control) => ({
-                      id: control.id,
-                      name: control.name,
-                      controlType: control.controlType,
-                      expression: control.expression,
-                      __typename: 'ComplianceRequirementControl',
-                    })) || [],
-                  __typename: 'ComplianceRequirementControlConnection',
-                },
-              };
-              this.requirements.splice(index, 1, updatedRequirement);
-            }
+          if (!savedRequirement) {
+            throw new Error(
+              sprintf(this.$options.i18n.requirementCreateError, { name: requirement.name }, false),
+            );
           }
-        } catch (error) {
-          this.setError(error, error);
-        }
+
+          const index = this.requirements.indexOf(requirement);
+          if (index !== -1) {
+            this.requirements.splice(index, 1, savedRequirement);
+          }
+          this.savedRequirements = [...this.savedRequirements, savedRequirement];
+        }),
+      );
+
+      return [...deleteResults, ...updateResults, ...createResults]
+        .filter(({ status }) => status === 'rejected')
+        .map(({ reason }) => reason);
+    },
+    handleCreateRequirement({ requirement, index }) {
+      if (index !== null) {
+        this.requirements.splice(index, 0, requirement);
+      } else {
+        this.requirements.push(requirement);
       }
     },
-    async handleDeleteRequirement(index) {
+    handleUpdateRequirement({ requirement, index }) {
+      if (index === null) {
+        return;
+      }
+
+      this.requirements.splice(index, 1, {
+        ...requirement,
+        complianceRequirementsControls: {
+          nodes:
+            requirement.stagedControls?.map((control) => ({
+              id: control.id,
+              name: control.name,
+              controlType: control.controlType,
+              expression: control.expression,
+              __typename: 'ComplianceRequirementControl',
+            })) || [],
+          __typename: 'ComplianceRequirementControlConnection',
+        },
+      });
+
+      if (requirement.id && !this.editedRequirementIds.includes(requirement.id)) {
+        this.editedRequirementIds.push(requirement.id);
+      }
+    },
+    handleDeleteRequirement(index) {
       const requirementToDelete = this.requirements[index];
       if (!requirementToDelete) {
         return;
       }
 
-      if (this.isNewFramework) {
-        this.requirements.splice(index, 1);
-        this.showUndoDeleteRequirementToast(requirementToDelete, index);
-      } else if (requirementToDelete.id) {
-        try {
-          await formHelpers.deleteRequirement(this.$apollo, {
-            requirementId: requirementToDelete.id,
-            queryVariables: this.queryVariables,
-            graphqlId: this.graphqlId,
-          });
-          this.showUndoDeleteRequirementToast(requirementToDelete, index);
-        } catch (error) {
-          this.setError(error, error);
-        }
-      }
+      this.requirements.splice(index, 1);
+      this.showUndoDeleteRequirementToast(requirementToDelete, index);
     },
     showUndoDeleteRequirementToast(requirementToDelete, index) {
-      const { id, ...requirement } = requirementToDelete;
       this.$toast.show(this.$options.i18n.requirementRemovedMessage, {
         action: {
           text: __('Undo'),
           onClick: (_, toast) => {
-            this.handleCreateRequirement({ requirement, index });
+            this.requirements.splice(index, 0, requirementToDelete);
             toast.hide();
           },
         },
@@ -677,7 +712,6 @@ export default {
         <requirements-step
           v-if="currentStepKey === $options.STEP_REQUIREMENTS"
           :requirements="requirements"
-          :is-new-framework="isNewFramework"
           :is-inherited="isFrameworkInherited"
           :readonly="isTemplateMode"
           @[$options.requirementEvents.create]="handleCreateRequirement"

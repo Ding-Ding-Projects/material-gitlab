@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Consul::Internal do
+RSpec.describe Gitlab::Consul::Internal, feature_category: :consul do
   let(:api_url) { 'http://127.0.0.1:8500' }
 
   let(:consul_settings) do
@@ -73,6 +73,15 @@ RSpec.describe Gitlab::Consul::Internal do
       expect { subject }
         .to raise_error(described_class::UnexpectedResponseError)
     end
+
+    context 'when data is malformed JSON' do
+      it 'raises Consul::Internal::UnexpectedResponseError' do
+        stub_consul_discover_prometheus.to_return(status: 200, body: '{"incomplete": ')
+
+        expect { subject }
+          .to raise_error(described_class::UnexpectedResponseError)
+      end
+    end
   end
 
   shared_examples 'returns nil given blank value of' do |input_symbol|
@@ -128,6 +137,32 @@ RSpec.describe Gitlab::Consul::Internal do
 
     it 'returns the server address' do
       is_expected.to eq('prom.net:9090')
+    end
+
+    context 'with the addresses that Consul can return' do
+      using RSpec::Parameterized::TableSyntax
+
+      where(:service_address, :node_address, :default, :normalized) do
+        '10.0.0.5'           | '10.0.0.9'    | '10.0.0.5:9090'           | '10.0.0.5:9090'
+        nil                  | '10.0.0.9'    | '10.0.0.9:9090'           | '10.0.0.9:9090'
+        ''                   | '10.0.0.9'    | ':9090'                   | '10.0.0.9:9090'
+        ''                   | '2001:db8::9' | ':9090'                   | '[2001:db8::9]:9090'
+        '2001:db8::5'        | '10.0.0.9'    | '2001:db8::5:9090'        | '[2001:db8::5]:9090'
+        '[2001:db8::5]'      | '10.0.0.9'    | '[2001:db8::5]:9090'      | '[2001:db8::5]:9090'
+        'user:pass@prom.net' | '10.0.0.9'    | 'user:pass@prom.net:9090' | 'user:pass@prom.net:9090'
+      end
+
+      with_them do
+        before do
+          service = { Address: node_address, ServiceAddress: service_address, ServicePort: 9090 }
+          stub_consul_discover_prometheus.to_return(status: 200, body: [service].to_json)
+        end
+
+        it 'changes the address only when asked to', :aggregate_failures do
+          expect(described_class.discover_prometheus_server_address).to eq(default)
+          expect(described_class.discover_prometheus_server_address(normalize_address: true)).to eq(normalized)
+        end
+      end
     end
 
     it_behaves_like 'returns nil given blank value of', :api_url

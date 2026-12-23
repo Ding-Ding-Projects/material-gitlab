@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Types::ResolvableInterface do
+RSpec.describe Types::ResolvableInterface, feature_category: :code_review_workflow do
   it 'exposes the expected fields' do
     expected_fields = %i[
       resolvable

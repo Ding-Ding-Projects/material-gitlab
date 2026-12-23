@@ -25,13 +25,29 @@ module Search
         delete_repo: 50
       }
 
+      def self.node_ids_with_open_delete_tasks(count:)
+        pending_or_processing.delete_repo.group(:zoekt_node_id).having('COUNT(*) >= ?', count).select(:zoekt_node_id)
+      end
+
       def self.on_tasks_done(done_tasks)
         Repository.id_in(done_tasks.select(:zoekt_repository_id)).update_all(state: :ready, updated_at: Time.current)
+      end
+
+      def self.on_tasks_failed(failed_tasks)
+        failed_tasks.each do |task|
+          Gitlab::EventStore.publish(
+            TaskFailedEvent.new(data: { zoekt_repository_id: task.zoekt_repository_id, task_id: task.id })
+          )
+        end
       end
 
       def self.task_iterator
         scope = processing_queue.with_project.order(:perform_at, :id)
         Gitlab::Pagination::Keyset::Iterator.new(scope: scope)
+      end
+
+      def self.oldest_perform_at
+        minimum(:perform_at)
       end
 
       def self.determine_task_state(task)

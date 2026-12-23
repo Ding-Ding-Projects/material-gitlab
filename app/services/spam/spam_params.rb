@@ -25,8 +25,8 @@ module Spam
   #      then the spam check may fail, or the SpamLog or UserAgentDetail may have missing fields.
   class SpamParams
     def self.new_from_request(request:)
-      self.normalize_grape_request_headers(request: request)
-      self.new(
+      normalize_grape_request_headers(request: request)
+      new(
         captcha_response: request.headers['X-GitLab-Captcha-Response'],
         spam_log_id: request.headers['X-GitLab-Spam-Log-Id'],
         ip_address: request.env['action_dispatch.remote_ip'].to_s,
@@ -36,6 +36,15 @@ module Spam
     end
 
     attr_reader :captcha_response, :spam_log_id, :ip_address, :user_agent, :referer
+
+    def self.normalize_grape_request_headers(request:)
+      # If needed, make a normalized copy of Grape headers with the case of 'GitLab' (with an
+      # uppercase 'L') instead of 'Gitlab' (with a lowercase 'l'), because Grape header helper keys
+      # are "coerced into a capitalized kebab case". See https://github.com/ruby-grape/grape#request
+      %w[X-Gitlab-Captcha-Response X-Gitlab-Spam-Log-Id].each do |header|
+        request.headers[header.gsub('Gitlab', 'GitLab')] = request.headers[header] if request.headers.key?(header)
+      end
+    end
 
     def initialize(captcha_response:, spam_log_id:, ip_address:, user_agent:, referer:)
       @captcha_response = captcha_response
@@ -52,15 +61,6 @@ module Spam
         other.ip_address == ip_address &&
         other.user_agent == user_agent &&
         other.referer == referer
-    end
-
-    def self.normalize_grape_request_headers(request:)
-      # If needed, make a normalized copy of Grape headers with the case of 'GitLab' (with an
-      # uppercase 'L') instead of 'Gitlab' (with a lowercase 'l'), because Grape header helper keys
-      # are "coerced into a capitalized kebab case". See https://github.com/ruby-grape/grape#request
-      %w[X-Gitlab-Captcha-Response X-Gitlab-Spam-Log-Id].each do |header|
-        request.headers[header.gsub('Gitlab', 'GitLab')] = request.headers[header] if request.headers.key?(header)
-      end
     end
   end
 end

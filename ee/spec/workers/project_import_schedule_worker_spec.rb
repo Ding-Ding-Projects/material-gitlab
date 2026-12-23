@@ -5,6 +5,8 @@ require 'spec_helper'
 RSpec.describe ProjectImportScheduleWorker, feature_category: :source_code_management do
   let_it_be_with_reload(:project) { create(:project, :public) }
 
+  subject(:worker) { described_class.new }
+
   describe '#perform' do
     it_behaves_like 'an idempotent worker' do
       let!(:import_state) { create(:import_state, :none, project: project) }
@@ -27,50 +29,50 @@ RSpec.describe ProjectImportScheduleWorker, feature_category: :source_code_manag
         allow(Gitlab::Database).to receive(:read_only?).and_return(true)
         expect(ProjectImportState).not_to receive(:project_id).with(project_id: project.id)
 
-        subject
+        perform_idempotent_work
       end
 
       it 'schedules an import for a project' do
         expect(project).to receive(:add_import_job)
         expect(import_state).to be_none
 
-        subject
+        perform_idempotent_work
 
         expect(import_state).to be_scheduled
       end
 
       it 'tracks the status of the worker' do
-        subject
+        perform_idempotent_work
 
         expect(Gitlab::Mirror).to have_received(:untrack_scheduling).with(project.id).at_least(:once)
       end
     end
 
-    context 'project is not found' do
+    context 'when project is not found' do
       it 'does not fail' do
-        expect { subject.perform(-1) }.not_to raise_error
+        expect { worker.perform(-1) }.not_to raise_error
       end
 
       it 'logs the error' do
-        expect(subject).to receive(:log_extra_metadata_on_done)
+        expect(worker).to receive(:log_extra_metadata_on_done)
           .with(:mirroring_skipped, 'No import state found for -1').and_call_original
 
-        subject.perform(-1)
+        worker.perform(-1)
       end
     end
 
-    context 'project does not have import state' do
+    context 'when project does not have import state' do
       it 'does not fail' do
         expect(project.import_state).to be_nil
 
-        expect { subject.perform(project.id) }.not_to raise_error
+        expect { worker.perform(project.id) }.not_to raise_error
       end
 
       it 'logs the error' do
-        expect(subject).to receive(:log_extra_metadata_on_done)
+        expect(worker).to receive(:log_extra_metadata_on_done)
           .with(:mirroring_skipped, "No import state found for #{project.id}").and_call_original
 
-        subject.perform(project.id)
+        worker.perform(project.id)
       end
     end
   end
@@ -86,7 +88,7 @@ RSpec.describe ProjectImportScheduleWorker, feature_category: :source_code_manag
     it 'marks a project hard failed' do
       expect(import_state).to be_finished
 
-      subject.perform(project.id)
+      worker.perform(project.id)
       import_state.reload
 
       expect(import_state).to be_failed
@@ -96,21 +98,41 @@ RSpec.describe ProjectImportScheduleWorker, feature_category: :source_code_manag
     it 'does not send a notification' do
       expect(NotificationService).not_to receive(:new)
 
-      subject.perform(project.id)
+      worker.perform(project.id)
     end
 
     it 'changes the capacity' do
       expect(Gitlab::Mirror).to receive(:increment_capacity).with(project.id)
       expect(Gitlab::Mirror).to receive(:decrement_capacity).with(project.id)
 
-      subject.perform(project.id)
+      worker.perform(project.id)
     end
 
     it 'logs the error' do
-      expect(subject).to receive(:log_extra_metadata_on_done)
+      expect(worker).to receive(:log_extra_metadata_on_done)
                            .with(:mirroring_skipped, 'Project does not support mirroring').and_call_original
 
-      subject.perform(project.id)
+      worker.perform(project.id)
+    end
+  end
+
+  context 'when continuous GitHub sync is on' do
+    let_it_be_with_reload(:import_state) { create(:import_state, :none, project: project) }
+
+    before do
+      project.update!(import_type: 'github')
+      create(:import_sync_repository, project: project,
+        authority_state: :provider_canonical)
+      project.association(:import_sync_repository).reset
+    end
+
+    it 'skips mirroring without scheduling an import' do
+      expect(worker).to receive(:log_extra_metadata_on_done)
+        .with(:mirroring_skipped, 'GitHub updates control repository mirroring').and_call_original
+
+      worker.perform(project.id)
+
+      expect(import_state.reload).to be_none
     end
   end
 
@@ -124,10 +146,10 @@ RSpec.describe ProjectImportScheduleWorker, feature_category: :source_code_manag
       end
 
       it 'recovers from canceled state and schedules with all expected side effects' do
-        expect(subject).to receive(:log_extra_metadata_on_done)
+        expect(worker).to receive(:log_extra_metadata_on_done)
           .with(:import_state_recovered, 'Recovered mirror from canceled state')
 
-        subject.perform(mirror_project.id)
+        worker.perform(mirror_project.id)
         import_state.reload
 
         expect(import_state).to be_scheduled
@@ -145,10 +167,10 @@ RSpec.describe ProjectImportScheduleWorker, feature_category: :source_code_manag
       end
 
       it 'does not recover and skips with logging' do
-        expect(subject).to receive(:log_extra_metadata_on_done)
+        expect(worker).to receive(:log_extra_metadata_on_done)
           .with(:mirroring_skipped, 'Import was canceled and cannot recover')
 
-        subject.perform(non_mirror_project.id)
+        worker.perform(non_mirror_project.id)
         import_state.reload
 
         expect(import_state).to be_canceled

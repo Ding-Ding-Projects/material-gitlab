@@ -19,6 +19,10 @@ class GroupMember < Member
   default_scope { where(source_type: SOURCE_TYPE) } # rubocop:disable Cop/DefaultScope
 
   scope :of_groups, ->(groups) { where(source_id: groups) }
+  scope :active_for_self_and_hierarchy, ->(group, minimal_access: false) do
+    active_without_invites_and_requests(minimal_access: minimal_access)
+      .where(source_id: group.self_and_hierarchy.without_order.select(:id))
+  end
   scope :of_ldap_type, -> { where(ldap: true) }
   scope :count_users_by_group_id, -> { group(:source_id).count }
 
@@ -53,6 +57,14 @@ class GroupMember < Member
     source
   end
 
+  override :hook_prerequisites_met?
+  def hook_prerequisites_met?
+    # Deleting a group cascades through `member_namespace_id`, but `source` is loaded through `source_id`,
+    # which has no foreign key. When the two diverge, a member can outlive the group it points at, and
+    # there is nothing to put in the hook payload. See https://gitlab.com/gitlab-org/gitlab/-/issues/329841.
+    super && group.present?
+  end
+
   # Because source_type is `Namespace`...
   def real_source_type
     Group.sti_name
@@ -80,31 +92,10 @@ class GroupMember < Member
     # callback on Group. In this case, there is no need to refresh the
     # authorizations, because whenever a Group is being destroyed,
     # its projects are also destroyed, so the removal of project_authorizations
-    # will happen behind the scenes via DB foreign keys anyway.
+    # will happen behind the scenes via loose foreign keys anyway.
     return if destroyed_by_association.present?
 
-    # skip_authorized_projects_refresh transient attribute is currently
-    # only set by Groups::CreateService when adding an owner to the
-    # newly created group. In this case doing a refresh can't possibly
-    # grant new project access to the owner either through inheritance
-    # or through group/project shares. This is verified by the
-    # group_grants_project_access? call below which checks the same
-    # sources Gitlab::ProjectAuthorizations#calculate reads for a group
-    # membership.
-    #
-    # For now, this optimization is only applied to new records behind
-    # the skip_authorized_projects_refresh_for_new_group feature flag.
-    return if previously_new_record? && skip_authorized_projects_refresh? && !group_grants_project_access?
-
     super
-  end
-
-  def group_grants_project_access?
-    group_and_descendant_ids = group.self_and_descendant_ids
-
-    group.all_projects.any? ||
-      GroupGroupLink.for_shared_with_groups(group_and_descendant_ids).any? ||
-      ProjectGroupLink.in_group(group_and_descendant_ids).any?
   end
 end
 

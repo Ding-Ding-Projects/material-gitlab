@@ -37,12 +37,6 @@ namespace :gitlab do
       Gitlab::Duo::Administration::VerifySelfHostedSetup.new(args[:username]).execute
     end
 
-    desc 'GitLab | Duo | Seed projects and issues for SWE Bench evaluations'
-    task :swe_bench_seeder, [:projects] => :environment do |_, args|
-      project_filter = args[:projects]&.split(',')&.map(&:strip)&.reject(&:empty?)&.presence
-      Gitlab::Duo::Developments::SweBenchSeeder.seed(project_filter: project_filter)
-    end
-
     desc 'GitLab | Duo | Seed pipelines for fix_pipeline evaluation'
     task :fix_pipeline_seeder, [:output] => :environment do |_, args|
       output_file = args[:output] || 'fix_pipeline_evaluation_pipelines.yml'
@@ -119,6 +113,45 @@ namespace :gitlab do
       puts "#{linter.errors.size} error(s), #{linter.warnings.size} warning(s), #{linter.info.size} info"
 
       abort unless linter.valid?
+    end
+
+    desc <<~DESC
+      GitLab | Duo | Reconcile the Foundational agents switch of top-level groups with their per-agent choices.
+
+      For every top-level group with the switch off (or never set) and at least one agent explicitly on,
+      writes an explicit Off for every listed agent without a record and turns the switch on. The group
+      then runs the same agents once `duo_group_agent_readiness_settings` makes the switch gate every
+      agent; groups the flag already reached are left alone. Safe to run again; dry run by default.
+      Exits non-zero when a group could not be reconciled: a record that another save created in between
+      clears on a rerun, a validation error needs a look.
+
+      Usage:
+        bundle exec rake gitlab:duo:reconcile_foundational_agent_statuses
+        DRY_RUN=false bundle exec rake gitlab:duo:reconcile_foundational_agent_statuses
+    DESC
+    task reconcile_foundational_agent_statuses: :gitlab_environment do
+      dry_run = Gitlab::Utils.to_boolean(ENV['DRY_RUN'], default: true)
+      payload = Ai::FoundationalAgents::ReconcileStatusesService.new(dry_run: dry_run).execute.payload
+      groups = payload[:groups]
+      skipped = payload[:skipped]
+      failures = payload[:failures]
+
+      puts "#{dry_run ? 'Would reconcile' : 'Reconciled'} #{groups.size} top-level group(s)."
+      groups.each do |group|
+        agents = group[:agents_turned_off].presence&.join(', ') || 'none, every agent already has a record'
+        puts "  namespace #{group[:namespace_id]}: switch on, explicit Off for #{agents}"
+      end
+
+      skipped.each do |namespace_id|
+        puts "  namespace #{namespace_id}: skipped, a save turned its switch on in the meantime"
+      end
+
+      failures.each do |failure|
+        puts Rainbow("  namespace #{failure[:namespace_id]}: skipped, #{failure[:error]}").red
+      end
+
+      puts Rainbow('Dry run. Run again with DRY_RUN=false to write the changes.').yellow if dry_run
+      abort Rainbow("#{failures.size} group(s) could not be reconciled, see above.").red if failures.any?
     end
   end
 end

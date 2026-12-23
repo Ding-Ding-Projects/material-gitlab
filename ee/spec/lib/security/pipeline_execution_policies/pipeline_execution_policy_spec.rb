@@ -33,7 +33,7 @@ RSpec.describe Security::PipelineExecutionPolicies::PipelineExecutionPolicy, fea
   end
 
   let(:policy_record) do
-    create(:security_policy, :pipeline_execution_policy,
+    build(:security_policy, :pipeline_execution_policy,
       name: 'Test Pipeline Execution Policy',
       description: 'Test Description',
       enabled: true,

@@ -2,7 +2,7 @@
 import { GlPopover, GlLink } from '@gitlab/ui';
 import { debounce, get, keyBy, set, uniqBy } from 'lodash-es';
 import produce from 'immer';
-import { n__, s__, __ } from '~/locale';
+import { n__ } from '~/locale';
 import { helpPagePath } from '~/helpers/help_page_helper';
 import getGroups from 'ee/security_orchestration/graphql/queries/get_groups_by_ids.query.graphql';
 import getSppLinkedProjectGroups from 'ee/security_orchestration/graphql/queries/get_spp_linked_groups.graphql';
@@ -72,11 +72,6 @@ export default {
   SECURITY_POLICY_PROJECT_PATH: helpPagePath(
     'user/application_security/policies/enforcement/security_policy_projects.md',
   ),
-  i18n: {
-    groupDropdownHeader: __('Select groups'),
-    popoverTitle: s__('SecurityOrchestration|No linked groups'),
-    popoverLink: s__('SecurityOrchestration|How do I link a group to the policy?'),
-  },
   name: 'ScopedGroupsDropdown',
   components: {
     GlPopover,
@@ -255,7 +250,7 @@ export default {
   created() {
     this.debouncedSearch = debounce(this.setSearchTerm, DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
   },
-  destroyed() {
+  unmounted() {
     this.debouncedSearch.cancel();
   },
   methods: {
@@ -381,9 +376,9 @@ export default {
       show-close-button
       :show="true"
     >
-      <p>{{ $options.i18n.popoverTitle }}</p>
+      <p>{{ s__('SecurityOrchestration|No linked groups') }}</p>
       <gl-link :href="$options.SECURITY_POLICY_PROJECT_PATH" target="_blank">
-        {{ $options.i18n.popoverLink }}
+        {{ s__('SecurityOrchestration|How do I link a group to the policy?') }}
       </gl-link>
     </gl-popover>
 
@@ -394,7 +389,7 @@ export default {
       :variant="variant"
       :disabled="dropdownDisabled"
       :loading="loading"
-      :header-text="$options.i18n.groupDropdownHeader"
+      :header-text="__('Select groups')"
       :items="listBoxItems"
       :infinite-scroll="hasNextPage"
       :searching="searching"

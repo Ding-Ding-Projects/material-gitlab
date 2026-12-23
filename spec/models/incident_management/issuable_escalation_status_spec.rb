@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe IncidentManagement::IssuableEscalationStatus do
+RSpec.describe IncidentManagement::IssuableEscalationStatus, feature_category: :incident_management do
   let_it_be(:issue) { create(:incident) }
 
   subject(:escalation_status) { build(:incident_management_issuable_escalation_status, issue: issue) }
@@ -12,7 +12,7 @@ RSpec.describe IncidentManagement::IssuableEscalationStatus do
   describe 'associations' do
     it { is_expected.to belong_to(:issue) }
 
-    it do
+    it 'has one project through the issue' do
       is_expected.to have_one(:project).through(:issue).inverse_of(:incident_management_issuable_escalation_statuses)
     end
   end

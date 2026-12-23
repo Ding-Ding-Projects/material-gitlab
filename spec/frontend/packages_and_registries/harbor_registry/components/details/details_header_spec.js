@@ -51,21 +51,31 @@ describe('Harbor Details Header', () => {
         expect(findArtifactsCount().props('text')).toBe('-- artifacts');
       });
 
-      it('when there is more than one artifact has the correct text', async () => {
-        mountComponent({ propsData: { imagesDetail: { name: 'shao/flinkx', artifactCount: 10 } } });
+      describe('when there is more than one artifact', () => {
+        beforeEach(async () => {
+          mountComponent({
+            propsData: { imagesDetail: { name: 'shao/flinkx', artifactCount: 10 } },
+          });
 
-        await nextTick();
+          await nextTick();
+        });
 
-        expect(findArtifactsCount().props('text')).toBe('10 artifacts');
+        it('has the correct text', () => {
+          expect(findArtifactsCount().props('text')).toBe('10 artifacts');
+        });
       });
 
-      it('when there is one artifact has the correct text', async () => {
-        mountComponent({
-          propsData: { imagesDetail: { name: 'shao/flinkx', artifactCount: 1 } },
+      describe('when there is one artifact', () => {
+        beforeEach(async () => {
+          mountComponent({
+            propsData: { imagesDetail: { name: 'shao/flinkx', artifactCount: 1 } },
+          });
+          await nextTick();
         });
-        await nextTick();
 
-        expect(findArtifactsCount().props('text')).toBe('1 artifact');
+        it('has the correct text', () => {
+          expect(findArtifactsCount().props('text')).toBe('1 artifact');
+        });
       });
 
       it('has the correct icon', async () => {

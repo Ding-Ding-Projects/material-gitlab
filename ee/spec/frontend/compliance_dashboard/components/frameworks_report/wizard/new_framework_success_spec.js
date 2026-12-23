@@ -55,20 +55,30 @@ describe('NewFrameworkSuccess', () => {
       expect(findCtas().at(0).text()).toBe('Back to compliance center');
     });
 
-    it('navigates to compliance center when first CTA is clicked', () => {
-      findCtas().at(0).vm.$emit('click');
-      expect($router.push).toHaveBeenCalledWith({ name: ROUTE_FRAMEWORKS, query: { id: '123' } });
+    describe('when first CTA is clicked', () => {
+      beforeEach(() => {
+        findCtas().at(0).vm.$emit('click');
+      });
+
+      it('navigates to compliance center', () => {
+        expect($router.push).toHaveBeenCalledWith({ name: ROUTE_FRAMEWORKS, query: { id: '123' } });
+      });
     });
 
     it('renders Edit framework second', () => {
       expect(findCtas().at(1).text()).toBe('Edit framework');
     });
 
-    it('navigates to Edit form when second CTA is clicked', () => {
-      findCtas().at(1).vm.$emit('click');
-      expect($router.push).toHaveBeenCalledWith({
-        name: ROUTE_EDIT_FRAMEWORK,
-        params: { id: '123' },
+    describe('when second CTA is clicked', () => {
+      beforeEach(() => {
+        findCtas().at(1).vm.$emit('click');
+      });
+
+      it('navigates to Edit form', () => {
+        expect($router.push).toHaveBeenCalledWith({
+          name: ROUTE_EDIT_FRAMEWORK,
+          params: { id: '123' },
+        });
       });
     });
   });
@@ -93,10 +103,15 @@ describe('NewFrameworkSuccess', () => {
       expect(findProjectsCard().find('h3').text()).toBe('Apply to projects');
     });
 
-    it('navigates to projects report when projects link is clicked', () => {
-      const link = findProjectsCard().findComponent(GlLink);
-      link.vm.$emit('click');
-      expect($router.push).toHaveBeenCalledWith({ name: ROUTE_PROJECTS });
+    describe('when projects link is clicked', () => {
+      beforeEach(() => {
+        const link = findProjectsCard().findComponent(GlLink);
+        link.vm.$emit('click');
+      });
+
+      it('navigates to projects report', () => {
+        expect($router.push).toHaveBeenCalledWith({ name: ROUTE_PROJECTS });
+      });
     });
   });
 });

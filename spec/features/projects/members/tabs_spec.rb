@@ -21,7 +21,7 @@ RSpec.describe 'Projects > Members > Tabs', :js, feature_category: :groups_and_p
 
   shared_examples 'active "Members" tab' do
     it 'displays "Members" tab' do
-      expect(page).to have_selector('.nav-link.active', text: 'Members')
+      expect(page).to have_css('.nav-link.active', text: 'Members')
     end
   end
 
@@ -34,12 +34,12 @@ RSpec.describe 'Projects > Members > Tabs', :js, feature_category: :groups_and_p
 
     with_them do
       it "renders #{params[:tab]} tab" do
-        expect(page).to have_selector('.nav-link', text: "#{tab} #{count}")
+        expect(page).to have_css('.nav-link', text: "#{tab} #{count}")
       end
     end
 
     it "renders Access requests tab" do
-      expect(page).to have_selector('.nav-link', text: "Access requests 2")
+      expect(page).to have_css('.nav-link', text: "Access requests 2")
     end
 
     context 'displays "Members" tab by default' do
@@ -55,7 +55,7 @@ RSpec.describe 'Projects > Members > Tabs', :js, feature_category: :groups_and_p
     end
 
     it 'displays "Groups" tab' do
-      expect(page).to have_selector('.nav-link.active', text: 'Groups')
+      expect(page).to have_css('.nav-link.active', text: 'Groups')
     end
 
     context 'and then searching "Members"' do

@@ -27,13 +27,17 @@ module Types
         },
         secret_detection: {
           description: "Any kind of secret detection."
+        },
+        skillguard: {
+          graphql_name: 'SKILL_ANALYZER',
+          description: "Skill Analyzer."
         }
       }.freeze
 
       ANALYZER_CONFIGS.each do |analyzer_type, config|
         description = config[:description] || "#{analyzer_type.to_s.humanize} analyzer."
 
-        value analyzer_type.to_s.upcase,
+        value config.fetch(:graphql_name, analyzer_type.to_s.upcase),
           value: analyzer_type.to_s,
           description: description
       end

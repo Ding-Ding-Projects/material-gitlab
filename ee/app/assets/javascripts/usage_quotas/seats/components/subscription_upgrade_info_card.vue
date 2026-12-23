@@ -16,8 +16,6 @@ export default {
     },
   },
   i18n: {
-    title: s__('Billing|Add additional seats'),
-    cta: s__('Billing|Explore plans'),
     description: (duration) =>
       sprintf(
         s__(
@@ -39,7 +37,7 @@ export default {
     <div class="gl-flex gl-flex-col @md/panel:gl-flex-row">
       <div class="gl-mb-3 @sm/panel:gl-mr-0 @md/panel:gl-mb-0 @md/panel:gl-mr-5">
         <p class="gl-mb-3 gl-font-bold" data-testid="title">
-          {{ $options.i18n.title }}
+          {{ s__('Billing|Add additional seats') }}
         </p>
         <p class="gl-m-0" data-testid="description">
           {{ $options.i18n.description(trialDuration) }}
@@ -53,7 +51,7 @@ export default {
           size="small"
           @click="trackClick"
         >
-          {{ $options.i18n.cta }}
+          {{ s__('Billing|Explore plans') }}
         </gl-button>
       </div>
     </div>

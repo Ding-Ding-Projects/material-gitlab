@@ -19,7 +19,7 @@ module VirtualRegistries
             end
 
             def allowed?
-              can?(current_user, :create_virtual_registry, registry)
+              Ability.allowed?(current_user, :create_virtual_registry, registry)
             end
           end
         end

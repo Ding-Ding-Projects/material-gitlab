@@ -7,13 +7,13 @@ RSpec.describe Mutations::VirtualRegistries::Registry::Upstream::Destroy, featur
 
   let_it_be(:current_user) { create(:user) }
 
-  specify { expect(described_class).to require_graphql_authorizations(:destroy_virtual_registry) }
+  specify { expect(described_class).to require_graphql_authorizations(:delete_virtual_registry) }
 
   describe '#service_class' do
     subject(:mutation) { described_class.new(object: nil, context: query_context, field: nil) }
 
-    it 'raises NotImplementedError' do
-      expect { mutation.send(:service_class) }.to raise_error(NotImplementedError)
+    it 'raises Gitlab::AbstractMethodError' do
+      expect { mutation.send(:service_class) }.to raise_error(::Gitlab::AbstractMethodError)
     end
   end
 end

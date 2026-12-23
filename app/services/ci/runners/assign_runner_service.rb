@@ -35,12 +35,12 @@ module Ci
       attr_reader :runner, :project, :user, :quiet
 
       def validate
-        unless @user.present? && @user.can?(:assign_runner, @runner)
+        unless Ability.allowed?(@user, :assign_runner, @runner)
           return ServiceResponse.error(message: _('user not allowed to assign runner'),
             reason: :not_authorized_to_assign_runner)
         end
 
-        unless @user.can?(:create_runners, @project)
+        unless Ability.allowed?(@user, :create_runners, @project)
           return ServiceResponse.error(message: _('user is not authorized to add runners to project'),
             reason: :not_authorized_to_add_runner_in_project)
         end

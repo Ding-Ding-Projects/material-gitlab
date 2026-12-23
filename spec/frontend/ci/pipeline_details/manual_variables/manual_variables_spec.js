@@ -1,7 +1,7 @@
 import Vue from 'vue';
 import { shallowMount } from '@vue/test-utils';
 import VueApollo from 'vue-apollo';
-import { GlLoadingIcon } from '@gitlab/ui';
+import { GlAlert, GlLoadingIcon } from '@gitlab/ui';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import ManualVariablesApp from '~/ci/pipeline_details/manual_variables/manual_variables.vue';
@@ -12,7 +12,7 @@ import { generateVariablePairs, mockManualVariableConnection } from './mock_data
 
 Vue.use(VueApollo);
 
-describe('ManualVariableApp', () => {
+describe('ManualVariablesApp', () => {
   let wrapper;
   const mockResolver = jest.fn();
   const createMockApolloProvider = (resolver) => {
@@ -21,11 +21,12 @@ describe('ManualVariableApp', () => {
     return createMockApollo(requestHandlers);
   };
 
-  const createComponent = ({ variables = [] } = {}) => {
+  const createComponent = ({ variables = [], manualVariablesFileMissing = false } = {}) => {
     mockResolver.mockResolvedValue(mockManualVariableConnection(variables));
     wrapper = shallowMount(ManualVariablesApp, {
       provide: {
         manualVariablesCount: variables.length,
+        manualVariablesFileMissing,
         projectPath: 'root/ci-project',
         pipelineIid: '1',
       },
@@ -33,6 +34,7 @@ describe('ManualVariableApp', () => {
     });
   };
 
+  const findAlert = () => wrapper.findComponent(GlAlert);
   const findEmptyState = () => wrapper.findComponent(EmptyState);
   const findLoadingIcon = () => wrapper.findComponent(GlLoadingIcon);
   const findVariableTable = () => wrapper.findComponent(VariableTable);
@@ -42,26 +44,50 @@ describe('ManualVariableApp', () => {
   });
 
   describe('when component is created', () => {
-    it('renders empty state when no variables were found', () => {
-      createComponent();
+    describe('when no variables were found', () => {
+      beforeEach(() => {
+        createComponent();
+      });
 
-      expect(findEmptyState().exists()).toBe(true);
+      it('renders empty state', () => {
+        expect(findEmptyState().exists()).toBe(true);
+      });
     });
 
-    it('renders loading state when variables were found', () => {
-      createComponent({ variables: generateVariablePairs(1) });
+    describe('when variables were found', () => {
+      it('renders loading state', () => {
+        createComponent({ variables: generateVariablePairs(1) });
 
+        expect(findEmptyState().exists()).toBe(false);
+        expect(findLoadingIcon().exists()).toBe(true);
+        expect(findVariableTable().exists()).toBe(false);
+      });
+    });
+
+    describe('when variables were retrieved', () => {
+      beforeEach(async () => {
+        createComponent({ variables: generateVariablePairs(1) });
+        await waitForPromises();
+      });
+
+      it('renders variable table', () => {
+        expect(findLoadingIcon().exists()).toBe(false);
+        expect(findVariableTable().exists()).toBe(true);
+      });
+    });
+  });
+
+  describe('when the variables file is missing', () => {
+    beforeEach(() => {
+      createComponent({ manualVariablesFileMissing: true });
+    });
+
+    it('renders an alert without querying the variables', () => {
+      expect(findAlert().text()).toBe(
+        'The variables for this pipeline are unavailable because the pipeline variables file is missing.',
+      );
       expect(findEmptyState().exists()).toBe(false);
-      expect(findLoadingIcon().exists()).toBe(true);
-      expect(findVariableTable().exists()).toBe(false);
-    });
-
-    it('renders variable table when variables were retrieved', async () => {
-      createComponent({ variables: generateVariablePairs(1) });
-      await waitForPromises();
-
-      expect(findLoadingIcon().exists()).toBe(false);
-      expect(findVariableTable().exists()).toBe(true);
+      expect(mockResolver).not.toHaveBeenCalled();
     });
   });
 });

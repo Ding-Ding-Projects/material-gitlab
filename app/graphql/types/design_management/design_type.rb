@@ -7,6 +7,7 @@ module Types
       description 'A single design'
 
       authorize :read_design
+      authorize_granular_token permissions: :read_design, boundary: :project, boundary_type: :project
 
       alias_method :design, :object
 
@@ -46,7 +47,7 @@ module Types
       # Returns a `DesignManagement::Version` for this query based on the
       # `atVersion` argument passed to a parent node if present, or otherwise
       # the most recent `Version` for the issue.
-      def cached_stateful_version(parent_node)
+      def cached_stateful_version(_parent_node)
         version_gid = context[:at_version_argument] # See: DesignsResolver
 
         # Caching is scoped to an `issue_id` to allow us to cache the

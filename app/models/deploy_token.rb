@@ -18,7 +18,19 @@ class DeployToken < ApplicationRecord
     sixty_days: 31..60
   }.freeze
 
-  add_authentication_token_field :token, encrypted: :required, format_with_prefix: :prefix_for_deploy_token
+  add_authentication_token_field :token,
+    encrypted: :required,
+    format_with_prefix: :prefix_for_deploy_token,
+    routable_token: {
+      if: ->(token_owner_record) {
+        Feature.enabled?(:routable_deploy_token, token_owner_record.routable_token_actor, type: :gitlab_com_derisk)
+      },
+      payload: {
+        o: ->(token_owner_record) { token_owner_record.organization_id },
+        g: ->(token_owner_record) { token_owner_record.group_id },
+        p: ->(token_owner_record) { token_owner_record.project_id }
+      }
+    }
 
   attribute :expires_at, default: -> { Forever.date }
 
@@ -42,7 +54,7 @@ class DeployToken < ApplicationRecord
     length: { maximum: 255 },
     allow_nil: true,
     format: {
-      with: /\A[a-zA-Z0-9\.\+_-]+\z/,
+      with: /\A[a-zA-Z0-9.+_-]+\z/,
       message: "can contain only letters, digits, '_', '-', '+', and '.'"
     }
   validates :name, length: { maximum: 255 }, if: :name_changed?
@@ -58,10 +70,9 @@ class DeployToken < ApplicationRecord
 
   accepts_nested_attributes_for :project_deploy_tokens
 
-  scope :active, -> { where("revoked = false AND expires_at >= NOW()") }
+  scope :active, -> { where(revoked: false).not_expired }
   scope :project_token, -> { where(deploy_token_type: :project_type) }
   scope :group_token, -> { where(deploy_token_type: :group_type) }
-  scope :order_expires_at_asc, -> { order(expires_at: :asc) }
   scope :with_project_owners_and_maintainers, -> { includes(projects: :owners_and_maintainers) }
 
   def self.gitlab_deploy_token
@@ -151,6 +162,12 @@ class DeployToken < ApplicationRecord
     owner_project&.organization_id || owner_group&.organization_id
   end
 
+  # Rolls out project and group tokens together per top-level namespace. A project in a
+  # personal namespace gets a Namespaces::UserNamespace actor, which group targeting does not cover.
+  def routable_token_actor
+    (owner_project || owner_group)&.root_ancestor
+  end
+
   # This is temporal. Currently we limit DeployToken
   # to a single project or group, later we're going to
   # extend that to be for multiple projects and namespaces.
@@ -202,12 +219,6 @@ class DeployToken < ApplicationRecord
   end
 
   private
-
-  def expired?
-    return false unless expires_at
-
-    expires_at < Date.today
-  end
 
   def ensure_at_least_one_scope
     errors.add(:base, _("Scopes can't be blank")) unless scopes.any?

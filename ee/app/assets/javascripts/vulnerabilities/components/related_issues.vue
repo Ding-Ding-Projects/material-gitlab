@@ -194,23 +194,14 @@ export default {
   autoCompleteSources: gl?.GfmAutoComplete?.dataSources,
   issuableType: TYPE_ISSUE,
   pathIdSeparator: PathIdSeparator.Issue,
-  i18n: {
-    relatedIssues: __('Related issues'),
-    createIssue: __('Create issue'),
-    createIssueErrorTitle: __('Could not create issue'),
-    createIssueErrorBody: s__(
-      'SecurityReports|Ensure that %{trackingStart}issue tracking%{trackingEnd} is enabled for this project and you have %{permissionsStart}permission to create new issues%{permissionsEnd}.',
-    ),
-    addExistingIssue: __('Add existing issue'),
-  },
 };
 </script>
 
 <template>
   <div>
     <related-issues-block
-      :header-text="$options.i18n.relatedIssues"
-      :add-button-text="$options.i18n.addExistingIssue"
+      :header-text="__('Related issues')"
+      :add-button-text="__('Add existing issue')"
       :help-path="helpPath"
       :is-fetching="isFetching"
       :is-submitting="isSubmitting"
@@ -242,7 +233,7 @@ export default {
           :loading="isProcessingAction"
           @click="createIssue"
         >
-          {{ $options.i18n.createIssue }}
+          {{ __('Create issue') }}
         </gl-button>
       </template>
     </related-issues-block>

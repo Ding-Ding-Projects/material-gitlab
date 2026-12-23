@@ -32,7 +32,7 @@ RSpec.describe 'Projects > Labels > User sees links to issuables', feature_categ
       it 'shows links to MRs but not to work items' do
         page.within('.labels-container') do
           expect(page).to have_link('Merge requests')
-          expect(page).not_to have_link('Work items')
+          expect(page).to have_no_link('Work items')
         end
       end
     end
@@ -42,7 +42,7 @@ RSpec.describe 'Projects > Labels > User sees links to issuables', feature_categ
 
       it 'shows links to work items but not to MRs' do
         page.within('.labels-container') do
-          expect(page).not_to have_link('Merge requests')
+          expect(page).to have_no_link('Merge requests')
           expect(page).to have_link('Work items')
         end
       end

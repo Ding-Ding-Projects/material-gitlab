@@ -21,13 +21,13 @@ RSpec.describe Resolvers::Clusters::AgentsResolver, feature_category: :deploymen
 
     let(:ctx) { { current_user: current_user } }
 
-    subject { resolve_agents }
+    subject(:resolved) { resolve_agents }
 
     context 'the current user has access to clusters' do
       let(:current_user) { maintainer }
 
       it 'finds all agents' do
-        expect(subject).to match_array(agents)
+        expect(resolved).to match_array(agents)
       end
     end
 
@@ -35,7 +35,7 @@ RSpec.describe Resolvers::Clusters::AgentsResolver, feature_category: :deploymen
       let(:current_user) { reporter }
 
       it 'returns an empty result' do
-        expect(subject).to be_empty
+        expect(resolved).to be_empty
       end
     end
   end
@@ -49,20 +49,20 @@ RSpec.describe Resolvers::Clusters::AgentsResolver.single, feature_category: :de
   it { expect(described_class).to be < Resolvers::Clusters::AgentsResolver }
 
   it { expect(described_class.type).to eq(::Types::Clusters::AgentType) }
-  it { expect(described_class.null).to eq(true) }
+  it { expect(described_class.null).to be(true) }
   it { expect(described_class.extras).to include(:lookahead) }
 
   describe 'arguments' do
-    subject { described_class.arguments[argument] }
+    subject(:argument_def) { described_class.arguments[argument] }
 
     describe 'name' do
       let(:argument) { 'name' }
 
-      it do
-        expect(subject).to be_present
-        expect(subject.type).to be_kind_of GraphQL::Schema::NonNull
-        expect(subject.type.unwrap).to eq GraphQL::Types::String
-        expect(subject.description).to be_present
+      it 'is a described, non-nullable String argument' do
+        expect(argument_def).to be_present
+        expect(argument_def.type).to be_kind_of GraphQL::Schema::NonNull
+        expect(argument_def.type.unwrap).to eq GraphQL::Types::String
+        expect(argument_def.description).to be_present
       end
     end
   end

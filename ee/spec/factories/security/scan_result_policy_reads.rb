@@ -3,7 +3,7 @@
 FactoryBot.define do
   factory :scan_result_policy_read, class: 'Security::ScanResultPolicyRead' do
     security_orchestration_policy_configuration
-    project
+    project { security_orchestration_policy_configuration&.project || association(:project) }
 
     orchestration_policy_idx { 0 }
     match_on_inclusion_license { true }
@@ -37,9 +37,10 @@ FactoryBot.define do
     trait :with_send_bot_message do
       transient do
         bot_message_enabled { true }
+        bot_message_visibility { 'public' }
       end
 
-      send_bot_message { { enabled: bot_message_enabled } }
+      send_bot_message { { enabled: bot_message_enabled, visibility: bot_message_visibility } }
     end
 
     trait :fail_open do

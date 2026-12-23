@@ -52,7 +52,8 @@ describe('Notebook component', () => {
       vm = buildComponent(jsonWithRawCell);
       return nextTick();
     });
-    it('renders code cell when cell type is raw', () => {
+
+    it('renders code cell for the raw cell type', () => {
       expect(vm.$el.querySelector('.code')).not.toBeNull();
     });
 

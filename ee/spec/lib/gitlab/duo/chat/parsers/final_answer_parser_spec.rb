@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Duo::Chat::Parsers::FinalAnswerParser, feature_category: :duo_chat do
+RSpec.describe Gitlab::Duo::Chat::Parsers::FinalAnswerParser, feature_category: :chat_engine do
   describe '.sanitize' do
     subject(:sanitized_answer) { described_class.sanitize(final_answer) }
 

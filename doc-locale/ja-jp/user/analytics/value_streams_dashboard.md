@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Optimize
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: カスタマイズ可能なダッシュボードで、組織全体のDevSecOpsメトリクス（DORAメトリクスや脆弱性など）を表示します。
 title: バリューストリームダッシュボード
 ---
@@ -208,7 +208,7 @@ Value Streams Dashboardの概要カウント集計を有効または無効にす
 
 ## Value Streams Dashboardの表示 {#view-the-value-streams-dashboard}
 
-前提要件:
+前提条件:
 
 - グループまたはプロジェクトに対するレポーター以上のロールが必要です。
 - 概要バックグラウンド集計を有効にする必要があります。
@@ -263,7 +263,7 @@ Value Streams Dashboardをカスタマイズして、ページに含めるサブ
 
 ダッシュボードパネルをカスタマイズする前に、YAML設定ファイルを格納するプロジェクトを選択する必要があります。
 
-前提要件:
+前提条件:
 
 - グループのメンテナーロール以上を持っている必要があります。
 

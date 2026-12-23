@@ -35,6 +35,13 @@ RSpec.describe Sidebars::Organizations::SuperSidebarPanel, feature_category: :na
         ).exclusive
     end
 
+    it 'orders BillingMenu directly after ManageMenu, as a top-level item' do
+      menu_classes = panel.instance_variable_get(:@menus).map(&:class)
+
+      expect(menu_classes.index(Sidebars::Organizations::Menus::BillingMenu))
+        .to eq(menu_classes.index(Sidebars::Organizations::Menus::ManageMenu) + 1)
+    end
+
     context 'when ai_native_deploy feature flag is disabled' do
       before do
         stub_feature_flags(ai_native_deploy: false)

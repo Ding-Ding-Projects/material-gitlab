@@ -5,24 +5,11 @@ module EE
     extend ::Gitlab::Utils::Override
 
     def duo_core_access_granted(users)
-      attributes = {
-        target_type: ::User.name,
-        action: ::Todo::DUO_CORE_ACCESS_GRANTED
-      }
+      user_access_granted(users, ::Todo::DUO_CORE_ACCESS_GRANTED, &:duo_code_review_bot)
+    end
 
-      eligible_users = users_who_have_not_received_notification(attributes, users)
-      eligible_users_per_org = eligible_users.group_by(&:organization_id)
-
-      eligible_users_per_org.each do |org_id, eligible_users_in_org|
-        duo_code_review_bot = ::Users::Internal.in_organization(org_id).duo_code_review_bot
-
-        bulk_insert_todos_for_user_target_type(
-          eligible_users_in_org,
-          attributes.merge(author_id: duo_code_review_bot.id)
-        )
-      end
-
-      ::Users::UpdateTodoCountCacheService.new(eligible_users.map(&:id)).execute
+    def orbit_access_granted(users)
+      user_access_granted(users, ::Todo::ORBIT_ACCESS_GRANTED, &:orbit_bot)
     end
 
     def duo_pro_access_granted(user)
@@ -103,6 +90,28 @@ module EE
     end
 
     private
+
+    def user_access_granted(users, action)
+      attributes = {
+        target_type: ::User.name,
+        action: action
+      }
+
+      eligible_users = users_who_have_not_received_notification(attributes, users)
+      eligible_users_per_org = eligible_users.group_by(&:organization_id)
+
+      eligible_users_per_org.each do |org_id, eligible_users_in_org|
+        author = yield ::Users::Internal.in_organization(org_id)
+
+        bulk_insert_todos_for_user_target_type(
+          eligible_users_in_org,
+          attributes.merge(author_id: author.id)
+        )
+      end
+
+      ::Users::UpdateTodoCountCacheService.new(eligible_users).execute
+      enqueue_badge_sync(eligible_users.map(&:id))
+    end
 
     def users_who_have_not_received_notification(attributes, users)
       finder_attributes = attributes.except(:author_id).transform_keys do |key|

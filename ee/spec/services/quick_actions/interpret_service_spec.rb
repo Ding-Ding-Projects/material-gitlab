@@ -3,14 +3,14 @@
 require 'spec_helper'
 
 RSpec.describe QuickActions::InterpretService, feature_category: :team_planning do
-  let(:current_user) { create(:user) }
+  let_it_be_with_refind(:current_user) { create(:user) }
   let_it_be(:developer) { create(:user) }
   let(:developer2) { create(:user) }
-  let(:user) { create(:user) }
+  let_it_be_with_reload(:user) { create(:user) }
   let_it_be_with_refind(:user2) { create(:user) }
   let_it_be_with_refind(:user3) { create(:user) }
   let_it_be_with_refind(:group) { create(:group) }
-  let_it_be_with_refind(:project) { create(:project, :repository, :public, group: group, developers: developer) }
+  let_it_be_with_refind(:project) { create(:project, :repository, :public, group: group, developers: [developer, current_user]) }
   let_it_be_with_reload(:issue) { create(:issue, project: project) }
 
   let(:service) { described_class.new(container: project, current_user: current_user) }
@@ -19,8 +19,6 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
     stub_licensed_features(multiple_issue_assignees: true,
       multiple_merge_request_reviewers: true,
       multiple_merge_request_assignees: true)
-
-    project.add_developer(current_user)
   end
 
   shared_examples 'quick action is unavailable' do |action|
@@ -58,7 +56,7 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
       inreview_label # populate this label
       _, updates, _ = service.execute(content, issuable)
 
-      expect(updates[:add_label_ids]).to match_array([inreview_label.id, todo_label.id])
+      expect(updates[:add_label_ids]).to match_array(expected_label_ids)
 
       if source_issuable.milestone
         expect(updates[:milestone_id]).to eq(source_issuable.milestone.id)
@@ -68,19 +66,17 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
     end
 
     it 'returns the copy metadata message' do
-      _, _, message = service.execute("/copy_metadata #{source_issuable.to_reference}", issuable)
-      translated_string = _("Copied labels and milestone from %{source_issuable_to_reference}.")
-      formatted_message = format(translated_string, source_issuable_to_reference: source_issuable.to_reference.to_s)
+      _, _, message = service.execute(content, issuable)
 
-      expect(message).to eq(formatted_message)
+      expect(message).to eq(expected_message)
     end
   end
 
   describe '#execute' do
     let(:merge_request) { create(:merge_request, source_project: project) }
 
-    context 'assign command' do
-      context 'there is a group' do
+    context 'for assign command' do
+      context 'when there is a group' do
         let(:group) { create(:group) }
 
         before do
@@ -109,7 +105,7 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
         end
       end
 
-      context 'Issue' do
+      context 'for Issue' do
         it 'fetches assignees and populates them if content contains /assign' do
           issue.update!(assignee_ids: [user.id, user2.id])
 
@@ -119,16 +115,30 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
         end
 
         context 'with test_case issue type' do
-          it 'does not mark to update assignee' do
+          it 'marks to update assignee' do
             test_case = create(:quality_test_case, project: project)
 
             _, updates = service.execute("/assign @#{user3.username}", test_case)
 
-            expect(updates[:assignee_ids]).to be_nil
+            expect(updates[:assignee_ids]).to match_array([user3.id])
+          end
+
+          context 'when work_item_test_case_migration is disabled' do
+            before do
+              stub_feature_flags(work_item_test_case_migration: false)
+            end
+
+            it 'does not mark to update assignee' do
+              test_case = create(:quality_test_case, project: project)
+
+              _, updates = service.execute("/assign @#{user3.username}", test_case)
+
+              expect(updates[:assignee_ids]).to be_nil
+            end
           end
         end
 
-        context 'assign command with multiple assignees' do
+        context 'for assign command with multiple assignees' do
           it 'fetches assignee and populates assignee_ids if content contains /assign' do
             issue.update!(assignee_ids: [user.id])
 
@@ -139,7 +149,7 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
         end
       end
 
-      context 'Merge Request' do
+      context 'for Merge Request' do
         let(:merge_request) { create(:merge_request, source_project: project) }
 
         it 'fetches assignees and populates them if content contains /assign' do
@@ -150,14 +160,15 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
           expect(updates[:assignee_ids]).to match_array([user.id, user2.id])
         end
 
-        context 'assign command with a group of users' do
+        context 'for assign command with a group of users' do
           let(:group) { create(:group) }
           let(:project) { create(:project, group: group) }
           let(:group_members) { create_list(:user, 3) }
           let(:command) { "/assign #{group.to_reference}" }
 
           before do
-            group_members.each { group.add_developer(_1) }
+            project.add_developer(current_user)
+            group_members.each { |member| group.add_developer(member) }
           end
 
           it 'adds group members' do
@@ -169,16 +180,16 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
           end
         end
 
-        context 'assign command with multiple assignees' do
+        context 'for assign command with multiple assignees' do
           it 'fetches assignee and populates assignee_ids if content contains /assign' do
             merge_request.update!(assignee_ids: [user.id])
 
-            _, updates = service.execute("/assign @#{user.username}\n/assign @#{user2.username} @#{user3.username}", issue)
+            _, updates = service.execute("/assign @#{user.username}\n/assign @#{user2.username} @#{user3.username}", merge_request)
 
             expect(updates[:assignee_ids]).to match_array([user.id, user2.id, user3.id])
           end
 
-          context 'unlicensed' do
+          context 'when unlicensed' do
             before do
               stub_licensed_features(multiple_merge_request_assignees: false)
             end
@@ -195,7 +206,7 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
       end
     end
 
-    context 'assign_reviewer command (alias for request_review)' do
+    context 'for assign_reviewer command (alias for request_review)' do
       context 'with a merge request' do
         let(:merge_request) { create(:merge_request, source_project: project) }
 
@@ -207,7 +218,7 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
           expect(updates[:reviewer_ids]).to match_array([user.id, user2.id, user3.id])
         end
 
-        context 'assign command with multiple reviewers' do
+        context 'for assign command with multiple reviewers' do
           it 'assigns multiple reviewers while respecting previous assignments' do
             merge_request.update!(reviewer_ids: [user.id])
 
@@ -219,12 +230,12 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
       end
     end
 
-    context 'unassign_reviewer command' do
+    context 'for unassign_reviewer command' do
       let(:content) { '/unassign_reviewer' }
       let(:merge_request) { create(:merge_request, source_project: project) }
       let(:merge_request_not_persisted) { build(:merge_request, source_project: project) }
 
-      context 'unassign_reviewer command with multiple assignees' do
+      context 'for unassign_reviewer command with multiple assignees' do
         it 'unassigns both reviewers if content contains /unassign_reviewer @user @user1' do
           merge_request.update!(reviewer_ids: [user.id, user2.id, user3.id])
 
@@ -268,10 +279,10 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
       end
     end
 
-    context 'unassign command' do
+    context 'for unassign command' do
       let(:content) { '/unassign' }
 
-      context 'Issue' do
+      context 'for Issue' do
         it 'unassigns user if content contains /unassign @user' do
           issue.update!(assignee_ids: [user.id, user2.id])
 
@@ -343,13 +354,13 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
       end
     end
 
-    context 'reassign command' do
+    context 'for reassign command' do
       let(:content) { "/reassign @#{current_user.username}" }
 
-      context 'Merge Request' do
+      context 'for Merge Request' do
         let(:merge_request) { create(:merge_request, source_project: project) }
 
-        context 'unlicensed' do
+        context 'when unlicensed' do
           before do
             stub_licensed_features(multiple_merge_request_assignees: false)
           end
@@ -367,7 +378,7 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
           expect(updates[:assignee_ids]).to match_array([current_user.id])
         end
 
-        context 'it reassigns multiple users' do
+        context 'when reassigning multiple users' do
           let(:additional_user) { create(:user) }
 
           it 'reassigns user if content contains /reassign @user' do
@@ -378,14 +389,14 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
         end
       end
 
-      context 'Issue' do
+      context 'for Issue' do
         let(:content) { "/reassign @#{current_user.username}" }
 
         before do
           issue.update!(assignee_ids: [user.id])
         end
 
-        context 'unlicensed' do
+        context 'when unlicensed' do
           before do
             stub_licensed_features(multiple_issue_assignees: false)
           end
@@ -404,16 +415,30 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
         end
 
         context 'with test_case issue type' do
-          it 'does not mark to update assignee' do
+          it 'marks to update assignee' do
             test_case = create(:quality_test_case, project: project)
 
             _, updates = service.execute("/reassign @#{current_user.username}", test_case)
 
-            expect(updates[:assignee_ids]).to be_nil
+            expect(updates[:assignee_ids]).to match_array([current_user.id])
+          end
+
+          context 'when work_item_test_case_migration is disabled' do
+            before do
+              stub_feature_flags(work_item_test_case_migration: false)
+            end
+
+            it 'does not mark to update assignee' do
+              test_case = create(:quality_test_case, project: project)
+
+              _, updates = service.execute("/reassign @#{current_user.username}", test_case)
+
+              expect(updates[:assignee_ids]).to be_nil
+            end
           end
         end
 
-        context 'it reassigns multiple users' do
+        context 'when reassigning multiple users' do
           let(:additional_user) { create(:user) }
 
           it 'reassigns user if content contains /reassign @user' do
@@ -425,10 +450,10 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
       end
     end
 
-    context 'reassign_reviewer command' do
+    context 'for reassign_reviewer command' do
       let(:content) { "/reassign_reviewer @#{current_user.username}" }
 
-      context 'unlicensed' do
+      context 'when unlicensed' do
         before do
           stub_licensed_features(multiple_merge_request_reviewers: false)
         end
@@ -448,10 +473,10 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
       end
     end
 
-    context 'iteration command' do
+    context 'for iteration command' do
       let_it_be(:root_group) { create(:group, :private) }
       let_it_be(:group) { create(:group, :private, parent: root_group) }
-      let_it_be(:project) { create(:project, :private, :repository, group: group) }
+      let_it_be(:project) { create(:project, :private, :repository, group: group, developers: current_user) }
       let_it_be_with_reload(:work_item_issue) { create(:work_item, project: project) }
 
       context 'when iterations are enabled' do
@@ -510,9 +535,10 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
 
           context 'when the user does not have enough permissions' do
             before do
-              allow(current_user).to receive(:can?).with(:use_quick_actions).and_return(true)
-              allow(current_user).to receive(:can?).with(:admin_issue, project).and_return(false)
-              allow(current_user).to receive(:can?).with(:admin_work_item, project).and_return(false)
+              allow(Ability).to receive(:allowed?).and_call_original
+              allow(Ability).to receive(:allowed?).with(current_user, :use_quick_actions).and_return(true)
+              allow(Ability).to receive(:allowed?).with(current_user, :admin_issue, project).and_return(false)
+              allow(Ability).to receive(:allowed?).with(current_user, :admin_work_item, project).and_return(false)
             end
 
             it 'returns an error message' do
@@ -670,7 +696,7 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
       end
     end
 
-    context 'remove_iteration command' do
+    context 'for remove_iteration command' do
       let_it_be(:iteration) { create(:iteration, iterations_cadence: create(:iterations_cadence, group: group)) }
 
       let(:content) { '/remove_iteration' }
@@ -704,9 +730,10 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
 
         context 'when the user does not have enough permissions' do
           before do
-            allow(current_user).to receive(:can?).with(:use_quick_actions).and_return(true)
-            allow(current_user).to receive(:can?).with(:admin_issue, project).and_return(false)
-            allow(current_user).to receive(:can?).with(:admin_work_item, project).and_return(false)
+            allow(Ability).to receive(:allowed?).and_call_original
+            allow(Ability).to receive(:allowed?).with(current_user, :use_quick_actions).and_return(true)
+            allow(Ability).to receive(:allowed?).with(current_user, :admin_issue, project).and_return(false)
+            allow(Ability).to receive(:allowed?).with(current_user, :admin_work_item, project).and_return(false)
           end
 
           let_it_be(:work_item_issue) { create(:work_item, :issue, project: project, iteration: iteration) }
@@ -735,7 +762,7 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
       end
     end
 
-    context 'set_parent command' do
+    context 'for set_parent command' do
       context 'on an issue' do
         let_it_be(:issue) { create(:issue, project: project) }
 
@@ -767,9 +794,32 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
           expect(service.available_commands(work_item)).to include(a_hash_including(name: :set_parent))
         end
       end
+
+      context 'with the epic alias' do
+        using RSpec::Parameterized::TableSyntax
+
+        before do
+          stub_licensed_features(epics: true)
+        end
+
+        where(:type, :aliases) do
+          :issue  | [:epic]
+          :ticket | [:epic]
+          :task   | []
+        end
+
+        with_them do
+          let(:work_item) { create(:work_item, type, project: project) }
+
+          it 'shows the alias only for types that can have an epic' do
+            expect(service.available_commands(work_item))
+              .to include(a_hash_including(name: :set_parent, aliases: aliases))
+          end
+        end
+      end
     end
 
-    context 'epic command' do
+    context 'for epic command' do
       context 'on an issue' do
         let_it_be_with_reload(:epic) { create(:epic, group: group) }
         let_it_be_with_reload(:private_epic) { create(:epic, group: create(:group, :private)) }
@@ -789,10 +839,13 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
             end
 
             context 'when it is confidential' do
+              before_all do
+                group.add_developer(current_user)
+              end
+
               before do
                 epic.update!(confidential: true)
                 epic.sync_object.update!(confidential: true)
-                group.add_developer(current_user)
               end
 
               it 'shows an error' do
@@ -804,12 +857,8 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
             end
 
             context 'when an issue belongs to a project without group' do
-              let_it_be(:user_project) { create(:project) }
+              let_it_be(:user_project) { create(:project, guests: user) }
               let(:issue)              { create(:issue, project: user_project) }
-
-              before do
-                user_project.add_guest(user)
-              end
 
               it 'does not assign an issue to an epic' do
                 _, updates = service.execute(content, issue)
@@ -865,8 +914,8 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
 
           context 'when user has no access to the issue' do
             before do
-              allow(current_user).to receive(:can?).and_call_original
-              allow(current_user).to receive(:can?).with(:admin_issue_relation, issue).and_return(false)
+              allow(Ability).to receive(:allowed?).and_call_original
+              allow(Ability).to receive(:allowed?).with(current_user, :admin_issue_relation, issue).and_return(false)
             end
 
             it 'returns error' do
@@ -917,7 +966,7 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
       end
     end
 
-    context 'label command for epics' do
+    context 'for label command for epics' do
       let(:epic) { create(:epic, group: group) }
       let(:label) { create(:group_label, title: 'bug', group: group) }
       let(:project_label) { create(:label, title: 'project_label') }
@@ -931,7 +980,7 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
         end
 
         context 'when a user has permissions to label an epic' do
-          before do
+          before_all do
             group.add_developer(current_user)
           end
 
@@ -962,7 +1011,7 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
       end
     end
 
-    context '/label command' do
+    context 'for /label command' do
       context 'when target is a group level work item' do
         let(:current_user) { developer }
         let_it_be(:new_group) { create(:group, developers: developer) }
@@ -1005,7 +1054,7 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
       end
     end
 
-    context 'remove_epic command' do
+    context 'for remove_epic command' do
       let(:epic) { create(:epic, group: group) }
       let(:content) { "/remove_epic" }
 
@@ -1040,8 +1089,8 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
 
       context 'when user has no access to the issue' do
         before do
-          allow(current_user).to receive(:can?).and_call_original
-          allow(current_user).to receive(:can?).with(:admin_issue_relation, issue).and_return(false)
+          allow(Ability).to receive(:allowed?).and_call_original
+          allow(Ability).to receive(:allowed?).with(current_user, :admin_issue_relation, issue).and_return(false)
         end
 
         it 'returns error' do
@@ -1053,11 +1102,11 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
       end
     end
 
-    context 'epic hierarchy commands' do
+    context 'for epic hierarchy commands' do
       it_behaves_like 'execute epic hierarchy commands'
     end
 
-    context '/copy_metadata command' do
+    context 'for /copy_metadata command' do
       let(:another_group) { build(:group) }
 
       before do
@@ -1081,6 +1130,8 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
 
         it_behaves_like 'copy_metadata command' do
           let(:issuable) { create(:work_item, namespace: group) }
+          let(:expected_label_ids) { [inreview_label.id, todo_label.id] }
+          let(:expected_message) { "Copied labels and milestone from #{source_issuable.to_reference(group)}." }
         end
 
         it_behaves_like 'failed command' do
@@ -1115,14 +1166,14 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
       end
     end
 
-    context 'issuable weights licensed' do
+    context 'when issuable weights are licensed' do
       let(:issuable) { issue }
 
       before do
         stub_licensed_features(issue_weights: true)
       end
 
-      context 'weight' do
+      context 'for weight' do
         let(:content) { "/weight #{weight}" }
 
         it_behaves_like 'weight command' do
@@ -1143,14 +1194,14 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
         end
       end
 
-      context 'clear_weight' do
+      context 'for clear_weight' do
         it_behaves_like 'clear weight command' do
           let(:content) { '/clear_weight' }
         end
       end
     end
 
-    context 'issuable weights unlicensed' do
+    context 'when issuable weights are unlicensed' do
       before do
         stub_licensed_features(issue_weights: false)
       end
@@ -1168,7 +1219,7 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
       end
     end
 
-    context 'issuable weights not supported by type' do
+    context 'when issuable weights are not supported by type' do
       let_it_be(:incident) { create(:incident, project: project) }
 
       before do
@@ -1206,14 +1257,14 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
       end
     end
 
-    context 'issuable health statuses licensed' do
+    context 'when issuable health statuses are licensed' do
       let(:issuable) { issue }
 
       before do
         stub_licensed_features(issuable_health_status: true)
       end
 
-      context 'health_status' do
+      context 'for health_status' do
         let(:content) { "/health_status #{health_status}" }
 
         it_behaves_like 'health_status command' do
@@ -1235,8 +1286,9 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
 
         context 'when the user does not have enough permissions' do
           before do
-            allow(current_user).to receive(:can?).with(:use_quick_actions).and_return(true)
-            allow(current_user).to receive(:can?).with(:admin_issue, issuable).and_return(false)
+            allow(Ability).to receive(:allowed?).and_call_original
+            allow(Ability).to receive(:allowed?).with(current_user, :use_quick_actions).and_return(true)
+            allow(Ability).to receive(:allowed?).with(current_user, :admin_issue, issuable).and_return(false)
           end
 
           it 'returns an error message' do
@@ -1249,15 +1301,16 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
         end
       end
 
-      context 'clear_health_status' do
+      context 'for clear_health_status' do
         it_behaves_like 'clear_health_status command' do
           let(:content) { '/clear_health_status' }
         end
 
         context 'when the user does not have enough permissions' do
           before do
-            allow(current_user).to receive(:can?).with(:use_quick_actions).and_return(true)
-            allow(current_user).to receive(:can?).with(:admin_issue, issuable).and_return(false)
+            allow(Ability).to receive(:allowed?).and_call_original
+            allow(Ability).to receive(:allowed?).with(current_user, :use_quick_actions).and_return(true)
+            allow(Ability).to receive(:allowed?).with(current_user, :admin_issue, issuable).and_return(false)
           end
 
           it 'returns an error message' do
@@ -1271,7 +1324,7 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
       end
     end
 
-    context 'issuable health_status unlicensed' do
+    context 'when issuable health_status is unlicensed' do
       before do
         stub_licensed_features(issuable_health_status: false)
       end
@@ -1289,7 +1342,7 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
       end
     end
 
-    context 'issuable health_status not supported by type' do
+    context 'when issuable health_status is not supported by type' do
       let_it_be(:incident) { create(:incident, project: project) }
 
       before do
@@ -1317,14 +1370,14 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
       end
     end
 
-    context 'not persisted merge request can not be merged' do
+    context 'when not persisted merge request can not be merged' do
       it_behaves_like 'empty command' do
         let(:content) { "/merge" }
         let(:issuable) { build(:merge_request, source_project: project) }
       end
     end
 
-    context 'not approved merge request can not be merged' do
+    context 'when not approved merge request can not be merged' do
       before do
         merge_request.target_project.update!(approvals_before_merge: 1)
       end
@@ -1383,7 +1436,7 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
       end
     end
 
-    context 'approved merge request can be merged' do
+    context 'when approved merge request can be merged' do
       before do
         merge_request.update!(approvals_before_merge: 1)
         merge_request.approvals.create!(user: current_user)
@@ -1395,7 +1448,7 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
       end
     end
 
-    context 'confidential command' do
+    context 'for confidential command' do
       context 'for test cases' do
         it 'does mark to update confidential attribute' do
           issuable = create(:quality_test_case, project: project)
@@ -1491,14 +1544,50 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
       end
     end
 
-    context 'blocking issues commands' do
+    context 'for internal_note command' do
+      context 'for epics' do
+        let_it_be_with_reload(:target_epic) { create(:epic, group: group) }
+        let(:content) { '/internal_note' }
+
+        before do
+          stub_licensed_features(epics: true)
+        end
+
+        context 'when the user can mark notes as internal' do
+          before_all do
+            group.add_reporter(current_user)
+          end
+
+          it 'sets the internal update and returns the execution message' do
+            _, updates, message = service.execute(content, target_epic)
+
+            expect(updates).to eq(internal_note: true)
+            expect(message).to eq('Made this comment an internal note.')
+          end
+        end
+
+        context 'when the user cannot mark notes as internal' do
+          before_all do
+            group.add_guest(current_user)
+          end
+
+          it 'does not set the internal update' do
+            _, updates, _ = service.execute(content, target_epic)
+
+            expect(updates).to be_empty
+          end
+        end
+      end
+    end
+
+    context 'for blocking issues commands' do
       let(:user) { current_user }
 
       it_behaves_like 'issues link quick action', :blocks
       it_behaves_like 'issues link quick action', :blocked_by
     end
 
-    context 'unlink command' do
+    context 'for unlink command' do
       let_it_be(:unlink_target) { create(:issue, project: project) }
       let(:content) { "/unlink #{unlink_target.to_reference(issue)}" }
       let(:linked_item_reference) { unlink_target.to_reference(issue.project || issue.namespace) }
@@ -1574,7 +1663,7 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
       end
     end
 
-    context 'blocking merge request commands' do
+    context 'for blocking merge request commands' do
       let_it_be(:merge_request) { create(:merge_request, source_project: project) }
       let_it_be(:other_mr) { create(:merge_request, source_project: project, source_branch: 'other-branch') }
 
@@ -1629,6 +1718,22 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
             _, _, message = service.execute(content, merge_request)
 
             expect(message).to eq('No linked item matches the provided parameter.')
+          end
+        end
+
+        context 'when the merge request reference does not exist' do
+          let(:content) { "/unlink !#{non_existing_record_iid}" }
+
+          it 'returns failure message' do
+            _, _, message = service.execute(content, merge_request)
+
+            expect(message).to eq('No linked item matches the provided parameter.')
+          end
+
+          it 'has no explanation' do
+            _, explanations = service.explain(content, merge_request)
+
+            expect(explanations).to be_empty
           end
         end
       end
@@ -1710,7 +1815,7 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
         end
 
         context 'when status widget is not available for work item type' do
-          let_it_be_with_reload(:work_item) { create(:work_item, :ticket, project: project) }
+          let_it_be_with_reload(:work_item) { create(:work_item, :incident, project: project) }
           let(:expected_message) { generic_error_message }
 
           it_behaves_like 'command is not available'
@@ -1743,6 +1848,14 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
         it_behaves_like 'status command execution'
       end
 
+      context 'when the work item has no resource parent' do
+        let(:work_item) { build(:work_item, :task, project: nil, namespace: nil) }
+        let(:content) { '/status in progress' }
+        let(:expected_message) { 'Could not apply status command.' }
+
+        it_behaves_like 'a failed command execution'
+      end
+
       context 'with custom statuses' do
         let_it_be(:custom_status_to_do) { create(:work_item_custom_status, :to_do, name: 'To do', namespace: group) }
         let_it_be(:custom_status_in_progress) do
@@ -1755,7 +1868,24 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
 
         let(:expected_status_attributes) { { id: custom_status_in_progress.id, name: 'In progress' } }
 
+        before do
+          create(:work_item_custom_lifecycle, :for_tasks, namespace: group,
+            default_open_status: custom_status_to_do,
+            statuses: [custom_status_to_do, custom_status_in_progress])
+        end
+
         it_behaves_like 'status command execution'
+
+        context 'when status is not part of the work item type lifecycle' do
+          let_it_be(:other_status) do
+            create(:work_item_custom_status, :without_conversion_mapping, namespace: group, name: 'Ready')
+          end
+
+          let(:content) { "/status #{other_status.name}" }
+          let(:expected_message) { 'Ready is not a valid status for this item.' }
+
+          it_behaves_like 'a failed command execution'
+        end
 
         context 'when status name references a system-defined status' do
           let(:content) { '/status done' }
@@ -1799,17 +1929,9 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
         end
 
         context 'with allowed quick actions' do
-          # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-          # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-          # subject, or an in-memory mutation that survives reload/refind). Do not
-          # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-          # (see gitlab-org/gitlab#602925).
-          let_it_be(:cadence, freeze: false) { create(:iterations_cadence, group: group) }
-          let_it_be(:iteration, freeze: false) { create(:iteration, iterations_cadence: cadence) }
+          let_it_be_with_reload(:cadence) { create(:iterations_cadence, group: group) }
+          let_it_be_with_reload(:iteration) { create(:iteration, iterations_cadence: cadence) }
 
-          # Each allowed action must be exercised against a target that actually recognizes
-          # the command. If a command is unrecognized for the target the commands list is
-          # empty, quick_actions_check_not_needed? returns true and the test passes trivially.
           before do
             stub_licensed_features(
               multiple_issue_assignees: true,
@@ -1857,9 +1979,6 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
             end
           end
 
-          # MR-only allowed actions must be tested against a merge_request target;
-          # using an issue would cause the command to be unrecognized (empty commands list),
-          # making quick_actions_check_not_needed? return true and the test pass trivially.
           where(:content) do
             [
               [lazy { "/reviewer @#{current_user.username}" }],
@@ -1891,8 +2010,41 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
                 service.execute(action, issue)
               end.to raise_error(
                 QuickActions::InterpretService::QuickActionsNotAllowedError,
-                "Quick actions #{expected_name} cannot be used with AI workflows."
+                "Quick actions #{expected_name} cannot be used with AI workflows or MCP."
               )
+            end
+          end
+
+          it 'raises before running any command' do
+            pipeline_service = instance_double(MergeRequests::CreatePipelineService, allowed?: true)
+            allow(MergeRequests::CreatePipelineService).to receive(:new).and_return(pipeline_service)
+            expect(pipeline_service).not_to receive(:execute_async)
+
+            expect do
+              service.execute("/run_pipeline\n/label ~bug", merge_request)
+            end.to raise_error(QuickActions::InterpretService::QuickActionsNotAllowedError)
+          end
+
+          describe '#check_quick_actions!' do
+            it 'raises for blocked actions without running them' do
+              expect do
+                service.check_quick_actions!("Summary\n/close", issue)
+              end.to raise_error(
+                QuickActions::InterpretService::QuickActionsNotAllowedError,
+                'Quick actions close cannot be used with AI workflows or MCP.'
+              )
+              expect(issue.reload).to be_opened
+            end
+
+            it 'does not raise for allowed actions' do
+              expect { service.check_quick_actions!('/label ~bug', issue) }.not_to raise_error
+            end
+
+            it 'does not raise when the user cannot use quick actions' do
+              allow(Ability).to receive(:allowed?).and_call_original
+              allow(Ability).to receive(:allowed?).with(current_user, :use_quick_actions).and_return(false)
+
+              expect { service.check_quick_actions!('/close', issue) }.not_to raise_error
             end
           end
 
@@ -1901,7 +2053,7 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
               service.execute("/close\n/label ~bug", issue)
             end.to raise_error(
               QuickActions::InterpretService::QuickActionsNotAllowedError,
-              'Quick actions close cannot be used with AI workflows.'
+              'Quick actions close cannot be used with AI workflows or MCP.'
             )
           end
 
@@ -1917,43 +2069,211 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
       end
     end
 
-    describe '#blocked_ai_quick_actions' do
-      let(:scope_validator) { instance_double(Gitlab::Auth::ScopeValidator, permit_quick_actions?: false) }
-      let(:service) do
-        described_class.new(container: project, current_user: current_user, params: { scope_validator: scope_validator })
-      end
+    context 'without scope_validator' do
+      let_it_be(:merge_request) { create(:merge_request, source_project: project) }
 
-      context 'with every action in the allowlist' do
-        # definition_by_name looks up commands by name in a static hash and does not
-        # evaluate condition blocks, so EE-only commands like :status are returned
-        # unconditionally regardless of licensed feature availability.
-        where(:command) { EE::QuickActions::InterpretService::ALLOWED_AI_QUICK_ACTIONS.map { |c| [c] } }
+      context 'when the user is an AI service account', :request_store do
+        let_it_be(:bug_label) { create(:label, project: project, title: 'bug') }
+        let(:current_user) { create(:user, :ai_service_account, developer_of: project) }
 
-        with_them do
-          it 'is not blocked' do
-            expect(service.send(:blocked_ai_quick_actions, [command])).to be_empty
+        before do
+          ::Gitlab::Auth::Identity.fabricate(current_user).link!(developer)
+        end
+
+        it 'raises for blocked actions without running them', :aggregate_failures do
+          expect do
+            service.execute("/close\n/label ~bug", issue)
+          end.to raise_error(
+            QuickActions::InterpretService::QuickActionsNotAllowedError,
+            'Quick actions close cannot be used with AI workflows or MCP.'
+          )
+          expect(issue.reload).to be_opened
+        end
+
+        it 'raises before running a command with inline side effects' do
+          pipeline_service = instance_double(MergeRequests::CreatePipelineService, allowed?: true)
+          allow(MergeRequests::CreatePipelineService).to receive(:new).and_return(pipeline_service)
+          expect(pipeline_service).not_to receive(:execute_async)
+
+          expect do
+            service.execute('/run_pipeline', merge_request)
+          end.to raise_error(QuickActions::InterpretService::QuickActionsNotAllowedError)
+        end
+
+        # Non-regression guard: passes with or without the AI service account check.
+        it 'runs allowed actions' do
+          _, updates, _ = service.execute('/label ~bug', issue)
+
+          expect(updates).to include(add_label_ids: [bug_label.id])
+        end
+
+        describe '#execute_with_original_text' do
+          def execute_with_original_text(new_text, original_text)
+            service.execute_with_original_text(new_text, issue, original_text: original_text)
+          end
+
+          it 'does not raise for a blocked action already in the original text', :aggregate_failures do
+            _, updates, _ = execute_with_original_text("Imported\n/close\n/label ~bug", "Imported\n/close")
+
+            expect(updates).to eq(add_label_ids: [bug_label.id])
+            expect(issue.reload).to be_opened
+          end
+
+          it 'raises for a blocked action added to the original text' do
+            expect { execute_with_original_text("Imported\n/close", 'Imported') }
+              .to raise_error(QuickActions::InterpretService::QuickActionsNotAllowedError, /close/)
+          end
+
+          it 'raises for a blocked action whose argument changed' do
+            expect { execute_with_original_text('/duplicate #2', '/duplicate #1') }
+              .to raise_error(QuickActions::InterpretService::QuickActionsNotAllowedError, /duplicate/)
+          end
+
+          context 'with a quick action that acts while it is interpreted' do
+            let(:pipeline_service) { instance_double(MergeRequests::CreatePipelineService, allowed?: true) }
+
+            before do
+              allow(MergeRequests::CreatePipelineService).to receive(:new).and_return(pipeline_service)
+            end
+
+            def execute_on_merge_request(new_text, original_text)
+              service.execute_with_original_text(new_text, merge_request, original_text: original_text)
+            end
+
+            it 'neither raises nor runs it when it is already in the original text' do
+              expect(pipeline_service).not_to receive(:execute_async)
+
+              expect { execute_on_merge_request("Imported\n/run_pipeline", "Imported\n/run_pipeline") }
+                .not_to raise_error
+            end
+
+            it 'raises without running it when it is added' do
+              expect(pipeline_service).not_to receive(:execute_async)
+
+              expect { execute_on_merge_request("Imported\n/run_pipeline", 'Imported') }
+                .to raise_error(QuickActions::InterpretService::QuickActionsNotAllowedError, /run_pipeline/)
+            end
           end
         end
       end
 
-      it 'returns blocked commands that are not in the allowlist' do
-        # :close is not in ALLOWED_AI_QUICK_ACTIONS
-        expect(service.send(:blocked_ai_quick_actions, [:close])).to eq([:close])
+      # Non-regression guards: these pass with or without the AI service account check.
+      context 'when the user is a service account without composite identity' do
+        let(:current_user) { create(:user, :service_account, developer_of: project) }
+
+        it 'runs any action' do
+          _, updates, _ = service.execute('/close', issue)
+
+          expect(updates).to eq(state_event: 'close')
+        end
       end
 
-      it 'returns only the blocked commands when mixed with allowed ones' do
-        expect(service.send(:blocked_ai_quick_actions, [:label, :close])).to eq([:close])
+      context 'when the user is not a service account' do
+        it 'runs any action' do
+          _, updates, _ = service.execute('/close', issue)
+
+          expect(updates).to eq(state_event: 'close')
+        end
+      end
+    end
+
+    describe '#allowed_ai_quick_action?' do
+      context 'with every action in the allowlist' do
+        where(:command) { EE::QuickActions::InterpretService::ALLOWED_AI_QUICK_ACTIONS.map { |c| [c] } }
+
+        with_them do
+          it 'is allowed' do
+            expect(service.send(:allowed_ai_quick_action?, command)).to be_truthy
+          end
+        end
       end
 
-      it 'treats commands with no matching definition as blocked (safe default)' do
-        # An unrecognized command name has no definition, so it is treated as blocked
-        expect(service.send(:blocked_ai_quick_actions, [:nonexistent_command])).to eq([:nonexistent_command])
+      it 'does not allow a command outside the allowlist' do
+        expect(service.send(:allowed_ai_quick_action?, :close)).to be_falsey
       end
 
-      it 'resolves aliases to their canonical definition for the allowlist check' do
-        # :labels is an alias for :label, which is in ALLOWED_AI_QUICK_ACTIONS
-        expect(service.send(:blocked_ai_quick_actions, [:labels])).to be_empty
+      it 'does not allow a command with no definition' do
+        expect(service.send(:allowed_ai_quick_action?, :nonexistent_command)).to be_falsey
       end
+
+      it 'allows an alias of an allowlisted command' do
+        expect(service.send(:allowed_ai_quick_action?, :labels)).to be_truthy
+      end
+    end
+  end
+
+  describe '/decision command' do
+    let_it_be_with_refind(:work_item) { create(:work_item, project: project) }
+    let(:target) { work_item }
+    let(:content) { '/decision  We will use REST  ' }
+
+    subject(:execute_command) { service.execute(content, work_item) }
+
+    before do
+      stub_licensed_features(ai_workflows: true)
+    end
+
+    it_behaves_like 'quick action is available', :decision
+
+    it 'adds the stripped decision text to the updates' do
+      _, updates, message = execute_command
+
+      expect(updates).to eq(decision: 'We will use REST')
+      expect(message).to eq('Recorded the decision.')
+    end
+
+    it 'explains the command' do
+      _, explanations = service.explain(content, work_item)
+
+      expect(explanations).to eq(['Records a decision in the decision log.'])
+    end
+
+    context 'when the decision text is missing' do
+      let(:content) { '/decision' }
+
+      it 'adds no update and asks for the text' do
+        _, updates, message = execute_command
+
+        expect(updates).to be_empty
+        expect(message).to eq('Enter the decision text.')
+      end
+    end
+
+    context 'when the decision text is too long' do
+      let(:content) { "/decision #{'a' * (WorkItems::DecisionOption::CONTENT_LENGTH_MAX + 1)}" }
+
+      it 'adds no update and gives the limit' do
+        _, updates, message = execute_command
+
+        expect(updates).to be_empty
+        expect(message).to eq('The decision text must be 500 characters or fewer.')
+      end
+    end
+
+    context 'when the work item is not saved' do
+      let(:target) { build(:work_item, project: project) }
+
+      it_behaves_like 'quick action is unavailable', :decision
+    end
+
+    context 'when the decision log is disabled' do
+      before do
+        stub_feature_flags(decision_log: false)
+      end
+
+      it_behaves_like 'quick action is unavailable', :decision
+    end
+
+    context 'when the user can read the work item but cannot create decisions' do
+      let(:service) { described_class.new(container: project, current_user: create(:user, guest_of: project)) }
+
+      it_behaves_like 'quick action is unavailable', :decision
+    end
+
+    context 'when the target is an issue' do
+      let(:target) { issue }
+
+      it_behaves_like 'quick action is unavailable', :decision
     end
   end
 
@@ -1961,7 +2281,7 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
     describe 'health_status command' do
       let(:content) { '/health_status on_track' }
 
-      context 'issuable health statuses licensed' do
+      context 'when issuable health statuses are licensed' do
         before do
           stub_licensed_features(issuable_health_status: true)
         end
@@ -2007,12 +2327,7 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
       context 'on group-level work items' do
         let_it_be(:group_milestone) { create(:milestone, group: group, title: 'Group Milestone') }
         let_it_be(:group_work_item) { create(:work_item, :epic, :group_level, namespace: group) }
-        # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-        # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-        # subject, or an in-memory mutation that survives reload/refind). Do not
-        # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-        # (see gitlab-org/gitlab#602925).
-        let_it_be(:group_service, freeze: false) { described_class.new(container: group, current_user: developer) }
+        let(:group_service) { described_class.new(container: group, current_user: developer) }
 
         before_all do
           group.add_developer(developer)
@@ -2176,8 +2491,11 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
             let(:target) { create(:work_item, :epic_with_legacy_epic, namespace: group) }
             let(:relate_command) { "/relate #{ref5}" }
 
-            before do
+            before_all do
               group.add_developer(current_user)
+            end
+
+            before do
               stub_licensed_features(epics: true, related_epics: true)
             end
 
@@ -2332,7 +2650,7 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
     end
   end
 
-  context '/duplicate command' do
+  context 'for /duplicate command' do
     before do
       stub_licensed_features(epics: true)
       group.add_developer(current_user)
@@ -2401,8 +2719,11 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
     let(:group_service) { described_class.new(container: group, current_user: current_user) }
     let_it_be(:work_item) { create(:work_item, :epic_with_legacy_epic, :group_level, namespace: group) }
 
-    before do
+    before_all do
       group.add_maintainer(current_user)
+    end
+
+    before do
       stub_licensed_features(epics: true)
     end
 
@@ -2457,8 +2778,11 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
     let(:group_service) { described_class.new(container: group, current_user: current_user) }
     let_it_be(:work_item) { create(:work_item, :epic_with_legacy_epic, :group_level, namespace: group) }
 
-    before do
+    before_all do
       group.add_maintainer(current_user)
+    end
+
+    before do
       target_group.add_maintainer(current_user)
       stub_licensed_features(epics: true)
     end
@@ -2660,5 +2984,57 @@ RSpec.describe QuickActions::InterpretService, feature_category: :team_planning 
 
     it_behaves_like 'target work item type resolution', 'move', :target_container
     it_behaves_like 'target work item type resolution', 'clone', :target_clone_container
+  end
+
+  describe '/promote_to_incident on a custom work item type' do
+    let_it_be(:custom_type) { create(:work_item_custom_type, name: 'Story', namespace: group) }
+    let_it_be(:custom_item) { create(:work_item, project: project, work_item_type: custom_type) }
+
+    before do
+      stub_licensed_features(configurable_work_item_types: true)
+      stub_saas_features(namespace_scoped_work_item_types: true)
+    end
+
+    it 'is available and reports a message that names no type', :aggregate_failures do
+      expect(service.available_commands(custom_item).map { |c| c[:name] }).to include(:promote_to_incident)
+
+      _, updates, message = service.execute('/promote_to_incident', custom_item)
+
+      expect(updates[:work_item_type].base_type).to eq('incident')
+      expect(message).to eq('Promoted successfully.')
+    end
+  end
+
+  describe '/add_child on a test case' do
+    let_it_be(:target) { create(:work_item, :test_case, project: project) }
+
+    it_behaves_like 'quick action is available', :add_child
+
+    context 'when work_item_test_case_migration is disabled' do
+      before do
+        stub_feature_flags(work_item_test_case_migration: false)
+      end
+
+      it_behaves_like 'quick action is unavailable', :add_child
+    end
+  end
+
+  describe '#remove_type_change_success_message' do
+    let(:service) { described_class.new(container: project, current_user: developer) }
+
+    before_all do
+      group.add_developer(developer)
+    end
+
+    before do
+      stub_licensed_features(epics: true)
+    end
+
+    it 'removes the promote message and keeps the others' do
+      _, _, message = service.execute("/promote\n/close", issue)
+
+      expect(message).to eq('Promoted issue to an epic. Closed this issue.')
+      expect(service.remove_type_change_success_message(message)).to eq('Closed this issue.')
+    end
   end
 end

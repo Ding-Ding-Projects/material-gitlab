@@ -73,6 +73,25 @@ module Ai
         end
       end
 
+      # On GitLab.com the top-level group grants web search, failing closed without a
+      # container. Elsewhere only the instance setting decides.
+      def web_search_allowed?(container)
+        if ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
+          !!container&.root_ancestor&.web_search_enabled
+        else
+          !!ai_settings(organization: container&.organization).web_search_enabled
+        end
+      end
+
+      # On GitLab.com the top-level group list applies. Elsewhere only the instance list does.
+      def web_search_denied_domains(container)
+        if ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
+          container&.root_ancestor&.ai_settings&.web_search_denied_domains || []
+        else
+          ai_settings(organization: container&.organization).web_search_denied_domains
+        end
+      end
+
       def duo_agent_platform_available_for_project?(project)
         return false unless project
         return false unless duo_agent_platform_available?(project)

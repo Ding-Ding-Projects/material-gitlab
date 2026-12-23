@@ -4,7 +4,6 @@ module Vulnerabilities
   module Remediations
     class CreateService
       include BaseServiceUtility
-      include ::Gitlab::Utils::StrongMemoize
 
       def initialize(project:, diff:, findings:, summary:)
         @project = project

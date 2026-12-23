@@ -81,6 +81,38 @@ RSpec.describe MergeRequests::CloseService, feature_category: :code_review_workf
 
         expect(merge_request.reload).to be_merged
       end
+
+      it 'does not close the merge request when called with skip_reset', :aggregate_failures do
+        stale_instance = MergeRequest.find(merge_request.id)
+        MergeRequest.find(merge_request.id).mark_as_merged!
+
+        expect(service.execute(stale_instance, skip_reset: true)).to be_merged
+        expect(merge_request.reload).to be_merged
+      end
+    end
+
+    context 'when the merge request is closed concurrently in another process' do
+      let!(:stale_instance) { MergeRequest.find(merge_request.id) }
+
+      before do
+        described_class.new(project: project, current_user: user2).execute(MergeRequest.find(merge_request.id))
+      end
+
+      it 'does not run the close side effects again', :aggregate_failures do
+        expect(service).not_to receive(:execute_hooks)
+
+        expect { service.execute(stale_instance, skip_reset: true) }
+          .to not_change { merge_request.resource_state_events.count }
+          .and not_change { Event.count }
+
+        expect(stale_instance).to be_closed
+      end
+
+      it 'reads the state under a row lock' do
+        recorder = ActiveRecord::QueryRecorder.new { service.execute(stale_instance, skip_reset: true) }
+
+        expect(recorder.log).to include(a_string_matching(/SELECT "merge_requests"."state_id" .* FOR NO KEY UPDATE/))
+      end
     end
 
     it 'updates metrics' do

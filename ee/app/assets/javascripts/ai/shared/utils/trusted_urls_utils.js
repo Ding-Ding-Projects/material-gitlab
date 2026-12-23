@@ -1,4 +1,4 @@
-import { DOCS_URL } from '~/constants';
+import { DOCS_URL, HANDBOOK_URL, PROMO_URL } from '~/constants';
 import { logError } from '~/lib/logger';
 
 /**
@@ -11,7 +11,9 @@ import { logError } from '~/lib/logger';
  */
 export function computeTrustedUrls(trustedUrls = []) {
   const docsUrlHost = new URL(DOCS_URL).hostname;
-  const baseUrls = ['gitlab.com', docsUrlHost];
+  const handbookUrlHost = new URL(HANDBOOK_URL).hostname;
+  const aboutUrlHost = new URL(PROMO_URL).hostname;
+  const baseUrls = ['gitlab.com', docsUrlHost, handbookUrlHost, aboutUrlHost];
 
   // Add the instance hostname from gon if available
   if (window.gon?.gitlab_url) {

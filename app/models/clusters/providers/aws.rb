@@ -13,8 +13,8 @@ module Clusters
 
       belongs_to :cluster, inverse_of: :provider_aws, class_name: 'Clusters::Cluster'
       belongs_to :organization, class_name: 'Organizations::Organization', optional: true
-      belongs_to :group, optional: true
-      belongs_to :project, optional: true
+      belongs_to :group, class_name: '::Group', optional: true
+      belongs_to :project, class_name: '::Project', optional: true
 
       attribute :region, default: DEFAULT_REGION
       attribute :num_nodes, default: 3

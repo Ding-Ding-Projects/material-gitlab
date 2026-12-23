@@ -24,7 +24,7 @@ RSpec.describe Gitlab::Usage::Metrics::Instrumentations::ApprovalProjectRulesWit
     it_behaves_like 'a correct instrumented metric value and query', { time_frame: 'all', options: { count_type: 'more_approvers_than_required' } }
   end
 
-  context 'for more approvers than required' do
+  context 'for fewer approvers than required' do
     let(:having_clause) { 'COUNT(approval_project_rules_users) < approvals_required' }
 
     before do
@@ -34,7 +34,7 @@ RSpec.describe Gitlab::Usage::Metrics::Instrumentations::ApprovalProjectRulesWit
     it_behaves_like 'a correct instrumented metric value and query', { time_frame: 'all', options: { count_type: 'less_approvers_than_required' } }
   end
 
-  context 'for more approvers than required' do
+  context 'for exact required approvers' do
     let(:having_clause) { "COUNT(approval_project_rules_users) = approvals_required" }
 
     before do

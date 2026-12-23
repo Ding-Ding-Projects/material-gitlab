@@ -114,6 +114,102 @@ RSpec.describe Gitlab::BackgroundOperations::RedisStore, feature_category: :secu
       expect(items.size).to eq(2)
     end
 
+    it 'keeps only the first MAX_FAILED_ITEMS entries while counting every failure' do
+      stub_const("#{described_class}::MAX_FAILED_ITEMS", 3)
+
+      5.times do |i|
+        described_class.add_failed_item(
+          operation_id,
+          entity_id: i,
+          entity_type: 'Project',
+          error_message: "Error #{i}"
+        )
+      end
+
+      operation = described_class.get_operation(operation_id)
+      expect(operation.failed_items).to eq(5)
+
+      items = described_class.get_failed_items(operation_id)
+      expect(items.map { |item| item['entity_id'] }).to eq([0, 1, 2])
+    end
+
+    it 'truncates an error message that carries a whole failing statement' do
+      stub_const("#{described_class}::MAX_ERROR_MESSAGE_LENGTH", 20)
+
+      described_class.add_failed_item(
+        operation_id,
+        entity_id: 10,
+        entity_type: 'Project',
+        error_message: 'a' * 100
+      )
+
+      item = described_class.get_failed_items(operation_id).first
+
+      expect(item['error_message'].size).to eq(20)
+      expect(item['error_message']).to end_with('...')
+    end
+
+    it 'stores no error message when the failure carries none' do
+      described_class.add_failed_item(
+        operation_id,
+        entity_id: 10,
+        entity_type: 'Project',
+        error_message: nil
+      )
+
+      item = described_class.get_failed_items(operation_id).first
+
+      expect(item).not_to have_key('error_message')
+      expect(item).not_to have_key('omitted_error_messages')
+    end
+
+    context 'when the error message is an array' do
+      it 'stores every message when the array is within the cap' do
+        described_class.add_failed_item(
+          operation_id,
+          entity_id: 10,
+          entity_type: 'Group',
+          error_message: ['Error 1', 'Error 2']
+        )
+
+        item = described_class.get_failed_items(operation_id).first
+
+        expect(item['error_message']).to eq(['Error 1', 'Error 2'])
+        expect(item).not_to have_key('omitted_error_messages')
+      end
+
+      it 'caps the messages and records how many were dropped' do
+        stub_const("#{described_class}::MAX_ERROR_MESSAGES", 2)
+
+        described_class.add_failed_item(
+          operation_id,
+          entity_id: 10,
+          entity_type: 'Group',
+          error_message: ['Error 1', 'Error 2', 'Error 3', 'Error 4']
+        )
+
+        item = described_class.get_failed_items(operation_id).first
+
+        expect(item['error_message']).to eq(['Error 1', 'Error 2'])
+        expect(item['omitted_error_messages']).to eq(2)
+      end
+
+      it 'truncates each message it keeps' do
+        stub_const("#{described_class}::MAX_ERROR_MESSAGE_LENGTH", 20)
+
+        described_class.add_failed_item(
+          operation_id,
+          entity_id: 10,
+          entity_type: 'Group',
+          error_message: ['a' * 100, 'short']
+        )
+
+        item = described_class.get_failed_items(operation_id).first
+
+        expect(item['error_message']).to eq(["#{'a' * 17}...", 'short'])
+      end
+    end
+
     it 'allows duplicate failures for the same entity_id with different types' do
       described_class.add_failed_item(
         operation_id,
@@ -141,6 +237,13 @@ RSpec.describe Gitlab::BackgroundOperations::RedisStore, feature_category: :secu
       operation = described_class.get_operation('nonexistent')
 
       expect(operation).to be_nil
+    end
+
+    it 'returns nil when a counter increment re-created the hash after finalization' do
+      described_class.claim_for_finalization(operation_id)
+      described_class.increment_successful(operation_id)
+
+      expect(described_class.get_operation(operation_id)).to be_nil
     end
 
     it 'returns operation as struct' do
@@ -172,6 +275,39 @@ RSpec.describe Gitlab::BackgroundOperations::RedisStore, feature_category: :secu
       items = described_class.get_failed_items(operation_id)
 
       expect(items.size).to eq(3)
+    end
+  end
+
+  describe '.claim_for_finalization' do
+    it 'succeeds for the first caller only' do
+      expect(described_class.claim_for_finalization(operation_id)).to eq([])
+      expect(described_class.claim_for_finalization(operation_id)).to be_nil
+    end
+
+    it 'returns nil for an operation that does not exist' do
+      expect(described_class.claim_for_finalization('nonexistent')).to be_nil
+    end
+
+    it 'cannot be claimed again after a counter increment re-created the hash' do
+      expect(described_class.claim_for_finalization(operation_id)).to eq([])
+      described_class.increment_successful(operation_id)
+
+      expect(described_class.claim_for_finalization(operation_id)).to be_nil
+    end
+
+    it 'hands the failed items to the winner and leaves nothing behind', :aggregate_failures do
+      described_class.add_failed_item(
+        operation_id,
+        entity_id: 10,
+        entity_type: 'Project',
+        error_message: 'Error'
+      )
+
+      claimed = described_class.claim_for_finalization(operation_id)
+
+      expect(claimed.map { |item| item['entity_id'] }).to eq([10])
+      expect(described_class.get_operation(operation_id)).to be_nil
+      expect(described_class.get_failed_items(operation_id)).to eq([])
     end
   end
 

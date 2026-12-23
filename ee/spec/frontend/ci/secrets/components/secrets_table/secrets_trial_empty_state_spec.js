@@ -1,68 +1,42 @@
-import Vue, { nextTick } from 'vue';
-import VueApollo from 'vue-apollo';
-import { GlEmptyState } from '@gitlab/ui';
+import { GlCard, GlLink, GlPopover } from '@gitlab/ui';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
-import createMockApollo from 'helpers/mock_apollo_helper';
-import waitForPromises from 'helpers/wait_for_promises';
-import { createAlert } from '~/alert';
-import * as urlUtils from '~/lib/utils/url_utility';
 import SecretsTrialEmptyState from 'ee/ci/secrets/components/secrets_table/secrets_trial_empty_state.vue';
-import startTrialMutation from 'ee/ci/secrets/graphql/mutations/start_secrets_manager_trial.mutation.graphql';
-import { startTrialSuccessResponse, startTrialErrorResponse } from '../../mock_data';
-
-jest.mock('~/alert');
-
-Vue.use(VueApollo);
 
 describe('SecretsTrialEmptyState component', () => {
   let wrapper;
-  let mockStartTrial;
 
-  const mockToastShow = jest.fn();
-
-  const createComponent = ({ isOpenbaoHealthy = true, isSaas = false } = {}) => {
-    const apolloProvider = createMockApollo([[startTrialMutation, mockStartTrial]]);
-
+  const createComponent = ({
+    canEnableAddOn = true,
+    canStartTrial = true,
+    isOpenbaoHealthy = true,
+    isSaas = false,
+    isTrialOnboarding = false,
+    isEnablingAddOn = false,
+    isCheckingEntitlement = false,
+  } = {}) => {
     wrapper = shallowMountExtended(SecretsTrialEmptyState, {
-      apolloProvider,
       provide: {
-        enrollmentSettingsPath: '/group/-/edit#js-permissions-settings',
+        canEnableAddOn,
+        canStartTrial,
         isOpenbaoHealthy,
         isSaas,
-        topLevelGroupFullPath: 'top-level-group',
+        isTrialOnboarding,
+        isEnablingAddOn,
+        isCheckingEntitlement,
       },
-      mocks: {
-        $toast: { show: mockToastShow },
-      },
+      stubs: { GlCard },
     });
   };
 
-  const findEmptyState = () => wrapper.findComponent(GlEmptyState);
+  const findBillingInfo = () => wrapper.findByTestId('billing-info');
+  const findBillingLink = () => findBillingInfo().findComponent(GlLink);
+  const findCard = () => wrapper.findComponent(GlCard);
   const findStartTrialButton = () => wrapper.findComponentByTestId('start-trial-button');
-  const findEnableAddonButton = () => wrapper.findByTestId('enable-addon-button');
+  const findEnableAddOnButton = () => wrapper.findComponentByTestId('enable-add-on-button');
   const findConfigureOpenbaoLink = () => wrapper.findByTestId('configure-openbao-link');
-
-  const itRendersTrialButtons = () => {
-    it('renders the start trial and enable add-on buttons', () => {
-      expect(findStartTrialButton().exists()).toBe(true);
-
-      expect(findEnableAddonButton().exists()).toBe(true);
-      expect(findEnableAddonButton().attributes('href')).toBe(
-        '/group/-/edit#js-permissions-settings',
-      );
-    });
-
-    it('does not render the configure openbao link', () => {
-      expect(findConfigureOpenbaoLink().exists()).toBe(false);
-    });
-  };
-
-  beforeEach(() => {
-    mockStartTrial = jest.fn();
-    mockStartTrial.mockResolvedValue(startTrialSuccessResponse());
-
-    jest.spyOn(urlUtils, 'refreshCurrentPage').mockImplementation(() => '');
-  });
+  const findGroupSubheader = () => wrapper.findByTestId('group-subheader');
+  const findPopover = () => wrapper.findComponent(GlPopover);
+  const findContactOwner = () => wrapper.findByTestId('trial-contact-owner');
 
   describe('template', () => {
     beforeEach(() => {
@@ -70,9 +44,27 @@ describe('SecretsTrialEmptyState component', () => {
     });
 
     it('renders title and description', () => {
-      expect(findEmptyState().props('title')).toBe('Introducing GitLab Secrets Manager');
-      expect(findEmptyState().props('description')).toBe(
-        'Use the GitLab Secrets Manager to securely store and manage secrets and credentials for your projects and groups.',
+      expect(findCard().text()).toContain('Secure your sensitive information');
+      expect(findCard().text()).toContain(
+        'Use the secrets manager to store your sensitive credentials, and then safely use them in your processes.',
+      );
+    });
+
+    it('renders the trial help page link next to the trial button', () => {
+      const link = wrapper.findByTestId('learn-more-trial-link');
+
+      expect(link.attributes('href')).toBe(
+        '/help/ci/secrets/secrets_manager/credit_usage#start-a-trial',
+      );
+    });
+  });
+
+  describe('subheader', () => {
+    it('renders the subheader', () => {
+      createComponent();
+
+      expect(findGroupSubheader().text()).toBe(
+        'By default, all subgroups and projects can use stored secrets in their pipelines.',
       );
     });
   });
@@ -82,7 +74,13 @@ describe('SecretsTrialEmptyState component', () => {
       createComponent({ isOpenbaoHealthy: true });
     });
 
-    itRendersTrialButtons();
+    it('renders the start trial button', () => {
+      expect(findStartTrialButton().exists()).toBe(true);
+    });
+
+    it('does not render the configure openbao link', () => {
+      expect(findConfigureOpenbaoLink().exists()).toBe(false);
+    });
   });
 
   describe('when OpenBao is unhealthy', () => {
@@ -91,7 +89,17 @@ describe('SecretsTrialEmptyState component', () => {
         createComponent({ isOpenbaoHealthy: false, isSaas: true });
       });
 
-      itRendersTrialButtons();
+      it('does not render the configure openbao link', () => {
+        expect(findConfigureOpenbaoLink().exists()).toBe(false);
+      });
+
+      it('does not render the start trial button', () => {
+        expect(findStartTrialButton().exists()).toBe(false);
+      });
+
+      it('does not render the enable add-on button', () => {
+        expect(findEnableAddOnButton().exists()).toBe(false);
+      });
     });
 
     describe('if on self-managed', () => {
@@ -105,95 +113,156 @@ describe('SecretsTrialEmptyState component', () => {
         );
       });
 
-      it('does not render the start trial and enable add-on buttons', () => {
+      it('does not render the start trial button', () => {
         expect(findStartTrialButton().exists()).toBe(false);
-        expect(findEnableAddonButton().exists()).toBe(false);
+      });
+
+      it('does not render the enable add-on button', () => {
+        expect(findEnableAddOnButton().exists()).toBe(false);
       });
     });
   });
 
-  describe('startTrial mutation', () => {
-    describe('when mutation is loading', () => {
+  describe.each`
+    canStartTrial | canEnableAddOn
+    ${true}       | ${false}
+    ${false}      | ${true}
+    ${false}      | ${false}
+  `(
+    'when canStartTrial is $canStartTrial and canEnableAddOn is $canEnableAddOn',
+    ({ canStartTrial, canEnableAddOn }) => {
+      beforeEach(() => {
+        createComponent({ canStartTrial, canEnableAddOn });
+      });
+
+      it('renders only the buttons the user can use', () => {
+        expect(findStartTrialButton().exists()).toBe(canStartTrial);
+        expect(findEnableAddOnButton().exists()).toBe(canEnableAddOn);
+      });
+
+      it('asks to contact an owner or administrator only if no button is available', () => {
+        expect(findContactOwner().exists()).toBe(!canStartTrial && !canEnableAddOn);
+      });
+    },
+  );
+
+  it('renders the contact message text', () => {
+    createComponent({ canStartTrial: false, canEnableAddOn: false });
+
+    expect(findContactOwner().text()).toBe(
+      'Contact your group owner or instance administrator to start a trial or enable with GitLab Credits.',
+    );
+  });
+
+  describe('billing info', () => {
+    beforeEach(() => {
+      createComponent();
+    });
+
+    it('renders the billing footer text', () => {
+      expect(findBillingInfo().text()).toContain(
+        'GitLab Secrets Manager consumes GitLab Credits to store and fetch secrets.',
+      );
+    });
+
+    it('renders docs link', () => {
+      expect(findBillingLink().attributes('href')).toBe(
+        '/help/ci/secrets/secrets_manager/credit_usage',
+      );
+    });
+  });
+
+  describe('start trial button', () => {
+    describe('when clicked', () => {
+      beforeEach(() => {
+        createComponent();
+        findStartTrialButton().vm.$emit('click');
+      });
+
+      it('emits `start-trial`', () => {
+        expect(wrapper.emitted('start-trial')).toHaveLength(1);
+      });
+    });
+
+    it('reflects the loading state while onboarding is in progress', () => {
+      createComponent({ isTrialOnboarding: true });
+
+      expect(findStartTrialButton().props('loading')).toBe(true);
+    });
+
+    describe('when not onboarding', () => {
+      beforeEach(() => {
+        createComponent({ isTrialOnboarding: false });
+      });
+
+      it('is not loading', () => {
+        expect(findStartTrialButton().props('loading')).toBe(false);
+      });
+    });
+  });
+
+  describe('enable add-on button', () => {
+    describe('when OpenBao is healthy', () => {
       beforeEach(() => {
         createComponent();
       });
 
-      it('shows loading state while mutation is in progress', async () => {
-        expect(findStartTrialButton().props('loading')).toBe(false);
-
-        findStartTrialButton().vm.$emit('click');
-        await nextTick();
-
-        expect(findStartTrialButton().props('loading')).toBe(true);
-
-        await waitForPromises();
-
-        expect(findStartTrialButton().props('loading')).toBe(false);
+      it('renders', () => {
+        expect(findEnableAddOnButton().exists()).toBe(true);
       });
     });
 
-    describe('when mutation succeeds', () => {
-      beforeEach(async () => {
+    describe('when clicked', () => {
+      beforeEach(() => {
         createComponent();
-
-        findStartTrialButton().vm.$emit('click');
-        await waitForPromises();
+        findEnableAddOnButton().vm.$emit('click');
       });
 
-      it('calls the mutation with the correct variables', () => {
-        expect(mockStartTrial).toHaveBeenCalledWith({ groupPath: 'top-level-group' });
-      });
-
-      it('shows a toast message', () => {
-        expect(mockToastShow).toHaveBeenCalledWith(
-          'Trial enabled. Redirecting to secrets manager...',
-        );
-      });
-
-      it('refreshes the page', () => {
-        expect(urlUtils.refreshCurrentPage).toHaveBeenCalled();
+      it('emits `enable-add-on`', () => {
+        expect(wrapper.emitted('enable-add-on')).toHaveLength(1);
       });
     });
 
-    describe('when mutation returns errors', () => {
-      beforeEach(async () => {
-        mockStartTrial.mockResolvedValue(startTrialErrorResponse(['This group is not eligible']));
-        createComponent();
+    it('reflects the loading state while enabling is in progress', () => {
+      createComponent({ isEnablingAddOn: true });
 
-        findStartTrialButton().vm.$emit('click');
-        await waitForPromises();
-      });
-
-      it('shows an alert with the error message', () => {
-        expect(createAlert).toHaveBeenCalledWith({
-          message: 'This group is not eligible',
-        });
-      });
-
-      it('does not refresh the page', () => {
-        expect(urlUtils.refreshCurrentPage).not.toHaveBeenCalled();
-      });
+      expect(findEnableAddOnButton().props('loading')).toBe(true);
     });
 
-    describe('when mutation throws a network error', () => {
-      beforeEach(async () => {
-        mockStartTrial.mockRejectedValue(new Error('Network error'));
-        createComponent();
+    it('disables the start trial button while enabling', () => {
+      createComponent({ isEnablingAddOn: true });
 
-        findStartTrialButton().vm.$emit('click');
-        await waitForPromises();
+      expect(findStartTrialButton().props('disabled')).toBe(true);
+    });
+
+    it('shows loading and disables the start trial button while the entitlement is re-checked', () => {
+      createComponent({ isCheckingEntitlement: true });
+
+      expect(findEnableAddOnButton().props('loading')).toBe(true);
+      expect(findStartTrialButton().props('disabled')).toBe(true);
+    });
+
+    it('is disabled while a trial is being started', () => {
+      createComponent({ isTrialOnboarding: true });
+
+      expect(findEnableAddOnButton().props('disabled')).toBe(true);
+    });
+  });
+
+  describe('trial popover', () => {
+    it('shows the popover while the onboarding chain is running', () => {
+      createComponent({ isTrialOnboarding: true });
+
+      expect(findPopover().props('show')).toBe(true);
+    });
+
+    describe('when idle', () => {
+      beforeEach(() => {
+        createComponent({ isTrialOnboarding: false });
       });
 
-      it('shows a generic error alert', () => {
-        expect(createAlert).toHaveBeenCalledWith({
-          message: 'An error occurred while starting the trial.',
-          captureError: true,
-          error: expect.any(Error),
-        });
-      });
-
-      it('does not refresh the page', () => {
-        expect(urlUtils.refreshCurrentPage).not.toHaveBeenCalled();
+      it('does not show the popover', () => {
+        expect(findPopover().props('show')).toBe(false);
       });
     });
   });

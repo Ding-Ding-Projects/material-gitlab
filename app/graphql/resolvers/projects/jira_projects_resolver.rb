@@ -6,7 +6,8 @@ module Resolvers
       include Gitlab::Graphql::Authorize::AuthorizeResource
 
       type Types::Projects::Services::JiraProjectType.connection_type, null: true
-      authorize :admin_project
+      authorize :read_integration
+      authorize_granular_token permissions: :read_integration, boundary: :project, boundary_type: :project
 
       argument :name,
         GraphQL::Types::String,
@@ -21,7 +22,7 @@ module Resolvers
         if response.success?
           projects_array = response.payload[:projects]
 
-          GraphQL::Pagination::ArrayConnection.new(
+          Gitlab::Graphql::Pagination::ArrayConnection.new(
             projects_array,
             # override default max_page_size to whatever the size of the response is,
             # see https://gitlab.com/gitlab-org/gitlab/-/issues/231394

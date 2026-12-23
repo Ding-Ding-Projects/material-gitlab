@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe RemoteMirror do
+RSpec.describe RemoteMirror, feature_category: :source_code_management do
   let(:project) { create(:project, :small_repo, :remote_mirror) }
 
   describe 'validations' do

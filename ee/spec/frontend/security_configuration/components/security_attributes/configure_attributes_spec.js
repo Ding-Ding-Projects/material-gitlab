@@ -1,6 +1,8 @@
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
+import { GlSkeletonLoader } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
+import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import { createAlert } from '~/alert';
 import { confirmAction } from '~/lib/utils/confirm_via_gl_modal/confirm_via_gl_modal';
 import ConfigureAttributes from 'ee/security_configuration/components/security_attributes/configure_attributes.vue';
@@ -20,6 +22,7 @@ import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_
 import {
   mockSecurityAttributeCategories,
   mockFailedCategoryCreateResponse,
+  mockFailedCategoryUpdateResponse,
   mockFailedAttributeCreateResponse,
   mockFailedAttributeUpdateResponse,
 } from './mock_data';
@@ -36,6 +39,9 @@ const mockAttribute = mockSecurityAttributeCategories[0].securityAttributes[0];
 
 describe('Configure attributes', () => {
   let wrapper;
+
+  const findCategoryListSkeleton = () => wrapper.find('[data-testid="category-list-skeleton"]');
+  const findCategoryFormSkeleton = () => wrapper.find('[data-testid="category-form-skeleton"]');
 
   const handlers = {
     getSecurityAttributesQuery: jest.fn().mockResolvedValue({
@@ -157,13 +163,14 @@ describe('Configure attributes', () => {
   });
 
   it('renders the list of categories', () => {
+    expect(wrapper.findComponent(GlSkeletonLoader).exists()).toBe(false);
     expect(wrapper.findComponent(CategoryList).props()).toStrictEqual({
       securityCategories: mockSecurityAttributeCategories,
       selectedCategory: firstCategory,
     });
   });
 
-  it('changes selected category when list emits select-category', async () => {
+  it('changes the selected category on the "select-category" event of the list', async () => {
     expect(wrapper.findComponent(CategoryForm).props('selectedCategory')).toStrictEqual(
       firstCategory,
     );
@@ -176,27 +183,143 @@ describe('Configure attributes', () => {
     );
   });
 
-  it('opens the drawer when form emits add-attribute', async () => {
-    wrapper.vm.$refs.attributeDrawer.open = jest.fn();
+  describe('loading state', () => {
+    it('shows a skeleton loader in each column while the query is loading', () => {
+      createComponent();
 
-    wrapper.findComponent(CategoryForm).vm.$emit('add-attribute');
-    await nextTick();
+      expect(findCategoryListSkeleton().exists()).toBe(true);
+      expect(findCategoryFormSkeleton().exists()).toBe(true);
+      expect(wrapper.findComponent(CategoryList).exists()).toBe(false);
+      expect(wrapper.findComponent(CategoryForm).exists()).toBe(false);
+    });
 
-    expect(wrapper.vm.$refs.attributeDrawer.open).toHaveBeenCalledWith('add', undefined);
+    describe('when the query fails', () => {
+      beforeEach(async () => {
+        jest.spyOn(Sentry, 'captureException');
+        createComponent([
+          [getSecurityAttributesQuery, jest.fn().mockRejectedValue(new Error('query failed'))],
+        ]);
+        await waitForPromises();
+      });
+
+      it('hides the skeleton loaders, alerts the user and reports the error', () => {
+        expect(wrapper.findComponent(GlSkeletonLoader).exists()).toBe(false);
+        expect(createAlert).toHaveBeenCalledWith({
+          message: 'An error has occurred while loading security categories.',
+        });
+        expect(Sentry.captureException).toHaveBeenCalledWith(expect.any(Error));
+      });
+    });
+
+    describe('when the group has no categories yet', () => {
+      beforeEach(async () => {
+        createComponent([
+          [
+            getSecurityAttributesQuery,
+            jest.fn().mockResolvedValue({
+              data: {
+                group: {
+                  id: 'gid://gitlab/Group/group/1',
+                  securityCategories: [],
+                },
+              },
+            }),
+          ],
+        ]);
+        await waitForPromises();
+      });
+
+      it('hides the skeleton loaders', () => {
+        expect(findCategoryListSkeleton().exists()).toBe(false);
+        expect(findCategoryFormSkeleton().exists()).toBe(false);
+        expect(wrapper.findComponent(CategoryList).exists()).toBe(true);
+        expect(wrapper.findComponent(CategoryForm).exists()).toBe(true);
+      });
+    });
+
+    describe('when the group security categories are null', () => {
+      beforeEach(async () => {
+        jest.spyOn(Sentry, 'captureException');
+        createComponent([
+          [
+            getSecurityAttributesQuery,
+            jest.fn().mockResolvedValue({
+              data: {
+                group: {
+                  id: 'gid://gitlab/Group/group/1',
+                  securityCategories: null,
+                },
+              },
+            }),
+          ],
+        ]);
+        await waitForPromises();
+      });
+
+      it('hides the skeleton loaders without selecting a category or reporting an error', () => {
+        expect(findCategoryListSkeleton().exists()).toBe(false);
+        expect(findCategoryFormSkeleton().exists()).toBe(false);
+        expect(wrapper.findComponent(CategoryForm).props('selectedCategory')).toBeNull();
+        expect(createAlert).not.toHaveBeenCalled();
+        expect(Sentry.captureException).not.toHaveBeenCalled();
+      });
+
+      it('passes an empty list to the category list', () => {
+        expect(wrapper.findComponent(CategoryList).props('securityCategories')).toEqual([]);
+      });
+
+      it('does not throw in the result handler', () => {
+        const { result } = wrapper.vm.$options.apollo.group;
+
+        expect(() =>
+          result.call(wrapper.vm, { data: { group: { securityCategories: null } } }),
+        ).not.toThrow();
+      });
+    });
+
+    describe('when the group is null', () => {
+      beforeEach(async () => {
+        createComponent([
+          [getSecurityAttributesQuery, jest.fn().mockResolvedValue({ data: { group: null } })],
+        ]);
+        await waitForPromises();
+      });
+
+      it('renders an empty category list without selecting a category', () => {
+        expect(findCategoryListSkeleton().exists()).toBe(false);
+        expect(wrapper.findComponent(CategoryList).props('securityCategories')).toEqual([]);
+        expect(wrapper.findComponent(CategoryForm).props('selectedCategory')).toBeNull();
+      });
+    });
   });
 
-  it('opens the drawer when form emits edit-attribute', async () => {
-    wrapper.vm.$refs.attributeDrawer.open = jest.fn();
+  describe('when form emits add-attribute', () => {
+    beforeEach(async () => {
+      wrapper.vm.$refs.attributeDrawer.open = jest.fn();
+      wrapper.findComponent(CategoryForm).vm.$emit('add-attribute');
+      await nextTick();
+    });
 
-    wrapper
-      .findComponent(CategoryForm)
-      .vm.$emit('edit-attribute', mockSecurityAttributeCategories[0].securityAttributes[0]);
-    await nextTick();
+    it('opens the drawer', () => {
+      expect(wrapper.vm.$refs.attributeDrawer.open).toHaveBeenCalledWith('add', undefined);
+    });
+  });
 
-    expect(wrapper.vm.$refs.attributeDrawer.open).toHaveBeenCalledWith(
-      'edit',
-      expect.objectContaining({ name: 'Business Administrative' }),
-    );
+  describe('when form emits edit-attribute', () => {
+    beforeEach(async () => {
+      wrapper.vm.$refs.attributeDrawer.open = jest.fn();
+      wrapper
+        .findComponent(CategoryForm)
+        .vm.$emit('edit-attribute', mockSecurityAttributeCategories[0].securityAttributes[0]);
+      await nextTick();
+    });
+
+    it('opens the drawer', () => {
+      expect(wrapper.vm.$refs.attributeDrawer.open).toHaveBeenCalledWith(
+        'edit',
+        expect.objectContaining({ name: 'Business Administrative' }),
+      );
+    });
   });
 
   it('calls the category create mutation on save-category without id', async () => {
@@ -209,27 +332,40 @@ describe('Configure attributes', () => {
     );
   });
 
-  it.each`
-    handler                                                          | expectedMessage
-    ${jest.fn().mockResolvedValue(mockFailedCategoryCreateResponse)} | ${'Namespace cannot have more than 20 categories'}
-    ${jest.fn().mockRejectedValue()}                                 | ${'An error has occurred while saving the security category.'}
-  `('shows an alert when category creation fails', async ({ handler, expectedMessage }) => {
-    createComponent([
-      [getSecurityAttributesQuery, handlers.getSecurityAttributesQuery],
-      [createSecurityCategoryMutation, handler],
-      [updateSecurityCategoryMutation, handlers.updateSecurityCategoryMutation],
-      [deleteSecurityCategoryMutation, handlers.deleteSecurityCategoryMutation],
-      [createSecurityAttributesMutation, handlers.createSecurityAttributesMutation],
-      [updateSecurityAttributeMutation, handlers.updateSecurityAttributeMutation],
-      [deleteSecurityAttributeMutation, handlers.deleteSecurityAttributeMutation],
-    ]);
+  describe('when category creation fails', () => {
+    describe.each`
+      handler                                                          | expectedMessage                                                | sentryReported
+      ${jest.fn().mockResolvedValue(mockFailedCategoryCreateResponse)} | ${'Namespace cannot have more than 20 categories'}             | ${false}
+      ${jest.fn().mockRejectedValue()}                                 | ${'An error has occurred while saving the security category.'} | ${true}
+    `('with $expectedMessage', ({ handler, expectedMessage, sentryReported }) => {
+      beforeEach(async () => {
+        jest.spyOn(Sentry, 'captureException');
+        createComponent([
+          [getSecurityAttributesQuery, handlers.getSecurityAttributesQuery],
+          [createSecurityCategoryMutation, handler],
+          [updateSecurityCategoryMutation, handlers.updateSecurityCategoryMutation],
+          [deleteSecurityCategoryMutation, handlers.deleteSecurityCategoryMutation],
+          [createSecurityAttributesMutation, handlers.createSecurityAttributesMutation],
+          [updateSecurityAttributeMutation, handlers.updateSecurityAttributeMutation],
+          [deleteSecurityAttributeMutation, handlers.deleteSecurityAttributeMutation],
+        ]);
+        await waitForPromises();
 
-    const category = { name: 'Category' };
-    wrapper.findComponent(CategoryForm).vm.$emit('save-category', category);
-    await waitForPromises();
+        const category = { name: 'Category' };
+        wrapper.findComponent(CategoryForm).vm.$emit('save-category', category);
+        await waitForPromises();
+      });
 
-    expect(createAlert).toHaveBeenCalledWith({
-      message: expectedMessage,
+      it('shows an alert', () => {
+        expect(createAlert).toHaveBeenCalledWith({
+          message: expectedMessage,
+        });
+        if (sentryReported) {
+          expect(Sentry.captureException).toHaveBeenCalled();
+        } else {
+          expect(Sentry.captureException).not.toHaveBeenCalled();
+        }
+      });
     });
   });
 
@@ -256,6 +392,87 @@ describe('Configure attributes', () => {
     );
   });
 
+  describe('when saving queued attributes of a new category fails', () => {
+    const attribute = { name: 'Attribute' };
+    let createAttributesHandler;
+    let queryCallsBeforeSave;
+
+    const setup = async (attributesHandler) => {
+      createAttributesHandler = attributesHandler;
+      jest.spyOn(Sentry, 'captureException');
+      createComponent([
+        [getSecurityAttributesQuery, handlers.getSecurityAttributesQuery],
+        [createSecurityCategoryMutation, handlers.createSecurityCategoryMutation],
+        [updateSecurityCategoryMutation, handlers.updateSecurityCategoryMutation],
+        [deleteSecurityCategoryMutation, handlers.deleteSecurityCategoryMutation],
+        [createSecurityAttributesMutation, createAttributesHandler],
+        [updateSecurityAttributeMutation, handlers.updateSecurityAttributeMutation],
+        [deleteSecurityAttributeMutation, handlers.deleteSecurityAttributeMutation],
+      ]);
+      await waitForPromises();
+
+      wrapper.vm.selectCategory(null);
+      wrapper.findComponent(AttributeDrawer).vm.$emit('save-attribute', attribute);
+      await nextTick();
+
+      queryCallsBeforeSave = handlers.getSecurityAttributesQuery.mock.calls.length;
+      wrapper.findComponent(CategoryForm).vm.$emit('save-category', { name: 'Category' });
+      await waitForPromises();
+    };
+
+    it.each`
+      response                                                                | message                                           | sentryReported
+      ${() => jest.fn().mockResolvedValue(mockFailedAttributeCreateResponse)} | ${'Category cannot have more than 5 attributes.'} | ${false}
+      ${() => jest.fn().mockRejectedValue(new Error('Network error'))}        | ${'Network error'}                                | ${true}
+    `(
+      'alerts "$message", selects the created category and keeps the queue',
+      async ({ response, message, sentryReported }) => {
+        await setup(response());
+
+        expect(createAlert).toHaveBeenCalledWith({ message });
+        expect(Sentry.captureException).toHaveBeenCalledTimes(sentryReported ? 1 : 0);
+        expect(wrapper.vm.$toast.show).not.toHaveBeenCalledWith('Category saved');
+        expect(handlers.getSecurityAttributesQuery).toHaveBeenCalledTimes(queryCallsBeforeSave + 1);
+        expect(wrapper.findComponent(CategoryForm).props('selectedCategory')).toStrictEqual(
+          firstCategory,
+        );
+        expect(wrapper.findComponent(CategoryForm).props('unsavedAttributes')).toEqual([attribute]);
+      },
+    );
+
+    it('submits the queued attributes on the next save', async () => {
+      await setup(jest.fn().mockResolvedValueOnce(mockFailedAttributeCreateResponse));
+      createAttributesHandler.mockResolvedValue(await handlers.createSecurityAttributesMutation());
+      handlers.createSecurityCategoryMutation.mockClear();
+      handlers.updateSecurityCategoryMutation.mockClear();
+
+      wrapper.findComponent(CategoryForm).vm.$emit('save-category', firstCategory);
+      await waitForPromises();
+
+      expect(handlers.createSecurityCategoryMutation).not.toHaveBeenCalled();
+      expect(handlers.updateSecurityCategoryMutation).toHaveBeenCalled();
+      expect(createAttributesHandler).toHaveBeenCalledTimes(2);
+      expect(createAttributesHandler).toHaveBeenLastCalledWith(
+        expect.objectContaining({ categoryId: firstCategory.id, attributes: [attribute] }),
+      );
+      expect(wrapper.vm.$toast.show).toHaveBeenCalledWith('Category saved');
+      expect(wrapper.findComponent(CategoryForm).props('unsavedAttributes')).toEqual([]);
+    });
+
+    it('refetches if the queued attribute request throws on the update path', async () => {
+      await setup(jest.fn().mockResolvedValueOnce(mockFailedAttributeCreateResponse));
+      createAttributesHandler.mockRejectedValue(new Error('Network error'));
+      handlers.getSecurityAttributesQuery.mockClear();
+
+      wrapper.findComponent(CategoryForm).vm.$emit('save-category', firstCategory);
+      await waitForPromises();
+
+      expect(handlers.updateSecurityCategoryMutation).toHaveBeenCalled();
+      expect(handlers.getSecurityAttributesQuery).toHaveBeenCalledTimes(1);
+      expect(wrapper.vm.$toast.show).not.toHaveBeenCalledWith('Category saved');
+    });
+  });
+
   it('calls the category update mutation on save-category with id', async () => {
     const category = { id: 'gid://gitlab/SecurityCategory/3', name: 'Category' };
     wrapper.findComponent(CategoryForm).vm.$emit('save-category', category);
@@ -264,6 +481,42 @@ describe('Configure attributes', () => {
     expect(handlers.updateSecurityCategoryMutation).toHaveBeenCalledWith(
       expect.objectContaining(category),
     );
+  });
+
+  describe('when category update fails', () => {
+    describe.each`
+      handler                                                          | expectedMessage                                                | sentryReported
+      ${jest.fn().mockResolvedValue(mockFailedCategoryUpdateResponse)} | ${'Name has already been taken'}                               | ${false}
+      ${jest.fn().mockRejectedValue()}                                 | ${'An error has occurred while saving the security category.'} | ${true}
+    `('with $expectedMessage', ({ handler, expectedMessage, sentryReported }) => {
+      beforeEach(async () => {
+        jest.spyOn(Sentry, 'captureException');
+        createComponent([
+          [getSecurityAttributesQuery, handlers.getSecurityAttributesQuery],
+          [createSecurityCategoryMutation, handlers.createSecurityCategoryMutation],
+          [updateSecurityCategoryMutation, handler],
+          [deleteSecurityCategoryMutation, handlers.deleteSecurityCategoryMutation],
+          [createSecurityAttributesMutation, handlers.createSecurityAttributesMutation],
+          [updateSecurityAttributeMutation, handlers.updateSecurityAttributeMutation],
+          [deleteSecurityAttributeMutation, handlers.deleteSecurityAttributeMutation],
+        ]);
+        await waitForPromises();
+
+        const category = { id: 'gid://gitlab/SecurityCategory/3', name: 'Category' };
+        wrapper.findComponent(CategoryForm).vm.$emit('save-category', category);
+        await waitForPromises();
+      });
+
+      it('shows an alert and no success toast', () => {
+        expect(createAlert).toHaveBeenCalledWith({ message: expectedMessage });
+        expect(wrapper.vm.$toast.show).not.toHaveBeenCalledWith('Category saved');
+        if (sentryReported) {
+          expect(Sentry.captureException).toHaveBeenCalled();
+        } else {
+          expect(Sentry.captureException).not.toHaveBeenCalled();
+        }
+      });
+    });
   });
 
   it('calls the category delete mutation on delete-category', async () => {
@@ -286,31 +539,46 @@ describe('Configure attributes', () => {
     );
   });
 
-  it.each`
-    handler                                                                                   | expectedMessage
-    ${jest.fn().mockResolvedValue(mockFailedAttributeCreateResponse)}                         | ${'Category cannot have more than 5 attributes.'}
-    ${jest.fn().mockRejectedValue(new Error('Category cannot have more than 5 attributes.'))} | ${'Category cannot have more than 5 attributes.'}
-    ${jest.fn().mockRejectedValue(new Error())}                                               | ${'An error has occurred while saving the security attribute.'}
-  `('shows an alert when attribute creation fails', async ({ handler, expectedMessage }) => {
-    createComponent([
-      [getSecurityAttributesQuery, handlers.getSecurityAttributesQuery],
-      [createSecurityCategoryMutation, handlers.createSecurityCategoryMutation],
-      [updateSecurityCategoryMutation, handlers.updateSecurityCategoryMutation],
-      [deleteSecurityCategoryMutation, handlers.deleteSecurityCategoryMutation],
-      [createSecurityAttributesMutation, handler],
-      [updateSecurityAttributeMutation, handlers.updateSecurityAttributeMutation],
-      [deleteSecurityAttributeMutation, handlers.deleteSecurityAttributeMutation],
-    ]);
+  describe('when attribute creation fails', () => {
+    describe.each`
+      handler                                                                                   | expectedMessage                                                 | sentryReported
+      ${jest.fn().mockResolvedValue(mockFailedAttributeCreateResponse)}                         | ${'Category cannot have more than 5 attributes.'}               | ${false}
+      ${jest.fn().mockRejectedValue(new Error('Category cannot have more than 5 attributes.'))} | ${'Category cannot have more than 5 attributes.'}               | ${true}
+      ${jest.fn().mockRejectedValue(new Error())}                                               | ${'An error has occurred while saving the security attribute.'} | ${true}
+    `(
+      'with $expectedMessage (Sentry reported: $sentryReported)',
+      ({ handler, expectedMessage, sentryReported }) => {
+        beforeEach(async () => {
+          jest.spyOn(Sentry, 'captureException');
+          createComponent([
+            [getSecurityAttributesQuery, handlers.getSecurityAttributesQuery],
+            [createSecurityCategoryMutation, handlers.createSecurityCategoryMutation],
+            [updateSecurityCategoryMutation, handlers.updateSecurityCategoryMutation],
+            [deleteSecurityCategoryMutation, handlers.deleteSecurityCategoryMutation],
+            [createSecurityAttributesMutation, handler],
+            [updateSecurityAttributeMutation, handlers.updateSecurityAttributeMutation],
+            [deleteSecurityAttributeMutation, handlers.deleteSecurityAttributeMutation],
+          ]);
 
-    await waitForPromises();
+          await waitForPromises();
 
-    const attribute = { name: 'Attribute' };
-    wrapper.findComponent(AttributeDrawer).vm.$emit('save-attribute', attribute);
-    await waitForPromises();
+          const attribute = { name: 'Attribute' };
+          wrapper.findComponent(AttributeDrawer).vm.$emit('save-attribute', attribute);
+          await waitForPromises();
+        });
 
-    expect(createAlert).toHaveBeenCalledWith({
-      message: expectedMessage,
-    });
+        it('shows an alert', () => {
+          expect(createAlert).toHaveBeenCalledWith({
+            message: expectedMessage,
+          });
+          if (sentryReported) {
+            expect(Sentry.captureException).toHaveBeenCalledWith(expect.any(Error));
+          } else {
+            expect(Sentry.captureException).not.toHaveBeenCalled();
+          }
+        });
+      },
+    );
   });
 
   it('calls the attribute update mutation on save-attribute with id', async () => {
@@ -321,31 +589,46 @@ describe('Configure attributes', () => {
     expect(handlers.updateSecurityAttributeMutation).toHaveBeenCalledWith(attribute);
   });
 
-  it.each`
-    handler                                                                  | expectedMessage
-    ${jest.fn().mockResolvedValue(mockFailedAttributeUpdateResponse)}        | ${'Name has already been taken'}
-    ${jest.fn().mockRejectedValue(new Error('Name has already been taken'))} | ${'Name has already been taken'}
-    ${jest.fn().mockRejectedValue(new Error())}                              | ${'An error has occurred while saving the security attribute.'}
-  `('shows an alert when attribute update fails', async ({ handler, expectedMessage }) => {
-    createComponent([
-      [getSecurityAttributesQuery, handlers.getSecurityAttributesQuery],
-      [createSecurityCategoryMutation, handlers.createSecurityCategoryMutation],
-      [updateSecurityCategoryMutation, handlers.updateSecurityCategoryMutation],
-      [deleteSecurityCategoryMutation, handlers.deleteSecurityCategoryMutation],
-      [createSecurityAttributesMutation, handlers.createSecurityAttributesMutation],
-      [updateSecurityAttributeMutation, handler],
-      [deleteSecurityAttributeMutation, handlers.deleteSecurityAttributeMutation],
-    ]);
+  describe('when attribute update fails', () => {
+    describe.each`
+      handler                                                                  | expectedMessage                                                 | sentryReported
+      ${jest.fn().mockResolvedValue(mockFailedAttributeUpdateResponse)}        | ${'Name has already been taken'}                                | ${false}
+      ${jest.fn().mockRejectedValue(new Error('Name has already been taken'))} | ${'Name has already been taken'}                                | ${true}
+      ${jest.fn().mockRejectedValue(new Error())}                              | ${'An error has occurred while saving the security attribute.'} | ${true}
+    `(
+      'with $expectedMessage (Sentry reported: $sentryReported)',
+      ({ handler, expectedMessage, sentryReported }) => {
+        beforeEach(async () => {
+          jest.spyOn(Sentry, 'captureException');
+          createComponent([
+            [getSecurityAttributesQuery, handlers.getSecurityAttributesQuery],
+            [createSecurityCategoryMutation, handlers.createSecurityCategoryMutation],
+            [updateSecurityCategoryMutation, handlers.updateSecurityCategoryMutation],
+            [deleteSecurityCategoryMutation, handlers.deleteSecurityCategoryMutation],
+            [createSecurityAttributesMutation, handlers.createSecurityAttributesMutation],
+            [updateSecurityAttributeMutation, handler],
+            [deleteSecurityAttributeMutation, handlers.deleteSecurityAttributeMutation],
+          ]);
 
-    await waitForPromises();
+          await waitForPromises();
 
-    const attribute = { id: 'gid://gitlab/SecurityAttribute/123', name: 'Attribute' };
-    wrapper.findComponent(AttributeDrawer).vm.$emit('save-attribute', attribute);
-    await waitForPromises();
+          const attribute = { id: 'gid://gitlab/SecurityAttribute/123', name: 'Attribute' };
+          wrapper.findComponent(AttributeDrawer).vm.$emit('save-attribute', attribute);
+          await waitForPromises();
+        });
 
-    expect(createAlert).toHaveBeenCalledWith({
-      message: expectedMessage,
-    });
+        it('shows an alert', () => {
+          expect(createAlert).toHaveBeenCalledWith({
+            message: expectedMessage,
+          });
+          if (sentryReported) {
+            expect(Sentry.captureException).toHaveBeenCalledWith(expect.any(Error));
+          } else {
+            expect(Sentry.captureException).not.toHaveBeenCalled();
+          }
+        });
+      },
+    );
   });
 
   it('calls the attribute delete mutation on delete-attribute', async () => {
@@ -356,11 +639,15 @@ describe('Configure attributes', () => {
     expect(handlers.deleteSecurityAttributeMutation).toHaveBeenCalledWith({ id: attribute.id });
   });
 
-  it('does not call the attribute delete mutation when ID is not present', async () => {
-    const attribute = { id: null, name: 'Attribute', description: 'desc' };
-    wrapper.findComponent(CategoryForm).vm.$emit('delete-attribute', attribute);
-    await waitForPromises();
+  describe('when ID is not present', () => {
+    beforeEach(async () => {
+      const attribute = { id: null, name: 'Attribute', description: 'desc' };
+      wrapper.findComponent(CategoryForm).vm.$emit('delete-attribute', attribute);
+      await waitForPromises();
+    });
 
-    expect(handlers.deleteSecurityAttributeMutation).not.toHaveBeenCalled();
+    it('does not call the attribute delete mutation', () => {
+      expect(handlers.deleteSecurityAttributeMutation).not.toHaveBeenCalled();
+    });
   });
 });

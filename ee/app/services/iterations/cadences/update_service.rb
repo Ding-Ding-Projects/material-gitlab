@@ -3,8 +3,6 @@
 module Iterations
   module Cadences
     class UpdateService
-      include Gitlab::Allowable
-
       def initialize(iteration_cadence, user, params = {})
         @iteration_cadence = iteration_cadence
         @current_user = user
@@ -12,7 +10,9 @@ module Iterations
       end
 
       def execute
-        return ::ServiceResponse.error(message: _('Operation not allowed'), http_status: 403) unless can_update_iteration_cadence?
+        unless can_update_iteration_cadence?
+          return ::ServiceResponse.error(message: _('Operation not allowed'), http_status: 403)
+        end
 
         if iteration_cadence.update(params)
           ::ServiceResponse.success(payload: { iteration_cadence: iteration_cadence })
@@ -29,7 +29,7 @@ module Iterations
         group = iteration_cadence.group
 
         group.licensed_feature_available?(:iterations) &&
-          can?(current_user, :admin_iteration_cadence, iteration_cadence)
+          Ability.allowed?(current_user, :admin_iteration_cadence, iteration_cadence)
       end
     end
   end

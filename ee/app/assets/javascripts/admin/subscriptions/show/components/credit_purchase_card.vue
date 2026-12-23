@@ -16,7 +16,7 @@ export default {
     },
   },
   GITLAB_CREDITS_DOCS_URL: helpPagePath('subscriptions/gitlab_credits'),
-  GITLAB_CREDITS_PRICING_DOCS_URL: `${PROMO_URL}/pricing/?deployment=self-managed-deployment`,
+  GITLAB_CREDITS_PRICING_DOCS_URL: `${PROMO_URL}/pricing/?deployment=self-managed`,
 };
 </script>
 
@@ -39,7 +39,7 @@ export default {
           data-testid="credit-purchase-card-learn-more-link"
           data-event-tracking="click_learn_more_link_on_sm_credits_card"
           data-event-property="learn_more"
-          >{{ s__('SuperSonics|Learn more') }}</gl-link
+          >{{ __('Learn more') }}</gl-link
         >
       </p>
 

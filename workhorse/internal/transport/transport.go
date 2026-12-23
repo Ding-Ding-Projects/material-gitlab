@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 	"syscall"
 	"time"
@@ -53,6 +54,16 @@ var privateNetworks = []net.IPNet{
 	parseCIDR("64:ff9b::/96"),  /* IPv4/IPv6 translation - RFC 6052 */
 	parseCIDR("2001:10::/28"),  /* Deprecated (previously ORCHID) - RFC 4843 */
 	parseCIDR("2001:20::/28"),  /* ORCHIDv2 - RFC7343 */
+}
+
+// metadataNetworks are IMDS endpoints always blocked before the allowlist.
+// Keep this list in sync with GitLab::HTTP_V2::UrlBlocker::CLOUD_METADATA_IPS
+// in gems/gitlab-http/lib/gitlab/http_v2/url_blocker.rb.
+var metadataNetworks = []net.IPNet{
+	parseCIDR("169.254.169.254/32"), /* AWS/GCP/Azure instance metadata */
+	parseCIDR("100.100.100.200/32"), /* Alibaba Cloud instance metadata */
+	parseCIDR("192.0.0.192/32"),     /* Oracle Cloud (OCI) instance metadata */
+	parseCIDR("fd00:ec2::254/128"),  /* AWS instance metadata (IPv6) */
 }
 
 var lookupIPFunc = net.LookupIP
@@ -146,9 +157,23 @@ func newRestrictedTransport(options ...Option) http.RoundTripper {
 
 func validateIPAddress(allowLocalhost bool, allowedEndpoints []string) func(network, address string, c syscall.RawConn) error {
 	return func(_, address string, _ syscall.RawConn) error {
-		host, _, _ := net.SplitHostPort(address)
+		host, _, err := net.SplitHostPort(address)
+		if err != nil {
+			return err
+		}
 
-		ipAddress := net.ParseIP(host)
+		parsedIP, err := netip.ParseAddr(host)
+		if err != nil {
+			return err
+		}
+		ipAddress := net.IP(parsedIP.AsSlice())
+
+		// Cloud metadata (IMDS) endpoints are always blocked, before the
+		// allowlist is consulted, so they cannot be overridden by
+		// outbound_local_requests_whitelist.
+		if metadataErr := checkMetadataIP(ipAddress); metadataErr != nil {
+			return metadataErr
+		}
 
 		allowed, err := ipMatchesAllowedEndpoints(ipAddress, allowedEndpoints)
 		if err != nil {
@@ -221,6 +246,19 @@ func allowedEndpointHostname(allowedEndpoint string) (string, error) {
 		// It's a hostname
 		return allowedEndpoint, nil
 	}
+}
+
+// checkMetadataIP returns an AllowedIPError when ipAddress is a well-known
+// cloud metadata (IMDS) endpoint. Unlike checkRestrictedIP, this check is not
+// subject to the allowlist and is always enforced.
+func checkMetadataIP(ipAddress net.IP) error {
+	for _, network := range metadataNetworks {
+		if network.Contains(ipAddress) {
+			return &AllowedIPError{IP: ipAddress, Message: "cloud metadata endpoints are not allowed"}
+		}
+	}
+
+	return nil
 }
 
 // checkRestrictedIP returns an AllowedIPError when ipAddress falls into a

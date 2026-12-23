@@ -42,8 +42,8 @@ RSpec.describe 'Query', feature_category: :fleet_visibility do
 
       let_it_be(:instance_runner) { create(:ci_runner, :instance) }
       let_it_be(:project_runner) { create(:ci_runner, :project, projects: [project]) }
-      let_it_be(:instance_runner_manager) { create(:ci_runner_machine, version: '14.0.0') }
-      let_it_be(:project_runner_manager) { create(:ci_runner_machine, version: '14.0.1') }
+      let_it_be(:instance_runner_manager) { create(:ci_runner_manager, version: '14.0.0') }
+      let_it_be(:project_runner_manager) { create(:ci_runner_manager, version: '14.0.1') }
 
       before do
         stub_runner_releases(%w[14.0.0 14.0.1])

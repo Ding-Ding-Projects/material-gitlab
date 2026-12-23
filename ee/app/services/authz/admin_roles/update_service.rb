@@ -15,7 +15,7 @@ module Authz
 
       def update_role
         role.assign_attributes(params.slice(:name, :description,
-          *Authz::AdminRole.all_customizable_permissions.keys))
+          *Gitlab::CustomRoles::Definition.admin.keys))
 
         if role.save
           log_audit_event(action: :updated)
@@ -28,7 +28,7 @@ module Authz
       end
 
       def allowed?
-        can?(current_user, :update_admin_role, role)
+        Ability.allowed?(current_user, :update_admin_role, role)
       end
 
       def event_name

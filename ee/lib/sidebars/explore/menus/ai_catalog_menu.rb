@@ -21,11 +21,7 @@ module Sidebars # rubocop: disable Gitlab/BoundedContexts -- unknown
 
         override :render?
         def render?
-          if Feature.enabled?(:ai_catalog_public_explore, :instance)
-            ::Ai::Catalog.feature_available?
-          else
-            Ability.allowed?(current_user, :read_ai_catalog)
-          end
+          ::Ai::Catalog.feature_available?
         end
 
         override :active_routes

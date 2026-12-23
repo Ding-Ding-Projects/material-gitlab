@@ -26,7 +26,7 @@ module Sbom
       def execute
         tasks.each { |task| task.execute(pipeline, occurrence_maps) }
 
-        ::Sbom::Ingestion::TrackOccurrenceRefsEsService.execute(project, occurrence_maps)
+        ::Sbom::Ingestion::TrackOccurrenceRefsEsService.execute(occurrence_maps)
 
         { occurrence_ids: occurrence_maps.map(&:occurrence_id), source_ids: occurrence_maps.map(&:source_id).uniq }
       end
@@ -34,8 +34,6 @@ module Sbom
       private
 
       attr_reader :pipeline, :occurrence_maps
-
-      delegate :project, to: :pipeline, private: true
 
       def tasks
         TASKS

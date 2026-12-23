@@ -1,3 +1,4 @@
+import { nextTick } from 'vue';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import { setHTMLFixture, resetHTMLFixture } from 'helpers/fixtures';
 import { sanitize } from '~/lib/dompurify';
@@ -135,9 +136,11 @@ describe('Flash', () => {
       });
 
       describe('when dismissible', () => {
-        it('renders dismiss button', () => {
+        beforeEach(() => {
           alert = createAlert({ message: mockMessage });
+        });
 
+        it('renders dismiss button', () => {
           expect(
             document.querySelector('.flash-container .gl-alert button.gl-dismiss-btn'),
           ).not.toBeNull();
@@ -145,9 +148,11 @@ describe('Flash', () => {
       });
 
       describe('when non-dismissible', () => {
-        it('does not render dismiss button', () => {
+        beforeEach(() => {
           alert = createAlert({ message: mockMessage, dismissible: false });
+        });
 
+        it('does not render dismiss button', () => {
           expect(
             document.querySelector('.flash-container .gl-alert button.gl-dismiss-btn'),
           ).toBeNull();
@@ -197,18 +202,22 @@ describe('Flash', () => {
           expect(action.getAttribute('href')).toBe('/url');
         });
 
-        it('create button as href when no href is present', () => {
-          alert = createAlert({
-            message: mockMessage,
-            primaryButton: {
-              text: 'Ok',
-            },
+        describe('when no href is present', () => {
+          beforeEach(() => {
+            alert = createAlert({
+              message: mockMessage,
+              primaryButton: {
+                text: 'Ok',
+              },
+            });
           });
 
-          const action = findAlertAction();
+          it('creates a button without an href', () => {
+            const action = findAlertAction();
 
-          expect(action.nodeName).toBe('BUTTON');
-          expect(action.getAttribute('href')).toBe(null);
+            expect(action.nodeName).toBe('BUTTON');
+            expect(action.getAttribute('href')).toBe(null);
+          });
         });
 
         it('escapes the title text', () => {
@@ -243,6 +252,27 @@ describe('Flash', () => {
           expect(clickHandler).toHaveBeenCalledTimes(1);
           expect(clickHandler).toHaveBeenCalledWith(expect.any(MouseEvent));
         });
+
+        it('shows a loading state on a primary action', async () => {
+          const clickHandler = jest.fn();
+          alert = createAlert({
+            message: mockMessage,
+            primaryButton: { text: 'Retry', loading: false, clickHandler },
+          });
+
+          findAlertAction().click();
+          expect(clickHandler).toHaveBeenCalledTimes(1);
+
+          alert.setPrimaryButtonLoading(true);
+          await nextTick();
+          expect(findAlertAction().getAttribute('aria-disabled')).toBe('true');
+          expect(findAlertAction().querySelector('.gl-button-loading-indicator')).not.toBeNull();
+
+          alert.setPrimaryButtonLoading(false);
+          await nextTick();
+          expect(findAlertAction().getAttribute('aria-disabled')).toBeNull();
+          expect(findAlertAction().querySelector('.gl-button-loading-indicator')).toBeNull();
+        });
       });
 
       describe('Alert API', () => {
@@ -266,21 +296,33 @@ describe('Flash', () => {
             expect(() => alert.dismiss()).not.toThrow();
           });
 
-          it('calls onDismiss when dismissed', () => {
+          it('does not call onDismiss before the alert is dismissed', () => {
             const dismissHandler = jest.fn();
 
             alert = createAlert({ message: mockMessage, onDismiss: dismissHandler });
 
             expect(dismissHandler).toHaveBeenCalledTimes(0);
+          });
 
-            alert.dismiss();
+          describe('when dismissed', () => {
+            let dismissHandler;
 
-            expect(dismissHandler).toHaveBeenCalledTimes(1);
+            beforeEach(() => {
+              dismissHandler = jest.fn();
+
+              alert = createAlert({ message: mockMessage, onDismiss: dismissHandler });
+
+              alert.dismiss();
+            });
+
+            it('calls onDismiss', () => {
+              expect(dismissHandler).toHaveBeenCalledTimes(1);
+            });
           });
         });
       });
 
-      describe('when called multiple times', () => {
+      describe('with repeated calls', () => {
         it('clears previous alerts', () => {
           createAlert({ message: 'message 1' });
           createAlert({ message: 'message 2' });
@@ -288,11 +330,15 @@ describe('Flash', () => {
           expect(findTextContent()).toBe('message 2');
         });
 
-        it('preserves alerts when `preservePrevious` is true', () => {
-          createAlert({ message: 'message 1' });
-          createAlert({ message: 'message 2', preservePrevious: true });
+        describe('when `preservePrevious` is true', () => {
+          beforeEach(() => {
+            createAlert({ message: 'message 1' });
+            createAlert({ message: 'message 2', preservePrevious: true });
+          });
 
-          expect(findTextContent()).toBe('message 1 message 2');
+          it('preserves alerts', () => {
+            expect(findTextContent()).toBe('message 1 message 2');
+          });
         });
       });
 
@@ -353,18 +399,23 @@ describe('Flash', () => {
           expect(link.getAttribute('target')).toBe('_blank');
         });
 
-        it('does not create any links when given an empty messageLinks object', () => {
-          alert = createAlert({
-            message: 'Read more at %{exampleLinkStart}example site%{exampleLinkEnd}.',
-            messageLinks: {},
+        describe('when given an empty messageLinks object', () => {
+          beforeEach(() => {
+            alert = createAlert({
+              message: 'Read more at %{exampleLinkStart}example site%{exampleLinkEnd}.',
+              messageLinks: {},
+            });
           });
-          const messageLinks = findAlertMessageLinks();
 
-          expect(messageLinks).toHaveLength(0);
+          it('does not create any links', () => {
+            const messageLinks = findAlertMessageLinks();
+
+            expect(messageLinks).toHaveLength(0);
+          });
         });
       });
 
-      describe('when rendered as HTML', () => {
+      describe('with renderMessageHTML', () => {
         const findMessageHTML = () => document.querySelector('.gl-alert-body div').innerHTML;
         const message =
           'error: <a href="https://documentation.com/further-information">learn more</a>';

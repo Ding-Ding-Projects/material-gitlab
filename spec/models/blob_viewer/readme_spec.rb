@@ -5,15 +5,15 @@ require 'spec_helper'
 RSpec.describe BlobViewer::Readme do
   include FakeBlobHelpers
 
-  let(:project) { create(:project, :repository, :wiki_repo) }
+  let(:project) { create(:project, :wiki_repo) }
   let(:blob) { fake_blob(path: 'README.md') }
 
-  subject { described_class.new(blob) }
+  subject(:viewer) { described_class.new(blob) }
 
   describe '#render_error' do
     context 'when there is no wiki' do
       it 'returns :no_wiki' do
-        expect(subject.render_error).to eq(:no_wiki)
+        expect(viewer.render_error).to eq(:no_wiki)
       end
     end
 
@@ -23,7 +23,7 @@ RSpec.describe BlobViewer::Readme do
       end
 
       it 'returns nil' do
-        expect(subject.render_error).to be_nil
+        expect(viewer.render_error).to be_nil
       end
     end
 
@@ -34,7 +34,7 @@ RSpec.describe BlobViewer::Readme do
 
       context 'when the wiki is empty' do
         it 'returns :no_wiki' do
-          expect(subject.render_error).to eq(:no_wiki)
+          expect(viewer.render_error).to eq(:no_wiki)
         end
       end
 
@@ -44,7 +44,7 @@ RSpec.describe BlobViewer::Readme do
         end
 
         it 'returns nil' do
-          expect(subject.render_error).to be_nil
+          expect(viewer.render_error).to be_nil
         end
       end
     end

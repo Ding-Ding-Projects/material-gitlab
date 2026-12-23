@@ -1,3 +1,4 @@
+import CiVariablesMigrationPage from 'ee/ci/secrets/components/ci_variables_migration/ci_variables_migration_page.vue';
 import SecretDetailsWrapper from 'ee/ci/secrets/components/secret_details/secret_details_wrapper.vue';
 import SecretFormWrapper from 'ee/ci/secrets/components/secret_form/secret_form_wrapper.vue';
 import SecretsTable from 'ee/ci/secrets/components/secrets_table/secrets_table.vue';
@@ -10,12 +11,13 @@ describe('Secrets router', () => {
   const base = '/-/secrets';
 
   it.each`
-    path                     | componentNames            | components
-    ${'/'}                   | ${'SecretsTable'}         | ${[SecretsTable]}
-    ${'/?page=2'}            | ${'SecretsTable'}         | ${[SecretsTable]}
-    ${'/new'}                | ${'SecretFormWrapper'}    | ${[SecretFormWrapper]}
-    ${'/secretName/details'} | ${'SecretDetailsWrapper'} | ${[SecretDetailsWrapper]}
-    ${'/secretName/edit'}    | ${'SecretFormWrapper'}    | ${[SecretFormWrapper]}
+    path                     | componentNames                | components
+    ${'/'}                   | ${'SecretsTable'}             | ${[SecretsTable]}
+    ${'/?page=2'}            | ${'SecretsTable'}             | ${[SecretsTable]}
+    ${'/new'}                | ${'SecretFormWrapper'}        | ${[SecretFormWrapper]}
+    ${'/import-variables'}   | ${'CiVariablesMigrationPage'} | ${[CiVariablesMigrationPage]}
+    ${'/secretName/details'} | ${'SecretDetailsWrapper'}     | ${[SecretDetailsWrapper]}
+    ${'/secretName/edit'}    | ${'SecretFormWrapper'}        | ${[SecretFormWrapper]}
   `('uses $componentNames for path "$path"', ({ path, components }) => {
     router = createRouter(base);
     const componentsForRoute = getMatchedComponents(router, path);

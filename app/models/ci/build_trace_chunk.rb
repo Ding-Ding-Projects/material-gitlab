@@ -10,13 +10,12 @@ module Ci
 
     before_validation :set_project_id, on: :create
     belongs_to :build,
-      ->(trace_chunks) { in_partition(trace_chunks) },
       class_name: 'Ci::Build',
-      foreign_key: :build_id,
-      partition_foreign_key: :partition_id,
+      foreign_key: [:build_id, :partition_id],
+      primary_key: [:id, :partition_id],
       inverse_of: :trace_chunks
 
-    partitionable scope: :build
+    partitionable
 
     attribute :data_store, default: :redis_trace_chunks
 
@@ -57,6 +56,21 @@ module Ci
 
       def persistable_store
         STORE_TYPES[:fog].available? ? :fog : :database
+      end
+
+      # Returns up to `limit` distinct [build_id, partition_id] pairs with chunks, in build_id order.
+      # Filtering on build_id lets the index scan start at the cursor instead of at the first chunk.
+      def build_keys_after(build_id, up_to:, limit:)
+        where(arel_table[:build_id].gt(build_id))
+          .where(arel_table[:build_id].lteq(up_to))
+          .distinct
+          .order(:build_id, :partition_id)
+          .limit(limit)
+          .pluck(:build_id, :partition_id)
+      end
+
+      def last_build_id
+        maximum(:build_id)
       end
 
       def get_store_class(store)

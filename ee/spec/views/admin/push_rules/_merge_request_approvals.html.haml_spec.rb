@@ -14,7 +14,7 @@ RSpec.describe 'admin/push_rules/_merge_request_approvals', feature_category: :c
   it 'shows settings form', :aggregate_failures do
     render
 
-    expect(rendered).to have_content(_('Merge request approvals'))
-    expect(rendered).to have_content('Enforce separation of duties for all projects. Learn more.')
+    expect(rendered).to have_text(_('Merge request approvals'))
+    expect(rendered).to have_text('Enforce separation of duties for all projects. Learn more.')
   end
 end

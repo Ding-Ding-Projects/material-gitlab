@@ -26,6 +26,32 @@ RSpec.describe Discussions::UnresolveService, feature_category: :code_review_wor
       expect(discussion).not_to be_resolved
     end
 
+    it "sends a merge request webhook" do
+      expect_next_instance_of(
+        MergeRequests::UnresolvedDiscussionNotificationService,
+        project: project,
+        current_user: user
+      ) do |notification_service|
+        expect(notification_service).to receive(:execute)
+          .with(merge_request, all_discussions_resolved_before: true)
+      end
+
+      service.execute
+    end
+
+    context "when the user is throttled" do
+      before do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:discussions_resolve, hash_including(scope: { user: user })).and_return(true)
+      end
+
+      it "raises an error without unresolving the discussion" do
+        expect { service.execute }.to raise_error(RateLimitedService::RateLimitedError)
+        expect(discussion).to be_resolved
+      end
+    end
+
     context "when there are existing unresolved discussions" do
       before do
         create(:diff_note_on_merge_request, noteable: merge_request, project: project).to_discussion
@@ -36,12 +62,28 @@ RSpec.describe Discussions::UnresolveService, feature_category: :code_review_wor
 
         service.execute
       end
+
+      it "reports that the threads were not all resolved beforehand" do
+        expect_next_instance_of(MergeRequests::UnresolvedDiscussionNotificationService) do |notification_service|
+          expect(notification_service).to receive(:execute)
+            .with(merge_request, all_discussions_resolved_before: false)
+        end
+
+        service.execute
+      end
     end
 
     context "when the noteable is not a merge request" do
       it "does not send a GraphQL triggers" do
         expect(discussion).to receive(:for_merge_request?).and_return(false)
         expect(GraphqlTriggers).not_to receive(:merge_request_merge_status_updated)
+
+        service.execute
+      end
+
+      it "does not send a merge request webhook" do
+        expect(discussion).to receive(:for_merge_request?).and_return(false)
+        expect(MergeRequests::UnresolvedDiscussionNotificationService).not_to receive(:new)
 
         service.execute
       end

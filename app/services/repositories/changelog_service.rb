@@ -17,7 +17,8 @@ module Repositories
     # * 13.6.0: 4636 commits
     # * 13.5.0: 5912 commits
     # * 13.4.0: 5541 commits
-    COMMITS_LIMIT = 15_000
+    # * 19.6.0: 17479 commits
+    COMMITS_LIMIT = 20_000
 
     # The `project` specifies the `Project` to generate the changelog section
     # for.
@@ -108,7 +109,7 @@ module Repositories
         page.each(&:lazy_author)
 
         # Preload author permissions
-        @project.team.max_member_access_for_user_ids(page.map(&:author).compact.map(&:id))
+        @project.team.max_member_access_for_user_ids(page.filter_map(&:author).map(&:id))
 
         page.each do |commit|
           release.add_entry(
@@ -135,9 +136,8 @@ module Repositories
 
       finder = ChangelogTagFinder.new(@project, regex: config.tag_regex)
 
-      if (prev_tag = finder.execute(@version))
-        return prev_tag.target_commit.id
-      end
+      prev_tag = finder.execute(@version)
+      return prev_tag.target_commit.id if prev_tag
 
       raise(
         Gitlab::Changelog::Error,
@@ -153,9 +153,9 @@ module Repositories
 
       _, commits_count = @project.repository.diverging_commit_count(from, to)
 
-      if commits_count > COMMITS_LIMIT
-        raise Gitlab::Changelog::Error, "The commits range exceeds #{COMMITS_LIMIT} elements."
-      end
+      return unless commits_count > COMMITS_LIMIT
+
+      raise Gitlab::Changelog::Error, "The commits range exceeds #{COMMITS_LIMIT} elements."
     end
   end
 end

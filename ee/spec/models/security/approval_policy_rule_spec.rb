@@ -401,10 +401,30 @@ RSpec.describe Security::ApprovalPolicyRule, feature_category: :security_policy_
 
     it { is_expected.to delegate_method(:fail_open?).to(:approval_policy) }
     it { is_expected.to delegate_method(:bot_message_disabled?).to(:approval_policy) }
+    it { is_expected.to delegate_method(:bot_message_internal?).to(:approval_policy) }
     it { is_expected.to delegate_method(:unblock_rules_using_execution_policies?).to(:approval_policy) }
     it { is_expected.to delegate_method(:prevent_approval_by_author?).to(:approval_policy) }
     it { is_expected.to delegate_method(:prevent_approval_by_commit_author?).to(:approval_policy) }
-    it { is_expected.to delegate_method(:approval_settings).to(:approval_policy) }
+    it { is_expected.to delegate_method(:approval_settings).to(:approval_policy).allow_nil }
+
+    context 'when the security policy is gone' do
+      subject(:approval_policy_rule) { build(:approval_policy_rule).tap { |rule| rule.security_policy = nil } }
+
+      it 'returns false for the policy predicates instead of raising' do
+        expect(approval_policy_rule).to have_attributes(
+          fail_open?: false,
+          bot_message_disabled?: false,
+          bot_message_internal?: false,
+          unblock_rules_using_execution_policies?: false,
+          prevent_approval_by_author?: false,
+          prevent_approval_by_commit_author?: false
+        )
+      end
+
+      it 'returns nil approval_settings' do
+        expect(approval_policy_rule.approval_settings).to be_nil
+      end
+    end
   end
 
   describe 'role approvers' do
@@ -416,8 +436,8 @@ RSpec.describe Security::ApprovalPolicyRule, feature_category: :security_policy_
       }
     end
 
-    let(:security_policy) { create(:security_policy, :require_approval, content: policy_content) }
-    let(:approval_policy_rule) { create(:approval_policy_rule, :scan_finding, security_policy: security_policy) }
+    let(:security_policy) { build(:security_policy, :require_approval, content: policy_content) }
+    let(:approval_policy_rule) { build(:approval_policy_rule, :scan_finding, security_policy: security_policy) }
 
     describe '#role_approvers' do
       let(:role_approvers) { %w[developer maintainer] }
@@ -456,7 +476,7 @@ RSpec.describe Security::ApprovalPolicyRule, feature_category: :security_policy_
   end
 
   describe '#approval_policy' do
-    let(:approval_policy_rule) { create(:approval_policy_rule, :scan_finding) }
+    let(:approval_policy_rule) { build(:approval_policy_rule, :scan_finding) }
 
     it 'returns the security_policy approval_policy' do
       expect(approval_policy_rule.approval_policy).to be_a(Security::ScanResultPolicies::ApprovalPolicy)

@@ -5,10 +5,41 @@ require 'spec_helper'
 RSpec.describe Ci::GroupVariable, feature_category: :pipeline_composition do
   let_it_be_with_refind(:group) { create(:group) }
 
-  subject { build(:ci_group_variable, group: group) }
+  subject(:variable) { build(:ci_group_variable, group: group) }
 
   it_behaves_like "CI variable"
   it_behaves_like 'includes Limitable concern'
+
+  it_behaves_like 'includes Ci::SizeLimitedVariable concern' do
+    let(:limit_owner) { group }
+
+    def build_variable(**attrs)
+      build(:ci_group_variable, group: group, **attrs)
+    end
+  end
+
+  it_behaves_like 'includes Ci::CountLimitedVariable concern', limit_name: :ci_group_variables_count do
+    let(:limit_owner) { group }
+
+    def build_variable(**attrs)
+      build(:ci_group_variable, group: group, **attrs)
+    end
+  end
+
+  context 'with a subgroup' do
+    let_it_be(:subgroup) { create(:group, parent: group) }
+
+    it_behaves_like 'includes Ci::CountLimitedVariable concern', limit_name: :ci_group_variables_count do
+      let(:limit_owner) { subgroup }
+      let(:other_owner_variables) do
+        [create(:ci_group_variable, key: 'OTHER'), create(:ci_group_variable, group: group, key: 'PARENT')]
+      end
+
+      def build_variable(**attrs)
+        build(:ci_group_variable, group: subgroup, **attrs)
+      end
+    end
+  end
 
   it { is_expected.to include_module(Presentable) }
   it { is_expected.to include_module(Ci::Maskable) }
@@ -23,8 +54,8 @@ RSpec.describe Ci::GroupVariable, feature_category: :pipeline_composition do
   end
 
   describe '.by_environment_scope' do
-    let!(:matching_variable) { create(:ci_group_variable, environment_scope: 'production ') }
-    let!(:non_matching_variable) { create(:ci_group_variable, environment_scope: 'staging') }
+    let!(:matching_variable) { create(:ci_group_variable, group: group, environment_scope: 'production ') }
+    let!(:non_matching_variable) { create(:ci_group_variable, group: group, environment_scope: 'staging') }
 
     subject { described_class.by_environment_scope('production') }
 
@@ -36,7 +67,7 @@ RSpec.describe Ci::GroupVariable, feature_category: :pipeline_composition do
 
     context 'when variable is protected' do
       before do
-        create(:ci_group_variable, :protected)
+        create(:ci_group_variable, :protected, group: group)
       end
 
       it 'returns nothing' do
@@ -45,7 +76,7 @@ RSpec.describe Ci::GroupVariable, feature_category: :pipeline_composition do
     end
 
     context 'when variable is not protected' do
-      let(:variable) { create(:ci_group_variable, protected: false) }
+      let(:variable) { create(:ci_group_variable, protected: false, group: group) }
 
       it 'returns the variable' do
         is_expected.to contain_exactly(variable)
@@ -54,45 +85,40 @@ RSpec.describe Ci::GroupVariable, feature_category: :pipeline_composition do
   end
 
   describe '.for_groups' do
-    let_it_be(:group) { create(:group) }
     let_it_be(:group_variable) { create(:ci_group_variable, group: group) }
     let_it_be(:other_variable) { create(:ci_group_variable) }
 
     it { expect(described_class.for_groups([group.id])).to eq([group_variable]) }
   end
 
-  describe '.for_environment_scope_like' do
-    let_it_be(:group) { create(:group) }
+  context 'with environment scope variables' do
     let_it_be(:variable1_on_staging1) { create(:ci_group_variable, group: group, environment_scope: 'staging1') }
     let_it_be(:variable2_on_staging2) { create(:ci_group_variable, group: group, environment_scope: 'staging2') }
     let_it_be(:variable3_on_production) { create(:ci_group_variable, group: group, environment_scope: 'production') }
 
-    it do
-      expect(described_class.for_environment_scope_like('staging'))
-        .to match_array([variable1_on_staging1, variable2_on_staging2])
+    describe '.for_environment_scope_like' do
+      it 'returns both variables whose environment scope contains staging' do
+        expect(described_class.for_environment_scope_like('staging'))
+          .to match_array([variable1_on_staging1, variable2_on_staging2])
+      end
+
+      it 'returns only the variable whose environment scope contains production' do
+        expect(described_class.for_environment_scope_like('production'))
+          .to match_array([variable3_on_production])
+      end
     end
 
-    it do
-      expect(described_class.for_environment_scope_like('production'))
-        .to match_array([variable3_on_production])
-    end
-  end
+    describe '.environment_scope_names' do
+      let_it_be(:variable4_on_staging2) { create(:ci_group_variable, group: group, environment_scope: 'staging2') }
 
-  describe '.environment_scope_names' do
-    let_it_be(:group) { create(:group) }
-    let_it_be(:variable1_on_staging1) { create(:ci_group_variable, group: group, environment_scope: 'staging1') }
-    let_it_be(:variable2_on_staging2) { create(:ci_group_variable, group: group, environment_scope: 'staging2') }
-    let_it_be(:variable3_on_staging2) { create(:ci_group_variable, group: group, environment_scope: 'staging2') }
-    let_it_be(:variable4_on_production) { create(:ci_group_variable, group: group, environment_scope: 'production') }
-
-    it 'groups and orders' do
-      expect(described_class.environment_scope_names)
-        .to match_array(%w[production staging1 staging2])
+      it 'groups and orders' do
+        expect(described_class.environment_scope_names)
+          .to match_array(%w[production staging1 staging2])
+      end
     end
   end
 
   describe 'sort_by_attribute' do
-    let_it_be(:group) { create(:group) }
     let_it_be(:environment_scope) { 'env_scope' }
     let_it_be(:variable1) { create(:ci_group_variable, key: 'd_var', group: group, environment_scope: environment_scope, created_at: 4.days.ago) }
     let_it_be(:variable2) { create(:ci_group_variable, key: 'a_var', group: group, environment_scope: environment_scope, created_at: 3.days.ago) }
@@ -142,19 +168,19 @@ RSpec.describe Ci::GroupVariable, feature_category: :pipeline_composition do
 
   describe '#audit_details' do
     it "equals to the group variable's key" do
-      expect(subject.audit_details).to eq(subject.key)
+      expect(variable.audit_details).to eq(variable.key)
     end
   end
 
   describe '#group_name' do
     it "equals to the name of the group the variable belongs to" do
-      expect(subject.group_name).to eq(subject.group.name)
+      expect(variable.group_name).to eq(variable.group.name)
     end
   end
 
   describe '#group_ci_cd_settings_path' do
     it "equals to the path of the CI/CD settings of the group the variable belongs to" do
-      expect(subject.group_ci_cd_settings_path).to eq(Gitlab::Routing.url_helpers.group_settings_ci_cd_path(subject.group))
+      expect(variable.group_ci_cd_settings_path).to eq(Gitlab::Routing.url_helpers.group_settings_ci_cd_path(variable.group))
     end
   end
 end

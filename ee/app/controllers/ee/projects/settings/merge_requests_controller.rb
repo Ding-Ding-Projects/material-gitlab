@@ -9,12 +9,14 @@ module EE
 
         prepended do
           skip_before_action :authorize_admin_project!
-          before_action :authorize_manage_merge_request_settings!
+          before_action :authorize_update_merge_request_setting!
 
           before_action do
-            if @project&.licensed_feature_available?(:security_orchestration_policies)
+            if ::Security::PolicyAvailability.available?(@project, :security_orchestration_policies)
               push_licensed_feature(:security_orchestration_policies)
             end
+
+            push_frontend_feature_flag(:approval_policy_selective_code_owner_removals, @project)
 
             if can?(current_user, :read_target_branch_rule, @project)
               @target_branch_rules = @project.target_branch_rules.page(pagination_params[:page])
@@ -24,6 +26,10 @@ module EE
 
         private
 
+        def authorize_update_merge_request_setting!
+          access_denied! unless can?(current_user, :update_merge_request_setting, project)
+        end
+
         override :project_params_attributes
         def project_params_attributes
           super + project_params_ee
@@ -31,9 +37,23 @@ module EE
 
         override :project_setting_attributes
         def project_setting_attributes
-          attributes = %i[prevent_merge_without_jira_issue suggested_reviewers_enabled auto_duo_code_review_enabled]
+          attributes = %i[
+            prevent_merge_without_jira_issue
+            suggested_reviewers_enabled
+            auto_duo_code_review_enabled
+            auto_duo_code_review_on_push_enabled
+          ]
+
+          if ::Gitlab::Duo::CodeReview.level_settings_available?(project)
+            attributes += %i[duo_code_review_depth_allowed duo_code_review_default_depth]
+          end
 
           attributes << :only_allow_merge_if_all_status_checks_passed if allow_external_status_checks?
+
+          if ::Gitlab::Duo::CodeReview.decisions_settings_available?(project)
+            attributes << :duo_code_review_decisions_enabled
+          end
+
           attributes << :security_policy_pipeline_must_succeed if allow_security_policy_pipeline_check?
           attributes << :reviewer_assignment_strategy if allow_reviewer_auto_assignment?
 
@@ -62,7 +82,10 @@ module EE
 
           attrs += merge_request_rules_params
 
-          attrs << :auto_rollback_enabled if project&.feature_available?(:auto_rollback)
+          if project.licensed_feature_available?(:auto_rollback) &&
+              Ability.any_allowed?(current_user, [:admin_pipeline, :admin_protected_environments], project)
+            attrs << :auto_rollback_enabled
+          end
 
           attrs
         end
@@ -104,7 +127,7 @@ module EE
 
         def allow_security_policy_pipeline_check?
           ::Feature.enabled?(:security_policy_pipeline_check, project) &&
-            project&.licensed_feature_available?(:security_orchestration_policies)
+            ::Security::PolicyAvailability.available?(project, :security_orchestration_policies)
         end
 
         def allow_reviewer_auto_assignment?

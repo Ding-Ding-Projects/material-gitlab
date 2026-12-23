@@ -41,17 +41,15 @@ RSpec.describe Dast::ProfilePolicy, feature_category: :dynamic_application_secur
       it { expect_disallowed(:update_on_demand_dast_scan) }
     end
 
-    where(:role, :expected_result) do
-      :guest            | :be_disallowed
-      :reporter         | :be_disallowed
-      :developer        | :be_allowed
-      :maintainer       | :be_allowed
-      :owner            | :be_allowed
-      :security_manager | :be_allowed
+    where(:role, :allowed) do
+      :guest            | false
+      :reporter         | false
+      :developer        | true
+      :security_manager | true
     end
 
     with_them do
-      it { is_expected.to send(expected_result, :update_on_demand_dast_scan) }
+      it { allowed ? expect_allowed(:update_on_demand_dast_scan) : expect_disallowed(:update_on_demand_dast_scan) }
     end
 
     context 'when the user cannot push to the branch' do
@@ -62,13 +60,13 @@ RSpec.describe Dast::ProfilePolicy, feature_category: :dynamic_application_secur
 
       let_it_be(:record) { create(:dast_profile, project: project, branch_name: 'master') }
 
-      where(:role, :expected_result) do
-        :developer        | :be_disallowed
-        :security_manager | :be_allowed
+      where(:role, :allowed) do
+        :developer        | false
+        :security_manager | true
       end
 
       with_them do
-        it { is_expected.to send(expected_result, :update_on_demand_dast_scan) }
+        it { allowed ? expect_allowed(:update_on_demand_dast_scan) : expect_disallowed(:update_on_demand_dast_scan) }
       end
     end
   end

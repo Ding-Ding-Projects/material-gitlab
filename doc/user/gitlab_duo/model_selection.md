@@ -1,7 +1,7 @@
 ---
 stage: AI Platform
 group: AI Model Services
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Configure large language models for GitLab Duo features.
 title: GitLab Duo AI models
 ---
@@ -14,36 +14,56 @@ title: GitLab Duo AI models
 
 {{< /details >}}
 
-Every GitLab Duo feature uses a default model. GitLab might update default models to optimize performance. You can select a different model for a feature, which persists until you change it.
+Every GitLab Duo feature uses a default model. GitLab might update default models to optimize performance.
+Model changes come from the GitLab AI Gateway and take effect regardless of your GitLab version.
+
+You can select a different model for a feature, which persists until you change it
+or GitLab [removes the model](#removed-models) from the feature.
 
 ## Default models
+
+{{< history >}}
+
+- [Changed](https://gitlab.com/gitlab-org/gitlab/-/work_items/614057) model setting for GitLab Duo Code Review to **Non-Agentic Code Review** in GitLab 19.4.
+- Default LLM for GitLab Duo Code Review [updated](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/7896) to Claude Sonnet 4.5 Bedrock on November 11, 2026.
+
+{{< /history >}}
 
 The following table lists the default model for each GitLab Duo feature.
 
 | Feature | Model |
 |---------|---------------|
 | **Code Suggestions** | |
-| Code Generation | Claude Sonnet 4.6 Vertex |
+| Code Generation | Claude Sonnet 4.6 Gemini Enterprise Agent Platform |
 | Code Completion | Codestral 25.08 Fireworks |
 | **GitLab Duo Chat** | |
-| General Chat | Claude Sonnet 4.6 Vertex |
-| Code Explanation | Claude Sonnet 4.6 Vertex |
-| Test Generation | Claude Sonnet 4.6 Vertex |
-| Refactor Code | Claude Sonnet 4.6 Vertex |
-| Fix Code | Claude Sonnet 4.6 Vertex |
-| Root Cause Analysis | Claude Sonnet 4.6 Vertex |
+| General Chat | Claude Sonnet 4.6 Gemini Enterprise Agent Platform |
+| Code Explanation | Claude Sonnet 4.6 Gemini Enterprise Agent Platform |
+| Test Generation | Claude Sonnet 4.6 Gemini Enterprise Agent Platform |
+| Refactor Code | Claude Sonnet 4.6 Gemini Enterprise Agent Platform |
+| Fix Code | Claude Sonnet 4.6 Gemini Enterprise Agent Platform |
+| Root Cause Analysis | Claude Sonnet 4.6 Gemini Enterprise Agent Platform |
 | **GitLab Duo for merge requests** | |
-| Merge Commit Message Generation | Claude Sonnet 4.6 Vertex|
-| Merge Request Summary | Claude Sonnet 4.6 Vertex |
-| Code Review Summary | Claude Sonnet 4.6 Vertex |
-| Code Review | Claude Sonnet 4.5 Vertex |
+| Merge Commit Message Generation | Claude Sonnet 4.6 Gemini Enterprise Agent Platform |
+| Merge Request Summary | Claude Sonnet 4.6 Gemini Enterprise Agent Platform |
+| Code Review Summary | Claude Sonnet 4.6 Gemini Enterprise Agent Platform |
+| Non-Agentic Code Review | Claude Sonnet 4.5 Bedrock |
 | **Other GitLab Duo features** | |
-| Vulnerability Explanation | Claude Sonnet 4.6 Vertex |
-| Vulnerability Resolution | Claude Sonnet 4.6 Vertex |
-| Discussion Summary | Claude Sonnet 4.6 Vertex |
-| GitLab Duo for CLI | Claude Sonnet 4.6 Vertex |
+| Vulnerability Explanation | Claude Sonnet 4.6 Gemini Enterprise Agent Platform |
+| Vulnerability Resolution | Claude Sonnet 4.6 Gemini Enterprise Agent Platform |
+| Discussion Summary | Claude Sonnet 4.6 Gemini Enterprise Agent Platform |
+| GitLab Duo for CLI | Claude Sonnet 4.6 Gemini Enterprise Agent Platform |
 
 ## Supported models
+
+{{< history >}}
+
+- Model setting for GitLab Duo Code Review [changed](https://gitlab.com/gitlab-org/gitlab/-/work_items/614057) to **Non-Agentic Code Review** in GitLab 19.4.
+- Claude Sonnet 4.5 Bedrock [added](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/7896) and Claude Sonnet 4.5 and Claude Sonnet 4.5 Gemini Enterprise Agent Platform [removed](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/7896) as supported models for GitLab Duo Code Review on November 11, 2026.
+- Claude Sonnet 4.5 for Code Suggestions [changed](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/7483) to Claude Sonnet 4.5 Bedrock on November 13, 2026.
+- Claude Sonnet 5.5, Claude Sonnet 5.5 Bedrock, and Claude Sonnet 5.5 Gemini Enterprise Agent Platform [added](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/8741) as supported models for Code Generation, and Claude Sonnet 5.5 Bedrock added for Code Completion, on December 17, 2026.
+
+{{< /history >}}
 
 The following tables list the models you can select for each feature.
 
@@ -51,11 +71,16 @@ The following tables list the models you can select for each feature.
 
 | Model | Code Generation | Code Completion |
 |------------|-----------------|-----------------|
-| Claude Sonnet 4.5 | {{< yes >}} | {{< yes >}} |
+| Claude Sonnet 4.5 Bedrock | {{< yes >}} | {{< yes >}} |
+| Claude Sonnet 4.6 | {{< yes >}} | {{< no >}} |
+| Claude Sonnet 4.6 Bedrock | {{< yes >}} | {{< no >}} |
+| Claude Sonnet 4.6 Gemini Enterprise Agent Platform | {{< yes >}} | {{< no >}} |
+| Claude Sonnet 5.5 | {{< yes >}} | {{< yes >}} |
+| Claude Sonnet 5.5 Bedrock | {{< yes >}} | {{< yes >}} |
+| Claude Sonnet 5.5 Gemini Enterprise Agent Platform | {{< yes >}} | {{< yes >}} |
 | Codestral 25.01 Fireworks | {{< no >}} | {{< yes >}} |
 | Codestral 25.08 Fireworks | {{< no >}} | {{< yes >}} |
-| Codestral 25.08 Vertex | {{< no >}} | {{< yes >}} |
-| Gemini 2.5 Flash Vertex | {{< yes >}} | {{< no >}} |
+| Codestral 25.08 Gemini Enterprise Agent Platform | {{< no >}} | {{< yes >}} |
 
 ### GitLab Duo Non-Agentic Chat
 
@@ -63,30 +88,24 @@ The following tables list the models you can select for each feature.
 |------------|--------------|------------------|-----------------|---------------|----------|---------------------|
 | Claude Haiku 4.5 | {{< yes >}} | {{< no >}} | | | {{< no >}} | |
 | Claude Sonnet 3 | {{< no >}} | | | {{< no >}} | | {{< yes >}} |
-| Claude Sonnet 4.5 | {{< yes >}} | {{< yes >}} | {{< yes >}} | {{< yes >}} | {{< yes >}} | {{< yes >}} |
-| Claude Sonnet 4.5 Vertex | {{< yes >}} | {{< yes >}} | {{< yes >}} | {{< yes >}} | {{< yes >}} |  |
 | Claude Sonnet 4.6 | {{< yes >}} | {{< yes >}} | {{< yes >}} | {{< yes >}} | {{< yes >}} | {{< yes >}} |
-| Claude Sonnet 4.6 Vertex | {{< yes >}} | {{< yes >}} | {{< yes >}} | {{< yes >}} | {{< yes >}} |  |
+| Claude Sonnet 4.6 Gemini Enterprise Agent Platform | {{< yes >}} | {{< yes >}} | {{< yes >}} | {{< yes >}} | {{< yes >}} |  |
 
 ### GitLab Duo for merge requests
 
-| Model | Merge Commit Message Generation | Merge Request Summary | Code Review Summary | Code Review |
+| Model | Merge Commit Message Generation | Merge Request Summary | Code Review Summary | Non-Agentic Code Review |
 |------------|--------------------------------|------------------------|---------------------|-------------|
-| Claude Sonnet 4.5 | {{< yes >}} | {{< yes >}} | {{< yes >}} | {{< yes >}} |
-| Claude Sonnet 4.5 Vertex | {{< no >}} | {{< no >}} | {{< no >}} | {{< yes >}} |
+| Claude Sonnet 4.5 Bedrock | {{< no >}} | {{< no >}} | {{< no >}} | {{< yes >}} |
 | Claude Sonnet 4.6 | {{< no >}} | {{< no >}} | {{< no >}} | {{< yes >}} |
-| Claude Sonnet 4.6 Vertex | {{< no >}} | {{< no >}} | {{< no >}} | {{< yes >}} |
+| Claude Sonnet 4.6 Gemini Enterprise Agent Platform | {{< no >}} | {{< no >}} | {{< no >}} | {{< yes >}} |
 
 ### Other GitLab Duo features
 
 | Model | Vulnerability Explanation | Vulnerability Resolution | GitLab Duo for CLI | Discussion Summary |
 |------------|----------------------------|--------------------------|-------------------|---------------------|
-| Claude Haiku 3 | {{< yes >}} | {{< no >}} | {{< yes >}} | {{< no >}} |
 | Claude Haiku 4.5 | {{< no >}} | | {{< yes >}} | {{< no >}} |
-| Claude Sonnet 4.5 | {{< yes >}} | {{< yes >}} | {{< yes >}} | {{< yes >}} |
-| Claude Sonnet 4.5 Vertex | {{< yes >}} |  |  | {{< yes >}} |
 | Claude Sonnet 4.6 | {{< yes >}} | {{< yes >}} | {{< yes >}} | {{< yes >}} |
-| Claude Sonnet 4.6 Vertex | {{< yes >}} |  |  | {{< yes >}} |
+| Claude Sonnet 4.6 Gemini Enterprise Agent Platform | {{< yes >}} |  |  | {{< yes >}} |
 
 ## Select a model for a feature
 
@@ -109,6 +128,9 @@ The following tables list the models you can select for each feature.
 You can select a model for a feature in a top-level group. The model that you select
 applies to that feature for all child groups and projects.
 
+To set a model for an instance on GitLab Self-Managed or GitLab Dedicated, see
+[model selection](../../administration/gitlab_duo/model_selection.md).
+
 Prerequisites:
 
 - You have the Owner role for the group.
@@ -119,9 +141,11 @@ To select a model for a feature:
 
 1. In the top bar, select **Search or go to** and find your group.
 1. In the left sidebar, select **Settings** > **GitLab Duo**.
-1. Select **Configure features**.
-1. For the feature you want to configure, select a model from the dropdown list.
-1. Optional. To apply the model to all features in the section, select **Apply to all**.
+1. Under **Model selection**, select **Manage models**.
+1. Find the feature you want to configure and select a model from the dropdown list.
+1. Optional. To apply a model to multiple features in a section, from the **Bulk update** dropdown list, select a model.
+   The model applies only to the features it is compatible with.
+1. Optional. To switch all features in a section back to their default models, select **Reset to default**.
 
 ### Selecting the right model
 
@@ -140,15 +164,33 @@ You can use this approach for the following:
 - Applications with strict latency requirements
 - Cost-sensitive implementations
 
+## Removed models
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/271376) in GitLab 19.7.
+
+{{< /history >}}
+
+A deprecated model works until GitLab removes it from the feature.
+To see when GitLab deprecated or removed a model, see the history of [supported models](#supported-models).
+
+When GitLab removes a model from a feature, any group or instance
+that selected the model uses the default model of the feature instead.
+To use a different model, select it from the dropdown list.
+
+For Code Suggestions, GitLab might use a replacement model instead of the default model.
+
 ## Troubleshooting
 
 When selecting models other than the default, you might encounter the following issues.
 
 ### Model is not available
 
-If you are using the default GitLab model for a GitLab Duo AI-native feature, GitLab might change the default model without notifying the user to maintain optimal performance and reliability.
+If you are using the default GitLab model for a GitLab Duo AI-native feature, GitLab might change the default model to maintain optimal performance and reliability, without notifying you.
 
-If you have selected a specific model for a GitLab Duo AI-native feature, and that model is not available, there is no automatic fallback. The feature that uses this model is unavailable.
+If GitLab removes a model you selected for a feature, the feature uses its default model.
+For more information, see [removed models](#removed-models).
 
 ### No default GitLab Duo namespace
 

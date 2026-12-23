@@ -25,7 +25,7 @@ RSpec.describe 'Single origin fallback callout', :do_not_mock_admin_mode_setting
       it 'displays callout in home page' do
         visit admin_root_path
 
-        expect(page).to have_content callout_title
+        expect(page).to have_text callout_title
         expect(page).to have_link _('Review settings'),
           href: general_admin_application_settings_path(anchor: 'js-web-ide-settings')
       end
@@ -33,7 +33,7 @@ RSpec.describe 'Single origin fallback callout', :do_not_mock_admin_mode_setting
       it 'does not display callout on pages other than admin settings' do
         visit project_issues_path(project)
 
-        expect(page).not_to have_content callout_title
+        expect(page).to have_no_text callout_title
       end
 
       context 'when callout is dismissed', :js do
@@ -44,12 +44,12 @@ RSpec.describe 'Single origin fallback callout', :do_not_mock_admin_mode_setting
             find_by_testid('close-single-origin-fallback-callout').click
           end
 
-          expect(page).not_to have_content callout_title
+          expect(page).to have_no_text callout_title
 
           visit root_path
 
           expect(page).to have_title _('Projects')
-          expect(page).not_to have_content callout_title
+          expect(page).to have_no_text callout_title
         end
       end
     end
@@ -62,7 +62,7 @@ RSpec.describe 'Single origin fallback callout', :do_not_mock_admin_mode_setting
       it 'does not display callout' do
         visit root_path
 
-        expect(page).not_to have_content callout_title
+        expect(page).to have_no_text callout_title
       end
     end
   end
@@ -79,7 +79,7 @@ RSpec.describe 'Single origin fallback callout', :do_not_mock_admin_mode_setting
     it 'does not display callout' do
       visit root_path
 
-      expect(page).not_to have_content callout_title
+      expect(page).to have_no_text callout_title
     end
   end
 end

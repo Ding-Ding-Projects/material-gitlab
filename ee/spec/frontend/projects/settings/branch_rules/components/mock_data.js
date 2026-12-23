@@ -92,7 +92,7 @@ const deployKeysMock = [
 
 const approvalsRequired = 3;
 
-export const approvalRulesMock = [
+const approvalRulesMock = [
   {
     __typename: 'ApprovalProjectRule',
     id: '123',
@@ -130,14 +130,6 @@ export const protectionPropsMock = {
   statusChecks: statusChecksRulesMock,
 };
 
-export const protectionRowPropsMock = {
-  title: 'Test title',
-  users: usersMock,
-  accessLevels: accessLevelsMock,
-  approvalsRequired,
-  statusCheckUrl: statusChecksRulesMock[0].externalUrl,
-};
-
 // Mocks for getBranchRulesDetails
 
 const maintainersAccessLevel = {
@@ -155,7 +147,7 @@ const userAccessLevel = {
   user: {
     __typename: 'UserCore',
     id: '123',
-    webUrl: 'test.com',
+    webPath: '/peter',
     name: 'peter',
     username: 'peter',
     avatarUrl: 'test.com/user.png',
@@ -484,7 +476,7 @@ export const deleteBranchRuleMockResponse = {
 
 // Mocks for editBrachRule mutation
 
-export const mergeAccessLevelsEditResponse = {
+const mergeAccessLevelsEditResponse = {
   nodes: [
     {
       accessLevel: 40,
@@ -549,8 +541,6 @@ export const editRuleData = [
   { accessLevel: 40 },
   { accessLevel: 30 },
 ];
-
-export const editRuleDataNoAccessLevels = [{ userId: 'gid://gitlab/User/123' }];
 
 export const editRuleDataNoOne = [{ userId: 'gid://gitlab/User/123' }, { accessLevel: 0 }];
 

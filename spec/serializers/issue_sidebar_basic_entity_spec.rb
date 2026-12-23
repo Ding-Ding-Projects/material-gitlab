@@ -82,7 +82,7 @@ RSpec.describe IssueSidebarBasicEntity, feature_category: :team_planning do
     it 'contains attributes related to the current user' do
       expect(entity[:current_user]).to include(
         :id, :name, :username, :state, :avatar_url, :web_url,
-        :can_edit, :can_move, :can_admin_label
+        :can_edit, :can_move, :can_create_label
       )
     end
 
@@ -101,7 +101,7 @@ RSpec.describe IssueSidebarBasicEntity, feature_category: :team_planning do
         end
 
         context 'without permissions' do
-          let(:serializer) { IssueSerializer.new(current_user: create(:user), project: project) }
+          let(:serializer) { IssueSerializer.new(current_user: build_stubbed(:user), project: project) }
 
           it 'is present and false' do
             expect(entity[:current_user]).to have_key(:can_update_escalation_status)
@@ -166,9 +166,7 @@ RSpec.describe IssueSidebarBasicEntity, feature_category: :team_planning do
       it 'sets proper boolean value for show_crm_contacts' do
         allow(CustomerRelations::Contact).to receive(:exists_for_group?).with(group).and_return(contacts_exist_for_crm_group)
 
-        if is_reporter
-          project.crm_group.add_reporter(user)
-        end
+        project.crm_group.add_reporter(user) if is_reporter
 
         expect(entity[:show_crm_contacts]).to be(expected)
       end
@@ -205,5 +203,11 @@ RSpec.describe IssueSidebarBasicEntity, feature_category: :team_planning do
         end
       end
     end
+  end
+
+  describe 'milestone' do
+    let(:represent) { ->(issue, user) { IssueSerializer.new(current_user: user, project: issue.project).represent(issue, serializer: 'sidebar') } }
+
+    it_behaves_like 'exposes the issuable milestone only when readable #security', :issue, :project
   end
 end

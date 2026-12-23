@@ -20,6 +20,7 @@ require_relative 'api/default_options'
 class PipelineTestReportBuilder
   DEFAULT_OPTIONS = {
     target_project: Host::DEFAULT_OPTIONS[:target_project] || API::DEFAULT_OPTIONS[:project],
+    current_project: API::DEFAULT_OPTIONS[:project],
     current_pipeline_id: API::DEFAULT_OPTIONS[:pipeline_id],
     mr_iid: Host::DEFAULT_OPTIONS[:mr_iid],
     api_endpoint: API::DEFAULT_OPTIONS[:endpoint],
@@ -29,8 +30,13 @@ class PipelineTestReportBuilder
 
   MAX_RETRIES = 3
 
+  RSPEC_BRIDGE_PREFIX = 'rspec'
+
+  RateLimitError = Class.new(StandardError)
+
   def initialize(options)
     @target_project = options.delete(:target_project)
+    @current_project = options.delete(:current_project)
     @current_pipeline_id = options.delete(:current_pipeline_id)
     @mr_iid = options.delete(:mr_iid)
     @api_endpoint = options.delete(:api_endpoint).to_s
@@ -41,8 +47,20 @@ class PipelineTestReportBuilder
   def execute
     FileUtils.mkdir_p(File.dirname(output_file_path))
 
+    # This job only feeds the rerun-previous-failed-tests optimization. If the
+    # previous report can't be fetched (e.g. unauthenticated rate limiting on
+    # the web suite.json endpoint), degrade to an empty report so the pipeline
+    # runs normally instead of failing here.
+    report =
+      begin
+        test_report_for_pipeline
+      rescue RateLimitError => e
+        puts "[PipelineTestReportBuilder] #{e.message}. Continuing without a previous test report."
+        {}.to_json
+      end
+
     File.open(output_file_path, 'w') do |file|
-      file.write(test_report_for_pipeline)
+      file.write(report)
     end
   end
 
@@ -51,7 +69,7 @@ class PipelineTestReportBuilder
   end
 
   def latest_pipeline
-    fetch("#{target_project_api_base_url}/pipelines/#{current_pipeline_id}")
+    fetch("#{api_endpoint}/projects/#{current_project}/pipelines/#{current_pipeline_id}")
   end
 
   def previous_pipeline
@@ -62,7 +80,8 @@ class PipelineTestReportBuilder
 
   private
 
-  attr_reader :target_project, :current_pipeline_id, :mr_iid, :api_endpoint, :output_file_path, :pipeline_index
+  attr_reader :target_project, :current_project, :current_pipeline_id, :mr_iid, :api_endpoint,
+    :output_file_path, :pipeline_index
 
   def pipeline
     @pipeline ||=
@@ -94,8 +113,17 @@ class PipelineTestReportBuilder
     @pipelines_for_mr ||= fetch("#{target_project_api_base_url}/merge_requests/#{mr_iid}/pipelines")
   end
 
-  def failed_builds_for_pipeline
-    fetch("#{pipeline_project_api_base_url(pipeline)}/pipelines/#{pipeline['id']}/jobs?scope=failed&per_page=100")
+  def failed_builds_for_pipeline(test_pipeline)
+    url = "#{pipeline_project_api_base_url(test_pipeline)}/pipelines/#{test_pipeline['id']}/jobs"
+
+    fetch("#{url}?scope=failed&per_page=100")
+  end
+
+  def rspec_child_pipelines
+    fetch("#{pipeline_project_api_base_url(pipeline)}/pipelines/#{pipeline['id']}/bridges?per_page=100")
+      .select { |bridge| bridge['name'].start_with?(RSPEC_BRIDGE_PREFIX) }
+      .filter_map { |bridge| bridge['downstream_pipeline'] }
+      .select { |child| child['status'] == 'failed' }
   end
 
   # Method uses the test suite endpoint to gather test results for a particular build.
@@ -120,10 +148,15 @@ class PipelineTestReportBuilder
 
     puts "[PipelineTestReportBuilder] Discovered #{pipeline_index} failed pipeline (##{pipeline['id']}) for MR!#{mr_iid}"
 
-    failed_builds_for_pipeline.each do |failed_build|
-      next if failed_build['stage'] != 'test'
+    [pipeline, *rspec_child_pipelines].each do |test_pipeline|
+      failed_builds_for_pipeline(test_pipeline).each do |failed_build|
+        next if failed_build['stage'] != 'test'
+        # Allowed-to-fail jobs never block a pipeline, so their failures aren't worth
+        # re-running. In bulk they also exhaust the rate limit before the real failures are fetched.
+        next if failed_build['allow_failure']
 
-      test_report['suites'] << test_report_for_build(pipeline['web_url'], failed_build['id'])
+        test_report['suites'] << test_report_for_build(test_pipeline['web_url'], failed_build['id'])
+      end
     end
 
     test_report['suites'].compact!
@@ -171,7 +204,7 @@ class PipelineTestReportBuilder
   end
 
   def handle_rate_limit(uri_str, retries, retry_after = nil)
-    raise "[PipelineTestReportBuilder] Rate limited (429) after #{MAX_RETRIES} retries" if retries >= MAX_RETRIES
+    raise RateLimitError, "Rate limited (429) after #{MAX_RETRIES} retries" if retries >= MAX_RETRIES
 
     backoff_time = 2**(retries + 1)
     wait_time = [backoff_time, retry_after.to_i].max

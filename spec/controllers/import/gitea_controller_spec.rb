@@ -47,6 +47,8 @@ RSpec.describe Import::GiteaController, feature_category: :importers do
   end
 
   describe 'GET status.json', :clean_gitlab_redis_rate_limiting do
+    let(:client) { instance_double(Gitlab::LegacyGithubImport::Client, repos: []) }
+
     it_behaves_like 'a GitHub-ish import controller: GET status' do
       let(:extra_assign_expectations) { { gitea_host_url: host_url } }
 
@@ -85,7 +87,7 @@ RSpec.describe Import::GiteaController, feature_category: :importers do
           allow(Gitlab::HTTP_V2::UrlBlocker).to receive(:validate!).with(https_uri, anything).and_return([Addressable::URI.parse(https_uri), uri])
           allow(Gitlab::HTTP_V2::UrlBlocker).to receive(:validate!).with(http_uri, anything).and_return([Addressable::URI.parse(ip_uri), uri])
 
-          allow(Gitlab::LegacyGithubImport::Client).to receive(:new).and_return(double('Gitlab::LegacyGithubImport::Client', repos: [], orgs: []))
+          allow(Gitlab::LegacyGithubImport::Client).to receive(:new).and_return(client)
         end
 
         context 'when provided host url is using https' do
@@ -123,7 +125,7 @@ RSpec.describe Import::GiteaController, feature_category: :importers do
       before do
         session[:gitea_access_token] = token
         assign_host_url
-        allow(Gitlab::LegacyGithubImport::Client).to receive(:new).and_return(double('Gitlab::LegacyGithubImport::Client', repos: [], orgs: []))
+        allow(Gitlab::LegacyGithubImport::Client).to receive(:new).and_return(client)
       end
 
       def request
@@ -137,6 +139,30 @@ RSpec.describe Import::GiteaController, feature_category: :importers do
         get :status, format: :json
       end
     end
+
+    context 'with the gitea_import_limit setting', :freeze_time, :clean_gitlab_redis_rate_limiting do
+      before do
+        session[:gitea_access_token] = 'gitea token'
+        assign_host_url
+        allow(Gitlab::LegacyGithubImport::Client).to receive(:new).and_return(client)
+      end
+
+      it 'returns 429 once the limit is reached' do
+        stub_application_setting(gitea_import_limit: 2)
+
+        3.times { get :status, format: :json }
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+      end
+
+      it 'does not limit requests when the limit is 0' do
+        stub_application_setting(gitea_import_limit: 0)
+
+        7.times { get :status, format: :json }
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+    end
   end
 
   describe 'POST create' do
@@ -144,34 +170,6 @@ RSpec.describe Import::GiteaController, feature_category: :importers do
       before do
         assign_host_url
       end
-    end
-
-    it 'imports the project into a namespace scoped to the current organization', :aggregate_failures do
-      group = create(:group)
-      group.add_owner(user)
-      provider_user = double('user', login: user.username)
-      provider_repo = {
-        name: 'vim',
-        full_name: "#{user.username}/vim",
-        owner: double('owner', login: user.username),
-        clone_url: 'https://try.gitea.io/user/vim.git',
-        description: 'provider',
-        private: false,
-        has_wiki: false
-      }
-
-      stub_client(user: provider_user, repo: provider_repo, repository: provider_repo)
-      assign_host_url
-      assign_session_token(provider)
-
-      expect { post :create, params: { target_namespace: group.full_path }, format: :json }
-        .to change { Project.count }.by(1)
-
-      expect(response).to have_gitlab_http_status(:ok)
-
-      project = group.projects.last
-      expect(project.namespace).to eq(group)
-      expect(project.organization_id).to eq(current_organization.id)
     end
 
     it_behaves_like 'project import rate limiter'

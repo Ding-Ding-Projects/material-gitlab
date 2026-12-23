@@ -5,18 +5,20 @@ module Mutations
     class RemoveAllFromProject < BaseMutation
       graphql_name 'VulnerabilitiesRemoveAllFromProject'
       description 'Remove all Vulnerabilities and related information from a given project. ' \
-                  '[Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/412602) in GitLab 16.7'
+        '[Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/412602) in GitLab 16.7'
+
+      authorize_granular_token permissions: :delete_vulnerability, boundary_type: :project, per_target: true
 
       argument :project_ids,
         [::Types::GlobalIDType[::Project]],
         required: true,
         description: "IDs of project for which all Vulnerabilities should be removed. " \
-                     "The deletion will happen in the background so the changes will not be visible immediately."
+          "The deletion will happen in the background so the changes will not be visible immediately."
 
       argument :resolved_on_default_branch, GraphQL::Types::Boolean,
         required: false,
         description: 'When set as `true`, deletes only the vulnerabilities no longer detected. ' \
-                     'When set as `false`, deletes only the vulnerabilities still detected.'
+          'When set as `false`, deletes only the vulnerabilities still detected.'
 
       field :projects, [Types::ProjectType],
         null: false,
@@ -45,6 +47,9 @@ module Mutations
       def find_projects(project_ids)
         ids = project_ids.map(&:model_id).uniq.compact.map(&:to_i)
         projects = Project.id_in(ids)
+
+        authorize_granular_token_targets!(projects)
+
         allowed, forbidden = projects.partition { |p| Ability.allowed?(current_user, :admin_vulnerability, p) }
         raise_resource_not_available_error! unless forbidden.empty?
 

@@ -5,11 +5,7 @@ require 'spec_helper'
 RSpec.describe Namespaces::ScheduleDormantMemberRemovalWorker, feature_category: :seat_cost_management do
   subject(:worker) { described_class.new }
 
-  describe '#perform' do
-    before do
-      stub_saas_features(gitlab_com_subscriptions: true)
-    end
-
+  describe '#perform', :saas_gitlab_com_subscriptions do
     it_behaves_like 'an idempotent worker' do
       it 'schedules Namespaces::RemoveDormantMembersworker to be performed with capacity' do
         expect(Namespaces::RemoveDormantMembersWorker).to receive(:perform_with_capacity).twice

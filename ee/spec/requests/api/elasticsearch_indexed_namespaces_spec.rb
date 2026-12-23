@@ -47,12 +47,13 @@ RSpec.describe API::ElasticsearchIndexedNamespaces, :aggregate_failures, feature
 
     include_context 'rollout related'
 
-    it 'invokes ElasticNamespaceRolloutWorker rollout' do
-      expect(ElasticNamespaceRolloutWorker).to receive(:perform_async).with('ultimate', 50, ElasticNamespaceRolloutWorker::ROLLOUT)
+    it 'does nothing' do
+      expect(ElasticNamespaceRolloutWorker).not_to receive(:perform_async)
 
       put api(path, admin, admin_mode: true), params: { plan: 'ultimate', percentage: 50 }
 
       expect(response).to have_gitlab_http_status(:ok)
+      expect(response.body).to eq('{}')
     end
   end
 
@@ -71,12 +72,13 @@ RSpec.describe API::ElasticsearchIndexedNamespaces, :aggregate_failures, feature
 
     include_context 'rollout related'
 
-    it 'invokes ElasticNamespaceRolloutWorker rollback' do
-      expect(ElasticNamespaceRolloutWorker).to receive(:perform_async).with('ultimate', 50, ElasticNamespaceRolloutWorker::ROLLBACK)
+    it 'does nothing' do
+      expect(ElasticNamespaceRolloutWorker).not_to receive(:perform_async)
 
       put api(path, admin, admin_mode: true), params: { plan: 'ultimate', percentage: 50 }
 
       expect(response).to have_gitlab_http_status(:ok)
+      expect(response.body).to eq('{}')
     end
   end
 end

@@ -1,6 +1,7 @@
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
+import { pinia } from '~/pinia/instance';
 import DeployFreezeSettings from './components/deploy_freeze_settings.vue';
-import createStore from './store';
+import { useDeployFreeze } from './store';
 
 export default () => {
   const el = document.getElementById('js-deploy-freeze-table');
@@ -11,7 +12,7 @@ export default () => {
 
   const { projectId, timezoneData } = el.dataset;
 
-  const store = createStore({
+  useDeployFreeze(pinia).setInitialState({
     projectId,
     timezoneData: JSON.parse(timezoneData),
   });
@@ -19,7 +20,7 @@ export default () => {
   return initVueApp({
     el,
     name: 'DeployFreezeSettingsRoot',
-    store,
+    pinia,
     component: DeployFreezeSettings,
   });
 };

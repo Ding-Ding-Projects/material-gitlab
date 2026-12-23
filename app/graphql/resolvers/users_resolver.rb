@@ -70,7 +70,7 @@ module Resolvers
       super
     end
 
-    def authorize!(usernames)
+    def authorize!(_usernames)
       raise_resource_not_available_error! unless context[:current_user].present?
     end
 

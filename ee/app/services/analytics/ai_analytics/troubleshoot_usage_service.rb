@@ -10,7 +10,7 @@ module Analytics
         FROM ai_usage_events
         WHERE timestamp >= {from:Date}
         AND timestamp <= {to:Date}
-        AND startsWith(namespace_path, {traversal_path:String})
+        AND startsWith(traversal_path, {traversal_path:String})
         AND event = #{Ai::UsageEvent.events['troubleshoot_job']}
       SQL
 

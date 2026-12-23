@@ -54,10 +54,14 @@ describe('DateRangeButtons component', () => {
         });
       });
 
-      it('emits an "input" event with the dateRange when a new date range is selected', () => {
-        button().vm.$emit('click');
+      describe('when a new date range is selected', () => {
+        beforeEach(() => {
+          button().vm.$emit('click');
+        });
 
-        expect(wrapper.emitted('input')).toEqual([[{ startDate, endDate: CURRENT_DATE }]]);
+        it('emits an "input" event with the dateRange', () => {
+          expect(wrapper.emitted('input')).toEqual([[{ startDate, endDate: CURRENT_DATE }]]);
+        });
       });
     });
   });

@@ -513,6 +513,310 @@ RSpec.describe Security::InventoryFilters::ProjectsFinderService, feature_catego
       end
     end
 
+    context 'with trigger_type filter' do
+      let_it_be(:triage_project) { create(:project, namespace: group, name: 'triage-project') }
+      let_it_be(:triage_filter) do
+        create(:security_inventory_filters, project: triage_project, traversal_ids: group.traversal_ids,
+          triage_capabilities: { sast_false_positive: [true, false] })
+      end
+
+      context 'when a known trigger type is attached to a project' do
+        let(:params) { { trigger_type: 'sast_false_positive' } }
+
+        it 'returns only projects with that trigger type attached' do
+          expect(execute[:ids]).to contain_exactly(triage_project.id)
+        end
+      end
+
+      context 'when the trigger type is not attached to any project' do
+        let(:params) { { trigger_type: 'sast_vulnerability_resolution' } }
+
+        it 'returns no projects' do
+          expect(execute[:ids]).to be_empty
+        end
+      end
+
+      context 'when the trigger type has no triage capability bit' do
+        let(:params) { { trigger_type: 'default_branch_pipeline' } }
+
+        it 'returns empty results with default page info', :aggregate_failures do
+          expect(execute[:ids]).to be_empty
+          expect(execute[:page_info]).to include(has_next_page: false, start_cursor: nil)
+          expect(execute[:count].call).to eq(0)
+        end
+      end
+    end
+
+    context 'with has_triage_coverage filter' do
+      let_it_be(:covered_project) { create(:project, namespace: group, name: 'covered-project') }
+      let_it_be(:covered_filter) do
+        create(:security_inventory_filters, project: covered_project, traversal_ids: group.traversal_ids,
+          triage_capabilities: { sast_false_positive: [true, false] })
+      end
+
+      context 'when true' do
+        let(:params) { { has_triage_coverage: true } }
+
+        it 'returns only projects with a triage capability on' do
+          expect(execute[:ids]).to contain_exactly(covered_project.id)
+        end
+      end
+
+      context 'when false' do
+        let(:params) { { has_triage_coverage: false } }
+
+        it 'returns only projects without a triage capability on' do
+          expect(execute[:ids]).to contain_exactly(project1.id, project2.id, project3.id)
+        end
+      end
+
+      context 'when not provided' do
+        let(:params) { {} }
+
+        it 'does not filter by triage coverage' do
+          expect(execute[:ids]).to include(covered_project.id, project1.id)
+        end
+      end
+    end
+
+    context 'with security_scan_profile_id filter' do
+      let_it_be(:scan_profile) { create(:security_scan_profile, namespace: group) }
+      let_it_be(:attached_project) do
+        create(:project, namespace: group, name: 'attached-project').tap do |project|
+          create(:security_inventory_filters, project: project, traversal_ids: group.traversal_ids)
+        end
+      end
+
+      before_all do
+        create(:security_scan_profile_project, scan_profile: scan_profile, project: attached_project)
+      end
+
+      context 'when given a persisted profile id' do
+        let(:params) { { security_scan_profile_id: scan_profile.id } }
+
+        it 'returns only projects attached to that profile' do
+          expect(execute[:ids]).to contain_exactly(attached_project.id)
+        end
+      end
+
+      context 'when given a GlobalID' do
+        let(:params) { { security_scan_profile_id: scan_profile.to_global_id } }
+
+        it 'returns only projects attached to that profile' do
+          expect(execute[:ids]).to contain_exactly(attached_project.id)
+        end
+      end
+
+      context 'when given a virtual preset key' do
+        let(:params) { { security_scan_profile_id: 'triage_and_remediation_standard' } }
+
+        before_all do
+          standard_profile = create(:security_scan_profile, namespace: group, scan_type: :triage_and_remediation,
+            name: 'Triage and Remediation (Standard)', gitlab_recommended: true)
+          create(:security_scan_profile_project, scan_profile: standard_profile, project: project1)
+        end
+
+        it 'finds the saved preset and returns matching projects' do
+          expect(execute[:ids]).to contain_exactly(project1.id)
+        end
+      end
+
+      context 'when the profile belongs to another top-level group' do
+        it 'returns no projects even when attached to a project in the namespace' do
+          other_profile = create(:security_scan_profile, namespace: create(:group))
+          create(:security_scan_profile_project, scan_profile: other_profile, project: attached_project)
+
+          result = described_class.new(
+            namespace: group,
+            params: { security_scan_profile_id: other_profile.id }
+          ).execute
+
+          expect(result[:ids]).to be_empty
+        end
+      end
+
+      context 'when the profile does not exist' do
+        let(:params) { { security_scan_profile_id: non_existing_record_id } }
+
+        it 'returns no projects' do
+          expect(execute[:ids]).to be_empty
+        end
+      end
+
+      context 'when the profile is deleted' do
+        it 'returns no projects' do
+          deleted_profile = create(
+            :security_scan_profile,
+            namespace: group,
+            name: 'Deleted Scan Profile',
+            deleted_at: 1.day.ago
+          )
+          create(:security_scan_profile_project, scan_profile: deleted_profile, project: attached_project)
+
+          result = described_class.new(
+            namespace: group,
+            params: { security_scan_profile_id: deleted_profile.id }
+          ).execute
+
+          expect(result[:ids]).to be_empty
+        end
+      end
+
+      context 'when given an unsaved virtual preset GlobalID' do
+        let(:params) do
+          { security_scan_profile_id: 'gid://gitlab/Security::ScanProfile/triage_and_remediation_proactive' }
+        end
+
+        it 'returns no projects' do
+          expect(execute[:ids]).to be_empty
+        end
+      end
+
+      context 'when querying from a subgroup with a profile on the top-level group' do
+        before_all do
+          create(:security_scan_profile_project, scan_profile: scan_profile, project: project3)
+        end
+
+        it 'returns attached projects belonging to the subgroup' do
+          result = described_class.new(
+            namespace: subgroup,
+            params: { security_scan_profile_id: scan_profile.id, include_subgroups: true }
+          ).execute
+
+          expect(result[:ids]).to contain_exactly(project3.id)
+        end
+      end
+
+      context 'when comparing link-first scope against inventory-first scope' do
+        before_all do
+          second_direct_project = create(:project, namespace: group, name: 'attached-second')
+          create(:security_inventory_filters, project: second_direct_project, traversal_ids: group.traversal_ids,
+            critical: 4)
+          create(:security_scan_profile_project, scan_profile: scan_profile, project: second_direct_project)
+          create(:security_scan_profile_project, scan_profile: scan_profile, project: project3)
+        end
+
+        it 'returns identical IDs, page order, and counts in both pagination directions' do
+          base_params = {
+            security_scan_profile_id: scan_profile.id,
+            include_subgroups: true,
+            first: 2
+          }
+
+          link_first_page1 = described_class.new(namespace: group, params: base_params).execute
+          inventory_first = Security::InventoryFilter
+            .unarchived
+            .within(group.traversal_ids)
+            .by_scan_profile_id(scan_profile.id)
+            .order_by_traversal_and_project
+
+          expected_ids = inventory_first.pluck(:project_id)
+          expect(link_first_page1[:count].call).to eq(expected_ids.size)
+          expect(link_first_page1[:ids]).to eq(expected_ids.first(2))
+
+          link_first_page2 = described_class.new(
+            namespace: group,
+            params: base_params.merge(after: link_first_page1[:page_info][:end_cursor])
+          ).execute
+          expect(link_first_page2[:ids]).to eq(expected_ids.drop(2))
+
+          link_first_prev = described_class.new(
+            namespace: group,
+            params: {
+              security_scan_profile_id: scan_profile.id,
+              include_subgroups: true,
+              last: 2,
+              before: link_first_page2[:page_info][:start_cursor]
+            }
+          ).execute
+          expect(link_first_prev[:ids]).to eq(expected_ids.first(2))
+        end
+
+        it 'matches inventory-first results when combined with search and vulnerability filters' do
+          filtered_params = {
+            security_scan_profile_id: scan_profile.id,
+            include_subgroups: true,
+            search: 'attached-second',
+            vulnerability_count_filters: [{ severity: 'critical', operator: 'greater_than_or_equal_to', count: 4 }]
+          }
+
+          link_first = described_class.new(namespace: group, params: filtered_params).execute
+          expected = Security::InventoryFilter
+            .unarchived
+            .within(group.traversal_ids)
+            .by_scan_profile_id(scan_profile.id)
+            .by_severity_count(:critical, 'greater_than_or_equal_to', 4)
+            .search('attached-second')
+            .order_by_traversal_and_project
+            .pluck(:project_id)
+
+          expect(link_first[:ids]).to eq(expected)
+          expect(link_first[:count].call).to eq(expected.size)
+        end
+
+        it 'excludes subgroup projects when include_subgroups is false', :aggregate_failures do
+          direct_only_profile = create(:security_scan_profile, namespace: group, name: 'Direct Only Scan Profile')
+          direct_project = create(:project, namespace: group, name: 'direct-only-project')
+          subgroup_attached = create(:project, namespace: subgroup, name: 'subgroup-only-project')
+          create(:security_inventory_filters, project: direct_project, traversal_ids: group.traversal_ids)
+          create(:security_inventory_filters, project: subgroup_attached, traversal_ids: subgroup.traversal_ids)
+          create(:security_scan_profile_project, scan_profile: direct_only_profile, project: direct_project)
+          create(:security_scan_profile_project, scan_profile: direct_only_profile, project: subgroup_attached)
+
+          result = described_class.new(
+            namespace: group,
+            params: { security_scan_profile_id: direct_only_profile.id, include_subgroups: false }
+          ).execute
+
+          expect(result[:ids]).to contain_exactly(direct_project.id)
+          expect(result[:ids]).not_to include(subgroup_attached.id)
+        end
+      end
+
+      context 'when combined with sort_by' do
+        it 'filters via filter_by_scan_profile and orders by analyzer status' do
+          sorted_profile = create(:security_scan_profile, namespace: group, name: 'Sorted Scan Profile')
+          success_project = create(:project, namespace: group, name: 'sorted-success')
+          failed_project = create(:project, namespace: group, name: 'sorted-failed')
+          create(:security_inventory_filters, project: success_project, traversal_ids: group.traversal_ids,
+            sast: :success)
+          create(:security_inventory_filters, project: failed_project, traversal_ids: group.traversal_ids,
+            sast: :failed)
+          create(:security_scan_profile_project, scan_profile: sorted_profile, project: success_project)
+          create(:security_scan_profile_project, scan_profile: sorted_profile, project: failed_project)
+
+          result = described_class.new(
+            namespace: group,
+            params: { security_scan_profile_id: sorted_profile.id, sort_by: 'sast' }
+          ).execute
+
+          expect(result[:ids]).to eq([failed_project.id, success_project.id])
+        end
+
+        it 'returns empty when the scan profile does not exist' do
+          result = described_class.new(
+            namespace: group,
+            params: { security_scan_profile_id: non_existing_record_id, sort_by: 'sast' }
+          ).execute
+
+          expect(result[:ids]).to be_empty
+          expect(result[:count].call).to eq(0)
+        end
+      end
+
+      context 'when given a scan-type virtual identifier without a matching preset' do
+        it 'returns empty results', :aggregate_failures do
+          result = described_class.new(
+            namespace: group,
+            params: { security_scan_profile_id: 'triage_and_remediation' }
+          ).execute
+
+          expect(result[:ids]).to be_empty
+          expect(result[:count].call).to eq(0)
+        end
+      end
+    end
+
     context 'with sort_by' do
       let_it_be(:failed_project) do
         create(:project, namespace: group, name: "Failed Project").tap do |project|

@@ -4,8 +4,6 @@ module WorkItems
   module LegacyEpics
     module EpicLinks
       class DestroyService < BaseService
-        include ::Gitlab::Utils::StrongMemoize
-
         def initialize(child_epic, user, _params = {})
           @child_epic = child_epic
           @current_user = user

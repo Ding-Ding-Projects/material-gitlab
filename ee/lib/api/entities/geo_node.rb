@@ -25,6 +25,7 @@ module API
         documentation: { type: 'Array' },
         if: ->(_, _) { ::Gitlab::Geo.geo_selective_sync_by_organizations_enabled? }
       expose :minimum_reverification_interval, documentation: { type: 'Integer' }
+      expose :blob_download_timeout, documentation: { type: 'Integer' }
       expose :checksum_mismatch_report_threshold, documentation: { type: 'Integer' }
       expose :checksum_mismatch_self_heal_cooldown_minutes, documentation: { type: 'Integer' }
       expose :sync_object_storage, documentation: { type: 'Boolean' },
@@ -41,7 +42,7 @@ module API
 
       expose :web_geo_replication_details_url, documentation: { type: 'String' }, if: ->(geo_node, _options) {
         geo_node.secondary_or_org_migration_target?
-      } do |geo_node|
+      } do |geo_node, _options|
         geo_node.geo_replication_details_url
       end
 

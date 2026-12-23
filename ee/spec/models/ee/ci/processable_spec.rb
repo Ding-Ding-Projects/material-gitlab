@@ -233,5 +233,47 @@ RSpec.describe Ci::Processable, feature_category: :continuous_integration do
 
       it_behaves_like 'allows dotenv variables'
     end
+
+    context 'with an analyzer image variable from dotenv' do
+      # Like the SEP scan templates, the job has no `dependencies` and inherits dotenv from earlier stages.
+      let(:policy_job_options) { policy_options }
+
+      let!(:image_variable) do
+        create(:ci_job_variable, :dotenv_source, job: prepare_job, key: 'SECURE_ANALYZERS_PREFIX',
+          value: 'registry.example.com/custom')
+      end
+
+      let(:image_variable_runner_hash) do
+        { key: 'SECURE_ANALYZERS_PREFIX', value: 'registry.example.com/custom', public: false, masked: false }
+      end
+
+      context 'when job is a scan execution policy job' do
+        let(:policy_options) { { policy: { name: 'Policy', variables_override: { allowed: true } } } }
+
+        it 'drops the analyzer image variable' do
+          expect(dependency_variables_result).to contain_exactly(
+            { key: 'PROTECTED_VAR', value: 'dotenv_value', public: false, masked: false }
+          )
+        end
+      end
+
+      context 'when job is a pipeline execution policy job' do
+        let(:policy_options) do
+          { policy: { pipeline_execution_policy_job: true, variables_override: { allowed: true } } }
+        end
+
+        it 'keeps the analyzer image variable' do
+          expect(dependency_variables_result).to include(image_variable_runner_hash)
+        end
+      end
+
+      context 'when job is not a policy job' do
+        let(:policy_options) { {} }
+
+        it 'keeps the analyzer image variable' do
+          expect(dependency_variables_result).to include(image_variable_runner_hash)
+        end
+      end
+    end
   end
 end

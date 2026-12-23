@@ -7,10 +7,15 @@ module RedisCacheable
   CACHED_ATTRIBUTES_EXPIRY_TIME = 24.hours
 
   class_methods do
+    # Reads the cached attributes of all records with one batched Redis read.
+    def preload_cached_attributes(records)
+      RedisCacheable::CachedAttributesReader.preload(records.map(&:cached_attributes_reader))
+    end
+
     def cached_attr_reader(*attributes)
       attributes.each do |attribute|
         define_method(attribute) do
-          unless self.has_attribute?(attribute)
+          unless has_attribute?(attribute)
             raise ArgumentError, "`cached_attr_reader` requires the #{self.class.name}\##{attribute} attribute to have a database column"
           end
 
@@ -30,7 +35,7 @@ module RedisCacheable
       redis.set(cache_attribute_key, Gitlab::Json.dump(values), ex: CACHED_ATTRIBUTES_EXPIRY_TIME)
     end
 
-    clear_memoization(:cached_attributes)
+    clear_memoization(:cached_attributes_reader)
   end
 
   def merge_cache_attributes(values)
@@ -41,19 +46,20 @@ module RedisCacheable
     cache_attributes(merged_attributes)
   end
 
+  def cached_attributes_reader
+    strong_memoize(:cached_attributes_reader) do
+      RedisCacheable::CachedAttributesReader.new(cache_attribute_key)
+    end
+  end
+
   private
 
   def cache_attribute_key
-    "cache:#{self.class.name}:#{self.id}:attributes"
+    "cache:#{self.class.name}:#{id}:attributes"
   end
 
   def cached_attributes
-    strong_memoize(:cached_attributes) do
-      with_redis do |redis|
-        data = redis.get(cache_attribute_key)
-        Gitlab::Json.parse(data, symbolize_names: true) if data
-      end
-    end
+    cached_attributes_reader.attributes
   end
 
   def with_redis(&block)

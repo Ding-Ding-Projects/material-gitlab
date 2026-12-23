@@ -48,7 +48,7 @@ There are two ways of creating a foundational flow: using the AI Catalog or GitL
      foundational_flow_reference: "<flow-reference>/v1",
      feature_maturity: "experimental",
      ai_feature: "duo_agent_platform",
-     pre_approved_agent_privileges: [
+     agent_privileges: [
        ::Ai::DuoWorkflows::Workflow::AgentPrivileges::READ_WRITE_FILES,
        ::Ai::DuoWorkflows::Workflow::AgentPrivileges::READ_ONLY_GITLAB
      ],
@@ -116,7 +116,7 @@ There are two ways of creating a foundational flow: using the AI Catalog or GitL
      foundational_flow_reference: "test_flow/v1",
      feature_maturity: "beta",
      ai_feature: "duo_agent_platform",
-     pre_approved_agent_privileges: [
+     agent_privileges: [
        ::Ai::DuoWorkflows::Workflow::AgentPrivileges::READ_WRITE_FILES,
        ::Ai::DuoWorkflows::Workflow::AgentPrivileges::READ_ONLY_GITLAB
      ],
@@ -138,10 +138,233 @@ When adding a flow to the `FoundationalFlow` model, you must provide the followi
 | `foundational_flow_reference` | String | Yes | Unique identifier with version (example: "fix_pipeline/v1")            |
 | `feature_maturity` | String | Yes | Maturity level: "experimental", "beta", or "ga"                        |
 | `ai_feature` | String | Yes | Associated AI feature name (typically "duo_agent_platform")            |
-| `pre_approved_agent_privileges` | Array | Yes | Required permissions (see [Agent Privileges](#agent-privileges))       |
+| `agent_privileges` | Array | Yes | Required permissions (see [Agent Privileges](#agent-privileges))        |
+| `pre_approved_agent_privileges` | Array | No | Subset of `agent_privileges` the flow can use without requesting approval. When omitted, all privileges in `agent_privileges` are pre-approved. An explicit empty array pre-approves nothing. See [Agent privileges](#agent-privileges). |
+| `required_agent_privileges` | Array | No | Subset of `agent_privileges` that a background flow needs to start. When omitted, all privileges in `agent_privileges` are required. An explicit empty array means the flow is never blocked at start. See [Agent privileges](#agent-privileges). |
+| `allow_agent_to_request_user` | Boolean | No | Whether the flow can pause to ask its user for input or approval (default: `false`). See [Agent privileges](#agent-privileges). |
 | `avatar` | String | No | Icon filename (must exist in GitLab SVGs)                              |
 | `environment` | String | No | Execution environment: "web", "ambient", or "cli" (default: "ambient") |
 | `triggers` | Array | No | Event types that can trigger the flow (default: empty array)           |
+| `coding_environment` | Enum | No | Repository setup required before execution: `full` or `none` (default: `full`). `full` prepares a checkout and tooling. `none` skips the repository clone and setup for API-only flows. Without a checkout, the Duo CLI does not load the repository's `AGENTS.md` or skills from disk, and the local Orbit skill is not installed. The flow can still read these files with GitLab API tools. See the [custom flow YAML schema](../../user/duo_agent_platform/flows/custom_flows_schema.md#coding_environment). |
+
+### Session lifecycle hooks
+
+A flow that keeps a record outside its session, such as a placeholder row a widget
+reads, can react to the session's own lifecycle instead of polling or setting a
+timer. Declare the hooks you need. All hooks are optional. When a hook writes data,
+use a class instead of a lambda, so the hook gets its own tests and owner.
+
+| Attribute | Runs when | Execution | Called by |
+|-----------|-----------|-----------|-----------|
+| `on_session_created` | GitLab creates the session. | Synchronous | `Ai::DuoWorkflows::CreateWorkflowService`, inline |
+| `on_session_recorded` | GitLab saves the session and links it to its resources. | Synchronous, report-only | `Ai::DuoWorkflows::CreateWorkflowService`, inline |
+| `on_session_finished` | The session completes successfully. | Asynchronous | `Ai::DuoWorkflows::SessionLifecycleWorker`, on `Ai::DuoWorkflows::WorkflowFinishedCloudEvent` |
+| `on_session_failed` | The session is dropped, so it failed and never reports back. | Asynchronous | `Ai::DuoWorkflows::SessionLifecycleWorker`, on `Ai::DuoWorkflows::WorkflowFailedEvent` |
+| `on_session_stopped` | A user cancels the session. | Asynchronous | `Ai::DuoWorkflows::SessionLifecycleWorker`, on `Ai::DuoWorkflows::WorkflowStoppedEvent` |
+
+#### Synchronous and asynchronous hooks
+
+A synchronous hook runs inline. It runs in the same process and request as the code
+that creates the session, before that call returns. It runs once for each created
+session.
+
+A synchronous hook can stop the run. If an `on_session_created` hook raises an error, GitLab
+tracks the error, drops the session, and records the failure event and the audit event. The
+caller gets an error response with the `could_not_prepare_session` reason, and the session does
+not start. The hook blocks session creation, so keep it fast. The `on_session_recorded` hook
+is report-only: GitLab tracks an error it raises and keeps the session.
+
+An asynchronous hook runs later, in a Sidekiq job, after the session changes state.
+It cannot block or undo the state change. Delivery is at least once and can be out of
+order, so you must write these hooks to be idempotent.
+
+#### Run code when GitLab creates a session
+
+Use `on_session_created` for side effects the flow needs in place before it runs, for
+example a placeholder record that a widget reads. To refuse a run, use
+`start_request_validator` instead.
+
+The hook is either a `->(resource:)` lambda or an object that responds to
+`call(resource:)`.
+
+```ruby
+on_session_created: ->(resource:) do
+  DoSomethingWithResource.call(resource)
+end
+```
+
+The hook runs:
+
+- After GitLab saves the session record and the runner precondition check passes.
+- For every caller of `Ai::DuoWorkflows::CreateWorkflowService`. These include the
+  REST API (`POST /api/v4/ai/duo_workflows/workflows`),
+  `Ai::DuoWorkflows::CreateAndStartWorkflowService`, and automations.
+- When GitLab creates the session, even if the session then fails to start in CI. Give
+  the record that the hook creates its own cleanup.
+
+The hook does not run:
+
+- When GitLab cannot save the session record, or the runner precondition check drops
+  the session.
+- When the session is client-executed, for example a session that an IDE or the CLI
+  runs locally. GitLab does not run these sessions, and their caller is not authorized
+  as a consumer of the flow's catalog item.
+- When a session resumes, because resuming does not create a session. A restart
+  creates a new session, so the hook runs again.
+- When there is no resource, or when the resource type is not in the flow's
+  `supported_resource_types`.
+
+The `resource` argument is the resource the caller passed. For automations, it is
+the resource of the event that started the automation. If the caller passed no resource, it is the issue
+or merge request of the session.
+
+#### Run code when a session ends
+
+The `on_session_finished`, `on_session_failed`, and `on_session_stopped` hooks are
+asynchronous. Each is either a `->(workflow:)` lambda or a class that responds to
+`call(workflow:)`.
+Declare only the hooks you want. A flow that treats a cancellation differently from a
+failure declares both. A flow that only cares about failures declares one.
+
+Declaring the hook is all you must do. `Ai::DuoWorkflows::SessionLifecycleWorker`
+finds the flow that a session ran, and calls the hook for that ending. A flow with no
+hook for that ending is never enqueued. This check happens when the event is
+published, not in a job.
+
+These hooks run for every session, whatever started it. A drop publishes
+`Ai::DuoWorkflows::WorkflowFailedEvent`. A cancellation publishes
+`Ai::DuoWorkflows::WorkflowStoppedEvent`. Both events carry the flow identifier,
+which is how the worker finds your flow.
+
+```ruby
+on_session_failed: ->(workflow:) do
+  DoSomethingWhenFlowFails.call(workflow)
+end
+```
+
+Write asynchronous hooks to this contract:
+
+- Make them idempotent. The same event can be delivered more than once.
+- Do not assume the session is still in the state the hook is named for. A retried
+  session can be running again by then, so read `workflow.status_name` before acting
+  on state.
+- Authorize the writes yourself. A caller supplies `workflow_definition`, so a session
+  can name your flow without GitLab having vouched for it.
+- Do not assume the hook always runs. A session can be deleted or stay in a
+  non-terminal state, so give the hook's record its own cleanup.
+- Keep them cheap. To wait before acting, the hook must schedule its own worker.
+
+The three terminal points exist today for asynchronous hooks. An `on_session_started` hook
+does not exist, because `Ai::DuoWorkflows::WorkflowStartedEvent` still publishes only for
+messaging sessions. Adding one means migrating that event first.
+
+A session that finishes has not necessarily done what the flow asked of it. An agent can
+complete its run without writing the record the flow depends on. So `on_session_finished`
+must check for that record instead of assuming it exists.
+
+#### Run code when a session is recorded
+
+`on_session_recorded` is called once per session that `Ai::DuoWorkflows::CreateWorkflowService`
+saves for a foundational flow. It runs only for sessions that pass the precondition check and
+`on_session_created`. It is either a `->(workflow:, restarted:)` lambda or a class that
+responds to `call` with those keywords. `restarted` is `true` when
+`Ai::DuoWorkflows::RestartWorkflowService` created the session from an earlier one, so a hook
+that counts new work can skip a repeat.
+
+The hook runs in the caller's process, so keep it cheap. It is report-only: GitLab tracks an
+error it raises and never drops the session. A session that is resumed does not call the hook,
+because a resume creates no session.
+
+#### Run code when a triggered run ends
+
+`on_run_finished` is called once per run that returns, so a flow can report a run that
+never became a session, or report one before its session does anything. It is either a
+`->(project:, resource:, response:, workflow:)` lambda or a class that responds to
+`call` with those keywords. `workflow` is `nil` when no session was created.
+
+The hook runs in the caller's process, so keep it cheap. It is report-only: GitLab
+tracks an error it raises and returns the run's own response. It receives every
+refusal, so check `response.reason` before reporting anything. Runs that never reach
+`Ai::FlowTriggers::RunService`, such as API-started runs, never call the hook. A trigger
+can accept the same event again, so make the hook idempotent.
+
+### Limit a flow to one session per resource
+
+By default, every request starts a new session, even when a session of the same flow already
+runs on the same resource.
+A flow that must do its work only once for each resource declares `concurrency`.
+`Ai::DuoWorkflows::CreateWorkflowService` then refuses a second session of the flow on that
+resource while a session is live.
+
+| Key                 | Type    | Required | Description |
+|---------------------|---------|----------|-------------|
+| `live_statuses`     | Array   | Yes      | Session statuses in which a session holds its resource, for example `%i[created running]`. |
+| `revision_resolver` | Lambda  | No       | A `->(resource:)` lambda, or a class that responds to `call(resource:)`. Returns the revision of the resource that a session covers, for example the head commit of a merge request, or `nil` when the revision is unknown. GitLab records it on each session. It changes the check only together with `supersede`. |
+| `supersede`         | Boolean | No       | When `true`, a session for a new revision stops the live sessions instead of being refused. Requires `revision_resolver`. Default: `false`. |
+| `feature_flag`      | String  | No       | Name of a feature flag that turns the limit on for a project or its top-level group. When the flag is off, sessions of the flow run side by side. |
+
+Use symbols for the keys. The validator rejects any other key.
+
+```ruby
+concurrency: {
+  live_statuses: %i[created running],
+  revision_resolver: ->(resource:) { resource.diff_head_sha },
+  supersede: true
+}
+```
+
+When a request creates a session, GitLab:
+
+1. Takes a lease for the flow and the resource, so two parallel requests cannot both create
+   a session. A request that finds the lease taken waits for it briefly, then is refused.
+1. Looks for live sessions of the flow on the resource, in the statuses from `live_statuses`.
+1. Refuses the new session if a live session exists. With `supersede`, a live session refuses
+   only a session for the same revision, or when either revision is unknown.
+1. With `supersede`, also refuses the new session if the user who requests it cannot stop one
+   of the live sessions.
+1. Saves the new session and records its revision in the session's flow metadata.
+1. With `supersede`, stops the live sessions for other revisions after the new session is
+   created and its creation checks pass. GitLab stops each session as the user who requests the
+   new session. The stop cancels the pipeline of that session and runs the flow's
+   `on_session_stopped` hook.
+
+GitLab stops the older sessions when it creates the new one, not when the new one starts in CI.
+If the new session then fails to start, the resource has no live session until the next request.
+
+For a refused session, `CreateWorkflowService` returns an error response with the `conflict`
+HTTP status. Its payload contains the `session_in_flight` reason and, when one is known, the ID
+of the live session as `workflow_id`. `Ai::DuoWorkflows::CreateAndStartWorkflowService` returns
+only the message and the `session_in_flight` reason, without the `conflict` status or the
+`workflow_id`. The `POST /ai/duo_workflows/workflows` and
+`POST /ai/duo_workflows/workflows/:workflow_id/restart` REST endpoints return the message and the
+`session_in_flight` reason with the `409` status. `POST /ai/duo_workflows/agent_workflows`
+returns the message with the `400` status, and GraphQL returns only the message.
+
+Pick `live_statuses` for how the flow runs:
+
+- Use `%i[created running]` for flows that run without a person. Stuck sessions in these
+  statuses are dropped automatically, so a stuck session does not hold the resource forever.
+- Add `input_required` or `plan_approval_required` only when a session that waits for a person
+  should still hold the resource.
+
+The check does not apply:
+
+- To sessions without a resource, or with a resource type that is not in the flow's
+  `supported_resource_types`.
+- To client-executed sessions, for example sessions that an IDE or the CLI runs.
+- To messaging sessions, for example a session that answers a GitLab Duo mention. These
+  sessions do not hold the resource either.
+- When the flow's `feature_flag` is off for the project and its top-level group.
+
+The check runs only when GitLab creates a session. A session that resumes or retries into a
+status in `live_statuses` is not checked, so it can run next to another live session.
+
+GitLab records the revision in the flow metadata that Rails writes when it creates the session.
+If GitLab records no flow metadata for a session, its revision is unknown, so the session counts
+as covering every revision.
+
+A stopped session can still post a result that it already produced.
+If your flow publishes results, check the status of the session before you publish.
 
 ### Agent privileges
 
@@ -159,7 +382,7 @@ Agent privileges define what actions a flow can perform. The complete list of av
 Example privilege configuration:
 
 ```ruby
-pre_approved_agent_privileges = [
+agent_privileges = [
   ::Ai::DuoWorkflows::Workflow::AgentPrivileges::READ_WRITE_FILES,
   ::Ai::DuoWorkflows::Workflow::AgentPrivileges::READ_ONLY_GITLAB,
   ::Ai::DuoWorkflows::Workflow::AgentPrivileges::READ_WRITE_GITLAB,
@@ -167,6 +390,42 @@ pre_approved_agent_privileges = [
   ::Ai::DuoWorkflows::Workflow::AgentPrivileges::USE_GIT
 ]
 ```
+
+`agent_privileges` sets the upper bound of what a flow can use, and `pre_approved_agent_privileges` is the subset of those privileges the flow can use without pausing for approval.
+Because it is a subset, `pre_approved_agent_privileges` must not name any privilege that `agent_privileges` does not grant.
+When `pre_approved_agent_privileges` is `nil`, it falls back to `agent_privileges`, so every granted privilege is pre-approved, while an explicit empty array `[]` pre-approves nothing.
+A privilege that is granted but not pre-approved can make a running workflow pause and enter an approval-required state, but only when the execution surface and the Duo Workflow Service flow configuration support approvals.
+The `allow_agent_to_request_user` setting (model default `false`) declares that a flow can pause to ask its user, so set it to `true` only for a flow with a user-facing continuation path, such as a messaging surface. It does not by itself enable approval prompts because the Duo Workflow Service flow configuration must also enable approval handling, such as `require_tool_approval: true` where supported.
+
+For example, this flow grants read, write, and start-flow privileges but pre-approves only read:
+
+```ruby
+{
+  display_name: "Example Assistant",
+  foundational_flow_reference: "example_assistant/v1",
+  agent_privileges: [
+    ::Ai::DuoWorkflows::Workflow::AgentPrivileges::READ_ONLY_GITLAB,
+    ::Ai::DuoWorkflows::Workflow::AgentPrivileges::READ_WRITE_GITLAB,
+    ::Ai::DuoWorkflows::Workflow::AgentPrivileges::START_FLOWS
+  ],
+  pre_approved_agent_privileges: [
+    ::Ai::DuoWorkflows::Workflow::AgentPrivileges::READ_ONLY_GITLAB
+  ],
+  allow_agent_to_request_user: true,
+  environment: "ambient",
+  coding_environment: "none",
+  triggers: []
+}
+```
+
+Read operations run without approval, while write operations and starting another flow stay granted but require approval.
+The `coding_environment: "none"` value means the flow needs no prepared repository checkout.
+
+On the background surface, a flow does not start when an administrator denies every tool in a privilege group that the flow requires.
+`required_agent_privileges` sets which privileges the flow requires, and must not name a privilege that `agent_privileges` does not grant.
+When `required_agent_privileges` is `nil`, it falls back to `agent_privileges`, so every granted privilege is required.
+Set `required_agent_privileges` when a flow grants privileges that its own toolset does not use.
+For example, the Developer flow grants GitLab and Git privileges to its workspace subagents, but requires only `READ_WRITE_FILES` and `RUN_COMMANDS`.
 
 ### Triggers
 
@@ -263,7 +522,7 @@ For flows defined directly in GitLab Duo Workflow Service:
 
 ## Architecture design
 
-[Foundational flows](glossary.md#flow-types) are developed by GitLab and must be available to all GitLab deployments (GitLab.com, Self-Managed, and Dedicated).
+[Foundational flows](glossary.md#flow-types) are developed by GitLab and must be available to all GitLab deployments (GitLab.com, GitLab Self-Managed, and Dedicated).
 
 The architecture of how foundational flows are made available avoids connecting to AI Catalog to fetch definitions at runtime and allows GitLab engineering teams full control over when they are released.
 

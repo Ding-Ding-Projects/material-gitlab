@@ -13,11 +13,11 @@ RSpec.describe Releases::DestroyService, feature_category: :release_orchestratio
   let(:user) { maintainer }
 
   describe '#execute' do
-    subject { service.execute }
+    subject(:execute) { service.execute }
 
     context 'when there is a release' do
       it 'removes the release' do
-        expect { subject }.to change { project.releases.count }.by(-1)
+        expect { execute }.to change { project.releases.count }.by(-1)
       end
 
       it 'returns the destroyed object' do
@@ -32,13 +32,13 @@ RSpec.describe Releases::DestroyService, feature_category: :release_orchestratio
           second_release = create(:release, project: project, tag: '1.2.0')
           create(:ci_catalog_resource_version, catalog_resource: catalog_resource, release: second_release)
 
-          subject
+          execute
 
           expect(catalog_resource.reload.state).to eq('published')
         end
 
         it 'updates the catalog resource if there are no more releases' do
-          subject
+          execute
 
           expect(catalog_resource.reload.state).to eq('unpublished')
         end
@@ -49,12 +49,12 @@ RSpec.describe Releases::DestroyService, feature_category: :release_orchestratio
       let(:tag) { 'v1.1.1' }
 
       it 'removes the orphaned release' do
-        expect { subject }.to change { project.releases.count }.by(-1)
+        expect { execute }.to change { project.releases.count }.by(-1)
       end
     end
 
     context 'when release is not found' do
-      let!(:release) {}
+      let!(:release) { nil }
 
       it 'returns an error' do
         is_expected.to include(status: :error, message: 'Release does not exist', http_status: 404)
@@ -74,7 +74,7 @@ RSpec.describe Releases::DestroyService, feature_category: :release_orchestratio
       let!(:release) { create(:release, milestones: [milestone], project: project, tag: tag) }
 
       it 'destroys the release but leave the milestone intact' do
-        expect { subject }.not_to change { Milestone.count }
+        expect { execute }.not_to change { Milestone.count }
         expect(milestone.reload).to be_persisted
       end
     end

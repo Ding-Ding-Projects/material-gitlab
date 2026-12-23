@@ -4,7 +4,10 @@ module Gitlab
   module AiGateway
     ForbiddenError = Class.new(StandardError)
     ClientError = Class.new(StandardError)
+    # The AI Gateway, or a proxy in front of it, rejected the request body as too large (HTTP 413).
+    RequestTooLargeError = Class.new(ClientError)
     ServerError = Class.new(StandardError)
+    NoCloudConnectorTokenError = Class.new(::Gitlab::Llm::AiGateway::Client::ConnectionError)
 
     FEATURE_FLAG_CACHE_KEY = "gitlab_ai_gateway_feature_flags"
     CURRENT_CONTEXT_CACHE_KEY = "gitlab_ai_gateway_current_context"
@@ -52,12 +55,46 @@ module Gitlab
       !self_hosted_url.blank?
     end
 
+    def self.self_hosted_enabled_for_dedicated?
+      ::Gitlab::Utils.to_boolean(ENV.fetch('ALLOW_DEDICATED_SELF_HOSTED_AIGW', false)) ||
+        !::Gitlab::Dedicated.feature_available?(:restrict_self_hosted_ai_gateway)
+    end
+
+    # An offline cloud license is never issued a cloud connector access token, so a request
+    # routed to the cloud connector, by a vendored feature setting or an unset AI Gateway URL,
+    # reaches that host with no credential it issued, and a request to the self-hosted AI Gateway
+    # carries no credential unless the token for its unit primitive is self-signed.
+    def self.no_cloud_connector_token?(feature_setting, vendored: false, unit_primitive: nil)
+      return false unless ::License.current&.offline_cloud_license?
+      return false if development_url.present?
+      return true if vendored || feature_setting&.vendored? || !has_self_hosted_ai_gateway?
+
+      !::CloudConnector::Tokens.use_self_signed_token?(unit_primitive&.to_sym, feature_setting: feature_setting)
+    end
+
+    def self.request_url!(feature_setting = nil, vendored: false, title: nil, unit_primitive: nil)
+      if vendored && title.blank? && feature_title_for(unit_primitive).blank?
+        raise ArgumentError, 'title: or a unit_primitive: with a feature title is required with vendored: true'
+      end
+
+      ensure_cloud_connector_token!(feature_setting, vendored: vendored, title: title, unit_primitive: unit_primitive)
+
+      vendored ? cloud_connector_url : (feature_setting&.base_url || url)
+    end
+
+    def self.access_token_url!(code_completions_feature_setting, title: nil, unit_primitive: nil)
+      ensure_cloud_connector_token!(code_completions_feature_setting, vendored: false, title: title,
+        unit_primitive: unit_primitive)
+
+      access_token_url(code_completions_feature_setting)
+    end
+
     def self.enabled_instance_verbose_ai_logs
       ::Gitlab::CurrentSettings.enabled_instance_verbose_ai_logs.to_s
     end
 
     def self.timeout
-      ::Gitlab::CurrentSettings.ai_gateway_timeout_seconds&.seconds || 60.seconds
+      ::Gitlab::CurrentSettings.ai_gateway_timeout_seconds&.seconds || 120.seconds
     end
 
     # Exposes the state of a feature flag to the AI Gateway code.
@@ -103,16 +140,27 @@ module Gitlab
     # rubocop:disable Metrics/ParameterLists -- all arguments are needed
     def self.headers(
       user:, unit_primitive_name:, ai_feature_name: unit_primitive_name, namespace_id: nil, governing_namespace_id: nil,
-      agent: nil, lsp_version: nil, project_id: nil, organization_id: nil, feature_setting: nil
+      agent: nil, lsp_version: nil, project_id: nil, organization_id: nil, feature_setting: nil, extra_claims: {},
+      bearer_token: nil, subject: user, root_namespace: nil
     )
       # Normalize to Symbol; callers may pass either.
       unit_primitive_name = unit_primitive_name.to_sym
       ai_feature_name = ai_feature_name.to_sym
-      bearer_token = cloud_connector_token(
+
+      auth_response = resolve_auth_response(
+        user: user,
+        ai_feature_name: ai_feature_name,
+        unit_primitive_name: unit_primitive_name,
+        root_namespace: root_namespace)
+
+      bearer_token ||= cloud_connector_token(
         unit_primitive_name,
         user,
         feature_setting: feature_setting,
-        root_namespace_id: governing_namespace_id)
+        root_namespace_id: governing_namespace_id,
+        enablement_type: enablement_type_for(auth_response),
+        extra_claims: extra_claims,
+        subject: subject)
 
       {
         'X-Gitlab-Authentication-Type' => 'oidc',
@@ -123,7 +171,8 @@ module Gitlab
         'X-Gitlab-Rails-Send-Start' => Time.now.to_f.to_s
       }.merge(public_headers(user: user, ai_feature_name: ai_feature_name, unit_primitive_name: unit_primitive_name,
         namespace_id: namespace_id, governing_namespace_id: governing_namespace_id,
-        project_id: project_id, organization_id: organization_id))
+        project_id: project_id, organization_id: organization_id, auth_response: auth_response,
+        subject: subject))
         .tap do |result|
           result['User-Agent'] = agent if agent
           result.merge!(forwarded_headers)
@@ -159,18 +208,26 @@ module Gitlab
       organization_id: nil,
       governing_namespace_id: nil,
       feature_setting: nil,
-      subject: user
+      subject: user,
+      auth_response: nil,
+      root_namespace: nil
     )
-      auth_response = user&.allowed_to_use(ai_feature_name, unit_primitive_name: unit_primitive_name,
-        feature_setting: feature_setting)
-      enablement_type = auth_response&.enablement_type || ''
+      auth_response ||= resolve_auth_response(
+        user: user,
+        ai_feature_name: ai_feature_name,
+        unit_primitive_name: unit_primitive_name,
+        feature_setting: feature_setting,
+        root_namespace: root_namespace)
+      enablement_type = enablement_type_for(auth_response)
       namespace_ids = auth_response&.namespace_ids || []
       root_namespace_ids = Namespace.root_ids_for(namespace_ids)
+      feature_flags = enabled_feature_flags.uniq
+      feature_flags << :internal_ai_usage if internal_ai_usage?(governing_namespace_id)
 
       ::CloudConnector.ai_headers(user, namespace_ids: root_namespace_ids, subject: subject).merge(
         'x-gitlab-feature-enablement-type' => enablement_type,
         'x-gitlab-unit-primitive' => unit_primitive_name.to_s,
-        'x-gitlab-enabled-feature-flags' => enabled_feature_flags.uniq.join(','),
+        'x-gitlab-enabled-feature-flags' => feature_flags.join(','),
         'x-gitlab-enabled-instance-verbose-ai-logs' => enabled_instance_verbose_ai_logs,
         'X-Gitlab-Is-Team-Member' => gitlab_team_member?(user).to_s
       ).tap do |result|
@@ -180,15 +237,46 @@ module Gitlab
       end
     end
 
+    # @note Without a root_namespace, the namespace whose access rules apply comes from the request
+    #   context, and API, GraphQL and Sidekiq requests usually fall back to the default Duo namespace.
+    # @param user [User, nil]
+    # @param ai_feature_name [Symbol]
+    # @param unit_primitive_name [Symbol]
+    # @param feature_setting [Ai::FeatureSetting, Ai::ModelSelection::FeaturesConfigurable, nil]
+    # @param root_namespace [Namespace, nil]
+    # @return [Ai::UserAuthorizable::Response, nil]
+    def self.resolve_auth_response(
+      user:, ai_feature_name:, unit_primitive_name:, feature_setting: nil, root_namespace: nil)
+      user&.allowed_to_use(ai_feature_name, unit_primitive_name: unit_primitive_name,
+        feature_setting: feature_setting, root_namespace: root_namespace)
+    end
+
+    def self.enablement_type_for(auth_response)
+      auth_response&.enablement_type || ''
+    end
+
     def self.cloud_connector_token(
-      unit_primitive_name, user, feature_setting: nil, root_namespace_id: nil,
-      extra_claims: {})
+      unit_primitive_name, user, enablement_type:, feature_setting: nil, root_namespace_id: nil,
+      extra_claims: {}, subject: user)
+      team_member = gitlab_team_member?(user)
+
       claims = {}
-      claims[:skip_usage_cutoff] = gitlab_team_member?(user)
+      claims[:gitlab_team_member] = team_member
+      claims[:skip_usage_cutoff] = team_member && !internal_ai_usage?(root_namespace_id)
 
       if ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions) && root_namespace_id
         claims[:gitlab_root_namespace_id] = root_namespace_id
+
+        organization_uuid = organization_uuid_for(root_namespace_id)
+        claims[:gitlab_organization_uuid] = organization_uuid if organization_uuid
       end
+
+      # Server-owned even when unset: a caller must not supply it when no link resolves.
+      extra_claims = extra_claims.except(:gitlab_organization_uuid)
+
+      # Signed even when empty. An absent claim and an empty one mean different
+      # things downstream, so a user with no resolved type still gets a value.
+      claims[:feature_enablement_type] = enablement_type
 
       # Until https://gitlab.com/groups/gitlab-org/-/epics/15639 is complete, we generate service
       # definitions for each UP, so passing the service name here should be safe, even if `service`
@@ -197,8 +285,66 @@ module Gitlab
         unit_primitive: unit_primitive_name,
         resource: user,
         feature_setting: feature_setting,
-        extra_claims: claims.merge(extra_claims)
+        extra_claims: extra_claims.merge(claims),
+        subject: subject
       )
+    end
+
+    def self.internal_ai_usage?(root_namespace_id)
+      return false unless root_namespace_id && ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
+
+      Feature.enabled?(:internal_ai_usage, Group.actor_from_id(root_namespace_id))
+    end
+
+    # @note One request can mint several tokens for the same root namespace, so the lookup runs once per request.
+    private_class_method def self.organization_uuid_for(root_namespace_id)
+      return unless Feature.enabled?(:cloud_connector_organization_uuid_lookup, Group.actor_from_id(root_namespace_id))
+
+      ::Gitlab::SafeRequestStore.fetch("ai_gateway:organization_uuid:#{root_namespace_id}") do
+        ::Organizations::LinkedGroup.organization_uuid_linked_to(root_namespace_id)
+      end
+    end
+
+    private_class_method def self.ensure_cloud_connector_token!(feature_setting, vendored:, title:, unit_primitive:)
+      return unless no_cloud_connector_token?(feature_setting, vendored: vendored, unit_primitive: unit_primitive)
+
+      raise NoCloudConnectorTokenError,
+        no_cloud_connector_token_message(feature_setting, vendored: vendored, title: title,
+          unit_primitive: unit_primitive)
+    end
+
+    private_class_method def self.feature_title_for(unit_primitive)
+      feature_name = ::Ai::FeatureSetting.feature_name_for_unit_primitive(unit_primitive)
+      return unless feature_name
+
+      ::Ai::FeatureConfigurable::FEATURE_METADATA.dig(feature_name, 'title')
+    end
+
+    private_class_method def self.no_cloud_connector_token_message(feature_setting, vendored:, title:, unit_primitive:)
+      title = title.presence || feature_setting&.title || feature_title_for(unit_primitive)
+      needs_url = !has_self_hosted_ai_gateway?
+      needs_model = vendored || !!feature_setting&.vendored?
+
+      if needs_url && needs_model
+        format(s_('AiPowered|An offline cloud license is not issued a cloud connector access token, so this ' \
+          'request would reach the cloud connector without one. Set the "Local AI Gateway URL" and assign a ' \
+          'self-hosted model to the "%{title}" feature settings in your GitLab Duo settings'), title: title)
+      elsif needs_url
+        s_('AiPowered|An offline cloud license is not issued a cloud connector access token, so this request ' \
+          'would reach the cloud connector without one. Set the "Local AI Gateway URL" in your GitLab Duo settings')
+      elsif needs_model
+        format(s_('AiPowered|An offline cloud license is not issued a cloud connector access token, so this ' \
+          'request would reach the cloud connector without one. Assign a self-hosted model to the "%{title}" ' \
+          'feature settings in your GitLab Duo settings'), title: title)
+      elsif title.present?
+        format(s_('AiPowered|An offline cloud license is not issued a cloud connector access token, so the Local ' \
+          'AI Gateway would reject this request. Assign a self-hosted model to the "%{title}" feature settings ' \
+          'in your GitLab Duo settings'), title: title)
+      else
+        s_('AiPowered|An offline cloud license is not issued a cloud connector access token, and no self-hosted ' \
+          'model setting covers this feature, so the Local AI Gateway would reject the request. This feature ' \
+          'is not available with GitLab Duo Self-Hosted.')
+      end
     end
 
     private_class_method def self.forwarded_headers

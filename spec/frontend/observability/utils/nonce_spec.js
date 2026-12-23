@@ -73,16 +73,18 @@ describe('nonce utilities', () => {
     });
 
     describe('input validation', () => {
-      it.each([
+      describe.each([
         { input: 0, description: 'zero' },
         { input: -5, description: 'negative' },
         { input: 3.14, description: 'decimal' },
         { input: '32', description: 'string' },
         { input: null, description: 'null' },
         { input: {}, description: 'object' },
-      ])('throws an error when length is $description', ({ input }) => {
-        expect(() => generateSecureRandom(input)).toThrow('Length must be a positive integer');
-        expect(window.crypto.getRandomValues).not.toHaveBeenCalled();
+      ])('when length is $description', ({ input }) => {
+        it('throws an error', () => {
+          expect(() => generateSecureRandom(input)).toThrow('Length must be a positive integer');
+          expect(window.crypto.getRandomValues).not.toHaveBeenCalled();
+        });
       });
 
       it.each([
@@ -95,22 +97,34 @@ describe('nonce utilities', () => {
     });
 
     describe('crypto API availability', () => {
-      it('throws an error when window.crypto is not available', () => {
-        delete window.crypto;
+      describe('when window.crypto is not available', () => {
+        beforeEach(() => {
+          delete window.crypto;
+        });
 
-        expect(() => generateSecureRandom()).toThrow('Crypto API not available');
+        it('throws an error', () => {
+          expect(() => generateSecureRandom()).toThrow('Crypto API not available');
+        });
       });
 
-      it('throws an error when window.crypto.getRandomValues is not available', () => {
-        window.crypto = {};
+      describe('when window.crypto.getRandomValues is not available', () => {
+        beforeEach(() => {
+          window.crypto = {};
+        });
 
-        expect(() => generateSecureRandom()).toThrow('Crypto API not available');
+        it('throws an error', () => {
+          expect(() => generateSecureRandom()).toThrow('Crypto API not available');
+        });
       });
 
-      it('throws an error when window.crypto.getRandomValues is not a function', () => {
-        window.crypto = { getRandomValues: 'not a function' };
+      describe('when window.crypto.getRandomValues is not a function', () => {
+        beforeEach(() => {
+          window.crypto = { getRandomValues: 'not a function' };
+        });
 
-        expect(() => generateSecureRandom()).toThrow('Crypto API not available');
+        it('throws an error', () => {
+          expect(() => generateSecureRandom()).toThrow('Crypto API not available');
+        });
       });
     });
   });

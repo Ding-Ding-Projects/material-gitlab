@@ -4,7 +4,7 @@ export const lastXDays = __('Last %{days} days');
 
 const i18n = {
   header: {
-    title: s__('RepositoriesAnalytics|Repositories Analytics'),
+    title: s__('RepositoriesAnalytics|Repository analytics'),
     description: s__(
       "RepositoriesAnalytics|Analyze repositories for projects in %{groupName}. Data doesn't include projects in subgroups. %{learnMoreLink}.",
     ),

@@ -122,10 +122,14 @@ describe('framework_form_helpers', () => {
       expect(apollo.mutate).toHaveBeenCalledWith(expect.objectContaining(refetchConfig));
     });
 
-    it('throws when destroyComplianceFramework returns an error', async () => {
-      mockMutate({ destroyComplianceFramework: { errors: ['nope'] } });
+    describe('when destroyComplianceFramework returns an error', () => {
+      beforeEach(() => {
+        mockMutate({ destroyComplianceFramework: { errors: ['nope'] } });
+      });
 
-      await expect(deleteFramework(apollo, { graphqlId })).rejects.toBe('nope');
+      it('throws', async () => {
+        await expect(deleteFramework(apollo, { graphqlId })).rejects.toBe('nope');
+      });
     });
   });
 
@@ -167,61 +171,86 @@ describe('framework_form_helpers', () => {
       );
     });
 
-    it('omits the update callback when isNewFramework is true', async () => {
-      mockMutate({ createComplianceRequirement: { errors: [] } });
+    describe('when isNewFramework is true', () => {
+      beforeEach(async () => {
+        mockMutate({ createComplianceRequirement: { errors: [] } });
 
-      await createRequirementAtIndex(apollo, {
-        frameworkId: graphqlId,
-        requirement,
-        isNewFramework: true,
-      });
-
-      expect(apollo.mutate.mock.calls[0][0].update).toBeUndefined();
-    });
-
-    it('passes an update callback when isNewFramework is false', async () => {
-      mockMutate({ createComplianceRequirement: { errors: [] } });
-
-      await createRequirementAtIndex(apollo, {
-        frameworkId: graphqlId,
-        requirement,
-        isNewFramework: false,
-        queryVariables,
-        graphqlId,
-      });
-
-      expect(apollo.mutate.mock.calls[0][0].update).toEqual(expect.any(Function));
-    });
-
-    it('throws when the mutation returns errors', async () => {
-      mockMutate({ createComplianceRequirement: { errors: ['rejected'] } });
-
-      await expect(
-        createRequirementAtIndex(apollo, {
+        await createRequirementAtIndex(apollo, {
           frameworkId: graphqlId,
           requirement,
           isNewFramework: true,
-        }),
-      ).rejects.toEqual(new Error('rejected'));
-    });
-
-    it('falls back to complianceRequirementsControls.nodes when stagedControls is missing', async () => {
-      mockMutate({ createComplianceRequirement: { errors: [] } });
-      const requirementWithControlsNodes = {
-        name: 'r2',
-        description: 'd2',
-        complianceRequirementsControls: {
-          nodes: [{ name: 'c2' }],
-        },
-      };
-
-      await createRequirementAtIndex(apollo, {
-        frameworkId: graphqlId,
-        requirement: requirementWithControlsNodes,
-        isNewFramework: true,
+        });
       });
 
-      expect(apollo.mutate.mock.calls[0][0].variables.input.controls[0].name).toBe('c2');
+      it('omits the update callback', () => {
+        expect(apollo.mutate.mock.calls[0][0].update).toBeUndefined();
+      });
+    });
+
+    describe('when isNewFramework is false', () => {
+      beforeEach(async () => {
+        mockMutate({ createComplianceRequirement: { errors: [] } });
+
+        await createRequirementAtIndex(apollo, {
+          frameworkId: graphqlId,
+          requirement,
+          isNewFramework: false,
+          queryVariables,
+          graphqlId,
+        });
+      });
+
+      it('passes an update callback', () => {
+        expect(apollo.mutate.mock.calls[0][0].update).toEqual(expect.any(Function));
+      });
+    });
+
+    it('returns the created requirement', async () => {
+      const createdRequirement = { id: 'gid://gitlab/ComplianceManagement::Requirement/9' };
+      mockMutate({ createComplianceRequirement: { requirement: createdRequirement, errors: [] } });
+
+      await expect(
+        createRequirementAtIndex(apollo, { frameworkId: graphqlId, requirement }),
+      ).resolves.toBe(createdRequirement);
+    });
+
+    describe('when the mutation returns errors', () => {
+      beforeEach(() => {
+        mockMutate({ createComplianceRequirement: { errors: ['rejected'] } });
+      });
+
+      it('throws', async () => {
+        await expect(
+          createRequirementAtIndex(apollo, {
+            frameworkId: graphqlId,
+            requirement,
+            isNewFramework: true,
+          }),
+        ).rejects.toEqual(new Error('rejected'));
+      });
+    });
+
+    describe('when stagedControls is missing', () => {
+      beforeEach(async () => {
+        mockMutate({ createComplianceRequirement: { errors: [] } });
+        const requirementWithControlsNodes = {
+          name: 'r2',
+          description: 'd2',
+          complianceRequirementsControls: {
+            nodes: [{ name: 'c2' }],
+          },
+        };
+
+        await createRequirementAtIndex(apollo, {
+          frameworkId: graphqlId,
+          requirement: requirementWithControlsNodes,
+          isNewFramework: true,
+        });
+      });
+
+      it('falls back to complianceRequirementsControls.nodes', () => {
+        expect(apollo.mutate.mock.calls[0][0].variables.input.controls[0].name).toBe('c2');
+      });
     });
   });
 
@@ -238,15 +267,19 @@ describe('framework_form_helpers', () => {
       expect(apollo.mutate.mock.calls[0][0].variables.input.params.name).toBe('new');
     });
 
-    it('does not call apollo.mutate when there is nothing to create', async () => {
-      apollo = { mutate: jest.fn() };
+    describe('when there is nothing to create', () => {
+      beforeEach(async () => {
+        apollo = { mutate: jest.fn() };
 
-      await createRequirements(apollo, {
-        frameworkId: graphqlId,
-        requirements: [{ id: 'gid://1', name: 'existing' }],
+        await createRequirements(apollo, {
+          frameworkId: graphqlId,
+          requirements: [{ id: 'gid://1', name: 'existing' }],
+        });
       });
 
-      expect(apollo.mutate).not.toHaveBeenCalled();
+      it('does not call apollo.mutate', () => {
+        expect(apollo.mutate).not.toHaveBeenCalled();
+      });
     });
 
     it('issues all create mutations in parallel', async () => {
@@ -276,16 +309,20 @@ describe('framework_form_helpers', () => {
       expect(call.update).toEqual(expect.any(Function));
     });
 
-    it('throws when the mutation returns errors', async () => {
-      mockMutate({ updateComplianceRequirement: { errors: ['nope'] } });
+    describe('when the mutation returns errors', () => {
+      beforeEach(() => {
+        mockMutate({ updateComplianceRequirement: { errors: ['nope'] } });
+      });
 
-      await expect(
-        updateRequirement(apollo, {
-          requirement: { id: 'req-1', name: 'n', description: 'd' },
-          queryVariables,
-          graphqlId,
-        }),
-      ).rejects.toEqual(new Error('nope'));
+      it('throws', async () => {
+        await expect(
+          updateRequirement(apollo, {
+            requirement: { id: 'req-1', name: 'n', description: 'd' },
+            queryVariables,
+            graphqlId,
+          }),
+        ).rejects.toEqual(new Error('nope'));
+      });
     });
   });
 
@@ -301,12 +338,16 @@ describe('framework_form_helpers', () => {
       expect(call.update).toEqual(expect.any(Function));
     });
 
-    it('throws when the mutation returns errors', async () => {
-      mockMutate({ destroyComplianceRequirement: { errors: ['nope'] } });
+    describe('when the mutation returns errors', () => {
+      beforeEach(() => {
+        mockMutate({ destroyComplianceRequirement: { errors: ['nope'] } });
+      });
 
-      await expect(
-        deleteRequirement(apollo, { requirementId: 'req-1', queryVariables, graphqlId }),
-      ).rejects.toEqual(new Error('nope'));
+      it('throws', async () => {
+        await expect(
+          deleteRequirement(apollo, { requirementId: 'req-1', queryVariables, graphqlId }),
+        ).rejects.toEqual(new Error('nope'));
+      });
     });
   });
 
@@ -340,19 +381,25 @@ describe('framework_form_helpers', () => {
       expect(apollo.mutate.mock.calls[1][0].mutation).toBe(createRequirementMutation);
     });
 
-    it('skips requirement creation when there are no new requirements', async () => {
-      mockMutate({
-        createComplianceFramework: { framework: { id: graphqlId }, errors: [] },
+    describe('when there are no new requirements', () => {
+      let result;
+
+      beforeEach(async () => {
+        mockMutate({
+          createComplianceFramework: { framework: { id: graphqlId }, errors: [] },
+        });
+
+        result = await submitNewFramework(apollo, {
+          groupPath,
+          params: {},
+          requirements: [],
+        });
       });
 
-      const result = await submitNewFramework(apollo, {
-        groupPath,
-        params: {},
-        requirements: [],
+      it('skips requirement creation', () => {
+        expect(result).toBe(graphqlId);
+        expect(apollo.mutate).toHaveBeenCalledTimes(1);
       });
-
-      expect(result).toBe(graphqlId);
-      expect(apollo.mutate).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -378,19 +425,21 @@ describe('framework_form_helpers', () => {
       };
     });
 
-    it('appends the new requirement when index is not provided', () => {
-      const result = {
-        data: { createComplianceRequirement: { requirement: { id: 'c' }, errors: [] } },
-      };
+    describe('when index is not provided', () => {
+      beforeEach(() => {
+        const result = {
+          data: { createComplianceRequirement: { requirement: { id: 'c' }, errors: [] } },
+        };
 
-      updateRequirementCacheOnCreate(cache, result, { queryVariables, graphqlId });
+        updateRequirementCacheOnCreate(cache, result, { queryVariables, graphqlId });
+      });
 
-      const written = cache.writeQuery.mock.calls[0][0].data;
-      expect(written.namespace.complianceFrameworks.nodes[0].complianceRequirements.nodes).toEqual([
-        { id: 'a' },
-        { id: 'b' },
-        { id: 'c' },
-      ]);
+      it('appends the new requirement', () => {
+        const written = cache.writeQuery.mock.calls[0][0].data;
+        expect(
+          written.namespace.complianceFrameworks.nodes[0].complianceRequirements.nodes,
+        ).toEqual([{ id: 'a' }, { id: 'b' }, { id: 'c' }]);
+      });
     });
 
     it('splices the new requirement at the given index', () => {
@@ -408,14 +457,18 @@ describe('framework_form_helpers', () => {
       ]);
     });
 
-    it('skips writing when the mutation reported errors', () => {
-      const result = {
-        data: { createComplianceRequirement: { requirement: null, errors: ['nope'] } },
-      };
+    describe('when the mutation reported errors', () => {
+      beforeEach(() => {
+        const result = {
+          data: { createComplianceRequirement: { requirement: null, errors: ['nope'] } },
+        };
 
-      updateRequirementCacheOnCreate(cache, result, { queryVariables, graphqlId });
+        updateRequirementCacheOnCreate(cache, result, { queryVariables, graphqlId });
+      });
 
-      expect(cache.writeQuery).not.toHaveBeenCalled();
+      it('skips writing', () => {
+        expect(cache.writeQuery).not.toHaveBeenCalled();
+      });
     });
 
     it('reads the framework cache via the right query and variables', () => {
@@ -477,16 +530,20 @@ describe('framework_form_helpers', () => {
       ]);
     });
 
-    it('skips writing when the mutation reported errors', () => {
-      const result = {
-        data: {
-          updateComplianceRequirement: { requirement: null, errors: ['nope'] },
-        },
-      };
+    describe('when the mutation reported errors', () => {
+      beforeEach(() => {
+        const result = {
+          data: {
+            updateComplianceRequirement: { requirement: null, errors: ['nope'] },
+          },
+        };
 
-      updateRequirementCacheOnUpdate(cache, result, { queryVariables, graphqlId });
+        updateRequirementCacheOnUpdate(cache, result, { queryVariables, graphqlId });
+      });
 
-      expect(cache.writeQuery).not.toHaveBeenCalled();
+      it('skips writing', () => {
+        expect(cache.writeQuery).not.toHaveBeenCalled();
+      });
     });
   });
 
@@ -529,16 +586,20 @@ describe('framework_form_helpers', () => {
       ]);
     });
 
-    it('skips writing when the mutation reported errors', () => {
-      const result = { data: { destroyComplianceRequirement: { errors: ['nope'] } } };
+    describe('when the mutation reported errors', () => {
+      beforeEach(() => {
+        const result = { data: { destroyComplianceRequirement: { errors: ['nope'] } } };
 
-      updateRequirementCacheOnDelete(cache, result, {
-        queryVariables,
-        graphqlId,
-        requirementId: 'b',
+        updateRequirementCacheOnDelete(cache, result, {
+          queryVariables,
+          graphqlId,
+          requirementId: 'b',
+        });
       });
 
-      expect(cache.writeQuery).not.toHaveBeenCalled();
+      it('skips writing', () => {
+        expect(cache.writeQuery).not.toHaveBeenCalled();
+      });
     });
   });
 
@@ -584,39 +645,47 @@ describe('framework_form_helpers', () => {
       });
     });
 
-    it('issues an update mutation when projects to add are provided', async () => {
-      apollo = {
-        mutate: jest
-          .fn()
-          .mockResolvedValueOnce({ data: successResponse })
-          .mockResolvedValueOnce({ data: { updateComplianceFramework: { errors: [] } } }),
-      };
+    describe('when projects to add are provided', () => {
+      beforeEach(async () => {
+        apollo = {
+          mutate: jest
+            .fn()
+            .mockResolvedValueOnce({ data: successResponse })
+            .mockResolvedValueOnce({ data: { updateComplianceFramework: { errors: [] } } }),
+        };
 
-      await submitFromTemplate(apollo, {
-        groupPath,
-        templateId,
-        overrides,
-        projects: { addProjects: [1], removeProjects: [] },
+        await submitFromTemplate(apollo, {
+          groupPath,
+          templateId,
+          overrides,
+          projects: { addProjects: [1], removeProjects: [] },
+        });
       });
 
-      expect(apollo.mutate).toHaveBeenCalledTimes(2);
-      expect(apollo.mutate).toHaveBeenLastCalledWith({
-        mutation: updateComplianceFrameworkMutation,
-        variables: {
-          input: {
-            id: graphqlId,
-            params: { projects: { addProjects: [1], removeProjects: [] } },
+      it('issues an update mutation', () => {
+        expect(apollo.mutate).toHaveBeenCalledTimes(2);
+        expect(apollo.mutate).toHaveBeenLastCalledWith({
+          mutation: updateComplianceFrameworkMutation,
+          variables: {
+            input: {
+              id: graphqlId,
+              params: { projects: { addProjects: [1], removeProjects: [] } },
+            },
           },
-        },
+        });
       });
     });
 
-    it('skips the update mutation when no project changes are provided', async () => {
-      mockMutate(successResponse);
+    describe('when no project changes are provided', () => {
+      beforeEach(async () => {
+        mockMutate(successResponse);
 
-      await submitFromTemplate(apollo, { groupPath, templateId, overrides });
+        await submitFromTemplate(apollo, { groupPath, templateId, overrides });
+      });
 
-      expect(apollo.mutate).toHaveBeenCalledTimes(1);
+      it('skips the update mutation', () => {
+        expect(apollo.mutate).toHaveBeenCalledTimes(1);
+      });
     });
 
     it('throws server-side errors from the mutation', async () => {

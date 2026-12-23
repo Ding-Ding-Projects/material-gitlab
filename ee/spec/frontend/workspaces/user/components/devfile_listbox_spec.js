@@ -102,7 +102,7 @@ describe('workspaces/user/components/devfile_listbox', () => {
       expect(findReloadButton().exists()).toBe(false);
     });
 
-    it('triggers getDevfiles when projectPath changes', async () => {
+    it('triggers getDevfiles again after projectPath changes', async () => {
       expect(getDotDevfileYamlQueryHandler).toHaveBeenCalledTimes(1);
       expect(getDotDevfileFolderQueryHandler).toHaveBeenCalledTimes(1);
 
@@ -113,7 +113,7 @@ describe('workspaces/user/components/devfile_listbox', () => {
       expect(getDotDevfileFolderQueryHandler).toHaveBeenCalledTimes(2);
     });
 
-    it('triggers getDevfiles when devfileRef changes', async () => {
+    it('triggers getDevfiles again after devfileRef changes', async () => {
       expect(getDotDevfileYamlQueryHandler).toHaveBeenCalledTimes(1);
       expect(getDotDevfileFolderQueryHandler).toHaveBeenCalledTimes(1);
 
@@ -143,38 +143,50 @@ describe('workspaces/user/components/devfile_listbox', () => {
       expect(findCollapsibleListbox().props('selected')).toBe('.devfile.yaml');
     });
 
-    it('falls back to default devfile when no user devfiles exist', async () => {
-      buildMockApollo(
-        GET_DOT_DEVFILE_YAML_RESULT_WITH_NO_RETURN_RESULT,
-        GET_DOT_DEVFILE_FOLDER_WITH_NO_RETURN_RESULT,
-      );
-      buildWrapper();
-      await waitForPromises();
+    describe('when no user devfiles exist', () => {
+      beforeEach(async () => {
+        buildMockApollo(
+          GET_DOT_DEVFILE_YAML_RESULT_WITH_NO_RETURN_RESULT,
+          GET_DOT_DEVFILE_FOLDER_WITH_NO_RETURN_RESULT,
+        );
+        buildWrapper();
+        await waitForPromises();
+      });
 
-      expect(findCollapsibleListbox().props('selected')).toBe(DEFAULT_DEVFILE_OPTION);
+      it('falls back to default devfile', () => {
+        expect(findCollapsibleListbox().props('selected')).toBe(DEFAULT_DEVFILE_OPTION);
+      });
     });
   });
 
   describe('when API failed', () => {
-    it('displays error message when first query fails', async () => {
-      buildMockApollo(GET_DOT_DEVFILE_YAML_RESULT, Promise.reject());
-      buildWrapper();
-      await waitForPromises();
+    describe('when first query fails', () => {
+      beforeEach(async () => {
+        buildMockApollo(GET_DOT_DEVFILE_YAML_RESULT, Promise.reject());
+        buildWrapper();
+        await waitForPromises();
+      });
 
-      expect(findErrorMessage().exists()).toBe(true);
-      expect(findReloadButton().exists()).toBe(true);
+      it('displays error message', () => {
+        expect(findErrorMessage().exists()).toBe(true);
+        expect(findReloadButton().exists()).toBe(true);
+      });
     });
 
-    it('displays error message when second query fails', async () => {
-      buildMockApollo(Promise.reject());
-      buildWrapper();
-      await waitForPromises();
+    describe('when second query fails', () => {
+      beforeEach(async () => {
+        buildMockApollo(Promise.reject());
+        buildWrapper();
+        await waitForPromises();
+      });
 
-      expect(findErrorMessage().exists()).toBe(true);
-      expect(findReloadButton().exists()).toBe(true);
+      it('displays error message', () => {
+        expect(findErrorMessage().exists()).toBe(true);
+        expect(findReloadButton().exists()).toBe(true);
+      });
     });
 
-    it('reloads devfiles when retry button is clicked', async () => {
+    it('reloads devfiles after the retry button is clicked', async () => {
       buildMockApollo(Promise.reject());
       buildWrapper();
       await waitForPromises();

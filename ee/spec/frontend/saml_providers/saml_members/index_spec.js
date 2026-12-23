@@ -1,36 +1,30 @@
-import { GlTable, GlSkeletonLoader } from '@gitlab/ui';
-import { shallowMount } from '@vue/test-utils';
 import Vue, { nextTick } from 'vue';
-// eslint-disable-next-line no-restricted-imports
-import Vuex from 'vuex';
+import { GlTable, GlSkeletonLoader } from '@gitlab/ui';
+import { createTestingPinia } from '@pinia/testing';
+import { PiniaVuePlugin } from 'pinia';
+import { shallowMount } from '@vue/test-utils';
 import MembersApp from 'ee/saml_providers/saml_members/index.vue';
-import createInitialState from 'ee/saml_providers/saml_members/store/state';
+import { useSamlMembers } from 'ee/saml_providers/saml_members/store';
 import TablePagination from '~/vue_shared/components/pagination/table_pagination.vue';
 
-Vue.use(Vuex);
+Vue.use(PiniaVuePlugin);
 
 describe('SAML providers members app', () => {
   let wrapper;
-  let fetchPageMock;
+  let pinia;
+  let store;
 
   const createWrapper = (state = {}) => {
-    const store = new Vuex.Store({
-      state: {
-        ...createInitialState(),
-        ...state,
-      },
-      actions: {
-        fetchPage: fetchPageMock,
-      },
-    });
+    store = useSamlMembers();
+    Object.assign(store, state);
 
     wrapper = shallowMount(MembersApp, {
-      store,
+      global: { plugins: [pinia] },
     });
   };
 
   beforeEach(() => {
-    fetchPageMock = jest.fn();
+    pinia = createTestingPinia();
   });
 
   describe('on mount', () => {
@@ -38,8 +32,8 @@ describe('SAML providers members app', () => {
       createWrapper();
     });
 
-    it('dispatches loadPage', () => {
-      expect(fetchPageMock).toHaveBeenCalled();
+    it('calls fetchPage', () => {
+      expect(store.fetchPage).toHaveBeenCalled();
     });
 
     it('renders loader', () => {
@@ -62,11 +56,16 @@ describe('SAML providers members app', () => {
       expect(wrapper.findComponent(GlTable).exists()).toBe(true);
     });
 
-    it('requests next page when pagination component performs change', async () => {
-      const changeFn = wrapper.findComponent(TablePagination).props('change');
-      changeFn(2);
-      await nextTick();
-      expect(fetchPageMock).toHaveBeenCalledWith(expect.anything(), 2);
+    describe('when the pagination changes', () => {
+      beforeEach(async () => {
+        const changeFn = wrapper.findComponent(TablePagination).props('change');
+        changeFn(2);
+        await nextTick();
+      });
+
+      it('requests that page', () => {
+        expect(store.fetchPage).toHaveBeenCalledWith(2);
+      });
     });
   });
 });

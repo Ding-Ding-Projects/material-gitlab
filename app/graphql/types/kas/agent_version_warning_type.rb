@@ -7,6 +7,8 @@ module Types
       graphql_name 'AgentVersionWarning'
       description 'Version-related warning for a connected Agent'
 
+      authorize_granular_token parent_authorizes: :read_cluster_agent
+
       field :message,
         GraphQL::Types::String,
         null: true,

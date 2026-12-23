@@ -28,7 +28,7 @@ RSpec.describe Resolvers::NamespaceProjectsResolver, feature_category: :groups_a
 
   context "with a group" do
     describe '#resolve' do
-      context 'compliance framework filtering' do
+      context 'when filtering by compliance framework' do
         let(:framework) { create(:compliance_framework, namespace: group, name: 'Test1') }
         let!(:framework_settings) do
           create(:compliance_framework_project_setting, project: project_1, compliance_management_framework: framework)
@@ -49,7 +49,7 @@ RSpec.describe Resolvers::NamespaceProjectsResolver, feature_category: :groups_a
         end
       end
 
-      context 'has_vulnerabilities' do
+      context 'with has_vulnerabilities' do
         subject(:projects) { resolve_projects(has_vulnerabilities: has_vulnerabilities) }
 
         context 'when the `has_vulnerabilities` parameter is not truthy' do
@@ -65,7 +65,7 @@ RSpec.describe Resolvers::NamespaceProjectsResolver, feature_category: :groups_a
         end
       end
 
-      context 'sorting' do
+      context 'when sorting' do
         let(:project_3) { create(:project, namespace: group) }
 
         before do
@@ -81,7 +81,7 @@ RSpec.describe Resolvers::NamespaceProjectsResolver, feature_category: :groups_a
         end
       end
 
-      context 'has_code_coverage' do
+      context 'with has_code_coverage' do
         subject(:projects) { resolve_projects(has_code_coverage: has_code_coverage) }
 
         context 'when has_code_coverage is false' do
@@ -136,7 +136,7 @@ RSpec.describe Resolvers::NamespaceProjectsResolver, feature_category: :groups_a
       has_vulnerabilities: has_vulnerabilities,
       sort: sort,
       search: nil,
-      ids: nil,
+      ids: ids,
       has_code_coverage: has_code_coverage,
       compliance_framework_filters: compliance_framework_filters,
       sbom_component_id: sbom_component_id

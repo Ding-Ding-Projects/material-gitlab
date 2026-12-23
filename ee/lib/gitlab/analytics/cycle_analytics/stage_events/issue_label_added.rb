@@ -14,7 +14,7 @@ module Gitlab
           end
 
           def html_description(options)
-            s_("CycleAnalyticsEvent|%{label_reference} label was added to the issue") % { label_reference: options.fetch(:label_html) }
+            format(s_("CycleAnalyticsEvent|%{label_reference} label was added to the issue"), label_reference: options.fetch(:label_html))
           end
 
           def object_type

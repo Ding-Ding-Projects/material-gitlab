@@ -74,7 +74,8 @@ RSpec.shared_examples 'accept create package tag request' do |status:|
 
     context 'with already existing tag' do
       let_it_be(:package2, freeze: false) do
-        create(:npm_package, project: project, name: package.name, version: '5.5.55')
+        create(:npm_package, project: project, name: package.name, version: '5.5.55',
+          without_package_files: true)
       end
 
       let_it_be(:tag, freeze: false) { create(:packages_tag, package: package2, name: tag_name) }
@@ -93,6 +94,18 @@ RSpec.shared_examples 'accept create package tag request' do |status:|
         subject
 
         expect(response.body).to be_empty
+      end
+    end
+
+    context 'with tag already on the package' do
+      let_it_be(:tag, freeze: false) { create(:packages_tag, package: package, name: tag_name) }
+
+      it_behaves_like 'returning response status', :no_content
+      it_behaves_like 'does not enqueue a worker to sync a npm metadata cache'
+
+      it 'keeps the existing tag' do
+        expect { subject }.to not_change { Packages::Tag.count }
+        expect(package.reload.tags).to eq([tag])
       end
     end
 
@@ -167,7 +180,7 @@ RSpec.shared_examples 'accept delete package tag request' do |status:|
     end
 
     context 'with tag from other package' do
-      let(:package2) { create(:npm_package, project: project) }
+      let(:package2) { create(:npm_package, project: project, without_package_files: true) }
       let(:package_tag) { create(:packages_tag, package: package2) }
 
       it_behaves_like 'returning response status', :not_found
@@ -181,6 +194,7 @@ RSpec.shared_examples 'accept delete package tag request' do |status:|
       end
 
       it_behaves_like 'returning response status with error', status: :bad_request, error: 'Record invalid'
+      it_behaves_like 'does not enqueue a worker to sync a npm metadata cache'
     end
   end
 

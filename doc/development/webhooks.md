@@ -1,5 +1,5 @@
 ---
-stage: Create
+stage: GitLab Dedicated
 group: Import
 info: Any user with at least the Maintainer role can merge updates to this content. For details, see <https://docs.gitlab.com/development/development_processes/#development-guidelines-review>.
 description: Development guidelines for webhooks
@@ -59,8 +59,7 @@ To add webhook support for a resource:
 1. Add [documentation of the webhook](../user/project/integrations/webhook_events.md).
 1. Add REST API support:
    1. Update `API::ProjectHooks`, `API::GroupHooks`, and `API::SystemHooks` to support the argument.
-   1. Update `API::Entities::ProjectHook` and `API::Entities::GroupHook` to support the new field.
-      (System hook use the generic `API::Entities::Hook`).
+   1. Update `API::Entities::ProjectHook`, `API::Entities::GroupHook`, and `API::Entities::SystemHook` to support the new field.
    1. Update API documentation for [project webhooks](../api/project_webhooks.md), [group webhooks](../api/group_webhooks.md), and [system hooks](../api/system_hooks.md).
 
 ### Decision: Project, group, and system webhooks
@@ -116,9 +115,10 @@ When the method is called on:
   group's ancestor groups will
   [also execute](https://gitlab.com/gitlab-org/gitlab/-/blob/6d915390b0b9e1842d7ceba97af2db1ac7f76f65/ee/app/models/ee/group.rb#L826-829).
 
-Building a payload can be expensive because it generally requires that we load more records from the database,
-so check `#has_active_hooks?` on the project before triggering the webhook
-(support for a similar method for groups is tracked in [issue #517890](https://gitlab.com/gitlab-org/gitlab/-/issues/517890)).
+Building a payload is expensive because it generally requires loading more records from the database,
+so check `#has_active_hooks?` on the project or group before triggering the webhook.
+Group webhooks and `Group#has_active_hooks?` are EE-only; refactoring remaining call sites to use the
+method is tracked in [issue #517890](https://gitlab.com/gitlab-org/gitlab/-/issues/517890).
 
 The method returns `true` if either:
 
@@ -151,6 +151,38 @@ SystemHooksService.new.execute_hooks_for(user, :create)
 ```
 
 You need to update `SystemHooksService` to have it build data for the resource.
+
+System hooks run only for events in their own organization. `execute_hooks_for` resolves the organization from the model.
+If you call `SystemHooksService#execute_hooks` directly, pass the `organization:` of the event:
+
+```ruby
+SystemHooksService.new.execute_hooks(payload, :member_approval_hooks, organization: project.organization)
+```
+
+Data isolation does not scope the `web_hooks` table, because the table has more than one sharding key.
+Any code that finds, lists, checks for, or delivers system hooks must filter by organization.
+To test the filter, use the shared examples in
+`spec/support/shared_examples/web_hooks/system_hook_organization_isolation_shared_examples.rb`.
+Each example needs an `organization` and one method that runs the code path:
+
+| Shared example | Method to define |
+| -------------- | ---------------- |
+| `system hook delivery scoped to the organization` | `execute_system_hooks` |
+| `system hook presence check scoped to the organization` | `system_hooks_active?` |
+| `system hook listing scoped to the organization` | `listed_system_hook_ids` |
+| `system hook lookup scoped to the organization` | `request_system_hook(hook)` |
+
+For example, in a request spec with the `:with_current_organization` metadata:
+
+```ruby
+it_behaves_like 'system hook lookup scoped to the organization' do
+  let(:organization) { current_organization }
+
+  def request_system_hook(hook)
+    get api("/hooks/#{hook.id}", admin, admin_mode: true)
+  end
+end
+```
 
 ### Trigger with accurate payloads
 
@@ -199,6 +231,14 @@ The attributes in `#hook_attrs` must be defined with static keys. The method mus
 a specific set of attributes and not just the attributes returned by `#attributes` or `#as_json`.
 Otherwise, all future attributes of the model will be included in webhook payloads
 (see [issue 440384](https://gitlab.com/gitlab-org/gitlab/-/issues/440384)).
+
+For objects with many attributes, or attributes that need computed or derived values, `#hook_attrs`
+should delegate to a `Gitlab::HookData::<X>Builder` class under `lib/gitlab/hook_data/`, subclassing
+`Gitlab::HookData::BaseBuilder`. The builder declares `self.safe_hook_attributes`, an allowlist of
+permitted attribute names, and slices the object's `#attributes` hash down to that allowlist before
+merging in computed fields. This keeps the static-keys guarantee from
+[issue 440384](https://gitlab.com/gitlab-org/gitlab/-/issues/440384) while avoiding a fully hand-written
+hash literal. See `lib/gitlab/hook_data/issue_builder.rb` for an example.
 
 A module or class in `Gitlab::DataBuilder::` should compose the full payload. The full payload usually
 includes associated objects.
@@ -272,7 +312,7 @@ A [JSON schema](https://json-schema.org) description of the above:
     },
     "action": {
       "type": "string",
-      "description": "A domain-specific verb of what just happened to the object, using present tense. Examples: create, revoke",
+      "description": "A domain-specific verb of what just happened to the object, using present tense. Examples: create, revoke"
     },
     "object_attributes": {
       "type": "object",
@@ -391,6 +431,39 @@ Breaking changes include:
 
 If the value of a property other than `"object_kind"` or `"action"` must change, for example due
 to feature removal, set the value to `null`, `{}`, or `[]` rather than remove the property.
+
+## Webhook execution safety
+
+Webhook delivery is protected by three mechanisms applied automatically inside `WebHookService`.
+
+### Auto-disabling
+
+After more than 3 consecutive failures (that is, on the 4th failure), a hook is temporarily disabled
+with exponential backoff (starting at 1 minute, doubling up to a 1-day cap) until it succeeds or
+reaches 40 total failures, at which point it is permanently disabled. `WebHookService` checks
+`hook.executable?` before sending a request.
+Auto-disabling is enabled for `ProjectHook`, and for `GroupHook` in EE, behind the
+`auto_disabling_web_hooks` feature flag.
+
+### Rate limiting
+
+Webhook calls are throttled per root namespace through `Gitlab::ApplicationRateLimiter` (limit key
+`:web_hook_calls`). `SystemHook` and `ServiceHook` (integration webhooks) are excluded from rate
+limiting. Enqueueing of `Integrations::ExecuteWorker` jobs is limited separately, through
+`Integrations::ExecutionBudget` and the `:integration_executions` and
+`:integration_executions_datadog` limit keys.
+
+### Recursion detection
+
+A UUID identifies the request chain. GitLab sends it as a header on each outgoing webhook request,
+and reads it back from the incoming request's headers if that call triggers the GitLab API.
+The set of hook IDs triggered in a chain is cached in Redis for 30 minutes. A request is blocked
+if the hook already appears earlier in the same chain, or if the chain has already triggered
+100 or more hooks, to prevent a webhook that calls back into the GitLab API from looping
+indefinitely.
+
+When adding a new webhook type, these protections apply automatically and need no extra code. When
+changing webhook execution or delivery behavior, preserve these checks.
 
 ## Testing
 

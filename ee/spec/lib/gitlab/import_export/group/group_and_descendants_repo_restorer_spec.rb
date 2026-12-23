@@ -10,7 +10,7 @@ RSpec.describe Gitlab::ImportExport::Group::GroupAndDescendantsRepoRestorer do
   let(:tree_restorer) { instance_double(Gitlab::ImportExport::Group::TreeRestorer) }
   let(:groups_mapping) { { 100 => group, 200 => subgroup } }
 
-  subject { described_class.new(group: group, shared: shared, tree_restorer: tree_restorer) }
+  subject(:restorer) { described_class.new(group: group, shared: shared, tree_restorer: tree_restorer) }
 
   before do
     allow(tree_restorer).to receive(:groups_mapping).and_return(groups_mapping)
@@ -23,27 +23,27 @@ RSpec.describe Gitlab::ImportExport::Group::GroupAndDescendantsRepoRestorer do
 
     it 'imports the group and subgroups wiki repo and returns true' do
       group_bundle_path = Gitlab::ImportExport.group_wiki_repo_bundle_full_path(shared, 100)
-      expect_next_instance_of(Gitlab::ImportExport::RepoRestorer, importable: group.wiki, shared: shared, path_to_bundle: group_bundle_path) do |restorer|
-        expect(restorer).to receive(:restore).and_return(true)
+      expect_next_instance_of(Gitlab::ImportExport::RepoRestorer, importable: group.wiki, shared: shared, path_to_bundle: group_bundle_path) do |repo_restorer|
+        expect(repo_restorer).to receive(:restore).and_return(true)
       end
 
       subgroup_bundle_path = Gitlab::ImportExport.group_wiki_repo_bundle_full_path(shared, 200)
-      expect_next_instance_of(Gitlab::ImportExport::RepoRestorer, importable: subgroup.wiki, shared: shared, path_to_bundle: subgroup_bundle_path) do |restorer|
-        expect(restorer).to receive(:restore).and_return(true)
+      expect_next_instance_of(Gitlab::ImportExport::RepoRestorer, importable: subgroup.wiki, shared: shared, path_to_bundle: subgroup_bundle_path) do |repo_restorer|
+        expect(repo_restorer).to receive(:restore).and_return(true)
       end
 
-      expect(subject.restore).to be true
+      expect(restorer.restore).to be true
     end
 
     context 'if any of the wiki imports fails' do
       it 'returns false and stops importing other groups' do
-        expect_next_instance_of(Gitlab::ImportExport::RepoRestorer, hash_including(importable: group.wiki)) do |restorer|
-          expect(restorer).to receive(:restore).and_return(false)
+        expect_next_instance_of(Gitlab::ImportExport::RepoRestorer, hash_including(importable: group.wiki)) do |repo_restorer|
+          expect(repo_restorer).to receive(:restore).and_return(false)
         end
 
         expect(Gitlab::ImportExport::RepoRestorer).not_to receive(:new).with(hash_including(importable: subgroup.wiki))
 
-        expect(subject.restore).to be false
+        expect(restorer.restore).to be false
       end
     end
 
@@ -54,7 +54,7 @@ RSpec.describe Gitlab::ImportExport::Group::GroupAndDescendantsRepoRestorer do
         expect(Gitlab::ImportExport::RepoRestorer).to receive(:new).and_call_original
         expect(Gitlab::ImportExport::RepoRestorer).not_to receive(:new).with(hash_including(importable: subgroup.wiki))
 
-        expect(subject.restore).to be true
+        expect(restorer.restore).to be true
       end
     end
 
@@ -64,7 +64,7 @@ RSpec.describe Gitlab::ImportExport::Group::GroupAndDescendantsRepoRestorer do
       it 'does not try to import wikis and returns true' do
         expect(Gitlab::ImportExport::RepoRestorer).not_to receive(:new)
 
-        expect(subject.restore).to be true
+        expect(restorer.restore).to be true
       end
     end
   end
@@ -75,7 +75,7 @@ RSpec.describe Gitlab::ImportExport::Group::GroupAndDescendantsRepoRestorer do
 
       expect(Gitlab::ImportExport::RepoRestorer).not_to receive(:new)
 
-      expect(subject.restore).to be true
+      expect(restorer.restore).to be true
     end
   end
 end

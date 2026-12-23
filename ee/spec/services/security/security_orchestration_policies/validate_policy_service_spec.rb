@@ -240,21 +240,29 @@ RSpec.describe Security::SecurityOrchestrationPolicies::ValidatePolicyService, f
           end
         end
       end
+
+      context 'when policy has no rules' do
+        let(:rules) { [] }
+
+        it { expect(result[:status]).to eq(:success) }
+      end
     end
 
     shared_examples 'checks if required approvals exceed eligible approvers' do
       context "when policy_type is approval_policy" do
         let(:policy_type) { 'approval_policy' }
-        let(:user) { create(:user) }
+        let_it_be(:user) { create(:user) }
 
-        before do
+        before_all do
           ::Gitlab::Database.allow_cross_joins_across_databases(url:
             "https://gitlab.com/gitlab-org/gitlab/-/issues/422405") do
             container.users.delete_all
           end
 
           container.add_developer(user)
+        end
 
+        before do
           policy[:actions] = [action]
         end
 
@@ -354,16 +362,12 @@ RSpec.describe Security::SecurityOrchestrationPolicies::ValidatePolicyService, f
 
         context 'with group_approvers' do
           let_it_be(:other_user) { create(:user) }
-          let(:group) { create(:group) }
+          let_it_be(:group) { create(:group, developers: other_user) }
           let(:action) do
             {
               type: 'require_approval',
               group_approvers: [group.name]
             }
-          end
-
-          before do
-            group.add_developer(other_user)
           end
 
           context 'with exceeding approvals_required' do
@@ -483,8 +487,8 @@ RSpec.describe Security::SecurityOrchestrationPolicies::ValidatePolicyService, f
         end
 
         context 'with compound approvals' do
-          let(:group) { create(:group) }
-          let(:other_user) { create(:user) }
+          let_it_be(:group) { create(:group, developers: user) }
+          let_it_be(:other_user) { create(:user) }
           let(:action) do
             {
               type: 'require_approval',
@@ -493,8 +497,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::ValidatePolicyService, f
             }
           end
 
-          before do
-            group.add_developer(user)
+          before_all do
             container.add_developer(other_user)
           end
 
@@ -622,6 +625,132 @@ RSpec.describe Security::SecurityOrchestrationPolicies::ValidatePolicyService, f
           it { expect(result[:status]).to eq(:error) }
           it { expect(result[:details]).to match_array(['Cadence is invalid']) }
         end
+      end
+    end
+
+    shared_examples 'checks business_logic scan actions' do
+      let(:rule) { { type: 'schedule', branches: ['master'], cadence: '0 0 * * *' } }
+      let(:policy) do
+        { type: policy_type, name: name, enabled: enabled, rules: rules, actions: [{ scan: 'business_logic' }] }
+      end
+
+      let(:unavailable_message) { 'Business logic scans are not available for this project or group' }
+
+      before do
+        stub_saas_features(gitlab_com_subscriptions: true)
+        stub_feature_flags(bl_security_analyzer: container.root_ancestor)
+        stub_licensed_features(business_logic: true, ai_features: true)
+        # The flow is beta, so the top-level group must opt in to beta features.
+        container.root_ancestor.namespace_settings.update!(experiment_features_enabled: true)
+      end
+
+      context 'when the analyzer is available for a schedule rule' do
+        it { expect(result[:status]).to eq(:success) }
+      end
+
+      context 'when the bl_security_analyzer feature flag is disabled' do
+        before do
+          stub_feature_flags(bl_security_analyzer: false)
+        end
+
+        it { expect(result[:status]).to eq(:error) }
+        it { expect(result[:details]).to match_array([unavailable_message]) }
+
+        it_behaves_like 'sets validation errors', field: :actions,
+          message: 'Business logic scans are not available for this project or group'
+        it_behaves_like 'checks only if policy is enabled'
+      end
+
+      context 'when business_logic follows another action and the flag is disabled' do
+        let(:policy) do
+          { type: policy_type, name: name, enabled: enabled, rules: rules,
+            actions: [{ scan: 'sast' }, { scan: 'business_logic' }] }
+        end
+
+        before do
+          stub_feature_flags(bl_security_analyzer: false)
+        end
+
+        it { expect(result[:details]).to match_array([unavailable_message]) }
+      end
+
+      context 'when an action is malformed' do
+        let(:policy) do
+          { type: policy_type, name: name, enabled: enabled, rules: rules,
+            actions: ['sast', nil, { scan: 'business_logic' }] }
+        end
+
+        before do
+          stub_feature_flags(bl_security_analyzer: false)
+        end
+
+        it 'skips it and still checks the business_logic action' do
+          expect(result[:details]).to match_array([unavailable_message])
+        end
+      end
+
+      context 'when not on GitLab.com, even with the flag on' do
+        before do
+          stub_saas_features(gitlab_com_subscriptions: false)
+        end
+
+        it { expect(result[:status]).to eq(:error) }
+        it { expect(result[:details]).to match_array([unavailable_message]) }
+      end
+
+      context 'when the business_logic license is not available' do
+        before do
+          stub_licensed_features(business_logic: false)
+        end
+
+        it { expect(result[:status]).to eq(:error) }
+        it { expect(result[:details]).to match_array([unavailable_message]) }
+      end
+
+      context 'when the top-level group has not opted in to beta features' do
+        before do
+          container.root_ancestor.namespace_settings.update!(experiment_features_enabled: false)
+        end
+
+        it { expect(result[:status]).to eq(:error) }
+        it { expect(result[:details]).to match_array([unavailable_message]) }
+      end
+
+      context 'when a rule is a pipeline rule' do
+        let(:rules) { [rule, { type: 'pipeline', branches: ['master'] }] }
+
+        it { expect(result[:status]).to eq(:error) }
+
+        it_behaves_like 'sets validation errors', field: :rules,
+          message: 'Business logic scans can only be used with schedule rules'
+      end
+
+      context 'when a schedule rule fires more than once a day' do
+        let(:rules) { [rule.merge(cadence: '0 * * * *')] }
+
+        it { expect(result[:status]).to eq(:error) }
+
+        it_behaves_like 'sets validation errors', field: :rules,
+          message: 'Business logic scans can run at most once a day. Set a fixed minute and hour in the cadence.'
+      end
+
+      context 'when the policy has more than one schedule rule' do
+        let(:rules) { [rule, { type: 'schedule', branches: ['master'], cadence: '0 4 * * *' }] }
+
+        it { expect(result[:status]).to eq(:error) }
+
+        it_behaves_like 'sets validation errors', field: :rules,
+          message: 'Business logic scans can only be used with one schedule rule'
+      end
+
+      context 'when the policy is being removed' do
+        let(:operation) { :remove }
+
+        before do
+          stub_feature_flags(bl_security_analyzer: false)
+        end
+
+        it { expect(result[:status]).to eq(:success) }
       end
     end
 
@@ -1125,6 +1254,162 @@ RSpec.describe Security::SecurityOrchestrationPolicies::ValidatePolicyService, f
       it { expect(result[:status]).to eq(:success) }
     end
 
+    context 'when the policy is a dependency firewall policy with a package_version rule' do
+      let_it_be(:container) { create(:project) }
+
+      let(:policy_type) { 'dependency_firewall_policy' }
+      let(:rules) { [{ type: 'package_version', denied: [{ name: 'lodash', version: version }] }] }
+
+      context 'when the version is exact, a valid range or a valid wildcard' do
+        where(:version) do
+          ['4.17.20', 'v1.2.3', '1.0.0-SNAPSHOT', '1.x-dev', '>=1.0.0 <2.0.0', '= 1.2.3', '>=1.0.0 <=1.0.0',
+            '>=1.0.0-final <1.0.0', '>=1.0.2, <=1.0.5', '>=1.0.2,<=1.0.5', '>=1.0.0 , <2.0.0',
+            '*', '1.*', '1.3.*', 'v1.*']
+        end
+
+        with_them do
+          it { expect(result[:status]).to eq(:success) }
+        end
+      end
+
+      context 'when the version is not a string' do
+        let(:version) { 1.2 }
+
+        it { expect(result[:status]).to eq(:success) }
+      end
+
+      context 'when a denied entry is not a hash' do
+        let(:rules) { [{ type: 'package_version', denied: denied }] }
+
+        where(:denied) { [[['lodash']], ['lodash'], [[nil]]] }
+
+        with_them do
+          it { expect(result[:status]).to eq(:success) }
+        end
+      end
+
+      context 'when the version is invalid' do
+        where(:version) do
+          ['', '>=', '<1.0.0 || >=2.0.0', '^1.2.0', '!=1.5.0', '1.0.0 - 2.0.0',
+            '1.x', '=1.x', '>=1.X.0 <2.0.0', '=x', '>=dev-master', '>=1.0.2,', '>=1.0.2,,<=1.0.5', ',>=1.0.2',
+            '1.0.2,1.0.5', '=1.x,<2.0.0', '1.*.3', '1.3*', '*.3', '1..*', '1.x.*', '**', 'v*', '>=1.*', '1.* <2.0.0']
+        end
+
+        with_them do
+          it { expect(result[:status]).to eq(:error) }
+
+          it_behaves_like 'sets validation errors',
+            message: 'Invalid package version. Use an exact version, such as 4.17.20, a wildcard at the end, ' \
+              'such as 1.*, or <, <=, >, >=, or = comparisons separated by spaces or commas, such as >=1.0.0 <2.0.0.'
+        end
+      end
+
+      context 'when a package type cannot read the range' do
+        where(:version) do
+          ['<2.0rc1', '<1.0.post1', '<2.32.0.dev0', '<7.0.0.rc1', '<2.0.0.RELEASE', '>=1.0~', '>2.0.0.RELEASE <1.0.0']
+        end
+
+        with_them do
+          it { expect(result[:status]).to eq(:error) }
+
+          it_behaves_like 'sets validation errors',
+            message: 'Invalid package version range. Use plain version numbers that every package type can read, ' \
+              'such as >=1.0.0 <2.0.0.'
+        end
+      end
+
+      context 'when the range can never match' do
+        where(:version) do
+          ['>2.0.0 <1.0.0', '>=1.0.0 <1.0.0', '>1.0.0 <=1.0.0', '=1.0.0 =2.0.0', '>2.0.0, <1.0.0']
+        end
+
+        with_them do
+          it { expect(result[:status]).to eq(:error) }
+
+          it_behaves_like 'sets validation errors',
+            message: 'A package version range can never match. Check that all of its comparisons can be true at once.'
+        end
+      end
+
+      context 'when a later entry or rule is invalid' do
+        where(:rules) do
+          [
+            [[{ type: 'package_version', denied: [{ name: 'lodash', version: '4.17.20' }, { name: 'redis', version: '^1.2.0' }] }]],
+            [[{ type: 'license', denied: [{ name: 'MIT' }] }, { type: 'package_version', denied: [{ name: 'redis', version: '1.*.3' }] }]],
+            [[{ type: 'package_version', denied: [{ name: 'lodash', version: '4.17.20' }], allowed: [{ name: 'redis', version: '^1.2.0' }] }]],
+            [[{ type: 'package_version', allowed: [{ name: 'redis', version: '>2.0.0 <1.0.0' }] }]]
+          ]
+        end
+
+        with_them do
+          it { expect(result[:status]).to eq(:error) }
+        end
+      end
+
+      context 'when an allowed entry is valid' do
+        let(:rules) { [{ type: 'package_version', allowed: [{ name: 'lodash', version: '>=4.17.21 <5.0.0' }] }] }
+
+        it { expect(result[:status]).to eq(:success) }
+      end
+
+      context 'when an entry has exceptions' do
+        where(:list, :exceptions, :status) do
+          :denied  | ['4.17.21', 'v4.17.22', '1.x-dev'] | :success
+          :allowed | ['4.17.21']                        | :success
+          :denied  | [4.17, nil, { version: '1.x' }]    | :success
+          :denied  | '1.x'                              | :error
+          :denied  | ['4.17.21', '1.x']                 | :error
+          :allowed | ['4.*']                            | :error
+          :allowed | ['>=4.17.21']                      | :error
+          :denied  | ['4.17.21 4.17.22']                | :error
+          :denied  | ['']                               | :error
+        end
+
+        with_them do
+          let(:rules) { [{ type: 'package_version', list => [{ name: 'lodash', version: '4.*', exceptions: exceptions }] }] }
+
+          it { expect(result[:status]).to eq(status) }
+        end
+
+        context 'when an exception is invalid' do
+          let(:rules) { [{ type: 'package_version', allowed: [{ name: 'lodash', version: '4.*', exceptions: ['4.*'] }] }] }
+
+          it_behaves_like 'sets validation errors',
+            message: 'Invalid package version exception. Use an exact version, such as 4.17.21.'
+        end
+      end
+
+      context 'when the policy is being removed' do
+        let(:operation) { :remove }
+
+        where(:version) { ['^1.2.0', '>2.0.0 <1.0.0'] }
+
+        with_them do
+          it { expect(result[:status]).to eq(:success) }
+        end
+      end
+
+      context 'when dependency_firewall_package_version is disabled' do
+        let(:version) { '^1.2.0' }
+
+        before do
+          stub_feature_flags(dependency_firewall_package_version: false)
+        end
+
+        it { expect(result[:status]).to eq(:success) }
+      end
+
+      context 'when another rule type uses the same version string' do
+        let(:rules) { [{ type: 'license', denied: [{ name: 'MIT', version: '>=' }] }] }
+
+        it { expect(result[:status]).to eq(:success) }
+      end
+
+      it_behaves_like 'checks only if policy is enabled' do
+        let(:version) { '>=' }
+      end
+    end
+
     context 'when project or namespace is not provided' do
       let_it_be(:container) { nil }
 
@@ -1141,6 +1426,17 @@ RSpec.describe Security::SecurityOrchestrationPolicies::ValidatePolicyService, f
       it_behaves_like 'checks pipeline execution schedule policy branches limit'
       it_behaves_like 'checks pipeline execution schedule policy time_window'
       it_behaves_like 'checks merge request approval policy action limit'
+
+      context 'with a business_logic scan action' do
+        let(:rule) { { type: 'schedule', branches: ['master'], cadence: '0 0 * * *' } }
+        let(:policy) do
+          { type: policy_type, name: name, enabled: enabled, rules: rules, actions: [{ scan: 'business_logic' }] }
+        end
+
+        it 'rejects the action because there is no container to check the analyzer for' do
+          expect(result[:details]).to match_array(['Business logic scans are not available for this project or group'])
+        end
+      end
     end
 
     context 'when project is provided' do
@@ -1185,6 +1481,13 @@ RSpec.describe Security::SecurityOrchestrationPolicies::ValidatePolicyService, f
 
         before_all do
           container.protected_branches.create!(name: 'master')
+        end
+
+        # Business logic scans need a top-level group that opts in to beta features.
+        context 'when the project is in a group' do
+          let_it_be(:container, freeze: false) { create(:project, :repository, group: create(:group)) }
+
+          it_behaves_like 'checks business_logic scan actions'
         end
 
         it_behaves_like 'checks policy type'
@@ -1303,6 +1606,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::ValidatePolicyService, f
       it_behaves_like 'checks if vulnerability_age is valid'
       it_behaves_like 'checks if security_report_time_window is valid'
       it_behaves_like 'checks scan execution policy action limit'
+      it_behaves_like 'checks business_logic scan actions'
       it_behaves_like 'checks scan execution policy schedule limit'
       it_behaves_like 'checks pipeline execution schedule policy schedule limit'
       it_behaves_like 'checks scheduled pipeline execution policies per project limit'
@@ -1368,7 +1672,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::ValidatePolicyService, f
         context 'with CSP namespace functionality' do
           include Security::PolicyCspHelpers
 
-          let(:container) { create(:group) }
+          let_it_be_with_refind(:container) { create(:group) }
           let_it_be(:csp_group) { create(:group) }
           let_it_be(:csp_framework_1) { create(:compliance_framework, namespace: csp_group) }
           let_it_be(:csp_framework_2) { create(:compliance_framework, namespace: csp_group, name: 'CSP SOX') }
@@ -1376,8 +1680,8 @@ RSpec.describe Security::SecurityOrchestrationPolicies::ValidatePolicyService, f
           let_it_be(:invalid_group) { create(:group) }
           let_it_be(:invalid_framework) { create(:compliance_framework, namespace: invalid_group) }
 
-          let!(:framework_1) { create(:compliance_framework, namespace: container.root_ancestor) }
-          let!(:framework_2) { create(:compliance_framework, namespace: container.root_ancestor, name: 'SOX') }
+          let_it_be(:framework_1) { create(:compliance_framework, namespace: container.root_ancestor) }
+          let_it_be(:framework_2) { create(:compliance_framework, namespace: container.root_ancestor, name: 'SOX') }
 
           before do
             stub_csp_group(csp_group)
@@ -1415,7 +1719,7 @@ RSpec.describe Security::SecurityOrchestrationPolicies::ValidatePolicyService, f
 
           context 'when CSP namespace is different from current namespace' do
             context 'when CSP namespace has no compliance frameworks' do
-              let(:empty_csp_group) { create(:group) }
+              let_it_be(:empty_csp_group) { create(:group) }
 
               before do
                 stub_csp_group(empty_csp_group)
@@ -1483,6 +1787,53 @@ RSpec.describe Security::SecurityOrchestrationPolicies::ValidatePolicyService, f
               end
             end
           end
+        end
+      end
+    end
+
+    context 'with a dependency firewall policy' do
+      let_it_be(:dfw_project) { create(:project) }
+
+      let(:container) { dfw_project }
+      let(:policy_type) { 'dependency_firewall_policy' }
+
+      context 'when dependency_firewall_access is enabled' do
+        it { expect(result[:status]).to eq(:success) }
+      end
+
+      context 'when dependency_firewall_access is disabled' do
+        before do
+          stub_feature_flags(dependency_firewall_access: false)
+        end
+
+        it 'rejects the policy type', :aggregate_failures do
+          expect(result[:status]).to eq(:error)
+          expect(result[:details]).to match_array(['Invalid policy type'])
+        end
+
+        context 'when the policy is disabled' do
+          let(:enabled) { false }
+
+          it 'rejects the policy type', :aggregate_failures do
+            expect(result[:status]).to eq(:error)
+            expect(result[:details]).to match_array(['Invalid policy type'])
+          end
+        end
+
+        context 'when removing the policy' do
+          let(:operation) { :remove }
+
+          it 'rejects the policy type', :aggregate_failures do
+            expect(result[:status]).to eq(:error)
+            expect(result[:details]).to match_array(['Invalid policy type'])
+          end
+        end
+
+        context 'with a disabled policy of another type' do
+          let(:policy_type) { 'scan_execution_policy' }
+          let(:enabled) { false }
+
+          it { expect(result[:status]).to eq(:success) }
         end
       end
     end

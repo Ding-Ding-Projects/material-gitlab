@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Projects > Usage quotas', :js, feature_category: :consumables_cost_management do
+RSpec.describe 'Projects > Usage quotas', :js, feature_category: :usage_visibility do
   let_it_be_with_reload(:user) { create(:user) }
   let_it_be_with_reload(:group) { create(:group) }
   let_it_be_with_reload(:project) { create(:project, group: group) }

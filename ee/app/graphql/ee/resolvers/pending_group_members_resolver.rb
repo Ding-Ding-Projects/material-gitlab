@@ -7,7 +7,7 @@ module EE
 
       authorizes_object!
 
-      authorize :admin_group_member
+      authorize :read_group_member_invite
 
       alias_method :group, :object
 

@@ -1,7 +1,11 @@
 import { defineStore } from 'pinia';
+import { HTTP_STATUS_TOO_MANY_REQUESTS } from '@gitlab/frontend-utils';
 import Api from '~/api';
 import { states } from '../../constants/show';
 import { parseUserIds, stringifyUserIds } from '../utils';
+
+const savedUserIds = (userList) =>
+  userList?.user_xids?.length > 0 ? parseUserIds(userList.user_xids) : [];
 
 export const useUserListShow = defineStore('userListShow', {
   state() {
@@ -11,6 +15,7 @@ export const useUserListShow = defineStore('userListShow', {
       userListIid: '',
       userIds: [],
       userList: null,
+      errorMessage: '',
     };
   },
   actions: {
@@ -20,7 +25,7 @@ export const useUserListShow = defineStore('userListShow', {
     },
     receiveSuccess(data) {
       this.state = states.SUCCESS;
-      this.userIds = data.user_xids?.length > 0 ? parseUserIds(data.user_xids) : [];
+      this.userIds = savedUserIds(data);
       this.userList = data;
     },
     async fetchUserList() {
@@ -55,7 +60,13 @@ export const useUserListShow = defineStore('userListShow', {
           user_xids: stringifyUserIds(this.userIds),
         });
         this.receiveSuccess(response.data);
-      } catch {
+      } catch (error) {
+        // The add or remove changed userIds before the request, so we restore the saved list
+        this.userIds = savedUserIds(this.userList);
+        this.errorMessage =
+          error?.response?.status === HTTP_STATUS_TOO_MANY_REQUESTS
+            ? (error.response.data?.message?.error ?? '')
+            : '';
         this.state = states.ERROR;
       }
     },

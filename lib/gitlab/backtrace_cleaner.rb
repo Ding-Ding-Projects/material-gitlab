@@ -21,7 +21,7 @@ module Gitlab
       lib/gitlab/sidekiq_middleware/
       lib/gitlab/sidekiq_status/
       lib/gitlab/tracing/
-      lib/gitlab/webpack/dev_server_middleware.rb
+      lib/gitlab/rspack/dev_server_middleware.rb
     ].freeze
 
     IGNORED_BACKTRACES_REGEXP = Regexp.union(IGNORE_BACKTRACES).freeze

@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: デプロイキーAPI
 ---
 
@@ -50,7 +50,7 @@ GitLabインスタンスの全プロジェクトにわたるすべてのデプ�
 GET /deploy_keys
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性   | 型     | 必須 | 説明           |
 |:------------|:---------|:---------|:----------------------|
@@ -143,7 +143,7 @@ GitLabインスタンスのデプロイキーを作成します。このエン�
 POST /deploy_keys
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性     | 型     | 必須 | 説明                                                                                                                       |
 |:--------------|:---------|:---------|:----------------------------------------------------------------------------------------------------------------------------------|
@@ -234,7 +234,7 @@ curl --request GET \
 GET /users/:id_or_username/project_deploy_keys
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性          | 型   | 必須 | 説明                                                        |
 |------------------- |--------|----------|------------------------------------------------------------------- |
@@ -293,7 +293,7 @@ curl --request GET \
 GET /projects/:id/deploy_keys/:key_id
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性 | 型 | 必須 | 説明 |
 | --------- | ---- | -------- | ----------- |

@@ -188,18 +188,22 @@ describe('Test coverage table component', () => {
   });
 
   describe('clear all', () => {
-    it('resets projects when using clear all', async () => {
-      createComponent({ mountFn: mount });
+    describe('with all projects selected', () => {
+      beforeEach(async () => {
+        createComponent({ mountFn: mount });
 
-      await clickSelectAllProjects();
+        await clickSelectAllProjects();
+      });
 
-      expect(findTable().exists()).toBe(true);
+      it('resets projects on clear all', async () => {
+        expect(findTable().exists()).toBe(true);
 
-      findProjectsDropdown().vm.$emit('reset-all-projects', []);
+        findProjectsDropdown().vm.$emit('reset-all-projects', []);
 
-      await waitForPromises();
+        await waitForPromises();
 
-      expect(findTable().exists()).toBe(false);
+        expect(findTable().exists()).toBe(false);
+      });
     });
   });
 });

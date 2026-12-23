@@ -16,7 +16,7 @@ RSpec.describe BatchedGitRefUpdates::CleanupSchedulerService, feature_category: 
     it 'schedules ProjectCleanupWorker for each project in pending BatchedGitRefUpdates::Deletion' do
       project_ids = []
       expect(BatchedGitRefUpdates::ProjectCleanupWorker)
-        .to receive(:bulk_perform_async_with_contexts) do |deletions, arguments_proc:, context_proc:| # rubocop:disable Lint/UnusedBlockArgument
+        .to receive(:bulk_perform_async_with_contexts) do |deletions, arguments_proc:, context_proc:| # rubocop:disable Lint/UnusedBlockArgument -- block signature must match the stubbed method's keyword arguments
         project_ids += deletions.map(&arguments_proc)
       end
 

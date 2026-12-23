@@ -10,7 +10,7 @@ describe('CI/CD helpers', () => {
     ${{ CatA: [Yml('test'), Yml('node')], CatB: [Yml('test')] }}   | ${'asd'}   | ${[]}
     ${[]}                                                          | ${'x'}     | ${[]}
   `(
-    'returns filtered list with correct categories when search term is $searchTerm',
+    'returns filtered list with correct categories for search term $searchTerm',
     ({ allItems, searchTerm, result }) => {
       expect(filterItems(allItems, searchTerm)).toEqual(result);
     },

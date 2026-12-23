@@ -47,9 +47,9 @@ RSpec.describe Projects::BlobController, feature_category: :source_code_manageme
         context 'and the file is valid' do
           let(:path) { 'README.md' }
 
-          it 'renders the blob with a signature container', :aggregate_failures do
+          it 'renders the blob without a signature container', :aggregate_failures do
             expect(response).to have_gitlab_http_status(:ok)
-            expect(response.body).to have_css('.js-signature-container')
+            expect(response.body).to have_no_css('.js-signature-container')
           end
 
           context 'and the ref_type is valid' do
@@ -81,8 +81,8 @@ RSpec.describe Projects::BlobController, feature_category: :source_code_manageme
           let(:path) { 'invalid-path.rb' }
 
           it 'redirects' do
-            expect(subject)
-                .to redirect_to("/#{project.full_path}/-/tree/master")
+            expect(controller)
+                .to redirect_to("/#{project.full_path}/-/tree/master?ref_type=heads")
           end
         end
       end
@@ -93,7 +93,7 @@ RSpec.describe Projects::BlobController, feature_category: :source_code_manageme
         it { is_expected.to respond_with(:not_found) }
       end
 
-      context 'wrong sha ref, valid file' do
+      context 'with wrong sha ref, valid file' do
         let(:id) { '0000000000000000000000000000000000000000/README.md' }
 
         it { is_expected.to respond_with(:not_found) }
@@ -102,27 +102,27 @@ RSpec.describe Projects::BlobController, feature_category: :source_code_manageme
       context 'when default branch was renamed' do
         let_it_be_with_reload(:project) { create(:project, :public, :repository, previous_default_branch: 'old-default-branch') }
 
-        context "renamed default branch, valid file" do
+        context "with renamed default branch, valid file" do
           let(:id) { 'old-default-branch/README.md' }
 
           it { is_expected.to redirect_to("/#{project.full_path}/-/blob/#{project.default_branch}/README.md") }
         end
 
-        context "renamed default branch, invalid file" do
+        context "with renamed default branch, invalid file" do
           let(:id) { 'old-default-branch/invalid-path.rb' }
 
           it { is_expected.to redirect_to("/#{project.full_path}/-/blob/#{project.default_branch}/invalid-path.rb") }
         end
       end
 
-      context "binary file" do
+      context "with binary file" do
         let(:id) { 'binary-encoding/encoding/binary-1.bin' }
 
         it { is_expected.to respond_with(:success) }
       end
     end
 
-    context 'when the last commit for the file path is unavailable' do
+    context 'when rendering the blob page' do
       let(:id) { 'master/README.md' }
       let(:repository) { project.repository }
 
@@ -132,25 +132,24 @@ RSpec.describe Projects::BlobController, feature_category: :source_code_manageme
         end
       end
 
-      it 'renders the blob without a signature container', :aggregate_failures do
-        expect(repository).to receive(:last_commit_for_path).and_return(nil)
+      it 'does not look up the last commit for the file path' do
+        expect(repository).not_to receive(:last_commit_for_path)
 
         request
 
         expect(response).to be_ok
-        expect(response.body).not_to have_css('.js-signature-container')
       end
     end
 
     context 'with file path and JSON format' do
-      context "valid branch, valid file" do
+      context "with valid branch, valid file" do
         let(:id) { 'master/README.md' }
 
         before do
           get :show, params: params, format: :json
         end
 
-        it do
+        it 'returns the rendered html and the raw path' do
           expect(response).to be_ok
           expect(json_response).to have_key 'html'
           expect(json_response).to have_key 'raw_path'
@@ -189,7 +188,7 @@ RSpec.describe Projects::BlobController, feature_category: :source_code_manageme
           get :show, params: { namespace_id: project.namespace, project_id: project, id: id, ref_type: 'heads', viewer: 'none' }, format: :json
         end
 
-        it do
+        it 'returns the raw path without the rendered html' do
           expect(response).to be_ok
           expect(json_response).not_to have_key 'html'
           expect(json_response).to have_key 'raw_path'
@@ -218,11 +217,11 @@ RSpec.describe Projects::BlobController, feature_category: :source_code_manageme
         controller.instance_variable_set(:@blob, nil)
       end
 
-      context 'redirect to tree' do
+      context 'when redirecting to tree' do
         let(:id) { 'markdown/doc' }
 
         it 'redirects' do
-          expect(subject)
+          expect(controller)
             .to redirect_to("/#{project.full_path}/-/tree/markdown/doc")
         end
       end
@@ -230,11 +229,14 @@ RSpec.describe Projects::BlobController, feature_category: :source_code_manageme
   end
 
   describe 'GET show audit event' do
-    let(:user) { create(:user) }
+    let_it_be_with_reload(:user) { create(:user) }
     let(:id) { 'master/README.md' }
 
-    before do
+    before_all do
       project.add_developer(user)
+    end
+
+    before do
       sign_in(user)
     end
 
@@ -278,7 +280,7 @@ RSpec.describe Projects::BlobController, feature_category: :source_code_manageme
   end
 
   describe 'GET diff' do
-    let(:user) { create(:user) }
+    let_it_be_with_reload(:user) { create(:user) }
 
     render_views
 
@@ -289,9 +291,11 @@ RSpec.describe Projects::BlobController, feature_category: :source_code_manageme
       get :diff, params: params.merge(opts)
     end
 
-    before do
+    before_all do
       project.add_maintainer(user)
+    end
 
+    before do
       sign_in(user)
     end
 
@@ -313,7 +317,7 @@ RSpec.describe Projects::BlobController, feature_category: :source_code_manageme
       end
 
       context 'when rendering for merge request' do
-        let(:presenter) { double(:presenter, diff_lines: diff_lines) }
+        let(:presenter) { instance_double(Blobs::UnfoldPresenter, diff_lines: diff_lines) }
         let(:diff_lines) do
           Array.new(3, Gitlab::Diff::Line.new('plain', nil, nil, nil, nil, rich_text: 'rich'))
         end
@@ -355,7 +359,7 @@ RSpec.describe Projects::BlobController, feature_category: :source_code_manageme
       }
     end
 
-    context 'anonymous' do
+    context 'when user is anonymous' do
       before do
         get :edit, params: default_params
       end
@@ -379,10 +383,13 @@ RSpec.describe Projects::BlobController, feature_category: :source_code_manageme
     end
 
     context 'as developer' do
-      let(:developer) { create(:user) }
+      let_it_be_with_reload(:developer) { create(:user) }
+
+      before_all do
+        project.add_developer(developer)
+      end
 
       before do
-        project.add_developer(developer)
         sign_in(developer)
         get :edit, params: default_params
       end
@@ -392,11 +399,40 @@ RSpec.describe Projects::BlobController, feature_category: :source_code_manageme
       end
     end
 
-    context 'as maintainer' do
-      let(:maintainer) { create(:user) }
+    context 'for a commit SHA' do
+      let(:sha) { project.repository.commit('master').parent_id }
+      let(:params) { default_params.merge(id: "#{sha}/CHANGELOG") }
+      let(:user) { create(:user) }
 
       before do
+        sign_in(user)
+      end
+
+      it 'allows a developer to edit the file' do
+        project.add_developer(user)
+
+        get :edit, params: params
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+
+      it 'redirects a reporter to the tree' do
+        project.add_reporter(user)
+
+        get :edit, params: params
+
+        expect(response).to redirect_to(project_tree_path(project, sha))
+      end
+    end
+
+    context 'as maintainer' do
+      let_it_be_with_reload(:maintainer) { create(:user) }
+
+      before_all do
         project.add_maintainer(maintainer)
+      end
+
+      before do
         sign_in(maintainer)
       end
 
@@ -489,6 +525,46 @@ RSpec.describe Projects::BlobController, feature_category: :source_code_manageme
       end
     end
 
+    context 'for a commit SHA' do
+      let_it_be(:project) { create(:project, :public, :repository) }
+      let(:repository) { project.repository }
+      let(:sha) { repository.commit('master').parent_id }
+      let(:user) { create(:user) }
+      let(:params) do
+        {
+          namespace_id: project.namespace,
+          project_id: project,
+          id: "#{sha}/CHANGELOG",
+          branch_name: 'update-from-sha',
+          content: 'Added changes',
+          commit_message: 'Update CHANGELOG'
+        }
+      end
+
+      before do
+        sign_in(user)
+      end
+
+      it 'lets a developer commit to a new branch started from the commit' do
+        project.add_developer(user)
+
+        put :update, params: params
+
+        expect(repository.commit('update-from-sha').parent_id).to eq(sha)
+        expect(repository.blob_at('update-from-sha', 'CHANGELOG').data).to eq('Added changes')
+        expect(response).to redirect_to(project_blob_path(project, 'update-from-sha/CHANGELOG'))
+      end
+
+      it 'does not let a reporter commit' do
+        project.add_reporter(user)
+
+        put :update, params: params.merge(branch_name: 'reporter-update-from-sha')
+
+        expect(response).to have_gitlab_http_status(:not_found)
+        expect(repository.branch_exists?('reporter-update-from-sha')).to be(false)
+      end
+    end
+
     context 'when file is renamed' do
       let(:default_params) do
         {
@@ -510,7 +586,41 @@ RSpec.describe Projects::BlobController, feature_category: :source_code_manageme
       end
     end
 
-    context '?from_merge_request_iid' do
+    context 'when an uploaded file exceeds the maximum attachment size' do
+      let(:file) do
+        t = Tempfile.new(['oversized', '.bin'])
+        t.write('x' * (1.megabyte + 1))
+        t.rewind
+        fixture_file_upload(t.path, 'application/octet-stream')
+      end
+
+      let(:default_params) { super().except(:content).merge(file: file) }
+
+      subject(:request) { put :update, params: default_params }
+
+      before do
+        stub_application_setting(max_attachment_size: 1)
+      end
+
+      it 'responds with an error and does not update the file' do
+        expect { request }.not_to change { project.repository.commit('master').id }
+
+        expect(response).to have_gitlab_http_status(:payload_too_large)
+        expect(json_response['error']).to match(/Max filesize: 1MiB/)
+      end
+
+      context 'when the file is within the limit' do
+        let(:file) { fixture_file_upload('spec/fixtures/dk.png', 'image/png') }
+
+        it 'updates the file' do
+          request
+
+          expect(response).to redirect_to(blob_after_edit_path)
+        end
+      end
+    end
+
+    context 'with ?from_merge_request_iid' do
       let(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
       let(:mr_params) { default_params.merge(from_merge_request_iid: merge_request.iid) }
 
@@ -578,7 +688,7 @@ RSpec.describe Projects::BlobController, feature_category: :source_code_manageme
       end
     end
 
-    context 'events tracking' do
+    context 'for events tracking' do
       let(:target_event) { 'g_edit_by_sfe' }
 
       subject(:request) { put :update, params: default_params }
@@ -596,12 +706,20 @@ RSpec.describe Projects::BlobController, feature_category: :source_code_manageme
         end
       end
 
-      it 'responds with 422 Unprocessable Entity and sets flash alert' do
+      it 'responds with 422 Unprocessable Entity', :aggregate_failures do
         put :update, params: default_params, format: :json
 
         expect(response).to have_gitlab_http_status(:unprocessable_entity)
         expect(json_response['error']).to eq('Invalid commit message')
+        expect(flash[:alert]).to be_nil
         expect(json_response['filePath']).to eq(project_blob_path(project, 'master/CHANGELOG'))
+      end
+
+      it 'sets flash alert for HTML requests', :aggregate_failures do
+        put :update, params: default_params
+
+        expect(response).to render_template(:edit)
+        expect(flash[:alert]).to eq('Invalid commit message')
       end
     end
   end
@@ -614,6 +732,67 @@ RSpec.describe Projects::BlobController, feature_category: :source_code_manageme
       project.add_maintainer(user)
 
       sign_in(user)
+    end
+
+    context 'for a commit SHA' do
+      let_it_be(:project) { create(:project, :repository) }
+      let(:repository) { project.repository }
+      let(:sha) { repository.commit('master').parent_id }
+
+      it 'deletes the file on a new branch started from the commit' do
+        delete :destroy, params: {
+          namespace_id: project.namespace,
+          project_id: project,
+          id: "#{sha}/CHANGELOG",
+          original_branch: sha,
+          branch_name: 'delete-from-sha',
+          commit_message: 'Delete CHANGELOG'
+        }
+
+        expect(repository.commit('delete-from-sha').parent_id).to eq(sha)
+        expect(repository.blob_at('delete-from-sha', 'CHANGELOG')).to be_nil
+        expect(repository.blob_at('master', 'CHANGELOG')).to be_present
+        expect(response.location).to include(project_tree_path(project, 'delete-from-sha'))
+      end
+
+      it 'redirects to a new branch with a regex character in its name' do
+        delete :destroy, params: {
+          namespace_id: project.namespace,
+          project_id: project,
+          id: "#{sha}/CHANGELOG",
+          original_branch: sha,
+          branch_name: 'delete$from-sha',
+          commit_message: 'Delete CHANGELOG'
+        }
+
+        expect(response.location).to include(project_tree_path(project, 'delete$from-sha'))
+      end
+
+      it 'targets the default branch in the new merge request' do
+        delete :destroy, params: {
+          namespace_id: project.namespace,
+          project_id: project,
+          id: "#{sha}/CHANGELOG",
+          original_branch: sha,
+          branch_name: 'delete-from-sha-mr',
+          commit_message: 'Delete CHANGELOG',
+          create_merge_request: '1'
+        }
+
+        expect(response).to redirect_to(
+          project_new_merge_request_path(
+            project,
+            merge_request: {
+              target_project_id: project.id,
+              source_branch: 'delete-from-sha-mr',
+              target_branch: project.default_branch
+            }
+          )
+        )
+        expect(flash[:notice]).to include(
+          _('You can now submit a merge request to get this change into the default branch.')
+        )
+      end
     end
 
     context 'for a file in a subdirectory' do
@@ -701,7 +880,7 @@ RSpec.describe Projects::BlobController, feature_category: :source_code_manageme
   describe 'POST preview' do
     subject(:request) { post :preview, params: default_params }
 
-    let(:user) { create(:user) }
+    let_it_be_with_reload(:user) { create(:user) }
     let(:filename) { 'preview.md' }
     let(:default_params) do
       {
@@ -712,8 +891,11 @@ RSpec.describe Projects::BlobController, feature_category: :source_code_manageme
       }
     end
 
-    before do
+    before_all do
       project.add_developer(user)
+    end
+
+    before do
       sign_in(user)
 
       project.repository.create_file(
@@ -767,6 +949,58 @@ RSpec.describe Projects::BlobController, feature_category: :source_code_manageme
       expect(response).to redirect_to(project_blob_path(project, 'master/docs/EXAMPLE_FILE'))
     end
 
+    context 'for a commit SHA' do
+      let_it_be(:project) { create(:project, :repository) }
+      let(:repository) { project.repository }
+      let(:sha) { repository.commit('master').parent_id }
+      let(:default_params) { super().merge(id: sha, branch_name: 'new-from-sha') }
+
+      it 'commits the file to a new branch started from the commit' do
+        request
+
+        expect(repository.commit('new-from-sha').parent_id).to eq(sha)
+        expect(repository.blob_at('new-from-sha', 'docs/EXAMPLE_FILE')).to be_present
+        expect(response).to redirect_to(project_blob_path(project, 'new-from-sha/docs/EXAMPLE_FILE'))
+      end
+
+      context 'without a branch name' do
+        let(:default_params) { super().except(:branch_name) }
+
+        it 'commits to a generated branch instead of one named after the SHA' do
+          request
+
+          expect(repository.branch_exists?(sha)).to be(false)
+          expect(repository.commit('patch-1').parent_id).to eq(sha)
+        end
+      end
+    end
+
+    context 'when user has forked project' do
+      let(:guest) { create(:user, :with_namespace) }
+      let!(:forked_project) { fork_project(project, guest, namespace: guest.namespace, repository: true) }
+      let(:default_params) { super().merge(branch_name: 'fork-test-1', create_merge_request: 1) }
+
+      before do
+        sign_in(guest)
+      end
+
+      it 'commits the file to the fork and redirects to its new merge request', :aggregate_failures do
+        request
+
+        expect(forked_project.repository.blob_at('fork-test-1', 'docs/EXAMPLE_FILE')).to be_present
+        expect(response).to redirect_to(
+          project_new_merge_request_path(
+            forked_project,
+            merge_request: {
+              target_project_id: project.id,
+              source_branch: 'fork-test-1',
+              target_branch: 'master'
+            }
+          )
+        )
+      end
+    end
+
     context 'when commit message is missing' do
       let(:default_params) { super().merge(commit_message: '') }
 
@@ -778,6 +1012,38 @@ RSpec.describe Projects::BlobController, feature_category: :source_code_manageme
         expect(response).to be_successful
         expect(response).to render_template(:new)
         expect(response.body).to include('You must provide a commit message')
+      end
+    end
+
+    context 'when an uploaded file exceeds the maximum attachment size' do
+      let(:file) do
+        t = Tempfile.new(['oversized', '.bin'])
+        t.write('x' * (1.megabyte + 1))
+        t.rewind
+        fixture_file_upload(t.path, 'application/octet-stream')
+      end
+
+      let(:default_params) { super().except(:content).merge(file: file) }
+
+      before do
+        stub_application_setting(max_attachment_size: 1)
+      end
+
+      it 'responds with an error and does not create the file' do
+        expect { request }.not_to change { project.repository.commit('master').id }
+
+        expect(response).to have_gitlab_http_status(:payload_too_large)
+        expect(json_response['error']).to match(/Max filesize: 1MiB/)
+      end
+
+      context 'when the file is within the limit' do
+        let(:file) { fixture_file_upload('spec/fixtures/dk.png', 'image/png') }
+
+        it 'creates the file' do
+          request
+
+          expect(response).to redirect_to(project_blob_path(project, 'master/dk.png'))
+        end
       end
     end
 

@@ -11,8 +11,6 @@ import { extractGroupNamespace } from 'ee/dependencies/store/utils';
 import getProjects from '../graphql/projects.query.graphql';
 import { SEARCH_MIN_THRESHOLD } from './constants';
 
-const mapItemToListboxFormat = (item) => ({ ...item, value: item.id, text: item.name });
-
 export default {
   name: 'DependencyProjectCount',
   components: {
@@ -86,7 +84,14 @@ export default {
       const { nodes } = response.data.group.projects;
 
       this.loading = false;
-      this.projects = nodes.map(mapItemToListboxFormat);
+      this.projects = nodes.map(({ id, name, avatarUrl, fullPath }) => ({
+        id,
+        name,
+        avatarUrl,
+        fullPath,
+        value: id,
+        text: name,
+      }));
     },
     getEntityId(project) {
       return getIdFromGraphQLId(project.id);

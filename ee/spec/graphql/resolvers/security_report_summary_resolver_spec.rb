@@ -13,7 +13,7 @@ RSpec.describe Resolvers::SecurityReportSummaryResolver, feature_category: :vuln
       stub_licensed_features(sast: true, dependency_scanning: true, container_scanning: true, dast: true, security_dashboard: true)
     end
 
-    context 'All fields are requested' do
+    context 'when all fields are requested' do
       let(:lookahead) do
         build_mock_lookahead(expected_selection_info)
       end
@@ -33,7 +33,8 @@ RSpec.describe Resolvers::SecurityReportSummaryResolver, feature_category: :vuln
         expect_next_instance_of(
           ::Security::ReportSummaryService,
           pipeline,
-          expected_selection_info
+          expected_selection_info,
+          current_user: user
         ) do |summary_service|
           expect(summary_service).to receive(:execute).and_return({})
         end
@@ -52,7 +53,7 @@ RSpec.describe Resolvers::SecurityReportSummaryResolver, feature_category: :vuln
       end
     end
 
-    context 'When lookahead includes :__typename' do
+    context 'when lookahead includes :__typename' do
       let(:lookahead) do
         selection_info = {
           dast: [:scanned_resources_count, :vulnerabilities_count, :scans, :__typename],
@@ -73,7 +74,8 @@ RSpec.describe Resolvers::SecurityReportSummaryResolver, feature_category: :vuln
         expect_next_instance_of(
           ::Security::ReportSummaryService,
           pipeline,
-          expected_selection_info
+          expected_selection_info,
+          current_user: user
         ) do |summary_service|
           expect(summary_service).to receive(:execute).and_return({})
         end
@@ -91,9 +93,9 @@ end
 def build_mock_lookahead(structure)
   lookahead_selections = structure.map do |report_type, count_types|
     stub_count_types = count_types.map do |count_type|
-      double(count_type, name: count_type)
+      instance_double(GraphQL::Execution::Lookahead, name: count_type)
     end
-    double(report_type, name: report_type, selections: stub_count_types)
+    instance_double(GraphQL::Execution::Lookahead, name: report_type, selections: stub_count_types)
   end
-  double('lookahead', selections: lookahead_selections)
+  instance_double(GraphQL::Execution::Lookahead, selections: lookahead_selections)
 end

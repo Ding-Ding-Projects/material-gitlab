@@ -107,7 +107,7 @@ export const processUserLicenseSeatRequestMutationPartialSuccess = {
   },
 };
 
-export const FAILURE_REASON = 'Some error occured';
+export const FAILURE_REASON = 'Some error occurred';
 export const processUserLicenseSeatRequestMutationFailure = {
   data: {
     processUserBillablePromotionRequest: {

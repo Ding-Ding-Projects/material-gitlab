@@ -109,6 +109,53 @@ RSpec.describe Users::MigrateRecordsToGhostUserService, feature_category: :user_
           end
         end
       end
+
+      context 'when the saved view is private' do
+        let_it_be(:other_user) { create(:user) }
+
+        let!(:private_view) do
+          create(:saved_view, namespace: project.project_namespace, author: user, private: true)
+        end
+
+        let!(:other_private_view) do
+          create(:saved_view, namespace: project.project_namespace, author: other_user, updated_by: user,
+            private: true)
+        end
+
+        it "deletes the user's private saved views and keeps those of other users" do
+          service.execute
+
+          expect(WorkItems::SavedViews::SavedView).not_to exist(private_view.id)
+          expect(other_private_view.reload).to have_attributes(author: other_user, updated_by: ghost_user)
+        end
+
+        it "keeps the user's public saved views and their subscribers" do
+          public_view = create(:saved_view, namespace: project.project_namespace, author: user, private: false)
+          subscription = create(:user_saved_view, user: other_user, saved_view: public_view)
+
+          service.execute
+
+          expect(public_view.reload.author).to eq(ghost_user)
+          expect(WorkItems::SavedViews::UserSavedView).to exist(subscription.id)
+        end
+
+        it 'deletes in batches' do
+          stub_const("#{described_class}::SAVED_VIEWS_BATCH_SIZE", 1)
+          create(:saved_view, namespace: project.project_namespace, author: user, private: true)
+
+          expect { service.execute }.to change { WorkItems::SavedViews::SavedView.private_only.count }.by(-2)
+        end
+
+        it 'stops after the first batch when the execution tracker is over the limit' do
+          stub_const("#{described_class}::SAVED_VIEWS_BATCH_SIZE", 1)
+          create(:saved_view, namespace: project.project_namespace, author: user, private: true)
+          allow(execution_tracker).to receive(:over_limit?).and_return(true)
+
+          expect { service.execute }
+            .to raise_error(Gitlab::Utils::ExecutionTracker::ExecutionTimeOutError)
+            .and change { WorkItems::SavedViews::SavedView.private_only.count }.by(-1)
+        end
+      end
     end
 
     context 'for label change events' do
@@ -211,6 +258,18 @@ RSpec.describe Users::MigrateRecordsToGhostUserService, feature_category: :user_
       include_examples 'migrating records to the ghost user', Ci::Build, [:user] do
         let(:created_record) { create(:ci_build, project: project, user: user) }
       end
+
+      it 'orders the batched update by user_id and created_at to use the user_id index' do
+        create(:ci_build, project: project, user: user)
+
+        recorder = ActiveRecord::QueryRecorder.new { service.execute }
+        build_updates = recorder.log.grep(/\AUPDATE "p_ci_builds" SET "user_id" = /)
+
+        expect(build_updates).not_to be_empty
+        expect(build_updates).to all(
+          match(/ORDER BY "p_ci_builds"\."user_id" ASC, "p_ci_builds"\."created_at" ASC LIMIT 50/)
+        )
+      end
     end
 
     context 'when user is a bot user and has associated access tokens' do
@@ -252,6 +311,18 @@ RSpec.describe Users::MigrateRecordsToGhostUserService, feature_category: :user_
       expect(user).to receive(:destroy_dependent_associations_in_batches)
 
       service.execute
+    end
+
+    context 'when the user has bulk import exports' do
+      let!(:export_upload) do
+        create(:bulk_import_export_upload, :with_export_file, export: create(:bulk_import_export, user: user))
+      end
+
+      it 'removes the export uploads' do
+        uploads = Upload.for_model_type_and_id(BulkImports::ExportUpload, export_upload.id)
+
+        expect { service.execute }.to change { uploads.count }.from(1).to(0)
+      end
     end
 
     context 'for batched nullify' do
@@ -380,8 +451,8 @@ RSpec.describe Users::MigrateRecordsToGhostUserService, feature_category: :user_
       end
 
       it 'calls the bulk snippet destroy service for the user personal snippets' do
-        repo1 = create(:personal_snippet, :repository, author: user).snippet_repository
-        repo2 = create(:project_snippet, :repository, project: project, author: user).snippet_repository
+        repo1 = create(:personal_snippet, :empty_repo, author: user).snippet_repository
+        repo2 = create(:project_snippet, :empty_repo, project: project, author: user).snippet_repository
 
         aggregate_failures do
           expect(gitlab_shell.repository_exists?(repo1.shard_name, "#{repo1.disk_path}.git")).to be(true)
@@ -419,7 +490,7 @@ RSpec.describe Users::MigrateRecordsToGhostUserService, feature_category: :user_
       end
 
       it 'does not delete project snippets that the user is the author of' do
-        repo = create(:project_snippet, :repository, author: user).snippet_repository
+        repo = create(:project_snippet, :empty_repo, author: user).snippet_repository
 
         service.execute
 
@@ -429,7 +500,7 @@ RSpec.describe Users::MigrateRecordsToGhostUserService, feature_category: :user_
 
       context 'when an error is raised deleting snippets' do
         it 'does not delete user' do
-          snippet = create(:personal_snippet, :repository, author: user)
+          snippet = create(:personal_snippet, :empty_repo, author: user)
 
           bulk_service = double
           allow(Snippets::BulkDestroyService).to receive(:new).and_call_original
@@ -455,6 +526,16 @@ RSpec.describe Users::MigrateRecordsToGhostUserService, feature_category: :user_
         service.execute(hard_delete: true)
 
         expect(Issue).not_to exist(issue.id)
+      end
+
+      it "deletes the user's private saved views and keeps public ones without an author" do
+        private_view = create(:saved_view, namespace: project.project_namespace, author: user, private: true)
+        public_view = create(:saved_view, namespace: project.project_namespace, author: user)
+
+        service.execute(hard_delete: true)
+
+        expect(WorkItems::SavedViews::SavedView).not_to exist(private_view.id)
+        expect(public_view.reload.author).to be_nil
       end
 
       it 'migrates awarded and revoked fields of user achievements' do

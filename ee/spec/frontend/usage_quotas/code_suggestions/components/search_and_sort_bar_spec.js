@@ -4,14 +4,12 @@ import FilteredSearchBar from '~/vue_shared/components/filtered_search_bar/filte
 import {
   FILTERED_SEARCH_TERM,
   OPERATORS_IS,
-  TOKEN_TITLE_GROUP_INVITE,
   TOKEN_TITLE_PROJECT,
   TOKEN_TYPE_GROUP_INVITE,
   TOKEN_TYPE_PROJECT,
   TOKEN_TITLE_ASSIGNED_SEAT,
   TOKEN_TYPE_ASSIGNED_SEAT,
 } from '~/vue_shared/components/filtered_search_bar/constants';
-import ProjectToken from 'ee/usage_quotas/code_suggestions/tokens/project_token.vue';
 import BaseToken from '~/vue_shared/components/filtered_search_bar/tokens/base_token.vue';
 
 describe('SearchAndSortBar', () => {
@@ -24,7 +22,7 @@ describe('SearchAndSortBar', () => {
       icon: 'project',
       title: TOKEN_TITLE_PROJECT,
       unique: true,
-      token: ProjectToken,
+      token: BaseToken,
       operators: OPERATORS_IS,
       fullPath,
     },
@@ -35,7 +33,7 @@ describe('SearchAndSortBar', () => {
       ],
       type: TOKEN_TYPE_GROUP_INVITE,
       icon: 'user',
-      title: TOKEN_TITLE_GROUP_INVITE,
+      title: 'Group invite',
       unique: true,
       token: BaseToken,
       operators: OPERATORS_IS,
@@ -123,7 +121,7 @@ describe('SearchAndSortBar', () => {
           ];
 
           createComponent();
-          findFilteredSearchBar().vm.$emit('onFilter', searchTokens);
+          findFilteredSearchBar().vm.$emit('on-filter', searchTokens);
 
           expect(wrapper.emitted('on-filter')[0][0]).toStrictEqual({
             search: searchTerm,
@@ -145,7 +143,7 @@ describe('SearchAndSortBar', () => {
           ];
 
           createComponent();
-          findFilteredSearchBar().vm.$emit('onFilter', searchTokens);
+          findFilteredSearchBar().vm.$emit('on-filter', searchTokens);
 
           expect(wrapper.emitted('on-filter')[0][0]).toStrictEqual({
             search: 'search with spaces',
@@ -171,7 +169,7 @@ describe('SearchAndSortBar', () => {
           { type: TOKEN_TYPE_ASSIGNED_SEAT, value: { data: assignedSeat } },
         ];
         createComponent();
-        findFilteredSearchBar().vm.$emit('onFilter', searchTokens);
+        findFilteredSearchBar().vm.$emit('on-filter', searchTokens);
 
         expect(wrapper.emitted('on-filter')[0][0]).toStrictEqual({
           search: searchTerm,
@@ -230,7 +228,7 @@ describe('SearchAndSortBar', () => {
       ])('with invalid type or data: %s', (searchTokens, expected) => {
         it('emits the correct filter values', () => {
           createComponent();
-          findFilteredSearchBar().vm.$emit('onFilter', [searchTokens]);
+          findFilteredSearchBar().vm.$emit('on-filter', [searchTokens]);
 
           expect(wrapper.emitted('on-filter')[0][0]).toStrictEqual(expected);
         });
@@ -245,7 +243,7 @@ describe('SearchAndSortBar', () => {
       ])('with invalid type or data: %s', (searchTokens) => {
         it('emits the correct filter values', () => {
           createComponent();
-          findFilteredSearchBar().vm.$emit('onFilter', [searchTokens]);
+          findFilteredSearchBar().vm.$emit('on-filter', [searchTokens]);
 
           expect(wrapper.emitted('on-filter')[0][0]).toStrictEqual({
             search: undefined,
@@ -268,7 +266,7 @@ describe('SearchAndSortBar', () => {
           token,
         ];
         createComponent();
-        findFilteredSearchBar().vm.$emit('onFilter', searchTokens);
+        findFilteredSearchBar().vm.$emit('on-filter', searchTokens);
 
         expect(wrapper.emitted('on-filter')[0][0]).toStrictEqual({
           search: searchTerm,
@@ -283,7 +281,7 @@ describe('SearchAndSortBar', () => {
       it('emits the sort event with the correct value', () => {
         const sort = 'sort_value_desc';
         createComponent();
-        findFilteredSearchBar().vm.$emit('onSort', sort);
+        findFilteredSearchBar().vm.$emit('on-sort', sort);
 
         expect(wrapper.emitted('on-sort')[0][0]).toStrictEqual(sort);
       });

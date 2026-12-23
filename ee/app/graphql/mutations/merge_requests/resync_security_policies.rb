@@ -47,7 +47,8 @@ module Mutations
       private
 
       def rate_limit_throttled?(merge_request)
-        Gitlab::ApplicationRateLimiter.throttled?(:merge_request_resync_security_policies, scope: merge_request)
+        Gitlab::ApplicationRateLimiter.throttled?(:merge_request_resync_security_policies,
+          scope: { merge_request: merge_request })
       end
 
       def find_object(project_path:, iid:)

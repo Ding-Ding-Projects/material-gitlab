@@ -58,29 +58,37 @@ describe('Usage Billing Users Show Utils', () => {
         expect(result).toEqual([{ value: 'unknown_flow_type', text: 'Unknown Flow Type Title' }]);
       });
 
-      it('logs error and captures exception when translation is missing', () => {
-        const rawFlowTypes = [{ id: 'unknown_flow_type', title: 'Unknown Flow Type Title' }];
-        const expectedError = new Error('Missing localized flow type: unknown_flow_type');
+      describe('when translation is missing', () => {
+        let expectedError;
+        beforeEach(() => {
+          const rawFlowTypes = [{ id: 'unknown_flow_type', title: 'Unknown Flow Type Title' }];
+          expectedError = new Error('Missing localized flow type: unknown_flow_type');
+          processFlowTypes(rawFlowTypes);
+        });
 
-        processFlowTypes(rawFlowTypes);
-
-        expect(logError).toHaveBeenCalledWith(expectedError);
-        expect(captureException).toHaveBeenCalledWith(expectedError);
+        it('logs error and captures exception', () => {
+          expect(logError).toHaveBeenCalledWith(expectedError);
+          expect(captureException).toHaveBeenCalledWith(expectedError);
+        });
       });
 
-      it('logs error and captures exception when translation is missing for multiple types', () => {
-        const rawFlowTypes = [
-          { id: 'unknown_flow_type', title: 'Unknown Flow Type Title' },
-          { id: 'unknown_flow_type_2', title: 'Unknown Flow Type Title 2' },
-        ];
-        const expectedError = new Error(
-          'Missing localized flow type: unknown_flow_type, unknown_flow_type_2',
-        );
+      describe('when translation is missing for multiple types', () => {
+        let expectedError;
+        beforeEach(() => {
+          const rawFlowTypes = [
+            { id: 'unknown_flow_type', title: 'Unknown Flow Type Title' },
+            { id: 'unknown_flow_type_2', title: 'Unknown Flow Type Title 2' },
+          ];
+          expectedError = new Error(
+            'Missing localized flow type: unknown_flow_type, unknown_flow_type_2',
+          );
+          processFlowTypes(rawFlowTypes);
+        });
 
-        processFlowTypes(rawFlowTypes);
-
-        expect(logError).toHaveBeenCalledWith(expectedError);
-        expect(captureException).toHaveBeenCalledWith(expectedError);
+        it('logs error and captures exception', () => {
+          expect(logError).toHaveBeenCalledWith(expectedError);
+          expect(captureException).toHaveBeenCalledWith(expectedError);
+        });
       });
     });
   });

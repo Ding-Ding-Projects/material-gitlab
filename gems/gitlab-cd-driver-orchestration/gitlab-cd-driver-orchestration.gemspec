@@ -2,7 +2,7 @@
 
 Gem::Specification.new do |spec|
   spec.name        = "gitlab-cd-driver-orchestration"
-  spec.version     = "0.5.0"
+  spec.version     = "0.7.0"
   spec.authors     = ["GitLab Engineers"]
   spec.email       = ["engineering@gitlab.com"]
 
@@ -19,7 +19,7 @@ Gem::Specification.new do |spec|
   spec.files         = Dir["lib/**/*.rb", "scripts/**/*.star", "schemas/**/*.json", "manifest.json", "README.md"]
   spec.require_paths = ["lib"]
 
-  spec.add_development_dependency "gitlab-styles", "~> 14.0"
+  spec.add_development_dependency "gitlab-styles", "~> 15.0"
   spec.add_development_dependency "rspec", "~> 3.0"
   spec.add_development_dependency "rubocop", "~> 1.50"
   spec.add_development_dependency "rubocop-rspec", "~> 3.0"

@@ -1,6 +1,6 @@
 // Jest Snapshot v1, https://goo.gl/fbAQLP
 
-exports[`buildReplicableItemQuery query fields shows correct fields when verification=false 1`] = `
+exports[`buildReplicableItemQuery query fields when verification=false shows correct fields 1`] = `
 "query ($ids: [GeoMockRegistryID!]) {
   geoNode {
     testGraphqlFieldName(ids: $ids) {
@@ -11,6 +11,11 @@ exports[`buildReplicableItemQuery query fields shows correct fields when verific
         dataManagementDetailsPath @gl_introduced(version: "18.9.0")
         lastSyncFailure
         lastSyncedAt
+        links @gl_introduced(version: "19.8.0") {
+          type
+          text
+          path
+        }
         missingOnPrimary
         modelRecordId
         retryAt
@@ -30,7 +35,7 @@ exports[`buildReplicableItemQuery query fields shows correct fields when verific
 }"
 `;
 
-exports[`buildReplicableItemQuery query fields shows correct fields when verification=true 1`] = `
+exports[`buildReplicableItemQuery query fields when verification=true shows correct fields 1`] = `
 "query ($ids: [GeoMockRegistryID!]) {
   geoNode {
     testGraphqlFieldName(ids: $ids) {
@@ -41,6 +46,11 @@ exports[`buildReplicableItemQuery query fields shows correct fields when verific
         dataManagementDetailsPath @gl_introduced(version: "18.9.0")
         lastSyncFailure
         lastSyncedAt
+        links @gl_introduced(version: "19.8.0") {
+          type
+          text
+          path
+        }
         missingOnPrimary
         modelRecordId
         retryAt

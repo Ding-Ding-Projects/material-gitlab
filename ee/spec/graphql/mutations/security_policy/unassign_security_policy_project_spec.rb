@@ -71,14 +71,14 @@ RSpec.describe Mutations::SecurityPolicy::UnassignSecurityPolicyProject, feature
     end
 
     context 'when both fullPath and projectPath are not provided' do
-      subject { mutation.resolve({}) }
+      subject(:resolution) { mutation.resolve({}) }
 
       before do
         stub_licensed_features(security_orchestration_policies: true)
       end
 
       it 'raises exception' do
-        expect { subject }.to raise_error(Gitlab::Graphql::Errors::ArgumentError)
+        expect { resolution }.to raise_error(Gitlab::Graphql::Errors::ArgumentError)
       end
     end
 
@@ -93,7 +93,7 @@ RSpec.describe Mutations::SecurityPolicy::UnassignSecurityPolicyProject, feature
       let(:container) { namespace }
       let(:container_without_policy_project) { namespace_without_policy_project }
 
-      before do
+      before_all do
         namespace.add_owner(owner)
         namespace_without_policy_project.add_owner(owner)
       end

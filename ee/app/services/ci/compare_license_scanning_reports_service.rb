@@ -13,7 +13,10 @@ module Ci
     end
 
     def get_report(pipeline)
-      ::SCA::LicenseCompliance.new(pipeline&.project || project, pipeline, merge_request&.target_branch)
+      # Scan as the viewing user so artifacts they cannot read are filtered out.
+      # A nil user is treated as a guest (public artifacts only), never unscoped.
+      ::SCA::LicenseCompliance.new(pipeline&.project || project, pipeline, merge_request&.target_branch, current_user,
+        self_and_project_descendants: include_child_pipeline_sboms?)
     end
 
     private
@@ -59,8 +62,13 @@ module Ci
       }
     end
 
+    def include_child_pipeline_sboms?
+      ::Feature.enabled?(:include_child_pipeline_sboms_in_pipeline_licenses, project)
+    end
+
+    # The flag changes the compared data without touching either pipeline, so it must invalidate the cache.
     def key(base_pipeline, head_pipeline)
-      super(base_pipeline, head_pipeline) + [project.software_license_policies.cache_key]
+      super + [project.software_license_policies.cache_key, include_child_pipeline_sboms?]
     end
   end
 end

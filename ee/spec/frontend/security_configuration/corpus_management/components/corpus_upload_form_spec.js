@@ -63,13 +63,17 @@ describe('Corpus upload modal', () => {
         expect(findUploadStatus().exists()).toBe(false);
       });
 
-      it('emits the "reset-corpus" event when a file is uploaded', () => {
-        const file = new File(['foo'], 'foo.txt');
-        const input = findFileInput();
-        Object.defineProperty(input.element, 'files', { value: [file] });
-        input.trigger('change');
+      describe('when a file is uploaded', () => {
+        beforeEach(() => {
+          const file = new File(['foo'], 'foo.txt');
+          const input = findFileInput();
+          Object.defineProperty(input.element, 'files', { value: [file] });
+          input.trigger('change');
+        });
 
-        expect(wrapper.emitted('reset-corpus')).toHaveLength(1);
+        it('emits the "reset-corpus" event', () => {
+          expect(wrapper.emitted('reset-corpus')).toHaveLength(1);
+        });
       });
     });
 
@@ -116,9 +120,14 @@ describe('Corpus upload modal', () => {
         expect(findUploadStatus().exists()).toBe(false);
       });
 
-      it('emits the "begin-file-upload" event when the upload file button is clicked', () => {
-        findUploadCorpus().trigger('click');
-        expect(wrapper.emitted('begin-file-upload')).toHaveLength(1);
+      describe('when the upload file button is clicked', () => {
+        beforeEach(() => {
+          findUploadCorpus().trigger('click');
+        });
+
+        it('emits the "begin-file-upload" event', () => {
+          expect(wrapper.emitted('begin-file-upload')).toHaveLength(1);
+        });
       });
     });
 
@@ -155,7 +164,7 @@ describe('Corpus upload modal', () => {
 
       it('shows the choose file button as disabled', () => {
         expect(findUploadAttachment().exists()).toBe(true);
-        expect(findUploadAttachment().attributes('disabled')).toBeDefined();
+        expect(findUploadAttachment().attributes('aria-disabled')).toBe('true');
       });
 
       it('does not show the upload corpus button', () => {
@@ -170,7 +179,7 @@ describe('Corpus upload modal', () => {
       describe('clicking cancel button', () => {
         it('emits the reset corpus event', () => {
           findCancelButton().trigger('click');
-          expect(wrapper.emitted()['reset-corpus']).toEqual([[]]);
+          expect(wrapper.emitted('reset-corpus')).toEqual([[]]);
         });
       });
     });
@@ -353,7 +362,7 @@ describe('Corpus upload modal', () => {
 
         it('shows the upload corpus button as disabled', () => {
           expect(findUploadCorpus().exists()).toBe(true);
-          expect(findUploadCorpus().attributes('disabled')).toBeDefined();
+          expect(findUploadCorpus().attributes('aria-disabled')).toBe('true');
         });
 
         it('does not show the upload progress', () => {

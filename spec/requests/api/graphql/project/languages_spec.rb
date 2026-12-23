@@ -22,10 +22,10 @@ RSpec.describe 'Project.languages', feature_category: :internationalization do
   end
 
   let_it_be(:test_languages) do
-    [{ value: 66.69, label: "Ruby", color: "#701516", highlight: "#701516" },
-      { value: 22.98, label: "JavaScript", color: "#f1e05a", highlight: "#f1e05a" },
-      { value: 7.91, label: "HTML", color: "#e34c26", highlight: "#e34c26" },
-      { value: 2.42, label: "CoffeeScript", color: "#244776", highlight: "#244776" }]
+    [{ value: 66.69, label: "Ruby", color: "#701516", highlight: "#701516", language_id: 326 },
+      { value: 22.98, label: "JavaScript", color: "#f1e05a", highlight: "#f1e05a", language_id: 183 },
+      { value: 7.91, label: "HTML", color: "#e34c26", highlight: "#e34c26", language_id: 146 },
+      { value: 2.42, label: "CoffeeScript", color: "#244776", highlight: "#244776", language_id: 63 }]
   end
 
   let_it_be(:expected_languages) do
@@ -43,7 +43,8 @@ RSpec.describe 'Project.languages', feature_category: :internationalization do
   end
 
   context "when the languages haven't been detected yet" do
-    it 'returns expected languages on second request as detection is done asynchronously', :sidekiq_inline do
+    it 'returns expected languages on second request as detection is done asynchronously',
+      :sidekiq_inline, :aggregate_failures do
       post_graphql(query, current_user: user)
 
       expect(graphql_data_at(:project, :languages)).to eq([])

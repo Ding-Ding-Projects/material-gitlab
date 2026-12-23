@@ -26,7 +26,7 @@ RSpec.describe Releases::GroupReleasesFinder, feature_category: :groups_and_proj
 
   shared_examples_for 'when the user is not part of the group' do
     before do
-      allow(Ability).to receive(:allowed?).with(user, :read_release, group).and_return(false)
+      stub_ability(user, group, read_release: false)
     end
 
     it 'returns no releases' do
@@ -36,13 +36,17 @@ RSpec.describe Releases::GroupReleasesFinder, feature_category: :groups_and_proj
 
   shared_examples_for 'preload' do
     before do
-      allow(Ability).to receive(:allowed?).with(user, :read_release, group).and_return(true)
+      stub_ability(user, group, read_release: true)
     end
 
-    it 'preloads associations' do
-      expect(Release).to receive(:preloaded).once.and_call_original
+    it 'preloads associations on the returned releases', :aggregate_failures do
+      associations = %i[author evidences milestones links sorted_links project]
 
-      releases
+      expect(releases.to_a).not_to be_empty
+
+      releases.each do |release|
+        expect(associations.reject { |name| release.association(name).loaded? }).to be_empty
+      end
     end
 
     context 'when preload is false' do
@@ -178,7 +182,7 @@ RSpec.describe Releases::GroupReleasesFinder, feature_category: :groups_and_proj
                 create_list(:release, 3, project: projects[0], author: user)
 
                 expect do
-                  releases
+                  described_class.new(group, user, params).execute(**args)
                 end.not_to exceed_all_query_limit(control)
               end
             end
@@ -186,6 +190,137 @@ RSpec.describe Releases::GroupReleasesFinder, feature_category: :groups_and_proj
 
           it_behaves_like 'avoids N+1 queries'
         end
+      end
+    end
+  end
+
+  describe 'pagination' do
+    using RSpec::Parameterized::TableSyntax
+
+    let_it_be(:paged_group) { create(:group) }
+    let_it_be(:paged_subgroup) { create(:group, parent: paged_group) }
+    let_it_be(:project_a, freeze: false) { create(:project, namespace: paged_group) }
+    let_it_be(:project_b, freeze: false) { create(:project, namespace: paged_subgroup) }
+    let_it_be(:project_without_releases) { create(:project, namespace: paged_subgroup) }
+    let_it_be(:base_time) { Time.zone.parse('2026-01-10T00:00:00Z') }
+
+    # Equal `released_at` values within and across projects exercise the `id` tiebreak
+    let_it_be(:paged_releases) do
+      [[project_a, 5], [project_a, 3], [project_a, 3], [project_a, 1], [project_b, 4], [project_b, 3], [project_b, 0]]
+        .map { |release_project, days| create(:release, project: release_project, released_at: base_time - days.days) }
+    end
+
+    let(:sort) { 'desc' }
+    let(:limit) { 2 }
+    let(:offset) { 0 }
+    let(:finder_releases) { described_class.new(paged_group, user, { sort: sort }).execute }
+
+    let(:expected_order) do
+      sorted = paged_releases.sort_by { |release| [release.released_at, release.id] }
+      sort == 'asc' ? sorted : sorted.reverse
+    end
+
+    subject(:page) { finder_releases.limit(limit).offset(offset) }
+
+    before_all { paged_group.add_guest(user) }
+
+    where(:sort, :limit, :offset) do
+      'desc' | 2 | 0
+      'desc' | 3 | 2
+      'desc' | 2 | 6
+      'desc' | 10 | 0
+      'desc' | 2 | 7
+      'asc' | 2 | 0
+      'asc' | 3 | 2
+      'asc' | 2 | 6
+    end
+
+    with_them do
+      it 'returns the page of releases in order' do
+        expect(page.to_a).to eq(expected_order.drop(offset).first(limit))
+      end
+    end
+
+    it 'reads the page from each project' do
+      recorder = ActiveRecord::QueryRecorder.new { page.to_a }
+
+      expect(recorder.log.join).to include('CROSS JOIN LATERAL')
+    end
+
+    it 'counts the releases without the page query', :aggregate_failures do
+      paginated = finder_releases.page(1).per(limit)
+      recorder = ActiveRecord::QueryRecorder.new { expect(paginated.total_count_with_limit).to eq(paged_releases.size) }
+
+      expect(recorder.log.join).not_to include('LATERAL')
+    end
+
+    it 'preloads associations on the page' do
+      expect(page.first.association(:project)).to be_loaded
+    end
+
+    context 'when a caller adds a filter' do
+      subject(:page) { finder_releases.where(project: project_b).limit(limit).offset(offset) }
+
+      it 'applies the filter' do
+        expect(page.to_a).to eq(expected_order.select { |release| release.project == project_b }.first(limit))
+      end
+    end
+
+    context 'when a caller selects columns' do
+      let(:finder_releases) { described_class.new(paged_group, user, { sort: sort }).execute(preload: false) }
+
+      subject(:page) { finder_releases.select(:id, :released_at).limit(limit).offset(offset) }
+
+      it 'returns the page with only those columns', :aggregate_failures do
+        expect(page.map(&:id)).to eq(expected_order.first(limit).map(&:id))
+        expect(page.first.has_attribute?(:tag)).to be(false)
+      end
+    end
+
+    context 'when a caller reverses the order' do
+      subject(:page) { finder_releases.reverse_order.limit(limit).offset(offset) }
+
+      it 'returns the page in the reversed order' do
+        expect(page.to_a).to eq(expected_order.reverse.first(limit))
+      end
+    end
+
+    describe '#reversed' do
+      let(:limit) { paged_releases.size }
+      let(:finder_releases) { described_class.new(paged_group, user, { sort: sort }).reversed.execute }
+
+      where(:sort) { %w[desc asc] }
+
+      with_them do
+        it 'returns the releases in the opposite order' do
+          expect(page.to_a).to eq(expected_order.reverse)
+        end
+
+        context 'when group_releases_bounded_queries is disabled' do
+          before do
+            stub_feature_flags(group_releases_bounded_queries: false)
+          end
+
+          it 'returns the releases in the opposite order' do
+            expect(page.to_a).to eq(expected_order.reverse)
+          end
+        end
+      end
+    end
+
+    context 'when group_releases_bounded_queries is disabled' do
+      before do
+        stub_feature_flags(group_releases_bounded_queries: false)
+      end
+
+      it 'returns the page of releases in order' do
+        expect(page.to_a).to eq(expected_order.first(limit))
+      end
+
+      it 'does not read the page from each project' do
+        recorder = ActiveRecord::QueryRecorder.new { page.to_a }
+
+        expect(recorder.log.join).not_to include('CROSS JOIN LATERAL')
       end
     end
   end

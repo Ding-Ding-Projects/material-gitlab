@@ -17,29 +17,29 @@ RSpec.describe 'user_settings/profiles/show', feature_category: :user_profile do
 
   context 'when the profile page is opened' do
     describe 'private profile', feature_category: :user_management do
-      context 'when current_user.can?(:update_private_profile) is true' do
+      context 'when the user can update the private profile' do
         it 'renders CE partial' do
           render
 
           expect(rendered).to render_template('user_settings/profiles/_private_profile')
           expect(rendered).to have_link 'What information is hidden?',
             href: help_page_path('user/profile/_index.md', anchor: 'make-your-user-profile-page-private')
-          expect(rendered).not_to have_selector('.js-vue-popover')
-          expect(rendered).not_to have_selector("input[type=checkbox][id='user_private_profile'][disabled]")
+          expect(rendered).to have_no_css('.js-vue-popover')
+          expect(rendered).to have_no_css("input[type=checkbox][id='user_private_profile'][disabled]")
         end
       end
 
-      context 'when current_user.can?(:update_private_profile) is false' do
+      context 'when the user cannot update the private profile' do
         let(:can_update_private_profile) { false }
 
         it 'renders with disabled checkbox' do
           render
 
           expect(rendered).to render_template('user_settings/profiles/_private_profile')
-          expect(rendered).not_to have_link 'What information is hidden?',
+          expect(rendered).to have_no_link 'What information is hidden?',
             href: help_page_path('user/profile/_index.md', anchor: 'make-your-user-profile-page-private')
-          expect(rendered).to have_selector('.js-vue-popover')
-          expect(rendered).to have_selector("input[type=checkbox][id='user_private_profile'][disabled]")
+          expect(rendered).to have_css('.js-vue-popover')
+          expect(rendered).to have_css("input[type=checkbox][id='user_private_profile'][disabled]")
         end
       end
     end

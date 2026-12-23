@@ -17,11 +17,15 @@ RSpec.describe JSONWebToken::RSAToken, feature_category: :shared do
     KEY
   end
 
-  let(:rsa_token) { described_class.new(nil) }
+  let_it_be(:key_file) do
+    Tempfile.create('registry-key').tap { |f| f.write(rsa_key.to_pem) && f.close }.path
+  end
+
+  let(:rsa_token) { described_class.new(key_file) }
   let(:rsa_encoded) { rsa_token.encoded }
 
   before do
-    allow_any_instance_of(described_class).to receive(:key).and_return(rsa_key)
+    described_class::KEYS.clear
   end
 
   context 'token' do
@@ -35,7 +39,7 @@ RSpec.describe JSONWebToken::RSAToken, feature_category: :shared do
       it { expect { subject }.not_to raise_error }
       it { expect(subject.first).to include('key' => 'value') }
 
-      it do
+      it 'returns a header with the JWT type, RS256 algorithm, and key ID' do
         expect(subject.second).to eq(
           "typ" => "JWT",
           "alg" => "RS256",
@@ -49,6 +53,23 @@ RSpec.describe JSONWebToken::RSAToken, feature_category: :shared do
       subject { JWT.decode(rsa_encoded, new_key, true, { algorithm: 'RS256' }) }
 
       it { expect { subject }.to raise_error(JWT::DecodeError) }
+    end
+  end
+
+  describe '.cached_key' do
+    it 'parses the key file once', :aggregate_failures do
+      expect(OpenSSL::PKey::RSA).to receive(:new).once.and_call_original
+
+      first = described_class.cached_key(key_file)
+      expect(described_class.cached_key(key_file)).to be(first)
+      expect(first.to_pem).to eq(rsa_key.to_pem)
+    end
+
+    it 'parses the key file again when it changes' do
+      first = described_class.cached_key(key_file)
+      File.utime(Time.now.to_i, Time.now.to_i + 1, key_file)
+
+      expect(described_class.cached_key(key_file)).not_to be(first)
     end
   end
 

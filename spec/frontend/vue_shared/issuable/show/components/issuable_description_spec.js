@@ -31,21 +31,25 @@ describe('IssuableDescription', () => {
   });
 
   describe('templates', () => {
-    it('renders container element with class `js-task-list-container` when canEdit and enableTaskList props are true', () => {
+    it('renders container element with class `js-task-list-container` by default', () => {
       expect(wrapper.classes()).toContain('js-task-list-container');
     });
 
-    it('renders container element without class `js-task-list-container` when canEdit and enableTaskList props are true', () => {
-      const wrapperNoTaskList = createComponent({
-        enableTaskList: false,
+    describe('when enableTaskList prop is false', () => {
+      let wrapperNoTaskList;
+
+      beforeEach(() => {
+        wrapperNoTaskList = createComponent({
+          enableTaskList: false,
+        });
       });
 
-      expect(wrapperNoTaskList.classes()).not.toContain('js-task-list-container');
-
-      wrapperNoTaskList.destroy();
+      it('renders container element without class `js-task-list-container`', () => {
+        expect(wrapperNoTaskList.classes()).not.toContain('js-task-list-container');
+      });
     });
 
-    it('renders hidden textarea element when issuable.description is present and enableTaskList prop is true', () => {
+    it('renders hidden textarea element by default', () => {
       const textareaEl = wrapper.find('textarea.gl-hidden.js-task-list-field');
 
       expect(textareaEl.exists()).toBe(true);

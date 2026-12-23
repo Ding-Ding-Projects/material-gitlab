@@ -95,16 +95,23 @@ export default {
       return 'group';
     },
   },
-  mounted() {
-    this.$nextTick(() => {
-      this.hoverStyles = this.getHoverStyles();
-    });
-  },
   methods: {
-    getHoverStyles() {
-      const elHeight = this.$root.$el.getBoundingClientRect().y;
-      return {
-        height: `calc(100vh - ${elHeight + SCROLL_BAR_SIZE}px)`,
+    updateHoverStyles() {
+      const roadmap = this.$el.closest('.js-roadmap-shell');
+      const { hoverLine } = this.$refs;
+      const previousHeight = hoverLine.style.height;
+
+      // Exclude the hover line itself from the roadmap's scrollable content height.
+      hoverLine.style.height = '0px';
+      const contentBottom =
+        roadmap.getBoundingClientRect().top + roadmap.scrollHeight - roadmap.scrollTop;
+      const remainingHeight = contentBottom - hoverLine.getBoundingClientRect().top;
+      hoverLine.style.height = previousHeight;
+
+      const viewportHeight =
+        window.innerHeight - this.$root.$el.getBoundingClientRect().y - SCROLL_BAR_SIZE;
+      this.hoverStyles = {
+        height: `${Math.max(0, Math.min(remainingHeight, viewportHeight))}px`,
       };
     },
   },
@@ -125,6 +132,7 @@ export default {
       :style="timelineBarStyles(milestone)"
       class="milestone-item-details !gl-absolute gl-inline-block"
       data-testid="milestone-item-wrapper"
+      @mouseenter="updateHoverStyles"
     >
       <a :href="milestone.webPath" class="milestone-url gl-block">
         <span
@@ -134,7 +142,12 @@ export default {
         >
         <span class="timeline-bar gl-relative gl-block"></span>
       </a>
-      <div class="milestone-start-and-end gl-relative" :style="hoverStyles"></div>
+      <div
+        ref="hoverLine"
+        class="milestone-start-and-end gl-relative"
+        :style="hoverStyles"
+        data-testid="milestone-hover-line"
+      ></div>
       <gl-popover
         :target="`milestone-item-${milestone.id}`"
         boundary="viewport"

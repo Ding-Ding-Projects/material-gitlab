@@ -1,6 +1,6 @@
 import { markRaw } from 'vue';
 import { generateVulnerabilitiesForSeverityPanels } from 'ee/security_dashboard/utils/chart_generators';
-import VulnerabilitiesForSeverityWrapper from 'ee/security_dashboard/components/shared/vulnerabilities_for_severity_wrapper.vue';
+import VulnerabilitiesForSeverityWrapper from 'ee/security_dashboard/components/panels/vulnerabilities_for_severity_wrapper.vue';
 
 describe('Security Dashboard - Chart Utils', () => {
   const severities = ['Critical', 'High', 'Medium', 'Low', 'Info', 'Unknown'];
@@ -10,14 +10,14 @@ describe('Security Dashboard - Chart Utils', () => {
       reportType: ['SAST'],
       projectId: ['1'],
     };
-    const scope = 'project';
+    const namespace = 'project';
     const widthConstant = 2;
 
     const expected = severities.map((severity, index) => ({
       id: severity.toLowerCase(),
       component: markRaw(VulnerabilitiesForSeverityWrapper),
       componentProps: {
-        scope,
+        namespace,
         severity: severity.toLowerCase(),
         filters,
       },
@@ -31,7 +31,7 @@ describe('Security Dashboard - Chart Utils', () => {
 
     it('returns array with panels config for each severity', () => {
       const panels = generateVulnerabilitiesForSeverityPanels({
-        scope,
+        namespace,
         filters,
       });
 

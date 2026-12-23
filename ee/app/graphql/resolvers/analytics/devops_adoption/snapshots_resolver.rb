@@ -4,7 +4,11 @@ module Resolvers
   module Analytics
     module DevopsAdoption
       class SnapshotsResolver < BaseResolver
-        include Gitlab::Allowable
+        authorize_granular_token permissions: :read_devops_adoption,
+          boundaries: [
+            { boundary: :display_namespace, boundary_type: :group },
+            { boundary: :instance, boundary_type: :instance, assignable_when: [:admin] }
+          ]
 
         type Types::Analytics::DevopsAdoption::SnapshotType.connection_type, null: true
 
@@ -34,9 +38,9 @@ module Resolvers
 
         def authorize(enabled_namespace)
           if enabled_namespace.display_namespace
-            can?(current_user, :view_group_devops_adoption, enabled_namespace.display_namespace)
+            Ability.allowed?(current_user, :read_devops_adoption, enabled_namespace.display_namespace)
           else
-            can?(current_user, :view_instance_devops_adoption, :global)
+            Ability.allowed?(current_user, :read_devops_adoption, :global)
           end
         end
       end

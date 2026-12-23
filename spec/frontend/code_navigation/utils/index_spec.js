@@ -129,10 +129,14 @@ describe('addInteractionClass', () => {
       expect(findAllSpans()[1].classList.contains('test')).toBe(true);
     });
 
-    it('calls sanitize when wrapping text nodes', () => {
-      addInteractionClass({ ...params, wrapTextNodes: true });
+    describe('when wrapping text nodes', () => {
+      beforeEach(() => {
+        addInteractionClass({ ...params, wrapTextNodes: true });
+      });
 
-      expect(sanitize).toHaveBeenCalled();
+      it('calls sanitize', () => {
+        expect(sanitize).toHaveBeenCalled();
+      });
     });
   });
 });

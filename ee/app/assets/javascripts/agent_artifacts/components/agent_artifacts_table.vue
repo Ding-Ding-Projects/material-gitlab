@@ -10,20 +10,48 @@ import {
   GlBadge,
   GlTruncate,
   GlAlert,
-  GlIcon,
+  GlTooltipDirective,
 } from '@gitlab/ui';
 import { formatDate } from '~/lib/utils/datetime_utility';
-import { s__, __ } from '~/locale';
-import { getIdFromGraphQLId } from '~/graphql_shared/utils';
-import { formatAgentDefinition } from 'ee/ai/duo_agents_platform/utils';
-import { getClientType } from '../utils';
-import getAgentArtifactsQuery from '../graphql/queries/get_agent_artifacts.query.graphql';
-import getProjectAgentArtifactsQuery from '../graphql/queries/get_project_agent_artifacts.query.graphql';
+import { s__, __, sprintf } from '~/locale';
+import { InternalEvents } from '~/tracking';
+import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
+import HelpIcon from '~/vue_shared/components/help_icon/help_icon.vue';
+import { glSlotsMixin } from '~/lib/utils/vue3compat/gl_slots_mixin';
+import { agentLogo, agentLogoClass } from 'ee/ai/governance/utils';
+import { formatSessionName, formatUsage, getClientType, usageEmptyTooltip } from '../utils';
+import getAiGovernanceSessionsQuery from '../graphql/queries/get_agent_artifacts_ai_governance_sessions.query.graphql';
+import getProjectAiGovernanceSessionsQuery from '../graphql/queries/get_project_agent_artifacts_ai_governance_sessions.query.graphql';
+import getAiGovernanceSessionsFilteredQuery from '../graphql/queries/get_agent_artifacts_ai_governance_sessions_filtered.query.graphql';
+import getProjectAiGovernanceSessionsFilteredQuery from '../graphql/queries/get_project_agent_artifacts_ai_governance_sessions_filtered.query.graphql';
+import getAiGovernanceSessionsToolRiskQuery from '../graphql/queries/get_agent_artifacts_ai_governance_sessions_tool_risk.query.graphql';
+import getProjectAiGovernanceSessionsToolRiskQuery from '../graphql/queries/get_project_agent_artifacts_ai_governance_sessions_tool_risk.query.graphql';
+import getAiGovernanceSessionsViolationsQuery from '../graphql/queries/get_agent_artifacts_ai_governance_sessions_violations.query.graphql';
+import getProjectAiGovernanceSessionsViolationsQuery from '../graphql/queries/get_project_agent_artifacts_ai_governance_sessions_violations.query.graphql';
+import getAiGovernanceSessionsViolationsToolRiskQuery from '../graphql/queries/get_agent_artifacts_ai_governance_sessions_violations_tool_risk.query.graphql';
+import getProjectAiGovernanceSessionsViolationsToolRiskQuery from '../graphql/queries/get_project_agent_artifacts_ai_governance_sessions_violations_tool_risk.query.graphql';
+import ClientTypeIcon from './client_type_icon.vue';
+import ViolationsBadge from './violations_badge.vue';
 
 const DEFAULT_PAGE_SIZE = 10;
+// Both session fields list at most this many days before `startTimeBefore` (or today) and
+// move an earlier `startTimeAfter` up to that bound, so a wider filter needs a note.
+const MAX_WINDOW_DAYS = 180;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+// The date tokens are date-only strings, which parse as UTC midnight, and the backend bounds the
+// window in UTC, so the day count is taken on UTC calendar days rather than the viewer's local ones.
+const utcDay = (value) => {
+  const date = value ? new Date(value) : new Date();
+
+  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
+};
 
 export default {
   name: 'AgentArtifactsTable',
+  directives: {
+    GlTooltip: GlTooltipDirective,
+  },
   components: {
     GlAvatar,
     GlAvatarLink,
@@ -35,8 +63,11 @@ export default {
     GlBadge,
     GlTruncate,
     GlAlert,
-    GlIcon,
+    ClientTypeIcon,
+    HelpIcon,
+    ViolationsBadge,
   },
+  mixins: [glFeatureFlagsMixin(), glSlotsMixin, InternalEvents.mixin()],
   inject: {
     groupFullPath: { default: null },
     projectFullPath: { default: null },
@@ -54,12 +85,52 @@ export default {
       required: false,
       default: () => ({}),
     },
+    deepLinkedSessionId: {
+      type: String,
+      required: false,
+      default: null,
+    },
+    // The GA columns, used by the dashboard drawer and the GA Audit log tab: Session ID, Agent, User,
+    // Usage (when on) and Project.
+    drawerLayout: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
   },
-  emits: ['row-click'],
+  emits: ['row-click', 'deep-link-missed'],
   apollo: {
     sessionArtifacts: {
       query() {
-        return this.isProjectMode ? getProjectAgentArtifactsQuery : getAgentArtifactsQuery;
+        // These filter arguments are not on master yet, so only their flag sends them.
+        // toolRisk has its own flag, so the agent and tool filters work without its backend.
+        if (this.violationsEnabled) {
+          if (this.toolRiskFilterEnabled) {
+            return this.isProjectMode
+              ? getProjectAiGovernanceSessionsViolationsToolRiskQuery
+              : getAiGovernanceSessionsViolationsToolRiskQuery;
+          }
+
+          return this.isProjectMode
+            ? getProjectAiGovernanceSessionsViolationsQuery
+            : getAiGovernanceSessionsViolationsQuery;
+        }
+
+        if (this.toolRiskFilterEnabled) {
+          return this.isProjectMode
+            ? getProjectAiGovernanceSessionsToolRiskQuery
+            : getAiGovernanceSessionsToolRiskQuery;
+        }
+
+        if (this.glFeatures.aiGovernanceAuditEventsFilters) {
+          return this.isProjectMode
+            ? getProjectAiGovernanceSessionsFilteredQuery
+            : getAiGovernanceSessionsFilteredQuery;
+        }
+
+        return this.isProjectMode
+          ? getProjectAiGovernanceSessionsQuery
+          : getAiGovernanceSessionsQuery;
       },
       variables() {
         const paging = {
@@ -67,6 +138,7 @@ export default {
           first: this.before ? null : DEFAULT_PAGE_SIZE,
           after: this.after,
           before: this.before,
+          includeUsage: this.usageEnabled,
         };
 
         if (this.isProjectMode) {
@@ -83,9 +155,14 @@ export default {
           ...this.filter,
         };
       },
+      skip() {
+        return this.isProjectMode ? !this.projectFullPath : !this.groupFullPath;
+      },
       update(data) {
         this.hasError = false;
-        return (data.project ?? data.group)?.duoWorkflowSessionArtifacts || [];
+        const container = data.project ?? data.group;
+
+        return container?.aiGovernanceSessions || [];
       },
       error() {
         this.hasError = true;
@@ -94,6 +171,7 @@ export default {
   },
   data() {
     return {
+      deepLinkConsumed: false,
       sessionArtifacts: null,
       after: null,
       before: null,
@@ -103,6 +181,47 @@ export default {
   computed: {
     isProjectMode() {
       return Boolean(this.projectFullPath);
+    },
+    usageEnabled() {
+      return Boolean(this.glFeatures.aiGovernanceSessionUsage);
+    },
+    violationsEnabled() {
+      return Boolean(this.glFeatures.aiGovernanceViolations);
+    },
+    needsReviewFields() {
+      return this.violationsEnabled
+        ? [
+            {
+              key: 'needsReview',
+              label: s__('AgentArtifacts|Needs review'),
+              tdClass: 'gl-whitespace-nowrap',
+            },
+          ]
+        : [];
+    },
+    toolRiskFilterEnabled() {
+      return Boolean(
+        this.glFeatures.aiGovernanceAuditEventsFilters &&
+        this.glFeatures.aiGovernanceToolRiskFilter,
+      );
+    },
+    clampedWindowEnd() {
+      const { startTimeAfter, startTimeBefore } = this.filter;
+      if (!startTimeAfter) {
+        return startTimeBefore ? new Date(utcDay(startTimeBefore)) : null;
+      }
+
+      const days = (utcDay(startTimeBefore) - utcDay(startTimeAfter)) / DAY_MS;
+
+      return days > MAX_WINDOW_DAYS ? new Date(utcDay(startTimeBefore)) : null;
+    },
+    clampedWindowMessage() {
+      return sprintf(
+        s__(
+          'AgentArtifacts|Showing the 180 days before %{date}. Sessions are listed for up to 180 days at a time.',
+        ),
+        { date: formatDate(this.clampedWindowEnd, 'mmm d, yyyy', true) },
+      );
     },
     isLoading() {
       return this.$apollo.queries.sessionArtifacts.loading;
@@ -120,6 +239,49 @@ export default {
       return this.sessionArtifacts?.pageInfo || {};
     },
     fields() {
+      if (this.drawerLayout) {
+        return [
+          {
+            key: 'id',
+            label: s__('AgentArtifacts|Session ID'),
+            tdClass: 'gl-whitespace-nowrap @sm/panel:gl-max-w-20',
+          },
+          {
+            key: 'aiItem',
+            label: s__('AgentArtifacts|Agent'),
+            tdClass: '@max-sm/panel:gl-w-full @max-lg/panel:gl-wrap-anywhere @sm/panel:gl-max-w-30',
+            thClass: '@sm/panel:gl-max-w-30',
+          },
+          {
+            key: 'triggeredBy',
+            label: __('User'),
+            tdClass: 'gl-whitespace-nowrap',
+          },
+          ...this.needsReviewFields,
+          ...(this.usageEnabled
+            ? [
+                {
+                  key: 'usage',
+                  label: s__('AgentArtifacts|Usage'),
+                  tdClass: 'gl-whitespace-nowrap',
+                },
+              ]
+            : []),
+          ...(this.isProjectMode
+            ? []
+            : [
+                {
+                  key: 'project',
+                  label: __('Project'),
+                  tdClass:
+                    '@max-sm/panel:gl-w-full @max-lg/panel:gl-wrap-anywhere @sm/panel:gl-max-w-30',
+                  thClass: '@sm/panel:gl-max-w-30',
+                },
+              ]),
+          ...this.rowActionsFields(),
+        ];
+      }
+
       return [
         {
           key: 'aiItem',
@@ -135,13 +297,23 @@ export default {
         {
           key: 'id',
           label: s__('AgentArtifacts|Session ID'),
-          tdClass: 'gl-whitespace-nowrap',
+          tdClass: 'gl-whitespace-nowrap @sm/panel:gl-max-w-20',
         },
         {
           key: 'auditEvents',
-          label: s__('AgentArtifacts|Audit events'),
+          label: __('Audit events'),
           tdClass: 'gl-whitespace-nowrap',
         },
+        ...this.needsReviewFields,
+        ...(this.usageEnabled
+          ? [
+              {
+                key: 'usage',
+                label: s__('AgentArtifacts|Usage'),
+                tdClass: 'gl-whitespace-nowrap',
+              },
+            ]
+          : []),
         // The Project column is redundant in project mode (every row is the current project).
         ...(this.isProjectMode
           ? []
@@ -159,6 +331,7 @@ export default {
           label: s__('AgentArtifacts|Start time'),
           tdClass: 'gl-whitespace-nowrap',
         },
+        ...this.rowActionsFields(),
       ];
     },
   },
@@ -167,20 +340,83 @@ export default {
       this.after = null;
       this.before = null;
     },
+    // A deep link names a session by id, but the drawer needs the loaded row,
+    // so it can only open once the query has resolved. Emitting row-click
+    // reuses the same path a real click takes.
+    //
+    // Consumed on the FIRST resolution whether or not it matched. The linked
+    // session may not be on page 1, and leaving the id live would mean a later
+    // page or filter that happens to contain it pops the drawer open long
+    // after the user has moved on.
+    items() {
+      if (this.deepLinkConsumed || !this.deepLinkedSessionId) return;
+
+      this.deepLinkConsumed = true;
+
+      const match = this.items.find(
+        (item) => String(item.sessionId) === String(this.deepLinkedSessionId),
+      );
+
+      if (match) {
+        this.$emit('row-click', match);
+      } else {
+        this.$emit('deep-link-missed');
+      }
+    },
   },
   methods: {
+    // glSlots() is not reactive, so a slot added after the first render adds no column.
+    hasRowActions() {
+      return Boolean(this.glSlots()['row-actions']);
+    },
+    rowActionsFields() {
+      if (!this.hasRowActions()) return [];
+
+      // Pinned to the right, so the actions stay in reach when the table is wider than its panel.
+      // Only from the width where the table stops stacking its cells.
+      const pinned = '@sm/panel:gl-sticky @sm/panel:gl-right-0 @sm/panel:gl-border-l';
+      // The table drops its cell backgrounds, and makes a hovered header transparent, which
+      // would show the columns under the pinned one.
+      const headerBackground =
+        '@sm/panel:!gl-bg-default [table.gl-table_thead_&:hover]:!gl-bg-default';
+
+      return [
+        {
+          key: 'actions',
+          label: __('Actions'),
+          thClass: `@sm/panel:gl-text-right ${pinned} ${headerBackground}`,
+          tdClass: `js-row-actions gl-whitespace-nowrap @sm/panel:gl-text-right ${pinned} @sm/panel:!gl-bg-inherit`,
+          tdAttr: { 'data-testid': 'row-actions-cell' },
+        },
+      ];
+    },
     rowClass(item) {
       const classes = ['gl-cursor-pointer', 'hover:gl-bg-gray-50'];
+      // The pinned actions cell inherits the row's background, so the row needs one.
+      if (this.hasRowActions()) {
+        classes.push('gl-bg-default');
+      }
       if (item === this.activeItem) {
         classes.push('!gl-bg-blue-50');
       }
       return classes;
     },
+    // A deep link emits row-click from the items watcher instead, so only a
+    // click by the user is tracked.
+    handleRowClick(item, index, event) {
+      // The table ignores clicks on buttons and links, but not on the rest of the actions cell.
+      if (event?.target?.closest?.('.js-row-actions')) return;
+
+      this.trackEvent('open_session_on_ai_audit_events_report');
+      this.$emit('row-click', item);
+    },
     handleNext(endCursor) {
+      this.trackEvent('paginate_ai_audit_events_report', { label: 'next' });
       this.after = endCursor;
       this.before = null;
     },
     handlePrev(startCursor) {
+      this.trackEvent('paginate_ai_audit_events_report', { label: 'prev' });
       this.before = startCursor;
       this.after = null;
     },
@@ -190,15 +426,16 @@ export default {
     formatStartTime(dateString) {
       return formatDate(dateString, 'HH:MM:ss Z');
     },
-    getSessionId(sessionId) {
-      return getIdFromGraphQLId(sessionId);
+    formatSessionName(item) {
+      return formatSessionName(item);
     },
-    formatName(name) {
-      return formatAgentDefinition(name);
-    },
+    agentLogo,
+    agentLogoClass,
     getClientType(item) {
       return getClientType(item);
     },
+    formatUsage,
+    usageEmptyTooltip,
   },
 };
 </script>
@@ -206,7 +443,16 @@ export default {
 <template>
   <div>
     <gl-alert v-if="hasError" variant="danger" :dismissible="false" class="gl-mb-5">
-      {{ s__('AgentArtifacts|Failed to load agent artifacts.') }}
+      {{ s__('AgentArtifacts|Failed to load sessions.') }}
+    </gl-alert>
+    <gl-alert
+      v-else-if="clampedWindowEnd"
+      variant="info"
+      :dismissible="false"
+      class="gl-mb-5"
+      data-testid="clamped-window-alert"
+    >
+      {{ clampedWindowMessage }}
     </gl-alert>
     <gl-table
       :fields="fields"
@@ -214,9 +460,10 @@ export default {
       :busy="isLoading"
       show-empty
       stacked="sm"
+      :responsive="hasRowActions()"
       :tbody-tr-class="rowClass"
       :tbody-tr-attr="{ 'data-testid': 'agent-artifacts-table-row' }"
-      @row-clicked="$emit('row-click', $event)"
+      @row-clicked="handleRowClick"
     >
       <template #table-busy>
         <gl-loading-icon size="lg" class="gl-my-5" />
@@ -247,22 +494,22 @@ export default {
           </gl-sprintf>
         </div>
         <div v-else class="gl-py-5 gl-text-center">
-          {{ s__('AgentArtifacts|No agent artifacts found.') }}
+          {{ s__('AgentArtifacts|No sessions found.') }}
         </div>
       </template>
 
       <template #cell(aiItem)="{ item }">
         <div class="gl-flex gl-items-center gl-gap-3">
-          <gl-icon
-            :name="getClientType(item).icon"
-            :size="16"
-            class="gl-shrink-0"
+          <client-type-icon
+            :client-type="getClientType(item)"
+            :logo="agentLogo(item.agentType)"
+            :logo-class="agentLogoClass(item.agentType)"
             data-testid="ai-item-client-type-icon"
           />
           <div class="gl-flex gl-min-w-0 gl-flex-col">
             <span data-testid="ai-item-client-type-name">{{ getClientType(item).name }}</span>
             <gl-truncate
-              :text="formatName(item.workflowDefinition)"
+              :text="formatSessionName(item)"
               class="gl-min-w-0 gl-max-w-full gl-text-sm gl-text-subtle"
               with-tooltip
               data-testid="ai-item-name"
@@ -277,7 +524,12 @@ export default {
           class="gl-flex gl-items-center gl-gap-2"
           data-testid="user-cell"
         >
-          <gl-avatar-link :href="item.triggeredBy.webPath">
+          <gl-avatar-link
+            :href="item.triggeredBy.webPath"
+            data-event-tracking="click_linked_item_on_ai_audit_events_report"
+            data-event-label="user"
+            data-event-property="table"
+          >
             <gl-avatar
               :src="item.triggeredBy.avatarUrl"
               :entity-name="item.triggeredBy.name"
@@ -285,24 +537,83 @@ export default {
               data-testid="user-avatar"
             />
           </gl-avatar-link>
-          <gl-link :href="item.triggeredBy.webPath" data-testid="user-link">{{
-            item.triggeredBy.name
-          }}</gl-link>
+          <gl-link
+            :href="item.triggeredBy.webPath"
+            data-testid="user-link"
+            data-event-tracking="click_linked_item_on_ai_audit_events_report"
+            data-event-label="user"
+            data-event-property="table"
+            >{{ item.triggeredBy.name }}</gl-link
+          >
         </div>
         <span v-else class="gl-text-subtle" data-testid="user-empty">—</span>
       </template>
 
+      <!-- Plain text, not a link. The whole row already opens the drawer, so a
+           link here is a second interactive control inside a clickable row,
+           and it pointed at the session's own page, which 404s for anyone who
+           did not run it. -->
       <template #cell(id)="{ item }">
-        <gl-link v-if="item.webPath" :href="item.webPath" data-testid="session-link">
-          #{{ getSessionId(item.id) }}
-        </gl-link>
-        <span v-else class="gl-text-subtle" data-testid="session-empty">—</span>
+        <gl-truncate
+          v-if="item.sessionId"
+          :text="`#${item.sessionId}`"
+          class="gl-min-w-0 gl-max-w-full"
+          with-tooltip
+          data-testid="session-link"
+        />
+        <span v-else class="gl-text-subtle" data-testid="session-id-empty">—</span>
       </template>
 
       <template #cell(auditEvents)="{ item }">
-        <gl-badge variant="neutral" class="gl-px-4" data-testid="audit-events-count">
+        <gl-badge
+          v-if="item.auditEventsCount != null"
+          variant="neutral"
+          class="gl-px-4"
+          data-testid="audit-events-count"
+        >
           {{ item.auditEventsCount }}
         </gl-badge>
+        <span v-else class="gl-text-subtle" data-testid="audit-events-empty">—</span>
+      </template>
+
+      <template #cell(needsReview)="{ item }">
+        <violations-badge :count="item.violationsCount" />
+      </template>
+
+      <template #head(usage)="{ label }">
+        <span class="gl-inline-flex gl-items-center gl-gap-2">
+          {{ label }}
+          <span
+            v-gl-tooltip
+            role="img"
+            tabindex="0"
+            :title="
+              s__(
+                'AgentArtifacts|GitLab Credits used by the session. A dash means no usage is reported, and its tooltip says why.',
+              )
+            "
+            :aria-label="__('Help')"
+            class="gl-inline-flex"
+            data-testid="usage-help"
+          >
+            <help-icon />
+          </span>
+        </span>
+      </template>
+
+      <template #cell(usage)="{ item }">
+        <span v-if="item.usage?.status === 'AVAILABLE'" data-testid="usage">{{
+          formatUsage(item.usage)
+        }}</span>
+        <span
+          v-else
+          v-gl-tooltip
+          tabindex="0"
+          :title="usageEmptyTooltip(item)"
+          class="gl-text-subtle"
+          data-testid="usage-empty"
+          >{{ formatUsage(item.usage) }}</span
+        >
       </template>
 
       <template #cell(project)="{ item }">
@@ -310,6 +621,9 @@ export default {
           v-if="item.project?.webPath"
           :href="item.project.webPath"
           data-testid="project-link"
+          data-event-tracking="click_linked_item_on_ai_audit_events_report"
+          data-event-label="project"
+          data-event-property="table"
         >
           <gl-truncate
             :text="item.project.name"
@@ -322,8 +636,14 @@ export default {
 
       <template #cell(startTime)="{ item }">
         <div class="gl-text-subtle" data-testid="start-time">
-          <div>{{ formatStartDate(item.workflowCreatedAt) }}</div>
-          <div>{{ formatStartTime(item.workflowCreatedAt) }}</div>
+          <div>{{ formatStartDate(item.sessionStartedAt) }}</div>
+          <div>{{ formatStartTime(item.sessionStartedAt) }}</div>
+        </div>
+      </template>
+
+      <template #cell(actions)="{ item }">
+        <div data-testid="row-actions">
+          <slot name="row-actions" :item="item" />
         </div>
       </template>
     </gl-table>

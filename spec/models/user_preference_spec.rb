@@ -9,7 +9,7 @@ RSpec.describe UserPreference, feature_category: :user_profile do
   let(:user_preference) { create(:user_preference, user: user) }
 
   describe 'validations' do
-    it do
+    it 'validates that tab_width is an integer in the allowed range' do
       is_expected.to validate_numericality_of(:tab_width)
                        .only_integer
                        .is_greater_than_or_equal_to(Gitlab::TabWidth::MIN)
@@ -65,9 +65,31 @@ RSpec.describe UserPreference, feature_category: :user_profile do
       it { is_expected.not_to allow_value("").for(:pass_user_identities_to_ci_jwt) }
     end
 
-    describe 'early_access_studio_participant' do
-      it { is_expected.to validate_inclusion_of(:early_access_studio_participant).in_array([true, false]) }
-      it { is_expected.not_to allow_value(nil).for(:early_access_studio_participant) }
+    describe 'emoji_autocomplete_enabled' do
+      it { is_expected.to validate_inclusion_of(:emoji_autocomplete_enabled).in_array([true, false]) }
+      it { is_expected.not_to allow_value(nil).for(:emoji_autocomplete_enabled) }
+    end
+
+    describe 'emoji_skin_tone' do
+      it 'is set to default for a new record' do
+        pref = described_class.new
+
+        expect(pref.emoji_skin_tone).to eq('default')
+      end
+
+      it 'defines the emoji_skin_tone enum' do
+        is_expected.to define_enum_for(:emoji_skin_tone)
+          .with_values(default: 0, light: 1, medium_light: 2, medium: 3, medium_dark: 4, dark: 5)
+          .with_prefix
+          .without_scopes
+      end
+
+      it { is_expected.not_to allow_value(nil).for(:emoji_skin_tone) }
+    end
+
+    describe 'markdown_shift_enter_line_break' do
+      it { is_expected.to validate_inclusion_of(:markdown_shift_enter_line_break).in_array([true, false]) }
+      it { is_expected.not_to allow_value(nil).for(:markdown_shift_enter_line_break) }
     end
 
     describe 'visibility_pipeline_id_type' do
@@ -80,6 +102,28 @@ RSpec.describe UserPreference, feature_category: :user_profile do
       it { is_expected.to define_enum_for(:visibility_pipeline_id_type) }
     end
 
+    describe 'sidebar_navigation_mode' do
+      it 'reads as compact without persisting a value when unset' do
+        pref = create(:user_preference)
+
+        expect(pref.sidebar_navigation_mode).to eq('compact')
+        expect(pref.read_attribute(:sidebar_navigation_mode)).to be_nil
+      end
+
+      it 'returns the stored value when set' do
+        pref = build(:user_preference, sidebar_navigation_mode: 'all_categories')
+
+        expect(pref.sidebar_navigation_mode).to eq('all_categories')
+      end
+
+      it 'defines the sidebar_navigation_mode enum' do
+        is_expected.to define_enum_for(:sidebar_navigation_mode)
+          .with_values(compact: 0, all_categories: 1)
+          .without_scopes
+          .without_instance_methods
+      end
+    end
+
     describe 'extensions_marketplace_opt_in_status' do
       it 'is set to 0 by default' do
         pref = described_class.new
@@ -87,7 +131,7 @@ RSpec.describe UserPreference, feature_category: :user_profile do
         expect(pref.extensions_marketplace_opt_in_status).to eq('unset')
       end
 
-      it do
+      it 'defines the extensions_marketplace_opt_in_status enum' do
         is_expected
           .to define_enum_for(:extensions_marketplace_opt_in_status).with_values(unset: 0, enabled: 1, disabled: 2)
       end
@@ -107,13 +151,30 @@ RSpec.describe UserPreference, feature_category: :user_profile do
       it { is_expected.to define_enum_for(:organization_groups_projects_display).with_values(projects: 0, groups: 1) }
     end
 
+    describe 'first_day_of_week' do
+      it { is_expected.to allow_value(nil, *described_class::FIRST_DAYS_OF_WEEK.values).for(:first_day_of_week) }
+      it { is_expected.not_to allow_value(2).for(:first_day_of_week) }
+
+      context 'when updating a record with an invalid first day of week but not changing it' do
+        it 'remains valid when other attributes change' do
+          user_preference.first_day_of_week = 2
+          user_preference.save!(validate: false)
+          user_preference.reload
+
+          user_preference.roadmaps_sort = 'created_desc'
+
+          expect(user_preference).to be_valid
+        end
+      end
+    end
+
     describe 'timezone_valid' do
       context 'when timezone is nil' do
         it { is_expected.to be_valid }
       end
 
       context 'when timezone is valid' do
-        it do
+        it 'is valid' do
           user_preference.timezone = 'Hawaii'
 
           is_expected.to be_valid
@@ -243,6 +304,34 @@ RSpec.describe UserPreference, feature_category: :user_profile do
       pref = described_class.new(keyboard_shortcuts_enabled: false)
 
       expect(pref.keyboard_shortcuts_enabled).to be(false)
+    end
+  end
+
+  describe '#emoji_autocomplete_enabled' do
+    it 'is set to true by default' do
+      pref = described_class.new
+
+      expect(pref.emoji_autocomplete_enabled).to be(true)
+    end
+
+    it 'returns assigned value' do
+      pref = described_class.new(emoji_autocomplete_enabled: false)
+
+      expect(pref.emoji_autocomplete_enabled).to be(false)
+    end
+  end
+
+  describe '#markdown_shift_enter_line_break' do
+    it 'is set to false by default' do
+      pref = described_class.new
+
+      expect(pref.markdown_shift_enter_line_break).to be(false)
+    end
+
+    it 'returns assigned value' do
+      pref = described_class.new(markdown_shift_enter_line_break: true)
+
+      expect(pref.markdown_shift_enter_line_break).to be(true)
     end
   end
 
@@ -394,6 +483,180 @@ RSpec.describe UserPreference, feature_category: :user_profile do
         user_preference.update!(work_items_display_settings: { 'shouldOpenItemsInSidePanel' => false })
 
         expect(user_preference.reload.work_items_display_settings).to eq({ 'shouldOpenItemsInSidePanel' => false })
+      end
+    end
+  end
+
+  describe 'mobile push working hours' do
+    let(:preference) do
+      build(:user_preference, user: user,
+        mobile_push_working_hours_enabled: true,
+        mobile_push_working_hours_start: 9 * 60,
+        mobile_push_working_hours_end: 17 * 60,
+        mobile_push_working_days: %w[monday tuesday wednesday thursday friday],
+        mobile_push_working_hours_time_zone: 'Europe/Berlin')
+    end
+
+    it 'is off, Monday to Friday and without times by default' do
+      fresh = build(:user_preference, user: user)
+
+      expect(fresh.mobile_push_working_hours_enabled).to be(false)
+      expect(fresh.mobile_push_working_hours_start).to be_nil
+      expect(fresh.mobile_push_working_hours_end).to be_nil
+      expect(fresh.mobile_push_working_days).to eq(%w[monday tuesday wednesday thursday friday])
+      expect(fresh.mobile_push_working_hours_time_zone).to be_nil
+    end
+
+    it 'saves an unrelated preference on a row stored as an empty object' do
+      preference.save!
+      preference.update_column(:mobile_push_working_hours, {})
+      stored = described_class.find(preference.id)
+
+      expect(stored.mobile_push_working_hours_enabled).to be(false)
+      expect(stored.mobile_push_working_days).to eq(%w[monday tuesday wednesday thursday friday])
+      expect { stored.update!(time_display_relative: false) }.not_to raise_error
+      expect(stored.reload.time_display_relative).to be(false)
+    end
+
+    it 'keeps the schedule in one jsonb column under short keys' do
+      preference.save!
+
+      expect(preference.reload.mobile_push_working_hours).to eq(
+        'enabled' => true, 'start' => 540, 'end' => 1020,
+        'days' => %w[monday tuesday wednesday thursday friday], 'time_zone' => 'Europe/Berlin'
+      )
+      expect(preference.mobile_push_working_days).to eq(%w[monday tuesday wednesday thursday friday])
+    end
+
+    describe '#mobile_push_deliver_now?' do
+      it 'delivers at any hour while the switch is off' do
+        preference.mobile_push_working_hours_enabled = false
+
+        expect(preference.mobile_push_deliver_now?(Time.utc(2026, 10, 6, 22, 0))).to be(true)
+      end
+
+      it 'follows the schedule while the switch is on' do
+        expect(preference.mobile_push_deliver_now?(Time.utc(2026, 10, 6, 8, 0))).to be(true)   # Tue 10:00 Berlin
+        expect(preference.mobile_push_deliver_now?(Time.utc(2026, 10, 6, 22, 0))).to be(false) # Wed 00:00 Berlin
+      end
+
+      it 'fails open on a zone it does not know' do
+        preference.mobile_push_working_hours_time_zone = 'Mars/Olympus'
+
+        expect(preference.mobile_push_deliver_now?(Time.utc(2026, 10, 6, 22, 0))).to be(true)
+      end
+    end
+
+    describe '#mobile_push_next_window_start' do
+      it 'is the next opening in UTC while the switch is on' do
+        expect(preference.mobile_push_next_window_start(Time.utc(2026, 10, 6, 22, 0)))
+          .to eq(Time.utc(2026, 10, 7, 7, 0)) # Wed 09:00 Berlin
+      end
+
+      it 'is nil while the switch is off' do
+        preference.mobile_push_working_hours_enabled = false
+
+        expect(preference.mobile_push_next_window_start(Time.utc(2026, 10, 6, 22, 0))).to be_nil
+      end
+    end
+
+    describe 'validations' do
+      it 'does not validate the schedule while the switch is off' do
+        off = build(:user_preference, user: user, mobile_push_working_hours_enabled: false,
+          mobile_push_working_hours_start: nil, mobile_push_working_hours_end: nil, mobile_push_working_days: [])
+
+        expect(off).to be_valid
+      end
+
+      it 'rejects an invalid time zone even while off' do
+        preference.mobile_push_working_hours_enabled = false
+        preference.mobile_push_working_hours_time_zone = 'Mars/Olympus'
+
+        expect(preference).not_to be_valid
+        expect(preference.errors[:base]).to include('Working hours time zone is not a valid time zone.')
+      end
+
+      it 'requires start, end, a day and a zone when enabled' do
+        preference.mobile_push_working_hours_start = nil
+        preference.mobile_push_working_hours_end = nil
+        preference.mobile_push_working_days = []
+        preference.mobile_push_working_hours_time_zone = nil
+
+        expect(preference).not_to be_valid
+        expect(preference.errors[:base]).to include(
+          'Working hours start time is required.',
+          'Working hours end time is required.',
+          'Working days must include at least one day.',
+          'Working hours time zone is required.'
+        )
+      end
+
+      it 'rejects a start equal to the end' do
+        preference.mobile_push_working_hours_end = preference.mobile_push_working_hours_start
+
+        expect(preference).not_to be_valid
+        expect(preference.errors[:base]).to include('Working hours end time must differ from the start time.')
+      end
+
+      it 'rejects minutes outside a day' do
+        preference.mobile_push_working_hours_end = 24 * 60
+
+        expect(preference).not_to be_valid
+        expect(preference.errors[:mobile_push_working_hours_end]).to be_present
+      end
+
+      # jsonb_accessor re-reads the column after initialize, so the raw input
+      # must survive the cast for construction to fail like an update does.
+      it 'rejects text and fractional minutes given at construction' do
+        built = described_class.new(user: user, mobile_push_working_hours_start: 'oops',
+          mobile_push_working_hours_end: 9.5)
+
+        expect(built).not_to be_valid
+        expect(built.errors[:mobile_push_working_hours_start]).to include('is not a number')
+        expect(built.errors[:mobile_push_working_hours_end]).to include('must be an integer')
+      end
+
+      it 'rejects text and fractional minutes given on update' do
+        preference.save!
+        preference.mobile_push_working_hours_start = '9.5'
+        preference.mobile_push_working_hours_end = 'oops'
+
+        expect(preference).not_to be_valid
+        expect(preference.errors[:mobile_push_working_hours_start]).to include('must be an integer')
+        expect(preference.errors[:mobile_push_working_hours_end]).to include('is not a number')
+      end
+
+      it 'treats a blank minute as unset' do
+        preference.mobile_push_working_hours_enabled = false
+        preference.mobile_push_working_hours_start = ''
+
+        expect(preference.mobile_push_working_hours_start).to be_nil
+        expect(preference).to be_valid
+      end
+
+      it 'rejects a weekday it does not know through the JSON schema' do
+        preference.mobile_push_working_days = %w[funday]
+
+        expect(preference).not_to be_valid
+        expect(preference.errors[:mobile_push_working_hours]).to be_present
+      end
+
+      it 'treats a blank zone as nil, which passes the zone check' do
+        preference.mobile_push_working_hours_enabled = false
+        preference.save!
+        preference.mobile_push_working_hours_time_zone = ''
+
+        expect(preference.mobile_push_working_hours_time_zone).to be_nil
+        expect(preference.mobile_push_working_hours_time_zone_changed?).to be(true)
+        expect(preference).to be_valid
+      end
+    end
+
+    describe '#mobile_push_working_days=' do
+      it 'lowercases the names and drops duplicates' do
+        preference.mobile_push_working_days = %w[Monday monday SUNDAY]
+
+        expect(preference.mobile_push_working_days).to eq(%w[monday sunday])
       end
     end
   end

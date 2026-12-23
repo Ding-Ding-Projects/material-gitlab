@@ -8,6 +8,57 @@ RSpec.describe NotificationRecipients::BuildService, feature_category: :team_pla
   let(:project) { create(:project, :public) }
   let(:other_projects) { create_list(:project, 5, :public) }
 
+  describe '.notifiable_users' do
+    let_it_be(:group) { create(:group, :public) }
+    let_it_be(:subgroup) { create(:group, :public, parent: group) }
+    let_it_be(:group_project) { create(:project, :public, group: subgroup) }
+
+    def notifiable_users(users)
+      service.notifiable_users(User.id_in(users).to_a, :watch, project: group_project)
+    end
+
+    def create_users(count)
+      create_list(:user, count).each do |user|
+        create(:notification_setting, source: group_project, user: user, level: :global)
+        create(:notification_setting, source: group, user: user, level: :watch)
+        create(:notification_setting, source: nil, user: user, level: :participating)
+      end
+    end
+
+    it 'avoids N+1 queries on notification settings', :request_store do
+      users = create_users(2)
+      control = ActiveRecord::QueryRecorder.new { notifiable_users(users) }
+
+      users += create_users(3)
+
+      expect { notifiable_users(users) }.not_to exceed_query_limit(control)
+    end
+
+    it 'uses the project, then the closest group, then the global notification setting' do
+      project_user, group_user, global_user, excluded_user = create_list(:user, 4)
+
+      create(:notification_setting, source: group_project, user: project_user, level: :watch)
+      create(:notification_setting, source: group, user: project_user, level: :disabled)
+      create(:notification_setting, source: group_project, user: group_user, level: :global)
+      create(:notification_setting, source: subgroup, user: group_user, level: :watch)
+      create(:notification_setting, source: group, user: group_user, level: :disabled)
+      create(:notification_setting, source: nil, user: global_user, level: :watch)
+      create(:notification_setting, source: group, user: excluded_user, level: :disabled)
+      create(:notification_setting, source: nil, user: excluded_user, level: :watch)
+
+      expect(notifiable_users([project_user, group_user, global_user, excluded_user]))
+        .to contain_exactly(project_user, group_user, global_user)
+    end
+
+    it 'does not leave the scoped notification settings loaded' do
+      user = create(:user)
+
+      service.notifiable_users([user], :watch, project: group_project)
+
+      expect(user.association(:notification_settings)).not_to be_loaded
+    end
+  end
+
   describe '#build_new_note_recipients' do
     let(:issue) { create(:issue, project: project, assignees: [assignee]) }
     let(:note) { create(:note_on_issue, noteable: issue, project_id: issue.project_id) }

@@ -6,4 +6,4 @@ rollout_issue_url: # No rollout: This is an ops-flag
 milestone: '19.3'
 type: ops
 group: group::geo
-default_enabled: false
+default_enabled: true

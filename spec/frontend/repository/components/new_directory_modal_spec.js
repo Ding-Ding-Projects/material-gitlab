@@ -1,9 +1,9 @@
 import { shallowMount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_OK, HTTP_STATUS_UNPROCESSABLE_ENTITY } from '@gitlab/frontend-utils';
 import axios from '~/lib/utils/axios_utils';
 import waitForPromises from 'helpers/wait_for_promises';
-import { HTTP_STATUS_OK, HTTP_STATUS_UNPROCESSABLE_ENTITY } from '~/lib/utils/http_status';
 import * as urlUtility from '~/lib/utils/url_utility';
 import CommitChangesModal from '~/repository/components/commit_changes_modal.vue';
 import NewDirectoryModal from '~/repository/components/new_directory_modal.vue';
@@ -68,7 +68,7 @@ describe('NewDirectoryModal', () => {
   };
 
   beforeEach(() => {
-    visitUrlSpy = jest.spyOn(urlUtility, 'visitUrl');
+    visitUrlSpy = jest.spyOn(urlUtility, 'visitUrl').mockImplementation(() => {});
     createComponent();
   });
 
@@ -105,9 +105,14 @@ describe('NewDirectoryModal', () => {
     });
 
     describe('valid form', () => {
-      it('enables submit button when form is complete', async () => {
-        await fillForm({ dirName: 'test-dir' });
-        expect(findCommitChangesModal().props('valid')).toBe(true);
+      describe('when form is complete', () => {
+        beforeEach(async () => {
+          await fillForm('test-dir');
+        });
+
+        it('enables submit button', () => {
+          expect(findCommitChangesModal().props('valid')).toBe(true);
+        });
       });
 
       describe('passes additional formData', () => {
@@ -164,7 +169,7 @@ describe('NewDirectoryModal', () => {
 
         beforeEach(() => submitWithError());
 
-        it('shows error message in modal when request fails', () => {
+        it('shows error message in modal', () => {
           expect(findCommitChangesModal().props('error')).toBe(errorMessage);
         });
 

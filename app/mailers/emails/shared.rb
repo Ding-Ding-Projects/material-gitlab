@@ -10,7 +10,7 @@ module Emails
       @size_limit = ActiveSupport::NumberHelper
         .number_to_human_size(ExportCsv::BaseService::TARGET_FILESIZE)
 
-      filename = "#{project.full_path.parameterize}_#{type}_#{Date.today.iso8601}.csv"
+      filename = "#{project.full_path.parameterize}_#{type}_#{Date.current.iso8601}.csv"
       attachments[filename] = { content: csv_data, mime_type: 'text/csv' }
       email_with_layout(
         to: user.notification_email_for(@project.group),

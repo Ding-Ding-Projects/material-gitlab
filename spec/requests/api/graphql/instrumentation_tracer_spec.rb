@@ -20,7 +20,8 @@ RSpec.describe 'Gitlab::Graphql::Tracers::Instrumentation integration test', :ag
         "meta.client_id" => "user/#{user.id}",
         "meta.#{Labkit::Fields::GL_USER_ID}" => user.id,
         "query_analysis.duration_s" => be_a(Float),
-        "meta.caller_id" => "graphql:unknown"
+        "meta.caller_id" => "graphql:unknown",
+        Labkit::Fields::HTTP_USER_AGENT => "instrumentation-tracer-test-agent"
       }
     end
 
@@ -45,7 +46,7 @@ RSpec.describe 'Gitlab::Graphql::Tracers::Instrumentation integration test', :ag
         { query: graphql_query_for('currentUser', {}, ["username"]) }
       ]
 
-      post_multiplex(queries, current_user: user)
+      post_multiplex(queries, current_user: user, headers: { 'HTTP_USER_AGENT' => 'instrumentation-tracer-test-agent' })
 
       expect(json_response.size).to eq(2)
     end
@@ -99,7 +100,68 @@ RSpec.describe 'Gitlab::Graphql::Tracers::Instrumentation integration test', :ag
           query_string: sanitized_mutation_query_string
         }))
 
-        post_graphql_mutation(mutation, current_user: user)
+        post_graphql(
+          mutation.query,
+          current_user: user,
+          variables: mutation.variables,
+          headers: { 'HTTP_USER_AGENT' => 'instrumentation-tracer-test-agent' }
+        )
+      end
+    end
+
+    describe "connection nodes" do
+      using RSpec::Parameterized::TableSyntax
+
+      let_it_be(:projects) { create_list(:project, 2, developers: user) }
+      let_it_be(:issues) { create_list(:issue, 3, project: projects.first) }
+
+      def logged_connection_nodes(count)
+        a_hash_including(Labkit::Fields::GRAPHQL_CONNECTION_NODES => count)
+      end
+
+      def capture_request_log
+        payloads = []
+        subscriber = ->(*, payload) { payloads << payload }
+        ActiveSupport::Notifications.subscribed(subscriber, 'process_action.action_controller') { yield }
+
+        payloads.last.dig(:metadata, :graphql)
+      end
+
+      where(:selection, :expected_nodes) do
+        'echo(text: "test")'                                                                                     | 0
+        'projects(membership: true) { nodes { id } }'                                                            | 2
+        'projects(membership: true) { nodes { id } edges { node { id } } }'                                      | 2
+        'projects(membership: true, search: "no-such-project") { nodes { id } }'                                 | 0
+        'projects(membership: true) { nodes { issues { nodes { id } } } }'                                       | 5
+        'a: projects(membership: true) { nodes { id } } b: projects(membership: true, first: 1) { nodes { id } }' | 3
+      end
+
+      with_them do
+        it "logs the number of nodes returned across all connections" do
+          expect(Gitlab::GraphqlLogger).to receive(:info).with(logged_connection_nodes(expected_nodes))
+
+          request_log = capture_request_log { post_graphql("{ #{selection} }", current_user: user) }
+
+          expect(graphql_errors).to be_nil
+          expect(request_log).to contain_exactly(logged_connection_nodes(expected_nodes))
+        end
+      end
+
+      it "counts each query of a multiplex separately" do
+        queries = [
+          { query: '{ projects(membership: true) { nodes { id } } }' },
+          { query: '{ projects(membership: true, first: 1) { nodes { id } } }' }
+        ]
+
+        expect(Gitlab::GraphqlLogger).to receive(:info).with(logged_connection_nodes(2))
+        expect(Gitlab::GraphqlLogger).to receive(:info).with(logged_connection_nodes(1))
+
+        request_log = capture_request_log { post_multiplex(queries, current_user: user) }
+
+        expect(request_log).to contain_exactly(
+          logged_connection_nodes(2),
+          logged_connection_nodes(1)
+        )
       end
     end
   end
@@ -135,10 +197,13 @@ RSpec.describe 'Gitlab::Graphql::Tracers::Instrumentation integration test', :ag
 
     it "tracks errors for failed queries" do
       queries = [
-        { query: graphql_query_for('brokenQuery', {}, []),
-          variables: { test: "hello world" } },
+        { query: graphql_query_for('echo', { 'text' => 'test' }, []) },
         { query: graphql_query_for('currentUser', {}, ["username"]) }
       ]
+
+      expect_next_instance_of(Resolvers::EchoResolver) do |resolver|
+        expect(resolver).to receive(:resolve).and_raise(GraphQL::ExecutionError, 'a real error')
+      end
 
       expect(Gitlab::Metrics::RailsSlis.graphql_query_error_rate).to receive(:increment).with({
         labels: unknown_query_labels,
@@ -153,6 +218,37 @@ RSpec.describe 'Gitlab::Graphql::Tracers::Instrumentation integration test', :ag
       post_multiplex(queries, current_user: user)
 
       expect(json_response.size).to eq(2)
+    end
+
+    context 'when the query is rejected before execution' do
+      shared_examples 'a request rejected before execution' do
+        it 'does not mark the request as having an error' do
+          expect(Gitlab::Metrics::RailsSlis.graphql_query_apdex).not_to receive(:increment)
+
+          expect(Gitlab::Metrics::RailsSlis.graphql_query_error_rate).to receive(:increment).with({
+            labels: unknown_query_labels,
+            error: false
+          })
+
+          post_graphql(query, current_user: user, variables: variables)
+
+          expect(graphql_errors).to be_present
+        end
+      end
+
+      context 'with an unknown field' do
+        let(:query) { graphql_query_for('brokenQuery', {}, []) }
+        let(:variables) { nil }
+
+        it_behaves_like 'a request rejected before execution'
+      end
+
+      context 'with a missing required variable' do
+        let(:query) { 'query($text: String!) { echo(text: $text) }' }
+        let(:variables) { {} }
+
+        it_behaves_like 'a request rejected before execution'
+      end
     end
 
     context 'with IGNORED_ERRORS' do
@@ -216,9 +312,9 @@ RSpec.describe 'Gitlab::Graphql::Tracers::Instrumentation integration test', :ag
   end
 
   it "recognizes known queries from our frontend" do
-    allow(::Gitlab::Webpack::FileLoader).to receive(:load).with('graphql_known_operations.yml')
+    allow(::Gitlab::Rspack::FileLoader).to receive(:load).with('graphql_known_operations.yml')
       .and_return(['currentUser'].to_yaml)
-    ::Gitlab::Webpack::GraphqlKnownOperations.clear_memoization!
+    ::Gitlab::Rspack::GraphqlKnownOperations.clear_memoization!
 
     query = <<~GQL
       query currentUser { currentUser{ username} }

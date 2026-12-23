@@ -27,6 +27,11 @@ module Security
       end
       strong_memoize_attr :bypass_settings
 
+      def fallback_behavior
+        Security::DependencyFirewallPolicies::FallbackBehavior.new(policy_content[:fallback_behavior])
+      end
+      strong_memoize_attr :fallback_behavior
+
       def policy_content
         policy_record.policy_content
       end

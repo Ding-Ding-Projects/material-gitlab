@@ -64,13 +64,13 @@ RSpec.describe Ai::ModelSelection::UpdateSelfManagedModelSelectionService, featu
 
     context 'when provider is vendored' do
       let(:provider) { "vendored" }
-      let(:instance_feature_setting) { create(:instance_model_selection_feature_setting, feature: feature) }
 
       it 'calls both instance feature setting service and feature setting update service' do
         expect(Ai::ModelSelection::UpsertInstanceFeatureSettingService).to receive(:new).with(
           user,
           feature,
-          offered_model_ref
+          offered_model_ref,
+          catalog: nil
         ).and_call_original
         expect(Ai::FeatureSettings::UpdateService).to receive(:new).with(
           an_instance_of(Ai::FeatureSetting),

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Types::Ai::Catalog::FlowConfigTypeEnum, feature_category: :workflow_catalog do
+RSpec.describe Types::Ai::Catalog::FlowConfigTypeEnum, feature_category: :ai_catalog_curation do
   specify { expect(described_class.graphql_name).to eq('AiCatalogFlowConfigType') }
 
   it 'exposes the expected flow config types' do

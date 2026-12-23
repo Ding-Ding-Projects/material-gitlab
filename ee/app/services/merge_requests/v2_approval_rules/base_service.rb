@@ -39,7 +39,7 @@ module MergeRequests
       end
 
       def can_update_approvers?
-        can?(current_user, :update_approvers, merge_request)
+        Ability.allowed?(current_user, :update_approvers, merge_request)
       end
     end
   end

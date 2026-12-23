@@ -122,7 +122,7 @@ RSpec.describe Gitlab::SidekiqConfig::WorkerMatcher do
       # rubocop:enable Layout/LineLength
 
       with_them do
-        it do
+        it 'matches only the workers selected by the query' do
           matched_metadatas = worker_metadatas.select do |metadata|
             described_class.new(query).match?(metadata)
           end
@@ -140,7 +140,7 @@ RSpec.describe Gitlab::SidekiqConfig::WorkerMatcher do
       end
 
       with_them do
-        it do
+        it 'raises the expected error for every worker' do
           worker_metadatas.each do |metadata|
             expect { described_class.new(query).match?(metadata) }
               .to raise_error(error)

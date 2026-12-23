@@ -34,6 +34,7 @@ const DISMISSAL_REASON_KEYS = Object.keys(DISMISSAL_REASONS);
 const isDismissalReason = (value) => DISMISSAL_REASON_KEYS.includes(value.toLowerCase());
 
 export default {
+  name: 'SecurityDashboardStatusToken',
   defaultValues: ({ config } = {}) =>
     config?.defaultValue ?? [detected.searchParamValue, confirmed.searchParamValue],
   transformFilters: (filters) => {
@@ -165,9 +166,6 @@ export default {
     },
   },
   dismissalReasonOptions: DISMISSAL_REASON_OPTIONS,
-  i18n: {
-    statusLabel: s__('SecurityReports|Status'),
-  },
 };
 </script>
 
@@ -185,7 +183,7 @@ export default {
       <span data-testid="status-token-placeholder">{{ toggleText }}</span>
     </template>
     <template #suggestions>
-      <gl-dropdown-section-header>{{ $options.i18n.statusLabel }}</gl-dropdown-section-header>
+      <gl-dropdown-section-header>{{ s__('SecurityReports|Status') }}</gl-dropdown-section-header>
       <gl-dropdown-divider />
       <search-suggestion
         v-for="status in statusOptions"

@@ -7,22 +7,22 @@ RSpec.describe Projects::ImportExport::ProjectExportPresenter do
   let_it_be(:project) { create(:project, group: group) }
   let_it_be(:user) { create(:user) }
 
-  subject { described_class.new(project, current_user: user) }
+  subject(:presenter) { described_class.new(project, current_user: user) }
 
   describe '#description' do
     context "override_description not provided" do
       it "keeps original description" do
-        expect(subject.description).to eq(project.description)
+        expect(presenter.description).to eq(project.description)
       end
     end
 
     context "override_description provided" do
       let(:description) { "overridden description" }
 
-      subject { described_class.new(project, current_user: user, override_description: description) }
+      subject(:presenter) { described_class.new(project, current_user: user, override_description: description) }
 
       it "overrides description" do
-        expect(subject.description).to eq(description)
+        expect(presenter.description).to eq(description)
       end
     end
   end
@@ -30,17 +30,17 @@ RSpec.describe Projects::ImportExport::ProjectExportPresenter do
   describe '#as_json' do
     context "override_description not provided" do
       it "keeps original description" do
-        expect(subject.as_json["description"]).to eq(project.description)
+        expect(presenter.as_json["description"]).to eq(project.description)
       end
     end
 
     context "override_description provided" do
       let(:description) { "overridden description" }
 
-      subject { described_class.new(project, current_user: user, override_description: description) }
+      subject(:presenter) { described_class.new(project, current_user: user, override_description: description) }
 
       it "overrides description" do
-        expect(subject.as_json["description"]).to eq(description)
+        expect(presenter.as_json["description"]).to eq(description)
       end
     end
   end
@@ -49,19 +49,20 @@ RSpec.describe Projects::ImportExport::ProjectExportPresenter do
     it 'returns the project exported protected branches' do
       expect(project).to receive(:exported_protected_branches)
 
-      subject.protected_branches
+      presenter.protected_branches
     end
   end
 
   describe '#project_members' do
-    let(:user2) { create(:user, email: 'group@member.com') }
+    let_it_be(:user2) { create(:user, email: 'group@member.com') }
+
     let(:member_emails) do
-      subject.project_members.map do |pm|
+      presenter.project_members.map do |pm|
         pm.user.email
       end
     end
 
-    before do
+    before_all do
       group.add_developer(user2)
     end
 
@@ -84,7 +85,7 @@ RSpec.describe Projects::ImportExport::ProjectExportPresenter do
     end
 
     context 'as admin' do
-      let(:user) { create(:admin) }
+      let(:user) { build_stubbed(:admin) }
 
       context 'when admin mode is enabled', :enable_admin_mode do
         it 'exports group members as admin' do
@@ -92,7 +93,7 @@ RSpec.describe Projects::ImportExport::ProjectExportPresenter do
         end
 
         it 'exports group members as project members' do
-          member_types = subject.project_members.map { |pm| pm.source_type }
+          member_types = presenter.project_members.map(&:source_type)
 
           expect(member_types).to all(eq('Project'))
         end

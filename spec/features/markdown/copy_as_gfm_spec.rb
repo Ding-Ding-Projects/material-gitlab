@@ -673,13 +673,13 @@ RSpec.describe 'Copy as GFM', :js, feature_category: :markdown do
   end
 
   describe 'Copying code' do
-    let(:project) { create(:project, :repository) }
+    let_it_be(:project) { create(:project, :repository) }
 
     before do
       sign_in(project.first_owner)
     end
 
-    context 'from a diff' do
+    context 'when copying from a diff' do
       def visit_rapid_diff(view:)
         visit project_commit_path(project, sample_commit.id, view: view)
         wait_for_requests
@@ -688,13 +688,13 @@ RSpec.describe 'Copy as GFM', :js, feature_category: :markdown do
       it_behaves_like 'copy as GFM from a Rapid Diffs diff'
     end
 
-    context 'from a blob' do
+    context 'when copying from a blob' do
       before do
         visit project_blob_path(project, File.join('master', 'files/ruby/popen.rb'))
         wait_for_requests
       end
 
-      context 'selecting one line of text with a single word in it' do
+      context 'when selecting one line of text with a single word in it' do
         it 'copies as inline code' do
           verify(
             '.line[id="LC10"]',
@@ -703,7 +703,7 @@ RSpec.describe 'Copy as GFM', :js, feature_category: :markdown do
         end
       end
 
-      context 'selecting one line of text' do
+      context 'when selecting one line of text' do
         it 'copies as inline code' do
           verify(
             '.line[id="LC9"]',
@@ -712,7 +712,7 @@ RSpec.describe 'Copy as GFM', :js, feature_category: :markdown do
         end
       end
 
-      context 'selecting multiple lines of text' do
+      context 'when selecting multiple lines of text' do
         it 'copies as a code block' do
           verify(
             '.line[id="LC9"], .line[id="LC10"]',
@@ -727,13 +727,13 @@ RSpec.describe 'Copy as GFM', :js, feature_category: :markdown do
       end
     end
 
-    context 'from a GFM code block' do
+    context 'when copying from a GFM code block' do
       before do
         visit project_blob_path(project, File.join('markdown', 'doc/api/users.md'))
         wait_for_requests
       end
 
-      context 'selecting one word of text' do
+      context 'when selecting one word of text' do
         it 'copies as inline code' do
           verify(
             '.line[id="LC27"] .nl',
@@ -742,7 +742,7 @@ RSpec.describe 'Copy as GFM', :js, feature_category: :markdown do
         end
       end
 
-      context 'selecting one line of text' do
+      context 'when selecting one line of text' do
         it 'copies as inline code' do
           verify(
             '.line[id="LC27"]',
@@ -751,7 +751,7 @@ RSpec.describe 'Copy as GFM', :js, feature_category: :markdown do
         end
       end
 
-      context 'selecting multiple lines of text' do
+      context 'when selecting multiple lines of text' do
         it 'copies as a code block with the correct language' do
           verify(
             '.line[id="LC27"], .line[id="LC29"]',
@@ -767,7 +767,7 @@ RSpec.describe 'Copy as GFM', :js, feature_category: :markdown do
     end
 
     def verify(selector, gfm, target: nil)
-      expect(page).to have_selector('.line')
+      expect(page).to have_css('.line')
       html = html_for_selector(selector)
       output_gfm = html_to_gfm(html, 'transformCodeSelection', target: target)
       wait_for_requests

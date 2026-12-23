@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Organizations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Project settings
 ---
 
@@ -34,6 +34,9 @@ When you turn off a feature, the following additional features are also unavaila
 - If you turn off the **Work items** feature, project users cannot use:
   - **Issue Boards**
   - **Service Desk**
+  - **Test cases**
+  - **Incidents**
+  - **Issue analytics**
   - Project users can still access **Milestones** from merge requests.
 - If you turn off **Work items** and **Merge Requests**, project users cannot use:
   - **Labels**
@@ -85,14 +88,14 @@ To turn this feature off and remove the **Analyze** item from the left sidebar:
 
 This feature is available only for public projects on GitLab.com.
 
-In some environments, users can submit a [CVE identifier request](../../application_security/cve_id_request.md) in an issue.
+Users can submit a [CVE identifier request](../../application_security/cve_id_request.md) from an incident.
 
-To turn off the CVE identifier request option in issues in your project:
+To turn off CVE identifier requests in your project:
 
 1. In the top bar, select **Search or go to** and find your project.
 1. In the left sidebar, select **Settings** > **General**.
 1. Expand **Visibility, project features, permissions**.
-1. Under **Work items**, turn off the **CVE ID requests in the issue sidebar** toggle.
+1. Under **Work items**, turn off the {{< ui text="CVE|Enable CVE ID requests in the issue sidebar" >}} toggle.
 1. Select **Save changes**.
 
 ## Turn off project email notifications
@@ -105,6 +108,12 @@ Prerequisites:
 1. In the left sidebar, select **Settings** > **General**.
 1. Expand the **Visibility, project features, permissions** section.
 1. Clear the **Enable email notifications** checkbox.
+
+If a parent group has [turned off email notifications](../../group/manage.md#disable-email-notifications),
+the checkbox is cleared and unavailable, and a lock ({{< icon name="lock" >}}) appears next to
+{{< ui text="ProjectSettings|Email notifications" >}}.
+To see which group turned off email notifications, hover over the lock.
+To turn email notifications back on for the group, you must have the Owner role for that group.
 
 ### Turn off diff previews in project email notifications
 
@@ -156,6 +165,12 @@ Configure your project's merge request settings:
 
 ### Delete the source branch on merge by default
 
+{{< history >}}
+
+- Instance default [introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/465720) in GitLab 19.6.
+
+{{< /history >}}
+
 In merge requests, you can change the default behavior so that the
 **Delete the source branch** checkbox is always selected.
 
@@ -168,7 +183,22 @@ To set this default:
 
 This setting applies to merge requests with a source branch in this project.
 For merge requests from a fork, the default comes from the fork's setting, not this project's.
-Forks do not inherit this setting when they are created.
+New forks use the instance default instead of inheriting this setting from the source project.
+
+On GitLab Self-Managed and GitLab Dedicated, administrators can set the default for new projects.
+Changing this default does not affect existing projects.
+
+Prerequisites:
+
+- Administrator access.
+
+To set the default for new projects:
+
+1. In the upper-right corner, select **Admin**.
+1. Select **Settings** > **General**.
+1. Expand **Merge requests**.
+1. Select or clear **Enable "Delete source branch" option by default**.
+1. Select **Save changes**.
 
 ## Add additional webhook triggers for project access token expiration
 

@@ -52,7 +52,7 @@ FactoryBot.modify do
       namespace_statistics factory: :namespace_statistics, shared_runners_seconds: 300.minutes.to_i
       shared_runners_minutes_limit { 500 }
 
-      after(:create) do |namespace, evaluator|
+      after(:create) do |namespace, _evaluator|
         create(:ci_namespace_monthly_usage, namespace: namespace, amount_used: 300)
       end
     end
@@ -61,13 +61,15 @@ FactoryBot.modify do
       namespace_statistics factory: :namespace_statistics, shared_runners_seconds: 1000.minutes.to_i
       shared_runners_minutes_limit { 500 }
 
-      after(:create) do |namespace, evaluator|
+      after(:create) do |namespace, _evaluator|
         create(:ci_namespace_monthly_usage, namespace: namespace, amount_used: 1000)
       end
     end
 
     trait :with_security_orchestration_policy_configuration do
-      association :security_orchestration_policy_configuration, :namespace
+      security_orchestration_policy_configuration do
+        association(:security_orchestration_policy_configuration, :namespace, namespace: instance, strategy: :build)
+      end
     end
   end
 end

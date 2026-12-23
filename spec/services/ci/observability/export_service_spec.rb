@@ -23,9 +23,9 @@ RSpec.describe Ci::Observability::ExportService, feature_category: :observabilit
     end
   end
 
-  shared_context 'with observability settings' do |url|
+  shared_context 'with observability settings' do |url = 'https://example.com'|
     let(:observability_settings) do
-      instance_double(Observability::GroupO11ySetting, otel_http_endpoint: url || 'http://example.com')
+      instance_double(Observability::GroupO11ySetting, otel_https_endpoint: url)
     end
 
     before do
@@ -40,6 +40,18 @@ RSpec.describe Ci::Observability::ExportService, feature_category: :observabilit
       key: described_class::OBSERVABILITY_VARIABLE,
       value: value,
       to_s: value)
+  end
+
+  def create_token_variable(value)
+    instance_double(Gitlab::Ci::Variables::Collection::Item,
+      key: described_class::OBSERVABILITY_TOKEN_VARIABLE,
+      value: value,
+      to_s: value)
+  end
+
+  def stub_variables(*items)
+    by_key = items.compact.index_by(&:key)
+    allow(variables_collection).to receive(:[]) { |key| by_key[key] }
   end
 
   describe '#execute' do
@@ -60,6 +72,19 @@ RSpec.describe Ci::Observability::ExportService, feature_category: :observabilit
         allow(Observability::GroupO11ySetting).to receive(:observability_setting_for)
           .with(project)
           .and_return(nil)
+      end
+
+      it 'does not export data' do
+        expect(service).not_to receive(:export_data)
+        service.execute
+      end
+    end
+
+    context 'when otel endpoint is not configured' do
+      include_context 'with observability settings', nil
+
+      before do
+        allow(service).to receive(:should_export?).and_return(true)
       end
 
       it 'does not export data' do
@@ -113,7 +138,7 @@ RSpec.describe Ci::Observability::ExportService, feature_category: :observabilit
       let(:export_variable) { create_export_variable('traces,metrics') }
 
       before do
-        allow(variables_collection).to receive(:find).and_return(export_variable)
+        allow(variables_collection).to receive(:[]).and_return(export_variable)
       end
 
       it 'returns true' do
@@ -123,7 +148,7 @@ RSpec.describe Ci::Observability::ExportService, feature_category: :observabilit
 
     context 'when CI variable is not set' do
       before do
-        allow(variables_collection).to receive(:find).and_return(nil)
+        allow(variables_collection).to receive(:[]).and_return(nil)
       end
 
       it 'returns false' do
@@ -135,7 +160,7 @@ RSpec.describe Ci::Observability::ExportService, feature_category: :observabilit
       let(:export_variable) { create_export_variable('') }
 
       before do
-        allow(variables_collection).to receive(:find).and_return(export_variable)
+        allow(variables_collection).to receive(:[]).and_return(export_variable)
       end
 
       it 'returns false' do
@@ -151,7 +176,7 @@ RSpec.describe Ci::Observability::ExportService, feature_category: :observabilit
       let(:export_variable) { create_export_variable('traces,metrics') }
 
       before do
-        allow(variables_collection).to receive(:find).and_return(export_variable)
+        allow(variables_collection).to receive(:[]).and_return(export_variable)
       end
 
       it 'returns traces and metrics' do
@@ -163,7 +188,7 @@ RSpec.describe Ci::Observability::ExportService, feature_category: :observabilit
       let(:export_variable) { create_export_variable('traces,invalid,metrics') }
 
       before do
-        allow(variables_collection).to receive(:find).and_return(export_variable)
+        allow(variables_collection).to receive(:[]).and_return(export_variable)
       end
 
       it 'returns only valid values' do
@@ -173,7 +198,7 @@ RSpec.describe Ci::Observability::ExportService, feature_category: :observabilit
 
     context 'when CI variable is not set' do
       before do
-        allow(variables_collection).to receive(:find).and_return(nil)
+        allow(variables_collection).to receive(:[]).and_return(nil)
       end
 
       it 'returns empty array' do
@@ -214,7 +239,7 @@ RSpec.describe Ci::Observability::ExportService, feature_category: :observabilit
       let(:converted_data) { { data: [] } }
 
       before do
-        allow(variables_collection).to receive(:find).and_return(export_variable)
+        allow(variables_collection).to receive(:[]).and_return(export_variable)
         allow(converter_class).to receive(:new)
           .with(integration, pipeline_data)
           .and_return(converter)
@@ -231,7 +256,7 @@ RSpec.describe Ci::Observability::ExportService, feature_category: :observabilit
     end
 
     it 'builds pipeline data' do
-      allow(variables_collection).to receive(:find).and_return(create_export_variable('traces'))
+      allow(variables_collection).to receive(:[]).and_return(create_export_variable('traces'))
       allow(Gitlab::Observability::PipelineToTraces).to receive(:new).and_return(instance_double(
         Gitlab::Observability::PipelineToTraces, convert: {}))
       allow(exporter).to receive(:export_traces)
@@ -244,35 +269,40 @@ RSpec.describe Ci::Observability::ExportService, feature_category: :observabilit
     it_behaves_like 'exports data type', 'metrics', Gitlab::Observability::PipelineToMetrics, :export_metrics
     it_behaves_like 'exports data type', 'logs', Gitlab::Observability::PipelineToLogs, :export_logs
 
-    describe 'trace correlation feature flag' do
+    describe 'requested tags enrichment' do
+      using RSpec::Parameterized::TableSyntax
+
+      let!(:tagged_build) { create(:ci_build, pipeline: pipeline, tag_list: %w[linux docker]) }
+
       before do
-        allow(variables_collection).to receive(:find).and_return(create_export_variable('traces'))
-        allow(Gitlab::Observability::PipelineToTraces).to receive(:new).and_return(instance_double(
-          Gitlab::Observability::PipelineToTraces, convert: {}))
-        allow(exporter).to receive(:export_traces)
-      end
+        allow(Gitlab::DataBuilder::Pipeline).to receive(:build).and_call_original
 
-      context 'when the flag is enabled', :aggregate_failures do
-        before do
-          stub_feature_flags(ci_pipeline_otlp_trace_correlation: pipeline.project)
-        end
-
-        it 'sets trace_correlation_enabled to true on pipeline data' do
-          service.send(:export_data)
-
-          expect(pipeline_data[:trace_correlation_enabled]).to be(true)
+        [Gitlab::Observability::PipelineToTraces, Gitlab::Observability::PipelineToMetrics,
+          Gitlab::Observability::PipelineToLogs].each do |converter_class|
+          allow(converter_class).to receive(:new).and_return(instance_double(converter_class, convert: nil))
         end
       end
 
-      context 'when the flag is disabled' do
-        before do
-          stub_feature_flags(ci_pipeline_otlp_trace_correlation: false)
-        end
+      def tagged_build_sent_to(converter_class)
+        data = nil
+        expect(converter_class).to have_received(:new) { |_integration, pipeline_data| data = pipeline_data }
 
-        it 'sets trace_correlation_enabled to false' do
+        data[:builds].find { |build| build[:id] == tagged_build.id }
+      end
+
+      where(:export_type, :converter_class, :requested_tags) do
+        'traces'  | Gitlab::Observability::PipelineToTraces  | %w[linux docker]
+        'logs'    | Gitlab::Observability::PipelineToLogs    | %w[linux docker]
+        'metrics' | Gitlab::Observability::PipelineToMetrics | nil
+      end
+
+      with_them do
+        it 'passes requested tags to the converter only for traces and logs' do
+          allow(service).to receive(:export_types).and_return([export_type])
+
           service.send(:export_data)
 
-          expect(pipeline_data[:trace_correlation_enabled]).to be(false)
+          expect(tagged_build_sent_to(converter_class)[:requested_tags]).to eq(requested_tags)
         end
       end
     end
@@ -287,7 +317,7 @@ RSpec.describe Ci::Observability::ExportService, feature_category: :observabilit
       let(:logs_data) { { logs: [] } }
 
       before do
-        allow(variables_collection).to receive(:find).and_return(export_variable)
+        allow(variables_collection).to receive(:[]).and_return(export_variable)
         allow(Gitlab::Observability::PipelineToTraces).to receive(:new)
           .with(integration, pipeline_data).and_return(traces_converter)
         allow(Gitlab::Observability::PipelineToMetrics).to receive(:new)
@@ -320,7 +350,7 @@ RSpec.describe Ci::Observability::ExportService, feature_category: :observabilit
       let(:traces_converter) { instance_double(Gitlab::Observability::PipelineToTraces) }
 
       before do
-        allow(variables_collection).to receive(:find).and_return(export_variable)
+        allow(variables_collection).to receive(:[]).and_return(export_variable)
         allow(Gitlab::Observability::PipelineToTraces).to receive(:new)
           .with(integration, pipeline_data).and_return(traces_converter)
         allow(traces_converter).to receive(:convert).and_return(nil)
@@ -337,7 +367,7 @@ RSpec.describe Ci::Observability::ExportService, feature_category: :observabilit
       let(:metrics_converter) { instance_double(Gitlab::Observability::PipelineToMetrics) }
 
       before do
-        allow(variables_collection).to receive(:find).and_return(export_variable)
+        allow(variables_collection).to receive(:[]).and_return(export_variable)
         allow(Gitlab::Observability::PipelineToMetrics).to receive(:new)
           .with(integration, pipeline_data).and_return(metrics_converter)
         allow(metrics_converter).to receive(:convert).and_return(nil)
@@ -354,7 +384,7 @@ RSpec.describe Ci::Observability::ExportService, feature_category: :observabilit
       let(:logs_converter) { instance_double(Gitlab::Observability::PipelineToLogs) }
 
       before do
-        allow(variables_collection).to receive(:find).and_return(export_variable)
+        allow(variables_collection).to receive(:[]).and_return(export_variable)
         allow(Gitlab::Observability::PipelineToLogs).to receive(:new)
           .with(integration, pipeline_data).and_return(logs_converter)
         allow(logs_converter).to receive(:convert).and_return(nil)
@@ -380,17 +410,158 @@ RSpec.describe Ci::Observability::ExportService, feature_category: :observabilit
     end
   end
 
+  describe '#with_requested_tags' do
+    let_it_be(:tagged_pipeline) { create(:ci_pipeline, project: project) }
+    let_it_be(:tagged_build) { create(:ci_build, pipeline: tagged_pipeline, tag_list: %w[linux docker]) }
+    let_it_be(:untagged_build) { create(:ci_build, pipeline: tagged_pipeline) }
+    let_it_be(:bridge) { create(:ci_bridge, pipeline: tagged_pipeline) }
+
+    def with_requested_tags(pipeline, data)
+      described_class.new(pipeline).send(:with_requested_tags, data)
+    end
+
+    it 'adds requested tags to builds without changing the webhook payload', :aggregate_failures do
+      data = Gitlab::DataBuilder::Pipeline.build(tagged_pipeline)
+
+      result = with_requested_tags(tagged_pipeline, data)
+
+      expect(result[:builds].to_h { |build| [build[:id], build[:requested_tags]] }).to eq(
+        tagged_build.id => %w[linux docker],
+        untagged_build.id => []
+      )
+      expect(result[:bridges].first).not_to have_key(:requested_tags)
+      expect(data[:builds].flat_map(&:keys)).not_to include(:requested_tags)
+    end
+
+    it 'does not add queries beyond building the payload' do
+      control_pipeline = Ci::Pipeline.find(tagged_pipeline.id)
+      control = ActiveRecord::QueryRecorder.new do
+        Gitlab::DataBuilder::Pipeline.build(control_pipeline)[:builds].to_a
+      end
+
+      fresh_pipeline = Ci::Pipeline.find(tagged_pipeline.id)
+
+      expect { with_requested_tags(fresh_pipeline, Gitlab::DataBuilder::Pipeline.build(fresh_pipeline)) }
+        .not_to exceed_query_limit(control)
+    end
+  end
+
+  describe '#observability_token' do
+    include_context 'with pipeline variables setup'
+
+    context 'when the token variable is set' do
+      before do
+        stub_variables(create_token_variable('secret-token'))
+      end
+
+      it 'returns the token value' do
+        expect(service.send(:observability_token)).to eq('secret-token')
+      end
+    end
+
+    context 'when the token variable has surrounding whitespace' do
+      before do
+        stub_variables(create_token_variable("  secret-token\n"))
+      end
+
+      it 'returns the trimmed token value' do
+        expect(service.send(:observability_token)).to eq('secret-token')
+      end
+    end
+
+    context 'when the token variable is not set' do
+      before do
+        stub_variables(create_export_variable('traces'))
+      end
+
+      it 'returns nil' do
+        expect(service.send(:observability_token)).to be_nil
+      end
+    end
+
+    context 'when the token variable is blank' do
+      before do
+        stub_variables(create_token_variable('   '))
+      end
+
+      it 'returns nil' do
+        expect(service.send(:observability_token)).to be_nil
+      end
+    end
+
+    context 'when the token variable contains control characters' do
+      before do
+        stub_variables(create_token_variable("secret\r\nX-Injected: evil"))
+      end
+
+      it 'returns nil to prevent header injection' do
+        expect(service.send(:observability_token)).to be_nil
+      end
+    end
+
+    context 'when build is nil' do
+      let(:builds_relation) { instance_spy(ActiveRecord::Relation) }
+
+      before do
+        allow(pipeline).to receive(:builds).and_return(builds_relation)
+        allow(builds_relation).to receive(:first).and_return(nil)
+      end
+
+      it 'returns nil' do
+        expect(service.send(:observability_token)).to be_nil
+      end
+    end
+  end
+
+  describe '#otel_headers' do
+    include_context 'with pipeline variables setup'
+
+    context 'when a token is present' do
+      before do
+        stub_variables(create_token_variable('secret-token'))
+      end
+
+      it 'returns an Authorization bearer header' do
+        expect(service.send(:otel_headers)).to eq({ 'Authorization' => 'Bearer secret-token' })
+      end
+    end
+
+    context 'when no token is present' do
+      before do
+        stub_variables(create_export_variable('traces'))
+      end
+
+      it 'returns an empty hash' do
+        expect(service.send(:otel_headers)).to eq({})
+      end
+    end
+  end
+
   describe '#integration' do
-    include_context 'with observability settings', 'http://test.example.com'
+    include_context 'with observability settings', 'https://test.example.com'
 
     it 'returns a Struct with correct fields and values' do
       integration = service.send(:integration)
 
       expect(integration).to be_a(Struct)
-      expect(integration.otel_endpoint_url).to eq('http://test.example.com')
+      expect(integration.otel_endpoint_url).to eq('https://test.example.com')
       expect(integration.otel_headers).to eq({})
       expect(integration.service_name).to eq('gitlab-ci')
       expect(integration.environment).to eq(Rails.env)
+    end
+
+    context 'when a token variable is set' do
+      include_context 'with pipeline variables setup'
+
+      before do
+        stub_variables(create_token_variable('secret-token'))
+      end
+
+      it 'sets the Authorization bearer header on the integration' do
+        integration = service.send(:integration)
+
+        expect(integration.otel_headers).to eq({ 'Authorization' => 'Bearer secret-token' })
+      end
     end
   end
 

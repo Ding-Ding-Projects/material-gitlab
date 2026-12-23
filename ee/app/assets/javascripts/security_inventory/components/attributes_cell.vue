@@ -5,6 +5,7 @@ import { isSubGroup } from '../utils';
 import { VISIBLE_ATTRIBUTE_COUNT, LIGHT_GRAY } from '../constants';
 
 export default {
+  name: 'AttributesCell',
   components: {
     GlLabel,
     GlPopover,

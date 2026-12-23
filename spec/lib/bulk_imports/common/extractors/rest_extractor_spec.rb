@@ -7,11 +7,11 @@ RSpec.describe BulkImports::Common::Extractors::RestExtractor, feature_category:
   let(:options) { { query: double(to_h: { resource: nil, query: nil }) } }
   let(:response) { double(parsed_response: { 'data' => { 'foo' => 'bar' } }, headers: { 'x-next-page' => '2' }) }
 
-  subject { described_class.new(options) }
+  subject(:extractor) { described_class.new(options) }
 
   describe '#extract' do
     before do
-      allow(subject).to receive(:http_client).and_return(http_client)
+      allow(extractor).to receive(:http_client).and_return(http_client)
       allow(http_client).to receive(:get).and_return(response)
     end
 
@@ -20,12 +20,12 @@ RSpec.describe BulkImports::Common::Extractors::RestExtractor, feature_category:
       tracker = create(:bulk_import_tracker, entity: entity)
       context = BulkImports::Pipeline::Context.new(tracker)
 
-      extracted_data = subject.extract(context)
+      extracted_data = extractor.extract(context)
 
       expect(extracted_data).to be_instance_of(BulkImports::Pipeline::ExtractedData)
       expect(extracted_data.data).to contain_exactly(response.parsed_response)
       expect(extracted_data.next_page).to eq(response.headers['x-next-page'])
-      expect(extracted_data.has_next_page?).to eq(true)
+      expect(extracted_data.has_next_page?).to be(true)
     end
   end
 end

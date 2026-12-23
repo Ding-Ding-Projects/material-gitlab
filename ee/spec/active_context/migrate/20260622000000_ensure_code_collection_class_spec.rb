@@ -3,7 +3,7 @@
 require 'spec_helper'
 require File.expand_path('ee/active_context/migrate/20260622000000_ensure_code_collection_class.rb')
 
-RSpec.describe EnsureCodeCollectionClass, feature_category: :global_search do
+RSpec.describe EnsureCodeCollectionClass, feature_category: :semantic_code_search do
   let(:version) { 20260622000000 }
   let(:migration_class) { ::ActiveContext::Migration::Dictionary.instance.find_by_version(version) }
   let(:collection) { create(:ai_active_context_collection, :code_collection) }

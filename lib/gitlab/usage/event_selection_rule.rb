@@ -38,7 +38,7 @@ module Gitlab
         @operator = operator
       end
 
-      def redis_key_for_date(date = Date.today)
+      def redis_key_for_date(date = Date.current)
         redis_key(nil, date)
       end
 
@@ -96,7 +96,7 @@ module Gitlab
 
       private
 
-      def redis_key(_event_name = nil, date = Date.today, _used_in_aggregate_metric = false)
+      def redis_key(_event_name = nil, date = Date.current, _used_in_aggregate_metric = false)
         return base_key unless time_framed?
 
         apply_time_aggregation(base_key, date)

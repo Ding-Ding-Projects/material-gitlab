@@ -39,6 +39,49 @@ RSpec.describe 'Update a DAST Scanner Profile', feature_category: :dynamic_appli
   it_behaves_like 'an on-demand scan mutation when user cannot run an on-demand scan'
 
   it_behaves_like 'an on-demand scan mutation when user can run an on-demand scan' do
+    it_behaves_like 'authorizing granular token permissions for GraphQL',
+      [:update_dast_scanner_profile, :read_on_demand_dast_scan] do
+      let(:user) { current_user }
+      let(:boundary_object) { project }
+      let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+    end
+
+    context 'when authenticated with a granular personal access token' do
+      let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+      let(:pat) do
+        create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(project),
+          permissions: permissions.map do |permission|
+            ::Authz::PermissionGroups::Assignable.preferred_for_permission(permission).name
+          end)
+      end
+
+      context 'with update_dast_scanner_profile and read_on_demand_dast_scan' do
+        let(:permissions) { [:update_dast_scanner_profile, :read_on_demand_dast_scan] }
+
+        it 'returns the updated dast_scanner_profile', :aggregate_failures do
+          request
+
+          expect_graphql_errors_to_be_empty
+          expect(mutation_response['dastScannerProfile']).to include(
+            'id' => dast_scanner_profile.to_global_id.to_s,
+            'profileName' => new_profile_name
+          )
+        end
+      end
+
+      context 'with only update_dast_scanner_profile' do
+        let(:permissions) { [:update_dast_scanner_profile] }
+
+        it 'updates the dast_scanner_profile without returning it', :aggregate_failures do
+          request
+
+          expect_graphql_errors_to_be_empty
+          expect(dast_scanner_profile.reload.name).to eq(new_profile_name)
+          expect(mutation_response['dastScannerProfile']).to be_nil
+        end
+      end
+    end
+
     it 'returns the dast_scanner_profile', :aggregate_failures do
       subject
 

@@ -86,6 +86,22 @@ RSpec.describe MergeRequests::CreatePipelineWorker, "#execute", feature_category
       expect(merge_request.reload.diff_head_pipeline).to eq(pipeline)
     end
 
+    context "when the project has no merge request approval rules" do
+      before do
+        ApprovalMergeRequestRule.where(merge_request_id: merge_request.id).delete_all
+      end
+
+      it "does not enqueue Ci::SyncReportsToReportApprovalRulesWorker", :aggregate_failures do
+        expect(::Ci::SyncReportsToReportApprovalRulesWorker).not_to receive(:perform_async)
+        expect(::Security::ScanResultPolicies::SyncMergeRequestApprovalsWorker)
+          .to receive(:perform_async).with(pipeline.id, merge_request.id)
+        expect(::Security::UnenforceablePolicyRulesPipelineNotificationWorker)
+          .to receive(:perform_async).with(pipeline.id)
+
+        perform
+      end
+    end
+
     context "without licensed feature" do
       before do
         stub_licensed_features(security_orchestration_policies: false)

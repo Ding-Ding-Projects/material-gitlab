@@ -20,12 +20,12 @@ RSpec.shared_examples 'verified navigation bar' do
     # Wait for every top-level item to be present (waiting matcher), then confirm
     # the last expected item's label has rendered. Together these prove the
     # single-shot render has settled before the fast `wait: false` reads.
-    expect(section).to have_selector('& > li', count: expected_structure.size)
+    expect(section).to have_css('& > li', count: expected_structure.size)
     expect(section).to have_content(expected_structure.last[:nav_item]) if expected_structure.any?
 
     current_structure = section.all('& > li', wait: false).map do |item|
       nav_sub_items = item.all('li', visible: :all, wait: false).map do |list_item|
-        link = list_item.all('a', visible: :all, wait: false).first
+        link = list_item.first('a', visible: :all, wait: false)
         text = link.text(:all)
 
         # Remove counts and badges in navigation

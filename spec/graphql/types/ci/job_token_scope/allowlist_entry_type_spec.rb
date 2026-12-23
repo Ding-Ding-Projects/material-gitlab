@@ -40,9 +40,10 @@ RSpec.describe GitlabSchema.types['CiJobTokenScopeAllowlistEntry'], feature_cate
     context 'when the entry is a project scope link' do
       let_it_be(:project_link) { create(:ci_job_token_project_scope_link) }
 
-      it 'preloads :route on the target project to avoid N+1 lookups for fullPath' do
+      it 'preloads the project and namespace routes to avoid N+1 lookups for fullPath and webPath' do
         expect(Gitlab::Graphql::Loaders::BatchModelLoader)
-          .to receive(:new).with(Project, project_link.target_project_id, [:route]).and_return(batch_loader)
+          .to receive(:new).with(Project, project_link.target_project_id, [:route, { namespace: :route }])
+          .and_return(batch_loader)
         expect(batch_loader).to receive(:find)
 
         resolve_field(:target, project_link)

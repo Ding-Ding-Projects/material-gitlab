@@ -6,7 +6,7 @@ RSpec.describe LicenseTemplateFinder, feature_category: :subscription_management
   let_it_be(:project) { create(:project) }
 
   let(:params) { {} }
-  let(:fake_template_source) { double(::Gitlab::CustomFileTemplates) }
+  let(:fake_template_source) { instance_double(::Gitlab::CustomFileTemplates) }
   let(:custom_template) { ::LicenseTemplate.new(key: 'foo', name: 'foo', project: project, category: nil, content: 'Template') }
   let(:custom_templates) { [custom_template] }
 
@@ -16,7 +16,7 @@ RSpec.describe LicenseTemplateFinder, feature_category: :subscription_management
     subject(:result) { finder.execute }
 
     before do
-      expect(Gitlab::CustomFileTemplates)
+      allow(Gitlab::CustomFileTemplates)
         .to receive(:new)
         .with(::Gitlab::Template::CustomLicenseTemplate, project)
         .and_return(fake_template_source)
@@ -31,7 +31,7 @@ RSpec.describe LicenseTemplateFinder, feature_category: :subscription_management
         .and_return(custom_templates)
     end
 
-    context 'custom templates enabled' do
+    context 'when custom templates are enabled' do
       before do
         allow(fake_template_source).to receive(:enabled?).and_return(true)
       end
@@ -40,7 +40,7 @@ RSpec.describe LicenseTemplateFinder, feature_category: :subscription_management
         is_expected.to include(custom_template)
       end
 
-      context 'popular_only requested' do
+      context 'when popular_only is requested' do
         let(:params) { { popular: true } }
 
         it 'does not return any custom templates' do
@@ -48,7 +48,7 @@ RSpec.describe LicenseTemplateFinder, feature_category: :subscription_management
         end
       end
 
-      context 'a custom template is specified by name' do
+      context 'when a custom template is specified by name' do
         let(:params) { { name: custom_template.key } }
 
         it 'returns the custom template if its name is specified' do
@@ -57,7 +57,7 @@ RSpec.describe LicenseTemplateFinder, feature_category: :subscription_management
       end
     end
 
-    context 'custom templates disabled' do
+    context 'when custom templates are disabled' do
       before do
         allow(fake_template_source).to receive(:enabled?).and_return(false)
       end

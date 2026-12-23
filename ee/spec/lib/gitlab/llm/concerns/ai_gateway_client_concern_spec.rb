@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::Llm::Concerns::AiGatewayClientConcern, feature_category: :ai_abstraction_layer do
-  let_it_be(:user) { create(:user) }
+  let_it_be_with_refind(:user) { create(:user) }
   let_it_be(:group) { create(:group) } # Root namespace
   let_it_be(:subgroup) { create(:group, parent: group) } # Non-root namespace
   let_it_be(:tracking_context) { { source: 'test' } }
@@ -61,6 +61,10 @@ RSpec.describe Gitlab::Llm::Concerns::AiGatewayClientConcern, feature_category: 
   before do
     allow(::Gitlab::Llm::PromptVersions).to receive(:version_for_prompt).and_return('^1.0.0')
     allow(Gitlab::Llm::AiGateway::Client).to receive(:new).and_return(ai_gateway_client_double)
+    # The model definitions are not available here, so a pinned model is sent as is. The ModelMetadata spec covers a
+    # pinned model that the definitions no longer list.
+    allow(::Ai::ModelSelection::ModelDefinitions).to receive(:fetch)
+      .and_return(::Ai::ModelSelection::ModelDefinitions.new(ServiceResponse.error(message: 'Not available')))
   end
 
   describe '#perform_ai_gateway_request!' do
@@ -155,6 +159,87 @@ RSpec.describe Gitlab::Llm::Concerns::AiGatewayClientConcern, feature_category: 
       end
     end
 
+    context 'when the cloud connector access token is in question' do
+      let(:response) { instance_double(HTTParty::Response, body: %("completion"), success?: true) }
+
+      shared_examples 'requesting the AI Gateway' do
+        it 'requests the AI Gateway' do
+          expect(ai_gateway_client_double).to receive(:complete_prompt).and_return(response)
+
+          expect(execute_request).to eq('completion')
+        end
+      end
+
+      context 'when the instance is on an offline cloud license' do
+        before do
+          create_current_license(cloud_licensing_enabled: true, offline_cloud_licensing_enabled: true)
+        end
+
+        context 'and no AI Gateway URL is set' do
+          before do
+            stub_application_setting(ai_gateway_url: nil)
+          end
+
+          it 'raises naming the setting to change and does not request the AI Gateway', :aggregate_failures do
+            expect(Gitlab::Llm::AiGateway::Client).not_to receive(:new)
+
+            expect { execute_request }.to raise_error(
+              Gitlab::AiGateway::NoCloudConnectorTokenError,
+              'An offline cloud license is not issued a cloud connector access token, so this request would ' \
+                'reach the cloud connector without one. Set the "Local AI Gateway URL" in your GitLab Duo settings'
+            )
+          end
+        end
+
+        context 'and an AI Gateway URL is set' do
+          before do
+            stub_application_setting(ai_gateway_url: 'http://local-aigw:5052')
+          end
+
+          it 'raises naming the model assignment and does not request the AI Gateway', :aggregate_failures do
+            expect(Gitlab::Llm::AiGateway::Client).not_to receive(:new)
+
+            expect { execute_request }.to raise_error(
+              Gitlab::AiGateway::NoCloudConnectorTokenError,
+              'An offline cloud license is not issued a cloud connector access token, so the Local AI ' \
+                'Gateway would reject this request. Assign a self-hosted model to the "Non-Agentic Code Review" ' \
+                'feature settings in your GitLab Duo settings'
+            )
+          end
+
+          context 'and the feature is self-hosted' do
+            before do
+              create(:ai_feature_setting, :review_merge_request)
+            end
+
+            it_behaves_like 'requesting the AI Gateway'
+          end
+        end
+      end
+
+      context 'when no AI Gateway URL is set' do
+        before do
+          stub_application_setting(ai_gateway_url: nil)
+        end
+
+        context 'and the instance is on an online cloud license' do
+          before do
+            create_current_license(cloud_licensing_enabled: true)
+          end
+
+          it_behaves_like 'requesting the AI Gateway'
+        end
+
+        context 'and the instance has no license' do
+          before do
+            allow(License).to receive(:current).and_return(nil)
+          end
+
+          it_behaves_like 'requesting the AI Gateway'
+        end
+      end
+    end
+
     context 'when instance is SAAS and namespace feature setting', :saas_gitlab_com_subscriptions do
       let!(:ai_feature_setting) do
         create(:ai_feature_setting, feature: 'review_merge_request', provider: :self_hosted)
@@ -186,6 +271,42 @@ RSpec.describe Gitlab::Llm::Concerns::AiGatewayClientConcern, feature_category: 
             provider: 'gitlab'
           )
         )
+
+        execute_request
+      end
+    end
+
+    context 'when the namespace saved a credit-gated model', :saas_gitlab_com_subscriptions do
+      let!(:namespace_feature_setting) do
+        create(:ai_namespace_feature_setting,
+          namespace: group,
+          feature: 'review_merge_request',
+          offered_model_ref: 'claude_sonnet_3_7')
+      end
+
+      before_all do
+        group.add_developer(user)
+      end
+
+      before do
+        allow_next_instance_of(::Ai::ModelSelection::UserModelSelection) do |selection|
+          allow(selection).to receive(:credit_gated?).and_return(true)
+        end
+      end
+
+      subject(:execute_request) { dummy_class.new(user, tracking_context, group).execute }
+
+      it 'sends no model metadata, so the gateway falls back to a model we are billed for' do
+        expect(ai_gateway_client_double).to receive(:complete_prompt).with(
+          hash_including(model_metadata: nil)
+        )
+
+        execute_request
+      end
+
+      it 'checks the credit gate once per request' do
+        allow(ai_gateway_client_double).to receive(:complete_prompt)
+        expect(::Ai::ModelSelection::UserModelSelection).to receive(:for).once.and_call_original
 
         execute_request
       end

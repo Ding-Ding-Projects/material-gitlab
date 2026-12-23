@@ -21,7 +21,7 @@ module EE
         end
 
         def feature_not_available_error
-          ServiceResponse.error(message: 'Squash options are not available for this branch rule')
+          ServiceResponse.error(message: s_('BranchRules|Squash options are not available for this branch rule'))
         end
       end
     end

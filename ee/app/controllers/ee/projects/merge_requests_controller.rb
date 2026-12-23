@@ -12,7 +12,9 @@ module EE
         before_action only: [:show] do
           push_frontend_feature_flag(:merge_trains_skip_train, @project)
           push_frontend_ability(ability: :resolve_vulnerability_with_ai, resource: @project, user: current_user)
-          push_frontend_ability(ability: :measure_comment_temperature, resource: merge_request, user: current_user)
+          # Whether this project offers Standard reviews, not just the flag; the level pickers read it.
+          push_force_frontend_feature_flag(:duo_code_review_standard_flow,
+            ::Gitlab::Duo::CodeReview.standard_available?(project: @project))
         end
 
         before_action :authorize_read_pipeline!, only: [:metrics_reports]
@@ -21,10 +23,10 @@ module EE
 
         after_action :display_duo_seat_warning, only: [:update]
 
-        feature_category :observability, [:metrics_reports]
+        feature_category :code_testing, [:metrics_reports]
         feature_category :software_composition_analysis,
           [:license_scanning_reports, :license_scanning_reports_collapsed]
-        feature_category :code_review_workflow, [:delete_description_version, :description_diff, :reports]
+        feature_category :code_review_workflow, [:delete_description_version, :description_diff]
 
         urgency :high, [:delete_description_version]
         urgency :low, %i[
@@ -32,14 +34,7 @@ module EE
           description_diff
           license_scanning_reports
           license_scanning_reports_collapsed
-          reports
         ]
-
-        def reports
-          return render_404 unless @project.licensed_feature_available?(:security_dashboard)
-
-          show_merge_request
-        end
       end
 
       def license_scanning_reports
@@ -51,7 +46,7 @@ module EE
       end
 
       def metrics_reports
-        reports_response(merge_request.compare_metrics_reports)
+        reports_response(merge_request.compare_metrics_reports(current_user))
       end
     end
   end

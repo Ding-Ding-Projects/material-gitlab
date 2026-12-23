@@ -32,10 +32,10 @@ module Timebox
 
   included do
     # Defines the same constants above, but inside the including class.
-    const_set :None, TimeboxStruct.new("No #{self.name}", "No #{self.name}", 0, self.name)
-    const_set :Any, TimeboxStruct.new("Any #{self.name}", '', -1, self.name)
-    const_set :Upcoming, TimeboxStruct.new('Upcoming', '#upcoming', -2, self.name)
-    const_set :Started, TimeboxStruct.new('Started', '#started', -3, self.name)
+    const_set :None, TimeboxStruct.new("No #{name}", "No #{name}", 0, name)
+    const_set :Any, TimeboxStruct.new("Any #{name}", '', -1, name)
+    const_set :Upcoming, TimeboxStruct.new('Upcoming', '#upcoming', -2, name)
+    const_set :Started, TimeboxStruct.new('Started', '#started', -3, name)
 
     alias_method :timebox_id, :id
 
@@ -122,8 +122,8 @@ module Timebox
     raise NotImplementedError
   end
 
-  def reference_link_text(from = nil)
-    self.class.reference_prefix + self.title
+  def reference_link_text(_from = nil)
+    self.class.reference_prefix + title
   end
 
   def name=(value)
@@ -132,10 +132,6 @@ module Timebox
 
   def timebox_name
     model_name.singular
-  end
-
-  def safe_title
-    title.to_slug.normalize.to_s
   end
 
   def resource_parent
@@ -157,18 +153,12 @@ module Timebox
   private
 
   def start_date_should_be_less_than_due_date
-    if due_date <= start_date
-      errors.add(:due_date, _("must be greater than start date"))
-    end
+    errors.add(:due_date, _("must be greater than start date")) if due_date <= start_date
   end
 
   def dates_within_4_digits
-    if start_date && start_date > Date.new(9999, 12, 31)
-      errors.add(:start_date, _("date must not be after 9999-12-31"))
-    end
+    errors.add(:start_date, _("date must not be after 9999-12-31")) if start_date && start_date > Date.new(9999, 12, 31)
 
-    if due_date && due_date > Date.new(9999, 12, 31)
-      errors.add(:due_date, _("date must not be after 9999-12-31"))
-    end
+    errors.add(:due_date, _("date must not be after 9999-12-31")) if due_date && due_date > Date.new(9999, 12, 31)
   end
 end

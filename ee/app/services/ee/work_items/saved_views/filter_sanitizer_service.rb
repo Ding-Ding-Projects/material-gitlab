@@ -27,6 +27,30 @@ module EE
 
         private
 
+        # Scoped label wildcards are stored verbatim but need a licence to be matched back to labels.
+        # Without one the finder looks for a literal `key::*` label, matches nothing, and the view
+        # silently returns no results. Drop the filter and say so instead.
+        override :reject_unreadable_label_wildcards
+        def reject_unreadable_label_wildcards(wildcards, warning_key)
+          return wildcards if container.root_ancestor.licensed_feature_available?(:scoped_labels)
+
+          unreadable, readable = wildcards.partition { |wildcard| scoped_label_wildcard?(wildcard) }
+
+          if unreadable.any?
+            add_warning(warning_key,
+              "Label filter not applied: this namespace is not licensed for scoped labels " \
+                "(#{unreadable.uniq.sort.join(', ')})")
+          end
+
+          readable
+        end
+
+        def scoped_label_wildcard?(value)
+          value.to_s.end_with?(
+            "#{::Label::SCOPED_LABEL_SEPARATOR}#{::EE::Issuables::LabelFilter::SCOPED_LABEL_WILDCARD}"
+          )
+        end
+
         def validate_custom_fields
           validate_custom_field_filter(:custom_field, :custom_field)
           validate_custom_field_filter([:not, :custom_field], :not_custom_field)

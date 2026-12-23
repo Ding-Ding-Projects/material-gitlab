@@ -209,6 +209,37 @@ RSpec.describe Security::PipelineExecutionPolicies::TestRunService, '#execute', 
     end
   end
 
+  context 'when policy has an empty scope and the project is outside its configuration namespace' do
+    let_it_be(:unrelated_group) { create(:group) }
+    let_it_be(:unrelated_project) { create(:project, group: unrelated_group) }
+    let_it_be(:unrelated_project_policy_configuration) do
+      create(:security_orchestration_policy_configuration, :namespace, namespace: unrelated_group)
+    end
+
+    let_it_be(:empty_scope_policy_management_project) { create(:project, developers: user) }
+    let_it_be(:empty_scope_policy_configuration) do
+      create(:security_orchestration_policy_configuration,
+        project: empty_scope_policy_management_project,
+        security_policy_management_project: empty_scope_policy_management_project)
+    end
+
+    let_it_be(:empty_scope_policy) do
+      create(:security_policy, :pipeline_execution_schedule_policy,
+        security_orchestration_policy_configuration: empty_scope_policy_configuration,
+        security_policy_management_project: empty_scope_policy_management_project,
+        scope: {})
+    end
+
+    let(:service) { described_class.new(policy: empty_scope_policy, project: unrelated_project, user: user) }
+
+    it 'returns an error', :aggregate_failures do
+      expect(execute).to be_error
+      expect(execute.message).to eq('Project is not in policy scope')
+    end
+
+    it_behaves_like 'does not enqueue the worker'
+  end
+
   context 'when project has no security policy configuration' do
     before do
       allow(project).to receive(:security_orchestration_policy_configuration).and_return(nil)

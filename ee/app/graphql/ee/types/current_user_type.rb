@@ -34,6 +34,23 @@ module EE
           resolver: ::Resolvers::Ai::UserCodeSuggestionsContextsResolver,
           experiment: { milestone: '17.9' },
           description: 'List of additional contexts enabled for Code Suggestions.'
+
+        field :ai_user_memory,
+          resolver: ::Resolvers::Ai::UserMemory::UserMemoryResolver,
+          scopes: [:api, :read_api, :ai_workflows],
+          experiment: { milestone: '19.7' },
+          description: 'AI memory of the current user for a namespace or organization scope. ' \
+            'Returns `null` if no memory is saved, if the user cannot use memory for the scope, ' \
+            'if the namespace is not a top-level group, or if the `duo_user_memory` feature flag is disabled. ' \
+            'With a token bound to a GitLab Duo Agent Platform session, also returns `null` if the scope is ' \
+            'not the session\'s top-level group or organization, if the session has no human user behind it, ' \
+            'if the session is a functional verification run, or if its flow keeps only metadata.'
+
+        field :credits_usage, ::Types::GitlabSubscriptions::User::CreditsUsageType,
+          null: true,
+          resolver: ::Resolvers::GitlabSubscriptions::User::CreditsUsageResolver,
+          experiment: { milestone: '19.4' },
+          description: "GitLab Credits usage for the current user."
       end
     end
   end

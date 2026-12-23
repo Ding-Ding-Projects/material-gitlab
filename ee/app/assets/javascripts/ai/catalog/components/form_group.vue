@@ -70,6 +70,6 @@ export default {
     <div v-if="hasLabelDescription" data-testid="label-description" class="label-description">
       <slot name="label-description">{{ field.groupAttrs.labelDescription }}</slot>
     </div>
-    <slot :state="state" :blur="onBlur"></slot>
+    <slot :state="state" :blur="onBlur" />
   </gl-form-group>
 </template>

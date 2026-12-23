@@ -29,12 +29,6 @@ RSpec.describe Todos::AllowedTargetFilterService, feature_category: :team_planni
       ]
     end
 
-    let(:unauthorized_todos) do
-      [
-        unauthorized_epic_todo
-      ]
-    end
-
     before do
       stub_licensed_features(epics: true)
     end

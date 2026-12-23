@@ -38,7 +38,7 @@ RSpec.describe Vulnerabilities::SecretDetectionSha, feature_category: :vulnerabi
 
   describe '#secret_detection_sha' do
     context 'with Vulnerabilities::Finding' do
-      let_it_be(:project) { create(:project, :repository) }
+      let_it_be(:project) { create(:project) }
       let_it_be(:pipeline) { create(:ci_pipeline, project: project) }
 
       let(:non_secret_detection_finding) do

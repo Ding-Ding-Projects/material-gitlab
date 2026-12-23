@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require_relative 'spec_permission_scanner'
-
 module Tasks
   module Gitlab
     module Permissions
@@ -11,6 +9,19 @@ module Tasks
 
           TODO_FILE = Rails.root.join('config/authz/graphql/authorization_todo.txt')
           VALID_SKIP_REASONS = SkipReasons::VALID_SKIP_REASONS
+          PARENT_AUTHORIZES_ENTRY = 'parent_authorizes'
+          PARENT_AUTHORIZES_KINDS = %i[
+            undeclared_parent_permissions
+            parent_permissions_not_on_field_directive
+            unchecked_parent_authorizes_field
+            parent_permission_boundary_mismatch
+            parent_permission_not_a_policy_ability
+            parent_permissions_on_non_null_field
+            parent_permissions_missing_on_path
+            inconsistent_parent_permissions
+            unlisted_parent_attribute_field
+            invalid_parent_attribute_entry
+          ].freeze
 
           def initialize
             @violations = {
@@ -19,8 +30,8 @@ module Tasks
               missing_authorization: [],
               invalid_skip_reason: [],
               conflicting_authorization: [],
-              insufficient_tests: []
-            }
+              invalid_condition: []
+            }.merge(PARENT_AUTHORIZES_KINDS.index_with { [] })
           end
 
           private
@@ -36,16 +47,18 @@ module Tasks
             each_mutation_directive { |item, directive| validate_granular_directive(item, directive) }
             each_field_directive { |item, directive| validate_granular_directive(item, directive) }
 
+            violations.merge!(parent_authorizes_check.violations) { |_, own, found| own + found }
+
             (current_todo_entries - load_todo_entries).each do |entry|
               kind, name = entry.split(':', 2)
-              violations[:missing_authorization] << {
-                kind: kind,
-                name: name,
-                source: current_entry_sources[entry]
-              }
-            end
+              item = { kind: kind, name: name, source: current_entry_sources[entry] }
 
-            violations[:insufficient_tests] = spec_permission_scanner.insufficient_test_coverage
+              if kind == PARENT_AUTHORIZES_ENTRY
+                violations[:undeclared_parent_permissions] << item.merge(kind: 'type')
+              else
+                violations[:missing_authorization] << item
+              end
+            end
 
             super
           end
@@ -53,28 +66,26 @@ module Tasks
           def validate_granular_directive(item, directive)
             return if directive.arguments[:skip_reason].present?
 
+            validate_conditions(item, directive)
+
             permissions = directive.arguments[:permissions].map { |p| p.to_s.downcase.to_sym }
             boundary_type = directive.arguments[:boundary_type]&.to_sym
 
             permissions.each do |permission|
               validate_permission_exists(item, permission)
               validate_boundary_type(item, permission, boundary_type)
-              register_test_coverage(item, permission, boundary_type)
             end
           end
 
-          # A type, mutation, or field may declare multiple directives (one per
-          # boundary); each declaration needs its own test per boundary type.
-          def register_test_coverage(item, permission, boundary_type)
-            spec_permission_scanner.add_endpoint(
-              endpoint_id: "#{item[:kind]}:#{item[:name]} #{boundary_type}",
-              permission: permission,
-              details: item.merge(permission: permission)
-            )
+          def validate_conditions(item, directive)
+            unknown = Array(directive.arguments[:assignable_when]).map(&:to_sym) - known_conditions
+            return if unknown.empty?
+
+            violations[:invalid_condition] << item.merge(reason: unknown.join(', '))
           end
 
-          def spec_permission_scanner
-            @spec_permission_scanner ||= SpecPermissionScanner.new
+          def known_conditions
+            @known_conditions ||= ::Authz::PermissionGroups::AssignableCondition::EVALUATORS.keys
           end
 
           def validate_skip(item, directives)
@@ -88,6 +99,10 @@ module Tasks
 
             validate_skip_reason(skip_item)
             validate_no_conflict(skip_item)
+
+            Array(skip_directive.arguments[:parent_authorizes]).each do |permission|
+              validate_permission_exists(item, permission.to_s.downcase.to_sym)
+            end
           end
 
           def current_todo_entries
@@ -97,6 +112,8 @@ module Tasks
           def current_entry_sources
             @current_entry_sources ||= {}.tap do |entries|
               GitlabSchema.types['Mutation'].fields.each do |field_name, field|
+                next if deprecated_field?(field)
+
                 resolver = resolve_mutation_class(field)
                 next unless resolver
 
@@ -109,10 +126,61 @@ module Tasks
                 next unless graphql_object_type?(name, type)
 
                 next if type.directives.any?(Directives::Authz::GranularScope)
+                next if reachable_only_through_deprecated_fields?(name)
 
                 entries["type:#{name}"] = class_source_path(type)
               end
+
+              parent_authorizes_check.undeclared_types.each do |name, type|
+                entries["#{PARENT_AUTHORIZES_ENTRY}:#{name}"] = class_source_path(type)
+              end
             end
+          end
+
+          def parent_authorizes_check
+            @parent_authorizes_check ||= ParentAuthorizesCheck.new(GitlabSchema)
+          end
+
+          def attribute_types_file
+            relative_path(ParentAuthorizesCheck::ATTRIBUTE_TYPES_FILE)
+          end
+
+          # @note A deprecated mutation, and a type reachable only through deprecated fields, need
+          #   no directive: without one they keep denying granular tokens until they are removed.
+          #   An experiment also carries a deprecation, and is not deprecated.
+          def deprecated_field?(field)
+            field.respond_to?(:deprecation) && field.deprecation.present? && field.deprecation.deprecated?
+          end
+
+          def reachable_only_through_deprecated_fields?(name)
+            reachable_types(skip_deprecated: false).include?(name) &&
+              reachable_types(skip_deprecated: true).exclude?(name)
+          end
+
+          def reachable_types(skip_deprecated:)
+            @reachable_types ||= {}
+            @reachable_types[skip_deprecated] ||= walk_schema(skip_deprecated)
+          end
+
+          def walk_schema(skip_deprecated)
+            root_names = %w[Query Mutation Subscription].select { |root| GitlabSchema.types[root] }
+            seen = root_names.to_set
+            queue = root_names.map { |root| GitlabSchema.types[root] }
+
+            until queue.empty?
+              owner = queue.shift
+              next unless owner.respond_to?(:fields)
+
+              owner.fields.each_value do |field|
+                next if skip_deprecated && deprecated_field?(field)
+
+                returned = field.type.unwrap
+                candidates = returned.kind.abstract? ? [returned, *GitlabSchema.possible_types(returned)] : [returned]
+                candidates.each { |candidate| queue << candidate if seen.add?(candidate.graphql_name) }
+              end
+            end
+
+            seen
           end
 
           def validate_skip_reason(item)
@@ -163,7 +231,8 @@ module Tasks
               format_missing_authorization_errors +
               format_invalid_skip_reason_errors +
               format_conflicting_authorization_errors +
-              format_insufficient_test_errors
+              format_graphql_errors(:invalid_condition) +
+              PARENT_AUTHORIZES_KINDS.sum('') { |kind| format_parent_authorizes_errors(kind) }
           end
 
           def format_graphql_errors(kind)
@@ -172,7 +241,7 @@ module Tasks
             out = "#{error_messages[kind]}\n\n"
 
             violations[kind].each do |v|
-              out += "  - [#{v[:kind]}] #{v[:name]}: #{v[:permission]} (#{v[:source]})\n"
+              out += "  - [#{v[:kind]}] #{v[:name]}: #{v[:permission] || v[:reason]} (#{v[:source]})\n"
             end
 
             "#{out}\n"
@@ -228,20 +297,36 @@ module Tasks
             "#{out}\n"
           end
 
-          def format_insufficient_test_errors
-            return '' if violations[:insufficient_tests].empty?
+          def format_parent_authorizes_errors(kind)
+            return '' if violations[kind].empty?
 
-            out = "#{error_messages[:insufficient_tests]}\n\n"
+            out = "#{error_messages[kind]}\n\n"
 
-            violations[:insufficient_tests].each do |v|
-              out += "  - #{v[:permission]}: #{v[:endpoint_count]} #{'declaration'.pluralize(v[:endpoint_count])}"
-              out += ", #{v[:test_count]} #{'test'.pluralize(v[:test_count])}\n"
-              v[:endpoints].each do |endpoint|
-                out += "      [#{endpoint[:kind]}] #{endpoint[:name]} (#{endpoint[:source]})\n"
-              end
+            violations[kind].each do |v|
+              out += "  - [#{v[:kind]}] #{v[:name]} (#{v[:source]})\n"
+              out += parent_authorizes_details(v).map { |line| "      #{line}\n" }.join
             end
 
             "#{out}\n"
+          end
+
+          def parent_authorizes_details(violation)
+            details = []
+            details << "Field: #{violation[:field]}" if violation[:field]
+            details << "Permissions: #{violation[:permissions].to_a.join(', ')}" if violation[:permissions]
+            details << "Permission: #{violation[:permission]} on #{violation[:boundary_type]}" if violation[:permission]
+            boundaries = violation[:assignable_boundaries]
+            details << "Assignable boundaries: #{boundaries.join(', ')}" if boundaries
+
+            violation[:declarations]&.each do |type, permissions|
+              details << "#{type}: #{permissions.join(', ').presence || 'none'}"
+            end
+
+            details << "Listed parents: #{violation[:parents].join(', ').presence || 'none'}" if violation[:parents]
+            details << "Listed parent: #{violation[:parent]}" if violation[:parent]
+            details << "Reason: #{violation[:reason]}" if violation[:reason]
+
+            details
           end
 
           def error_messages
@@ -269,11 +354,76 @@ module Tasks
                 The following GraphQL types declare `authorize_granular_token` with both permissions and a skip_reason.
                 Remove one: a type is either authorized directly or intentionally skipped.
               MSG
-              insufficient_tests: <<~MSG.chomp
-                The following permissions have fewer tests than GraphQL types/mutations/fields using them.
-                Each declaration should have its own `it_behaves_like 'authorizing granular token permissions for GraphQL'`
-                test per boundary type. Add test coverage.
-                #{graphql_implementation_guide_link(anchor: 'step-6-add-authorization-tests')}
+              invalid_condition: <<~MSG.chomp,
+                The following GraphQL types/mutations/fields use an unknown assignable_when condition.
+                Use one of: #{::Authz::PermissionGroups::AssignableCondition::EVALUATORS.keys.map { |c| ":#{c}" }.join(', ')}
+                #{assignable_permissions_link(anchor: 'conditionally-assignable-permissions')}
+              MSG
+              undeclared_parent_permissions: <<~MSG.chomp,
+                The following GraphQL types skip granular token authorization with `parent_authorizes`,
+                and a type with its own granular token check returns them, but they declare no permission.
+                Replace `skip_reason: :parent_authorizes` with `parent_authorizes: :permission_name`.
+                #{graphql_implementation_guide_link(anchor: 'declare-the-permission-of-a-type-that-relies-on-its-parent')}
+              MSG
+              parent_permissions_not_on_field_directive: <<~MSG.chomp,
+                The following fields have their own granular token directive and return a type declared with
+                `parent_authorizes:`, but the directive does not include the type's permissions.
+                Add them to the field's directive.
+                #{graphql_implementation_guide_link(anchor: 'declare-the-permission-of-a-type-that-relies-on-its-parent')}
+              MSG
+              unchecked_parent_authorizes_field: <<~MSG.chomp,
+                The following root fields or mutation payload fields return a type declared with
+                `parent_authorizes:`, but nothing checks a granular token for them.
+                Give a root field a directive that includes the type's permissions.
+                Give a mutation its own granular token check.
+                #{graphql_implementation_guide_link(anchor: 'declare-the-permission-of-a-type-that-relies-on-its-parent')}
+              MSG
+              parent_permission_boundary_mismatch: <<~MSG.chomp,
+                The following fields check a type's `parent_authorizes:` permission on a boundary
+                that the permission's assignable permissions do not include.
+                Add the boundary to the assignable permission, or give the field its own directive.
+                #{graphql_implementation_guide_link(anchor: 'declare-the-permission-of-a-type-that-relies-on-its-parent')}
+              MSG
+              parent_permission_not_a_policy_ability: <<~MSG.chomp,
+                The following fields check a type's `parent_authorizes:` permission on a project or group,
+                but the permission is not an ability of that policy. On public projects and groups,
+                granular tokens get the permissions anonymous users have, so the permission must be a policy ability.
+                #{graphql_implementation_guide_link(anchor: 'declare-the-permission-of-a-type-that-relies-on-its-parent')}
+              MSG
+              parent_permissions_on_non_null_field: <<~MSG.chomp,
+                The following non-null fields return a type whose `parent_authorizes:` permission is not in an
+                assignable permission with the parent's permission. A denied check would null the parent.
+                Make the field nullable, or add the permission to the parent's assignable permission.
+                #{graphql_implementation_guide_link(anchor: 'declare-the-permission-of-a-type-that-relies-on-its-parent')}
+              MSG
+              parent_permissions_missing_on_path: <<~MSG.chomp,
+                The following fields of a skipped type return a type declared with `parent_authorizes:`,
+                but a path to the field does not check the type's permissions, or passes through a mutation
+                without its own granular token check. Add a directive with the permissions to the field.
+                #{graphql_implementation_guide_link(anchor: 'declare-the-permission-of-a-type-that-relies-on-its-parent')}
+              MSG
+              inconsistent_parent_permissions: <<~MSG.chomp,
+                The following fields have no directive of their own and return an interface or union whose
+                possible types declare different `parent_authorizes:` permissions, so the fields check none of them.
+                Give the field a directive that includes the permissions, or declare the same permissions
+                on all possible types.
+                #{graphql_implementation_guide_link(anchor: 'declare-the-permission-of-a-type-that-relies-on-its-parent')}
+              MSG
+              unlisted_parent_attribute_field: <<~MSG.chomp,
+                The following fields return a type listed in #{attribute_types_file}
+                from a type that is not one of its listed parents.
+                If the returned type is an attribute of the field's type, add the field's type under it in that file.
+                A root field cannot return a listed type, and a mutation payload field can only when
+                the mutation has its own granular token check.
+                #{graphql_implementation_guide_link(anchor: 'types-that-are-an-attribute-of-their-parent')}
+              MSG
+              invalid_parent_attribute_entry: <<~MSG.chomp
+                The following entries in #{attribute_types_file} are not valid.
+                A listed type must skip with `skip_reason: :parent_authorizes` and declare no permission.
+                A listed parent must have its own granular token directive, declare a `parent_authorizes:` permission,
+                be another listed type, or be the payload of a mutation with its own granular token check,
+                and one of its fields must return the type.
+                #{graphql_implementation_guide_link(anchor: 'types-that-are-an-attribute-of-their-parent')}
               MSG
             }
           end

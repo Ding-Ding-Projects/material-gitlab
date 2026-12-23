@@ -22,7 +22,7 @@ module Projects
 
       delegator_override :description
       def description
-        self.respond_to?(:override_description) ? override_description : super
+        respond_to?(:override_description) ? override_description : super
       end
 
       delegator_override :protected_branches
@@ -40,7 +40,7 @@ module Projects
 
       # rubocop: disable CodeReuse/ActiveRecord
       def group_members
-        return [] unless current_user.can?(:admin_group, project.group)
+        return [] unless Ability.allowed?(current_user, :admin_group, project.group)
 
         # We need `.connected_to_user` here otherwise when a group has an
         # invitee, it would make the following query return 0 rows since a NULL

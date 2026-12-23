@@ -12,12 +12,19 @@ RSpec.describe SecretsManagement::GroupSecretsManagers::ProvisionService, :gitla
   subject(:result) { service.execute }
 
   before do
-    stub_feature_flags(secrets_manager_paid_experience: false)
+    stub_secrets_manager_entitlement
   end
 
   describe '#execute' do
     it_behaves_like 'a secrets manager entitlement gate' do
       let(:gated_action) { 'provisioned' }
+    end
+
+    it 'records the activation for readers on lagging replicas' do
+      expect(SecretsManagement::GroupSecretsManager.sticking)
+        .to receive(:stick).with(:group_secrets_manager, group.id).and_call_original
+
+      expect(result).to be_success
     end
 
     it 'enables the secret engine for the group and activates the secret manager', :aggregate_failures do
@@ -37,6 +44,16 @@ RSpec.describe SecretsManagement::GroupSecretsManagers::ProvisionService, :gitla
         secrets_manager.full_group_namespace_path,
         secrets_manager.user_auth_mount
       )
+    end
+
+    context 'with shared provision behaviour' do
+      let(:full_namespace_path) { secrets_manager.full_group_namespace_path }
+      let(:privileged_jwt_class) { SecretsManagement::GroupSecretsManagerJwt }
+      let(:payload_key) { :group_secrets_manager }
+
+      it_behaves_like 'a secrets manager provision service'
+      it_behaves_like 'a secrets manager provision service not granting the Maintainer default'
+      it_behaves_like 'a secrets manager provision service not granting the Developer default'
     end
 
     it 'configures JWT CEL pipeline auth role with correct settings', :aggregate_failures do
@@ -81,33 +98,6 @@ RSpec.describe SecretsManagement::GroupSecretsManagers::ProvisionService, :gitla
       expect(jwt_role["cel_program"]).to eq(secrets_manager.api_auth_cel_program(group.id).deep_stringify_keys)
     end
 
-    it 'creates owner policy with correct permissions', :aggregate_failures do
-      expect(result).to be_success
-
-      policy_name = secrets_manager.policy_name_for_principal(
-        principal_type: 'Role',
-        principal_id: Gitlab::Access.sym_options_with_owner[:owner]
-      )
-
-      expect_policy_to_exist(secrets_manager.full_group_namespace_path, policy_name)
-
-      client = secrets_manager_client.with_namespace(secrets_manager.full_group_namespace_path)
-      policy = client.get_policy(policy_name)
-      expect(policy).to be_present
-
-      # Verify policy grants correct permissions on secret paths
-      data_path = secrets_manager.ci_full_path('*')
-      metadata_path = secrets_manager.ci_metadata_full_path('*')
-      detailed_metadata_path = secrets_manager.detailed_metadata_path('*')
-
-      # Check that policy has capabilities for the expected paths
-      expect(policy.paths[data_path].capabilities).to include('create', 'update', 'delete', 'list', 'scan')
-      expect(policy.paths[data_path].capabilities).not_to include('read')
-      expect(policy.paths[metadata_path].capabilities).to include('create', 'update', 'delete', 'read', 'list',
-        'scan')
-      expect(policy.paths[detailed_metadata_path].capabilities).to include('list')
-    end
-
     it_behaves_like 'an operation requiring an exclusive group secret operation lease', 120.seconds
 
     context 'when group has a parent' do
@@ -148,27 +138,6 @@ RSpec.describe SecretsManagement::GroupSecretsManagers::ProvisionService, :gitla
         end
 
         it_behaves_like 'handling groups with parent'
-      end
-    end
-
-    context 'when the secrets manager is already active' do
-      before do
-        secrets_manager.activate!
-      end
-
-      it 'completes successfully without changing the status' do
-        expect(result).to be_success
-        expect(secrets_manager.reload).to be_active
-
-        # Verify the engines are still mounted
-        expect_kv_secret_engine_to_be_mounted(
-          secrets_manager.full_group_namespace_path,
-          secrets_manager.ci_secrets_mount_path
-        )
-        expect_jwt_auth_engine_to_be_mounted(
-          secrets_manager.full_group_namespace_path,
-          secrets_manager.ci_auth_mount
-        )
       end
     end
 

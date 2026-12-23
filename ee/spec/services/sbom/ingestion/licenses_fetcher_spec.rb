@@ -280,5 +280,39 @@ RSpec.describe Sbom::Ingestion::LicensesFetcher, feature_category: :dependency_m
         ])
       end
     end
+
+    context 'when the database license is a long expression' do
+      let_it_be(:long_expression) { (%w[MIT Apache-2.0 BSD-3-Clause] * 15).join(' OR ') }
+      let_it_be(:expression_license) do
+        create(:pm_license, :with_expression, spdx_expression: long_expression)
+      end
+
+      let_it_be(:occurrence_maps) { [occurrence_map_without_license] }
+      let(:report_component) { component_without_license }
+
+      before do
+        create(:pm_package, name: component_without_license.name, purl_type: component_without_license.purl.type,
+          licenses: [
+            [expression_license.id], component_without_license.version, component_without_license.version, []
+          ])
+      end
+
+      it 'returns the expression license' do
+        expect(licenses).to match_array([
+          {
+            'name' => long_expression,
+            'spdx_identifier' => nil,
+            'url' => nil,
+            'expression' => long_expression
+          }
+        ])
+      end
+
+      it 'builds a valid occurrence from the fetched licenses' do
+        occurrence = build(:sbom_occurrence, licenses: licenses)
+
+        expect(occurrence).to be_valid
+      end
+    end
   end
 end

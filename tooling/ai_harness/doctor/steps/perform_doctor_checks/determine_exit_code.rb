@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-# rubocop:disable Gitlab/NoCodeCoverageComment -- see check_parity.rb for explanation
-# of :nocov: on rightward assignment lines (SimpleCov #1033).
+# rubocop:disable Gitlab/NoCodeCoverageComment -- see check_ai_references.rb for explanation
+# of simplecov:disable on rightward assignment lines (SimpleCov #1033).
 
 module AiHarness
   module Doctor
@@ -11,9 +11,9 @@ module AiHarness
           # @param context [Hash] the ROP chain context
           # @return [Hash]
           def self.determine(context)
-            # :nocov:
+            # simplecov:disable
             context => { results: Array => results }
-            # :nocov:
+            # simplecov:enable
 
             context[:exit_code] = results.any? { |r| r.fetch(:status) == 'FAIL' } ? 1 : 0
             context

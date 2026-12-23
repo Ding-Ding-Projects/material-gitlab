@@ -7,7 +7,7 @@ RSpec.describe Gitlab::Ci::Status::Build::FailedAllowed, feature_category: :cont
 
   let(:user) { instance_double(User) }
   let(:build) { create(:ci_build, :failed, :allowed_to_fail, project: project) }
-  let(:core_status) { double('core status') }
+  let(:core_status) { instance_double(Gitlab::Ci::Status::Failed) }
 
   subject(:status) { described_class.new(core_status) }
 

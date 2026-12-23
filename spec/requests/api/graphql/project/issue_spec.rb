@@ -42,7 +42,7 @@ RSpec.describe 'Query.project(fullPath).issue(iid)', feature_category: :team_pla
 
     let(:object_fields) { design_fields }
 
-    context 'the ID is passed' do
+    context 'when the ID is passed' do
       let(:object_params) { { id: global_id_of(object) } }
       let(:result_fields) { {} }
 
@@ -58,7 +58,7 @@ RSpec.describe 'Query.project(fullPath).issue(iid)', feature_category: :team_pla
         expect(data).to match(a_hash_including(expected_fields))
       end
 
-      context 'the user is unauthorized' do
+      context 'when the user is unauthorized' do
         let(:current_user) { create(:user) }
 
         it_behaves_like 'a failure to find anything'
@@ -75,7 +75,7 @@ RSpec.describe 'Query.project(fullPath).issue(iid)', feature_category: :team_pla
       end
     end
 
-    context 'attempting to retrieve an object from a different issue' do
+    context 'when attempting to retrieve an object from a different issue' do
       let(:object_params) { { id: global_id_of(object_on_other_issue) } }
 
       it_behaves_like 'a failure to find anything'
@@ -124,7 +124,7 @@ RSpec.describe 'Query.project(fullPath).issue(iid)', feature_category: :team_pla
         query_graphql_field(:version, version_params, 'id sha')
       end
 
-      context 'no parameters' do
+      context 'with no parameters' do
         let(:version_params) { nil }
 
         it 'raises an error' do
@@ -144,13 +144,13 @@ RSpec.describe 'Query.project(fullPath).issue(iid)', feature_category: :team_pla
         end
       end
 
-      context '(sha: STRING_TYPE)' do
+      context 'with (sha: STRING_TYPE)' do
         let(:version_params) { { sha: version.sha } }
 
         it_behaves_like 'a successful query for a version'
       end
 
-      context '(id: ID_TYPE)' do
+      context 'with (id: ID_TYPE)' do
         let(:version_params) { { id: global_id_of(version) } }
 
         it_behaves_like 'a successful query for a version'
@@ -173,6 +173,22 @@ RSpec.describe 'Query.project(fullPath).issue(iid)', feature_category: :team_pla
 
         let(:object_on_other_issue) { build(:design_at_version, issue: issue_b) }
       end
+    end
+  end
+
+  describe 'upvotes and downvotes' do
+    let(:issue_fields) { 'upvotes downvotes' }
+
+    before_all do
+      create(:award_emoji, name: 'thumbsup', awardable: issue)
+      create(:award_emoji, name: 'thumbsup_tone3', awardable: issue)
+      create(:award_emoji, name: 'thumbsdown_tone5', awardable: issue)
+    end
+
+    it 'counts every skin tone of the thumbs as a vote' do
+      post_query
+
+      expect(graphql_data_at(:project, :issue)).to include('upvotes' => 2, 'downvotes' => 1)
     end
   end
 

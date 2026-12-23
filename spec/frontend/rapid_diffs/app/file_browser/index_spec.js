@@ -1,30 +1,36 @@
-import MockAdapter from 'axios-mock-adapter';
 import { setActivePinia } from 'pinia';
 import { nextTick } from 'vue';
 import { pinia } from '~/pinia/instance';
-import axios from '~/lib/utils/axios_utils';
 import { resetHTMLFixture, setHTMLFixture } from 'helpers/fixtures';
 import { initFileBrowser } from '~/rapid_diffs/app/file_browser';
 import { DiffFile } from '~/rapid_diffs/web_components/diff_file';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import { useMainContainer } from '~/pinia/global_stores/main_container';
 import { useApp } from '~/rapid_diffs/stores/app';
 import { useDiffsList } from '~/rapid_diffs/stores/diffs_list';
 import { useDiffsView } from '~/rapid_diffs/stores/diffs_view';
 import setWindowLocation from 'helpers/set_window_location_helper';
+import { Mousetrap } from '~/lib/mousetrap';
+import { keysFor, MR_FOCUS_FILE_BROWSER } from '~/behaviors/shortcuts/keybindings';
+import { keyboardShortcutsDisabled } from '~/behaviors/shortcuts/shortcuts_disabled';
+import { useFileBrowser } from '~/diffs/stores/file_browser';
 
 jest.mock('~/rapid_diffs/app/file_browser/file_browser.vue', () => ({
   props: jest.requireActual('~/rapid_diffs/app/file_browser/file_browser.vue').default.props,
+  inject: { providedValue: { default: null } },
   render(h) {
     return h('div', {
       attrs: {
         'data-file-browser-component': true,
         'data-group-blobs-list-items': JSON.stringify(this.groupBlobsListItems),
         'data-linked-file-path': this.linkedFilePath,
+        'data-provided-value': this.providedValue,
       },
       on: {
         click: () => {
-          this.$emit('click-file', { fileHash: 'first' });
+          this.$emit('click-file', {
+            fileHash: 'first',
+            filePaths: { old: 'a.js', new: 'b.js' },
+          });
         },
       },
     });
@@ -33,16 +39,21 @@ jest.mock('~/rapid_diffs/app/file_browser/file_browser.vue', () => ({
 
 jest.mock('~/rapid_diffs/app/file_browser/file_browser_drawer.vue', () => ({
   props: jest.requireActual('~/rapid_diffs/app/file_browser/file_browser_drawer.vue').default.props,
+  inject: { providedValue: { default: null } },
   render(h) {
     return h('div', {
       attrs: {
         'data-file-browser-drawer-component': true,
         'data-group-blobs-list-items': JSON.stringify(this.groupBlobsListItems),
         'data-linked-file-path': this.linkedFilePath,
+        'data-provided-value': this.providedValue,
       },
       on: {
         click: () => {
-          this.$emit('click-file', { fileHash: 'first' });
+          this.$emit('click-file', {
+            fileHash: 'first',
+            filePaths: { old: 'a.js', new: 'b.js' },
+          });
         },
       },
     });
@@ -69,9 +80,13 @@ jest.mock('~/rapid_diffs/app/file_browser/file_browser_drawer_toggle.vue', () =>
   },
 }));
 
+jest.mock('~/behaviors/shortcuts/shortcuts_disabled');
+
+const focusHotkeys = keysFor(MR_FOCUS_FILE_BROWSER);
+
 describe('Init file browser', () => {
-  let mockAxios;
   let appData;
+  let diffFiles;
 
   const getFileBrowserTarget = () => document.querySelector('[data-file-browser]');
   const getFileBrowserToggleTarget = () => document.querySelector('[data-file-browser-toggle]');
@@ -108,27 +123,24 @@ describe('Init file browser', () => {
     },
   ];
 
-  const initAppData = ({
-    diffFilesEndpoint = '/diff-files-metadata',
-    shouldSortMetadataFiles = true,
-  } = {}) => {
-    appData = {
-      diffFilesEndpoint,
-      shouldSortMetadataFiles,
-    };
+  const initAppData = ({ shouldSortMetadataFiles = true } = {}) => {
+    appData = { shouldSortMetadataFiles };
   };
 
-  const init = () => {
+  const init = ({ provide } = {}) => {
     return initFileBrowser({
       toggleTarget: getFileBrowserToggleTarget(),
       browserTarget: getFileBrowserTarget(),
       appData,
+      diffFiles: Promise.resolve(diffFiles),
+      provide,
     });
   };
 
   beforeEach(() => {
     // createTestingPinia wouldn't work here because Pinia instance is explicitly imported
     setActivePinia(pinia);
+    keyboardShortcutsDisabled.mockReturnValue(false);
     initAppData();
     // eslint-disable-next-line no-underscore-dangle
     useMainContainer()._setCurrentBreakpoint('md');
@@ -136,10 +148,7 @@ describe('Init file browser', () => {
     useDiffsList().$reset();
     useDiffsView().$reset();
 
-    mockAxios = new MockAdapter(axios);
-    mockAxios
-      .onGet(appData.diffFilesEndpoint)
-      .reply(HTTP_STATUS_OK, { diff_files: createDiffFiles() });
+    diffFiles = createDiffFiles();
 
     setHTMLFixture(`
       <div>
@@ -160,6 +169,7 @@ describe('Init file browser', () => {
   });
 
   afterEach(() => {
+    Mousetrap.reset();
     resetHTMLFixture();
   });
 
@@ -184,34 +194,25 @@ describe('Init file browser', () => {
 
       it('handles file clicks', async () => {
         const selectFile = jest.fn();
-        const spy = jest.spyOn(DiffFile, 'findByFileHash').mockReturnValue({ selectFile });
+        const spy = jest.spyOn(DiffFile, 'findByPaths').mockReturnValue({ selectFile });
 
         await init();
 
         const fileBrowser = getBrowserElement();
         fileBrowser.click();
 
-        expect(spy).toHaveBeenCalledWith('first');
+        expect(spy).toHaveBeenCalledWith({ oldPath: 'a.js', newPath: 'b.js' });
         expect(selectFile).toHaveBeenCalled();
       });
 
-      it('navigates via goToFile in single-file mode', async () => {
-        mockAxios.onGet(appData.diffFilesEndpoint).reply(HTTP_STATUS_OK, {
-          diff_files: [{ ...createDiffFiles()[0], file_hash: 'first' }, ...createDiffFiles()],
-        });
-
-        const selectFile = jest.fn();
-        jest.spyOn(DiffFile, 'findByFileHash').mockReturnValue({ selectFile });
-        useDiffsView().$patch({ singleFileMode: true, diffFileEndpoint: '/diff_file' });
+      it('goes to a file that is not rendered', async () => {
+        jest.spyOn(DiffFile, 'findByPaths').mockReturnValue(undefined);
         const goToFileSpy = jest.spyOn(useDiffsView(), 'goToFile').mockImplementation(() => {});
 
         await init();
+        getBrowserElement().click();
 
-        const fileBrowser = getBrowserElement();
-        fileBrowser.click();
-
-        expect(selectFile).not.toHaveBeenCalled();
-        expect(goToFileSpy).toHaveBeenCalledWith(0);
+        expect(goToFileSpy).toHaveBeenCalledWith({ oldPath: 'a.js', newPath: 'b.js' });
       });
 
       it('passes sorting configuration to components', async () => {
@@ -219,45 +220,60 @@ describe('Init file browser', () => {
         expect(document.querySelector('[data-group-blobs-list-items="true"]')).not.toBe(null);
       });
 
-      it('disables sorting when configured', async () => {
-        initAppData({ shouldSortMetadataFiles: false });
-        await init();
-        expect(document.querySelector('[data-group-blobs-list-items="false"]')).not.toBe(null);
+      it('provides values to components', async () => {
+        await init({ provide: { providedValue: 'value' } });
+        expect(getBrowserElement().dataset.providedValue).toBe('value');
+      });
+
+      describe('when configured', () => {
+        beforeEach(async () => {
+          initAppData({ shouldSortMetadataFiles: false });
+          await init();
+        });
+
+        it('disables sorting', () => {
+          expect(document.querySelector('[data-group-blobs-list-items="false"]')).not.toBe(null);
+        });
       });
     },
   );
 
-  it('loads diff files data', async () => {
-    await init();
-
-    expect(mockAxios.history.get).toHaveLength(1);
-    expect(mockAxios.history.get[0].url).toBe('/diff-files-metadata');
-  });
-
   it('adds href to diff files', async () => {
     setWindowLocation('http://example.com/merge_requests/1/diffs');
 
-    const { useFileBrowser } = await import('~/diffs/stores/file_browser');
     const setTreeData = jest.spyOn(useFileBrowser(), 'setTreeData');
 
     await init();
 
     expect(setTreeData).toHaveBeenCalled();
-    const [diffFiles] = setTreeData.mock.calls[0];
-    expect(diffFiles).toHaveLength(2);
-    expect(diffFiles[0].href).toContain('file_path=.gitlab%2Fci%2Fas-if-foss.gitlab-ci.yml');
-    expect(diffFiles[0].href).toContain('#6e9c59ba18901dfd9c99bb432c515d498f49690d');
-    expect(diffFiles[1].href).toContain('file_path=.gitlab%2Fci%2Fsetup.gitlab-ci.yml');
-    expect(diffFiles[1].href).toContain('#12dc3d87e90313d83a236a944f8a4869f1dc97e2');
+    const [treeFiles] = setTreeData.mock.calls[0];
+    expect(treeFiles).toHaveLength(2);
+    expect(treeFiles[0].href).toContain('file_path=.gitlab%2Fci%2Fas-if-foss.gitlab-ci.yml');
+    expect(treeFiles[0].href).toContain('#6e9c59ba18901dfd9c99bb432c515d498f49690d');
+    expect(treeFiles[1].href).toContain('file_path=.gitlab%2Fci%2Fsetup.gitlab-ci.yml');
+    expect(treeFiles[1].href).toContain('#12dc3d87e90313d83a236a944f8a4869f1dc97e2');
   });
 
-  it('hides drawer toggle when app is hidden', async () => {
-    // eslint-disable-next-line no-underscore-dangle
-    useMainContainer()._setCurrentBreakpoint('sm');
+  it('applies the auto-hide visibility heuristic after loading files', async () => {
+    const spy = jest.spyOn(useFileBrowser(), 'initFileBrowserVisibility');
+
     await init();
-    useApp().appVisible = false;
-    await nextTick();
-    expect(getFileBrowserDrawerToggle()).toBe(null);
+
+    expect(spy).toHaveBeenCalledWith({ autoHide: true });
+  });
+
+  describe('when app is hidden', () => {
+    beforeEach(async () => {
+      // eslint-disable-next-line no-underscore-dangle
+      useMainContainer()._setCurrentBreakpoint('sm');
+      await init();
+      useApp().appVisible = false;
+      await nextTick();
+    });
+
+    it('hides drawer toggle', () => {
+      expect(getFileBrowserDrawerToggle()).toBe(null);
+    });
   });
 
   describe('linkedFileData', () => {
@@ -268,24 +284,134 @@ describe('Init file browser', () => {
       expect(fileBrowser.dataset.linkedFilePath).toBe('old.txt');
     });
 
-    it('uses new_path when old_path is not available', async () => {
-      useDiffsList().setLinkedFileData({ new_path: 'new.txt' });
-      await init();
-      const fileBrowser = getFileBrowser();
-      expect(fileBrowser.dataset.linkedFilePath).toBe('new.txt');
+    describe('when old_path is not available', () => {
+      let fileBrowser;
+
+      beforeEach(async () => {
+        useDiffsList().setLinkedFileData({ new_path: 'new.txt' });
+        await init();
+        fileBrowser = getFileBrowser();
+      });
+
+      it('uses new_path', () => {
+        expect(fileBrowser.dataset.linkedFilePath).toBe('new.txt');
+      });
     });
 
-    it('uses old_path when new_path is not available', async () => {
-      useDiffsList().setLinkedFileData({ old_path: 'old.txt' });
-      await init();
-      const fileBrowser = getFileBrowser();
-      expect(fileBrowser.dataset.linkedFilePath).toBe('old.txt');
+    describe('when new_path is not available', () => {
+      let fileBrowser;
+
+      beforeEach(async () => {
+        useDiffsList().setLinkedFileData({ old_path: 'old.txt' });
+        await init();
+        fileBrowser = getFileBrowser();
+      });
+
+      it('uses old_path', () => {
+        expect(fileBrowser.dataset.linkedFilePath).toBe('old.txt');
+      });
     });
 
     it('passes null if linkedFileData is null', async () => {
       await init();
       const fileBrowser = getFileBrowser();
       expect(fileBrowser.dataset.linkedFilePath).toBeUndefined();
+    });
+  });
+
+  describe('focus shortcut', () => {
+    beforeEach(() => {
+      setHTMLFixture(`
+        <div>
+          <div id="js-page-breadcrumbs-extra"></div>
+          <div data-file-browser-toggle></div>
+          <div data-file-browser data-metadata-endpoint="/metadata"></div>
+          <input id="diff-tree-search" />
+        </div>
+      `);
+    });
+
+    it('binds a single handler regardless of layout', async () => {
+      const bindSpy = jest.spyOn(Mousetrap, 'bind');
+      await init();
+      const focusBinds = bindSpy.mock.calls.filter(([keys]) => keys === focusHotkeys);
+      expect(focusBinds).toHaveLength(1);
+    });
+
+    describe('when keyboard shortcuts are disabled', () => {
+      beforeEach(() => {
+        keyboardShortcutsDisabled.mockReturnValue(true);
+      });
+
+      it('does not bind the handler', async () => {
+        const bindSpy = jest.spyOn(Mousetrap, 'bind');
+        await init();
+        const focusBinds = bindSpy.mock.calls.filter(([keys]) => keys === focusHotkeys);
+        expect(focusBinds).toHaveLength(0);
+      });
+    });
+
+    describe('when on the wide layout', () => {
+      beforeEach(() => {
+        // eslint-disable-next-line no-underscore-dangle
+        useMainContainer()._setCurrentBreakpoint('lg');
+      });
+
+      it('opens the desktop browser and requests search focus', async () => {
+        const setVisibility = jest.spyOn(useFileBrowser(), 'setFileBrowserVisibility');
+        const requestSearchFocus = jest.spyOn(useFileBrowser(), 'requestSearchFocus');
+        await init();
+
+        Mousetrap.trigger(focusHotkeys[0]);
+        await nextTick();
+
+        expect(setVisibility).toHaveBeenCalledWith(true);
+        expect(requestSearchFocus).toHaveBeenCalled();
+      });
+    });
+
+    describe('when on the compact layout', () => {
+      beforeEach(() => {
+        // eslint-disable-next-line no-underscore-dangle
+        useMainContainer()._setCurrentBreakpoint('sm');
+      });
+
+      it('opens the drawer and requests search focus', async () => {
+        const setDrawerVisibility = jest.spyOn(useFileBrowser(), 'setFileBrowserDrawerVisibility');
+        const requestSearchFocus = jest.spyOn(useFileBrowser(), 'requestSearchFocus');
+        await init();
+
+        Mousetrap.trigger(focusHotkeys[0]);
+        await nextTick();
+
+        expect(setDrawerVisibility).toHaveBeenCalledWith(true);
+        expect(requestSearchFocus).toHaveBeenCalled();
+      });
+    });
+
+    describe('when the viewport transitions between layouts', () => {
+      beforeEach(() => {
+        // eslint-disable-next-line no-underscore-dangle
+        useMainContainer()._setCurrentBreakpoint('lg');
+      });
+
+      it('stays bound and targets the active layout', async () => {
+        const setVisibility = jest.spyOn(useFileBrowser(), 'setFileBrowserVisibility');
+        const setDrawerVisibility = jest.spyOn(useFileBrowser(), 'setFileBrowserDrawerVisibility');
+        await init();
+
+        Mousetrap.trigger(focusHotkeys[0]);
+        await nextTick();
+        expect(setVisibility).toHaveBeenCalledWith(true);
+
+        // eslint-disable-next-line no-underscore-dangle
+        useMainContainer()._setCurrentBreakpoint('sm');
+        await nextTick();
+
+        Mousetrap.trigger(focusHotkeys[0]);
+        await nextTick();
+        expect(setDrawerVisibility).toHaveBeenCalledWith(true);
+      });
     });
   });
 });

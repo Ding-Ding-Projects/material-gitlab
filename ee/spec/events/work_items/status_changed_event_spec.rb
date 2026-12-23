@@ -36,7 +36,8 @@ RSpec.describe WorkItems::StatusChangedEvent, feature_category: :team_planning d
       work_item_iid: 10,
       project_id: 100,
       namespace_id: 1000,
-      work_item_type: 'issue',
+      work_item_type: 'Issue',
+      work_item_type_id: 1,
       confidential: false,
       status: {
         name: 'In progress',
@@ -48,6 +49,7 @@ RSpec.describe WorkItems::StatusChangedEvent, feature_category: :team_planning d
       work_item_id: 'not_an_integer',
       work_item_iid: 'not_an_integer',
       namespace_id: 'not_an_integer',
+      work_item_type_id: 'not_an_integer',
       status: 'not_an_object'
     }
 end

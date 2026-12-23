@@ -7,6 +7,18 @@ module Integrations
         MAX_PROJECTS = 100
         CACHE_EXPIRES_IN = 5.minutes
 
+        def self.cache_write(view_id, project_id)
+          Rails.cache.write(cache_build_key(view_id), project_id, expires_in: CACHE_EXPIRES_IN)
+        end
+
+        def self.cache_read(view_id)
+          Rails.cache.read(cache_build_key(view_id))
+        end
+
+        def self.cache_build_key(view_id)
+          "slack:incident_modal_opened:#{view_id}"
+        end
+
         def initialize(slack_installation, current_user, params)
           @slack_installation = slack_installation
           @current_user = current_user
@@ -23,21 +35,9 @@ module Integrations
           post_modal
         end
 
-        def self.cache_write(view_id, project_id)
-          Rails.cache.write(cache_build_key(view_id), project_id, expires_in: CACHE_EXPIRES_IN)
-        end
-
-        def self.cache_read(view_id)
-          Rails.cache.read(cache_build_key(view_id))
-        end
-
         private
 
         attr_reader :slack_installation, :current_user, :team_id, :response_url, :trigger_id
-
-        def self.cache_build_key(view_id)
-          "slack:incident_modal_opened:#{view_id}"
-        end
 
         def user_projects
           current_user.projects_where_can_admin_issues.limit(MAX_PROJECTS)

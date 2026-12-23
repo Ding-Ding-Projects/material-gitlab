@@ -89,7 +89,7 @@ RSpec.describe Notes::NoteMetadata, feature_category: :team_planning do
         end
 
         context 'when noteable belongs to a project' do
-          let_it_be(:noteable) { create(:merge_request, source_project: project) }
+          let_it_be(:noteable) { create(:merge_request, :skip_diff_creation, source_project: project) }
 
           context 'when note has a project' do
             let_it_be(:note, freeze: false) { create(:note, noteable: noteable, project: project) }

@@ -120,7 +120,7 @@ module Gitlab
             configurations_with_policies.flat_map do |configuration, policies|
               policies.map do |policy|
                 ::Security::ScanExecutionPolicy::Config
-                  .new(policy: policy, configuration: configuration)
+                  .new(policy: policy, configuration: configuration, project: project)
               end
             end
           end

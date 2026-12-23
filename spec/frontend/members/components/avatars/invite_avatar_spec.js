@@ -4,7 +4,7 @@ import { GlAvatarLabeled } from '@gitlab/ui';
 import InviteAvatar from '~/members/components/avatars/invite_avatar.vue';
 import { invite as member } from '../../mock_data';
 
-describe('MemberList', () => {
+describe('InviteAvatar', () => {
   let wrapper;
 
   const findAvatarLabeled = () => wrapper.findComponent(GlAvatarLabeled);

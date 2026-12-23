@@ -1,0 +1,10 @@
+# @feature_category: security_testing_configuration
+query ProjectBusinessLogicScanEstimate($fullPath: ID!) {
+  project(fullPath: $fullPath) {
+    id
+    businessLogicScanEstimate @gl_introduced(version: "19.8.0") {
+      state
+      label
+    }
+  }
+}

@@ -64,7 +64,7 @@ export default {
           :rendered-width="renderedWidth"
           :rendered-height="renderedHeight"
           name="image-overlay"
-        ></slot>
+        />
       </template>
     </image-viewer>
   </div>

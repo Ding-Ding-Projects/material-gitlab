@@ -257,28 +257,20 @@ export default {
 
     <form @submit="initiateJiraImport">
       <gl-form-group
-        class="row gl-items-center"
         :invalid-feedback="__('Please select a Jira project')"
         :label="__('Import from')"
-        label-cols-sm="2"
         label-for="jira-project-select"
       >
         <gl-form-select
           id="jira-project-select"
           v-model="selectedProject"
           data-testid="jira-project-dropdown"
-          class="!gl-mb-3"
           :options="jiraProjects"
           :state="selectState"
         />
       </gl-form-group>
 
-      <gl-form-group
-        class="row gl-mb-6 gl-items-center"
-        :label="__('Issue label')"
-        label-cols-sm="2"
-        label-for="jira-project-label"
-      >
+      <gl-form-group class="gl-mb-6" :label="__('Issue label')" label-for="jira-project-label">
         <gl-label
           id="jira-project-label"
           class="!gl-mb-3"

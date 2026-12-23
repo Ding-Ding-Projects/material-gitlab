@@ -3,7 +3,7 @@ import { mountExtended } from 'helpers/vue_test_utils_helper';
 import ExperimentMetadata from '~/ml/experiment_tracking/components/experiment_metadata.vue';
 import { MOCK_EXPERIMENT, MOCK_EXPERIMENT_METADATA } from '../routes/experiments/show/mock_data';
 
-describe('MlExperimentsShow', () => {
+describe('ExperimentMetadata', () => {
   let wrapper;
 
   const createWrapper = (experiment = MOCK_EXPERIMENT) => {

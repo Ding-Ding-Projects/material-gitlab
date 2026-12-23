@@ -1,5 +1,4 @@
 <script>
-import { s__ } from '~/locale';
 import { glListenersMixin } from '~/lib/utils/vue3compat/gl_listeners_mixin';
 import { RULE_OR_LABEL } from '../../constants';
 import { RULE_KEY_MAP } from '../lib';
@@ -17,9 +16,6 @@ export default {
   SCAN_EXECUTION_RULES_PIPELINE_KEY,
   name: 'RuleSection',
   RULE_OR_LABEL,
-  i18n: {
-    scheduleComponentPlaceholder: s__('ScanExecutionPolicy|Schedule rule component'),
-  },
   components: {
     BaseRuleComponent,
     ScheduleRuleComponent,

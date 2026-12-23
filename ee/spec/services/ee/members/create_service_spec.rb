@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe Members::CreateService, feature_category: :groups_and_projects do
+  using RSpec::Parameterized::TableSyntax
+
   let_it_be(:user) { create(:user) }
   let_it_be_with_reload(:root_ancestor) { create(:group) }
   let_it_be_with_reload(:project) { create(:project, group: root_ancestor) }
@@ -63,7 +65,7 @@ RSpec.describe Members::CreateService, feature_category: :groups_and_projects do
 
       it { expect(execute_service).to eq({ status: :success }) }
 
-      it do
+      it 'adds the invited users to the project' do
         execute_service
 
         expect(project.users).to include(*project_users)
@@ -75,7 +77,7 @@ RSpec.describe Members::CreateService, feature_category: :groups_and_projects do
 
       it { expect(subject).to eq({ status: :success }) }
 
-      it do
+      it 'adds the invited users to the project' do
         execute_service
 
         expect(project.users).to include(*project_users)
@@ -88,7 +90,7 @@ RSpec.describe Members::CreateService, feature_category: :groups_and_projects do
 
     it { expect(execute_service).to eq({ status: :success }) }
 
-    it do
+    it 'adds the invited users to the project' do
       execute_service
 
       expect(project.users).to include(*project_users)
@@ -120,7 +122,58 @@ RSpec.describe Members::CreateService, feature_category: :groups_and_projects do
       execute_service
     end
 
+    it 'records the username and no invited email address for an existing user', :aggregate_failures do
+      expect(::Gitlab::Audit::Auditor).to receive(:audit) do |args|
+        expect(args[:additional_details]).to include(member_username: user_added.username)
+        expect(args[:additional_details]).not_to have_key(:invite_email)
+      end
+
+      execute_service
+    end
+
     include_examples 'sends streaming audit event'
+  end
+
+  context 'when inviting an email address that has no user yet' do
+    let(:invite_email) { 'invited@example.com' }
+    let(:invites) { invite_email }
+
+    it 'audits the invitation with the invited email address' do
+      expect(::Gitlab::Audit::Auditor).to receive(:audit).with(
+        hash_including(
+          name: 'member_created',
+          author: user,
+          scope: project,
+          target: an_instance_of(::Gitlab::Audit::NullTarget),
+          target_details: invite_email,
+          message: 'Membership created',
+          additional_details: hash_including(
+            add: 'user_access',
+            as: 'Default role: Guest',
+            invite_email: invite_email
+          )
+        )
+      )
+
+      execute_service
+    end
+
+    it 'saves the invited email address on the audit event', :aggregate_failures do
+      stub_licensed_features(admin_audit_log: true, audit_events: true, extended_audit_events: true)
+
+      expect { execute_service }.to change { AuditEventReader.where(event_name: 'member_created').count }.by(1)
+
+      audit_event = AuditEventReader.find_by(event_name: 'member_created')
+
+      expect(audit_event.entity).to eq(project)
+      expect(audit_event.target_id).to be_nil
+      expect(audit_event.target_details).to eq(invite_email)
+      expect(audit_event.details).to include(
+        invite_email: invite_email,
+        member_id: project.members_and_requesters.find_by(invite_email: invite_email).id
+      )
+      expect(audit_event.details).not_to have_key(:member_username)
+    end
   end
 
   context 'streaming audit event with expiry date' do
@@ -167,26 +220,6 @@ RSpec.describe Members::CreateService, feature_category: :groups_and_projects do
             additional_details: hash_including(expires_at: nil)
           )
         )
-
-        execute_service
-      end
-    end
-  end
-
-  context 'with onboarding progress' do
-    context 'when member creation is successful' do
-      it 'invokes an async onboarding progress update' do
-        expect(Onboarding::ProgressService).to receive(:async).with(project.namespace_id, 'user_added')
-
-        execute_service
-      end
-    end
-
-    context 'when member creation fails' do
-      let(:invites) { '' }
-
-      it 'does not invoke an async onboarding progress update' do
-        expect(Onboarding::ProgressService).not_to receive(:async)
 
         execute_service
       end
@@ -402,6 +435,85 @@ RSpec.describe Members::CreateService, feature_category: :groups_and_projects do
     end
   end
 
+  context 'with an instance-wide membership lock' do
+    let_it_be(:service_accounts) { create_list(:user, 2, :service_account) }
+
+    where(:setting) { %i[lock_memberships_to_ldap lock_memberships_to_saml] }
+
+    with_them do
+      before do
+        stub_application_setting(setting => true)
+      end
+
+      it 'does not add the given users to the team' do
+        expect { execute_service }.not_to change { project.members.count }
+        expect(execute_service).to include(status: :error, reason: :membership_locked_error)
+      end
+
+      # Service accounts remain manageable through the API under the instance-wide locks.
+      # See doc/user/profile/service_accounts.md.
+      context 'when every invited user is a service account' do
+        let(:invites) { service_accounts.map(&:id).join(',') }
+
+        it 'adds the service accounts to the team' do
+          expect { execute_service }.to change { project.members.count }.by(2)
+        end
+
+        context 'when the group is locked as well' do
+          before do
+            root_ancestor.update_attribute(:membership_lock, true)
+          end
+
+          it 'does not add the service accounts to the team' do
+            expect { execute_service }.not_to change { project.members.count }
+          end
+        end
+      end
+
+      context 'when the same service account id is submitted more than once' do
+        let(:invites) { [service_accounts.first.id, service_accounts.first.id] }
+
+        it 'still exempts the service account and adds it once' do
+          expect { execute_service }.to change { project.members.count }.by(1)
+        end
+      end
+
+      context 'when only some of the invited users are service accounts' do
+        let(:invites) { (service_accounts.map(&:id) + [project_users.first.id]).join(',') }
+
+        it 'does not add the given users to the team' do
+          expect { execute_service }.not_to change { project.members.count }
+        end
+      end
+
+      # Instance admins are exempt from the instance-wide lock, mirroring the `~admin` carve-out
+      # in the member policies.
+      context 'when the current user is an admin', :enable_admin_mode do
+        let(:user) { create(:admin) }
+
+        it 'adds the given users to the team' do
+          expect { execute_service }.to change { project.members.count }.by(2)
+        end
+
+        context 'when the group is locked as well' do
+          before do
+            root_ancestor.update_attribute(:membership_lock, true)
+          end
+
+          it 'does not add the given users to the team' do
+            expect { execute_service }.not_to change { project.members.count }
+          end
+        end
+      end
+    end
+
+    context 'when the locks are disabled' do
+      it 'adds the given users to the team' do
+        expect { execute_service }.to change { project.members.count }.by(2)
+      end
+    end
+  end
+
   context 'when assigning a member role', feature_category: :permissions do
     let_it_be(:member_role) { create(:member_role, :guest, namespace: root_ancestor, name: 'Custom role') }
 
@@ -458,7 +570,7 @@ RSpec.describe Members::CreateService, feature_category: :groups_and_projects do
 
         subject(:execute_service) { described_class.new(user, params).execute }
 
-        before do
+        before_all do
           group.add_owner(user)
         end
 
@@ -487,7 +599,7 @@ RSpec.describe Members::CreateService, feature_category: :groups_and_projects do
     end
   end
 
-  context 'with block seat overages enabled', :saas do
+  context 'with block seat overages enabled', :saas, :saas_gitlab_com_subscriptions do
     let_it_be(:user) { create(:user) }
     let_it_be(:owner) { create(:user) }
     let_it_be_with_refind(:group) { create(:group_with_plan, plan: :ultimate_plan) }
@@ -495,12 +607,11 @@ RSpec.describe Members::CreateService, feature_category: :groups_and_projects do
 
     before_all do
       project.add_maintainer(user)
+      group.add_owner(owner)
     end
 
     before do
-      stub_saas_features(gitlab_com_subscriptions: true)
       stub_licensed_features(custom_roles: true)
-      group.add_owner(owner)
       group.gitlab_subscription.update!(seats: 1)
       group.namespace_settings.update!(seat_control: :block_overages)
     end
@@ -519,6 +630,10 @@ RSpec.describe Members::CreateService, feature_category: :groups_and_projects do
 
     context 'when current user is the owner' do
       let_it_be(:owner) { user }
+
+      before_all do
+        group.add_owner(owner)
+      end
 
       it 'does not notify the group owner about the rejected membership' do
         params[:access_level] = ::Gitlab::Access::DEVELOPER
@@ -722,10 +837,10 @@ RSpec.describe Members::CreateService, feature_category: :groups_and_projects do
     end
 
     shared_examples 'does not trigger event' do
-      it 'does not publish a MembershipModifiedByAdminEvent' do
+      it 'does not publish a MembershipModifiedByAdminCloudEvent' do
         expect(Gitlab::EventStore)
           .not_to receive(:publish)
-                    .with(an_instance_of(::Members::MembershipModifiedByAdminEvent))
+                    .with(an_instance_of(::Members::MembershipModifiedByAdminCloudEvent))
 
         execute_service
       end
@@ -748,7 +863,7 @@ RSpec.describe Members::CreateService, feature_category: :groups_and_projects do
     context 'queues member for admin approval' do
       it { expect { execute_service }.not_to change { project.members.count } }
 
-      it do
+      it 'creates a member approval for each invited user' do
         expect { execute_service }.to change {
           ::GitlabSubscriptions::MemberManagement::MemberApproval.count
         }.by(2)
@@ -790,11 +905,21 @@ RSpec.describe Members::CreateService, feature_category: :groups_and_projects do
       let_it_be(:user) { create(:admin) }
 
       shared_examples 'triggers event' do |call_count = 1|
-        it 'publishes MembershipModifiedByAdminEvent' do
+        it 'publishes MembershipModifiedByAdminCloudEvent' do
           allow(Gitlab::EventStore).to receive(:publish).and_call_original
           expect(Gitlab::EventStore)
             .to receive(:publish)
-                  .with(an_instance_of(::Members::MembershipModifiedByAdminEvent))
+                  .with(an_instance_of(::Members::MembershipModifiedByAdminCloudEvent))
+                  .and_call_original
+                  .exactly(call_count).times
+
+          execute_service
+        end
+
+        it 'passes the source and the acting admin explicitly' do
+          expect(::Members::MembershipModifiedByAdminCloudEvent)
+            .to receive(:build)
+                  .with(hash_including(source: project, current_user: user))
                   .and_call_original
                   .exactly(call_count).times
 

@@ -18,8 +18,6 @@
 #                      passed, the search is performed over all nested levels of the `parent_group`.
 #                      All ancestors for a search result are loaded
 class GroupDescendantsFinder
-  include Gitlab::Utils::StrongMemoize
-
   attr_reader :current_user, :parent_group, :params
 
   def initialize(parent_group:, current_user: nil, params: {})
@@ -65,6 +63,36 @@ class GroupDescendantsFinder
   end
 
   def descendant_groups
+    return advanced_descendant_groups if advanced_finder_enabled?
+
+    legacy_descendant_groups
+  end
+
+  # namespaces_advanced_groups_finder is already fully enabled, so it cannot roll this out
+  # gradually. The PostgreSQL fallback query changes before the Elasticsearch path opens.
+  def advanced_finder_enabled?
+    ::Feature.enabled?(:namespaces_advanced_groups_finder, current_user) &&
+      ::Feature.enabled?(:group_children_advanced_finder, current_user)
+  end
+
+  # all_available: true is what by_visible_to_users expressed, and
+  # search_include_parents: false is what by_search relied on through Namespace.search's
+  # default. The finder falls back to PostgreSQL itself, so this returns a relation either way.
+  # rubocop: disable CodeReuse/Finder -- routing between two finders is the point
+  def advanced_descendant_groups
+    ::Namespaces::GroupsFinder.new(
+      current_user,
+      parent: parent_group,
+      include_parent_descendants: true,
+      all_available: true,
+      active: params[:active],
+      search: filter,
+      search_include_parents: false
+    ).execute
+  end
+  # rubocop: enable CodeReuse/Finder
+
+  def legacy_descendant_groups
     descendants = parent_group.descendants
     descendants = by_visible_to_users(descendants)
     descendants = by_active(descendants)
@@ -122,7 +150,7 @@ class GroupDescendantsFinder
     projects_nested_in_group = Project.in_namespace(parent_group.self_and_descendants.as_ids)
 
     finder_params = params.dup
-    finder_params[:search] = params[:filter] if params[:filter]
+    finder_params[:search] = filter if filter
 
     ProjectsFinder.new( # rubocop:disable CodeReuse/Finder
       params: finder_params,
@@ -171,10 +199,14 @@ class GroupDescendantsFinder
   # 1. Groups with visibility level accessible to the current user
   # 2. Groups where the user has explicit authorization (if authenticated)
   #
+  # Members of the parent group skip both checks. They can already see every descendant.
+  #
   # @param descendants [ActiveRecord::Relation<Group>] The collection of group descendants to filter
   # @return [ActiveRecord::Relation<Group>] Filtered descendants visible to the current user
   # rubocop: disable CodeReuse/ActiveRecord -- Needs specialized queries for optimization
   def by_visible_to_users(descendants)
+    return descendants if member_of_parent_group?
+
     groups_table = Group.arel_table
     visible_to_user = groups_table[:visibility_level]
       .in(Gitlab::VisibilityLevel.levels_for_user(current_user))
@@ -192,6 +224,12 @@ class GroupDescendantsFinder
   end
   # rubocop: enable CodeReuse/ActiveRecord
 
+  def member_of_parent_group?
+    return false unless ::Feature.enabled?(:groups_finder_parent_member_fast_path, current_user)
+
+    parent_group.member?(current_user, Gitlab::Access::GUEST, only_concrete_membership: true)
+  end
+
   def by_active(descendants)
     return descendants if params[:active].nil?
 
@@ -199,9 +237,9 @@ class GroupDescendantsFinder
   end
 
   def by_search(descendants)
-    return descendants unless params[:filter]
+    return descendants unless filter
 
-    descendants.search(params[:filter])
+    descendants.search(filter)
   end
 
   def inactive?
@@ -209,6 +247,10 @@ class GroupDescendantsFinder
   end
 
   def search_descendants?
-    params[:filter].present? || inactive?
+    filter.present? || inactive?
+  end
+
+  def filter
+    params[:filter] if params[:filter].is_a?(String)
   end
 end

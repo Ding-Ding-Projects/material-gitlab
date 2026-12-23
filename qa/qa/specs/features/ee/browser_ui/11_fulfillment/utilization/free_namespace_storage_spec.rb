@@ -28,8 +28,6 @@ module QA
       before do
         Flow::Login.sign_in
 
-        Runtime::Feature.enable(:reduce_aggregation_schedule_lease, group: free_plan_group)
-
         endpoint = QA::Runtime::API::Request.new(admin_api_client, '/application/settings').url
         put endpoint, { namespace_aggregation_schedule_lease_duration_in_seconds: 120 }
 
@@ -110,8 +108,10 @@ module QA
       end
 
       context 'in usage quotas storage tab for free plan with a project' do
+        # Cells have no instance runners yet to run the container-registry job: https://gitlab.com/gitlab-org/ci-cd/shared-runners/infrastructure/-/work_items/224
         it(
-          'shows correct used up storage for namespace'
+          'shows correct used up storage for namespace',
+          :skip_cells
         ) do
           project.visit!
           Flow::Pipeline.visit_latest_pipeline

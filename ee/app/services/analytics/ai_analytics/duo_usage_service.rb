@@ -8,7 +8,7 @@ module Analytics
       DUO_USED_COUNT_QUERY = <<~SQL
         SELECT COUNT(DISTINCT user_id) as duo_used_count
         FROM ai_usage_events
-        WHERE startsWith(namespace_path, {traversal_path:String})
+        WHERE startsWith(traversal_path, {traversal_path:String})
           AND timestamp >= {from:Date}
           AND timestamp <= {to:Date}
       SQL
@@ -23,13 +23,7 @@ module Analytics
       private
 
       def usage_data
-        params = {
-          traversal_path: namespace.traversal_path(with_organization: false),
-          from: from.to_date.iso8601,
-          to: to.to_date.iso8601
-        }
-
-        query = ClickHouse::Client::Query.new(raw_query: DUO_USED_COUNT_QUERY, placeholders: params)
+        query = ClickHouse::Client::Query.new(raw_query: DUO_USED_COUNT_QUERY, placeholders: placeholders)
 
         ClickHouse::Client.select(query, :main).first
       end

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Diff::Suggestion do
+RSpec.describe Gitlab::Diff::Suggestion, feature_category: :code_review_workflow do
   shared_examples 'correct suggestion raw content' do
     it 'returns correct raw data' do
       expect(suggestion.to_hash).to include(
@@ -95,7 +95,10 @@ RSpec.describe Gitlab::Diff::Suggestion do
           { old_pos: 6, new_pos: 4, type: "old", text: "-" },
           { old_pos: 7, new_pos: 4, type: "old", text: "-  def popen(cmd, path=nil)" },
           { old_pos: 8, new_pos: 4, type: "old", text: "-    unless cmd.is_a?(Array)" },
-          { old_pos: 9, new_pos: 4, type: "old", text: "-      raise RuntimeError, \"System commands must be given as an array of strings\"" },
+          {
+            old_pos: 9, new_pos: 4, type: "old",
+            text: "-      raise RuntimeError, \"System commands must be given as an array of strings\""
+          },
           { old_pos: 10, new_pos: 4, type: "old", text: "-    end" },
           { old_pos: 11, new_pos: 4, type: "old", text: "-" },
           { old_pos: 12, new_pos: 4, type: "old", text: "-    path ||= Dir.pwd" },
@@ -115,7 +118,10 @@ RSpec.describe Gitlab::Diff::Suggestion do
           { old_pos: 26, new_pos: 4, type: "old", text: "-    @cmd_output = \"\"" },
           { old_pos: 27, new_pos: 4, type: "old", text: "-    @cmd_status = 0" },
           { old_pos: 28, new_pos: 4, type: "old", text: "-" },
-          { old_pos: 29, new_pos: 4, type: "old", text: "-    Open3.popen3(vars, *cmd, options) do |stdin, stdout, stderr, wait_thr|" },
+          {
+            old_pos: 29, new_pos: 4, type: "old",
+            text: "-    Open3.popen3(vars, *cmd, options) do |stdin, stdout, stderr, wait_thr|"
+          },
           { old_pos: 30, new_pos: 4, type: "old", text: "-      @cmd_output << stdout.read" },
           { old_pos: 31, new_pos: 4, type: "old", text: "-      @cmd_output << stderr.read" },
           { old_pos: 32, new_pos: 4, type: "old", text: "-      @cmd_status = wait_thr.value.exitstatus" },

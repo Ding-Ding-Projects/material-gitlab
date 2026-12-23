@@ -15,9 +15,9 @@ RSpec.describe 'Maintainer deletes protected tag', :js, feature_category: :sourc
     visit project_tags_path(project)
   end
 
-  context 'from the tags list page' do
+  context 'when deleting from the tags list page' do
     it 'deletes the tag' do
-      expect(page).to have_content "#{tag_name} protected"
+      expect(page).to have_text "#{tag_name} protected"
 
       within_testid('tag-row', text: tag_name) do
         click_button('Delete tag')
@@ -26,11 +26,11 @@ RSpec.describe 'Maintainer deletes protected tag', :js, feature_category: :sourc
       assert_modal_content(tag_name)
       confirm_delete_tag(tag_name)
 
-      expect(page).not_to have_content tag_name
+      expect(page).to have_no_text tag_name
     end
   end
 
-  context 'from a specific tag page' do
+  context 'when deleting from a specific tag page' do
     before do
       click_on tag_name
     end
@@ -43,22 +43,22 @@ RSpec.describe 'Maintainer deletes protected tag', :js, feature_category: :sourc
       confirm_delete_tag(tag_name)
 
       expect(page).to have_current_path(project_tags_path(project), ignore_query: true)
-      expect(page).not_to have_content tag_name
+      expect(page).to have_no_text tag_name
     end
   end
 
   def assert_modal_content(tag_name)
     within '.modal' do
-      expect(page).to have_content("Please type the following to confirm: #{tag_name}")
+      expect(page).to have_text("Enter the following to confirm: #{tag_name}")
       expect(page).to have_field('delete_tag_input')
-      expect(page).to have_button('Yes, delete protected tag', disabled: true)
+      expect(page).to have_button('Delete protected tag', disabled: true)
     end
   end
 
   def confirm_delete_tag(tag_name)
     within '.modal' do
       fill_in('delete_tag_input', with: tag_name)
-      click_button('Yes, delete protected tag')
+      click_button('Delete protected tag')
       wait_for_requests
     end
   end

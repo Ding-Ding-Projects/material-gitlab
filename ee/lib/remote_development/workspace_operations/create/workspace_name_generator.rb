@@ -28,7 +28,7 @@ module RemoteDevelopment
           end
 
           random_string = SecureRandom.alphanumeric(RANDOM_STRING_LENGTH).downcase
-          workspace_name[0..WORKSPACE_NAME_MAX_LENGTH - 1 - RANDOM_STRING_LENGTH] << random_string
+          workspace_name[0..(WORKSPACE_NAME_MAX_LENGTH - 1 - RANDOM_STRING_LENGTH)] << random_string
         end
       end
     end

@@ -20,9 +20,9 @@ RSpec.describe Types::Namespaces::GroupInterface, feature_category: :groups_and_
       subject { described_class.resolve_type(group, { current_user: user }) }
 
       before do
-        allow(user).to receive(:can?).and_call_original
-        allow(user).to receive(:can?).with(:read_group, group).and_return(read_group)
-        allow(user).to receive(:can?).with(:read_group_metadata, group).and_return(read_group_metadata)
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(user, :read_group, group).and_return(read_group)
+        allow(Ability).to receive(:allowed?).with(user, :read_group_metadata, group).and_return(read_group_metadata)
       end
 
       it { is_expected.to eq resolved_type }

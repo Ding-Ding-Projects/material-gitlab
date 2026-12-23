@@ -87,19 +87,21 @@ describe('ee/amazon_q_settings/components/amazon_q_settings_block.vue', () => {
         expect(findAutoReviewCheckbox().exists()).toBe(true);
       });
 
-      it('disables checkbox when settings are locked', () => {
-        createComponent(
-          {
-            initAvailability: AVAILABILITY_OPTIONS.DEFAULT_ON,
-          },
-          {
-            areDuoSettingsLocked: true,
-          },
-        );
+      describe('when settings are locked', () => {
+        it('disables checkbox', () => {
+          createComponent(
+            {
+              initAvailability: AVAILABILITY_OPTIONS.DEFAULT_ON,
+            },
+            {
+              areDuoSettingsLocked: true,
+            },
+          );
 
-        // Vue2 and Vue3 have different matchers for disabled attributes
-        // eslint-disable-next-line jest/no-restricted-matchers
-        expect(findAutoReviewCheckbox().attributes('disabled')).toBeTruthy();
+          // Vue2 and Vue3 have different matchers for disabled attributes
+          // eslint-disable-next-line jest/no-restricted-matchers
+          expect(findAutoReviewCheckbox().attributes('disabled')).toBeTruthy();
+        });
       });
 
       describe('when availability changes to on', () => {
@@ -152,20 +154,22 @@ describe('ee/amazon_q_settings/components/amazon_q_settings_block.vue', () => {
           await findAutoReviewCheckbox().vm.$emit('input', true);
         });
 
-        it('emits submit event with auto review enabled when form is submitted', async () => {
-          expect(wrapper.emitted('submit')).toBeUndefined();
+        describe('when form is submitted', () => {
+          it('emits submit event with auto review enabled', async () => {
+            expect(wrapper.emitted('submit')).toBeUndefined();
 
-          findForm().vm.$emit('submit', new Event('submit'));
-          await nextTick();
+            findForm().vm.$emit('submit', new Event('submit'));
+            await nextTick();
 
-          expect(wrapper.emitted('submit')).toEqual([
-            [
-              {
-                availability: AVAILABILITY_OPTIONS.DEFAULT_ON,
-                autoReviewEnabled: true,
-              },
-            ],
-          ]);
+            expect(wrapper.emitted('submit')).toEqual([
+              [
+                {
+                  availability: AVAILABILITY_OPTIONS.DEFAULT_ON,
+                  autoReviewEnabled: true,
+                },
+              ],
+            ]);
+          });
         });
       });
 
@@ -211,20 +215,22 @@ describe('ee/amazon_q_settings/components/amazon_q_settings_block.vue', () => {
         expect(findSubmitButton().props('disabled')).toBe(false);
       });
 
-      it('emits submit event when form is submitted', async () => {
-        expect(wrapper.emitted('submit')).toBeUndefined();
+      describe('when form is submitted', () => {
+        it('emits submit event', async () => {
+          expect(wrapper.emitted('submit')).toBeUndefined();
 
-        findForm().vm.$emit('submit', new Event('submit'));
-        await nextTick();
+          findForm().vm.$emit('submit', new Event('submit'));
+          await nextTick();
 
-        expect(wrapper.emitted('submit')).toEqual([
-          [
-            {
-              availability: AVAILABILITY_OPTIONS.NEVER_ON,
-              autoReviewEnabled: false,
-            },
-          ],
-        ]);
+          expect(wrapper.emitted('submit')).toEqual([
+            [
+              {
+                availability: AVAILABILITY_OPTIONS.NEVER_ON,
+                autoReviewEnabled: false,
+              },
+            ],
+          ]);
+        });
       });
     });
   });
@@ -247,18 +253,20 @@ describe('ee/amazon_q_settings/components/amazon_q_settings_block.vue', () => {
       expect(findSubmitButton().props('disabled')).toBe(false);
     });
 
-    it('emits submit event with updated values when form is submitted', async () => {
-      findForm().vm.$emit('submit', new Event('submit'));
-      await nextTick();
+    describe('when form is submitted', () => {
+      it('emits submit event with updated values', async () => {
+        findForm().vm.$emit('submit', new Event('submit'));
+        await nextTick();
 
-      expect(wrapper.emitted('submit')).toEqual([
-        [
-          {
-            availability: AVAILABILITY_OPTIONS.DEFAULT_OFF,
-            autoReviewEnabled: true,
-          },
-        ],
-      ]);
+        expect(wrapper.emitted('submit')).toEqual([
+          [
+            {
+              availability: AVAILABILITY_OPTIONS.DEFAULT_OFF,
+              autoReviewEnabled: true,
+            },
+          ],
+        ]);
+      });
     });
   });
 });

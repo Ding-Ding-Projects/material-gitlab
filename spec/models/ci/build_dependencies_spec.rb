@@ -90,8 +90,8 @@ RSpec.describe Ci::BuildDependencies, feature_category: :continuous_integration 
     end
 
     describe 'jobs from specified dependencies' do
-      let(:dependencies) {}
-      let(:needs) {}
+      let(:dependencies) { nil }
+      let(:needs) { nil }
 
       let!(:job) do
         scheduling_type = needs.present? ? :dag : :stage
@@ -178,7 +178,7 @@ RSpec.describe Ci::BuildDependencies, feature_category: :continuous_integration 
     end
   end
 
-  context 'for cross_pipeline dependencies' do
+  describe 'cross-pipeline dependencies' do
     let(:job) do
       create(:ci_build,
         pipeline: pipeline,
@@ -189,6 +189,23 @@ RSpec.describe Ci::BuildDependencies, feature_category: :continuous_integration 
     let(:cross_pipeline_deps) { subject.all }
 
     subject { described_class.new(job) }
+
+    context 'when the pipeline is not persisted yet' do
+      let(:pipeline) { FactoryBot.build(:ci_pipeline, project: project) }
+      let(:job) do
+        FactoryBot.build(:ci_build,
+          pipeline: pipeline,
+          name: 'build_with_pipeline_dependency',
+          options: { cross_dependencies: [{ pipeline: '123', job: 'upstream', artifacts: true }] })
+      end
+
+      it 'does not raise and finds no dependencies' do
+        expect { cross_pipeline_deps }.not_to raise_error
+        expect(cross_pipeline_deps).to be_empty
+      end
+
+      it { is_expected.not_to be_valid }
+    end
 
     context 'when dependency specifications are valid' do
       context 'when pipeline exists in the hierarchy' do
@@ -220,6 +237,32 @@ RSpec.describe Ci::BuildDependencies, feature_category: :continuous_integration 
 
             it { expect(cross_pipeline_deps).to contain_exactly(upstream_job) }
             it { is_expected.to be_valid }
+          end
+
+          context 'when an additional optional need does not exist' do
+            let(:dependencies) do
+              [
+                { pipeline: parent_pipeline.id.to_s, job: upstream_job.name, artifacts: true },
+                { pipeline: parent_pipeline.id.to_s, job: 'non-existent', artifacts: true, optional: true }
+              ]
+            end
+
+            it { expect(cross_pipeline_deps).to contain_exactly(upstream_job) }
+            it { is_expected.to be_valid }
+          end
+
+          context 'when an additional optional need targets a pipeline outside the hierarchy' do
+            let_it_be(:another_pipeline) { create(:ci_pipeline, project: project) }
+
+            let(:dependencies) do
+              [
+                { pipeline: parent_pipeline.id.to_s, job: upstream_job.name, artifacts: true },
+                { pipeline: another_pipeline.id.to_s, job: 'non-existent', artifacts: true, optional: true }
+              ]
+            end
+
+            it { expect(cross_pipeline_deps).to contain_exactly(upstream_job) }
+            it { is_expected.not_to be_valid }
           end
         end
 
@@ -274,6 +317,122 @@ RSpec.describe Ci::BuildDependencies, feature_category: :continuous_integration 
 
           it { expect(cross_pipeline_deps).to be_empty }
           it { is_expected.not_to be_valid }
+
+          context 'when the need is optional' do
+            let(:dependencies) do
+              [{ pipeline: parent_pipeline.id.to_s, job: 'non-existent', artifacts: true, optional: true }]
+            end
+
+            it { expect(cross_pipeline_deps).to be_empty }
+            it { is_expected.to be_valid }
+          end
+        end
+
+        context 'when job exists but did not succeed' do
+          let_it_be(:upstream_job) { create(:ci_build, :failed, pipeline: parent_pipeline) }
+
+          let(:dependencies) do
+            [{ pipeline: parent_pipeline.id.to_s, job: upstream_job.name, artifacts: true }]
+          end
+
+          it { expect(cross_pipeline_deps).to be_empty }
+          it { is_expected.not_to be_valid }
+
+          context 'when the need is optional' do
+            let(:dependencies) do
+              [{ pipeline: parent_pipeline.id.to_s, job: upstream_job.name, artifacts: true, optional: true }]
+            end
+
+            it 'is still invalid, unlike a need on a job that does not exist at all' do
+              expect(cross_pipeline_deps).to be_empty
+              is_expected.not_to be_valid
+            end
+          end
+        end
+      end
+
+      context 'when a pipeline in the hierarchy is in a different partition' do
+        let_it_be(:parent_pipeline) do
+          create(:ci_pipeline, project: project, partition_id: Ci::Partition::INITIAL_PARTITION_VALUE)
+        end
+
+        let_it_be(:pipeline) do
+          create(:ci_pipeline, child_of: parent_pipeline,
+            partition_id: Ci::Partition::INITIAL_PARTITION_VALUE + 1)
+        end
+
+        let_it_be(:upstream_job) { create(:ci_build, :success, pipeline: parent_pipeline) }
+
+        let(:dependencies) do
+          [{ pipeline: parent_pipeline.id.to_s, job: upstream_job.name, artifacts: true }]
+        end
+
+        it 'looks the dependency up in the expected build partitions', :aggregate_failures do
+          recorder = ActiveRecord::QueryRecorder.new { expect(cross_pipeline_deps).to contain_exactly(upstream_job) }
+          lookup = recorder.log.grep(/FROM "p_ci_builds".*"name" = '#{upstream_job.name}'/m)
+
+          expect(lookup.size).to eq(1)
+
+          expect(lookup.first).to include(%("p_ci_builds"."commit_id" = #{parent_pipeline.id}))
+          expect(lookup.first).to include(%("p_ci_builds"."partition_id" = #{parent_pipeline.partition_id}))
+        end
+
+        context 'when dependencies span pipelines in different partitions' do
+          let_it_be(:sibling_pipeline) do
+            create(:ci_pipeline, child_of: parent_pipeline,
+              partition_id: Ci::Partition::INITIAL_PARTITION_VALUE + 2)
+          end
+
+          let_it_be(:sibling_job) { create(:ci_build, :success, name: 'sibling_job', pipeline: sibling_pipeline) }
+
+          let(:dependencies) do
+            [
+              { pipeline: parent_pipeline.id.to_s, job: upstream_job.name, artifacts: true },
+              { pipeline: sibling_pipeline.id.to_s, job: sibling_job.name, artifacts: true }
+            ]
+          end
+
+          it 'resolves each dependency in its own partition', :aggregate_failures do
+            expect(cross_pipeline_deps).to contain_exactly(upstream_job, sibling_job)
+            is_expected.to be_valid
+          end
+        end
+      end
+
+      context 'when the dependency is in another branch of a multi-level hierarchy' do
+        let_it_be(:ancestor) { create(:ci_pipeline, project: project) }
+        let_it_be(:parent) { create(:ci_pipeline, child_of: ancestor) }
+        let_it_be(:pipeline) { create(:ci_pipeline, child_of: parent) }
+        let_it_be(:other_branch) { create(:ci_pipeline, child_of: ancestor) }
+        let_it_be(:other_branch_job) { create(:ci_build, :success, name: 'other_branch_job', pipeline: other_branch) }
+
+        let(:dependencies) do
+          [{ pipeline: other_branch.id.to_s, job: other_branch_job.name, artifacts: true }]
+        end
+
+        it 'resolves the dependency', :aggregate_failures do
+          expect(cross_pipeline_deps).to contain_exactly(other_branch_job)
+          is_expected.to be_valid
+        end
+      end
+
+      # Fails if family_objects is used for every pipeline.
+      context 'when the pipeline is triggered by a job in the same project but is not a child pipeline' do
+        let_it_be(:upstream_pipeline) { create(:ci_pipeline, project: project) }
+        let_it_be(:pipeline) { create(:ci_pipeline, project: project) }
+        let_it_be(:upstream_job) { create(:ci_build, :success, name: 'upstream_job', pipeline: upstream_pipeline) }
+
+        let(:dependencies) do
+          [{ pipeline: upstream_pipeline.id.to_s, job: upstream_job.name, artifacts: true }]
+        end
+
+        before_all do
+          create(:ci_sources_pipeline, source_job: upstream_job, pipeline: pipeline)
+        end
+
+        it 'does not resolve the dependency', :aggregate_failures do
+          expect(cross_pipeline_deps).to be_empty
+          is_expected.not_to be_valid
         end
       end
 
@@ -284,6 +443,14 @@ RSpec.describe Ci::BuildDependencies, feature_category: :continuous_integration 
 
         it { expect(cross_pipeline_deps).to be_empty }
         it { is_expected.not_to be_valid }
+
+        context 'when the need is optional' do
+          let(:dependencies) do
+            [{ pipeline: '123', job: 'non-existent', artifacts: true, optional: true }]
+          end
+
+          it { is_expected.not_to be_valid }
+        end
       end
 
       context 'when jobs exist in different pipelines in the hierarchy' do
@@ -336,6 +503,14 @@ RSpec.describe Ci::BuildDependencies, feature_category: :continuous_integration 
         end
 
         it { is_expected.not_to be_valid }
+
+        context 'when the need is optional' do
+          let(:dependencies) do
+            [{ pipeline: another_pipeline.id.to_s, job: dependency.name, artifacts: true, optional: true }]
+          end
+
+          it { is_expected.not_to be_valid }
+        end
       end
 
       context 'when current pipeline is specified' do
@@ -351,6 +526,14 @@ RSpec.describe Ci::BuildDependencies, feature_category: :continuous_integration 
         end
 
         it { is_expected.not_to be_valid }
+
+        context 'when the need is optional' do
+          let(:dependencies) do
+            [{ pipeline: pipeline.id.to_s, job: dependency.name, artifacts: true, optional: true }]
+          end
+
+          it { is_expected.not_to be_valid }
+        end
       end
     end
 
@@ -470,14 +653,14 @@ RSpec.describe Ci::BuildDependencies, feature_category: :continuous_integration 
 
     let(:job) { rspec_test }
 
-    it { is_expected.to eq(true) }
+    it { is_expected.to be(true) }
 
     context 'when a local dependency is invalid' do
       before do
         build.update_column(:erased_at, Time.current)
       end
 
-      it { is_expected.to eq(false) }
+      it { is_expected.to be(false) }
     end
   end
 end

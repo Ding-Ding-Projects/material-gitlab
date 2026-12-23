@@ -65,21 +65,25 @@ describe('import target cell', () => {
       await nextTick();
     });
 
-    it('emits update-new-name when input value is changed', () => {
-      findNameInput().vm.$emit('input', 'demo');
-      expect(wrapper.emitted('update-new-name')).toBeDefined();
-      expect(wrapper.emitted('update-new-name')[0][0]).toBe('demo');
+    describe('when input value is changed', () => {
+      it('emits update-new-name', () => {
+        findNameInput().vm.$emit('input', 'demo');
+        expect(wrapper.emitted('update-new-name')).toBeDefined();
+        expect(wrapper.emitted('update-new-name')[0][0]).toBe('demo');
+      });
     });
 
-    it('emits update-target-namespace when dropdown option is clicked', () => {
-      const targetNamespace = {
-        fullPath: AVAILABLE_NAMESPACES[1].fullPath,
-        id: AVAILABLE_NAMESPACES[1].id,
-      };
+    describe('when dropdown option is clicked', () => {
+      it('emits update-target-namespace', () => {
+        const targetNamespace = {
+          fullPath: AVAILABLE_NAMESPACES[1].fullPath,
+          id: AVAILABLE_NAMESPACES[1].id,
+        };
 
-      findNamespaceDropdown().vm.$emit('select', targetNamespace);
+        findNamespaceDropdown().vm.$emit('select', targetNamespace);
 
-      expect(wrapper.emitted('update-target-namespace')[0]).toStrictEqual([targetNamespace]);
+        expect(wrapper.emitted('update-target-namespace')[0]).toStrictEqual([targetNamespace]);
+      });
     });
   });
 

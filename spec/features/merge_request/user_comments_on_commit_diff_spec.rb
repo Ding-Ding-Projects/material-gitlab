@@ -32,7 +32,6 @@ RSpec.describe 'Merge request > User comments on a commit diff', :js,
 
   before do
     sign_in(user)
-    set_cookie('rapid_diffs_enabled', 'true')
   end
 
   it 'keeps a draft comment on the commit diff after reloading' do

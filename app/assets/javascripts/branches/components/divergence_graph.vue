@@ -1,4 +1,5 @@
 <script>
+import { GlTooltipDirective } from '@gitlab/ui';
 import { sprintf, __ } from '~/locale';
 import { MAX_COMMIT_COUNT } from '../constants';
 import GraphBar from './graph_bar.vue';
@@ -7,6 +8,9 @@ export default {
   name: 'DivergenceGraph',
   components: {
     GraphBar,
+  },
+  directives: {
+    GlTooltip: GlTooltipDirective,
   },
   props: {
     defaultBranch: {
@@ -60,14 +64,30 @@ export default {
 </script>
 
 <template>
-  <div :title="title" class="divergence-graph gl-hidden !gl-px-3 @md/panel:gl-block">
+  <button
+    v-gl-tooltip
+    type="button"
+    :title="title"
+    class="divergence-graph gl-hidden gl-rounded-base gl-border-0 gl-bg-transparent !gl-px-3 gl-py-0 gl-text-inherit focus-visible:gl-focus @md/panel:gl-block"
+  >
+    <span class="gl-sr-only">{{ title }}</span>
     <template v-if="distance">
-      <graph-bar :count="distance" :max-commits="maxCommits" position="full" />
+      <graph-bar :count="distance" :max-commits="maxCommits" position="full" aria-hidden="true" />
     </template>
     <template v-else>
-      <graph-bar :count="behindCount" :max-commits="maxCommits" position="left" />
-      <div class="graph-separator !gl-float-left !gl-mt-2"></div>
-      <graph-bar :count="aheadCount" :max-commits="maxCommits" position="right" />
+      <graph-bar
+        :count="behindCount"
+        :max-commits="maxCommits"
+        position="left"
+        aria-hidden="true"
+      />
+      <div class="graph-separator !gl-float-left !gl-mt-2" aria-hidden="true"></div>
+      <graph-bar
+        :count="aheadCount"
+        :max-commits="maxCommits"
+        position="right"
+        aria-hidden="true"
+      />
     </template>
-  </div>
+  </button>
 </template>

@@ -93,6 +93,14 @@ RSpec.describe Issues::ConvertToTicketService, feature_category: :service_desk d
 
         it_behaves_like 'a successful service execution'
 
+        it 'is not stopped by the work item update limit' do
+          allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+          allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+            .with(:work_item_update, any_args).and_return(true)
+
+          expect(service.execute).to be_success
+        end
+
         context 'when work item already is confidential' do
           before do
             work_item.update!(confidential: true)
@@ -110,6 +118,34 @@ RSpec.describe Issues::ConvertToTicketService, feature_category: :service_desk d
 
           it 'does not create a duplicate participant' do
             expect { service.execute }.not_to change { work_item.issue_email_participants.count }
+          end
+
+          it 'does not count the email against the daily limit for new email participants' do
+            expect(::ServiceDesk::ExternalParticipantLimiter).not_to receive(:new)
+
+            service.execute
+          end
+        end
+
+        context 'when the namespace reached its daily limit for new email participants' do
+          let(:error_message) do
+            s_("ServiceDesk|Cannot convert issue to ticket because the namespace reached its daily limit " \
+              "for new email participants. Try again later.")
+          end
+
+          before do
+            allow_next_instance_of(::ServiceDesk::ExternalParticipantLimiter) do |limiter|
+              allow(limiter).to receive(:allow?).with(email).and_return(false)
+            end
+          end
+
+          it_behaves_like 'a failed service execution'
+
+          it 'leaves the issue unchanged', :aggregate_failures do
+            expect { service.execute }.not_to change { work_item.issue_email_participants.count }
+
+            expect(work_item.reset.work_item_type.base_type).to eq('issue')
+            expect(work_item.notes).to be_empty
           end
         end
 
@@ -226,6 +262,24 @@ RSpec.describe Issues::ConvertToTicketService, feature_category: :service_desk d
           end
 
           it_behaves_like 'a failed service execution'
+        end
+
+        context 'when updating the work item fails' do
+          let(:error_message) { 'Something went wrong' }
+
+          before do
+            allow_next_instance_of(::WorkItems::UpdateService) do |update_service|
+              allow(update_service).to receive(:execute).and_return({ status: :error, message: [error_message] })
+            end
+          end
+
+          it_behaves_like 'a failed service execution'
+
+          it 'does not add an email participant or note' do
+            expect { service.execute }
+              .to not_change { work_item.issue_email_participants.count }
+              .and not_change { work_item.notes.count }
+          end
         end
 
         context 'when Service Desk is disabled' do

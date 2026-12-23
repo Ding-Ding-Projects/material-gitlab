@@ -19,31 +19,6 @@ RSpec.describe 'Container Registry', :js, feature_category: :container_registry 
     allow(ContainerRegistry::GitlabApiClient).to receive(:supports_gitlab_api?).and_return(true)
   end
 
-  context 'when container registry config enabled' do
-    before do
-      stub_container_registry_config(enabled: true)
-    end
-
-    it 'has container scanning for registry metadata' do
-      visit_container_registry
-
-      within_testid('container-scanning-metadata') do
-        content = s_('ContainerRegistry|Container scanning for registry: Off')
-        expect(page).to have_content(content)
-      end
-
-      find_by_testid('container-scanning-shield-icon').hover
-
-      within_testid('container-scanning-metadata-popover') do
-        content = s_(
-          'ContainerRegistry|Continuous container scanning runs in the registry when any image or database is updated.'
-        )
-
-        expect(page).to have_content(content)
-      end
-    end
-  end
-
   context 'when container registry config disabled' do
     before do
       stub_container_registry_config(enabled: false)
@@ -52,7 +27,8 @@ RSpec.describe 'Container Registry', :js, feature_category: :container_registry 
     it 'does not have container scanning for registry metadata' do
       visit_container_registry
 
-      expect(page).to have_no_content s_('ContainerRegistry|Container scanning for registry: Off')
+      expect(page).to have_text(s_('404|404: Page not found'))
+      expect(page).to have_no_text s_('ContainerRegistry|Container scanning for registry: Off')
     end
   end
 

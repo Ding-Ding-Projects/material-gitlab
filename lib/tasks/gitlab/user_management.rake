@@ -3,7 +3,7 @@
 namespace :gitlab do
   namespace :user_management do
     desc "GitLab | User management | Update all users of a group with personal project limit to 0 and can_create_group to false"
-    task :disable_project_and_group_creation, [:group_id] => :environment do |t, args|
+    task :disable_project_and_group_creation, [:group_id] => :environment do |_t, args|
       group = Group.find(args.group_id)
       user_ids = Member.from_union([
         group.hierarchy_members_with_inactive.select(:user_id),

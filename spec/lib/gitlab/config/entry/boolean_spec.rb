@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe Gitlab::Config::Entry::Boolean do
+RSpec.describe Gitlab::Config::Entry::Boolean, feature_category: :pipeline_composition do
   let(:entry) { described_class.new(config) }
 
   describe 'validations' do
@@ -11,7 +11,7 @@ RSpec.describe Gitlab::Config::Entry::Boolean do
 
       describe '#value' do
         it 'returns key value' do
-          expect(entry.value).to eq false
+          expect(entry.value).to be false
         end
       end
 

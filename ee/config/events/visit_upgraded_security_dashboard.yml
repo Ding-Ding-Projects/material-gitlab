@@ -7,6 +7,9 @@ identifiers:
   - project
   - namespace
   - user
+additional_properties:
+  organization_id:
+    description: ID of the organization whose security dashboard was visited
 product_group: vulnerability_management
 product_categories:
   - vulnerability_management

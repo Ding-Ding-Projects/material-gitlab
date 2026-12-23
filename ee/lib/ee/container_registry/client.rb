@@ -8,14 +8,35 @@ module EE
       Error = Class.new(StandardError)
       NotFoundError = Class.new(Error)
 
-      def push_blob(name, digest, blob_io, size)
+      # 100 pages of DEFAULT_TAGS_PAGE_SIZE is 1,000,000 tags; a guard against a never-ending Link chain.
+      MAX_TAG_PAGES = 100
+
+      def push_blob(name, digest, blob_io, size, upload_url: nil)
         response = HTTP
           .headers(base_headers.merge('Content-Length' => size))
-          .put(get_upload_url(name, digest), body: blob_io)
+          .put(upload_url || get_upload_url(name, digest), body: blob_io)
 
         raise Error, "Push Blob error: #{response.body}" unless response.status.success?
 
         true
+      end
+
+      def mount_blob(name, digest, from:)
+        response = faraday.post("/v2/#{name}/blobs/uploads/") do |req|
+          req.params.update(mount: digest, from: from)
+        end
+
+        return :mounted if response.status == 201
+        return upload_url_for(response, digest) if response.status == 202
+
+        raise Error, "Mount blob error: #{response.status}"
+      end
+
+      def cancel_upload(upload_url)
+        # Every method but GET and HEAD must carry the session's current _state offset, and a HEAD answers it.
+        current_url = faraday.head(upload_url).headers['location']
+
+        delete_if_exists(current_url || upload_url)
       end
 
       def push_manifest(name, tag, manifest, manifest_type)
@@ -27,7 +48,11 @@ module EE
       end
 
       def blob_exists?(name, digest)
-        faraday.head("/v2/#{name}/blobs/#{digest}").success?
+        response = faraday.head("/v2/#{name}/blobs/#{digest}")
+
+        # With object storage redirects on, the registry answers 307 only after
+        # confirming the blob is linked in this repository, so it means present.
+        response.success? || response.status == 307
       end
 
       def manifest_exists?(name, reference)
@@ -47,9 +72,7 @@ module EE
           .headers(base_headers)
           .get(::Gitlab::Utils.append_path(base_uri, blob_url))
 
-        if response.status.redirect?
-          response = HTTP.get(response['Location'])
-        end
+        response = HTTP.get(response['Location']) if response.status.redirect?
 
         unless response.status.success?
           raise Error, "Pull error for blob #{digest}:#{response.status.code} - #{response.body}"
@@ -70,6 +93,46 @@ module EE
         response.body
       end
 
+      # Lists every tag by following the registry's `Link: rel="next"` pagination. `last` comes from the
+      # page itself because Gitlab::Utils::LinkHeaderParser ignores Link URIs over 500 characters.
+      #
+      # @param name [String] repository path
+      # @return [Array<String>] all tag names; empty if the repository does not exist (404)
+      # @raise [Error] on any other non-2xx or malformed response, or if more than MAX_TAG_PAGES pages are returned
+      def repository_tag_names(name)
+        tag_names = []
+        last = nil
+
+        MAX_TAG_PAGES.times do
+          response = faraday.get("/v2/#{name}/tags/list") do |req|
+            req.params['n'] = ::ContainerRegistry::Client::DEFAULT_TAGS_PAGE_SIZE
+            req.params['last'] = last if last
+          end
+
+          # Only a 404 on the first page means the repository is gone; after that it falls through and raises.
+          return [] if response.status == 404 && last.nil?
+
+          raise Error, "List tags error: #{response.status} - #{response.body}" unless response.success?
+          raise Error, "List tags error: unexpected response body for #{name}" unless response.body.is_a?(Hash)
+
+          tags = response.body['tags']
+          page = tags.nil? ? [] : tags
+
+          unless page.is_a?(Array) && page.all?(String)
+            raise Error, "List tags error: unexpected tags value for #{name}"
+          end
+
+          tag_names.concat(page)
+          last = page.last
+
+          return tag_names if response.headers['Link'].to_s.exclude?('rel="next"')
+
+          raise Error, "List tags error: next page advertised after an empty page for #{name}" if last.nil?
+        end
+
+        raise Error, "List tags error: more than #{MAX_TAG_PAGES} pages of tags for #{name}"
+      end
+
       private
 
       # Used to set HTTP.rb client
@@ -85,6 +148,10 @@ module EE
 
         raise Error, "Get upload URL error: #{response.body}" unless response.success?
 
+        upload_url_for(response, digest)
+      end
+
+      def upload_url_for(response, digest)
         upload_url = URI(response.headers['location'])
         upload_url.query = "#{upload_url.query}&#{URI.encode_www_form(digest: digest)}"
         upload_url
@@ -94,14 +161,13 @@ module EE
       # bodies come back as byte-exact strings, which is required for digest
       # preservation when re-pushing manifests to the secondary registry.
       def faraday_raw
-        strong_memoize(:faraday_raw) do
-          faraday_base do |conn|
-            initialize_connection(conn, options) do |connection|
-              connection.headers['Accept'] = ::ContainerRegistry::Client::ACCEPTED_TYPES
-            end
+        faraday_base do |conn|
+          initialize_connection(conn, options) do |connection|
+            connection.headers['Accept'] = ::ContainerRegistry::Client::ACCEPTED_TYPES
           end
         end
       end
+      strong_memoize_attr :faraday_raw
     end
   end
 end

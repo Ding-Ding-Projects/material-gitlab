@@ -7,8 +7,9 @@ module PhoneVerification
 
       SMS_TEMPLATE = 'Your GitLab verification code is $$CODE$$. This code will expire in 5 minutes.'
 
-      def initialize(phone_number:, user:)
+      def initialize(phone_number:, international_dial_code:, user:)
         @phone_number = phone_number
+        @international_dial_code = international_dial_code
         @user = user
       end
 
@@ -22,7 +23,8 @@ module PhoneVerification
         log_telesign_response(
           'Sent a phone verification code with Telesign',
           json_response,
-          request_status
+          request_status,
+          extra_fields: { international_dial_code: international_dial_code }
         )
 
         telesign_reference_xid = json_response['reference_id']
@@ -45,7 +47,7 @@ module PhoneVerification
 
       private
 
-      attr_reader :phone_number
+      attr_reader :phone_number, :international_dial_code
 
       def send_success(telesign_reference_xid)
         success({ telesign_reference_xid: telesign_reference_xid })

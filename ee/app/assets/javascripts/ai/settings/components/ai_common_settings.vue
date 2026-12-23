@@ -1,7 +1,6 @@
 <script>
 import { GlLink, GlSprintf } from '@gitlab/ui';
 import { helpPagePath } from '~/helpers/help_page_helper';
-import { s__, __ } from '~/locale';
 import SettingsBlock from '~/vue_shared/components/settings/settings_block.vue';
 import PageHeading from '~/vue_shared/components/page_heading.vue';
 import { glSlotsMixin } from '~/lib/utils/vue3compat/gl_slots_mixin';
@@ -17,14 +16,6 @@ export default {
     PageHeading,
   },
   mixins: [glSlotsMixin],
-  i18n: {
-    confirmButtonText: __('Save changes'),
-    settingsBlockTitle: __('GitLab Duo features'),
-    settingsBlockDescription: s__(
-      'AiPowered|Configure AI-native GitLab Duo features. %{linkStart}Which features%{linkEnd}?',
-    ),
-    configurationPageTitle: s__('AiPowered|Configuration'),
-  },
   inject: [
     'duoAvailability',
     'experimentFeaturesEnabled',
@@ -33,6 +24,8 @@ export default {
     'promptCacheEnabled',
     'initialDuoRemoteFlowsAvailability',
     'initialDuoFoundationalFlowsAvailability',
+    'initialDuoCodeSuggestionsAvailability',
+    'initialDuoScheduledTriggersAvailability',
     'initialDuoCustomAgentsAvailability',
     'initialDuoCustomFlowsAvailability',
     'initialDuoExternalAgentsAvailability',
@@ -43,13 +36,20 @@ export default {
     'initialDuoAgentPlatformEnabled',
     'initialDuoCliEnabled',
     'initialToolApprovalForSessionAvailability',
+    'initialDuoAutoModeAvailability',
     'initialNamespaceAccessRules',
     'initialMinimumAccessLevelExecuteAsync',
     'initialMinimumAccessLevelExecuteSync',
     'initialDuoTemplateProject',
+    'readinessCardEnabled',
   ],
   props: {
     hasParentFormChanged: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
+    isSaving: {
       type: Boolean,
       required: false,
       default: false,
@@ -64,6 +64,8 @@ export default {
       cacheEnabled: this.promptCacheEnabled,
       duoRemoteFlowsAvailability: this.initialDuoRemoteFlowsAvailability,
       duoFoundationalFlowsAvailability: this.initialDuoFoundationalFlowsAvailability,
+      duoCodeSuggestionsAvailability: this.initialDuoCodeSuggestionsAvailability,
+      duoScheduledTriggersAvailability: this.initialDuoScheduledTriggersAvailability,
       duoCustomAgentsAvailability: this.initialDuoCustomAgentsAvailability,
       duoCustomFlowsAvailability: this.initialDuoCustomFlowsAvailability,
       duoExternalAgentsAvailability: this.initialDuoExternalAgentsAvailability,
@@ -74,12 +76,20 @@ export default {
       duoAgentPlatformEnabled: this.initialDuoAgentPlatformEnabled,
       duoCliEnabled: this.initialDuoCliEnabled,
       toolApprovalForSessionAvailability: this.initialToolApprovalForSessionAvailability,
+      duoAutoModeAvailability: this.initialDuoAutoModeAvailability,
       namespaceAccessRulesChanged: false,
       namespaceAccessRules: this.initialNamespaceAccessRules,
       minimumAccessLevelExecuteAsync: this.initialMinimumAccessLevelExecuteAsync,
       minimumAccessLevelExecuteSync: this.initialMinimumAccessLevelExecuteSync,
       duoTemplateProject: this.initialDuoTemplateProject,
+      autoModelRoutingEnabled: null,
+      autoModeClassifierEnabled: null,
     };
+  },
+  computed: {
+    showConfigurationHeading() {
+      return !this.readinessCardEnabled;
+    },
   },
   methods: {
     ifChanged(key, value, initialValue) {
@@ -105,6 +115,16 @@ export default {
           this.initialDuoFoundationalFlowsAvailability,
         ),
         ...this.ifChanged(
+          'duoCodeSuggestionsAvailability',
+          this.duoCodeSuggestionsAvailability,
+          this.initialDuoCodeSuggestionsAvailability,
+        ),
+        ...this.ifChanged(
+          'duoScheduledTriggersAvailability',
+          this.duoScheduledTriggersAvailability,
+          this.initialDuoScheduledTriggersAvailability,
+        ),
+        ...this.ifChanged(
           'duoCustomAgentsAvailability',
           this.duoCustomAgentsAvailability,
           this.initialDuoCustomAgentsAvailability,
@@ -124,6 +144,14 @@ export default {
           this.toolApprovalForSessionAvailability,
           this.initialToolApprovalForSessionAvailability,
         ),
+        ...this.ifChanged(
+          'duoAutoModeAvailability',
+          this.duoAutoModeAvailability,
+          this.initialDuoAutoModeAvailability,
+        ),
+        // Sent only when changed, so the backend can turn Auto on by default with Feature preview.
+        ...this.ifChanged('autoModelRoutingEnabled', this.autoModelRoutingEnabled, null),
+        ...this.ifChanged('autoModeClassifierEnabled', this.autoModeClassifierEnabled, null),
         duoWorkflowsDefaultImageRegistry: this.duoWorkflowsDefaultImageRegistry,
         foundationalAgentsEnabled: this.foundationalAgentsEnabled,
         foundationalAgentsStatuses: this.foundationalAgentsStatuses,
@@ -148,6 +176,12 @@ export default {
     experimentCheckboxChanged(value) {
       this.experimentsEnabled = value;
     },
+    onAutoModelRoutingChanged(value) {
+      this.autoModelRoutingEnabled = value;
+    },
+    onAutoModeClassifierChanged(value) {
+      this.autoModeClassifierEnabled = value;
+    },
     duoCoreCheckboxChanged(value) {
       this.duoCoreEnabled = value;
     },
@@ -159,6 +193,12 @@ export default {
     },
     onDuoFoundationalFlowsChanged(value) {
       this.duoFoundationalFlowsAvailability = value;
+    },
+    onDuoCodeSuggestionsChanged(value) {
+      this.duoCodeSuggestionsAvailability = value;
+    },
+    onDuoScheduledTriggersChanged(value) {
+      this.duoScheduledTriggersAvailability = value;
     },
     onDuoCustomAgentsChanged(value) {
       this.duoCustomAgentsAvailability = value;
@@ -180,6 +220,9 @@ export default {
     },
     onToolApprovalForSessionChanged(value) {
       this.toolApprovalForSessionAvailability = value;
+    },
+    onDuoAutoModeChanged(value) {
+      this.duoAutoModeAvailability = value;
     },
     onFoundationalAgentsStatusesChanged(agentStatuses) {
       this.foundationalAgentsStatuses = agentStatuses;
@@ -216,7 +259,7 @@ export default {
       <settings-block
         id="js-gitlab-duo-settings"
         class="gl-mb-5 !gl-pt-5"
-        :title="$options.i18n.settingsBlockTitle"
+        :title="__('GitLab Duo features')"
       >
         <template #description>
           <gl-sprintf
@@ -237,6 +280,8 @@ export default {
             :duo-availability="duoAvailability"
             :duo-remote-flows-availability="initialDuoRemoteFlowsAvailability"
             :duo-foundational-flows-availability="initialDuoFoundationalFlowsAvailability"
+            :duo-code-suggestions-availability="initialDuoCodeSuggestionsAvailability"
+            :duo-scheduled-triggers-availability="initialDuoScheduledTriggersAvailability"
             :duo-custom-agents-availability="initialDuoCustomAgentsAvailability"
             :duo-custom-flows-availability="initialDuoCustomFlowsAvailability"
             :duo-external-agents-availability="initialDuoExternalAgentsAvailability"
@@ -246,24 +291,31 @@ export default {
             :duo-core-features-enabled="duoCoreFeaturesEnabled"
             :prompt-cache-enabled="promptCacheEnabled"
             :has-parent-form-changed="hasParentFormChanged"
+            :is-saving="isSaving"
             :duo-agent-platform-enabled="initialDuoAgentPlatformEnabled"
             :duo-cli-enabled="initialDuoCliEnabled"
             :tool-approval-for-session-availability="initialToolApprovalForSessionAvailability"
+            :duo-auto-mode-availability="initialDuoAutoModeAvailability"
             :foundational-agents-enabled="foundationalAgentsDefaultEnabled"
             :foundational-agents-statuses="foundationalAgentsStatuses"
             :duo-template-project="initialDuoTemplateProject"
             @submit="submitForm"
             @radio-changed="onRadioChanged"
             @experiment-checkbox-changed="experimentCheckboxChanged"
+            @auto-model-routing-changed="onAutoModelRoutingChanged"
+            @auto-mode-classifier-changed="onAutoModeClassifierChanged"
             @duo-core-checkbox-changed="duoCoreCheckboxChanged"
             @cache-checkbox-changed="onCacheCheckboxChanged"
             @duo-flow-checkbox-changed="onDuoFlowChanged"
             @duo-agent-platform-enabled-changed="onDuoAgentPlatformEnabledChanged"
             @duo-cli-enabled-changed="onDuoCliEnabledChanged"
             @tool-approval-for-session-changed="onToolApprovalForSessionChanged"
+            @duo-auto-mode-changed="onDuoAutoModeChanged"
             @duo-foundational-agents-changed="onFoundationalAgentsEnabledChanged"
             @duo-foundational-agents-statuses-change="onFoundationalAgentsStatusesChanged"
             @duo-foundational-flows-checkbox-changed="onDuoFoundationalFlowsChanged"
+            @duo-code-suggestions-changed="onDuoCodeSuggestionsChanged"
+            @duo-scheduled-triggers-checkbox-changed="onDuoScheduledTriggersChanged"
             @duo-custom-agents-changed="onDuoCustomAgentsChanged"
             @duo-custom-flows-changed="onDuoCustomFlowsChanged"
             @duo-external-agents-changed="onDuoExternalAgentsChanged"
@@ -273,32 +325,47 @@ export default {
             @code-review-flow-consent-given="onCodeReviewFlowConsentGiven"
           >
             <template v-if="glSlots()['ai-common-settings-top']" #ai-common-settings-top>
-              <slot name="ai-common-settings-top"></slot>
+              <slot name="ai-common-settings-top" />
             </template>
-            <template v-if="glSlots()['ai-common-settings-tools']" #ai-common-settings-tools>
-              <slot name="ai-common-settings-tools"></slot>
+            <template
+              v-if="glSlots()['ai-common-settings-tools']"
+              #ai-common-settings-tools="scope"
+            >
+              <slot name="ai-common-settings-tools" v-bind="scope" />
+            </template>
+            <template
+              v-if="glSlots()['ai-common-settings-additional-context']"
+              #ai-common-settings-additional-context="scope"
+            >
+              <slot name="ai-common-settings-additional-context" v-bind="scope" />
             </template>
             <template
               v-if="glSlots()['ai-common-settings-data-privacy']"
               #ai-common-settings-data-privacy
             >
-              <slot name="ai-common-settings-data-privacy"></slot>
+              <slot name="ai-common-settings-data-privacy" />
             </template>
             <template v-if="glSlots()['ai-common-settings-hosting']" #ai-common-settings-hosting>
-              <slot name="ai-common-settings-hosting"></slot>
+              <slot name="ai-common-settings-hosting" />
             </template>
             <template v-if="glSlots()['ai-common-settings-bottom']" #ai-common-settings-bottom>
-              <slot name="ai-common-settings-bottom"></slot>
+              <slot name="ai-common-settings-bottom" />
             </template>
           </ai-common-settings-form>
         </template>
       </settings-block>
     </template>
     <template v-else>
-      <page-heading :heading="$options.i18n.configurationPageTitle">
+      <page-heading v-if="showConfigurationHeading" :heading="s__('AiPowered|Configuration')">
         <template #description>
           <span data-testid="configuration-page-subtitle">
-            <gl-sprintf :message="$options.i18n.settingsBlockDescription">
+            <gl-sprintf
+              :message="
+                s__(
+                  'AiPowered|Configure AI-native GitLab Duo features. %{linkStart}Which features%{linkEnd}?',
+                )
+              "
+            >
               <template #link="{ content }">
                 <gl-link :href="$options.aiFeaturesHelpPath">{{ content }}</gl-link>
               </template>
@@ -306,10 +373,13 @@ export default {
           </span>
         </template>
       </page-heading>
+      <h1 v-else class="gl-sr-only">{{ s__('AiPowered|Configuration') }}</h1>
       <ai-common-settings-form
         :duo-availability="duoAvailability"
         :duo-remote-flows-availability="initialDuoRemoteFlowsAvailability"
         :duo-foundational-flows-availability="initialDuoFoundationalFlowsAvailability"
+        :duo-code-suggestions-availability="initialDuoCodeSuggestionsAvailability"
+        :duo-scheduled-triggers-availability="initialDuoScheduledTriggersAvailability"
         :duo-custom-agents-availability="initialDuoCustomAgentsAvailability"
         :duo-custom-flows-availability="initialDuoCustomFlowsAvailability"
         :duo-external-agents-availability="initialDuoExternalAgentsAvailability"
@@ -319,9 +389,11 @@ export default {
         :duo-core-features-enabled="duoCoreFeaturesEnabled"
         :prompt-cache-enabled="promptCacheEnabled"
         :has-parent-form-changed="hasParentFormChanged"
+        :is-saving="isSaving"
         :duo-agent-platform-enabled="initialDuoAgentPlatformEnabled"
         :duo-cli-enabled="initialDuoCliEnabled"
         :tool-approval-for-session-availability="initialToolApprovalForSessionAvailability"
+        :duo-auto-mode-availability="initialDuoAutoModeAvailability"
         :foundational-agents-enabled="foundationalAgentsDefaultEnabled"
         :foundational-agents-statuses="foundationalAgentsStatuses"
         :initial-namespace-access-rules="initialNamespaceAccessRules"
@@ -329,16 +401,21 @@ export default {
         @submit="submitForm"
         @radio-changed="onRadioChanged"
         @experiment-checkbox-changed="experimentCheckboxChanged"
+        @auto-model-routing-changed="onAutoModelRoutingChanged"
+        @auto-mode-classifier-changed="onAutoModeClassifierChanged"
         @duo-core-checkbox-changed="duoCoreCheckboxChanged"
         @cache-checkbox-changed="onCacheCheckboxChanged"
         @duo-flow-checkbox-changed="onDuoFlowChanged"
         @duo-foundational-flows-checkbox-changed="onDuoFoundationalFlowsChanged"
+        @duo-code-suggestions-changed="onDuoCodeSuggestionsChanged"
+        @duo-scheduled-triggers-checkbox-changed="onDuoScheduledTriggersChanged"
         @duo-custom-agents-changed="onDuoCustomAgentsChanged"
         @duo-custom-flows-changed="onDuoCustomFlowsChanged"
         @duo-external-agents-changed="onDuoExternalAgentsChanged"
         @duo-agent-platform-enabled-changed="onDuoAgentPlatformEnabledChanged"
         @duo-cli-enabled-changed="onDuoCliEnabledChanged"
         @tool-approval-for-session-changed="onToolApprovalForSessionChanged"
+        @duo-auto-mode-changed="onDuoAutoModeChanged"
         @duo-foundational-agents-changed="onFoundationalAgentsEnabledChanged"
         @duo-foundational-agents-statuses-change="onFoundationalAgentsStatusesChanged"
         @change-selected-flow-ids="onSelectedFlowIdsChanged"
@@ -350,22 +427,28 @@ export default {
         @code-review-flow-consent-given="onCodeReviewFlowConsentGiven"
       >
         <template v-if="glSlots()['ai-common-settings-top']" #ai-common-settings-top>
-          <slot name="ai-common-settings-top"></slot>
+          <slot name="ai-common-settings-top" />
         </template>
-        <template v-if="glSlots()['ai-common-settings-tools']" #ai-common-settings-tools>
-          <slot name="ai-common-settings-tools"></slot>
+        <template v-if="glSlots()['ai-common-settings-tools']" #ai-common-settings-tools="scope">
+          <slot name="ai-common-settings-tools" v-bind="scope" />
+        </template>
+        <template
+          v-if="glSlots()['ai-common-settings-additional-context']"
+          #ai-common-settings-additional-context="scope"
+        >
+          <slot name="ai-common-settings-additional-context" v-bind="scope" />
         </template>
         <template
           v-if="glSlots()['ai-common-settings-data-privacy']"
           #ai-common-settings-data-privacy
         >
-          <slot name="ai-common-settings-data-privacy"></slot>
+          <slot name="ai-common-settings-data-privacy" />
         </template>
         <template v-if="glSlots()['ai-common-settings-hosting']" #ai-common-settings-hosting>
-          <slot name="ai-common-settings-hosting"></slot>
+          <slot name="ai-common-settings-hosting" />
         </template>
         <template v-if="glSlots()['ai-common-settings-bottom']" #ai-common-settings-bottom>
-          <slot name="ai-common-settings-bottom"></slot>
+          <slot name="ai-common-settings-bottom" />
         </template>
       </ai-common-settings-form>
     </template>

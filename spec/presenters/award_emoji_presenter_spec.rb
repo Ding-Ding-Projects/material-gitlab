@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe AwardEmojiPresenter do
+RSpec.describe AwardEmojiPresenter, feature_category: :team_planning do
   let(:emoji_name) { AwardEmoji::THUMBS_UP }
   let(:award_emoji) { build(:award_emoji, name: emoji_name) }
   let(:presenter) { described_class.new(award_emoji) }

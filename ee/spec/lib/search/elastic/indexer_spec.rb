@@ -2,10 +2,11 @@
 
 require 'spec_helper'
 
-RSpec.describe Search::Elastic::Indexer, feature_category: :global_search do
+RSpec.describe Search::Elastic::Indexer, :elastic_helpers, feature_category: :global_search do
   include StubENV
 
   before do
+    set_elasticsearch_migration_to :add_organization_fields_to_wikis, including: true
     stub_env('IN_MEMORY_APPLICATION_SETTINGS', 'true')
   end
 
@@ -23,6 +24,30 @@ RSpec.describe Search::Elastic::Indexer, feature_category: :global_search do
 
   subject(:indexer) { described_class.new(project, force: force_reindexing) }
 
+  describe 'Gitaly connection info' do
+    let_it_be(:project) { create(:project) }
+    let(:gitway_address) { 'tcp://gitway.example.com:8075' }
+
+    def gitaly_address_for(indexer)
+      Gitlab::Json::SafeParser.parse(indexer.send(:gitaly_config))['address']
+    end
+
+    before do
+      stub_storage_settings(project.repository_storage => {
+        'gitaly_address' => 'tcp://gitaly.example.com:8075', 'gitway_address' => gitway_address
+      })
+      stub_feature_flags(route_gitaly_through_gitway: false, route_gitaly_through_gitway_for_project: project)
+    end
+
+    it "routes the project's blob indexing through gitway" do
+      expect(gitaly_address_for(described_class.new(project))).to eq(gitway_address)
+    end
+
+    it "keeps the project's wiki indexing on Gitaly, as Rails' own calls for the wiki are" do
+      expect(gitaly_address_for(described_class.new(project, wiki: true))).to eq('tcp://gitaly.example.com:8075')
+    end
+  end
+
   describe '.timeout' do
     it 'returns the value from application settings' do
       expect(described_class.timeout).to eq(Gitlab::CurrentSettings.elasticsearch_indexing_timeout_minutes.minutes)
@@ -32,16 +57,24 @@ RSpec.describe Search::Elastic::Indexer, feature_category: :global_search do
   context 'for empty project', :elastic do
     let_it_be_with_reload(:project) { create(:project, :empty_repo) }
 
-    before do
-      set_elasticsearch_migration_to(:add_traversal_ids_to_commits, including: true)
-    end
-
     it 'updates the index status without running the indexing command' do
       expect_popen.never
 
       indexer.run
 
       expect_index_status(Gitlab::Git::SHA1_BLANK_SHA)
+    end
+
+    context 'when repository is SHA256' do
+      let_it_be_with_reload(:project) { create(:project, :empty_repo, object_format: Repository::FORMAT_SHA256) }
+
+      it 'updates the index status with the SHA256 blank ref' do
+        expect_popen.never
+
+        indexer.run
+
+        expect_index_status(Gitlab::Git::SHA256_BLANK_SHA)
+      end
     end
 
     context 'when indexing a project with no repository' do
@@ -137,7 +170,6 @@ RSpec.describe Search::Elastic::Indexer, feature_category: :global_search do
 
     before do
       stub_ee_application_setting(elasticsearch_indexing: true)
-      set_elasticsearch_migration_to(:add_traversal_ids_to_commits, including: true)
     end
 
     shared_examples 'index up to the specified commit' do
@@ -161,81 +193,44 @@ RSpec.describe Search::Elastic::Indexer, feature_category: :global_search do
     context 'when indexing a HEAD commit', :elastic do
       it_behaves_like 'index up to the specified commit'
 
-      context 'when add_traversal_ids_to_commits migration has finished' do
-        before do
-          set_elasticsearch_migration_to(:add_traversal_ids_to_commits, including: true)
-        end
+      it 'runs the indexing command with the right flags' do
+        gitaly_connection_data = {
+          storage: project.repository_storage,
+          limit_file_size: Gitlab::CurrentSettings.elasticsearch_indexed_file_size_limit_kb.kilobytes
+        }.merge(Gitlab::GitalyClient.connection_data(project.repository_storage))
 
-        it 'runs the indexing command with --commit-traversal-ids-enabled=true' do
-          gitaly_connection_data = {
-            storage: project.repository_storage,
-            limit_file_size: Gitlab::CurrentSettings.elasticsearch_indexed_file_size_limit_kb.kilobytes
-          }.merge(Gitlab::GitalyClient.connection_data(project.repository_storage))
+        expect_popen.with(
+          [
+            TestEnv.indexer_bin_path,
+            "--timeout=#{described_class.timeout.to_i}s",
+            "--visibility-level=#{project.visibility_level}",
+            "--project-id=#{project.id}",
+            "--from-sha=#{expected_from_sha}",
+            "--to-sha=#{to_sha}",
+            "--full-path=#{project.full_path}",
+            "--repository-access-level=#{project.repository_access_level}",
+            "--hashed-root-namespace-id=#{project.namespace.hashed_root_namespace_id}",
+            "--schema-version-blob=2308",
+            "--schema-version-commit=2306",
+            "--archived=#{project.self_or_ancestors_archived?}",
+            "--commit-traversal-ids-enabled=true",
+            "--organization-fields-enabled-blob=true",
+            "--organization-fields-enabled-commit=true",
+            "--traversal-ids=#{project.namespace_ancestry}",
+            "--organization-id=#{project.organization_id}",
+            "--organization-traversal-ids=#{project.organization_id}/#{project.namespace_ancestry}",
+            "#{project.repository.disk_path}.git"
+          ],
+          nil,
+          hash_including(
+            'GITALY_CONNECTION_INFO' => gitaly_connection_data.to_json,
+            'ELASTIC_CONNECTION_INFO' => elasticsearch_config.to_json,
+            'RAILS_ENV' => Rails.env,
+            'CORRELATION_ID' => Labkit::Correlation::CorrelationId.current_id
+          )
+        ).and_return(popen_success)
 
-          expect_popen.with(
-            [
-              TestEnv.indexer_bin_path,
-              "--timeout=#{described_class.timeout.to_i}s",
-              "--visibility-level=#{project.visibility_level}",
-              "--project-id=#{project.id}",
-              "--from-sha=#{expected_from_sha}",
-              "--to-sha=#{to_sha}",
-              "--full-path=#{project.full_path}",
-              "--repository-access-level=#{project.repository_access_level}",
-              "--hashed-root-namespace-id=#{project.namespace.hashed_root_namespace_id}",
-              "--schema-version-blob=2308",
-              "--schema-version-commit=2306",
-              "--archived=#{project.self_or_ancestors_archived?}",
-              "--commit-traversal-ids-enabled=true",
-              "--traversal-ids=#{project.namespace_ancestry}",
-              "#{project.repository.disk_path}.git"
-            ],
-            nil,
-            hash_including(
-              'GITALY_CONNECTION_INFO' => gitaly_connection_data.to_json,
-              'ELASTIC_CONNECTION_INFO' => elasticsearch_config.to_json,
-              'RAILS_ENV' => Rails.env,
-              'CORRELATION_ID' => Labkit::Correlation::CorrelationId.current_id
-            )
-          ).and_return(popen_success)
-
-          indexer.run
-        end
-      end
-
-      context 'when add_traversal_ids_to_commits migration has not finished' do
-        before do
-          set_elasticsearch_migration_to(:add_traversal_ids_to_commits, including: false)
-        end
-
-        it 'runs the indexing command with --commit-traversal-ids-enabled=false' do
-          expect_popen.with(
-            [
-              TestEnv.indexer_bin_path,
-              "--timeout=#{described_class.timeout.to_i}s",
-              "--visibility-level=#{project.visibility_level}",
-              "--project-id=#{project.id}",
-              "--from-sha=#{expected_from_sha}",
-              "--to-sha=#{to_sha}",
-              "--full-path=#{project.full_path}",
-              "--repository-access-level=#{project.repository_access_level}",
-              "--hashed-root-namespace-id=#{project.namespace.hashed_root_namespace_id}",
-              "--schema-version-blob=2308",
-              "--schema-version-commit=2306",
-              "--archived=#{project.self_or_ancestors_archived?}",
-              "--commit-traversal-ids-enabled=false",
-              "--traversal-ids=#{project.namespace_ancestry}",
-              "#{project.repository.disk_path}.git"
-            ],
-            nil,
-            hash_including(
-              'ELASTIC_CONNECTION_INFO' => elasticsearch_config.to_json,
-              'RAILS_ENV' => Rails.env
-            )
-          ).and_return(popen_success)
-
-          indexer.run
-        end
+        indexer.run
       end
 
       context 'when IndexStatus exists' do
@@ -260,7 +255,6 @@ RSpec.describe Search::Elastic::Indexer, feature_category: :global_search do
     context 'when elasticsearch_code_scope is false' do
       before do
         stub_ee_application_setting(elasticsearch_code_scope: false)
-        set_elasticsearch_migration_to(:add_traversal_ids_to_commits, including: false)
       end
 
       it 'runs the indexer with skip-blobs flag' do
@@ -279,8 +273,12 @@ RSpec.describe Search::Elastic::Indexer, feature_category: :global_search do
             "--schema-version-commit=#{described_class::COMMIT_SCHEMA_VERSION}",
             "--archived=#{project.self_or_ancestors_archived?}",
             '--skip-blobs',
-            "--commit-traversal-ids-enabled=false",
+            "--commit-traversal-ids-enabled=true",
+            "--organization-fields-enabled-blob=true",
+            "--organization-fields-enabled-commit=true",
             "--traversal-ids=#{project.namespace_ancestry}",
+            "--organization-id=#{project.organization_id}",
+            "--organization-traversal-ids=#{project.organization_id}/#{project.namespace_ancestry}",
             "#{project.repository.disk_path}.git"
           ],
           nil,
@@ -385,7 +383,10 @@ RSpec.describe Search::Elastic::Indexer, feature_category: :global_search do
             "--wiki-access-level=#{project.wiki_access_level}",
             "--archived=false",
             "--schema-version-wiki=#{described_class::WIKI_SCHEMA_VERSION}",
+            "--organization-fields-enabled-wiki=true",
             "--traversal-ids=#{project.namespace_ancestry}",
+            "--organization-id=#{project.organization_id}",
+            "--organization-traversal-ids=#{project.organization_id}/#{project.namespace_ancestry}",
             "#{project.wiki.repository.disk_path}.git"
           ],
           nil,
@@ -437,7 +438,6 @@ RSpec.describe Search::Elastic::Indexer, feature_category: :global_search do
 
     before do
       wiki.create_page('test.md', '# Test')
-      set_elasticsearch_migration_to(:add_traversal_ids_to_commits, including: true)
     end
 
     it 'runs the indexer with the right flags' do
@@ -454,7 +454,10 @@ RSpec.describe Search::Elastic::Indexer, feature_category: :global_search do
           '--skip-commits',
           "--wiki-access-level=#{group.wiki_access_level}",
           "--schema-version-wiki=#{described_class::WIKI_SCHEMA_VERSION}",
+          "--organization-fields-enabled-wiki=true",
           "--traversal-ids=#{group.elastic_namespace_ancestry}",
+          "--organization-id=#{group.organization_id}",
+          "--organization-traversal-ids=#{group.organization_id}/#{group.elastic_namespace_ancestry}",
           "#{group.wiki.repository.disk_path}.git"
         ], nil, hash_including('ELASTIC_CONNECTION_INFO' => elasticsearch_config.to_json, 'RAILS_ENV' => Rails.env)
       ).and_return(popen_success)
@@ -466,6 +469,19 @@ RSpec.describe Search::Elastic::Indexer, feature_category: :global_search do
   context 'when SSL env vars are not set explicitly' do
     let(:ruby_cert_file) { OpenSSL::X509::DEFAULT_CERT_FILE }
     let(:ruby_cert_dir) { OpenSSL::X509::DEFAULT_CERT_DIR }
+
+    # Clear the variables and the memoized paths, so a job's own SSL_CERT_FILE (such as the
+    # Dependency Firewall job proxy's CA bundle) can't replace the Ruby defaults this context checks.
+    # https://gitlab.com/gitlab-org/gitlab/-/issues/646118
+    before do
+      stub_env('SSL_CERT_FILE' => nil, 'SSL_CERT_DIR' => nil)
+      allow(ENV).to receive(:slice).with('SSL_CERT_FILE', 'SSL_CERT_DIR').and_return({})
+      Gitlab::X509::Certificate.reset_default_cert_paths
+    end
+
+    after do
+      Gitlab::X509::Certificate.reset_default_cert_paths
+    end
 
     subject { envvars }
 
@@ -561,7 +577,6 @@ RSpec.describe Search::Elastic::Indexer, feature_category: :global_search do
 
   context 'when a file is larger than elasticsearch_indexed_file_size_limit_kb', :elastic do
     before do
-      set_elasticsearch_migration_to(:add_traversal_ids_to_commits, including: true)
       stub_ee_application_setting(elasticsearch_indexed_file_size_limit_kb: 1) # 1 KiB limit
 
       project.repository.create_file(user, 'small_file.txt', 'text', message: 'new file', branch_name: 'master')
@@ -585,8 +600,6 @@ RSpec.describe Search::Elastic::Indexer, feature_category: :global_search do
     let(:long_path) { "#{'a' * 1000}_file.txt" }
 
     before do
-      set_elasticsearch_migration_to(:add_traversal_ids_to_commits, including: true)
-
       project.repository.create_file(user, long_path, 'content', message: 'long_path.txt', branch_name: 'master')
 
       index_repository(project)
@@ -605,6 +618,7 @@ RSpec.describe Search::Elastic::Indexer, feature_category: :global_search do
       allow(Gitlab::Elasticsearch::Logger).to receive(:build).and_return(logger_double)
       allow(indexer).to receive(:run_indexer!) { Project.where(id: project.id).delete_all }
       allow(indexer).to receive(:purge_unreachable_commits_from_index?).and_return(false)
+      allow(logger_double).to receive(:info)
       allow(logger_double).to receive(:debug)
     end
 
@@ -623,6 +637,26 @@ RSpec.describe Search::Elastic::Indexer, feature_category: :global_search do
     end
   end
 
+  context 'when logging the commit range' do
+    let(:logger_double) { instance_double(Gitlab::Elasticsearch::Logger) }
+
+    before do
+      allow(Gitlab::Elasticsearch::Logger).to receive(:build).and_return(logger_double)
+      allow(indexer).to receive(:run_indexer!)
+      allow(indexer).to receive(:purge_unreachable_commits_from_index?).and_return(false)
+      allow(logger_double).to receive(:info)
+      allow(logger_double).to receive(:debug)
+    end
+
+    it 'logs indexing_commit_range at info level' do
+      indexer.run
+
+      expect(logger_double).to have_received(:info).with(
+        hash_including('message' => 'indexing_commit_range', 'project_id' => project.id)
+      )
+    end
+  end
+
   context 'when IndexStatus.safe_find_or_create_by! throws an InvalidForeignKey exception' do
     let(:logger_double) { instance_double(Gitlab::Elasticsearch::Logger) }
 
@@ -630,6 +664,7 @@ RSpec.describe Search::Elastic::Indexer, feature_category: :global_search do
       allow(Gitlab::Elasticsearch::Logger).to receive(:build).and_return(logger_double)
       allow(indexer).to receive(:run_indexer!)
       allow(indexer).to receive(:purge_unreachable_commits_from_index?).and_return(false)
+      allow(logger_double).to receive(:info)
       allow(logger_double).to receive(:debug)
     end
 
@@ -650,10 +685,6 @@ RSpec.describe Search::Elastic::Indexer, feature_category: :global_search do
   end
 
   context 'when purge_unreachable_commits_from_index? is true', :elastic do
-    before do
-      set_elasticsearch_migration_to(:add_traversal_ids_to_commits, including: true)
-    end
-
     context 'when deleting index raise BadRequest' do
       before do
         allow(indexer).to receive(:purge_unreachable_commits_from_index?).and_return(true)
@@ -672,10 +703,6 @@ RSpec.describe Search::Elastic::Indexer, feature_category: :global_search do
   end
 
   describe 'integration test', :elastic do
-    before do
-      set_elasticsearch_migration_to(:add_traversal_ids_to_commits, including: true)
-    end
-
     context 'for blobs' do
       it 'correctly indexes commits which add and remove files' do
         filename_1 = 'test-1.md'
@@ -724,6 +751,131 @@ RSpec.describe Search::Elastic::Indexer, feature_category: :global_search do
 
         expect(indexed_wiki_paths_for(filename_1)).to include(filename_1)
         expect(indexed_wiki_paths_for(filename_2)).not_to include(filename_2)
+      end
+    end
+  end
+
+  # `set_elasticsearch_migration_to ..., including: true` marks every earlier migration
+  # finished as well, so a run with all three flags true cannot tell the mapping apart:
+  # it passes just as well if a flag is wired to the wrong migration, or hardcoded.
+  # Each context below leaves one migration unfinished to pin its flag to its own index.
+  describe 'organization field flags', :elastic do
+    def indexer_command(indexer)
+      command = nil
+      allow(Gitlab::Popen).to receive(:popen) do |cmd, *_rest|
+        command = cmd
+        popen_success
+      end
+
+      indexer.run(to_sha)
+
+      command
+    end
+
+    def organization_flags(indexer)
+      indexer_command(indexer).grep(/\A--organization-fields-enabled-/)
+    end
+
+    context 'for blobs and commits' do
+      let_it_be(:project) { create(:project, :repository) }
+
+      subject(:indexer) { described_class.new(project) }
+
+      context 'when every organization mapping migration has finished' do
+        before do
+          set_elasticsearch_migration_to :add_organization_fields_to_wikis, including: true
+        end
+
+        it 'enables both flags' do
+          expect(organization_flags(indexer)).to include(
+            '--organization-fields-enabled-blob=true',
+            '--organization-fields-enabled-commit=true'
+          )
+        end
+      end
+
+      context 'when the commits mapping migration has not finished' do
+        before do
+          set_elasticsearch_migration_to :add_organization_fields_to_commits, including: false
+        end
+
+        it 'enables the blob flag but not the commit flag' do
+          expect(organization_flags(indexer)).to include(
+            '--organization-fields-enabled-blob=true',
+            '--organization-fields-enabled-commit=false'
+          )
+        end
+      end
+
+      # Both Project and Namespace validate organization presence, so this should not
+      # occur; the guard exists because organization_id was backfilled recently. An empty
+      # value tells the indexer to leave the field off rather than write "/<traversal>".
+      context 'when the container has no organization' do
+        before do
+          set_elasticsearch_migration_to :add_organization_fields_to_wikis, including: true
+          allow(project).to receive(:organization_id).and_return(nil)
+        end
+
+        it 'passes an empty organization_traversal_ids rather than a malformed one' do
+          expect(indexer_command(indexer)).to include('--organization-traversal-ids=')
+        end
+      end
+
+      context 'when the container has an organization' do
+        before do
+          set_elasticsearch_migration_to :add_organization_fields_to_wikis, including: true
+        end
+
+        it 'prefixes the traversal ids with the organization id' do
+          expect(indexer_command(indexer)).to include(
+            "--organization-traversal-ids=#{project.organization_id}/#{project.namespace_ancestry}"
+          )
+        end
+      end
+
+      context 'when the main index mapping migration has not finished' do
+        before do
+          set_elasticsearch_migration_to :add_organization_fields_to_main_index, including: false
+        end
+
+        it 'disables both flags' do
+          expect(organization_flags(indexer)).to include(
+            '--organization-fields-enabled-blob=false',
+            '--organization-fields-enabled-commit=false'
+          )
+        end
+      end
+    end
+
+    context 'for wiki blobs' do
+      let_it_be_with_reload(:project) { create(:project, :wiki_repo, :public) }
+
+      let(:to_sha) { project.wiki.repository.commit(project.wiki.default_branch).sha }
+
+      subject(:indexer) { described_class.new(project, wiki: true) }
+
+      before do
+        project.wiki.create_page('test.md', '# term')
+      end
+
+      context 'when the wikis mapping migration has finished' do
+        before do
+          set_elasticsearch_migration_to :add_organization_fields_to_wikis, including: true
+        end
+
+        it 'enables the wiki flag' do
+          expect(organization_flags(indexer)).to include('--organization-fields-enabled-wiki=true')
+        end
+      end
+
+      context 'when the wikis mapping migration has not finished' do
+        before do
+          set_elasticsearch_migration_to :add_organization_fields_to_wikis, including: false
+        end
+
+        it 'disables the wiki flag' do
+          expect(organization_flags(indexer)).to include('--organization-fields-enabled-wiki=false')
+        end
       end
     end
   end

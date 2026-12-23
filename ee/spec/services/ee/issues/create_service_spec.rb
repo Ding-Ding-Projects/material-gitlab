@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe Issues::CreateService, feature_category: :team_planning do
+  include WorkItemTypeVisibilityHelpers
+
   let_it_be(:group, freeze: false) { create(:group) }
   let_it_be(:user, freeze: false) { create(:user) }
   let_it_be_with_reload(:project) { create(:project, group: group) }
@@ -19,8 +21,11 @@ RSpec.describe Issues::CreateService, feature_category: :team_planning do
 
       let(:additional_params) { { iteration: iteration, sprint_id: iteration.id } }
 
-      before do
+      before_all do
         project.add_guest(user)
+      end
+
+      before do
         stub_licensed_features(iterations: true)
       end
 
@@ -28,30 +33,6 @@ RSpec.describe Issues::CreateService, feature_category: :team_planning do
         expect(created_issue).to be_persisted
         expect(created_issue.weight).to be_nil
         expect(created_issue.iteration).to be_nil
-      end
-    end
-
-    context 'with onboarding progress' do
-      before_all do
-        project.add_guest(user)
-      end
-
-      context 'when issue creation is successful' do
-        it 'invokes an async onboarding progress update' do
-          expect(Onboarding::ProgressService).to receive(:async).with(project.project_namespace_id, 'issue_created')
-
-          created_issue
-        end
-      end
-
-      context 'when issue creation fails' do
-        let(:additional_params) { { title: '' } }
-
-        it 'does not invoke an async onboarding progress update' do
-          expect(Onboarding::ProgressService).not_to receive(:async)
-
-          created_issue
-        end
       end
     end
 
@@ -79,23 +60,42 @@ RSpec.describe Issues::CreateService, feature_category: :team_planning do
           let(:returned_issue) { execute[:issue] }
         end
 
-        context 'when using quick actions' do
-          before do
+        context 'when the user is over the add children rate limit' do
+          let(:params) { { title: 'New issue', epic_id: epic.id } }
+
+          before_all do
             group.add_reporter(user)
           end
 
-          context '/epic action' do
+          before do
+            allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+            allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+              .with(WorkItems::Callbacks::Hierarchy::ADD_CHILDREN_RATE_LIMIT_KEY, any_args).and_return(true)
+          end
+
+          it 'creates the issue and assigns the epic' do
+            expect(created_issue).to be_persisted
+            expect(created_issue.reload.epic).to eq(epic)
+          end
+        end
+
+        context 'when using quick actions' do
+          before_all do
+            group.add_reporter(user)
+          end
+
+          context 'with /epic action' do
             let(:params) { { title: 'New issue', description: "/epic #{epic.to_reference(project)}" } }
 
             it 'adds an issue to the passed epic' do
               expect(created_issue).to be_persisted
               expect(created_issue.reload.epic).to eq(epic)
-              expect(created_issue.confidential).to eq(false)
+              expect(created_issue.confidential).to be(false)
             end
           end
 
           context 'with epic and milestone in commands only' do
-            let_it_be(:milestone, freeze: false) { create(:milestone, group: group, start_date: Date.today, due_date: 7.days.from_now) }
+            let_it_be(:milestone, freeze: false) { create(:milestone, group: group, start_date: Date.current, due_date: 7.days.from_now) }
             let_it_be(:assignee_user1, freeze: false) { create(:user) }
             let(:params) do
               {
@@ -104,7 +104,7 @@ RSpec.describe Issues::CreateService, feature_category: :team_planning do
               }
             end
 
-            before do
+            before_all do
               project.add_guest(assignee_user1)
             end
 
@@ -120,7 +120,7 @@ RSpec.describe Issues::CreateService, feature_category: :team_planning do
             end
 
             context 'when assigning epic raises an exception' do
-              let(:mock_service) { double('service', execute: { status: :error, message: 'failed to assign epic' }) }
+              let(:mock_service) { instance_double(::WorkItems::LegacyEpics::EpicIssues::CreateService, execute: { status: :error, message: 'failed to assign epic' }) }
 
               it 'assigns the issue passed to the provided epic' do
                 expect(::WorkItems::LegacyEpics::EpicIssues::CreateService).to receive(:new).and_return(mock_service)
@@ -279,7 +279,7 @@ RSpec.describe Issues::CreateService, feature_category: :team_planning do
           expect(requirement.state).to eq(issue.state)
           expect(requirement.project).to eq(issue.project)
           expect(requirement.author).to eq(issue.author)
-          expect(issue.work_item_type.requirement?).to eq(true)
+          expect(issue.work_item_type.requirement?).to be(true)
         end
 
         context 'when creation of requirement fails' do
@@ -372,9 +372,12 @@ RSpec.describe Issues::CreateService, feature_category: :team_planning do
           issue_type: :incident }
       end
 
+      before_all do
+        project.add_reporter(user)
+      end
+
       before do
         stub_licensed_features(issuable_resource_links: true)
-        project.add_reporter(user)
       end
 
       it 'adds the link and assigns the severity without any regression' do
@@ -573,14 +576,171 @@ RSpec.describe Issues::CreateService, feature_category: :team_planning do
     end
   end
 
+  describe 'work item type availability' do
+    let_it_be(:availability_group) { create(:group) }
+    let_it_be(:availability_project) { create(:project, group: availability_group) }
+    let_it_be(:reporter) { create(:user, reporter_of: availability_project) }
+
+    let(:issue_type) { build(:work_item_system_defined_type, :issue) }
+    let(:params) { { title: 'Disabled type' } }
+
+    subject(:result) do
+      described_class.new(container: availability_project, current_user: reporter, params: params).execute
+    end
+
+    before do
+      stub_saas_features(namespace_scoped_work_item_types: true)
+    end
+
+    shared_examples 'rejects the unavailable type' do |type_name|
+      it 'does not create the work item and returns an error' do
+        expect { result }.not_to change { Issue.count }
+
+        expect(result).to be_error
+        expect(result.message).to eq(["Work item type #{type_name} is disabled or archived for this project or group."])
+      end
+    end
+
+    context 'when no type is given' do
+      before do
+        disable_work_item_types(availability_group, issue_type)
+      end
+
+      it_behaves_like 'rejects the unavailable type', 'Issue'
+
+      context 'when importing' do
+        before do
+          allow_next_instance_of(Issues::BuildService) do |build_service|
+            allow(build_service).to receive(:execute).and_wrap_original do |method, **kwargs|
+              method.call(**kwargs).tap { |issue| issue.importing = true }
+            end
+          end
+        end
+
+        it 'creates the work item with the disabled type' do
+          expect(result).to be_success
+          expect(result[:issue].work_item_type.base_type).to eq('issue')
+        end
+      end
+
+      context 'when enforce_work_item_type_availability is disabled' do
+        before do
+          stub_feature_flags(enforce_work_item_type_availability: false)
+        end
+
+        it 'falls back to the disabled default type as before' do
+          expect(result).to be_success
+          expect(result[:issue].work_item_type.base_type).to eq('issue')
+        end
+      end
+    end
+
+    context 'when the legacy issue_type points to a disabled type' do
+      let(:params) { { title: 'Legacy', issue_type: 'incident' } }
+
+      before do
+        disable_work_item_types(availability_group, :issue, :incident)
+      end
+
+      it_behaves_like 'rejects the unavailable type', 'Incident'
+    end
+
+    context 'when the legacy issue_type is disabled but the default type is enabled' do
+      let(:params) { { title: 'Legacy', issue_type: 'incident' } }
+
+      before do
+        disable_work_item_types(availability_group, :incident)
+      end
+
+      it_behaves_like 'rejects the unavailable type', 'Incident'
+
+      context 'when enforce_work_item_type_availability is disabled' do
+        before do
+          stub_feature_flags(enforce_work_item_type_availability: false)
+        end
+
+        it 'silently falls back to the default type as before' do
+          expect(result).to be_success
+          expect(result[:issue].work_item_type.base_type).to eq('issue')
+        end
+      end
+    end
+
+    context 'when the type is set with a quick action' do
+      let(:params) { { title: 'Quick action', description: '/promote_to_incident' } }
+
+      before do
+        disable_work_item_types(availability_group, :incident)
+      end
+
+      it_behaves_like 'rejects the unavailable type', 'Incident'
+    end
+
+    context 'when a quick action switches an explicit disabled type to an enabled type' do
+      let(:params) do
+        { title: 'Quick action', description: '/promote_to_incident', work_item_type_id: issue_type.id }
+      end
+
+      before do
+        disable_work_item_types(availability_group, :issue)
+      end
+
+      it 'creates the work item with the final enabled type' do
+        expect(result).to be_success
+        expect(result[:issue].work_item_type.base_type).to eq('incident')
+      end
+
+      context 'when enforce_work_item_type_availability is disabled' do
+        before do
+          stub_feature_flags(enforce_work_item_type_availability: false)
+        end
+
+        it_behaves_like 'rejects the unavailable type', 'Issue'
+      end
+    end
+
+    context 'with a non-converted custom type' do
+      let_it_be_with_reload(:custom_type) do
+        create(:work_item_custom_type, namespace: availability_group, name: 'Custom')
+      end
+
+      let(:params) { { title: 'Custom', work_item_type_id: custom_type.id } }
+
+      before do
+        stub_licensed_features(configurable_work_item_types: true)
+      end
+
+      it 'creates the work item when the custom type is enabled' do
+        expect(result).to be_success
+        expect(result[:issue].work_item_type).to eq(custom_type)
+      end
+
+      context 'when the custom type is disabled' do
+        before do
+          disable_work_item_types(availability_group, custom_type)
+        end
+
+        it_behaves_like 'rejects the unavailable type', 'Custom'
+      end
+
+      context 'when the custom type is archived' do
+        before do
+          custom_type.update!(archived: true)
+        end
+
+        it_behaves_like 'rejects the unavailable type', 'Custom'
+      end
+    end
+  end
+
   context 'with Amazon Q disabled' do
     let(:params) { { title: 'Write hello world', description: '/q dev' } }
 
-    before do
+    before_all do
       project.add_developer(user)
     end
 
-    context '/q dev' do
+    context 'with /q dev' do
       it 'does not trigger the Amazon Q service' do
         expect(::Ai::AmazonQ::AmazonQTriggerService).not_to receive(:new)
         expect(created_issue).to be_persisted
@@ -591,12 +751,15 @@ RSpec.describe Issues::CreateService, feature_category: :team_planning do
   context 'with Amazon Q enabled' do
     let(:params) { ActionController::Parameters.new(title: 'Write hello world', description: '/q dev').permit(:title, :description) }
 
-    before do
-      allow(::Ai::AmazonQ).to receive(:enabled?).and_return(true)
+    before_all do
       project.add_developer(user)
     end
 
-    context '/q dev' do
+    before do
+      allow(::Ai::AmazonQ).to receive(:enabled?).and_return(true)
+    end
+
+    context 'with /q dev' do
       let(:trigger_service) { instance_double(::Ai::AmazonQ::AmazonQTriggerService) }
 
       it 'triggers the Amazon Q service' do
@@ -635,7 +798,9 @@ RSpec.describe Issues::CreateService, feature_category: :team_planning do
     before do
       allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :duo_workflow).and_return(true)
       stub_ee_application_setting(duo_features_enabled: true)
-      allow(user).to receive(:allowed_to_use?).with(:duo_agent_platform, anything).and_return(true)
+      allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+        allow(authorizer).to receive(:allowed_to_use?).with(:duo_agent_platform, anything).and_return(true)
+      end
     end
 
     context 'when creating issue with multiple assignees with flow triggers' do
@@ -646,10 +811,12 @@ RSpec.describe Issues::CreateService, feature_category: :team_planning do
         expect(run_service_2).to receive(:execute).with({ input: an_instance_of(String), event: :assign, triggered_by_username: user.username })
 
         expect(::Ai::FlowTriggers::RunService).to receive(:new)
-          .with(project: project, current_user: user, resource: an_instance_of(Issue), flow_trigger: flow_trigger_1)
+          .with(project: project, current_user: user, resource: an_instance_of(Issue), flow_trigger: flow_trigger_1,
+            parent_workflow: nil)
           .and_return(run_service_1)
         expect(::Ai::FlowTriggers::RunService).to receive(:new)
-          .with(project: project, current_user: user, resource: an_instance_of(Issue), flow_trigger: flow_trigger_2)
+          .with(project: project, current_user: user, resource: an_instance_of(Issue), flow_trigger: flow_trigger_2,
+            parent_workflow: nil)
           .and_return(run_service_2)
 
         expect(created_issue).to be_persisted
@@ -662,11 +829,13 @@ RSpec.describe Issues::CreateService, feature_category: :team_planning do
       it 'only triggers assign event flow triggers' do
         expect(run_service_1).to receive(:execute).with({ input: an_instance_of(String), event: :assign, triggered_by_username: user.username })
         expect(::Ai::FlowTriggers::RunService).to receive(:new)
-          .with(project: project, current_user: user, resource: an_instance_of(Issue), flow_trigger: flow_trigger_1)
+          .with(project: project, current_user: user, resource: an_instance_of(Issue), flow_trigger: flow_trigger_1,
+            parent_workflow: nil)
           .and_return(run_service_1)
 
         expect(::Ai::FlowTriggers::RunService).not_to receive(:new)
-          .with(project: project, current_user: user, resource: an_instance_of(Issue), flow_trigger: flow_trigger_3)
+          .with(project: project, current_user: user, resource: an_instance_of(Issue), flow_trigger: flow_trigger_3,
+            parent_workflow: nil)
 
         expect(created_issue).to be_persisted
       end
@@ -715,57 +884,260 @@ RSpec.describe Issues::CreateService, feature_category: :team_planning do
         expect(run_service_2).to receive(:execute).with({ input: an_instance_of(String), event: :assign, triggered_by_username: user.username })
 
         expect(::Ai::FlowTriggers::RunService).to receive(:new)
-          .with(project: project, current_user: user, resource: an_instance_of(Issue), flow_trigger: flow_trigger_1)
+          .with(project: project, current_user: user, resource: an_instance_of(Issue), flow_trigger: flow_trigger_1,
+            parent_workflow: nil)
           .and_return(run_service_1)
         expect(::Ai::FlowTriggers::RunService).to receive(:new)
-          .with(project: project, current_user: user, resource: an_instance_of(Issue), flow_trigger: flow_trigger_2)
+          .with(project: project, current_user: user, resource: an_instance_of(Issue), flow_trigger: flow_trigger_2,
+            parent_workflow: nil)
           .and_return(run_service_2)
 
         expect(created_issue).to be_persisted
       end
     end
 
-    context 'when created during a Duo workflow request' do
-      let_it_be(:workflow) { create(:duo_workflows_workflow, project: project, user: user) }
+    context 'when assigning description from default template' do
+      let(:base_params) { { title: 'Test issue' } }
 
+      before do
+        project.add_reporter(user)
+      end
+
+      context 'when issuable_default_templates feature is available' do
+        before do
+          stub_licensed_features(issuable_default_templates: true)
+        end
+
+        context 'when project has issues_template set' do
+          before do
+            project.update!(issues_template: 'Project settings template')
+          end
+
+          it 'uses the project settings template as description' do
+            expect(created_issue.description).to eq('Project settings template')
+          end
+
+          context 'when project also has a Default.md repo template' do
+            let_it_be_with_reload(:project) do
+              create(:project, :custom_repo, group: group,
+                files: { '.gitlab/issue_templates/Default.md' => 'Repo template content' },
+                issues_template: 'Project settings template')
+            end
+
+            it 'uses the project settings template, not the repo template' do
+              expect(created_issue.description).to eq('Project settings template')
+            end
+          end
+
+          context 'when description is explicitly provided' do
+            let(:base_params) { { title: 'Test issue', description: 'User provided description' } }
+
+            it 'preserves the provided description' do
+              expect(created_issue.description).to eq('User provided description')
+            end
+          end
+        end
+
+        context 'when project does not have issues_template set' do
+          let_it_be_with_reload(:project) do
+            create(:project, :custom_repo, group: group,
+              files: { '.gitlab/issue_templates/Default.md' => 'Repo template content' })
+          end
+
+          it 'falls back to the repo Default.md template' do
+            expect(created_issue.description).to eq('Repo template content')
+          end
+        end
+      end
+
+      context 'when issuable_default_templates feature is not available' do
+        let_it_be_with_reload(:project) do
+          create(:project, :custom_repo, group: group,
+            files: { '.gitlab/issue_templates/Default.md' => 'Repo template content' },
+            issues_template: 'Project settings template')
+        end
+
+        before do
+          stub_licensed_features(issuable_default_templates: false)
+        end
+
+        it 'falls back to the repo template' do
+          expect(created_issue.description).to eq('Repo template content')
+        end
+      end
+    end
+  end
+
+  context 'when created during a Duo workflow request' do
+    let_it_be(:workflow) { create(:duo_workflows_workflow, project: project, user: user) }
+
+    before_all do
+      project.add_developer(user)
+    end
+
+    before do
+      allow(::Gitlab::Llm::StageCheck).to receive(:available?).with(project, :duo_workflow).and_return(true)
+      stub_ee_application_setting(duo_features_enabled: true)
+      allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+        allow(authorizer).to receive(:allowed_to_use?).with(:duo_agent_platform, anything).and_return(true)
+      end
+    end
+
+    around do |example|
+      ::Gitlab::ApplicationContext.with_context(duo_workflow_id: workflow.id.to_s) { example.run }
+    end
+
+    it 'records a created link from the workflow to the new work item' do
+      expect { created_issue }.to change { Ai::DuoWorkflows::WorkflowWorkItem.count }.by(1)
+
+      link = Ai::DuoWorkflows::WorkflowWorkItem.order(:id).last
+      expect(link).to have_attributes(
+        workflow: workflow,
+        work_item_id: created_issue.id,
+        link_type: 'created'
+      )
+    end
+
+    it 'records the link before NewIssueWorker is queued' do
+      expect(NewIssueWorker).to receive(:perform_async) do |issue_id|
+        expect(Ai::DuoWorkflows::WorkflowWorkItem.where(workflow: workflow, work_item_id: issue_id)).to exist
+      end
+
+      created_issue
+    end
+
+    context 'when no Duo workflow id is in the request context' do
       around do |example|
-        ::Gitlab::ApplicationContext.with_context(duo_workflow_id: workflow.id.to_s) { example.run }
+        ::Gitlab::ApplicationContext.with_context(duo_workflow_id: nil) { example.run }
       end
 
-      it 'records a created link from the workflow to the new work item' do
-        expect { created_issue }.to change { Ai::DuoWorkflows::WorkflowWorkItem.count }.by(1)
+      it 'does not record a link' do
+        expect { created_issue }.not_to change { Ai::DuoWorkflows::WorkflowWorkItem.count }
+      end
+    end
 
-        link = Ai::DuoWorkflows::WorkflowWorkItem.order(:id).last
-        expect(link).to have_attributes(
-          workflow: workflow,
-          work_item_id: created_issue.id,
-          link_type: 'created'
-        )
+    context 'when the current user is not authorized to update the workflow' do
+      let_it_be(:workflow) { create(:duo_workflows_workflow, project: project, user: create(:user)) }
+
+      it 'does not record a link' do
+        expect { created_issue }.not_to change { Ai::DuoWorkflows::WorkflowWorkItem.count }
+      end
+    end
+
+    it 'does not fail issue creation when linking raises' do
+      allow(::Ai::DuoWorkflows::LinkArtifactService).to receive(:new).and_raise(StandardError)
+      expect(::Gitlab::ErrorTracking).to receive(:track_exception)
+
+      expect(created_issue).to be_persisted
+    end
+
+    it 'does not fail issue creation when resolving the workflow raises', :aggregate_failures do
+      allow(::Ai::FlowTriggers::CallerContext).to receive(:authorized_parent_workflow_for_request)
+        .and_raise(StandardError)
+      expect(::Gitlab::ErrorTracking).to receive(:track_exception)
+        .with(an_instance_of(StandardError), workflow_id: workflow.id.to_s).twice
+
+      expect { created_issue }.not_to change { Ai::DuoWorkflows::WorkflowWorkItem.count }
+      expect(created_issue).to be_persisted
+    end
+
+    describe 'authorship', :request_store do
+      let_it_be(:service_account, freeze: false) do
+        create(:user, :service_account, composite_identity_enforced: true, developer_of: project)
       end
 
-      context 'when no Duo workflow id is in the request context' do
-        around do |example|
-          ::Gitlab::ApplicationContext.with_context(duo_workflow_id: nil) { example.run }
+      let_it_be(:workflow) do
+        create(:duo_workflows_workflow, project: project, user: user, service_account: service_account)
+      end
+
+      let(:created_links) { Ai::DuoWorkflows::WorkflowWorkItem.where(work_item_id: created_issue.id) }
+
+      context 'when the request carries the composite identity of the session service account' do
+        before do
+          ::Gitlab::Auth::Identity.link_from_scoped_user(service_account, user, context: :authentication)
         end
 
-        it 'does not record a link' do
-          expect { created_issue }.not_to change { Ai::DuoWorkflows::WorkflowWorkItem.count }
+        it 'stores the human who started the session as the author and links the session once',
+          :aggregate_failures do
+          expect(created_issue.author).to eq(user)
+          expect(created_links.map { |link| [link.workflow, link.link_type] }).to eq([[workflow, 'created']])
+        end
+
+        context 'when no Duo workflow id is in the request context' do
+          around do |example|
+            ::Gitlab::ApplicationContext.with_context(duo_workflow_id: nil) { example.run }
+          end
+
+          it 'stores the service account as the author' do
+            expect(created_issue.author).to eq(service_account)
+          end
+        end
+
+        context 'when the current user cannot update the workflow' do
+          let_it_be(:workflow) do
+            create(:duo_workflows_workflow, project: project, user: create(:user), service_account: service_account)
+          end
+
+          it 'stores the service account as the author and records no link', :aggregate_failures do
+            expect(created_issue.author).to eq(service_account)
+            expect(created_links).to be_empty
+          end
+        end
+
+        context 'when the session runs with another service account' do
+          let_it_be(:workflow) do
+            create(:duo_workflows_workflow, project: project, user: user, service_account: create(:service_account))
+          end
+
+          it 'stores the service account of the request as the author' do
+            expect(created_issue.author).to eq(service_account)
+          end
+        end
+
+        context 'when the session was triggered by another flow' do
+          let_it_be(:workflow) do
+            create(:duo_workflows_workflow, project: project, user: user, service_account: service_account,
+              trigger_source: :flow,
+              parent_workflow: create(:duo_workflows_workflow, project: project, user: user))
+          end
+
+          it 'stores the human who started the chain as the author' do
+            expect(created_issue.author).to eq(user)
+          end
         end
       end
 
-      context 'when the current user is not authorized to update the workflow' do
-        let_it_be(:workflow) { create(:duo_workflows_workflow, project: project, user: create(:user)) }
+      context 'when the request is a permission check on behalf of the human' do
+        before do
+          ::Gitlab::Auth::Identity.link_from_scoped_user(service_account, user, context: :permission_check)
+        end
 
-        it 'does not record a link' do
-          expect { created_issue }.not_to change { Ai::DuoWorkflows::WorkflowWorkItem.count }
+        it 'stores the human as the author and links the session', :aggregate_failures do
+          expect(created_issue.author).to eq(user)
+          expect(created_links.map(&:workflow)).to eq([workflow])
         end
       end
 
-      it 'does not fail issue creation when linking raises' do
-        allow(::Ai::DuoWorkflows::LinkArtifactService).to receive(:new).and_raise(StandardError)
-        expect(::Gitlab::ErrorTracking).to receive(:track_exception)
+      context 'when the session was triggered without a human' do
+        let_it_be(:service_account) { create(:user, :service_account, developer_of: project) }
 
-        expect(created_issue).to be_persisted
+        let_it_be(:workflow) do
+          create(:duo_workflows_workflow, project: project, user: service_account,
+            service_account: service_account, trigger_source: :system)
+        end
+
+        let(:service) { described_class.new(container: project, current_user: service_account, params: params) }
+
+        before do
+          allow_next_instance_of(::Ai::UserAuthorizer) do |authorizer|
+            allow(authorizer).to receive(:allowed_to_use?).with(:duo_agent_platform, anything).and_return(true)
+          end
+        end
+
+        it 'stores the triggering service account as the author and links the session', :aggregate_failures do
+          expect(created_issue.author).to eq(service_account)
+          expect(created_links.map(&:workflow)).to eq([workflow])
+        end
       end
     end
   end

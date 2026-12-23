@@ -15,6 +15,7 @@ module Gitlab
           @user_params = user_params
           @auth_hash = AuthHash.new(auth_hash)
           @new_user_was_built = false
+          @claim_refused = false
         end
 
         override :find_and_update!
@@ -49,8 +50,6 @@ module Gitlab
         override :gl_user
         def gl_user
           strong_memoize(:gl_user) do
-            raise IdentityWithUntrustedExternUidError if identity&.persisted? && !identity.trusted_extern_uid?
-
             identity&.user || find_enterprise_user_by_email || build_new_user
           end
         end
@@ -104,15 +103,15 @@ module Gitlab
 
         def add_or_update_identity_for_enterprise_user!
           return unless gl_user.enterprise_user_of_group?(saml_provider.group)
-          return if self.identity # extern_uid hasn't changed
+          return if identity # extern_uid hasn't changed
 
           # find_or_initialize_by doesn't update `gl_user.identities`, and isn't autosaved.
-          identity = gl_user.identities.find { |identity| identity.provider == auth_hash.provider && identity.saml_provider_id == @saml_provider.id }
-          identity ||= gl_user.identities.build(provider: auth_hash.provider, saml_provider: @saml_provider)
+          enterprise_identity = gl_user.identities.find { |existing| existing.provider == auth_hash.provider && existing.saml_provider_id == @saml_provider.id }
+          enterprise_identity ||= gl_user.identities.build(provider: auth_hash.provider, saml_provider: @saml_provider)
 
-          identity.extern_uid = auth_hash.uid
+          enterprise_identity.extern_uid = auth_hash.uid
 
-          identity
+          enterprise_identity
         end
 
         def associate_new_user_with_enterprise_group

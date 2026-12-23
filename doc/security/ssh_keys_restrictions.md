@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 gitlab_dedicated: yes
 title: Configure SSH key restrictions
 ---
@@ -20,8 +20,11 @@ strength, either to satisfy internal security policy or for regulatory
 compliance.
 
 Similarly, GitLab strongly recommends using ED25519, ED25519_SK, ECDSA,
-ECDSA_SK, or RSA over the older DSA. Administrators should strongly consider
+ECDSA_SK, or RSA. Administrators should strongly consider
 limiting the allowed SSH key algorithms to maintain security.
+
+Keep DSA SSH keys forbidden. In GitLab 19.7 and later, [`gitlab-sshd`](../administration/operations/gitlab_sshd.md)
+does not accept DSA keys. OpenSSH turned off DSA keys by default in OpenSSH 7.0 and removed them in OpenSSH 10.0.
 
 GitLab allows you to restrict the allowed SSH key technology as well as specify
 the minimum key length for each technology.
@@ -41,6 +44,7 @@ To configure SSH key restrictions:
    - **ED25519 SSH keys**.
    - **ECDSA_SK SSH keys**.
    - **ED25519_SK SSH keys**.
+   - **MLDSA44_ED25519 SSH keys**.
 1. Select **Save changes**.
 
 If a restriction is imposed on any key type, users cannot upload new SSH keys that don't meet the
@@ -61,6 +65,7 @@ By default, the GitLab.com and GitLab Self-Managed settings for the
 - ED25519 SSH keys are allowed.
 - ECDSA_SK SSH keys are allowed.
 - ED25519_SK SSH keys are allowed.
+- MLDSA44_ED25519 SSH keys are allowed.
 
 ## Override SSH settings on the GitLab server
 

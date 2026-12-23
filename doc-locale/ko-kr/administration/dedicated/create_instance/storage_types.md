@@ -1,7 +1,7 @@
 ---
 stage: GitLab Dedicated
 group: Switchboard
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: GitLab Dedicated에서 리포지토리 스토리지 및 오브젝트 스토리지를 포함하여 스토리지가 할당되고 관리되는 방식을 알아봅니다.
 title: GitLab Dedicated 스토리지 유형
 ---

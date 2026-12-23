@@ -1,7 +1,7 @@
 ---
 stage: Developer Experience
 group: API Platform
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Run GraphQL API queries and mutations
 description: "Guide to running GraphQL queries and mutations with examples."
 ---
@@ -515,6 +515,37 @@ curl --request POST \
   --form '0=@/path/to/first-design.png' \
   --form '1=@/path/to/second-design.png'
 ```
+
+To create a snippet with two files, use the `createSnippet` mutation.
+Add a `map` entry for each file.
+Each path includes the index of the file's action in `blobActions`:
+
+```shell
+GRAPHQL_TOKEN=<your-token>
+curl --request POST \
+  --url "https://gitlab.com/api/graphql" \
+  --header "Authorization: Bearer $GRAPHQL_TOKEN" \
+  --form 'operations={"query": "mutation ($input: CreateSnippetInput!) { createSnippet(input: $input) { snippet { webUrl } errors } }", "variables": {"input": {"title": "<snippet-title>", "visibilityLevel": "private", "blobActions": [{"action": "create", "filePath": "<first-file-name>", "contentFile": null}, {"action": "create", "filePath": "<second-file-name>", "contentFile": null}]}}}' \
+  --form 'map={"0": ["variables.input.blobActions.0.contentFile"], "1": ["variables.input.blobActions.1.contentFile"]}' \
+  --form '0=@/path/to/first-file.rb' \
+  --form '1=@/path/to/second-file.md'
+```
+
+To create a commit with a text file and a binary file using the `commitCreate` mutation:
+
+```shell
+GRAPHQL_TOKEN=<your-token>
+curl --request POST \
+  --url "https://gitlab.com/api/graphql" \
+  --header "Authorization: Bearer $GRAPHQL_TOKEN" \
+  --form 'operations={"query": "mutation ($input: CommitCreateInput!) { commitCreate(input: $input) { commit { sha webUrl } errors } }", "variables": {"input": {"projectPath": "<group>/<project>", "branch": "<branch-name>", "message": "<commit-message>", "actions": [{"action": "CREATE", "filePath": "<text-file-path>", "contentFile": null}, {"action": "CREATE", "filePath": "<binary-file-path>", "contentFile": null}]}}}' \
+  --form 'map={"0": ["variables.input.actions.0.contentFile"], "1": ["variables.input.actions.1.contentFile"]}' \
+  --form '0=@/path/to/file.md' \
+  --form '1=@/path/to/image.png'
+```
+
+GitLab commits each uploaded file byte for byte, so binary files do not need Base64 encoding.
+An action that uses `contentFile` cannot also use the `content` or `encoding` arguments.
 
 ## Changing the query URL
 

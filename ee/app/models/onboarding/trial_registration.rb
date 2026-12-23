@@ -68,22 +68,6 @@ module Onboarding
 
     # predicate methods
 
-    def self.show_company_form_footer?
-      false
-    end
-
-    def self.show_company_form_side_column?
-      false
-    end
-
-    def self.learn_gitlab_redesign?
-      true
-    end
-
-    def self.redirect_to_company_form?
-      true
-    end
-
     def self.eligible_for_iterable_trigger?
       false
     end

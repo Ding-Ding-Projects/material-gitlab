@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Llm::Chain::Tools::GitlabDocumentation::Executor, :saas, feature_category: :duo_chat do
+RSpec.describe Gitlab::Llm::Chain::Tools::GitlabDocumentation::Executor, :saas, feature_category: :chat_engine do
   describe '#execute' do
     subject(:result) { tool.execute }
 
@@ -32,7 +32,8 @@ RSpec.describe Gitlab::Llm::Chain::Tools::GitlabDocumentation::Executor, :saas, 
 
     context 'when context is authorized' do
       before do
-        allow(user).to receive(:can?).with(:access_duo_entry_point).and_return(true)
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(user, :access_duo_entry_point).and_return(true)
       end
 
       let(:expected_params) do
@@ -117,7 +118,8 @@ RSpec.describe Gitlab::Llm::Chain::Tools::GitlabDocumentation::Executor, :saas, 
 
     context 'when context is not authorized' do
       before do
-        allow(user).to receive(:can?).with(:access_duo_entry_point).and_return(false)
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(user, :access_duo_entry_point).and_return(false)
       end
 
       it 'responds with the message from TanukiBot' do
@@ -135,10 +137,6 @@ RSpec.describe Gitlab::Llm::Chain::Tools::GitlabDocumentation::Executor, :saas, 
   describe '#name' do
     it 'returns tool name' do
       expect(described_class::NAME).to eq('GitlabDocumentation')
-    end
-
-    it 'returns tool human name' do
-      expect(described_class::HUMAN_NAME).to eq('GitLab Documentation')
     end
   end
 end

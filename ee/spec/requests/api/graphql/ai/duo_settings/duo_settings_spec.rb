@@ -155,6 +155,24 @@ RSpec.describe 'GitLab Duo settings.', feature_category: :'self-hosted_models' d
         }
       )
     end
+
+    context 'with a granular token' do
+      let(:user) { current_user }
+      let(:boundary_object) { :instance }
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL', :read_duo_setting
+
+      it 'returns the settings to a token that can read GitLab Duo settings', :aggregate_failures do
+        pat = create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(:instance),
+          permissions: :read_duo_setting)
+
+        post_graphql(query, token: { personal_access_token: pat })
+
+        expect_graphql_errors_to_be_empty
+        expect(graphql_data_at(:duo_settings, :ai_gateway_timeout_seconds)).to eq(120)
+      end
+    end
   end
 
   context 'when the user is not authorized for anything' do
@@ -169,6 +187,51 @@ RSpec.describe 'GitLab Duo settings.', feature_category: :'self-hosted_models' d
           'duoCoreFeaturesEnabled' => nil
         }
       )
+    end
+  end
+
+  describe 'claudeOauthApplicationId' do
+    let_it_be(:claude_app) do
+      create(:oauth_application, :without_owner, organization: current_user.organization, scopes: 'mcp')
+    end
+
+    let(:query) { graphql_query_for(:duo_settings, {}, :claude_oauth_application_id) }
+
+    before_all do
+      duo_settings.update!(claude_oauth_application: claude_app)
+    end
+
+    it 'returns the application to an admin in admin mode', :enable_admin_mode do
+      post_graphql(query, current_user: current_user)
+
+      expect(graphql_data_at(:duo_settings, :claude_oauth_application_id)).to eq(claude_app.to_global_id.to_s)
+    end
+
+    it 'returns nil to a non-admin' do
+      post_graphql(query, current_user: create(:user, organization: current_user.organization))
+
+      expect(graphql_data_at(:duo_settings, :claude_oauth_application_id)).to be_nil
+    end
+
+    context 'with a granular token', :enable_admin_mode do
+      it 'returns the application to a token with read_duo_setting' do
+        pat = create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(:instance),
+          permissions: :read_duo_setting)
+
+        post_graphql(query, token: { personal_access_token: pat })
+
+        expect_graphql_errors_to_be_empty
+        expect(graphql_data_at(:duo_settings, :claude_oauth_application_id)).to eq(claude_app.to_global_id.to_s)
+      end
+
+      it 'does not return the application to a token without read_duo_setting' do
+        pat = create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(:instance),
+          permissions: :update_duo_setting)
+
+        post_graphql(query, token: { personal_access_token: pat })
+
+        expect(graphql_data_at(:duo_settings, :claude_oauth_application_id)).to be_nil
+      end
     end
   end
 end

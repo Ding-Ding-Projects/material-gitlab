@@ -5,6 +5,22 @@ FactoryBot.define do
     transient do
       epic { nil }
       issue { nil }
+      resolved_epic do
+        if epic.present?
+          epic
+        elsif issue.present?
+          association(:epic, group: issue.project.group, strategy: :create)
+        else
+          association(:epic, strategy: :create)
+        end
+      end
+      resolved_issue do
+        issue.presence || association(
+          :issue,
+          project: association(:project, group: resolved_epic.group, strategy: :create),
+          strategy: :create
+        )
+      end
     end
 
     relative_position { RelativePositioning::START_POSITION }
@@ -13,27 +29,16 @@ FactoryBot.define do
       work_item_parent_link do
         association(
           :parent_link,
-          work_item_id: issue&.id || issue_id,
+          work_item_id: resolved_issue.id,
           relative_position: relative_position,
-          work_item_parent: epic&.work_item
+          work_item_parent: resolved_epic.work_item
         )
       end
     end
 
     after(:build) do |epic_issue, evaluator|
-      epic = evaluator.epic
-      issue = evaluator.issue
-
-      epic_issue.epic = case
-                        when epic.present?
-                          epic
-                        when issue.present?
-                          create(:epic, group: issue.project.group)
-                        else
-                          create(:epic)
-                        end
-
-      epic_issue.issue = issue.presence || create(:issue, project: create(:project, group: epic_issue.epic.group))
+      epic_issue.epic = evaluator.resolved_epic
+      epic_issue.issue = evaluator.resolved_issue
 
       # Update parent link relationships
       epic_issue.work_item_parent_link.work_item_parent = epic_issue.epic.work_item

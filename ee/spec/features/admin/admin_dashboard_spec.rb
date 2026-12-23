@@ -27,7 +27,7 @@ RSpec.describe 'Admin Dashboard', feature_category: :seat_cost_management do
         context 'when license is empty' do
           let(:license) { nil }
 
-          it { expect(page).not_to have_css('span.has-tooltip') }
+          it { expect(page).to have_no_css('span.has-tooltip') }
         end
 
         context 'when license is on a plan Ultimate' do
@@ -39,7 +39,7 @@ RSpec.describe 'Admin Dashboard', feature_category: :seat_cost_management do
         context 'when license is on a plan other than Ultimate' do
           let(:license) { create(:license, plan: License::PREMIUM_PLAN) }
 
-          it { expect(page).not_to have_css('span.has-tooltip') }
+          it { expect(page).to have_no_css('span.has-tooltip') }
         end
       end
 
@@ -54,26 +54,26 @@ RSpec.describe 'Admin Dashboard', feature_category: :seat_cost_management do
           visit admin_root_path
         end
 
-        it { expect(page).to have_content("Your instance has exceeded your subscription\'s licensed user count.") }
+        it { expect(page).to have_text("Your instance has exceeded your subscription\'s licensed user count.") }
       end
     end
 
     it 'shows correct amounts of users', :aggregate_failures do
       visit admin_dashboard_stats_path
 
-      expect(page).to have_content("Users without a Group and Project 23")
-      expect(page).to have_content("Users with highest role Guest 5")
-      expect(page).to have_content("Users with highest role Planner 7")
-      expect(page).to have_content("Users with highest role Reporter 9")
-      expect(page).to have_content("Users with highest role Security Manager 3")
-      expect(page).to have_content("Users with highest role Developer 21")
-      expect(page).to have_content("Users with highest role Maintainer 6")
-      expect(page).to have_content("Users with highest role Owner 5")
-      expect(page).to have_content("Bots 2")
-      expect(page).to have_content("Billable users 79")
-      expect(page).to have_content("Active users (total billable + total non-billable) 81")
-      expect(page).to have_content("Blocked users 7")
-      expect(page).to have_content("Total users (active users + blocked users) 88")
+      expect(page).to have_text("Users without a Group and Project 23")
+      expect(page).to have_text("Users with highest role Guest 5")
+      expect(page).to have_text("Users with highest role Planner 7")
+      expect(page).to have_text("Users with highest role Reporter 9")
+      expect(page).to have_text("Users with highest role Security Manager 3")
+      expect(page).to have_text("Users with highest role Developer 21")
+      expect(page).to have_text("Users with highest role Maintainer 6")
+      expect(page).to have_text("Users with highest role Owner 5")
+      expect(page).to have_text("Bots 2")
+      expect(page).to have_text("Billable users 79")
+      expect(page).to have_text("Active users (total billable + total non-billable) 81")
+      expect(page).to have_text("Blocked users 7")
+      expect(page).to have_text("Total users (active users + blocked users) 88")
     end
   end
 
@@ -108,7 +108,35 @@ RSpec.describe 'Admin Dashboard', feature_category: :seat_cost_management do
       visit admin_root_path
 
       page.within('.admin-dashboard') do
-        expect(find_by_testid('check-version-badge')).to have_content('Up to date')
+        expect(find_by_testid('check-version-badge')).to have_text('Up to date')
+      end
+    end
+
+    context 'with a critical patch release' do
+      before do
+        stub_version_check({ "severity" => "danger", "critical_vulnerability" => true, "details" => "Security fixes" })
+      end
+
+      it 'shows the critical patch release notice and the Update ASAP badge', :aggregate_failures do
+        visit admin_root_path
+
+        expect(page).to have_text('Important notice - Critical patch release')
+
+        page.within('.admin-dashboard') do
+          expect(find_by_testid('check-version-badge')).to have_text('Update ASAP')
+        end
+      end
+
+      context 'when the instance is GitLab Dedicated', :dedicated do
+        it 'shows neither the critical patch release notice nor the version badge', :aggregate_failures do
+          visit admin_root_path
+
+          expect(page).to have_text('GitLab version')
+          expect(page).to have_no_css('#js-security-patch-upgrade-alert-modal, .js-gitlab-version-check-badge',
+            visible: :all)
+          expect(page).to have_no_testid('check-version-badge')
+          expect(page).to have_no_text('Important notice - Critical patch release')
+        end
       end
     end
   end

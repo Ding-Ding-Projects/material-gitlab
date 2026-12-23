@@ -25,7 +25,7 @@ import { helpPagePath } from '~/helpers/help_page_helper';
 import branchRulesQuery from 'ee_else_ce/projects/settings/branch_rules/queries/branch_rules_details.query.graphql';
 import squashOptionQuery from '~/projects/settings/branch_rules/queries/squash_option.query.graphql';
 import { createAlert } from '~/alert';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
+import { convertPayloadErrors } from '~/lib/utils/error_message';
 import PageHeading from '~/vue_shared/components/page_heading.vue';
 import CrudComponent from '~/vue_shared/components/crud_component.vue';
 import SettingsSection from '~/vue_shared/components/settings/settings_section.vue';
@@ -89,20 +89,20 @@ export default {
     CrudComponent,
     SettingsSection,
   },
-  mixins: [glFeatureFlagsMixin(), GlToastMixin, glSlotsMixin],
+  mixins: [GlToastMixin, glSlotsMixin],
   inject: {
     branchRulesPath: { default: '' },
     branchesPath: { default: '' },
     canAdminGroupProtectedBranches: { default: false },
-    canAdminProtectedBranches: { default: false },
+    canUpdateProtectedBranches: { default: false },
+    canDeleteCustomBranchRule: { default: false },
+    canReadProtectedBranches: { default: false },
     groupSettingsRepositoryPath: { default: '' },
     canReadSquashOption: { default: false },
     canUpdateSquashOption: { default: false },
-    projectId: { default: null },
     projectPath: { default: '' },
     protectedBranchesPath: { default: '' },
     showApprovers: { default: false },
-    showStatusChecks: { default: false },
     squashOptionsFeatureAvailable: { default: false },
   },
   apollo: {
@@ -145,7 +145,7 @@ export default {
         createAlert({ message: error });
       },
     },
-    squashOption: {
+    squashOptions: {
       query: squashOptionQuery,
       variables() {
         return {
@@ -153,8 +153,7 @@ export default {
         };
       },
       update({ project }) {
-        const squashOptions = project?.branchRules?.nodes || [];
-        return squashOptions.find((option) => option.name === this.branch)?.squashOption || {};
+        return project?.branchRules?.nodes || [];
       },
       skip() {
         return !this.showSquashSetting;
@@ -178,7 +177,7 @@ export default {
       isRuleUpdating: false,
       isAllowForcePushLoading: false,
       isCodeOwnersLoading: false,
-      squashOption: {},
+      squashOptions: [],
     };
   },
   computed: {
@@ -272,13 +271,23 @@ export default {
     showSquashSetting() {
       return this.canReadSquashOption && this.squashOptionsFeatureAvailableForRule;
     },
+    squashOption() {
+      return (
+        this.squashOptions.find((option) => option.id === this.branchRule?.id)?.squashOption || {}
+      );
+    },
     showEditSquashSetting() {
       return this.canUpdateSquashOption && this.squashOptionsFeatureAvailableForRule;
+    },
+    canDeleteRule() {
+      return this.isAllProtectedBranchesRule
+        ? this.canDeleteCustomBranchRule
+        : this.canUpdateProtectedBranches;
     },
     showDeleteRuleBtn() {
       return (
         this.branchRule &&
-        this.canAdminProtectedBranches &&
+        this.canDeleteRule &&
         !this.isAllBranchesRule &&
         !this.branchProtection?.isGroupLevel
       );
@@ -334,13 +343,11 @@ export default {
             InternalEvents.trackEvent(UNPROTECTED_BRANCH, {
               label: BRANCH_RULE_DETAILS_LABEL,
             });
-            const [error] = branchRuleDelete.errors;
-            if (error) {
-              return createAlert({
-                message: error.message,
-                captureError: true,
-                error,
+            if (branchRuleDelete.errors.length) {
+              const { message, error } = convertPayloadErrors(branchRuleDelete.errors, {
+                defaultMessage: this.$options.i18n.deleteBranchRuleError,
               });
+              return createAlert({ message, captureError: true, error });
             }
             visitUrl(this.branchRulesPath);
           },
@@ -450,7 +457,7 @@ export default {
             return;
           }
 
-          this.$apollo.queries.squashOption.refetch();
+          this.$apollo.queries.squashOptions.refetch();
         })
         .catch((error) =>
           createAlert({
@@ -570,7 +577,7 @@ export default {
           name="ee-delete-popover"
           :delete-button-id="$options.deleteButtonId"
           :branch-protection="branchProtection"
-        ></slot>
+        />
       </template>
     </page-heading>
 
@@ -600,14 +607,14 @@ export default {
         :project-path="projectPath"
         :title="accessLevelsDrawerTitle"
         :is-push-access-levels="isAllowedToPushAndMergeDrawerOpen"
-        @editRule="onEditAccessLevels"
+        @edit-rule="onEditAccessLevels"
         @close="closeAccessLevelsDrawer"
       />
 
       <crud-component :title="$options.i18n.ruleTarget" data-testid="rule-target-card">
         <template #actions>
           <gl-button
-            v-if="!isPredefinedRule && canAdminProtectedBranches"
+            v-if="!isPredefinedRule && canUpdateProtectedBranches"
             v-gl-modal="$options.editModalId"
             data-testid="edit-rule-name-button"
             size="small"
@@ -625,7 +632,7 @@ export default {
       </crud-component>
 
       <settings-section
-        v-if="!isPredefinedRule"
+        v-if="!isPredefinedRule && canReadProtectedBranches"
         :heading="$options.i18n.protectBranchTitle"
         class="gl-mt-5"
       >
@@ -649,13 +656,13 @@ export default {
           :users="mergeAccessLevels.users"
           :groups="mergeAccessLevels.groups"
           :empty-state-copy="$options.i18n.allowedToMergeEmptyState"
-          :is-edit-available="canAdminProtectedBranches"
+          :is-edit-available="canUpdateProtectedBranches"
           :is-group-level="isGroupLevelProtection"
           data-testid="allowed-to-merge-content"
           @edit="openAllowedToMergeDrawer"
         >
           <template v-if="glSlots()['ee-merge-custom-roles']" #ee-custom-roles>
-            <slot name="ee-merge-custom-roles" :member-roles="mergeMemberRoles"></slot>
+            <slot name="ee-merge-custom-roles" :member-roles="mergeMemberRoles" />
           </template>
         </protection>
 
@@ -674,13 +681,13 @@ export default {
           :deploy-keys="pushAccessLevels.deployKeys"
           :empty-state-copy="$options.i18n.allowedToPushEmptyState"
           :help-text="$options.i18n.allowedToPushDescription"
-          :is-edit-available="canAdminProtectedBranches"
+          :is-edit-available="canUpdateProtectedBranches"
           :is-group-level="isGroupLevelProtection"
           data-testid="allowed-to-push-content"
           @edit="openAllowedToPushAndMergeDrawer"
         >
           <template v-if="glSlots()['ee-push-custom-roles']" #ee-custom-roles>
-            <slot name="ee-push-custom-roles" :member-roles="pushMemberRoles"></slot>
+            <slot name="ee-push-custom-roles" :member-roles="pushMemberRoles" />
           </template>
         </protection>
 
@@ -709,13 +716,13 @@ export default {
           :has-push-access-level-set="hasPushAccessLevelSet"
           :is-code-owners-loading="isCodeOwnersLoading"
           :on-toggle="onEnableCodeOwnersToggle"
-        ></slot>
+        />
       </settings-section>
 
       <!-- Merge requests -->
       <settings-section v-if="showMergeRequestsSection" :heading="$options.i18n.mergeRequestsTitle">
         <!-- EE approval rules -->
-        <slot name="ee-approval-rules" :on-submitted="refetchProject"></slot>
+        <slot name="ee-approval-rules" :on-submitted="refetchProject" />
 
         <!-- Squash setting-->
         <protection
@@ -768,7 +775,7 @@ export default {
           :branch="branch"
           :is-all-branches-rule="isAllBranchesRule"
           :project-path="projectPath"
-        ></slot>
+        />
       </template>
 
       <!-- EE end -->

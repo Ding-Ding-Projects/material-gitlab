@@ -1,7 +1,7 @@
 ---
-stage: Create
+stage: GitLab Dedicated
 group: Import
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 gitlab_dedicated: yes
 title: Import and export settings
 description: "Configure settings for import sources, export limits, file sizes, user mapping, and placeholder users on your GitLab Self-Managed instance."
@@ -78,12 +78,79 @@ The same setting
 [is available](../../api/settings.md#available-settings) in the API as the
 `bulk_import_enabled` attribute.
 
+## Enable export of groups and projects for offline transfer
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/588971) in GitLab 19.3
+  [with a feature flag](../feature_flags/_index.md) named `offline_transfer_exports`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
+Prerequisites:
+
+- You must be an administrator.
+
+Turn on this setting to allow users to create
+[offline transfer](../../user/import/gitlab_instances/offline-transfer-migrations.md) exports of
+groups and projects.
+
+To enable export of groups and projects for offline transfer:
+
+1. In the upper-right corner, select **Admin**.
+1. In the left sidebar, select **Settings** > **General**.
+1. Expand the **Import and export settings** section.
+1. Scroll to **Allow exporting GitLab groups and projects by offline transfer**.
+1. Select the **Enabled** checkbox.
+1. Select **Save changes**.
+
+The same setting
+[is available](../../api/settings.md#available-settings) in the API as the
+`offline_transfer_exports_enabled` attribute.
+
+## Enable import of groups and projects by offline transfer
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/588971) in GitLab 19.3
+  [with a feature flag](../feature_flags/_index.md) named `offline_transfer_imports`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
+Prerequisites:
+
+- You must be an administrator.
+
+Turn on this setting to allow users to import groups and projects from an
+[offline transfer](../../user/import/gitlab_instances/offline-transfer-migrations.md) export.
+
+To enable import of groups and projects by offline transfer:
+
+1. In the upper-right corner, select **Admin**.
+1. In the left sidebar, select **Settings** > **General**.
+1. Expand the **Import and export settings** section.
+1. Scroll to **Allow importing GitLab groups and projects by offline transfer**.
+1. Select the **Enabled** checkbox.
+1. Select **Save changes**.
+
+The same setting
+[is available](../../api/settings.md#available-settings) in the API as the
+`offline_transfer_imports_enabled` attribute.
+
 ## Allow S3-compatible object storage for offline transfer
 
 {{< history >}}
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/579705) in GitLab 18.9
-  [with a feature flag](../../administration/feature_flags/_index.md) named `offline_transfer_exports`. Disabled by default.
+  [with a feature flag](../feature_flags/_index.md) named `offline_transfer_exports`. Disabled by default.
 
 {{< /history >}}
 
@@ -117,7 +184,7 @@ To allow S3-compatible object storage for offline transfer:
 
 {{< history >}}
 
-- [Introduced](https://gitlab.com/groups/gitlab-org/-/work_items/8985) as an [experiment](../../policy/development_stages_support.md#experiment) in GitLab 19.3 [with feature flags](../../administration/feature_flags/_index.md) named `offline_transfer_exports`, `offline_transfer_imports`, and `offline_transfer_ui`. Disabled by default.
+- [Introduced](https://gitlab.com/groups/gitlab-org/-/work_items/8985) as an [experiment](../../policy/development_stages_support.md#experiment) in GitLab 19.3 [with feature flags](../feature_flags/_index.md) named `offline_transfer_exports`, `offline_transfer_imports`, and `offline_transfer_ui`. Disabled by default.
 
 {{< /history >}}
 
@@ -262,9 +329,26 @@ To modify the maximum file size for imports in GitLab:
 This setting applies only to repositories
 [imported from a GitLab export file](../../user/project/settings/import_export.md#import-a-project-and-its-data).
 
-If you choose a size larger than the configured value for the web server,
-you may receive errors. See the [troubleshooting section](account_and_limit_settings.md#troubleshooting) for more
-details.
+This setting only controls the limit enforced by GitLab itself.
+Any HTTP proxy or load balancer in front of GitLab enforces its own,
+independent request size limit, which you must configure separately.
+
+{{< tabs >}}
+
+{{< tab title="Linux package (Omnibus)" >}}
+
+Adjust the bundled NGINX `client_max_body_size` setting.
+
+{{< /tab >}}
+
+{{< tab title="Helm chart (Kubernetes)" >}}
+
+Adjust the Ingress controller or Gateway API configuration,
+depending on which one your deployment uses.
+
+{{< /tab >}}
+
+{{< /tabs >}}
 
 For GitLab.com repository size limits, read [accounts and limit settings](../../user/gitlab_com/_index.md#account-and-limit-settings).
 
@@ -279,9 +363,10 @@ To modify this setting:
 1. Expand **Import and export settings**.
 1. In **Maximum import remote file size (MiB)**, enter a value. Set to `0` for no file size limit.
 
-## Maximum download file size for imports by direct transfer
+## Maximum download file size for imports by direct or offline transfer
 
-By default, the maximum download file size for imports by direct transfer is 5 GiB.
+By default, the maximum download file size for imports by [direct transfer](../../user/group/import/_index.md) and by
+[offline transfer](../../user/import/gitlab_instances/offline-transfer-migrations.md) is 5 GiB.
 
 To modify this setting:
 
@@ -310,9 +395,45 @@ To modify this setting:
 1. Expand **Import and export settings**.
 1. Set another value for **Maximum decompressed file size for archives from imports (MiB)**.
 
+## Maximum size of a single record in import files
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/631025) in GitLab 19.7.
+
+{{< /history >}}
+
+When you import a project or group by using [file exports](../../user/project/settings/import_export.md),
+[direct transfer](../../user/group/import/_index.md), or
+[offline transfer](../../user/import/gitlab_instances/offline-transfer-migrations.md), you can specify the
+maximum size of a single record in the import files.
+A record is one line in a newline-delimited JSON (NDJSON) file, such as a merge request
+with all of its notes and diffs.
+The default value is 50 MiB.
+
+If a record is larger than this limit, GitLab reports the following error:
+
+```plaintext
+JSON exceeds 50 MiB limit on line 2 in merge_requests.ndjson
+```
+
+With direct transfer and offline transfer, GitLab skips the record and imports the rest of the file.
+With file exports, the import fails.
+
+Each record is loaded into memory during import. Raising this limit increases the memory that Sidekiq uses for each
+import job. The limit also protects the instance from oversized records, so raise it only as much as you need.
+If you set the limit to `0`, GitLab does not check the record size, and a single record can use all available memory.
+
+To modify this setting:
+
+1. In the upper-right corner, select {{< ui text="Navigation|Admin" >}}.
+1. In the left sidebar, select {{< ui text="Admin|Settings" >}} > {{< ui text="General" >}}.
+1. Expand {{< ui text="Import and export settings" >}}.
+1. Set another value for {{< ui text="Import|Maximum size of a single record in import files (MiB)" >}}. Set to `0` for no size limit.
+
 ## Timeout for decompressing archived files
 
-When you [import a project](../../user/project/settings/import_export.md), you can specify the maximum time out for decompressing imported archives. The default value is 210 seconds.
+When you [import a project](../../user/project/settings/import_export.md), you can specify the maximum timeout for decompressing imported archives. The default value is 210 seconds.
 
 To modify the maximum decompressed file size for imports in GitLab:
 
@@ -321,23 +442,52 @@ To modify the maximum decompressed file size for imports in GitLab:
 1. Expand **Import and export settings**.
 1. Set another value for **Timeout for decompressing archived files (seconds)**.
 
+## Maximum number of concurrent import jobs across the instance
+
+{{< history >}}
+
+- Introduced in GitLab 19.1.
+
+{{< /history >}}
+
+Every import job holds a Sidekiq thread for its entire duration. The workers that
+orchestrate an import (file-based project and group imports, direct transfer, and the
+stage jobs for the GitHub, Bitbucket Cloud, Bitbucket Server, and Jira importers) can
+run for a long time, so if too many run at once they can occupy the whole Sidekiq
+thread pool and block other background work.
+
+The `import_jobs_concurrency_limit` setting caps how many of these long-running jobs run
+at the same time. The limit applies independently to each worker type, not as a
+single shared total. Jobs beyond a worker type's limit wait until a running job of that
+type finishes.
+
+The default is `100` concurrent jobs per worker type. To change it, send an API request
+to `/api/v4/application/settings` with `import_jobs_concurrency_limit`. For more
+information, see the [application settings API](../../api/settings.md).
+
 ## Maximum number of simultaneous import jobs
 
-You can specify the maximum number of import jobs that are executed simultaneously for:
+Within a single project import, you can cap how many child jobs (for example, one job per issue or pull request) an
+importer schedules at the same time. Use this to control how many jobs a single import schedules concurrently. It
+applies to:
 
 - [GitHub importer](../../user/project/import/github.md)
 - [Bitbucket Cloud importer](../../user/import/bitbucket_cloud.md)
 - [Bitbucket Server importer](../../user/import/bitbucket_server.md)
 
-The job limit is not applied when importing merge requests because there is a hard-coded limit for merge requests to
-avoid overloading servers.
+This is separate from [`import_jobs_concurrency_limit`](#maximum-number-of-concurrent-import-jobs-across-the-instance):
+that setting caps the long-running orchestration and stage workers across the whole instance, but independently per
+worker type, whereas this setting caps the short-lived child jobs inside a single import. Because child jobs finish
+quickly, their defaults are much higher.
+
+The job limit is not applied when importing merge requests, because a hard-coded limit for merge requests already
+avoids overloading servers.
 
 The default job limit is:
 
-- For the GitHub importer, 1000.
-- For the Bitbucket Cloud and Bitbucket Server importer, 100. The Bitbucket importers have a low default limit because
-  we haven't yet determined a good default limit. Instance administrators should experiment with
-  a higher limit.
+- GitHub importer: 1000.
+- Bitbucket Cloud and Bitbucket Server importers: 100. The Bitbucket importers have a low default because a good
+  default hasn't been determined yet. Instance administrators should experiment with a higher limit.
 
 To modify this setting:
 
@@ -366,6 +516,32 @@ If you have enough resources, you can increase this number to process more concu
 
 To modify this setting, send an API request to `/api/v4/application/settings`
 with `concurrent_relation_batch_export_limit`.
+For more information, see [application settings API](../../api/settings.md).
+
+### Concurrent project file exports
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/250244) in GitLab 19.4
+  [with a feature flag](../feature_flags/_index.md) named `limit_concurrent_project_exports`.
+- [Enabled by default](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/273045) in GitLab 19.7.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the history.
+
+Project file exports run on Sidekiq nodes with limited memory and disk space, so too many
+concurrent exports can saturate those nodes and delay every export on the instance.
+To limit how many project file exports run at the same time, administrators can configure the
+`concurrent_relation_export_limit` setting.
+
+The default value is `25` exports. Exports requested while the limit is reached stay queued and
+start in the order they were requested, as running exports finish.
+
+To modify this setting, send an API request to `/api/v4/application/settings`
+with `concurrent_relation_export_limit`.
 For more information, see [application settings API](../../api/settings.md).
 
 ### Export batch size

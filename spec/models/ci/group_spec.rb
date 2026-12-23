@@ -7,7 +7,7 @@ RSpec.describe Ci::Group do
 
   let!(:jobs) { build_list(:ci_build, 1, :success, project: project) }
 
-  subject do
+  subject(:group) do
     described_class.new(project, 'test', name: 'rspec', jobs: jobs)
   end
 
@@ -20,7 +20,7 @@ RSpec.describe Ci::Group do
 
   describe '#size' do
     it 'returns the number of statuses in the group' do
-      expect(subject.size).to eq(1)
+      expect(group.size).to eq(1)
     end
   end
 
@@ -30,7 +30,7 @@ RSpec.describe Ci::Group do
     end
 
     it 'returns a failed status' do
-      expect(subject.status).to eq('failed')
+      expect(group.status).to eq('failed')
     end
   end
 
@@ -39,7 +39,7 @@ RSpec.describe Ci::Group do
       it 'calls the status from the object itself' do
         expect(jobs.first).to receive(:detailed_status)
 
-        subject.detailed_status(double(:user))
+        group.detailed_status(build_stubbed(:user))
       end
     end
 
@@ -50,7 +50,7 @@ RSpec.describe Ci::Group do
       end
 
       it 'fabricates a new detailed status object' do
-        expect(subject.detailed_status(double(:user)))
+        expect(group.detailed_status(build_stubbed(:user)))
           .to be_a(Gitlab::Ci::Status::Failed)
       end
     end
@@ -62,14 +62,14 @@ RSpec.describe Ci::Group do
       end
 
       it 'fabricates a new detailed status object' do
-        expect(subject.detailed_status(double(:user)))
+        expect(group.detailed_status(build_stubbed(:user)))
           .to be_a(Gitlab::Ci::Status::SuccessWarning)
       end
     end
   end
 
   describe '.fabricate' do
-    let(:pipeline) { create(:ci_empty_pipeline) }
+    let(:pipeline) { create(:ci_pipeline) }
     let(:stage) { create(:ci_stage, pipeline: pipeline) }
 
     before do
@@ -113,7 +113,6 @@ RSpec.describe Ci::Group do
     def create_build(type, status: 'success', **opts)
       create(
         type, pipeline: pipeline,
-        stage: stage.name,
         status: status,
         stage_id: stage.id,
         **opts

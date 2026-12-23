@@ -3,26 +3,14 @@
 module WorkItems
   module Lifecycles
     class DeleteService < BaseService
-      InvalidLifecycleTypeError = ServiceResponse.error(
-        message: 'Invalid lifecycle type. Only custom lifecycles can be deleted.'
-      )
-
-      LifecycleDeleteForbiddenError = ServiceResponse.error(
-        message: "You don't have permission to delete this lifecycle."
-      )
-
-      LifecycleInUseError = ServiceResponse.error(
-        message: "Cannot delete lifecycle because it is currently in use."
-      )
-
       def initialize(container:, current_user: nil, params: {})
         super
       end
 
       def execute
-        return InvalidLifecycleTypeError if system_defined_lifecycle?
-        return LifecycleDeleteForbiddenError if lifecycle_delete_forbidden?
-        return LifecycleInUseError if lifecycle_in_use?
+        return invalid_lifecycle_type_error if system_defined_lifecycle?
+        return lifecycle_delete_forbidden_error if lifecycle_delete_forbidden?
+        return lifecycle_in_use_error if lifecycle_in_use?
 
         result = delete_custom_lifecycle!
 
@@ -34,6 +22,24 @@ module WorkItems
       end
 
       private
+
+      def invalid_lifecycle_type_error
+        ServiceResponse.error(
+          message: s_('WorkItem|Invalid lifecycle type. Only custom lifecycles can be deleted.')
+        )
+      end
+
+      def lifecycle_delete_forbidden_error
+        ServiceResponse.error(
+          message: s_("WorkItem|You don't have permission to delete this lifecycle.")
+        )
+      end
+
+      def lifecycle_in_use_error
+        ServiceResponse.error(
+          message: s_('WorkItem|Cannot delete lifecycle because it is currently in use.')
+        )
+      end
 
       def lifecycle_delete_forbidden?
         lifecycle.namespace_id != group.id

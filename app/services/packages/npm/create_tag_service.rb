@@ -13,15 +13,23 @@ module Packages
       end
 
       def execute
-        if existing_tag.present?
-          existing_tag.update_column(:package_id, package.id)
-          existing_tag
-        else
-          package.tags.create!(name: tag_name)
-        end
+        return success(existing_tag, changed: false) if existing_tag&.package_id == package.id
+
+        tag = if existing_tag.present?
+                existing_tag.update_column(:package_id, package.id)
+                existing_tag
+              else
+                package.tags.create!(name: tag_name)
+              end
+
+        success(tag, changed: true)
       end
 
       private
+
+      def success(tag, changed:)
+        ServiceResponse.success(payload: { tag: tag, changed: changed })
+      end
 
       def existing_tag
         Packages::TagsFinder

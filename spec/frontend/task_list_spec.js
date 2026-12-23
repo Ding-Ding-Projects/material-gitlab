@@ -1,8 +1,8 @@
 import AxiosMockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import { setHTMLFixture, resetHTMLFixture } from 'helpers/fixtures';
 import { TEST_HOST } from 'spec/test_constants';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import TaskList from '~/task_list';
 
 describe('TaskList', () => {
@@ -44,16 +44,19 @@ describe('TaskList', () => {
     resetHTMLFixture();
   });
 
-  it('should call init when the class constructed', () => {
-    jest.spyOn(TaskList.prototype, 'init');
-    jest.spyOn(TaskList.prototype, 'disable').mockImplementation(() => {});
-    jest.spyOn(TaskList.prototype, 'enable').mockImplementation(() => {});
+  describe('when the class constructed', () => {
+    beforeEach(() => {
+      jest.spyOn(TaskList.prototype, 'init');
+      jest.spyOn(TaskList.prototype, 'disable').mockImplementation(() => {});
+      jest.spyOn(TaskList.prototype, 'enable').mockImplementation(() => {});
+      taskList = createTaskList();
+    });
 
-    taskList = createTaskList();
-
-    expect(taskList.init).toHaveBeenCalled();
-    expect(taskList.disable).toHaveBeenCalled();
-    expect(taskList.enable).toHaveBeenCalled();
+    it('should call init', () => {
+      expect(taskList.init).toHaveBeenCalled();
+      expect(taskList.disable).toHaveBeenCalled();
+      expect(taskList.enable).toHaveBeenCalled();
+    });
   });
 
   describe('getTaskListTargets', () => {

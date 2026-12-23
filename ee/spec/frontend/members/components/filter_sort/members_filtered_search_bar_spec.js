@@ -24,7 +24,7 @@ Vue.use(Vuex);
 describe('MembersFilteredSearchBar', () => {
   let wrapper;
 
-  const createComponent = ({ state = {}, provide = {} } = {}) => {
+  const createComponent = ({ provide = {} } = {}) => {
     const store = new Vuex.Store({
       modules: {
         [MEMBERS_TAB_TYPES.user]: {
@@ -37,7 +37,6 @@ describe('MembersFilteredSearchBar', () => {
               placeholder: 'Filter members',
               recentSearchesStorageKey: 'group_members',
             },
-            ...state,
           },
         },
       },
@@ -84,7 +83,7 @@ describe('MembersFilteredSearchBar', () => {
     it('adds correct `?enterprise=true` query param', () => {
       createComponent();
 
-      findFilteredSearchBar().vm.$emit('onFilter', [
+      findFilteredSearchBar().vm.$emit('on-filter', [
         { type: FILTERED_SEARCH_TOKEN_ENTERPRISE.type, value: { data: true, operator: '=' } },
       ]);
 
@@ -108,7 +107,7 @@ describe('MembersFilteredSearchBar', () => {
         it('adds correct `?user_type=service_account` query param', () => {
           createComponent();
 
-          findFilteredSearchBar().vm.$emit('onFilter', [
+          findFilteredSearchBar().vm.$emit('on-filter', [
             {
               type: FILTERED_SEARCH_USER_TYPE.type,
               value: { data: 'service_account', operator: '=' },

@@ -43,77 +43,91 @@ describe('ee/pages/search/admin/vector_storage/index', () => {
   });
 
   describe('initial state', () => {
-    it('shows the elasticsearch section when elasticsearch is selected on load', async () => {
-      createFixture('elasticsearch');
-      await loadScript();
+    describe('when elasticsearch is selected on load', () => {
+      it('shows the elasticsearch section', async () => {
+        createFixture('elasticsearch');
+        await loadScript();
 
-      expect(findElasticsearchSection()).not.toHaveClass('gl-hidden');
-      expect(findOpensearchSection()).toHaveClass('gl-hidden');
-      expect(findPostgresqlSection()).toHaveClass('gl-hidden');
+        expect(findElasticsearchSection()).not.toHaveClass('gl-hidden');
+        expect(findOpensearchSection()).toHaveClass('gl-hidden');
+        expect(findPostgresqlSection()).toHaveClass('gl-hidden');
+      });
     });
 
-    it('shows the opensearch section when opensearch is selected on load', async () => {
-      createFixture('opensearch');
-      await loadScript();
+    describe('when opensearch is selected on load', () => {
+      it('shows the opensearch section', async () => {
+        createFixture('opensearch');
+        await loadScript();
 
-      expect(findOpensearchSection()).not.toHaveClass('gl-hidden');
-      expect(findElasticsearchSection()).toHaveClass('gl-hidden');
-      expect(findPostgresqlSection()).toHaveClass('gl-hidden');
+        expect(findOpensearchSection()).not.toHaveClass('gl-hidden');
+        expect(findElasticsearchSection()).toHaveClass('gl-hidden');
+        expect(findPostgresqlSection()).toHaveClass('gl-hidden');
+      });
     });
 
-    it('shows the postgresql section when postgresql is selected on load', async () => {
-      createFixture('postgresql');
-      await loadScript();
+    describe('when postgresql is selected on load', () => {
+      it('shows the postgresql section', async () => {
+        createFixture('postgresql');
+        await loadScript();
 
-      expect(findPostgresqlSection()).not.toHaveClass('gl-hidden');
-      expect(findElasticsearchSection()).toHaveClass('gl-hidden');
-      expect(findOpensearchSection()).toHaveClass('gl-hidden');
+        expect(findPostgresqlSection()).not.toHaveClass('gl-hidden');
+        expect(findElasticsearchSection()).toHaveClass('gl-hidden');
+        expect(findOpensearchSection()).toHaveClass('gl-hidden');
+      });
     });
   });
 
   describe('when the adapter select changes', () => {
-    it('shows the opensearch section and hides elasticsearch when switching to opensearch', async () => {
-      createFixture('elasticsearch');
-      await loadScript();
+    describe('when switching to opensearch', () => {
+      it('shows the opensearch section and hides elasticsearch', async () => {
+        createFixture('elasticsearch');
+        await loadScript();
 
-      changeAdapter('opensearch');
+        changeAdapter('opensearch');
 
-      expect(findOpensearchSection()).not.toHaveClass('gl-hidden');
-      expect(findElasticsearchSection()).toHaveClass('gl-hidden');
-      expect(findPostgresqlSection()).toHaveClass('gl-hidden');
+        expect(findOpensearchSection()).not.toHaveClass('gl-hidden');
+        expect(findElasticsearchSection()).toHaveClass('gl-hidden');
+        expect(findPostgresqlSection()).toHaveClass('gl-hidden');
+      });
     });
 
-    it('shows the elasticsearch section and hides opensearch when switching to elasticsearch', async () => {
-      createFixture('opensearch');
-      await loadScript();
+    describe('when switching to elasticsearch', () => {
+      it('shows the elasticsearch section and hides opensearch', async () => {
+        createFixture('opensearch');
+        await loadScript();
 
-      changeAdapter('elasticsearch');
+        changeAdapter('elasticsearch');
 
-      expect(findElasticsearchSection()).not.toHaveClass('gl-hidden');
-      expect(findOpensearchSection()).toHaveClass('gl-hidden');
-      expect(findPostgresqlSection()).toHaveClass('gl-hidden');
+        expect(findElasticsearchSection()).not.toHaveClass('gl-hidden');
+        expect(findOpensearchSection()).toHaveClass('gl-hidden');
+        expect(findPostgresqlSection()).toHaveClass('gl-hidden');
+      });
     });
 
-    it('shows the postgresql section and hides others when switching to postgresql', async () => {
-      createFixture('elasticsearch');
-      await loadScript();
+    describe('when switching to postgresql', () => {
+      it('shows the postgresql section and hides others', async () => {
+        createFixture('elasticsearch');
+        await loadScript();
 
-      changeAdapter('postgresql');
+        changeAdapter('postgresql');
 
-      expect(findPostgresqlSection()).not.toHaveClass('gl-hidden');
-      expect(findElasticsearchSection()).toHaveClass('gl-hidden');
-      expect(findOpensearchSection()).toHaveClass('gl-hidden');
+        expect(findPostgresqlSection()).not.toHaveClass('gl-hidden');
+        expect(findElasticsearchSection()).toHaveClass('gl-hidden');
+        expect(findOpensearchSection()).toHaveClass('gl-hidden');
+      });
     });
 
-    it('shows the elasticsearch section and hides postgresql when switching from postgresql', async () => {
-      createFixture('postgresql');
-      await loadScript();
+    describe('when switching from postgresql', () => {
+      it('shows the elasticsearch section and hides postgresql', async () => {
+        createFixture('postgresql');
+        await loadScript();
 
-      changeAdapter('elasticsearch');
+        changeAdapter('elasticsearch');
 
-      expect(findElasticsearchSection()).not.toHaveClass('gl-hidden');
-      expect(findPostgresqlSection()).toHaveClass('gl-hidden');
-      expect(findOpensearchSection()).toHaveClass('gl-hidden');
+        expect(findElasticsearchSection()).not.toHaveClass('gl-hidden');
+        expect(findPostgresqlSection()).toHaveClass('gl-hidden');
+        expect(findOpensearchSection()).toHaveClass('gl-hidden');
+      });
     });
   });
 });

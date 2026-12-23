@@ -7,6 +7,12 @@ module Types
     connection_type_class Types::TimeTracking::TimelogConnectionType
 
     authorize :read_issuable
+    # A timelog on a group-level work item has no project: its boundary is the group.
+    authorize_granular_token permissions: :read_timelog,
+      boundaries: [
+        { boundary: :project, boundary_type: :project },
+        { boundary: :namespace, boundary_type: :group }
+      ]
 
     expose_permissions Types::PermissionTypes::Timelog
 
@@ -50,15 +56,15 @@ module Types
       description: 'Summary of how the time was spent.'
 
     field :project, Types::ProjectType,
-      null: false,
-      description: 'Target project of the timelog merge request or issue.'
+      null: true,
+      description: 'Target project of the timelog merge request or issue. ' \
+        'Null for timelogs on group-level work items.'
 
     def user
-      Gitlab::Graphql::Loaders::BatchModelLoader.new(User, object.user_id, default_value: default_ghost).find
-    end
+      # Only a deleted user needs the ghost, so do not look it up for every timelog.
+      user = Gitlab::Graphql::Loaders::BatchModelLoader.new(User, object.user_id).find
 
-    def issue
-      Gitlab::Graphql::Loaders::BatchModelLoader.new(Issue, object.issue_id).find
+      Gitlab::Graphql::Lazy.with_value(user) { |loaded_user| loaded_user || default_ghost }
     end
 
     def spent_at

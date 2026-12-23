@@ -22,6 +22,11 @@ module Geo
       model_record.external_diff
     end
 
+    override :stored_uploader_class
+    def stored_uploader_class(_registry)
+      model.uploaders.fetch(:external_diff).to_s
+    end
+
     private
 
     # Only external diffs can be checksummed

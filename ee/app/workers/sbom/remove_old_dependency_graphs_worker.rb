@@ -3,7 +3,6 @@
 module Sbom
   class RemoveOldDependencyGraphsWorker
     include ApplicationWorker
-    include Gitlab::Utils::StrongMemoize
 
     deduplicate :until_executing
     idempotent!

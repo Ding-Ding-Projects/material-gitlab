@@ -48,6 +48,12 @@ RSpec.describe Sidebars::Groups::Menus::IssuesMenu, feature_category: :navigatio
     end
   end
 
+  describe '#sprite_icon' do
+    subject { menu.sprite_icon }
+
+    it { is_expected.to eq 'work-item-issue' }
+  end
+
   describe '#pill_count_field' do
     it 'returns the correct GraphQL field name' do
       expect(menu.pill_count_field).to eq('openIssuesCount')

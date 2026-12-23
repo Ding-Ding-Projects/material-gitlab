@@ -6,8 +6,22 @@
 module NotificationRecipients
   module BuildService
     def self.notifiable_users(users, *args)
-      users.compact.map { |u| NotificationRecipient.new(u, *args) }.select(&:notifiable?).map(&:user)
+      recipients = users.compact.map { |u| NotificationRecipient.new(u, *args) }
+      preload_notification_settings(recipients)
+      notifiable_users = recipients.select(&:notifiable?).map(&:user)
+      recipients.each { |recipient| recipient.user.association(:notification_settings).reset }
+      notifiable_users
     end
+
+    def self.preload_notification_settings(recipients)
+      return if recipients.empty?
+
+      ActiveRecord::Associations::Preloader.new(
+        records: recipients.map(&:user), associations: [:notification_settings],
+        scope: NotificationSetting.by_sources(recipients.first.notification_setting_sources)
+      ).call
+    end
+    private_class_method :preload_notification_settings
 
     def self.notifiable?(user, *args)
       NotificationRecipient.new(user, *args).notifiable?

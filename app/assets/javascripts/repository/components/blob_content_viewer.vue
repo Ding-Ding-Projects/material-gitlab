@@ -1,20 +1,22 @@
 <script>
-import { GlLoadingIcon, GlButton, GlTooltipDirective } from '@gitlab/ui';
+import { GlLoadingIcon, GlButton, GlEmptyState, GlTooltipDirective } from '@gitlab/ui';
+import emptySearchSvg from '@gitlab/svgs/dist/illustrations/empty-state/empty-search-md.svg';
 import { uniqueId } from 'lodash-es';
 import { mapActions } from 'pinia';
 import { computed, defineAsyncComponent } from 'vue';
 import { logError } from '~/lib/logger';
-import { captureException } from '~/sentry/sentry_browser_wrapper';
+import { captureException, captureMessage } from '~/sentry/sentry_browser_wrapper';
 import BlobContent from '~/blob/components/blob_content.vue';
 import BlobHeader from 'ee_else_ce/blob/components/blob_header.vue';
 import { SIMPLE_BLOB_VIEWER, RICH_BLOB_VIEWER, BLAME_VIEWER } from '~/blob/components/constants';
 import { createAlert } from '~/alert';
 import axios from '~/lib/utils/axios_utils';
 import { isLoggedIn, handleLocationHash } from '~/lib/utils/common_utils';
-import { __ } from '~/locale';
-import glFeatureFlagMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
-import glLicensedFeaturesMixin from '~/vue_shared/mixins/gl_licensed_features_mixin';
-import { visitUrl, getLocationHash } from '~/lib/utils/url_utility';
+import { ERROR_POLICY_NONE } from '~/lib/graphql';
+import { __, s__ } from '~/locale';
+import glAbilitiesMixin from '~/vue_shared/mixins/gl_abilities_mixin';
+import { visitUrl, getLocationHash, refreshCurrentPage } from '~/lib/utils/url_utility';
+import { projectPath } from '~/lib/utils/path_helpers/project';
 import { useFileTreeBrowserVisibility } from '~/repository/stores/file_tree_browser_visibility';
 import CodeIntelligence from '~/code_navigation/components/app.vue';
 import LineHighlighter from '~/blob/line_highlighter';
@@ -22,7 +24,19 @@ import blobInfoQuery from 'shared_queries/repository/blob_info.query.graphql';
 import highlightMixin from '~/repository/mixins/highlight_mixin';
 import projectInfoQuery from 'ee_else_ce/repository/queries/project_info.query.graphql';
 import eventHub from '~/notes/event_hub';
+import { PanelBreakpointInstance } from '~/panel_breakpoint_instance';
+import { keysFor, PROJECT_FILES_TOGGLE_BLAME } from '~/behaviors/shortcuts/keybindings';
+import { Mousetrap } from '~/lib/mousetrap';
+import { keyboardShortcutsDisabled } from '~/behaviors/shortcuts/shortcuts_disabled';
 import { InternalEvents } from '~/tracking';
+import { performanceMarkAndMeasure } from '~/performance/utils';
+import {
+  REPO_BLOB_LOAD_START,
+  REPO_BLOB_FIRST_HIGHLIGHTED_CONTENT,
+  REPO_BLOB_FIRST_CONTENT,
+  REPO_BLOB_FULL_HIGHLIGHTED_CONTENT,
+  REPO_BLOB_FULL_CONTENT,
+} from '~/performance/constants';
 import getRefMixin from '../mixins/get_ref';
 import { getRefType } from '../utils/ref_type';
 import {
@@ -32,6 +46,7 @@ import {
   LEGACY_FILE_TYPES,
   EMPTY_FILE,
   EVENT_FILE_SIZE_LIMIT_EXCEEDED,
+  RAW_TEXT_MAX_SIZE,
 } from '../constants';
 import { loadViewer } from './blob_viewers';
 
@@ -44,6 +59,7 @@ export default {
     BlobContent,
     GlLoadingIcon,
     GlButton,
+    GlEmptyState,
     CodeIntelligence,
     AiGenie: defineAsyncComponent(() => import('ee_component/ai/components/ai_genie.vue')),
     OrbitCodePanel: defineAsyncComponent(
@@ -53,13 +69,7 @@ export default {
   directives: {
     GlTooltip: GlTooltipDirective,
   },
-  mixins: [
-    getRefMixin,
-    highlightMixin,
-    glFeatureFlagMixin(),
-    glLicensedFeaturesMixin(),
-    trackingMixin,
-  ],
+  mixins: [getRefMixin, highlightMixin, glAbilitiesMixin(), trackingMixin],
   inject: {
     originalBranch: {
       default: '',
@@ -70,9 +80,11 @@ export default {
     // eslint-disable-next-line @gitlab/vue-no-undef-apollo-properties
     projectInfo: {
       query: projectInfoQuery,
+      errorPolicy: ERROR_POLICY_NONE,
       variables() {
         return {
           projectPath: this.projectPath,
+          path: this.path,
         };
       },
       error(error) {
@@ -91,6 +103,7 @@ export default {
     },
     project: {
       query: blobInfoQuery,
+      errorPolicy: ERROR_POLICY_NONE,
       variables() {
         const queryVariables = {
           projectPath: this.projectPath,
@@ -104,25 +117,37 @@ export default {
       },
       result({ data }) {
         const repository = data.project?.repository || {};
-        this.blobInfo = repository.blobs?.nodes[0] || {};
+        const blobInfo = repository.blobs?.nodes[0];
+        this.blobInfo = blobInfo || {};
+        this.blobNotFound = !blobInfo;
         this.isEmptyRepository = repository.empty;
         this.projectId = data.project?.id;
 
-        const usePlain = this.$route?.query?.plain === '1'; // When the 'plain' URL param is present, its value determines which viewer to render
-        const urlHash = getLocationHash(); // If there is a code line hash in the URL we render with the simple viewer
-        const useSimpleViewer = usePlain || urlHash?.startsWith('L') || !this.hasRichViewer;
+        if (!blobInfo) return;
+
+        if (!blobInfo.simpleViewer && !blobInfo.richViewer) {
+          captureMessage('Blob exists but has no simpleViewer or richViewer', {
+            level: 'info',
+            tags: { vue_component: 'BlobContentViewer' },
+            extra: {
+              projectPath: this.projectPath,
+              filePath: this.path,
+              ref: this.currentRef,
+            },
+          });
+          // Nothing can render without a viewer, so don't start the highlight
+          // worker or the legacy-viewer fetch (whose failure pops an alert)
+          return;
+        }
 
         if (this.isTooLarge) {
           this.trackEvent(EVENT_FILE_SIZE_LIMIT_EXCEEDED, {
             label: this.blobInfo.language,
-            property: String(this.blobInfo.size),
+            property: String(this.blobInfo.rawSize),
           });
         }
 
-        if (this.isUnsupportedLanguage(this.blobInfo.language) && this.isTooLarge) return;
-        this.initHighlightWorker(this.blobInfo, this.isUsingLfs);
-        if (this.isBlameAvailable) this.switchViewer(BLAME_VIEWER);
-        else this.switchViewer(useSimpleViewer ? SIMPLE_BLOB_VIEWER : RICH_BLOB_VIEWER); // By default, if present, use the rich viewer to render
+        this.renderBlob();
       },
       error(error) {
         logError(`Unexpected error while fetching blobInfo query`, error);
@@ -139,7 +164,7 @@ export default {
     return {
       blobHash: uniqueId(),
       currentRef: computed(() => this.currentRef),
-      fileType: computed(() => this.viewer.fileType),
+      fileType: computed(() => this.viewer?.fileType),
       blameActions: {
         activateInlineBlame: this.activateInlineBlame,
       },
@@ -162,6 +187,9 @@ export default {
   },
   data() {
     return {
+      firstContentRecorded: false,
+      fullContentRecorded: false,
+      fullContentPending: false,
       orbitPanelOpen: false,
       legacyRichViewer: null,
       legacySimpleViewer: null,
@@ -175,10 +203,13 @@ export default {
       userPermissions: DEFAULT_BLOB_INFO.userPermissions,
       defaultBranch: '',
       blobInfo: {},
+      blobNotFound: false,
       isEmptyRepository: false,
       projectId: null,
       shouldPreloadBlame: false,
       showBlame: this.$route?.query?.blame === '1',
+      isExpanded: this.isExpandedInUrl(),
+      isPanelSmUp: PanelBreakpointInstance.isBreakpointUp('sm'),
     };
   },
   computed: {
@@ -206,22 +237,46 @@ export default {
       return Boolean(this.blobInfo.richViewer);
     },
     hasRenderError() {
-      return Boolean(this.viewer.renderError);
+      return Boolean(this.contentViewer?.renderError);
+    },
+    // The collapsed render error no longer applies once the user loads the file anyway
+    contentViewer() {
+      return this.isLoadedAnyway ? { ...this.viewer, renderError: null } : this.viewer;
+    },
+    isExpandable() {
+      const { tooLarge, renderError } = this.viewer || {};
+      return !tooLarge && renderError === 'collapsed' && this.blobInfo.rawSize <= RAW_TEXT_MAX_SIZE;
+    },
+    isLoadedAnyway() {
+      return this.isExpanded && this.isExpandable;
+    },
+    // Loading a file anyway can't draw a line that's too long
+    canExpand() {
+      return this.isTooLarge && this.isExpandable && !this.isLineTooLong;
+    },
+    isLineTooLong() {
+      return this.hasTooLongLine && this.activeViewerType !== RICH_BLOB_VIEWER;
     },
     isTooLarge() {
-      const isSimpleViewer = this.activeViewerType === SIMPLE_BLOB_VIEWER;
+      if (this.isLineTooLong) return true;
+      if (this.isLoadedAnyway) return false;
+
+      // The backend never collapses a file stored in LFS, so blame checks its size like the simple viewer
+      const isSimpleViewer =
+        this.activeViewerType === SIMPLE_BLOB_VIEWER ||
+        (this.activeViewerType === BLAME_VIEWER && this.isUsingLfs);
       const { tooLarge, renderError } = this.viewer || {};
       const isTooLarge = tooLarge || renderError === 'collapsed' || renderError === 'too_large';
 
       if (isSimpleViewer)
         return this.isUnsupportedLanguage(this.blobInfo.language)
           ? isTooLarge // If the languages is not supported by HLJS then check if the backend indicated the file is too large
-          : this.blobInfo.size >= this.$options.HLJS_MAX_SIZE; // For languages supported by HLJS, check the file size against the threshold
+          : this.blobInfo.rawSize >= this.$options.HLJS_MAX_SIZE; // For languages supported by HLJS, check the real file size (`size` is the pointer's for LFS) against the threshold
 
       return isTooLarge; // If the backend indicates the rich viewer is too large, return true
     },
     blobViewer() {
-      const { fileType } = this.viewer;
+      const { fileType } = this.viewer || {};
       const { isTooLarge } = this;
       return this.shouldLoadLegacyViewer ? null : loadViewer(fileType, this.isUsingLfs, isTooLarge);
     },
@@ -230,7 +285,8 @@ export default {
     },
     legacyViewerLoaded() {
       return (
-        (this.activeViewerType === SIMPLE_BLOB_VIEWER && this.legacySimpleViewer) ||
+        ([SIMPLE_BLOB_VIEWER, BLAME_VIEWER].includes(this.activeViewerType) &&
+          this.legacySimpleViewer) ||
         (this.activeViewerType === RICH_BLOB_VIEWER && this.legacyRichViewer)
       );
     },
@@ -252,7 +308,13 @@ export default {
       return this.blobInfo.storedExternally && this.blobInfo.externalStorage === LFS_STORAGE;
     },
     shouldRenderAiGenie() {
-      return this.explainCodeAvailable && this.activeViewerType === 'simple' && !this.isTooLarge;
+      // Hidden while blame is shown, because the button clashes with the blame info column
+      return (
+        this.explainCodeAvailable &&
+        this.activeViewerType === 'simple' &&
+        !this.isTooLarge &&
+        !this.showBlame
+      );
     },
     shouldHideViewerSwitcher() {
       return (
@@ -262,14 +324,18 @@ export default {
       );
     },
     isBlameAvailable() {
-      return this.glFeatures.inlineBlame && !this.isBinaryFileType && this.showBlame;
+      return !this.isBinaryFileType && this.showBlame;
+    },
+    // Collapse before the blob loads to avoid a flash, but not for binary files, which have no blame
+    collapsesFileTreeForBlame() {
+      return this.showBlame && !(this.blobInfo.simpleViewer && this.isBinaryFileType);
+    },
+    // Below the sm panel breakpoint, Blame is toggled from the file actions menu instead
+    showBlameToggle() {
+      return this.isPanelSmUp;
     },
     isOrbitCodeIntelligenceAvailable() {
-      return (
-        this.glFeatures.orbitCodeIntelligence &&
-        this.glLicensedFeatures.orbit &&
-        this.isOnDefaultBranch
-      );
+      return this.glAbilities.readCodeNavigation && this.isOnDefaultBranch;
     },
     // KG only indexes the default branch today, so the panel would render
     // stale or misleading data on any other ref. Hide the toggle until the
@@ -278,27 +344,146 @@ export default {
     isOnDefaultBranch() {
       return Boolean(this.defaultBranch && this.currentRef === this.defaultBranch);
     },
+    emptyStateProps() {
+      if (this.blobNotFound) {
+        return {
+          title: s__('BlobViewer|File not found'),
+          description: s__(
+            'BlobViewer|The file may have been moved, renamed, or deleted, or the link may be out of date.',
+          ),
+          primaryButtonText: __('Browse files'),
+          primaryButtonLink: projectPath(this.projectPath),
+        };
+      }
+      return {
+        title: s__('BlobViewer|Unable to display file'),
+        description: s__(
+          'BlobViewer|An error occurred while displaying the file. Try reloading the page.',
+        ),
+      };
+    },
   },
   watch: {
+    collapsesFileTreeForBlame(collapses) {
+      if (collapses) this.collapseForBlame();
+      else this.restoreAfterBlame();
+    },
     // Watch the URL 'plain' query value to know if the viewer needs changing.
     // This is the case when the user switches the viewer and then goes back through the history
     '$route.query.plain': {
-      handler(plainValue) {
-        const useSimpleViewer = plainValue === '1' || !this.hasRichViewer;
-        this.switchViewer(useSimpleViewer ? SIMPLE_BLOB_VIEWER : RICH_BLOB_VIEWER);
+      handler() {
+        this.switchViewer(this.viewerTypeFromUrl());
       },
     },
     $route({ query }) {
-      if (!this.glFeatures.inlineBlame) return;
-      if (query?.blame === '1') this.setShowBlame(true);
-      else this.setShowBlame(false); // Always hide blame panel by default
-    },
-    path() {
-      this.legacyRichViewer = null;
-      this.legacySimpleViewer = null;
+      if (query?.blame === '1') {
+        // Blame doesn't render in the rich viewer; binary files have no blame to switch to
+        if (this.activeViewerType === RICH_BLOB_VIEWER && !this.isBinaryFileType) {
+          this.switchViewer(SIMPLE_BLOB_VIEWER);
+        }
+        this.setShowBlame(true);
+      } else {
+        // Blame needed the simple viewer, so restore the one the URL asks for (for example after Back)
+        if (this.showBlame) this.switchViewer(this.viewerTypeFromUrl());
+        this.setShowBlame(false);
+      }
     },
   },
+  created() {
+    this.startContentTiming();
+  },
+  mounted() {
+    PanelBreakpointInstance.addBreakpointListener(this.onBreakpointChange);
+    if (this.collapsesFileTreeForBlame) this.collapseForBlame();
+    if (!keyboardShortcutsDisabled()) {
+      Mousetrap.bind(keysFor(PROJECT_FILES_TOGGLE_BLAME), this.onBlameShortcut);
+    }
+  },
+  beforeUnmount() {
+    PanelBreakpointInstance.removeBreakpointListener(this.onBreakpointChange);
+    if (this.collapsesFileTreeForBlame) this.restoreAfterBlame();
+    if (!keyboardShortcutsDisabled()) {
+      Mousetrap.unbind(keysFor(PROJECT_FILES_TOGGLE_BLAME));
+    }
+  },
   methods: {
+    onBlameShortcut() {
+      if (this.shouldHideViewerSwitcher) return;
+
+      this.trackEvent('open_blame_viewer_on_blob_page');
+      this.handleToggleBlame();
+    },
+    startContentTiming() {
+      this.firstContentRecorded = false;
+      this.fullContentRecorded = false;
+      this.fullContentPending = false;
+      // Each visit starts fresh, including after a file without highlighted content.
+      performance.clearMarks(REPO_BLOB_LOAD_START);
+      performance.clearMarks(REPO_BLOB_FIRST_HIGHLIGHTED_CONTENT);
+      performance.clearMarks(REPO_BLOB_FULL_HIGHLIGHTED_CONTENT);
+      performanceMarkAndMeasure({ mark: REPO_BLOB_LOAD_START, sync: true });
+    },
+    recordFirstContentRendered() {
+      if (this.firstContentRecorded) return;
+      this.firstContentRecorded = true;
+
+      performanceMarkAndMeasure({
+        mark: REPO_BLOB_FIRST_HIGHLIGHTED_CONTENT,
+        measures: [{ name: REPO_BLOB_FIRST_CONTENT, start: REPO_BLOB_LOAD_START }],
+        // Measure the DOM update before paint, rather than waiting for an animation frame.
+        sync: true,
+      });
+      if (this.fullContentPending) this.recordFullContentRendered();
+    },
+    // Chunks off screen still show raw text until they scroll into view.
+    // eslint-disable-next-line vue/no-unused-properties -- called by `highlightMixin` once the whole file is in `chunks`
+    onFullContentHighlighted() {
+      if (
+        this.fullContentRecorded ||
+        this.fullContentPending ||
+        this.isLoading ||
+        this.activeViewerType === RICH_BLOB_VIEWER ||
+        this.isTooLarge ||
+        !this.blobViewer
+      ) {
+        return;
+      }
+      // The asynchronous viewer may still be loading when the worker finishes.
+      if (this.firstContentRecorded) this.recordFullContentRendered();
+      else this.fullContentPending = true;
+    },
+    recordFullContentRendered() {
+      this.fullContentPending = false;
+      this.fullContentRecorded = true;
+
+      performanceMarkAndMeasure({
+        mark: REPO_BLOB_FULL_HIGHLIGHTED_CONTENT,
+        measures: [{ name: REPO_BLOB_FULL_CONTENT, start: REPO_BLOB_LOAD_START }],
+        sync: true,
+      });
+    },
+    onBreakpointChange() {
+      this.isPanelSmUp = PanelBreakpointInstance.isBreakpointUp('sm');
+    },
+    isExpandedInUrl() {
+      return this.$route?.query?.expanded === 'true';
+    },
+    renderBlob() {
+      if (this.isUnsupportedLanguage(this.blobInfo.language) && this.isTooLarge) return;
+      // Too-large LFS files are download-only, so don't fetch the LFS object
+      if (!this.isUsingLfs || !this.isTooLarge) {
+        this.initHighlightWorker(this.blobInfo, this.isUsingLfs);
+      }
+      if (this.isBlameAvailable) this.switchViewer(BLAME_VIEWER);
+      else this.switchViewer(this.viewerTypeFromUrl());
+    },
+    expandBlob() {
+      this.isExpanded = true;
+
+      // Supported languages are already highlighted, so only the viewer needs to update
+      if (this.isUnsupportedLanguage(this.blobInfo.language)) this.renderBlob();
+      else this.switchViewer(this.activeViewerType);
+    },
     onError() {
       this.useFallback = true;
       this.loadLegacyViewer();
@@ -315,6 +500,7 @@ export default {
       const newUrl = new URL(this.blobInfo.webPath, window.location.origin);
       newUrl.searchParams.set('format', 'json');
       newUrl.searchParams.set('viewer', type);
+      if (this.isExpanded) newUrl.searchParams.set('expanded', 'true');
       axios
         .get(newUrl.pathname + newUrl.search)
         .then(async ({ data: { html, binary } }) => {
@@ -332,15 +518,14 @@ export default {
             this.isRenderingLegacyTextViewer = false;
 
             if (type === SIMPLE_BLOB_VIEWER) {
-              new LineHighlighter(); // eslint-disable-line no-new
+              new LineHighlighter({ router: this.$router }); // eslint-disable-line no-new
             }
           });
 
           await this.$nextTick();
           handleLocationHash(); // Ensures that we scroll to the hash when async content is loaded
           if (type === SIMPLE_BLOB_VIEWER) {
-            // eslint-disable-next-line vue/custom-event-name-casing -- Global event bus event shared with code_navigation/diffs and bound to a Vuex action; renaming is out of scope
-            eventHub.$emit('showBlobInteractionZones', this.blobInfo.path);
+            eventHub.$emit('show-blob-interaction-zones', this.blobInfo.path);
           }
         })
         .catch(() => this.displayError())
@@ -351,6 +536,16 @@ export default {
     displayError() {
       createAlert({ message: __('An error occurred while loading the file. Please try again.') });
     },
+    reloadPage() {
+      refreshCurrentPage();
+    },
+    viewerTypeFromUrl() {
+      const useSimpleViewer =
+        this.$route?.query?.plain === '1' ||
+        getLocationHash()?.startsWith('L') ||
+        !this.hasRichViewer;
+      return useSimpleViewer ? SIMPLE_BLOB_VIEWER : RICH_BLOB_VIEWER;
+    },
     switchViewer(newViewer) {
       this.activeViewerType = newViewer || SIMPLE_BLOB_VIEWER;
 
@@ -359,11 +554,21 @@ export default {
       }
     },
     handleViewerChanged(newViewer) {
-      this.setShowBlame(false);
+      this.firstContentRecorded = true;
+      this.fullContentRecorded = true;
+      this.fullContentPending = false;
+      this.showBlame = false;
       this.switchViewer(newViewer);
       const plain = newViewer === SIMPLE_BLOB_VIEWER ? '1' : '0';
-      if (this.$route?.query?.plain === plain) return;
-      this.$router.push({ path: this.$route.path, query: { ...this.$route.query, plain } });
+      const { blame, ...queryWithoutBlame } = this.$route?.query || {};
+      // The URL already shows this viewer, for example when the header resyncs after Back
+      if (!blame && newViewer === this.viewerTypeFromUrl()) return;
+      this.$router.push({
+        path: this.$route.path,
+        query: { ...queryWithoutBlame, plain },
+        // A line hash forces the simple viewer on load, so drop it when switching to rich
+        hash: newViewer === SIMPLE_BLOB_VIEWER ? window.location.hash : '',
+      });
     },
     isIdeTarget(target) {
       return target === 'ide';
@@ -379,24 +584,26 @@ export default {
       const { ideEditPath, editBlobPath } = this.blobInfo;
       visitUrl(this.isIdeTarget(target) ? ideEditPath : editBlobPath);
     },
-    ...mapActions(useFileTreeBrowserVisibility, ['collapseForBlame']),
+    ...mapActions(useFileTreeBrowserVisibility, ['collapseForBlame', 'restoreAfterBlame']),
     onCopy() {
       // eslint-disable-next-line no-restricted-properties
       navigator.clipboard.writeText(this.blobInfo.rawTextBlob);
     },
     handleToggleBlame() {
+      this.firstContentRecorded = true;
+      this.fullContentRecorded = true;
+      this.fullContentPending = false;
       this.switchViewer(SIMPLE_BLOB_VIEWER);
 
-      if (this.$route?.query?.plain === '0') {
-        // If the user is not viewing plain code and clicks the blame button, we always want to show blame info
-        // For instance, when viewing the rendered version of a Markdown file
+      if (!this.showBlame) {
         this.setShowBlame(true);
       } else {
-        this.setShowBlame(!this.showBlame);
+        // Flipping showBlame makes blob_header emit viewer-changed;
+        // handleViewerChanged then owns the single navigation that strips the blame param
+        this.showBlame = false;
       }
     },
-    setShowBlame(showBlame) {
-      if (showBlame) this.collapseForBlame();
+    setShowBlame(showBlame, hash = window.location.hash) {
       this.showBlame = showBlame;
       const { blame, ...queryWithoutBlame } = this.$route?.query || {};
       const isAlreadySynced = showBlame ? blame === '1' : !blame;
@@ -408,29 +615,37 @@ export default {
       this.$router.push({
         path: this.$route.path,
         query,
-        hash: window.location.hash,
+        hash,
       });
     },
     activateInlineBlame(lineNumber) {
-      if (!this.showBlame) {
-        this.handleToggleBlame();
-      }
-      this.$router.replace({
-        ...this.$route,
-        hash: `#L${lineNumber}`,
-      });
+      this.switchViewer(SIMPLE_BLOB_VIEWER);
+      this.setShowBlame(true, `#L${lineNumber}`);
       this.$nextTick(() => {
         this.$refs.blobViewerComponent?.selectLine?.();
       });
     },
   },
+  emptySearchSvg,
 };
 </script>
 
 <template>
   <div class="gl-relative">
     <gl-loading-icon v-if="isLoading" size="sm" />
-    <div v-if="blobInfo && !isLoading" :class="{ 'gl-flex gl-gap-3': orbitPanelOpen }">
+    <gl-empty-state
+      v-else-if="!viewer"
+      :svg-path="$options.emptySearchSvg"
+      v-bind="emptyStateProps"
+    >
+      <!-- The viewer-less blob anomaly may be transient, so offer a reload instead of a link -->
+      <template v-if="!blobNotFound" #actions>
+        <gl-button variant="confirm" data-testid="reload-page-button" @click="reloadPage">
+          {{ __('Reload page') }}
+        </gl-button>
+      </template>
+    </gl-empty-state>
+    <div v-else :class="{ 'gl-flex gl-gap-3': orbitPanelOpen }">
       <div id="fileHolder" class="file-holder" :class="{ 'gl-min-w-0 gl-flex-1': orbitPanelOpen }">
         <blob-header
           is-blob-page
@@ -443,7 +658,7 @@ export default {
           :override-copy="true"
           :show-fork-suggestion="showSingleFileEditorForkSuggestion"
           :show-web-ide-fork-suggestion="showWebIdeForkSuggestion"
-          :show-blame-toggle="glFeatures.inlineBlame"
+          :show-blame-toggle="showBlameToggle"
           :show-blame-info="isBlameAvailable"
           :project-path="projectPath"
           :project-id="projectId"
@@ -460,11 +675,12 @@ export default {
             <gl-button
               v-if="isOrbitCodeIntelligenceAvailable && (blobViewer || legacyViewerLoaded)"
               v-gl-tooltip
+              data-testid="code-navigation-button"
               category="primary"
               variant="default"
               icon="code"
-              :aria-label="__('Code Navigation')"
-              :title="__('Code Navigation')"
+              :aria-label="__('Code navigation')"
+              :title="__('Code navigation')"
               @click="orbitPanelOpen = !orbitPanelOpen"
             />
           </template>
@@ -476,13 +692,13 @@ export default {
           :blob="blobInfo"
           :content="legacySimpleViewer"
           :is-raw-content="true"
-          :active-viewer="viewer"
+          :active-viewer="contentViewer"
           :should-preload-blame="shouldPreloadBlame"
-          :show-blame="showBlame && glFeatures.inlineBlame"
+          :show-blame="showBlame"
           :current-ref="currentRef"
           :loading="isLoadingLegacyViewer"
           :project-path="projectPath"
-          :data-loading="isRenderingLegacyTextViewer"
+          :class="{ 'is-loading': isRenderingLegacyTextViewer }"
         />
         <component
           :is="blobViewer"
@@ -490,12 +706,16 @@ export default {
           ref="blobViewerComponent"
           :blob="blobInfo"
           :chunks="chunks"
-          :show-blame="showBlame && glFeatures.inlineBlame"
+          :show-blame="showBlame"
           :project-path="projectPath"
           :current-ref="currentRef"
           :should-preload-blame="shouldPreloadBlame"
+          :can-expand="canExpand"
+          :is-line-too-long="isLineTooLong"
           class="blob-viewer"
           @error="onError"
+          @content-rendered="recordFirstContentRendered"
+          @expand="expandBlob"
         />
         <code-intelligence
           v-if="blobViewer || legacyViewerLoaded"

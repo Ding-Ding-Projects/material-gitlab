@@ -10,13 +10,10 @@ RSpec.describe 'shared/milestones/_milestone.html.haml' do
   let_it_be(:single_release) { create_list(:release, 1, project: project) }
   let_it_be(:milestone) { nil }
 
-  let(:more_text) { '1 more release' }
-
   before do
     stub_licensed_features(group_milestone_project_releases: true)
 
-    allow(view).to receive(:current_user).and_return(user)
-    allow(view).to receive(:milestone).and_return(milestone)
+    allow(view).to receive_messages(current_user: user, milestone: milestone)
   end
 
   context 'when a milestone is associated with 1 release' do

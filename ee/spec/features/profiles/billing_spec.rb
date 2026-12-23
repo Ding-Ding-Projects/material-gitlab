@@ -46,20 +46,20 @@ RSpec.describe 'Profiles > Billing', :js, feature_category: :subscription_manage
 
         expect(page).to have_content('Billing')
         expect(page).to have_content('View subscription details and manage billing for your groups')
-        expect(page).to have_selector('[data-testid="group-select"]')
+        expect(page).to have_css('[data-testid="group-select"]')
       end
 
       it 'does not have search settings field' do
         visit profile_billings_path
 
-        expect(page).not_to have_field(placeholder: SearchHelpers::INPUT_PLACEHOLDER)
+        expect(page).to have_no_field(placeholder: SearchHelpers::INPUT_PLACEHOLDER)
       end
 
       context "without a group" do
         it 'displays empty state when no group is selected' do
           visit profile_billings_path
 
-          expect(page).to have_selector('[data-testid="empty-state"]')
+          expect(page).to have_css('[data-testid="empty-state"]')
           expect(page).to have_content('To view subscription details and manage billing, select a group')
         end
       end
@@ -73,7 +73,7 @@ RSpec.describe 'Profiles > Billing', :js, feature_category: :subscription_manage
 
           visit profile_billings_path
 
-          expect(page).to have_selector('[data-testid="group-select"]')
+          expect(page).to have_css('[data-testid="group-select"]')
           expect(page).to have_content('View subscription details and manage billing')
         end
       end

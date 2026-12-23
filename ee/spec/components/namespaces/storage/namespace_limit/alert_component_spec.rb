@@ -72,12 +72,12 @@ RSpec.describe Namespaces::Storage::NamespaceLimit::AlertComponent, :saas_namesp
 
         it 'renders the alert title' do
           render_inline(component)
-          expect(page).to have_content(alert_title)
+          expect(page).to have_text(alert_title)
         end
 
         it 'renders the alert message' do
           render_inline(component)
-          expect(page).to have_content(alert_message_below_limit)
+          expect(page).to have_text(alert_message_below_limit)
         end
 
         it 'allows to dismiss alert' do
@@ -92,17 +92,17 @@ RSpec.describe Namespaces::Storage::NamespaceLimit::AlertComponent, :saas_namesp
 
         it 'renders the alert title' do
           render_inline(component)
-          expect(page).to have_content(alert_title_free_tier)
+          expect(page).to have_text(alert_title_free_tier)
         end
 
         it 'renders the alert message' do
           render_inline(component)
-          expect(page).to have_content(alert_message_above_limit_no_purchased_storage)
+          expect(page).to have_text(alert_message_above_limit_no_purchased_storage)
         end
 
         it 'does not allow to dismiss alert' do
           render_inline(component)
-          expect(page).not_to have_css("[data-testid='close-icon']")
+          expect(page).to have_no_css("[data-testid='close-icon']")
         end
       end
     end
@@ -116,12 +116,12 @@ RSpec.describe Namespaces::Storage::NamespaceLimit::AlertComponent, :saas_namesp
 
         it 'renders the alert title' do
           render_inline(component)
-          expect(page).to have_content(alert_title)
+          expect(page).to have_text(alert_title)
         end
 
         it 'renders the alert message' do
           render_inline(component)
-          expect(page).to have_content(alert_message_below_limit)
+          expect(page).to have_text(alert_message_below_limit)
         end
       end
 
@@ -131,13 +131,52 @@ RSpec.describe Namespaces::Storage::NamespaceLimit::AlertComponent, :saas_namesp
 
         it 'renders the alert title' do
           render_inline(component)
-          expect(page).to have_content(alert_title)
+          expect(page).to have_text(alert_title)
         end
 
         it 'renders the alert message' do
           render_inline(component)
-          expect(page).to have_content(alert_message_above_limit_with_purchased_storage)
+          expect(page).to have_text(alert_message_above_limit_with_purchased_storage)
         end
+      end
+    end
+
+    context 'when the group is billed through another top-level group' do
+      let(:nominated_group) { build_stubbed(:group, gitlab_subscription: build_stubbed(:gitlab_subscription)) }
+      let(:usage_ratio) { 1 }
+      let(:above_size_limit) { true }
+
+      before do
+        allow(group).to receive(:organization_billing_namespace).and_return(nominated_group)
+      end
+
+      it 'tells an owner who cannot buy storage for the nominated group to ask its owners' do
+        stub_ability(user, nominated_group, update_gitlab_subscription_storage: false, read_group_member: true)
+
+        render_inline(component)
+
+        expect(page).to have_text(alert_message_non_owner_copy)
+        expect(page).to have_link('owner role for this namespace',
+          href: Gitlab::Routing.url_helpers.group_group_members_path(nominated_group))
+      end
+
+      it 'links to the current group members when the user cannot see the nominated group members' do
+        stub_ability(user, nominated_group, update_gitlab_subscription_storage: false, read_group_member: false)
+
+        render_inline(component)
+
+        expect(page).to have_text(alert_message_non_owner_copy)
+        expect(page).to have_link('owner role for this namespace',
+          href: Gitlab::Routing.url_helpers.group_group_members_path(group))
+      end
+
+      it 'offers the purchase to someone who can buy storage for the nominated group' do
+        stub_ability(user, nominated_group, update_gitlab_subscription_storage: true)
+
+        render_inline(component)
+
+        expect(page).to have_text('To remove the read-only state manage your storage usage, or purchase more storage.')
+        expect(page).to have_no_text(alert_message_non_owner_copy)
       end
     end
 
@@ -148,7 +187,7 @@ RSpec.describe Namespaces::Storage::NamespaceLimit::AlertComponent, :saas_namesp
 
       it 'renders the title with the dashboard_limit' do
         render_inline(component)
-        expect(page).to have_content('5 GiB')
+        expect(page).to have_text('5 GiB')
       end
     end
   end
@@ -198,7 +237,7 @@ RSpec.describe Namespaces::Storage::NamespaceLimit::AlertComponent, :saas_namesp
       it 'renders the alert title' do
         render_inline(component)
 
-        expectation = should_render ? have_content(alert_title) : be_empty
+        expectation = should_render ? have_text(alert_title) : be_empty
         expect(page.text).to expectation
       end
     end
@@ -226,7 +265,7 @@ RSpec.describe Namespaces::Storage::NamespaceLimit::AlertComponent, :saas_namesp
 
         it 'does not render the alert' do
           render_inline(component)
-          expect(page).not_to have_content(alert_title)
+          expect(page).to have_no_text(alert_title)
         end
 
         context 'when the user is at least a guest of the project' do
@@ -236,7 +275,7 @@ RSpec.describe Namespaces::Storage::NamespaceLimit::AlertComponent, :saas_namesp
 
           it 'renders the alert' do
             render_inline(component)
-            expect(page).to have_content(alert_title)
+            expect(page).to have_text(alert_title)
           end
         end
       end
@@ -265,12 +304,12 @@ RSpec.describe Namespaces::Storage::NamespaceLimit::AlertComponent, :saas_namesp
 
       it 'renders the message' do
         render_inline(component)
-        expect(page).to have_content(alert_message_copy)
+        expect(page).to have_text(alert_message_copy)
       end
 
       it 'renders the non-owner copy' do
         render_inline(component)
-        expect(page).to have_content(alert_message_non_owner_copy)
+        expect(page).to have_text(alert_message_non_owner_copy)
       end
     end
   end

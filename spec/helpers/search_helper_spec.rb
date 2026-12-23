@@ -7,7 +7,6 @@ RSpec.describe SearchHelper, :with_current_organization, feature_category: :glob
   include BadgesHelper
 
   before do
-    stub_feature_flags(work_item_legacy_url: true)
     # create the AI settings row up front to prevent N+1
     Ai::Setting.for_organization(current_organization) if Gitlab.ee?
   end
@@ -30,6 +29,8 @@ RSpec.describe SearchHelper, :with_current_organization, feature_category: :glob
 
     context "with a standard user" do
       let_it_be(:user) { create(:user) }
+      let_it_be(:user_group) { create(:group, owners: user) }
+      let_it_be(:project1) { create(:project, namespace: user.namespace) }
 
       before do
         allow(self).to receive(:current_user).and_return(user)
@@ -52,7 +53,6 @@ RSpec.describe SearchHelper, :with_current_organization, feature_category: :glob
       end
 
       it "includes the user's groups" do
-        create(:group).add_owner(user)
         expect(search_autocomplete_opts("gro").size).to eq(1)
       end
 
@@ -62,8 +62,7 @@ RSpec.describe SearchHelper, :with_current_organization, feature_category: :glob
       end
 
       it "includes the user's projects" do
-        project = create(:project, namespace: create(:namespace, owner: user))
-        expect(search_autocomplete_opts(project.name).size).to eq(1)
+        expect(search_autocomplete_opts(project1.name).size).to eq(1)
       end
 
       shared_examples 'for users' do
@@ -184,14 +183,12 @@ RSpec.describe SearchHelper, :with_current_organization, feature_category: :glob
       include_examples 'for users'
 
       it "includes the required project attrs" do
-        project = create(:project, namespace: create(:namespace, owner: user))
-        result = search_autocomplete_opts(project.name).first
+        result = search_autocomplete_opts(project1.name).first
 
         expect(result.keys).to match_array(%i[category id value label url avatar_url])
       end
 
       it "includes the required group attrs" do
-        create(:group).add_owner(user)
         result = search_autocomplete_opts("gro").first
 
         expect(result.keys).to match_array(%i[category id value label url avatar_url])
@@ -202,7 +199,6 @@ RSpec.describe SearchHelper, :with_current_organization, feature_category: :glob
         let(:recent_merge_requests) { instance_double(::Gitlab::Search::RecentMergeRequests) }
         let(:recent_wiki_pages) { instance_double(::Gitlab::Search::RecentWikiPages) }
 
-        let_it_be(:project1) { create(:project, namespace: user.namespace) }
         let_it_be(:project2) { create(:project) }
 
         shared_examples 'recently viewed work items or issues' do
@@ -217,7 +213,7 @@ RSpec.describe SearchHelper, :with_current_organization, feature_category: :glob
             issue1 = create(:issue, title: 'issue 1', project: project)
             issue2 = create(:issue, title: 'issue 2', project: project2)
 
-            expect(recent_items_class).to receive(:new).with(user: user).and_return(recent_items)
+            expect(recent_items_class).to receive(:new).with(user: user, organization_id: nil).and_return(recent_items)
             expect(recent_items).to receive(:search).with(search_term)
               .and_return(Issue.id_in_ordered([issue1.id, issue2.id]))
 
@@ -250,7 +246,7 @@ RSpec.describe SearchHelper, :with_current_organization, feature_category: :glob
           end
 
           it 'includes the users recently viewed items with the exact same name', :aggregate_failures do
-            expect(recent_items_class).to receive(:new).with(user: user).and_return(recent_items)
+            expect(recent_items_class).to receive(:new).with(user: user, organization_id: nil).and_return(recent_items)
             project3 = create(:project, :with_avatar, namespace: user.namespace)
             issue1 = create(:issue, title: 'issue same_name', project: project3)
             issue2 = create(:issue, title: 'issue same_name', project: project2)
@@ -284,7 +280,7 @@ RSpec.describe SearchHelper, :with_current_organization, feature_category: :glob
             issue2 = create(:issue, title: 'issue 2', project: project2)
             issue_ids = [issue1.id, issue2.id]
 
-            allow(recent_items_class).to receive(:new).with(user: user).and_return(recent_items)
+            allow(recent_items_class).to receive(:new).with(user: user, organization_id: nil).and_return(recent_items)
             search_result = Issue.id_in_ordered(issue_ids)
             search_result = search_result.preload_namespace.preload_routables
             expect(recent_items).to receive(:search).with(search_term).and_return(search_result)
@@ -307,12 +303,11 @@ RSpec.describe SearchHelper, :with_current_organization, feature_category: :glob
         it_behaves_like 'recently viewed work items or issues'
 
         it 'builds URLs using work_item_path helper for issues', :aggregate_failures do
-          project = create(:project, :with_avatar)
-          project.add_developer(user)
-          issue = create(:issue, title: 'test work item', project: project)
+          issue = create(:issue, title: 'test work item', project: project1)
 
           recent_work_items = instance_double(::Gitlab::Search::RecentWorkItems)
-          expect(::Gitlab::Search::RecentWorkItems).to receive(:new).with(user: user).and_return(recent_work_items)
+          expect(::Gitlab::Search::RecentWorkItems).to receive(:new).with(user: user, organization_id: nil)
+            .and_return(recent_work_items)
           expect(recent_work_items).to receive(:search).with(search_term).and_return(Issue.id_in_ordered([issue.id]))
 
           expected_url = work_item_path(issue)
@@ -322,17 +317,16 @@ RSpec.describe SearchHelper, :with_current_organization, feature_category: :glob
           work_item_result = results.find { |r| r[:category] == 'Recent work items' }
           expect(work_item_result).to be_present
           expect(work_item_result[:url]).to eq(expected_url)
-          expect(work_item_result[:url]).to include(project.full_path)
+          expect(work_item_result[:url]).to include(project1.full_path)
           expect(work_item_result[:url]).to match(%r{/-/(issues|work_items)/\d+})
         end
 
         it 'builds URLs using work_item_path helper for work items', :aggregate_failures do
-          project = create(:project, :with_avatar)
-          project.add_developer(user)
-          work_item = create(:work_item, project: project, title: 'test work item')
+          work_item = create(:work_item, project: project1, title: 'test work item')
 
           recent_work_items = instance_double(::Gitlab::Search::RecentWorkItems)
-          expect(::Gitlab::Search::RecentWorkItems).to receive(:new).with(user: user).and_return(recent_work_items)
+          expect(::Gitlab::Search::RecentWorkItems).to receive(:new).with(user: user, organization_id: nil)
+            .and_return(recent_work_items)
           expect(recent_work_items).to receive(:search).with(search_term).and_return(Issue.id_in_ordered([work_item.id]))
 
           expected_url = work_item_path(work_item)
@@ -342,45 +336,12 @@ RSpec.describe SearchHelper, :with_current_organization, feature_category: :glob
           work_item_result = results.find { |r| r[:category] == 'Recent work items' }
           expect(work_item_result).to be_present
           expect(work_item_result[:url]).to eq(expected_url)
-          expect(work_item_result[:url]).to include(project.full_path)
+          expect(work_item_result[:url]).to include(project1.full_path)
           expect(work_item_result[:url]).to match(%r{/-/(issues|work_items)/\d+})
         end
 
-        it 'includes the users recently viewed merge requests', :aggregate_failures do
-          expect(::Gitlab::Search::RecentMergeRequests).to receive(:new).with(user: user)
-            .and_return(recent_merge_requests)
-
-          merge_request1 = create(:merge_request, :unique_branches,
-            title: 'Merge request 1', target_project: project1, source_project: project1)
-          merge_request2 = create(:merge_request, :unique_branches,
-            title: 'Merge request 2', target_project: project2, source_project: project2)
-
-          expect(recent_merge_requests).to receive(:search).with(search_term)
-            .and_return(MergeRequest.id_in_ordered([merge_request1.id, merge_request2.id]))
-
-          results = search_autocomplete_opts(search_term)
-
-          expect(results.count).to eq(2)
-
-          expect(results[0]).to include({
-            category: 'Recent merge requests',
-            id: merge_request1.id,
-            label: 'Merge request 1',
-            url: Gitlab::Routing.url_helpers.project_merge_request_path(merge_request1.project, merge_request1),
-            avatar_url: '' # This project didn't have an avatar so set this to ''
-          })
-
-          expect(results[1]).to include({
-            category: 'Recent merge requests',
-            id: merge_request2.id,
-            label: 'Merge request 2',
-            url: Gitlab::Routing.url_helpers.project_merge_request_path(merge_request2.project, merge_request2),
-            avatar_url: '' # This project didn't have an avatar so set this to ''
-          })
-        end
-
         it 'includes the users recently viewed wiki pages', :aggregate_failures do
-          expect(::Gitlab::Search::RecentWikiPages).to receive(:new).with(user: user)
+          expect(::Gitlab::Search::RecentWikiPages).to receive(:new).with(user: user, organization_id: nil)
             .and_return(recent_wiki_pages)
 
           wiki_page_meta1 = create(:wiki_page_meta, title: 'Wiki page 1', project: project1,
@@ -410,25 +371,126 @@ RSpec.describe SearchHelper, :with_current_organization, feature_category: :glob
           })
         end
 
-        it 'does not have an N+1 for recently viewed merge_requests' do
-          merge_request1 = create(:merge_request, :unique_branches,
-            title: 'Merge request 1', target_project: project1, source_project: project1)
-          merge_request2 = create(:merge_request, :unique_branches,
-            title: 'Merge request 2', target_project: project2, source_project: project2)
-          merge_request_ids = [merge_request1.id, merge_request2.id]
+        context 'with organization isolation', :clean_gitlab_redis_shared_state do
+          let_it_be_with_reload(:organization) { create(:organization) }
+          let_it_be(:other_organization) { create(:organization) }
+          let_it_be(:org_user) { create(:user, organization: organization) }
+          let_it_be(:org_project) { create(:project, :public, organization: organization) }
+          let_it_be(:other_project) { create(:project, :public, organization: other_organization) }
+          let_it_be(:wiki_page_meta) do
+            create(:wiki_page_meta, title: 'Wiki page', project: org_project, canonical_slug: 'wiki-page')
+          end
 
-          expect(::Gitlab::Search::RecentMergeRequests).to receive(:new).with(user: user)
-            .and_return(recent_merge_requests).twice
-          expect(recent_merge_requests).to receive(:search).with(search_term)
-            .and_return(MergeRequest.id_in_ordered(merge_request_ids))
+          let_it_be(:other_wiki_page_meta) do
+            create(:wiki_page_meta, title: 'Other wiki page', project: other_project, canonical_slug: 'other-wiki-page')
+          end
 
-          control = ActiveRecord::QueryRecorder.new(skip_cached: true) { search_autocomplete_opts(search_term) }
+          let_it_be(:merge_request) do
+            create(:merge_request, :unique_branches, title: 'Wiki merge request', source_project: org_project)
+          end
 
-          merge_request_ids += create_list(:merge_request, 3, :unique_branches).map(&:id)
-          expect(recent_merge_requests).to receive(:search).with(search_term)
-            .and_return(MergeRequest.id_in_ordered(merge_request_ids))
+          let_it_be(:other_merge_request) do
+            create(:merge_request, :unique_branches, title: 'Other wiki merge request', source_project: other_project)
+          end
 
-          expect { search_autocomplete_opts(search_term) }.to issue_same_number_of_queries_as(control).allow_skip_cache_inconsistency
+          let_it_be(:work_item) { create(:work_item, title: 'Wiki work item', project: org_project) }
+          let_it_be(:other_work_item) { create(:work_item, title: 'Other wiki work item', project: other_project) }
+
+          let(:user) { org_user }
+          let(:current_organization) { organization }
+
+          subject(:result_ids) do
+            search_autocomplete_opts('wiki').group_by { |result| result[:category] }
+              .transform_values { |results| results.pluck(:id) }
+          end
+
+          before do
+            ::Gitlab::Search::RecentWikiPages.new(user: org_user).log_view(wiki_page_meta)
+            ::Gitlab::Search::RecentWikiPages.new(user: org_user).log_view(other_wiki_page_meta)
+            ::Gitlab::Search::RecentMergeRequests.new(user: org_user).log_view(merge_request)
+            ::Gitlab::Search::RecentMergeRequests.new(user: org_user).log_view(other_merge_request)
+            ::Gitlab::Search::RecentWorkItems.new(user: org_user).log_view(work_item)
+            ::Gitlab::Search::RecentWorkItems.new(user: org_user).log_view(other_work_item)
+          end
+
+          context 'when the current organization is isolated' do
+            include_context 'with an isolated current organization'
+
+            it 'returns only recent items from the current organization', :aggregate_failures do
+              expect(result_ids['Recent wiki pages']).to contain_exactly(wiki_page_meta.id)
+              expect(result_ids['Recent merge requests']).to contain_exactly(merge_request.id)
+              expect(result_ids['Recent work items']).to contain_exactly(work_item.id)
+            end
+          end
+
+          context 'when the current organization is not isolated' do
+            before do
+              stub_current_data_context(organization: organization)
+            end
+
+            it 'returns recent items from all organizations', :aggregate_failures do
+              expect(result_ids['Recent wiki pages']).to contain_exactly(wiki_page_meta.id, other_wiki_page_meta.id)
+              expect(result_ids['Recent merge requests']).to contain_exactly(merge_request.id, other_merge_request.id)
+              expect(result_ids['Recent work items']).to contain_exactly(work_item.id, other_work_item.id)
+            end
+          end
+        end
+
+        context 'with recently viewed merge requests' do
+          let_it_be(:merge_request1) do
+            create(:merge_request, :unique_branches,
+              title: 'Merge request 1', target_project: project1, source_project: project1)
+          end
+
+          let_it_be(:merge_request2) do
+            create(:merge_request, :unique_branches,
+              title: 'Merge request 2', target_project: project2, source_project: project2)
+          end
+
+          it 'includes the users recently viewed merge requests', :aggregate_failures do
+            expect(::Gitlab::Search::RecentMergeRequests).to receive(:new).with(user: user, organization_id: nil)
+              .and_return(recent_merge_requests)
+
+            expect(recent_merge_requests).to receive(:search).with(search_term)
+              .and_return(MergeRequest.id_in_ordered([merge_request1.id, merge_request2.id]))
+
+            results = search_autocomplete_opts(search_term)
+
+            expect(results.count).to eq(2)
+
+            expect(results[0]).to include({
+              category: 'Recent merge requests',
+              id: merge_request1.id,
+              label: 'Merge request 1',
+              url: Gitlab::Routing.url_helpers.project_merge_request_path(merge_request1.project, merge_request1),
+              avatar_url: '' # This project didn't have an avatar so set this to ''
+            })
+
+            expect(results[1]).to include({
+              category: 'Recent merge requests',
+              id: merge_request2.id,
+              label: 'Merge request 2',
+              url: Gitlab::Routing.url_helpers.project_merge_request_path(merge_request2.project, merge_request2),
+              avatar_url: '' # This project didn't have an avatar so set this to ''
+            })
+          end
+
+          it 'does not have an N+1 for recently viewed merge_requests' do
+            merge_request_ids = [merge_request1.id, merge_request2.id]
+
+            expect(::Gitlab::Search::RecentMergeRequests).to receive(:new).with(user: user, organization_id: nil)
+              .and_return(recent_merge_requests).twice
+            expect(recent_merge_requests).to receive(:search).with(search_term)
+              .and_return(MergeRequest.id_in_ordered(merge_request_ids))
+
+            control = ActiveRecord::QueryRecorder.new(skip_cached: true) { search_autocomplete_opts(search_term) }
+
+            merge_request_ids += create_list(:merge_request, 3, :unique_branches).map(&:id)
+            expect(recent_merge_requests).to receive(:search).with(search_term)
+              .and_return(MergeRequest.id_in_ordered(merge_request_ids))
+
+            expect { search_autocomplete_opts(search_term) }.to issue_same_number_of_queries_as(control).allow_skip_cache_inconsistency
+          end
         end
       end
 
@@ -438,7 +500,7 @@ RSpec.describe SearchHelper, :with_current_organization, feature_category: :glob
       end
 
       context "with a current project" do
-        let(:project) { create(:project, :small_repo) }
+        let_it_be(:project) { create(:project, :small_repo) }
 
         before do
           @project = project
@@ -474,7 +536,7 @@ RSpec.describe SearchHelper, :with_current_organization, feature_category: :glob
         end
 
         context 'when user has project access' do
-          let(:project) { create(:project, namespace: user.namespace) }
+          let_it_be(:project) { create(:project, namespace: user.namespace) }
 
           before do
             @project = project
@@ -543,15 +605,10 @@ RSpec.describe SearchHelper, :with_current_organization, feature_category: :glob
     using RSpec::Parameterized::TableSyntax
 
     let_it_be(:user) { create(:user, name: 'User') }
-    let_it_be(:group) { create(:group, name: 'Group') }
-    let_it_be(:project) { create(:project, name: 'Project') }
+    let_it_be(:group) { create(:group, name: 'Group', owners: user) }
+    let_it_be(:project) { create(:project, name: 'Project', owners: user) }
     let_it_be(:issue) { create(:issue, project: project) }
     let(:issue_iid) { "\##{issue.iid}" }
-
-    before_all do
-      group.add_owner(user)
-      project.add_owner(user)
-    end
 
     before do
       allow(self).to receive(:current_user).and_return(user)
@@ -612,12 +669,8 @@ RSpec.describe SearchHelper, :with_current_organization, feature_category: :glob
     using RSpec::Parameterized::TableSyntax
 
     let_it_be(:user) { create(:user, name: 'Searched') }
-    let_it_be(:project) { create(:project, name: 'Searched') }
+    let_it_be(:project) { create(:project, name: 'Searched', developers: user) }
     let_it_be(:issue) { create(:issue, title: 'Searched', project: project) }
-
-    before_all do
-      project.add_developer(user)
-    end
 
     before do
       allow(self).to receive(:current_user).and_return(user)
@@ -914,7 +967,7 @@ RSpec.describe SearchHelper, :with_current_organization, feature_category: :glob
   describe '#repository_ref' do
     using RSpec::Parameterized::TableSyntax
 
-    let_it_be(:project) { create(:project) }
+    let(:project) { build_stubbed(:project) }
     let(:default_branch) { project.default_branch }
     let(:params) { { repository_ref: ref, project_id: project_id } }
 
@@ -1264,7 +1317,7 @@ RSpec.describe SearchHelper, :with_current_organization, feature_category: :glob
 
       it 'returns items in order' do
         expect(Gitlab::Json.safe_parse(search_navigation_json).keys)
-          .to eq(%w[projects blobs work_items merge_requests wiki_blobs commits notes milestones users snippet_titles])
+          .to eq(%w[projects groups blobs work_items merge_requests wiki_blobs commits notes milestones users snippet_titles])
       end
     end
   end
@@ -1281,30 +1334,30 @@ RSpec.describe SearchHelper, :with_current_organization, feature_category: :glob
       end
 
       with_them do
-        it 'converts correctly' do
-          search_results = double
-          @timeout = false
-          @scope = active_scope
-          @search_results = search_results
-          dummy_count = 1000
-          allow(self).to receive(:search_path).with(any_args).and_return("link test")
-
-          allow(search_results).to receive(:formatted_count).with(scope).and_return(dummy_count)
-          allow(self).to receive(:search_count_path).with(any_args).and_return("test count link")
-
-          current_scope = scope == active_scope
-
-          expected = {
+        let(:dummy_count) { 1000 }
+        let(:current_scope) { scope == active_scope }
+        let(:expected) do
+          {
             label: label,
             scope: scope,
             data: data,
             link: "link test",
             active: current_scope
-          }
+          }.tap { |result| result[:count] = dummy_count if current_scope }
+        end
 
-          expected[:count] = dummy_count if current_scope
-          expected[:count_link] = "test count link" unless current_scope
+        before do
+          search_results = double
+          @timeout = false
+          @scope = active_scope
+          @search_results = search_results
+          allow(self).to receive(:current_user).and_return(nil)
+          allow(self).to receive(:search_path).with(any_args).and_return("link test")
 
+          allow(search_results).to receive(:formatted_count).with(scope).and_return(dummy_count)
+        end
+
+        it 'converts correctly' do
           expect(search_filter_link_json(scope, label, data, search, nil)).to eq(expected)
         end
       end
@@ -1312,7 +1365,7 @@ RSpec.describe SearchHelper, :with_current_organization, feature_category: :glob
   end
 
   describe '#wiki_blob_link' do
-    let_it_be(:project) { create :project, :wiki_repo }
+    let(:project) { build_stubbed(:project) }
     let(:wiki_blob) do
       Gitlab::Search::FoundBlob.new(path: 'test', basename: 'test', ref: 'master',
         data: 'foo', startline: 2, project: project, project_id: project.id)
@@ -1492,6 +1545,10 @@ RSpec.describe SearchHelper, :with_current_organization, feature_category: :glob
     context 'with positive conditions' do
       let(:parse) { parse_navigation(navigation) }
 
+      before do
+        allow(self).to receive(:current_user).and_return(nil)
+      end
+
       it 'includes items where condition is true' do
         expect(parse.keys).to include(:projects, :blobs, :epics, :issues, :merge_requests, :wiki_blobs, :commits,
           :notes, :milestones, :users)
@@ -1507,7 +1564,6 @@ RSpec.describe SearchHelper, :with_current_organization, feature_category: :glob
           label: "Projects",
           data: { testid: "projects-tab" },
           active: false,
-          count_link: "/search/count?scope=projects",
           link: "/search?scope=projects"
         )
       end
@@ -1672,7 +1728,7 @@ RSpec.describe SearchHelper, :with_current_organization, feature_category: :glob
         types = helper.work_item_types_for_filter
         type_names = types.pluck(:name)
 
-        # Epic should not be available for projects in FOSS (project_epics_enabled? is not defined)
+        # Epic should not be available for projects in FOSS (only EE enables epics for projects)
         expect(type_names).not_to include('epic')
       end
 
@@ -1710,6 +1766,52 @@ RSpec.describe SearchHelper, :with_current_organization, feature_category: :glob
 
         # Epic should be available for groups
         expect(type_names).to include('epic')
+      end
+    end
+  end
+
+  describe '#search_result_tracking_attrs' do
+    before do
+      helper.instance_variable_set(:@scope, 'issues')
+    end
+
+    context 'when the controller minted a search request ID' do
+      let(:search_request_id) { '11111111-2222-3333-4444-555555555555' }
+
+      before do
+        helper.instance_variable_set(:@search_request_id, search_request_id)
+      end
+
+      it 'includes the join key in event_property' do
+        attrs = helper.search_result_tracking_attrs(3)
+
+        expect(attrs).to eq(
+          event_tracking: 'click_search_result',
+          event_label: 'issues',
+          event_value: 3,
+          event_property: search_request_id
+        )
+      end
+
+      it 'uses the same join key for every result on the page' do
+        first = helper.search_result_tracking_attrs(1)
+        second = helper.search_result_tracking_attrs(2)
+
+        expect(first[:event_property]).to eq(search_request_id)
+        expect(second[:event_property]).to eq(search_request_id)
+      end
+    end
+
+    context 'when no search request ID was minted' do
+      it 'omits event_property' do
+        attrs = helper.search_result_tracking_attrs(3)
+
+        expect(attrs.keys).to eq(%i[event_tracking event_label event_value])
+        expect(attrs).to eq(
+          event_tracking: 'click_search_result',
+          event_label: 'issues',
+          event_value: 3
+        )
       end
     end
   end

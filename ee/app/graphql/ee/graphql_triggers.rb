@@ -45,9 +45,17 @@ module EE
         ::GitlabSchema.subscriptions.trigger(:issuable_epic_updated, { issuable_id: issuable.to_gid }, issuable)
       end
 
-      def self.workflow_events_updated(checkpoint)
-        ::GitlabSchema.subscriptions.trigger(:workflow_events_updated, { workflow_id: checkpoint.workflow.to_gid },
-          checkpoint)
+      def self.merge_request_ai_suggested_reviewers_updated(merge_request)
+        ::GitlabSchema.subscriptions.trigger(
+          :merge_request_ai_suggested_reviewers_updated, { issuable_id: merge_request.to_gid }, merge_request
+        )
+      end
+
+      # Takes a checkpoint, or the workflow itself when it has no checkpoint to publish yet.
+      def self.workflow_events_updated(event)
+        workflow = event.is_a?(::Ai::DuoWorkflows::Workflow) ? event : event.workflow
+
+        ::GitlabSchema.subscriptions.trigger(:workflow_events_updated, { workflow_id: workflow.to_gid }, event)
       end
 
       def self.security_policy_project_created(container, status, security_policy_project, errors)
@@ -108,6 +116,16 @@ module EE
         )
       end
 
+      # Pushes the service of a finished deployment, keyed by environment so the
+      # deployed applications table on the environment page updates live.
+      def self.cd_environment_service_updated(deployment)
+        ::GitlabSchema.subscriptions.trigger(
+          :cd_environment_service_updated,
+          { environment_id: deployment.rollout_environment.environment.to_gid },
+          deployment.service
+        )
+      end
+
       # Pushes a deployment whose state changed, keyed by application so the
       # deployment status (for example, the rollout environment's stage dot) updates live.
       def self.cd_deployment_updated(deployment)
@@ -115,6 +133,32 @@ module EE
           :cd_deployment_updated,
           { application_id: deployment.service.application.to_gid },
           deployment
+        )
+      end
+
+      def self.cd_rollout_step_updated(step)
+        ::GitlabSchema.subscriptions.trigger(
+          :cd_rollout_step_updated,
+          { rollout_id: step.rollout.to_gid },
+          step
+        )
+      end
+
+      def self.cd_rollout_gate_updated(rollout)
+        ::GitlabSchema.subscriptions.trigger(
+          :cd_rollout_gate_updated,
+          { rollout_id: rollout.to_gid },
+          rollout
+        )
+      end
+
+      # Pushes a version set (release) whose derived status changed, keyed by
+      # application so the releases list (application.versionSets) updates live.
+      def self.cd_version_set_updated(version_set)
+        ::GitlabSchema.subscriptions.trigger(
+          :cd_version_set_updated,
+          { application_id: version_set.application.to_gid },
+          version_set
         )
       end
     end

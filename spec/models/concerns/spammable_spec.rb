@@ -127,6 +127,20 @@ RSpec.describe Spammable, feature_category: :instance_resiliency do
         end
       end
 
+      context 'when the spam check was throttled' do
+        subject do
+          issue.tap do |i|
+            i.spam_check_throttled = true
+            i.needs_recaptcha!
+            i.invalidate_if_spam
+          end
+        end
+
+        it 'has a rate limit error instead of a spam error' do
+          expect(subject.errors.messages[:base]).to contain_exactly(/too many changes were made in a short time/)
+        end
+      end
+
       context 'when the model is not spam nor needs recaptcha' do
         subject { invalidate_if_spam }
 
@@ -271,9 +285,23 @@ RSpec.describe Spammable, feature_category: :instance_resiliency do
         allow(issue).to receive(:submittable_as_spam?).and_return(true)
       end
 
-      it 'tests if the user can submit spam' do
-        expect(issue.submittable_as_spam_by?(admin)).to be(true)
+      context 'when admin mode is enabled', :enable_admin_mode do
+        it 'allows an admin' do
+          expect(issue.submittable_as_spam_by?(admin)).to be(true)
+        end
+      end
+
+      context 'when admin mode is disabled' do
+        it 'does not allow an admin' do
+          expect(issue.submittable_as_spam_by?(admin)).to be(false)
+        end
+      end
+
+      it 'does not allow a regular user' do
         expect(issue.submittable_as_spam_by?(user)).to be(false)
+      end
+
+      it 'does not allow an anonymous user' do
         expect(issue.submittable_as_spam_by?(nil)).to be_nil
       end
     end

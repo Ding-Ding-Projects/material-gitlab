@@ -1,4 +1,5 @@
 # frozen_string_literal: true
+
 module Groups
   class TwoFactorAuthsController < Groups::ApplicationController
     before_action :authorize_admin_group!
@@ -26,7 +27,7 @@ module Groups
     private
 
     def set_user
-      @user = User.find(params[:user_id])
+      @user = User.find(params.permit(:user_id)[:user_id])
     end
   end
 end

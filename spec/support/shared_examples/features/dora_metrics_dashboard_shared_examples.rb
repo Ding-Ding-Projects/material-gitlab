@@ -5,7 +5,7 @@ RSpec.shared_examples 'DORA metrics analytics renders as an analytics dashboard'
 
   it 'renders DORA metrics analytics page correctly' do
     expect(find_by_testid('analytics-dashboard')).to be_visible
-    expect(page).not_to have_selector(dashboard_list_item_testid)
+    expect(page).to have_no_css(dashboard_list_item_testid)
     expect(page).to have_text _('DORA metrics analytics')
     expect(page).to have_text _("View current DORA metric performance and historical trends " \
       "to analyze DevOps efficiency over time.")
@@ -88,7 +88,7 @@ RSpec.shared_examples 'renders DORA metrics time series charts' do |days_back: 1
 
       expect(panel).to be_visible
       expect(panel).to have_text title
-      expect(panel).to have_selector("[data-testid='dashboard-visualization-line-chart']")
+      expect(panel).to have_css("[data-testid='dashboard-visualization-line-chart']")
 
       within_testid(panel_selector) do
         expect(find_by_testid('gl-chart-legend')).to have_text expected_legend

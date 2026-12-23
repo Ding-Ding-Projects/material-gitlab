@@ -7,6 +7,7 @@ module Gitlab
       MAPPING = {
         artifacts: ::Gitlab::Cleanup::RemoteArtifacts,
         ci_secure_files: ::Gitlab::Cleanup::RemoteCiSecureFiles,
+        lfs: ::Gitlab::Cleanup::RemoteLfsObjects,
         uploads: ::Gitlab::Cleanup::RemoteUploads
       }.freeze
 

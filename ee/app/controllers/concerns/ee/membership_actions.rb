@@ -14,9 +14,7 @@ module EE
     def update_success_response(result)
       response_data = {}
       response_data = super if result[:members].present?
-      if result[:members_queued_for_approval].present?
-        response_data[:enqueued] = true
-      end
+      response_data[:enqueued] = true if result[:members_queued_for_approval].present?
       # Add in the seat usage info, frontend needs this to update the "is using seat" badge.
       member = result[:members]&.first
       if member.present?

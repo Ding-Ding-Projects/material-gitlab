@@ -75,9 +75,7 @@ class DastSiteProfile < ::SecApplicationRecord
 
       optional_variables.each do |o_v|
         # Ignore any optional variables that are already defined in variables
-        unless variables_keys.include?(o_v["variable"])
-          variables.append(key: o_v["variable"], value: o_v["value"])
-        end
+        variables.append(key: o_v["variable"], value: o_v["value"]) unless variables_keys.include?(o_v["variable"])
       end
     end
 
@@ -91,9 +89,7 @@ class DastSiteProfile < ::SecApplicationRecord
 
     collection.concat(secret_variables).tap do |variables|
       API_SECRETS_KEYS.each do |key|
-        if variables[key]
-          variables.append(api_secret_variable(key, variables[key]))
-        end
+        variables.append(api_secret_variable(key, variables[key])) if variables[key]
       end
     end
   end
@@ -123,7 +119,7 @@ class DastSiteProfile < ::SecApplicationRecord
   def can_edit_profile?(user)
     can_edit = true
     ::Dast::ProfilesFinder.new(site_profile_id: id, with_project: true).execute.find_each do |profile|
-      unless user.can?(:update_on_demand_dast_scan, profile)
+      unless Ability.allowed?(user, :update_on_demand_dast_scan, profile)
         can_edit = false
         break
       end
@@ -139,9 +135,7 @@ class DastSiteProfile < ::SecApplicationRecord
   end
 
   def dast_site_project_id_fk
-    unless project_id == dast_site&.project_id
-      errors.add(:project_id, _('does not match dast_site.project'))
-    end
+    errors.add(:project_id, _('does not match dast_site.project')) unless project_id == dast_site&.project_id
   end
 
   def excluded_urls_contains_valid_urls
@@ -163,7 +157,7 @@ class DastSiteProfile < ::SecApplicationRecord
 
     return if invalid.empty?
 
-    errors.add(:excluded_urls, message % { urls: invalid.join(', ') })
+    errors.add(:excluded_urls, format(message, urls: invalid.join(', ')))
   end
 
   def ensure_scan_file_path
@@ -177,7 +171,7 @@ class DastSiteProfile < ::SecApplicationRecord
   def scan_file_path_contains_valid_url
     return if scan_file_path.blank? || scan_method_graphql? || Gitlab::UrlSanitizer.valid?(scan_file_path)
 
-    errors.add(:base, _('%{key} is not a valid URL.') % { key: scan_file_path_error_message })
+    errors.add(:base, format(_('%{key} is not a valid URL.'), key: scan_file_path_error_message))
   end
 
   def scan_file_path_error_message

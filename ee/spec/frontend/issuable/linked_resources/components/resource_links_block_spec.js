@@ -120,20 +120,27 @@ describe('ResourceLinksBlock', () => {
       mountComponent();
     });
 
-    it('should show the form when add button is clicked', async () => {
-      await openForm();
+    describe('when add button is clicked', () => {
+      beforeEach(async () => {
+        await openForm();
+      });
 
-      expect(resourceLinkForm().exists()).toBe(true);
-      expect(resourceLinkForm().props('isSubmitting')).toBe(false);
+      it('should show the form', () => {
+        expect(resourceLinkForm().exists()).toBe(true);
+        expect(resourceLinkForm().props('isSubmitting')).toBe(false);
+      });
     });
 
-    it('should hide the form when the hide event is emitted', async () => {
-      // open the form
-      await openForm();
+    describe('when the hide event is emitted', () => {
+      beforeEach(async () => {
+        await openForm();
 
-      await resourceLinkForm().vm.$emit('add-issuable-resource-link-form-cancel');
+        await resourceLinkForm().vm.$emit('add-issuable-resource-link-form-cancel');
+      });
 
-      expect(resourceLinkForm().exists()).toBe(false);
+      it('should hide the form', () => {
+        expect(resourceLinkForm().exists()).toBe(false);
+      });
     });
   });
 
@@ -216,49 +223,61 @@ describe('ResourceLinksBlock', () => {
   });
 
   describe('delete mutation', () => {
-    it('should delete when button is clicked and update list', async () => {
-      const expectedVars = { input: { id: mockResourceLinks[0].id } };
+    describe('when the delete button is clicked', () => {
+      beforeEach(async () => {
+        mountComponent(createMockApolloDeleteProvider(), mockResourceLinks);
 
-      mountComponent(createMockApolloDeleteProvider(), mockResourceLinks);
+        await waitForPromises();
+        await clickFirstDeleteButton();
+      });
 
-      await waitForPromises();
-      await clickFirstDeleteButton();
+      it('should delete and update the list', () => {
+        const expectedVars = { input: { id: mockResourceLinks[0].id } };
 
-      expect(deleteResponse).toHaveBeenCalledWith(expectedVars);
-      expect(findAllResourceLinks()).toHaveLength(2);
+        expect(deleteResponse).toHaveBeenCalledWith(expectedVars);
+        expect(findAllResourceLinks()).toHaveLength(2);
+      });
     });
 
-    it('should show an error when delete returns an error', async () => {
-      const expectedError = {
-        message: 'Error deleting the linked resource for the incident: Item does not exist',
-        captureError: false,
-        error: null,
-      };
+    describe('when delete returns an error', () => {
+      beforeEach(async () => {
+        mountComponent(createMockApolloDeleteProvider(), mockResourceLinks);
+        deleteResponse.mockResolvedValue(resourceLinkDeleteEventError);
 
-      mountComponent(createMockApolloDeleteProvider(), mockResourceLinks);
-      deleteResponse.mockResolvedValue(resourceLinkDeleteEventError);
+        await waitForPromises();
+        await clickFirstDeleteButton();
+      });
 
-      await waitForPromises();
-      await clickFirstDeleteButton();
+      it('should show an error', () => {
+        const expectedError = {
+          message: 'Error deleting the linked resource for the incident: Item does not exist',
+          captureError: false,
+          error: null,
+        };
 
-      expect(createAlert).toHaveBeenCalledWith(expectedError);
+        expect(createAlert).toHaveBeenCalledWith(expectedError);
+      });
     });
 
-    it('should show an error when delete fails', async () => {
-      const expectedError = {
-        message: 'Something went wrong while deleting the linked resource for the incident.',
-        error: new Error(),
-        captureError: true,
-      };
+    describe('when delete fails', () => {
+      beforeEach(async () => {
+        mountComponent(createMockApolloDeleteProvider(), mockResourceLinks);
+        deleteResponse.mockRejectedValueOnce();
 
-      mountComponent(createMockApolloDeleteProvider(), mockResourceLinks);
-      deleteResponse.mockRejectedValueOnce();
+        await waitForPromises();
+        await clickFirstDeleteButton();
+      });
 
-      await waitForPromises();
-      await clickFirstDeleteButton();
+      it('should show an error', () => {
+        const expectedError = {
+          message: 'Something went wrong while deleting the linked resource for the incident.',
+          error: new Error(),
+          captureError: true,
+        };
 
-      expect(createAlert).toHaveBeenCalledWith(expectedError);
-      expect(findAllResourceLinks()).toHaveLength(3);
+        expect(createAlert).toHaveBeenCalledWith(expectedError);
+        expect(findAllResourceLinks()).toHaveLength(3);
+      });
     });
   });
 
@@ -277,28 +296,33 @@ describe('ResourceLinksBlock', () => {
     });
 
     describe('error handling', () => {
-      it.each`
+      describe.each`
         mockReject | message                                                                      | captureError | error
         ${true}    | ${'Something went wrong while creating the resource link for the incident.'} | ${true}      | ${new Error()}
         ${false}   | ${'Error creating resource link for the incident: Create error'}             | ${false}     | ${null}
       `(
-        'should show an error when submission fails',
-        async ({ mockReject, message, captureError, error }) => {
-          const expectedAlertArgs = {
-            captureError,
-            error,
-            message,
-          };
-          mountComponent(createMockApolloCreateProvider(), mockResourceLinks);
-          if (mockReject) {
-            createResponse.mockRejectedValueOnce();
-          } else {
-            createResponse.mockResolvedValue(resourceLinkCreateEventError);
-          }
+        'when submission fails with mockReject=$mockReject',
+        ({ mockReject, message, captureError, error }) => {
+          beforeEach(async () => {
+            mountComponent(createMockApolloCreateProvider(), mockResourceLinks);
+            if (mockReject) {
+              createResponse.mockRejectedValueOnce();
+            } else {
+              createResponse.mockResolvedValue(resourceLinkCreateEventError);
+            }
 
-          await submitForm();
+            await submitForm();
+          });
 
-          expect(createAlert).toHaveBeenCalledWith(expectedAlertArgs);
+          it('should show an error', () => {
+            const expectedAlertArgs = {
+              captureError,
+              error,
+              message,
+            };
+
+            expect(createAlert).toHaveBeenCalledWith(expectedAlertArgs);
+          });
         },
       );
     });

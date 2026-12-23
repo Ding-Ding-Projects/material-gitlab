@@ -35,6 +35,7 @@ project:
   - read_ai_catalog_item_consumer
   - read_analytics
   - read_cycle_analytics
+  - read_duo_chat_availability
   - read_insights
   - read_issue
   - read_issue_board
@@ -43,12 +44,11 @@ project:
   - read_label
   - read_milestone
   - read_namespace
-  - read_namespace_via_membership
   - read_note
   - read_project
   - read_project_member
   - read_release
-  - read_saved_replies
+  - read_saved_reply
   - read_saved_view
   - read_snippet
   - read_upload
@@ -62,6 +62,8 @@ project:
 group:
   permissions: []
   raw_permissions:
+  - _delete_authored_timelog
+  - read_duo_chat_availability
   - request_access
   - update_work_item_user_preference
   - upload_file

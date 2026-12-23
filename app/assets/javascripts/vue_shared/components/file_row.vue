@@ -55,7 +55,6 @@ export default {
         'is-active': this.isBlob && this.file.active,
         folder: this.isTree,
         'is-open': this.file.opened,
-        '!gl-bg-feedback-info': this.file.linked,
         '!gl-pl-5': addFilePadding,
       };
     },
@@ -77,7 +76,10 @@ export default {
     },
     fileRowContainerClassList() {
       // Left position: (1.5rem button / 2) - (1px line / 2)
-      return { 'before:!gl-left-[calc(0.75rem-0.5px)]': this.showTreeToggle };
+      return {
+        'before:!gl-left-[calc(0.75rem-0.5px)]': this.showTreeToggle,
+        '!gl-bg-feedback-info': this.file.linked,
+      };
     },
   },
   methods: {
@@ -165,7 +167,7 @@ export default {
       :data-file-row="file.fileHash"
       data-testid="file-row"
       :aria-expanded="file.type === 'tree' ? file.opened.toString() : undefined"
-      :aria-label="file.name"
+      :aria-current="isBlob && file.active ? 'true' : undefined"
       :tabindex="buttonTabindex"
       @click="clickFile"
     >
@@ -189,24 +191,27 @@ export default {
           :size="16"
           class="gl-flex-none"
         />
-        <file-icon
-          class="gl-mr-2"
-          :class="{ 'gl-text-subtle': file.type === 'tree' }"
-          :file-name="file.name"
-          :loading="file.loading"
-          :folder="isTree"
-          :opened="file.opened"
-          :size="16"
-          :submodule="file.submodule"
-        />
+        <slot name="icon">
+          <file-icon
+            class="gl-mr-2"
+            :class="{ 'gl-text-subtle': file.type === 'tree' }"
+            :file-name="file.name"
+            :loading="file.loading"
+            :folder="isTree"
+            :opened="file.opened"
+            :size="16"
+            :submodule="file.submodule"
+          />
+        </slot>
         <gl-truncate
           :text="file.name"
           position="middle"
           class="gl-min-w-0 gl-items-center gl-pr-2"
         />
       </span>
-      <slot></slot>
+      <slot />
     </component>
+    <slot name="actions" />
   </div>
 </template>
 
@@ -215,8 +220,8 @@ export default {
   display: flex;
   align-items: center;
   height: var(--file-row-height, 32px);
-  padding: 4px 8px;
-  margin-left: -8px;
+  padding: 4px var(--file-row-padding-x, var(--gl-spacing-scale-3));
+  margin-left: calc(-1 * var(--file-row-padding-x, var(--gl-spacing-scale-3)));
   border-radius: 3px;
   text-align: left;
   cursor: pointer;

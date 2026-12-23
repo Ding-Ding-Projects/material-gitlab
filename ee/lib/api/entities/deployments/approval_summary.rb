@@ -4,7 +4,7 @@ module API
   module Entities
     module Deployments
       class ApprovalSummary < Grape::Entity
-        expose :rules, using: ::API::Entities::ProtectedEnvironments::ApprovalRuleForSummary
+        expose :rules, using: ::API::Entities::ProtectedEnvironments::ApprovalRuleForSummary, documentation: { is_array: true }
       end
     end
   end

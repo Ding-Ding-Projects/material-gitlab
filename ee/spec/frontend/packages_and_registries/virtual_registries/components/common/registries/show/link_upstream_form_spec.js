@@ -60,7 +60,7 @@ describe('LinkUpstreamForm', () => {
     });
   });
 
-  it('renders empty upstream summary when upstream is not selected', () => {
+  it('renders empty upstream summary without a selected upstream', () => {
     expect(wrapper.text()).toContain('To view summary, select an upstream.');
   });
 
@@ -204,7 +204,7 @@ describe('LinkUpstreamForm', () => {
     });
   });
 
-  it('emits cancel event when Cancel button is clicked', () => {
+  it('emits cancel event on Cancel button click', () => {
     findCancelButton().vm.$emit('click');
     expect(Boolean(wrapper.emitted('cancel'))).toBe(true);
     expect(wrapper.emitted('cancel')[0]).toEqual([]);

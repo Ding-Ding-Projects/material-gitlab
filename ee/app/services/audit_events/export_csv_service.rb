@@ -2,6 +2,9 @@
 
 module AuditEvents
   class ExportCsvService
+    # Bounds how many records are hydrated per round trip, not the size of the export.
+    BATCH_SIZE = 1_000
+
     def initialize(params = {})
       @params = params
     end
@@ -16,16 +19,34 @@ module AuditEvents
       @csv_builder ||= CsvBuilder::Stream.new(data, header_to_value_hash)
     end
 
+    # Audit events are stored in one table per scope, so rows arrive from a UNION
+    # rather than a single relation that `each_batch` could walk. Paging the finder
+    # by keyset cursor keeps the export in the same order as the audit events UI.
     def data
-      events = AuditEventFinder.new(**finder_params).execute
-      Gitlab::Audit::Events::Preloader.new(events)
+      Enumerator.new do |yielder|
+        cursor = nil
+
+        loop do
+          result = fetch_page(cursor)
+          records = result[:records]
+          break if records.empty?
+
+          # `author` and `entity` are BatchLoader backed and read once per row, so
+          # they have to be resolved a page at a time.
+          ::Gitlab::Audit::Events::Preloader.preload!(records)
+          records.each { |record| yielder << record }
+          ::BatchLoader::Executor.clear_current
+
+          cursor = result[:cursor_for_next_page]
+          break if cursor.blank?
+        end
+      end
     end
 
-    def finder_params
-      {
-        level: Gitlab::Audit::Levels::Instance.new,
-        params: @params
-      }
+    def fetch_page(cursor)
+      ::AuditEvents::CombinedAuditEventFinder.new(
+        params: @params.merge(pagination: 'keyset', per_page: BATCH_SIZE, cursor: cursor)
+      ).execute
     end
 
     def header_to_value_hash

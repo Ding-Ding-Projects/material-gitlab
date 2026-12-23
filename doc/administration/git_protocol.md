@@ -1,7 +1,7 @@
 ---
 stage: Create
-group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Repository Services
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Set and configure Git protocol v2 for GitLab Self-Managed.
 title: Configuring Git Protocol v2
 ---
@@ -32,7 +32,11 @@ and [All-in-one Docker image](../install/docker/_index.md), the SSH
 service is already configured to accept the `GIT_PROTOCOL` environment. Users
 need not do anything more.
 
-For installations from the Linux package or self-compiled installations, update
+If [`gitlab-sshd`](operations/gitlab_sshd.md) handles SSH traffic, no configuration is required.
+`gitlab-sshd` accepts the `GIT_PROTOCOL` environment variable.
+Because `gitlab-sshd` does not read `/etc/ssh/sshd_config`, the `AcceptEnv` setting does not apply.
+
+For installations from the Linux package or self-compiled installations that use OpenSSH, update
 the SSH configuration of your server manually by adding this line to the `/etc/ssh/sshd_config` file:
 
 ```plaintext
@@ -42,11 +46,11 @@ AcceptEnv GIT_PROTOCOL
 When you have configured the SSH daemon, restart it for the change to take effect:
 
 ```shell
-# CentOS 6 / RHEL 6
-sudo service sshd restart
-
-# All other supported distributions
+# Debian or Ubuntu
 sudo systemctl restart ssh
+
+# AlmaLinux, RHEL, Oracle Linux, Amazon Linux 2023, or SUSE
+sudo systemctl restart sshd
 ```
 
 ## Instructions

@@ -38,18 +38,18 @@ RSpec.shared_examples 'filtered search bar' do |tokens, sort_options, current_so
       it "renders values for token '#{token}' correctly" do
         open_token token
 
-        expect(page.find('.gl-filtered-search-suggestion-list')).to have_selector('li.gl-filtered-search-suggestion', minimum: minimum_values_for_token[token])
+        expect(page.find('.gl-filtered-search-suggestion-list')).to have_css('li.gl-filtered-search-suggestion', minimum: minimum_values_for_token[token])
       end
     end
   end
 
   describe 'filtered search bar sort dropdown' do
-    sort_options.each do |sort_option|
-      it "renders sort option '#{sort_option}' correctly" do
-        click_button 'Display' if has_display_drawer
-        click_button current_sort_option
+    it 'renders all sort options', :aggregate_failures do
+      click_button 'Display options' if has_display_drawer
+      click_button current_sort_option
 
-        expect(page).to have_selector('[role="option"]', text: sort_option)
+      sort_options.each do |sort_option|
+        expect(page).to have_css('[role="option"]', text: sort_option)
       end
     end
   end

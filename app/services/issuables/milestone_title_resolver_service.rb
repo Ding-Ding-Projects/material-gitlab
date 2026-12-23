@@ -25,7 +25,8 @@ module Issuables
       MilestonesFinder.new(
         project_ids: project_ids,
         group_ids: group_ids,
-        title: @title
+        title: @title,
+        state: 'all'
       ).execute.first
     end
 

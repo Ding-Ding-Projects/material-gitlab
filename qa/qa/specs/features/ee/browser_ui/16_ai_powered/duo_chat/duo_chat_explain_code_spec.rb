@@ -32,9 +32,9 @@ module QA
           file.explain_code
         end
 
-        expect(page).to have_text('GitLab Duo Chat')
-
         QA::EE::Page::Component::DuoChat.perform do |duo_chat|
+          expect(duo_chat.duo_chat_open?).to be true
+
           Support::Waiter.wait_until(message: 'Wait for Duo Chat response') do
             duo_chat.number_of_messages > 1
           end

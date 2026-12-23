@@ -63,6 +63,35 @@ RSpec.describe Gitlab::I18n, feature_category: :internationalization do
     end
   end
 
+  describe '.po_repository' do
+    subject(:repository) { described_class.send(:po_repository, 'gitlab', 'locale') }
+
+    it 'returns the cached po repository, reading dumps under the application root', :aggregate_failures do
+      expect(repository).to be_an_instance_of(Gitlab::I18n::CachedPoRepository)
+      expect(repository.options).to include(ignore_fuzzy: true, cache_root: Rails.root)
+    end
+
+    context 'when the translations cache is not enabled' do
+      before do
+        stub_env('GITLAB_TRANSLATIONS_CACHE_ENABLED', nil)
+      end
+
+      it 'disables the cache' do
+        expect(repository.options[:cache_enabled]).to be(false)
+      end
+    end
+
+    context 'when the translations cache is enabled' do
+      before do
+        stub_env('GITLAB_TRANSLATIONS_CACHE_ENABLED', 'true')
+      end
+
+      it 'enables the cache' do
+        expect(repository.options[:cache_enabled]).to be(true)
+      end
+    end
+  end
+
   describe '.trimmed_language_name' do
     it 'trims the language name', :aggregate_failures do
       expect(described_class.trimmed_language_name('en')).to eq('English')
@@ -75,5 +104,33 @@ RSpec.describe Gitlab::I18n, feature_category: :internationalization do
     it 'return nil for unknown language code' do
       expect(described_class.trimmed_language_name('_invalid_code_')).to be_nil
     end
+  end
+
+  describe '.percentage_translated_for' do
+    it 'returns the translation level from data/translation_levels.yml' do
+      expect(described_class.percentage_translated_for('en'))
+        .to eq(translation_levels_from_file.fetch('en'))
+    end
+
+    it 'returns 0 for a locale without a translation level' do
+      expect(described_class.percentage_translated_for('_unknown_locale_')).to eq(0)
+    end
+  end
+
+  describe 'data/translation_levels.yml' do
+    it 'covers all available languages' do
+      expect(translation_levels_from_file.keys).to match_array(described_class.available_locales)
+    end
+
+    it 'has integer values between 0 and 100' do
+      invalid = translation_levels_from_file
+        .reject { |_code, level| level.is_a?(Integer) && level.between?(0, 100) }
+
+      expect(invalid).to be_empty, "found invalid translation levels: #{invalid.inspect}"
+    end
+  end
+
+  def translation_levels_from_file
+    YAML.safe_load_file(Rails.root.join('data/translation_levels.yml'), permitted_classes: [])
   end
 end

@@ -14,4 +14,4 @@
   stage: Enablement
   tiers: [Free, Premium, Ultimate]
   issue_url: https://gitlab.com/gitlab-org/gitlab/-/issues/349185
-  documentation_url: https://docs.gitlab.com/omnibus/development/managing-postgresql-versions.html
+  documentation_url: https://docs.gitlab.com/omnibus/development/managing-postgresql-versions/

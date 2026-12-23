@@ -1,7 +1,7 @@
 ---
 stage: Create
-group: Remote Development
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Agentic Preview
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Create the infrastructure needed to support GitLab Workspaces for on-demand, cloud-based development environments.
 title: 'Tutorial: Set up workspaces infrastructure on AWS'
 ---
@@ -152,13 +152,13 @@ The GitLab agent for Kubernetes connects your AWS Kubernetes cluster to GitLab.
 To create a token for the agent:
 
 1. Go to your group.
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Operate** > **Kubernetes clusters**.
-1. Select **Connect a cluster**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Operate" >}} > {{< ui text="Kubernetes clusters" >}}.
+1. Select {{< ui text="ClusterAgents|Connect a cluster" >}}.
 1. Enter a name for your agent and save for later use. For example, `gitlab-workspaces-agentk-eks`.
-1. Select **Create and register**.
+1. Select {{< ui text="ClusterAgents|Create and register" >}}.
 1. Save the token and GitLab Relay (KAS) address for later use.
-1. Select **Continue**.
+1. Select {{< ui text="Close" >}}.
 
 ## Configure GitLab OAuth
 
@@ -167,21 +167,21 @@ Next, set up OAuth authentication to securely access workspaces.
 To configure GitLab OAuth:
 
 1. In the upper-right corner, select your avatar.
-1. Select **Edit profile**.
-1. In the left sidebar, select **Access** > **Applications**.
-1. Scroll down to **OAuth applications**.
-1. Select **Add new application**.
+1. Select {{< ui text="CurrentUser|Edit profile" >}}.
+1. In the left sidebar, select {{< ui text="Access" >}} > {{< ui text="Applications" >}}.
+1. Scroll down to {{< ui text="Your applications" >}}.
+1. Select {{< ui text="Add new application" >}}.
 1. Update the following settings:
 
    - Name: GitLab Workspaces Proxy
    - Redirect URI: For example, `https://workspaces.example.dev/auth/callback`. Replace with your
      user-defined domain.
-   - Select the **Confidential** checkbox.
+   - Select the {{< ui text="Confidential" >}} checkbox.
    - Scopes: `api`, `read_user`, `openid`, and `profile`.
 
-1. Select **Save application**.
-1. Save the **Application ID** and **Secret** for your CI/CD variables.
-1. Select **Continue**.
+1. Select {{< ui text="Save application" >}}.
+1. Save the {{< ui text="Application ID" >}} and {{< ui text="Secret" >}} for your CI/CD variables.
+1. Select {{< ui text="Continue" >}}.
 
 ## Configure CI/CD variables
 
@@ -190,17 +190,17 @@ pipeline can run.
 
 To configure CI/CD variables:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Settings** > **CI/CD**.
-1. Expand **Variables**.
-1. In the **Project variables** section, add the following required variables:
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="CI/CD" >}}.
+1. Expand {{< ui text="Variables" >}}.
+1. In the {{< ui text="Project variables" >}} section, add the following required variables:
 
    | Variable                                       | Value |
    |------------------------------------------------|-------|
    | `AWS_ACCESS_KEY_ID`                            | AWS access key ID. |
    | `AWS_SECRET_ACCESS_KEY`                        | AWS secret access key. |
    | `TF_VAR_agent_token`                           | GitLab agent for Kubernetes token. |
-   | `TF_VAR_kas_address`                           | GitLab Relay (KAS) address. Required if on a GitLab Self-Managed instance. For example, `wss://kas.gitlab.com`. |
+   | `TF_VAR_kas_address`                           | GitLab Relay (KAS) address. Required if on a GitLab Self-Managed instance. For example, `grpcs://kas.gitlab.com`. |
    | `TF_VAR_workspaces_proxy_auth_client_id`       | OAuth application client ID. |
    | `TF_VAR_workspaces_proxy_auth_client_secret`   | OAuth application secret. |
    | `TF_VAR_workspaces_proxy_auth_redirect_uri`    | OAuth callback URL. For example, `https://workspaces.example.dev/auth/callback`. |
@@ -265,8 +265,8 @@ resources in AWS.
 To run the pipeline:
 
 1. Create a new pipeline in your GitLab project:
-   1. In the left sidebar, select **Build** > **Pipelines**.
-   1. Select **New pipeline** and select **New pipeline** again to confirm.
+   1. In the left sidebar, select {{< ui text="Navigation|Build" >}} > {{< ui text="Pipelines" >}}.
+   1. Select {{< ui text="Pipeline|New pipeline" >}} and select {{< ui text="Pipeline|New pipeline" >}} again to confirm.
 1. Verify the `plan` job succeeds, then manually trigger the `apply` job.
 
 When the OpenTofu code runs, it creates these resources in AWS:
@@ -302,11 +302,11 @@ Next, you'll authorize the GitLab agent for Kubernetes to connect to your GitLab
 
 To authorize the agent:
 
-1. In the top bar, select **Search or go to** and find your group.
-1. In the left sidebar, select **Settings** > **Workspaces**.
-1. In the **Group agents** section, select the **All agents** tab.
-1. From the list of available agents, find the agent with status **Blocked**, and select **Allow**.
-1. On the confirmation dialog, select **Allow agent**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your group.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="Workspaces" >}}.
+1. In the {{< ui text="Workspaces|Group agents" >}} section, select the {{< ui text="Workspaces|All agents" >}} tab.
+1. From the list of available agents, find the agent with status {{< ui text="Blocked" >}}, and select {{< ui text="Allow" >}}.
+1. On the confirmation dialog, select {{< ui text="Workspaces|Allow agent" >}}.
 
 ## Create a workspace and verify setup
 
@@ -315,7 +315,7 @@ Finally, let's make sure everything is working correctly by creating a test work
 To verify your workspace setup:
 
 1. Create a new workspace by following the steps in [create a workspace](configuration.md#create-a-workspace).
-1. From your project, select **Code**.
+1. From your project, select {{< ui text="Code" >}}.
 1. Select your workspace name.
 1. Interact with the workspace by opening the Web IDE, accessing the terminal, or making changes to project files.
 

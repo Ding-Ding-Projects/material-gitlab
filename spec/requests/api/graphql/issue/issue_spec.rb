@@ -171,7 +171,7 @@ RSpec.describe 'Query.issue(id)', feature_category: :team_planning do
     end
 
     context 'when passed a non-issue gid' do
-      let(:mr) { create(:merge_request) }
+      let(:mr) { create(:merge_request, :skip_diff_creation) }
 
       it 'returns an error' do
         gid = mr.to_global_id.to_s
@@ -198,7 +198,7 @@ RSpec.describe 'Query.issue(id)', feature_category: :team_planning do
         expect(issue_data['closedAsDuplicateOf']['id']).to eq(duplicate_issue.to_global_id.to_s)
       end
 
-      context 'no permission to related issue' do
+      context 'with no permission to related issue' do
         let(:duplicate_issue) { create(:issue) }
 
         it 'does not return the related issue' do
@@ -222,7 +222,7 @@ RSpec.describe 'Query.issue(id)', feature_category: :team_planning do
         description: "See #{issue.to_reference}"
       }
 
-      create(:merge_request, attributes).tap do |merge_request|
+      create(:merge_request, :skip_diff_creation, attributes).tap do |merge_request|
         create(:note, :system, project: issue.project, noteable: issue,
           author: user, note: merge_request.to_reference(full: true))
       end
@@ -249,7 +249,7 @@ RSpec.describe 'Query.issue(id)', feature_category: :team_planning do
         target_branch: 'master',
         description: "See #{issue.to_reference}"
       }
-      create(:merge_request, attributes).tap do |merge_request|
+      create(:merge_request, :skip_diff_creation, attributes).tap do |merge_request|
         create(:note, :system, project: issue.project, noteable: issue,
           author: user, note: merge_request.to_reference(full: true))
       end
@@ -265,7 +265,7 @@ RSpec.describe 'Query.issue(id)', feature_category: :team_planning do
       })
     end
 
-    context 'no permission to related merge request' do
+    context 'with no permission to related merge request' do
       let_it_be(:mr_project) { create(:project, :private) }
 
       it 'does not return the related merge request' do
@@ -320,21 +320,117 @@ RSpec.describe 'Query.issue(id)', feature_category: :team_planning do
       })
     end
 
-    it 'prevents N+1 queries',
-      quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/3852' do
-      control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
-        post_graphql(query, current_user: current_user)
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :read_work_item do
+      let(:user) { current_user }
+      let(:boundary_object) { project }
+      let(:issue_fields) { 'linkedWorkItems { nodes { linkId linkType workItem { id } } }' }
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+    end
+
+    context 'when a linked work item is in a project the granular token does not cover' do
+      let_it_be(:other_project) { create(:project, :private, developers: current_user) }
+      let_it_be(:other_work_item) { create(:work_item, :task, project: other_project) }
+      let_it_be(:other_link) { create(:work_item_link, source_id: issue.id, target: other_work_item) }
+
+      let(:issue_fields) { 'linkedWorkItems { nodes { linkType workItem { id } } }' }
+      let(:linked_nodes) { issue_data['linkedWorkItems']['nodes'] }
+      let(:pat) do
+        create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(project),
+          permissions: :read_work_item)
       end
 
-      create_list(:work_item, 3, :task, project: project) do |wi|
-        create(:work_item_link, source_id: issue.id, target: wi)
+      it 'returns both linked work items to the user' do
+        expect(linked_nodes).to contain_exactly(
+          { 'linkType' => 'relates_to', 'workItem' => { 'id' => related_work_item.to_global_id.to_s } },
+          { 'linkType' => 'relates_to', 'workItem' => { 'id' => other_work_item.to_global_id.to_s } }
+        )
       end
 
-      expect do
-        post_graphql(query, current_user: current_user)
-      end.not_to exceed_all_query_limit(control)
+      it 'leaves out the linked work item outside the token boundary', :aggregate_failures do
+        post_graphql(query, token: { personal_access_token: pat })
 
-      expect(issue_data['linkedWorkItems']['nodes'].size).to eq(4)
+        expect(graphql_errors).to be_nil
+        expect(linked_nodes).to eq(
+          [{ 'linkType' => 'relates_to', 'workItem' => { 'id' => related_work_item.to_global_id.to_s } }]
+        )
+      end
+    end
+
+    context 'when a confidential linked work item of the same type is in the same project' do
+      let_it_be(:guest_user) { create(:user, guest_of: project) }
+      let_it_be(:guest_confidential_issue) { create(:issue, :confidential, project: project, author: guest_user) }
+      let_it_be(:other_confidential_work_item) { create(:work_item, :issue, :confidential, project: project) }
+      let_it_be(:confidential_link) do
+        create(:work_item_link, source_id: guest_confidential_issue.id, target: other_confidential_work_item)
+      end
+
+      let(:issue_params) { { 'id' => global_id_of(guest_confidential_issue) } }
+
+      before do
+        post_graphql(query, current_user: guest_user)
+      end
+
+      it 'does not return the unreadable confidential linked work item', :aggregate_failures do
+        expect(graphql_errors).to be_nil
+        expect(issue_data['linkedWorkItems']['nodes']).to be_empty
+      end
+    end
+
+    context 'when a linked work item of the same type has a banned author' do
+      let_it_be(:banned_user) { create(:user, :banned) }
+      let_it_be(:hidden_work_item) { create(:work_item, :issue, project: project, author: banned_user) }
+      let_it_be(:hidden_link) { create(:work_item_link, source_id: issue.id, target: hidden_work_item) }
+
+      it 'does not return the hidden linked work item', :aggregate_failures do
+        expect(graphql_errors).to be_nil
+        expect(issue_data['linkedWorkItems']['nodes']).to contain_exactly(
+          { 'workItem' => { 'id' => related_work_item.to_global_id.to_s } }
+        )
+      end
+    end
+
+    context 'when a non-confidential linked work item of the same type is in the same project' do
+      let_it_be(:same_type_work_item) { create(:work_item, :issue, project: project) }
+      let_it_be(:same_type_link) do
+        create(:work_item_link, source_id: issue.id, target: same_type_work_item)
+      end
+
+      it 'returns the linked work item', :aggregate_failures do
+        expect(graphql_errors).to be_nil
+        expect(issue_data['linkedWorkItems']['nodes']).to contain_exactly(
+          { 'workItem' => { 'id' => related_work_item.to_global_id.to_s } },
+          { 'workItem' => { 'id' => same_type_work_item.to_global_id.to_s } }
+        )
+      end
+    end
+
+    context 'when linked items span multiple projects and authors' do
+      let(:issue_fields) do
+        ['linkedWorkItems { nodes { workItem { id reference(full: true) namespace { id fullPath } } } }']
+      end
+
+      it 'prevents N+1 queries' do
+        other_project = create(:project, :private, developers: current_user)
+        other_task = create(:work_item, :task, project: other_project, author: create(:user))
+        create(:work_item_link, source_id: issue.id, target: other_task)
+
+        post_graphql(query, current_user: current_user)
+
+        control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
+          post_graphql(query, current_user: current_user)
+        end
+
+        create_list(:project, 2, :private, developers: current_user).each do |new_project|
+          wi = create(:work_item, :task, project: new_project, author: create(:user))
+          create(:work_item_link, source_id: issue.id, target: wi)
+        end
+
+        expect do
+          post_graphql(query, current_user: current_user)
+        end.not_to exceed_all_query_limit(control)
+
+        expect(issue_data['linkedWorkItems']['nodes'].size).to eq(4)
+      end
     end
   end
 end

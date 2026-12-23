@@ -17,10 +17,6 @@ RSpec.describe API::UsageDataQueries, :aggregate_failures, feature_category: :se
     let(:endpoint) { '/usage_data/queries' }
 
     context 'with authentication' do
-      before do
-        stub_feature_flags(usage_data_queries_api: true)
-      end
-
       it_behaves_like 'GET request permissions for admin mode' do
         let(:path) { endpoint }
       end
@@ -66,10 +62,6 @@ RSpec.describe API::UsageDataQueries, :aggregate_failures, feature_category: :se
     end
 
     context 'without authentication' do
-      before do
-        stub_feature_flags(usage_data_queries_api: true)
-      end
-
       it 'returns unauthorized' do
         get api(endpoint)
 
@@ -77,26 +69,8 @@ RSpec.describe API::UsageDataQueries, :aggregate_failures, feature_category: :se
       end
     end
 
-    context 'when feature_flag is disabled' do
-      before do
-        stub_feature_flags(usage_data_queries_api: false)
-      end
-
-      it 'returns not_found for admin' do
-        get api(endpoint, admin, admin_mode: true)
-
-        expect(response).to have_gitlab_http_status(:not_found)
-      end
-
-      it 'returns forbidden for non-admin' do
-        get api(endpoint, user)
-
-        expect(response).to have_gitlab_http_status(:forbidden)
-      end
-    end
-
     context 'when querying sql metrics', type: :task do
-      let(:file) { Rails.root.join('tmp', 'test', 'sql_metrics_queries.json') }
+      let(:file) { Rails.root.join('tmp/test/sql_metrics_queries.json') }
       let(:time) { Time.utc(2021, 1, 1) }
 
       before do

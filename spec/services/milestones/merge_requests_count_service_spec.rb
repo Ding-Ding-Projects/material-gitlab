@@ -8,15 +8,15 @@ RSpec.describe Milestones::MergeRequestsCountService, :use_clean_rails_memory_st
   let_it_be(:milestone) { create(:milestone, project: project) }
 
   before_all do
-    create(:merge_request, milestone: milestone, source_project: project)
-    create(:merge_request, :closed, milestone: milestone, source_project: project)
+    create(:merge_request, :skip_diff_creation, milestone: milestone, source_project: project)
+    create(:merge_request, :skip_diff_creation, :closed, milestone: milestone, source_project: project)
   end
 
-  subject { described_class.new(milestone) }
+  subject(:count_service) { described_class.new(milestone) }
 
   it_behaves_like 'a counter caching service'
 
   it 'counts all merge requests' do
-    expect(subject.count).to eq(2)
+    expect(count_service.count).to eq(2)
   end
 end

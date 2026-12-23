@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe Resolvers::PipelineSecurityReportFindingsResolver, feature_category: :vulnerability_management do
   include GraphqlHelpers
 
-  let_it_be(:project) { create(:project, :repository) }
+  let_it_be(:project) { create(:project) }
   let_it_be_with_reload(:pipeline) { create(:ci_pipeline, :success, project: project) }
 
   describe '#resolve' do
@@ -47,6 +47,27 @@ RSpec.describe Resolvers::PipelineSecurityReportFindingsResolver, feature_catego
 
       it 'returns vulnerabilities of the given report types' do
         is_expected.to contain_exactly(critical_security_finding, low_security_finding)
+      end
+    end
+
+    context 'when given a severity that security findings do not have' do
+      let(:params) { { severity: %w[low CRITICAL] } }
+      let(:returned_findings) { [] }
+
+      it 'raises an argument error naming the value and the valid severities' do
+        expect_graphql_error_to_be_created(
+          Gitlab::Graphql::Errors::ArgumentError,
+          "Argument 'severity' has an invalid value (\"CRITICAL\"). " \
+            "Valid values are: #{::Security::Finding.severities.keys.join(', ')}."
+        ) do
+          resolve_query
+        end
+      end
+
+      it 'does not run the finder' do
+        resolve_query
+
+        expect(::Security::FindingsFinder).not_to have_received(:new)
       end
     end
 

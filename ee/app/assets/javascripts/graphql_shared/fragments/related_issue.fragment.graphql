@@ -8,7 +8,7 @@ fragment RelatedIssue on Issue {
   confidential
   createdAt
   closedAt
-  webUrl
+  webPath
   dueDate
   reference
   weight

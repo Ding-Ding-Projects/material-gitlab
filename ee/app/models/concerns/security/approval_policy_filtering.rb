@@ -19,7 +19,7 @@ module Security
     end
 
     def approval_policy_prevents_author_approval?
-      return false unless project.licensed_feature_available?(:security_orchestration_policies)
+      return false unless ::Security::PolicyAvailability.available?(project, :security_orchestration_policies)
 
       !!approval_policy_source&.prevent_approval_by_author?
     end
@@ -29,7 +29,7 @@ module Security
     end
 
     def approval_policy_prevents_committer_approval?
-      return false unless project.licensed_feature_available?(:security_orchestration_policies)
+      return false unless ::Security::PolicyAvailability.available?(project, :security_orchestration_policies)
 
       !!approval_policy_source&.prevent_approval_by_commit_author?
     end

@@ -27,7 +27,7 @@ module Authz
       attr_accessor :current_user, :params
 
       def allowed?
-        current_user.can?(:create_ldap_admin_role_link)
+        Ability.allowed?(current_user, :create_ldap_admin_role_link)
       end
 
       def authorized_error

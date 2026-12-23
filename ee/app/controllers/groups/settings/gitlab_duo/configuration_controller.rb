@@ -13,7 +13,10 @@ module Groups
 
         before_action do
           push_frontend_feature_flag(:dap_group_customizable_permissions, @group, type: :wip)
-          push_frontend_feature_flag(:agent_artifacts_page, @group, type: :beta)
+          push_frontend_feature_flag(:duo_auto_mode, @group.root_ancestor)
+          push_frontend_feature_flag(:duo_developer_model_routing, current_user)
+          push_frontend_feature_flag(:ai_catalog_flow_variables, @group)
+          push_frontend_feature_flag(:duo_auto_mode_classifier, current_user)
         end
 
         def index

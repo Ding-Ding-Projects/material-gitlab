@@ -1,7 +1,7 @@
 ---
 stage: Security Risk Management
 group: Security Policies
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "Les stratégies d'exécution des pipelines gèrent et appliquent l'exécution des pipelines CI/CD, contribuant ainsi à la sécurité et à la conformité."
 title: "Stratégies d'exécution des pipelines"
 ---
@@ -813,7 +813,7 @@ Vous devez configurer les variables préremplies comme autorisées à l'aide de 
 
 Pour recréer une stratégie d'exécution des pipelines :
 
-<!-- markdownlint-disable MD044 -->
+<!-- vale gitlab_docs.Capitalization = NO -->
 
 1. Dans la barre supérieure, sélectionnez **Rechercher ou aller à** et trouvez votre groupe.
 1. Dans la barre latérale gauche, sélectionnez **Sécurisation** > **Politiques**.
@@ -826,7 +826,7 @@ Pour recréer une stratégie d'exécution des pipelines :
 1. Dans le **Mode .yaml**, collez le contenu de l'ancienne politique.
 1. Sélectionnez **Mettre à jour via une requête de fusion** et fusionnez le merge request généré.
 
-<!-- markdownlint-enable MD044 -->
+<!-- vale gitlab_docs.Capitalization = YES -->
 
 ## Garantir l'exécution des politiques critiques pour la sécurité {#ensuring-that-security-critical-policies-execute}
 

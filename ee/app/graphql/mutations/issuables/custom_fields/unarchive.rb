@@ -6,7 +6,9 @@ module Mutations
       class Unarchive < BaseMutation
         graphql_name 'CustomFieldUnarchive'
 
-        authorize :admin_custom_field
+        authorize :unarchive_custom_field
+        authorize_granular_token permissions: :unarchive_custom_field, boundary_argument: :id,
+          boundary: :namespace, boundary_type: :group
 
         field :custom_field, Types::Issuables::CustomFieldType,
           null: true,

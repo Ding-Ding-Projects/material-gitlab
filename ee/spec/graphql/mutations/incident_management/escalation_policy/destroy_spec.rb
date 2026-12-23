@@ -14,12 +14,12 @@ RSpec.describe Mutations::IncidentManagement::EscalationPolicy::Destroy, feature
     stub_licensed_features(oncall_schedules: true, escalation_policies: true)
   end
 
-  specify { expect(described_class).to require_graphql_authorizations(:admin_incident_management_escalation_policy) }
+  specify { expect(described_class).to require_graphql_authorizations(:delete_escalation_policy) }
 
   describe '#resolve' do
     subject(:resolve) { described_class.new(object: project, context: query_context, field: nil).resolve(**args) }
 
-    context 'user has access to project' do
+    context 'when user has access to project' do
       before_all do
         project.add_maintainer(current_user)
       end

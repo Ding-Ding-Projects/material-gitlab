@@ -4,6 +4,7 @@ import { GlBreadcrumb } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
 import Breadcrumbs from '~/repository/components/header_area/breadcrumbs.vue';
 import projectPathQuery from '~/repository/queries/project_path.query.graphql';
+import projectShortPathQuery from '~/repository/queries/project_short_path.query.graphql';
 import createApolloProvider from 'helpers/mock_apollo_helper';
 
 const defaultMockRoute = {
@@ -11,18 +12,14 @@ const defaultMockRoute = {
 };
 
 const TEST_PROJECT_PATH = 'test-project/path';
+const TEST_PROJECT_SHORT_PATH = 'path';
 
 Vue.use(VueApollo);
 
 describe('Repository breadcrumbs component', () => {
   let wrapper;
 
-  const factory = ({
-    currentPath,
-    extraProps = {},
-    mockRoute = {},
-    projectRootPath = TEST_PROJECT_PATH,
-  } = {}) => {
+  const factory = ({ currentPath, mockRoute = {}, mountOptions = {} } = {}) => {
     const apolloProvider = createApolloProvider();
 
     apolloProvider.clients.defaultClient.cache.writeQuery({
@@ -31,15 +28,15 @@ describe('Repository breadcrumbs component', () => {
         projectPath: TEST_PROJECT_PATH,
       },
     });
+    apolloProvider.clients.defaultClient.cache.writeQuery({
+      query: projectShortPathQuery,
+      data: { projectShortPath: TEST_PROJECT_SHORT_PATH },
+    });
 
     wrapper = shallowMount(Breadcrumbs, {
       apolloProvider,
-      provide: {
-        projectRootPath,
-      },
       propsData: {
         currentPath,
-        ...extraProps,
       },
       mocks: {
         $route: {
@@ -47,6 +44,7 @@ describe('Repository breadcrumbs component', () => {
           ...mockRoute,
         },
       },
+      ...mountOptions,
     });
   };
 
@@ -64,76 +62,85 @@ describe('Repository breadcrumbs component', () => {
       items: [
         {
           path: '/',
-          text: '',
+          text: TEST_PROJECT_SHORT_PATH,
           to: '/-/tree',
         },
       ],
     });
   });
 
-  it('renders the correct breadcrumbs for an instance with relative URL', () => {
-    factory({
-      projectRootPath: 'repo/test-project/path',
-    });
-
-    expect(findGLBreadcrumb().exists()).toBe(true);
-    expect(findGLBreadcrumb().props()).toMatchObject({
-      items: [
-        {
-          path: '/',
-          text: '',
-          to: '/-/tree',
-        },
-      ],
-    });
-  });
-
-  it.each`
+  describe.each`
     path                        | linkCount
     ${'/'}                      | ${1}
     ${'app'}                    | ${2}
     ${'app/assets'}             | ${3}
     ${'app/assets/javascripts'} | ${4}
-  `('renders $linkCount links for path $path', ({ path, linkCount }) => {
-    factory({
-      currentPath: path,
+  `('with path $path', ({ path, linkCount }) => {
+    beforeEach(() => {
+      factory({
+        currentPath: path,
+      });
     });
-    expect(findGLBreadcrumb().props('items')).toHaveLength(linkCount);
+
+    it('renders the expected number of links', () => {
+      expect(findGLBreadcrumb().props('items')).toHaveLength(linkCount);
+    });
   });
 
-  it.each`
+  describe.each`
     currentPath           | expectedPath | routeName
     ${'foo'}              | ${'foo'}     | ${'treePath'}
     ${'foo/bar'}          | ${'foo/bar'} | ${'treePath'}
     ${'foo/bar/index.js'} | ${'foo/bar'} | ${'blobPath'}
   `(
-    'sets data-current-path to $expectedPath when path is $currentPath and routeName is $routeName',
+    'when path is $currentPath and routeName is $routeName',
     ({ currentPath, expectedPath, routeName }) => {
-      factory({
-        currentPath,
-        mockRoute: {
-          name: routeName,
-        },
+      beforeEach(() => {
+        factory({
+          currentPath,
+          mockRoute: {
+            name: routeName,
+          },
+        });
       });
 
-      expect(findGLBreadcrumb().attributes('data-current-path')).toBe(expectedPath);
+      it('sets data-current-path', () => {
+        expect(findGLBreadcrumb().attributes('data-current-path')).toBe(expectedPath);
+      });
     },
   );
 
+  it('renders data-current-path inside the `.js-repo-breadcrumbs` element used by the find-file shortcut', () => {
+    factory({
+      currentPath: 'foo/bar/index.js',
+      mockRoute: { name: 'blobPath' },
+      mountOptions: { attrs: { class: 'js-repo-breadcrumbs' } },
+    });
+
+    expect(
+      wrapper.element.querySelector('.js-repo-breadcrumbs [data-current-path]').dataset.currentPath,
+    ).toBe('foo/bar');
+  });
+
   describe('copy-to-clipboard icon button', () => {
-    it.each`
-      description                                  | currentPath        | expected
-      ${'does not render button when path empty'}  | ${''}              | ${false}
-      ${'renders button that copies current path'} | ${'/path/to/file'} | ${true}
-    `('when currentPath is "$currentPath", $description', ({ currentPath, expected }) => {
-      factory({
-        currentPath,
+    describe.each`
+      currentPath        | expected
+      ${''}              | ${false}
+      ${'/path/to/file'} | ${true}
+    `('when currentPath is "$currentPath"', ({ currentPath, expected }) => {
+      beforeEach(() => {
+        factory({
+          currentPath,
+        });
       });
-      expect(findGLBreadcrumb().props('showClipboardButton')).toBe(expected);
-      if (expected) {
-        expect(findGLBreadcrumb().props('pathToCopy')).toBe(currentPath);
-        expect(findGLBreadcrumb().props('clipboardTooltipText')).toBe('Copy file path');
-      }
+
+      it('renders the button only for a non-empty path, copying the current path', () => {
+        expect(findGLBreadcrumb().props('showClipboardButton')).toBe(expected);
+        if (expected) {
+          expect(findGLBreadcrumb().props('pathToCopy')).toBe(currentPath);
+          expect(findGLBreadcrumb().props('clipboardTooltipText')).toBe('Copy file path');
+        }
+      });
     });
   });
 });

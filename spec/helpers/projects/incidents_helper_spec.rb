@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Projects::IncidentsHelper do
+RSpec.describe Projects::IncidentsHelper, feature_category: :incident_management do
   include Gitlab::Routing.url_helpers
 
   let(:user) { build_stubbed(:user) }
@@ -20,9 +20,7 @@ RSpec.describe Projects::IncidentsHelper do
 
   before do
     allow(helper).to receive(:current_user).and_return(user)
-    allow(helper).to receive(:can?)
-      .with(user, :create_incident, project)
-      .and_return(can_create_incident)
+    stub_ability(user, project, create_incident: can_create_incident)
   end
 
   describe '#incidents_data' do

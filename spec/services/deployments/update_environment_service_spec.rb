@@ -65,6 +65,38 @@ RSpec.describe Deployments::UpdateEnvironmentService, feature_category: :continu
       service.execute
     end
 
+    it 'does not link merge requests for a branch deployment' do
+      expect(Deployments::LinkMergeRequestsService).not_to receive(:new)
+
+      service.execute
+    end
+
+    context 'when the deployment is from a tag' do
+      before do
+        deployment.update!(tag: true)
+      end
+
+      it 'links merge requests before it updates their metrics' do
+        linker = instance_double(Deployments::LinkMergeRequestsService)
+        allow(Deployments::LinkMergeRequestsService).to receive(:new).with(deployment).and_return(linker)
+
+        expect(linker).to receive(:execute).ordered
+        expect(deployment).to receive(:update_merge_request_metrics!).ordered
+
+        service.execute
+      end
+
+      context 'when the environment is not production' do
+        let(:environment_name) { 'staging' }
+
+        it 'does not link merge requests' do
+          expect(Deployments::LinkMergeRequestsService).not_to receive(:new)
+
+          service.execute
+        end
+      end
+    end
+
     it 'returns the deployment' do
       expect(subject.execute).to eq(deployment)
     end
@@ -389,6 +421,18 @@ RSpec.describe Deployments::UpdateEnvironmentService, feature_category: :continu
             expect { subject.execute }.to change { environment.kubernetes_namespace }.from(nil).to(namespace)
           end
 
+          context 'when the dashboard namespace is blank' do
+            let(:namespace) { ' ' }
+
+            it 'preserves the existing namespace' do
+              environment.update!(cluster_agent: agent, kubernetes_namespace: 'existing')
+
+              service.execute
+
+              expect(environment.reload.kubernetes_namespace).to eq('existing')
+            end
+          end
+
           context 'when the agent path contains variables' do
             let(:agent_path) { "$CI_PROJECT_PATH:#{agent.name}" }
 
@@ -419,6 +463,18 @@ RSpec.describe Deployments::UpdateEnvironmentService, feature_category: :continu
         agent.user_access_project_authorizations.create!(project: project, config: {})
 
         expect { subject.execute }.to change { environment.kubernetes_namespace }.from(nil).to(namespace)
+      end
+
+      context 'when the namespace references the environment slug' do
+        let(:namespace) { '${CI_ENVIRONMENT_SLUG}legacy' }
+
+        it 'keeps the existing expansion without environment variables' do
+          agent.user_access_project_authorizations.create!(project: project, config: {})
+
+          service.execute
+
+          expect(environment.reload.kubernetes_namespace).to eq('legacy')
+        end
       end
     end
 
@@ -497,6 +553,22 @@ RSpec.describe Deployments::UpdateEnvironmentService, feature_category: :continu
 
             it 'expands variables and assigns the kubernetes namespace to the environment' do
               expect { subject.execute }.to change { environment.flux_resource_path }.from(nil).to(flux_resource_path)
+            end
+          end
+
+          context 'when the dashboard namespace and Flux resource path use the environment slug' do
+            let(:environment_name) { 'review/feature' }
+            let(:namespace) { 'myapp-${CI_ENVIRONMENT_SLUG}' }
+            let(:flux_resource_path) { 'namespaces/myapp-${CI_ENVIRONMENT_SLUG}/kustomizations/myapp' }
+
+            it 'saves the dashboard configuration with the expanded slug' do
+              service.execute
+
+              expect(environment.reload).to have_attributes(
+                cluster_agent: agent,
+                kubernetes_namespace: "myapp-#{environment.slug}",
+                flux_resource_path: "namespaces/myapp-#{environment.slug}/kustomizations/myapp"
+              )
             end
           end
 
@@ -646,7 +718,7 @@ RSpec.describe Deployments::UpdateEnvironmentService, feature_category: :continu
   end
 
   describe "merge request metrics" do
-    let(:merge_request) { create(:merge_request, target_branch: 'master', source_branch: 'feature', source_project: project) }
+    let(:merge_request) { create(:merge_request, :skip_diff_creation, target_branch: 'master', source_branch: 'feature', source_project: project) }
 
     context "while updating the 'first_deployed_to_production_at' time" do
       before do

@@ -5,6 +5,7 @@ module Types
     # rubocop: disable Graphql/AuthorizeTypes
     class BoardEpicType < EpicType
       graphql_name 'BoardEpic'
+      feature_category :planning_views
       description 'Represents an epic on an issue board'
 
       field :user_preferences,

@@ -385,6 +385,11 @@ end
 See [this example](https://gitlab.com/gitlab-org/gitlab/-/blob/16ecc33341a3f6b6bebdf78d863c5bce76b040d3/app/workers/ci/pipeline_artifacts/expire_artifacts_worker.rb#L20-21)
 which logs a count of how many artifacts are destroyed per run of the `ExpireArtifactsWorker`.
 
+ActiveJob jobs, such as `ActionMailer::MailDeliveryJob`, do not include `ApplicationWorker`.
+Include `Gitlab::SidekiqLogging::ActiveJobLoggingExtras::Job` in the job class to get the same
+`log_extra_metadata_on_done` and `log_hash_metadata_on_done` methods. The fields appear in Kibana
+under `json.extra.<job_class>.<key>`, for example `json.extra.action_mailer_mail_delivery_job.mailer_class`.
+
 ## Exception Handling
 
 It often happens that you catch the exception and want to track it.
@@ -415,6 +420,14 @@ provides helper methods to track exceptions:
 
 It is advised to only use `Gitlab::ErrorTracking.track_and_raise_exception`
 and `Gitlab::ErrorTracking.track_exception` as presented on below examples.
+
+If you must add exception details to a log line, use the
+`Labkit::Fields::ERROR_TYPE` and `Labkit::Fields::ERROR_MESSAGE` keys.
+Do not put a string or an exception object in the `exception` key.
+Elasticsearch maps `exception` as an object, and drops log lines that have a
+string in that key.
+A logger writes an exception object as its message string.
+The `Gitlab/LogExceptionKey` RuboCop cop checks for this.
 
 Consider adding additional extra parameters to provide more context
 for each tracked exception.

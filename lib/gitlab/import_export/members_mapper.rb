@@ -49,7 +49,7 @@ module Gitlab
       end
 
       def missing_keys_tracking_hash
-        Hash.new do |_, key|
+        Hash.new do |_, _key|
           default_user_id
         end
       end
@@ -87,7 +87,7 @@ module Gitlab
         @existing_users_email_map ||= begin
           emails = @exported_members.map { |member| get_email(member) }
 
-          User.by_user_email(emails).pluck(:email, :id).to_h
+          User.by_user_email(emails).confirmed.pluck(:email, :id).to_h
         end
       end
 
@@ -201,3 +201,5 @@ module Gitlab
     end
   end
 end
+
+Gitlab::ImportExport::MembersMapper.prepend_mod_with('Gitlab::ImportExport::MembersMapper')

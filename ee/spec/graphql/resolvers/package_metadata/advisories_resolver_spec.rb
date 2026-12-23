@@ -229,6 +229,14 @@ RSpec.describe Resolvers::PackageMetadata::AdvisoriesResolver, feature_category:
         ))
       end
 
+      context 'with 51 identifiers' do
+        let(:identifiers) { Array.new(51) { |i| "CVE-2026-#{i}" } }
+
+        it 'raises an argument error' do
+          expect(resolve_advisories).to be_a(Gitlab::Graphql::Errors::ArgumentError)
+        end
+      end
+
       context 'with more than MAX_IDENTIFIERS identifiers' do
         let(:identifiers) { Array.new(described_class::MAX_IDENTIFIERS + 1) { |i| "CVE-2026-#{i}" } }
 
@@ -263,7 +271,7 @@ RSpec.describe Resolvers::PackageMetadata::AdvisoriesResolver, feature_category:
 
       before do
         allow(Gitlab::ApplicationRateLimiter).to(
-          receive(:throttled?).with(:package_metadata, scope: [current_user]).and_return(true)
+          receive(:throttled?).with(:package_metadata, scope: { user: current_user }).and_return(true)
         )
       end
 

@@ -5,7 +5,6 @@ require 'spec_helper'
 RSpec.describe Search::ProjectService, '#visibility', feature_category: :global_search do
   include SearchResultHelpers
   include ProjectHelpers
-  include UserHelpers
 
   describe 'visibility', :elastic_delete_by_query, :sidekiq_inline do
     before do
@@ -20,12 +19,10 @@ RSpec.describe Search::ProjectService, '#visibility', feature_category: :global_
       let(:projects) { [project] }
 
       let(:search_level) { project }
-      let(:user) { create_user_from_membership(project, membership) }
-      let(:user_in_group) { create_user_from_membership(group, membership) }
-      let(:user_in_shared_group) { create_user_from_membership(shared_with_group, membership) }
-
       let(:scope) { 'wiki_blobs' }
       let(:search) { 'project-term' }
+
+      include_context 'with search visibility users'
 
       before_all do
         Wiki.for_container(project, committer).create_page('test.md', "# project-term", :markdown, 'commit message')
@@ -34,14 +31,13 @@ RSpec.describe Search::ProjectService, '#visibility', feature_category: :global_
       context 'for project wikis' do
         include_context 'ProjectPolicyTable context'
 
-        where(:project_level, :feature_access_level, :membership, :admin_mode, :expected_count) do
-          permission_table_for_guest_feature_access
+        where(:project_level, :feature_access_level, :access_cases) do
+          access_cases_by_setting(permission_table_for_guest_feature_access)
         end
 
         with_them do
           before do
             project.wiki.index_wiki_blobs
-            ensure_elasticsearch_index!
           end
 
           it_behaves_like 'search respects visibility'

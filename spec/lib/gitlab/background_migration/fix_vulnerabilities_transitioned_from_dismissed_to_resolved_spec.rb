@@ -43,7 +43,7 @@ RSpec.describe Gitlab::BackgroundMigration::FixVulnerabilitiesTransitionedFromDi
   end
 
   let(:primary_identifier) do
-    table(:vulnerability_identifiers, database: :sec).create!(
+    table(:vulnerability_identifiers, primary_key: :id, database: :sec).create!(
       project_id: project.id,
       external_id: "CVE-2018-1234",
       external_type: "CVE",
@@ -103,10 +103,12 @@ RSpec.describe Gitlab::BackgroundMigration::FixVulnerabilitiesTransitionedFromDi
 
     create_state_transitions(vulnerability,
       [
-        author_id: user.id,
-        from_state: states[:resolved],
-        to_state: states[:dismissed],
-        comment: 'Go back to dismissed'
+        {
+          author_id: user.id,
+          from_state: states[:resolved],
+          to_state: states[:dismissed],
+          comment: 'Go back to dismissed'
+        }
       ]
     )
 

@@ -1,23 +1,31 @@
 <script>
 import { GlKeysetPagination, GlTable } from '@gitlab/ui';
+import { uniqueId } from 'lodash-es';
 import EmptyResult from '~/vue_shared/components/empty_result.vue';
 import { getParameterValues, setUrlParams, visitUrl } from '~/lib/utils/url_utility';
-import { s__ } from '~/locale';
+import { __, s__ } from '~/locale';
 import UserDate from '~/vue_shared/components/user_date.vue';
 import { LONG_DATE_FORMAT_WITH_TZ } from '~/vue_shared/constants';
 
 import ActionTableCell from './table_cells/action_table_cell.vue';
+import AuditEventDetailsDrawer from './audit_event_details_drawer.vue';
 import UrlTableCell from './table_cells/url_table_cell.vue';
 
 export default {
   name: 'AuditEventsTable',
   components: {
     ActionTableCell,
+    AuditEventDetailsDrawer,
     GlTable,
     GlKeysetPagination,
     EmptyResult,
     UrlTableCell,
     UserDate,
+  },
+  inject: {
+    viewOnlyOwnEvents: {
+      default: false,
+    },
   },
   props: {
     events: {
@@ -31,6 +39,13 @@ export default {
       default: false,
     },
   },
+  data() {
+    return {
+      selectedEvent: null,
+      isDrawerOpen: false,
+      detailsHintId: uniqueId('audit-event-details-hint-'),
+    };
+  },
   computed: {
     displayTable() {
       return this.events.length > 0;
@@ -40,6 +55,12 @@ export default {
     },
     hasNextPage() {
       return !this.isLastPage;
+    },
+    tableListeners() {
+      // Unlike `@row-clicked` on <gl-table> in the template, this kebab-case key keeps rows
+      // focusable with the Vue 3 compiler. After GitLab picks up the GitLab UI fix, either works:
+      // https://gitlab.com/gitlab-org/gitlab-services/design.gitlab.com/-/merge_requests/6766
+      return { 'row-clicked': this.onRowClick };
     },
   },
   methods: {
@@ -52,6 +73,19 @@ export default {
     onNext() {
       visitUrl(setUrlParams({ page: this.getCurrentPage() + 1 }));
     },
+    tableRowAttributes() {
+      // No role="button": it removes the row's table semantics, and GlTable then ignores clicks
+      // on cell content. GlTable already makes rows with a row-clicked listener focusable.
+      return { 'data-testid': 'audit-event-row', 'aria-describedby': this.detailsHintId };
+    },
+    onRowClick(event) {
+      this.selectedEvent = event;
+      this.isDrawerOpen = true;
+    },
+    onDrawerClose() {
+      this.isDrawerOpen = false;
+      this.selectedEvent = null;
+    },
   },
   fields: [
     {
@@ -59,12 +93,12 @@ export default {
       label: s__('AuditLogs|Author'),
     },
     {
-      key: 'object',
-      label: s__('AuditLogs|Object'),
-    },
-    {
       key: 'action',
       label: s__('AuditLogs|Action'),
+    },
+    {
+      key: 'object',
+      label: s__('AuditLogs|Entity'),
     },
     {
       key: 'target',
@@ -77,8 +111,9 @@ export default {
     },
     {
       key: 'date',
-      label: s__('AuditLogs|Date'),
+      label: __('Date'),
       thStyle: { width: '20%' },
+      isRowHeader: true,
     },
   ],
   dateTimeFormat: LONG_DATE_FORMAT_WITH_TZ,
@@ -94,9 +129,12 @@ export default {
       :items="events"
       show-empty
       stacked="md"
+      :tbody-tr-attr="tableRowAttributes"
+      tbody-tr-class="gl-cursor-pointer"
+      v-on="tableListeners"
     >
-      <template #cell(author)="{ value: { url, name } }">
-        <url-table-cell :url="url" :name="name" />
+      <template #cell(author)="{ value: { url, name, removed } }">
+        <url-table-cell :url="url" :name="name" :removed="removed" />
       </template>
       <template #cell(object)="{ value: { url, name } }">
         <url-table-cell :url="url" :name="name" />
@@ -111,6 +149,9 @@ export default {
         <user-date :date="value" :date-format="$options.dateTimeFormat" />
       </template>
     </gl-table>
+    <span :id="detailsHintId" hidden>
+      {{ s__('AuditLogs|Show event details') }}
+    </span>
     <gl-keyset-pagination
       class="gl-my-6 gl-flex gl-justify-center"
       :has-previous-page="hasPreviousPage"
@@ -118,6 +159,19 @@ export default {
       @prev="onPrev"
       @next="onNext"
     />
+    <audit-event-details-drawer
+      :event="selectedEvent"
+      :open="isDrawerOpen"
+      @close="onDrawerClose"
+    />
   </div>
-  <empty-result v-else type="filter" />
+  <empty-result
+    v-else
+    type="filter"
+    :title="
+      viewOnlyOwnEvents
+        ? s__('AuditLogs|No records found for you in this date range.')
+        : s__('AuditLogs|No records found in this date range.')
+    "
+  />
 </template>

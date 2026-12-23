@@ -100,13 +100,18 @@ describe('ExpirationInput', () => {
       });
     });
 
-    it('emits input event when input emits input', () => {
-      const emittedValue = 'barfoo';
+    describe('when input emits input', () => {
+      let emittedValue;
 
-      mountComponent();
+      beforeEach(() => {
+        emittedValue = 'barfoo';
+        mountComponent();
+        findInputGroup().vm.$emit('input', emittedValue);
+      });
 
-      findInputGroup().vm.$emit('input', emittedValue);
-      expect(wrapper.emitted('input')).toEqual([[emittedValue]]);
+      it('emits input event', () => {
+        expect(wrapper.emitted('input')).toEqual([[emittedValue]]);
+      });
     });
   });
 
@@ -167,14 +172,18 @@ describe('ExpirationInput', () => {
           });
         });
 
-        it(`when user input is less than ${NAME_REGEX_LENGTH} state is "true"`, () => {
-          mountComponent();
+        describe(`when user input is less than ${NAME_REGEX_LENGTH}`, () => {
+          beforeEach(() => {
+            mountComponent();
 
-          findInputGroup().vm.$emit('input', 'foo');
+            findInputGroup().vm.$emit('input', 'foo');
+          });
 
-          expect(findFormGroup().props('state')).toBe(true);
-          expect(findInputGroup().attributes('state')).toBe('true');
-          expect(wrapper.emitted('validation')).toEqual([[true]]);
+          it('state is "true"', () => {
+            expect(findFormGroup().props('state')).toBe(true);
+            expect(findInputGroup().attributes('state')).toBe('true');
+            expect(wrapper.emitted('validation')).toEqual([[true]]);
+          });
         });
       });
     });

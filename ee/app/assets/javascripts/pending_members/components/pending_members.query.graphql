@@ -15,7 +15,10 @@ query pendingMembersQuery(
         email
         invited
         avatarUrl
-        webUrl
+        user {
+          id
+          webPath
+        }
         approved
         name
       }

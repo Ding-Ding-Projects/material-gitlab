@@ -1,5 +1,5 @@
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
-import { parseBoolean } from '~/lib/utils/common_utils';
 import GitlabDuoHome from 'ee/ai/settings/pages/gitlab_duo_home.vue';
 import apolloProvider from 'ee/usage_quotas/shared/provider';
 import { parseProvideData } from 'ee/usage_quotas/code_suggestions/utils';

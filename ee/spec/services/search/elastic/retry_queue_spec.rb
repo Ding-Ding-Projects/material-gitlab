@@ -3,9 +3,6 @@
 require 'spec_helper'
 
 RSpec.describe Search::Elastic::RetryQueue, :clean_gitlab_redis_shared_state, feature_category: :global_search do
-  let(:ref_class) { ::Search::Elastic::DocumentReference }
-  let(:fake_refs) { (1..10).map { |i| ref_class.new(Issue, i, "issue_#{i}", 'project_1') } }
-
   describe 'inheritance' do
     it 'inherits from ProcessBookkeepingService' do
       expect(described_class).to be < ::Elastic::ProcessBookkeepingService

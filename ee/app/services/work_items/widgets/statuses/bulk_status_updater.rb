@@ -5,7 +5,7 @@ module WorkItems
     module Statuses
       class BulkStatusUpdater
         BATCH_SIZE = 1000
-        SUPPORTED_WORK_ITEM_TYPES = %i[issue task].freeze
+        SUPPORTED_WORK_ITEM_TYPES = %i[issue task ticket].freeze
 
         def initialize(status_mapping, old_lifecycle, namespace_ids)
           @status_mapping = status_mapping

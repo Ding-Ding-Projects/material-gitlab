@@ -52,7 +52,7 @@ RSpec.describe Banzai::Filter::References::ReferenceFilter, feature_category: :m
     end
   end
 
-  RSpec.shared_context 'document nodes' do
+  RSpec.shared_context 'with document nodes' do
     let(:document) { Nokogiri::HTML.fragment('<p data-sourcepos="1:1-1:18"></p>') }
     let(:nodes) { [] }
     let(:filter) { described_class.new(document, project: project) }
@@ -66,16 +66,19 @@ RSpec.describe Banzai::Filter::References::ReferenceFilter, feature_category: :m
     end
   end
 
-  RSpec.shared_context 'new nodes' do
-    let(:nodes) { [{ value: "1" }, { value: "2" }, { value: "3" }] }
-    let(:expected_nodes) { [{ value: "1.1" }, { value: "1.2" }, { value: "1.3" }, { value: "2.1" }, { value: "2.2" }, { value: "2.3" }, { value: "3.1" }, { value: "3.2" }, { value: "3.3" }] }
-    let(:new_nodes) do
+  RSpec.shared_context 'with recorded replacements' do
+    let(:document) { Nokogiri::HTML.fragment('<p>one</p><p>two</p><p>three</p>') }
+    let(:link) { %(<a href="reference_url" class="gfm gfm-user">Reference</a>) }
+    # Index 1 is left untouched to check that unaffected nodes keep their position.
+    let(:replacements) do
       {
-        0 => [{ value: "1.1" }, { value: "1.2" }, { value: "1.3" }],
-        2 => [{ value: "3.1" }, { value: "3.2" }, { value: "3.3" }],
-        1 => [{ value: "2.1" }, { value: "2.2" }, { value: "2.3" }]
+        0 => "1.1 #{link} 1.2 #{link}",
+        2 => "3.1 #{link}"
       }
     end
+
+    # The new `gfm` links are excluded from the shared node list by `query`.
+    let(:expected_texts) { ['1.1 ', ' 1.2 ', 'two', '3.1 '] }
   end
 
   RSpec.shared_examples 'replaces text' do |method_name, index|
@@ -96,22 +99,25 @@ RSpec.describe Banzai::Filter::References::ReferenceFilter, feature_category: :m
     context 'when link node has changed' do
       let(:html) { %(text <a href="reference_url" class="gfm gfm-user" title="reference">Reference</a>) }
 
-      it 'replaces reference node' do
-        call_method(method_name, html)
-
-        expect(document.css('a').length).to eq 1
-      end
-
       it 'calls replace_node_with_html' do
         expect(filter).to receive(:replace_node_with_html).with(filter.nodes[index], index, html)
 
         call_method(method_name, html)
       end
 
-      it 'stores filtered new nodes' do
+      it 'records the replacement without touching the document' do
         call_method(method_name, html)
 
-        expect(filter.instance_variable_get(:@new_nodes)).to eq({ index => [filter.each_node.to_a[index]] })
+        expect(filter.instance_variable_get(:@replacements)).to eq({ index => html })
+        expect(document.css('a')).to be_empty
+      end
+
+      it 'replaces the node when the recorded replacements are applied' do
+        call_method(method_name, html)
+        filter.send(:update_nodes!)
+
+        expect(document.css('a').length).to eq 1
+        expect(filter.nodes[index]).to eq(filter.each_node.to_a[index])
       end
     end
   end
@@ -148,7 +154,7 @@ RSpec.describe Banzai::Filter::References::ReferenceFilter, feature_category: :m
   end
 
   describe '#replace_node_when_text_matches' do
-    include_context 'document nodes'
+    include_context 'with document nodes'
     let(:node) { Nokogiri::HTML.fragment('text @reference') }
 
     let(:ref_pattern) { %r{(?<!\w)@(?<user>[a-zA-Z0-9_\-.]*)}x }
@@ -168,42 +174,43 @@ RSpec.describe Banzai::Filter::References::ReferenceFilter, feature_category: :m
   end
 
   describe '#call_and_update_nodes' do
-    include_context 'new nodes'
-    let(:document) { Nokogiri::HTML.fragment('<a href="foo">foo</a>') }
+    include_context 'with recorded replacements'
     let(:filter) { described_class.new(document, project: project) }
 
-    it 'updates all new nodes', :aggregate_failures do
-      filter.instance_variable_set(:@nodes, nodes)
-
-      expect(filter).to receive(:call) { filter.instance_variable_set(:@new_nodes, new_nodes) }
+    it 'applies the recorded replacements after call and updates the shared nodes', :aggregate_failures do
+      expect(filter).to receive(:call) do
+        filter.nodes
+        filter.instance_variable_set(:@replacements, replacements)
+      end
       expect(filter).to receive(:with_update_nodes).and_call_original
       expect(filter).to receive(:update_nodes!).and_call_original
 
       filter.call_and_update_nodes
 
-      expect(filter.result[:reference_filter_nodes]).to eq(expected_nodes)
+      expect(document.css('a').length).to eq 3
+      expect(filter.result[:reference_filter_nodes].map(&:text)).to eq(expected_texts)
+      expect(filter.result[:reference_filter_nodes]).to all(have_attributes(parent: be_present))
     end
   end
 
   describe '.call' do
-    include_context 'new nodes'
+    include_context 'with recorded replacements'
 
-    let(:document) { Nokogiri::HTML.fragment('<a href="foo">foo</a>') }
+    let(:result) { { reference_filter_nodes: document.xpath('.//text()').to_a } }
 
-    let(:result) { { reference_filter_nodes: nodes } }
-
-    it 'updates all nodes', :aggregate_failures do
+    it 'applies the recorded replacements and updates the shared nodes', :aggregate_failures do
       expect_next_instance_of(described_class) do |filter|
         expect(filter).to receive(:call_and_update_nodes).and_call_original
         expect(filter).to receive(:with_update_nodes).and_call_original
-        expect(filter).to receive(:call) { filter.instance_variable_set(:@new_nodes, new_nodes) }
+        expect(filter).to receive(:call) { filter.instance_variable_set(:@replacements, replacements) }
         expect(filter).to receive(:update_nodes!).and_call_original
         expect(filter).to receive(:nodes?).and_call_original
       end
 
       described_class.call(document, { project: project }, result)
 
-      expect(result[:reference_filter_nodes]).to eq(expected_nodes)
+      expect(document.css('a').length).to eq 3
+      expect(result[:reference_filter_nodes].map(&:text)).to eq(expected_texts)
     end
   end
 
@@ -211,7 +218,7 @@ RSpec.describe Banzai::Filter::References::ReferenceFilter, feature_category: :m
     let(:document) { Nokogiri::HTML.fragment('<a href="foo">foo</a>') }
     let(:filter) { described_class.new(document, project:) }
 
-    context 'enumerator yields non-MatchData' do
+    context 'when the enumerator yields non-MatchData' do
       let(:weird_enumerator) { ["weh"].each }
 
       it 'raises ArgumentError' do
@@ -235,7 +242,7 @@ RSpec.describe Banzai::Filter::References::ReferenceFilter, feature_category: :m
     end
   end
 
-  context 'abstract methods' do
+  context 'for abstract methods' do
     let(:document) { Nokogiri::HTML.fragment('<a href="foo">foo</a>') }
     let(:filter) { described_class.new(document, project: project) }
 

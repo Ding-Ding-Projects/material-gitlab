@@ -2,7 +2,7 @@
 import { isObject, pick } from 'lodash-es';
 import { GlSprintf } from '@gitlab/ui';
 import { s__, sprintf, n__ } from '~/locale';
-import { REPORT_TYPES_DEFAULT } from 'ee/security_dashboard/constants';
+import { REPORT_TYPES_DEFAULT } from 'ee/vulnerability_management_domain/constants';
 import {
   REPORT_TYPE_API_FUZZING,
   REPORT_TYPE_CONTAINER_SCANNING,
@@ -54,14 +54,6 @@ export default {
   REPORT_TYPE_SAST,
   REPORT_TYPE_SECRET_DETECTION,
   VULNERABILITIES_ALLOWED_OPERATORS,
-  i18n: {
-    scanners: s__('SecurityOrchestration|scanners'),
-    scanResultRuleCopy: s__(
-      'SecurityOrchestration|When a %{scanType} with %{scanners} runs against %{branches} %{branchExceptions} and finds %{vulnerabilitiesNumber} vulnerability type that matches all the following criteria:',
-    ),
-    vulnerabilitiesAllowed: s__('SecurityOrchestration|vulnerabilities allowed'),
-    recommendedLabel: s__('SecurityOrchestration|Recommended'),
-  },
   name: 'SecurityScanRuleBuilder',
   components: {
     NumberRangeSelect,
@@ -115,7 +107,7 @@ export default {
     },
     scannersDropdownItems() {
       return {
-        [RECOMMENDED_SCANNERS_KEY]: this.$options.i18n.recommendedLabel,
+        [RECOMMENDED_SCANNERS_KEY]: s__('SecurityOrchestration|Recommended'),
         ...REPORT_TYPES_DEFAULT,
       };
     },
@@ -224,7 +216,13 @@ export default {
     <template #content>
       <section-layout :show-remove-button="false">
         <template #content>
-          <gl-sprintf :message="$options.i18n.scanResultRuleCopy">
+          <gl-sprintf
+            :message="
+              s__(
+                'SecurityOrchestration|When a %{scanType} with %{scanners} runs against %{branches} %{branchExceptions} and finds %{vulnerabilitiesNumber} vulnerability type that matches all the following criteria:',
+              )
+            "
+          >
             <template #scanType>
               <scan-type-select :scan-type="initRule.type" @select="setScanType" />
             </template>
@@ -233,7 +231,7 @@ export default {
               <rule-multi-select
                 :value="scannerKeys"
                 class="!gl-inline gl-align-middle"
-                :item-type-name="$options.i18n.scanners"
+                :item-type-name="s__('SecurityOrchestration|scanners')"
                 :items="scannersDropdownItems"
                 :toggle-text-override="scannersToggleText"
                 :show-reset-button="false"
@@ -264,7 +262,7 @@ export default {
               <number-range-select
                 id="vulnerabilities-allowed"
                 :value="vulnerabilitiesAllowed"
-                :label="$options.i18n.vulnerabilitiesAllowed"
+                :label="s__('SecurityOrchestration|vulnerabilities allowed')"
                 :selected="selectedVulnerabilitiesOperator"
                 :operators="$options.VULNERABILITIES_ALLOWED_OPERATORS"
                 @operator-change="handleVulnerabilitiesOperatorChange"

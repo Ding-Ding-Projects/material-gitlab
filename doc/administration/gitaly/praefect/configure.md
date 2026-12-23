@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Gitaly
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Configure Gitaly Cluster (Praefect)
 ---
 
@@ -19,8 +19,11 @@ Configure Gitaly Cluster (Praefect) using either:
 Smaller GitLab installations may need only [Gitaly itself](../_index.md).
 
 > [!note]
-> Gitaly Cluster (Praefect) is not yet supported in Kubernetes, Amazon ECS, or similar container environments. For more information, see
-> [epic 6127](https://gitlab.com/groups/gitlab-org/-/work_items/6127).
+> On Kubernetes, Gitaly Cluster (Praefect) is in beta and is for non-production evaluation only.
+> On Amazon ECS or similar container environments, Gitaly Cluster (Praefect) is not supported.
+> GitLab has de-prioritized this configuration in favor of a new Gitaly storage backend.
+> For details of alternatives to using Gitaly Cluster (Praefect) on Kubernetes and available options, see
+> [deployment options](../kubernetes.md#deployment-options).
 
 ## Requirements
 
@@ -151,12 +154,12 @@ with secure tokens as you complete the setup process.
    Praefect cluster directly; that could lead to data loss.
 1. `PRAEFECT_SQL_PASSWORD`: this password is used by Praefect to connect to
    PostgreSQL.
-1. `PRAEFECT_SQL_PASSWORD_HASH`: the hash of password of the Praefect user.
+1. `PRAEFECT_SQL_PASSWORD_HASH`: the hash of the password of the Praefect user.
    Use `gitlab-ctl pg-password-md5 praefect` to generate the hash. The command
    asks for the password for `praefect` user. Enter `PRAEFECT_SQL_PASSWORD`
    plaintext password. By default, Praefect uses `praefect` user, but you can
    change it.
-1. `PGBOUNCER_SQL_PASSWORD_HASH`: the hash of password of the PgBouncer user.
+1. `PGBOUNCER_SQL_PASSWORD_HASH`: the hash of the password of the PgBouncer user.
    PgBouncer uses this password to connect to PostgreSQL. For more details
    see [bundled PgBouncer](../../postgresql/pgbouncer.md) documentation.
 
@@ -241,7 +244,7 @@ When using the Linux package-provided PgBouncer, you need to take the following 
 recommend using the PostgreSQL that is shipped with the Linux package as the backend. The following
 instructions only work on the Linux package-provided PostgreSQL:
 
-1. For the Linux package-provided PgBouncer, you need to use the hash of `praefect` password instead the of the
+1. For the Linux package-provided PgBouncer, you need to use the hash of `praefect` password instead of the
    actual password:
 
    ```sql
@@ -260,22 +263,8 @@ instructions only work on the Linux package-provided PostgreSQL:
 
    Replace `PGBOUNCER_SQL_PASSWORD_HASH` with the strong password hash you generated in the preparation step.
 
-1. The PgBouncer that is shipped with the Linux package is configured to use [`auth_query`](https://www.pgbouncer.org/config.html#generic-settings)
-   and uses `pg_shadow_lookup` function. You need to create this function in `praefect_production`
-   database:
-
-   ```sql
-   CREATE OR REPLACE FUNCTION public.pg_shadow_lookup(in i_username text, out username text, out password text) RETURNS record AS $$
-   BEGIN
-       SELECT usename, passwd FROM pg_catalog.pg_shadow
-       WHERE usename = i_username INTO username, password;
-       RETURN;
-   END;
-   $$ LANGUAGE plpgsql SECURITY DEFINER;
-
-   REVOKE ALL ON FUNCTION public.pg_shadow_lookup(text) FROM public, pgbouncer;
-   GRANT EXECUTE ON FUNCTION public.pg_shadow_lookup(text) TO pgbouncer;
-   ```
+1. Create the [`pg_shadow_lookup` function](../../postgresql/pgbouncer.md#authentication)
+   in the `praefect_production` database.
 
 The database used by Praefect is now configured.
 
@@ -385,7 +374,7 @@ praefect['configuration'] = {
       session_pooled: {
          # ...
          host: POSTGRESQL_HOST,
-         port: 5432
+         port: 5432,
 
          # Use the following to override parameters of direct database connection.
          # Comment out where the parameters are the same for both connections.
@@ -447,7 +436,7 @@ It is not supported in `transaction` pool mode (`pool_mode = transaction`).
 
 To configure the additional connection, you must either:
 
-- Configure a new PgBouncer database that uses to the same PostgreSQL database endpoint,
+- Configure a new PgBouncer database that connects to the same PostgreSQL database endpoint,
   but with different pool mode (`pool_mode = session`).
 - Connect Praefect directly to PostgreSQL and bypass PgBouncer.
 
@@ -720,7 +709,7 @@ Updates to example must be made at:
    Praefect when communicating with Gitaly nodes in the cluster. This token is
    distinct from the `PRAEFECT_EXTERNAL_TOKEN`.
 
-   Replace `GITALY_HOST_*` with the IP or host address of the each Gitaly node.
+   Replace `GITALY_HOST_*` with the IP or host address of each Gitaly node.
 
    More Gitaly nodes can be added to the cluster to increase the number of
    replicas. More clusters can also be added for very large GitLab instances.
@@ -984,6 +973,12 @@ Clients can distribute requests to IP addresses in a round-robin fashion.
 Before updating client configuration, ensure that DNS service discovery works
 correctly. It should return the list of IP addresses correctly. `dig` is a good
 tool to use to verify.
+If the `dig` command is not installed, install the package for your
+operating system:
+
+- On Red Hat Enterprise Linux, AlmaLinux, Oracle Linux, Amazon Linux 2023,
+  SUSE Linux Enterprise Server, or openSUSE Leap, install `bind-utils`.
+- On Debian or Ubuntu, install `bind9-dnsutils`.
 
 ```console
 ❯ dig A praefect.service.consul @127.0.0.1
@@ -1237,7 +1232,7 @@ For more information on Gitaly server configuration, see our
 
 1. Configure a strong `auth_token` for Gitaly by editing
    `/etc/gitlab/gitlab.rb`, which is needed by clients to communicate with
-   this Gitaly nodes. Typically, this token is the same for all Gitaly
+   these Gitaly nodes. Typically, this token is the same for all Gitaly
    nodes.
 
    ```ruby
@@ -1254,10 +1249,9 @@ For more information on Gitaly server configuration, see our
 
    - Method 1:
 
-     1. Copy `/etc/gitlab/gitlab-secrets.json` from the Gitaly client to same path on the Gitaly
+     1. Copy `/etc/gitlab/gitlab-secrets.json` from the Gitaly client to the same path on the Gitaly
         servers and any other Gitaly clients.
      1. [Reconfigure GitLab](../../restart_gitlab.md#reconfigure-a-linux-package-installation) on Gitaly servers.
-
    - Method 2:
 
      1. Edit `/etc/gitlab/gitlab.rb`.
@@ -1292,7 +1286,7 @@ For more information on Gitaly server configuration, see our
    gitaly['configuration'] = {
       # ...
       storage: [
-        # Replace with appropriate name for each Gitaly nodes.
+        # Replace with appropriate name for each Gitaly node.
         {
           name: 'gitaly-1',
           path: '/var/opt/gitlab/git-data/repositories',
@@ -1364,6 +1358,8 @@ TCP load balancers pass ALPN directly without additional configuration:
 
 ```mermaid
 sequenceDiagram
+    accTitle: TLS session with ALPN through a TCP load balancer
+    accDescr: A TCP load balancer passes the TLS session with the ALPN extension from the client to Praefect, then relays encrypted packets and responses between them.
     autonumber
     participant Client as Client
     participant LB as TCP Load Balancer
@@ -1386,6 +1382,8 @@ does not work when the `proxy_ssl` configuration option is enabled:
 
 ```mermaid
 sequenceDiagram
+    accTitle: Failed TLS session through an NGINX stream proxy
+    accDescr: NGINX accepts a TLS session with ALPN from the client, but its new TLS session with Praefect fails because the ALPN property is missing.
     autonumber
     participant Client as Client
     participant NGINX as NGINX Stream Proxy
@@ -1409,7 +1407,7 @@ ALPN enforcement was enabled in some versions of GitLab. However, ALPN enforceme
 - GitLab 17.5.0 - 17.5.4
 - GitLab 17.4.x
 
-With [GitLab 17.5.5, 17.6.3, and 17.7.1](https://about.gitlab.com/releases/2025/01/08/patch-release-gitlab-17-7-1-released/),
+With [GitLab 17.5.5, 17.6.3, and 17.7.1](https://docs.gitlab.com/releases/patches/patch-release-gitlab-17-7-1-released/),
 ALPN enforcement is disabled again. GitLab 17.4 and earlier never had ALPN enforcement enabled.
 
 ### GitLab
@@ -1485,26 +1483,17 @@ Particular attention should be shown to:
 
    - Method 1:
 
-     1. Copy `/etc/gitlab/gitlab-secrets.json` from the Gitaly client to same path on the Gitaly
+     1. Copy `/etc/gitlab/gitlab-secrets.json` from the Gitaly client to the same path on the Gitaly
         servers and any other Gitaly clients.
      1. [Reconfigure GitLab](../../restart_gitlab.md#reconfigure-a-linux-package-installation) on Gitaly servers.
-
    - Method 2:
 
      1. Edit `/etc/gitlab/gitlab.rb`.
      1. Replace `GITLAB_SHELL_SECRET_TOKEN` with the real secret:
 
-        - GitLab 17.5 and later:
-
-          ```ruby
-          gitaly['gitlab_secret'] = 'GITLAB_SHELL_SECRET_TOKEN'
-          ```
-
-        - GitLab 17.4 and earlier:
-
-          ```ruby
-          gitlab_shell['secret_token'] = 'GITLAB_SHELL_SECRET_TOKEN'
-          ```
+        ```ruby
+        gitlab_shell['secret_token'] = 'GITLAB_SHELL_SECRET_TOKEN'
+        ```
 
 1. Add Prometheus monitoring settings by editing `/etc/gitlab/gitlab.rb`. If Prometheus
    is enabled on a different node, make edits on that node instead.
@@ -1548,8 +1537,11 @@ Particular attention should be shown to:
 1. Verify on each Gitaly node the Git Hooks can reach GitLab. On each Gitaly node run:
 
    ```shell
-   sudo -u git -- /opt/gitlab/embedded/bin/gitaly check /var/opt/gitlab/gitaly/config.toml
+   sudo /opt/gitlab/embedded/bin/chpst -e /opt/gitlab/etc/gitaly/env -u git:git /opt/gitlab/embedded/bin/gitaly check /var/opt/gitlab/gitaly/config.toml
    ```
+
+   The `chpst -e` option runs the check with the environment variables of the Gitaly service, such as `SSL_CERT_DIR`.
+   The check then trusts the same certificates as the service.
 
 1. Verify that GitLab can reach Praefect:
 
@@ -1761,45 +1753,19 @@ For more information, see [Mixed Configuration](../configure_gitaly.md#mixed-con
 
 ### Grafana
 
-Grafana is included with GitLab, and can be used to monitor your Praefect
-cluster. See [Grafana Dashboard Service](../../monitoring/performance/grafana_configuration.md)
-for detailed documentation.
+You can monitor your Gitaly Cluster (Praefect) with Grafana.
 
-To get started quickly:
+Prerequisites:
 
-1. SSH into the GitLab node (or whichever node has Grafana enabled) and login as root:
+- A Grafana instance that you manage.
 
-   ```shell
-   sudo -i
-   ```
+To view Praefect metrics in Grafana:
 
-1. Enable the Grafana login form by editing `/etc/gitlab/gitlab.rb`.
-
-   ```ruby
-   grafana['disable_login_form'] = false
-   ```
-
-1. Save the changes to `/etc/gitlab/gitlab.rb` and
-   [reconfigure GitLab](../../restart_gitlab.md#reconfigure-a-linux-package-installation):
-
-   ```shell
-   gitlab-ctl reconfigure
-   ```
-
-1. Set the Grafana administrator password. This command prompts you to enter a new
-   password:
-
-   ```shell
-   gitlab-ctl set-grafana-password
-   ```
-
-1. In your web browser, open `/-/grafana` (such as
-   `https://gitlab.example.com/-/grafana`) on your GitLab server.
-
-   Login using the password you set, and the username `admin`.
-
-1. Go to **Explore** and query `gitlab_build_info` to verify that you are
+1. [Configure Prometheus as a Grafana data source](../../monitoring/prometheus/_index.md#prometheus-as-a-grafana-data-source).
+1. In Grafana, go to {{< external-ui text="Explore" >}} and query `gitlab_build_info` to verify that you are
    getting metrics from all your machines.
+
+For more information, see [Grafana configuration](../../monitoring/performance/grafana_configuration.md).
 
 Congratulations! You've configured an observable fault-tolerant Praefect
 cluster.

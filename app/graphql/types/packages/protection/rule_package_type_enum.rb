@@ -35,6 +35,10 @@ module Types
           value: 'pypi',
           description: 'Packages of the PyPI format.'
 
+        value 'RUBYGEMS',
+          value: 'rubygems',
+          description: 'Packages of the RubyGems format.'
+
         value 'TERRAFORM_MODULE',
           value: 'terraform_module',
           description: 'Packages of the Terraform module format.'

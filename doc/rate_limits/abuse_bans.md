@@ -1,7 +1,7 @@
 ---
 stage: none
 group: unassigned
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Bans that block a client after repeated failed authentication requests.
 title: Abuse and failed authentication bans
 ---
@@ -17,19 +17,28 @@ Some protections block a client for a period of time instead of slowing requests
 
 ## Failed authentication ban for Git and container registry
 
-GitLab returns HTTP status code `403` for 1 hour, if 30 failed authentication requests were received
-in a 3-minute period from a single IP address. This applies only to combined:
+By default, GitLab returns HTTP status code `403` for 1 hour, if 10 failed authentication requests
+were received in a 1-minute period from a single IP address. All three values are configurable.
+This applies only to combined:
 
 - Git requests.
 - Container registry (`/jwt/auth`) requests.
 
 This limit:
 
-- Is reset by requests that authenticate successfully. For example, 29 failed authentication
-  requests followed by 1 successful request, followed by 29 more failed authentication requests
-  would not trigger a ban.
+- Is reset by requests that authenticate successfully, until a ban starts. For example, 9 failed
+  authentication requests followed by 1 successful request, followed by 9 more failed
+  authentication requests would not trigger a ban.
+- Cannot be cleared by authenticating once a ban has started. The ban is checked before the
+  credentials are, so a banned IP receives `403` even with valid credentials, until the ban expires.
 - Does not apply to JWT requests authenticated by `gitlab-ci-token`.
 - Is disabled by default.
+
+When [rate limits count IPv6 clients by network](_index.md#ipv6-clients),
+the ban counts an IPv6 client by its network.
+A ban then blocks every address in the network, including clients with valid credentials.
+A successful authentication from any address in the network resets the count for the whole network.
+An IPv6 address in the allowlist does not exempt the rest of its network.
 
 No response headers are provided.
 
@@ -68,11 +77,15 @@ To remove a blocked IP:
    grep "Rack_Attack" /var/log/gitlab/gitlab-rails/auth.log
    ```
 
-1. The denylist is stored in Redis, so you must open up `redis-cli`:
+1. The denylist is stored in the rate limiting Redis instance, so you must open up `redis-cli`
+   against it. On an installation that does not separate instances, this is the default Redis:
 
    ```shell
    /opt/gitlab/embedded/bin/redis-cli -s /var/opt/gitlab/redis/redis.socket
    ```
+
+   If you have configured `gitlab_rails['redis_rate_limiting_instance']`, connect to that instance
+   instead. Deleting the key from the wrong instance appears to succeed and leaves the ban in place.
 
 1. You can remove the block using the following syntax, replacing `<ip>` with
    the actual IP that is denylisted:
@@ -80,6 +93,11 @@ To remove a blocked IP:
    ```plaintext
    del cache:gitlab:rack::attack:allow2ban:ban:<ip>
    ```
+
+   When rate limits for IPv6 clients count by network,
+   replace `<ip>` with the network of an IPv6 address, not the address itself.
+   The `auth.log` file shows only the exact address.
+   For example, with the default prefix length of `64`, the network of `2001:db8:1:2:3:4:5:6` is `2001:db8:1:2::`.
 
 1. Confirm that the key with the IP no longer shows up:
 
@@ -91,3 +109,4 @@ To remove a blocked IP:
 
 1. Optionally, add [the IP to the allowlist](https://docs.gitlab.com/omnibus/settings/configuration/#configure-a-failed-authentication-ban)
    to prevent it being denylisted again.
+   To exempt a whole IPv6 network, add the network in Classless Inter-Domain Routing (CIDR) notation, for example `2001:db8:1:2::/64`.

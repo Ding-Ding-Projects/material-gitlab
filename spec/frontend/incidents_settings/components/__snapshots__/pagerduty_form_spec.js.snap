@@ -23,15 +23,14 @@ exports[`Alert integration settings form should match the default snapshot 1`] =
     <gl-form-group-stub
       class="gl-col-8 gl-col-md-9 gl-p-0"
       label="Webhook URL"
-      label-for="url"
       labeldescription=""
+      labelfor="url"
       optionaltext="(optional)"
     >
       <gl-form-input-group-stub
         data-testid="webhook-url"
         id="reference-1"
         inputclass=""
-        predefinedoptions="[object Object]"
         readonly=""
         value="pagerduty.webhook.com"
         wrapperattributes="[object Object]"
@@ -47,6 +46,7 @@ exports[`Alert integration settings form should match the default snapshot 1`] =
         />
       </gl-form-input-group-stub>
       <gl-button-stub
+        accessibledisabled="true"
         buttontextclasses=""
         category="primary"
         class="gl-mt-5"

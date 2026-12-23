@@ -5,9 +5,9 @@ require 'spec_helper'
 RSpec.describe SubmoduleHelper, feature_category: :source_code_management do
   include RepoHelpers
 
-  let(:submodule_item) { double(id: 'hash', path: 'rack') }
+  let(:submodule_item) { instance_double(Gitlab::Git::Tree, id: 'hash', path: 'rack') }
   let(:config) { Gitlab.config.gitlab }
-  let(:repo) { double }
+  let(:repo) { instance_double(Repository) }
   let(:submodules) { Gitlab::SubmoduleLinks.new(repo) }
 
   before do
@@ -15,14 +15,16 @@ RSpec.describe SubmoduleHelper, feature_category: :source_code_management do
   end
 
   shared_examples 'submodule_links' do
-    context 'submodule on self' do
+    context 'with submodule on self' do
       before do
         allow(Gitlab.config.gitlab).to receive(:protocol).and_return('http') # set this just to be sure
       end
 
       it 'detects ssh on standard port' do
         allow(Gitlab.config.gitlab_shell).to receive(:ssh_port).and_return(22) # set this just to be sure
-        allow(Gitlab.config.gitlab_shell).to receive(:ssh_path_prefix).and_return(Settings.send(:build_gitlab_shell_ssh_path_prefix))
+        allow(Gitlab.config.gitlab_shell).to receive(:ssh_path_prefix) do
+          Settings.send(:build_gitlab_shell_ssh_path_prefix)
+        end
         stub_url([config.ssh_user, '@', config.host, ':gitlab-org/gitlab-foss.git'].join(''))
         aggregate_failures do
           expect(subject.web).to eq(namespace_project_path('gitlab-org', 'gitlab-foss'))
@@ -32,9 +34,10 @@ RSpec.describe SubmoduleHelper, feature_category: :source_code_management do
       end
 
       it 'detects ssh on standard port without a username' do
-        allow(Gitlab.config.gitlab_shell).to receive(:ssh_port).and_return(22) # set this just to be sure
-        allow(Gitlab.config.gitlab_shell).to receive(:ssh_user).and_return('')
-        allow(Gitlab.config.gitlab_shell).to receive(:ssh_path_prefix).and_return(Settings.send(:build_gitlab_shell_ssh_path_prefix))
+        allow(Gitlab.config.gitlab_shell).to receive_messages(ssh_port: 22, ssh_user: '')
+        allow(Gitlab.config.gitlab_shell).to receive(:ssh_path_prefix) do
+          Settings.send(:build_gitlab_shell_ssh_path_prefix)
+        end
         stub_url([config.host, ':gitlab-org/gitlab-foss.git'].join(''))
         aggregate_failures do
           expect(subject.web).to eq(namespace_project_path('gitlab-org', 'gitlab-foss'))
@@ -45,7 +48,9 @@ RSpec.describe SubmoduleHelper, feature_category: :source_code_management do
 
       it 'detects ssh on non-standard port' do
         allow(Gitlab.config.gitlab_shell).to receive(:ssh_port).and_return(2222)
-        allow(Gitlab.config.gitlab_shell).to receive(:ssh_path_prefix).and_return(Settings.send(:build_gitlab_shell_ssh_path_prefix))
+        allow(Gitlab.config.gitlab_shell).to receive(:ssh_path_prefix) do
+          Settings.send(:build_gitlab_shell_ssh_path_prefix)
+        end
         stub_url(['ssh://', config.ssh_user, '@', config.host, ':2222/gitlab-org/gitlab-foss.git'].join(''))
         aggregate_failures do
           expect(subject.web).to eq(namespace_project_path('gitlab-org', 'gitlab-foss'))
@@ -55,9 +60,10 @@ RSpec.describe SubmoduleHelper, feature_category: :source_code_management do
       end
 
       it 'detects ssh on non-standard port without a username' do
-        allow(Gitlab.config.gitlab_shell).to receive(:ssh_port).and_return(2222)
-        allow(Gitlab.config.gitlab_shell).to receive(:ssh_user).and_return('')
-        allow(Gitlab.config.gitlab_shell).to receive(:ssh_path_prefix).and_return(Settings.send(:build_gitlab_shell_ssh_path_prefix))
+        allow(Gitlab.config.gitlab_shell).to receive_messages(ssh_port: 2222, ssh_user: '')
+        allow(Gitlab.config.gitlab_shell).to receive(:ssh_path_prefix) do
+          Settings.send(:build_gitlab_shell_ssh_path_prefix)
+        end
         stub_url(['ssh://', config.host, ':2222/gitlab-org/gitlab-foss.git'].join(''))
         aggregate_failures do
           expect(subject.web).to eq(namespace_project_path('gitlab-org', 'gitlab-foss'))
@@ -68,7 +74,7 @@ RSpec.describe SubmoduleHelper, feature_category: :source_code_management do
 
       it 'detects http on standard port' do
         allow(Gitlab.config.gitlab).to receive(:port).and_return(80)
-        allow(Gitlab.config.gitlab).to receive(:url).and_return(Settings.send(:build_gitlab_url))
+        allow(Gitlab.config.gitlab).to receive(:url) { Settings.send(:build_gitlab_url) }
         stub_url(['http://', config.host, '/gitlab-org/gitlab-foss.git'].join(''))
         aggregate_failures do
           expect(subject.web).to eq(namespace_project_path('gitlab-org', 'gitlab-foss'))
@@ -79,7 +85,7 @@ RSpec.describe SubmoduleHelper, feature_category: :source_code_management do
 
       it 'detects http on non-standard port' do
         allow(Gitlab.config.gitlab).to receive(:port).and_return(3000)
-        allow(Gitlab.config.gitlab).to receive(:url).and_return(Settings.send(:build_gitlab_url))
+        allow(Gitlab.config.gitlab).to receive(:url) { Settings.send(:build_gitlab_url) }
         stub_url(['http://', config.host, ':3000/gitlab-org/gitlab-foss.git'].join(''))
         aggregate_failures do
           expect(subject.web).to eq(namespace_project_path('gitlab-org', 'gitlab-foss'))
@@ -89,9 +95,8 @@ RSpec.describe SubmoduleHelper, feature_category: :source_code_management do
       end
 
       it 'works with relative_url_root' do
-        allow(Gitlab.config.gitlab).to receive(:port).and_return(80) # set this just to be sure
-        allow(Gitlab.config.gitlab).to receive(:relative_url_root).and_return('/gitlab/root')
-        allow(Gitlab.config.gitlab).to receive(:url).and_return(Settings.send(:build_gitlab_url))
+        allow(Gitlab.config.gitlab).to receive_messages(port: 80, relative_url_root: '/gitlab/root')
+        allow(Gitlab.config.gitlab).to receive(:url) { Settings.send(:build_gitlab_url) }
         stub_url(['http://', config.host, '/gitlab/root/gitlab-org/gitlab-foss.git'].join(''))
         aggregate_failures do
           expect(subject.web).to eq(namespace_project_path('gitlab-org', 'gitlab-foss'))
@@ -101,9 +106,8 @@ RSpec.describe SubmoduleHelper, feature_category: :source_code_management do
       end
 
       it 'works with subgroups' do
-        allow(Gitlab.config.gitlab).to receive(:port).and_return(80) # set this just to be sure
-        allow(Gitlab.config.gitlab).to receive(:relative_url_root).and_return('/gitlab/root')
-        allow(Gitlab.config.gitlab).to receive(:url).and_return(Settings.send(:build_gitlab_url))
+        allow(Gitlab.config.gitlab).to receive_messages(port: 80, relative_url_root: '/gitlab/root')
+        allow(Gitlab.config.gitlab).to receive(:url) { Settings.send(:build_gitlab_url) }
         stub_url(['http://', config.host, '/gitlab/root/gitlab-org/sub/gitlab-foss.git'].join(''))
         aggregate_failures do
           expect(subject.web).to eq(namespace_project_path('gitlab-org/sub', 'gitlab-foss'))
@@ -113,7 +117,7 @@ RSpec.describe SubmoduleHelper, feature_category: :source_code_management do
       end
     end
 
-    context 'submodule on gist.github.com' do
+    context 'with submodule on gist.github.com' do
       it 'detects ssh' do
         stub_url('git@gist.github.com:gitlab-org/gitlab-foss.git')
         aggregate_failures do
@@ -153,14 +157,14 @@ RSpec.describe SubmoduleHelper, feature_category: :source_code_management do
       it 'returns original with non-standard url' do
         stub_url('http://gist.github.com/another/gitlab-org/gitlab-foss.git')
         aggregate_failures do
-          expect(subject.web).to eq(repo.submodule_url_for)
+          expect(subject.web).to eq('http://gist.github.com/another/gitlab-org/gitlab-foss.git')
           expect(subject.tree).to be_nil
           expect(subject.compare).to be_nil
         end
       end
     end
 
-    context 'submodule on github.com' do
+    context 'with submodule on github.com' do
       it 'detects ssh' do
         stub_url('git@github.com:gitlab-org/gitlab-foss.git')
         aggregate_failures do
@@ -200,7 +204,7 @@ RSpec.describe SubmoduleHelper, feature_category: :source_code_management do
       it 'returns original with non-standard url' do
         stub_url('http://github.com/another/gitlab-org/gitlab-foss.git')
         aggregate_failures do
-          expect(subject.web).to eq(repo.submodule_url_for)
+          expect(subject.web).to eq('http://github.com/another/gitlab-org/gitlab-foss.git')
           expect(subject.tree).to be_nil
           expect(subject.compare).to be_nil
         end
@@ -208,8 +212,8 @@ RSpec.describe SubmoduleHelper, feature_category: :source_code_management do
     end
 
     context 'in-repository submodule' do
-      let(:group) { create(:group, name: "Master Project", path: "master-project") }
-      let(:project) { create(:project, group: group) }
+      let(:group) { build_stubbed(:group, name: "Master Project", path: "master-project") }
+      let(:project) { build_stubbed(:project, group: group) }
 
       it 'in-repository' do
         allow(repo).to receive(:project).and_return(project)
@@ -223,7 +227,7 @@ RSpec.describe SubmoduleHelper, feature_category: :source_code_management do
       end
     end
 
-    context 'submodule on gitlab.com' do
+    context 'with submodule on gitlab.com' do
       it 'detects ssh' do
         stub_url('git@gitlab.com:gitlab-org/gitlab-foss.git')
         aggregate_failures do
@@ -297,14 +301,14 @@ RSpec.describe SubmoduleHelper, feature_category: :source_code_management do
       it 'returns original with non-standard url' do
         stub_url('http://gitlab.com/another/gitlab-org/gitlab-foss.git')
         aggregate_failures do
-          expect(subject.web).to eq(repo.submodule_url_for)
+          expect(subject.web).to eq('http://gitlab.com/another/gitlab-org/gitlab-foss.git')
           expect(subject.tree).to be_nil
           expect(subject.compare).to be_nil
         end
       end
     end
 
-    context 'submodule on unsupported' do
+    context 'with submodule on unsupported' do
       it 'sanitizes unsupported protocols' do
         stub_url('javascript:alert("XSS");')
 
@@ -327,17 +331,17 @@ RSpec.describe SubmoduleHelper, feature_category: :source_code_management do
         stub_url('http://mygitserver.com/gitlab-org/gitlab-foss')
 
         aggregate_failures do
-          expect(subject.web).to eq(repo.submodule_url_for)
+          expect(subject.web).to eq('http://mygitserver.com/gitlab-org/gitlab-foss')
           expect(subject.tree).to be_nil
           expect(subject.compare).to be_nil
         end
       end
     end
 
-    context 'submodules with relative links' do
-      let(:group) { create(:group, name: "top group", path: "top-group") }
-      let(:project) { create(:project, group: group) }
-      let(:repo) { double(:repo, project: project) }
+    context 'with submodules with relative links' do
+      let(:group) { build_stubbed(:group, name: "top group", path: "top-group") }
+      let(:project) { build_stubbed(:project, group: group) }
+      let(:repo) { instance_double(Repository, project: project) }
 
       def expect_relative_link_to_resolve_to(relative_path, expected_path)
         stub_url(relative_path)
@@ -362,7 +366,7 @@ RSpec.describe SubmoduleHelper, feature_category: :source_code_management do
         expect_relative_link_to_resolve_to('../../baz/test.git ', "/baz/test")
       end
 
-      context 'repo path resolves to be located at root (namespace absent)' do
+      context 'when repo path resolves to be located at root (namespace absent)' do
         it 'returns nil' do
           stub_url('../../test.git')
 
@@ -372,7 +376,7 @@ RSpec.describe SubmoduleHelper, feature_category: :source_code_management do
         end
       end
 
-      context 'repo path resolves to be located underneath current project path' do
+      context 'when repo path resolves to be located underneath current project path' do
         it 'returns nil because it is not possible to have repo nested under another repo' do
           stub_url('./test.git')
 
@@ -382,11 +386,11 @@ RSpec.describe SubmoduleHelper, feature_category: :source_code_management do
         end
       end
 
-      context 'subgroup' do
-        let(:sub_group) { create(:group, parent: group, name: "sub group", path: "sub-group") }
-        let(:sub_project) { create(:project, group: sub_group) }
+      context 'with subgroup' do
+        let(:sub_group) { build_stubbed(:group, parent: group, name: "sub group", path: "sub-group") }
+        let(:sub_project) { build_stubbed(:project, group: sub_group) }
 
-        context 'project in sub group' do
+        context 'with project in sub group' do
           let(:project) { sub_project }
 
           it "handles referencing ancestor group's project" do
@@ -403,9 +407,9 @@ RSpec.describe SubmoduleHelper, feature_category: :source_code_management do
         end
       end
 
-      context 'personal project' do
-        let(:user) { create(:user) }
-        let(:project) { create(:project, namespace: user.namespace) }
+      context 'with personal project' do
+        let(:user) { build_stubbed(:user, :with_namespace) }
+        let(:project) { build_stubbed(:project, namespace: user.namespace) }
 
         it 'handles referencing another personal project' do
           expect_relative_link_to_resolve_to('../test.git', "/#{user.username}/test")
@@ -413,7 +417,7 @@ RSpec.describe SubmoduleHelper, feature_category: :source_code_management do
       end
     end
 
-    context 'submodule with empty url' do
+    context 'with submodule with empty url' do
       it 'returns no links for empty string url' do
         stub_url('')
         expect(subject).to be_nil
@@ -425,7 +429,7 @@ RSpec.describe SubmoduleHelper, feature_category: :source_code_management do
       end
     end
 
-    context 'unknown submodule' do
+    context 'with unknown submodule' do
       before do
         # When there is no `.gitmodules` file, or if `.gitmodules` does not
         # know the submodule at the specified path,
@@ -457,6 +461,5 @@ RSpec.describe SubmoduleHelper, feature_category: :source_code_management do
 
   def stub_url(url)
     allow(submodules).to receive(:submodule_url_for).and_return(url)
-    allow(repo).to receive(:submodule_url_for).and_return(url)
   end
 end

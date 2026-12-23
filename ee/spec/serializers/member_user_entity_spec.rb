@@ -94,7 +94,9 @@ RSpec.describe MemberUserEntity do
     end
 
     context 'for email' do
-      let_it_be(:group) { create(:group) }
+      let_it_be(:group_owner) { create(:user) }
+      let_it_be(:group_maintainer) { create(:user) }
+      let_it_be(:group) { create(:group, owners: group_owner, maintainers: group_maintainer) }
       let_it_be(:current_user) { create(:user) }
 
       let_it_be(:source) { group }
@@ -114,7 +116,7 @@ RSpec.describe MemberUserEntity do
 
       context 'when the current_user is a group owner' do
         before do
-          create(:group_member, :owner, user: current_user, group: group)
+          create(:group_member, :owner, user: current_user, source: group)
         end
 
         include_examples "does not expose the user's email"
@@ -135,7 +137,11 @@ RSpec.describe MemberUserEntity do
       context 'on SaaS', :saas do
         using RSpec::Parameterized::TableSyntax
 
-        let_it_be(:another_group) { create(:group_member, :owner, user: current_user).group }
+        let_it_be(:another_group) { create(:group, owners: [group_owner, group_maintainer]) }
+        let_it_be(:subgroup) { create :group, parent: group }
+        let_it_be(:project) { create(:project, group: group) }
+
+        let(:current_user) { current_user_is_group_owner ? group_owner : group_maintainer }
 
         where(
           :domain_verification_availabe_for_group,
@@ -158,35 +164,20 @@ RSpec.describe MemberUserEntity do
             stub_licensed_features(domain_verification: domain_verification_availabe_for_group)
 
             user.user_detail.enterprise_group_id = user_is_enterprise_user_of_the_group ? group.id : another_group.id
-
-            if current_user_is_group_owner
-              create(:group_member, :owner, user: current_user, group: group)
-            else
-              create(:group_member, :maintainer, user: current_user, group: group)
-            end
           end
 
           include_examples params[:shared_examples]
 
           context 'when source is subgroup' do
-            let_it_be(:subgroup) { create :group, parent: group }
             let_it_be(:source) { subgroup }
 
             include_examples params[:shared_examples]
           end
 
           context 'when source is project' do
-            let_it_be(:project) { create(:project, group: group) }
             let_it_be(:source) { project }
 
             include_examples params[:shared_examples]
-
-            context 'when project is within subgroup' do
-              let_it_be(:subgroup) { create :group, parent: group }
-              let_it_be(:project) { create(:project, group: subgroup) }
-
-              include_examples params[:shared_examples]
-            end
           end
         end
       end
@@ -197,7 +188,7 @@ RSpec.describe MemberUserEntity do
         it "exposes `is_service_account`" do
           allow(user).to receive(:service_account?).and_return(true)
 
-          expect(entity_hash[:is_service_account]).to eq(true)
+          expect(entity_hash[:is_service_account]).to be(true)
         end
       end
 

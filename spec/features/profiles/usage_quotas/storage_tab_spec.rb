@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Profiles > Usage quotas > Storage tab', :js, feature_category: :consumables_cost_management do
+RSpec.describe 'Profiles > Usage quotas > Storage tab', :js, feature_category: :usage_visibility do
   let_it_be_with_reload(:user) { create(:user, :with_namespace) }
   let_it_be_with_reload(:root_storage_statistics) do
     create(:namespace_root_storage_statistics, namespace: user.namespace, storage_size: 12.megabytes)

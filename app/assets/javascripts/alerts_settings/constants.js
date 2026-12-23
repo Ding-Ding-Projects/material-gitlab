@@ -38,7 +38,7 @@ export const i18n = {
       ),
       webhookUrl: s__('AlertSettings|Webhook URL'),
       authorizationKey: s__('AlertSettings|Authorization key'),
-      reset: s__('AlertSettings|Reset Key'),
+      reset: s__('AlertSettings|Reset key'),
     },
     mapFields: {
       label: s__('AlertSettings|Customize alert payload mapping (optional)'),

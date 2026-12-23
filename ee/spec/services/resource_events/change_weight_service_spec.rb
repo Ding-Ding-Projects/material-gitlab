@@ -8,7 +8,7 @@ RSpec.describe ResourceEvents::ChangeWeightService, feature_category: :team_plan
   let(:issue) { create(:issue, weight: 3) }
   let(:created_at_time) { Time.utc(2019, 1, 1, 12, 30, 48, '123.123'.to_r) }
 
-  subject { described_class.new(issue, user).execute }
+  subject(:change_weight_result) { described_class.new(issue, user).execute }
 
   before do
     ResourceWeightEvent.new(issue: issue, user: user).save!
@@ -16,7 +16,7 @@ RSpec.describe ResourceEvents::ChangeWeightService, feature_category: :team_plan
   end
 
   it 'creates the expected event record' do
-    expect { subject }.to change { ResourceWeightEvent.count }.by(1)
+    expect { change_weight_result }.to change { ResourceWeightEvent.count }.by(1)
 
     record = ResourceWeightEvent.last
     expect_event_record(record, weight: 3, created_at: created_at_time)
@@ -26,7 +26,7 @@ RSpec.describe ResourceEvents::ChangeWeightService, feature_category: :team_plan
     let(:issue) { create(:issue, weight: nil) }
 
     it 'creates an event record' do
-      expect { subject }.to change { ResourceWeightEvent.count }.by(1)
+      expect { change_weight_result }.to change { ResourceWeightEvent.count }.by(1)
 
       record = ResourceWeightEvent.last
       expect_event_record(record, weight: nil, created_at: created_at_time)
@@ -39,19 +39,19 @@ RSpec.describe ResourceEvents::ChangeWeightService, feature_category: :team_plan
         expect(Gitlab::UsageDataCounters::IssueActivityUniqueCounter).to receive(:track_issue_weight_changed_action)
                                                                            .with(author: user, project: issue.project)
 
-        subject
+        change_weight_result
       end
     end
 
     context 'when resource is a work item' do
       let(:work_item) { create(:work_item) }
 
-      subject { described_class.new(work_item, user).execute }
+      subject(:change_weight_result) { described_class.new(work_item, user).execute }
 
       it 'tracks work item usage data counters' do
         expect(Gitlab::UsageDataCounters::WorkItemActivityUniqueCounter).to receive(:track_work_item_weight_changed_action).with(author: user)
 
-        subject
+        change_weight_result
       end
     end
 

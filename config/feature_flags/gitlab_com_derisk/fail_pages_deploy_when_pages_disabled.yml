@@ -1,0 +1,11 @@
+---
+name: fail_pages_deploy_when_pages_disabled
+description: Fail Pages deployments and omit CI_PAGES_URL for projects with Pages
+  disabled
+feature_issue_url: https://gitlab.com/gitlab-org/gitlab/-/work_items/606596
+introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/276229
+rollout_issue_url: https://gitlab.com/gitlab-org/gitlab/-/work_items/650691
+milestone: '19.8'
+group: group::planner intelligence
+type: gitlab_com_derisk
+default_enabled: false

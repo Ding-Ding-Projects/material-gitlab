@@ -8,7 +8,9 @@ import {
   GlTable,
 } from '@gitlab/ui';
 import { s__, __ } from '~/locale';
+import { mergeUrlParams } from '~/lib/utils/url_utility';
 import { formatNumber } from '../../../usage_billing/utils';
+import { dateRangeToUrlParams } from '../../shared/components/utils';
 
 export default {
   name: 'UsersList',
@@ -27,6 +29,11 @@ export default {
     },
     userUsagePath: {
       type: String,
+      required: false,
+      default: null,
+    },
+    selectedDateRange: {
+      type: Object,
       required: false,
       default: null,
     },
@@ -50,9 +57,17 @@ export default {
     isAutomatedFlowUser(user) {
       return user.entityType === 'non_human';
     },
+    // The API's `totalCreditsUsed` is billable only; the row adds the non-billable
+    // credits so the rows add up to the Total usage card.
+    creditsUsedIncludingNonBillable(user) {
+      return (user.usage?.totalCreditsUsed ?? 0) + (user.usage?.nonBillableCreditsUsed ?? 0);
+    },
     getUserUsagePath(username) {
       if (!this.userUsagePath) return null;
-      return this.userUsagePath.replace('__USERNAME__', username);
+      return mergeUrlParams(
+        dateRangeToUrlParams(this.selectedDateRange),
+        this.userUsagePath.replace('__USERNAME__', username),
+      );
     },
     onNextPage(cursor) {
       this.$emit('next-page', cursor);
@@ -109,8 +124,8 @@ export default {
         :sort-options="$options.sortOptions"
         :sort-by="sortBy"
         block
-        @sortByChange="onSortByChange"
-        @sortDirectionChange="onSortDirectionChange"
+        @sort-by-change="onSortByChange"
+        @sort-direction-change="onSortDirectionChange"
       />
     </header>
     <gl-table
@@ -150,7 +165,7 @@ export default {
       </template>
 
       <template #cell(creditsUsed)="{ item: user }">
-        {{ formatNumber(user.usage?.totalCreditsUsed) }}
+        {{ formatNumber(creditsUsedIncludingNonBillable(user)) }}
       </template>
 
       <template #cell(usageControlStatus)="{ item: user }">

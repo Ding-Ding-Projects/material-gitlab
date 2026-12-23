@@ -27,6 +27,19 @@ RSpec.describe Discussions::ResolveService, feature_category: :code_review_workf
       expect(discussion).to be_resolved
     end
 
+    context 'when the user is throttled' do
+      before do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:discussions_resolve, hash_including(scope: { user: user })).and_return(true)
+      end
+
+      it 'raises an error without resolving the discussion' do
+        expect { service.execute }.to raise_error(RateLimitedService::RateLimitedError)
+        expect(discussion).not_to be_resolved
+      end
+    end
+
     it 'tracks thread resolve usage data' do
       expect(Gitlab::UsageDataCounters::MergeRequestActivityUniqueCounter)
         .to receive(:track_resolve_thread_action).with(user: user)
@@ -40,6 +53,29 @@ RSpec.describe Discussions::ResolveService, feature_category: :code_review_workf
       end
 
       service.execute
+    end
+
+    context 'when the discussion is already resolved' do
+      before do
+        discussion.resolve!(user)
+      end
+
+      it 'does not execute the notification service' do
+        expect(MergeRequests::ResolvedDiscussionNotificationService).not_to receive(:new)
+
+        service.execute
+      end
+
+      it 'does not track thread resolve usage data' do
+        expect(Gitlab::UsageDataCounters::MergeRequestActivityUniqueCounter)
+          .not_to receive(:track_resolve_thread_action)
+
+        service.execute
+      end
+
+      it 'does not post a new note on the merge request' do
+        expect { service.execute }.not_to change { merge_request.notes.count }
+      end
     end
 
     context 'when all discussions are resolved' do
@@ -61,8 +97,8 @@ RSpec.describe Discussions::ResolveService, feature_category: :code_review_workf
         expect { service.execute }.not_to publish_event(MergeRequests::DiscussionsResolvedEvent)
       end
 
-      it 'publishes the discussions resolved event when the project does not require all discussions to be resolved' do
-        expect { service.execute }.to publish_event(MergeRequests::DiscussionsResolvedEvent)
+      it 'does not publish the event when the project does not require all discussions to be resolved' do
+        expect { service.execute }.not_to publish_event(MergeRequests::DiscussionsResolvedEvent)
       end
     end
 
@@ -86,6 +122,14 @@ RSpec.describe Discussions::ResolveService, feature_category: :code_review_workf
       service.execute
 
       expect([discussion, other_discussion]).to all(be_resolved)
+    end
+
+    it 'posts the resolved all threads note when it resolves the last open threads at once' do
+      other_discussion = create(:diff_note_on_merge_request, noteable: merge_request, project: project).to_discussion
+
+      expect(SystemNoteService).to receive(:resolve_all_discussions).with(merge_request, project, user).once
+
+      described_class.new(project, user, one_or_more_discussions: [discussion, other_discussion]).execute
     end
 
     it 'raises an argument error if discussions do not belong to the same noteable' do
@@ -141,18 +185,34 @@ RSpec.describe Discussions::ResolveService, feature_category: :code_review_workf
         let_it_be(:design) { create(:design, :with_file, issue: create(:issue, project: project)) }
         let_it_be(:user_1) { create(:user, developer_of: project) }
         let_it_be(:user_2) { create(:user, developer_of: project) }
-        let_it_be(:discussion_1, freeze: false) { create(:diff_note_on_design, noteable: design, project: project, author: user_1).to_discussion }
-        let_it_be(:discussion_2, freeze: false) { create(:diff_note_on_design, noteable: design, project: project, author: user_2).to_discussion }
+        let_it_be(:discussion_1, freeze: false) do
+          create(:diff_note_on_design, noteable: design, project: project, author: user_1).to_discussion
+        end
+
+        let_it_be(:discussion_2, freeze: false) do
+          create(:diff_note_on_design, noteable: design, project: project, author: user_2).to_discussion
+        end
 
         before do
           enable_design_management
         end
 
         context 'when user resolving discussion has open todos' do
-          let!(:user_1_todo_for_discussion_1) { create(:todo, :pending, user: user_1, target: design, note: discussion_1.notes.first, project: project) }
-          let!(:user_1_todo_2_for_discussion_1) { create(:todo, :pending, user: user_1, target: design, note: discussion_1.notes.first, project: project) }
-          let!(:user_1_todo_for_discussion_2) { create(:todo, :pending, user: user_1, target: design, note: discussion_2.notes.first, project: project) }
-          let!(:user_2_todo_for_discussion_1) { create(:todo, :pending, user: user_2, target: design, note: discussion_1.notes.first, project: project) }
+          let!(:user_1_todo_for_discussion_1) do
+            create(:todo, :pending, user: user_1, target: design, note: discussion_1.notes.first, project: project)
+          end
+
+          let!(:user_1_todo_2_for_discussion_1) do
+            create(:todo, :pending, user: user_1, target: design, note: discussion_1.notes.first, project: project)
+          end
+
+          let!(:user_1_todo_for_discussion_2) do
+            create(:todo, :pending, user: user_1, target: design, note: discussion_2.notes.first, project: project)
+          end
+
+          let!(:user_2_todo_for_discussion_1) do
+            create(:todo, :pending, user: user_2, target: design, note: discussion_1.notes.first, project: project)
+          end
 
           it 'marks user todos for given discussion as done' do
             resolve_discussion(discussion_1, user_1)
@@ -166,7 +226,9 @@ RSpec.describe Discussions::ResolveService, feature_category: :code_review_workf
       end
 
       context 'in a merge request' do
-        let!(:user_todo_for_discussion) { create(:todo, :pending, user: user, target: merge_request, note: discussion.notes.first, project: project) }
+        let!(:user_todo_for_discussion) do
+          create(:todo, :pending, user: user, target: merge_request, note: discussion.notes.first, project: project)
+        end
 
         it 'does not mark user todo as done' do
           resolve_discussion(discussion, user)

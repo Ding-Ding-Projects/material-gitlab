@@ -7,7 +7,10 @@ module DesignManagement
     end
 
     def success(*_)
-      while cb = success_callbacks.pop
+      loop do
+        cb = success_callbacks.pop
+        break unless cb
+
         cb.call
       end
 

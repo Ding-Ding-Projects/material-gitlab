@@ -5,7 +5,7 @@ module Security
     module Tasks
       class MarkCvsProjectsAsVulnerable < AbstractTask
         def execute
-          new_vulnerable_projects.each(&:mark_as_vulnerable!)
+          new_vulnerable_projects.each { |project| project.project_setting.mark_as_vulnerable! }
         end
 
         private

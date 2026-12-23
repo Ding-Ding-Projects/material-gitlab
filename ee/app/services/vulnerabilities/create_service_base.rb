@@ -2,8 +2,6 @@
 
 module Vulnerabilities
   class CreateServiceBase
-    include Gitlab::Allowable
-
     TrackedContextNotFoundError = Class.new(StandardError)
 
     GENERIC_REPORT_TYPE = ::Enums::Vulnerability.report_types[:generic]
@@ -12,7 +10,7 @@ module Vulnerabilities
       @project = project
       @author = author
       @params = params
-      @original_archived_value = project.archived
+      @original_archived_value = project.self_or_ancestors_archived?
       @original_traversal_ids_value = project.namespace.traversal_ids
       @is_default_context = false
 
@@ -23,14 +21,16 @@ module Vulnerabilities
 
     attr_reader :author, :project, :original_archived_value, :original_traversal_ids_value
 
-    delegate :vulnerability_quota, to: :project, private: true
-
     def authorized?
-      can?(@author, :admin_vulnerability, @project)
+      Ability.allowed?(@author, :admin_vulnerability, @project)
     end
 
     def validate_quota!
-      vulnerability_quota.validate!
+      ::Vulnerabilities::Quota.new(project).validate!
+    end
+
+    def mark_project_as_vulnerable!
+      project.project_setting.mark_as_vulnerable!
     end
 
     def location_fingerprint(_location_hash)
@@ -158,7 +158,7 @@ module Vulnerabilities
     end
 
     def schedule_updating_archived_status_if_needed
-      return if original_archived_value == reloaded_project.archived
+      return if original_archived_value == reloaded_project.self_or_ancestors_archived?
 
       Vulnerabilities::UpdateArchivedAttributeOfVulnerabilityReadsWorker.perform_async(project.id)
     end
@@ -187,7 +187,7 @@ module Vulnerabilities
         context_name: @context_name || @project.default_branch_or_main,
         context_type: @context_type || :branch,
         is_default: @is_default_context
-      ).execute
+      ).execute!
 
       raise TrackedContextNotFoundError, "Tracked context error: #{response.message}" if response.error?
 

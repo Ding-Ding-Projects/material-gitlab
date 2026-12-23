@@ -80,7 +80,7 @@ RSpec.describe Llm::ExecuteMethodService, feature_category: :ai_abstraction_laye
       let_it_be(:epic) { create(:epic, group: group) }
       let_it_be(:user) { create(:user) }
 
-      let(:resource) { create(:merge_request, source_project: project, target_project: project) }
+      let(:resource) { create(:merge_request, :skip_diff_creation, source_project: project, target_project: project) }
       let(:method) { :summarize_review }
       let(:service_class) { ::Llm::MergeRequests::SummarizeReviewService }
 
@@ -103,7 +103,7 @@ RSpec.describe Llm::ExecuteMethodService, feature_category: :ai_abstraction_laye
           allow(instance).to receive(:execute).and_return(service_response)
         end
 
-        allow(Gitlab::Llm::Tracking).to receive(:client_for_user_agent)
+        allow(Gitlab::Llm::Tracking).to receive(:client)
                                           .and_return(client)
       end
 

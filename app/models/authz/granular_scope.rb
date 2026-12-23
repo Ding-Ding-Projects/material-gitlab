@@ -15,8 +15,6 @@ module Authz
     validates :permissions, json_schema: { filename: 'granular_scope_permissions', size_limit: 64.kilobytes }
     validate :organization_match, if: -> { namespace.present? }
 
-    scope :with_namespace, ->(namespace_id) { where(namespace_id: namespace_id) }
-
     module Access
       PERSONAL_PROJECTS = :personal_projects
       ALL_MEMBERSHIPS = :all_memberships
@@ -34,6 +32,21 @@ module Authz
     end
 
     enum :access, Access::LEVELS
+
+    # @note Project.public_or_visible_to_user hashes every authorization of the user for a long list of project
+    #   namespaces, which takes seconds for users with many projects, so it only checks the projects that the
+    #   user's visibility levels hide, by ID
+    def self.project_namespace_ids_visible_to(user, project_namespaces)
+      projects = ::Project.by_project_namespace(project_namespaces)
+        .select(:id, :project_namespace_id, :visibility_level)
+      levels = ::Project.visibility_levels_for_user(user)
+      visible, restricted = projects.partition { |project| levels.include?(project.visibility_level) }
+      visible_ids = visible.map(&:project_namespace_id)
+      return visible_ids if restricted.empty?
+
+      visible_ids + ::Project.id_in(restricted.map(&:id)).public_or_visible_to_user(user)
+        .select(:project_namespace_id).map(&:project_namespace_id)
+    end
 
     def expanded_permissions
       Array(permissions)

@@ -16,4 +16,10 @@ class ScimIdentity < ApplicationRecord
   scope :for_user, ->(user) { where(user: user) }
   scope :with_extern_uid, ->(extern_uid) { iwhere(extern_uid: extern_uid) }
   scope :with_user_ids, ->(user_ids) { where(user_id: user_ids) }
+
+  def self.instance_user_ids_by_extern_uids(extern_uids)
+    return [] if extern_uids.empty?
+
+    for_instance.with_extern_uid(extern_uids).filter_map(&:user_id)
+  end
 end

@@ -19,7 +19,7 @@ RSpec.describe EE::SubscribableBannerHelper, :saas do
   end
 
   describe '#gitlab_subscription_or_license' do
-    subject { helper.gitlab_subscription_or_license }
+    subject(:current_subscribable) { helper.gitlab_subscription_or_license }
 
     shared_examples 'when a subscription exists' do
       let(:gitlab_subscription) { build_stubbed(:gitlab_subscription) }
@@ -28,24 +28,20 @@ RSpec.describe EE::SubscribableBannerHelper, :saas do
       it 'returns a decorator' do
         allow(root_ancestor).to receive(:gitlab_subscription).and_return(gitlab_subscription)
 
-        expect(subject).to be_a(SubscriptionPresenter)
+        expect(current_subscribable).to be_a(SubscriptionPresenter)
       end
     end
 
-    let(:license) { double(:license) }
+    let(:license) { instance_double(License) }
 
     context 'when instance variable true' do
       before do
         assign(:display_subscription_banner, true)
       end
 
-      context 'when gitlab_com_subscriptions saas feature available' do
-        before do
-          stub_saas_features(gitlab_com_subscriptions: true)
-        end
-
+      context 'when gitlab_com_subscriptions saas feature available', :saas_gitlab_com_subscriptions do
         context 'when a project exists' do
-          let(:entity) { create(:project) }
+          let(:entity) { build_stubbed(:project) }
 
           before do
             assign(:project, entity)
@@ -55,7 +51,7 @@ RSpec.describe EE::SubscribableBannerHelper, :saas do
         end
 
         context 'when a group exists' do
-          let(:entity) { create(:group) }
+          let(:entity) { build_stubbed(:group) }
 
           before do
             assign(:group, entity)
@@ -72,7 +68,7 @@ RSpec.describe EE::SubscribableBannerHelper, :saas do
 
         it 'returns the current license' do
           expect(License).to receive(:current).and_return(license)
-          expect(subject).to eq(license)
+          expect(current_subscribable).to eq(license)
         end
       end
     end
@@ -85,50 +81,42 @@ RSpec.describe EE::SubscribableBannerHelper, :saas do
 
       it 'returns the current license' do
         expect(License).to receive(:current).and_return(license)
-        expect(subject).to eq(license)
+        expect(current_subscribable).to eq(license)
       end
     end
 
-    context 'with a future dated license' do
+    context 'with a future dated license', :saas_gitlab_com_subscriptions do
       let(:gl_license) { build(:gitlab_license, starts_at: Date.current + 1.month) }
-
-      before do
-        stub_saas_features(gitlab_com_subscriptions: true)
-      end
 
       it 'returns the current license' do
         allow(License).to receive(:current).and_return(license)
-        expect(subject).to eq(license)
+        expect(current_subscribable).to eq(license)
       end
     end
   end
 
   describe '#gitlab_subscription_message_or_license_message' do
-    subject { helper.gitlab_subscription_message_or_license_message }
+    subject(:subscription_message) { helper.gitlab_subscription_message_or_license_message }
 
-    let(:message) { double(:message) }
+    let(:message) { 'license message' }
 
     context 'when instance variable true' do
       before do
         assign(:display_subscription_banner, true)
       end
 
-      context 'when gitlab_com_subscriptions saas feature available' do
-        before do
-          stub_saas_features(gitlab_com_subscriptions: true)
-        end
+      context 'when gitlab_com_subscriptions saas feature available', :saas_gitlab_com_subscriptions do
+        let_it_be(:root_namespace) { create(:group_with_plan) }
 
         let(:gitlab_subscription) { entity.root_ancestor.gitlab_subscription }
-        let(:decorated_mock) { double(:decorated_mock) }
-        let(:message_mock) { double(:message_mock) }
-        let(:user) { double(:user_mock) }
-        let(:root_namespace) { create(:group_with_plan) }
-        let(:namespace) { create(:group, :nested, parent: root_namespace) }
+        let(:decorated_mock) { instance_double(SubscriptionPresenter) }
+        let(:message_mock) { instance_double(Gitlab::ExpiringSubscriptionMessage) }
+        let(:user) { instance_double(User) }
+        let(:namespace) { build_stubbed(:group, :nested, parent: root_namespace) }
 
         shared_examples 'subscription message' do
           it 'calls Gitlab::ExpiringSubscriptionMessage and SubscriptionPresenter if is Gitlab.com?' do
-            allow(helper).to receive(:signed_in?).and_return(true)
-            allow(helper).to receive(:current_user).and_return(user)
+            allow(helper).to receive_messages(signed_in?: true, current_user: user)
             allow(helper).to receive(:can?).with(user, :edit_billing, root_namespace).and_return(true)
 
             expect(SubscriptionPresenter).to receive(:new).with(gitlab_subscription).and_return(decorated_mock)
@@ -140,12 +128,12 @@ RSpec.describe EE::SubscribableBannerHelper, :saas do
             ).and_return(message_mock)
             expect(message_mock).to receive(:message).and_return('hey yay yay yay')
 
-            expect(subject).to eq('hey yay yay yay')
+            expect(subscription_message).to eq('hey yay yay yay')
           end
         end
 
         context 'when a project is present' do
-          let(:entity) { create(:project, namespace: namespace) }
+          let(:entity) { build_stubbed(:project, namespace: namespace) }
 
           before do
             assign(:project, entity)
@@ -167,15 +155,14 @@ RSpec.describe EE::SubscribableBannerHelper, :saas do
       end
 
       context 'when gitlab_com_subscriptions saas feature is not available' do
-        let(:license) { double(:license) }
-        let(:message_mock) { double(:message_mock) }
-        let(:user) { double(:user) }
+        let(:license) { instance_double(License) }
+        let(:message_mock) { instance_double(Gitlab::ExpiringSubscriptionMessage) }
+        let(:user) { instance_double(User) }
 
         before do
           stub_saas_features(gitlab_com_subscriptions: false)
           allow(License).to receive(:current).and_return(license)
-          allow(helper).to receive(:current_user).and_return(user)
-          allow(helper).to receive(:signed_in?).and_return(true)
+          allow(helper).to receive_messages(current_user: user, signed_in?: true)
           allow(user).to receive(:admin?).and_return(false)
         end
 
@@ -183,13 +170,12 @@ RSpec.describe EE::SubscribableBannerHelper, :saas do
           expect(Gitlab::ExpiringSubscriptionMessage).to receive(:new).with(
             subscribable: license,
             signed_in: true,
-            notify_as_admin: false,
-            force_notification: false
+            notify_as_admin: false
           ).and_return(message_mock)
 
           expect(message_mock).to receive(:message)
 
-          subject
+          subscription_message
         end
       end
     end
@@ -201,8 +187,140 @@ RSpec.describe EE::SubscribableBannerHelper, :saas do
       end
 
       it 'returns the license message' do
-        expect(helper).to receive(:license_message).and_return(message)
-        expect(subject).to eq(message)
+        license = instance_double(License)
+        message_mock = instance_double(::Gitlab::ExpiringSubscriptionMessage, message: message)
+        allow(License).to receive(:current).and_return(license)
+        allow(helper).to receive_messages(current_user: nil, signed_in?: false)
+        allow(::Gitlab::ExpiringSubscriptionMessage).to receive(:new)
+          .with(hash_including(subscribable: license)).and_return(message_mock)
+
+        expect(subscription_message).to eq(message)
+      end
+    end
+  end
+
+  describe '#gitlab_subscription_audience_or_license_audience' do
+    subject(:audience) { helper.gitlab_subscription_audience_or_license_audience }
+
+    let(:message_mock) { instance_double(Gitlab::ExpiringSubscriptionMessage) }
+
+    context 'when the subscription banner is displayed', :saas_gitlab_com_subscriptions do
+      let_it_be(:root_namespace) { create(:group_with_plan) }
+
+      let(:namespace) { build_stubbed(:group, :nested, parent: root_namespace) }
+      let(:gitlab_subscription) { namespace.root_ancestor.gitlab_subscription }
+      let(:decorated_mock) { instance_double(SubscriptionPresenter) }
+      let(:user) { instance_double(User) }
+
+      before do
+        assign(:display_subscription_banner, true)
+        assign(:group, namespace)
+        allow(helper).to receive_messages(signed_in?: true, current_user: user)
+        allow(helper).to receive(:can?).with(user, :edit_billing, root_namespace).and_return(true)
+      end
+
+      it 'returns the audience line for the subscription' do
+        expect(SubscriptionPresenter).to receive(:new).with(gitlab_subscription).and_return(decorated_mock)
+        expect(::Gitlab::ExpiringSubscriptionMessage).to receive(:new).with(
+          subscribable: decorated_mock,
+          signed_in: true,
+          notify_as_admin: true,
+          namespace: namespace
+        ).and_return(message_mock)
+        expect(message_mock).to receive(:audience_message).and_return('subscription audience')
+
+        expect(audience).to eq('subscription audience')
+      end
+    end
+
+    context 'when the subscription banner is not displayed' do
+      let(:license) { instance_double(License) }
+      let(:user) { instance_double(User) }
+
+      before do
+        assign(:display_subscription_banner, false)
+        allow(License).to receive(:current).and_return(license)
+        allow(helper).to receive_messages(current_user: user, signed_in?: true)
+        allow(user).to receive(:admin?).and_return(true)
+      end
+
+      it 'returns the audience line for the license' do
+        expect(::Gitlab::ExpiringSubscriptionMessage).to receive(:new).with(
+          subscribable: license,
+          signed_in: true,
+          notify_as_admin: true
+        ).and_return(message_mock)
+        expect(message_mock).to receive(:audience_message).and_return('license audience')
+
+        expect(audience).to eq('license audience')
+      end
+
+      context 'without a signed-in user' do
+        before do
+          allow(helper).to receive_messages(current_user: nil, signed_in?: false)
+        end
+
+        it 'does not notify as an administrator' do
+          expect(::Gitlab::ExpiringSubscriptionMessage).to receive(:new).with(
+            subscribable: license,
+            signed_in: false,
+            notify_as_admin: nil
+          ).and_return(message_mock)
+          expect(message_mock).to receive(:audience_message).and_return(nil)
+
+          expect(audience).to be_nil
+        end
+      end
+    end
+  end
+
+  describe 'building the banner message' do
+    let(:license) { instance_double(License) }
+    let(:message_mock) do
+      instance_double(::Gitlab::ExpiringSubscriptionMessage, message: 'message', subject: 'subject',
+        audience_message: 'audience')
+    end
+
+    before do
+      allow(License).to receive(:current).and_return(license)
+      allow(helper).to receive_messages(current_user: nil, signed_in?: false)
+    end
+
+    it 'builds one message for the message, subject and audience line' do
+      expect(::Gitlab::ExpiringSubscriptionMessage).to receive(:new).once.and_return(message_mock)
+
+      expect([
+        helper.gitlab_subscription_message_or_license_message,
+        helper.gitlab_subscription_subject_or_license_subject,
+        helper.gitlab_subscription_audience_or_license_audience
+      ]).to eq(%w[message subject audience])
+    end
+
+    context 'when the subscription banner is displayed', :saas_gitlab_com_subscriptions do
+      let_it_be(:root_namespace) { create(:group_with_plan) }
+
+      let(:namespace) { build_stubbed(:group, :nested, parent: root_namespace) }
+      let(:user) { instance_double(User) }
+      let(:decorated_subscription) { instance_double(SubscriptionPresenter) }
+
+      before do
+        assign(:display_subscription_banner, true)
+        assign(:group, namespace)
+        allow(helper).to receive_messages(
+          signed_in?: true, current_user: user, plan_renew_url: 'https://example.com/renew')
+      end
+
+      it 'checks billing access and decorates the subscription once across the helpers', :aggregate_failures do
+        expect(helper).to receive(:can?).with(user, :edit_billing, root_namespace).once.and_return(true)
+        expect(SubscriptionPresenter).to receive(:new).once.and_return(decorated_subscription)
+        expect(::Gitlab::ExpiringSubscriptionMessage).to receive(:new).once.and_return(message_mock)
+
+        helper.gitlab_subscription_message_or_license_message
+        helper.gitlab_subscription_subject_or_license_subject
+        helper.gitlab_subscription_audience_or_license_audience
+
+        expect(helper.gitlab_subscription_or_license).to eq(decorated_subscription)
+        expect(helper.renew_subscription_path).to eq('https://example.com/renew')
       end
     end
   end

@@ -7,7 +7,8 @@ module Types
       graphql_name 'LdapAdminRoleLink'
       description 'Represents an instance-level LDAP link.'
 
-      authorize_granular_token permissions: :read_ldap_admin_role_link, boundary: :instance, boundary_type: :instance
+      authorize_granular_token permissions: :read_ldap_admin_role_link, boundary: :instance, boundary_type: :instance,
+        assignable_when: [:admin]
 
       field :id, GraphQL::Types::ID,
         null: false, description: 'ID of the LDAP link.'
@@ -16,7 +17,7 @@ module Types
         null: false, description: 'Timestamp of when the role link was created.'
 
       field :admin_member_role, ::Types::Members::AdminMemberRoleType,
-        null: false, description: 'Custom admin member role.', method: :member_role
+        null: false, description: 'Custom admin member role.'
 
       field :provider, ::Types::Authz::LdapProviderType,
         null: false, description: 'LDAP provider for the LDAP link.'
@@ -44,6 +45,18 @@ module Types
       field :sync_error, GraphQL::Types::String,
         null: true, description: 'Error message if the sync has failed.'
       # rubocop:enable GraphQL/ExtractType
+
+      def admin_member_role
+        if ::Feature.enabled?(:extract_admin_roles_from_member_roles, :instance)
+          # A link that was just created holds only member_role_id in memory. The DB trigger fills
+          # admin_role_id with the same id, since admin_roles shares ids with member_roles.
+          ::Gitlab::Graphql::Loaders::BatchModelLoader.new(
+            ::Authz::AdminRole, object.admin_role_id || object.member_role_id
+          ).find
+        else
+          object.member_role
+        end
+      end
     end
     # rubocop: enable Graphql/AuthorizeTypes
   end

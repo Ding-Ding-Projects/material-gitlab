@@ -84,23 +84,29 @@ describe('DastSiteValidationModal', () => {
   const enableValidationMethod = (validationMethod) =>
     createWrapper(findRadioInputForValidationMethod(validationMethod)).setChecked(true);
 
-  it("calls GlModal's show method when own show method is called", () => {
-    const showMock = jest.fn();
-    createComponent({
-      mountOptions: {
-        stubs: {
-          GlModal: {
-            render: () => {},
-            methods: {
-              show: showMock,
+  describe('when own show method is called', () => {
+    let showMock;
+
+    beforeEach(() => {
+      showMock = jest.fn();
+      createComponent({
+        mountOptions: {
+          stubs: {
+            GlModal: {
+              render: () => {},
+              methods: {
+                show: showMock,
+              },
             },
           },
         },
-      },
+      });
+      wrapper.vm.show();
     });
-    wrapper.vm.show();
 
-    expect(showMock).toHaveBeenCalled();
+    it("calls GlModal's show method", () => {
+      expect(showMock).toHaveBeenCalled();
+    });
   });
 
   describe('rendering', () => {

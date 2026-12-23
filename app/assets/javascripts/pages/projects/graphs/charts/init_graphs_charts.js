@@ -1,5 +1,6 @@
 import { GlColumnChart } from '@gitlab/ui/src/charts';
 import Vue from 'vue';
+import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 import { visitUrl } from '~/lib/utils/url_utility';
 import { __ } from '~/locale';
 import RefSelector from '~/vue_shared/components/ref/components/ref_selector.vue';
@@ -38,6 +39,7 @@ export function initLanguagesChart() {
 
   return new Vue({
     el,
+    name: 'LanguagesChartRoot',
     components: {
       GlColumnChart,
     },
@@ -77,18 +79,16 @@ export function initCodeCoverageChart() {
 
   const { graphEndpoint, graphEndDate, graphStartDate, graphRef, graphCsvPath } = el.dataset;
 
-  return new Vue({
+  return initVueApp({
     el,
-    render(h) {
-      return h(CodeCoverage, {
-        props: {
-          graphEndpoint,
-          graphEndDate,
-          graphStartDate,
-          graphRef,
-          graphCsvPath,
-        },
-      });
+    name: 'CodeCoverageRoot',
+    component: CodeCoverage,
+    props: {
+      graphEndpoint,
+      graphEndDate,
+      graphStartDate,
+      graphRef,
+      graphCsvPath,
     },
   });
 }
@@ -102,6 +102,7 @@ export function initMonthChart() {
 
   return new Vue({
     el,
+    name: 'MonthChartRoot',
     components: {
       GlColumnChart,
     },
@@ -136,6 +137,7 @@ export function initWeekdayChart() {
 
   return new Vue({
     el,
+    name: 'WeekdayChartRoot',
     data() {
       return {
         chartData: JSON.parse(el.dataset.chartData),
@@ -176,6 +178,7 @@ export function initHourChart() {
 
   return new Vue({
     el,
+    name: 'HourChartRoot',
     mixins: [SeriesDataMixin],
     data() {
       return {
@@ -226,8 +229,8 @@ export function initRefSwitcher() {
             searchPlaceholder: __('Search branches and tags'),
           },
           projectId,
+          wrapperClass: 'gl-w-20',
         },
-        class: 'gl-w-20',
         on: {
           input(selected) {
             visitUrl(chartsProjectGraphPath(projectFullPath, selected));

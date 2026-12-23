@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: 푸시 규칙을 사용하여 리포지토리에서 허용하는 Git 커밋의 내용과 형식을 제어합니다. 커밋 메시지의 표준을 설정하고 비밀 정보나 자격 증명이 실수로 추가되는 것을 차단합니다.
 title: 그룹 푸시 규칙 API
 ---

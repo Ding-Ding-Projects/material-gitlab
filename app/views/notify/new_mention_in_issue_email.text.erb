@@ -1,6 +1,6 @@
 You have been mentioned in an issue.
 
-Issue <%= @issue.iid %>: <%= url_for(project_issue_url(@issue.project, @issue)) %>
+<%= work_item_type_for(@issue).capitalize %> <%= @issue.iid %>: <%= @target_url %>
 Author:    <%= sanitize_name(@issue.author_name) %>
 <%= assignees_label(@issue) %>
 

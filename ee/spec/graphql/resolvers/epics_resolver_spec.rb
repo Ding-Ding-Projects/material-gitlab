@@ -9,15 +9,11 @@ RSpec.describe Resolvers::EpicsResolver, feature_category: :portfolio_management
   let_it_be(:user2) { create(:user) }
 
   context "with a group" do
-    let_it_be_with_refind(:group) { create(:group) }
+    let_it_be_with_refind(:group) { create(:group, developers: current_user) }
 
-    let_it_be(:project) { create(:project, :public, group: group) }
-    let_it_be(:epic1)   { create(:epic, group: group, state: :closed, title: 'first created', created_at: 3.days.ago, updated_at: 2.days.ago, start_date: 10.days.ago, end_date: 10.days.from_now) }
+    let_it_be(:project) { create(:project, :public, group: group, creator: current_user) }
+    let_it_be(:epic1)   { create(:epic, group: group, author: current_user, state: :closed, title: 'first created', created_at: 3.days.ago, updated_at: 2.days.ago, start_date: 10.days.ago, end_date: 10.days.from_now) }
     let_it_be(:epic2)   { create(:epic, group: group, author: user2, title: 'second created', description: 'text 1', created_at: 2.days.ago, updated_at: 3.days.ago, start_date: 20.days.ago, end_date: 20.days.from_now) }
-
-    before_all do
-      group.add_developer(current_user)
-    end
 
     before do
       stub_licensed_features(epics: true)
@@ -64,9 +60,9 @@ RSpec.describe Resolvers::EpicsResolver, feature_category: :portfolio_management
         end
       end
 
-      context 'within timeframe' do
-        let!(:epic1) { create(:epic, group: group, state: :closed, start_date: "2019-08-13", end_date: "2019-08-20") }
-        let!(:epic2) { create(:epic, group: group, state: :closed, start_date: "2019-08-13", end_date: "2019-08-21") }
+      context 'when within timeframe' do
+        let_it_be(:epic1) { create(:epic, group: group, author: current_user, state: :closed, start_date: "2019-08-13", end_date: "2019-08-20") }
+        let_it_be(:epic2) { create(:epic, group: group, author: current_user, state: :closed, start_date: "2019-08-13", end_date: "2019-08-21") }
 
         context 'when timeframe start and end are present' do
           it 'returns epics within timeframe' do
@@ -110,8 +106,8 @@ RSpec.describe Resolvers::EpicsResolver, feature_category: :portfolio_management
         let_it_be(:parent) { group }
         let_it_be(:issuable1) { epic1 }
         let_it_be(:issuable2) { epic2 }
-        let_it_be(:issuable3) { create(:epic, group: group, title: 'third', description: 'text 2') }
-        let_it_be_with_reload(:issuable4) { create(:epic, group: group) }
+        let_it_be(:issuable3) { create(:epic, group: group, author: current_user, title: 'third', description: 'text 2') }
+        let_it_be_with_reload(:issuable4) { create(:epic, group: group, author: current_user) }
 
         let_it_be(:finder_class) { EpicsFinder }
         let_it_be(:optimization_param) { :attempt_group_search_optimizations }
@@ -121,7 +117,7 @@ RSpec.describe Resolvers::EpicsResolver, feature_category: :portfolio_management
         it 'filters epics by author' do
           user = create(:user)
           epic = create(:epic, group: group, author: user)
-          create(:epic, group: group)
+          create(:epic, group: group, author: current_user)
 
           epics = resolve_epics(author_username: user.username)
 
@@ -133,9 +129,9 @@ RSpec.describe Resolvers::EpicsResolver, feature_category: :portfolio_management
         it 'filters epics by labels' do
           label_1 = create(:group_label, group: group)
           label_2 = create(:group_label, group: group)
-          epic_1 = create(:labeled_epic, group: group, labels: [label_1, label_2])
-          create(:labeled_epic, group: group, labels: [label_1])
-          create(:labeled_epic, group: group)
+          epic_1 = create(:labeled_epic, group: group, author: current_user, labels: [label_1, label_2])
+          create(:labeled_epic, group: group, author: current_user, labels: [label_1])
+          create(:labeled_epic, group: group, author: current_user)
 
           epics = resolve_epics(label_name: [label_1.title, label_2.title])
 
@@ -179,8 +175,8 @@ RSpec.describe Resolvers::EpicsResolver, feature_category: :portfolio_management
       # subscribed filtering handled in request spec, ee/spec/requests/api/graphql/epics/epics_spec.rb
 
       context 'with sort' do
-        let!(:epic3) { create(:epic, group: group, title: 'third', description: 'text 2', start_date: 30.days.ago, end_date: 30.days.from_now) }
-        let!(:epic4) { create(:epic, group: group, title: 'forth created', description: 'four', start_date: 40.days.ago, end_date: 40.days.from_now) }
+        let_it_be(:epic3) { create(:epic, group: group, author: current_user, title: 'third', description: 'text 2', start_date: 30.days.ago, end_date: 30.days.from_now) }
+        let_it_be(:epic4) { create(:epic, group: group, author: current_user, title: 'forth created', description: 'four', start_date: 40.days.ago, end_date: 40.days.from_now) }
 
         it 'orders epics by start date in descending order' do
           epics = resolve_epics(sort: 'start_date_desc')
@@ -220,14 +216,10 @@ RSpec.describe Resolvers::EpicsResolver, feature_category: :portfolio_management
       end
 
       context 'with subgroups' do
-        let(:sub_group) { create(:group, parent: group) }
-        let(:iids)      { [epic1, epic2].map(&:iid) }
-        let!(:epic3)    { create(:epic, group: sub_group, iid: epic1.iid) }
-        let!(:epic4)    { create(:epic, group: sub_group, iid: epic2.iid) }
-
-        before do
-          sub_group.add_developer(current_user)
-        end
+        let_it_be(:sub_group) { create(:group, parent: group, developers: current_user) }
+        let(:iids) { [epic1, epic2].map(&:iid) }
+        let_it_be(:epic3) { create(:epic, group: sub_group, author: current_user, iid: epic1.iid) }
+        let_it_be(:epic4) { create(:epic, group: sub_group, author: current_user, iid: epic2.iid) }
 
         it 'finds only the epics within the group we are looking at' do
           expect(resolve_epics(iids: iids)).to contain_exactly(epic1, epic2)
@@ -242,7 +234,7 @@ RSpec.describe Resolvers::EpicsResolver, feature_category: :portfolio_management
         end
 
         it 'filters by milestones in subgroups' do
-          subgroup_project = create(:project, group: sub_group)
+          subgroup_project = create(:project, group: sub_group, creator: current_user)
           milestone = create(:milestone, group: sub_group)
           create(:issue, project: subgroup_project, epic: epic1, milestone: milestone)
           create(:issue, project: subgroup_project, epic: epic3, milestone: milestone)
@@ -262,12 +254,12 @@ RSpec.describe Resolvers::EpicsResolver, feature_category: :portfolio_management
       end
 
       context 'with partial iids' do
-        let!(:other_group) { create(:group, :private) }
+        let_it_be(:other_group) { create(:group, :private) }
 
-        let!(:epic3) { create(:epic, group: group, iid: '1122') }
-        let!(:epic4) { create(:epic, group: group, iid: '132') }
-        let!(:epic5) { create(:epic, group: group, iid: '62') }
-        let!(:epic6) { create(:epic, group: other_group, iid: '11999') }
+        let_it_be(:epic3) { create(:epic, group: group, author: current_user, iid: '1122') }
+        let_it_be(:epic4) { create(:epic, group: group, author: current_user, iid: '132') }
+        let_it_be(:epic5) { create(:epic, group: group, author: current_user, iid: '62') }
+        let_it_be(:epic6) { create(:epic, group: other_group, author: current_user, iid: '11999') }
 
         it 'returns the expected epics if just the first number of iid is requested' do
           epics = resolve_epics(iid_starts_with: '1')
@@ -297,8 +289,8 @@ RSpec.describe Resolvers::EpicsResolver, feature_category: :portfolio_management
       context 'with `top_level_hierarchy_only` param set as `true`' do
         let(:args) { { top_level_hierarchy_only: true } }
 
-        let_it_be(:child_epic) { create(:epic, group: group, title: 'child epic', parent: epic1) }
-        let_it_be(:child_epic2) { create(:epic, group: group, title: 'child epic 2', parent: epic1) }
+        let_it_be(:child_epic) { create(:epic, group: group, author: current_user, title: 'child epic', parent: epic1) }
+        let_it_be(:child_epic2) { create(:epic, group: group, author: current_user, title: 'child epic 2', parent: epic1) }
 
         it { expect(resolve_epics(args)).to contain_exactly(epic1, epic2) }
 
@@ -313,12 +305,12 @@ RSpec.describe Resolvers::EpicsResolver, feature_category: :portfolio_management
     end
 
     context 'with negated filters' do
-      let_it_be(:group) { create(:group) }
+      let_it_be(:group) { create(:group, developers: current_user) }
       let_it_be(:author) { create(:user) }
       let_it_be(:label) { create(:group_label, group: group) }
-      let_it_be(:epic_1) { create(:labeled_epic, group: group, labels: [label]) }
+      let_it_be(:epic_1) { create(:labeled_epic, group: group, author: current_user, labels: [label]) }
       let_it_be(:epic_2) { create(:epic, group: group, author: author) }
-      let_it_be(:epic_3) { create(:epic, group: group) }
+      let_it_be(:epic_3) { create(:epic, group: group, author: current_user) }
       let_it_be(:awarded_emoji) { create(:award_emoji, name: AwardEmoji::THUMBS_UP, awardable: epic_3, user: current_user) }
 
       subject(:results) { resolve_epics(args) }

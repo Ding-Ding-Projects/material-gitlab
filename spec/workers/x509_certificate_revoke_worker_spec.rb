@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe X509CertificateRevokeWorker, feature_category: :source_code_management do
   describe '#perform' do
     context 'with a revoked certificate' do
-      subject { described_class.new.perform(job_args) }
+      subject(:perform) { described_class.new.perform(job_args) }
 
       let(:x509_certificate) { create(:x509_certificate, certificate_status: :revoked) }
       let(:job_args) { x509_certificate.id }
@@ -17,7 +17,7 @@ RSpec.describe X509CertificateRevokeWorker, feature_category: :source_code_manag
           expect(service).to receive(:execute).with(x509_certificate)
         end
 
-        subject
+        perform
       end
     end
   end

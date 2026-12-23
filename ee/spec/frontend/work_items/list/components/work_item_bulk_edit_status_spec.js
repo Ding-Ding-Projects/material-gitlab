@@ -73,7 +73,7 @@ describe('WorkItemBulkEditStatus', () => {
     expect(findDropdownWidget().props('toggleText')).toBe('Select status');
   });
 
-  it('shows list of statuses in the dropdown when checkedItems include only supported work item types', async () => {
+  it('shows list of statuses in the dropdown for supported work item types only', async () => {
     createComponent({
       mountFn: mountExtended,
       checkedItems: mockCheckedItemsWithAllowedTypes,
@@ -96,54 +96,59 @@ describe('WorkItemBulkEditStatus', () => {
     expect(dropdownItemIcon.attributes('style')).toBe('color: rgb(115, 114, 120);');
   });
 
-  it('shows alert when query fails to fetch statuses', async () => {
-    createComponent({
-      queryHandler: jest.fn().mockRejectedValue({}),
-      checkedItems: mockCheckedItemsWithAllowedTypes,
+  describe('when query fails to fetch statuses', () => {
+    beforeEach(async () => {
+      createComponent({
+        queryHandler: jest.fn().mockRejectedValue({}),
+        checkedItems: mockCheckedItemsWithAllowedTypes,
+      });
+      openDropdown();
+      await waitForPromises();
     });
 
-    openDropdown();
-
-    await waitForPromises();
-
-    expect(createAlert).toHaveBeenCalledWith({
-      captureError: true,
-      error: expect.any(Object),
-      message: 'Something went wrong while fetching statuses. Please try again.',
+    it('shows alert', () => {
+      expect(createAlert).toHaveBeenCalledWith({
+        captureError: true,
+        error: expect.any(Object),
+        message: 'Something went wrong while fetching statuses. Please try again.',
+      });
     });
   });
 
-  it('shows empty state with appropriate noResultsText when checkedItemsInclude any unsupported work item type', async () => {
-    createComponent({
-      mountFn: mountExtended,
-      checkedItems: [
-        ...mockCheckedItemsWithAllowedTypes,
-        { workItemType: { id: 'gid://gitlab/WorkItems::Type/2' } }, // Incident
-      ],
+  describe('when checkedItems include any unsupported work item type', () => {
+    beforeEach(async () => {
+      createComponent({
+        mountFn: mountExtended,
+        checkedItems: [
+          ...mockCheckedItemsWithAllowedTypes,
+          { workItemType: { id: 'gid://gitlab/WorkItems::Type/2' } }, // Incident
+        ],
+      });
+      openDropdown();
+      await waitForPromises();
     });
 
-    openDropdown();
-
-    await waitForPromises();
-
-    expect(findDropdownWidget().props('noResultsText')).toBe(
-      'No available status for all selected items.',
-    );
-    expect(findDropdownItems()).toHaveLength(0);
+    it('shows empty state with appropriate noResultsText', () => {
+      expect(findDropdownWidget().props('noResultsText')).toBe(
+        'No available status for all selected items.',
+      );
+      expect(findDropdownItems()).toHaveLength(0);
+    });
   });
 
-  it('emits input event when a status is selected', async () => {
-    createComponent({
-      mountFn: mountExtended,
-      checkedItems: mockCheckedItemsWithAllowedTypes,
+  describe('when a status is selected', () => {
+    beforeEach(async () => {
+      createComponent({
+        mountFn: mountExtended,
+        checkedItems: mockCheckedItemsWithAllowedTypes,
+      });
+      openDropdown();
+      await waitForPromises();
+      findDropdownWidget().vm.$emit('select', allowedStatuses[0]);
     });
 
-    openDropdown();
-
-    await waitForPromises();
-
-    findDropdownWidget().vm.$emit('select', allowedStatuses[0]);
-
-    expect(wrapper.emitted('input')).toEqual([[allowedStatuses[0]]]);
+    it('emits input event', () => {
+      expect(wrapper.emitted('input')).toEqual([[allowedStatuses[0]]]);
+    });
   });
 });

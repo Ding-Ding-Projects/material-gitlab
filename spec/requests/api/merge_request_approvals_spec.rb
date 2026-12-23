@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'spec_helper'
+require 'labkit/rspec/matchers'
 
 RSpec.describe API::MergeRequestApprovals, feature_category: :source_code_management do
   let_it_be(:user) { create(:user) }
@@ -58,6 +59,14 @@ RSpec.describe API::MergeRequestApprovals, feature_category: :source_code_manage
           expect(response).to have_gitlab_http_status(:created)
         end
 
+        it 'does not check the notes_create limit' do
+          expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled?).with(:notes_create, any_args)
+
+          approve
+
+          expect(response).to have_gitlab_http_status(:created)
+        end
+
         it_behaves_like 'authorizing granular token permissions', :approve_merge_request do
           let(:boundary_object) { project }
           let(:request) do
@@ -98,6 +107,81 @@ RSpec.describe API::MergeRequestApprovals, feature_category: :source_code_manage
             expect(response).to have_gitlab_http_status(:internal_server_error)
           end
         end
+
+        context 'when only some draft notes are published' do
+          it 'approves the merge request', :aggregate_failures do
+            expect_next_instance_of(::DraftNotes::PublishService) do |service|
+              expect(service).to receive(:execute).and_return(
+                status: :success, review_id: 1, summary_note_id: nil,
+                unpublished_drafts: [{ id: non_existing_record_id, errors: ["Line code can't be blank"] }]
+              )
+            end
+
+            approve(publish_review: true)
+
+            expect(response).to have_gitlab_http_status(:created)
+            expect(merge_request.approved_by_users).to include(approver)
+          end
+        end
+
+        it_behaves_like 'rate limited endpoint', rate_limit_key: :notes_create, use_second_scope: false do
+          let(:current_user) { approver }
+
+          def request
+            approve(publish_review: true)
+          end
+        end
+
+        context 'when the notes_create limit is exceeded' do
+          before do
+            allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+            allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+              .with(:notes_create, any_args).and_return(true)
+          end
+
+          it 'does not start the approve_merge_request experience' do
+            expect { approve(publish_review: true) }
+              .not_to start_user_experience(:approve_merge_request)
+          end
+        end
+
+        context 'when rate limiting notes_create', :clean_gitlab_redis_rate_limiting do
+          let(:one_more_draft_note) { create(:draft_note, merge_request: merge_request, author: approver) }
+
+          before do
+            create_list(:draft_note, 2, merge_request: merge_request, author: approver)
+          end
+
+          context 'when the draft notes fit within the limit' do
+            before do
+              stub_application_setting(notes_create_limit: 2)
+            end
+
+            it 'charges one unit per draft note' do
+              approve(publish_review: true)
+              expect(response).to have_gitlab_http_status(:created)
+
+              one_more_draft_note
+              approve(publish_review: true)
+              expect(response).to have_gitlab_http_status(:too_many_requests)
+            end
+          end
+
+          context 'when the draft notes outnumber the limit' do
+            before do
+              stub_application_setting(notes_create_limit: 1)
+            end
+
+            it 'charges at most the limit so the review can still be published' do
+              approve(publish_review: true)
+              expect(response).to have_gitlab_http_status(:created)
+
+              one_more_draft_note
+              approve(publish_review: true)
+              expect(response).to have_gitlab_http_status(:too_many_requests)
+            end
+          end
+        end
       end
 
       context 'when the sha param is not set' do
@@ -122,6 +206,209 @@ RSpec.describe API::MergeRequestApprovals, feature_category: :source_code_manage
 
           expect(response).to have_gitlab_http_status(:conflict)
           expect(merge_request.approvals).to be_empty
+        end
+      end
+
+      context 'when a retarget changed the diff since a version with the sha' do
+        let(:new_target) { 'approve-sha-new-target' }
+
+        before do
+          base_sha = merge_request.merge_request_diff.base_commit_sha
+          project.repository.create_branch(new_target, project.commit(base_sha).parent_id)
+          merge_request.update!(target_branch: new_target)
+        end
+
+        after do
+          project.repository.delete_branch(new_target)
+        end
+
+        it 'does not approve the merge request or publish the review', :aggregate_failures do
+          expect(DraftNotes::PublishService).not_to receive(:new)
+
+          approve(sha: merge_request.diff_head_sha, publish_review: true)
+
+          expect(response).to have_gitlab_http_status(:conflict)
+          expect(json_response['message']).to eq(MergeRequests::ApprovalService::DIFF_CHANGED_MESSAGE)
+          expect(merge_request.approvals).to be_empty
+        end
+      end
+
+      context 'when the diff changes after the endpoint checks the sha' do
+        before do
+          allow_next_instance_of(MergeRequests::ApprovalService) do |service|
+            allow(service).to receive(:execute).and_return(
+              ServiceResponse.error(message: MergeRequests::ApprovalService::DIFF_CHANGED_MESSAGE,
+                reason: :diff_changed)
+            )
+          end
+        end
+
+        it 'returns a conflict', :aggregate_failures do
+          approve(sha: merge_request.diff_head_sha)
+
+          expect(response).to have_gitlab_http_status(:conflict)
+          expect(json_response['message']).to eq(MergeRequests::ApprovalService::DIFF_CHANGED_MESSAGE)
+        end
+      end
+
+      describe 'the approve_merge_request user experience' do
+        it 'starts and completes the experience' do
+          expect { approve }
+            .to start_user_experience(:approve_merge_request)
+            .and complete_user_experience(:approve_merge_request)
+        end
+
+        context 'when the user has already approved the merge request' do
+          before do
+            create(:approval, user: approver, merge_request: merge_request)
+          end
+
+          it 'completes the experience without an error', :aggregate_failures do
+            expect { approve }.to complete_user_experience(:approve_merge_request, error: false)
+
+            expect(response).to have_gitlab_http_status(:unauthorized)
+          end
+        end
+
+        context 'when the merge request is merged' do
+          before do
+            merge_request.mark_as_merged
+          end
+
+          it 'completes the experience without an error', :aggregate_failures do
+            expect { approve }.to complete_user_experience(:approve_merge_request, error: false)
+
+            expect(response).to have_gitlab_http_status(:unauthorized)
+          end
+        end
+
+        context 'when publishing the review fails' do
+          it 'completes the experience as an error', :aggregate_failures do
+            expect_next_instance_of(::DraftNotes::PublishService) do |service|
+              expect(service).to receive(:execute).and_return(ServiceResponse.error(message: 'Error'))
+            end
+
+            expect { approve(publish_review: true) }
+              .to complete_user_experience(:approve_merge_request, error: true)
+
+            expect(response).to have_gitlab_http_status(:internal_server_error)
+          end
+        end
+
+        context 'when the approval raises' do
+          it 'completes the experience as an error', :aggregate_failures do
+            expect_next_instance_of(::MergeRequests::ApprovalService) do |service|
+              expect(service).to receive(:execute).and_raise(ActiveRecord::QueryCanceled)
+            end
+
+            expect { approve }.to complete_user_experience(:approve_merge_request, error: true)
+
+            expect(response).to have_gitlab_http_status(:internal_server_error)
+          end
+        end
+
+        context 'when the sha param is incorrect' do
+          it 'does not start the experience' do
+            expect { approve(sha: merge_request.diff_head_sha.reverse) }
+              .not_to start_user_experience(:approve_merge_request)
+          end
+        end
+
+        context 'when the merge request does not exist' do
+          it 'does not start the experience', :aggregate_failures do
+            expect do
+              post api("/projects/#{project.id}/merge_requests/#{non_existing_record_iid}/approve", approver)
+            end.not_to start_user_experience(:approve_merge_request)
+
+            expect(response).to have_gitlab_http_status(:not_found)
+          end
+        end
+
+        describe 'the recorded outcome' do
+          let(:completions) { [] }
+
+          before do
+            allow(Labkit::UserExperienceSli).to receive(:get).and_wrap_original do |original, *args|
+              experience = original.call(*args)
+
+              allow(experience).to receive(:complete).and_wrap_original do |complete, **extra|
+                completions << extra
+                complete.call(**extra)
+              end
+
+              experience
+            end
+          end
+
+          it 'records a successful approval' do
+            approve
+
+            expect(completions).to include(hash_including(approval_result: :success))
+          end
+
+          it 'records the reason for a refused approval' do
+            create(:approval, user: approver, merge_request: merge_request)
+
+            approve
+
+            expect(completions).to include(hash_including(approval_result: :already_approved))
+          end
+
+          it 'records a refusal that carries no reason' do
+            allow_next_instance_of(::MergeRequests::ApprovalService) do |service|
+              allow(service).to receive(:execute).and_return(ServiceResponse.error(message: 'Refused'))
+            end
+
+            approve
+
+            expect(completions).to include(hash_including(approval_result: :refused))
+          end
+
+          it 'records a failed review publish' do
+            allow_next_instance_of(::DraftNotes::PublishService) do |service|
+              allow(service).to receive(:execute).and_return(ServiceResponse.error(message: 'Error'))
+            end
+
+            approve(publish_review: true)
+
+            expect(completions).to include(hash_including(approval_result: :publish_review_failed))
+          end
+        end
+
+        describe 'the publish step checkpoint' do
+          # Sidekiq client middleware also checkpoints, so the counter matchers can't isolate this one.
+          let(:checkpoint_actions) { [] }
+
+          before do
+            allow(Labkit::UserExperienceSli).to receive(:get).and_wrap_original do |original, *args|
+              experience = original.call(*args)
+
+              allow(experience).to receive(:checkpoint).and_wrap_original do |checkpoint, **extra|
+                checkpoint_actions << extra[:checkpoint_action]
+                checkpoint.call(**extra)
+              end
+
+              experience
+            end
+          end
+
+          context 'when a review is published alongside the approval' do
+            before do
+              create(:draft_note, merge_request: merge_request, author: approver)
+            end
+
+            it 'checkpoints once the review is published' do
+              approve(publish_review: true)
+
+              expect(checkpoint_actions).to include('notes_published')
+            end
+          end
+
+          it 'does not checkpoint when no review is published' do
+            approve
+
+            expect(checkpoint_actions).not_to include('notes_published')
+          end
         end
       end
     end
@@ -184,8 +471,11 @@ RSpec.describe API::MergeRequestApprovals, feature_category: :source_code_manage
       let_it_be(:unapprover) { create(:user) }
       let(:merge_request) { create(:merge_request, :simple, :locked, author: user, source_project: project) }
 
-      before do
+      before_all do
         project.add_developer(unapprover)
+      end
+
+      before do
         create(:approval, user: unapprover, merge_request: merge_request)
       end
 
@@ -194,19 +484,6 @@ RSpec.describe API::MergeRequestApprovals, feature_category: :source_code_manage
 
         expect(response).to have_gitlab_http_status(:not_found)
         expect(merge_request.reload.approved_by?(unapprover)).to be(true)
-      end
-
-      context 'when the prevent_approval_removal_during_merge flag is disabled' do
-        before do
-          stub_feature_flags(prevent_approval_removal_during_merge: false)
-        end
-
-        it 'removes the approval and responds with 201' do
-          post api("/projects/#{project.id}/merge_requests/#{merge_request.iid}/unapprove", unapprover)
-
-          expect(response).to have_gitlab_http_status(:created)
-          expect(merge_request.reload.approved_by?(unapprover)).to be(false)
-        end
       end
     end
   end
@@ -227,27 +504,6 @@ RSpec.describe API::MergeRequestApprovals, feature_category: :source_code_manage
           merge_request.reload
           expect(response).to have_gitlab_http_status(:unauthorized)
           expect(merge_request.approvals.pluck(:user_id)).to contain_exactly(user2.id)
-        end
-
-        it 'does not call log_approval_deletion_on_merged_or_locked_mr' do
-          expect_next_found_instance_of(MergeRequest) do |mr|
-            expect(mr).not_to receive(:log_approval_deletion_on_merged_or_locked_mr)
-          end
-
-          put api("/projects/#{project.id}/merge_requests/#{merge_request.iid}/reset_approvals", bot)
-        end
-      end
-
-      context 'when the MR is open' do
-        it 'calls log_approval_deletion_on_merged_or_locked_mr after authorization' do
-          expect_next_found_instance_of(MergeRequest) do |mr|
-            expect(mr).to receive(:log_approval_deletion_on_merged_or_locked_mr).with(
-              source: 'API::MergeRequestApprovals#reset_approvals',
-              current_user: bot
-            )
-          end
-
-          put api("/projects/#{project.id}/merge_requests/#{merge_request.iid}/reset_approvals", bot)
         end
       end
 

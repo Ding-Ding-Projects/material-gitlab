@@ -1,4 +1,5 @@
 import { observable } from '~/lib/utils/observable';
+import { pageSingleton } from '~/lib/utils/page_singleton';
 import { getUserCounts } from '~/api/user_api';
 import { getStorageValue, saveStorageValue } from '~/lib/utils/local_storage';
 
@@ -28,10 +29,13 @@ function updateCounts(payload = {}) {
   }
 }
 
-let broadcastChannel = null;
+// The hybrid Vue 2/Vue 3 build compiles this module once per lane, so listener
+// references are per-copy. The active registration is shared, so destroy can
+// tear down the other copy's.
+const holder = pageSingleton('user_counts_manager', () => ({ registration: null }));
 
 function broadcastUserCounts(data) {
-  broadcastChannel?.postMessage({ ...data });
+  holder.registration?.broadcastChannel?.postMessage({ ...data });
 }
 
 export function useCachedUserCounts() {
@@ -70,10 +74,16 @@ function updateTodos(e) {
 }
 
 export function destroyUserCountsManager() {
-  document.removeEventListener('userCounts:fetch', retrieveUserCountsFromApi);
-  document.removeEventListener('todo:toggle', updateTodos);
-  broadcastChannel?.close();
-  broadcastChannel = null;
+  // Fall back to this copy's own references so removal is attempted even
+  // when nothing registered, matching the previous behavior.
+  const { registration } = holder;
+  document.removeEventListener(
+    'userCounts:fetch',
+    registration?.retrieveUserCountsFromApi ?? retrieveUserCountsFromApi,
+  );
+  document.removeEventListener('todo:toggle', registration?.updateTodos ?? updateTodos);
+  registration?.broadcastChannel?.close();
+  holder.registration = null;
 }
 
 /**
@@ -89,9 +99,12 @@ export function createUserCountsManager() {
   document.addEventListener('userCounts:fetch', retrieveUserCountsFromApi);
   document.addEventListener('todo:toggle', updateTodos);
 
+  const registration = { retrieveUserCountsFromApi, updateTodos, broadcastChannel: null };
+  holder.registration = registration;
+
   if (window.BroadcastChannel && gon?.current_user_id) {
-    broadcastChannel = new BroadcastChannel(`user_counts_${gon?.current_user_id}`);
-    broadcastChannel.onmessage = (ev) => {
+    registration.broadcastChannel = new BroadcastChannel(`user_counts_${gon?.current_user_id}`);
+    registration.broadcastChannel.onmessage = (ev) => {
       updateCounts(ev.data);
     };
     broadcastUserCounts(userCounts);

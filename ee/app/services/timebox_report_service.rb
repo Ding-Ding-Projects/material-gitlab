@@ -61,8 +61,8 @@ class TimeboxReportService
 
   def error(code)
     message = case code
-              when :unsupported_type then _('%{timebox_type} does not support burnup charts') % { timebox_type: timebox_type }
-              when :missing_dates    then _('%{timebox_type} must have a start and due date') % { timebox_type: timebox_type }
+              when :unsupported_type then format(_('%{timebox_type} does not support burnup charts'), timebox_type: timebox_type)
+              when :missing_dates    then format(_('%{timebox_type} must have a start and due date'), timebox_type: timebox_type)
               when :too_many_events  then _('Burnup chart could not be generated due to too many events')
               end
 
@@ -72,9 +72,10 @@ class TimeboxReportService
   def handle_resource_timebox_event(event)
     issue_state = find_issue_state(event['issue_id'])
 
-    return if issue_state[:timebox] == timebox.id && event['action'] == ResourceTimeboxEvent.actions[:add] && event['value'] == timebox.id
+    added_to_timebox = event['action'] == ResourceTimeboxEvent.actions[:add] && event['value'] == timebox.id
+    return if added_to_timebox && issue_state[:timebox] == timebox.id
 
-    if event['action'] == ResourceTimeboxEvent.actions[:add] && event['value'] == timebox.id
+    if added_to_timebox
       handle_add_timebox_event(event)
     elsif issue_state[:timebox] == timebox.id
       # If the issue is currently assigned to the timebox(milestone or iteration), then treat any event here as a removal.
@@ -199,7 +200,7 @@ class TimeboxReportService
              [timebox_cte, scope_cte]
            end
 
-    ctes.map { |cte| cte.to_arel }
+    ctes.map(&:to_arel)
   end
   # rubocop: enable CodeReuse/ActiveRecord
 

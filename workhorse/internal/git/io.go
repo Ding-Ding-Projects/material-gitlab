@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"sync"
 
@@ -54,7 +55,7 @@ type writeFlusher interface {
 // returned some error), all writes to w are sent to a tempfile first.
 // The caller must call Flush() on the returned WriteFlusher to ensure
 // all data is propagated to w.
-func newWriteAfterReader(r io.Reader, w io.Writer) (io.Reader, writeFlusher) {
+func newWriteAfterReader(r io.Reader, w io.Writer) (*busyReader, writeFlusher) {
 	br := &busyReader{Reader: r}
 	return br, &coupledWriter{Writer: w, busyReader: br}
 }
@@ -83,6 +84,12 @@ func (r *busyReader) Read(p []byte) (int, error) {
 
 func (r *busyReader) IsBusy() bool {
 	return r.getError() == nil
+}
+
+// ReachedEOF reports whether the underlying reader has been read to the end,
+// as opposed to not yet drained or failed.
+func (r *busyReader) ReachedEOF() bool {
+	return r.getError() == io.EOF
 }
 
 func (r *busyReader) getError() error {
@@ -182,4 +189,54 @@ func (*coupledWriter) newTempfile() (tempfile *os.File, err error) {
 	}
 
 	return tempfile, nil
+}
+
+type flushWriter struct {
+	http.ResponseWriter
+	controller *http.ResponseController
+}
+
+func newFlushWriter(w http.ResponseWriter) *flushWriter {
+	return &flushWriter{ResponseWriter: w, controller: http.NewResponseController(w)} //nolint:bodyclose // false-positive https://github.com/timakin/bodyclose/issues/52
+}
+
+func (f *flushWriter) Write(p []byte) (int, error) {
+	n, err := f.ResponseWriter.Write(p)
+	if err != nil {
+		return n, err
+	}
+
+	return n, f.controller.Flush()
+}
+
+// discardAfterErrorWriter passes writes on to Writer until one fails. After
+// that it discards all writes and reports success, so that the caller keeps
+// draining its source instead of aborting. It's used where the client going
+// away must not stop the work that produces the output.
+type discardAfterErrorWriter struct {
+	io.Writer
+
+	mu  sync.Mutex
+	err error
+}
+
+func (w *discardAfterErrorWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	if w.err == nil {
+		if _, err := w.Writer.Write(p); err != nil {
+			w.err = err
+		}
+	}
+
+	return len(p), nil
+}
+
+// Err returns the first write error, if any.
+func (w *discardAfterErrorWriter) Err() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	return w.err
 }

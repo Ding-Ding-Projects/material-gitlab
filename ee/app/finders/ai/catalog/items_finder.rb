@@ -7,7 +7,7 @@ module Ai
         @current_user = current_user
         @params = params
 
-        validate_organization!
+        validate_foundational_items_organization!
       end
 
       def execute
@@ -16,6 +16,7 @@ module Ai
         items = by_project(items)
         items = include_foundational_items(items)
         items = by_item_type(items)
+        items = without_software_factories(items)
         items = by_id(items)
         items = by_search(items)
         apply_visibility_and_ordering(items)
@@ -28,7 +29,7 @@ module Ai
       def include_foundational_items(items)
         return items unless params[:include_foundational_items]
 
-        items.include_foundational_items(params[:organization].id)
+        items.include_foundational_items(params[:foundational_items_organization].id)
       end
 
       def init_collection
@@ -59,6 +60,12 @@ module Ai
         items.with_item_type([params[:item_type], *params[:item_types]].compact)
       end
 
+      def without_software_factories(items)
+        return items if ::Feature.enabled?(:ai_catalog_dap_factories, :instance)
+
+        items.without_item_type(Item::SOFTWARE_FACTORY_TYPE)
+      end
+
       def by_id(items)
         return items unless params[:id]
 
@@ -71,10 +78,11 @@ module Ai
         items.search(params[:search])
       end
 
-      def validate_organization!
-        return if params[:organization].is_a?(::Organizations::Organization)
+      def validate_foundational_items_organization!
+        return unless params[:include_foundational_items]
+        return if params[:foundational_items_organization].is_a?(::Organizations::Organization)
 
-        raise ArgumentError, _('Organization parameter must be specified')
+        raise ArgumentError, 'foundational_items_organization must be specified with include_foundational_items'
       end
     end
   end

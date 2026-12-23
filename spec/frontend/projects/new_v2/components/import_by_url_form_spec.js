@@ -1,8 +1,8 @@
 import { GlFormInputGroup, GlMultiStepFormTemplate } from '@gitlab/ui';
 import { nextTick } from 'vue';
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import { visitUrl } from '~/lib/utils/url_utility';
 import waitForPromises from 'helpers/wait_for_promises';
 import { shallowMountExtended, mountExtended } from 'helpers/vue_test_utils_helper';
@@ -69,25 +69,36 @@ describe('Import Project by URL Form', () => {
   const findUrlInput = () => wrapper.findComponentByTestId('repository-url');
   const findUrlInputWrapper = () => wrapper.findByTestId('repository-url-form-group');
   const findUsernameInput = () => wrapper.findComponentByTestId('repository-username');
+  const findUsernameInputWrapper = () => wrapper.findByTestId('repository-username-form-group');
   const findPasswordInput = () => wrapper.findComponentByTestId('repository-password');
+  const findPasswordInputWrapper = () => wrapper.findByTestId('repository-password-form-group');
+  const findPrivateCheckbox = () => wrapper.findComponentByTestId('private-repository-checkbox');
+  const findCredentialsHint = () => wrapper.findByTestId('credentials-hint');
   const findCheckConnectionButton = () => wrapper.findComponentByTestId('check-connection');
   const findMirrorCheckbox = () => wrapper.findByTestId('import-project-by-url-repo-mirror');
   const findSharedFields = () => wrapper.findComponent(SharedProjectCreationFields);
   const findMultiStepTemplate = () => wrapper.findComponent(GlMultiStepFormTemplate);
+
+  const setPrivateRepository = (checked) =>
+    wrapper.find('input#private-repository').setChecked(checked);
 
   describe('default state', () => {
     beforeEach(() => {
       createComponent();
     });
 
-    it('includes URL, username and password', () => {
+    it('includes URL input, private repository checkbox and mirror checkbox', () => {
       expect(findUrlInput().attributes('placeholder')).toBe(
         'https://gitlab.company.com/group/project.git',
       );
       expect(findUrlInput().attributes('name')).toBe('project[import_url]');
-      expect(findPasswordInput().attributes('name')).toBe('project[import_url_password]');
-      expect(findUsernameInput().attributes('id')).toBe('repository-username');
+      expect(findPrivateCheckbox().exists()).toBe(true);
       expect(findMirrorCheckbox().attributes('name')).toBe('project[mirror]');
+    });
+
+    it('does not render hidden credential fields before the repository is marked private', () => {
+      expect(findUsernameInput().exists()).toBe(false);
+      expect(findPasswordInput().exists()).toBe(false);
     });
 
     it('includes a hidden CSRF token', () => {
@@ -112,19 +123,31 @@ describe('Import Project by URL Form', () => {
       expect(findImportButton().props('disabled')).toBe(true);
     });
 
-    it('navigates to `new project` page when back button is clicked', () => {
-      findBackButton().vm.$emit('click');
-      expect(visitUrl).toHaveBeenCalledWith(mockNewProjectPath);
+    describe('when back button is clicked', () => {
+      beforeEach(() => {
+        findBackButton().vm.$emit('click');
+      });
+
+      it('navigates to `new project` page', () => {
+        expect(visitUrl).toHaveBeenCalledWith(mockNewProjectPath);
+      });
     });
 
     describe('mirror repository functionality', () => {
-      it('is disabled when hasRepositoryMirrorsFeature is false', () => {
-        expect(findMirrorCheckbox().attributes('disabled')).not.toBeUndefined();
+      describe('when hasRepositoryMirrorsFeature is false', () => {
+        it('is disabled', () => {
+          expect(findMirrorCheckbox().attributes('disabled')).not.toBeUndefined();
+        });
       });
 
-      it('is not disabled when hasRepositoryMirrorsFeature is true', () => {
-        createComponent({ provide: { hasRepositoryMirrorsFeature: true } });
-        expect(findMirrorCheckbox().attributes('disabled')).toBeUndefined();
+      describe('when hasRepositoryMirrorsFeature is true', () => {
+        beforeEach(() => {
+          createComponent({ provide: { hasRepositoryMirrorsFeature: true } });
+        });
+
+        it('is not disabled', () => {
+          expect(findMirrorCheckbox().attributes('disabled')).toBeUndefined();
+        });
       });
     });
   });
@@ -154,65 +177,236 @@ describe('Import Project by URL Form', () => {
       createComponent({ mountFn: mountExtended });
     });
 
-    it('validates the URL input on blur when url is invalid', async () => {
-      expect(findUrlInputWrapper().classes()).not.toContain('is-invalid');
-      findUrlInput().vm.$emit('input', badUrl);
-      await nextTick();
-      await findUrlInput().trigger('blur');
-      await nextTick();
-      expect(findUrlInputWrapper().classes()).toContain('is-invalid');
+    describe('when url is invalid', () => {
+      it('validates the URL input on blur', async () => {
+        expect(findUrlInputWrapper().classes()).not.toContain('is-invalid');
+        findUrlInput().vm.$emit('input', badUrl);
+        await nextTick();
+        await findUrlInput().trigger('blur');
+        await nextTick();
+        expect(findUrlInputWrapper().classes()).toContain('is-invalid');
+      });
     });
 
-    it('skips validating URL input on blur when nothing is typed', async () => {
-      findUrlInput().vm.$emit('input', '');
-      await nextTick();
-      await findUrlInput().trigger('blur');
-      await nextTick();
-      expect(findUrlInputWrapper().classes()).not.toContain('is-invalid');
+    describe('when nothing is typed', () => {
+      beforeEach(async () => {
+        findUrlInput().vm.$emit('input', '');
+        await nextTick();
+        await findUrlInput().trigger('blur');
+        await nextTick();
+      });
+
+      it('skips validating URL input on blur', () => {
+        expect(findUrlInputWrapper().classes()).not.toContain('is-invalid');
+      });
     });
 
-    it('resets the invalid URL feedback when user refocuses and types', async () => {
-      findUrlInput().vm.$emit('input', badUrl);
-      await nextTick();
-      await findUrlInput().trigger('blur');
-      await nextTick();
-      expect(findUrlInputWrapper().classes()).toContain('is-invalid');
+    describe('when the URL is marked invalid on blur', () => {
+      beforeEach(async () => {
+        findUrlInput().vm.$emit('input', badUrl);
+        await nextTick();
+        await findUrlInput().trigger('blur');
+        await nextTick();
+      });
 
-      await findUrlInput().vm.$emit('input', '');
-      await nextTick();
-      expect(findUrlInputWrapper().classes()).not.toContain('is-invalid');
+      it('resets the invalid URL feedback once the user refocuses and types', async () => {
+        expect(findUrlInputWrapper().classes()).toContain('is-invalid');
+
+        await findUrlInput().vm.$emit('input', '');
+        await nextTick();
+        expect(findUrlInputWrapper().classes()).not.toContain('is-invalid');
+      });
     });
 
-    it('enables the `create project` button when a reasonable git URL is entered', async () => {
-      findSharedFields().vm.$emit('on-validate-project-fields', true);
-      findUrlInput().vm.$emit('input', badUrl);
-      await nextTick();
-      await findUrlInput().trigger('blur');
-      await nextTick();
-      expect(findImportButton().props('disabled')).toBe(true);
+    describe('when the namespace path is valid and the URL is invalid', () => {
+      beforeEach(async () => {
+        findSharedFields().vm.$emit('on-validate-project-fields', true);
+        findUrlInput().vm.$emit('input', badUrl);
+        await nextTick();
+        await findUrlInput().trigger('blur');
+        await nextTick();
+      });
 
-      await findUrlInput().vm.$emit('input', fineUrl);
-      await findUrlInput().trigger('blur');
-      await nextTick();
-      expect(findImportButton().props('disabled')).toBe(false);
+      it('enables the `create project` button once a reasonable git URL is entered', async () => {
+        expect(findImportButton().props('disabled')).toBe(true);
+
+        await findUrlInput().vm.$emit('input', fineUrl);
+        await findUrlInput().trigger('blur');
+        await nextTick();
+        expect(findImportButton().props('disabled')).toBe(false);
+      });
     });
 
-    it('enables the `create project` button when a valid namespace path is registered', async () => {
+    describe('when a valid namespace path is registered', () => {
+      beforeEach(async () => {
+        findSharedFields().vm.$emit('on-validate-project-fields', true);
+        findUrlInput().vm.$emit('input', fineUrl);
+        await nextTick();
+        await findUrlInput().trigger('blur');
+        await nextTick();
+      });
+
+      it('enables the `create project` button', () => {
+        expect(findImportButton().props('disabled')).toBe(false);
+      });
+    });
+
+    describe('when invalid namespace path is registered', () => {
+      beforeEach(async () => {
+        findSharedFields().vm.$emit('on-validate-project-fields', false);
+        findUrlInput().vm.$emit('input', fineUrl);
+        await nextTick();
+        await findUrlInput().trigger('blur');
+        await nextTick();
+      });
+
+      it('disables the `create project` button', () => {
+        expect(findImportButton().props('disabled')).toBe(true);
+      });
+    });
+
+    it('shows a loading state on the `create project` button while the project path is validating', async () => {
+      expect(findImportButton().props('loading')).toBe(false);
+
+      findSharedFields().vm.$emit('on-project-fields-loading', true);
+      await nextTick();
+      expect(findImportButton().props('loading')).toBe(true);
+
+      findSharedFields().vm.$emit('on-project-fields-loading', false);
+      await nextTick();
+      expect(findImportButton().props('loading')).toBe(false);
+    });
+  });
+
+  describe('when the repository is marked private', () => {
+    const fineUrl = 'https://foo.com/bar.git';
+
+    beforeEach(async () => {
+      createComponent({ mountFn: mountExtended });
+      // Satisfy the URL and project-path gates so blank credentials are the only reason submit is disabled
       findSharedFields().vm.$emit('on-validate-project-fields', true);
       findUrlInput().vm.$emit('input', fineUrl);
       await nextTick();
       await findUrlInput().trigger('blur');
-      await nextTick();
-      expect(findImportButton().props('disabled')).toBe(false);
+      await setPrivateRepository(true);
     });
 
-    it('disables the `create project` button when invalid namespace path is registered', async () => {
-      findSharedFields().vm.$emit('on-validate-project-fields', false);
-      findUrlInput().vm.$emit('input', fineUrl);
-      await nextTick();
-      await findUrlInput().trigger('blur');
-      await nextTick();
+    it('renders username and password fields', () => {
+      expect(findUsernameInput().attributes('name')).toBe('project[import_url_user]');
+      expect(findPasswordInput().attributes('name')).toBe('project[import_url_password]');
+    });
+
+    it('renders the personal access token hint and links it to both inputs', () => {
+      expect(findCredentialsHint().text()).toBe(
+        'For GitHub or GitLab, use a personal access token instead of your account password.',
+      );
+      expect(findUsernameInput().attributes('aria-describedby')).toBe('credentials-hint');
+      expect(findPasswordInput().attributes('aria-describedby')).toBe('credentials-hint');
+    });
+
+    it('disables "Create project" while credentials are blank', () => {
       expect(findImportButton().props('disabled')).toBe(true);
+    });
+
+    it('does not show validation feedback before the user interacts', () => {
+      expect(findUsernameInputWrapper().classes()).not.toContain('is-invalid');
+      expect(findPasswordInputWrapper().classes()).not.toContain('is-invalid');
+    });
+
+    describe('when "Check connection" is clicked with blank credentials', () => {
+      beforeEach(async () => {
+        mockAxios.onPost(mockImportByUrlValidatePath).reply(HTTP_STATUS_OK, { success: true });
+        findCheckConnectionButton().vm.$emit('click');
+        await waitForPromises();
+      });
+
+      it('does not send a request', () => {
+        expect(mockAxios.history.post).toHaveLength(0);
+      });
+
+      it('marks both credential fields invalid', () => {
+        expect(findUsernameInputWrapper().classes()).toContain('is-invalid');
+        expect(findUsernameInputWrapper().text()).toContain('Enter a username.');
+        expect(findPasswordInputWrapper().classes()).toContain('is-invalid');
+        expect(findPasswordInputWrapper().text()).toContain('Enter a password or token.');
+      });
+    });
+
+    describe('when a username is entered and the field is blurred', () => {
+      beforeEach(async () => {
+        findUsernameInput().vm.$emit('input', 'x');
+        await findUsernameInput().trigger('blur');
+        await nextTick();
+      });
+
+      it('does not mark the untouched password field invalid', () => {
+        expect(findUsernameInputWrapper().classes()).not.toContain('is-invalid');
+        expect(findPasswordInputWrapper().classes()).not.toContain('is-invalid');
+      });
+    });
+
+    describe('when the password field is blurred while empty', () => {
+      beforeEach(async () => {
+        await findPasswordInput().trigger('blur');
+        await nextTick();
+      });
+
+      it('marks only the password field invalid', () => {
+        expect(findPasswordInputWrapper().classes()).toContain('is-invalid');
+        expect(findUsernameInputWrapper().classes()).not.toContain('is-invalid');
+      });
+    });
+
+    describe('when only a token is entered and the username field is blurred', () => {
+      beforeEach(async () => {
+        findPasswordInput().vm.$emit('input', 'glpat-token');
+        await findUsernameInput().trigger('blur');
+        await nextTick();
+      });
+
+      it('marks only the username field invalid', () => {
+        expect(findUsernameInputWrapper().classes()).toContain('is-invalid');
+        expect(findPasswordInputWrapper().classes()).not.toContain('is-invalid');
+      });
+
+      it('keeps "Create project" disabled', () => {
+        expect(findImportButton().props('disabled')).toBe(true);
+      });
+    });
+
+    describe('when both credentials are entered', () => {
+      beforeEach(async () => {
+        findUsernameInput().vm.$emit('input', 'x');
+        findPasswordInput().vm.$emit('input', 'glpat-token');
+        await nextTick();
+      });
+
+      it('enables "Create project"', () => {
+        expect(findImportButton().props('disabled')).toBe(false);
+      });
+
+      describe('and the repository is marked public again', () => {
+        beforeEach(async () => {
+          await setPrivateRepository(false);
+        });
+
+        it('removes the credential fields', () => {
+          expect(findUsernameInput().exists()).toBe(false);
+          expect(findPasswordInput().exists()).toBe(false);
+        });
+
+        it('sends empty credentials on "Check connection"', async () => {
+          mockAxios.onPost(mockImportByUrlValidatePath).reply(HTTP_STATUS_OK, { success: true });
+          findCheckConnectionButton().vm.$emit('click');
+          await waitForPromises();
+
+          expect(JSON.parse(mockAxios.history.post[0].data)).toEqual({
+            url: fineUrl,
+            user: '',
+            password: '',
+          });
+        });
+      });
     });
   });
 
@@ -221,9 +415,11 @@ describe('Import Project by URL Form', () => {
     const mockUsername = 'mockuser';
     const mockPassword = 'mockpass';
 
-    beforeEach(() => {
+    beforeEach(async () => {
       createComponent();
       findUrlInput().vm.$emit('input', badUrl);
+      findPrivateCheckbox().vm.$emit('input', true);
+      await nextTick();
       findUsernameInput().vm.$emit('input', mockUsername);
       findPasswordInput().vm.$emit('input', mockPassword);
     });
@@ -275,22 +471,41 @@ describe('Import Project by URL Form', () => {
         );
       });
 
-      it('shows success message when connection is successful', () => {
+      it('shows success message', () => {
         expect($toast.show).toHaveBeenCalledWith('Connection successful.');
       });
     });
 
     describe('when connection fails', () => {
-      it('shows error message', async () => {
-        const errorMessage = 'Invalid credentials';
+      const errorMessage = 'Invalid credentials';
+
+      beforeEach(() => {
         mockAxios
           .onPost(mockImportByUrlValidatePath)
           .reply(HTTP_STATUS_OK, { success: false, message: errorMessage });
-        findCheckConnectionButton().vm.$emit('click');
+      });
 
+      it('shows error message', async () => {
+        findCheckConnectionButton().vm.$emit('click');
         await waitForPromises();
 
-        expect($toast.show).toHaveBeenCalledWith(`Connection failed: ${errorMessage}`);
+        expect($toast.show).toHaveBeenCalledWith(`Connection failed: ${errorMessage}.`);
+      });
+
+      describe('and the repository is not marked private', () => {
+        beforeEach(async () => {
+          findPrivateCheckbox().vm.$emit('input', false);
+          await nextTick();
+        });
+
+        it('appends a hint to mark the repository private', async () => {
+          findCheckConnectionButton().vm.$emit('click');
+          await waitForPromises();
+
+          expect($toast.show).toHaveBeenCalledWith(
+            `Connection failed: ${errorMessage}. If the repository is private, select "This repository is private".`,
+          );
+        });
       });
     });
   });

@@ -7,14 +7,14 @@ RSpec.describe AuditEvents::Streaming::InstanceEventTypeFilter, feature_category
 
   describe 'Associations' do
     it 'belongs to a instance external audit event destination' do
-      expect(subject.instance_external_audit_event_destination).not_to be_nil
+      expect(event_type_filter.instance_external_audit_event_destination).not_to be_nil
     end
   end
 
   describe 'Validations' do
     it { is_expected.to belong_to(:instance_external_audit_event_destination) }
 
-    it do
+    it 'validates uniqueness of audit_event_type per instance external audit event destination' do
       is_expected.to validate_uniqueness_of(:audit_event_type).scoped_to(:instance_external_audit_event_destination_id)
     end
   end

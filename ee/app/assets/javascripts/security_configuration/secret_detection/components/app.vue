@@ -1,6 +1,5 @@
 <script>
 import { GlTabs, GlTab, GlBadge, GlLoadingIcon } from '@gitlab/ui';
-import { s__ } from '~/locale';
 import ProjectSecurityExclusionQuery from 'ee/security_configuration/secret_detection/graphql/project_security_exclusions.query.graphql';
 import { DRAWER_MODES } from '../constants';
 import EmptyState from './empty_state.vue';
@@ -19,9 +18,6 @@ export default {
     ExclusionFormDrawer,
   },
   inject: ['projectFullPath'],
-  i18n: {
-    pageHeading: s__('SecretDetection|Secret detection configuration'),
-  },
   data() {
     return {
       exclusions: [],
@@ -67,7 +63,7 @@ export default {
 
 <template>
   <div>
-    <h1>{{ $options.i18n.pageHeading }}</h1>
+    <h1>{{ s__('SecretDetection|Secret detection configuration') }}</h1>
     <gl-tabs>
       <gl-tab>
         <template #title>

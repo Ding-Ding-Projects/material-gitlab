@@ -8,7 +8,7 @@ RSpec.shared_examples 'dashboard ultimate trial callout' do
   it 'hides promotion callout if not .com' do
     visit page_path
 
-    expect(page).not_to have_selector '[data-testid="start-trial-banner"]'
+    expect(page).to have_no_css '[data-testid="start-trial-banner"]'
   end
 
   describe '.com', :saas, :with_trial_types, :with_namespace_eligible_trials do
@@ -21,21 +21,21 @@ RSpec.shared_examples 'dashboard ultimate trial callout' do
       visit page_path
       wait_for_all_requests
 
-      expect(page).to have_selector '[data-testid="start-trial-banner"]'
-      expect(page).to have_selector('[data-track-action=render]')
-      expect(page).to have_selector('[data-track-label=ultimate_banner]')
+      expect(page).to have_css '[data-testid="start-trial-banner"]'
+      expect(page).to have_css('[data-track-action=render]')
+      expect(page).to have_css('[data-track-label=ultimate_banner]')
 
       page.within('body.page-initialised [data-testid="start-trial-banner"]') do
-        expect(page).to have_selector('[data-track-action=click_button]')
-        expect(page).to have_selector('[data-track-label=start_your_trial]')
+        expect(page).to have_css('[data-track-action=click_button]')
+        expect(page).to have_css('[data-track-label=start_your_trial]')
 
-        expect(page).to have_selector('[data-track-action=dismiss_banner]')
-        expect(page).to have_selector('[data-track-label=ultimate_banner]')
+        expect(page).to have_css('[data-track-action=dismiss_banner]')
+        expect(page).to have_css('[data-track-label=ultimate_banner]')
 
         click_button "Dismiss trial promotion"
       end
 
-      expect(page).not_to have_selector '[data-testid="start-trial-banner"]'
+      expect(page).to have_no_css '[data-testid="start-trial-banner"]'
     end
 
     it 'hides dismissable promotion callout if default dashboard for a non group owner' do
@@ -43,7 +43,7 @@ RSpec.shared_examples 'dashboard ultimate trial callout' do
 
       visit page_path
 
-      expect(page).not_to have_selector '[data-testid="start-trial-banner"]'
+      expect(page).to have_no_css '[data-testid="start-trial-banner"]'
     end
 
     it 'hides dismissable promotion callout if not default dashboard', :js do
@@ -51,7 +51,7 @@ RSpec.shared_examples 'dashboard ultimate trial callout' do
 
       visit page_path
 
-      expect(page).not_to have_selector '[data-testid="start-trial-banner"]'
+      expect(page).to have_no_css '[data-testid="start-trial-banner"]'
     end
 
     it 'hides promotion callout if a trial is active' do
@@ -62,7 +62,7 @@ RSpec.shared_examples 'dashboard ultimate trial callout' do
 
       visit page_path
 
-      expect(page).not_to have_selector '[data-testid="start-trial-banner"]'
+      expect(page).to have_no_css '[data-testid="start-trial-banner"]'
     end
 
     it 'hides promotion callout if user owns a paid namespace', :js do
@@ -73,7 +73,7 @@ RSpec.shared_examples 'dashboard ultimate trial callout' do
 
       visit page_path
 
-      expect(page).not_to have_selector '[data-testid="start-trial-banner"]'
+      expect(page).to have_no_css '[data-testid="start-trial-banner"]'
     end
   end
 end
@@ -91,8 +91,8 @@ RSpec.shared_examples 'billings ultimate trial callout' do
     end
 
     it 'renders an undismissable ultimate trial callout' do
-      expect(page).to have_selector '[data-testid="start-trial-banner"]'
-      expect(page).not_to have_selector '[data-testid="start-trial-banner"] .js-close'
+      expect(page).to have_css '[data-testid="start-trial-banner"]'
+      expect(page).to have_no_css '[data-testid="start-trial-banner"] .js-close'
     end
   end
 
@@ -113,11 +113,11 @@ RSpec.shared_examples 'billings ultimate trial callout' do
       end
 
       it 'renders a dismissable ultimate trial callout' do
-        expect(page).to have_selector '[data-testid="start-trial-banner"]'
+        expect(page).to have_css '[data-testid="start-trial-banner"]'
 
         find('[data-testid="start-trial-banner"] .js-close').click
 
-        expect(page).not_to have_selector '[data-testid="start-trial-banner"]'
+        expect(page).to have_no_css '[data-testid="start-trial-banner"]'
       end
     end
   end
@@ -134,7 +134,7 @@ RSpec.shared_examples 'billings ultimate trial callout' do
     end
 
     it "doesn't render a ultimate trial callout" do
-      expect(page).not_to have_selector '[data-testid="start-trial-banner"]'
+      expect(page).to have_no_css '[data-testid="start-trial-banner"]'
     end
   end
 end

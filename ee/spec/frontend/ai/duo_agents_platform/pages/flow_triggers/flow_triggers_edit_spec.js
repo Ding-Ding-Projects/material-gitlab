@@ -17,6 +17,7 @@ import {
   mockUpdateFlowTriggerSuccessMutation,
   mockUpdateFlowTriggerErrorMutation,
   mockTrigger,
+  mockFlowTriggerFactory,
 } from './mocks';
 
 Vue.use(VueApollo);
@@ -42,7 +43,12 @@ describe('FlowTriggersEdit', () => {
     push: jest.fn(),
   };
 
-  const createWrapper = ({ queryHandler = mockAiFlowTriggersResponse } = {}) => {
+  const createWrapper = ({
+    queryHandler = mockAiFlowTriggersResponse,
+    isGroupNamespace = false,
+    aiCatalogItem = null,
+    params = routeParams,
+  } = {}) => {
     getFlowTriggerMock = jest.fn().mockResolvedValue(queryHandler);
     updateFlowTriggerMock = jest.fn().mockResolvedValue(mockUpdateFlowTriggerSuccessMutation);
     const apolloProvider = createMockApollo([
@@ -52,13 +58,15 @@ describe('FlowTriggersEdit', () => {
 
     wrapper = shallowMountExtended(FlowTriggersEdit, {
       apolloProvider,
+      propsData: { aiCatalogItem },
       provide: {
         projectId,
         projectPath,
+        isGroupNamespace,
       },
       mocks: {
         $route: {
-          params: routeParams,
+          params,
         },
         $router: mockRouter,
         $toast: mockToast,
@@ -89,7 +97,7 @@ describe('FlowTriggersEdit', () => {
 
       it('renders empty state', () => {
         expect(findGlEmptyState().exists()).toBe(true);
-        expect(findGlEmptyState().props('title')).toBe('Trigger not found.');
+        expect(findGlEmptyState().props('title')).toBe('Automation not found.');
       });
     });
 
@@ -161,7 +169,7 @@ describe('FlowTriggersEdit', () => {
 
       it('sets error messages', () => {
         expect(findForm().props('errorMessages')).toEqual([
-          'The trigger could not be updated. Try again.',
+          'The automation could not be updated. Try again.',
         ]);
         expect(findForm().props('isLoading')).toBe(false);
       });
@@ -197,7 +205,7 @@ describe('FlowTriggersEdit', () => {
       });
 
       it('shows toast', () => {
-        expect(mockToast.show).toHaveBeenCalledWith('Trigger updated successfully.');
+        expect(mockToast.show).toHaveBeenCalledWith('Automation updated successfully.');
       });
 
       it('navigates to previous route when previousRoute exists', () => {
@@ -226,6 +234,106 @@ describe('FlowTriggersEdit', () => {
       await findForm().vm.$emit('cancel');
 
       expect(mockRouter.push).toHaveBeenCalledWith({ name: FLOW_TRIGGERS_INDEX_ROUTE });
+    });
+  });
+
+  describe('in a group namespace', () => {
+    beforeEach(async () => {
+      createWrapper({
+        isGroupNamespace: true,
+        params: { id: '30', triggerId: '1' },
+        aiCatalogItem: {
+          id: 'gid://gitlab/Ai::Catalog::Item/30',
+          name: 'Developer',
+          itemType: 'FLOW',
+          foundationalFlowReference: 'developer/v1',
+          configurationForGroup: {
+            id: 'gid://gitlab/Ai::Catalog::ItemConsumer/7',
+            flowTriggers: [mockTrigger],
+          },
+        },
+      });
+      await waitForPromises();
+    });
+
+    it('passes the flow of the group consumer to the form', () => {
+      expect(findForm().props('groupCatalogItem')).toMatchObject({
+        id: 'gid://gitlab/Ai::Catalog::ItemConsumer/7',
+        name: 'Developer',
+        foundationalFlowReference: 'developer/v1',
+      });
+    });
+  });
+
+  describe('goals', () => {
+    it('passes the stored goals to the form', async () => {
+      createWrapper({
+        queryHandler: {
+          data: {
+            project: {
+              id: 'gid://gitlab/Project/1000000',
+              aiFlowTriggers: {
+                nodes: [mockFlowTriggerFactory({ goals: { mention: 'Summarize the thread.' } })],
+                __typename: 'AiFlowTriggerConnection',
+              },
+              __typename: 'Project',
+            },
+          },
+        },
+      });
+      await waitForPromises();
+
+      expect(findForm().props('initialValues').goals).toEqual({
+        mention: 'Summarize the thread.',
+      });
+    });
+
+    it('defaults to no goals when the trigger has none', async () => {
+      createWrapper();
+      await waitForPromises();
+
+      expect(findForm().props('initialValues').goals).toEqual({});
+    });
+  });
+
+  describe('on-finish settings', () => {
+    // Without them the form starts empty, and a save with no edits erases the stored settings.
+    it('passes the stored settings to the form', async () => {
+      createWrapper({
+        queryHandler: {
+          data: {
+            project: {
+              id: 'gid://gitlab/Project/1000000',
+              aiFlowTriggers: {
+                nodes: [
+                  mockFlowTriggerFactory({
+                    statusOnFinish: 'In review',
+                    readyMergeRequestsOnFinish: true,
+                  }),
+                ],
+                __typename: 'AiFlowTriggerConnection',
+              },
+              __typename: 'Project',
+            },
+          },
+        },
+      });
+      await waitForPromises();
+
+      expect(findForm().props('initialValues')).toMatchObject({
+        statusOnFinish: 'In review',
+        readyMergeRequestsOnFinish: true,
+      });
+    });
+
+    it('defaults to no settings when the trigger has none', async () => {
+      createWrapper();
+      await waitForPromises();
+
+      expect(findForm().props('initialValues')).toMatchObject({
+        statusOnFinish: null,
+        readyMergeRequestsOnFinish: false,
+      });
     });
   });
 });

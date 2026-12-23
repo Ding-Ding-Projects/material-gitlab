@@ -6,6 +6,74 @@ RSpec.describe Projects::NetworkController, feature_category: :source_code_manag
   let_it_be(:project) { create(:project, :repository, :private) }
   let(:ref) { 'master' }
 
+  describe 'repository read rate limit', :clean_gitlab_redis_rate_limiting do
+    let_it_be(:public_project) { create(:project, :public, :repository) }
+    let_it_be(:owner) { public_project.owner }
+
+    def show_network(target = public_project)
+      get project_network_path(target, target.default_branch)
+    end
+
+    context 'when the limit is disabled (default 0)' do
+      it 'does not throttle repeated requests' do
+        3.times { show_network }
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+    end
+
+    context 'when an anonymous per-namespace limit is configured' do
+      before do
+        stub_application_setting(repository_read_request_limit_unauthenticated_per_namespace: 1)
+      end
+
+      it 'throttles anonymous requests over the limit', :aggregate_failures do
+        show_network
+        expect(response).to have_gitlab_http_status(:ok)
+
+        show_network
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+      end
+
+      it 'does not throttle authenticated requests over the anonymous limit' do
+        sign_in(owner)
+
+        3.times { show_network }
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+    end
+
+    context 'when a throttled request is short-circuited' do
+      before do
+        stub_application_setting(repository_read_request_limit_unauthenticated_per_namespace: 1)
+        show_network
+      end
+
+      it 'returns 429 without making Gitaly calls', :aggregate_failures do
+        expect(Gitlab::GitalyClient).not_to receive(:call)
+
+        show_network
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+      end
+    end
+
+    context 'when the anonymous user cannot read the code' do
+      let_it_be(:private_code_project) { create(:project, :public, :repository, :repository_private) }
+
+      before do
+        stub_application_setting(repository_read_request_limit_unauthenticated_per_namespace: 1)
+      end
+
+      it 'returns 404 instead of 429 once the limit is exhausted' do
+        2.times { show_network(private_code_project) }
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
+  end
+
   describe 'GET #show' do
     subject { get project_network_path(project, ref) }
 
@@ -110,6 +178,25 @@ RSpec.describe Projects::NetworkController, feature_category: :source_code_manag
           get [project_network_path(project, ref), '/%20'].join
 
           expect(response).to have_gitlab_http_status(:ok)
+        end
+      end
+
+      # Percent-encoded characters bypass the route's git_reference_regex constraint,
+      # and Gitaly happily resolves revision syntax such as `sha~1`
+      context 'when ref is not a valid git reference' do
+        where(:encoded_ref) do
+          [
+            'master%7E1',
+            lazy { "#{project.commit.short_id}%7E1" }
+          ]
+        end
+
+        with_them do
+          it 'returns 404' do
+            get "/#{project.full_path}/-/network/#{encoded_ref}"
+
+            expect(response).to have_gitlab_http_status(:not_found)
+          end
         end
       end
     end

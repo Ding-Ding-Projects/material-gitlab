@@ -63,13 +63,13 @@ RSpec.describe ::SystemNotes::TimeTrackingService, feature_category: :team_plann
         it 'does not track the issue event' do
           expect(Gitlab::UsageDataCounters::IssueActivityUniqueCounter).not_to receive(:track_issue_due_date_changed_action)
 
-          subject
+          note
         end
 
         it 'does not emit snowplow event', :snowplow do
           expect_no_snowplow_event
 
-          subject
+          note
         end
 
         it 'sets the correct note message' do
@@ -108,14 +108,14 @@ RSpec.describe ::SystemNotes::TimeTrackingService, feature_category: :team_plann
       it 'does not track the work item event in usage ping' do
         expect(Gitlab::UsageDataCounters::WorkItemActivityUniqueCounter).not_to receive(:track_work_item_date_changed_action)
 
-        subject
+        note
       end
 
       it 'tracks the issue event' do
         expect(Gitlab::UsageDataCounters::IssueActivityUniqueCounter).to receive(:track_issue_due_date_changed_action)
                                                                            .with(author: author, project: project)
 
-        subject
+        note
       end
 
       it_behaves_like 'internal event tracking' do
@@ -130,7 +130,7 @@ RSpec.describe ::SystemNotes::TimeTrackingService, feature_category: :team_plann
         it 'does not track the issue event in usage ping' do
           expect(activity_counter_class).not_to receive(activity_counter_method)
 
-          subject
+          note
         end
       end
     end
@@ -145,13 +145,13 @@ RSpec.describe ::SystemNotes::TimeTrackingService, feature_category: :team_plann
       it 'does not track the issue event' do
         expect(Gitlab::UsageDataCounters::IssueActivityUniqueCounter).not_to receive(:track_issue_due_date_changed_action)
 
-        subject
+        note
       end
 
       it 'does not emit snowplow event', :snowplow do
         expect_no_snowplow_event
 
-        subject
+        note
       end
 
       context 'when only start_date is added' do
@@ -160,7 +160,7 @@ RSpec.describe ::SystemNotes::TimeTrackingService, feature_category: :team_plann
         it 'tracks the issue event in usage ping' do
           expect(activity_counter_class).to receive(activity_counter_method).with(author: author)
 
-          subject
+          note
         end
       end
     end
@@ -171,25 +171,25 @@ RSpec.describe ::SystemNotes::TimeTrackingService, feature_category: :team_plann
       it 'does not track the issue event' do
         expect(Gitlab::UsageDataCounters::IssueActivityUniqueCounter).not_to receive(:track_issue_due_date_changed_action)
 
-        subject
+        note
       end
 
       it 'does not track the work item event in usage ping' do
         expect(Gitlab::UsageDataCounters::WorkItemActivityUniqueCounter).not_to receive(:track_work_item_date_changed_action)
 
-        subject
+        note
       end
 
       it 'does not emit snowplow event', :snowplow do
         expect_no_snowplow_event
 
-        subject
+        note
       end
     end
   end
 
   describe '#change_time_estimate' do
-    subject { described_class.new(noteable: noteable, container: project, author: author).change_time_estimate }
+    subject(:system_note) { described_class.new(noteable: noteable, container: project, author: author).change_time_estimate }
 
     context 'when noteable is an issue' do
       let_it_be_with_reload(:noteable) { create(:issue, project: project) }
@@ -204,7 +204,7 @@ RSpec.describe ::SystemNotes::TimeTrackingService, feature_category: :team_plann
         end
 
         it 'sets the note text' do
-          expect(subject.note).to eq "added time estimate of 1w 4d 5h"
+          expect(system_note.note).to eq "added time estimate of 1w 4d 5h"
         end
 
         context 'when time_tracking_limit_to_hours setting is true' do
@@ -213,7 +213,7 @@ RSpec.describe ::SystemNotes::TimeTrackingService, feature_category: :team_plann
           end
 
           it 'sets the note text' do
-            expect(subject.note).to eq "added time estimate of 77h"
+            expect(system_note.note).to eq "added time estimate of 77h"
           end
         end
       end
@@ -226,7 +226,7 @@ RSpec.describe ::SystemNotes::TimeTrackingService, feature_category: :team_plann
         end
 
         it 'sets the note text' do
-          expect(subject.note).to eq "removed time estimate of 1w 4d 5h"
+          expect(system_note.note).to eq "removed time estimate of 1w 4d 5h"
         end
       end
 
@@ -238,7 +238,7 @@ RSpec.describe ::SystemNotes::TimeTrackingService, feature_category: :team_plann
         end
 
         it 'sets the note text' do
-          expect(subject.note).to eq "changed time estimate to 1h from 1w 4d 5h"
+          expect(system_note.note).to eq "changed time estimate to 1h from 1w 4d 5h"
         end
       end
 
@@ -246,7 +246,7 @@ RSpec.describe ::SystemNotes::TimeTrackingService, feature_category: :team_plann
         expect(Gitlab::UsageDataCounters::IssueActivityUniqueCounter).to receive(:track_issue_time_estimate_changed_action)
                                                                            .with(author: author, project: project)
 
-        subject
+        system_note
       end
 
       it_behaves_like 'internal event tracking' do
@@ -263,19 +263,19 @@ RSpec.describe ::SystemNotes::TimeTrackingService, feature_category: :team_plann
         expect(Gitlab::UsageDataCounters::IssueActivityUniqueCounter).not_to receive(:track_issue_time_estimate_changed_action)
                                                                                .with(author: author, project: project)
 
-        subject
+        system_note
       end
 
       it 'does not emit snowplow event', :snowplow do
         expect_no_snowplow_event
 
-        subject
+        system_note
       end
     end
   end
 
   describe '#create_timelog' do
-    subject { described_class.new(noteable: noteable, container: project, author: author).created_timelog(timelog) }
+    subject(:system_note) { described_class.new(noteable: noteable, container: project, author: author).created_timelog(timelog) }
 
     context 'when the timelog has a positive time spent value' do
       let_it_be_with_reload(:noteable) { create(:issue, project: project) }
@@ -283,7 +283,7 @@ RSpec.describe ::SystemNotes::TimeTrackingService, feature_category: :team_plann
       let(:timelog) { create(:timelog, user: author, issue: noteable, time_spent: 1800, spent_at: '2022-03-30T00:00:00.000Z') }
 
       it 'sets the note text' do
-        expect(subject.note).to eq "added 30m of time spent at 2022-03-30 00:00:00 UTC"
+        expect(system_note.note).to eq "added 30m of time spent at 2022-03-30 00:00:00 UTC"
       end
     end
 
@@ -297,21 +297,21 @@ RSpec.describe ::SystemNotes::TimeTrackingService, feature_category: :team_plann
       let(:timelog) { create(:timelog, user: author, issue: noteable, time_spent: -time_spent.to_i, spent_at: spent_at) }
 
       it 'sets the note text' do
-        expect(subject.note).to eq "subtracted 30m of time spent at 2022-03-30 00:00:00 UTC"
+        expect(system_note.note).to eq "subtracted 30m of time spent at 2022-03-30 00:00:00 UTC"
       end
 
       context 'when the user timezone is set' do
         let(:author) { create(:user, timezone: 'Hawaii') }
 
         it 'sets the note text using the user timezone' do
-          expect(subject.note).to eq "subtracted 30m of time spent at 2022-03-29 14:00:00 -1000"
+          expect(system_note.note).to eq "subtracted 30m of time spent at 2022-03-29 14:00:00 -1000"
         end
       end
     end
   end
 
   describe '#remove_timelog' do
-    subject { described_class.new(noteable: noteable, container: project, author: author).remove_timelog(timelog) }
+    subject(:system_note) { described_class.new(noteable: noteable, container: project, author: author).remove_timelog(timelog) }
 
     context 'when the timelog has a positive time spent value' do
       let_it_be_with_reload(:noteable) { create(:issue, project: project) }
@@ -319,14 +319,14 @@ RSpec.describe ::SystemNotes::TimeTrackingService, feature_category: :team_plann
       let(:timelog) { create(:timelog, user: author, issue: noteable, time_spent: 1800, spent_at: '2022-03-30T12:00:00.000Z') }
 
       it 'sets the note text' do
-        expect(subject.note).to eq "deleted 30m of spent time from 2022-03-30 12:00:00 UTC"
+        expect(system_note.note).to eq "deleted 30m of spent time from 2022-03-30 12:00:00 UTC"
       end
 
       context 'when the user timezone is set' do
         let(:author) { create(:user, timezone: 'Hawaii') }
 
         it 'sets the note text using the user timezone' do
-          expect(subject.note).to eq "deleted 30m of spent time from 2022-03-30 02:00:00 -1000"
+          expect(system_note.note).to eq "deleted 30m of spent time from 2022-03-30 02:00:00 -1000"
         end
       end
     end
@@ -341,13 +341,13 @@ RSpec.describe ::SystemNotes::TimeTrackingService, feature_category: :team_plann
       let(:timelog) { create(:timelog, user: author, issue: noteable, time_spent: -time_spent.to_i, spent_at: spent_at) }
 
       it 'sets the note text' do
-        expect(subject.note).to eq "deleted -30m of spent time from 2022-03-30 00:00:00 UTC"
+        expect(system_note.note).to eq "deleted -30m of spent time from 2022-03-30 00:00:00 UTC"
       end
     end
   end
 
   describe '#change_time_spent' do
-    subject { described_class.new(noteable: noteable, container: project, author: author).change_time_spent }
+    subject(:system_note) { described_class.new(noteable: noteable, container: project, author: author).change_time_spent }
 
     context 'when noteable is an issue' do
       let_it_be_with_reload(:noteable) { create(:issue, project: project) }
@@ -370,7 +370,7 @@ RSpec.describe ::SystemNotes::TimeTrackingService, feature_category: :team_plann
         it 'sets the note text' do
           spend_time!(277200)
 
-          expect(subject.note).to eq "added 1w 4d 5h of time spent at 2019-12-30 14:05:12 UTC"
+          expect(system_note.note).to eq "added 1w 4d 5h of time spent at 2019-12-30 14:05:12 UTC"
         end
 
         context 'when author timezone is set' do
@@ -379,7 +379,7 @@ RSpec.describe ::SystemNotes::TimeTrackingService, feature_category: :team_plann
           it 'sets the note text' do
             spend_time!(277200)
 
-            expect(subject.note).to eq "added 1w 4d 5h of time spent at 2019-12-30 04:05:12 -1000"
+            expect(system_note.note).to eq "added 1w 4d 5h of time spent at 2019-12-30 04:05:12 -1000"
           end
         end
 
@@ -391,7 +391,7 @@ RSpec.describe ::SystemNotes::TimeTrackingService, feature_category: :team_plann
 
             spend_time!(277200)
 
-            expect(subject.note).to eq "added 1w 4d 5h of time spent at 2019-12-30 14:05:12 UTC"
+            expect(system_note.note).to eq "added 1w 4d 5h of time spent at 2019-12-30 14:05:12 UTC"
           end
         end
 
@@ -403,7 +403,7 @@ RSpec.describe ::SystemNotes::TimeTrackingService, feature_category: :team_plann
 
             spend_time!(277200)
 
-            expect(subject.note).to eq "added 1w 4d 5h of time spent at 2019-12-30 14:05:12 UTC"
+            expect(system_note.note).to eq "added 1w 4d 5h of time spent at 2019-12-30 14:05:12 UTC"
           end
         end
 
@@ -412,7 +412,7 @@ RSpec.describe ::SystemNotes::TimeTrackingService, feature_category: :team_plann
             spend_time!(360000)
             spend_time!(-277200)
 
-            expect(subject.note).to eq "subtracted 1w 4d 5h of time spent at 2019-12-30 14:05:12 UTC"
+            expect(system_note.note).to eq "subtracted 1w 4d 5h of time spent at 2019-12-30 14:05:12 UTC"
           end
         end
 
@@ -420,7 +420,7 @@ RSpec.describe ::SystemNotes::TimeTrackingService, feature_category: :team_plann
           it 'sets the note text' do
             spend_time!(:reset)
 
-            expect(subject.note).to eq "removed time spent"
+            expect(system_note.note).to eq "removed time spent"
           end
         end
 
@@ -432,7 +432,7 @@ RSpec.describe ::SystemNotes::TimeTrackingService, feature_category: :team_plann
           it 'sets the note text' do
             spend_time!(277200)
 
-            expect(subject.note).to eq "added 77h of time spent at 2019-12-30 14:05:12 UTC"
+            expect(system_note.note).to eq "added 77h of time spent at 2019-12-30 14:05:12 UTC"
           end
         end
 
@@ -442,7 +442,7 @@ RSpec.describe ::SystemNotes::TimeTrackingService, feature_category: :team_plann
 
           spend_time!(277200)
 
-          subject
+          system_note
         end
 
         it_behaves_like 'internal event tracking' do
@@ -465,13 +465,13 @@ RSpec.describe ::SystemNotes::TimeTrackingService, feature_category: :team_plann
 
           spend_time!(277200)
 
-          subject
+          system_note
         end
 
         it 'does not emit snowplow event', :snowplow do
           expect_no_snowplow_event
 
-          subject
+          system_note
         end
       end
 

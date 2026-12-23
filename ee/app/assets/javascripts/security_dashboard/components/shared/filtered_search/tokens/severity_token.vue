@@ -1,6 +1,6 @@
 <script>
 import { GlFilteredSearchToken } from '@gitlab/ui';
-import { SEVERITY_LEVELS } from 'ee/security_dashboard/constants';
+import { SEVERITY_LEVELS } from 'ee/vulnerability_management_domain/constants';
 import { getSelectedOptionsText } from '~/lib/utils/listbox_helpers';
 import { s__ } from '~/locale';
 import { glListenersMixin } from '~/lib/utils/vue3compat/gl_listeners_mixin';
@@ -8,6 +8,7 @@ import { ALL_ID as ALL_SEVERITIES_VALUE } from '../constants';
 import SearchSuggestion from '../components/search_suggestion.vue';
 
 export default {
+  name: 'SeverityToken',
   components: {
     GlFilteredSearchToken,
     SearchSuggestion,
@@ -60,9 +61,6 @@ export default {
     isSeveritySelected(name) {
       return Boolean(this.selectedSeverities.find((s) => name === s));
     },
-  },
-  i18n: {
-    label: s__('SecurityReports|Severity'),
   },
   items: [
     {

@@ -6,6 +6,13 @@ export const LENGTH_ENUM = {
   weeks: 'WEEKS',
 };
 
+// One year per unit; mirrors IncidentManagement::OncallRotation::MAX_LENGTH_BY_UNIT.
+export const MAX_ROTATION_LENGTH = {
+  [LENGTH_ENUM.hours]: 8760,
+  [LENGTH_ENUM.days]: 365,
+  [LENGTH_ENUM.weeks]: 52,
+};
+
 export const CHEVRON_SKIPPING_SHADE_ENUM = ['500', '600', '700', '800', '900', '950'];
 
 export const CHEVRON_SKIPPING_PALETTE_ENUM = ['blue', 'orange', 'aqua', 'green', 'magenta'];

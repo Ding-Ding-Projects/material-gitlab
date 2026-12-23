@@ -12,6 +12,7 @@ import { stubComponent } from 'helpers/stub_component';
 import { mockLabels } from './mock_data';
 
 const showDropdown = jest.fn();
+const hideDropdown = jest.fn();
 const focusInput = jest.fn();
 
 const GlDropdownStub = {
@@ -24,7 +25,7 @@ const GlDropdownStub = {
   `,
   methods: {
     show: showDropdown,
-    hide: jest.fn(),
+    hide: hideDropdown,
   },
 };
 
@@ -85,14 +86,14 @@ describe('DropdownContent', () => {
     expect(findDropdown().emitted('show')).toBeUndefined();
   });
 
-  it('does not emit `setLabels` event on dropdown hide if labels did not change', () => {
+  it('does not emit `set-labels` event on dropdown hide if labels did not change', () => {
     createComponent();
     findDropdown().vm.$emit('hide');
 
-    expect(wrapper.emitted('setLabels')).toBeUndefined();
+    expect(wrapper.emitted('set-labels')).toBeUndefined();
   });
 
-  it('emits `setLabels` event on dropdown hide if labels changed on non-sidebar widget', async () => {
+  it('emits `set-labels` event on dropdown hide if labels changed on non-sidebar widget', async () => {
     createComponent({ props: { variant: VARIANT_STANDALONE } });
     const updatedLabel = {
       id: 28,
@@ -105,10 +106,10 @@ describe('DropdownContent', () => {
     await nextTick();
     findDropdown().vm.$emit('hide');
 
-    expect(wrapper.emitted('setLabels')).toEqual([[[updatedLabel]]]);
+    expect(wrapper.emitted('set-labels')).toEqual([[[updatedLabel]]]);
   });
 
-  it('emits `setLabels` event on visibility change if labels changed on sidebar widget', async () => {
+  it('emits `set-labels` event on visibility change if labels changed on sidebar widget', async () => {
     createComponent({ props: { variant: VARIANT_STANDALONE, isVisible: true } });
     const updatedLabel = {
       id: 28,
@@ -121,7 +122,18 @@ describe('DropdownContent', () => {
     wrapper.setProps({ isVisible: false });
     await nextTick();
 
-    expect(wrapper.emitted('setLabels')).toEqual([[[updatedLabel]]]);
+    expect(wrapper.emitted('set-labels')).toEqual([[[updatedLabel]]]);
+  });
+
+  describe('when the header emits `close-dropdown`', () => {
+    beforeEach(() => {
+      createComponent();
+      findDropdownHeader().vm.$emit('close-dropdown');
+    });
+
+    it('hides the dropdown', () => {
+      expect(hideDropdown).toHaveBeenCalled();
+    });
   });
 
   it('renders header', () => {
@@ -165,24 +177,26 @@ describe('DropdownContent', () => {
       createComponent({ data: { showDropdownContentsCreateView: true } });
     });
 
-    it('renders create view when `showDropdownContentsCreateView` prop is `true`', () => {
-      expect(findCreateView().exists()).toBe(true);
+    describe('when `showDropdownContentsCreateView` prop is `true`', () => {
+      it('renders create view', () => {
+        expect(findCreateView().exists()).toBe(true);
+      });
     });
 
     it('does not render footer', () => {
       expect(findDropdownFooter().exists()).toBe(false);
     });
 
-    it('changes the view to Labels view on `toggleDropdownContentsCreateView` event', async () => {
-      findDropdownHeader().vm.$emit('toggleDropdownContentsCreateView');
+    it('changes the view to Labels view on `toggle-dropdown-contents-create-view` event', async () => {
+      findDropdownHeader().vm.$emit('toggle-dropdown-contents-create-view');
       await nextTick();
 
       expect(findCreateView().exists()).toBe(false);
       expect(findLabelsView().exists()).toBe(true);
     });
 
-    it('changes the view to Labels view on `hideCreateView` event', async () => {
-      findCreateView().vm.$emit('hideCreateView');
+    it('changes the view to Labels view on `hide-create-view` event', async () => {
+      findCreateView().vm.$emit('hide-create-view');
       await nextTick();
 
       expect(findCreateView().exists()).toBe(false);
@@ -198,7 +212,7 @@ describe('DropdownContent', () => {
         textColor: '#FFFFFF',
       };
 
-      findCreateView().vm.$emit('labelCreated', createdLabel);
+      findCreateView().vm.$emit('label-created', createdLabel);
       await nextTick();
 
       expect(findLabelsView().props('localSelectedLabels')).toContain(createdLabel);
@@ -210,7 +224,7 @@ describe('DropdownContent', () => {
       createComponent();
     });
 
-    it('renders labels view when `showDropdownContentsCreateView` when `showDropdownContentsCreateView` prop is `false`', () => {
+    it('renders labels view', () => {
       expect(findLabelsView().exists()).toBe(true);
     });
 
@@ -228,6 +242,52 @@ describe('DropdownContent', () => {
       createComponent({ props: { variant: VARIANT_EMBEDDED } });
 
       expect(findDropdownFooter().exists()).toBe(true);
+    });
+  });
+
+  describe('when the dropdown hides after an item click', () => {
+    const hideEvent = { preventDefault: jest.fn() };
+    const hideDropdownMenu = () => findDropdown().vm.$emit('hide', hideEvent);
+
+    afterEach(() => {
+      hideEvent.preventDefault.mockClear();
+    });
+
+    it.each`
+      action                                       | allowMultiselect | click                                                                          | preventedTimes
+      ${'clicking a label'}                        | ${true}          | ${() => findLabelsView().vm.$emit('label-click')}                              | ${1}
+      ${'clicking a label in single select'}       | ${false}         | ${() => findLabelsView().vm.$emit('label-click')}                              | ${0}
+      ${'clicking the footer create label item'}   | ${true}          | ${() => findDropdownFooter().vm.$emit('toggle-dropdown-contents-create-view')} | ${1}
+      ${'clicking the header create label button'} | ${true}          | ${() => findDropdownHeader().vm.$emit('toggle-dropdown-contents-create-view')} | ${0}
+    `(
+      'calls preventDefault $preventedTimes time(s) after $action',
+      ({ allowMultiselect, click, preventedTimes }) => {
+        createComponent({ props: { allowMultiselect } });
+
+        click();
+        hideDropdownMenu();
+
+        expect(hideEvent.preventDefault).toHaveBeenCalledTimes(preventedTimes);
+      },
+    );
+
+    it('shows the create view after clicking the footer create label item', async () => {
+      createComponent();
+
+      findDropdownFooter().vm.$emit('toggle-dropdown-contents-create-view');
+      await nextTick();
+
+      expect(findCreateView().exists()).toBe(true);
+    });
+
+    it('closes the dropdown on the next hide', () => {
+      createComponent();
+
+      findLabelsView().vm.$emit('label-click');
+      hideDropdownMenu();
+      hideDropdownMenu();
+
+      expect(hideEvent.preventDefault).toHaveBeenCalledTimes(1);
     });
   });
 });

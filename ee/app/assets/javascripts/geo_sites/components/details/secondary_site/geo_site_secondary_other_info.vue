@@ -7,15 +7,7 @@ import TimeAgo from '~/vue_shared/components/time_ago_tooltip.vue';
 export default {
   name: 'GeoSiteSecondaryOtherInfo',
   i18n: {
-    otherInfo: __('Other information'),
-    dbReplicationLag: s__('Geo|Data replication lag'),
-    lastEventId: s__('Geo|Last event ID from primary'),
-    lastCursorEventId: s__('Geo|Last event ID processed'),
-    storageConfig: s__('Geo|Storage config'),
-    shardsNotMatched: s__('Geo|Does not match the primary storage configuration'),
     unknown: __('Unknown'),
-    ok: __('OK'),
-    nA: __('Not applicable.'),
   },
   classTimestamp: 'gl-text-subtle gl-text-sm gl-font-normal',
   components: {
@@ -35,8 +27,8 @@ export default {
       }
 
       return this.site.storageShardsMatch
-        ? this.$options.i18n.ok
-        : this.$options.i18n.shardsNotMatched;
+        ? __('OK')
+        : s__('Geo|Does not match the primary storage configuration');
     },
     dbReplicationLag() {
       if (this.site.enabled && parseInt(this.site.dbReplicationLagSeconds, 10) >= 0) {
@@ -48,7 +40,7 @@ export default {
         return stringifyTime(parsedTime);
       }
 
-      return this.$options.i18n.nA;
+      return __('Not applicable.');
     },
     lastEventTimestamp() {
       // Converting timestamp to ms
@@ -71,14 +63,14 @@ export default {
 <template>
   <gl-card>
     <template #header>
-      <h5 class="gl-my-0">{{ $options.i18n.otherInfo }}</h5>
+      <h5 class="gl-my-0">{{ __('Other information') }}</h5>
     </template>
     <div class="gl-mb-5 gl-flex gl-flex-col">
-      <span>{{ $options.i18n.dbReplicationLag }}</span>
+      <span>{{ s__('Geo|Data replication lag') }}</span>
       <span class="gl-mt-2 gl-font-bold" data-testid="replication-lag">{{ dbReplicationLag }}</span>
     </div>
     <div class="gl-mb-5 gl-flex gl-flex-col">
-      <span>{{ $options.i18n.lastEventId }}</span>
+      <span>{{ s__('Geo|Last event ID from primary') }}</span>
       <div class="gl-mt-2 gl-font-bold" data-testid="last-event">
         <template v-if="hasEventInfo">
           <span v-if="site.lastEventId">{{ site.lastEventId }}</span>
@@ -90,7 +82,7 @@ export default {
       </div>
     </div>
     <div class="gl-mb-5 gl-flex gl-flex-col">
-      <span>{{ $options.i18n.lastCursorEventId }}</span>
+      <span>{{ s__('Geo|Last event ID processed') }}</span>
       <div class="gl-mt-2 gl-font-bold" data-testid="last-cursor-event">
         <template v-if="hasCursorEventInfo">
           <span v-if="site.cursorLastEventId">{{ site.cursorLastEventId }}</span>
@@ -102,7 +94,7 @@ export default {
       </div>
     </div>
     <div class="gl-mb-5 gl-flex gl-flex-col">
-      <span>{{ $options.i18n.storageConfig }}</span>
+      <span>{{ s__('Geo|Storage config') }}</span>
       <span class="gl-mt-2 gl-font-bold" data-testid="storage-shards">{{
         storageShardsStatus
       }}</span>

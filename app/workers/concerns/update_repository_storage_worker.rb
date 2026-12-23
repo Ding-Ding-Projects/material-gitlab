@@ -16,6 +16,8 @@ module UpdateRepositoryStorageWorker
   def perform(repository_storage_move_id)
     repository_storage_move = find_repository_storage_move(repository_storage_move_id)
 
+    return unless repository_storage_move
+
     container_id = repository_storage_move.container_id
 
     # Use exclusive lock to prevent multiple storage migrations at the same time

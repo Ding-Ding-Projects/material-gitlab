@@ -16,12 +16,12 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::Summary::LeadTime, feature_cat
   subject(:result) { described_class.new(stage: stage, current_user: user, options: options).value }
 
   describe '#links' do
-    subject { described_class.new(stage: stage, current_user: user, options: options).links }
+    subject(:links) { described_class.new(stage: stage, current_user: user, options: options).links }
 
     it 'returns docs link and group dashboard link' do
       helpers = Gitlab::Routing.url_helpers
 
-      expect(subject).to match_array(
+      expect(links).to match_array(
         [
           { "name" => _('Lead time'),
             "url" => helpers.group_issues_analytics_path(stage.parent),
@@ -29,7 +29,7 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::Summary::LeadTime, feature_cat
           { "name" => _('Lead time'),
             "url" => helpers.help_page_path('user/analytics/_index.md', anchor: 'definitions'),
             "docs_link" => true,
-            "label" => s_('ValueStreamAnalytics|Learn more') }
+            "label" => _('Learn more') }
         ]
       )
     end
@@ -41,7 +41,7 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::Summary::LeadTime, feature_cat
       it 'returns project dashboard link' do
         helpers = Gitlab::Routing.url_helpers
 
-        expect(subject).to match_array(
+        expect(links).to match_array(
           [
             { "name" => _('Lead time'),
               "url" => helpers.project_analytics_issues_analytics_path(project),
@@ -49,7 +49,7 @@ RSpec.describe Gitlab::Analytics::CycleAnalytics::Summary::LeadTime, feature_cat
             { "name" => _('Lead time'),
               "url" => helpers.help_page_path('user/analytics/_index.md', anchor: 'definitions'),
               "docs_link" => true,
-              "label" => s_('ValueStreamAnalytics|Learn more') }
+              "label" => _('Learn more') }
           ]
         )
       end

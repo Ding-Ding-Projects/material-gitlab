@@ -25,10 +25,7 @@ RSpec.describe Resolvers::WorkItems::DescriptionTemplatesResolver, feature_categ
     }
   end
 
-  let_it_be_with_reload(:project) do
-    create(:project, :custom_repo, files: template_files, group: group)
-       .tap { |p| group.file_template_project_id = p.id }
-  end
+  let_it_be_with_reload(:project) { create(:project, :custom_repo, files: template_files, group: group) }
 
   let_it_be_with_reload(:no_files_project) { create(:project, :custom_repo, group: group) }
 
@@ -38,7 +35,8 @@ RSpec.describe Resolvers::WorkItems::DescriptionTemplatesResolver, feature_categ
 
   before do
     stub_licensed_features(custom_file_templates: true, custom_file_templates_for_namespace: true)
-    set_file_template_project_id(group, project.id)
+    create(:namespace_template_setting, namespace: group, file_template_project_id: project.id)
+    group.reset
   end
 
   describe '#resolve' do
@@ -51,6 +49,14 @@ RSpec.describe Resolvers::WorkItems::DescriptionTemplatesResolver, feature_categ
         expect(template.category).to eq("Group #{group.name}")
         expect(template.project_id).to eq(project.id)
       end
+    end
+
+    it 'filters the inherited group templates by name_search' do
+      templates = resolve_templates(args: { name_search: 'template_a' })
+
+      expect(templates.items).to contain_exactly(
+        have_attributes(name: 'project_issues_template_a', category: "Group #{group.name}", project_id: project.id)
+      )
     end
 
     it 'filters out the project level templates when a group is queried' do
@@ -97,8 +103,30 @@ RSpec.describe Resolvers::WorkItems::DescriptionTemplatesResolver, feature_categ
         expect(templates.items.map(&:name)).not_to include('Default (Project Settings)')
       end
 
+      context 'with name_search' do
+        before do
+          project.update!(issues_template: 'Default template content from settings')
+        end
+
+        it 'keeps the settings default template when its name matches the term' do
+          templates = resolve_templates(args: { name_search: 'DEFAULT' })
+
+          expect(templates.items.map(&:name)).to eq(['Default (Project Settings)'])
+        end
+
+        it 'omits the settings default template when its name does not match the term' do
+          templates = resolve_templates(args: { name_search: 'template_b' })
+
+          expect(templates.items.map(&:name)).to eq(['project_issues_template_b'])
+        end
+
+        it 'returns nil when no template name matches the term' do
+          expect(resolve_templates(args: { name_search: 'missing' })).to be_nil
+        end
+      end
+
       it 'includes settings default template when project has only issues_template and no file templates' do
-        set_file_template_project_id(group, no_files_project.id)
+        group.namespace_template_setting.update!(file_template_project_id: no_files_project.id)
         no_files_project.update!(issues_template: 'Default template content from settings')
 
         templates = resolve_templates(group: sub_group)

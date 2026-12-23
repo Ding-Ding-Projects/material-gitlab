@@ -134,7 +134,7 @@ Official documentation suggests using `setActivePinia(createPinia())` to test th
 Our recommendation is to leverage `createTestingPinia` with unstubbed actions.
 It acts the same as `setActivePinia(createPinia())` but also allows us to spy on any action by default.
 
-**Always** use `createTestingPinia` with `stubActions: false` when unit testing the store.
+Always use `createTestingPinia` with `stubActions: false` when unit testing the store.
 
 A basic test could look like this:
 
@@ -213,7 +213,7 @@ Instead, the store itself should be properly tested and the component tests shou
 
 #### Setting up initial state
 
-Pinia doesn't allow to unstub actions once they've been stubbed.
+Pinia doesn't allow unstubbing actions once they've been stubbed.
 That means you can not use them to set the initial state if you didn't set `stubActions: false`.
 
 In that case it is allowed to set the state directly:
@@ -288,7 +288,7 @@ Follow these steps to iterate over the migration process and split the work onto
 1. Identify the store you are going to migrate.
    Start with the file that defines your store via `new Vuex.Store()` and go from there.
    Include all the modules that are used inside this store.
-1. Create a migration issue, assign a migration DRI(s) and list all the store modules you're going to migrate.
+1. Create a migration issue, assign migration DRI(s) and list all the store modules you're going to migrate.
    Track your migration progress in that issue. If necessary, split the migration into multiple issues.
 1. Create a new CODEOWNERS (`.gitlab/CODEOWNERS`) rule for the store files you're migrating, include all the Vuex module dependencies and store specs.
 
@@ -305,8 +305,8 @@ Follow these steps to iterate over the migration process and split the work onto
    Import migrated modules in your new store's definition (`index.js`).
 1. If you have circular dependencies in your stores consider [using `tryStore` plugin](#avoiding-circular-dependencies).
 1. [Migrate the store specs manually](#migrating-store-tests).
-1. [Sync your Vuex store with Pinia stores](#syncing-with-vuex).
-1. Refactor components to use the new store. Split this into as many merge requests as necessary.
+1. Refactor components to use the new store. You can split independent pages into separate merge requests,
+   but migrate components that depend on shared live state together. Vuex and Pinia stores are no longer synchronized.
    Always [update the specs](#migrating-component-tests) with the components.
 1. Remove the Vuex store.
 1. Remove CODEOWNERS rule.
@@ -385,14 +385,14 @@ In such cases prefer migrating nested modules first:
 1. Create a Pinia store counterpart of the nested Vuex store module.
 1. Create a placeholder Pinia 'root' store for root module dependencies if applicable.
 1. Copy and adapt existing tests for the migrated module.
-1. **Do not use migrated modules yet.**
+1. Do not use migrated modules yet.
 1. Once all the nested modules are migrated you can migrate the root module and replace the placeholder store with the real one.
 1. Replace Vuex store with Pinia stores in components.
 
 ### Avoiding circular dependencies
 
 It is imperative that you don't create circular dependencies in your Pinia stores.
-Unfortunately Vuex design allows to create interdependent modules that we have to refactor later.
+Unfortunately, the Vuex design allows creating interdependent modules that we have to refactor later.
 
 An example circular dependency in store design:
 
@@ -445,7 +445,7 @@ function callOtherStore() {
 This will look up the store by its name using Pinia instance and prevent the circular dependency issue.
 Store name is defined when calling `defineStore('storeName', ...)`.
 
-You **must** initialize both stores prior to component mounting when using `tryStore`:
+You must initialize both stores prior to component mounting when using `tryStore`:
 
 ```javascript
 // stores are created in advance
@@ -481,57 +481,6 @@ graph TD
     B[Store Beta] --- Foo(Action Foo)
     C -- calls --> Bar
     C -- calls --> Foo
-```
-
-### Syncing with Vuex
-
-This `syncWithVuex` plugin syncs your state from Vuex to Pinia and vice versa.
-This allows you to iteratively migrate components by having both stores in your app during migration.
-
-Usage example:
-
-```javascript
-// Vuex store @ ./store.js
-import Vuex from 'vuex';
-import createOldStore from './stores/old_store';
-
-export default new Vuex.Store({
-  modules: {
-    oldStore: createOldStore(),
-  },
-});
-```
-
-```javascript
-// Pinia store
-import { defineStore } from 'pinia';
-import oldVuexStore from './store'
-
-export const useMigratedStore = defineStore('migratedStore', {
-  syncWith: {
-    store: oldVuexStore,
-    name: 'oldStore', // use legacy store name if it is defined inside Vuex `modules`
-    namespaced: true, // set to 'true' if Vuex module is namespaced
-  },
-  // the state here gets sync with Vuex, any changes to migratedStore also propagate to the Vuex store
-  state() {
-    // ...
-  },
-  // ...
-});
-```
-
-#### Override
-
-A Vuex store definition can be shared in multiple Vuex store instances.
-In that case we can not rely on the store config alone to sync our Pinia store with the Vuex store.
-We need to point our Pinia store to the actual Vuex store instance using `syncWith` helper function.
-
-```javascript
-// this overrides the existing `syncWith` config
-useMigratedStore().syncWith({ store: anotherOldStore });
-// `useMigratedStore` state now is synced only with `anotherOldStore`
-new Vue({ pinia, render(h) { return h(MyComponent) } });
 ```
 
 ### Migrating store tests
@@ -588,7 +537,7 @@ Always prefer testing each action call explicitly.
 
 #### Custom getters
 
-Pinia allows to define custom getters in Vue 3. Since we're using Vue 2 this is not possible.
+Pinia allows defining custom getters in Vue 3. Since we're using Vue 2 this is not possible.
 To work around this you can use `createCustomGetters` helper from `helpers/pinia_helpers`.
 
 ##### Before

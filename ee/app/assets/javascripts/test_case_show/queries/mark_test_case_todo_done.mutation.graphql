@@ -1,3 +1,4 @@
+# @feature_category: quality_management
 mutation markTestCaseTodoDone($todoMarkDoneInput: TodoMarkDoneInput!) {
   todoMarkDone(input: $todoMarkDoneInput) {
     errors

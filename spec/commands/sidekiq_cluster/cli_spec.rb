@@ -224,6 +224,48 @@ RSpec.describe Gitlab::SidekiqCluster::CLI, :stub_settings_source, feature_categ
           end
         end
       end
+
+      context 'with the privileged queue group' do
+        let(:mixed_group_error) do
+          "Queue group 'geo_privileged,default' mixes privileged queues (geo_privileged) with other queues " \
+            "(default). Put privileged queues in their own queue group."
+        end
+
+        before do
+          # Never spawn real Sidekiq processes, even when an example fails to raise
+          allow(Gitlab::SidekiqCluster).to receive(:start).and_return([])
+        end
+
+        context 'without routing rules' do
+          it 'keeps the privileged group instead of expanding it to DEFAULT_QUEUES' do
+            expect(Gitlab::SidekiqCluster).to receive(:start)
+                                                .with([described_class::DEFAULT_QUEUES, %w[geo_privileged]],
+                                                  default_options)
+                                                .and_return([])
+
+            cli.run(%w[* geo_privileged])
+          end
+
+          it 'rejects a group that mixes privileged and other queues' do
+            expect { cli.run(%w[geo_privileged,default]) }
+              .to raise_error(described_class::CommandError, mixed_group_error)
+          end
+        end
+
+        context 'with routing rules that send jobs to the privileged queue' do
+          before do
+            stub_config(sidekiq: { routing_rules: [['tags=foo', 'geo_privileged'], ['*', 'default']] })
+          end
+
+          it 'leaves the privileged queue out of the wildcard group' do
+            expect(Gitlab::SidekiqCluster).to receive(:start)
+                                                .with([%w[default mailers], %w[geo_privileged]], default_options)
+                                                .and_return([])
+
+            cli.run(%w[* geo_privileged])
+          end
+        end
+      end
     end
 
     context 'metrics server' do
@@ -331,8 +373,8 @@ RSpec.describe Gitlab::SidekiqCluster::CLI, :stub_settings_source, feature_categ
       let(:sidekiq_exporter_enabled) { true }
       let(:metrics_server_pid) { 99 }
       let(:sidekiq_worker_pids) { [2, 42] }
-      let(:waiter_threads) { [instance_double('Process::Waiter'), instance_double('Process::Waiter')] }
-      let(:process_status) { instance_double('Process::Status') }
+      let(:waiter_threads) { [instance_double(Process::Waiter), instance_double(Process::Waiter)] }
+      let(:process_status) { instance_double(Process::Status) }
 
       before do
         allow(Gitlab::SidekiqCluster).to receive(:start).and_return(waiter_threads)
@@ -341,8 +383,7 @@ RSpec.describe Gitlab::SidekiqCluster::CLI, :stub_settings_source, feature_categ
 
         waiter_threads.each.with_index do |thread, i|
           allow(thread).to receive(:join)
-          allow(thread).to receive(:pid).and_return(sidekiq_worker_pids[i])
-          allow(thread).to receive(:value).and_return(process_status)
+          allow(thread).to receive_messages(pid: sidekiq_worker_pids[i], value: process_status)
         end
       end
 

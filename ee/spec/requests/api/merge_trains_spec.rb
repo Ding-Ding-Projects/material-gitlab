@@ -3,12 +3,15 @@
 require 'spec_helper'
 
 RSpec.describe API::MergeTrains, feature_category: :continuous_integration do
-  let_it_be_with_reload(:project) { create(:project, :repository) }
   let_it_be(:developer) { create(:user) }
   let_it_be(:guest) { create(:user) }
-  let_it_be(:other_project) { create(:project, :repository) }
   let_it_be(:maintainer) { create(:user) }
   let_it_be(:reporter) { create(:user) }
+  let_it_be_with_reload(:project) do
+    create(:project, :repository, developers: developer, guests: guest, maintainers: maintainer, reporters: reporter)
+  end
+
+  let_it_be(:other_project) { create(:project, :repository, developers: developer) }
 
   let(:user) { developer }
 
@@ -18,11 +21,6 @@ RSpec.describe API::MergeTrains, feature_category: :continuous_integration do
 
   before_all do
     project.ci_cd_settings.update!(merge_pipelines_enabled: true, merge_trains_enabled: true)
-    project.add_developer(developer)
-    project.add_guest(guest)
-    other_project.add_developer(developer)
-    project.add_maintainer(maintainer)
-    project.add_reporter(reporter)
   end
 
   it_behaves_like 'authorizing granular token permissions', :read_merge_train do
@@ -105,10 +103,10 @@ RSpec.describe API::MergeTrains, feature_category: :continuous_integration do
   end
 
   describe 'GET /projects/:id/merge_trains/:target_branch' do
-    let!(:train_car_1) { create(:merge_train_car, :idle, target_project: project, target_branch: 'master') }
-    let!(:train_car_2) { create(:merge_train_car, :merged, target_project: project, target_branch: 'master') }
-    let!(:train_car_3) { create(:merge_train_car, target_project: project, target_branch: 'feature') }
-    let!(:train_car_4) { create(:merge_train_car, target_project: other_project, target_branch: 'master') }
+    let_it_be(:train_car_1) { create(:merge_train_car, :idle, target_project: project, target_branch: 'master') }
+    let_it_be(:train_car_2) { create(:merge_train_car, :merged, target_project: project, target_branch: 'master') }
+    let_it_be(:train_car_3) { create(:merge_train_car, target_project: project, target_branch: 'feature') }
+    let_it_be(:train_car_4) { create(:merge_train_car, target_project: other_project, target_branch: 'master') }
 
     it_behaves_like 'authorizing granular token permissions', :read_merge_train do
       let(:boundary_object) { project }
@@ -195,13 +193,13 @@ RSpec.describe API::MergeTrains, feature_category: :continuous_integration do
   end
 
   describe 'GET /projects/:id/merge_trains/merge_requests/:merge_request_iid' do
-    let(:merge_request_1) do
+    let_it_be(:merge_request_1) do
       create(:merge_request, :with_merge_request_pipeline,
         source_project: project, source_branch: 'feature',
         target_project: project, target_branch: 'master', title: 'Test')
     end
 
-    let!(:train_car_1) { create(:merge_train_car, merge_request: merge_request_1) }
+    let_it_be(:train_car_1) { create(:merge_train_car, merge_request: merge_request_1) }
 
     it_behaves_like 'authorizing granular token permissions', :read_merge_train_merge_request do
       let(:boundary_object) { project }

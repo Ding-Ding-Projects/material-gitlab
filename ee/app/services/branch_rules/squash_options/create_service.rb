@@ -6,8 +6,12 @@ module BranchRules
     class CreateService < BaseService
       private
 
+      def access_denied_message
+        s_('BranchRules|Failed to create squash option')
+      end
+
       def authorized?
-        can?(current_user, :create_squash_option, branch_rule)
+        Ability.allowed?(current_user, :create_squash_option, branch_rule)
       end
 
       def execute_on_branch_rule

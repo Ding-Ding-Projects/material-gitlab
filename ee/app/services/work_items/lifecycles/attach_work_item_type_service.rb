@@ -3,33 +3,13 @@
 module WorkItems
   module Lifecycles
     class AttachWorkItemTypeService < BaseService
-      InvalidLifecycleTypeError = ServiceResponse.error(
-        message: 'Work item types can only be attached to custom lifecycles.'
-      )
-
-      AttachmentForbiddenError = ServiceResponse.error(
-        message: "You don't have permission to attach work item types to this lifecycle."
-      )
-
-      WorkItemTypeUnsupportedWidgetError = ServiceResponse.error(
-        message: "Work item type doesn't support the status widget."
-      )
-
-      WorkItemTypeAlreadyAttachedError = ServiceResponse.error(
-        message: 'Work item type is already attached to this lifecycle.'
-      )
-
-      WorkItemTypeNotFoundError = ServiceResponse.error(
-        message: 'Work item type not found.'
-      )
-
       def execute
-        return WorkItemTypeNotFoundError unless work_item_type
-        return InvalidLifecycleTypeError if system_defined_lifecycle?
-        return InvalidLifecycleTypeError if system_defined_target_lifecycle?
-        return AttachmentForbiddenError unless target_lifecycle_in_namespace?
-        return WorkItemTypeUnsupportedWidgetError unless work_item_type_supports_status?
-        return WorkItemTypeAlreadyAttachedError if work_item_type_already_attached?
+        return work_item_type_not_found_error unless work_item_type
+        return invalid_lifecycle_type_error if system_defined_lifecycle?
+        return invalid_lifecycle_type_error if system_defined_target_lifecycle?
+        return attachment_forbidden_error unless target_lifecycle_in_namespace?
+        return work_item_type_unsupported_widget_error unless work_item_type_supports_status?
+        return work_item_type_already_attached_error if work_item_type_already_attached?
 
         result = attach_work_item_type_to_lifecycle!
 
@@ -49,9 +29,14 @@ module WorkItems
           process_status_mappings if status_mappings.present?
 
           if lifecycle && lifecycle != target_lifecycle
-            lifecycle.work_item_type_ids -= [work_item_type.id]
-            lifecycle.updated_by = current_user
-            lifecycle.save!
+            pin_masked_types_to_source_lifecycle!
+
+            # A masked type only borrows the source lifecycle, so there is nothing to detach from it.
+            if lifecycle.work_item_type_ids.include?(work_item_type.id)
+              lifecycle.work_item_type_ids -= [work_item_type.id]
+              lifecycle.updated_by = current_user
+              lifecycle.save!
+            end
           end
 
           target_lifecycle.work_item_type_ids |= [work_item_type.id]
@@ -59,6 +44,17 @@ module WorkItems
           target_lifecycle.save!
 
           target_lifecycle
+        end
+      end
+
+      # A masked type (the epic) borrows the Issue lifecycle, or the first custom one when Issue has none.
+      # Moving any type off the source can change what it borrows, so this runs for every move.
+      # Writing the masked rows to the source first keeps them put. The moved type is skipped.
+      def pin_masked_types_to_source_lifecycle!
+        lifecycle_provider.masked_types_for(lifecycle).each do |masked_type|
+          next if masked_type.persistable_id == work_item_type.persistable_id
+
+          lifecycle_provider.ensure_connection!(masked_type)
         end
       end
 
@@ -87,8 +83,10 @@ module WorkItems
 
           old_status = old_statuses_by_id[mapping_input[:old_status_id].model_id.to_i]
           unless old_status
-            raise StandardError, "Status #{mapping_input[:old_status_id]} is not part of the lifecycle " \
-              "or doesn't exist."
+            raise StandardError, format(
+              s_("WorkItem|Status %{status_id} is not part of the lifecycle or doesn't exist."),
+              status_id: mapping_input[:old_status_id]
+            )
           end
 
           new_status = resolve_target_status(mapping_input[:new_status_id], target_lifecycle_statuses.map(&:id))
@@ -101,10 +99,7 @@ module WorkItems
           # That's also the case if the old status was a default status before.
           valid_until = target_lifecycle_statuses.include?(old_status) || status_role.present? ? Time.current : nil
 
-          create_or_update_mapping(old_status, new_status, work_item_type,
-            valid_until: valid_until,
-            old_status_role: status_role
-          )
+          create_or_update_mapping(old_status, new_status, work_item_type, valid_until: valid_until)
         end
       end
 
@@ -120,7 +115,7 @@ module WorkItems
       def ensure_gid_is_custom_status(gid)
         return if gid.model_class == ::WorkItems::Statuses::Custom::Status
 
-        raise StandardError, "Custom statuses need to be provided for mappings"
+        raise StandardError, s_('WorkItem|Custom statuses need to be provided for mappings')
       end
 
       def work_item_type
@@ -152,6 +147,36 @@ module WorkItems
 
       def work_item_type_already_attached?
         target_lifecycle.work_item_type_ids.include?(work_item_type.id)
+      end
+
+      def invalid_lifecycle_type_error
+        ServiceResponse.error(
+          message: s_('WorkItem|Work item types can only be attached to custom lifecycles.')
+        )
+      end
+
+      def attachment_forbidden_error
+        ServiceResponse.error(
+          message: s_("WorkItem|You don't have permission to attach work item types to this lifecycle.")
+        )
+      end
+
+      def work_item_type_unsupported_widget_error
+        ServiceResponse.error(
+          message: s_("WorkItem|Work item type doesn't support the status widget.")
+        )
+      end
+
+      def work_item_type_already_attached_error
+        ServiceResponse.error(
+          message: s_('WorkItem|Work item type is already attached to this lifecycle.')
+        )
+      end
+
+      def work_item_type_not_found_error
+        ServiceResponse.error(
+          message: s_('WorkItem|Work item type not found.')
+        )
       end
 
       def track_attach_work_item_type_event

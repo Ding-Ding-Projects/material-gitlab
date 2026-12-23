@@ -21,7 +21,6 @@ describe('CommitListRefSelector', () => {
     currentRef = '',
     currentRefType = 'heads',
     routePath = '/dev/README.md',
-    routeParams = {},
   } = {}) => {
     wrapper = shallowMountExtended(CommitListRefSelector, {
       provide: {
@@ -40,7 +39,6 @@ describe('CommitListRefSelector', () => {
           path: routePath,
           params: {
             path: filePath,
-            ...routeParams,
           },
         },
       },
@@ -70,45 +68,74 @@ describe('CommitListRefSelector', () => {
     });
 
     describe('refSelectorValue', () => {
-      it('uses escapedRef when currentRef is not provided', () => {
-        createComponent();
-        expect(findRefSelector().props('value')).toBe('refs/heads/feature');
+      describe('when currentRef is not provided', () => {
+        beforeEach(() => {
+          createComponent();
+        });
+
+        it('uses escapedRef', () => {
+          expect(findRefSelector().props('value')).toBe('refs/heads/feature');
+        });
       });
 
-      it('uses currentRef when provided', () => {
-        createComponent({ currentRef: 'develop' });
-        expect(findRefSelector().props('value')).toBe('refs/heads/develop');
+      describe('when currentRef is provided', () => {
+        beforeEach(() => {
+          createComponent({ currentRef: 'develop' });
+        });
+
+        it('uses currentRef', () => {
+          expect(findRefSelector().props('value')).toBe('refs/heads/develop');
+        });
       });
 
-      it('uses currentRef without refType prefix when currentRefType is absent', () => {
-        createComponent({ currentRef: 'develop', currentRefType: '' });
-        expect(findRefSelector().props('value')).toBe('develop');
+      describe('when currentRefType is absent', () => {
+        beforeEach(() => {
+          createComponent({ currentRef: 'develop', currentRefType: '' });
+        });
+
+        it('uses currentRef without refType prefix', () => {
+          expect(findRefSelector().props('value')).toBe('develop');
+        });
       });
 
-      it('falls back to escapedRef when currentRef is empty string', () => {
-        createComponent({ currentRef: '' });
-        expect(findRefSelector().props('value')).toBe('refs/heads/feature');
+      describe('when currentRef is empty string', () => {
+        beforeEach(() => {
+          createComponent({ currentRef: '' });
+        });
+
+        it('falls back to escapedRef', () => {
+          expect(findRefSelector().props('value')).toBe('refs/heads/feature');
+        });
       });
 
-      it('updates the value when switching from a branch to a tag', async () => {
-        createComponent({ currentRef: 'develop', currentRefType: 'heads' });
-        expect(findRefSelector().props('value')).toBe('refs/heads/develop');
+      describe('when currentRef is a branch', () => {
+        beforeEach(() => {
+          createComponent({ currentRef: 'develop', currentRefType: 'heads' });
+        });
 
-        await wrapper.setProps({ currentRef: 'v1.0', currentRefType: 'tags' });
+        it('updates the value after switching to a tag', async () => {
+          expect(findRefSelector().props('value')).toBe('refs/heads/develop');
 
-        expect(findRefSelector().props('value')).toBe('refs/tags/v1.0');
+          await wrapper.setProps({ currentRef: 'v1.0', currentRefType: 'tags' });
+
+          expect(findRefSelector().props('value')).toBe('refs/tags/v1.0');
+        });
       });
     });
   });
 
   describe('events', () => {
-    it('updates router with correct props when ref changes', async () => {
-      findRefSelector().vm.$emit('input', 'dev');
-      await nextTick();
+    describe('when ref changes', () => {
+      beforeEach(async () => {
+        findRefSelector().vm.$emit('input', 'dev');
+        await nextTick();
+      });
 
-      expect(mockRouter.push).toHaveBeenCalledWith({
-        path: '/dev/README.md',
-        query: {},
+      it('updates router with correct props', () => {
+        expect(mockRouter.push).toHaveBeenCalledWith({
+          path: '/dev/README.md',
+          query: {},
+        });
       });
     });
 
@@ -136,13 +163,17 @@ describe('CommitListRefSelector', () => {
       expect(wrapper.emitted('ref-change')).toEqual([['dev']]);
     });
 
-    it('properly encodes special characters in ref when updating router', async () => {
-      findRefSelector().vm.$emit('input', 'feat/selected-#-ref-#');
-      await nextTick();
+    describe('when the ref has special characters', () => {
+      beforeEach(async () => {
+        findRefSelector().vm.$emit('input', 'feat/selected-#-ref-#');
+        await nextTick();
+      });
 
-      expect(mockRouter.push).toHaveBeenCalledWith({
-        path: '/feat%2Fselected-%23-ref-%23/README.md',
-        query: {},
+      it('properly encodes special characters in ref', () => {
+        expect(mockRouter.push).toHaveBeenCalledWith({
+          path: '/feat%2Fselected-%23-ref-%23/README.md',
+          query: {},
+        });
       });
     });
 

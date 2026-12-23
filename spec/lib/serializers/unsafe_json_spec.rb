@@ -3,8 +3,8 @@
 require 'fast_spec_helper'
 require 'oj'
 
-RSpec.describe Serializers::UnsafeJson do
-  let(:result) { double(:result) }
+RSpec.describe Serializers::UnsafeJson, feature_category: :importers do
+  let(:result) { { 'key' => 'value' } }
 
   describe '.dump' do
     let(:obj) { { key: "value" } }

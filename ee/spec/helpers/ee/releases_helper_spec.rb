@@ -2,9 +2,9 @@
 
 require 'spec_helper'
 
-RSpec.describe ReleasesHelper do
-  let(:project) { build(:project, namespace: create(:group)) }
-  let(:release) { create(:release, project: project) }
+RSpec.describe ReleasesHelper, feature_category: :release_orchestration do
+  let(:project) { build_stubbed(:project, namespace: build_stubbed(:group)) }
+  let(:release) { build_stubbed(:release, project: project) }
 
   before do
     helper.instance_variable_set(:@project, project)

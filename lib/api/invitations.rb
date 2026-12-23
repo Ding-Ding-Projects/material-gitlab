@@ -30,20 +30,55 @@ module API
 
     %w[group project].each do |source_type|
       params do
-        requires :id, type: String, desc: "The #{source_type} ID"
+        requires :id, type: String, desc: "ID or URL-encoded path of the #{source_type}."
       end
       resource source_type.pluralize, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
         desc "Add a member to a #{source_type}" do
-          detail "Adds a member to a #{source_type}. You can specify a user ID or invite a user by email."
+          role_note = if source_type == 'group'
+                        'You must have the Owner role for the group.'
+                      else
+                        'You must have the Maintainer or Owner role for the project, and group membership lock ' \
+                          'must be disabled.'
+                      end
+
+          detail "Adds a member to a #{source_type}. You can specify a user ID or invite a user by email. " \
+            "#{role_note} On GitLab Self-Managed, an administrator must add the user if new user accounts or user " \
+            'invitations are not allowed, and must approve the invitation if administrator approval for role ' \
+            'promotions is enabled. If an invitation fails, the response has a `status` of `error` and a ' \
+            '`message` object that maps each email address or username to its error. To enable Manage ' \
+            'non-billable promotions, enable the `enable_member_promotion_management` application setting. Users ' \
+            'whose requests are queued for administrator approval are listed in `queued_users`.'
           success Entities::Invitation
+          failure [
+            { code: 400, message: 'Bad request' },
+            { code: 401, message: 'Unauthorized' },
+            { code: 403, message: 'Forbidden' },
+            { code: 404, message: 'Not found' }
+          ]
           tags %w[invitations]
         end
         params do
-          requires :access_level, type: Integer, values: ::API::Helpers::MembersHelpers.member_access_levels, desc: 'A valid access level (defaults: `30`, developer access level)' # rubocop:disable API/AccessLevelStringType -- Introduced before the cop
-          optional :email, type: Array[String], email_or_email_list: true, coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce, desc: 'The email address to invite, or multiple emails separated by comma'
-          optional :user_id, type: Array[String], coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce, desc: 'The user ID of the new member or multiple IDs separated by commas.'
-          optional :expires_at, type: DateTime, desc: 'Date string in the format YEAR-MONTH-DAY'
-          optional :invite_source, type: String, desc: 'Source that triggered the member creation process', default: 'invitations-api'
+          # rubocop:disable API/AccessLevelStringType -- Introduced before the cop
+          requires :access_level,
+            type: Integer,
+            values: ::API::Helpers::MembersHelpers.member_access_levels,
+            desc: "Access level to grant to the invited user. For a list of values, see " \
+              "[roles](https://docs.gitlab.com/user/permissions/#default-roles)." \
+              "#{' On Premium and Ultimate, `5` (Minimal access) is also valid when `id` is a top-level group.' if source_type == 'group'}"
+          # rubocop:enable API/AccessLevelStringType
+          optional :email,
+            type: Array[String],
+            email_or_email_list: true,
+            coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce,
+            desc: 'Email address of the member to invite, or multiple email addresses separated by commas. ' \
+              'Required if `user_id` is not provided.'
+          optional :user_id,
+            type: Array[String],
+            coerce_with: ::API::Validations::Types::CommaSeparatedToArray.coerce,
+            desc: 'ID of the user to invite, or multiple IDs separated by commas. ' \
+              'Required if `email` is not provided.'
+          optional :expires_at, type: DateTime, desc: 'Date when the invitation expires.'
+          optional :invite_source, type: String, desc: 'Source of the invitation that starts the member creation process.', default: 'invitations-api'
 
           use :invitation_params_ee
         end
@@ -51,11 +86,15 @@ module API
         post ":id/invitations", urgency: :low do
           ::Gitlab::QueryLimiting.disable!('https://gitlab.com/gitlab-org/gitlab/-/issues/354016')
 
-          bad_request!('Must provide either email or user_id as a parameter') if params[:email].blank? && params[:user_id].blank?
+          if params[:email].blank? && params[:user_id].blank?
+            bad_request!('Must provide either email or user_id as a parameter')
+          end
 
           source = find_source(source_type, params[:id])
 
           authorize_invite_source_member!(source_type, source)
+          check_member_add_update_rate_limit!(source,
+            member_count: Array(params[:email]).uniq.size + Array(params[:user_id]).uniq.size)
 
           create_service_params = declared_params.merge(source: source)
 
@@ -68,12 +107,18 @@ module API
             "function takes pagination parameters `page` and `per_page` to restrict the list of members."
           success Entities::Invitation
           is_array true
+          failure [
+            { code: 400, message: 'Bad request' },
+            { code: 401, message: 'Unauthorized' },
+            { code: 403, message: 'Forbidden' },
+            { code: 404, message: 'Not found' }
+          ]
           tags %w[invitations]
         end
         params do
           optional :page, type: Integer, desc: 'Page to retrieve'
           optional :per_page, type: Integer, desc: 'Number of member invitations to return per page'
-          optional :query, type: String, desc: 'A query string to search for members'
+          optional :query, type: String, desc: 'Return only invitations sent to this email address. Must match exactly. If omitted, returns all invitations.'
           use :pagination
         end
         route_setting :authorization, permissions: :read_invitation, boundary_type: source_type.to_sym
@@ -81,7 +126,8 @@ module API
           source = find_source(source_type, params[:id])
           query = params[:query]
 
-          authorize_admin_source_member!(source_type, source)
+          authorize_source_invitation!(source_type, source,
+            project_permission: :read_project_member_invite, group_permission: :read_group_member_invite)
 
           invitations = paginate(retrieve_member_invitations(source, query))
 
@@ -91,12 +137,18 @@ module API
         desc "Update an invitation to a #{source_type}" do
           detail "Updates a pending invitation to a #{source_type}."
           success Entities::Invitation
+          failure [
+            { code: 400, message: 'Bad request' },
+            { code: 401, message: 'Unauthorized' },
+            { code: 403, message: 'Forbidden' },
+            { code: 404, message: 'Not found' }
+          ]
           tags %w[invitations]
         end
         params do
-          requires :email, type: String, desc: 'The email address of the invitation'
-          optional :access_level, type: Integer, values: Gitlab::Access.all_values, desc: 'A valid access level (defaults: `30`, developer access level)' # rubocop:disable API/AccessLevelStringType -- Introduced before the cop
-          optional :expires_at, type: DateTime, desc: 'Date string in ISO 8601 format (`YYYY-MM-DDTHH:MM:SSZ`)'
+          requires :email, type: String, desc: 'Email address the invitation was previously sent to.'
+          optional :access_level, type: Integer, values: Gitlab::Access.all_values, desc: 'Access level to grant to the invited user. For a list of values, see [roles](https://docs.gitlab.com/user/permissions/#default-roles). If omitted, the invitation keeps its current access level.' # rubocop:disable API/AccessLevelStringType -- Introduced before the cop
+          optional :expires_at, type: DateTime, desc: 'Date when the invitation expires.'
 
           use :invitation_params_ee
         end
@@ -105,7 +157,9 @@ module API
           source = find_source(source_type, params.delete(:id))
           invite_email = params[:email]
 
-          authorize_admin_source_member!(source_type, source)
+          authorize_source_invitation!(source_type, source,
+            project_permission: :update_project_member, group_permission: :update_group_member)
+          check_member_add_update_rate_limit!(source)
 
           invite = retrieve_member_invitations(source, invite_email).first
           not_found! unless invite
@@ -138,14 +192,15 @@ module API
           tags %w[invitations]
         end
         params do
-          requires :email, type: String, desc: 'The email address of the invitation'
+          requires :email, type: String, desc: 'Email address the invitation was previously sent to.'
         end
         route_setting :authorization, permissions: :delete_invitation, boundary_type: source_type.to_sym
         delete ":id/invitations/:email", requirements: { email: %r{[^/]+} } do
           source = find_source(source_type, params[:id])
           invite_email = params[:email]
 
-          authorize_admin_source_member!(source_type, source)
+          authorize_source_invitation!(source_type, source,
+            project_permission: :delete_project_member, group_permission: :delete_group_member)
 
           invite = retrieve_member_invitations(source, invite_email).first
           not_found! unless invite

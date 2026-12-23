@@ -5,7 +5,6 @@ module EE
     extend ::Gitlab::Utils::Override
     include SafeFormatHelper
 
-    SWITCH_TO_BASIC_SEARCHABLE_TABS = %w[projects issues merge_requests milestones users epics].freeze
     PLACEHOLDER = '_PLACEHOLDER_'
 
     override :search_filter_input_options
@@ -136,13 +135,16 @@ module EE
       super + default_autocomplete_ai_catalog
     end
 
+    override :epics_enabled_for?
+    def epics_enabled_for?(container)
+      return ::WorkItems::ProjectEpics.enabled_for?(container) if container.is_a?(::Project)
+
+      super
+    end
+
     # Autocomplete results for AI catalog pages
     def default_autocomplete_ai_catalog
-      if ::Feature.enabled?(:ai_catalog_public_explore, :instance)
-        return [] unless current_user && ::Ai::Catalog.feature_available?
-      else
-        return [] unless Ability.allowed?(current_user, :read_ai_catalog)
-      end
+      return [] unless current_user && ::Ai::Catalog.feature_available?
 
       [
         {
@@ -193,7 +195,6 @@ module EE
     end
 
     def work_item_status_for_issuable(issuable)
-      return unless License.feature_available?(:work_item_status)
       return unless issuable.respond_to?(:status_with_fallback)
 
       status = issuable.status_with_fallback

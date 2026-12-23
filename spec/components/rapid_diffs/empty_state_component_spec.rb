@@ -2,7 +2,7 @@
 
 require "spec_helper"
 
-RSpec.describe RapidDiffs::EmptyStateComponent, type: :component, feature_category: :code_review_workflow do
+RSpec.describe RapidDiffs::EmptyStateComponent, feature_category: :code_review_workflow do
   it "renders with default message" do
     render_inline(described_class.new)
     expect(page).to have_text("There are no changes")
@@ -39,7 +39,7 @@ RSpec.describe RapidDiffs::EmptyStateComponent, type: :component, feature_catego
           primary_button_link: primary_button_link))
 
         expect(page).to have_text("There are no changes")
-        expect(page).not_to have_selector("a")
+        expect(page).to have_no_css("a")
       end
     end
   end

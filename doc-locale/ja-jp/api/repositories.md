@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: GitLabのGitリポジトリのためのREST APIのドキュメント
 title: リポジトリAPI
 ---
@@ -30,7 +30,7 @@ title: リポジトリAPI
 GET /projects/:id/repository/tree
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性    | 型              | 必須 | 説明 |
 |--------------|-------------------|----------|-------------|
@@ -117,7 +117,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 GET /projects/:id/repository/blobs/:sha
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型              | 必須 | 説明 |
 |-----------|-------------------|----------|-------------|
@@ -159,7 +159,7 @@ blob SHAによって、blobのrawファイルコンテンツを取得します�
 GET /projects/:id/repository/blobs/:sha/raw
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型              | 必須 | 説明 |
 |-----------|-------------------|----------|-------------|
@@ -194,7 +194,7 @@ GET /projects/:id/repository/archive[.format]
 - `tbz2`
 - `zip`
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性           | 型              | 必須 | 説明 |
 |---------------------|-------------------|----------|-------------|
@@ -231,7 +231,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 GET /projects/:id/repository/compare
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性         | 型              | 必須 | 説明 |
 |-------------------|-------------------|----------|-------------|
@@ -330,7 +330,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 GET /projects/:id/repository/contributors
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性  | 型              | 必須 | 説明 |
 |------------|-------------------|----------|-------------|
@@ -382,7 +382,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 GET /projects/:id/repository/merge_base
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型              | 必須 | 説明 |
 |-----------|-------------------|----------|-------------|
@@ -462,7 +462,7 @@ GET /projects/:id/repository/changelog
 GET /projects/:id/repository/changelog.txt
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性         | 型     | 必須 | 説明 |
 |-------------------|----------|----------|-------------|
@@ -646,7 +646,7 @@ curl --request GET \
 GET /projects/:id/repository/health
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性  | 型    | 必須 | 説明                                                                            |
 |------------|---------|----------|----------------------------------------------------------------------------------------|

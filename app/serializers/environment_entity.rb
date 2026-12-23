@@ -59,11 +59,15 @@ class EnvironmentEntity < Grape::Entity
   expose :auto_stop_at, expose_nil: false
 
   expose :can_stop do |environment|
-    environment.available? && can?(current_user, :stop_environment, environment)
+    environment.available? && Ability.allowed?(current_user, :stop_environment, environment)
+  end
+
+  expose :can_force_stop do |environment|
+    environment.stopping? && Ability.allowed?(current_user, :stop_environment, environment)
   end
 
   expose :can_delete do |environment|
-    can?(current_user, :destroy_environment, environment)
+    Ability.allowed?(current_user, :delete_environment, environment)
   end
 
   private
@@ -75,15 +79,15 @@ class EnvironmentEntity < Grape::Entity
   end
 
   def can_access_terminal?
-    can?(request.current_user, :create_environment_terminal, environment)
+    Ability.allowed?(request.current_user, :create_environment_terminal, environment)
   end
 
   def can_update_environment?
-    can?(current_user, :update_environment, environment)
+    Ability.allowed?(current_user, :update_environment, environment)
   end
 
   def can_read_deploy_board?
-    can?(current_user, :read_deploy_board, environment.project)
+    Ability.allowed?(current_user, :read_deploy_board, environment.project)
   end
 
   def cluster_platform_kubernetes?

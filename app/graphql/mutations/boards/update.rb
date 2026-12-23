@@ -4,6 +4,7 @@ module Mutations
   module Boards
     class Update < ::Mutations::BaseMutation
       graphql_name 'UpdateBoard'
+      feature_category :planning_views
 
       include Mutations::Boards::CommonMutationArguments
 
@@ -18,6 +19,11 @@ module Mutations
         description: 'Board after mutation.'
 
       authorize :admin_issue_board
+      authorize_granular_token permissions: :update_issue_board,
+        boundaries: [
+          { boundary_argument: :id, boundary: :resource_parent, boundary_type: :project },
+          { boundary_argument: :id, boundary: :resource_parent, boundary_type: :group }
+        ]
 
       def resolve(id:, **args)
         board = authorized_find!(id: id)

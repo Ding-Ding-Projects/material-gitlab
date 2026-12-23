@@ -18,7 +18,7 @@ RSpec.describe 'Merge Requests Feed', feature_category: :devops_reports do
 
     RSpec.shared_examples 'an authenticated merge request atom feed' do
       it 'renders atom feed with additional merge request information' do
-        expect(body).to have_selector('title', text: "#{project.name} merge requests")
+        expect(body).to have_css('title', text: "#{project.name} merge requests")
       end
     end
 
@@ -137,7 +137,7 @@ RSpec.describe 'Merge Requests Feed', feature_category: :devops_reports do
       end
 
       it 'renders atom feed with group merge requests title' do
-        expect(body).to have_selector('title', text: "#{group.name} merge requests", visible: :all)
+        expect(body).to have_css('title', text: "#{group.name} merge requests", visible: :all)
       end
     end
 
@@ -151,7 +151,7 @@ RSpec.describe 'Merge Requests Feed', feature_category: :devops_reports do
       end
 
       it 'renders atom feed with group merge requests title' do
-        expect(body).to have_selector('title', text: "#{group.name} merge requests", visible: :all)
+        expect(body).to have_css('title', text: "#{group.name} merge requests", visible: :all)
       end
     end
 
@@ -163,7 +163,7 @@ RSpec.describe 'Merge Requests Feed', feature_category: :devops_reports do
 
         it 'renders atom feed with no merge requests' do
           expect(page).to have_gitlab_http_status(:ok)
-          expect(body).not_to have_selector('entry')
+          expect(body).to have_no_css('entry')
         end
       end
 
@@ -181,7 +181,7 @@ RSpec.describe 'Merge Requests Feed', feature_category: :devops_reports do
         end
 
         it 'renders atom feed with group merge requests title' do
-          expect(body).to have_selector('title', text: "#{group.name} merge requests", visible: :all)
+          expect(body).to have_css('title', text: "#{group.name} merge requests", visible: :all)
         end
       end
     end

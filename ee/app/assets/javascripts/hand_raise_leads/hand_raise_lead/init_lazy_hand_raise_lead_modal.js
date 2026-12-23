@@ -1,5 +1,6 @@
-import Vue from 'vue';
 import { convertObjectPropsToCamelCase } from '~/lib/utils/common_utils';
+import { getFirstComponentChild } from '~/lib/utils/vue3compat/get_first_component_child';
+import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import handRaiseLeadEventHub from './event_hub';
 
@@ -26,24 +27,22 @@ export function initLazyHandRaiseLeadModal(el) {
         const modalEl = document.createElement('div');
         document.body.appendChild(modalEl);
 
-        const app = new Vue({
+        const app = initVueApp({
+          el: modalEl,
           name: 'HandRaiseLeadModalRoot',
           apolloProvider,
-          render: (createElement) =>
-            createElement(HandRaiseLeadModal, {
-              ref: 'modal',
-              props: {
-                user: convertObjectPropsToCamelCase(JSON.parse(user)),
-                submitPath,
-              },
-            }),
-        }).$mount(modalEl);
+          component: HandRaiseLeadModal,
+          props: {
+            user: convertObjectPropsToCamelCase(JSON.parse(user)),
+            submitPath,
+          },
+        });
 
-        // The mounted modal registers its own 'openModal' listener, so stop
+        // The mounted modal registers its own 'open-modal' listener, so stop
         // listening here to avoid handling later clicks twice.
-        handRaiseLeadEventHub.$off('openModal', handleOpenModal);
+        handRaiseLeadEventHub.$off('open-modal', handleOpenModal);
 
-        return app.$refs.modal;
+        return getFirstComponentChild(app);
       });
 
     mountPromise
@@ -51,7 +50,7 @@ export function initLazyHandRaiseLeadModal(el) {
       .catch((error) => Sentry.captureException(error));
   };
 
-  handRaiseLeadEventHub.$on('openModal', handleOpenModal);
+  handRaiseLeadEventHub.$on('open-modal', handleOpenModal);
 
   return isHandRaiseLeadAvailable;
 }

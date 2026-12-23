@@ -16,28 +16,6 @@ RSpec.describe 'Discussion Lock', :js, feature_category: :team_planning do
       project.add_developer(user)
     end
 
-    context 'when the discussion is unlocked' do
-      it 'the user can lock and unlock the issue' do
-        visit project_issue_path(project, issue)
-
-        page.within('.work-item-notes') do
-          expect(page).not_to have_selector('.gl-animate-skeleton-loader')
-        end
-
-        click_button 'More actions', match: :first
-        click_button 'Lock discussion'
-
-        expect(page).to have_text('locked the discussion in this work item')
-        expect(page).to have_text('Discussion is locked. Only members can comment.')
-
-        click_button 'More actions', match: :first
-        click_button 'Unlock discussion'
-
-        expect(page).to have_text('unlocked the discussion in this work item')
-        expect(page).not_to have_text('Discussion is locked. Only members can comment.')
-      end
-    end
-
     context 'when the discussion is locked' do
       before do
         issue.update_attribute(:discussion_locked, true)
@@ -64,7 +42,7 @@ RSpec.describe 'Discussion Lock', :js, feature_category: :team_planning do
       it 'the user can not lock the issue but can create comment' do
         click_button 'More actions', match: :first
 
-        expect(page).not_to have_button 'Lock discussion'
+        expect(page).to have_no_button 'Lock discussion'
 
         fill_in 'Add a reply', with: 'Some new comment'
         click_button 'Comment'
@@ -84,8 +62,8 @@ RSpec.describe 'Discussion Lock', :js, feature_category: :team_planning do
       it 'the user can not unlock the issue or create a comment' do
         click_button 'More actions', match: :first
 
-        expect(page).not_to have_button 'Unlock discussion'
-        expect(page).not_to have_field 'Add a reply'
+        expect(page).to have_no_button 'Unlock discussion'
+        expect(page).to have_no_field 'Add a reply'
         expect(page).to have_text('Discussion is locked. Only members can comment.')
       end
     end

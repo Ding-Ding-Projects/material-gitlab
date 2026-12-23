@@ -84,13 +84,19 @@ describe('DropdownInput component', () => {
       expect(findListbox().props('headerText')).toBe('');
     });
 
-    it('renders a section header when passed a sectionHeader prop', () => {
-      const sectionHeader = 'Section header';
-      createComponent({
-        props: { ...testProps, sectionHeader },
+    describe('when passed a sectionHeader prop', () => {
+      let sectionHeader;
+
+      beforeEach(() => {
+        sectionHeader = 'Section header';
+        createComponent({
+          props: { ...testProps, sectionHeader },
+        });
       });
 
-      expect(findListbox().props('headerText')).toBe(sectionHeader);
+      it('renders a section header', () => {
+        expect(findListbox().props('headerText')).toBe(sectionHeader);
+      });
     });
   });
 

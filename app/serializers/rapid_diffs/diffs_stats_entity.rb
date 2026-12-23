@@ -11,8 +11,12 @@ module RapidDiffs
       }
     end
 
+    expose :has_encoded_file_paths do |diffs_resource, _|
+      encoded_file_paths?(diffs_resource)
+    end
+
     expose :overflow, if: ->(diffs_resource, _) {
-      overflow_safe?(diffs_resource.diff_files)
+      diffs_resource.overflow? || overflow_safe?(diffs_resource.raw_diff_files)
     } do |diffs_resource, options|
       {
         visible_count: visible_count(diffs_resource),
@@ -23,6 +27,15 @@ module RapidDiffs
 
     private
 
+    def encoded_file_paths?(diffs_resource)
+      return true if diffs_resource.raw_diff_files.any? { |diff_file| diff_file.diff.encoded_file_path }
+
+      # Context commit diffs are requested by their stored, already re-encoded paths,
+      # so Gitaly never returns the files whose raw paths are not valid UTF-8.
+      diffable = diffs_resource.diffable
+      diffable.is_a?(::ContextCommitsDiff) && diffable.has_encoded_file_paths?
+    end
+
     def overflow_safe?(diff_collection)
       diff_collection.collapsed_safe_limits? ||
         diff_collection.collapsed_safe_lines? || diff_collection.collapsed_safe_files? ||
@@ -30,7 +43,13 @@ module RapidDiffs
     end
 
     def visible_count(diffs_resource)
-      diffs_resource.size - diffs_resource.raw_diff_files.count(&:collapsed?)
+      # Checks paths, not blobs: every file queues its blobs into one batch,
+      # so a single image_diff? call would load the blobs of the whole diff.
+      hidden = diffs_resource.raw_diff_files.count do |file|
+        file.collapsed? && (file.generated? || !file.image_path?)
+      end
+
+      diffs_resource.size - hidden
     end
   end
 end

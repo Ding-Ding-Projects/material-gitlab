@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# rubocop:disable Gitlab/BoundedContexts, -- Will be decided on after https://gitlab.com/groups/gitlab-org/-/epics/16894 is finalized
+# rubocop:disable Gitlab/BoundedContexts -- Will be decided on after https://gitlab.com/groups/gitlab-org/-/epics/16894 is finalized
 module PushRuleable
   extend ActiveSupport::Concern
 
@@ -45,12 +45,6 @@ module PushRuleable
   end
 
   FILES_DENYLIST = YAML.load_file(Rails.root.join('ee/lib/gitlab/checks/files_denylist.yml'))
-
-  SETTINGS_WITH_GLOBAL_DEFAULT = %i[
-    reject_unsigned_commits
-    commit_committer_check
-    reject_non_dco_commits
-  ].freeze
 
   DCO_COMMIT_REGEX = 'Signed-off-by:.+<.+@.+>'
 
@@ -152,20 +146,9 @@ module PushRuleable
     name
   end
 
-  def allow_regex_fallback?
-    # All push_rules should have regexp_uses_re2 set to `true` by now.
-    # See https://gitlab.com/gitlab-org/gitlab/-/issues/501367.
-    # We are setting a default value `false` that can only be overridden by push_rules.
-    false
-  end
-
   def data_match?(data, regex, multiline: false)
     if regex.present?
-      regexp = if allow_regex_fallback?
-                 Gitlab::UntrustedRegexp.with_fallback(regex, multiline: multiline)
-               else
-                 Gitlab::UntrustedRegexp.new(regex, multiline: multiline)
-               end
+      regexp = Gitlab::UntrustedRegexp.new(regex, multiline: multiline)
 
       regexp === data.to_s
     else

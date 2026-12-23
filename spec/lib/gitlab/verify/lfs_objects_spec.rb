@@ -35,18 +35,19 @@ RSpec.describe Gitlab::Verify::LfsObjects, feature_category: :source_code_manage
     end
 
     context 'with remote files' do
-      let(:file) { double(:file) }
+      let(:file) { instance_double(CarrierWave::Storage::Fog::File) }
 
       before do
         stub_lfs_object_storage
         lfs_object.update!(file_store: ObjectStorage::Store::REMOTE)
-        expect(CarrierWave::Storage::Fog::File).to receive(:new).and_return(file)
+        allow(CarrierWave::Storage::Fog::File).to receive(:new).and_return(file)
       end
 
       it 'passes LFS objects in object storage that exist' do
         expect(file).to receive(:exists?).and_return(true)
 
         expect(failures).to eq({})
+        expect(CarrierWave::Storage::Fog::File).to have_received(:new).once
       end
 
       it 'fails LFS objects in object storage that do not exist' do
@@ -54,6 +55,7 @@ RSpec.describe Gitlab::Verify::LfsObjects, feature_category: :source_code_manage
 
         expect(failures.keys).to contain_exactly(lfs_object)
         expect(failure).to include('Remote object does not exist')
+        expect(CarrierWave::Storage::Fog::File).to have_received(:new).once
       end
     end
   end

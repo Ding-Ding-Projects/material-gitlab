@@ -4,8 +4,6 @@ module Cd
   class Version < ApplicationRecord
     self.table_name = 'cd_versions'
 
-    ignore_column :group_id, remove_with: '19.2', remove_after: '2026-07-15'
-
     belongs_to :artifact_source, class_name: 'Cd::ArtifactSource', inverse_of: :versions, optional: false
     belongs_to :organization, class_name: '::Organizations::Organization', optional: false
     has_many :version_set_entries, class_name: 'Cd::VersionSetEntry', inverse_of: :version
@@ -19,8 +17,10 @@ module Cd
     scope :with_name, ->(name) { where(name: name) }
     scope :preload_artifact_source_and_service, -> { preload(artifact_source: :service) }
 
-    validates :name, presence: true, length: { maximum: 255 }, uniqueness: { scope: :artifact_source_id },
-      format: { with: Gitlab::Regex.cd_version_name_regex, message: Gitlab::Regex.cd_version_name_regex_message }
+    validates :name, presence: true, length: { maximum: 255 }, uniqueness: { scope: :artifact_source_id }
+    validates :name, format: {
+      with: Gitlab::Regex.cd_version_name_regex, message: Gitlab::Regex.cd_version_name_regex_message
+    }, if: :verified?
     validates :digest, length: { maximum: 255 }
     validates :reference, length: { maximum: 1024 }
 

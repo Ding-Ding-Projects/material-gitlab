@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe Elastic::NamespaceUpdateWorker, feature_category: :global_search do
   let_it_be(:user) { create(:user) }
 
-  subject { described_class.new }
+  subject(:worker) { described_class.new }
 
   context 'when elasticsearch indexing is enabled' do
     before do
@@ -20,7 +20,7 @@ RSpec.describe Elastic::NamespaceUpdateWorker, feature_category: :global_search 
         it 'does not call Elastic::ProcessBookkeepingService.track!' do
           expect(Elastic::ProcessBookkeepingService).not_to receive(:track!)
 
-          subject.perform(project_namespace.id)
+          worker.perform(project_namespace.id)
         end
 
         context 'when the project has a member' do
@@ -29,7 +29,7 @@ RSpec.describe Elastic::NamespaceUpdateWorker, feature_category: :global_search 
           it 'calls Elastic::ProcessBookkeepingService.track! for the user' do
             expect(Elastic::ProcessBookkeepingService).to receive(:track!).with(*user).once
 
-            subject.perform(project_namespace.id)
+            worker.perform(project_namespace.id)
           end
         end
       end
@@ -40,7 +40,7 @@ RSpec.describe Elastic::NamespaceUpdateWorker, feature_category: :global_search 
         it 'does not call Elastic::ProcessBookkeepingService.track!' do
           expect(Elastic::ProcessBookkeepingService).not_to receive(:track!)
 
-          subject.perform(group.id)
+          worker.perform(group.id)
         end
 
         context 'when the group has a member' do
@@ -49,7 +49,7 @@ RSpec.describe Elastic::NamespaceUpdateWorker, feature_category: :global_search 
           it 'calls Elastic::ProcessBookkeepingService.track! for the user' do
             expect(Elastic::ProcessBookkeepingService).to receive(:track!).with(*user).once
 
-            subject.perform(group.id)
+            worker.perform(group.id)
           end
         end
 
@@ -60,7 +60,7 @@ RSpec.describe Elastic::NamespaceUpdateWorker, feature_category: :global_search 
           it 'calls Elastic::ProcessBookkeepingService.track! for the user' do
             expect(Elastic::ProcessBookkeepingService).to receive(:track!).with(*user).once
 
-            subject.perform(group.id)
+            worker.perform(group.id)
           end
         end
 
@@ -76,7 +76,7 @@ RSpec.describe Elastic::NamespaceUpdateWorker, feature_category: :global_search 
           it 'does not call Elastic::ProcessBookkeepingService.track!' do
             expect(Elastic::ProcessBookkeepingService).not_to receive(:track!)
 
-            subject.perform(group.id)
+            worker.perform(group.id)
           end
         end
       end
@@ -90,13 +90,13 @@ RSpec.describe Elastic::NamespaceUpdateWorker, feature_category: :global_search 
         expect(Elastic::ProcessBookkeepingService).to receive(
           :maintain_indexed_namespace_associations!).with(group).once
 
-        subject.perform(group.id)
+        worker.perform(group.id)
       end
 
       it 'calls maintain_indexed_namespace_associations! even if the namespace is not a group for work items' do
         expect(Elastic::ProcessBookkeepingService).to receive(:maintain_indexed_namespace_associations!)
 
-        subject.perform(namespace.id)
+        worker.perform(namespace.id)
       end
     end
   end

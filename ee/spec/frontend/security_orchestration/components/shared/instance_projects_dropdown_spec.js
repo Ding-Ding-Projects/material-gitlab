@@ -35,7 +35,7 @@ describe('InstanceProjectsDropdown', () => {
     mockAxios = new MockAdapter(axios);
     Api.projects = jest.fn().mockResolvedValue({
       data: mockProjects,
-      headers: { 'x-total': '2', 'x-page': '1', 'x-per-page': '20' },
+      headers: { 'x-total': '2', 'x-page': '1', 'x-per-page': '20', 'x-next-page': '2' },
     });
     Api.project = jest.fn();
   });
@@ -126,13 +126,20 @@ describe('InstanceProjectsDropdown', () => {
       expect(baseDropdown.props('variant')).toBe('danger');
     });
 
-    it('applies correct styling when state is valid', async () => {
-      createComponent({ state: true });
-      await waitForPromises();
+    describe('when state is valid', () => {
+      let baseDropdown;
 
-      const baseDropdown = findBaseDropdown();
-      expect(baseDropdown.props('category')).toBe('primary');
-      expect(baseDropdown.props('variant')).toBe('default');
+      beforeEach(async () => {
+        createComponent({ state: true });
+        await waitForPromises();
+
+        baseDropdown = findBaseDropdown();
+      });
+
+      it('applies correct styling', () => {
+        expect(baseDropdown.props('category')).toBe('primary');
+        expect(baseDropdown.props('variant')).toBe('default');
+      });
     });
   });
 
@@ -142,11 +149,15 @@ describe('InstanceProjectsDropdown', () => {
       await waitForPromises();
     });
 
-    it('filters projects when search event is emitted', async () => {
-      await findBaseDropdown().vm.$emit('search', 'Project 1');
-      await waitForPromises();
+    describe('when search event is emitted', () => {
+      beforeEach(async () => {
+        await findBaseDropdown().vm.$emit('search', 'Project 1');
+        await waitForPromises();
+      });
 
-      expect(Api.projects).toHaveBeenNthCalledWith(2, 'Project 1', expect.objectContaining({}));
+      it('filters projects', () => {
+        expect(Api.projects).toHaveBeenNthCalledWith(2, 'Project 1', expect.objectContaining({}));
+      });
     });
 
     it('shows searching state during search', async () => {
@@ -188,34 +199,84 @@ describe('InstanceProjectsDropdown', () => {
   });
 
   describe('infinite scroll', () => {
-    it('maintains items when bottom-reached is emitted for pagination', async () => {
-      createComponent();
-      await waitForPromises();
-
-      expect(findBaseDropdown().props('items')).toHaveLength(2);
-
-      await findBaseDropdown().vm.$emit('bottom-reached');
-      await waitForPromises();
-
-      expect(Api.projects).toHaveBeenCalledWith('', expect.objectContaining({ page: 2 }));
-    });
-
-    it('shows infinite scroll when hasNextPage is true', async () => {
-      createComponent();
-      await waitForPromises();
-      expect(findBaseDropdown().props('infiniteScroll')).toBe(true);
-    });
-
-    it('hides infinite scroll when hasNextPage is false', async () => {
-      Api.projects.mockResolvedValue({
-        data: mockProjects,
-        headers: { 'x-total': '2', 'x-page': '1', 'x-per-page': '20' },
+    describe('when bottom-reached is emitted for pagination', () => {
+      beforeEach(async () => {
+        createComponent();
+        await waitForPromises();
       });
 
-      createComponent();
-      await nextTick();
+      it('maintains items', async () => {
+        expect(findBaseDropdown().props('items')).toHaveLength(2);
 
-      expect(findBaseDropdown().props('infiniteScroll')).toBe(false);
+        await findBaseDropdown().vm.$emit('bottom-reached');
+        await waitForPromises();
+
+        expect(Api.projects).toHaveBeenCalledWith('', expect.objectContaining({ page: 2 }));
+      });
+    });
+
+    describe('when hasNextPage is true', () => {
+      beforeEach(async () => {
+        createComponent();
+        await waitForPromises();
+      });
+
+      it('shows infinite scroll', () => {
+        expect(findBaseDropdown().props('infiniteScroll')).toBe(true);
+      });
+    });
+
+    describe('when hasNextPage is false', () => {
+      beforeEach(() => {
+        Api.projects.mockResolvedValue({
+          data: mockProjects,
+          headers: { 'x-total': '2', 'x-page': '1', 'x-per-page': '20' },
+        });
+      });
+
+      it('hides infinite scroll', async () => {
+        createComponent();
+        await nextTick();
+
+        expect(findBaseDropdown().props('infiniteScroll')).toBe(false);
+      });
+    });
+
+    describe('when on the last page', () => {
+      beforeEach(() => {
+        Api.projects.mockResolvedValue({
+          data: mockProjects,
+          headers: { 'x-total': '2', 'x-page': '1', 'x-per-page': '20', 'x-next-page': '' },
+        });
+      });
+
+      it('hides infinite scroll', async () => {
+        createComponent();
+        await waitForPromises();
+
+        expect(findBaseDropdown().props('infiniteScroll')).toBe(false);
+      });
+    });
+
+    describe('when the response has no X-Total header', () => {
+      beforeEach(() => {
+        Api.projects.mockResolvedValue({
+          data: mockProjects,
+          headers: { 'x-page': '1', 'x-per-page': '20', 'x-next-page': '2' },
+        });
+      });
+
+      it('pages on X-Next-Page', async () => {
+        createComponent();
+        await waitForPromises();
+
+        expect(findBaseDropdown().props('infiniteScroll')).toBe(true);
+
+        await findBaseDropdown().vm.$emit('bottom-reached');
+        await waitForPromises();
+
+        expect(Api.projects).toHaveBeenCalledWith('', expect.objectContaining({ page: 2 }));
+      });
     });
   });
 
@@ -225,14 +286,24 @@ describe('InstanceProjectsDropdown', () => {
       await waitForPromises();
     });
 
-    it('emits selected projects when BaseItemsDropdown emits select', async () => {
-      await findBaseDropdown().vm.$emit('select', [1, 2]);
-      expect(wrapper.emitted('select')).toEqual([[mockProjects]]);
+    describe('when BaseItemsDropdown emits select', () => {
+      beforeEach(async () => {
+        await findBaseDropdown().vm.$emit('select', [1, 2]);
+      });
+
+      it('emits selected projects', () => {
+        expect(wrapper.emitted('select')).toEqual([[mockProjects]]);
+      });
     });
 
-    it('resets selection when BaseItemsDropdown emits reset', async () => {
-      await findBaseDropdown().vm.$emit('reset');
-      expect(wrapper.emitted('select')).toEqual([[[]]]);
+    describe('when BaseItemsDropdown emits reset', () => {
+      beforeEach(async () => {
+        await findBaseDropdown().vm.$emit('reset');
+      });
+
+      it('resets selection', () => {
+        expect(wrapper.emitted('select')).toEqual([[[]]]);
+      });
     });
 
     it('handles select-all event from BaseItemsDropdown', async () => {
@@ -246,6 +317,36 @@ describe('InstanceProjectsDropdown', () => {
 
       const baseDropdown = findBaseDropdown();
       expect(baseDropdown.props('selected')).toEqual([1]);
+    });
+
+    describe('when the selection changes', () => {
+      beforeEach(async () => {
+        Api.project.mockRejectedValue(new Error('not found'));
+
+        createComponent({ selected: [1, 404] });
+        await waitForPromises();
+
+        await findBaseDropdown().vm.$emit('select', [1]);
+      });
+
+      it('keeps selections that could not be loaded', () => {
+        expect(wrapper.emitted('select').at(-1)).toEqual([[mockProjects[0], { id: 404 }]]);
+      });
+    });
+
+    describe('when the selection is cleared', () => {
+      beforeEach(async () => {
+        Api.project.mockRejectedValue(new Error('not found'));
+
+        createComponent({ selected: [404] });
+        await waitForPromises();
+
+        await findBaseDropdown().vm.$emit('reset');
+      });
+
+      it('drops selections that could not be loaded', () => {
+        expect(wrapper.emitted('select').at(-1)).toEqual([[]]);
+      });
     });
 
     it('displays selected projects that were not initially loaded', async () => {
@@ -264,13 +365,17 @@ describe('InstanceProjectsDropdown', () => {
   });
 
   describe('error handling', () => {
-    it('emits projects-query-error when initial API call fails', async () => {
-      Api.projects.mockRejectedValue(new Error('API Error'));
+    describe('when initial API call fails', () => {
+      beforeEach(async () => {
+        Api.projects.mockRejectedValue(new Error('API Error'));
 
-      createComponent();
-      await waitForPromises();
+        createComponent();
+        await waitForPromises();
+      });
 
-      expect(wrapper.emitted('projects-query-error')).toHaveLength(1);
+      it('emits projects-query-error', () => {
+        expect(wrapper.emitted('projects-query-error')).toHaveLength(1);
+      });
     });
 
     it('handles individual project fetch errors gracefully', async () => {
@@ -282,15 +387,19 @@ describe('InstanceProjectsDropdown', () => {
       expect(wrapper.emitted('projects-query-error')).toHaveLength(1);
     });
 
-    it('continues loading other projects when one project fetch fails', async () => {
-      Api.project
-        .mockRejectedValueOnce(new Error('Project not found'))
-        .mockResolvedValueOnce({ data: { id: 4, name: 'Project 4' } });
+    describe('when one project fetch fails', () => {
+      beforeEach(async () => {
+        Api.project
+          .mockRejectedValueOnce(new Error('Project not found'))
+          .mockResolvedValueOnce({ data: { id: 4, name: 'Project 4' } });
 
-      createComponent({ selected: [999, 4] });
-      await waitForPromises();
+        createComponent({ selected: [999, 4] });
+        await waitForPromises();
+      });
 
-      expect(wrapper.emitted('projects-query-error')).toHaveLength(1);
+      it('continues loading other projects', () => {
+        expect(wrapper.emitted('projects-query-error')).toHaveLength(1);
+      });
     });
   });
 });

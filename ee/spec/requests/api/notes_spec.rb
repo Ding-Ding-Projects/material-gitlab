@@ -316,6 +316,51 @@ RSpec.describe API::Notes, :aggregate_failures, feature_category: :portfolio_man
         let(:success_status) { :created }
         let(:quick_action_success_status) { :accepted }
       end
+
+      describe 'a put request with quick actions in the body' do
+        let_it_be(:oauth_token) { create(:oauth_access_token, user: user, scopes: [:ai_workflows]) }
+        let_it_be(:label) { create(:label, project: project, title: 'bug') }
+        let(:note_url) { "/projects/#{project.id}/issues/#{issue.iid}/notes/#{issue_note.id}" }
+
+        before_all do
+          project.add_developer(user)
+        end
+
+        it 'is forbidden for /close and leaves the note and issue unchanged' do
+          original_note = issue_note.note
+
+          put api(note_url, oauth_access_token: oauth_token), params: { body: "edited\n/close" }
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+          expect(issue_note.reload.note).to eq(original_note)
+          expect(issue.reload).to be_opened
+        end
+
+        it 'updates the note and applies the label for /label' do
+          put api(note_url, oauth_access_token: oauth_token), params: { body: "edited\n/label ~bug" }
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(issue_note.reload.note).to eq('edited')
+          expect(issue.reload.labels).to include(label)
+        end
+
+        it 'is forbidden for a body with only quick actions and keeps the note', :aggregate_failures do
+          expect { put api(note_url, oauth_access_token: oauth_token), params: { body: '/label ~bug' } }
+            .not_to change { issue_note.reload.note }
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+          expect(json_response['message']).to match(/only quick actions cannot be updated with AI workflows/)
+          expect(issue.reload.labels).to be_empty
+        end
+
+        it 'does not apply an allowed quick action when a blocked one is also present', :aggregate_failures do
+          put api(note_url, oauth_access_token: oauth_token), params: { body: "edited\n/label ~bug\n/close" }
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+          expect(issue.reload.labels).to be_empty
+          expect(issue).to be_opened
+        end
+      end
     end
 
     it 'does not present noteable_work_item_id' do
@@ -324,11 +369,88 @@ RSpec.describe API::Notes, :aggregate_failures, feature_category: :portfolio_man
       expect(response).to have_gitlab_http_status(:ok)
       expect(json_response.first).not_to include('noteable_work_item_id')
     end
+
+    context 'when posting a note with quick actions' do
+      let_it_be(:group) { create(:group) }
+      let_it_be(:group_project) { create(:project, group: group) }
+      let_it_be(:owner) { create(:user, owner_of: group) }
+      let_it_be(:group_issue) { create(:issue, project: group_project) }
+      let_it_be(:milestone) { create(:milestone, project: group_project, title: 'Release') }
+
+      let(:notes_path) { "/projects/#{group_project.id}/issues/#{group_issue.iid}/notes" }
+
+      before do
+        stub_licensed_features(work_item_status: true)
+      end
+
+      it 'reports an unavailable status command alongside an applied milestone command' do
+        body = <<~MARKDOWN
+          Release update
+
+          /status "In progress"
+          /milestone #{milestone.to_reference}
+        MARKDOWN
+
+        post api(notes_path, owner), params: { body: body }
+
+        expect(response).to have_gitlab_http_status(:created)
+        expect(json_response).to include(
+          'body' => 'Release update',
+          'commands_changes' => a_hash_including('milestone_id' => milestone.id),
+          'summary' => [a_string_including('The status command is not available for this issue.', 'Set the milestone')]
+        )
+        expect(group_issue.reload.milestone).to eq(milestone)
+
+        get api("#{notes_path}/#{json_response['id']}", owner)
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response).not_to have_key('summary')
+      end
+
+      it 'reports an unavailable check-in reminder command', :aggregate_failures do
+        post api(notes_path, owner), params: { body: "Release update\n\n/checkin_reminder weekly" }
+
+        expect(response).to have_gitlab_http_status(:created)
+        expect(json_response['summary']).to eq(['The checkin_reminder command is not available for this issue.'])
+      end
+
+      it 'omits the summary for a note with only prose' do
+        post api(notes_path, owner), params: { body: 'Release update' }
+
+        expect(response).to have_gitlab_http_status(:created)
+        expect(json_response).not_to have_key('summary')
+      end
+    end
+
+    context 'when the legacy /promote quick action fails' do
+      let_it_be(:promote_group) { create(:group) }
+      let_it_be(:promote_project) { create(:project, group: promote_group) }
+      let_it_be(:owner) { create(:user, owner_of: promote_group) }
+      let_it_be(:promote_issue) { create(:issue, project: promote_project) }
+
+      before do
+        stub_licensed_features(epics: true)
+
+        allow_next_instance_of(::WorkItems::LegacyEpics::IssuePromoteService) do |service|
+          allow(service).to receive(:execute)
+            .and_raise(::WorkItems::LegacyEpics::IssuePromoteService::PromoteError, 'Promotion failed.')
+        end
+      end
+
+      it 'returns the error instead of a server error' do
+        post api("/projects/#{promote_project.id}/issues/#{promote_issue.iid}/notes", owner),
+          params: { body: '/promote' }
+
+        expect(response).to have_gitlab_http_status(:bad_request)
+        expect(json_response.to_s).to include('Promotion failed.')
+        expect(promote_issue.reload.promoted_to_epic_id).to be_nil
+      end
+    end
   end
 
   context "when noteable is an Merge Request" do
     let_it_be(:merge_request, freeze: false) do
-      create(:merge_request, source_project: project, target_project: project, author: user)
+      create(:merge_request, :skip_diff_creation, source_project: project, target_project: project, author: user)
     end
 
     context 'when authenticated with a token that has the ai_workflows scope' do

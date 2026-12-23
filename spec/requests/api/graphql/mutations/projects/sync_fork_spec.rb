@@ -70,6 +70,59 @@ RSpec.describe "Sync project fork", feature_category: :source_code_management do
 
         let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
       end
+
+      context 'when the upstream is private' do
+        let_it_be(:private_source) { create(:project, :repository, :private, maintainers: current_user) }
+        let_it_be_with_refind(:private_fork) { fork_project(private_source, current_user, { repository: true }) }
+
+        let(:mutation) do
+          params = { project_path: private_fork.full_path, target_branch: private_fork.default_branch }
+
+          graphql_mutation(:project_sync_fork, params) do
+            <<-QL.strip_heredoc
+              details {
+                ahead
+                behind
+              }
+              errors
+            QL
+          end
+        end
+
+        let(:pat) do
+          create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(private_fork),
+            permissions: [:push_code], additional_scopes: upstream_scopes)
+        end
+
+        before do
+          private_source.change_head('feature')
+        end
+
+        context 'when the token can read the code of the upstream' do
+          let(:upstream_scopes) { [{ boundary: ::Authz::Boundary.for(private_source), permissions: [:read_code] }] }
+
+          it 'returns the fork details' do
+            post_graphql_mutation(mutation, token: { personal_access_token: pat })
+
+            expect(graphql_errors).to be_nil
+            expect(graphql_mutation_response(:project_sync_fork)).to match(
+              'details' => { 'ahead' => an_instance_of(Integer), 'behind' => an_instance_of(Integer) },
+              'errors' => []
+            )
+          end
+        end
+
+        context 'when the token cannot read the code of the upstream' do
+          let(:upstream_scopes) { [] }
+
+          it 'does not return the fork details' do
+            post_graphql_mutation(mutation, token: { personal_access_token: pat })
+
+            expect(graphql_errors).to be_nil
+            expect(graphql_mutation_response(:project_sync_fork)).to eq('details' => nil, 'errors' => [])
+          end
+        end
+      end
     end
 
     context 'and the sync service executes successfully', :sidekiq_inline do

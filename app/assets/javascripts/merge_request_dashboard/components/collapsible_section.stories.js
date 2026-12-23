@@ -10,7 +10,7 @@ const Template = (_, { argTypes }) => {
 
 export default {
   component: CollapsibleSection,
-  title: 'merge_requests_dashboard/collapsible_section',
+  title: 'merge_request_dashboard/components/collapsible_section',
 };
 
 export const Default = Template.bind({});

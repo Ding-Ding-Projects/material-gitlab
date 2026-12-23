@@ -12,7 +12,7 @@ RSpec.describe ::VirtualRegistries::Packages::Maven::DestroyUpstreamService, fea
 
   before do
     allow(::VirtualRegistries::Packages::Maven).to receive(:virtual_registry_available?)
-      .with(group, current_user, :destroy_virtual_registry).and_return(available)
+      .with(group, current_user, :delete_virtual_registry).and_return(available)
   end
 
   describe '#execute' do

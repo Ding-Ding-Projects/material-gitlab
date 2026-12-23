@@ -2,8 +2,8 @@
 
 FactoryBot.define do
   factory :vulnerability_archived_record, class: 'Vulnerabilities::ArchivedRecord' do
-    project
-    archive factory: :vulnerability_archive
+    project { archive&.project || association(:project) }
+    archive { association(:vulnerability_archive, **@overrides.slice(:project).compact) }
     sequence(:vulnerability_identifier)
     data do
       {

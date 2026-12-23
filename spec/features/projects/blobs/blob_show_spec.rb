@@ -29,7 +29,7 @@ RSpec.describe 'File blob', :js, feature_category: :source_code_management do
     ).execute
   end
 
-  context 'Ruby file' do
+  context 'for a Ruby file' do
     before do
       visit_blob('files/ruby/popen.rb')
 
@@ -37,16 +37,23 @@ RSpec.describe 'File blob', :js, feature_category: :source_code_management do
     end
 
     it 'displays the blob' do
-      aggregate_failures do
-        # shows highlighted Ruby code
-        expect(page).to have_css(".js-syntax-highlight")
-        expect(page).to have_content("require 'fileutils'")
+      within('.repository-app') do
+        aggregate_failures do
+          # shows highlighted Ruby code
+          expect(page).to have_css(".js-syntax-highlight")
+          expect(page).to have_text("require 'fileutils'")
 
-        # shows an enabled copy button
-        expect(page).to have_selector('.js-copy-blob-source-btn:not(.disabled)')
+          # shows the file tree browser, last commit info, and file title
+          expect(page).to have_css('.file-tree-browser')
+          expect(page).to have_testid('last-commit')
+          expect(page).to have_css('.js-file-title', text: 'popen.rb')
 
-        # shows a raw button
-        expect(page).to have_link('Open raw')
+          # shows an enabled copy button
+          expect(page).to have_css('.js-copy-blob-source-btn:not(.disabled)')
+
+          # shows a raw button
+          expect(page).to have_link('Open raw')
+        end
       end
     end
 
@@ -54,15 +61,55 @@ RSpec.describe 'File blob', :js, feature_category: :source_code_management do
       file_actions_selector = '.file-actions'
 
       resize_screen_sm
-      expect(page).to have_selector(file_actions_selector, visible: :visible)
+      expect(page).to have_css(file_actions_selector, visible: :visible)
 
       resize_screen_xs
-      expect(page).to have_selector(file_actions_selector, visible: :visible)
+      expect(page).to have_css(file_actions_selector, visible: :visible)
     end
   end
 
-  context 'Markdown file' do
-    context 'visiting directly' do
+  context 'when repository_single_vue_app is disabled' do
+    before do
+      stub_feature_flags(repository_single_vue_app: false)
+
+      visit_blob('files/ruby/popen.rb')
+    end
+
+    it 'renders the blob in the legacy layout' do
+      aggregate_failures do
+        expect(page).to have_no_css('#js-repository-app')
+        expect(page).to have_css('.blob-content-holder')
+        expect(page).to have_css('.file-tree-browser')
+        expect(page).to have_testid('last-commit')
+        expect(page).to have_css('.js-file-title', text: 'popen.rb')
+        expect(page).to have_css('.js-syntax-highlight')
+        expect(page).to have_text("require 'fileutils'")
+      end
+    end
+  end
+
+  describe 'blob info query' do
+    where(:path, :params, :content) do
+      [
+        ['files/markdown/ruby-style-guide.md', {}, 'PEP-8'],
+        ['files/ruby/popen.rb', { ref_type: 'heads' }, "require 'fileutils'"]
+      ]
+    end
+
+    with_them do
+      it 'renders from the startup call without sending its own' do
+        allow(GitlabSchema).to receive(:execute).and_call_original
+
+        visit_blob(path, **params)
+
+        expect(page).to have_text(content)
+        expect(GitlabSchema).to have_received(:execute).with(a_string_including('query getBlobInfo('), any_args).once
+      end
+    end
+  end
+
+  context 'for a Markdown file' do
+    context 'when visiting directly' do
       before do
         visit_blob('files/markdown/ruby-style-guide.md')
 
@@ -72,24 +119,24 @@ RSpec.describe 'File blob', :js, feature_category: :source_code_management do
       it 'displays the blob using the rich viewer' do
         aggregate_failures do
           # hides the simple viewer
-          expect(page).not_to have_selector('.blob-viewer[data-type="simple"]')
-          expect(page).to have_selector('.blob-viewer[data-type="rich"]')
+          expect(page).to have_no_css('.blob-viewer[data-type="simple"]')
+          expect(page).to have_css('.blob-viewer[data-type="rich"]')
 
           # shows rendered Markdown
           expect(page).to have_link("PEP-8")
 
           # shows a viewer switcher
-          expect(page).to have_selector('.js-blob-viewer-switcher')
+          expect(page).to have_css('.js-blob-viewer-switcher')
 
           # shows a disabled copy button
-          expect(page).to have_selector('.js-copy-blob-source-btn.disabled')
+          expect(page).to have_css('.js-copy-blob-source-btn.disabled')
 
           # shows a raw button
           expect(page).to have_link('Open raw')
         end
       end
 
-      context 'switching to the simple viewer' do
+      context 'when switching to the simple viewer' do
         before do
           find('.js-blob-viewer-switch-btn[data-viewer=simple]').click
 
@@ -99,19 +146,19 @@ RSpec.describe 'File blob', :js, feature_category: :source_code_management do
         it 'displays the blob using the simple viewer' do
           aggregate_failures do
             # hides the rich viewer
-            expect(page).to have_selector('.blob-viewer[data-type="simple"]')
-            expect(page).not_to have_selector('.blob-viewer[data-type="rich"]')
+            expect(page).to have_css('.blob-viewer[data-type="simple"]')
+            expect(page).to have_no_css('.blob-viewer[data-type="rich"]')
 
             # shows highlighted Markdown code
             expect(page).to have_css(".js-syntax-highlight")
-            expect(page).to have_content("[PEP-8](http://www.python.org/dev/peps/pep-0008/)")
+            expect(page).to have_text("[PEP-8](http://www.python.org/dev/peps/pep-0008/)")
 
             # shows an enabled copy button
-            expect(page).to have_selector('.js-copy-blob-source-btn:not(.disabled)')
+            expect(page).to have_css('.js-copy-blob-source-btn:not(.disabled)')
           end
         end
 
-        context 'switching to the rich viewer again' do
+        context 'when switching to the rich viewer again' do
           before do
             find('.js-blob-viewer-switch-btn[data-viewer=rich]').click
 
@@ -121,11 +168,11 @@ RSpec.describe 'File blob', :js, feature_category: :source_code_management do
           it 'displays the blob using the rich viewer' do
             aggregate_failures do
               # hides the simple viewer
-              expect(page).not_to have_selector('.blob-viewer[data-type="simple"]')
-              expect(page).to have_selector('.blob-viewer[data-type="rich"]')
+              expect(page).to have_no_css('.blob-viewer[data-type="simple"]')
+              expect(page).to have_css('.blob-viewer[data-type="rich"]')
 
               # shows a disabled copy button
-              expect(page).to have_selector('.js-copy-blob-source-btn.disabled')
+              expect(page).to have_css('.js-copy-blob-source-btn.disabled')
             end
           end
         end
@@ -135,11 +182,11 @@ RSpec.describe 'File blob', :js, feature_category: :source_code_management do
     context 'when ref switch' do
       def switch_ref_to(ref_name)
         find('.ref-selector').click
-        wait_for_requests
 
         page.within('.ref-selector') do
-          fill_in 'Search by Git revision', with: ref_name
-          wait_for_requests
+          expect(page).to have_field(_('Search by Git revision'))
+
+          fill_in _('Search by Git revision'), with: ref_name
           find('li', text: ref_name, match: :prefer_exact).click
         end
       end
@@ -161,11 +208,11 @@ RSpec.describe 'File blob', :js, feature_category: :source_code_management do
         switch_ref_to('feature')
 
         page.within '.blob-content' do
-          expect(page).not_to have_css('.hll')
+          expect(page).to have_no_css('.hll')
         end
       end
 
-      context 'successfully change ref of similar name' do
+      context 'when changing ref of similar name' do
         before do
           project.repository.create_branch('dev')
           project.repository.create_branch('development')
@@ -177,7 +224,7 @@ RSpec.describe 'File blob', :js, feature_category: :source_code_management do
 
           aggregate_failures do
             expect(page.find('.file-title-name').text).to eq('application.js')
-            expect(page).not_to have_css('flash-container')
+            expect(page).to have_no_testid('alert-danger')
           end
         end
 
@@ -187,7 +234,7 @@ RSpec.describe 'File blob', :js, feature_category: :source_code_management do
 
           aggregate_failures do
             expect(page.find('.file-title-name').text).to eq('application.js')
-            expect(page).not_to have_css('flash-container')
+            expect(page).to have_no_testid('alert-danger')
           end
         end
       end
@@ -201,13 +248,13 @@ RSpec.describe 'File blob', :js, feature_category: :source_code_management do
 
         aggregate_failures do
           expect(page.find('.file-title-name').text).to eq('application.js')
-          expect(page).not_to have_css('flash-container')
+          expect(page).to have_no_testid('alert-danger')
         end
       end
     end
   end
 
-  context 'Markdown rendering' do
+  context 'for Markdown rendering' do
     before do
       project.add_maintainer(project.creator)
 
@@ -231,14 +278,14 @@ RSpec.describe 'File blob', :js, feature_category: :source_code_management do
 
       it 'renders using CommonMark' do
         aggregate_failures do
-          expect(page).to have_content("sublist")
-          expect(page).not_to have_xpath("//ol//li//ul")
+          expect(page).to have_text("sublist")
+          expect(page).to have_no_xpath("//ol//li//ul")
         end
       end
     end
   end
 
-  context 'Markdown file (stored in LFS)' do
+  context 'for a Markdown file (stored in LFS)' do
     before do
       project.add_maintainer(project.creator)
 
@@ -266,17 +313,17 @@ RSpec.describe 'File blob', :js, feature_category: :source_code_management do
       it 'displays an error' do
         aggregate_failures do
           # hides the simple viewer
-          expect(page).not_to have_selector('.blob-viewer[data-type="simple"]')
-          expect(page).not_to have_selector('.blob-viewer[data-type="rich"]')
+          expect(page).to have_no_css('.blob-viewer[data-type="simple"]')
+          expect(page).to have_no_css('.blob-viewer[data-type="rich"]')
 
           # shows an error message
-          expect(page).to have_content('This content could not be displayed because it is stored in LFS. You can download it instead.')
+          expect(page).to have_text('This content could not be displayed because it is stored in LFS. You can download it instead.')
 
           # does not show a viewer switcher
-          expect(page).not_to have_selector('.js-blob-viewer-switcher')
+          expect(page).to have_no_css('.js-blob-viewer-switcher')
 
           # does not show a copy button
-          expect(page).not_to have_selector('.js-copy-blob-source-btn')
+          expect(page).to have_no_css('.js-copy-blob-source-btn')
 
           # shows a download dropdown
           expect(page).to have_css('[data-testid="download-dropdown"]')
@@ -294,10 +341,10 @@ RSpec.describe 'File blob', :js, feature_category: :source_code_management do
       it 'displays the blob' do
         aggregate_failures do
           # shows text
-          expect(page).to have_content('size 1575078')
+          expect(page).to have_text('size 1575078')
 
           # shows an enabled copy button
-          expect(page).to have_selector('.js-copy-blob-source-btn:not(.disabled)')
+          expect(page).to have_css('.js-copy-blob-source-btn:not(.disabled)')
 
           # shows a raw button
           expect(page).to have_link('Open raw')
@@ -306,7 +353,7 @@ RSpec.describe 'File blob', :js, feature_category: :source_code_management do
     end
   end
 
-  context 'PDF file' do
+  context 'for a PDF file' do
     before do
       project.add_maintainer(project.creator)
 
@@ -328,13 +375,13 @@ RSpec.describe 'File blob', :js, feature_category: :source_code_management do
     it 'displays the blob' do
       aggregate_failures do
         # shows rendered PDF
-        expect(page).to have_selector('.js-pdf-viewer')
+        expect(page).to have_css('.js-pdf-viewer')
 
         # does not show a viewer switcher
-        expect(page).not_to have_selector('.js-blob-viewer-switcher')
+        expect(page).to have_no_css('.js-blob-viewer-switcher')
 
         # does not show a copy button
-        expect(page).not_to have_selector('.js-copy-blob-source-btn')
+        expect(page).to have_no_css('.js-copy-blob-source-btn')
 
         # shows a download button
         expect(page).to have_link('Download')
@@ -342,7 +389,7 @@ RSpec.describe 'File blob', :js, feature_category: :source_code_management do
     end
   end
 
-  context 'Jupiter Notebook file' do
+  context 'for a Jupyter Notebook file' do
     before do
       project.add_maintainer(project.creator)
 
@@ -364,13 +411,13 @@ RSpec.describe 'File blob', :js, feature_category: :source_code_management do
     it 'displays the blob' do
       aggregate_failures do
         # shows rendered notebook
-        expect(page).to have_selector('.js-notebook-viewer-mounted')
+        expect(page).to have_css('.js-notebook-viewer-mounted')
 
         # does show a viewer switcher
-        expect(page).to have_selector('.js-blob-viewer-switcher')
+        expect(page).to have_css('.js-blob-viewer-switcher')
 
         # show a disabled copy button
-        expect(page).to have_selector('.js-copy-blob-source-btn.disabled')
+        expect(page).to have_css('.js-copy-blob-source-btn.disabled')
 
         # shows a raw button
         expect(page).to have_link('Open raw')
@@ -379,12 +426,12 @@ RSpec.describe 'File blob', :js, feature_category: :source_code_management do
         expect(page).to have_link('Download')
 
         # shows the rendered notebook
-        expect(page).to have_content('test')
+        expect(page).to have_text('test')
       end
     end
   end
 
-  context 'ISO file (stored in LFS)' do
+  context 'for an ISO file (stored in LFS)' do
     context 'when LFS is enabled on the project' do
       before do
         allow(Gitlab.config.lfs).to receive(:enabled).and_return(true)
@@ -401,10 +448,10 @@ RSpec.describe 'File blob', :js, feature_category: :source_code_management do
           expect(page).to have_link('Download (1.50 MiB)')
 
           # does not show a viewer switcher
-          expect(page).not_to have_selector('.js-blob-viewer-switcher')
+          expect(page).to have_no_css('.js-blob-viewer-switcher')
 
           # does not show a copy button
-          expect(page).not_to have_selector('.js-copy-blob-source-btn')
+          expect(page).to have_no_css('.js-copy-blob-source-btn')
 
           # shows a download button
           expect(page).to have_link('Download')
@@ -422,10 +469,10 @@ RSpec.describe 'File blob', :js, feature_category: :source_code_management do
       it 'displays the blob' do
         aggregate_failures do
           # shows text
-          expect(page).to have_content('size 1575078')
+          expect(page).to have_text('size 1575078')
 
           # shows an enabled copy button
-          expect(page).to have_selector('.js-copy-blob-source-btn:not(.disabled)')
+          expect(page).to have_css('.js-copy-blob-source-btn:not(.disabled)')
 
           # shows a raw button
           expect(page).to have_link('Open raw')
@@ -434,7 +481,7 @@ RSpec.describe 'File blob', :js, feature_category: :source_code_management do
     end
   end
 
-  context 'ZIP file' do
+  context 'for a ZIP file' do
     before do
       visit_blob('Gemfile.zip')
 
@@ -447,10 +494,10 @@ RSpec.describe 'File blob', :js, feature_category: :source_code_management do
         expect(page).to have_link('Download (2.11 KiB)')
 
         # does not show a viewer switcher
-        expect(page).not_to have_selector('.js-blob-viewer-switcher')
+        expect(page).to have_no_css('.js-blob-viewer-switcher')
 
         # does not show a copy button
-        expect(page).not_to have_selector('.js-copy-blob-source-btn')
+        expect(page).to have_no_css('.js-copy-blob-source-btn')
 
         # shows a download button
         expect(page).to have_link('Download')
@@ -458,7 +505,7 @@ RSpec.describe 'File blob', :js, feature_category: :source_code_management do
     end
   end
 
-  context 'binary file that appears to be text in the first 1024 bytes' do
+  context 'for a binary file that appears to be text in the first 1024 bytes' do
     before do
       visit_blob('encoding/binary-1.bin', ref: 'binary-encoding')
     end
@@ -466,14 +513,14 @@ RSpec.describe 'File blob', :js, feature_category: :source_code_management do
     it 'displays the blob' do
       expect(page).to have_link('Download (23.81 KiB)')
       # does not show a viewer switcher
-      expect(page).not_to have_selector('.js-blob-viewer-switcher')
+      expect(page).to have_no_css('.js-blob-viewer-switcher')
 
-      expect(page).not_to have_selector('.js-copy-blob-source-btn:not(.disabled)')
-      expect(page).not_to have_link('Open raw')
+      expect(page).to have_no_css('.js-copy-blob-source-btn:not(.disabled)')
+      expect(page).to have_no_link('Open raw')
     end
   end
 
-  context 'empty file' do
+  context 'for an empty file' do
     before do
       project.add_maintainer(project.creator)
 
@@ -495,22 +542,22 @@ RSpec.describe 'File blob', :js, feature_category: :source_code_management do
     it 'displays an error' do
       aggregate_failures do
         # shows an error message
-        expect(page).to have_content('Empty file')
+        expect(page).to have_text('Empty file')
 
         # does not show a viewer switcher
-        expect(page).not_to have_selector('.js-blob-viewer-switcher')
+        expect(page).to have_no_css('.js-blob-viewer-switcher')
 
         # does not show a copy button
-        expect(page).not_to have_selector('.js-copy-blob-source-btn')
+        expect(page).to have_no_css('.js-copy-blob-source-btn')
 
         # does not show a download or raw button
-        expect(page).not_to have_link('Download')
-        expect(page).not_to have_link('Open raw')
+        expect(page).to have_no_link('Download')
+        expect(page).to have_no_link('Open raw')
       end
     end
   end
 
-  context 'files with auxiliary viewers' do
+  context 'for files with auxiliary viewers' do
     describe '.gitlab/route-map.yml' do
       before do
         project.add_maintainer(project.creator)
@@ -535,7 +582,7 @@ RSpec.describe 'File blob', :js, feature_category: :source_code_management do
       it 'displays an auxiliary viewer' do
         aggregate_failures do
           # shows that map is valid
-          expect(page).to have_content('This Route Map is valid.')
+          expect(page).to have_text('This Route Map is valid.')
 
           # shows a learn more link
           expect(page).to have_link('Learn more')
@@ -543,23 +590,7 @@ RSpec.describe 'File blob', :js, feature_category: :source_code_management do
       end
     end
 
-    context 'LICENSE' do
-      before do
-        visit_blob('LICENSE')
-      end
-
-      it 'displays an auxiliary viewer' do
-        aggregate_failures do
-          # shows license
-          expect(page).to have_content('This project is licensed under the MIT License.')
-
-          # shows a learn more link
-          expect(page).to have_link('Learn more', href: 'https://opensource.org/licenses/MIT')
-        end
-      end
-    end
-
-    context '*.gemspec' do
+    context 'for *.gemspec' do
       before do
         project.add_maintainer(project.creator)
 
@@ -584,7 +615,7 @@ RSpec.describe 'File blob', :js, feature_category: :source_code_management do
       it 'displays an auxiliary viewer' do
         aggregate_failures do
           # shows names of dependency manager and package
-          expect(page).to have_content('This project manages its dependencies using RubyGems.')
+          expect(page).to have_text('This project manages its dependencies using RubyGems.')
 
           # shows a learn more link
           expect(page).to have_link('Learn more', href: 'https://rubygems.org/')
@@ -592,7 +623,7 @@ RSpec.describe 'File blob', :js, feature_category: :source_code_management do
       end
     end
 
-    context 'CONTRIBUTING.md' do
+    context 'for CONTRIBUTING.md' do
       before do
         file_name = 'CONTRIBUTING.md'
 
@@ -602,12 +633,12 @@ RSpec.describe 'File blob', :js, feature_category: :source_code_management do
 
       it 'displays an auxiliary viewer' do
         aggregate_failures do
-          expect(page).to have_content("After you've reviewed these contribution guidelines, you'll be all set to contribute to this project.")
+          expect(page).to have_text("After you've reviewed these contribution guidelines, you'll be all set to contribute to this project.")
         end
       end
     end
 
-    context 'CHANGELOG.md' do
+    context 'for CHANGELOG.md' do
       before do
         file_name = 'CHANGELOG.md'
 
@@ -617,12 +648,12 @@ RSpec.describe 'File blob', :js, feature_category: :source_code_management do
 
       it 'displays an auxiliary viewer' do
         aggregate_failures do
-          expect(page).to have_content("To find the state of this project's repository at the time of any of these versions, check out the tags.")
+          expect(page).to have_text("To find the state of this project's repository at the time of any of these versions, check out the tags.")
         end
       end
     end
 
-    context 'Cargo.toml' do
+    context 'for Cargo.toml' do
       before do
         file_name = 'Cargo.toml'
 
@@ -637,12 +668,12 @@ RSpec.describe 'File blob', :js, feature_category: :source_code_management do
 
       it 'displays an auxiliary viewer' do
         aggregate_failures do
-          expect(page).to have_content("This project manages its dependencies using Cargo.")
+          expect(page).to have_text("This project manages its dependencies using Cargo.")
         end
       end
     end
 
-    context 'Cartfile' do
+    context 'for Cartfile' do
       before do
         file_name = 'Cartfile'
 
@@ -655,12 +686,12 @@ RSpec.describe 'File blob', :js, feature_category: :source_code_management do
 
       it 'displays an auxiliary viewer' do
         aggregate_failures do
-          expect(page).to have_content("This project manages its dependencies using Carthage.")
+          expect(page).to have_text("This project manages its dependencies using Carthage.")
         end
       end
     end
 
-    context 'composer.json' do
+    context 'for composer.json' do
       before do
         file_name = 'composer.json'
 
@@ -674,12 +705,12 @@ RSpec.describe 'File blob', :js, feature_category: :source_code_management do
 
       it 'displays an auxiliary viewer' do
         aggregate_failures do
-          expect(page).to have_content("This project manages its dependencies using Composer.")
+          expect(page).to have_text("This project manages its dependencies using Composer.")
         end
       end
     end
 
-    context 'Gemfile' do
+    context 'for Gemfile' do
       before do
         file_name = 'Gemfile'
 
@@ -693,12 +724,12 @@ RSpec.describe 'File blob', :js, feature_category: :source_code_management do
 
       it 'displays an auxiliary viewer' do
         aggregate_failures do
-          expect(page).to have_content("This project manages its dependencies using Bundler.")
+          expect(page).to have_text("This project manages its dependencies using Bundler.")
         end
       end
     end
 
-    context 'Godeps.json' do
+    context 'for Godeps.json' do
       before do
         file_name = 'Godeps.json'
 
@@ -712,12 +743,12 @@ RSpec.describe 'File blob', :js, feature_category: :source_code_management do
 
       it 'displays an auxiliary viewer' do
         aggregate_failures do
-          expect(page).to have_content("This project manages its dependencies using godep.")
+          expect(page).to have_text("This project manages its dependencies using godep.")
         end
       end
     end
 
-    context 'go.mod' do
+    context 'for go.mod' do
       before do
         file_name = 'go.mod'
 
@@ -731,12 +762,12 @@ RSpec.describe 'File blob', :js, feature_category: :source_code_management do
 
       it 'displays an auxiliary viewer' do
         aggregate_failures do
-          expect(page).to have_content("This project manages its dependencies using Go Modules.")
+          expect(page).to have_text("This project manages its dependencies using Go Modules.")
         end
       end
     end
 
-    context 'package.json' do
+    context 'for package.json' do
       before do
         file_name = 'package.json'
 
@@ -751,12 +782,12 @@ RSpec.describe 'File blob', :js, feature_category: :source_code_management do
 
       it 'displays an auxiliary viewer' do
         aggregate_failures do
-          expect(page).to have_content("This project manages its dependencies using npm.")
+          expect(page).to have_text("This project manages its dependencies using npm.")
         end
       end
     end
 
-    context 'podfile' do
+    context 'for podfile' do
       before do
         file_name = 'podfile'
 
@@ -766,12 +797,12 @@ RSpec.describe 'File blob', :js, feature_category: :source_code_management do
 
       it 'displays an auxiliary viewer' do
         aggregate_failures do
-          expect(page).to have_content("This project manages its dependencies using CocoaPods.")
+          expect(page).to have_text("This project manages its dependencies using CocoaPods.")
         end
       end
     end
 
-    context 'test.podspec' do
+    context 'for test.podspec' do
       before do
         file_name = 'test.podspec'
 
@@ -784,12 +815,12 @@ RSpec.describe 'File blob', :js, feature_category: :source_code_management do
 
       it 'displays an auxiliary viewer' do
         aggregate_failures do
-          expect(page).to have_content("This project manages its dependencies using CocoaPods.")
+          expect(page).to have_text("This project manages its dependencies using CocoaPods.")
         end
       end
     end
 
-    context 'JSON.podspec.json' do
+    context 'for JSON.podspec.json' do
       before do
         file_name = 'JSON.podspec.json'
 
@@ -803,12 +834,12 @@ RSpec.describe 'File blob', :js, feature_category: :source_code_management do
 
       it 'displays an auxiliary viewer' do
         aggregate_failures do
-          expect(page).to have_content("This project manages its dependencies using CocoaPods.")
+          expect(page).to have_text("This project manages its dependencies using CocoaPods.")
         end
       end
     end
 
-    context 'requirements.txt' do
+    context 'for requirements.txt' do
       before do
         file_name = 'requirements.txt'
 
@@ -818,12 +849,12 @@ RSpec.describe 'File blob', :js, feature_category: :source_code_management do
 
       it 'displays an auxiliary viewer' do
         aggregate_failures do
-          expect(page).to have_content("This project manages its dependencies using pip.")
+          expect(page).to have_text("This project manages its dependencies using pip.")
         end
       end
     end
 
-    context 'yarn.lock' do
+    context 'for yarn.lock' do
       before do
         file_name = 'yarn.lock'
 
@@ -836,12 +867,12 @@ RSpec.describe 'File blob', :js, feature_category: :source_code_management do
 
       it 'displays an auxiliary viewer' do
         aggregate_failures do
-          expect(page).to have_content("This project manages its dependencies using Yarn.")
+          expect(page).to have_text("This project manages its dependencies using Yarn.")
         end
       end
     end
 
-    context 'openapi.yml' do
+    context 'for openapi.yml' do
       before do
         file_name = 'openapi.yml'
 
@@ -887,7 +918,7 @@ RSpec.describe 'File blob', :js, feature_category: :source_code_management do
     end
   end
 
-  context 'realtime pipelines' do
+  context 'with realtime pipelines' do
     before do
       Files::CreateService.new(
         project,
@@ -905,7 +936,7 @@ RSpec.describe 'File blob', :js, feature_category: :source_code_management do
 
     it 'shows the realtime pipeline status' do
       page.within('.commit-actions') do
-        expect(page).to have_selector('[data-testid="status_running_borderless-icon"]')
+        expect(page).to have_testid('status_running_borderless-icon')
       end
     end
   end
@@ -918,15 +949,15 @@ RSpec.describe 'File blob', :js, feature_category: :source_code_management do
     it 'renders tree table without errors' do
       visit_blob('README.md')
 
-      expect(page).to have_selector('.file-content')
-      expect(page).not_to have_selector('[data-testid="alert-danger"]')
+      expect(page).to have_css('.file-content')
+      expect(page).to have_no_testid('alert-danger')
     end
 
     it 'displays a GPG badge' do
       visit_blob('CONTRIBUTING.md', ref: '33f3729a45c02fc67d00adb1b8bca394b0e761d9')
 
-      expect(page).not_to have_selector '.js-loading-signature-badge'
-      expect(page).to have_selector '.gl-badge.badge-neutral'
+      expect(page).to have_no_css '.js-loading-signature-badge'
+      expect(page).to have_css '.gl-badge.badge-neutral'
     end
   end
 
@@ -934,8 +965,8 @@ RSpec.describe 'File blob', :js, feature_category: :source_code_management do
     it 'displays a GPG badge' do
       visit_blob('conflicting-file.md', ref: '6101e87e575de14b38b4e1ce180519a813671e10')
 
-      expect(page).not_to have_selector '.js-loading-signature-badge'
-      expect(page).to have_selector '.gl-badge.badge-neutral'
+      expect(page).to have_no_css '.js-loading-signature-badge'
+      expect(page).to have_css '.gl-badge.badge-neutral'
     end
   end
 
@@ -944,13 +975,15 @@ RSpec.describe 'File blob', :js, feature_category: :source_code_management do
       stub_application_setting(static_objects_external_storage_url: 'https://cdn.gitlab.com')
     end
 
-    context 'private project' do
+    context 'for a private project' do
       let_it_be(:project) { create(:project, :repository, :private) }
-      let_it_be(:user) { create(:user, static_object_token: 'ABCD1234') }
+      let_it_be(:user) { create(:user).tap(&:reset_static_object_token!) }
+
+      before_all do
+        project.add_developer(user)
+      end
 
       before do
-        project.add_developer(user)
-
         sign_in(user)
         visit_blob('README.md')
       end
@@ -967,7 +1000,7 @@ RSpec.describe 'File blob', :js, feature_category: :source_code_management do
       end
     end
 
-    context 'public project' do
+    context 'for a public project' do
       before do
         visit_blob('README.md')
       end

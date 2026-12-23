@@ -1,7 +1,7 @@
 ---
 key_path: redis_hll_counters.count_distinct_user_id_from_visit_project_observability_dashboard
 description: Count of unique users who visited the project-level Observability dashboard.
-product_group: platform_insights
+product_group: embody_team
 product_categories:
 - observability
 performance_indicator_type: []

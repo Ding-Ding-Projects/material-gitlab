@@ -2,35 +2,44 @@
 
 module Observability
   class O11yProvisioningClient
-    PRODUCTION_GROUP_ID = 111938901
-    DEFAULT_API_KEY = 'use-this-key-for-testing-api-key'
-    PROVISIONER_API = 'https://provisioner.gitlab-o11y.com/api/v1/provision_requests'
+    include Gitlab::Utils::StrongMemoize
 
-    def provision_namespace(namespace, user)
-      api_request_data = build_api_request_data(namespace, user)
-      api_success = make_api_request(api_request_data)
+    API_FAILED_MESSAGE = 'API call failed for observability group setting'
 
-      if api_success
-        {
-          success: true,
-          settings_params: build_settings_params(api_request_data)
-        }
-      else
-        {
-          success: false,
-          error: 'API call failed for observability group setting'
-        }
-      end
+    PERMANENT_REQUEST_ERRORS = [Gitlab::HTTP_V2::BlockedUrlError, Gitlab::HTTP_V2::RedirectionTooDeep].freeze
+
+    def provision_namespace(namespace, user, credentials: nil)
+      return failure(:not_configured, 'Observability provisioner is not configured') unless configured?
+
+      api_request_data = build_api_request_data(namespace, user, credentials)
+      result = make_api_request(api_request_data)
+      return result unless result[:success]
+
+      { success: true, settings_params: build_settings_params(api_request_data) }
     end
 
     private
 
-    def build_api_request_data(namespace, user)
+    def configured?
+      provisioner_url.present? && api_key.present?
+    end
+
+    def provisioner_url
+      Gitlab::CurrentSettings.o11y_provisioner_url
+    end
+    strong_memoize_attr :provisioner_url
+
+    def api_key
+      Gitlab::CurrentSettings.o11y_provisioner_api_key
+    end
+    strong_memoize_attr :api_key
+
+    def build_api_request_data(namespace, user, credentials)
       {
         group_id: namespace.id,
         email: user.email,
-        password: SecureRandom.hex(16),
-        encryption_key: SecureRandom.hex(32),
+        password: credentials&.dig(:password) || SecureRandom.hex(16),
+        encryption_key: credentials&.dig(:encryption_key) || SecureRandom.hex(32),
         user_name: user.name,
         group_path: namespace.full_path,
         is_user: namespace.user_namespace?
@@ -48,7 +57,7 @@ module Observability
 
     def make_api_request(api_request_data)
       response = Gitlab::HTTP.post(
-        PROVISIONER_API,
+        provisioner_url,
         body: { o11y_provision_request: api_request_data }.to_json,
         headers: {
           'Content-Type' => 'application/json',
@@ -58,15 +67,22 @@ module Observability
         timeout: 30
       )
 
-      response.success?
+      return { success: true } if response.success?
+
+      transient = response.code >= 500 || response.code == 429
+      failure(:http_error, API_FAILED_MESSAGE, transient: transient, http_status: response.code)
     rescue *Gitlab::HTTP::HTTP_ERRORS => e
       handle_api_error(e, api_request_data[:group_id])
-      false
+      failure(:request_error, API_FAILED_MESSAGE, transient: PERMANENT_REQUEST_ERRORS.none? { |klass| e.is_a?(klass) })
+    end
+
+    def failure(reason, error, transient: false, http_status: nil)
+      { success: false, error: error, reason: reason, transient: transient, http_status: http_status }.compact
     end
 
     def handle_api_error(error, group_id)
       filtered_message = case error
-                         when Gitlab::HTTP_V2::BlockedUrlError, Gitlab::HTTP_V2::RedirectionTooDeep
+                         when *PERMANENT_REQUEST_ERRORS
                            Gitlab::UrlSanitizer.sanitize(error.message)
                          else
                            error.message
@@ -78,15 +94,6 @@ module Observability
         error: filtered_message,
         error_class: error.class.name
       )
-    end
-
-    def api_key
-      Rails.env.production? ? production_api_key : DEFAULT_API_KEY
-    end
-
-    def production_api_key
-      Observability::GroupO11ySetting.find_by_group_id(PRODUCTION_GROUP_ID)
-                                     &.o11y_service_post_message_encryption_key
     end
 
     def log_error(data)

@@ -42,7 +42,7 @@ export default {
       required: true,
     },
   },
-  emits: ['label-removed', 'onCollapsedValueClick'],
+  emits: ['label-removed', 'on-collapsed-value-click'],
   computed: {
     sortedSelectedLabels() {
       return sortBy(this.selectedLabels, (label) => (isScopedLabel(label) ? 0 : 1));
@@ -84,7 +84,7 @@ export default {
       this.$emit('label-removed', labelId);
     },
     handleCollapsedClick() {
-      this.$emit('onCollapsedValueClick');
+      this.$emit('on-collapsed-value-click');
     },
   },
 };
@@ -99,7 +99,7 @@ export default {
     data-testid="value-wrapper"
   >
     <div
-      v-gl-tooltip.left.viewport
+      v-gl-tooltip.left
       :title="labelsList"
       class="sidebar-collapsed-icon"
       @click="handleCollapsedClick"
@@ -114,7 +114,7 @@ export default {
       class="hide-collapsed gl-text-subtle"
       data-testid="empty-placeholder"
     >
-      <slot></slot>
+      <slot />
     </span>
     <template v-else>
       <gl-label

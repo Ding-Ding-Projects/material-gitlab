@@ -29,7 +29,7 @@ module QA
 
     describe '.mask' do
       it 'instantiates an object and calls the mask instance method' do
-        instance = instance_double('QA::Support::Helpers::Masker')
+        instance = instance_double(described_class)
 
         expect(described_class).to receive(:new)
           .with(by_key: secrets, by_value: nil, mask: nil)

@@ -11,6 +11,18 @@ RSpec.describe API::Environments, feature_category: :continuous_delivery do
   let_it_be_with_reload(:environment) { create(:environment, :auto_stop_always, project: project, description: 'description') }
 
   describe 'GET /projects/:id/environments', :aggregate_failures do
+    describe 'mcp route setting' do
+      subject { get api("/projects/#{project.id}/environments", user) }
+
+      it_behaves_like 'an endpoint with mcp route setting', :list_environments,
+        expected_params: [:id, :name, :search, :states, :page, :per_page],
+        expected_response_fields: %w[id name state tier external_url updated_at]
+    end
+
+    it 'declares every MCP response field in the environment schema' do
+      expect(described_class::MCP_ENVIRONMENT_FIELDS).to all(be_in_response_schema('public_api/v4/environment'))
+    end
+
     it_behaves_like 'authorizing granular token permissions', :read_environment do
       let(:boundary_object) { project }
       let(:request) { get api("/projects/#{project.id}/environments", personal_access_token: pat) }
@@ -612,6 +624,103 @@ RSpec.describe API::Environments, feature_category: :continuous_delivery do
 
         let(:request) { api("/projects/#{project.id}/environments/#{environment.id}", user) }
       end
+
+      context 'with a stopped environment that has job environments' do
+        let(:request) { delete api("/projects/#{project.id}/environments/#{environment.id}", user) }
+
+        before do
+          environment.stop
+          create_list(:job_environment, 2, environment: environment, project: project)
+        end
+
+        context 'when the request deletes only part of the environment' do
+          before do
+            stub_const('Environments::DestroyBudget::MAX_ROWS', 1)
+            stub_const('Environments::DestroyService::BATCH_SIZE', 1)
+          end
+
+          it 'returns a 409' do
+            request
+
+            expect(response).to have_gitlab_http_status(:conflict)
+            expect(json_response['message'])
+              .to eq(_('The environment was partially deleted. Retry the request to finish deleting it.'))
+          end
+        end
+
+        context 'when the environment becomes available while it is deleted' do
+          before do
+            allow(Environments::Job).to receive(:delete_batch_for_environment).and_wrap_original do |method, *args|
+              Environment.id_in(environment).update_all(state: 'available')
+              method.call(*args)
+            end
+          end
+
+          it 'returns a 403' do
+            request
+
+            expect(response).to have_gitlab_http_status(:forbidden)
+          end
+        end
+
+        context 'when the environment fails to be destroyed' do
+          before do
+            allow_next_found_instance_of(Environment) do |environment|
+              allow(environment).to receive(:destroy).and_return(false)
+            end
+          end
+
+          it 'returns a 422' do
+            request
+
+            expect(response).to have_gitlab_http_status(:unprocessable_entity)
+            expect(json_response['message']).to eq('Attempted to destroy the environment but failed')
+          end
+        end
+
+        context 'when the rows rate limit is exceeded', :clean_gitlab_redis_rate_limiting do
+          before do
+            stub_application_setting(environment_delete_rows_limit_per_user: 2)
+            stub_const('Environments::DestroyService::BATCH_SIZE', 1)
+            # an earlier request deleted one row this minute
+            Gitlab::ApplicationRateLimiter.throttled?(:environment_delete_rows, scope: { user: user }, cost: 1)
+          end
+
+          context 'with job environments left' do
+            before do
+              create(:job_environment, environment: environment, project: project)
+            end
+
+            it 'returns a 429' do
+              request
+
+              expect(response).to have_gitlab_http_status(:too_many_requests)
+            end
+          end
+
+          context 'when the batch that exceeds the limit deletes the last job environment' do
+            it 'deletes the environment', :aggregate_failures do
+              request
+
+              expect(response).to have_gitlab_http_status(:no_content)
+              expect(Environment.exists?(environment.id)).to be(false)
+            end
+          end
+        end
+
+        context 'when environment_delete_in_batches is disabled' do
+          before do
+            stub_feature_flags(environment_delete_in_batches: false)
+            stub_application_setting(environment_delete_rows_limit_per_user: 1)
+          end
+
+          it 'returns a 204' do
+            request
+
+            expect(response).to have_gitlab_http_status(:no_content)
+          end
+        end
+      end
     end
 
     context 'a non member' do
@@ -687,6 +796,14 @@ RSpec.describe API::Environments, feature_category: :continuous_delivery do
           expect(response).to match_response_schema('public_api/v4/environment')
           expect(environment.reload).to be_stopped
         end
+
+        it 'returns a 200 when forced' do
+          post api("/projects/#{project.id}/environments/#{environment.id}/stop", user), params: { force: true }
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(response).to match_response_schema('public_api/v4/environment')
+          expect(environment.reload).to be_stopped
+        end
       end
 
       context 'with a stopping environment' do
@@ -700,6 +817,14 @@ RSpec.describe API::Environments, feature_category: :continuous_delivery do
           expect(response).to have_gitlab_http_status(:ok)
           expect(response).to match_response_schema('public_api/v4/environment')
           expect(environment.reload).to be_stopping
+        end
+
+        it 'returns a 200 and completes the stop when forced' do
+          post api("/projects/#{project.id}/environments/#{environment.id}/stop", user), params: { force: true }
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(response).to match_response_schema('public_api/v4/environment')
+          expect(environment.reload).to be_stopped
         end
       end
 
@@ -741,6 +866,23 @@ RSpec.describe API::Environments, feature_category: :continuous_delivery do
   describe 'GET /projects/:id/environments/:environment_id' do
     let_it_be(:bridge_job) { create(:ci_bridge, :running, project: project, user: user) }
     let_it_be(:build_job) { create(:ci_build, :running, project: project, user: user) }
+
+    describe 'mcp route setting' do
+      subject { get api("/projects/#{project.id}/environments/#{environment.id}", user) }
+
+      it_behaves_like 'an endpoint with mcp route setting', :get_environment,
+        expected_params: [:id, :environment_id],
+        expected_response_fields: %w[
+          id name state tier external_url updated_at
+          last_deployment.id last_deployment.iid last_deployment.ref last_deployment.sha
+          last_deployment.status last_deployment.updated_at
+        ]
+    end
+
+    it 'declares every MCP response field in the environment schema' do
+      expect(described_class::MCP_ENVIRONMENT_DETAIL_FIELDS)
+        .to all(be_in_response_schema('public_api/v4/environment'))
+    end
 
     it_behaves_like 'authorizing granular token permissions', :read_environment do
       let(:boundary_object) { project }
@@ -937,11 +1079,7 @@ RSpec.describe API::Environments, feature_category: :continuous_delivery do
     end
 
     context "as a developer" do
-      let(:developer) { create(:user) }
-
-      before do
-        project.add_developer(developer)
-      end
+      let(:developer) { create(:user, developer_of: project) }
 
       it_behaves_like "delete stopped review environments" do
         let(:current_user) { developer }

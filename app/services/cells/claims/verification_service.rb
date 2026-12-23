@@ -36,6 +36,15 @@ module Cells
           return { created: 0, destroyed: 0, over_time: false, last_id: nil }
         end
 
+        if enabled_claim_types.empty?
+          Gitlab::AppLogger.warn(
+            class: self.class.name,
+            message: "#{model.name} has no enabled claim attributes, skipping verification",
+            feature_category: :cell
+          )
+          return { created: 0, destroyed: 0, over_time: false, last_id: nil }
+        end
+
         reconcile_claims
 
         {
@@ -49,6 +58,12 @@ module Cells
       private
 
       attr_reader :runtime_limiter
+
+      def enabled_claim_types
+        @enabled_claim_types ||= model.cells_claims_attributes.filter_map do |attribute, config|
+          config[:type] if model.cells_claims_enabled_for_attribute?(attribute)
+        end
+      end
 
       def reconcile_claims
         start_id = @start_id
@@ -126,7 +141,7 @@ module Cells
         Retriable.retriable(on: GRPC_RETRIABLE_ERRORS, tries: GRPC_RETRIES, base_interval: GRPC_RETRY_BASE_INTERVAL) do
           claim_service.list_records(
             source_type: model.cells_claims_source_type,
-            bucket_types: model.cells_claims_attributes.values.pluck(:type), # rubocop:disable Database/AvoidUsingPluckWithoutLimit,CodeReuse/ActiveRecord -- not an ActiveRecord relation
+            claim_types: enabled_claim_types,
             source_id_gt: start_id_bytes,
             source_id_lte: end_id_bytes,
             deadline: grpc_deadline
@@ -157,7 +172,11 @@ module Cells
           matched_ts_records = ts_records_map.delete(id)
 
           if matched_ts_records.nil?
-            creates.concat(local_record.cells_claims_metadata)
+            local_metadata = local_record.cells_claims_metadata
+            # A record with nothing to claim is expected to be absent from the Topology Service.
+            next if local_metadata.empty?
+
+            creates.concat(local_metadata)
             log_drift(:missing_record_in_topology_service, local_record, nil, nil, nil)
           else
             # exists in both - compare individual claim attributes
@@ -172,8 +191,8 @@ module Cells
           ts_records.each do |r|
             next if recently_changed_record?(r)
 
-            log_drift(:missing_record_in_local, nil, r.metadata.bucket.type, nil, metadata_from_ts_record(r))
-            destroys << metadata_from_ts_record(r)
+            log_drift(:missing_record_in_local, nil, r.metadata.claim&.claim, nil, metadata_from_ts_record(r))
+            destroys << destroy_metadata(metadata_from_ts_record(r))
           end
         end
 
@@ -186,13 +205,11 @@ module Cells
         creates = []
         destroys = []
 
-        local_metadata_by_bucket = local_record.cells_claims_metadata.index_by { |m| m[:bucket][:type] }
-        ts_records_by_bucket = ts_records.index_by do |r|
-          Cells::Claimable::CLAIMS_BUCKET_TYPE.resolve(r.metadata.bucket.type)
-        end
+        local_metadata_by_claim = local_record.cells_claims_metadata.index_by { |m| m[:claim].each_key.first }
+        ts_records_by_claim = ts_records.index_by { |r| r.metadata.claim&.claim }
 
-        local_metadata_by_bucket.each do |bucket_type, local_meta|
-          ts_record = ts_records_by_bucket.delete(bucket_type)
+        local_metadata_by_claim.each do |claim_type, local_meta|
+          ts_record = ts_records_by_claim.delete(claim_type)
 
           if ts_record.nil?
             creates << local_meta
@@ -200,22 +217,46 @@ module Cells
           end
 
           ts_meta = metadata_from_ts_record(ts_record)
-          next if local_meta.except(:record) == ts_meta
+          next if metadata_in_sync?(local_meta.except(:record), ts_meta)
 
           # metadata has changed - destroy old, create new
-          log_drift(:changed, local_record, bucket_type, local_meta, ts_meta)
-          destroys << ts_meta
+          unless organization_id_backfill?(local_meta.except(:record), ts_meta)
+            log_drift(:changed, local_record, claim_type, local_meta, ts_meta)
+          end
+
+          destroys << destroy_metadata(ts_meta)
           creates << local_meta
         end
 
         # remaining TS records have no matching local claim attribute
-        ts_records_by_bucket.each do |bucket_type, ts_record|
+        ts_records_by_claim.each do |claim_type, ts_record|
           ts_meta = metadata_from_ts_record(ts_record)
-          log_drift(:missing_attribute_in_local, local_record, bucket_type, nil, ts_meta)
-          destroys << ts_meta
+          log_drift(:missing_attribute_in_local, local_record, claim_type, nil, ts_meta)
+          destroys << destroy_metadata(ts_meta)
         end
 
         [creates, destroys]
+      end
+
+      # A nil local organization_id (flag off, or no organization_key) is not drift, so
+      # disabling the flag does not recreate claims that already carry an organization_id.
+      def metadata_in_sync?(local_meta, ts_meta)
+        return local_meta == ts_meta if local_meta[:organization_id]
+
+        local_meta.except(:organization_id) == ts_meta.except(:organization_id)
+      end
+
+      # Claims written before the flag have no organization_id in the Topology Service.
+      # Recreating them is the expected backfill, so it is not reported as drift.
+      def organization_id_backfill?(local_meta, ts_meta)
+        ts_meta[:organization_id].nil? &&
+          local_meta.except(:organization_id) == ts_meta.except(:organization_id)
+      end
+
+      # @note Destroys never send organization_id. ts_meta keeps it for {#metadata_in_sync?}
+      #   and {#organization_id_backfill?}.
+      def destroy_metadata(ts_meta)
+        ts_meta.except(:organization_id)
       end
 
       # Checking updated_at covers both recently created and recently updated records
@@ -225,14 +266,14 @@ module Cells
         record.updated_at.to_time.after?(RECENTLY_CHANGED_THRESHOLD.ago)
       end
 
-      def log_drift(kind, local_record, bucket_type, local_meta, ts_meta)
+      def log_drift(kind, local_record, claim_type, local_meta, ts_meta)
         error = DriftError.new("Claims drift detected: #{kind}")
         extra = {
           model: model.name,
           record_id: local_record&.read_attribute(model.primary_key),
-          bucket_type: bucket_type,
-          local_value: local_meta&.dig(:bucket, :value),
-          ts_value: ts_meta&.dig(:bucket, :value),
+          claim_type: claim_type,
+          local_value: local_meta&.dig(:claim)&.values&.first,
+          ts_value: ts_meta&.dig(:claim)&.values&.first,
           feature_category: :cell
         }
 
@@ -241,11 +282,10 @@ module Cells
 
       def metadata_from_ts_record(record)
         meta = record.metadata
+        claim_field = meta.claim&.claim
         {
-          bucket: {
-            type: Cells::Claimable::CLAIMS_BUCKET_TYPE.resolve(meta.bucket.type),
-            value: meta.bucket.value
-          },
+          # Read the set oneof variant by name; [] is the protobuf field accessor (not user input).
+          claim: claim_field ? { claim_field => comparable_claim_value(meta.claim[claim_field.to_s]) } : {},
           subject: {
             type: Cells::Claimable::CLAIMS_SUBJECT_TYPE.resolve(meta.subject.type),
             id: meta.subject.id
@@ -253,8 +293,15 @@ module Cells
           source: {
             type: Cells::Claimable::CLAIMS_SOURCE_TYPE.resolve(meta.source.type),
             rails_primary_key_id: meta.source.rails_primary_key_id
-          }
+          },
+          # proto3 int64 reads 0 when unset; organization IDs start at 1.
+          organization_id: meta.organization_id.nonzero?
         }
+      end
+
+      # @note A two-column claim arrives as a protobuf message, while the local claim is a Hash.
+      def comparable_claim_value(value)
+        value.is_a?(Google::Protobuf::MessageExts) ? value.to_h : value
       end
     end
   end

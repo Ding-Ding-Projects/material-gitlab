@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe EE::API::Helpers::RunnerControllerHelpers, feature_category: :continuous_integration do
+RSpec.describe EE::API::Helpers::RunnerControllerHelpers, feature_category: :runner_core do
   include Rack::Test::Methods
 
   let_it_be(:runner_controller) { create(:ci_runner_controller) }
@@ -169,7 +169,7 @@ RSpec.describe EE::API::Helpers::RunnerControllerHelpers, feature_category: :con
 
     context 'when runner_controller_token is revoked' do
       before do
-        runner_controller_token.revoke!
+        runner_controller_token.revoke
         header Gitlab::Kas::INTERNAL_API_AGENT_REQUEST_HEADER, runner_controller_token.token
       end
 
@@ -267,7 +267,7 @@ RSpec.describe EE::API::Helpers::RunnerControllerHelpers, feature_category: :con
             end
 
             before do
-              revoked_token.revoke!
+              revoked_token.revoke
             end
 
             it { is_expected.to be_nil }

@@ -1,7 +1,7 @@
 import { mount } from '@vue/test-utils';
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
-import { GlButton, GlBadge, GlLoadingIcon } from '@gitlab/ui';
+import { GlButton, GlBadge, GlIcon, GlLoadingIcon } from '@gitlab/ui';
 import StatusesList from 'ee/compliance_dashboard/components/standards_adherence_report/components/details_drawer/statuses_list.vue';
 import DrawerAccordion from 'ee/compliance_dashboard/components/shared/drawer_accordion.vue';
 import waitForPromises from 'helpers/wait_for_promises';
@@ -40,7 +40,7 @@ jest.mock(
       },
       'control-with-settings': {
         description: 'Control with project settings',
-        projectSettingsPath: '/-/settings/merge_requests',
+        projectSettingsPath: (fullPath) => `/${fullPath}/-/settings/merge_requests`,
         fixes: [
           {
             title: 'Configure settings',
@@ -100,7 +100,8 @@ describe('StatusesList', () => {
   ];
 
   const mockProject = {
-    webUrl: 'https://gitlab.example.com/group/project',
+    webPath: '/group/project',
+    fullPath: 'group/project',
     name: 'Test Project',
   };
 
@@ -146,11 +147,13 @@ describe('StatusesList', () => {
   }
 
   describe('loading state', () => {
-    it('shows loading icon when data is being fetched', () => {
-      createComponent();
+    describe('when data is being fetched', () => {
+      it('shows loading icon', () => {
+        createComponent();
 
-      expect(findLoadingIcon().exists()).toBe(true);
-      expect(findDrawerAccordion().exists()).toBe(false);
+        expect(findLoadingIcon().exists()).toBe(true);
+        expect(findDrawerAccordion().exists()).toBe(false);
+      });
     });
   });
 
@@ -286,6 +289,72 @@ describe('StatusesList', () => {
         expect(findLearnMoreButtons().at(0).text()).toBe('Learn more');
       });
     });
+
+    describe('for not applicable controls', () => {
+      beforeEach(async () => {
+        const notApplicableControlWithFix = {
+          status: 'NOT_APPLICABLE',
+          complianceRequirementsControl: {
+            name: 'test-control',
+            controlType: 'internal',
+          },
+        };
+
+        createComponent({
+          controlStatuses: [notApplicableControlWithFix],
+        });
+
+        await waitForPromises();
+        return nextTick();
+      });
+
+      it('displays not applicable status with neutral icon', () => {
+        const neutralStatus = findAllPendingStatuses().at(0);
+
+        expect(neutralStatus.text()).toBe('Not applicable');
+        expect(neutralStatus.findComponent(GlIcon).props('name')).toBe('status_skipped');
+        expect(findAllFailedStatuses()).toHaveLength(0);
+        expect(findAllPassedStatuses()).toHaveLength(0);
+      });
+
+      it('displays the control description', () => {
+        expect(wrapper.text()).toContain('Test control description');
+      });
+
+      it('does not display "How to fix" section', () => {
+        expect(findFixSection()).toHaveLength(0);
+      });
+
+      it('does not display success message or "Learn more" button', () => {
+        expect(findSuccessMessage().exists()).toBe(false);
+        expect(findLearnMoreButtons()).toHaveLength(0);
+      });
+    });
+  });
+
+  describe('sorting with not applicable controls', () => {
+    it('sorts not applicable controls last', async () => {
+      const notApplicableControl = {
+        status: 'NOT_APPLICABLE',
+        complianceRequirementsControl: {
+          name: 'control-4',
+          controlType: 'internal',
+        },
+      };
+
+      createComponent({
+        controlStatuses: [notApplicableControl, ...controlStatusesMock],
+      });
+      await waitForPromises();
+
+      expect(findDrawerAccordion().props('items')).toEqual([
+        controlStatusesMock[0],
+        controlStatusesMock[3],
+        controlStatusesMock[1],
+        controlStatusesMock[2],
+        notApplicableControl,
+      ]);
+    });
   });
 
   describe('project settings button functionality', () => {
@@ -307,17 +376,22 @@ describe('StatusesList', () => {
         await nextTick();
       });
 
-      it('renders only documentation button when no project settings path is available', () => {
-        const buttons = findAllButtons();
-        const documentationButtons = buttons.filter((button) =>
-          button.text().includes('Fix 1 link'),
-        );
-        const settingsButtons = buttons.filter((button) =>
-          button.text().includes('Go to project settings'),
-        );
+      describe('when no project settings path is available', () => {
+        let documentationButtons;
+        let settingsButtons;
 
-        expect(documentationButtons).toHaveLength(1);
-        expect(settingsButtons).toHaveLength(0);
+        beforeEach(() => {
+          const buttons = findAllButtons();
+          documentationButtons = buttons.filter((button) => button.text().includes('Fix 1 link'));
+          settingsButtons = buttons.filter((button) =>
+            button.text().includes('Go to project settings'),
+          );
+        });
+
+        it('renders only documentation button', () => {
+          expect(documentationButtons).toHaveLength(1);
+          expect(settingsButtons).toHaveLength(0);
+        });
       });
     });
 
@@ -339,17 +413,24 @@ describe('StatusesList', () => {
         await nextTick();
       });
 
-      it('renders both documentation and settings buttons when project settings path is available', () => {
-        const buttons = findAllButtons();
-        const documentationButtons = buttons.filter((button) =>
-          button.text().includes('Documentation'),
-        );
-        const settingsButtons = buttons.filter((button) =>
-          button.text().includes('Go to project settings'),
-        );
+      describe('when project settings path is available', () => {
+        let documentationButtons;
+        let settingsButtons;
 
-        expect(documentationButtons).toHaveLength(1);
-        expect(settingsButtons).toHaveLength(1);
+        beforeEach(() => {
+          const buttons = findAllButtons();
+          documentationButtons = buttons.filter((button) =>
+            button.text().includes('Documentation'),
+          );
+          settingsButtons = buttons.filter((button) =>
+            button.text().includes('Go to project settings'),
+          );
+        });
+
+        it('renders both documentation and settings buttons', () => {
+          expect(documentationButtons).toHaveLength(1);
+          expect(settingsButtons).toHaveLength(1);
+        });
       });
 
       it('renders settings button with correct attributes', () => {
@@ -374,9 +455,7 @@ describe('StatusesList', () => {
 
         expect(settingsButtons).toHaveLength(1);
         const settingsButton = settingsButtons.at(0);
-        expect(settingsButton.props('href')).toBe(
-          'https://gitlab.example.com/group/project/-/settings/merge_requests',
-        );
+        expect(settingsButton.props('href')).toBe('/group/project/-/settings/merge_requests');
       });
     });
 
@@ -389,43 +468,60 @@ describe('StatusesList', () => {
         await nextTick();
       });
 
-      it('returns null when project is not provided', async () => {
-        const controlStatus = {
-          complianceRequirementsControl: {
-            name: 'control-with-settings',
-            controlType: 'internal',
-          },
-        };
+      describe('when project is not provided', () => {
+        let result;
 
-        component.setProps({ project: null });
-        await nextTick();
+        beforeEach(async () => {
+          const controlStatus = {
+            complianceRequirementsControl: {
+              name: 'control-with-settings',
+              controlType: 'internal',
+            },
+          };
+          component.setProps({ project: null });
+          await nextTick();
+          result = component.vm.getProjectSettingsUrl(controlStatus);
+        });
 
-        const result = component.vm.getProjectSettingsUrl(controlStatus);
-        expect(result).toBeNull();
+        it('returns null', () => {
+          expect(result).toBeNull();
+        });
       });
 
-      it('returns null when projectSettingsPath is not available', () => {
-        const controlStatus = {
-          complianceRequirementsControl: {
-            name: 'test-control', // This control doesn't have projectSettingsPath
-            controlType: 'internal',
-          },
-        };
+      describe('when projectSettingsPath is not available', () => {
+        let result;
 
-        const result = component.vm.getProjectSettingsUrl(controlStatus);
-        expect(result).toBeNull();
+        beforeEach(() => {
+          const controlStatus = {
+            complianceRequirementsControl: {
+              name: 'test-control', // This control doesn't have projectSettingsPath
+              controlType: 'internal',
+            },
+          };
+          result = component.vm.getProjectSettingsUrl(controlStatus);
+        });
+
+        it('returns null', () => {
+          expect(result).toBeNull();
+        });
       });
 
-      it('constructs URL correctly when both project and projectSettingsPath are available', () => {
-        const controlStatus = {
-          complianceRequirementsControl: {
-            name: 'control-with-settings',
-            controlType: 'internal',
-          },
-        };
+      describe('when both project and projectSettingsPath are available', () => {
+        let result;
 
-        const result = component.vm.getProjectSettingsUrl(controlStatus);
-        expect(result).toBe('https://gitlab.example.com/group/project/-/settings/merge_requests');
+        beforeEach(() => {
+          const controlStatus = {
+            complianceRequirementsControl: {
+              name: 'control-with-settings',
+              controlType: 'internal',
+            },
+          };
+          result = component.vm.getProjectSettingsUrl(controlStatus);
+        });
+
+        it('constructs URL correctly', () => {
+          expect(result).toBe('/group/project/-/settings/merge_requests');
+        });
       });
     });
   });

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Usage: scripts/generate_event_doc app/events/ci/pipeline_created_event.rb
 #        scripts/generate_event_doc ee/app/events/security/scan_event.rb
+#        scripts/generate_event_doc domains/cd/ee/app/events/cd/example_event.rb
 #
 # Generates a YAML documentation file for an EventStore event class using
 # GitLab Duo CLI in headless mode, then regenerates the event index.
@@ -13,7 +14,7 @@ set -e
 EVENT_FILE="${1}"
 
 if [[ -z "${EVENT_FILE}" ]]; then
-  echo "Usage: $0 <path/to/(ee/)app/events/your/event_class.rb>"
+  echo "Usage: $0 <path/to/[domains/<name>/][ee/]app/events/your/event_class.rb>"
   exit 1
 fi
 
@@ -23,17 +24,15 @@ if [[ ! -f "${EVENT_FILE}" ]]; then
 fi
 
 # Derive target YAML path and detect whether the event lives under ee/app/events/.
-if [[ "${EVENT_FILE}" == ee/app/events/* ]]; then
-  YAML_FILE="${EVENT_FILE/#ee\/app\/events\//data\/events\/}"
-  EE_ONLY_LINE="ee_only: true"
-elif [[ "${EVENT_FILE}" == app/events/* ]]; then
-  YAML_FILE="${EVENT_FILE/#app\/events\//data\/events\/}"
+# A domain event documents in the same domain: domains/<name>/data/events/.
+if [[ "${EVENT_FILE}" =~ ^(domains/[^/]+/)?(ee/)?app/events/(.+)\.rb$ ]]; then
+  YAML_FILE="${BASH_REMATCH[1]}data/events/${BASH_REMATCH[3]}.yml"
   EE_ONLY_LINE=""
+  [[ -n "${BASH_REMATCH[2]}" ]] && EE_ONLY_LINE="ee_only: true"
 else
-  echo "Error: event file must live under app/events/ or ee/app/events/"
+  echo "Error: event file must live under [domains/<name>/]app/events/ or [domains/<name>/]ee/app/events/"
   exit 1
 fi
-YAML_FILE="${YAML_FILE/.rb/.yml}"
 
 EE_ONLY_INSTRUCTION=""
 if [[ -n "${EE_ONLY_LINE}" ]]; then

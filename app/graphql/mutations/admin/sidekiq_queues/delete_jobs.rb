@@ -8,7 +8,8 @@ module Mutations
 
         ADMIN_MESSAGE = 'You must be an admin to use this mutation'
 
-        authorize_granular_token permissions: :drop_sidekiq_job, boundary: :instance, boundary_type: :instance
+        authorize_granular_token permissions: :drop_sidekiq_job, boundary: :instance, boundary_type: :instance,
+          assignable_when: [:admin]
 
         ::Gitlab::ApplicationContext.allowed_job_keys.each do |key|
           argument key,
@@ -33,7 +34,7 @@ module Mutations
           description: 'Information about the status of the deletion request.'
 
         def ready?(**args)
-          raise_resource_not_available_error! ADMIN_MESSAGE unless current_user&.admin?
+          raise_resource_not_available_error! ADMIN_MESSAGE unless current_user&.can_admin_all_resources?
 
           super
         end

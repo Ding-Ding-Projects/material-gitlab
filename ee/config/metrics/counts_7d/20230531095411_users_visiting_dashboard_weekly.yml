@@ -1,7 +1,7 @@
 ---
 key_path: counts.users_visiting_dashboard_weekly
 description: Count of all users who have viewed at least one dashboard in the last 7 days
-product_group: platform_insights
+product_group: optimize
 product_categories:
 - custom_dashboards_foundation
 value_type: number

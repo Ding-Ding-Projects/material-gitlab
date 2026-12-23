@@ -36,7 +36,7 @@ RSpec.describe Resolvers::IncidentManagement::OncallShiftsResolver, feature_cate
 
     it 'generates a ResourceNotAvailable error' do
       expect_graphql_error_to_be_created(Gitlab::Graphql::Errors::ResourceNotAvailable) do
-        subject
+        shifts
       end
     end
   end

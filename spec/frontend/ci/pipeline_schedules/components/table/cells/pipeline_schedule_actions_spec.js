@@ -1,7 +1,6 @@
 import { GlButton } from '@gitlab/ui';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import PipelineScheduleActions from '~/ci/pipeline_schedules/components/table/cells/pipeline_schedule_actions.vue';
-import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import {
   mockPipelineScheduleNodes,
   mockPipelineScheduleCurrentUser,
@@ -32,19 +31,27 @@ describe('Pipeline schedule actions', () => {
   const findPlayScheduleBtn = () => wrapper.findComponentByTestId('play-pipeline-schedule-btn');
   const findEditScheduleBtn = () => wrapper.findByTestId('edit-pipeline-schedule-btn');
 
-  it('displays buttons when user is the owner of schedule and has adminPipelineSchedule permissions', () => {
-    createComponent();
-
-    expect(findAllButtons()).toHaveLength(3);
-  });
-
-  it('does not display action buttons when user is not owner and does not have adminPipelineSchedule permission', () => {
-    createComponent({
-      schedule: mockPipelineScheduleAsGuestNodes[0],
-      currentUser: mockPipelineScheduleCurrentUser,
+  describe('when user is the owner of schedule and has adminPipelineSchedule permissions', () => {
+    beforeEach(() => {
+      createComponent();
     });
 
-    expect(findAllButtons()).toHaveLength(0);
+    it('displays buttons', () => {
+      expect(findAllButtons()).toHaveLength(3);
+    });
+  });
+
+  describe('when user is not owner and does not have adminPipelineSchedule permission', () => {
+    beforeEach(() => {
+      createComponent({
+        schedule: mockPipelineScheduleAsGuestNodes[0],
+        currentUser: mockPipelineScheduleCurrentUser,
+      });
+    });
+
+    it('does not display action buttons', () => {
+      expect(findAllButtons()).toHaveLength(0);
+    });
   });
 
   it('delete button emits show-delete-modal event and schedule id', () => {
@@ -83,11 +90,6 @@ describe('Pipeline schedule actions', () => {
   it('edit button links to edit schedule path', () => {
     createComponent();
 
-    const { schedule } = defaultProps;
-    const id = getIdFromGraphQLId(schedule.id);
-
-    const expectedPath = `${schedule.editPath}?id=${id}`;
-
-    expect(findEditScheduleBtn().attributes('href')).toBe(expectedPath);
+    expect(findEditScheduleBtn().attributes('href')).toBe(defaultProps.schedule.editPath);
   });
 });

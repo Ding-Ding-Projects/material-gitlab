@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Projects::Security::PoliciesController, type: :request, feature_category: :security_policy_management do
+RSpec.describe Projects::Security::PoliciesController, feature_category: :security_policy_management do
   let_it_be(:owner) { create(:user) }
   let_it_be(:user, freeze: false) { create(:user) }
   let_it_be(:project) { create(:project, :repository, namespace: owner.namespace) }
@@ -234,6 +234,30 @@ RSpec.describe Projects::Security::PoliciesController, type: :request, feature_c
         end
 
         it_behaves_like 'tracks govern usage event', 'security_policies'
+
+        context 'with a continue path' do
+          let(:continue_to) { project_security_dependency_firewall_path(project) }
+
+          before do
+            get new, params: { namespace_id: project.namespace, project_id: project, continue: { to: continue_to } }
+          end
+
+          it 'links Cancel to the continue path' do
+            app = Nokogiri::HTML.parse(response.body).at_css('div#js-policy-builder-app')
+
+            expect(app.attributes['data-policies-path'].value).to eq(continue_to)
+          end
+
+          context 'when the continue path is external' do
+            let(:continue_to) { 'https://evil.example/path' }
+
+            it 'links Cancel to the policies list' do
+              app = Nokogiri::HTML.parse(response.body).at_css('div#js-policy-builder-app')
+
+              expect(app.attributes['data-policies-path'].value).to eq(project_security_policies_path(project))
+            end
+          end
+        end
       end
 
       include_context 'when feature is not licensed'
@@ -268,10 +292,196 @@ RSpec.describe Projects::Security::PoliciesController, type: :request, feature_c
           expect(response).to render_template(:index)
         end
 
-        it 'pushes security_attributes_policy_scope feature flag' do
+        it 'pushes dependency_firewall_access feature flag' do
           request
 
-          expect(response.body).to have_pushed_frontend_feature_flags(securityAttributesPolicyScope: true)
+          expect(response.body).to have_pushed_frontend_feature_flags(dependencyFirewallAccess: true)
+        end
+
+        context 'when dependency_firewall_access is disabled' do
+          before do
+            stub_feature_flags(dependency_firewall_access: false)
+          end
+
+          it 'pushes dependency_firewall_access feature flag as disabled' do
+            request
+
+            expect(response.body).to have_pushed_frontend_feature_flags(dependencyFirewallAccess: false)
+          end
+        end
+
+        context 'when dependency_firewall_access is enabled only for an unrelated group' do
+          before do
+            stub_feature_flags(dependency_firewall_access: create(:group))
+          end
+
+          it 'pushes dependency_firewall_access feature flag as disabled' do
+            request
+
+            expect(response.body).to have_pushed_frontend_feature_flags(dependencyFirewallAccess: false)
+          end
+        end
+
+        context 'when dependency_firewall_access is enabled only for the root ancestor' do
+          let_it_be(:root_group) { create(:group) }
+          let_it_be(:group) { create(:group, parent: root_group, developers: user) }
+          let_it_be(:project) { create(:project, :repository, namespace: group) }
+
+          subject(:request) { get project_security_policies_url(project) }
+
+          before do
+            stub_feature_flags(dependency_firewall_access: root_group)
+          end
+
+          it 'pushes dependency_firewall_access feature flag as enabled' do
+            request
+
+            expect(response.body).to have_pushed_frontend_feature_flags(dependencyFirewallAccess: true)
+          end
+        end
+
+        it 'pushes dependency_firewall_package_version feature flag' do
+          request
+
+          expect(response.body).to have_pushed_frontend_feature_flags(dependencyFirewallPackageVersion: true)
+        end
+
+        context 'when dependency_firewall_package_version is disabled' do
+          before do
+            stub_feature_flags(dependency_firewall_package_version: false)
+          end
+
+          it 'pushes dependency_firewall_package_version feature flag as disabled' do
+            request
+
+            expect(response.body).to have_pushed_frontend_feature_flags(dependencyFirewallPackageVersion: false)
+          end
+        end
+
+        context 'when dependency_firewall_package_version is enabled only for an unrelated group' do
+          before do
+            stub_feature_flags(dependency_firewall_package_version: create(:group))
+          end
+
+          it 'pushes dependency_firewall_package_version feature flag as disabled' do
+            request
+
+            expect(response.body).to have_pushed_frontend_feature_flags(dependencyFirewallPackageVersion: false)
+          end
+        end
+
+        context 'when dependency_firewall_package_version is enabled only for the root ancestor' do
+          let_it_be(:root_group) { create(:group) }
+          let_it_be(:group) { create(:group, parent: root_group, developers: user) }
+          let_it_be(:project) { create(:project, :repository, namespace: group) }
+
+          subject(:request) { get project_security_policies_url(project) }
+
+          before do
+            stub_feature_flags(dependency_firewall_package_version: root_group)
+          end
+
+          it 'pushes dependency_firewall_package_version feature flag as enabled' do
+            request
+
+            expect(response.body).to have_pushed_frontend_feature_flags(dependencyFirewallPackageVersion: true)
+          end
+        end
+
+        it 'pushes dependency_firewall_age_rule feature flag' do
+          request
+
+          expect(response.body).to have_pushed_frontend_feature_flags(dependencyFirewallAgeRule: true)
+        end
+
+        context 'when dependency_firewall_age_rule is disabled' do
+          before do
+            stub_feature_flags(dependency_firewall_age_rule: false)
+          end
+
+          it 'pushes dependency_firewall_age_rule feature flag as disabled' do
+            request
+
+            expect(response.body).to have_pushed_frontend_feature_flags(dependencyFirewallAgeRule: false)
+          end
+        end
+
+        context 'when dependency_firewall_age_rule is enabled only for an unrelated group' do
+          before do
+            stub_feature_flags(dependency_firewall_age_rule: create(:group))
+          end
+
+          it 'pushes dependency_firewall_age_rule feature flag as disabled' do
+            request
+
+            expect(response.body).to have_pushed_frontend_feature_flags(dependencyFirewallAgeRule: false)
+          end
+        end
+
+        context 'when dependency_firewall_age_rule is enabled only for the root ancestor' do
+          let_it_be(:root_group) { create(:group) }
+          let_it_be(:group) { create(:group, parent: root_group, developers: user) }
+          let_it_be(:project) { create(:project, :repository, namespace: group) }
+
+          subject(:request) { get project_security_policies_url(project) }
+
+          before do
+            stub_feature_flags(dependency_firewall_age_rule: root_group)
+          end
+
+          it 'pushes dependency_firewall_age_rule feature flag as enabled' do
+            request
+
+            expect(response.body).to have_pushed_frontend_feature_flags(dependencyFirewallAgeRule: true)
+          end
+        end
+
+        it 'pushes dependency_firewall_fallback_behavior feature flag' do
+          request
+
+          expect(response.body).to have_pushed_frontend_feature_flags(dependencyFirewallFallbackBehavior: true)
+        end
+
+        context 'when dependency_firewall_fallback_behavior is disabled' do
+          before do
+            stub_feature_flags(dependency_firewall_fallback_behavior: false)
+          end
+
+          it 'pushes dependency_firewall_fallback_behavior feature flag as disabled' do
+            request
+
+            expect(response.body).to have_pushed_frontend_feature_flags(dependencyFirewallFallbackBehavior: false)
+          end
+        end
+
+        context 'when dependency_firewall_fallback_behavior is enabled only for an unrelated group' do
+          before do
+            stub_feature_flags(dependency_firewall_fallback_behavior: create(:group))
+          end
+
+          it 'pushes dependency_firewall_fallback_behavior feature flag as disabled' do
+            request
+
+            expect(response.body).to have_pushed_frontend_feature_flags(dependencyFirewallFallbackBehavior: false)
+          end
+        end
+
+        context 'when dependency_firewall_fallback_behavior is enabled only for the root ancestor' do
+          let_it_be(:root_group) { create(:group) }
+          let_it_be(:group) { create(:group, parent: root_group, developers: user) }
+          let_it_be(:project) { create(:project, :repository, namespace: group) }
+
+          subject(:request) { get project_security_policies_url(project) }
+
+          before do
+            stub_feature_flags(dependency_firewall_fallback_behavior: root_group)
+          end
+
+          it 'pushes dependency_firewall_fallback_behavior feature flag as enabled' do
+            request
+
+            expect(response.body).to have_pushed_frontend_feature_flags(dependencyFirewallFallbackBehavior: true)
+          end
         end
 
         it_behaves_like 'tracks govern usage event', 'security_policies'
@@ -303,7 +513,7 @@ RSpec.describe Projects::Security::PoliciesController, type: :request, feature_c
     context 'with authorized user' do
       context 'when feature is licensed' do
         let(:expected_json) do
-          Gitlab::Json.parse(
+          ::Gitlab::Json::SafeParser.parse(
             File.read(
               Rails.root.join(
                 Security::OrchestrationPolicyConfiguration::POLICY_SCHEMA_PATH
@@ -339,6 +549,68 @@ RSpec.describe Projects::Security::PoliciesController, type: :request, feature_c
       end
 
       it_behaves_like 'an anonymous user'
+    end
+  end
+
+  describe 'dependency firewall policy pages' do
+    let(:dfw_policy) { build(:dependency_firewall_policy) }
+
+    before_all do
+      policy_management_project.add_developer(user)
+    end
+
+    before do
+      allow_next_instance_of(Repository) do |repository|
+        allow(repository).to receive(:blob_data_at).and_return({ dependency_firewall_policy: [dfw_policy] }.to_yaml)
+      end
+    end
+
+    shared_examples 'a page gated by dependency_firewall_access' do
+      context 'when dependency_firewall_access is enabled' do
+        it 'renders the page' do
+          request
+
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+      end
+
+      context 'when dependency_firewall_access is disabled' do
+        before do
+          stub_feature_flags(dependency_firewall_access: false)
+        end
+
+        it 'returns 404' do
+          request
+
+          expect(response).to have_gitlab_http_status(:not_found)
+        end
+      end
+    end
+
+    describe 'GET #new' do
+      let(:request) { get new_project_security_policy_url(project, type: 'dependency_firewall_policy') }
+
+      it_behaves_like 'a page gated by dependency_firewall_access'
+
+      context 'when dependency_firewall_access is disabled and another policy type is requested' do
+        before do
+          stub_feature_flags(dependency_firewall_access: false)
+        end
+
+        it 'renders the page' do
+          get new_project_security_policy_url(project, type: 'scan_execution_policy')
+
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+      end
+    end
+
+    describe 'GET #edit' do
+      let(:request) do
+        get edit_project_security_policy_url(project, id: dfw_policy[:name], type: 'dependency_firewall_policy')
+      end
+
+      it_behaves_like 'a page gated by dependency_firewall_access'
     end
   end
 end

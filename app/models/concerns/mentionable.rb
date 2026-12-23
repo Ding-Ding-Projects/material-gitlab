@@ -10,6 +10,8 @@
 module Mentionable
   extend ActiveSupport::Concern
 
+  MAX_CROSS_REFERENCES_PER_SAVE = 150
+
   class_methods do
     # Indicate which attributes of the Mentionable to search for GFM references.
     def attr_mentionable(attr, options = {})
@@ -24,9 +26,7 @@ module Mentionable
       []
     end
 
-    if self < Participable
-      participant ->(user, ext) { all_references(user, extractor: ext) }
-    end
+    participant ->(user, ext) { all_references(user, extractor: ext) } if self < Participable
   end
 
   # Returns the text used as the body of a Note when this object is referenced
@@ -60,10 +60,11 @@ module Mentionable
       options = options.merge(
         cache_key: [self, attr],
         author: author,
+        record: self,
         skip_project_check: skip_project_check?
       ).merge(mentionable_params)
 
-      cached_html = self.try(:updated_cached_html_for, attr.to_sym)
+      cached_html = try(:updated_cached_html_for, attr.to_sym)
       options[:rendered] = cached_html if cached_html
 
       extractor.analyze(text, options)
@@ -92,10 +93,14 @@ module Mentionable
     # (select DISTINCT unnest(mentioned_groups_ids) as men_gr_id, issue_id
     # from issue_user_mentions group by issue_id, mentioned_groups_ids) as mentions_count
     # group by mentions_count.issue_id order by gr_count desc limit 10
-    Group.where(id: user_mentions.select("unnest(mentioned_groups_ids)")).public_or_visible_to_user(current_user)
+    Group.where(id: referenced_group_ids).public_or_visible_to_user(current_user)
   end
 
-  def referenced_group_users(current_user = nil)
+  def referenced_group_ids
+    user_mentions.select("unnest(mentioned_groups_ids)")
+  end
+
+  def referenced_group_users(_current_user = nil)
     User.joins(:group_members).where(members: { source_id: referenced_groups }).distinct
   end
 
@@ -104,7 +109,7 @@ module Mentionable
   end
 
   # Extract GFM references to other Mentionables from this Mentionable. Always excludes its #local_reference.
-  def referenced_mentionables(current_user = self.author)
+  def referenced_mentionables(current_user = author)
     return [] unless matches_cross_reference_regex?
 
     refs = all_references(current_user)
@@ -130,16 +135,18 @@ module Mentionable
   end
 
   # Create a cross-reference Note for each GFM reference to another Mentionable found in the +mentionable_attrs+.
-  def create_cross_references!(author = self.author, without = [])
+  def create_cross_references!(author = self.author, without = [], apply_budget: true, note_author: nil)
     refs = referenced_mentionables(author)
 
     # We're using this method instead of Array diffing because that requires
     # both of the object's `hash` values to be the same, which may not be the
     # case for otherwise identical Commit objects.
-    refs.reject! { |ref| without.include?(ref) || cross_reference_exists?(ref) }
+    refs.reject! { |ref| without.include?(ref) }
+    refs = limit_cross_references(refs, author, apply_budget: apply_budget)
+    refs.reject! { |ref| cross_reference_exists?(ref) }
 
     refs.each do |ref|
-      SystemNoteService.cross_reference(ref, local_reference, author)
+      SystemNoteService.cross_reference(ref, local_reference, author, note_author: note_author)
     end
   end
 
@@ -186,16 +193,74 @@ module Mentionable
   def detect_mentionable_changes
     source = (changes.presence || previous_changes).dup
 
-    mentionable = self.class.mentionable_attrs.map { |attr, options| attr }
+    mentionable = self.class.mentionable_attrs.map { |attr, _options| attr }
 
     # Only include changed fields that are mentionable
-    source.select { |key, val| mentionable.include?(key) }
+    source.select { |key, _val| mentionable.include?(key) }
   end
 
   # Determine whether or not a cross-reference Note has already been created between this Mentionable and
   # the specified target.
   def cross_reference_exists?(target)
     SystemNoteService.cross_reference_exists?(target, local_reference)
+  end
+
+  # Callers run after the save commits or in Sidekiq, so going over a limit skips work instead of raising.
+  def limit_cross_references(refs, author, apply_budget:)
+    return refs if refs.empty?
+
+    enforced = Feature.enabled?(:enforce_cross_reference_limits, author)
+    kept = refs.first(MAX_CROSS_REFERENCES_PER_SAVE)
+    throttled = apply_budget && cross_reference_checks_throttled?(author, kept.size)
+
+    if throttled || kept.size < refs.size
+      log_cross_reference_limits_exceeded(
+        author, found: refs.size, kept: kept.size, throttled: throttled, enforced: enforced
+      )
+    end
+
+    return refs unless enforced
+
+    throttled ? [] : kept
+  end
+
+  def cross_reference_checks_throttled?(author, count)
+    return false unless author
+
+    ::Gitlab::ApplicationRateLimiter.throttled?(
+      :cross_reference_checks,
+      scope: cross_reference_checks_scope(author),
+      cost: [count, Gitlab::CurrentSettings.cross_reference_checks_limit].min
+    )
+  end
+
+  def cross_reference_checks_scope(author)
+    return { user: author } unless shared_cross_reference_author?(author)
+
+    { user: author, namespace: cross_reference_namespace }
+  end
+
+  def cross_reference_namespace
+    project&.project_namespace || try(:namespace)
+  end
+
+  def shared_cross_reference_author?(author)
+    author.internal? || author.service_user? || author.composite_ai_service_account?
+  end
+
+  def log_cross_reference_limits_exceeded(author, found:, kept:, throttled:, enforced:)
+    Gitlab::AppJsonLogger.info(
+      message: 'Cross-reference limits exceeded',
+      Labkit::Fields::CLASS_NAME => self.class.name,
+      mentionable_id: try(:id),
+      Labkit::Fields::GL_PROJECT_ID => project&.id,
+      Labkit::Fields::GL_NAMESPACE_ID => cross_reference_namespace&.id,
+      Labkit::Fields::GL_USER_ID => author&.id,
+      references_found: found,
+      references_kept: kept,
+      throttled: throttled,
+      enforced: enforced
+    )
   end
 
   def skip_project_check?

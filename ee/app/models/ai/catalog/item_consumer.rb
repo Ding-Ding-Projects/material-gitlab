@@ -8,9 +8,11 @@ module Ai
 
       PINNED_VERSION_PREFIX_REGEX = /\A[1-9]\d*\.(0|[1-9]\d*)\.(0|[1-9]\d*)\z/
 
-      ignore_column :organization_id, remove_with: '19.1', remove_after: '2026-05-15'
+      ignore_column :organization_id, remove_with: '19.7', remove_after: '2026-12-18'
 
       self.table_name = "ai_catalog_item_consumers"
+
+      enum :kind, { direct: 0, inheritance: 1 }, validate: true
 
       validates :enabled, :locked, inclusion: { in: [true, false] }
 
@@ -22,40 +24,51 @@ module Ai
         message: ->(_fields) {
           s_('AICatalog|An agent or flow can only be enabled once per group or project')
         }
-      validate :validate_organization_match
+      validate :validate_within_organization_boundary
       validate :validate_item_privacy_allowed, if: :item_changed?
+      validate :validate_item_not_deleted, on: :create
       validate :validate_item_allowed_by_namespace_restriction, if: :item_changed?
       validate :validate_service_account, if: :service_account_id?
       validate :validate_parent_item_consumer, if: :parent_item_consumer_id?
       validate :validate_item_uniqueness
+      validate :validate_variables_limit, if: -> { variables.target.any?(&:new_record?) }
+      validate :validate_one_software_factory_per_project, on: :create,
+        if: -> { item&.software_factory? && project_id? }
+      validate :validate_kind_unchanged, on: :update
+      validate :validate_inheritance_requires_top_level_group, if: :inheritance?
+      validate :validate_inheritance_item_visibility, if: :inheritance?
 
       belongs_to :item, class_name: 'Ai::Catalog::Item',
         foreign_key: :ai_catalog_item_id, inverse_of: :consumers, optional: false
 
-      belongs_to :organization, class_name: 'Organizations::Organization'
       belongs_to :group
       belongs_to :project
       belongs_to :parent_item_consumer, class_name: 'Ai::Catalog::ItemConsumer'
       belongs_to :service_account, class_name: 'User'
 
-      has_one :flow_trigger, class_name: 'Ai::FlowTrigger', inverse_of: :ai_catalog_item_consumer
+      has_many :flow_triggers, class_name: 'Ai::FlowTrigger', inverse_of: :ai_catalog_item_consumer
+      # The database deletes these with the consumer.
+      has_many :factory_managed_triggers, class_name: 'Ai::FlowTrigger', foreign_key: :factory_consumer_id,
+        inverse_of: :factory_consumer
 
       has_many :child_item_consumers, class_name: 'Ai::Catalog::ItemConsumer', inverse_of: :parent_item_consumer
-
-      has_many(
-        :child_item_consumers_flow_triggers,
-        class_name: 'Ai::FlowTrigger', source: :flow_trigger, through: :child_item_consumers
-      )
+      has_many :variables, class_name: 'Ai::Catalog::ItemConsumerVariable',
+        foreign_key: :ai_catalog_item_consumer_id, inverse_of: :item_consumer
 
       validates :service_account, absence: true, unless: -> { item&.flow? || item&.third_party_flow? }
       validates :service_account, presence: true, on: :create, if: :service_account_required?
       validates :service_account, uniqueness: true, allow_nil: true
 
+      before_create :set_software_factory
+
       scope :by_enabled, ->(enabled) { where(enabled: enabled) }
+      scope :order_by_id_asc, -> { order(id: :asc) }
+      scope :software_factories, -> { where(software_factory: true) }
 
-      accepts_nested_attributes_for :flow_trigger
+      accepts_nested_attributes_for :flow_triggers
+      accepts_nested_attributes_for :variables, allow_destroy: true
 
-      scope :not_for_projects, ->(project) { where.not(project: project) }
+      scope :not_for_projects, ->(project) { where.not(project: project).or(where(project: nil)) }
       scope :for_projects, ->(projects) { where(project: projects) }
       scope :for_groups, ->(groups) { where(group: groups) }
 
@@ -67,8 +80,13 @@ module Ai
       end
 
       scope :for_item, ->(item_id) { where(ai_catalog_item_id: item_id) }
+      scope :self_and_child_item_consumers, ->(item_consumer_ids) {
+        id_in(item_consumer_ids).or(where(parent_item_consumer_id: item_consumer_ids))
+      }
       scope :with_item_type, ->(item_type) { joins(:item).where(item: { item_type: item_type }) }
+      scope :with_containers, -> { preload(:project, :group) }
       scope :with_items, -> { includes(:item) }
+      scope :with_items_and_latest_versions, -> { includes(item: :latest_version) }
 
       scope :excluding_custom_agents, -> do
         foundational_ids = Ai::Catalog::Item.foundational_chat_agent_ids
@@ -82,13 +100,58 @@ module Ai
         joins(:item).where.not(item: { item_type: :flow, foundational_flow_reference: nil })
       end
 
+      scope :excluding_foundational_flows, -> do
+        joins(:item).where(item: { foundational_flow_reference: nil })
+      end
+
       scope :excluding_external_agents, -> do
         joins(:item).where.not(item: { item_type: :third_party_flow })
       end
 
       class << self
-        def find_by_namespace(namespace)
-          find_by(group: namespace)
+        def item_alias_table
+          Ai::Catalog::Item.arel_table.alias('item')
+        end
+
+        def enabled_software_factory_for(project)
+          for_projects(project).software_factories.by_enabled(true).take
+        end
+
+        def other_software_factory_enabled?(project_id:, item_id:)
+          where(project_id: project_id, software_factory: true).where.not(ai_catalog_item_id: item_id).exists?
+        end
+
+        def find_by_project_and_flow_reference(project, flow_reference)
+          joins(:item)
+            .where(project: project)
+            .where(ai_catalog_items: { foundational_flow_reference: flow_reference })
+            .first
+        end
+
+        def without_service_accounts_hidden_from_user_lists(users, namespace)
+          root_namespace = namespace.root_ancestor
+          return users unless root_namespace.group_namespace?
+
+          users.where_not_exists(service_account_ids_hidden_from_user_lists(root_namespace).for_users_table_row)
+        end
+
+        # Returns the active accounts no consumer uses, oldest first. Earlier enablements of a flow
+        # named them `<base>` or `<base>_<6 hex>[counter]` (see Gitlab::Utils::UsernameAndEmailGenerator).
+        def unused_service_accounts_named(users, base)
+          users
+            .with_state(:active)
+            .where(username: service_account_paths_named(base))
+            .where_not_exists(for_users_table_row)
+            .order(:id)
+        end
+
+        def service_account_ids_hidden_from_user_lists(root_namespace)
+          for_groups_with_service_account(root_namespace)
+            .joins(:item)
+            .merge(::Ai::Catalog::Item.with_foundational_flow_reference(
+              ::Ai::Catalog::FoundationalFlow.references_hidden_from_user_lists
+            ))
+            .select(:service_account_id)
         end
 
         def any_outside_group_hierarchy?(root_group)
@@ -103,18 +166,10 @@ module Ai
         def with_priority_ordering(current_user)
           return reorder(id: :desc) if current_user.blank?
 
-          items_table = Ai::Catalog::Item.arel_table.alias('item')
+          items_table = item_alias_table
           pa_table = ProjectAuthorization.arel_table
 
-          relation = all
-
-          # Only add item join if not already present
-          unless relation.joins_values.include?(:item)
-            item_join = arel_table.join(items_table).on(
-              items_table[:id].eq(arel_table[:ai_catalog_item_id])
-            )
-            relation = relation.joins(item_join.join_sources)
-          end
+          relation = join_item_table(all, items_table)
 
           pa_join = arel_table
             .join(pa_table, Arel::Nodes::OuterJoin)
@@ -132,7 +187,69 @@ module Ai
             .reorder(Gitlab::Pagination::Keyset::Order.build(order_columns))
         end
 
+        def with_usage_ordering(direction)
+          items_table = item_alias_table
+          usage_column = items_table[:last_30_day_usage_count]
+
+          relation = join_item_table(all, items_table)
+
+          order_columns = build_usage_order_columns(usage_column, direction)
+
+          # Select the ordered column so it is present on every page, including the
+          # first (uncursored) one. add_to_projections only fires on cursored pages,
+          # so without this the endCursor would carry a nil usage value and page two
+          # would filter out every row.
+          relation
+            .select(arel_table[Arel.star], usage_column.as('last_30_day_usage_count'))
+            .reorder(Gitlab::Pagination::Keyset::Order.build(order_columns))
+        end
+
+        # For EXISTS subqueries on a users query: the consumers of the current users row.
+        def for_users_table_row
+          where(arel_table[:service_account_id].eq(::User.arel_table[:id]))
+        end
+
         private
+
+        # Only routes.path has an index that serves a prefix match, so match the usernames there.
+        # The LIKE narrows the index scan and the regex keeps only generated suffixes.
+        def service_account_paths_named(base)
+          ::Route.for_routable_type(::Namespace.name)
+            .where('routes.path = :base OR (routes.path LIKE :prefix AND routes.path ~ :suffixed)',
+              base: base,
+              prefix: "#{::Route.sanitize_sql_like(base)}\\_%",
+              suffixed: "^#{Regexp.escape(base)}_[0-9a-f]{6}[0-9]*$")
+            .select(:path)
+        end
+
+        # Guard against double-joining when the caller already added .joins(:item).
+        def join_item_table(relation, items_table)
+          return relation if relation.joins_values.include?(:item)
+
+          item_join = arel_table.join(items_table).on(
+            items_table[:id].eq(arel_table[:ai_catalog_item_id])
+          )
+          relation.joins(item_join.join_sources)
+        end
+
+        def build_usage_order_columns(usage_column, direction)
+          [
+            Gitlab::Pagination::Keyset::ColumnOrderDefinition.new(
+              attribute_name: 'last_30_day_usage_count',
+              column_expression: usage_column,
+              order_expression: direction == :asc ? usage_column.asc : usage_column.desc,
+              nullable: :not_nullable,
+              order_direction: direction,
+              add_to_projections: false
+            ),
+            Gitlab::Pagination::Keyset::ColumnOrderDefinition.new(
+              attribute_name: 'id',
+              order_expression: direction == :asc ? arel_table[:id].asc : arel_table[:id].desc,
+              nullable: :not_nullable,
+              order_direction: direction
+            )
+          ]
+        end
 
         # Builds an Arel CASE expression to determine consumer display priority.
         #
@@ -183,8 +300,36 @@ module Ai
       scope :for_catalog_items, ->(item_ids) { where(ai_catalog_item_id: item_ids) }
       scope :for_service_account, ->(service_account_id) { where(service_account_id:) }
       scope :with_service_account, -> { preload(:service_account) }
+      scope :with_group, -> { preload(:group) }
+      scope :for_groups_with_service_account, ->(groups) { for_groups(groups).where.not(service_account_id: nil) }
+      scope :inherited_with_service_account_for, ->(root_groups) {
+        inheritance.for_groups_with_service_account(root_groups)
+      }
+      scope :with_parent_on_groups, ->(groups) {
+        where(parent_item_consumer_id: unscoped.for_groups(groups).select(:id))
+      }
+      scope :with_any_child_item_consumers, -> {
+        children = arel_table.alias('children')
+        where(
+          unscoped.from(children).select(Arel.sql('1'))
+            .where(children[:parent_item_consumer_id].eq(arel_table[:id])).arel.exists
+        )
+      }
       scope :with_items_configurable_for_project, ->(project_id) {
         joins(:item).where(item: { visibility: :public }).or(where(item: { project_id: project_id }))
+      }
+      # Filter the joined `item` row, not an `IN (SELECT ...)` on items, so the planner keeps the container index.
+      # A `where(item: ...)` hash is what makes Rails alias the join as `item`, which the Arel conditions use.
+      scope :with_items_visible_to_user, ->(user) {
+        public_items = joins(:item).where(item: { visibility: :public })
+        next public_items unless user
+
+        member_condition = Ai::Catalog::Item.member_of_project_condition(user, items_table: item_alias_table)
+        public_items.or(joins(:item).where(member_condition))
+      }
+      scope :with_restricted_items_in_root_namespace, ->(root_namespace) {
+        in_root_condition = Ai::Catalog::Item.in_root_namespace_condition(root_namespace, items_table: item_alias_table)
+        joins(:item).where(item: { visibility: :restricted }).where(in_root_condition)
       }
 
       scope :with_synthesized_foundational_agent_consumers, ->(for_container, item_consumer_attributes) {
@@ -199,6 +344,21 @@ module Ai
         container.root_ancestor
       end
 
+      def inherited_by?(project)
+        inheritance? && project.namespace.traversal_ids.include?(group_id)
+      end
+
+      def project_foundational_flow?
+        project_id.present? && item.foundational_flow?
+      end
+
+      # Use as the subject for read and execute checks, so inheritance records are checked against the project.
+      def authorization_subject(project:)
+        return self unless inheritance? && project.is_a?(::Project)
+
+        ItemConsumerAuthorizationSubject.new(self, project)
+      end
+
       def pinned_version
         @pinned_version ||= item.resolve_version(pinned_version_prefix)
       end
@@ -207,11 +367,77 @@ module Ai
         service_account || parent_item_consumer&.service_account
       end
 
-      class << self
-        def exists_for_service_account_and_project_id?(service_account, project_id)
-          parent_item_consumers = for_service_account(service_account)
+      def active_service_account_id
+        service_account_id || parent_item_consumer&.service_account_id
+      end
 
-          exists?(parent_item_consumer: parent_item_consumers, project_id: project_id)
+      # The role the flow's shared account holds in the given project. An
+      # autonomous trigger's dedicated account matches it, so nil (no account,
+      # or one that is not a member) means there is no role to match.
+      def active_service_account_access_level(project)
+        account = active_service_account
+        return unless account
+
+        project.team.max_member_access(account.id).nonzero?
+      end
+
+      # @param container [Project, Group] where the item would run
+      # @return [Boolean] true when the container's settings or license block the item
+      # @note Doesn't depend on a user, so it's callable from background jobs and other headless code.
+      def blocked_by_settings_for?(container)
+        root = container.root_ancestor
+
+        item_type_blocked_for?(container, root) ||
+          item.custom_agent_disabled_for?(root) ||
+          item.blocked_by_namespace_restriction?(root) ||
+          item.outside_restricted_hierarchy?(container) ||
+          ultimate_only_item_blocked_for?(root) ||
+          !!item.foundational_flow&.blocked_by_settings_for?(root)
+      end
+
+      # @param container [Project, Group] where the item would run
+      # @return [Boolean] true when the item is a third-party flow the container cannot run
+      # @note Kept out of blocked_by_settings_for? because the policy blocks this only for execute.
+      def third_party_flow_blocked_for?(container)
+        item.third_party_flow? && !::Gitlab::Llm::StageCheck.available?(container, :ai_catalog_third_party_flows)
+      end
+
+      def beta_flow_blocked_for?(container)
+        item.foundational_flow? && ::Ai::Catalog::FoundationalFlow.beta?(item.foundational_flow_reference) &&
+          !container.root_ancestor.duo_beta_flows_enabled?
+      end
+
+      class << self
+        # @param groups [Group, Array<Group>, Array<Integer>]
+        # @param catalog_item_ids [Array<Integer>]
+        # @return [Array<Integer>] service accounts of the groups' direct consumers of the catalog items
+        def group_consumer_service_account_ids(groups, catalog_item_ids)
+          for_groups_with_service_account(groups)
+            .direct
+            .for_catalog_items(catalog_item_ids)
+            .pluck(:service_account_id) # rubocop:disable Database/AvoidUsingPluckWithoutLimit -- bounded by the catalog items
+        end
+
+        # @param service_account_id [Integer, nil]
+        # @param project_ids [Array<Integer>]
+        # @return [Set<Integer>] the projects whose membership of the service account is still needed
+        # @note A service account has at most one consumer, on a top-level group. An inheritance consumer needs it in
+        #   every project of that group, and isn't feature-flagged, because this guards membership deletion. A direct
+        #   consumer needs it only in the projects configured from it.
+        def project_ids_needing_service_account(service_account_id, project_ids)
+          return Set.new if service_account_id.nil? || project_ids.empty?
+
+          consumer_id, root_id, kind = for_service_account(service_account_id).pick(:id, :group_id, :kind)
+          return Set.new unless root_id
+
+          # A project outside the consumer's top-level group isn't covered, for example after a transfer.
+          project_ids_in_root = ::Namespaces::ProjectLookup.root_namespace_ids_by_project_ids(project_ids)
+            .filter_map { |project_id, project_root_id| project_id if project_root_id == root_id }
+          return project_ids_in_root.to_set if kind == 'inheritance' || project_ids_in_root.empty?
+
+          project_consumer_pairs(project_ids_in_root)
+            .filter_map { |project_id, parent_id| project_id if parent_id == consumer_id }
+            .to_set
         end
 
         def query_with_synthesized_foundational_agents(for_container, item_consumer_attributes)
@@ -223,13 +449,33 @@ module Ai
           foundational_agents_union_query(foundational_consumers)
         end
 
+        # @note Filtered in Ruby: with `service_account_id IS NOT NULL` in SQL, the planner also reads the whole
+        #   service account index.
+        # @todo Speed up for items with many consumers: https://gitlab.com/gitlab-org/gitlab/-/work_items/647953
+        def service_account_group_id_pairs(max_rows = ApplicationRecord::MAX_PLUCK)
+          limit(max_rows).pluck(:service_account_id, :group_id).select do |service_account_id, group_id|
+            service_account_id && group_id
+          end
+        end
+
         private
+
+        # @param project_ids [Array<Integer>]
+        # @return [Array<Array(Integer, Integer)>] project ID and parent ID of each consumer of the projects
+        # @note Not filtered by item: older children can be for a different item than their parent. Not filtered by
+        #   parent either, so it reads only the given projects' rows, however many children the parent has.
+        def project_consumer_pairs(project_ids)
+          where(project_id: project_ids)
+            .pluck(:project_id, :parent_item_consumer_id) # rubocop:disable Database/AvoidUsingPluckWithoutLimit -- bounded by the given projects
+        end
 
         def enabled_foundational_agent_ids(container)
           return [] if container.nil?
 
-          ids = container.root_ancestor.enabled_foundational_agents.map(&:global_catalog_id)
-          Ai::Catalog::Item.where(id: ids).limit(ids.count).pluck(:id)
+          ids = container.root_ancestor.enabled_foundational_agents.filter_map(&:global_catalog_id)
+          existing_ids = Ai::Catalog::Item.where(id: ids).ids
+          # Keep the definition order: the synthesized consumer IDs come from it, and they break ties in the list order.
+          ids & existing_ids
         end
 
         def foundational_agents_union_query(foundational_consumers)
@@ -240,15 +486,24 @@ module Ai
         end
 
         def foundational_consumers(foundational_agent_ids, item_consumer_attributes)
+          base_attributes = { kind: :direct }.merge(item_consumer_attributes)
+
           foundational_agent_ids.each_with_index.map do |id, index|
             # We need an ID since GraphQL will remove duplicate items with the same ID (including nil)
-            new(item_consumer_attributes.merge(ai_catalog_item_id: id, enabled: true, id: -(index + 1)))
+            new(base_attributes.merge(ai_catalog_item_id: id, enabled: true, id: -(index + 1)))
           end
         end
 
         def foundational_agents_sql(foundational_consumers)
           foundational_agents_values = foundational_consumers.map do |consumer|
-            values = column_names.map { |c| connection.quote(consumer[c]) }
+            # Enums need their raw integer, not the cast string, but read_attribute_before_type_cast
+            # only returns that for an unset (default) enum, so map explicitly-set ones by hand.
+            values = column_names.map do |c|
+              enum_values = defined_enums[c]
+              raw_value = enum_values ? enum_values[consumer[c]] : consumer.read_attribute_before_type_cast(c)
+
+              connection.quote(raw_value)
+            end
             values_with_cast = values.zip(column_names).map do |value, column|
               type = columns_hash[column.to_s].type
 
@@ -267,18 +522,56 @@ module Ai
 
       private
 
+      def item_type_blocked_for?(container, root)
+        if item.custom_flow?
+          !::Gitlab::Llm::StageCheck.available?(container, :ai_catalog_flows) || !root.duo_custom_flows_enabled
+        elsif item.third_party_flow?
+          !root.duo_external_agents_enabled
+        else
+          false
+        end
+      end
+
+      def ultimate_only_item_blocked_for?(root)
+        ultimate_only =
+          if item.foundational_flow?
+            ::Ai::Catalog::FoundationalFlow.ultimate_only?(item.foundational_flow_reference)
+          elsif item.foundational_chat_agent?
+            !!::Ai::FoundationalChatAgent.for_catalog_item(item.id)&.ultimate_only
+          else
+            false
+          end
+
+        ultimate_only && !root.licensed_feature_available?(:ai_features)
+      end
+
+      def validate_variables_limit
+        limit = ::Ai::Catalog::ItemConsumerVariable::MAX_VARIABLES_PER_CONSUMER
+        pending = variables.target
+        total = (new_record? ? 0 : variables.count) +
+          pending.count(&:new_record?) - pending.count(&:marked_for_destruction?)
+        return if total <= limit
+
+        errors.add(:variables, format(s_('AICatalog|cannot be more than %{limit} per flow'), limit: limit))
+      end
+
       def sharding_keys
         [:group, :project]
       end
 
-      def organization_id_from_sharding_key
-        group&.organization_id || project&.organization_id
-      end
+      def validate_within_organization_boundary
+        return if ai_catalog_item_id.nil?
 
-      def validate_organization_match
-        return if ai_catalog_item_id.nil? || item.organization_id == organization_id_from_sharding_key
+        container = group || project
+        return if container && item.within_organization_boundary?(container)
 
         errors.add(:item, s_("AICatalog|must be enabled in the same organization"))
+      end
+
+      def validate_item_not_deleted
+        return unless item&.deleted?
+
+        errors.add(:base, s_('AICatalog|Item cannot be enabled because it has been deleted'))
       end
 
       def validate_item_privacy_allowed
@@ -350,6 +643,34 @@ module Ai
         scope = scope.where.not(id: id) if persisted?
 
         errors.add(:base, _('Agent or flow already enabled')) if scope.exists?
+      end
+
+      def validate_one_software_factory_per_project
+        return unless self.class.other_software_factory_enabled?(project_id: project_id, item_id: ai_catalog_item_id)
+
+        errors.add(:base, s_('AICatalog|Only one Software Factory can be enabled in a project'))
+      end
+
+      def set_software_factory
+        self.software_factory = item.software_factory?
+      end
+
+      def validate_kind_unchanged
+        return unless kind_changed?
+
+        errors.add(:kind, s_('AICatalog|cannot be changed'))
+      end
+
+      def validate_inheritance_requires_top_level_group
+        return if group.present? && group.root?
+
+        errors.add(:base, s_('AICatalog|Inheritance is only supported for a top-level group'))
+      end
+
+      def validate_inheritance_item_visibility
+        return if item.nil? || !item.visibility_private?
+
+        errors.add(:item, s_('AICatalog|cannot be inherited because it is private'))
       end
 
       def service_account_required?

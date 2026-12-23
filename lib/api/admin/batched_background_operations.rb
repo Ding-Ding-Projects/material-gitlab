@@ -6,6 +6,8 @@ module API
       feature_category :database
       urgency :low
 
+      helpers ::API::Helpers::DatabaseHelpers
+
       before do
         authenticated_as_admin!
       end
@@ -17,7 +19,8 @@ module API
             success ::API::Entities::BatchedBackgroundOperation
             failure [
               { code: 401, message: '401 Unauthorized' },
-              { code: 403, message: '403 Forbidden' }
+              { code: 403, message: '403 Forbidden' },
+              { code: 404, message: '404 Not found' }
             ]
             is_array true
             tags %w[batched_background_operations]
@@ -25,15 +28,16 @@ module API
           params do
             optional :database,
               type: String,
-              values: Gitlab::Database.all_database_names,
-              desc: 'The name of the database, the default `main`',
+              values: Gitlab::Database.sorted_database_names,
+              desc: 'Name of the database.',
               default: 'main'
             optional :job_class_name,
               type: String,
               desc: 'Filter operations by job class name.'
           end
-          route_setting :authorization, permissions: :read_batched_background_operation, boundary_type: :instance
-          get do
+          route_setting :authorization, permissions: :read_batched_background_operation, boundary_type: :instance,
+            assignable_when: [:admin]
+          get do # rubocop:disable API/ListEndpointPagination -- capped at RETURNED_OPERATIONS (20) by the finder
             Gitlab::Database::SharedModel.using_connection(base_model.connection) do
               operations = ::Database::BatchedBackgroundOperationsCellLocalFinder.new(params: params).execute
               present_entity(operations)
@@ -43,7 +47,7 @@ module API
           params do
             requires :id,
               type: Integer,
-              desc: 'The batched background operation id'
+              desc: 'ID of the batched background operation.'
           end
           route_param :id do
             desc 'Retrieve a batched background operation' do
@@ -59,11 +63,12 @@ module API
             params do
               optional :database,
                 type: String,
-                values: Gitlab::Database.all_database_names,
-                desc: 'The name of the database',
+                values: Gitlab::Database.sorted_database_names,
+                desc: 'Name of the database.',
                 default: 'main'
             end
-            route_setting :authorization, permissions: :read_batched_background_operation, boundary_type: :instance
+            route_setting :authorization, permissions: :read_batched_background_operation, boundary_type: :instance,
+              assignable_when: [:admin]
             get do
               Gitlab::Database::SharedModel.using_connection(base_model.connection) do
                 not_found!('Batched background operation') unless batched_background_operation
@@ -85,11 +90,12 @@ module API
             params do
               optional :database,
                 type: String,
-                values: Gitlab::Database.all_database_names,
-                desc: 'The name of the database',
+                values: Gitlab::Database.sorted_database_names,
+                desc: 'Name of the database.',
                 default: 'main'
             end
-            route_setting :authorization, permissions: :stop_batched_background_operation, boundary_type: :instance
+            route_setting :authorization, permissions: :stop_batched_background_operation, boundary_type: :instance,
+              assignable_when: [:admin]
             put 'stop' do
               Gitlab::Database::SharedModel.using_connection(base_model.connection) do
                 not_found!('Batched background operation') unless batched_background_operation
@@ -117,11 +123,12 @@ module API
             params do
               optional :database,
                 type: String,
-                values: Gitlab::Database.all_database_names,
-                desc: 'The name of the database',
+                values: Gitlab::Database.sorted_database_names,
+                desc: 'Name of the database.',
                 default: 'main'
             end
-            route_setting :authorization, permissions: :restart_batched_background_operation, boundary_type: :instance
+            route_setting :authorization, permissions: :restart_batched_background_operation, boundary_type: :instance,
+              assignable_when: [:admin]
             put 'restart' do
               Gitlab::Database::SharedModel.using_connection(base_model.connection) do
                 not_found!('Batched background operation') unless batched_background_operation
@@ -142,13 +149,6 @@ module API
         def batched_background_operation
           @batched_background_operation ||=
             Gitlab::Database::BackgroundOperation::WorkerCellLocal.find_by_id(params[:id])
-        end
-
-        def base_model
-          @base_model ||= begin
-            database = params[:database] || Gitlab::Database::MAIN_DATABASE_NAME
-            Gitlab::Database.database_base_models[database]
-          end
         end
 
         # Force entity evaluation to occur now while we're using the right connection

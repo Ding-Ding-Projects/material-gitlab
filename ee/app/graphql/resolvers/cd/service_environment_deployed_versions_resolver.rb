@@ -5,6 +5,8 @@ module Resolvers
     class ServiceEnvironmentDeployedVersionsResolver < BaseResolver
       type ::Types::Cd::VersionType.connection_type, null: true
 
+      max_page_size 20
+
       alias_method :service_environment_health, :object
 
       # Batched via Cd::Version.for_service_environments so that resolving

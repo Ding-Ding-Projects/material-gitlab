@@ -68,6 +68,18 @@ describe('UsageStatistics', () => {
 
       expect(wrapper.findComponent(GlProgressBar).attributes('value')).toBe(`${percentage}`);
     });
+
+    it('renders the progress bar with the primary variant by default', () => {
+      createWrapper({ props: { percentage } });
+
+      expect(wrapper.findComponent(GlProgressBar).props('variant')).toBe('primary');
+    });
+
+    it('renders the progress bar with the given variant', () => {
+      createWrapper({ props: { percentage, progressBarVariant: 'warning' } });
+
+      expect(wrapper.findComponent(GlProgressBar).props('variant')).toBe('warning');
+    });
   });
 
   describe('slots', () => {

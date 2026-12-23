@@ -3,7 +3,10 @@
 require 'spec_helper'
 
 RSpec.describe Vulnerabilities::AutoDismissWorker, '#handle_event', feature_category: :security_policy_management do
-  let_it_be(:project) { create(:project) }
+  include Security::PolicyAvailabilityHelpers
+
+  let_it_be_with_reload(:root_group) { create(:group) }
+  let_it_be(:project) { create(:project, group: root_group) }
   let_it_be(:pipeline) { create(:ci_pipeline, project: project) }
   let_it_be(:vulnerability) { create(:vulnerability, :detected, project: project) }
 
@@ -130,11 +133,25 @@ RSpec.describe Vulnerabilities::AutoDismissWorker, '#handle_event', feature_cate
     it_behaves_like 'does not call AutoDismissService'
   end
 
-  context 'when project does not have security_orchestration_policies feature' do
+  context 'when no policy type is available' do
     before do
-      stub_licensed_features(security_orchestration_policies: false)
+      stub_dependency_firewall_unavailable
     end
 
     it_behaves_like 'does not call AutoDismissService'
+  end
+
+  context 'when security_orchestration_policies is unlicensed but the dependency firewall is enforced' do
+    before do
+      stub_dependency_firewall_enforced(root_group)
+    end
+
+    it 'calls AutoDismissService' do
+      expect(Vulnerabilities::AutoDismissService).to receive(:new)
+        .with(pipeline, vulnerability_ids)
+        .and_call_original
+
+      worker.handle_event(event)
+    end
   end
 end

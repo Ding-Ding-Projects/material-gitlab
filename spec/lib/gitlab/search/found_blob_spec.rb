@@ -9,39 +9,39 @@ RSpec.describe Gitlab::Search::FoundBlob, feature_category: :global_search do
     let(:results) { project.repository.search_files_by_content('feature', 'master') }
     let(:search_result) { results.first }
 
-    subject { described_class.new(content_match: search_result, project: project) }
+    subject(:blob) { described_class.new(content_match: search_result, project: project) }
 
     it 'returns a valid FoundBlob' do
       is_expected.to be_an described_class
-      expect(subject.id).to be_nil
-      expect(subject.path).to eq('CHANGELOG')
-      expect(subject.basename).to eq('CHANGELOG')
-      expect(subject.ref).to eq('master')
-      expect(subject.startline).to eq(188)
-      expect(subject.data.lines[2]).to eq("  - Feature: Replace teams with group membership\n")
+      expect(blob.id).to be_nil
+      expect(blob.path).to eq('CHANGELOG')
+      expect(blob.basename).to eq('CHANGELOG')
+      expect(blob.ref).to eq('master')
+      expect(blob.startline).to eq(188)
+      expect(blob.data.lines[2]).to eq("  - Feature: Replace teams with group membership\n")
     end
 
     it 'does not parse content if not needed' do
-      expect(subject).not_to receive(:parse_search_result)
-      expect(subject.project_id).to eq(project.id)
-      expect(subject.binary_path).to eq('CHANGELOG')
+      expect(blob).not_to receive(:parse_search_result)
+      expect(blob.project_id).to eq(project.id)
+      expect(blob.binary_path).to eq('CHANGELOG')
     end
 
     it 'parses content only once when needed' do
-      expect(subject).to receive(:parse_search_result).once.and_call_original
-      expect(subject.path).to eq('CHANGELOG')
-      expect(subject.startline).to eq(188)
+      expect(blob).to receive(:parse_search_result).once.and_call_original
+      expect(blob.path).to eq('CHANGELOG')
+      expect(blob.startline).to eq(188)
     end
 
     context 'when the matching filename contains a colon' do
       let(:search_result) { "master:testdata/project::function1.yaml\x001\x00---\n" }
 
       it 'returns a valid FoundBlob' do
-        expect(subject.path).to eq('testdata/project::function1.yaml')
-        expect(subject.basename).to eq('testdata/project::function1')
-        expect(subject.ref).to eq('master')
-        expect(subject.startline).to eq(1)
-        expect(subject.data).to eq("---\n")
+        expect(blob.path).to eq('testdata/project::function1.yaml')
+        expect(blob.basename).to eq('testdata/project::function1')
+        expect(blob.ref).to eq('master')
+        expect(blob.startline).to eq(1)
+        expect(blob.data).to eq("---\n")
       end
     end
 
@@ -49,11 +49,11 @@ RSpec.describe Gitlab::Search::FoundBlob, feature_category: :global_search do
       let(:search_result) { "master:testdata/foo.txt\x001\x00blah:9:blah" }
 
       it 'returns a valid FoundBlob' do
-        expect(subject.path).to eq('testdata/foo.txt')
-        expect(subject.basename).to eq('testdata/foo')
-        expect(subject.ref).to eq('master')
-        expect(subject.startline).to eq(1)
-        expect(subject.data).to eq('blah:9:blah')
+        expect(blob.path).to eq('testdata/foo.txt')
+        expect(blob.basename).to eq('testdata/foo')
+        expect(blob.ref).to eq('master')
+        expect(blob.startline).to eq(1)
+        expect(blob.data).to eq('blah:9:blah')
       end
     end
 
@@ -61,11 +61,11 @@ RSpec.describe Gitlab::Search::FoundBlob, feature_category: :global_search do
       let(:search_result) { "master:testdata/foo.txt\x001\x00blah\x001\x00foo" }
 
       it 'returns a valid FoundBlob' do
-        expect(subject.path).to eq('testdata/foo.txt')
-        expect(subject.basename).to eq('testdata/foo')
-        expect(subject.ref).to eq('master')
-        expect(subject.startline).to eq(1)
-        expect(subject.data).to eq("blah\x001\x00foo")
+        expect(blob.path).to eq('testdata/foo.txt')
+        expect(blob.basename).to eq('testdata/foo')
+        expect(blob.ref).to eq('master')
+        expect(blob.startline).to eq(1)
+        expect(blob.data).to eq("blah\x001\x00foo")
       end
     end
 
@@ -73,11 +73,11 @@ RSpec.describe Gitlab::Search::FoundBlob, feature_category: :global_search do
       let(:results) { project.repository.search_files_by_content('Role models', 'master') }
 
       it 'returns a valid FoundBlob that ends with an empty line' do
-        expect(subject.path).to eq('files/markdown/ruby-style-guide.md')
-        expect(subject.basename).to eq('files/markdown/ruby-style-guide')
-        expect(subject.ref).to eq('master')
-        expect(subject.startline).to eq(1)
-        expect(subject.data).to eq("# Prelude\n\n> Role models are important. <br/>\n> -- Officer Alex J. Murphy / RoboCop\n\n")
+        expect(blob.path).to eq('files/markdown/ruby-style-guide.md')
+        expect(blob.basename).to eq('files/markdown/ruby-style-guide')
+        expect(blob.ref).to eq('master')
+        expect(blob.startline).to eq(1)
+        expect(blob.data).to eq("# Prelude\n\n> Role models are important. <br/>\n> -- Officer Alex J. Murphy / RoboCop\n\n")
       end
     end
 
@@ -86,11 +86,11 @@ RSpec.describe Gitlab::Search::FoundBlob, feature_category: :global_search do
         let(:results) { project.repository.search_files_by_content('файл', 'master') }
 
         it 'returns results as UTF-8' do
-          expect(subject.path).to eq('encoding/russian.rb')
-          expect(subject.basename).to eq('encoding/russian')
-          expect(subject.ref).to eq('master')
-          expect(subject.startline).to eq(1)
-          expect(subject.data).to eq("Хороший файл\n")
+          expect(blob.path).to eq('encoding/russian.rb')
+          expect(blob.basename).to eq('encoding/russian')
+          expect(blob.ref).to eq('master')
+          expect(blob.startline).to eq(1)
+          expect(blob.data).to eq("Хороший файл\n")
         end
       end
 
@@ -98,11 +98,11 @@ RSpec.describe Gitlab::Search::FoundBlob, feature_category: :global_search do
         let(:results) { project.repository.search_files_by_content('webhook', 'master') }
 
         it 'returns results as UTF-8' do
-          expect(subject.path).to eq('encoding/テスト.txt')
-          expect(subject.basename).to eq('encoding/テスト')
-          expect(subject.ref).to eq('master')
-          expect(subject.startline).to eq(3)
-          expect(subject.data).to include('WebHookの確認')
+          expect(blob.path).to eq('encoding/テスト.txt')
+          expect(blob.basename).to eq('encoding/テスト')
+          expect(blob.ref).to eq('master')
+          expect(blob.startline).to eq(3)
+          expect(blob.data).to include('WebHookの確認')
         end
       end
 
@@ -110,11 +110,11 @@ RSpec.describe Gitlab::Search::FoundBlob, feature_category: :global_search do
         let(:search_result) { (+"master:encoding/iso8859.txt\x001\x00\xC4\xFC\nmaster:encoding/iso8859.txt\x002\x00\nmaster:encoding/iso8859.txt\x003\x00foo\n").force_encoding(Encoding::ASCII_8BIT) }
 
         it 'returns results as UTF-8' do
-          expect(subject.path).to eq('encoding/iso8859.txt')
-          expect(subject.basename).to eq('encoding/iso8859')
-          expect(subject.ref).to eq('master')
-          expect(subject.startline).to eq(1)
-          expect(subject.data).to eq("Äü\n\nfoo\n")
+          expect(blob.path).to eq('encoding/iso8859.txt')
+          expect(blob.basename).to eq('encoding/iso8859')
+          expect(blob.ref).to eq('master')
+          expect(blob.startline).to eq(1)
+          expect(blob.data).to eq("Äü\n\nfoo\n")
         end
       end
     end
@@ -122,15 +122,15 @@ RSpec.describe Gitlab::Search::FoundBlob, feature_category: :global_search do
     context 'when filename has extension' do
       let(:search_result) { "master:CONTRIBUTE.md\x005\x00- [Contribute to GitLab](#contribute-to-gitlab)\n" }
 
-      it { expect(subject.path).to eq('CONTRIBUTE.md') }
-      it { expect(subject.basename).to eq('CONTRIBUTE') }
+      it { expect(blob.path).to eq('CONTRIBUTE.md') }
+      it { expect(blob.basename).to eq('CONTRIBUTE') }
     end
 
     context 'when file is under directory' do
       let(:search_result) { "master:a/b/c.md\x005\x00a b c\n" }
 
-      it { expect(subject.path).to eq('a/b/c.md') }
-      it { expect(subject.basename).to eq('a/b/c') }
+      it { expect(blob.path).to eq('a/b/c.md') }
+      it { expect(blob.basename).to eq('a/b/c') }
     end
   end
 
@@ -138,20 +138,20 @@ RSpec.describe Gitlab::Search::FoundBlob, feature_category: :global_search do
     context 'when file is under directory' do
       let(:path) { 'a/b/c.md' }
 
-      subject { described_class.new(blob_path: path, project: project, ref: 'master') }
+      subject(:blob) { described_class.new(blob_path: path, project: project, ref: 'master') }
 
       before do
         allow(Gitlab::Git::Blob)
           .to receive(:batch).and_return([Gitlab::Git::Blob.new(path: path)])
       end
 
-      it { expect(subject.path).to eq('a/b/c.md') }
-      it { expect(subject.basename).to eq('a/b/c') }
+      it { expect(blob.path).to eq('a/b/c.md') }
+      it { expect(blob.basename).to eq('a/b/c') }
 
       context 'when filename has multiple extensions' do
         let(:path) { 'a/b/c.whatever.md' }
 
-        it { expect(subject.basename).to eq('a/b/c.whatever') }
+        it { expect(blob.basename).to eq('a/b/c.whatever') }
       end
     end
   end
@@ -159,10 +159,10 @@ RSpec.describe Gitlab::Search::FoundBlob, feature_category: :global_search do
   describe 'policy' do
     let(:project) { build_stubbed(:project, :repository) }
 
-    subject { described_class.new(project: project) }
+    subject(:blob) { described_class.new(project: project) }
 
     it 'works with policy' do
-      expect(Ability.allowed?(project.creator, :read_blob, subject)).to be_truthy
+      expect(Ability.allowed?(project.creator, :read_blob, blob)).to be_truthy
     end
   end
 end

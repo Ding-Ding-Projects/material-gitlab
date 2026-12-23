@@ -2,8 +2,12 @@
 
 module Gitlab
   module Geo
+    # Geo::EventLog IDs come from a sequence, so an event with a lower ID can
+    # commit after the log cursor has read past it. check! records these gaps
+    # in Redis, and fill_gaps replays them once they appear (after
+    # GAP_GRACE_PERIOD). Gaps expire after GAP_OUTDATED_PERIOD because IDs from
+    # rolled-back inserts never appear.
     class EventGapTracking
-      include Utils::StrongMemoize
       include ::Gitlab::Geo::LogHelpers
 
       attr_accessor :previous_id
@@ -68,7 +72,7 @@ module Gitlab
         log_info("Event log gap detected", previous_event_id: previous_id, current_event_id: current_id)
 
         with_redis do |redis|
-          expire_time = Time.now.to_i
+          expire_time = Time.current.to_i
           gap_members = ((previous_id + 1)..(current_id - 1)).map { |gap_id| [expire_time, gap_id] }
 
           redis.zadd(GEO_EVENT_LOG_GAPS, gap_members) if gap_members.any?
@@ -82,11 +86,11 @@ module Gitlab
       end
 
       def grace_timestamp
-        (Time.now - GAP_GRACE_PERIOD).to_i
+        (Time.current - GAP_GRACE_PERIOD).to_i
       end
 
       def outdated_timestamp
-        (Time.now - GAP_OUTDATED_PERIOD).to_i
+        (Time.current - GAP_OUTDATED_PERIOD).to_i
       end
     end
   end

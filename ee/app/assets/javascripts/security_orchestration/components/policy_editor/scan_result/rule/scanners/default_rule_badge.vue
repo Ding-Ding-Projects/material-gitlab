@@ -1,16 +1,8 @@
 <script>
 import { uniqueId } from 'lodash-es';
 import { GlBadge, GlButton, GlPopover } from '@gitlab/ui';
-import { s__ } from '~/locale';
 
 export default {
-  i18n: {
-    recommendedLabel: s__('SecurityOrchestration|Recommended selection'),
-    applyButtonText: s__('SecurityOrchestration|Apply recommended selections'),
-    popoverContent: s__(
-      "SecurityOrchestration|Your policy is using GitLab's recommended settings for this scanner and optimized for industry best practices.",
-    ),
-  },
   name: 'DefaultRuleBadge',
   components: {
     GlBadge,
@@ -41,7 +33,7 @@ export default {
       icon="status_warning"
       data-testid="default-rule-badge"
     >
-      {{ $options.i18n.recommendedLabel }}
+      {{ s__('SecurityOrchestration|Recommended selection') }}
     </gl-badge>
     <gl-popover
       v-if="isDefaultConfiguration"
@@ -50,7 +42,11 @@ export default {
       placement="top"
       data-testid="recommended-popover"
     >
-      {{ $options.i18n.popoverContent }}
+      {{
+        s__(
+          "SecurityOrchestration|Your policy is using GitLab's recommended settings for this scanner and optimized for industry best practices.",
+        )
+      }}
     </gl-popover>
     <gl-button
       v-else
@@ -59,7 +55,7 @@ export default {
       data-testid="reset-to-default-button"
       @click="$emit('reset')"
     >
-      {{ $options.i18n.applyButtonText }}
+      {{ s__('SecurityOrchestration|Apply recommended selections') }}
     </gl-button>
   </span>
 </template>

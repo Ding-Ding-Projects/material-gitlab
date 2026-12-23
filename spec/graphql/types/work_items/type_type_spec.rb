@@ -3,9 +3,11 @@
 require 'spec_helper'
 
 RSpec.describe Types::WorkItems::TypeType, feature_category: :team_planning do
+  include GraphqlHelpers
+
   let(:fields) do
     fields = %i[id icon_name name widget_definitions supported_conversion_types unavailable_widgets_on_conversion
-      supports_roadmap_view use_issue_view can_promote_to_objective show_project_selector supports_move_action
+      supports_roadmap_view use_issue_view can_promote_to_objective supports_move_action
       is_service_desk is_incident_management is_configurable can_user_create_items visible_in_settings
       archived is_group_work_item_type enabled is_filterable_list_view is_filterable_board_view]
 
@@ -31,6 +33,19 @@ RSpec.describe Types::WorkItems::TypeType, feature_category: :team_planning do
 
       expect(target_arg.type.to_type_signature).to eq('WorkItemsTypeID!')
     end
+  end
+
+  describe 'use_issue_view field' do
+    let_it_be(:group) { create(:group) }
+    let_it_be(:project) { create(:project, group: group) }
+
+    let(:ticket_type) { build(:work_item_system_defined_type, :ticket) }
+
+    subject(:use_issue_view) do
+      resolve_field(:use_issue_view, ticket_type, current_user: nil, ctx: { resource_parent: project })
+    end
+
+    it { is_expected.to be false }
   end
 
   describe '.authorization_scopes' do

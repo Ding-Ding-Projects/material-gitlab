@@ -7,6 +7,7 @@ module Types
       description 'Represents a DAST Pre Scan Verification Step'
 
       authorize :read_on_demand_dast_scan
+      authorize_granular_token parent_authorizes: :read_on_demand_dast_scan
 
       field :name, GraphQL::Types::String,
         null: true,

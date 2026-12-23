@@ -10,14 +10,15 @@ module EE
 
       if container.is_a?(Group)
         compliance_status_report_export_path =
-          group_security_compliance_dashboard_exports_compliance_status_report_path(group, format: :csv)
+          if adherence_report
+            group_security_compliance_dashboard_exports_compliance_status_report_path(group, format: :csv)
+          end
 
         {
           feature_frameworks_report_enabled: true.to_s,
           feature_security_policies_enabled: can?(current_user, :read_security_orchestration_policies, group).to_s,
           framework_import_url: import_group_security_compliance_frameworks_path(group),
           compliance_violations_csv_export_path: _compliance_violations_csv_export_path(group),
-          violations_csv_export_path: _violations_csv_export_path(group),
           project_frameworks_csv_export_path: group_security_compliance_project_framework_reports_path(group,
             format: :csv),
           adherences_csv_export_path: adherence_report && group_security_compliance_standards_adherence_reports_path(
@@ -25,7 +26,7 @@ module EE
           frameworks_csv_export_path: group_security_compliance_framework_reports_path(group, format: :csv),
           merge_commits_csv_export_path: group_security_merge_commit_reports_path(group),
           compliance_status_report_export_path: compliance_status_report_export_path,
-          pipeline_configuration_full_path_enabled: can?(current_user, :admin_compliance_pipeline_configuration,
+          pipeline_configuration_full_path_enabled: can?(current_user, :update_compliance_pipeline_configuration,
             group).to_s,
           pipeline_configuration_enabled: group.licensed_feature_available?(:compliance_pipeline_configuration).to_s,
 
@@ -49,13 +50,6 @@ module EE
       return unless can?(current_user, :read_compliance_violations_report, group)
 
       group_security_compliance_dashboard_exports_violations_report_path(group, format: :csv)
-    end
-
-    # merge request violations (legacy)
-    def _violations_csv_export_path(group)
-      return unless can?(current_user, :read_compliance_violations_report, group)
-
-      group_security_compliance_violation_reports_path(group, format: :csv)
     end
 
     def general_app_data(container)
@@ -86,7 +80,6 @@ module EE
         feature_adherence_report_enabled: adherence_report.to_s,
 
         feature_violations_report_enabled: violations_report.to_s,
-        violations_v2_enabled: true.to_s, # Issue for removal: https://gitlab.com/gitlab-org/gitlab/-/issues/551236
         active_compliance_frameworks: group.active_compliance_frameworks?.to_s,
         feature_projects_report_enabled: true.to_s,
         can_admin_compliance_frameworks: can_admin_compliance_frameworks.to_s,

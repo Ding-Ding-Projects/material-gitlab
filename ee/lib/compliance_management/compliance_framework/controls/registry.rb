@@ -7,7 +7,8 @@ module ComplianceManagement
         CONTROL_TYPES = {
           boolean: { type: :boolean, valid_operators: ['=', '!='] },
           numeric: { type: :number, valid_operators: ['=', '!=', '>', '<', '>=', '<='] },
-          enum: { type: :string, valid_operators: ['=', '!='] }
+          enum: { type: :string, valid_operators: ['=', '!='] },
+          string: { type: :string, valid_operators: ['=', '!='] }
         }.freeze
 
         SPECIAL_CONTROLS = {

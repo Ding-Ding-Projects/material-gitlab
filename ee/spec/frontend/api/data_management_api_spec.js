@@ -1,7 +1,7 @@
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import models from 'test_fixtures/api/admin/data_management/snippet_repositories.json';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import {
   putModelAction,
   getModels,

@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe Dora::TimeToRestoreServiceMetric do
   describe '#data_queries' do
-    subject { described_class.new(environment, date.to_date).data_queries }
+    subject(:data_queries) { described_class.new(environment, date.to_date).data_queries }
 
     let_it_be(:project) { create(:project, :small_repo) }
     let_it_be(:environment) { create(:environment, :production, project: project) }
@@ -29,8 +29,8 @@ RSpec.describe Dora::TimeToRestoreServiceMetric do
 
     context 'for production environment' do
       it 'returns median of incidents duration closed at given date' do
-        expect(subject.size).to eq 1
-        expect(Issue.connection.execute(subject[:time_to_restore_service_in_seconds]).first['percentile_cont']).to eql 4.days.to_f
+        expect(data_queries.size).to eq 1
+        expect(Issue.connection.execute(data_queries[:time_to_restore_service_in_seconds]).first['percentile_cont']).to eql 4.days.to_f
       end
     end
 
@@ -38,7 +38,7 @@ RSpec.describe Dora::TimeToRestoreServiceMetric do
       let_it_be(:environment) { create(:environment, project: project) }
 
       it 'does not calculate time_to_restore_service daily metric' do
-        expect(subject.size).to eq 0
+        expect(data_queries.size).to eq 0
       end
     end
   end

@@ -29,6 +29,13 @@ RSpec.describe Cd::ArtifactSources::CreateService, feature_category: :continuous
       )
     end
 
+    it 'enqueues a job to backfill versions from existing artifacts' do
+      expect(::Cd::Versions::BackfillFromArtifactSourceWorker).to receive(:perform_async)
+        .with(kind_of(Integer))
+
+      result
+    end
+
     context 'when source_ref exceeds the maximum length' do
       let(:params) { { name: 'api', source_ref: 'a' * 256 } }
 
@@ -36,6 +43,12 @@ RSpec.describe Cd::ArtifactSources::CreateService, feature_category: :continuous
         expect { result }.not_to change { ::Cd::ArtifactSource.count }
         expect(result).to be_error
         expect(result.message).to include('Source ref is too long (maximum is 255 characters)')
+      end
+
+      it 'does not enqueue a backfill job' do
+        expect(::Cd::Versions::BackfillFromArtifactSourceWorker).not_to receive(:perform_async)
+
+        result
       end
     end
 

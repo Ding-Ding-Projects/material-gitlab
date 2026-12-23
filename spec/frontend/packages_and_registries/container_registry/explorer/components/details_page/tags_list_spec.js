@@ -59,6 +59,7 @@ describe('Tags List', () => {
   const mountComponent = ({
     disabled = false,
     isImageLoading = false,
+    showArchivedHint = false,
     mutationResolver,
     config = {},
   } = {}) => {
@@ -76,6 +77,7 @@ describe('Tags List', () => {
         id: 1,
         disabled,
         isImageLoading,
+        showArchivedHint,
       },
       stubs: { RegistryList, DeleteModal },
       provide: {
@@ -228,28 +230,34 @@ describe('Tags List', () => {
         });
       });
 
-      it('increases page size when paginating next', async () => {
-        findPersistedPagination().vm.$emit('next');
+      describe('when paginating next', () => {
+        beforeEach(async () => {
+          findPersistedPagination().vm.$emit('next');
+          await waitForPromises();
+        });
 
-        await waitForPromises();
-
-        expect(resolver).toHaveBeenCalledWith({
-          ...queryData,
-          first: GRAPHQL_PAGE_SIZE_METADATA_ENABLED,
-          after: tagsPageInfo.endCursor,
+        it('increases page size', () => {
+          expect(resolver).toHaveBeenCalledWith({
+            ...queryData,
+            first: GRAPHQL_PAGE_SIZE_METADATA_ENABLED,
+            after: tagsPageInfo.endCursor,
+          });
         });
       });
 
-      it('increases page size when paginating prev', async () => {
-        findPersistedPagination().vm.$emit('prev');
+      describe('when paginating prev', () => {
+        beforeEach(async () => {
+          findPersistedPagination().vm.$emit('prev');
+          await waitForPromises();
+        });
 
-        await waitForPromises();
-
-        expect(resolver).toHaveBeenCalledWith({
-          ...queryData,
-          first: undefined,
-          last: GRAPHQL_PAGE_SIZE_METADATA_ENABLED,
-          before: tagsPageInfo.startCursor,
+        it('increases page size', () => {
+          expect(resolver).toHaveBeenCalledWith({
+            ...queryData,
+            first: undefined,
+            last: GRAPHQL_PAGE_SIZE_METADATA_ENABLED,
+            before: tagsPageInfo.startCursor,
+          });
         });
       });
 
@@ -455,6 +463,57 @@ describe('Tags List', () => {
     });
   });
 
+  describe('when none of the image tags can be deleted because the project is archived', () => {
+    beforeEach(async () => {
+      resolver = jest.fn().mockResolvedValue(imageTagsMock({ nodes: [protectedImageTag] }));
+      await mountComponent({ showArchivedHint: true });
+    });
+
+    it('shows bulk deletion', () => {
+      expect(findRegistryList().props('hiddenDelete')).toBe(false);
+    });
+
+    it('shows the delete actions with the unarchive hint', () => {
+      expect(findTagsListRow().at(0).props()).toMatchObject({
+        canDelete: true,
+        selectable: false,
+        disabledTooltip: 'Unarchive the project to delete this tag.',
+      });
+    });
+
+    const mountWithProtection = async (protection) => {
+      const tag = {
+        ...protectedImageTag,
+        protection: { ...protection, __typename: 'ContainerProtectionAccessLevel' },
+      };
+      resolver = jest.fn().mockResolvedValue(imageTagsMock({ nodes: [tag] }));
+      await mountComponent({ showArchivedHint: true });
+    };
+
+    // The `immutable` field is only queried in EE.
+    (IS_EE ? describe : describe.skip)('with an immutable tag', () => {
+      it('skips the unarchive hint', async () => {
+        await mountWithProtection({
+          minimumAccessLevelForPush: null,
+          minimumAccessLevelForDelete: null,
+          immutable: true,
+        });
+
+        expect(findTagsListRow().at(0).props('disabledTooltip')).toBe('');
+      });
+    });
+
+    it('skips the unarchive hint on ADMIN-protected tags', async () => {
+      await mountWithProtection({
+        minimumAccessLevelForPush: 'MAINTAINER',
+        minimumAccessLevelForDelete: 'ADMIN',
+        immutable: false,
+      });
+
+      expect(findTagsListRow().at(0).props('disabledTooltip')).toBe('');
+    });
+  });
+
   describe('when some image tags can be deleted', () => {
     const withProtectedTags = tagsMock.concat(protectedImageTag);
     beforeEach(async () => {
@@ -473,6 +532,10 @@ describe('Tags List', () => {
       const rows = findTagsListRow();
 
       expect(rows.at(0).props('canDelete')).toBe(true);
+    });
+
+    it('does not set the unarchive hint', () => {
+      expect(findTagsListRow().at(0).props('disabledTooltip')).toBe('');
     });
   });
 
@@ -499,18 +562,22 @@ describe('Tags List', () => {
         });
       });
 
-      it('when filtered shows a filtered message', async () => {
-        findPersistedSearch().vm.$emit('update', {
-          sort: 'NAME_ASC',
-          filters: [{ type: FILTERED_SEARCH_TERM, value: { data: 'foo' } }],
+      describe('when filtered', () => {
+        beforeEach(async () => {
+          findPersistedSearch().vm.$emit('update', {
+            sort: 'NAME_ASC',
+            filters: [{ type: FILTERED_SEARCH_TERM, value: { data: 'foo' } }],
+          });
+
+          await waitForPromises();
         });
 
-        await waitForPromises();
-
-        expect(findEmptyState().props()).toMatchObject({
-          svgPath: defaultConfig.noContainersImage,
-          title: NO_TAGS_MATCHING_FILTERS_TITLE,
-          description: NO_TAGS_MATCHING_FILTERS_DESCRIPTION,
+        it('shows a filtered message', () => {
+          expect(findEmptyState().props()).toMatchObject({
+            svgPath: defaultConfig.noContainersImage,
+            title: NO_TAGS_MATCHING_FILTERS_TITLE,
+            description: NO_TAGS_MATCHING_FILTERS_DESCRIPTION,
+          });
         });
       });
     });
@@ -610,41 +677,49 @@ describe('Tags List', () => {
           return mountComponent({ mutationResolver });
         });
 
-        it('when one item is selected to be deleted calls apollo mutation with the right parameters and emits delete event with right arguments', async () => {
-          findRegistryList().vm.$emit('delete', [tags[0]]);
+        describe('when one item is selected to be deleted', () => {
+          beforeEach(() => {
+            findRegistryList().vm.$emit('delete', [tags[0]]);
 
-          resolver.mockClear();
+            resolver.mockClear();
+          });
 
-          findDeleteModal().vm.$emit('confirm-delete');
+          it('calls apollo mutation with the right parameters and emits delete event with right arguments', async () => {
+            findDeleteModal().vm.$emit('confirm-delete');
 
-          expect(mutationResolver).toHaveBeenCalledWith(
-            expect.objectContaining({ tagNames: [tags[0].name] }),
-          );
+            expect(mutationResolver).toHaveBeenCalledWith(
+              expect.objectContaining({ tagNames: [tags[0].name] }),
+            );
 
-          expect(resolver).not.toHaveBeenCalled();
+            expect(resolver).not.toHaveBeenCalled();
 
-          await waitForPromises();
+            await waitForPromises();
 
-          expect(wrapper.emitted('delete')).toHaveLength(1);
-          expect(wrapper.emitted('delete')[0][0]).toEqual('danger_tag');
+            expect(wrapper.emitted('delete')).toHaveLength(1);
+            expect(wrapper.emitted('delete')[0][0]).toEqual('danger_tag');
+          });
         });
 
-        it('when more than one item is selected to be deleted calls apollo mutation with the right parameters and emits delete event with right arguments', async () => {
-          findRegistryList().vm.$emit('delete', tagsMock);
-          resolver.mockClear();
+        describe('when more than one item is selected to be deleted', () => {
+          beforeEach(() => {
+            findRegistryList().vm.$emit('delete', tagsMock);
+            resolver.mockClear();
+          });
 
-          findDeleteModal().vm.$emit('confirm-delete');
+          it('calls apollo mutation with the right parameters and emits delete event with right arguments', async () => {
+            findDeleteModal().vm.$emit('confirm-delete');
 
-          expect(mutationResolver).toHaveBeenCalledWith(
-            expect.objectContaining({ tagNames: tagsMock.map((t) => t.name) }),
-          );
+            expect(mutationResolver).toHaveBeenCalledWith(
+              expect.objectContaining({ tagNames: tagsMock.map((t) => t.name) }),
+            );
 
-          expect(resolver).not.toHaveBeenCalled();
+            expect(resolver).not.toHaveBeenCalled();
 
-          await waitForPromises();
+            await waitForPromises();
 
-          expect(wrapper.emitted('delete')).toHaveLength(1);
-          expect(wrapper.emitted('delete')[0][0]).toEqual('danger_tags');
+            expect(wrapper.emitted('delete')).toHaveLength(1);
+            expect(wrapper.emitted('delete')[0][0]).toEqual('danger_tags');
+          });
         });
       });
 
@@ -692,28 +767,30 @@ describe('Tags List', () => {
   });
 
   describe('loading state', () => {
-    it.each`
+    describe.each`
       isImageLoading | queryExecuting | loadingVisible
       ${true}        | ${true}        | ${true}
       ${true}        | ${false}       | ${true}
       ${false}       | ${true}        | ${true}
       ${false}       | ${false}       | ${false}
     `(
-      'when the isImageLoading is $isImageLoading, and is $queryExecuting that the query is still executing is $loadingVisible that the loader is shown',
-      async ({ isImageLoading, queryExecuting, loadingVisible }) => {
-        if (queryExecuting) {
-          mountComponent({ isImageLoading });
-        } else {
-          await mountComponent({ isImageLoading });
-        }
+      'when isImageLoading is $isImageLoading and queryExecuting is $queryExecuting',
+      ({ isImageLoading, queryExecuting, loadingVisible }) => {
+        it(`${loadingVisible ? 'shows' : 'hides'} the loader`, async () => {
+          if (queryExecuting) {
+            mountComponent({ isImageLoading });
+          } else {
+            await mountComponent({ isImageLoading });
+          }
 
-        expect(findTagsLoader().exists()).toBe(loadingVisible);
-        expect(findTagsListRow().exists()).toBe(!loadingVisible);
-        if (queryExecuting) {
-          expect(findPersistedPagination().props('pagination')).toEqual({});
-        } else {
-          expect(findPersistedPagination().props('pagination')).toEqual(tagsPageInfo);
-        }
+          expect(findTagsLoader().exists()).toBe(loadingVisible);
+          expect(findTagsListRow().exists()).toBe(!loadingVisible);
+          if (queryExecuting) {
+            expect(findPersistedPagination().props('pagination')).toEqual({});
+          } else {
+            expect(findPersistedPagination().props('pagination')).toEqual(tagsPageInfo);
+          }
+        });
       },
     );
   });

@@ -36,6 +36,9 @@ export const i18n = {
       'OnCallSchedules|Your schedule has been successfully created. To add individual users to this schedule, use the Add a rotation button. To enable notifications for this schedule, you must also create an %{linkStart}escalation policy%{linkEnd}.',
     ),
   },
+  rotationCreatedReminder: s__(
+    'OnCallSchedules|To enable notifications for this schedule, you must also create an %{linkStart}escalation policy%{linkEnd}.',
+  ),
 };
 
 export default {
@@ -68,6 +71,7 @@ export default {
       schedules: [],
       showScheduleCreatedNotification: false,
       showRotationUpdatedNotification: false,
+      showEscalationPolicyReminder: false,
       rotationUpdateMsg: null,
     };
   },
@@ -96,9 +100,12 @@ export default {
     },
   },
   methods: {
-    onRotationUpdate(message) {
+    // Creating a rotation replaces the schedule tip alert, so the escalation
+    // policy reminder from that tip is repeated here to keep the step visible.
+    onRotationUpdate(message, { created = false } = {}) {
       this.showScheduleCreatedNotification = false;
       this.showRotationUpdatedNotification = true;
+      this.showEscalationPolicyReminder = created;
       this.rotationUpdateMsg = message;
     },
   },
@@ -115,7 +122,7 @@ export default {
         <gl-button
           v-if="userCanCreateSchedule"
           v-gl-modal="$options.addScheduleModalId"
-          v-gl-tooltip.left.viewport.hover
+          v-gl-tooltip.left.hover
           :title="$options.i18n.add.tooltip"
           :aria-label="$options.i18n.add.tooltip"
           category="primary"
@@ -151,6 +158,13 @@ export default {
         @dismiss="showRotationUpdatedNotification = false"
       >
         {{ rotationUpdateMsg }}
+        <span v-if="showEscalationPolicyReminder" data-testid="escalation-policy-reminder">
+          <gl-sprintf :message="$options.i18n.rotationCreatedReminder">
+            <template #link="{ content }">
+              <gl-link :href="escalationPoliciesPath" target="_blank">{{ content }}</gl-link>
+            </template>
+          </gl-sprintf>
+        </span>
       </gl-alert>
 
       <oncall-schedule

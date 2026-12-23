@@ -1,8 +1,8 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 import createDefaultClient from '~/lib/graphql';
-import { parseBoolean } from '~/lib/utils/common_utils';
 import PipelineSchedulesForm from './components/pipeline_schedules_form.vue';
 
 Vue.use(VueApollo);
@@ -23,6 +23,7 @@ export default (selector, editing = false) => {
     defaultBranch,
     projectId,
     projectPath,
+    scheduleId,
     schedulesPath,
     settingsLink,
     canSetPipelineVariables,
@@ -48,6 +49,7 @@ export default (selector, editing = false) => {
       timezoneData: JSON.parse(timezoneData),
       editing,
       canSetPipelineVariables: parseBoolean(canSetPipelineVariables),
+      scheduleId,
     },
   });
 };

@@ -1,26 +1,27 @@
 import { shallowMount } from '@vue/test-utils';
 import MockAdapter from 'axios-mock-adapter';
 import { nextTick } from 'vue';
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import axios from '~/lib/utils/axios_utils';
-import { splitIntoChunks } from '~/vue_shared/components/source_viewer/workers/highlight_utils';
+import { splitIntoChunks } from '~/highlight_js/workers/highlight_utils';
 import highlightMixin from '~/repository/mixins/highlight_mixin';
 import waitForPromises from 'helpers/wait_for_promises';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import { TEXT_FILE_TYPE } from '~/repository/constants';
-import {
-  LINES_PER_CHUNK,
-  EVENT_ACTION,
-  EVENT_LABEL_FALLBACK,
-} from '~/vue_shared/components/source_viewer/constants';
+import { LINES_PER_CHUNK } from '~/highlight_js/constants';
+import { EVENT_ACTION, EVENT_LABEL_FALLBACK } from '~/blob/components/source_viewer/constants';
 import Tracking from '~/tracking';
 
-jest.mock('~/vue_shared/components/source_viewer/workers/highlight_utils', () => ({
+jest.mock('~/highlight_js/workers/highlight_utils', () => ({
   splitIntoChunks: jest.fn().mockResolvedValue([]),
+  splitByLineBreaks: (content = '') => content.split(/\r?\n/),
 }));
 
 const mockAxios = new MockAdapter(axios);
 const workerMock = { postMessage: jest.fn() };
+const replyFromWorker = (chunks, requestId = workerMock.postMessage.mock.lastCall[0].requestId) =>
+  workerMock.onmessage({ data: { requestId, chunks } });
 const onErrorMock = jest.fn();
+const onFullContentHighlightedMock = jest.fn();
 
 describe('HighlightMixin', () => {
   let wrapper;
@@ -30,6 +31,7 @@ describe('HighlightMixin', () => {
   const rawTextBlob = contentArray.join('\n');
   const languageMock = 'json';
   const nameMock = 'test.json';
+  const tooLongLine = 'a'.repeat(1000001);
 
   const createComponent = (
     {
@@ -38,6 +40,9 @@ describe('HighlightMixin', () => {
       name = nameMock,
       externalStorageUrl,
       rawPath,
+      rawSize,
+      content = rawTextBlob,
+      worker = workerMock,
     } = {},
     isUsingLfs = false,
   ) => {
@@ -46,9 +51,10 @@ describe('HighlightMixin', () => {
     dummyComponent = {
       mixins: [highlightMixin],
       inject: {
-        highlightWorker: { default: workerMock },
+        highlightWorker: { default: worker },
       },
       template: `<div>
+          <div>has too long line: {{hasTooLongLine}}</div>
           <div v-for="(chunk, index) in chunks">
             {{chunk.highlightedContent}}
             highlighted({{index}}): {{chunk.isHighlighted}}
@@ -56,11 +62,20 @@ describe('HighlightMixin', () => {
         </div>`,
       created() {
         this.initHighlightWorker(
-          { rawTextBlob, simpleViewer, language, name, fileType, externalStorageUrl, rawPath },
+          {
+            rawTextBlob: content,
+            simpleViewer,
+            language,
+            name,
+            fileType,
+            externalStorageUrl,
+            rawPath,
+            rawSize,
+          },
           isUsingLfs,
         );
       },
-      methods: { onError: onErrorMock },
+      methods: { onError: onErrorMock, onFullContentHighlighted: onFullContentHighlightedMock },
     };
 
     wrapper = shallowMount(dummyComponent, { mocks: { $route: { hash } } });
@@ -89,7 +104,57 @@ describe('HighlightMixin', () => {
         content: rawTextBlob,
         language: languageMock,
         fileType: TEXT_FILE_TYPE,
+        bidiTooltip: 'Potentially unwanted character detected: Unicode BiDi Control',
       });
+    });
+  });
+
+  describe('when the file is too large to syntax-highlight', () => {
+    beforeEach(() => {
+      jest.clearAllMocks();
+      createComponent({ rawSize: highlightMixin.HLJS_MAX_SIZE });
+    });
+
+    it('instructs the worker to render plain text', () => {
+      expect(workerMock.postMessage.mock.calls).toHaveLength(2);
+      workerMock.postMessage.mock.calls.forEach(([message]) => {
+        expect(message).toMatchObject({ language: 'plaintext' });
+      });
+    });
+  });
+
+  describe('when a line is too long to draw', () => {
+    beforeEach(() => jest.clearAllMocks());
+
+    it('flags the line and skips rendering', () => {
+      createComponent({
+        rawSize: highlightMixin.HLJS_MAX_SIZE,
+        content: `short line\n${tooLongLine}`,
+      });
+
+      expect(wrapper.text()).toContain('has too long line: true');
+      expect(splitIntoChunks).not.toHaveBeenCalled();
+      expect(workerMock.postMessage).not.toHaveBeenCalled();
+    });
+
+    it('renders a file under the size limit as before', () => {
+      createComponent({ content: tooLongLine });
+
+      expect(wrapper.text()).toContain('has too long line: false');
+      expect(workerMock.postMessage.mock.calls).toHaveLength(2);
+    });
+  });
+
+  describe('when no highlight worker is available', () => {
+    beforeEach(() => {
+      jest.clearAllMocks();
+      createComponent({ worker: null });
+    });
+
+    it('falls back via onError without instructing a worker', () => {
+      expect(onErrorMock).toHaveBeenCalled();
+      expect(splitIntoChunks).not.toHaveBeenCalled();
+      expect(workerMock.postMessage).not.toHaveBeenCalled();
     });
   });
 
@@ -115,7 +180,7 @@ describe('HighlightMixin', () => {
     const CHUNK_1_MOCK = { startingFrom: 0, totalLines: 70, highlightedContent };
     const CHUNK_2_MOCK = { startingFrom: 71, totalLines: 70, highlightedContent };
 
-    beforeEach(() => workerMock.onmessage({ data: [CHUNK_1_MOCK, CHUNK_2_MOCK] }));
+    beforeEach(() => replyFromWorker([CHUNK_1_MOCK, CHUNK_2_MOCK]));
 
     it('updates the chunks data', () => {
       expect(wrapper.text()).toContain(CHUNK_1_MOCK.highlightedContent);
@@ -131,8 +196,8 @@ describe('HighlightMixin', () => {
         const chunk1 = { highlightedContent: 'chunk 1 content' };
         const chunk2 = { highlightedContent: 'chunk 2 content' };
 
-        workerMock.onmessage({ data: [chunk1, chunk2] });
-        workerMock.onmessage({ data: [chunk2] });
+        replyFromWorker([chunk1, chunk2]);
+        replyFromWorker([chunk2]);
 
         await nextTick();
 
@@ -141,10 +206,87 @@ describe('HighlightMixin', () => {
     });
   });
 
+  describe('full content', () => {
+    const chunk = (startingFrom, totalLines) => ({
+      startingFrom,
+      totalLines,
+      highlightedContent: `highlighted from ${startingFrom}`,
+    });
+
+    it('reports the full file after its chunks render', async () => {
+      const renderedText = [];
+      onFullContentHighlightedMock.mockImplementationOnce(() => renderedText.push(wrapper.text()));
+
+      replyFromWorker([chunk(0, 70)]);
+      replyFromWorker([chunk(0, 70), chunk(70, 70)]);
+
+      expect(onFullContentHighlightedMock).not.toHaveBeenCalled();
+
+      await nextTick();
+
+      expect(onFullContentHighlightedMock).toHaveBeenCalledTimes(1);
+      expect(renderedText[0]).toContain('highlighted from 70');
+    });
+
+    it('does not report the first 70 lines of a longer file', async () => {
+      replyFromWorker([chunk(0, 70)]);
+      await nextTick();
+
+      expect(onFullContentHighlightedMock).not.toHaveBeenCalled();
+    });
+
+    it('reports a file of 70 lines or fewer, which has a single chunk', async () => {
+      createComponent({ content: contentArray.slice(0, 50).join('\n') });
+
+      replyFromWorker([chunk(0, 50)]);
+      await nextTick();
+
+      expect(onFullContentHighlightedMock).toHaveBeenCalled();
+    });
+
+    it('ignores a full-content callback queued before the viewer was destroyed', async () => {
+      replyFromWorker([chunk(0, 70), chunk(70, 70)]);
+      wrapper.destroy();
+      createComponent({ content: 'new file' });
+      await nextTick();
+
+      expect(onFullContentHighlightedMock).not.toHaveBeenCalled();
+    });
+
+    it('ignores callbacks and replies from an earlier initialization of the same viewer', async () => {
+      const previousRequestId = workerMock.postMessage.mock.lastCall[0].requestId;
+      replyFromWorker([chunk(0, 70), chunk(70, 70)]);
+
+      wrapper.vm.initHighlightWorker({
+        rawTextBlob: 'new file',
+        simpleViewer: { fileType: TEXT_FILE_TYPE },
+        fileType: TEXT_FILE_TYPE,
+        language: languageMock,
+        name: nameMock,
+      });
+      replyFromWorker([chunk(0, 140)], previousRequestId);
+      await nextTick();
+
+      expect(wrapper.vm.chunks).not.toEqual([chunk(0, 140)]);
+      expect(onFullContentHighlightedMock).not.toHaveBeenCalled();
+
+      replyFromWorker([chunk(0, 1)]);
+      await nextTick();
+
+      expect(onFullContentHighlightedMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('LFS blobs', () => {
     const rawPath = '/org/project/-/raw/file.xml';
     const externalStorageUrl = 'http://127.0.0.1:9000/lfs-objects/91/12/1341234';
-    const mockParams = { content: rawTextBlob, language: languageMock, fileType: TEXT_FILE_TYPE };
+    const mockParams = {
+      content: rawTextBlob,
+      language: languageMock,
+      fileType: TEXT_FILE_TYPE,
+      requestId: expect.any(String),
+      bidiTooltip: expect.any(String),
+    };
 
     afterEach(() => mockAxios.reset());
 
@@ -158,6 +300,30 @@ describe('HighlightMixin', () => {
       expect(workerMock.postMessage).toHaveBeenCalledWith(mockParams);
     });
 
+    it('highlights a large LFS object as plain text', async () => {
+      mockAxios.onGet(rawPath).replyOnce(HTTP_STATUS_OK, rawTextBlob);
+      createComponent({ rawPath, rawSize: highlightMixin.HLJS_MAX_SIZE }, true);
+      await waitForPromises();
+
+      expect(workerMock.postMessage).toHaveBeenLastCalledWith({
+        content: rawTextBlob,
+        language: 'plaintext',
+        requestId: expect.any(String),
+        bidiTooltip: expect.any(String),
+      });
+    });
+
+    it('flags a too-long line in a large LFS object without instructing the worker', async () => {
+      mockAxios.onGet(rawPath).replyOnce(HTTP_STATUS_OK, tooLongLine);
+      createComponent({ rawPath, rawSize: highlightMixin.HLJS_MAX_SIZE }, true);
+      await waitForPromises();
+
+      expect(wrapper.text()).toContain('has too long line: true');
+      expect(workerMock.postMessage).not.toHaveBeenCalledWith(
+        expect.objectContaining({ content: tooLongLine }),
+      );
+    });
+
     it('Falls back to rawPath to fetch content', async () => {
       mockAxios.onGet(rawPath).replyOnce(HTTP_STATUS_OK, rawTextBlob);
       createComponent({ rawPath }, true);
@@ -166,6 +332,74 @@ describe('HighlightMixin', () => {
       expect(mockAxios.history.get).toHaveLength(1);
       expect(mockAxios.history.get[0].url).toBe(rawPath);
       expect(workerMock.postMessage).toHaveBeenCalledWith(mockParams);
+    });
+
+    it('reports the full file from the fetched content', async () => {
+      mockAxios.onGet(rawPath).replyOnce(HTTP_STATUS_OK, 'line 1\nline 2\nline 3');
+      createComponent({ rawPath, content: '' }, true);
+      await waitForPromises();
+
+      replyFromWorker([{ startingFrom: 0, totalLines: 3 }]);
+      await nextTick();
+
+      expect(onFullContentHighlightedMock).toHaveBeenCalled();
+    });
+
+    it('ignores LFS content fetched after the viewer was destroyed', async () => {
+      let resolveLfs;
+      mockAxios.onGet(rawPath).replyOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveLfs = resolve;
+          }),
+      );
+      createComponent({ rawPath, content: '' }, true);
+      await waitForPromises();
+      wrapper.destroy();
+      createComponent({ content: 'new file' });
+      workerMock.postMessage.mockClear();
+
+      resolveLfs([HTTP_STATUS_OK, rawTextBlob]);
+      await waitForPromises();
+
+      expect(workerMock.postMessage).not.toHaveBeenCalled();
+      expect(onFullContentHighlightedMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('4D language handling', () => {
+    beforeEach(() => workerMock.postMessage.mockClear());
+
+    it.each`
+      extension           | language
+      ${'.4dm'}           | ${'4d'}
+      ${'.4DCatalog'}     | ${'xml'}
+      ${'.4DForm'}        | ${'json'}
+      ${'.4DPreferences'} | ${'xml'}
+      ${'.4DProject'}     | ${'json'}
+      ${'.4DSettings'}    | ${'xml'}
+    `(
+      'sets language to $language for $extension files regardless of passed language',
+      ({ extension, language }) => {
+        createComponent({ language: 'plaintext', name: `test${extension}` });
+        expect(workerMock.postMessage.mock.calls[0][0]).toMatchObject({ language });
+      },
+    );
+  });
+
+  describe('extension matching', () => {
+    beforeEach(() => workerMock.postMessage.mockClear());
+
+    it.each`
+      name             | language
+      ${'lower.4dm'}   | ${'4d'}
+      ${'upper.4DM'}   | ${'4d'}
+      ${'lower.gleam'} | ${'gleam'}
+      ${'upper.GLEAM'} | ${'gleam'}
+    `('matches $name case-insensitively and sets language to $language', ({ name, language }) => {
+      createComponent({ language: 'plaintext', name });
+
+      expect(workerMock.postMessage.mock.calls[0][0]).toMatchObject({ language });
     });
   });
 
@@ -221,6 +455,31 @@ describe('HighlightMixin', () => {
 
       expect(workerMock.postMessage.mock.calls[0][0]).toMatchObject({
         language: 'veryl',
+      });
+    });
+  });
+
+  describe('when the blob has no name', () => {
+    beforeEach(() => workerMock.postMessage.mockClear());
+
+    describe.each([null, undefined])('with name %s', (name) => {
+      it('skips the extension lookup and highlights with the blob language', () => {
+        expect(() => createComponent({ name })).not.toThrow();
+
+        expect(workerMock.postMessage.mock.calls).toHaveLength(2);
+
+        // first call instructs worker to highlight the first 70 lines
+        expect(workerMock.postMessage.mock.calls[0][0]).toMatchObject({
+          content: contentArray.slice(0, LINES_PER_CHUNK).join('\n'),
+          language: languageMock,
+        });
+
+        // second call instructs worker to highlight all of the lines
+        expect(workerMock.postMessage.mock.calls[1][0]).toMatchObject({
+          content: rawTextBlob,
+          language: languageMock,
+          fileType: TEXT_FILE_TYPE,
+        });
       });
     });
   });

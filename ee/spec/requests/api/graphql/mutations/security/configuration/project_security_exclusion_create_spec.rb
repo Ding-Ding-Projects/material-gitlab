@@ -34,6 +34,22 @@ RSpec.describe 'Creating a ProjectSecurityExclusion', feature_category: :secret_
 
       subject(:request) { post_graphql_mutation(mutation, current_user: current_user) }
 
+      it_behaves_like 'authorizing granular token permissions for GraphQL', :create_security_exclusion do
+        let(:user) { current_user }
+        let(:boundary_object) { project }
+        let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+      end
+
+      context 'when only create_security_exclusion is denied' do
+        before do
+          allow(Ability).to receive(:allowed?).and_call_original
+          allow(Ability).to receive(:allowed?)
+            .with(current_user, :create_security_exclusion, anything).and_return(false)
+        end
+
+        it_behaves_like 'a mutation that returns a top-level access error'
+      end
+
       it 'creates a new project security exclusion' do
         request
 

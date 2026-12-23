@@ -8,9 +8,11 @@ module Geo
   # See Geo::ChecksumMismatchSelfHealService for the primary-side handler.
   class ChecksumMismatchReportingService < RequestService
     include Gitlab::Geo::LogHelpers
+    include Gitlab::Utils::StrongMemoize
 
     ERROR_TYPE = 'checksum_mismatch'
-    BATCH_SIZE = 100
+    # The primary rejects requests above this size, so it also bounds each request we send.
+    BATCH_SIZE = ::Geo::VerificationFailureReportWorker::MAX_FAILURES_PER_REQUEST
     # Extra candidates fetched per replicable type so recently-reported ones
     # (skipped via the Redis dedup marker) don't starve the batch.
     CANDIDATE_MULTIPLIER = 3
@@ -22,11 +24,18 @@ module Geo
     def execute
       return false if mismatches.empty?
 
-      response = super(failures_url, payload)
+      # Candidates are collected per replicable type, so the total can exceed what the
+      # primary accepts in one request. Send each slice separately so one rejection
+      # doesn't block the rest.
+      results = mismatches.each_slice(BATCH_SIZE).map do |slice|
+        response = super(failures_url, payload(slice))
 
-      mark_as_reported!(mismatches) if response
+        mark_as_reported!(slice) if response
 
-      response
+        response
+      end
+
+      results.all?
     end
 
     private
@@ -36,9 +45,10 @@ module Geo
     def failures_url
       primary_node&.checksum_mismatch_reports_url
     end
+    strong_memoize_attr :failures_url
 
-    def payload
-      { geo_node_id: geo_node.id, failures: mismatches }
+    def payload(failures)
+      { geo_node_id: geo_node.id, failures: failures }
     end
 
     def mismatches
@@ -81,10 +91,8 @@ module Geo
     def recently_reported_ids(replicable_name, replicable_ids)
       return [] if replicable_ids.empty?
 
-      results = Gitlab::Redis::SharedState.with do |redis|
-        redis.pipelined do |pipeline|
-          replicable_ids.each { |id| pipeline.exists?(dedup_cache_key(replicable_name, id)) } # rubocop:disable CodeReuse/ActiveRecord -- not ActiveRecord
-        end
+      results = with_dedup_pipeline do |pipeline|
+        replicable_ids.each { |id| pipeline.exists?(dedup_cache_key(replicable_name, id)) } # rubocop:disable CodeReuse/ActiveRecord -- not ActiveRecord
       end
 
       replicable_ids.zip(results).filter_map { |id, reported| id if reported }
@@ -93,11 +101,18 @@ module Geo
     def mark_as_reported!(entries)
       ttl = geo_node.checksum_mismatch_self_heal_cooldown_minutes.minutes
 
+      with_dedup_pipeline do |pipeline|
+        entries.each do |entry|
+          pipeline.set(dedup_cache_key(entry[:replicable_name], entry[:replicable_id]), 1, ex: ttl.to_i)
+        end
+      end
+    end
+
+    # Dedup keys hash to different slots; `pipelined` splits commands per node on Redis Cluster.
+    def with_dedup_pipeline(&block)
       Gitlab::Redis::SharedState.with do |redis|
-        redis.pipelined do |pipeline|
-          entries.each do |entry|
-            pipeline.set(dedup_cache_key(entry[:replicable_name], entry[:replicable_id]), 1, ex: ttl.to_i)
-          end
+        Gitlab::Instrumentation::RedisClusterValidator.allow_cross_slot_commands do
+          redis.pipelined(&block)
         end
       end
     end

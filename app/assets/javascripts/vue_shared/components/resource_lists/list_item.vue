@@ -1,8 +1,7 @@
 <script>
-import { GlAvatarLabeled, GlIcon, GlTooltipDirective } from '@gitlab/ui';
+import { GlAvatarLabeled, GlIcon } from '@gitlab/ui';
 
 import { __ } from '~/locale';
-import SafeHtml from '~/vue_shared/directives/safe_html';
 import ListActions from '~/vue_shared/components/list_actions/list_actions.vue';
 import TimeAgoTooltip from '~/vue_shared/components/time_ago_tooltip.vue';
 import {
@@ -27,10 +26,6 @@ export default {
     ListActions,
     TimeAgoTooltip,
     ListItemDescription,
-  },
-  directives: {
-    GlTooltip: GlTooltipDirective,
-    SafeHtml,
   },
   mixins: [glSlotsMixin],
   props: {
@@ -120,7 +115,7 @@ export default {
 <template>
   <li>
     <div class="gl-border-b gl-flex gl-items-start gl-py-4" :class="listItemClass">
-      <slot name="children-toggle"></slot>
+      <slot name="children-toggle" />
       <div class="gl-grow gl-items-start @md/panel:gl-flex">
         <div class="gl-flex gl-grow" :data-testid="contentTestid">
           <div v-if="showIcon" class="gl-mr-3 gl-flex gl-h-7 gl-shrink-0 gl-items-center">
@@ -141,7 +136,7 @@ export default {
             <template #meta>
               <div class="gl-px-1">
                 <div class="gl-flex gl-flex-wrap gl-items-center gl-gap-2">
-                  <slot name="avatar-meta"></slot>
+                  <slot name="avatar-meta" />
                 </div>
               </div>
             </template>
@@ -155,7 +150,7 @@ export default {
           :class="statsPadding"
         >
           <div class="gl-flex gl-items-center gl-gap-x-3 @md/panel:gl-h-5">
-            <slot name="stats"></slot>
+            <slot name="stats" />
           </div>
           <div
             v-if="timestamp"
@@ -173,7 +168,7 @@ export default {
       </div>
     </div>
 
-    <slot name="footer"></slot>
-    <slot name="children"></slot>
+    <slot name="footer" />
+    <slot name="children" />
   </li>
 </template>

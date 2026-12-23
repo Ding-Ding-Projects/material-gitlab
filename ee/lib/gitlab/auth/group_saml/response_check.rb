@@ -25,7 +25,7 @@ module Gitlab
         def self.for_group(group:, raw_response:, user:)
           identity = GroupSamlIdentityFinder.new(user: user).find_linked(group: group)
           xml_response = XmlResponse.new(group: group, raw_response: raw_response)
-          self.new(xml_response: xml_response, identity: identity)
+          new(xml_response: xml_response, identity: identity)
         end
 
         private
@@ -41,7 +41,7 @@ module Gitlab
         def name_id_matches_identity!
           return unless name_id_changed?
 
-          message = s_('GroupSAML|must match stored NameID of "%{extern_uid}" to identify user and allow sign in') % { extern_uid: identity&.extern_uid }
+          message = format(s_('GroupSAML|must match stored NameID of "%{extern_uid}" to identify user and allow sign in'), extern_uid: identity&.extern_uid)
           errors.add(:name_id, message)
         end
 

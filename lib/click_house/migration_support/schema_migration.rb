@@ -8,8 +8,12 @@ module ClickHouse
         @table_name = table_name
       end
 
+      def table_exists?
+        connection.table_exists?(table_name)
+      end
+
       def ensure_table
-        return if connection.table_exists?(table_name)
+        return if table_exists?
 
         query = <<~SQL
           CREATE TABLE #{table_name} (

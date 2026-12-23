@@ -10,7 +10,7 @@ import { visitUrl, appendLineRangeHashToUrl } from '~/lib/utils/url_utility';
 import Tracking from '~/tracking';
 import ConfirmForkModal from '~/vue_shared/components/web_ide/confirm_fork_modal.vue';
 import { keysFor, GO_TO_PROJECT_WEBIDE } from '~/behaviors/shortcuts/keybindings';
-import { shouldDisableShortcuts } from '~/behaviors/shortcuts/shortcuts_toggle';
+import { keyboardShortcutsDisabled } from '~/behaviors/shortcuts/shortcuts_disabled';
 import { KEY_EDIT, KEY_WEB_IDE, KEY_GITPOD, KEY_PIPELINE_EDITOR } from './constants';
 
 export const i18n = {
@@ -205,7 +205,7 @@ export default {
       };
     },
     shortcutsDisabled() {
-      return shouldDisableShortcuts();
+      return keyboardShortcutsDisabled();
     },
     webIdeActionShortcutKey() {
       return keysFor(GO_TO_PROJECT_WEBIDE)[0];
@@ -335,7 +335,7 @@ export default {
       @shown="$emit('shown')"
       @hidden="$emit('hidden')"
     >
-      <slot name="before-actions"></slot>
+      <slot name="before-actions" />
       <gl-disclosure-dropdown-group class="edit-dropdown-group-width gl-z-[1039]">
         <gl-disclosure-dropdown-item
           v-for="action in actions"
@@ -361,7 +361,7 @@ export default {
           </template>
         </gl-disclosure-dropdown-item>
       </gl-disclosure-dropdown-group>
-      <slot name="after-actions"></slot>
+      <slot name="after-actions" />
     </gl-disclosure-dropdown>
     <confirm-fork-modal
       v-if="mountForkModal"

@@ -140,11 +140,13 @@ module Types
 
     field :participants, Types::UserType.connection_type,
       null: true, complexity: 5, resolver: Resolvers::Users::ParticipantsResolver,
-      description: 'List of participants for the epic.'
+      description: "List of participants for the epic. #{::Gitlab::Graphql::Limit::ParticipantFieldsRateLimit::DESCRIPTION}",
+      extensions: [::Gitlab::Graphql::Limit::ParticipantFieldsRateLimit]
 
     field :subscribed, GraphQL::Types::Boolean,
       method: :subscribed?, null: false, complexity: 5,
-      description: 'Indicates the currently logged in user is subscribed to the epic.'
+      description: "Indicates the currently logged in user is subscribed to the epic. #{::Gitlab::Graphql::Limit::ParticipantFieldsRateLimit::DESCRIPTION}",
+      extensions: [::Gitlab::Graphql::Limit::ParticipantFieldsRateLimit]
 
     field :issues, Types::EpicIssueType.connection_type,
       null: true, complexity: 5, resolver: Resolvers::EpicIssuesResolver,

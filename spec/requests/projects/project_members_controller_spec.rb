@@ -70,6 +70,29 @@ RSpec.describe Projects::ProjectMembersController, feature_category: :groups_and
         expect(member_ids).to contain_exactly(project.member(direct_member).id)
       end
     end
+
+    context 'when a direct member holds a higher role through an invited group' do
+      let_it_be(:invited_group) { create(:group) }
+      let_it_be(:guest) { create(:user) }
+
+      let(:guest_row) { json_response['members'].find { |member| member['user']['id'] == guest.id } }
+
+      before_all do
+        invited_group.add_developer(guest)
+        create(:group_group_link, shared_group: parent_group, shared_with_group: invited_group,
+          group_access: Gitlab::Access::DEVELOPER)
+        project.add_guest(guest)
+        AuthorizedProjectUpdate::ProjectRecalculateService.new(project).execute
+      end
+
+      it 'reports the access level that applies, not the one stored on the direct membership' do
+        make_json_request
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(guest_row['access_level']['string_value']).to eq('Developer')
+        expect(guest_row['is_direct_member']).to be(true)
+      end
+    end
   end
 
   describe 'DELETE /*namespace_id/:project_id/-/project_members/leave' do
@@ -142,7 +165,8 @@ RSpec.describe Projects::ProjectMembersController, feature_category: :groups_and
         external_user,
         unconfirmed_user,
         omniauth_user,
-        service_account_user
+        service_account_user,
+        other_organization_user
       ]
     end
 

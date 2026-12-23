@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe 'Dismissing policy violations linked to a merge request', feature_category: :security_policy_management do
   include GraphqlHelpers
 
-  let_it_be(:project) { create(:project, :repository) }
+  let_it_be(:project) { create(:project) }
   let_it_be(:current_user) { create(:user, developer_of: project) }
   let_it_be(:merge_request) { create(:merge_request, source_project: project) }
   let_it_be(:policy) { create(:security_policy, :enforcement_type_warn) }

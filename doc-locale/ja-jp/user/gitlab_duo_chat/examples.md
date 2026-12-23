@@ -1,7 +1,7 @@
 ---
 stage: AI-powered
 group: Duo Chat
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLab Duo Chatに質問する
 ---
 
@@ -459,7 +459,7 @@ Chatにコードの生成を依頼することもできます。例:
 - ファイルはリポジトリの一部である必要があります。
 - ファイルはテキストベースである必要があります。PDFや画像のようなバイナリファイルはサポートされていません。
 
-これを行うには、次の手順を実行します:
+これを行うには:
 
 1. IDEのGitLab Duo Chatで`/include`と入力します。
 1. ファイルを追加するには、次のいずれかを実行します:

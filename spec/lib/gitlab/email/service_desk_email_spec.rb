@@ -46,7 +46,7 @@ RSpec.describe Gitlab::Email::ServiceDeskEmail, feature_category: :service_desk 
       end
 
       it 'returns nil' do
-        expect(described_class.key_from_address('foo')).to be_nil
+        expect(described_class.address_for_key('foo')).to be_nil
       end
     end
   end

@@ -50,10 +50,11 @@ export default {
         };
       },
       update({ project: { protectableBranches } }) {
-        this.protectableBranches = protectableBranches;
+        this.protectableBranches = protectableBranches ?? [];
       },
     },
   },
+  expose: ['show'],
   data() {
     return {
       protectableBranches: [],
@@ -146,7 +147,6 @@ export default {
       );
     },
   },
-  expose: ['show'],
   methods: {
     handleBranchRuleSearch(query) {
       this.searchQuery = query;

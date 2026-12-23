@@ -6,13 +6,19 @@ import waitForPromises from 'helpers/wait_for_promises';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import LastCommit from '~/repository/components/last_commit.vue';
 import CommitInfo from '~/repository/components/commit_info.vue';
+import CollapsibleCommitInfo from '~/repository/components/collapsible_commit_info.vue';
 import SignatureBadge from '~/commit/components/signature_badge.vue';
 import CiIcon from '~/vue_shared/components/ci_icon/ci_icon.vue';
 import eventHub from '~/repository/event_hub';
 import pathLastCommitQuery from 'shared_queries/repository/path_last_commit.query.graphql';
 import pipelineStatusUpdatedSubscription from '~/repository/subscriptions/pipeline_status_updated.subscription.graphql';
+import projectPathQuery from '~/repository/queries/project_path.query.graphql';
+import refQuery from '~/repository/queries/ref.query.graphql';
 import { FORK_UPDATED_EVENT } from '~/repository/constants';
+import { markRepositoryContent } from '~/repository/utils/performance';
 import { mockPipelineStatusUpdatedResponse, createCommitData } from '../mock_data';
+
+jest.mock('~/repository/utils/performance');
 
 Vue.use(VueApollo);
 
@@ -33,16 +39,29 @@ describe('Repository last commit component', () => {
 
   const subscriptionHandler = jest.fn().mockResolvedValue(mockPipelineStatusUpdatedResponse);
 
-  const createComponent = (data = {}, pipelineSubscriptionHandler = subscriptionHandler) => {
+  const createComponent = (
+    data = {},
+    pipelineSubscriptionHandler = subscriptionHandler,
+    resolver = null,
+  ) => {
     const currentPath = 'path';
 
     commitData = createCommitData(data);
-    mockResolver = jest.fn().mockResolvedValue(commitData);
+    mockResolver = resolver || jest.fn().mockResolvedValue(commitData);
 
     apolloProvider = createMockApollo([
       [pathLastCommitQuery, mockResolver],
       [pipelineStatusUpdatedSubscription, pipelineSubscriptionHandler],
     ]);
+
+    apolloProvider.clients.defaultClient.cache.writeQuery({
+      query: projectPathQuery,
+      data: { projectPath: 'gitlab-org/gitlab' },
+    });
+    apolloProvider.clients.defaultClient.cache.writeQuery({
+      query: refQuery,
+      data: { ref: 'main', escapedRef: 'main' },
+    });
 
     wrapper = shallowMountExtended(LastCommit, {
       apolloProvider,
@@ -50,18 +69,22 @@ describe('Repository last commit component', () => {
     });
   };
 
-  it.each`
-    loading  | label
-    ${true}  | ${'shows'}
-    ${false} | ${'hides'}
-  `('$label the loading skeleton when loading is $loading', async ({ loading }) => {
+  it('shows the loading skeleton before the commit is loaded', () => {
     createComponent();
 
-    if (!loading) {
-      await waitForPromises();
-    }
+    expect(findLoadingSkeleton().exists()).toBe(true);
+  });
 
-    expect(findLoadingSkeleton().exists()).toBe(loading);
+  describe('when loaded', () => {
+    beforeEach(async () => {
+      createComponent();
+
+      await waitForPromises();
+    });
+
+    it('hides the loading skeleton', () => {
+      expect(findLoadingSkeleton().exists()).toBe(false);
+    });
   });
 
   it('hides the loading skeleton from assistive technology', () => {
@@ -75,9 +98,20 @@ describe('Repository last commit component', () => {
 
     await waitForPromises();
 
-    const commit = { ...commitData.project?.repository.paginatedTree.nodes[0].lastCommit };
+    const { pipelines, ...commit } = commitData.data.project.repository.lastCommit;
 
     expect(findCommitInfo().props().commit).toMatchObject(commit);
+  });
+
+  it('passes the project path to the commit cards', async () => {
+    createComponent();
+
+    await waitForPromises();
+
+    expect(findCommitInfo().props('projectPath')).toBe('gitlab-org/gitlab');
+    expect(wrapper.findComponent(CollapsibleCommitInfo).props('projectPath')).toBe(
+      'gitlab-org/gitlab',
+    );
   });
 
   it('renders commit widget', async () => {
@@ -105,31 +139,62 @@ describe('Repository last commit component', () => {
       expect(findHistoryButton().attributes('href')).toContain('/history');
     });
 
-    it('should call trackEvent method when clicked on history button', () => {
-      const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
-      findHistoryButton().vm.$emit('click');
-      expect(trackEventSpy).toHaveBeenCalledWith(
-        'click_history_control_on_blob_page',
-        {},
-        undefined,
-      );
+    describe('when clicked on history button', () => {
+      let trackEventSpy;
+
+      beforeEach(() => {
+        ({ trackEventSpy } = bindInternalEventDocument(wrapper.element));
+        findHistoryButton().vm.$emit('click');
+      });
+
+      it('should call trackEvent method', () => {
+        expect(trackEventSpy).toHaveBeenCalledWith(
+          'click_history_control_on_blob_page',
+          {},
+          undefined,
+        );
+      });
     });
   });
 
-  it('hides pipeline components when pipeline does not exist', async () => {
-    createComponent({ pipelineEdges: [] });
+  describe('when pipeline does not exist', () => {
+    beforeEach(async () => {
+      createComponent({ pipelineEdges: [] });
 
-    await waitForPromises();
+      await waitForPromises();
+    });
 
-    expect(findPipelineStatus().exists()).toBe(false);
+    it('hides pipeline components', () => {
+      expect(findPipelineStatus().exists()).toBe(false);
+    });
   });
 
-  it('renders pipeline components when pipeline exists', async () => {
-    createComponent();
+  describe('when the response has no project', () => {
+    beforeEach(async () => {
+      createComponent(
+        {},
+        subscriptionHandler,
+        jest.fn().mockResolvedValue({ data: { project: null } }),
+      );
 
-    await waitForPromises();
+      await waitForPromises();
+    });
 
-    expect(findPipelineStatus().exists()).toBe(true);
+    it('renders no commit widget', () => {
+      expect(findCommitInfo().exists()).toBe(false);
+    });
+  });
+
+  describe('when pipeline exists', () => {
+    beforeEach(async () => {
+      createComponent();
+
+      await waitForPromises();
+    });
+
+    it('renders pipeline components', () => {
+      expect(findPipelineStatus().exists()).toBe(true);
+    });
   });
 
   describe('created', () => {
@@ -142,7 +207,7 @@ describe('Repository last commit component', () => {
     });
   });
 
-  describe('beforeDestroy', () => {
+  describe('beforeUnmount', () => {
     it('unbinds `epicsListScrolled` event listener via eventHub', () => {
       jest.spyOn(eventHub, '$off').mockImplementation(() => {});
 
@@ -183,6 +248,21 @@ describe('Repository last commit component', () => {
       });
     });
 
+    describe('when the subscription pushes a new status', () => {
+      beforeEach(async () => {
+        createComponent();
+
+        await waitForPromises();
+      });
+
+      it('updates the pipeline status', () => {
+        expect(findPipelineStatus().props('status')).toMatchObject({
+          icon: 'status_success',
+          text: 'Passed',
+        });
+      });
+    });
+
     it('does not make redundant subscription calls for refetches', async () => {
       createComponent();
 
@@ -197,7 +277,7 @@ describe('Repository last commit component', () => {
       expect(subscriptionHandler).toHaveBeenCalledTimes(1);
     });
 
-    it('does not resubscribe when pipeline ID remains the same during polling', async () => {
+    it('does not resubscribe if the pipeline ID remains the same during polling', async () => {
       createComponent();
 
       await waitForPromises();
@@ -211,7 +291,7 @@ describe('Repository last commit component', () => {
       expect(subscriptionHandler).toHaveBeenCalledTimes(1);
     });
 
-    it('does resubscribe when pipeline ID changes during polling', async () => {
+    it('resubscribes if the pipeline ID changes during polling', async () => {
       createComponent();
 
       await waitForPromises();
@@ -254,44 +334,49 @@ describe('Repository last commit component', () => {
       });
     });
 
-    it('unsubscribes from old pipeline when pipeline ID changes', async () => {
-      const unsubscribeMock = jest.fn();
+    describe('when pipeline ID changes', () => {
+      let unsubscribeMock;
 
-      createComponent();
+      beforeEach(async () => {
+        unsubscribeMock = jest.fn();
 
-      await waitForPromises();
+        createComponent();
 
-      // Mock the subscription object with unsubscribe method
-      wrapper.vm.pipelineSubscription = { unsubscribe: unsubscribeMock };
+        await waitForPromises();
 
-      // Simulate a poll/refetch that returns a different pipeline ID
-      const newCommitData = createCommitData({
-        pipelineEdges: [
-          {
-            __typename: 'PipelineEdge',
-            node: {
-              __typename: 'Pipeline',
-              id: 'gid://gitlab/Ci::Pipeline/200',
-              detailedStatus: {
-                __typename: 'DetailedStatus',
-                id: 'id',
-                detailsPath: 'https://test.com/pipeline',
-                icon: 'status_running',
-                text: 'failed',
+        // Mock the subscription object with unsubscribe method
+        wrapper.vm.pipelineSubscription = { unsubscribe: unsubscribeMock };
+
+        // Simulate a poll/refetch that returns a different pipeline ID
+        const newCommitData = createCommitData({
+          pipelineEdges: [
+            {
+              __typename: 'PipelineEdge',
+              node: {
+                __typename: 'Pipeline',
+                id: 'gid://gitlab/Ci::Pipeline/200',
+                detailedStatus: {
+                  __typename: 'DetailedStatus',
+                  id: 'id',
+                  detailsPath: 'https://test.com/pipeline',
+                  icon: 'status_running',
+                  text: 'failed',
+                },
               },
             },
-          },
-        ],
+          ],
+        });
+
+        mockResolver.mockResolvedValueOnce(newCommitData);
+
+        // Advance timers to trigger polling
+        jest.advanceTimersByTime(30000);
+        await waitForPromises();
       });
 
-      mockResolver.mockResolvedValueOnce(newCommitData);
-
-      // Advance timers to trigger polling
-      jest.advanceTimersByTime(30000);
-      await waitForPromises();
-
-      // Should have unsubscribed from the old pipeline
-      expect(unsubscribeMock).toHaveBeenCalledTimes(1);
+      it('unsubscribes from old pipeline', () => {
+        expect(unsubscribeMock).toHaveBeenCalledTimes(1);
+      });
     });
 
     it('unsubscribes from pipeline on component destroy', async () => {
@@ -307,6 +392,41 @@ describe('Repository last commit component', () => {
       wrapper.destroy();
 
       expect(unsubscribeMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('timing', () => {
+    const commitMeasure = {
+      mark: 'repository-last-commit-rendered',
+      treeMeasure: 'Repository File List: Last commit',
+      blobMeasure: 'Repository File Viewer: Last commit',
+    };
+
+    it('marks the commit after it renders', async () => {
+      const rendered = [];
+      markRepositoryContent.mockImplementationOnce(() => rendered.push(findCommitInfo().exists()));
+
+      createComponent();
+      await waitForPromises();
+
+      expect(markRepositoryContent).toHaveBeenCalledWith(undefined, commitMeasure);
+      expect(rendered).toEqual([true]);
+    });
+
+    it('marks once per path, not on refetches', async () => {
+      createComponent();
+      await waitForPromises();
+
+      eventHub.$emit(FORK_UPDATED_EVENT);
+      await waitForPromises();
+
+      expect(mockResolver).toHaveBeenCalledTimes(2);
+      expect(markRepositoryContent).toHaveBeenCalledTimes(1);
+
+      await wrapper.setProps({ currentPath: 'another-path' });
+      await waitForPromises();
+
+      expect(markRepositoryContent).toHaveBeenCalledTimes(2);
     });
   });
 

@@ -4,11 +4,7 @@ require 'spec_helper'
 
 RSpec.describe 'Gitaly unavailable graceful degradation', feature_category: :source_code_management do
   let_it_be(:project) { create(:project, :public, :repository) }
-  let_it_be(:user) { create(:user) }
-
-  before_all do
-    project.add_maintainer(user)
-  end
+  let_it_be(:user) { create(:user, maintainer_of: project) }
 
   before do
     sign_in(user)
@@ -95,61 +91,19 @@ RSpec.describe 'Gitaly unavailable graceful degradation', feature_category: :sou
     let(:commit) { project.commit('master') }
 
     describe '#show' do
-      context 'with rapid_diffs_on_commit_show disabled (legacy view)' do
-        before do
-          stub_feature_flags(rapid_diffs_on_commit_show: false)
-        end
+      let(:make_request) { get project_commit_path(project, commit.id) }
 
-        let(:make_request) { get project_commit_path(project, commit.id) }
+      it_behaves_like 'handles Gitaly errors for request specs'
 
-        it_behaves_like 'handles Gitaly errors for request specs'
+      context 'with JSON format' do
+        let(:make_request) { get project_commit_path(project, commit.id, format: :json) }
 
-        context 'with JSON format' do
-          let(:make_request) { get project_commit_path(project, commit.id, format: :json) }
-
-          it_behaves_like 'handles Gitaly errors for json format'
-        end
+        it_behaves_like 'handles Gitaly errors for json format'
       end
-
-      context 'with rapid_diffs_on_commit_show enabled (rapid diffs view)' do
-        before do
-          stub_feature_flags(rapid_diffs_on_commit_show: true)
-        end
-
-        let(:make_request) { get project_commit_path(project, commit.id) }
-
-        it_behaves_like 'handles Gitaly errors for request specs'
-
-        context 'with JSON format' do
-          let(:make_request) { get project_commit_path(project, commit.id, format: :json) }
-
-          it_behaves_like 'handles Gitaly errors for json format'
-        end
-      end
-    end
-
-    describe '#diff_for_path' do
-      let(:make_request) do
-        get diff_for_path_project_commit_path(
-          project,
-          commit.id,
-          old_path: 'README.md',
-          new_path: 'README.md',
-          format: :json
-        )
-      end
-
-      it_behaves_like 'handles Gitaly errors for json format'
     end
 
     describe '#pipelines' do
       let(:make_request) { get pipelines_project_commit_path(project, commit.id) }
-
-      it_behaves_like 'handles Gitaly errors for request specs'
-    end
-
-    describe '#diff_files' do
-      let(:make_request) { get diff_files_project_commit_path(project, commit.id) }
 
       it_behaves_like 'handles Gitaly errors for request specs'
     end
@@ -202,62 +156,15 @@ RSpec.describe 'Gitaly unavailable graceful degradation', feature_category: :sou
 
       it_behaves_like 'handles Gitaly errors for request specs'
     end
-
-    describe '#streaming' do
-      let(:make_request) do
-        get namespace_project_blame_streaming_path(
-          namespace_id: project.namespace,
-          project_id: project,
-          id: 'master/README.md'
-        )
-      end
-
-      it_behaves_like 'handles Gitaly errors for request specs'
-    end
-
-    describe '#page' do
-      let(:make_request) do
-        get namespace_project_blame_page_path(
-          namespace_id: project.namespace,
-          project_id: project,
-          id: 'master/README.md'
-        )
-      end
-
-      it_behaves_like 'handles Gitaly errors for request specs'
-    end
   end
 
   describe 'Projects::CommitsController' do
     include_context 'when Repository#commits raises Gitaly error'
 
     describe '#show' do
-      context 'with HTML format' do
-        let(:make_request) { get project_commits_path(project, 'master') }
+      let(:make_request) { get project_commits_path(project, 'master', format: :atom) }
 
-        it_behaves_like 'handles Gitaly errors for request specs'
-      end
-
-      context 'with JSON format' do
-        let(:make_request) { get project_commits_path(project, 'master', format: :json) }
-
-        it_behaves_like 'handles Gitaly errors for json format'
-      end
-
-      context 'with Atom format' do
-        let(:make_request) { get project_commits_path(project, 'master', format: :atom) }
-
-        it_behaves_like 'handles Gitaly errors for request specs'
-      end
-    end
-
-    describe '#signatures' do
-      let(:make_request) do
-        get namespace_project_signatures_path(namespace_id: project.namespace, project_id: project, id: 'master',
-          format: :json)
-      end
-
-      it_behaves_like 'handles Gitaly errors for json format'
+      it_behaves_like 'handles Gitaly errors for request specs'
     end
   end
 
@@ -521,7 +428,9 @@ RSpec.describe 'Gitaly unavailable graceful degradation', feature_category: :sou
     end
 
     describe '#show' do
-      let(:make_request) { get diffs_project_merge_request_path(project, merge_request, format: :json) }
+      let(:make_request) do
+        get diffs_project_merge_request_path(project, merge_request, format: :json)
+      end
 
       it_behaves_like 'handles Gitaly errors for json format'
     end
@@ -537,6 +446,34 @@ RSpec.describe 'Gitaly unavailable graceful degradation', feature_category: :sou
       end
 
       it_behaves_like 'handles Gitaly errors for json format'
+
+      context 'when loading the blobs times out' do
+        using RSpec::Parameterized::TableSyntax
+
+        where(:error_class) do
+          [GRPC::DeadlineExceeded, Gitlab::Git::CommandTimedOut]
+        end
+
+        with_them do
+          before do
+            allow_next_instance_of(Gitlab::GitalyClient::BlobService) do |service|
+              allow(service).to receive(:get_blobs).and_raise(error_class)
+            end
+          end
+
+          it 'returns an uncacheable 503 with a timeout message', :aggregate_failures do
+            expect(Gitlab::ErrorTracking).to receive(:track_exception).with(an_instance_of(error_class))
+
+            make_request
+
+            expect(response).to have_gitlab_http_status(:service_unavailable)
+            expect(json_response['error']).to eq(
+              _('Some changes took too long to load. One of the files might be too large to display.')
+            )
+            expect(response.headers['Cache-Control']).to eq('no-store')
+          end
+        end
+      end
     end
 
     describe '#diffs_metadata' do

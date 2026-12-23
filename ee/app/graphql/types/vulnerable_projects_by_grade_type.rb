@@ -6,6 +6,8 @@ module Types
     graphql_name 'VulnerableProjectsByGrade'
     description 'Represents vulnerability letter grades with associated projects'
 
+    authorize_granular_token parent_authorizes: :read_security_dashboard
+
     field :grade, Types::VulnerabilityGradeEnum,
       null: false, description: "Grade based on the highest severity vulnerability present."
 

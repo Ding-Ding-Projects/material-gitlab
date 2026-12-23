@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: GitLab CI/CD를 사용하여 GitLab에서 제공하는 Docker 이미지와 CloudFormation 템플릿을 사용해 AWS(ECS 및 EC2 포함)에 애플리케이션을 배포합니다.
 title: GitLab CI/CD에서 AWS로 배포
 ---

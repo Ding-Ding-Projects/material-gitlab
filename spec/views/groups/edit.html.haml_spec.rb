@@ -5,24 +5,21 @@ require 'spec_helper'
 RSpec.describe 'groups/edit.html.haml', feature_category: :groups_and_projects do
   include Devise::Test::ControllerHelpers
 
+  let_it_be(:user) { create(:user) }
+
   before do
     stub_template 'groups/settings/_code_suggestions' => ''
   end
 
   describe '"Share with group lock" setting' do
-    let(:root_owner) { create(:user) }
-    let(:root_group) { create(:group) }
-
-    before do
-      root_group.add_owner(root_owner)
-    end
+    let_it_be(:root_owner) { create(:user) }
+    let_it_be_with_reload(:root_group) { create(:group, owners: root_owner) }
 
     shared_examples_for '"Share with group lock" setting' do |checkbox_options|
       it 'has the correct label, help text, and checkbox options' do
         assign(:group, test_group)
         allow(view).to receive(:can?).with(test_user, :admin_group, test_group).and_return(true)
-        allow(view).to receive(:can_change_group_visibility_level?).and_return(false)
-        allow(view).to receive(:current_user).and_return(test_user)
+        allow(view).to receive_messages(can_change_group_visibility_level?: false, current_user: test_user)
         expect(view).to receive(:can_change_share_with_group_lock?).and_return(!checkbox_options[:disabled])
         expect(view).to receive(:share_with_group_lock_help_text).and_return('help text here')
 
@@ -42,12 +39,15 @@ RSpec.describe 'groups/edit.html.haml', feature_category: :groups_and_projects d
     end
 
     context 'for a subgroup' do
-      let!(:subgroup) { create(:group, parent: root_group) }
-      let(:sub_owner) { create(:user) }
-      let(:test_group) { subgroup }
+      let_it_be(:subgroup_without_lock) { create(:group, parent: root_group) }
+      let_it_be(:subgroup_with_lock) { create(:group, parent: root_group, share_with_group_lock: true) }
+
+      let(:sub_owner) { build_stubbed(:user) }
 
       context 'when the root_group has "Share with group lock" disabled' do
         context 'when the subgroup has "Share with group lock" disabled' do
+          let(:test_group) { subgroup_without_lock }
+
           context 'as the root_owner' do
             let(:test_user) { root_owner }
 
@@ -62,9 +62,7 @@ RSpec.describe 'groups/edit.html.haml', feature_category: :groups_and_projects d
         end
 
         context 'when the subgroup has "Share with group lock" enabled' do
-          before do
-            subgroup.update_column(:share_with_group_lock, true)
-          end
+          let(:test_group) { subgroup_with_lock }
 
           context 'as the root_owner' do
             let(:test_user) { root_owner }
@@ -81,11 +79,13 @@ RSpec.describe 'groups/edit.html.haml', feature_category: :groups_and_projects d
       end
 
       context 'when the root_group has "Share with group lock" enabled' do
-        before do
+        before_all do
           root_group.update_column(:share_with_group_lock, true)
         end
 
         context 'when the subgroup has "Share with group lock" disabled (parent overridden)' do
+          let(:test_group) { subgroup_without_lock }
+
           context 'as the root_owner' do
             let(:test_user) { root_owner }
 
@@ -100,9 +100,7 @@ RSpec.describe 'groups/edit.html.haml', feature_category: :groups_and_projects d
         end
 
         context 'when the subgroup has "Share with group lock" enabled (same as parent)' do
-          before do
-            subgroup.update_column(:share_with_group_lock, true)
-          end
+          let(:test_group) { subgroup_with_lock }
 
           context 'as the root_owner' do
             let(:test_user) { root_owner }
@@ -120,8 +118,34 @@ RSpec.describe 'groups/edit.html.haml', feature_category: :groups_and_projects d
     end
   end
 
+  describe 'AI context settings' do
+    let_it_be(:group) { create(:group, owners: user) }
+
+    before do
+      assign(:group, group)
+      allow(view).to receive(:current_user) { user }
+    end
+
+    it 'renders the AI context section' do
+      render
+
+      expect(rendered).to have_testid('ai-context-settings')
+    end
+
+    context 'when the ai_context_block feature flag is disabled' do
+      before do
+        stub_feature_flags(ai_context_block: false)
+      end
+
+      it 'does not render the AI context section' do
+        render
+
+        expect(rendered).to have_no_testid('ai-context-settings')
+      end
+    end
+  end
+
   context 'when restoring a group' do
-    let_it_be(:user) { create(:user) }
     let_it_be_with_reload(:group) { create(:group, owners: user) }
 
     before do
@@ -151,19 +175,16 @@ RSpec.describe 'groups/edit.html.haml', feature_category: :groups_and_projects d
         render
 
         expect(rendered).to render_template('shared/groups_projects/settings/_restore')
-        expect(rendered).not_to have_content('Restore group')
-        expect(rendered).not_to have_button('Restore')
+        expect(rendered).to have_no_content('Restore group')
+        expect(rendered).to have_no_button('Restore')
       end
     end
   end
 
   context 'ip_restriction' do
-    let(:group) { create(:group) }
-    let(:user) { create(:user) }
+    let_it_be(:group) { create(:group, owners: user) }
 
     before do
-      group.add_owner(user)
-
       assign(:group, group)
       allow(view).to receive(:current_user) { user }
     end
@@ -178,7 +199,7 @@ RSpec.describe 'groups/edit.html.haml', feature_category: :groups_and_projects d
           render
 
           expect(rendered).to have_field(:group_disabled_ip_restriction_ranges, disabled: true)
-          expect(rendered).to have_content(s_("RegistrationFeatures|Want to %{feature_title} for free?") % { feature_title: s_('RegistrationFeatures|use this feature') })
+          expect(rendered).to have_content(format(s_("RegistrationFeatures|Want to %{feature_title} for free?"), feature_title: s_('RegistrationFeatures|use this feature')))
           expect(rendered).to have_link(s_('RegistrationFeatures|Registration Features Program'))
         end
       end
@@ -191,9 +212,9 @@ RSpec.describe 'groups/edit.html.haml', feature_category: :groups_and_projects d
         it 'does not render a placeholder input with registration features message' do
           render
 
-          expect(rendered).not_to have_field(:group_disabled_ip_restriction_ranges, disabled: true)
-          expect(rendered).not_to have_content(s_("RegistrationFeatures|Want to %{feature_title} for free?") % { feature_title: s_('RegistrationFeatures|use this feature') })
-          expect(rendered).not_to have_link(s_('RegistrationFeatures|Registration Features Program'))
+          expect(rendered).to have_no_field(:group_disabled_ip_restriction_ranges, disabled: true)
+          expect(rendered).to have_no_content(format(s_("RegistrationFeatures|Want to %{feature_title} for free?"), feature_title: s_('RegistrationFeatures|use this feature')))
+          expect(rendered).to have_no_link(s_('RegistrationFeatures|Registration Features Program'))
         end
       end
     end

@@ -12,6 +12,6 @@ RSpec.shared_examples 'Read-write instance' do |message|
   it 'does not show read-only banner' do
     visit root_dashboard_path
 
-    expect(page).not_to have_content(message)
+    expect(page).to have_no_content(message)
   end
 end

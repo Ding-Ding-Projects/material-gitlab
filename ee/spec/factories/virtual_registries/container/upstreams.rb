@@ -7,7 +7,7 @@ FactoryBot.define do
     sequence(:url) { |n| "https://gitlab.com/container/#{n}" }
     username { 'user' }
     password { 'password' }
-    registries { [association(:virtual_registries_container_registry)] }
+    registries { [association(:virtual_registries_container_registry, **@overrides.slice(:group).compact)] }
     group { registries.first.group }
     cache_validity_hours { 24 }
 

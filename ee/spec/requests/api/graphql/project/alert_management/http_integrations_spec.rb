@@ -167,4 +167,50 @@ RSpec.describe 'getting Alert Management HTTP Integrations', feature_category: :
       it_behaves_like 'GraphQL query with several integrations requested', graphql_query_name: 'alertManagementHttpIntegrations'
     end
   end
+
+  context 'when authenticated with a granular personal access token' do
+    let(:user) { maintainer }
+    let(:boundary_object) { project }
+    let(:params) { { id: global_id_of(active_http_integration) } }
+    let(:fields) { 'nodes { id payloadAttributeMappings { fieldName } payloadAlertFields { label } }' }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', [:read_project, :read_http_integration]
+
+    it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_project do
+      let(:parent_data_path) { %i[project] }
+      let(:field_data_path) { %i[project alert_management_http_integrations] }
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      [:read_project, :read_http_integration] do
+      let(:skipped_data_path) do
+        [:project, :alert_management_http_integrations, :nodes, 0, :payload_attribute_mappings, 0, :field_name]
+      end
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      [:read_project, :read_http_integration] do
+      let(:skipped_data_path) do
+        [:project, :alert_management_http_integrations, :nodes, 0, :payload_alert_fields, 0, :label]
+      end
+    end
+
+    context 'with read_project and read_http_integration' do
+      let(:pat) do
+        create(:granular_pat, user: maintainer, boundary: ::Authz::Boundary.for(project),
+          permissions: [:read_project, :read_http_integration].map do |permission|
+            ::Authz::PermissionGroups::Assignable.preferred_for_permission(permission).name
+          end)
+      end
+
+      it 'returns the integration', :aggregate_failures do
+        request
+
+        expect_graphql_errors_to_be_empty
+        expect(graphql_data_at(:project, :alert_management_http_integrations, :nodes, :id))
+          .to contain_exactly(active_http_integration.to_global_id.to_s)
+      end
+    end
+  end
 end

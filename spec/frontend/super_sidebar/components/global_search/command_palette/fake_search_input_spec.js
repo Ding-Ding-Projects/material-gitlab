@@ -28,17 +28,24 @@ describe('FakeSearchInput', () => {
   });
 
   describe('placeholder', () => {
-    it.each(COMMON_HANDLES)(
-      'should render the placeholder for the %s scope when there is no user input',
-      (scope) => {
+    describe.each(COMMON_HANDLES)('when the scope is %s and there is no user input', (scope) => {
+      beforeEach(() => {
         createComponent({ scope });
-        expect(findSearchScopePlaceholder().text()).toBe(SEARCH_SCOPE_PLACEHOLDER[scope]);
-      },
-    );
+      });
 
-    it('should NOT render the placeholder when there is user input', () => {
-      createComponent({ userInput: 'todo' });
-      expect(findSearchScopePlaceholder().exists()).toBe(false);
+      it('should render the placeholder for the scope', () => {
+        expect(findSearchScopePlaceholder().text()).toBe(SEARCH_SCOPE_PLACEHOLDER[scope]);
+      });
+    });
+
+    describe('when there is user input', () => {
+      beforeEach(() => {
+        createComponent({ userInput: 'todo' });
+      });
+
+      it('should NOT render the placeholder', () => {
+        expect(findSearchScopePlaceholder().exists()).toBe(false);
+      });
     });
   });
 });

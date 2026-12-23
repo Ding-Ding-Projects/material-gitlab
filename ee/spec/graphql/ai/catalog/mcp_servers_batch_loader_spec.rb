@@ -49,6 +49,26 @@ RSpec.describe Ai::Catalog::McpServersBatchLoader, feature_category: :workflow_c
       expect(first_result).to contain_exactly(mcp_server1, mcp_server2)
       expect(second_result).to contain_exactly(mcp_server2)
     end
+
+    it 'does not read the versions it was given from the database again' do
+      recorder = ActiveRecord::QueryRecorder.new do
+        batch_sync { described_class.load_for(agent_version, user) }
+      end
+
+      expect(recorder.log.grep(/FROM "ai_catalog_item_versions"/)).to be_empty
+    end
+
+    context 'when MCP servers are not available for the user' do
+      before do
+        allow(::Ai::Catalog).to receive(:mcp_servers_available?).with(user).and_return(false)
+      end
+
+      it 'returns no MCP servers' do
+        result = batch_sync { described_class.load_for(agent_version, user) }
+
+        expect(result).to eq([])
+      end
+    end
   end
 
   describe '.batch_mcp_servers_for_item_versions' do
@@ -59,6 +79,10 @@ RSpec.describe Ai::Catalog::McpServersBatchLoader, feature_category: :workflow_c
     end
 
     context 'when all given item version ids do not exist in the database' do
+      before do
+        allow(::Ai::Catalog).to receive(:mcp_servers_available?).with(user).and_return(true)
+      end
+
       it 'returns each requested id mapped to an empty array' do
         result = described_class.batch_mcp_servers_for_item_versions([non_existing_record_id], user)
 
@@ -240,6 +264,14 @@ RSpec.describe Ai::Catalog::McpServersBatchLoader, feature_category: :workflow_c
 
         expect(results[agent_version.id]).to eq([])
         expect(results[second_agent_version.id]).to eq([])
+      end
+
+      it 'does not load the item versions' do
+        recorder = ActiveRecord::QueryRecorder.new do
+          described_class.batch_mcp_servers_for_item_versions([agent_version.id], user)
+        end
+
+        expect(recorder.log.grep(/ai_catalog_item_versions|ai_catalog_mcp_servers/)).to be_empty
       end
     end
 

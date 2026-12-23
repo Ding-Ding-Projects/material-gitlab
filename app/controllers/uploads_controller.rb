@@ -3,6 +3,7 @@
 class UploadsController < ApplicationController
   include UploadsActions
   include WorkhorseRequest
+  extend ::Gitlab::Utils::Override
 
   UnknownUploadModelError = Class.new(StandardError)
 
@@ -21,6 +22,18 @@ class UploadsController < ApplicationController
     nil => PersonalSnippet
   }.freeze
 
+  # Models not listed here keep the class-level `groups_and_projects` category.
+  MODEL_FEATURE_CATEGORIES = {
+    "user" => :user_profile,
+    "achievements/achievement" => :user_profile,
+    "personal_snippet" => :source_code_management,
+    nil => :source_code_management,
+    "abuse_report" => :insider_threat,
+    "alert_management_metric_image" => :incident_management,
+    "appearance" => :navigation,
+    "organizations/organization_detail" => :organization
+  }.freeze
+
   rescue_from UnknownUploadModelError, with: :render_404
 
   skip_before_action :authenticate_user!
@@ -36,12 +49,25 @@ class UploadsController < ApplicationController
     MODEL_CLASSES
   end
 
+  def self.model_feature_categories
+    MODEL_FEATURE_CATEGORIES
+  end
+
+  override :feature_category
+  def feature_category
+    self.class.model_feature_categories.fetch(permitted_params[:model], super).to_s
+  end
+
   def uploader_class
     PersonalFileUploader
   end
 
+  def permitted_params
+    params.permit(:id, :secret, :model)
+  end
+
   def find_model
-    upload_model_class.find(params[:id])
+    upload_model_class.find(permitted_params[:id])
   end
 
   def authorized?
@@ -61,9 +87,9 @@ class UploadsController < ApplicationController
     when Appearance
       true
     when Projects::Topic
-      true
+      can?(current_user, :read_topic)
     when ::AlertManagement::MetricImage
-      can?(current_user, :read_alert_management_metric_image, model.alert)
+      can?(current_user, :read_alert_metric_image, model.alert)
     when ::Achievements::Achievement
       true
     when Organizations::OrganizationDetail
@@ -99,19 +125,26 @@ class UploadsController < ApplicationController
 
   def cache_settings
     case model
-    when User, Appearance, Projects::Topic, Achievements::Achievement, Organizations::OrganizationDetail
+    when User, Appearance, Achievements::Achievement, Organizations::OrganizationDetail
       [5.minutes, { public: true, must_revalidate: false }]
+    when Projects::Topic
+      # Shared caches must not serve topic avatars to anonymous users when they can't read topics.
+      if can?(nil, :read_topic)
+        [5.minutes, { public: true, must_revalidate: false }]
+      else
+        [5.minutes, { private: true, must_revalidate: true }]
+      end
     when Project, Group
       [5.minutes, { private: true, must_revalidate: true }]
     end
   end
 
   def secret?
-    params[:secret].present?
+    permitted_params[:secret].present?
   end
 
   def upload_model_class
-    self.class.model_classes[params[:model]] || raise(UnknownUploadModelError)
+    self.class.model_classes[permitted_params[:model]] || raise(UnknownUploadModelError)
   end
 
   def upload_model_class_has_mounts?

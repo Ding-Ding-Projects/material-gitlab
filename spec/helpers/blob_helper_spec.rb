@@ -7,10 +7,13 @@ RSpec.describe BlobHelper, feature_category: :source_code_management do
   include FakeBlobHelpers
   include Devise::Test::ControllerHelpers
 
+  let(:user) { build_stubbed(:user, namespace: build_stubbed(:user_namespace)) }
+  let_it_be_with_reload(:project) { create(:project) } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- repository.root_ref and ignore_revs_file? query Gitaly
+
   describe "#sanitize_svg_data" do
-    let(:input_svg_path) { File.join(Rails.root, 'spec', 'fixtures', 'unsanitized.svg') }
+    let(:input_svg_path) { Rails.root.join('spec/fixtures/unsanitized.svg').to_s }
     let(:data) { File.read(input_svg_path) }
-    let(:expected_svg_path) { File.join(Rails.root, 'spec', 'fixtures', 'sanitized.svg') }
+    let(:expected_svg_path) { Rails.root.join('spec/fixtures/sanitized.svg').to_s }
     let(:expected) { File.read(expected_svg_path) }
 
     it 'retains essential elements' do
@@ -19,15 +22,13 @@ RSpec.describe BlobHelper, feature_category: :source_code_management do
   end
 
   describe "#edit_blob_button" do
-    let(:namespace) { create(:namespace, name: 'gitlab') }
-    let(:project) { create(:project, :repository, namespace: namespace) }
+    let_it_be(:namespace) { create(:namespace, name: 'gitlab') } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- must be persisted to own the repository-backed project
+    let_it_be(:project) { create(:project, :repository, namespace: namespace) } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- needs a real repository (blob_at)
 
     subject(:link) { helper.edit_blob_button(project, 'master', 'README.md') }
 
     before do
-      allow(helper).to receive(:current_user).and_return(nil)
-      allow(helper).to receive(:can?).and_return(true)
-      allow(helper).to receive(:can_collaborate_with_project?).and_return(true)
+      allow(helper).to receive_messages(current_user: nil, can_collaborate_with_project?: true)
     end
 
     it 'does not render edit button when blob is not text' do
@@ -36,7 +37,7 @@ RSpec.describe BlobHelper, feature_category: :source_code_management do
       # RADME.md is not a valid file.
       button = helper.edit_blob_button(project, 'refs/heads/master', 'RADME.md')
 
-      expect(button).to eq(nil)
+      expect(button).to be_nil
     end
 
     it 'uses the passed blob instead retrieve from repository' do
@@ -54,12 +55,13 @@ RSpec.describe BlobHelper, feature_category: :source_code_management do
     it 'returns a link with the passed link_opts on the expected route' do
       link_with_mr = helper.edit_blob_button(project, 'master', 'README.md', link_opts: { mr_id: 10 })
 
-      expect(Capybara.string(link_with_mr).find_link('Edit')[:href]).to eq("/#{project.full_path}/-/edit/master/README.md?mr_id=10")
+      expect(Capybara.string(link_with_mr).find_link('Edit')[:href])
+        .to eq("/#{project.full_path}/-/edit/master/README.md?mr_id=10")
     end
   end
 
   describe "#relative_raw_path" do
-    let_it_be(:project, freeze: false) { create(:project) }
+    let(:project) { build_stubbed(:project) }
 
     before do
       assign(:project, project)
@@ -81,9 +83,8 @@ RSpec.describe BlobHelper, feature_category: :source_code_management do
     end
   end
 
-  context 'viewer related' do
-    let_it_be(:project, freeze: false) { create(:project, lfs_enabled: true) }
-
+  context 'for viewer related helpers' do
+    let(:project) { build_stubbed(:project, lfs_enabled: true) }
     let(:viewer_class) do
       Class.new(BlobViewer::Base) do
         include BlobViewer::ServerSide
@@ -158,7 +159,7 @@ RSpec.describe BlobHelper, feature_category: :source_code_management do
         end
 
         context 'when the viewer is rich' do
-          context 'the blob is rendered as text' do
+          context 'when the blob is rendered as text' do
             let(:blob) { fake_blob(path: 'file.md', size: 2.megabytes) }
 
             it 'includes a "view the source" link' do
@@ -166,7 +167,7 @@ RSpec.describe BlobHelper, feature_category: :source_code_management do
             end
           end
 
-          context 'the blob is not rendered as text' do
+          context 'when the blob is not rendered as text' do
             let(:blob) { fake_blob(path: 'file.pdf', binary: true, size: 2.megabytes) }
 
             it 'does not include a "view the source" link' do
@@ -211,13 +212,13 @@ RSpec.describe BlobHelper, feature_category: :source_code_management do
   end
 
   describe '#ide_edit_path' do
-    let_it_be(:project, freeze: false) { create(:project) }
-    let(:current_user) { create(:user) }
+    let(:project) { build_stubbed(:project) }
+    let(:current_user) { user }
     let(:can_push_code) { true }
 
     before do
-      allow(helper).to receive(:current_user).and_return(current_user)
-      allow(helper).to receive(:can?).and_return(can_push_code)
+      allow(helper).to receive_messages(current_user: current_user)
+      stub_ability(current_user, project, push_code: can_push_code)
     end
 
     around do |example|
@@ -232,39 +233,46 @@ RSpec.describe BlobHelper, feature_category: :source_code_management do
     it 'returns full IDE path' do
       Rails.application.routes.default_url_options[:script_name] = nil
 
-      expect(helper.ide_edit_path(project, "master", "")).to eq("/-/ide/project/#{project.namespace.path}/#{project.path}/edit/master")
+      expect(helper.ide_edit_path(project, "master", ""))
+        .to eq("/-/ide/project/#{project.namespace.path}/#{project.path}/edit/master")
     end
 
     it 'returns full IDE path with second -' do
       Rails.application.routes.default_url_options[:script_name] = nil
 
-      expect(helper.ide_edit_path(project, "testing/slashes", "readme.md")).to eq("/-/ide/project/#{project.namespace.path}/#{project.path}/edit/testing/slashes/-/readme.md")
+      expect(helper.ide_edit_path(project, "testing/slashes", "readme.md"))
+        .to eq("/-/ide/project/#{project.namespace.path}/#{project.path}/edit/testing/slashes/-/readme.md")
     end
 
     it 'returns IDE path without relative_url_root' do
       Rails.application.routes.default_url_options[:script_name] = "/gitlab"
 
-      expect(helper.ide_edit_path(project, "master", "")).to eq("/gitlab/-/ide/project/#{project.namespace.path}/#{project.path}/edit/master")
+      expect(helper.ide_edit_path(project, "master", ""))
+        .to eq("/gitlab/-/ide/project/#{project.namespace.path}/#{project.path}/edit/master")
     end
 
     it 'escapes special characters' do
       Rails.application.routes.default_url_options[:script_name] = nil
 
-      expect(helper.ide_edit_path(project, "testing/#hashes", "readme.md#test")).to eq("/-/ide/project/#{project.full_path}/edit/testing/%23hashes/-/readme.md%23test")
-      expect(helper.ide_edit_path(project, "testing/#hashes", "src#/readme.md#test")).to eq("/-/ide/project/#{project.full_path}/edit/testing/%23hashes/-/src%23/readme.md%23test")
+      expect(helper.ide_edit_path(project, "testing/#hashes", "readme.md#test"))
+        .to eq("/-/ide/project/#{project.full_path}/edit/testing/%23hashes/-/readme.md%23test")
+      expect(helper.ide_edit_path(project, "testing/#hashes", "src#/readme.md#test"))
+        .to eq("/-/ide/project/#{project.full_path}/edit/testing/%23hashes/-/src%23/readme.md%23test")
     end
 
     it 'does not escape "/" character' do
       Rails.application.routes.default_url_options[:script_name] = nil
 
-      expect(helper.ide_edit_path(project, "testing/slashes", "readme.md/")).to eq("/-/ide/project/#{project.namespace.path}/#{project.path}/edit/testing/slashes/-/readme.md/")
+      expect(helper.ide_edit_path(project, "testing/slashes", "readme.md/"))
+        .to eq("/-/ide/project/#{project.namespace.path}/#{project.path}/edit/testing/slashes/-/readme.md/")
     end
 
     context 'when user is not logged in' do
       let(:current_user) { nil }
 
       it 'returns IDE path inside the project' do
-        expect(helper.ide_edit_path(project, "master", "")).to eq("/-/ide/project/#{project.namespace.path}/#{project.path}/edit/master")
+        expect(helper.ide_edit_path(project, "master", ""))
+          .to eq("/-/ide/project/#{project.namespace.path}/#{project.path}/edit/master")
       end
     end
 
@@ -272,60 +280,70 @@ RSpec.describe BlobHelper, feature_category: :source_code_management do
       let(:can_push_code) { false }
 
       it "returns IDE path with the user's fork" do
-        expect(helper.ide_edit_path(project, "master", "")).to eq("/-/ide/project/#{current_user.namespace.full_path}/#{project.path}/edit/master")
+        expect(helper.ide_edit_path(project, "master", ""))
+          .to eq("/-/ide/project/#{current_user.namespace.full_path}/#{project.path}/edit/master")
       end
     end
   end
 
   describe '#ide_merge_request_path' do
-    let_it_be(:project, freeze: false) { create(:project, :repository) }
-    let_it_be(:merge_request) { create(:merge_request, source_project: project) }
+    let_it_be_with_reload(:project) { create(:project, :repository) } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- needs a real repository (default branch)
+
+    let(:merge_request) { build_stubbed(:merge_request, source_project: project) }
 
     it 'returns IDE path for the given MR if MR is not merged' do
-      expect(helper.ide_merge_request_path(merge_request)).to eq("/-/ide/project/#{project.full_path}?merge_request_id=#{merge_request.iid}")
+      expect(helper.ide_merge_request_path(merge_request))
+        .to eq("/-/ide/project/#{project.full_path}?merge_request_id=#{merge_request.iid}")
     end
 
     it 'returns IDE path with file path for the given MR in the same project' do
-      expect(helper.ide_merge_request_path(merge_request, 'path/to/file.rb')).to eq("/-/ide/project/#{project.full_path}/-/path/to/file.rb?merge_request_id=#{merge_request.iid}")
+      expect(helper.ide_merge_request_path(merge_request, 'path/to/file.rb'))
+        .to eq("/-/ide/project/#{project.full_path}/-/path/to/file.rb?merge_request_id=#{merge_request.iid}")
     end
 
     context 'when the MR comes from a fork' do
       include ProjectForksHelper
 
       let_it_be_with_reload(:forked_project) { fork_project(project, nil, repository: true) }
-      let_it_be_with_reload(:merge_request) { create(:merge_request, source_project: forked_project, target_project: project) }
+      let(:merge_request) { build_stubbed(:merge_request, source_project: forked_project, target_project: project) }
 
       it 'returns IDE path for MR in the forked repo with target project included as param' do
         params = { merge_request_id: merge_request.iid, target_project: project.full_path }
         expected_query = params.to_query
 
-        expect(helper.ide_merge_request_path(merge_request)).to eq("/-/ide/project/#{forked_project.full_path}?#{expected_query}")
+        expect(helper.ide_merge_request_path(merge_request))
+          .to eq("/-/ide/project/#{forked_project.full_path}?#{expected_query}")
       end
 
       it 'returns IDE path with file path for MR in the forked repo with target project included as param' do
         params = { merge_request_id: merge_request.iid, target_project: project.full_path }
         expected_query = params.to_query
 
-        expect(helper.ide_merge_request_path(merge_request, 'path/to/file.rb')).to eq("/-/ide/project/#{forked_project.full_path}/-/path/to/file.rb?#{expected_query}")
+        expect(helper.ide_merge_request_path(merge_request, 'path/to/file.rb'))
+          .to eq("/-/ide/project/#{forked_project.full_path}/-/path/to/file.rb?#{expected_query}")
       end
     end
 
     context 'when the MR is merged' do
       let(:current_user) { build(:user) }
-
-      let_it_be(:merge_request) { create(:merge_request, :merged, source_project: project, source_branch: 'testing-1', target_branch: 'feature-1') }
+      let(:merge_request) do
+        build_stubbed(:merge_request, :merged,
+          source_project: project, source_branch: 'testing-1', target_branch: 'feature-1')
+      end
 
       before do
-        allow(helper).to receive(:current_user).and_return(current_user)
-        allow(helper).to receive(:can?).and_return(true)
+        allow(helper).to receive_messages(current_user: current_user)
+        stub_ability(current_user, project, push_code: true)
       end
 
       it 'returns default IDE url with master branch' do
-        expect(helper.ide_merge_request_path(merge_request)).to eq("/-/ide/project/#{project.full_path}/edit/master")
+        expect(helper.ide_merge_request_path(merge_request))
+          .to eq("/-/ide/project/#{project.full_path}/edit/master")
       end
 
       it 'includes file path passed' do
-        expect(helper.ide_merge_request_path(merge_request, 'README.md')).to eq("/-/ide/project/#{project.full_path}/edit/master/-/README.md")
+        expect(helper.ide_merge_request_path(merge_request, 'README.md'))
+          .to eq("/-/ide/project/#{project.full_path}/edit/master/-/README.md")
       end
 
       context 'when target branch exists' do
@@ -334,21 +352,20 @@ RSpec.describe BlobHelper, feature_category: :source_code_management do
         end
 
         it 'returns IDE edit url with the target branch' do
-          expect(helper.ide_merge_request_path(merge_request)).to eq("/-/ide/project/#{project.full_path}/edit/feature-1")
+          expect(helper.ide_merge_request_path(merge_request))
+            .to eq("/-/ide/project/#{project.full_path}/edit/feature-1")
         end
       end
     end
   end
 
   describe '#ide_fork_and_edit_path' do
-    let_it_be(:project, freeze: false) { create(:project) }
-    let_it_be(:user) { create(:user) }
-
+    let(:project) { build_stubbed(:project) }
     let(:current_user) { user }
 
     before do
-      allow(helper).to receive(:current_user).and_return(current_user)
-      allow(helper).to receive(:can?).and_return(true)
+      allow(helper).to receive_messages(current_user: current_user)
+      stub_ability(current_user, project, push_code: true)
     end
 
     it 'returns path to fork the repo with a redirect param to the full IDE path' do
@@ -356,7 +373,8 @@ RSpec.describe BlobHelper, feature_category: :source_code_management do
       params = CGI.unescape(uri.query)
 
       expect(uri.path).to eq("/#{project.namespace.path}/#{project.path}/-/forks")
-      expect(params).to include("continue[to]=/-/ide/project/#{project.namespace.path}/#{project.path}/edit/master")
+      expect(params)
+        .to include("continue[to]=/-/ide/project/#{project.namespace.path}/#{project.path}/edit/master")
       expect(params).to include("continue[notice]=#{edit_in_new_fork_notice}")
       expect(params).to include("continue[notice_now]=#{edit_in_new_fork_notice_now}")
       expect(params).to include("namespace_key=#{current_user.namespace.id}")
@@ -366,7 +384,10 @@ RSpec.describe BlobHelper, feature_category: :source_code_management do
       uri = URI(helper.ide_fork_and_edit_path(project, "master", "", with_notice: false))
 
       expect(uri.path).to eq("/#{project.namespace.path}/#{project.path}/-/forks")
-      expect(CGI.unescape(uri.query)).to eq("continue[to]=/-/ide/project/#{project.namespace.path}/#{project.path}/edit/master&namespace_key=#{current_user.namespace.id}")
+      expected_query = "continue[to]=/-/ide/project/#{project.namespace.path}/#{project.path}/edit/master&" \
+        "namespace_key=#{current_user.namespace.id}"
+
+      expect(CGI.unescape(uri.query)).to eq(expected_query)
     end
 
     context 'when user is not logged in' do
@@ -379,14 +400,11 @@ RSpec.describe BlobHelper, feature_category: :source_code_management do
   end
 
   describe '#fork_and_edit_path' do
-    let_it_be(:project, freeze: false) { create(:project) }
-    let_it_be(:user) { create(:user) }
-
+    let(:project) { build_stubbed(:project) }
     let(:current_user) { user }
 
     before do
       allow(helper).to receive(:current_user).and_return(current_user)
-      allow(helper).to receive(:can?).and_return(true)
     end
 
     it 'returns path to fork the repo with a redirect param to the full edit path' do
@@ -409,7 +427,6 @@ RSpec.describe BlobHelper, feature_category: :source_code_management do
 
   describe '#vue_blob_app_data' do
     let(:blob) { fake_blob(path: 'file.md', size: 2.megabytes) }
-    let(:project) { create(:project) }
     let(:user) { build_stubbed(:user) }
     let(:ref) { 'main' }
 
@@ -419,7 +436,7 @@ RSpec.describe BlobHelper, feature_category: :source_code_management do
     end
 
     context 'when there is no ignore revs file' do
-      let(:repo_double) { instance_double(Repository, ignore_revs_file_blob: nil) }
+      let(:repo_double) { instance_double(Repository, ignore_revs_file?: false) }
 
       before do
         allow(project).to receive(:repository).and_return(repo_double)
@@ -435,8 +452,7 @@ RSpec.describe BlobHelper, feature_category: :source_code_management do
     end
 
     context 'when there is an ignore revs file' do
-      let(:ignore_revs_blob) { fake_blob(path: '.git-blame-ignore-revs') }
-      let(:repo_double) { instance_double(Repository, ignore_revs_file_blob: ignore_revs_blob) }
+      let(:repo_double) { instance_double(Repository, ignore_revs_file?: true) }
 
       before do
         allow(project).to receive(:repository).and_return(repo_double)
@@ -469,8 +485,7 @@ RSpec.describe BlobHelper, feature_category: :source_code_management do
       let_it_be(:user) { build_stubbed(:user) }
 
       before do
-        allow(Ability).to receive(:allowed?).and_call_original
-        allow(Ability).to receive(:allowed?).with(user, :download_code, project).and_return(true)
+        stub_ability(user, project, download_code: true)
       end
 
       it 'returns true for `can_download_code` value' do
@@ -489,8 +504,7 @@ RSpec.describe BlobHelper, feature_category: :source_code_management do
     let(:id) { "#{ref}/#{blob.path}" }
 
     before do
-      allow(helper).to receive(:current_user).and_return(user)
-      allow(helper).to receive(:selected_branch).and_return(ref)
+      allow(helper).to receive_messages(current_user: user, selected_branch: ref)
       allow(user).to receive(:namespace).and_return(build_stubbed(:namespace, owner: user))
     end
 
@@ -498,11 +512,10 @@ RSpec.describe BlobHelper, feature_category: :source_code_management do
       let(:project_presenter) { instance_double(ProjectPresenter) }
 
       before do
-        allow(helper).to receive(:can?).with(user, :push_code, project).and_return(true)
-        allow(helper).to receive(:can?).with(user, :create_merge_request_in, project).and_return(true)
-        allow(project).to receive(:present).and_return(project_presenter)
+        stub_ability(user, project, push_code: true, create_merge_request_in: true)
         allow(project_presenter).to receive(:can_current_user_push_to_branch?).with(ref).and_return(true)
-        allow(project).to receive(:empty_repo?).and_return(false)
+        allow(project).to receive_messages(present: project_presenter, empty_repo?: false)
+        allow(helper).to receive(:on_editable_commit?).and_return(false)
         allow(blob).to receive(:stored_externally?).and_return(false)
         allow(project).to receive(:branch_allows_collaboration?).with(user, ref).and_return(false)
         assign(:last_commit_sha, '782426692977b2cedb4452ee6501a404410f9b00')
@@ -527,9 +540,16 @@ RSpec.describe BlobHelper, feature_category: :source_code_management do
         })
       end
 
+      it 'returns can_push_to_branch false at a commit SHA' do
+        allow(helper).to receive(:on_editable_commit?).with(project, ref).and_return(true)
+
+        expect(helper.edit_blob_app_data(project, id, blob, ref, "update"))
+          .to include(can_push_to_branch: 'false', can_push_code: 'true')
+      end
+
       it 'returns upstream project when user has push_code permission despite having a fork' do
         fork_project = build_stubbed(:project, id: 999)
-        allow(user).to receive(:fork_of).with(project).and_return(fork_project)
+        allow(user.namespace).to receive(:find_fork_of).with(project).and_return(fork_project)
         allow(project_presenter).to receive(:can_current_user_push_to_branch?).with(ref).and_return(false)
 
         app_data = helper.edit_blob_app_data(project, id, blob, ref, "update")
@@ -554,15 +574,18 @@ RSpec.describe BlobHelper, feature_category: :source_code_management do
         })
 
         expect(app_data).not_to have_key(:next_fork_branch_name)
+        expect(app_data).not_to have_key(:fork_start_project_id)
       end
 
       it 'returns data related to update action in a forked project when user lacks push_code' do
         fork_project = build_stubbed(:project, id: 999)
         fork_repository = instance_double(Repository, next_branch: 'patch-1')
-        allow(user).to receive(:fork_of).with(project).and_return(fork_project)
-        allow(fork_project).to receive(:repository).and_return(fork_repository)
-        allow(fork_project).to receive(:full_path).and_return('user/fork-project')
-        allow(helper).to receive(:can?).with(user, :push_code, project).and_return(false)
+        allow(user.namespace).to receive(:find_fork_of).with(project).and_return(fork_project)
+        allow(fork_project).to receive_messages(repository: fork_repository, full_path: 'user/fork-project')
+        lineage = instance_double(Projects::Forks::Lineage)
+        allow(Projects::Forks::Lineage).to receive(:new).with(fork_project).and_return(lineage)
+        allow(lineage).to receive(:forked_from?).with(project).and_return(true)
+        stub_ability(user, project, push_code: false)
         allow(project_presenter).to receive(:can_current_user_push_to_branch?).with(ref).and_return(false)
 
         app_data = helper.edit_blob_app_data(project, id, blob, ref, "update")
@@ -573,8 +596,26 @@ RSpec.describe BlobHelper, feature_category: :source_code_management do
           can_push_to_branch: 'false',
           target_project_id: 999,
           target_project_path: 'user/fork-project',
-          next_fork_branch_name: 'patch-1'
+          next_fork_branch_name: 'patch-1',
+          fork_start_project_id: project.id
         })
+      end
+
+      it 'omits fork_start_project_id when the fork was not forked directly from the project' do
+        fork_project = build_stubbed(:project, id: 999)
+        fork_repository = instance_double(Repository, next_branch: 'patch-1')
+        allow(user.namespace).to receive(:find_fork_of).with(project).and_return(fork_project)
+        allow(fork_project).to receive_messages(repository: fork_repository, full_path: 'user/fork-project')
+        lineage = instance_double(Projects::Forks::Lineage)
+        allow(Projects::Forks::Lineage).to receive(:new).with(fork_project).and_return(lineage)
+        allow(lineage).to receive(:forked_from?).with(project).and_return(false)
+        stub_ability(user, project, push_code: false)
+        allow(project_presenter).to receive(:can_current_user_push_to_branch?).with(ref).and_return(false)
+
+        app_data = helper.edit_blob_app_data(project, id, blob, ref, "update")
+
+        expect(app_data).to include(target_project_id: 999, next_fork_branch_name: 'patch-1')
+        expect(app_data).not_to have_key(:fork_start_project_id)
       end
 
       context 'when maintainer has fork and default branch is fully protected' do
@@ -582,9 +623,8 @@ RSpec.describe BlobHelper, feature_category: :source_code_management do
         let(:fork_repository) { instance_double(Repository, next_branch: 'patch-1') }
 
         before do
-          allow(user).to receive(:fork_of).with(project).and_return(fork_project)
-          allow(fork_project).to receive(:repository).and_return(fork_repository)
-          allow(fork_project).to receive(:full_path).and_return('user/fork-project')
+          allow(user.namespace).to receive(:find_fork_of).with(project).and_return(fork_project)
+          allow(fork_project).to receive_messages(repository: fork_repository, full_path: 'user/fork-project')
           allow(project_presenter).to receive(:can_current_user_push_to_branch?).with(ref).and_return(false)
         end
 
@@ -661,8 +701,7 @@ RSpec.describe BlobHelper, feature_category: :source_code_management do
 
     context 'when user cannot push code' do
       it 'returns false for push permissions' do
-        allow(helper).to receive(:can?).with(user, :create_merge_request_in, project).and_return(false)
-        allow(helper).to receive(:can?).with(user, :push_code, project).and_return(false)
+        stub_ability(user, project, create_merge_request_in: false, push_code: false)
         expect(helper.edit_blob_app_data(project, id, blob, ref, "update")).to include(
           can_push_code: 'false'
         )
@@ -672,8 +711,7 @@ RSpec.describe BlobHelper, feature_category: :source_code_management do
     context 'when user cannot push to branch' do
       it 'returns false for branch push permissions' do
         project_presenter = instance_double(ProjectPresenter)
-        allow(helper).to receive(:can?).with(user, :create_merge_request_in, project).and_return(false)
-        allow(helper).to receive(:can?).with(user, :push_code, project).and_return(false)
+        stub_ability(user, project, create_merge_request_in: false, push_code: false)
         allow(project).to receive(:present).and_return(project_presenter)
         allow(project_presenter).to receive(:can_current_user_push_to_branch?).with(ref).and_return(false)
 
@@ -693,7 +731,7 @@ RSpec.describe BlobHelper, feature_category: :source_code_management do
       end
     end
 
-    context 'branch collaboration' do
+    context 'for branch collaboration' do
       it 'returns true when branch allows collaboration' do
         allow(project).to receive(:branch_allows_collaboration?).with(user, ref).and_return(true)
 
@@ -751,15 +789,15 @@ RSpec.describe BlobHelper, feature_category: :source_code_management do
 
         it 'returns fork project id when user has forked the project' do
           fork_project = build_stubbed(:project, id: 999)
-          allow(user).to receive(:fork_of).with(project).and_return(fork_project)
+          allow(user.namespace).to receive(:find_fork_of).with(project).and_return(fork_project)
 
           fork_id = helper.send(:edit_blob_fork_project_id, project, ref)
 
           expect(fork_id).to eq(999)
         end
 
-        it 'returns nil when current_user.fork_of returns nil' do
-          allow(user).to receive(:fork_of).with(project).and_return(nil)
+        it 'returns nil when the user has no fork of the project' do
+          allow(user.namespace).to receive(:find_fork_of).with(project).and_return(nil)
 
           fork_id = helper.send(:edit_blob_fork_project_id, project, ref)
 
@@ -798,7 +836,7 @@ RSpec.describe BlobHelper, feature_category: :source_code_management do
         context 'when user has forked the project' do
           it 'returns the fork project id from the fork object' do
             fork_project = build_stubbed(:project, id: 999)
-            allow(user).to receive(:fork_of).with(project).and_return(fork_project)
+            allow(user.namespace).to receive(:find_fork_of).with(project).and_return(fork_project)
 
             fork = helper.send(:edit_blob_fork_project, project)
 
@@ -807,8 +845,8 @@ RSpec.describe BlobHelper, feature_category: :source_code_management do
         end
 
         context 'when user has not forked the project' do
-          it 'returns nil when current_user.fork_of returns nil' do
-            allow(user).to receive(:fork_of).with(project).and_return(nil)
+          it 'returns nil when the user has no fork of the project' do
+            allow(user.namespace).to receive(:find_fork_of).with(project).and_return(nil)
 
             fork = helper.send(:edit_blob_fork_project, project)
 
@@ -818,7 +856,7 @@ RSpec.describe BlobHelper, feature_category: :source_code_management do
 
         context 'when user has namespace but has not forked the project' do
           before do
-            allow(user).to receive(:fork_of).with(project).and_return(nil)
+            allow(user.namespace).to receive(:find_fork_of).with(project).and_return(nil)
           end
 
           it 'returns nil' do
@@ -860,7 +898,7 @@ RSpec.describe BlobHelper, feature_category: :source_code_management do
           it 'returns the fork project path' do
             fork_project = build_stubbed(:project, id: 999)
             allow(fork_project).to receive(:full_path).and_return('user/forked-project')
-            allow(user).to receive(:fork_of).with(project).and_return(fork_project)
+            allow(user.namespace).to receive(:find_fork_of).with(project).and_return(fork_project)
 
             path = helper.send(:edit_blob_fork_project_path, project)
 
@@ -870,7 +908,7 @@ RSpec.describe BlobHelper, feature_category: :source_code_management do
 
         context 'when user has not forked the project' do
           before do
-            allow(user).to receive(:fork_of).with(project).and_return(nil)
+            allow(user.namespace).to receive(:find_fork_of).with(project).and_return(nil)
           end
 
           it 'returns nil' do
@@ -895,6 +933,35 @@ RSpec.describe BlobHelper, feature_category: :source_code_management do
     end
   end
 
+  describe '#open_raw_blob_button' do
+    let(:project) { build_stubbed(:project) }
+    let(:blob) { fake_blob(path: 'README.md') }
+    let(:raw_path) { '/group/project/-/raw/main/README.md' }
+
+    subject(:button) { helper.open_raw_blob_button(blob) }
+
+    before do
+      allow(helper).to receive(:blob_raw_path).and_return(raw_path)
+    end
+
+    it 'renders a button with a tooltip that opens the raw file in a new tab' do
+      expect(button).to have_css(
+        %(a.has-tooltip[href="#{raw_path}"][target="_blank"][rel~="noopener"][title="Open raw"])
+      )
+      expect(button).to have_no_css('[data-container]')
+    end
+
+    where(property: %i[empty? binary? stored_externally?])
+
+    with_them do
+      it 'returns nil' do
+        allow(blob).to receive(property).and_return(true)
+
+        expect(button).to be_nil
+      end
+    end
+  end
+
   describe "#copy_blob_source_button" do
     let(:project) { build_stubbed(:project) }
 
@@ -907,7 +974,9 @@ RSpec.describe BlobHelper, feature_category: :source_code_management do
         button_html = helper.copy_blob_source_button(blob)
 
         expect(button_html).to include('<span class="btn-group has-tooltip js-copy-blob-source-btn-tooltip"')
-        expect(button_html).to include('<button class="gl-button btn btn-icon btn-md btn-default btn-default-tertiary js-copy-blob-source-btn"')
+        expect(button_html).to include(
+          '<button class="gl-button btn btn-icon btn-md btn-default btn-default-tertiary js-copy-blob-source-btn"'
+        )
       end
     end
 
@@ -921,28 +990,88 @@ RSpec.describe BlobHelper, feature_category: :source_code_management do
     end
   end
 
-  describe '#edit_fork_button_tag' do
-    let_it_be(:project, freeze: false) { create(:project) }
-    let_it_be(:user) { create(:user) }
+  describe '#contribution_options' do
+    let(:project) { build_stubbed(:project) }
 
+    subject(:options) { helper.contribution_options(project) }
+
+    before do
+      allow(helper).to receive_messages(current_user: user, merge_request_source_project_for_project: nil)
+    end
+
+    context 'when the user can create issues' do
+      before do
+        stub_ability(user, project, create_issue: true)
+      end
+
+      it 'includes a "submit an issue" link' do
+        expect(options).to include(/submit an issue/)
+      end
+    end
+
+    context 'when the user cannot create issues' do
+      before do
+        stub_ability(user, project, create_issue: false)
+      end
+
+      it 'does not include a "submit an issue" link' do
+        expect(options).not_to include(/submit an issue/)
+      end
+    end
+  end
+
+  describe '#edit_button_tag' do
+    let(:project) { build_stubbed(:project) }
+    let(:blob) { fake_blob }
+
+    subject(:button) { helper.edit_button_tag(blob, 'common-class', 'Edit', '/edit/path', project, 'master') }
+
+    before do
+      allow(helper).to receive_messages(current_user: user, on_top_of_branch?: true, can_modify_blob?: false)
+    end
+
+    context 'when the user can fork and create merge requests' do
+      before do
+        stub_ability(user, project, fork_project: true, create_merge_request_in: true)
+      end
+
+      it 'renders the edit fork button' do
+        expect(button).to have_button('Edit', class: 'js-edit-blob-link-fork-toggler')
+      end
+    end
+
+    context 'when the user cannot create merge requests' do
+      before do
+        stub_ability(user, project, fork_project: true, create_merge_request_in: false)
+      end
+
+      it 'renders no button' do
+        expect(button).to be_nil
+      end
+    end
+  end
+
+  describe '#edit_fork_button_tag' do
+    let(:project) { build_stubbed(:project) }
     let(:current_user) { user }
 
     before do
       allow(helper).to receive(:current_user).and_return(current_user)
-      allow(helper).to receive(:can?).and_return(true)
     end
 
     it 'renders the edit fork button' do
       rendered_button = helper.edit_fork_button_tag('common-class', project, 'Edit Fork', { param_key: 'param_value' })
 
-      expect(rendered_button).to have_selector('button.gl-button.btn.btn-md.btn-confirm.common-class.js-edit-blob-link-fork-toggler', text: 'Edit Fork')
-      expect(rendered_button).to have_selector('button[data-action="edit"]')
+      expect(rendered_button).to have_button(
+        'Edit Fork',
+        class: %w[gl-button btn btn-md btn-confirm common-class js-edit-blob-link-fork-toggler]
+      )
+      expect(rendered_button).to have_css('button[data-action="edit"]')
     end
   end
 
   describe '#vue_blob_header_app_data' do
-    let_it_be(:project, freeze: false) { create(:project) }
-    let_it_be(:blob, freeze: false) { fake_blob(path: 'README.md') }
+    let(:blob) { fake_blob(path: 'README.md') }
     let(:ref) { 'feature' }
     let(:ref_type) { :branch }
     let(:breadcrumb_data) { { title: 'README.md', 'is-last': true } }
@@ -953,8 +1082,7 @@ RSpec.describe BlobHelper, feature_category: :source_code_management do
       assign(:project, project)
       assign(:ref, ref)
       assign(:ref_type, ref_type)
-      allow(helper).to receive(:breadcrumb_data_attributes).and_return(breadcrumb_data)
-      allow(helper).to receive(:show_xcode_link?).and_return(true)
+      allow(helper).to receive_messages(breadcrumb_data_attributes: breadcrumb_data, show_xcode_link?: true)
       allow(helper).to receive(:xcode_uri_to_repo).with(project).and_return('xcode://example.com/project.git')
     end
 
@@ -975,12 +1103,25 @@ RSpec.describe BlobHelper, feature_category: :source_code_management do
         ssh_url: ssh_clone_url_to_repo(project),
         http_url: http_clone_url_to_repo(project),
         xcode_url: 'xcode://example.com/project.git',
-        download_links: helper.send(:archive_download_links, project, ref, "#{project.path}-#{ref.tr('/', '-')}", ref_type).to_json,
-        web_ide_button_options: helper.web_ide_button_data({ blob: blob }).merge(helper.fork_modal_options(project, blob)).to_json,
-        web_ide_button_default_branch: project.default_branch_or_main,
+        download_links: helper.send(
+          :archive_download_links, project, ref, "#{project.path}-#{ref.tr('/', '-')}", ref_type
+        ).to_json,
+        web_ide_button_options: helper.repository_header_web_ide_button_options(blob),
         show_no_ssh_key_message: '',
         user_settings_ssh_keys_path: user_settings_ssh_keys_path
       })
+    end
+
+    it 'includes the custom Code dropdown clients' do
+      stub_application_setting(code_dropdown_custom_clients: [
+        { 'name' => 'VSCodium', 'http_url_template' => 'vscodium://vscode.git/clone?url={url}' }
+      ])
+
+      parsed = Gitlab::Json::SafeParser.parse(
+        helper.vue_blob_header_app_data(project, blob, ref)[:custom_code_dropdown_clients]
+      )
+
+      expect(parsed.pluck('name')).to eq(['VSCodium'])
     end
 
     context 'when SSH is disabled' do

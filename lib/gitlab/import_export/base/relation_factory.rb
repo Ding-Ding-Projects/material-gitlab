@@ -9,7 +9,9 @@ module Gitlab
 
         IMPORTED_OBJECT_MAX_RETRIES = 5
 
-        OVERRIDES = { user_contributions: :user, merge_schedule: 'MergeRequests::MergeSchedule', merge_data: 'MergeRequests::MergeData' }.freeze
+        CUSTOM_EMOJI_NAMES_CACHE_KEY = 'bulk_imports/custom_emoji_names/%{importable_class}/%{importable_id}'
+
+        OVERRIDES = { user_contributions: :user, merge_schedule: 'MergeRequests::MergeSchedule' }.freeze
         EXISTING_OBJECT_RELATIONS = %i[].freeze
 
         # This represents all relations that have unique key on `project_id` or `group_id`
@@ -34,7 +36,7 @@ module Gitlab
 
         TOKEN_RESET_MODELS = %i[Project Namespace Group Ci::Trigger Ci::Build Ci::Runner ProjectHook ErrorTracking::ProjectErrorTrackingSetting].freeze
 
-        attr_reader :relation_name, :relation_hash, :importable
+        attr_reader :relation_name, :relation_index, :relation_hash, :importable
 
         def self.create(*args, **kwargs)
           new(*args, **kwargs).create
@@ -171,7 +173,9 @@ module Gitlab
         end
 
         def remove_encrypted_attributes!
-          return unless relation_class.respond_to?(:attr_encrypted_encrypted_attributes) && relation_class.attr_encrypted_encrypted_attributes.any?
+          unless relation_class.respond_to?(:attr_encrypted_encrypted_attributes) && relation_class.attr_encrypted_encrypted_attributes.any?
+            return
+          end
 
           relation_class.attr_encrypted_encrypted_attributes.each_key do |key|
             @relation_hash[key.to_s] = nil
@@ -191,13 +195,9 @@ module Gitlab
         end
 
         def imported_object
-          if existing_or_new_object.respond_to?(:importing)
-            existing_or_new_object.importing = true
-          end
+          existing_or_new_object.importing = true if existing_or_new_object.respond_to?(:importing)
 
-          if existing_or_new_object.respond_to?(:imported_from)
-            existing_or_new_object.imported_from = @import_source
-          end
+          existing_or_new_object.imported_from = @import_source if existing_or_new_object.respond_to?(:imported_from)
 
           if @original_users_map.is_a?(Hash) && @original_user.present?
             @original_users_map[existing_or_new_object] = @original_user
@@ -275,7 +275,10 @@ module Gitlab
               hash['group'] = @importable.group
             end
 
-            hash[importable_class_name] = @importable if relation_class.reflect_on_association(importable_class_name.to_sym)
+            if relation_class.reflect_on_association(importable_class_name.to_sym)
+              hash[importable_class_name] = @importable
+            end
+
             hash.delete(importable_column_name)
           end
 
@@ -289,6 +292,47 @@ module Gitlab
 
           setup_merge_request_note
           setup_diff_note
+        end
+
+        def setup_award_emoji
+          return if valid_award_emoji_name?(@relation_hash['name'])
+
+          @relation_hash = {}
+        end
+
+        def valid_award_emoji_name?(name)
+          name = name.to_s
+
+          return true if TanukiEmoji.find_by_alpha_code(name)
+
+          destination_custom_emoji_names.include?(name)
+        end
+
+        def destination_custom_emoji_names
+          group = award_emoji_destination_group
+          return [] unless group
+
+          cache_key = format(
+            CUSTOM_EMOJI_NAMES_CACHE_KEY,
+            importable_class: importable_class_name, importable_id: @importable.id
+          )
+
+          Gitlab::SafeRequestStore.fetch(cache_key) do
+            cached = Gitlab::Cache::Import::Caching.read(cache_key)
+
+            if cached.nil?
+              custom_emoji_names = Groups::CustomEmojiFinder.new(group, { include_ancestor_groups: true })
+                .execute.pluck(:name)
+
+              cached = Gitlab::Cache::Import::Caching.write(cache_key, Gitlab::Json.dump(custom_emoji_names))
+            end
+
+            Gitlab::Json::SafeParser.parse(cached)
+          end
+        end
+
+        def award_emoji_destination_group
+          nil
         end
 
         def setup_merge_request_note
@@ -365,10 +409,7 @@ module Gitlab
           author = @relation_hash.delete('author')
 
           unless @members_mapper.include?(old_author_id)
-            @relation_hash['note'] = "%{note}\n\n %{missing_author_note}" % {
-              note: @relation_hash['note'].presence || '*Blank note*',
-              missing_author_note: missing_author_note(@relation_hash['updated_at'], author['name'])
-            }
+            @relation_hash['note'] = format("%{note}\n\n %{missing_author_note}", note: @relation_hash['note'].presence || '*Blank note*', missing_author_note: missing_author_note(@relation_hash['updated_at'], author['name']))
           end
         end
 

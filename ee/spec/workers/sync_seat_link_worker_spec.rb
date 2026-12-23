@@ -2,10 +2,12 @@
 
 require 'spec_helper'
 
-RSpec.describe SyncSeatLinkWorker, type: :worker, feature_category: :plan_provisioning do
+RSpec.describe SyncSeatLinkWorker, feature_category: :plan_provisioning do
+  subject(:worker) { described_class.new }
+
   describe '#perform' do
     context 'when current, paid license is active' do
-      let(:utc_time) { Time.utc(2020, 3, 12, 12, 00) }
+      let(:utc_time) { Time.utc(2020, 3, 12, 12, 0) }
 
       before do
         # Setting the date as 12th March 2020 12:00 UTC for tests and creating new license
@@ -23,7 +25,7 @@ RSpec.describe SyncSeatLinkWorker, type: :worker, feature_category: :plan_provis
 
       it 'executes the SyncSeatLinkRequestWorker with expected params' do
         travel_to(utc_time) do
-          subject.perform
+          worker.perform
 
           expect(SyncSeatLinkRequestWorker).to have_received(:perform_async)
             .with(
@@ -45,7 +47,7 @@ RSpec.describe SyncSeatLinkWorker, type: :worker, feature_category: :plan_provis
           travel_to(utc_time) do
             expect(Date.current.to_s).to eql('2020-03-13')
 
-            subject.perform
+            worker.perform
 
             # Time.iso8601('2020-03-12T13:00:00+13:00') == Time.iso8601('2020-03-12T00:00:00Z')
             expect(SyncSeatLinkRequestWorker).to have_received(:perform_async)
@@ -68,7 +70,7 @@ RSpec.describe SyncSeatLinkWorker, type: :worker, feature_category: :plan_provis
             travel_to(utc_time.beginning_of_day) do
               expect(Date.current.to_s).to eql('2020-03-11')
 
-              subject.perform
+              worker.perform
 
               # Time.iso8601('2020-03-11T18:00:00-06:00') == Time.iso8601('2020-03-12T00:00:00Z')
               expect(SyncSeatLinkRequestWorker).to have_received(:perform_async)
@@ -89,7 +91,7 @@ RSpec.describe SyncSeatLinkWorker, type: :worker, feature_category: :plan_provis
       it 'does not execute the SyncSeatLinkRequestWorker' do
         expect(SyncSeatLinkRequestWorker).not_to receive(:perform_async)
 
-        subject.perform
+        worker.perform
       end
     end
 
@@ -97,7 +99,7 @@ RSpec.describe SyncSeatLinkWorker, type: :worker, feature_category: :plan_provis
       it 'executes the SyncSeatLinkRequestWorker' do
         expect(SyncSeatLinkRequestWorker).to receive(:perform_async).and_return(true)
 
-        subject.perform
+        worker.perform
       end
     end
 

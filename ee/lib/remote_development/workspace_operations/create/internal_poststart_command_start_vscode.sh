@@ -18,6 +18,7 @@ exec 1>>"${LOG_FILE}" 2>&1
 # #
 # # It uses the following environment variables
 # # $GL_TOOLS_DIR - directory where the tools are copied.
+# # $GL_VSCODE_HOST - host the server binds to. defaults to "0.0.0.0".
 # # $GL_VSCODE_LOG_LEVEL - log level for the server. defaults to "info".
 # # $GL_VSCODE_PORT - port on which the server is exposed. defaults to "60001".
 # # $GL_VSCODE_IGNORE_VERSION_MISMATCH - if set to true, the server works even when server and WebIDE versions do not match.
@@ -41,6 +42,11 @@ fi
 if [ -z "${GL_VSCODE_PORT}" ]; then
   GL_VSCODE_PORT="60001"
   echo "$(date -Iseconds): Setting default GL_VSCODE_PORT=${GL_VSCODE_PORT}"
+fi
+
+if [ -z "${GL_VSCODE_HOST}" ]; then
+  GL_VSCODE_HOST="0.0.0.0"
+  echo "$(date -Iseconds): Setting default GL_VSCODE_HOST=${GL_VSCODE_HOST}"
 fi
 
 if [ -z "${GL_VSCODE_EXTENSION_MARKETPLACE_SERVICE_URL}" ]; then
@@ -80,8 +86,6 @@ fi
 echo "$(date -Iseconds): Contents of ${PRODUCT_JSON_FILE} are: "
 cat "${PRODUCT_JSON_FILE}"
 echo
-
-GL_VSCODE_HOST="0.0.0.0"
 
 echo "$(date -Iseconds): Starting server for the editor with:"
 echo "$(date -Iseconds): - Host: ${GL_VSCODE_HOST}"

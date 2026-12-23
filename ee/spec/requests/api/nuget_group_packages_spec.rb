@@ -10,7 +10,7 @@ RSpec.describe API::NugetGroupPackages, feature_category: :package_registry do
   let_it_be(:project) { create(:project, group: group) }
   let_it_be(:package_name) { 'Dummy.Package' }
   let_it_be(:package) do
-    create(:nuget_package, :with_symbol_package, project: project, name: package_name)
+    create(:nuget_package, :with_symbol_package, project: project, name: package_name, without_package_files: true)
   end
 
   let_it_be(:version) { package.version }
@@ -33,7 +33,9 @@ RSpec.describe API::NugetGroupPackages, feature_category: :package_registry do
 
   describe 'GET /api/v4/groups/:id/-/packages/nuget/metadata/*package_name/index' do
     let_it_be(:packages) do
-      create_list(:nuget_package, 5, :with_metadatum, name: package_name, project: project)
+      create_list(
+        :nuget_package, 5, :with_metadatum, name: package_name, project: project, without_package_files: true
+      )
     end
 
     let(:url) { "/groups/#{group.id}/-/packages/nuget/metadata/#{package_name}/index.json" }

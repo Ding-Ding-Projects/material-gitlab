@@ -18,7 +18,7 @@ module API
 
         resource 'registered-models' do
           desc 'Creates a Registered Model.' do
-            success Entities::Ml::Mlflow::RegisteredModel
+            success Entities::Ml::Mlflow::GetRegisteredModel
             detail 'MLFlow Registered Models map to GitLab Models. https://mlflow.org/docs/2.19.0/rest-api.html#create-registeredmodel'
             tags ['mlops']
           end
@@ -26,13 +26,19 @@ module API
           route_setting :model_registry, write: true
           params do
             requires :name, type: String,
-              desc: 'Register models under this name.'
+              desc: 'Name of the registered model.'
             optional :description, type: String,
-              desc: 'Optional description for registered model.'
-            optional :tags, type: Array, desc: 'Additional metadata for registered model.'
+              desc: 'Description of the registered model.'
+            optional :tags, type: Array, object_elements: true,
+              desc: 'Additional metadata for the registered model.' do
+              requires :key, type: String, not_empty: true, desc: 'Name of the tag.'
+              optional :value, type: String, desc: 'Value of the tag.'
+            end
           end
           route_setting :authorization, permissions: :create_ml_model, boundary_type: :project
           post 'create', urgency: :low do
+            check_tags_limit!
+
             service_result = ::Ml::CreateModelService.new(
               user_project,
               params[:name],
@@ -43,15 +49,13 @@ module API
 
             resource_already_exists! unless service_result.success?
 
-            present service_result.payload,
-              with: Entities::Ml::Mlflow::RegisteredModel,
-              root: :registered_model
+            present service_result.payload, with: Entities::Ml::Mlflow::GetRegisteredModel
           rescue ActiveRecord::RecordInvalid
             resource_already_exists!
           end
 
           desc 'Fetch a Registered Model by Name' do
-            success Entities::Ml::Mlflow::RegisteredModel
+            success Entities::Ml::Mlflow::GetRegisteredModel
             detail 'https://www.mlflow.org/docs/2.19.0/rest-api.html#get-registeredmodel'
             tags ['mlops']
           end
@@ -59,16 +63,19 @@ module API
             # The name param is actually required, however it is listed as optional here
             # we can send a custom error response required by MLFlow
             optional :name, type: String, default: '',
-              desc: 'Registered model unique name identifier, in reference to the project'
+              desc: 'Name of the registered model.'
           end
           route_setting :authorization, permissions: :read_ml_model, boundary_type: :project
           get 'get', urgency: :low do
-            present find_model(user_project, params[:name]), with: Entities::Ml::Mlflow::RegisteredModel,
-              root: :registered_model
+            model = find_model(user_project, params[:name])
+            latest_version_only = bounded_list_responses?
+            preload_registered_models(model, latest_version_only: latest_version_only)
+
+            present model, with: Entities::Ml::Mlflow::GetRegisteredModel, latest_version_only: latest_version_only
           end
 
           desc 'Update a Registered Model by Name' do
-            success Entities::Ml::Mlflow::RegisteredModel
+            success Entities::Ml::Mlflow::GetRegisteredModel
             detail 'https://mlflow.org/docs/2.19.0/rest-api.html#update-registeredmodel'
             tags ['mlops']
           end
@@ -78,20 +85,22 @@ module API
             # The name param is actually required, however it is listed as optional here
             # we can send a custom error response required by MLFlow
             optional :name, type: String,
-              desc: 'Registered model unique name identifier, in reference to the project'
+              desc: 'Name of the registered model.'
             optional :description, type: String,
-              desc: 'Optional description for registered model.'
+              desc: 'Description of the registered model.'
           end
           route_setting :authorization, permissions: :update_ml_model, boundary_type: :project
           patch 'update', urgency: :low do
-            present ::Ml::UpdateModelService.new(
-              find_model(user_project, params[:name]), params[:description]
-            ).execute.payload,
-              with: Entities::Ml::Mlflow::RegisteredModel, root: :registered_model
+            model = ::Ml::UpdateModelService.new(find_model(user_project, params[:name]), params[:description])
+              .execute.payload
+            latest_version_only = bounded_list_responses?
+            preload_registered_models(model, latest_version_only: latest_version_only)
+
+            present model, with: Entities::Ml::Mlflow::GetRegisteredModel, latest_version_only: latest_version_only
           end
 
           desc 'Fetch the latest Model Version for the given Registered Model Name' do
-            success Entities::Ml::Mlflow::ModelVersion
+            success Entities::Ml::Mlflow::GetLatestVersions
             detail 'https://mlflow.org/docs/2.19.0/rest-api.html#get-latest-modelversions'
             tags ['mlops']
           end
@@ -99,14 +108,13 @@ module API
             # The name param is actually required, however it is listed as optional here
             # we can send a custom error response required by MLFlow
             optional :name, type: String,
-              desc: 'Registered model unique name identifier, in reference to the project'
+              desc: 'Name of the registered model.'
           end
           route_setting :authorization, permissions: :read_ml_model, boundary_type: :project
           post 'get-latest-versions', urgency: :low do
             model = find_model(user_project, params[:name])
 
-            present [model.latest_version], with: Entities::Ml::Mlflow::ModelVersion,
-              root: :model_versions
+            present({ model_versions: [model.latest_version] }, with: Entities::Ml::Mlflow::GetLatestVersions)
           end
 
           desc 'Delete a Registered Model by Name' do
@@ -120,7 +128,7 @@ module API
             # The name param is actually required, however it is listed as optional here
             # we can send a custom error response required by MLFlow
             optional :name, type: String,
-              desc: 'Registered model unique name identifier, in reference to the project'
+              desc: 'Name of the registered model.'
           end
           route_setting :authorization, permissions: :delete_ml_model, boundary_type: :project
           delete 'delete', urgency: :low do
@@ -138,32 +146,31 @@ module API
           end
 
           desc 'Search Registered Models within a project' do
-            success Entities::Ml::Mlflow::RegisteredModel
+            success Entities::Ml::Mlflow::ListRegisteredModels
             detail 'https://mlflow.org/docs/2.19.0/rest-api.html#search-registeredmodels'
             tags ['mlops']
           end
           params do
             optional :filter,
               type: String,
-              desc: "Filter to search models. must be in the format `name='value'`. Only filtering by name is supported"
+              desc: "Filter for the model search, in the format `name='value'`. Only filtering by name is supported."
             optional :max_results,
               type: Integer,
-              desc: 'Maximum number of models desired. Default is 200. Max threshold is 1000.',
+              desc: 'Maximum number of models to fetch in a page. The maximum is 1000.',
               default: 200
             optional :order_by,
-              type: String,
-              desc: 'Order criteria. Can be by name or last_updated_timestamp, with optional DESC or ASC (default)' \
-                    'Valid examples: `name`, `name DESC`, `last_updated_timestamp DESC`' \
-                    'Sorting by model metadata is not supported.',
+              types: [String, Array[String]],
+              desc: 'Column and direction to sort registered models by, for example `name`, `name DESC`, or ' \
+                    '`last_updated_timestamp DESC`. Supported columns are `name`, `created_at`, `updated_at`, ' \
+                    '`last_updated_timestamp` and `id`. A list uses its first entry. Sorting by model metadata is ' \
+                    'not supported.',
               default: 'name ASC'
             optional :page_token,
               type: String,
-              desc: 'Token for pagination'
+              desc: 'Token for pagination.'
           end
           route_setting :authorization, permissions: :read_ml_model, boundary_type: :project
           get 'search', urgency: :low do
-            max_results = [params[:max_results], 1000].min
-
             finder_params = model_order_params(params)
             filter_params = model_filter_params(params)
 
@@ -172,30 +179,34 @@ module API
             end
 
             finder = ::Projects::Ml::ModelFinder.new(user_project, finder_params.merge(filter_params))
-            paginator = finder.execute.keyset_paginate(cursor: params[:page_token], per_page: max_results)
+            paginator = keyset_paginator_for(finder.execute)
+            latest_version_only = bounded_list_responses?
+            preload_registered_models(paginator.records, latest_version_only: latest_version_only)
 
             result = {
               registered_models: paginator.records,
               next_page_token: paginator.cursor_for_next_page
             }
+            track_mlflow_event('search_mlflow_registered_models')
 
-            present result, with: Entities::Ml::Mlflow::ListRegisteredModels
+            present result, with: Entities::Ml::Mlflow::ListRegisteredModels, latest_version_only: latest_version_only
           end
 
           params do
             optional :name, type: String,
-              desc: 'The name of the model'
+              desc: 'Name of the registered model.'
             optional :alias, type: String,
-              desc: 'The alias of the model, e.g. the Semantic Version `1.0.0`'
+              desc: 'Alias of the model version, for example `1.0.0`.'
           end
           desc 'Gets a Model Version by alias' do
+            success Entities::Ml::Mlflow::GetModelVersion
             detail 'https://mlflow.org/docs/2.19.0/rest-api.html#get-model-version-by-alias'
             tags ['mlops']
           end
           route_setting :authorization, permissions: :read_ml_model, boundary_type: :project
           get 'alias', urgency: :low do
             present find_model_version(user_project, params[:name], params[:alias]),
-              with: Entities::Ml::Mlflow::ModelVersion, root: :model_version
+              with: Entities::Ml::Mlflow::GetModelVersion
           end
         end
       end

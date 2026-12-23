@@ -82,6 +82,19 @@ RSpec.describe 'creating LDAP admin role link', feature_category: :permissions d
       })
     end
 
+    context 'when extract_admin_roles_from_member_roles is enabled', :enable_admin_mode do
+      before do
+        stub_feature_flags(extract_admin_roles_from_member_roles: true)
+      end
+
+      it 'returns the admin role from admin_roles' do
+        post_graphql_mutation(mutation, current_user: current_user)
+
+        expect(graphql_errors).to be_nil
+        expect(create_admin_link['ldapAdminRoleLink']['adminMemberRole']).to eq({ 'name' => 'Admin role' })
+      end
+    end
+
     it 'creates the member role', :aggregate_failures do
       expect { post_graphql_mutation(mutation, current_user: current_user) }
         .to change { Authz::LdapAdminRoleLink.count }.by(1)

@@ -8,7 +8,7 @@ RSpec.describe MergeRequests::MergeRequestBeforeDestroyAuditor, feature_category
   let_it_be(:project) { create(:project) }
   let_it_be(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
 
-  subject { described_class.new(merge_request, current_user) }
+  subject(:auditor) { described_class.new(merge_request, current_user) }
 
   before do
     allow(Gitlab::Audit::Auditor).to receive(:audit)
@@ -19,7 +19,7 @@ RSpec.describe MergeRequests::MergeRequestBeforeDestroyAuditor, feature_category
       let(:current_user) { nil }
 
       it 'does not audit the event' do
-        subject.execute
+        auditor.execute
 
         expect(Gitlab::Audit::Auditor).not_to have_received(:audit)
       end
@@ -31,7 +31,7 @@ RSpec.describe MergeRequests::MergeRequestBeforeDestroyAuditor, feature_category
       end
 
       it 'does not audit the event' do
-        subject.execute
+        auditor.execute
 
         expect(Gitlab::Audit::Auditor).not_to have_received(:audit).with(hash_including(
           name: 'merged_merge_request_deletion_started'
@@ -46,23 +46,46 @@ RSpec.describe MergeRequests::MergeRequestBeforeDestroyAuditor, feature_category
       end
 
       it 'audits a merged_merge_request_deletion_started event' do
-        subject.execute
+        auditor.execute
 
         expect(Gitlab::Audit::Auditor).to have_received(:audit).with(
           hash_including(name: 'merged_merge_request_deletion_started'))
       end
 
-      context 'when destroy_mr_audit_use_committer_ids_from_diff is disabled' do
-        before do
-          stub_feature_flags(destroy_mr_audit_use_committer_ids_from_diff: false)
-          allow(merge_request).to receive_message_chain(:commits, :committer_user_ids).and_return([4, 5])
+      context 'when the diff commit author and committer are different' do
+        let_it_be(:commit_author) { create(:user) }
+        let_it_be(:committer) { create(:user) }
+        let_it_be(:commit_author_identity) do
+          create(:merge_request_diff_commit_user, email: commit_author.email)
         end
 
-        it 'fetches committer ids via commits', :aggregate_failures do
-          subject.execute
+        let_it_be(:committer_identity) do
+          create(:merge_request_diff_commit_user, email: committer.email)
+        end
 
-          expect(merge_request).to have_received(:commits)
-          expect(merge_request).not_to have_received(:committer_user_ids_from_diff)
+        let!(:diff_commit) do
+          create(
+            :merge_request_diff_commit,
+            merge_request_diff: merge_request.merge_request_diff,
+            commit_author: commit_author_identity,
+            committer: committer_identity,
+            relative_order: 100
+          )
+        end
+
+        before do
+          allow(merge_request).to receive(:committer_user_ids_from_diff).and_call_original
+          allow(merge_request).to receive_message_chain(:labels, :pluck_titles).and_return([])
+          allow(merge_request).to receive(:approved_by_user_ids).and_return([])
+        end
+
+        it 'reports only the committer identity in the audit message' do
+          expect(Gitlab::Audit::Auditor).to receive(:audit).with(hash_including(
+            message: "Removed MergeRequest(#{merge_request.title} with IID: #{merge_request.iid} " \
+              "and ID: #{merge_request.id}), committer_user_ids: #{committer.id}, merged_by_user_id: 3"
+          ))
+
+          auditor.execute
         end
       end
 
@@ -80,7 +103,7 @@ RSpec.describe MergeRequests::MergeRequestBeforeDestroyAuditor, feature_category
               "committer_user_ids: 4 and 5, merged_by_user_id: 3"
           ))
 
-          subject.execute
+          auditor.execute
         end
 
         context 'when metrics is not present' do
@@ -96,7 +119,7 @@ RSpec.describe MergeRequests::MergeRequestBeforeDestroyAuditor, feature_category
                 "committer_user_ids: 4 and 5"
             ))
 
-            subject.execute
+            auditor.execute
           end
         end
       end
@@ -113,7 +136,7 @@ RSpec.describe MergeRequests::MergeRequestBeforeDestroyAuditor, feature_category
               "and ID: #{merge_request.id}), committer_user_ids: 4 and 5, merged_by_user_id: 3"
           ))
 
-          subject.execute
+          auditor.execute
         end
       end
     end

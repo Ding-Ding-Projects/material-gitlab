@@ -12,7 +12,8 @@ module Security
     BATCH_SIZE = 100
 
     def perform(namespace_id)
-      namespace = Namespace.find_by_id(namespace_id)
+      # Policy configurations only ever hang off groups; self_and_descendants_ids is Group-only.
+      namespace = Group.find_by_id(namespace_id)
       return unless namespace
 
       log_start(namespace_id)

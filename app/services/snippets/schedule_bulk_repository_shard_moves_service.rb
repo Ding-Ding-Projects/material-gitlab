@@ -8,6 +8,10 @@ module Snippets
 
     private
 
+    def self.schedule_bulk_worker_klass
+      ::Snippets::ScheduleBulkRepositoryShardMovesWorker
+    end
+
     override :repository_klass
     def repository_klass
       SnippetRepository
@@ -21,11 +25,6 @@ module Snippets
     override :container_column
     def container_column
       :snippet_id
-    end
-
-    override :schedule_bulk_worker_klass
-    def self.schedule_bulk_worker_klass
-      ::Snippets::ScheduleBulkRepositoryShardMovesWorker
     end
   end
 end

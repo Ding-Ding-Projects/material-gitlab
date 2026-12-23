@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe API::Ai::ExternalAgents::Sessions, feature_category: :software_composition_analysis do
+RSpec.describe API::Ai::ExternalAgents::Sessions, :clean_gitlab_redis_rate_limiting, feature_category: :software_composition_analysis do
   let_it_be(:group) do
     group = create(:group)
     group.namespace_settings.update_column(:duo_external_agents_enabled, true)
@@ -18,15 +18,117 @@ RSpec.describe API::Ai::ExternalAgents::Sessions, feature_category: :software_co
   end
 
   let_it_be_with_reload(:session) do
-    create(:duo_workflows_workflow, :running, user: user, project: project,
-      environment: :external, agent_type: 'claude-code', sync_type: :hook,
-      agent_identity_id: identity.id)
+    create(:ai_governance_session, :external,
+      namespace: project.project_namespace,
+      project: project,
+      user: user,
+      source: :claude_code_glab,
+      status: :running,
+      agent_type: 'claude-code')
   end
 
   let(:base_path) { "/projects/#{project.id}/ai_agent/sessions" }
 
   before do
     stub_licensed_features(ai_catalog: true)
+    project.reload.project_setting.update!(
+      ai_governance_enabled: true, ai_governance_external_agents_dashboard_enabled: true
+    )
+  end
+
+  shared_examples 'governed by ai_governance_enabled' do |request, success_status|
+    context 'when ai_governance_enabled is false for the project' do
+      before do
+        project.reload.project_setting.update!(ai_governance_enabled: false)
+      end
+
+      it 'returns 404 so clients can tell governance is not turned on' do
+        public_send(request)
+
+        expect(response).to have_gitlab_http_status(:not_found)
+        expect(json_response['message']).to eq('404 AI agent governance Not Found')
+      end
+    end
+
+    context 'when the external agents setting is off for the project' do
+      before do
+        project.reload.project_setting.update!(ai_governance_external_agents_dashboard_enabled: false)
+      end
+
+      it 'returns 404 so clients can tell capture is not turned on' do
+        public_send(request)
+
+        expect(response).to have_gitlab_http_status(:not_found)
+        expect(json_response['message']).to eq('404 AI agent governance Not Found')
+      end
+    end
+
+    context 'when the instance locks ai_governance_enabled on' do
+      before do
+        project.reload.project_setting.update!(ai_governance_enabled: false)
+        stub_application_setting(ai_governance_enabled: true, lock_ai_governance_enabled: true)
+      end
+
+      it 'is not blocked' do
+        public_send(request)
+
+        expect(response).to have_gitlab_http_status(success_status)
+      end
+    end
+
+    context 'when duo_external_agents_enabled is false' do
+      before do
+        NamespaceSetting.where(namespace_id: group.id).update_all(duo_external_agents_enabled: false)
+      end
+
+      it 'is not blocked' do
+        public_send(request)
+
+        expect(response).to have_gitlab_http_status(success_status)
+      end
+    end
+
+    context 'when the ai_governance_session_gate feature flag is disabled' do
+      before do
+        stub_feature_flags(ai_governance_session_gate: false)
+      end
+
+      context 'when ai_governance_enabled is false for the project' do
+        before do
+          project.reload.project_setting.update!(ai_governance_enabled: false)
+        end
+
+        it 'is not blocked' do
+          public_send(request)
+
+          expect(response).to have_gitlab_http_status(success_status)
+        end
+      end
+
+      context 'when the external agents setting is off for the project' do
+        before do
+          project.reload.project_setting.update!(ai_governance_external_agents_dashboard_enabled: false)
+        end
+
+        it 'is not blocked' do
+          public_send(request)
+
+          expect(response).to have_gitlab_http_status(success_status)
+        end
+      end
+
+      context 'when duo_external_agents_enabled is false' do
+        before do
+          NamespaceSetting.where(namespace_id: group.id).update_all(duo_external_agents_enabled: false)
+        end
+
+        it 'returns 403' do
+          public_send(request)
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+        end
+      end
+    end
   end
 
   describe 'POST /api/v4/projects/:id/ai_agent/sessions' do
@@ -40,13 +142,15 @@ RSpec.describe API::Ai::ExternalAgents::Sessions, feature_category: :software_co
 
     subject(:post_request) { post api(base_path, user), params: params }
 
+    it_behaves_like 'governed by ai_governance_enabled', :post_request, :created
+
     it 'creates a session and returns 201' do
-      expect { post_request }.to change { Ai::DuoWorkflows::Workflow.external.count }.by(1)
+      expect { post_request }.to change { Ai::Governance::Session.where(source: :claude_code_glab).count }.by(1)
 
       expect(response).to have_gitlab_http_status(:created)
       expect(json_response['agent_type']).to eq('claude-code')
-      expect(json_response['sync_type']).to eq('hook')
       expect(json_response['status']).to eq('running')
+      expect(json_response['sync_type']).to eq('hook')
       expect(json_response).to have_key('id')
     end
 
@@ -60,7 +164,7 @@ RSpec.describe API::Ai::ExternalAgents::Sessions, feature_category: :software_co
         post_request
         expect(response).to have_gitlab_http_status(:created)
         expect(json_response['id']).to eq(first_id)
-        expect(Ai::DuoWorkflows::Workflow.external.where(idempotency_key: 'test-uuid-123').count).to eq(1)
+        expect(Ai::Governance::Session.where(source: :claude_code_glab, external_xid: 'test-uuid-123').count).to eq(1)
       end
     end
 
@@ -142,6 +246,26 @@ RSpec.describe API::Ai::ExternalAgents::Sessions, feature_category: :software_co
       end
     end
 
+    context 'when the ai_catalog feature is not licensed' do
+      before do
+        stub_licensed_features(ai_catalog: false)
+      end
+
+      it 'returns 403' do
+        post_request
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+      end
+
+      it 'returns 403 rather than telling the user to turn on governance' do
+        project.reload.project_setting.update!(ai_governance_enabled: false)
+
+        post_request
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+      end
+    end
+
     context 'when rate limit is exceeded' do
       before do
         allow(Gitlab::ApplicationRateLimiter).to receive(:throttled_request?).and_return(true)
@@ -172,6 +296,63 @@ RSpec.describe API::Ai::ExternalAgents::Sessions, feature_category: :software_co
       end
     end
 
+    context 'with glab_version and agent_version' do
+      let(:params) { super().merge(glab_version: 'glab 1.121.0 (abc1234)', agent_version: '2.1.295') }
+
+      it 'stores and returns them' do
+        post_request
+
+        expect(response).to have_gitlab_http_status(:created)
+        expect(json_response).to include('glab_version' => 'glab 1.121.0 (abc1234)', 'agent_version' => '2.1.295')
+      end
+    end
+
+    context 'with parent_idempotency_key' do
+      let(:params) { super().merge(parent_idempotency_key: 'agent-session-1') }
+
+      it 'stores and returns it' do
+        post_request
+
+        expect(response).to have_gitlab_http_status(:created)
+        expect(json_response).to include('parent_external_xid' => 'agent-session-1')
+      end
+    end
+
+    context 'without parent_idempotency_key' do
+      it 'returns no parent key' do
+        post_request
+
+        expect(json_response).to include('parent_external_xid' => nil)
+      end
+    end
+
+    context 'when parent_idempotency_key is blank' do
+      let(:params) { super().merge(parent_idempotency_key: '') }
+
+      it 'returns 400' do
+        post_request
+        expect(response).to have_gitlab_http_status(:bad_request)
+      end
+    end
+
+    context 'when parent_idempotency_key exceeds 255 characters' do
+      let(:params) { super().merge(parent_idempotency_key: 'a' * 256) }
+
+      it 'returns 400' do
+        post_request
+        expect(response).to have_gitlab_http_status(:bad_request)
+      end
+    end
+
+    context 'when glab_version exceeds 255 characters' do
+      let(:params) { super().merge(glab_version: 'a' * 256) }
+
+      it 'returns 400' do
+        post_request
+        expect(response).to have_gitlab_http_status(:bad_request)
+      end
+    end
+
     context 'when started_at is in the future' do
       let(:params) { super().merge(started_at: 1.hour.from_now.iso8601) }
 
@@ -194,6 +375,50 @@ RSpec.describe API::Ai::ExternalAgents::Sessions, feature_category: :software_co
         expect(response).to have_gitlab_http_status(:not_found)
       end
     end
+
+    context 'when agent_identity_id is null' do
+      it 'returns 400 and creates no session, so the identity ownership check cannot be skipped',
+        :aggregate_failures do
+        expect do
+          post api(base_path, user), params: params.merge(agent_identity_id: nil).to_json,
+            headers: { 'Content-Type' => 'application/json' }
+        end.not_to change { Ai::Governance::Session.count }
+
+        expect(response).to have_gitlab_http_status(:bad_request)
+        expect(json_response['error']).to include('agent_identity_id')
+      end
+    end
+
+    context 'with a custom workflow_definition' do
+      let(:params) { super().merge(workflow_definition: 'custom-agent-flow') }
+
+      it 'creates a session with the provided workflow_definition' do
+        post_request
+
+        expect(response).to have_gitlab_http_status(:created)
+        expect(Ai::Governance::Session.last.flow_type).to eq('custom-agent-flow')
+      end
+    end
+
+    context 'when workflow_definition is not provided' do
+      it 'defaults to nil flow_type' do
+        post_request
+
+        expect(response).to have_gitlab_http_status(:created)
+        expect(Ai::Governance::Session.last.flow_type).to be_nil
+      end
+    end
+
+    context 'with an arbitrary workflow_definition' do
+      let(:params) { super().merge(workflow_definition: 'some-unknown-flow') }
+
+      it 'accepts any non-blank string' do
+        post_request
+
+        expect(response).to have_gitlab_http_status(:created)
+        expect(Ai::Governance::Session.last.flow_type).to eq('some-unknown-flow')
+      end
+    end
   end
 
   describe 'PATCH /api/v4/projects/:id/ai_agent/sessions/:session_id' do
@@ -201,6 +426,8 @@ RSpec.describe API::Ai::ExternalAgents::Sessions, feature_category: :software_co
     let(:params) { { status: 'completed' } }
 
     subject(:patch_request) { patch api(path, user), params: params }
+
+    it_behaves_like 'governed by ai_governance_enabled', :patch_request, :ok
 
     it 'completes the session and returns 200' do
       patch_request
@@ -220,16 +447,16 @@ RSpec.describe API::Ai::ExternalAgents::Sessions, feature_category: :software_co
       end
     end
 
-    context 'when jsonl_sha256 matches stored value and session is already terminal' do
+    context 'when session is already finished' do
       before do
-        session.update!(jsonl_sha256: 'a' * 64)
-        session.finish!
+        session.update!(status: :finished)
       end
 
-      let(:params) { { status: 'completed', jsonl_sha256: 'a' * 64 } }
+      let(:params) { { status: 'completed' } }
 
       it 'returns 200 with existing record unchanged' do
         patch_request
+
         expect(response).to have_gitlab_http_status(:ok)
         expect(json_response['status']).to eq('finished')
       end
@@ -300,6 +527,8 @@ RSpec.describe API::Ai::ExternalAgents::Sessions, feature_category: :software_co
   describe 'GET /api/v4/projects/:id/ai_agent/sessions' do
     subject(:get_request) { get api(base_path, user) }
 
+    it_behaves_like 'governed by ai_governance_enabled', :get_request, :ok
+
     it 'returns sessions and 200' do
       get_request
 
@@ -348,9 +577,13 @@ RSpec.describe API::Ai::ExternalAgents::Sessions, feature_category: :software_co
 
     context 'when another user has sessions on the project' do
       let_it_be(:other_session) do
-        create(:duo_workflows_workflow, :running, user: other_user, project: project,
-          environment: :external, agent_type: 'claude-code', sync_type: :hook,
-          agent_identity_id: identity.id)
+        create(:ai_governance_session, :external,
+          namespace: project.project_namespace,
+          project: project,
+          user: other_user,
+          source: :claude_code_glab,
+          status: :running,
+          agent_type: 'claude-code')
       end
 
       it 'only returns the current user sessions' do

@@ -28,6 +28,7 @@ fragment IterationIssuesWithLabels on IssueConnection {
         ...User
       }
     }
+    weight
     workItemType {
       id
       iconName

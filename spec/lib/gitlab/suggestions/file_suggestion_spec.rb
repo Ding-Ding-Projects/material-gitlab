@@ -48,7 +48,7 @@ RSpec.describe Gitlab::Suggestions::FileSuggestion do
   describe '#line_conflict' do
     def stub_suggestions(line_index_spans)
       fake_suggestions = line_index_spans.map do |span|
-        double("Suggestion",
+        instance_double(Suggestion,
           from_line_index: span[:from_line_index],
           to_line_index: span[:to_line_index])
       end

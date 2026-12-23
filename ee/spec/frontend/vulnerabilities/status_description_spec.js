@@ -1,11 +1,8 @@
 import { GlLink, GlSkeletonLoader, GlLoadingIcon, GlAvatarLink, GlAvatarLabeled } from '@gitlab/ui';
 import { capitalize } from 'lodash-es';
 import StatusDescription from 'ee/vulnerabilities/components/status_description.vue';
-import {
-  VULNERABILITY_STATE_OBJECTS,
-  VULNERABILITY_STATES,
-  DISMISSAL_REASONS,
-} from 'ee/vulnerabilities/constants';
+import { VULNERABILITY_STATES } from 'ee/vulnerability_management_domain/constants';
+import { VULNERABILITY_STATE_OBJECTS, DISMISSAL_REASONS } from 'ee/vulnerabilities/constants';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
 import UsersMockHelper from 'helpers/user_mock_data_helper';
 import TimeAgoTooltip from '~/vue_shared/components/time_ago_tooltip.vue';
@@ -74,17 +71,21 @@ describe('Vulnerability status description component', () => {
       },
     );
 
-    it.each`
+    describe.each`
       description                          | isStatusBolded
       ${'does not show bolded state text'} | ${false}
       ${'shows bolded state text'}         | ${true}
-    `('$description if isStatusBolded is $isStatusBolded', ({ isStatusBolded }) => {
-      createWrapper({
-        vulnerability: { state: 'detected', pipeline: { createdAt: createDate('2001') } },
-        isStatusBolded,
+    `('when isStatusBolded is $isStatusBolded', ({ description, isStatusBolded }) => {
+      beforeEach(() => {
+        createWrapper({
+          vulnerability: { state: 'detected', pipeline: { createdAt: createDate('2001') } },
+          isStatusBolded,
+        });
       });
 
-      expect(statusEl().classes('gl-font-bold')).toBe(isStatusBolded);
+      it(`${description}`, () => {
+        expect(statusEl().classes('gl-font-bold')).toBe(isStatusBolded);
+      });
     });
   });
 
@@ -92,31 +93,35 @@ describe('Vulnerability status description component', () => {
     const pipelineDateString = createDate('2001');
     const detectedAtString = createDate('2002');
 
-    it.each`
-      description                | isVulnerabilityScanner | expectedTime
-      ${'the pipeline created '} | ${false}               | ${pipelineDateString}
-      ${'detection date'}        | ${true}                | ${detectedAtString}
+    describe.each`
+      description                | isGitlabSbomScanner | expectedTime
+      ${'the pipeline created '} | ${false}            | ${pipelineDateString}
+      ${'detection date'}        | ${true}             | ${detectedAtString}
     `(
-      'uses $description when the vulnerability state is "detected"',
-      ({ isVulnerabilityScanner, expectedTime }) => {
-        createWrapper({
-          vulnerability: {
-            state: 'detected',
-            pipeline: { createdAt: pipelineDateString },
-            detectedAt: detectedAtString,
-            scanner: { isVulnerabilityScanner },
-          },
+      'when the vulnerability state is "detected" and isGitlabSbomScanner is $isGitlabSbomScanner',
+      ({ description, isGitlabSbomScanner, expectedTime }) => {
+        beforeEach(() => {
+          createWrapper({
+            vulnerability: {
+              state: 'detected',
+              pipeline: { createdAt: pipelineDateString },
+              detectedAt: detectedAtString,
+              scanner: { isGitlabSbomScanner },
+            },
+          });
         });
 
-        expect(timeAgo().props('time')).toBe(expectedTime);
+        it(`uses ${description}`, () => {
+          expect(timeAgo().props('time')).toBe(expectedTime);
+        });
       },
     );
 
-    // The .map() is used to output the correct test name by doubling up the parameter, i.e. 'detected' -> ['detected', 'detected'].
-    it.each(NON_DETECTED_STATES.map((x) => [x, x]))(
-      'uses the "%s_at" property when the vulnerability state is "%s"',
-      (state) => {
-        const expectedDate = createDate();
+    describe.each(NON_DETECTED_STATES)('when the vulnerability state is "%s"', (state) => {
+      let expectedDate;
+
+      beforeEach(() => {
+        expectedDate = createDate();
         createWrapper({
           vulnerability: {
             state,
@@ -124,100 +129,131 @@ describe('Vulnerability status description component', () => {
             [`${state}At`]: expectedDate,
           },
         });
+      });
 
+      it('uses the state-specific "_at" property', () => {
         expect(timeAgo().props('time')).toBe(expectedDate);
-      },
-    );
+      });
+    });
   });
 
   describe('pipeline link', () => {
-    it('shows the pipeline link when the vulnerability state is "detected"', () => {
-      createWrapper({
-        vulnerability: { state: 'detected', pipeline: { url: 'pipeline/url' } },
+    describe('when the vulnerability state is "detected"', () => {
+      beforeEach(() => {
+        createWrapper({
+          vulnerability: { state: 'detected', pipeline: { url: 'pipeline/url' } },
+        });
       });
 
-      expect(pipelineLink().attributes('href')).toBe('pipeline/url');
+      it('shows the pipeline link', () => {
+        expect(pipelineLink().attributes('href')).toBe('pipeline/url');
+      });
     });
 
-    describe('when vulnerability scanner is true', () => {
-      it('does not include the pipeline link', () => {
+    describe('when detected by a continuous scanner', () => {
+      beforeEach(() => {
         createWrapper({
           vulnerability: {
             state: 'detected',
             pipeline: { url: 'pipeline/url' },
-            scanner: { isVulnerabilityScanner: true },
+            scanner: { isGitlabSbomScanner: true },
           },
         });
+      });
 
+      it('does not include the pipeline link', () => {
         expect(pipelineLink().exists()).toBe(false);
       });
     });
 
-    it.each(NON_DETECTED_STATES)(
-      'does not show the pipeline link when the vulnerability state is "%s"',
-      (state) => {
+    describe.each(NON_DETECTED_STATES)('when the vulnerability state is "%s"', (state) => {
+      beforeEach(() => {
         createWrapper({
           vulnerability: { state, pipeline: { url: 'pipeline/url' } },
         });
+      });
 
+      it('does not show the pipeline link', () => {
         expect(pipelineLink().exists()).toBe(false); // The user avatar should be shown instead, those tests are handled separately.
-      },
-    );
+      });
+    });
   });
 
   describe('user', () => {
-    it('shows a loading icon when the user is loading', () => {
-      createWrapper({
-        vulnerability: { state: 'dismissed' },
-        isLoadingUser: true,
-        user: UsersMockHelper.createRandomUser(), // Create a user so we can verify that the loading icon and the user is not shown at the same time.
+    describe('when the user is loading', () => {
+      beforeEach(() => {
+        createWrapper({
+          vulnerability: { state: 'dismissed' },
+          isLoadingUser: true,
+          user: UsersMockHelper.createRandomUser(), // Create a user so we can verify that the loading icon and the user is not shown at the same time.
+        });
       });
 
-      expect(userLoadingIcon().exists()).toBe(true);
-      expect(avatarLink().exists()).toBe(false);
+      it('shows a loading icon', () => {
+        expect(userLoadingIcon().exists()).toBe(true);
+        expect(avatarLink().exists()).toBe(false);
+      });
     });
 
-    it('shows the user when it exists and is not loading', () => {
-      const user = UsersMockHelper.createRandomUser();
-      createWrapper({
-        vulnerability: { state: 'resolved' },
-        user,
+    describe('when it exists and is not loading', () => {
+      let user;
+
+      beforeEach(() => {
+        user = UsersMockHelper.createRandomUser();
+        createWrapper({
+          vulnerability: { state: 'resolved' },
+          user,
+        });
       });
 
-      expect(userLoadingIcon().exists()).toBe(false);
-      expect(avatarLink().attributes()).toMatchObject({
-        href: user.web_url,
-        'data-user-id': `${user.id}`,
-        'data-username': user.username,
+      it('shows the user', () => {
+        expect(userLoadingIcon().exists()).toBe(false);
+        expect(avatarLink().attributes()).toMatchObject({
+          href: user.web_url,
+          'data-user-id': `${user.id}`,
+          'data-username': user.username,
+        });
+        expect(avatarLink().classes('js-user-link')).toBe(true);
+        expect(avatarLabeled().props('src')).toBe(user.avatar_url);
+        expect(avatarLabeled().props('label')).toBe(user.name);
       });
-      expect(avatarLink().classes('js-user-link')).toBe(true);
-      expect(avatarLabeled().props('src')).toBe(user.avatar_url);
-      expect(avatarLabeled().props('label')).toBe(user.name);
     });
 
-    it('does not show the user when it does not exist and is not loading', () => {
-      createWrapper();
+    describe('when it does not exist and is not loading', () => {
+      beforeEach(() => {
+        createWrapper();
+      });
 
-      expect(userLoadingIcon().exists()).toBe(false);
-      expect(avatarLink().exists()).toBe(false);
+      it('does not show the user', () => {
+        expect(userLoadingIcon().exists()).toBe(false);
+        expect(avatarLink().exists()).toBe(false);
+      });
     });
   });
 
   describe('skeleton loader', () => {
-    it('shows a skeleton loader and does not show anything else when the vulnerability is loading', () => {
-      createWrapper({ isLoadingVulnerability: true });
+    describe('when the vulnerability is loading', () => {
+      beforeEach(() => {
+        createWrapper({ isLoadingVulnerability: true });
+      });
 
-      expect(skeletonLoader().exists()).toBe(true);
-      expect(timeAgo().exists()).toBe(false);
-      expect(pipelineLink().exists()).toBe(false);
+      it('shows a skeleton loader and does not show anything else', () => {
+        expect(skeletonLoader().exists()).toBe(true);
+        expect(timeAgo().exists()).toBe(false);
+        expect(pipelineLink().exists()).toBe(false);
+      });
     });
 
-    it('hides the skeleton loader and shows everything else when the vulnerability is not loading', () => {
-      createWrapper({ vulnerability: { state: 'detected', pipeline: {} } });
+    describe('when the vulnerability is not loading', () => {
+      beforeEach(() => {
+        createWrapper({ vulnerability: { state: 'detected', pipeline: {} } });
+      });
 
-      expect(skeletonLoader().exists()).toBe(false);
-      expect(timeAgo().exists()).toBe(true);
-      expect(pipelineLink().exists()).toBe(true);
+      it('hides the skeleton loader and shows everything else', () => {
+        expect(skeletonLoader().exists()).toBe(false);
+        expect(timeAgo().exists()).toBe(true);
+        expect(pipelineLink().exists()).toBe(true);
+      });
     });
   });
 
@@ -250,7 +286,7 @@ describe('Vulnerability status description component', () => {
       expect(commitShaLink().text()).toBe('0123456789');
     });
 
-    it('shows the timestamp of when the representationInformation was created', () => {
+    it('shows the creation timestamp of the representationInformation', () => {
       const pipelineDate = createDate('2002');
       const representationInformationDate = createDate('2004');
 
@@ -269,22 +305,27 @@ describe('Vulnerability status description component', () => {
       expect(timeAgo().props('time')).not.toBe(pipelineDate);
     });
 
-    it.each`
+    describe.each`
       resolvedOnDefaultBranch | resolvedInCommitShaLink
       ${false}                | ${'https://gitlab.com/gitlab/org/gitlab/-/commit/0123456789'}
       ${true}                 | ${null}
     `(
-      'does not show the commitShaLink when resolvedOnDefaultBranch is "$resolvedOnDefaultBranch" and resolvedInCommitShaLink is "$resolvedInCommitShaLink"',
+      'when resolvedOnDefaultBranch is "$resolvedOnDefaultBranch" and resolvedInCommitShaLink is "$resolvedInCommitShaLink"',
       ({ resolvedOnDefaultBranch, resolvedInCommitShaLink }) => {
-        createWrapper({
-          vulnerability: {
-            resolvedOnDefaultBranch,
-            representationInformation: {
-              resolvedInCommitShaLink,
+        beforeEach(() => {
+          createWrapper({
+            vulnerability: {
+              resolvedOnDefaultBranch,
+              representationInformation: {
+                resolvedInCommitShaLink,
+              },
             },
-          },
+          });
         });
-        expect(commitShaLink().exists()).toBe(false);
+
+        it('does not show the commitShaLink', () => {
+          expect(commitShaLink().exists()).toBe(false);
+        });
       },
     );
   });

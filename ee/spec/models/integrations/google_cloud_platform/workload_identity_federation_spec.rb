@@ -61,7 +61,7 @@ RSpec.describe Integrations::GoogleCloudPlatform::WorkloadIdentityFederation, fe
   describe '.description' do
     subject { described_class.description }
 
-    it do
+    it 'returns the translated IAM permissions description' do
       is_expected.to eq(s_(
         'GoogleCloud|Manage permissions for Google Cloud resources with Identity and Access Management (IAM).'
       ))

@@ -115,45 +115,12 @@ namespace :gitlab do
       configure_clickhouse_databases unless Gitlab::Utils.to_boolean(ENV['SKIP_CLICKHOUSE_MIGRATIONS'])
     end
 
-    desc 'Bumps up the sequence range for the given sequence_names'
+    desc 'Moves the given sequences to their next cell sequence range, claiming a range when needed'
     task :increase_sequences_range, [:sequence_names] => :environment do |_, args|
       sequence_names = args[:sequence_names].split(' ')
       next unless sequence_names.present? && Gitlab.config.cell.enabled
 
-      sequence_ranges = Gitlab::TopologyServiceClient::CellService.new.cell_sequence_ranges
-
-      next unless sequence_ranges.present?
-
-      Gitlab::Database::EachDatabase.each_connection do |connection, _database_name|
-        sequences_last_value = fetch_sequences_last_value(connection, sequence_names)
-
-        sequences_last_value.each do |sequence_name, last_value|
-          next unless last_value.present? # last_value will be null for sequences not being used yet
-
-          # 10_000 is added as a delta
-          sequence_range = sequence_ranges.find { |sequence_range| sequence_range.minval > (last_value + 10_000) }
-
-          unless sequence_range.present?
-            Gitlab::AppLogger.info("No additional sequence range could be found for sequence: #{sequence_name}")
-            next
-          end
-
-          Gitlab::Database::AlterCellSequencesRange.new(
-            sequence_range.minval.to_i,
-            sequence_range.maxval.to_i,
-            connection,
-            sequence_names: sequence_name
-          ).execute
-        end
-      end
-    end
-
-    def fetch_sequences_last_value(connection, sequence_names)
-      quoted_names = sequence_names.map { |name| connection.quote(name) }.join(', ')
-
-      connection.exec_query(
-        "SELECT sequencename, last_value FROM pg_sequences WHERE sequencename IN (#{quoted_names})"
-      ).rows.to_h
+      Gitlab::Database::IncreaseCellSequencesRange.new(sequence_names).execute
     end
 
     def configure_pg_databases
@@ -345,14 +312,22 @@ namespace :gitlab do
 
     desc 'Create missing dynamic database partitions'
     task :create_dynamic_partitions, [:skip] => :environment do |_, args|
-      Gitlab::Database::Partitioning.sync_partitions unless args.skip
+      next if args.skip
+
+      blocking_flags, synced = Gitlab::Database::Partitioning.sync_partitions
+
+      skipped_partition_sync_note(blocking_flags) unless synced
     end
 
     namespace :create_dynamic_partitions do
       each_database(databases) do |database_name|
         desc "Create missing dynamic database partitions on the #{database_name} database"
         task database_name, [:skip] => :environment do |_, args|
-          Gitlab::Database::Partitioning.sync_partitions(only_on: database_name) unless args.skip
+          next if args.skip
+
+          blocking_flags, synced = Gitlab::Database::Partitioning.sync_partitions(only_on: database_name)
+
+          skipped_partition_sync_note(blocking_flags) unless synced
         end
       end
     end
@@ -389,11 +364,9 @@ namespace :gitlab do
     # wish to setup the geo database before the other databases have been setup,
     # and partition management attempts to connect to the main database.
     each_database(databases) do |database_name|
-      # :nocov:
       Rake::Task["db:schema:load:#{database_name}"].enhance do
         Rake::Task["gitlab:db:create_dynamic_partitions:#{database_name}"].invoke
       end
-      # :nocov:
     end
 
     # During testing, db:test:load_schema restores the database schema from scratch
@@ -439,8 +412,8 @@ namespace :gitlab do
       end
     end
 
-    def disabled_db_flags_note
-      return unless Feature.enabled?(:disallow_database_ddl_feature_flags, type: :ops)
+    def disabled_db_ddl_flag_note(skip_check: false)
+      return if !skip_check && Feature.disabled?(:disallow_database_ddl_feature_flags, type: :ops)
 
       puts Rainbow(<<~NOTE).yellow
         Note: disallow_database_ddl_feature_flags feature is currently enabled. Disable it to proceed.
@@ -449,6 +422,20 @@ namespace :gitlab do
       NOTE
 
       yield if block_given?
+    end
+
+    def skipped_partition_sync_note(blocking_flags)
+      blocking_flags.each do |blocking_flag|
+        if blocking_flag == :disallow_database_ddl_feature_flags
+          disabled_db_ddl_flag_note(skip_check: true)
+        else
+          puts Rainbow(<<~NOTE).yellow
+            Note: #{blocking_flag} feature is currently disabled. Dynamic partitions were not synced.
+
+            Enable with: Feature.enable(:#{blocking_flag})
+          NOTE
+        end
+      end
     end
 
     desc 'Enqueue an index for reindexing'
@@ -462,7 +449,7 @@ namespace :gitlab do
         puts "There are #{Gitlab::Database::Reindexing::QueuedAction.queued.size} queued actions in total."
       end
 
-      disabled_db_flags_note
+      disabled_db_ddl_flag_note
 
       if Feature.disabled?(:database_reindexing, type: :ops)
         puts Rainbow(<<~NOTE).yellow
@@ -478,7 +465,7 @@ namespace :gitlab do
         task database_name, [:pick] => :environment do |_, args|
           args.with_defaults(pick: 2)
 
-          disabled_db_flags_note { exit }
+          disabled_db_ddl_flag_note { exit }
 
           if Feature.disabled?(:database_async_index_operations, type: :ops)
             puts Rainbow(<<~NOTE).yellow
@@ -510,7 +497,7 @@ namespace :gitlab do
         task database_name, [:pick] => :environment do |_, args|
           args.with_defaults(pick: 2)
 
-          disabled_db_flags_note { exit }
+          disabled_db_ddl_flag_note { exit }
 
           if Feature.disabled?(:database_async_foreign_key_validation, type: :ops)
             puts Rainbow(<<~NOTE).yellow
@@ -558,7 +545,7 @@ namespace :gitlab do
     namespace :migration_testing do
       # Not possible to import Gitlab::Database::DATABASE_NAMES here
       # Specs verify that a task exists for each entry in that array.
-      all_databases = %i[main ci sec]
+      all_databases = %i[main ci sec pm]
 
       namespace :up do
         all_databases.each do |db|
@@ -614,20 +601,64 @@ namespace :gitlab do
       puts "Migrate using username #{username}"
       Rake::Task['db:drop'].invoke
       Rake::Task['db:create'].invoke
-      ActiveRecord::Base.configurations.configs_for(env_name: ActiveRecord::Tasks::DatabaseTasks.env).each do |db_config|
-        config = ActiveRecord::DatabaseConfigurations::HashConfig.new(
-          db_config.env_name,
-          db_config.name,
-          db_config.configuration_hash.merge(username: username)
-        )
 
-        ActiveRecord::Base.establish_connection(config) # rubocop: disable Database/EstablishConnection
+      env = ActiveRecord::Tasks::DatabaseTasks.env
+
+      # This task only verifies that migrations run; don't overwrite db/structure.sql from it.
+      ActiveRecord.dump_schema_after_migration = false
+
+      # db:create made the configured (super)user own the databases. Hand them over, like a real
+      # install (CREATE DATABASE ... OWNER gitlab): since PostgreSQL 15, public is owned by
+      # pg_database_owner, so owning the database is what grants CREATE on the public schema.
+      ActiveRecord::Tasks::DatabaseTasks.with_temporary_pool_for_each(env: env) do |pool|
+        pool.with_connection do |connection|
+          # quote_column_name quotes one identifier verbatim (PG::Connection.quote_ident);
+          # quote_table_name would split database or role names containing dots.
+          connection.execute(
+            "ALTER DATABASE #{connection.quote_column_name(pool.db_config.database)} " \
+              "OWNER TO #{connection.quote_column_name(username)}"
+          )
+        end
+      end
+
+      # db:migrate:<name> resolves its connection from ActiveRecord::Base.configurations, so the
+      # username override must live there; a connection established from a modified copy would be
+      # discarded. schema_dump: false keeps Rails 8's initialize_database from loading
+      # structure.sql and marking every migration as applied without running any.
+      ActiveRecord::Base.configurations = ActiveRecord::DatabaseConfigurations.new(
+        ActiveRecord::Base.configurations.configs_for(include_hidden: true).map do |db_config|
+          next db_config unless db_config.env_name == env
+
+          ActiveRecord::DatabaseConfigurations::HashConfig.new(
+            db_config.env_name,
+            db_config.name,
+            db_config.configuration_hash.merge(username: username, schema_dump: false)
+          )
+        end
+      )
+
+      ActiveRecord::Base.configurations.configs_for(env_name: env).each do |db_config|
+        # rubocop: disable Database/EstablishConnection -- the check must observe the migration user
+        ActiveRecord::Base.establish_connection(db_config)
+        # rubocop: enable Database/EstablishConnection
         Gitlab::Database.check_for_non_superuser
 
         if Rake::Task.task_defined?("db:migrate:#{db_config.name}")
           Rake::Task["db:migrate:#{db_config.name}"].invoke
         else
           Rake::Task["db:migrate"].invoke
+        end
+
+        # db:migrate tears down its connections when it finishes, so guard on a fresh pool.
+        ActiveRecord::Tasks::DatabaseTasks.with_temporary_pool_for_each(name: db_config.name) do |pool|
+          applied = pool.with_connection { |conn| conn.select_value('SELECT COUNT(*) FROM schema_migrations') }.to_i
+          puts "Applied #{applied} migration versions on the #{db_config.name} database"
+
+          raise "No migrations were applied on the #{db_config.name} database" if applied == 0
+
+          if pool.migration_context.needs_migration?
+            raise "Migrations are still pending on the #{db_config.name} database"
+          end
         end
       end
     end
@@ -640,28 +671,26 @@ namespace :gitlab do
       end
     end
 
-    # Exit-code contract (consumed by omnibus-gitlab's pre-upgrade schema gate):
+    # Exit-code contract
     #   0 - schema consistent with db/structure.sql
     #   1 - inconsistencies detected (details on stdout)
     #   2 - operational error (DB unreachable, boot failure, etc.)
     desc 'GitLab | DB | Validate the database schema against db/structure.sql'
-    task validate_schema: :environment do
+    task :validate_schema do
+      # Boot inside the rescue so a boot failure exits 2 like any other operational error
+      Rake::Task['environment'].invoke
       Rake::Task['gitlab:db:schema_checker:run'].invoke(:stable)
     rescue SystemExit
       raise # propagate exit(1) from schema_checker:run (inconsistencies) as-is
-    rescue StandardError => e
-      Gitlab::ErrorTracking.track_exception(e)
+    rescue StandardError, ScriptError => e # LoadError/SyntaxError from a broken install are not StandardErrors
+      # Tracking needs a booted app: after a failed boot it would raise again
+      Gitlab::ErrorTracking.track_exception(e) if Rails.application.initialized?
 
       warn("Schema validation failed: #{e.message}")
       exit(2) # operational error
     end
 
     namespace :schema_checker do
-      # TODO: Remove `test_replication` after PG 14 upgrade is finished
-      # https://gitlab.com/gitlab-com/gl-infra/db-migration/-/merge_requests/406#note_1369214728
-      IGNORED_TABLES = %w[test_replication].freeze
-      IGNORED_TRIGGERS = ['gitlab_schema_write_trigger_for_'].freeze
-
       STABLE_VALIDATORS = [
         Gitlab::Schema::Validation::Validators::MissingTables,
         Gitlab::Schema::Validation::Validators::MissingIndexes,
@@ -687,7 +716,7 @@ namespace :gitlab do
         structure_sql_path = Rails.root.join('db/structure.sql')
         structure_sql = Gitlab::Schema::Validation::Sources::StructureSql.new(structure_sql_path)
 
-        filter = Gitlab::Database::SchemaValidation::InconsistencyFilter.new(IGNORED_TABLES, IGNORED_TRIGGERS)
+        filter = Gitlab::Database::SchemaValidation::InconsistencyFilter.new
 
         inconsistencies =
           Gitlab::Schema::Validation::Runner.new(structure_sql, database, validators: validators)
@@ -787,7 +816,7 @@ namespace :gitlab do
 
         classes = {}
 
-        Gitlab::Database.database_base_models.each do |_, model_class|
+        Gitlab::Database.database_base_models.each_value do |model_class|
           tables = filter_openbao_tables(model_class.connection.tables)
 
           views = model_class.connection.views

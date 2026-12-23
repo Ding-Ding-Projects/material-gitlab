@@ -1,24 +1,34 @@
 <script>
+import { getStorageValue, removeStorageValue } from '@gitlab/frontend-utils';
 import emptyStateSvgPath from '@gitlab/svgs/dist/illustrations/empty-state/empty-package-md.svg';
-import { GlAlert, GlButton, GlEmptyState, GlKeysetPagination } from '@gitlab/ui';
+import { GlAlert, GlButton, GlEmptyState, GlKeysetPagination, GlSkeletonLoader } from '@gitlab/ui';
 import { isEqual, isNil, mapValues, omit, omitBy } from 'lodash-es';
 import { fetchPolicies } from '~/lib/graphql';
-import { getStorageValue } from '~/lib/utils/local_storage';
-import { __, s__ } from '~/locale';
+import { s__ } from '~/locale';
 import { getPageParams } from '~/packages_and_registries/shared/utils';
 import LocalStorageSync from '~/vue_shared/components/local_storage_sync.vue';
+import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import NotFound from '../../components/not_found.vue';
+import CreateButton from '../components/create_button.vue';
 import {
   GRAPHQL_PAGE_SIZE,
+  NAMESPACE_PERMISSION_CREATE_REPOSITORY,
   PAGE_NOT_FOUND_TITLE,
+  REPOSITORIES_OPTIONAL_COLUMNS,
   REPOSITORIES_SORT_STORAGE_KEY,
-  REPOSITORY_FORMAT_VALUES,
   REPOSITORY_KIND_VALUES,
+  REPOSITORY_SORT_COLUMNS,
   REPOSITORY_SORT_DEFAULT,
   REPOSITORY_SORT_VALUES,
 } from '../../constants';
+import { availableRepositoryFormats } from '../../formats';
 import { toFilterEnumValue, toFilterQueryValue, toSortEnumValue, toTableSort } from '../../utils';
+import { permissionAllows } from '../../graphql/utils/permissions';
+import getNamespaceStatisticsQuery from '../../graphql/queries/get_namespace_statistics.query.graphql';
+import getRegistryPermissionsQuery from '../../graphql/queries/get_registry_permissions.query.graphql';
 import getRepositoriesQuery from '../../graphql/queries/get_repositories.query.graphql';
+import SigningKeysPanel from '../signing_keys/signing_keys_panel.vue';
+import RepositoriesActionsMenu from './repositories_actions_menu.vue';
 import RepositoriesHeader from './repositories_header.vue';
 import RepositoriesTable from './repositories_table.vue';
 import RepositoriesToolbar from './repositories_toolbar.vue';
@@ -26,30 +36,62 @@ import RepositoriesToolbar from './repositories_toolbar.vue';
 // `getPageParams` reads the two cursors back out of the route query under these keys.
 const CURSOR_QUERY_KEYS = ['after', 'before'];
 
+const COLUMNS_STORAGE_KEY = 'artifact-registry-repositories-columns';
+
+// One read, so the evict decision and the sort the page renders cannot disagree.
+// `LocalStorageSync` writes on a change alone, so a value this page cannot read is never
+// replaced by the default it renders instead: it would sit there until the reader sorts by hand.
+const readStoredSort = () => {
+  const { exists, value } = getStorageValue(REPOSITORIES_SORT_STORAGE_KEY);
+  const sort = REPOSITORY_SORT_VALUES.includes(value) ? value : null;
+
+  if (exists && !sort) removeStorageValue(REPOSITORIES_SORT_STORAGE_KEY);
+
+  return sort;
+};
+
+const readStoredHiddenColumns = () => {
+  const { value } = getStorageValue(COLUMNS_STORAGE_KEY);
+
+  return Array.isArray(value)
+    ? value.filter((column) => REPOSITORIES_OPTIONAL_COLUMNS.includes(column))
+    : [];
+};
+
 export default {
   name: 'ArtifactRegistryRepositoriesList',
   components: {
+    CreateButton,
     GlAlert,
     GlButton,
     GlEmptyState,
     GlKeysetPagination,
+    GlSkeletonLoader,
     LocalStorageSync,
     NotFound,
+    RepositoriesActionsMenu,
     RepositoriesHeader,
     RepositoriesTable,
     RepositoriesToolbar,
+    SigningKeysPanel,
   },
-  inject: ['organizationGid'],
+  mixins: [glFeatureFlagsMixin()],
+  inject: {
+    organizationGid: {},
+    isRegistryReadOnly: { default: false },
+  },
   data() {
-    const { value } = getStorageValue(REPOSITORIES_SORT_STORAGE_KEY);
-
     return {
       repositoriesConnection: undefined,
+      statistics: null,
+      registryPermissions: undefined,
       hasError: false,
       // Read here rather than in a hook: the smart query below is created before any of
       // them and reads `sortValue`, so a stored sort arriving later sends the default
       // first and has that request cancelled.
-      storedSort: REPOSITORY_SORT_VALUES.includes(value) ? value : null,
+      storedSort: readStoredSort(),
+      hiddenColumns: readStoredHiddenColumns(),
+      signingKeysOpen: false,
     };
   },
   apollo: {
@@ -70,15 +112,50 @@ export default {
           ...this.pageParams,
         };
       },
-      update: ({ organization }) => organization?.artifactRegistryRepositories ?? null,
+      update: ({ organization }) => organization?.artifactCentralRepositories ?? null,
       error() {
         this.hasError = true;
+      },
+    },
+    // Its variables never change, so a filter, sort, or page change does not re-read it; a mount
+    // does, so figures changed on another route are fresh on return.
+    statistics: {
+      query: getNamespaceStatisticsQuery,
+      fetchPolicy: fetchPolicies.CACHE_AND_NETWORK,
+      variables() {
+        return { organizationId: this.organizationGid };
+      },
+      update: ({ organization }) => organization?.artifactCentral?.statistics ?? null,
+      error() {
+        this.statistics = null;
+      },
+      // A failed re-read still carries the previous figures, which `update` re-applies after
+      // `error` ran; this runs last, so the clear sticks.
+      result({ error }) {
+        if (error) this.statistics = null;
+      },
+    },
+    registryPermissions: {
+      query: getRegistryPermissionsQuery,
+      fetchPolicy: fetchPolicies.CACHE_AND_NETWORK,
+      variables() {
+        return { organizationId: this.organizationGid };
+      },
+      update: ({ organization }) => organization?.artifactCentral?.userPermissions ?? null,
+      error() {
+        this.registryPermissions = null;
+      },
+      result({ error }) {
+        if (error) this.registryPermissions = null;
       },
     },
   },
   computed: {
     isLoading() {
       return this.$apollo.queries.repositoriesConnection.loading;
+    },
+    isInitialLoad() {
+      return this.isLoading && this.repositoriesConnection === undefined;
     },
     hasResult() {
       return !this.isLoading && !this.hasError;
@@ -97,6 +174,11 @@ export default {
     pageInfo() {
       return this.repositoriesConnection?.pageInfo ?? {};
     },
+    permissions() {
+      return this.$apollo.queries.registryPermissions.loading
+        ? undefined
+        : this.registryPermissions;
+    },
     pageParams() {
       return getPageParams(this.$route.query, GRAPHQL_PAGE_SIZE);
     },
@@ -104,7 +186,10 @@ export default {
       const { format, kind } = this.$route.query;
 
       return {
-        format: toFilterEnumValue(format, REPOSITORY_FORMAT_VALUES),
+        format: toFilterEnumValue(
+          format,
+          availableRepositoryFormats({ glFeatures: this.glFeatures }),
+        ),
         kind: toFilterEnumValue(kind, REPOSITORY_KIND_VALUES),
       };
     },
@@ -118,7 +203,7 @@ export default {
       );
     },
     sort() {
-      return toTableSort(this.sortValue);
+      return toTableSort(this.sortValue, REPOSITORY_SORT_COLUMNS);
     },
     hasFilters() {
       return Object.values(this.filters).some((value) => value !== null);
@@ -129,17 +214,50 @@ export default {
     isEmpty() {
       return this.hasNoRepositories && !this.hasFilters;
     },
+    isAwaitingEmptyVerdict() {
+      return this.isEmpty && this.permissions === undefined;
+    },
+    canCreateRepository() {
+      return permissionAllows(this.permissions, NAMESPACE_PERMISSION_CREATE_REPOSITORY);
+    },
+    showsEmptyStateActions() {
+      return this.canCreateRepository && !this.isRegistryReadOnly;
+    },
+    // The API leaves out repositories the viewer cannot read, so an empty list cannot tell
+    // "no role" from "no repositories". A viewer who can create holds a role, so only one who
+    // cannot gets the hint, and the hint claims neither.
+    isEmptyWithoutCreate() {
+      return this.isEmpty && !this.canCreateRepository;
+    },
+    emptyTitle() {
+      return this.isEmptyWithoutCreate
+        ? s__('ArtifactRegistry|No repositories found')
+        : s__('ArtifactRegistry|No repositories yet');
+    },
+    emptyDescription() {
+      return this.isEmptyWithoutCreate
+        ? s__(
+            'ArtifactRegistry|The registry either has no repositories, or you cannot view them. If you need access, contact an Artifact Admin.',
+          )
+        : s__(
+            'ArtifactRegistry|Use repositories to store and distribute artifacts for your organization.',
+          );
+    },
     isZeroResult() {
       return this.hasNoRepositories && this.hasFilters;
     },
     resultMessage() {
-      if (this.isLoading) return this.$options.i18n.loading;
+      if (this.isLoading || this.isAwaitingEmptyVerdict)
+        return s__('ArtifactRegistry|Loading repositories.');
       if (this.isUnavailable) return this.$options.i18n.unavailable;
       if (this.isNotFound) return this.$options.i18n.notFound;
-      if (this.isZeroResult) return this.$options.i18n.zeroResultAnnouncement;
-      if (this.isEmpty) return this.$options.i18n.emptyDescription;
+      // The live region reads the filtered miss in the view's own terms: "No results
+      // found" alone does not say what was searched.
+      if (this.isZeroResult) return s__('ArtifactRegistry|No repositories match your filters.');
+      if (this.isEmptyWithoutCreate) return s__('ArtifactRegistry|No repositories found.');
+      if (this.isEmpty) return s__('ArtifactRegistry|This organization has no repositories yet.');
 
-      return this.$options.i18n.updated;
+      return s__('ArtifactRegistry|Repositories list updated.');
     },
   },
   created() {
@@ -171,7 +289,18 @@ export default {
       this.applyQueryParams(filters);
     },
     applySort(sort) {
-      this.applyQueryParams({ sort: toSortEnumValue(sort) });
+      this.applyQueryParams({ sort: toSortEnumValue(sort, REPOSITORY_SORT_COLUMNS) });
+    },
+    openSigningKeys() {
+      if (this.signingKeysOpen) {
+        this.$refs.signingKeysPanel.focus();
+      } else {
+        this.signingKeysOpen = true;
+      }
+    },
+    closeSigningKeys() {
+      this.signingKeysOpen = false;
+      (this.$refs.header ?? this.$refs.emptyStateActions)?.focusToggle();
     },
     clearFilters() {
       this.applyFilters({ format: null, kind: null });
@@ -207,22 +336,11 @@ export default {
     },
   },
   sortStorageKey: REPOSITORIES_SORT_STORAGE_KEY,
+  columnsStorageKey: COLUMNS_STORAGE_KEY,
   emptyStateSvgPath,
   i18n: {
-    emptyTitle: s__('ArtifactRegistry|No repositories'),
-    emptyDescription: s__('ArtifactRegistry|This organization has no repositories yet.'),
-    unavailable: s__('ArtifactRegistry|The Artifact Registry service is unavailable.'),
-    loading: s__('ArtifactRegistry|Loading repositories.'),
-    updated: s__('ArtifactRegistry|Repositories list updated.'),
+    unavailable: s__('ArtifactRegistry|The Artifact Central service is unavailable.'),
     notFound: PAGE_NOT_FOUND_TITLE,
-    zeroResultTitle: __('No results found'),
-    zeroResultDescription: s__(
-      'ArtifactRegistry|Edit or clear your filters to see more repositories.',
-    ),
-    // The live region reads the filtered miss in the view's own terms: "No results
-    // found" alone does not say what was searched.
-    zeroResultAnnouncement: s__('ArtifactRegistry|No repositories match your filters.'),
-    clearFilters: __('Clear filters'),
   },
 };
 </script>
@@ -240,35 +358,68 @@ export default {
     <!-- Write-only, with no listener for the restore this emits on mount: the page has
          already read the stored sort itself by then. -->
     <local-storage-sync :storage-key="$options.sortStorageKey" :value="sortValue" />
+    <local-storage-sync :storage-key="$options.columnsStorageKey" :value="hiddenColumns" />
 
-    <not-found v-if="isNotFound" />
+    <gl-skeleton-loader
+      v-if="isInitialLoad || isAwaitingEmptyVerdict"
+      :lines="2"
+      :width="500"
+      class="gl-mt-4"
+    />
+
+    <not-found v-else-if="isNotFound" />
+
+    <gl-empty-state
+      v-else-if="isEmpty"
+      :svg-path="$options.emptyStateSvgPath"
+      :title="emptyTitle"
+      :description="emptyDescription"
+      :header-level="1"
+    >
+      <template #actions>
+        <div class="gl-flex gl-gap-3">
+          <create-button :permissions="permissions" />
+          <repositories-actions-menu
+            v-if="showsEmptyStateActions"
+            ref="emptyStateActions"
+            :permissions="permissions"
+            placement="bottom-start"
+            @open-signing-keys="openSigningKeys"
+          />
+        </div>
+      </template>
+    </gl-empty-state>
 
     <template v-else>
-      <repositories-header />
-
+      <repositories-header
+        ref="header"
+        :permissions="permissions"
+        :statistics="statistics"
+        @open-signing-keys="openSigningKeys"
+      />
       <gl-alert v-if="isUnavailable" variant="danger" :dismissible="false">
         {{ $options.i18n.unavailable }}
       </gl-alert>
 
-      <gl-empty-state
-        v-else-if="isEmpty"
-        :svg-path="$options.emptyStateSvgPath"
-        :title="$options.i18n.emptyTitle"
-        :description="$options.i18n.emptyDescription"
-      />
-
       <template v-else>
-        <repositories-toolbar :filters="filters" @apply-filter="applyFilters" />
+        <repositories-toolbar
+          :filters="filters"
+          :hidden-columns="hiddenColumns"
+          @apply-filter="applyFilters"
+          @hidden-columns-changed="hiddenColumns = $event"
+        />
 
         <gl-empty-state
           v-if="isZeroResult"
           :svg-path="$options.emptyStateSvgPath"
-          :title="$options.i18n.zeroResultTitle"
-          :description="$options.i18n.zeroResultDescription"
+          :title="__('No results found')"
+          :description="
+            s__('ArtifactRegistry|Edit or clear your filters to see more repositories.')
+          "
         >
           <template #actions>
             <gl-button data-testid="clear-filters" @click="clearFilters">
-              {{ $options.i18n.clearFilters }}
+              {{ __('Clear filters') }}
             </gl-button>
           </template>
         </gl-empty-state>
@@ -277,6 +428,7 @@ export default {
           <repositories-table
             :repositories="repositories"
             :sort="sort"
+            :hidden-columns="hiddenColumns"
             :is-loading="isLoading"
             @sort-changed="applySort"
           />
@@ -287,5 +439,12 @@ export default {
         </template>
       </template>
     </template>
+
+    <signing-keys-panel
+      ref="signingKeysPanel"
+      :open="signingKeysOpen"
+      :permissions="permissions"
+      @close="closeSigningKeys"
+    />
   </div>
 </template>

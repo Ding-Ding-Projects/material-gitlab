@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Authoring
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Control when jobs run by using rules, conditions, and variable expressions.
 title: Specify when jobs run with `rules`
 ---
@@ -38,7 +38,7 @@ job:
   is added to the merge request pipeline with attributes of:
   - `when: manual` (manual job)
   - `allow_failure: true` (the pipeline continues running even if the manual job is not run)
-- If the pipeline is not for a merge request, the first rule doesn't match, and the
+- If the pipeline is not for a merge request, the first rule does not match, and the
   second rule is evaluated.
 - If the pipeline is a scheduled pipeline, the second rule matches, and the job
   is added to the scheduled pipeline. No attributes were defined, so it is added
@@ -99,7 +99,7 @@ Use [`rules:changes:compare_to`](../yaml/_index.md#ruleschangescompare_to) to
 skip a job when the branch is empty, which saves CI/CD resources. The configuration compares the
 branch to the default branch, and if the branch:
 
-- Doesn't have changed files, the job doesn't run.
+- Has no changed files, the job does not run.
 - Has changed files, the job runs.
 
 For example, in a project with `main` as the default branch:
@@ -196,7 +196,7 @@ types the variables can control for:
 - Branch pipelines that run for Git `push` events to a branch, like new commits or tags.
 - Tag pipelines that run only when a new Git tag is pushed to a branch.
 - Merge request pipelines that run for changes to a merge request, like new commits or
-  selecting **Run pipeline** in a merge request's pipelines tab.
+  selecting {{< ui text="Pipeline|Run pipeline" >}} in a merge request's pipelines tab.
 - Scheduled pipelines.
 
 | Variables                                  | Branch | Tag | Merge request | Scheduled |
@@ -241,7 +241,7 @@ Use the `CI_PIPELINE_SOURCE` variable to control when to add jobs for these pipe
 | `schedule`                      | For [scheduled pipelines](../pipelines/schedules.md). |
 | `security_orchestration_policy` | For [scheduled scan execution policies](../../user/application_security/policies/scan_execution_policies.md) pipelines. |
 | `trigger`                       | For pipelines created by using a [trigger token](../triggers/_index.md#configure-cicd-jobs-to-run-in-triggered-pipelines). |
-| `web`                           | For pipelines created by selecting **New pipeline** in the GitLab UI, from the project's **Build** > **Pipelines** section. |
+| `web`                           | For pipelines created by selecting {{< ui text="Pipeline\|New pipeline" >}} in the GitLab UI, from the project's {{< ui text="Navigation\|Build" >}} > {{< ui text="Pipelines" >}} section. |
 | `webide`                        | For pipelines created by using the [Web IDE](../../user/project/web_ide/_index.md). |
 
 These values are the same as returned for the `source` parameter when using the
@@ -282,7 +282,7 @@ job1:
 ## Avoid duplicate pipelines
 
 If a job uses `rules`, a single action, like pushing a commit to a branch, can trigger
-multiple pipelines. You don't have to explicitly configure rules for multiple types
+multiple pipelines. You do not have to explicitly configure rules for multiple types
 of pipeline to trigger them accidentally.
 
 For example:
@@ -400,6 +400,9 @@ string. Both single quotes and double quotes are valid. The variable has to be o
 - `if: $VARIABLE == "some value"`
 - `if: $VARIABLE != "some value"`
 
+Comparisons with `==` and `!=` are case-sensitive. To compare values without matching case,
+use a [regular expression](#compare-a-variable-to-a-regular-expression).
+
 You can compare the values of two variables. For example:
 
 - `if: $VARIABLE_1 == $VARIABLE_2`
@@ -419,6 +422,23 @@ You can check if a variable is both defined and not empty by using just the vari
 the expression. For example:
 
 - `if: $VARIABLE`
+
+In expressions joined with `&&` or `||`, this check only works for the last variable, for example:
+
+- `if: $VARIABLE_1_DOES_NOT_WORK && $VARIABLE_2_WORKS`
+
+Instead, compare the variable to both `null` and `""`.
+This check works in any position, with both `&&` and `||`:
+
+- `if: ($VARIABLE_1 != null && $VARIABLE_1 != "") || $VARIABLE_2`
+
+For `||`, you can also use a separate rule for each variable:
+
+```yaml
+rules:
+  - if: $VARIABLE_1
+  - if: $VARIABLE_2
+```
 
 You can also:
 
@@ -441,13 +461,11 @@ For example:
 
 Additionally:
 
-- Single-character regular expressions, like `/./`, are not supported and
-  produce an `invalid expression syntax` error.
 - Pattern matching is case-sensitive by default. Use the `i` flag modifier to make a
   pattern case-insensitive. For example: `/pattern/i`.
 - Only the tag or branch name can be matched by a regular expression.
   The repository path, if given, is always matched literally.
-- The entire pattern must be surrounded by `/`. For example, you can't use `issue-/.*/`
+- The entire pattern must be surrounded by `/`. For example, you cannot use `issue-/.*/`
   to match all tag names or branch names that begin with `issue-`, but you can use `/issue-.*/`.
 - The `@` symbol denotes the beginning of a ref's repository path.
   To match a ref name that contains the `@` character in a regular expression,
@@ -521,6 +539,14 @@ in parentheses evaluate first. For example:
 - `($VARIABLE1 =~ /^content.*/ || $VARIABLE2 =~ /thing$/) && $VARIABLE3`
 - `$CI_COMMIT_BRANCH == "my-branch" || (($VARIABLE1 == "thing" || $VARIABLE2 == "thing") && $VARIABLE3)`
 
+If you put quotes around a joined expression, the quotes must wrap the whole expression.
+For example:
+
+- `if: '$VARIABLE1 =~ /^content.*/ && $VARIABLE2 == "something"'`
+
+If the quotes wrap only part of the expression, GitLab rejects the configuration
+or treats the quoted part as a string that is always true.
+
 ### Negate expressions
 
 {{< history >}}
@@ -534,9 +560,9 @@ For example:
 
 - `if: "!$VAR1"`: True when the variable is empty or undefined.
 - `if: !($VAR1 == "my variable")`: True when the variable value does not match `my variable`.
-- `if: $VAR1 && !$VAR2`: True when `VAR1` exists and isn't empty, and `VAR2` doesn't exist or is empty.
-- `if: !($VAR1 || $VAR2)`: True only when both variables don't exist or are empty.
-- `if: !($VAR1 && $VAR2)`: True when either variable doesn't exist or is empty.
+- `if: $VAR1 && !$VAR2`: True when `VAR1` exists and is not empty, and `VAR2` does not exist or is empty.
+- `if: !($VAR1 || $VAR2)`: True only when both variables do not exist or are empty.
+- `if: !($VAR1 && $VAR2)`: True when either variable does not exist or is empty.
 
 > [!warning]
 > The `!` operator checks if a variable is empty or undefined, not whether its value is `false` or `0`. For example:

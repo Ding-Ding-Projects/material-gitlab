@@ -6,6 +6,9 @@ import NoteableNote from '~/rapid_diffs/app/discussions/noteable_note.vue';
 import SystemNote from '~/rapid_diffs/app/discussions/system_note.vue';
 import LineRangeHeadline from '~/rapid_diffs/app/discussions/line_range_headline.vue';
 import ToggleRepliesWidget from '~/notes/components/toggle_replies_widget.vue';
+import PlaceholderNote from '~/rapid_diffs/app/discussions/placeholder_note.vue';
+import PlaceholderSystemNote from '~/rapid_diffs/app/discussions/placeholder_system_note.vue';
+import { SYSTEM_NOTE } from '~/notes/constants';
 
 describe('DiscussionNotes', () => {
   let wrapper;
@@ -16,11 +19,16 @@ describe('DiscussionNotes', () => {
     },
   };
 
-  const createComponent = (propsData = {}, { provide = {}, scopedSlots = {} } = {}) => {
+  const createComponent = (
+    propsData = {},
+    { provide = {}, scopedSlots = {}, slots = {}, stubs = {} } = {},
+  ) => {
     wrapper = shallowMount(DiscussionNotes, {
       propsData,
       provide: merge(defaultProvisions, provide),
       scopedSlots,
+      slots,
+      stubs,
     });
   };
 
@@ -38,13 +46,20 @@ describe('DiscussionNotes', () => {
     expect(wrapper.emitted('toggle-discussion-replies')).toStrictEqual([[]]);
   });
 
-  it('provides footer slot when expanded', () => {
-    const footer = jest.fn();
-    createComponent(
-      { notes: [{ id: 'foo' }, { id: 'bar' }], expanded: true },
-      { scopedSlots: { footer } },
-    );
-    expect(footer).toHaveBeenCalledWith({ hasReplies: true });
+  describe('when expanded', () => {
+    let footer;
+
+    beforeEach(() => {
+      footer = jest.fn();
+      createComponent(
+        { notes: [{ id: 'foo' }, { id: 'bar' }], expanded: true },
+        { scopedSlots: { footer } },
+      );
+    });
+
+    it('provides footer slot', () => {
+      expect(footer).toHaveBeenCalledWith({ hasReplies: true });
+    });
   });
 
   describe('noteable notes', () => {
@@ -58,6 +73,18 @@ describe('DiscussionNotes', () => {
           defaultProvisions.userPermissions.can_create_note,
         );
       });
+    });
+
+    it('passes the badge slot to the first note', () => {
+      createComponent(
+        { notes: [{ id: 'foo' }] },
+        {
+          slots: { badge: '<span data-testid="badge">Badge</span>' },
+          stubs: { NoteableNote: { template: '<li><slot name="badge" /></li>' } },
+        },
+      );
+
+      expect(wrapper.find('[data-testid="badge"]').exists()).toBe(true);
     });
 
     describe('draft replies', () => {
@@ -82,13 +109,18 @@ describe('DiscussionNotes', () => {
         expect(replies[0].id).toBe('regular');
       });
 
-      it('shows draft replies even when collapsed', () => {
-        const draftReply = { id: 'draft-1', isDraft: true };
-        createComponent(
-          { notes: [{ id: 'first' }, { id: 'regular' }, draftReply], expanded: false },
-          { provide: { store: {}, endpoints: {}, userPermissions: { can_create_note: true } } },
-        );
-        expect(wrapper.findComponent(DraftNote).exists()).toBe(true);
+      describe('when collapsed', () => {
+        beforeEach(() => {
+          const draftReply = { id: 'draft-1', isDraft: true };
+          createComponent(
+            { notes: [{ id: 'first' }, { id: 'regular' }, draftReply], expanded: false },
+            { provide: { store: {}, endpoints: {}, userPermissions: { can_create_note: true } } },
+          );
+        });
+
+        it('shows draft replies', () => {
+          expect(wrapper.findComponent(DraftNote).exists()).toBe(true);
+        });
       });
 
       it('propagates start-replying event', () => {
@@ -149,13 +181,59 @@ describe('DiscussionNotes', () => {
     it('renders as reply', () => {
       const reply = { id: 'bar', system: true };
       createComponent({ notes: [{ id: 'foo' }, reply] });
-      expect(wrapper.findComponent(SystemNote).props('note')).toBe(reply);
+      expect(wrapper.findComponent(SystemNote).props()).toMatchObject({
+        note: reply,
+        timelineLayout: false,
+      });
     });
 
     it('passes isLastDiscussion to system note', () => {
       const note = { id: 'foo', system: true };
       createComponent({ notes: [note], isLastDiscussion: true });
       expect(wrapper.findComponent(SystemNote).props('isLastDiscussion')).toBe(true);
+    });
+  });
+
+  describe('placeholder notes', () => {
+    const placeholderNote = {
+      id: 'placeholder',
+      isPlaceholderNote: true,
+      notes: [{ body: 'wip' }],
+    };
+
+    it('renders a placeholder reply via PlaceholderNote with the inner note', () => {
+      createComponent({ notes: [{ id: 'foo' }, placeholderNote] });
+      const placeholder = wrapper.findComponent(PlaceholderNote);
+      expect(placeholder.exists()).toBe(true);
+      expect(placeholder.props('note')).toBe(placeholderNote.notes[0]);
+      expect(wrapper.findAllComponents(NoteableNote)).toHaveLength(1);
+    });
+
+    it('renders a system placeholder reply via PlaceholderSystemNote', () => {
+      const systemPlaceholder = {
+        id: 'placeholder',
+        isPlaceholderNote: true,
+        placeholderType: SYSTEM_NOTE,
+        notes: [{ body: 'applying command' }],
+      };
+      createComponent({ notes: [{ id: 'foo' }, systemPlaceholder] });
+      const placeholder = wrapper.findComponent(PlaceholderSystemNote);
+      expect(placeholder.exists()).toBe(true);
+      expect(placeholder.props('note')).toBe(systemPlaceholder.notes[0]);
+      expect(wrapper.findComponent(SystemNote).exists()).toBe(false);
+    });
+
+    // Vue 2 warns about duplicate keys, which fails the spec. The Vue 3 compiler keys the
+    // `<template v-for>` with the first child's key instead.
+    it('renders multiple same-type placeholders with distinct keys in one discussion', () => {
+      const first = { id: 'placeholder-1', isPlaceholderNote: true, notes: [{ body: 'wip' }] };
+      const second = { id: 'placeholder-2', isPlaceholderNote: true, notes: [{ body: 'command' }] };
+      createComponent({ notes: [{ id: 'foo' }, first, second] });
+      const placeholders = wrapper.findAllComponents(PlaceholderNote);
+      expect(placeholders.wrappers.map((placeholder) => placeholder.props('note'))).toStrictEqual([
+        first.notes[0],
+        second.notes[0],
+      ]);
     });
   });
 
@@ -213,14 +291,24 @@ describe('DiscussionNotes', () => {
 
     const findHeadline = () => wrapper.findComponent(LineRangeHeadline);
 
-    it('does not render headline when note has no position', () => {
-      createComponent({ notes: [{ id: 'foo' }] });
-      expect(findHeadline().exists()).toBe(false);
+    describe('when note has no position', () => {
+      beforeEach(() => {
+        createComponent({ notes: [{ id: 'foo' }] });
+      });
+
+      it('does not render headline', () => {
+        expect(findHeadline().exists()).toBe(false);
+      });
     });
 
-    it('does not render headline when note has no line range', () => {
-      createComponent({ notes: [{ id: 'foo', position: {} }] });
-      expect(findHeadline().exists()).toBe(false);
+    describe('when note has no line range', () => {
+      beforeEach(() => {
+        createComponent({ notes: [{ id: 'foo', position: {} }] });
+      });
+
+      it('does not render headline', () => {
+        expect(findHeadline().exists()).toBe(false);
+      });
     });
 
     it('does not render headline for a single-line comment', () => {

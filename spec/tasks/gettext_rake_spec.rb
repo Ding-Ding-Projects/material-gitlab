@@ -46,6 +46,95 @@ RSpec.describe 'gettext', :silence_stdout, feature_category: :internationalizati
     end
   end
 
+  describe ':compile_cache' do
+    let(:root) { Pathname.new(Dir.mktmpdir) }
+    let(:po_fixture) { File.read(File.expand_path('../fixtures/valid.po', __dir__)) }
+    let(:po_path) { root.join('locale/de/gitlab.po').to_s }
+    let(:cache_path) { root.join('public/assets/translations/locale/de/gitlab.msgpack').to_s }
+
+    def write_po(path, content = po_fixture)
+      FileUtils.mkdir_p(File.dirname(path))
+      File.write(path, content)
+    end
+
+    before do
+      write_po(po_path)
+      allow(Rails).to receive(:root).and_return(root)
+    end
+
+    after do
+      FileUtils.rm_rf(root)
+    end
+
+    it 'writes a dump under public/assets/translations that loads to the parsed state',
+      :aggregate_failures do
+      expect { run_rake_task('gettext:compile_cache') }
+        .to output(%r{^locale/de: verified identical$.*^Translation cache: 1 written and verified, 0 up to date$}m)
+        .to_stdout
+
+      expect(File.exist?(cache_path)).to be(true)
+      expect(Gitlab::I18n::TranslationCache.fetch(po_path, root: root).first)
+        .to eq(Gitlab::I18n::CachedPoRepository.parse_state(po_path))
+    end
+
+    it 'writes nothing under the locale folder' do
+      run_rake_task('gettext:compile_cache')
+
+      expect(Dir.glob(root.join('locale/**/*').to_s).select { |path| File.file?(path) }).to contain_exactly(po_path)
+    end
+
+    it 'writes a dump for locales in the jh/locale folder' do
+      write_po(root.join('jh/locale/de/gitlab.po').to_s)
+
+      run_rake_task('gettext:compile_cache')
+
+      expect(File.exist?(root.join('public/assets/translations/jh/locale/de/gitlab.msgpack'))).to be(true)
+    end
+
+    it 'skips locales that cannot be selected at runtime' do
+      write_po(root.join('locale/en_NZ/gitlab.po').to_s)
+
+      run_rake_task('gettext:compile_cache')
+
+      expect(File.exist?(cache_path)).to be(true)
+      expect(File.exist?(root.join('public/assets/translations/locale/en_NZ/gitlab.msgpack'))).to be(false)
+    end
+
+    it 'skips up-to-date dumps' do
+      run_rake_task('gettext:compile_cache')
+
+      expect(Gitlab::I18n::CachedPoRepository).not_to receive(:parse_state)
+
+      expect { run_rake_task('gettext:compile_cache') }
+        .to output(/Translation cache: 0 written and verified, 1 up to date/).to_stdout
+    end
+
+    it 'aborts and removes a dump that does not load back to the parsed state', :aggregate_failures do
+      allow(Gitlab::I18n::TranslationCache).to receive(:fetch).and_return([nil, 'corrupt'])
+
+      expect { run_rake_task('gettext:compile_cache') }.to abort_execution
+      expect(File.exist?(cache_path)).to be(false)
+    end
+
+    it 'aborts without a dump when the po file changes during the parse', :aggregate_failures do
+      allow(Gitlab::I18n::CachedPoRepository).to receive(:parse_state).and_wrap_original do |original, path|
+        original.call(path).tap { write_po(path, "#{po_fixture}\nmsgid \"New\"\nmsgstr \"Nuevo\"\n") }
+      end
+
+      expect { run_rake_task('gettext:compile_cache') }.to abort_execution
+      expect(File.exist?(cache_path)).to be(false)
+    end
+
+    it 'regenerates stale dumps' do
+      run_rake_task('gettext:compile_cache')
+      write_po(po_path, "#{po_fixture}\nmsgid \"New\"\nmsgstr \"Nuevo\"\n")
+
+      run_rake_task('gettext:compile_cache')
+
+      expect(Gitlab::I18n::TranslationCache.fetch(po_path, root: root).first).to include('New' => 'Nuevo')
+    end
+  end
+
   describe ':regenerate' do
     let(:locale_nz_path) { File.join(locale_path, 'en_NZ') }
     let(:po_file_path) { File.join(locale_nz_path, 'gitlab.po') }
@@ -82,6 +171,9 @@ RSpec.describe 'gettext', :silence_stdout, feature_category: :internationalizati
 
   describe ':lint' do
     before do
+      # Forking the large RSpec process gets CI jobs killed for memory
+      allow(Parallel).to receive(:processor_count).and_return(0)
+
       # make sure we test on the fixture files, not the actual gitlab repo as
       # this takes a long time
       allow(Rails.root)
@@ -135,6 +227,34 @@ RSpec.describe 'gettext', :silence_stdout, feature_category: :internationalizati
       it 'raises an error' do
         expect { run_rake_task('gettext:lint') }
           .to raise_error(/Not all PO-files are valid/)
+      end
+    end
+
+    context 'when paths are given' do
+      let(:valid_po_path) { File.join(locale_path, 'en_NZ', 'gitlab.po') }
+      let(:invalid_po_path) { File.join(locale_path, 'fr', 'gitlab.po') }
+
+      before do
+        FileUtils.mkdir_p(File.dirname(valid_po_path))
+        FileUtils.mkdir_p(File.dirname(invalid_po_path))
+        File.write(valid_po_path, fixture_file('valid.po'))
+        File.write(invalid_po_path, fixture_file('invalid.po'))
+        File.write(pot_file_path, fixture_file('invalid.po'))
+      end
+
+      it 'lints only the given PO files' do
+        expect { run_rake_task('gettext:lint', valid_po_path) }.not_to raise_error
+      end
+
+      it 'reports an invalid given PO file' do
+        expect { run_rake_task('gettext:lint', valid_po_path, invalid_po_path) }
+          .to raise_error(/Not all PO-files are valid: #{Regexp.escape(invalid_po_path)}\z/)
+      end
+
+      it 'lints the POT file without a locale' do
+        expect(Gitlab::I18n::PoLinter).to receive(:new).with(po_path: pot_file_path).and_call_original
+
+        expect { run_rake_task('gettext:lint', pot_file_path) }.to raise_error(/Not all PO-files are valid/)
       end
     end
   end

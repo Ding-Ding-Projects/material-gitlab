@@ -6,6 +6,8 @@ module Search
       class WorkItem < Reference
         include Search::Elastic::Concerns::DatabaseReference
 
+        ORGANIZATION_FIELDS_MIGRATION = :add_organization_fields_to_work_items
+
         # Schema version mappings. The format is YYVV (year/version).
         # YY is the two-digit year, VV is the version number (01-99) within that year.
         # Maps schema versions to their corresponding migration names.
@@ -13,6 +15,8 @@ module Search
         # The schema_version method dynamically selects the highest version whose migration
         # has completed (or nil), preventing indexing with incomplete schema changes.
         SCHEMA_VERSIONS = {
+          26_03 => ORGANIZATION_FIELDS_MIGRATION,
+          26_02 => :add_title_keyword_to_work_items,
           25_44 => nil
         }.freeze
 
@@ -157,6 +161,7 @@ module Search
           end
 
           data.merge!(build_extra_data(target))
+          data.merge!(build_organization_data(target))
           data.merge!(build_namespace_data(target))
           data.merge!(build_project_data(target))
           data.merge!(build_milestone_data(target))
@@ -185,6 +190,19 @@ module Search
           extra_data['label_names'] = target.labels&.map(&:title)
 
           extra_data
+        end
+
+        def build_organization_data(target)
+          return {} unless ::Elastic::DataMigrationService.migration_has_finished?(ORGANIZATION_FIELDS_MIGRATION)
+
+          namespace = target.namespace
+
+          {
+            organization_id: namespace.organization_id,
+            organization_traversal_ids: ::Search.organization_traversal_ids(
+              namespace.organization_id, namespace.elastic_namespace_ancestry
+            )
+          }
         end
 
         def build_namespace_data(target)

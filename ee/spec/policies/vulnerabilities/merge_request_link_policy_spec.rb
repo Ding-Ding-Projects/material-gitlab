@@ -3,60 +3,34 @@
 require 'spec_helper'
 
 RSpec.describe Vulnerabilities::MergeRequestLinkPolicy, feature_category: :vulnerability_management do
-  let(:vulnerability_merge_request_link) do
-    build(
-      :vulnerabilities_merge_request_link,
-      vulnerability: vulnerability,
-      merge_request: merge_request
-    )
-  end
-
-  let_it_be(:user) { create(:user) }
-  let_it_be(:project) { create(:project, namespace: user.namespace, developers: user) }
+  let_it_be(:project) { create(:project) }
+  let_it_be(:user) { create(:user, developer_of: project) }
   let_it_be(:vulnerability) { create(:vulnerability, project: project) }
-  let_it_be(:merge_request) { create(:merge_request, source_project: project) }
+  let_it_be(:merge_request) { create(:merge_request, :skip_diff_creation, source_project: project) }
 
-  subject { described_class.new(user, vulnerability_merge_request_link) }
-
-  describe ':admin_vulnerability_merge_request_link' do
-    before do
-      stub_licensed_features(security_dashboard: true)
-    end
-
-    context 'with missing vulnerability' do
-      let_it_be(:vulnerability) { nil }
-      let_it_be(:merge_request) { create(:merge_request) }
-
-      it { is_expected.to be_disallowed(:admin_vulnerability_merge_request_link) }
-    end
-
-    context 'when merge_request and mere_request_link belong to the same project' do
-      it { is_expected.to be_allowed(:admin_vulnerability_merge_request_link) }
-    end
-
-    context 'when merge_request and link don\'t belong to the same project' do
-      let_it_be(:merge_request) { create(:merge_request) }
-
-      it { is_expected.to be_allowed(:admin_vulnerability_merge_request_link) }
-    end
+  let(:link) do
+    build(:vulnerabilities_merge_request_link, vulnerability: vulnerability, merge_request: merge_request)
   end
 
-  describe ':read_merge_request_link' do
-    before do
-      allow(Ability).to receive(:allowed?).and_call_original
-      allow(Ability).to receive(:allowed?).with(user, :read_merge_request, merge_request).and_return(allowed?)
+  subject(:policy) { described_class.new(user, link) }
+
+  it { is_expected.to delegate_to(ProjectPolicy) }
+
+  context 'without a vulnerability' do
+    let(:vulnerability) { nil }
+
+    it { expect_disallowed(:admin_vulnerability_merge_request_link, :read_vulnerability_merge_request_link) }
+  end
+
+  describe 'read_vulnerability_merge_request_link' do
+    context 'when the user can read the merge request' do
+      it { expect_allowed(:read_vulnerability_merge_request_link) }
     end
 
-    context 'when the associated merge_request can not be read by the user' do
-      let(:allowed?) { false }
+    context 'when the user cannot read the merge request' do
+      let(:merge_request) { create(:merge_request, :skip_diff_creation, source_project: create(:project, :private)) }
 
-      it { is_expected.to be_disallowed(:read_vulnerability_merge_request_link) }
-    end
-
-    context 'when the associated merge_request can be read by the user' do
-      let(:allowed?) { true }
-
-      it { is_expected.to be_allowed(:read_vulnerability_merge_request_link) }
+      it { expect_disallowed(:read_vulnerability_merge_request_link) }
     end
   end
 end

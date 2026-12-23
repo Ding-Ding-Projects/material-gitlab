@@ -23,10 +23,14 @@ module MergeRequests
         author: [:author],
         merged_at: [:metrics],
         closed_at: [:metrics],
+        time_to_merge: [:metrics],
         commit_count: [:metrics],
         diff_stats_summary: [:metrics],
+        diffs_overflow: [:latest_merge_request_diff],
         approved_by: [:approved_by_users],
         merge_after: [:merge_schedule],
+        merge_before: [:merge_schedule],
+        merge_source: [{ merge_source_event: :source_merge_request }],
         mergeable: [:merge_schedule],
         detailed_merge_status: [:merge_schedule, :latest_merge_request_diff],
         mergeability_checks: [
@@ -40,17 +44,29 @@ module MergeRequests
         ],
         milestone: [:milestone, { milestone: [:project, :group] }],
         security_auto_fix: [:author],
-        head_pipeline: [:merge_request_diff, { head_pipeline: [:merge_request, :project] }],
+        head_pipeline: [:latest_merge_request_diff, { head_pipeline: [:merge_request, :project] }],
         timelogs: [:timelogs],
         pipelines: [:merge_request_diffs], # used by `recent_diff_head_shas` to load pipelines
-        committers: [merge_request_diff: [:merge_request_diff_commits]],
+        committers: [{ merge_request_diff: [:merge_request_diff_commits] }],
         suggested_reviewers: [:predictions],
-        diff_stats: [latest_merge_request_diff: [:merge_request_diff_commits]],
+        diff_stats: [{ latest_merge_request_diff: [:merge_request_diff_commits] }],
         source_branch_exists: [:source_project, { source_project: [:route] }],
         squash_read_only: { target_project: :project_setting },
+        web_path: { target_project: [:route, { namespace: [:route] }] },
         web_url: { target_project: [:route, { namespace: [:route] }] },
         reference: { target_project: [:route, { namespace: [:route] }] },
-        project: { target_project: [:route, { namespace: [:route] }] }
+        project: { target_project: [:route, { namespace: [:route] }] },
+        risk_assessment: [
+          :latest_merge_request_diff,
+          {
+            target_project: [
+              :route,
+              :project_setting,
+              :enabled_foundational_flow_records,
+              { namespace: [:route, :enabled_foundational_flow_records] }
+            ]
+          }
+        ]
       }
     end
   end

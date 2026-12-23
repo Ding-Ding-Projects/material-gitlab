@@ -1,17 +1,14 @@
 <script>
 import { defineComponent, markRaw, nextTick } from 'vue';
+import { uniqueId } from 'lodash-es';
+import { s__, sprintf } from '~/locale';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
-import ThreeGraph2D from '../utils/three_graph_2d';
 import ThreeGraph3D from '../utils/three_graph_3d';
 
-const MAP_MODE_2D = '2d';
-const MAP_MODE_3D = '3d';
-const ZOOM_IN_FACTOR = 0.6;
-const ZOOM_OUT_FACTOR = 1.65;
+const NODE_STEP_KEYS = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
 
 export default defineComponent({
   name: 'GraphCanvas',
-  compatConfig: { MODE: 3 },
   props: {
     nodes: {
       type: Array,
@@ -36,33 +33,21 @@ export default defineComponent({
       required: false,
       default: true,
     },
-    mapMode: {
-      type: String,
-      required: false,
-      default: MAP_MODE_3D,
-      validator: (v) => v === MAP_MODE_2D || v === MAP_MODE_3D,
-    },
-    labelsVisible: {
-      type: Boolean,
-      required: false,
-      default: true,
-    },
   },
   emits: ['node-select', 'node-hover', 'node-expand', 'init-error'],
-  expose: [
-    'setFullData',
-    'addData',
-    'searchNodes',
-    'zoomIn',
-    'zoomOut',
-    'highlightByTypes',
-    'setNodeLoading',
-  ],
+  expose: ['setFullData', 'addData', 'setNodeLoading'],
   data() {
     return {
       graph: null,
       resizeObserver: null,
     };
+  },
+  computed: {
+    selectedNodeText() {
+      const node = this.nodes.find(({ id }) => id === this.selectedNodeId);
+
+      return node ? sprintf(s__('Orbit|%{name} is selected.'), { name: node.label }) : '';
+    },
   },
   watch: {
     selectedNodeId(id) {
@@ -74,19 +59,9 @@ export default defineComponent({
       const idx = this.nodes.findIndex((n) => n.id === id);
       if (idx >= 0) this.graph.selectNode(idx);
     },
-    mapMode() {
-      this.rebuildGraph();
-    },
-    labelsVisible(visible) {
-      this.graph?.setLabelsVisible(visible);
-    },
   },
   created() {
-    // Plain instance fields — not reactive. Nothing in the template reads them
-    // and they hold Three.js Vector3s and position Maps, so Vue deep-observing
-    // them would be pure overhead (same reason graph/resizeObserver use markRaw).
-    this.layoutCaches = { [MAP_MODE_3D]: null, [MAP_MODE_2D]: null };
-    this.cameraCaches = { [MAP_MODE_3D]: null, [MAP_MODE_2D]: null };
+    this.helpId = uniqueId('orbit-map-help-');
   },
   mounted() {
     if (!this.initGraph()) return;
@@ -118,11 +93,6 @@ export default defineComponent({
   beforeUnmount() {
     this.cleanupCanvas();
   },
-  // Vue 2 + compat MODE 3 fires beforeDestroy on $destroy, not beforeUnmount.
-  // Aliased so spec wrapper.destroy() exercises the same cleanup path.
-  beforeDestroy() {
-    this.cleanupCanvas();
-  },
   methods: {
     cleanupCanvas() {
       if (this.resizeObserver) {
@@ -137,79 +107,49 @@ export default defineComponent({
     initGraph() {
       try {
         const options = { nodeStyleMap: this.nodeStyleMap, darkMode: this.darkMode };
-        const GraphClass = this.mapMode === MAP_MODE_2D ? ThreeGraph2D : ThreeGraph3D;
-        this.graph = markRaw(new GraphClass(this.$refs.canvas, options));
+        this.graph = markRaw(new ThreeGraph3D(this.$refs.canvas, options));
         this.graph.init();
-        this.graph.setLabelsVisible(this.labelsVisible);
         this.graph.onNodeHover((node, position) => this.$emit('node-hover', node, position));
         this.graph.onNodeSelect((node) => this.$emit('node-select', node));
         this.graph.onNodeExpand((node) => this.$emit('node-expand', node));
         return true;
       } catch (error) {
+        // init() throws without WebGL, and a half-built graph cannot dispose.
+        this.graph = null;
         Sentry.captureException(error);
         this.$emit('init-error', error);
         return false;
       }
     },
 
-    rebuildGraph() {
-      // Snapshot layout and camera state from the outgoing graph before disposing.
-      if (this.graph?.nodes?.length > 0) {
-        const outgoingMode = this.graph instanceof ThreeGraph3D ? MAP_MODE_3D : MAP_MODE_2D;
-        this.layoutCaches[outgoingMode] = {
-          positions: new Map(
-            this.graph.nodes.map((n) => [n.id, n.position ? { ...n.position } : null]),
-          ),
-          nodeCount: this.graph.nodes.length,
-        };
-        this.cameraCaches[outgoingMode] = this.graph.getCameraState?.() ?? null;
-      }
-      if (this.graph) this.graph.dispose();
-      this.graph = null;
-      if (!this.initGraph()) return;
-      if (this.nodes.length > 0) {
-        const cached = this.layoutCaches[this.mapMode];
-        const positionCache = cached?.nodeCount === this.nodes.length ? cached.positions : null;
-        this.graph.setData(this.nodes, this.edges, positionCache);
-        // Restore camera after setData (which may call fitCameraToGraph internally).
-        const cachedCamera = this.cameraCaches[this.mapMode];
-        if (cachedCamera) this.graph.setCameraState?.(cachedCamera);
+    onKeydown(event) {
+      const step = NODE_STEP_KEYS[event.key];
+      const { selectedNode } = this.graph;
+
+      if (step) {
+        event.preventDefault();
+        this.graph.selectNode(this.nodeIndexAfter(selectedNode, step));
+      } else if (event.key === 'Enter' && selectedNode) {
+        this.$emit('node-expand', selectedNode);
       }
     },
 
+    nodeIndexAfter(node, step) {
+      const count = this.nodes.length;
+      if (!node) return step > 0 ? 0 : count - 1;
+
+      return (node.index + step + count) % count;
+    },
+
     setFullData() {
-      // New data set — caches from previous sessions are stale.
-      this.layoutCaches = { [MAP_MODE_3D]: null, [MAP_MODE_2D]: null };
-      this.cameraCaches = { [MAP_MODE_3D]: null, [MAP_MODE_2D]: null };
       this.graph.setData(this.nodes, this.edges);
     },
 
     addData(newNodes, newEdges) {
-      // Expansion adds nodes the other mode has never seen — invalidate its cache.
-      const otherMode = this.mapMode === MAP_MODE_2D ? MAP_MODE_3D : MAP_MODE_2D;
-      this.layoutCaches[otherMode] = null;
       this.graph.addData(newNodes, newEdges);
-      // In 3D, addData() places new nodes in a ring around their parent as a
-      // placeholder. relayout() redistributes everything on the Fibonacci spiral
-      // for proper global distribution. 2D skips this (ThreeGraph2D has no
-      // relayout) — it already calls computeFlatTopologicalLayout inside addData().
-      this.graph.relayout?.();
-    },
-
-    searchNodes(query) {
-      return this.graph.searchNodes(query);
-    },
-
-    zoomIn() {
-      this.graph.zoomBy(ZOOM_IN_FACTOR);
-    },
-
-    zoomOut() {
-      this.graph.zoomBy(ZOOM_OUT_FACTOR);
-    },
-
-    highlightByTypes(activeTypes) {
-      this.graph.highlightByTypes(activeTypes);
+      // addData() places new nodes in a ring around their parent; relayout() spreads
+      // them over the Fibonacci spiral.
+      this.graph.relayout();
     },
 
     setNodeLoading(nodeIndex, loading) {
@@ -224,8 +164,23 @@ export default defineComponent({
     <div
       v-show="graph"
       ref="canvas"
-      class="gl-h-full gl-w-full gl-cursor-grab"
+      role="application"
+      tabindex="0"
+      :aria-label="s__('Orbit|GitLab Orbit map')"
+      :aria-describedby="helpId"
+      class="gl-h-full gl-w-full gl-cursor-grab focus-visible:gl-focus-inset"
       data-testid="graph-canvas-3d"
+      @keydown="onKeydown"
     ></div>
+    <p :id="helpId" class="gl-sr-only">
+      {{
+        s__(
+          'Orbit|Use the arrow keys to select a node, Enter to load its connections, and Escape to clear the selection.',
+        )
+      }}
+    </p>
+    <p class="gl-sr-only" aria-live="polite" data-testid="graph-canvas-selection">
+      {{ selectedNodeText }}
+    </p>
   </div>
 </template>

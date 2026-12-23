@@ -19,7 +19,7 @@ RSpec.describe Sidebars::Projects::Menus::SettingsMenu, feature_category: :navig
   let(:menu) { described_class.new(context) }
 
   describe 'Menu items' do
-    subject { menu.renderable_items.find { |e| e.item_id == item_id } }
+    subject(:menu_item) { menu.renderable_items.find { |e| e.item_id == item_id } }
 
     describe 'General' do
       let(:item_id) { :general }
@@ -36,7 +36,7 @@ RSpec.describe Sidebars::Projects::Menus::SettingsMenu, feature_category: :navig
         end
 
         it 'does not include the general menu item' do
-          expect(subject).to be_nil
+          expect(menu_item).to be_nil
         end
 
         context 'when the user has the `view_edit_page` ability' do
@@ -45,7 +45,7 @@ RSpec.describe Sidebars::Projects::Menus::SettingsMenu, feature_category: :navig
           end
 
           it 'includes the general menu item' do
-            expect(subject.title).to eql('General')
+            expect(menu_item.title).to eql('General')
           end
         end
       end
@@ -81,6 +81,40 @@ RSpec.describe Sidebars::Projects::Menus::SettingsMenu, feature_category: :navig
       end
     end
 
+    describe 'Secure', feature_category: :ai_governance do
+      let_it_be_with_reload(:user) { create(:user) }
+      let_it_be_with_reload(:project) { create(:project, :in_group) }
+      let(:item_id) { :secure }
+
+      subject(:secure_menu) { menu.renderable_items.find { |e| e.item_id == item_id } }
+
+      where(:user_role, :flag_enabled, :expected_result) do
+        :owner      | true  | true
+        :owner      | false | false
+        :maintainer | true  | true
+        :maintainer | false | false
+        :developer  | true  | false
+        :guest      | true  | false
+      end
+
+      with_them do
+        before do
+          assign_user_role(user, user_role, project)
+          stub_feature_flags(ai_governance_settings_page: flag_enabled)
+        end
+
+        it 'controls menu visibility based on user role and the feature flag' do
+          expected_result ? expect(secure_menu).to(be_present) : expect(secure_menu).not_to(be_present)
+        end
+      end
+
+      it 'links to the project Secure settings page' do
+        assign_user_role(user, :owner, project)
+
+        expect(secure_menu.link).to eq(Rails.application.routes.url_helpers.project_settings_secure_path(project))
+      end
+    end
+
     describe 'Service accounts' do
       let(:item_id) { :service_accounts }
 
@@ -90,7 +124,7 @@ RSpec.describe Sidebars::Projects::Menus::SettingsMenu, feature_category: :navig
         end
 
         it 'includes the service accounts menu item' do
-          expect(subject.title).to eql('Service accounts')
+          expect(menu_item.title).to eql('Service accounts')
         end
       end
 
@@ -107,7 +141,7 @@ RSpec.describe Sidebars::Projects::Menus::SettingsMenu, feature_category: :navig
         end
 
         it 'includes the service accounts menu item' do
-          expect(subject.title).to eql('Service accounts')
+          expect(menu_item.title).to eql('Service accounts')
         end
       end
 

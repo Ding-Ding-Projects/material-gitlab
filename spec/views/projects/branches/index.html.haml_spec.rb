@@ -3,12 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe 'projects/branches/index.html.haml', feature_category: :source_code_management do
-  # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-  # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-  # subject, or an in-memory mutation that survives reload/refind). Do not
-  # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-  # (see gitlab-org/gitlab#602925).
-  let_it_be(:project, freeze: false) { create(:project, :repository) }
+  let_it_be(:project) { create(:project, :repository) } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- needs a real repository with branches
 
   let(:repository) { project.repository }
   let(:branches) { repository.branches }
@@ -24,6 +19,7 @@ RSpec.describe 'projects/branches/index.html.haml', feature_category: :source_co
     assign(:related_merge_requests, {})
     assign(:overview_max_branches, 5)
     assign(:branch_pipeline_statuses, {})
+    assign(:merged_branch_names, Set.new)
   end
 
   it 'renders list of active and stale branches' do

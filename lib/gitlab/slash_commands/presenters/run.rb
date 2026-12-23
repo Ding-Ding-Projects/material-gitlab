@@ -8,7 +8,9 @@ module Gitlab
         def present(pipeline)
           build = pipeline.builds.take
 
-          if build && (responder = Chat::Responder.responder_for(build))
+          responder = Chat::Responder.responder_for(build) if build
+
+          if responder
             in_channel_response(responder.scheduled_output)
           else
             unsupported_chat_service

@@ -102,6 +102,14 @@ RSpec.describe Gitlab::Elastic::SearchResults, feature_category: :global_search 
 
       expect(results.formatted_count('projects')).to eq('0')
     end
+
+    it 'delegates the groups scope to its scope handler' do
+      allow_next_instance_of(::Search::ScopeHandlers::Groups) do |handler|
+        allow(handler).to receive(:formatted_count).and_return('10,000+')
+      end
+
+      expect(results.formatted_count('groups')).to eq('10,000+')
+    end
   end
 
   describe '#aggregations', :elastic_delete_by_query do
@@ -389,6 +397,21 @@ RSpec.describe Gitlab::Elastic::SearchResults, feature_category: :global_search 
         expect(results.failed?(scope)).to be false
       end
     end
+
+    context 'for scopes backed by a scope handler' do
+      let(:scope) { 'groups' }
+
+      it 'returns false without dispatching to a scope method' do
+        expect(results).not_to receive(:public_send)
+
+        expect(results.failed?(scope)).to be false
+      end
+
+      it 'does not raise for #error_type or #error' do
+        expect(results.error_type(scope)).to be_nil
+        expect(results.error(scope)).to be false
+      end
+    end
   end
 
   describe '#server_error?' do
@@ -438,23 +461,11 @@ RSpec.describe Gitlab::Elastic::SearchResults, feature_category: :global_search 
   describe '#work_items_count' do
     let(:results) { described_class.new(user, query) }
 
-    context 'when work_items are not memoized' do
-      it 'calls issues with work_items scope and count_only' do
-        work_items = instance_double(Search::Elastic::ResponseMapper, total_count: 5)
-        expect(results).to receive(:work_items).with(count_only: true).and_return(work_items)
+    it 'returns the work_items total_count' do
+      work_items = instance_double(Search::Elastic::ResponseMapper, total_count: 10)
+      allow(results).to receive(:work_items).and_return(work_items)
 
-        expect(results.work_items_count).to eq(5)
-      end
-    end
-
-    context 'when work_items are already memoized' do
-      it 'uses memoized issues total_count' do
-        work_items = instance_double(Search::Elastic::ResponseMapper, total_count: 10)
-        allow(results).to receive(:strong_memoized?).with(:work_items).and_return(true)
-        allow(results).to receive(:work_items).and_return(work_items)
-
-        expect(results.work_items_count).to eq(10)
-      end
+      expect(results.work_items_count).to eq(10)
     end
   end
 
@@ -482,7 +493,6 @@ RSpec.describe Gitlab::Elastic::SearchResults, feature_category: :global_search 
           index_name: ::Search::Elastic::References::WorkItem.index,
           not_work_item_type_ids: [described_class::EPIC_TYPE_ID],
           related_ids: [],
-          count_only: false,
           page: 1,
           per_page: 20,
           preload_method: nil
@@ -521,7 +531,6 @@ RSpec.describe Gitlab::Elastic::SearchResults, feature_category: :global_search 
           index_name: ::Search::Elastic::References::WorkItem.index,
           not_work_item_type_ids: nil,
           related_ids: [],
-          count_only: false,
           page: 1,
           per_page: 20,
           preload_method: nil
@@ -554,14 +563,13 @@ RSpec.describe Gitlab::Elastic::SearchResults, feature_category: :global_search 
     end
 
     context 'when scope is epics' do
-      let(:epic_type) { WorkItems::TypesFramework::Provider.new.find_by_base_type(:epic) }
+      let(:epic_type) { build(:work_item_system_defined_type, :epic) }
       let(:expected_options) do
         base_options.merge(
           klass: WorkItem,
           index_name: ::Search::Elastic::References::WorkItem.index,
           not_work_item_type_ids: nil,
           work_item_type_ids: [epic_type.id],
-          count_only: false,
           page: 1,
           per_page: 20,
           preload_method: nil
@@ -582,14 +590,9 @@ RSpec.describe Gitlab::Elastic::SearchResults, feature_category: :global_search 
     end
 
     context 'when scope is milestones' do
-      let(:expected_options) do
-        base_options.merge(
-          features: [:issues, :merge_requests],
-          count_only: false
-        )
-      end
+      let(:expected_options) { base_options }
 
-      it 'passes features for project feature availability checks' do
+      it 'passes the base options' do
         captured_options = nil
         es_result = instance_double(
           Elasticsearch::Model::Response::Response,
@@ -618,8 +621,7 @@ RSpec.describe Gitlab::Elastic::SearchResults, feature_category: :global_search 
       let(:expected_options) do
         base_options.merge(
           admin: false,
-          routing_disabled: true,
-          count_only: false
+          routing_disabled: true
         )
       end
 
@@ -655,8 +657,7 @@ RSpec.describe Gitlab::Elastic::SearchResults, feature_category: :global_search 
     context 'when scope is wiki_blobs' do
       let(:expected_options) do
         base_options.merge(
-          root_ancestor_ids: nil,
-          count_only: false
+          root_ancestor_ids: nil
         )
       end
 
@@ -671,7 +672,7 @@ RSpec.describe Gitlab::Elastic::SearchResults, feature_category: :global_search 
   end
 
   describe 'work_item_type_ids filter' do
-    let(:task_type) { WorkItems::TypesFramework::Provider.new.find_by_base_type(:task) }
+    let(:task_type) { build(:work_item_system_defined_type, :task) }
 
     context 'when work_item_type_ids filter is present' do
       it 'includes work_item_type_ids in options and removes not_work_item_type_ids' do
@@ -701,6 +702,165 @@ RSpec.describe Gitlab::Elastic::SearchResults, feature_category: :global_search 
         expect(options[:work_item_type_ids]).to eq([task_type.id])
         # not_work_item_type_ids is set for 'issues' scope (excludes epics)
         expect(options[:not_work_item_type_ids]).to eq([described_class::EPIC_TYPE_ID])
+      end
+    end
+  end
+
+  describe 'label_name filter' do
+    using RSpec::Parameterized::TableSyntax
+
+    def options_for(filters, scope: 'work_items')
+      described_class.new(user, query, filters: filters).send(:work_item_scope_options, scope: scope)
+    end
+
+    %w[issues work_items].each do |scope|
+      context "when scope is #{scope}" do
+        it 'maps label_name to label_names' do
+          options = options_for({ label_name: %w[a b] }, scope: scope)
+
+          expect(options[:label_names]).to eq(%w[a b])
+          expect(options).not_to have_key(:label_name)
+        end
+      end
+    end
+
+    it 'maps label_name for the epics scope' do
+      options = described_class.new(user, query, filters: { label_name: %w[a b] }).send(:scope_options, :epics)
+
+      expect(options[:label_names]).to eq(%w[a b])
+      expect(options).not_to have_key(:label_name)
+    end
+
+    it 'merges and dedupes with an existing label_names filter' do
+      options = options_for({ label_name: %w[a b], label_names: %w[b c] })
+
+      expect(options[:label_names]).to eq(%w[b c a])
+    end
+
+    it 'does not add label keys when no label filter is given' do
+      options = options_for({})
+
+      expect(options.keys).not_to include(:label_name, :label_names, :none_label_names, :any_label_names)
+    end
+
+    where(:label_name, :none, :any) do
+      %w[None]  | true | nil
+      %w[none]  | true | nil
+      %w[Any]   | nil  | true
+      %w[ANY]   | nil  | true
+    end
+
+    with_them do
+      it 'maps the sentinel to none_label_names or any_label_names' do
+        options = options_for({ label_name: label_name })
+
+        expect(options[:none_label_names]).to eq(none)
+        expect(options[:any_label_names]).to eq(any)
+        expect(options).not_to have_key(:label_names)
+        expect(options).not_to have_key(:label_name)
+      end
+    end
+
+    it 'drops real names when combined with Any' do
+      options = options_for({ label_name: %w[Any bug] })
+
+      expect(options[:any_label_names]).to be(true)
+      expect(options).not_to have_key(:label_names)
+    end
+
+    it 'drops real names when combined with None' do
+      options = options_for({ label_name: %w[None bug] })
+
+      expect(options[:none_label_names]).to be(true)
+      expect(options).not_to have_key(:label_names)
+    end
+  end
+
+  describe 'label_name filter against Elasticsearch', :elastic_delete_by_query, :sidekiq_inline do
+    let_it_be(:project) { create(:project, :public) }
+    let_it_be(:bug_label) { create(:label, project: project, title: 'bug') }
+    let_it_be(:scoped_label) { create(:label, project: project, title: 'workflow::planning breakdown') }
+    let_it_be(:bug_issue) { create(:issue, project: project, title: 'foo bug', labels: [bug_label]) }
+    let_it_be(:scoped_issue) { create(:issue, project: project, title: 'foo scoped', labels: [scoped_label]) }
+    let_it_be(:unlabeled_issue) { create(:issue, project: project, title: 'foo unlabeled') }
+
+    let(:results) { described_class.new(user, 'foo', filters: filters) }
+
+    before do
+      ::Elastic::ProcessInitialBookkeepingService.backfill_projects!(project)
+      ensure_elasticsearch_index!
+    end
+
+    subject(:found) { results.objects('issues') }
+
+    context 'with a label name differing only by case' do
+      let(:filters) { { label_name: ['Bug'] } }
+
+      it { is_expected.to be_empty }
+    end
+
+    context 'with a scoped label wildcard' do
+      let(:filters) { { label_name: ['workflow::*'] } }
+
+      it { is_expected.to contain_exactly(scoped_issue) }
+    end
+
+    context 'with an unknown label' do
+      let(:filters) { { label_name: ['does-not-exist'] } }
+
+      it { is_expected.to be_empty }
+    end
+
+    context 'with None' do
+      let(:filters) { { label_name: ['None'] } }
+
+      it { is_expected.to contain_exactly(unlabeled_issue) }
+    end
+
+    context 'with Any' do
+      let(:filters) { { label_name: ['Any'] } }
+
+      it { is_expected.to contain_exactly(bug_issue, scoped_issue) }
+    end
+  end
+
+  describe 'when Elasticsearch reports timed_out' do
+    let(:results) { described_class.new(user, query) }
+    let(:adapter) { ::Gitlab::Search::Client.search_adapter }
+    # `hits.total.value` counts only the shards that answered, so every value
+    # derived from this body is a partial number presented as a total.
+    let(:timed_out_response) do
+      { 'timed_out' => true, 'hits' => { 'total' => { 'value' => 3 }, 'hits' => [] }, 'aggregations' => {} }
+    end
+
+    before do
+      # The legacy Elasticsearch::Model path raises on `timed_out` already, so
+      # leaving this unstubbed would let that raise stand in for the one under test.
+      allow(results).to receive(:related_ids_for_notes).and_return([])
+      allow(adapter).to receive(:search).and_return(timed_out_response)
+    end
+
+    %w[issues work_items epics].each do |scope|
+      it "raises Elastic::TimeoutError for the #{scope} scope instead of returning a truncated page" do
+        expect { results.objects(scope) }.to raise_error(::Elastic::TimeoutError)
+      end
+
+      it "raises Elastic::TimeoutError for the #{scope} count instead of reporting a smaller total" do
+        expect { results.formatted_count(scope) }.to raise_error(::Elastic::TimeoutError)
+      end
+    end
+
+    it 'raises Elastic::TimeoutError when building issue aggregations' do
+      expect { results.send(:issue_aggregations) }.to raise_error(::Elastic::TimeoutError)
+    end
+
+    context 'when search_client_raise_on_timed_out is disabled' do
+      before do
+        stub_feature_flags(search_client_raise_on_timed_out: false)
+      end
+
+      it 'returns the truncated count, which is the behaviour this fix replaces' do
+        expect(results.issues_count).to eq(3)
       end
     end
   end

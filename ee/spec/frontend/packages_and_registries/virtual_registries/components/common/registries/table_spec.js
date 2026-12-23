@@ -114,7 +114,7 @@ describe('RegistriesTable', () => {
         expect(tooltips.at(0).props('time')).toBe(registry.updatedAt);
       });
 
-      it('renders edit button when user has permission', () => {
+      it('renders edit button for a user with permission', () => {
         const editButtons = findEditButtons();
 
         expect(editButtons).toHaveLength(1);

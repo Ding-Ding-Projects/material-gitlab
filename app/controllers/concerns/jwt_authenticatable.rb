@@ -16,6 +16,10 @@ module JwtAuthenticatable
   end
 
   def authenticate_user_from_jwt_token!
+    # Skip here, not only in the later before_action: a redirect gate (2FA, terms) can halt
+    # the request before that runs and commit the token user's session cookie.
+    skip_session
+
     authenticate_with_http_token do |token, _|
       @authentication_result = EMPTY_AUTH_RESULT
 
@@ -26,7 +30,7 @@ module JwtAuthenticatable
       when User
         set_auth_result(user_or_token, :user)
         link_composite_identity_from_jwt(user_or_token, result)
-        sign_in(user_or_token) if can_sign_in?(user_or_token)
+        sign_in(user_or_token, store: false) if can_sign_in?(user_or_token)
       when PersonalAccessToken
         set_auth_result(user_or_token.user, :personal_access_token)
         handle_personal_access_token(user_or_token)

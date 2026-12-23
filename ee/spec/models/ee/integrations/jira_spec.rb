@@ -17,8 +17,7 @@ RSpec.describe Integrations::Jira, feature_category: :team_planning do
   end
 
   before do
-    allow(jira_integration.data_fields).to receive(:deployment_cloud?).and_return(true)
-    allow(jira_integration.data_fields).to receive(:deployment_server?).and_return(false)
+    allow(jira_integration.data_fields).to receive_messages(deployment_cloud?: true, deployment_server?: false)
   end
 
   describe 'validations' do
@@ -122,8 +121,7 @@ RSpec.describe Integrations::Jira, feature_category: :team_planning do
 
     context 'when server is not responding' do
       before do
-        allow(jira_integration).to receive(:server_info).and_return(nil)
-        allow(jira_integration).to receive(:client_info).and_return(nil)
+        allow(jira_integration).to receive_messages(server_info: nil, client_info: nil)
       end
 
       it { is_expected.to eq(success: false, result: nil) }
@@ -131,8 +129,7 @@ RSpec.describe Integrations::Jira, feature_category: :team_planning do
 
     context 'when server is responding' do
       before do
-        allow(jira_integration).to receive(:server_info).and_return({ jira: true })
-        allow(jira_integration).to receive(:client_info).and_return({ jira: true })
+        allow(jira_integration).to receive_messages(server_info: { jira: true }, client_info: { jira: true })
       end
 
       context 'when vulnerabilities integration is not enabled' do
@@ -141,6 +138,143 @@ RSpec.describe Integrations::Jira, feature_category: :team_planning do
         end
 
         it { is_expected.to eq(success: true, result: { jira: true }) }
+      end
+
+      context 'when the Jira issue list is enabled' do
+        let_it_be(:project) { create(:project) }
+        let(:jira_integration) do
+          described_class.new(options.merge(project: project, active: true, issues_enabled: true))
+        end
+
+        let(:cloud_search_url) { %r{\Ahttp://jira\.example\.com/rest/api/3/search/jql\?} }
+        let(:server_search_url) { %r{\Ahttp://jira\.example\.com/rest/api/2/search\?} }
+        let(:search_url) { cloud_search_url }
+        let(:cloud_server_info) { { jira: true, 'deploymentType' => 'Cloud' } }
+        let(:cloud_success) { { success: true, result: cloud_server_info } }
+
+        before do
+          stub_licensed_features(jira_issues_integration: true)
+          allow(jira_integration).to receive(:jira_vulnerabilities_integration_enabled?).and_return(false)
+          allow(jira_integration).to receive_messages(server_info: cloud_server_info, client_info: { jira: true })
+        end
+
+        context 'when Jira returns issues for the configured project keys' do
+          before do
+            WebMock.stub_request(:get, search_url)
+              .to_return(body: { issues: [], isLast: true }.to_json, headers: headers)
+          end
+
+          it 'loads one issue with the unsaved settings and succeeds' do
+            expect(jira_test).to eq(cloud_success)
+            expect(WebMock).to have_requested(:get, search_url)
+              .with(query: hash_including('jql' => 'project in ("GL","JR") order by created DESC', 'maxResults' => '1'))
+          end
+
+          it 'uses the Cloud endpoint when deployment_type is still unknown' do
+            allow(jira_integration.data_fields).to receive_messages(
+              deployment_cloud?: false, deployment_server?: false, deployment_unknown?: true
+            )
+
+            expect(jira_test).to eq(cloud_success)
+            expect(WebMock).to have_requested(:get, cloud_search_url)
+            expect(WebMock).not_to have_requested(:get, server_search_url)
+          end
+        end
+
+        context 'when Jira cannot load issues for the configured project keys' do
+          before do
+            WebMock.stub_request(:get, search_url)
+              .to_return(
+                status: [400, 'Bad Request'],
+                body: { errorMessages: ['Project JR does not exist.'] }.to_json,
+                headers: headers
+              )
+          end
+
+          it 'fails with the sanitized Jira error message' do
+            expect(jira_test).to eq(
+              success: false,
+              result: 'An error occurred while requesting data from Jira: Project JR does not exist. ' \
+                'Check your Jira integration configuration and try again.'
+            )
+          end
+
+          it 'does not fail valid_connection? on a stale project key' do
+            expect(jira_integration.valid_connection?).to be(true)
+            expect(WebMock).not_to have_requested(:get, search_url)
+          end
+        end
+
+        context 'when the integration is Jira Server' do
+          let(:search_url) { server_search_url }
+          let(:server_info) { { jira: true, 'deploymentType' => 'Server' } }
+
+          before do
+            allow(jira_integration).to receive_messages(server_info: server_info, client_info: { jira: true })
+            allow(jira_integration.data_fields).to receive_messages(
+              deployment_cloud?: false, deployment_server?: true
+            )
+            WebMock.stub_request(:get, search_url)
+              .to_return(body: { issues: [], total: 0, startAt: 0 }.to_json, headers: headers)
+          end
+
+          it 'loads one issue from the Server search endpoint and succeeds' do
+            expect(jira_test).to eq(success: true, result: server_info)
+            expect(WebMock).to have_requested(:get, server_search_url)
+              .with(query: hash_including('jql' => 'project in ("GL","JR") order by created DESC', 'maxResults' => '1'))
+            expect(WebMock).not_to have_requested(:get, cloud_search_url)
+          end
+        end
+
+        context 'when View Jira issues is disabled' do
+          let(:jira_integration) do
+            described_class.new(options.merge(project: project, active: true, issues_enabled: false))
+          end
+
+          it 'does not load issues' do
+            expect(jira_test).to eq(cloud_success)
+            expect(WebMock).not_to have_requested(:get, search_url)
+          end
+        end
+
+        context 'when the integration is inactive' do
+          let(:jira_integration) do
+            described_class.new(options.merge(project: project, active: false, issues_enabled: true))
+          end
+
+          before do
+            WebMock.stub_request(:get, search_url)
+              .to_return(body: { issues: [], isLast: true }.to_json, headers: headers)
+          end
+
+          it 'loads one issue so the settings can be tested before activation' do
+            expect(jira_test).to eq(cloud_success)
+            expect(WebMock).to have_requested(:get, search_url)
+              .with(query: hash_including('jql' => 'project in ("GL","JR") order by created DESC', 'maxResults' => '1'))
+          end
+        end
+
+        context 'when the integration has no project' do
+          let(:jira_integration) do
+            described_class.new(options.merge(active: true, issues_enabled: true))
+          end
+
+          it 'does not load issues' do
+            expect(jira_test).to eq(cloud_success)
+            expect(WebMock).not_to have_requested(:get, search_url)
+          end
+        end
+
+        context 'when the license does not include the Jira issue list' do
+          before do
+            stub_licensed_features(jira_issues_integration: false)
+          end
+
+          it 'does not load issues' do
+            expect(jira_test).to eq(cloud_success)
+            expect(WebMock).not_to have_requested(:get, search_url)
+          end
+        end
       end
 
       context 'when vulnerabilities integration is enabled' do
@@ -294,8 +428,7 @@ RSpec.describe Integrations::Jira, feature_category: :team_planning do
           end
 
           before do
-            allow(jira_integration.data_fields).to receive(:deployment_cloud?).and_return(false)
-            allow(jira_integration.data_fields).to receive(:deployment_server?).and_return(true)
+            allow(jira_integration.data_fields).to receive_messages(deployment_cloud?: false, deployment_server?: true)
 
             WebMock.stub_request(:get, %r{api/2/project/GL})
               .with(basic_auth: %w[gitlab_jira_username gitlab_jira_password])
@@ -315,8 +448,7 @@ RSpec.describe Integrations::Jira, feature_category: :team_planning do
     let(:issue_info) { { id: '10000' } }
 
     before do
-      allow(jira_integration).to receive(:jira_project_id).and_return('11223')
-      allow(jira_integration).to receive(:vulnerabilities_issuetype).and_return('10001')
+      allow(jira_integration).to receive_messages(jira_project_id: '11223', vulnerabilities_issuetype: '10001')
     end
 
     context 'when client_url is blank' do
@@ -450,8 +582,7 @@ RSpec.describe Integrations::Jira, feature_category: :team_planning do
 
   describe '#new_issue_url_with_predefined_fields' do
     before do
-      allow(jira_integration).to receive(:jira_project_id).and_return('11223')
-      allow(jira_integration).to receive(:vulnerabilities_issuetype).and_return('10001')
+      allow(jira_integration).to receive_messages(jira_project_id: '11223', vulnerabilities_issuetype: '10001')
     end
 
     let(:expected_new_issue_url) { "#{jira_integration.url}/secure/CreateIssueDetails!init.jspa?issuetype=10001&pid=11223&summary=Special+Summary%21%3F&description=%2AID%2A%3A+2%0A_Issue_%3A+%21" }
@@ -575,8 +706,7 @@ RSpec.describe Integrations::Jira, feature_category: :team_planning do
         let(:jira_project) { instance_double(JIRA::Resource::Project) }
 
         before do
-          allow(jira_integration).to receive(:client_url).and_return('http://jira.example.com')
-          allow(jira_integration).to receive(:client).and_return(client)
+          allow(jira_integration).to receive_messages(client_url: 'http://jira.example.com', client: client)
           allow(client).to receive(:Project).and_return(project_class)
           allow(project_class).to receive(:find).with('GL').and_return(jira_project)
           allow(jira_integration).to receive(:jira_request).and_yield.and_return(jira_project)

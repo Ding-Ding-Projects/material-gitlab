@@ -54,6 +54,13 @@ RSpec.describe Ai::DuoSettings::SetNamespaceOverrideService, feature_category: :
         )
       end
 
+      it 'queues a foundational flows sync for the namespace' do
+        expect(Ai::Catalog::Flows::CascadeSyncFoundationalFlowsWorker)
+          .to receive(:perform_async_from_start).with(group.id, admin.id)
+
+        service.execute
+      end
+
       context 'with availability always_on' do
         let(:availability) { 'always_on' }
 
@@ -111,6 +118,117 @@ RSpec.describe Ai::DuoSettings::SetNamespaceOverrideService, feature_category: :
           service.execute
 
           expect(group.namespace_settings.reset.experiment_features_enabled).to be(false)
+        end
+      end
+
+      context 'when Amazon Q is connected and the group has an integration row' do
+        let_it_be(:service_account) { create(:user) }
+
+        let!(:integration) do
+          create(:amazon_q_integration, instance: false, group: group, availability: 'default_on',
+            auto_review_enabled: true)
+        end
+
+        before_all do
+          group.add_developer(service_account)
+        end
+
+        before do
+          allow(::Ai::AmazonQ).to receive(:connected?).and_return(true)
+          allow(::Ai::DuoWorkflow).to receive(:connected?).and_return(false)
+          ::Ai::Setting.for_organization(group.organization)
+            .update!(amazon_q_service_account_user_id: service_account.id)
+        end
+
+        context 'with availability never_on' do
+          let(:availability) { 'never_on' }
+
+          it 'switches the row off, propagates it, and removes the service account', :aggregate_failures do
+            expect(PropagateIntegrationWorker).to receive(:perform_async).with(integration.id)
+
+            expect(service.execute).to be_success
+
+            expect(integration.reload).to have_attributes(availability: 'never_on', auto_review_enabled: false)
+            expect(group.member(service_account)).to be_nil
+          end
+        end
+
+        context 'with availability never_on and Duo Workflow also connected' do
+          let_it_be(:workflow_service_account) { create(:user) }
+          let(:availability) { 'never_on' }
+
+          before_all do
+            group.add_developer(workflow_service_account)
+          end
+
+          before do
+            allow(::Ai::DuoWorkflow).to receive(:connected?).and_return(true)
+            ::Ai::Setting.for_organization(group.organization)
+              .update!(duo_workflow_service_account_user_id: workflow_service_account.id)
+          end
+
+          it 'removes both service accounts', :aggregate_failures do
+            expect(service.execute).to be_success
+
+            expect(group.member(service_account)).to be_nil
+            expect(group.member(workflow_service_account)).to be_nil
+          end
+        end
+
+        context 'with clear_descendants and an admin-locked subgroup that has its own row' do
+          let(:availability) { 'never_on' }
+          let(:clear_descendants) { true }
+
+          let(:child) do
+            create(:group, parent: group).tap do |subgroup|
+              subgroup.namespace_settings.update!(
+                duo_features_enabled: true, lock_duo_features_enabled: true, admin_locked_duo_features_enabled: true
+              )
+            end
+          end
+
+          let!(:child_integration) do
+            create(:amazon_q_integration, instance: false, group: child, auto_review_enabled: true)
+          end
+
+          it 'writes the parent lock, not the pre-lock state, to the subgroup row', :aggregate_failures do
+            expect(service.execute).to be_success
+
+            expect(child_integration.reload).to have_attributes(availability: 'never_on', auto_review_enabled: false)
+          end
+        end
+
+        context 'with availability always_on' do
+          let(:availability) { 'always_on' }
+
+          it 'leaves auto review on and keeps the service account', :aggregate_failures do
+            expect(PropagateIntegrationWorker).not_to receive(:perform_async)
+
+            expect(service.execute).to be_success
+
+            expect(integration.reload).to have_attributes(availability: 'default_on', auto_review_enabled: true)
+            expect(group.member(service_account)).to be_present
+          end
+        end
+
+        context 'when the Amazon Q sync fails' do
+          let(:availability) { 'never_on' }
+
+          before do
+            allow(Gitlab::AppLogger).to receive(:warn).and_call_original
+            allow_next_instance_of(::Ai::AmazonQ::SyncGroupIntegrationService) do |sync|
+              allow(sync).to receive(:execute).and_return(ServiceResponse.error(message: 'row invalid'))
+            end
+          end
+
+          it 'logs the failure and still applies the lock', :aggregate_failures do
+            expect(Gitlab::AppLogger).to receive(:warn)
+              .with(message: 'Amazon Q integration sync failed', group_id: group.id, error: 'row invalid')
+
+            expect(service.execute).to be_success
+
+            expect(group.namespace_settings.reset.duo_availability).to eq(:never_on)
+          end
         end
       end
 
@@ -181,6 +299,53 @@ RSpec.describe Ai::DuoSettings::SetNamespaceOverrideService, feature_category: :
             expect(response.reason).to eq(:conflict)
             expect(group.namespace_settings.reset.admin_locked_duo_features_enabled).to be(false)
           end
+
+          it 'does not queue a foundational flows sync' do
+            expect(Ai::Catalog::Flows::CascadeSyncFoundationalFlowsWorker).not_to receive(:perform_async)
+
+            service.execute
+          end
+        end
+      end
+
+      context 'when a parent group already has an Owner lock' do
+        let_it_be_with_reload(:subgroup) { create(:group, parent: group) }
+
+        subject(:service) do
+          described_class.new(namespace: subgroup, current_user: current_user, availability: 'never_on')
+        end
+
+        before do
+          group.namespace_settings.update!(duo_features_enabled: true, lock_duo_features_enabled: true)
+        end
+
+        it 'applies the admin override instead of the inherited lock', :aggregate_failures do
+          expect(service.execute).to be_success
+
+          expect(Group.find(subgroup.id).namespace_settings).to have_attributes(
+            duo_features_enabled: false, lock_duo_features_enabled: true, admin_locked_duo_features_enabled: true
+          )
+        end
+      end
+
+      context 'when the group already has an Owner lock that reached its descendants' do
+        let_it_be_with_reload(:child) { create(:group, parent: group) }
+        let_it_be_with_reload(:grandchild) { create(:group, parent: child) }
+        let_it_be_with_reload(:project) { create(:project, group: child) }
+
+        before do
+          # The state an Owner's always_on cascade leaves behind.
+          [group, child].each do |namespace|
+            NamespaceSetting.where(namespace_id: namespace.id)
+              .update_all(duo_features_enabled: true, lock_duo_features_enabled: true)
+          end
+        end
+
+        it 'makes every descendant read the admin override', :aggregate_failures do
+          expect(service.execute).to be_success
+
+          expect(Group.find(grandchild.id).namespace_settings.duo_features_enabled).to be(false)
+          expect(Project.find(project.id).project_setting.duo_features_enabled).to be(false)
         end
       end
 
@@ -317,6 +482,17 @@ RSpec.describe Ai::DuoSettings::SetNamespaceOverrideService, feature_category: :
               expect(subgroup.namespace_settings.reset.admin_locked_duo_features_enabled).to be(false)
               expect(other_subgroup.namespace_settings.reset.admin_locked_duo_features_enabled).to be(false)
             end
+
+            it 'queues one foundational flows sync, for the namespace' do
+              expect(Ai::Catalog::Flows::CascadeSyncFoundationalFlowsWorker)
+                .to receive(:perform_async_from_start).with(group.id, current_user.id).once
+              expect(Ai::Catalog::Flows::CascadeSyncFoundationalFlowsWorker)
+                .not_to receive(:perform_async_from_start).with(subgroup.id, anything)
+              expect(Ai::Catalog::Flows::CascadeSyncFoundationalFlowsWorker)
+                .not_to receive(:perform_async_from_start).with(other_subgroup.id, anything)
+
+              service.execute
+            end
           end
         end
       end
@@ -334,6 +510,12 @@ RSpec.describe Ai::DuoSettings::SetNamespaceOverrideService, feature_category: :
         expect(Gitlab::Audit::Auditor).not_to have_received(:audit).with(
           hash_including(name: 'admin_override_set_for_namespace_duo_availability')
         )
+      end
+
+      it 'does not queue a foundational flows sync' do
+        expect(Ai::Catalog::Flows::CascadeSyncFoundationalFlowsWorker).not_to receive(:perform_async)
+
+        service.execute
       end
     end
 

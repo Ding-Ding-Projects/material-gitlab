@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Security::OrchestrationPolicyRuleScheduleNamespaceWorker, feature_category: :security_policy_management do
+RSpec.describe Security::OrchestrationPolicyRuleScheduleNamespaceWorker, :clean_gitlab_redis_queues_metadata, feature_category: :security_policy_management do
   describe '#perform' do
     let_it_be(:namespace) { create(:group) }
     let_it_be(:project_1) { create(:project, namespace: namespace) }
@@ -12,6 +12,7 @@ RSpec.describe Security::OrchestrationPolicyRuleScheduleNamespaceWorker, feature
 
     let(:schedule_id) { schedule.id }
     let(:worker) { described_class.new }
+    let(:rule_schedule_jobs) { Sidekiq::Queues.jobs_by_class.fetch('Security::ScanExecutionPolicies::RuleScheduleWorker', []) }
 
     before do
       allow(Security::OrchestrationConfigurationCreateBotWorker).to receive(:perform_async)
@@ -43,9 +44,9 @@ RSpec.describe Security::OrchestrationPolicyRuleScheduleNamespaceWorker, feature
           end
 
           it 'does not invoke the rule schedule worker when there is no security policy bot' do
-            expect(Security::ScanExecutionPolicies::RuleScheduleWorker).not_to receive(:perform_async)
-
             worker.perform(schedule_id)
+
+            expect(rule_schedule_jobs).to be_empty
           end
 
           it 'updates next run at value' do
@@ -78,10 +79,37 @@ RSpec.describe Security::OrchestrationPolicyRuleScheduleNamespaceWorker, feature
             end
 
             it 'invokes the rule schedule worker as the bot user only when it is created for the project' do
-              expect(Security::ScanExecutionPolicies::RuleScheduleWorker).to receive(:perform_async).with(project_1.id, security_policy_bot.id, schedule.id)
-              expect(Security::ScanExecutionPolicies::RuleScheduleWorker).not_to receive(:perform_async).with(project_2.id, anything, schedule.id)
-
               worker.perform(schedule_id)
+
+              expect(rule_schedule_jobs.pluck('args')).to include([project_1.id, security_policy_bot.id, schedule.id])
+              expect(rule_schedule_jobs.size).to eq(1)
+            end
+
+            context 'when the project batches are spaced out' do
+              let_it_be(:project_3) { create(:project, namespace: namespace) }
+              let_it_be(:project_4) { create(:project, namespace: namespace) }
+
+              before_all do
+                project_2.add_guest(create(:user, :security_policy_bot))
+                project_3.add_guest(create(:user, :security_policy_bot))
+                project_4.add_guest(create(:user, :security_policy_bot))
+              end
+
+              before do
+                stub_const("#{described_class}::BATCH_SIZE", 1)
+                stub_const("#{described_class}::BATCH_DELAY", 10)
+                stub_const("#{described_class}::SPREAD_WINDOW", 20)
+              end
+
+              it 'schedules each batch later than the previous one and wraps within the window' do
+                freeze_time do
+                  worker.perform(schedule_id)
+
+                  delays = rule_schedule_jobs.map { |job| job['at'] - Time.current.to_f }
+
+                  expect(delays).to match_array([10, 20, 10, 20])
+                end
+              end
             end
 
             context 'with a CSP group' do
@@ -100,13 +128,11 @@ RSpec.describe Security::OrchestrationPolicyRuleScheduleNamespaceWorker, feature
               end
 
               it 'triggers for all instance projects with policy bot users except those pending deletion' do
-                expect(Security::ScanExecutionPolicies::RuleScheduleWorker).to receive(:perform_async).with(project_1.id, security_policy_bot.id, schedule.id)
-                expect(Security::ScanExecutionPolicies::RuleScheduleWorker).to receive(:perform_async).with(other_project.id, other_security_policy_bot.id, schedule.id)
-                expect(Security::ScanExecutionPolicies::RuleScheduleWorker).not_to receive(:perform_async).with(project_2.id, anything, schedule.id)
-                expect(Security::ScanExecutionPolicies::RuleScheduleWorker).not_to receive(:perform_async).with(other_project_2.id, anything, schedule.id)
-                expect(Security::ScanExecutionPolicies::RuleScheduleWorker).not_to receive(:perform_async).with(project_pending_deletion.id, anything, schedule.id)
-
                 worker.perform(schedule_id)
+
+                expect(rule_schedule_jobs.pluck('args')).to include([project_1.id, security_policy_bot.id, schedule.id])
+                expect(rule_schedule_jobs.pluck('args')).to include([other_project.id, other_security_policy_bot.id, schedule.id])
+                expect(rule_schedule_jobs.size).to eq(2)
               end
             end
           end
@@ -120,9 +146,9 @@ RSpec.describe Security::OrchestrationPolicyRuleScheduleNamespaceWorker, feature
             end
 
             it 'does not call RuleScheduleWorker for the project' do
-              expect(Security::ScanExecutionPolicies::RuleScheduleWorker).not_to receive(:perform_async).with(project_pending_deletion.id, schedule.owner.id, schedule.id)
-
               worker.perform(schedule_id)
+
+              expect(rule_schedule_jobs).to be_empty
             end
           end
         end
@@ -134,9 +160,9 @@ RSpec.describe Security::OrchestrationPolicyRuleScheduleNamespaceWorker, feature
         end
 
         it 'does not execute the rule schedule worker' do
-          expect(Security::ScanExecutionPolicies::RuleScheduleWorker).not_to receive(:perform_async)
-
           worker.perform(schedule_id)
+
+          expect(rule_schedule_jobs).to be_empty
         end
       end
 
@@ -147,9 +173,9 @@ RSpec.describe Security::OrchestrationPolicyRuleScheduleNamespaceWorker, feature
         end
 
         it 'does not execute the rule schedule worker' do
-          expect(Security::ScanExecutionPolicies::RuleScheduleWorker).not_to receive(:perform_async)
-
           worker.perform(schedule_id)
+
+          expect(rule_schedule_jobs).to be_empty
         end
 
         it 'logs the error' do
@@ -168,9 +194,9 @@ RSpec.describe Security::OrchestrationPolicyRuleScheduleNamespaceWorker, feature
       let(:schedule_id) { non_existing_record_id }
 
       it 'does not execute the rule schedule worker' do
-        expect(Security::ScanExecutionPolicies::RuleScheduleWorker).not_to receive(:perform_async)
-
         worker.perform(schedule_id)
+
+        expect(rule_schedule_jobs).to be_empty
       end
     end
   end

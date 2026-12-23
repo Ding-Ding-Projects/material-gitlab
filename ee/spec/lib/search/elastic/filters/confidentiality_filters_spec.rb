@@ -236,6 +236,36 @@ RSpec.describe ::Search::Elastic::Filters::ConfidentialityFilters, :elastic_help
         end
       end
 
+      context 'when the user is a guest of one project and a developer of another' do
+        let_it_be(:guest_project) { create(:project, guests: [user]) }
+        let_it_be(:developer_project) { create(:project, developers: [user]) }
+
+        def project_ids_in(query, name)
+          query.extend(Hashie::Extensions::DeepFind)
+          (query.deep_find_all(:terms) || [])
+            .select { |terms| terms[:_name] == name }
+            .flat_map { |terms| terms[:project_id] }
+        end
+
+        it 'leaves the private project IDs out of the public and internal project IDs', :aggregate_failures do
+          query = by_project_confidentiality
+
+          expect(project_ids_in(query, 'filters:confidentiality:projects:private:project:member'))
+            .to contain_exactly(authorized_project.id, developer_project.id)
+          expect(project_ids_in(query, 'filters:confidentiality:projects:project:member'))
+            .to contain_exactly(guest_project.id)
+        end
+
+        context 'when both access levels are the same' do
+          let(:options) { base_options.merge(min_access_level_confidential_public_internal: ::Gitlab::Access::PLANNER) }
+
+          it 'keeps the private project IDs in the public and internal project IDs' do
+            expect(project_ids_in(by_project_confidentiality, 'filters:confidentiality:projects:project:member'))
+              .to contain_exactly(authorized_project.id, developer_project.id)
+          end
+        end
+      end
+
       context 'for group search' do
         context 'when user has access' do
           let(:fixture_file) { 'user_with_access.json' }

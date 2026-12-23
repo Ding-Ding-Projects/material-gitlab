@@ -38,7 +38,7 @@ export default {
       default: null,
     },
   },
-  emits: ['error', 'input'],
+  emits: ['error', 'input', 'select'],
   computed: {
     isFilteringEnabledProjects() {
       return Boolean(this.itemId);
@@ -80,7 +80,10 @@ export default {
       return this.itemAlreadyEnabledFn(item) ? s__('AICatalog|Already enabled') : null;
     },
     onInput(item) {
+      // `input` stays the ID so v-model consumers keep working; `select` carries the
+      // full project for consumers that need other fields (e.g. webPath).
       this.$emit('input', item.id);
+      this.$emit('select', item);
     },
     onError() {
       this.$emit('error', __('Failed to load projects'));

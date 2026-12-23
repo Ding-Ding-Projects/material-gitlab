@@ -15,7 +15,7 @@ RSpec.describe 'getting container repositories in a group', feature_category: :s
   let_it_be(:container_repositories) { [container_repository, container_repositories_delete_scheduled, container_repositories_delete_failed].flatten }
   let_it_be(:container_expiration_policy) { project.container_expiration_policy }
 
-  let(:excluded_fields) { %w[pipeline jobs productAnalyticsState mlModels mergeTrains mlExperiments] }
+  let(:excluded_fields) { %w[pipeline jobs productAnalyticsState mlModels mergeTrains mlExperiments timeLimitedCount] }
   let(:container_repositories_fields) do
     <<~GQL
       edges {
@@ -101,7 +101,7 @@ RSpec.describe 'getting container repositories in a group', feature_category: :s
     end
   end
 
-  context 'limiting the number of repositories' do
+  context 'when limiting the number of repositories' do
     let(:limit) { 1 }
     let(:variables) do
       { path: group.full_path, n: limit }
@@ -124,7 +124,7 @@ RSpec.describe 'getting container repositories in a group', feature_category: :s
     end
   end
 
-  context 'filter by name' do
+  context 'when filtering by name' do
     let_it_be(:container_repository) { create(:container_repository, name: 'fooBar', project: project) }
 
     let(:name) { 'ooba' }

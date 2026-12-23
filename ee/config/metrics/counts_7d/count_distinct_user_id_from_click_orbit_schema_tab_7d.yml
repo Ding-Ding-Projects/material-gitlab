@@ -1,7 +1,7 @@
 ---
 key_path: count_distinct_user_id_from_click_orbit_schema_tab_7d
 description: Weekly count of unique users that clicked the Schema tab on the Orbit dashboard
-product_group: knowledge_graph
+product_group: context_systems
 product_categories:
 - knowledge_graph
 performance_indicator_type: []

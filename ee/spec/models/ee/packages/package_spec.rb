@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Packages::Package, type: :model, feature_category: :package_registry do
+RSpec.describe Packages::Package, feature_category: :package_registry do
   it { is_expected.to be_a ::Auditable }
 
   describe '#create_audit_event callback' do
@@ -44,7 +44,7 @@ RSpec.describe Packages::Package, type: :model, feature_category: :package_regis
       end
 
       context 'with versionless maven package' do
-        subject { create(:maven_package, version: nil) }
+        subject { create(:maven_package, version: nil, without_package_files: true) }
 
         it_behaves_like 'does not create audit event'
       end

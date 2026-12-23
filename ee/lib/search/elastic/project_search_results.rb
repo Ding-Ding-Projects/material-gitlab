@@ -34,53 +34,52 @@ module Search
 
       private
 
-      def blobs(page: 1, per_page: DEFAULT_PER_PAGE, count_only: false, preload_method: nil)
+      def blobs(page: 1, per_page: DEFAULT_PER_PAGE, preload_method: nil)
         return Kaminari.paginate_array([]) if project.empty_repo? || query.blank?
         return Kaminari.paginate_array([]) unless Ability.allowed?(@current_user, :read_code, project)
 
-        strong_memoize(memoize_key(:blobs, count_only: count_only)) do
+        strong_memoize(:blobs) do
           project.repository.__elasticsearch__.elastic_search_as_found_blob(
             query,
             page: (page || 1).to_i,
             per: per_page,
-            options: scope_options(:blobs).merge(count_only: count_only),
+            options: scope_options(:blobs),
             preload_method: preload_method
           )
         end
       end
 
-      def wiki_blobs(page: 1, per_page: DEFAULT_PER_PAGE, count_only: false)
+      def wiki_blobs(page: 1, per_page: DEFAULT_PER_PAGE)
         return Kaminari.paginate_array([]) unless project.wiki_enabled? && !project.wiki.empty? && query.present?
         return Kaminari.paginate_array([]) unless Ability.allowed?(@current_user, :read_wiki, project)
 
-        strong_memoize(memoize_key(:wiki_blobs, count_only: count_only)) do
+        strong_memoize(:wiki_blobs) do
           project.wiki.__elasticsearch__.elastic_search_as_wiki_page(
             query,
             page: (page || 1).to_i,
             per: per_page,
-            options: scope_options(:wiki_blobs).merge(count_only: count_only)
+            options: scope_options(:wiki_blobs)
           )
         end
       end
 
-      def notes(count_only: false)
-        strong_memoize(memoize_key(:notes, count_only: count_only)) do
-          Note.elastic_search(query,
-            options: base_options.merge(filters.slice(:include_archived), count_only: count_only))
+      def notes
+        strong_memoize(:notes) do
+          Note.elastic_search(query, options: base_options.merge(filters.slice(:include_archived)))
         end
       end
 
-      def commits(page: 1, per_page: DEFAULT_PER_PAGE, preload_method: nil, count_only: false)
+      def commits(page: 1, per_page: DEFAULT_PER_PAGE, preload_method: nil)
         return Kaminari.paginate_array([]) if project.empty_repo? || query.blank?
         return Kaminari.paginate_array([]) unless Ability.allowed?(@current_user, :read_code, project)
 
-        strong_memoize(memoize_key(:commits, count_only: count_only)) do
+        strong_memoize(:commits) do
           project.repository.find_commits_by_message_with_elastic(
             query,
             page: (page || 1).to_i,
             per_page: per_page,
             preload_method: preload_method,
-            options: base_options.merge(count_only: count_only)
+            options: base_options
           )
         end
       end

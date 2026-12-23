@@ -8,7 +8,7 @@ RSpec.describe 'Delete a compliance framework', feature_category: :compliance_ma
   let_it_be(:namespace) { create(:group) }
   let_it_be(:framework) { create(:compliance_framework, namespace: namespace) }
 
-  let(:current_user) { create(:user) }
+  let_it_be_with_reload(:current_user) { create(:user) }
   let(:mutation) { graphql_mutation(:destroy_compliance_framework, { id: global_id_of(framework) }) }
 
   subject { post_graphql_mutation(mutation, current_user: current_user) }
@@ -36,7 +36,7 @@ RSpec.describe 'Delete a compliance framework', feature_category: :compliance_ma
     end
 
     context 'current_user is namespace owner' do
-      before do
+      before_all do
         namespace.add_owner(current_user)
       end
 
@@ -62,7 +62,12 @@ RSpec.describe 'Delete a compliance framework', feature_category: :compliance_ma
 
       context 'when the framework is referenced by a security policy' do
         before do
-          create(:compliance_framework_security_policy, framework: framework)
+          policy = create(:security_policy, linked_projects: [create(:project)])
+          create(:compliance_framework_security_policy,
+            framework: framework,
+            policy_configuration: policy.security_orchestration_policy_configuration,
+            security_policy: policy,
+            policy_index: policy.policy_index)
         end
 
         it 'does not destroy the framework and returns the linked-policy error', :aggregate_failures do

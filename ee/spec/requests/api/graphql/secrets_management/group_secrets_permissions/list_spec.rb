@@ -59,7 +59,6 @@ RSpec.describe 'List group secrets permissions', :gitlab_secrets_manager, featur
     before do
       provision_secrets_manager(secrets_manager, current_user)
 
-      stub_feature_flags(secrets_manager_paid_experience: true)
       allow(SecretsManagement::Entitlement).to receive(:for)
         .and_return(SecretsManagement::Entitlement.new(state: :ineligible))
 
@@ -69,6 +68,32 @@ RSpec.describe 'List group secrets permissions', :gitlab_secrets_manager, featur
     it 'returns the existing hard permission error (no resolver code change for this path)' do
       expect(response).to have_gitlab_http_status(:success)
       expect(graphql_errors).to include(a_hash_including('message' => error_message))
+    end
+  end
+
+  context 'with a fine-grained personal access token' do
+    let(:user) { current_user }
+    let(:boundary_object) { group }
+    let(:query) do
+      graphql_query_for(query_name, { group_path: resource_path }, 'nodes { actions principal { id type } }')
+    end
+
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+    before_all do
+      group.update!(visibility_level: Gitlab::VisibilityLevel::PRIVATE)
+      group.add_owner(current_user)
+    end
+
+    before do
+      provision_secrets_manager(secrets_manager, current_user)
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :read_secrets_permission
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      :read_secrets_permission do
+      let(:skipped_data_path) { [query_name, :nodes, 0, :principal] }
     end
   end
 end

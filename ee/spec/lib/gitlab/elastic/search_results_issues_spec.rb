@@ -80,15 +80,6 @@ RSpec.describe Gitlab::Elastic::SearchResults, 'issues', feature_category: :glob
 
     it_behaves_like 'can search by title for miscellaneous cases', 'issues'
 
-    it 'executes count only queries' do
-      results = described_class.new(user, query)
-      expect(results).to receive(:issues).with(count_only: true, scope: 'issues').and_call_original
-
-      count = results.issues_count
-
-      expect(count).to eq(2)
-    end
-
     describe 'filtering' do
       let_it_be(:project) { create(:project, :public, developers: [user]) }
       let_it_be(:closed_result) { create(:issue, :closed, project: project, title: 'foo closed') }

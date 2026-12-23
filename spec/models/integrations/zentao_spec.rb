@@ -81,8 +81,10 @@ RSpec.describe Integrations::Zentao, feature_category: :team_planning do
   end
 
   describe '#avatar_url' do
+    subject(:zentao) { described_class.new }
+
     it 'returns the avatar image path' do
-      expect(subject.avatar_url).to eq(ActionController::Base.helpers.image_path('logos/zentao.svg'))
+      expect(zentao.avatar_url).to eq(ActionController::Base.helpers.image_path('logos/zentao.svg'))
     end
   end
 

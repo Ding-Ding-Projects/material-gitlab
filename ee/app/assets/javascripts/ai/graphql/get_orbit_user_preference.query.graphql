@@ -1,4 +1,4 @@
-# @feature_category: duo_agent_platform
+# @feature_category: web_chat
 
 query GetOrbitUserPreference {
   currentUser {

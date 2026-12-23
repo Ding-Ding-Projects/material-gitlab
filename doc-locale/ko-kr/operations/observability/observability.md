@@ -11,13 +11,14 @@ title: 통합관찰
 
 - 티어: Free, Premium, Ultimate
 - 제공 서비스: GitLab.com, GitLab Self-Managed
-- 상태: 실험적 기능
+- 상태: 베타
 
 {{< /details >}}
 
 {{< history >}}
 
 - [GitLab 18.1](https://gitlab.com/gitlab-org/embody-team/experimental-observability/documentation/-/work_items/6)에서 모든 사용자가 사용 가능한 실험으로 도입되었습니다.
+- [변경됨](https://gitlab.com/gitlab-org/gitlab/-/work_items/632757) \- 실험에서 GitLab 19.5의 [베타](../../policy/development_stages_support.md#beta)로 변경되었습니다.
 
 {{< /history >}}
 
@@ -30,12 +31,12 @@ GitLab 관찰성을 사용하여:
 - CI/CD 파이프라인을 코드 변경 없이 자동으로 계측합니다.
 - OpenTelemetry 표준을 사용하여 높은 카디널리티 메트릭을 제한 없이 전송합니다.
 
-GitLab 관찰성은 적극적으로 진화하고 있는 실험 기능입니다. 지금 바로 추적, 로그 및 메트릭을 전송할 수 있습니다. 워크플로에 익숙해지려면 먼저 중요하지 않은 서비스에서 시도한 후 필요에 따라 사용을 확대합니다.
+GitLab Observability는 [베타](../../policy/development_stages_support.md#beta) 단계입니다. 지금 바로 추적, 로그 및 메트릭을 전송할 수 있습니다. 워크플로에 익숙해지려면 먼저 중요하지 않은 서비스에서 시도한 후 필요에 따라 사용을 확대합니다.
 
 <i class="fa-youtube-play" aria-hidden="true"></i> 자세한 개요를 보려면 [GitLab 관찰성(O11y) 소개](https://www.youtube.com/watch?v=XI9ZruyNEgs)를 참조하세요.
 <!-- Video published on 2025-06-18 -->
 
-GitLab 관찰성은 모든 티어에서 사용 가능하며 무료입니다. [피드백 공유 또는 기능 요청](#share-your-feedback)
+GitLab Observability는 베타 기간 동안 모든 티어에서 무료로 이용할 수 있습니다. [피드백 공유 또는 기능 요청](#share-your-feedback)
 
 ## 시작하기 {#get-started}
 
@@ -44,6 +45,7 @@ GitLab 관찰성은 모든 티어에서 사용 가능하며 무료입니다. [�
 1. 첫 번째 추적을 봅니다.
 1. 느린 요청을 디버깅합니다.
 1. [API에 액세스](api_access.md)하여 프로그래밍 방식으로 데이터를 쿼리합니다.
+1. [MCP 서버](mcp_server.md)로 AI 어시스턴트를 연결합니다.
 
 <div class="video-fallback">
   보기: <a href="https://www.youtube.com/watch?v=lZtgor6chMs">GitLab 관찰성 설정</a>
@@ -112,19 +114,20 @@ GitLab 관찰성을 평가하는 동안 동일한 OpenTelemetry 데이터를 여
 
 ### 비용 효과적이고 확장 가능 {#cost-effective-and-scalable}
 
-- 모든 티어에서 무료입니다. 사용자당, 메트릭당 또는 호스트당 요금이 없습니다. 추적, 메트릭 또는 로그에 대한 제한이 없습니다.
+- 베타 기간 동안 모든 티어에서 무료입니다. 사용자당, 메트릭당 또는 호스트당 요금이 없습니다. 추적, 메트릭 또는 로그에 대한 제한이 없습니다.
 - 카디널리티 제한이 없습니다. 비용 우려 없이 높은 카디널리티 메트릭을 전송합니다.
 - 오픈 소스 모델입니다. 기능 및 수정 사항을 직접 제공합니다.
 - 예측 가능한 비용입니다. 메트릭 폭증으로 인한 예기치 않은 청구 없습니다.
 
 ### 규정 준수 및 감사 추적 {#compliance-and-audit-trails}
 
-통합은 코드 변경과 시스템 동작을 연결하는 포괄적인 감사 추적을 생성하며, 이는 규정 준수 요구 사항 및 사후 인시던트 분석에 유용합니다.
+통합은 코드 변경 사항을 시스템 동작과 연결하는 포괄적인 감사 추적을 생성합니다. 이러한 추적은 규정 준수 요구 사항 및 사후 사건 분석에 유용합니다.
 
 ## 자세히 알아보기 {#learn-more}
 
 - [관찰성 API에 액세스](api_access.md)합니다. 프로그래밍 방식으로 추적, 메트릭 및 로그를 쿼리합니다.
-- [OpenTelemetry 설명서](https://opentelemetry.io/docs/instrumentation/)입니다. 언어별 계측 가이드입니다.
+- [Observability MCP 서버](mcp_server.md). AI 어시스턴트에서 자연어로 관찰성 데이터를 쿼리합니다.
+- [OpenTelemetry 문서](https://opentelemetry.io/docs/languages/). 언어별 계측 가이드입니다.
 - [GitLab 관찰성 템플릿](https://gitlab.com/gitlab-org/embody-team/experimental-observability/o11y-templates/)입니다. 미리 작성된 대시보드 및 예제입니다.
 - [제안된 기능](https://gitlab.com/gitlab-org/embody-team/experimental-observability/gitlab_o11y/-/issues/8)
 

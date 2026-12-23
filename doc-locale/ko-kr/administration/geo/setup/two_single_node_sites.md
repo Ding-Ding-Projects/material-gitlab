@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Geo
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: "두 개의 단일 노드 사이트 간 GitLab Geo 복제를 구성하여 재해 복구를 지원하며, Linux 패키지 및 Docker 설치를 지원합니다."
 title: 두 개의 단일 노드 사이트에 대해 Geo 설정
 ---

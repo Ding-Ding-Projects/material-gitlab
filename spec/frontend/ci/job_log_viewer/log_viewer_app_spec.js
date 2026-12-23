@@ -3,7 +3,6 @@ import waitForPromises from 'helpers/wait_for_promises';
 import setWindowLocation from 'helpers/set_window_location_helper';
 import { scrollToElement } from '~/lib/utils/scroll_utils';
 import { createAlert } from '~/alert';
-import { stubPerformanceWebAPI } from 'helpers/performance';
 
 import LogViewerApp from '~/ci/job_log_viewer/log_viewer_app.vue';
 
@@ -37,8 +36,6 @@ describe('LogViewerApp', () => {
   const findUtcHint = () => wrapper.findByTestId('utc-hint');
 
   beforeEach(() => {
-    stubPerformanceWebAPI();
-
     fetchLogLines.mockResolvedValue(mockLog);
   });
 
@@ -80,37 +77,47 @@ describe('LogViewerApp', () => {
     expect(scrollToElement).toHaveBeenCalledWith(wrapper.find('#L1').element, { offset: -50 });
   });
 
-  it('shows alert when log cannot be fetched', async () => {
-    const error = new Error('Something went wrong');
-    fetchLogLines.mockRejectedValue(error);
+  describe('when log cannot be fetched', () => {
+    let error;
 
-    createWrapper();
-    await waitForPromises();
+    beforeEach(async () => {
+      error = new Error('Something went wrong');
+      fetchLogLines.mockRejectedValue(error);
 
-    expect(createAlert).toHaveBeenCalledWith({
-      message: 'Something went wrong while loading the log.',
-      captureError: true,
-      error,
+      createWrapper();
+      await waitForPromises();
     });
-    expect(findLogViewer().props()).toEqual({ loading: false, log: [] });
+
+    it('shows alert', () => {
+      expect(createAlert).toHaveBeenCalledWith({
+        message: 'Something went wrong while loading the log.',
+        captureError: true,
+        error,
+      });
+      expect(findLogViewer().props()).toEqual({ loading: false, log: [] });
+    });
   });
 
   describe('UTC hint', () => {
-    it.each`
-      log                     | condition                         | expectation       | expectedValue
-      ${mockLogWithTimestamp} | ${'log has timestamps'}           | ${'is shown'}     | ${true}
-      ${mockLog}              | ${'log does not have timestamps'} | ${'is not shown'} | ${false}
-    `('$expectation when $condition', async ({ log, expectedValue }) => {
-      fetchLogLines.mockResolvedValue(log);
+    describe.each`
+      log                     | condition                         | expectation        | expectedValue
+      ${mockLogWithTimestamp} | ${'log has timestamps'}           | ${'shows'}         | ${true}
+      ${mockLog}              | ${'log does not have timestamps'} | ${'does not show'} | ${false}
+    `('when $condition', ({ log, expectation, expectedValue }) => {
+      beforeEach(async () => {
+        fetchLogLines.mockResolvedValue(log);
 
-      createWrapper({
-        mountFn: mountExtended,
-        attachTo: document.body,
+        createWrapper({
+          mountFn: mountExtended,
+          attachTo: document.body,
+        });
+
+        await waitForPromises();
       });
 
-      await waitForPromises();
-
-      expect(findUtcHint().exists()).toBe(expectedValue);
+      it(`${expectation} the UTC hint`, () => {
+        expect(findUtcHint().exists()).toBe(expectedValue);
+      });
     });
   });
 });

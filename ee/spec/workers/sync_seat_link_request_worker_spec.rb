@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe SyncSeatLinkRequestWorker, type: :worker, feature_category: :plan_provisioning do
+RSpec.describe SyncSeatLinkRequestWorker, feature_category: :plan_provisioning do
   describe '#perform' do
     subject(:sync_seat_link) do
       described_class.new.perform('2020-01-01T01:20:12+02:00', license_key, 5, 4)
@@ -136,12 +136,12 @@ RSpec.describe SyncSeatLinkRequestWorker, type: :worker, feature_category: :plan
         end
 
         context 'when the subscription_name matches the active license' do
-          let!(:current_license) { create(:license, subscription_name: subscription_name) }
+          let_it_be(:current_license) { create(:license, subscription_name: 'A-S00000001') }
 
           context 'when it is a cloud license' do
             context 'when the current license key does not match the one returned from sync' do
-              let!(:current_license) do
-                create(:license, cloud: true, last_synced_at: 1.day.ago, subscription_name: subscription_name)
+              let_it_be(:current_license) do
+                create(:license, cloud: true, last_synced_at: 1.day.ago, subscription_name: 'A-S00000001')
               end
 
               it_behaves_like 'clearing license cache'
@@ -327,7 +327,7 @@ RSpec.describe SyncSeatLinkRequestWorker, type: :worker, feature_category: :plan
 
         context 'when the subscription_name differs from the active license' do
           let(:subscription_name) { 'A-S00000002' }
-          let!(:current_license) do
+          let_it_be(:current_license) do
             create(:license, cloud: true, last_synced_at: 1.day.ago, subscription_name: 'A-S00000001')
           end
 

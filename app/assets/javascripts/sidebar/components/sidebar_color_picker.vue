@@ -1,11 +1,10 @@
 <script>
-import { GlFormGroup, GlFormInput, GlLink, GlTooltipDirective } from '@gitlab/ui';
+import { GlFormGroup, GlFormInput, GlTooltipDirective } from '@gitlab/ui';
 
 export default {
   name: 'SidebarColorPicker',
   components: {
     GlFormInput,
-    GlLink,
     GlFormGroup,
   },
   directives: {
@@ -70,15 +69,18 @@ export default {
     <div
       class="suggested-colors gl-grid gl-grid-cols-[repeat(auto-fill,2rem)] gl-justify-between gl-gap-2"
     >
-      <gl-link
+      <button
         v-for="(color, index) in suggestedColors"
         :key="index"
-        v-gl-tooltip:tooltipcontainer
-        class="gl-block gl-h-7 gl-w-7 gl-rounded-base"
+        v-gl-tooltip
+        type="button"
+        class="gl-block gl-h-7 gl-w-7 gl-rounded-base gl-border-0 gl-p-0 focus-visible:gl-focus"
         :style="getStyle(color)"
         :title="getColorName(color)"
-        @click.prevent="handleColorClick(getColorCode(color))"
-      />
+        :aria-label="getColorName(color)"
+        data-testid="suggested-color"
+        @click="handleColorClick(getColorCode(color))"
+      ></button>
     </div>
     <div class="gl-mt-3 gl-flex">
       <gl-form-group class="-gl-mr-1 gl-mb-0 gl-w-8 gl-shrink-0">
@@ -87,6 +89,7 @@ export default {
           class="!gl-rounded-e-none"
           type="color"
           :value="selectedColor"
+          :aria-label="__('Select a color')"
           data-testid="selected-color"
         />
       </gl-form-group>

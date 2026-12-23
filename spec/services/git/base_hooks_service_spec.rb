@@ -39,7 +39,7 @@ RSpec.describe Git::BaseHooksService, feature_category: :source_code_management 
     }
   end
 
-  subject { test_service.new(project, user, params) }
+  subject(:service) { test_service.new(project, user, params) }
 
   describe 'push event' do
     it 'creates push event' do
@@ -47,10 +47,10 @@ RSpec.describe Git::BaseHooksService, feature_category: :source_code_management 
         expect(service).to receive(:push)
       end
 
-      subject.execute
+      service.execute
     end
 
-    context 'create_push_event is set to false' do
+    context 'when create_push_event is set to false' do
       before do
         params[:create_push_event] = false
       end
@@ -58,53 +58,48 @@ RSpec.describe Git::BaseHooksService, feature_category: :source_code_management 
       it 'does not create push event' do
         expect(EventCreateService).not_to receive(:new)
 
-        subject.execute
+        service.execute
       end
     end
   end
 
   describe 'project hooks and integrations' do
-    context 'hooks' do
-      before do
-        expect(project).to receive(:has_active_hooks?).and_return(active)
-      end
-
-      context 'active hooks' do
+    context 'with hooks' do
+      context 'with active hooks' do
         let(:active) { true }
 
         it 'executes the hooks' do
-          expect(subject).to receive(:push_data).at_least(:once).and_call_original
+          expect(project).to receive(:has_active_hooks?).and_return(active)
+          expect(service).to receive(:push_data).at_least(:once).and_call_original
           expect(project).to receive(:execute_hooks)
 
-          subject.execute
+          service.execute
         end
       end
 
-      context 'inactive hooks' do
+      context 'with inactive hooks' do
         let(:active) { false }
 
         it 'does not execute the hooks' do
-          expect(subject).not_to receive(:push_data)
+          expect(project).to receive(:has_active_hooks?).and_return(active)
+          expect(service).not_to receive(:push_data)
           expect(project).not_to receive(:execute_hooks)
 
-          subject.execute
+          service.execute
         end
       end
     end
 
     context 'with integrations' do
-      before do
-        expect(project).to receive(:has_active_integrations?).and_return(active)
-      end
-
       context 'with active integrations' do
         let(:active) { true }
 
         it 'executes the services' do
-          expect(subject).to receive(:push_data).at_least(:once).and_call_original
-          expect(project).to receive(:execute_integrations).with(kind_of(Hash), subject.hook_name, skip_ci: false)
+          expect(project).to receive(:has_active_integrations?).and_return(active)
+          expect(service).to receive(:push_data).at_least(:once).and_call_original
+          expect(project).to receive(:execute_integrations).with(kind_of(Hash), service.hook_name, skip_ci: false)
 
-          subject.execute
+          service.execute
         end
 
         context 'with integrations.skip_ci push option' do
@@ -115,10 +110,11 @@ RSpec.describe Git::BaseHooksService, feature_category: :source_code_management 
           end
 
           it 'executes the services' do
-            expect(subject).to receive(:push_data).at_least(:once).and_call_original
-            expect(project).to receive(:execute_integrations).with(kind_of(Hash), subject.hook_name, skip_ci: true)
+            expect(project).to receive(:has_active_integrations?).and_return(active)
+            expect(service).to receive(:push_data).at_least(:once).and_call_original
+            expect(project).to receive(:execute_integrations).with(kind_of(Hash), service.hook_name, skip_ci: true)
 
-            subject.execute
+            service.execute
           end
         end
       end
@@ -127,10 +123,11 @@ RSpec.describe Git::BaseHooksService, feature_category: :source_code_management 
         let(:active) { false }
 
         it 'does not execute the services' do
-          expect(subject).not_to receive(:push_data)
+          expect(project).to receive(:has_active_integrations?).and_return(active)
+          expect(service).not_to receive(:push_data)
           expect(project).not_to receive(:execute_integrations)
 
-          subject.execute
+          service.execute
         end
       end
     end
@@ -139,15 +136,14 @@ RSpec.describe Git::BaseHooksService, feature_category: :source_code_management 
       before do
         params[:execute_project_hooks] = false
 
-        allow(project).to receive(:has_active_hooks?).and_return(true)
-        allow(project).to receive(:has_active_integrations?).and_return(true)
+        allow(project).to receive_messages(has_active_hooks?: true, has_active_integrations?: true)
       end
 
       it 'does not execute hooks and integrations' do
         expect(project).not_to receive(:execute_hooks)
         expect(project).not_to receive(:execute_integrations)
 
-        subject.execute
+        service.execute
       end
     end
   end
@@ -197,10 +193,13 @@ RSpec.describe Git::BaseHooksService, feature_category: :source_code_management 
         allow(Ci::CreatePipelineService).to receive(:new).and_call_original
         expect(Ci::CreatePipelineService)
           .to receive(:new)
-          .with(project, user, pipeline_params.merge(push_options: push_options.deep_stringify_keys))
+          .with(project, user, pipeline_params.merge(
+            push_options: push_options.deep_stringify_keys,
+            pipeline_creation_request: anything
+          ))
           .and_call_original
 
-        expect { subject.execute }.to change { Ci::Pipeline.count }.by(1)
+        expect { service.execute }.to change { Ci::Pipeline.count }.by(1)
 
         pipeline = Ci::Pipeline.last
 
@@ -238,11 +237,14 @@ RSpec.describe Git::BaseHooksService, feature_category: :source_code_management 
       it 'triggers an async pipeline creation' do
         expect(Ci::CreatePipelineService)
           .to receive(:new)
-                .with(project, user, pipeline_params.merge(push_options: push_options&.deep_stringify_keys))
+                .with(project, user, pipeline_params.merge(
+                  push_options: push_options&.deep_stringify_keys,
+                  pipeline_creation_request: anything
+                ))
                 .and_return(pipeline_service)
-        expect(subject).not_to receive(:log_pipeline_errors)
+        expect(service).not_to receive(:log_pipeline_errors)
 
-        subject.execute
+        service.execute
       end
     end
 
@@ -347,16 +349,16 @@ RSpec.describe Git::BaseHooksService, feature_category: :source_code_management 
     it 'enqueues the notification worker' do
       expect(Clusters::Agents::NotifyGitPushWorker).to receive(:perform_async).with(project.id).once
 
-      subject.execute
+      service.execute
     end
 
     context 'when KAS is disabled' do
       let(:kas_enabled) { false }
 
-      it do
+      it 'does not enqueue the notification worker' do
         expect(Clusters::Agents::NotifyGitPushWorker).not_to receive(:perform_async)
 
-        subject.execute
+        service.execute
       end
     end
   end

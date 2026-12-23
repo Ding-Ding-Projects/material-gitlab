@@ -156,7 +156,7 @@ module GitlabSubscriptions
       def create_group_and_submit_lead_and_trial
         # Instance admins can disable user's ability to create top level groups.
         # See https://docs.gitlab.com/ee/administration/admin_area.html#prevent-a-user-from-creating-groups
-        return not_found unless user.can_create_group?
+        return not_found unless Ability.allowed?(user, :create_group)
 
         group_params = build_create_group_params
         response = Groups::CreateService.new(user, group_params).execute

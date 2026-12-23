@@ -44,7 +44,7 @@ module Namespaces
         end
 
         def current_size
-          root_namespace.total_repository_size_excess
+          root_namespace.actual_repository_size_excess
         end
         strong_memoize_attr :current_size
 
@@ -56,7 +56,7 @@ module Namespaces
 
         def limit
           # https://docs.gitlab.com/ee/user/storage_usage_quotas#project-storage-limit
-          root_namespace.additional_purchased_storage_size.megabytes
+          root_namespace.actual_additional_purchased_storage_size.megabytes
         end
         strong_memoize_attr :limit
 

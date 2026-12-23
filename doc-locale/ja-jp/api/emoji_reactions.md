@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: 絵文字リアクションAPI
 ---
 
@@ -48,7 +48,7 @@ GET /projects/:id/merge_requests/:merge_request_iid/award_emoji
 GET /projects/:id/snippets/:snippet_id/award_emoji
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性      | 型           | 必須 | 説明                                                                  |
 |:---------------|:---------------|:---------|:-----------------------------------------------------------------------------|
@@ -118,7 +118,7 @@ GET /projects/:id/merge_requests/:merge_request_iid/award_emoji/:award_id
 GET /projects/:id/snippets/:snippet_id/award_emoji/:award_id
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性      | 型           | 必須 | 説明                                                                  |
 |:---------------|:---------------|:---------|:-----------------------------------------------------------------------------|
@@ -165,7 +165,7 @@ POST /projects/:id/merge_requests/:merge_request_iid/award_emoji
 POST /projects/:id/snippets/:snippet_id/award_emoji
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性      | 型           | 必須 | 説明                                                                  |
 |:---------------|:---------------|:---------|:-----------------------------------------------------------------------------|
@@ -212,7 +212,7 @@ DELETE /projects/:id/merge_requests/:merge_request_iid/award_emoji/:award_id
 DELETE /projects/:id/snippets/:snippet_id/award_emoji/:award_id
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性      | 型           | 必須 | 説明                                                                  |
 |:---------------|:---------------|:---------|:-----------------------------------------------------------------------------|
@@ -247,7 +247,7 @@ curl --request DELETE \
 GET /projects/:id/issues/:issue_iid/notes/:note_id/award_emoji
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性   | 型           | 必須 | 説明                                                                  |
 |:------------|:---------------|:---------|:-----------------------------------------------------------------------------|
@@ -300,7 +300,7 @@ curl --request GET \
 GET /projects/:id/issues/:issue_iid/notes/:note_id/award_emoji/:award_id
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性   | 型           | 必須 | 説明                                                                  |
 |:------------|:---------------|:---------|:-----------------------------------------------------------------------------|
@@ -346,7 +346,7 @@ curl --request GET \
 POST /projects/:id/issues/:issue_iid/notes/:note_id/award_emoji
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性   | 型           | 必須 | 説明                                                                  |
 |:------------|:---------------|:---------|:-----------------------------------------------------------------------------|
@@ -394,7 +394,7 @@ curl --request POST \
 DELETE /projects/:id/issues/:issue_iid/notes/:note_id/award_emoji/:award_id
 ```
 
-パラメータは以下のとおりです:
+パラメータは以下のとおりです。
 
 | 属性   | 型           | 必須 | 説明                                                                  |
 |:------------|:---------------|:---------|:-----------------------------------------------------------------------------|

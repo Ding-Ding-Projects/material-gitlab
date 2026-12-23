@@ -33,7 +33,7 @@ module Files
     def file_has_changed?(path, commit_id)
       return false unless commit_id
 
-      last_commit_from_branch = get_last_commit_for_path(ref: @start_branch, path: path)
+      last_commit_from_branch = get_last_commit_for_path(ref: @start_branch || @start_sha, path: path)
 
       return false unless last_commit_from_branch
 
@@ -50,6 +50,23 @@ module Files
       super
 
       raise_error(_('You must provide a commit message')) if @commit_message.to_s.empty?
+    end
+
+    def validate_permissions!
+      super
+
+      validate_start_project!
+    end
+
+    # A file commit may start from another project only when it is upstream of this fork and the
+    # user can read its code; the REST and GraphQL commit endpoints rely on this check.
+    def validate_start_project!
+      return if @start_project == project
+
+      forked_from_start_project = Projects::Forks::Lineage.new(project).forked_from?(@start_project)
+      return if forked_from_start_project && Ability.allowed?(current_user, :read_code, @start_project)
+
+      raise ForbiddenError, "Project is not included in the fork network for #{@start_project.full_name}"
     end
 
     def get_last_commit_for_path(ref:, path:)

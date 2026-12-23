@@ -7,7 +7,7 @@ module SystemCheck
       set_skip_reason "can't check because of previous errors"
 
       def skip?
-        gitlab_config_file = Rails.root.join('config', 'gitlab.yml')
+        gitlab_config_file = Rails.root.join('config/gitlab.yml')
         !File.exist?(gitlab_config_file)
       end
 

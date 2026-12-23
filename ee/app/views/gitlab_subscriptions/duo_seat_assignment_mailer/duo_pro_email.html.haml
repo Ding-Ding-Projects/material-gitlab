@@ -1,7 +1,6 @@
 - code_suggestions_help_page_link = link_to('', help_page_url('user/project/repository/code_suggestions/_index.md'), target: '_blank', rel: 'noopener noreferrer')
 - duo_chat_help_page_link = link_to('', help_page_url('user/gitlab_duo_chat/_index.md'), target: '_blank', rel: 'noopener noreferrer')
 - duo_ide_setup_page_link = link_to('', help_page_url('user/get_started/getting_started_gitlab_duo.md', anchor: 'step-4-prepare-to-use-gitlab-duo-in-your-ide'), target: '_blank', rel: 'noopener noreferrer')
-- code_suggestions_demo_Link = link_to('', "https://gitlab.navattic.com/code-suggestions?utm_medium=email&utm_source=iterable&utm_campaign=eg_global_x_nurture_x_en_duoproseatallocation&utm_content=onboarding_email&glm_source=email&glm_content=duo-pro-onboarding", target: '_blank', rel: 'noopener noreferrer')
 :css
   a {color: #A989F5 }
   table { font-family: "Inter", helvetica, arial, sans-serif;}
@@ -85,13 +84,6 @@
                         %p{ style: "margin: 13px 0px; line-height: 1.5" }
                           = s_('CodeSuggestions|Helps you get up to speed quickly by explaining source code')
               / /features
-
-              / demo link
-              %tr
-                %td{ style: "padding: 20px; color: #ffffff;" }
-                  %p
-                    = safe_format(s_('CodeSuggestions|See Duo Pro in action in a Code Suggestions %{code_suggestions_demo_link_start}click-through demo%{code_suggestions_demo_link_end}.'), tag_pair(code_suggestions_demo_Link, :code_suggestions_demo_link_start, :code_suggestions_demo_link_end))
-              / /demo link
 
               / border-based button purple
               %tr

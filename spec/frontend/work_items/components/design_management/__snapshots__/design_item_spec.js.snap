@@ -1,6 +1,6 @@
 // Jest Snapshot v1, https://goo.gl/fbAQLP
 
-exports[`Design item component when item appears in view after image is loaded renders media broken icon when image onerror triggered 1`] = `
+exports[`Design item component when item appears in view after image is loaded when image onerror triggered renders media broken icon 1`] = `
 <gl-icon-stub
   name="media-broken"
   size="32"

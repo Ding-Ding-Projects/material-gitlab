@@ -22,7 +22,7 @@ RSpec.describe 'User visits issue boards', :js, feature_category: :planning_view
   let_it_be(:label1, freeze: false) { create(:group_label, group: group, name: label_name1) }
   let_it_be(:label2, freeze: false) { create(:group_label, group: group, name: label_name2) }
   let_it_be(:assignee, freeze: false) { create_default(:group_member, :maintainer, user: create(:user, username: assignee_username), group: group).user }
-  let_it_be(:milestone, freeze: false) { create_default(:milestone, project: project, start_date: Date.today - 1, due_date: 7.days.from_now) }
+  let_it_be(:milestone, freeze: false) { create_default(:milestone, project: project, start_date: Date.current - 1, due_date: 7.days.from_now) }
 
   before_all do
     create_default(:issue, project: project, title: issue_with_label1, labels: [label1])
@@ -51,13 +51,12 @@ RSpec.describe 'User visits issue boards', :js, feature_category: :planning_view
         page.assert_selector('[data-testid="board-card"]', count: expected_issues.length)
         expected_issues.each { |issue_title| expect(page).to have_link issue_title }
 
-        # we need unescape due to differences how Vue.js 2 & 3 render URL
-        expect(CGI.unescape(page.current_url)).to include(CGI.unescape(board_path))
+        expect(page).to have_current_path_with_normalized_query(board_path)
       end
     end
   end
 
-  context "project boards" do
+  context "with project boards" do
     let_it_be(:board) { create_default(:board, project: project) }
 
     let(:board_path) { project_boards_path(project, params) }
@@ -65,7 +64,7 @@ RSpec.describe 'User visits issue boards', :js, feature_category: :planning_view
     include_examples "visiting board path with search params"
   end
 
-  context "group boards" do
+  context "with group boards" do
     let_it_be(:board) { create_default(:board, group: group) }
 
     let(:board_path) { group_boards_path(group, params) }

@@ -6,7 +6,6 @@ RSpec.describe 'Root cause analysis job page', :saas, :js, feature_category: :co
   let(:user) { create(:user) }
   let(:group) { create(:group_with_plan, plan: :ultimate_plan, owners: user) }
   let(:project) { create(:project, :repository, namespace: group) }
-  let(:passed_job) { create(:ci_build, :success, :trace_live, project: project) }
   let(:failed_job) { create(:ci_build, :failed, :trace_live, project: project) }
 
   before do
@@ -28,7 +27,7 @@ RSpec.describe 'Root cause analysis job page', :saas, :js, feature_category: :co
       end
 
       it 'does display rca with duo button' do
-        expect(page).to have_selector("[data-testid='rca-duo-button']")
+        expect(page).to have_css("[data-testid='rca-duo-button']")
       end
     end
   end

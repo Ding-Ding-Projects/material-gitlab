@@ -19,10 +19,12 @@ module Security
         in_lock(exclusive_lock_key, sleep_sec: LOCK_SLEEP_SEC) do
           break ServiceResponse.success if comment.body.blank?
 
-          note = if existing_comment
+          note = if needs_recreate_as_internal?
+                   recreate_comment_as_internal
+                 elsif existing_comment
                    Notes::UpdateService.new(project, bot_user, note_params(comment.body)).execute(existing_comment)
                  else
-                   Notes::CreateService.new(project, bot_user, note_params(comment.body)).execute
+                   create_comment(confidential: internal_comment?)
                  end
 
           if note.nil? || note.persisted?
@@ -62,13 +64,8 @@ module Security
       end
 
       def enabled_violated_violations
-        violations = if Feature.enabled?(:deprecate_scan_result_policies, project)
-                       merge_request.scan_result_policy_violations.including_approval_policy_rules_with_policies
-                     else
-                       merge_request.scan_result_policy_violations.including_scan_result_policy_reads
-                     end
-
-        violations.reject(&:bot_message_disabled?)
+        merge_request.scan_result_policy_violations.including_approval_policy_rules_with_policies
+          .reject(&:bot_message_disabled?)
       end
       strong_memoize_attr :enabled_violated_violations
 
@@ -77,16 +74,40 @@ module Security
       end
       strong_memoize_attr :enabled_violated_policy_ids
 
+      def internal_comment?
+        enabled_violated_violations.any?(&:bot_message_internal?)
+      end
+      strong_memoize_attr :internal_comment?
+
+      # `Note#confidential` cannot be changed on an existing note, so widening visibility to
+      # internal requires destroying and recreating the comment. We never narrow the other way
+      # (internal -> public): once a policy marks a comment internal, it stays internal, since
+      # exposing previously-internal content is a stronger, less reversible mistake than a
+      # comment staying more private than currently configured.
+      def needs_recreate_as_internal?
+        existing_comment.present? && !existing_comment.confidential? && internal_comment?
+      end
+
+      # Destroying loses any human replies in the comment's discussion thread; this is the
+      # accepted trade-off for using the platform's normal (non-bypassing) note lifecycle
+      # instead of forcing a change to `Note#confidential` outside of note creation.
+      def recreate_comment_as_internal
+        Notes::DestroyService.new(project, bot_user).execute(existing_comment)
+        @existing_comment = nil
+        create_comment(confidential: true)
+      end
+
+      def create_comment(confidential:)
+        create_params = note_params(comment.body).merge(confidential: confidential)
+        Notes::CreateService.new(project, bot_user, create_params).execute
+      end
+
       def find_rule_for_violation(violation)
         rules_by_source_id[approval_policy_source_id_for(violation)]
       end
 
       def approval_policy_source_id_for(violation)
-        if Feature.enabled?(:deprecate_scan_result_policies, project) && violation.approval_policy_rule_id
-          violation.approval_policy_rule_id
-        else
-          violation.scan_result_policy_id
-        end
+        violation.approval_policy_rule_id || violation.scan_result_policy_id
       end
 
       def rules_by_source_id

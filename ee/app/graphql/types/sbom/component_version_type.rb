@@ -7,6 +7,7 @@ module Types
       description 'A software dependency version used by a project'
 
       authorize :read_component_version
+      authorize_granular_token parent_authorizes: :read_dependency
 
       field :id, ::Types::GlobalIDType[::Sbom::ComponentVersion],
         null: false, description: 'ID of the dependency version.'

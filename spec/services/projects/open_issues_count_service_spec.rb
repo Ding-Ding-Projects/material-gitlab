@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe Projects::OpenIssuesCountService, :use_clean_rails_memory_store_caching, feature_category: :team_planning do
   let(:project) { create(:project) }
 
-  subject { described_class.new(project) }
+  subject(:count_service) { described_class.new(project) }
 
   it_behaves_like 'a counter caching service'
 
@@ -77,26 +77,26 @@ RSpec.describe Projects::OpenIssuesCountService, :use_clean_rails_memory_store_c
 
       context 'when cache is empty' do
         it 'refreshes cache keys correctly' do
-          subject.refresh_cache
+          count_service.refresh_cache
 
-          expect(Rails.cache.read(subject.cache_key(described_class::PUBLIC_COUNT_KEY))).to eq(2)
-          expect(Rails.cache.read(subject.cache_key(described_class::TOTAL_COUNT_KEY))).to eq(3)
+          expect(Rails.cache.read(count_service.cache_key(described_class::PUBLIC_COUNT_KEY))).to eq(2)
+          expect(Rails.cache.read(count_service.cache_key(described_class::TOTAL_COUNT_KEY))).to eq(3)
         end
       end
 
       context 'when cache is outdated' do
         before do
-          subject.refresh_cache
+          count_service.refresh_cache
         end
 
         it 'refreshes cache keys correctly' do
           create(:issue, :opened, project: project)
           create(:issue, :opened, confidential: true, project: project)
 
-          subject.refresh_cache
+          count_service.refresh_cache
 
-          expect(Rails.cache.read(subject.cache_key(described_class::PUBLIC_COUNT_KEY))).to eq(3)
-          expect(Rails.cache.read(subject.cache_key(described_class::TOTAL_COUNT_KEY))).to eq(5)
+          expect(Rails.cache.read(count_service.cache_key(described_class::PUBLIC_COUNT_KEY))).to eq(3)
+          expect(Rails.cache.read(count_service.cache_key(described_class::TOTAL_COUNT_KEY))).to eq(5)
         end
       end
     end
@@ -106,13 +106,13 @@ RSpec.describe Projects::OpenIssuesCountService, :use_clean_rails_memory_store_c
         create(:issue, :opened, project: project)
         create(:issue, :opened, project: project)
         create(:issue, :opened, confidential: true, project: project)
-        subject.refresh_cache # we use this method to add the counts in the cache
+        count_service.refresh_cache # we use this method to add the counts in the cache
       end
 
       it "clears the cache" do
-        expect { subject.delete_cache }
-        .to change { Rails.cache.read(subject.public_count_cache_key) }.from(2).to(nil)
-        .and change { Rails.cache.read(subject.total_count_cache_key) }.from(3).to(nil)
+        expect { count_service.delete_cache }
+        .to change { Rails.cache.read(count_service.public_count_cache_key) }.from(2).to(nil)
+        .and change { Rails.cache.read(count_service.total_count_cache_key) }.from(3).to(nil)
       end
     end
   end

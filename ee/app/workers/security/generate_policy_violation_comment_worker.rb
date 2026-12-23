@@ -9,6 +9,11 @@ module Security
     data_consistency :sticky
     feature_category :security_policy_management
 
+    concurrency_limit_scope :root_namespace, max_percentage: 0.5,
+      enabled: -> {
+        Feature.enabled?(:generate_policy_violation_comment_worker_concurrency_limit_scope, :instance)
+      }
+
     defer_on_database_health_signal :gitlab_main, [], 1.minute
 
     def perform(merge_request_id, _params = {})

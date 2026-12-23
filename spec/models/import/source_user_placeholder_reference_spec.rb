@@ -38,6 +38,38 @@ RSpec.describe Import::SourceUserPlaceholderReference, factory_default: :keep, f
     end
   end
 
+  describe '#expires_at' do
+    it 'defaults to one year from now for a new record' do
+      freeze_time do
+        reference = build(:import_source_user_placeholder_reference, expires_at: nil)
+        reference.valid?
+
+        expect(reference.expires_at).to be_within(1.second).of(1.year.from_now)
+      end
+    end
+
+    it 'defaults to one year from now, not one year from created_at, for a pre-existing record with no value set' do
+      created_at = 3.years.ago
+      reference = travel_to(created_at) { create(:import_source_user_placeholder_reference) }
+      reference.update_column(:expires_at, nil)
+
+      freeze_time do
+        reference.valid?
+
+        expect(reference.expires_at).to be_within(1.second).of(1.year.from_now)
+      end
+    end
+
+    it 'does not override an explicitly set value' do
+      expires_at = 5.days.from_now
+      reference = build(:import_source_user_placeholder_reference, expires_at: expires_at)
+
+      reference.valid?
+
+      expect(reference.expires_at).to be_within(1.second).of(expires_at)
+    end
+  end
+
   describe 'scopes' do
     let_it_be(:source_user_1) { create(:import_source_user) }
     let_it_be(:source_user_2) { create(:import_source_user) }
@@ -106,6 +138,68 @@ RSpec.describe Import::SourceUserPlaceholderReference, factory_default: :keep, f
 
         expected_references = [issue_reference_2, merge_request_reference_2]
         expect(references).to match_array(expected_references)
+      end
+    end
+
+    describe '.not_for_source_user' do
+      it 'returns references not associated to source user' do
+        expect(described_class.not_for_source_user(source_user_2)).to match_array(
+          issue_references_1 + [note_author_id_reference_1, note_updated_by_id_reference_1]
+        )
+      end
+
+      it 'returns every reference when no source user is given' do
+        expect(described_class.not_for_source_user(nil).count).to eq(described_class.count)
+      end
+    end
+
+    describe '.for_placeholder_user_record' do
+      let_it_be(:namespace) { create(:group) }
+      let_it_be(:import_user) { create(:user, :import_user) }
+      let_it_be(:shared_source_users) do
+        create_list(:import_source_user, 2, namespace: namespace, placeholder_user: import_user)
+      end
+
+      let_it_be(:other_namespace_source_user) { create(:import_source_user, placeholder_user: import_user) }
+      let_it_be(:other_placeholder_source_user) { create(:import_source_user, namespace: namespace) }
+
+      def create_reference(source_user, **attributes)
+        create(:import_source_user_placeholder_reference, source_user: source_user, user_reference_column: 'user_id',
+          **attributes)
+      end
+
+      it 'returns the references of the placeholder user source users on a record with a numeric key' do
+        matching = shared_source_users.map.with_index(1) do |source_user, alias_version|
+          create_reference(source_user, model: 'MergeRequestAssignee', numeric_key: 5, alias_version: alias_version)
+        end
+
+        create_reference(shared_source_users.first, model: 'MergeRequestAssignee', numeric_key: 6)
+        create_reference(shared_source_users.first, model: 'MergeRequestReviewer', numeric_key: 5)
+        create_reference(other_namespace_source_user, model: 'MergeRequestAssignee', numeric_key: 5)
+        create_reference(other_placeholder_source_user, model: 'MergeRequestAssignee', numeric_key: 5)
+
+        references = described_class.for_placeholder_user_record(
+          namespace_id: namespace.id, placeholder_user_id: import_user.id, model: 'MergeRequestAssignee',
+          user_reference_column: 'user_id', numeric_key: 5
+        )
+
+        expect(references).to match_array(matching)
+      end
+
+      it 'returns the references of the placeholder user source users on a record with a composite key' do
+        key = { 'user_id' => import_user.id, 'issue_id' => 5 }
+        matching = create_reference(shared_source_users.first, model: 'IssueAssignee', numeric_key: nil,
+          composite_key: key)
+
+        create_reference(shared_source_users.last, model: 'IssueAssignee', numeric_key: nil,
+          composite_key: key.merge('issue_id' => 6))
+
+        references = described_class.for_placeholder_user_record(
+          namespace_id: namespace.id, placeholder_user_id: import_user.id, model: 'IssueAssignee',
+          user_reference_column: 'user_id', composite_key: key
+        )
+
+        expect(references).to contain_exactly(matching)
       end
     end
   end
@@ -187,29 +281,6 @@ RSpec.describe Import::SourceUserPlaceholderReference, factory_default: :keep, f
       it "uses the new column" do
         expect(aliased_user_reference_column).to eq("user_id")
       end
-    end
-  end
-
-  describe "#aliased_composite_key" do
-    let(:source_user_placeholder_reference) do
-      build(
-        :import_source_user_placeholder_reference,
-        model: "Note",
-        alias_version: 1,
-        composite_key: { "author_id" => 1, "old_id" => 2 }
-      )
-    end
-
-    before do
-      allow(Import::PlaceholderReferences::AliasResolver).to receive(:aliased_column).and_call_original
-      allow(Import::PlaceholderReferences::AliasResolver).to receive(:aliased_column)
-        .with("Note", "old_id", version: 1).and_return("new_id")
-    end
-
-    subject(:aliased_composite_key) { source_user_placeholder_reference.aliased_composite_key }
-
-    it "gets the keys for the composite key" do
-      expect(aliased_composite_key).to eq("author_id" => 1, "new_id" => 2)
     end
   end
 

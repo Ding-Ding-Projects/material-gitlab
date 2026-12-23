@@ -2,6 +2,10 @@
 
 module SystemNotes
   class MergeRequestsService < ::SystemNotes::BaseService
+    # Other code finds these notes by their text.
+    READY_NOTE = 'marked this merge request as **ready**'
+    APPROVED_NOTE = 'approved this merge request'
+
     # Called when the auto merge is executed
     def merge_when_checks_pass(sha)
       body = "enabled an automatic merge when all merge checks for #{sha} pass"
@@ -17,19 +21,44 @@ module SystemNotes
     end
 
     # Called when the auto merge is aborted
-    def abort_auto_merge(reason)
+    def abort_auto_merge(reason, action: nil)
       body = "aborted the automatic merge because #{format_reason(reason)}"
 
       ##
       # TODO: Abort message should be sent by the system, not a particular user.
       # See https://gitlab.com/gitlab-org/gitlab-foss/issues/63187.
-      create_note(NoteSummary.new(noteable, project, author, body, action: 'merge'))
+      create_note(NoteSummary.new(noteable, project, author, body, action: action || 'merge'))
+    end
+
+    # @param merge_schedule [MergeRequests::MergeSchedule] the schedule just saved or destroyed
+    # @return [Note]
+    # @example Note text
+    #   "set the merge schedule to merge after November 27, 2026 14:30 UTC"
+    #   "changed the merge schedule to merge between November 27, 2026 14:30 UTC and November 28, 2026 09:00 UTC"
+    #   "removed the merge schedule"
+    def change_merge_schedule(merge_schedule)
+      body =
+        if merge_schedule.destroyed?
+          'removed the merge schedule'
+        elsif merge_schedule.previously_new_record?
+          "set the merge schedule to merge #{merge_window(merge_schedule)}"
+        else
+          "changed the merge schedule to merge #{merge_window(merge_schedule)}"
+        end
+
+      create_note(NoteSummary.new(noteable, project, author, body, action: 'merge_schedule'))
+    end
+
+    # @note Skips touching the merge request so old closed merge requests don't jump to the top of
+    #   lists sorted by update time.
+    def remove_stale_merge_schedule
+      body = 'removed the merge schedule because its date passed more than a week ago'
+
+      create_note(NoteSummary.new(noteable, project, author, body, action: 'merge_schedule'), skip_touch_noteable: true)
     end
 
     def handle_merge_request_draft
-      action = noteable.draft? ? "draft" : "ready"
-
-      body = "marked this merge request as **#{action}**"
+      body = noteable.draft? ? 'marked this merge request as **draft**' : READY_NOTE
 
       create_note(NoteSummary.new(noteable, project, author, body, action: 'title'))
     end
@@ -63,7 +92,8 @@ module SystemNotes
       position_on_text = change_position&.on_text?
       text_parts = ["changed this #{position_on_text ? 'line' : 'file'} in"]
 
-      if diff_refs && version_params = merge_request.version_params_for(diff_refs)
+      version_params = merge_request.version_params_for(diff_refs) if diff_refs
+      if version_params
         repository = project.repository
         anchor = position_on_text ? change_position.line_code(repository) : change_position.file_hash
         url = url_helpers.diffs_project_merge_request_path(project, merge_request, version_params.merge(anchor: anchor))
@@ -170,7 +200,7 @@ module SystemNotes
     #
     # Returns the created Note object
     def approve_mr
-      body = "approved this merge request"
+      body = APPROVED_NOTE
 
       create_note(NoteSummary.new(noteable, project, author, body, action: 'approved'))
     end
@@ -195,13 +225,19 @@ module SystemNotes
 
     private
 
-    def format_reason(reason)
-      return if reason.blank?
+    # @param merge_schedule [MergeRequests::MergeSchedule]
+    # @return [String]
+    def merge_window(merge_schedule)
+      merge_after = format_merge_time(merge_schedule.merge_after)
+      return "after #{merge_after}" unless merge_schedule.merge_before
 
-      formatted_reason = +reason
-      formatted_reason[0] = formatted_reason[0].downcase
+      "between #{merge_after} and #{format_merge_time(merge_schedule.merge_before)}"
+    end
 
-      formatted_reason
+    # @param time [ActiveSupport::TimeWithZone]
+    # @return [String]
+    def format_merge_time(time)
+      time.utc.strftime('%B %-d, %Y %H:%M UTC')
     end
   end
 end

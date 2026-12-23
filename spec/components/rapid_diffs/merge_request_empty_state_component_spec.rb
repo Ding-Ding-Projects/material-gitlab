@@ -44,7 +44,7 @@ RSpec.describe RapidDiffs::MergeRequestEmptyStateComponent, feature_category: :c
         render_inline(described_class.new(merge_request: merge_request, type: :no_changes))
 
         expect(page).to have_text('There are no changes yet')
-        expect(page).not_to have_link('Create commit')
+        expect(page).to have_no_link('Create commit')
       end
     end
 

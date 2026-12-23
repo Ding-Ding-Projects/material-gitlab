@@ -6,7 +6,7 @@ module MergeRequests
       def can_block?
         @target.persisted? &&
           @target.project.licensed_feature_available?(:blocking_merge_requests) &&
-          @user.can?(:update_merge_request, @target)
+          Ability.allowed?(@user, :update_merge_request, @target)
       end
 
       def can_admin_link?

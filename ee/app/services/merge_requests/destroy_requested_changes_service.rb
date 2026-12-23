@@ -3,7 +3,10 @@
 module MergeRequests
   class DestroyRequestedChangesService < ::MergeRequests::BaseService
     def execute(merge_request)
-      return error('Invalid permissions') unless can?(current_user, :update_merge_request, merge_request)
+      unless Ability.allowed?(current_user, :create_merge_request_review, merge_request)
+        return error('Invalid permissions')
+      end
+
       return error('Invalid license') unless merge_request.reviewer_requests_changes_feature
 
       if merge_request.requested_changes_for_users(current_user).any?

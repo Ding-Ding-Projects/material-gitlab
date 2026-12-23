@@ -6,9 +6,9 @@ import {
   enableTaskListItem,
   extractTaskTitleAndDescription,
   insertNextToTaskListItemText,
-  removeTaskListDragCloneWrapper,
-  taskListSortableOptions,
-  wrapTaskListDragClone,
+  removeListDragCloneWrapper,
+  listSortableOptions,
+  wrapListDragClone,
 } from '~/issues/show/utils';
 
 describe('app/assets/javascripts/issues/show/utils.js', () => {
@@ -575,12 +575,24 @@ describe('insertNextToTaskListItemText', () => {
   });
 });
 
-describe('task list drag clone helpers', () => {
-  const createBodyClone = () => {
+describe('list drag clone helpers', () => {
+  const createBodyClone = ({ isTaskListItem = true } = {}) => {
     const clone = document.createElement('li');
-    clone.classList.add('task-list-item', 'is-dragging');
+
+    if (isTaskListItem) {
+      clone.classList.add('task-list-item');
+    }
+
+    clone.classList.add('is-dragging');
+
     document.body.appendChild(clone);
     return clone;
+  };
+
+  const createTaskList = () => {
+    const list = document.createElement('ul');
+    list.classList.add('task-list');
+    return list;
   };
 
   afterEach(() => {
@@ -588,11 +600,11 @@ describe('task list drag clone helpers', () => {
     document.body.className = '';
   });
 
-  describe('wrapTaskListDragClone', () => {
+  describe('wrapListDragClone', () => {
     it('wraps the body-parented drag clone in a shell carrying the row style scopes', () => {
       const clone = createBodyClone();
 
-      wrapTaskListDragClone();
+      wrapListDragClone(createTaskList());
 
       const wrapper = document.querySelector('body > .js-drag-clone-wrapper');
       expect(wrapper.outerHTML).toBe(
@@ -602,30 +614,36 @@ describe('task list drag clone helpers', () => {
     });
 
     it('replaces a stale shell from a drag that never ended', () => {
+      const sourceList = createTaskList();
+
       createBodyClone();
-      wrapTaskListDragClone();
+      wrapListDragClone(sourceList);
       const clone = createBodyClone();
 
-      wrapTaskListDragClone();
+      wrapListDragClone(sourceList);
 
       const wrappers = document.querySelectorAll('.js-drag-clone-wrapper');
       expect(wrappers).toHaveLength(1);
       expect(wrappers[0].querySelector('li')).toBe(clone);
     });
 
-    it('does nothing when no drag clone is present', () => {
-      wrapTaskListDragClone();
+    describe('when no drag clone is present', () => {
+      beforeEach(() => {
+        wrapListDragClone(createTaskList());
+      });
 
-      expect(document.querySelector('.js-drag-clone-wrapper')).toBe(null);
+      it('does nothing', () => {
+        expect(document.querySelector('.js-drag-clone-wrapper')).toBe(null);
+      });
     });
   });
 
-  describe('removeTaskListDragCloneWrapper', () => {
+  describe('removeListDragCloneWrapper', () => {
     it('removes the shell', () => {
       createBodyClone();
-      wrapTaskListDragClone();
+      wrapListDragClone(createTaskList());
 
-      removeTaskListDragCloneWrapper();
+      removeListDragCloneWrapper();
 
       expect(document.querySelector('.js-drag-clone-wrapper')).toBe(null);
     });
@@ -635,22 +653,24 @@ describe('task list drag clone helpers', () => {
         '<div class="js-drag-clone-wrapper"></div><div class="js-drag-clone-wrapper"></div>',
       );
 
-      removeTaskListDragCloneWrapper();
+      removeListDragCloneWrapper();
 
       expect(document.querySelector('.js-drag-clone-wrapper')).toBe(null);
     });
 
-    it('does nothing when no shell is present', () => {
-      expect(() => removeTaskListDragCloneWrapper()).not.toThrow();
+    describe('when no shell is present', () => {
+      it('does nothing', () => {
+        expect(() => removeListDragCloneWrapper()).not.toThrow();
+      });
     });
   });
 
-  describe('taskListSortableOptions', () => {
+  describe('listSortableOptions', () => {
     it('toggles the body drag class and the clone shell around a drag', () => {
-      const { onStart, onEnd } = taskListSortableOptions;
+      const { onStart, onEnd } = listSortableOptions;
       const clone = createBodyClone();
 
-      onStart();
+      onStart({ from: createTaskList() });
 
       expect(document.body.classList.contains('is-dragging')).toBe(true);
       expect(clone.closest('.js-drag-clone-wrapper')).not.toBe(null);
@@ -660,6 +680,41 @@ describe('task list drag clone helpers', () => {
 
       expect(document.body.classList.contains('is-dragging')).toBe(false);
       expect(document.querySelector('.js-drag-clone-wrapper')).toBe(null);
+    });
+
+    it.each([['ul'], ['ol']])('preserves the source %s tag and classes', (tagName) => {
+      const sourceList = document.createElement(tagName);
+      sourceList.className = 'custom-list another-list';
+      const clone = createBodyClone({ isTaskListItem: false });
+
+      listSortableOptions.onStart({ from: sourceList, oldIndex: 0 });
+
+      expect(clone.parentElement.tagName).toBe(tagName.toUpperCase());
+      expect(clone.parentElement.className).toBe('custom-list another-list');
+    });
+
+    describe.each([
+      [1, 3, 1],
+      [5, 7, 5],
+    ])('when the list starts at %i', (start, initialValue, updatedValue) => {
+      let sourceList;
+      let clone;
+
+      beforeEach(() => {
+        sourceList = document.createElement('ol');
+        sourceList.start = start;
+        clone = createBodyClone({ isTaskListItem: false });
+      });
+
+      it('preserves the ordered item number and updates it', () => {
+        listSortableOptions.onStart({ from: sourceList, oldIndex: 2 });
+
+        expect(clone.value).toBe(initialValue);
+
+        listSortableOptions.onChange({ from: sourceList, newIndex: 0 });
+
+        expect(clone.value).toBe(updatedValue);
+      });
     });
   });
 });

@@ -12,12 +12,12 @@ module EE
     include ::Gitlab::Utils::StrongMemoize
 
     include AuditorUserHelper
-    include GitlabSubscriptions::SubscriptionHelper
+    include ::GitlabSubscriptions::SubscriptionHelper
 
     DEFAULT_ROADMAP_LAYOUT = 'months'
     DEFAULT_GROUP_VIEW = 'details'
     ELASTICSEARCH_TRACKED_FIELDS = %w[id username email public_email name admin state
-      company timezone external otp_required_for_login].freeze
+      company timezone external otp_required_for_login organization_id].freeze
 
     FREE_USER_TOP_LEVEL_GROUP_LIMIT = 3
     FREE_USER_TOP_LEVEL_GROUP_LIMIT_FROM_DATE = Date.new(2026, 1, 27)
@@ -29,8 +29,6 @@ module EE
       include Elastic::ApplicationVersionedSearch
       include Ai::Model
       include Ai::UserAuthorizable
-
-      EMAIL_OPT_IN_SOURCE_ID_GITLAB_COM = 1
 
       # We aren't using the `auditor?` method for the `if` condition here
       # because `auditor?` returns `false` when the `auditor` column is `true`
@@ -49,6 +47,11 @@ module EE
       after_update :email_changed_hook, if: :saved_change_to_email?
       after_update :dismiss_compromised_password_detection_alerts, if: :saved_change_to_encrypted_password?
 
+      # Runs inside destroy's own transaction, so the FOR UPDATE lock held
+      # while checking for another approver survives until the destroy
+      # commits or rolls back, closing races between concurrent deletions.
+      before_destroy :reassign_protected_environment_approval_rules
+
       delegate :shared_runners_minutes_limit, :shared_runners_minutes_limit=,
         :extra_shared_runners_minutes_limit, :extra_shared_runners_minutes_limit=,
         to: :namespace
@@ -66,7 +69,7 @@ module EE
         :enterprise_group_id, :enterprise_group_id=, :enterprise_group_associated_at, :enterprise_group_associated_at=,
         to: :user_detail, allow_nil: true
 
-      delegate :enabled_zoekt?, :enabled_zoekt, :enabled_zoekt=,
+      delegate :enabled_zoekt, :enabled_zoekt=,
         :duo_default_namespace_id, :duo_default_namespace_id=,
         :knowledge_graph_governing_namespace_id, :knowledge_graph_governing_namespace_id=,
         to: :user_preference
@@ -74,10 +77,16 @@ module EE
       delegate :policy_advanced_editor?, :policy_advanced_editor, :policy_advanced_editor=,
         to: :user_preference
 
+      has_many :namespace_ai_user_memories, class_name: 'Ai::NamespaceUserMemory', dependent: :delete_all # rubocop:disable Cop/ActiveRecordDependent -- no callbacks; DB CASCADE is the backstop
+      has_many :organization_ai_user_memories, class_name: 'Ai::OrganizationUserMemory', dependent: :delete_all # rubocop:disable Cop/ActiveRecordDependent -- no callbacks; DB CASCADE is the backstop
+      has_many :ai_group_oauth_app_disabled_users, class_name: 'Ai::GroupOauthAppDisabledUser', inverse_of: :user, dependent: :delete_all # rubocop:disable Cop/ActiveRecordDependent -- no callbacks; DB CASCADE is the backstop
+
       has_many :epics,                    foreign_key: :author_id
       has_many :test_reports,             foreign_key: :author_id, inverse_of: :author, class_name: 'RequirementsManagement::TestReport'
       has_many :assigned_epics,           foreign_key: :assignee_id, class_name: "Epic"
       has_many :path_locks,               dependent: :destroy
+      has_many :ai_suggested_reviewers, class_name: 'MergeRequests::AiSuggestedReviewer', foreign_key: :user_id,
+        inverse_of: :user, dependent: :delete_all
       has_many :vulnerability_feedback, foreign_key: :author_id, class_name: 'Vulnerabilities::Feedback'
       has_many :vulnerability_state_transitions, foreign_key: :author_id, class_name: 'Vulnerabilities::StateTransition', inverse_of: :author
       has_many :vulnerability_severity_overrides, foreign_key: :author_id, class_name: 'Vulnerabilities::SeverityOverride', inverse_of: :author
@@ -129,8 +138,6 @@ module EE
         dependent: :destroy
       has_many :scim_group_memberships, -> { where(group_id: nil) }, class_name: 'Authn::ScimGroupMembership'
 
-      has_many :board_preferences, class_name: 'BoardUserPreference', inverse_of: :user
-
       belongs_to :managing_group, class_name: 'Group', optional: true, inverse_of: :managed_users
 
       has_many :user_permission_export_uploads
@@ -151,7 +158,7 @@ module EE
 
       has_many :dependency_list_exports, class_name: 'Dependencies::DependencyListExport', inverse_of: :author
 
-      has_many :assigned_add_ons, class_name: 'GitlabSubscriptions::UserAddOnAssignment', inverse_of: :user, dependent: :destroy
+      has_many :assigned_add_ons, class_name: '::GitlabSubscriptions::UserAddOnAssignment', inverse_of: :user, dependent: :destroy
 
       has_many :created_namespace_cluster_agent_mappings,
         class_name: 'RemoteDevelopment::NamespaceClusterAgentMapping',
@@ -192,22 +199,28 @@ module EE
       has_many :created_mcp_servers, class_name: 'Ai::Catalog::McpServer', foreign_key: :created_by_id, dependent: :nullify
       has_many :created_mcp_server_blocks, class_name: 'Ai::Catalog::McpServerBlock', foreign_key: :created_by_id, dependent: :nullify # rubocop:disable Cop/ActiveRecordDependent -- matched FK on_delete
       has_many :created_cd_version_sets, class_name: 'Cd::VersionSet', foreign_key: :created_by_id, dependent: :nullify # rubocop:disable Cop/ActiveRecordDependent -- matched FK on_delete
+      has_many :software_factory_runs, class_name: 'Ai::SoftwareFactory::Run', dependent: :nullify # rubocop:disable Cop/ActiveRecordDependent -- matched FK on_delete
 
       has_many :ai_flow_triggers, class_name: 'Ai::FlowTrigger', dependent: :destroy
-      has_many :child_item_consumers_flow_triggers, through: :ai_catalog_item_consumers
 
-      has_many :subscription_seat_assignments, class_name: 'GitlabSubscriptions::SeatAssignment'
+      has_many :subscription_seat_assignments, class_name: '::GitlabSubscriptions::SeatAssignment'
 
       has_many :compromised_password_detections, class_name: 'Users::CompromisedPasswordDetection', inverse_of: :user
 
       has_many :arkose_sessions, class_name: 'Users::ArkoseSession', inverse_of: :user
       has_many :designated_beneficiaries, class_name: 'Users::DesignatedBeneficiary', dependent: :destroy
 
+      has_many :authored_work_item_decisions, class_name: 'WorkItems::Decision', foreign_key: :author_id, dependent: :nullify
+      has_many :resolved_work_item_decisions, class_name: 'WorkItems::Decision', foreign_key: :resolved_by_id, dependent: :nullify
+
       has_many :activation_metrics, class_name: 'Activation::Metric', dependent: :delete_all
       has_many :cluster_agent_url_configurations, class_name: 'Clusters::Agents::UrlConfiguration', foreign_key: :created_by_user_id, dependent: :nullify
+      # Only for unmatching people when the user is deleted. Read people through their hierarchy.
+      has_many :workforce_people, class_name: 'Workforce::Person', dependent: :nullify # rubocop:disable Cop/ActiveRecordDependent -- matched FK on_delete
+      # Only for unsetting the account when the user is deleted.
+      has_many :external_agent_namespace_ai_settings, class_name: 'Ai::NamespaceSetting', foreign_key: :external_agent_service_account_id, inverse_of: :external_agent_service_account, dependent: :nullify # rubocop:disable Cop/ActiveRecordDependent -- matched FK on_delete
 
       scope :auditors, -> { where('auditor IS true') }
-      scope :managed_by, ->(group) { where(managing_group: group) }
 
       scope :excluding_guests_and_requests, -> do
         subquery = ::Member
@@ -241,11 +254,6 @@ module EE
           .allow_cross_joins_across_databases(url: 'https://gitlab.com/gitlab-org/gitlab/-/issues/422405')
       end
 
-      scope :with_admin_role, ->(admin_role_id) do
-        joins(:user_member_role)
-          .where(user_member_role: { member_role_id: admin_role_id })
-      end
-
       scope :subscribed_for_admin_email, -> { where(admin_email_unsubscribed_at: nil) }
 
       scope :with_provider, ->(provider) do
@@ -254,6 +262,19 @@ module EE
       scope :with_saml_provider, ->(saml_provider) do
         joins(:identities).where(identities: { saml_provider: saml_provider })
       end
+
+      scope :with_seat_assignment_in, ->(namespace) do
+        joins(:subscription_seat_assignments).where(subscription_seat_assignments: { namespace_id: namespace })
+      end
+
+      scope :with_single_sign_on_access_to, ->(group) do
+        ::User.from_union([
+          all.with_saml_provider(group.saml_provider),
+          all.service_account.with_provisioning_group(group.self_and_descendants),
+          all.service_account.with_provisioning_project_in(group.self_and_descendants)
+        ])
+      end
+
       scope :with_invalid_expires_at_tokens, ->(expiration_date) do
         where(id: ::PersonalAccessToken.with_invalid_expires_at(expiration_date).select(:user_id))
       end
@@ -399,12 +420,6 @@ module EE
       ::Gitlab::Utils.append_path(Settings.gitlab.base_url, ActionController::Base.helpers.image_path('bot_avatars/security-bot.png'))
     end
 
-    override :toggle_star
-    def toggle_star(project)
-      super
-      project.maintain_elasticsearch_update if self.active? && project.maintaining_elasticsearch?
-    end
-
     def expired_sso_session_saml_providers_with_access_restricted
       expired_sso_session_saml_providers.select do |saml_provider|
         ::Gitlab::Auth::GroupSaml::SsoEnforcer.new(saml_provider, user: self).access_restricted?
@@ -436,9 +451,7 @@ module EE
     end
 
     def cannot_be_admin_and_auditor
-      if admin? && auditor?
-        errors.add(:admin, 'user cannot also be an Auditor.')
-      end
+      errors.add(:admin, 'user cannot also be an Auditor.') if admin? && auditor?
     end
 
     def auditor_requires_license_add_on
@@ -448,7 +461,7 @@ module EE
     end
 
     def auditor?
-      self.auditor && license_allows_auditor_user?
+      auditor && license_allows_auditor_user?
     end
 
     def access_level
@@ -528,7 +541,7 @@ module EE
     # Returns true if the user holds a Reporter-or-higher group membership, or
     # (when include_all_memberships: true) any membership (project or group, at
     # any level, including Guest), in a namespace currently on a paid plan.
-    def belongs_to_paid_namespace?(plans: ::Plan::PAID_HOSTED_PLANS, exclude_trials: false, include_all_memberships: false)
+    def belongs_to_paid_namespace?(plans: ::GitlabSubscriptions::SystemDefined::Plan::PAID_HOSTED_PLANS, exclude_trials: false, include_all_memberships: false)
       paid_namespaces(
         plans: plans,
         exclude_trials: exclude_trials,
@@ -538,13 +551,58 @@ module EE
 
     # Returns true if the user is an Owner on any namespace currently on
     # a paid plan
-    def owns_paid_namespace?(plans: ::Plan::PAID_HOSTED_PLANS)
-      ::Namespace
-        .from("(#{namespace_union_for_owned}) #{::Namespace.table_name}")
+    def owns_paid_namespace?(plans: ::GitlabSubscriptions::SystemDefined::Plan::PAID_HOSTED_PLANS)
+      plan_name_uids = ::GitlabSubscriptions::SystemDefined::Plan.uids_for_names(plans)
+      organization_ids = ::GitlabSubscriptions::OrganizationBilling::OrganizationIds.linked
+
+      if organization_ids.any?
+        union = namespace_union_for_owned(::Namespace::ACTUAL_GITLAB_SUBSCRIPTION_COLUMNS)
+
+        return ::Namespace.from("(#{union}) #{::Namespace.table_name}")
+          .with_actual_plan_name_uids(plan_name_uids, organization_ids)
+          .any?
+      end
+
+      ::Namespace.from("(#{namespace_union_for_owned}) #{::Namespace.table_name}")
         .include_gitlab_subscription
-        .where(gitlab_subscriptions: { hosted_plan: ::Plan.where(name: plans) })
-        .allow_cross_joins_across_databases(url: "https://gitlab.com/gitlab-org/gitlab/-/issues/419988")
+        .where(gitlab_subscriptions: { hosted_plan_name_uid: plan_name_uids })
         .any?
+    end
+
+    def plan_tier
+      ::GitlabSubscriptions::CachedPlanTier.for_user_id(id)
+    end
+
+    # Root groups where the user has membership (at any level of the group's
+    # hierarchy, any role) and the group is entitled to GitLab Credits.
+    # DB-level equivalent of Group#gitlab_credits_entitled?
+    def groups_with_gitlab_credits
+      root_group_ids = groups.roots.select(:id)
+      gitlab_credits_plan_names = ::GitlabSubscriptions::Features.saas_plans_with_feature(:group_usage_billing)
+      gitlab_credits_plan_uids = ::GitlabSubscriptions::SystemDefined::Plan.uids_for_names(gitlab_credits_plan_names)
+
+      organization_ids = ::GitlabSubscriptions::OrganizationBilling::OrganizationIds.linked
+
+      plan_entitled =
+        if organization_ids.any?
+          ::Group.id_in(root_group_ids).with_actual_plan_name_uids(gitlab_credits_plan_uids, organization_ids)
+        else
+          ::Group.id_in(
+            ::GitlabSubscription
+              .where(namespace_id: root_group_ids)
+              .by_hosted_plan_name_uids(gitlab_credits_plan_uids)
+              .select(:namespace_id)
+          )
+        end
+
+      add_on_entitled = ::Group.id_in(
+        ::GitlabSubscriptions::AddOnPurchase
+          .for_active_add_ons(:gitlab_credits, nil)
+          .where(namespace_id: root_group_ids)
+          .select(:namespace_id)
+      )
+
+      ::Group.from_union([plan_entitled, add_on_entitled])
     end
 
     override :has_current_license?
@@ -566,13 +624,13 @@ module EE
         namespace.present? &&
         active? &&
         !namespace.root_ancestor.free_plan? &&
-        namespace.root_ancestor.billed_user_ids[:user_ids].include?(self.id)
+        namespace.root_ancestor.billed_user_ids[:user_ids].include?(id)
     end
 
     def assigned_to_duo_enterprise?(container)
       namespace = ::Gitlab::Saas.feature_available?(:gitlab_duo_saas_only) ? container.root_ancestor : nil
 
-      GitlabSubscriptions::AddOnPurchase
+      ::GitlabSubscriptions::AddOnPurchase
         .for_duo_enterprise
         .active
         .by_namespace(namespace)
@@ -582,7 +640,7 @@ module EE
     def assigned_to_duo_pro?(container)
       namespace = ::Gitlab::Saas.feature_available?(:gitlab_duo_saas_only) ? container.root_ancestor : nil
 
-      GitlabSubscriptions::AddOnPurchase
+      ::GitlabSubscriptions::AddOnPurchase
         .for_duo_pro_or_duo_enterprise
         .active
         .by_namespace(namespace)
@@ -690,10 +748,6 @@ module EE
     end
     strong_memoize_attr :can_access_admin_area?
 
-    def security_dashboard
-      InstanceSecurityDashboard.new(self)
-    end
-
     # Returns the groups a user has access to, either through a membership or a project authorization
     override :authorized_groups
     def authorized_groups(with_minimal_access: true, include_project_authorizations: true)
@@ -702,23 +756,6 @@ module EE
       ::Group.unscoped do
         ::Group.from_union([super, available_minimal_access_groups])
       end
-    end
-
-    def exempt_from_top_level_group_limit?
-      return true if created_at <= FREE_USER_TOP_LEVEL_GROUP_LIMIT_FROM_DATE
-      return true if custom_attributes.by_key(UserCustomAttribute::TOP_LEVEL_GROUP_LIMIT_EXEMPT).exists?
-      return true if enterprise_user?
-      return true if belongs_to_paid_namespace?(exclude_trials: true)
-
-      false
-    end
-
-    def enforce_top_level_group_limit?
-      return false unless ::Gitlab::Saas.feature_available?(:enforce_top_level_group_limits)
-      return false unless ::Feature.enabled?(:enforce_top_level_group_limits, self)
-      return false if exempt_from_top_level_group_limit?
-
-      created_top_level_group_count >= FREE_USER_TOP_LEVEL_GROUP_LIMIT
     end
 
     def find_or_init_board_epic_preference(board_id:, epic_id:)
@@ -771,6 +808,7 @@ module EE
       }
     end
 
+    override :skip_enterprise_user_email_change_restrictions!
     def skip_enterprise_user_email_change_restrictions!
       @skip_enterprise_user_email_change_restrictions = true # rubocop:disable Gitlab/ModuleWithInstanceVariables
     end
@@ -814,7 +852,7 @@ module EE
 
     override :allow_user_to_create_group_and_project?
     def allow_user_to_create_group_and_project?
-      return false unless GitlabSubscriptions::MemberManagement::BlockSeatOverages.seat_upgrade_allowed?(id)
+      return false unless ::GitlabSubscriptions::MemberManagement::BlockSeatOverages.seat_upgrade_allowed?(id)
 
       super
     end
@@ -827,10 +865,6 @@ module EE
     # For now, we only support max one account successor, but we may change that
     def designated_account_successor
       designated_beneficiaries.successor.last
-    end
-
-    def owned_free_or_trial_groups_with_limit(limit)
-      owned_groups.free_or_trial.not_aimed_for_deletion.limit(limit)
     end
 
     # override, from Devise::Confirmable
@@ -852,12 +886,10 @@ module EE
     end
 
     def can_admin_all_namespaces?(namespaces)
-      can_admin_all_resources? || namespaces.compact.all? { |ns| can?(:admin_namespace, ns) }
+      can_admin_all_resources? || namespaces.compact.all? { |ns| Ability.allowed?(self, :admin_namespace, ns) }
     end
 
     def seat_limited_on_reactivation?
-      return false unless ::Feature.enabled?(:bso_minimal_access_fallback, :instance)
-
       if ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
         seat_limited_on_reactivation_for_saas?
       else
@@ -871,6 +903,30 @@ module EE
       end
     end
 
+    # Skip the write on read-only replicas. On a Geo secondary the UPDATE
+    # would raise PG::ReadOnlySqlTransaction and fail sessionless auth on every request.
+    override :reset_failed_attempts!
+    def reset_failed_attempts!
+      return if ::Gitlab::Database.read_only?
+
+      super
+    end
+
+    # Set by the private before_destroy callback below. Never computes -
+    # reading it before destroy runs, or after a destroy that rolled
+    # back, returns an empty array instead of caching a stale answer
+    # against state that has since changed.
+    def reassigned_protected_environment_approval_rules
+      @reassigned_protected_environment_approval_rules || [] # rubocop:disable Gitlab/ModuleWithInstanceVariables
+    end
+
+    def available_minimal_access_groups
+      return ::Group.none unless License.feature_available?(:minimal_access_role)
+      return minimal_access_groups unless ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
+
+      minimal_access_groups.with_feature_available_in_plan(:minimal_access_role)
+    end
+
     protected
 
     override :password_required?
@@ -882,9 +938,8 @@ module EE
 
     private
 
-    override :groups_with_at_least_minimal_access
-    def groups_with_at_least_minimal_access
-      ::Group.from_union([super, available_minimal_access_groups])
+    def reassign_protected_environment_approval_rules
+      @reassigned_protected_environment_approval_rules = ::ProtectedEnvironment.reassign_sole_user_approver(self) # rubocop:disable Gitlab/ModuleWithInstanceVariables
     end
 
     def seat_limited_on_reactivation_for_self_managed?
@@ -941,27 +996,39 @@ module EE
       end
     end
 
-    def paid_namespaces(plans: ::Plan::PAID_HOSTED_PLANS, exclude_trials: false, include_all_memberships: false)
-      paid_hosted_plans = ::Plan::PAID_HOSTED_PLANS & plans
+    def paid_namespaces(plans: ::GitlabSubscriptions::SystemDefined::Plan::PAID_HOSTED_PLANS, exclude_trials: false, include_all_memberships: false)
+      paid_hosted_plans = ::GitlabSubscriptions::SystemDefined::Plan::PAID_HOSTED_PLANS & plans
 
-      union = namespace_union_for_membership(
-        include_all_memberships: include_all_memberships
-      )
+      plan_name_uids = ::GitlabSubscriptions::SystemDefined::Plan.uids_for_names(paid_hosted_plans)
+      organization_ids = ::GitlabSubscriptions::OrganizationBilling::OrganizationIds.linked
 
-      namespaces_with_plans = ::Namespace
-        .from("(#{union}) #{::Namespace.table_name}")
-        .include_gitlab_subscription
-        .where(gitlab_subscriptions: { hosted_plan: ::Plan.where(name: paid_hosted_plans) })
-        .allow_cross_joins_across_databases(url: "https://gitlab.com/gitlab-org/gitlab/-/issues/419988")
+      namespaces_with_plans =
+        if organization_ids.any? && include_all_memberships
+          # This union selects root ids, so the roots are joined back to namespaces for the columns the join reads.
+          ::Namespace.joined_with_ids_from(namespace_union_for_membership(include_all_memberships: true))
+            .with_actual_plan_name_uids(plan_name_uids, organization_ids)
+        elsif organization_ids.any?
+          union = namespace_union_for_membership(select: ::Namespace::ACTUAL_GITLAB_SUBSCRIPTION_COLUMNS)
 
-      if exclude_trials
-        return namespaces_with_plans
-          .where(gitlab_subscriptions: { trial: [nil, false] })
-          .or(namespaces_with_plans.where(gitlab_subscriptions: { trial_ends_on: ..Date.yesterday }))
-          .select(:id)
-      end
+          ::Namespace.from("(#{union}) #{::Namespace.table_name}")
+            .with_actual_plan_name_uids(plan_name_uids, organization_ids)
+        else
+          union = namespace_union_for_membership(include_all_memberships: include_all_memberships)
 
-      namespaces_with_plans.select(:id)
+          ::Namespace.from("(#{union}) #{::Namespace.table_name}")
+            .include_gitlab_subscription
+            .where(gitlab_subscriptions: { hosted_plan_name_uid: plan_name_uids })
+        end
+
+      return namespaces_with_plans.select(:id) unless exclude_trials
+
+      # The trial columns come from the same subscription row as the plan.
+      return namespaces_with_plans.without_actual_active_trial(organization_ids).select(:id) if organization_ids.any?
+
+      namespaces_with_plans
+        .where(gitlab_subscriptions: { trial: [nil, false] })
+        .or(namespaces_with_plans.where(gitlab_subscriptions: { trial_ends_on: ..Date.yesterday }))
+        .select(:id)
     end
 
     def namespace_union_for_owned(select = :id)
@@ -972,17 +1039,21 @@ module EE
         ]).to_sql
     end
 
-    def namespace_union_for_membership(include_all_memberships: false)
+    # @param include_all_memberships [Boolean] whether the union covers every membership, selecting root ids
+    # @param select [Symbol, Array<Symbol>] columns the personal namespace and Reporter-or-higher branches select
+    # @return [String] the union SQL
+    # @note With include_all_memberships, the memberships branch selects root ids only, so keep select at :id.
+    def namespace_union_for_membership(include_all_memberships: false, select: :id)
       memberships =
         if include_all_memberships
           member_namespaces.merge(::Member.non_request).select(Arel.sql('namespaces.traversal_ids[1]'))
         else
-          reporter_developer_maintainer_owned_groups.select(:id).top_level
+          reporter_developer_maintainer_owned_groups.select(select).top_level
         end
 
       ::Gitlab::SQL::Union.new(
         [
-          ::Namespace.select(:id).where(type: ::Namespaces::UserNamespace.sti_name, owner: self),
+          ::Namespace.select(select).where(type: ::Namespaces::UserNamespace.sti_name, owner: self),
           memberships
         ],
         remove_duplicates: false
@@ -1003,13 +1074,6 @@ module EE
       end
     end
 
-    def available_minimal_access_groups
-      return ::Group.none unless License.feature_available?(:minimal_access_role)
-      return minimal_access_groups unless ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
-
-      minimal_access_groups.with_feature_available_in_plan(:minimal_access_role)
-    end
-
     def perform_user_cap_check
       return unless self.class.user_cap_reached?
       return if active?
@@ -1028,9 +1092,7 @@ module EE
 
     def email_changed_hook
       run_after_commit do
-        if enterprise_user?
-          ::Groups::EnterpriseUsers::DisassociateWorker.perform_async(id)
-        end
+        ::Groups::EnterpriseUsers::DisassociateWorker.perform_async(id) if enterprise_user?
       end
     end
 
@@ -1049,9 +1111,7 @@ module EE
     def audit_lock_access(reason: nil)
       return if access_locked?
 
-      if !reason && attempts_exceeded?
-        reason = 'excessive failed login attempts'
-      end
+      reason = 'excessive failed login attempts' if !reason && attempts_exceeded?
 
       ::Gitlab::Audit::Auditor.audit(
         name: 'user_access_locked',

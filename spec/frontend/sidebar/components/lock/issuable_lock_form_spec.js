@@ -2,7 +2,6 @@ import { shallowMount } from '@vue/test-utils';
 import Vue from 'vue';
 import { PiniaVuePlugin } from 'pinia';
 import { createTestingPinia } from '@pinia/testing';
-import { createMockDirective } from 'helpers/vue_mock_directive';
 import IssuableLockForm from '~/sidebar/components/lock/issuable_lock_form.vue';
 import toast from '~/vue_shared/plugins/global_toast';
 import waitForPromises from 'helpers/wait_for_promises';
@@ -34,18 +33,14 @@ describe('IssuableLockForm', () => {
     useNotes().noteableData.discussion_locked = isLocked;
   };
 
-  const createComponent = ({ props = {} } = {}) => {
+  const createComponent = () => {
     wrapper = shallowMount(IssuableLockForm, {
-      pinia,
+      global: { plugins: [pinia] },
       provide: {
         fullPath: '',
       },
       propsData: {
         isEditable: true,
-        ...props,
-      },
-      directives: {
-        GlTooltip: createMockDirective('gl-tooltip'),
       },
     });
   };
@@ -61,20 +56,24 @@ describe('IssuableLockForm', () => {
       setIssuableType('merge_request');
     });
 
-    it.each`
+    describe.each`
       locked   | message
       ${true}  | ${'Discussion locked.'}
       ${false} | ${'Discussion unlocked.'}
-    `('displays $message when merge request is $locked', async ({ locked, message }) => {
-      initStore(locked);
+    `('when merge request locked state is $locked', ({ locked, message }) => {
+      beforeEach(async () => {
+        initStore(locked);
 
-      createComponent();
+        createComponent();
 
-      await findLockButton().trigger('click');
+        await findLockButton().trigger('click');
 
-      await waitForPromises();
+        await waitForPromises();
+      });
 
-      expect(toast).toHaveBeenCalledWith(message);
+      it(`displays ${message}`, () => {
+        expect(toast).toHaveBeenCalledWith(message);
+      });
     });
   });
 });

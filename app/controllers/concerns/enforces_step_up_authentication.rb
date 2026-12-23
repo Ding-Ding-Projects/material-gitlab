@@ -54,10 +54,8 @@ module EnforcesStepUpAuthentication
   end
 
   def handle_failed_authentication
-    # We need to disable (reset) the admin mode in order to redirect the user to the admin login page.
-    # If we do not do this, the Admin::SessionsController will thinks that the admin mode has been successfully reached
-    # and will redirect the user to the path 'admin/dashboard'. But, the check in this EnforceStepUpAuthentication
-    # will fail again and redirect the user to the login page which will end up in a loop.
+    # Reset admin mode first. Otherwise Admin::SessionsController thinks admin mode is reached and
+    # redirects to 'admin/dashboard', where this check fails again and causes a redirect loop.
     disable_admin_mode
 
     redirect_to(new_admin_session_path, notice: build_step_up_auth_notice)

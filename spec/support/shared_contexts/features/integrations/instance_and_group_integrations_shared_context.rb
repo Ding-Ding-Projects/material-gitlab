@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 RSpec.shared_context 'instance and group integration activation' do
+  include Spec::Support::Helpers::ModalHelpers
   include_context 'with integration activation'
 
   def click_save_integration
@@ -13,6 +14,8 @@ RSpec.shared_context 'instance and group integration activation' do
   end
 
   def click_save_settings_modal
-    click_button('Save')
+    within_modal do
+      click_button('Save')
+    end
   end
 end

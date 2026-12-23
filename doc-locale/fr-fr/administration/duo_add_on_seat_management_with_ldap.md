@@ -1,7 +1,7 @@
 ---
 stage: Fulfillment
 group: Seat Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Gestion des sièges du module complémentaire GitLab Duo avec LDAP
 description: "Automatisez l'attribution et la suppression des sièges du module complémentaire GitLab Duo en synchronisant l'état des sièges avec l'appartenance des utilisateurs aux groupes LDAP spécifiés."
 ---

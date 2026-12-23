@@ -80,8 +80,9 @@ RSpec.shared_examples 'foundational flow workflow creation' do
       }
     end
 
-    let_it_be(:foundational_flow_service_account, freeze: false) do
+    let_it_be_with_reload(:foundational_flow_service_account) do
       create(:user, :service_account,
+        composite_identity_enforced: true,
         provisioned_by_group: foundational_flow_group
       )
     end
@@ -130,7 +131,7 @@ RSpec.shared_examples 'foundational flow workflow creation' do
                                             .with(foundational_flow_project, :foundational_flows).and_return(true)
       allow(::Gitlab::Llm::StageCheck).to receive(:available?)
                                             .with(foundational_flow_project, :ai_catalog).and_return(true)
-      allow(::Ai::Catalog::FoundationalFlow['fix_pipeline/v1']).to receive(:catalog_item)
+      allow(::Ai::Catalog::FoundationalFlow.fix_pipeline_v1).to receive(:catalog_item)
         .and_return(foundational_flow_item)
       allow_next_instance_of(::Ai::DuoWorkflow::DuoWorkflowService::Client) do |client|
         allow(client).to receive(:generate_token).and_return(
@@ -163,6 +164,26 @@ RSpec.shared_examples 'foundational flow workflow creation' do
       expect(response).to have_gitlab_http_status(:created)
       created_workflow = Ai::DuoWorkflows::Workflow.last
       expect(created_workflow.service_account_id).to eq(foundational_flow_service_account.id)
+    end
+
+    it 'binds the workflow token to the resolved foundational flow', :aggregate_failures do
+      stub_feature_flags(fix_pipeline_experimental: false)
+
+      minted_with = nil
+      expect_next_instance_of(::Ai::DuoWorkflow::DuoWorkflowService::Client) do |client|
+        expect(client).to receive(:generate_token) do |**kwargs|
+          minted_with = kwargs
+          ServiceResponse.success(payload: { token: "an-encrypted-token" })
+        end
+      end
+
+      post api(path, user), params: foundational_params
+
+      expect(response).to have_gitlab_http_status(:created)
+      expect(minted_with).to eq(
+        flow_config_id: 'fix_pipeline', flow_version: '1.0.4', flow_config_schema_version: 'v1', flow_config: nil,
+        workflow_id: Ai::DuoWorkflows::Workflow.last.id
+      )
     end
 
     context 'when service account is resolved from catalog item consumer' do
@@ -210,6 +231,38 @@ RSpec.shared_examples 'foundational flow workflow creation' do
 
         post api(path, user), params: params
       end
+
+      it 'prefers the mapped service account over the composite identity actor' do
+        composite_identity_actor = build_stubbed(:user, :service_account, composite_identity_enforced: true)
+        allow(::Gitlab::Auth::Identity).to receive(:resolve_composite_identity_actor)
+          .with(user).and_return(composite_identity_actor)
+
+        expect(::Ai::DuoWorkflows::StartWorkflowService).to receive(:new).with(
+          workflow: anything,
+          params: hash_including(service_account: foundational_flow_service_account)
+        ).and_call_original
+
+        post api(path, user), params: params
+      end
+
+      context 'when the resolved service account does not enforce composite identity' do
+        before do
+          foundational_flow_service_account.update!(composite_identity_enforced: false)
+        end
+
+        it 'returns forbidden without starting the workflow' do
+          expect(::Ai::DuoWorkflows::StartWorkflowService).not_to receive(:new)
+
+          expect do
+            post api(path, user), params: params
+          end.not_to change { ::Ai::DuoWorkflows::Workflow.count }
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+          expect(json_response['message']).to include(
+            'A composite identity service account is required to start this workflow.'
+          )
+        end
+      end
     end
 
     context 'when no consumer is configured for the foundational flow' do
@@ -251,6 +304,35 @@ RSpec.shared_examples 'foundational flow workflow creation' do
         post api(path, user), params: foundational_params
 
         expect(response).to have_gitlab_http_status(:forbidden)
+      end
+    end
+
+    context 'when the foundational flow declares an on_session_created hook' do
+      let(:hook_calls) { [] }
+
+      before do
+        allow(::Ai::Catalog::FoundationalFlow.fix_pipeline_v1).to receive(:on_session_created)
+          .and_return(->(resource:) { hook_calls << resource })
+      end
+
+      context 'and workflow has a linked resource' do
+        let(:hook_merge_request) { create(:merge_request, source_project: foundational_flow_project) }
+
+        it 'runs the hook for the merge request the workflow is for' do
+          post api(path, user), params: foundational_params.merge(merge_request_id: hook_merge_request.iid)
+
+          expect(response).to have_gitlab_http_status(:created)
+          expect(hook_calls).to match_array([hook_merge_request])
+        end
+      end
+
+      context 'and workflow has no linked resource' do
+        it 'does not run the hook' do
+          post api(path, user), params: foundational_params
+
+          expect(response).to have_gitlab_http_status(:created)
+          expect(hook_calls).to be_empty
+        end
       end
     end
   end
@@ -400,9 +482,11 @@ RSpec.shared_examples 'ai catalog item consumer workflow execution' do
   context 'when ai_catalog_item_consumer_id is provided' do
     let_it_be(:consumer_group, freeze: false) { create(:group) }
     let_it_be(:flow_project, freeze: false) { create(:project, group: consumer_group) }
-    let_it_be(:flow, freeze: false) { create(:ai_catalog_flow, :public, project: flow_project) }
+    let_it_be(:flow, freeze: false) do
+      create(:ai_catalog_flow, :public, :with_released_version, project: flow_project)
+    end
 
-    let_it_be(:consumer_service_account, freeze: false) do
+    let_it_be_with_reload(:consumer_service_account) do
       create(:user, :service_account,
         composite_identity_enforced: true,
         provisioned_by_group: consumer_group
@@ -445,10 +529,15 @@ RSpec.shared_examples 'ai catalog item consumer workflow execution' do
                                             .with(execution_project, :ai_catalog).and_return(true)
       allow(::Gitlab::Llm::StageCheck).to receive(:available?)
                                             .with(execution_project, :duo_workflow).and_return(true)
+      allow(::Gitlab::Llm::StageCheck).to receive(:available?)
+                                            .with(execution_project, :ai_catalog_flows).and_return(true)
     end
 
     it 'executes the AI catalog flow with correct service account from project consumer' do
       fake_workflow = build(:duo_workflows_workflow, id: 180, user: user, project: execution_project)
+      composite_identity_actor = build_stubbed(:user, :service_account, composite_identity_enforced: true)
+      allow(::Gitlab::Auth::Identity).to receive(:resolve_composite_identity_actor)
+        .with(user).and_return(composite_identity_actor)
 
       expect(::Ai::Catalog::Flows::ExecuteService).to receive(:new).with(
         project: execution_project,
@@ -480,57 +569,111 @@ RSpec.shared_examples 'ai catalog item consumer workflow execution' do
       expect(json_response['workload']['id']).to eq(123)
     end
 
-    it 'executes the AI catalog flow with correct service account when consumer project is nil' do
-      # Mock the consumer to have project_id set but project association as nil
-      # This simulates the else branch where consumer.project.present? is false
-      allow_any_instance_of(::Ai::Catalog::ItemConsumer).to receive(:project).and_return(nil) # rubocop:disable RSpec/AnyInstanceOf -- not the next instance
+    context 'when the consumer service account does not enforce composite identity' do
+      before do
+        consumer_service_account.update!(composite_identity_enforced: false)
+      end
 
-      fake_workflow = build(:duo_workflows_workflow, id: 183, user: user, project: execution_project)
-      project_consumer_service_account = project_consumer.service_account
+      it 'returns forbidden without executing the flow' do
+        expect(::Ai::Catalog::Flows::ExecuteService).not_to receive(:new)
 
-      expect(::Ai::Catalog::Flows::ExecuteService).to receive(:new).with(
-        project: execution_project,
-        current_user: user,
-        params: hash_including(
-          item_consumer: project_consumer,
-          service_account: project_consumer_service_account,
-          execute_workflow: true,
-          event_type: 'api_execution',
-          user_prompt: 'Execute catalog flow with nil project'
+        post api(path, user), params: {
+          project_id: execution_project.id,
+          ai_catalog_item_consumer_id: project_consumer.id,
+          start_workflow: true,
+          goal: 'Execute catalog flow'
+        }
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+        expect(json_response['message']).to include(
+          'A composite identity service account is required to start this workflow.'
         )
-      ).and_return(
-        instance_double(
-          Ai::Catalog::Flows::ExecuteService,
-          execute: ServiceResponse.success(
-            payload: { workflow: fake_workflow, workload_id: 126 }
+      end
+
+      it 'allows creating the flow without starting it' do
+        fake_workflow = build(:duo_workflows_workflow, id: 180, user: user, project: execution_project)
+        allow_next_instance_of(::Ai::Catalog::Flows::ExecuteService) do |service|
+          allow(service).to receive(:execute).and_return(
+            ServiceResponse.success(payload: { workflow: fake_workflow })
           )
-        )
-      )
+        end
 
-      post api(path, user), params: {
-        project_id: execution_project.id,
-        ai_catalog_item_consumer_id: project_consumer.id,
-        start_workflow: true,
-        goal: 'Execute catalog flow with nil project'
-      }
+        post api(path, user), params: {
+          project_id: execution_project.id,
+          ai_catalog_item_consumer_id: project_consumer.id,
+          goal: 'Create catalog flow'
+        }
 
-      expect(response).to have_gitlab_http_status(:created)
-      expect(json_response['workload']['id']).to eq(126)
+        expect(response).to have_gitlab_http_status(:created)
+      end
+    end
+
+    context 'when the user cannot execute the catalog item' do
+      let_it_be(:reporter) { create(:user, reporter_of: execution_project) }
+
+      where(:composite_identity_enforced) { [true, false] }
+
+      with_them do
+        before do
+          consumer_service_account.update!(composite_identity_enforced: composite_identity_enforced)
+        end
+
+        it 'returns the catalog permission error without starting a workflow', :aggregate_failures do
+          expect(::Ai::Catalog::ExecuteWorkflowService).not_to receive(:new)
+
+          post api(path, reporter), params: {
+            project_id: execution_project.id,
+            ai_catalog_item_consumer_id: project_consumer.id,
+            start_workflow: true,
+            goal: 'Execute catalog flow'
+          }
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(json_response['message']).to include('You have insufficient permissions')
+        end
+      end
+    end
+
+    context 'when consumer project is nil and enforcement is enabled' do
+      before do
+        # The consumer must still resolve a container for the execute_ai_catalog_item policy check.
+        allow_any_instance_of(::Ai::Catalog::ItemConsumer).to receive(:project).and_return(nil) # rubocop:disable RSpec/AnyInstanceOf -- not the next instance
+        allow_any_instance_of(::Ai::Catalog::ItemConsumer).to receive(:group).and_return(consumer_group) # rubocop:disable RSpec/AnyInstanceOf -- not the next instance
+        allow(::Gitlab::Auth::Identity).to receive(:resolve_composite_identity_actor).with(user).and_return(user)
+      end
+
+      # execute_ai_catalog_item is granted only through project roles, so a consumer without a
+      # project never passes the catalog permission check and its service account is not validated.
+      it 'returns the catalog permission error without starting a workflow', :aggregate_failures do
+        expect(::Ai::Catalog::ExecuteWorkflowService).not_to receive(:new)
+
+        post api(path, user), params: {
+          project_id: execution_project.id,
+          ai_catalog_item_consumer_id: project_consumer.id,
+          start_workflow: true,
+          goal: 'Execute catalog flow with nil project'
+        }
+
+        expect(response).to have_gitlab_http_status(:bad_request)
+        expect(json_response['message']).to include('You have insufficient permissions')
+      end
     end
 
     it 'executes the AI catalog flow with correct service account when consumer has no parent' do
-      # Mock the project_consumer to have no parent, so it uses its own service_account
-      allow_any_instance_of(::Ai::Catalog::ItemConsumer).to receive(:parent_item_consumer).and_return(nil) # rubocop:disable RSpec/AnyInstanceOf -- not the next instancef
+      # Without a parent the mapped account is nil, so the composite identity actor is used instead
+      allow_any_instance_of(::Ai::Catalog::ItemConsumer).to receive(:parent_item_consumer).and_return(nil) # rubocop:disable RSpec/AnyInstanceOf -- not the next instance
 
       fake_workflow = build(:duo_workflows_workflow, id: 183, user: user, project: execution_project)
-      project_consumer_service_account = project_consumer.service_account
+      composite_identity_actor = build_stubbed(:user, :service_account, composite_identity_enforced: true)
+      allow(::Gitlab::Auth::Identity).to receive(:resolve_composite_identity_actor)
+        .with(user).and_return(composite_identity_actor)
 
       expect(::Ai::Catalog::Flows::ExecuteService).to receive(:new).with(
         project: execution_project,
         current_user: user,
         params: hash_including(
           item_consumer: project_consumer,
-          service_account: project_consumer_service_account,
+          service_account: composite_identity_actor,
           execute_workflow: true,
           event_type: 'api_execution',
           user_prompt: 'Execute catalog flow without parent'
@@ -672,6 +815,7 @@ RSpec.shared_examples 'start workflow execution' do
     let(:params) do
       {
         project_id: project.id,
+        workflow_definition: 'developer/v1',
         start_workflow: true,
         goal: 'test'
       }
@@ -691,6 +835,64 @@ RSpec.shared_examples 'start workflow execution' do
             }
           )
         )
+      end
+    end
+
+    context 'when composite identity does not resolve a service account' do
+      before do
+        allow(::Gitlab::Auth::Identity).to receive(:resolve_composite_identity_actor)
+          .with(user).and_return(user)
+      end
+
+      it 'does not use the organization service account' do
+        expect(::Ai::ServiceAccountMemberAddService).not_to receive(:new)
+        expect(::Ai::DuoWorkflows::CreateCompositeOauthAccessTokenService).not_to receive(:new)
+        expect(::Ai::DuoWorkflows::StartWorkflowService).not_to receive(:new)
+
+        expect do
+          post api(path, user), params: params
+        end.not_to change { ::Ai::DuoWorkflows::Workflow.count }
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+        expect(json_response['message']).to include(
+          'A composite identity service account is required to start this workflow.'
+        )
+      end
+    end
+
+    context 'when the composite identity actor is a service account' do
+      let(:composite_identity_actor) do
+        create(:user, :service_account, composite_identity_enforced: true)
+      end
+
+      before do
+        project.add_developer(composite_identity_actor)
+        allow(::Gitlab::Auth::Identity).to receive(:resolve_composite_identity_actor)
+          .with(user).and_return(composite_identity_actor)
+      end
+
+      it 'uses the composite identity actor' do
+        expect(::Ai::DuoWorkflows::StartWorkflowService).to receive(:new).with(
+          workflow: anything,
+          params: hash_including(service_account: composite_identity_actor)
+        ).and_call_original
+
+        post api(path, user), params: params
+
+        expect(response).to have_gitlab_http_status(:created)
+        expect(::Ai::DuoWorkflows::Workflow.last.service_account).to eq(composite_identity_actor)
+      end
+
+      context 'when the service account does not enforce composite identity' do
+        let(:composite_identity_actor) { create(:user, :service_account) }
+
+        it 'returns forbidden without creating the workflow' do
+          expect do
+            post api(path, user), params: params
+          end.not_to change { ::Ai::DuoWorkflows::Workflow.count }
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+        end
       end
     end
 
@@ -814,6 +1016,7 @@ RSpec.shared_examples 'start workflow execution' do
         let(:params) do
           {
             project_id: project.id,
+            workflow_definition: 'developer/v1',
             start_workflow: true,
             goal: 'test',
             source_branch: 'feature-branch'
@@ -835,6 +1038,7 @@ RSpec.shared_examples 'start workflow execution' do
         let(:params) do
           {
             project_id: project.id,
+            workflow_definition: 'developer/v1',
             start_workflow: true,
             goal: 'test',
             additional_context: [{ Category: 'agent_user_environment', Content: '{"key": "value"}' }]
@@ -842,47 +1046,6 @@ RSpec.shared_examples 'start workflow execution' do
         end
 
         it 'passes additional_context to workflow execution' do
-          expect_next_instance_of(::Ai::DuoWorkflows::StartWorkflowService) do |service|
-            expect(service).to receive(:execute).and_call_original
-          end
-
-          post api(path, user), params: params
-
-          expect(response).to have_gitlab_http_status(:created)
-        end
-      end
-
-      context 'when shallow_clone is explicitly set to false' do
-        let(:params) do
-          {
-            project_id: project.id,
-            start_workflow: true,
-            goal: 'test',
-            shallow_clone: false
-          }
-        end
-
-        it 'respects the shallow_clone parameter' do
-          expect_next_instance_of(::Ai::DuoWorkflows::StartWorkflowService) do |service|
-            expect(service).to receive(:execute).and_call_original
-          end
-
-          post api(path, user), params: params
-
-          expect(response).to have_gitlab_http_status(:created)
-        end
-      end
-
-      context 'when shallow_clone is not provided' do
-        let(:params) do
-          {
-            project_id: project.id,
-            start_workflow: true,
-            goal: 'test'
-          }
-        end
-
-        it 'defaults shallow_clone to true' do
           expect_next_instance_of(::Ai::DuoWorkflows::StartWorkflowService) do |service|
             expect(service).to receive(:execute).and_call_original
           end

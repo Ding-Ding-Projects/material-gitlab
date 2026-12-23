@@ -10,7 +10,7 @@ RSpec.describe 'Creating an Issue from a Security::Finding', feature_category: :
   end
 
   let_it_be_with_reload(:current_user) { create(:user) }
-  let_it_be_with_reload(:project) { create(:project, :repository) }
+  let_it_be_with_reload(:project) { create(:project) }
   let_it_be_with_reload(:pipeline) { create(:ci_pipeline, :success) }
 
   let_it_be_with_reload(:build_sast) { create(:ci_build, :success, name: 'sast', pipeline: pipeline) }

@@ -87,7 +87,7 @@ export default {
     },
     {
       key: 'name',
-      label: s__('AlertsIntegrations|Integration Name'),
+      label: s__('AlertsIntegrations|Integration name'),
       tdClass: '!gl-align-middle',
     },
     {

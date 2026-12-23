@@ -1,0 +1,8 @@
+# @feature_category: duo_agent_platform
+
+query getFunctionalVerificationStatus($checkType: FunctionalVerificationCheckType!) {
+  functionalVerificationStatus(checkType: $checkType) {
+    state
+    updatedAt
+  }
+}

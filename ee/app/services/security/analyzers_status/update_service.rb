@@ -3,6 +3,7 @@
 module Security
   module AnalyzersStatus
     class UpdateService
+      include ::Gitlab::Utils::StrongMemoize
       include ::Security::AnalyzersStatus::AggregatedTypesHandler
 
       SCAN_TO_ANALYZER_STATUS = {
@@ -30,6 +31,28 @@ module Security
 
       STALE_THRESHOLD = 3
 
+      # Agentic analyzers run in a duo_workflow workload whose CI job is generically named
+      # 'workload', so build-name prefixes don't identify them. An analyzer with its own type is
+      # recognized by its report scanner external_id; others count as their report type.
+      # The flow key keeps another analyzer that reports the same scanner from taking that type.
+      AGENTIC_SCANNER_EXTERNAL_ID_OVERRIDES = {
+        ::Ai::Catalog::FoundationalFlow::BlSecurity::Definition::SCANNER_EXTERNAL_ID =>
+          { flow: ::Ai::Catalog::FoundationalFlow::BL_SECURITY_FLOW_REFERENCE,
+            add: [:business_logic], remove: [:sast] }.freeze,
+        ::Ai::Catalog::FoundationalFlow::SkillguardScan::Definition::SCANNER_EXTERNAL_ID =>
+          { flow: ::Ai::Catalog::FoundationalFlow::SkillguardScan::Definition::REFERENCE,
+            add: [:skillguard], remove: [:sast] }.freeze
+      }.freeze
+
+      # A scan that did not succeed has no findings or report to read its scanner from, so it is
+      # attributed through the flow that ran the workload instead.
+      AGENTIC_FLOW_SCANNER_EXTERNAL_IDS = {
+        ::Ai::Catalog::FoundationalFlow::BlSecurity::Definition::REFERENCE =>
+          ::Ai::Catalog::FoundationalFlow::BlSecurity::Definition::SCANNER_EXTERNAL_ID,
+        ::Ai::Catalog::FoundationalFlow::SkillguardScan::Definition::REFERENCE =>
+          ::Ai::Catalog::FoundationalFlow::SkillguardScan::Definition::SCANNER_EXTERNAL_ID
+      }.freeze
+
       def initialize(pipeline)
         @pipeline = pipeline
         @project = pipeline&.project
@@ -37,6 +60,8 @@ module Security
 
       def execute
         return unless executable?
+
+        Namespaces::Preloaders::ProjectArchivedAncestorsPreloader.new([project]).execute
 
         status_diff = DiffService.new(project, analyzers_statuses).execute
         upsert_analyzers_statuses
@@ -51,7 +76,15 @@ module Security
       attr_reader :pipeline, :project
 
       def executable?
-        pipeline.present? && project.present?
+        pipeline.present? && project.present? && !hidden_agentic_scan_pipeline?
+      end
+
+      # A queued status update can run after the analyzer's flow is turned off. Its scan then
+      # reports nothing, rather than counting as SAST and pushing the CI analyzers toward stale.
+      def hidden_agentic_scan_pipeline?
+        pipeline.workload? && pipeline.duo_workflow? &&
+          AGENTIC_FLOW_SCANNER_EXTERNAL_IDS.key?(workload_flow_reference) &&
+          !::Security::AgenticAnalyzer.flow_enabled?(project, workload_flow_reference)
       end
 
       def analyzers_statuses
@@ -65,6 +98,14 @@ module Security
       end
 
       def absent_statuses(scan_based_statuses)
+        # An agentic analyzer scan pipeline runs only that scan, so the CI analyzers missing
+        # from it are not absent. Counting them would push them toward stale. Checked on the pipeline
+        # itself, not the live default-branch HEAD, which may have moved since the scan.
+        return {} if agentic_scan_pipeline?
+
+        # A child pipeline is part of its parent's run, so analyzers it doesn't run are not absent.
+        return {} if child_pipeline_ignored?
+
         excluded = excluded_types(scan_based_statuses)
         AnalyzerProjectStatus
           .by_projects(project)
@@ -158,10 +199,52 @@ module Security
         existing_group_types = [scan_type]
         if scan.scan_type == 'sast'
           existing_group_types = apply_sast_subtype_overrides(scan.build&.name, existing_group_types)
+          existing_group_types = apply_agentic_scanner_overrides(scan, existing_group_types)
         end
 
         normalize_aggregated_types(existing_group_types)
       end
+
+      def apply_agentic_scanner_overrides(scan, group_types)
+        # Only trusted agentic analyzer workload pipelines get the agentic scanner overrides, so
+        # every other pipeline skips the lookups below.
+        return group_types unless agentic_scan_pipeline?
+
+        override = AGENTIC_SCANNER_EXTERNAL_ID_OVERRIDES[agentic_scanner_external_id(scan)]
+        return group_types unless override
+        return group_types unless override[:flow] == ::Security::AgenticAnalyzer.trusted_analyzer_for(pipeline)
+
+        (group_types - override[:remove]) | override[:add]
+      end
+
+      def child_pipeline_ignored?
+        pipeline.child? && Feature.enabled?(:analyzer_status_ignore_child_pipeline_absences, project)
+      end
+
+      # Gated by the gates of the flow that ran the workload (see AgenticAnalyzer.flow_enabled?).
+      def agentic_scan_pipeline?
+        pipeline.workload? && pipeline.duo_workflow? && ::Security::AgenticAnalyzer.enabled?(project) &&
+          ::Security::AgenticAnalyzer.trusted_ingestion_pipeline?(pipeline)
+      end
+
+      # One scan has one scanner, so one findings lookup and at most one report parse cover every agentic analyzer.
+      def agentic_scanner_external_id(scan)
+        return AGENTIC_FLOW_SCANNER_EXTERNAL_IDS[workload_flow_reference] unless scan.succeeded?
+
+        scanners = project.vulnerability_scanners.with_external_id(AGENTIC_SCANNER_EXTERNAL_ID_OVERRIDES.keys).to_a
+        scanner_id = scan.findings.by_partition_number(scan.findings_partition_number)
+          .by_scanners(scanners).pick(:scanner_id)
+        return scanners.find { |scanner| scanner.id == scanner_id }.external_id if scanner_id
+
+        # A clean scan has no findings to match, so read the scanner from the
+        # parsed report (a background worker, workload-only).
+        scan.report_scanner_external_id
+      end
+
+      def workload_flow_reference
+        pipeline.workload&.latest_workflow&.workflow_definition
+      end
+      strong_memoize_attr :workload_flow_reference
 
       def apply_sast_subtype_overrides(build_name, group_types)
         # Support both direct job names and policy-or-profile-enforced job names with suffixes

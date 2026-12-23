@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Analytics Instrumentation
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Service Ping API
 ---
 
@@ -64,7 +64,19 @@ For more information, see [issue 467544](https://gitlab.com/gitlab-org/gitlab/-/
 
 ## Export metric definitions
 
+{{< history >}}
+
+- Rate limit [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/270522) in GitLab 19.6 [with a feature flag](../administration/feature_flags/_index.md) named `rate_limit_metric_definitions`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of the rate limit is controlled by a feature flag. For more information, see the history.
+
 Exports all metric definitions as a single YAML file, similar to the [Metrics Dictionary](https://metrics.gitlab.com/), for easier importing.
+
+This endpoint has a [rate limit](../rate_limits/non_configurable.md) for each IP address.
+Caches can store responses for up to one hour, so after an upgrade, the export might not include new metric definitions right away.
 
 ```plaintext
 GET /usage_data/metric_definitions
@@ -101,12 +113,12 @@ Example response:
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/57016) in GitLab 13.11.
 - [Deployed behind a feature flag](../administration/feature_flags/_index.md) named `usage_data_queries_api`, disabled by default.
+- Feature flag `usage_data_queries_api` [removed](https://gitlab.com/gitlab-org/gitlab/-/work_items/510638) in GitLab 19.5.
 
 {{< /history >}}
 
-Lists all raw SQL queries used to compute Service Ping. This action is behind the
-`usage_data_queries_api` feature flag and is available only for the GitLab instance
-[Administrator](../user/permissions.md) users.
+Lists all raw SQL queries used to compute Service Ping.
+This action is available only for the GitLab instance [Administrator](../user/permissions.md) users.
 
 ```plaintext
 GET /usage_data/queries
@@ -171,12 +183,12 @@ Example response:
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/57050) in GitLab 13.11.
 - [Deployed behind a feature flag](../administration/feature_flags/_index.md), named `usage_data_non_sql_metrics`, disabled by default.
+- Feature flag `usage_data_non_sql_metrics` [removed](https://gitlab.com/gitlab-org/gitlab/-/work_items/510637) in GitLab 19.5.
 
 {{< /history >}}
 
-Lists all non-SQL metrics data used in the Service ping. This action is behind the
-`usage_data_non_sql_metrics` feature flag and is available only for the GitLab instance
-[Administrator](../user/permissions.md) users.
+Lists all non-SQL metrics data used in the Service ping.
+This action is available only for the GitLab instance [Administrator](../user/permissions.md) users.
 
 ```plaintext
 GET /usage_data/non_sql_metrics
@@ -228,7 +240,31 @@ Sample response:
 
 ## Track internal events
 
+{{< history >}}
+
+- Rate limit [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/264988) in GitLab 19.6 [with a flag](../administration/feature_flags/_index.md) named `rate_limit_track_internal_events`. Disabled by default.
+- Rejection of AI events when a write buffer reaches 80% of its capacity [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/273892) in GitLab 19.7 [with a flag](../administration/feature_flags/_index.md) named `ai_usage_events_buffer_admission`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of the rate limit and of the AI event rejection is controlled by feature flags.
+> For more information, see the history.
+
 Tracks internal events in the GitLab instance.
+
+The `/track_event` and `/track_events` endpoints share a single rate limit for each user.
+The limit is 200 events every minute.
+Each event counts toward the limit individually,
+so a `/track_events` request counts one unit for each event in the array.
+When you exceed the limit, the endpoint returns
+[`429 Too Many Requests`](rest/troubleshooting.md#status-codes).
+
+Requests that contain at least one AI usage event can also return `429 Too Many Requests`.
+This happens when any write buffer for AI usage events reaches 80% of its capacity.
+The response has a `Retry-After` header of 180 seconds.
+No event in the request is recorded, so you can resend the whole request after the delay.
+Requests without AI usage events are not affected.
 
 Prerequisites:
 

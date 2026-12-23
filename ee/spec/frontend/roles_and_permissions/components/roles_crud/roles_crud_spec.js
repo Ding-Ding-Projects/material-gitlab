@@ -173,11 +173,15 @@ describe('RolesCrud component', () => {
         expect(findDeleteModal().props('role')).toBe(memberRoles[0]);
       });
 
-      it('closes modal when modal emits close event', async () => {
-        findDeleteModal().vm.$emit('close');
-        await nextTick();
+      describe('when modal emits close event', () => {
+        beforeEach(async () => {
+          findDeleteModal().vm.$emit('close');
+          await nextTick();
+        });
 
-        expect(findDeleteModal().props('role')).toBe(null);
+        it('closes modal', () => {
+          expect(findDeleteModal().props('role')).toBe(null);
+        });
       });
     });
 
@@ -201,22 +205,34 @@ describe('RolesCrud component', () => {
   });
 
   describe('roles export', () => {
-    it('does not show roles export when user does not have the ability to export', () => {
-      createComponent({ exportGroupMemberships: false });
+    describe('when user does not have the ability to export', () => {
+      beforeEach(() => {
+        createComponent({ exportGroupMemberships: false });
+      });
 
-      expect(findRolesExport().exists()).toBe(false);
+      it('does not show roles export', () => {
+        expect(findRolesExport().exists()).toBe(false);
+      });
     });
 
-    it('does not show roles export when membersPermissionsDetailedExport feature flag is off', () => {
-      createComponent({ membersPermissionsDetailedExport: false });
+    describe('when membersPermissionsDetailedExport feature flag is off', () => {
+      beforeEach(() => {
+        createComponent({ membersPermissionsDetailedExport: false });
+      });
 
-      expect(findRolesExport().exists()).toBe(false);
+      it('does not show roles export', () => {
+        expect(findRolesExport().exists()).toBe(false);
+      });
     });
 
-    it('shows roles export when user has ability to export', () => {
-      createComponent({ exportGroupMemberships: true });
+    describe('when user has ability to export', () => {
+      beforeEach(() => {
+        createComponent({ exportGroupMemberships: true });
+      });
 
-      expect(findRolesExport().exists()).toBe(true);
+      it('shows roles export', () => {
+        expect(findRolesExport().exists()).toBe(true);
+      });
     });
   });
 });

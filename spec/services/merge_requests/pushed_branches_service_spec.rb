@@ -14,12 +14,12 @@ RSpec.describe MergeRequests::PushedBranchesService, feature_category: :source_c
     end
 
     it 'returns only branches which have a open and closed merge request' do
-      create(:merge_request, source_branch: 'branch1', source_project: project)
-      create(:merge_request, source_branch: 'branch2', source_project: project)
-      create(:merge_request, target_branch: 'branch2', source_project: project)
-      create(:merge_request, :closed, target_branch: 'closed-branch1', source_project: project)
-      create(:merge_request, :closed, source_branch: 'closed-branch2', source_project: project)
-      create(:merge_request, source_branch: 'extra1')
+      create(:merge_request, :skip_diff_creation, source_branch: 'branch1', source_project: project)
+      create(:merge_request, :skip_diff_creation, source_branch: 'branch2', source_project: project)
+      create(:merge_request, :skip_diff_creation, target_branch: 'branch2', source_project: project)
+      create(:merge_request, :skip_diff_creation, :closed, target_branch: 'closed-branch1', source_project: project)
+      create(:merge_request, :skip_diff_creation, :closed, source_branch: 'closed-branch2', source_project: project)
+      create(:merge_request, :skip_diff_creation, source_branch: 'extra1')
 
       expect(service.all_branches).to contain_exactly(
         'branch1',
@@ -38,17 +38,18 @@ RSpec.describe MergeRequests::PushedBranchesService, feature_category: :source_c
       end
 
       it 'returns source branches of open and locked merge requests' do
-        create(:merge_request, source_branch: 'branch1', source_project: project)
-        create(:merge_request, source_branch: 'branch2', source_project: project)
-        create(:merge_request, :closed, source_branch: 'closed-branch1', source_project: project)
-        create(:merge_request, :locked, source_branch: 'locked-branch1', source_project: project)
-        create(:merge_request, target_branch: 'extra1', source_project: project)
+        create(:merge_request, :skip_diff_creation, source_branch: 'branch1', source_project: project)
+        create(:merge_request, :skip_diff_creation, source_branch: 'branch2', source_project: project)
+        create(:merge_request, :skip_diff_creation, :closed, source_branch: 'closed-branch1', source_project: project)
+        create(:merge_request, :skip_diff_creation, :locked, source_branch: 'locked-branch1', source_project: project)
+        create(:merge_request, :skip_diff_creation, target_branch: 'extra1', source_project: project)
 
         expect(service.open_source_branches).to contain_exactly('branch1', 'branch2', 'locked-branch1')
       end
     end
 
     context 'when tags pushed' do
+      let(:project) { build_stubbed(:project) }
       let(:pushed_branches) do
         %w[v10.0.0].map { |tag| { ref: "refs/tags/#{tag}" } }
       end
@@ -60,6 +61,7 @@ RSpec.describe MergeRequests::PushedBranchesService, feature_category: :source_c
   end
 
   context 'when tags pushed' do
+    let(:project) { build_stubbed(:project) }
     let(:pushed_branches) do
       %w[v10.0.0 v11.0.2 v12.1.0].map do |branch|
         { ref: "refs/tags/#{branch}" }

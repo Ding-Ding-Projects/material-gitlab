@@ -12,8 +12,10 @@ module Types
 
         field :extras, GraphQL::Types::JSON, null: true, description: 'Associated event context data.' # rubocop:disable Graphql/JSONType -- its an open structure
 
+        ORGANIZATION_PREFIX = %r{\A\d+/}
+
         def namespace_path
-          return object['namespace_path'] if object['namespace_path']
+          return object['traversal_path'].sub(ORGANIZATION_PREFIX, '').presence if object['traversal_path']
 
           BatchLoader::GraphQL.for(object.namespace_id).batch(key: :namespace_traversal_path) do |ids, loader|
             namespaces = ::Namespace.id_in(ids).index_by(&:id)

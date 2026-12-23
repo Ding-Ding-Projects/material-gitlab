@@ -10,9 +10,11 @@ builder.author do
 end
 
 builder.summary work_item_detail.title
-builder.description truncate(work_item_detail.description, length: 240) if work_item_detail.description
-builder.content markdown_field(work_item_detail, :description), type: 'html' if work_item_detail.description
-builder.milestone work_item_detail.milestone.title if work_item_detail.milestone
+builder.content atom_markdown_field(work_item_detail, :description), type: 'html' if work_item_detail.description
+
+if work_item_detail.milestone && can?(current_user, :read_milestone, work_item_detail.milestone)
+  builder.milestone work_item_detail.milestone.title
+end
 
 # Work item specific fields
 builder.work_item_type work_item_detail.work_item_type.name if work_item_detail.work_item_type

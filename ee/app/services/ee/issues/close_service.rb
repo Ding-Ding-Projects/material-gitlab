@@ -4,7 +4,6 @@ module EE
   module Issues
     module CloseService
       extend ::Gitlab::Utils::Override
-      include ::Gitlab::Utils::StrongMemoize
 
       private
 
@@ -39,6 +38,8 @@ module EE
 
       override :after_close
       def after_close(issue, status, closed_via: nil, notifications: true, system_note: true)
+        old_associations = status.nil? ? status_change_associations(issue) : {}
+
         issue.run_after_commit_or_now do
           ::Gitlab::EventStore.publish(
             ::WorkItems::WorkItemClosedEvent.new(data: {
@@ -50,11 +51,17 @@ module EE
 
         update_status_after_state_change(issue, status)
 
-        return super unless issue.synced_epic
+        super_args = {
+          closed_via: closed_via,
+          notifications: notifications,
+          system_note: system_note,
+          old_associations: old_associations
+        }
 
-        super
-        # Creating a system note changes `updated_at` for the issue
-        issue.synced_epic.update_column(:updated_at, issue.updated_at)
+        super(issue, status, **super_args).tap do
+          # Creating a system note changes `updated_at` for the issue
+          issue.synced_epic&.update_column(:updated_at, issue.updated_at)
+        end
       end
     end
   end

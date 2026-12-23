@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Organizations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 gitlab_dedicated: yes
 title: Customer experience improvement and third-party offers
 ---
@@ -15,9 +15,9 @@ title: Customer experience improvement and third-party offers
 
 Within GitLab, we inform users of available third-party offers they might find valuable in order
 to enhance the development of their projects. An example is the Google Cloud Platform free credit
-for using [Google Kubernetes Engine](https://cloud.google.com/kubernetes-engine/).
+for using [Google Kubernetes Engine](https://cloud.google.com/kubernetes-engine).
 
-Furthermore, we use content to improve customer experience. An example are the personalization
+Furthermore, we use content to improve customer experience. An example is the personalization
 questions when creating a group.
 
 Prerequisites:

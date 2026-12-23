@@ -41,7 +41,6 @@ describe('BoardTopBar', () => {
       propsData: {
         boardId: 'gid://gitlab/Board/1',
         isSwimlanesOn: false,
-        addColumnFormVisible: false,
         filters: {},
       },
       provide: {
@@ -93,44 +92,64 @@ describe('BoardTopBar', () => {
   });
 
   describe('filter bar', () => {
-    it.each`
+    describe.each`
       isIssueBoard | filterBarComponent          | filterBarName                 | otherFilterBar
       ${true}      | ${IssueBoardFilteredSearch} | ${'IssueBoardFilteredSearch'} | ${EpicBoardFilteredSearch}
       ${false}     | ${EpicBoardFilteredSearch}  | ${'EpicBoardFilteredSearch'}  | ${IssueBoardFilteredSearch}
     `(
-      'renders $filterBarName when isIssueBoard is $isIssueBoard',
-      async ({ isIssueBoard, filterBarComponent, otherFilterBar }) => {
-        createComponent({ provide: { isIssueBoard } });
+      'when isIssueBoard is $isIssueBoard',
+      ({ isIssueBoard, filterBarComponent, otherFilterBar }) => {
+        beforeEach(async () => {
+          createComponent({ provide: { isIssueBoard } });
 
-        await nextTick();
+          await nextTick();
+        });
 
-        expect(wrapper.findComponent(filterBarComponent).exists()).toBe(true);
-        expect(wrapper.findComponent(otherFilterBar).exists()).toBe(false);
+        it('renders the matching filter bar', () => {
+          expect(wrapper.findComponent(filterBarComponent).exists()).toBe(true);
+          expect(wrapper.findComponent(otherFilterBar).exists()).toBe(false);
+        });
       },
     );
+
+    describe('when the epic filter bar emits submit-filters', () => {
+      beforeEach(async () => {
+        createComponent({ provide: { isIssueBoard: false } });
+        await nextTick();
+        wrapper.findComponent(EpicBoardFilteredSearch).vm.$emit('submit-filters', { search: 'x' });
+      });
+
+      it('emits submit-filters', () => {
+        expect(wrapper.emitted('submit-filters')).toEqual([[{ search: 'x' }]]);
+      });
+    });
   });
 
-  it.each`
+  describe.each`
     boardType            | isEpicBoard | queryHandler                       | notCalledHandler
     ${NAMESPACE_GROUP}   | ${false}    | ${groupBoardQueryHandlerSuccess}   | ${projectBoardQueryHandlerSuccess}
     ${NAMESPACE_PROJECT} | ${false}    | ${projectBoardQueryHandlerSuccess} | ${groupBoardQueryHandlerSuccess}
     ${NAMESPACE_GROUP}   | ${true}     | ${epicBoardQueryHandlerSuccess}    | ${groupBoardQueryHandlerSuccess}
   `(
-    'fetches $boardType boards when isEpicBoard is $isEpicBoard',
-    async ({ boardType, isEpicBoard, queryHandler, notCalledHandler }) => {
-      createComponent({
-        provide: {
-          boardType,
-          isProjectBoard: boardType === NAMESPACE_PROJECT,
-          isGroupBoard: boardType === NAMESPACE_GROUP,
-          isEpicBoard,
-        },
+    'on the $boardType board with isEpicBoard set to $isEpicBoard',
+    ({ boardType, isEpicBoard, queryHandler, notCalledHandler }) => {
+      beforeEach(async () => {
+        createComponent({
+          provide: {
+            boardType,
+            isProjectBoard: boardType === NAMESPACE_PROJECT,
+            isGroupBoard: boardType === NAMESPACE_GROUP,
+            isEpicBoard,
+          },
+        });
+
+        await nextTick();
       });
 
-      await nextTick();
-
-      expect(queryHandler).toHaveBeenCalled();
-      expect(notCalledHandler).not.toHaveBeenCalled();
+      it('fetches boards', () => {
+        expect(queryHandler).toHaveBeenCalled();
+        expect(notCalledHandler).not.toHaveBeenCalled();
+      });
     },
   );
 });

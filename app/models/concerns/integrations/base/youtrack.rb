@@ -49,7 +49,8 @@ module Integrations
           return @reference_pattern if defined?(@reference_pattern)
 
           regex_suffix = "|(#{Issue.reference_prefix}#{Gitlab::Regex.issue})"
-          @reference_pattern = /(?<issue>\b[A-Za-z][A-Za-z0-9_]*-\d+\b)#{regex_suffix if only_long}/
+          # `\b` also matches after a hyphen, so `(?<!-)` stops `A-41` in `PRJ-A-41` from matching.
+          @reference_pattern = /(?<issue>\b(?<!-)[A-Za-z][A-Za-z0-9_]*-\d+\b)#{regex_suffix if only_long}/
         end
       end
     end

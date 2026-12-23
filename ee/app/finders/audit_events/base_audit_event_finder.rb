@@ -5,6 +5,11 @@ module AuditEvents
     include CreatedAtFilter
     include FinderMethods
 
+    # Entity types accepted by the audit events REST API and by entity filtering.
+    # These are scope class names, matching what the scoped models report as
+    # `entity_type`.
+    VALID_ENTITY_TYPES = %w[Project User Group Gitlab::Audit::InstanceScope].freeze
+
     def initialize(params: {})
       @params = params
     end

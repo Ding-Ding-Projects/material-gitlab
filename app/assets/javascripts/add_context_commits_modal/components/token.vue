@@ -18,11 +18,6 @@ export default {
       required: true,
     },
   },
-  data() {
-    return {
-      val: '',
-    };
-  },
 };
 </script>
 

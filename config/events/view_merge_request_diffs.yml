@@ -9,7 +9,7 @@ identifiers:
 - user
 additional_properties:
   label:
-    description: 'Type of diffs experience: ''rapid_diffs'' or ''legacy_diffs'''
+    description: 'Type of diffs experience: ''rapid_diffs''. ''legacy_diffs'' was also sent until GitLab 19.6.'
   property:
     description: 'Source of the visit. Set to ''spa_navigation'' when triggered from the frontend on SPA app boot.'
 product_group: code_review

@@ -50,6 +50,90 @@ RSpec.describe 'getting branch protection for a branch rule', feature_category: 
     end
   end
 
+  context 'when access levels grant access to a group #security' do
+    let_it_be_with_reload(:group_project) { create(:project, :repository) }
+    let_it_be_with_reload(:private_group) { create(:group, :private) }
+    let_it_be_with_reload(:group_branch_rule) { create(:protected_branch, project: group_project) }
+    let_it_be(:maintainer) { create(:user, maintainer_of: group_project) }
+    let_it_be(:maintainer_in_group) { create(:user, maintainer_of: group_project, guest_of: private_group) }
+
+    let(:access_level_types) { %w[pushAccessLevels mergeAccessLevels unprotectAccessLevels] }
+    let(:variables) { { path: group_project.full_path } }
+    let(:branch_protection_data) do
+      graphql_data_at('project', 'branchRules', 'nodes')
+        .find { |node| node['name'] == group_branch_rule.name }
+        .fetch('branchProtection')
+    end
+
+    let(:query) do
+      level_fields = 'nodes { accessLevel accessLevelDescription }'
+
+      <<~GQL
+      query($path: ID!) {
+        project(fullPath: $path) {
+          branchRules(first: 10) {
+            nodes {
+              name
+              branchProtection {
+                pushAccessLevels { #{level_fields} }
+                mergeAccessLevels { #{level_fields} }
+                unprotectAccessLevels { #{level_fields} }
+              }
+            }
+          }
+        }
+      }
+      GQL
+    end
+
+    def descriptions(type)
+      branch_protection_data.dig(type, 'nodes').pluck('accessLevelDescription')
+    end
+
+    before do
+      stub_licensed_features(protected_refs_for_users: true, unprotection_restrictions: true)
+      create(:project_group_link, project: group_project, group: private_group,
+        group_access: Gitlab::Access::DEVELOPER)
+
+      group_branch_rule.push_access_levels.create!(group: private_group)
+      group_branch_rule.merge_access_levels.create!(group: private_group)
+      group_branch_rule.unprotect_access_levels.create!(group: private_group)
+      group_branch_rule.unprotect_access_levels.create!(access_level: Gitlab::Access::MAINTAINER)
+    end
+
+    context 'when the caller cannot read the group' do
+      before do
+        post_graphql(query, current_user: maintainer, variables: variables)
+      end
+
+      it 'hides the group name in every access level type', :aggregate_failures do
+        access_level_types.each do |type|
+          expect(descriptions(type)).to include('Group')
+          expect(descriptions(type)).not_to include(private_group.name)
+        end
+      end
+
+      it 'does not change a role access level', :aggregate_failures do
+        access_level_types.each do |type|
+          expect(descriptions(type)).to include('Maintainers')
+        end
+      end
+    end
+
+    context 'when the caller can read the group' do
+      before do
+        post_graphql(query, current_user: maintainer_in_group, variables: variables)
+      end
+
+      it 'shows the group name in every access level type', :aggregate_failures do
+        access_level_types.each do |type|
+          expect(descriptions(type)).to include(private_group.name)
+          expect(descriptions(type)).not_to include('Group')
+        end
+      end
+    end
+  end
+
   context 'when querying member_role on access levels' do
     let(:group) { create(:group) }
     let(:member_role_project) { create(:project, :repository, group: group) }
@@ -121,59 +205,85 @@ RSpec.describe 'getting branch protection for a branch rule', feature_category: 
       protected_branch_with_role.unprotect_access_levels.create!(
         member_role: member_role, access_level: member_role.base_access_level
       )
+      post_graphql(query, current_user: current_user, variables: variables)
     end
 
-    context 'when custom_roles_for_protected_branches is enabled' do
-      before do
-        post_graphql(query, current_user: current_user, variables: variables)
-      end
+    it 'returns member_role data across all access level types', :aggregate_failures do
+      %w[mergeAccessLevels pushAccessLevels unprotectAccessLevels].each do |access_type|
+        levels = branch_protection_data.dig(access_type, 'nodes')
+        member_role_level = levels.find { |l| l['memberRole'].present? }
 
-      it 'returns member_role data across all access level types', :aggregate_failures do
-        %w[mergeAccessLevels pushAccessLevels unprotectAccessLevels].each do |access_type|
-          levels = branch_protection_data.dig(access_type, 'nodes')
-          member_role_level = levels.find { |l| l['memberRole'].present? }
-
-          expect(member_role_level).to be_present
-          expect(member_role_level.dig('memberRole', 'name')).to eq(member_role.name)
-        end
-      end
-
-      it 'avoids N+1 queries when querying member_role', :use_sql_query_cache do
-        control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
-          post_graphql(query, current_user: current_user, variables: variables)
-        end
-
-        another_role = create(:member_role, :developer, namespace: group, name: 'Another Role')
-        another_branch = create(:protected_branch, project: member_role_project)
-        another_branch.merge_access_levels.create!(
-          member_role: another_role, access_level: another_role.base_access_level
-        )
-        another_branch.push_access_levels.create!(
-          member_role: another_role, access_level: another_role.base_access_level
-        )
-        another_branch.unprotect_access_levels.create!(
-          member_role: another_role, access_level: another_role.base_access_level
-        )
-
-        expect do
-          post_graphql(query, current_user: current_user, variables: variables)
-        end.not_to exceed_all_query_limit(control)
+        expect(member_role_level).to be_present
+        expect(member_role_level.dig('memberRole', 'name')).to eq(member_role.name)
       end
     end
 
-    context 'when custom_roles_for_protected_branches is disabled' do
-      before do
-        stub_feature_flags(custom_roles_for_protected_branches: false)
+    it 'avoids N+1 queries when querying member_role', :use_sql_query_cache do
+      control = ActiveRecord::QueryRecorder.new(skip_cached: false) do
         post_graphql(query, current_user: current_user, variables: variables)
       end
 
-      it 'returns null for member_role across all access level types', :aggregate_failures do
-        %w[mergeAccessLevels pushAccessLevels unprotectAccessLevels].each do |access_type|
-          levels = branch_protection_data.dig(access_type, 'nodes')
-          levels.each do |level|
-            expect(level['memberRole']).to be_nil
-          end
-        end
+      another_role = create(:member_role, :developer, namespace: group, name: 'Another Role')
+      another_branch = create(:protected_branch, project: member_role_project)
+      another_branch.merge_access_levels.create!(
+        member_role: another_role, access_level: another_role.base_access_level
+      )
+      another_branch.push_access_levels.create!(
+        member_role: another_role, access_level: another_role.base_access_level
+      )
+      another_branch.unprotect_access_levels.create!(
+        member_role: another_role, access_level: another_role.base_access_level
+      )
+
+      expect do
+        post_graphql(query, current_user: current_user, variables: variables)
+      end.not_to exceed_all_query_limit(control)
+    end
+  end
+
+  describe 'granular PAT authorization of a group branch protection' do
+    let_it_be(:group, freeze: false) { create(:group) }
+    let_it_be(:group_project) { create(:project, group: group) }
+    let_it_be(:user) { create(:user, maintainer_of: group) }
+    let_it_be(:group_protected_branch) { create(:protected_branch, project: nil, group: group) }
+
+    let(:variables) { { path: group_project.full_path } }
+    let(:fields) { 'isGroupLevel' }
+    let(:branch_rule_data_path) { [:project, :branch_rules, :nodes, 1] }
+    let(:project_permissions) { %w[read_project read_branch_rule read_protected_branch] }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }, variables: variables) }
+
+    before do
+      stub_licensed_features(group_protected_branches: true)
+    end
+
+    context 'when the token reads protected branches of the project only' do
+      let(:pat) do
+        create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(group_project),
+          permissions: project_permissions)
+      end
+
+      it 'returns the branch rule without its protection', :aggregate_failures do
+        request
+
+        expect(graphql_errors).to be_nil
+        expect(graphql_data_at(*branch_rule_data_path)).to be_present
+        expect(graphql_data_at(*branch_rule_data_path, :branch_protection)).to be_nil
+      end
+    end
+
+    context 'when the token also reads protected branches of the group' do
+      let(:pat) do
+        create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(group_project),
+          permissions: project_permissions,
+          additional_scopes: [{ boundary: ::Authz::Boundary.for(group), permissions: %w[read_protected_branch] }])
+      end
+
+      it 'returns the group branch protection', :aggregate_failures do
+        request
+
+        expect(graphql_errors).to be_nil
+        expect(graphql_data_at(*branch_rule_data_path, :branch_protection, :is_group_level)).to be(true)
       end
     end
   end

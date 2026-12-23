@@ -7,7 +7,6 @@ import { CUSTOM_FIELDS_TYPE_NUMBER, I18N_WORK_ITEM_ERROR_UPDATING } from '~/work
 import updateWorkItemCustomFieldsMutation from 'ee/work_items/graphql/update_work_item_custom_fields.mutation.graphql';
 import { isNumeric } from '~/lib/utils/number_utils';
 import { sprintf } from '~/locale';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 
 export default {
   name: 'WorkItemCustomFieldsNumber',
@@ -20,7 +19,6 @@ export default {
     GlFormInput,
     WorkItemSidebarWidget,
   },
-  mixins: [glFeatureFlagsMixin()],
   props: {
     workItemId: {
       type: String,
@@ -55,6 +53,9 @@ export default {
     customFieldName() {
       return this.customField.customField?.name;
     },
+    savedValue() {
+      return this.customField.value;
+    },
     hasValue() {
       return this.value !== null && Number.isFinite(Number(this.value));
     },
@@ -66,10 +67,10 @@ export default {
     },
   },
   watch: {
-    customField: {
+    savedValue: {
       immediate: true,
-      handler(customField) {
-        this.value = customField.value;
+      handler(savedValue) {
+        this.value = savedValue;
       },
     },
   },
@@ -92,6 +93,7 @@ export default {
       const numberValue = isNumeric(this.value) ? Number(this.value) : null;
 
       if (numberValue === this.customField.value) {
+        this.resetNumber();
         return;
       }
 
@@ -123,7 +125,6 @@ export default {
                 },
               ],
             },
-            useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
           },
         })
         .then(({ data }) => {
@@ -155,7 +156,7 @@ export default {
     v-if="displayWidget"
     :can-update="canUpdate"
     :is-updating="isUpdating"
-    @stopEditing="updateNumber"
+    @stop-editing="updateNumber"
   >
     <template #title>
       {{ customFieldName }}

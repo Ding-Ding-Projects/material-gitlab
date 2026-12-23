@@ -6,7 +6,7 @@ RSpec.describe ::Gitlab::GitPostReceive do
   let_it_be(:project) { create(:project, :small_repo) }
   let_it_be(:identifier) { "key-#{project.id}" }
 
-  subject { described_class.new(project, identifier, changes.dup, {}) }
+  subject(:post_receive) { described_class.new(project, identifier, changes.dup, {}) }
 
   describe '#identify?' do
     context 'when identifier is a deploy key' do
@@ -19,7 +19,7 @@ RSpec.describe ::Gitlab::GitPostReceive do
       end
 
       it 'returns false' do
-        expect(subject.identify).to eq(project.first_owner)
+        expect(post_receive.identify).to eq(project.first_owner)
       end
     end
   end
@@ -35,7 +35,7 @@ RSpec.describe ::Gitlab::GitPostReceive do
       end
 
       it 'returns false' do
-        expect(subject.includes_branches?).to be_falsey
+        expect(post_receive.includes_branches?).to be_falsey
       end
     end
 
@@ -49,7 +49,7 @@ RSpec.describe ::Gitlab::GitPostReceive do
       end
 
       it 'returns true' do
-        expect(subject.includes_branches?).to be_truthy
+        expect(post_receive.includes_branches?).to be_truthy
       end
     end
 
@@ -62,7 +62,7 @@ RSpec.describe ::Gitlab::GitPostReceive do
       end
 
       it 'returns false' do
-        expect(subject.includes_branches?).to be_falsey
+        expect(post_receive.includes_branches?).to be_falsey
       end
     end
   end
@@ -78,7 +78,7 @@ RSpec.describe ::Gitlab::GitPostReceive do
       end
 
       it 'returns false' do
-        expect(subject.includes_tags?).to be_falsey
+        expect(post_receive.includes_tags?).to be_falsey
       end
     end
 
@@ -92,7 +92,7 @@ RSpec.describe ::Gitlab::GitPostReceive do
       end
 
       it 'returns true' do
-        expect(subject.includes_tags?).to be_truthy
+        expect(post_receive.includes_tags?).to be_truthy
       end
     end
 
@@ -105,7 +105,7 @@ RSpec.describe ::Gitlab::GitPostReceive do
       end
 
       it 'returns false' do
-        expect(subject.includes_tags?).to be_falsey
+        expect(post_receive.includes_tags?).to be_falsey
       end
     end
   end
@@ -121,7 +121,7 @@ RSpec.describe ::Gitlab::GitPostReceive do
       end
 
       it 'returns false' do
-        expect(subject.includes_default_branch?).to be_falsey
+        expect(post_receive.includes_default_branch?).to be_falsey
       end
     end
 
@@ -134,7 +134,7 @@ RSpec.describe ::Gitlab::GitPostReceive do
 
       it 'returns true' do
         expect(project).to receive(:default_branch).and_return(nil)
-        expect(subject.includes_default_branch?).to be_truthy
+        expect(post_receive.includes_default_branch?).to be_truthy
       end
     end
 
@@ -148,7 +148,7 @@ RSpec.describe ::Gitlab::GitPostReceive do
       end
 
       it 'returns true' do
-        expect(subject.includes_default_branch?).to be_truthy
+        expect(post_receive.includes_default_branch?).to be_truthy
       end
     end
   end

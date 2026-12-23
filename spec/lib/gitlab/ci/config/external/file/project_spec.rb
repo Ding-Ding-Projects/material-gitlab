@@ -4,13 +4,14 @@ require 'spec_helper'
 
 RSpec.describe Gitlab::Ci::Config::External::File::Project, feature_category: :pipeline_composition do
   include RepoHelpers
+  include StubRequests
 
   let_it_be(:context_project) { create(:project) }
   let_it_be(:user) { create(:user) }
   let_it_be(:project) { create(:project, :repository, developers: user) }
 
   let(:context_user) { user }
-  let(:parent_pipeline) { double(:parent_pipeline) }
+  let(:parent_pipeline) { instance_double(Ci::Pipeline) }
   let(:context) { Gitlab::Ci::Config::External::Context.new(**context_params) }
   let(:project_file) { described_class.new(params, context) }
   let(:variables) { project.predefined_variables.to_runner_variables }
@@ -259,11 +260,11 @@ RSpec.describe Gitlab::Ci::Config::External::File::Project, feature_category: :p
 
     subject(:metadata) { project_file.metadata }
 
-    it do
+    it 'returns the file location with blob and raw URLs at the project sha' do
       is_expected.to eq(
         context_project: context_project.full_path,
         context_sha: project_sha,
-        type: :file,
+        type: :project,
         location: 'file.yml',
         blob: "http://localhost/#{project.full_path}/-/blob/#{project_sha}/file.yml",
         raw: "http://localhost/#{project.full_path}/-/raw/#{project_sha}/file.yml",
@@ -288,11 +289,11 @@ RSpec.describe Gitlab::Ci::Config::External::File::Project, feature_category: :p
 
       let(:params) { { project: project.full_path, ref: branch_name, file: '/file.yml' } }
 
-      it do
+      it 'masks the project name and ref in the returned metadata' do
         is_expected.to eq(
           context_project: context_project.full_path,
           context_sha: project_sha,
-          type: :file,
+          type: :project,
           location: 'file.yml',
           blob: "http://localhost/#{namespace_path}/[MASKED]xxxxxxx/-/blob/#{included_project_sha}/file.yml",
           raw: "http://localhost/#{namespace_path}/[MASKED]xxxxxxx/-/raw/#{included_project_sha}/file.yml",
@@ -331,6 +332,105 @@ RSpec.describe Gitlab::Ci::Config::External::File::Project, feature_category: :p
 
       it 'correctly interpolates the content' do
         expect(project_file.to_hash).to eq({ rspec: { script: 'rspec --suite abc' } })
+      end
+    end
+
+    context 'when the file declares spec:include with a local location' do
+      let_it_be(:context_project) { create(:project, :repository, developers: user) }
+
+      let(:params) { { file: 'spec-include-template.yml', ref: 'master', project: project.full_path } }
+      let(:project_sha) { context_project.commit.sha }
+
+      before_all do
+        project.repository.create_file(
+          user, 'spec-include-template.yml',
+          <<~YAML,
+            spec:
+              include:
+                - local: spec-shared-inputs.yml
+            ---
+            rspec:
+              script: rspec --suite $[[ inputs.name ]]
+          YAML
+          message: 'Add template', branch_name: 'master'
+        )
+
+        project.repository.create_file(
+          user, 'spec-shared-inputs.yml',
+          "inputs:\n  name:\n    default: from-included-project\n",
+          message: 'Add inputs', branch_name: 'master'
+        )
+
+        context_project.repository.create_file(
+          user, 'spec-shared-inputs.yml',
+          "inputs:\n  name:\n    default: from-including-project\n",
+          message: 'Add inputs', branch_name: 'master'
+        )
+      end
+
+      it 'resolves the location in the project the file comes from' do
+        expect(project_file.to_hash).to eq({ rspec: { script: 'rspec --suite from-included-project' } })
+      end
+    end
+
+    context 'when the context has no project, as for a file included by a remote file' do
+      let(:params) { { file: 'nested-spec-template.yml', ref: 'master', project: project.full_path } }
+      let(:context_params) { { project: nil, sha: project_sha, user: context_user, variables: variables } }
+
+      before_all do
+        project.repository.create_file(
+          user, 'nested-spec-template.yml',
+          <<~YAML,
+            spec:
+              include:
+                - local: nested-spec-inputs.yml
+            ---
+            rspec:
+              script: rspec --suite $[[ inputs.name ]]
+          YAML
+          message: 'Add template', branch_name: 'master'
+        )
+
+        project.repository.create_file(
+          user, 'nested-spec-inputs.yml',
+          "inputs:\n  name:\n    default: from-declaring-project\n",
+          message: 'Add inputs', branch_name: 'master'
+        )
+      end
+
+      it 'resolves the location in the project the file comes from' do
+        expect(project_file.to_hash).to eq({ rspec: { script: 'rspec --suite from-declaring-project' } })
+      end
+    end
+
+    context 'when the file declares spec:include with a remote location as a string' do
+      let_it_be(:context_project) { create(:project, :repository, developers: user) }
+
+      let(:params) { { file: 'spec-include-remote-string.yml', ref: 'master', project: project.full_path } }
+      let(:project_sha) { context_project.commit.sha }
+      let(:remote_location) { 'https://example.com/spec-shared-inputs.yml' }
+
+      before_all do
+        project.repository.create_file(
+          user, 'spec-include-remote-string.yml',
+          <<~YAML,
+            spec:
+              include:
+                - https://example.com/spec-shared-inputs.yml
+            ---
+            rspec:
+              script: rspec --suite $[[ inputs.name ]]
+          YAML
+          message: 'Add template', branch_name: 'master'
+        )
+      end
+
+      before do
+        stub_full_request(remote_location).to_return(body: "inputs:\n  name:\n    default: from-remote\n")
+      end
+
+      it 'resolves the location over HTTP' do
+        expect(project_file.to_hash).to eq({ rspec: { script: 'rspec --suite from-remote' } })
       end
     end
   end

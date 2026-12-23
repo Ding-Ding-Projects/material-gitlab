@@ -2,6 +2,8 @@
 name: create_bulk_import
 description: Grants the ability to start a new GitLab Migration (bulk import)
 deprecated: true
+replaced_by:
+  - create_import
 boundaries:
   - instance
 available_for:

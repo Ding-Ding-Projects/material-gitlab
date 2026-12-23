@@ -4,8 +4,7 @@ require 'spec_helper'
 
 RSpec.describe IssueSerializer do
   let_it_be(:resource) { create(:issue) }
-  let_it_be(:user) { create(:user) }
-
+  let(:user) { build_stubbed(:user) }
   let(:json_entity) do
     described_class.new(current_user: user)
       .represent(resource, serializer: serializer)
@@ -33,14 +32,6 @@ RSpec.describe IssueSerializer do
 
     it 'matches issue_sidebar_extras json schema' do
       expect(json_entity).to match_schema('entities/issue_sidebar_extras')
-    end
-  end
-
-  context 'board issue serialization' do
-    let(:serializer) { 'board' }
-
-    it 'matches board issue json schema' do
-      expect(json_entity).to match_schema('entities/issue_board')
     end
   end
 end

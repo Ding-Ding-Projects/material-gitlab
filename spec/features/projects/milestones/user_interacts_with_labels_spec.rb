@@ -27,14 +27,14 @@ RSpec.describe 'User interacts with labels', feature_category: :team_planning do
 
     page.find(:xpath, "//a[@href='#tab-labels']").click
 
-    expect(page).to have_selector('ul.manage-labels-list')
+    expect(page).to have_css('ul.manage-labels-list')
 
     wait_for_requests
 
     page.within('#tab-labels') do
-      expect(page).to have_content(label_bug.title)
-      expect(page).to have_content(label_enhancement.title)
-      expect(page).to have_content(label_feature.title)
+      expect(page).to have_text(label_bug.title)
+      expect(page).to have_text(label_enhancement.title)
+      expect(page).to have_text(label_feature.title)
     end
   end
 end

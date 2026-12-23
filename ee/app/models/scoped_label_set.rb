@@ -15,6 +15,25 @@ class ScopedLabelSet
     by_key.values
   end
 
+  # When a scope would hold several labels and one of them is being added, keeps only the
+  # last selected one. With lock_on_merge, drops the additions to a locked scope instead.
+  def self.filter_mutually_exclusive(
+    label_ids, existing_label_ids:, label_ids_ordered_by_selection:, lock_on_merge: false
+  )
+    added_label_ids = label_ids - existing_label_ids
+    return label_ids if added_label_ids.empty?
+
+    from_label_ids(label_ids).flat_map do |set|
+      if set.valid? || !set.contains_any?(added_label_ids)
+        set.label_ids
+      elsif lock_on_merge && set.lock_on_merge_labels?
+        set.label_ids - added_label_ids
+      else
+        set.last_id_by_order(label_ids_ordered_by_selection)
+      end
+    end
+  end
+
   def initialize(key, labels = [])
     @key = key
     @labels = labels

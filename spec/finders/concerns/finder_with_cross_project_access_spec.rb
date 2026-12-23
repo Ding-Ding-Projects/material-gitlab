@@ -39,8 +39,7 @@ RSpec.describe FinderWithCrossProjectAccess do
   context 'when the user cannot read cross project' do
     before do
       allow(Ability).to receive(:allowed?).and_call_original
-      allow(Ability).to receive(:allowed?).with(user, :read_cross_project)
-                          .and_return(false)
+      stub_ability(user, :global, read_cross_project: false)
     end
 
     describe '#execute' do
@@ -104,16 +103,14 @@ RSpec.describe FinderWithCrossProjectAccess do
         end
 
         expect(finder.instance_variable_get(:@should_skip_cross_project_check))
-          .to eq(false)
+          .to be(false)
       end
     end
   end
 
   context 'when the user can read cross project' do
     before do
-      allow(Ability).to receive(:allowed?).and_call_original
-      allow(Ability).to receive(:allowed?).with(user, :read_cross_project)
-                          .and_return(true)
+      stub_ability(user, :global, read_cross_project: true)
     end
 
     it 'returns the result' do

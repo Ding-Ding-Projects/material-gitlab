@@ -113,8 +113,17 @@ RSpec.describe Ci::Partitionable::AssociationFinder, feature_category: :continuo
     let_it_be(:pipeline_one) { create(:ci_pipeline, project: project) }
     let_it_be(:pipeline_two) { create(:ci_pipeline, project: project) }
 
-    let_it_be(:record_one) { create(:merge_request).metrics.tap { |m| m.update!(pipeline_id: pipeline_one.id) } }
-    let_it_be(:record_two) { create(:merge_request).metrics.tap { |m| m.update!(pipeline_id: pipeline_two.id) } }
+    let_it_be(:record_one) do
+      create(:merge_request, :skip_diff_creation).metrics.tap do |m|
+        m.update!(pipeline_id: pipeline_one.id)
+      end
+    end
+
+    let_it_be(:record_two) do
+      create(:merge_request, :skip_diff_creation).metrics.tap do |m|
+        m.update!(pipeline_id: pipeline_two.id)
+      end
+    end
 
     let(:relation) { klass.where(id: [record_one.id, record_two.id]).preload_pipeline }
 
@@ -168,20 +177,6 @@ RSpec.describe Ci::Partitionable::AssociationFinder, feature_category: :continuo
           .with(hash_including(message: a_string_matching(/full scan/)))
 
         relation.load
-      end
-    end
-
-    context 'when the feature flag is disabled' do
-      before do
-        stub_feature_flags(partition_aware_pipeline_preload: false)
-      end
-
-      it 'does not use BulkByIdLookup and falls back to vanilla preload' do
-        expect(Gitlab::Ci::Pipeline::BulkByIdLookup).not_to receive(:new)
-
-        records = relation.load.to_a
-
-        expect(records.map { |r| r.association(:pipeline).loaded? }).to all(be(true))
       end
     end
   end

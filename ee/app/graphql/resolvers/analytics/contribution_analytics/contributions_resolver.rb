@@ -4,16 +4,18 @@ module Resolvers
   module Analytics
     module ContributionAnalytics
       class ContributionsResolver < BaseResolver
+        authorize_granular_token permissions: :read_contribution_analytics, boundary: :itself, boundary_type: :group
+
         type Types::Analytics::ContributionAnalytics::ContributionMetadataType, null: true
 
-        NUMBER_OF_DAYS = 93
+        NUMBER_OF_DAYS = ::Gitlab::ContributionAnalytics::DataCollector::MAX_RANGE_DAYS
         MAX_RANGE = NUMBER_OF_DAYS.days.freeze
 
         argument :from, GraphQL::Types::ISO8601Date, required: true,
           description: 'Start date of the reporting time range.'
         argument :to, GraphQL::Types::ISO8601Date, required: true,
           description: 'End date of the reporting time range. ' \
-          "The end date must be within #{NUMBER_OF_DAYS} days after the start date."
+            "The end date must be within #{NUMBER_OF_DAYS} days after the start date."
         max_page_size 500
         default_page_size 500
 

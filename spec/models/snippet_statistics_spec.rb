@@ -86,14 +86,14 @@ RSpec.describe SnippetStatistics do
 
     context 'when the database is read-only' do
       it 'does nothing' do
-        allow(Gitlab::Database).to receive(:read_only?) { true }
+        allow(Gitlab::Database).to receive(:read_only?).and_return(true)
 
         expect(statistics).not_to receive(:update_commit_count)
         expect(statistics).not_to receive(:update_file_count)
         expect(statistics).not_to receive(:update_repository_size)
         expect(statistics).not_to receive(:save!)
         expect(Namespaces::ScheduleAggregationWorker)
-          .not_to receive(:perform_async)
+          .not_to receive(:schedule_for)
 
         statistics.refresh!
       end
@@ -106,7 +106,7 @@ RSpec.describe SnippetStatistics do
     shared_examples 'personal snippet statistics updates' do
       it 'schedules a namespace statistics worker' do
         expect(Namespaces::ScheduleAggregationWorker)
-          .to receive(:perform_async).once
+          .to receive(:schedule_for).once
 
         statistics.save!
       end

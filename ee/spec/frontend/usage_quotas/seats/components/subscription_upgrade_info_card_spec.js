@@ -27,7 +27,7 @@ describe('SubscriptionUpgradeInfoCard', () => {
 
   describe('default content', () => {
     beforeEach(() => {
-      createComponent({ activeTrial: false });
+      createComponent();
       trackingSpy = mockTracking(undefined, wrapper.element, jest.spyOn);
     });
 

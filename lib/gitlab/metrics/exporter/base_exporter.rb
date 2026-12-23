@@ -85,7 +85,7 @@ module Gitlab
             use Gitlab::Metrics::Exporter::GcRequestMiddleware if gc_requests
             use ::Labkit::Metrics::RackExporter if ::Gitlab::Metrics.prometheus_metrics_enabled?
 
-            run ->(env) { [404, {}, ['']] }
+            run ->(_env) { [404, {}, ['']] }
           end
         end
 

@@ -1,13 +1,15 @@
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
+import newProjectPage from 'test_fixtures/ee/projects/custom_project_templates/new_project.html';
+import instanceTemplatesPage1 from 'test_fixtures/ee/projects/custom_project_templates/instance_templates_page_1.html';
+import instanceTemplatesPage2 from 'test_fixtures/ee/projects/custom_project_templates/instance_templates_page_2.html';
 import { setHTMLFixture, resetHTMLFixture } from 'helpers/fixtures';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import { TEST_HOST } from 'helpers/test_constants';
 import waitForPromises from 'helpers/wait_for_promises';
 import initCustomProjectTemplates from 'ee/projects/custom_project_templates';
 
 const INSTANCE_TEMPLATES_ENDPOINT = `${TEST_HOST}/users/root/available_instance_templates`;
-const INSTANCE_TAB_LINK_SELECTOR = '.js-custom-instance-project-templates-nav-link';
 const INSTANCE_TAB_CONTENT_SELECTOR = '.js-custom-instance-project-templates-tab-content';
 
 const GROUP_TEMPLATES_ENDPOINT = `${TEST_HOST}/users/root/available_group_templates`;
@@ -50,44 +52,84 @@ const generateGroupTabContent = (content) => {
 describe('initCustomProjectTemplates', () => {
   const simulatePagination = () => document.querySelector('.page-2').click();
 
-  describe.each`
-    tabName       | contentGenerator              | navLinkSelector               | contentSelector                  | endpoint
-    ${'Instance'} | ${generateInstanceTabContent} | ${INSTANCE_TAB_LINK_SELECTOR} | ${INSTANCE_TAB_CONTENT_SELECTOR} | ${INSTANCE_TEMPLATES_ENDPOINT}
-    ${'Group'}    | ${generateGroupTabContent}    | ${GROUP_TAB_LINK_SELECTOR}    | ${GROUP_TAB_CONTENT_SELECTOR}    | ${GROUP_TEMPLATES_ENDPOINT}
-  `(
-    '($tabName tab) requests the correct content',
-    ({ contentGenerator, navLinkSelector, contentSelector, endpoint }) => {
-      const simulateTabNavigation = () => document.querySelector(navLinkSelector).click();
-      const findTabContent = () => document.querySelector(contentSelector);
+  describe('(Group tab) requests the correct content', () => {
+    const findTabContent = () => document.querySelector(GROUP_TAB_CONTENT_SELECTOR);
 
+    beforeEach(async () => {
+      const axiosMock = new MockAdapter(axios);
+
+      axiosMock
+        .onGet(GROUP_TEMPLATES_ENDPOINT)
+        .reply(HTTP_STATUS_OK, generateGroupTabContent(INITIAL_CONTENT));
+      axiosMock
+        .onGet(`${GROUP_TEMPLATES_ENDPOINT}?page=2`)
+        .reply(HTTP_STATUS_OK, generateGroupTabContent(NEXT_PAGE_CONTENT));
+
+      setHTMLFixture(generateGroupTabContent());
+      initCustomProjectTemplates();
+      document.querySelector(GROUP_TAB_LINK_SELECTOR).click();
+      await waitForPromises();
+    });
+
+    afterEach(() => resetHTMLFixture());
+
+    it('requests the initial content', () => {
+      expect(findTabContent().innerText).toContain(INITIAL_CONTENT);
+    });
+
+    it('requests content for the selected page', async () => {
+      simulatePagination();
+      await waitForPromises();
+
+      expect(findTabContent().innerText).toContain(NEXT_PAGE_CONTENT);
+    });
+  });
+
+  describe('with the server-rendered new project page', () => {
+    let axiosMock;
+
+    const findTemplateNames = () =>
+      [
+        ...document.querySelectorAll(
+          `${INSTANCE_TAB_CONTENT_SELECTOR} [data-testid="template-option-container"] strong`,
+        ),
+      ].map((title) => title.textContent.trim());
+
+    beforeEach(async () => {
+      axiosMock = new MockAdapter(axios);
+      axiosMock
+        .onGet(/available_project_templates\?page=2$/)
+        .reply(HTTP_STATUS_OK, instanceTemplatesPage2);
+      axiosMock.onGet(/available_project_templates$/).reply(HTTP_STATUS_OK, instanceTemplatesPage1);
+
+      setHTMLFixture(newProjectPage);
+      // The group selector has its own spec. Without its mount point, no Vue app outlives the example.
+      document.querySelector('.js-group-templates-group-selector').remove();
+      initCustomProjectTemplates();
+      document.querySelector('[data-testid="instance-templates-tab"]').click();
+      await waitForPromises();
+    });
+
+    afterEach(() => {
+      resetHTMLFixture();
+      axiosMock.restore();
+    });
+
+    it('renders the first page of instance templates', () => {
+      expect(findTemplateNames()).toEqual(['Template 1', 'Template 2']);
+    });
+
+    describe('when the next page link is clicked', () => {
       beforeEach(async () => {
-        const axiosMock = new MockAdapter(axios);
-
-        axiosMock.onGet(endpoint).reply(HTTP_STATUS_OK, contentGenerator(INITIAL_CONTENT));
-        axiosMock
-          .onGet(`${endpoint}?page=2`)
-          .reply(HTTP_STATUS_OK, contentGenerator(NEXT_PAGE_CONTENT));
-
-        setHTMLFixture(contentGenerator());
-        initCustomProjectTemplates();
-        simulateTabNavigation();
+        document.querySelector('[data-testid="kaminari-pagination-next"]').click();
         await waitForPromises();
       });
 
-      afterEach(() => resetHTMLFixture());
-
-      it('requests the initial content', () => {
-        expect(findTabContent().innerText).toContain(INITIAL_CONTENT);
+      it('replaces the templates with the next page', () => {
+        expect(findTemplateNames()).toEqual(['Template 3']);
       });
-
-      it('requests content for the selected page', async () => {
-        simulatePagination();
-        await waitForPromises();
-
-        expect(findTabContent().innerText).toContain(NEXT_PAGE_CONTENT);
-      });
-    },
-  );
+    });
+  });
 
   describe('Group tab without data-initial-templates', () => {
     let axiosMock;
@@ -109,11 +151,15 @@ describe('initCustomProjectTemplates', () => {
       axiosMock.restore();
     });
 
-    it('does not fetch templates when the group tab is clicked', async () => {
-      document.querySelector(GROUP_TAB_LINK_SELECTOR).click();
-      await waitForPromises();
+    describe('when the group tab is clicked', () => {
+      beforeEach(async () => {
+        document.querySelector(GROUP_TAB_LINK_SELECTOR).click();
+        await waitForPromises();
+      });
 
-      expect(axiosMock.history.get).toHaveLength(0);
+      it('does not fetch templates', () => {
+        expect(axiosMock.history.get).toHaveLength(0);
+      });
     });
   });
 

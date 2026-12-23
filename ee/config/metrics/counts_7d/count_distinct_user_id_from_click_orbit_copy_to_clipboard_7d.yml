@@ -1,7 +1,7 @@
 ---
 key_path: count_distinct_user_id_from_click_orbit_copy_to_clipboard_7d
 description: Weekly count of unique users that clicked a copy-to-clipboard button (CLI or MCP) in the Orbit Get Started section
-product_group: knowledge_graph
+product_group: context_systems
 product_categories:
 - knowledge_graph
 performance_indicator_type: []

@@ -1,5 +1,5 @@
 import { __, s__ } from '~/locale';
-import { roleDropdownItems, initialSelectedRole } from 'ee/members/utils';
+import { roleDropdownItems, initialSelectedRole, canOverride } from 'ee/members/utils';
 
 export { callRoleUpdateApi, setMemberRole } from '~/members/components/table/drawer/utils';
 
@@ -7,19 +7,28 @@ export const ldapRole = { text: s__('MemberRole|Use LDAP sync role'), value: 'ld
 
 export const getRoleDropdownItems = (member) => {
   const roles = roleDropdownItems(member);
-  // Add in the LDAP group and role if the member is an LDAP user.
-  if (member.canOverride) {
-    roles.flatten.unshift(ldapRole);
-    roles.formatted.unshift({ text: __('LDAP'), options: [ldapRole] });
+
+  if (!canOverride(member)) {
+    return roles;
   }
 
-  return roles;
+  // Add in the LDAP group and role if the member is a direct LDAP member. The listbox takes either options or groups
+  // of options, so without custom roles the default roles get a group of their own.
+  const isGrouped = roles.formatted.some(({ options }) => options);
+  const groups = isGrouped
+    ? roles.formatted
+    : [{ text: s__('MemberRole|Default roles'), options: roles.flatten }];
+
+  return {
+    flatten: [ldapRole, ...roles.flatten],
+    formatted: [{ text: __('LDAP'), options: [ldapRole] }, ...groups],
+  };
 };
 
 export const getMemberRole = (roles, member) => {
-  // If the member is an LDAP user and their role is synced to the LDAP settings, return the LDAP role instead of the
-  // actual role they have.
-  if (member.canOverride && !member.isOverridden) {
+  // If the member is a direct LDAP member and their role is synced to the LDAP settings, return the LDAP role instead
+  // of the actual role they have.
+  if (canOverride(member) && !member.isOverridden) {
     return ldapRole;
   }
 

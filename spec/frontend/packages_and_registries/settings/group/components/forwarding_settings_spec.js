@@ -53,10 +53,14 @@ describe('Forwarding Settings', () => {
       expect(finder().attributes('checked')).toBeUndefined();
     });
 
-    it(`is checked when ${name} set`, () => {
-      mountComponent({ ...defaultProps, ...extraProps });
+    describe(`when ${name} set`, () => {
+      beforeEach(() => {
+        mountComponent({ ...defaultProps, ...extraProps });
+      });
 
-      expect(finder().attributes('checked')).toBe('true');
+      it('is checked', () => {
+        expect(finder().attributes('checked')).toBe('true');
+      });
     });
 
     it(`emits an update event with field ${field} set`, () => {

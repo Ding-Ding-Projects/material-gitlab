@@ -42,7 +42,7 @@ export default {
   computed: {
     mlflowUsageModalItem() {
       return {
-        text: this.$options.i18n.importMlflow,
+        text: s__('MlExperimentTracking|Create experiments using MLflow'),
       };
     },
     modelsCountLabel() {
@@ -52,10 +52,6 @@ export default {
         this.count,
       );
     },
-  },
-  i18n: {
-    createTitle: s__('MlExperimentTracking|Create'),
-    importMlflow: s__('MlExperimentTracking|Create experiments using MLflow'),
   },
   mlflowModalId: MLFLOW_USAGE_MODAL_ID,
 };
@@ -67,7 +63,7 @@ export default {
       <div class="gl-flex gl-grow gl-items-center">
         <span class="gl-inline-flex gl-items-center gl-gap-3" data-testid="page-heading">
           {{ pageTitle }}
-          <slot></slot>
+          <slot />
         </span>
       </div>
     </template>
@@ -79,7 +75,7 @@ export default {
     </template>
     <template v-if="showCreateButton" #right-actions>
       <gl-disclosure-dropdown
-        :toggle-text="$options.i18n.createTitle"
+        :toggle-text="s__('MlExperimentTracking|Create')"
         toggle-class="gl-w-full"
         data-testid="create-dropdown"
         variant="confirm"

@@ -1,14 +1,15 @@
 <script>
 import { defineAsyncComponent } from 'vue';
 import { GlTab, GlTabs, GlSprintf, GlLink, GlAlert, GlBadge, GlButton } from '@gitlab/ui';
+import NewLabel from 'ee_component/security_configuration/components/new_label.vue';
 import { sprintf, __ } from '~/locale';
 import Api from '~/api';
+import { InternalEvents } from '~/tracking';
 import LocalStorageSync from '~/vue_shared/components/local_storage_sync.vue';
 import UserCalloutDismisser from '~/vue_shared/components/user_callout_dismisser.vue';
 import SectionLayout from '~/vue_shared/security_configuration/components/section_layout.vue';
 import SafeHtml from '~/vue_shared/directives/safe_html';
 import PageHeading from '~/vue_shared/components/page_heading.vue';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import { SERVICE_PING_SECURITY_CONFIGURATION_THREAT_MANAGEMENT_VISIT } from '~/tracking/constants';
 import {
   REPORT_TYPE_CONTAINER_SCANNING_FOR_REGISTRY,
@@ -19,6 +20,8 @@ import ScanProfileConfiguration from 'ee_else_ce/security_configuration/componen
 import {
   AUTO_DEVOPS_ENABLED_ALERT_DISMISSED_STORAGE_KEY,
   TAB_VULNERABILITY_MANAGEMENT_INDEX,
+  TRIAGE_AND_REMEDIATION_TAB_NEW_LABEL,
+  TRIAGE_AND_REMEDIATION_TAB_QUERY_VALUE,
   i18n,
   SECRET_PUSH_PROTECTION,
   SECRET_DETECTION,
@@ -38,6 +41,8 @@ import RefTrackingList from './ref_tracking_list.vue';
 export default {
   name: 'SecurityConfigurationApp',
   i18n,
+  TRIAGE_AND_REMEDIATION_TAB_NEW_LABEL,
+  TRIAGE_AND_REMEDIATION_TAB_QUERY_VALUE,
   featureCardComponents: {
     default: 'feature-card',
     [SECRET_PUSH_PROTECTION]: 'secret-push-protection-feature-card',
@@ -49,6 +54,11 @@ export default {
     [CVS_DEPENDENCY_SCANNING]: 'cvs-dependency-scanning-feature-card',
   },
   components: {
+    NewLabel,
+    ImproveScanCoverageButton: defineAsyncComponent(
+      () =>
+        import('ee_component/security_configuration/components/improve_scan_coverage_button.vue'),
+    ),
     ProjectSecurityAttributesList: defineAsyncComponent(
       () =>
         import('ee_component/security_configuration/security_attributes/components/project_attributes_list.vue'),
@@ -72,6 +82,10 @@ export default {
     TrainingSection,
     RefTrackingList,
     ScanProfileConfiguration,
+    AutoRemediationSection: defineAsyncComponent(
+      () =>
+        import('ee_component/security_configuration/components/scan_profiles/auto_remediation_section.vue'),
+    ),
     ContainerScanningForRegistryFeatureCard: defineAsyncComponent(
       () =>
         import('ee_component/security_configuration/components/container_scanning_for_registry_feature_card.vue'),
@@ -98,12 +112,16 @@ export default {
     ),
   },
   directives: { SafeHtml },
-  mixins: [glFeatureFlagsMixin()],
+  mixins: [InternalEvents.mixin()],
   inject: {
+    vulnerabilityArchivesAvailable: { default: false },
+    refTrackingAvailable: { default: false },
     projectFullPath: { default: '' },
-    vulnerabilityTrainingDocsPath: { default: '' },
     canReadAttributes: { default: false },
     maxTrackedRefs: { default: 0 },
+    securityScanProfilesLicensed: { default: false },
+    triageAndRemediationAvailable: { default: false },
+    canImproveScanCoverageWithAgent: { default: false },
   },
   props: {
     augmentedSecurityFeatures: {
@@ -165,27 +183,33 @@ export default {
       );
     },
     shouldShowVulnerabilityArchives() {
-      return this.glFeatures?.vulnerabilityArchival;
+      return this.vulnerabilityArchivesAvailable;
     },
     shouldShowRefsTracking() {
-      return this.glFeatures?.vulnerabilitiesAcrossContexts;
+      return this.refTrackingAvailable;
     },
     shouldShowSecurityAttributes() {
       return window.gon?.licensed_features?.securityAttributes && this.canReadAttributes;
     },
-    shouldShowScannerProfiles() {
-      return this.glFeatures?.securityScanProfilesFeature;
+    shouldShowTriageAndRemediation() {
+      return this.triageAndRemediationAvailable && this.securityScanProfilesLicensed;
+    },
+    vulnerabilityManagementTabIndex() {
+      // The triage and remediation tab sits before this one, so it shifts the index.
+      return this.shouldShowTriageAndRemediation
+        ? TAB_VULNERABILITY_MANAGEMENT_INDEX + 1
+        : TAB_VULNERABILITY_MANAGEMENT_INDEX;
     },
     shouldShowScanProfileUpgradeHint() {
-      return this.shouldShowScannerProfiles && !window.gon?.licensed_features?.securityScanProfiles;
+      return !window.gon?.licensed_features?.securityScanProfiles;
     },
     shouldShowMergeRequestsDisabledAlert() {
       return !this.mergeRequestsEnabled;
     },
     trackedRefsHelpPagePath() {
-      // Once the help page content is available, we can use the anchor to link to the specific section
-      // See issue: https://gitlab.com/gitlab-org/gitlab/-/issues/578081
-      return helpPagePath('user/application_security/vulnerability_report/_index.md');
+      return helpPagePath('user/application_security/vulnerability_report/_index.md', {
+        anchor: 'tracking-vulnerabilities-across-contexts',
+      });
     },
     trackedRefsDescription() {
       return sprintf(
@@ -195,6 +219,15 @@ export default {
         { limit: this.maxTrackedRefs },
       );
     },
+  },
+  async mounted() {
+    const tab = new URLSearchParams(window.location.search).get('tab');
+
+    if (tab === this.$options.TRIAGE_AND_REMEDIATION_TAB_QUERY_VALUE) {
+      // GlTabs renders the tab titles after mount, so the label ref is not there yet.
+      await this.$nextTick();
+      this.onTriageAndRemediationTabView();
+    }
   },
   methods: {
     dismissAutoDevopsEnabledAlert() {
@@ -208,8 +241,14 @@ export default {
     dismissAlert() {
       this.errorMessage = '';
     },
+    onTriageAndRemediationTabView() {
+      if (!this.shouldShowTriageAndRemediation) return;
+
+      this.$refs.triageNewLabel?.dismiss();
+      this.trackEvent('view_triage_and_remediation_tab', { label: 'project' });
+    },
     tabChange(value) {
-      if (value === TAB_VULNERABILITY_MANAGEMENT_INDEX) {
+      if (value === this.vulnerabilityManagementTabIndex) {
         Api.trackRedisHllUserEvent(SERVICE_PING_SECURITY_CONFIGURATION_THREAT_MANAGEMENT_VISIT);
       }
     },
@@ -244,7 +283,11 @@ export default {
       </template>
     </user-callout-dismisser>
 
-    <page-heading :heading="$options.i18n.securityConfiguration" />
+    <page-heading :heading="$options.i18n.securityConfiguration">
+      <template v-if="canImproveScanCoverageWithAgent" #actions>
+        <improve-scan-coverage-button :full-path="projectFullPath" is-project />
+      </template>
+    </page-heading>
 
     <gl-tabs
       content-class="gl-pt-0"
@@ -264,7 +307,7 @@ export default {
           @dismiss="dismissAutoDevopsEnabledAlert"
         />
 
-        <section-layout v-if="shouldShowScannerProfiles" stacked class="gl-border-b-0">
+        <section-layout stacked class="gl-border-b-0">
           <template #heading>
             <h2 class="gl-mt-0 gl-flex gl-gap-3 gl-text-size-h2">
               {{ $options.i18n.securityProfiles }}
@@ -339,6 +382,22 @@ export default {
             </div>
           </template>
         </section-layout>
+      </gl-tab>
+      <gl-tab
+        v-if="shouldShowTriageAndRemediation"
+        data-testid="triage-and-remediation-tab"
+        :query-param-value="$options.TRIAGE_AND_REMEDIATION_TAB_QUERY_VALUE"
+        @click="onTriageAndRemediationTabView"
+      >
+        <template #title>
+          {{ $options.i18n.triageAndRemediation }}
+          <new-label
+            ref="triageNewLabel"
+            class="gl-ml-2"
+            :feature-name="$options.TRIAGE_AND_REMEDIATION_TAB_NEW_LABEL"
+          />
+        </template>
+        <auto-remediation-section />
       </gl-tab>
       <gl-tab
         data-testid="vulnerability-management-tab"

@@ -44,19 +44,25 @@ class DeployKey < Key
   end
 
   def orphaned?
-    self.deploy_keys_projects.empty?
+    deploy_keys_projects.empty?
   end
 
   def almost_orphaned?
-    self.deploy_keys_projects.size == 1
+    deploy_keys_projects.size == 1
   end
 
   def destroyed_when_orphaned?
-    self.private?
+    private?
   end
 
   def user
     super || ghost_user
+  end
+
+  # @note Skips Rails' nested-records check so saving a new key's deploy_keys_projects row
+  #   does not save the key again and clear the saved changes {Cells::Claimable} reads.
+  def changed_for_autosave?
+    new_record? || has_changes_to_save? || marked_for_destruction?
   end
 
   def audit_details
@@ -94,7 +100,7 @@ class DeployKey < Key
   private
 
   def reject_deploy_keys_projects?
-    !self.valid?
+    !valid?
   end
 
   def self.search(term, field = nil)

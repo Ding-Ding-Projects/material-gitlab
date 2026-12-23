@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: 一般的なコマンドとワークフロー。
 title: ファイル管理
 ---
@@ -70,7 +70,7 @@ b87768f435185 (Jamie Hurewitz       2017-10-31 18:09:23 +0000  2)
 
 Git Large File Storageは、Gitリポジトリ内の大きなファイルを管理するのに役立つ拡張機能です。大きなファイルをGit内のテキストポインターに置き換え、ファイルの内容をリモートリポジトリに保存します。
 
-前提要件: 
+前提条件: 
 
 - お使いのオペレーティングシステムに対応する[Git Large File Storage用CLI拡張機能](https://git-lfs.com)の適切なバージョンをダウンロードしてインストールします。
 - [Git Large File Storageを使用するようにプロジェクトを構成](lfs/_index.md)します。
@@ -209,7 +209,7 @@ Git Large File Storageで特定のタイプのすべてのファイルの追跡�
 
 排他的なファイルのロックは、リポジトリ内のすべてのブランチに適用されます。ファイルをデフォルトブランチでのみロックする必要がある場合は、代わりに[デフォルトブランチのファイルとディレクトリのファイルのロック](../../user/project/file_lock.md#default-branch-file-and-directory-locks)を使用してください。
 
-前提要件: 
+前提条件: 
 
 - [Git Large File Storageがインストールされている](lfs/_index.md)必要があります。
 - プロジェクトのメンテナーロールを持っている必要があります。

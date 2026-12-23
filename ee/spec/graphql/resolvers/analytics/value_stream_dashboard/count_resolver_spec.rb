@@ -33,10 +33,50 @@ RSpec.describe Resolvers::Analytics::ValueStreamDashboard::CountResolver, featur
         expect(result[:count]).to eq(10)
       end
 
+      context 'when the timeframe is longer than 400 days' do
+        let(:arguments) { { identifier: 'groups', timeframe: { start: '2023-05-01', end: '2024-06-05' } } }
+
+        it 'raises an argument error' do
+          expect_graphql_error_to_be_created(Gitlab::Graphql::Errors::ArgumentError,
+            'maximum timeframe is 400 days') do
+            result
+          end
+        end
+      end
+
+      context 'when caching', :use_clean_rails_memory_store_caching do
+        it 'does not share cached counts between ClickHouse query limit rules' do
+          allow(::ClickHouse::QueryLimiting).to receive(:rule).and_return(::ClickHouse::QueryLimiting::NoLimit)
+          expect(result[:count]).to eq(10)
+
+          Analytics::ValueStreamDashboard::Count.where(id: count1.id).update_all(count: 15)
+
+          allow(::ClickHouse::QueryLimiting).to receive(:rule)
+            .and_return(::ClickHouse::QueryLimiting::Rules::GuestWebRequest)
+          expect(resolve(described_class, obj: group, args: arguments, ctx: { current_user: current_user })[:count])
+            .to eq(15)
+
+          allow(::ClickHouse::QueryLimiting).to receive(:rule).and_return(::ClickHouse::QueryLimiting::NoLimit)
+          expect(resolve(described_class, obj: group, args: arguments, ctx: { current_user: current_user })[:count])
+            .to eq(10)
+        end
+      end
+
+      context 'when cache_value_stream_dashboard_counts is disabled' do
+        before do
+          stub_feature_flags(cache_value_stream_dashboard_counts: false)
+        end
+
+        it 'returns the correct count' do
+          expect(result[:count]).to eq(10)
+        end
+      end
+
       context 'when requesting the contributors metric', :click_house do
-        context 'when fetch_contributions_data_from_new_tables FF is enabled' do
+        context 'when Siphon replicates events' do
           before do
-            allow(::Gitlab::ClickHouse).to receive(:enabled_for_analytics?).and_return(true)
+            allow(::Gitlab::ClickHouse).to receive_messages(siphon_enabled?: true,
+              enabled_for_analytics?: true)
 
             arguments[:identifier] = 'contributors'
 
@@ -47,7 +87,7 @@ RSpec.describe Resolvers::Analytics::ValueStreamDashboard::CountResolver, featur
               # push event, different user
               { id: 2, path: "#{group.organization_id}/#{group.id}/", author_id: 200, target_id: 0,
                 target_type: '', action: 5, created_at: '2023-05-15', updated_at: '2023-05-15' },
-              # otside of the date range
+              # outside of the date range
               { id: 3, path: "#{group.organization_id}/#{group.id}/", author_id: 300, target_id: 0,
                 target_type: '', action: 5, created_at: '2023-06-15', updated_at: '2023-06-15' }
             ])
@@ -58,9 +98,9 @@ RSpec.describe Resolvers::Analytics::ValueStreamDashboard::CountResolver, featur
           end
         end
 
-        context 'when fetch_contributions_data_from_new_tables FF is disabled' do
+        context 'when Siphon does not replicate events' do
           before do
-            stub_feature_flags(fetch_contributions_data_from_new_tables: false)
+            allow(Gitlab::ClickHouse).to receive(:siphon_enabled?).and_return(false)
             allow(::Gitlab::ClickHouse).to receive(:enabled_for_analytics?).and_return(true)
 
             arguments[:identifier] = 'contributors'
@@ -72,7 +112,7 @@ RSpec.describe Resolvers::Analytics::ValueStreamDashboard::CountResolver, featur
               # push event, different user
               { id: 2, path: "#{group.id}/", author_id: 200, target_id: 0, target_type: '', action: 5,
                 created_at: '2023-05-15', updated_at: '2023-05-15' },
-              # otside of the date range
+              # outside of the date range
               { id: 3, path: "#{group.id}/", author_id: 300, target_id: 0, target_type: '', action: 5,
                 created_at: '2023-06-15', updated_at: '2023-06-15' }
             ])

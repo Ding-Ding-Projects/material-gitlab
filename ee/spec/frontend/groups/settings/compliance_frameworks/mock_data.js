@@ -28,7 +28,6 @@ export const validFetchResponse = {
             description: 'General Data Protection Regulation',
             pipelineConfigurationFullPath: 'file.yml@group/project',
             color: '#1aaa55',
-            namespaceId: 'gid://gitlab/Group/1',
             projects: {
               nodes: [],
             },
@@ -41,29 +40,12 @@ export const validFetchResponse = {
             description: 'Payment Card Industry-Data Security Standard',
             pipelineConfigurationFullPath: 'file.yml@group/project',
             color: '#6666c4',
-            namespaceId: 'gid://gitlab/Group/1',
             projects: {
               nodes: [],
             },
             __typename: 'ComplianceFramework',
           },
         ],
-        __typename: 'ComplianceFrameworkConnection',
-      },
-      __typename: 'Namespace',
-    },
-  },
-};
-
-export const emptyFetchResponse = {
-  data: {
-    namespace: {
-      id: 'gid://group-1/Group/1',
-      name: 'Group 1',
-      default: false,
-      complianceFrameworks: {
-        pageInfo: mockPageInfo(),
-        nodes: [],
         __typename: 'ComplianceFrameworkConnection',
       },
       __typename: 'Namespace',
@@ -80,33 +62,6 @@ export const frameworkFoundResponse = {
   color: '#1aaa55',
 };
 
-export const validFetchOneResponse = {
-  data: {
-    namespace: {
-      id: 'gid://gitlab/Group/1',
-      name: 'Group 1',
-      complianceFrameworks: {
-        pageInfo: mockPageInfo(),
-        nodes: [
-          {
-            id: 'gid://gitlab/ComplianceManagement::Framework/1',
-            name: 'GDPR',
-            default: true,
-            description: 'General Data Protection Regulation',
-            pipelineConfigurationFullPath: 'file.yml@group/project',
-            color: '#1aaa55',
-            namespaceId: 'gid://gitlab/Group/1',
-            projects: { nodes: [] },
-            __typename: 'ComplianceFramework',
-          },
-        ],
-        __typename: 'ComplianceFrameworkConnection',
-      },
-      __typename: 'Namespace',
-    },
-  },
-};
-
 export const validCreateResponse = {
   data: {
     createComplianceFramework: {
@@ -117,7 +72,6 @@ export const validCreateResponse = {
         description: 'General Data Protection Regulation',
         pipelineConfigurationFullPath: 'file.yml@group/project',
         color: '#1aaa55',
-        namespaceId: 'gid://gitlab/Group/1',
         __typename: 'ComplianceFramework',
       },
       errors: [],
@@ -134,84 +88,4 @@ export const errorCreateResponse = {
       __typename: 'CreateComplianceFrameworkPayload',
     },
   },
-};
-
-export const validUpdateResponse = {
-  data: {
-    updateComplianceFramework: {
-      clientMutationId: null,
-      errors: [],
-      __typename: 'UpdateComplianceFrameworkPayload',
-    },
-  },
-};
-
-export const errorUpdateResponse = {
-  data: {
-    updateComplianceFramework: {
-      clientMutationId: null,
-      errors: ['Invalid values given'],
-      __typename: 'UpdateComplianceFrameworkPayload',
-    },
-  },
-};
-
-export const validDeleteResponse = {
-  data: {
-    destroyComplianceFramework: {
-      clientMutationId: null,
-      errors: [],
-      __typename: 'DestroyComplianceFrameworkPayload',
-    },
-  },
-};
-
-export const errorDeleteResponse = {
-  data: {
-    destroyComplianceFramework: {
-      clientMutationId: null,
-      errors: ['graphql error'],
-      __typename: 'DestroyComplianceFrameworkPayload',
-    },
-  },
-};
-
-export const validSetDefaultFrameworkResponse = {
-  data: {
-    updateComplianceFramework: {
-      clientMutationId: null,
-      errors: [],
-      __typename: 'UpdateComplianceFrameworkPayload',
-    },
-  },
-};
-
-export const errorSetDefaultFrameworkResponse = {
-  data: {
-    updateComplianceFramework: {
-      clientMutationId: null,
-      errors: ['graphql error'],
-      __typename: 'UpdateComplianceFrameworkPayload',
-    },
-  },
-};
-
-export const framework = {
-  parsedId: 1,
-  name: 'framework a',
-  default: false,
-  description: 'a framework',
-  color: '#112233',
-  namespaceId: 'gid://gitlab/Group/1',
-  editPath: 'group/framework/1/edit',
-};
-
-export const defaultFramework = {
-  parsedId: 2,
-  name: 'framework b',
-  default: true,
-  description: 'b framework',
-  color: '#00b140',
-  namespaceId: 'gid://gitlab/Group/1',
-  editPath: 'group/framework/2/edit',
 };

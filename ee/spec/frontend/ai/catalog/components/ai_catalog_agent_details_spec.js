@@ -1,12 +1,14 @@
-import { GlBadge, GlLink, GlToken, GlTruncateText, GlSprintf } from '@gitlab/ui';
+import { GlToken } from '@gitlab/ui';
+import Vue from 'vue';
+import VueApollo from 'vue-apollo';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import AiCatalogAgentDetails from 'ee/ai/catalog/components/ai_catalog_agent_details.vue';
 import AiCatalogItemField from 'ee/ai/catalog/components/ai_catalog_item_field.vue';
-import AiCatalogItemVisibilityField from 'ee/ai/catalog/components/ai_catalog_item_visibility_field.vue';
 import FormFlowDefinition from 'ee/ai/catalog/components/form_flow_definition.vue';
 import FormSection from 'ee/ai/catalog/components/form_section.vue';
 import TriggerField from 'ee/ai/catalog/components/trigger_field.vue';
-import { VERSION_LATEST, VISIBILITY_LEVEL_RESTRICTED } from 'ee/ai/catalog/constants';
+import ScrollScrim from '~/vue_shared/components/scroll_scrim/scroll_scrim.vue';
+import { VERSION_LATEST } from 'ee/ai/catalog/constants';
 import {
   mockAgent,
   mockAgentVersion,
@@ -18,6 +20,8 @@ import {
   mockItemConfigurationForGroup,
   mockMcpServers,
 } from '../mock_data';
+
+Vue.use(VueApollo);
 
 describe('AiCatalogAgentDetails', () => {
   let wrapper;
@@ -42,17 +46,14 @@ describe('AiCatalogAgentDetails', () => {
     versionKey: VERSION_LATEST,
   };
 
-  const createComponent = ({ props, provide } = {}) => {
+  const createComponent = ({ props, provide, apolloProvider } = {}) => {
     wrapper = shallowMountExtended(AiCatalogAgentDetails, {
+      apolloProvider,
       propsData: {
         ...defaultProps,
         ...props,
       },
       provide,
-      stubs: {
-        AiCatalogItemVisibilityField,
-        GlSprintf,
-      },
     });
   };
 
@@ -60,54 +61,19 @@ describe('AiCatalogAgentDetails', () => {
   const findSection = (index) => findAllSections().at(index);
   const findAllFieldsForSection = (index) =>
     findSection(index).findAllComponents(AiCatalogItemField);
-  const findVisibilityBadge = () => wrapper.findComponent(GlBadge);
-  const findSystemPromptTruncateText = () => wrapper.findComponent(GlTruncateText);
-  const findSourceProjectLink = () => wrapper.findComponent(GlLink);
+  const findFieldTitles = (fields) => fields.wrappers.map((field) => field.props('title'));
+  const findSystemPromptScrollBox = () => wrapper.findComponent(ScrollScrim);
   const findTriggerField = () => wrapper.findComponent(TriggerField);
   const findServiceAccountField = () => wrapper.findComponentByTestId('service-account-field');
-  const findManagedByField = () => wrapper.findComponentByTestId('managed-by-field');
 
   describe('template', () => {
     beforeEach(() => {
       createComponent();
     });
 
-    it('renders 2 sections', () => {
-      expect(findAllSections()).toHaveLength(2);
-      expect(findSection(0).attributes('title')).toBe('Visibility & access');
-      expect(findSection(1).attributes('title')).toBe('Configuration');
-    });
-  });
-
-  describe('renders "Visibility & access" details', () => {
-    let accessRightsDetails;
-    beforeEach(() => {
-      createComponent();
-      accessRightsDetails = findAllFieldsForSection(0);
-    });
-
-    it('renders Visibility', () => {
-      expect(accessRightsDetails.at(1).props('title')).toBe('Visibility');
-      expect(accessRightsDetails.at(1).text()).toContain('Public');
-      expect(findVisibilityBadge().exists()).toBe(true);
-    });
-
-    it('passes the item visibility to the visibility field component', () => {
-      const visibility = VISIBILITY_LEVEL_RESTRICTED;
-      createComponent({ props: { item: { ...mockAgent, visibility } } });
-
-      expect(wrapper.findComponent(AiCatalogItemVisibilityField).props('visibility')).toBe(
-        visibility,
-      );
-    });
-
-    it('renders "Managed by" with link', () => {
-      const sourceProjectField = accessRightsDetails.at(0);
-      const link = findSourceProjectLink();
-
-      expect(sourceProjectField.props('title')).toBe('Managed by');
-      expect(link.attributes('href')).toBe(mockAgent.project.webUrl);
-      expect(link.text()).toBe(mockAgent.project.nameWithNamespace);
+    it('renders the Configuration section', () => {
+      expect(findAllSections()).toHaveLength(1);
+      expect(findSection(0).attributes('data-testid')).toBe('configuration-section');
     });
   });
 
@@ -116,34 +82,34 @@ describe('AiCatalogAgentDetails', () => {
 
     beforeEach(() => {
       createComponent();
-      configurationDetails = findAllFieldsForSection(1);
+      configurationDetails = findAllFieldsForSection(0);
     });
 
-    it('renders "Type" field with "Custom" value', () => {
-      expect(configurationDetails.at(0).props()).toMatchObject({
-        title: 'Type',
-        value: 'Custom',
-      });
+    it('does not render a "Type" field', () => {
+      const titles = findFieldTitles(configurationDetails);
+      expect(titles).toContain('System prompt');
+      expect(titles).not.toContain('Type');
     });
 
     it('does not render "Service account" field', () => {
       expect(findServiceAccountField().exists()).toBe(false);
     });
 
-    it('renders "System prompt"', () => {
-      expect(configurationDetails.at(2).props()).toMatchObject({
+    it('renders "System prompt" as the first field', () => {
+      expect(configurationDetails.at(0).props()).toMatchObject({
         title: 'System prompt',
       });
 
-      const truncateText = findSystemPromptTruncateText();
-      expect(truncateText.props()).toMatchObject({
-        lines: 20,
-        showMoreText: 'Show more',
-        showLessText: 'Show less',
-        toggleButtonProps: { class: 'gl-font-regular' },
-      });
+      expect(configurationDetails.at(0).find('pre').text()).toBe(mockAgentVersion.systemPrompt);
+    });
 
-      expect(configurationDetails.at(2).find('pre').text()).toBe(mockAgentVersion.systemPrompt);
+    it('renders the system prompt in a keyboard-focusable scroll region', () => {
+      expect(findSystemPromptScrollBox().attributes()).toMatchObject({
+        tabindex: '0',
+        role: 'region',
+        'aria-label': 'System prompt, scrollable',
+      });
+      expect(findSystemPromptScrollBox().find('pre').text()).toBe(mockAgentVersion.systemPrompt);
     });
 
     it('renders "Tools" with sorted values', () => {
@@ -178,54 +144,20 @@ describe('AiCatalogAgentDetails', () => {
               },
             },
           },
-          provide: {
-            instanceBetaFeaturesEnabled: true,
-          },
         });
       });
 
-      it('renders MCP tools with human-readable titles and Beta badge', () => {
+      it('renders MCP tools with human-readable titles', () => {
         const tokens = wrapper.findAllComponents(GlToken);
         const tokenTexts = tokens.wrappers.map((t) => t.text().replace(/\s+/g, ' ').trim());
-        expect(tokenTexts).toContain('Get Mcp Server Version Beta');
-        expect(tokenTexts).toContain('Semantic Code Search Beta');
+        expect(tokenTexts).toContain('Get Mcp Server Version GitLab MCP');
+        expect(tokenTexts).toContain('Semantic Code Search GitLab MCP');
       });
 
-      it('renders the Beta badge inside the gl-token for MCP tools', () => {
-        const toolsField = findAllFieldsForSection(1).at(1);
-        expect(toolsField.findComponent(GlBadge).exists()).toBe(true);
-        expect(toolsField.text()).toContain('Beta');
+      it('does not render a Beta badge for MCP tools', () => {
+        const toolsField = findAllFieldsForSection(0).at(1);
+        expect(toolsField.text()).not.toContain('Beta');
         expect(toolsField.text()).not.toContain('Experimental');
-      });
-    });
-
-    describe('when MCP tools are disabled (beta features off)', () => {
-      const mcpToolNames = ['semantic_code_search'];
-
-      beforeEach(() => {
-        createComponent({
-          props: {
-            item: {
-              ...mockAgent,
-              latestVersion: {
-                ...mockAgentVersion,
-                tools: [],
-                mcpTools: mcpToolNames,
-              },
-            },
-          },
-          provide: {
-            instanceBetaFeaturesEnabled: false,
-          },
-        });
-      });
-
-      it('strikes through the entire MCP token (icon, title, badge)', () => {
-        const tokens = wrapper.findAllComponents(GlToken);
-        const mcpToken = tokens.wrappers.find((t) => t.text().includes('Semantic Code Search'));
-        const innerWrapper = mcpToken.find('span.gl-flex');
-        expect(innerWrapper.classes()).toContain('gl-line-through');
-        expect(innerWrapper.classes()).toContain('gl-text-disabled');
       });
     });
   });
@@ -248,25 +180,46 @@ describe('AiCatalogAgentDetails', () => {
         },
       });
 
-      configurationDetails = findAllFieldsForSection(2);
+      configurationDetails = findAllFieldsForSection(0);
     });
 
-    it('renders 3 sections', () => {
-      expect(findAllSections()).toHaveLength(3);
-      expect(findSection(0).attributes('title')).toBe('Visibility & access');
-      expect(findSection(1).attributes('title')).toBe('Service account');
-      expect(findSection(2).attributes('title')).toBe('Configuration');
+    it('renders 2 sections', () => {
+      expect(findAllSections()).toHaveLength(2);
+      expect(findSection(0).attributes('data-testid')).toBe('configuration-section');
+      expect(findSection(1).find('[data-testid="service-account-field"]').exists()).toBe(true);
     });
 
     it('renders the trigger field', () => {
       expect(findTriggerField().exists()).toBe(true);
     });
 
-    it('renders "Type" field with "External" value', () => {
-      expect(configurationDetails.at(0).props()).toMatchObject({
-        title: 'Type',
-        value: 'External',
-      });
+    it.each`
+      projectPath            | glFeatures                                    | rendered
+      ${'group-1/project-1'} | ${{ aiCatalogGroupInheritedConsumers: true }} | ${true}
+      ${'group-1/project-1'} | ${{}}                                         | ${false}
+      ${null}                | ${{ aiCatalogGroupInheritedConsumers: true }} | ${false}
+    `(
+      'renders the trigger field without a project configuration: $rendered, for projectPath $projectPath',
+      ({ projectPath, glFeatures, rendered }) => {
+        createComponent({
+          props: {
+            item: {
+              ...mockThirdPartyFlow,
+              latestVersion: { ...mockThirdPartyFlowVersion },
+              configurationForProject: null,
+            },
+          },
+          provide: { projectPath, glFeatures },
+        });
+
+        expect(findTriggerField().exists()).toBe(rendered);
+      },
+    );
+
+    it('does not render a "Type" field', () => {
+      const titles = findFieldTitles(configurationDetails);
+      expect(titles).toContain('YAML configuration');
+      expect(titles).not.toContain('Type');
     });
 
     it('renders "Service account" field', () => {
@@ -276,9 +229,9 @@ describe('AiCatalogAgentDetails', () => {
       });
     });
 
-    it('renders "Configuration" field', () => {
-      const configurationField = configurationDetails.at(1);
-      expect(configurationField.props('title')).toBe('Configuration');
+    it('renders "YAML configuration" field', () => {
+      const configurationField = configurationDetails.at(0);
+      expect(configurationField.props('title')).toBe('YAML configuration');
       expect(configurationField.findComponent(FormFlowDefinition).props('value')).toBe(
         mockThirdPartyFlowVersion.definition,
       );
@@ -301,34 +254,25 @@ describe('AiCatalogAgentDetails', () => {
           },
         });
 
-        configurationDetails = findAllFieldsForSection(1);
+        configurationDetails = findAllFieldsForSection(0);
       });
 
-      it('renders "Type" field with "Foundational" value', () => {
-        expect(configurationDetails.at(0).props()).toMatchObject({
-          title: 'Type',
-          value: 'Foundational',
-        });
+      it('does not render a "Type" field', () => {
+        const titles = findFieldTitles(configurationDetails);
+        expect(titles).toContain('System prompt');
+        expect(titles).not.toContain('Type');
       });
 
       it('renders "Tools" field', () => {
         const toolsField = configurationDetails.at(1);
         expect(toolsField.props('title')).toBe('Tools');
-        expect(toolsField.text()).toContain(
-          'Tools are built and maintained by GitLab. What are tools?',
-        );
         expect(toolsField.text()).toContain('None');
       });
 
       it('renders "System prompt"', () => {
-        expect(configurationDetails.at(2).props()).toMatchObject({
+        expect(configurationDetails.at(0).props()).toMatchObject({
           title: 'System prompt',
         });
-      });
-
-      it('renders "Managed by" field', () => {
-        expect(findManagedByField().props('title')).toBe('Managed by');
-        expect(findManagedByField().text()).toBe('GitLab');
       });
     });
   });
@@ -359,17 +303,9 @@ describe('AiCatalogAgentDetails', () => {
       });
 
       it('renders MCP servers field', () => {
-        const configurationDetails = findAllFieldsForSection(1);
+        const configurationDetails = findAllFieldsForSection(0);
         const mcpServersField = configurationDetails.at(2);
         expect(mcpServersField.props('title')).toBe('MCP servers');
-      });
-
-      it('displays help text', () => {
-        const configurationDetails = findAllFieldsForSection(1);
-        const mcpServersField = configurationDetails.at(2);
-        expect(mcpServersField.text()).toContain(
-          'MCP servers allow your agent to connect with external tools.',
-        );
       });
 
       it('displays MCP servers sorted alphabetically', () => {
@@ -407,7 +343,7 @@ describe('AiCatalogAgentDetails', () => {
       });
 
       it('does not render MCP servers field', () => {
-        const configurationDetails = findAllFieldsForSection(1);
+        const configurationDetails = findAllFieldsForSection(0);
         const mcpServersField = configurationDetails.wrappers.find(
           (field) => field.props('title') === 'MCP servers',
         );
@@ -430,7 +366,7 @@ describe('AiCatalogAgentDetails', () => {
       });
 
       it('displays "None"', () => {
-        const configurationDetails = findAllFieldsForSection(1);
+        const configurationDetails = findAllFieldsForSection(0);
         const mcpServersField = configurationDetails.at(2);
         expect(mcpServersField.text()).toContain('None');
       });

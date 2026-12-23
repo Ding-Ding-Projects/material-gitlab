@@ -28,12 +28,6 @@ module Kramdown
           rule
           table].freeze
 
-        CHILD_BLOCK_NODES =     %w[listItem
-          media
-          table_cell
-          table_header
-          table_row].freeze
-
         INLINE_NODES =          %w[emoji
           hardBreak
           inlineCard

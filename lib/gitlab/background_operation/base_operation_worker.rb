@@ -64,6 +64,20 @@ module Gitlab
         def reset_cursor?
           false
         end
+
+        # @note Called after commit, without retry, each time the operation enters `finished` or `failed` from another
+        #   status, with the operation record. It must be idempotent, and only sees the jobs of attached partitions.
+        def operation_completed(worker); end
+
+        def health_context_tables
+          []
+        end
+
+        def tables_to_check_for_vacuum(*args)
+          define_singleton_method(:health_context_tables) do
+            args.map(&:to_s)
+          end
+        end
       end
 
       def initialize(

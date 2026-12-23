@@ -102,6 +102,76 @@ RSpec.describe Vulnerabilities::Findings::FindingDueDates::BulkSetDueDatesServic
       end
     end
 
+    context 'for Elasticsearch sync' do
+      include_context 'with ES stubs'
+
+      let_it_be(:finding) { create(:vulnerabilities_finding, :detected, project: project) }
+      let_it_be(:other_finding) { create(:vulnerabilities_finding, :detected, project: project) }
+
+      before do
+        allow(::Vulnerabilities::EsHelper).to receive(:sync_elasticsearch).and_call_original
+      end
+
+      context 'when a due date is assigned' do
+        subject(:assign) { execute(updates: build_updates([finding.uuid])) }
+
+        it_behaves_like 'it syncs vulnerabilities with ES', -> { [finding.vulnerability_id] }, :assign
+      end
+
+      context 'when a due date is removed' do
+        subject(:remove) { execute(updates: build_updates([finding.uuid], date: nil)) }
+
+        before do
+          create(:vulnerability_finding_due_date, finding: finding, project: project, due_date: Date.current)
+        end
+
+        it_behaves_like 'it syncs vulnerabilities with ES', -> { [finding.vulnerability_id] }, :remove
+      end
+
+      it 'does not sync findings that had no due date to remove' do
+        execute(updates: build_updates([finding.uuid], date: nil))
+
+        expect(::Vulnerabilities::EsHelper).to have_received(:sync_elasticsearch).with([])
+      end
+
+      it 'does not sync findings whose due date is unchanged' do
+        create(:vulnerability_finding_due_date, finding: finding, project: project, due_date: due_date)
+
+        execute(updates: build_updates([finding.uuid, other_finding.uuid]))
+
+        expect(::Vulnerabilities::EsHelper).to have_received(:sync_elasticsearch).with([other_finding.vulnerability_id])
+      end
+
+      it 'syncs committed batches when a later batch fails' do
+        stub_const("#{described_class}::BATCH_SIZE", 1)
+        upsert_calls = 0
+        allow(Vulnerabilities::FindingDueDate).to receive(:upsert_all).and_wrap_original do |method, *args, **kwargs|
+          upsert_calls += 1
+          raise ActiveRecord::StatementInvalid if upsert_calls == 2
+
+          method.call(*args, **kwargs)
+        end
+
+        expect { execute(updates: build_updates([finding.uuid, other_finding.uuid])) }
+          .to raise_error(ActiveRecord::StatementInvalid)
+
+        expect(::Vulnerabilities::EsHelper).to have_received(:sync_elasticsearch).once.with([finding.vulnerability_id])
+      end
+
+      it 'syncs committed upserts when the delete in the same batch fails' do
+        create(:vulnerability_finding_due_date, finding: other_finding, project: project, due_date: Date.current)
+        allow(Vulnerabilities::FindingDueDate).to receive(:by_finding_ids).and_wrap_original do |method, *args|
+          method.call(*args).tap { |relation| allow(relation).to receive(:delete_all).and_raise(ActiveRecord::StatementInvalid) }
+        end
+
+        updates = build_updates([finding.uuid]) + build_updates([other_finding.uuid], date: nil)
+
+        expect { execute(updates: updates) }.to raise_error(ActiveRecord::StatementInvalid)
+
+        expect(::Vulnerabilities::EsHelper).to have_received(:sync_elasticsearch).once.with([finding.vulnerability_id])
+      end
+    end
+
     context 'for conflicts' do
       it 'last write wins' do
         updates = [

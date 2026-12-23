@@ -34,7 +34,6 @@ describe('Assignee select component', () => {
   const usersQueryHandlerFailure = jest.fn().mockRejectedValue(new Error(errorMessage));
 
   const createComponent = ({
-    props = {},
     usersQueryHandler = usersQueryHandlerSuccess,
     isGroupBoard = false,
     isProjectBoard = false,
@@ -45,7 +44,6 @@ describe('Assignee select component', () => {
       propsData: {
         board: boardObj,
         canEdit: true,
-        ...props,
       },
       provide: {
         fullPath: 'gitlab-org',
@@ -137,22 +135,26 @@ describe('Assignee select component', () => {
     });
   });
 
-  it.each`
+  describe.each`
     boardType
     ${BoardType.group}
     ${BoardType.project}
-  `('sets error when fetch $boardType board query fails', async ({ boardType }) => {
-    createComponent({
-      usersQueryHandler: usersQueryHandlerFailure,
-      isProjectBoard: boardType === BoardType.project,
-      isGroupBoard: boardType === BoardType.group,
+  `('when fetching the $boardType board query fails', ({ boardType }) => {
+    beforeEach(async () => {
+      createComponent({
+        usersQueryHandler: usersQueryHandlerFailure,
+        isProjectBoard: boardType === BoardType.project,
+        isGroupBoard: boardType === BoardType.group,
+      });
+
+      findEditButton().vm.$emit('click');
+      await waitForPromises();
+      jest.advanceTimersByTime(DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
+      await waitForPromises();
     });
 
-    findEditButton().vm.$emit('click');
-    await waitForPromises();
-    jest.advanceTimersByTime(DEFAULT_DEBOUNCE_AND_THROTTLE_MS);
-    await waitForPromises();
-
-    expect(cacheUpdates.setError).toHaveBeenCalled();
+    it('sets error', () => {
+      expect(cacheUpdates.setError).toHaveBeenCalled();
+    });
   });
 });

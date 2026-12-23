@@ -119,10 +119,17 @@ RSpec.shared_examples 'merge validation hooks' do |args|
     end
 
     it 'validates against the commit email' do
-      user.commit_email = 'foo@unmatchedemaildomain.com'
+      user.commit_email = create(:email, :confirmed, user: user, email: 'foo@unmatchedemaildomain.com').email
 
       expect(hooks_pass?).to be(true)
       expect(hooks_error).to be_nil
+    end
+
+    it 'validates against the primary email when the commit email is not verified' do
+      user.commit_email = create(:email, user: user, email: 'foo@unmatchedemaildomain.com').email
+
+      expect(hooks_pass?).to be(false)
+      expect(hooks_error).to start_with("Author's commit email '#{user.email}'")
     end
   end
 

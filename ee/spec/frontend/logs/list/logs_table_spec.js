@@ -1,4 +1,10 @@
 import { GlTable, GlLabel } from '@gitlab/ui';
+import {
+  GL_COLOR_NEUTRAL_300,
+  GL_COLOR_BLUE_400,
+  GL_COLOR_ORANGE_200,
+  GL_COLOR_RED_500,
+} from '@gitlab/ui/src/tokens/build/js/tokens';
 import { nextTick } from 'vue';
 import LogsTable from 'ee/logs/list/logs_table.vue';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
@@ -39,40 +45,45 @@ describe('LogsTable', () => {
   });
 
   describe('label', () => {
-    it.each([
-      [1, 'trace', '#a4a3a8'],
-      [2, 'trace2', '#a4a3a8'],
-      [3, 'trace3', '#a4a3a8'],
-      [4, 'trace4', '#a4a3a8'],
-      [5, 'debug', '#a4a3a8'],
-      [6, 'debug2', '#a4a3a8'],
-      [7, 'debug3', '#a4a3a8'],
-      [8, 'debug4', '#a4a3a8'],
-      [9, 'info', '#428fdc'],
-      [10, 'info2', '#428fdc'],
-      [11, 'info3', '#428fdc'],
-      [12, 'info4', '#428fdc'],
-      [13, 'warn', '#e9be74'],
-      [14, 'warn2', '#e9be74'],
-      [15, 'warn3', '#e9be74'],
-      [16, 'warn4', '#e9be74'],
-      [17, 'error', '#dd2b0e'],
-      [18, 'error2', '#dd2b0e'],
-      [19, 'error3', '#dd2b0e'],
-      [20, 'error4', '#dd2b0e'],
-      [21, 'fatal', '#dd2b0e'],
-      [22, 'fatal2', '#dd2b0e'],
-      [23, 'fatal3', '#dd2b0e'],
-      [24, 'fatal4', '#dd2b0e'],
-      [100, 'debug', '#a4a3a8'],
-      [0, 'debug', '#a4a3a8'],
-    ])('sets the proper label when log severity is %d', (severity, title, color) => {
-      mountComponent({
-        logs: [{ severity_number: severity }],
+    describe.each([
+      [1, 'trace', GL_COLOR_NEUTRAL_300],
+      [2, 'trace2', GL_COLOR_NEUTRAL_300],
+      [3, 'trace3', GL_COLOR_NEUTRAL_300],
+      [4, 'trace4', GL_COLOR_NEUTRAL_300],
+      [5, 'debug', GL_COLOR_NEUTRAL_300],
+      [6, 'debug2', GL_COLOR_NEUTRAL_300],
+      [7, 'debug3', GL_COLOR_NEUTRAL_300],
+      [8, 'debug4', GL_COLOR_NEUTRAL_300],
+      [9, 'info', GL_COLOR_BLUE_400],
+      [10, 'info2', GL_COLOR_BLUE_400],
+      [11, 'info3', GL_COLOR_BLUE_400],
+      [12, 'info4', GL_COLOR_BLUE_400],
+      [13, 'warn', GL_COLOR_ORANGE_200],
+      [14, 'warn2', GL_COLOR_ORANGE_200],
+      [15, 'warn3', GL_COLOR_ORANGE_200],
+      [16, 'warn4', GL_COLOR_ORANGE_200],
+      [17, 'error', GL_COLOR_RED_500],
+      [18, 'error2', GL_COLOR_RED_500],
+      [19, 'error3', GL_COLOR_RED_500],
+      [20, 'error4', GL_COLOR_RED_500],
+      [21, 'fatal', GL_COLOR_RED_500],
+      [22, 'fatal2', GL_COLOR_RED_500],
+      [23, 'fatal3', GL_COLOR_RED_500],
+      [24, 'fatal4', GL_COLOR_RED_500],
+      [100, 'debug', GL_COLOR_NEUTRAL_300],
+      [0, 'debug', GL_COLOR_NEUTRAL_300],
+    ])('when log severity is %d', (severity, title, color) => {
+      beforeEach(() => {
+        mountComponent({
+          logs: [{ severity_number: severity }],
+        });
       });
-      const label = wrapper.findComponent(GlLabel);
-      expect(label.props('backgroundColor')).toBe(color);
-      expect(label.props('title')).toBe(title);
+
+      it('sets the proper label', () => {
+        const label = wrapper.findComponent(GlLabel);
+        expect(label.props('backgroundColor')).toBe(color);
+        expect(label.props('title')).toBe(title);
+      });
     });
   });
 

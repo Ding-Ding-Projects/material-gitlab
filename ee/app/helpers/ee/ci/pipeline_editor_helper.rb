@@ -17,8 +17,18 @@ module EE
         end
 
         result["resource-id"] = project.to_global_id.to_s
+        result["identity-verification-required"] = identity_verification_required_for_pipeline?(project).to_s
+        result["identity-verification-path"] = identity_verification_path
 
         result
+      end
+
+      private
+
+      def identity_verification_required_for_pipeline?(project)
+        return false unless current_user
+
+        !::Users::IdentityVerification::AuthorizeCi.new(user: current_user, project: project).user_can_run_jobs?
       end
     end
   end

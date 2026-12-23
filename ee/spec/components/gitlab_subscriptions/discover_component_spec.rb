@@ -36,26 +36,26 @@ RSpec.describe GitlabSubscriptions::DiscoverComponent, :aggregate_failures, :saa
 
   it 'displays the main heading' do
     render_inline(described_class.new(namespace: namespace))
-    expect(page).to have_content(s_('BillingPlans|Keep building with GitLab.'))
+    expect(page).to have_text(s_('BillingPlans|Keep building with GitLab.'))
   end
 
   it 'displays the trial days remaining message' do
     render_inline(described_class.new(namespace: namespace))
-    expect(page).to have_content(
+    expect(page).to have_text(
       format(s_('BillingPlans|Your trial has %{days} days left.'), days: 10)
     )
   end
 
   it 'displays the tagline' do
     render_inline(described_class.new(namespace: namespace))
-    expect(page).to have_content(
+    expect(page).to have_text(
       s_('BillingPlans|Explore how GitLab Premium and GitLab Duo Agent Platform can help you ship faster.')
     )
   end
 
   it 'renders the expert contact component' do
     render_inline(described_class.new(namespace: namespace))
-    expect(page).to have_selector('#js-premium-features-section')
+    expect(page).to have_css('#js-premium-features-section')
   end
 
   describe 'trial days remaining display' do
@@ -66,7 +66,7 @@ RSpec.describe GitlabSubscriptions::DiscoverComponent, :aggregate_failures, :saa
 
       it 'displays 0 days remaining' do
         render_inline(described_class.new(namespace: namespace))
-        expect(page).to have_content(
+        expect(page).to have_text(
           format(s_('BillingPlans|Your trial has %{days} days left.'), days: 0)
         )
       end
@@ -75,7 +75,7 @@ RSpec.describe GitlabSubscriptions::DiscoverComponent, :aggregate_failures, :saa
     context 'when trial is active' do
       it 'displays the correct number of days remaining' do
         render_inline(described_class.new(namespace: namespace))
-        expect(page).to have_content(
+        expect(page).to have_text(
           format(s_('BillingPlans|Your trial has %{days} days left.'), days: 10)
         )
       end
@@ -91,6 +91,20 @@ RSpec.describe GitlabSubscriptions::DiscoverComponent, :aggregate_failures, :saa
       expect(data['purchaseCreditsPath']).to be_present
       expect(data['creditsDashboardPath']).to be_present
       expect(data['hasMonthlyCommit']).to be(false)
+    end
+
+    context 'when the user can read the Organization credits page' do
+      before do
+        allow(::GitlabSubscriptions::OrganizationCreditsDashboard)
+          .to receive(:path_for).with(namespace, anything).and_return('/o/my-org/-/gitlab_credits_dashboard')
+      end
+
+      it 'links the credits card to the Organization credits page' do
+        render_inline(described_class.new(namespace: namespace))
+        data = Gitlab::Json.safe_parse(page.find('#js-premium-features-section')['data-provide'])
+
+        expect(data['creditsDashboardPath']).to eq('/o/my-org/-/gitlab_credits_dashboard')
+      end
     end
 
     context 'when monthly commitment is purchased' do
@@ -156,7 +170,7 @@ RSpec.describe GitlabSubscriptions::DiscoverComponent, :aggregate_failures, :saa
     end
 
     it 'renders upgrade button with correct text' do
-      expect(page).to have_content(_('Upgrade'))
+      expect(page).to have_text(_('Upgrade'))
     end
 
     it 'renders upgrade button with correct tracking attributes' do
@@ -169,7 +183,7 @@ RSpec.describe GitlabSubscriptions::DiscoverComponent, :aggregate_failures, :saa
     end
 
     it 'renders explore plans button with correct text' do
-      expect(page).to have_content(s_('BillingPlans|Explore plans'))
+      expect(page).to have_text(s_('BillingPlans|Explore plans'))
     end
 
     it 'renders explore plans button with correct tracking attributes' do

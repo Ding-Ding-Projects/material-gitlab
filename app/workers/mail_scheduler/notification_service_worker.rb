@@ -6,7 +6,7 @@ module MailScheduler
   class NotificationServiceWorker # rubocop:disable Scalability/IdempotentWorker
     include ApplicationWorker
 
-    data_consistency :always
+    data_consistency :sticky
 
     sidekiq_options retry: 3
     include MailSchedulerQueue
@@ -15,6 +15,10 @@ module MailScheduler
     prefer_calling_context_feature_category true
     worker_resource_boundary :cpu
     loggable_arguments 0
+
+    def self.perform_async(*args)
+      super(*ActiveJob::Arguments.serialize(args))
+    end
 
     def perform(meth, *args)
       Gitlab::QueryLimiting.disable!('https://gitlab.com/gitlab-org/gitlab/-/issues/464670', new_threshold: 300)
@@ -35,10 +39,6 @@ module MailScheduler
       # rails passes this job to sidekiq, but before
       # sidekiq gets it for execution.
       # In this case just do nothing.
-    end
-
-    def self.perform_async(*args)
-      super(*ActiveJob::Arguments.serialize(args))
     end
 
     private

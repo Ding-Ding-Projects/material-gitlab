@@ -18,14 +18,20 @@ describe('Group settings store getters', () => {
   });
 
   describe('settingChanged', () => {
-    it('returns true when a setting is changed', () => {
-      settings.preventAuthorApproval.value = false;
+    describe('when a setting is changed', () => {
+      beforeEach(() => {
+        settings.preventAuthorApproval.value = false;
+      });
 
-      expect(getters.settingChanged({ settings, initialSettings })).toBe(true);
+      it('returns true', () => {
+        expect(getters.settingChanged({ settings, initialSettings })).toBe(true);
+      });
     });
 
-    it('returns false when the setting remains unchanged', () => {
-      expect(getters.settingChanged({ settings, initialSettings })).toBe(false);
+    describe('when the setting remains unchanged', () => {
+      it('returns false', () => {
+        expect(getters.settingChanged({ settings, initialSettings })).toBe(false);
+      });
     });
   });
 });

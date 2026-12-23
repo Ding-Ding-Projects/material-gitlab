@@ -147,9 +147,7 @@ module MigrationsHelpers
     # attr_encrypted also expects ActiveRecord attribute methods to be
     # defined, or it will override the accessors:
     # https://gitlab.com/gitlab-org/gitlab/issues/8234#note_113976421
-    [ApplicationSetting, SystemHook].each do |model|
-      model.define_attribute_methods
-    end
+    [ApplicationSetting, SystemHook].each(&:define_attribute_methods)
 
     Gitlab.ee { License.define_attribute_methods }
   end
@@ -291,11 +289,7 @@ module MigrationsHelpers
 
     return unless matches[:name]
 
-    begin
-      matches[:name].classify.constantize
-    rescue NameError
-      nil
-    end
+    matches[:name].camelize.safe_constantize
   end
 end
 

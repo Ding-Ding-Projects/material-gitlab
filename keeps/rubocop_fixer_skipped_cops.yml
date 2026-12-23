@@ -1,0 +1,3 @@
+# Cops Keeps::RubocopFixer skips, because RuboCop can't fix any offense in their todo list.
+# Remove a cop to let the keep pick it again.
+--- []

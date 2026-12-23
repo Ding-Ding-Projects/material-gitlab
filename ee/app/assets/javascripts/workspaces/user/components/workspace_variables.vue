@@ -45,7 +45,6 @@ export default {
     showValidations: {
       type: Boolean,
       required: true,
-      default: false,
     },
   },
   emits: ['add-variable', 'input'],

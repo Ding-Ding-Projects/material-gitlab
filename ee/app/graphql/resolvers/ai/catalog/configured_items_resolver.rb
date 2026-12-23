@@ -8,6 +8,10 @@ module Resolvers
 
         type ::Types::Ai::Catalog::ItemConsumerType.connection_type, null: false
 
+        before_connection_authorization do |consumers, _current_user|
+          ::Ai::Catalog::Preloaders::ItemConsumerPolicyPreloader.new(consumers.to_a).execute
+        end
+
         argument :group_id,
           ::Types::GlobalIDType[::Group],
           prepare: ->(global_id, _ctx) { global_id&.model_id },
@@ -17,8 +21,8 @@ module Resolvers
         argument :include_inherited,
           GraphQL::Types::Boolean,
           required: false,
-          default_value: false,
-          description: 'Include configured AI Catalog items inherited from parent groups.'
+          description: "Include configured AI Catalog items inherited from the project's top-level group. " \
+            'Can only be used with `projectId`.'
 
         argument :include_foundational_consumers,
           GraphQL::Types::Boolean,
@@ -61,10 +65,27 @@ module Resolvers
           required: false,
           description: 'Types of items to retrieve.'
 
+        argument :sort, ::Types::Ai::Catalog::ConfiguredItemsSortEnum,
+          required: false,
+          description: 'Sort configured items, for example by usage.'
+
         validates at_least_one_of: [:group_id, :project_id]
 
+        def ready?(**args)
+          if args[:include_inherited] && args[:project_id].nil?
+            raise Gitlab::Graphql::Errors::ArgumentError, '`includeInherited` can only be used with `projectId`.'
+          end
+
+          super
+        end
+
         def resolve(**args)
-          ::Ai::Catalog::ItemConsumersFinder.new(current_user, params: args).execute.with_items
+          finder = ::Ai::Catalog::ItemConsumersFinder.new(current_user, params: args.merge(readable_items_only: true))
+          consumers = finder.execute.with_items_and_latest_versions
+
+          context.scoped_set!(:ai_catalog_authorizing_project, finder.container) if args[:project_id]
+
+          consumers
         end
       end
     end

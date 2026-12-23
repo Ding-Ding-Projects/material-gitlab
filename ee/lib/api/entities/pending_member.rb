@@ -3,20 +3,18 @@
 module API
   module Entities
     class PendingMember < Grape::Entity
-      expose :id
-      expose :user_name, as: :name, if: ->(_) { user.present? }
-      expose :user_username, as: :username, if: ->(_) { user.present? }
-      expose :email
-      expose :web_url, if: ->(_) { user.present? }
-      expose :invite?, as: :invited
+      expose :id, documentation: { type: 'Integer' }
+      expose :user_name, as: :name, documentation: { type: 'String' }, if: ->(_) { user.present? }
+      expose :user_username, as: :username, documentation: { type: 'String' }, if: ->(_) { user.present? }
+      expose :email, documentation: { type: 'String' }
+      expose :web_url, documentation: { type: 'String' }, if: ->(_) { user.present? }
+      expose :invite?, as: :invited, documentation: { type: 'Boolean' }
 
-      expose :avatar_url do |_|
+      expose :avatar_url, documentation: { type: 'String' } do |_|
         user&.avatar_url || GravatarService.new.execute(email)
       end
 
-      expose :approved do |member|
-        member.active?
-      end
+      expose :active?, as: :approved, documentation: { type: 'Boolean' }
 
       def email
         object.invite_email || object.user.public_email

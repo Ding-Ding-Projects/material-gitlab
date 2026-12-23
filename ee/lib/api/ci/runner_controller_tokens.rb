@@ -5,7 +5,7 @@ module API
     class RunnerControllerTokens < ::API::Base
       include ::API::PaginationParams
 
-      feature_category :continuous_integration
+      feature_category :runner_core
 
       before do
         authenticated_as_admin!
@@ -20,18 +20,20 @@ module API
           detail 'Lists all runner controller tokens.'
           is_array true
           success Entities::Ci::RunnerControllerToken
-          tags %w[runners]
+          tags %w[runner_controller_tokens]
           failure [
             { code: 403, message: 'Forbidden' },
             { code: 404, message: 'Not found' }
           ]
         end
         params do
-          requires :runner_controller_id, type: Integer, desc: 'ID of the runner controller'
+          requires :runner_controller_id, type: Integer, desc: 'ID of the runner controller.'
           use :pagination
         end
         route_setting :lifecycle, :experiment
-        route_setting :authorization, permissions: :read_runner_controller_token, boundary_type: :instance
+        route_setting :tier, :ultimate
+        route_setting :authorization, permissions: :read_runner_controller_token, boundary_type: :instance,
+          assignable_when: [:admin]
         get ':runner_controller_id/tokens' do
           controller = ::Ci::RunnerController.find_by_id(params[:runner_controller_id])
           not_found! unless controller
@@ -50,11 +52,13 @@ module API
           tags %w[runner_controller_tokens]
         end
         params do
-          requires :runner_controller_id, type: Integer, desc: 'ID of the runner controller'
-          requires :id, type: Integer, desc: 'ID of the runner controller token'
+          requires :runner_controller_id, type: Integer, desc: 'ID of the runner controller.'
+          requires :id, type: Integer, desc: 'ID of the runner controller token.'
         end
         route_setting :lifecycle, :experiment
-        route_setting :authorization, permissions: :read_runner_controller_token, boundary_type: :instance
+        route_setting :tier, :ultimate
+        route_setting :authorization, permissions: :read_runner_controller_token, boundary_type: :instance,
+          assignable_when: [:admin]
         get ':runner_controller_id/tokens/:id' do
           controller = ::Ci::RunnerController.find_by_id(params[:runner_controller_id])
           not_found! unless controller
@@ -69,7 +73,7 @@ module API
 
         desc 'Create a runner controller token' do
           detail 'Creates a runner controller token.'
-          success Entities::Ci::RunnerControllerToken
+          success Entities::Ci::RunnerControllerTokenWithToken
           failure [
             { code: 403, message: 'Forbidden' },
             { code: 400, message: 'Bad Request' },
@@ -78,12 +82,14 @@ module API
           tags %w[runner_controller_tokens]
         end
         params do
-          requires :runner_controller_id, type: Integer, desc: 'ID of the runner controller'
-          optional :description, type: String, desc: 'Description of the runner controller token',
+          requires :runner_controller_id, type: Integer, desc: 'ID of the runner controller.'
+          optional :description, type: String, desc: 'Description of the runner controller token.',
             documentation: { example: 'Token for managing runner' }
         end
         route_setting :lifecycle, :experiment
-        route_setting :authorization, permissions: :create_runner_controller_token, boundary_type: :instance
+        route_setting :tier, :ultimate
+        route_setting :authorization, permissions: :create_runner_controller_token, boundary_type: :instance,
+          assignable_when: [:admin]
         post ':runner_controller_id/tokens' do
           controller = ::Ci::RunnerController.find_by_id(params[:runner_controller_id])
           not_found! unless controller
@@ -110,11 +116,13 @@ module API
           tags %w[runner_controller_tokens]
         end
         params do
-          requires :runner_controller_id, type: Integer, desc: 'ID of the runner controller'
-          requires :id, type: Integer, desc: 'ID of the runner controller token'
+          requires :runner_controller_id, type: Integer, desc: 'ID of the runner controller.'
+          requires :id, type: Integer, desc: 'ID of the runner controller token.'
         end
         route_setting :lifecycle, :experiment
-        route_setting :authorization, permissions: :revoke_runner_controller_token, boundary_type: :instance
+        route_setting :tier, :ultimate
+        route_setting :authorization, permissions: :revoke_runner_controller_token, boundary_type: :instance,
+          assignable_when: [:admin]
         delete ':runner_controller_id/tokens/:id' do
           controller = ::Ci::RunnerController.find_by_id(params[:runner_controller_id])
           not_found! unless controller
@@ -140,11 +148,13 @@ module API
           tags %w[runner_controller_tokens]
         end
         params do
-          requires :runner_controller_id, type: Integer, desc: 'ID of the runner controller'
-          requires :id, type: Integer, desc: 'ID of the runner controller token'
+          requires :runner_controller_id, type: Integer, desc: 'ID of the runner controller.'
+          requires :id, type: Integer, desc: 'ID of the runner controller token.'
         end
         route_setting :lifecycle, :experiment
-        route_setting :authorization, permissions: :rotate_runner_controller_token, boundary_type: :instance
+        route_setting :tier, :ultimate
+        route_setting :authorization, permissions: :rotate_runner_controller_token, boundary_type: :instance,
+          assignable_when: [:admin]
         post ':runner_controller_id/tokens/:id/rotate' do
           controller = ::Ci::RunnerController.find_by_id(params[:runner_controller_id])
           not_found! unless controller

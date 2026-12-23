@@ -100,7 +100,6 @@ RSpec.describe Profiles::TwoFactorAuthsController, feature_category: :system_acc
   describe 'POST create - WebAuthn' do
     let_it_be_with_reload(:user) { create(:user) }
     let(:client) { WebAuthn::FakeClient.new('http://localhost', encoding: :base64) }
-    let(:credential) { create_credential(client: client, rp_id: request.host) }
 
     let(:params) { { device_registration: { name: 'touch id', device_response: device_response } } }
 
@@ -197,6 +196,35 @@ RSpec.describe Profiles::TwoFactorAuthsController, feature_category: :system_acc
         it 'does not track audit event' do
           expect { go }.not_to change { AuditEventReader.count }
         end
+      end
+    end
+  end
+
+  describe 'POST codes' do
+    let_it_be_with_reload(:user) { create(:user, :two_factor) }
+
+    def go
+      post :codes, params: { current_password: user.password }
+    end
+
+    before do
+      stub_licensed_features(admin_audit_log: true, audit_events: true, extended_audit_events: true)
+    end
+
+    it 'records a user_two_factor_recovery_codes_regenerated audit event' do
+      expect { go }.to change { AuditEventReader.count }.by(1)
+
+      expect(AuditEventReader.last.details).to include(
+        event_name: 'user_two_factor_recovery_codes_regenerated',
+        source: 'web'
+      )
+    end
+
+    context 'with an invalid current password' do
+      it 'does not record an audit event' do
+        expect do
+          post :codes, params: { current_password: 'wrong-password' }
+        end.not_to change { AuditEventReader.count }
       end
     end
   end

@@ -20,6 +20,7 @@ describe('DisabledSection', () => {
 
   const findOverlay = () => wrapper.findByTestId('disabled-section-overlay');
   const findAlert = () => wrapper.findComponent(GlAlert);
+  const findContent = () => wrapper.findByTestId('disabled-section-content');
 
   it('renders the title slot', () => {
     createComponent();
@@ -49,6 +50,11 @@ describe('DisabledSection', () => {
     expect(alert.text()).toBe(error);
   });
 
+  it('uses the alertTitle prop for the alert title when provided', () => {
+    createComponent({ disabled: true, error: 'error', alertTitle: 'Schedule not editable' });
+    expect(findAlert().props('title')).toBe('Schedule not editable');
+  });
+
   it('renders the overlay when disabled', () => {
     createComponent({ disabled: true });
     expect(findOverlay().exists()).toBe(true);
@@ -57,5 +63,15 @@ describe('DisabledSection', () => {
   it('does not render the overlay when not disabled', () => {
     createComponent({ disabled: false });
     expect(findOverlay().exists()).toBe(false);
+  });
+
+  it('makes the content inert when disabled', () => {
+    createComponent({ disabled: true });
+    expect(findContent().attributes('inert')).toBeDefined();
+  });
+
+  it('does not make the content inert when not disabled', () => {
+    createComponent({ disabled: false });
+    expect(findContent().attributes('inert')).toBeUndefined();
   });
 });

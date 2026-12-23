@@ -10,7 +10,6 @@ RSpec.describe Mutations::Boards::Update, feature_category: :planning_views do
   let_it_be(:board) { create(:board, project: project) }
 
   let(:mutation) { described_class.new(object: nil, context: query_context, field: nil) }
-  let(:mutated_board) { subject[:board] }
 
   let(:mutation_params) do
     {
@@ -20,14 +19,14 @@ RSpec.describe Mutations::Boards::Update, feature_category: :planning_views do
     }
   end
 
-  subject { mutation.resolve(**mutation_params) }
+  subject(:result) { mutation.resolve(**mutation_params) }
 
   specify { expect(described_class).to require_graphql_authorizations(:admin_issue_board) }
 
   describe '#resolve' do
     context 'when the user cannot admin the board' do
       it 'raises an error' do
-        expect { subject }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
+        expect { result }.to raise_error(Gitlab::Graphql::Errors::ResourceNotAvailable)
       end
     end
 
@@ -42,7 +41,7 @@ RSpec.describe Mutations::Boards::Update, feature_category: :planning_views do
           hide_closed_list: false
         }
 
-        subject
+        result
 
         expect(board.reload).to have_attributes(expected_attributes)
       end

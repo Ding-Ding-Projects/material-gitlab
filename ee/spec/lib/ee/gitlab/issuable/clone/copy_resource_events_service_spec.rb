@@ -11,9 +11,9 @@ RSpec.describe Gitlab::Issuable::Clone::CopyResourceEventsService, feature_categ
   let_it_be_with_reload(:original_issue) { create(:issue, project: project) }
   let_it_be(:new_issue) { create(:issue, project: project2) }
 
-  subject { described_class.new(user, original_issue, new_issue) }
+  subject(:service) { described_class.new(user, original_issue, new_issue) }
 
-  context 'resource weight events' do
+  context 'for resource weight events' do
     before do
       create(:resource_weight_event, issue: original_issue, weight: 1)
       create(:resource_weight_event, issue: original_issue, weight: 42)
@@ -21,14 +21,14 @@ RSpec.describe Gitlab::Issuable::Clone::CopyResourceEventsService, feature_categ
     end
 
     it 'creates expected resource weight events' do
-      subject.execute
+      service.execute
 
       expect(new_issue.resource_weight_events.map(&:weight)).to contain_exactly(1, 42, 5)
       expect(new_issue.resource_weight_events.map(&:namespace_id)).to match_array([new_issue.namespace_id] * 3)
     end
   end
 
-  context 'resource iteration events' do
+  context 'for resource iteration events' do
     context 'when namespace_id is set to a real value' do
       before do
         create(:resource_iteration_event, issue: original_issue, iteration: cadence, action: :add)
@@ -36,7 +36,7 @@ RSpec.describe Gitlab::Issuable::Clone::CopyResourceEventsService, feature_categ
       end
 
       it 'creates expected resource iteration events' do
-        expect { subject.execute }.to change { ResourceIterationEvent.count }.by(2)
+        expect { service.execute }.to change { ResourceIterationEvent.count }.by(2)
 
         expect(new_issue.resource_iteration_events.map(&:action)).to contain_exactly("add", "remove")
       end
@@ -62,7 +62,7 @@ RSpec.describe Gitlab::Issuable::Clone::CopyResourceEventsService, feature_categ
       it 'copies namespace_id from even iteration' do
         expect(original_issue.resource_iteration_events.map(&:namespace_id)).to match_array([0, 0])
 
-        expect { subject.execute }.to change { ResourceIterationEvent.count }.by(2)
+        expect { service.execute }.to change { ResourceIterationEvent.count }.by(2)
 
         namespace_ids = [
           original_issue.resource_iteration_events.first.iteration.group_id,
@@ -78,7 +78,7 @@ RSpec.describe Gitlab::Issuable::Clone::CopyResourceEventsService, feature_categ
       let_it_be(:group2) { create(:group) }
       let_it_be_with_reload(:new_epic) { create(:epic, :with_synced_work_item, group: group2) }
 
-      subject { described_class.new(user, original_issue, new_epic) }
+      subject(:service) { described_class.new(user, original_issue, new_epic) }
 
       context 'when cloning state events' do
         before do
@@ -90,7 +90,7 @@ RSpec.describe Gitlab::Issuable::Clone::CopyResourceEventsService, feature_categ
           original_issue.update!(milestone: milestone)
 
           expect do
-            subject.execute
+            service.execute
           end.to change { ResourceStateEvent.count }.by(1)
 
           latest_state_event = ResourceStateEvent.last
@@ -101,7 +101,7 @@ RSpec.describe Gitlab::Issuable::Clone::CopyResourceEventsService, feature_categ
 
         it 'sets the correct namespace_id on copied events' do
           expect do
-            subject.execute
+            service.execute
           end.to change { ResourceStateEvent.count }.by(1)
 
           latest_state_event = ResourceStateEvent.last
@@ -123,11 +123,11 @@ RSpec.describe Gitlab::Issuable::Clone::CopyResourceEventsService, feature_categ
           create(:resource_label_event, epic: original_epic, label: label2, action: 'add')
         end
 
-        subject { described_class.new(user, original_epic_work_item, new_epic_work_item) }
+        subject(:service) { described_class.new(user, original_epic_work_item, new_epic_work_item) }
 
         it 'copies resource_label_events, including those associated with the legacy epic', :aggregate_failures do
           expect do
-            subject.execute
+            service.execute
           end.to change { ResourceLabelEvent.count }.by(2)
 
           expect(
@@ -143,9 +143,9 @@ RSpec.describe Gitlab::Issuable::Clone::CopyResourceEventsService, feature_categ
         it 'ignores copying iteration events' do
           create(:resource_iteration_event, issue: original_issue, iteration: cadence, action: :add)
 
-          expect(subject).not_to receive(:copy_events).with(ResourceIterationEvent.table_name, any_args)
+          expect(service).not_to receive(:copy_events).with(ResourceIterationEvent.table_name, any_args)
 
-          expect { subject.execute }.not_to change { ResourceIterationEvent.count }
+          expect { service.execute }.not_to change { ResourceIterationEvent.count }
         end
       end
 
@@ -153,9 +153,9 @@ RSpec.describe Gitlab::Issuable::Clone::CopyResourceEventsService, feature_categ
         it 'ignores copying weight events' do
           create_list(:resource_weight_event, 2, issue: original_issue)
 
-          expect(subject).not_to receive(:copy_events).with(ResourceWeightEvent.table_name, any_args)
+          expect(service).not_to receive(:copy_events).with(ResourceWeightEvent.table_name, any_args)
 
-          expect { subject.execute }.not_to change { ResourceWeightEvent.count }
+          expect { service.execute }.not_to change { ResourceWeightEvent.count }
         end
       end
     end

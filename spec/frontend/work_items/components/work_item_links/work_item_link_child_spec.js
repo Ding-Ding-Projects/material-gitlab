@@ -12,7 +12,6 @@ import WorkItemLinkChild from '~/work_items/components/work_item_links/work_item
 import WorkItemChildrenWrapper from '~/work_items/components/work_item_links/work_item_children_wrapper.vue';
 import WorkItemLinkChildContents from 'ee_else_ce/work_items/components/shared/work_item_link_child_contents.vue';
 import {
-  WIDGET_TYPE_HIERARCHY,
   WORK_ITEM_TYPE_NAME_OBJECTIVE,
   WORK_ITEM_TYPE_NAME_TASK,
   DEFAULT_PAGE_SIZE_CHILD_ITEMS,
@@ -23,11 +22,11 @@ import {
   workItemObjectiveWithChild,
   workItemObjectiveWithClosedChild,
   workItemEpic,
-  workItemHierarchyTreeResponse,
-  workItemHierarchyPaginatedTreeResponse,
+  workItemHierarchyTreeFeaturesResponse,
+  workItemHierarchyPaginatedTreeFeaturesResponse,
   workItemHierarchyTreeFailureResponse,
-  workItemHierarchyNoChildrenTreeResponse,
-  workItemHierarchyTreeSingleClosedItemResponse,
+  workItemHierarchyNoChildrenTreeFeaturesResponse,
+  workItemHierarchyTreeSingleClosedItemFeaturesResponse,
   workItemWithParentAsChild,
 } from 'ee_else_ce_jest/work_items/mock_data';
 
@@ -44,15 +43,15 @@ describe('WorkItemLinkChild', () => {
   const findExpandButton = () => wrapper.findComponentByTestId('expand-child');
   const findTreeChildren = () => wrapper.findComponent(WorkItemChildrenWrapper);
   const getWidgetHierarchy = () =>
-    workItemHierarchyTreeResponse.data.workItem.widgets.find(
-      (widget) => widget.type === WIDGET_TYPE_HIERARCHY,
-    );
+    workItemHierarchyTreeFeaturesResponse.data.workItem.features.hierarchy;
   const getChildrenNodes = () => getWidgetHierarchy().children.nodes;
   const findWorkItemLinkChildContentsContainer = () =>
     wrapper.findByTestId('child-contents-container');
 
   const mockToggleHierarchyTreeChildResolver = jest.fn();
-  const getWorkItemTreeQueryHandler = jest.fn().mockResolvedValue(workItemHierarchyTreeResponse);
+  const getWorkItemTreeQueryHandler = jest
+    .fn()
+    .mockResolvedValue(workItemHierarchyTreeFeaturesResponse);
 
   const createComponent = ({
     canUpdate = true,
@@ -104,22 +103,24 @@ describe('WorkItemLinkChild', () => {
     createAlert.mockClear();
   });
 
+  it('fetches and displays children of item after clicking on expand button', async () => {
+    createComponent();
+    await findExpandButton().vm.$emit('click', { stopPropagation: jest.fn() });
+
+    expect(findExpandButton().props('loading')).toBe(true);
+    await waitForPromises();
+
+    expect(mockToggleHierarchyTreeChildResolver).toHaveBeenCalled();
+    expect(getWorkItemTreeQueryHandler).toHaveBeenCalled();
+  });
+
   describe('when clicking on expand button', () => {
-    it('fetches and displays children of item when clicking on expand button', async () => {
+    beforeEach(async () => {
       createComponent();
       await findExpandButton().vm.$emit('click', { stopPropagation: jest.fn() });
-
-      expect(findExpandButton().props('loading')).toBe(true);
-      await waitForPromises();
-
-      expect(mockToggleHierarchyTreeChildResolver).toHaveBeenCalled();
-      expect(getWorkItemTreeQueryHandler).toHaveBeenCalled();
     });
 
-    it('does not render border on `WorkItemLinkChildContents` container', async () => {
-      createComponent();
-      await findExpandButton().vm.$emit('click', { stopPropagation: jest.fn() });
-
+    it('does not render border on `WorkItemLinkChildContents` container', () => {
       expect(findWorkItemLinkChildContentsContainer().classes()).not.toContain('!gl-border-b-1');
     });
   });
@@ -132,8 +133,13 @@ describe('WorkItemLinkChild', () => {
 
     it('does not fetch children if already fetched once while clicking expand button', async () => {
       expect(findTreeChildren().exists()).toBe(true);
-      const childrenNodes = getChildrenNodes();
-      expect(findTreeChildren().props('children')).toEqual(childrenNodes);
+      // Apollo returns only the fields the tree query selects, so compare the work items.
+      const childIds = getChildrenNodes().map(({ id }) => id);
+      expect(
+        findTreeChildren()
+          .props('children')
+          .map(({ id }) => id),
+      ).toEqual(childIds);
 
       await findExpandButton().vm.$emit('click', { stopPropagation: jest.fn() }); // Collapse
       await findExpandButton().vm.$emit('click', { stopPropagation: jest.fn() }); // Expand again
@@ -171,33 +177,39 @@ describe('WorkItemLinkChild', () => {
       createComponent();
     });
 
-    it('displays expand button when item has children, children are not displayed by default', () => {
+    it('displays expand button for an item with children, collapsed by default', () => {
       expect(findExpandButton().exists()).toBe(true);
       expect(findTreeChildren().exists()).toBe(false);
     });
 
-    it('do not displays expand button when children are all closed', () => {
-      createComponent({ showClosed: false, childItem: workItemObjectiveWithClosedChild });
-
-      expect(findExpandButton().exists()).toBe(false);
-    });
-
-    it('calls createAlert when children fetch request fails on clicking expand button', async () => {
-      const getWorkItemTreeQueryFailureHandler = jest
-        .fn()
-        .mockRejectedValue(workItemHierarchyTreeFailureResponse);
-
-      createComponent({
-        workItemTreeQueryHandler: getWorkItemTreeQueryFailureHandler,
+    describe('when children are all closed', () => {
+      beforeEach(() => {
+        createComponent({ showClosed: false, childItem: workItemObjectiveWithClosedChild });
       });
 
-      await findExpandButton().vm.$emit('click', { stopPropagation: jest.fn() });
-      await waitForPromises();
+      it('does not display expand button', () => {
+        expect(findExpandButton().exists()).toBe(false);
+      });
+    });
 
-      expect(createAlert).toHaveBeenCalledWith({
-        captureError: true,
-        error: expect.any(Object),
-        message: 'Something went wrong while fetching children.',
+    describe('when children fetch request fails on clicking expand button', () => {
+      beforeEach(async () => {
+        const getWorkItemTreeQueryFailureHandler = jest
+          .fn()
+          .mockRejectedValue(workItemHierarchyTreeFailureResponse);
+        createComponent({
+          workItemTreeQueryHandler: getWorkItemTreeQueryFailureHandler,
+        });
+        await findExpandButton().vm.$emit('click', { stopPropagation: jest.fn() });
+        await waitForPromises();
+      });
+
+      it('calls createAlert', () => {
+        expect(createAlert).toHaveBeenCalledWith({
+          captureError: true,
+          error: expect.any(Object),
+          message: 'Something went wrong while fetching children.',
+        });
       });
     });
 
@@ -236,7 +248,7 @@ describe('WorkItemLinkChild', () => {
       createComponent({
         workItemTreeQueryHandler: jest
           .fn()
-          .mockRejectedValue(workItemHierarchyTreeSingleClosedItemResponse),
+          .mockRejectedValue(workItemHierarchyTreeSingleClosedItemFeaturesResponse),
         workItemType: WORK_ITEM_TYPE_NAME_OBJECTIVE,
         isExpanded: true,
       });
@@ -256,7 +268,7 @@ describe('WorkItemLinkChild', () => {
       beforeEach(async () => {
         workItemTreeQueryHandler = jest
           .fn()
-          .mockResolvedValue(workItemHierarchyPaginatedTreeResponse);
+          .mockResolvedValue(workItemHierarchyPaginatedTreeFeaturesResponse);
 
         createComponent({
           workItemTreeQueryHandler,
@@ -266,35 +278,42 @@ describe('WorkItemLinkChild', () => {
         await waitForPromises();
       });
 
-      it('shows work-item-children-load-more component when hasNextPage is true and node is expanded', () => {
+      it('shows work-item-children-load-more component if hasNextPage is true and node is expanded', () => {
         const loadMore = findWorkItemChildrenLoadMore();
         expect(loadMore.exists()).toBe(true);
         expect(loadMore.props('fetchNextPageInProgress')).toBe(false);
       });
 
-      it('queries next page children when work-item-children-load-more emits "fetch-next-page"', async () => {
-        findWorkItemChildrenLoadMore().vm.$emit('fetch-next-page');
-        await waitForPromises();
+      describe('when work-item-children-load-more emits "fetch-next-page"', () => {
+        beforeEach(async () => {
+          findWorkItemChildrenLoadMore().vm.$emit('fetch-next-page');
+          await waitForPromises();
+        });
 
-        expect(workItemTreeQueryHandler).toHaveBeenCalledWith({
-          endCursor: 'Y3Vyc29yOjE=',
-          id: 'gid://gitlab/WorkItem/12',
-          pageSize: DEFAULT_PAGE_SIZE_CHILD_ITEMS,
-          useWorkItemFeatures: false,
+        it('queries next page children', () => {
+          expect(workItemTreeQueryHandler).toHaveBeenCalledWith({
+            endCursor: 'Y3Vyc29yOjE=',
+            id: 'gid://gitlab/WorkItem/12',
+            pageSize: DEFAULT_PAGE_SIZE_CHILD_ITEMS,
+          });
         });
       });
 
-      it('shows alert message when fetching next page fails', async () => {
-        jest
-          .spyOn(wrapper.vm.$apollo.queries.hierarchyWidget, 'fetchMore')
-          .mockRejectedValueOnce({});
-        findWorkItemChildrenLoadMore().vm.$emit('fetch-next-page');
-        await waitForPromises();
+      describe('when fetching next page fails', () => {
+        beforeEach(async () => {
+          jest
+            .spyOn(wrapper.vm.$apollo.queries.hierarchyWidget, 'fetchMore')
+            .mockRejectedValueOnce({});
+          findWorkItemChildrenLoadMore().vm.$emit('fetch-next-page');
+          await waitForPromises();
+        });
 
-        expect(createAlert).toHaveBeenCalledWith({
-          captureError: true,
-          error: expect.any(Object),
-          message: 'Something went wrong while fetching children.',
+        it('shows alert message', () => {
+          expect(createAlert).toHaveBeenCalledWith({
+            captureError: true,
+            error: expect.any(Object),
+            message: 'Something went wrong while fetching children.',
+          });
         });
       });
     });
@@ -304,7 +323,7 @@ describe('WorkItemLinkChild', () => {
     const allowedChildrenByType = { Issue: ['Task'], Epic: ['Epic', 'Issue'] };
     const getWorkItemTreeNoChildrenQueryHandler = jest
       .fn()
-      .mockResolvedValue(workItemHierarchyNoChildrenTreeResponse);
+      .mockResolvedValue(workItemHierarchyNoChildrenTreeFeaturesResponse);
 
     it('emits drag & drop events from children wrapper', () => {
       createComponent({
@@ -318,7 +337,7 @@ describe('WorkItemLinkChild', () => {
       expect(wrapper.emitted('drop')).toHaveLength(1);
     });
 
-    it.each`
+    describe.each`
       draggedItemType | childItemType | showChildrenDropzone
       ${'Task'}       | ${'Task'}     | ${false}
       ${'Task'}       | ${'Issue'}    | ${true}
@@ -330,48 +349,60 @@ describe('WorkItemLinkChild', () => {
       ${'Epic'}       | ${'Issue'}    | ${false}
       ${'Epic'}       | ${'Epic'}     | ${true}
     `(
-      'shows children dropzone is $showChildrenDropzone when dragging $draggedItemType in $childItemType for orphans',
-      async ({ draggedItemType, childItemType, showChildrenDropzone }) => {
-        createComponent({
-          workItemTreeQueryHandler: getWorkItemTreeNoChildrenQueryHandler,
-          props: {
-            allowedChildrenByType,
-            draggedItemType,
-            childItem: {
-              ...workItemEpic,
-              workItemType: {
-                ...workItemEpic.workItemType,
-                name: childItemType,
+      'when dragging $draggedItemType in $childItemType for orphans',
+      ({ draggedItemType, childItemType, showChildrenDropzone }) => {
+        beforeEach(async () => {
+          createComponent({
+            workItemTreeQueryHandler: getWorkItemTreeNoChildrenQueryHandler,
+            props: {
+              allowedChildrenByType,
+              draggedItemType,
+              childItem: {
+                ...workItemEpic,
+                workItemType: {
+                  ...workItemEpic.workItemType,
+                  name: childItemType,
+                },
               },
             },
-          },
+          });
+          await waitForPromises();
         });
-        await waitForPromises();
 
-        expect(findTreeChildren().exists()).toBe(showChildrenDropzone);
+        it(`shows children dropzone is ${showChildrenDropzone}`, () => {
+          expect(findTreeChildren().exists()).toBe(showChildrenDropzone);
+        });
       },
     );
   });
 
   describe('active state', () => {
-    it('applies blue background when child item is active', () => {
-      createComponent({
-        props: {
-          activeChildItemId: workItemObjectiveWithChild.id,
-        },
+    describe('when child item is active', () => {
+      beforeEach(() => {
+        createComponent({
+          props: {
+            activeChildItemId: workItemObjectiveWithChild.id,
+          },
+        });
       });
 
-      expect(findWorkItemLinkChildContents().classes()).toContain('gl-bg-blue-50');
+      it('applies blue background', () => {
+        expect(findWorkItemLinkChildContents().classes()).toContain('gl-bg-blue-50');
+      });
     });
 
-    it('does not apply blue background when child item is not active', () => {
-      createComponent({
-        props: {
-          activeChildItemId: 'gid://gitlab/WorkItem/3',
-        },
+    describe('when child item is not active', () => {
+      beforeEach(() => {
+        createComponent({
+          props: {
+            activeChildItemId: 'gid://gitlab/WorkItem/3',
+          },
+        });
       });
 
-      expect(findWorkItemLinkChildContents().classes()).not.toContain('gl-bg-blue-50');
+      it('does not apply blue background', () => {
+        expect(findWorkItemLinkChildContents().classes()).not.toContain('gl-bg-blue-50');
+      });
     });
   });
 

@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Remote Development
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: GitLabグループ内のリポジトリストレージを移動するためのREST APIに関するドキュメント。
 title: グループリポジトリストレージ移動API
 ---
@@ -84,7 +84,7 @@ GET /groups/:group_id/repository_storage_moves
 
 デフォルトでは、`GET`リクエストは一度に20件の結果を返します。これは、APIの結果が[ページ分割されている](rest/_index.md#pagination)ためです。
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型 | 必須 | 説明 |
 | --------- | ---- | -------- | ----------- |
@@ -124,7 +124,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 GET /group_repository_storage_moves/:repository_storage_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型 | 必須 | 説明 |
 | --------- | ---- | -------- | ----------- |
@@ -162,7 +162,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 GET /groups/:group_id/repository_storage_moves/:repository_storage_id
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型 | 必須 | 説明 |
 | --------- | ---- | -------- | ----------- |
@@ -204,7 +204,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 POST /groups/:group_id/repository_storage_moves
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型 | 必須 | 説明 |
 | --------- | ---- | -------- | ----------- |
@@ -246,7 +246,7 @@ curl --request POST \
 POST /group_repository_storage_moves
 ```
 
-サポートされている属性は以下のとおりです: 
+サポートされている属性: 
 
 | 属性 | 型 | 必須 | 説明 |
 | --------- | ---- | -------- | ----------- |

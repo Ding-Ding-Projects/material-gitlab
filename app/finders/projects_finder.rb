@@ -52,6 +52,10 @@ class ProjectsFinder < UnionFinder
   def execute
     return Project.none if params[:namespace_path].present? && namespace_id.nil?
 
+    # Checked before the params below are deleted, so the advanced finder sees the same
+    # param set the PostgreSQL path would filter on.
+    elasticsearch_ids = advanced_finder_results
+
     user = params.delete(:user)
     collection =
       if user
@@ -60,10 +64,13 @@ class ProjectsFinder < UnionFinder
         init_collection
       end
 
+    # Elasticsearch only narrows the authorized collection. Visibility is applied by
+    # init_collection and has no equivalent in filter_projects, so letting the hits
+    # replace it would make a stale document an authorization decision.
+    collection = collection.id_in(elasticsearch_ids) if elasticsearch_ids
+
     collection = by_organization(collection)
 
-    use_cte = params.delete(:use_cte)
-    collection = Project.wrap_with_cte(collection) if use_cte
     collection = filter_projects(collection)
 
     sort(collection)
@@ -72,6 +79,24 @@ class ProjectsFinder < UnionFinder
   end
 
   private
+
+  # nil when Elasticsearch cannot serve the request.
+  def advanced_finder_results
+    # Narrower-scoped callers would mostly discard the hits of the global Elasticsearch search.
+    return if project_ids_relation
+    return unless instance_of?(::ProjectsFinder)
+    return unless Feature.enabled?(:projects_advanced_finder, current_user)
+    return unless advanced_finder.use_elasticsearch_finder?
+
+    advanced_finder.execute
+  end
+
+  def advanced_finder
+    # rubocop: disable CodeReuse/Finder -- backend selection is this finder's job
+    ::Search::AdvancedFinders::ProjectsFinder.new(current_user, params)
+    # rubocop: enable CodeReuse/Finder
+  end
+  strong_memoize_attr :advanced_finder
 
   def init_collection
     if current_user
@@ -166,7 +191,7 @@ class ProjectsFinder < UnionFinder
   end
 
   def by_deleted_status(items)
-    return items_without_deleted(items) unless current_user&.can?(:admin_all_resources)
+    return items_without_deleted(items) unless Ability.allowed?(current_user, :admin_all_resources)
 
     params[:include_pending_delete].present? ? items : items_without_deleted(items)
   end
@@ -216,6 +241,7 @@ class ProjectsFinder < UnionFinder
 
   def by_topics(items)
     return items unless params[:topic].present?
+    return items.none unless can_read_topics?
 
     topics = params[:topic].instance_of?(String) ? params[:topic].split(',') : params[:topic]
     sanitized_topics = topics.map(&:strip).uniq.reject(&:empty?)
@@ -225,11 +251,17 @@ class ProjectsFinder < UnionFinder
 
   def by_topic_id(items)
     return items unless params[:topic_id].present?
+    return items.none unless can_read_topics?
 
     topic = Projects::Topic.find_by_id(params[:topic_id])
     return items.none unless topic
 
     items.with_topic(topic)
+  end
+
+  # @note Filtering by topic would let callers who can't read topics confirm that a topic exists.
+  def can_read_topics?
+    Ability.allowed?(current_user, :read_topic)
   end
 
   def by_marked_for_deletion_on(items)

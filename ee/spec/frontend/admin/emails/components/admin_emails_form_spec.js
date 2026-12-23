@@ -119,7 +119,9 @@ describe('AdminEmailsForm', () => {
           await showGlListbox();
           await waitForPromises();
 
-          expect(wrapper.findComponent(GlAlert).text()).toBe(AdminEmailsForm.i18n.errorMessage);
+          expect(wrapper.findComponent(GlAlert).text()).toBe(
+            'An error occurred fetching the groups and projects. Please refresh the page to try again.',
+          );
         });
       });
     });
@@ -173,9 +175,7 @@ describe('AdminEmailsForm', () => {
           await waitForPromises();
 
           expect(findGlListbox().props('items')).toEqual([]);
-          expect(findGlListbox().props('noResultsText')).toBe(
-            AdminEmailsForm.i18n.noResultsMessage,
-          );
+          expect(findGlListbox().props('noResultsText')).toBe('No groups or projects found.');
         });
       });
     });

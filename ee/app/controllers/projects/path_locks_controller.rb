@@ -6,7 +6,7 @@ module Projects
     before_action :ensure_feature_licensed!
     before_action :authorize_read_path_locks!
 
-    feature_category :source_code_management
+    feature_category :repository_services
     urgency :low, [:index]
 
     def index

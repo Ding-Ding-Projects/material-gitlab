@@ -12,11 +12,12 @@ module API
 
       namespace 'admin' do
         params do
-          requires :database_name, type: String, desc: 'The database name'
-          requires :table_name, type: String, desc: 'The table name'
+          requires :database_name, type: String, desc: 'Name of the database.'
+          requires :table_name, type: String, desc: 'Name of the table.'
         end
         resources 'databases/:database_name/dictionary/tables/:table_name' do
           desc 'Retrieve dictionary details' do
+            detail 'Provides table schema and column information from the GitLab database dictionary.'
             success ::API::Entities::Dictionary::Table
             failure [
               { code: 401, message: '401 Unauthorized' },
@@ -29,13 +30,14 @@ module API
             requires :database_name,
               type: String,
               values: %w[main ci],
-              desc: 'The database name'
+              desc: 'Name of the database.'
 
             requires :table_name,
               type: String,
-              desc: 'The table name'
+              desc: 'Name of the table.'
           end
-          route_setting :authorization, permissions: :read_database_dictionary, boundary_type: :instance
+          route_setting :authorization, permissions: :read_database_dictionary, boundary_type: :instance,
+            assignable_when: [:admin]
           get do
             table_dictionary = ::Gitlab::Database::Dictionary.entry(params[:table_name])
             not_found!('Table not found') unless table_dictionary

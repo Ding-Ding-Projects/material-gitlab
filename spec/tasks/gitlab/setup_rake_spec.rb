@@ -22,8 +22,8 @@ RSpec.describe 'gitlab:setup namespace rake tasks', :silence_stdout do
       }
     end
 
-    let(:server_service1) { double(:server_service) }
-    let(:server_service2) { double(:server_service) }
+    let(:server_service1) { instance_double(Gitlab::GitalyClient::ServerService) }
+    let(:server_service2) { instance_double(Gitlab::GitalyClient::ServerService) }
 
     before do
       allow(Gitlab).to receive_message_chain('config.repositories.storages').and_return(storages)

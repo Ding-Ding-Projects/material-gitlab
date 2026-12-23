@@ -1,3 +1,7 @@
+import { omit } from 'lodash-es';
+import { TYPENAME_GROUP, TYPENAME_PROJECT } from '~/graphql_shared/constants';
+import { transformFoundationalAgentToItem } from 'ee/ai/catalog/utils';
+
 export const TYPENAME_AI_CATALOG_ITEM_CONNECTION = 'AiCatalogItemConnection';
 const TYPENAME_AI_CATALOG_ITEM_STAR = 'AiCatalogItemStarPayload';
 const TYPENAME_AI_CATALOG_ITEM_CONSUMER = 'AiCatalogItemConsumer';
@@ -19,20 +23,20 @@ const TYPENAME_AI_CATALOG_THIRD_PARTY_FLOW_CREATE = 'AiCatalogThirdPartyFlowCrea
 const TYPENAME_AI_CATALOG_THIRD_PARTY_FLOW_UPDATE = 'AiCatalogThirdPartyFlowCreatePayload';
 const TYPENAME_AI_CATALOG_THIRD_PARTY_FLOW_VERSION = 'AiCatalogThirdPartyFlowVersion';
 const TYPENAME_AI_FLOW_TRIGGER = 'AiFlowTriggerType';
-export const TYPENAME_GROUP = 'Group';
-export const TYPENAME_PROJECT = 'Project';
 const TYPENAME_PROJECTS_CONNECTION = 'ProjectsConnection';
 const TYPENAME_AI_CATALOG_ITEM_REPORT = 'AiCatalogItemReportPayload';
 const TYPENAME_USER = 'User';
 const TYPENAME_AI_CATALOG_MCP_SERVER = 'AiCatalogMcpServer';
 const TYPENAME_AI_CATALOG_MCP_SERVER_CREATE = 'AiCatalogMcpServerCreatePayload';
 const TYPENAME_AI_CATALOG_MCP_SERVER_UPDATE = 'AiCatalogMcpServerUpdatePayload';
+const VERIFICATION_LEVEL_GITLAB_MAINTAINED = 'GITLAB_MAINTAINED';
 
 export const mockCreatedByUser = {
   id: 'gid://gitlab/User/1',
   name: 'Test User',
   username: 'testuser',
-  webUrl: 'https://gitlab.com/testuser',
+  webPath: '/testuser',
+  avatarUrl: '/avatars/testuser.png',
   __typename: TYPENAME_USER,
 };
 
@@ -41,7 +45,8 @@ export const mockModifiedByUser = {
   name: 'Another User',
   username: 'anotheruser',
   human: true,
-  webUrl: 'https://gitlab.com/anotheruser',
+  webPath: '/anotheruser',
+  avatarUrl: '/avatars/anotheruser.png',
   __typename: TYPENAME_USER,
 };
 
@@ -54,7 +59,8 @@ const mockVersionFactory = (overrides = {}) => ({
     id: 'gid://gitlab/User/1',
     name: 'Test User',
     username: 'testuser',
-    webUrl: 'https://gitlab.com/testuser',
+    webPath: '/testuser',
+    avatarUrl: '/avatars/testuser.png',
   },
   ...overrides,
 });
@@ -63,7 +69,8 @@ const mockVersionCreatedByWithUsername = {
   id: 'gid://gitlab/User/1',
   name: 'Test User',
   username: 'testuser',
-  webUrl: 'https://gitlab.com/testuser',
+  webPath: '/testuser',
+  avatarUrl: '/avatars/testuser.png',
 };
 
 export const mockBaseVersion = mockVersionFactory();
@@ -87,19 +94,22 @@ const mockItemConsumerUserPermissionsFactory = (overrides = {}) => ({
 const mockUserPermissions = mockUserPermissionsFactory();
 const mockItemConsumerUserPermissions = mockItemConsumerUserPermissionsFactory();
 
-export const mockProjectWithNamespace = mockProjectFactory({
+const mockProjectWithNamespace = mockProjectFactory({
   nameWithNamespace: 'Group / Project 1',
 });
 
 export const mockProjectWithGroup = mockProjectFactory({
   name: 'Project 1',
   nameWithNamespace: 'Group / Project 1',
-  webUrl: 'https://gitlab.com/gitlab-org/test-project',
+  webPath: '/gitlab-org/test-project',
   rootGroup: {
     id: 'gid://gitlab/Group/1',
     fullName: 'Group 1',
     fullPath: 'group-1',
     __typename: TYPENAME_GROUP,
+  },
+  userPermissions: {
+    createAiCatalogItemConsumer: true,
   },
 });
 
@@ -116,11 +126,13 @@ export const mockProjects = [
     id: 'gid://gitlab/Project/1',
     name: 'Project 1',
     nameWithNamespace: 'Group / Project 1',
+    webPath: '/group/project-1',
   }),
   mockProjectFactory({
     id: 'gid://gitlab/Project/2',
     name: 'Project 2',
     nameWithNamespace: 'Group / Project 2',
+    webPath: '/group/project-2',
   }),
 ];
 
@@ -135,16 +147,18 @@ export const mockProjectsResponse = {
   },
 };
 
-export const mockNextPageProjects = [
+const mockNextPageProjects = [
   mockProjectFactory({
     id: 'gid://gitlab/Project/3',
     name: 'Project 3',
     nameWithNamespace: 'Group / Project 3',
+    webPath: '/group/project-3',
   }),
   mockProjectFactory({
     id: 'gid://gitlab/Project/4',
     name: 'Project 4',
     nameWithNamespace: 'Group / Project 4',
+    webPath: '/group/project-4',
   }),
 ];
 
@@ -233,12 +247,12 @@ export const mockToolsQueryResponse = {
   },
 };
 
-export const mockGitlabMcpIcons = [
+const mockGitlabMcpIcons = [
   { src: '/assets/gitlab_logo.png', mimeType: 'image/png', theme: 'light' },
   { src: '/assets/gitlab_logo.png', mimeType: 'image/png', theme: 'dark' },
 ];
 
-export const mockAiMcpToolsNodes = [
+const mockAiMcpToolsNodes = [
   {
     name: 'search',
     title: 'Search',
@@ -318,14 +332,6 @@ export const mockMcpServersEmptyQueryResponse = {
 
 /* AGENTS */
 
-export const mockItemTypeConfig = {
-  showRoute: 'show',
-  visibilityTooltip: {
-    Public: 'This item is publicly available.',
-    Private: 'This item is private.',
-  },
-};
-
 const mockAgentFactory = (overrides = {}) => ({
   id: 'gid://gitlab/Ai::Catalog::Item/1',
   name: 'Test AI Agent 1',
@@ -336,7 +342,6 @@ const mockAgentFactory = (overrides = {}) => ({
   foundationalAgentReference: null,
   createdAt: '2024-01-15T10:30:00Z',
   softDeleted: false,
-  public: true,
   visibility: 'PUBLIC',
   updatedAt: '2024-08-21T14:30:00Z',
   latestVersion: mockBaseVersion,
@@ -412,6 +417,7 @@ export const mockBaseAgent = mockAgentFactory();
 export const mockAgent = mockAgentFactory({
   project: mockProjectWithGroup,
   latestVersion: mockAgentVersion,
+  effectiveVersion: mockAgentVersion,
 });
 
 // A foundational chat agent when received through the `AiCatalogAgent` GraphQL type.
@@ -420,8 +426,10 @@ export const mockAgent = mockAgentFactory({
 export const mockFoundationalCatalogAgent = mockAgentFactory({
   project: mockProjectWithGroup,
   latestVersion: mockAgentVersion,
+  effectiveVersion: mockAgentVersion,
   foundational: true,
   foundationalAgentReference: 'orbit_agent',
+  verificationLevel: VERIFICATION_LEVEL_GITLAB_MAINTAINED,
 });
 
 export const mockAgents = [
@@ -434,7 +442,6 @@ export const mockAgents = [
     description: 'Another AI assistant',
     createdAt: '2024-02-10T14:20:00Z',
     project: mockProjectWithNamespace,
-    public: false,
     visibility: 'RESTRICTED',
   }),
   mockAgentFactory({
@@ -443,7 +450,6 @@ export const mockAgents = [
     description: 'Another AI assistant',
     createdAt: '2024-02-10T14:20:00Z',
     project: mockProjectWithNamespace,
-    public: false,
     visibility: 'PRIVATE',
   }),
 ];
@@ -511,7 +517,6 @@ export const mockAgentsWithConfig = [
     latestVersion: mockAgentVersionFactory({
       id: 'gid://gitlab/Ai::Catalog::ItemVersion/5',
     }),
-    public: false,
     visibility: 'PRIVATE',
     configurationForProject: {
       id: 'gid://gitlab/Ai::Catalog::ItemConsumer/3',
@@ -538,15 +543,27 @@ const mockFoundationalAgentFactory = (overrides = {}) => ({
   description: 'Automate vulnerability management and security workflows',
   referenceWithVersion: 'security_analyst_agent/v1',
   systemPrompt: 'You are the GitLab Security Analyst Agent',
-  tools: [{ id: 'gid://gitlab/Ai::Catalog::BuiltInTool/4', title: 'Gitlab Commit Search' }],
+  tools: [
+    {
+      id: 'gid://gitlab/Ai::Catalog::BuiltInTool/4',
+      name: 'gitlab_commit_search',
+      title: 'Gitlab Commit Search',
+    },
+  ],
   version: 'v1',
+  flowConfig: null,
   __typename: 'AiFoundationalChatAgent',
   ...overrides,
 });
 
 export const mockFoundationalAgent = mockFoundationalAgentFactory();
 
-export const mockCustomAndFoundationalItems = [...mockAgents, mockFoundationalAgent];
+// The post-transform shape of mockFoundationalAgent — what `transformFoundationalAgentToItem`
+// produces and what the show page receives as `aiCatalogItem` for a foundational chat agent.
+export const mockFoundationalChatAgentCatalogItem =
+  transformFoundationalAgentToItem(mockFoundationalAgent);
+
+const mockCustomAndFoundationalItems = [...mockAgents, mockFoundationalAgent];
 
 export const mockCatalogItemsResponse = {
   data: {
@@ -582,7 +599,7 @@ export const mockAgentConfigurationForProject = {
   id: 'gid://gitlab/Ai::Catalog::ItemConsumer/3',
   enabled: true,
   pinnedItemVersion: mockAgentPinnedVersion,
-  flowTrigger: null,
+  flowTriggers: [],
   userPermissions: mockItemConsumerUserPermissions,
   __typename: TYPENAME_AI_CATALOG_ITEM_CONSUMER,
 };
@@ -590,11 +607,14 @@ export const mockAgentConfigurationForProject = {
 export const mockItemConfigurationForGroup = {
   id: 'gid://gitlab/Ai::Catalog::ItemConsumer/4',
   enabled: true,
+  consumerKind: 'DIRECT',
   serviceAccount: null,
   pinnedItemVersion: mockAgentGroupPinnedVersion,
   group: {
     id: 'gid://gitlab/Group/1',
     duoSettingsPath: '/groups/mock-group/-/settings/gitlab_duo/configuration',
+    fullName: 'Group 1',
+    webPath: '/groups/group-1',
   },
   userPermissions: mockItemConsumerUserPermissions,
   __typename: TYPENAME_AI_CATALOG_ITEM_CONSUMER,
@@ -605,6 +625,7 @@ export const mockAiCatalogAgentResponse = {
     aiCatalogItem: {
       ...mockAgent,
       isEnabledInManagedByProject: false,
+      hasDirectProjectConfigurationsInGroup: false,
       configurationForProject: mockAgentConfigurationForProject,
       configurationForGroup: mockItemConfigurationForGroup,
     },
@@ -661,7 +682,7 @@ export const mockCreateAiCatalogAgentErrorMutation = {
   },
 };
 
-export const mockUpdatedAgentVersion = {
+const mockUpdatedAgentVersion = {
   ...mockAgentVersion,
   updatedAt: '2025-08-22T14:30:00Z',
 };
@@ -773,7 +794,6 @@ const mockFlowFactory = (overrides = {}) => ({
   descriptionHtml: null,
   foundationalFlowReference: null,
   createdAt: '2024-01-15T10:30:00Z',
-  public: true,
   visibility: 'PUBLIC',
   updatedAt: '2024-08-21T14:30:00Z',
   softDeleted: false,
@@ -784,6 +804,7 @@ const mockFlowFactory = (overrides = {}) => ({
   verificationLevel: 'UNVERIFIED',
   latestVersion: mockBaseVersion,
   userPermissions: mockUserPermissions,
+  acceptsTriggerGoal: true,
   __typename: TYPENAME_AI_CATALOG_FLOW,
   ...overrides,
 });
@@ -791,6 +812,16 @@ const mockFlowFactory = (overrides = {}) => ({
 export const mockFlow = mockFlowFactory({
   project: mockProjectWithGroup,
   latestVersion: mockFlowVersion,
+  effectiveVersion: mockFlowVersion,
+});
+
+export const mockFoundationalCatalogFlow = mockFlowFactory({
+  project: mockProjectWithGroup,
+  latestVersion: mockFlowVersion,
+  effectiveVersion: mockFlowVersion,
+  foundational: true,
+  foundationalFlowReference: 'code_review/v1',
+  verificationLevel: VERIFICATION_LEVEL_GITLAB_MAINTAINED,
 });
 
 export const mockBaseFlow = mockFlowFactory();
@@ -805,7 +836,6 @@ export const mockFlows = [
     description: 'Another AI flow',
     createdAt: '2024-02-10T14:20:00Z',
     project: mockProjectWithNamespace,
-    public: false,
     visibility: 'RESTRICTED',
   }),
   mockFlowFactory({
@@ -826,7 +856,7 @@ const mockFlowVersionFactory = (overrides = {}) => ({
   ...overrides,
 });
 
-export const mockBaseConfigs = {
+const mockBaseConfigs = {
   configurationForProject: {
     id: 'gid://gitlab/Ai::Catalog::ItemConsumer/12',
     enabled: true,
@@ -877,8 +907,46 @@ export const mockServiceAccount = {
 
 export const mockFlowTrigger = {
   id: 'gid://gitlab/Ai::FlowTrigger/73',
+  active: true,
   eventTypes: [0],
   filter: {},
+  description: 'Auto-created triggers for Flow',
+  goals: {},
+  statusOnFinish: null,
+  readyMergeRequestsOnFinish: false,
+  configPath: null,
+  aiCatalogItemConsumer: {
+    id: 'gid://gitlab/Ai::Catalog::ItemConsumer/12',
+    item: {
+      id: 'gid://gitlab/Ai::Catalog::Item/1',
+      name: 'Flow',
+      __typename: TYPENAME_AI_CATALOG_FLOW,
+    },
+    __typename: TYPENAME_AI_CATALOG_ITEM_CONSUMER,
+  },
+  user: mockServiceAccount,
+  __typename: TYPENAME_AI_FLOW_TRIGGER,
+};
+
+export const mockFlowTriggerSecond = {
+  id: 'gid://gitlab/Ai::FlowTrigger/74',
+  active: false,
+  eventTypes: [3],
+  filter: {},
+  description: 'Auto-created triggers for Flow',
+  goals: {},
+  statusOnFinish: null,
+  readyMergeRequestsOnFinish: false,
+  configPath: null,
+  aiCatalogItemConsumer: {
+    id: 'gid://gitlab/Ai::Catalog::ItemConsumer/12',
+    item: {
+      id: 'gid://gitlab/Ai::Catalog::Item/1',
+      name: 'Flow',
+      __typename: TYPENAME_AI_CATALOG_FLOW,
+    },
+    __typename: TYPENAME_AI_CATALOG_ITEM_CONSUMER,
+  },
   user: mockServiceAccount,
   __typename: TYPENAME_AI_FLOW_TRIGGER,
 };
@@ -886,7 +954,7 @@ export const mockFlowTrigger = {
 export const mockFlowConfigurationForProject = {
   id: 'gid://gitlab/Ai::Catalog::ItemConsumer/12',
   enabled: true,
-  flowTrigger: mockFlowTrigger,
+  flowTriggers: [mockFlowTrigger, mockFlowTriggerSecond],
   pinnedItemVersion: mockFlowPinnedVersion,
   userPermissions: mockItemConsumerUserPermissions,
   __typename: TYPENAME_AI_CATALOG_ITEM_CONSUMER,
@@ -895,12 +963,16 @@ export const mockFlowConfigurationForProject = {
 export const mockFlowConfigurationForGroup = {
   id: 'gid://gitlab/Ai::Catalog::ItemConsumer/4',
   enabled: true,
+  consumerKind: 'DIRECT',
   pinnedItemVersion: mockFlowGroupPinnedVersion,
   userPermissions: mockItemConsumerUserPermissions,
   serviceAccount: mockServiceAccount,
+  flowTriggers: [],
   group: {
     id: 'gid://gitlab/Group/1',
     duoSettingsPath: '/groups/mock-group/-/settings/gitlab_duo/configuration',
+    fullName: 'Group 1',
+    webPath: '/groups/group-1',
   },
   __typename: TYPENAME_AI_CATALOG_ITEM_CONSUMER,
 };
@@ -934,7 +1006,7 @@ export const mockCreateAiCatalogFlowErrorMutation = {
   },
 };
 
-export const mockUpdatedFlowVersion = {
+const mockUpdatedFlowVersion = {
   ...mockFlowVersion,
   updatedAt: '2025-08-22T14:30:00Z',
 };
@@ -989,6 +1061,7 @@ export const mockAiCatalogFlowResponse = {
     aiCatalogItem: {
       ...mockFlow,
       isEnabledInManagedByProject: false,
+      hasDirectProjectConfigurationsInGroup: false,
       configurationForProject: mockFlowConfigurationForProject,
       configurationForGroup: mockFlowConfigurationForGroup,
     },
@@ -1033,7 +1106,7 @@ export const mockThirdPartyFlowVersion = {
   __typename: TYPENAME_AI_CATALOG_THIRD_PARTY_FLOW_VERSION,
 };
 
-export const mockThirdPartyFlowPinnedVersion = {
+const mockThirdPartyFlowPinnedVersion = {
   ...mockBaseVersion,
   createdAt: '2025-08-20T14:30:00Z',
   createdBy: mockCreatedByUser,
@@ -1045,7 +1118,7 @@ export const mockThirdPartyFlowPinnedVersion = {
 
 export const mockThirdPartyFlowConfigurationForProject = {
   id: 'gid://gitlab/Ai::Catalog::ItemConsumer/12',
-  flowTrigger: mockFlowTrigger,
+  flowTriggers: [mockFlowTrigger],
   pinnedItemVersion: mockThirdPartyFlowPinnedVersion,
   __typename: TYPENAME_AI_CATALOG_ITEM_CONSUMER,
 };
@@ -1084,6 +1157,11 @@ export const mockUpdateAiCatalogThirdPartyFlowSuccessMutation = {
 
 export const mockBaseItemConsumer = {
   id: 'gid://gitlab/Ai::Catalog::ItemConsumer/1',
+  group: {
+    id: 'gid://gitlab/Group/1',
+    fullName: 'Group 1',
+    __typename: TYPENAME_GROUP,
+  },
   __typename: TYPENAME_AI_CATALOG_ITEM_CONSUMER,
 };
 
@@ -1102,25 +1180,36 @@ export const mockConfiguredItemsEmptyResponse = {
   },
 };
 
-export const mockAiCatalogItemConsumerCreateSuccessProjectResponse = {
+const mockAiCatalogItemConsumerFactory = (overrides = {}) => ({
+  id: 'gid://gitlab/Ai::Catalog::ItemConsumer/1',
+  webPath: '/gitlab-org/test-project/-/automate/agents/1',
+  project: {
+    id: 'gid://gitlab/Project/1',
+    name: 'Test',
+  },
+  group: {
+    id: 'gid://gitlab/Group/1',
+    name: 'Test',
+  },
+  ...overrides,
+});
+
+const mockAiCatalogItemConsumerCreateResponseFactory = ({
+  errors = [],
+  warnings = [],
+  itemConsumer = mockAiCatalogItemConsumerFactory(),
+} = {}) => ({
   data: {
     aiCatalogItemConsumerCreate: {
-      errors: [],
-      itemConsumer: {
-        id: 'gid://gitlab/Ai::Catalog::ItemConsumer/1',
-        webPath: '/gitlab-org/test-project/-/automate/agents/1',
-        project: {
-          id: 'gid://gitlab/Project/1',
-          name: 'Test',
-        },
-        group: {
-          id: 'gid://gitlab/Group/1',
-          name: 'Test',
-        },
-      },
+      errors,
+      warnings,
+      itemConsumer,
     },
   },
-};
+});
+
+export const mockAiCatalogItemConsumerCreateSuccessProjectResponse =
+  mockAiCatalogItemConsumerCreateResponseFactory();
 
 export const mockAiCatalogItemConsumerCreateBulkSuccessProjectResponse = {
   data: {
@@ -1130,48 +1219,18 @@ export const mockAiCatalogItemConsumerCreateBulkSuccessProjectResponse = {
   },
 };
 
-export const mockAiCatalogItemConsumerCreateSuccessGroupResponse = {
-  data: {
-    aiCatalogItemConsumerCreate: {
-      errors: [],
-      itemConsumer: {
-        id: 'gid://gitlab/Ai::Catalog::ItemConsumer/1',
-        webPath: '/groups/group-1/-/automate/agents/1',
-        project: null,
-        group: {
-          id: 'gid://gitlab/Group/1',
-          name: 'Test',
-        },
-      },
-    },
-  },
-};
+export const mockAiCatalogItemConsumerCreateErrorResponse =
+  mockAiCatalogItemConsumerCreateResponseFactory({
+    errors: ['Item already configured.'],
+    itemConsumer: null,
+  });
 
-export const mockAiCatalogItemConsumerCreateSuccessFlowGroupResponse = {
-  data: {
-    aiCatalogItemConsumerCreate: {
-      errors: [],
-      itemConsumer: {
-        id: 'gid://gitlab/Ai::Catalog::ItemConsumer/1',
-        webPath: '/groups/group-1/-/automate/flows/4',
-        project: null,
-        group: {
-          id: 'gid://gitlab/Group/1',
-          name: 'Test',
-        },
-      },
-    },
-  },
-};
-
-export const mockAiCatalogItemConsumerCreateErrorResponse = {
-  data: {
-    aiCatalogItemConsumerCreate: {
-      errors: ['Item already configured.'],
-      itemConsumer: null,
-    },
-  },
-};
+export const mockAiCatalogItemConsumerCreateWarningResponse =
+  mockAiCatalogItemConsumerCreateResponseFactory({
+    warnings: [
+      'The scheduled automation was not created. You do not have permission to create a service account in this project.',
+    ],
+  });
 
 export const mockAiCatalogItemConsumerBulkCreateErrorResponse = {
   data: {
@@ -1274,7 +1333,7 @@ const createProjectMemberships = (startAt = 0) =>
       project: {
         id: `gid://gitlab/Project/${id}`,
         nameWithNamespace: `Group / Project ${id}`,
-        webUrl: `https://gitlab.com/project-${id}`,
+        webPath: `/project-${id}`,
       },
     };
   });
@@ -1364,3 +1423,12 @@ export const defaultDuoSettings = {
     duoSettingsPath: '/groups/gitlab-duo/-/edit#js-gitlab-duo-settings',
   },
 };
+
+// List queries select the latest version's author without their avatar
+export const withoutAuthorAvatar = (item) => ({
+  ...item,
+  latestVersion: item.latestVersion && {
+    ...item.latestVersion,
+    createdBy: item.latestVersion.createdBy && omit(item.latestVersion.createdBy, 'avatarUrl'),
+  },
+});

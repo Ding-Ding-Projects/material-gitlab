@@ -6,11 +6,11 @@ RSpec.describe AutocompleteController, feature_category: :groups_and_projects do
   let_it_be(:user) { create(:user) }
   let_it_be(:project) { create(:project, namespace: user.namespace) }
 
-  context 'GET users', feature_category: :user_profile do
+  context 'for GET users', feature_category: :user_profile do
     let_it_be(:user2) { create(:user) }
     let_it_be(:non_member) { create(:user) }
 
-    context 'project members' do
+    context 'for project members' do
       before_all do
         project.add_developer(user2)
       end
@@ -42,7 +42,7 @@ RSpec.describe AutocompleteController, feature_category: :groups_and_projects do
           merge_request.build_predictions
           merge_request.predictions.update!(suggested_reviewers: { reviewers: [suggested_user.username] })
 
-          allow(controller).to receive(:suggested_reviewers_available?).and_return(true)
+          allow(::Gitlab::Duo::SuggestedReviewers).to receive(:enabled?).with(project).and_return(true)
         end
 
         shared_examples 'feature available' do
@@ -69,7 +69,7 @@ RSpec.describe AutocompleteController, feature_category: :groups_and_projects do
 
         context 'when suggested reviewers is unavailable for project' do
           before do
-            allow(controller).to receive(:suggested_reviewers_available?).and_return(false)
+            allow(::Gitlab::Duo::SuggestedReviewers).to receive(:enabled?).with(project).and_return(false)
           end
 
           include_examples 'feature unavailable'
@@ -102,11 +102,32 @@ RSpec.describe AutocompleteController, feature_category: :groups_and_projects do
 
           include_examples 'feature unavailable'
         end
+
+        it 'passes only permitted params to the suggested-users UserSerializer', :aggregate_failures do
+          serializer_args = []
+          allow(UserSerializer).to receive(:new).and_wrap_original do |original, args|
+            serializer_args << args
+            original.call(args)
+          end
+
+          get(:users, params: request_common_params.merge(
+            approval_rules: 'true', target_branch: 'feature', suggested: 'false', admin: 'true'
+          ))
+
+          # #users builds one serializer for project members, then a second for suggested reviewers.
+          suggested_args = serializer_args.last
+
+          expect(suggested_args[:merge_request_iid]).to eq(merge_request.iid.to_s)
+          expect(suggested_args[:approval_rules]).to eq('true')
+          expect(suggested_args[:target_branch]).to eq('feature')
+          expect(suggested_args[:suggested]).to be(true)
+          expect(suggested_args.to_h).not_to have_key('admin')
+        end
       end
     end
   end
 
-  context 'groups', feature_category: :groups_and_projects do
+  context 'for groups', feature_category: :groups_and_projects do
     before do
       sign_in(user)
     end
@@ -122,7 +143,7 @@ RSpec.describe AutocompleteController, feature_category: :groups_and_projects do
       expect(json_response).to match_array(stubbed_results.map { |group| a_hash_including("id" => group.id) })
     end
 
-    context "while fetching all groups belonging to a project the current user cannot access" do
+    context "when fetching all groups belonging to a project the current user cannot access" do
       it 'responds with not found' do
         allow_next_instance_of(Autocomplete::ProjectInvitedGroupsFinder) do |finder|
           allow(finder).to receive(:execute).and_raise(ActiveRecord::RecordNotFound)
@@ -132,6 +153,20 @@ RSpec.describe AutocompleteController, feature_category: :groups_and_projects do
 
         expect(response).to be_not_found
       end
+    end
+
+    it 'passes only permitted params to Autocomplete::ProjectInvitedGroupsFinder' do
+      expect(Autocomplete::ProjectInvitedGroupsFinder).to receive(:new) do |_user, finder_params|
+        expect(finder_params.to_h).to eq(
+          'project_id' => project.id.to_s, 'search' => 'foo', 'with_project_access' => 'true', 'parent' => 'true'
+        )
+
+        instance_double(Autocomplete::ProjectInvitedGroupsFinder, execute: [])
+      end
+
+      get(:project_groups, params: {
+        project_id: project.id, search: 'foo', with_project_access: true, parent: true, admin: true
+      })
     end
   end
 
@@ -191,6 +226,22 @@ RSpec.describe AutocompleteController, feature_category: :groups_and_projects do
       end
     end
 
+    it 'passes only permitted params to Autocomplete::GroupSubgroupsFinder' do
+      expect(Autocomplete::GroupSubgroupsFinder).to receive(:new) do |_user, finder_params|
+        expect(finder_params.to_h).to eq(
+          'group_id' => group.id.to_s, 'search' => 'foo',
+          'include_parent_descendants' => 'true', 'include_parent_shared_groups' => 'true'
+        )
+
+        instance_double(Autocomplete::GroupSubgroupsFinder, execute: [])
+      end
+
+      get :group_subgroups, params: {
+        group_id: group.id, search: 'foo', include_parent_descendants: true,
+        include_parent_shared_groups: true, admin: true
+      }
+    end
+
     def group_names_in_json_response
       json_response.map { |res| res['name'] }
     end
@@ -207,7 +258,7 @@ RSpec.describe AutocompleteController, feature_category: :groups_and_projects do
     end
   end
 
-  context 'GET project_routes', feature_category: :groups_and_projects do
+  context 'for GET project_routes', feature_category: :groups_and_projects do
     let_it_be(:group) { create(:group) }
     let_it_be(:projects) { create_list(:project, 3, group: group) }
 
@@ -257,20 +308,20 @@ RSpec.describe AutocompleteController, feature_category: :groups_and_projects do
       let(:user) { project.first_owner }
       let!(:expected_results) { [[project.id, 'Project']] }
 
-      context "while searching for a project by namespace" do
+      context "when searching for a project by namespace" do
         let(:search) { user.namespace.path }
 
         include_examples 'has expected results'
       end
 
-      context "while searching for a project by path" do
+      context "when searching for a project by path" do
         let(:search) { project.path }
 
         include_examples 'has expected results'
       end
     end
 
-    context 'while searching for nothing' do
+    context 'when searching for nothing' do
       let(:search) { nil }
       let(:expected_results) { [] }
 
@@ -278,7 +329,7 @@ RSpec.describe AutocompleteController, feature_category: :groups_and_projects do
     end
   end
 
-  context 'GET namespace_routes', feature_category: :groups_and_projects do
+  context 'for GET namespace_routes', feature_category: :groups_and_projects do
     let_it_be(:groups) { create_list(:group, 3, :private) }
     let_it_be(:users) { create_list(:user, 3) }
 
@@ -331,7 +382,7 @@ RSpec.describe AutocompleteController, feature_category: :groups_and_projects do
     context 'as a user' do
       let(:search) { user.namespace.path }
 
-      context "while searching for a namespace by path" do
+      context "when searching for a namespace by path" do
         let!(:expected_results) { [[user.namespace.id, 'Namespace']] }
 
         include_examples 'has expected results'
@@ -348,14 +399,14 @@ RSpec.describe AutocompleteController, feature_category: :groups_and_projects do
       let(:search) { groups.first.path }
       let(:user) { group_developer }
 
-      context "while searching for a namespace by path" do
+      context "when searching for a namespace by path" do
         let!(:expected_results) { [[groups.first.id, 'Namespace']] }
 
         include_examples 'has expected results'
       end
     end
 
-    context 'while searching for nothing' do
+    context 'when searching for nothing' do
       let(:search) { nil }
       let(:expected_results) { [] }
 

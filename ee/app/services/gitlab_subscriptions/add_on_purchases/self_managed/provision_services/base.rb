@@ -28,7 +28,11 @@ module GitlabSubscriptions
           private
 
           def license_has_add_on?
-            !!current_license&.cloud_license? && quantity.to_i > 0
+            license_type_supported? && quantity.to_i > 0
+          end
+
+          def license_type_supported?
+            !!current_license&.cloud_license?
           end
 
           def add_on_purchase

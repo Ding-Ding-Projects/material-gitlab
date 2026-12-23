@@ -51,27 +51,29 @@ module Security
         profile.scan_profile_triggers.create!(
           namespace: profile.namespace,
           trigger_type: trigger_params[:trigger_type],
-          configuration: build_configuration(profile, trigger_params[:configuration])
+          configuration: build_configuration(profile, trigger_params)
         )
       end
 
-      def build_configuration(profile, config_input)
-        values = configuration_values(config_input)
+      def build_configuration(profile, trigger_params)
+        trigger_type = trigger_params[:trigger_type]
+        values = configuration_values(profile, trigger_params[:configuration], trigger_type)
         return if values.blank?
 
         Security::ScanProfiles::Configuration.create!(
           scan_profile: profile,
           namespace: profile.namespace,
-          configuration: values
+          configuration: values,
+          trigger_type: trigger_type
         )
       end
 
-      def configuration_values(config_input)
+      def configuration_values(profile, config_input, trigger_type)
         return if config_input.blank?
         return config_input unless params[:strip_defaults]
 
         Security::ScanProfiles::Configuration.strip_defaults(
-          config_input, Security::ScanProfiles::Configuration.defaults_for(params[:scan_type])
+          config_input, Security::ScanProfiles::Configuration.defaults_for(profile.scan_type, trigger_type)
         )
       end
 
@@ -85,6 +87,7 @@ module Security
           target: profile,
           message: "Created security scan profile '#{profile.name}'",
           additional_details: {
+            organization_id: profile.namespace.organization_id,
             profile_id: profile.id,
             scan_type: profile.scan_type,
             trigger_types: profile.scan_profile_triggers.map(&:trigger_type)

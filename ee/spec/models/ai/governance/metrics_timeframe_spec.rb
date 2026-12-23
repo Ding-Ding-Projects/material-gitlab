@@ -14,6 +14,7 @@ RSpec.describe Ai::Governance::MetricsTimeframe, feature_category: :compliance_m
       expect(timeframe.to).to eq(Time.utc(2026, 7, 3, 15, 30))
       expect(timeframe.from).to eq(Time.utc(2026, 6, 26))
       expect(timeframe.previous_from).to eq(Time.utc(2026, 6, 19))
+      expect(timeframe.lookback_from).to eq(Time.utc(2026, 5, 27))
       expect(timeframe.step).to eq(1.day)
       expect(timeframe).not_to be_hourly
     end
@@ -30,6 +31,7 @@ RSpec.describe Ai::Governance::MetricsTimeframe, feature_category: :compliance_m
 
     it 'spans 24 hours with hourly buckets', :aggregate_failures do
       expect(timeframe.from).to eq(Time.utc(2026, 7, 2, 15))
+      expect(timeframe.lookback_from).to eq(Time.utc(2026, 6, 2, 15))
       expect(timeframe.step).to eq(1.hour)
       expect(timeframe).to be_hourly
       expect(timeframe.bucket_starts.size).to eq(25)
@@ -42,6 +44,7 @@ RSpec.describe Ai::Governance::MetricsTimeframe, feature_category: :compliance_m
     it 'spans 30 days with daily buckets', :aggregate_failures do
       expect(timeframe.from).to eq(Time.utc(2026, 6, 3))
       expect(timeframe.previous_from).to eq(Time.utc(2026, 5, 4))
+      expect(timeframe.lookback_from).to eq(Time.utc(2026, 5, 4))
       expect(timeframe.step).to eq(1.day)
       expect(timeframe).not_to be_hourly
       expect(timeframe.bucket_starts.size).to eq(31)

@@ -119,6 +119,24 @@ RSpec.describe 'Query.project(fullPath).securityPolicies.testRuns', feature_cate
     end
   end
 
+  context 'with a fine-grained token' do
+    it_behaves_like 'authorizing granular token permissions for GraphQL',
+      [:read_project, :read_security_policy, :read_policy_schedule_test_run] do
+      let(:boundary_object) { project }
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }, variables: variables) }
+    end
+
+    it 'returns the test runs of the schedule policy', :aggregate_failures do
+      pat = create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(project),
+        permissions: %w[read_project read_security_policy])
+
+      post_graphql(query, token: { personal_access_token: pat }, variables: variables)
+
+      expect(graphql_errors).to be_nil
+      expect(test_runs_data).to contain_exactly(hash_including('id' => test_run.to_global_id.to_s))
+    end
+  end
+
   context 'when querying through a namespace' do
     let_it_be(:namespace_configuration) do
       create(:security_orchestration_policy_configuration,

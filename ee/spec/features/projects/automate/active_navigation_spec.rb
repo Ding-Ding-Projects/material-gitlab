@@ -11,6 +11,7 @@ RSpec.describe 'Automate sidebar active navigation', :js, feature_category: :wor
   end
 
   before do
+    stub_feature_flags(ai_catalog_unified_views: false)
     sign_in(user)
 
     # Rendering the page checks usage billing against CustomersDot.
@@ -28,6 +29,20 @@ RSpec.describe 'Automate sidebar active navigation', :js, feature_category: :wor
 
     within '#super-sidebar' do
       expect(page).to have_css('a.selected[href$="/-/automate/agents"]')
+    end
+  end
+
+  context 'when ai_catalog_unified_views feature flag is enabled' do
+    before do
+      stub_feature_flags(ai_catalog_unified_views: true)
+    end
+
+    it 'marks the AI Catalog sidebar item as active on initial load of a catalog item page' do
+      visit project_automate_agents_path(project)
+
+      within '#super-sidebar' do
+        expect(page).to have_css('a.selected[href$="/-/automate"]')
+      end
     end
   end
 end

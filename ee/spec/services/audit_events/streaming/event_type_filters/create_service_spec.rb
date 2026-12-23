@@ -21,7 +21,7 @@ RSpec.describe AuditEvents::Streaming::EventTypeFilters::CreateService, feature_
     context 'when event type filter is not already present' do
       shared_examples 'creates event filter' do
         it 'creates event type filter', :aggregate_failures do
-          expect { subject }.to change { destination.event_type_filters.count }.by 1
+          expect { response }.to change { destination.event_type_filters.count }.by 1
 
           expect(destination.event_type_filters.last.audit_event_type).to eq(event_type_filters.first)
           expect(response).to be_success
@@ -40,7 +40,7 @@ RSpec.describe AuditEvents::Streaming::EventTypeFilters::CreateService, feature_
           expect(::Gitlab::Audit::Auditor).to receive(:audit).with(audit_context)
                                                              .and_call_original
 
-          expect { subject }.to change { AuditEventReader.count }.by(1)
+          expect { response }.to change { AuditEventReader.count }.by(1)
         end
       end
 
@@ -69,12 +69,12 @@ RSpec.describe AuditEvents::Streaming::EventTypeFilters::CreateService, feature_
       end
 
       it 'returns error message', :aggregate_failures do
-        expect { subject }.not_to change { destination.event_type_filters.count }
+        expect { response }.not_to change { destination.event_type_filters.count }
         expect(response.errors).to match_array([expected_error])
       end
 
       it 'does not create audit event' do
-        expect { subject }.not_to change { AuditEventReader.count }
+        expect { response }.not_to change { AuditEventReader.count }
       end
     end
 

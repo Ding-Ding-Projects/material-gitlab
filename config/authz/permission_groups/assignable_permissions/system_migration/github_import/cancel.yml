@@ -2,6 +2,8 @@
 name: cancel_github_import
 description: Grants the ability to cancel GitHub project imports
 deprecated: true
+replaced_by:
+  - cancel_import
 boundaries:
   - user
 available_for:

@@ -12,18 +12,13 @@ module EE
           super
 
           insert_menu_before(
-            ::Sidebars::Admin::Menus::DeployKeysMenu,
+            ::Sidebars::Admin::Menus::LabelsMenu,
             ::Sidebars::Admin::Menus::PushRulesMenu.new(context)
           )
 
           insert_menu_before(
-            ::Sidebars::Admin::Menus::DeployKeysMenu,
-            ::Sidebars::Admin::Menus::GeoMenu.new(context)
-          )
-
-          insert_menu_before(
             ::Sidebars::Admin::Menus::LabelsMenu,
-            ::Sidebars::Admin::Menus::CredentialsMenu.new(context)
+            ::Sidebars::Admin::Menus::GeoMenu.new(context)
           )
 
           insert_menu_after(
@@ -39,7 +34,7 @@ module EE
         private
 
         def insert_gitlab_duo_menu
-          return unless License.current&.paid? || GitlabSubscriptions::Duo.active_self_managed_gitlab_credits?
+          return unless License.current&.paid? || ::GitlabSubscriptions::Duo.active_self_managed_gitlab_credits?
           return if ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
 
           insert_menu_after(
@@ -58,7 +53,7 @@ module EE
         end
 
         def insert_orbit_menu
-          return unless ::Ability.allowed?(context.current_user, :read_admin_knowledge_graph_settings)
+          return unless ::Ability.allowed?(context.current_user, :read_knowledge_graph_setting)
 
           insert_menu_after(
             ::Sidebars::Admin::Menus::DuoSettingsMenu,

@@ -2,11 +2,9 @@
 
 require 'spec_helper'
 
-# NOTE: This spec cannot use let_it_be because, because that doesn't work when using the `custom_repo` trait of
-#       the project factory and subsequently modifying it, because it's a real on-disk repo at `tmp/tests/gitlab-test/`,
-#       and any changes made to it are not reverted by let it be (even with reload). This means we also cannot use
-#       these `let` declarations in a `before` context, so any mocking of them must occur in the examples themselves.
-# NOTE: The fixture setup in this spec is complex, so we use let instead of let_it_be, so it's easier to reason about
+# NOTE: This spec cannot use let_it_be: with the `custom_repo` trait the repo is on disk and changes to it aren't
+#       reverted. So these `let`s can't be used in `before` hooks; mock them in the examples instead.
+#       The fixture setup is also complex, so plain `let` is easier to reason about.
 # noinspection RubyResolve - https://handbook.gitlab.com/handbook/tools-and-tips/editors-and-ides/jetbrains-ides/tracked-jetbrains-issues/#ruby-31542
 RSpec.describe ::RemoteDevelopment::WorkspaceOperations::Create::Main, :freeze_time, feature_category: :workspaces do
   include_context 'with remote development shared fixtures'
@@ -139,10 +137,9 @@ RSpec.describe ::RemoteDevelopment::WorkspaceOperations::Create::Main, :freeze_t
     end
 
     context 'when devfile is valid' do
-      # NOTE: The PaperTrail version value on workspaces_agent_config.versions.size is `2` on the created record. This
-      #       is because the record is created by FactoryBot, then re-saved by Updater class in factory after(:create).
-      #       This seems to be unavoidable due to the way PaperTrail works and the hooks that FactoryBot provides.
-      #       See corresponding comment in `workspaces_agent_configs.rb` factory.
+      # NOTE: The PaperTrail version is `2` because the factory creates the record, then re-saves it via the
+      #       Updater in `after(:create)`. This is unavoidable with PaperTrail and FactoryBot hooks.
+      #       See the comment in the `workspaces_agent_configs.rb` factory.
       let(:expected_workspaces_agent_config_version) { 2 }
 
       it 'creates a new workspace and returns success', :aggregate_failures do

@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 class ResourceIterationEvent < ResourceTimeboxEvent
-  include EachBatch
-
   belongs_to :iteration
   belongs_to :namespace
   belongs_to :triggered_by_work_item, class_name: 'WorkItem', foreign_key: 'triggered_by_id', optional: true,

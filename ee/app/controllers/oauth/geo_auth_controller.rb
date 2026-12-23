@@ -10,7 +10,7 @@ class Oauth::GeoAuthController < BaseActionController
       return
     end
 
-    redirect_to oauth.authorize_url(redirect_uri: oauth_geo_callback_url, state: params[:state])
+    redirect_to oauth.authorize_url(redirect_uri: oauth_geo_callback_url, state: permitted_params[:state])
   end
 
   def callback
@@ -19,7 +19,7 @@ class Oauth::GeoAuthController < BaseActionController
       return
     end
 
-    token = oauth.get_token(params[:code], redirect_uri: oauth_geo_callback_url)
+    token = oauth.get_token(permitted_params[:code], redirect_uri: oauth_geo_callback_url)
     user  = user_from_oauth_token(token)
 
     if user && bypass_sign_in(user)
@@ -30,7 +30,7 @@ class Oauth::GeoAuthController < BaseActionController
   end
 
   def logout
-    token = Gitlab::Geo::Oauth::LogoutToken.new(current_user, params[:state])
+    token = Gitlab::Geo::Oauth::LogoutToken.new(current_user, permitted_params[:state])
 
     if token.valid?
       sign_out current_user
@@ -42,6 +42,10 @@ class Oauth::GeoAuthController < BaseActionController
 
   private
 
+  def permitted_params
+    params.permit(:code, :state)
+  end
+
   def oauth
     @oauth ||= Gitlab::Geo::Oauth::Session.new
   end
@@ -52,7 +56,7 @@ class Oauth::GeoAuthController < BaseActionController
   end
 
   def login_state
-    Gitlab::Geo::Oauth::LoginState.from_state(params[:state])
+    Gitlab::Geo::Oauth::LoginState.from_state(permitted_params[:state])
   end
 
   def after_sign_in_with_gitlab(token)

@@ -5,13 +5,10 @@ module Types
     module Cd
       class Application < BasePermissionType
         graphql_name 'CdApplicationPermissions'
+        feature_category :continuous_delivery
         description 'Check permissions for the current user on a continuous deployment application.'
 
-        # This type is only reachable via CdApplication.userPermissions, and
-        # CdApplicationType already declares its own authorize_granular_token
-        # (permissions: :read_cd_application), so resolving this type always
-        # requires that authorization first.
-        authorize_granular_token skip_reason: :parent_authorizes
+        authorize_granular_token parent_authorizes: :read_cd_application
 
         abilities :read_cd_application,
           :update_cd_application,

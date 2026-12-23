@@ -6,18 +6,26 @@ module EE
       extend ActiveSupport::Concern
 
       prepended do
+        helpers ::GitlabSubscriptions::BilledUsersScanRateLimit
+
         params do
-          requires :id, type: String, desc: 'The ID of a group'
+          requires :id, type: String, desc: 'ID or URL-encoded path of the group.'
         end
         resource :groups, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
           desc 'Set override flag for a member of a group' do
             detail 'Sets the override flag for a member of a group. By default, the access level of LDAP group ' \
               'members is set to the value specified by LDAP through Group Sync.'
             success ::API::Entities::Member
+            failure [
+              { code: 400, message: 'Bad request' },
+              { code: 401, message: 'Unauthorized' },
+              { code: 403, message: 'Forbidden' },
+              { code: 404, message: 'Not found' }
+            ]
             tags ['members']
           end
           params do
-            requires :user_id, type: Integer, desc: 'The user ID of the member'
+            requires :user_id, type: Integer, desc: 'ID of the user.'
           end
           route_setting :authorization, permissions: :create_ldap_member_override, boundary_type: :group
           post ":id/members/:user_id/override", feature_category: :user_management do
@@ -38,12 +46,19 @@ module EE
           end
 
           desc 'Remove an LDAP access level override' do
-            detail 'Removes an LDAP access level override for a member of a group.'
+            detail 'Removes an LDAP access level override for a member of a group. Sets the override flag to `false` ' \
+              'and allows LDAP Group Sync to reset the access level to the LDAP-prescribed value.'
             success ::API::Entities::Member
+            failure [
+              { code: 400, message: 'Bad request' },
+              { code: 401, message: 'Unauthorized' },
+              { code: 403, message: 'Forbidden' },
+              { code: 404, message: 'Not found' }
+            ]
             tags ['members']
           end
           params do
-            requires :user_id, type: Integer, desc: 'The user ID of the member'
+            requires :user_id, type: Integer, desc: 'ID of the user.'
           end
           route_setting :authorization, permissions: :delete_ldap_member_override, boundary_type: :group
           delete ":id/members/:user_id/override", feature_category: :user_management do
@@ -65,10 +80,17 @@ module EE
 
           desc 'Approve a group member' do
             detail 'Approves a specified pending user for a top-level group and any subgroups or projects.'
+            success code: 204
+            failure [
+              { code: 400, message: 'Bad request' },
+              { code: 401, message: 'Unauthorized' },
+              { code: 403, message: 'Forbidden' },
+              { code: 404, message: 'Not found' }
+            ]
             tags ['members']
           end
           params do
-            requires :member_id, type: Integer, desc: 'The ID of the member requiring approval'
+            requires :member_id, type: Integer, desc: 'ID of the member.'
           end
           route_setting :authorization, permissions: :approve_member, boundary_type: :group
           put ':id/members/:member_id/approve', feature_category: :groups_and_projects do
@@ -77,7 +99,7 @@ module EE
 
             not_found! unless member
             bad_request! unless group.root?
-            bad_request! unless can?(current_user, :activate_group_member, group)
+            bad_request! unless Ability.allowed?(current_user, :activate_group_member, group)
 
             result =
               if member.invite?
@@ -95,6 +117,13 @@ module EE
 
           desc 'Approve all pending group members' do
             detail 'Approves all pending users for a specified top-level group and any subgroups or projects.'
+            success code: 204
+            failure [
+              { code: 400, message: 'Bad request' },
+              { code: 401, message: 'Unauthorized' },
+              { code: 403, message: 'Forbidden' },
+              { code: 404, message: 'Not found' }
+            ]
             tags ['members']
           end
           route_setting :authorization, permissions: :approve_member, boundary_type: :group
@@ -102,7 +131,7 @@ module EE
             group = find_group!(params[:id])
 
             bad_request! unless group.root?
-            bad_request! unless can?(current_user, :activate_group_member, group)
+            bad_request! unless Ability.allowed?(current_user, :activate_group_member, group)
 
             result = ::Members::ActivateService.for_group(group).execute(current_user: current_user)
 
@@ -116,7 +145,17 @@ module EE
           desc 'List all pending group members' do
             detail 'Lists all members in an `awaiting` state and those who are invited but do not have a GitLab ' \
               'account for a specified group and any subgroups and projects. This operation works on top-level ' \
-              'groups only. It does not work on subgroups.'
+              'groups only. It does not work on subgroups. You must have permission to administer members of the ' \
+              'group. For an invited user who has not signed up for a GitLab account yet, the invited email ' \
+              'address is returned.'
+            success ::API::Entities::PendingMember
+            failure [
+              { code: 400, message: 'Bad request' },
+              { code: 401, message: 'Unauthorized' },
+              { code: 403, message: 'Forbidden' },
+              { code: 404, message: 'Not found' }
+            ]
+            is_array true
             tags ['members']
           end
           params do
@@ -127,7 +166,7 @@ module EE
             group = find_group!(params[:id])
 
             bad_request! unless group.root?
-            bad_request! unless can?(current_user, :admin_group_member, group)
+            bad_request! unless Ability.allowed?(current_user, :read_group_member_invite, group)
 
             members = ::Member.distinct_awaiting_or_invited_for_group(group)
 
@@ -136,14 +175,28 @@ module EE
 
           desc 'List all billable group members' do
             detail 'Lists all billable members of a specified top-level group. Includes members in any subgroups or ' \
-              'projects. You must have the Owner role for the group.'
-            success ::API::Entities::Member
+              'projects. You must have the Owner role for the group. By default, this endpoint is rate-limited to ' \
+              '500 requests every minute, 2,500 every hour, and 20,000 every day for each user in each top-level ' \
+              'group. The limit is shared with other requests that calculate billable users. Administrators can ' \
+              'change the limits with the `billed_users_scan_per_minute_limit`, `billed_users_scan_per_hour_limit`, ' \
+              'and `billed_users_scan_per_day_limit` application settings. Exceeding the limit returns ' \
+              '`429 Too Many Requests` when the `enforce_billed_users_scan_rate_limits` feature flag is enabled. ' \
+              'The flag is disabled by default, and requests over the limit are then logged but not blocked.'
+            success ::API::Entities::BillableMember
+            failure [
+              { code: 400, message: 'Bad request' },
+              { code: 401, message: 'Unauthorized' },
+              { code: 403, message: 'Forbidden' },
+              { code: 404, message: 'Not found' },
+              { code: 429, message: 'Too many requests' }
+            ]
+            is_array true
             tags ['groups']
           end
           params do
             use :pagination
-            optional :search, type: String, desc: 'The exact name of the subscribed member'
-            optional :sort, type: String, desc: 'The sorting option', values: Helpers::MembersHelpers.member_sort_options
+            optional :search, type: String, desc: 'Query string to search for group members by name, username, or public email.'
+            optional :sort, type: String, desc: 'Sort results by the specified field and direction.', values: Helpers::MembersHelpers.member_sort_options
           end
           route_setting :authorization, permissions: :read_billable_member, boundary_type: :group
           get ":id/billable_members", feature_category: :seat_cost_management do
@@ -151,6 +204,8 @@ module EE
 
             bad_request!(nil) if group.subgroup?
             bad_request!(nil) unless ::Ability.allowed?(current_user, :read_billable_member, group)
+
+            check_billed_users_scan_rate_limit!(group)
 
             sorting = params[:sort] || 'id_asc'
 
@@ -171,12 +226,22 @@ module EE
           end
 
           desc 'Update group membership state for a user' do
-            detail 'Updates the membership state for a specified user in a group.'
+            detail 'Updates the membership state for a specified user in a group. When a user is over the free user ' \
+              'limit, changing their membership state to `awaiting` or `active` can allow them to access the group ' \
+              'or project. The change is applied to all subgroups and projects.'
+            success code: 200
+            failure [
+              { code: 400, message: 'Bad request' },
+              { code: 401, message: 'Unauthorized' },
+              { code: 403, message: 'Forbidden' },
+              { code: 404, message: 'Not found' },
+              { code: 422, message: 'Unprocessable entity' }
+            ]
             tags %w[members]
           end
           params do
-            requires :user_id, type: Integer, desc: 'The user ID of the user'
-            requires :state, type: String, values: %w[awaiting active], desc: 'The new state for the memberships of the user'
+            requires :user_id, type: Integer, desc: 'ID of the user.'
+            requires :state, type: String, values: %w[awaiting active], desc: 'New state for the member.'
           end
           route_setting :authorization, permissions: :toggle_state_member, boundary_type: :group
           put ":id/members/:user_id/state", feature_category: :user_management do
@@ -186,7 +251,7 @@ module EE
             group = find_group(params[:id])
             not_found!('Group') unless group
             bad_request! unless group.root?
-            bad_request! unless can?(current_user, :admin_group_member, group)
+            bad_request! unless Ability.allowed?(current_user, :activate_group_member, group)
 
             result =
               if params[:state] == 'active'
@@ -203,20 +268,29 @@ module EE
           end
 
           desc 'List all memberships for a billable group member' do
-            detail 'Lists all memberships for a specified billable member of a group. The response represents only ' \
-              'direct memberships. Inherited memberships are not included.'
+            detail 'Lists all projects and groups that a specified billable member of a group is a member of. Only ' \
+              'projects and groups in the group hierarchy are included. The response represents only direct ' \
+              'memberships. Inherited memberships are not included. This operation works on top-level groups only. ' \
+              'It does not work on subgroups. You must have permission to administer members of the group.'
             success ::API::Entities::BillableMembership
+            failure [
+              { code: 400, message: 'Bad request' },
+              { code: 401, message: 'Unauthorized' },
+              { code: 403, message: 'Forbidden' },
+              { code: 404, message: 'Not found' }
+            ]
+            is_array true
             tags %w[members]
           end
           params do
-            requires :user_id, type: Integer, desc: 'The user ID of the member'
+            requires :user_id, type: Integer, desc: 'ID of the user.'
             use :pagination
           end
           route_setting :authorization, permissions: :read_billable_member, boundary_type: :group
           get ":id/billable_members/:user_id/memberships", feature_category: :seat_cost_management do
             group = find_group!(params[:id])
 
-            bad_request! unless can?(current_user, :admin_group_member, group)
+            bad_request! unless Ability.allowed?(current_user, :read_billable_member, group)
             bad_request! if group.subgroup?
 
             user = ::User.find(params[:user_id])
@@ -229,20 +303,29 @@ module EE
           end
 
           desc 'List all indirect memberships for a billable group member' do
-            detail 'Lists all indirect memberships for a billable member of a group. This operation works on ' \
-              'top-level groups only. It does not work on subgroups.'
+            detail 'Lists all indirect memberships for a billable member of a group. Indirect memberships are the ' \
+              'projects and groups that the user is a member of and that were invited to the requested top-level ' \
+              'group. This operation works on top-level groups only. It does not work on subgroups. You must have ' \
+              'permission to administer members of the group. This feature was introduced in GitLab 16.11.'
             success ::API::Entities::BillableMembership
+            failure [
+              { code: 400, message: 'Bad request' },
+              { code: 401, message: 'Unauthorized' },
+              { code: 403, message: 'Forbidden' },
+              { code: 404, message: 'Not found' }
+            ]
+            is_array true
             tags %w[members]
           end
           params do
-            requires :user_id, type: Integer, desc: 'The user ID of the member'
+            requires :user_id, type: Integer, desc: 'ID of the user.'
             use :pagination
           end
           route_setting :authorization, permissions: :read_billable_member, boundary_type: :group
           get ":id/billable_members/:user_id/indirect", feature_category: :seat_cost_management do
             group = find_group!(params[:id])
 
-            bad_request! unless can?(current_user, :admin_group_member, group)
+            bad_request! unless Ability.allowed?(current_user, :read_billable_member, group)
             bad_request! if group.subgroup?
 
             user = ::User.find(params[:user_id])
@@ -264,16 +347,29 @@ module EE
           desc 'Remove a billable member from a group' do
             detail 'Removes a specified billable member from a group and its subgroups and projects. The user does ' \
               'not need to be a group member to qualify for removal. For example, if the user was added directly to ' \
-              'a project in the group, you can still remove them using this operation.'
+              'a project in the group, you can still remove them using this operation. Removal is asynchronous and ' \
+              'completes in a few minutes. By default, this endpoint is rate-limited to 60 requests every minute ' \
+              'for each user in each group. Requests over the limit return `429 Too Many Requests`, and the user is ' \
+              'not scheduled for removal. To remove the remaining users, wait for the time in the `Retry-After` ' \
+              'header, then retry only the requests that returned `429`.'
             success code: 204, message: 'Resource deleted'
+            failure [
+              { code: 400, message: 'Bad request' },
+              { code: 401, message: 'Unauthorized' },
+              { code: 403, message: 'Forbidden' },
+              { code: 404, message: 'Not found' },
+              { code: 429, message: 'Too many requests' }
+            ]
             tags %w[members]
           end
           params do
-            requires :user_id, type: Integer, desc: 'The user ID of the member'
+            requires :user_id, type: Integer, desc: 'ID of the user.'
           end
           route_setting :authorization, permissions: :delete_billable_member, boundary_type: :group
           delete ":id/billable_members/:user_id", feature_category: :seat_cost_management do
             group = find_group!(params[:id])
+
+            check_rate_limit!(:members_delete, scope: { group: group, user: current_user })
 
             result = ::Members::ScheduleDeletionService.new(group, params[:user_id], current_user).execute
 

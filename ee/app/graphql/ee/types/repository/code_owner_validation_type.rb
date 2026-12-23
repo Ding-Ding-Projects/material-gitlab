@@ -7,6 +7,8 @@ module EE
       class CodeOwnerValidationType < ::Types::BaseObject
         graphql_name 'RepositoryCodeownerValidation'
 
+        authorize_granular_token parent_authorizes: :read_code
+
         field :total, GraphQL::Types::Int,
           null: false,
           description: 'Total number of validation error in the file.'

@@ -1,7 +1,7 @@
 ---
 stage: Data Access
 group: Database Operations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Set up PostgreSQL replication and automated failover for Linux package installations using Patroni, PgBouncer, and Consul.
 title: PostgreSQL replication and failover for Linux package installations
 ---
@@ -90,7 +90,7 @@ to avoid the network becoming a single point of failure.
 Each database node runs four services:
 
 - `PostgreSQL`: The database itself.
-- `Patroni`: Communicates with other Patroni services in the cluster and handles failover when issues with the leader server occurs. The failover procedure consists of:
+- `Patroni`: Communicates with other Patroni services in the cluster and handles failover when issues with the leader server occur. The failover procedure consists of:
   - Selecting a new leader for the cluster.
   - Promoting the new node to leader.
   - Instructing remaining servers to follow the new leader node.
@@ -99,7 +99,7 @@ Each database node runs four services:
 
 ### Consul server node
 
-The Consul server node runs the Consul server service. These nodes must have reached the quorum and elected a leader before Patroni cluster bootstrap; otherwise, database nodes wait until such Consul leader is elected.
+The Consul server node runs the Consul server service. These nodes must have reached the quorum and elected a leader before Patroni cluster bootstrap; otherwise, database nodes wait until such a Consul leader is elected.
 
 ### PgBouncer node
 
@@ -133,8 +133,8 @@ For read queries against data that haven't been recently changed and are up to d
 #### Replication
 
 - Patroni actively manages the running PostgreSQL processes and configuration.
-- PostgreSQL secondaries connect to the primary database servers [PostgreSQL default port](../package_information/defaults.md)
-- Consul servers and agents connect to each others [Consul default ports](../package_information/defaults.md)
+- PostgreSQL secondaries connect to the primary database server's [PostgreSQL default port](../package_information/defaults.md)
+- Consul servers and agents connect to each other's [Consul default ports](../package_information/defaults.md)
 
 ## Setting it up
 
@@ -246,6 +246,62 @@ Make sure you install the necessary dependencies from step 1,
 add GitLab package repository from step 2.
 When installing the GitLab package, do not supply `EXTERNAL_URL` value.
 
+All nodes in a Patroni cluster must run the same PostgreSQL major version.
+When you add a node to an existing cluster, set `postgresql['version']` to the major version of the
+existing cluster before the first reconfigure. If you don't, the node uses the default version for
+fresh installs, which can be newer. When this happens, the node fails to start:
+
+- `gitlab-ctl patroni members` shows it as `start failed`.
+- `/var/log/gitlab/patroni/current` contains `FATAL:  database files are incompatible with server`.
+
+To fix this problem, rebuild the new node with the version of the cluster.
+The other nodes keep running, so you don't need to reset the Patroni state in Consul.
+
+> [!warning]
+> The following steps delete the PostgreSQL data on the node where you run them.
+> Run them only on the node that failed to start.
+
+1. Stop Patroni, and confirm that no PostgreSQL processes are running.
+   The `pgrep` command must return no output:
+
+   ```shell
+   sudo gitlab-ctl stop patroni
+   pgrep -a -x postgres
+   ```
+
+1. Delete the data directory:
+
+   ```shell
+   sudo rm -rf /var/opt/gitlab/postgresql/data
+   ```
+
+1. Edit `/etc/gitlab/gitlab.rb`, and set `postgresql['version']` to the major version of the cluster.
+   For example:
+
+   ```ruby
+   postgresql['version'] = 17
+   ```
+
+1. Reconfigure GitLab, and start Patroni:
+
+   ```shell
+   sudo gitlab-ctl reconfigure
+   sudo gitlab-ctl start patroni
+   ```
+
+1. Check that the node is listed as a `Replica` with the state `streaming`:
+
+   ```shell
+   sudo gitlab-ctl patroni members
+   ```
+
+If you use Geo, the nodes of a standby cluster must also run the PostgreSQL version of the primary site.
+For more information, see
+[configure a standby cluster on the secondary site](../geo/setup/database.md#step-4-configure-a-standby-cluster-on-the-secondary-site).
+
+For more information about pinning, see
+[pin the packaged PostgreSQL version](https://docs.gitlab.com/omnibus/settings/database/#pin-the-packaged-postgresql-version-fresh-installs-only).
+
 ### Configuring the Database nodes
 
 1. Make sure to [configure the Consul nodes](../consul.md).
@@ -300,9 +356,6 @@ patroni['postgresql']['max_replication_slots'] = X
 # This is used to prevent replication from using up all of the
 # available database connections.
 patroni['postgresql']['max_wal_senders'] = X+1
-
-# Replace XXX.XXX.XXX.XXX/YY with Network Addresses for your other patroni nodes
-patroni['allowlist'] = %w(XXX.XXX.XXX.XXX/YY 127.0.0.1/32)
 
 # Replace XXX.XXX.XXX.XXX/YY with Network Address
 postgresql['trust_auth_cidr_addresses'] = %w(XXX.XXX.XXX.XXX/YY 127.0.0.1/32)
@@ -564,7 +617,7 @@ gitlab-rake gitlab:db:configure
 
 ### Backups
 
-Do not backup or restore GitLab through a PgBouncer connection: this causes a GitLab outage.
+Do not back up or restore GitLab through a PgBouncer connection: this causes a GitLab outage.
 
 [Read more about this and how to reconfigure backups](../backup_restore/backup_gitlab.md#back-up-and-restore-for-installations-using-pgbouncer).
 
@@ -679,7 +732,6 @@ patroni['password'] = 'PATRONI_API_PASSWORD'
 patroni['postgresql']['max_replication_slots'] = 6
 patroni['postgresql']['max_wal_senders'] = 7
 
-patroni['allowlist'] = = %w(10.6.0.0/16 127.0.0.1/32)
 postgresql['trust_auth_cidr_addresses'] = %w(10.6.0.0/16 127.0.0.1/32)
 
 # Local PgBouncer service for Database Load Balancing
@@ -727,14 +779,14 @@ After deploying the configuration follow these steps:
 
 ## Patroni
 
-Patroni is an opinionated solution for PostgreSQL high-availability. It takes the control of PostgreSQL, overrides its configuration, and manages its lifecycle (start, stop, restart). Patroni is the only option for PostgreSQL 12+ clustering and for cascading replication for Geo deployments.
+Patroni is an opinionated solution for PostgreSQL high-availability. It takes control of PostgreSQL, overrides its configuration, and manages its lifecycle (start, stop, restart). Patroni is the only supported option for PostgreSQL clustering and for cascading replication for Geo deployments.
 
 The fundamental [architecture](#example-recommended-setup-manual-steps) does not change for Patroni.
-You do not need any special consideration for Patroni while provisioning your database nodes. Patroni heavily relies on Consul to store the state of the cluster and elect a leader. Any failure in Consul cluster and its leader election propagates to the Patroni cluster as well.
+You do not need any special consideration for Patroni while provisioning your database nodes. Patroni heavily relies on Consul to store the state of the cluster and elect a leader. Any failure in the Consul cluster and its leader election propagates to the Patroni cluster as well.
 
 Patroni monitors the cluster and handles any failover. When the primary node fails, it works with Consul to notify PgBouncer. On failure, Patroni handles the transitioning of the old primary to a replica and rejoins it to the cluster automatically.
 
-With Patroni, the connection flow is slightly different. Patroni on each node connects to Consul agent to join the cluster. Only after this point it decides if the node is the primary or a replica. Based on this decision, it configures and starts PostgreSQL which it communicates with directly over a Unix socket. This means that if the Consul cluster is not functional or does not have a leader, Patroni and by extension PostgreSQL does not start. Patroni also exposes a REST API which can be accessed via its [default port](../package_information/defaults.md)
+With Patroni, the connection flow is slightly different. Patroni on each node connects to Consul agent to join the cluster. Only after this point it decides if the node is the primary or a replica. Based on this decision, it configures and starts PostgreSQL which it communicates with directly over a Unix socket. This means that if the Consul cluster is not functional or does not have a leader, Patroni and by extension PostgreSQL do not start. Patroni also exposes a REST API which can be accessed via its [default port](../package_information/defaults.md)
 on each node.
 
 ### Check replication status
@@ -742,14 +794,17 @@ on each node.
 Run `gitlab-ctl patroni members` to query Patroni for a summary of the cluster status:
 
 ```plaintext
-+ Cluster: postgresql-ha (6970678148837286213) ------+---------+---------+----+-----------+
-| Member                              | Host         | Role    | State   | TL | Lag in MB |
-+-------------------------------------+--------------+---------+---------+----+-----------+
-| gitlab-database-1.example.com       | 172.18.0.111 | Replica | running |  5 |         0 |
-| gitlab-database-2.example.com       | 172.18.0.112 | Replica | running |  5 |       100 |
-| gitlab-database-3.example.com       | 172.18.0.113 | Leader  | running |  5 |           |
-+-------------------------------------+--------------+---------+---------+----+-----------+
++ Cluster: postgresql-ha (6970678148837286213) ------+---------+-----------+----+-----------+
+| Member                              | Host         | Role    | State     | TL | Lag in MB |
++-------------------------------------+--------------+---------+-----------+----+-----------+
+| gitlab-database-1.example.com       | 172.18.0.111 | Replica | streaming |  5 |         0 |
+| gitlab-database-2.example.com       | 172.18.0.112 | Replica | streaming |  5 |       100 |
+| gitlab-database-3.example.com       | 172.18.0.113 | Leader  | running   |  5 |           |
++-------------------------------------+--------------+---------+-----------+----+-----------+
 ```
+
+The leader reports `running`.
+A healthy replica reports `streaming`, or `in archive recovery` when it replays from the WAL archive.
 
 To verify the status of replication:
 
@@ -802,7 +857,7 @@ If a replica is not in sync, `gitlab-ctl patroni members` indicates the volume
 of missing data, and the `lag` fields indicate the elapsed time.
 
 Read more about the data returned by the leader
-[in the PostgreSQL documentation](https://www.postgresql.org/docs/16/monitoring-stats.html#PG-STAT-REPLICATION-VIEW),
+[in the PostgreSQL documentation](https://www.postgresql.org/docs/17/monitoring-stats.html#PG-STAT-REPLICATION-VIEW),
 including other values for the `state` field.
 
 The replicas should return:
@@ -826,7 +881,7 @@ conninfo              | user=gitlab_replicator host=172.18.0.113 port=5432 appli
 ```
 
 Read more about the data returned by the replica
-[in the PostgreSQL documentation](https://www.postgresql.org/docs/16/monitoring-stats.html#PG-STAT-WAL-RECEIVER-VIEW).
+[in the PostgreSQL documentation](https://www.postgresql.org/docs/17/monitoring-stats.html#PG-STAT-WAL-RECEIVER-VIEW).
 
 ### Selecting the appropriate Patroni replication method
 
@@ -838,7 +893,7 @@ configured determines the amount of tolerable data loss.
 > [!warning]
 > Replication is not a backup strategy! There is no replacement for a well-considered and tested backup solution.
 
-Linux package installations default [`synchronous_commit`](https://www.postgresql.org/docs/16/runtime-config-wal.html#GUC-SYNCHRONOUS-COMMIT) to `on`.
+Linux package installations default [`synchronous_commit`](https://www.postgresql.org/docs/17/runtime-config-wal.html#GUC-SYNCHRONOUS-COMMIT) to `on`.
 
 ```ruby
 postgresql['synchronous_commit'] = 'on'
@@ -909,6 +964,9 @@ a manual one, where you have two slightly different options:
   sudo gitlab-ctl patroni switchover
   ```
 
+To specify the current leader node for either command, use the `--leader` option.
+The `--master` option is deprecated in GitLab 19.4, and its removal is planned for GitLab 20.0.
+
 For further details on this subject, see the
 [Patroni documentation](https://patroni.readthedocs.io/en/latest/rest_api.html#switchover-and-failover-endpoints).
 
@@ -966,7 +1024,7 @@ Here are a few key facts that you must consider before upgrading PostgreSQL:
   GitLab deployment is down for the duration of database upgrade or, at least, as long as your leader
   node is upgraded. This can be a significant downtime depending on the size of your database.
 - Upgrading PostgreSQL creates a new data directory with a new control data. From the perspective of Patroni, this is a new cluster that needs to be bootstrapped again. Therefore, as part of the upgrade procedure, the cluster state (stored in Consul) is wiped out. After the upgrade is complete, Patroni bootstraps a new cluster. This changes your cluster ID.
-- The procedures for upgrading leader and replicas are not the same. That is why it is important to use the right procedure on each node.
+- The procedures for upgrading the leader and replicas are not the same. That is why it is important to use the right procedure on each node.
 - Upgrading a replica node deletes the data directory and resynchronizes it from the leader using the
   configured replication method (`pg_basebackup` is the only available option). It might take some
   time for replica to catch up with the leader, depending on the size of your database.
@@ -1036,7 +1094,7 @@ Considering these, you should carefully plan your PostgreSQL upgrade:
    in `/etc/gitlab/gitlab.rb` on the Rails instance:
 
    ```shell
-   postgresql['version'] = 16
+   postgresql['version'] = 18
    ```
 
 If issues are encountered upgrading the replicas,
@@ -1088,9 +1146,9 @@ cluster.
 
 #### Preflight check
 
-We rely on PostgreSQL [logical replication](https://www.postgresql.org/docs/16/logical-replication.html)
-to support near-zero-downtime upgrades of Patroni clusters. The of
-[logical replication requirements](https://www.postgresql.org/docs/16/logical-replication-restrictions.html)
+We rely on PostgreSQL [logical replication](https://www.postgresql.org/docs/17/logical-replication.html)
+to support near-zero-downtime upgrades of Patroni clusters. The
+[logical replication requirements](https://www.postgresql.org/docs/17/logical-replication-restrictions.html)
 must be met. In particular, `wal_level` must be `logical`. To check the `wal_level`,
 run the following command with `gitlab-psql` on any node of the existing cluster:
 
@@ -1185,7 +1243,7 @@ CREATE SUBSCRIPTION patroni_upgrade
 
 In this statement, `EXISTING_CLUSTER_LEADER` is the host address of the leader node
 of the existing cluster. You can also use
-[other parameters](https://www.postgresql.org/docs/16/libpq-connect.html#LIBPQ-PARAMKEYWORDS)
+[other parameters](https://www.postgresql.org/docs/17/libpq-connect.html#LIBPQ-PARAMKEYWORDS)
 to change the connection string. For example, you can pass the authentication password.
 
 To check the status of replication, run these queries:
@@ -1230,7 +1288,7 @@ To do the switch on all PgBouncer nodes:
 
 #### Clean up
 
-After completing these steps, then you can clean up the resources of the old Patroni cluster.
+After completing these steps, you can clean up the resources of the old Patroni cluster.
 They are no longer needed. However, before removing the resources, remove the
 logical replication subscription on the new leader by running `DROP SUBSCRIPTION patroni_upgrade`
 with `gitlab-psql`.

@@ -16,7 +16,7 @@ module EE
             expires: expiration_time
           }
 
-        tiers = GitlabSubscriptions::CurrentActivePlansForUserFinder.new(user).execute.pluck(:name) # rubocop:disable Database/AvoidUsingPluckWithoutLimit -- False positive as limit is defined in finder
+        tiers = ::GitlabSubscriptions::CurrentActivePlansForUserFinder.new(user).execute.map(&:name)
 
         auth.cookies[:gitlab_tier] = {
           value: tiers.presence || false,

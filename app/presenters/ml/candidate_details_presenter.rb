@@ -2,6 +2,9 @@
 
 module Ml
   class CandidateDetailsPresenter
+    # Same as the page size of the MLflow get-history endpoint.
+    MAX_EMBEDDED_METRICS = 1_000
+
     def initialize(candidate, current_user)
       @candidate = candidate
       @current_user = current_user
@@ -9,6 +12,8 @@ module Ml
 
     # rubocop:disable Metrics/AbcSize -- Monoton complexity
     def present
+      metrics, metrics_truncated = embedded_metrics unless paginated_metrics?
+
       {
         candidate: {
           info: {
@@ -28,10 +33,11 @@ module Ml
             can_promote: can_promote
           },
           params: candidate.params,
-          metrics: candidate.metrics,
+          metrics: metrics,
+          metrics_truncated: metrics_truncated,
           metadata: candidate.metadata,
           projectPath: candidate.project.full_path,
-          can_write_model_experiments: current_user&.can?(:write_model_experiments, candidate.project),
+          can_write_model_experiments: Ability.allowed?(current_user, :write_model_experiments, candidate.project),
           markdown_preview_path: url_helpers.project_preview_markdown_path(candidate.project),
           model_gid: candidate.experiment.model&.to_global_id.to_s,
           model_name: candidate.experiment.model&.name,
@@ -49,8 +55,20 @@ module Ml
 
     attr_reader :candidate, :current_user
 
+    def paginated_metrics?
+      Feature.enabled?(:ml_candidate_metrics_pagination, candidate.project)
+    end
+
+    # Returns the metric rows to embed, in logging order, and whether older rows were left out.
+    def embedded_metrics
+      recent = ::Ml::CandidateMetric.most_recent_for_candidate(candidate.id, MAX_EMBEDDED_METRICS + 1).to_a
+
+      [recent.first(MAX_EMBEDDED_METRICS).reverse, recent.size > MAX_EMBEDDED_METRICS]
+    end
+
     def job_info
-      return unless candidate.from_ci? && current_user&.can?(:read_build, candidate.ci_build)
+      return unless candidate.from_ci? && current_user
+      return unless Ability.allowed?(current_user, :read_build, candidate.ci_build)
 
       build = candidate.ci_build
 
@@ -110,7 +128,7 @@ module Ml
     def can_promote
       candidate.model_version_id.nil? &&
         candidate.package&.ml_model? &&
-        current_user&.can?(:write_model_registry, candidate.project)
+        Ability.allowed?(current_user, :write_model_registry, candidate.project)
     end
   end
 end

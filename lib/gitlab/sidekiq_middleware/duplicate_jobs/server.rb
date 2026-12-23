@@ -4,7 +4,7 @@ module Gitlab
   module SidekiqMiddleware
     module DuplicateJobs
       class Server
-        def call(worker, job, queue, &block)
+        def call(_worker, job, queue, &block)
           ::Gitlab::SidekiqMiddleware::DuplicateJobs::DuplicateJob.new(job, queue).perform(&block)
         end
       end

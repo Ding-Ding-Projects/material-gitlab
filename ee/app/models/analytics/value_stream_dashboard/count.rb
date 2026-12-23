@@ -25,6 +25,9 @@ module Analytics
       }
 
       def self.aggregate_for_period(namespace, metric, from, to)
+        # `AS ids(id)` renames columns by position, so the subquery has to select the id column
+        # and nothing else. Any extra column leaves a second `id` in scope and `ids.id` below
+        # then fails with PG::AmbiguousColumn.
         namespace_query = "(#{descendant_namespace_ids_for(namespace, metric).to_sql}) AS ids(id)"
 
         lateral_query = for_period(metric, from, to)
@@ -40,7 +43,7 @@ module Analytics
       end
 
       def self.descendant_namespace_ids_for(namespace, metric)
-        return Namespace.id_in(namespace.id) if namespace.is_a?(Namespaces::ProjectNamespace)
+        return Namespace.id_in(namespace.id).select(:id) if namespace.is_a?(Namespaces::ProjectNamespace)
 
         metric_namespace_class = Analytics::ValueStreamDashboard::TopLevelGroupCounterService::COUNTS_TO_COLLECT
           .fetch(metric)
@@ -51,13 +54,13 @@ module Analytics
         elsif metric_namespace_class == Namespaces::ProjectNamespace
           namespace.all_projects.select(:project_namespace_id)
         else
-          Group.none
+          Group.none.select(:id)
         end
       end
 
       def self.group_ids(group, metric)
         # Direct members are a special case, we don't look at the descendant groups when calculating the count
-        return Group.id_in(group.id) if metric == :direct_members
+        return Group.id_in(group.id).select(:id) if metric == :direct_members
 
         group.self_and_descendant_ids
       end

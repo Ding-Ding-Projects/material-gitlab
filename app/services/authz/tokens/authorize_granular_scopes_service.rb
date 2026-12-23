@@ -10,10 +10,26 @@ module Authz
       BOUNDARY_TYPE_ORDER = { project: 0, group: 1, user: 2, instance: 3 }.freeze
       NOT_FOUND_MESSAGE = '404 Not Found'
 
-      def initialize(boundaries:, permissions:, token:)
+      def self.access_denied_message(token:, permissions:, boundary_type: nil)
+        "Access denied: This operation requires a fine-grained #{token.class.model_name.human.downcase} " \
+          "with the following #{[boundary_type, 'permissions'].compact.join(' ')}: [#{permission_labels(permissions)}]."
+      end
+
+      def self.permission_labels(permissions)
+        permissions.map do |permission|
+          assignable = Authz::PermissionGroups::Assignable.preferred_for_permission(permission)
+          "#{assignable.resource_name}: #{assignable.action.titleize}"
+        end.uniq.sort.join(', ')
+      end
+
+      # A request only the public access rule of Authz::BoundaryPolicy admits is denied unless
+      # the caller passes `allow_public_access: true`: only one that then serves it as anonymous,
+      # or whose reads are the same for every reader, should.
+      def initialize(boundaries:, permissions:, token:, allow_public_access: false)
         @boundaries = Array(boundaries).compact_blank
         @permissions = Array(permissions).map(&:to_sym)
         @token = token
+        @allow_public_access = allow_public_access
 
         validate_inputs!
       end
@@ -23,6 +39,7 @@ module Authz
         return disabled_error if token.granular? && !feature_enabled?
         return resource_not_found_error if resource_unresolved?
         return missing_inputs_error unless missing_inputs.empty?
+        return public_access_result if authorized? && public_access_only?
         return success if authorized?
         return resource_not_found_error if hidden_boundary
 
@@ -31,7 +48,7 @@ module Authz
 
       private
 
-      attr_reader :boundaries, :permissions, :token
+      attr_reader :boundaries, :permissions, :token, :allow_public_access
 
       def validate_inputs!
         validate_boundaries!
@@ -61,12 +78,13 @@ module Authz
       end
 
       def feature_enabled?
-        Feature.enabled?(:granular_personal_access_tokens, token.user)
+        !token.is_a?(::OauthAccessToken) || Feature.enabled?(:granular_oauth_tokens, token.user)
       end
 
       def granular_token_required?
+        return false unless token.subject_to_granular_enforcement?
         return false unless feature_enabled?
-        return false unless token.legacy?
+        return false unless token.user.human?
 
         root_namespaces_enforce_granular_tokens?
       end
@@ -86,8 +104,31 @@ module Authz
         boundary_evaluations.values.any? { |eval| eval[:missing].empty? }
       end
 
+      # Authorized only through the public access rule of Authz::BoundaryPolicy, so the
+      # request succeeds only when the caller passed `allow_public_access: true`.
+      def public_access_only?
+        token.granular? && boundaries.none? { |boundary| token.permitted_for_boundary?(boundary, permissions) }
+      end
+
+      # The boundary access_denied_error would name. Only meaningful once
+      # authorization has failed, when every boundary has missing permissions.
+      def denied_boundary
+        boundary, = boundary_evaluations.find { |_, eval| eval[:missing].any? }
+        boundary
+      end
+      strong_memoize_attr :denied_boundary
+
+      # Asked of the user, not the token: may the caller be told this boundary
+      # exists? Checked only for the boundary we are about to describe, so the
+      # cost does not grow with the number of boundaries an endpoint declares.
       def hidden_boundary
-        boundaries_by_priority.find { |boundary| !token.can?(:read_boundary, boundary) }
+        resource = denied_boundary.boundary
+        return false unless resource.is_a?(::Project) || resource.is_a?(::Group)
+
+        # A personal agent's token runs as the agent's owner.
+        user = ::Gitlab::Auth::PersonalAgent.acting_user(token.user)
+
+        !Ability.allowed?(user, :read_boundary, resource)
       end
 
       def resource_unresolved?
@@ -105,7 +146,7 @@ module Authz
 
       def boundary_evaluations
         boundaries_by_priority.each_with_object({}) do |boundary, memo|
-          missing = permissions.reject { |permission| token.can?(permission, boundary) }
+          missing = permissions.reject { |permission| Ability.allowed?(token, permission, boundary) }
           memo[boundary] = { missing: missing }
           break memo if missing.empty?
         end
@@ -124,16 +165,33 @@ module Authz
         ::ServiceResponse.success
       end
 
+      def public_access_result
+        return public_access_success if allow_public_access
+
+        ::ServiceResponse.error(message: public_access_message, payload: { denied_permissions: permissions })
+      end
+
+      def public_access_success
+        ::ServiceResponse.success(
+          message: public_access_message,
+          payload: { public_access: true, denied_permissions: permissions }
+        )
+      end
+
+      def public_access_message
+        self.class.access_denied_message(
+          token: token, permissions: permissions, boundary_type: boundaries_by_priority.first.type_label
+        )
+      end
+
       def access_denied_error
-        boundary, eval = boundary_evaluations.find { |_, e| e[:missing].any? }
-        perms = eval[:missing].map do |permission|
-          assignable = Authz::PermissionGroups::Assignable.for_permission(permission).first
-          "#{assignable.resource_name}: #{assignable.action.titleize}"
-        end.uniq.sort.join(', ')
+        boundary = denied_boundary
+        missing = boundary_evaluations[boundary][:missing]
         ::ServiceResponse.error(
-          message: "Access denied: This operation requires a fine-grained #{token_type} " \
-            "with the following #{boundary.type_label} permissions: [#{perms}].",
-          payload: { denied_permissions: eval[:missing] }
+          message: self.class.access_denied_message(
+            token: token, permissions: missing, boundary_type: boundary.type_label
+          ),
+          payload: { denied_permissions: missing }
         )
       end
 

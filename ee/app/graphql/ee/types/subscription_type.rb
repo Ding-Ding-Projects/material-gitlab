@@ -32,6 +32,11 @@ module EE
           subscription: Subscriptions::IssuableUpdated, null: true,
           description: 'Triggered when the epic of an issuable is updated.'
 
+        field :merge_request_ai_suggested_reviewers_updated,
+          subscription: Subscriptions::IssuableUpdated, null: true,
+          experiment: { milestone: '19.5' },
+          description: 'Triggered when the AI-recommended reviewers of a merge request are updated.'
+
         field :workflow_events_updated,
           subscription: ::Subscriptions::Ai::DuoWorkflows::WorkflowEventsUpdated, null: true,
           description: 'Triggered when the checkpoints/events of a workflow is updated.'
@@ -39,7 +44,14 @@ module EE
         field :security_policy_project_created,
           subscription: Subscriptions::Security::PolicyProjectCreated, null: true,
           description: 'Triggered when the security policy project is created for a specific group or project.',
-          experiment: { milestone: '17.3' }
+          experiment: { milestone: '17.3' },
+          directives: granular_scope_directive(
+            permissions: :read_security_policy,
+            boundaries: [
+              { boundary_argument: :full_path, boundary_type: :project },
+              { boundary_argument: :full_path, boundary_type: :group }
+            ]
+          )
 
         field :security_policy_schedule_test_run_updated,
           subscription: Subscriptions::Security::PolicyScheduleTestRunUpdated, null: true,
@@ -48,6 +60,7 @@ module EE
 
         field :cd_rollout_updated,
           subscription: ::Subscriptions::Cd::RolloutUpdated, null: true,
+          feature_category: :continuous_delivery,
           scopes: [:api, :read_api, :ai_features],
           description: 'Triggered when a rollout status changes in an application, ' \
             'carrying the new deployment status and, when one applies, a Duo session to open.',
@@ -55,6 +68,7 @@ module EE
 
         field :cd_application_health_updated,
           subscription: ::Subscriptions::Cd::ApplicationHealthUpdated, null: true,
+          feature_category: :continuous_delivery,
           # Deliberately narrower than cd_rollout_updated: this payload carries no AI/Duo data,
           # so :ai_features-scoped tokens are not granted access (matches the BaseField default,
           # made explicit here to document the choice).
@@ -64,6 +78,7 @@ module EE
 
         field :cd_service_updated,
           subscription: ::Subscriptions::Cd::ServiceUpdated, null: true,
+          feature_category: :continuous_delivery,
           # Deliberately narrower than cd_rollout_updated: this payload carries no AI/Duo data,
           # so :ai_features-scoped tokens are not granted access (matches the BaseField default,
           # made explicit here to document the choice).
@@ -71,14 +86,43 @@ module EE
           description: 'Triggered when the state of a service in an application changes.',
           experiment: { milestone: '19.3' }
 
+        field :cd_environment_service_updated,
+          subscription: ::Subscriptions::Cd::EnvironmentServiceUpdated, null: true,
+          feature_category: :continuous_delivery,
+          scopes: [:api, :read_api],
+          description: 'Triggered when a service finishes deploying to an environment.',
+          experiment: { milestone: '19.4' }
+
         field :cd_deployment_updated,
           subscription: ::Subscriptions::Cd::DeploymentUpdated, null: true,
+          feature_category: :continuous_delivery,
           # Deliberately narrower than cd_rollout_updated: this payload carries no AI/Duo data,
           # so :ai_features-scoped tokens are not granted access (matches the BaseField default,
           # made explicit here to document the choice).
           scopes: [:api, :read_api],
           description: 'Triggered when the state of a deployment in an application changes.',
           experiment: { milestone: '19.3' }
+
+        field :cd_rollout_step_updated,
+          subscription: ::Subscriptions::Cd::RolloutStepUpdated, null: true,
+          feature_category: :continuous_delivery,
+          scopes: [:api, :read_api],
+          description: 'Triggered when the state or error of a rollout step changes.',
+          experiment: { milestone: '19.3' }
+
+        field :cd_rollout_gate_updated,
+          subscription: ::Subscriptions::Cd::RolloutGateUpdated, null: true,
+          feature_category: :continuous_delivery,
+          scopes: [:api, :read_api],
+          description: 'Triggered when a rollout approval gate opens or is resolved.',
+          experiment: { milestone: '19.4' }
+
+        field :cd_version_set_updated,
+          subscription: ::Subscriptions::Cd::VersionSetUpdated, null: true,
+          feature_category: :continuous_delivery,
+          scopes: [:api, :read_api],
+          description: 'Triggered when the derived status of a release (version set) in an application changes.',
+          experiment: { milestone: '19.4' }
       end
     end
   end

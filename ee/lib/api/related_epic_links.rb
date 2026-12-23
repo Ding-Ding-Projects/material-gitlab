@@ -11,7 +11,7 @@ module API
     feature_category :portfolio_management
 
     helpers do
-      def find_permissioned_epic!(iid, group_id: nil, permission: :admin_epic_link_relation)
+      def find_permissioned_epic!(iid, permission:, group_id: nil)
         group = group_id ? find_group!(group_id) : user_group
         epic = group.epics.find_by_iid!(iid)
 
@@ -27,7 +27,8 @@ module API
         return true if source.namespace_id == target.namespace_id &&
           !source.confidential? && !target.confidential?
 
-        can?(current_user, :read_work_item, source) && can?(current_user, :read_work_item, target)
+        Ability.allowed?(current_user, :read_work_item, source) &&
+          Ability.allowed?(current_user, :read_work_item, target)
       end
     end
 
@@ -42,33 +43,33 @@ module API
     params do
       requires :id,
         type: String,
-        desc: 'ID or URL-encoded path of the group',
+        desc: 'ID or URL-encoded path of the group.',
         documentation: { example: '1' }
     end
     resource :groups, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
       params do
         optional :updated_before,
           type: DateTime,
-          desc: 'Return related epic links updated before the specified time',
+          desc: 'Return related epic links updated on or before the specified time.',
           documentation: { type: 'dateTime', example: '2016-01-19T09:05:50.355Z' }
         optional :updated_after,
           type: DateTime,
-          desc: 'Return related epic links updated after the specified time',
+          desc: 'Return related epic links updated on or after the specified time.',
           documentation: { type: 'dateTime', example: '2016-01-19T09:05:50.355Z' }
         optional :created_before,
           type: DateTime,
-          desc: 'Return related epic links created before the specified time',
+          desc: 'Return related epic links created on or before the specified time.',
           documentation: { type: 'dateTime', example: '2016-01-19T09:05:50.355Z' }
         optional :created_after,
           type: DateTime,
-          desc: 'Return related epic links created after the specified time',
+          desc: 'Return related epic links created on or after the specified time.',
           documentation: { type: 'dateTime', example: '2016-01-19T09:05:50.355Z' }
         use :pagination
       end
       desc 'List all related epic links for a group' do
         detail 'Lists all related epic links for a specified group and its subgroups. The user needs to have access ' \
           'to both the `source_epic` and `target_epic` to view the related epic link.'
-        success Entities::RelatedEpic
+        success Entities::RelatedEpicLink
         failure [
           { code: 401, message: 'Unauthorized' },
           { code: 403, message: 'Forbidden' }
@@ -76,6 +77,7 @@ module API
         is_array true
         tags ['epics']
       end
+      route_setting :tier, :premium
       route_setting :authorization, permissions: :read_related_epic_link, boundary_type: :group
       get ':id/related_epic_links' do
         related_links = ::WorkItems::LegacyEpics::RelatedLinksFinder
@@ -106,9 +108,10 @@ module API
       end
 
       params do
-        requires :epic_iid, type: Integer, desc: 'The internal ID of a group epic', documentation: { example: 1 }
+        requires :epic_iid, type: Integer, desc: 'Internal ID of the epic.', documentation: { example: 1 }
       end
 
+      route_setting :tier, :premium
       route_setting :authorization, permissions: :read_related_epic_link, boundary_type: :group
       get ':id/epics/:epic_iid/related_epics' do
         authorize_can_read!
@@ -120,7 +123,7 @@ module API
         epics_metadata = Gitlab::IssuableMetadata.new(current_user, related_epics).data
         presenter_options = epic_options(entity: Entities::RelatedEpic, issuable_metadata: epics_metadata)
 
-        present related_epics, presenter_options
+        present related_epics, **presenter_options
       end
 
       desc 'Create a related epic link' do
@@ -138,21 +141,22 @@ module API
       params do
         requires :target_group_id,
           type: String,
-          desc: 'ID or URL-encoded path of the target group',
+          desc: 'ID or URL-encoded path of the target group.',
           documentation: { example: '1' }
         requires :target_epic_iid,
           type: Integer,
-          desc: "Internal ID of a target group's epic",
+          desc: "Internal ID of the target group's epic.",
           documentation: { example: 1 }
         optional :link_type,
           type: String,
           values: ::Epic::RelatedEpicLink.available_link_types,
-          desc: 'The type of the relation',
+          desc: 'Type of the relation. Defaults to `relates_to`.',
           documentation: { example: 'relates_to' }
       end
+      route_setting :tier, :premium
       route_setting :authorization, permissions: :create_related_epic_link, boundary_type: :group
       post ':id/epics/:epic_iid/related_epics' do
-        source_epic = find_permissioned_epic!(params[:epic_iid])
+        source_epic = find_permissioned_epic!(params[:epic_iid], permission: :create_related_epic_link)
         target_epic = find_permissioned_epic!(
           declared_params[:target_epic_iid],
           group_id: declared_params[:target_group_id],
@@ -188,12 +192,13 @@ module API
       params do
         requires :related_epic_link_id,
           type: Integer,
-          desc: 'Internal ID of a related epic link',
+          desc: 'ID of the related epic link.',
           documentation: { example: 1 }
       end
+      route_setting :tier, :premium
       route_setting :authorization, permissions: :delete_related_epic_link, boundary_type: :group
       delete ':id/epics/:epic_iid/related_epics/:related_epic_link_id' do
-        epic = find_permissioned_epic!(params[:epic_iid])
+        epic = find_permissioned_epic!(params[:epic_iid], permission: :delete_related_epic_link)
         epic_link = ::Epic::RelatedEpicLink
           .for_source_or_target(epic)
           .find(declared_params[:related_epic_link_id])

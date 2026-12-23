@@ -1,10 +1,10 @@
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_OK, HTTP_STATUS_SERVICE_UNAVAILABLE } from '@gitlab/frontend-utils';
 import axios from '~/lib/utils/axios_utils';
 import testAction from 'helpers/vuex_action_helper';
 import { mockBranches } from 'jest/vue_shared/components/filtered_search_bar/mock_data';
 import Api from '~/api';
 import { createAlert } from '~/alert';
-import { HTTP_STATUS_OK, HTTP_STATUS_SERVICE_UNAVAILABLE } from '~/lib/utils/http_status';
 import * as actions from '~/vue_shared/components/filtered_search_bar/store/modules/filters/actions';
 import * as types from '~/vue_shared/components/filtered_search_bar/store/modules/filters/mutation_types';
 import initialState from '~/vue_shared/components/filtered_search_bar/store/modules/filters/state';
@@ -136,7 +136,7 @@ describe('Filters actions', () => {
           ],
           [],
         ).then(({ data }) => {
-          expect(data).toBe(mockBranches);
+          expect(data).toStrictEqual(mockBranches);
         });
       });
     });
@@ -186,7 +186,7 @@ describe('Filters actions', () => {
           [],
         ).then(({ data }) => {
           expect(mock.history.get[0].url).toBe('/api/v1/groups/fake_group_endpoint/members');
-          expect(data).toBe(filterUsers);
+          expect(data).toStrictEqual(filterUsers);
         });
       });
 
@@ -202,7 +202,7 @@ describe('Filters actions', () => {
           [],
         ).then(({ data }) => {
           expect(mock.history.get[0].url).toBe('/api/v1/projects/fake_project_endpoint/users');
-          expect(data).toBe(filterUsers);
+          expect(data).toStrictEqual(filterUsers);
         });
       });
     });
@@ -269,7 +269,7 @@ describe('Filters actions', () => {
           ],
           [],
         ).then(({ data }) => {
-          expect(data).toBe(filterMilestones);
+          expect(data).toStrictEqual(filterMilestones);
         });
       });
     });
@@ -316,7 +316,7 @@ describe('Filters actions', () => {
           [],
         ).then(({ data }) => {
           expect(mock.history.get[0].url).toBe('/api/v1/groups/fake_group_endpoint/members');
-          expect(data).toBe(filterUsers);
+          expect(data).toStrictEqual(filterUsers);
         });
       });
 
@@ -332,7 +332,7 @@ describe('Filters actions', () => {
           [],
         ).then(({ data }) => {
           expect(mock.history.get[0].url).toBe('/api/v1/projects/fake_project_endpoint/users');
-          expect(data).toBe(filterUsers);
+          expect(data).toStrictEqual(filterUsers);
         });
       });
     });
@@ -400,7 +400,7 @@ describe('Filters actions', () => {
           ],
           [],
         ).then(({ data }) => {
-          expect(data).toBe(filterLabels);
+          expect(data).toStrictEqual(filterLabels);
         });
       });
     });

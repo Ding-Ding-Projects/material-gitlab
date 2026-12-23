@@ -22,7 +22,7 @@ module WebHooks
     private
 
     def authorized?
-      Ability.allowed?(current_user, :read_web_hook, hook)
+      Ability.allowed?(current_user, :read_webhook_event, hook)
     end
 
     def by_status_code(logs)

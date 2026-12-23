@@ -27,29 +27,24 @@ module Gitlab
         status, headers, body = @app.call(env)
         result = [status, headers, body]
 
-        set_cookie = headers['Set-Cookie']&.strip
+        set_cookie = headers[Rack::SET_COOKIE]
 
         return result if set_cookie.blank? || !ssl?
         return result if same_site_none_incompatible?(env['HTTP_USER_AGENT'])
 
-        cookies = set_cookie.split(COOKIE_SEPARATOR)
+        # Rack 3 sets multiple cookies as an Array instead of a newline-joined String.
+        cookies = Array(set_cookie).flat_map { |value| value.split(COOKIE_SEPARATOR) }.compact_blank
 
         cookies.each do |cookie|
-          next if cookie.blank?
-
           # Chrome will drop SameSite=None cookies without the Secure
           # flag. If we remove this middleware, we may need to ensure
           # that all cookies set this flag.
-          unless SECURE_REGEX.match?(cookie)
-            cookie << '; Secure'
-          end
+          cookie << '; Secure' unless SECURE_REGEX.match?(cookie)
 
-          unless SAME_SITE_REGEX.match?(cookie)
-            cookie << '; SameSite=None'
-          end
+          cookie << '; SameSite=None' unless SAME_SITE_REGEX.match?(cookie)
         end
 
-        headers['Set-Cookie'] = cookies.join(COOKIE_SEPARATOR)
+        headers[Rack::SET_COOKIE] = set_cookie.is_a?(Array) ? cookies : cookies.join(COOKIE_SEPARATOR)
 
         result
       end
@@ -85,9 +80,7 @@ module Gitlab
       end
 
       def drops_unrecognized_same_site_cookies?(user_agent)
-        if uc_browser?(user_agent)
-          return !uc_browser_version_at_least?(12, 13, 2, user_agent)
-        end
+        return !uc_browser_version_at_least?(12, 13, 2, user_agent) if uc_browser?(user_agent)
 
         chromium_based?(user_agent) && chromium_version_between?(51, 66, user_agent)
       end

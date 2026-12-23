@@ -2,20 +2,20 @@
 
 require 'spec_helper'
 
-RSpec.describe ResourceMilestoneEventFinder do
+RSpec.describe ResourceMilestoneEventFinder, feature_category: :team_planning do
   let_it_be(:user) { create(:user) }
   let_it_be(:issue_project) { create(:project) }
   let_it_be(:issue) { create(:issue, project: issue_project) }
 
   describe '#execute' do
-    subject { described_class.new(user, issue).execute }
+    subject(:events) { described_class.new(user, issue).execute }
 
     it 'returns events with milestones accessible by user' do
       milestone = create(:milestone, project: issue_project)
       event = create_event(milestone)
       issue_project.add_guest(user)
 
-      expect(subject).to eq [event]
+      expect(events).to eq [event]
     end
 
     it 'filters events with public project milestones if issues and MRs are private' do
@@ -23,7 +23,7 @@ RSpec.describe ResourceMilestoneEventFinder do
       milestone = create(:milestone, project: project)
       create_event(milestone)
 
-      expect(subject).to be_empty
+      expect(events).to be_empty
     end
 
     it 'filters events with project milestones not accessible by user' do
@@ -31,7 +31,7 @@ RSpec.describe ResourceMilestoneEventFinder do
       milestone = create(:milestone, project: project)
       create_event(milestone)
 
-      expect(subject).to be_empty
+      expect(events).to be_empty
     end
 
     it 'filters events with group milestones not accessible by user' do
@@ -39,7 +39,7 @@ RSpec.describe ResourceMilestoneEventFinder do
       milestone = create(:milestone, group: group)
       create_event(milestone)
 
-      expect(subject).to be_empty
+      expect(events).to be_empty
     end
 
     context 'when multiple events share the same milestone' do

@@ -73,19 +73,27 @@ describe('Roles export', () => {
       });
     });
 
-    it('hides confirmation modal when it is closed', async () => {
-      findConfirmModal().vm.$emit('close');
-      await nextTick();
+    describe('when the confirmation modal is closed', () => {
+      beforeEach(async () => {
+        findConfirmModal().vm.$emit('close');
+        await nextTick();
+      });
 
-      expect(findConfirmModal().exists()).toBe(false);
+      it('hides confirmation modal', () => {
+        expect(findConfirmModal().exists()).toBe(false);
+      });
     });
   });
 
-  it('rejects promise when mutation has an error message', () => {
-    createComponent({ exportMutationHandler: createExportMutationHandler(['error']) });
+  describe('when mutation has an error message', () => {
+    beforeEach(() => {
+      createComponent({ exportMutationHandler: createExportMutationHandler(['error']) });
+    });
 
-    return expect(wrapper.vm.exportRoles()).rejects.toEqual(
-      'Unable to export role report. Contact support if this error persists.',
-    );
+    it('rejects promise', () => {
+      return expect(wrapper.vm.exportRoles()).rejects.toEqual(
+        'Unable to export role report. Contact support if this error persists.',
+      );
+    });
   });
 });

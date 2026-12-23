@@ -62,11 +62,17 @@ module EE
 
     private
 
-    def humanize_user
+    def humanize_user(_current_user)
       user&.name || 'User'
     end
 
-    def humanize_group
+    def humanize_group(current_user)
+      return 'Group' unless group && ::Ability.allowed?(current_user, :read_group, group)
+
+      group.name
+    end
+
+    def humanize_group_for_audit
       group&.name || 'Group'
     end
 

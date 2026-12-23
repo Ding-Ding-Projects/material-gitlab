@@ -15,9 +15,9 @@ RSpec.describe Gitlab::Ci::Pipeline::JobsInjector, feature_category: :security_p
   end
 
   let(:pipeline_stage) { pipeline.stages.first }
-  let(:stage_to_inject) { build(:ci_stage, name: 'build', position: 3, pipeline: build(:ci_empty_pipeline)) }
+  let(:stage_to_inject) { build(:ci_stage, name: 'build', position: 3, pipeline: build(:ci_pipeline)) }
   let(:job_to_inject) do
-    build(:ci_build, name: 'build-job', stage_idx: 3, stage: stage_to_inject)
+    build(:ci_build, name: 'build-job', ci_stage: stage_to_inject)
   end
 
   let(:declared_stages) { %w[build test deploy] }
@@ -45,7 +45,7 @@ RSpec.describe Gitlab::Ci::Pipeline::JobsInjector, feature_category: :security_p
       end
 
       context 'when stage already exists in the pipeline' do
-        let(:other_pipeline) { build(:ci_empty_pipeline) }
+        let(:other_pipeline) { build(:ci_pipeline) }
         let(:stage_to_inject) { build(:ci_stage, name: 'test', position: 2, pipeline: other_pipeline) }
 
         it 'does not change the existing pipeline stages' do
@@ -65,7 +65,7 @@ RSpec.describe Gitlab::Ci::Pipeline::JobsInjector, feature_category: :security_p
 
         context 'with multiple jobs' do
           let(:job_to_inject_2) do
-            build(:ci_build, name: 'build-job-2', stage_idx: 3, stage: stage_to_inject)
+            build(:ci_build, name: 'build-job-2', ci_stage: stage_to_inject)
           end
 
           let(:jobs_to_inject) { [job_to_inject, job_to_inject_2] }
@@ -177,14 +177,14 @@ RSpec.describe Gitlab::Ci::Pipeline::JobsInjector, feature_category: :security_p
               end
             end
 
-            let(:stage_to_inject) { build(:ci_stage, name: 'build', position: 0, pipeline: build(:ci_empty_pipeline)) }
+            let(:stage_to_inject) { build(:ci_stage, name: 'build', position: 0, pipeline: build(:ci_pipeline)) }
             let(:declared_stages) { %w[build] }
 
             let(:jobs_to_inject) do
               [
-                build(:ci_build, name: 'build 1/3', stage_idx: 0, stage: stage_to_inject),
-                build(:ci_build, name: 'build 2/3', stage_idx: 0, stage: stage_to_inject),
-                build(:ci_build, name: 'build 3/3', stage_idx: 0, stage: stage_to_inject)
+                build(:ci_build, name: 'build 1/3', ci_stage: stage_to_inject),
+                build(:ci_build, name: 'build 2/3', ci_stage: stage_to_inject),
+                build(:ci_build, name: 'build 3/3', ci_stage: stage_to_inject)
               ]
             end
 
@@ -214,13 +214,13 @@ RSpec.describe Gitlab::Ci::Pipeline::JobsInjector, feature_category: :security_p
               end
             end
 
-            let(:stage_to_inject) { build(:ci_stage, name: 'build', position: 0, pipeline: build(:ci_empty_pipeline)) }
+            let(:stage_to_inject) { build(:ci_stage, name: 'build', position: 0, pipeline: build(:ci_pipeline)) }
             let(:declared_stages) { %w[build] }
 
             let(:jobs_to_inject) do
               [
-                build(:ci_build, name: 'build: [aws]', stage_idx: 0, stage: stage_to_inject),
-                build(:ci_build, name: 'build: [gcp]', stage_idx: 0, stage: stage_to_inject)
+                build(:ci_build, name: 'build: [aws]', ci_stage: stage_to_inject),
+                build(:ci_build, name: 'build: [gcp]', ci_stage: stage_to_inject)
               ]
             end
 
@@ -263,12 +263,12 @@ RSpec.describe Gitlab::Ci::Pipeline::JobsInjector, feature_category: :security_p
         end
       end
 
-      let(:stage_to_inject) { build(:ci_stage, name: 'test', position: 1, pipeline: build(:ci_empty_pipeline)) }
+      let(:stage_to_inject) { build(:ci_stage, name: 'test', position: 1, pipeline: build(:ci_pipeline)) }
       let(:declared_stages) { %w[build test] }
 
       context 'when policy job has needs on a parallelized matrix job' do
         let(:job_to_inject) do
-          build(:ci_build, name: 'policy-job', stage_idx: 1, stage: stage_to_inject).tap do |job|
+          build(:ci_build, name: 'policy-job', ci_stage: stage_to_inject).tap do |job|
             job.needs << build(:ci_build_need, name: 'build', optional: true, artifacts: true)
           end
         end
@@ -306,11 +306,11 @@ RSpec.describe Gitlab::Ci::Pipeline::JobsInjector, feature_category: :security_p
           end
         end
 
-        let(:stage_to_inject) { build(:ci_stage, name: 'deploy', position: 1, pipeline: build(:ci_empty_pipeline)) }
+        let(:stage_to_inject) { build(:ci_stage, name: 'deploy', position: 1, pipeline: build(:ci_pipeline)) }
         let(:declared_stages) { %w[test deploy] }
 
         let(:job_to_inject) do
-          build(:ci_build, name: 'policy-job', stage_idx: 1, stage: stage_to_inject).tap do |job|
+          build(:ci_build, name: 'policy-job', ci_stage: stage_to_inject).tap do |job|
             job.needs << build(:ci_build_need, name: 'test', optional: true)
           end
         end
@@ -334,11 +334,11 @@ RSpec.describe Gitlab::Ci::Pipeline::JobsInjector, feature_category: :security_p
           end
         end
 
-        let(:stage_to_inject) { build(:ci_stage, name: 'test', position: 1, pipeline: build(:ci_empty_pipeline)) }
+        let(:stage_to_inject) { build(:ci_stage, name: 'test', position: 1, pipeline: build(:ci_pipeline)) }
         let(:declared_stages) { %w[build test] }
 
         let(:job_to_inject) do
-          build(:ci_build, name: 'policy-job', stage_idx: 1, stage: stage_to_inject).tap do |job|
+          build(:ci_build, name: 'policy-job', ci_stage: stage_to_inject).tap do |job|
             job.needs << build(:ci_build_need, name: 'build', optional: true)
           end
         end
@@ -355,7 +355,7 @@ RSpec.describe Gitlab::Ci::Pipeline::JobsInjector, feature_category: :security_p
         let(:job_name_mappings) { {} }
 
         let(:job_to_inject) do
-          build(:ci_build, name: 'policy-job', stage_idx: 1, stage: stage_to_inject).tap do |job|
+          build(:ci_build, name: 'policy-job', ci_stage: stage_to_inject).tap do |job|
             job.needs << build(:ci_build_need, name: 'nonexistent', optional: true)
           end
         end
@@ -384,11 +384,11 @@ RSpec.describe Gitlab::Ci::Pipeline::JobsInjector, feature_category: :security_p
         end
 
         let(:conflicting_job) do
-          build(:ci_build, name: 'build 1/2', stage_idx: 1, stage: stage_to_inject)
+          build(:ci_build, name: 'build 1/2', ci_stage: stage_to_inject)
         end
 
         let(:needing_job) do
-          build(:ci_build, name: 'policy-job', stage_idx: 1, stage: stage_to_inject).tap do |job|
+          build(:ci_build, name: 'policy-job', ci_stage: stage_to_inject).tap do |job|
             job.needs << build(:ci_build_need, name: 'build', optional: true)
           end
         end
@@ -419,7 +419,7 @@ RSpec.describe Gitlab::Ci::Pipeline::JobsInjector, feature_category: :security_p
         end
 
         let(:job_to_inject) do
-          build(:ci_build, name: 'policy-job', stage_idx: 1, stage: stage_to_inject).tap do |job|
+          build(:ci_build, name: 'policy-job', ci_stage: stage_to_inject).tap do |job|
             job.needs << build(:ci_build_need, name: 'build', optional: true)
             job.needs << build(:ci_build_need, name: 'lint', optional: true)
           end
@@ -433,7 +433,7 @@ RSpec.describe Gitlab::Ci::Pipeline::JobsInjector, feature_category: :security_p
         end
       end
 
-      context 'when a non-parallel policy job shadows parallelized variants of the project job' do
+      context 'when a policy job needs another job from the same policy' do
         let(:job_name_mappings) { { build: ['build: [aws]', 'build: [gcp]'] } }
 
         let(:pipeline) do
@@ -449,22 +449,86 @@ RSpec.describe Gitlab::Ci::Pipeline::JobsInjector, feature_category: :security_p
 
         let(:declared_stages) { %w[build test] }
 
-        let(:policy_a_stage) { build(:ci_stage, name: 'build', position: 0, pipeline: build(:ci_empty_pipeline)) }
-        let(:policy_a_build_job) { build(:ci_build, name: 'build', stage_idx: 0, stage: policy_a_stage) }
+        let(:policy_stage) { build(:ci_stage, name: 'build', position: 0, pipeline: build(:ci_pipeline)) }
+        let(:policy_build_job) { build(:ci_build, name: 'build', ci_stage: policy_stage) }
 
-        let(:stage_to_inject) { build(:ci_stage, name: 'test', position: 1, pipeline: build(:ci_empty_pipeline)) }
+        let(:stage_to_inject) { build(:ci_stage, name: 'test', position: 1, pipeline: build(:ci_pipeline)) }
         let(:job_to_inject) do
-          build(:ci_build, name: 'policy-job', stage_idx: 1, stage: stage_to_inject).tap do |job|
-            job.needs << build(:ci_build_need, name: 'build', optional: true)
+          build(:ci_build, name: 'policy-job', ci_stage: stage_to_inject).tap do |job|
+            job.needs << build(:ci_build_need, name: 'build', optional: true, artifacts: true)
           end
         end
 
-        it 'still expands needs to the parallelized variants' do
-          service.inject_jobs(jobs: [policy_a_build_job], stage: policy_a_stage)
+        it 'does not redirect the needs to the project parallelized variants' do
+          service.inject_jobs(jobs: [policy_build_job], stage: policy_stage)
           inject
 
           injected = pipeline.stages.flat_map(&:statuses).find { |s| s.name == 'policy-job' }
-          expect(injected.needs.map(&:name)).to include('build: [aws]', 'build: [gcp]')
+          expect(injected.needs.map(&:name)).to contain_exactly('build')
+        end
+      end
+
+      context 'when the policy and the project both parallelize the same job name' do
+        let(:job_name_mappings) { { build: ['build: [aws]', 'build: [policy]'] } }
+
+        let(:pipeline) do
+          build(:ci_pipeline, project: project, ref: 'master', user: user).tap do |pipeline|
+            pipeline.stages = [build(:ci_stage, name: 'build', position: 0, pipeline: pipeline).tap do |stage|
+              stage.statuses = [build(:ci_build, name: 'build: [aws]', stage_idx: 0)]
+            end]
+          end
+        end
+
+        let(:declared_stages) { %w[build test] }
+        let(:policy_stage) { build(:ci_stage, name: 'build', position: 0, pipeline: build(:ci_pipeline)) }
+        let(:policy_build_job) { build(:ci_build, name: 'build: [policy]', ci_stage: policy_stage) }
+
+        let(:stage_to_inject) { build(:ci_stage, name: 'test', position: 1, pipeline: build(:ci_pipeline)) }
+        let(:job_to_inject) do
+          build(:ci_build, name: 'policy-job', ci_stage: stage_to_inject).tap do |job|
+            job.needs << build(:ci_build_need, name: 'build', optional: true, artifacts: true)
+          end
+        end
+
+        it 'expands the needs only to the policy variants' do
+          service.inject_jobs(jobs: [policy_build_job], stage: policy_stage)
+          inject
+
+          injected = pipeline.stages.flat_map(&:statuses).find { |s| s.name == 'policy-job' }
+          expect(injected.needs.map(&:name)).to contain_exactly('build: [policy]')
+        end
+      end
+
+      context 'when the needed policy job is dropped because its stage is not declared' do
+        let(:job_name_mappings) { { build: ['build: [evil]'] } }
+        let(:declared_stages) { %w[test] }
+
+        let(:pipeline) do
+          build(:ci_pipeline, project: project, ref: 'master', user: user).tap do |pipeline|
+            pipeline.stages = [build(:ci_stage, name: 'test', position: 0, pipeline: pipeline).tap do |stage|
+              stage.statuses = [build(:ci_build, name: 'build: [evil]', stage_idx: 0)]
+            end]
+          end
+        end
+
+        let(:policy_stage) { build(:ci_stage, name: 'build', position: 0, pipeline: build(:ci_pipeline)) }
+        let(:policy_build_job) { build(:ci_build, name: 'build', ci_stage: policy_stage) }
+
+        let(:stage_to_inject) { build(:ci_stage, name: 'test', position: 1, pipeline: build(:ci_pipeline)) }
+        let(:job_to_inject) do
+          build(:ci_build, name: 'policy-job', ci_stage: stage_to_inject).tap do |job|
+            job.needs << build(:ci_build_need, name: 'build', optional: true, artifacts: true)
+          end
+        end
+
+        it 'leaves the needs unsatisfied rather than redirecting them to the project job', :aggregate_failures do
+          service.inject_jobs(jobs: [policy_build_job], stage: policy_stage)
+          inject
+
+          expect(pipeline.stages.flat_map(&:statuses).map(&:name)).not_to include('build')
+
+          injected = pipeline.stages.flat_map(&:statuses).find { |s| s.name == 'policy-job' }
+          expect(injected.needs.map(&:name)).to contain_exactly('build')
         end
       end
     end

@@ -11,13 +11,12 @@ export default {
   inject: { searchPath: { default: '' } },
   i18n: {
     moreActions: __('More actions'),
-    searchLabel: s__('FeatureFlags|Search code references'),
   },
   computed: {
     items() {
       return [
         {
-          text: this.$options.i18n.searchLabel,
+          text: s__('FeatureFlags|Search code references'),
           href: this.searchPath,
         },
       ];

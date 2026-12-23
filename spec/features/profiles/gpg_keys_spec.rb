@@ -38,6 +38,22 @@ RSpec.describe 'User Settings > GPG keys', feature_category: :user_profile do
     end
   end
 
+  describe 'User updates a key' do
+    before do
+      create(:gpg_key, user: user, key: GpgHelpers::User1.public_key)
+      visit user_settings_gpg_keys_path
+    end
+
+    it 'adds the subkeys of the new version to the stored key', :aggregate_failures do
+      click_button('Add new key')
+      fill_in('Key', with: GpgHelpers::User1.public_key_with_extra_signing_key)
+      click_button('Add key')
+
+      expect(page).to have_content(s_('Profiles|GPG key updated.'))
+      expect(page).to have_content('B549163445E929C75BE33C7EE481AAC4D2E3AE11')
+    end
+  end
+
   it 'user sees their key' do
     gpg_key = create(:gpg_key, user: user, key: GpgHelpers::User2.public_key)
     visit user_settings_gpg_keys_path
@@ -45,7 +61,29 @@ RSpec.describe 'User Settings > GPG keys', feature_category: :user_profile do
     expect(page).to have_content('bette.cartwright@example.com Verified')
     expect(page).to have_content('bette.cartwright@example.net Unverified')
     expect(page).to have_content(GpgHelpers::User2.fingerprint)
-    expect(page).to have_selector('time.js-timeago', text: gpg_key.created_at.strftime('%b %d, %Y'))
+    expect(page).to have_css('time.js-timeago', text: gpg_key.created_at.strftime('%b %d, %Y'))
+  end
+
+  it 'user does not see the email of a revoked uid', :aggregate_failures do
+    create(:email, :confirmed, user: user, email: GpgHelpers::UserWithRevokedUid.emails.first)
+    create(:email, :confirmed, user: user, email: GpgHelpers::UserWithRevokedUid.revoked_emails.first)
+    create(:gpg_key, user: user, key: GpgHelpers::UserWithRevokedUid.public_key)
+    visit user_settings_gpg_keys_path
+
+    expect(page).to have_content("#{GpgHelpers::UserWithRevokedUid.emails.first} Verified")
+    expect(page).to have_no_content(GpgHelpers::UserWithRevokedUid.revoked_emails.first)
+    expect(page).to have_content(GpgHelpers::UserWithRevokedUid.fingerprint)
+  end
+
+  it 'user sees no email for a key whose every uid is revoked', :aggregate_failures do
+    create(:email, :confirmed, user: user, email: GpgHelpers::UserWithOnlyRevokedUid.revoked_emails.first)
+    create(:gpg_key, user: user, key: GpgHelpers::UserWithOnlyRevokedUid.public_key)
+    visit user_settings_gpg_keys_path
+
+    expect(page).to have_content(GpgHelpers::UserWithOnlyRevokedUid.fingerprint)
+    expect(page).to have_no_content(GpgHelpers::UserWithOnlyRevokedUid.revoked_emails.first)
+    expect(page).to have_no_content('Verified')
+    expect(page).to have_no_content('Unverified')
   end
 
   it 'user removes a key via the key index' do
@@ -101,9 +139,9 @@ RSpec.describe 'User Settings > GPG keys', feature_category: :user_profile do
       let(:externally_verified) { false }
 
       it 'considers the key Unverified' do
-        expect(page).not_to have_content('bette.cartwright@example.com')
-        expect(page).not_to have_content('Verified')
-        expect(page).not_to have_content('Unverified')
+        expect(page).to have_no_content('bette.cartwright@example.com')
+        expect(page).to have_no_content('Verified')
+        expect(page).to have_no_content('Unverified')
       end
     end
   end

@@ -25,12 +25,9 @@ describe('UserProfileSetStatusWrapper', () => {
     },
   };
 
-  const createComponent = ({ provide = {} } = {}) => {
+  const createComponent = () => {
     wrapper = mountExtended(UserProfileSetStatusWrapper, {
-      provide: {
-        ...defaultProvide,
-        ...provide,
-      },
+      provide: defaultProvide,
     });
   };
 

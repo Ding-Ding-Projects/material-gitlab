@@ -4,12 +4,13 @@ module Search
   module Zoekt
     class Index < ApplicationRecord
       self.table_name = 'zoekt_indices'
-      include EachBatch
       include NamespaceValidateable
 
       DEFAULT_USED_STORAGE_BYTES = 1.kilobyte.freeze
       DEFAULT_BUFFER_FACTOR = 3.0
-      DYNAMIC_BUFFER_SAFETY_MARGIN = 1.2
+      # Matches the `zoekt_indices.last_indexed_at` column default. An index still carrying this
+      # value has never completed an indexing run, so its content age is unknown rather than old.
+      NEVER_INDEXED_AT = Time.at(0).utc.freeze
       GLOBAL_BUFFER_FACTOR_CACHE_KEY = 'search/zoekt/index/global_buffer_factor'
       GLOBAL_BUFFER_FACTOR_CACHE_TTL = 1.hour
       EVICTION_STATES = %i[evicted pending_eviction].freeze
@@ -19,6 +20,11 @@ module Search
       STORAGE_LOW_WATERMARK = 0.70
       STORAGE_HIGH_WATERMARK = 0.75
       STORAGE_CRITICAL_WATERMARK = 0.80
+      # A freshly provisioned index settles at used/reserved = 1/margin, so a margin below
+      # 1/STORAGE_CRITICAL_WATERMARK provisions an index that is already critical. Target the
+      # ideal utilization point, plus headroom for per-namespace.
+      # Declared here rather than alphabetically: it derives from STORAGE_IDEAL_PERCENT_USED.
+      DYNAMIC_BUFFER_SAFETY_MARGIN = (1 / STORAGE_IDEAL_PERCENT_USED) * 1.5
 
       belongs_to :zoekt_enabled_namespace, inverse_of: :indices, class_name: '::Search::Zoekt::EnabledNamespace'
       belongs_to :node, foreign_key: :zoekt_node_id, inverse_of: :indices, class_name: '::Search::Zoekt::Node'
@@ -54,6 +60,10 @@ module Search
       end
 
       scope :for_replica, ->(ids) { where(replica: ids) }
+      scope :with_retiring_replica, -> { where(zoekt_replica_id: Replica.retiring.select(:id)) }
+      scope :of_namespaces_being_moved, -> do
+        where(zoekt_enabled_namespace_id: Replica.retiring.select(:zoekt_enabled_namespace_id))
+      end
       scope :for_root_namespace_id, ->(root_namespace_id) do
         where(namespace_id: root_namespace_id).where.not(zoekt_enabled_namespace_id: nil)
       end
@@ -81,8 +91,8 @@ module Search
       scope :preload_zoekt_enabled_namespace_and_namespace, -> { includes(zoekt_enabled_namespace: :namespace) }
       scope :preload_node_zoekt_enabled_namespace, -> { includes(:node, :zoekt_enabled_namespace) }
       scope :with_stale_used_storage_bytes_updated_at, -> { where('last_indexed_at >= used_storage_bytes_updated_at') }
+      scope :ever_indexed, -> { where.not(last_indexed_at: NEVER_INDEXED_AT) }
       scope :with_latest_used_storage_bytes_updated_at, -> { where('last_indexed_at < used_storage_bytes_updated_at') }
-      scope :negative_reserved_storage_bytes, -> { where('reserved_storage_bytes < 0') }
       scope :should_be_marked_as_orphaned, -> do
         where(zoekt_enabled_namespace: nil).or(where(replica: nil)).where.not(state: SHOULD_BE_DELETED_STATES)
       end
@@ -93,6 +103,11 @@ module Search
 
       scope :should_be_deleted, -> do
         where(state: SHOULD_BE_DELETED_STATES)
+      end
+
+      # Indices whose data is still on the node after they lost their replica or were marked for removal.
+      scope :pending_removal, -> do
+        where(replica: nil).or(where(state: EVICTION_STATES + SHOULD_BE_DELETED_STATES))
       end
 
       scope :with_mismatched_watermark_levels, -> do
@@ -113,6 +128,39 @@ module Search
 
       def self.sum_reserved_storage_bytes_by_node(node_ids)
         where(zoekt_node_id: node_ids).group(:zoekt_node_id).sum(:reserved_storage_bytes)
+      end
+
+      def self.smallest_ready_id_reserving_at_least(bytes)
+        ready.where(reserved_storage_bytes: bytes..).order(:reserved_storage_bytes, :id).pick(:id)
+      end
+
+      def self.largest_ready_reservations(limit:)
+        ready.where(reserved_storage_bytes: 1..).order(reserved_storage_bytes: :desc, id: :asc).limit(limit)
+          .pluck(:id, :reserved_storage_bytes)
+      end
+
+      # Callers combine this with `.ever_indexed`; without it a never-indexed node reports the
+      # column default as though it were a real run.
+      def self.newest_last_indexed_at
+        maximum(:last_indexed_at)
+      end
+
+      # Ready indices to evict to free `bytes_to_free`: the smallest one that frees enough on its own, otherwise the
+      # largest first, so as few namespaces as possible lose search. Indices that are not ready yet only hold a
+      # placeholder `used_storage_bytes`, so evicting them frees nothing. A namespace has at most one index per node.
+      #
+      # @param bytes_to_free [Integer] bytes the eviction needs to free
+      # @param limit [Integer] maximum number of indices to return
+      # @return [Array<Array(Integer, Integer, Integer)>] namespace ID, bytes used, and replica ID
+      def self.eviction_candidates(bytes_to_free:, limit:)
+        evictable = ready.where.not(replica: nil).where.not(zoekt_replica_id: Replica.retiring.select(:id))
+        columns = [:namespace_id, :used_storage_bytes, :zoekt_replica_id]
+
+        best_fit = evictable.where(used_storage_bytes: bytes_to_free..).order(:used_storage_bytes, :id).limit(1)
+          .pluck(*columns)
+        return best_fit if best_fit.any?
+
+        evictable.order(used_storage_bytes: :desc, id: :asc).limit(limit).pluck(*columns)
       end
 
       # Computes an instance-wide buffer factor from observed Zoekt disk usage vs source repository size.
@@ -162,28 +210,39 @@ module Search
         SQL
       end
 
+      # Batched over enabled namespaces so no single statement reads every ready index; one cold
+      # statement over all of them exceeded the statement timeout on GitLab.com.
       def self.compute_global_buffer_factor
-        result = connection.select_all(<<~SQL.squish)
-          SELECT
-            SUM(per_namespace_stats.total_used)::float / NULLIF(SUM(per_namespace_stats.repository_size), 0) AS ratio
-          FROM (
-            SELECT
-              zoekt_enabled_namespaces.root_namespace_id,
-              SUM(zoekt_indices.used_storage_bytes) AS total_used,
-              MAX(namespace_root_storage_statistics.repository_size) AS repository_size
-            FROM zoekt_indices
-            INNER JOIN zoekt_enabled_namespaces
-              ON zoekt_enabled_namespaces.id = zoekt_indices.zoekt_enabled_namespace_id
-            INNER JOIN namespace_root_storage_statistics
-              ON namespace_root_storage_statistics.namespace_id = zoekt_enabled_namespaces.root_namespace_id
-            WHERE zoekt_indices.state = #{states[:ready]}
-              AND zoekt_indices.used_storage_bytes > #{DEFAULT_USED_STORAGE_BYTES}
-              AND namespace_root_storage_statistics.repository_size > 0
-            GROUP BY zoekt_enabled_namespaces.root_namespace_id
-          ) per_namespace_stats
-        SQL
+        total_used = 0
+        total_repository_size = 0
 
-        ratio = result.first['ratio']
+        EnabledNamespace.each_batch do |enabled_namespaces|
+          sums = connection.select_one(<<~SQL.squish)
+            SELECT
+              SUM(per_namespace_stats.total_used) AS total_used,
+              SUM(per_namespace_stats.repository_size) AS repository_size
+            FROM (
+              SELECT
+                SUM(zoekt_indices.used_storage_bytes) AS total_used,
+                MAX(namespace_root_storage_statistics.repository_size) AS repository_size
+              FROM zoekt_indices
+              INNER JOIN zoekt_enabled_namespaces
+                ON zoekt_enabled_namespaces.id = zoekt_indices.zoekt_enabled_namespace_id
+              INNER JOIN namespace_root_storage_statistics
+                ON namespace_root_storage_statistics.namespace_id = zoekt_enabled_namespaces.root_namespace_id
+              WHERE zoekt_enabled_namespaces.id IN (#{enabled_namespaces.select(:id).to_sql})
+                AND zoekt_indices.state = #{states[:ready]}
+                AND zoekt_indices.used_storage_bytes > #{DEFAULT_USED_STORAGE_BYTES}
+                AND namespace_root_storage_statistics.repository_size > 0
+              GROUP BY zoekt_enabled_namespaces.root_namespace_id
+            ) per_namespace_stats
+          SQL
+
+          total_used += sums['total_used'].to_i
+          total_repository_size += sums['repository_size'].to_i
+        end
+
+        ratio = total_used.to_f / total_repository_size if total_repository_size > 0
         return DEFAULT_BUFFER_FACTOR if ratio.nil? || ratio == 0
 
         ratio * DYNAMIC_BUFFER_SAFETY_MARGIN
@@ -213,6 +272,16 @@ module Search
 
       def should_be_deleted?
         SHOULD_BE_DELETED_STATES.include? state.to_sym
+      end
+
+      # @note Reads the state from the database, not this object. The positive state list and the order keep the
+      #   planner on the (zoekt_index_id, state, schema_version) index, so it reads at most one repository entry.
+      #   Uses pick, not exists?, because exists? drops the ORDER BY.
+      def initializing_with_all_finished_repositories?
+        return false unless self.class.id_in(id).initializing.exists?
+
+        zoekt_repositories.where(state: Repository.states.keys - %w[ready failed])
+          .order(:state, :schema_version).pick(:state).nil?
       end
 
       def find_or_create_repository_by_project!(identifier, project)

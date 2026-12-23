@@ -27,7 +27,7 @@ RSpec.describe MergeRequests::RebaseService, feature_category: :source_code_mana
   end
 
   describe '#validate' do
-    subject { service.validate(merge_request) }
+    subject(:validate_result) { service.validate(merge_request) }
 
     it { is_expected.to be_success }
 
@@ -38,7 +38,7 @@ RSpec.describe MergeRequests::RebaseService, feature_category: :source_code_mana
 
       it 'returns an error' do
         is_expected.to be_error
-        expect(subject.message).to eq('Source branch does not exist')
+        expect(validate_result.message).to eq('Source branch does not exist')
       end
     end
 
@@ -49,7 +49,7 @@ RSpec.describe MergeRequests::RebaseService, feature_category: :source_code_mana
 
       it 'returns an error' do
         is_expected.to be_error
-        expect(subject.message).to eq('Cannot push to source branch')
+        expect(validate_result.message).to eq('Cannot push to source branch')
       end
     end
 
@@ -60,7 +60,7 @@ RSpec.describe MergeRequests::RebaseService, feature_category: :source_code_mana
 
       it 'returns an error' do
         is_expected.to be_error
-        expect(subject.message).to eq('Source branch is protected from force push')
+        expect(validate_result.message).to eq('Source branch is protected from force push')
       end
     end
   end
@@ -163,7 +163,7 @@ RSpec.describe MergeRequests::RebaseService, feature_category: :source_code_mana
       end
 
       it 'saves a specific message' do
-        subject.execute(merge_request)
+        service.execute(merge_request)
 
         expect(merge_request.reload.merge_error).to eq merge_error
       end
@@ -201,7 +201,7 @@ RSpec.describe MergeRequests::RebaseService, feature_category: :source_code_mana
       end
 
       it 'saves a generic error message' do
-        subject.execute(merge_request)
+        service.execute(merge_request)
 
         expect(merge_request.reload.merge_error).to eq described_class::REBASE_ERROR
       end

@@ -56,7 +56,6 @@ export default {
       clientWidth: 0,
       emptyRowContainerStyles: {},
       showBottomShadow: false,
-      roadmapShellEl: null,
     };
   },
   computed: {
@@ -74,9 +73,6 @@ export default {
         height: `calc(100% - ${60 + this.milestonesHeight}px)`,
         width: `${EPIC_DETAILS_CELL_WIDTH + TIMELINE_CELL_MIN_WIDTH * this.timeframe.length}px`,
       };
-    },
-    footerMessageHeight() {
-      return document.querySelector('.footer-message')?.getBoundingClientRect().height || 0;
     },
     milestonesHeight() {
       return document.querySelector('.milestones-list-section')?.clientHeight || 0;
@@ -102,18 +98,15 @@ export default {
       // Return epics with correct parent associations.
       return this.epicsWithAssociatedParents;
     },
-    scrollBarHeight() {
-      return this.$parent.$el.getBoundingClientRect().height - this.$parent.$el.clientHeight + 1;
-    },
   },
   mounted() {
-    eventHub.$on('epicsListScrolled', this.handleEpicsListScroll);
-    window.addEventListener('resize', this.syncClientWidth);
+    eventHub.$on('epics-list-scrolled', this.handleEpicsListScroll);
+    window.addEventListener('resize', this.handleResize);
     this.initMounted();
   },
-  beforeDestroy() {
-    eventHub.$off('epicsListScrolled', this.handleEpicsListScroll);
-    window.removeEventListener('resize', this.syncClientWidth);
+  beforeUnmount() {
+    eventHub.$off('epics-list-scrolled', this.handleEpicsListScroll);
+    window.removeEventListener('resize', this.handleResize);
   },
   methods: {
     setBufferSize(bufferSize) {
@@ -130,7 +123,6 @@ export default {
       const containerInnerHeight = this.isScopedRoadmap
         ? this.$root.$el.clientHeight
         : window.innerHeight;
-      this.roadmapShellEl = this.$root.$el && this.$root.$el.querySelector('.js-roadmap-shell');
       this.setBufferSize(Math.ceil((containerInnerHeight - this.$el.offsetTop) / EPIC_ITEM_HEIGHT));
 
       // Wait for component render to complete
@@ -159,14 +151,18 @@ export default {
     syncClientWidth() {
       this.clientWidth = this.$root.$el?.clientWidth || 0;
     },
+    handleResize() {
+      this.syncClientWidth();
+      this.emptyRowContainerStyles = this.getEmptyRowContainerStyles();
+    },
     getEmptyRowContainerStyles() {
       if (this.displayedEpics.length && this.$refs.emptyRowContainer) {
-        const { top } = this.$refs.emptyRowContainer.getBoundingClientRect();
         const { offsetTop } = this.$refs.emptyRowContainer;
+        const containerHeight = this.isScopedRoadmap
+          ? this.$root.$el.clientHeight
+          : this.$parent.$el.clientHeight;
         return {
-          height: this.isScopedRoadmap
-            ? `calc(${this.$root.$el.clientHeight}px - ${offsetTop}px)`
-            : `calc(100vh - ${top + this.scrollBarHeight + this.footerMessageHeight}px)`,
+          height: `calc(${containerHeight}px - ${offsetTop}px)`,
         };
       }
       return {};

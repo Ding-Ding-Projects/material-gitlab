@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Llm::Chain::Tools::SummarizeComments::Executor, feature_category: :duo_chat do
+RSpec.describe Gitlab::Llm::Chain::Tools::SummarizeComments::Executor, feature_category: :chat_engine do
   let_it_be(:user) { create(:user) }
   let_it_be_with_reload(:group) { create(:group) }
   let_it_be(:project) { create(:project, group: group) }
@@ -12,24 +12,12 @@ RSpec.describe Gitlab::Llm::Chain::Tools::SummarizeComments::Executor, feature_c
   let(:ai_request_double) { instance_double(Gitlab::Llm::Chain::Requests::AiGateway) }
   let(:input) { 'input' }
   let(:options) { { input: input } }
-  let(:command) { nil }
-  let(:command_name) { '/summarize_comments' }
   let(:prompt_class) { Gitlab::Llm::Chain::Tools::SummarizeComments::Prompts::Anthropic }
   let(:resource) { issue }
   let(:context) do
     Gitlab::Llm::Chain::GitlabContext.new(
       current_user: user, container: project, resource: resource, ai_request: ai_request_double
     )
-  end
-
-  let(:expected_slash_commands) do
-    {
-      '/summarize_comments' => {
-        description: 'Summarize issue comments.',
-        selected_code_without_input_instruction: 'Summarize issue comments.',
-        selected_code_with_input_instruction: "Summary of issue comments. Input: %<input>s."
-      }
-    }
   end
 
   subject(:tool) { described_class.new(context: context, options: {}) }
@@ -145,8 +133,8 @@ RSpec.describe Gitlab::Llm::Chain::Tools::SummarizeComments::Executor, feature_c
         let(:resource) { create(:issue, project: project) }
         let(:note_input) do
           'This is a note on how to update gitlab <script>malicious_code()</script>. There is ' \
-          'also an image tag <img SRC="img.jpg" alt="Example Image" width="500" height="600"> ' \
-          'here.'
+            'also an image tag <img SRC="img.jpg" alt="Example Image" width="500" height="600"> ' \
+            'here.'
         end
 
         let!(:note) { create(:note_on_issue, project: project, noteable: resource, note: note_input) }
@@ -156,7 +144,7 @@ RSpec.describe Gitlab::Llm::Chain::Tools::SummarizeComments::Executor, feature_c
           expect(prompt_class).to receive(:prompt).with(
             hash_including(
               notes_content: "<comment>This is a note on how to update gitlab . " \
-              "There is also an image tag  here.</comment>"
+                "There is also an image tag  here.</comment>"
             )
           )
 

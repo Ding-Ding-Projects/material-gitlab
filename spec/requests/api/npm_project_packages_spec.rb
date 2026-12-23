@@ -42,7 +42,7 @@ RSpec.describe API::NpmProjectPackages, :aggregate_failures, feature_category: :
     context 'when metadata cache exists', :aggregate_failures do
       let!(:npm_metadata_cache) { create(:npm_metadata_cache, package_name: package.name, project_id: project.id) }
 
-      subject { get(url) }
+      subject(:get_metadata) { get(url) }
 
       before do
         project.add_developer(user)
@@ -53,13 +53,13 @@ RSpec.describe API::NpmProjectPackages, :aggregate_failures, feature_category: :
         expect(Packages::Npm::MetadataCache).to receive(:find_by_package_name_and_project_id)
           .with(package.name, project.id).and_call_original
 
-        subject
+        get_metadata
 
         expect(response.headers['X-Sendfile']).to eq(npm_metadata_cache.file.path)
       end
 
       it 'bumps last_downloaded_at of metadata cache' do
-        expect { subject }
+        expect { get_metadata }
           .to change { npm_metadata_cache.reload.last_downloaded_at }.from(nil).to(instance_of(ActiveSupport::TimeWithZone))
       end
 
@@ -79,12 +79,42 @@ RSpec.describe API::NpmProjectPackages, :aggregate_failures, feature_category: :
         it_behaves_like 'generates metadata response "on-the-fly"'
         it_behaves_like 'enqueue a worker to sync a npm metadata cache'
       end
+
+      context 'when metadata cache has the metadata version without time' do
+        before do
+          npm_metadata_cache.update!(metadata_version: Packages::Npm::MetadataCache::METADATA_VERSION_WITHOUT_TIME)
+        end
+
+        it_behaves_like 'generates metadata response "on-the-fly"'
+        it_behaves_like 'enqueue a worker to sync a npm metadata cache'
+
+        context 'with the npm_metadata_time and npm_metadata_dist_integrity feature flags disabled' do
+          before do
+            stub_feature_flags(npm_metadata_time: false, npm_metadata_dist_integrity: false)
+          end
+
+          it 'returns response from metadata cache' do
+            get_metadata
+
+            expect(response.headers['X-Sendfile']).to eq(npm_metadata_cache.file.path)
+          end
+        end
+      end
+
+      context 'with the npm_metadata_time feature flag disabled' do
+        before do
+          stub_feature_flags(npm_metadata_time: false)
+        end
+
+        it_behaves_like 'generates metadata response "on-the-fly"'
+        it_behaves_like 'enqueue a worker to sync a npm metadata cache'
+      end
     end
 
     context 'when user is not authorized after exception was raised' do
       let(:exception) { Rack::Timeout::RequestTimeoutException.new('Request ran for longer than 60000ms') }
 
-      subject { get(url) }
+      subject(:get_metadata) { get(url) }
 
       before do
         project.add_developer(user)
@@ -98,7 +128,7 @@ RSpec.describe API::NpmProjectPackages, :aggregate_failures, feature_category: :
         allow(Gitlab::Auth::UniqueIpsLimiter).to receive(:limit_user!)
           .and_invoke(-> { nil }, -> { raise Gitlab::Auth::UnauthorizedError })
 
-        subject
+        expect { get_metadata }.not_to raise_error
       end
     end
 
@@ -246,6 +276,50 @@ RSpec.describe API::NpmProjectPackages, :aggregate_failures, feature_category: :
 
       subject { delete(url, headers: build_token_auth_header(personal_access_token.token)) }
     end
+
+    context 'with a package protection rule' do
+      using RSpec::Parameterized::TableSyntax
+
+      let_it_be(:package_tag) { create(:packages_tag, package: package) }
+      let_it_be(:pat_maintainer) { create(:personal_access_token, user: create(:user, maintainer_of: project)) }
+      let_it_be(:pat_owner) { create(:personal_access_token, user: create(:user, owner_of: project)) }
+
+      let_it_be(:package_protection_rule) do
+        create(:package_protection_rule, package_type: :npm, project: project,
+          package_name_pattern: package.name, minimum_access_level_for_push: :owner)
+      end
+
+      let(:tag_name) { package_tag.name }
+      let(:url) { api("/projects/#{project.id}/packages/npm/-/package/#{package_name}/dist-tags/#{tag_name}") }
+
+      subject(:delete_dist_tag) { delete(url, headers: build_token_auth_header(personal_access_token.token)) }
+
+      shared_examples 'protected package' do
+        it 'rejects the request as forbidden', :aggregate_failures do
+          expect { delete_dist_tag }.not_to change { Packages::Tag.count }
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+          expect(json_response).to include('message' => '403 Forbidden - Package protected.')
+        end
+      end
+
+      shared_examples 'allowed package' do
+        it 'deletes the dist-tag', :aggregate_failures do
+          expect { delete_dist_tag }.to change { Packages::Tag.count }.by(-1)
+
+          expect(response).to have_gitlab_http_status(:no_content)
+        end
+      end
+
+      where(:personal_access_token, :shared_examples_name) do
+        ref(:pat_maintainer) | 'protected package'
+        ref(:pat_owner)      | 'allowed package'
+      end
+
+      with_them do
+        it_behaves_like params[:shared_examples_name]
+      end
+    end
   end
 
   describe 'POST /api/v4/projects/:id/packages/npm/-/npm/v1/security/advisories/bulk' do
@@ -355,7 +429,7 @@ RSpec.describe API::NpmProjectPackages, :aggregate_failures, feature_category: :
       end
     end
 
-    context 'a public project' do
+    context 'with a public project' do
       it_behaves_like 'successfully downloads the file'
       it_behaves_like 'a package tracking event', 'API::NpmPackages', 'pull_package'
       it_behaves_like 'bumping the package last downloaded at field'
@@ -370,8 +444,10 @@ RSpec.describe API::NpmProjectPackages, :aggregate_failures, feature_category: :
       end
     end
 
-    context 'private project' do
-      let(:snowplow_gitlab_standard_context) { { project: project, namespace: project.namespace, user: user, property: 'i_package_npm_user' } }
+    context 'with private project' do
+      let(:snowplow_gitlab_standard_context) do
+        { project: project, namespace: project.namespace, user: user, property: 'i_package_npm_user' }
+      end
 
       before do
         project.update!(visibility_level: Gitlab::VisibilityLevel::PRIVATE)
@@ -395,7 +471,7 @@ RSpec.describe API::NpmProjectPackages, :aggregate_failures, feature_category: :
           it 'denies download when not enough permissions' do
             project.add_guest(user)
 
-            subject
+            request
 
             expect(response).to have_gitlab_http_status(:forbidden)
           end
@@ -411,8 +487,10 @@ RSpec.describe API::NpmProjectPackages, :aggregate_failures, feature_category: :
       end
     end
 
-    context 'internal project' do
-      let(:snowplow_gitlab_standard_context) { { project: project, namespace: project.namespace, user: user, property: 'i_package_npm_user' } }
+    context 'with internal project' do
+      let(:snowplow_gitlab_standard_context) do
+        { project: project, namespace: project.namespace, user: user, property: 'i_package_npm_user' }
+      end
 
       before do
         project.update!(visibility_level: Gitlab::VisibilityLevel::INTERNAL)
@@ -487,7 +565,7 @@ RSpec.describe API::NpmProjectPackages, :aggregate_failures, feature_category: :
           project.add_developer(user)
         end
 
-        context 'valid token' do
+        context 'with valid token' do
           it_behaves_like 'returning response status', :success
         end
 
@@ -512,7 +590,10 @@ RSpec.describe API::NpmProjectPackages, :aggregate_failures, feature_category: :
     let(:headers) { build_token_auth_header(token.plaintext_token) }
 
     let(:fixture_file_path) { 'npm/payload.json' }
-    let(:fixture_file_content) { fixture_file("packages/#{fixture_file_path}").gsub('@root/npm-test', package_name).gsub('1.0.1', package_version) }
+    let(:fixture_file_content) do
+      fixture_file("packages/#{fixture_file_path}").gsub('@root/npm-test', package_name).gsub('1.0.1', package_version)
+    end
+
     let(:params) { { file: temp_file('test-npm-upload', content: fixture_file_content) } }
     let(:package_name) { "@#{group.path}/my_package_name" }
 
@@ -556,8 +637,8 @@ RSpec.describe API::NpmProjectPackages, :aggregate_failures, feature_category: :
     end
 
     context 'when params are correct' do
-      context 'invalid package record' do
-        context 'invalid package name' do
+      context 'with invalid package record' do
+        context 'with invalid package name' do
           let(:package_name) { "@#{group.path}/my_inv@@lid_package_name" }
 
           it_behaves_like 'handling invalid record with 400 error', "Validation failed: Name #{Gitlab::Regex.npm_package_name_regex_message}"
@@ -565,8 +646,10 @@ RSpec.describe API::NpmProjectPackages, :aggregate_failures, feature_category: :
         end
       end
 
-      context 'valid package params' do
-        let(:snowplow_gitlab_standard_context) { { project: project, namespace: project.namespace, user: user, property: 'i_package_npm_user' } }
+      context 'with valid package params' do
+        let(:snowplow_gitlab_standard_context) do
+          { project: project, namespace: project.namespace, user: user, property: 'i_package_npm_user' }
+        end
 
         shared_examples 'handling upload with different authentications' do
           context 'with access token' do
@@ -634,7 +717,7 @@ RSpec.describe API::NpmProjectPackages, :aggregate_failures, feature_category: :
           end
 
           it "does not trigger an internal event for deprecating a npm package" do
-            expect { subject }.not_to trigger_internal_events('deprecate_npm_package')
+            expect { request }.not_to trigger_internal_events('deprecate_npm_package')
           end
         end
 
@@ -659,7 +742,7 @@ RSpec.describe API::NpmProjectPackages, :aggregate_failures, feature_category: :
           end
 
           it "triggers an internal event", :clean_gitlab_redis_shared_state do
-            expect { subject }.to trigger_internal_events('deprecate_npm_package').with(
+            expect { request }.to trigger_internal_events('deprecate_npm_package').with(
               category: 'InternalEventTracking',
               project: project,
               user: user

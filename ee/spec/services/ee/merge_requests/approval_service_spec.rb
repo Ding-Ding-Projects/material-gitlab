@@ -5,18 +5,12 @@ require 'spec_helper'
 RSpec.describe MergeRequests::ApprovalService, feature_category: :code_review_workflow do
   include LoginHelpers
 
-  # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-  # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-  # subject, or an in-memory mutation that survives reload/refind). Do not
-  # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-  # (see gitlab-org/gitlab#602925).
+  # `freeze: false`: these `let_it_be` subjects can't be deep-frozen, and
+  # `let_it_be_with_reload`/`refind` doesn't help (see gitlab-org/gitlab#602925).
   let_it_be(:user, freeze: false) { create :user }
   let_it_be(:group) { create :group, developers: user }
-  # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-  # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-  # subject, or an in-memory mutation that survives reload/refind). Do not
-  # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-  # (see gitlab-org/gitlab#602925).
+  # `freeze: false`: these `let_it_be` subjects can't be deep-frozen, and
+  # `let_it_be_with_reload`/`refind` doesn't help (see gitlab-org/gitlab#602925).
   let_it_be(:project, freeze: false) do
     create :project,
       :public,
@@ -91,8 +85,7 @@ RSpec.describe MergeRequests::ApprovalService, feature_category: :code_review_wo
             simulate_require_saml_auth_to_approve_mr_approval_setting(restricted: true)
           end
 
-          # passes when run with :focus flaky when without
-          xit 'approves when in time' do
+          it 'approves when in time', skip: 'Flaky: passes only when run with :focus' do
             simulate_saml_approval_in_time? in_time: true
             allow_next_instances_of(ApprovalState, 2) do |approval_state|
               allow(approval_state).to receive(:eligible_for_approval_by?).and_return(true)
@@ -102,6 +95,12 @@ RSpec.describe MergeRequests::ApprovalService, feature_category: :code_review_wo
 
           it 'does not approve when not in time' do
             expect { service.execute(merge_request) }.not_to change { merge_request.approvals.size }
+          end
+
+          it 'reports the saml_reauthentication_required reason when not in time' do
+            simulate_saml_approval_in_time? in_time: false
+
+            expect(service.execute(merge_request).reason).to eq(:saml_reauthentication_required)
           end
         end
       end
@@ -115,6 +114,22 @@ RSpec.describe MergeRequests::ApprovalService, feature_category: :code_review_wo
           service_with_params = described_class.new(project: project, current_user: user, params: params)
 
           expect { service_with_params.execute(merge_request) }.not_to change { merge_request.approvals.size }
+        end
+
+        it 'reports the incorrect_approval_password reason' do
+          service_with_params = described_class.new(project: project, current_user: user, params: params)
+
+          expect(service_with_params.execute(merge_request).reason).to eq(:incorrect_approval_password)
+        end
+      end
+
+      context 'when current_user is the Duo code review bot' do
+        let_it_be(:review_bot) { create(:user, :duo_code_review_bot) }
+
+        it 'approves the merge request without a password' do
+          bot_service = described_class.new(project: project, current_user: review_bot)
+
+          expect { bot_service.execute(merge_request) }.to change { merge_request.approvals.size }
         end
       end
 

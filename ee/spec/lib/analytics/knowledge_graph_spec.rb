@@ -48,17 +48,14 @@ RSpec.describe Analytics::KnowledgeGraph, feature_category: :knowledge_graph do
 
     subject(:enabled) { described_class.enabled_for?(user) }
 
-    where(:service_configured, :ff_enabled, :expected) do
-      true  | true  | true
-      true  | false | false
-      false | true  | false
-      false | false | false
+    where(:service_configured, :expected) do
+      true  | true
+      false | false
     end
 
     with_them do
       before do
         stub_config(knowledge_graph: { 'enabled' => service_configured })
-        stub_feature_flags(knowledge_graph: ff_enabled)
       end
 
       it { is_expected.to be(expected) }
@@ -72,7 +69,6 @@ RSpec.describe Analytics::KnowledgeGraph, feature_category: :knowledge_graph do
 
     before do
       stub_config(knowledge_graph: { 'enabled' => true })
-      stub_feature_flags(knowledge_graph: true)
       allow(::Analytics::KnowledgeGraph::OrbitLicense).to receive(:available_for?).with(user).and_return(license)
     end
 
@@ -100,6 +96,38 @@ RSpec.describe Analytics::KnowledgeGraph, feature_category: :knowledge_graph do
 
         is_expected.to be(false)
       end
+    end
+  end
+
+  describe '.status_accessible_for_request?', :request_store do
+    let_it_be(:user) { create(:user) }
+    let_it_be(:other_user) { create(:user) }
+
+    before do
+      allow(described_class).to receive(:enabled_for?).and_return(true)
+    end
+
+    it 'checks status access once per user in a request' do
+      expect(::Analytics::KnowledgeGraph::OrbitLicense)
+        .to receive(:status_available_for?).with(user).once.and_return(true)
+      expect(::Analytics::KnowledgeGraph::OrbitLicense)
+        .to receive(:status_available_for?).with(other_user).once.and_return(false)
+
+      2.times do
+        expect(described_class.status_accessible_for_request?(user)).to be(true)
+        expect(described_class.status_accessible_for_request?(other_user)).to be(false)
+      end
+    end
+
+    it 'is false without checking the license when the service is not configured' do
+      allow(described_class).to receive(:enabled_for?).with(user).and_return(false)
+      expect(::Analytics::KnowledgeGraph::OrbitLicense).not_to receive(:status_available_for?)
+
+      expect(described_class.status_accessible_for_request?(user)).to be(false)
+    end
+
+    it 'is false without a user' do
+      expect(described_class.status_accessible_for_request?(nil)).to be(false)
     end
   end
 end

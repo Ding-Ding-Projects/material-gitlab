@@ -8,7 +8,7 @@ import NewResourceDropdown from '~/vue_shared/components/new_resource_dropdown/n
 import LocalStorageSync from '~/vue_shared/components/local_storage_sync.vue';
 import searchUserProjectsWithIssuesEnabledQuery from '~/vue_shared/components/new_resource_dropdown/graphql/search_user_projects_with_issues_enabled.query.graphql';
 import { RESOURCE_TYPES } from '~/vue_shared/components/new_resource_dropdown/constants';
-import searchProjectsWithinGroupQuery from '~/work_items/list/graphql/search_projects.query.graphql';
+import searchProjectsWithinGroupQuery from '~/vue_shared/components/new_resource_dropdown/graphql/search_projects.query.graphql';
 import { DASH_SCOPE, joinPaths } from '~/lib/utils/url_utility';
 import { DEBOUNCE_DELAY } from '~/vue_shared/components/filtered_search_bar/constants';
 import {
@@ -39,7 +39,6 @@ describe('NewResourceDropdown component', () => {
     queryResponse = searchProjectsQueryResponse,
     mountFn = shallowMount,
     propsData = {},
-    stubs = {},
   } = {}) => {
     const requestHandlers = [[query, jest.fn().mockResolvedValue(queryResponse)]];
     const apolloProvider = createMockApollo(requestHandlers);
@@ -47,9 +46,6 @@ describe('NewResourceDropdown component', () => {
     wrapper = mountFn(NewResourceDropdown, {
       apolloProvider,
       propsData,
-      stubs: {
-        ...stubs,
-      },
     });
   };
 
@@ -81,6 +77,17 @@ describe('NewResourceDropdown component', () => {
     expect(findMainButton().text()).toBe('Select project to create issue');
   });
 
+  it.each`
+    size         | expected
+    ${undefined} | ${'medium'}
+    ${'small'}   | ${'small'}
+  `('renders the button and dropdown with size $expected', ({ size, expected }) => {
+    mountComponent({ propsData: { size } });
+
+    expect(findMainButton().props('size')).toBe(expected);
+    expect(findListbox().props('size')).toBe(expected);
+  });
+
   describe.each`
     description         | propsData           | query                                       | queryResponse                             | emptyResponse
     ${'by default'}     | ${undefined}        | ${searchUserProjectsWithIssuesEnabledQuery} | ${searchProjectsQueryResponse}            | ${emptySearchProjectsQueryResponse}
@@ -97,18 +104,22 @@ describe('NewResourceDropdown component', () => {
       expect(items[2].text).toBe(project3.nameWithNamespace);
     });
 
-    it('renders "No matches found" when there are no matches', async () => {
-      mountComponent({
-        query,
-        queryResponse: emptyResponse,
-        mountFn: mount,
-        propsData,
+    describe('when there are no matches', () => {
+      beforeEach(async () => {
+        mountComponent({
+          query,
+          queryResponse: emptyResponse,
+          mountFn: mount,
+          propsData,
+        });
+
+        await showDropdown();
       });
 
-      await showDropdown();
-
-      expect(findListbox().props('noResultsText')).toBe(NewResourceDropdown.i18n.noMatchesFound);
-      expect(findListbox().props('items')).toHaveLength(0);
+      it('renders "No matches found"', () => {
+        expect(findListbox().props('noResultsText')).toBe('No matches found');
+        expect(findListbox().props('items')).toHaveLength(0);
+      });
     });
 
     describe.each`

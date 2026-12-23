@@ -5,7 +5,7 @@ require "spec_helper"
 RSpec.describe MergeRequests::SyncCodeOwnerApprovalRulesWorker, feature_category: :code_review_workflow do
   let_it_be(:merge_request) { create(:merge_request) }
 
-  subject { described_class.new }
+  subject(:worker) { described_class.new }
 
   describe "#perform" do
     it_behaves_like 'an idempotent worker' do
@@ -16,7 +16,7 @@ RSpec.describe MergeRequests::SyncCodeOwnerApprovalRulesWorker, feature_category
       it "returns without attempting to sync code owner rules" do
         expect(MergeRequests::SyncCodeOwnerApprovalRules).not_to receive(:new)
 
-        subject.perform(non_existing_record_id)
+        worker.perform(non_existing_record_id)
       end
     end
 
@@ -30,7 +30,7 @@ RSpec.describe MergeRequests::SyncCodeOwnerApprovalRulesWorker, feature_category
           expect(instance).to receive(:execute)
         end
 
-        subject.perform(merge_request.id, { 'expire_unapproved_key' => true })
+        worker.perform(merge_request.id, { 'expire_unapproved_key' => true })
       end
 
       context "when expire_unapproved_key is true" do
@@ -43,7 +43,7 @@ RSpec.describe MergeRequests::SyncCodeOwnerApprovalRulesWorker, feature_category
         it "refreshes the temporarily_unapprove key" do
           expect(merge_request.approval_state).to receive(:temporarily_unapprove!)
 
-          subject.perform(merge_request.id, { 'expire_unapproved_key' => true })
+          worker.perform(merge_request.id, { 'expire_unapproved_key' => true })
         end
       end
 
@@ -57,7 +57,7 @@ RSpec.describe MergeRequests::SyncCodeOwnerApprovalRulesWorker, feature_category
         it "does not touch the temporarily_unapprove key" do
           expect(merge_request.approval_state).not_to receive(:temporarily_unapprove!)
 
-          subject.perform(merge_request.id)
+          worker.perform(merge_request.id)
         end
       end
     end

@@ -10,7 +10,7 @@ module EE
       set_default_markdown_messages
 
       match do |actual|
-        expect(actual).to have_selector('a.gfm.gfm-epic', count: 5)
+        expect(actual).to have_css('a.gfm.gfm-epic', count: 5)
       end
     end
   end

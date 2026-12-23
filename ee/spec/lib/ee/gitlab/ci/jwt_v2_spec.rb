@@ -109,3 +109,37 @@ RSpec.describe Gitlab::Ci::JwtV2, feature_category: :secrets_management do
     end
   end
 end
+
+RSpec.describe Gitlab::Ci::JwtV2, 'block_jwt_for_reclaimed_paths on SaaS',
+  :saas_gitlab_com_subscriptions, feature_category: :secrets_management do
+  let_it_be(:project) { create(:project) }
+  let_it_be(:user) { create(:user) }
+  let_it_be(:pipeline) { create(:ci_pipeline, project: project, user: user) }
+  let_it_be(:build) { create(:ci_build, project: project, user: user, pipeline: pipeline) }
+
+  let(:sub_components) { [:project_path, :ref_type, :ref] }
+
+  subject(:mint) do
+    described_class.new(build, ttl: 30, aud: nil, sub_components: sub_components, target_audience: nil).encoded
+  end
+
+  context 'when a tombstone exists for the project path owned by a different project' do
+    before do
+      create(:burned_project_route,
+        organization: project.organization, path: project.full_path, project_id: project.id + 1)
+
+      stub_env('IN_MEMORY_APPLICATION_SETTINGS', 'false')
+      setting = ApplicationSetting.current || create(:application_setting)
+      setting.update_column(:ci_cd_settings,
+        setting.ci_cd_settings.merge('block_jwt_for_reclaimed_paths' => false))
+      Gitlab::CurrentSettings.expire_current_application_settings
+    end
+
+    context 'when sub_components includes project_path' do
+      it 'raises OidcBurnedPathError despite the stored false' do
+        expect(ApplicationSetting.current.ci_cd_settings['block_jwt_for_reclaimed_paths']).to be(false)
+        expect { mint }.to raise_error(Gitlab::Ci::OidcBurnedPathError)
+      end
+    end
+  end
+end

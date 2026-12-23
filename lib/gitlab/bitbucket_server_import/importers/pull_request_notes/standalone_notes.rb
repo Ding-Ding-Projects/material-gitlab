@@ -13,11 +13,18 @@ module Gitlab
               comment_id: comment[:id]
             )
 
-            note = merge_request.notes.create!(pull_request_comment_attributes(comment))
-            push_reference(note.project, note, :author_id, comment[:author_username])
+            attributes = pull_request_comment_attributes(comment)
+            # A plain Note cannot hold replies, so start a thread when replies exist
+            attributes[:type] = 'DiscussionNote' if comment[:comments].any?
+
+            parent = merge_request.notes.create!(attributes)
+            push_reference(parent.project, parent, :author_id, comment[:author_username])
 
             comment[:comments].each do |reply|
-              note = merge_request.notes.create!(pull_request_comment_attributes(reply))
+              reply_attributes = pull_request_comment_attributes(reply)
+              reply_attributes.merge!(type: 'DiscussionNote', discussion_id: parent.discussion_id)
+
+              note = merge_request.notes.create!(reply_attributes)
               push_reference(note.project, note, :author_id, reply[:author_username])
             end
           rescue StandardError => e
@@ -38,7 +45,7 @@ module Gitlab
           end
 
           def pull_request_comment_attributes(comment)
-            super(comment).merge(imported_from: ::Import::SOURCE_BITBUCKET_SERVER)
+            super.merge(imported_from: ::Import::SOURCE_BITBUCKET_SERVER)
           end
         end
       end

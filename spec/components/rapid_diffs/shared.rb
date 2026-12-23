@@ -26,14 +26,14 @@ RSpec.shared_context "with diff file component tests" do
   it "renders" do
     render_component
     expect(page).to have_selector(web_component_selector)
-    expect(page).to have_selector("#{web_component_selector}-mounted")
-    expect(page).to have_selector("details[data-file-body]")
-    expect(page).to have_selector(".flash-container")
+    expect(page).to have_css("#{web_component_selector}-mounted")
+    expect(page).to have_css("details[data-file-body]")
+    expect(page).to have_css(".flash-container")
   end
 
   it "renders rich diff" do
     render_component(plain_view: false)
-    expect(page).to have_selector("img[src='rich.png']")
+    expect(page).to have_css("img[src='rich.png']")
   end
 
   it "renders server data" do
@@ -89,7 +89,7 @@ RSpec.shared_context "with diff file component tests" do
     it "renders image viewer" do
       render_component
       expect(file_data['viewer']).to eq('image')
-      expect(web_component).not_to have_css("[data-virtual]")
+      expect(web_component).to have_no_css("[data-virtual]")
     end
   end
 
@@ -141,6 +141,19 @@ RSpec.shared_context "with diff file component tests" do
       expect(web_component).to have_css("[data-virtual='no_preview']")
       expect(web_component).to have_css("[style*='--virtual-paragraphs-count: 2']")
     end
+
+    context "when file is an image" do
+      before do
+        allow(diff_file).to receive_messages(
+          stored_externally?: true, image_diff?: true, collapsed_without_preview?: false
+        )
+      end
+
+      it "renders image viewer" do
+        render_component
+        expect(file_data['viewer']).to eq('image')
+      end
+    end
   end
 
   context "when is rendered diff" do
@@ -150,7 +163,7 @@ RSpec.shared_context "with diff file component tests" do
 
     it "disables virtual rendering" do
       render_component
-      expect(web_component).not_to have_css("[data-virtual]")
+      expect(web_component).to have_no_css("[data-virtual]")
     end
   end
 

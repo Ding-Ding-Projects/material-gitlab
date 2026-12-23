@@ -1,7 +1,7 @@
 ---
 stage: GitLab Delivery
 group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: DockerコンテナにGitLabをインストールするための前提要件、戦略、手順について説明します。
 title: DockerコンテナにGitLabをインストールする
 ---
@@ -15,7 +15,7 @@ title: DockerコンテナにGitLabをインストールする
 
 DockerコンテナにGitLabをインストールするには、Docker Compose、Docker Engine、またはDocker Swarmモードを使用します。
 
-前提要件:
+前提条件:
 
 - Docker for Windowsではない、動作する[Dockerインストール](https://docs.docker.com/engine/install/#server)が必要です。Docker for Windowsは、イメージにボリューム権限に関する既知の互換性の問題やその他の不明な問題があるため、公式にはサポートされていません。Docker for Windowsで実行しようとしている場合は、[ヘルプページ](https://about.gitlab.com/get-help/)を参照してください。このページには、他のユーザーに助けを求めることができるコミュニティリソース（IRCやフォーラムなど）へのリンクが含まれています。
 - PostfixやSendmailなどのメール転送エージェント（MTA）が必要です。GitLabイメージにはMTAは含まれていません。MTAは別のコンテナにインストールできます。GitLabと同じコンテナにMTAをインストールすることもできますが、アップグレードまたは再起動のたびにMTAを再インストールする必要がでてきます。
@@ -48,7 +48,7 @@ DockerコンテナにGitLabをインストールするには、Docker Compose、
    Port = 2424
    ```
 
-1. ファイルを保存し、SSHサービスを再起動します。
+1. ファイルを保存し、SSHサービスを再起動します:
 
    ```shell
    sudo systemctl restart ssh

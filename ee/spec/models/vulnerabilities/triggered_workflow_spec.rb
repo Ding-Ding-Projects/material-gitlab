@@ -89,6 +89,64 @@ RSpec.describe Vulnerabilities::TriggeredWorkflow, feature_category: :vulnerabil
     end
   end
 
+  describe '.with_workflow_name' do
+    let_it_be(:project) { create(:project) }
+    let_it_be(:finding) { create(:vulnerabilities_finding, project: project) }
+    let_it_be(:workflow) { create(:duo_workflows_workflow, project: project) }
+
+    let_it_be(:sast_fp_workflow) do
+      create(:vulnerability_triggered_workflow, vulnerability_occurrence: finding, workflow: workflow,
+        workflow_name: :sast_fp_detection)
+    end
+
+    let_it_be(:resolve_workflow) do
+      create(:vulnerability_triggered_workflow, :resolve_sast_vulnerability, vulnerability_occurrence: finding,
+        workflow: workflow)
+    end
+
+    it 'returns triggered workflows with the given name' do
+      expect(described_class.with_workflow_name(:sast_fp_detection)).to contain_exactly(sast_fp_workflow)
+    end
+  end
+
+  describe '.created_at_or_before and .order_by_created_at_desc' do
+    let_it_be(:project) { create(:project) }
+    let_it_be(:finding) { create(:vulnerabilities_finding, project: project) }
+    let_it_be(:workflow) { create(:duo_workflows_workflow, project: project) }
+    let_it_be(:time) { Time.current.change(usec: 0) }
+
+    let_it_be(:older) do
+      create(:vulnerability_triggered_workflow, vulnerability_occurrence: finding, workflow: workflow,
+        created_at: time - 1.hour)
+    end
+
+    let_it_be(:at_time) do
+      create(:vulnerability_triggered_workflow, :resolve_sast_vulnerability, vulnerability_occurrence: finding,
+        workflow: workflow, created_at: time)
+    end
+
+    let_it_be(:newer) do
+      create(:vulnerability_triggered_workflow, vulnerability_occurrence: finding, workflow: workflow,
+        created_at: time + 1.hour)
+    end
+
+    it 'returns the rows created at or before the time, newest first' do
+      expect(described_class.created_at_or_before(time).order_by_created_at_desc).to eq([at_time, older])
+    end
+
+    context 'when rows share a created_at' do
+      let_it_be(:at_time_later_id) do
+        create(:vulnerability_triggered_workflow, vulnerability_occurrence: finding, workflow: workflow,
+          created_at: time)
+      end
+
+      it 'orders them by id, highest first' do
+        expect(described_class.created_at_or_before(time).order_by_created_at_desc)
+          .to eq([at_time_later_id, at_time, older])
+      end
+    end
+  end
+
   describe 'callbacks' do
     describe '#assign_project_id' do
       let_it_be(:project) { create(:project) }

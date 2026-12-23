@@ -4,6 +4,10 @@ require 'spec_helper'
 
 RSpec.describe Onboarding::FreeNamespaceCreateService, :saas, :with_current_organization,
   feature_category: :onboarding do
+  before do
+    allow(Ability).to receive(:allowed?).and_call_original
+  end
+
   let_it_be_with_reload(:user) do
     create(:user, organizations: [current_organization], onboarding_in_progress: true)
   end
@@ -51,12 +55,26 @@ RSpec.describe Onboarding::FreeNamespaceCreateService, :saas, :with_current_orga
     end
   end
 
+  context 'when the full step is replayed after onboarding has finished' do
+    before do
+      # The service adds validators to this shared user object, so skip validation here.
+      user.update_column(:onboarding_in_progress, false)
+    end
+
+    it 'creates the group and project without firing the Iterable trigger again', :aggregate_failures do
+      expect(::Onboarding::CreateIterableTriggerWorker).not_to receive(:perform_async)
+
+      response = nil
+      expect { response = execute }.to change { Group.count }.by(1).and change { Project.count }.by(1)
+      expect(response).to be_success
+    end
+  end
+
   context 'when all three stages succeed' do
     it 'creates the group and project, finishes onboarding, and fires the expected side effects',
       :aggregate_failures do
       expect(::Onboarding::CreateIterableTriggerWorker).to receive(:perform_async).once
       expect(::Groups::CreateEventWorker).to receive(:perform_async).with(anything, user.id, 'created')
-      expect(::Onboarding::Progress).to receive(:onboard).with(an_instance_of(Group))
       expect(::Gitlab::Tracking)
         .to receive(:event).with(described_class.name, 'create_group', namespace: an_instance_of(Group), user: user)
       expect(::Gitlab::Tracking)
@@ -116,7 +134,7 @@ RSpec.describe Onboarding::FreeNamespaceCreateService, :saas, :with_current_orga
 
     context 'when the user cannot create a group' do
       before do
-        allow(user).to receive(:can_create_group?).and_return(false)
+        allow(Ability).to receive(:allowed?).with(user, :create_group).and_return(false)
       end
 
       it 'returns a not found error without creating anything', :aggregate_failures do
@@ -132,7 +150,8 @@ RSpec.describe Onboarding::FreeNamespaceCreateService, :saas, :with_current_orga
 
   context 'when stage 1 (user signup) validation fails' do
     shared_examples 'an aborted user stage' do |error_field|
-      it 'aborts before the group and project stages and reports the field error', :aggregate_failures do
+      it 'aborts before the group and project stages, reports the field error, and keeps the user in onboarding',
+        :aggregate_failures do
         expect(::Groups::CreateService).not_to receive(:new)
         expect(::Projects::CreateService).not_to receive(:new)
         expect(::Onboarding::CreateIterableTriggerWorker).not_to receive(:perform_async)
@@ -143,6 +162,8 @@ RSpec.describe Onboarding::FreeNamespaceCreateService, :saas, :with_current_orga
         expect(response).to be_error
         expect(response.reason).to eq(described_class::USER_VALIDATION_FAILED)
         expect(response.payload[:model_errors][error_field]).to be_present
+        # The full step's Iterable guard relies on this so the corrected resubmit still fires the trigger.
+        expect(user.reset.onboarding_in_progress).to be(true)
       end
     end
 

@@ -2,26 +2,40 @@
 
 require 'spec_helper'
 
-RSpec.describe EmailsHelper, feature_category: :shared do
+RSpec.describe EmailsHelper, feature_category: :notifications do
   include EmailsHelperTestHelper
   include NotifyHelper
 
+  describe '#notification_email_marker', feature_category: :notifications do
+    subject(:marker) { Nokogiri::HTML.fragment(helper.notification_email_marker(target_url)).at_css('span') }
+
+    let(:target_url) { 'https://gitlab.example.com/group/project/-/merge_requests/1' }
+
+    it 'renders a hidden span with a random marker', :aggregate_failures do
+      expect(marker.text).to match(/\ANotification message regarding #{Regexp.escape(target_url)} at \h{32}\z/)
+      expect(marker['style']).to include('display:none')
+      expect(marker.text).not_to eq(
+        Nokogiri::HTML.fragment(helper.notification_email_marker(target_url)).at_css('span').text
+      )
+    end
+  end
+
   describe 'closure_reason_text' do
-    let(:issue) { create(:issue) }
+    let(:issue) { build_stubbed(:issue) }
 
     before do
       instance_variable_set(:@issue, issue)
     end
 
     context 'when given a MergeRequest' do
-      let(:merge_request) { create(:merge_request) }
+      let_it_be(:user) { create(:user) }
+      let_it_be(:project) { create(:project, developers: user) }
+      let_it_be(:merge_request) { create(:merge_request, source_project: project) }
+
       let(:merge_request_presenter) { merge_request.present }
 
       context 'when user can read merge request' do
-        let(:user) { create(:user) }
-
         before do
-          merge_request.project.add_developer(user)
           instance_variable_set(:@recipient, user)
           instance_variable_set(:@project, merge_request.project)
         end
@@ -191,7 +205,7 @@ RSpec.describe EmailsHelper, feature_category: :shared do
   end
 
   describe '#say_hi' do
-    let(:user) { create(:user, name: 'John') }
+    let(:user) { build_stubbed(:user, name: 'John') }
 
     it 'returns the greeting message for the given user' do
       expect(say_hi(user)).to eq('Hi John!')
@@ -215,7 +229,7 @@ RSpec.describe EmailsHelper, feature_category: :shared do
   end
 
   describe '#manage_passkeys' do
-    context 'format is html' do
+    context 'when format is html' do
       it 'returns HTML' do
         url = generate_link('', profile_two_factor_auth_url)
         expect(manage_passkeys(format: :html)).to eq(
@@ -224,7 +238,7 @@ RSpec.describe EmailsHelper, feature_category: :shared do
       end
     end
 
-    context 'format is not specified' do
+    context 'when format is not specified' do
       it 'returns text' do
         expect(manage_passkeys).to eq(
           format(_('To manage your passkeys and other authentication methods, visit %{two_factor_link}'), two_factor_link: profile_two_factor_auth_url)
@@ -234,16 +248,16 @@ RSpec.describe EmailsHelper, feature_category: :shared do
   end
 
   describe '#re_enable_two_factor_authentication_text' do
-    context 'format is html' do
+    context 'when format is html' do
       it 'returns HTML' do
         expect(re_enable_two_factor_authentication_text(format: :html)).to eq(
           "If you want to re-enable two-factor authentication, visit the " \
-          "#{link_to('two-factor authentication settings', profile_two_factor_auth_url, target: :_blank, rel: 'noopener noreferrer')} page."
+            "#{link_to('two-factor authentication settings', profile_two_factor_auth_url, target: :_blank, rel: 'noopener noreferrer')} page."
         )
       end
     end
 
-    context 'format is not specified' do
+    context 'when format is not specified' do
       it 'returns text' do
         expect(re_enable_two_factor_authentication_text).to eq(
           "If you want to re-enable two-factor authentication, visit #{profile_two_factor_auth_url}"
@@ -253,16 +267,16 @@ RSpec.describe EmailsHelper, feature_category: :shared do
   end
 
   describe '#manage_two_factor_authentication_text' do
-    context 'format is html' do
+    context 'when format is html' do
       it 'returns HTML' do
         expect(manage_two_factor_authentication_text(format: :html)).to eq(
           "To manage your two-factor authentication, visit the " \
-          "#{link_to('two-factor authentication settings', profile_two_factor_auth_url, target: :_blank, rel: 'noopener noreferrer')} page."
+            "#{link_to('two-factor authentication settings', profile_two_factor_auth_url, target: :_blank, rel: 'noopener noreferrer')} page."
         )
       end
     end
 
-    context 'format is not specified' do
+    context 'when format is not specified' do
       it 'returns text' do
         expect(manage_two_factor_authentication_text).to eq(
           "To manage your two-factor authentication, visit #{profile_two_factor_auth_url}"
@@ -272,16 +286,16 @@ RSpec.describe EmailsHelper, feature_category: :shared do
   end
 
   describe '#admin_changed_password_text' do
-    context 'format is html' do
+    context 'when format is html' do
       it 'returns HTML' do
         expect(admin_changed_password_text(format: :html)).to eq(
           "An administrator changed the password for your GitLab account on " \
-          "#{link_to(Gitlab.config.gitlab.url, Gitlab.config.gitlab.url, target: :_blank, rel: 'noopener noreferrer')}."
+            "#{link_to(Gitlab.config.gitlab.url, Gitlab.config.gitlab.url, target: :_blank, rel: 'noopener noreferrer')}."
         )
       end
     end
 
-    context 'format is not specified' do
+    context 'when format is not specified' do
       it 'returns text' do
         expect(admin_changed_password_text).to eq(
           "An administrator changed the password for your GitLab account on #{Gitlab.config.gitlab.url}."
@@ -298,51 +312,76 @@ RSpec.describe EmailsHelper, feature_category: :shared do
     end
   end
 
+  describe '#instance_access_request_text' do
+    # Regression: safe_format HTML-escapes interpolated values, which is correct
+    # for the HTML email but wrong for the plain-text email, where a name like
+    # "O'Brien" must render literally, not as "O&#39;Brien".
+    # See https://gitlab.com/gitlab-org/gitlab/-/merge_requests/255495
+    #
+    let(:user) { build_stubbed(:user, name: "O'Brien & Co") }
+
+    it 'escapes interpolated values for the html format' do
+      result = helper.instance_access_request_text(user, format: :html)
+
+      expect(result).to include('O&#39;Brien &amp; Co')
+    end
+
+    it 'does not escape interpolated values for the text format' do
+      result = helper.instance_access_request_text(user)
+
+      aggregate_failures do
+        expect(result).to include("O'Brien & Co")
+        expect(result).not_to include('&#39;')
+        expect(result).not_to include('&amp;')
+      end
+    end
+  end
+
   describe 'password_reset_token_valid_time' do
-    def validate_time_string(time_limit, expected_string)
+    def expect_time_string(time_limit, expected_string)
       Devise.reset_password_within = time_limit
       expect(password_reset_token_valid_time).to eq(expected_string)
     end
 
     context 'when time limit is less than 2 hours' do
       it 'displays the time in hours using a singular unit' do
-        validate_time_string(1.hour, '1 hour')
+        expect_time_string(1.hour, '1 hour')
       end
     end
 
     context 'when time limit is 2 or more hours' do
       it 'displays the time in hours using a plural unit' do
-        validate_time_string(2.hours, '2 hours')
+        expect_time_string(2.hours, '2 hours')
       end
     end
 
     context 'when time limit contains fractions of an hour' do
       it 'rounds down to the nearest hour' do
-        validate_time_string(96.minutes, '1 hour')
+        expect_time_string(96.minutes, '1 hour')
       end
     end
 
     context 'when time limit is 24 or more hours' do
       it 'displays the time in days using a singular unit' do
-        validate_time_string(24.hours, '1 day')
+        expect_time_string(24.hours, '1 day')
       end
     end
 
     context 'when time limit is 2 or more days' do
       it 'displays the time in days using a plural unit' do
-        validate_time_string(2.days, '2 days')
+        expect_time_string(2.days, '2 days')
       end
     end
 
     context 'when time limit contains fractions of a day' do
       it 'rounds down to the nearest day' do
-        validate_time_string(57.hours, '2 days')
+        expect_time_string(57.hours, '2 days')
       end
     end
   end
 
   describe '#header_logo' do
-    context 'there is a brand item with a logo' do
+    context 'when there is a brand item with a logo' do
       let_it_be_with_reload(:appearance) { create(:appearance) }
 
       let(:logo_path) { 'spec/fixtures/dk.png' }
@@ -357,7 +396,7 @@ RSpec.describe EmailsHelper, feature_category: :shared do
         )
       end
 
-      context 'that is a SVG file' do
+      context 'when logo is a SVG file' do
         let(:logo_path) { 'spec/fixtures/logo_sample.svg' }
 
         it 'returns the default header logo' do
@@ -366,7 +405,7 @@ RSpec.describe EmailsHelper, feature_category: :shared do
       end
     end
 
-    context 'there is a brand item without a logo' do
+    context 'when there is a brand item without a logo' do
       it 'returns the default header logo' do
         create :appearance, header_logo: nil
 
@@ -374,7 +413,7 @@ RSpec.describe EmailsHelper, feature_category: :shared do
       end
     end
 
-    context 'there is no brand item' do
+    context 'when there is no brand item' do
       it 'returns the default header logo' do
         expect(header_logo).to match(default_header_logo)
       end
@@ -402,9 +441,8 @@ RSpec.describe EmailsHelper, feature_category: :shared do
 
     with_them do
       it 'ellipcizes different variants' do
-        project = double("project")
-        allow(project).to receive(:full_path).and_return(full_path)
-        allow(project).to receive(:id).and_return(12345)
+        project = instance_double(Project)
+        allow(project).to receive_messages(full_path: full_path, id: 12345)
         # Set a max length that gives only 5 chars for the project full path
         max_length = "12345..#{Gitlab.config.gitlab.host}".length + 5
         list_id = create_list_id_string(project, max_length)
@@ -447,9 +485,8 @@ RSpec.describe EmailsHelper, feature_category: :shared do
 
     with_them do
       it 'produces the right List-Id' do
-        project = double("project")
-        allow(project).to receive(:full_path).and_return(full_path)
-        allow(project).to receive(:id).and_return(12345)
+        project = instance_double(Project)
+        allow(project).to receive_messages(full_path: full_path, id: 12345)
         list_id = create_list_id_string(project)
 
         expect(list_id).to eq("12345.#{list_id_path}.#{Gitlab.config.gitlab.host}")
@@ -476,10 +513,10 @@ RSpec.describe EmailsHelper, feature_category: :shared do
           create :appearance, header_message: '', footer_message: '', email_header_and_footer_enabled: true
 
           aggregate_failures do
-            expect(html_header_message).to eq(nil)
-            expect(html_footer_message).to eq(nil)
-            expect(text_header_message).to eq(nil)
-            expect(text_footer_message).to eq(nil)
+            expect(html_header_message).to be_nil
+            expect(html_footer_message).to be_nil
+            expect(text_header_message).to be_nil
+            expect(text_footer_message).to be_nil
           end
         end
       end
@@ -489,10 +526,10 @@ RSpec.describe EmailsHelper, feature_category: :shared do
           create :appearance, header_message: nil, footer_message: nil, email_header_and_footer_enabled: true
 
           aggregate_failures do
-            expect(html_header_message).to eq(nil)
-            expect(html_footer_message).to eq(nil)
-            expect(text_header_message).to eq(nil)
-            expect(text_footer_message).to eq(nil)
+            expect(html_header_message).to be_nil
+            expect(html_footer_message).to be_nil
+            expect(text_header_message).to be_nil
+            expect(text_footer_message).to be_nil
           end
         end
       end
@@ -503,10 +540,10 @@ RSpec.describe EmailsHelper, feature_category: :shared do
         create :appearance, header_message: 'Foo', footer_message: 'Bar', email_header_and_footer_enabled: false
 
         aggregate_failures do
-          expect(html_header_message).to eq(nil)
-          expect(html_footer_message).to eq(nil)
-          expect(text_header_message).to eq(nil)
-          expect(text_footer_message).to eq(nil)
+          expect(html_header_message).to be_nil
+          expect(html_footer_message).to be_nil
+          expect(text_header_message).to be_nil
+          expect(text_footer_message).to be_nil
         end
       end
     end
@@ -517,7 +554,7 @@ RSpec.describe EmailsHelper, feature_category: :shared do
     let(:john) { build(:user, name: 'John') }
     let(:ted) { build(:user, name: 'Ted') }
 
-    context 'to new reviewers only' do
+    context 'for new reviewers only' do
       let(:previous_reviewers) { [] }
       let(:new_reviewers) { [john] }
 
@@ -542,7 +579,7 @@ RSpec.describe EmailsHelper, feature_category: :shared do
       end
     end
 
-    context 'from previous reviewers to new reviewers' do
+    context 'when changing from previous reviewers to new reviewers' do
       let(:previous_reviewers) { [john, mary] }
       let(:new_reviewers) { [ted] }
 
@@ -567,7 +604,7 @@ RSpec.describe EmailsHelper, feature_category: :shared do
       end
     end
 
-    context 'from previous reviewers to no reviewers' do
+    context 'when changing from previous reviewers to no reviewers' do
       let(:previous_reviewers) { [john, mary] }
       let(:new_reviewers) { [] }
 

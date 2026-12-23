@@ -27,8 +27,6 @@ RSpec.describe Sidebars::Projects::SuperSidebarPanel, feature_category: :navigat
       is_super_sidebar: true,
       # Turn features on that impact the list of items rendered
       can_view_pipeline_editor: true,
-      learn_gitlab_enabled: true,
-      show_get_started_menu: false,
       show_discover_project_security: true,
       # Turn features off that do not add/remove items
       show_cluster_hint: false,
@@ -48,7 +46,8 @@ RSpec.describe Sidebars::Projects::SuperSidebarPanel, feature_category: :navigat
     allow(Ability).to receive(:allowed?).and_return(true)
     # Iterations are only available in non-personal projects
     allow(project).to receive_messages(
-      licensed_feature_available?: true, personal?: false, product_analytics_enabled?: true
+      licensed_feature_available?: true, personal?: false, product_analytics_enabled?: true,
+      policy_store_experiment_active?: true
     )
     # Needed to show Container Registry items
     allow(::Gitlab.config.registry).to receive(:enabled).and_return(true)
@@ -60,7 +59,7 @@ RSpec.describe Sidebars::Projects::SuperSidebarPanel, feature_category: :navigat
     stub_feature_flags(hide_error_tracking_features: false)
     stub_feature_flags(observability_sass_features: true)
     allow(Observability::GroupO11ySetting).to receive(:observability_setting_for)
-      .and_return(instance_double(Observability::GroupO11ySetting, persisted?: true))
+      .and_return(instance_double(Observability::GroupO11ySetting, persisted?: true, group_id: group.id))
     # Needed for Duo Agent Platform menu items
     allow(project).to receive(:duo_features_enabled).and_return(true)
   end

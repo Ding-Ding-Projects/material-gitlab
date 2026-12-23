@@ -29,10 +29,16 @@ RSpec.describe SendFileUpload, feature_category: :user_profile do
       include SendFileUpload
 
       def params
-        {}
+        ActionController::Parameters.new
       end
 
       def current_user; end
+
+      # Stands in for WorkhorseAuthenticatable#verify_workhorse_api!, which
+      # ApplicationController provides to every real controller that includes
+      # this concern. Overridden per-example to assert the senddata branches
+      # invoke it and the local/redirect branches do not.
+      def verify_workhorse_api!; end
 
       def request
         ActionDispatch::Request.new({})
@@ -68,23 +74,20 @@ RSpec.describe SendFileUpload, feature_category: :user_profile do
       end
 
       before do
-        allow(uploader).to receive(:image_safe_for_scaling?).and_return(true)
-        allow(uploader).to receive(:mounted_as).and_return(mount)
-
-        allow(controller).to receive(:headers).and_return(headers)
         # both of these are valid cases, depending on whether we are dealing with
         # local or remote files
         allow(controller).to receive(:send_file)
         allow(controller).to receive(:redirect_to)
 
-        allow(controller).to receive(:current_user).and_return(image_requester)
-        allow(uploader).to receive(:model).and_return(image_owner)
+        allow(controller).to receive_messages(headers: headers, current_user: image_requester)
+        allow(uploader).to receive_messages(image_safe_for_scaling?: true, mounted_as: mount, model: image_owner)
       end
 
       context 'with valid width parameter' do
         it 'renders OK with workhorse command header' do
           expect(controller).not_to receive(:send_file)
-          expect(controller).to receive(:params).at_least(:once).and_return(width: width.to_s)
+          expect(controller).to receive(:params).at_least(:once)
+            .and_return(ActionController::Parameters.new(width: width.to_s))
           expect(controller).to receive(:head).with(:ok)
 
           expect(Gitlab::Workhorse).to receive(:send_scaled_image)
@@ -107,7 +110,8 @@ RSpec.describe SendFileUpload, feature_category: :user_profile do
 
       context 'with invalid width parameter' do
         it 'does not write workhorse command header' do
-          expect(controller).to receive(:params).at_least(:once).and_return(width: 'not a number')
+          expect(controller).to receive(:params).at_least(:once)
+            .and_return(ActionController::Parameters.new(width: 'not a number'))
           expect(headers).not_to receive(:store).with(Gitlab::Workhorse::SEND_DATA_HEADER, /^send-scaled-img:/)
 
           subject
@@ -115,7 +119,8 @@ RSpec.describe SendFileUpload, feature_category: :user_profile do
 
         context 'when width has an invalid format' do
           it 'does not write workhorse command header' do
-            expect(controller).to receive(:params).at_least(:once).and_return(width: ['wrong'])
+            expect(controller).to receive(:params).at_least(:once)
+              .and_return(ActionController::Parameters.new(width: ['wrong']))
             expect(headers).not_to receive(:store).with(Gitlab::Workhorse::SEND_DATA_HEADER, /^send-scaled-img:/)
 
             subject
@@ -125,7 +130,8 @@ RSpec.describe SendFileUpload, feature_category: :user_profile do
 
       context 'with width that is not allowed' do
         it 'does not write workhorse command header' do
-          expect(controller).to receive(:params).at_least(:once).and_return(width: '63')
+          expect(controller).to receive(:params).at_least(:once)
+            .and_return(ActionController::Parameters.new(width: '63'))
           expect(headers).not_to receive(:store).with(Gitlab::Workhorse::SEND_DATA_HEADER, /^send-scaled-img:/)
 
           subject
@@ -173,6 +179,50 @@ RSpec.describe SendFileUpload, feature_category: :user_profile do
 
       it_behaves_like 'handles image resize requests', :avatar
       it_behaves_like 'handles image resize requests', :pwa_icon
+    end
+
+    context 'with an explicit content_type override' do
+      let(:filename) { 'export.tar.gz' }
+      let(:params) { { attachment: filename, send_params: { content_type: 'application/octet-stream' } } }
+
+      context 'when local file is used' do
+        before do
+          uploader.store!(temp_file)
+        end
+
+        it 'sends a file with the forced content type instead of the detected mime type' do
+          expected_params = {
+            type: 'application/octet-stream',
+            filename: filename,
+            disposition: 'attachment'
+          }
+          expect(controller).to receive(:send_file).with(uploader.path, expected_params)
+
+          subject
+        end
+      end
+
+      context 'with a proxied file in object storage' do
+        before do
+          stub_uploads_object_storage(uploader: uploader_class)
+          uploader.object_store = ObjectStorage::Store::REMOTE
+          uploader.store!(temp_file)
+          allow(Gitlab.config.uploads.object_store).to receive(:proxy_download).and_return(true)
+        end
+
+        it 'forces the response-content-type header regardless of the detected mime type' do
+          headers = double
+          expected_headers = /response-content-type=application%2Foctet-stream/
+          expect(Gitlab::Workhorse).to receive(:send_url).with(expected_headers).and_call_original
+          expect(headers).to receive(:store).with(Gitlab::Workhorse::SEND_DATA_HEADER, /^send-url:/)
+
+          expect(controller).not_to receive(:send_file)
+          expect(controller).to receive(:headers) { headers }
+          expect(controller).to receive(:head).with(:ok)
+
+          subject
+        end
+      end
     end
 
     context 'with inline image' do
@@ -291,6 +341,22 @@ RSpec.describe SendFileUpload, feature_category: :user_profile do
 
         it_behaves_like 'proxied file'
 
+        context 'with download_mode set to :direct' do
+          let(:params) { { download_mode: :direct } }
+
+          it 'redirects to object storage' do
+            expect(controller).to receive(:redirect_to).with(/#{uploader.path}/)
+
+            subject
+          end
+
+          context 'and proxy is explicitly true' do
+            let(:params) { { proxy: true, download_mode: :direct } }
+
+            it_behaves_like 'proxied file'
+          end
+        end
+
         context 'with ssrf_params' do
           let(:ssrf_params) { { ssrf_filter: true } }
           let(:params) { { ssrf_params: ssrf_params } }
@@ -321,6 +387,12 @@ RSpec.describe SendFileUpload, feature_category: :user_profile do
 
           it_behaves_like 'proxied file'
         end
+
+        context 'with download_mode set to :proxy' do
+          let(:params) { { download_mode: :proxy } }
+
+          it_behaves_like 'proxied file'
+        end
       end
 
       it_behaves_like 'handles image resize requests', :avatar
@@ -329,9 +401,9 @@ RSpec.describe SendFileUpload, feature_category: :user_profile do
 
     context 'when CDN-enabled remote file is used' do
       let(:uploader) { cdn_uploader_class.new(object, :file) }
-      let(:request) { instance_double('ActionDispatch::Request', remote_ip: '18.245.0.42') }
+      let(:request) { instance_double(ActionDispatch::Request, remote_ip: '18.245.0.42') }
       let(:signed_url) { 'https://cdn.example.org.test' }
-      let(:cdn_provider) { instance_double('ObjectStorage::CDN::GoogleCDN', signed_url: signed_url) }
+      let(:cdn_provider) { instance_double(ObjectStorage::CDN::GoogleCDN, signed_url: signed_url) }
 
       before do
         stub_uploads_object_storage(uploader: cdn_uploader_class)
@@ -347,6 +419,90 @@ RSpec.describe SendFileUpload, feature_category: :user_profile do
         expect(controller).to receive(:redirect_to).with(signed_url)
 
         subject
+      end
+    end
+
+    describe 'Workhorse JWT verification' do
+      before do
+        allow(controller).to receive_messages(headers: {}, head: nil, send_file: nil, redirect_to: nil)
+      end
+
+      context 'with the image-scaling (send-scaled-img) branch' do
+        let(:params) { { attachment: 'avatar.png' } }
+
+        before do
+          uploader.store!(temp_file)
+          allow(uploader).to receive_messages(image_safe_for_scaling?: true, mounted_as: :avatar)
+          allow(controller).to receive(:params).and_return(ActionController::Parameters.new(width: '64'))
+        end
+
+        it 'verifies the Workhorse JWT before emitting senddata' do
+          expect(controller).to receive(:verify_workhorse_api!)
+          expect(controller.headers).to receive(:store)
+            .with(Gitlab::Workhorse::SEND_DATA_HEADER, /^send-scaled-img:/)
+
+          subject
+        end
+
+        it 'does not emit senddata when verification fails' do
+          allow(controller).to receive(:verify_workhorse_api!).and_raise(JWT::DecodeError)
+
+          expect(controller.headers).not_to receive(:store)
+          expect { subject }.to raise_error(JWT::DecodeError)
+        end
+      end
+
+      context 'with the proxied object-storage (send-url) branch' do
+        before do
+          stub_uploads_object_storage(uploader: uploader_class)
+          uploader.object_store = ObjectStorage::Store::REMOTE
+          uploader.store!(temp_file)
+          allow(Gitlab.config.uploads.object_store).to receive(:proxy_download).and_return(true)
+        end
+
+        it 'verifies the Workhorse JWT before emitting senddata' do
+          expect(controller).to receive(:verify_workhorse_api!)
+          expect(controller.headers).to receive(:store)
+            .with(Gitlab::Workhorse::SEND_DATA_HEADER, /^send-url:/)
+
+          subject
+        end
+
+        it 'does not emit senddata when verification fails' do
+          allow(controller).to receive(:verify_workhorse_api!).and_raise(JWT::DecodeError)
+
+          expect(controller.headers).not_to receive(:store)
+          expect { subject }.to raise_error(JWT::DecodeError)
+        end
+      end
+
+      context 'with the local-file (send_file) branch' do
+        before do
+          uploader.store!(temp_file)
+        end
+
+        it 'does not verify the Workhorse JWT (no senddata emitted)' do
+          expect(controller).not_to receive(:verify_workhorse_api!)
+          expect(controller).to receive(:send_file)
+
+          subject
+        end
+      end
+
+      context 'with the object-storage redirect branch' do
+        before do
+          stub_uploads_object_storage(uploader: uploader_class)
+          uploader.object_store = ObjectStorage::Store::REMOTE
+          uploader.store!(temp_file)
+          allow(Gitlab.config.uploads.object_store).to receive(:proxy_download).and_return(false)
+        end
+
+        it 'does not verify the Workhorse JWT (no senddata emitted)' do
+          expect(controller).not_to receive(:verify_workhorse_api!)
+          expect(controller).to receive(:redirect_to)
+
+          subject
+        end
       end
     end
   end

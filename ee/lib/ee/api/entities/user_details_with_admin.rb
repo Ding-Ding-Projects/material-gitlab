@@ -7,11 +7,15 @@ module EE
         extend ActiveSupport::Concern
 
         prepended do
-          expose :plan do |user|
-            user.namespace.try(:gitlab_subscription)&.plan_name
+          expose :plan, documentation: {
+            type: 'String', desc: 'Subscription plan of the personal namespace of the user.'
+          } do |user|
+            user.namespace.try(:actual_gitlab_subscription)&.plan_name
           end
 
-          expose :trial do |user|
+          expose :trial, documentation: {
+            type: 'Boolean', desc: 'If `true`, the personal namespace of the user is on a trial.'
+          } do |user|
             user.namespace.try(:trial?)
           end
         end

@@ -1,7 +1,7 @@
 <script>
 import { GlFormGroup, GlCollapsibleListbox } from '@gitlab/ui';
-import { __, s__, sprintf } from '~/locale';
-import glFeatureFlagMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
+import { s__, sprintf } from '~/locale';
+import { DEFAULT_FEATURES } from 'ee/security_orchestration/features';
 import { validateTypeFilter } from 'ee/security_orchestration/components/policies/utils';
 import { POLICY_TYPE_FILTER_OPTIONS } from '../constants';
 
@@ -11,7 +11,9 @@ export default {
     GlFormGroup,
     GlCollapsibleListbox,
   },
-  mixins: [glFeatureFlagMixin()],
+  inject: {
+    features: { default: () => DEFAULT_FEATURES },
+  },
   props: {
     value: {
       type: String,
@@ -30,7 +32,7 @@ export default {
       return Object.values(POLICY_TYPE_FILTER_OPTIONS)
         .filter((option) => {
           if (option.value === POLICY_TYPE_FILTER_OPTIONS.DEPENDENCY_FIREWALL.value) {
-            return this.glFeatures.dependencyFirewallPhase1;
+            return this.features.dependency_firewall_access;
           }
           return true;
         })
@@ -48,18 +50,11 @@ export default {
     },
   },
   policyTypeFilterId: 'policy-type-filter',
-  i18n: {
-    label: __('Type'),
-  },
 };
 </script>
 
 <template>
-  <gl-form-group
-    :label="$options.i18n.label"
-    label-size="sm"
-    :label-for="$options.policyTypeFilterId"
-  >
+  <gl-form-group :label="__('Type')" label-size="sm" :label-for="$options.policyTypeFilterId">
     <gl-collapsible-listbox
       :id="$options.policyTypeFilterId"
       :aria-label="ariaLabel"

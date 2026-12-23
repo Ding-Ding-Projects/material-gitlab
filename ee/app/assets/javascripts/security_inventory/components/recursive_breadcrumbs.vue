@@ -43,6 +43,7 @@ export default {
       return hasReachedMainGroup(this.currentPath, this.groupFullPath, this.group);
     },
     crumbs() {
+      if (!this.group.name) return this.items;
       return [
         {
           text: this.group.name,

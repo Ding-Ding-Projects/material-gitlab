@@ -1,6 +1,9 @@
 import { shallowMount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import { TEST_HOST } from 'helpers/test_constants';
+import { useFakeDate } from 'helpers/fake_date';
+import { makeMockUserCalloutDismisser } from 'helpers/mock_user_callout_dismisser';
+import DuoCodeReviewLevelDropdown from '~/sidebar/components/reviewers/duo_code_review_level_dropdown.vue';
 import ReviewerAvatarLink from '~/sidebar/components/reviewers/reviewer_avatar_link.vue';
 import UncollapsedReviewerList from '~/sidebar/components/reviewers/uncollapsed_reviewer_list.vue';
 import { createAlert } from '~/alert';
@@ -21,6 +24,16 @@ const userDataMock = ({ approved = true, reviewState = 'UNREVIEWED' } = {}) => (
   },
 });
 
+const DEFAULT_RENDER_COUNT = 8;
+
+const usersMock = (count) =>
+  Array.from({ length: count }, (_, index) => ({
+    ...userDataMock(),
+    id: index + 1,
+    name: `User ${index + 1}`,
+    username: `user-${index + 1}`,
+  }));
+
 jest.mock('~/alert');
 
 describe('UncollapsedReviewerList component', () => {
@@ -28,8 +41,10 @@ describe('UncollapsedReviewerList component', () => {
 
   const findAllRerequestButtons = () =>
     wrapper.findAllComponents('[data-testid="re-request-button"]');
+  const findLevelDropdown = () => wrapper.findComponent(DuoCodeReviewLevelDropdown);
   const findAllReviewerApprovalIcons = () => wrapper.findAll('[name="check-circle"]');
   const findAllReviewerAvatarLinks = () => wrapper.findAllComponents(ReviewerAvatarLink);
+  const findMoreButton = () => wrapper.findComponent('[data-testid="user-list-more-button"]');
 
   const hasApprovalIconAnimation = () =>
     wrapper
@@ -37,7 +52,7 @@ describe('UncollapsedReviewerList component', () => {
       .at(0)
       .classes('merge-request-approved-icon');
 
-  function createComponent(props = {}) {
+  function createComponent(props = {}, provide = {}, callout = {}) {
     const propsData = {
       users: [],
       rootPath: TEST_HOST,
@@ -47,6 +62,8 @@ describe('UncollapsedReviewerList component', () => {
 
     wrapper = shallowMount(UncollapsedReviewerList, {
       propsData,
+      provide,
+      stubs: { UserCalloutDismisser: makeMockUserCalloutDismisser(callout) },
     });
   }
 
@@ -160,6 +177,41 @@ describe('UncollapsedReviewerList component', () => {
     });
   });
 
+  describe('when there are more reviewers than the render limit', () => {
+    it('does not show the more button at the limit', () => {
+      createComponent({ users: usersMock(DEFAULT_RENDER_COUNT) });
+
+      expect(findMoreButton().exists()).toBe(false);
+      expect(findAllReviewerAvatarLinks()).toHaveLength(DEFAULT_RENDER_COUNT);
+    });
+
+    describe('when over the limit', () => {
+      beforeEach(() => {
+        createComponent({ users: usersMock(DEFAULT_RENDER_COUNT + 2) });
+      });
+
+      it('shows only the first reviewers and a "more" label', () => {
+        expect(findAllReviewerAvatarLinks()).toHaveLength(DEFAULT_RENDER_COUNT);
+        expect(findMoreButton().text()).toBe('+ 2 more');
+      });
+
+      it('shows all reviewers after clicking the more button', async () => {
+        await findMoreButton().vm.$emit('click');
+
+        expect(findAllReviewerAvatarLinks()).toHaveLength(DEFAULT_RENDER_COUNT + 2);
+        expect(findMoreButton().text()).toBe('- show less');
+      });
+
+      it('collapses the list again after clicking show less', async () => {
+        await findMoreButton().vm.$emit('click');
+        await findMoreButton().vm.$emit('click');
+
+        expect(findAllReviewerAvatarLinks()).toHaveLength(DEFAULT_RENDER_COUNT);
+        expect(findMoreButton().text()).toBe('+ 2 more');
+      });
+    });
+  });
+
   describe('when updating reviewers list', () => {
     it('does not animate icon on initial page load', () => {
       const user = userDataMock({ approved: true });
@@ -168,18 +220,24 @@ describe('UncollapsedReviewerList component', () => {
       expect(hasApprovalIconAnimation()).toBe(false);
     });
 
-    it('does not animate icon when adding a new reviewer', async () => {
-      const user = userDataMock({ approved: true });
-      const anotherUser = { ...user, id: 2 };
-      createComponent({ users: [user] });
+    describe('when adding a new reviewer', () => {
+      beforeEach(async () => {
+        const user = userDataMock({ approved: true });
 
-      await wrapper.setProps({ users: [user, anotherUser] });
+        const anotherUser = { ...user, id: 2 };
 
-      expect(
-        findAllReviewerApprovalIcons().wrappers.every((w) =>
-          w.classes('merge-request-approved-icon'),
-        ),
-      ).toBe(false);
+        createComponent({ users: [user] });
+
+        await wrapper.setProps({ users: [user, anotherUser] });
+      });
+
+      it('does not animate icon', () => {
+        expect(
+          findAllReviewerApprovalIcons().wrappers.every((w) =>
+            w.classes('merge-request-approved-icon'),
+          ),
+        ).toBe(false);
+      });
     });
 
     it('removes animation CSS class after 1500ms', async () => {
@@ -205,25 +263,29 @@ describe('UncollapsedReviewerList component', () => {
     });
 
     describe('when reviewer was present in the list', () => {
-      it.each`
+      describe.each`
         previousApprovalState | currentApprovalState | shouldAnimate
         ${false}              | ${true}              | ${true}
         ${true}               | ${true}              | ${false}
       `(
         'when approval state changes from $previousApprovalState to $currentApprovalState',
-        async ({ previousApprovalState, currentApprovalState, shouldAnimate }) => {
-          const previousUserState = userDataMock({ approved: previousApprovalState });
-          const currentUserState = userDataMock({ approved: currentApprovalState });
+        ({ previousApprovalState, currentApprovalState, shouldAnimate }) => {
+          beforeEach(async () => {
+            const previousUserState = userDataMock({ approved: previousApprovalState });
+            const currentUserState = userDataMock({ approved: currentApprovalState });
 
-          createComponent({
-            users: [previousUserState],
+            createComponent({
+              users: [previousUserState],
+            });
+
+            await wrapper.setProps({
+              users: [currentUserState],
+            });
           });
 
-          await wrapper.setProps({
-            users: [currentUserState],
+          it(`${shouldAnimate ? 'animates' : 'does not animate'} the approval icon`, () => {
+            expect(hasApprovalIconAnimation()).toBe(shouldAnimate);
           });
-
-          expect(hasApprovalIconAnimation()).toBe(shouldAnimate);
         },
       );
     });
@@ -236,6 +298,7 @@ describe('UncollapsedReviewerList component', () => {
       ${'REVIEWED'}          | ${true}  | ${'check-circle'}  | ${'gl-fill-icon-success'}
       ${'REVIEWED'}          | ${false} | ${'comment-lines'} | ${'gl-fill-icon-info'}
       ${'REQUESTED_CHANGES'} | ${false} | ${'error'}         | ${'gl-fill-icon-danger'}
+      ${'REVIEW_FAILED'}     | ${false} | ${'warning'}       | ${'gl-fill-icon-warning'}
     `(
       'renders $icon for reviewState:$reviewState and approved:$approved',
       ({ reviewState, approved, icon, iconClass }) => {
@@ -254,49 +317,251 @@ describe('UncollapsedReviewerList component', () => {
   });
 
   describe('re-requesting review', () => {
-    it.each`
+    describe.each`
       description          | reviewState     | canRerequest | expectedButtonVisibility
       ${'should show'}     | ${'UNAPPROVED'} | ${true}      | ${true}
       ${'should not show'} | ${'UNAPPROVED'} | ${false}     | ${false}
       ${'should show'}     | ${'UNREVIEWED'} | ${true}      | ${true}
       ${'should not show'} | ${'UNREVIEWED'} | ${false}     | ${false}
     `(
-      '$description re-request button for users with state:$reviewState when canRerequest:$canRerequest',
-      ({ reviewState, canRerequest, expectedButtonVisibility }) => {
-        createComponent({
-          users: [userDataMock({ reviewState })],
-          canRerequest,
+      'for users with state:$reviewState and canRerequest:$canRerequest',
+      ({ description, reviewState, canRerequest, expectedButtonVisibility }) => {
+        beforeEach(() => {
+          createComponent({
+            users: [userDataMock({ reviewState })],
+            canRerequest,
+          });
         });
-        expect(findAllRerequestButtons().exists()).toBe(expectedButtonVisibility);
+
+        it(`${description} re-request button`, () => {
+          expect(findAllRerequestButtons().exists()).toBe(expectedButtonVisibility);
+        });
       },
     );
   });
 
   describe('when Duo Code Review bot is actively reviewing', () => {
-    it('hides the re-request button when reviewState is REVIEW_STARTED', () => {
-      createComponent({
-        users: [
-          {
-            ...userDataMock({ reviewState: 'REVIEW_STARTED', approved: false }),
-            type: 'DUO_CODE_REVIEW_BOT',
-          },
-        ],
-        canRerequest: true,
+    describe('when reviewState is REVIEW_STARTED', () => {
+      beforeEach(() => {
+        createComponent({
+          users: [
+            {
+              ...userDataMock({ reviewState: 'REVIEW_STARTED', approved: false }),
+              type: 'DUO_CODE_REVIEW_BOT',
+            },
+          ],
+          canRerequest: true,
+        });
       });
-      expect(findAllRerequestButtons().exists()).toBe(false);
+
+      it('hides the re-request button', () => {
+        expect(findAllRerequestButtons().exists()).toBe(false);
+      });
     });
 
-    it('shows the re-request button when reviewState is REVIEWED', () => {
-      createComponent({
-        users: [
-          {
-            ...userDataMock({ reviewState: 'REVIEWED', approved: false }),
-            type: 'DUO_CODE_REVIEW_BOT',
-          },
-        ],
-        canRerequest: true,
+    describe.each(['REVIEWED', 'REVIEW_FAILED'])('when reviewState is %s', (reviewState) => {
+      beforeEach(() => {
+        createComponent({
+          users: [
+            {
+              ...userDataMock({ reviewState, approved: false }),
+              type: 'DUO_CODE_REVIEW_BOT',
+            },
+          ],
+          canRerequest: true,
+        });
       });
-      expect(findAllRerequestButtons().exists()).toBe(true);
+
+      it('shows the re-request button', () => {
+        expect(findAllRerequestButtons().exists()).toBe(true);
+      });
+    });
+  });
+
+  describe('with the Duo Code Review bot', () => {
+    const createDuoBot = ({ lastLevel = null, reviewState = 'REVIEWED' } = {}) => {
+      const user = userDataMock({ reviewState, approved: false });
+
+      return {
+        ...user,
+        type: 'DUO_CODE_REVIEW_BOT',
+        mergeRequestInteraction: {
+          ...user.mergeRequestInteraction,
+          duoCodeReviewLastLevel: lastLevel,
+        },
+      };
+    };
+
+    const createWithStandardFlow = (users, callout) =>
+      createComponent(
+        { users, duoCodeReviewDefaultLevel: 'LITE' },
+        { glFeatures: { duoCodeReviewStandardFlow: true } },
+        callout,
+      );
+
+    describe('when the standard flow is disabled', () => {
+      let duoBot;
+      let button;
+
+      beforeEach(() => {
+        duoBot = createDuoBot({ lastLevel: 'STANDARD' });
+
+        createComponent({ users: [duoBot] });
+
+        button = findAllRerequestButtons().at(0);
+
+        button.vm.$emit('click');
+      });
+
+      it('re-requests a review without a level', () => {
+        expect(findLevelDropdown().exists()).toBe(false);
+
+        expect(button.attributes('aria-label')).toBe('Re-request review');
+
+        expect(wrapper.emitted('request-review')[0][0]).toMatchObject({
+          userId: duoBot.id,
+          level: null,
+        });
+      });
+    });
+
+    // The level choice is EE-only, so FOSS never shows it.
+    (IS_EE ? describe : describe.skip)('when the standard flow is enabled', () => {
+      it('shows the level dropdown next to the re-request button', () => {
+        createWithStandardFlow([createDuoBot({ lastLevel: 'STANDARD' })]);
+
+        expect(findLevelDropdown().props()).toMatchObject({
+          lastLevel: 'STANDARD',
+          defaultLevel: 'LITE',
+        });
+        expect(findAllRerequestButtons()).toHaveLength(1);
+      });
+
+      it('requests a review at the selected level', async () => {
+        const duoBot = createDuoBot({ lastLevel: 'STANDARD' });
+        createWithStandardFlow([duoBot]);
+
+        findLevelDropdown().vm.$emit('select', 'LITE');
+        await nextTick();
+
+        expect(wrapper.emitted('request-review')[0][0]).toMatchObject({
+          userId: duoBot.id,
+          level: 'LITE',
+        });
+        expect(findLevelDropdown().props('disabled')).toBe(true);
+      });
+
+      describe.each`
+        lastLevel     | title
+        ${'STANDARD'} | ${'Re-request Standard review'}
+        ${null}       | ${'Re-request review'}
+      `('with last level $lastLevel', ({ lastLevel, title }) => {
+        let duoBot;
+        let button;
+
+        beforeEach(() => {
+          duoBot = createDuoBot({ lastLevel });
+          createWithStandardFlow([duoBot]);
+
+          button = findAllRerequestButtons().at(0);
+          button.vm.$emit('click');
+        });
+
+        it('re-requests a review at the last level', () => {
+          expect(button.attributes('aria-label')).toBe(title);
+          expect(wrapper.emitted('request-review')[0][0]).toMatchObject({
+            userId: duoBot.id,
+            level: lastLevel,
+          });
+        });
+      });
+
+      it('hides the level dropdown until the default level loads', () => {
+        createComponent(
+          { users: [createDuoBot()] },
+          { glFeatures: { duoCodeReviewStandardFlow: true } },
+        );
+
+        expect(findLevelDropdown().exists()).toBe(false);
+      });
+
+      it('hides the level dropdown while a review is in progress', () => {
+        createWithStandardFlow([createDuoBot({ reviewState: 'REVIEW_STARTED' })]);
+
+        expect(findLevelDropdown().exists()).toBe(false);
+      });
+
+      it('keeps the re-request button without a level choice for other reviewers', () => {
+        createWithStandardFlow([userDataMock({ reviewState: 'REVIEWED', approved: false })]);
+
+        expect(findLevelDropdown().exists()).toBe(false);
+        expect(findAllRerequestButtons().at(0).attributes('aria-label')).toBe('Re-request review');
+      });
+
+      describe('Standard review hotspot', () => {
+        describe.each`
+          lastLevel     | shown
+          ${null}       | ${true}
+          ${'LITE'}     | ${true}
+          ${'STANDARD'} | ${false}
+        `('with last level $lastLevel', ({ lastLevel, shown }) => {
+          beforeEach(() => {
+            createWithStandardFlow([createDuoBot({ lastLevel })]);
+          });
+
+          it(`is shown: ${shown}`, () => {
+            expect(findLevelDropdown().props('showStandardPromo')).toBe(shown);
+          });
+        });
+
+        it('is hidden once the user has dismissed it', () => {
+          createWithStandardFlow([createDuoBot()], { shouldShowCallout: false });
+
+          expect(findLevelDropdown().props('showStandardPromo')).toBe(false);
+        });
+
+        describe('when the level menu opens', () => {
+          let dismiss;
+
+          beforeEach(() => {
+            dismiss = jest.fn();
+
+            createWithStandardFlow([createDuoBot()], { dismiss });
+
+            findLevelDropdown().vm.$emit('shown');
+          });
+
+          it('is dismissed', () => {
+            expect(dismiss).toHaveBeenCalledTimes(1);
+          });
+        });
+
+        describe('when the menu opens without the hotspot', () => {
+          let dismiss;
+
+          beforeEach(() => {
+            dismiss = jest.fn();
+
+            createWithStandardFlow([createDuoBot({ lastLevel: 'STANDARD' })], { dismiss });
+
+            findLevelDropdown().vm.$emit('shown');
+          });
+
+          it('is not dismissed', () => {
+            expect(dismiss).not.toHaveBeenCalled();
+          });
+        });
+
+        describe('after the end date', () => {
+          useFakeDate(2027, 3, 1);
+
+          it('is hidden', () => {
+            createWithStandardFlow([createDuoBot()]);
+
+            expect(findLevelDropdown().props('showStandardPromo')).toBe(false);
+          });
+        });
+      });
     });
   });
 
@@ -329,27 +594,38 @@ describe('UncollapsedReviewerList component', () => {
       });
     });
 
-    it('shows an alert when requestReviewComplete receives an error message', async () => {
-      await findAllRerequestButtons().at(0).vm.$emit('click');
+    describe('when requestReviewComplete receives an error message', () => {
+      let errorMessage;
 
-      const errorMessage = "You don't have access to GitLab Duo Code Review.";
-      wrapper.vm.requestReviewComplete(user.id, false, errorMessage);
+      beforeEach(async () => {
+        await findAllRerequestButtons().at(0).vm.$emit('click');
 
-      expect(createAlert).toHaveBeenCalledWith({
-        message: errorMessage,
+        errorMessage = "You don't have access to GitLab Duo Code Review.";
+
+        wrapper.vm.requestReviewComplete(user.id, false, errorMessage);
       });
 
-      expect(wrapper.vm.loadingStates[user.id]).toBeNull();
+      it('shows an alert', () => {
+        expect(createAlert).toHaveBeenCalledWith({
+          message: errorMessage,
+        });
+
+        expect(wrapper.vm.loadingStates[user.id]).toBeNull();
+      });
     });
 
-    it('does not show an alert when requestReviewComplete fails without an error message', async () => {
-      await findAllRerequestButtons().at(0).vm.$emit('click');
+    describe('when requestReviewComplete fails without an error message', () => {
+      beforeEach(async () => {
+        await findAllRerequestButtons().at(0).vm.$emit('click');
 
-      wrapper.vm.requestReviewComplete(user.id, false);
+        wrapper.vm.requestReviewComplete(user.id, false);
+      });
 
-      expect(createAlert).not.toHaveBeenCalled();
+      it('does not show an alert', () => {
+        expect(createAlert).not.toHaveBeenCalled();
 
-      expect(wrapper.vm.loadingStates[user.id]).toBeNull();
+        expect(wrapper.vm.loadingStates[user.id]).toBeNull();
+      });
     });
   });
 });

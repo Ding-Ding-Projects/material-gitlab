@@ -1,0 +1,77 @@
+#!/bin/sh
+
+# Runs a command while holding a lock shared by all worktrees of the repository.
+#
+# Usage: lefthook_with_lock <lock-name> <command> [args...]
+#
+# `danger dry_run` deletes and recreates the local branches `danger_base` and `danger_head`.
+# Worktrees share `refs/heads`, so concurrent pushes from several worktrees clobber each other
+# (https://gitlab.com/gitlab-org/gitlab/-/work_items/643825). The lock is a directory created with
+# an atomic `mkdir` in the common git dir, because macOS has no `flock`.
+#
+# LEFTHOOK_LOCK_TIMEOUT is the maximum number of seconds to wait for the lock (default 300).
+
+if [ $# -lt 2 ]; then
+  echo "Usage: $0 <lock-name> <command> [args...]" >&2
+  exit 2
+fi
+
+lock_name=$1
+shift
+timeout=${LEFTHOOK_LOCK_TIMEOUT:-300}
+case $timeout in
+  '' | *[!0-9]*)
+    echo "LEFTHOOK_LOCK_TIMEOUT must be a whole number of seconds, got: $timeout" >&2
+    exit 2
+    ;;
+esac
+
+common_dir=$(git rev-parse --git-common-dir) && common_dir=$(CDPATH= cd -- "$common_dir" && pwd) || exit 1
+lock_dir="$common_dir/lefthook-$lock_name.lock"
+
+start=$(date +%s)
+until mkdir "$lock_dir" 2>/dev/null; do
+  holder=$(cat "$lock_dir/pid" 2>/dev/null)
+
+  # No pid file yet means the holder is between `mkdir` and writing it, so treat the lock as held.
+  # A second `mkdir` lock serializes takeovers, and the pid is re-read inside it, so a lock that was
+  # already replaced by another waiter is never removed.
+  if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then
+    if mkdir "$lock_dir.takeover" 2>/dev/null; then
+      [ "$(cat "$lock_dir/pid" 2>/dev/null)" = "$holder" ] && rm -rf "$lock_dir" 2>/dev/null
+      rmdir "$lock_dir.takeover"
+      # Retry at once only if the lock is gone. Otherwise fall through so the timeout and sleep still apply.
+      [ -d "$lock_dir" ] || continue
+    fi
+  fi
+
+  if [ $(($(date +%s) - start)) -ge "$timeout" ]; then
+    {
+      echo "Timed out after ${timeout}s waiting for the lock $lock_dir"
+      echo "Held by pid ${holder:-unknown} in worktree $(cat "$lock_dir/worktree" 2>/dev/null || echo unknown)."
+      echo "If no other push is running, remove the lock with: rm -rf '$lock_dir' '$lock_dir.takeover'"
+    } >&2
+    exit 1
+  fi
+
+  sleep 0.5 2>/dev/null || sleep 1
+done
+
+child=
+trap 'rm -rf "$lock_dir"' EXIT
+# Runs the command as a background child so that the signal traps fire immediately instead of after it ends.
+# The traps wait for the child to stop, so the lock is held until the command has cleaned up.
+trap '[ -n "$child" ] && kill "$child" 2>/dev/null && wait "$child"; exit 130' INT
+trap '[ -n "$child" ] && kill "$child" 2>/dev/null && wait "$child"; exit 143' TERM
+trap '[ -n "$child" ] && kill "$child" 2>/dev/null && wait "$child"; exit 129' HUP
+
+echo "$PWD" >"$lock_dir/worktree"
+echo "$$" >"$lock_dir/pid"
+
+"$@" &
+child=$!
+wait "$child"
+status=$?
+child=
+
+exit "$status"

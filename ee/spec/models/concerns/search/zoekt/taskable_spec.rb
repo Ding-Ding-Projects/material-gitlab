@@ -15,6 +15,7 @@ RSpec.describe ::Search::Zoekt::Taskable, feature_category: :global_search do
     expect { taskable_class.task_iterator }.to raise_error(NotImplementedError)
     expect { taskable_class.determine_task_state(nil) }.to raise_error(NotImplementedError)
     expect { taskable_class.on_tasks_done(nil) }.to raise_error(NotImplementedError)
+    expect { taskable_class.on_tasks_failed(nil) }.to raise_error(NotImplementedError)
     expect { taskable_class.per_batch_unique_id }.to raise_error(NotImplementedError)
   end
 end

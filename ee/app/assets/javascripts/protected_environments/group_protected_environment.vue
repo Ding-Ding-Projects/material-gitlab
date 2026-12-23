@@ -3,8 +3,10 @@ import { GlAvatar, GlButton, GlIcon, GlLink, GlPopover } from '@gitlab/ui';
 import { uniqueId } from 'lodash-es';
 import { n__, s__, sprintf } from '~/locale';
 import Api from '~/api';
+import { groupPath } from '~/lib/utils/path_helpers/group';
 
 export default {
+  name: 'GroupProtectedEnvironment',
   components: {
     GlAvatar,
     GlButton,
@@ -63,6 +65,11 @@ export default {
       this.loading = false;
     });
   },
+  methods: {
+    groupHref(group) {
+      return groupPath(group.full_path);
+    },
+  },
 };
 </script>
 <template>
@@ -81,7 +88,7 @@ export default {
           :entity-name="group.name"
           shape="rect"
         />
-        <gl-link :href="group.web_url" class="gl-ml-2">{{ group.full_name }}</gl-link>
+        <gl-link :href="groupHref(group)" class="gl-ml-2">{{ group.full_name }}</gl-link>
       </div>
       <p v-for="fail in fails" :key="fail.id">{{ fail.text }}</p>
     </gl-popover>

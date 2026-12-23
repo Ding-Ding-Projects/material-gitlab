@@ -1,41 +1,5 @@
 # frozen_string_literal: true
 
-RSpec.shared_examples 'permission is allowed/disallowed with feature enabled' do
-  with_them do
-    context 'when feature is enabled' do
-      before do
-        stub_licensed_features(license => true)
-      end
-
-      it { is_expected.to be_disallowed(permission) }
-
-      context 'when admin mode enabled', :enable_admin_mode do
-        let(:current_user) { admin }
-
-        it { is_expected.to be_allowed(permission) }
-      end
-
-      context 'when admin mode disabled' do
-        let(:current_user) { admin }
-
-        it { is_expected.to be_disallowed(permission) }
-      end
-    end
-
-    context 'when feature is disabled' do
-      let(:current_user) { admin }
-
-      before do
-        stub_licensed_features(license => false)
-      end
-
-      context 'when admin mode enabled', :enable_admin_mode do
-        it { is_expected.to be_disallowed(permission) }
-      end
-    end
-  end
-end
-
 RSpec.shared_examples 'custom role create service returns error' do
   let(:audit_entity_type) { 'Gitlab::Audit::InstanceScope' }
   let(:audit_entity_id) { nil } # instance-scoped events are not tied to an entity record
@@ -308,7 +272,7 @@ end
 #   let(:member_role_abilities) { { read_vulnerability: true } }
 #   let(:licensed_features) { { security_dashboard: true } }
 #
-#   let(:allowed_abilities) { [:read_vulnerability, :read_group_security_dashboard] }
+#   let(:allowed_abilities) { [:read_vulnerability, :read_security_resource] }
 #   let(:disallowed_abilities) { [:admin_vulnerability, :read_dependency] }
 #
 #   it_behaves_like 'custom roles abilities'

@@ -32,7 +32,7 @@ module Mutations
         private
 
         def enabled?(_)
-          raise NotImplementedError, "#{self} does not implement #{__method__}"
+          raise ::Gitlab::AbstractMethodError, "#{self} does not implement #{__method__}"
         end
       end
       # rubocop:enable GraphQL/GraphqlName

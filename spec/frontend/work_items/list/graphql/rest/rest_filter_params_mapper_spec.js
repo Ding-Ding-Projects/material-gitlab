@@ -32,6 +32,8 @@ describe('convertGraphQLVarsToRestParams', () => {
       ['RELATIVE_POSITION_ASC', 'relative_position', 'asc'],
       ['LABEL_PRIORITY_ASC', 'label_priority', 'asc'],
       ['LABEL_PRIORITY_DESC', 'label_priority', 'desc'],
+      ['STATUS_ASC', 'status', 'asc'],
+      ['STATUS_DESC', 'status', 'desc'],
     ])('maps %s to order_by=%s sort=%s', (input, orderBy, sort) => {
       const params = convertGraphQLVarsToRestParams({ sort: input });
 
@@ -101,37 +103,13 @@ describe('convertGraphQLVarsToRestParams', () => {
 
         expect(params.get('cursor')).toBe('next1');
       });
-
-      it('uses cursor parameter for alphanumeric cursor values', () => {
-        const params = convertGraphQLVarsToRestParams({ after: 'abc123def' });
-
-        expect(params.get('cursor')).toBe('abc123def');
-        expect(params.get('page')).toBeNull();
-      });
     });
 
-    describe('offset pagination (page-based)', () => {
-      it('maps numeric cursor value to page parameter', () => {
-        const params = convertGraphQLVarsToRestParams({ after: '2', first: 20 });
+    it('sends a numeric cursor value unchanged', () => {
+      const params = convertGraphQLVarsToRestParams({ after: '2' });
 
-        expect(params.get('page')).toBe('2');
-        expect(params.get('cursor')).toBeNull();
-        expect(params.get('per_page')).toBe('20');
-      });
-
-      it('maps numeric afterCursor to page parameter', () => {
-        const params = convertGraphQLVarsToRestParams({ afterCursor: '3' });
-
-        expect(params.get('page')).toBe('3');
-        expect(params.get('cursor')).toBeNull();
-      });
-
-      it('maps numeric beforeCursor to page parameter', () => {
-        const params = convertGraphQLVarsToRestParams({ beforeCursor: '1' });
-
-        expect(params.get('page')).toBe('1');
-        expect(params.get('cursor')).toBeNull();
-      });
+      expect(params.get('cursor')).toBe('2');
+      expect(params.get('page')).toBeNull();
     });
 
     it('omits cursor/per_page when not provided', () => {

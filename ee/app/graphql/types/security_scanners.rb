@@ -6,6 +6,8 @@ module Types
     graphql_name 'SecurityScanners'
     description 'Represents a list of security scanners'
 
+    authorize_granular_token parent_authorizes: :read_project
+
     field :enabled,
       [::Types::SecurityScannerTypeEnum],
       null: true,
@@ -26,4 +28,5 @@ module Types
       method: :scanners_run_in_last_pipeline,
       calls_gitaly: true
   end
+  # rubocop: enable Graphql/AuthorizeTypes
 end

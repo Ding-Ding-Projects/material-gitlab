@@ -32,15 +32,17 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
 
     context "when Kerberos token is provided" do
       let(:env) { { spnego_request_token: 'opaque_request_token' } }
+      # A second allow_next_instance_of on the same class replaces the first, so contexts extend this hash.
+      let(:controller_stubs) { { allow_kerberos_auth?: true } }
 
       before do
-        allow_any_instance_of(::Repositories::GitHttpController).to receive(:allow_kerberos_auth?).and_return(true)
+        allow_next_instance_of(::Repositories::GitHttpController) do |instance|
+          allow(instance).to receive_messages(controller_stubs)
+        end
       end
 
       context "when authentication fails because of invalid Kerberos token" do
-        before do
-          allow_any_instance_of(::Repositories::GitHttpController).to receive(:spnego_credentials!).and_return(nil)
-        end
+        let(:controller_stubs) { super().merge(spnego_credentials!: nil) }
 
         it "responds with status 401 Unauthorized" do
           download(path, **env) do |response|
@@ -50,9 +52,7 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
       end
 
       context "when authentication fails because of unknown Kerberos identity" do
-        before do
-          allow_any_instance_of(::Repositories::GitHttpController).to receive(:spnego_credentials!).and_return("mylogin@FOO.COM")
-        end
+        let(:controller_stubs) { super().merge(spnego_credentials!: "mylogin@FOO.COM") }
 
         it "responds with status 401 Unauthorized" do
           download(path, **env) do |response|
@@ -62,8 +62,11 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
       end
 
       context "when authentication succeeds" do
+        let(:controller_stubs) do
+          super().merge(spnego_credentials!: "mylogin@FOO.COM", spnego_response_token: "opaque_response_token")
+        end
+
         before do
-          allow_any_instance_of(::Repositories::GitHttpController).to receive(:spnego_credentials!).and_return("mylogin@FOO.COM")
           user.identities.create!(provider: "kerberos", extern_uid: "mylogin@FOO.COM")
         end
 
@@ -96,15 +99,15 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
               expect(user.last_activity_on).to be_nil
 
               download(path, **env) do |_response|
-                expect(user.reload.last_activity_on).to eql(Date.today)
+                expect(user.reload.last_activity_on).to eql(Date.current)
               end
             end
           end
 
           it "complies with RFC4559" do
-            allow_any_instance_of(::Repositories::GitHttpController).to receive(:spnego_response_token).and_return("opaque_response_token")
             download(path, **env) do |response|
-              expect(response.headers['WWW-Authenticate'].split("\n")).to include("Negotiate #{::Base64.strict_encode64('opaque_response_token')}")
+              expect(response.headers['WWW-Authenticate'].split("\n"))
+                .to include("Negotiate #{::Base64.strict_encode64('opaque_response_token')}")
             end
           end
         end
@@ -117,9 +120,9 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
           end
 
           it "complies with RFC4559" do
-            allow_any_instance_of(::Repositories::GitHttpController).to receive(:spnego_response_token).and_return("opaque_response_token")
             download(path, **env) do |response|
-              expect(response.headers['WWW-Authenticate'].split("\n")).to include("Negotiate #{::Base64.strict_encode64('opaque_response_token')}")
+              expect(response.headers['WWW-Authenticate'].split("\n"))
+                .to include("Negotiate #{::Base64.strict_encode64('opaque_response_token')}")
             end
           end
         end
@@ -157,18 +160,21 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
 
   context 'when password authentication disabled by enterprise group' do
     let_it_be(:enterprise_group) { create(:group) }
-    let_it_be(:saml_provider) { create(:saml_provider, group: enterprise_group, enabled: true, disable_password_authentication_for_enterprise_users: true) }
+    let_it_be(:saml_provider) do
+      create(
+        :saml_provider,
+        group: enterprise_group,
+        enabled: true,
+        disable_password_authentication_for_enterprise_users: true
+      )
+    end
 
     let_it_be(:user) { create(:enterprise_user, enterprise_group: enterprise_group) }
 
-    let_it_be(:project) { create(:project, :repository, :private, group: enterprise_group) }
+    let_it_be(:project) { create(:project, :repository, :private, group: enterprise_group, developers: user) }
 
     let(:env) { { user: user.username, password: user.password } }
     let(:path) { "#{project.full_path}.git" }
-
-    before do
-      project.add_developer(user)
-    end
 
     it 'responds with status 401 Unauthorized for pull action' do
       download(path, **env) do |response|
@@ -192,7 +198,10 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
   end
 
   context 'when personal access tokens are disabled by enterprise group' do
-    let_it_be(:enterprise_group) { create(:group, namespace_settings: create(:namespace_settings, disable_personal_access_tokens: true)) }
+    let_it_be(:enterprise_group) do
+      create(:group, namespace_settings: create(:namespace_settings, disable_personal_access_tokens: true))
+    end
+
     let_it_be(:project) { create(:project, :repository, :private, group: enterprise_group) }
 
     let_it_be(:enterprise_user_of_the_group) { create(:enterprise_user, enterprise_group: enterprise_group) }
@@ -202,12 +211,14 @@ RSpec.describe 'Git HTTP requests', feature_category: :source_code_management do
     let(:access_token) { create(:personal_access_token, user: user) }
     let(:env) { { user: user.username, password: access_token.token } }
 
+    before_all do
+      project.add_developer(enterprise_user_of_the_group)
+      project.add_developer(enterprise_user_of_another_group)
+    end
+
     before do
       stub_saas_features(disable_personal_access_tokens: true)
       stub_licensed_features(disable_personal_access_tokens: true)
-
-      project.add_developer(enterprise_user_of_the_group)
-      project.add_developer(enterprise_user_of_another_group)
     end
 
     context 'for non-enterprise users of the group' do

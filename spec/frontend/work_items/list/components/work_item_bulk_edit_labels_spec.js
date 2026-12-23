@@ -1,4 +1,4 @@
-import { GlButton, GlCollapsibleListbox, GlFormGroup } from '@gitlab/ui';
+import { GlCollapsibleListbox, GlCollapsibleListboxFooterButton, GlFormGroup } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
 import { cloneDeep } from 'lodash-es';
 import Vue, { nextTick } from 'vue';
@@ -9,7 +9,6 @@ import { projectLabelsResponse } from 'jest/work_items/mock_data';
 import { createAlert } from '~/alert';
 import projectLabelsQuery from '~/sidebar/components/labels/labels_select_widget/graphql/project_labels.query.graphql';
 import WorkItemBulkEditLabels from '~/work_items/list/components/work_item_bulk_edit_labels.vue';
-import { WIDGET_TYPE_LABELS } from '~/work_items/constants';
 
 jest.mock('~/alert');
 
@@ -51,7 +50,7 @@ describe('WorkItemBulkEditLabels component', () => {
 
   const findFormGroup = () => wrapper.findComponent(GlFormGroup);
   const findListbox = () => wrapper.findComponent(GlCollapsibleListbox);
-  const findManageLabelsButton = () => wrapper.findComponent(GlButton);
+  const findManageLabelsButton = () => wrapper.findComponent(GlCollapsibleListboxFooterButton);
 
   it('renders the form group', () => {
     createComponent();
@@ -75,7 +74,7 @@ describe('WorkItemBulkEditLabels component', () => {
     expect(findManageLabelsButton().attributes('href')).toBe(labelsManagePath);
   });
 
-  it('resets the selected labels when the Reset button is clicked', async () => {
+  it('resets the selected labels on Reset button click', async () => {
     createComponent();
 
     findListbox().vm.$emit('select', ['gid://gitlab/Label/2']);
@@ -97,25 +96,31 @@ describe('WorkItemBulkEditLabels component', () => {
       expect(projectLabelsQueryHandler).not.toHaveBeenCalled();
     });
 
-    it('is called when dropdown is shown', async () => {
-      createComponent();
+    describe('when dropdown is shown', () => {
+      beforeEach(async () => {
+        createComponent();
+        findListbox().vm.$emit('shown');
+        await nextTick();
+      });
 
-      findListbox().vm.$emit('shown');
-      await nextTick();
-
-      expect(projectLabelsQueryHandler).toHaveBeenCalled();
+      it('is called', () => {
+        expect(projectLabelsQueryHandler).toHaveBeenCalled();
+      });
     });
 
-    it('emits an error when there is an error in the call', async () => {
-      createComponent({ searchQueryHandler: jest.fn().mockRejectedValue(new Error('error!')) });
+    describe('when there is an error in the call', () => {
+      beforeEach(async () => {
+        createComponent({ searchQueryHandler: jest.fn().mockRejectedValue(new Error('error!')) });
+        findListbox().vm.$emit('shown');
+        await waitForPromises();
+      });
 
-      findListbox().vm.$emit('shown');
-      await waitForPromises();
-
-      expect(createAlert).toHaveBeenCalledWith({
-        captureError: true,
-        error: new Error('error!'),
-        message: 'Something went wrong when fetching labels. Please try again.',
+      it('emits an error', () => {
+        expect(createAlert).toHaveBeenCalledWith({
+          captureError: true,
+          error: new Error('error!'),
+          message: 'Something went wrong when fetching labels. Please try again.',
+        });
       });
     });
   });
@@ -155,7 +160,6 @@ describe('WorkItemBulkEditLabels component', () => {
             textSrOnly: true,
             options: [
               expect.objectContaining({ text: 'Label 1' }),
-              expect.objectContaining({ text: 'Label::2' }),
               expect.objectContaining({ text: 'Label 3' }),
               expect.objectContaining({ text: 'Label 4' }),
             ],
@@ -168,17 +172,13 @@ describe('WorkItemBulkEditLabels component', () => {
       it('only renders labels from the checked items', async () => {
         const checkedItems = [
           {
-            widgets: [
-              {
-                type: WIDGET_TYPE_LABELS,
-                labels: { nodes: [{ id: 'gid://gitlab/Label/1', title: 'Label 1' }] },
-              },
-            ],
+            features: {
+              labels: { labels: { nodes: [{ id: 'gid://gitlab/Label/1', title: 'Label 1' }] } },
+            },
           },
           {
-            widgets: [
-              {
-                type: WIDGET_TYPE_LABELS,
+            features: {
+              labels: {
                 labels: {
                   nodes: [
                     { id: 'gid://gitlab/Label/1', title: 'Label 1' },
@@ -186,7 +186,7 @@ describe('WorkItemBulkEditLabels component', () => {
                   ],
                 },
               },
-            ],
+            },
           },
         ];
         createComponent({ props: { checkedItems } });

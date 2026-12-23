@@ -5,18 +5,11 @@ require 'spec_helper'
 RSpec.describe Projects::WebIdeTerminalsController, feature_category: :web_ide do
   let_it_be(:owner) { create(:owner) }
   let_it_be(:admin) { create(:admin) }
-  let_it_be(:maintainer) { create(:user) }
-  let_it_be(:developer) { create(:user) }
-  let_it_be(:reporter) { create(:user) }
-  let_it_be(:guest) { create(:user) }
-  let_it_be(:project) do
-    create(:project, :private, :small_repo, namespace: owner.namespace).tap do |project|
-      project.add_maintainer(maintainer)
-      project.add_developer(developer)
-      project.add_reporter(reporter)
-      project.add_guest(guest)
-    end
-  end
+  let_it_be(:project) { create(:project, :private, :small_repo, namespace: owner.namespace) }
+  let_it_be(:maintainer) { create(:user, maintainer_of: project) }
+  let_it_be(:developer) { create(:user, developer_of: project) }
+  let_it_be(:reporter) { create(:user, reporter_of: project) }
+  let_it_be(:guest) { create(:user, guest_of: project) }
 
   let(:pipeline) { create(:ci_pipeline, project: project, source: :webide, config_source: :webide_source, user: user) }
   let(:job) { create(:ci_build, pipeline: pipeline, user: user, project: project) }
@@ -142,7 +135,7 @@ RSpec.describe Projects::WebIdeTerminalsController, feature_category: :web_ide d
   describe 'POST create' do
     let(:branch) { 'master' }
 
-    subject do
+    subject(:create_request) do
       post :create, params: {
         namespace_id: project.namespace.to_param,
         project_id: project.to_param,
@@ -160,10 +153,10 @@ RSpec.describe Projects::WebIdeTerminalsController, feature_category: :web_ide d
         end
       end
 
-      context 'access rights' do
+      context 'for access rights' do
         it_behaves_like 'terminal access rights' do
           before do
-            subject
+            create_request
           end
         end
       end
@@ -174,7 +167,7 @@ RSpec.describe Projects::WebIdeTerminalsController, feature_category: :web_ide d
       let(:branch) { 'foobar' }
 
       it 'returns 400', :enable_admin_mode do
-        subject
+        create_request
 
         expect(response).to have_gitlab_http_status(:bad_request)
       end
@@ -190,7 +183,7 @@ RSpec.describe Projects::WebIdeTerminalsController, feature_category: :web_ide d
       end
 
       it 'returns 400', :enable_admin_mode do
-        subject
+        create_request
 
         expect(response).to have_gitlab_http_status(:bad_request)
       end
@@ -207,7 +200,7 @@ RSpec.describe Projects::WebIdeTerminalsController, feature_category: :web_ide d
       end
 
       it 'returns 400', :enable_admin_mode do
-        subject
+        create_request
 
         expect(response).to have_gitlab_http_status(:bad_request)
       end
@@ -239,9 +232,12 @@ RSpec.describe Projects::WebIdeTerminalsController, feature_category: :web_ide d
 
   describe 'POST retry' do
     let(:status) { :failed }
+    let(:rate_limited) { false }
     let(:job) { create(:ci_build, status, pipeline: pipeline, user: user, project: project) }
 
     before do
+      allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_return(true) if rate_limited
+
       post(:retry, params: {
         namespace_id: project.namespace.to_param,
         project_id: project.to_param,
@@ -265,6 +261,15 @@ RSpec.describe Projects::WebIdeTerminalsController, feature_category: :web_ide d
 
       it 'returns 200' do
         expect(response).to have_gitlab_http_status(:ok)
+      end
+    end
+
+    context 'when the retry is rate limited' do
+      let(:status) { :canceled }
+      let(:rate_limited) { true }
+
+      it 'returns 429' do
+        expect(response).to have_gitlab_http_status(:too_many_requests)
       end
     end
 

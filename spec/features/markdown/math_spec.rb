@@ -26,9 +26,9 @@ RSpec.describe 'Math rendering', :js, feature_category: :markdown do
 
     create_and_visit_issue_with_description(description)
 
-    expect(page).to have_selector('.katex .mord.mathnormal', text: 'b')
-    expect(page).to have_selector('.katex-display .mord.mathnormal', text: 'b')
-    expect(page).to have_selector('.katex-display .mtable .col-align-l .mord.mathnormal', text: 'f')
+    expect(page).to have_css('.katex .mord.mathnormal', text: 'b')
+    expect(page).to have_css('.katex-display .mord.mathnormal', text: 'b')
+    expect(page).to have_css('.katex-display .mtable .col-align-l .mord.mathnormal', text: 'f')
   end
 
   it 'only renders non XSS links' do
@@ -43,8 +43,8 @@ RSpec.describe 'Math rendering', :js, feature_category: :markdown do
     page.within '.description.md' do
       # unfortunately there is no class selector for KaTeX's "unsupported command"
       # formatting so we must match the style attribute
-      expect(page).to have_selector('.katex-html .mord[style*="color:"][style*="#cc0000"]', text: '\href')
-      expect(page).to have_selector('.katex-html a', text: 'Gitlab')
+      expect(page).to have_css('.katex-html .mord[style*="color:"][style*="#cc0000"]', text: '\href')
+      expect(page).to have_css('.katex-html a', text: 'Gitlab')
     end
   end
 
@@ -70,7 +70,7 @@ RSpec.describe 'Math rendering', :js, feature_category: :markdown do
         create_and_visit_issue_with_description(lazy_load_description)
 
         page.within '.description.md' do
-          expect(page).to have_selector('[role="alert"]', text: /math block exceeds 1000 characters/)
+          expect(page).to have_css('[role="alert"]', text: /math block exceeds 1000 characters/)
         end
       end
 
@@ -84,7 +84,7 @@ RSpec.describe 'Math rendering', :js, feature_category: :markdown do
         create_and_visit_issue_with_description(description)
 
         page.within '.description.md' do
-          expect(page).not_to have_selector('.katex-error')
+          expect(page).to have_no_css('.katex-error')
         end
       end
 
@@ -94,7 +94,7 @@ RSpec.describe 'Math rendering', :js, feature_category: :markdown do
         page.within '.description.md' do
           click_button 'Display anyway'
 
-          expect(page).to have_selector('.katex-error', text: /Too many expansions/)
+          expect(page).to have_css('.katex-error', text: /Too many expansions/)
         end
       end
 
@@ -113,7 +113,7 @@ RSpec.describe 'Math rendering', :js, feature_category: :markdown do
           # https://gitlab.com/gitlab-org/gitlab/-/merge_requests/25408
           find('[role="alert"]')
 
-          expect(page).to have_selector('[role="alert"]', text: /math block exceeds 1000 characters/)
+          expect(page).to have_css('[role="alert"]', text: /math block exceeds 1000 characters/)
         end
       end
     end
@@ -130,8 +130,8 @@ RSpec.describe 'Math rendering', :js, feature_category: :markdown do
         create_and_visit_issue_with_description(lazy_load_description)
 
         page.within '.description.md' do
-          expect(page).not_to have_selector('button', text: 'Display anyway')
-          expect(page).not_to have_selector('[role="alert"]', text: /math block exceeds 1000 characters/)
+          expect(page).to have_no_css('button', text: 'Display anyway')
+          expect(page).to have_no_css('[role="alert"]', text: /math block exceeds 1000 characters/)
         end
       end
 
@@ -139,8 +139,8 @@ RSpec.describe 'Math rendering', :js, feature_category: :markdown do
         create_and_visit_issue_with_description(excessive_expansion_description)
 
         page.within '.description.md' do
-          expect(page).not_to have_selector('button', text: 'Display anyway')
-          expect(page).not_to have_selector('.katex-error', text: /Too many expansions/)
+          expect(page).to have_no_css('button', text: 'Display anyway')
+          expect(page).to have_no_css('.katex-error', text: /Too many expansions/)
         end
       end
     end
@@ -156,7 +156,7 @@ RSpec.describe 'Math rendering', :js, feature_category: :markdown do
     create_and_visit_issue_with_description(description)
 
     page.within '.description.md' do
-      expect(page).to have_selector('.katex-error',
+      expect(page).to have_css('.katex-error',
         text: /There was an error rendering this math block. KaTeX parse error/)
     end
   end
@@ -171,7 +171,7 @@ RSpec.describe 'Math rendering', :js, feature_category: :markdown do
     create_and_visit_issue_with_description(description)
 
     page.within '.description.md' do
-      expect(page).to have_selector('.katex-error', text: /&amp;lt;script&amp;gt;/)
+      expect(page).to have_css('.katex-error', text: /&amp;lt;script&amp;gt;/)
     end
   end
 
@@ -185,7 +185,7 @@ RSpec.describe 'Math rendering', :js, feature_category: :markdown do
     create_and_visit_issue_with_description(description)
 
     page.within '.description.md' do
-      expect(page).to have_selector('.math-content-display')
+      expect(page).to have_css('.math-content-display')
     end
   end
 
@@ -195,7 +195,7 @@ RSpec.describe 'Math rendering', :js, feature_category: :markdown do
     create_and_visit_issue_with_description(description)
 
     page.within '.description.md' do
-      expect(page).to have_selector('.math-content-inline')
+      expect(page).to have_css('.math-content-inline')
     end
   end
 

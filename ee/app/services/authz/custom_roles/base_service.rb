@@ -3,7 +3,6 @@
 module Authz
   module CustomRoles
     class BaseService
-      include Gitlab::Allowable
       include Gitlab::InternalEventsTracking
 
       def initialize(current_user, params = {})

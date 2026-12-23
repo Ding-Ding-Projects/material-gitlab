@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Ai::ActiveContext, feature_category: :global_search do
+RSpec.describe Ai::ActiveContext, feature_category: :semantic_code_search do
   using RSpec::Parameterized::TableSyntax
 
   describe '.paused?' do
@@ -82,20 +82,26 @@ RSpec.describe Ai::ActiveContext, feature_category: :global_search do
       it { is_expected.to be(true) }
     end
 
-    context 'for semantic search on Dedicated' do
-      include_context 'for semantic search on Dedicated'
+    context 'for semantic search on Dedicated, Duo Self-Hosted off' do
+      include_context 'for semantic search on Dedicated, Duo Self-Hosted off'
 
       it { is_expected.to be(true) }
     end
 
-    context 'for semantic search on Self-Managed without self-hosted AIGW' do
-      include_context 'for semantic search on Self-Managed without self-hosted AIGW'
+    context 'for semantic search on Dedicated, Duo Self-Hosted off, self-hosted url set' do
+      include_context 'for semantic search on Dedicated, Duo Self-Hosted off, self-hosted url set'
 
       it { is_expected.to be(true) }
     end
 
-    context 'for semantic search on Self-Managed with self-hosted AIGW' do
-      include_context 'for semantic search on Self-Managed with self-hosted AIGW'
+    context 'for semantic search on Dedicated, Duo Self-Hosted on, no self-hosted url' do
+      include_context 'for semantic search on Dedicated, Duo Self-Hosted on, no self-hosted url'
+
+      it { is_expected.to be(true) }
+    end
+
+    context 'for semantic search, Duo Self-Hosted on, self-hosted url set' do
+      include_context 'for semantic search, Duo Self-Hosted on, self-hosted url set'
 
       it { is_expected.to be(false) }
     end
@@ -110,20 +116,26 @@ RSpec.describe Ai::ActiveContext, feature_category: :global_search do
       it { is_expected.to be(false) }
     end
 
-    context 'for semantic search on Dedicated' do
-      include_context 'for semantic search on Dedicated'
+    context 'for semantic search on Dedicated, Duo Self-Hosted off' do
+      include_context 'for semantic search on Dedicated, Duo Self-Hosted off'
 
       it { is_expected.to be(false) }
     end
 
-    context 'for semantic search on Self-Managed without self-hosted AIGW' do
-      include_context 'for semantic search on Self-Managed without self-hosted AIGW'
+    context 'for semantic search on Dedicated, Duo Self-Hosted off, self-hosted url set' do
+      include_context 'for semantic search on Dedicated, Duo Self-Hosted off, self-hosted url set'
 
       it { is_expected.to be(false) }
     end
 
-    context 'for semantic search on Self-Managed with self-hosted AIGW' do
-      include_context 'for semantic search on Self-Managed with self-hosted AIGW'
+    context 'for semantic search on Dedicated, Duo Self-Hosted on, no self-hosted url' do
+      include_context 'for semantic search on Dedicated, Duo Self-Hosted on, no self-hosted url'
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'for semantic search, Duo Self-Hosted on, self-hosted url set' do
+      include_context 'for semantic search, Duo Self-Hosted on, self-hosted url set'
 
       it { is_expected.to be(true) }
     end

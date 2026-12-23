@@ -1,7 +1,7 @@
 ---
 stage: Create
-group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Repository Services
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Understand how to name, manage, and protect Git branches.
 title: Branches
 ---
@@ -85,10 +85,10 @@ you can add one.
 Prerequisites:
 
 - You must have the Developer, Maintainer, or Owner role for the project.
-- If you don't have the Maintainer or Owner role, the
-  [default branch protection](../../../group/manage.md#change-the-default-branch-protection-of-a-group)
-  must be set to `Partially protected` or `Not protected` for you to push a commit
-  to the default branch.
+- If you don't have the Maintainer or Owner role, check the
+  [default branch protection](../../../group/manage.md#change-the-default-branch-protection-of-a-group).
+  It must be {{< ui text="DefaultBranchProtection|Not protected" >}}, or {{< ui text="DefaultBranchProtection|Protected" >}}
+  with developers allowed to push or to push the initial commit.
 
 To add a [default branch](default.md) to a blank project:
 
@@ -365,7 +365,7 @@ When you create a merge request, the workflow checks the name of the branch. If 
 branch name matches the workflow, the merge request targets the branch you specify. If the branch name does not match, the merge request targets the
 default branch of the project.
 
-Rules are processed on a "first-match" basis - if two rules match the same branch name, the top-most rule is applied.
+Rules are processed on a "first-match" basis. If two rules match the same branch name, the top-most rule is applied.
 
 Prerequisites:
 
@@ -482,7 +482,7 @@ To fix this problem:
 1. In the left sidebar, select **Code** > **Branches**.
 1. Search for a branch named `HEAD`.
 1. Make sure the branch has no uncommitted changes.
-1. Select **Delete branch**, then **Yes, delete branch**.
+1. Select **Delete branch**. On the confirmation dialog, select **Delete branch** again.
 
 Git versions [2.16.0 and later](https://github.com/git/git/commit/a625b092cc59940521789fe8a3ff69c8d6b14eb2),
 prevent you from creating a branch with this name.
@@ -505,7 +505,7 @@ git for-each-ref --format='%(authoremail)'  | sort | uniq -c | sort -g
 ### Error: `Failed to create branch 4:Deadline Exceeded`
 
 This error is caused by a timeout in Gitaly. It occurs when creating a branch
-take longer to complete than the configured timeout period.
+takes longer to complete than the configured timeout period.
 
 To resolve this issue, choose one of the following:
 

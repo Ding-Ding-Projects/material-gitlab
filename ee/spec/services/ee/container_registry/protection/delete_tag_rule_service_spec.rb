@@ -6,7 +6,7 @@ RSpec.describe ContainerRegistry::Protection::DeleteTagRuleService, '#execute', 
   include ContainerRegistryHelpers
 
   let_it_be(:project) { create(:project) }
-  let_it_be(:current_user) { create(:user, maintainer_of: project) }
+  let_it_be(:current_user) { create(:user, owner_of: project) }
   let_it_be_with_refind(:container_protection_tag_rule) do
     create(:container_registry_protection_tag_rule, :immutable, project: project)
   end
@@ -17,6 +17,19 @@ RSpec.describe ContainerRegistry::Protection::DeleteTagRuleService, '#execute', 
 
   before do
     stub_gitlab_api_client_to_support_gitlab_api(supported: true)
+  end
+
+  context 'when the user is a maintainer' do
+    let_it_be(:current_user) { create(:user, maintainer_of: project) }
+
+    it 'does not delete the immutable rule' do
+      expect { service_execute }.not_to change { ContainerRegistry::Protection::TagRule.count }
+
+      expect(service_execute).to have_attributes(
+        status: :error,
+        message: 'Unauthorized to delete a protection rule for container image tags'
+      )
+    end
   end
 
   context 'when tracking internal events' do

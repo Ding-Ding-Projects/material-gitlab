@@ -80,6 +80,12 @@ describe('ToggleSnoozedStatus', () => {
     });
   };
 
+  it('renders the remove snooze button as a tertiary button', () => {
+    createComponent({ props: { isSnoozed: true, isPending: true } });
+
+    expect(findUnSnoozeButton().props('category')).toBe('tertiary');
+  });
+
   describe('snoozing dropdown', () => {
     it('renders the dropdown if `isSnoozed` is `false` and the todo is pending', () => {
       createComponent({ props: { isSnoozed: false, isPending: true } });
@@ -114,36 +120,44 @@ describe('ToggleSnoozedStatus', () => {
     expect(updateGlobalTodoCount).toHaveBeenCalledWith(-1);
   });
 
-  it('shows an error when the to snooze mutation returns some errors', async () => {
-    createComponent({
-      props: { isSnoozed: false, isPending: true },
-      snoozeTodoMutationHandler: jest.fn().mockResolvedValue({
-        data: {
-          todoSnooze: {
-            todo: { ...mockTodo },
-            errors: ['Could not snooze todo-item.'],
+  describe('when the to snooze mutation returns some errors', () => {
+    beforeEach(async () => {
+      createComponent({
+        props: { isSnoozed: false, isPending: true },
+        snoozeTodoMutationHandler: jest.fn().mockResolvedValue({
+          data: {
+            todoSnooze: {
+              todo: { ...mockTodo },
+              errors: ['Could not snooze todo-item.'],
+            },
           },
-        },
-      }),
+        }),
+      });
+      findSnoozeTimePicker().vm.$emit('snooze-until', mockCurrentTime);
+      await waitForPromises();
     });
-    findSnoozeTimePicker().vm.$emit('snooze-until', mockCurrentTime);
-    await waitForPromises();
 
-    expect(mockToastShow).toHaveBeenCalledWith('Failed to snooze todo. Try again later.', {
-      variant: 'danger',
+    it('shows an error', () => {
+      expect(mockToastShow).toHaveBeenCalledWith('Failed to snooze todo. Try again later.', {
+        variant: 'danger',
+      });
     });
   });
 
-  it('shows an error when it fails to snooze the to-do item', async () => {
-    createComponent({
-      props: { isSnoozed: false, isPending: true },
-      snoozeTodoMutationHandler: jest.fn().mockRejectedValue(),
+  describe('when it fails to snooze the to-do item', () => {
+    beforeEach(async () => {
+      createComponent({
+        props: { isSnoozed: false, isPending: true },
+        snoozeTodoMutationHandler: jest.fn().mockRejectedValue(),
+      });
+      findSnoozeTimePicker().vm.$emit('snooze-until', mockCurrentTime);
+      await waitForPromises();
     });
-    findSnoozeTimePicker().vm.$emit('snooze-until', mockCurrentTime);
-    await waitForPromises();
 
-    expect(mockToastShow).toHaveBeenCalledWith('Failed to snooze todo. Try again later.', {
-      variant: 'danger',
+    it('shows an error', () => {
+      expect(mockToastShow).toHaveBeenCalledWith('Failed to snooze todo. Try again later.', {
+        variant: 'danger',
+      });
     });
   });
 
@@ -175,44 +189,49 @@ describe('ToggleSnoozedStatus', () => {
       expect(updateGlobalTodoCount).toHaveBeenCalledWith(1);
     });
 
-    it('shows an error when the to un-snooze mutation returns some errors', async () => {
-      createComponent({
-        props: { isSnoozed: true, isPending: true },
-        unSnoozeTodoMutationHandler: jest.fn().mockResolvedValue({
-          data: {
-            todoUnSnooze: {
-              todo: { ...mockTodo },
-              errors: ['Could not un-snooze todo-item.'],
+    describe('when the to un-snooze mutation returns some errors', () => {
+      beforeEach(async () => {
+        createComponent({
+          props: { isSnoozed: true, isPending: true },
+          unSnoozeTodoMutationHandler: jest.fn().mockResolvedValue({
+            data: {
+              todoUnSnooze: {
+                todo: { ...mockTodo },
+                errors: ['Could not un-snooze todo-item.'],
+              },
             },
-          },
-        }),
+          }),
+        });
+        findUnSnoozeButton().vm.$emit('click');
+        await waitForPromises();
       });
 
-      findUnSnoozeButton().vm.$emit('click');
-      await waitForPromises();
-
-      expect(mockToastShow).toHaveBeenCalledWith('Failed to un-snooze todo. Try again later.', {
-        variant: 'danger',
+      it('shows an error', () => {
+        expect(mockToastShow).toHaveBeenCalledWith('Failed to un-snooze todo. Try again later.', {
+          variant: 'danger',
+        });
       });
     });
 
-    it('shows an error when it fails to un-snooze the to-do item', async () => {
-      createComponent({
-        props: { isSnoozed: true, isPending: true },
-        unSnoozeTodoMutationHandler: jest.fn().mockRejectedValue(),
-      });
-      const trackingSpy = mockTracking(undefined, wrapper.element, jest.spyOn);
-      findUnSnoozeButton().vm.$emit('click');
-      await waitForPromises();
+    describe('when it fails to un-snooze the to-do item', () => {
+      it('shows an error', async () => {
+        createComponent({
+          props: { isSnoozed: true, isPending: true },
+          unSnoozeTodoMutationHandler: jest.fn().mockRejectedValue(),
+        });
+        const trackingSpy = mockTracking(undefined, wrapper.element, jest.spyOn);
+        findUnSnoozeButton().vm.$emit('click');
+        await waitForPromises();
 
-      expect(mockToastShow).toHaveBeenCalledWith('Failed to un-snooze todo. Try again later.', {
-        variant: 'danger',
-      });
-      expect(trackingSpy).toHaveBeenCalledWith(undefined, 'click_todo_item_action', {
-        label: 'remove_snooze',
-      });
+        expect(mockToastShow).toHaveBeenCalledWith('Failed to un-snooze todo. Try again later.', {
+          variant: 'danger',
+        });
+        expect(trackingSpy).toHaveBeenCalledWith(undefined, 'click_todo_item_action', {
+          label: 'remove_snooze',
+        });
 
-      unmockTracking();
+        unmockTracking();
+      });
     });
 
     it('has a tooltip attached', () => {

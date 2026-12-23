@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Graphql::MarkdownField do
+RSpec.describe Gitlab::Graphql::MarkdownField, feature_category: :api do
   include Gitlab::Routing
   include GraphqlHelpers
 
@@ -50,9 +50,7 @@ RSpec.describe Gitlab::Graphql::MarkdownField do
 
       context 'when a block is passed for the resolved object' do
         let(:type_class) do
-          class_with_markdown_field(:note_html, null: false) do |resolved_object|
-            resolved_object.object
-          end
+          class_with_markdown_field(:note_html, null: false, &:object)
         end
 
         let(:type_instance) { type_class.authorized_new(class_wrapped_object(note), context) }

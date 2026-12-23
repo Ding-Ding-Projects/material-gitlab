@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe Mcp::Tools::Concerns::UrlParser, feature_category: :mcp_server do
+  let(:not_found_error) { ::Mcp::Tools::Concerns::ResourceFinder::ResourceNotFoundError }
+
   let(:test_class) do
     Class.new do
       include Mcp::Tools::Concerns::Constants
@@ -99,6 +101,41 @@ RSpec.describe Mcp::Tools::Concerns::UrlParser, feature_category: :mcp_server do
     end
   end
 
+  describe '#note_id_from_url' do
+    it 'returns the note ID from a note anchor' do
+      url = 'https://gitlab.com/namespace/project/-/merge_requests/1#note_123'
+
+      expect(service.send(:note_id_from_url, url)).to eq(123)
+    end
+
+    it 'returns the note ID from a diff comment link' do
+      url = 'https://gitlab.com/namespace/project/-/merge_requests/1/diffs?diff_id=2#note_456'
+
+      expect(service.send(:note_id_from_url, url)).to eq(456)
+    end
+
+    it 'returns nil for a URL without a note anchor' do
+      url = 'https://gitlab.com/namespace/project/-/merge_requests/1'
+
+      expect(service.send(:note_id_from_url, url)).to be_nil
+    end
+
+    it 'returns nil for a fragment that is not a note anchor' do
+      url = 'https://gitlab.com/namespace/project/-/merge_requests/1#diff-abc'
+
+      expect(service.send(:note_id_from_url, url)).to be_nil
+    end
+
+    it 'returns nil for a blank URL' do
+      expect(service.send(:note_id_from_url, '')).to be_nil
+    end
+
+    it 'raises ArgumentError for an invalid URL' do
+      expect { service.send(:note_id_from_url, 'not a valid url') }
+        .to raise_error(ArgumentError, /Invalid URL format/)
+    end
+  end
+
   describe '#parse_parent_url' do
     context 'with project URLs' do
       it 'parses simple project URL' do
@@ -145,6 +182,50 @@ RSpec.describe Mcp::Tools::Concerns::UrlParser, feature_category: :mcp_server do
         expect(result).to eq({ type: :group, path: 'namespace/group' })
       end
     end
+
+    context 'with a bare group URL (no groups/ prefix)' do
+      it 'resolves it as a group by checking the namespace' do
+        url = "https://gitlab.com/#{group.full_path}"
+        result = service.send(:parse_parent_url, url)
+
+        expect(result).to eq({ type: :group, path: group.full_path })
+      end
+
+      it 'still resolves an existing project as a project' do
+        url = "https://gitlab.com/#{project.full_path}"
+        result = service.send(:parse_parent_url, url)
+
+        expect(result).to eq({ type: :project, path: project.full_path })
+      end
+
+      it 'defaults to project for a path that matches no namespace at all' do
+        url = 'https://gitlab.com/does-not-exist/at-all'
+        result = service.send(:parse_parent_url, url)
+
+        expect(result).to eq({ type: :project, path: 'does-not-exist/at-all' })
+      end
+
+      it 'follows a redirect for a renamed group' do
+        renamed_group = create(:group)
+        old_path = renamed_group.full_path
+        renamed_group.update!(path: 'renamed-group')
+
+        url = "https://gitlab.com/#{old_path}"
+        result = service.send(:parse_parent_url, url)
+
+        expect(result).to eq({ type: :group, path: renamed_group.full_path })
+      end
+    end
+
+    context 'with an explicit groups/ prefix for a namespace that does not exist' do
+      it 'still classifies it as a group, trusting the explicit signal', :aggregate_failures do
+        url = 'https://gitlab.com/groups/no-such-group-at-all'
+        result = service.send(:parse_parent_url, url)
+
+        expect(result[:type]).to eq(:group)
+        expect(result[:path]).to eq('no-such-group-at-all')
+      end
+    end
   end
 
   describe '#parse_work_item_url' do
@@ -168,6 +249,17 @@ RSpec.describe Mcp::Tools::Concerns::UrlParser, feature_category: :mcp_server do
           parent_type: :project,
           parent_path: 'parent/child/project',
           work_item_iid: 999
+        })
+      end
+
+      it 'parses project issue URL' do
+        url = 'https://gitlab.com/namespace/project/-/issues/42'
+        result = service.send(:parse_work_item_url, url)
+
+        expect(result).to eq({
+          parent_type: :project,
+          parent_path: 'namespace/project',
+          work_item_iid: 42
         })
       end
     end
@@ -194,11 +286,36 @@ RSpec.describe Mcp::Tools::Concerns::UrlParser, feature_category: :mcp_server do
           work_item_iid: 456
         })
       end
+
+      it 'parses group epic URL' do
+        url = 'https://gitlab.com/groups/namespace/group/-/epics/123'
+        result = service.send(:parse_work_item_url, url)
+
+        expect(result).to eq({
+          parent_type: :group,
+          parent_path: 'namespace/group',
+          work_item_iid: 123
+        })
+      end
     end
 
     context 'with invalid URLs' do
-      it 'raises ArgumentError for missing work_items segment' do
-        url = 'https://gitlab.com/namespace/project/-/issues/42'
+      it 'raises ArgumentError for an epic segment on a project URL' do
+        url = 'https://gitlab.com/namespace/project/-/epics/42'
+
+        expect { service.send(:parse_work_item_url, url) }
+          .to raise_error(ArgumentError, /Invalid work item URL format/)
+      end
+
+      it 'raises ArgumentError for an issue segment on a group URL' do
+        url = 'https://gitlab.com/groups/namespace/group/-/issues/42'
+
+        expect { service.send(:parse_work_item_url, url) }
+          .to raise_error(ArgumentError, /Invalid work item URL format/)
+      end
+
+      it 'raises ArgumentError for a non-work-item resource segment' do
+        url = 'https://gitlab.com/namespace/project/-/merge_requests/42'
 
         expect { service.send(:parse_work_item_url, url) }
           .to raise_error(ArgumentError, /Invalid work item URL format/)
@@ -223,6 +340,247 @@ RSpec.describe Mcp::Tools::Concerns::UrlParser, feature_category: :mcp_server do
 
         expect { service.send(:parse_work_item_url, url) }
           .to raise_error(ArgumentError, /Invalid work item URL format/)
+      end
+    end
+  end
+
+  describe '#parse_vulnerability_url' do
+    it 'parses a project vulnerability URL' do
+      url = 'https://gitlab.com/group/subgroup/project/-/security/vulnerabilities/42'
+
+      expect(service.send(:parse_vulnerability_url, url))
+        .to eq(project_path: 'group/subgroup/project', vulnerability_id: 42)
+    end
+
+    it 'accepts a trailing slash' do
+      url = 'https://gitlab.com/group/project/-/security/vulnerabilities/42/'
+
+      expect(service.send(:parse_vulnerability_url, url)).to eq(project_path: 'group/project', vulnerability_id: 42)
+    end
+
+    it 'ignores query parameters and anchors' do
+      url = 'https://gitlab.com/group/project/-/security/vulnerabilities/42?tab=details#note_1'
+
+      expect(service.send(:parse_vulnerability_url, url)).to eq(project_path: 'group/project', vulnerability_id: 42)
+    end
+
+    context 'when the instance is served under a relative URL root' do
+      before do
+        stub_config_setting(relative_url_root: '/gitlab')
+      end
+
+      it 'strips the relative URL root from the project path' do
+        url = 'https://gitlab.example.com/gitlab/group/project/-/security/vulnerabilities/42'
+
+        expect(service.send(:parse_vulnerability_url, url)).to eq(project_path: 'group/project', vulnerability_id: 42)
+      end
+    end
+
+    context 'with invalid URLs' do
+      where(:url) do
+        [
+          'https://gitlab.com/groups/group/-/security/vulnerabilities',
+          'https://gitlab.com/group/project/-/security/vulnerabilities/abc',
+          'https://gitlab.com/group/project/-/security/vulnerabilities'
+        ]
+      end
+
+      with_them do
+        it 'raises ArgumentError' do
+          expect { service.send(:parse_vulnerability_url, url) }
+            .to raise_error(ArgumentError, 'Invalid vulnerability URL format. ' \
+              'Expected: .../-/security/vulnerabilities/<id>')
+        end
+      end
+
+      it 'raises ArgumentError for a non-http URL' do
+        url = 'ftp://gitlab.com/group/project/-/security/vulnerabilities/42'
+
+        expect { service.send(:parse_vulnerability_url, url) }.to raise_error(ArgumentError, /Invalid URL format/)
+      end
+    end
+  end
+
+  describe '#parse_job_url' do
+    it 'parses a job URL with subgroups, query parameters, and a fragment' do
+      url = 'https://gitlab.example.com/group/subgroup/project/-/jobs/42?foo=bar#L10'
+
+      expect(service.send(:parse_job_url, url)).to eq(
+        project_path: 'group/subgroup/project', job_id: 42, artifact_path: nil
+      )
+    end
+
+    it 'includes the expected URL shape in the error for an invalid path' do
+      url = 'https://gitlab.example.com/group/project/-/pipelines/42'
+
+      expect { service.send(:parse_job_url, url) }.to raise_error(
+        ArgumentError,
+        "Invalid job URL: '#{url}'. Expected a URL like https://gitlab.com/<project path>/-/jobs/<job id>"
+      )
+    end
+
+    %w[file raw].each do |kind|
+      context "with an artifact #{kind} URL" do
+        let(:url) { "https://gitlab.example.com/group/project/-/jobs/42/artifacts/#{kind}/reports/test%20file+1.txt" }
+
+        it 'rejects it by default' do
+          expect { service.send(:parse_job_url, url) }.to raise_error(ArgumentError, /Invalid job URL:/)
+        end
+
+        it 'decodes the artifact path when artifact URLs are allowed' do
+          expect(service.send(:parse_job_url, url, allow_artifact_path: true)).to eq(
+            project_path: 'group/project', job_id: 42, artifact_path: 'reports/test file+1.txt'
+          )
+        end
+      end
+    end
+  end
+
+  describe '#parse_blob_url' do
+    context 'with valid file URLs' do
+      it 'parses a blob URL' do
+        url = 'https://gitlab.com/namespace/project/-/blob/main/app/models/user.rb'
+        result = service.send(:parse_blob_url, url)
+
+        expect(result).to eq({
+          project_path: 'namespace/project',
+          id: 'main/app/models/user.rb',
+          ref_type: nil
+        })
+      end
+
+      it 'parses a nested project blob URL' do
+        url = 'https://gitlab.com/parent/child/project/-/blob/main/README.md'
+        result = service.send(:parse_blob_url, url)
+
+        expect(result).to eq({
+          project_path: 'parent/child/project',
+          id: 'main/README.md',
+          ref_type: nil
+        })
+      end
+
+      it 'parses a raw URL' do
+        url = 'https://gitlab.com/namespace/project/-/raw/v1.0/README.md'
+        result = service.send(:parse_blob_url, url)
+
+        expect(result[:id]).to eq('v1.0/README.md')
+      end
+
+      it 'parses a blame URL' do
+        url = 'https://gitlab.com/namespace/project/-/blame/main/README.md'
+        result = service.send(:parse_blob_url, url)
+
+        expect(result[:id]).to eq('main/README.md')
+      end
+
+      it 'keeps a slashed ref and the path combined' do
+        url = 'https://gitlab.com/namespace/project/-/blob/feature/my-branch/app/x.rb'
+        result = service.send(:parse_blob_url, url)
+
+        expect(result[:id]).to eq('feature/my-branch/app/x.rb')
+      end
+
+      it 'splits on the first blob segment' do
+        url = 'https://gitlab.com/namespace/project/-/blob/main/docs/-/blob/nested.md'
+        result = service.send(:parse_blob_url, url)
+
+        expect(result).to include(project_path: 'namespace/project', id: 'main/docs/-/blob/nested.md')
+      end
+
+      it 'ignores the fragment' do
+        url = 'https://gitlab.com/namespace/project/-/blob/main/README.md#L10-20'
+        result = service.send(:parse_blob_url, url)
+
+        expect(result[:id]).to eq('main/README.md')
+      end
+
+      it 'decodes percent-encoded path segments' do
+        url = 'https://gitlab.com/namespace/project/-/blob/main/app/models/user%20copy.rb'
+        result = service.send(:parse_blob_url, url)
+
+        expect(result[:id]).to eq('main/app/models/user copy.rb')
+      end
+
+      it 'preserves a plus sign in the path' do
+        url = 'https://gitlab.com/namespace/project/-/blob/main/c++/main.cpp'
+        result = service.send(:parse_blob_url, url)
+
+        expect(result[:id]).to eq('main/c++/main.cpp')
+      end
+    end
+
+    context 'with a ref_type query parameter' do
+      it 'returns heads' do
+        url = 'https://gitlab.com/namespace/project/-/blob/main/README.md?ref_type=heads'
+
+        expect(service.send(:parse_blob_url, url)[:ref_type]).to eq('heads')
+      end
+
+      it 'returns tags' do
+        url = 'https://gitlab.com/namespace/project/-/blob/v1.0/README.md?ref_type=tags'
+
+        expect(service.send(:parse_blob_url, url)[:ref_type]).to eq('tags')
+      end
+
+      it 'ignores an unrecognised ref_type' do
+        url = 'https://gitlab.com/namespace/project/-/blob/main/README.md?ref_type=bogus'
+
+        expect(service.send(:parse_blob_url, url)[:ref_type]).to be_nil
+      end
+
+      it 'ignores other query parameters' do
+        url = 'https://gitlab.com/namespace/project/-/blob/main/README.md?plain=1'
+
+        expect(service.send(:parse_blob_url, url)[:ref_type]).to be_nil
+      end
+    end
+
+    context 'with invalid URLs' do
+      it 'raises ArgumentError for a tree URL' do
+        url = 'https://gitlab.com/namespace/project/-/tree/main/app'
+
+        expect { service.send(:parse_blob_url, url) }
+          .to raise_error(ArgumentError, /Invalid file URL format/)
+      end
+
+      it 'raises ArgumentError when the blob segment is missing' do
+        url = 'https://gitlab.com/namespace/project'
+
+        expect { service.send(:parse_blob_url, url) }
+          .to raise_error(ArgumentError, /Invalid file URL format/)
+      end
+
+      it 'raises ArgumentError when nothing follows the blob segment' do
+        url = 'https://gitlab.com/namespace/project/-/blob/'
+
+        expect { service.send(:parse_blob_url, url) }
+          .to raise_error(ArgumentError, /Invalid file URL format/)
+      end
+
+      it 'raises ArgumentError when the project path is missing' do
+        url = 'https://gitlab.com/-/blob/main/README.md'
+
+        expect { service.send(:parse_blob_url, url) }
+          .to raise_error(ArgumentError, /Invalid file URL format/)
+      end
+
+      it 'raises ArgumentError for an invalid scheme' do
+        expect { service.send(:parse_blob_url, 'ftp://gitlab.com/ns/p/-/blob/main/README.md') }
+          .to raise_error(ArgumentError, /Invalid URL format/)
+      end
+    end
+
+    context 'when the instance is served under a relative URL root' do
+      before do
+        stub_config_setting(relative_url_root: '/gitlab')
+      end
+
+      it 'strips the relative URL root from the project path' do
+        url = 'https://gitlab.example.com/gitlab/namespace/project/-/blob/main/README.md'
+        result = service.send(:parse_blob_url, url)
+
+        expect(result).to include(project_path: 'namespace/project', id: 'main/README.md')
       end
     end
   end
@@ -253,35 +611,42 @@ RSpec.describe Mcp::Tools::Concerns::UrlParser, feature_category: :mcp_server do
     context 'with access control' do
       let_it_be(:private_project) { create(:project, :private) }
 
-      it 'raises ArgumentError when user lacks access to project' do
+      it 'raises a uniform not-found error when user lacks access to project' do
         url = "https://gitlab.com/#{private_project.full_path}"
 
         expect { service.send(:resolve_parent_from_url, url) }
-          .to raise_error(ArgumentError, /Access denied to project/)
+          .to raise_error(StandardError, /not found or inaccessible/)
       end
     end
   end
 
-  describe '#resolve_work_item_from_url' do
+  describe '#find_work_item_from_url' do
     context 'with valid project work item URL' do
-      it 'resolves work item and returns global ID' do
+      it 'resolves the work item' do
         url = "https://gitlab.com/#{project.full_path}/-/work_items/#{work_item.iid}"
-        result = service.send(:resolve_work_item_from_url, url)
+        result = service.send(:find_work_item_from_url, url)
 
-        expect(result).to eq(work_item.to_global_id.to_s)
+        expect(result).to eq(work_item)
+      end
+
+      it 'resolves the same work item through its issue URL' do
+        url = "https://gitlab.com/#{project.full_path}/-/issues/#{work_item.iid}"
+        result = service.send(:find_work_item_from_url, url)
+
+        expect(result).to eq(work_item)
       end
     end
 
     context 'with valid group work item URL' do
-      it 'resolves work item and returns global ID' do
+      it 'resolves the work item' do
         url = "https://gitlab.com/groups/#{group.full_path}/-/work_items/#{group_work_item.iid}"
 
         allow(service).to receive(:find_work_item_in_parent!).with(group, group_work_item.iid)
           .and_return(group_work_item)
 
-        result = service.send(:resolve_work_item_from_url, url)
+        result = service.send(:find_work_item_from_url, url)
 
-        expect(result).to eq(group_work_item.to_global_id.to_s)
+        expect(result).to eq(group_work_item)
       end
     end
 
@@ -289,8 +654,8 @@ RSpec.describe Mcp::Tools::Concerns::UrlParser, feature_category: :mcp_server do
       it 'raises ArgumentError when work item not found' do
         url = "https://gitlab.com/#{project.full_path}/-/work_items/99999"
 
-        expect { service.send(:resolve_work_item_from_url, url) }
-          .to raise_error(ArgumentError, /Work item #99999 not found/)
+        expect { service.send(:find_work_item_from_url, url) }
+          .to raise_error(not_found_error, /Work item #99999 not found/)
       end
     end
 
@@ -298,11 +663,11 @@ RSpec.describe Mcp::Tools::Concerns::UrlParser, feature_category: :mcp_server do
       let_it_be(:private_project) { create(:project, :private) }
       let(:private_work_item) { create(:work_item, :issue, project: private_project, iid: 1) }
 
-      it 'raises ArgumentError when user lacks access to parent' do
+      it 'raises a uniform not-found error when user lacks access to parent' do
         url = "https://gitlab.com/#{private_project.full_path}/-/work_items/#{private_work_item.iid}"
 
-        expect { service.send(:resolve_work_item_from_url, url) }
-          .to raise_error(ArgumentError, /Access denied to project/)
+        expect { service.send(:find_work_item_from_url, url) }
+          .to raise_error(StandardError, /not found or inaccessible/)
       end
     end
   end

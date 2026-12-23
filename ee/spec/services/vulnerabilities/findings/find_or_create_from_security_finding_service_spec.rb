@@ -65,6 +65,8 @@ RSpec.describe Vulnerabilities::Findings::FindOrCreateFromSecurityFindingService
   RSpec.shared_examples 'create vulnerability finding' do
     it 'creates a new vulnerability finding' do
       expect(subject.payload[:vulnerability_finding].uuid).to eq(security_finding_uuid)
+      expect(subject.payload[:vulnerability_finding].context_unaware_uuid)
+        .to eq(security_finding.context_unaware_uuid)
       expect(subject.payload[:vulnerability_finding].severity).to eq(security_finding.severity)
       expect(subject.payload[:vulnerability_finding].initial_pipeline_id).to eq(security_finding.pipeline.id)
       expect(subject.payload[:vulnerability_finding].latest_pipeline_id).to eq(security_finding.pipeline.id)
@@ -116,14 +118,13 @@ RSpec.describe Vulnerabilities::Findings::FindOrCreateFromSecurityFindingService
   end
 
   context 'when there is an error saving the security finding' do
-    let(:error_messages_array) { instance_double("Array", join: "Primary identifier can't be blank") }
+    let(:error_messages_array) { instance_double(Array, join: "Primary identifier can't be blank") }
     let(:security_finding_uuid) { security_finding.uuid }
     let(:errors_double) { instance_double(ActiveModel::Errors, full_messages: error_messages_array) }
 
     before do
       allow_next_instance_of(Vulnerabilities::Finding) do |vulnerability_finding|
-        allow(vulnerability_finding).to receive(:persisted?).and_return(false)
-        allow(vulnerability_finding).to receive(:errors).and_return(errors_double)
+        allow(vulnerability_finding).to receive_messages(persisted?: false, errors: errors_double)
       end
       allow(errors_double).to receive(:clear)
       allow(errors_double).to receive(:add)
@@ -197,6 +198,130 @@ RSpec.describe Vulnerabilities::Findings::FindOrCreateFromSecurityFindingService
     end
   end
 
+  shared_examples 'mirrors the finding into the merge request target branch' do
+    context 'when the pipeline belongs to a merge request' do
+      let_it_be(:merge_request) do
+        create(:merge_request, :skip_diff_creation, source_project: project, target_project: project,
+          source_branch: 'feature-branch', target_branch: 'release-19-4')
+      end
+
+      let(:report_finding) { report_sast.findings.find { |finding| finding.uuid == security_finding.uuid } }
+      let(:target_context) do
+        create(:security_project_tracked_context, :tracked, project: project, context_name: 'release-19-4')
+      end
+
+      let(:target_context_uuid) do
+        Security::VulnerabilityUUID.generate(
+          report_type: report_finding.report_type,
+          primary_identifier_fingerprint: report_finding.primary_identifier_fingerprint,
+          location_fingerprint: report_finding.location_fingerprint,
+          project_id: project.id,
+          tracked_context: target_context
+        )
+      end
+
+      before do
+        pipeline.update!(merge_request: merge_request)
+      end
+
+      context 'when the target branch is a tracked context' do
+        before do
+          target_context
+        end
+
+        it 'mirrors the finding into the target branch context' do
+          expect { subject }.to change { Vulnerabilities::Finding.count }.by(2)
+
+          mirrored_findings = subject.payload[:merge_target_findings]
+
+          expect(mirrored_findings.size).to eq(1)
+          expect(mirrored_findings.first).to have_attributes(
+            uuid: target_context_uuid,
+            security_project_tracked_context_id: target_context.id
+          )
+        end
+
+        it 'keeps the mirror distinct from the finding the merge request is keyed by' do
+          expect(subject.payload[:vulnerability_finding].uuid).to eq(security_finding.uuid)
+          expect(subject.payload[:merge_target_findings].first.uuid).not_to eq(security_finding.uuid)
+        end
+
+        it 'gives both records the same context-unaware UUID' do
+          context_unaware_uuid = security_finding.context_unaware_uuid
+
+          expect(context_unaware_uuid).to be_present
+          expect(subject.payload[:vulnerability_finding].context_unaware_uuid).to eq(context_unaware_uuid)
+          expect(subject.payload[:merge_target_findings].first.context_unaware_uuid).to eq(context_unaware_uuid)
+        end
+
+        context 'when the target branch context produces the same UUID' do
+          let(:target_context) do
+            create(:security_project_tracked_context, :tracked, :default,
+              project: project, context_name: 'release-19-4')
+          end
+
+          it 'does not mirror the finding' do
+            expect { subject }.to change { Vulnerabilities::Finding.count }.by(1)
+            expect(subject.payload[:merge_target_findings]).to be_empty
+          end
+        end
+
+        context 'when the merge request targets the default branch with a context-aware (v2) context' do
+          let_it_be(:default_branch_merge_request) do
+            create(:merge_request, :skip_diff_creation, source_project: project, target_project: project,
+              source_branch: 'feature-branch', target_branch: project.default_branch)
+          end
+
+          let(:target_context) do
+            create(:security_project_tracked_context, :tracked, :default,
+              project: project, context_name: project.default_branch,
+              uuid_version: Security::ProjectTrackedContext::CONTEXT_AWARE_UUID_VERSION)
+          end
+
+          before do
+            pipeline.update!(merge_request: default_branch_merge_request)
+          end
+
+          it 'mirrors the finding into the default context' do
+            expect { subject }.to change { Vulnerabilities::Finding.count }.by(2)
+            expect(subject.payload[:merge_target_findings].sole).to have_attributes(
+              uuid: target_context_uuid,
+              security_project_tracked_context_id: target_context.id
+            )
+          end
+        end
+
+        context 'when the target branch already has an ingested finding' do
+          let!(:ingested_finding) do
+            create(:vulnerabilities_finding, project: project, uuid: target_context_uuid,
+              vulnerability: create(:vulnerability, project: project))
+          end
+
+          it 'leaves it attached to its own vulnerability' do
+            expect { subject }.to change { Vulnerabilities::Finding.count }.by(1)
+
+            expect(subject.payload[:merge_target_findings]).to be_empty
+            expect(ingested_finding.reload.vulnerability_id).to be_present
+          end
+        end
+      end
+
+      context 'when the target branch is not a tracked context' do
+        it 'does not mirror the finding' do
+          expect { subject }.to change { Vulnerabilities::Finding.count }.by(1)
+          expect(subject.payload[:merge_target_findings]).to be_empty
+        end
+      end
+    end
+
+    context 'when the pipeline does not belong to a merge request' do
+      it 'does not mirror the finding' do
+        expect { subject }.to change { Vulnerabilities::Finding.count }.by(1)
+        expect(subject.payload[:merge_target_findings]).to be_empty
+      end
+    end
+  end
+
   context 'with vulnerabilities_across_contexts feature flag disabled' do
     before do
       stub_feature_flags(vulnerabilities_across_contexts: false)
@@ -206,12 +331,16 @@ RSpec.describe Vulnerabilities::Findings::FindOrCreateFromSecurityFindingService
       expect(subject).to be_success
       expect(subject.payload[:vulnerability_finding].security_project_tracked_context_id).to be_nil
     end
+
+    it_behaves_like 'mirrors the finding into the merge request target branch'
   end
 
   context 'with vulnerabilities_across_contexts feature flag enabled' do
     before do
       stub_feature_flags(vulnerabilities_across_contexts: true)
     end
+
+    it_behaves_like 'mirrors the finding into the merge request target branch'
 
     context 'when tracked context exists' do
       it 'associates the finding with the tracked context' do
@@ -271,6 +400,7 @@ RSpec.describe Vulnerabilities::Findings::FindOrCreateFromSecurityFindingService
         :security_finding,
         severity: finding.severity,
         uuid: finding.uuid,
+        context_unaware_uuid: finding.context_unaware_uuid,
         scan: scan
       )
     end

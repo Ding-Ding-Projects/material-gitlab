@@ -1,21 +1,46 @@
+import Vue from 'vue';
+import VueApollo from 'vue-apollo';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import { stubComponent } from 'helpers/stub_component';
+import createMockApollo from 'helpers/mock_apollo_helper';
+import waitForPromises from 'helpers/wait_for_promises';
 import FormFlowDefinition from 'ee/ai/catalog/components/form_flow_definition.vue';
+import { AgentReferenceExtension } from 'ee/ai/catalog/flow_editor/agent_reference_ext';
+import aiCatalogAgentReferencesQuery from 'ee/ai/catalog/graphql/queries/ai_catalog_agent_references.query.graphql';
 import ClipboardButton from '~/vue_shared/components/clipboard_button.vue';
 import SourceEditor from '~/vue_shared/components/source_editor.vue';
+import { AGENTS, AGENTS_QUERY_NODES } from '../flow_editor/mock_data';
+
+Vue.use(VueApollo);
+
+const agentReferencesResponse = {
+  data: {
+    aiCatalogItems: { nodes: AGENTS_QUERY_NODES },
+  },
+};
 
 describe('FormFlowDefinition', () => {
   let wrapper;
+  let agentReferencesHandler;
 
   const defaultProps = {
     value: 'some YAML content',
     readOnly: false,
   };
 
-  const createComponent = ({ props = {} } = {}) => {
+  const createComponent = ({ props = {}, glFeatures = {}, editor = null } = {}) => {
+    agentReferencesHandler = jest.fn().mockResolvedValue(agentReferencesResponse);
     wrapper = shallowMountExtended(FormFlowDefinition, {
+      apolloProvider: createMockApollo([[aiCatalogAgentReferencesQuery, agentReferencesHandler]]),
       propsData: {
         ...defaultProps,
         ...props,
+      },
+      provide: { glFeatures },
+      stubs: {
+        SourceEditor: stubComponent(SourceEditor, {
+          methods: { getEditor: () => editor },
+        }),
       },
     });
   };
@@ -45,10 +70,63 @@ describe('FormFlowDefinition', () => {
       });
     });
 
-    it('emits input event when value is changed', async () => {
-      await findSourceEditor().vm.$emit('input', 'updated YAML content');
+    describe('when value is changed', () => {
+      beforeEach(async () => {
+        await findSourceEditor().vm.$emit('input', 'updated YAML content');
+      });
 
-      expect(wrapper.emitted('input')).toEqual([['updated YAML content']]);
+      it('emits input event', () => {
+        expect(wrapper.emitted('input')).toEqual([['updated YAML content']]);
+      });
+    });
+  });
+
+  describe('agent reference completion', () => {
+    describe('with the ai_catalog_flow_agent_references flag on', () => {
+      beforeEach(async () => {
+        createComponent({ glFeatures: { aiCatalogFlowAgentReferences: true } });
+        await waitForPromises();
+      });
+
+      it('turns off the word highlight that competes with the underline', () => {
+        expect(findSourceEditor().props('editorOptions')).toMatchObject({
+          occurrencesHighlight: false,
+        });
+      });
+
+      it('loads the agents the user can see', () => {
+        expect(agentReferencesHandler).toHaveBeenCalledWith({ first: 100 });
+      });
+
+      it('gives the editor the extension with the agents it loaded', () => {
+        const [extension] = findSourceEditor().props('extensions');
+
+        expect(extension.definition).toBe(AgentReferenceExtension);
+        expect(extension.setupOptions.getAgents()).toEqual(AGENTS);
+      });
+    });
+
+    describe('when the flag is off', () => {
+      beforeEach(() => {
+        createComponent({ glFeatures: { aiCatalogFlowAgentReferences: false } });
+      });
+
+      it('does not load or extend', () => {
+        expect(agentReferencesHandler).not.toHaveBeenCalled();
+        expect(findSourceEditor().props('extensions')).toEqual([]);
+      });
+    });
+
+    it('loads the agents and extends read-only too, for the underline and the hover', async () => {
+      createComponent({
+        props: { readOnly: true },
+        glFeatures: { aiCatalogFlowAgentReferences: true },
+      });
+      await waitForPromises();
+
+      expect(agentReferencesHandler).toHaveBeenCalled();
+      const [extension] = findSourceEditor().props('extensions');
+      expect(extension.setupOptions.readOnly).toBe(true);
     });
   });
 
@@ -67,8 +145,6 @@ describe('FormFlowDefinition', () => {
     let mockModel;
 
     beforeEach(() => {
-      createComponent();
-
       mockModel = {
         getFullModelRange: jest.fn().mockReturnValue('full-range'),
       };
@@ -79,7 +155,7 @@ describe('FormFlowDefinition', () => {
         focus: jest.fn(),
       };
 
-      findSourceEditor().vm.getEditor = jest.fn().mockReturnValue(mockEditor);
+      createComponent({ editor: mockEditor });
     });
 
     it('clears the editor content using executeEdits', async () => {
@@ -96,24 +172,36 @@ describe('FormFlowDefinition', () => {
     });
 
     describe('editor focus behavior', () => {
-      it('focuses the editor when clicked with mouse (event detail is not 0)', async () => {
-        const mouseClickEvent = new MouseEvent('click', { detail: 1 });
-        await findClearButton().vm.$emit('click', mouseClickEvent);
+      describe('when clicked with mouse (event detail is not 0)', () => {
+        beforeEach(async () => {
+          const mouseClickEvent = new MouseEvent('click', { detail: 1 });
+          await findClearButton().vm.$emit('click', mouseClickEvent);
+        });
 
-        expect(mockEditor.focus).toHaveBeenCalled();
+        it('focuses the editor', () => {
+          expect(mockEditor.focus).toHaveBeenCalled();
+        });
       });
 
-      it('does not focus the editor when activated with keyboard (event detail is 0)', async () => {
-        const keyboardEvent = new MouseEvent('click', { detail: 0 });
-        await findClearButton().vm.$emit('click', keyboardEvent);
+      describe('when activated with keyboard (event detail is 0)', () => {
+        beforeEach(async () => {
+          const keyboardEvent = new MouseEvent('click', { detail: 0 });
+          await findClearButton().vm.$emit('click', keyboardEvent);
+        });
 
-        expect(mockEditor.focus).not.toHaveBeenCalled();
+        it('does not focus the editor', () => {
+          expect(mockEditor.focus).not.toHaveBeenCalled();
+        });
       });
 
-      it('focuses the editor when no event is passed', async () => {
-        await findClearButton().vm.$emit('click');
+      describe('when no event is passed', () => {
+        beforeEach(async () => {
+          await findClearButton().vm.$emit('click');
+        });
 
-        expect(mockEditor.focus).toHaveBeenCalled();
+        it('focuses the editor', () => {
+          expect(mockEditor.focus).toHaveBeenCalled();
+        });
       });
     });
   });

@@ -46,7 +46,7 @@ describe('RemoveStatusModalListbox', () => {
     expect(findToggleButton().text()).toContain(defaultProps.selected.name);
   });
 
-  it('emits input event when a new item is selected', () => {
+  it('emits input with the new item id after a selection', () => {
     const newItemId = mockLifecycles[0].statuses[1].id;
 
     findListbox().vm.$emit('select', newItemId);

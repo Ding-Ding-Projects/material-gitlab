@@ -87,6 +87,7 @@ export default {
       v-else
       variant="drawer"
       :policy-scope="policyScope"
+      :is-group="isGroup"
       :is-instance-level="isInstanceLevel"
       :linked-spp-items="linkedSppItems"
       :loading="showLoader"

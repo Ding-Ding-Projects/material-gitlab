@@ -2,18 +2,18 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::ImportExport::Reader do
+RSpec.describe Gitlab::ImportExport::Reader, feature_category: :importers do
   let(:shared) { Gitlab::ImportExport::Shared.new(nil) }
 
   describe '#project_tree' do
-    subject { described_class.new(shared: shared).project_tree }
+    subject(:project_tree) { described_class.new(shared: shared).project_tree }
 
     it 'delegates to AttributesFinder#find_root' do
       expect_next_instance_of(Gitlab::ImportExport::AttributesFinder) do |instance|
         expect(instance).to receive(:find_root).with(:project)
       end
 
-      subject
+      project_tree
     end
 
     context 'when exception raised' do
@@ -28,20 +28,20 @@ RSpec.describe Gitlab::ImportExport::Reader do
       it 'logs the error' do
         expect(shared).to receive(:error).with(instance_of(StandardError))
 
-        subject
+        project_tree
       end
     end
   end
 
   describe '#group_members_tree' do
-    subject { described_class.new(shared: shared).group_members_tree }
+    subject(:group_members_tree) { described_class.new(shared: shared).group_members_tree }
 
     it 'delegates to AttributesFinder#find_root' do
       expect_next_instance_of(Gitlab::ImportExport::AttributesFinder) do |instance|
         expect(instance).to receive(:find_root).with(:group_members)
       end
 
-      subject
+      group_members_tree
     end
   end
 end

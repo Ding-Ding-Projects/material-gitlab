@@ -49,25 +49,25 @@ RSpec.describe API::MergeRequestApprovalSettings, feature_category: :source_code
       before do
         allow(Ability).to receive(:allowed?).and_call_original
         allow(Ability).to receive(:allowed?)
-          .with(user, :admin_merge_request_approval_settings, group)
+          .with(user, :read_merge_request_approval_setting, group)
           .and_return(true)
       end
 
-      context 'allow_author_approval values' do
+      context 'with allow_author_approval values' do
         let(:instance_flag) { :prevent_merge_requests_author_approval }
         let(:group_flag) { :allow_author_approval }
 
         it_behaves_like 'resolvable'
       end
 
-      context 'allow_committer_approval values' do
+      context 'with allow_committer_approval values' do
         let(:instance_flag) { :prevent_merge_requests_committers_approval }
         let(:group_flag) { :allow_committer_approval }
 
         it_behaves_like 'resolvable'
       end
 
-      context 'allow_overrides_to_approver_list_per_merge_request values' do
+      context 'with allow_overrides_to_approver_list_per_merge_request values' do
         let(:instance_flag) { :disable_overriding_approvers_per_merge_request }
         let(:group_flag) { :allow_overrides_to_approver_list_per_merge_request }
 
@@ -80,8 +80,8 @@ RSpec.describe API::MergeRequestApprovalSettings, feature_category: :source_code
         expect(response).to match_response_schema('public_api/v4/group_merge_request_approval_settings', dir: 'ee')
       end
 
-      context "granular token permissions" do
-        before do
+      context "with granular token permissions" do
+        before_all do
           group.add_owner(user)
         end
 
@@ -115,7 +115,7 @@ RSpec.describe API::MergeRequestApprovalSettings, feature_category: :source_code
       context 'when the user is not authorised' do
         before do
           allow(Ability).to receive(:allowed?)
-            .with(user, :admin_merge_request_approval_settings, group)
+            .with(user, :read_merge_request_approval_setting, group)
             .and_return(false)
         end
 
@@ -139,7 +139,7 @@ RSpec.describe API::MergeRequestApprovalSettings, feature_category: :source_code
     context 'when the user is authorised' do
       before do
         allow(Ability).to receive(:allowed?)
-          .with(user, :admin_merge_request_approval_settings, group)
+          .with(user, :update_merge_request_approval_setting, group)
           .and_return(true)
       end
 
@@ -157,8 +157,8 @@ RSpec.describe API::MergeRequestApprovalSettings, feature_category: :source_code
         expect(response).to match_response_schema('public_api/v4/group_merge_request_approval_settings', dir: 'ee')
       end
 
-      context "granular token permissions" do
-        before do
+      context "with granular token permissions" do
+        before_all do
           group.add_owner(user)
         end
 
@@ -225,7 +225,7 @@ RSpec.describe API::MergeRequestApprovalSettings, feature_category: :source_code
     context 'when the user is not authorised' do
       before do
         allow(Ability).to receive(:allowed?)
-          .with(user, :admin_merge_request_approval_settings, group)
+          .with(user, :update_merge_request_approval_setting, group)
           .and_return(false)
       end
 
@@ -240,12 +240,15 @@ RSpec.describe API::MergeRequestApprovalSettings, feature_category: :source_code
   describe 'GET /projects/:id/merge_request_approval_settings' do
     let(:url) { "/projects/#{project.id}/merge_request_approval_setting" }
 
-    before do
+    before_all do
       group.add_owner(user)
+    end
+
+    before do
       allow(Ability).to receive(:allowed?).and_call_original
       stub_licensed_features(merge_request_approvers: true)
       allow(Ability).to receive(:allowed?)
-                          .with(user, :admin_merge_request_approval_settings, project)
+                          .with(user, :read_merge_request_approval_setting, project)
                           .and_return(true)
     end
 
@@ -311,12 +314,15 @@ RSpec.describe API::MergeRequestApprovalSettings, feature_category: :source_code
     let(:url) { "/projects/#{project.id}/merge_request_approval_setting" }
     let(:params) { { retain_approvals_on_push: false } }
 
-    before do
+    before_all do
       group.add_owner(user)
+    end
+
+    before do
       allow(Ability).to receive(:allowed?).and_call_original
       stub_licensed_features(merge_request_approvers: true)
       allow(Ability).to receive(:allowed?)
-                          .with(user, :admin_merge_request_approval_settings, project)
+                          .with(user, :update_merge_request_approval_setting, project)
                           .and_return(true)
       group.group_merge_request_approval_setting.delete
     end

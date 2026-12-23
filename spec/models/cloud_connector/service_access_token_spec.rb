@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe CloudConnector::ServiceAccessToken, type: :model, feature_category: :system_access do
+RSpec.describe CloudConnector::ServiceAccessToken, feature_category: :system_access do
   let_it_be(:expired_token) { create(:service_access_token, :expired) }
   let_it_be(:active_token) {  create(:service_access_token, :active) }
 
@@ -15,6 +15,38 @@ RSpec.describe CloudConnector::ServiceAccessToken, type: :model, feature_categor
   describe '.active', :freeze_time do
     it 'selects all active tokens' do
       expect(described_class.active).to match_array([active_token])
+    end
+  end
+
+  describe '.active_token_present?', :freeze_time do
+    before do
+      described_class.delete_all
+    end
+
+    context 'when the instance holds an unexpired token' do
+      before do
+        create(:service_access_token, :active)
+      end
+
+      it 'returns true' do
+        expect(described_class.active_token_present?).to be true
+      end
+    end
+
+    context 'when the only token has expired' do
+      before do
+        create(:service_access_token, :expired)
+      end
+
+      it 'returns false' do
+        expect(described_class.active_token_present?).to be false
+      end
+    end
+
+    context 'when the instance holds no token' do
+      it 'returns false' do
+        expect(described_class.active_token_present?).to be false
+      end
     end
   end
 

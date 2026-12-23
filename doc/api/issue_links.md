@@ -1,7 +1,7 @@
 ---
 stage: Plan
-group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Work Items
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Documentation for the REST API for issue links in GitLab.
 title: Issue links API
 ---
@@ -13,17 +13,11 @@ title: Issue links API
 
 {{< /details >}}
 
-{{< history >}}
-
-- The simple "relates to" relationship [moved](https://gitlab.com/gitlab-org/gitlab/-/issues/212329) to GitLab Free in 13.4.
-
-{{< /history >}}
-
-Use this API to manage [issue links](../user/project/issues/related_issues.md).
+Use this API to manage [issue links](../user/work_items/linked_items.md).
 
 ## List all issue links
 
-Lists all [linked issues](../user/project/issues/related_issues.md) for a specified issue, sorted by the relationship creation datetime (ascending). Issues are filtered according to the user authorizations.
+Lists all [linked issues](../user/work_items/linked_items.md) for a specified issue, sorted by the relationship creation datetime (ascending). Issues are filtered according to the user authorizations.
 
 ```plaintext
 GET /projects/:id/issues/:issue_iid/links
@@ -78,7 +72,6 @@ Parameters:
 
 {{< history >}}
 
-- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/88228) in GitLab 15.1.
 - `id` response attribute [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/585093) in GitLab 18.9.
 
 {{< /history >}}
@@ -204,6 +197,7 @@ POST /projects/:id/issues/:issue_iid/links
 | `target_project_id` | integer or string | yes      | The ID or [URL-encoded path of the project](rest/_index.md#namespaced-paths) of a target project  |
 | `target_issue_iid`  | integer or string | yes      | The internal ID of a target project's issue |
 | `link_type`         | string         | no       | The type of the relation (`relates_to`, `blocks`, `is_blocked_by`), defaults to `relates_to`). |
+{.sortable}
 
 ```shell
 curl --request POST \

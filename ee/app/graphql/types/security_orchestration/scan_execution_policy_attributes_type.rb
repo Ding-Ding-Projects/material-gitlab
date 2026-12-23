@@ -9,6 +9,9 @@ module Types
       graphql_name 'ScanExecutionPolicyAttributesType'
       description 'Represents policy fields related to the scan execution policy.'
 
+      # Inherited by the policy types that subclass this one.
+      authorize_granular_token parent_authorizes: :read_security_policy
+
       field :deprecated_properties, [::GraphQL::Types::String], null: true,
         description: 'All deprecated properties in the policy.',
         experiment: { milestone: '17.3' }

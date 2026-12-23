@@ -3,7 +3,7 @@
 class Projects::AlertManagementController < Projects::ApplicationController
   include IncidentManagementFeatureFlag
 
-  before_action :authorize_read_alert_management_alert!
+  before_action :authorize_read_alert!
   before_action :check_incidents_feature_flag, only: [:index, :details]
 
   feature_category :incident_management
@@ -12,6 +12,6 @@ class Projects::AlertManagementController < Projects::ApplicationController
   def index; end
 
   def details
-    @alert_id = params[:id]
+    @alert_id = params.permit(:id)[:id]
   end
 end

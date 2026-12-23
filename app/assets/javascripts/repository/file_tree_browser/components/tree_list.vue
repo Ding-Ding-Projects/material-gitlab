@@ -1,14 +1,20 @@
 <script>
 import { mapState, mapActions } from 'pinia';
 import { GlLoadingIcon, GlHoverLoadDirective } from '@gitlab/ui';
+import { omit } from 'lodash-es';
 import { createAlert } from '~/alert';
 import FileRow from '~/vue_shared/components/file_row.vue';
 import FileTreeBrowserToggle from '~/repository/file_tree_browser/components/file_tree_browser_toggle.vue';
 import { __ } from '~/locale';
 import { InternalEvents } from '~/tracking';
 import { joinPaths, buildURLwithRefType, visitUrl } from '~/lib/utils/url_utility';
+import { projectPath as projectBasePath } from '~/lib/utils/path_helpers/project';
 import paginatedTreeQuery from 'shared_queries/repository/paginated_tree.query.graphql';
-import { TREE_PAGE_SIZE } from '~/repository/constants';
+import {
+  TREE_PAGE_SIZE,
+  FTB_FETCH_CONCURRENCY,
+  FTB_MAX_EXPAND_PATH_REQUESTS,
+} from '~/repository/constants';
 import { getRefType } from '~/repository/utils/ref_type';
 import { useFileTreeBrowserVisibility } from '~/repository/stores/file_tree_browser_visibility';
 import getRefMixin from '~/repository/mixins/get_ref';
@@ -22,7 +28,7 @@ import {
   normalizePath,
   dedupeByFlatPathAndId,
   generateShowMoreItem,
-  directoryContainsChild,
+  findChild,
   shouldStopPagination,
   hasMorePages,
   isExpandable,
@@ -68,6 +74,7 @@ export default {
       directoriesCache: {},
       expandedPathsMap: {},
       loadingPathsMap: {},
+      queuedPathsMap: {},
       appearedItems: {},
       itemObserver: null,
       activeItemId: null,
@@ -87,12 +94,13 @@ export default {
     },
     siblingMap() {
       const map = new Map();
+      const positions = new Map();
       this.flatFilesList.forEach((item) => {
         const key = `${item.parentPath || ''}-${item.level}`;
         if (!map.has(key)) map.set(key, []);
-        map.get(key).push(item.id);
+        positions.set(item, map.get(key).push(item.id));
       });
-      return map;
+      return { map, positions };
     },
     activeStyles() {
       return {
@@ -114,17 +122,25 @@ export default {
     fileTreeBrowserIsPeekOn() {
       this.$nextTick(() => this.observeItemVisibility());
     },
-    async currentRouterPath(newPath, oldPath) {
-      if (newPath && newPath !== oldPath) this.expandPathAncestors(newPath);
+    async currentRouterPath(path) {
+      await this.expandPathAncestors(path);
       await this.$nextTick();
-      this.scrollFileRowIntoView(this.currentRouterPath);
+      if (path === this.currentRouterPath) this.scrollFileRowIntoView(path);
     },
+  },
+  created() {
+    // Not reactive. Keyed by the entries in directoriesCache, which later pages keep.
+    this.linksCache = new WeakMap();
+    this.walkGeneration = 0;
+    this.directoryFetches = {};
   },
   mounted() {
     this.observeItemVisibility();
     this.loadInitialPath();
   },
-  beforeDestroy() {
+  beforeUnmount() {
+    this.walkGeneration += 1;
+    this.queuedPathsMap = {};
     this.itemObserver?.disconnect();
     if (this.focusRAFId) {
       cancelAnimationFrame(this.focusRAFId);
@@ -132,13 +148,17 @@ export default {
   },
   methods: {
     ...mapActions(useFileTreeBrowserVisibility, ['resetFileTreeBrowserAllStates']),
+    isRowRendered(item) {
+      return item.isSkeleton || this.appearedItems[item.id];
+    },
     isTreeRow(item) {
       return item?.type === 'tree';
     },
     async loadInitialPath() {
-      await this.expandPathAncestors(this.currentRouterPath || '/');
+      const path = this.currentRouterPath;
+      await this.expandPathAncestors(path || '/');
       await this.$nextTick();
-      this.scrollFileRowIntoView(this.currentRouterPath, 'center');
+      if (path === this.currentRouterPath) this.scrollFileRowIntoView(path, 'center');
     },
     observeItemVisibility() {
       this.itemObserver?.disconnect();
@@ -147,7 +167,9 @@ export default {
         : document.querySelector('.js-static-panel-inner');
       this.itemObserver = createItemVisibilityObserver(
         (itemId, isVisible) => {
-          this.appearedItems = { ...this.appearedItems, [itemId]: isVisible };
+          if (Boolean(this.appearedItems[itemId]) === isVisible) return;
+          const { [itemId]: _, ...visible } = this.appearedItems;
+          this.appearedItems = isVisible ? { ...visible, [itemId]: true } : visible;
         },
         { rootElement },
       );
@@ -159,31 +181,63 @@ export default {
       return path === this.currentRouterPath;
     },
     buildList(path, level) {
-      const contents = this.getDirectoryContents(path);
-      return this.processDirectories({ trees: contents.trees, path, level })
-        .concat(this.processSubmodules({ submodules: contents.submodules, path, level }))
-        .concat(this.processFiles({ blobs: contents.blobs, path, level }));
+      const { trees, submodules, blobs, pageInfo } = this.getDirectoryContents(path);
+      const list = this.processDirectories({ trees, path, level })
+        .concat(this.processSubmodules({ submodules, path, level }))
+        .concat(this.processFiles({ blobs, path, level }));
+      const lastEntry = blobs.at(-1) || submodules.at(-1) || trees.at(-1);
+
+      if (lastEntry && pageInfo?.hasNextPage) {
+        list.push(
+          this.loadingPathsMap[path]
+            ? generateSkeletonItem(path, level)
+            : generateShowMoreItem(lastEntry.id, path, level),
+        );
+      }
+
+      return list;
+    },
+    // Each response rebuilds every loaded row, so reuse the links built for an entry
+    buildLinks(entry, route, entryPath) {
+      const { escapedRef, refType, projectPath } = this;
+      const cached = this.linksCache.get(entry);
+      if (
+        cached &&
+        cached.escapedRef === escapedRef &&
+        cached.refType === refType &&
+        cached.projectPath === projectPath
+      ) {
+        return cached;
+      }
+      const routerPath = buildURLwithRefType({
+        path: joinPaths(
+          route,
+          escapedRef,
+          entryPath
+            .split('/')
+            .map((segment) => encodeURIComponent(segment))
+            .join('/'),
+        ),
+        refType,
+      });
+      const { href } = new URL(joinPaths(projectBasePath(projectPath), routerPath), gon.gitlab_url);
+      const links = { escapedRef, refType, projectPath, routerPath, href };
+      this.linksCache.set(entry, links);
+      return links;
     },
     processDirectories({ trees = [], path, level }) {
       const directoryList = [];
 
       trees.forEach((tree, index) => {
         const treePath = normalizePath(tree.path || tree.name);
-        const routerPath = buildURLwithRefType({
-          path: joinPaths(
-            // eslint-disable-next-line @gitlab/no-hardcoded-urls -- This is a Vue router route defined in app/assets/javascripts/repository/router.js, acceptable in this case
-            '/-/tree',
-            this.escapedRef,
-            treePath.split('/').map(encodeURIComponent).join('/'),
-          ),
-          refType: this.refType,
-        });
+        // eslint-disable-next-line @gitlab/no-hardcoded-urls -- This is a Vue router route defined in app/assets/javascripts/repository/router.js, acceptable in this case
+        const { routerPath, href } = this.buildLinks(tree, '/-/tree', treePath);
         directoryList.push({
           id: `${treePath}-${tree.id}-${index}`,
           path: treePath,
           parentPath: path,
           routerPath,
-          href: new URL(joinPaths('/', this.projectPath, routerPath), gon.gitlab_url).href,
+          href,
           type: 'tree',
           name: tree.name,
           level,
@@ -191,14 +245,12 @@ export default {
           loading: this.isDirectoryLoading(treePath),
         });
 
-        if (this.shouldRenderShowMore(treePath, path)) {
-          if (this.loadingPathsMap[path]) directoryList.push(generateSkeletonItem(path, level));
-          else directoryList.push(generateShowMoreItem(tree.id, path, level));
-        }
-
         // Recursively add children for expanded directories
         if (this.expandedPathsMap[treePath]) {
-          if (this.isDirectoryLoading(treePath) && this.isDirectoryEmpty(treePath))
+          if (
+            (this.isDirectoryLoading(treePath) || this.queuedPathsMap[treePath]) &&
+            this.isDirectoryEmpty(treePath)
+          )
             directoryList.push(generateSkeletonItem(treePath, level + 1));
           else directoryList.push(...this.buildList(treePath, level + 1));
         }
@@ -211,15 +263,8 @@ export default {
 
       blobs.forEach((blob, index) => {
         const blobPath = normalizePath(blob.path);
-        const routerPath = buildURLwithRefType({
-          path: joinPaths(
-            // eslint-disable-next-line @gitlab/no-hardcoded-urls -- This is a Vue router route defined in app/assets/javascripts/repository/router.js, acceptable in this case
-            '/-/blob',
-            this.escapedRef,
-            blobPath.split('/').map(encodeURIComponent).join('/'),
-          ),
-          refType: this.refType,
-        });
+        // eslint-disable-next-line @gitlab/no-hardcoded-urls -- This is a Vue router route defined in app/assets/javascripts/repository/router.js, acceptable in this case
+        const { routerPath, href } = this.buildLinks(blob, '/-/blob', blobPath);
 
         filesList.push({
           id: `${blobPath}-${blob.id}-${index}`,
@@ -228,16 +273,11 @@ export default {
           path: blobPath,
           parentPath: path,
           routerPath,
-          href: new URL(joinPaths('/', this.projectPath, routerPath), gon.gitlab_url).href,
+          href,
           name: blob.name,
           mode: blob.mode,
           level,
         });
-
-        if (this.shouldRenderShowMore(blobPath, path)) {
-          if (this.loadingPathsMap[path]) filesList.push(generateSkeletonItem(path, level));
-          else filesList.push(generateShowMoreItem(blob.id, path, level));
-        }
       });
 
       return filesList;
@@ -258,21 +298,23 @@ export default {
           submodule: true,
           level,
         });
-
-        if (this.shouldRenderShowMore(submodulePath, path)) {
-          if (this.loadingPathsMap[path]) submodulesList.push(generateSkeletonItem(path, level));
-          else submodulesList.push(generateShowMoreItem(submodule.id, path, level));
-        }
       });
 
       return submodulesList;
     },
-    async fetchDirectory(dirPath) {
+    fetchDirectory(dirPath) {
       const path = normalizePath(dirPath);
+      if (!this.isDirectoryLoading(path)) {
+        this.directoryFetches[path] = this.fetchDirectoryPage(path);
+      }
+      return this.directoryFetches[path];
+    },
+    // Resolves to false when the next page could not be loaded
+    async fetchDirectoryPage(path) {
       const apiPath = path === '/' ? path : path.substring(1);
       const nextPageCursor = this.directoriesCache[path]?.pageInfo?.endCursor || '';
 
-      if ((this.directoriesCache[path] && !nextPageCursor) || this.loadingPathsMap[path]) return;
+      if (this.directoriesCache[path] && !nextPageCursor) return true;
 
       this.loadingPathsMap = { ...this.loadingPathsMap, [path]: true };
 
@@ -292,7 +334,10 @@ export default {
 
         const { project } = data;
         const treeData = project?.repository?.paginatedTree?.nodes[0];
-        if (!treeData) return;
+        if (!treeData) {
+          this.closeUnloadedFolder(path);
+          return false;
+        }
         const directoryContents = {
           trees: dedupeByFlatPathAndId(treeData.trees.nodes),
           blobs: dedupeByFlatPathAndId(treeData.blobs.nodes),
@@ -303,60 +348,81 @@ export default {
         this.directoriesCache = {
           ...this.directoriesCache,
           [path]: {
-            trees: [...cached.trees, ...directoryContents.trees],
-            blobs: [...cached.blobs, ...directoryContents.blobs],
-            submodules: [...cached.submodules, ...directoryContents.submodules],
+            // Frozen so Vue doesn't make every entry reactive, which made large folders quadratic
+            trees: Object.freeze([...cached.trees, ...directoryContents.trees]),
+            blobs: Object.freeze([...cached.blobs, ...directoryContents.blobs]),
+            submodules: Object.freeze([...cached.submodules, ...directoryContents.submodules]),
             pageInfo: project?.repository?.paginatedTree?.pageInfo,
           },
         };
+        return true;
       } catch (error) {
+        // Close dropped folders so expanding them again retries the fetch
+        this.expandedPathsMap = omit(this.expandedPathsMap, Object.keys(this.queuedPathsMap));
+        this.queuedPathsMap = {};
+        this.closeUnloadedFolder(path);
         createAlert({
           message: __('Error fetching data. Please try again.'),
           captureError: true,
           error,
         });
+        return false;
       } finally {
         const newMap = { ...this.loadingPathsMap };
         delete newMap[path];
         this.loadingPathsMap = newMap;
+        // Starting the next queued fetch here lets it share this result's render
+        this.processFetchQueue();
       }
+    },
+    // An open folder with no page shows nothing; closed, opening it again sends a new request
+    closeUnloadedFolder(path) {
+      if (!this.directoriesCache[path]) this.expandedPathsMap = omit(this.expandedPathsMap, [path]);
     },
 
     // Expand all parent directories leading to a path
     async expandPathAncestors(path) {
-      await this.fetchDirectory('/');
+      this.walkGeneration += 1;
+      const generation = this.walkGeneration;
+      let requestCount = 0;
+      const isRequestBudgetSpent = () => requestCount >= FTB_MAX_EXPAND_PATH_REQUESTS;
+      const isCurrentWalk = () => generation === this.walkGeneration;
+      // Resolves to false when the fetch failed or a newer walk has started, which ends this one
+      const fetchAndCount = async (dirPath) => {
+        if (!isCurrentWalk()) return false;
+        // Waiting for a page that is already loading sends no request
+        if (!this.isDirectoryLoading(dirPath)) requestCount += 1;
+        const loaded = await this.fetchDirectory(dirPath);
+        return loaded && isCurrentWalk();
+      };
+
+      if (!this.directoriesCache['/'] && !(await fetchAndCount('/'))) return;
       const segments = (path || '').split('/').filter(Boolean);
       if (!isExpandable(segments)) return;
 
       const expand = async (index = 0, currentPath = '', page = 0) => {
-        if (index >= segments.length) return;
+        if (!isCurrentWalk() || index >= segments.length) return;
 
         const parent = currentPath || '/';
         const segment = segments[index];
-        const parentContents = this.getDirectoryContents(parent);
+        const contents = this.getDirectoryContents(parent);
+        const child = findChild(contents, segment);
 
-        // Check if segment exists in parent directory
-        if (!directoryContainsChild(parentContents, segment)) {
-          if (shouldStopPagination(page, this.loadingPathsMap[parent])) return;
-
-          await this.fetchDirectory(parent);
-
-          // Check if found after fetch
-          const updatedContents = this.getDirectoryContents(parent);
-          if (!directoryContainsChild(updatedContents, segment)) {
-            // If more pages exist, try next page
-            if (hasMorePages(updatedContents)) {
-              await expand(index, currentPath, page + 1);
-              return;
-            }
-            return; // Not found
-          }
+        if (!child) {
+          if (!hasMorePages(contents) || shouldStopPagination(page) || isRequestBudgetSpent())
+            return;
+          if (!(await fetchAndCount(parent))) return;
+          await expand(index, currentPath, page + 1);
+          return;
         }
+
+        if (!this.isTreeRow(child)) return;
 
         // Expand and move to next segment
         const next = `${currentPath}/${segment}`;
+        if (isRequestBudgetSpent()) return;
         this.expandedPathsMap = { ...this.expandedPathsMap, [next]: true };
-        if (!this.directoriesCache[next]) await this.fetchDirectory(next);
+        if (!this.directoriesCache[next] && !(await fetchAndCount(next))) return;
         await expand(index + 1, next);
       };
 
@@ -379,6 +445,20 @@ export default {
       }
     },
 
+    processFetchQueue() {
+      const queue = Object.keys(this.queuedPathsMap);
+      if (!queue.length) return;
+
+      const queuedPaths = { ...this.queuedPathsMap };
+      while (queue.length && Object.keys(this.loadingPathsMap).length < FTB_FETCH_CONCURRENCY) {
+        const path = queue.shift();
+        delete queuedPaths[path];
+        // Skip directories collapsed or loaded meanwhile (refetching loads the next page)
+        if (this.expandedPathsMap[path] && !this.directoriesCache[path]) this.fetchDirectory(path);
+      }
+      this.queuedPathsMap = queuedPaths;
+    },
+
     isDirectoryLoading(path) {
       return Boolean(this.loadingPathsMap[normalizePath(path)]);
     },
@@ -390,14 +470,6 @@ export default {
 
     getDirectoryContents(path) {
       return this.directoriesCache[path] || { trees: [], blobs: [], submodules: [] };
-    },
-    shouldRenderShowMore(itemPath, parentPath) {
-      const cached = this.directoriesCache[parentPath];
-      if (!cached) return false;
-
-      const { trees, blobs, submodules, pageInfo } = cached;
-      const lastItemPath = normalizePath([...trees, ...blobs, ...submodules].at(-1)?.path);
-      return itemPath === lastItemPath && pageInfo?.hasNextPage;
     },
     onTreeKeydown(event) {
       const items = this.flatFilesList;
@@ -436,9 +508,16 @@ export default {
         // Asterisk (*)
         if (event.key === '*' && item) {
           event.preventDefault();
-          items
+          const paths = items
             .filter((i) => this.isTreeRow(i) && !i.opened && i.parentPath === item.parentPath)
-            .forEach((i) => this.toggleDirectory(i.path, { toggleClose: false }));
+            .map((i) => i.path);
+          if (!paths.length) return;
+
+          // Open all at once, but fetch a few at a time
+          const pathsMap = Object.fromEntries(paths.map((path) => [path, true]));
+          this.expandedPathsMap = { ...this.expandedPathsMap, ...pathsMap };
+          this.queuedPathsMap = { ...this.queuedPathsMap, ...pathsMap };
+          this.processFetchQueue();
         }
 
         // a-z
@@ -540,9 +619,13 @@ export default {
       }
     },
     scrollFileRowIntoView(path, block = 'nearest') {
+      if (!path) return;
       const item = this.flatFilesList.find((i) => i.path === path);
       if (!item) return;
-      const element = this.$el.querySelector(`[data-item-id="${item.id}"]`);
+      // Compared, not put in a selector: file names can hold `"` and `\`
+      const element = [...this.$el.querySelectorAll('[data-item-id]')].find(
+        (row) => row.dataset.itemId === item.id,
+      );
       if (!element) return;
       element.scrollIntoView({
         behavior: 'instant',
@@ -558,8 +641,8 @@ export default {
       this.handleNavigate(item);
     },
     siblingInfo(item) {
-      const siblings = this.siblingMap.get(`${item.parentPath || ''}-${item.level}`);
-      return [siblings.length, siblings.indexOf(item.id) + 1];
+      const { map, positions } = this.siblingMap;
+      return [map.get(`${item.parentPath || ''}-${item.level}`).length, positions.get(item)];
     },
     handlePreload(item) {
       if (item.submodule || item.isSkeleton || item.isShowMore) return;
@@ -572,32 +655,36 @@ export default {
     preloadFolder(path) {
       const apiPath = normalizePath(path);
       if (this.directoriesCache[apiPath] || this.loadingPathsMap[apiPath]) return;
-      this.$apollo.query({
-        query: paginatedTreeQuery,
-        fetchPolicy: 'cache-first',
-        variables: {
-          projectPath: this.projectPath,
-          ref: this.currentRef,
-          refType: getRefType(this.refType),
-          path: apiPath === '/' ? apiPath : apiPath.substring(1),
-          nextPageCursor: '',
-          pageSize: TREE_PAGE_SIZE,
-        },
-      });
+      this.$apollo
+        .query({
+          query: paginatedTreeQuery,
+          fetchPolicy: 'cache-first',
+          variables: {
+            projectPath: this.projectPath,
+            ref: this.currentRef,
+            refType: getRefType(this.refType),
+            path: apiPath === '/' ? apiPath : apiPath.substring(1),
+            nextPageCursor: '',
+            pageSize: TREE_PAGE_SIZE,
+          },
+        })
+        .catch(() => {}); // Only warms the cache; opening the folder fetches again
     },
     preloadBlob(path) {
       const apiPath = normalizePath(path).substring(1);
-      this.$apollo.query({
-        query: blobInfoQuery,
-        fetchPolicy: 'cache-first',
-        variables: {
-          projectPath: this.projectPath,
-          filePath: [apiPath],
-          ref: this.currentRef,
-          refType: getRefType(this.refType),
-          shouldFetchRawText: true,
-        },
-      });
+      this.$apollo
+        .query({
+          query: blobInfoQuery,
+          fetchPolicy: 'cache-first',
+          variables: {
+            projectPath: this.projectPath,
+            filePath: [apiPath],
+            ref: this.currentRef,
+            refType: getRefType(this.refType),
+            shouldFetchRawText: true,
+          },
+        })
+        .catch(() => {}); // Only warms the cache; opening the file fetches again
     },
   },
 };
@@ -652,14 +739,14 @@ export default {
           :aria-level="item.level + 1"
           :aria-setsize="siblingInfo(item)[0]"
           :aria-posinset="siblingInfo(item)[1]"
-          :aria-label="item.name"
+          :aria-label="isRowRendered(item) ? undefined : item.name"
           :tabindex="item.id === activeItemId ? 0 : -1"
           class="gl-action-neutral-colors gl-w-fit gl-min-w-full gl-rounded-lg focus-visible:gl-focus-inset"
           :style="isCurrentPath(item.path) ? activeStyles : {}"
           @click="activeItemId = item.id"
         >
           <file-row
-            v-if="item.isSkeleton || appearedItems[item.id]"
+            v-if="isRowRendered(item)"
             v-gl-hover-load="() => handlePreload(item)"
             :file="item"
             :level="item.level"

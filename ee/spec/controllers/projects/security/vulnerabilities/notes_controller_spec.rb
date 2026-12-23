@@ -28,9 +28,8 @@ RSpec.describe Projects::Security::Vulnerabilities::NotesController, feature_cat
       let(:valid_request) { view_all_notes }
     end
 
-    it_behaves_like SecurityDashboardsPermissions do
-      let(:vulnerable) { project }
-      let(:security_dashboard_action) { view_all_notes }
+    it_behaves_like Projects::Security::VulnerabilityBaseController do
+      let(:vulnerability_action) { view_all_notes }
     end
 
     it 'responds with array of notes' do

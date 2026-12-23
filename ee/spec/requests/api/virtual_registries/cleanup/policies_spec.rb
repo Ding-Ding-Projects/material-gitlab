@@ -86,7 +86,7 @@ RSpec.describe API::VirtualRegistries::Cleanup::Policies, :aggregate_failures, f
       api_request
 
       expect(response).to have_gitlab_http_status(:ok)
-      expect(Gitlab::Json.parse(response.body)).to eq(policy.as_json.except('id'))
+      expect(::Gitlab::Json::SafeParser.parse(response.body)).to eq(policy.as_json.except('id'))
     end
 
     it_behaves_like 'container and packages virtual registry not available'
@@ -119,7 +119,8 @@ RSpec.describe API::VirtualRegistries::Cleanup::Policies, :aggregate_failures, f
       expect { api_request }.to change { VirtualRegistries::Cleanup::Policy.count }.by(1)
 
       expect(response).to have_gitlab_http_status(:created)
-      expect(Gitlab::Json.parse(response.body)).to eq(VirtualRegistries::Cleanup::Policy.last.as_json.except('id'))
+      expect(::Gitlab::Json::SafeParser.parse(response.body))
+        .to eq(VirtualRegistries::Cleanup::Policy.last.as_json.except('id'))
     end
 
     it_behaves_like 'container and packages virtual registry not available'

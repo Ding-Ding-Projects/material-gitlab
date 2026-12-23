@@ -15,10 +15,10 @@ RSpec.describe Gitlab::Middleware::SameSiteCookies do
         @cookies = cookies
       end
 
-      def call(env)
+      def call(_env)
         [
           200,
-          { 'Set-Cookie' => cookies },
+          { Rack::SET_COOKIE => cookies },
           ['OK']
         ]
       end
@@ -133,6 +133,19 @@ RSpec.describe Gitlab::Middleware::SameSiteCookies do
           response = do_request
 
           expect(response['Set-Cookie']).to eq("thiscookie=12345; SameSite=None; Secure\nanother_cookie=56789; Secure; SameSite=None")
+        end
+      end
+
+      context 'multiple cookies in an Array' do
+        let(:cookies) { ["thiscookie=12345", "another_cookie=56789; Secure"] }
+
+        # Call the middleware directly, because Rack 2's MockResponse cannot parse an Array header.
+        it 'adds missing headers to each cookie' do
+          _, headers, _ = described_class.new(app).call(Rack::MockRequest.env_for('/some/path', method: 'POST'))
+
+          expect(headers[Rack::SET_COOKIE]).to eq(
+            ["thiscookie=12345; Secure; SameSite=None", "another_cookie=56789; Secure; SameSite=None"]
+          )
         end
       end
 

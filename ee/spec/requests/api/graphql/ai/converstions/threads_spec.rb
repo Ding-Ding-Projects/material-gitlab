@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Querying user AI conversation threads', feature_category: :duo_chat do
+RSpec.describe 'Querying user AI conversation threads', feature_category: :chat_engine do
   include GraphqlHelpers
 
   let_it_be(:organization) { create(:organization) }
@@ -87,6 +87,40 @@ RSpec.describe 'Querying user AI conversation threads', feature_category: :duo_c
       threads = create_list(:ai_conversation_thread, 5, user: user)
       threads.each { |t| create(:ai_conversation_message, thread: t) }
       expect { post_graphql(query, current_user: current_user) }.to issue_same_number_of_queries_as(control).or_fewer
+    end
+  end
+
+  context 'when authenticated with a granular personal access token' do
+    let(:fields) { 'nodes { id }' }
+    let(:boundary_object) { :user }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+    let(:pat) do
+      create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(:user),
+        permissions: ::Authz::PermissionGroups::Assignable.preferred_for_permission(permission).name)
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :read_duo_conversation
+
+    context 'with read_duo_conversation' do
+      let(:permission) { :read_duo_conversation }
+
+      it 'returns the threads of the token user', :aggregate_failures do
+        request
+
+        expect_graphql_errors_to_be_empty
+        expect(result.pluck('id')).to contain_exactly(thread_1.to_global_id.to_s, thread_2.to_global_id.to_s)
+      end
+    end
+
+    context 'with only delete_duo_conversation' do
+      let(:permission) { :delete_duo_conversation }
+
+      it 'returns no threads', :aggregate_failures do
+        request
+
+        expect_graphql_errors_to_be_empty
+        expect(result).to be_empty
+      end
     end
   end
 end

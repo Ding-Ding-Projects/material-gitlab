@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Metrics::Subscribers::ActiveRecord do
+RSpec.describe Gitlab::Metrics::Subscribers::ActiveRecord, feature_category: :database do
   using RSpec::Parameterized::TableSyntax
 
   let(:env) { {} }
@@ -161,6 +161,45 @@ RSpec.describe Gitlab::Metrics::Subscribers::ActiveRecord do
     end
   end
 
+  describe '.load_balancing_metric_query_duration_keys' do
+    context 'multiple databases' do
+      before do
+        skip_if_multiple_databases_not_setup(:ci)
+      end
+
+      it 'has the per-database query duration keys' do
+        expect(described_class.load_balancing_metric_query_duration_keys).to include(
+          :db_main_duration_s,
+          :db_main_replica_duration_s,
+          :db_ci_duration_s,
+          :db_ci_replica_duration_s
+        )
+      end
+    end
+
+    context 'single database' do
+      before do
+        skip_if_multiple_databases_are_setup
+      end
+
+      it 'has the per-database query duration keys' do
+        expect(described_class.load_balancing_metric_query_duration_keys).to include(
+          :db_main_duration_s,
+          :db_main_replica_duration_s
+        )
+      end
+    end
+
+    it 'does not have transaction or role keys' do
+      expect(described_class.load_balancing_metric_query_duration_keys).not_to include(
+        :db_main_txn_duration_s,
+        :db_main_txn_max_duration_s,
+        :db_primary_duration_s,
+        :db_replica_duration_s
+      )
+    end
+  end
+
   describe '.load_balancing_roles_metric_duration_keys' do
     context 'multiple databases' do
       before do
@@ -189,6 +228,35 @@ RSpec.describe Gitlab::Metrics::Subscribers::ActiveRecord do
     end
   end
 
+  describe '.compose_metric_key' do
+    where(:metric, :db_role, :db_config_name, :expected_key) do
+      :count              | nil      | nil          | :db_count
+      :count              | :primary | nil          | :db_primary_count
+      :count              | :replica | nil          | :db_replica_count
+      :count              | :unknown | nil          | :db_unknown_count
+      :count              | nil      | 'main'       | :db_main_count
+      :wal_cached_count   | nil      | 'ci_replica' | :db_ci_replica_wal_cached_count
+      :duration_s         | :primary | nil          | :db_primary_duration_s
+      :txn_max_duration_s | nil      | 'main'       | :db_main_txn_max_duration_s
+    end
+
+    with_them do
+      it 'composes the key' do
+        expect(described_class.compose_metric_key(metric, db_role, db_config_name)).to eq(expected_key)
+      end
+    end
+
+    it 'reuses a composed key instead of rebuilding it' do
+      described_class.compose_metric_key(:count, :primary, 'main')
+
+      before = GC.stat(:total_allocated_objects)
+      1_000.times { described_class.compose_metric_key(:count, :primary, 'main') }
+      allocated = GC.stat(:total_allocated_objects) - before
+
+      expect(allocated).to be < 1_000
+    end
+  end
+
   describe '#transaction', :request_store do
     let(:web_transaction) { double('Gitlab::Metrics::WebTransaction') }
     let(:background_transaction) { double('Gitlab::Metrics::WebTransaction') }
@@ -208,7 +276,7 @@ RSpec.describe Gitlab::Metrics::Subscribers::ActiveRecord do
     end
 
     shared_examples 'logs transaction info' do
-      it do
+      it 'increments the main transaction count and records its durations' do
         expect { subscriber.transaction(event) }
           .to change { ::Gitlab::Metrics::Subscribers::ActiveRecord.db_counter_payload[:db_main_txn_count] }.by(1)
         expect(::Gitlab::Metrics::Subscribers::ActiveRecord.db_counter_payload[:db_main_txn_duration_s]).to be >= 0
@@ -217,7 +285,7 @@ RSpec.describe Gitlab::Metrics::Subscribers::ActiveRecord do
     end
 
     shared_examples 'captures max transaction duration in request store' do
-      it do
+      it 'stores the main transaction duration in the request store' do
         subscriber.transaction(event)
 
         expect(::Gitlab::SafeRequestStore[:txn_duration]['main']).to be >= 0
@@ -370,6 +438,87 @@ RSpec.describe Gitlab::Metrics::Subscribers::ActiveRecord do
       let(:comments) { true }
 
       it_behaves_like 'track generic sql events'
+    end
+
+    describe 'write payload', :request_store do
+      let(:write_sql) { 'UPDATE users SET name = $1, avatar = $2 WHERE id = $3' }
+      let(:binds) { ['Zoë', { value: "\x00\xFF".b, format: 1 }, 10, nil] }
+      let(:payload) { { name: 'SQL', sql: write_sql, type_casted_binds: binds, connection: connection } }
+      let(:expected_bytes) { 'UPDATE users SET name = $1, avatar = $2 WHERE id = $3'.bytesize + 4 + 2 + 2 }
+      let(:bytes_key) { :"db_#{db_config_name}_write_payload_bytes" }
+
+      it 'logs the size of the SQL text and the bind values of write statements' do
+        2.times { subscriber.sql(event) }
+
+        expect(described_class.db_counter_payload).to include(bytes_key => expected_bytes * 2)
+        expect(described_class.db_counter_payload).not_to include(:db_write_payload_bytes)
+      end
+
+      context 'when the query log comment is prepended' do
+        let(:write_sql) { "/*application:web,correlation_id:01EYN39K*/ #{super()}" }
+
+        it 'does not count the comment' do
+          subscriber.sql(event)
+
+          expect(described_class.db_counter_payload).to include(bytes_key => expected_bytes)
+        end
+      end
+
+      context 'when the query log comment is appended' do
+        let(:write_sql) { "#{super()} /*application:web,correlation_id:01EYN39K*/" }
+
+        it 'does not count the comment' do
+          subscriber.sql(event)
+
+          expect(described_class.db_counter_payload).to include(bytes_key => expected_bytes)
+        end
+      end
+
+      context 'when the binds are a lazy callable' do
+        let(:payload) { super().merge(type_casted_binds: -> { binds }) }
+
+        it 'logs the size of the resolved bind values' do
+          subscriber.sql(event)
+
+          expect(described_class.db_counter_payload).to include(bytes_key => expected_bytes)
+        end
+      end
+
+      context 'when omit_aggregated_db_log_fields is disabled' do
+        before do
+          stub_feature_flags(omit_aggregated_db_log_fields: false)
+        end
+
+        it 'also logs the total across databases' do
+          subscriber.sql(event)
+
+          expect(described_class.db_counter_payload)
+            .to include(bytes_key => expected_bytes, db_write_payload_bytes: expected_bytes)
+        end
+      end
+
+      context 'when only read statements ran' do
+        let(:write_sql) { 'SELECT * FROM users WHERE id = $1' }
+
+        it 'does not log the write payload or check the feature flag' do
+          subscriber.sql(event)
+
+          expect(Feature).not_to receive(:enabled?).with(:log_db_write_bytes, any_args)
+          expect(described_class.db_counter_payload).not_to include(bytes_key)
+        end
+      end
+
+      context 'when log_db_write_bytes is disabled' do
+        before do
+          stub_feature_flags(log_db_write_bytes: false)
+        end
+
+        it 'does not log the write payload' do
+          subscriber.sql(event)
+
+          expect(described_class.db_counter_payload).not_to include(bytes_key)
+        end
+      end
     end
   end
 

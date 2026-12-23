@@ -122,5 +122,26 @@ RSpec.describe Security::AnalyzersStatus::UpdateArchivedService, feature_categor
         end
       end
     end
+
+    context 'with a batch of projects' do
+      let_it_be(:group) { create(:group, :archived) }
+      let_it_be(:group_project) { create(:project, group: group, archived: false) }
+      let_it_be(:self_archived) { create(:project, :archived) }
+      let_it_be(:unarchived) { create(:project) }
+      let_it_be(:without_rows) { create(:project) }
+
+      it 'sets archived per project and ignores projects without rows', :aggregate_failures do
+        statuses = [group_project, self_archived, unarchived].index_with do |project|
+          create(:analyzer_project_status, project: project, archived: project == unarchived)
+        end
+        filter = create(:security_inventory_filters, project_id: group_project.id, project_name: group_project.name)
+
+        described_class.execute([group_project, self_archived, unarchived, without_rows])
+
+        expect(statuses.transform_values { |status| status.reload.archived })
+          .to eq(group_project => true, self_archived => true, unarchived => false)
+        expect(filter.reload.archived).to be(true)
+      end
+    end
   end
 end

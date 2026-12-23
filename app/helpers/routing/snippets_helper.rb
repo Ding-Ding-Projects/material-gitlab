@@ -35,6 +35,8 @@ module Routing
         ref: ref || snippet.default_branch,
         path: path
       }
+      # Qualify the default branch so a branch named like a commit SHA is not resolved as that commit
+      params[:ref_type] = ExtractsRef::RefExtractor::BRANCH_REF_TYPE if ref.nil?
 
       if snippet.is_a?(ProjectSnippet)
         project_snippet_blob_raw_url(snippet.project, **params, **options)
@@ -82,7 +84,7 @@ module Routing
 
     private
 
-    def snippet_query_params(snippet, *args)
+    def snippet_query_params(_snippet, *args)
       opts = case args.last
              when Hash
                args.pop

@@ -13,7 +13,7 @@ module Security
       def handle_event(event)
         merge_request = MergeRequest.find_by_id(event.data[:merge_request_id]) || return
         project = merge_request.project
-        return unless project.licensed_feature_available?(:security_orchestration_policies)
+        return unless ::Security::PolicyAvailability.any_available?(project)
 
         return if merge_request.scan_result_policy_violations.none?
 

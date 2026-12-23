@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe IncidentManagement::TimelineEvent do
+RSpec.describe IncidentManagement::TimelineEvent, feature_category: :incident_management do
   let_it_be(:project) { create(:project) }
   let_it_be(:incident) { create(:incident, project: project) }
   let_it_be(:timeline_event) { create(:incident_management_timeline_event, project: project, incident: incident) }
@@ -15,7 +15,7 @@ RSpec.describe IncidentManagement::TimelineEvent do
     it { is_expected.to belong_to(:promoted_from_note) }
     it { is_expected.to have_many(:timeline_event_tag_links).class_name('IncidentManagement::TimelineEventTagLink') }
 
-    it do
+    it 'has many timeline event tags through timeline event tag links' do
       is_expected.to have_many(:timeline_event_tags)
       .class_name('IncidentManagement::TimelineEventTag').through(:timeline_event_tag_links)
     end

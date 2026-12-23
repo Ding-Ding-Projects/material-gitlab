@@ -9,7 +9,7 @@ RSpec.shared_examples 'code suggestion task' do
   end
 
   it 'returns body' do
-    expect(Gitlab::Json.parse(task.body)).to eq expected_body
+    expect(Gitlab::Json::SafeParser.parse(task.body)).to eq expected_body
   end
 
   it 'has correct feature_name' do
@@ -21,6 +21,6 @@ RSpec.shared_examples 'code suggestion task' do
   end
 
   it 'is not disabled' do
-    expect(task.feature_disabled?).to eq false
+    expect(task.feature_disabled?).to be false
   end
 end

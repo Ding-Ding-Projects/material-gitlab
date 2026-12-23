@@ -48,6 +48,23 @@ RSpec.describe Gitlab::Pagination::Offset::PaginationWithIndexOnlyScan, feature_
       it { is_expected.to match_pagination_results(offset_paginated_result) }
     end
 
+    context 'when paginating without a count' do
+      subject(:result) { optimization.paginate_with_kaminari.without_count }
+
+      it { is_expected.to match_pagination_results(offset_paginated_result.without_count) }
+
+      it 'detects the next page' do
+        expect(result).not_to be_last_page # without a count, the next page is detected by loading one more row
+      end
+
+      context 'when requesting the last page' do
+        let(:page) { 3 }
+
+        it { is_expected.to match_pagination_results(offset_paginated_result.without_count) }
+        it { is_expected.to be_last_page }
+      end
+    end
+
     context 'when selecting specific columns' do
       let!(:scope) { Issue.where(project: project).order(id: :desc).select(:id, :title) }
 

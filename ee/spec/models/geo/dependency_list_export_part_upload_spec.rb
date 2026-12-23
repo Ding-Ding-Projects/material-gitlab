@@ -47,22 +47,22 @@ RSpec.describe Geo::DependencyListExportPartUpload, feature_category: :geo_repli
       let_it_be(:group_1) { create(:group, organization: organization_1) }
       let_it_be(:group_2) { create(:group, organization: organization_2) }
 
-      let!(:first_replicable_and_in_selective_sync) do
+      let_it_be(:first_replicable_and_in_selective_sync) do
         create(:geo_dependency_list_export_part_upload,
           parent_model: create(:dependency_list_export_part, organization: organization_1))
       end
 
-      let!(:second_replicable_and_in_selective_sync) do
+      let_it_be(:second_replicable_and_in_selective_sync) do
         create(:geo_dependency_list_export_part_upload,
           parent_model: create(:dependency_list_export_part, organization: organization_1))
       end
 
-      let!(:third_replicable_on_object_storage_and_in_selective_sync) do
+      let_it_be(:third_replicable_on_object_storage_and_in_selective_sync) do
         create(:geo_dependency_list_export_part_upload, :remote_store,
           parent_model: create(:dependency_list_export_part, organization: organization_1))
       end
 
-      let!(:last_replicable_and_not_in_selective_sync) do
+      let_it_be(:last_replicable_and_not_in_selective_sync) do
         create(:geo_dependency_list_export_part_upload,
           parent_model: create(:dependency_list_export_part, organization: organization_2))
       end

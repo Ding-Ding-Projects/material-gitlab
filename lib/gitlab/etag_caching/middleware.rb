@@ -3,7 +3,7 @@
 module Gitlab
   module EtagCaching
     class Middleware
-      SKIP_HEADER_KEY = 'X-Gitlab-Skip-Etag'
+      SKIP_HEADER_KEY = 'x-gitlab-skip-etag'
 
       class << self
         def skip!(response)
@@ -42,15 +42,13 @@ module Gitlab
         current_value = store.get(cache_key)
         cached_value_present = current_value.present?
 
-        unless cached_value_present
-          current_value = store.touch(cache_key, only_if_missing: true)
-        end
+        current_value = store.touch(cache_key, only_if_missing: true) unless cached_value_present
 
         [weak_etag_format(current_value), cached_value_present]
       end
 
       def maybe_apply_etag(etag, status, headers, body)
-        headers['ETag'] = etag unless
+        headers['etag'] = etag unless
           Gitlab::Utils.to_boolean(headers.delete(SKIP_HEADER_KEY))
 
         [status, headers, body]
@@ -75,8 +73,8 @@ module Gitlab
         add_instrument_for_cache_hit(status_code, route, request)
 
         new_headers = {
-          'ETag' => etag,
-          'X-Gitlab-From-Cache' => 'true'
+          'etag' => etag,
+          'x-gitlab-from-cache' => 'true'
         }
 
         [status_code, new_headers, []]

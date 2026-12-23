@@ -3,7 +3,7 @@ table_name: vertex_gitlab_docs
 classes:
 - Embedding::Vertex::GitlabDocumentation
 feature_categories:
-- duo_chat
+- chat_engine
 description: GitLab documentation embeddings built with VertexAI
 introduced_by_url: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/129917
 milestone: '16.4'

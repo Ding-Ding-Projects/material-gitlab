@@ -120,7 +120,7 @@ RSpec.describe Gitlab::ProcessSupervisor, feature_category: :durability_metrics 
           expect(Gitlab::ProcessManagement.all_alive?(process_ids)).to be(true)
           callback_count = 0
 
-          supervisor.supervise(process_ids) do |dead_pids|
+          supervisor.supervise(process_ids) do |_dead_pids|
             callback_count += 1
 
             Thread.new { supervisor.shutdown }

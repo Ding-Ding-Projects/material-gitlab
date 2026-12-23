@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require 'grape_entity'
 
 RSpec.describe ::API::Entities::Scim::Error, feature_category: :system_access do
   let(:params) { { detail: 'error' } }
@@ -20,5 +21,17 @@ RSpec.describe ::API::Entities::Scim::Error, feature_category: :system_access do
 
   it 'contains the status' do
     expect(json_response[:status]).to eq(412)
+  end
+
+  it 'leaves out scimType when none is given' do
+    expect(json_response).not_to have_key(:scimType)
+  end
+
+  context 'with a scim_type' do
+    let(:params) { { detail: 'error', scim_type: 'mutability' } }
+
+    it 'contains the scimType' do
+      expect(json_response[:scimType]).to eq('mutability')
+    end
   end
 end

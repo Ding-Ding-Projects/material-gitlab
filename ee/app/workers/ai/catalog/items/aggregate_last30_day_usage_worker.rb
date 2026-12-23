@@ -14,7 +14,7 @@ module Ai
         WORKER_DEDUP_TTL = MAX_RUNTIME + 1.minute
 
         defer_on_database_health_signal :gitlab_main, [:ai_catalog_items], 1.minute
-        feature_category :workflow_catalog
+        feature_category :ai_catalog_curation
 
         data_consistency :sticky
         urgency :low

@@ -13,7 +13,6 @@ import { convertToGraphQLId, getIdFromGraphQLId } from '~/graphql_shared/utils';
 import { TYPENAME_USER } from '~/graphql_shared/constants';
 import { getLocationHash } from '~/lib/utils/url_utility';
 import { __, s__ } from '~/locale';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import toast from '~/vue_shared/plugins/global_toast';
 import SafeHtml from '~/vue_shared/directives/safe_html';
 import NoteHeader from '~/notes/components/note_header.vue';
@@ -48,7 +47,6 @@ export default {
     GlTooltip: GlTooltipDirective,
     SafeHtml,
   },
-  mixins: [glFeatureFlagsMixin()],
   props: {
     note: {
       type: Object,
@@ -326,7 +324,7 @@ export default {
   <timeline-entry-item :id="noteAnchorId" :class="entryClass">
     <div class="timeline-avatar gl-float-left">
       <gl-avatar-link
-        :href="author.webUrl"
+        :href="author.webPath"
         :data-user-id="authorId"
         :data-username="author.username"
         class="js-user-link"

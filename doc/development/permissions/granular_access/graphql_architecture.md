@@ -13,9 +13,6 @@ For a step-by-step implementation guide, see [GraphQL implementation guide](grap
 The granular token authorization system adds fine-grained permission checks to GraphQL based on `authorize_granular_token` directives applied to types, fields, and mutations.
 It ensures that granular PATs can only access resources they have explicit permissions for within specific project, group, user, or instance boundaries.
 
-**Feature flag**: This feature requires the `granular_personal_access_tokens` feature flag to be enabled for the token's user.
-When the flag is disabled, granular PATs do not work for GraphQL requests.
-
 ## Architecture components
 
 ### 1. Authorization check
@@ -36,10 +33,12 @@ When the flag is disabled, granular PATs do not work for GraphQL requests.
   - `boundary_argument`: Argument name containing the boundary.
   - `boundary_type`: The type of authorization boundary (`project`, `group`, `user`,
     `instance`). Used for validation and documentation of the permission boundary.
-  - `traversal`: When `true`, the directive verifies only that the token is scoped to the
-    boundary (`read_boundary`). The listed permissions are not enforced on the field
-    itself. Use for entry-point fields like `Query.group(fullPath:)` where downstream
-    fields enforce the real permissions.
+  - `per_target`: Whether the mutation checks the token on the project or group of each
+    target while it resolves. See
+    [Mutations with targets in several boundaries](graphql_implementation_guide.md#mutations-with-targets-in-several-boundaries).
+  - `assignable_when`: Conditions the current user must meet for the permission to be
+    offered in the token creation UI. Read only by the validation task, never enforced at
+    request time.
 
 ### 3. Boundary extractor
 
@@ -331,7 +330,6 @@ These errors indicate that a directive is misconfigured, and are surfaced during
 
 - An invalid permission name raises `InvalidInputError` in `AuthorizeGranularScopesService`, and is also caught by the `gitlab:permissions:validate` Rake task against `Authz::PermissionGroups::Assignable.all_permissions`.
 - A `boundaries:` entry that is not a Hash with a `boundary_type` key raises `ArgumentError`.
-- Passing `traversal: true` to a type-level `authorize_granular_token` raises `ArgumentError`. Use `granular_scope_directive(traversal: true)` on the field definition instead.
 
 ## See also
 

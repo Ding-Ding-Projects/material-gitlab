@@ -12,7 +12,7 @@ FactoryBot.define do
       default_access_level { true }
     end
 
-    after(:create) do |protected_branch, evaluator|
+    after(:create) do |protected_branch, _evaluator|
       # Do not use `break` because it will cause `LocalJumpError`
       next unless protected_branch.project&.persisted?
 

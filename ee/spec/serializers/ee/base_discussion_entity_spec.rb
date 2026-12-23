@@ -6,12 +6,7 @@ RSpec.describe BaseDiscussionEntity, feature_category: :shared do
   let_it_be(:user) { build_stubbed(:user) }
   let_it_be(:namespace) { build_stubbed(:namespace) }
   let_it_be(:work_item) { build_stubbed(:work_item, :epic, namespace: namespace) }
-  # `freeze: false` is required in this spec: one or more `let_it_be` subjects
-  # cannot be frozen by default (deep_freeze traversal failure, a non-AR
-  # subject, or an in-memory mutation that survives reload/refind). Do not
-  # drop these opt-outs or convert them to `let_it_be_with_reload`/`refind`
-  # (see gitlab-org/gitlab#602925).
-  let_it_be(:note, freeze: false) do
+  let(:note) do
     build_stubbed(:discussion_note, :resolved, project: work_item.project, noteable: work_item)
   end
 

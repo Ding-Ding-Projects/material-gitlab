@@ -1,6 +1,6 @@
 import MockAdapter from 'axios-mock-adapter';
+import { HTTP_STATUS_OK } from '@gitlab/frontend-utils';
 import axios from '~/lib/utils/axios_utils';
-import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import { getLines } from '~/rapid_diffs/adapters/expand_lines/get_lines';
 
 describe('getLines', () => {

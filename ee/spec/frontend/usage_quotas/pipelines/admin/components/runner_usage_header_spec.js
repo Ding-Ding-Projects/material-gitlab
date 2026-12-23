@@ -12,11 +12,10 @@ describe('RunnerUsageHeader', () => {
   const findHostedRunnerMonthlyUsage = () => wrapper.findByTestId('hosted-runner-monthly-usage');
   const findSubtitle = () => wrapper.findByTestId('overview-subtitle');
 
-  const createComponent = ({ props = {} } = {}) => {
+  const createComponent = () => {
     wrapper = shallowMountExtended(RunnerUsageHeader, {
       propsData: {
         ...defaultProps,
-        ...props,
       },
       stubs: {
         GlSingleStat,

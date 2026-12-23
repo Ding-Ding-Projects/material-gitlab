@@ -3,17 +3,26 @@
 module EE
   module Projects
     module UpdateService
+      include ::Gitlab::Utils::StrongMemoize
+      include ::Ai::DuoWorkflows::CodeReview::DefaultLevelChangeTracking
+
       extend ::Gitlab::Utils::Override
 
       DEFAULT_BRANCH_CHANGE_AUDIT_TYPE = 'project_default_branch_updated'
       DEFAULT_BRANCH_CHANGE_AUDIT_MESSAGE = "Default branch changed from %s to %s"
       PROJECT_TOPIC_CHANGE_AUDIT_TYPE = 'project_topics_updated'
 
-      AI_WORKFLOW_SETTING_FEATURE_FLAGS = {
-        duo_sast_vr_workflow_enabled: :update_sast_vr_setting_permission,
-        duo_sast_fp_detection_enabled: :update_false_positive_detection_setting_permission,
-        duo_secret_detection_fp_enabled: :update_false_positive_detection_setting_permission
-      }.freeze
+      AI_WORKFLOW_SETTINGS_ALWAYS_ALLOWED = %i[
+        duo_sast_vr_workflow_enabled
+        duo_sast_fp_detection_enabled
+        duo_secret_detection_fp_enabled
+        duo_vulnerability_context_analysis_enabled
+      ].freeze
+
+      AI_AUDIT_EVENTS_STORAGE_SETTINGS = [
+        :ai_audit_events_storage_enabled,
+        *::Ai::Governance::SubSettings::SETTINGS
+      ].freeze
 
       PULL_MIRROR_ATTRIBUTES = %i[
         mirror
@@ -27,9 +36,22 @@ module EE
         mirror_branch_regex
       ].freeze
 
+      override :validate!
+      def validate!
+        validate_repository_mirror_update
+        # Must be before super because validate_default_branch_change calls change_head, which mutates the repo.
+        validate_settings_policies
+
+        super
+      end
+
       override :execute
       def execute
+        # Consume the reserved param up front so it can never reach attribute assignment.
+        strip_settings_gate_param
+
         wiki_was_enabled = project.wiki_enabled?
+        pull_mirror_auditor # Built before the update, so it can compare the configuration before and after.
 
         shared_runners_setting
         mirror_user_setting
@@ -38,7 +60,7 @@ module EE
 
         return update_failed! if project.errors.any?
 
-        if params[:project_setting_attributes].present? && !project.suggested_reviewers_available?
+        if params[:project_setting_attributes].present? && !::Gitlab::Duo::SuggestedReviewers.available?(project)
           params[:project_setting_attributes].delete(:suggested_reviewers_enabled)
         end
 
@@ -50,6 +72,9 @@ module EE
           assign_repository_size_limit
         end
 
+        attach_govern_warnings(result)
+        attach_govern_refusals(result)
+
         if result[:status] == :success
           refresh_merge_trains(project)
 
@@ -60,12 +85,99 @@ module EE
           project.remove_import_data if project.previous_changes.include?('mirror') && !project.mirror?
           update_amazon_q_service_account!
           update_duo_workflow_service_account!
+          sync_foundational_flows
         end
 
         result
       end
 
       private
+
+      override :after_update
+      def after_update
+        super
+
+        track_duo_code_review_default_level_changed(project.project_setting, 'project', project: project)
+      end
+
+      # Memoized before mirror_user_setting injects mirror_user_id, so that injected
+      # key is not treated as a requested mirror change by validate_repository_mirror_update.
+      def pull_mirror_params_requested?
+        PULL_MIRROR_ATTRIBUTES.any? { |attr| params.key?(attr) }
+      end
+      strong_memoize_attr :pull_mirror_params_requested?
+
+      def validate_repository_mirror_update
+        return unless pull_mirror_params_requested?
+        return if disabling_mirror_without_new_import_url?
+        return unless ::Import::Sync::Projects::WritePolicy.repository_mirroring_blocked?(project)
+
+        raise_validation_error(
+          s_('GithubUpdatesMirror|Stop GitHub updates before adding a repository mirror.')
+        )
+      end
+
+      def disabling_mirror_without_new_import_url?
+        params.key?(:mirror) && ::Gitlab::Utils.to_boolean(params[:mirror]) == false && !params.key?(:import_url)
+      end
+
+      def validate_settings_policies
+        message = settings_gate_block_message(run_settings_change_gate)
+        return unless message
+
+        # Some callers report only model errors, not the result message.
+        project.errors.add(:base, message)
+        raise_validation_error(message)
+      end
+
+      def settings_gate_block_message(verdict)
+        return verdict.refusal_message if verdict.refused?
+
+        ::Govern::PolicyEngine::SettingsChangeGate.undecided_message if verdict.undecided?
+      end
+
+      def run_settings_change_gate
+        return ::Govern::PolicyEngine::SettingsChangeGate::PASS if skip_settings_gate?
+
+        ::Govern::PolicyEngine::SettingsChangeGate
+          .for_project(project: project, actor: current_user, params: params)
+          .execute
+      end
+      strong_memoize_attr :run_settings_change_gate
+
+      # Reads the result without evaluating: a failure that happened before
+      # the gate ran must not trigger an evaluation just to report it.
+      def settings_change_verdict
+        run_settings_change_gate if strong_memoized?(:run_settings_change_gate)
+      end
+
+      # The engine's own write-back skips the gate, so writes do not cascade.
+      def strip_settings_gate_param
+        params.delete(:skip_govern_settings_gate).present?
+      end
+      strong_memoize_attr :strip_settings_gate_param
+
+      def skip_settings_gate?
+        strip_settings_gate_param
+      end
+
+      def attach_govern_warnings(result)
+        return if result[:status] != :success
+
+        warnings = settings_change_verdict&.warnings
+        return if warnings.blank?
+
+        result[::Govern::PolicyEngine::SettingsChangeGate::WARNINGS_RESULT_KEY] = warnings
+      end
+
+      def attach_govern_refusals(result)
+        return if result[:status] == :success
+
+        refusals = settings_change_verdict&.refusals
+        return if refusals.blank?
+
+        result[::Govern::PolicyEngine::SettingsChangeGate::REFUSALS_RESULT_KEY] = refusals
+      end
 
       def assign_repository_size_limit
         limit = params.delete(:repository_size_limit)
@@ -97,10 +209,6 @@ module EE
         end
       end
 
-      def can_update_suggested_reviewers_setting?
-        project.suggested_reviewers_available? && current_user.can?(:create_resource_access_tokens, project)
-      end
-
       override :remove_unallowed_params
       def remove_unallowed_params
         super
@@ -112,34 +220,27 @@ module EE
         params.delete(:repository_size_limit) unless current_user&.can_admin_all_resources?
 
         remove_unauthorized_ai_workflow_settings
-        remove_unauthorized_ai_audit_events_storage_setting
+        remove_unauthorized_ai_audit_events_storage_settings
       end
 
-      def remove_unauthorized_ai_audit_events_storage_setting
+      def remove_unauthorized_ai_audit_events_storage_settings
         setting_attrs = params[:project_setting_attributes]
         return unless setting_attrs.respond_to?(:key?)
-        return unless setting_attrs.key?(:ai_audit_events_storage_enabled)
+        return unless AI_AUDIT_EVENTS_STORAGE_SETTINGS.any? { |attribute| setting_attrs.key?(attribute) }
 
-        return if can?(current_user, :update_storage_ai_audit_events, project)
+        return if Ability.allowed?(current_user, :update_storage_ai_audit_events, project)
 
-        setting_attrs.delete(:ai_audit_events_storage_enabled)
+        AI_AUDIT_EVENTS_STORAGE_SETTINGS.each { |attribute| setting_attrs.delete(attribute) }
       end
 
       def remove_unauthorized_ai_workflow_settings
         setting_attrs = params[:project_setting_attributes]
         return unless setting_attrs.respond_to?(:key?)
-        return if can?(current_user, :update_duo_setting, project)
+        return if Ability.allowed?(current_user, :update_duo_setting, project)
 
-        # rubocop:disable Gitlab/FeatureFlagKeyDynamic -- iterating over a fixed constant of setting-to-flag mappings
-        AI_WORKFLOW_SETTING_FEATURE_FLAGS.each do |attribute, feature_flag|
-          next unless setting_attrs.key?(attribute)
+        return if Ability.allowed?(current_user, :update_sec_ai_workflow_settings, project)
 
-          next if can?(current_user, :update_sec_ai_workflow_settings, project) &&
-            ::Feature.enabled?(feature_flag, project)
-
-          setting_attrs.delete(attribute)
-        end
-        # rubocop:enable Gitlab/FeatureFlagKeyDynamic
+        AI_WORKFLOW_SETTINGS_ALWAYS_ALLOWED.each { |attribute| setting_attrs.delete(attribute) }
       end
 
       override :validate_default_branch_change
@@ -167,6 +268,22 @@ module EE
         }
 
         ::Gitlab::Audit::Auditor.audit(audit_context)
+
+        enqueue_dap_factory_sync(previous_default_branch)
+      end
+
+      def enqueue_dap_factory_sync(previous_default_branch)
+        return unless ::Gitlab::Ai::SoftwareFactory.available?(project)
+
+        newrev = project.repository.commit(project.default_branch)&.id
+        return unless newrev
+
+        oldrev = previous_default_branch.presence && project.repository.commit(previous_default_branch)&.id
+
+        # Stop passing the unused fifth argument in https://gitlab.com/gitlab-org/gitlab/-/work_items/647346
+        ::Ai::DapFactory::SyncWorker.perform_async(
+          project.id, current_user.id, oldrev || project.repository.blank_ref, newrev, nil
+        )
       end
 
       override :audit_topic_change
@@ -220,13 +337,21 @@ module EE
       #
       # Only admins can set the mirror user to be an arbitrary user.
       def mirror_user_setting
-        return unless PULL_MIRROR_ATTRIBUTES.any? { |symbol| params.key?(symbol) }
+        return unless pull_mirror_params_requested? || mirror_ci_config_path_changed?
 
         if params[:mirror_user_id] && params[:mirror_user_id] != project.mirror_user_id
           project.errors.add(:mirror_user_id, 'is invalid') unless current_user&.admin?
         else
           params[:mirror_user_id] = current_user.id
         end
+      end
+
+      # Mirror pipelines build from this path as the mirror user. Reads the raw column so
+      # reassignment still happens while mirroring is unavailable.
+      def mirror_ci_config_path_changed?
+        return false unless project[:mirror] && params.key?(:ci_config_path)
+
+        params[:ci_config_path].presence != project.ci_config_path.presence
       end
 
       def mirror_branch_setting
@@ -257,7 +382,17 @@ module EE
 
       def log_audit_events
         ::Projects::ProjectChangesAuditor.new(current_user, project).execute
+        pull_mirror_auditor&.execute
       end
+
+      # @note Skipped for updates that cannot change the pull mirror, so they do
+      #   not load and decrypt its credentials.
+      def pull_mirror_auditor
+        return unless pull_mirror_params_requested? || mirror_ci_config_path_changed?
+
+        ::Repositories::PullMirrorAuditor.new(current_user, project)
+      end
+      strong_memoize_attr :pull_mirror_auditor
 
       def sync_wiki_on_enable
         associated_wiki = project.wiki_repository
@@ -273,22 +408,58 @@ module EE
       end
 
       def update_amazon_q_service_account!
-        duo_features_enabled = params.dig(:project_setting_attributes, :duo_features_enabled)
-
-        return unless duo_features_enabled.present? && ::Ai::AmazonQ.connected?
+        return unless duo_features_enabled_submitted? && ::Ai::AmazonQ.connected?
 
         amazon_q_service_account_user =
           ::Ai::Setting.for_organization_read_only(project.organization).amazon_q_service_account_user
         update_service_account(amazon_q_service_account_user)
 
         integration_params =
-          if duo_features_enabled == 'true'
+          if duo_features_effectively_enabled?
             { availability: 'default_on', auto_review_enabled: params[:amazon_q_auto_review_enabled] }
           else
             { availability: 'never_on', auto_review_enabled: false }
           end
 
         project.amazon_q_integration.update(integration_params.compact)
+      end
+
+      # GraphQL submits a boolean, so `false` must count as submitted.
+      def duo_features_enabled_submitted?
+        !params.dig(:project_setting_attributes, :duo_features_enabled).nil?
+      end
+
+      # The submitted value is not the truth once an ancestor lock applies; the saved setting resolves the lock,
+      # so a resubmitted stale `true` under a never_on lock still removes access instead of granting it.
+      def duo_features_effectively_enabled?
+        project.duo_features_enabled
+      end
+
+      FOUNDATIONAL_FLOWS_SYNC_SETTINGS = ::Ai::Catalog::Flows::SystemProvisioningAuthorization::PROJECT_ELIGIBILITY_SETTINGS
+      private_constant :FOUNDATIONAL_FLOWS_SYNC_SETTINGS
+
+      # Checked against the params because previous_changes still holds the last save's changes when this
+      # update didn't save the settings.
+      def foundational_flows_settings_requested?
+        requested = params.keys + (params[:project_setting_attributes] || {}).keys
+
+        requested.map(&:to_s).intersect?(FOUNDATIONAL_FLOWS_SYNC_SETTINGS)
+      end
+
+      def foundational_flows_settings_changed?
+        project.project_setting.previous_changes.keys.intersect?(FOUNDATIONAL_FLOWS_SYNC_SETTINGS)
+      end
+
+      # Callers such as Projects::RestoreService update the project inside a transaction.
+      def sync_foundational_flows
+        return unless foundational_flows_settings_requested? && foundational_flows_settings_changed?
+
+        project_id = project.id
+        user_id = current_user&.id
+
+        project.run_after_commit_or_now do
+          ::Ai::Catalog::Flows::SyncProjectFoundationalFlowsWorker.perform_async(project_id, user_id)
+        end
       end
 
       def update_duo_workflow_service_account!
@@ -300,11 +471,9 @@ module EE
       end
 
       def update_service_account(service_account_user)
-        duo_features_enabled = params.dig(:project_setting_attributes, :duo_features_enabled)
+        return unless duo_features_enabled_submitted?
 
-        return unless duo_features_enabled.present?
-
-        service = if duo_features_enabled == 'true'
+        service = if duo_features_effectively_enabled?
                     ::Ai::ServiceAccountMemberAddService.new(project, service_account_user)
                   else
                     ::Ai::ServiceAccountMemberRemoveService.new(current_user, project, service_account_user)

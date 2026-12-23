@@ -84,13 +84,13 @@ module Gitlab
           import_type: project.import_type,
           project_id: project.id,
           source: error_source,
-          external_identifiers: external_identifiers
+          external_identifiers: LogSanitizer.external_identifiers(external_identifiers)
         }.merge(extra_attributes)
 
         ::Import::Framework::Logger.error(
           attributes.merge(
             message: message,
-            'exception.message': exception.message
+            'exception.message': LogSanitizer.exception_message(exception)
           )
         )
 

@@ -15,7 +15,7 @@ RSpec.describe VirtualRegistries::Packages::Npm::Cache::Remote::Entries::CreateO
   let(:params) { { path: path, file: file, etag: etag, content_type: content_type } }
   let(:file) do
     UploadedFile.new(
-      Tempfile.new(etag).path,
+      Tempfile.new(etag).tap { |tempfile| File.write(tempfile, "test\n") }.path,
       sha1: '4e1243bd22c66e76c2ba9eddc1f91394e57f9f83',
       md5: 'd8e8fca2dc0f896fd7cb4cb0031ba249'
     )
@@ -132,6 +132,38 @@ RSpec.describe VirtualRegistries::Packages::Npm::Cache::Remote::Entries::CreateO
       let(:file) { nil }
 
       it { is_expected.to eq(described_class::ERRORS[:file_not_present]) }
+    end
+
+    context 'with an empty file' do
+      let(:file) do
+        UploadedFile.new(
+          Tempfile.new(etag).path,
+          sha1: 'da39a3ee5e6b4b0d3255bfef95601890afd80709',
+          md5: 'd41d8cd98f00b204e9800998ecf8427e'
+        )
+      end
+
+      it 'logs the skip and returns success without creating a cache entry' do
+        expect(Gitlab::AppJsonLogger).to receive(:info).with(
+          message: 'Skipped caching an empty virtual registry file',
+          'class_name' => 'VirtualRegistries::Packages::Npm::Cache::Remote::Entries::CreateOrUpdateService',
+          group_id: group.id,
+          upstream_id: upstream.id,
+          path: '@scope/package/1.0.0/package.tgz'
+        )
+        expect(Gitlab::ErrorTracking).not_to receive(:track_exception)
+
+        expect { execute }.not_to change { upstream.cache_remote_entries.count }
+
+        expect(execute).to be_success
+        expect(execute.payload).not_to have_key(:cache_entry)
+      end
+
+      context 'with an unauthorized user' do
+        let(:user) { create(:user) }
+
+        it { is_expected.to eq(described_class::ERRORS[:unauthorized]) }
+      end
     end
 
     context 'with no upstream' do

@@ -12,6 +12,8 @@ module Namespaces
         maven_package_requests_forwarding
         nuget_duplicates_allowed
         nuget_duplicate_exception_regex
+        rubygems_duplicates_allowed
+        rubygems_duplicate_exception_regex
         terraform_module_duplicates_allowed
         terraform_module_duplicate_exception_regex
         npm_package_requests_forwarding
@@ -39,10 +41,9 @@ module Namespaces
       private
 
       def package_settings
-        strong_memoize(:package_settings) do
-          @container.package_settings
-        end
+        @container.package_settings
       end
+      strong_memoize_attr :package_settings
 
       def allowed?
         Ability.allowed?(current_user, :admin_package, @container)

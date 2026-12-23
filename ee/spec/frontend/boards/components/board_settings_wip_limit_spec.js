@@ -77,10 +77,14 @@ describe('BoardSettingsWipLimit', () => {
   });
 
   describe('when activeList is present', () => {
-    it('renders "None" when no WIP limit is set', () => {
-      createComponent({ props: { maxIssueCount: 0, maxIssueWeight: 0 } });
+    describe('when no WIP limit is set', () => {
+      beforeEach(() => {
+        createComponent({ props: { maxIssueCount: 0, maxIssueWeight: 0 } });
+      });
 
-      expect(findWipLimit().text()).toBe('None');
+      it('renders "None"', () => {
+        expect(findWipLimit().text()).toBe('None');
+      });
     });
 
     describe('when WIP limit is based on number of issues', () => {
@@ -139,40 +143,47 @@ describe('BoardSettingsWipLimit', () => {
       });
     });
 
-    it('resets WIP limit to 0 when remove button is clicked', async () => {
+    it('displays the current WIP limit', () => {
       expect(findWipLimit().text()).toContain('Weight - 5');
+    });
 
-      findRemoveWipLimit().vm.$emit('click');
-      await waitForPromises();
-      await nextTick();
+    describe('when remove button is clicked', () => {
+      beforeEach(async () => {
+        findRemoveWipLimit().vm.$emit('click');
+        await waitForPromises();
+        await nextTick();
+      });
 
-      expect(listUpdateLimitMetricsMutationHandler).toHaveBeenCalledWith({
-        input: { listId, maxIssueCount: 0, maxIssueWeight: 0, limitMetric: WIP_WEIGHT },
+      it('resets WIP limit to 0', () => {
+        expect(listUpdateLimitMetricsMutationHandler).toHaveBeenCalledWith({
+          input: { listId, maxIssueCount: 0, maxIssueWeight: 0, limitMetric: WIP_WEIGHT },
+        });
       });
     });
   });
 
   describe('updating WIP limit', () => {
-    it('should update limit based on selected category when focusout event occurs', async () => {
-      createComponent({
-        localState: { edit: true, currentWipLimit: 6, selectedWIPCategory: WIP_ITEMS },
+    describe('when focusout event occurs', () => {
+      beforeEach(async () => {
+        createComponent({
+          localState: { edit: true, currentWipLimit: 6, selectedWIPCategory: WIP_ITEMS },
+        });
+        await findDropdown().vm.$emit('select', WIP_ITEMS);
+        await waitForPromises();
+        await findInput().vm.$emit('input', 6);
+        await waitForPromises();
+        await triggerEvent('focusout');
       });
 
-      await findDropdown().vm.$emit('select', WIP_ITEMS);
-      await waitForPromises();
-
-      await findInput().vm.$emit('input', 6);
-      await waitForPromises();
-
-      await triggerEvent('focusout');
-
-      expect(listUpdateLimitMetricsMutationHandler).toHaveBeenCalledWith({
-        input: {
-          listId,
-          maxIssueCount: 6,
-          maxIssueWeight: 0,
-          limitMetric: WIP_ITEMS,
-        },
+      it('should update limit based on selected category', () => {
+        expect(listUpdateLimitMetricsMutationHandler).toHaveBeenCalledWith({
+          input: {
+            listId,
+            maxIssueCount: 6,
+            maxIssueWeight: 0,
+            limitMetric: WIP_ITEMS,
+          },
+        });
       });
     });
   });

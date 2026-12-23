@@ -5,7 +5,7 @@ module Gitlab
     module Status
       module Build
         class Manual < Status::Extended
-          def self.matches?(build, user)
+          def self.matches?(build, _user)
             build.playable?
           end
 
@@ -21,7 +21,7 @@ module Gitlab
           private
 
           def illustration_content
-            if can?(user, :play_job, subject)
+            if Ability.allowed?(user, :play_job, subject)
               manual_job_action_message
             else
               generic_permission_failure_message
@@ -31,7 +31,7 @@ module Gitlab
           def manual_job_action_message
             if subject.retryable?
               _("You can modify this job's CI/CD variables before running it again.")
-            elsif can?(user, :set_pipeline_variables, subject.project)
+            elsif Ability.allowed?(user, :set_pipeline_variables, subject.project)
               _('This job does not start automatically and must be started manually. You can add CI/CD variables below for last-minute configuration changes before starting the job.')
             else
               _("This job does not start automatically and must be started manually.")
@@ -40,7 +40,7 @@ module Gitlab
 
           def generic_permission_failure_message
             if subject.has_outdated_deployment?
-              _("This deployment job does not run automatically and must be started manually, but it's older than the latest deployment, and therefore can't run.")
+              _("This deployment job must be started manually, but it cannot run because it is older than the latest deployment.")
             else
               _("This job does not run automatically and must be started manually, but you do not have access to it.")
             end

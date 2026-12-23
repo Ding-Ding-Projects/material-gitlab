@@ -1,7 +1,7 @@
 ---
 stage: none
 group: unassigned
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: GitLab development guidelines - testing best practices.
 title: Testing best practices
 ---
@@ -40,6 +40,10 @@ bin/rspec
 
 ```
 
+Mailer specs need the email CSS to have been built once in your checkout, because
+emails inline their stylesheets from the asset pipeline. Build it with `yarn build:css`.
+Without it, RSpec stops at startup with a message naming this command.
+
 Use [Guard](https://github.com/guard/guard) to continuously monitor for changes and only run matching tests:
 
 ```shell
@@ -69,15 +73,59 @@ When using spring and guard together, use `SPRING=1 bundle exec guard` instead t
 - When using `evaluate_script("$('.js-foo').testSomething()")` (or `execute_script`) which acts on a given element,
   use a Capybara matcher beforehand (such as `find('.js-foo')`) to ensure the element actually exists.
 - Use `focus: true` to isolate parts of the specs you want to run.
-- Use [`:aggregate_failures`](https://rspec.info/features/3-12/rspec-core/expectation-framework-integration/aggregating-failures/) when there is more than one expectation in a test.
+- You can use [`:aggregate_failures`](https://rspec.info/features/3-12/rspec-core/expectation-framework-integration/aggregating-failures/)
+  when a test has more than one expectation and each expectation checks something on its own.
+  It reports every failure in one run, not only the first.
+  It's not required.
+  Don't use it when later expectations depend on an earlier one,
+  for example when the first expectation checks that a pipeline was created.
+  If that expectation fails, the later failures add noise and make the real cause harder to find.
+  To aggregate only the expectations after the first one, wrap them in an `aggregate_failures` block.
 - For [empty test description blocks](https://github.com/rubocop-hq/rspec-style-guide#it-and-specify), use `specify` rather than `it do` if the test is self-explanatory.
-- Use `non_existing_record_id`/`non_existing_record_iid`/`non_existing_record_access_level`
-  when you need an ID/IID/access level that doesn't actually exist. Using 123, 1234,
-  or even 999 is brittle as these IDs could actually exist in the database in the
-  context of a CI run.
+- Use `non_existing_record_id`, `non_existing_record_iid`, or
+  `non_existing_record_access_level` when you need a value that doesn't exist.
+  Use `non_existing_project_hashed_path` when you need a valid hashed storage path
+  that no project uses.
+- Don't use arbitrary values like `123`, `1234`, or `999` for records that shouldn't
+  exist.
+  These values can exist in the CI database.
+- Don't calculate an unused ID with queries like `Model.maximum(:id) + 1` or
+  `Model.last.id + 1`.
+  These queries can race with concurrent database writes and add an unnecessary query.
+  Use the non-existing record helpers instead.
+- The non-existing record ID helpers return `ACTIVE_MODEL_INTEGER_MAX`, the maximum
+  value for a 32-bit integer, which no sequence reaches in a CI run.
 - When writing a new test, verify it fails in the way you expect before asserting it passes.
   Run the spec with the condition inverted or the behavior under test removed to confirm the failure message is meaningful.
   A test that cannot fail is not providing coverage.
+
+#### Match each example to its scenario
+
+A passing example provides coverage only when its setup and assertions exercise the intended scenario.
+When you add or copy an example group:
+
+- Check that the setup, including inherited hooks and `let` values, matches the description.
+  For example, a `context 'for a private project'` must use a private project, not an internal one.
+  Override the relevant role, trait, visibility, feature flag, or configuration value explicitly
+  when the parent group sets up a different scenario.
+- In a `describe '#method'` or `describe '.method'` group, check that the subject or action calls
+  the named method.
+  Copying an assertion from another group can leave a call to the wrong method that still passes.
+- Choose assertions that distinguish the intended behavior from the behavior of a neighboring case.
+  When both cases return the same result, verify the distinguishing setup or relevant side effect.
+
+Treat an `RSpec/RepeatedExampleGroupBody` offense as a reason to check coverage before deleting code:
+
+- If the groups intend to test different scenarios, add the missing setup or action.
+- If both groups exercise the same scenario, keep one group with an accurate description.
+
+Do not delete a group solely because its body duplicates another group.
+First check whether another example covers the scenario named by the group you would remove.
+
+For randomized selection, verify that the fixture data provides more than one possible result.
+An assertion that a value falls in a range still passes when that range contains only one value.
+Assert the bounds passed to the random generator or use controlled results to exercise the boundaries,
+rather than relying on repeated random draws to produce different values.
 
 ### Eager loading the application code
 
@@ -146,6 +194,25 @@ available to you to achieve that.
 
 [Consult the Unhealthy tests page for more information about processes that are in place to avoid slow tests](unhealthy_tests.md#slow-tests).
 
+#### Keep a speed-up safe
+
+A faster spec must still test the same behavior:
+
+- Keep every assertion. Remove an example only when another spec makes the same assertions.
+  A faster spec that tests less is not a fix.
+- Do not weaken an assertion to make a spec faster.
+  Changing `expect(result).to eq(expected_list)` to `eq(true)` or `be_present` still passes when the behavior is wrong.
+  Keep the matcher as specific as it was and check the same value.
+- Do not skip or delete examples to save time.
+  `skip`, `xit`, a commented-out example, and a deleted spec file all test less.
+  The one exception is the rule above: another spec already makes the same assertions.
+- Do not invent RSpec metadata tags to mark examples.
+  Only the keys in `spec/support/known_rspec_metadata_keys.yml` are allowed, and an unknown tag fails the spec.
+  To mark contexts inside one file, use a `let` instead, such as `let(:isolated_repository) { true }`.
+- Shared setup, such as `let_it_be`, can make one example depend on another that ran before it.
+  Before you push, run the file a few times with `RSPEC_ORDER=random bin/rspec <your_slow_spec>`.
+  Files listed in `rspec_order_todo.yml` otherwise run in a fixed order. For more information, see [Test order](#test-order).
+
 #### Don't request capabilities you don't need
 
 We make it easy to add capabilities to our examples by annotating the example or
@@ -154,6 +221,9 @@ a parent context. Examples of these are:
 - `:js` in feature specs, which runs a full JavaScript capable headless browser.
 - `:clean_gitlab_redis_cache` which provides a clean Redis cache to the examples.
 - `:request_store` which provides a request store to the examples.
+
+Scope capabilities such as `:sidekiq_inline` to the examples that need them instead of
+applying them to an entire group.
 
 We should reduce test dependencies, and avoiding
 capabilities also reduces the amount of set-up needed.
@@ -218,14 +288,27 @@ To avoid creation, it is worth bearing in mind that:
 
 - `instance_double` and `spy` are faster than `FactoryBot.build(...)`.
 - `FactoryBot.build(...)` and `.build_stubbed` are faster than `.create`.
-- `build_stubbed` is usually faster than `build`: it never touches the database,
-  assigns a fake `id` and timestamps, and stubs associated records instead of
-  building them, so it avoids the association cascades that `build` can still
-  trigger.
+- `build_stubbed` is usually faster than `build`: it assigns a fake `id` and timestamps,
+  and uses the stub strategy for associations.
+  However, custom factory attributes and callbacks can still access the database.
   Prefer `build_stubbed` unless the code under test persists the object
   or relies on real association records.
+- Do not assume `build` avoids database writes.
+  Explicit `create` calls in attribute blocks can write records.
+  `after(:build)` callbacks can also call methods that save.
+  For example, user state traits such as `:blocked` and `:banned` call state transitions.
+  When a test only reads the resulting state, use `build_stubbed(:user, state: 'blocked')`
+  instead of exercising the transition in setup.
 - Don't `create` an object when you can use `build`, `build_stubbed`, `attributes_for`,
   `spy`, or `instance_double`. Database persistence is slow!
+- Set attributes and associations in the factory call instead of saving the record again in a hook.
+  When the code only reads an attribute from the same instance, assign it in memory or stub its reader.
+  Keep persisted setup when the test exercises a query, callback, or state transition.
+- Build the object the code receives directly instead of creating a parent only to retrieve a child.
+  Suppress default children the test does not need, such as `package_files: []` on a package factory.
+- Remove unused setup before optimizing it.
+  A record can be relevant without an explicit reference, for example when a query must exclude it.
+  Check the behavior under test before removing such records.
 
 Use [Factory Doctor](https://test-prof.evilmartians.io/#/profilers/factory_doctor) to find cases where database persistence is not needed in a given test.
 
@@ -243,7 +326,7 @@ A common change is to use `build` or `build_stubbed` instead of `create`:
 let(:project) { create(:project) }
 
 # New
-let(:project) { build(:project) }
+let(:project) { build_stubbed(:project) }
 ```
 
 [Factory Profiler](https://test-prof.evilmartians.io/#/profilers/factory_prof) can help to identify repetitive database persistence via factories.
@@ -269,6 +352,13 @@ They can be identified by a noticeable difference between `total time` and `top-
 The table above shows us that we never create any `namespace` objects explicitly
 (`top-level == 0`) - they are all created implicitly for us. But we still end up
 with 208 of them (one for each project) and this takes 9.5 seconds.
+
+Pass an existing parent explicitly when several factory calls should use the same record.
+For example, use `create(:wiki_page, project: project)` to reuse a shared project.
+Otherwise, each call can create another project and its associated records.
+If you share this project between examples, use `let_it_be_with_reload`.
+Wiki activity updates the project, so a project frozen by the default `let_it_be` raises `FrozenError`.
+Keep distinct parents when their differences are part of the scenario.
 
 In order to reuse a single object for all calls to a named factory in implicit parent associations,
 [`FactoryDefault`](https://github.com/test-prof/test-prof/blob/master/docs/recipes/factory_default.md)
@@ -306,6 +396,28 @@ In this case, the `total time` and `top-level time` numbers match more closely:
        8           8        0.0477s            0.0477s             0.0477s          namespace
 ```
 
+##### Create only the records the test needs
+
+Use the smallest dataset that exercises the behavior.
+For example, two records can demonstrate that a result contains more than one item.
+For a limit test, cover the boundary with `limit` and `limit + 1` records.
+The `FactoryBot/ExcessiveCreateList` cop flags large lists, but a list below its threshold can
+still contain unnecessary records.
+
+- Stub configurable pagination limits, validation limits, and batch sizes to a small value
+  such as two or three when the production value is not itself under test.
+  Use `stub_const` for constants or stub the configuration reader.
+- When the test supplies `per_page:`, `first:`, or `limit:`, choose a small value and create
+  enough records to exercise the required page boundaries.
+  For batch loops, include a partial final batch when the test needs to cover it.
+- In N+1 tests, start with two or three additional records and verify that removing the query
+  optimization makes the test fail.
+  Create distinct associated records when a shared association would hide repeated queries.
+  Use warm-up requests and cache-aware measurement rather than increasing the dataset to avoid caches.
+  See the [QueryRecorder recommended pattern](../database/query_recorder.md#recommended-pattern).
+- If a limit cannot be reduced, explain why the test needs that many records.
+  Preserve the scenario when reducing counts, including later pages or multiple batches when relevant.
+
 ##### Let's talk about `let`
 
 There are various ways to create objects and store them in variables in your tests. They are, from least efficient to most efficient:
@@ -335,10 +447,21 @@ let_it_be(:project) { create(:project) }
 let_it_be_with_reload(:project) { create(:project) }
 ```
 
-`freeze: false` on its own unfreezes the object but does not restore it between
-examples. Use it only when the object is never mutated in a way that later
-examples can observe, such as when the mutation happens inside a `before_all`
-hook. When in doubt, use `let_it_be_with_reload`.
+- Do not use `freeze: false` alone to fix a mutation of a shared record in an example.
+  It unfreezes the object but does not restore it between examples.
+  Use `let_it_be_with_reload` for persisted records that examples modify.
+  Use `freeze: false` only when changes cannot leak into later examples, such as setup
+  performed once in `before_all`.
+- Prefer `let` for inexpensive in-memory objects, including `build_stubbed` objects, presenters,
+  and pagination objects, especially when examples modify them.
+  Reloading an ActiveRecord object restores persisted state, not unsaved attributes or children.
+  If shared setup relies on unsaved state, keep that setup per example or persist the required state.
+  Reload modifiers do not provide isolation for arbitrary Ruby objects.
+- Reuse an existing outer `let_it_be` when nested groups need the same record.
+  Share setup at the narrowest common scope that needs it.
+  `let_it_be` is eager, so remove unused definitions and place setup used only by a nested
+  context in that context.
+  Do not define the same memoized helper name twice in one group (`RSpec/OverwritingSetup`).
 
 See <https://github.com/test-prof/test-prof/blob/master/docs/recipes/let_it_be.md#state-leakage-detection> for more information on `let_it_be` freezing.
 
@@ -436,9 +559,10 @@ and it is reasonable to decline it in these cases:
 
 A context with only one example is a weak reason on its own. When the example
 uses the object, both `let` and `let_it_be` create it once, so neither is
-faster. The exception is an object that some examples never reference: `let` is
-lazy and skips it, whereas `let_it_be` is eager and always creates it. Check
-whether the object is actually used before you decline on this basis.
+faster.
+An object that only some examples reference is the exception.
+A lazy `let` skips it for examples that do not use it.
+`let_it_be` is eager and always creates it.
 
 When you decline a suggestion, say which of these applies, so the next reader
 does not have to work it out again.
@@ -478,6 +602,12 @@ Instead, you can use `stub_method` to stub the method:
 
 #### Stubbing member access level
 
+When building membership records, pass the target as `project:` or `group:`:
+`build_stubbed(:project_member, project: project, user: user)` or
+`build_stubbed(:group_member, group: group, user: user)`.
+The factories use the given record as the member's `source`.
+They do not build an additional project or group.
+
 To stub [member access level](../../user/permissions.md#roles) for factory stubs like `Project` or `Group` use
 [`stub_member_access_level`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/spec/support/stub_member_access_level.rb):
 
@@ -501,7 +631,7 @@ end
 
 We can use the `rspec_profiling` gem to diagnose, for instance, the number of SQL queries we're making when running a test.
 
-This could be caused by some application side SQL queries **triggered by a test that could mock parts that are not under test** (for example, [!123810](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/123810)).
+This could be caused by some application side SQL queries triggered by a test that could mock parts that are not under test (for example, [!123810](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/123810)).
 
 [See the instructions in the performance docs](../performance.md#rspec-profiling).
 
@@ -571,6 +701,12 @@ shared examples; any reductions generally have a larger impact as
 they are called in multiple places.
 
 #### Avoid repeating expensive actions
+
+Check for a one-line `it { is_expected.to ... }` beside examples that evaluate the same expensive
+subject with the same inputs.
+Each example repeats setup and evaluates the subject again.
+Combine assertions about the same operation with `:aggregate_failures` when that keeps the test clear.
+Keep separate examples for different scenarios.
 
 While isolated examples are very clear, and help serve the purpose of specs as
 specification, the following example shows how we can combine expensive
@@ -719,6 +855,53 @@ within('.modal') { click_button 'Close' }
 ```
 
 See [Interacting with modals](#interacting-with-modals) for modal helpers.
+
+#### Vary setup with `let` overrides instead of visiting twice
+
+In `:js` feature specs, nested contexts often need different setup to run before the page visit, such as a different signed-in user, a different record state, or a feature flag state.
+Avoid adding this setup in a nested context's own `before` block and calling `visit` a second time on the same URL.
+
+The extra `visit` reloads the same page and makes the spec slower.
+
+Also, calling `sign_in` after a page has already been visited is racy, because the `sign_in` helper injects the session using `Warden.on_next_request`, and a background request still in flight from the first visited page can consume that injection, which leaves the intended user not signed in.
+
+Bad:
+
+```ruby
+before do
+  sign_in(maintainer)
+  visit path
+end
+
+context 'when the user is a guest' do
+  before do
+    guest = create(:user, guest_of: project)
+    gitlab_sign_out
+    sign_in(guest)
+    visit path
+  end
+end
+```
+
+Instead, keep a single `sign_in` and a single `visit` in the outermost `before` block, and make the setup dynamic by reading from `let` definitions.
+Nested contexts then override only the relevant `let`.
+
+Good:
+
+```ruby
+let(:current_user) { maintainer }
+
+before do
+  sign_in(current_user)
+  visit path
+end
+
+context 'when the user is a guest' do
+  let(:current_user) { create(:user, guest_of: project) }
+end
+```
+
+This keeps the spec faster and avoids the sign-in race.
 
 #### Poll for browser side-effects with `wait_for`
 
@@ -913,8 +1096,8 @@ be real.
 
 Examples from production codebase fixes:
 
-- A spec that triggered a real Go compilation added **~3 minutes** per run.
-- A spec that ran real Git commands added **~10 seconds** per example.
+- A spec that triggered a real Go compilation added ~3 minutes per run.
+- A spec that ran real Git commands added ~10 seconds per example.
 
 In both cases, the logic under test was already covered by unit tests.
 
@@ -965,6 +1148,32 @@ firefox coverage/index.html
 
 Use the coverage reports to ensure your tests cover 100% of your code.
 
+### Helper specs
+
+Use `build_stubbed` in `spec/helpers/` and `ee/spec/helpers/` when the helper only reads attributes,
+identifiers, or paths.
+Even one persisted project can create a namespace, owner, memberships, and other associated records.
+Share persisted records only after checking whether persistence is needed at all.
+
+- Supply attributes usually assigned on save when the helper needs them, such as `iid:` on an issue
+  or merge request.
+  Pass required associations explicitly, such as `source_project:` on a merge request,
+  or use `:with_namespace` when a stubbed user needs a namespace.
+  A missing attribute is a reason to inspect the factory before switching back to `create`.
+- When a lookup is outside the behavior under test, stub it to return an in-memory object.
+  For example, a helper spec can stub `Appearance.current` to return
+  `build_stubbed(:appearance)` instead of saving an appearance for the lookup.
+  Keep real records when the lookup or persisted relationship is what the test verifies.
+- Use `RSpec/FactoryBot/AvoidCreate` to check unnecessary persistence.
+  Its configured scope includes helpers, presenters, serializers, views, components, mailers,
+  direct routes, and sidebars, including their EE equivalents.
+  When removing unnecessary persistence from an excluded file, check all `AvoidCreate` offenses before
+  removing the entry from `.rubocop_todo/rspec/factory_bot/avoid_create.yml`.
+  Preserve genuine persistence requirements rather than stubbing the behavior under test.
+- Keep `create` when the behavior under test saves the record.
+  For example, `user.feed_token` can save the user when the token is missing.
+  A `build_stubbed(:user)` cannot perform that save.
+
 ### View specs
 
 View specs in `spec/views/` and `ee/spec/views/` verify rendered HTML output.
@@ -981,7 +1190,7 @@ Keep setup proportional to what is being asserted.
 A spec that assigns many instance variables and stubs several helpers to assert a single element
 is a signal that the view has too many responsibilities.
 
-**Do not** include the following in view specs:
+Do not include the following in view specs:
 
 - `ActiveRecord::QueryRecorder` or `exceed_query_limit` assertions.
   Query performance belongs in request or controller specs, not view specs.
@@ -1103,7 +1312,7 @@ find_by_testid('element')
 it does not benefit from Capybara's smart waiting. This makes it both error-prone
 and slow.
 
-Pattern 1 — `all().first` silently fails:
+Pattern 1 - `all().first` silently fails:
 
 ```ruby
 # Avoid: silent no-op if selector not found; slower than find()
@@ -1126,7 +1335,7 @@ end
 expect(page).to have_link format, href: uri.to_s
 ```
 
-Pattern 2 — `all()` with block iteration to filter by child selector:
+Pattern 2 - `all()` with block iteration to filter by child selector:
 
 ```ruby
 # Avoid: iterates every card, calling has_selector? on each, very slow and not robust
@@ -1312,7 +1521,7 @@ Add `screenshot_and_open_image` in a `:js` spec to screenshot what Capybara
 
 The HTML dumps created by this are missing CSS.
 This results in them looking very different from the actual application.
-There is a [small hack](https://gitlab.com/gitlab-org/gitlab-foss/snippets/1718469) to add CSS which makes debugging easier.
+There is a [small hack](https://gitlab.com/gitlab-org/gitlab-foss/-/snippets/1718469) to add CSS which makes debugging easier.
 
 ### Fast unit tests
 
@@ -1337,14 +1546,15 @@ dependencies. `fast_spec_helper` also loads all ActiveSupport extensions,
 including core extensions that are commonly used in the Rails environment.
 
 Note that in some cases, you might still have to load some dependencies using
-`require_dependency` when a code is using gems or a dependency is not located
-in `lib/`.
+`require` when a code is using gems or a dependency is not located in `lib/`.
+Do not use `require_dependency`: it is obsolete with Zeitwerk and deprecated
+by Rails.
 
 For example, if you want to test your code that is calling the
 `Gitlab::UntrustedRegexp` class, which under the hood uses `re2` library, you
 should either:
 
-- Add `require_dependency 're2'` to files in your library that need `re2` gem,
+- Add `require 're2'` to files in your library that need `re2` gem,
   to make this requirement explicit. This approach is preferred.
 - Add it to the spec itself.
 
@@ -1726,7 +1936,7 @@ One consequence of using these strategies, instead of the well-known
 reset across specs. So if you create a project in spec A, then create a project
 in spec B, the first has `id=1`, while the second has `id=2`.
 
-This means that specs should **never** rely on the value of an ID, or any other
+This means that specs should never rely on the value of an ID, or any other
 sequence-generated column. To avoid accidental conflicts, specs should also
 avoid manually specifying any values in these kinds of columns. Instead, leave
 them unspecified, and look up the value after the row is created.
@@ -1752,7 +1962,7 @@ Senddata-emitting Rails controllers and Grape API endpoints call
 `verify_workhorse_api!` to reject requests that did not transit Workhorse. The
 canonical enforcement points are the response-writing helpers themselves
 (`app/helpers/workhorse_helper.rb` for Rails controllers, `lib/api/helpers.rb`
-for Grape — `send_git_blob`, `send_git_archive`, `send_artifacts_entry`,
+for Grape - `send_git_blob`, `send_git_archive`, `send_artifacts_entry`,
 `present_carrierwave_file!`, `send_workhorse_headers!`, ...). Every emit goes
 through one of these helpers; the helpers verify the JWT before storing the
 `Gitlab-Workhorse-Send-Data` response header.
@@ -1761,8 +1971,8 @@ Two test-side mechanisms in `spec/support/workhorse_jwt_injection.rb` exercise
 this contract in CI:
 
 1. A `before` hook injects a valid Workhorse JWT into every test request. The
-   real `Gitlab::Workhorse.verify_api_request!` runs in the test process —
-   there is no stubbing — and happy-path specs do not need to construct a JWT
+   real `Gitlab::Workhorse.verify_api_request!` runs in the test process -
+   there is no stubbing - and happy-path specs do not need to construct a JWT
    header.
 1. An `after` hook fails the example if `Gitlab-Workhorse-Send-Data` was
    emitted but the request lacked a verified JWT. A future endpoint that
@@ -1858,7 +2068,7 @@ And if you need more specific control, the DNS blocking is implemented in
 may be triggered in feature specs that use the `:js` trait. In most cases, triggering rate
 limiting can be avoided by marking the spec with the `:clean_gitlab_redis_rate_limiting`
 trait. This trait clears the rate limiting data stored in Redis cache between specs. If
-a single test triggers the rate limit, the `:disable_rate_limit` can be used instead.
+a single test triggers the rate limit, the `:disable_rate_limiter` can be used instead.
 
 #### Stubbing File methods
 
@@ -1914,7 +2124,7 @@ managed in the same way. With hashed storage enabled in the specs, they are
 written to disk in locations determined by ID, so conflicts should not occur.
 
 Some specs disable hashed storage by passing the `:legacy_storage` trait to the
-`projects` factory. Specs that do this must **never** override the `path` of the
+`projects` factory. Specs that do this must never override the `path` of the
 project, or any of its groups. The default path includes the project ID, so it
 does not conflict. If two specs create a `:legacy_storage` project with the same
 path, they use the same repository on disk and lead to test environment
@@ -1953,8 +2163,8 @@ ensure the change is rolled back.
 If you need to modify the contents of the `ENV` constant, you can use the
 `stub_env` helper method instead.
 
-While most Ruby **instances** are not shared between specs, **classes**
-and **modules** generally are. Class and module instance variables, accessors,
+While most Ruby instances are not shared between specs, classes
+and modules generally are. Class and module instance variables, accessors,
 class variables, and other stateful idioms, should be treated in the same way as
 global variables. Don't modify them unless you have to! In particular, prefer
 using expectations, or dependency injection along with stubs, to avoid the need
@@ -1974,6 +2184,22 @@ The `:elastic_clean` metadata creates and deletes indices between examples to en
 polluted with non-essential data. If using the `:elastic` or `:elastic_delete_by_query` metadata
 is causing issues, use `:elastic_clean` instead. `:elastic_clean` is significantly slower than the other traits
 and should be used sparingly.
+
+GitLab.com runs on Elasticsearch 9. The `rspec-ee * es9` jobs run only the specs that have one of these metadata tags:
+
+- `:elastic`
+- `:elastic_delete_by_query`
+- `:elastic_clean`
+- `:elasticsearch_settings_enabled`
+- `:elastic_helpers`
+- `:elasticsearch_adapter`
+
+The regular `rspec-ee` jobs skip specs with these tags and do not start an Elasticsearch service.
+A spec that needs a running cluster must have one of these tags, or it fails in the regular jobs.
+`ee/spec/support/elastic.rb` sets `:es_service` on any spec with one of these tags, and the `es9` jobs select on `:es_service`.
+The [predictive pipeline](../pipelines/_index.md#rspec-predictive-jobs) adds an `es9` job for a test level only when a selected spec file at that level contains one of these tags.
+If a spec gets these tags only from shared examples, add `:elastic_helpers` to its top-level `describe`, or the predictive pipeline can skip it.
+If you add a new Elasticsearch metadata tag, add it to `Quality::EsServiceTags::ALL` in `tooling/quality/es_service_tags.rb`.
 
 Most tests for Elasticsearch logic relate to:
 
@@ -2023,9 +2249,9 @@ This section describes how to test with events that have yet to convert to
 ##### Backend
 
 > [!warning]
-> Snowplow performs **runtime type checks** by using the [contracts gem](https://rubygems.org/gems/contracts).
-> Because Snowplow is **by default disabled in tests and development**, it can be hard to
-> **catch exceptions** when mocking `Gitlab::Tracking`.
+> Snowplow performs runtime type checks by using the [contracts gem](https://rubygems.org/gems/contracts).
+> Because Snowplow is by default disabled in tests and development, it can be hard to
+> catch exceptions when mocking `Gitlab::Tracking`.
 
 To catch runtime errors due to type checks you can use `expect_snowplow_event`, which checks for
 calls to `Gitlab::Tracking#event`.
@@ -2084,7 +2310,7 @@ you can use the `have_tracking` matcher method to assert if expected data attrib
 
 For example, if we need to test the below Haml,
 
-```ruby
+```haml
 %div{ data: { testid: '_testid_', track_action: 'render', track_label: '_tracking_label_' } }
 ```
 
@@ -2109,6 +2335,12 @@ For example, if we need to test the below Haml,
 ```
 
 When you want to ensure that tracking isn't assigned, you can use `not_to` with the above matchers.
+
+None of the matchers above observe an event that was actually emitted.
+`expect_snowplow_event` asserts on a mock of `Gitlab::Tracking`, and `have_tracking` asserts on
+rendered markup.
+To assert the payloads GitLab emits, from the backend and the frontend alike, see
+[Capturing Snowplow events in feature specs](../internal_analytics/capturing_snowplow_events_in_specs.md).
 
 #### Test Snowplow context against the schema
 
@@ -2208,6 +2440,21 @@ The matcher also accepts a `Capybara::Session` in a feature spec and checks its
 ```ruby
 expect(page).to have_gitlab_http_status(:not_found)
 ```
+
+#### `exist_in_database`
+
+Use `exist_in_database` to check if the row of a persisted record is still in the database.
+The matcher reads the row from the database,
+so the result does not depend on the attributes of the record in memory.
+
+```ruby
+expect(project).to exist_in_database
+expect(deleted_member).not_to exist_in_database
+```
+
+The matcher checks only that the row exists.
+For models that soft delete records, such as models with a `deleted_at` column,
+reload the record and check the state of the model instead.
 
 #### `match_schema` and `match_response_schema`
 
@@ -2331,6 +2578,72 @@ Guidelines:
   in one place yields large aggregate savings across the suite. See
   [Optimize factory usage](#optimize-factory-usage).
 
+#### CE/EE shared-examples convention
+
+When a spec file has an EE mirror (a matching file under `ee/spec/`), reuse the
+shared examples that cover core behavior instead of duplicating them. Define
+those shared examples in `spec/support/shared_examples/`, then:
+
+- The CE spec uses `it_behaves_like` for the cases that exist in CE.
+- The EE mirror uses `it_behaves_like` for the EE-only cases, wrapping
+  license-gated ones in `stub_licensed_features`.
+
+`spec/support/shared_examples/` is the right home because `spec/spec_helper.rb`
+requires every file under `spec/support/`, and also requires
+`ee/spec/spec_helper.rb` when `Gitlab.ee?`. Both CE and EE runs therefore load
+the CE support tree, and EE runs additionally load `ee/spec/support/`.
+
+Do not define a shared example in one spec file and use it from another. RSpec
+loads only the spec files in the current run, and a spec file never requires
+another spec file, so the shared example is unresolved whenever the defining file
+isn't part of the run: `bundle exec rspec ee/spec/requests/api/notes_spec.rb` on
+its own fails with `Could not find shared examples`. A `shared_examples` call
+inside an example group is scoped to that group as well, so it isn't visible to a
+`describe` in another file even when both files are loaded.
+
+For example, `spec/support/shared_examples/requests/api/notes_shared_examples.rb`
+defines the core endpoint behavior:
+
+```ruby
+RSpec.shared_examples 'noteable API' do |parent_type, noteable_type, id_name|
+  # core endpoint behavior
+end
+```
+
+`spec/requests/api/notes_spec.rb` uses it for the noteables available in CE:
+
+```ruby
+it_behaves_like 'noteable API', 'projects', 'wiki_pages', 'id' do
+  let(:parent) { project }
+  let(:noteable) { wiki_page_meta }
+  let(:note) { wiki_page_meta_note }
+end
+```
+
+And `ee/spec/requests/api/notes_spec.rb` uses the same shared example for an
+EE-only noteable:
+
+```ruby
+context 'when noteable is a WikiPage::Meta for a group wiki' do
+  before do
+    stub_licensed_features(group_wikis: true)
+  end
+
+  it_behaves_like 'noteable API', 'groups', 'wiki_pages', 'id' do
+    let(:parent) { group }
+    let(:noteable) { wiki_page_meta }
+    let(:note) { wiki_page_meta_note }
+  end
+end
+```
+
+When you move an existing shared example into `spec/support/shared_examples/`,
+check that no other top-level `RSpec.shared_examples` already uses the name. RSpec
+doesn't fail on a duplicate: it prints a warning and the later definition silently
+overwrites the earlier one. This matters most for names that a CE spec and its EE
+mirror both define today, because those definitions are group-scoped and do not
+collide as written. Rename one side before promoting either to a support file.
+
 ### Helpers
 
 Helpers are usually modules that provide some methods to hide the complexity of
@@ -2375,6 +2688,10 @@ end
 
 When testing code that uses Ruby constants, focus the test on the behavior that depends on the constant,
 rather than testing the values of the constant.
+
+When you stub a limit, derive record counts and expected results from the test's limit value.
+Describe the behavior, such as 'returns at most the limit', instead of putting the production
+number in the example description.
 
 For example, the following is preferred because it tests the behavior of the class method `.categories`.
 
@@ -2434,6 +2751,21 @@ GitLab uses [`factory_bot`](https://github.com/thoughtbot/factory_bot) as a test
   instead of `create` / `build` for association setup in callbacks.
   See [issue #262624](https://gitlab.com/gitlab-org/gitlab/-/issues/262624) for further context.
 
+  If an association must be assigned in a callback, use `evaluator.association(...)` instead of
+  hard-coding `create` or `create_list` (`RSpec/FactoryBot/StrategyInCallback`).
+  For example:
+
+  ```ruby
+  after(:build) do |event, evaluator|
+    event.issue = evaluator.association(:issue) unless event.issuable
+  end
+  ```
+
+  This follows the parent factory strategy: `build` builds the issue, and `create` persists it.
+  Check the associated factory's callbacks too, because they can still write to the database.
+  `build_stubbed` does not run `after(:build)`, so use a declarative association when stubbed
+  objects also need that association.
+
   When creating factories with a [`has_many`](https://github.com/thoughtbot/factory_bot/blob/master/GETTING_STARTED.md#has_many-associations) and `belongs_to` association, use the `instance` method to refer to the object being built.
   This prevents [creation of unnecessary records](https://gitlab.com/gitlab-org/gitlab/-/issues/378183) by using [interconnected associations](https://github.com/thoughtbot/factory_bot/blob/master/GETTING_STARTED.md#interconnected-associations).
 
@@ -2460,7 +2792,7 @@ GitLab uses [`factory_bot`](https://github.com/thoughtbot/factory_bot) as a test
 
       wheels do
         Array.new(wheels_count) do
-          association(:wheel, car: instance)
+          association(:wheel, strategy: :build, car: instance)
         end
       end
     end
@@ -2473,8 +2805,76 @@ GitLab uses [`factory_bot`](https://github.com/thoughtbot/factory_bot) as a test
   end
   ```
 
+- For a `has_many` or `has_one` child that references an unsaved parent,
+  use `association(:child, strategy: :build, parent: instance)`.
+  `instance` is the parent that FactoryBot is building.
+  Without `strategy: :build`, the `association` call uses the parent's strategy.
+  Under `create`, it can save the child while FactoryBot is still assigning the parent's attributes.
+  Verify that saving the parent also saves the children.
+
+  Before creating a join record in a factory callback, check whether assigning the association already builds it.
+  Creating another join record can duplicate the relationship or unexpectedly save the parent during `build`.
+  For association setup that requires a saved parent, keep `after(:create)`.
+  Add a comment that explains why.
+- Define association defaults as factory attributes so caller-supplied values replace the defaults.
+  These values include an existing record, an empty collection (`[]`), and `nil` where the model allows it.
+  When setting up defaults, do not append to, replace, or modify associations supplied by the caller.
+  FactoryBot skips the attribute block when the caller overrides it.
+  For the `car` factory in the previous example:
+
+  ```ruby
+  build(:car, wheels: []) # Skips the wheels attribute block, so no default wheels are built.
+  ```
+
+  Convert a raw foreign key attribute, such as `organization_id { create(:organization).id }`,
+  to an association only when the model declares that association.
+  If the model stores only the ID, for example because the referenced table is in a different
+  database, keep the ID attribute.
+  For this example, passing `organization_id:` skips the `organization` default
+  because FactoryBot treats the names as aliases.
+- When a model exposes one relation under two names, make the default honor both names.
+  FactoryBot does not know that `namespace` is another name for `group`.
+  If the factory defines only `group { association(:group) }`,
+  `create(:custom_emoji, namespace: group)` builds an unused group and then replaces it.
+  Read the other name from `@overrides` in the default:
+
+  ```ruby
+  factory :custom_emoji do
+    group { @overrides[:namespace] || association(:group) }
+  end
+  ```
+
+- A default association can build its own parent.
+  Pass the parent from the record instead.
+  Otherwise, each call creates an unrelated project or namespace with its own owner.
+  For example, use `dependency { association(:packages_dependency, project: package.project) }`.
+  To forward a value only when the caller passed it, use `@overrides.slice(:project).compact`.
+  The same rule applies to traits:
+
+  ```ruby
+  trait :build_failed do
+    target { project ? association(:merge_request, source_project: project) : association(:merge_request) }
+  end
+  ```
+
+- When you change how a factory sets up associations, check each supported build strategy and explicit overrides.
+  Existing specs might exercise only `create` or the default associations.
+  Verify that:
+
+  - Each supported strategy (`build`, `build_stubbed`, or `create`) produces the expected associations.
+  - `build` followed by `save!` saves the parent and its associated records, where supported.
+  - Caller overrides take precedence over defaults.
+  - Association setup does not persist records unexpectedly under `build` or `build_stubbed`.
+  - `create` saves the expected associated records without duplicates.
+  - Persisted relationships are correct after `reload`.
+
+  Add a spec in `spec/factories_specs/` for custom logic that callers rely on.
+  Small mechanical conversions don't need their own spec.
 - Factories don't have to be limited to `ActiveRecord` objects.
-  [See example](https://gitlab.com/gitlab-org/gitlab-foss/commit/0b8cefd3b2385a21cfed779bd659978c0402766d).
+  [See example](https://gitlab.com/gitlab-org/gitlab-foss/-/commit/0b8cefd3b2385a21cfed779bd659978c0402766d).
+  For example, use `build(:commit, project: project)` for a commit object.
+  The commit factory uses `skip_create` because commits are not ActiveRecord records.
+  Its project association can still require persistence if the test needs a real repository.
 - Avoid the use of [`skip_callback`](https://api.rubyonrails.org/classes/ActiveSupport/Callbacks/ClassMethods.html#method-i-skip_callback) in factories.
   See [issue #247865](https://gitlab.com/gitlab-org/gitlab/-/issues/247865) for details.
 

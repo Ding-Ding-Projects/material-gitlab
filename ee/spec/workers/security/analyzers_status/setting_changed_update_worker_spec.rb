@@ -30,36 +30,13 @@ RSpec.describe Security::AnalyzersStatus::SettingChangedUpdateWorker, feature_ca
       end
     end
 
-    context 'when analyzer_type routes to ProfileBasedUpdateService' do
-      Security::AnalyzersStatus::BaseUpdateService::PROFILE_UPDATE_TYPES.map(&:to_s).each do |profile_type|
-        context "when analyzer_type is '#{profile_type}'" do
-          let(:analyzer_type) { profile_type }
+    it 'calls SettingsBasedUpdateService and then ProfileBasedUpdateService' do
+      worker.perform(project_ids, analyzer_type)
 
-          it 'calls ProfileBasedUpdateService with the given arguments' do
-            worker.perform(project_ids, analyzer_type)
-            expect(Security::AnalyzersStatus::ProfileBasedUpdateService)
-              .to have_received(:execute).with(project_ids, analyzer_type)
-          end
-
-          it 'does not call SettingsBasedUpdateService' do
-            worker.perform(project_ids, analyzer_type)
-            expect(Security::AnalyzersStatus::SettingsBasedUpdateService).not_to have_received(:execute)
-          end
-        end
-      end
-    end
-
-    context "when analyzer_type is 'secret_detection'" do
-      it 'calls SettingsBasedUpdateService with the given arguments' do
-        worker.perform(project_ids, analyzer_type)
-        expect(Security::AnalyzersStatus::SettingsBasedUpdateService)
-          .to have_received(:execute).with(project_ids, analyzer_type)
-      end
-
-      it 'does not call ProfileBasedUpdateService' do
-        worker.perform(project_ids, analyzer_type)
-        expect(Security::AnalyzersStatus::ProfileBasedUpdateService).not_to have_received(:execute)
-      end
+      expect(Security::AnalyzersStatus::SettingsBasedUpdateService)
+        .to have_received(:execute).with(project_ids, analyzer_type).ordered
+      expect(Security::AnalyzersStatus::ProfileBasedUpdateService)
+        .to have_received(:execute).with(project_ids, analyzer_type).ordered
     end
 
     context 'when project_ids is empty' do
@@ -91,6 +68,69 @@ RSpec.describe Security::AnalyzersStatus::SettingChangedUpdateWorker, feature_ca
       let(:analyzer_type) { nil }
 
       include_examples 'calls neither service'
+    end
+  end
+
+  describe '#perform with a secret_detection profile' do
+    let_it_be(:root_group) { create(:group) }
+    let_it_be_with_reload(:project) { create(:project, group: root_group) }
+    let_it_be(:scan_profile) do
+      create(:security_scan_profile, scan_type: :secret_detection, namespace: root_group,
+        scan_profile_triggers_attributes: [
+          { trigger_type: :git_push_event },
+          { trigger_type: :default_branch_pipeline }
+        ])
+    end
+
+    let!(:profile_project) { create(:security_scan_profile_project, scan_profile: scan_profile, project: project) }
+    let(:statuses) { Security::AnalyzerProjectStatus.where(project: project).pluck(:analyzer_type, :status).to_h }
+
+    before do
+      stub_licensed_features(security_inventory: true)
+      project.security_setting.update!(secret_push_protection_enabled: false)
+    end
+
+    it 'sets the push protection, pipeline-based, and aggregated statuses on attach' do
+      worker.perform([project.id], 'secret_detection')
+
+      expect(statuses).to eq(
+        'secret_detection_secret_push_protection' => 'success',
+        'secret_detection_pipeline_based' => 'success',
+        'secret_detection' => 'success'
+      )
+    end
+
+    context 'when the profile is detached' do
+      before do
+        worker.perform([project.id], 'secret_detection')
+        profile_project.destroy!
+      end
+
+      it 'resets all secret detection statuses' do
+        worker.perform([project.id], 'secret_detection')
+
+        expect(statuses).to eq(
+          'secret_detection_secret_push_protection' => 'not_configured',
+          'secret_detection_pipeline_based' => 'not_configured',
+          'secret_detection' => 'not_configured'
+        )
+      end
+
+      context 'when secret push protection is enabled' do
+        before do
+          project.security_setting.update!(secret_push_protection_enabled: true)
+        end
+
+        it 'keeps the push protection and aggregated statuses' do
+          worker.perform([project.id], 'secret_detection')
+
+          expect(statuses).to eq(
+            'secret_detection_secret_push_protection' => 'success',
+            'secret_detection_pipeline_based' => 'not_configured',
+            'secret_detection' => 'success'
+          )
+        end
+      end
     end
   end
 end

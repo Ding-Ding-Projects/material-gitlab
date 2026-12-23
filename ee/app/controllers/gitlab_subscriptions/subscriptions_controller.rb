@@ -7,6 +7,11 @@ module GitlabSubscriptions
     include GitlabSubscriptions::SelfManagedPurchaseRedirect
     include ActionView::Helpers::SanitizeHelper
 
+    PAYMENT_FORM_RATE_LIMIT_KEYS = {
+      'payment_form' => :subscriptions_payment_form,
+      'validate_payment_method' => :subscriptions_validate_payment_method
+    }.freeze
+
     # Skip user authentication if the user is currently verifying their identity
     # by providing a payment method as part of a three-stage (payment method,
     # phone number, and email verification) identity verification process.
@@ -14,6 +19,7 @@ module GitlabSubscriptions
     # this point and becomes true only after the user completes the verification
     # process.
     before_action :authenticate_user!, except: :new, unless: :identity_verification_request?
+    before_action :check_payment_form_rate_limit!, only: PAYMENT_FORM_RATE_LIMIT_KEYS.keys
 
     feature_category :subscription_management
     urgency :low
@@ -29,22 +35,26 @@ module GitlabSubscriptions
         return redirect_to_subscription_portal_purchase
       end
 
-      namespace = GitlabSubscriptions.find_eligible_namespace(user: current_user, namespace_id: params[:namespace_id])
+      namespace = GitlabSubscriptions.find_eligible_namespace(
+        user: current_user,
+        namespace_id: identifier_params[:namespace_id]
+      )
 
       redirect_to purchase_url(
-        plan_id: sanitize(params[:plan_id]),
+        plan_id: sanitize(purchase_params[:plan_id]),
         namespace: namespace,
-        promo_code: sanitize(params[:promo_code]),
-        auto_submit_sso: sanitize(params[:auto_submit_sso])
+        promo_code: sanitize(purchase_params[:promo_code]),
+        auto_submit_sso: sanitize(purchase_params[:auto_submit_sso])
       )
     end
 
     def upgrade_base_plan
-      plan_name = sanitize(params[:plan_name]).presence || ::Plan::ULTIMATE
+      plan_name = sanitize(identifier_params[:plan_name]).presence ||
+        ::GitlabSubscriptions::SystemDefined::Plan::ULTIMATE
 
       namespace = GitlabSubscriptions::PurchaseEligibleNamespacesFinder.new(
         user: current_user,
-        namespace_id: params[:namespace_id],
+        namespace_id: identifier_params[:namespace_id],
         check_subscription_status: false
       ).execute.first
 
@@ -66,26 +76,37 @@ module GitlabSubscriptions
     end
 
     def payment_form
-      response = client.payment_form_params(params[:id], current_user&.id)
+      response = client.payment_form_params(identifier_params[:id], current_user&.id, request.remote_ip)
       render json: response[:data]
     end
 
     def validate_payment_method
-      user_id = identity_verification_request? ? identity_verification_user.id : current_user.id
-
-      response = client.validate_payment_method(params[:id], { gitlab_user_id: user_id })
+      response = client.validate_payment_method(identifier_params[:id], { gitlab_user_id: payment_form_user.id })
 
       render json: response
     end
 
     private
 
+    def identifier_params
+      params.permit(:id, :namespace_id, :plan_name, :selected_group)
+    end
+    strong_memoize_attr :identifier_params
+
+    def purchase_params
+      params.permit(:plan_id, :promo_code, :auto_submit_sso)
+    end
+    strong_memoize_attr :purchase_params
+
     def purchase_url(plan_id:, namespace:, **params)
       GitlabSubscriptions::PurchaseUrlBuilder.new(plan_id: plan_id, namespace: namespace).build(**params)
     end
 
     def resolved_plan_id_from_plan_name(plan_name, namespace)
-      return unless [::Plan::PREMIUM, ::Plan::ULTIMATE].include?(plan_name)
+      return unless [
+        ::GitlabSubscriptions::SystemDefined::Plan::PREMIUM,
+        ::GitlabSubscriptions::SystemDefined::Plan::ULTIMATE
+      ].include?(plan_name)
 
       plans_data = ::GitlabSubscriptions::FetchSubscriptionPlansService.new(
         plan: namespace.plan_name_for_upgrading,
@@ -126,7 +147,7 @@ module GitlabSubscriptions
 
       namespace = GitlabSubscriptions.find_eligible_namespace(
         user: current_user,
-        namespace_id: params[:selected_group],
+        namespace_id: identifier_params[:selected_group],
         plan_id: plan_id
       )
 
@@ -137,6 +158,37 @@ module GitlabSubscriptions
 
     def client
       Gitlab::SubscriptionPortal::Client
+    end
+
+    def check_payment_form_rate_limit!
+      return unless payment_form_rate_limits_available?
+
+      rate_limit_key = PAYMENT_FORM_RATE_LIMIT_KEYS.fetch(action_name)
+
+      check_rate_limit!(rate_limit_key, scope: payment_form_rate_limit_scope) do
+        render json: { message: helpers.rate_limited_error_message(rate_limit_key) }, status: :too_many_requests
+      end
+    end
+
+    def append_info_to_payload(payload)
+      super
+
+      return unless identity_verification_request?
+
+      payload[:metadata] ||= {}
+      payload[:metadata]['meta.identity_verification_user_id'] = identity_verification_user.id
+    end
+
+    def payment_form_rate_limits_available?
+      ::Gitlab::Saas.feature_available?(:gitlab_com_subscriptions)
+    end
+
+    def payment_form_user
+      identity_verification_request? ? identity_verification_user : current_user
+    end
+
+    def payment_form_rate_limit_scope
+      identity_verification_request? ? { ip: request.ip } : { user: current_user }
     end
 
     def plan_id_for_tag(tag:)

@@ -41,16 +41,15 @@ module Security
       end
 
       def policies
-        strong_memoize(:policies) do
-          ::Security::ScanExecutionPoliciesFinder
-            .new(
-              agent,
-              project,
-              action_scan_types: %i[container_scanning cluster_image_scanning],
-              relationship: :inherited
-            ).execute
-        end
+        ::Security::ScanExecutionPoliciesFinder
+          .new(
+            agent,
+            project,
+            action_scan_types: %i[container_scanning cluster_image_scanning],
+            relationship: :inherited
+          ).execute
       end
+      strong_memoize_attr :policies
     end
   end
 end

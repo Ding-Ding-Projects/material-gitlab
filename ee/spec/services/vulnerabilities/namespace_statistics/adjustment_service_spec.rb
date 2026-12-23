@@ -61,7 +61,7 @@ RSpec.describe Vulnerabilities::NamespaceStatistics::AdjustmentService, feature_
     end
 
     context 'when a namespace has no projects' do
-      let(:empty_group) { create(:group) }
+      let_it_be(:empty_group) { create(:group) }
       let(:namespace_ids) { [empty_group.id] }
 
       it 'creates new empty namespace_statistics records' do
@@ -84,11 +84,11 @@ RSpec.describe Vulnerabilities::NamespaceStatistics::AdjustmentService, feature_
     end
 
     context 'when there are vulnerability_statistic records for the groups projects' do
-      let!(:group_project_statistics) do
+      let_it_be(:group_project_statistics) do
         create(:vulnerability_statistic, project: group_project, total: 2, critical: 1, high: 1)
       end
 
-      let!(:sub_group_project_statistics) do
+      let_it_be_with_reload(:sub_group_project_statistics) do
         create(:vulnerability_statistic, project: sub_group_project, total: 2, critical: 1, high: 1)
       end
 
@@ -167,7 +167,7 @@ RSpec.describe Vulnerabilities::NamespaceStatistics::AdjustmentService, feature_
       end
 
       context 'when there is already a vulnerability_namespace_statistic record for a group' do
-        let!(:root_group_statistics) do
+        let_it_be_with_reload(:root_group_statistics) do
           create(:vulnerability_namespace_statistic, namespace: root_group, total: 4, info: 3, unknown: 1)
         end
 

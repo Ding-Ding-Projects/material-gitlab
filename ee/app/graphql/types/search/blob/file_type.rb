@@ -8,6 +8,8 @@ module Types
         graphql_name 'SearchBlobFileType'
         description 'JSON structure of a file with matches'
 
+        authorize_granular_token parent_authorizes: :use_global_search
+
         field :blame_url, GraphQL::Types::String, null: true, experiment: { milestone: '17.2' },
           description: 'Blame URL of the file.'
 

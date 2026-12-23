@@ -1,3 +1,4 @@
+# @feature_category: compliance_management
 #import "./fragments/project_compliance_standards_adherence.fragment.graphql"
 
 query projectComplianceGroupStandardsAdherence(

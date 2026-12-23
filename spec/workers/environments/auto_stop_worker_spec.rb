@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe Environments::AutoStopWorker, feature_category: :continuous_delivery do
   include CreateEnvironmentsHelpers
 
-  subject { worker.perform(environment_id) }
+  subject(:perform) { worker.perform(environment_id) }
 
   let_it_be(:project) { create(:project, :repository) }
   let_it_be(:developer) { create(:user, developer_of: project) }
@@ -20,13 +20,13 @@ RSpec.describe Environments::AutoStopWorker, feature_category: :continuous_deliv
   end
 
   it 'stops the environment' do
-    expect { subject }
+    expect { perform }
       .to change { Environment.find_by_name('review/feature').state }
       .from('available').to('stopping')
   end
 
   it 'executes the stop action' do
-    expect { subject }
+    expect { perform }
       .to change { Ci::Build.find_by_name('stop_review_app').status }
       .from('manual').to('pending')
   end
@@ -35,7 +35,7 @@ RSpec.describe Environments::AutoStopWorker, feature_category: :continuous_deliv
     let(:user) { reporter }
 
     it 'raises an error' do
-      expect { subject }.to raise_error(Gitlab::Access::AccessDeniedError)
+      expect { perform }.to raise_error(Gitlab::Access::AccessDeniedError)
     end
   end
 
@@ -45,7 +45,7 @@ RSpec.describe Environments::AutoStopWorker, feature_category: :continuous_deliv
     end
 
     it 'does not execute the stop action' do
-      expect { subject }
+      expect { perform }
         .not_to change { Ci::Build.find_by_name('stop_review_app').status }
     end
   end
@@ -54,7 +54,7 @@ RSpec.describe Environments::AutoStopWorker, feature_category: :continuous_deliv
     let!(:environment) { create(:environment) }
 
     it 'stops the environment' do
-      subject
+      perform
 
       expect(environment.reload).to be_stopped
     end
@@ -64,7 +64,7 @@ RSpec.describe Environments::AutoStopWorker, feature_category: :continuous_deliv
     let!(:environment) { double(:environment, id: non_existing_record_id) }
 
     it 'ignores the invalid record' do
-      expect { subject }.not_to raise_error
+      expect { perform }.not_to raise_error
     end
   end
 end

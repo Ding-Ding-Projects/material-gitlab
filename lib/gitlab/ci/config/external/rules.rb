@@ -7,6 +7,12 @@ module Gitlab
         class Rules
           InvalidIncludeRulesError = Class.new(Mapper::Error)
 
+          Result = Struct.new(:when) do
+            def pass?
+              self.when != 'never'
+            end
+          end
+
           def initialize(rule_hashes)
             return unless rule_hashes
 
@@ -21,9 +27,11 @@ module Gitlab
           end
 
           def evaluate(context)
-            if @rule_list.nil?
-              Result.new('always')
-            elsif matched_rule = match_rule(context)
+            return Result.new('always') if @rule_list.nil?
+
+            matched_rule = match_rule(context)
+
+            if matched_rule
               Result.new(matched_rule.attributes[:when])
             else
               Result.new('never')
@@ -36,12 +44,6 @@ module Gitlab
 
           def match_rule(context)
             @rule_list.find { |rule| rule.matches?(context.pipeline, context) }
-          end
-
-          Result = Struct.new(:when) do
-            def pass?
-              self.when != 'never'
-            end
           end
         end
       end

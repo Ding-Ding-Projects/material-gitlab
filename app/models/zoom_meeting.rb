@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 class ZoomMeeting < ApplicationRecord
+  include Sortable
   include Importable
   include UsageStatistics
 

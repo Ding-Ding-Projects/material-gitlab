@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Code Review
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: 인스턴스 관리자는 자신의 GitLab 인스턴스에 대한 사용자 지정 이슈 종료 패턴을 구성할 수 있습니다.
 title: 이슈 종료 패턴
 ---

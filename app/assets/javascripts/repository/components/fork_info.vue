@@ -60,7 +60,7 @@ export default {
           error,
         });
       },
-      result({ loading }) {
+      result({ loading } = {}) {
         if (!loading && this.isSyncing) {
           this.increasePollInterval();
         }
@@ -249,7 +249,15 @@ export default {
           });
         },
         update: (store, { data: { projectSyncFork } }) => {
-          const { details } = projectSyncFork;
+          const { details, errors } = projectSyncFork;
+
+          if (errors.length) {
+            createAlert({ message: errors[0] });
+          }
+
+          if (!details) {
+            return;
+          }
 
           store.writeQuery({
             query: forkDetailsQuery,
@@ -288,15 +296,23 @@ export default {
 </script>
 
 <template>
-  <div class="info-well gl-mt-5 gl-flex-col @sm/panel:gl-flex">
-    <div class="well-segment gl-flex gl-w-full gl-p-5">
-      <gl-icon name="fork" :size="16" class="gl-m-4 gl-block gl-text-center" />
-      <div class="gl-grow gl-items-center gl-justify-between gl-gap-3 @sm/panel:gl-flex">
+  <div
+    class="gl-border -gl-mb-2 gl-flex-col gl-rounded-lg gl-border-section gl-bg-subtle @sm/panel:gl-flex"
+  >
+    <div class="gl-flex gl-w-full gl-items-center gl-px-4 gl-py-3">
+      <div
+        class="gl-mr-3 gl-flex gl-h-7 gl-w-7 gl-items-center gl-justify-center gl-rounded-full gl-bg-strong"
+      >
+        <gl-icon name="fork" :size="16" />
+      </div>
+      <div class="gl-flex gl-grow gl-items-center gl-justify-between gl-gap-3">
         <div v-if="sourceName">
-          {{ $options.i18n.forkedFrom }}
-          <gl-link data-testid="forked-from-link" :href="sourcePath">{{ sourceName }}</gl-link>
+          <span class="gl-font-semibold">
+            {{ $options.i18n.forkedFrom }}
+            <gl-link data-testid="forked-from-link" :href="sourcePath">{{ sourceName }}</gl-link>
+          </span>
           <gl-skeleton-loader v-if="isLoading" :lines="1" />
-          <div v-else class="gl-text-subtle" data-testid="divergence-message">
+          <div v-else class="gl-text-sm gl-text-subtle" data-testid="divergence-message">
             <gl-sprintf :message="forkDivergenceMessage">
               <template #aheadLink="{ content }">
                 <gl-link :href="aheadComparePath">{{ content }}</gl-link>

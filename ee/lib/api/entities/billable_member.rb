@@ -3,17 +3,17 @@
 module API
   module Entities
     class BillableMember < ::API::Entities::UserBasic
-      expose :public_email, as: :email
-      expose :email, if: ->(user, options) do
+      expose :public_email, as: :email, documentation: { type: 'String' }
+      expose :email, documentation: { type: 'String' }, if: ->(user, options) do
         options[:current_user]&.can_admin_all_resources? ||
           user.can_read_email_enterprise_user?(options[:current_user], group: options[:group])
       end
-      expose :last_activity_on
-      expose :membership_type
-      expose :removable
-      expose :created_at
-      expose :last_owner?, as: :is_last_owner
-      expose :current_sign_in_at, as: :last_login_at
+      expose :last_activity_on, documentation: { type: 'Date' }
+      expose :membership_type, documentation: { type: 'String' }
+      expose :removable, documentation: { type: 'Boolean' }
+      expose :created_at, documentation: { type: 'DateTime' }
+      expose :last_owner?, as: :is_last_owner, documentation: { type: 'Boolean' }
+      expose :current_sign_in_at, as: :last_login_at, documentation: { type: 'DateTime' }
 
       private
 

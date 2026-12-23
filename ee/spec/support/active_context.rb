@@ -29,6 +29,7 @@ RSpec.configure do |config|
     connection.update!(active: true)
     stub_const('Gitlab::Database::GitlabSchema::IMPLICIT_GITLAB_SCHEMAS',
       Gitlab::Database::GitlabSchema::IMPLICIT_GITLAB_SCHEMAS.merge('gitlab_active_context_test' => :gitlab_shared))
+    Gitlab::Database::GitlabSchema.clear_memoization!
     drop_active_context_postgres_tables!
     run_active_context_migrations!
     # Warm up the adapter now so the connection pool is established with the correct config.
@@ -40,6 +41,7 @@ RSpec.configure do |config|
 
   config.after(:each, :postgres_adapter) do
     connection.update!(active: false)
+    Gitlab::Database::GitlabSchema.clear_memoization!
   end
 
   config.after(:each, :active_context_integration) do |example|

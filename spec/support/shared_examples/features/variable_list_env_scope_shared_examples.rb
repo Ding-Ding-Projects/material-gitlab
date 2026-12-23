@@ -28,7 +28,7 @@ RSpec.shared_examples 'variable list env scope' do
     end
 
     page.within('[data-testid="ci-variable-table"]') do
-      expect(page).to have_selector('.js-ci-variable-row:first-child [data-label="Environments"]', text: 'review/*')
+      expect(page).to have_css('.js-ci-variable-row:first-child [data-label="Environments"]', text: 'review/*')
     end
   end
 

@@ -6,7 +6,7 @@ RSpec.describe 'User opens link to comment', :js, feature_category: :team_planni
   let(:project) { create(:project, :public) }
   let(:note) { create(:note_on_issue, project: project) }
 
-  context 'authenticated user' do
+  context 'with authenticated user' do
     let(:user) { create(:user) }
 
     before do
@@ -19,18 +19,18 @@ RSpec.describe 'User opens link to comment', :js, feature_category: :team_planni
       visit Gitlab::UrlBuilder.build(note)
 
       expect(page).to have_button 'All activity'
-      expect(page).not_to have_content('Something went wrong while fetching comments')
+      expect(page).to have_no_text('Something went wrong while fetching comments')
 
       # Auto-switching to show all notes shouldn't be persisted
       expect(user.reload.notes_filter_for(note.noteable)).to eq(UserPreference::NOTES_FILTERS[:only_activity])
     end
   end
 
-  context 'anonymous user' do
+  context 'with anonymous user' do
     it 'does not show error message' do
       visit Gitlab::UrlBuilder.build(note)
 
-      expect(page).not_to have_content('Something went wrong while fetching comments')
+      expect(page).to have_no_text('Something went wrong while fetching comments')
     end
   end
 end

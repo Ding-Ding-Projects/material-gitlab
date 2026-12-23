@@ -5,14 +5,28 @@ module API
     class ThirdPartyAgents < ::API::Base
       include APIGuard
 
-      feature_category :duo_agent_platform
+      feature_category :ai_catalog_curation
+      urgency :low
 
       allow_access_with_scope [:ai_features, :api]
+
+      helpers ::API::Helpers::AiUsersPerIpLimitHelpers
+
+      helpers do
+        def token_error_status(reason)
+          case reason
+          when :missing_duo_namespace then :unprocessable_entity
+          when :duo_features_disabled then :forbidden
+          when :insufficient_credits then :payment_required
+          else :service_unavailable
+          end
+        end
+      end
 
       before do
         authenticate!
 
-        forbidden! unless current_user.can?(:create_third_party_agent_direct_access_token)
+        forbidden! unless Ability.allowed?(current_user, :create_third_party_agent_direct_access_token)
       end
 
       namespace :ai do
@@ -23,7 +37,11 @@ module API
               success code: 201
               failure [
                 { code: 401, message: 'Unauthorized' },
+                { code: 402, message: 'Payment required' },
+                { code: 403, message: 'Forbidden' },
                 { code: 404, message: 'Not found' },
+                { code: 422, message: 'Unprocessable entity' },
+                { code: 429, message: 'Too many requests' },
                 { code: 503, message: 'Service unavailable' }
               ]
               tags ['gitlab_duo']
@@ -34,12 +52,20 @@ module API
               permissions: :create_third_party_agent_direct_access_token,
               boundary_type: :user
             post do
+              check_rate_limit!(:third_party_agents_direct_access, scope: { user: current_user }) do
+                Gitlab::InternalEvents.track_event(
+                  'exceeded_third_party_agents_direct_access_rate_limit', user: current_user
+                )
+              end
+
+              check_ai_users_per_ip_limit!
+
               token = ::Ai::ThirdPartyAgents::TokenService.new(
                 current_user: current_user,
                 organization: Current.organization
               ).direct_access_token
 
-              service_unavailable!(token[:message]) if token[:status] == :error
+              render_api_error!(token.message, token_error_status(token.reason)) if token.error?
 
               present token.payload, with: Grape::Presenters::Presenter
             end

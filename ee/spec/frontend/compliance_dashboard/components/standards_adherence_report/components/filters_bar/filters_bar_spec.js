@@ -121,61 +121,77 @@ describe('FiltersBar', () => {
   const findDropdownLabel = () => wrapper.findByTestId('dropdown-label');
 
   describe('rendering', () => {
-    it('does not render anything when frameworks is empty', () => {
-      createComponent({
-        requestHandlers: [
-          [
-            complianceFrameworksInGroupQuery,
-            jest.fn().mockResolvedValue(createComplianceFrameworksInNamespaceMock([])),
+    describe('when frameworks is empty', () => {
+      beforeEach(() => {
+        createComponent({
+          requestHandlers: [
+            [
+              complianceFrameworksInGroupQuery,
+              jest.fn().mockResolvedValue(createComplianceFrameworksInNamespaceMock([])),
+            ],
           ],
-        ],
+        });
       });
 
-      expect(wrapper.text()).toBe('');
+      it('does not render anything', () => {
+        expect(wrapper.text()).toBe('');
+      });
     });
 
-    it('renders the filters bar when frameworks are loaded', async () => {
-      createComponent({
-        requestHandlers: [
-          [
-            complianceFrameworksInGroupQuery,
-            jest.fn().mockResolvedValue(createComplianceFrameworksInNamespaceMock()),
+    describe('when frameworks are loaded', () => {
+      beforeEach(async () => {
+        createComponent({
+          requestHandlers: [
+            [
+              complianceFrameworksInGroupQuery,
+              jest.fn().mockResolvedValue(createComplianceFrameworksInNamespaceMock()),
+            ],
           ],
-        ],
+        });
+        await waitForPromises();
       });
 
-      await waitForPromises();
-      expect(wrapper.exists()).toBe(true);
+      it('renders the filters bar', () => {
+        expect(wrapper.exists()).toBe(true);
+      });
     });
 
-    it('does not show the group-by dropdown when withGroupBy is false', async () => {
-      createComponent({
-        props: { withGroupBy: false },
-        requestHandlers: [
-          [
-            complianceFrameworksInGroupQuery,
-            jest.fn().mockResolvedValue(createComplianceFrameworksInNamespaceMock()),
+    describe('when withGroupBy is false', () => {
+      beforeEach(async () => {
+        createComponent({
+          props: { withGroupBy: false },
+          requestHandlers: [
+            [
+              complianceFrameworksInGroupQuery,
+              jest.fn().mockResolvedValue(createComplianceFrameworksInNamespaceMock()),
+            ],
           ],
-        ],
+        });
+        await waitForPromises();
       });
 
-      await waitForPromises();
-      expect(findDropdownLabel().exists()).toBe(false);
+      it('does not show the group-by dropdown', () => {
+        expect(findDropdownLabel().exists()).toBe(false);
+      });
     });
 
-    it('shows the group-by dropdown when withGroupBy is true', async () => {
-      createComponent({
-        props: { withGroupBy: true },
-        requestHandlers: [
-          [
-            complianceFrameworksInGroupQuery,
-            jest.fn().mockResolvedValue(createComplianceFrameworksInNamespaceMock()),
+    describe('when withGroupBy is true', () => {
+      beforeEach(async () => {
+        createComponent({
+          props: { withGroupBy: true },
+          requestHandlers: [
+            [
+              complianceFrameworksInGroupQuery,
+              jest.fn().mockResolvedValue(createComplianceFrameworksInNamespaceMock()),
+            ],
           ],
-        ],
+        });
+        await waitForPromises();
       });
 
-      await waitForPromises();
-      expect(findDropdownLabel().exists()).toBe(true);
+      it('shows the group-by dropdown', () => {
+        expect(findDropdownLabel().exists()).toBe(true);
+      });
     });
   });
 
@@ -188,35 +204,43 @@ describe('FiltersBar', () => {
         .mockResolvedValue(createComplianceFrameworksInNamespaceMock());
     });
 
-    it('computes dropdownItems without projects when withProjects is false', async () => {
-      createComponent({
-        props: { withProjects: false, withGroupBy: true },
-        requestHandlers: [[complianceFrameworksInGroupQuery, complianceFrameworksHandler]],
+    describe('when withProjects is false', () => {
+      let projectsItem;
+
+      beforeEach(async () => {
+        createComponent({
+          props: { withProjects: false, withGroupBy: true },
+          requestHandlers: [[complianceFrameworksInGroupQuery, complianceFrameworksHandler]],
+        });
+        await waitForPromises();
+        projectsItem = findDisclosureDropdown()
+          .props('items')
+          .find((item) => item.value === GROUP_BY.PROJECTS);
       });
 
-      await waitForPromises();
-
-      const projectsItem = findDisclosureDropdown()
-        .props('items')
-        .find((item) => item.value === GROUP_BY.PROJECTS);
-
-      expect(projectsItem).toBeUndefined();
+      it('computes dropdownItems without projects', () => {
+        expect(projectsItem).toBeUndefined();
+      });
     });
 
-    it('computes dropdownItems with projects when withProjects is true', async () => {
-      createComponent({
-        props: { withProjects: true, withGroupBy: true },
-        requestHandlers: [[complianceFrameworksInGroupQuery, complianceFrameworksHandler]],
-        mountFn: mountExtended,
+    describe('when withProjects is true', () => {
+      let projectsItem;
+
+      beforeEach(async () => {
+        createComponent({
+          props: { withProjects: true, withGroupBy: true },
+          requestHandlers: [[complianceFrameworksInGroupQuery, complianceFrameworksHandler]],
+          mountFn: mountExtended,
+        });
+        await waitForPromises();
+        projectsItem = findDisclosureDropdown()
+          .props('items')
+          .find((item) => item.value === GROUP_BY.PROJECTS);
       });
 
-      await waitForPromises();
-
-      const projectsItem = findDisclosureDropdown()
-        .props('items')
-        .find((item) => item.value === GROUP_BY.PROJECTS);
-
-      expect(projectsItem).toBeDefined();
+      it('computes dropdownItems with projects', () => {
+        expect(projectsItem).toBeDefined();
+      });
     });
 
     it('correctly filters tokens based on groupBy prop', async () => {
@@ -246,75 +270,88 @@ describe('FiltersBar', () => {
         .mockResolvedValue(createComplianceFrameworksInNamespaceMock());
     });
 
-    it('emits update:groupBy when a group is selected', async () => {
-      createComponent({
-        props: { withGroupBy: true },
-        requestHandlers: [[complianceFrameworksInGroupQuery, complianceFrameworksHandler]],
+    describe('when a group is selected', () => {
+      beforeEach(async () => {
+        createComponent({
+          props: { withGroupBy: true },
+          requestHandlers: [[complianceFrameworksInGroupQuery, complianceFrameworksHandler]],
+        });
+        await waitForPromises();
+        findDisclosureDropdown().vm.$emit('action', { value: GROUP_BY.REQUIREMENTS });
       });
 
-      await waitForPromises();
-      findDisclosureDropdown().vm.$emit('action', { value: GROUP_BY.REQUIREMENTS });
-
-      expect(wrapper.emitted('update:groupBy')[0]).toEqual([GROUP_BY.REQUIREMENTS]);
+      it('emits `update:group-by`', () => {
+        expect(wrapper.emitted('update:group-by')[0]).toEqual([GROUP_BY.REQUIREMENTS]);
+      });
     });
 
-    it('emits update:filters when filters are submitted', async () => {
-      createComponent({
-        requestHandlers: [[complianceFrameworksInGroupQuery, complianceFrameworksHandler]],
+    describe('when filters are submitted', () => {
+      beforeEach(async () => {
+        createComponent({
+          requestHandlers: [[complianceFrameworksInGroupQuery, complianceFrameworksHandler]],
+        });
+        await waitForPromises();
+        const filterValue = [{ type: FILTERS[GROUP_BY.REQUIREMENTS], value: { data: 'req-1' } }];
+        findFilteredSearch().vm.$emit('submit', filterValue);
       });
 
-      await waitForPromises();
-
-      const filterValue = [{ type: FILTERS[GROUP_BY.REQUIREMENTS], value: { data: 'req-1' } }];
-
-      findFilteredSearch().vm.$emit('submit', filterValue);
-
-      expect(wrapper.emitted('update:filters')[0]).toEqual([
-        { [FILTERS[GROUP_BY.REQUIREMENTS]]: 'req-1' },
-      ]);
+      it('emits update:filters', () => {
+        expect(wrapper.emitted('update:filters')[0]).toEqual([
+          { [FILTERS[GROUP_BY.REQUIREMENTS]]: 'req-1' },
+        ]);
+      });
     });
 
-    it('emits empty object when filters are cleared', async () => {
-      createComponent({
-        requestHandlers: [[complianceFrameworksInGroupQuery, complianceFrameworksHandler]],
+    describe('when filters are cleared', () => {
+      beforeEach(async () => {
+        createComponent({
+          requestHandlers: [[complianceFrameworksInGroupQuery, complianceFrameworksHandler]],
+        });
+        await waitForPromises();
+        findFilteredSearch().vm.$emit('clear');
       });
 
-      await waitForPromises();
-      findFilteredSearch().vm.$emit('clear');
-
-      expect(wrapper.emitted('update:filters')[0]).toEqual([{}]);
+      it('emits empty object', () => {
+        expect(wrapper.emitted('update:filters')[0]).toEqual([{}]);
+      });
     });
 
-    it('emits load event when frameworks are loaded', async () => {
-      createComponent({
-        requestHandlers: [[complianceFrameworksInGroupQuery, complianceFrameworksHandler]],
+    describe('when frameworks are loaded', () => {
+      beforeEach(async () => {
+        createComponent({
+          requestHandlers: [[complianceFrameworksInGroupQuery, complianceFrameworksHandler]],
+        });
+        await waitForPromises();
       });
 
-      await waitForPromises();
-
-      expect(wrapper.emitted('load')).toBeDefined();
+      it('emits load event', () => {
+        expect(wrapper.emitted('load')).toBeDefined();
+      });
     });
 
-    it('filters selectedTokens when groupBy changes', async () => {
-      createComponent({
-        props: { groupBy: GROUP_BY.FRAMEWORKS, withGroupBy: true },
-        requestHandlers: [[complianceFrameworksInGroupQuery, complianceFrameworksHandler]],
+    describe('when groupBy changes', () => {
+      let lastEmit;
+
+      beforeEach(async () => {
+        createComponent({
+          props: { groupBy: GROUP_BY.FRAMEWORKS, withGroupBy: true },
+          requestHandlers: [[complianceFrameworksInGroupQuery, complianceFrameworksHandler]],
+        });
+        await waitForPromises();
+        const filterValue = [
+          { type: FILTERS[GROUP_BY.REQUIREMENTS], value: { data: 'req-1' } },
+          { type: FILTERS[GROUP_BY.PROJECTS], value: { data: 'project-1' } },
+        ];
+        findFilteredSearch().vm.$emit('submit', filterValue);
+        findDisclosureDropdown().vm.$emit('action', { value: GROUP_BY.REQUIREMENTS });
+        await nextTick();
+        lastEmit = wrapper.emitted('update:filters').pop();
       });
 
-      await waitForPromises();
-
-      const filterValue = [
-        { type: FILTERS[GROUP_BY.REQUIREMENTS], value: { data: 'req-1' } },
-        { type: FILTERS[GROUP_BY.PROJECTS], value: { data: 'project-1' } },
-      ];
-
-      findFilteredSearch().vm.$emit('submit', filterValue);
-      findDisclosureDropdown().vm.$emit('action', { value: GROUP_BY.REQUIREMENTS });
-      await nextTick();
-
-      const lastEmit = wrapper.emitted('update:filters').pop();
-      expect(lastEmit[0]).toEqual({
-        [FILTERS[GROUP_BY.PROJECTS]]: 'project-1',
+      it('filters selectedTokens', () => {
+        expect(lastEmit[0]).toEqual({
+          [FILTERS[GROUP_BY.PROJECTS]]: 'project-1',
+        });
       });
     });
   });

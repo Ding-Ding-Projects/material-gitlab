@@ -7,9 +7,9 @@ RSpec.describe Analytics::CycleAnalytics::Stages::ListService, feature_category:
   let_it_be_with_refind(:value_stream) { create(:cycle_analytics_value_stream, namespace: group) }
   let_it_be(:user) { create(:user, reporter_of: group) }
 
-  let(:stages) { subject.payload[:stages] }
+  let(:stages) { execute.payload[:stages] }
 
-  subject { described_class.new(parent: group, current_user: user, params: { value_stream: value_stream }).execute }
+  subject(:execute) { described_class.new(parent: group, current_user: user, params: { value_stream: value_stream }).execute }
 
   before do
     stub_licensed_features(cycle_analytics_for_groups: true)
@@ -21,8 +21,8 @@ RSpec.describe Analytics::CycleAnalytics::Stages::ListService, feature_category:
         group.add_member(user, :guest)
       end
 
-      it { expect(subject).to be_error }
-      it { expect(subject.http_status).to eq(:forbidden) }
+      it { expect(execute).to be_error }
+      it { expect(execute.http_status).to eq(:forbidden) }
     end
 
     context 'when license is missing' do
@@ -30,8 +30,8 @@ RSpec.describe Analytics::CycleAnalytics::Stages::ListService, feature_category:
         stub_licensed_features(cycle_analytics_for_groups: false)
       end
 
-      it { expect(subject).to be_error }
-      it { expect(subject.http_status).to eq(:forbidden) }
+      it { expect(execute).to be_error }
+      it { expect(execute.http_status).to eq(:forbidden) }
     end
   end
 
@@ -44,7 +44,7 @@ RSpec.describe Analytics::CycleAnalytics::Stages::ListService, feature_category:
   end
 
   it 'does not persist the value stream record' do
-    expect { subject }.not_to change { Analytics::CycleAnalytics::ValueStream.count }
+    expect { execute }.not_to change { Analytics::CycleAnalytics::ValueStream.count }
   end
 
   context 'when there are persisted stages' do
@@ -62,7 +62,7 @@ RSpec.describe Analytics::CycleAnalytics::Stages::ListService, feature_category:
     let_it_be(:stage1) { create(:cycle_analytics_stage, namespace: group, relative_position: 1, value_stream: value_stream) }
     let_it_be(:stage2) { create(:cycle_analytics_stage, namespace: group, relative_position: 1, value_stream: value_stream_2) }
 
-    subject { described_class.new(parent: group, current_user: user, params: { value_stream_ids: [value_stream.id, value_stream_2.id] }).execute }
+    subject(:execute) { described_class.new(parent: group, current_user: user, params: { value_stream_ids: [value_stream.id, value_stream_2.id] }).execute }
 
     it 'returns stages filtered by value streams' do
       expect(stages).to match_array([stage1, stage2])
@@ -71,7 +71,7 @@ RSpec.describe Analytics::CycleAnalytics::Stages::ListService, feature_category:
     context 'when filtering stage ids' do
       let(:stage_ids) { [stage1.id] }
 
-      subject { described_class.new(parent: group, current_user: user, params: { value_stream_ids: [value_stream.id], stage_ids: [stage1.id] }).execute.payload[:stages] }
+      subject(:filtered_stages) { described_class.new(parent: group, current_user: user, params: { value_stream_ids: [value_stream.id], stage_ids: [stage1.id] }).execute.payload[:stages] }
 
       it { is_expected.to eq([stage1]) }
 

@@ -1,7 +1,7 @@
 ---
 stage: none
 group: unassigned
-info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments-to-other-projects-and-subjects>.
+info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments-to-other-projects-and-subjects>.
 title: Metadata
 ---
 
@@ -18,7 +18,7 @@ belongs to, an information block, and the page title. For example:
 ---
 stage: Example Stage
 group: Example Group
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Example page title
 ---
 ```
@@ -65,7 +65,7 @@ Documents with no clear group owner are considered _unassigned_ and get this met
 ---
 stage: none
 group: unassigned
-info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments-to-other-projects-and-subjects>.
+info: For assistance with this Style Guide page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments-to-other-projects-and-subjects>.
 title: Example page title
 ---
 ```
@@ -87,7 +87,7 @@ The `description` tag:
 - Is used to populate text on the documentation home page.
 - Is shown in social media previews.
 - Can be used in search result snippets.
-- Is shown when the page is included in a [`cards` shortcode](styleguide/_index.md#cards).
+- Is shown when the page is included in a [`cards` shortcode](styleguide/shortcodes.md#cards).
 
 For the top-level pages, like **Use GitLab** and one level underneath,
 the description should be a short sentence that starts with an active verb.
@@ -171,7 +171,7 @@ You can use a Rake task to [update the `CODEOWNERS` file](#update-the-codeowners
 
 ### Update the `CODEOWNERS` file
 
-When groups or [TW assignments](https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments)
+When groups or [TW assignments](https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments)
 change, you must update the `CODEOWNERS` file. To do this, you run the `codeowners.rake` Rake task.
 
 This task:

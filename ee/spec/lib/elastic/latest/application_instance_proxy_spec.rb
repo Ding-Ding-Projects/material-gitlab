@@ -11,7 +11,7 @@ RSpec.describe Elastic::Latest::ApplicationInstanceProxy, feature_category: :glo
   subject(:proxy) { included_class.new(target) }
 
   describe '#es_parent' do
-    let(:target) { create(:merge_request) }
+    let(:target) { create(:merge_request, :skip_diff_creation) }
 
     it 'includes project id' do
       expect(proxy.es_parent).to eq("project_#{target.project.id}")

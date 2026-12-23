@@ -152,24 +152,28 @@ describe('ApproverSelect', () => {
       expect(wrapper.findComponent(GroupSelect).props('state')).toBe(false);
     });
 
-    it('does not render component error state when errors are not for approvers type', () => {
-      createComponent({
-        propsData: {
-          selectedType: GROUP_TYPE,
-          errors: [
-            {
-              index: 0,
-              field: 'not_approvers',
-            },
-            {
-              index: 1,
-              field: 'not_approvers',
-            },
-          ],
-        },
+    describe('when errors are not for approvers type', () => {
+      beforeEach(() => {
+        createComponent({
+          propsData: {
+            selectedType: GROUP_TYPE,
+            errors: [
+              {
+                index: 0,
+                field: 'not_approvers',
+              },
+              {
+                index: 1,
+                field: 'not_approvers',
+              },
+            ],
+          },
+        });
       });
 
-      expect(wrapper.findComponent(GroupSelect).props('state')).toBe(true);
+      it('does not render component error state', () => {
+        expect(wrapper.findComponent(GroupSelect).props('state')).toBe(true);
+      });
     });
   });
 });

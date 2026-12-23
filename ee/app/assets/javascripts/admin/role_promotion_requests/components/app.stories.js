@@ -11,7 +11,7 @@ import processUserLicenseSeatRequestMutation from '../graphql/process_user_licen
 import RolePromotionRequestsApp from './app.vue';
 
 const meta = {
-  title: 'ee/admin/role_promotion_requests/app',
+  title: 'ee/admin/role_promotion_requests/components/app',
   component: RolePromotionRequestsApp,
 };
 
@@ -77,16 +77,6 @@ export const LoadingState = {
   },
 };
 LoadingState.parameters = {
-  a11y: {
-    config: {
-      rules: [
-        {
-          id: 'color-contrast',
-          enabled: false,
-        },
-      ],
-    },
-  },
   docs: {
     description: {
       story:

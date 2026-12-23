@@ -20,9 +20,13 @@ RSpec.describe Security::AnalyzersStatus::ProcessDeletedEventsWorker, feature_ca
   subject(:use_event) { consume_event(subscriber: described_class, event: event) }
 
   context 'when the project exists' do
-    it 'calls the RecalculateService with the project' do
+    it 'deletes the project statuses and schedules the namespace recalculation', :aggregate_failures do
       expect(::Security::AnalyzerProjectStatus).to receive_message_chain(:by_projects, :delete_all)
-      expect(Security::AnalyzerNamespaceStatuses::RecalculateService).to receive(:execute).with(group)
+      expect(Security::AnalyzerNamespaceStatuses::RecalculateWorker)
+        .to receive(:perform_in).with(
+          Security::AnalyzerNamespaceStatuses::RecalculateWorker::RECALCULATE_DELAY, group.id
+        )
+      expect(Security::AnalyzerNamespaceStatuses::RecalculateService).not_to receive(:execute)
 
       use_event
     end
@@ -34,9 +38,9 @@ RSpec.describe Security::AnalyzersStatus::ProcessDeletedEventsWorker, feature_ca
       allow(Group).to receive(:find_by_id).and_return(nil)
     end
 
-    it 'does not call the RecalculateService' do
+    it 'does not schedule the namespace recalculation', :aggregate_failures do
       expect(::Security::AnalyzerProjectStatus).not_to receive(:by_projects)
-      expect(Security::AnalyzerNamespaceStatuses::RecalculateService).not_to receive(:execute)
+      expect(Security::AnalyzerNamespaceStatuses::RecalculateWorker).not_to receive(:perform_in)
 
       use_event
     end

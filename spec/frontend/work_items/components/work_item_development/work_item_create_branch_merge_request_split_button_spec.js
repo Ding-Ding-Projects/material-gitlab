@@ -36,6 +36,8 @@ describe('WorkItemCreateBranchMergeRequestSplitButton', () => {
         workItemIid: '100',
         projectId: 'gid://gitlab/Project/7',
         isConfidentialWorkItem: false,
+        canCreateBranch: true,
+        suggestedBranchName: '100-suggested-branch',
         ...props,
       },
     });
@@ -53,37 +55,45 @@ describe('WorkItemCreateBranchMergeRequestSplitButton', () => {
 
       expect(findButtonGroup().exists()).toBe(true);
       expect(findDropdown().exists()).toBe(true);
+      expect(findCreateModal().props('suggestedBranchName')).toBe('100-suggested-branch');
     });
 
-    it('shows loading indicator till the permission call is made', () => {
-      wrapper = createComponent();
+    it('shows a loading button while the branch permission is loading', async () => {
+      wrapper = createComponent({
+        props: { canCreateBranch: false, canCreateBranchLoading: true },
+      });
+      await waitForPromises();
 
-      expect(findMainButton().text()).toBe('Create branch');
       expect(findMainButton().props('loading')).toBe(true);
     });
 
     it('renders the main merge request button with correct text', async () => {
       wrapper = createComponent();
-      findCreateModal().vm.$emit('fetched-permissions', true);
       await waitForPromises();
 
       expect(findMainButton().text()).toBe('Create merge request');
       expect(findMainButton().attributes('icon')).toBe('merge-request');
     });
 
-    it('renders the main button with correct text when a confidential work item', async () => {
-      wrapper = createComponent({ props: { isConfidentialWorkItem: true } });
-      findCreateModal().vm.$emit('fetched-permissions', true);
-      await waitForPromises();
+    describe('when a confidential work item', () => {
+      beforeEach(async () => {
+        wrapper = createComponent({ props: { isConfidentialWorkItem: true } });
+        await waitForPromises();
+      });
 
-      expect(findMainButton().text()).toBe('Create merge request');
+      it('renders the main button with correct text', () => {
+        expect(findMainButton().text()).toBe('Create merge request');
+      });
     });
 
-    it('hides the button when the user does not have permission to create merge requests', async () => {
-      wrapper = createComponent();
-      await findCreateModal().vm.$emit('fetched-permissions', false);
+    describe('when the user does not have permission to create merge requests', () => {
+      beforeEach(() => {
+        wrapper = createComponent({ props: { canCreateBranch: false } });
+      });
 
-      expect(findButtonGroup().exists()).toBe(false);
+      it('hides the button', () => {
+        expect(findButtonGroup().exists()).toBe(false);
+      });
     });
   });
 

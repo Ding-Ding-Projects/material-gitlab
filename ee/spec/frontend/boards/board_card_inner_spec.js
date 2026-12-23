@@ -94,6 +94,7 @@ describe('Board card component', () => {
       assignees: [],
       referencePath: '#1',
       webUrl: '/test/1',
+      webPath: '/test/1',
       weight: 1,
       blocked: true,
       blockedByCount: 2,
@@ -136,10 +137,14 @@ describe('Board card component', () => {
       expect(wrapper.findComponent(GlLabel).props('title')).toContain(title);
     });
 
-    it('shows no labels when the isShowingLabels is false', () => {
-      createComponent({ isShowingLabels: false });
+    describe('when the isShowingLabels is false', () => {
+      beforeEach(() => {
+        createComponent({ isShowingLabels: false });
+      });
 
-      expect(wrapper.findAll('.board-card-labels')).toHaveLength(0);
+      it('shows no labels', () => {
+        expect(wrapper.findAll('.board-card-labels')).toHaveLength(0);
+      });
     });
   });
 
@@ -291,22 +296,26 @@ describe('Board card component', () => {
       expect(findEpicBadgeProgress().text()).toBe('67%');
     });
 
-    it('does not render progress when weight is zero', () => {
-      createComponent({
-        props: {
-          item: {
-            ...issue,
-            descendantCounts: {
-              ...descendantCounts,
-              openedIssues: 1,
+    describe('when weight is zero', () => {
+      beforeEach(() => {
+        createComponent({
+          props: {
+            item: {
+              ...issue,
+              descendantCounts: {
+                ...descendantCounts,
+                openedIssues: 1,
+              },
+              descendantWeightSum,
             },
-            descendantWeightSum,
           },
-        },
-        isEpicBoard: true,
+          isEpicBoard: true,
+        });
       });
 
-      expect(findEpicBadgeProgress().exists()).toBe(false);
+      it('does not render progress', () => {
+        expect(findEpicBadgeProgress().exists()).toBe(false);
+      });
     });
 
     it('renders the popover with the correct data', () => {

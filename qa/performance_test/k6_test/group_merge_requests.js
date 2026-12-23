@@ -1,5 +1,6 @@
 import http from 'k6/http';
 import { check, sleep } from 'k6';
+import { API_VERSION, findGroup, setupContext } from './lib/setup_helpers.mjs';
 
 export const TTFB_THRESHOLD = 25;
 export const RPS_THRESHOLD = 2;
@@ -12,32 +13,9 @@ export const WARMUP_TEST_DURATION = '10s';
 let API_URL;
 
 export function setup() {
-  const baseUrl = __ENV.GITLAB_URL || `http://gitlab.${__ENV.AI_GATEWAY_IP}.nip.io`;
-  const token = __ENV.GITLAB_QA_ADMIN_ACCESS_TOKEN || '';
-  const groupName = 'Test Seed Group';
-  const apiVersion = 'v4';
-
-  // Search for the group by name
-  const searchUrl = `${baseUrl}/api/v4/groups?search=${encodeURIComponent(groupName)}`;
-  const params = {
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-    },
-  };
-
-  const res = http.get(searchUrl, params);
-
-  if (res.status === 200) {
-    const groups = JSON.parse(res.body);
-    const targetGroup = groups.find((group) => group.name === groupName);
-
-    if (targetGroup) {
-      const apiUrl = `${apiVersion}/groups/${targetGroup.id}/merge_requests`;
-      return { apiUrl };
-    }
-  }
-  const apiUrl = `${apiVersion}/groups/1/merge_requests`; // Fallback to default
+  const ctx = setupContext();
+  const groupId = findGroup(ctx);
+  const apiUrl = `${API_VERSION}/groups/${groupId}/merge_requests`;
   return { apiUrl };
 }
 
@@ -69,7 +47,7 @@ export const options = {
 
 export default function groupMergeRequestsTest(data) {
   const baseUrl = __ENV.GITLAB_URL || `http://gitlab.${__ENV.AI_GATEWAY_IP}.nip.io`;
-  const token = __ENV.GITLAB_QA_ADMIN_ACCESS_TOKEN || '';
+  const token = __ENV.CAPRONI_ADMIN_ACCESS_TOKEN || '';
   API_URL = data.apiUrl;
 
   const url = `${baseUrl}/api/${API_URL}`;

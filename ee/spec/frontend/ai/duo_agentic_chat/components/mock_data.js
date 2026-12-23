@@ -17,6 +17,8 @@ export const MOCK_AI_CHAT_AVAILABLE_MODELS_RESPONSE = {
           modelProvider: 'Anthropic',
           modelDescription: 'Fast, cost-effective responses.',
           costIndicator: '$$$',
+          requiresPaidCredits: false,
+          effortLevels: ['low', 'medium', 'high'],
         },
         {
           name: 'Claude Sonnet 3.5',
@@ -24,6 +26,8 @@ export const MOCK_AI_CHAT_AVAILABLE_MODELS_RESPONSE = {
           modelProvider: 'Anthropic',
           modelDescription: 'Fast, cost-effective responses.',
           costIndicator: '$$',
+          requiresPaidCredits: false,
+          effortLevels: [],
         },
       ],
       pinnedModel: null,
@@ -39,20 +43,30 @@ export const MOCK_GITLAB_DEFAULT_MODEL_ITEM = {
   costIndicator: '$$$',
 };
 
-export const MOCK_MODEL_LIST_ITEMS = [
+// Item shape produced by the ChatModelSelector availableModels mapping when the
+// new_model_selection feature flag is enabled.
+export const MOCK_NEW_MODEL_SELECTION_LIST_ITEMS = [
   {
-    text: 'Claude Sonnet 4.0 - Default',
+    text: 'Claude Sonnet 4.0',
     value: GITLAB_DEFAULT_MODEL,
+    ref: 'claude_sonnet_4_20250514',
+    isDefault: true,
     provider: 'Anthropic',
     description: 'Fast, cost-effective responses.',
     costIndicator: '$$$',
+    requiresPaidCredits: false,
+    effortLevels: ['low', 'medium', 'high'],
   },
   {
     text: 'Claude Sonnet 3.5',
     value: 'claude_3_5_sonnet_20240620',
+    ref: 'claude_3_5_sonnet_20240620',
+    isDefault: false,
     provider: 'Anthropic',
     description: 'Fast, cost-effective responses.',
     costIndicator: '$$',
+    requiresPaidCredits: false,
+    effortLevels: [],
   },
 ];
 
@@ -132,29 +146,29 @@ export const MOCK_FOUNDATIONAL_CHAT_AGENTS_RESPONSE = {
   },
 };
 
-export const MOCK_FETCHED_FOUNDATIONAL_AGENT = {
-  ...DUO_FOUNDATIONAL_AGENT_MOCK,
-  text: DUO_FOUNDATIONAL_AGENT_MOCK.name,
-  foundational: true,
-};
-
 export const MOCK_FLOW_AGENT_CONFIG = 'components:\n  - name: test\n    type: agent';
 export const MOCK_FLOW_CONFIG_RESPONSE = {
   data: { aiCatalogAgentFlowConfig: MOCK_FLOW_AGENT_CONFIG },
 };
 
-const buildCheckpointResponse = (duoMessages, status = 'RUNNING') => ({
+const buildCheckpointResponse = (duoMessages, status = 'RUNNING', title = 'fix_pipeline/v1') => ({
   data: {
     duoWorkflowWorkflows: {
       nodes: [
         {
           id: 'gid://gitlab/Ai::DuoWorkflows::Workflow/326',
           status,
+          title,
           aiCatalogItemVersionId: null,
+          aiCatalogItem: null,
           workflowDefinition: 'fix_pipeline/v1',
           archived: false,
           stalled: false,
           webSearchEnabled: false,
+          fileAttachmentsAllowed: false,
+          modelMetadataName: null,
+          project: null,
+          namespace: null,
           latestCheckpoint: {
             workflowGoal: 'Test goal',
             workflowStatus: status,
@@ -188,6 +202,9 @@ export const MOCK_LATEST_CHECKPOINT_WITH_TODO = buildCheckpointResponse([
     messageId: 'msg-1',
     role: 'assistant',
     additionalContext: null,
+    threadTs: null,
+    parentTs: null,
+    alternativeCount: null,
   },
 ]);
 
@@ -203,10 +220,19 @@ const READ_FILE_MESSAGES = [
     messageId: 'msg-2',
     role: 'assistant',
     additionalContext: null,
+    threadTs: null,
+    parentTs: null,
+    alternativeCount: null,
   },
 ];
 
 export const MOCK_LATEST_CHECKPOINT = buildCheckpointResponse(READ_FILE_MESSAGES);
+
+export const MOCK_LATEST_CHECKPOINT_WITH_GENERATED_TITLE = buildCheckpointResponse(
+  READ_FILE_MESSAGES,
+  'RUNNING',
+  'Fix flaky pipeline spec',
+);
 
 export const MOCK_LATEST_CHECKPOINT_FINISHED = buildCheckpointResponse(
   READ_FILE_MESSAGES,
@@ -236,6 +262,9 @@ export const MOCK_LATEST_CHECKPOINT_FINISHED_WITH_TODO = buildCheckpointResponse
       messageId: 'msg-3',
       role: 'assistant',
       additionalContext: null,
+      threadTs: null,
+      parentTs: null,
+      alternativeCount: null,
     },
   ],
   'FINISHED',

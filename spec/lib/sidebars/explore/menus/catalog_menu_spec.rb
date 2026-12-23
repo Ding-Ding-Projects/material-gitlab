@@ -8,21 +8,21 @@ RSpec.describe Sidebars::Explore::Menus::CatalogMenu, feature_category: :navigat
 
   let(:context) { Sidebars::Context.new(current_user: current_user, container: user) }
 
-  subject { described_class.new(context) }
+  subject(:menu) { described_class.new(context) }
 
   it 'renders' do
-    expect(subject.render?).to be(true)
+    expect(menu.render?).to be(true)
   end
 
   it 'renders the correct link' do
-    expect(subject.link).to match "explore/catalog"
+    expect(menu.link).to match "explore/catalog"
   end
 
   it 'renders the correct title' do
-    expect(subject.title).to eq "CI/CD Catalog"
+    expect(menu.title).to eq "CI/CD Catalog"
   end
 
   it 'renders the correct icon' do
-    expect(subject.sprite_icon).to eq "catalog-checkmark"
+    expect(menu.sprite_icon).to eq "catalog-checkmark"
   end
 end

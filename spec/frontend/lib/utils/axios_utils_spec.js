@@ -2,7 +2,8 @@
 
 import AxiosMockAdapter from 'axios-mock-adapter';
 
-import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '~/lib/utils/http_status';
+import { HTTP_STATUS_INTERNAL_SERVER_ERROR, HTTP_STATUS_OK } from '@gitlab/frontend-utils';
+import { clearPageSingleton } from '~/lib/utils/page_singleton';
 import { defaultOrganization as currentOrganization } from 'jest/organizations/mock_data';
 
 describe('axios_utils', () => {
@@ -20,6 +21,7 @@ describe('axios_utils', () => {
 
   beforeEach(() => {
     jest.resetModules();
+    clearPageSingleton('axios_setup');
   });
 
   afterEach(() => {
@@ -38,12 +40,32 @@ describe('axios_utils', () => {
         await setup();
       });
 
-      it('adds X-GitLab-Organization-ID header', async () => {
+      it('adds X-GitLab-Organization-ID header to same-origin requests', async () => {
         await axios.get('/ok');
 
-        expect(mock.history.get[0].headers['X-GitLab-Organization-ID']).toBe(
-          currentOrganization.id,
+        expect(String(mock.history.get[0].headers['X-GitLab-Organization-ID'])).toBe(
+          String(currentOrganization.id),
         );
+      });
+
+      it('does not add X-GitLab-Organization-ID header to cross-origin requests', async () => {
+        mock.onAny('https://other.example.com/ok').reply(HTTP_STATUS_OK);
+
+        await axios.get('https://other.example.com/ok');
+
+        expect(mock.history.get[0].headers['X-GitLab-Organization-ID']).toBe(undefined);
+      });
+
+      describe('when baseURL is cross-origin', () => {
+        beforeEach(async () => {
+          mock.onAny('https://other.example.com/ok').reply(HTTP_STATUS_OK);
+
+          await axios.get('/ok', { baseURL: 'https://other.example.com' });
+        });
+
+        it('does not add X-GitLab-Organization-ID header', () => {
+          expect(mock.history.get[0].headers['X-GitLab-Organization-ID']).toBe(undefined);
+        });
       });
     });
 
@@ -54,6 +76,75 @@ describe('axios_utils', () => {
         await axios.get('/ok');
 
         expect(mock.history.get[0].headers['X-GitLab-Organization-ID']).toBe(undefined);
+      });
+    });
+
+    describe('client identity', () => {
+      beforeEach(async () => {
+        await setup();
+        mock.onAny('https://other.example.com/ok').reply(HTTP_STATUS_OK);
+      });
+
+      it('adds the client type header to same-origin requests', async () => {
+        await axios.get('/ok');
+
+        expect(mock.history.get[0].headers['X-GitLab-Client-Type']).toBe('browser');
+      });
+
+      it('does not add the client type header to cross-origin requests', async () => {
+        await axios.get('https://other.example.com/ok');
+
+        expect(mock.history.get[0].headers['X-GitLab-Client-Type']).toBe(undefined);
+      });
+    });
+  });
+
+  describe('background request header', () => {
+    let userActivity;
+
+    const getBackgroundHeader = async (url, config) => {
+      mock.onGet(url).reply(HTTP_STATUS_OK);
+      await axios.get(url, config);
+
+      return mock.history.get[0].headers[userActivity.BACKGROUND_REQUEST_HEADER];
+    };
+
+    beforeEach(async () => {
+      await setup();
+      userActivity = await import('~/lib/utils/user_activity');
+    });
+
+    it('is not added while the user is active', async () => {
+      userActivity.setLastActivityAtForTestsOnly(performance.now());
+
+      expect(await getBackgroundHeader('/ok')).toBeUndefined();
+    });
+
+    describe('when the user is idle', () => {
+      beforeEach(() => {
+        userActivity.setLastActivityAtForTestsOnly(
+          performance.now() - userActivity.IDLE_THRESHOLD_MS,
+        );
+      });
+
+      it('is added to same-origin requests', async () => {
+        expect(await getBackgroundHeader('/ok')).toBe('1');
+      });
+
+      it('is not added to cross-origin requests', async () => {
+        expect(await getBackgroundHeader('https://other.example.com/ok')).toBeUndefined();
+      });
+
+      describe('when baseURL is cross-origin', () => {
+        beforeEach(() => {
+          mock.onGet('https://other.example.com/ok').reply(HTTP_STATUS_OK);
+        });
+
+        it('is not added', async () => {
+          expect(
+            await getBackgroundHeader('/ok', { baseURL: 'https://other.example.com' }),
+          ).toBeUndefined();
+        });
       });
     });
   });

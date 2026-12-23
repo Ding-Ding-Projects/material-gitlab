@@ -56,9 +56,14 @@ describe('Board Card Move to position', () => {
         expect(findMoveToPositionDropdown().props('icon')).toBe('ellipsis_v');
       });
 
-      it('is opened on the click of vertical ellipsis and has 2 dropdown items when number of list items < 10', () => {
-        findMoveToPositionDropdown().vm.$emit('shown');
-        expect(findDropdownItems()).toHaveLength(dropdownOptions.length);
+      describe('when number of list items < 10', () => {
+        beforeEach(() => {
+          findMoveToPositionDropdown().vm.$emit('shown');
+        });
+
+        it('is opened on the click of vertical ellipsis and has 2 dropdown items', () => {
+          expect(findDropdownItems()).toHaveLength(dropdownOptions.length);
+        });
       });
     });
 

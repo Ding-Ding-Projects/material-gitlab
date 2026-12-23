@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Usage::Metrics::Instrumentations::CountUsersDeploymentApprovals do
+RSpec.describe Gitlab::Usage::Metrics::Instrumentations::CountUsersDeploymentApprovals, feature_category: :continuous_delivery do
   let_it_be(:user) { create(:user) }
   let_it_be(:deployment_approval) { create(:deployment_approval, user: user) }
   let_it_be(:deployment_approval2) { create(:deployment_approval, user: user) }

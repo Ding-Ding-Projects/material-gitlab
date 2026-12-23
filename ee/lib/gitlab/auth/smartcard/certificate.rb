@@ -61,7 +61,7 @@ module Gitlab
               san_extension.email_identity
             else
               # rubocop:disable Gitlab/NoCodeCoverageComment -- this path is also covered in tests, but rspec:undercoverage job keeps failing
-              # :nocov:
+              # simplecov:disable
               begin
                 cert_subject = OpenSSL::X509::Name.parse(subject)
                 email_rdn = cert_subject.to_a.find { |rdn| rdn[0] == 'emailAddress' }
@@ -69,7 +69,7 @@ module Gitlab
               rescue OpenSSL::X509::NameError
                 nil
               end
-              # :nocov:
+              # simplecov:enable
               # rubocop:enable Gitlab/NoCodeCoverageComment
             end
           end

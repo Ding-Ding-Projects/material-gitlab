@@ -15,10 +15,7 @@ RSpec.describe VirtualRegistries::Upstreams::Remote::CheckService, :aggregate_fa
 
     subject(:execute) { service.execute }
 
-    # CheckService now validates every upstream URL via PinnedRequestBuilder at
-    # request time. Default to the real UrlBlocker so SSRF prevention tests for
-    # localhost/loopback/link-local still work without explicit stubs; contexts
-    # that need deterministic blocking override with `.with(url, anything)`.
+    # Use the real UrlBlocker by default so address-blocking specs exercise request-time validation.
     before do
       allow(Gitlab::HTTP_V2::UrlBlocker).to receive(:validate_url_with_proxy!).and_call_original
     end
@@ -137,7 +134,7 @@ RSpec.describe VirtualRegistries::Upstreams::Remote::CheckService, :aggregate_fa
         context 'when redirect count exceeds maximum' do
           let(:max_redirects) { VirtualRegistries::Upstreams::Remote::RedirectHandler::MAX_REDIRECTS }
           let(:redirect_chain) do
-            (1..max_redirects + 1).map { |i| "https://redirect#{i}.example.com/path" }
+            (1..(max_redirects + 1)).map { |i| "https://redirect#{i}.example.com/path" }
           end
 
           before do
@@ -317,12 +314,7 @@ RSpec.describe VirtualRegistries::Upstreams::Remote::CheckService, :aggregate_fa
       end
 
       context 'when initial upstream URL is blocked at request time' do
-        # Mirrors the DNS rebinding TOCTOU for redirect targets, but on the
-        # initial request: the upstream URL passes the model's save-time
-        # validation, but by request time DNS has flipped to an internal IP and
-        # UrlBlocker rejects it. PinnedRequestBuilder must return nil so no
-        # HEAD request is dispatched to the rebinding target; the upstream is
-        # marked failed and lower-priority upstreams still get their chance.
+        # Save-time validation cannot guarantee the address is still allowed when the request runs.
         let(:expected_upstream) { upstream2 }
 
         before do

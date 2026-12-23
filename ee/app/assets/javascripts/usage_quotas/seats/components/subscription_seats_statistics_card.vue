@@ -54,7 +54,7 @@ export default {
       update: (data) => Boolean(data.subscription?.communityPlan),
       error: (error) => {
         const { networkError } = error;
-        networkError?.result?.errors.forEach(({ message }) => Sentry.captureException(message));
+        networkError?.result?.errors?.forEach(({ message }) => Sentry.captureException(message));
         Sentry.captureException(error);
       },
     },

@@ -4,13 +4,13 @@ import { componentNames } from 'ee/ci/reports/components/issue_body';
 import { TYPENAME_MERGE_REQUEST } from '~/graphql_shared/constants';
 import { convertToGraphQLId } from '~/graphql_shared/utils';
 import mergeRequestQueryVariablesMixin from '~/vue_merge_request_widget/mixins/merge_request_query_variables';
-import getStateSubscription from '~/vue_merge_request_widget/queries/get_state.subscription.graphql';
-import { DETAILED_MERGE_STATUS } from '~/vue_merge_request_widget/constants';
+import { MERGEABILITY_CHECK_MERGE_REQUEST_BLOCKED } from '~/vue_merge_request_widget/constants';
 import { STATUS_CLOSED, STATUS_MERGED } from '~/issues/constants';
 import { n__, sprintf } from '~/locale';
 import ReportSection from '~/ci/reports/components/report_section.vue';
 import { status as reportStatus } from '~/ci/reports/constants';
 import blockingMergeRequestsQuery from '../../queries/blocking_merge_requests.query.graphql';
+import blockingMergeRequestsStatusSubscription from '../../queries/blocking_merge_requests_status.subscription.graphql';
 
 export default {
   name: 'BlockingMergeRequestsReport',
@@ -18,7 +18,7 @@ export default {
     $subscribe: {
       // eslint-disable-next-line @gitlab/vue-no-undef-apollo-properties
       state: {
-        query: getStateSubscription,
+        query: blockingMergeRequestsStatusSubscription,
         skip() {
           return !this.mr?.id;
         },
@@ -28,10 +28,15 @@ export default {
           };
         },
         result({ data: { mergeRequestMergeStatusUpdated } }) {
-          if (
-            mergeRequestMergeStatusUpdated?.detailedMergeStatus ===
-            DETAILED_MERGE_STATUS.BLOCKED_STATUS
-          ) {
+          // TODO: Remove this null check. Subscriptions no longer start with a null payload.
+          // https://gitlab.com/gitlab-org/gitlab/-/work_items/629373
+          const isBlocked = mergeRequestMergeStatusUpdated?.mergeabilityChecks?.some(
+            (check) =>
+              check.identifier === MERGEABILITY_CHECK_MERGE_REQUEST_BLOCKED &&
+              check.status === 'FAILED',
+          );
+
+          if (isBlocked) {
             this.$apollo.queries.blockingMergeRequests.refetch();
           }
         },

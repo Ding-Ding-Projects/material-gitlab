@@ -19,18 +19,18 @@ RSpec.describe 'Merge request > User awards emoji', :js, feature_category: :code
     it 'adds award to merge request', :aggregate_failures do
       first('[data-testid="award-button"]').click
       wait_for_requests
-      expect(page).to have_selector('[data-testid="award-button"].selected')
-      expect(first('[data-testid="award-button"]')).to have_content '1'
+      expect(page).to have_css('[data-testid="award-button"].selected')
+      expect(first('[data-testid="award-button"]')).to have_text '1'
     end
 
     it 'removes award from merge request', :aggregate_failures do
       first('[data-testid="award-button"]').click
       wait_for_requests
-      expect(first('[data-testid="award-button"]')).to have_content '1'
+      expect(first('[data-testid="award-button"]')).to have_text '1'
 
       find('[data-testid="award-button"].selected').click
       wait_for_requests
-      expect(first('[data-testid="award-button"]')).to have_content '0'
+      expect(first('[data-testid="award-button"]')).to have_text '0'
     end
 
     it 'adds awards to note' do
@@ -45,14 +45,14 @@ RSpec.describe 'Merge request > User awards emoji', :js, feature_category: :code
 
       wait_for_requests
 
-      expect(page).to have_selector('.js-awards-block')
+      expect(page).to have_css('.js-awards-block')
     end
 
     describe 'the project is archived' do
       let(:project) { create(:project, :public, :repository, :archived) }
 
       it 'does not see award menu button' do
-        expect(page).not_to have_selector('.js-award-holder')
+        expect(page).to have_no_css('.js-award-holder')
       end
     end
   end
@@ -64,7 +64,7 @@ RSpec.describe 'Merge request > User awards emoji', :js, feature_category: :code
     end
 
     it 'does not see award menu button' do
-      expect(page).not_to have_selector('.js-award-holder')
+      expect(page).to have_no_css('.js-award-holder')
     end
   end
 end

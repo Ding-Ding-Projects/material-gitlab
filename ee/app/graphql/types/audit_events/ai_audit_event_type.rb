@@ -7,6 +7,10 @@
 #   - SessionArtifactType.audit_events: requires only :read_agent_artifacts on the
 #     parent group or project (via SessionArtifactsFinder#allowed?); it does not
 #     require :read_duo_workflow.
+#   - SessionType.audit_events: requires :read_agent_artifacts on the parent group
+#     or project (via Ai::Governance::Sessions::ClickHouseFinder#allowed?).
+#   - ProjectComplianceViolation.ai_audit_event: requires :read_compliance_violations_report
+#     (type) plus :read_agent_artifacts on the session's group or project.
 module Types
   module AuditEvents
     class AiAuditEventType < ::Types::BaseObject
@@ -24,7 +28,13 @@ module Types
         null: false, description: 'Timestamp of when the audit event was created.'
 
       field :workflow_id, GraphQL::Types::ID,
-        null: false, description: 'ID of the Duo Agent Platform session the event belongs to.'
+        null: true,
+        description: 'ID of the Duo Agent Platform session the event belongs to. ' \
+          'Null for events from external agents.'
+
+      field :session_id, ::Types::GlobalIDType[::Ai::Governance::Session],
+        null: true,
+        description: 'Global ID of the AI governance session the event belongs to.'
 
       field :ip_address, GraphQL::Types::String,
         null: true, description: 'IP address recorded for the audit event.'
@@ -43,6 +53,12 @@ module Types
         description: 'Human user on whose behalf the audit event was triggered, ' \
           'present only for composite-identity sessions where a service account ' \
           'acts on behalf of a human.'
+
+      field :compliance_violations, [::Types::ComplianceManagement::Projects::ComplianceViolationType],
+        null: true,
+        experiment: { milestone: '19.7' },
+        description: 'Compliance violations raised from the audit event. ' \
+          'Returns only the violations the current user can read.'
 
       # On the Postgres path the row's `cloud_event_id` is the canonical UUID
       # and `id` is the partition row id. On the ClickHouse path there is no
@@ -64,8 +80,17 @@ module Types
         Time.zone.parse(value.to_s)
       end
 
+      # ClickHouse stores a missing ID as 0.
       def workflow_id
-        hash_or_attr('workflow_id', :workflow_id)
+        value = hash_or_attr('workflow_id', :workflow_id)
+        value if value.to_i > 0
+      end
+
+      def session_id
+        value = hash_or_attr('ai_governance_session_id', :ai_governance_session_id)
+        return unless value.to_i > 0
+
+        ::Gitlab::GlobalId.build(model_name: ::Ai::Governance::Session.name, id: value)
       end
 
       def ip_address
@@ -74,9 +99,13 @@ module Types
       end
 
       def details
-        return @details_parsed if defined?(@details_parsed)
+        return @details if defined?(@details)
 
-        @details_parsed = parse_details
+        @details = if details_loaded?
+                     parse_details(hash_or_attr('details', :details))
+                   else
+                     ::Gitlab::Graphql::Lazy.with_value(batch_load_details) { |value| parse_details(value) }
+                   end
       end
 
       def author
@@ -84,17 +113,61 @@ module Types
       end
 
       def human_author
-        parsed = details
+        return human_author_for(details) if details_loaded?
+
+        ::Gitlab::Graphql::Lazy.with_value(details) { |parsed| human_author_for(parsed) }
+      end
+
+      # @note Without a cloud_event_id, `id` falls back to the PostgreSQL row id. No violation can
+      #   reference that, and the uuid column would reject it, so it's skipped without a query.
+      def compliance_violations
+        event_id = id.to_s
+        return [] unless ::Gitlab::UUID.uuid?(event_id)
+
+        ::Gitlab::Graphql::Lazy.with_value(batch_load_compliance_violations(event_id)) do |records|
+          records.select { |violation| Ability.allowed?(current_user, :read_compliance_violations_report, violation) }
+        end
+      end
+
+      private
+
+      def batch_load_compliance_violations(event_id)
+        BatchLoader::GraphQL.for(event_id).batch(default_value: []) do |event_ids, loader|
+          ::ComplianceManagement::Projects::ComplianceViolation
+            .for_audit_event_cloud_ids(event_ids)
+            .preload_project_and_control
+            .group_by(&:audit_event_cloud_id)
+            .each { |cloud_id, records| loader.call(cloud_id, records) }
+        end
+      end
+
+      def human_author_for(parsed)
         human_author_id = parsed.is_a?(Hash) ? parsed['human_author_id'] : nil
         return unless human_author_id
 
         ::Gitlab::Graphql::Loaders::BatchModelLoader.new(::User, human_author_id).find
       end
 
-      private
+      # ClickHouse list rows carry no `details` (see AuditEvents::AiAuditEvents::ClickHouseFinder#execute);
+      # one query per page loads it for the rows the client asked for.
+      def details_loaded?
+        !object.is_a?(Hash) || object.key?('details') || object.key?(:details)
+      end
 
-      def parse_details
-        value = hash_or_attr('details', :details)
+      # One lookup per kind of row per request. Pooling rows of several sessions of one kind is cheap:
+      # each kind has a projection led by its parent id. Mixing kinds puts 0 in both IN lists, which
+      # widens the lookup to every event of the other kind under the path.
+      def batch_load_details
+        kind = object['ai_governance_session_id'].to_i > 0 ? :session : :workflow
+
+        BatchLoader::GraphQL.for(object).batch(key: [:ai_audit_event_details, kind]) do |rows, loader|
+          details = ::AuditEvents::AiAuditEvents::ClickHouseFinder.details_by_id(rows)
+
+          rows.each { |row| loader.call(row, details[row['id']]) }
+        end
+      end
+
+      def parse_details(value)
         return value if value.is_a?(Hash)
         return if value.blank?
 

@@ -10,7 +10,7 @@ module Import
       end
 
       def allowed?
-        reassigned_by_user.can?(:admin_namespace, group) &&
+        Ability.allowed?(reassigned_by_user, :admin_namespace, group) &&
           group.namespace_settings.enterprise_placeholder_bypass_enabled? &&
           assignee_user.managed_by_group?(group)
       end

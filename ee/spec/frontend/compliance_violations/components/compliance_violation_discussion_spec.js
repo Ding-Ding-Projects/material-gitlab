@@ -129,13 +129,15 @@ describe('ComplianceViolationDiscussion', () => {
       createComponent();
     });
 
-    it('renders ToggleRepliesWidget when there are replies', () => {
-      const toggleWidget = findToggleRepliesWidget();
+    describe('when there are replies', () => {
+      it('renders ToggleRepliesWidget', () => {
+        const toggleWidget = findToggleRepliesWidget();
 
-      expect(toggleWidget.exists()).toBe(true);
-      expect(toggleWidget.props()).toMatchObject({
-        collapsed: false,
-        replies: mockDiscussion.notes.nodes.slice(1),
+        expect(toggleWidget.exists()).toBe(true);
+        expect(toggleWidget.props()).toMatchObject({
+          collapsed: false,
+          replies: mockDiscussion.notes.nodes.slice(1),
+        });
       });
     });
 
@@ -150,8 +152,10 @@ describe('ComplianceViolationDiscussion', () => {
       });
     });
 
-    it('renders reply placeholder when not replying', () => {
-      expect(findReplyPlaceholder().exists()).toBe(true);
+    describe('when not replying', () => {
+      it('renders reply placeholder', () => {
+        expect(findReplyPlaceholder().exists()).toBe(true);
+      });
     });
 
     it('does not render ReplyCommentForm initially', () => {
@@ -182,27 +186,31 @@ describe('ComplianceViolationDiscussion', () => {
       createComponent();
     });
 
-    it('collapses discussion when toggle is clicked', async () => {
-      expect(findReplyNotes()).toHaveLength(1);
+    describe('when the discussion is expanded', () => {
+      it('collapses discussion after toggle is clicked', async () => {
+        expect(findReplyNotes()).toHaveLength(1);
 
-      await findToggleRepliesWidget().vm.$emit('toggle');
-      await nextTick();
+        await findToggleRepliesWidget().vm.$emit('toggle');
+        await nextTick();
 
-      expect(findReplyNotes()).toHaveLength(0);
-      expect(findReplyPlaceholder().exists()).toBe(false);
+        expect(findReplyNotes()).toHaveLength(0);
+        expect(findReplyPlaceholder().exists()).toBe(false);
+      });
     });
 
-    it('expands discussion when toggle is clicked again', async () => {
-      await findToggleRepliesWidget().vm.$emit('toggle');
-      await nextTick();
+    describe('when the discussion is collapsed', () => {
+      beforeEach(async () => {
+        await findToggleRepliesWidget().vm.$emit('toggle');
+        await nextTick();
+      });
 
-      expect(findToggleRepliesWidget().props('collapsed')).toBe(true);
-
-      await findToggleRepliesWidget().vm.$emit('toggle');
-      await nextTick();
-
-      expect(findToggleRepliesWidget().props('collapsed')).toBe(false);
-      expect(findReplyNotes()).toHaveLength(1);
+      it('expands discussion', async () => {
+        expect(findToggleRepliesWidget().props('collapsed')).toBe(true);
+        await findToggleRepliesWidget().vm.$emit('toggle');
+        await nextTick();
+        expect(findToggleRepliesWidget().props('collapsed')).toBe(false);
+        expect(findReplyNotes()).toHaveLength(1);
+      });
     });
   });
 
@@ -211,63 +219,64 @@ describe('ComplianceViolationDiscussion', () => {
       createComponent();
     });
 
-    it('shows reply form when placeholder is focused', async () => {
-      expect(findReplyCommentForm().exists()).toBe(false);
-      expect(findReplyPlaceholder().exists()).toBe(true);
+    describe('when the reply form is hidden', () => {
+      it('shows reply form after placeholder is focused', async () => {
+        expect(findReplyCommentForm().exists()).toBe(false);
+        expect(findReplyPlaceholder().exists()).toBe(true);
 
-      await findReplyPlaceholder().vm.$emit('focus');
-      await nextTick();
+        await findReplyPlaceholder().vm.$emit('focus');
+        await nextTick();
 
-      expect(findReplyCommentForm().exists()).toBe(true);
-      expect(findReplyPlaceholder().exists()).toBe(false);
+        expect(findReplyCommentForm().exists()).toBe(true);
+        expect(findReplyPlaceholder().exists()).toBe(false);
+      });
+
+      it('shows reply form after first note emits start-replying', async () => {
+        expect(findReplyCommentForm().exists()).toBe(false);
+
+        await findFirstNote().vm.$emit('start-replying');
+        await nextTick();
+
+        expect(findReplyCommentForm().exists()).toBe(true);
+        expect(findReplyPlaceholder().exists()).toBe(false);
+      });
     });
 
-    it('shows reply form when first note emits start-replying', async () => {
-      expect(findReplyCommentForm().exists()).toBe(false);
+    describe('when the discussion is collapsed', () => {
+      beforeEach(async () => {
+        await findToggleRepliesWidget().vm.$emit('toggle');
+        await nextTick();
+      });
 
-      await findFirstNote().vm.$emit('start-replying');
-      await nextTick();
-
-      expect(findReplyCommentForm().exists()).toBe(true);
-      expect(findReplyPlaceholder().exists()).toBe(false);
+      it('expands discussion', async () => {
+        expect(findReplyNotes()).toHaveLength(0);
+        await findFirstNote().vm.$emit('start-replying');
+        await nextTick();
+        expect(findReplyNotes()).toHaveLength(1);
+      });
     });
 
-    it('expands discussion when showing reply form', async () => {
-      await findToggleRepliesWidget().vm.$emit('toggle');
-      await nextTick();
+    describe('when the reply form is open', () => {
+      beforeEach(async () => {
+        await findReplyPlaceholder().vm.$emit('focus');
+        await nextTick();
+      });
 
-      expect(findReplyNotes()).toHaveLength(0);
+      it('hides reply form after cancel is emitted', async () => {
+        expect(findReplyCommentForm().exists()).toBe(true);
+        await findReplyCommentForm().vm.$emit('cancel');
+        await nextTick();
+        expect(findReplyCommentForm().exists()).toBe(false);
+        expect(findReplyPlaceholder().exists()).toBe(true);
+      });
 
-      await findFirstNote().vm.$emit('start-replying');
-      await nextTick();
-
-      expect(findReplyNotes()).toHaveLength(1);
-    });
-
-    it('hides reply form when cancel is emitted', async () => {
-      await findReplyPlaceholder().vm.$emit('focus');
-      await nextTick();
-
-      expect(findReplyCommentForm().exists()).toBe(true);
-
-      await findReplyCommentForm().vm.$emit('cancel');
-      await nextTick();
-
-      expect(findReplyCommentForm().exists()).toBe(false);
-      expect(findReplyPlaceholder().exists()).toBe(true);
-    });
-
-    it('hides reply form when replied is emitted', async () => {
-      await findReplyPlaceholder().vm.$emit('focus');
-      await nextTick();
-
-      expect(findReplyCommentForm().exists()).toBe(true);
-
-      await findReplyCommentForm().vm.$emit('replied');
-      await nextTick();
-
-      expect(findReplyCommentForm().exists()).toBe(false);
-      expect(findReplyPlaceholder().exists()).toBe(true);
+      it('hides reply form after replied is emitted', async () => {
+        expect(findReplyCommentForm().exists()).toBe(true);
+        await findReplyCommentForm().vm.$emit('replied');
+        await nextTick();
+        expect(findReplyCommentForm().exists()).toBe(false);
+        expect(findReplyPlaceholder().exists()).toBe(true);
+      });
     });
   });
 
@@ -276,32 +285,46 @@ describe('ComplianceViolationDiscussion', () => {
       createComponent();
     });
 
-    it('emits error when first note emits error', async () => {
-      const errorMessage = 'Something went wrong';
+    describe('when first note emits error', () => {
+      let errorMessage;
 
-      await findFirstNote().vm.$emit('error', errorMessage);
+      beforeEach(async () => {
+        errorMessage = 'Something went wrong';
+        await findFirstNote().vm.$emit('error', errorMessage);
+      });
 
-      expect(wrapper.emitted('error')).toEqual([[errorMessage]]);
+      it('emits error', () => {
+        expect(wrapper.emitted('error')).toEqual([[errorMessage]]);
+      });
     });
 
-    it('emits error when reply note emits error', async () => {
-      const errorMessage = 'Reply error';
-      const replyNote = findReplyNotes()[0];
+    describe('when reply note emits error', () => {
+      let errorMessage;
 
-      await replyNote.vm.$emit('error', errorMessage);
+      beforeEach(async () => {
+        errorMessage = 'Reply error';
+        const replyNote = findReplyNotes()[0];
+        await replyNote.vm.$emit('error', errorMessage);
+      });
 
-      expect(wrapper.emitted('error')).toEqual([[errorMessage]]);
+      it('emits error', () => {
+        expect(wrapper.emitted('error')).toEqual([[errorMessage]]);
+      });
     });
 
-    it('emits error when reply form emits error', async () => {
-      const errorMessage = 'Form error';
+    describe('when reply form emits error', () => {
+      let errorMessage;
 
-      await findReplyPlaceholder().vm.$emit('focus');
-      await nextTick();
+      beforeEach(async () => {
+        errorMessage = 'Form error';
+        await findReplyPlaceholder().vm.$emit('focus');
+        await nextTick();
+        await findReplyCommentForm().vm.$emit('error', errorMessage);
+      });
 
-      await findReplyCommentForm().vm.$emit('error', errorMessage);
-
-      expect(wrapper.emitted('error')).toEqual([[errorMessage]]);
+      it('emits error', () => {
+        expect(wrapper.emitted('error')).toEqual([[errorMessage]]);
+      });
     });
   });
 });

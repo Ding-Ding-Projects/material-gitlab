@@ -66,8 +66,8 @@ export default {
       :tokens="tokens"
       :search-input-placeholder="__('Filter users')"
       :sort-options="sortOptions"
-      @onFilter="handleFilter"
-      @onSort="handleSort"
+      @on-filter="handleFilter"
+      @on-sort="handleSort"
     />
   </div>
 </template>

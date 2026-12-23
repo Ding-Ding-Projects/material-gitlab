@@ -1,9 +1,9 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 import createApolloClient from '~/lib/graphql';
-import { parseBoolean } from '~/lib/utils/common_utils';
-import UsageBillingDashboardPage from 'ee/usage_quotas/usage_billing/components/meta_app.vue';
+import FreeTierTrialApp from 'ee/usage_quotas/usage_billing/components/free_tier_trial_app.vue';
 import { usageBillingCacheConfig } from './apollo_cache_config';
 
 /**
@@ -15,11 +15,8 @@ export function initUsageBillingDashboard(el) {
   }
 
   const {
-    userUsagePath,
-    isSaas,
-    isFree,
-    isPaidBasePlan,
     namespacePath,
+    organizationId,
     upgradeButtonPath,
     purchaseCreditsPath,
     creditsGeneralizationUi,
@@ -35,15 +32,12 @@ export function initUsageBillingDashboard(el) {
     name: 'UsageBillingDashboardRoot',
     apolloProvider,
     provide: {
-      userUsagePath,
-      isSaas: parseBoolean(isSaas),
-      isFree: parseBoolean(isFree),
-      isPaidBasePlan: parseBoolean(isPaidBasePlan),
       namespacePath,
+      organizationId,
       upgradeButtonPath,
       purchaseCreditsPath,
       creditsGeneralizationUi: parseBoolean(creditsGeneralizationUi),
     },
-    component: UsageBillingDashboardPage,
+    component: FreeTierTrialApp,
   });
 }

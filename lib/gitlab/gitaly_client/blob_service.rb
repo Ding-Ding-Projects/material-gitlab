@@ -22,6 +22,19 @@ module Gitlab
         consume_blob_response(response)
       end
 
+      # Streams the full blob without joining its chunks into one string.
+      #
+      # @param oid [String] blob ID
+      # @yieldparam data [String] next chunk of the blob
+      # @return [void]
+      def each_blob_chunk(oid:)
+        request = Gitaly::GetBlobRequest.new(repository: @gitaly_repo, oid: oid, limit: -1)
+        response = gitaly_client_call(@gitaly_repo.storage_name, :blob_service, :get_blob, request, timeout: GitalyClient.fast_timeout)
+        response.each { |msg| yield msg.data }
+
+        nil
+      end
+
       def list_all_blobs(limit: nil, bytes_limit: 0, dynamic_timeout: nil, ignore_alternate_object_directories: false)
         response = list_all_blobs_response(limit: limit, bytes_limit: bytes_limit, dynamic_timeout: dynamic_timeout, ignore_alternate_object_directories: ignore_alternate_object_directories)
         GitalyClient::BlobsStitcher.new(GitalyClient::ListBlobsAdapter.new(response))
@@ -207,9 +220,7 @@ module Gitlab
         data = []
         blob = nil
         response.each do |msg|
-          if blob.nil?
-            blob = msg
-          end
+          blob = msg if blob.nil?
 
           data << msg.data
         end

@@ -60,26 +60,51 @@ module WorkItems
         end
 
         def update_work_item_status
+          ensure_lifecycle_connection!
+
           current_status = work_item.current_status || work_item.build_current_status
           current_status.status = status
 
           current_status.save!
         end
 
+        # Persist the real type<->lifecycle connection the first time status is
+        # written to a type that is only masked (e.g. epic in a custom-lifecycle
+        # namespace). Runs in the same write path, before the CurrentStatus
+        # validations that read custom_status_enabled_for?.
+        #
+        # When a connection is newly created we reset the current_status
+        # association: an unsaved current_status may have been built earlier in
+        # the request (e.g. by status_with_fallback during webhook change
+        # detection) while the type was still masked, memoizing
+        # custom_status_enabled? as false. Resetting forces a fresh build so the
+        # validations see the now-persisted custom lifecycle connection.
+        def ensure_lifecycle_connection!
+          created = ::WorkItems::Statuses::Lifecycles::Provider
+            .new(root_ancestor.id)
+            .ensure_connection!(work_item.work_item_type)
+
+          work_item.association(:current_status).reset if created && !work_item.current_status&.persisted?
+        end
+
         # `ensure_work_item` loads a fresh WorkItem instance when handed an Issue,
         # so the status is written to a different object than the caller holds.
-        # Reset the caller's cached association so it re-reads the new value.
+        # Hand the caller the record we wrote (rather than resetting the
+        # association, which would re-read from the database) so its
+        # `previous_changes` survive for `after_update_commit` event publishing.
         # No-op when the caller passed the same object we wrote to (WorkItem
-        # callers), which preserves the `previous_changes` their
-        # `after_update_commit` callbacks depend on.
+        # callers).
         def sync_original_association
           return if @original.equal?(work_item)
           return unless @original.respond_to?(:current_status)
 
-          @original.association(:current_status).reset
+          @original.association(:current_status).target = work_item.current_status
         end
 
         def create_system_note
+          return if work_item.importing?
+          return unless root_ancestor.licensed_feature_available?(:work_item_status)
+
           return unless work_item.current_status.previous_changes.key?(:custom_status_id) ||
             work_item.current_status.previous_changes.key?(:system_defined_status_id)
 

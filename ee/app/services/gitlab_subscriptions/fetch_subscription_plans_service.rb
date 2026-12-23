@@ -25,7 +25,7 @@ module GitlabSubscriptions
 
       Gitlab::Json.safe_parse(response.body).map { |plan| Hashie::Mash.new(plan) }
     rescue StandardError => e
-      Gitlab::AppLogger.info "Unable to connect to GitLab Customers App #{e}"
+      Gitlab::AppLogger.info(message: "Unable to connect to GitLab Customers App", error_message: e.message)
 
       nil
     end

@@ -8,14 +8,14 @@ RSpec.describe Gitlab::AlertManagement::Fingerprint do
   let_it_be(:alert) { create(:alert_management_alert) }
 
   describe '.generate' do
-    subject { described_class.generate(data) }
+    subject(:fingerprint) { described_class.generate(data) }
 
     context 'when data is an array' do
       let(:data) { [1, 'fingerprint', 'given'] }
 
       it 'returns the hashed fingerprint' do
         expected_fingerprint = Digest::SHA1.hexdigest(data.flatten.map!(&:to_s).join)
-        expect(subject).to eq(expected_fingerprint)
+        expect(fingerprint).to eq(expected_fingerprint)
       end
 
       context 'with a variety of data' do
@@ -30,7 +30,7 @@ RSpec.describe Gitlab::AlertManagement::Fingerprint do
 
         with_them do
           it 'performs like a hashed fingerprint' do
-            expect(subject).to eq(Digest::SHA1.hexdigest(data.to_s))
+            expect(fingerprint).to eq(Digest::SHA1.hexdigest(data.to_s))
           end
         end
       end
@@ -42,7 +42,7 @@ RSpec.describe Gitlab::AlertManagement::Fingerprint do
       shared_examples 'fingerprinted Hash' do
         it 'performs like a hashed fingerprint' do
           flattened_hash = Gitlab::Utils::SafeInlineHash.merge_keys!(data).sort.to_s
-          expect(subject).to eq(Digest::SHA1.hexdigest(flattened_hash))
+          expect(fingerprint).to eq(Digest::SHA1.hexdigest(flattened_hash))
         end
       end
 
@@ -68,7 +68,7 @@ RSpec.describe Gitlab::AlertManagement::Fingerprint do
         end
 
         it 'raises an error' do
-          expect { subject }.to raise_error(ArgumentError)
+          expect { fingerprint }.to raise_error(ArgumentError)
         end
       end
     end
